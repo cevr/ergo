@@ -1,0 +1,754 @@
+import core
+import io
+import os
+import sync
+
+type C { name string, log sync.Ref[[]string] } implements core.Closer
+
+func Close(c C) {
+	let _ = sync.Modify(c.log, func(v []string) (int, []string) { (0, v.Append(c.name)) })
+}
+
+type MySome[T own] { Value T }
+
+type MyNone {}
+
+type MyOpt[T own] = MySome[T] | MyNone
+
+type Box { c C, n int }
+
+func lendT[T own](x T) {}
+
+func two(log sync.Ref[[]string]) (C, C) { (C{name: "a", log: log}, C{name: "b", log: log}) }
+
+func pair(log sync.Ref[[]string]) (C, int) { (C{name: "a", log: log}, 1) }
+
+func t0(log sync.Ref[[]string]) {
+	let (a, b) = two(log)
+	let w = a
+	lendT(w)
+	lendT(b)
+}
+
+func t1(log sync.Ref[[]string]) {
+	let (a, _) = pair(log)
+	lendT(a)
+}
+
+func t2(log sync.Ref[[]string]) {
+	let mut (a, b) = two(log)
+	lendT(a)
+	lendT(b)
+}
+
+func t3(log sync.Ref[[]string]) C {
+	let (a, b) = two(log)
+	lendT(b)
+	a
+}
+
+func rt0() int {
+	let log = sync.NewRef[[]string]([]string{})
+	t0(log)
+	let got = sync.Modify(log, func(v []string) ([]string, []string) { (v, v) })
+	got.Len()
+}
+
+func rt1() int {
+	let log = sync.NewRef[[]string]([]string{})
+	t1(log)
+	let got = sync.Modify(log, func(v []string) ([]string, []string) { (v, v) })
+	got.Len()
+}
+
+func rt2() int {
+	let log = sync.NewRef[[]string]([]string{})
+	t2(log)
+	let got = sync.Modify(log, func(v []string) ([]string, []string) { (v, v) })
+	got.Len()
+}
+
+func rt3() int {
+	let log = sync.NewRef[[]string]([]string{})
+	let back = t3(log)
+	let got = sync.Modify(log, func(v []string) ([]string, []string) { (v, v) })
+	lendT(back)
+	got.Len()
+}
+
+func f0(o own MyOpt[C]) {
+	match o {
+	case MySome[C]{Value: v}:
+		let w = v
+		lendT(w)
+	case MyNone:
+	}
+}
+
+func f1(o own MyOpt[C]) {
+	match o {
+	case MySome[C]{Value: v}:
+		lendT(v)
+		return
+	case MyNone:
+	}
+}
+
+func f2(o own MyOpt[C]) {
+	match o {
+	case MySome[C]{Value: v}:
+		lendT(v)
+	case MyNone:
+	}
+}
+
+func f3(o own MyOpt[C]) MyOpt[C] {
+	match o {
+	case MySome[C]{Value: v}:
+		return MySome[C]{Value: v}
+	case MyNone:
+		return MyNone
+	}
+}
+
+func f4(log sync.Ref[[]string]) {
+	let o MyOpt[C] = MySome[C]{Value: C{name: "a", log: log}}
+	match o {
+	case MySome[C]{Value: v}:
+		let w = v
+		lendT(w)
+	case MyNone:
+	}
+}
+
+func f5(log sync.Ref[[]string]) {
+	let o MyOpt[C] = MySome[C]{Value: C{name: "a", log: log}}
+	match o {
+	case MySome[C]{Value: v}:
+		lendT(v)
+		return
+	case MyNone:
+	}
+}
+
+func f6(log sync.Ref[[]string]) {
+	let o MyOpt[C] = MySome[C]{Value: C{name: "a", log: log}}
+	match o {
+	case MySome[C]{Value: v}:
+		lendT(v)
+	case MyNone:
+	}
+}
+
+func f7(log sync.Ref[[]string]) MyOpt[C] {
+	let o MyOpt[C] = MySome[C]{Value: C{name: "a", log: log}}
+	match o {
+	case MySome[C]{Value: v}:
+		return MySome[C]{Value: v}
+	case MyNone:
+		return MyNone
+	}
+}
+
+func f8(o own MyOpt[C]) {
+	match o {
+	case MySome[C]{Value: _}:
+	case MyNone:
+	}
+}
+
+func f9(o own MyOpt[C]) {
+	match o {
+	case MySome[C]{Value: _}:
+	case MyNone:
+	}
+}
+
+func f10(o own MyOpt[C]) {
+	match o {
+	case MySome[C]{Value: _}:
+	case MyNone:
+	}
+}
+
+func f11(o own MyOpt[C]) {
+	match o {
+	case MySome[C]{Value: _}:
+	case MyNone:
+	}
+}
+
+func f12(log sync.Ref[[]string]) {
+	let o MyOpt[C] = MySome[C]{Value: C{name: "a", log: log}}
+	match o {
+	case MySome[C]{Value: _}:
+	case MyNone:
+	}
+}
+
+func f13(log sync.Ref[[]string]) {
+	let o MyOpt[C] = MySome[C]{Value: C{name: "a", log: log}}
+	match o {
+	case MySome[C]{Value: _}:
+	case MyNone:
+	}
+}
+
+func f14(log sync.Ref[[]string]) {
+	let o MyOpt[C] = MySome[C]{Value: C{name: "a", log: log}}
+	match o {
+	case MySome[C]{Value: _}:
+	case MyNone:
+	}
+}
+
+func f15(log sync.Ref[[]string]) {
+	let o MyOpt[C] = MySome[C]{Value: C{name: "a", log: log}}
+	match o {
+	case MySome[C]{Value: _}:
+	case MyNone:
+	}
+}
+
+func f16(o own MyOpt[Box]) {
+	match o {
+	case MySome[Box]{Value: Box{c: v, n: _}}:
+		let w = v
+		lendT(w)
+	case MyNone:
+	}
+}
+
+func f17(o own MyOpt[Box]) {
+	match o {
+	case MySome[Box]{Value: Box{c: v, n: _}}:
+		lendT(v)
+		return
+	case MyNone:
+	}
+}
+
+func f18(o own MyOpt[Box]) {
+	match o {
+	case MySome[Box]{Value: Box{c: v, n: _}}:
+		lendT(v)
+	case MyNone:
+	}
+}
+
+func f19(o own MyOpt[Box]) MyOpt[Box] {
+	match o {
+	case MySome[Box]{Value: Box{c: v, n: _}}:
+		return MySome[Box]{Value: Box{c: v, n: 1}}
+	case MyNone:
+		return MyNone
+	}
+}
+
+func f20(log sync.Ref[[]string]) {
+	let o MyOpt[Box] = MySome[Box]{Value: Box{c: C{name: "a", log: log}, n: 1}}
+	match o {
+	case MySome[Box]{Value: Box{c: v, n: _}}:
+		let w = v
+		lendT(w)
+	case MyNone:
+	}
+}
+
+func f21(log sync.Ref[[]string]) {
+	let o MyOpt[Box] = MySome[Box]{Value: Box{c: C{name: "a", log: log}, n: 1}}
+	match o {
+	case MySome[Box]{Value: Box{c: v, n: _}}:
+		lendT(v)
+		return
+	case MyNone:
+	}
+}
+
+func f22(log sync.Ref[[]string]) {
+	let o MyOpt[Box] = MySome[Box]{Value: Box{c: C{name: "a", log: log}, n: 1}}
+	match o {
+	case MySome[Box]{Value: Box{c: v, n: _}}:
+		lendT(v)
+	case MyNone:
+	}
+}
+
+func f23(log sync.Ref[[]string]) MyOpt[Box] {
+	let o MyOpt[Box] = MySome[Box]{Value: Box{c: C{name: "a", log: log}, n: 1}}
+	match o {
+	case MySome[Box]{Value: Box{c: v, n: _}}:
+		return MySome[Box]{Value: Box{c: v, n: 1}}
+	case MyNone:
+		return MyNone
+	}
+}
+
+func f24(o own MyOpt[C]) {
+	match o {
+	case MyNone:
+	case _:
+	}
+}
+
+func f25(o own MyOpt[C]) {
+	match o {
+	case MyNone:
+	case _:
+	}
+}
+
+func f26(o own MyOpt[C]) {
+	match o {
+	case MyNone:
+	case _:
+	}
+}
+
+func f27(o own MyOpt[C]) {
+	match o {
+	case MyNone:
+	case _:
+	}
+}
+
+func f28(log sync.Ref[[]string]) {
+	let o MyOpt[C] = MySome[C]{Value: C{name: "a", log: log}}
+	match o {
+	case MyNone:
+	case _:
+	}
+}
+
+func f29(log sync.Ref[[]string]) {
+	let o MyOpt[C] = MySome[C]{Value: C{name: "a", log: log}}
+	match o {
+	case MyNone:
+	case _:
+	}
+}
+
+func f30(log sync.Ref[[]string]) {
+	let o MyOpt[C] = MySome[C]{Value: C{name: "a", log: log}}
+	match o {
+	case MyNone:
+	case _:
+	}
+}
+
+func f31(log sync.Ref[[]string]) {
+	let o MyOpt[C] = MySome[C]{Value: C{name: "a", log: log}}
+	match o {
+	case MyNone:
+	case _:
+	}
+}
+
+func f32(o own MyOpt[C]) {
+	match o {
+	case MySome[C] as v:
+		let w = v
+		lendT(w)
+	case MyNone:
+	}
+}
+
+func f33(o own MyOpt[C]) {
+	match o {
+	case MySome[C] as v:
+		lendT(v)
+		return
+	case MyNone:
+	}
+}
+
+func f34(o own MyOpt[C]) {
+	match o {
+	case MySome[C] as v:
+		lendT(v)
+	case MyNone:
+	}
+}
+
+func f35(o own MyOpt[C]) MyOpt[C] {
+	match o {
+	case MySome[C] as v:
+		return v
+	case MyNone:
+		return MyNone
+	}
+}
+
+func f36(log sync.Ref[[]string]) {
+	let o MyOpt[C] = MySome[C]{Value: C{name: "a", log: log}}
+	match o {
+	case MySome[C] as v:
+		let w = v
+		lendT(w)
+	case MyNone:
+	}
+}
+
+func f37(log sync.Ref[[]string]) {
+	let o MyOpt[C] = MySome[C]{Value: C{name: "a", log: log}}
+	match o {
+	case MySome[C] as v:
+		lendT(v)
+		return
+	case MyNone:
+	}
+}
+
+func f38(log sync.Ref[[]string]) {
+	let o MyOpt[C] = MySome[C]{Value: C{name: "a", log: log}}
+	match o {
+	case MySome[C] as v:
+		lendT(v)
+	case MyNone:
+	}
+}
+
+func f39(log sync.Ref[[]string]) MyOpt[C] {
+	let o MyOpt[C] = MySome[C]{Value: C{name: "a", log: log}}
+	match o {
+	case MySome[C] as v:
+		return v
+	case MyNone:
+		return MyNone
+	}
+}
+
+func r0() int {
+	let log = sync.NewRef[[]string]([]string{})
+	f0(MySome[C]{Value: C{name: "a", log: log}})
+	let got = sync.Modify(log, func(v []string) ([]string, []string) { (v, v) })
+	got.Len()
+}
+
+func r1() int {
+	let log = sync.NewRef[[]string]([]string{})
+	f1(MySome[C]{Value: C{name: "a", log: log}})
+	let got = sync.Modify(log, func(v []string) ([]string, []string) { (v, v) })
+	got.Len()
+}
+
+func r2() int {
+	let log = sync.NewRef[[]string]([]string{})
+	f2(MySome[C]{Value: C{name: "a", log: log}})
+	let got = sync.Modify(log, func(v []string) ([]string, []string) { (v, v) })
+	got.Len()
+}
+
+func r3() int {
+	let log = sync.NewRef[[]string]([]string{})
+	let back = f3(MySome[C]{Value: C{name: "a", log: log}})
+	let got = sync.Modify(log, func(v []string) ([]string, []string) { (v, v) })
+	lendT(back)
+	got.Len()
+}
+
+func r4() int {
+	let log = sync.NewRef[[]string]([]string{})
+	f4(log)
+	let got = sync.Modify(log, func(v []string) ([]string, []string) { (v, v) })
+	got.Len()
+}
+
+func r5() int {
+	let log = sync.NewRef[[]string]([]string{})
+	f5(log)
+	let got = sync.Modify(log, func(v []string) ([]string, []string) { (v, v) })
+	got.Len()
+}
+
+func r6() int {
+	let log = sync.NewRef[[]string]([]string{})
+	f6(log)
+	let got = sync.Modify(log, func(v []string) ([]string, []string) { (v, v) })
+	got.Len()
+}
+
+func r7() int {
+	let log = sync.NewRef[[]string]([]string{})
+	let back = f7(log)
+	let got = sync.Modify(log, func(v []string) ([]string, []string) { (v, v) })
+	lendT(back)
+	got.Len()
+}
+
+func r8() int {
+	let log = sync.NewRef[[]string]([]string{})
+	f8(MySome[C]{Value: C{name: "a", log: log}})
+	let got = sync.Modify(log, func(v []string) ([]string, []string) { (v, v) })
+	got.Len()
+}
+
+func r9() int {
+	let log = sync.NewRef[[]string]([]string{})
+	f9(MySome[C]{Value: C{name: "a", log: log}})
+	let got = sync.Modify(log, func(v []string) ([]string, []string) { (v, v) })
+	got.Len()
+}
+
+func r10() int {
+	let log = sync.NewRef[[]string]([]string{})
+	f10(MySome[C]{Value: C{name: "a", log: log}})
+	let got = sync.Modify(log, func(v []string) ([]string, []string) { (v, v) })
+	got.Len()
+}
+
+func r11() int {
+	let log = sync.NewRef[[]string]([]string{})
+	f11(MySome[C]{Value: C{name: "a", log: log}})
+	let got = sync.Modify(log, func(v []string) ([]string, []string) { (v, v) })
+	got.Len()
+}
+
+func r12() int {
+	let log = sync.NewRef[[]string]([]string{})
+	f12(log)
+	let got = sync.Modify(log, func(v []string) ([]string, []string) { (v, v) })
+	got.Len()
+}
+
+func r13() int {
+	let log = sync.NewRef[[]string]([]string{})
+	f13(log)
+	let got = sync.Modify(log, func(v []string) ([]string, []string) { (v, v) })
+	got.Len()
+}
+
+func r14() int {
+	let log = sync.NewRef[[]string]([]string{})
+	f14(log)
+	let got = sync.Modify(log, func(v []string) ([]string, []string) { (v, v) })
+	got.Len()
+}
+
+func r15() int {
+	let log = sync.NewRef[[]string]([]string{})
+	f15(log)
+	let got = sync.Modify(log, func(v []string) ([]string, []string) { (v, v) })
+	got.Len()
+}
+
+func r16() int {
+	let log = sync.NewRef[[]string]([]string{})
+	f16(MySome[Box]{Value: Box{c: C{name: "a", log: log}, n: 1}})
+	let got = sync.Modify(log, func(v []string) ([]string, []string) { (v, v) })
+	got.Len()
+}
+
+func r17() int {
+	let log = sync.NewRef[[]string]([]string{})
+	f17(MySome[Box]{Value: Box{c: C{name: "a", log: log}, n: 1}})
+	let got = sync.Modify(log, func(v []string) ([]string, []string) { (v, v) })
+	got.Len()
+}
+
+func r18() int {
+	let log = sync.NewRef[[]string]([]string{})
+	f18(MySome[Box]{Value: Box{c: C{name: "a", log: log}, n: 1}})
+	let got = sync.Modify(log, func(v []string) ([]string, []string) { (v, v) })
+	got.Len()
+}
+
+func r19() int {
+	let log = sync.NewRef[[]string]([]string{})
+	let back = f19(MySome[Box]{Value: Box{c: C{name: "a", log: log}, n: 1}})
+	let got = sync.Modify(log, func(v []string) ([]string, []string) { (v, v) })
+	lendT(back)
+	got.Len()
+}
+
+func r20() int {
+	let log = sync.NewRef[[]string]([]string{})
+	f20(log)
+	let got = sync.Modify(log, func(v []string) ([]string, []string) { (v, v) })
+	got.Len()
+}
+
+func r21() int {
+	let log = sync.NewRef[[]string]([]string{})
+	f21(log)
+	let got = sync.Modify(log, func(v []string) ([]string, []string) { (v, v) })
+	got.Len()
+}
+
+func r22() int {
+	let log = sync.NewRef[[]string]([]string{})
+	f22(log)
+	let got = sync.Modify(log, func(v []string) ([]string, []string) { (v, v) })
+	got.Len()
+}
+
+func r23() int {
+	let log = sync.NewRef[[]string]([]string{})
+	let back = f23(log)
+	let got = sync.Modify(log, func(v []string) ([]string, []string) { (v, v) })
+	lendT(back)
+	got.Len()
+}
+
+func r24() int {
+	let log = sync.NewRef[[]string]([]string{})
+	f24(MySome[C]{Value: C{name: "a", log: log}})
+	let got = sync.Modify(log, func(v []string) ([]string, []string) { (v, v) })
+	got.Len()
+}
+
+func r25() int {
+	let log = sync.NewRef[[]string]([]string{})
+	f25(MySome[C]{Value: C{name: "a", log: log}})
+	let got = sync.Modify(log, func(v []string) ([]string, []string) { (v, v) })
+	got.Len()
+}
+
+func r26() int {
+	let log = sync.NewRef[[]string]([]string{})
+	f26(MySome[C]{Value: C{name: "a", log: log}})
+	let got = sync.Modify(log, func(v []string) ([]string, []string) { (v, v) })
+	got.Len()
+}
+
+func r27() int {
+	let log = sync.NewRef[[]string]([]string{})
+	f27(MySome[C]{Value: C{name: "a", log: log}})
+	let got = sync.Modify(log, func(v []string) ([]string, []string) { (v, v) })
+	got.Len()
+}
+
+func r28() int {
+	let log = sync.NewRef[[]string]([]string{})
+	f28(log)
+	let got = sync.Modify(log, func(v []string) ([]string, []string) { (v, v) })
+	got.Len()
+}
+
+func r29() int {
+	let log = sync.NewRef[[]string]([]string{})
+	f29(log)
+	let got = sync.Modify(log, func(v []string) ([]string, []string) { (v, v) })
+	got.Len()
+}
+
+func r30() int {
+	let log = sync.NewRef[[]string]([]string{})
+	f30(log)
+	let got = sync.Modify(log, func(v []string) ([]string, []string) { (v, v) })
+	got.Len()
+}
+
+func r31() int {
+	let log = sync.NewRef[[]string]([]string{})
+	f31(log)
+	let got = sync.Modify(log, func(v []string) ([]string, []string) { (v, v) })
+	got.Len()
+}
+
+func r32() int {
+	let log = sync.NewRef[[]string]([]string{})
+	f32(MySome[C]{Value: C{name: "a", log: log}})
+	let got = sync.Modify(log, func(v []string) ([]string, []string) { (v, v) })
+	got.Len()
+}
+
+func r33() int {
+	let log = sync.NewRef[[]string]([]string{})
+	f33(MySome[C]{Value: C{name: "a", log: log}})
+	let got = sync.Modify(log, func(v []string) ([]string, []string) { (v, v) })
+	got.Len()
+}
+
+func r34() int {
+	let log = sync.NewRef[[]string]([]string{})
+	f34(MySome[C]{Value: C{name: "a", log: log}})
+	let got = sync.Modify(log, func(v []string) ([]string, []string) { (v, v) })
+	got.Len()
+}
+
+func r35() int {
+	let log = sync.NewRef[[]string]([]string{})
+	let back = f35(MySome[C]{Value: C{name: "a", log: log}})
+	let got = sync.Modify(log, func(v []string) ([]string, []string) { (v, v) })
+	lendT(back)
+	got.Len()
+}
+
+func r36() int {
+	let log = sync.NewRef[[]string]([]string{})
+	f36(log)
+	let got = sync.Modify(log, func(v []string) ([]string, []string) { (v, v) })
+	got.Len()
+}
+
+func r37() int {
+	let log = sync.NewRef[[]string]([]string{})
+	f37(log)
+	let got = sync.Modify(log, func(v []string) ([]string, []string) { (v, v) })
+	got.Len()
+}
+
+func r38() int {
+	let log = sync.NewRef[[]string]([]string{})
+	f38(log)
+	let got = sync.Modify(log, func(v []string) ([]string, []string) { (v, v) })
+	got.Len()
+}
+
+func r39() int {
+	let log = sync.NewRef[[]string]([]string{})
+	let back = f39(log)
+	let got = sync.Modify(log, func(v []string) ([]string, []string) { (v, v) })
+	lendT(back)
+	got.Len()
+}
+
+func main() fails os.Exit needs os.Ambient {
+	with context { io.Stdout: io.NewHost() } {
+		io.Stdout.Print("CASE 000 \(r0())\n")
+		io.Stdout.Print("CASE 001 \(r1())\n")
+		io.Stdout.Print("CASE 002 \(r2())\n")
+		io.Stdout.Print("CASE 003 \(r3())\n")
+		io.Stdout.Print("CASE 010 \(r4())\n")
+		io.Stdout.Print("CASE 011 \(r5())\n")
+		io.Stdout.Print("CASE 012 \(r6())\n")
+		io.Stdout.Print("CASE 013 \(r7())\n")
+		io.Stdout.Print("CASE 100 \(r8())\n")
+		io.Stdout.Print("CASE 101 \(r9())\n")
+		io.Stdout.Print("CASE 102 \(r10())\n")
+		io.Stdout.Print("CASE 103 \(r11())\n")
+		io.Stdout.Print("CASE 110 \(r12())\n")
+		io.Stdout.Print("CASE 111 \(r13())\n")
+		io.Stdout.Print("CASE 112 \(r14())\n")
+		io.Stdout.Print("CASE 113 \(r15())\n")
+		io.Stdout.Print("CASE 200 \(r16())\n")
+		io.Stdout.Print("CASE 201 \(r17())\n")
+		io.Stdout.Print("CASE 202 \(r18())\n")
+		io.Stdout.Print("CASE 203 \(r19())\n")
+		io.Stdout.Print("CASE 210 \(r20())\n")
+		io.Stdout.Print("CASE 211 \(r21())\n")
+		io.Stdout.Print("CASE 212 \(r22())\n")
+		io.Stdout.Print("CASE 213 \(r23())\n")
+		io.Stdout.Print("CASE 300 \(r24())\n")
+		io.Stdout.Print("CASE 301 \(r25())\n")
+		io.Stdout.Print("CASE 302 \(r26())\n")
+		io.Stdout.Print("CASE 303 \(r27())\n")
+		io.Stdout.Print("CASE 310 \(r28())\n")
+		io.Stdout.Print("CASE 311 \(r29())\n")
+		io.Stdout.Print("CASE 312 \(r30())\n")
+		io.Stdout.Print("CASE 313 \(r31())\n")
+		io.Stdout.Print("CASE 400 \(r32())\n")
+		io.Stdout.Print("CASE 401 \(r33())\n")
+		io.Stdout.Print("CASE 402 \(r34())\n")
+		io.Stdout.Print("CASE 403 \(r35())\n")
+		io.Stdout.Print("CASE 410 \(r36())\n")
+		io.Stdout.Print("CASE 411 \(r37())\n")
+		io.Stdout.Print("CASE 412 \(r38())\n")
+		io.Stdout.Print("CASE 413 \(r39())\n")
+		io.Stdout.Print("TUPLE 0 \(rt0())\n")
+		io.Stdout.Print("TUPLE 1 \(rt1())\n")
+		io.Stdout.Print("TUPLE 2 \(rt2())\n")
+		io.Stdout.Print("TUPLE 3 \(rt3())\n")
+	}
+}

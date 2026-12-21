@@ -38,15 +38,15 @@ func Prune(m Model, keep []string, drop []string) Model fails Unknown {
 func stripped(s Shape, drop []string) Shape {
 	let k = match s.Kind {
 	case Enum as e:
-		Enum{Members: strippedMembers(e.Members, drop)}
+		Enum{strippedMembers(e.Members, drop)}
 	case IntEnum as e:
-		IntEnum{Members: strippedMembers(e.Members, drop)}
+		IntEnum{strippedMembers(e.Members, drop)}
 	case Structure as e:
-		Structure{Members: strippedMembers(e.Members, drop)}
+		Structure{strippedMembers(e.Members, drop)}
 	case Union as e:
-		Union{Members: strippedMembers(e.Members, drop)}
+		Union{strippedMembers(e.Members, drop)}
 	case List as l:
-		List{Member: strippedMember(l.Member, drop)}
+		List{strippedMember(l.Member, drop)}
 	case Mapping as mm:
 		Mapping{Key: strippedMember(mm.Key, drop), Value: strippedMember(mm.Value, drop)}
 	case Simple | Operation | Service | Resource | Unsupported:
@@ -119,7 +119,7 @@ func strs(xs []string) json.Value {
 	for x in xs {
 		items = items.Append(jstr(x))
 	}
-	let v json.Value = json.Array{Items: items}
+	let v json.Value = json.Array{items}
 	v
 }
 
@@ -132,10 +132,10 @@ func pruned(m Model, keep []string) Model fails Unknown {
 			match m.Shapes[i.Value].Kind {
 			case Operation:
 			case Simple | Enum | IntEnum | List | Mapping | Structure | Union | Service | Resource | Unsupported:
-				return Unknown{Id: k}
+				return Unknown{k}
 			}
 		case option.None:
-			return Unknown{Id: k}
+			return Unknown{k}
 		}
 	}
 	// The services that reach a kept operation, with the kept operations
@@ -432,17 +432,17 @@ func drawnModel(kinds []int, refs []int, noisy bool) Model {
 		let id = "t#S\(i)"
 		let mt = if noisy { []Trait{Known{Id: "smithy.api#documentation", Value: jstr("member of \(i)")}, Refused{Id: "x.test#unread", Value: jstr("m"), Why: "a trait the reader does not read yet"}} } else { []Trait{} }
 		let c = ((kinds[i] % 6) + 6) % 6
-		let mut kind Kind = Simple{Of: StringType}
+		let mut kind Kind = Simple{StringType}
 		if c == 1 {
-			kind = Structure{Members: []Member{Member{Name: "a", Target: refAt(refs, i*3+0, n), Traits: mt}, Member{Name: "b", Target: refAt(refs, i*3+1, n), Traits: mt}}}
+			kind = Structure{[]Member{Member{Name: "a", Target: refAt(refs, i*3+0, n), Traits: mt}, Member{Name: "b", Target: refAt(refs, i*3+1, n), Traits: mt}}}
 		} else if c == 2 {
-			kind = List{Member: Member{Name: "member", Target: refAt(refs, i*3+0, n), Traits: mt}}
+			kind = List{Member{Name: "member", Target: refAt(refs, i*3+0, n), Traits: mt}}
 		} else if c == 3 {
 			kind = Mapping{Key: Member{Name: "key", Target: "smithy.api#String", Traits: mt}, Value: Member{Name: "value", Target: refAt(refs, i*3+0, n), Traits: mt}}
 		} else if c == 4 {
-			kind = Union{Members: []Member{Member{Name: "x", Target: refAt(refs, i*3+0, n), Traits: mt}}}
+			kind = Union{[]Member{Member{Name: "x", Target: refAt(refs, i*3+0, n), Traits: mt}}}
 		} else if c == 5 {
-			kind = Operation{Input: option.Some[string]{Value: refAt(refs, i*3+0, n)}, Output: option.Some[string]{Value: refAt(refs, i*3+1, n)}, Errors: []string{refAt(refs, i*3+2, n)}}
+			kind = Operation{Input: option.Some[string]{refAt(refs, i*3+0, n)}, Output: option.Some[string]{refAt(refs, i*3+1, n)}, Errors: []string{refAt(refs, i*3+2, n)}}
 			ops = ops.Append(id)
 		}
 		let mut traits = []Trait{}
@@ -453,7 +453,7 @@ func drawnModel(kinds []int, refs []int, noisy bool) Model {
 		}
 		shapes = shapes.Append(Shape{Id: id, Kind: kind, Traits: traits, Keys: keys})
 	}
-	shapes = shapes.Append(Shape{Id: "t#E0", Kind: Structure{Members: []Member{}}, Traits: []Trait{Known{Id: "smithy.api#error", Value: jstr("client")}}, Keys: []Unread{}})
+	shapes = shapes.Append(Shape{Id: "t#E0", Kind: Structure{[]Member{}}, Traits: []Trait{Known{Id: "smithy.api#error", Value: jstr("client")}}, Keys: []Unread{}})
 	shapes = shapes.Append(Shape{Id: "t#Svc", Kind: Service{Version: "1", Operations: ops, Resources: []string{}, Errors: []string{"t#E0"}, Rename: jobj([]json.Member{})}, Traits: []Trait{}, Keys: []Unread{}})
 	Model{Version: "2.0", Metadata: jobj([]json.Member{}), Shapes: shapes}
 }

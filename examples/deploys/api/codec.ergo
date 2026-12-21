@@ -35,7 +35,7 @@ func ListText(all []deploys.Deploy) string {
 
 // ProblemText is the JSON text of an error's body.
 func ProblemText(message string, field string) string {
-	let named json.Optional[string] = if field == "" { json.Absent } else { json.Present[string]{Value: field} }
+	let named json.Optional[string] = if field == "" { json.Absent } else { json.Present[string]{field} }
 	json.Encode(json.Codec[ProblemBody]{MaxBytes: 1 << 20, MaxDepth: 32}, ProblemBody{Error: message, Field: named})
 }
 

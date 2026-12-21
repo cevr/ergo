@@ -211,7 +211,7 @@ func ea64Globals(ins []ea64In) Map[string, ea64Def] fails NotLinked {
 				continue
 			}
 			match defs.Get(name) {
-			case option.Some{Value: prev}:
+			case option.Some{prev}:
 				return linkRefuse("symbol", "\(name) is defined twice: inputs \(prev.input) and \(i)")
 			case option.None:
 				defs[name] = ea64Def{input: i, sym: s}
@@ -230,7 +230,7 @@ func ea64Resolve(set mut ea64Set, defs Map[string, ea64Def]) fails NotLinked {
 			}
 			let name = set.ins[i].d.SymNames[s]
 			match defs.Get(name) {
-			case option.Some{Value: def}:
+			case option.Some{def}:
 				set.ins[i].symAt[s] = set.ins[def.input].symAt[def.sym]
 			case option.None:
 				return linkRefuse("symbol", "input \(i): undefined symbol \(name)")
@@ -288,7 +288,7 @@ func reachEdges(sections []reachSec, ds []DecodedELF, defOf Map[string, reachSec
 				to = reachRowOf(sections, i, int(sh))
 			} else if sh == uint32(0) && sym >= int(d.FirstGlobal) {
 				match defOf.Get(d.SymNames[sym]) {
-				case option.Some{Value: target}:
+				case option.Some{target}:
 					to = reachRowOf(sections, target.input, target.sec)
 				case option.None:
 				}
@@ -351,7 +351,7 @@ func ea64Reach(set mut ea64Set, defs Map[string, ea64Def], entry string) {
 	let mut rootIn = -1
 	let mut rootSym = -1
 	match defs.Get(entry) {
-	case option.Some{Value: e}:
+	case option.Some{e}:
 		rootIn = e.input
 		rootSym = e.sym
 	case option.None:
@@ -380,7 +380,7 @@ func ea64Reach(set mut ea64Set, defs Map[string, ea64Def], entry string) {
 				continue
 			}
 			match defs.Get(d.SymNames[s]) {
-			case option.Some{Value: def}:
+			case option.Some{def}:
 				if def.input == i && def.sym == s {
 					defOf[d.SymNames[s]] = reachSec{input: i, sec: int(sh), subject: linkArm64Subject(set.ins[i].class[int(sh)])}
 				}
@@ -456,7 +456,7 @@ func ea64Symtab(w mut Buf, ins []ea64In, defs Map[string, ea64Def]) (uint64, uin
 			}
 			let name = d.SymNames[s]
 			let mine = match defs.Get(name) {
-			case option.Some{Value: x}:
+			case option.Some{x}:
 				x.input == i && x.sym == s
 			case option.None:
 				false
@@ -504,7 +504,7 @@ func linkArm64GC(ins []linkIn, entry string) []linkIn fails NotLinked {
 	let mut rootIn = -1
 	let mut rootSym = -1
 	match defs.Get(entry) {
-	case option.Some{Value: e}:
+	case option.Some{e}:
 		rootIn = e.input
 		rootSym = e.sym
 	case option.None:
@@ -531,7 +531,7 @@ func linkArm64GC(ins []linkIn, entry string) []linkIn fails NotLinked {
 				continue
 			}
 			match defs.Get(d.SymNames[s]) {
-			case option.Some{Value: def}:
+			case option.Some{def}:
 				if def.input == i && def.sym == s {
 					defOf[d.SymNames[s]] = reachSec{input: i, sec: int(sh), subject: linkArm64Subject(ins[i].class[int(sh)])}
 				}
@@ -597,7 +597,7 @@ func linkResolveArm64(ls mut linkSet, defs Map[string, linkDef]) fails NotLinked
 			if d.SymShndx[s] != uint32(0) {
 				if d.SymBinds[s] == BindWeak {
 					match defs.Get(d.SymNames[s]) {
-					case option.Some{Value: def}:
+					case option.Some{def}:
 						if def.input != i {
 							ls.ins[i].symAt[s] = ls.ins[def.input].symAt[def.sym]
 						}
@@ -608,7 +608,7 @@ func linkResolveArm64(ls mut linkSet, defs Map[string, linkDef]) fails NotLinked
 			}
 			let name = d.SymNames[s]
 			match defs.Get(name) {
-			case option.Some{Value: def}:
+			case option.Some{def}:
 				ls.ins[i].symAt[s] = ls.ins[def.input].symAt[def.sym]
 			case option.None:
 				if d.SymBinds[s] == BindWeak {
@@ -841,13 +841,13 @@ func LinkLinuxArm64(objs [][]byte, entry string) ([]byte, LinkReport) fails NotL
 	if objs.Len() == 0 {
 		return linkRefuse("input", "no objects to link")
 	}
-	let mut set = ea64Set{ins: try ea64Load(objs)}
+	let mut set = ea64Set{try ea64Load(objs)}
 	let lay = try ea64Lay(&set)
 	ea64Defined(&set, lay)
 	let defs = try ea64Globals(set.ins)
 	try ea64Resolve(&set, defs)
 	let entryAt = match defs.Get(entry) {
-	case option.Some{Value: e}:
+	case option.Some{e}:
 		if set.ins[e.input].symAt[e.sym] == linkUnplaced {
 			return linkRefuse("entry", "entry symbol \(entry) is not loaded")
 		}
@@ -864,7 +864,7 @@ func LinkLinuxArm64(objs [][]byte, entry string) ([]byte, LinkReport) fails NotL
 			}
 			let name = d.SymNames[s]
 			match defs.Get(name) {
-			case option.Some{Value: def}:
+			case option.Some{def}:
 				if def.input == i && def.sym == s {
 					let a = set.ins[i].symAt[s]
 					if a != linkUnplaced {
@@ -919,7 +919,7 @@ func ea64Rd64(bs []byte, at int) uint64 {
 
 func ea64SymAddr(syms Map[string, uint64], name string) (uint64, bool) {
 	match syms.Get(name) {
-	case option.Some{Value: v}:
+	case option.Some{v}:
 		(v, true)
 	case option.None:
 		(uint64(0), false)
@@ -1363,7 +1363,7 @@ law Ea64ReachKeepsOnlyReachedSections(seed uint32) {
 	case Unencodable:
 		return false
 	}
-	let mut set = ea64Set{ins: ea64Load(objs) catch {
+	let mut set = ea64Set{ea64Load(objs) catch {
 	case NotLinked:
 		return false
 	}}
@@ -1426,7 +1426,7 @@ law Ea64SymtabNamesOnlyKeptSymbols(seed uint32) {
 	case Unencodable:
 		return false
 	}
-	let mut set = ea64Set{ins: ea64Load(objs) catch {
+	let mut set = ea64Set{ea64Load(objs) catch {
 	case NotLinked:
 		return false
 	}}

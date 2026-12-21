@@ -36,7 +36,7 @@ law ThreeLinesABlock(n int) {
 	let k = count(n)
 	let mut doc = []Block{}
 	for i in 0..k {
-		doc = doc.Append(Para{Text: "p\(i)"})
+		doc = doc.Append(Para{"p\(i)"})
 	}
 	let out = Lines(doc)
 	let mut ok = out.Len() == 3*k
@@ -55,7 +55,7 @@ law QuoteIndents(n int) {
 	for i in 0..k {
 		ls = ls.Append("q\(i)")
 	}
-	Lines([]Block{Quote{Lines: ls}, Rule}).Len() == 2*k+3
+	Lines([]Block{Quote{ls}, Rule}).Len() == 2*k+3
 }
 
 // Tagged is the lines of doc with a header and a footer around them, made

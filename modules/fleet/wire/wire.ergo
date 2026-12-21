@@ -43,7 +43,7 @@ type Names { list []string }
 
 // NewNames is the table of names, in order; past 64 the rest are written
 // out.
-func NewNames(names []string) Names { Names{list: names} }
+func NewNames(names []string) Names { Names{names} }
 
 func indexOf(n Names, s string) int {
 	for i, x in n.list {
@@ -460,15 +460,15 @@ func End(r mut input) {
 // Decode is the value of type T the payload s holds under names.
 func Decode[T wire](names Names, s string) T fails Malformed needs wired[T] {
 	if s.Len() == 0 || int(s[0]) != Version {
-		return Malformed{Reason: "not a payload of version \(Version)"}
+		return Malformed{"not a payload of version \(Version)"}
 	}
 	let r In = input{s: s, at: 1, names: names, broken: false}
 	let v = codec.Decode[T](r) catch {
 	case _:
-		return Malformed{Reason: "no value of its type at \(r.Path())"}
+		return Malformed{"no value of its type at \(r.Path())"}
 	}
 	if r.Path() != "the end" {
-		return Malformed{Reason: "cut short, or bytes after its value, at \(r.Path())"}
+		return Malformed{"cut short, or bytes after its value, at \(r.Path())"}
 	}
 	v
 }

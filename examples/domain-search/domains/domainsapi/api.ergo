@@ -82,9 +82,9 @@ func Call(r Request) Outcome needs domains.Registry {
 	case SearchDomainsRequest as x:
 		let v = domains.Registry.SearchDomains(x.Label, x.Offset, x.Limit) catch {
 		case domains.Down as e:
-			return Rejected{Failure: Down{E: e}}
+			return Rejected{Down{e}}
 		}
-		Done{Reply: SearchDomainsReply{Value: v}}
+		Done{SearchDomainsReply{v}}
 	}
 }
 
@@ -95,7 +95,7 @@ type Client { opSearchDomains func(domains.Label, json.Optional[domains.Offset],
 // NewClient is the domains.Registry that invokes inner directly per operation.
 func NewClient(inner domains.Registry) Client {
 	Client{
-		opSearchDomains: func(label domains.Label, offset json.Optional[domains.Offset], limit json.Optional[domains.Limit]) []domains.Listing fails domains.Down { try inner.SearchDomains(label, offset, limit) },
+		func(label domains.Label, offset json.Optional[domains.Offset], limit json.Optional[domains.Limit]) []domains.Listing fails domains.Down { try inner.SearchDomains(label, offset, limit) },
 	}
 }
 
@@ -103,7 +103,7 @@ func NewClient(inner domains.Registry) Client {
 func ClientInForce() Client needs domains.Registry {
 	let held = scope.InForce[domains.Registry]()
 	Client{
-		opSearchDomains: func(label domains.Label, offset json.Optional[domains.Offset], limit json.Optional[domains.Limit]) []domains.Listing fails domains.Down { with held { try domains.Registry.SearchDomains(label, offset, limit) } },
+		func(label domains.Label, offset json.Optional[domains.Offset], limit json.Optional[domains.Limit]) []domains.Listing fails domains.Down { with held { try domains.Registry.SearchDomains(label, offset, limit) } },
 	}
 }
 
@@ -118,7 +118,7 @@ func SearchDomains(client Client, label domains.Label, offset json.Optional[doma
 type CheckedClient { send func(r Request) Outcome fails rpc.Transport }
 
 // NewCheckedClient is the CheckedClient that send answers.
-func NewCheckedClient(send own func(r Request) Outcome fails rpc.Transport) CheckedClient { CheckedClient{send: send} }
+func NewCheckedClient(send own func(r Request) Outcome fails rpc.Transport) CheckedClient { CheckedClient{send} }
 
 // SearchDomainsChecked sends domains.Registry's SearchDomains over send and validates its Outcome.
 func SearchDomainsChecked(client CheckedClient, label domains.Label, offset json.Optional[domains.Offset], limit json.Optional[domains.Limit]) []domains.Listing fails domains.Down | rpc.Transport {
@@ -159,17 +159,17 @@ type Given { Values Values, Failure Failure, Failing bool }
 // from g. It is always an Outcome r's operation can have.
 func OutcomeOf(r Request, g Given) Outcome {
 	if g.Failing && inRow(OpOf(r), g.Failure) {
-		return Rejected{Failure: g.Failure}
+		return Rejected{g.Failure}
 	}
 	match r {
 	case SearchDomainsRequest:
-		Done{Reply: SearchDomainsReply{Value: g.Values.SearchDomains}}
+		Done{SearchDomainsReply{g.Values.SearchDomains}}
 	}
 }
 
 func scripted(g Given, sent sync.Ref[[]Request]) Client {
 	Client{
-		opSearchDomains: func(label domains.Label, offset json.Optional[domains.Offset], limit json.Optional[domains.Limit]) []domains.Listing fails domains.Down {
+		func(label domains.Label, offset json.Optional[domains.Offset], limit json.Optional[domains.Limit]) []domains.Listing fails domains.Down {
 			sent.Update(func(rs []Request) []Request { rs.Append(SearchDomainsRequest{Label: label, Offset: offset, Limit: limit}) })
 			if g.Failing {
 				match g.Failure {
@@ -187,11 +187,11 @@ func callChecked(client CheckedClient, r Request) Outcome fails rpc.Transport {
 	case SearchDomainsRequest as x:
 		let v = SearchDomainsChecked(client, x.Label, x.Offset, x.Limit) catch {
 		case domains.Down as e:
-			return Rejected{Failure: Down{E: e}}
+			return Rejected{Down{e}}
 		case rpc.Transport as t:
 			return t
 		}
-		Done{Reply: SearchDomainsReply{Value: v}}
+		Done{SearchDomainsReply{v}}
 	}
 }
 
@@ -226,11 +226,11 @@ law ClientIsCall(r Request, g Given) {
 func tagObject(tag string, v json.Value) json.Value {
 	match v {
 	case json.Object as o:
-		let mut members = []json.Member{json.Member{Key: "_tag", Value: json.Str{Value: tag}}}
+		let mut members = []json.Member{json.Member{Key: "_tag", Value: json.Str{tag}}}
 		for m in o.Members {
 			members = members.Append(m)
 		}
-		json.Object{Members: members}
+		json.Object{members}
 	case json.Null, json.Boolean, json.Num, json.Str, json.Array:
 		v
 	}

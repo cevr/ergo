@@ -45,11 +45,11 @@ func carried[F](w ergoapi.Transport[Request, apiapi.Outcome, F], r Request) apia
 func small(r Request) Request {
 	match r {
 	case apiapi.FrameRequest as f:
-		apiapi.FrameRequest{Draw: api.Draw{..f.Draw, W: side(f.Draw.W), H: side(f.Draw.H)}}
+		apiapi.FrameRequest{api.Draw{..f.Draw, W: side(f.Draw.W), H: side(f.Draw.H)}}
 	case apiapi.HitTestRequest as h:
-		apiapi.HitTestRequest{Pixel: api.Pixel{..h.Pixel, W: side(h.Pixel.W), H: side(h.Pixel.H), X: side(h.Pixel.X) - 1, Y: side(h.Pixel.Y) - 1}}
+		apiapi.HitTestRequest{api.Pixel{..h.Pixel, W: side(h.Pixel.W), H: side(h.Pixel.H), X: side(h.Pixel.X) - 1, Y: side(h.Pixel.Y) - 1}}
 	case apiapi.TreeRequest as t:
-		apiapi.TreeRequest{Draw: api.Draw{..t.Draw, W: side(t.Draw.W), H: side(t.Draw.H)}}
+		apiapi.TreeRequest{api.Draw{..t.Draw, W: side(t.Draw.W), H: side(t.Draw.H)}}
 	}
 }
 

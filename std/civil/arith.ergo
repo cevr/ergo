@@ -45,7 +45,7 @@ func AddMonths(d Date, n int) Date {
 		return MaxDate()
 	}
 	let last = int64(DaysIn(int(y), monthOf(m)))
-	Date{day: int32(daysFromCivil(y, m, if c.day > last { last } else { c.day }))}
+	Date{int32(daysFromCivil(y, m, if c.day > last { last } else { c.day }))}
 }
 
 // AddYears is d moved n years, clamped as AddMonths clamps (29 February
@@ -126,11 +126,11 @@ func StartOf(d Date, u Unit) Date {
 	case Weeks as w:
 		AddDays(d, -int(floorMod(int64(time.WeekdayNumber(Weekday(d))-time.WeekdayNumber(w.First)), 7)))
 	case Months:
-		Date{day: int32(daysFromCivil(c.year, c.month, 1))}
+		Date{int32(daysFromCivil(c.year, c.month, 1))}
 	case Quarters:
-		Date{day: int32(daysFromCivil(c.year, (c.month-1)/3*3+1, 1))}
+		Date{int32(daysFromCivil(c.year, (c.month-1)/3*3+1, 1))}
 	case Years:
-		Date{day: int32(daysFromCivil(c.year, 1, 1))}
+		Date{int32(daysFromCivil(c.year, 1, 1))}
 	}
 }
 
@@ -144,12 +144,12 @@ func EndOf(d Date, u Unit) Date {
 	case Weeks as w:
 		AddDays(d, 6-int(floorMod(int64(time.WeekdayNumber(Weekday(d))-time.WeekdayNumber(w.First)), 7)))
 	case Months:
-		Date{day: int32(daysFromCivil(c.year, c.month, int64(DaysIn(int(c.year), monthOf(c.month)))))}
+		Date{int32(daysFromCivil(c.year, c.month, int64(DaysIn(int(c.year), monthOf(c.month)))))}
 	case Quarters:
 		let last = (c.month-1)/3*3 + 3
-		Date{day: int32(daysFromCivil(c.year, last, int64(DaysIn(int(c.year), monthOf(last)))))}
+		Date{int32(daysFromCivil(c.year, last, int64(DaysIn(int(c.year), monthOf(last)))))}
 	case Years:
-		Date{day: int32(daysFromCivil(c.year, 12, 31))}
+		Date{int32(daysFromCivil(c.year, 12, 31))}
 	}
 }
 
@@ -171,7 +171,7 @@ func anyUnit(n int64, first int64) Unit {
 	case 0:
 		Days
 	case 1:
-		Weeks{First: weekdayOf(within(first, 0, 6))}
+		Weeks{weekdayOf(within(first, 0, 6))}
 	case 2:
 		Months
 	case 3:

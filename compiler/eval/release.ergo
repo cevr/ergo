@@ -65,7 +65,7 @@ func releaseRecordPackage(prog mut Program, pkgIdx uint32, pkgPath string, d loa
 	let mut reach = res.Len() > 0
 	for dep in d.K.Deps {
 		match prog.Releases.Res.Get(dep.Path) {
-		case option.Some{Value: m}:
+		case option.Some{m}:
 			reach = reach || m.Len() > 0
 		case option.None:
 		}
@@ -88,13 +88,13 @@ func releasePoints(t releaseTable, pkg uint32) option.Option[diag.ReleasePoints]
 	if r.Owned.Len() == 0 {
 		return option.None
 	}
-	option.Some{Value: r}
+	option.Some{r}
 }
 
 // releaseOwns is whether r says the frame owns the binding declared at row.
 func releaseOwns(r diag.ReleasePoints, row int) bool {
 	match r.Owned.Get(row) {
-	case option.Some{Value: b}:
+	case option.Some{b}:
 		b
 	case option.None:
 		false
@@ -111,7 +111,7 @@ func releaseOpen(prog mut Program, fb mut FnBuilder, node dense.ID[syntax.Node])
 	let mut slots = []uint32{}
 	if first {
 		match releasePoints(prog.Releases, fb.PkgIdx) {
-		case option.Some{Value: r}:
+		case option.Some{r}:
 			for key, slot in fb.LocalByDef {
 				if slot < fb.ParamCount {
 					let row = strconv.Atoi(key) catch {
@@ -173,7 +173,7 @@ func releaseBranch(prog mut Program, fb mut FnBuilder, node dense.ID[syntax.Node
 // flow says the frame owns it.
 func releaseOwnLet(prog mut Program, ctx mut CompileUnitCtx, fb mut FnBuilder, nm dense.ID[syntax.Node], slot uint32) {
 	match releasePoints(prog.Releases, fb.PkgIdx) {
-	case option.Some{Value: r}:
+	case option.Some{r}:
 		if !releaseOwns(r, dense.Index(bind.PNodeOf(ctx.K.Ps, int(fb.File), nm))) {
 			return
 		}
@@ -193,7 +193,7 @@ func releaseOwnLet(prog mut Program, ctx mut CompileUnitCtx, fb mut FnBuilder, n
 // statements say theirs).
 func releaseDisown(prog mut Program, ctx mut CompileUnitCtx, fb mut FnBuilder, st dense.ID[syntax.Node]) {
 	let r = match releasePoints(prog.Releases, fb.PkgIdx) {
-	case option.Some{Value: x}:
+	case option.Some{x}:
 		x
 	case option.None:
 		return
@@ -213,9 +213,9 @@ func releaseDisown(prog mut Program, ctx mut CompileUnitCtx, fb mut FnBuilder, s
 		}
 		if kd == syntax.KIdent {
 			match r.Hands.Get(dense.Index(bind.PNodeOf(ctx.K.Ps, int(fb.File), x))) {
-			case option.Some{Value: decl}:
+			case option.Some{decl}:
 				match fb.LocalByDef.Get("\(decl)") {
-				case option.Some{Value: slot}:
+				case option.Some{slot}:
 					slots = slots.Append(slot)
 				case option.None:
 				}
@@ -307,9 +307,9 @@ func releaseQueueElem(prog Program, t uint32) option.Option[uint32] {
 		return option.None
 	}
 	match prog.Types.InstArgs.Get(t) {
-	case option.Some{Value: args}:
+	case option.Some{args}:
 		if args.Len() == 1 {
-			return option.Some{Value: args[0]}
+			return option.Some{args[0]}
 		}
 	case option.None:
 	}
@@ -326,7 +326,7 @@ func releaseHolds(prog Program, t uint32, depth int) bool {
 		return true
 	}
 	match releaseQueueElem(prog, t) {
-	case option.Some{Value: e}:
+	case option.Some{e}:
 		return releaseHolds(prog, e, depth+1)
 	case option.None:
 	}
@@ -352,14 +352,14 @@ func releaseValue(prog mut Program, vm mut VM, v Val, t uint32, file uint32, nod
 		return
 	}
 	match releaseCloseOf(*prog, t) {
-	case option.Some{Value: fnIdx}:
+	case option.Some{fnIdx}:
 		RetainVal(&prog.Arena, v)
 		releaseCall(prog, vm, fnIdx, v, file, node)
 	case option.None:
 	}
 	if (v.Tag == TagQueue || v.Tag == TagQueueOpen) && int(v.Aux) < vm.Queues.Len() {
 		match releaseQueueElem(*prog, t) {
-		case option.Some{Value: e}:
+		case option.Some{e}:
 			if releaseHolds(*prog, e, 0) {
 				let mut q = vm.Queues[int(v.Aux)]
 				let left = q.Buf
@@ -403,7 +403,7 @@ func releaseCall(prog mut Program, vm mut VM, fnIdx uint32, v Val, file uint32, 
 	let savedRet = vm.RetVal
 	vm.Ctl = CtlNone
 	let targs = match prog.Types.InstArgs.Get(v.Type) {
-	case option.Some{Value: a}:
+	case option.Some{a}:
 		a
 	case option.None:
 		[]uint32{}
@@ -690,4 +690,127 @@ law FlowWalksOnlyWhereAResourceIs(a uint8, b uint8) {
 	}
 	let (prog, _) = CompileProgram(load.LoadAll(units, []types.Iface{}, 1))
 	ReleaseWalks(prog) == n-j
+}
+
+// releaseOwnBinding emits OpOwn, in the current block, for each name the
+// pattern pat binds (at any depth: an as name, a bound name in a tuple, a
+// record field or an alternative) that the flow says the frame owns
+// (diag.ReleasePoints.Owned: a case clause's binding of a resource part
+// the clause moved its subject into, as stage 0's PatternOwners.Bindings),
+// so the block releases what the clause neither hands off nor closes. It
+// runs where the clause has matched, before its body.
+func releaseOwnBinding(prog mut Program, fb mut FnBuilder, pat uint32, node dense.ID[syntax.Node]) {
+	let r = match releasePoints(prog.Releases, fb.PkgIdx) {
+	case option.Some{x}:
+		x
+	case option.None:
+		return
+	}
+	let n = prog.Releases.Scopes.Len()
+	if n == 0 {
+		return
+	}
+	let mut stack = []uint32{pat}
+	let mut slots = []uint32{}
+	for stack.Len() > 0 {
+		let i = stack[stack.Len()-1]
+		stack = stack[0 : stack.Len()-1]
+		if int(i) >= prog.Pats.Len() {
+			continue
+		}
+		let pn = prog.Pats[int(i)]
+		if pn.Kind == PatBind || pn.Kind == PatAs {
+			slots = slots.Append(pn.Slot)
+		}
+		if pn.Kind == PatAs || pn.Kind == PatTuple || pn.Kind == PatOr {
+			for c in 0..int(pn.ChildCount) {
+				if int(pn.ChildStart)+c < prog.PatChildren.Len() {
+					stack = stack.Append(prog.PatChildren[int(pn.ChildStart)+c])
+				}
+			}
+		}
+		if pn.Kind == PatRecord {
+			for c in 0..int(pn.FieldCount) {
+				if int(pn.FieldStart)+c < prog.PatFields.Len() {
+					stack = stack.Append(prog.PatFields[int(pn.FieldStart)+c].PatIdx)
+				}
+			}
+		}
+	}
+	let mut owned = []uint32{}
+	for key, slot in fb.LocalByDef {
+		if slices.Contains(slots, slot) && !slices.Contains(owned, slot) {
+			let row = strconv.Atoi(key) catch {
+			case strconv.Malformed:
+				-1
+			case strconv.OutOfRange:
+				-1
+			}
+			if releaseOwns(r, row) {
+				owned = owned.Append(slot)
+			}
+		}
+	}
+	for s in slices.Sort(owned) {
+		EmitOp(prog, OpOwn, uint8(0), s, uint32(0), uint32(0), fb.File, node)
+		prog.Releases.Scopes[n-1].Slots = prog.Releases.Scopes[n-1].Slots.Append(s)
+	}
+}
+
+// PatternBindingsReleaseAsTheGoRoute: a match clause that binds a Closer
+// part of an owned subject (an own parameter or a let) by a field, in a
+// nested record pattern or whole by as, takes the subject over: the part
+// handed back wrapped is not closed, and handed to a let, lent before a
+// return, or lent and dropped in the arm it is closed once, as on the Go
+// route (stage 0's PatternOwners: the subject moves into the bindings,
+// which the arm releases); a clause that binds no Closer (a field bound to _, a variant
+// with none) leaves the subject to its owner, which closes it once. The
+// names of a tuple let (plain, with a name written _, mut, and with one
+// name handed back) are owned as a single let's are: each one that is not
+// handed back is closed once. The count is read right after the call
+// returns.
+// Mutants: eval-pattern-binding-gets-no-own, eval-tuple-let-names-get-no-own.
+law PatternBindingsReleaseAsTheGoRoute(f uint8, k bool, u uint8) {
+	let fi = int(f % 6)
+	let ui = int(u % 4)
+	let subjects = []string{"MyOpt[C]", "MyOpt[C]", "MyOpt[Box]", "MyOpt[C]", "MyOpt[C]", "MyOpt[C]"}
+	let patterns = []string{"MySome[C]{Value: v}", "MySome[C]{Value: _}", "MySome[Box]{Value: Box{c: v, n: _}}", "MyNone", "MySome[C] as v", "MyNone"}
+	let others = []string{"MyNone", "MyNone", "MyNone", "_", "MyNone", "_"}
+	let makes = []string{"MySome[C]{Value: C{name: \"a\", log: log}}", "MySome[C]{Value: C{name: \"a\", log: log}}", "MySome[Box]{Value: Box{c: C{name: \"a\", log: log}, n: 1}}", "MySome[C]{Value: C{name: \"a\", log: log}}", "MySome[C]{Value: C{name: \"a\", log: log}}", "MyNone"}
+	let wraps = []string{"MySome[C]{Value: v}", "", "MySome[Box]{Value: Box{c: v, n: 1}}", "", "v", ""}
+	let binds = fi == 0 || fi == 2 || fi == 4
+	let ret = binds && ui == 3
+	let use = if !binds {
+		""
+	} else if ui == 3 {
+		"\t\treturn " + wraps[fi] + "\n"
+	} else if ui == 0 {
+		"\t\tlet w = v\n\t\tlendT(w)\n"
+	} else if ui == 1 {
+		"\t\tlendT(v)\n\t\treturn\n"
+	} else {
+		"\t\tlendT(v)\n"
+	}
+	let other = if ret { "\t\treturn MyNone\n" } else { "" }
+	let sig = if k { "(log sync.Ref[[]string])" } else { "(o own " + subjects[fi] + ")" }
+	let mut fn = "func f" + sig + (if ret { " " + subjects[fi] } else { "" }) + " {\n"
+	if k {
+		fn = fn + "\tlet o " + subjects[fi] + " = " + makes[fi] + "\n"
+	}
+	fn = fn + "\tmatch o {\n\tcase " + patterns[fi] + ":\n" + use + "\tcase " + others[fi] + ":\n" + other + "\t}\n}\n"
+	let mut arg = if k { "log" } else { makes[fi] }
+	let mut want = if ret { 0 } else { 1 }
+	let mut back = ret
+	if fi == 5 {
+		let lets = []string{"\tlet (a, b) = two(log)\n\tlet w = a\n\tlendT(w)\n\tlendT(b)\n", "\tlet (a, _) = pair(log)\n\tlendT(a)\n", "\tlet mut (a, b) = two(log)\n\tlendT(a)\n\tlendT(b)\n", "\tlet (a, b) = two(log)\n\tlendT(b)\n\ta\n"}
+		back = ui == 3
+		fn = "func f(log sync.Ref[[]string])" + (if back { " C" } else { "" }) + " {\n" + lets[ui] + "}\n"
+		arg = "log"
+		want = if ui == 0 || ui == 2 { 2 } else { 1 }
+	}
+	let call = if back { "\tlet back = f(" + arg + ")\n" } else { "\tf(" + arg + ")\n" }
+	let after = if back { "\tlendT(back)\n" } else { "" }
+	let src = "import core\nimport sync\n\ntype C { name string, log sync.Ref[[]string] } implements core.Closer\n\nfunc Close(c C) {\n\tlet _ = sync.Modify(c.log, func(v []string) (int, []string) { (0, v.Append(c.name)) })\n}\n\ntype MySome[T own] { Value T }\n\ntype MyNone {}\n\ntype MyOpt[T own] = MySome[T] | MyNone\n\ntype Box { c C, n int }\n\nfunc lendT[T own](x T) {}\n\nfunc two(log sync.Ref[[]string]) (C, C) { (C{name: \"a\", log: log}, C{name: \"b\", log: log}) }\n\nfunc pair(log sync.Ref[[]string]) (C, int) { (C{name: \"a\", log: log}, 1) }\n\n" + fn + "\ntest Releases {\n\tlet log = sync.NewRef[[]string]([]string{})\n" + call + "\tlet got = sync.Modify(log, func(v []string) ([]string, []string) { (v, v) })\n" + after + "\tassert got.Len() == \(want)\n}\n"
+	let (lines, _) = releaseVerdicts(src)
+	lines == []string{"ok Releases"}
 }

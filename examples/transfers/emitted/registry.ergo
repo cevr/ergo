@@ -67,7 +67,7 @@ func Wait(w World, d duration) World {
 		if k < 0 {
 			break
 		}
-		u = machines.Next(u, Step(u, Succeeded{ID: jobs[k].ID}))
+		u = machines.Next(u, Step(u, Succeeded{jobs[k].ID}))
 		let mut rest = []Job{}
 		for i, j in jobs {
 			if i != k {

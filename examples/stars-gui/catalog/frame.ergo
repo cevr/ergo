@@ -58,7 +58,7 @@ law FrameMarksTheCursor(rows []Star, signals []Signal) {
 		s = After(s, sig)
 	}
 	s = After(s, Cancel)
-	s = After(s, Move{By: 2})
+	s = After(s, Move{2})
 	let g = GridOf(s)
 	if g.View.Len() == 0 {
 		return true

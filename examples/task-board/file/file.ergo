@@ -35,22 +35,22 @@ func Load(s Sheet) option.Option[[]board.Column] fails board.Broken {
 	case fs.NotFound:
 		return option.None
 	case fs.Denied as d:
-		return board.Broken{Why: "permission denied: " + d.Path}
+		return board.Broken{"permission denied: " + d.Path}
 	case fs.Failed as f:
-		return board.Broken{Why: f.Path + ": " + f.Reason}
+		return board.Broken{f.Path + ": " + f.Reason}
 	}
-	option.Some[[]board.Column]{Value: try Decode(s.path, text)}
+	option.Some[[]board.Column]{try Decode(s.path, text)}
 }
 
 // Save writes columns as the file.
 func Save(s Sheet, columns []board.Column) fails board.Broken {
 	s.writes.WriteFile(s.path, Encode(columns)) catch {
 	case fs.NotFound as n:
-		return board.Broken{Why: "no directory for " + n.Path}
+		return board.Broken{"no directory for " + n.Path}
 	case fs.Denied as d:
-		return board.Broken{Why: "permission denied: " + d.Path}
+		return board.Broken{"permission denied: " + d.Path}
 	case fs.Failed as f:
-		return board.Broken{Why: f.Path + ": " + f.Reason}
+		return board.Broken{f.Path + ": " + f.Reason}
 	}
 }
 
@@ -61,7 +61,7 @@ type saved { Columns []board.Column }
 func codec() json.Codec[saved] { json.Codec[saved]{MaxBytes: 1 << 20, MaxDepth: 8} }
 
 // Encode is the file's text for columns.
-func Encode(columns []board.Column) string { json.Encode(codec(), saved{Columns: columns}) + "\n" }
+func Encode(columns []board.Column) string { json.Encode(codec(), saved{columns}) + "\n" }
 
 // ACutFileIsNamed: a file cut short anywhere before its last byte loads
 // as Broken, naming the file.
@@ -82,11 +82,11 @@ law ACutFileIsNamed(n int, cut int where 0 <= cut) {
 func Decode(path string, text string) []board.Column fails board.Broken {
 	let s = json.Decode(codec(), text) catch {
 	case json.Malformed as m:
-		return board.Broken{Why: "\(path): offset \(m.Offset): \(m.Reason)"}
+		return board.Broken{"\(path): offset \(m.Offset): \(m.Reason)"}
 	case stdcodec.WireMissingField as m:
-		return board.Broken{Why: "\(path): \(at(m.Path, m.Field)) is missing"}
+		return board.Broken{"\(path): \(at(m.Path, m.Field)) is missing"}
 	case stdcodec.WireWrongKind as w:
-		return board.Broken{Why: "\(path): \(at(w.Path, "")) is not \(w.Want)"}
+		return board.Broken{"\(path): \(at(w.Path, "")) is not \(w.Want)"}
 	}
 	s.Columns
 }

@@ -121,7 +121,7 @@ func Connect(t own Transport, title string, width int, height int) Client fails 
 	}
 	let display = try c.alloc()
 	if display != proto.DisplayId {
-		return Disconnected{Reason: "wl_display is not object 1"}
+		return Disconnected{"wl_display is not object 1"}
 	}
 	let registry = try c.alloc()
 	c.st.Update(func(s clientState) clientState { clientState{..s, registry: registry} })
@@ -148,7 +148,7 @@ func Connect(t own Transport, title string, width int, height int) Client fails 
 	try c.send(proto.GetToplevel(xdg, toplevel), []net.FD{})
 	let named = proto.SetTitle(toplevel, title) catch {
 	case wire.BadString, wire.ArgMismatch:
-		return Disconnected{Reason: "the title is not a wire string"}
+		return Disconnected{"the title is not a wire string"}
 	}
 	try c.send(named, []net.FD{})
 	try c.send(proto.SurfaceCommit(surface), []net.FD{})
@@ -165,14 +165,14 @@ func clientGlobalOf(globals []clientGlobal, iface string, least uint32) clientGl
 			return g
 		}
 	}
-	MissingGlobal{Interface: iface}
+	MissingGlobal{iface}
 }
 
 // alloc is a fresh client object id.
 func alloc(c Client) uint32 fails Disconnected {
 	c.ids.Alloc() catch {
 	case wire.Exhausted:
-		return Disconnected{Reason: "client object ids exhausted"}
+		return Disconnected{"client object ids exhausted"}
 	}
 }
 
@@ -181,7 +181,7 @@ func bind(c Client, g clientGlobal, version uint32) uint32 fails Disconnected | 
 	let id = try c.alloc()
 	let m = proto.Bind(c.st.Get().registry, g.name, g.iface, version, id) catch {
 	case wire.BadString, wire.ArgMismatch:
-		return Disconnected{Reason: "cannot encode the bind of " + g.iface}
+		return Disconnected{"cannot encode the bind of " + g.iface}
 	}
 	try c.send(m, []net.FD{})
 	id
@@ -192,15 +192,15 @@ func send(c Client, m wire.Message, fds []net.FD) fails Disconnected | Composito
 	try c.alive()
 	let bytes = clientCodec.Encode(m) catch {
 	case wire.BadSize:
-		return Disconnected{Reason: "a request too large for the wire"}
+		return Disconnected{"a request too large for the wire"}
 	}
 	c.t.Send(bytes, fds) catch {
 	case TransportClosed:
 		c.end("the compositor closed the connection")
-		return Disconnected{Reason: "the compositor closed the connection"}
+		return Disconnected{"the compositor closed the connection"}
 	case TransportFailed as e:
 		c.end(e.Reason)
-		return Disconnected{Reason: e.Reason}
+		return Disconnected{e.Reason}
 	}
 }
 
@@ -211,7 +211,7 @@ func alive(c Client) fails Disconnected | CompositorError {
 		return CompositorError{Object: s.errObject, Code: s.errCode, Message: s.errMessage}
 	}
 	if s.ended {
-		return Disconnected{Reason: s.reason}
+		return Disconnected{s.reason}
 	}
 }
 
@@ -253,10 +253,10 @@ func Read(c Client) fails Disconnected | CompositorError {
 	let p = c.t.Recv(clientReadMax, clientReadFDs) catch {
 	case TransportClosed:
 		c.end("the compositor closed the connection")
-		return Disconnected{Reason: "the compositor closed the connection"}
+		return Disconnected{"the compositor closed the connection"}
 	case TransportFailed as e:
 		c.end(e.Reason)
-		return Disconnected{Reason: e.Reason}
+		return Disconnected{e.Reason}
 	}
 	match p {
 	case Packet{Bytes: bytes, FDs: fds}:
@@ -264,7 +264,7 @@ func Read(c Client) fails Disconnected | CompositorError {
 		for cur.Len() > 0 {
 			let (fd, rest) = slices.Take(cur, 0)
 			cur = rest
-			c.fds.Offer(clientFd{fd: fd}) catch {
+			c.fds.Offer(clientFd{fd}) catch {
 			case queue.Closed, queue.Full:
 			}
 		}
@@ -273,7 +273,7 @@ func Read(c Client) fails Disconnected | CompositorError {
 	let stream = clientCodec.Split(c.st.Get().inbox) catch {
 	case wire.BadSize:
 		c.end("the compositor sent a message of a bad size")
-		return Disconnected{Reason: "the compositor sent a message of a bad size"}
+		return Disconnected{"the compositor sent a message of a bad size"}
 	}
 	c.st.Update(func(s clientState) clientState { clientState{..s, inbox: stream.Rest} })
 	for m in stream.Messages {
@@ -332,7 +332,7 @@ func dispatch(c Client, m wire.Message) fails Disconnected | CompositorError {
 		}
 		c.ids.Retire(m.Object)
 		c.st.Update(func(x clientState) clientState { clientState{..x, frameCb: 0} })
-		c.emit(FrameDone{At: d.Data})
+		c.emit(FrameDone{d.Data})
 		return
 	}
 	if m.Object == s.wm {
@@ -340,7 +340,7 @@ func dispatch(c Client, m wire.Message) fails Disconnected | CompositorError {
 		case proto.UnknownEvent, wire.Truncated, wire.BadString, wire.MissingFD, wire.TrailingBytes:
 			return
 		}
-		try c.send(proto.PongRequest(s.wm, proto.Pong{Serial: p.Serial}), []net.FD{})
+		try c.send(proto.PongRequest(s.wm, proto.Pong{p.Serial}), []net.FD{})
 		return
 	}
 	if m.Object == s.toplevel {
@@ -384,9 +384,9 @@ func dispatch(c Client, m wire.Message) fails Disconnected | CompositorError {
 		case proto.UnknownEvent, wire.Truncated, wire.BadString, wire.MissingFD, wire.TrailingBytes:
 			return
 		}
-		c.emit(Pointer{Event: e})
+		c.emit(Pointer{e})
 		if s.seatVer < uint32(5) {
-			c.emit(Pointer{Event: proto.PointerFrame})
+			c.emit(Pointer{proto.PointerFrame})
 		}
 		return
 	}
@@ -398,15 +398,15 @@ func dispatch(c Client, m wire.Message) fails Disconnected | CompositorError {
 		match e {
 		case proto.KeyboardKeymap:
 			match c.fds.Poll() {
-			case option.Some[clientFd]{Value: cell}:
+			case option.Some[clientFd]{cell}:
 				match cell {
-				case clientFd{fd: fd}:
+				case clientFd{fd}:
 					fd.Close()
 				}
 			case option.None:
 			}
 		case _:
-			c.emit(Keyboard{Event: e})
+			c.emit(Keyboard{e})
 		}
 		return
 	}
@@ -489,7 +489,7 @@ func Present(c Client, frame raster.Frame, damage []scene.Rect, whole bool, want
 		}
 	}
 	match c.shm.Poll() {
-	case option.Some[ShmBuffer]{Value: mem}:
+	case option.Some[ShmBuffer]{mem}:
 		for r in copy {
 			mem.WriteBGRA(base+r.Y0*stride+r.X0*4, stride, frame, r) catch {
 			case ShmFailed as e:
@@ -499,7 +499,7 @@ func Present(c Client, frame raster.Frame, damage []scene.Rect, whole bool, want
 		}
 		c.keepShm(mem)
 	case option.None:
-		return ShmFailed{Reason: "no shared memory"}
+		return ShmFailed{"no shared memory"}
 	}
 	c.st.Update(func(x clientState) clientState {
 		let mut stale = [][]scene.Rect{}
@@ -578,7 +578,7 @@ func keepShm(c Client, mem own ShmBuffer) {
 // closeShm closes the pool's memory, if there is one.
 func closeShm(c Client) {
 	match c.shm.Poll() {
-	case option.Some[ShmBuffer]{Value: mem}:
+	case option.Some[ShmBuffer]{mem}:
 		mem.Close()
 	case option.None:
 	}

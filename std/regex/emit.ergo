@@ -1099,7 +1099,7 @@ func emitMappedErgo(target string, src []byte, shape patternShape, nfa compiledN
 	if st.diags.Len() > 0 {
 		return content.MappedErgo{
 			Source: "",
-			Spans:  content.SourceSpanMap{Entries: []content.SpanMapping{}},
+			Spans:  content.SourceSpanMap{[]content.SpanMapping{}},
 			Diags:  st.diags,
 			Digest: []byte{},
 		}
@@ -1166,7 +1166,7 @@ func emitMappedErgo(target string, src []byte, shape patternShape, nfa compiledN
 	let digest = sha256.Sum(outSrc).Bytes()
 	content.MappedErgo{
 		Source: outSrc,
-		Spans:  content.SourceSpanMap{Entries: spans},
+		Spans:  content.SourceSpanMap{spans},
 		Diags:  []content.MapperDiag{},
 		Digest: digest,
 	}

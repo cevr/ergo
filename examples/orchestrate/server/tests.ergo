@@ -159,7 +159,7 @@ test SteppedHostWaitHysteresisAndTimeout {
 func runFollowTest(svc orchestrate.Service, h steppedHost, policy orchestrate.ReadinessPolicy, req orchestrate.EventsSinceInput, rec io.Recorder, manual time.Manual) int fails orchestrate.InvalidInput | orchestrate.StoreFailed {
 	let followTask = task.Go() {
 		with context { io.Stdout: rec, time.Clock: manual, time.Scheduler: manual } {
-			RunEventsFollow(svc, option.Some[host.System]{Value: h}, policy, req, 1s, true, 3)
+			RunEventsFollow(svc, option.Some[host.System]{h}, policy, req, 1s, true, 3)
 		}
 	}
 	manual.Advance(0ns)
@@ -220,9 +220,9 @@ test EventsFollowStreamsAndDeduplicates {
 		Run:    json.Absent,
 		Kind:   json.Absent,
 		UnitID: json.Absent,
-		Since:  json.Present[int]{Value: 0},
-		Limit:  json.Present[int]{Value: 50},
-		Source: json.Present[string]{Value: "event_log"},
+		Since:  json.Present[int]{0},
+		Limit:  json.Present[int]{50},
+		Source: json.Present[string]{"event_log"},
 	}
 	let emitted = runFollowTest(svc, h, policy, req, rec, manual) catch {
 	case orchestrate.InvalidInput | orchestrate.StoreFailed:
@@ -307,7 +307,7 @@ test MCPStdioResourcesSubscribeAndPush {
 	let h = steppedHost{step: sync.NewRef(0), caps: []host.Status{mkStatus(2.0, int64(20), int64(90))}}
 	let svc = memory.Projected(orchestrate.NewServiceWithHost(st, clk, h), memory.NewGit(), "ergo")
 	let n = mcp.NewNotifier(32)
-	let hub = with context { orchestrate.Api: svc } { NewControlHub(st, svc, toolsOver, h, clk, orchestrate.DefaultReadinessPolicy(), option.Some[mcp.Notifier]{Value: n}, option.None) }
+	let hub = with context { orchestrate.Api: svc } { NewControlHub(st, svc, toolsOver, h, clk, orchestrate.DefaultReadinessPolicy(), option.Some[mcp.Notifier]{n}, option.None) }
 	let msgs = []string{
 		"{\"jsonrpc\":\"2.0\",\"id\":1,\"method\":\"initialize\",\"params\":{\"protocolVersion\":\"2025-06-18\",\"capabilities\":{},\"clientInfo\":{\"name\":\"t\",\"version\":\"1\"}}}",
 		"{\"jsonrpc\":\"2.0\",\"method\":\"notifications/initialized\"}",
@@ -372,7 +372,7 @@ func runHTTPMCPStreamExchange(client httpmcp.Client, net http.Handler, sess http
 		httpmcp.CloseStreams(sess, sid)
 		return []mcp.Notification{}
 	}
-	let _ = net.Send(http.Request{Method: "GET", Path: "/readiness", RawPath: "/readiness", Query: []http.Field{}, Header: []http.Field{}, Body: http.Buffered{Text: ""}}) catch {
+	let _ = net.Send(http.Request{Method: "GET", Path: "/readiness", RawPath: "/readiness", Query: []http.Field{}, Header: []http.Field{}, Body: http.Buffered{""}}) catch {
 	case http.RequestFailed:
 		httpmcp.CloseStreams(sess, sid)
 		return []mcp.Notification{}
@@ -392,12 +392,12 @@ test MCPHTTPInMemorySSEPushAndEndpoints {
 		},
 	}
 	let svc = memory.Projected(orchestrate.NewServiceWithHost(st, clk, h), memory.NewGit(), "ergo")
-	let sess = httpmcp.NewSessions(fixedSecure{seq: sync.NewRef(1)})
-	let hub = with context { orchestrate.Api: svc } { NewControlHub(st, svc, toolsOver, h, clk, orchestrate.DefaultReadinessPolicy(), option.None, option.Some[httpmcp.Sessions]{Value: sess}) }
+	let sess = httpmcp.NewSessions(fixedSecure{sync.NewRef(1)})
+	let hub = with context { orchestrate.Api: svc } { NewControlHub(st, svc, toolsOver, h, clk, orchestrate.DefaultReadinessPolicy(), option.None, option.Some[httpmcp.Sessions]{sess}) }
 	let ep = httpmcp.NewFull(hub.Full, httpmcp.Options{
 		AllowedOrigins: []string{},
 		MaxBodyBytes:   1048576,
-		Sessions:       httpmcp.Stateful{Store: sess},
+		Sessions:       httpmcp.Stateful{sess},
 	})
 	let net = http.InMemory(func(r http.Request) http.Response needs http.Streaming {
 		with context { time.Clock: clk, time.Scheduler: clk } {
@@ -405,14 +405,14 @@ test MCPHTTPInMemorySSEPushAndEndpoints {
 		}
 	})
 
-	let hz = net.Send(http.Request{Method: "GET", Path: "/healthz", RawPath: "/healthz", Query: []http.Field{}, Header: []http.Field{}, Body: http.Buffered{Text: ""}}) catch {
+	let hz = net.Send(http.Request{Method: "GET", Path: "/healthz", RawPath: "/healthz", Query: []http.Field{}, Header: []http.Field{}, Body: http.Buffered{""}}) catch {
 	case http.RequestFailed:
 		assert false
 		return
 	}
 	assert hz.Status == 200
 
-	let r1 = net.Send(http.Request{Method: "GET", Path: "/readiness", RawPath: "/readiness", Query: []http.Field{}, Header: []http.Field{}, Body: http.Buffered{Text: ""}}) catch {
+	let r1 = net.Send(http.Request{Method: "GET", Path: "/readiness", RawPath: "/readiness", Query: []http.Field{}, Header: []http.Field{}, Body: http.Buffered{""}}) catch {
 	case http.RequestFailed:
 		assert false
 		return
@@ -458,7 +458,7 @@ test MCPHTTPInMemorySSEPushAndEndpoints {
 	}
 	assert sawEventURI && sawReadinessURI
 
-	let evJSON = net.Send(http.Request{Method: "GET", Path: "/events", RawPath: "/events", Query: []http.Field{http.Field{Name: "repo", Value: "ergo"}, http.Field{Name: "run", Value: "wf10"}, http.Field{Name: "limit", Value: "5"}}, Header: []http.Field{}, Body: http.Buffered{Text: ""}}) catch {
+	let evJSON = net.Send(http.Request{Method: "GET", Path: "/events", RawPath: "/events", Query: []http.Field{http.Field{Name: "repo", Value: "ergo"}, http.Field{Name: "run", Value: "wf10"}, http.Field{Name: "limit", Value: "5"}}, Header: []http.Field{}, Body: http.Buffered{""}}) catch {
 	case http.RequestFailed:
 		assert false
 		return
@@ -519,12 +519,12 @@ func RunCheck(p loopbackSSEProvider) bool {
 	let clk = time.NewManual(1700000500)
 	let h = steppedHost{step: sync.NewRef(0), caps: []host.Status{mkStatus(2.0, int64(20), int64(90))}}
 	let svc = memory.Projected(orchestrate.NewServiceWithHost(st, clk, h), memory.NewGit(), "ergo")
-	let sess = httpmcp.NewSessions(fixedSecure{seq: sync.NewRef(10)})
-	let hub = with context { orchestrate.Api: svc } { NewControlHub(st, svc, toolsOver, h, clk, orchestrate.DefaultReadinessPolicy(), option.None, option.Some[httpmcp.Sessions]{Value: sess}) }
+	let sess = httpmcp.NewSessions(fixedSecure{sync.NewRef(10)})
+	let hub = with context { orchestrate.Api: svc } { NewControlHub(st, svc, toolsOver, h, clk, orchestrate.DefaultReadinessPolicy(), option.None, option.Some[httpmcp.Sessions]{sess}) }
 	let ep = httpmcp.NewFull(hub.Full, httpmcp.Options{
 		AllowedOrigins: []string{},
 		MaxBodyBytes:   1048576,
-		Sessions:       httpmcp.Stateful{Store: sess},
+		Sessions:       httpmcp.Stateful{sess},
 	})
 	let listener = p.netHost.Listen("127.0.0.1:0") catch {
 	case net.ListenFailed | net.Denied:
@@ -558,7 +558,7 @@ func RunCheck(p loopbackSSEProvider) bool {
 					(next, next)
 				})
 				if strings.Contains(joined, "loopback-pushed") {
-					return http.SinkFailed{Reason: "done"}
+					return http.SinkFailed{"done"}
 				}
 			},
 		) catch {

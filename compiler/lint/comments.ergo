@@ -128,7 +128,7 @@ func ParseDirective(text string) ParsedDirective {
 	}
 	let cutOpt = strings.Cut(rest, " --")
 	let (before, after, found) = match cutOpt {
-	case option.Some{Value: h}:
+	case option.Some{h}:
 		(h.Before, h.After, true)
 	case option.None:
 		("", "", false)
@@ -141,7 +141,7 @@ func ParseDirective(text string) ParsedDirective {
 	}
 	let rule = words[0]
 	match strings.Cut(rule, "/") {
-	case option.Some{Value: h}:
+	case option.Some{h}:
 		if !ValidKebabName(h.Before) || !ValidKebabName(h.After) {
 			return ParsedDirective{..empty, IsDirective: true, Form: FormMalformed, Rule: rule, Reason: reason}
 		}
@@ -200,7 +200,7 @@ func markKept(kept mut []bool, g int) {
 func keepTypeMembers(p syntax.Parsed, spec dense.Opt[syntax.Node], kept mut []bool) {
 	let t = p.Tree
 	let sid = match dense.Unpack(spec) {
-	case option.Some{Value: s}:
+	case option.Some{s}:
 		s
 	case option.None:
 		return
@@ -664,7 +664,7 @@ let allErgoKeywords = Map[string, bool]{
 
 func isKeywordOrReserved(w string) bool {
 	match allErgoKeywords.Get(w) {
-	case option.Some{Value: v}:
+	case option.Some{v}:
 		v
 	case option.None:
 		false
@@ -775,7 +775,7 @@ func parsesAsCode(text string) bool {
 			let d = syntax.Item(fp.Tree, root.Decls, 0)
 			if syntax.KindOf(fp.Tree, d) == syntax.KFuncDecl {
 				match dense.Unpack(syntax.FuncDeclOf(fp.Tree, d).Body) {
-				case option.Some{Value: b}:
+				case option.Some{b}:
 					let bl = syntax.BlockStmtOf(fp.Tree, b)
 					for i in 0..syntax.Len(bl.List) {
 						if !isLoneOperandStmt(fp.Tree, syntax.Item(fp.Tree, bl.List, i)) {

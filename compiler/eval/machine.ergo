@@ -17,7 +17,7 @@ type machineDecl { File int, Spec dense.ID[syntax.Node] }
 func machineConvAt(ctx CompileUnitCtx, file uint32, id dense.ID[syntax.Node]) uint32 {
 	let pn = bind.PNodeOf(ctx.K.Ps, int(file), id)
 	match ctx.MachineTo.Get(dense.Index(pn)) {
-	case option.Some{Value: t}:
+	case option.Some{t}:
 		t
 	case option.None:
 		TypeVoid
@@ -45,7 +45,7 @@ func machineDeclOf(prog Program, pkg uint32, name string) option.Option[machineD
 			match dense.Unpack(td.Spec) {
 			case option.Some as s:
 				if syntax.KindOf(p.Tree, s.Value) == syntax.KMachineType {
-					return option.Some{Value: machineDecl{File: file, Spec: s.Value}}
+					return option.Some{machineDecl{File: file, Spec: s.Value}}
 				}
 			case option.None:
 			}
@@ -63,7 +63,7 @@ func machineClause(p syntax.Parsed, members syntax.List, clause string) option.O
 		if syntax.KindOf(p.Tree, it) == syntax.KMachineEntry {
 			let me = syntax.MachineEntryOf(p.Tree, it)
 			if syntax.TokText(p, me.Name) == clause {
-				return option.Some{Value: me.Value}
+				return option.Some{me.Value}
 			}
 		}
 	}
@@ -102,7 +102,7 @@ let synthRefuse = uint8(4)
 func compileMachineValue(prog mut Program, ctx mut CompileUnitCtx, fb mut FnBuilder, id dense.ID[syntax.Node], pkg uint32, name string) bool {
 	let to0 = machineConvAt(*ctx, fb.File, id)
 	let md = match machineDeclOf(*prog, pkg, name) {
-	case option.Some{Value: m}:
+	case option.Some{m}:
 		m
 	case option.None:
 		return false
@@ -134,7 +134,7 @@ func compileMachineValue(prog mut Program, ctx mut CompileUnitCtx, fb mut FnBuil
 		let field = prog.Types.FieldName[start+i]
 		let ft = prog.Types.FieldType[start+i]
 		match machineFileClause(*prog, pkg, md, machineClauseName(field)) {
-		case option.Some{Value: v}:
+		case option.Some{v}:
 			if field == "Initial" {
 				compileMachineInitial(prog, ctx, fb, pkg, uint32(md.File), md, v, ft)
 			} else {
@@ -210,7 +210,7 @@ func machineRefusal(prog Program, ctx CompileUnitCtx, pkg uint32, name string, p
 		let field = prog.Types.FieldName[start+i]
 		let clause = machineClauseName(field)
 		match machineClause(p, members, clause) {
-		case option.Some{Value: v}:
+		case option.Some{v}:
 			if field == "Initial" {
 				if pkg != ctx.PkgIdx && machineinitGlobal(prog, pkg, name) < 0 && !importedBareVariant(prog, pkg, p, v) {
 					return "machine " + name + ": the evaluator does not build the initial clause of a generic machine of another package that is not a bare variant"
@@ -245,7 +245,7 @@ func machineClauseFn(prog Program, pkg uint32, p syntax.Parsed, v dense.ID[synta
 		return -1
 	}
 	match prog.FnByKey.Get("\(pkg):\(textOfNameNode(p, v))") {
-	case option.Some{Value: fnIdx}:
+	case option.Some{fnIdx}:
 		int(fnIdx)
 	case option.None:
 		-1

@@ -235,7 +235,7 @@ func CheckMapperSignature(pkg ParsedPackage, fnName string) fails EvalError {
 				return makeNodeEvalErr(ContractViolation, "content mapper "+fnName+" cannot declare defects", fi, p, declID)
 			}
 			match dense.Unpack(ft.Results) {
-			case option.Some{Value: resID}:
+			case option.Some{resID}:
 				match syntax.ViewOf(p.Tree, resID) {
 				case syntax.FieldList as fl:
 					let mut retCount = 0
@@ -245,7 +245,7 @@ func CheckMapperSignature(pkg ParsedPackage, fnName string) fails EvalError {
 						match syntax.ViewOf(p.Tree, fNode) {
 						case syntax.Field as rf:
 							match dense.Unpack(rf.Type) {
-							case option.Some{Value: rTy}:
+							case option.Some{rTy}:
 								if syntax.KindOf(p.Tree, rTy) == syntax.KErrorRow {
 									return makeNodeEvalErr(ContractViolation, "content mapper "+fnName+" cannot declare a fails row; return diagnostics in MappedErgo.Diags", fi, p, rTy)
 								}
@@ -294,7 +294,7 @@ func inspectSingleParamType(p syntax.Parsed, paramsID dense.ID[syntax.Node]) (in
 				let namesCount = if syntax.Len(pf.Names) > 0 { syntax.Len(pf.Names) } else { 1 }
 				count = count + namesCount
 				match dense.Unpack(pf.Type) {
-				case option.Some{Value: pTy}:
+				case option.Some{pTy}:
 					tyName = typeNodeName(p, pTy)
 				case option.None:
 				}
@@ -347,7 +347,7 @@ func collectFileImports(p syntax.Parsed) []fileImportBinding {
 					let pathVal = trimQuotes(syntax.NodeText(p, is.Path))
 					let mut isGo = is.NamePos >= 0 && syntax.TokKind(p, is.NamePos) == syntax.Go
 					let localName = match dense.Unpack(is.Name) {
-					case option.Some{Value: nm}:
+					case option.Some{nm}:
 						let alias = syntax.NodeText(p, nm)
 						if alias == "go" {
 							isGo = true
@@ -398,7 +398,7 @@ func validatePurityPkgInits(w mut purityWalker, pkgIdx uint32) fails EvalError {
 	let pkg = (*w).Graph.Pkgs[int(pkgIdx)]
 	for impPath in store.ImportPaths(pkg.Store) {
 		match LookupPkgIndex((*w).Graph, impPath) {
-		case option.Some{Value: depIdx}:
+		case option.Some{depIdx}:
 			try validatePurityPkgInits(w, depIdx)
 		case option.None:
 		}
@@ -454,7 +454,7 @@ func validatePurityDecl(w mut purityWalker, pkgIdx uint32, declRow uint32) fails
 		let fnName = syntax.NodeText(p, fd.Name)
 		if dense.Unpack(fd.Extern) != option.None && !purityEvaluatorRuns(pkg.Path, fnName) {
 			match (*w).purityRowBody(p, fd.Extern) {
-			case option.Some{Value: body}:
+			case option.Some{body}:
 				validatePurityDecl(w, body.Pkg, body.Row) catch {
 				case EvalError as e:
 					return EvalError{..e, Message: e.Message + " (through the native.externs row of " + pkg.Path + "." + fnName + ": " + body.Name + ")"}
@@ -474,7 +474,7 @@ func validatePurityDecl(w mut purityWalker, pkgIdx uint32, declRow uint32) fails
 		case _:
 		}
 		match dense.Unpack(fd.Body) {
-		case option.Some{Value: bodyID}:
+		case option.Some{bodyID}:
 			let site = puritySite{PkgIdx: pkgIdx, FileIdx: fi, Parsed: p, Imports: collectFileImports(p)}
 			try walkPuritySubtree(w, site, bodyID)
 		case option.None:
@@ -498,7 +498,7 @@ type purityRowTarget { Pkg uint32, Row uint32, Name string }
 // extern: an empty table fails closed).
 func purityRowBody(w purityWalker, p syntax.Parsed, ext dense.Opt[syntax.Node]) option.Option[purityRowTarget] {
 	match dense.Unpack(ext) {
-	case option.Some{Value: ex}:
+	case option.Some{ex}:
 		let spec = syntax.ExternSpecOf(p.Tree, ex)
 		if spec.C {
 			return option.None
@@ -507,7 +507,7 @@ func purityRowBody(w purityWalker, p syntax.Parsed, ext dense.Opt[syntax.Node]) 
 		match w.Rows.Get(target) {
 		case option.Some as r:
 			match LookupPkgIndex(w.Graph, r.Value.Package) {
-			case option.Some{Value: idx}:
+			case option.Some{idx}:
 				let rows = findNamedTopDecls(w.Graph.Pkgs[int(idx)], r.Value.Function, topDeclFunc)
 				if rows.Len() > 0 {
 					return option.Some{purityRowTarget{Pkg: idx, Row: rows[0], Name: r.Value.Package + "." + r.Value.Function}}
@@ -539,7 +539,7 @@ func walkPuritySubtree(w mut purityWalker, site puritySite, nodeID dense.ID[synt
 					}
 					try checkRestrictedStdAlias(imp.Path, (*w).Label, site, nodeID)
 					match LookupPkgIndex((*w).Graph, imp.Path) {
-					case option.Some{Value: tPkgIdx}:
+					case option.Some{tPkgIdx}:
 						let tPkg = (*w).Graph.Pkgs[int(tPkgIdx)]
 						let targets = findNamedTopDecls(tPkg, selName, topDeclFunc)
 						for tr in targets {
@@ -566,7 +566,7 @@ func walkPuritySubtree(w mut purityWalker, site puritySite, nodeID dense.ID[synt
 		case bind.Declared as res:
 			let (df, dn) = bind.RowOf(pkg.Parents, res.At)
 			match findEnclosingTopDecl(pkg, df, dn) {
-			case option.Some{Value: targetDecl}:
+			case option.Some{targetDecl}:
 				let tId = dense.IDAt(pkg.DeclCount, int(targetDecl))
 				let tk = dense.Of(pkg.DeclKind, tId)
 				if tk == topDeclFunc || tk == topDeclVar {
@@ -591,7 +591,7 @@ func walkPuritySubtree(w mut purityWalker, site puritySite, nodeID dense.ID[synt
 // an extern with no native runs through its row in rows, whose body is walked the same way.
 func ValidateMapperPurity(graph PackageGraph, rows Map[string, load.ExternBody], pkgPath string, fnName string) fails EvalError {
 	let rootIdx = match LookupPkgIndex(graph, pkgPath) {
-	case option.Some{Value: idx}:
+	case option.Some{idx}:
 		idx
 	case option.None:
 		return makeEvalErr(ContractViolation, "missing mapper package "+pkgPath)
@@ -619,7 +619,7 @@ func ValidateMapperPurity(graph PackageGraph, rows Map[string, load.ExternBody],
 // reachable declaration in its call graph are pure with zero capabilities, tasks, or FFI.
 func ValidateExprPurity(graph PackageGraph, pkgPath string, label string, fileIdx uint32, exprID dense.ID[syntax.Node]) fails EvalError {
 	let rootIdx = match LookupPkgIndex(graph, pkgPath) {
-	case option.Some{Value: idx}:
+	case option.Some{idx}:
 		idx
 	case option.None:
 		return makeEvalErr(ContractViolation, "missing derive package "+pkgPath)

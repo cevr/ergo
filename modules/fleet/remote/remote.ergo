@@ -90,7 +90,7 @@ type Link {
 func CarriedOnce(text string) bool needs Link {
 	match Link.Carry("c", text) {
 	case Answered as a:
-		a.Text == "1 "+text && Link.Carry("c", text) == Answered{Text: "2 " + text}
+		a.Text == "1 "+text && Link.Carry("c", text) == Answered{"2 " + text}
 	case NotSent:
 		match Link.Carry("c", text) {
 		case NotSent:
@@ -138,12 +138,12 @@ func NewLoopback(fault Fault, handle own func(text string) string) Loopback { Lo
 func Carry(l Loopback, cell owner.Cell, text string) Carried {
 	match l.fault {
 	case Delivered:
-		Answered{Text: l.handle(text)}
+		Answered{l.handle(text)}
 	case Unreachable:
-		NotSent{Reason: "loopback: " + string(cell) + " is unreachable"}
+		NotSent{"loopback: " + string(cell) + " is unreachable"}
 	case LostReply:
 		let _ = l.handle(text)
-		Lost{Reason: "loopback: the answer of " + string(cell) + " was lost"}
+		Lost{"loopback: the answer of " + string(cell) + " was lost"}
 	}
 }
 
@@ -197,16 +197,16 @@ func Resolve(store objstore.Store, cell owner.Cell) string fails NotSent {
 	let stamped = with context { owner.Ownership: bucket.New(store) } {
 		owner.Ownership.Record(cell) catch {
 		case objstore.Unavailable as u:
-			return NotSent{Reason: "the bucket is unavailable: " + u.Reason}
+			return NotSent{"the bucket is unavailable: " + u.Reason}
 		}
 	}
 	match stamped {
 	case owner.Absent:
-		NotSent{Reason: "no node owns " + string(cell)}
+		NotSent{"no node owns " + string(cell)}
 	case owner.Present as x:
 		route.Address(store, x.Record.Owner) catch {
 		case objstore.NotFound, objstore.Unavailable:
-			return NotSent{Reason: "\(x.Record.Owner) published no address"}
+			return NotSent{"\(x.Record.Owner) published no address"}
 		}
 	}
 }
@@ -220,19 +220,19 @@ func post(p HTTP, addr string, body string) Carried {
 	case http.RequestFailed as f:
 		match f.Cause {
 		case http.Refused as x:
-			return NotSent{Reason: "refused: " + x.Reason}
+			return NotSent{"refused: " + x.Reason}
 		case http.Transport as x:
-			return Lost{Reason: "the connection broke: " + x.Reason}
+			return Lost{"the connection broke: " + x.Reason}
 		case http.TooLarge:
-			return Lost{Reason: "the answer is too large"}
+			return Lost{"the answer is too large"}
 		case http.Malformed as x:
-			return Lost{Reason: "the answer is malformed: " + x.Reason}
+			return Lost{"the answer is malformed: " + x.Reason}
 		}
 	case http.OriginRefused, http.Denied, http.RedirectLimit:
-		return NotSent{Reason: "the client's policy refused " + addr}
+		return NotSent{"the client's policy refused " + addr}
 	}
 	if resp.Status != 200 {
-		return Lost{Reason: "status \(resp.Status)"}
+		return Lost{"status \(resp.Status)"}
 	}
 	readReply(resp.Body)
 }
@@ -250,15 +250,15 @@ func ReadCall(body string) Incoming fails Malformed {
 	case option.Some{h}:
 		h
 	case option.None:
-		return Malformed{Text: body}
+		return Malformed{body}
 	}
 	let name = hex.Decode(halves.Before) catch {
 	case hex.Malformed:
-		return Malformed{Text: body}
+		return Malformed{body}
 	}
 	let cell = owner.ParseCell(name) catch {
 	case core.Unsatisfied:
-		return Malformed{Text: body}
+		return Malformed{body}
 	}
 	Incoming{Cell: cell, Text: halves.After}
 }
@@ -282,13 +282,13 @@ func ReplyText(r Reply) string {
 
 func readReply(text string) Carried {
 	if strings.HasPrefix(text, "answered ") {
-		return Answered{Text: strings.TrimPrefix(text, "answered ")}
+		return Answered{strings.TrimPrefix(text, "answered ")}
 	}
 	if text == "declined" {
-		return NotSent{Reason: "the owner does not hold the cell"}
+		return NotSent{"the owner does not hold the cell"}
 	}
 	if text == "unreadable" {
-		return NotSent{Reason: "the owner could not read the call"}
+		return NotSent{"the owner could not read the call"}
 	}
-	Lost{Reason: "no answer of a call: " + text}
+	Lost{"no answer of a call: " + text}
 }

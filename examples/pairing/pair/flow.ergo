@@ -63,7 +63,7 @@ func presses(n int, digits []int) []Signal {
 	let mut out = []Signal{}
 	for i in 0..n {
 		let d = if i < digits.Len() { (digits[i]%10 + 10) % 10 } else { 1 }
-		out = out.Append(Press{Key: pad.Digit{D: d}})
+		out = out.Append(Press{pad.Digit{d}})
 	}
 	out
 }
@@ -100,19 +100,19 @@ func signalOf(n int, text string) Signal {
 	if r == 0 {
 		UseSerial
 	} else if r == 1 {
-		Press{Key: pad.Digit{D: k % 10}}
+		Press{pad.Digit{k % 10}}
 	} else if r == 2 {
-		Press{Key: pad.Erase}
+		Press{pad.Erase}
 	} else if r == 3 {
 		Submit
 	} else if r == 4 {
-		Tapped{Tag: text}
+		Tapped{text}
 	} else if r == 5 {
 		CodeSent
 	} else if r == 6 {
-		SendFailed{Why: text}
+		SendFailed{text}
 	} else if r == 7 {
-		Accepted{Who: Device{ID: text, Name: text}}
+		Accepted{Device{ID: text, Name: text}}
 	} else if r == 8 {
 		wrongCode()
 	} else if r == 9 {
@@ -231,11 +231,11 @@ func methodsOf(n int) Methods { Methods{Serial: n%2 == 0, Tag: n%3 != 0} }
 func padOf(max int, digits []int) pad.Pad {
 	let mut p = pad.Empty(max)
 	for d in digits {
-		p = pad.Press(p, pad.Digit{D: if d < 0 { -d % 10 } else { d % 10 }})
+		p = pad.Press(p, pad.Digit{if d < 0 { -d % 10 } else { d % 10 }})
 	}
 	if digits.Len()%2 == 0 {
 		for _ in 0..max {
-			p = pad.Press(p, pad.Digit{D: 7})
+			p = pad.Press(p, pad.Digit{7})
 		}
 	}
 	p
@@ -248,7 +248,7 @@ func sample(n int, digits []int, text string) Flow {
 	let tries = k % MaxTries()
 	let r = k % 8
 	if r == 0 {
-		Options{On: on}
+		Options{on}
 	} else if r == 1 {
 		EnteringSerial{On: on, Pad: padOf(SerialDigits(), digits)}
 	} else if r == 2 {
@@ -258,11 +258,11 @@ func sample(n int, digits []int, text string) Flow {
 	} else if r == 4 {
 		Verifying{On: on, Via: ByCode{Serial: text, Code: text, Tries: tries}}
 	} else if r == 5 {
-		Verifying{On: on, Via: ByTag{Tag: text}}
+		Verifying{On: on, Via: ByTag{text}}
 	} else if r == 6 {
 		Failed{On: on, Why: text}
 	} else {
-		Settle(Options{On: on})
+		Settle(Options{on})
 	}
 }
 
@@ -281,7 +281,7 @@ func MaxTries() int { 3 }
 type Pair machine[Flow, Signal] { initial: Start, step: Step, after: timer, work: work }
 
 // Start is the first state for the methods on.
-func Start(on Methods) Flow { Settle(Options{On: on}) }
+func Start(on Methods) Flow { Settle(Options{on}) }
 
 // SettleSkipsOnlyNoChoice: the flow starts on the serial pad exactly when
 // the serial is the only method; with a tag on, the screen waits for a
@@ -364,16 +364,16 @@ law FailedTimeoutReturnsToSettledStart(n int, why string) {
 	case EnteringSerial:
 		enters(Step(f, Back)) == option.Some[Flow]{EnteringSerial{On: on, Pad: pad.Empty(SerialDigits())}}
 	case Options:
-		enters(Step(f, Back)) == option.Some[Flow]{Options{On: on}}
+		enters(Step(f, Back)) == option.Some[Flow]{Options{on}}
 	case SendingCode, EnteringCode, Verifying, Failed:
 		false
 	}
-	let untimed = timer(Options{On: on}) == option.None &&
+	let untimed = timer(Options{on}) == option.None &&
 		timer(EnteringSerial{On: on, Pad: pad.Empty(SerialDigits())}) == option.None &&
 		timer(SendingCode{On: on, Serial: why}) == option.None &&
 		timer(EnteringCode{On: on, Serial: why, Pad: pad.Empty(CodeDigits()), Tries: 0}) == option.None &&
 		timer(Verifying{On: on, Via: ByCode{Serial: why, Code: why, Tries: 0}}) == option.None &&
-		timer(Verifying{On: on, Via: ByTag{Tag: why}}) == option.None
+		timer(Verifying{On: on, Via: ByTag{why}}) == option.None
 	timed && settled && untimed
 }
 
@@ -381,7 +381,7 @@ law FailedTimeoutReturnsToSettledStart(n int, why string) {
 // verifies the tag at once, whatever was typed.
 law TagSkipsSerial(n int, digits []int, tag string) {
 	let s = sample(n, digits, tag)
-	!Waits(s) || !methodsIn(s).Tag || enters(Step(s, Tapped{Tag: tag})) == option.Some[Flow]{Verifying{On: methodsIn(s), Via: ByTag{Tag: tag}}}
+	!Waits(s) || !methodsIn(s).Tag || enters(Step(s, Tapped{tag})) == option.Some[Flow]{Verifying{On: methodsIn(s), Via: ByTag{tag}}}
 }
 
 // methodsIn is the methods of a state.
@@ -409,7 +409,7 @@ func into(next Flow) machines.Decision[Flow, Result] { machines.Enter[Flow]{Next
 // serial and verifies the tag, when the screen takes tags.
 func tap(on Methods, tag string) machines.Decision[Flow, Result] {
 	if on.Tag {
-		into(Verifying{On: on, Via: ByTag{Tag: tag}})
+		into(Verifying{On: on, Via: ByTag{tag}})
 	} else {
 		machines.Reject
 	}
@@ -420,7 +420,7 @@ func wrong(v Verifying) machines.Decision[Flow, Result] {
 	match v.Via {
 	case ByCode as b:
 		if b.Tries+1 >= MaxTries() {
-			machines.Done[Result]{Output: Locked{Serial: b.Serial}}
+			machines.Done[Result]{Output: Locked{b.Serial}}
 		} else {
 			into(EnteringCode{On: v.On, Serial: b.Serial, Pad: pad.Empty(CodeDigits()), Tries: b.Tries + 1})
 		}
@@ -476,7 +476,7 @@ func Step(s Flow, e Signal) machines.Decision[Flow, Result] {
 	case (EnteringCode, _):
 		machines.Ignore
 	case (Verifying, Accepted as a):
-		machines.Done[Result]{Output: Paired{Who: a.Who}}
+		machines.Done[Result]{Output: Paired{a.Who}}
 	case (Verifying as v, WrongCode):
 		wrong(v)
 	case (Verifying as v, UnknownTag):
@@ -484,7 +484,7 @@ func Step(s Flow, e Signal) machines.Decision[Flow, Result] {
 	case (Verifying, _):
 		machines.Ignore
 	case (Failed as f, Back):
-		into(Options{On: f.On})
+		into(Options{f.On})
 	case (Failed as f, Tapped as c):
 		tap(f.On, c.Tag)
 	case (Failed, _):
@@ -525,18 +525,18 @@ func work(s Flow) option.Option[machines.Work[Signal, Devices]] {
 		}, func(sent Signal) Signal { sent }, func(f) {
 			match f {
 			case DeviceUnreachable as u:
-				SendFailed{Why: "cannot send a code to \(u.Serial)"}
+				SendFailed{"cannot send a code to \(u.Serial)"}
 			}
 		})}
 	case Verifying as v:
 		match v.Via {
 		case ByCode as b:
-			option.Some{machines.Attempt(func() Device fails WrongCode needs Devices { try Devices.Check(b.Serial, b.Code) }, func(m Device) Signal { Accepted{Who: m} }, func(failure) {
+			option.Some{machines.Attempt(func() Device fails WrongCode needs Devices { try Devices.Check(b.Serial, b.Code) }, func(m Device) Signal { Accepted{m} }, func(failure) {
 				let wrong Signal = failure
 				wrong
 			})}
 		case ByTag as c:
-			option.Some{machines.Attempt(func() Device fails UnknownTag needs Devices { try Devices.Tag(c.Tag) }, func(m Device) Signal { Accepted{Who: m} }, func(failure) {
+			option.Some{machines.Attempt(func() Device fails UnknownTag needs Devices { try Devices.Tag(c.Tag) }, func(m Device) Signal { Accepted{m} }, func(failure) {
 				let unknown Signal = failure
 				unknown
 			})}

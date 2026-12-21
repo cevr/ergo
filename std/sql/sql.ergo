@@ -120,7 +120,7 @@ func Transaction[T, E, R](body func() T fails E needs R | Tx | DB) T fails E | U
 			conn.Rollback()
 		}
 	}
-	let v = with context { Tx: held{conn: conn}, DB: inside{conn: conn} } {
+	let v = with context { Tx: held{conn}, DB: inside{conn} } {
 		try body()
 	}
 	ended = true

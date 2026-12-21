@@ -153,21 +153,21 @@ func observeTrip(l Leg) tripObs {
 func tripCueOf(act tripAct) Cue {
 	match act {
 	case TripTickEarly:
-		Tick{At: time.Add(tripBase, -30m)}
+		Tick{time.Add(tripBase, -30m)}
 	case TripTickBoard:
-		Tick{At: time.Add(tripBase, -10m)}
+		Tick{time.Add(tripBase, -10m)}
 	case TripTickLeave:
-		Tick{At: time.Add(tripBase, 10m)}
+		Tick{time.Add(tripBase, 10m)}
 	case TripTickMid:
-		Tick{At: time.Add(tripBase, 40m)}
+		Tick{time.Add(tripBase, 40m)}
 	case TripTickArrive:
-		Tick{At: time.Add(tripBase, 80m)}
+		Tick{time.Add(tripBase, 80m)}
 	case TripDelay10:
-		Delay{By: 10m}
+		Delay{10m}
 	case TripDelayZero:
-		Delay{By: 0s}
+		Delay{0s}
 	case TripCancel:
-		Cancel{Reason: "crew"}
+		Cancel{"crew"}
 	}
 }
 
@@ -188,11 +188,11 @@ func applyTripLive(ref sync.Ref[Leg], act tripAct) tripOut {
 		case LeftFirst:
 			TripOutLeft
 		case Called as c:
-			TripOutCalled{Stop: c.Stop}
+			TripOutCalled{c.Stop}
 		case Reached:
 			TripOutReached
 		case Late as l:
-			TripOutLate{Mins: tripMinsBetween(time.Add(tripBase, l.By), tripBase)}
+			TripOutLate{tripMinsBetween(time.Add(tripBase, l.By), tripBase)}
 		case Withdrawn:
 			TripOutWithdrawn
 		}
@@ -202,16 +202,16 @@ func applyTripLive(ref sync.Ref[Leg], act tripAct) tripOut {
 }
 
 func Read(s tripSession) explore.Observed[tripObs, tripOut, core.Never] fails tripDriveErr {
-	explore.InitialRead[tripObs]{State: observeTrip(s.leg.Get())}
+	explore.InitialRead[tripObs]{observeTrip(s.leg.Get())}
 }
 
 func Apply(s tripSession, act tripAct) explore.Observed[tripObs, tripOut, core.Never] fails tripDriveErr {
 	let out = applyTripLive(s.leg, act)
 	let obs = observeTrip(s.leg.Get())
 	explore.StepResult[tripObs, tripOut, core.Never]{
-		Step: explore.StepObs[tripObs, tripOut, core.Never]{
+		explore.StepObs[tripObs, tripOut, core.Never]{
 			Kind:     explore.DisEmit,
-			State:    option.Some[tripObs]{Value: obs},
+			State:    option.Some[tripObs]{obs},
 			Outputs:  []tripOut{out},
 			Error:    option.None,
 			Terminal: false,
@@ -281,7 +281,7 @@ func tripStep(st tripState, act tripAct) (tripState, tripOut) {
 		if st.Phase == "arrived" || st.Phase == "cancelled" {
 			(st, TripOutRejected)
 		} else {
-			(tripState{..st, DelayMin: st.DelayMin + 10}, TripOutLate{Mins: 10})
+			(tripState{..st, DelayMin: st.DelayMin + 10}, TripOutLate{10})
 		}
 	case TripCancel:
 		if st.Phase == "scheduled" || st.Phase == "boarding" {
@@ -310,7 +310,7 @@ func tripStep(st tripState, act tripAct) (tripState, tripOut) {
 			} else if st.NextStop == 2 {
 				(tripState{Phase: "arrived", NextStop: 0, DelayMin: st.DelayMin}, TripOutReached)
 			} else {
-				(tripState{..st, NextStop: st.NextStop + 1}, TripOutCalled{Stop: st.NextStop})
+				(tripState{..st, NextStop: st.NextStop + 1}, TripOutCalled{st.NextStop})
 			}
 		} else {
 			(st, TripOutIgnored)
@@ -342,7 +342,7 @@ func tripModel() explore.PathModel[tripState, tripAct, tripObs, tripOut, core.Ne
 				Next: next,
 				Obs:  explore.StepObs[tripObs, tripOut, core.Never]{
 					Kind:     explore.DisEmit,
-					State:    option.Some[tripObs]{Value: tripProject(next)},
+					State:    option.Some[tripObs]{tripProject(next)},
 					Outputs:  []tripOut{out},
 					Error:    option.None,
 					Terminal: false,
@@ -361,7 +361,7 @@ type TripPaths {
 		let bounds = explore.PathBounds{MaxStates: 64, MaxEdges: 512, MaxPaths: 512, MaxSteps: 2048, MaxWork: 50000, MaxBytes: 4194304}
 		let res = explore.CheckPathsWithSink(
 			tripModel(),
-			explore.ToDepth{Depth: 3},
+			explore.ToDepth{3},
 			bounds,
 			func(start tripState) explore.PathSession[tripAct, explore.Observed[tripObs, tripOut, core.Never], tripDriveErr] fails tripOpenErr {
 				try OpenSession(start)
@@ -381,7 +381,7 @@ type memTripPaths {} implements TripPaths
 
 func OpenSession(_ memTripPaths, start tripState) tripSession fails tripOpenErr {
 	let _ = start
-	tripSession{leg: sync.NewRef(Plan(tripInitialCalls()))}
+	tripSession{sync.NewRef(Plan(tripInitialCalls()))}
 }
 
 type tripModelStage {
@@ -431,7 +431,7 @@ law TripModelTemporal() {
 		temporal.Always(temporal.Implies(isArrived, temporal.Always(isArrived))),
 		temporal.Always(temporal.Implies(isCancelled, temporal.Always(isCancelled))),
 	}
-	let d = testing.FirstDivergenceAnd(m, func() testing.Stage[tripAct, tripObs] { tripModelStage{leg: sync.NewRef(Plan(tripInitialCalls()))} }, 12, formulas, gen.Defaults(), pathsModelTestsShowAct, pathsModelTestsShowVal)
+	let d = testing.FirstDivergenceAnd(m, func() testing.Stage[tripAct, tripObs] { tripModelStage{sync.NewRef(Plan(tripInitialCalls()))} }, 12, formulas, gen.Defaults(), pathsModelTestsShowAct, pathsModelTestsShowVal)
 	match d {
 	case option.Some[string] as t:
 		assert t.Value == ""
@@ -439,7 +439,7 @@ law TripModelTemporal() {
 	}
 	assert d == option.None
 	let arrived = func(st tripState) bool { st.Phase == "arrived" }
-	let c = testing.FirstDivergenceCovering(m, func() testing.Stage[tripAct, tripObs] { tripModelStage{leg: sync.NewRef(Plan(tripInitialCalls()))} }, 12, []func(st tripState) bool{arrived}, gen.Defaults(), pathsModelTestsShowAct, pathsModelTestsShowVal)
+	let c = testing.FirstDivergenceCovering(m, func() testing.Stage[tripAct, tripObs] { tripModelStage{sync.NewRef(Plan(tripInitialCalls()))} }, 12, []func(st tripState) bool{arrived}, gen.Defaults(), pathsModelTestsShowAct, pathsModelTestsShowVal)
 	match c {
 	case option.Some[string] as t:
 		assert t.Value == ""

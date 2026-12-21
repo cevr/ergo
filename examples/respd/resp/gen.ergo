@@ -30,29 +30,29 @@ func GenValue(depth int) Value needs rand.Random {
 	let n = if depth <= 0 { rand.Random.IntN(7) } else { rand.Random.IntN(10) }
 	match n {
 	case 0:
-		Simple{Text: draw(Texts)}
+		Simple{draw(Texts)}
 	case 1:
-		Fault{Text: draw(Texts)}
+		Fault{draw(Texts)}
 	case 2:
-		Integer{N: Integers[rand.Random.IntN(Integers.Len())]}
+		Integer{Integers[rand.Random.IntN(Integers.Len())]}
 	case 3:
-		Bulk{Data: draw(Texts)}
+		Bulk{draw(Texts)}
 	case 4:
-		Bulk{Data: GenBytes(rand.Random.IntN(12))}
+		Bulk{GenBytes(rand.Random.IntN(12))}
 	case 5:
 		Null
 	case 6:
-		Boolean{Truth: rand.Random.IntN(2) == 0}
+		Boolean{rand.Random.IntN(2) == 0}
 	case 7:
-		Array{Items: genItems(depth)}
+		Array{genItems(depth)}
 	case 8:
-		Set{Items: genItems(depth)}
+		Set{genItems(depth)}
 	case _:
 		let mut pairs = []Pair{}
 		for _ in 0..rand.Random.IntN(4) {
 			pairs = pairs.Append(Pair{Key: GenValue(depth - 1), Value: GenValue(depth - 1)})
 		}
-		Dict{Pairs: pairs}
+		Dict{pairs}
 	}
 }
 

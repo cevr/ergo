@@ -71,7 +71,7 @@ func Close(sess pmSession) {
 }
 
 func Read(sess pmSession) explore.Observed[PmState, PmReply, core.Never] fails pmDriveErr {
-	explore.InitialRead[PmState]{State: pmProjectStore(sess.store)}
+	explore.InitialRead[PmState]{pmProjectStore(sess.store)}
 }
 
 func pmEnvelope(seq int, cmd PmCmd) Envelope {
@@ -86,7 +86,7 @@ func pmEnvelope(seq int, cmd PmCmd) Envelope {
 	case PmStageTransfer:
 		Envelope{ID: cid, Actor: "pm", AtMs: int64(1200), LeaseFence: option.None, Command: CmdStepLeaseCutover{LeaseID: "pm-lease", NewOwner: option.None, Action: cutover.ActStageTransfer}}
 	case PmCommitCutover:
-		Envelope{ID: cid, Actor: "pm", AtMs: int64(1300), LeaseFence: option.None, Command: CmdStepLeaseCutover{LeaseID: "pm-lease", NewOwner: option.Some[handle.OwnerID]{Value: o2}, Action: cutover.ActCommitPersisted}}
+		Envelope{ID: cid, Actor: "pm", AtMs: int64(1300), LeaseFence: option.None, Command: CmdStepLeaseCutover{LeaseID: "pm-lease", NewOwner: option.Some[handle.OwnerID]{o2}, Action: cutover.ActCommitPersisted}}
 	case PmCreateThread:
 		Envelope{
 			ID:      cid, Actor: "pm", AtMs: int64(1400), LeaseFence: option.None,
@@ -151,7 +151,7 @@ func Apply(sess pmSession, cmd PmCmd) explore.Observed[PmState, PmReply, core.Ne
 	}
 	let after = pmProjectStore(sess.store)
 	explore.StepResult[PmState, PmReply, core.Never]{
-		Step: explore.StepObs[PmState, PmReply, core.Never]{Kind: explore.DisEnter, State: option.Some[PmState]{Value: after}, Outputs: []PmReply{}, Error: option.None, Terminal: false},
+		explore.StepObs[PmState, PmReply, core.Never]{Kind: explore.DisEnter, State: option.Some[PmState]{after}, Outputs: []PmReply{}, Error: option.None, Terminal: false},
 	}
 }
 
@@ -159,7 +159,7 @@ func Apply(sess pmSession, cmd PmCmd) explore.Observed[PmState, PmReply, core.Ne
 test MemStoreMatchesPathModel {
 	let res = explore.CheckPathsWithSink(
 		PmModel(),
-		explore.ToDepth{Depth: 3},
+		explore.ToDepth{3},
 		explore.PathBounds{
 			MaxStates: 4096,
 			MaxEdges:  8192,

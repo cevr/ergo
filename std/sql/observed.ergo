@@ -158,15 +158,15 @@ type observedStubDB {
 
 func Exec(s observedStubDB, _ string, _ []Value) Result fails Unique | Serialization | Deadlock | Timeout | Closed | Other {
 	s.clk.Advance(4ms)
-	Result{Affected: 1}
+	Result{1}
 }
 
 func Query(s observedStubDB, _ string, _ []Value) []Row fails Unique | Serialization | Deadlock | Timeout | Closed | Other {
 	s.clk.Advance(6ms)
 	if s.failQuery {
-		return Timeout{Message: "query timed out"}
+		return Timeout{"query timed out"}
 	}
-	[]Row{Row{Columns: []string{"id"}, Values: []Value{Int{N: int64(1)}}}}
+	[]Row{Row{Columns: []string{"id"}, Values: []Value{Int{int64(1)}}}}
 }
 
 func Begin(s observedStubDB) Conn fails Serialization | Deadlock | Timeout | Closed | Other { s }

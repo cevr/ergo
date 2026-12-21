@@ -29,7 +29,7 @@ let BackLink = "← Back to Dinosaur Explorer"
 
 // Screen is the page for p.
 func Screen(f mut ui.Frame[explorer.Signal], p explorer.Page) {
-	ui.OnURL(f, func(u ui.URL) option.Option[explorer.Signal] { option.Some[explorer.Signal]{Value: explorer.OnTable{Signal: table.Navigated{Path: ui.Href(u)}}} })
+	ui.OnURL(f, func(u ui.URL) option.Option[explorer.Signal] { option.Some[explorer.Signal]{explorer.OnTable{table.Navigated{ui.Href(u)}}} })
 	keys(f, p)
 	ui.Column(f, ui.Plain()) {
 		ui.Text(f, "ergo")
@@ -40,7 +40,7 @@ func Screen(f mut ui.Frame[explorer.Signal], p explorer.Page) {
 		case query.NotFound as n:
 			heading(f, "404 — Page Not Found")
 			ui.Text(f, "The path \"\(n.Path)\" was not found.")
-			ui.Semantic(f, named(ui.Link, BackLink), option.Some[explorer.Signal]{Value: explorer.Followed{Path: query.Encode(query.Default)}}, ui.Plain()) {
+			ui.Semantic(f, named(ui.Link, BackLink), option.Some[explorer.Signal]{explorer.Followed{query.Encode(query.Default)}}, ui.Plain()) {
 				ui.Text(f, BackLink)
 			}
 		}
@@ -58,23 +58,23 @@ func keys(f mut ui.Frame[explorer.Signal], p explorer.Page) {
 		ui.OnKey(f, func(k ui.KeyPress) option.Option[explorer.Signal] {
 			let sig option.Option[listbox.Signal] = match k.Name {
 			case "ArrowDown":
-				option.Some{Value: listbox.Moved{By: 1}}
+				option.Some{listbox.Moved{1}}
 			case "ArrowUp":
-				option.Some{Value: listbox.Moved{By: -1}}
+				option.Some{listbox.Moved{-1}}
 			case "Home":
-				option.Some{Value: listbox.Ended{Last: false}}
+				option.Some{listbox.Ended{false}}
 			case "End":
-				option.Some{Value: listbox.Ended{Last: true}}
+				option.Some{listbox.Ended{true}}
 			case "Enter", " ":
-				option.Some{Value: listbox.Picked{Index: b.Active}}
+				option.Some{listbox.Picked{b.Active}}
 			case "Escape":
-				option.Some{Value: listbox.Dismissed}
+				option.Some{listbox.Dismissed}
 			case _:
 				option.None
 			}
 			match sig {
 			case option.Some[listbox.Signal] as s:
-				option.Some[explorer.Signal]{Value: explorer.OnList{Filter: fl, Signal: s.Value}}
+				option.Some[explorer.Signal]{explorer.OnList{Filter: fl, Signal: s.Value}}
 			case option.None:
 				option.None
 			}
@@ -86,7 +86,7 @@ func browse(f mut ui.Frame[explorer.Signal], p explorer.Page, q query.Query) {
 	heading(f, Title)
 	ui.Text(f, "Filter, sort, and search. Every control syncs to the URL. Try changing the filters, then copy the URL or hit the back button.")
 	ui.Row(f, ui.Plain()) {
-		ui.Input(f, q.Search, SearchPlaceholder, func(t string) explorer.Signal { explorer.OnTable{Signal: table.Searched{Text: t}} })
+		ui.Input(f, q.Search, SearchPlaceholder, func(t string) explorer.Signal { explorer.OnTable{table.Searched{t}} })
 		list(f, explorer.DietFilter, p.Diet, explorer.DietIndex(q.Diet))
 		list(f, explorer.PeriodFilter, p.Period, explorer.PeriodIndex(q.Period))
 	}
@@ -165,7 +165,7 @@ func header(f mut ui.Frame[explorer.Signal], c query.Column, s query.Sorting) {
 		""
 	}
 	ui.Semantic(f, named(ui.TableCell, Label(c)), option.None, ui.Plain()) {
-		ui.Semantic(f, named(ui.Button, said), option.Some[explorer.Signal]{Value: explorer.OnTable{Signal: table.Clicked{Column: c}}}, ui.Plain()) {
+		ui.Semantic(f, named(ui.Button, said), option.Some[explorer.Signal]{explorer.OnTable{table.Clicked{c}}}, ui.Plain()) {
 			ui.Text(f, Label(c))
 			ui.Text(f, mark)
 		}
@@ -214,15 +214,15 @@ func ItemLabel(fl explorer.Filter, i int) string {
 // one marked and the active one known to the list.
 func list(f mut ui.Frame[explorer.Signal], fl explorer.Filter, b listbox.Box, selected int) {
 	ui.Semantic(f, named(ui.Group, ListName(fl)), option.None, ui.Plain()) {
-		let button = ui.Access{..named(ui.Button, ItemLabel(fl, selected)), HasPopup: true, Expanded: option.Some[bool]{Value: b.Open}}
-		ui.Semantic(f, button, option.Some[explorer.Signal]{Value: explorer.OnList{Filter: fl, Signal: listbox.Pressed{Selected: selected}}}, ui.Plain()) {
+		let button = ui.Access{..named(ui.Button, ItemLabel(fl, selected)), HasPopup: true, Expanded: option.Some[bool]{b.Open}}
+		ui.Semantic(f, button, option.Some[explorer.Signal]{explorer.OnList{Filter: fl, Signal: listbox.Pressed{selected}}}, ui.Plain()) {
 			ui.Text(f, ItemLabel(fl, selected))
 		}
 		if b.Open {
-			ui.Semantic(f, ui.Access{..named(ui.Menu, ListName(fl)), Value: option.Some[string]{Value: ItemLabel(fl, b.Active)}}, option.None, ui.Plain()) {
+			ui.Semantic(f, ui.Access{..named(ui.Menu, ListName(fl)), Value: option.Some[string]{ItemLabel(fl, b.Active)}}, option.None, ui.Plain()) {
 				for i in 0..b.Count {
-					let item = ui.Access{..named(ui.MenuItem, ItemLabel(fl, i)), Selected: option.Some[bool]{Value: i == selected}}
-					ui.Semantic(f, item, option.Some[explorer.Signal]{Value: explorer.OnList{Filter: fl, Signal: listbox.Picked{Index: i}}}, ui.Plain()) {
+					let item = ui.Access{..named(ui.MenuItem, ItemLabel(fl, i)), Selected: option.Some[bool]{i == selected}}
+					ui.Semantic(f, item, option.Some[explorer.Signal]{explorer.OnList{Filter: fl, Signal: listbox.Picked{i}}}, ui.Plain()) {
 						ui.Text(f, ItemLabel(fl, i))
 					}
 				}
@@ -260,7 +260,7 @@ func Kilograms(kg int) string {
 }
 
 func heading(f mut ui.Frame[explorer.Signal], text string) {
-	ui.Semantic(f, ui.Access{..named(ui.Heading, text), Level: option.Some[int]{Value: 1}}, option.None, ui.Plain()) {
+	ui.Semantic(f, ui.Access{..named(ui.Heading, text), Level: option.Some[int]{1}}, option.None, ui.Plain()) {
 		ui.Text(f, text)
 	}
 }

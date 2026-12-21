@@ -39,11 +39,11 @@ func signalOf(n int, word string) route.Signal fails BadLine {
 func methodOf(word string) option.Option[route.Method] {
 	match word {
 	case "get":
-		option.Some[route.Method]{Value: route.Get}
+		option.Some[route.Method]{route.Get}
 	case "put":
-		option.Some[route.Method]{Value: route.Put}
+		option.Some[route.Method]{route.Put}
 	case "delete":
-		option.Some[route.Method]{Value: route.Delete}
+		option.Some[route.Method]{route.Delete}
 	case _:
 		option.None
 	}

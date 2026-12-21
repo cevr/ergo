@@ -19,7 +19,7 @@ func EncodeSidebandFrame(frame SidebandFrame) Packet fails PacketTooLarge {
 	let mut payload = slices.WithCapacity[byte](body.Len() + 1)
 	payload = payload.Append(ch)
 	payload = slices.AppendAll(payload, body)
-	Data{Payload: payload}
+	Data{payload}
 }
 
 // EncodeSidebandPack splits packBytes into one or more sideband-64k channel-1
@@ -36,7 +36,7 @@ func EncodeSidebandPack(packBytes []byte) []Packet {
 		for i in 0..chunkLen {
 			payload = payload.Append(packBytes[pos+i])
 		}
-		out = out.Append(Data{Payload: payload})
+		out = out.Append(Data{payload})
 		pos = pos + chunkLen
 	}
 	out
@@ -51,20 +51,20 @@ func DecodeSidebandFrame(pkt Packet) option.Option[SidebandFrame] fails InvalidS
 		option.None
 	case Data as d:
 		if d.Payload.Len() == 0 {
-			return InvalidSidebandChannel{Channel: byte(0)}
+			return InvalidSidebandChannel{byte(0)}
 		}
 		let ch = d.Payload[0]
 		let body = d.Payload[1:]
 		if ch == byte(1) {
-			return option.Some[SidebandFrame]{Value: BandPack{Data: body}}
+			return option.Some[SidebandFrame]{BandPack{body}}
 		}
 		if ch == byte(2) {
-			return option.Some[SidebandFrame]{Value: BandProgress{Message: body.Text()}}
+			return option.Some[SidebandFrame]{BandProgress{body.Text()}}
 		}
 		if ch == byte(3) {
-			return option.Some[SidebandFrame]{Value: BandError{Message: body.Text()}}
+			return option.Some[SidebandFrame]{BandError{body.Text()}}
 		}
-		return InvalidSidebandChannel{Channel: ch}
+		return InvalidSidebandChannel{ch}
 	}
 }
 
@@ -84,7 +84,7 @@ func DemuxSideband(pkts []Packet) SidebandResult fails InvalidSidebandChannel | 
 			case BandProgress as m:
 				progress = progress.Append(m.Message)
 			case BandError as e:
-				return RemoteError{Message: strings.TrimRight(e.Message, "\r\n")}
+				return RemoteError{strings.TrimRight(e.Message, "\r\n")}
 			}
 		}
 	}

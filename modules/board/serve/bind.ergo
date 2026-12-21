@@ -71,7 +71,7 @@ func parseIPv4(host string) option.Option[[]int] {
 		}
 		out = out.Append(int(v))
 	}
-	option.Some[[]int]{Value: out}
+	option.Some[[]int]{out}
 }
 
 func isHexGroup(g string) bool {

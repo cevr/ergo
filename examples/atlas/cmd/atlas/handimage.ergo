@@ -21,13 +21,13 @@ func spoilImage(path string) fails imageNotWritten needs os.Ambient {
 	let h = fs.NewHost()
 	let text = h.ReadFile(path) catch {
 	case fs.NotFound, fs.Denied, fs.Failed:
-		return imageNotWritten{Reason: "cannot read \(path) to spoil it"}
+		return imageNotWritten{"cannot read \(path) to spoil it"}
 	}
 	let n = text.Len()
 	let flipped = if text.Slice(n-1, n) == "Z" { "Y" } else { "Z" }
 	h.WriteFile(path, "\(text.Slice(0, n-1))\(flipped)") catch {
 	case fs.NotFound, fs.Denied, fs.Failed:
-		return imageNotWritten{Reason: "cannot spoil \(path)"}
+		return imageNotWritten{"cannot spoil \(path)"}
 	}
 }
 
@@ -35,24 +35,24 @@ func writeCutoverImage(w serve.HandoverWorld, path string, spoil bool) net.FD fa
 	let mut img = stateimage.NewImage()
 	(&img).Add(drill.HandoverLayout, []serve.HandoverWorld{w}) catch {
 	case stateimage.BadLayout as e:
-		return imageNotWritten{Reason: "\(e.Kind) wrote \(e.Wrote) of \(e.Words) words"}
+		return imageNotWritten{"\(e.Kind) wrote \(e.Wrote) of \(e.Words) words"}
 	case stateimage.DuplicateKind as e:
-		return imageNotWritten{Reason: "\(e.Kind) twice"}
+		return imageNotWritten{"\(e.Kind) twice"}
 	}
 	with context { stateimage.Images: stateimage.NewHost(fs.NewHost()) } {
 		img.Write(path)
 	} catch {
 	case fs.NotFound, fs.Denied, fs.Failed:
-		return imageNotWritten{Reason: "cannot write \(path)"}
+		return imageNotWritten{"cannot write \(path)"}
 	}
 	if spoil {
 		try spoilImage(path)
 	}
 	net.NewHost().OpenFileFD(path) catch {
 	case net.Failed as e:
-		return imageNotWritten{Reason: e.Reason}
+		return imageNotWritten{e.Reason}
 	case net.Denied, net.Unsupported:
-		return imageNotWritten{Reason: "cannot open \(path) to send"}
+		return imageNotWritten{"cannot open \(path) to send"}
 	}
 }
 

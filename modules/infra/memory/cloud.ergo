@@ -71,15 +71,15 @@ func FileIDs(c Cloud) []string {
 type Dirs { cloud Cloud } implements infra.Driver[DirProps, Dir]
 
 // NewDirs is the driver of directories in a new, unarmed cloud.
-func NewDirs() Dirs { Dirs{cloud: NewCloud(testing.NewFuse())} }
+func NewDirs() Dirs { Dirs{NewCloud(testing.NewFuse())} }
 
 // DirsIn is the driver of directories in c.
-func DirsIn(c Cloud) Dirs { Dirs{cloud: c} }
+func DirsIn(c Cloud) Dirs { Dirs{c} }
 
-func Attrs(d Dirs, id string, p DirProps) Dir { Dir{Path: p.Path} }
+func Attrs(d Dirs, id string, p DirProps) Dir { Dir{p.Path} }
 
 func Apply(d Dirs, id string, p DirProps) Dir fails infra.Failed {
-	let dir = Dir{Path: p.Path}
+	let dir = Dir{p.Path}
 	try through(d.cloud.fuse, id, func() { d.cloud.dirs.Update(func(m Map[string, Dir]) Map[string, Dir] { m.Put(id, dir) }) })
 	dir
 }
@@ -94,10 +94,10 @@ func Delete(d Dirs, id string) fails infra.Failed {
 type Files { cloud Cloud } implements infra.Driver[FileProps, File]
 
 // NewFiles is the driver of files in a new, unarmed cloud.
-func NewFiles() Files { Files{cloud: NewCloud(testing.NewFuse())} }
+func NewFiles() Files { Files{NewCloud(testing.NewFuse())} }
 
 // FilesIn is the driver of files in c.
-func FilesIn(c Cloud) Files { Files{cloud: c} }
+func FilesIn(c Cloud) Files { Files{c} }
 
 func Attrs(f Files, id string, p FileProps) File { File{Path: p.Dir + "/" + p.Name, Size: p.Text.Len()} }
 

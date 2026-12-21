@@ -21,7 +21,7 @@ law CutCallsTextFormatsContinuedHandles(k int where 1 <= k && k <= 5) {
 		LostBindings:          []string{},
 		Notice:                "",
 	}
-	let text = cutCallsText(option.Some[kernel.CutReport]{Value: report})
+	let text = cutCallsText(option.Some[kernel.CutReport]{report})
 	let want = "; read: finished as handle " + hid + "; search: started"
 	text == want && strings.Count(text, " as handle "+hid) == 1 && cutCallsText(option.None) == ""
 }

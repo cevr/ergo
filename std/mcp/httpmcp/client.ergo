@@ -78,21 +78,21 @@ func nextID(c Client) int {
 
 func clientCallResult(c Client, method string, params json.Value) string fails http.RequestFailed | UnexpectedStatus | BadResponse | RPCError {
 	let id = nextID(c)
-	let reqObj = json.Object{Members: []json.Member{
-		json.Member{Key: "jsonrpc", Value: json.Str{Value: "2.0"}},
+	let reqObj = json.Object{[]json.Member{
+		json.Member{Key: "jsonrpc", Value: json.Str{"2.0"}},
 		json.Member{Key: "id", Value: json.IntNumber(int64(id))},
-		json.Member{Key: "method", Value: json.Str{Value: method}},
+		json.Member{Key: "method", Value: json.Str{method}},
 		json.Member{Key: "params", Value: params},
 	}}
 	let line = match try Call(c, json.Encode(valueCodec(), reqObj)) {
 	case option.Some[string] as s:
 		s.Value
 	case option.None:
-		return BadResponse{Reason: "expected JSON-RPC response for " + method}
+		return BadResponse{"expected JSON-RPC response for " + method}
 	}
 	let v = json.Decode(valueCodec(), line) catch {
 	case _:
-		return BadResponse{Reason: "malformed JSON-RPC response"}
+		return BadResponse{"malformed JSON-RPC response"}
 	}
 	match mcp.Field(v, "error") {
 	case option.Some[json.Value] as errVal:
@@ -123,25 +123,25 @@ func clientCallResult(c Client, method string, params json.Value) string fails h
 	case option.Some[json.Value] as res:
 		json.Encode(valueCodec(), res.Value)
 	case option.None:
-		BadResponse{Reason: "JSON-RPC response missing result"}
+		BadResponse{"JSON-RPC response missing result"}
 	}
 }
 
 // Initialize performs the MCP initialize handshake, stores Mcp-Session-Id, and
 // sends notifications/initialized.
 func Initialize(c Client, clientName string, clientVersion string) mcp.Initialized fails http.RequestFailed | UnexpectedStatus | BadResponse | RPCError {
-	let params = json.Object{Members: []json.Member{
-		json.Member{Key: "protocolVersion", Value: json.Str{Value: mcp.Version}},
-		json.Member{Key: "capabilities", Value: json.Object{Members: []json.Member{}}},
-		json.Member{Key: "clientInfo", Value: json.Object{Members: []json.Member{
-			json.Member{Key: "name", Value: json.Str{Value: clientName}},
-			json.Member{Key: "version", Value: json.Str{Value: clientVersion}},
+	let params = json.Object{[]json.Member{
+		json.Member{Key: "protocolVersion", Value: json.Str{mcp.Version}},
+		json.Member{Key: "capabilities", Value: json.Object{[]json.Member{}}},
+		json.Member{Key: "clientInfo", Value: json.Object{[]json.Member{
+			json.Member{Key: "name", Value: json.Str{clientName}},
+			json.Member{Key: "version", Value: json.Str{clientVersion}},
 		}}},
 	}}
 	let resultText = try clientCallResult(c, "initialize", params)
 	let init = json.Decode(json.Codec[mcp.Initialized]{MaxBytes: 0, MaxDepth: 0}, resultText) catch {
 	case _:
-		return BadResponse{Reason: "invalid initialize result"}
+		return BadResponse{"invalid initialize result"}
 	}
 	let _ = try Call(c, "{\"jsonrpc\":\"2.0\",\"method\":\"notifications/initialized\"}")
 	init
@@ -149,32 +149,32 @@ func Initialize(c Client, clientName string, clientVersion string) mcp.Initializ
 
 // ListResources queries resources/list on the MCP endpoint.
 func ListResources(c Client) []mcp.Resource fails http.RequestFailed | UnexpectedStatus | BadResponse | RPCError {
-	let resultText = try clientCallResult(c, "resources/list", json.Object{Members: []json.Member{}})
+	let resultText = try clientCallResult(c, "resources/list", json.Object{[]json.Member{}})
 	mcp.DecodeResourceListing(resultText) catch {
 	case mcp.ResourceError as e:
-		return BadResponse{Reason: e.Message}
+		return BadResponse{e.Message}
 	}
 }
 
 // ReadResource reads uri via resources/read on the MCP endpoint.
 func ReadResource(c Client, uri string) []mcp.ResourceContents fails http.RequestFailed | UnexpectedStatus | BadResponse | RPCError {
-	let params = json.Object{Members: []json.Member{json.Member{Key: "uri", Value: json.Str{Value: uri}}}}
+	let params = json.Object{[]json.Member{json.Member{Key: "uri", Value: json.Str{uri}}}}
 	let resultText = try clientCallResult(c, "resources/read", params)
 	mcp.DecodeResourceContents(resultText) catch {
 	case mcp.ResourceError as e:
-		return BadResponse{Reason: e.Message}
+		return BadResponse{e.Message}
 	}
 }
 
 // Subscribe subscribes the active MCP session to notifications for uri via resources/subscribe.
 func Subscribe(c Client, uri string) fails http.RequestFailed | UnexpectedStatus | BadResponse | RPCError {
-	let params = json.Object{Members: []json.Member{json.Member{Key: "uri", Value: json.Str{Value: uri}}}}
+	let params = json.Object{[]json.Member{json.Member{Key: "uri", Value: json.Str{uri}}}}
 	let _ = try clientCallResult(c, "resources/subscribe", params)
 }
 
 // Unsubscribe removes uri from the active MCP session's subscriptions via resources/unsubscribe.
 func Unsubscribe(c Client, uri string) fails http.RequestFailed | UnexpectedStatus | BadResponse | RPCError {
-	let params = json.Object{Members: []json.Member{json.Member{Key: "uri", Value: json.Str{Value: uri}}}}
+	let params = json.Object{[]json.Member{json.Member{Key: "uri", Value: json.Str{uri}}}}
 	let _ = try clientCallResult(c, "resources/unsubscribe", params)
 }
 
@@ -208,11 +208,11 @@ func ReadEventsSince(c Client, lastEventID string, on func(e NotificationEvent) 
 		RawPath: c.path,
 		Query:   []http.Field{},
 		Header:  hdr,
-		Body:    http.Buffered{Text: ""},
+		Body:    http.Buffered{""},
 	}
 	let reader = sync.NewRef[http.EventReader](http.NewEventReader())
 	let bad = sync.NewRef[string]("")
-	let resp = c.transport.SendInto(req, http.Statuses{Values: []int{200}}, func(part string) fails http.SinkFailed {
+	let resp = c.transport.SendInto(req, http.Statuses{[]int{200}}, func(part string) fails http.SinkFailed {
 		let next, events = http.Feed(reader.Get(), part)
 		reader.Set(next)
 		for ev in events {
@@ -224,7 +224,7 @@ func ReadEventsSince(c Client, lastEventID string, on func(e NotificationEvent) 
 				try on(NotificationEvent{ID: ev.ID, Notification: n.Value})
 			case option.None:
 				bad.Set("invalid MCP notification event: " + ev.Data)
-				return http.SinkFailed{Reason: "invalid MCP notification event"}
+				return http.SinkFailed{"invalid MCP notification event"}
 			}
 		}
 	}) catch {
@@ -233,7 +233,7 @@ func ReadEventsSince(c Client, lastEventID string, on func(e NotificationEvent) 
 	case http.SinkFailed as sf:
 		let reason = bad.Get()
 		if reason != "" {
-			return BadResponse{Reason: reason}
+			return BadResponse{reason}
 		}
 		return sf
 	case http.RequestFailed as rf:
@@ -241,7 +241,7 @@ func ReadEventsSince(c Client, lastEventID string, on func(e NotificationEvent) 
 	}
 	let ct = mediaTypeOf(headerValue(resp.Header, "Content-Type"))
 	if ct != "text/event-stream" {
-		return BadResponse{Reason: "unexpected Content-Type: " + ct}
+		return BadResponse{"unexpected Content-Type: " + ct}
 	}
 	match reader.Get().End() {
 	case option.Some[http.Truncated] as tr:
@@ -271,7 +271,7 @@ func Call(c Client, message string) option.Option[string] fails http.RequestFail
 		RawPath: c.path,
 		Query:   []http.Field{},
 		Header:  hdr,
-		Body:    http.Buffered{Text: message},
+		Body:    http.Buffered{message},
 	}
 	let resp = try c.transport.Send(req)
 	let returnedSession = headerValue(resp.Header, SessionHeader)
@@ -280,33 +280,33 @@ func Call(c Client, message string) option.Option[string] fails http.RequestFail
 	}
 	if resp.Status == 202 {
 		if resp.Body != "" {
-			return BadResponse{Reason: "202 Accepted must have an empty body"}
+			return BadResponse{"202 Accepted must have an empty body"}
 		}
 		return option.None
 	}
 	let ct = mediaTypeOf(headerValue(resp.Header, "Content-Type"))
 	if resp.Status == 200 || (resp.Status == 400 && (ct == "application/json" || ct == "text/event-stream")) {
 		if ct == "application/json" {
-			return option.Some[string]{Value: resp.Body}
+			return option.Some[string]{resp.Body}
 		}
 		if ct == "text/event-stream" {
 			let events = http.ReadEvents(resp.Body) catch {
 			case http.Truncated:
-				return BadResponse{Reason: "truncated event stream"}
+				return BadResponse{"truncated event stream"}
 			}
 			if events.Len() == 0 {
-				return BadResponse{Reason: "empty event stream"}
+				return BadResponse{"empty event stream"}
 			}
 			if events.Len() == 1 {
-				return option.Some[string]{Value: events[0].Data}
+				return option.Some[string]{events[0].Data}
 			}
 			let mut items = []string{}
 			for e in events {
 				items = items.Append(e.Data)
 			}
-			return option.Some[string]{Value: "[" + strings.Join(items, ",") + "]"}
+			return option.Some[string]{"[" + strings.Join(items, ",") + "]"}
 		}
-		return BadResponse{Reason: "unexpected Content-Type: " + ct}
+		return BadResponse{"unexpected Content-Type: " + ct}
 	}
 	UnexpectedStatus{Status: resp.Status, Body: resp.Body}
 }
@@ -327,7 +327,7 @@ func Terminate(c Client) fails http.RequestFailed | UnexpectedStatus | BadRespon
 		RawPath: c.path,
 		Query:   []http.Field{},
 		Header:  hdr,
-		Body:    http.Buffered{Text: ""},
+		Body:    http.Buffered{""},
 	}
 	let resp = try c.transport.Send(req)
 	if resp.Status == 204 || resp.Status == 200 {
@@ -353,12 +353,12 @@ law SubscriptionAndLastEventIDReplay(subKey string, otherKey string, count int) 
 		if uri == subURI {
 			return []mcp.ResourceContents{mcp.TextContents(uri, "text/plain", "ok")}
 		}
-		mcp.ResourceNotFound{URI: uri}
+		mcp.ResourceNotFound{uri}
 	})
 	let ep = NewWithResources(mcp.Server{Name: "sse", Version: "1", Tools: []mcp.Tool{}}, rs, Options{
 		AllowedOrigins: []string{},
 		MaxBodyBytes:   1048576,
-		Sessions:       Stateful{Store: store},
+		Sessions:       Stateful{store},
 	})
 	let net = http.InMemory(func(r http.Request) http.Response fails http.Started needs http.Streaming { try Handle(ep, r) })
 	let c = NewClient(net, "/mcp")
@@ -396,7 +396,7 @@ law SubscriptionAndLastEventIDReplay(subKey string, otherKey string, count int) 
 	let batch1 = t1.Wait()
 	let cursor1 = c.LastEventID()
 
-	let missed = mcp.LogMessage("notice", "replay", json.Str{Value: subKey})
+	let missed = mcp.LogMessage("notice", "replay", json.Str{subKey})
 	let _ = Notify(store, missed)
 	c.Unsubscribe(subURI) catch {
 	case _:

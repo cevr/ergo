@@ -68,7 +68,7 @@ let waylandHeight = 600
 func OpenDisplay(title string) WaylandWindow fails NoDisplay | driver.ScreenLost needs os.Ambient {
 	let t = client.DialDisplay() catch {
 	case client.NoCompositor as e:
-		return NoDisplay{Reason: e.Reason}
+		return NoDisplay{e.Reason}
 	}
 	let win = try Open(t, title)
 	win
@@ -84,7 +84,7 @@ func Open(t own client.Transport, title string) WaylandWindow fails NoDisplay | 
 // OpenScripted opens a window titled title over t whose compositor is
 // the fake one s scripts: Script and LastCommit reach it.
 func OpenScripted(t own client.Transport, title string, s Scripting) WaylandWindow fails NoDisplay | driver.ScreenLost {
-	let some = option.Some[Scripting]{Value: s}
+	let some = option.Some[Scripting]{s}
 	let win = try waylandOpen(t, title, some)
 	win
 }
@@ -97,7 +97,7 @@ func waylandOpen(t own client.Transport, title string, s option.Option[Scripting
 	case client.CompositorError as e:
 		return driver.ScreenLost{Reason: "protocol error on object \(e.Object): \(e.Message)"}
 	case client.MissingGlobal as e:
-		return NoDisplay{Reason: "the compositor offers no " + e.Interface}
+		return NoDisplay{"the compositor offers no " + e.Interface}
 	}
 	let _ = c.TakeEvents()
 	let (w, h) = c.Size()
@@ -154,9 +154,9 @@ func Poll(w WaylandWindow) option.Option[driver.Input] fails driver.ScreenLost {
 func waylandTake(w WaylandWindow) option.Option[driver.Input] {
 	sync.Modify(w.st, func(s waylandState) (option.Option[driver.Input], waylandState) {
 		if s.woken {
-			(option.Some[driver.Input]{Value: driver.Woken}, waylandState{..s, woken: false})
+			(option.Some[driver.Input]{driver.Woken}, waylandState{..s, woken: false})
 		} else if s.inputs.Len() > 0 {
-			(option.Some[driver.Input]{Value: s.inputs[0]}, waylandState{..s, inputs: s.inputs[1:s.inputs.Len()]})
+			(option.Some[driver.Input]{s.inputs[0]}, waylandState{..s, inputs: s.inputs[1:s.inputs.Len()]})
 		} else {
 			(option.None, s)
 		}

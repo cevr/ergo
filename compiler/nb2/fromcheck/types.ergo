@@ -360,7 +360,7 @@ func typesRowValueDistinct(row []int) []int {
 // typesRowValueProgram is a drawn program and the model's result of its
 // Main(1).
 func typesRowValueProgram(seed int) (string, int) {
-	let mut s = typesRowGen{s: seed & 0x7fffffff}
+	let mut s = typesRowGen{seed & 0x7fffffff}
 	let rows = typesRowValueRows(&s)
 	let mut b = strings.NewBuilder()
 	for m in typesRowValueMembers {

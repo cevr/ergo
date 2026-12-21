@@ -254,19 +254,19 @@ func kindOf(k int) ArgKind {
 func argOf(k int, v uint32, t string) Arg {
 	match k {
 	case 0:
-		IntArg{V: bits.Signed32(v)}
+		IntArg{bits.Signed32(v)}
 	case 1:
-		UintArg{V: v}
+		UintArg{v}
 	case 2:
-		FixedArg{V: Fixed{Raw: bits.Signed32(v)}}
+		FixedArg{Fixed{bits.Signed32(v)}}
 	case 3:
-		StrArg{V: t}
+		StrArg{t}
 	case 4:
-		ArrayArg{V: t.Bytes()}
+		ArrayArg{t.Bytes()}
 	case 5:
-		ObjArg{Id: v}
+		ObjArg{v}
 	case 6:
-		NewIdArg{Id: v}
+		NewIdArg{v}
 	case 7:
 		UntypedNewIdArg{Iface: t, Version: v, Id: v}
 	case _:

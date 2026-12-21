@@ -22,7 +22,7 @@ func Encode(_ SignalText, e agent.Signal) string { json.Encode(json.Codec[agent.
 func Decode(_ SignalText, text string) agent.Signal fails journal.Failed {
 	json.Decode(json.Codec[agent.Signal]{MaxBytes: 16 << 20, MaxDepth: 64}, text) catch {
 	case _:
-		return journal.Failed{Reason: "not a signal: " + strconv.Quote(text)}
+		return journal.Failed{"not a signal: " + strconv.Quote(text)}
 	}
 }
 
@@ -38,7 +38,7 @@ func Encode(_ StateText, s agent.State) string { json.Encode(json.Codec[agent.St
 func Decode(_ StateText, text string) agent.State fails journal.Failed {
 	json.Decode(json.Codec[agent.State]{MaxBytes: 64 << 20, MaxDepth: 64}, text) catch {
 	case _:
-		return journal.Failed{Reason: "not a state: " + strconv.Quote(text)}
+		return journal.Failed{"not a state: " + strconv.Quote(text)}
 	}
 }
 

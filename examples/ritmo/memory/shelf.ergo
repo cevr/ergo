@@ -11,7 +11,7 @@ type Shelf { worlds sync.Ref[Map[string, topdown.World]] } implements topdown.Sa
 
 // NewShelf is a Shelf with nothing saved.
 func NewShelf() Shelf {
-	Shelf{worlds: sync.NewRef[Map[string, topdown.World]](Map[string, topdown.World]{})}
+	Shelf{sync.NewRef[Map[string, topdown.World]](Map[string, topdown.World]{})}
 }
 
 // Put keeps w under slot.
@@ -27,6 +27,6 @@ func Get(s Shelf, slot string) topdown.World fails topdown.Missing | topdown.Bro
 	case option.Some[topdown.World] as w:
 		w.Value
 	case option.None:
-		topdown.Missing{Slot: slot}
+		topdown.Missing{slot}
 	}
 }

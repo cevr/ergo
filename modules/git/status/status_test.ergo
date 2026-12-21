@@ -42,7 +42,7 @@ func verifyPorcelainMatchesGit(repoDir string, layout root.Layout, opts StatusOp
 	let gotEntries = try Status(layout, opts, host)
 	let gotRaw = FormatPorcelainV1Z(gotEntries)
 	if gotRaw != wantRaw {
-		return oracle.Mismatch{Reason: "porcelain v1 -z mismatch:\ngot:  \(strings.ReplaceAll(gotRaw, "\x00", "|"))\nwant: \(strings.ReplaceAll(wantRaw, "\x00", "|"))"}
+		return oracle.Mismatch{"porcelain v1 -z mismatch:\ngot:  \(strings.ReplaceAll(gotRaw, "\x00", "|"))\nwant: \(strings.ReplaceAll(wantRaw, "\x00", "|"))"}
 	}
 }
 
@@ -128,7 +128,7 @@ func verifyFormatStatus(cwd string, oFmt oracle.OidFormat, fmt oid.Format, pathE
 
 	let v2Out = FormatPorcelainV2Z(fmt, try Status(layout, optsAll, host))
 	if !strings.Contains(v2Out, "2 R. ") || !strings.Contains(v2Out, "? keep.log\x00") {
-		return oracle.Mismatch{Reason: "unexpected porcelain v2 output: " + v2Out}
+		return oracle.Mismatch{"unexpected porcelain v2 output: " + v2Out}
 	}
 
 	let idx = try index.Open(fmt, filepath.Join([]string{layout.GitDir, "index"}))
@@ -136,7 +136,7 @@ func verifyFormatStatus(cwd string, oFmt oracle.OidFormat, fmt oid.Format, pathE
 	case option.Some[index.Entry] as e:
 		e.Value
 	case option.None:
-		return oracle.Mismatch{Reason: "keep.txt missing from index"}
+		return oracle.Mismatch{"keep.txt missing from index"}
 	}
 	let racyTime = StatTime{Sec: keepEntry.MTimeSec, Nsec: keepEntry.MTimeNsec}
 	let racySnap = WorktreeSnap{
@@ -145,17 +145,17 @@ func verifyFormatStatus(cwd string, oFmt oracle.OidFormat, fmt oid.Format, pathE
 		IsSymlink: false,
 		Mode:      keepEntry.Mode,
 		Size:      int(keepEntry.FileSize),
-		MTime:     option.Some[StatTime]{Value: racyTime},
+		MTime:     option.Some[StatTime]{racyTime},
 		Content:   "diff len 11\n".Bytes(),
 	}
-	let racyChange = try CheckEntryAgainstSnap(fmt, keepEntry, racySnap, option.Some[StatTime]{Value: racyTime}, IgnoreSubmodulesNone)
+	let racyChange = try CheckEntryAgainstSnap(fmt, keepEntry, racySnap, option.Some[StatTime]{racyTime}, IgnoreSubmodulesNone)
 	match racyChange {
 	case option.Some[WorktreeChange] as wc:
 		if wc.Value.WorkCode != "M" {
-			return oracle.Mismatch{Reason: "racy-git same-timestamp edit expected M, got " + wc.Value.WorkCode}
+			return oracle.Mismatch{"racy-git same-timestamp edit expected M, got " + wc.Value.WorkCode}
 		}
 	case option.None:
-		return oracle.Mismatch{Reason: "racy-git same-timestamp edit was falsely treated as clean"}
+		return oracle.Mismatch{"racy-git same-timestamp edit was falsely treated as clean"}
 	}
 
 	let blobHex = strings.TrimSpace(try oracle.RunGitOkWith(repoDir, []string{"rev-parse", "HEAD:keep.txt"}, "", pathEnv, 13))
@@ -193,7 +193,7 @@ let onOracleWithHost = context needs os.TestAmbient {
 	fs.Writes:       fs.NewTestHost(),
 	os.Process:      os.NewTestHost(),
 	oracle.Symlinks: oracle.NewHostSymlinks(fs.NewTestHost()),
-	hostProvider:    testHostBox{host: fs.NewTestHost()},
+	hostProvider:    testHostBox{fs.NewTestHost()},
 }
 
 test StatusMatchesGitPorcelainAndRacyGit {

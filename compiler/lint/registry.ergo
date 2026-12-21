@@ -192,7 +192,7 @@ func RuleIndex(name string) option.Option[int] {
 // RuleByName returns metadata for a built-in rule name.
 func RuleByName(name string) (RuleMeta, bool) {
 	match ruleIndexByName.Get(name) {
-	case option.Some{Value: i}:
+	case option.Some{i}:
 		(allRulesList[i], true)
 	case option.None:
 		(allRulesList[0], false)
@@ -247,7 +247,7 @@ let builtinPresetMap = Map[string, []string]{
 // PresetRuleNames returns the rule names belonging to a built-in preset.
 func PresetRuleNames(name string) ([]string, bool) {
 	match builtinPresetMap.Get(name) {
-	case option.Some{Value: rs}:
+	case option.Some{rs}:
 		(rs, true)
 	case option.None:
 		([]string{}, false)

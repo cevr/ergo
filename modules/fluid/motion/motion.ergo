@@ -105,7 +105,7 @@ func Ticks(cs []Clip, t duration, reduced bool) bool {
 // and bounce, a length up to 2 s and a delay up to 1 s.
 func clipOf(from int, to int, kind int, over int, delay int, repeat bool) Clip {
 	let k = pick(kind, 4)
-	let curve = if k == 0 { Linear } else if k == 1 { EaseOut() } else { Sprung{Spring: Spring{Duration: duration(int64(pick(over, 2001)) * 1000000), Bounce: bounceOf(kind)}} }
+	let curve = if k == 0 { Linear } else if k == 1 { EaseOut() } else { Sprung{Spring{Duration: duration(int64(pick(over, 2001)) * 1000000), Bounce: bounceOf(kind)}} }
 	Clip{From: float64(from % 501), To: float64(to % 501), Curve: curve, Over: duration(int64(pick(over, 2001)) * 1000000), Delay: duration(int64(pick(delay, 1001)) * 1000000), Repeat: repeat}
 }
 
@@ -301,7 +301,7 @@ func num(v float64) string {
 // the browser and the GUI move alike.
 law SheetCurveMatchesSpring(b int, k int) {
 	let bounce = bounceOf(b)
-	let text = CSS(Sprung{Spring: Spring{Duration: 160ms, Bounce: bounce}})
+	let text = CSS(Sprung{Spring{Duration: 160ms, Bounce: bounce}})
 	let inner = strings.TrimSuffix(strings.TrimPrefix(text, "linear("), ")")
 	let mut ys = []float64{}
 	for part in strings.Split(inner, ", ") {

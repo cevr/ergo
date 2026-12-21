@@ -41,9 +41,9 @@ func blockWindow(b json.Value) option.Option[int64] {
 	case option.Some[json.Value] as c:
 		match direct.JSONStringField(c.Value, "ttl") {
 		case option.Some[string] as t:
-			option.Some[int64]{Value: if t.Value == "1h" { int64(3600000) } else { int64(300000) }}
+			option.Some[int64]{if t.Value == "1h" { int64(3600000) } else { int64(300000) }}
 		case option.None:
-			option.Some[int64]{Value: int64(300000)}
+			option.Some[int64]{int64(300000)}
 		}
 	}
 }
@@ -57,13 +57,13 @@ func withoutCacheControl(v json.Value) json.Value {
 				ms = ms.Append(json.Member{Key: m.Key, Value: withoutCacheControl(m.Value)})
 			}
 		}
-		json.Object{Members: ms}
+		json.Object{ms}
 	case json.Array as a:
 		let mut items = []json.Value{}
 		for _, item in a.Items {
 			items = items.Append(withoutCacheControl(item))
 		}
-		json.Array{Items: items}
+		json.Array{items}
 	case json.Null, json.Boolean, json.Num, json.Str:
 		v
 	}
@@ -230,7 +230,7 @@ func runCacheDrill(e Env) fails os.Exit needs os.Ambient | io.Console | go.Forei
 	let res = with context {
 		fs.Files:         mem,
 		fs.Writes:        mem,
-		exec.Runner:      exec.Script{Results: Map[string, exec.Result]{}},
+		exec.Runner:      exec.Script{Map[string, exec.Result]{}},
 		tools.Approver:   tools.AlwaysApprove,
 		tools.KernelPort: tools.ScriptedKernelPort{Engine: kernel.NewScriptedEngine(Map[string, kernel.ScriptedOutcome]{})},
 		time.Clock:       loop.NewStepClock(now, int64(100)),
@@ -312,7 +312,7 @@ func showChosenLifetime(store memory.Store, now int64, mem fstest.Memory, say fu
 	let _ = with context {
 		fs.Files:         mem,
 		fs.Writes:        mem,
-		exec.Runner:      exec.Script{Results: Map[string, exec.Result]{}},
+		exec.Runner:      exec.Script{Map[string, exec.Result]{}},
 		tools.Approver:   tools.AlwaysApprove,
 		tools.KernelPort: tools.ScriptedKernelPort{Engine: kernel.NewScriptedEngine(Map[string, kernel.ScriptedOutcome]{})},
 		time.Clock:       loop.NewStepClock(now, int64(100)),

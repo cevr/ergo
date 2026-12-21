@@ -65,9 +65,9 @@ func Read(text []string) Script fails BadLine {
 		let rest = strings.TrimSpace(strings.TrimPrefix(t, words[0]))
 		let cmd = match words[0] {
 		case "tap":
-			Tap{Label: try argument(n, rest)}
+			Tap{try argument(n, rest)}
 		case "find":
-			Find{Text: try argument(n, rest)}
+			Find{try argument(n, rest)}
 		case "frame":
 			try bare(n, words, Frame)
 		case "settle":
@@ -214,7 +214,7 @@ func run[E comparable, S, D, F](h mut ui.TestHost[S, E, D, F], c Cmd) []string f
 		case option.Some[ui.Id[E]] as id:
 			try ui.Tap(h, id.Value)
 		case option.None:
-			return ui.NoNode{Label: t.Label}
+			return ui.NoNode{t.Label}
 		}
 		[]string{}
 	case Frame:
@@ -230,7 +230,7 @@ func run[E comparable, S, D, F](h mut ui.TestHost[S, E, D, F], c Cmd) []string f
 		}
 		out
 	case Find as x:
-		let n = ui.Locate(h, ui.WithText{Text: x.Text}).Len()
+		let n = ui.Locate(h, ui.WithText{x.Text}).Len()
 		[]string{if n > 0 { "  found" } else { "  absent" }}
 	case Stats:
 		let s = ui.StatsOf(h)

@@ -261,8 +261,8 @@ func pipenativeGoDupCode(p Pipe) string {
 
 func pipenativeBodyWriteStep(cur option.Option[pipeBody], data string) (option.Option[pipeBody], string) {
 	match cur {
-	case option.Some[pipeBody]{Value: p}:
-		(option.Some[pipeBody]{Value: p}, pipenativeBodyWriteCode(p, data))
+	case option.Some[pipeBody]{p}:
+		(option.Some[pipeBody]{p}, pipenativeBodyWriteCode(p, data))
 	case option.None:
 		(option.None, "none")
 	}
@@ -270,9 +270,9 @@ func pipenativeBodyWriteStep(cur option.Option[pipeBody], data string) (option.O
 
 func pipenativeGoWriteStep(cur own option.Option[Pipe], data string) (option.Option[Pipe], string) {
 	match cur {
-	case option.Some[Pipe]{Value: p}:
+	case option.Some[Pipe]{p}:
 		let c = pipenativeGoWriteCode(p, data)
-		(option.Some[Pipe]{Value: p}, c)
+		(option.Some[Pipe]{p}, c)
 	case option.None:
 		(option.None, "none")
 	}
@@ -280,8 +280,8 @@ func pipenativeGoWriteStep(cur own option.Option[Pipe], data string) (option.Opt
 
 func pipenativeBodyReadStep(cur option.Option[pipeBody]) (option.Option[pipeBody], string) {
 	match cur {
-	case option.Some[pipeBody]{Value: p}:
-		(option.Some[pipeBody]{Value: p}, pipenativeBodyReadCode(p))
+	case option.Some[pipeBody]{p}:
+		(option.Some[pipeBody]{p}, pipenativeBodyReadCode(p))
 	case option.None:
 		(option.None, "none")
 	}
@@ -289,9 +289,9 @@ func pipenativeBodyReadStep(cur option.Option[pipeBody]) (option.Option[pipeBody
 
 func pipenativeGoReadStep(cur own option.Option[Pipe]) (option.Option[Pipe], string) {
 	match cur {
-	case option.Some[Pipe]{Value: p}:
+	case option.Some[Pipe]{p}:
 		let c = pipenativeGoReadCode(p)
-		(option.Some[Pipe]{Value: p}, c)
+		(option.Some[Pipe]{p}, c)
 	case option.None:
 		(option.None, "none")
 	}
@@ -299,8 +299,8 @@ func pipenativeGoReadStep(cur own option.Option[Pipe]) (option.Option[Pipe], str
 
 func pipenativeBodyDupStep(cur option.Option[pipeBody]) (option.Option[pipeBody], string) {
 	match cur {
-	case option.Some[pipeBody]{Value: p}:
-		(option.Some[pipeBody]{Value: p}, pipenativeBodyDupCode(p))
+	case option.Some[pipeBody]{p}:
+		(option.Some[pipeBody]{p}, pipenativeBodyDupCode(p))
 	case option.None:
 		(option.None, "none")
 	}
@@ -308,9 +308,9 @@ func pipenativeBodyDupStep(cur option.Option[pipeBody]) (option.Option[pipeBody]
 
 func pipenativeGoDupStep(cur own option.Option[Pipe]) (option.Option[Pipe], string) {
 	match cur {
-	case option.Some[Pipe]{Value: p}:
+	case option.Some[Pipe]{p}:
 		let c = pipenativeGoDupCode(p)
-		(option.Some[Pipe]{Value: p}, c)
+		(option.Some[Pipe]{p}, c)
 	case option.None:
 		(option.None, "none")
 	}
@@ -318,7 +318,7 @@ func pipenativeGoDupStep(cur own option.Option[Pipe]) (option.Option[Pipe], stri
 
 func pipenativeBodyCloseStep(cur option.Option[pipeBody]) (option.Option[pipeBody], int, int) {
 	match cur {
-	case option.Some[pipeBody]{Value: p}:
+	case option.Some[pipeBody]{p}:
 		let before = p.Fd()
 		p.Close()
 		(option.None, before, p.Fd())
@@ -329,7 +329,7 @@ func pipenativeBodyCloseStep(cur option.Option[pipeBody]) (option.Option[pipeBod
 
 func pipenativeGoCloseStep(cur own option.Option[Pipe]) (option.Option[Pipe], int) {
 	match cur {
-	case option.Some[Pipe]{Value: p}:
+	case option.Some[Pipe]{p}:
 		let before = p.Fd()
 		p.Close()
 		(option.None, before)
@@ -556,12 +556,12 @@ law PipeViaAgreesWithGo(ops []uint8) {
 	if irFd != igrFd || iwFd != igwFd {
 		return false
 	}
-	curR = option.Some[pipeBody]{Value: ir}
+	curR = option.Some[pipeBody]{ir}
 	curRFd = irFd
-	curW = option.Some[pipeBody]{Value: iw}
+	curW = option.Some[pipeBody]{iw}
 	curWFd = iwFd
-	goR = option.Some[Pipe]{Value: igr}
-	goW = option.Some[Pipe]{Value: igw}
+	goR = option.Some[Pipe]{igr}
+	goW = option.Some[Pipe]{igw}
 	for b in ops {
 		let n = int(b)
 		let kind = n % 9
@@ -602,12 +602,12 @@ law PipeViaAgreesWithGo(ops []uint8) {
 			if frFd != fgrFd || fwFd != fgwFd {
 				return false
 			}
-			curR = option.Some[pipeBody]{Value: fr}
+			curR = option.Some[pipeBody]{fr}
 			curRFd = frFd
-			curW = option.Some[pipeBody]{Value: fw}
+			curW = option.Some[pipeBody]{fw}
 			curWFd = fwFd
-			goR = option.Some[Pipe]{Value: fgr}
-			goW = option.Some[Pipe]{Value: fgw}
+			goR = option.Some[Pipe]{fgr}
+			goW = option.Some[Pipe]{fgw}
 		}
 		if kind == 1 {
 			let (nr, pc) = pipenativeBodyWriteStep(curR, data)

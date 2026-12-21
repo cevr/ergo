@@ -86,7 +86,7 @@ func appendIndexChecksum(format oid.Format, body []byte) []byte fails Collision 
 	case oid.Sha1:
 		let d = sha1dc.Sum(body) catch {
 		case sha1dc.CollisionDetected as c:
-			return Collision{Digest: c.Digest}
+			return Collision{c.Digest}
 		}
 		let mut out = body
 		for i in 0..20 {
@@ -175,19 +175,19 @@ func WriteIndex(format oid.Format, indexPath string, entries []index.Entry, mode
 	let raw = try Encode(format, entries)
 	locks.CommitBytes(indexPath, raw.Text(), mode) catch {
 	case locks.LockHeld as e:
-		return LockFailed{Detail: "lock held: " + e.Path}
+		return LockFailed{"lock held: " + e.Path}
 	case locks.NotHeld as e:
-		return LockFailed{Detail: "lock not held: " + e.Path}
+		return LockFailed{"lock not held: " + e.Path}
 	case locks.AlreadyPublished as e:
-		return LockFailed{Detail: "already published: " + e.Path}
+		return LockFailed{"already published: " + e.Path}
 	case locks.SyncFailed as e:
-		return LockFailed{Detail: "sync failed: " + e.Reason}
+		return LockFailed{"sync failed: " + e.Reason}
 	case locks.PublishFailed as e:
-		return LockFailed{Detail: "publish failed: " + e.Reason}
+		return LockFailed{"publish failed: " + e.Reason}
 	case locks.DirSyncUncertain as e:
-		return LockFailed{Detail: "dir sync uncertain: " + e.Reason}
+		return LockFailed{"dir sync uncertain: " + e.Reason}
 	case locks.PathInvalid as e:
-		return LockFailed{Detail: "invalid path: " + e.Reason}
+		return LockFailed{"invalid path: " + e.Reason}
 	}
 }
 
@@ -239,9 +239,9 @@ func buildSubtreeRec(format oid.Format, items []treeItem) oid.OID fails InvalidP
 	}
 	loose.Objects.Install(oid.Tree, rawTree) catch {
 	case loose.Collision as c:
-		return Collision{Digest: c.Digest}
+		return Collision{c.Digest}
 	case loose.IOFailed as e:
-		return ObjectFailed{Detail: e.Op + ": " + e.Detail}
+		return ObjectFailed{e.Op + ": " + e.Detail}
 	}
 }
 
@@ -253,7 +253,7 @@ func WriteTree(format oid.Format, entries []index.Entry) oid.OID fails InvalidPa
 	let mut items = slices.WithCapacity[treeItem](sorted.Len())
 	for e in sorted {
 		if e.Stage != 0 {
-			return UnmergedIndex{Path: e.Path}
+			return UnmergedIndex{e.Path}
 		}
 		if e.IntentToAdd {
 			continue

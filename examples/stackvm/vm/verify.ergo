@@ -89,7 +89,7 @@ func Verify(program []Instr) option.Option[Verified] {
 			if t.Value < 0 || t.Value > size {
 				return option.None
 			}
-			if i == (Call{To: t.Value}) {
+			if i == (Call{t.Value}) {
 				v.calls = true
 				if v.fn[t.Value] == -1 {
 					v.fn[t.Value] = v.sums.Len()
@@ -575,18 +575,18 @@ type Ended = Halted{R Result} | Trapped{T Trap}
 func execEnded(v Verified, fuel int) Ended {
 	let r = Exec(v, fuel) catch {
 	case Trap as t:
-		return Trapped{T: t}
+		return Trapped{t}
 	}
-	Halted{R: r}
+	Halted{r}
 }
 
 // checkedEnded is how Checked's run of program with fuel ended.
 func checkedEnded(program []Instr, fuel int) Ended {
 	let r = Checked(program, fuel) catch {
 	case Trap as t:
-		return Trapped{T: t}
+		return Trapped{t}
 	}
-	Halted{R: r}
+	Halted{r}
 }
 
 // ExecAgreesWithChecked: a program that Verify accepts ends on Exec as it
@@ -630,58 +630,58 @@ func Called(seed int) []Instr {
 	for i in Stacked(seed, 12) {
 		out = out.Append(match i {
 		case Not:
-			Call{To: 13}
+			Call{13}
 		case Swap:
-			Call{To: 16}
+			Call{16}
 		case JumpIfNot as j:
 			// Stacked's way out, to its end at any depth, stays the
 			// program's end.
-			JumpIfNot{To: if j.To == 12 { 19 } else { j.To }}
+			JumpIfNot{if j.To == 12 { 19 } else { j.To }}
 		case Push, Pop, Dup, Over, Add, Sub, Mul, Div, Mod, Less, Same, Jump, JumpIf, Call, Ret, Print, Halt:
 			i
 		})
 	}
-	out.Concat([]Instr{Halt, Push{N: seed % 5}, Add, Ret, Over, Mul, Ret})
+	out.Concat([]Instr{Halt, Push{seed % 5}, Add, Ret, Over, Mul, Ret})
 }
 
 // Down prints the sum of k down to 0 by a recursion k calls deep, in
 // 8k+7 instructions: each frame keeps its number on the stack while it
 // calls the next.
 func Down(k int) []Instr {
-	[]Instr{Push{N: k}, Call{To: 4}, Print, Halt, Dup, JumpIfNot{To: 11}, Dup, Push{N: 1}, Sub, Call{To: 4}, Add, Ret}
+	[]Instr{Push{k}, Call{4}, Print, Halt, Dup, JumpIfNot{11}, Dup, Push{1}, Sub, Call{4}, Add, Ret}
 }
 
 // Uneven calls a subroutine that returns with its argument popped when it
 // is 0 and with a value pushed in its place otherwise: two Rets at two
 // depths, which Verify must refuse.
 func Uneven(a int) []Instr {
-	[]Instr{Push{N: a}, Call{To: 4}, Print, Halt, JumpIfNot{To: 7}, Push{N: 7}, Ret, Ret}
+	[]Instr{Push{a}, Call{4}, Print, Halt, JumpIfNot{7}, Push{7}, Ret, Ret}
 }
 
 // Unopened returns from the main subroutine, which no call opened:
 // Verify must refuse it. Given 5 fuel, a loop that let it run would go
 // round once more and run out where the checked loop traps on NoFrame.
 func Unopened() []Instr {
-	[]Instr{Push{N: 0}, JumpIfNot{To: 3}, Halt, Ret}
+	[]Instr{Push{0}, JumpIfNot{3}, Halt, Ret}
 }
 
 // Short calls a subroutine that adds two values with one on the stack,
 // which Verify must refuse.
 func Short(a int) []Instr {
-	[]Instr{Push{N: a}, Call{To: 3}, Halt, Add, Ret}
+	[]Instr{Push{a}, Call{3}, Halt, Add, Ret}
 }
 
 // Joined jumps over a pop when a is 0, so its Print finds one value on
 // the path Verify walks first and none on the other: Verify must refuse
 // it, and when a is not 0 the run takes the path with none.
 func Joined(a int) []Instr {
-	[]Instr{Push{N: 9}, Push{N: a}, JumpIfNot{To: 4}, Pop, Print}
+	[]Instr{Push{9}, Push{a}, JumpIfNot{4}, Pop, Print}
 }
 
 // Printing prints k down to 1 by a loop and halts after 6k+2
 // instructions.
 func Printing(k int) []Instr {
-	[]Instr{Push{N: k}, Dup, Print, Push{N: 1}, Sub, Dup, JumpIf{To: 1}, Pop}
+	[]Instr{Push{k}, Dup, Print, Push{1}, Sub, Dup, JumpIf{1}, Pop}
 }
 
 // agrees is the check of ExecAgreesWithChecked for one program.
@@ -719,19 +719,19 @@ func Stacked(seed int, size int) []Instr {
 		let back = earlier(depths, if k == 5 { depth - 1 } else { depth }, d.IntN(depths.Len()))
 		let i Instr = match k {
 		case 0, 1:
-			if depth < 8 { Push{N: d.IntN(21) - 10} } else { Pop }
+			if depth < 8 { Push{d.IntN(21) - 10} } else { Pop }
 		case 2:
-			if depth >= 2 { two[d.IntN(two.Len())] } else { Push{N: d.IntN(5)} }
+			if depth >= 2 { two[d.IntN(two.Len())] } else { Push{d.IntN(5)} }
 		case 3:
-			if depth >= 1 { one[d.IntN(one.Len())] } else { Push{N: d.IntN(5)} }
+			if depth >= 1 { one[d.IntN(one.Len())] } else { Push{d.IntN(5)} }
 		case 4:
-			if back >= 0 { Jump{To: back} } else { Push{N: 1} }
+			if back >= 0 { Jump{back} } else { Push{1} }
 		case 5:
-			if depth >= 1 && back >= 0 { if d.IntN(2) == 0 { JumpIf{To: back} } else { JumpIfNot{To: back} } } else { Push{N: 0} }
+			if depth >= 1 && back >= 0 { if d.IntN(2) == 0 { JumpIf{back} } else { JumpIfNot{back} } } else { Push{0} }
 		case 6:
-			if depth >= 1 { JumpIfNot{To: size} } else { Push{N: 2} }
+			if depth >= 1 { JumpIfNot{size} } else { Push{2} }
 		case _:
-			if d.IntN(4) == 0 { Halt } else { Push{N: 3} }
+			if d.IntN(4) == 0 { Halt } else { Push{3} }
 		}
 		out = out.Append(i)
 		depth = depth + match i {
@@ -774,7 +774,7 @@ func Bent(seed int, size int) []Instr {
 func Tower(n int) []Instr {
 	let mut out = []Instr{}
 	for i in 0..n {
-		out = out.Append(Push{N: i + 1})
+		out = out.Append(Push{i + 1})
 	}
 	for _ in 1..n {
 		out = out.Append(Add)

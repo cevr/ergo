@@ -48,8 +48,8 @@ func depsOf(p Package, pkgs []Package, done []option.Option[Checked]) []store.Fr
 		let i = indexOf(pkgs, path)
 		let found = if i >= 0 {
 			match done[i] {
-			case option.Some{Value: c}:
-				option.Some{Value: c.Store}
+			case option.Some{c}:
+				option.Some{c.Store}
 			case option.None:
 				option.None
 			}
@@ -57,7 +57,7 @@ func depsOf(p Package, pkgs []Package, done []option.Option[Checked]) []store.Fr
 			option.None
 		}
 		match found {
-		case option.Some{Value: f}:
+		case option.Some{f}:
 			out = out.Append(f)
 		case option.None:
 			out = out.Append(store.Freeze(store.New(path, []string{})))

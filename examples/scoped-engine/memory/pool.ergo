@@ -31,10 +31,10 @@ func Boot(p Pool) engine.Lease fails engine.BootFailed {
 	time.Sleep(p.clock, p.lasts)
 	if p.faults.Load() > 0 {
 		let _ = p.faults.Add(-1)
-		return engine.BootFailed{Why: "crypto unavailable"}
+		return engine.BootFailed{"crypto unavailable"}
 	}
 	let n = p.booted.Add(1)
-	engine.NewLease(engine.Engine{ID: "engine-\(n)"}, func() {
+	engine.NewLease(engine.Engine{"engine-\(n)"}, func() {
 		let _ = p.released.Add(1)
 	})
 }

@@ -101,14 +101,14 @@ type Composer machine[Line, term.Key] {
 	// before the whole text, wherever the cursor was.
 	law HomeThenTypeIsFirst(l Line, c string) {
 		let home = machines.Next(l, Edit(l, term.Home))
-		c == "" || machines.Next(home, Edit(home, term.Char{Text: c})).Text == c+l.Text
+		c == "" || machines.Next(home, Edit(home, term.Char{c})).Text == c+l.Text
 	},
 
 	// EndThenTypeIsLast: End and then a character puts the character
 	// after the whole text, wherever the cursor was.
 	law EndThenTypeIsLast(l Line, c string) {
 		let end = machines.Next(l, Edit(l, term.End))
-		c == "" || machines.Next(end, Edit(end, term.Char{Text: c})).Text == l.Text+c
+		c == "" || machines.Next(end, Edit(end, term.Char{c})).Text == l.Text+c
 	},
 
 	// TypeThenBackspaceIsNoChange: a character typed and taken back with
@@ -117,7 +117,7 @@ type Composer machine[Line, term.Key] {
 	law TypeThenBackspaceIsNoChange(l Line, c string) {
 		let line = Line{Text: l.Text, At: cursor(l)}
 		let one = runes(c, 0, 1)
-		let typedIn = machines.Next(line, Edit(line, term.Char{Text: one}))
+		let typedIn = machines.Next(line, Edit(line, term.Char{one}))
 		let back = machines.Next(typedIn, Edit(typedIn, term.Backspace))
 		let start = Line{Text: l.Text, At: 0}
 		(one == "" || back == line) && machines.Next(start, Edit(start, term.Backspace)) == start
@@ -133,9 +133,9 @@ type Composer machine[Line, term.Key] {
 		}
 		let mut typedIn = l
 		for r in flat {
-			typedIn = machines.Next(typedIn, Edit(typedIn, term.Char{Text: utf8.RuneText(r)}))
+			typedIn = machines.Next(typedIn, Edit(typedIn, term.Char{utf8.RuneText(r)}))
 		}
-		machines.Next(l, Edit(l, term.Paste{Text: flat})) == typedIn
+		machines.Next(l, Edit(l, term.Paste{flat})) == typedIn
 	},
 }
 
@@ -167,32 +167,32 @@ func Intent(k term.Key, p agent.Phase) Action {
 	case (agent.Ended, _):
 		Nothing
 	case (_, term.EndOfInput):
-		Send{Signal: agent.Quit}
+		Send{agent.Quit}
 	case (agent.Idle, term.Interrupt):
-		Send{Signal: agent.Quit}
+		Send{agent.Quit}
 	case (_, term.Interrupt):
-		Send{Signal: agent.Interrupt}
+		Send{agent.Interrupt}
 	case (agent.Idle, term.Escape):
 		Nothing
 	case (_, term.Escape):
-		Send{Signal: agent.Interrupt}
+		Send{agent.Interrupt}
 	case (agent.Idle, term.Return):
 		SendLine
 	case (agent.Approving, term.Char as c):
 		match c.Text {
 		case "y":
-			Send{Signal: agent.Approve}
+			Send{agent.Approve}
 		case "n":
-			Send{Signal: agent.Decline}
+			Send{agent.Decline}
 		case _:
-			Type{Key: k}
+			Type{k}
 		}
 	case (_, term.Char), (_, term.Backspace), (_, term.Delete), (_, term.Left), (_, term.Right), (_, term.Home), (_, term.End), (_, term.Paste):
-		Type{Key: k}
+		Type{k}
 	case (_, term.PageUp):
-		Page{Up: true}
+		Page{true}
 	case (_, term.PageDown):
-		Page{Up: false}
+		Page{false}
 	case (_, term.Tab):
 		Toggle
 	case (_, term.Return), (_, term.Up), (_, term.Down), (_, term.Insert), (_, term.F), (_, term.Chord), (_, term.Wheel), (_, term.Resized), (_, term.Other):
@@ -205,11 +205,11 @@ func Intent(k term.Key, p agent.Phase) Action {
 func Exit(p agent.Phase) option.Option[term.Key] {
 	match p {
 	case agent.Idle:
-		option.Some[term.Key]{Value: term.Interrupt}
+		option.Some[term.Key]{term.Interrupt}
 	case agent.Asking, agent.Waiting, agent.Running:
-		option.Some[term.Key]{Value: term.Escape}
+		option.Some[term.Key]{term.Escape}
 	case agent.Approving:
-		option.Some[term.Key]{Value: term.Char{Text: "n"}}
+		option.Some[term.Key]{term.Char{"n"}}
 	case agent.Ended:
 		option.None
 	}

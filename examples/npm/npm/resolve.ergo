@@ -64,7 +64,7 @@ func NewMemoryRegistry(releases []Release) MemoryRegistry {
 	for name, rs in byName {
 		sorted[name] = slices.SortFunc(rs, func(x Release, y Release) int { CompareVersion(y.V, x.V) })
 	}
-	MemoryRegistry{ByName: sorted}
+	MemoryRegistry{sorted}
 }
 
 // Versions is every release of pkg, newest first.
@@ -266,7 +266,7 @@ func Resolve(rootDeps Map[string, string]) LockGraph fails Unsolvable | BadSemve
 		case option.None:
 		}
 	}
-	LockGraph{Entries: entries}
+	LockGraph{entries}
 }
 
 let genNames = []string{"alpha", "beta", "gamma", "delta"}

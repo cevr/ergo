@@ -270,7 +270,7 @@ func diagnoseWith(runPkgs []Pkg, diagnose []bool, workDir string, stdDir string,
 	let mut callsAt = []int{}
 	for i in 0..pkgs.Len() {
 		match CallsFirst(units[bootstrapCount+i], []string{}) {
-		case option.Some{Value: fu}:
+		case option.Some{fu}:
 			callsAt = callsAt.Append(i)
 			units[bootstrapCount+i] = fu
 		case option.None:
@@ -313,7 +313,7 @@ func diagnoseWith(runPkgs []Pkg, diagnose []bool, workDir string, stdDir string,
 		let ui = bootstrapCount + i
 		if !slices.Contains(callsAt, i) {
 			match CallsFirst(units[ui], derives) {
-			case option.Some{Value: fu}:
+			case option.Some{fu}:
 				callsAt = callsAt.Append(i)
 				units[ui] = fu
 			case option.None:
@@ -327,7 +327,7 @@ func diagnoseWith(runPkgs []Pkg, diagnose []bool, workDir string, stdDir string,
 			let mut x = CallsSecond(expanded[i], units[ui], option.None)
 			for li, lu in first.Units {
 				if lu == ui {
-					x = CallsSecond(expanded[i], units[ui], option.Some[load.Typed]{Value: load.TypeAt(first, li)})
+					x = CallsSecond(expanded[i], units[ui], option.Some[load.Typed]{load.TypeAt(first, li)})
 				}
 			}
 			units[ui] = x.Unit
@@ -589,10 +589,10 @@ test CheckedProgramHoldsStdsExternRows {
 func CallsFirst(u load.Unit, derives []string) option.Option[load.Unit] {
 	let stub = expr.CallsStub(u.Files)
 	if stub != "" {
-		return option.Some[load.Unit]{Value: withCallsFile(u, stub)}
+		return option.Some[load.Unit]{withCallsFile(u, stub)}
 	}
 	if slices.Any(bind.Imports(u.Files), func(imp string) bool { slices.Contains(derives, imp) }) {
-		return option.Some[load.Unit]{Value: withCallsFile(u, expr.CallsImporterStub)}
+		return option.Some[load.Unit]{withCallsFile(u, expr.CallsImporterStub)}
 	}
 	option.None
 }
@@ -606,7 +606,7 @@ func CallsSecond(x Expanded, first load.Unit, typed option.Option[load.Typed]) E
 	let n = first.Files.Len() - 1
 	let base = load.Unit{..first, Files: first.Files[0:n], Paths: first.Paths[0:n]}
 	let plan = match typed {
-	case option.Some{Value: t}:
+	case option.Some{t}:
 		let mut s = t.S
 		expr.CallsPlanOf(&s, t.K, t.T, n)
 	case option.None:
@@ -2172,7 +2172,7 @@ test DeclaringPackageRowMakesAnErrorType {
 		declaredRowReport(mem)
 	}
 	match rep {
-	case option.Some{Value: r}:
+	case option.Some{r}:
 		let mut got = ""
 		for dg in r.Diagnostics {
 			got = got + "\(dg.File):\(dg.Line):\(dg.Column)+\(dg.Length) \(dg.Code) \(dg.Message)\n"
@@ -2197,7 +2197,7 @@ func declaredRowReport(mem fstest.Memory) option.Option[Report] needs fs.Files |
 	case driver.CycleError | fs.NotFound | fs.Denied | fs.Failed:
 		return option.None
 	}
-	option.Some{Value: r}
+	option.Some{r}
 }
 
 // ModcheckParallelAgreesWithSerial: full modcheck.Check over three
@@ -2490,4 +2490,20 @@ func parallelCycleText(threads int) (string, bool) needs fs.Files | Expander {
 		return ("", false)
 	}
 	("", false)
+}
+
+func BootTables(std string, threads int) load.Tables needs fs.Files {
+	if std == "" {
+		return load.TablesOf("", "")
+	}
+	let mut units = []load.Unit{}
+	for bPath in []string{"collections", "option", "core", "prelude"} {
+		match BootstrapUnit(std, bPath) {
+		case option.Some{bu}:
+			units = units.Append(bu)
+		case option.None:
+		}
+	}
+	let (_, pext, pforeign) = Bootstrapped(units, threads)
+	load.Tables{Ext: pext, Foreign: pforeign, PkgName: "", PkgPath: ""}
 }

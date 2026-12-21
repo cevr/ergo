@@ -31,7 +31,7 @@ func Words(line string) []string fails Unclosed {
 		} else if c == '\'' {
 			let end = strings.Index(line[i+1:], "'")
 			if end < 0 {
-				return Unclosed{Quote: "'"}
+				return Unclosed{"'"}
 			}
 			word = word + line[i+1:i+1+end]
 			open = true
@@ -54,7 +54,7 @@ func Words(line string) []string fails Unclosed {
 				}
 			}
 			if !closed {
-				return Unclosed{Quote: "\""}
+				return Unclosed{"\""}
 			}
 		} else if c == '\\' && i+1 < line.Len() {
 			word = word + line[i+1:i+2]

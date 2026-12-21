@@ -256,12 +256,12 @@ func cliParse(args []string) (cliOptions, string) {
 		}
 		if optionName == "--snapshot" {
 			if hasInline {
-				opts.Snapshot = option.Some[string]{Value: inlineValue}
+				opts.Snapshot = option.Some[string]{inlineValue}
 			} else if i < args.Len() && !cliIsOption(args[i]) {
-				opts.Snapshot = option.Some[string]{Value: args[i]}
+				opts.Snapshot = option.Some[string]{args[i]}
 				i = i + 1
 			} else {
-				opts.Snapshot = option.Some[string]{Value: cliDefaultSnapshot}
+				opts.Snapshot = option.Some[string]{cliDefaultSnapshot}
 			}
 			continue
 		}
@@ -359,7 +359,7 @@ func cliRunCheck(path string, jsonOut bool) int needs fs.Files | io.Stdout | io.
 	if jsonOut {
 		let fields = []JsonField{
 			JsonField{Key: "errors", Value: cliStringArrayValue(errs)},
-			JsonField{Key: "valid", Value: JsonBool{Value: errs.Len() == 0}},
+			JsonField{Key: "valid", Value: JsonBool{errs.Len() == 0}},
 			JsonField{Key: "warnings", Value: cliStringArrayValue(warnings)},
 		}
 		io.Stdout.Println(RenderCanonicalJSON(JsonObject{Fields: fields, AlwaysSort: false}, false))
@@ -425,11 +425,11 @@ func cliRunShow(path string, number int, jsonOut bool) int needs fs.Files | io.S
 	let mut found option.Option[Issue] = option.None
 	for issue in doc.Issues {
 		if issue.Number == number {
-			found = option.Some{Value: issue}
+			found = option.Some{issue}
 		}
 	}
 	match found {
-	case option.Some{Value: issue}:
+	case option.Some{issue}:
 		if jsonOut {
 			cliEmitShowJSON(doc, issue)
 		} else {
@@ -470,7 +470,7 @@ func cliOpenChildren(doc Document, parent int) []int {
 	let mut result = []int{}
 	for item in doc.Issues {
 		match item.Parent {
-		case option.Some{Value: p}:
+		case option.Some{p}:
 			if p == parent && item.State == "open" {
 				result = result.Append(item.Number)
 			}
@@ -548,23 +548,23 @@ func cliOrDash(text string) string {
 func cliStringArrayValue(values []string) JsonValue {
 	let mut items = []JsonValue{}
 	for value in values {
-		items = items.Append(JsonString{Value: value})
+		items = items.Append(JsonString{value})
 	}
-	JsonArray{Items: items}
+	JsonArray{items}
 }
 
 func cliIntArrayValue(values []int) JsonValue {
 	let mut items = []JsonValue{}
 	for value in values {
-		items = items.Append(JsonInt{Value: value})
+		items = items.Append(JsonInt{value})
 	}
-	JsonArray{Items: items}
+	JsonArray{items}
 }
 
 func cliOptionStringValue(value option.Option[string]) JsonValue {
 	match value {
-	case option.Some{Value: s}:
-		JsonString{Value: s}
+	case option.Some{s}:
+		JsonString{s}
 	case option.None:
 		JsonNull
 	}
@@ -572,8 +572,8 @@ func cliOptionStringValue(value option.Option[string]) JsonValue {
 
 func cliOptionIntValue(value option.Option[int]) JsonValue {
 	match value {
-	case option.Some{Value: n}:
-		JsonInt{Value: n}
+	case option.Some{n}:
+		JsonInt{n}
 	case option.None:
 		JsonNull
 	}
@@ -583,15 +583,15 @@ func cliIssueFields(issue Issue) []JsonField {
 	[]JsonField{
 		JsonField{Key: "assignees", Value: cliStringArrayValue(issue.Assignees)},
 		JsonField{Key: "blockedBy", Value: cliIntArrayValue(issue.BlockedBy)},
-		JsonField{Key: "bodySha256", Value: JsonString{Value: issue.BodySHA256}},
+		JsonField{Key: "bodySha256", Value: JsonString{issue.BodySHA256}},
 		JsonField{Key: "labels", Value: cliStringArrayValue(issue.Labels)},
-		JsonField{Key: "number", Value: JsonInt{Value: issue.Number}},
+		JsonField{Key: "number", Value: JsonInt{issue.Number}},
 		JsonField{Key: "parent", Value: cliOptionIntValue(issue.Parent)},
-		JsonField{Key: "state", Value: JsonString{Value: issue.State}},
+		JsonField{Key: "state", Value: JsonString{issue.State}},
 		JsonField{Key: "stateReason", Value: cliOptionStringValue(issue.StateReason)},
-		JsonField{Key: "title", Value: JsonString{Value: issue.Title}},
-		JsonField{Key: "updatedAt", Value: JsonString{Value: issue.UpdatedAt}},
-		JsonField{Key: "url", Value: JsonString{Value: issue.URL}},
+		JsonField{Key: "title", Value: JsonString{issue.Title}},
+		JsonField{Key: "updatedAt", Value: JsonString{issue.UpdatedAt}},
+		JsonField{Key: "url", Value: JsonString{issue.URL}},
 	}
 }
 
@@ -599,10 +599,10 @@ func cliEmitIssuesJSON(doc Document, issues []Issue) needs io.Stdout {
 	let mut items = []JsonValue{}
 	for issue in issues {
 		let status = IssueStatus(doc, issue)
-		let fields = cliIssueFields(issue).Append(JsonField{Key: "status", Value: JsonString{Value: status}})
+		let fields = cliIssueFields(issue).Append(JsonField{Key: "status", Value: JsonString{status}})
 		items = items.Append(JsonObject{Fields: fields, AlwaysSort: false})
 	}
-	io.Stdout.Println(RenderCanonicalJSON(JsonArray{Items: items}, false))
+	io.Stdout.Println(RenderCanonicalJSON(JsonArray{items}, false))
 }
 
 func cliShowRelationships(doc Document, issue Issue) ([]int, []int) {
@@ -610,7 +610,7 @@ func cliShowRelationships(doc Document, issue Issue) ([]int, []int) {
 	let mut blocking = []int{}
 	for item in doc.Issues {
 		match item.Parent {
-		case option.Some{Value: p}:
+		case option.Some{p}:
 			if p == issue.Number {
 				children = children.Append(item.Number)
 			}
@@ -627,7 +627,7 @@ func cliEmitShowJSON(doc Document, issue Issue) needs io.Stdout {
 	let status = IssueStatus(doc, issue)
 	let (children, blocking) = cliShowRelationships(doc, issue)
 	let mut fields = cliIssueFields(issue)
-	fields = fields.Append(JsonField{Key: "status", Value: JsonString{Value: status}})
+	fields = fields.Append(JsonField{Key: "status", Value: JsonString{status}})
 	fields = fields.Append(JsonField{Key: "children", Value: cliIntArrayValue(children)})
 	fields = fields.Append(JsonField{Key: "blocking", Value: cliIntArrayValue(blocking)})
 	io.Stdout.Println(RenderCanonicalJSON(JsonObject{Fields: fields, AlwaysSort: false}, false))
@@ -637,14 +637,14 @@ func cliEmitShowText(doc Document, issue Issue) needs io.Stdout {
 	let status = IssueStatus(doc, issue)
 	let (children, blocking) = cliShowRelationships(doc, issue)
 	let reason = match issue.StateReason {
-	case option.Some{Value: text}:
+	case option.Some{text}:
 		" (" + text + ")"
 	case option.None:
 		""
 	}
 	let mut parent = "-"
 	match issue.Parent {
-	case option.Some{Value: p}:
+	case option.Some{p}:
 		if p != 0 {
 			parent = cliRefs([]int{p})
 		}
@@ -652,7 +652,7 @@ func cliEmitShowText(doc Document, issue Issue) needs io.Stdout {
 	}
 	if parent == "-" {
 		match issue.ForeignParent {
-		case option.Some{Value: ref}:
+		case option.Some{ref}:
 			parent = ref.Name
 		case option.None:
 		}
@@ -704,7 +704,7 @@ law WayfinderCliSnapshotAndHelpLaw(seed uint64) {
 		MapReferences: []int{2},
 		Issues:        []Issue{
 			cliLawIssue(1, "Map "+tag, "open", []string{"wayfinder:map"}, option.None),
-			cliLawIssue(2, "Ready "+tag, "open", []string{"wayfinder:task"}, option.Some{Value: 1}),
+			cliLawIssue(2, "Ready "+tag, "open", []string{"wayfinder:task"}, option.Some{1}),
 		},
 	}
 	let clean = RenderDocument(doc)

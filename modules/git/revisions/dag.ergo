@@ -164,7 +164,7 @@ func Commit(m MemoryDAG, id oid.OID) CommitNode fails NotFound | NotACommit | St
 		case option.Some[oid.Kind] as k:
 			return NotACommit{OID: id, GotKind: oid.KindName(k.Value)}
 		case option.None:
-			return NotFound{Spec: h}
+			return NotFound{h}
 		}
 	}
 }
@@ -223,7 +223,7 @@ func tryLookupCommitGraph(d StoreDAG, id oid.OID) option.Option[CommitNode] {
 		case option.None:
 			return option.None
 		case option.Some[graph.CommitInfo] as info:
-			return option.Some[CommitNode]{Value: CommitNode{
+			return option.Some[CommitNode]{CommitNode{
 				OID:        info.Value.OID,
 				Tree:       info.Value.TreeOID,
 				Parents:    info.Value.Parents,
@@ -247,36 +247,36 @@ func Commit(d StoreDAG, id oid.OID) CommitNode fails NotFound | NotACommit | Sto
 	let obj = with context { fs.Files: d.host } {
 		let odb = pack.Open(d.format, d.objectsDir, d.alternates, delta.DefaultLimits()) catch {
 		case pack.Corrupt as e:
-			return StoreError{Detail: e.Why}
+			return StoreError{e.Why}
 		case pack.MismatchedPair as e:
-			return StoreError{Detail: "mismatched pack pair: " + e.PackPath}
+			return StoreError{"mismatched pack pair: " + e.PackPath}
 		case pack.IOFailed as e:
-			return StoreError{Detail: e.Op + ": " + e.Detail}
+			return StoreError{e.Op + ": " + e.Detail}
 		}
 		pack.ReadObject(odb, id, d.maxBytes) catch {
 		case pack.Missing:
-			return NotFound{Spec: oid.Hex(id)}
+			return NotFound{oid.Hex(id)}
 		case pack.Corrupt as e:
-			return StoreError{Detail: e.Why}
+			return StoreError{e.Why}
 		case pack.MismatchedPair as e:
-			return StoreError{Detail: "mismatched pack pair: " + e.PackPath}
+			return StoreError{"mismatched pack pair: " + e.PackPath}
 		case pack.Collision as e:
-			return StoreError{Detail: "sha1 collision: " + e.Digest}
+			return StoreError{"sha1 collision: " + e.Digest}
 		case pack.LimitExceeded:
-			return StoreError{Detail: "commit object exceeds byte limit"}
+			return StoreError{"commit object exceeds byte limit"}
 		case pack.DepthExceeded:
-			return StoreError{Detail: "delta chain depth exceeded"}
+			return StoreError{"delta chain depth exceeded"}
 		case pack.IOFailed as e:
-			return StoreError{Detail: e.Op + ": " + e.Detail}
+			return StoreError{e.Op + ": " + e.Detail}
 		}
 	}
 	match obj.Kind {
 	case oid.Commit:
 		let parsed = tree.ParseCommit(d.format, obj.Data) catch {
 		case tree.CorruptCommit as e:
-			return StoreError{Detail: e.Reason}
+			return StoreError{e.Reason}
 		case tree.CorruptSignature as e:
-			return StoreError{Detail: e.Reason}
+			return StoreError{e.Reason}
 		}
 		CommitNode{
 			OID:        id,
@@ -318,7 +318,7 @@ func AllCommits(d StoreDAG) []oid.OID {
 }
 
 func loadCommitForAncestor(id oid.OID) option.Option[CommitNode] fails NotFound | NotACommit | StoreError needs CommitDAG {
-	option.Some[CommitNode]{Value: try CommitDAG.Commit(id)}
+	option.Some[CommitNode]{try CommitDAG.Commit(id)}
 }
 
 func collectAncestors(start oid.OID, firstParentOnly bool) Map[string, CommitNode] fails NotFound | NotACommit | StoreError needs CommitDAG {

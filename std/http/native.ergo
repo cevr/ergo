@@ -182,7 +182,7 @@ func nativeDeliverGo(root fs.HostRoot, origin string, failSink bool) string {
 		sendInto(origin, loopbackLimits(), "GET", "/", "", []Field{}, []Field{}, "", accepts, func(part string) fails SinkFailed {
 			try file.Put(part)
 			if failSink {
-				return SinkFailed{Reason: "sink-full"}
+				return SinkFailed{"sink-full"}
 			}
 		})
 	}) catch {
@@ -206,7 +206,7 @@ func nativeDeliverErgo(h net.Host, root fs.HostRoot, origin string, failSink boo
 		sendIntoVia(h, origin, loopbackLimits(), "GET", "/", "", []Field{}, []Field{}, "", accepts, func(part string) fails SinkFailed {
 			try file.Put(part)
 			if failSink {
-				return SinkFailed{Reason: "sink-full"}
+				return SinkFailed{"sink-full"}
 			}
 		})
 	}) catch {
@@ -281,7 +281,7 @@ func nativeDeliverAgrees(h net.Host, host fs.Host, goRoot fs.HostRoot, ergoRoot 
 // nativeDeliverNewVerdict is the checks on the test's hosts, which a
 // law's body cannot make: two roots of their own under the test folder.
 func nativeDeliverNewVerdict() nativeDeliverVerdict needs os.TestAmbient | os.TestLoopback {
-	let failed = nativeDeliverVerdict{agreesOf: func(_ []string, _ bool) bool { false }}
+	let failed = nativeDeliverVerdict{func(_ []string, _ bool) bool { false }}
 	let h = net.NewTestHost()
 	let host = fs.NewTestHost()
 	let folder = fs.TestRootFolder()
@@ -301,7 +301,7 @@ func nativeDeliverNewVerdict() nativeDeliverVerdict needs os.TestAmbient | os.Te
 	case fs.NotFound, fs.Denied, fs.Failed:
 		return failed
 	}
-	nativeDeliverVerdict{agreesOf: func(parts []string, refuse bool) bool { nativeDeliverAgrees(h, host, goRoot, ergoRoot, parts, refuse) }}
+	nativeDeliverVerdict{func(parts []string, refuse bool) bool { nativeDeliverAgrees(h, host, goRoot, ergoRoot, parts, refuse) }}
 }
 
 // nativeDeliverOnCheck is the law's host and verdict.
@@ -472,7 +472,7 @@ func nativeServeRawSummary(raw string, limits Limits) string {
 		} else if length >= 0 {
 			readBody(read, length, false, limits.MaxBodyBytes)
 		} else {
-			Buffered{Text: parts.Value.After}
+			Buffered{parts.Value.After}
 		}
 		match body {
 		case Buffered as b:

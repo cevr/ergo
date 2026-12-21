@@ -29,7 +29,7 @@ func NewDirs() Dirs {
 	DirsOn(m, m, "/work", "/state")
 }
 
-func Attrs(d Dirs, id string, p DirProps) Dir { Dir{Path: d.base + "/" + p.Path} }
+func Attrs(d Dirs, id string, p DirProps) Dir { Dir{d.base + "/" + p.Path} }
 
 func Apply(d Dirs, id string, p DirProps) Dir fails infra.Failed {
 	let path = try under(id, d.base, p.Path)
@@ -40,7 +40,7 @@ func Apply(d Dirs, id string, p DirProps) Dir fails infra.Failed {
 		return infra.Failed{ID: id, Reason: e.Reason}
 	}
 	try put(d.ledger, "dir", id, []string{path})
-	Dir{Path: path}
+	Dir{path}
 }
 
 func Read(d Dirs, id string) option.Option[Dir] fails infra.Failed {
@@ -61,7 +61,7 @@ func Read(d Dirs, id string) option.Option[Dir] fails infra.Failed {
 	if !info.Dir {
 		return option.None
 	}
-	option.Some[Dir]{Value: Dir{Path: path}}
+	option.Some[Dir]{Dir{path}}
 }
 
 func Delete(d Dirs, id string) fails infra.Failed {
@@ -90,6 +90,6 @@ func DirRowsOn(files fs.Files, writes fs.Writes, root string) Rows[DirProps] {
 		case _:
 			return option.None
 		}
-		option.Some[DirProps]{Value: p}
+		option.Some[DirProps]{p}
 	})
 }

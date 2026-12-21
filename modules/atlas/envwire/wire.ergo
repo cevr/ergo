@@ -100,7 +100,7 @@ func wireCarry(p Pipe) bool {
 // Send carries line to the far side, or fails Lost from the cut on.
 func Send(p Pipe, line string) fails Lost {
 	if !p.wireCarry() {
-		return Lost{Reason: "the pipe was cut"}
+		return Lost{"the pipe was cut"}
 	}
 	p.toFar.Update(func(ls []string) []string { ls.Append(line) })
 }
@@ -115,7 +115,7 @@ func Receive(p Pipe) string fails Lost {
 		if ls.Len() == 0 {
 			return (option.None, ls)
 		}
-		(option.Some[string]{Value: ls[0]}, ls.Slice(1, ls.Len()))
+		(option.Some[string]{ls[0]}, ls.Slice(1, ls.Len()))
 	})
 	match next {
 	case option.Some[string] as line:
@@ -125,11 +125,11 @@ func Receive(p Pipe) string fails Lost {
 			for rest in p.toFar.Modify(func(ls []string) ([]string, []string) { (ls, []string{}) }) {
 				let _ = p.serve(rest)
 			}
-			return Lost{Reason: "the pipe was cut"}
+			return Lost{"the pipe was cut"}
 		}
 		answer
 	case option.None:
-		Lost{Reason: "no request is in flight"}
+		Lost{"no request is in flight"}
 	}
 }
 
@@ -152,7 +152,7 @@ func ProcessOf(c exec.Command) Process {
 func Send(p Process, line string) fails Lost {
 	p.writes.Push(line + "\n") catch {
 	case queue.Closed:
-		return Lost{Reason: "the process's input is closed"}
+		return Lost{"the process's input is closed"}
 	}
 }
 
@@ -160,7 +160,7 @@ func Send(p Process, line string) fails Lost {
 func Receive(p Process) string fails Lost {
 	p.lines.Pop() catch {
 	case queue.Closed:
-		return Lost{Reason: "the process's output ended"}
+		return Lost{"the process's output ended"}
 	}
 }
 
@@ -182,13 +182,13 @@ func Run(p Process, sessions exec.Sessions) fails Lost {
 	let run = sessions.StartInteractive(p.command, exec.Streams{Stdout: exec.ToCaller, Stderr: exec.Inherit}) catch {
 	case exec.NotFound as e:
 		p.Close()
-		return Lost{Reason: "not found: " + e.Name}
+		return Lost{"not found: " + e.Name}
 	case exec.Denied as e:
 		p.Close()
-		return Lost{Reason: "denied: " + e.Name}
+		return Lost{"denied: " + e.Name}
 	case exec.Failed as e:
 		p.Close()
-		return Lost{Reason: e.Reason}
+		return Lost{e.Reason}
 	}
 	let writer = task.Go() { p.wireWrite(run) }
 	for line in run.Lines() {

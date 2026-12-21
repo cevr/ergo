@@ -46,7 +46,7 @@ func endpointWireAnthropic(e ModelEndpoint, r http.Request) http.Response needs 
 				pump(func(text string) fails CallerGone {
 					w.Write(text) catch {
 					case http.WriteFailed as f:
-						return CallerGone{Reason: f.Reason}
+						return CallerGone{f.Reason}
 					}
 				})
 			}) catch {
@@ -118,16 +118,16 @@ func endpointWireAnthropicStream[R](e ModelEndpoint, req PlaceRequest, model str
 // written); the placement's end follows the last frame.
 func endpointWirePlaceInto(e ModelEndpoint, req PlaceRequest, events queue.Queue[endpointWireEvent], acks queue.Queue[bool]) {
 	let out = e.placer.PlaceAndStream(req, func(frame ProviderFrame) fails CallerGone {
-		events.Push(endpointWireFrame{Text: frame.Text}) catch {
+		events.Push(endpointWireFrame{frame.Text}) catch {
 		case queue.Closed:
-			return CallerGone{Reason: "the answer ended"}
+			return CallerGone{"the answer ended"}
 		}
 		let written = acks.Pop() catch {
 		case queue.Closed:
-			return CallerGone{Reason: "the answer ended"}
+			return CallerGone{"the answer ended"}
 		}
 		if !written {
-			return CallerGone{Reason: "the caller went away"}
+			return CallerGone{"the caller went away"}
 		}
 	}) catch {
 	case credential.KeysFailed:
@@ -136,7 +136,7 @@ func endpointWirePlaceInto(e ModelEndpoint, req PlaceRequest, events queue.Queue
 		}
 		return
 	}
-	events.Push(endpointWireEnd{Outcome: out}) catch {
+	events.Push(endpointWireEnd{out}) catch {
 	case queue.Closed:
 	}
 }
@@ -285,20 +285,20 @@ func endpointWireEncode(v json.Value) string {
 	json.Encode(json.Codec[json.Value]{MaxBytes: 0, MaxDepth: 0}, v)
 }
 
-func endpointWireText(s string) json.Value { json.Str{Value: s} }
+func endpointWireText(s string) json.Value { json.Str{s} }
 
 // endpointWireAnthropicMessage is the Messages response of one placed
 // request: the pool's account's text as one text block. Usage is zero, as
 // the envelope's is: the placement returns text alone.
 func endpointWireAnthropicMessage(req PlaceRequest, model string, text string) string {
-	let usage = json.Object{Members: []json.Member{json.Member{Key: "input_tokens", Value: json.IntNumber(int64(0))}, json.Member{Key: "output_tokens", Value: json.IntNumber(int64(0))}}}
-	let block = json.Object{Members: []json.Member{json.Member{Key: "type", Value: endpointWireText("text")}, json.Member{Key: "text", Value: endpointWireText(text)}}}
-	endpointWireEncode(json.Object{Members: []json.Member{
+	let usage = json.Object{[]json.Member{json.Member{Key: "input_tokens", Value: json.IntNumber(int64(0))}, json.Member{Key: "output_tokens", Value: json.IntNumber(int64(0))}}}
+	let block = json.Object{[]json.Member{json.Member{Key: "type", Value: endpointWireText("text")}, json.Member{Key: "text", Value: endpointWireText(text)}}}
+	endpointWireEncode(json.Object{[]json.Member{
 		json.Member{Key: "id", Value: endpointWireText("msg_\(req.StartID)")},
 		json.Member{Key: "type", Value: endpointWireText("message")},
 		json.Member{Key: "role", Value: endpointWireText("assistant")},
 		json.Member{Key: "model", Value: endpointWireText(model)},
-		json.Member{Key: "content", Value: json.Array{Items: []json.Value{block}}},
+		json.Member{Key: "content", Value: json.Array{[]json.Value{block}}},
 		json.Member{Key: "stop_reason", Value: endpointWireText("end_turn")},
 		json.Member{Key: "stop_sequence", Value: json.Null},
 		json.Member{Key: "usage", Value: usage},
@@ -327,15 +327,15 @@ func endpointWireAnthropicFailed(status int, message string, header []http.Field
 	case _:
 		"api_error"
 	}
-	let detail = json.Object{Members: []json.Member{json.Member{Key: "type", Value: endpointWireText(kind)}, json.Member{Key: "message", Value: endpointWireText(message)}}}
-	http.Response{Status: status, Header: header, Body: endpointWireEncode(json.Object{Members: []json.Member{json.Member{Key: "type", Value: endpointWireText("error")}, json.Member{Key: "error", Value: detail}}})}
+	let detail = json.Object{[]json.Member{json.Member{Key: "type", Value: endpointWireText(kind)}, json.Member{Key: "message", Value: endpointWireText(message)}}}
+	http.Response{Status: status, Header: header, Body: endpointWireEncode(json.Object{[]json.Member{json.Member{Key: "type", Value: endpointWireText("error")}, json.Member{Key: "error", Value: detail}}})}
 }
 
 // endpointWireRequest is the Messages request a Claude CLI in a box sends
 // to the home endpoint, its bearer token.
 func endpointWireRequest(token string, i int) http.Request {
 	let body = "{\"model\":\"law-model\",\"max_tokens\":16,\"messages\":[{\"role\":\"user\",\"content\":\"ask \(i)\"}]}"
-	http.Request{Method: "POST", Path: "/v1/messages", RawPath: "/v1/messages", Query: []http.Field{}, Header: []http.Field{http.Field{Name: "Authorization", Value: "Bearer " + token}}, Body: http.Buffered{Text: body}}
+	http.Request{Method: "POST", Path: "/v1/messages", RawPath: "/v1/messages", Query: []http.Field{}, Header: []http.Field{http.Field{Name: "Authorization", Value: "Bearer " + token}}, Body: http.Buffered{body}}
 }
 
 // ProviderWireRefusesAWrongToken: a provider-wire request to the home
@@ -419,7 +419,7 @@ func endpointWireGoneCancels(nowMs int64) bool fails credential.KeysFailed {
 	let p = try script.placementStreamLawPool(nowMs)
 	let e = NewModelEndpoint(p, adapter.AnthropicDirect, option.None, config.NewRedacted(endpointLawToken()), func() int64 { nowMs })
 	let _ = e.endpointWireAnthropicStream(e.endpointPlaceRequest("law-model"), "law-model", func(pump func(write func(text string) fails CallerGone)) http.Response {
-		pump(func(text string) fails CallerGone { return CallerGone{Reason: "the law's caller went away"} })
+		pump(func(text string) fails CallerGone { return CallerGone{"the law's caller went away"} })
 		http.Response{Status: 200, Header: endpointWireEventStream(), Body: ""}
 	})
 	script.cancelled.Get() && script.sent.Get() == 1 && endpointCounted(p) == 1

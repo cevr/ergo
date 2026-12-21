@@ -85,6 +85,6 @@ func clears(t lockTest, key string) bool {
 	other
 }
 
-func newLockTest() lockTest needs os.TestAmbient { lockTest{host: fs.NewTestHost()} }
+func newLockTest() lockTest needs os.TestAmbient { lockTest{fs.NewTestHost()} }
 
 let onTestLock = context needs os.TestAmbient { lockProbe: newLockTest() }

@@ -200,7 +200,7 @@ func ApplyCutover(s CutoverState, act CutoverAction) CutoverState fails CutoverR
 				return InvalidCutoverTransition{Phase: s.Phase, Action: "commit_already_persisted"}
 			}
 			if s.ActiveOwner != OwnerOld {
-				return SplitBrainRejected{Reason: "owner_must_be_old_before_commit"}
+				return SplitBrainRejected{"owner_must_be_old_before_commit"}
 			}
 			CutoverState{
 				..s,
@@ -231,13 +231,13 @@ func ApplyCutover(s CutoverState, act CutoverAction) CutoverState fails CutoverR
 
 	case ActOldAttemptAct:
 		if s.CommitPersisted || s.ActiveOwner != OwnerOld {
-			return SplitBrainRejected{Reason: "old_fenced_after_commit"}
+			return SplitBrainRejected{"old_fenced_after_commit"}
 		}
 		match s.Phase {
 		case CutoverOld | CutoverQuiesce:
 			s
 		case CutoverTransfer | CutoverCommitted | CutoverDone:
-			SplitBrainRejected{Reason: "old_fenced_in_transfer"}
+			SplitBrainRejected{"old_fenced_in_transfer"}
 		}
 
 	case ActFinishOldDrain:
@@ -276,7 +276,7 @@ func ApplyCutover(s CutoverState, act CutoverAction) CutoverState fails CutoverR
 	case ActTriggerH1Event as ev:
 		let ch = match s.Handles.Get(ev.ID) {
 		case option.None:
-			return CutoverHandleMissing{ID: ev.ID}
+			return CutoverHandleMissing{ev.ID}
 		case option.Some[CutoverHandle] as cur:
 			cur.Value
 		}
@@ -294,7 +294,7 @@ func ApplyCutover(s CutoverState, act CutoverAction) CutoverState fails CutoverR
 		}
 		let ch = match s.Handles.Get(dl.ID) {
 		case option.None:
-			return CutoverHandleMissing{ID: dl.ID}
+			return CutoverHandleMissing{dl.ID}
 		case option.Some[CutoverHandle] as cur:
 			cur.Value
 		}
@@ -302,7 +302,7 @@ func ApplyCutover(s CutoverState, act CutoverAction) CutoverState fails CutoverR
 			return InvalidCutoverTransition{Phase: s.Phase, Action: "deliver_before_h1_event"}
 		}
 		if ch.WakeDeliveredCount >= 1 || !handle.IsOpen(ch.Disposition) {
-			return DuplicateCutoverWake{ID: dl.ID}
+			return DuplicateCutoverWake{dl.ID}
 		}
 		let updated = CutoverHandle{
 			..ch,
@@ -472,9 +472,9 @@ func stepCutoverWorld(w CutoverWorld, a CutoverAct) machines.Decision[CutoverWor
 		}
 		ActCrashAndRecoverNew
 	case ActCutTriggerH1:
-		ActTriggerH1Event{ID: h1ID()}
+		ActTriggerH1Event{h1ID()}
 	case ActCutDeliverH1:
-		ActDeliverH1Wake{ID: h1ID()}
+		ActDeliverH1Wake{h1ID()}
 	}
 
 	let next = ApplyCutover(w.State, act) catch {

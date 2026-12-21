@@ -4,7 +4,7 @@
 import calc/ast
 
 // num and bin build trees for the tests.
-func num(n int) ast.Expr { ast.Num{V: n} }
+func num(n int) ast.Expr { ast.Num{n} }
 
 func bin(op ast.Op, l ast.Expr, r ast.Expr) ast.Expr { ast.Bin{Op: op, L: l, R: r} }
 
@@ -28,9 +28,9 @@ test DivisionByZeroNamesItsExpression {
 }
 
 test WrongTypesAreStuck {
-	assert result(bin(ast.Add, num(1), ast.BoolLit{V: true})) == "stuck: + on an int and a bool"
-	assert result(ast.Not{X: num(1)}) == "stuck: a bool is needed, not an int"
-	assert result(bin(ast.Lt, ast.BoolLit{V: true}, ast.BoolLit{V: false})) == "stuck: < needs int operands"
-	assert Run(bin(ast.Div, num(1), num(0))) == Failed{Kind: "division by zero"}
-	assert Run(num(3)) == Ok{V: IntV{N: 3}}
+	assert result(bin(ast.Add, num(1), ast.BoolLit{true})) == "stuck: + on an int and a bool"
+	assert result(ast.Not{num(1)}) == "stuck: a bool is needed, not an int"
+	assert result(bin(ast.Lt, ast.BoolLit{true}, ast.BoolLit{false})) == "stuck: < needs int operands"
+	assert Run(bin(ast.Div, num(1), num(0))) == Failed{"division by zero"}
+	assert Run(num(3)) == Ok{IntV{3}}
 }

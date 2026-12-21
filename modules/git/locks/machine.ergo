@@ -163,8 +163,8 @@ func stepNext(s LockState, e LockEvent) (LockState, bool) {
 // rejected until EvSync enters PhaseSynced, after which EvPublish succeeds.
 law NoPublishBeforeSync(payload string) {
 	let s0 = InitialLockState("old")
-	let (s1, ok1) = stepNext(s0, EvAcquire{Mode: Durable})
-	let (s2, ok2) = stepNext(s1, EvWrite{Payload: payload})
+	let (s1, ok1) = stepNext(s0, EvAcquire{Durable})
+	let (s2, ok2) = stepNext(s1, EvWrite{payload})
 	let premature = isRejected(ProtocolStep(s2, EvPublish))
 	let (s3, ok3) = stepNext(s2, EvSync)
 	let (s4, ok4) = stepNext(s3, EvPublish)
@@ -175,14 +175,14 @@ law NoPublishBeforeSync(payload string) {
 // rejected and Committed retains the previous committed bytes.
 law AbortCannotPublish(mode Durability, payload string) {
 	let s0 = InitialLockState("old")
-	let (s1, ok1) = stepNext(s0, EvAcquire{Mode: mode})
-	let (s2, ok2) = stepNext(s1, EvWrite{Payload: payload})
+	let (s1, ok1) = stepNext(s0, EvAcquire{mode})
+	let (s2, ok2) = stepNext(s1, EvWrite{payload})
 	let (s3, ok3) = stepNext(s2, EvAbort)
 		ok1 && ok2 && ok3 &&
 		s3.Phase == PhaseAborted &&
 		s3.Committed == "old" &&
 		isRejected(ProtocolStep(s3, EvPublish)) &&
-		isRejected(ProtocolStep(s3, EvWrite{Payload: "x"})) &&
+		isRejected(ProtocolStep(s3, EvWrite{"x"})) &&
 		isRejected(ProtocolStep(s3, EvSync))
 }
 
@@ -190,15 +190,15 @@ law AbortCannotPublish(mode Durability, payload string) {
 // PhaseAborted, or PhaseUncertain, no write, sync, publish, or abort can occur.
 law PublishedAndAbortedAreTerminal(payload string) {
 	let s0 = InitialLockState("old")
-	let (s1, _) = stepNext(s0, EvAcquire{Mode: Durable})
-	let (s2, _) = stepNext(s1, EvWrite{Payload: payload})
+	let (s1, _) = stepNext(s0, EvAcquire{Durable})
+	let (s2, _) = stepNext(s1, EvWrite{payload})
 	let (s3, _) = stepNext(s2, EvSync)
 	let (sPub, _) = stepNext(s3, EvPublish)
 	let (sDur, okDur) = stepNext(sPub, EvDirSync)
 	let (sUnc, okUnc) = stepNext(sPub, EvDirSyncFail)
 	let (sAbt, okAbt) = stepNext(s2, EvAbort)
 	let events = []LockEvent{
-		EvWrite{Payload: "more"},
+		EvWrite{"more"},
 		EvSync,
 		EvPublish,
 		EvAbort,
@@ -217,11 +217,11 @@ law PublishedAndAbortedAreTerminal(payload string) {
 // NoSecondOwner: EvAcquire is rejected in PhaseHeld, PhaseWritten, and PhaseSynced.
 law NoSecondOwner(mode Durability, payload string) {
 	let s0 = InitialLockState("old")
-	let (s1, ok1) = stepNext(s0, EvAcquire{Mode: mode})
-	let (s2, ok2) = stepNext(s1, EvWrite{Payload: payload})
+	let (s1, ok1) = stepNext(s0, EvAcquire{mode})
+	let (s2, ok2) = stepNext(s1, EvWrite{payload})
 	let (s3, ok3) = stepNext(s2, EvSync)
 		ok1 && ok2 && ok3 &&
-		isRejected(ProtocolStep(s1, EvAcquire{Mode: mode})) &&
-		isRejected(ProtocolStep(s2, EvAcquire{Mode: mode})) &&
-		isRejected(ProtocolStep(s3, EvAcquire{Mode: mode}))
+		isRejected(ProtocolStep(s1, EvAcquire{mode})) &&
+		isRejected(ProtocolStep(s2, EvAcquire{mode})) &&
+		isRejected(ProtocolStep(s3, EvAcquire{mode}))
 }

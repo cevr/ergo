@@ -66,7 +66,7 @@ func Next[T wire](e Elements[T]) option.Option[T] fails Malformed | io.ReadFaile
 		// in): a decode reads on past a break, so Settle tells it.
 		try Settle(r)
 	}
-	option.Some[T]{Value: v}
+	option.Some[T]{v}
 }
 
 // another reports a value left: in a sequence, the text has another

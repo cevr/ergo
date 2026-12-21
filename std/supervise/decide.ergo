@@ -184,7 +184,7 @@ func Decide(s Supervision, past []duration, now duration) Verdict {
 	}
 	match schedule.Decide(s.Backoff, n+1, now-first) {
 	case schedule.Continue as c:
-		RestartAfter{Wait: c.After}
+		RestartAfter{c.After}
 	case schedule.Stop:
 		GiveUp
 	}

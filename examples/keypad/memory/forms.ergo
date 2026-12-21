@@ -20,6 +20,6 @@ func Form(_ Fixed, name string) []keypad.Spec fails keypad.NoSuchForm {
 	case "code":
 		[]keypad.Spec{keypad.Spec{ID: "code", Layout: keypad.Digits, Min: 6, Max: 6}}
 	case _:
-		keypad.NoSuchForm{Name: name}
+		keypad.NoSuchForm{name}
 	}
 }

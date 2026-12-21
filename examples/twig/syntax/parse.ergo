@@ -154,15 +154,15 @@ func statement(p mut parser) Stmt fails ParseError {
 			let _ = next(p)
 			let v = peek(p)
 			if is(v, "}") || ended(v) || v.Fresh {
-				return Return{Val: NilLit{At: at}, At: at}
+				return Return{Val: NilLit{at}, At: at}
 			}
 			return Return{Val: try expr(p, 0), At: at}
 		case "break":
 			let _ = next(p)
-			return Break{At: at}
+			return Break{at}
 		case "continue":
 			let _ = next(p)
-			return Continue{At: at}
+			return Continue{at}
 		case _:
 		}
 	case Ident, IntTok, FloatTok, StrTok, Punct, End:
@@ -238,36 +238,36 @@ func binOp(t Token) option.Option[BinOp] {
 	case Punct:
 		match t.Text {
 		case "+":
-			option.Some{Value: Add}
+			option.Some{Add}
 		case "-":
-			option.Some{Value: Sub}
+			option.Some{Sub}
 		case "*":
-			option.Some{Value: Mul}
+			option.Some{Mul}
 		case "/":
-			option.Some{Value: Div}
+			option.Some{Div}
 		case "%":
-			option.Some{Value: Mod}
+			option.Some{Mod}
 		case "<":
-			option.Some{Value: Lt}
+			option.Some{Lt}
 		case "<=":
-			option.Some{Value: Le}
+			option.Some{Le}
 		case ">":
-			option.Some{Value: Gt}
+			option.Some{Gt}
 		case ">=":
-			option.Some{Value: Ge}
+			option.Some{Ge}
 		case "==":
-			option.Some{Value: Eq}
+			option.Some{Eq}
 		case "!=":
-			option.Some{Value: Ne}
+			option.Some{Ne}
 		case _:
 			option.None
 		}
 	case Keyword:
 		match t.Text {
 		case "and":
-			option.Some{Value: And}
+			option.Some{And}
 		case "or":
-			option.Some{Value: Or}
+			option.Some{Or}
 		case _:
 			option.None
 		}
@@ -360,7 +360,7 @@ func prefix(p mut parser) Expr fails ParseError {
 		case "false":
 			BoolLit{B: false, At: t.At}
 		case "nil":
-			NilLit{At: t.At}
+			NilLit{t.At}
 		case "not":
 			Unary{Op: Not, X: try expr(p, PrefixPower), At: t.At}
 		case "fn":

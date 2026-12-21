@@ -140,7 +140,7 @@ law AgreesWithBacktrack(seed int, text string) {
 type Compiled { program Program } implements engine.Matcher
 
 // NewCompiled is the Compiled of pattern.
-func NewCompiled(pattern syntax.Node) Compiled { Compiled{program: Build(pattern)} }
+func NewCompiled(pattern syntax.Node) Compiled { Compiled{Build(pattern)} }
 
 // Matches advances the frontier over text and finishes at its end.
 func Matches(c Compiled, text string) bool {
@@ -164,7 +164,7 @@ law PathologicalPatternIsLinear(n int) {
 func scanText(p Program, text string) (bool, int) {
 	let mut at = Start(p).At
 	for i in 0..text.Len() {
-		at = Step(p, at, Read{C: text[i]})
+		at = Step(p, at, Read{text[i]})
 		if at.Len() == 0 {
 			return (false, i + 1)
 		}

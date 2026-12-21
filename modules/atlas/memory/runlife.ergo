@@ -59,7 +59,7 @@ func decideRunCmd(s State, env Envelope) []Event fails Refusal {
 		case option.None:
 		}
 		let phase RunPhase = if c.Retain { RunRetained } else { RunRemoving }
-		[]Event{EvRunEnded{Life: RunLife{Session: c.Session, SpillDir: c.SpillDir, Phase: phase, EndedAtMs: env.AtMs}}}
+		[]Event{EvRunEnded{RunLife{Session: c.Session, SpillDir: c.SpillDir, Phase: phase, EndedAtMs: env.AtMs}}}
 	case CmdRemoveRun as c:
 		match s.RunLives.Get(c.Session) {
 		case option.None:

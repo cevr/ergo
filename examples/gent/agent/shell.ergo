@@ -24,11 +24,11 @@ func Shell(command string) Outcome needs exec.Runner | time.Scheduler {
 	let c = exec.New("sh", []string{"-c", command}).WithStdin("").WithGrace(2s)
 	let p = exec.Runner.Start(c, exec.Streams{Stdout: exec.ToCaller, Stderr: exec.ToCaller}) catch {
 	case exec.NotFound as n:
-		return Broke{Why: Unreadable{Reason: "no program " + n.Name}}
+		return Broke{Unreadable{"no program " + n.Name}}
 	case exec.Denied as d:
-		return Broke{Why: Unreadable{Reason: "may not run " + d.Name}}
+		return Broke{Unreadable{"may not run " + d.Name}}
 	case exec.Failed as f:
-		return Broke{Why: Unreadable{Reason: f.Reason}}
+		return Broke{Unreadable{f.Reason}}
 	}
 	let mut text = ""
 	let mut count = 0
@@ -37,18 +37,18 @@ func Shell(command string) Outcome needs exec.Runner | time.Scheduler {
 		count = count + utf8.RuneCount(ch.Text)
 		if count > ResultLimit() {
 			let code = p.Stop()
-			return Output{Text: Head(text, ResultLimit()) + "\n[cut at \(ResultLimit()) characters: the command was stopped, status \(code)]"}
+			return Output{Head(text, ResultLimit()) + "\n[cut at \(ResultLimit()) characters: the command was stopped, status \(code)]"}
 		}
 	}
 	let status = exec.WaitFor(p, ShellDeadline()) catch {
 	case timeout.Expired:
 		let code = p.Stop()
-		return Output{Text: Bounded(text) + "\n[stopped after \(ShellDeadline()): status \(code)]"}
+		return Output{Bounded(text) + "\n[stopped after \(ShellDeadline()): status \(code)]"}
 	}
 	if status == 0 {
-		return Output{Text: Bounded(text)}
+		return Output{Bounded(text)}
 	}
-	Output{Text: Bounded(text) + "\n[exit status \(status)]"}
+	Output{Bounded(text) + "\n[exit status \(status)]"}
 }
 
 // Bounded is text as the model is told it: at most ResultLimit

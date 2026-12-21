@@ -74,7 +74,7 @@ func New(cols int, rows int) FakeTerminal {
 	let c = if cols < 1 { 1 } else { cols }
 	let r = if rows < 1 { 1 } else { rows }
 	let v = vtNewVisual(c, r)
-	FakeTerminal{state: sync.NewRef[vtState](vtState{
+	FakeTerminal{sync.NewRef[vtState](vtState{
 		size:      term.Window{Cols: c, Rows: r},
 		vis:       v,
 		stage:     v.vtCloneVisual(),
@@ -787,7 +787,7 @@ func TakeWinch(f FakeTerminal) option.Option[term.Window] {
 		if st.hasWinch {
 			let mut next = st
 			next.hasWinch = false
-			return (option.Some[term.Window]{Value: st.winch}, next)
+			return (option.Some[term.Window]{st.winch}, next)
 		}
 		(option.None, st)
 	})
@@ -843,7 +843,7 @@ func PollKey(f FakeTerminal, _ duration) option.Option[term.Key] fails io.ReadFa
 	case io.ReadFailed:
 		return option.None
 	}
-	option.Some[term.Key]{Value: k}
+	option.Some[term.Key]{k}
 }
 
 // Wake does nothing on the fake terminal: no poll waits.

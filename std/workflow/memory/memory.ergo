@@ -20,7 +20,7 @@ import workflow
 type Store { state sync.Ref[workflow.State] } implements workflow.Store
 
 // NewStore is a store with no run.
-func NewStore() Store { Store{state: sync.NewRef(workflow.Empty())} }
+func NewStore() Store { Store{sync.NewRef(workflow.Empty())} }
 
 // apply runs op as one step of the Ref.
 func apply(s Store, op workflow.Op) workflow.Outcome {
@@ -67,22 +67,22 @@ func Commit(s Store, c workflow.Claimed, expected workflow.Cursor, events []work
 	case workflow.CommitConflict as b:
 		workflow.Conflict{Expected: b.Expected, Actual: b.Actual}
 	case workflow.CommitFenced as u:
-		workflow.Fenced{Run: u.Run}
+		workflow.Fenced{u.Run}
 	}
 }
 
 // Settle ends c.
 func Settle(s Store, c own workflow.Claimed) fails workflow.Fenced | workflow.Failed {
-	match apply(s, workflow.Settling{Grant: workflow.GrantOf(c)}) {
+	match apply(s, workflow.Settling{workflow.GrantOf(c)}) {
 	case workflow.Unfenced as u:
-		return workflow.Fenced{Run: u.Run}
+		return workflow.Fenced{u.Run}
 	case _:
 	}
 }
 
 // GiveBack gives back the lease of g.
 func GiveBack(s Store, g workflow.Grant) fails workflow.Failed {
-	let _ = apply(s, workflow.GivingBack{Grant: g})
+	let _ = apply(s, workflow.GivingBack{g})
 }
 
 // Close does nothing: the runs end with the process.
@@ -141,7 +141,7 @@ func defectBlock(e exits, c own workflow.Claimed) fails Stuck | workflow.Fenced 
 	e.held.Push(workflow.GrantOf(c)) catch {
 	case queue.Closed:
 	}
-	die injectedClaimFault{How: e.how}
+	die injectedClaimFault{e.how}
 }
 
 func worked(e exits) bool fails workflow.Failed needs time.Scheduler {
@@ -164,7 +164,7 @@ func worked(e exits) bool fails workflow.Failed needs time.Scheduler {
 		true
 	case 3:
 		let runs = sync.NewRef(0)
-		let set = tasks.NewSet[workflow.Failed](tasks.Restart{Limit: 1})
+		let set = tasks.NewSet[workflow.Failed](tasks.Restart{1})
 		tasks.Go(set, func() fails workflow.Failed needs time.Scheduler defects {
 			runs.Update(func(n int) int { n + 1 })
 			if runs.Get() == 1 {
@@ -226,7 +226,7 @@ law UnsettledScopeGivesBackNow(exit int, sec int64) {
 		return false
 	}
 	match try e.s.Claim(now, 1h) {
-	case option.Some{Value: again}:
+	case option.Some{again}:
 		how != 4 && again.Epoch > first.Epoch && again.Rev == first.Rev
 	case option.None:
 		how == 4

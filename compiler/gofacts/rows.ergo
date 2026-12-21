@@ -328,13 +328,13 @@ test DefaultTablesCounts {
 	assert AllPurePkgs(et).Len() == 20
 	assert PureExcept(et, "path/filepath").Len() == 5
 	match PureHostMembers(et, "encoding/csv") {
-	case option.Some{Value: xs}:
+	case option.Some{xs}:
 		assert xs.Len() == 0
 	case option.None:
 		assert false
 	}
 	match PureHostMembers(et, "time") {
-	case option.Some{Value: xs}:
+	case option.Some{xs}:
 		assert xs.Len() == 12
 	case option.None:
 		assert false
@@ -358,13 +358,13 @@ law KnownRowDigestsMatchStd() {
 	ok = ok && shaRows.Len() == 1 && RowDigest(shaRows[0], DefaultToolchain) == "h1:T7e2yd/DWHz2kDGtsKGHVxe7Lv8WKVODCneEqC755qE="
 	ok = ok && PureDigest("crypto/hmac", []string{}, DefaultToolchain) == "h1:oBN88poGWu66ApKX/tn/5v+pwNFRz4ilsmpprnS7vKk="
 	match SyncReason(et, "bytes.ContainsFunc") {
-	case option.Some{Value: reason}:
+	case option.Some{reason}:
 		ok = ok && SyncDigest("bytes.ContainsFunc", reason, DefaultToolchain) == "h1:YyoKNgseXLR57iBUEfwJ2kErj3mb0B0FYGK81ko2V/A="
 	case option.None:
 		ok = false
 	}
 	match statHost {
-	case option.Some{Value: eff}:
+	case option.Some{eff}:
 		ok = ok && HostDigest(eff, DefaultToolchain) == "h1:LXoD2SNt8nZMb7Yol0xRl3CEJPfKLroNb5Czk/RwSAo="
 	case option.None:
 		ok = false

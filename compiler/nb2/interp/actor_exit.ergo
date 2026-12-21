@@ -88,7 +88,7 @@ func actorExitKeep(m mut Machine, c int) {
 // cannot run on a dead runner here: that is refused by name.
 func actorExitDied(m mut Machine, c int, t int) fails Defect {
 	if actorGet(m, c, actorExitKActions).Xs.Len() > 0 && actorN(m, c, actorExitKTaken) == 0 {
-		return Defect{Msg: tasksPlainRecordGet(m.cells[t]).reason + " (in an actor's runner: its OnEnd actions after a defect wait on AR-5's runner recovery)"}
+		return Defect{tasksPlainRecordGet(m.cells[t]).reason + " (in an actor's runner: its OnEnd actions after a defect wait on AR-5's runner recovery)"}
 	}
 	actorExitRecord(m, c, actorExitDefected)
 	actorEnd(m, c)
@@ -132,7 +132,7 @@ func actorExitExtern(m mut Machine, c int, phase int, name string, args []V) V f
 	}
 	if name == "ergo_actor_m_exit_kind" {
 		if phase != actorEnded {
-			return Defect{Msg: wouldPark("an actor's exit")}
+			return Defect{wouldPark("an actor's exit")}
 		}
 		return IntV(actorExitKindOf(m, c))
 	}

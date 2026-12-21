@@ -28,28 +28,28 @@ func Send[S, C, E, F](r Remote[S, C, E, F], m domain.Envelope[C]) domain.Receipt
 		case "OutOfOrder":
 			let o = rpc.Decode[replica.OutOfOrder]("failure", f.Text) catch {
 			case rpc.Transport as t:
-				return replica.Unavailable{Reason: t.Reason}
+				return replica.Unavailable{t.Reason}
 			}
 			return o
 		case "IDConflict":
 			let x = rpc.Decode[replica.IDConflict]("failure", f.Text) catch {
 			case rpc.Transport as t:
-				return replica.Unavailable{Reason: t.Reason}
+				return replica.Unavailable{t.Reason}
 			}
 			return x
 		case "Unauthorized":
 			return replica.Unauthorized
 		case _:
-			return replica.Unavailable{Reason: "Push failed with a failure the replica does not name: \(f.Text)"}
+			return replica.Unavailable{"Push failed with a failure the replica does not name: \(f.Text)"}
 		}
 	case rpc.Unrepresentable as u:
-		return replica.Unavailable{Reason: "rpc cannot carry \(u.Path) = \(u.Value)"}
+		return replica.Unavailable{"rpc cannot carry \(u.Path) = \(u.Value)"}
 	case rpc.Transport as t:
-		return replica.Unavailable{Reason: t.Reason}
+		return replica.Unavailable{t.Reason}
 	}
 	rpc.Decode[domain.Receipt]("value", text) catch {
 	case rpc.Transport as t:
-		return replica.Unavailable{Reason: t.Reason}
+		return replica.Unavailable{t.Reason}
 	}
 }
 
@@ -60,14 +60,14 @@ func Fetch[S, C, E, F](r Remote[S, C, E, F], by replica.ClientID, from int) repl
 		if rpc.TagOf(f.Text) == "Unauthorized" {
 			return replica.Unauthorized
 		}
-		return replica.Unavailable{Reason: "Pull failed with a failure the replica does not name: \(f.Text)"}
+		return replica.Unavailable{"Pull failed with a failure the replica does not name: \(f.Text)"}
 	case rpc.Unrepresentable as u:
-		return replica.Unavailable{Reason: "rpc cannot carry \(u.Path) = \(u.Value)"}
+		return replica.Unavailable{"rpc cannot carry \(u.Path) = \(u.Value)"}
 	case rpc.Transport as t:
-		return replica.Unavailable{Reason: t.Reason}
+		return replica.Unavailable{t.Reason}
 	}
 	r.codec.ReadFrame(text) catch {
 	case rpc.Transport as t:
-		return replica.Unavailable{Reason: t.Reason}
+		return replica.Unavailable{t.Reason}
 	}
 }

@@ -78,7 +78,7 @@ func joins(p Prompt) bool needs Model {
 	case SinkFailed:
 		return false
 	case Truncated as t:
-		return t.Text == got.Get() && completeFails(p, Truncated{Text: got.Get()})
+		return t.Text == got.Get() && completeFails(p, Truncated{got.Get()})
 	case f:
 		let failure ModelFailure = f
 		return completeFails(p, failure)
@@ -133,11 +133,11 @@ func Class(f ModelFailure) Fate {
 	case RateLimited as r:
 		// The vendor's wait, at most an hour; 2s when it named none.
 		let ms = if r.AfterMs <= 0 { 2000 } else if r.AfterMs > 3600000 { 3600000 } else { r.AfterMs }
-		RetryAfter{Ms: ms}
+		RetryAfter{ms}
 	case Overloaded:
-		RetryAfter{Ms: 1000}
+		RetryAfter{1000}
 	case Transport:
-		RetryAfter{Ms: 1000}
+		RetryAfter{1000}
 	case Unauthorized | Refused | Truncated | Malformed:
 		GiveUp
 	}

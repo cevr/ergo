@@ -24,7 +24,7 @@ func Matches(e Expr, dt civil.DateTime) bool { matchesAt(e, wallMinute(dt)) }
 func NextWall(e Expr, dt civil.DateTime) option.Option[civil.DateTime] {
 	match nextAt(e, wallMinute(dt), civil.Year(dt.Date)+Horizon()) {
 	case option.Some[int64] as w:
-		option.Some[civil.DateTime]{Value: wallOf(w.Value)}
+		option.Some[civil.DateTime]{wallOf(w.Value)}
 	case option.None:
 		option.None
 	}
@@ -38,7 +38,7 @@ func PreviousWall(e Expr, dt civil.DateTime) option.Option[civil.DateTime] {
 	let from = if civil.Second(dt.Time) > 0 || civil.Nanosecond(dt.Time) > 0 { w + 1 } else { w }
 	match previousAt(e, from, civil.Year(dt.Date)-Horizon()) {
 	case option.Some[int64] as p:
-		option.Some[civil.DateTime]{Value: wallOf(p.Value)}
+		option.Some[civil.DateTime]{wallOf(p.Value)}
 	case option.None:
 		option.None
 	}
@@ -160,7 +160,7 @@ func nextAt(e Expr, w int64, limit int) option.Option[int64] {
 		} else if !Has(e.Minute, int(m%60)) {
 			at = at + 1
 		} else {
-			return option.Some[int64]{Value: at}
+			return option.Some[int64]{at}
 		}
 	}
 	option.None
@@ -188,7 +188,7 @@ func previousAt(e Expr, w int64, limit int) option.Option[int64] {
 		} else if !Has(e.Minute, int(m%60)) {
 			at = at - 1
 		} else {
-			return option.Some[int64]{Value: at}
+			return option.Some[int64]{at}
 		}
 	}
 	option.None
@@ -269,7 +269,7 @@ law NextWallIsFirstMatch() {
 		let walked = walkWall(e, dt, 2880, 1)
 		match NextWall(e, dt) {
 		case option.Some[civil.DateTime] as n:
-			Matches(e, n.Value) && (walked == option.Some[civil.DateTime]{Value: n.Value} || walked == option.None && civil.Sub(n.Value, dt) > 2880m)
+			Matches(e, n.Value) && (walked == option.Some[civil.DateTime]{n.Value} || walked == option.None && civil.Sub(n.Value, dt) > 2880m)
 		case option.None:
 			walked == option.None
 		}
@@ -289,7 +289,7 @@ func walkWall(e Expr, dt civil.DateTime, n int, step int) option.Option[civil.Da
 	for k in 1..n+1 {
 		let w = civil.AddDuration(start, time.Times(1m, k*step))
 		if Matches(e, w) {
-			return option.Some[civil.DateTime]{Value: w}
+			return option.Some[civil.DateTime]{w}
 		}
 	}
 	option.None
@@ -303,7 +303,7 @@ law PreviousWallIsLastMatch() {
 		let walked = walkWall(e, dt, 2880, -1)
 		match PreviousWall(e, dt) {
 		case option.Some[civil.DateTime] as p:
-			Matches(e, p.Value) && (walked == option.Some[civil.DateTime]{Value: p.Value} || walked == option.None && civil.Sub(dt, p.Value) > 2880m)
+			Matches(e, p.Value) && (walked == option.Some[civil.DateTime]{p.Value} || walked == option.None && civil.Sub(dt, p.Value) > 2880m)
 		case option.None:
 			walked == option.None
 		}

@@ -8,11 +8,11 @@ import sync
 type Ledger { balance sync.Ref[int] } implements account.Account
 
 // NewLedger is an account of balance 0.
-func NewLedger() Ledger { Ledger{balance: sync.NewRef[int](0)} }
+func NewLedger() Ledger { Ledger{sync.NewRef[int](0)} }
 
 func Deposit(l Ledger, n int) int fails account.Negative {
 	if n < 0 {
-		return account.Negative{N: n}
+		return account.Negative{n}
 	}
 	sync.Modify(l.balance, func(b int) (int, int) { (b + n, b + n) })
 }

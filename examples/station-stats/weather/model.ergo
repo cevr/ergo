@@ -97,7 +97,7 @@ func tempText(tenths int, negZero bool) string {
 // and 100 bytes that share prefixes, temperatures at the edges, 1 to 17
 // workers, and one malformed line in about half of the cases.
 func drawCase(seed int) modelCase {
-	let mut s = stream{state: ((seed % 2147483647) + 2147483647) % 2147483647}
+	let mut s = stream{((seed % 2147483647) + 2147483647) % 2147483647}
 	let counts = []int{1, 2, 7, 60, 413, 9999, 10001}
 	let mut stations = s.drawTemp(counts)
 	if s.nextValue(3) > 0 && stations > 413 {
@@ -190,7 +190,7 @@ func temperature(text fs.Text, from int, end int) temperatureReading {
 	} else {
 		v += 10 * int(text[i]-'0')
 	}
-	ModelReading{Tenths: if neg { -v } else { v }}
+	ModelReading{if neg { -v } else { v }}
 }
 
 // reference is what a correct program prints for text, as data: Hoyt's r1
@@ -205,24 +205,24 @@ func reference(text fs.Text) modelOutcome {
 			semi += 1
 		}
 		if semi == text.Len() || text[semi] == '\n' {
-			return ModelMalformed{Fault: Malformed{Offset: at, Reason: NoSeparator}}
+			return ModelMalformed{Malformed{Offset: at, Reason: NoSeparator}}
 		}
 		if semi == at {
-			return ModelMalformed{Fault: Malformed{Offset: at, Reason: EmptyStation}}
+			return ModelMalformed{Malformed{Offset: at, Reason: EmptyStation}}
 		}
 		if semi-at > MaxName {
-			return ModelMalformed{Fault: Malformed{Offset: at, Reason: LongStation}}
+			return ModelMalformed{Malformed{Offset: at, Reason: LongStation}}
 		}
 		let mut end = semi + 1
 		for end < text.Len() && text[end] != '\n' {
 			end += 1
 		}
 		if end == text.Len() {
-			return ModelMalformed{Fault: Malformed{Offset: at, Reason: NoNewline}}
+			return ModelMalformed{Malformed{Offset: at, Reason: NoNewline}}
 		}
 		match temperature(text, semi+1, end) {
 		case ModelBadTemperature:
-			return ModelMalformed{Fault: Malformed{Offset: at, Reason: BadTemperature}}
+			return ModelMalformed{Malformed{Offset: at, Reason: BadTemperature}}
 		case ModelReading as t:
 			let name = fs.Clone(text[at:semi])
 			let mut min = t.Tenths
@@ -253,5 +253,5 @@ func reference(text fs.Text) modelOutcome {
 		out = out.Append(Station{Name: name, Stats: s})
 	}
 	let sorted = slices.SortFunc(out, func(a Station, b Station) int { strings.Compare(a.Name, b.Name) })
-	ModelStations{Stations: sorted}
+	ModelStations{sorted}
 }

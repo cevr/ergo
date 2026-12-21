@@ -133,10 +133,10 @@ type RefLossless {} implements ClipCodec
 // Encode implements ClipCodec.Encode on RefLossless.
 func Encode(_ RefLossless, c Clip) []byte fails BadClip {
 	if c.Frames.Len() < 1 {
-		return BadClip{Reason: "a clip has at least one frame"}
+		return BadClip{"a clip has at least one frame"}
 	}
 	if c.Fps < 1 || c.Fps > 240 {
-		return BadClip{Reason: "a clip's frame rate is 1 to 240 frames a second"}
+		return BadClip{"a clip's frame rate is 1 to 240 frames a second"}
 	}
 	let first = c.Frames[0]
 	let mut sample = []byte{}
@@ -146,7 +146,7 @@ func Encode(_ RefLossless, c Clip) []byte fails BadClip {
 	for i in 0..c.Frames.Len() {
 		let frame = c.Frames[i]
 		if frame.W != first.W || frame.H != first.H {
-			return BadClip{Reason: "a clip's frames share their width and height"}
+			return BadClip{"a clip's frames share their width and height"}
 		}
 		let encoded = try EncodeH264(frame)
 		if i == 0 {
@@ -176,7 +176,7 @@ func Decode(_ RefLossless, data []byte) Clip fails BadClip {
 	}
 	let audio = try DecodeFlac(m.flac.Info, m.flac.Frames)
 	if audio.Samples.Len()/4 != m.samples || audio.Rate != m.rate {
-		return BadClip{Reason: "the audio track's timing is not the stream's"}
+		return BadClip{"the audio track's timing is not the stream's"}
 	}
 	Clip{Frames: frames, Fps: m.fps, Rate: audio.Rate, Samples: audio.Samples}
 }
@@ -521,7 +521,7 @@ func parseMovie(data []byte) movie fails BadClip {
 		}
 	}
 	if !haveFtyp || moov.at < 0 || mdat.at < 0 {
-		return BadClip{Reason: "a file has an ftyp, a moov and an mdat"}
+		return BadClip{"a file has an ftyp, a moov and an mdat"}
 	}
 	let kids = try boxesIn(data, moov.at+8, moov.end)
 	let mut video = noTrack()
@@ -538,44 +538,44 @@ func parseMovie(data []byte) movie fails BadClip {
 		}
 	}
 	if video.kind == 0 || audio.kind == 0 {
-		return BadClip{Reason: "a file has a video track and an audio track"}
+		return BadClip{"a file has a video track and an audio track"}
 	}
 	if video.count != video.duration {
-		return BadClip{Reason: "a video track's sample count is not its duration"}
+		return BadClip{"a video track's sample count is not its duration"}
 	}
 	if video.delta < 1 || video.timescale/video.delta < 1 {
-		return BadClip{Reason: "a video track's sample duration is not a frame rate"}
+		return BadClip{"a video track's sample duration is not a frame rate"}
 	}
 	let fps = video.timescale / video.delta
 	let mut nals = []nalSample{}
 	let mut at = video.chunkOff
 	for size in video.sizes {
 		if at < mdat.at+8 || at+size > mdat.end {
-			return BadClip{Reason: "a video sample is not inside mdat"}
+			return BadClip{"a video sample is not inside mdat"}
 		}
 		if size < 5 {
-			return BadClip{Reason: "a video sample holds no length-prefixed NAL unit"}
+			return BadClip{"a video sample holds no length-prefixed NAL unit"}
 		}
 		if be32(data, at) != size-4 {
-			return BadClip{Reason: "a video sample's length prefix does not match its size"}
+			return BadClip{"a video sample's length prefix does not match its size"}
 		}
-		nals = nals.Append(nalSample{body: data[at+4 : at+size]})
+		nals = nals.Append(nalSample{data[at+4 : at+size]})
 		at = at + size
 	}
 	if audio.sizes.Len() != 1 {
-		return BadClip{Reason: "an audio track holds one sample"}
+		return BadClip{"an audio track holds one sample"}
 	}
 	let audioLen = audio.sizes[0]
 	if audio.chunkOff < mdat.at+8 || audio.chunkOff+audioLen > mdat.end {
-		return BadClip{Reason: "the audio sample is not inside mdat"}
+		return BadClip{"the audio sample is not inside mdat"}
 	}
 	let (infoRate, channels, bits, infoTotal) = try parseStreamInfo(audio.info)
 	if channels != 2 || bits != 16 || infoRate != audio.timescale || infoTotal != audio.duration {
-		return BadClip{Reason: "STREAMINFO and the audio track's mdhd disagree"}
+		return BadClip{"STREAMINFO and the audio track's mdhd disagree"}
 	}
 	let sps = try parseSps(try nalBody(video.sps, 7))
 	if video.width != sps.w || video.height != sps.h {
-		return BadClip{Reason: "the avc1 and SPS sizes disagree"}
+		return BadClip{"the avc1 and SPS sizes disagree"}
 	}
 	let frames = data[audio.chunkOff : audio.chunkOff+audioLen]
 	movie{sps: video.sps, pps: video.pps, nals: nals, flac: Flac{Info: audio.info, Frames: frames}, w: sps.w, h: sps.h, fps: fps, rate: audio.timescale, samples: audio.duration, videoLen: at - video.chunkOff, audioLen: audioLen}
@@ -597,57 +597,57 @@ func parseTrak(data []byte, tr span) track fails BadClip {
 	let stsz = try required(sk, kindStsz, "a track has no stsz")
 	let stco = try required(sk, kindStco, "a track has no stco")
 	if mdhd.end < mdhd.at+28 || stts.end < stts.at+20 || stsc.end < stsc.at+28 || stsz.end < stsz.at+20 {
-		return BadClip{Reason: "a sample table box is shorter than its timing fields"}
+		return BadClip{"a sample table box is shorter than its timing fields"}
 	}
 	if be32(data, stts.at+12) != 1 {
-		return BadClip{Reason: "a track's timing table has more than one entry"}
+		return BadClip{"a track's timing table has more than one entry"}
 	}
 	if be32(data, stsc.at+12) != 1 || be32(data, stsc.at+16) != 1 || be32(data, stsc.at+24) != 1 {
-		return BadClip{Reason: "a track's samples are not its one chunk's first description"}
+		return BadClip{"a track's samples are not its one chunk's first description"}
 	}
 	if stco.end < stco.at+20 {
-		return BadClip{Reason: "a stco holds no chunk offset"}
+		return BadClip{"a stco holds no chunk offset"}
 	}
 	let mut t = noTrack()
 	t.kind = kindAt(data, hdlr.at+16)
 	t.timescale = be32(data, mdhd.at+20)
 	t.duration = be32(data, mdhd.at+24)
 	if be32(data, stts.at+16) != t.duration {
-		return BadClip{Reason: "a track's duration is not its samples' total"}
+		return BadClip{"a track's duration is not its samples' total"}
 	}
 	t.delta = be32(data, stts.at+20)
 	t.count = be32(data, stsz.at+16)
 	if t.count < 1 {
-		return BadClip{Reason: "a track holds no sample"}
+		return BadClip{"a track holds no sample"}
 	}
 	if be32(data, stsc.at+20) != t.count {
-		return BadClip{Reason: "a track's one chunk does not hold all its samples"}
+		return BadClip{"a track's one chunk does not hold all its samples"}
 	}
 	let fixed = be32(data, stsz.at+12)
 	if fixed == 0 && stsz.end < stsz.at+20+4*t.count {
-		return BadClip{Reason: "a stsz is shorter than its sample sizes"}
+		return BadClip{"a stsz is shorter than its sample sizes"}
 	}
 	for i in 0..t.count {
 		let size = if fixed != 0 { fixed } else { be32(data, stsz.at+20+4*i) }
 		if size < 1 {
-			return BadClip{Reason: "a sample holds no byte"}
+			return BadClip{"a sample holds no byte"}
 		}
 		t.sizes = t.sizes.Append(size)
 	}
 	t.chunkOff = be32(data, stco.at+16)
 	let entries = try boxesIn(data, stsd.at+16, stsd.end)
 	if entries.Len() != 1 {
-		return BadClip{Reason: "a sample table has one sample description"}
+		return BadClip{"a sample table has one sample description"}
 	}
 	let e = entries[0]
 	if t.kind == kindVide {
 		if e.kind != kindAvc1 || e.end < e.at+8+78 {
-			return BadClip{Reason: "a video track's sample description is not avc1"}
+			return BadClip{"a video track's sample description is not avc1"}
 		}
 		t.width = be16(data, e.at+32)
 		t.height = be16(data, e.at+34)
 		if t.width < 1 || t.height < 1 {
-			return BadClip{Reason: "an avc1 has no size"}
+			return BadClip{"an avc1 has no size"}
 		}
 		let ck = try boxesIn(data, e.at+8+78, e.end)
 		let avcc = try required(ck, kindAvcC, "an avc1 has no avcC")
@@ -657,15 +657,15 @@ func parseTrak(data []byte, tr span) track fails BadClip {
 	}
 	if t.kind == kindSoun {
 		if e.kind != kindFlaC || e.end < e.at+8+28 {
-			return BadClip{Reason: "an audio track's sample description is not fLaC"}
+			return BadClip{"an audio track's sample description is not fLaC"}
 		}
 		t.channels = be16(data, e.at+24)
 		if t.channels != 2 {
-			return BadClip{Reason: "a fLaC sample description is not stereo"}
+			return BadClip{"a fLaC sample description is not stereo"}
 		}
 		let entryRate = be32(data, e.at+32) >> 16
 		if entryRate != t.timescale && !(entryRate == 0 && t.timescale > 0xffff) {
-			return BadClip{Reason: "a fLaC sample rate is not its mdhd timescale"}
+			return BadClip{"a fLaC sample rate is not its mdhd timescale"}
 		}
 		let ck = try boxesIn(data, e.at+8+28, e.end)
 		let dfla = try required(ck, kindDfLa, "a fLaC has no dfLa")
@@ -677,19 +677,19 @@ func parseTrak(data []byte, tr span) track fails BadClip {
 func parseAvcC(data []byte, avcc span) ([]byte, []byte) fails BadClip {
 	let b = avcc.at + 8
 	if b+8 > avcc.end {
-		return BadClip{Reason: "an avcC is shorter than its header"}
+		return BadClip{"an avcC is shorter than its header"}
 	}
 	if int(data[b]) != 1 || int(data[b+1]) != 66 || int(data[b+2]) != 0xc0 || int(data[b+4]) != 0xff || int(data[b+5]) != 0xe1 {
-		return BadClip{Reason: "an avcC does not describe the baseline stream"}
+		return BadClip{"an avcC does not describe the baseline stream"}
 	}
 	let spsLen = be16(data, b+6)
 	if b+8+spsLen+3 > avcc.end {
-		return BadClip{Reason: "an avcC's SPS runs past its box"}
+		return BadClip{"an avcC's SPS runs past its box"}
 	}
 	let sps = data[b+8 : b+8+spsLen]
 	let ppsLen = be16(data, b+8+spsLen+1)
 	if b+8+spsLen+3+ppsLen != avcc.end {
-		return BadClip{Reason: "an avcC's PPS does not end its box"}
+		return BadClip{"an avcC's PPS does not end its box"}
 	}
 	(sps, data[b+8+spsLen+3 : b+8+spsLen+3+ppsLen])
 }
@@ -697,10 +697,10 @@ func parseAvcC(data []byte, avcc span) ([]byte, []byte) fails BadClip {
 func parseDfLa(data []byte, dfla span) []byte fails BadClip {
 	let b = dfla.at + 8
 	if b+42 != dfla.end {
-		return BadClip{Reason: "a dfLa is a full box and one 34-byte STREAMINFO block"}
+		return BadClip{"a dfLa is a full box and one 34-byte STREAMINFO block"}
 	}
 	if int(data[b+4]) != 0x80 || int(data[b+5]) != 0 || int(data[b+6]) != 0 || int(data[b+7]) != 34 {
-		return BadClip{Reason: "a dfLa does not start with STREAMINFO"}
+		return BadClip{"a dfLa does not start with STREAMINFO"}
 	}
 	data[b+8 : b+42]
 }
@@ -711,22 +711,22 @@ func required(kids []span, kind int, reason string) span fails BadClip {
 			return k
 		}
 	}
-	BadClip{Reason: reason}
+	BadClip{reason}
 }
 
 func boxesIn(data []byte, at int, end int) []span fails BadClip {
 	if at < 0 || end > data.Len() || at > end {
-		return BadClip{Reason: "a box's range is outside its parent"}
+		return BadClip{"a box's range is outside its parent"}
 	}
 	let mut out = []span{}
 	let mut p = at
 	for p < end {
 		if p+8 > end {
-			return BadClip{Reason: "the input ends inside a box header"}
+			return BadClip{"the input ends inside a box header"}
 		}
 		let size = be32(data, p)
 		if size < 8 || p+size > end {
-			return BadClip{Reason: "a box's size runs past its parent"}
+			return BadClip{"a box's size runs past its parent"}
 		}
 		out = out.Append(span{at: p, end: p + size, kind: kindAt(data, p+4)})
 		p = p + size

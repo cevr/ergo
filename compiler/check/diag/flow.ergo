@@ -35,8 +35,8 @@
 // interface value (R23); a with owns the new resource providers of an
 // inline context whose capabilities its block names, and borrows the ones
 // that name a place (withProviders); a match clause that binds a resource
-// by name from a whole local this frame owns moves the local into the
-// binding (patternClauses). Where it cannot tell,
+// or a resource part by name from a whole local this frame owns moves the
+// local into the bindings (patternClauses). Where it cannot tell,
 // it says nothing: an untyped value is not tracked, an unknown callee lends
 // its arguments, and these forms are not walked yet: another pattern's
 // bindings (a lent subject's, a let pattern's, a queue's for-in elements,
@@ -450,7 +450,7 @@ func holdsOwnParam(w mut walker, ws store.Store, wk expr.Pkg, t dense.ID[store.T
 // a type of the package with no type parameters.
 func paramFreeType(w mut walker, ws store.Store, wk expr.Pkg, x dense.ID[syntax.Node], vt option.Option[dense.ID[store.TKey]]) bool {
 	match vt {
-	case option.Some{Value: v}:
+	case option.Some{v}:
 		return !w.holdsOwnParam(ws, wk, v)
 	case option.None:
 	}
@@ -458,7 +458,7 @@ func paramFreeType(w mut walker, ws store.Store, wk expr.Pkg, x dense.ID[syntax.
 		return false
 	}
 	match w.infos.Get(syntax.NodeText(wk.Parsed[w.file], x)) {
-	case option.Some{Value: info}:
+	case option.Some{info}:
 		info.params.Len() == 0
 	case option.None:
 		false
@@ -488,7 +488,7 @@ func ownNames(w mut walker, ws store.Store, wk expr.Pkg, t dense.ID[store.TKey],
 // the lent parameter a hand-off refuses (reportAt).
 func refuse(w mut walker, ws store.Store, wk expr.Pkg, wt expr.Typer, ty option.Option[dense.ID[store.TKey]], x dense.ID[syntax.Node], what string, msg string, take int) {
 	match ty {
-	case option.Some{Value: t}:
+	case option.Some{t}:
 		if genericOnly(w, ws, wk, t) {
 			ownSite(w, ws, wk, wt, t, x, what, take)
 			return
@@ -781,7 +781,7 @@ func release(w mut walker, ws store.Store, wk expr.Pkg, wt expr.Typer, first int
 		let l = w.vars[i]
 		if live(w.st.slots[i]) && !l.lent {
 			match (l.ty, dense.Unpack(l.site)) {
-			case (option.Some{Value: t}, option.Some{Value: x}):
+			case (option.Some{t}, option.Some{x}):
 				if !w.st.slots[i].paramFree && holdsOwnParam(w, ws, wk, t) {
 					let name = if l.decl >= 0 { l.name } else { "a value" }
 					ownSite(w, ws, wk, wt, t, x, "\(name) is dropped at the end of its scope, and a generic body does not release a value of its type parameter yet (#197 Gap 42)", 0)
@@ -1125,10 +1125,10 @@ func stmt(w mut walker, ws store.Store, wk expr.Pkg, wt expr.Typer, s dense.ID[s
 // it.
 // patternClauses walks a match's clauses on subject (ownpattern.go
 // patternClauses): where the subject is a whole local this frame owns and
-// a clause's first pattern binds a resource by name (`case Res as v`),
-// the clause moves the subject into the binding, which owns it there.
-// Another binding (of a lent subject, or a resource part of a pattern
-// that names fields) is not walked yet: it is not tracked.
+// a clause's first pattern binds a resource by name (`case Res as v`) or
+// binds a resource part by a field (`case Some[Res]{Value: v}`, narrow),
+// the clause moves the subject into the bindings, which own it there.
+// The binding of a lent subject is not walked yet: it is not tracked.
 func patternClauses(w mut walker, ws store.Store, wk expr.Pkg, wt expr.Typer, subject dense.ID[syntax.Node], l syntax.List, yield bool) {
 	let count = syntax.Len(l)
 	if count == 0 {
@@ -1160,7 +1160,7 @@ func patternClauses(w mut walker, ws store.Store, wk expr.Pkg, wt expr.Typer, su
 				case syntax.CompositeLit as cl:
 					if syntax.Len(cc.List) == 1 {
 						match dense.Unpack(cl.Type) {
-						case option.Some{Value: tx}:
+						case option.Some{tx}:
 							w.narrow(ws, wk, wt, subj, tx, typeOf(w, ws, wk, wt, syntax.Item(tr, cc.List, 0)), cl.Elts, true)
 						case option.None:
 						}
@@ -1181,16 +1181,17 @@ func patternClauses(w mut walker, ws store.Store, wk expr.Pkg, wt expr.Typer, su
 }
 
 // narrow is a clause's one pattern, of type name tx and, when fields, the
-// keyed fields elts, on subj, a whole local this frame owns whose type holds a value
-// of an own type parameter (GEN9-GAP42 D; ownpattern.go patternClauses):
-// a field bound by name to a tracked part moves the subject into the
-// bindings, which own their parts there; a pattern that binds none and
-// narrows to a variant that holds no T (vt, its type when the typer gave
-// one; paramFreeType) leaves the subject owned but holding nothing of T
-// (paramFree). The subject is a local or the statement's temporary
-// (flowSubjectSlot).
+// keyed fields elts, on subj, a whole local this frame owns
+// (ownpattern.go patternClauses): a field bound by name to a tracked part,
+// at any depth of the pattern (flowNarrowBinds), moves the subject into
+// the bindings, which own their parts there, whatever the subject's type
+// (a concrete Option[R] as much as one over an own type parameter); a
+// pattern that binds none and narrows a subject whose type holds a value
+// of an own type parameter to a variant that holds no T (vt, its type when
+// the typer gave one; paramFreeType; GEN9-GAP42 D) leaves the subject
+// owned but holding nothing of T (paramFree). The subject is a local or
+// the statement's temporary (flowSubjectSlot).
 func narrow(w mut walker, ws store.Store, wk expr.Pkg, wt expr.Typer, subj dense.ID[syntax.Node], tx dense.ID[syntax.Node], vt option.Option[dense.ID[store.TKey]], elts syntax.List, fields bool) {
-	let tr = wk.Parsed[w.file].Tree
 	if !w.st.reached {
 		return
 	}
@@ -1198,37 +1199,311 @@ func narrow(w mut walker, ws store.Store, wk expr.Pkg, wt expr.Typer, subj dense
 	if si < 0 || !live(w.st.slots[si]) {
 		return
 	}
-	match w.vars[si].ty {
-	case option.Some{Value: t}:
-		if !holdsOwnParam(w, ws, wk, t) {
-			return
-		}
+	let ownParam = match w.vars[si].ty {
+	case option.Some{t}:
+		holdsOwnParam(w, ws, wk, t)
 	case option.None:
-		return
+		false
 	}
-	let mut binds = []local{}
-	let count = if fields { syntax.Len(elts) } else { 0 }
-	for j in 0..count {
-		match syntax.ViewOf(tr, syntax.Item(tr, elts, j)) {
-		case syntax.KeyValueExpr as kv:
-			if syntax.KindOf(tr, kv.Value) == syntax.KIdent && syntax.NodeText(wk.Parsed[w.file], kv.Value) != "_" {
-				let d = bind.PNodeOf(wk.Ps, w.file, kv.Value)
-				let ty = defType(w, ws, wk, wt, d)
-				if tracked(w, ws, wk, wt, ty) {
-					binds = binds.Append(local{decl: dense.Index(d), name: syntax.NodeText(wk.Parsed[w.file], kv.Value), lent: false, depth: 0, param: 0, ty: ty, site: dense.OptOf(kv.Value), from: ""})
-				}
-			}
-		case _:
-		}
-	}
+	let binds = if fields { w.flowNarrowBinds(ws, wk, wt, elts, []local{}) } else { []local{} }
 	if binds.Len() > 0 {
 		move(w, ws, wk, wt, si, subj, handAt(at(w, ws, wk, wt, subj), "the match pattern moves it"))
 		for b in binds {
 			acquire(w, ws, wk, wt, b)
 		}
-	} else if w.paramFreeType(ws, wk, tx, vt) {
+	} else if ownParam && w.paramFreeType(ws, wk, tx, vt) {
 		w.st.slots[si].paramFree = true
 	}
+}
+
+// flowNarrowBinds is acc and then the names the keyed fields elts of a
+// pattern bind to a tracked part, in the pattern's order, as
+// ownpattern.go patternParts and resourceParts read them: a field bound
+// by name (not _) and a nested record pattern's fields. An as pattern
+// nested in a field is not read: the typer gives its name no type
+// (expr.DefType), so the flow cannot track it (stage 0 moves on it).
+func flowNarrowBinds(w mut walker, ws store.Store, wk expr.Pkg, wt expr.Typer, elts syntax.List, acc []local) []local {
+	let tr = wk.Parsed[w.file].Tree
+	let mut out = acc
+	for j in 0..syntax.Len(elts) {
+		match syntax.ViewOf(tr, syntax.Item(tr, elts, j)) {
+		case syntax.KeyValueExpr as kv:
+			out = w.flowNarrowPart(ws, wk, wt, kv.Value, out)
+		case _:
+		}
+	}
+	out
+}
+
+// flowNarrowPart is acc and then the names pattern x0 binds to a tracked
+// part (flowNarrowBinds).
+func flowNarrowPart(w mut walker, ws store.Store, wk expr.Pkg, wt expr.Typer, x0 dense.ID[syntax.Node], acc []local) []local {
+	let tr = wk.Parsed[w.file].Tree
+	let x = un(w, ws, wk, wt, x0)
+	let kd = syntax.KindOf(tr, x)
+	if kd == syntax.KIdent {
+		return w.flowNarrowName(ws, wk, wt, x, acc)
+	}
+	if kd == syntax.KCompositeLit {
+		return w.flowNarrowBinds(ws, wk, wt, syntax.CompositeLitOf(tr, x).Elts, acc)
+	}
+	acc
+}
+
+// flowNarrowName is acc and then the binding name, when it is not _ and
+// its type is tracked.
+func flowNarrowName(w mut walker, ws store.Store, wk expr.Pkg, wt expr.Typer, name dense.ID[syntax.Node], acc []local) []local {
+	let text = syntax.NodeText(wk.Parsed[w.file], name)
+	if syntax.KindOf(wk.Parsed[w.file].Tree, name) != syntax.KIdent || text == "_" {
+		return acc
+	}
+	let d = bind.PNodeOf(wk.Ps, w.file, name)
+	let ty = defType(w, ws, wk, wt, d)
+	if !tracked(w, ws, wk, wt, ty) {
+		return acc
+	}
+	acc.Append(local{decl: dense.Index(d), name: text, lent: false, depth: 0, param: 0, ty: ty, site: dense.OptOf(name), from: ""})
+}
+
+// NarrowMovesTheSubjectAsStageZero: over a match on a whole local this
+// frame owns (an own parameter or a let), by each pattern form (a field
+// bound by name to a resource part of a concrete Option-like variant, the
+// same field bound to _, a field that is no resource, a nested record
+// pattern, a record with its own Close bound whole, a variant over an own
+// type parameter, a pattern that binds nothing, and a whole as pattern),
+// with the bound part handed off, closed, lent and dropped, or returned
+// wrapped, and the subject used after the match or not, the flow's S108s
+// are the Go checker's (stage 0, ownpattern.go patternClauses) word for
+// word, and the release record hands the subject off exactly where stage
+// 0 gives the clause pattern owners, so a backend that places releases
+// from the record (compiler/eval) never closes a subject whose part a
+// clause took. flowNarrowGo is stage 0's answers for the 128 programs
+// (check.CheckSource; its Info.PatternOwners and its S108s).
+// Mutants: diag-flow-narrow-moves-only-for-an-own-type-parameter,
+// diag-flow-narrow-skips-a-nested-record-pattern,
+// diag-flow-narrow-binds-the-blank-name,
+// diag-flow-narrow-binds-a-part-that-is-no-resource.
+law NarrowMovesTheSubjectAsStageZero(f uint8, k bool, u uint8, a bool) {
+	let fi = int(f % 8)
+	let ki = if k { 1 } else { 0 }
+	let ui = int(u % 4)
+	let ai = if a { 1 } else { 0 }
+	let body = flowNarrowExtras + flowNarrowProgram(fi, ki, ui, ai)
+	let want = flowNarrowGo[((fi*2+ki)*4+ui)*2+ai]
+	let (moved, msgs) = strings.CutOrAll(want, "|")
+	let got = strings.Join(flowRulesMessages(body), "\n")
+	got == msgs && flowNarrowHandsSubject(body) == (moved == "1")
+}
+
+// flowNarrowExtras is the declarations NarrowMovesTheSubjectAsStageZero's
+// programs add to flowRulesPrelude's.
+let flowNarrowExtras = "type MySome[T own] { Value T }\n\ntype MyNone {}\n\ntype MyOpt[T own] = MySome[T] | MyNone\n\ntype Two { r Res, n int }\n\ntype TwoNone {}\n\ntype TwoOpt = Two | TwoNone\n\ntype Held { r Res } implements Closer\n\nfunc Close(h own Held) {}\n\nfunc keepHeld(h own Held) {}\n\nfunc lendT[T own](x T) {}\n\n"
+
+// flowNarrowProgram is the function f of form fi on subject ki (0 an own
+// parameter, 1 a let), bound part use ui (0 handed off, 1 closed, 2 lent
+// and dropped, 3 returned wrapped) and after-use ai (1: the subject is
+// lent after the match).
+func flowNarrowProgram(fi int, ki int, ui int, ai int) string {
+	let subjects = []string{"MyOpt[Res]", "MyOpt[Res]", "TwoOpt", "MyOpt[Box]", "MyOpt[Held]", "MyOpt[T]", "MyOpt[Res]", "MyOpt[Res]"}
+	let patterns = []string{"MySome[Res]{Value: v}", "MySome[Res]{Value: _}", "Two{n: v}", "MySome[Box]{Value: Box{r: v, n: _}}", "MySome[Held]{Value: v}", "MySome[T]{Value: v}", "MyNone", "MySome[Res] as v"}
+	let others = []string{"MyNone", "MyNone", "TwoNone", "MyNone", "MyNone", "MyNone", "_", "MyNone"}
+	let binds = []string{"res", "", "int", "res", "held", "t", "", "some"}
+	let makes = []string{"MySome[Res]{Value: open(1)}", "MySome[Res]{Value: open(1)}", "Two{r: open(1), n: 1}", "MySome[Box]{Value: Box{r: open(1), n: 1}}", "MySome[Held]{Value: Held{r: open(1)}}", "MySome[T]{Value: x}", "MySome[Res]{Value: open(1)}", "MySome[Res]{Value: open(1)}"}
+	let wraps = []string{"MySome[Res]{Value: v}", "", "", "MySome[Box]{Value: Box{r: v, n: 1}}", "MySome[Held]{Value: v}", "MySome[T]{Value: v}", "", "v"}
+	let b = binds[fi]
+	let ret = ui == 3 && b != "" && b != "int"
+	let use = if b == "int" {
+		"\t\tlet _ = v\n"
+	} else if b == "" {
+		""
+	} else if ui == 0 {
+		if b == "res" { "\t\tkeep(v)\n" } else if b == "held" { "\t\tkeepHeld(v)\n" } else { "\t\tlet _ = keepT(v)\n" }
+	} else if ui == 1 {
+		if b == "res" || b == "held" { "\t\tv.Close()\n" } else { "\t\tlendT(v)\n\t\tlendT(v)\n" }
+	} else if ui == 2 {
+		"\t\tlendT(v)\n"
+	} else {
+		"\t\treturn " + wraps[fi] + "\n"
+	}
+	let other = if ret { "\t\treturn MyNone\n" } else { "" }
+	let tp = if fi == 5 { "[T own]" } else { "" }
+	let sig = if ki == 0 { "(o own " + subjects[fi] + ")" } else if fi == 5 { "(x own T)" } else { "()" }
+	let mut s = "func f" + tp + sig + (if ret { " " + subjects[fi] } else { "" }) + " {\n"
+	if ki == 1 {
+		s = s + "\tlet o " + subjects[fi] + " = " + makes[fi] + "\n"
+	}
+	s = s + "\tmatch o {\n\tcase " + patterns[fi] + ":\n" + use + "\tcase " + others[fi] + ":\n" + other + "\t}\n"
+	if !ret && ai == 1 {
+		s = s + "\tlendT(o)\n"
+	}
+	s + "}\n"
+}
+
+// flowNarrowHandsSubject is whether the release record of
+// flowRulesPrelude's package with body hands off o, the first name o
+// declared in it (a parameter or a let).
+func flowNarrowHandsSubject(body string) bool {
+	let src = flowRulesPrelude() + body
+	let files = []bind.File{bind.File{Name: "p.ergo", Parsed: syntax.Parse(src)}}
+	let ps = bind.BuildParents(files)
+	let (bound, un0) = bind.Bind(bind.Collect("p", files), []store.Frozen{}, ps, files, 1)
+	let mut s = bound
+	let k = expr.Load(&s, files, un0, ps, []types.Ext{}, []types.Foreign{}, []types.Iface{}, false)
+	let t = expr.Check(&s, k)
+	let p = files[0].Parsed
+	let mut first = -1
+	let mut decl = -1
+	for i in 0..syntax.NumNodes(p.Tree) {
+		let x = syntax.NodeAt(p.Tree, i)
+		if syntax.KindOf(p.Tree, x) == syntax.KIdent && syntax.NodeText(p, x) == "o" {
+			let at = syntax.NodePos(p, x)
+			if first < 0 || at < first {
+				first = at
+				decl = dense.Index(bind.PNodeOf(ps, 0, x))
+			}
+		}
+	}
+	for _, d in Releases(s, k, t, Map[string, Map[string, bool]]{}).Hands {
+		if d == decl {
+			return true
+		}
+	}
+	false
+}
+
+// flowNarrowGo is stage 0's answer for each program of
+// NarrowMovesTheSubjectAsStageZero, at ((fi*2+ki)*4+ui)*2+ai: "1|" when a
+// clause has pattern owners (the subject moves), else "0|", then its S108s
+// one a line.
+let flowNarrowGo = []string{
+	"1|",
+	"1|o may have been handed off at 81:8 (the match pattern moves it) on one path, and cannot be used after that (resources R21); hand it off on every path or on none",
+	"1|",
+	"1|o may have been handed off at 81:8 (the match pattern moves it) on one path, and cannot be used after that (resources R21); hand it off on every path or on none",
+	"1|",
+	"1|o may have been handed off at 81:8 (the match pattern moves it) on one path, and cannot be used after that (resources R21); hand it off on every path or on none",
+	"1|",
+	"1|",
+	"1|",
+	"1|o may have been handed off at 82:8 (the match pattern moves it) on one path, and cannot be used after that (resources R21); hand it off on every path or on none",
+	"1|",
+	"1|o may have been handed off at 82:8 (the match pattern moves it) on one path, and cannot be used after that (resources R21); hand it off on every path or on none",
+	"1|",
+	"1|o may have been handed off at 82:8 (the match pattern moves it) on one path, and cannot be used after that (resources R21); hand it off on every path or on none",
+	"1|",
+	"1|",
+	"0|",
+	"0|",
+	"0|",
+	"0|",
+	"0|",
+	"0|",
+	"0|",
+	"0|",
+	"0|",
+	"0|",
+	"0|",
+	"0|",
+	"0|",
+	"0|",
+	"0|",
+	"0|",
+	"0|",
+	"0|",
+	"0|",
+	"0|",
+	"0|",
+	"0|",
+	"0|",
+	"0|",
+	"0|",
+	"0|",
+	"0|",
+	"0|",
+	"0|",
+	"0|",
+	"0|",
+	"0|",
+	"1|",
+	"1|o may have been handed off at 81:8 (the match pattern moves it) on one path, and cannot be used after that (resources R21); hand it off on every path or on none",
+	"1|",
+	"1|o may have been handed off at 81:8 (the match pattern moves it) on one path, and cannot be used after that (resources R21); hand it off on every path or on none",
+	"1|",
+	"1|o may have been handed off at 81:8 (the match pattern moves it) on one path, and cannot be used after that (resources R21); hand it off on every path or on none",
+	"1|",
+	"1|",
+	"1|",
+	"1|o may have been handed off at 82:8 (the match pattern moves it) on one path, and cannot be used after that (resources R21); hand it off on every path or on none",
+	"1|",
+	"1|o may have been handed off at 82:8 (the match pattern moves it) on one path, and cannot be used after that (resources R21); hand it off on every path or on none",
+	"1|",
+	"1|o may have been handed off at 82:8 (the match pattern moves it) on one path, and cannot be used after that (resources R21); hand it off on every path or on none",
+	"1|",
+	"1|",
+	"1|",
+	"1|o may have been handed off at 81:8 (the match pattern moves it) on one path, and cannot be used after that (resources R21); hand it off on every path or on none",
+	"1|",
+	"1|o may have been handed off at 81:8 (the match pattern moves it) on one path, and cannot be used after that (resources R21); hand it off on every path or on none",
+	"1|",
+	"1|o may have been handed off at 81:8 (the match pattern moves it) on one path, and cannot be used after that (resources R21); hand it off on every path or on none",
+	"1|",
+	"1|",
+	"1|",
+	"1|o may have been handed off at 82:8 (the match pattern moves it) on one path, and cannot be used after that (resources R21); hand it off on every path or on none",
+	"1|",
+	"1|o may have been handed off at 82:8 (the match pattern moves it) on one path, and cannot be used after that (resources R21); hand it off on every path or on none",
+	"1|",
+	"1|o may have been handed off at 82:8 (the match pattern moves it) on one path, and cannot be used after that (resources R21); hand it off on every path or on none",
+	"1|",
+	"1|",
+	"1|",
+	"1|o is used after it may be handed off at 81:8, and T is marked own, so its value has one owner as a resource's has (types.md, Generics 9)",
+	"1|v is dropped at the end of its scope, and a generic body does not release a value of its type parameter yet (#197 Gap 42), and T is marked own, so its value has one owner as a resource's has (types.md, Generics 9)",
+	"1|v is dropped at the end of its scope, and a generic body does not release a value of its type parameter yet (#197 Gap 42), and T is marked own, so its value has one owner as a resource's has (types.md, Generics 9)\no is used after it may be handed off at 81:8, and T is marked own, so its value has one owner as a resource's has (types.md, Generics 9)",
+	"1|v is dropped at the end of its scope, and a generic body does not release a value of its type parameter yet (#197 Gap 42), and T is marked own, so its value has one owner as a resource's has (types.md, Generics 9)",
+	"1|v is dropped at the end of its scope, and a generic body does not release a value of its type parameter yet (#197 Gap 42), and T is marked own, so its value has one owner as a resource's has (types.md, Generics 9)\no is used after it may be handed off at 81:8, and T is marked own, so its value has one owner as a resource's has (types.md, Generics 9)",
+	"1|",
+	"1|",
+	"1|",
+	"1|o is used after it may be handed off at 82:8, and T is marked own, so its value has one owner as a resource's has (types.md, Generics 9)",
+	"1|v is dropped at the end of its scope, and a generic body does not release a value of its type parameter yet (#197 Gap 42), and T is marked own, so its value has one owner as a resource's has (types.md, Generics 9)",
+	"1|v is dropped at the end of its scope, and a generic body does not release a value of its type parameter yet (#197 Gap 42), and T is marked own, so its value has one owner as a resource's has (types.md, Generics 9)\no is used after it may be handed off at 82:8, and T is marked own, so its value has one owner as a resource's has (types.md, Generics 9)",
+	"1|v is dropped at the end of its scope, and a generic body does not release a value of its type parameter yet (#197 Gap 42), and T is marked own, so its value has one owner as a resource's has (types.md, Generics 9)",
+	"1|v is dropped at the end of its scope, and a generic body does not release a value of its type parameter yet (#197 Gap 42), and T is marked own, so its value has one owner as a resource's has (types.md, Generics 9)\no is used after it may be handed off at 82:8, and T is marked own, so its value has one owner as a resource's has (types.md, Generics 9)",
+	"1|",
+	"1|",
+	"0|",
+	"0|",
+	"0|",
+	"0|",
+	"0|",
+	"0|",
+	"0|",
+	"0|",
+	"0|",
+	"0|",
+	"0|",
+	"0|",
+	"0|",
+	"0|",
+	"0|",
+	"0|",
+	"1|the MySome[Res] this produces is discarded, and a resource has one owner; bind it with let, so its scope releases it, or hand it off (resources R42)",
+	"1|the MySome[Res] this produces is discarded, and a resource has one owner; bind it with let, so its scope releases it, or hand it off (resources R42)\no may have been handed off at 81:8 (the match pattern moves it) on one path, and cannot be used after that (resources R21); hand it off on every path or on none",
+	"1|",
+	"1|o may have been handed off at 81:8 (the match pattern moves it) on one path, and cannot be used after that (resources R21); hand it off on every path or on none",
+	"1|",
+	"1|o may have been handed off at 81:8 (the match pattern moves it) on one path, and cannot be used after that (resources R21); hand it off on every path or on none",
+	"1|",
+	"1|",
+	"1|the MySome[Res] this produces is discarded, and a resource has one owner; bind it with let, so its scope releases it, or hand it off (resources R42)",
+	"1|the MySome[Res] this produces is discarded, and a resource has one owner; bind it with let, so its scope releases it, or hand it off (resources R42)\no may have been handed off at 82:8 (the match pattern moves it) on one path, and cannot be used after that (resources R21); hand it off on every path or on none",
+	"1|",
+	"1|o may have been handed off at 82:8 (the match pattern moves it) on one path, and cannot be used after that (resources R21); hand it off on every path or on none",
+	"1|",
+	"1|o may have been handed off at 82:8 (the match pattern moves it) on one path, and cannot be used after that (resources R21); hand it off on every path or on none",
+	"1|",
+	"1|",
 }
 
 // flowSubjectSlot is the slot of the match subject subj when this frame
@@ -1244,7 +1519,7 @@ func flowSubjectSlot(w mut walker, ws store.Store, wk expr.Pkg, wt expr.Typer, s
 	for i >= 0 {
 		if w.vars[i].decl < 0 {
 			match dense.Unpack(w.vars[i].site) {
-			case option.Some{Value: x}:
+			case option.Some{x}:
 				if dense.Index(x) == dense.Index(subj) {
 					return if i < w.st.slots.Len() && w.st.slots[i].st == stOwned { i } else { -1 }
 				}
@@ -1372,7 +1647,7 @@ func rangeBinds(w mut walker, ws store.Store, wk expr.Pkg, wt expr.Typer, rs syn
 // containerAt is whether x's type is a slice, array or map.
 func containerAt(w mut walker, ws store.Store, wk expr.Pkg, wt expr.Typer, x dense.ID[syntax.Node]) bool {
 	match typeOf(w, ws, wk, wt, x) {
-	case option.Some{Value: t}:
+	case option.Some{t}:
 		let kind = store.KindOfType(ws, t)
 		kind == store.KSlice || kind == store.KArray || kind == store.KMap
 	case option.None:
@@ -1403,7 +1678,7 @@ func fieldPlace(w mut walker, ws store.Store, wk expr.Pkg, wt expr.Typer, x dens
 // package (typeInfos).
 func rootInfo(w mut walker, ws store.Store, wk expr.Pkg, wt expr.Typer, x dense.ID[syntax.Node]) option.Option[typeInfo] {
 	match typeOf(w, ws, wk, wt, x) {
-	case option.Some{Value: rt}:
+	case option.Some{rt}:
 		let kind = store.KindOfType(ws, rt)
 		let name = if kind == store.KNamed {
 			store.TypeNameText(ws, store.ArgOf(ws, rt))
@@ -1507,7 +1782,7 @@ func placeMove(w mut walker, ws store.Store, wk expr.Pkg, wt expr.Typer, x dense
 		let r = syntax.NodeText(p, un(w, ws, wk, wt, se.X))
 		let f = syntax.NodeText(p, se.Sel)
 		let tn = match typeOf(w, ws, wk, wt, un(w, ws, wk, wt, se.X)) {
-		case option.Some{Value: rt}:
+		case option.Some{rt}:
 			text(w, ws, wk, wt, rt)
 		case option.None:
 			""
@@ -1528,8 +1803,8 @@ func letSpec(w mut walker, ws store.Store, wk expr.Pkg, wt expr.Typer, spec dens
 		return
 	}
 	if isSome(dense.Unpack(vs.Pattern)) {
-		// A pattern's parts are not walked yet: its value is lent.
-		region(w, ws, wk, wt, value, mLend, noHand())
+		// The value moves into the pattern (stage 0's letOwners).
+		region(w, ws, wk, wt, value, mMove, handAt(at(w, ws, wk, wt, value), "let pattern moves it"))
 		return
 	}
 	let count = syntax.Len(vs.Names)
@@ -1871,14 +2146,14 @@ func produced(w mut walker, ws store.Store, wk expr.Pkg, wt expr.Typer, x dense.
 	case option.None:
 		return
 	}
-	if !w.st.reached || !tracked(w, ws, wk, wt, option.Some{Value: t}) {
+	if !w.st.reached || !tracked(w, ws, wk, wt, option.Some{t}) {
 		return
 	}
 	if h.yieldRoot {
 		reportAt(w, ws, wk, wt, x, "the yielded resource is rooted in this temporary, whose owner ends before its consumer; bind and yield the whole owner instead of a part (resources R43)", 0)
 	}
 	if mode == mLend {
-		temp(w, ws, wk, wt, x, option.Some{Value: t})
+		temp(w, ws, wk, wt, x, option.Some{t})
 	} else if mode == mDiscard {
 		// A generic body may drop a value of an own T (plan 1.3): its
 		// release is its instance's.
@@ -2021,7 +2296,7 @@ func callee(w mut walker, ws store.Store, wk expr.Pkg, wt expr.Typer, x dense.ID
 		return option.None
 	}
 	let i = dense.Of(w.calls, n)
-	if i >= 0 { option.Some[expr.CallTo]{Value: wt.Calls[i]} } else { option.None }
+	if i >= 0 { option.Some[expr.CallTo]{wt.Calls[i]} } else { option.None }
 }
 
 // calleeName is the name a call writes for its callee: f in f(…), pkg.f(…)
@@ -2127,7 +2402,7 @@ func funcParam(w mut walker, ws store.Store, wk expr.Pkg, wt expr.Typer, f expr.
 	if i >= ops.Len()-3 || store.KindOfType(ws, ops[i]) != store.KSig {
 		return option.None
 	}
-	option.Some[dense.ID[store.TKey]]{Value: ops[i]}
+	option.Some[dense.ID[store.TKey]]{ops[i]}
 }
 
 // call evaluates a call; it reports whether x is no produced value (a
@@ -2164,7 +2439,7 @@ func call(w mut walker, ws store.Store, wk expr.Pkg, wt expr.Typer, x dense.ID[s
 			}
 		}
 		let canFail = match typeOf(w, ws, wk, wt, fun) {
-		case option.Some{Value: ft}:
+		case option.Some{ft}:
 			sigFails(ws, ft)
 		case option.None:
 			false
@@ -2327,12 +2602,12 @@ func converted(w mut walker, ws store.Store, wk expr.Pkg, wt expr.Typer, a dense
 		return option.None
 	}
 	let pt = ops[i]
-	if !opType(*w, ws, pt) || !tracked(w, ws, wk, wt, option.Some[dense.ID[store.TKey]]{Value: pt}) {
+	if !opType(*w, ws, pt) || !tracked(w, ws, wk, wt, option.Some[dense.ID[store.TKey]]{pt}) {
 		return option.None
 	}
 	match typeOf(w, ws, wk, wt, un(w, ws, wk, wt, a)) {
 	case option.Some[dense.ID[store.TKey]] as t:
-		if tracked(w, ws, wk, wt, option.Some[dense.ID[store.TKey]]{Value: t.Value}) && !opType(*w, ws, t.Value) { option.Some[dense.ID[store.TKey]]{Value: pt} } else { option.None }
+		if tracked(w, ws, wk, wt, option.Some[dense.ID[store.TKey]]{t.Value}) && !opType(*w, ws, t.Value) { option.Some[dense.ID[store.TKey]]{pt} } else { option.None }
 	case option.None:
 		option.None
 	}
@@ -3371,10 +3646,10 @@ func stmtValue(w mut walker, ws store.Store, wk expr.Pkg, wt expr.Typer, s dense
 	let tr = wk.Parsed[w.file].Tree
 	let kind = syntax.KindOf(tr, s)
 	if kind == syntax.KExprStmt {
-		return option.Some[dense.ID[syntax.Node]]{Value: syntax.ExprStmtOf(tr, s).X}
+		return option.Some[dense.ID[syntax.Node]]{syntax.ExprStmtOf(tr, s).X}
 	}
 	if kind == syntax.KIfStmt || kind == syntax.KSwitchStmt || kind == syntax.KTypeSwitchStmt {
-		return option.Some[dense.ID[syntax.Node]]{Value: s}
+		return option.Some[dense.ID[syntax.Node]]{s}
 	}
 	option.None
 }

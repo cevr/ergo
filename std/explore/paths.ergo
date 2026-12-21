@@ -107,12 +107,12 @@ func satMul(a int, b int) int {
 
 func validatePathBounds(scope PathScope, bounds PathBounds) option.Option[string] {
 	if bounds.MaxStates < 0 || bounds.MaxEdges < 0 || bounds.MaxPaths < 0 || bounds.MaxSteps < 0 || bounds.MaxWork < 0 || bounds.MaxBytes < 0 {
-		return option.Some[string]{Value: "path bounds must be non-negative"}
+		return option.Some[string]{"path bounds must be non-negative"}
 	}
 	match scope {
 	case ToDepth as d:
 		if d.Depth < 0 {
-			return option.Some[string]{Value: "ToDepth depth must be non-negative"}
+			return option.Some[string]{"ToDepth depth must be non-negative"}
 		}
 	case All:
 	}
@@ -176,7 +176,7 @@ func buildPathGraph[S wire, E wire, O](g ConcreteGraph[S, E, O], maxDepth int, b
 	for e in 0..g.Signals.Len() {
 		let ck = CanonicalKeyOf(g.Signals[e]) catch {
 		case Keyless as k:
-			return (PathGraph[O]{Roots: roots, Signals: sigIndex, OutStart: outStart, Edges: edges, parentState: parentState, parentEdge: parentEdge, rootStart: rootStart, depthOf: depthOf}, st, PathUnkeyable{Reason: k.Reason})
+			return (PathGraph[O]{Roots: roots, Signals: sigIndex, OutStart: outStart, Edges: edges, parentState: parentState, parentEdge: parentEdge, rootStart: rootStart, depthOf: depthOf}, st, PathUnkeyable{k.Reason})
 		}
 		st.Work = satAdd(st.Work, satAdd(1, ck.Words))
 		if st.Work > bounds.MaxWork {
@@ -206,7 +206,7 @@ func buildPathGraph[S wire, E wire, O](g ConcreteGraph[S, E, O], maxDepth int, b
 		let s = g.Starts[i]
 		let ck = CanonicalKeyOf(s) catch {
 		case Keyless as k:
-			return (PathGraph[O]{Roots: roots, Signals: sigIndex, OutStart: outStart, Edges: edges, parentState: parentState, parentEdge: parentEdge, rootStart: rootStart, depthOf: depthOf}, st, PathUnkeyable{Reason: k.Reason})
+			return (PathGraph[O]{Roots: roots, Signals: sigIndex, OutStart: outStart, Edges: edges, parentState: parentState, parentEdge: parentEdge, rootStart: rootStart, depthOf: depthOf}, st, PathUnkeyable{k.Reason})
 		}
 		st.Work = satAdd(st.Work, satAdd(1, ck.Words))
 		if st.Work > bounds.MaxWork {
@@ -276,7 +276,7 @@ func buildPathGraph[S wire, E wire, O](g ConcreteGraph[S, E, O], maxDepth int, b
 					let t = cont.Next
 					let ck = CanonicalKeyOf(t) catch {
 					case Keyless as k:
-						return (PathGraph[O]{Roots: roots, Signals: sigIndex, OutStart: outStart, Edges: edges, parentState: parentState, parentEdge: parentEdge, rootStart: rootStart, depthOf: depthOf}, st, PathUnkeyable{Reason: k.Reason})
+						return (PathGraph[O]{Roots: roots, Signals: sigIndex, OutStart: outStart, Edges: edges, parentState: parentState, parentEdge: parentEdge, rootStart: rootStart, depthOf: depthOf}, st, PathUnkeyable{k.Reason})
 					}
 					st.Work = satAdd(st.Work, ck.Words)
 					if st.Work > bounds.MaxWork {
@@ -300,7 +300,7 @@ func buildPathGraph[S wire, E wire, O](g ConcreteGraph[S, E, O], maxDepth int, b
 						return (PathGraph[O]{Roots: roots, Signals: sigIndex, OutStart: outStart, Edges: edges, parentState: parentState, parentEdge: parentEdge, rootStart: rootStart, depthOf: depthOf}, st, PathOverEdges)
 					}
 					let edgeID = edges.Len()
-					edges = edges.Append(ConcreteEdge[O]{Source: srcID, Signal: eIdx, EventID: evID, Target: ToState{State: dstID}, Obs: cont.Obs})
+					edges = edges.Append(ConcreteEdge[O]{Source: srcID, Signal: eIdx, EventID: evID, Target: ToState{dstID}, Obs: cont.Obs})
 					st.Edges = st.Edges + 1
 					if fresh {
 						parentState = parentState.Append(int32(srcID))
@@ -477,7 +477,7 @@ func PlanPaths[S wire, E wire, O](g ConcreteGraph[S, E, O], scope PathScope, bou
 	}
 	match validatePathBounds(scope, bounds) {
 	case option.Some as err:
-		return stoppedPlan[O](BadBounds{Reason: err.Value}, scope, emptySt, emptyPathGraph[O]())
+		return stoppedPlan[O](BadBounds{err.Value}, scope, emptySt, emptyPathGraph[O]())
 	case option.None:
 	}
 
@@ -611,7 +611,7 @@ func OpenPaths[O](plan PathPlan[O]) option.Option[PathCursor] {
 	if !plan.admitted {
 		return option.None
 	}
-	option.Some[PathCursor]{Value: PathCursor{
+	option.Some[PathCursor]{PathCursor{
 		admitted:    true,
 		done:        false,
 		targetLen:   0,
@@ -651,7 +651,7 @@ func NextPath[O](plan PathPlan[O], c mut PathCursor) option.Option[PathCase] {
 		if c.curStart < plan.Graph.Roots.Len() {
 			let start = c.curStart
 			c.curStart = c.curStart + 1
-			return option.Some[PathCase]{Value: PathCase{Start: start, Edges: []int{}, Signals: []int{}}}
+			return option.Some[PathCase]{PathCase{Start: start, Edges: []int{}, Signals: []int{}}}
 		}
 		c.targetLen = 1
 		c.curStart = 0
@@ -691,7 +691,7 @@ func NextPath[O](plan PathPlan[O], c mut PathCursor) option.Option[PathCase] {
 				let rem = c.targetLen - depth
 				let edge = plan.Graph.Edges[eIdx]
 				if rem == 1 {
-					return option.Some[PathCase]{Value: materializePathCase(plan, c.curStart, c.spineEdges, eIdx)}
+					return option.Some[PathCase]{materializePathCase(plan, c.curStart, c.spineEdges, eIdx)}
 				}
 				match edge.Target {
 				case Ended:
@@ -820,7 +820,7 @@ func pwJoinGraph(bias int) ConcreteGraph[pwState, pwEvent, int] {
 		pwJoin,
 		pwLoop,
 		pwRead,
-		pwDone{Code: bias + 1},
+		pwDone{bias + 1},
 		pwLeft,
 	}
 	ConcreteGraph[pwState, pwEvent, int]{
@@ -837,32 +837,32 @@ func pwJoinGraph(bias int) ConcreteGraph[pwState, pwEvent, int] {
 				case pwLoop:
 					Continue[pwState, int]{Next: s, Obs: 4}
 				case _:
-					Disabled[int]{Obs: 0}
+					Disabled[int]{0}
 				}
 			case 1:
 				match e {
 				case pwJoin:
 					Continue[pwState, int]{Next: pwState{Tag: uint8(3), Val: s.Val}, Obs: 3}
 				case pwDone as d:
-					Terminal[int]{Obs: d.Code}
+					Terminal[int]{d.Code}
 				case _:
-					Disabled[int]{Obs: 0}
+					Disabled[int]{0}
 				}
 			case 2:
 				match e {
 				case pwJoin:
 					Continue[pwState, int]{Next: pwState{Tag: uint8(3), Val: s.Val}, Obs: 3}
 				case _:
-					Disabled[int]{Obs: 0}
+					Disabled[int]{0}
 				}
 			case _:
 				match e {
 				case pwRead:
 					Continue[pwState, int]{Next: s, Obs: 5}
 				case pwDone as d:
-					Terminal[int]{Obs: d.Code + 10}
+					Terminal[int]{d.Code + 10}
 				case _:
-					Disabled[int]{Obs: 0}
+					Disabled[int]{0}
 				}
 			}
 		},
@@ -872,15 +872,15 @@ func pwJoinGraph(bias int) ConcreteGraph[pwState, pwEvent, int] {
 func pwGrowingGraph(base int) ConcreteGraph[pwState, pwEvent, int] {
 	ConcreteGraph[pwState, pwEvent, int]{
 		Starts:  []pwState{pwState{Tag: uint8(0), Val: base}},
-		Signals: []pwEvent{pwLeft, pwDone{Code: base}},
+		Signals: []pwEvent{pwLeft, pwDone{base}},
 		Step:    func(s pwState, e pwEvent) EdgeOutcome[pwState, int] {
 			match e {
 			case pwLeft:
 				Continue[pwState, int]{Next: pwState{Tag: uint8(0), Val: s.Val + 1}, Obs: s.Val + 1}
 			case pwDone as d:
-				Terminal[int]{Obs: d.Code + s.Val}
+				Terminal[int]{d.Code + s.Val}
 			case _:
-				Disabled[int]{Obs: 0}
+				Disabled[int]{0}
 			}
 		},
 	}
@@ -892,7 +892,7 @@ func pwAcyclicGraph(base int) ConcreteGraph[pwState, pwEvent, int] {
 			pwState{Tag: uint8(0), Val: base},
 			pwState{Tag: uint8(0), Val: base},
 		},
-		Signals: []pwEvent{pwLeft, pwRight, pwDone{Code: 9}},
+		Signals: []pwEvent{pwLeft, pwRight, pwDone{9}},
 		Step:    func(s pwState, e pwEvent) EdgeOutcome[pwState, int] {
 			if s.Tag == uint8(0) {
 				match e {
@@ -901,17 +901,17 @@ func pwAcyclicGraph(base int) ConcreteGraph[pwState, pwEvent, int] {
 				case pwRight:
 					Continue[pwState, int]{Next: pwState{Tag: uint8(2), Val: s.Val}, Obs: 2}
 				case _:
-					Disabled[int]{Obs: 0}
+					Disabled[int]{0}
 				}
 			} else if s.Tag == uint8(1) {
 				match e {
 				case pwDone as d:
-					Terminal[int]{Obs: d.Code}
+					Terminal[int]{d.Code}
 				case _:
-					Disabled[int]{Obs: 0}
+					Disabled[int]{0}
 				}
 			} else {
-				Disabled[int]{Obs: 0}
+				Disabled[int]{0}
 			}
 		},
 	}
@@ -931,7 +931,7 @@ law WalksAgreeWithReference() {
 		let jg = pwJoinGraph(bias)
 
 		for d in 0..4 {
-			let plan = PlanPaths(jg, ToDepth{Depth: d}, big)
+			let plan = PlanPaths(jg, ToDepth{d}, big)
 			let okComplete = match plan.Stop {
 			case PathComplete:
 				true
@@ -965,13 +965,13 @@ law WalksAgreeWithReference() {
 					MaxWork:   plan.Stats.Work,
 					MaxBytes:  plan.Stats.Bytes,
 				}
-				let atCap = PlanPaths(jg, ToDepth{Depth: d}, exact)
+				let atCap = PlanPaths(jg, ToDepth{d}, exact)
 				match atCap.Stop {
 				case PathComplete:
 				case _:
 					return false
 				}
-				let overPaths = PlanPaths(jg, ToDepth{Depth: d}, PathBounds{
+				let overPaths = PlanPaths(jg, ToDepth{d}, PathBounds{
 					MaxStates: exact.MaxStates,
 					MaxEdges:  exact.MaxEdges,
 					MaxPaths:  exact.MaxPaths - 1,
@@ -989,7 +989,7 @@ law WalksAgreeWithReference() {
 				case option.Some:
 					return false
 				}
-				let overSteps = PlanPaths(jg, ToDepth{Depth: d}, PathBounds{
+				let overSteps = PlanPaths(jg, ToDepth{d}, PathBounds{
 					MaxStates: exact.MaxStates,
 					MaxEdges:  exact.MaxEdges,
 					MaxPaths:  exact.MaxPaths,
@@ -1023,7 +1023,7 @@ law WalksAgreeWithReference() {
 		}
 
 		let gg = pwGrowingGraph(growBase)
-		let growPlan = PlanPaths(gg, ToDepth{Depth: gDepth}, big)
+		let growPlan = PlanPaths(gg, ToDepth{gDepth}, big)
 		match growPlan.Stop {
 		case PathComplete:
 		case _:
@@ -1080,7 +1080,7 @@ law WalksAgreeWithReference() {
 			Signals: ag.Signals,
 			Step:    ag.Step,
 		}
-		let nsPlan = PlanPaths(noStarts, ToDepth{Depth: 1}, big)
+		let nsPlan = PlanPaths(noStarts, ToDepth{1}, big)
 		match nsPlan.Stop {
 		case EmptyStarts:
 		case _:
@@ -1092,7 +1092,7 @@ law WalksAgreeWithReference() {
 			return false
 		}
 
-		let negDepth = PlanPaths(ag, ToDepth{Depth: -1}, big)
+		let negDepth = PlanPaths(ag, ToDepth{-1}, big)
 		match negDepth.Stop {
 		case BadBounds:
 		case _:
@@ -1127,7 +1127,7 @@ type joinSess {
 } implements PathSession[joinCmd, Observed[joinState, int, core.Never], joinDriveErr]
 
 func Read(s joinSess) Observed[joinState, int, core.Never] fails joinDriveErr {
-	InitialRead[joinState]{State: s.state.Get()}
+	InitialRead[joinState]{s.state.Get()}
 }
 
 func Apply(s joinSess, cmd joinCmd) Observed[joinState, int, core.Never] fails joinDriveErr {
@@ -1143,9 +1143,9 @@ func Apply(s joinSess, cmd joinCmd) Observed[joinState, int, core.Never] fails j
 		(joinState{Layer: cur.Layer + 1, Slot: 0}, 40 + cur.Layer)
 	}
 	s.state.Set(next)
-	StepResult[joinState, int, core.Never]{Step: StepObs[joinState, int, core.Never]{
+	StepResult[joinState, int, core.Never]{StepObs[joinState, int, core.Never]{
 		Kind:     DisEmit,
-		State:    option.Some[joinState]{Value: next},
+		State:    option.Some[joinState]{next},
 		Outputs:  []int{out},
 		Error:    option.None,
 		Terminal: false,
@@ -1158,10 +1158,10 @@ func Close(s joinSess) {
 
 func joinFamilyModel(branches int, tailCalls sync.Ref[int], totalCalls sync.Ref[int]) PathModel[joinState, joinCmd, joinState, int, core.Never] {
 	let signals = []joinCmd{
-		JoinBranch{Idx: 0},
-		JoinBranch{Idx: 1},
-		JoinBranch{Idx: 2},
-		JoinBranch{Idx: 3},
+		JoinBranch{0},
+		JoinBranch{1},
+		JoinBranch{2},
+		JoinBranch{3},
 		JoinMerge,
 		JoinTailA,
 		JoinTailB,
@@ -1182,13 +1182,13 @@ func joinFamilyModel(branches int, tailCalls sync.Ref[int], totalCalls sync.Ref[
 							let next = joinState{Layer: 1, Slot: b.Idx}
 							Continue[joinState, StepObs[joinState, int, core.Never]]{
 								Next: next,
-								Obs:  StepObs[joinState, int, core.Never]{Kind: DisEmit, State: option.Some[joinState]{Value: next}, Outputs: []int{10 + b.Idx}, Error: option.None, Terminal: false},
+								Obs:  StepObs[joinState, int, core.Never]{Kind: DisEmit, State: option.Some[joinState]{next}, Outputs: []int{10 + b.Idx}, Error: option.None, Terminal: false},
 							}
 						} else {
-							Disabled[StepObs[joinState, int, core.Never]]{Obs: StepObs[joinState, int, core.Never]{Kind: DisIgnore, State: option.None, Outputs: []int{}, Error: option.None, Terminal: false}}
+							Disabled[StepObs[joinState, int, core.Never]]{StepObs[joinState, int, core.Never]{Kind: DisIgnore, State: option.None, Outputs: []int{}, Error: option.None, Terminal: false}}
 						}
 					case _:
-						Disabled[StepObs[joinState, int, core.Never]]{Obs: StepObs[joinState, int, core.Never]{Kind: DisIgnore, State: option.None, Outputs: []int{}, Error: option.None, Terminal: false}}
+						Disabled[StepObs[joinState, int, core.Never]]{StepObs[joinState, int, core.Never]{Kind: DisIgnore, State: option.None, Outputs: []int{}, Error: option.None, Terminal: false}}
 					}
 				} else if s.Layer == 1 {
 					match cmd {
@@ -1196,10 +1196,10 @@ func joinFamilyModel(branches int, tailCalls sync.Ref[int], totalCalls sync.Ref[
 						let next = joinState{Layer: 2, Slot: 0}
 						Continue[joinState, StepObs[joinState, int, core.Never]]{
 							Next: next,
-							Obs:  StepObs[joinState, int, core.Never]{Kind: DisEmit, State: option.Some[joinState]{Value: next}, Outputs: []int{20}, Error: option.None, Terminal: false},
+							Obs:  StepObs[joinState, int, core.Never]{Kind: DisEmit, State: option.Some[joinState]{next}, Outputs: []int{20}, Error: option.None, Terminal: false},
 						}
 					case _:
-						Disabled[StepObs[joinState, int, core.Never]]{Obs: StepObs[joinState, int, core.Never]{Kind: DisIgnore, State: option.None, Outputs: []int{}, Error: option.None, Terminal: false}}
+						Disabled[StepObs[joinState, int, core.Never]]{StepObs[joinState, int, core.Never]{Kind: DisIgnore, State: option.None, Outputs: []int{}, Error: option.None, Terminal: false}}
 					}
 				} else if s.Layer < 5 {
 					match cmd {
@@ -1207,19 +1207,19 @@ func joinFamilyModel(branches int, tailCalls sync.Ref[int], totalCalls sync.Ref[
 						let next = joinState{Layer: s.Layer + 1, Slot: 0}
 						Continue[joinState, StepObs[joinState, int, core.Never]]{
 							Next: next,
-							Obs:  StepObs[joinState, int, core.Never]{Kind: DisEmit, State: option.Some[joinState]{Value: next}, Outputs: []int{30 + s.Layer}, Error: option.None, Terminal: false},
+							Obs:  StepObs[joinState, int, core.Never]{Kind: DisEmit, State: option.Some[joinState]{next}, Outputs: []int{30 + s.Layer}, Error: option.None, Terminal: false},
 						}
 					case JoinTailB:
 						let next = joinState{Layer: s.Layer + 1, Slot: 0}
 						Continue[joinState, StepObs[joinState, int, core.Never]]{
 							Next: next,
-							Obs:  StepObs[joinState, int, core.Never]{Kind: DisEmit, State: option.Some[joinState]{Value: next}, Outputs: []int{40 + s.Layer}, Error: option.None, Terminal: false},
+							Obs:  StepObs[joinState, int, core.Never]{Kind: DisEmit, State: option.Some[joinState]{next}, Outputs: []int{40 + s.Layer}, Error: option.None, Terminal: false},
 						}
 					case _:
-						Disabled[StepObs[joinState, int, core.Never]]{Obs: StepObs[joinState, int, core.Never]{Kind: DisIgnore, State: option.None, Outputs: []int{}, Error: option.None, Terminal: false}}
+						Disabled[StepObs[joinState, int, core.Never]]{StepObs[joinState, int, core.Never]{Kind: DisIgnore, State: option.None, Outputs: []int{}, Error: option.None, Terminal: false}}
 					}
 				} else {
-					Disabled[StepObs[joinState, int, core.Never]]{Obs: StepObs[joinState, int, core.Never]{Kind: DisIgnore, State: option.None, Outputs: []int{}, Error: option.None, Terminal: false}}
+					Disabled[StepObs[joinState, int, core.Never]]{StepObs[joinState, int, core.Never]{Kind: DisIgnore, State: option.None, Outputs: []int{}, Error: option.None, Terminal: false}}
 				}
 			},
 		},
@@ -1245,7 +1245,7 @@ law PlanningReuseDoesNotRestepJoins() {
 		let opens = sync.NewRef(0)
 		let closes = sync.NewRef(0)
 		let model = joinFamilyModel(k, tailCalls, totalCalls)
-		let plan = PlanPaths(model.Graph, ToDepth{Depth: 5}, bounds)
+		let plan = PlanPaths(model.Graph, ToDepth{5}, bounds)
 		match plan.Stop {
 		case PathComplete:
 		case _:

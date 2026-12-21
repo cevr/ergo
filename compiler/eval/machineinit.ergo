@@ -45,7 +45,7 @@ func machineinitRegister(prog mut Program, ctx mut CompileUnitCtx) {
 			case option.None:
 			}
 			let spec = match dense.Unpack(td.Spec) {
-			case option.Some{Value: s}:
+			case option.Some{s}:
 				s
 			case option.None:
 				continue
@@ -55,7 +55,7 @@ func machineinitRegister(prog mut Program, ctx mut CompileUnitCtx) {
 			}
 			let mt = syntax.MachineTypeOf(p.Tree, spec)
 			let v = match machineClause(p, mt.Members, "initial") {
-			case option.Some{Value: c}:
+			case option.Some{c}:
 				c
 			case option.None:
 				continue
@@ -121,13 +121,13 @@ func machineinitCompile(prog mut Program, ctx mut CompileUnitCtx) {
 		let p = ctx.K.Parsed[int(fm.File)]
 		let dc = syntax.NodeAt(p.Tree, int(fm.Node))
 		let spec = match dense.Unpack(syntax.TypeDeclOf(p.Tree, dc).Spec) {
-		case option.Some{Value: s}:
+		case option.Some{s}:
 			s
 		case option.None:
 			continue
 		}
 		let v = match machineClause(p, syntax.MachineTypeOf(p.Tree, spec).Members, "initial") {
-		case option.Some{Value: c}:
+		case option.Some{c}:
 			c
 		case option.None:
 			continue
@@ -165,7 +165,7 @@ func machineinitGlobalOf(prog Program, pkg uint32, md machineDecl) int {
 		}
 		let td = syntax.TypeDeclOf(p.Tree, dc)
 		match dense.Unpack(td.Spec) {
-		case option.Some{Value: s}:
+		case option.Some{s}:
 			if s == md.Spec {
 				return machineinitGlobal(prog, pkg, syntax.NameText(p, td.Name))
 			}

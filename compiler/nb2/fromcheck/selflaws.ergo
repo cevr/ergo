@@ -77,7 +77,7 @@ func selfOpCall(pb mut Pb, fb mut Fb, n dense.ID[syntax.Node], ce syntax.CallExp
 	if dense.Unpack(cf.Body) == option.None && (pkgPath == "core" || pkgPath == "prelude") {
 		let extName = syntax.NameText(cd.K.Parsed[cf.File], cf.Name)
 		if isSeqExtern(pkgPath, extName) {
-			return option.Some{Value: try seqExtern(pb, fb, pkgPath, extName, args, rt)}
+			return option.Some{try seqExtern(pb, fb, pkgPath, extName, args, rt)}
 		}
 	}
 	args = args.Concat(try barelawsHarnessCaps(pb, fb, op.Pkg, cd.S, ops[np+2], targs, name))
@@ -85,7 +85,7 @@ func selfOpCall(pb mut Pb, fb mut Fb, n dense.ID[syntax.Node], ce syntax.CallExp
 	let r = try funcRef(pb, op.Pkg, op.Fn, targs)
 	let d = newLocal(fb, rt)
 	try fallibleCall(pb, fb, n, mir.Ins{..ins(mir.OCall, d, r, -1, -1), Xs: args}, failset, mark)
-	option.Some{Value: d}
+	option.Some{d}
 }
 
 // OpTargs are the type arguments a member law binds provider operation fn
@@ -165,7 +165,7 @@ func paramMemberCall(pb mut Pb, fb mut Fb, n dense.ID[syntax.Node], ce syntax.Ca
 	let r = try callRef(pb, at, fi, fArgs)
 	let d = newLocal(fb, rt)
 	try fallibleCall(pb, fb, n, mir.Ins{..ins(mir.OCall, d, r, -1, -1), Xs: args}, failset, mark)
-	option.Some{Value: d}
+	option.Some{d}
 }
 
 // memberFunc is the function name of the package that declares the mir

@@ -67,11 +67,11 @@ func within(o option.Option[duration], upto duration) option.Option[duration] {
 func due(b Both, upto duration) Due {
 	match (within(forge.Deadline(b.Forge), upto), within(light.Deadline(b.Light), upto)) {
 	case (option.Some[duration] as v, option.Some[duration] as l):
-		if v.Value <= l.Value { ForgeDue{At: v.Value} } else { LightDue{At: l.Value} }
+		if v.Value <= l.Value { ForgeDue{v.Value} } else { LightDue{l.Value} }
 	case (option.Some[duration] as v, option.None):
-		ForgeDue{At: v.Value}
+		ForgeDue{v.Value}
 	case (option.None, option.Some[duration] as l):
-		LightDue{At: l.Value}
+		LightDue{l.Value}
 	case (option.None, option.None):
 		NoneDue
 	}
@@ -86,11 +86,11 @@ func CatchUp(b Both, upto duration) (Both, []Line) {
 	for {
 		match due(now, upto) {
 		case ForgeDue as v:
-			let next, lines = toForge(now, forge.Tick{At: v.At})
+			let next, lines = toForge(now, forge.Tick{v.At})
 			now = next
 			log = slices.Concat(log, lines)
 		case LightDue as l:
-			let next, lines = toLight(now, light.Tick{At: l.At})
+			let next, lines = toLight(now, light.Tick{l.At})
 			now = next
 			log = slices.Concat(log, lines)
 		case NoneDue:
@@ -108,7 +108,7 @@ func CatchUp(b Both, upto duration) (Both, []Line) {
 // the time is upto. Each machine starts in a phase that has a deadline.
 law CatchUpLeavesNothingDue(credit int, since int, upto int) {
 	let start = Clamp(since, 60000)
-	let b = Both{..Fresh([]forge.Slot{}), Forge: forge.Heating{Slots: []forge.Slot{}, Credit: credit, Until: start + forge.Wait}, Light: light.Red{Since: start}, Now: start}
+	let b = Both{..Fresh([]forge.Slot{}), Forge: forge.Heating{Slots: []forge.Slot{}, Credit: credit, Until: start + forge.Wait}, Light: light.Red{start}, Now: start}
 	let end = start + Clamp(upto, 600000)
 	let after, lines = CatchUp(b, end)
 	match due(after, end) {
@@ -236,17 +236,17 @@ func Deliver(b Both, it Item) (Both, []Line) needs forge.Assayer {
 	case Key as k:
 		toForge(b, forge.Select{At: k.At, Slot: k.Slot})
 	case CancelKey as c:
-		toForge(b, forge.Cancel{At: c.At})
+		toForge(b, forge.Cancel{c.At})
 	case DouseKey as s:
-		toForge(b, forge.Douse{At: s.At})
+		toForge(b, forge.Douse{s.At})
 	case KindleKey as r:
-		toForge(b, forge.Kindle{At: r.At})
+		toForge(b, forge.Kindle{r.At})
 	case Press as p:
-		toLight(b, light.Button{At: p.At})
+		toLight(b, light.Button{p.At})
 	case Break as f:
-		toLight(b, light.Fault{At: f.At})
+		toLight(b, light.Fault{f.At})
 	case Fix as f:
-		toLight(b, light.Repair{At: f.At})
+		toLight(b, light.Repair{f.At})
 	case End as e:
 		(Both{..b, Now: e.At}, []Line{})
 	}

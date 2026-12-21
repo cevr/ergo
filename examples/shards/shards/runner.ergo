@@ -18,7 +18,7 @@ law RunnerWaitsForAll(shareSizes []int, order int) {
 	let answers = answersOf(shareSizes, order)
 	let mut s = running(sharesOf(shareSizes))
 	for i, a in answers {
-		match runStep(s, Answered{A: a}) {
+		match runStep(s, Answered{a}) {
 		case machines.Stay[Run] as x:
 			s = x.Next
 		case machines.Done[Outcome]:
@@ -97,9 +97,9 @@ func runStep(s Run, e RunSignal) machines.Decision[Run, Outcome] {
 func runWork(s Run) option.Option[machines.Work[RunSignal, Targets | time.Scheduler]] {
 	match s {
 	case Running as r:
-		option.Some{machines.Work{Start: func(send entry func(e RunSignal)) needs Targets | time.Scheduler {
+		option.Some{machines.Work{func(send entry func(e RunSignal)) needs Targets | time.Scheduler {
 			for i in 0..r.Shares.Len() {
-				actor.Child(send, machines.Start(Writer, (i, r.Shares[i])), 1, func(a Answer) RunSignal { Answered{A: a} })
+				actor.Child(send, machines.Start(Writer, (i, r.Shares[i])), 1, func(a Answer) RunSignal { Answered{a} })
 			}
 		}}}
 	}
@@ -181,7 +181,7 @@ func OutcomeOf(answers []Answer) Outcome {
 		}
 	}
 	if why == "" {
-		AllTaken{Refs: refs}
+		AllTaken{refs}
 	} else {
 		SomeLost{Refs: refs, Why: why}
 	}

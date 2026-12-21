@@ -162,7 +162,7 @@ func burstOne(f Field, x float64, y float64, angle float64, anchor float64) Fiel
 	let speed, s6 = seed.Between(s5, speedMin, speedMax)
 	let scale, s7 = seed.Between(s6, burstScaleMin, burstScaleMax)
 	let hue = mod(anchor+offset+hueMax, hueMax)
-	let p = Particle{ID: 0, Trail: []Point{Point{X: x + jx, Y: y + jy}}, BaseHue: hue, HueDrift: drift, AgeMs: 0.0, LifespanMs: life, Speed: speed, BornAt: 0.0, InitialAngle: option.Some[float64]{Value: angle}, InitialSpeedScale: scale}
+	let p = Particle{ID: 0, Trail: []Point{Point{X: x + jx, Y: y + jy}}, BaseHue: hue, HueDrift: drift, AgeMs: 0.0, LifespanMs: life, Speed: speed, BornAt: 0.0, InitialAngle: option.Some[float64]{angle}, InitialSpeedScale: scale}
 	add(Field{..f, Seed: s7}, p)
 }
 
@@ -207,7 +207,7 @@ law ABurstFansOut(n uint64, acts []int, x int, y int) {
 func near(a float64, b float64) bool { a-b < 0.000001 && b-a < 0.000001 }
 
 // PointAt is f with the pointer at (x, y).
-func PointAt(f Field, x float64, y float64) Field { Field{..f, Pointer: option.Some[Point]{Value: Point{X: x, Y: y}}} }
+func PointAt(f Field, x float64, y float64) Field { Field{..f, Pointer: option.Some[Point]{Point{X: x, Y: y}}} }
 
 // Reset is f with no particles and no pointer; the numbering, the time
 // and the stream go on.
@@ -296,7 +296,7 @@ func step(p Particle, seconds float64, f Field, elapsed float64) option.Option[P
 	}
 	let trail = p.Trail.Append(next)
 	let kept = if trail.Len() > trailLength { trail[trail.Len()-trailLength:] } else { trail }
-	option.Some[Particle]{Value: Particle{..p, Trail: kept, AgeMs: age}}
+	option.Some[Particle]{Particle{..p, Trail: kept, AgeMs: age}}
 }
 
 // Advance is f after a frame of ms milliseconds (at most 50 count): its

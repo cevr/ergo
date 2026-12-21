@@ -103,7 +103,7 @@ func cutEscape(b string, end bool) int {
 type Decoder { pending string }
 
 // NewDecoder is a Decoder that holds nothing.
-func NewDecoder() Decoder { Decoder{pending: ""} }
+func NewDecoder() Decoder { Decoder{""} }
 
 // Feed is the keys of chunk, after what d held. An ESC that ends the
 // chunk is the Escape key, as Cut has it; the start of any other
@@ -161,7 +161,7 @@ func Decode(token string) Key {
 		return byteKey(c, token)
 	}
 	if c != 0x1b {
-		return if c < 0x20 { Other{Bytes: token} } else { Char{Text: token} }
+		return if c < 0x20 { Other{token} } else { Char{token} }
 	}
 	let d = token[1]
 	if d == '[' {
@@ -216,9 +216,9 @@ func byteKey(c byte, token string) Key {
 	} else if c < 0x1b {
 		Chord{Mods: ctrl(), Name: letters[int(c)-1 : int(c)]}
 	} else if c < 0x20 {
-		Other{Bytes: token}
+		Other{token}
 	} else {
-		Char{Text: token}
+		Char{token}
 	}
 }
 
@@ -236,16 +236,16 @@ func ss3Key(token string) Key {
 // csiKey is the key of a CSI sequence or a paste.
 func csiKey(token string) Key {
 	if token.Len() < 3 {
-		return Other{Bytes: token}
+		return Other{token}
 	}
 	if strings.HasPrefix(token, pasteStart) {
 		let body = token[pasteStart.Len():]
 		let text = if strings.HasSuffix(body, pasteEnd) { body[0 : body.Len()-pasteEnd.Len()] } else { body }
-		return Paste{Text: text}
+		return Paste{text}
 	}
 	let last = token[token.Len()-1]
 	if last < 0x40 || last > 0x7e {
-		return Other{Bytes: token}
+		return Other{token}
 	}
 	let params = token[2 : token.Len()-1]
 	if params.Len() > 0 && params[0] == '<' {
@@ -253,7 +253,7 @@ func csiKey(token string) Key {
 	}
 	let ps = numbers(params)
 	if ps.Len() == 0 {
-		return Other{Bytes: token}
+		return Other{token}
 	}
 	let mods = keyMods(if ps.Len() > 1 { ps[1] } else { 1 })
 	if last == '~' {
@@ -302,7 +302,7 @@ func numbers(params string) []int {
 // parameter, which must be 1 for these.
 func named(final byte, first int, mods Mods, token string) Key {
 	let base = if first != 1 {
-		Other{Bytes: token}
+		Other{token}
 	} else if final == 'A' {
 		Up
 	} else if final == 'B' {
@@ -316,9 +316,9 @@ func named(final byte, first int, mods Mods, token string) Key {
 	} else if final == 'F' {
 		End
 	} else if final >= 'P' && final <= 'S' {
-		F{N: int(final-'P') + 1}
+		F{int(final-'P') + 1}
 	} else {
-		Other{Bytes: token}
+		Other{token}
 	}
 	withMods(base, mods, token)
 }
@@ -338,13 +338,13 @@ func tildeKey(n int, mods Mods, token string) Key {
 	} else if n == 6 {
 		PageDown
 	} else if n >= 11 && n <= 15 {
-		F{N: n - 10}
+		F{n - 10}
 	} else if n >= 17 && n <= 21 {
-		F{N: n - 11}
+		F{n - 11}
 	} else if n == 23 || n == 24 {
-		F{N: n - 12}
+		F{n - 12}
 	} else {
-		Other{Bytes: token}
+		Other{token}
 	}
 	withMods(base, mods, token)
 }
@@ -402,13 +402,13 @@ func kittyKey(code int, mods Mods, token string) Key {
 	} else if code == 57357 {
 		End
 	} else if code >= 57364 && code <= 57398 {
-		F{N: code - 57363}
+		F{code - 57363}
 	} else if code >= 57348 && code <= 57399 {
-		Other{Bytes: token}
+		Other{token}
 	} else if code >= 0x20 && code < 0x110000 && !(code >= 0xd800 && code < 0xe000) && code != 0x7f {
-		Char{Text: utf8.RuneText(rune(code))}
+		Char{utf8.RuneText(rune(code))}
 	} else {
-		Other{Bytes: token}
+		Other{token}
 	}
 	withMods(base, mods, token)
 }
@@ -419,13 +419,13 @@ func kittyKey(code int, mods Mods, token string) Key {
 func mouseKey(params string, final byte, token string) Key {
 	let ps = numbers(params)
 	if ps.Len() != 3 || final != 'M' {
-		return Other{Bytes: token}
+		return Other{token}
 	}
 	let b = ps[0] - (ps[0] & 28)
 	if b == 64 || b == 65 {
 		return Wheel{Up: b == 64, Col: ps[1], Row: ps[2]}
 	}
-	Other{Bytes: token}
+	Other{token}
 }
 
 // withMods is base with mods held: base itself with none, else the Chord
@@ -438,7 +438,7 @@ func withMods(base Key, mods Mods, token string) Key {
 	case option.Some[string] as n:
 		Chord{Mods: mods, Name: n.Value}
 	case option.None:
-		Other{Bytes: token}
+		Other{token}
 	}
 }
 
@@ -453,7 +453,7 @@ func withAlt(k Key, token string) Key {
 		case option.Some[string] as n:
 			Chord{Mods: Mods{Shift: false, Ctrl: false, Alt: true, Meta: false}, Name: n.Value}
 		case option.None:
-			Other{Bytes: token}
+			Other{token}
 		}
 	}
 }
@@ -467,39 +467,39 @@ func withAlt(k Key, token string) Key {
 func KeyName(k Key) option.Option[string] {
 	match k {
 	case Char as c:
-		option.Some{Value: c.Text}
+		option.Some{c.Text}
 	case Return:
-		option.Some{Value: "Enter"}
+		option.Some{"Enter"}
 	case Backspace:
-		option.Some{Value: "Backspace"}
+		option.Some{"Backspace"}
 	case Tab:
-		option.Some{Value: "Tab"}
+		option.Some{"Tab"}
 	case Escape:
-		option.Some{Value: "Escape"}
+		option.Some{"Escape"}
 	case Up:
-		option.Some{Value: "ArrowUp"}
+		option.Some{"ArrowUp"}
 	case Down:
-		option.Some{Value: "ArrowDown"}
+		option.Some{"ArrowDown"}
 	case Left:
-		option.Some{Value: "ArrowLeft"}
+		option.Some{"ArrowLeft"}
 	case Right:
-		option.Some{Value: "ArrowRight"}
+		option.Some{"ArrowRight"}
 	case Home:
-		option.Some{Value: "Home"}
+		option.Some{"Home"}
 	case End:
-		option.Some{Value: "End"}
+		option.Some{"End"}
 	case Insert:
-		option.Some{Value: "Insert"}
+		option.Some{"Insert"}
 	case Delete:
-		option.Some{Value: "Delete"}
+		option.Some{"Delete"}
 	case PageUp:
-		option.Some{Value: "PageUp"}
+		option.Some{"PageUp"}
 	case PageDown:
-		option.Some{Value: "PageDown"}
+		option.Some{"PageDown"}
 	case F as f:
-		option.Some{Value: "F\(f.N)"}
+		option.Some{"F\(f.N)"}
 	case Chord as c:
-		option.Some{Value: c.Name}
+		option.Some{c.Name}
 	case Interrupt, EndOfInput, Other, Paste, Wheel, Resized:
 		option.None
 	}
@@ -518,11 +518,11 @@ func mods(shift bool, alt bool, ctl bool) Mods { Mods{Shift: shift, Ctrl: ctl, A
 
 // keyTable is the recorded keys. (a law's helper)
 let keyTable = []recorded{
-	recorded{bytes: "a", key: Char{Text: "a"}},
-	recorded{bytes: "~", key: Char{Text: "~"}},
-	recorded{bytes: "é", key: Char{Text: "é"}},
-	recorded{bytes: "界", key: Char{Text: "界"}},
-	recorded{bytes: "🙂", key: Char{Text: "🙂"}},
+	recorded{bytes: "a", key: Char{"a"}},
+	recorded{bytes: "~", key: Char{"~"}},
+	recorded{bytes: "é", key: Char{"é"}},
+	recorded{bytes: "界", key: Char{"界"}},
+	recorded{bytes: "🙂", key: Char{"🙂"}},
 	recorded{bytes: "\r", key: Return},
 	recorded{bytes: "\n", key: Return},
 	recorded{bytes: "\x7f", key: Backspace},
@@ -550,12 +550,12 @@ let keyTable = []recorded{
 	recorded{bytes: "\x1b[3~", key: Delete},
 	recorded{bytes: "\x1b[5~", key: PageUp},
 	recorded{bytes: "\x1b[6~", key: PageDown},
-	recorded{bytes: "\x1bOP", key: F{N: 1}},
-	recorded{bytes: "\x1bOS", key: F{N: 4}},
-	recorded{bytes: "\x1b[15~", key: F{N: 5}},
-	recorded{bytes: "\x1b[17~", key: F{N: 6}},
-	recorded{bytes: "\x1b[21~", key: F{N: 10}},
-	recorded{bytes: "\x1b[24~", key: F{N: 12}},
+	recorded{bytes: "\x1bOP", key: F{1}},
+	recorded{bytes: "\x1bOS", key: F{4}},
+	recorded{bytes: "\x1b[15~", key: F{5}},
+	recorded{bytes: "\x1b[17~", key: F{6}},
+	recorded{bytes: "\x1b[21~", key: F{10}},
+	recorded{bytes: "\x1b[24~", key: F{12}},
 	recorded{bytes: "\x1b[1;5A", key: Chord{Mods: mods(false, false, true), Name: "ArrowUp"}},
 	recorded{bytes: "\x1b[1;2D", key: Chord{Mods: mods(true, false, false), Name: "ArrowLeft"}},
 	recorded{bytes: "\x1b[1;3C", key: Chord{Mods: mods(false, true, false), Name: "ArrowRight"}},
@@ -574,14 +574,14 @@ let keyTable = []recorded{
 	recorded{bytes: "\x1b[27u", key: Escape},
 	recorded{bytes: "\x1b[127;3u", key: Chord{Mods: mods(false, true, false), Name: "Backspace"}},
 	recorded{bytes: "\x1b[1089::99;5u", key: Chord{Mods: mods(false, false, true), Name: "с"}},
-	recorded{bytes: "\x1b[200~hello\r\nworld\x1b[201~", key: Paste{Text: "hello\r\nworld"}},
-	recorded{bytes: "\x1b[200~\x1b[201~", key: Paste{Text: ""}},
+	recorded{bytes: "\x1b[200~hello\r\nworld\x1b[201~", key: Paste{"hello\r\nworld"}},
+	recorded{bytes: "\x1b[200~\x1b[201~", key: Paste{""}},
 	recorded{bytes: "\x1b[<64;10;5M", key: Wheel{Up: true, Col: 10, Row: 5}},
 	recorded{bytes: "\x1b[<65;1;24M", key: Wheel{Up: false, Col: 1, Row: 24}},
 	recorded{bytes: "\x1b[<80;3;3M", key: Wheel{Up: true, Col: 3, Row: 3}},
-	recorded{bytes: "\x1b[<0;3;3M", key: Other{Bytes: "\x1b[<0;3;3M"}},
-	recorded{bytes: "\x1b[99X", key: Other{Bytes: "\x1b[99X"}},
-	recorded{bytes: "\x1c", key: Other{Bytes: "\x1c"}},
+	recorded{bytes: "\x1b[<0;3;3M", key: Other{"\x1b[<0;3;3M"}},
+	recorded{bytes: "\x1b[99X", key: Other{"\x1b[99X"}},
+	recorded{bytes: "\x1c", key: Other{"\x1c"}},
 }
 
 // DecodeIsTheTable: over drawn runs of recorded keys sent in drawn
@@ -660,4 +660,4 @@ func draw(r mut rng, n int) int {
 }
 
 // seeded is the generator of seed. (a law's helper)
-func seeded(seed int) rng { rng{x: (seed%2147483648 + 2147483648) % 2147483648} }
+func seeded(seed int) rng { rng{(seed%2147483648 + 2147483648) % 2147483648} }

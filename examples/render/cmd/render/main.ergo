@@ -41,7 +41,7 @@ type Out = Stdout{} | File{Path string}
 // line.
 func outOf(args []string) (Out, []string) {
 	if args.Len() >= 2 && args[0] == "--out" {
-		return (File{Path: args[1]}, args[2:])
+		return (File{args[1]}, args[2:])
 	}
 	(Stdout, args)
 }

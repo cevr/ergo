@@ -33,7 +33,7 @@ func read(a replica.Authority[lease.Pool, lease.Cmd, lease.Event, lease.Refusal]
 	case replica.Unavailable, replica.Unauthorized:
 		return option.None
 	}
-	option.Some[Frame]{Value: f}
+	option.Some[Frame]{f}
 }
 
 // loopback is a fresh lease authority served through std rpc on the
@@ -60,7 +60,7 @@ test LongPollHolds {
 	let c = testing.NewVirtualClock(0)
 	let l = loopback(everyone, c)
 	let start = c.Now()
-	assert read(l, replica.ClientID("a"), 0) == option.Some[Frame]{Value: nothing}
+	assert read(l, replica.ClientID("a"), 0) == option.Some[Frame]{nothing}
 	assert c.Now().Sub(start) == 30s
 	let held = c.Now()
 	let got = tasks.Transform([]int{0, 1}, 2, func(i int) option.Option[Frame] {
@@ -68,11 +68,11 @@ test LongPollHolds {
 			with context { time.Scheduler: c } {
 				time.Scheduler.Sleep(5s)
 			}
-			let answer = told(l, domain.Envelope[lease.Cmd]{ID: replica.IDOf(replica.ClientID("a"), 1), By: "a", At: at, Command: lease.Take{Name: "build"}})
+			let answer = told(l, domain.Envelope[lease.Cmd]{ID: replica.IDOf(replica.ClientID("a"), 1), By: "a", At: at, Command: lease.Take{"build"}})
 			if strings.HasPrefix(answer, "kept") {
 				return option.None
 			}
-			return option.Some[Frame]{Value: nothing}
+			return option.Some[Frame]{nothing}
 		}
 		read(l, replica.ClientID("b"), 0)
 	})
@@ -90,7 +90,7 @@ test LongPollHolds {
 		assert false
 	}
 	let before = c.Now()
-	assert read(l, replica.ClientID("a"), 0) != option.Some[Frame]{Value: nothing}
+	assert read(l, replica.ClientID("a"), 0) != option.Some[Frame]{nothing}
 	assert c.Now() == before
 }
 
@@ -108,7 +108,7 @@ test IdleCostsOneCallPerWait {
 			if calls == 4 {
 				return option.None
 			}
-			option.Some[int]{Value: 0}
+			option.Some[int]{0}
 		})
 	}
 	assert calls == 4
@@ -122,8 +122,8 @@ test RefusedClientNeedsSignIn {
 	let c = testing.NewVirtualClock(0)
 	let l = loopback(func(by replica.ClientID) bool { by != replica.ClientID("b") }, c)
 	let retry = schedule.Recurs(2)
-	let b = []domain.Envelope[lease.Cmd]{domain.Envelope[lease.Cmd]{ID: replica.IDOf(replica.ClientID("b"), 1), By: "b", At: at, Command: lease.Take{Name: "x"}}}
-	let a = []domain.Envelope[lease.Cmd]{domain.Envelope[lease.Cmd]{ID: replica.IDOf(replica.ClientID("a"), 1), By: "a", At: at, Command: lease.Take{Name: "x"}}}
+	let b = []domain.Envelope[lease.Cmd]{domain.Envelope[lease.Cmd]{ID: replica.IDOf(replica.ClientID("b"), 1), By: "b", At: at, Command: lease.Take{"x"}}}
+	let a = []domain.Envelope[lease.Cmd]{domain.Envelope[lease.Cmd]{ID: replica.IDOf(replica.ClientID("a"), 1), By: "a", At: at, Command: lease.Take{"x"}}}
 	with context { time.Scheduler: c, time.Clock: c } {
 		assert replica.Send(l, b, retry) == replica.NeedsAuth
 		assert replica.Send(l, a, retry) == replica.Live

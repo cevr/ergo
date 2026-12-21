@@ -181,10 +181,10 @@ func Href(_ lawMap, r lawRoute) ui.URL {
 func Parse(_ lawMap, u ui.URL) option.Option[lawRoute] {
 	let s = ui.Segments(u)
 	if s.Len() == 0 {
-		return option.Some[lawRoute]{Value: lawHome}
+		return option.Some[lawRoute]{lawHome}
 	}
 	if s.Len() == 1 && s[0] == "feed.xml" {
-		return option.Some[lawRoute]{Value: lawFeed}
+		return option.Some[lawRoute]{lawFeed}
 	}
 	if s.Len() == 2 && s[0] == "items" {
 		let n = strconv.Atoi(s[1]) catch {
@@ -192,7 +192,7 @@ func Parse(_ lawMap, u ui.URL) option.Option[lawRoute] {
 			return option.None
 		}
 		if strconv.Itoa(n) == s[1] {
-			return option.Some[lawRoute]{Value: lawItem{N: n}}
+			return option.Some[lawRoute]{lawItem{n}}
 		}
 	}
 	option.None
@@ -204,7 +204,7 @@ func lawLoad(r lawRoute) string fails lawGone {
 		"home"
 	case lawItem as i:
 		if i.N < 0 {
-			return lawGone{N: i.N}
+			return lawGone{i.N}
 		}
 		"item " + strconv.Itoa(i.N)
 	case lawFeed:
@@ -235,7 +235,7 @@ func loads(routes []lawRoute) []lawRoute {
 	for r in routes {
 		match r {
 		case lawItem as i:
-			out = out.Append(lawItem{N: if i.N < 0 { -(i.N + 1) } else { i.N }})
+			out = out.Append(lawItem{if i.N < 0 { -(i.N + 1) } else { i.N }})
 		case lawHome | lawFeed:
 			out = out.Append(r)
 		}

@@ -12,7 +12,7 @@ type WavError { Reason string }
 // Encode is the 44-byte-header RIFF WAVE text of c.
 func Encode(c Clip) []byte fails WavError {
 	if c.SampleRate < 1 {
-		return WavError{Reason: "sample rate below 1"}
+		return WavError{"sample rate below 1"}
 	}
 	let dataLen = 4 * c.Frames.Len()
 	let mut b = []byte{}
@@ -39,25 +39,25 @@ func Encode(c Clip) []byte fails WavError {
 // Decode is the Clip a canonical RIFF WAVE text writes.
 func Decode(b []byte) Clip fails WavError {
 	if b.Len() < 44 {
-		return WavError{Reason: "truncated header"}
+		return WavError{"truncated header"}
 	}
 	if !textAt(b, 0, "RIFF") || !textAt(b, 8, "WAVE") || !textAt(b, 12, "fmt ") || !textAt(b, 36, "data") {
-		return WavError{Reason: "not RIFF/WAVE fmt/data"}
+		return WavError{"not RIFF/WAVE fmt/data"}
 	}
 	let riffSize = u32At(b, 4)
 	let dataSize = u32At(b, 40)
 	if riffSize != uint64(b.Len()-8) || uint64(44)+dataSize != uint64(b.Len()) {
-		return WavError{Reason: "chunk sizes do not match the file length"}
+		return WavError{"chunk sizes do not match the file length"}
 	}
 	if dataSize%4 != 0 {
-		return WavError{Reason: "data chunk is not whole stereo frames"}
+		return WavError{"data chunk is not whole stereo frames"}
 	}
 	if u32At(b, 16) != 16 || u16At(b, 20) != 1 || u16At(b, 22) != 2 || u16At(b, 32) != 4 || u16At(b, 34) != 16 {
-		return WavError{Reason: "fmt chunk is not PCM16 stereo"}
+		return WavError{"fmt chunk is not PCM16 stereo"}
 	}
 	let sr = u32At(b, 24)
 	if sr < 1 || u32At(b, 28) != sr*4 {
-		return WavError{Reason: "byte rate does not match the sample rate"}
+		return WavError{"byte rate does not match the sample rate"}
 	}
 	let mut frames = []Stereo{}
 	for i in 0..int(dataSize/4) {

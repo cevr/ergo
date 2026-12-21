@@ -18,7 +18,7 @@ law TextSurvivesRendering(words []string) {
 	let mut kids = []Node{}
 	for w in words {
 		let clean = strings.ReplaceAll(w, "\n", " ")
-		kids = kids.Append(El("em", []Node{Text{S: clean}}))
+		kids = kids.Append(El("em", []Node{Text{clean}}))
 		kids = kids.Append(El("br", []Node{}))
 	}
 	let n = El("blockquote", []Node{El("p", kids)})
@@ -91,17 +91,17 @@ func Img(u Url, alt string, title string) Node {
 func Href(raw string) Url {
 	let l = strings.ToLower(raw)
 	if strings.HasPrefix(l, "javascript:") || strings.HasPrefix(l, "vbscript:") || strings.HasPrefix(l, "file:") {
-		return Url{href: ""}
+		return Url{""}
 	}
 	if strings.HasPrefix(l, "data:") {
 		for img in []string{"image/png", "image/gif", "image/jpeg", "image/webp"} {
 			if strings.HasPrefix(strings.Slice(l, 5, l.Len()), img) {
-				return Url{href: raw}
+				return Url{raw}
 			}
 		}
-		return Url{href: ""}
+		return Url{""}
 	}
-	Url{href: raw}
+	Url{raw}
 }
 
 // HrefIsSafe: a Url from Href never names the scheme javascript:,
@@ -126,7 +126,7 @@ func safeScheme(href string) bool {
 
 // Trusted is the Url of raw as it is, for a document whose author is
 // trusted.
-func Trusted(raw string) Url { Url{href: raw} }
+func Trusted(raw string) Url { Url{raw} }
 
 // HrefOf is the text of u.
 func HrefOf(u Url) string { u.href }

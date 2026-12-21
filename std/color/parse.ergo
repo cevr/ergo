@@ -251,27 +251,27 @@ func component(s mut scanner) part fails InvalidColor {
 	s.at = i
 	if s.at < s.text.Len() && s.text[s.at] == '%' {
 		s.at += 1
-		return Pct{V: v}
+		return Pct{v}
 	}
 	if s.at < s.text.Len() && isLetter(s.text[s.at]) {
 		let unitAt = s.at
 		let u = word(s)
 		if u == "deg" {
-			return Angle{Deg: v}
+			return Angle{v}
 		}
 		if u == "rad" {
-			return Angle{Deg: v * 180.0 / pi}
+			return Angle{v * 180.0 / pi}
 		}
 		if u == "grad" {
-			return Angle{Deg: v * 0.9}
+			return Angle{v * 0.9}
 		}
 		if u == "turn" {
-			return Angle{Deg: v * 360.0}
+			return Angle{v * 360.0}
 		}
 		s.at = unitAt
 		return fail(s, "unknown unit")
 	}
-	Num{V: v}
+	Num{v}
 }
 
 func alphaOf(s mut scanner, a args) float64 fails InvalidColor {

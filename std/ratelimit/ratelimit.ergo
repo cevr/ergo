@@ -68,10 +68,10 @@ func Check(rule Rule) Rule fails BadRule {
 		(s.Limit, s.Window)
 	}
 	if n < 1 {
-		return BadRule{Reason: "the limit is below one"}
+		return BadRule{"the limit is below one"}
 	}
 	if d <= 0ns {
-		return BadRule{Reason: "the time is not above zero"}
+		return BadRule{"the time is not above zero"}
 	}
 	rule
 }
@@ -225,9 +225,9 @@ func TakeAt(p ratelimitWaitProbe, key string, cost int, now time.Time) Grant fai
 	}
 	let wait = p.ready.Sub(now)
 	if wait > 0ns && wait <= 1s {
-		return Limited{RetryAfter: wait}
+		return Limited{wait}
 	}
-	Grant{Remaining: 5}
+	Grant{5}
 }
 
 // WaitSleepsThenTakesAgain: Wait on a limiter that refuses a take until a
@@ -237,11 +237,11 @@ law WaitSleepsThenTakesAgain(n int) {
 	let d = time.Times(1ns, 2+((n%1000)+1000)%1000)
 	let m = time.NewManual(0)
 	with context { time.Clock: m, time.Scheduler: m } {
-		let p = ratelimitWaitProbe{ready: time.Clock.Now().Add(d)}
+		let p = ratelimitWaitProbe{time.Clock.Now().Add(d)}
 		let t = task.Go() {
 			Wait(p, "k", 1) catch {
 			case BadCost:
-				Grant{Remaining: -1}
+				Grant{-1}
 			}
 		}
 		m.Advance(d - 1ns)

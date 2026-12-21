@@ -73,10 +73,10 @@ func encodeCommandList(ops []uint8) ([]format.Command, string) {
 	for op in ops {
 		let word = if op%2 == 0 { "a" } else { "bb" }
 		let blank = op%4 >= 2
-		cmds = cmds.Append(format.Write{Text: word})
+		cmds = cmds.Append(format.Write{word})
 		cmds = cmds.Append(format.Newline)
-		cmds = cmds.Append(format.Emit{Blank: blank})
-		cmds = cmds.Append(format.Write{Text: word})
+		cmds = cmds.Append(format.Emit{blank})
+		cmds = cmds.Append(format.Write{word})
 		let write = "w\(word.Len()):" + word
 		w.WriteString(write + "n" + (if blank { "e1" } else { "e0" }) + write)
 	}
@@ -119,24 +119,24 @@ func readCommands(w string) []format.Command fails BadCommand {
 			at += 1
 		case 'e':
 			if at+1 >= w.Len() || w[at+1] != '0' && w[at+1] != '1' {
-				return BadCommand{At: at}
+				return BadCommand{at}
 			}
-			out = out.Append(format.Emit{Blank: w[at+1] == '1'})
+			out = out.Append(format.Emit{w[at+1] == '1'})
 			at += 2
 		case 'w', 'p':
 			let (n, start) = try decimalAt(w, at+1, ':')
 			if n < 0 || n > w.Len()-start {
-				return BadCommand{At: at}
+				return BadCommand{at}
 			}
 			let text = strings.Slice(w, start, start+n)
-			out = out.Append(if c == 'w' { format.Write{Text: text} } else { format.Put{Text: text} })
+			out = out.Append(if c == 'w' { format.Write{text} } else { format.Put{text} })
 			at = start + n
 		case 'i', 't':
 			let (n, next) = try decimalAt(w, at+1, ';')
-			out = out.Append(if c == 'i' { format.Indent{By: n} } else { format.SetIndent{To: n} })
+			out = out.Append(if c == 'i' { format.Indent{n} } else { format.SetIndent{n} })
 			at = next
 		case _:
-			return BadCommand{At: at}
+			return BadCommand{at}
 		}
 	}
 	out
@@ -157,7 +157,7 @@ func decimalAt(w string, at int, stop byte) (int, int) fails BadCommand {
 		i += 1
 	}
 	if i == digits || i >= w.Len() || w[i] != stop {
-		return BadCommand{At: at}
+		return BadCommand{at}
 	}
 	(if negative { -n } else { n }, i + 1)
 }

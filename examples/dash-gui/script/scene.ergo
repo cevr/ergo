@@ -62,7 +62,7 @@ func Scene(lines core.Seq[string], frames int, clock time.Manual) fails ui.BadPa
 			try advance(&h, n, notes)
 		case "tap":
 			let label = strings.TrimPrefix(line, "tap ")
-			ui.Play(&h, []ui.Act{ui.TapOn{Label: label}}) catch {
+			ui.Play(&h, []ui.Act{ui.TapOn{label}}) catch {
 			case ui.NoNode as x:
 				io.Stdout.Println("? no node " + x.Label)
 			case ui.Mismatch as miss:
@@ -128,8 +128,8 @@ law TextsLeavesOutButtonCaptions() {
 	let plain = ui.Plain()
 	let running = ui.Shape[screen.Signal]{Node: ui.TextNode{Value: "1 gauge 0.50", Style: plain}, Kids: []ui.Shape[screen.Signal]{}}
 	let caption = ui.Shape[screen.Signal]{Node: ui.TextNode{Value: "toggle 1", Style: plain}, Kids: []ui.Shape[screen.Signal]{}}
-	let button = ui.Shape[screen.Signal]{Node: ui.PressableNode{Label: "toggle 1", On: screen.Toggle{Panel: 1}, Style: ui.PressStyle()}, Kids: []ui.Shape[screen.Signal]{caption}}
-	let panel = ui.Shape[screen.Signal]{Node: ui.ColumnNode{Style: plain}, Kids: []ui.Shape[screen.Signal]{running, button}}
+	let button = ui.Shape[screen.Signal]{Node: ui.PressableNode{Label: "toggle 1", On: screen.Toggle{1}, Style: ui.PressStyle()}, Kids: []ui.Shape[screen.Signal]{caption}}
+	let panel = ui.Shape[screen.Signal]{Node: ui.ColumnNode{plain}, Kids: []ui.Shape[screen.Signal]{running, button}}
 	let screenText = []ui.Shape[screen.Signal]{panel, ui.Shape[screen.Signal]{Node: ui.TextNode{Value: "dropped 0 0 0", Style: plain}, Kids: []ui.Shape[screen.Signal]{}}}
 	Texts(screenText) == []string{"1 gauge 0.50", "dropped 0 0 0"}
 }

@@ -76,20 +76,20 @@ func signalOf(n int, words []string) display.Signal fails BadLine {
 	case "assist":
 		match arg {
 		case "on":
-			display.Assist{On: true}
+			display.Assist{true}
 		case "off":
-			display.Assist{On: false}
+			display.Assist{false}
 		case _:
 			BadLine{Line: n, Why: "assist is on or off"}
 		}
 	case "open":
 		match arg {
 		case "home":
-			display.Open{Screen: display.Home}
+			display.Open{display.Home}
 		case "menu":
-			display.Open{Screen: display.Menu}
+			display.Open{display.Menu}
 		case "form":
-			display.Open{Screen: display.Form}
+			display.Open{display.Form}
 		case _:
 			BadLine{Line: n, Why: "open takes home, menu or form"}
 		}

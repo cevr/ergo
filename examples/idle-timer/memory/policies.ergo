@@ -15,6 +15,6 @@ func Policy(_ Fixed, name string) display.Policy fails display.NoSuchDisplay {
 	case "library":
 		display.Policy{StartWait: 45s, ScreenWait: 90s, AssistFactor: 3, PromptFor: 15s, TapWindow: 600ms, AdminFor: 60s}
 	case _:
-		display.NoSuchDisplay{Name: name}
+		display.NoSuchDisplay{name}
 	}
 }

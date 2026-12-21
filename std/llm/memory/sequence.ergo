@@ -47,8 +47,8 @@ func next(s Sequence, r llm.Request, stream bool) Reply {
 		xs.Append(if stream { asking{Request: r, Generated: 0, Streamed: 1} } else { asking{Request: r, Generated: 1, Streamed: 0} })
 	})
 	if k >= s.Replies.Len() {
-		let out llm.Failure = llm.Transport{Reason: "the sequence has no reply \(k + 1)"}
-		return Fails{Failure: out}
+		let out llm.Failure = llm.Transport{"the sequence has no reply \(k + 1)"}
+		return Fails{out}
 	}
 	s.Replies[k]
 }
@@ -70,11 +70,11 @@ func bare(f llm.Failure) llm.Failure { broken(Breaks{Deltas: []llm.Delta{}, Fail
 
 // plain is a request with one message.
 func plain(text string) llm.Request {
-	llm.Request{System: "", Messages: []llm.Message{llm.User{Text: text}}, Tools: []llm.ToolSpec{}, Choice: llm.Auto, Format: llm.Prose, MaxTokens: 0}
+	llm.Request{System: "", Messages: []llm.Message{llm.User{text}}, Tools: []llm.ToolSpec{}, Choice: llm.Auto, Format: llm.Prose, MaxTokens: 0}
 }
 
 // ok is a reply that says text with usage u.
-func ok(text string, u llm.Usage) Reply { Says{Deltas: []llm.Delta{llm.Text{Text: text}}, Stop: llm.Ended, Usage: u} }
+func ok(text string, u llm.Usage) Reply { Says{Deltas: []llm.Delta{llm.Text{text}}, Stop: llm.Ended, Usage: u} }
 
 // none is no usage.
 func none() llm.Usage { llm.Usage{Input: 0, Output: 0, CacheRead: 0, CacheWrite: 0} }
@@ -110,7 +110,7 @@ law RetryFollowsSafety(fs []llm.Failure, n int) {
 law RetryHonoursAfter(ms int) {
 	let wait = (ms%100000 + 100000) % 100000
 	let c = testing.NewVirtualClock(0)
-	let s = NewSequence([]Reply{Fails{Failure: llm.RateLimited{After: option.Some[int]{Value: wait}}}, ok("done", none())})
+	let s = NewSequence([]Reply{Fails{llm.RateLimited{option.Some[int]{wait}}}, ok("done", none())})
 	let start = c.Now()
 	let t = llm.Retry{Inner: s, Schedule: schedule.Spaced(1ms), Clock: c, Sleep: c}.Generate(plain("q")) catch {
 	case _:
@@ -129,7 +129,7 @@ law RetryKeepsUpTo(n int) {
 	let mut replies = []Reply{}
 	for _ in 0..8 {
 		let f llm.Failure = llm.Overloaded
-		replies = replies.Append(Fails{Failure: f})
+		replies = replies.Append(Fails{f})
 	}
 	let s = NewSequence(replies.Append(ok("done", none())))
 	let c = testing.NewVirtualClock(0)
@@ -148,7 +148,7 @@ law RetryKeepsUpTo(n int) {
 // the caller's, and the next reply or member is never asked.
 law NoReplayAfterFirstDelta(text string, f llm.Failure) {
 	let r = plain("q")
-	let failing = []Reply{Breaks{Deltas: []llm.Delta{llm.Text{Text: text}}, Failure: f}, ok("again", none())}
+	let failing = []Reply{Breaks{Deltas: []llm.Delta{llm.Text{text}}, Failure: f}, ok("again", none())}
 	let s = NewSequence(failing)
 	let c = testing.NewVirtualClock(0)
 	let _ = llm.Retry{Inner: s, Schedule: schedule.Recurs(4), Clock: c, Sleep: c}.Stream(r, func(d llm.Delta) fails llm.SinkFailed {}) catch {
@@ -157,7 +157,7 @@ law NoReplayAfterFirstDelta(text string, f llm.Failure) {
 	case _:
 		let a = NewSequence(failing)
 		let b = NewSequence([]Reply{ok("other", none())})
-		let _ = llm.Fallback{Members: []llm.Model{a, b}}.Stream(r, func(d llm.Delta) fails llm.SinkFailed {}) catch {
+		let _ = llm.Fallback{[]llm.Model{a, b}}.Stream(r, func(d llm.Delta) fails llm.SinkFailed {}) catch {
 		case llm.SinkFailed:
 			return false
 		case _:
@@ -183,10 +183,10 @@ law FallbackIsFirstSuccess(fs []llm.Failure, succeeds bool) {
 	if succeeds {
 		members = members.Append(last)
 	}
-	let t = llm.Fallback{Members: members}.Generate(plain("q")) catch {
+	let t = llm.Fallback{members}.Generate(plain("q")) catch {
 	case f:
 		let got llm.Failure = f
-		let want llm.Failure = if fs.Len() == 0 { llm.InvalidRequest{Reason: "a fallback with no member"} } else { bare(fs[fs.Len()-1]) }
+		let want llm.Failure = if fs.Len() == 0 { llm.InvalidRequest{"a fallback with no member"} } else { bare(fs[fs.Len()-1]) }
 		return !succeeds && got == want && askedOnce(seqs)
 	}
 	succeeds && t.Text == "last" && askedOnce(seqs) && Asks(last) == 1

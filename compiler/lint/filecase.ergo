@@ -29,14 +29,14 @@ type FileNameCaseOptions {
 func ValidateFileNameCaseOptions(o FileNameCaseOptions) fails BadConfig {
 	if o.Case == "" {
 		if o.Dirs {
-			return BadConfig{Message: "dirs option requires case to be configured"}
+			return BadConfig{"dirs option requires case to be configured"}
 		}
 		return
 	}
 	if o.Case == CaseSnake || o.Case == CaseKebab || o.Case == CaseCamel || o.Case == CasePascal || o.Case == CaseFlat {
 		return
 	}
-	BadConfig{Message: "unknown case \"\(o.Case)\": must be one of \(CaseSnake), \(CaseKebab), \(CaseCamel), \(CasePascal), \(CaseFlat)"}
+	BadConfig{"unknown case \"\(o.Case)\": must be one of \(CaseSnake), \(CaseKebab), \(CaseCamel), \(CasePascal), \(CaseFlat)"}
 }
 
 // CleanSlashPath normalizes forward-slash relative paths lexically.

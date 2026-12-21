@@ -58,7 +58,7 @@ func ParseVerifyOptions(args []string) VerifyOptions fails FlagError {
 
 // RunVerify executes `ergo verify` with an empty scripted runner context.
 func RunVerify(args []string, workDir string, environ []string) int needs fs.Files | fs.Writes | io.Stdout | io.Stderr {
-	with context { exec.Runner: exec.Script{Results: Map[string, exec.Result]{}} } {
+	with context { exec.Runner: exec.Script{Map[string, exec.Result]{}} } {
 		RunVerifyExec(args, workDir, environ, "")
 	}
 }

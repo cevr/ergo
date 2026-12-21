@@ -212,7 +212,7 @@ func resume(program []Instr, fuel int, where paused) Result fails Trap {
 // instructions or its end.
 func jumpTo(at int, to int, size int) int fails Trap {
 	if to < 0 || to > size {
-		return Trap{PC: at, Why: BadTarget{To: to}}
+		return Trap{PC: at, Why: BadTarget{to}}
 	}
 	to
 }

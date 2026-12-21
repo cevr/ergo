@@ -74,7 +74,7 @@ func inforceExec(prog mut Program, vm mut VM, targs []uint32, args []Val, file u
 	let mut pairs = []Val{}
 	for k in keys {
 		match vmCtxFind(*vm, prog.Types, vm.CtxHead, k) {
-		case option.Some{Value: op}:
+		case option.Some{op}:
 			pairs = pairs.Append(MakeIntVal(prog.Types, TypeUint32, uint64(k)))
 			pairs = pairs.Append(op)
 		case option.None:

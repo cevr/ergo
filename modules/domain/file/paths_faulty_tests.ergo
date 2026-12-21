@@ -56,34 +56,34 @@ func applyFileLogAct(s fileLogSession, act fileLogAct) fileLogOut fails fileLogD
 		let l = s.cur.Get()
 		let r = l.Append("s", a.Expected, domain.CommandID(a.ID), []int{a.Ev}) catch {
 		case domain.Conflict as c:
-			return FileOutConflict{Actual: c.Actual}
+			return FileOutConflict{c.Actual}
 		case domain.Reused:
 			return FileOutReused
 		case domain.Unkept as u:
-			return fileLogDriveErr{Message: u.Reason}
+			return fileLogDriveErr{u.Reason}
 		}
-		FileOutReceipt{Pos: r.Position}
+		FileOutReceipt{r.Position}
 	case FileActReopen:
 		let reopened = Open[int](s.disk, s.disk, "log", Decimal) catch {
 		case domain.Unkept as u:
-			return fileLogDriveErr{Message: u.Reason}
+			return fileLogDriveErr{u.Reason}
 		}
 		s.cur.Set(reopened)
-		FileOutReopened{Pos: reopened.Read("s", 0).Len()}
+		FileOutReopened{reopened.Read("s", 0).Len()}
 	}
 }
 
 func Read(s fileLogSession) explore.Observed[fileLogObs, fileLogOut, core.Never] fails fileLogDriveErr {
-	explore.InitialRead[fileLogObs]{State: readFileLogObs(s)}
+	explore.InitialRead[fileLogObs]{readFileLogObs(s)}
 }
 
 func Apply(s fileLogSession, act fileLogAct) explore.Observed[fileLogObs, fileLogOut, core.Never] fails fileLogDriveErr {
 	let out = try applyFileLogAct(s, act)
 	let obs = readFileLogObs(s)
 	explore.StepResult[fileLogObs, fileLogOut, core.Never]{
-		Step: explore.StepObs[fileLogObs, fileLogOut, core.Never]{
+		explore.StepObs[fileLogObs, fileLogOut, core.Never]{
 			Kind:     explore.DisEmit,
-			State:    option.Some[fileLogObs]{Value: obs},
+			State:    option.Some[fileLogObs]{obs},
 			Outputs:  []fileLogOut{out},
 			Error:    option.None,
 			Terminal: false,
@@ -112,27 +112,27 @@ func fileLogStep(st fileLogState, act fileLogAct) (fileLogState, fileLogOut) {
 	case FileActAppend as a:
 		if a.ID == "c1" && st.C1 > 0 {
 			if a.Ev == st.C1Ev {
-				return (st, FileOutReceipt{Pos: st.C1})
+				return (st, FileOutReceipt{st.C1})
 			}
 			return (st, FileOutReused)
 		}
 		if a.ID == "c2" && st.C2 > 0 {
 			if a.Ev == st.C2Ev {
-				return (st, FileOutReceipt{Pos: st.C2})
+				return (st, FileOutReceipt{st.C2})
 			}
 			return (st, FileOutReused)
 		}
 		if a.Expected != st.Pos {
-			return (st, FileOutConflict{Actual: st.Pos})
+			return (st, FileOutConflict{st.Pos})
 		}
 		let nextPos = st.Pos + 1
 		if a.ID == "c1" {
-			(fileLogState{..st, Pos: nextPos, C1: nextPos, C1Ev: a.Ev}, FileOutReceipt{Pos: nextPos})
+			(fileLogState{..st, Pos: nextPos, C1: nextPos, C1Ev: a.Ev}, FileOutReceipt{nextPos})
 		} else {
-			(fileLogState{..st, Pos: nextPos, C2: nextPos, C2Ev: a.Ev}, FileOutReceipt{Pos: nextPos})
+			(fileLogState{..st, Pos: nextPos, C2: nextPos, C2Ev: a.Ev}, FileOutReceipt{nextPos})
 		}
 	case FileActReopen:
-		(st, FileOutReopened{Pos: st.Pos})
+		(st, FileOutReopened{st.Pos})
 	}
 }
 
@@ -148,7 +148,7 @@ func fileLogModel() explore.PathModel[fileLogState, fileLogAct, fileLogObs, file
 				Next: next,
 				Obs:  explore.StepObs[fileLogObs, fileLogOut, core.Never]{
 					Kind:     explore.DisEmit,
-					State:    option.Some[fileLogObs]{Value: fileLogProject(next)},
+					State:    option.Some[fileLogObs]{fileLogProject(next)},
 					Outputs:  []fileLogOut{out},
 					Error:    option.None,
 					Terminal: false,
@@ -167,7 +167,7 @@ type DomainFilePaths {
 		let bounds = explore.PathBounds{MaxStates: 64, MaxEdges: 512, MaxPaths: 512, MaxSteps: 2048, MaxWork: 50000, MaxBytes: 4194304}
 		let res = explore.CheckPathsWithSink(
 			fileLogModel(),
-			explore.ToDepth{Depth: 3},
+			explore.ToDepth{3},
 			bounds,
 			func(start fileLogState) explore.PathSession[fileLogAct, explore.Observed[fileLogObs, fileLogOut, core.Never], fileLogDriveErr] fails fileLogOpenErr {
 				try OpenSession(start)
@@ -190,7 +190,7 @@ func OpenSession(_ memDomFilePaths, start fileLogState) fileLogSession fails fil
 	let disk = fstest.NewMemory()
 	let l = Open[int](disk, disk, "log", Decimal) catch {
 	case domain.Unkept as u:
-		return fileLogOpenErr{Message: u.Reason}
+		return fileLogOpenErr{u.Reason}
 	}
 	fileLogSession{disk: disk, cur: sync.NewRef(l)}
 }

@@ -86,7 +86,7 @@ type Runner {
 		case Failed:
 			return true
 		}
-		Reported(first, n) == option.Some[End]{Value: End{Name: n, Stopped: true}} && Reported(again, n) == option.None && !slices.Contains(live, n)
+		Reported(first, n) == option.Some[End]{End{Name: n, Stopped: true}} && Reported(again, n) == option.None && !slices.Contains(live, n)
 	},
 	// NamesAreUniquePerPool: k runners started in one pool, one of them
 	// stopped before the next starts, have k names, and the live ones are
@@ -151,7 +151,7 @@ type Runner {
 func Reported(ends []End, name string) option.Option[End] {
 	for e in ends {
 		if e.Name == name {
-			return option.Some[End]{Value: e}
+			return option.Some[End]{e}
 		}
 	}
 	option.None

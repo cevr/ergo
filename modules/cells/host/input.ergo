@@ -45,21 +45,21 @@ func EditOf(name string, mods ui.Mods) option.Option[InputEdit] {
 	let chord = mods.Ctrl || mods.Alt || mods.Meta
 	if !chord {
 		if inputPrintable(name) {
-			return option.Some{Value: InputInsert}
+			return option.Some{InputInsert}
 		}
 		return match name {
 		case "Backspace":
-			option.Some{Value: InputBackspace}
+			option.Some{InputBackspace}
 		case "Delete":
-			option.Some{Value: InputDelete}
+			option.Some{InputDelete}
 		case "ArrowLeft":
-			option.Some{Value: InputLeft}
+			option.Some{InputLeft}
 		case "ArrowRight":
-			option.Some{Value: InputRight}
+			option.Some{InputRight}
 		case "Home":
-			option.Some{Value: InputHome}
+			option.Some{InputHome}
 		case "End":
-			option.Some{Value: InputEnd}
+			option.Some{InputEnd}
 		case _:
 			option.None
 		}
@@ -67,15 +67,15 @@ func EditOf(name string, mods ui.Mods) option.Option[InputEdit] {
 	if mods.Ctrl && !mods.Alt && !mods.Meta {
 		return match name {
 		case "a":
-			option.Some{Value: InputHome}
+			option.Some{InputHome}
 		case "e":
-			option.Some{Value: InputEnd}
+			option.Some{InputEnd}
 		case "w":
-			option.Some{Value: InputWordBack}
+			option.Some{InputWordBack}
 		case "k":
-			option.Some{Value: InputKillEnd}
+			option.Some{InputKillEnd}
 		case "u":
-			option.Some{Value: InputKillStart}
+			option.Some{InputKillStart}
 		case _:
 			option.None
 		}
@@ -83,9 +83,9 @@ func EditOf(name string, mods ui.Mods) option.Option[InputEdit] {
 	if mods.Alt && !mods.Ctrl && !mods.Meta {
 		return match name {
 		case "ArrowLeft":
-			option.Some{Value: InputWordLeft}
+			option.Some{InputWordLeft}
 		case "ArrowRight":
-			option.Some{Value: InputWordRight}
+			option.Some{InputWordRight}
 		case _:
 			option.None
 		}
@@ -101,21 +101,21 @@ law EditOfIsTheTable(shift bool, ctrl bool, alt bool, meta bool) {
 	let every = ui.Mods{Shift: shift, Ctrl: ctrl, Alt: alt, Meta: meta}
 	let control = ui.Mods{Shift: shift, Ctrl: true, Alt: false, Meta: false}
 	let choice = ui.Mods{Shift: shift, Ctrl: false, Alt: true, Meta: false}
-		EditOf("x", plain) == (option.Some{Value: InputInsert}) &&
-		EditOf("日", plain) == (option.Some{Value: InputInsert}) &&
-		EditOf("Backspace", plain) == (option.Some{Value: InputBackspace}) &&
-		EditOf("Delete", plain) == (option.Some{Value: InputDelete}) &&
-		EditOf("ArrowLeft", plain) == (option.Some{Value: InputLeft}) &&
-		EditOf("ArrowRight", plain) == (option.Some{Value: InputRight}) &&
-		EditOf("Home", plain) == (option.Some{Value: InputHome}) &&
-		EditOf("End", plain) == (option.Some{Value: InputEnd}) &&
-		EditOf("a", control) == (option.Some{Value: InputHome}) &&
-		EditOf("e", control) == (option.Some{Value: InputEnd}) &&
-		EditOf("w", control) == (option.Some{Value: InputWordBack}) &&
-		EditOf("k", control) == (option.Some{Value: InputKillEnd}) &&
-		EditOf("u", control) == (option.Some{Value: InputKillStart}) &&
-		EditOf("ArrowLeft", choice) == (option.Some{Value: InputWordLeft}) &&
-		EditOf("ArrowRight", choice) == (option.Some{Value: InputWordRight}) &&
+		EditOf("x", plain) == (option.Some{InputInsert}) &&
+		EditOf("日", plain) == (option.Some{InputInsert}) &&
+		EditOf("Backspace", plain) == (option.Some{InputBackspace}) &&
+		EditOf("Delete", plain) == (option.Some{InputDelete}) &&
+		EditOf("ArrowLeft", plain) == (option.Some{InputLeft}) &&
+		EditOf("ArrowRight", plain) == (option.Some{InputRight}) &&
+		EditOf("Home", plain) == (option.Some{InputHome}) &&
+		EditOf("End", plain) == (option.Some{InputEnd}) &&
+		EditOf("a", control) == (option.Some{InputHome}) &&
+		EditOf("e", control) == (option.Some{InputEnd}) &&
+		EditOf("w", control) == (option.Some{InputWordBack}) &&
+		EditOf("k", control) == (option.Some{InputKillEnd}) &&
+		EditOf("u", control) == (option.Some{InputKillStart}) &&
+		EditOf("ArrowLeft", choice) == (option.Some{InputWordLeft}) &&
+		EditOf("ArrowRight", choice) == (option.Some{InputWordRight}) &&
 		EditOf("x", control) == option.None &&
 		EditOf("Enter", every) == option.None &&
 		EditOf("Escape", every) == option.None &&
@@ -257,7 +257,7 @@ func inputKey[E comparable, S, D, F](h mut Host[S, E, D, F], name string, mods u
 			match spotOf(h, f.Value) {
 			case option.Some[spot[E]] as s:
 				if pressable(s.Value.node) {
-					try step(h, ui.Press[E]{Id: f.Value})
+					try step(h, ui.Press[E]{f.Value})
 					return
 				}
 			case option.None:
@@ -275,7 +275,7 @@ func key[E comparable, S, D, F](h mut Host[S, E, D, F], name string) fails actor
 
 // inputKeyWithMods sends a named key and its modifiers to the view's OnKey.
 func inputKeyWithMods[E comparable, S, D, F](h mut Host[S, E, D, F], name string, mods ui.Mods) fails actor.Stopped | ui.BadPatch {
-	try step(h, ui.KeyDown{Press: ui.KeyPress{Name: name, Mods: mods}})
+	try step(h, ui.KeyDown{ui.KeyPress{Name: name, Mods: mods}})
 }
 
 // press presses the focused control, or sends name to OnKey.
@@ -285,7 +285,7 @@ func press[E comparable, S, D, F](h mut Host[S, E, D, F], name string) fails act
 		match spotOf(h, f.Value) {
 		case option.Some[spot[E]] as s:
 			if pressable(s.Value.node) {
-				try step(h, ui.Press[E]{Id: f.Value})
+				try step(h, ui.Press[E]{f.Value})
 				return
 			}
 		case option.None:
@@ -322,7 +322,7 @@ func focusedInput[S, E, D, F](h mut Host[S, E, D, F]) option.Option[ui.Id[E]] {
 		case option.Some[ui.Node[E]] as n:
 			match n.Value {
 			case ui.InputNode:
-				option.Some{Value: f.Value}
+				option.Some{f.Value}
 			case _:
 				option.None
 			}
@@ -368,7 +368,7 @@ func linesOf[S, E, D, F](h mut Host[S, E, D, F], id ui.Id[E]) int {
 func inputNodeOf[E comparable, S, D, F](h mut Host[S, E, D, F], id ui.Id[E]) option.Option[ui.Node[E]] {
 	match h.nodes.Get(id) {
 	case option.Some[ui.Node[E]] as n:
-		option.Some{Value: n.Value}
+		option.Some{n.Value}
 	case option.None:
 		option.None
 	}
@@ -700,7 +700,7 @@ func returnsInsertLines(lines int, returns []bool) bool needs time.Scheduler {
 		return false
 	}
 	for ret in returns {
-		let k term.Key = if ret { term.Return } else { term.Char{Text: "a"} }
+		let k term.Key = if ret { term.Return } else { term.Char{"a"} }
 		Feed(&h, k) catch {
 		case ui.Closed | actor.Stopped | ui.BadPatch:
 			return false
@@ -759,7 +759,7 @@ func inputEditsAtCaret(seed int) bool needs time.Scheduler {
 	if !inputFed(&h, term.Tab) {
 		return false
 	}
-	let keys = []term.Key{term.Char{Text: "a"}, term.Char{Text: "b"}, term.Left, term.Char{Text: "X"}, term.Backspace, term.Home, term.Delete, term.End, term.Char{Text: "c"}}
+	let keys = []term.Key{term.Char{"a"}, term.Char{"b"}, term.Left, term.Char{"X"}, term.Backspace, term.Home, term.Delete, term.End, term.Char{"c"}}
 	for k in keys {
 		if !inputFed(&h, k) {
 			return false
@@ -785,7 +785,7 @@ func inputEditsAtCaret(seed int) bool needs time.Scheduler {
 	case actor.Stopped | ui.BadPatch:
 		return false
 	}
-	if !inputFed(&h, term.Char{Text: "Z"}) {
+	if !inputFed(&h, term.Char{"Z"}) {
 		return false
 	}
 	if StateOf(&h) != "bcZ" {
@@ -798,7 +798,7 @@ func inputEditsAtCaret(seed int) bool needs time.Scheduler {
 	if StateOf(&h) != "" {
 		return false
 	}
-	for k in []term.Key{term.Char{Text: "o"}, term.Char{Text: "k"}, term.Chord{Mods: ui.Mods{Shift: false, Ctrl: true, Alt: false, Meta: false}, Name: "a"}, term.Char{Text: "X"}} {
+	for k in []term.Key{term.Char{"o"}, term.Char{"k"}, term.Chord{Mods: ui.Mods{Shift: false, Ctrl: true, Alt: false, Meta: false}, Name: "a"}, term.Char{"X"}} {
 		if !inputFed(&h, k) {
 			return false
 		}
@@ -822,7 +822,7 @@ func moveFocus[E comparable, S, D, F](h mut Host[S, E, D, F], back bool) {
 	let n = order.Len()
 	let mut at = -1
 	for i, id in order {
-		if h.focus == (option.Some{Value: id}) {
+		if h.focus == (option.Some{id}) {
 			at = i
 		}
 	}
@@ -834,7 +834,7 @@ func moveFocus[E comparable, S, D, F](h mut Host[S, E, D, F], back bool) {
 		}
 		return
 	}
-	h.focus = option.Some{Value: order[next]}
+	h.focus = option.Some{order[next]}
 	inputCaretEnd(h, order[next])
 	reveal(h, order[next])
 	redraw(h)
@@ -848,8 +848,8 @@ func Tap[E comparable, S, D, F](h mut Host[S, E, D, F], c int, r int) fails acto
 	case option.Some[ui.Id[E]] as id:
 		match spotOf(h, id.Value) {
 		case option.Some[spot[E]] as s:
-			if focusable(s.Value.node) && h.focus != (option.Some{Value: id.Value}) {
-				h.focus = option.Some{Value: id.Value}
+			if focusable(s.Value.node) && h.focus != (option.Some{id.Value}) {
+				h.focus = option.Some{id.Value}
 				redraw(h)
 			}
 			match s.Value.node {
@@ -863,7 +863,7 @@ func Tap[E comparable, S, D, F](h mut Host[S, E, D, F], c int, r int) fails acto
 				inputSetCaretAt(h, id.Value, c, r)
 			case ui.BoxNode, ui.RowNode, ui.ColumnNode, ui.ScrollNode, ui.TextNode, ui.PressableNode[E], ui.CheckNode[E], ui.ToggleNode, ui.CanvasNode, ui.RowsNode, ui.FieldsetNode, ui.ZoneNode, ui.LiveNode, ui.TransitionNode, ui.SemanticNode[E], ui.ReadoutNode, ui.LayerNode[E], ui.TrackNode:
 				if pressable(s.Value.node) {
-					try step(h, ui.Press[E]{Id: id.Value})
+					try step(h, ui.Press[E]{id.Value})
 				}
 			}
 		case option.None:
@@ -908,7 +908,7 @@ func inputTargetAt[E comparable, S, D, F](h mut Host[S, E, D, F], c int, r int) 
 			match inputNodeOf(h, at) {
 			case option.Some[ui.Node[E]] as n:
 				if inputTakesInput(n.Value) {
-					return option.Some{Value: at}
+					return option.Some{at}
 				}
 			case option.None:
 			}
@@ -999,8 +999,8 @@ func inputDown[E comparable, S, D, F](h mut Host[S, E, D, F], c int, r int) fail
 		case option.None:
 			false
 		}
-		if usable && h.focus != (option.Some{Value: id.Value}) {
-			h.focus = option.Some{Value: id.Value}
+		if usable && h.focus != (option.Some{id.Value}) {
+			h.focus = option.Some{id.Value}
 			redraw(h)
 		}
 		match node {
@@ -1026,7 +1026,7 @@ func inputDown[E comparable, S, D, F](h mut Host[S, E, D, F], c int, r int) fail
 	case option.None:
 		let to = inputUnder(h, hit)
 		if inputIsArea(h, to) {
-			h.captured = option.Some{Value: to}
+			h.captured = option.Some{to}
 		}
 		try inputPointer(h, to, c, r, ui.Down)
 	}
@@ -1049,11 +1049,11 @@ func inputUp[E comparable, S, D, F](h mut Host[S, E, D, F], c int, r int) fails 
 	match was {
 	case option.Some[ui.Id[E]] as id:
 		let at = inputTargetAt(h, c, r)
-		if at == (option.Some{Value: id.Value}) {
+		if at == (option.Some{id.Value}) {
 			match inputNodeOf(h, id.Value) {
 			case option.Some[ui.Node[E]] as n:
 				if pressable(n.Value) && !inputDisabled(h, id.Value) {
-					try step(h, ui.Press[E]{Id: id.Value})
+					try step(h, ui.Press[E]{id.Value})
 				}
 			case option.None:
 			}
@@ -1079,13 +1079,13 @@ func inputMoved[E comparable, S, D, F](h mut Host[S, E, D, F], c int, r int) fai
 func inputHitForWheel[E comparable, S, D, F](h mut Host[S, E, D, F], c int, r int) option.Option[ui.Id[E]] {
 	match HitAt(h, c, r) {
 	case option.Some[ui.Id[E]] as id:
-		option.Some{Value: id.Value}
+		option.Some{id.Value}
 	case option.None:
 		let mut out option.Option[ui.Id[E]] = option.None
 		for i in 0..h.nspots {
 			let s = h.spots[i]
 			if holds(Span(s.box), c, r) && holds(s.clip, c, r) {
-				out = option.Some{Value: s.id}
+				out = option.Some{s.id}
 			}
 		}
 		out
@@ -1139,11 +1139,11 @@ func inputWheelAt[E comparable, S, D, F](h mut Host[S, E, D, F], c int, r int, u
 				match n.Value {
 				case ui.AreaNode:
 					if area == option.None {
-						area = option.Some{Value: at}
+						area = option.Some{at}
 					}
 				case ui.ScrollNode, ui.RowsNode:
 					if list == option.None {
-						list = option.Some{Value: at}
+						list = option.Some{at}
 					}
 				case _:
 				}
@@ -1209,11 +1209,11 @@ func inputDragScrollsRows(seed int) bool needs time.Scheduler {
 				ui.Text(f, "+")
 			}
 			let mut ast = ui.Plain()
-			ast.Height = ui.Fixed{Value: ui.Length(float64(CellH))}
+			ast.Height = ui.Fixed{ui.Length(float64(CellH))}
 			ui.Area(f, "pan", ast, func(ev ui.PointerEvent) option.Option[int] {
 				match ev.Phase {
 				case ui.Drag:
-					option.Some{Value: 2}
+					option.Some{2}
 				case _:
 					option.None
 				}
@@ -1246,7 +1246,7 @@ func inputDragScrollsRows(seed int) bool needs time.Scheduler {
 	let hitR = hitBox.R
 	let down = term.Mouse{Action: term.MouseDown, Button: term.LeftButton, Mods: ui.Mods{Shift: false, Ctrl: false, Alt: false, Meta: false}, Col: hitC + 1, Row: hitR + 1}
 	let up = term.Mouse{Action: term.MouseUp, Button: term.LeftButton, Mods: ui.Mods{Shift: false, Ctrl: false, Alt: false, Meta: false}, Col: hitC + 1, Row: hitR + 1}
-	if !inputFed(&h, term.Other{Bytes: term.EncodeMouse(down)}) || !inputFed(&h, term.Other{Bytes: term.EncodeMouse(up)}) {
+	if !inputFed(&h, term.Other{term.EncodeMouse(down)}) || !inputFed(&h, term.Other{term.EncodeMouse(up)}) {
 		return false
 	}
 	if StateOf(&h).Taps != before+1 {
@@ -1271,7 +1271,7 @@ func inputDragScrollsRows(seed int) bool needs time.Scheduler {
 	let areaDown = term.Mouse{Action: term.MouseDown, Button: term.LeftButton, Mods: ui.Mods{Shift: false, Ctrl: false, Alt: false, Meta: false}, Col: pc + 1, Row: pr + 1}
 	let areaDrag = term.Mouse{Action: term.MouseDrag, Button: term.LeftButton, Mods: ui.Mods{Shift: false, Ctrl: false, Alt: false, Meta: false}, Col: pc + 1, Row: pr + 1}
 	let areaUp = term.Mouse{Action: term.MouseUp, Button: term.LeftButton, Mods: ui.Mods{Shift: false, Ctrl: false, Alt: false, Meta: false}, Col: pc + 1, Row: pr + 1}
-	if !inputFed(&h, term.Other{Bytes: term.EncodeMouse(areaDown)}) || !inputFed(&h, term.Other{Bytes: term.EncodeMouse(areaDrag)}) || !inputFed(&h, term.Other{Bytes: term.EncodeMouse(areaUp)}) {
+	if !inputFed(&h, term.Other{term.EncodeMouse(areaDown)}) || !inputFed(&h, term.Other{term.EncodeMouse(areaDrag)}) || !inputFed(&h, term.Other{term.EncodeMouse(areaUp)}) {
 		return false
 	}
 	if StateOf(&h).Taps != taps+1 {
@@ -1294,7 +1294,7 @@ func inputDragScrollsRows(seed int) bool needs time.Scheduler {
 	let lc = listBox.C
 	let lr = listBox.R
 	let wheel = term.Mouse{Action: term.MouseWheelDown, Button: term.NoButton, Mods: ui.Mods{Shift: false, Ctrl: false, Alt: false, Meta: false}, Col: lc + 1, Row: lr + 1}
-	if !inputFed(&h, term.Other{Bytes: term.EncodeMouse(wheel)}) {
+	if !inputFed(&h, term.Other{term.EncodeMouse(wheel)}) {
 		return false
 	}
 	scrolledBy(&h, list) == off+3
@@ -1321,7 +1321,7 @@ func inputResizedReflows(seed int) bool needs time.Scheduler {
 	if grid.At(Grid(&h), 0, 1).Text != "g" {
 		return false
 	}
-	Feed(&h, term.Resized{Window: term.Window{Cols: 30, Rows: 5}}) catch {
+	Feed(&h, term.Resized{term.Window{Cols: 30, Rows: 5}}) catch {
 	case ui.Closed | actor.Stopped | ui.BadPatch:
 		return false
 	}
@@ -1355,7 +1355,7 @@ func topZone[S, E, D, F](h mut Host[S, E, D, F], area spot[E], hit func(b layout
 		case ui.ZoneNode:
 			let b = z.box
 			if under(h, area.id, z.id) && hit(b) {
-				over = option.Some{Value: ui.ZoneBox[E]{Id: z.id, Box: ui.Rect{X: points(b.X - area.box.X), Y: points(b.Y - area.box.Y), W: points(b.W), H: points(b.H)}}}
+				over = option.Some{ui.ZoneBox[E]{Id: z.id, Box: ui.Rect{X: points(b.X - area.box.X), Y: points(b.Y - area.box.Y), W: points(b.W), H: points(b.H)}}}
 			}
 		case ui.BoxNode, ui.RowNode, ui.ColumnNode, ui.ScrollNode, ui.TextNode, ui.PressableNode[E], ui.CheckNode[E], ui.InputNode, ui.ToggleNode, ui.AreaNode, ui.CanvasNode, ui.RowsNode, ui.FieldsetNode, ui.LiveNode, ui.TransitionNode, ui.SemanticNode[E], ui.ReadoutNode, ui.LayerNode[E], ui.TrackNode:
 		}

@@ -52,7 +52,7 @@ func MonthOf(n int) option.Option[Month] {
 	if n < 1 || n > 12 {
 		return option.None
 	}
-	option.Some[Month]{Value: months()[n-1]}
+	option.Some[Month]{months()[n-1]}
 }
 
 // WeekdayNumber is the number of w as Go's time.Weekday: Sunday 0 to

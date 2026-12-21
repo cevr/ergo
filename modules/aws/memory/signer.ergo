@@ -21,7 +21,7 @@ import sync
 type Seen { seen sync.Ref[[]http.Request] } implements aws.Signer
 
 // NewSeen is a signer that has seen no request.
-func NewSeen() Seen { Seen{seen: sync.NewRef[[]http.Request]([]http.Request{})} }
+func NewSeen() Seen { Seen{sync.NewRef[[]http.Request]([]http.Request{})} }
 
 func Sign(s Seen, r http.Request) http.Request {
 	s.seen.Update(func(rs []http.Request) []http.Request { rs.Append(r) })
@@ -169,7 +169,7 @@ func Sign(r Recorded, q http.Request) http.Request {
 // the server gets carries the signature the signer derived.
 law RecordingSitsAboveTheSigner(secret string, steps []int) {
 	let key = "s3cr3t-" + secret
-	let rec = Recorded{inner: Derived{secret: config.NewRedacted(key)}, log: sync.NewRef[[]http.Request]([]http.Request{})}
+	let rec = Recorded{inner: Derived{config.NewRedacted(key)}, log: sync.NewRef[[]http.Request]([]http.Request{})}
 	let got = sync.NewRef[[]http.Request]([]http.Request{})
 	let serve = Handler(NewMemory())
 	let net = http.InMemory(func(r http.Request) http.Response needs http.Streaming {

@@ -95,12 +95,12 @@ func newSource() source { recording(uint64(1), 0, 8192) }
 
 // recording draws case k of seed: size k/4, as ergo test's cases.
 func recording(seed uint64, k int, max int) source {
-	source{st: sync.NewRef[state](state{mix: splitmix(seed*golden + uint64(k)), size: k / 4, replaying: false, replay: []uint64{}, max: max, used: []uint64{}, overrun: false, spans: []span{}, open: []int{}, shown: []Shown{}})}
+	source{sync.NewRef[state](state{mix: splitmix(seed*golden + uint64(k)), size: k / 4, replaying: false, replay: []uint64{}, max: max, used: []uint64{}, overrun: false, spans: []span{}, open: []int{}, shown: []Shown{}})}
 }
 
 // replaying draws from t: past its end a draw is 0.
 func replaying(t Tape, max int) source {
-	source{st: sync.NewRef[state](state{mix: uint64(0), size: t.Size, replaying: true, replay: t.Draws, max: max, used: []uint64{}, overrun: false, spans: []span{}, open: []int{}, shown: []Shown{}})}
+	source{sync.NewRef[state](state{mix: uint64(0), size: t.Size, replaying: true, replay: t.Draws, max: max, used: []uint64{}, overrun: false, spans: []span{}, open: []int{}, shown: []Shown{}})}
 }
 
 let golden uint64 = 0x9e3779b97f4a7c15
@@ -750,7 +750,7 @@ func Property(run Run, body func() fails Failed needs Draws) fails Failed {
 		""
 	}
 	if report != "" {
-		return Failed{Message: report}
+		return Failed{report}
 	}
 }
 
@@ -792,7 +792,7 @@ let fnvPrime uint64 = 0x100000001b3
 law PropertyReportsTheShrunkAssert() {
 	let failing = func() fails Failed needs Draws {
 		if Named("n", func(v int) string { "\(v)" }, func() int needs Draws { IntIn(0, 1000) }) >= 7 {
-			return Failed{Message: "assert failed at x.ergo:3:2: n < 7"}
+			return Failed{"assert failed at x.ergo:3:2: n < 7"}
 		}
 	}
 	let run = Run{Name: "T", Seed: uint64(5), Site: "x.ergo:2", Source: "pkg/x"}

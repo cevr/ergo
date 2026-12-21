@@ -7,7 +7,7 @@ import strings
 func parsed(text string) stdjson.Value {
 	json.Parse(text) catch {
 	case stdjson.Malformed as err:
-		stdjson.Str{Value: "unparsed: " + err.Reason}
+		stdjson.Str{"unparsed: " + err.Reason}
 	}
 }
 

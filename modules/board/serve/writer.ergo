@@ -74,7 +74,7 @@ func writerAbortTicket(t writerTicket) bool {
 }
 
 func writerFinishTicket(t writerTicket, out WriterOutcome) {
-	t.outcome.Set(option.Some[WriterOutcome]{Value: out})
+	t.outcome.Set(option.Some[WriterOutcome]{out})
 	t.phase.Update(func(p writerTicketPhase) writerTicketPhase {
 		match p {
 		case writerTicketAborted:
@@ -92,7 +92,7 @@ func writerWaitTicket(t writerTicket) WriterOutcome {
 	case option.Some[WriterOutcome] as o:
 		o.Value
 	case option.None:
-		WriterClosed{Reason: "writer ticket settled without an outcome"}
+		WriterClosed{"writer ticket settled without an outcome"}
 	}
 }
 
@@ -176,7 +176,7 @@ func answerAllPending(inbox queue.Queue[writerWork], reason string) {
 		case queue.Closed:
 			return
 		}
-		let out = WriterClosed{Reason: reason}
+		let out = WriterClosed{reason}
 		match work.ticket {
 		case option.Some[writerTicket] as t:
 			t.Value.writerFinishTicket(out)
@@ -297,7 +297,7 @@ func RunWriter(w Writer, ready sync.Latch) defects {
 		(st.up, writerState{
 			active:     true,
 			generation: st.generation + 1,
-			inbox:      option.Some[queue.Queue[writerWork]]{Value: inbox},
+			inbox:      option.Some[queue.Queue[writerWork]]{inbox},
 			committed:  st.committed,
 			up:         st.up,
 		})
@@ -310,7 +310,7 @@ func RunWriter(w Writer, ready sync.Latch) defects {
 		match activeReply.Get() {
 		case option.Some[queue.Queue[WriterOutcome]] as q:
 			activeReply.Set(option.None)
-			let out = WriterClosed{Reason: "writer stopped"}
+			let out = WriterClosed{"writer stopped"}
 			match activeTicket.Get() {
 			case option.Some[writerTicket] as t:
 				activeTicket.Set(option.None)
@@ -330,7 +330,7 @@ func RunWriter(w Writer, ready sync.Latch) defects {
 		case queue.Closed:
 			return
 		}
-		activeReply.Set(option.Some[queue.Queue[WriterOutcome]]{Value: work.reply})
+		activeReply.Set(option.Some[queue.Queue[WriterOutcome]]{work.reply})
 		activeTicket.Set(work.ticket)
 		let claimed = match work.ticket {
 		case option.Some[writerTicket] as t:
@@ -339,25 +339,25 @@ func RunWriter(w Writer, ready sync.Latch) defects {
 			true
 		}
 		if !claimed {
-			replyAndClear(activeReply, activeTicket, work.reply, WriterClosed{Reason: "request stopped before commit"})
+			replyAndClear(activeReply, activeTicket, work.reply, WriterClosed{"request stopped before commit"})
 			continue
 		}
 		match work.kind {
 		case CrashWork as cw:
-			replyAndClear(activeReply, activeTicket, work.reply, WriterClosed{Reason: cw.Reason})
+			replyAndClear(activeReply, activeTicket, work.reply, WriterClosed{cw.Reason})
 			die WriterInvariantBroken{Board: board.DefaultBoard, ExpectedHead: 0, ActualHead: -1, Reason: cw.Reason}
 		case CommitWork as cw:
 			replyAndClear(activeReply, activeTicket, work.reply, commitInWriter(w, cw.Expected, cw.Events, lastBoardOf(cw.Events), 0))
 		case ExecuteWork as ew:
 			let snap = w.store.Snapshot() catch {
 			case board.StoreFailed as sf:
-				replyAndClear(activeReply, activeTicket, work.reply, WriterStoreErr{Err: sf})
+				replyAndClear(activeReply, activeTicket, work.reply, WriterStoreErr{sf})
 				continue
 			}
 			let b = board.BoardOfCommand(ew.Cmd)
 			let evts = board.Decide(snap, ew.Cmd, ew.Now) catch {
 			case board.Refusal as r:
-				replyAndClear(activeReply, activeTicket, work.reply, WriterRefused{Err: r})
+				replyAndClear(activeReply, activeTicket, work.reply, WriterRefused{r})
 				continue
 			}
 			if evts.Len() == 0 {
@@ -374,21 +374,21 @@ func writerSendWork(w Writer, kind writerKind, ticket option.Option[writerTicket
 	case option.Some[queue.Queue[writerWork]] as q:
 		q.Value
 	case option.None:
-		return WriterClosed{Reason: "writer is not running"}
+		return WriterClosed{"writer is not running"}
 	}
 	let reply = queue.New[WriterOutcome](1)
 	inbox.Push(writerWork{kind: kind, reply: reply, ticket: ticket}) catch {
 	case queue.Closed:
-		return WriterClosed{Reason: "writer stopped before accepting request"}
+		return WriterClosed{"writer stopped before accepting request"}
 	}
 	reply.Pop() catch {
 	case queue.Closed:
-		WriterClosed{Reason: "writer stopped before answering"}
+		WriterClosed{"writer stopped before answering"}
 	}
 }
 
 func writerCommitTicket(w Writer, expected board.Version, events []board.Event, ticket writerTicket) WriterOutcome {
-	writerSendWork(w, CommitWork{Expected: expected, Events: events}, option.Some[writerTicket]{Value: ticket})
+	writerSendWork(w, CommitWork{Expected: expected, Events: events}, option.Some[writerTicket]{ticket})
 }
 
 func sendWork(w Writer, kind writerKind) WriterOutcome {
@@ -406,9 +406,9 @@ func WriterCommit(w Writer, expected board.Version, events []board.Event) []boar
 	case WriterStoreErr as e:
 		return e.Err
 	case WriterRefused:
-		return board.StoreFailed{Reason: "unexpected refusal on raw commit"}
+		return board.StoreFailed{"unexpected refusal on raw commit"}
 	case WriterClosed as cl:
-		return board.StoreFailed{Reason: cl.Reason}
+		return board.StoreFailed{cl.Reason}
 	}
 }
 
@@ -422,7 +422,7 @@ func WriterExecute(w Writer, cmd board.Command, now board.Timestamp) WriterOutco
 // TriggerWriterCrash sends a crash command causing the active writer actor to
 // fail via `die` so supervision restarts it cleanly.
 func TriggerWriterCrash(w Writer, reason string) WriterOutcome {
-	sendWork(w, CrashWork{Reason: reason})
+	sendWork(w, CrashWork{reason})
 }
 
 // WriterStore adapts a supervised Writer into the provider-neutral board.Store
@@ -432,7 +432,7 @@ type WriterStore {
 } implements board.Store
 
 // NewWriterStore returns a board.Store backed by writer.
-func NewWriterStore(writer Writer) WriterStore { WriterStore{writer: writer} }
+func NewWriterStore(writer Writer) WriterStore { WriterStore{writer} }
 
 func Commit(s WriterStore, expected board.Version, events []board.Event) []board.Event fails board.StalePosition | board.StoreFailed {
 	try WriterCommit(s.writer, expected, events)

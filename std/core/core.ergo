@@ -156,7 +156,7 @@ extern go github.com/cevr/ergo/runtime/v1.Get func mapGet[K comparable, V](m Map
 func Get[K comparable, V](m Map[K, V], k K) option.Option[V] implements Lookup[K, V] {
 	let v, ok = mapGet(m, k)
 	if ok {
-		option.Some{Value: v}
+		option.Some{v}
 	} else {
 		option.None
 	}
@@ -225,7 +225,7 @@ extern go github.com/cevr/ergo/runtime/v1.MapTake func mapTake[K comparable, V](
 func Take[K comparable, V](m own Map[K, V], k K) (option.Option[V], Map[K, V]) implements MapWriter[K, V] {
 	let v, ok, rest = mapTake(m, k)
 	if ok {
-		(option.Some{Value: v}, rest)
+		(option.Some{v}, rest)
 	} else {
 		(option.None, rest)
 	}

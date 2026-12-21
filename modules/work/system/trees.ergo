@@ -68,11 +68,11 @@ func at(t Trees, flag string, root string) bool {
 // parent folder: from must be a folder, to must be free.
 func Prepare(t Trees, who string, from string, to string) fails work.Exists | work.Missing | work.CloneFailed {
 	if !folder(t, from) {
-		return work.Missing{Path: from}
+		return work.Missing{from}
 	}
 	let r = try Invoke(t, who, "test", []string{"-e", to}, strconv.Quote(to))
 	if r.Status == 0 {
-		return work.Exists{Path: to}
+		return work.Exists{to}
 	}
 	try MakeParent(t, who, to)
 }
@@ -105,7 +105,7 @@ func Failure(t Trees, who string, name string, from string, to string, r exec.Re
 		}
 	}
 	if strings.Contains(lower, "file exists") {
-		return work.Exists{Path: to}
+		return work.Exists{to}
 	}
 	return commandFailure(t, who, name, Between(from, to), r, "")
 }
@@ -137,7 +137,7 @@ law UnsupportedSaysOneLine(n int where 1 <= n && n <= 12) {
 	let first = "cp: failed to clone '/b/0': Operation not supported"
 	let want = if n == 1 { first } else { "\(first) (and \(n - 1) more lines)" }
 	let r = exec.Result{Status: 1, Stdout: "", Stderr: stderr}
-	Failure(New(exec.Script{Results: Map[string, exec.Result]{}}, func(name string) string { "/bin/" + name }), "reflink", "cp", "/a", "/b", r, []string{"not supported"}) catch {
+	Failure(New(exec.Script{Map[string, exec.Result]{}}, func(name string) string { "/bin/" + name }), "reflink", "cp", "/a", "/b", r, []string{"not supported"}) catch {
 	case work.Unsupported as u:
 		return u.Why == want
 	case work.CloneFailed | work.Exists | work.NotSameVolume | work.NoSpace:
@@ -168,14 +168,14 @@ func Leave(t Trees, to string) {
 // Move renames from to to, making to's parent folder.
 func Move(t Trees, who string, from string, to string) fails work.Exists | work.Missing | work.CloneFailed {
 	if !Has(t, from) {
-		return work.Missing{Path: from}
+		return work.Missing{from}
 	}
 	if from == to {
 		return
 	}
 	let r = try Invoke(t, who, "test", []string{"-e", to}, strconv.Quote(to))
 	if r.Status == 0 {
-		return work.Exists{Path: to}
+		return work.Exists{to}
 	}
 	try MakeParent(t, who, to)
 	let moved = try Invoke(t, who, "mv", []string{"--", from, to}, Between(from, to))
@@ -214,10 +214,10 @@ func Place(t Trees, who string, from string, to string) fails work.NotSameVolume
 		return work.NotSameVolume{From: from, To: to}
 	}
 	if r.Status == 4 {
-		return work.Missing{Path: from}
+		return work.Missing{from}
 	}
 	if r.Status == 5 {
-		return work.Exists{Path: to}
+		return work.Exists{to}
 	}
 	if r.Status != 0 {
 		return commandFailure(t, who, "sh", Between(from, to), r, "work-place")
@@ -228,7 +228,7 @@ func Place(t Trees, who string, from string, to string) fails work.NotSameVolume
 // remove it as a folder).
 func Discard(t Trees, who string, root string) fails work.Missing | work.CloneFailed {
 	if !Has(t, root) {
-		return work.Missing{Path: root}
+		return work.Missing{root}
 	}
 	let path = strconv.Quote(root)
 	let args = []string{"-rf", "--", root}
@@ -290,18 +290,18 @@ func Run(p retryRunner, c exec.Command) exec.Result fails exec.NotFound {
 		if n == 0 { exec.Result{Status: 1, Stdout: "", Stderr: "Permission denied\n"} } else { exec.Result{Status: 7, Stdout: "", Stderr: ""} }
 	case "sh":
 		if c.Args != []string{"-c", RepairRemovalScript, "work-discard-permissions", "/old"} {
-			return exec.NotFound{Name: c.Name}
+			return exec.NotFound{c.Name}
 		}
 		exec.Result{Status: 0, Stdout: "repaired\n", Stderr: ""}
 	case _:
-		return exec.NotFound{Name: c.Name}
+		return exec.NotFound{c.Name}
 	}
 }
 
 func Start(p retryRunner, c exec.Command, streams exec.Streams) exec.Running fails exec.NotFound { exec.Ended(try p.Run(c), streams) }
 
 law RetryKeepsFirstStderr() {
-	let p = retryRunner{attempts: sync.NewRef(0)}
+	let p = retryRunner{sync.NewRef(0)}
 	Discard(New(p, func(name string) string { "/bin/" + name }), "copy", "/old") catch {
 	case work.CloneFailed as f:
 		return p.attempts.Get() == 2 && strings.Contains(f.Reason, "exit status 1: Permission denied") && strings.Contains(f.Reason, "exit status 7: no output")
@@ -313,7 +313,7 @@ law RetryKeepsFirstStderr() {
 
 law SuccessfulRmThatLeavesThePathIsAFailure() {
 	let root = "/old dir"
-	let run = exec.Script{Results: Map[string, exec.Result]{
+	let run = exec.Script{Map[string, exec.Result]{
 		exec.Key(exec.New("test", []string{"-e", root})):      exec.Result{Status: 0, Stdout: "", Stderr: ""},
 		exec.Key(exec.New("rm", []string{"-rf", "--", root})): exec.Result{Status: 0, Stdout: "", Stderr: ""},
 	}}
@@ -348,7 +348,7 @@ law DiscardNamesTheFailedCommand(n int, silent bool) {
 	let root = "/test/old dir"
 	let status = if n%2 == 0 { 1 } else { 137 }
 	let stderr = if silent { " \n" } else { "write denied\n" }
-	let run = exec.Script{Results: Map[string, exec.Result]{
+	let run = exec.Script{Map[string, exec.Result]{
 		exec.Key(exec.New("test", []string{"-e", root})):      exec.Result{Status: 0, Stdout: "", Stderr: ""},
 		exec.Key(exec.New("rm", []string{"-rf", "--", root})): exec.Result{Status: status, Stdout: "", Stderr: stderr},
 	}}
@@ -365,7 +365,7 @@ law DiscardNamesTheFailedCommand(n int, silent bool) {
 // bytes no other tree references, and the rest shared.
 func SharedUsage(t Trees, who string, root string) work.Usage fails work.Unsupported | work.Missing | work.CloneFailed {
 	if !Has(t, root) {
-		return work.Missing{Path: root}
+		return work.Missing{root}
 	}
 	let r = Invoke(t, who, "btrfs", []string{"filesystem", "du", "-s", "--raw", root}, strconv.Quote(root)) catch {
 	case work.CloneFailed as f:
@@ -397,7 +397,7 @@ func parseBtrfsDu(t Trees, who string, root string, r exec.Result) work.Usage fa
 // of it exclusive.
 func CopyUsage(t Trees, who string, root string) work.Usage fails work.Unsupported | work.Missing | work.CloneFailed {
 	if !Has(t, root) {
-		return work.Missing{Path: root}
+		return work.Missing{root}
 	}
 	let r = try Invoke(t, who, "du", []string{"-sk", root}, strconv.Quote(root))
 	if r.Status != 0 {
@@ -415,7 +415,7 @@ func CopyUsage(t Trees, who string, root string) work.Usage fails work.Unsupport
 // df -Pk (POSIX output: the fourth field of its second line, in KiB).
 func FreeOf(t Trees, who string, root string) int fails work.Unsupported | work.Missing | work.CloneFailed {
 	if !Has(t, root) {
-		return work.Missing{Path: root}
+		return work.Missing{root}
 	}
 	let r = Invoke(t, who, "df", []string{"-Pk", "--", root}, strconv.Quote(root)) catch {
 	case work.CloneFailed as f:
@@ -442,7 +442,7 @@ let EntriesScript = "set -eu\nfind \"$1\" -mindepth 1 | wc -l\n"
 // EntriesOf is the number of files, folders and links under root.
 func EntriesOf(t Trees, who string, root string) int fails work.Missing | work.CloneFailed {
 	if !Has(t, root) {
-		return work.Missing{Path: root}
+		return work.Missing{root}
 	}
 	let r = try Invoke(t, who, "sh", []string{"-c", EntriesScript, "work-entries", root}, strconv.Quote(root))
 	if r.Status != 0 {

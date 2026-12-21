@@ -30,7 +30,7 @@ func Read(m MemoryStore, id oid.OID, maxBytes int) Object fails Missing | Corrup
 	let key = oid.Hex(id)
 	match m.blobs.Get().Get(key) {
 	case option.None:
-		return Missing{OID: id}
+		return Missing{id}
 	case option.Some[[]byte] as raw:
 		try DecodeAndVerify(id, raw.Value, maxBytes)
 	}

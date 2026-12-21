@@ -71,7 +71,7 @@ func emitTree(target string, t Tree, locate func(key string) content.SourceSpan)
 		for i, d in st.diags {
 			placed = placed.Append(content.MapperDiag{..d, Span: locate(st.keys[i])})
 		}
-		return content.MappedErgo{Source: "", Spans: content.SourceSpanMap{Entries: []content.SpanMapping{}}, Diags: placed, Digest: []byte{}}
+		return content.MappedErgo{Source: "", Spans: content.SourceSpanMap{[]content.SpanMapping{}}, Diags: placed, Digest: []byte{}}
 	}
 	st.emitValue(t, p)
 	let mut out = strings.NewBuilder()
@@ -82,7 +82,7 @@ func emitTree(target string, t Tree, locate func(key string) content.SourceSpan)
 	out.WriteString("// Value is the whole data file, typed.\nlet Value " + p.typ + " = " + st.value.String() + "\n")
 	let source = out.String()
 	let whole = content.SpanMapping{Generated: content.NewSpan(uint32(0), uint32(source.Len())), Companion: None, Source: content.NewSpan(uint32(0), uint32(0)), Label: target}
-	content.MappedErgo{Source: source, Spans: content.SourceSpanMap{Entries: []content.SpanMapping{whole}}, Diags: []content.MapperDiag{}, Digest: []byte{}}
+	content.MappedErgo{Source: source, Spans: content.SourceSpanMap{[]content.SpanMapping{whole}}, Diags: []content.MapperDiag{}, Digest: []byte{}}
 }
 
 // emitRepeats reports each key repeated in one object of t.

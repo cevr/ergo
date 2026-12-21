@@ -53,7 +53,7 @@ func Land(c Config) Landing fails Held | queue.StoreFailed needs queue.Git | que
 	let s = try queue.Store.Load()
 	let n = s.NextGroup
 	if s.Hold == queue.HoldSet {
-		return Held{Group: n}
+		return Held{n}
 	}
 	let got = queue.Lock.Acquire(queue.LandKey, c.LockWait) catch {
 	case queue.GitFailed as f:
@@ -101,7 +101,7 @@ func underLock(c Config, s queue.Snapshot) Landing needs queue.Git | queue.Lanes
 	if why != "" {
 		return notStarted(n, queue.NotStartedDirty, why)
 	}
-	let started = stamped(queue.LandingStartedLine{Group: n}, "")
+	let started = queue.Stamped(queue.LandingStartedLine{n}, "")
 	let refused = record(c, []string{started})
 	if refused != "" {
 		dropLane(name)
@@ -189,12 +189,12 @@ type built { c Config, n int, name string, heads []string, main string, started 
 func end(b built, candidate string, e queue.LandingExit, why string, critical string) Landing needs queue.Lanes | queue.Lock | queue.Store | time.Clock {
 	let mut lines = []string{}
 	if critical != "" {
-		lines = lines.Append(stamped(queue.CriticalLine, critical))
+		lines = lines.Append(queue.Stamped(queue.CriticalLine, critical))
 	}
 	if e == queue.ClaimedLanded {
-		lines = lines.Append(stamped(queue.LandedLine{Group: b.n}, ": main "+candidate))
+		lines = lines.Append(queue.Stamped(queue.LandedLine{b.n}, ": main "+candidate))
 	} else {
-		lines = lines.Append(stamped(queue.LandingRefusedLine{Group: b.n}, ": "+why))
+		lines = lines.Append(queue.Stamped(queue.LandingRefusedLine{b.n}, ": "+why))
 	}
 	let failed = write(b.c, queue.EndLanding{Exit: e, Heads: b.heads}, lines)
 	dropLane(b.name)
@@ -203,12 +203,6 @@ func end(b built, candidate string, e queue.LandingExit, why string, critical st
 		all = all.Append("CRITICAL (not written): " + failed)
 	}
 	Landing{Group: b.n, Exit: e, Heads: b.heads, Candidate: if e == queue.ClaimedLanded { candidate } else { "" }, Lines: all}
-}
-
-// stamped is a results.txt line of event at the clock's minute.
-func stamped(event queue.ResultEvent, detail string) string needs time.Clock {
-	let t = time.Calendar(time.Clock.Now())
-	queue.FormatResult(queue.ResultLine{At: queue.Clock{Hour: t.Hour, Minute: t.Minute}, Event: event, Detail: detail})
 }
 
 // record appends lines to results.txt under the store's lock, and is ""
@@ -340,7 +334,7 @@ func loaded(w world) queue.Snapshot {
 }
 
 func holds(w world, ancestor string, tip string) bool {
-	w.git.IsAncestor("/hub", ancestor, tip) == (queue.MemberYes{Commit: ancestor})
+	w.git.IsAncestor("/hub", ancestor, tip) == (queue.MemberYes{ancestor})
 }
 
 // LandingMovesMainOnlyToACheckedCandidateOfClaimedVerifiedHeads: over

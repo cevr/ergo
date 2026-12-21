@@ -140,7 +140,7 @@ func ImportPath(p syntax.Parsed, is syntax.ImportSpec) string {
 // ImportIsGo reports whether an ImportSpec is a Go package import.
 func ImportIsGo(p syntax.Parsed, is syntax.ImportSpec) bool {
 	match dense.Unpack(is.Name) {
-	case option.Some{Value: n}:
+	case option.Some{n}:
 		identText(p, n) == "go"
 	case option.None:
 		is.NamePos >= 0 && syntax.TokKind(p, is.NamePos) == syntax.Go
@@ -181,7 +181,7 @@ func ImportDefaultName(path string, isGo bool) string {
 func ImportLocalName(p syntax.Parsed, is syntax.ImportSpec) string {
 	let isGo = ImportIsGo(p, is)
 	match dense.Unpack(is.Name) {
-	case option.Some{Value: n}:
+	case option.Some{n}:
 		let alias = identText(p, n)
 		if alias == "go" {
 			return ImportDefaultName(ImportPath(p, is), true)
@@ -314,7 +314,7 @@ func receiverTypeName(p syntax.Parsed, flNode dense.ID[syntax.Node]) string {
 	}
 	let fd = syntax.FieldOf(p.Tree, syntax.Item(p.Tree, list, 0))
 	match dense.Unpack(fd.Type) {
-	case option.Some{Value: tn}:
+	case option.Some{tn}:
 		typeHeadName(p, tn)
 	case option.None:
 		""
@@ -498,7 +498,7 @@ func BuildGraph(pkgName string, rawFiles []SourceFile) LawGraph {
 		initOwners = initOwners.Append(NoDecl)
 		initImpFlags = initImpFlags.Append(false)
 	}
-	let mut pnodeMap = pnodeOwnerMap{owner: initOwners}
+	let mut pnodeMap = pnodeOwnerMap{initOwners}
 
 	let mut g = LawGraph{
 		PkgName:       pkgName,
@@ -560,7 +560,7 @@ func BuildGraph(pkgName string, rawFiles []SourceFile) LawGraph {
 				let mut isMachine = false
 				let mut isOp = false
 				match dense.Unpack(td.Spec) {
-				case option.Some{Value: sp}:
+				case option.Some{sp}:
 					let sk = syntax.KindOf(tr, sp)
 					isMachine = sk == syntax.KMachineType
 					if sk == syntax.KInterfaceType {
@@ -591,7 +591,7 @@ func BuildGraph(pkgName string, rawFiles []SourceFile) LawGraph {
 					methodBuckets = methodBuckets.Append([]uint32{})
 				}
 				match dense.Unpack(td.Spec) {
-				case option.Some{Value: sp}:
+				case option.Some{sp}:
 					if syntax.KindOf(tr, sp) == syntax.KInterfaceType {
 						let it = syntax.InterfaceTypeOf(tr, sp)
 						for mi in 0..syntax.Len(it.Members) {
@@ -633,7 +633,7 @@ func BuildGraph(pkgName string, rawFiles []SourceFile) LawGraph {
 				let mut dotted = false
 				let mut ownerName = ""
 				match dense.Unpack(fd.Recv) {
-				case option.Some{Value: recv}:
+				case option.Some{recv}:
 					dotted = true
 					ownerName = receiverTypeName(f.Parsed, recv)
 				case option.None:
@@ -645,7 +645,7 @@ func BuildGraph(pkgName string, rawFiles []SourceFile) LawGraph {
 				}
 				if ownerName != "" {
 					match g.TypeIndex.Get(ownerName) {
-					case option.Some{Value: oID}:
+					case option.Some{oID}:
 						if dotted {
 							g.DeclOwner[int(did)] = oID
 							methodBuckets[int(oID)] = methodBuckets[int(oID)].Append(did)
@@ -731,7 +731,7 @@ func BuildGraph(pkgName string, rawFiles []SourceFile) LawGraph {
 			let mut ownerName = ""
 			let mut isRecv = false
 			match dense.Unpack(fd.Recv) {
-			case option.Some{Value: recv}:
+			case option.Some{recv}:
 				ownerName = receiverTypeName(files[fi].Parsed, recv)
 				isRecv = true
 			case option.None:
@@ -739,7 +739,7 @@ func BuildGraph(pkgName string, rawFiles []SourceFile) LawGraph {
 			}
 			if ownerName != "" {
 				match g.TypeIndex.Get(ownerName) {
-				case option.Some{Value: oID}:
+				case option.Some{oID}:
 					if isRecv {
 						g.DeclOwner[i] = oID
 						methodBuckets[int(oID)] = methodBuckets[int(oID)].Append(uint32(i))
@@ -782,7 +782,7 @@ func BuildGraph(pkgName string, rawFiles []SourceFile) LawGraph {
 				for im in 0..syntax.Len(td.Implements) {
 					let opName = typeHeadName(files[fi].Parsed, syntax.Item(tr, td.Implements, im))
 					match g.NameIndex.Get(opName) {
-					case option.Some{Value: opID}:
+					case option.Some{opID}:
 						addGraphEdge(&acc, uint32(i), opID)
 					case option.None:
 					}
@@ -828,7 +828,7 @@ func BuildGraph(pkgName string, rawFiles []SourceFile) LawGraph {
 					let owner = pnodeMap.owner[dense.Index(pn)]
 					if owner != NoDecl {
 						match g.TypeIndex.Get(xName) {
-						case option.Some{Value: tID}:
+						case option.Some{tID}:
 							let mStart = int(g.MethodStart[int(tID)])
 							let mLen = int(g.MethodLen[int(tID)])
 							for mj in 0..mLen {
@@ -866,7 +866,7 @@ func BuildGraph(pkgName string, rawFiles []SourceFile) LawGraph {
 					case bind.NoDef:
 						let oKey = "\(owner)"
 						let locals = match localCache.Get(oKey) {
-						case option.Some{Value: ls}:
+						case option.Some{ls}:
 							ls
 						case option.None:
 							let ls = collectLocalNames(uses, ps, fi, f.Parsed, int(g.DeclFrom[int(owner)]), int(g.DeclTo[int(owner)]))
@@ -876,7 +876,7 @@ func BuildGraph(pkgName string, rawFiles []SourceFile) LawGraph {
 						let nm = identText(f.Parsed, nid)
 						if !slices.Contains(locals, nm) {
 							match g.NameIndex.Get(nm) {
-							case option.Some{Value: cand}:
+							case option.Some{cand}:
 								if g.DeclKind[int(cand)] != KDLaw && g.DeclKind[int(cand)] != KDTest {
 									addGraphEdge(&acc, owner, cand)
 								}

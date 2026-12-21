@@ -121,34 +121,34 @@ func readChunked(read func() string, max int) Body {
 	for {
 		let (line, ok) = wireLine(&r, read)
 		if !ok {
-			return BodyReadFailed{Reason: "the chunked body ended before a chunk size"}
+			return BodyReadFailed{"the chunked body ended before a chunk size"}
 		}
 		match chunkSize(line, max+1) {
 		case option.None:
-			return BodyReadFailed{Reason: "a chunk size is not hexadecimal"}
+			return BodyReadFailed{"a chunk size is not hexadecimal"}
 		case option.Some as s:
 			if s.Value == 0 {
 				for {
 					let (trailer, ended) = wireLine(&r, read)
 					if !ended {
-						return BodyReadFailed{Reason: "the chunked body ended before its trailer section"}
+						return BodyReadFailed{"the chunked body ended before its trailer section"}
 					}
 					if trailer == "" {
-						return Buffered{Text: b.String()}
+						return Buffered{b.String()}
 					}
 				}
 			}
 			if s.Value > max-b.Len() {
-				return BodyTooLarge{Limit: max}
+				return BodyTooLarge{max}
 			}
 			let (data, whole) = wireTake(&r, read, s.Value)
 			if !whole {
-				return BodyReadFailed{Reason: "the chunked body ended inside a chunk"}
+				return BodyReadFailed{"the chunked body ended inside a chunk"}
 			}
 			b.WriteString(data)
 			let (end, ended) = wireLine(&r, read)
 			if !ended || end != "" {
-				return BodyReadFailed{Reason: "a chunk is not followed by CRLF"}
+				return BodyReadFailed{"a chunk is not followed by CRLF"}
 			}
 		}
 	}
@@ -165,17 +165,17 @@ func readBody(read func() string, contentLength int, chunked bool, max int) Body
 		return readChunked(read, max)
 	}
 	if contentLength > max {
-		return BodyTooLarge{Limit: max}
+		return BodyTooLarge{max}
 	}
 	if contentLength <= 0 {
-		return Buffered{Text: ""}
+		return Buffered{""}
 	}
 	let mut r = wireReader{buf: "", done: false}
 	let (text, whole) = wireTake(&r, read, contentLength)
 	if !whole {
-		return BodyReadFailed{Reason: "the body ended before its Content-Length"}
+		return BodyReadFailed{"the body ended before its Content-Length"}
 	}
-	Buffered{Text: text}
+	Buffered{text}
 }
 
 // writeChunk writes part as one chunk of the chunked coding: its size in
@@ -241,7 +241,7 @@ law WireBodyChunkedRoundTrips(body string, sizes []int) {
 		k = k + 1
 		part
 	}
-	readBody(readWire, 0, true, body.Len()) == Buffered{Text: body}
+	readBody(readWire, 0, true, body.Len()) == Buffered{body}
 }
 
 // WireBodyPastTheLimitFails: a body of one byte past the limit fails
@@ -294,5 +294,5 @@ law WireBodyPastTheLimitFails(limit int, sizes []int) {
 		exactK = exactK + 1
 		part
 	}
-	readBody(readDeclaredOver, max+1, false, max) == BodyTooLarge{Limit: max} && readBody(readDeclaredExact, max, false, max) == Buffered{Text: exact} && readBody(readChunkedOver, 0, true, max) == BodyTooLarge{Limit: max} && readBody(readChunkedExact, 0, true, max) == Buffered{Text: exact}
+	readBody(readDeclaredOver, max+1, false, max) == BodyTooLarge{max} && readBody(readDeclaredExact, max, false, max) == Buffered{exact} && readBody(readChunkedOver, 0, true, max) == BodyTooLarge{max} && readBody(readChunkedExact, 0, true, max) == Buffered{exact}
 }

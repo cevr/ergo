@@ -128,7 +128,7 @@ type LawNativeRuntime { Externs string, Key string }
 // is "nativert@" and the first 12 hex of the sha256 over the f strings,
 // each written "<len>:<text>", sorted; "" when there is none.
 func LawNativeDigest(pkgs Map[string, []LawSource], rt LawNativeRuntime, lawName string, provider string, instance string) LawDigestOutcome {
-	digestLine(pkgs, option.Some{Value: rt}, lawName, provider, instance)
+	digestLine(pkgs, option.Some{rt}, lawName, provider, instance)
 }
 
 // NativeRuntimeKey is the native runtime's key N: the hex sha256 over
@@ -178,11 +178,11 @@ func digestRows(text string) Map[string, digestRow] {
 func digestLine(pkgs Map[string, []LawSource], rt option.Option[LawNativeRuntime], lawName string, provider string, instance string) LawDigestOutcome {
 	let (paths, files, missing) = digestClosure(pkgs, digestRoots(lawName, provider))
 	if missing.Len() > 0 {
-		return LawNeedsPackages{Paths: slices.Sort(missing)}
+		return LawNeedsPackages{slices.Sort(missing)}
 	}
 	let mut w = digestWalk{native: false, rows: Map[string, digestRow]{}, nkey: "", foreign: []string{}, intrinsics: []string{}, srcs: pkgs, prog: digestProgram(paths, files), pkgs: Map[string, digestPkg]{}, seen: Map[string, bool]{}, added: Map[string, bool]{}, decls: []string{}, missing: []string{}}
 	match rt {
-	case option.Some{Value: r}:
+	case option.Some{r}:
 		w.native = true
 		w.rows = digestRows(r.Externs)
 		w.nkey = r.Key
@@ -200,13 +200,13 @@ func digestLine(pkgs Map[string, []LawSource], rt option.Option[LawNativeRuntime
 		why = claimLaw(&w, lawName, provider)
 	}
 	if w.missing.Len() > 0 {
-		return LawNeedsPackages{Paths: slices.Sort(w.missing)}
+		return LawNeedsPackages{slices.Sort(w.missing)}
 	}
 	if why == "" && tag == "" && instance != "" {
 		why = "a site instance belongs to a provider's law run, not a top-level law's entry"
 	}
 	if why != "" {
-		return LawUndigestable{Why: why}
+		return LawUndigestable{why}
 	}
 	let sorted = slices.Sort(w.decls)
 	let checks = if tag == "" { []string{} } else { []string{tag} }
@@ -250,14 +250,14 @@ func digestExtern(w mut digestWalk, pk digestPkg, f int, node dense.ID[syntax.No
 	case _:
 	}
 	match ext {
-	case option.Some{Value: spec}:
+	case option.Some{spec}:
 		let x = syntax.ExternSpecOf(p.Tree, spec)
 		if x.C {
 			return
 		}
 		let target = syntax.NodeText(p, x.Target)
 		match w.rows.Get(target) {
-		case option.Some{Value: row}:
+		case option.Some{row}:
 			if row.pkg == "c" || row.pkg == "t" {
 				w.foreign = digestOnce(w.foreign, target+" native "+w.nkey)
 			} else {
@@ -284,9 +284,9 @@ func digestProviderRuns(w mut digestWalk, lawName string) bool {
 	let (ownerQ, _) = splitLast(lawName)
 	let (opath, owner) = splitLast(ownerQ)
 	match pkgOf(w, opath) {
-	case option.Some{Value: pk}:
+	case option.Some{pk}:
 		match typeNamed(pk, owner) {
-		case option.Some{Value: d}:
+		case option.Some{d}:
 			!w.digestConstraintOnly(pk, d, 0)
 		case option.None:
 			false
@@ -316,12 +316,12 @@ func digestConstraintOnly(w mut digestWalk, pk digestPkg, d topDecl, depth int) 
 		}
 	}
 	match interfaceMembers(pk, d) {
-	case option.Some{Value: members}:
+	case option.Some{members}:
 		for i in 0..syntax.Len(members) {
 			match syntax.ViewOf(p.Tree, syntax.Item(p.Tree, members, i)) {
 			case syntax.Field as fl:
 				match dense.Unpack(fl.Type) {
-				case option.Some{Value: t}:
+				case option.Some{t}:
 					match syntax.ViewOf(p.Tree, t) {
 					case syntax.FuncType as ft:
 						if option.IsSome(dense.Unpack(ft.TypeParams)) {
@@ -338,9 +338,9 @@ func digestConstraintOnly(w mut digestWalk, pk digestPkg, d topDecl, depth int) 
 	}
 	for inc in included(pk, d, Map[string, string]{}) {
 		match pkgOf(w, inc.path) {
-		case option.Some{Value: ipk}:
+		case option.Some{ipk}:
 			match typeNamed(ipk, inc.name) {
-			case option.Some{Value: id}:
+			case option.Some{id}:
 				if w.digestConstraintOnly(ipk, id, depth+1) {
 					return true
 				}
@@ -362,19 +362,19 @@ func digestProviderRun(w mut digestWalk, lawName string, provider string) (strin
 	let (opath, owner) = splitLast(ownerQ)
 	let (ppath, prov) = splitLast(provider)
 	let opk = match pkgOf(w, opath) {
-	case option.Some{Value: pk}:
+	case option.Some{pk}:
 		pk
 	case option.None:
 		return ("", "")
 	}
 	let ppk = match pkgOf(w, ppath) {
-	case option.Some{Value: pk}:
+	case option.Some{pk}:
 		pk
 	case option.None:
 		return ("", "")
 	}
 	let ownerDecl = match typeNamed(opk, owner) {
-	case option.Some{Value: d}:
+	case option.Some{d}:
 		d
 	case option.None:
 		return ("no operation type " + ownerQ, "")
@@ -383,7 +383,7 @@ func digestProviderRun(w mut digestWalk, lawName string, provider string) (strin
 		return ("no law " + lawName, "")
 	}
 	let provDecl = match typeNamed(ppk, prov) {
-	case option.Some{Value: d}:
+	case option.Some{d}:
 		d
 	case option.None:
 		return ("no provider type " + provider, "")
@@ -398,14 +398,14 @@ func digestProviderRun(w mut digestWalk, lawName string, provider string) (strin
 		}
 		last = op
 		match ppk.digestTableFunc(prov, op) {
-		case option.Some{Value: d}:
+		case option.Some{d}:
 			addTop(w, ppk, d)
 		case option.None:
 			return (provider + " has no function " + op + " for " + ownerQ, "")
 		}
 	}
 	match ppk.digestConstructor(provDecl, prov) {
-	case option.Some{Value: _}:
+	case option.Some{_}:
 		// constructionOpen's rules past its first guard are not ported: a
 		// provider with a constructor is refused by name, never guessed.
 		(provider + "'s construction: open-or-closed is not ported: LAWDIGEST-CONSTRUCTION-OPEN-AGREES-WITH-GO-ON-RECORDED-PROVIDERS", "")
@@ -420,7 +420,7 @@ func digestProviderRun(w mut digestWalk, lawName string, provider string) (strin
 func digestTableFunc(pk digestPkg, prov string, op string) option.Option[topDecl] {
 	for d in topNamed(pk, op) {
 		if d.kind == "func" && pk.digestFirstParamIs(d, prov) {
-			return option.Some{Value: d}
+			return option.Some{d}
 		}
 	}
 	option.None
@@ -430,7 +430,7 @@ func digestTableFunc(pk digestPkg, prov string, op string) option.Option[topDecl
 // is name, with no pointer or mut before it.
 func digestFirstParamIs(pk digestPkg, d topDecl, name string) bool {
 	match digestFuncReceiverNode(pk, d) {
-	case option.Some{Value: recv}:
+	case option.Some{recv}:
 		let p = pk.files[d.file].Parsed
 		let text = strings.TrimSpace(syntax.NodeText(p, recv))
 		strings.TrimSpace(strings.TrimPrefix(strings.TrimPrefix(text, "mut "), "*")) == name
@@ -452,7 +452,7 @@ func digestConstructor(pk digestPkg, provDecl topDecl, prov string) option.Optio
 			return option.None
 		}
 		match dense.Unpack(td.Spec) {
-		case option.Some{Value: s}:
+		case option.Some{s}:
 			if syntax.KindOf(p.Tree, s) != syntax.KStructType {
 				return option.None
 			}
@@ -477,9 +477,9 @@ func digestConstructor(pk digestPkg, provDecl topDecl, prov string) option.Optio
 			match syntax.ViewOf(fp.Tree, fd.Type) {
 			case syntax.FuncType as ft:
 				match dense.Unpack(ft.Results) {
-				case option.Some{Value: r}:
+				case option.Some{r}:
 					if strings.TrimSpace(syntax.NodeText(fp, r)) == prov {
-						return option.Some{Value: d}
+						return option.Some{d}
 					}
 				case option.None:
 				}
@@ -505,7 +505,7 @@ func splitLast(s string) (string, string) {
 func plainLaw(w mut digestWalk, lawName string) string {
 	let (path, name) = splitLast(lawName)
 	match pkgOf(w, path) {
-	case option.Some{Value: pk}:
+	case option.Some{pk}:
 		for r in topNamed(pk, name) {
 			if r.kind == "law" {
 				addDecl(w, pk, r.file, r.node, "law "+path+"."+name)
@@ -576,15 +576,15 @@ func topNamed(pk digestPkg, name string) []topDecl {
 // missing, when the walk was not given it.
 func pkgOf(w mut digestWalk, path string) option.Option[digestPkg] {
 	match w.pkgs.Get(path) {
-	case option.Some{Value: pk}:
-		return option.Some{Value: pk}
+	case option.Some{pk}:
+		return option.Some{pk}
 	case option.None:
 	}
 	match w.srcs.Get(path) {
-	case option.Some{Value: srcs}:
+	case option.Some{srcs}:
 		let pk = digestPkg{..bindPkg(strings.TrimPrefix(path, digestGoBinding), srcs), calls: digestCallsOf(w.prog, path)}
 		w.pkgs = w.pkgs.Put(path, pk)
-		option.Some{Value: pk}
+		option.Some{pk}
 	case option.None:
 		if !slices.Contains(w.missing, path) {
 			w.missing = w.missing.Append(path)
@@ -651,7 +651,7 @@ func digestClosure(srcs Map[string, []LawSource], roots []string) ([]string, Map
 		}
 		seen = seen.Put(path, true)
 		match srcs.Get(path) {
-		case option.Some{Value: ss}:
+		case option.Some{ss}:
 			let fs0 = slices.Transform(ss, func(s LawSource) bind.File { bind.File{Name: s.Name, Parsed: syntax.Parse(s.Text)} })
 			paths = paths.Append(path)
 			files = files.Put(path, fs0)
@@ -670,7 +670,7 @@ func digestProgram(paths []string, files Map[string, []bind.File]) load.Program 
 	let mut boot = []load.Unit{}
 	for path in digestBoot {
 		match files.Get(path) {
-		case option.Some{Value: fs0}:
+		case option.Some{fs0}:
 			boot = boot.Append(load.Unit{Tab: load.TablesOf("", "@pkg "+path+" "+path+" 1\n"), Files: fs0, Paths: []string{}, Path: path, Dir: path})
 		case option.None:
 		}
@@ -682,7 +682,7 @@ func digestProgram(paths []string, files Map[string, []bind.File]) load.Program 
 			continue
 		}
 		match files.Get(path) {
-		case option.Some{Value: fs0}:
+		case option.Some{fs0}:
 			let (_, name) = splitLastSlash(path)
 			units = units.Append(load.Unit{Tab: load.Tables{Ext: ext, Foreign: foreign, PkgName: name, PkgPath: path}, Files: fs0, Paths: []string{}, Path: path, Dir: path})
 		case option.None:
@@ -722,7 +722,7 @@ func digestCallsOf(prog load.Program, path string) Map[string, digestCallee] {
 // digestCall adds the function the call c calls, by its declaration.
 func digestCall(w mut digestWalk, c digestCallee) {
 	match pkgOf(w, c.path) {
-	case option.Some{Value: pk}:
+	case option.Some{pk}:
 		for f, file in pk.files {
 			if file.Name == c.file {
 				addDecl(w, pk, f, syntax.NodeAt(file.Parsed.Tree, c.row), "func "+c.path+"."+c.name)
@@ -752,7 +752,7 @@ func digestImports(p syntax.Parsed, goImports bool) Map[string, string] {
 				let (_, last) = splitLastSlash(path)
 				let mut isGo = sp.NamePos >= 0 && syntax.TokKind(p, sp.NamePos) == syntax.Go
 				let name = match dense.Unpack(sp.Name) {
-				case option.Some{Value: n}:
+				case option.Some{n}:
 					let alias = syntax.NameText(p, n)
 					if alias == "go" {
 						isGo = true
@@ -822,7 +822,7 @@ func addTop(w mut digestWalk, pk digestPkg, d topDecl) {
 // path, which a qualified name reads.
 func member(w mut digestWalk, path string, name string) {
 	match pkgOf(w, path) {
-	case option.Some{Value: pk}:
+	case option.Some{pk}:
 		for d in topNamed(pk, name) {
 			addTop(w, pk, d)
 		}
@@ -852,11 +852,11 @@ func walkDecl(w mut digestWalk, pk digestPkg, f int, node dense.ID[syntax.Node])
 			sels = sels.Put(dense.Index(se.Sel), true)
 			if syntax.KindOf(p.Tree, se.X) == syntax.KIdent && !declaredUse(pk, f, se.X) {
 				match pk.imps[f].Get(syntax.NameText(p, se.X)) {
-				case option.Some{Value: path}:
+				case option.Some{path}:
 					member(w, path, syntax.NameText(p, se.Sel))
 				case option.None:
 					match pk.goImps[f].Get(syntax.NameText(p, se.X)) {
-					case option.Some{Value: gopath}:
+					case option.Some{gopath}:
 						member(w, digestGoBinding+gopath, syntax.NameText(p, se.Sel))
 					case option.None:
 					}
@@ -875,7 +875,7 @@ func walkDecl(w mut digestWalk, pk digestPkg, f int, node dense.ID[syntax.Node])
 			continue
 		}
 		match pk.calls.Get(digestCallKey(pk.files[f].Name, i)) {
-		case option.Some{Value: c}:
+		case option.Some{c}:
 			w.digestCall(c)
 		case option.None:
 		}
@@ -959,7 +959,7 @@ func topOf(pk digestPkg, n dense.ID[store.PNode]) (int, dense.ID[syntax.Node]) {
 	let mut cur = n
 	for {
 		match dense.Unpack(bind.ParentOf(pk.ps, cur)) {
-		case option.Some{Value: up}:
+		case option.Some{up}:
 			match dense.Unpack(bind.ParentOf(pk.ps, up)) {
 			case option.Some:
 				cur = up
@@ -980,15 +980,15 @@ func parentOf(pk digestPkg, n dense.ID[store.PNode]) option.Option[dense.ID[stor
 // or law.
 func isTypeParam(pk digestPkg, n dense.ID[store.PNode]) bool {
 	match parentOf(pk, n) {
-	case option.Some{Value: field}:
+	case option.Some{field}:
 		match parentOf(pk, field) {
-		case option.Some{Value: list}:
+		case option.Some{list}:
 			match parentOf(pk, list) {
-			case option.Some{Value: owner}:
+			case option.Some{owner}:
 				let (f, ln) = rowNode(pk, list)
 				let (_, on) = rowNode(pk, owner)
 				match typeParamsOf(pk.files[f].Parsed.Tree, on) {
-				case option.Some{Value: tp}:
+				case option.Some{tp}:
 					tp == ln
 				case option.None:
 					false
@@ -1030,7 +1030,7 @@ func outside(w mut digestWalk, name string) {
 		return
 	}
 	match preludeHolder(w, name) {
-	case option.Some{Value: path}:
+	case option.Some{path}:
 		member(w, path, name)
 	case option.None:
 	}
@@ -1044,10 +1044,10 @@ func preludeHolder(w mut digestWalk, name string) option.Option[string] {
 	}
 	for path in preludePaths {
 		match pkgOf(w, path) {
-		case option.Some{Value: pk}:
+		case option.Some{pk}:
 			for d in topNamed(pk, name) {
 				if path == "prelude" || d.kind == "type" && (path == "option" || name == "Seq") {
-					return option.Some{Value: path}
+					return option.Some{path}
 				}
 			}
 		case option.None:
@@ -1115,31 +1115,31 @@ func claimLaw(w mut digestWalk, lawName string, provider string) string {
 	let (opath, owner) = splitLast(ownerQ)
 	let (ppath, prov) = splitLast(provider)
 	let opk = match pkgOf(w, opath) {
-	case option.Some{Value: pk}:
+	case option.Some{pk}:
 		pk
 	case option.None:
 		return ""
 	}
 	let ppk = match pkgOf(w, ppath) {
-	case option.Some{Value: pk}:
+	case option.Some{pk}:
 		pk
 	case option.None:
 		return ""
 	}
 	let ownerDecl = match typeNamed(opk, owner) {
-	case option.Some{Value: d}:
+	case option.Some{d}:
 		d
 	case option.None:
 		return "no operation type " + ownerQ
 	}
 	let lawNode = match lawIn(opk, ownerDecl, short) {
-	case option.Some{Value: n}:
+	case option.Some{n}:
 		n
 	case option.None:
 		return "no law " + lawName
 	}
 	match typeNamed(ppk, prov) {
-	case option.Some{Value: provDecl}:
+	case option.Some{provDecl}:
 		addTop(w, opk, ownerDecl)
 		addTop(w, ppk, provDecl)
 		let params = typeParamNames(ppk, provDecl)
@@ -1150,7 +1150,7 @@ func claimLaw(w mut digestWalk, lawName string, provider string) string {
 			ints = ints.Append("int")
 		}
 		let (root, slot) = match claimSlot(w, ppk, provDecl, opath, owner) {
-		case option.Some{Value: rs}:
+		case option.Some{rs}:
 			rs
 		case option.None:
 			return provider + " claims no " + ownerQ
@@ -1164,7 +1164,7 @@ func claimLaw(w mut digestWalk, lawName string, provider string) string {
 		digestClaimCalls(w, opk, ownerDecl, lawNode, ppk, option.None)
 	case option.None:
 		let fc = match digestFuncClaimOf(w, ppk, prov, opath, owner) {
-		case option.Some{Value: c}:
+		case option.Some{c}:
 			c
 		case option.None:
 			return "no provider type " + provider
@@ -1183,7 +1183,7 @@ func claimLaw(w mut digestWalk, lawName string, provider string) string {
 		}
 		addKey(w, "claim law type "+digestTypeText(ppk, fc.decl.file, fc.recv, Map[string, string]{}))
 		addKey(w, "claim law type "+digestTypeText(ppk, fc.decl.file, fc.recv, sample))
-		digestClaimCalls(w, opk, ownerDecl, lawNode, ppk, option.Some{Value: fc.decl})
+		digestClaimCalls(w, opk, ownerDecl, lawNode, ppk, option.Some{fc.decl})
 	}
 	""
 }
@@ -1211,7 +1211,7 @@ func digestClaimCalls(w mut digestWalk, opk digestPkg, ownerDecl topDecl, lawNod
 					for d in topNamed(ppk, op) {
 						if d.kind == "func" {
 							let isHead = match head {
-							case option.Some{Value: h}:
+							case option.Some{h}:
 								h.file == d.file && h.node == d.node
 							case option.None:
 								false
@@ -1243,8 +1243,8 @@ func digestFuncClaimOf(w mut digestWalk, pk digestPkg, prov string, opath string
 	for d in topDecls(pk) {
 		if d.kind == "func" {
 			match digestFuncClaimFrom(w, pk, d, prov, opath, owner) {
-			case option.Some{Value: c}:
-				return option.Some{Value: c}
+			case option.Some{c}:
+				return option.Some{c}
 			case option.None:
 			}
 		}
@@ -1257,27 +1257,27 @@ func digestFuncClaimFrom(w mut digestWalk, pk digestPkg, d topDecl, prov string,
 	match syntax.ViewOf(p.Tree, d.node) {
 	case syntax.FuncDecl as fd:
 		match dense.Unpack(fd.Implements) {
-		case option.Some{Value: impl}:
+		case option.Some{impl}:
 			match digestFuncReceiverNode(pk, d) {
-			case option.Some{Value: recv}:
+			case option.Some{recv}:
 				let recvText = digestTypeText(pk, d.file, recv, Map[string, string]{})
 				if strings.ReplaceAll(recvText, " ", "") == prov {
 					match refOf(pk, d.file, impl, Map[string, string]{}) {
-					case option.Some{Value: root}:
+					case option.Some{root}:
 						let mut slot option.Option[roleRef] = option.None
 						if root.path == opath && root.name == owner {
-							slot = option.Some{Value: root}
+							slot = option.Some{root}
 						} else {
 							for r in declaredOps(w, root, 0) {
 								if r.path == opath && r.name == owner {
-									slot = option.Some{Value: r}
+									slot = option.Some{r}
 									break
 								}
 							}
 						}
 						match slot {
-						case option.Some{Value: s}:
-							return option.Some{Value: digestFuncClaim{decl: d, root: root, slot: s, recv: recv}}
+						case option.Some{s}:
+							return option.Some{digestFuncClaim{decl: d, root: root, slot: s, recv: recv}}
 						case option.None:
 						}
 					case option.None:
@@ -1308,7 +1308,7 @@ func digestFuncReceiverNode(pk digestPkg, d topDecl) option.Option[dense.ID[synt
 				match syntax.ViewOf(p.Tree, syntax.Item(p.Tree, fl.List, 0)) {
 				case syntax.Field as f:
 					match dense.Unpack(f.Type) {
-					case option.Some{Value: t}:
+					case option.Some{t}:
 						return digestReceiverElem(pk, d.file, t)
 					case option.None:
 					}
@@ -1329,7 +1329,7 @@ func digestReceiverElem(pk digestPkg, f int, t dense.ID[syntax.Node]) option.Opt
 	case syntax.StarExpr as se:
 		return digestReceiverElem(pk, f, se.X)
 	case _:
-		return option.Some{Value: t}
+		return option.Some{t}
 	}
 }
 
@@ -1368,14 +1368,14 @@ func digestTypeText(pk digestPkg, f int, x dense.ID[syntax.Node], subst Map[stri
 	case syntax.Name:
 		let name = syntax.NameText(p, x)
 		match subst.Get(name) {
-		case option.Some{Value: v}:
+		case option.Some{v}:
 			return v
 		case option.None:
 			return name
 		}
 	case syntax.SelectorExpr as se:
 		match pk.imps[f].Get(syntax.NameText(p, se.X)) {
-		case option.Some{Value: path}:
+		case option.Some{path}:
 			let (_, pkgName) = splitLastSlash(path)
 			return pkgName + "." + syntax.NameText(p, se.Sel)
 		case option.None:
@@ -1408,7 +1408,7 @@ func substArgs(args []string, m Map[string, string]) []string {
 	let mut out = []string{}
 	for a in args {
 		out = out.Append(match m.Get(a) {
-		case option.Some{Value: v}:
+		case option.Some{v}:
 			v
 		case option.None:
 			a
@@ -1421,7 +1421,7 @@ func substArgs(args []string, m Map[string, string]) []string {
 func typeNamed(pk digestPkg, name string) option.Option[topDecl] {
 	for d in topNamed(pk, name) {
 		if d.kind == "type" {
-			return option.Some{Value: d}
+			return option.Some{d}
 		}
 	}
 	option.None
@@ -1441,7 +1441,7 @@ func lawIn(pk digestPkg, d topDecl, name string) option.Option[dense.ID[syntax.N
 		match syntax.ViewOf(p.Tree, x) {
 		case syntax.LawDecl as ld:
 			if syntax.NameText(p, ld.Name) == name {
-				return option.Some{Value: x}
+				return option.Some{x}
 			}
 		case _:
 		}
@@ -1455,7 +1455,7 @@ func typeParamNames(pk digestPkg, d topDecl) []string {
 	let p = pk.files[d.file].Parsed
 	let mut out = []string{}
 	match typeParamsOf(p.Tree, d.node) {
-	case option.Some{Value: list}:
+	case option.Some{list}:
 		match syntax.ViewOf(p.Tree, list) {
 		case syntax.FieldList as fl:
 			for i in 0..syntax.Len(fl.List) {
@@ -1481,10 +1481,10 @@ func interfaceMembers(pk digestPkg, d topDecl) option.Option[syntax.List] {
 	match syntax.ViewOf(p.Tree, d.node) {
 	case syntax.TypeDecl as td:
 		match dense.Unpack(td.Spec) {
-		case option.Some{Value: s}:
+		case option.Some{s}:
 			match syntax.ViewOf(p.Tree, s) {
 			case syntax.InterfaceType as it:
-				option.Some{Value: it.Members}
+				option.Some{it.Members}
 			case _:
 				option.None
 			}
@@ -1502,15 +1502,15 @@ func included(pk digestPkg, d topDecl, m Map[string, string]) []roleRef {
 	let mut out = []roleRef{}
 	let p = pk.files[d.file].Parsed
 	match interfaceMembers(pk, d) {
-	case option.Some{Value: members}:
+	case option.Some{members}:
 		for i in 0..syntax.Len(members) {
 			match syntax.ViewOf(p.Tree, syntax.Item(p.Tree, members, i)) {
 			case syntax.Field as fl:
 				if syntax.Len(fl.Names) == 0 {
 					match dense.Unpack(fl.Type) {
-					case option.Some{Value: t}:
+					case option.Some{t}:
 						match refOf(pk, d.file, t, m) {
-						case option.Some{Value: r}:
+						case option.Some{r}:
 							out = out.Append(r)
 						case option.None:
 						}
@@ -1533,9 +1533,9 @@ func declaredOps(w mut digestWalk, r roleRef, depth int) []roleRef {
 		return out
 	}
 	match pkgOf(w, r.path) {
-	case option.Some{Value: pk}:
+	case option.Some{pk}:
 		match typeNamed(pk, r.name) {
-		case option.Some{Value: d}:
+		case option.Some{d}:
 			let params = typeParamNames(pk, d)
 			let mut m = Map[string, string]{}
 			for i, name in params {
@@ -1562,10 +1562,10 @@ func claimSlot(w mut digestWalk, pk digestPkg, d topDecl, path string, owner str
 	case syntax.TypeDecl as td:
 		for i in 0..syntax.Len(td.Implements) {
 			match refOf(pk, d.file, syntax.Item(p.Tree, td.Implements, i), Map[string, string]{}) {
-			case option.Some{Value: root}:
+			case option.Some{root}:
 				for slot in []roleRef{root}.Concat(declaredOps(w, root, 0)) {
 					if slot.path == path && slot.name == owner {
-						return option.Some{Value: (root, slot)}
+						return option.Some{(root, slot)}
 					}
 				}
 			case option.None:
@@ -1583,7 +1583,7 @@ func opNames(w mut digestWalk, pk digestPkg, d topDecl) []string {
 	let mut out = []string{}
 	let p = pk.files[d.file].Parsed
 	match interfaceMembers(pk, d) {
-	case option.Some{Value: members}:
+	case option.Some{members}:
 		for i in 0..syntax.Len(members) {
 			match syntax.ViewOf(p.Tree, syntax.Item(p.Tree, members, i)) {
 			case syntax.Field as fl:
@@ -1597,18 +1597,18 @@ func opNames(w mut digestWalk, pk digestPkg, d topDecl) []string {
 	}
 	for inc in included(pk, d, Map[string, string]{}) {
 		match pkgOf(w, inc.path) {
-		case option.Some{Value: ipk}:
+		case option.Some{ipk}:
 			match typeNamed(ipk, inc.name) {
-			case option.Some{Value: id}:
+			case option.Some{id}:
 				out = out.Concat(opNames(w, ipk, id))
 			case option.None:
 				// An ergo:alias re-export includes the prelude type it names.
 				match ipk.digestAliasOf(inc.name) {
-				case option.Some{Value: target}:
+				case option.Some{target}:
 					match pkgOf(w, "prelude") {
-					case option.Some{Value: ppk}:
+					case option.Some{ppk}:
 						match typeNamed(ppk, target) {
-						case option.Some{Value: id}:
+						case option.Some{id}:
 							out = out.Concat(opNames(w, ppk, id))
 						case option.None:
 						}
@@ -1636,9 +1636,9 @@ func digestAliasOf(pk digestPkg, name string) option.Option[string] {
 			case syntax.TypeDecl as td:
 				if syntax.NameText(p, td.Name) == name {
 					match syntax.DirectiveAbove(p, syntax.NodePos(p, d), "ergo:alias") {
-					case option.Some{Value: a}:
+					case option.Some{a}:
 						if a != "" {
-							return option.Some{Value: a}
+							return option.Some{a}
 						}
 					case option.None:
 					}
@@ -1658,24 +1658,24 @@ func refOf(pk digestPkg, f int, x dense.ID[syntax.Node], m Map[string, string]) 
 	match syntax.ViewOf(p.Tree, x) {
 	case syntax.IndexExpr as ix:
 		match refOf(pk, f, ix.X, m) {
-		case option.Some{Value: r}:
+		case option.Some{r}:
 			let mut args = []string{}
 			for i in 0..syntax.Len(ix.Indices) {
 				args = args.Append(argText(pk, f, syntax.Item(p.Tree, ix.Indices, i), m))
 			}
-			option.Some{Value: roleRef{..r, args: args}}
+			option.Some{roleRef{..r, args: args}}
 		case option.None:
 			option.None
 		}
 	case syntax.SelectorExpr as se:
 		match pk.imps[f].Get(syntax.NameText(p, se.X)) {
-		case option.Some{Value: path}:
-			option.Some{Value: roleRef{path: path, name: syntax.NameText(p, se.Sel), args: []string{}}}
+		case option.Some{path}:
+			option.Some{roleRef{path: path, name: syntax.NameText(p, se.Sel), args: []string{}}}
 		case option.None:
 			option.None
 		}
 	case syntax.Name:
-		option.Some{Value: roleRef{path: pk.path, name: syntax.NameText(p, x), args: []string{}}}
+		option.Some{roleRef{path: pk.path, name: syntax.NameText(p, x), args: []string{}}}
 	case _:
 		option.None
 	}
@@ -1688,7 +1688,7 @@ func argText(pk digestPkg, f int, x dense.ID[syntax.Node], m Map[string, string]
 	if syntax.KindOf(p.Tree, x) == syntax.KIdent {
 		let name = syntax.NameText(p, x)
 		match m.Get(name) {
-		case option.Some{Value: v}:
+		case option.Some{v}:
 			return v
 		case option.None:
 		}
@@ -1697,7 +1697,7 @@ func argText(pk digestPkg, f int, x dense.ID[syntax.Node], m Map[string, string]
 		}
 	}
 	match refOf(pk, f, x, m) {
-	case option.Some{Value: r}:
+	case option.Some{r}:
 		showRefIn(r, false)
 	case option.None:
 		syntax.NodeText(p, x)

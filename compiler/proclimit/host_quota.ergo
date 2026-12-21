@@ -84,7 +84,7 @@ func ParseCPUOnline(text string) uint32 {
 			return uint32(0)
 		}
 		match strings.Cut(seg, "-") {
-		case option.Some{Value: h}:
+		case option.Some{h}:
 			let lo = parseDecimalU64(h.Before) catch {
 			case SizeError:
 				return uint32(0)
@@ -323,18 +323,18 @@ func readCgroupLimits(rel string) (uint32, uint64) needs fs.Files {
 func parseDecimalU64(s string) uint64 fails SizeError {
 	let clean = strings.TrimSpace(s)
 	if clean.Len() == 0 {
-		return SizeError{Message: "empty integer"}
+		return SizeError{"empty integer"}
 	}
 	let mut acc = uint64(0)
 	let maxDiv = maxU64 / uint64(10)
 	for i in 0..clean.Len() {
 		let b = clean[i]
 		if b < byte('0') || b > byte('9') {
-			return SizeError{Message: "invalid integer"}
+			return SizeError{"invalid integer"}
 		}
 		let d = uint64(b - byte('0'))
 		if acc > maxDiv || (acc == maxDiv && d > maxU64-acc*uint64(10)) {
-			return SizeError{Message: "integer overflow"}
+			return SizeError{"integer overflow"}
 		}
 		acc = acc*uint64(10) + d
 	}

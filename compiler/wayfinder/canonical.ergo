@@ -346,13 +346,13 @@ func drawValue(r mut rand.SplitMix64, depth int) JsonValue {
 	if kind == 0 {
 		JsonNull
 	} else if kind == 1 {
-		JsonBool{Value: r.IntN(2) == 0}
+		JsonBool{r.IntN(2) == 0}
 	} else if kind == 2 {
-		JsonInt{Value: r.IntN(41) - 20}
+		JsonInt{r.IntN(41) - 20}
 	} else if kind == 3 {
-		JsonNumber{Text: drawNumber(&r)}
+		JsonNumber{drawNumber(&r)}
 	} else if kind == 4 {
-		JsonString{Value: drawText(&r)}
+		JsonString{drawText(&r)}
 	} else if kind == 5 {
 		let n = r.IntN(4)
 		let mut items = []JsonValue{}
@@ -360,7 +360,7 @@ func drawValue(r mut rand.SplitMix64, depth int) JsonValue {
 			let _ = i
 			items = items.Append(drawValue(&r, depth-1))
 		}
-		JsonArray{Items: items}
+		JsonArray{items}
 	} else {
 		let n = r.IntN(4)
 		let mut fields = []JsonField{}
@@ -380,36 +380,36 @@ func drawValue(r mut rand.SplitMix64, depth int) JsonValue {
 // IntList match the message list forms.
 law WayfinderCanonicalJsonLaw(seed uint64) {
 	let ordered = JsonObject{Fields: []JsonField{
-		JsonField{Key: "b", Value: JsonInt{Value: 2}},
-		JsonField{Key: "a", Value: JsonInt{Value: 1}},
-		JsonField{Key: "c", Value: JsonInt{Value: 3}},
+		JsonField{Key: "b", Value: JsonInt{2}},
+		JsonField{Key: "a", Value: JsonInt{1}},
+		JsonField{Key: "c", Value: JsonInt{3}},
 	}, AlwaysSort: false}
 	let orderOK =
 			RenderCanonicalJSON(ordered, true) == "{\n  \"a\": 1,\n  \"b\": 2,\n  \"c\": 3\n}" &&
 			RenderCanonicalJSON(ordered, false) == "{\n  \"b\": 2,\n  \"a\": 1,\n  \"c\": 3\n}" &&
 			RenderCanonicalJSON(JsonObject{Fields: ordered.Fields, AlwaysSort: true}, false) == "{\n  \"a\": 1,\n  \"b\": 2,\n  \"c\": 3\n}"
 	let emptyOK =
-			RenderCanonicalJSON(JsonArray{Items: []JsonValue{}}, true) == "[]" &&
+			RenderCanonicalJSON(JsonArray{[]JsonValue{}}, true) == "[]" &&
 			RenderCanonicalJSON(JsonObject{Fields: []JsonField{}, AlwaysSort: false}, true) == "{}"
 	let raw = "é世—\u2028\u2029<>&"
 	let rawOK =
-			RenderCanonicalJSON(JsonString{Value: raw}, false) == "\""+raw+"\"" &&
-			RenderCanonicalJSON(JsonString{Value: "<&>"}, false) == "\"<&>\""
+			RenderCanonicalJSON(JsonString{raw}, false) == "\""+raw+"\"" &&
+			RenderCanonicalJSON(JsonString{"<&>"}, false) == "\"<&>\""
 	let mut controlsOK = true
 	for k in 0..32 {
 		let text = controlText(k)
-		let rendered = RenderCanonicalJSON(JsonString{Value: text}, false)
-		controlsOK = controlsOK && rendered == "\""+controlEscape(k)+"\"" && decodesAs(rendered, JsonString{Value: text}, false)
+		let rendered = RenderCanonicalJSON(JsonString{text}, false)
+		controlsOK = controlsOK && rendered == "\""+controlEscape(k)+"\"" && decodesAs(rendered, JsonString{text}, false)
 	}
 	let numOK =
-			RenderCanonicalJSON(JsonNumber{Text: "-007"}, false) == "-7" &&
-			RenderCanonicalJSON(JsonNumber{Text: "000"}, false) == "0" &&
-			RenderCanonicalJSON(JsonNumber{Text: "-0"}, false) == "0" &&
-			RenderCanonicalJSON(JsonNumber{Text: "9223372036854775807"}, false) == "9223372036854775807" &&
-			RenderCanonicalJSON(JsonNumber{Text: "-9223372036854775808"}, false) == "-9223372036854775808" &&
-			RenderCanonicalJSON(JsonNumber{Text: "9223372036854775808"}, false) == "9223372036854775808" &&
-			RenderCanonicalJSON(JsonNumber{Text: "1.50"}, false) == "1.50" &&
-			RenderCanonicalJSON(JsonNumber{Text: "1e+3"}, false) == "1e+3"
+			RenderCanonicalJSON(JsonNumber{"-007"}, false) == "-7" &&
+			RenderCanonicalJSON(JsonNumber{"000"}, false) == "0" &&
+			RenderCanonicalJSON(JsonNumber{"-0"}, false) == "0" &&
+			RenderCanonicalJSON(JsonNumber{"9223372036854775807"}, false) == "9223372036854775807" &&
+			RenderCanonicalJSON(JsonNumber{"-9223372036854775808"}, false) == "-9223372036854775808" &&
+			RenderCanonicalJSON(JsonNumber{"9223372036854775808"}, false) == "9223372036854775808" &&
+			RenderCanonicalJSON(JsonNumber{"1.50"}, false) == "1.50" &&
+			RenderCanonicalJSON(JsonNumber{"1e+3"}, false) == "1e+3"
 	let listOK =
 			PyList([]string{}) == "[]" &&
 			PyList([]string{"a", "b"}) == "['a', 'b']" &&
@@ -421,9 +421,9 @@ law WayfinderCanonicalJsonLaw(seed uint64) {
 	}
 	let fixed = JsonObject{
 		Fields: []JsonField{
-			JsonField{Key: "z", Value: JsonArray{Items: []JsonValue{JsonNull, JsonBool{Value: true}, JsonString{Value: "é\u2028<&>\u0001"}}}},
-			JsonField{Key: "a", Value: JsonNumber{Text: "-007"}},
-			JsonField{Key: "m", Value: JsonObject{Fields: []JsonField{JsonField{Key: "b", Value: JsonInt{Value: -2}}, JsonField{Key: "a", Value: JsonObject{Fields: []JsonField{}, AlwaysSort: false}}}, AlwaysSort: false}},
+			JsonField{Key: "z", Value: JsonArray{[]JsonValue{JsonNull, JsonBool{true}, JsonString{"é\u2028<&>\u0001"}}}},
+			JsonField{Key: "a", Value: JsonNumber{"-007"}},
+			JsonField{Key: "m", Value: JsonObject{Fields: []JsonField{JsonField{Key: "b", Value: JsonInt{-2}}, JsonField{Key: "a", Value: JsonObject{Fields: []JsonField{}, AlwaysSort: false}}}, AlwaysSort: false}},
 		},
 		AlwaysSort: false,
 	}

@@ -29,17 +29,17 @@ func ColumnOf(r run.Run) option.Option[Column] {
 	case run.Unsubmitted:
 		option.None
 	case run.Queued:
-		option.Some[Column]{Value: InQueue}
+		option.Some[Column]{InQueue}
 	case run.Running:
-		option.Some[Column]{Value: InRun}
+		option.Some[Column]{InRun}
 	case run.Failing:
-		option.Some[Column]{Value: InFailure}
+		option.Some[Column]{InFailure}
 	case run.Done as d:
 		match d.Outcome {
 		case run.Passed:
-			option.Some[Column]{Value: InPassed}
+			option.Some[Column]{InPassed}
 		case run.GaveUp, run.Cancelled:
-			option.Some[Column]{Value: InStopped}
+			option.Some[Column]{InStopped}
 		}
 	}
 }
@@ -49,15 +49,15 @@ func ColumnOf(r run.Run) option.Option[Column] {
 func moved(e run.Event) option.Option[Column] {
 	match e {
 	case run.Submitted:
-		option.Some[Column]{Value: InQueue}
+		option.Some[Column]{InQueue}
 	case run.Started, run.Retried:
-		option.Some[Column]{Value: InRun}
+		option.Some[Column]{InRun}
 	case run.StageFailed:
-		option.Some[Column]{Value: InFailure}
+		option.Some[Column]{InFailure}
 	case run.Finished:
-		option.Some[Column]{Value: InPassed}
+		option.Some[Column]{InPassed}
 	case run.Abandoned, run.Stopped:
-		option.Some[Column]{Value: InStopped}
+		option.Some[Column]{InStopped}
 	case run.StagePassed:
 		option.None
 	}
@@ -127,7 +127,7 @@ law BoardIsFoldOfEvents(acts []Act) {
 		case option.None:
 			run.Unsubmitted
 		}
-		let c = if a.Move%4 == 0 { run.Cancel{Why: "stop"} } else { run.Forward(s, a.OK, a.Stages) }
+		let c = if a.Move%4 == 0 { run.Cancel{"stop"} } else { run.Forward(s, a.OK, a.Stages) }
 		let es = run.Decide(s, c) catch {
 		case run.WrongState, run.WrongStage, run.Closed, run.BadLength:
 			[]run.Event{}

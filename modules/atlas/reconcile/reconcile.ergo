@@ -177,7 +177,7 @@ func settleTurnAsLost(ts turn.TurnState) turn.TurnState {
 	} else {
 		dis
 	}
-	turn.StepTurn(cancelledReady, turn.ActionFinishTurn{Outcome: turn.OutcomeLost}) catch {
+	turn.StepTurn(cancelledReady, turn.ActionFinishTurn{turn.OutcomeLost}) catch {
 	case turn.TurnAlreadyEnded | turn.InvalidTurnTransition | turn.AdapterPolicyRefusal | turn.RetryAfterFirstDeltaDenied:
 		cancelledReady
 	}
@@ -217,7 +217,7 @@ func reconcileHandlePass(snap BootSnapshot) (handle.RegistryState, []HandleActio
 			continue
 		}
 		if !handle.IsOpen(h.Disposition) {
-			handlePlans = handlePlans.Append(PlanAlreadySettled{ID: h.ID})
+			handlePlans = handlePlans.Append(PlanAlreadySettled{h.ID})
 			continue
 		}
 		if handle.IsSurvivableAcrossRestart(h.Kind) {
@@ -236,7 +236,7 @@ func reconcileHandlePass(snap BootSnapshot) (handle.RegistryState, []HandleActio
 			(reg, false)
 		}
 		reg = settledReg
-		handlePlans = handlePlans.Append(PlanSettleLostOnce{ID: h.ID})
+		handlePlans = handlePlans.Append(PlanSettleLostOnce{h.ID})
 		lostCallIDs = lostCallIDs.Append(h.ID)
 		lostNoticeNames = lostNoticeNames.Append(string(h.ID))
 	}
@@ -266,14 +266,14 @@ func reconcileTurnPass(turns []turn.TurnState) ([]TurnActionPlan, []turn.TurnSta
 	for _, ts in turns {
 		match ts.Phase {
 		case turn.PhaseEnded:
-			turnPlans = turnPlans.Append(PlanKeepEndedTurn{ID: ts.ID})
+			turnPlans = turnPlans.Append(PlanKeepEndedTurn{ts.ID})
 			reconciledTurns = reconciledTurns.Append(ts)
 		case turn.PhaseQueued:
-			turnPlans = turnPlans.Append(PlanKeepQueuedTurn{ID: ts.ID})
+			turnPlans = turnPlans.Append(PlanKeepQueuedTurn{ts.ID})
 			reconciledTurns = reconciledTurns.Append(ts)
 		case turn.PhaseUnsure | turn.PhaseDispatched | turn.PhaseConfirmed:
 			let lostTurn = settleTurnAsLost(ts)
-			turnPlans = turnPlans.Append(PlanSettleUnsureTurnLost{ID: ts.ID})
+			turnPlans = turnPlans.Append(PlanSettleUnsureTurnLost{ts.ID})
 			reconciledTurns = reconciledTurns.Append(lostTurn)
 		}
 	}
@@ -315,7 +315,7 @@ func BootReconcile(snap BootSnapshot) ReconcilePlan {
 			continue
 		case turn.RequestApproval | turn.RequestAuth:
 		}
-		let nextReq = turn.StepRequest(req, turn.ReqReboot{Survives: snap.PendingRequestsSurviveBoot}) catch {
+		let nextReq = turn.StepRequest(req, turn.ReqReboot{snap.PendingRequestsSurviveBoot}) catch {
 		case turn.RequestRequiresLiveSession | turn.RequestAlreadyAnswered | turn.RequestAlreadyDelivered | turn.InvalidRequestTransition:
 			req
 		}
@@ -803,6 +803,6 @@ test ReconcileSettlesActiveTurnAsLostAndKeepsForeignCalls {
 	assert plan.DeliveredWakeIDs == []string{"d-1"}
 	assert plan.ReconciledTurns.Len() == 1
 	assert plan.ReconciledTurns[0].Phase == turn.PhaseEnded
-	assert plan.ReconciledTurns[0].Outcome == option.Some[turn.TurnOutcome]{Value: turn.OutcomeLost}
+	assert plan.ReconciledTurns[0].Outcome == option.Some[turn.TurnOutcome]{turn.OutcomeLost}
 	assert plan.LostNotice.Len() > 0 && plan.LostNotice.Len() <= 160
 }

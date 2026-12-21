@@ -47,7 +47,7 @@ func contentType(c recordedCase) string {
 // Limits: a body over MaxBodyBytes is http.BodyTooLarge.
 func requestOf(c recordedCase) http.Request {
 	let text = read("recorded/" + c.Case + ".request.json")
-	let body http.Body = if text.Len() > Limits().MaxBodyBytes { http.BodyTooLarge{Limit: Limits().MaxBodyBytes} } else { http.Buffered{Text: text} }
+	let body http.Body = if text.Len() > Limits().MaxBodyBytes { http.BodyTooLarge{Limits().MaxBodyBytes} } else { http.Buffered{text} }
 	http.Request{Method: c.Method, Path: c.Path, RawPath: c.Path, Query: []http.Field{}, Header: []http.Field{http.Field{Name: "Content-Type", Value: contentType(c)}}, Body: body}
 }
 

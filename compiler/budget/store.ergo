@@ -79,11 +79,11 @@ type NotYet {
 func Open(cfg Config) Store fails StoreError needs fs.Writes {
 	fs.Writes.MkdirAll(filepath.Join([]string{cfg.State, "entries"})) catch {
 	case fs.Denied as e:
-		return StoreError{Message: "budget: \(e.Path): denied"}
+		return StoreError{"budget: \(e.Path): denied"}
 	case fs.Failed as e:
 		return storeErrorAt(e.Path, e.Reason)
 	}
-	Store{Cfg: cfg}
+	Store{cfg}
 }
 
 // Take joins req to the budget and admits it if it fits now, returning
@@ -96,7 +96,7 @@ func Open(cfg Config) Store fails StoreError needs fs.Writes {
 func Take(s Store, req Request) Grant fails NotYet | StoreError needs fs.Files | fs.Writes {
 	let cfg = s.Cfg
 	if req.Width < uint32(1) || req.Width > cfg.Cores {
-		return StoreError{Message: "budget: width \(req.Width) is not in 1 to \(cfg.Cores)"}
+		return StoreError{"budget: width \(req.Width) is not in 1 to \(cfg.Cores)"}
 	}
 	let rules = try rulesFor(cfg)
 	let mut st = try readState(cfg)
@@ -139,7 +139,7 @@ func Take(s Store, req Request) Grant fails NotYet | StoreError needs fs.Files |
 	let marker = entryMarkerPath(cfg, id)
 	fs.Writes.Mkdir(marker, fs.SharedDir()) catch {
 	case fs.Exists as e:
-		return StoreError{Message: "budget: \(e.Path): entry marker already exists"}
+		return StoreError{"budget: \(e.Path): entry marker already exists"}
 	case fs.NotFound as e:
 		return storeErrorAt(e.Path, "not found")
 	case fs.Denied as e:
@@ -168,7 +168,7 @@ func Take(s Store, req Request) Grant fails NotYet | StoreError needs fs.Files |
 			}
 		}
 	}
-	return StoreError{Message: "budget: entry \(id) was admitted without a holder row"}
+	return StoreError{"budget: entry \(id) was admitted without a holder row"}
 }
 
 // Release gives the grant's cores and memory back (the model's Remove):
@@ -177,7 +177,7 @@ func Take(s Store, req Request) Grant fails NotYet | StoreError needs fs.Files |
 // second Release finds no entry and no marker and still succeeds.
 func Release(g Grant) fails StoreError needs fs.Files | fs.Writes {
 	if g.ID == "" {
-		return StoreError{Message: "budget: release of a grant with no id"}
+		return StoreError{"budget: release of a grant with no id"}
 	}
 	let cfg = g.Cfg
 	let rules = try rulesFor(cfg)
@@ -212,7 +212,7 @@ func Status(s Store) string fails StoreError needs fs.Files {
 
 // storeErrorAt is a StoreError at path for the one reason.
 func storeErrorAt(path string, why string) StoreError {
-	StoreError{Message: "budget: \(path): \(why)"}
+	StoreError{"budget: \(path): \(why)"}
 }
 
 // stateJSONPath is cfg's state.json.
@@ -249,7 +249,7 @@ func readState(cfg Config) State fails StoreError needs fs.Files {
 	}
 	DecodeStateJSON(text) catch {
 	case BudgetError as e:
-		return StoreError{Message: "budget: \(path): \(e.Message)"}
+		return StoreError{"budget: \(path): \(e.Message)"}
 	}
 }
 
@@ -288,7 +288,7 @@ func rulesFor(cfg Config) Rules fails StoreError needs fs.Files {
 		if !missing {
 			peaks = DecodePeaksJSON(text) catch {
 			case BudgetError as e:
-				return StoreError{Message: "budget: \(path): \(e.Message)"}
+				return StoreError{"budget: \(path): \(e.Message)"}
 			}
 		}
 	}

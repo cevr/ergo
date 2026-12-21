@@ -74,11 +74,11 @@ func KeyOfRefusal(e RefusalEntry) RefusalKey {
 	case RefusalHoldRecord as h:
 		HoldEntryKey{Scope: h.Scope, Login: h.Login, Model: h.Model}
 	case HeldStartRecord as s:
-		StartEntryKey{ID: s.StartID}
+		StartEntryKey{s.StartID}
 	case NoticeRecord as n:
-		NoticeEntryKey{ID: n.ID}
+		NoticeEntryKey{n.ID}
 	case SteerRecord as s:
-		SteerEntryKey{ID: s.ID}
+		SteerEntryKey{s.ID}
 	case DeskClockRecord:
 		ClockEntryKey
 	}
@@ -124,7 +124,7 @@ func decideRefusalCmd(cmd CmdRecordRefusal) []Event fails Refusal {
 			return InvalidInput{Field: "desk_clock", Reason: "negative events"}
 		}
 	}
-	[]Event{EvRefusalRecorded{Entry: cmd.Entry}}
+	[]Event{EvRefusalRecorded{cmd.Entry}}
 }
 
 func applyRefusalRecorded(s State, e EvRefusalRecorded) State {

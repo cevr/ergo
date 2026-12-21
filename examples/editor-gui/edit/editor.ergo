@@ -52,7 +52,7 @@ law GotoLandsOnARune(text string, signals []Signal, at int) {
 	let s = Run(Open(text), signals)
 	let d = DocOf(s)
 	let to = if at < 0 { 0 } else if at > piece.Len(d.Buf) { piece.Len(d.Buf) } else { at }
-	let c = DocOf(After(s, Goto{At: at})).Caret
+	let c = DocOf(After(s, Goto{at})).Caret
 	match s {
 	case Searching:
 		c == d.Caret
@@ -76,7 +76,7 @@ law CopyIsTheSelection(text string, signals []Signal, a int, b int) {
 		let hi = if l.Anchor < d.Caret { d.Caret } else { l.Anchor }
 		match Step(s, Copy) {
 		case machines.Emit[State, Output] as e:
-			e.Next == s && e.Output == Copied{Text: piece.Slice(d.Buf, lo, hi)}
+			e.Next == s && e.Output == Copied{piece.Slice(d.Buf, lo, hi)}
 		case machines.Enter[State], machines.Stay[State], machines.Tell[State, Output], machines.Ignore, machines.Reject, machines.Done[Output]:
 			false
 		}
@@ -91,7 +91,7 @@ func selection(text string, signals []Signal, a int, b int) State {
 	let s = Run(Open(text), signals)
 	match s {
 	case Editing:
-		After(After(After(s, Goto{At: a}), Select), Goto{At: b})
+		After(After(After(s, Goto{a}), Select), Goto{b})
 	case Selecting, Searching:
 		s
 	}
@@ -117,7 +117,7 @@ law CutThenPasteRestores(text string, signals []Signal, a int, b int) {
 				return false
 			}
 			let undos = if lo < hi { d.Undo.Len() + 1 } else { d.Undo.Len() }
-			copied == piece.Slice(d.Buf, lo, hi) && cut.Undo.Len() == undos && Text(DocOf(After(e.Next, Type{Text: copied}))) == Text(d)
+			copied == piece.Slice(d.Buf, lo, hi) && cut.Undo.Len() == undos && Text(DocOf(After(e.Next, Type{copied}))) == Text(d)
 		case machines.Enter[State], machines.Stay[State], machines.Tell[State, Output], machines.Ignore, machines.Reject, machines.Done[Output]:
 			false
 		}
@@ -132,9 +132,9 @@ law CutThenPasteRestores(text string, signals []Signal, a int, b int) {
 law ReplacePutsTheCaretAtTheFirstMatch(text string, query string, by string) {
 	let q = if query == "" { "ab" } else { query }
 	let body = q + text + q
-	let s = After(After(Open(body), Find), Type{Text: q})
+	let s = After(After(Open(body), Find), Type{q})
 	let at = After(s, Next)
-	match Step(at, Replace{With: by}) {
+	match Step(at, Replace{by}) {
 	case machines.Enter[State] as e:
 		let d = DocOf(e.Next)
 		// The text starts with the query, so the first match is at 0 and Next
@@ -155,10 +155,10 @@ law TypeOverSelectionEndsAfterTheText(text string, at int, typed string) {
 		return true
 	}
 	let start = if at < 0 { 0 } else { at % n }
-	let s1 = After(s0, Goto{At: start})
+	let s1 = After(s0, Goto{start})
 	let lo = DocOf(s1).Caret
-	let s = After(After(s1, Select), Goto{At: n})
-	match Step(s, Type{Text: typed}) {
+	let s = After(After(s1, Select), Goto{n})
+	match Step(s, Type{typed}) {
 	case machines.Enter[State] as e:
 		let d = DocOf(e.Next)
 		d.Caret == lo+typed.Len() && Text(d) == piece.Slice(DocOf(s0).Buf, 0, lo)+typed
@@ -173,10 +173,10 @@ law LineMoveKeepsTheColumn(text string, at int) {
 	let line = "abcdefghij"
 	let body = line + "\n" + line + "\n" + text
 	let col = if at < 0 { -(at + 1) % 10 } else { at % 10 }
-	let s = After(Open(body), Goto{At: col})
+	let s = After(Open(body), Goto{col})
 	let d = DocOf(s)
-	let down = DocOf(After(s, Down{N: 1}))
-	let up = DocOf(After(After(s, Down{N: 1}), Up{N: 1}))
+	let down = DocOf(After(s, Down{1}))
+	let up = DocOf(After(After(s, Down{1}), Up{1}))
 		LineOf(d, d.Caret) == 1 && Column(d, d.Caret) == col &&
 		Column(d, down.Caret) == col && Column(d, up.Caret) == col
 }
@@ -187,7 +187,7 @@ law SavedClearsTheDirtyFlag(text string, typed string) {
 	if typed == "" {
 		return true
 	}
-	let s = After(Open(text), Type{Text: typed})
+	let s = After(Open(text), Type{typed})
 	let d = DocOf(s)
 	let saved = DocOf(After(s, Saved))
 	d.Dirty && !saved.Dirty && Text(saved) == Text(d) && saved.Caret == d.Caret
@@ -199,7 +199,7 @@ law SavedClearsTheDirtyFlag(text string, typed string) {
 type Output = Write{Text string} | Copied{Text string}
 
 // Open is the editor on the text, editing, with the caret at the start.
-func Open(text string) State { Editing{D: Load(text)} }
+func Open(text string) State { Editing{Load(text)} }
 
 // DocOf is the document of any mode.
 func DocOf(s State) Doc {
@@ -232,21 +232,21 @@ func editing(d Doc, sig Signal) machines.Decision[State, Output] {
 		if t.Text == "" {
 			return machines.Reject
 		}
-		machines.Stay[State]{Next: Editing{D: Insert(d, t.Text)}}
+		machines.Stay[State]{Next: Editing{Insert(d, t.Text)}}
 	case Back:
 		let n = RuneBefore(d, d.Caret)
 		if n == 0 {
 			return machines.Reject
 		}
-		machines.Stay[State]{Next: Editing{D: Erase(d, d.Caret-n, d.Caret)}}
+		machines.Stay[State]{Next: Editing{Erase(d, d.Caret-n, d.Caret)}}
 	case Del:
 		let n = RuneAfter(d, d.Caret)
 		if n == 0 {
 			return machines.Reject
 		}
-		machines.Stay[State]{Next: Editing{D: Erase(d, d.Caret, d.Caret+n)}}
+		machines.Stay[State]{Next: Editing{Erase(d, d.Caret, d.Caret+n)}}
 	case Left, Right, Up, Down, Home, End, Top, Bottom, Goto:
-		machines.Stay[State]{Next: Editing{D: Doc{..d, Caret: Move(d, sig)}}}
+		machines.Stay[State]{Next: Editing{Doc{..d, Caret: Move(d, sig)}}}
 	case Select:
 		machines.Enter[State]{Next: Selecting{D: d, Anchor: d.Caret}}
 	case Find:
@@ -255,16 +255,16 @@ func editing(d Doc, sig Signal) machines.Decision[State, Output] {
 		if d.Undo.Len() == 0 {
 			return machines.Reject
 		}
-		machines.Stay[State]{Next: Editing{D: Undone(d)}}
+		machines.Stay[State]{Next: Editing{Undone(d)}}
 	case RedoIt:
 		if d.Redo.Len() == 0 {
 			return machines.Reject
 		}
-		machines.Stay[State]{Next: Editing{D: Redone(d)}}
+		machines.Stay[State]{Next: Editing{Redone(d)}}
 	case Save:
-		machines.Emit[State, Output]{Next: Editing{D: d}, Output: Write{Text: Text(d)}}
+		machines.Emit[State, Output]{Next: Editing{d}, Output: Write{Text(d)}}
 	case Saved:
-		machines.Stay[State]{Next: Editing{D: Doc{..d, Dirty: false}}}
+		machines.Stay[State]{Next: Editing{Doc{..d, Dirty: false}}}
 	case Next, Replace, Escape, Copy, Cut:
 		machines.Reject
 	}
@@ -284,17 +284,17 @@ func selecting(l Selecting, sig Signal) machines.Decision[State, Output] {
 			edits = edits.Append(Deleted{At: lo, Text: piece.Slice(d.Buf, lo, hi)})
 		}
 		edits = edits.Append(Inserted{At: lo, Text: t.Text})
-		machines.Enter[State]{Next: Editing{D: Make(d, edits, lo+t.Text.Len())}}
+		machines.Enter[State]{Next: Editing{Make(d, edits, lo+t.Text.Len())}}
 	case Back, Del:
-		machines.Enter[State]{Next: Editing{D: Erase(d, lo, hi)}}
+		machines.Enter[State]{Next: Editing{Erase(d, lo, hi)}}
 	case Copy:
-		machines.Emit[State, Output]{Next: l, Output: Copied{Text: piece.Slice(d.Buf, lo, hi)}}
+		machines.Emit[State, Output]{Next: l, Output: Copied{piece.Slice(d.Buf, lo, hi)}}
 	case Cut:
-		machines.Emit[State, Output]{Next: Editing{D: Erase(d, lo, hi)}, Output: Copied{Text: piece.Slice(d.Buf, lo, hi)}}
+		machines.Emit[State, Output]{Next: Editing{Erase(d, lo, hi)}, Output: Copied{piece.Slice(d.Buf, lo, hi)}}
 	case Left, Right, Up, Down, Home, End, Top, Bottom, Goto:
 		machines.Stay[State]{Next: Selecting{D: Doc{..d, Caret: Move(d, sig)}, Anchor: l.Anchor}}
 	case Escape:
-		machines.Enter[State]{Next: Editing{D: d}}
+		machines.Enter[State]{Next: Editing{d}}
 	case Saved:
 		machines.Stay[State]{Next: Selecting{D: Doc{..d, Dirty: false}, Anchor: l.Anchor}}
 	case Select, Find, Next, Replace, UndoIt, RedoIt, Save:
@@ -331,13 +331,13 @@ func searching(f Searching, sig Signal) machines.Decision[State, Output] {
 			edits = edits.Append(Inserted{At: at[i], Text: r.With})
 			i = i - 1
 		}
-		machines.Enter[State]{Next: Editing{D: Make(d, edits, at[0])}}
+		machines.Enter[State]{Next: Editing{Make(d, edits, at[0])}}
 	case Escape:
-		machines.Enter[State]{Next: Editing{D: Doc{..d, Caret: f.Origin}}}
+		machines.Enter[State]{Next: Editing{Doc{..d, Caret: f.Origin}}}
 	case Saved:
 		machines.Stay[State]{Next: Searching{D: Doc{..d, Dirty: false}, Query: f.Query, Origin: f.Origin, Count: f.Count}}
 	case Find:
-		machines.Enter[State]{Next: Editing{D: d}}
+		machines.Enter[State]{Next: Editing{d}}
 	case Del, Left, Right, Up, Down, Home, End, Top, Bottom, Select, UndoIt, RedoIt, Save, Goto, Copy, Cut:
 		machines.Reject
 	}

@@ -136,11 +136,11 @@ func Init(dir string, opts InitOptions, host fs.Host) Repository fails NotARepos
 			reftable.RefRecord{
 				Name:        "HEAD",
 				UpdateIndex: uint64(1),
-				Value:       reftable.RefSymref{Target: "refs/heads/" + branch},
+				Value:       reftable.RefSymref{"refs/heads/" + branch},
 			},
 		}, []reftable.LogRecord{}, locks.Atomic, host) catch {
 		case reftable.BadMagic, reftable.UnsupportedVersion, reftable.HashFormatMismatch, reftable.TruncatedTable, reftable.HeaderFooterMismatch, reftable.CorruptChecksum, reftable.CorruptBlock, reftable.CorruptRecord, reftable.ZlibFailed, reftable.InvalidUpdateIndex, reftable.LockFailed:
-			return RefError{Detail: "failed to initialize reftable stack"}
+			return RefError{"failed to initialize reftable stack"}
 		case reftable.IOFailed as e:
 			return IOFailed{Op: e.Op, Detail: e.Detail}
 		}
@@ -258,25 +258,25 @@ func CloneLocal(srcDir string, dstDir string, opts CloneOptions, host fs.Host) R
 	fetchOpts.Durability = opts.Durability
 	let _ = local.Fetch(src.Layout, dst.Layout, specs, fetchOpts, host) catch {
 	case local.InvalidRefspec as e:
-		return TransferFailed{Detail: "invalid refspec: " + e.Spec}
+		return TransferFailed{"invalid refspec: " + e.Spec}
 	case local.HashFormatMismatch as e:
-		return TransferFailed{Detail: "hash format mismatch: " + e.SrcFormat + " vs " + e.DstFormat}
+		return TransferFailed{"hash format mismatch: " + e.SrcFormat + " vs " + e.DstFormat}
 	case local.NonFastForward as e:
-		return TransferFailed{Detail: "non-fast-forward: " + e.Ref}
+		return TransferFailed{"non-fast-forward: " + e.Ref}
 	case local.LeaseMismatch as e:
-		return TransferFailed{Detail: "lease mismatch: " + e.Ref}
+		return TransferFailed{"lease mismatch: " + e.Ref}
 	case local.ReceiveCurrentBranch as e:
-		return TransferFailed{Detail: "receive current branch: " + e.Ref}
+		return TransferFailed{"receive current branch: " + e.Ref}
 	case local.MissingRef as e:
-		return TransferFailed{Detail: "missing ref: " + e.Ref}
+		return TransferFailed{"missing ref: " + e.Ref}
 	case local.MissingObject:
-		return TransferFailed{Detail: "missing object during clone"}
+		return TransferFailed{"missing object during clone"}
 	case local.DanglingObject:
-		return TransferFailed{Detail: "dangling object during clone"}
+		return TransferFailed{"dangling object during clone"}
 	case local.TransferFailed as e:
-		return TransferFailed{Detail: e.Detail}
+		return TransferFailed{e.Detail}
 	case local.RefUpdateFailed as e:
-		return RefError{Detail: e.Detail}
+		return RefError{e.Detail}
 	case local.IOFailed as e:
 		return IOFailed{Op: e.Op, Detail: e.Detail}
 	}
@@ -306,27 +306,27 @@ func CloneLocal(srcDir string, dstDir string, opts CloneOptions, host fs.Host) R
 		coOpts.Durability = opts.Durability
 		let _ = checkout.CheckoutBranch(dst.Layout, defaultBranch, coOpts, host) catch {
 		case checkout.BareRepository:
-			return BareRepository{Op: "clone-checkout"}
+			return BareRepository{"clone-checkout"}
 		case checkout.UnsafePath as e:
-			return CheckoutFailed{Detail: e.Reason}
+			return CheckoutFailed{e.Reason}
 		case checkout.SymlinkTraversal as e:
-			return CheckoutFailed{Detail: "symlink traversal: " + e.Path}
+			return CheckoutFailed{"symlink traversal: " + e.Path}
 		case checkout.DirtyOverwrite as e:
-			return CheckoutFailed{Detail: "dirty overwrite: " + e.Path}
+			return CheckoutFailed{"dirty overwrite: " + e.Path}
 		case checkout.UntrackedOverwrite as e:
-			return CheckoutFailed{Detail: "untracked overwrite: " + e.Path}
+			return CheckoutFailed{"untracked overwrite: " + e.Path}
 		case checkout.UnmergedIndex as e:
-			return CheckoutFailed{Detail: "unmerged index: " + e.Path}
+			return CheckoutFailed{"unmerged index: " + e.Path}
 		case checkout.InvalidTarget as e:
-			return CheckoutFailed{Detail: e.Reason}
+			return CheckoutFailed{e.Reason}
 		case checkout.MissingObject:
-			return ObjectError{Detail: "missing object during clone checkout"}
+			return ObjectError{"missing object during clone checkout"}
 		case checkout.TreeError as e:
-			return ObjectError{Detail: e.Detail}
+			return ObjectError{e.Detail}
 		case checkout.IndexError as e:
-			return IndexError{Detail: e.Detail}
+			return IndexError{e.Detail}
 		case checkout.RefError as e:
-			return RefError{Detail: e.Detail}
+			return RefError{e.Detail}
 		case checkout.IOFailed as e:
 			return IOFailed{Op: e.Op, Detail: e.Detail}
 		}

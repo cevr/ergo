@@ -220,8 +220,8 @@ law PopWithinWaitsUpToD(g int, w int) {
 		let v = got.Poll()
 		let at = got.Poll()
 		let asleep = got.Poll()
-		let took = v == option.Some[int]{Value: 7} && at == option.Some[int]{Value: gap} && q.Len() == 0 && asleep == option.Some[int]{Value: 0}
-		let expired = v == option.Some[int]{Value: -1} && at == option.Some[int]{Value: d} && q.Len() == 1
+		let took = v == option.Some[int]{7} && at == option.Some[int]{gap} && q.Len() == 0 && asleep == option.Some[int]{0}
+		let expired = v == option.Some[int]{-1} && at == option.Some[int]{d} && q.Len() == 1
 		if gap < d {
 			took
 		} else if gap > d {

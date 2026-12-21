@@ -26,14 +26,14 @@ law DocsSearchLeavesWhenCellHasAListing(k int where 0 <= k && k <= 3) {
 law SnapshotSinceMatchesStoredSeqOnly(v int) {
 	with context { VM: NewScripted() } {
 		let (s0, _) = feed(opened(), EvalFrame{Cell: "g", Code: "set x " + strconv.Itoa(v), Tools: []string{}, Given: NothingGiven()})
-		let (s1, out1) = feed(s0, SnapshotFrame{Since: 0})
+		let (s1, out1) = feed(s0, SnapshotFrame{0})
 		let seq1 = out1[0].Seq
 		let first = storedIn(out1)
 		let whole1 = first.Bindings.Len() == 1 && first.Bindings[0].Name == "x" && first.Same.Len() == 0
-		let (s2, out2) = feed(s1, SnapshotFrame{Since: seq1})
+		let (s2, out2) = feed(s1, SnapshotFrame{seq1})
 		let delta = storedIn(out2)
 		let unchanged = delta.Bindings.Len() == 0 && delta.Same.Len() == 1 && delta.Same[0] == "x"
-		let (_, out3) = feed(s2, SnapshotFrame{Since: seq1})
+		let (_, out3) = feed(s2, SnapshotFrame{seq1})
 		let stale = storedIn(out3)
 		let whole2 = stale.Bindings.Len() == 1 && stale.Bindings[0].Name == "x" && stale.Same.Len() == 0
 		whole1 && unchanged && whole2

@@ -73,7 +73,7 @@ func PluginTest(t Tool, command string, o PluginTestOptions) PluginAdmitted fail
 		unreadable = unreadable + try splits(p, files, paths[from*Batch:end], seed+from*Batch)
 	}
 	let snap = Snapshot{Root: t.base, Layer: layerOf(files)}
-	let probe = try asked(p, "", []Request{CommentOf{Text: "work plugin-test"}, CheckOf{Base: snap, Layer: []FileEdit{}}})
+	let probe = try asked(p, "", []Request{CommentOf{"work plugin-test"}, CheckOf{Base: snap, Layer: []FileEdit{}}})
 	let mut level = 1
 	match probe[0] {
 	case CommentIs as note:
@@ -125,7 +125,7 @@ func sample(t Tool, patterns []string, max int) Map[string, string] fails VcsFai
 func layerOf(files Map[string, string]) []FileEdit {
 	let mut out = []FileEdit{}
 	for path in slices.Sorted(maps.Keys(files)) {
-		out = out.Append(FileEdit{Path: path, Text: option.Some[string]{Value: maps.GetOr(files, path, "")}})
+		out = out.Append(FileEdit{Path: path, Text: option.Some[string]{maps.GetOr(files, path, "")}})
 	}
 	out
 }

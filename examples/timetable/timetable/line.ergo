@@ -89,7 +89,7 @@ func StopNamed(r Route, name string) Station fails UnknownStop {
 			return s
 		}
 	}
-	UnknownStop{Name: name}
+	UnknownStop{name}
 }
 
 // ServiceNumbered is the service of all whose number is wanted.
@@ -99,7 +99,7 @@ func ServiceNumbered(all []Service, wanted string) Service fails UnknownService 
 			return s
 		}
 	}
-	UnknownService{Number: wanted}
+	UnknownService{wanted}
 }
 
 // RunsOn reports whether s leaves the first stop on d, a date of the first

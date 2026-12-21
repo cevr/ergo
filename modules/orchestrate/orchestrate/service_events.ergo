@@ -155,7 +155,7 @@ func parsePreviousState(opt json.Optional[string]) ReadinessState fails InvalidI
 
 // EvaluateHostReadiness queries sys for policy.Volume and evaluates one edge-triggered readiness step relative to prev.
 func EvaluateHostReadiness(sys host.System, policy ReadinessPolicy, prev ReadinessState, at string) HostReadinessReport fails InvalidInput | host.Unavailable | host.Malformed {
-	let report = try QueryHostStatus(sys, HostStatusInput{Volumes: []string{policy.Volume}})
+	let report = try QueryHostStatus(sys, HostStatusInput{[]string{policy.Volume}})
 	let metrics = try MetricsFromReport(report, policy.Volume)
 	let sample = HostMetricsSample{At: at, Metrics: metrics}
 	match StepReadiness(policy, prev, sample) {

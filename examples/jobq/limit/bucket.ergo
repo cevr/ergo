@@ -106,13 +106,13 @@ func Refill(b Bucket, now duration) Bucket {
 // Take is b after one token is taken at now, or None when it has none.
 func Take(b Bucket, now duration) option.Option[Bucket] {
 	if b.Every <= 0s {
-		return option.Some[Bucket]{Value: b}
+		return option.Some[Bucket]{b}
 	}
 	let r = Refill(b, now)
 	if r.tokens == 0 {
 		return option.None
 	}
-	option.Some[Bucket]{Value: Bucket{..r, tokens: r.tokens - 1}}
+	option.Some[Bucket]{Bucket{..r, tokens: r.tokens - 1}}
 }
 
 // ABurstThenOneEach: from a full bucket, takes at one time succeed up to

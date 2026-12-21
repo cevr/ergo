@@ -98,11 +98,11 @@ func parseLsTreeLongZ(raw string) []lsTreeRow fails oracle.Mismatch {
 		}
 		let tabIdx = strings.Index(rec, "\t")
 		if tabIdx < 0 {
-			return oracle.Mismatch{Reason: "missing tab in ls-tree -l -z record: " + rec}
+			return oracle.Mismatch{"missing tab in ls-tree -l -z record: " + rec}
 		}
 		let meta = strings.Fields(rec[:tabIdx])
 		if meta.Len() != 4 {
-			return oracle.Mismatch{Reason: "expected 4 metadata fields in ls-tree -l -z: " + rec[:tabIdx]}
+			return oracle.Mismatch{"expected 4 metadata fields in ls-tree -l -z: " + rec[:tabIdx]}
 		}
 		rows = rows.Append(lsTreeRow{
 			mode: meta[0],
@@ -120,22 +120,22 @@ func verifyWalkMatchesLsTree(repoDir string, fmt oid.Format, treeOid oid.OID, pa
 	let wantRows = try parseLsTreeLongZ(lsOut)
 	let got = try WalkTreeWithSizes(fmt, treeOid, 64, 16777216)
 	if got.Len() != wantRows.Len() {
-		return oracle.Mismatch{Reason: "walk entry count mismatch: got \(got.Len()), want \(wantRows.Len())"}
+		return oracle.Mismatch{"walk entry count mismatch: got \(got.Len()), want \(wantRows.Len())"}
 	}
 	for i in 0..got.Len() {
 		let g = got[i]
 		let w = wantRows[i]
 		if g.Path != w.path {
-			return oracle.Mismatch{Reason: "order/path mismatch at \(i): got \(g.Path), want \(w.path)"}
+			return oracle.Mismatch{"order/path mismatch at \(i): got \(g.Path), want \(w.path)"}
 		}
 		if ModeOctal(g.Mode) != w.mode {
-			return oracle.Mismatch{Reason: "mode mismatch at \(g.Path): got \(ModeOctal(g.Mode)), want \(w.mode)"}
+			return oracle.Mismatch{"mode mismatch at \(g.Path): got \(ModeOctal(g.Mode)), want \(w.mode)"}
 		}
 		if oid.KindName(g.Kind) != w.kind {
-			return oracle.Mismatch{Reason: "kind mismatch at \(g.Path): got \(oid.KindName(g.Kind)), want \(w.kind)"}
+			return oracle.Mismatch{"kind mismatch at \(g.Path): got \(oid.KindName(g.Kind)), want \(w.kind)"}
 		}
 		if oid.Hex(g.OID) != w.hex {
-			return oracle.Mismatch{Reason: "OID mismatch at \(g.Path)"}
+			return oracle.Mismatch{"OID mismatch at \(g.Path)"}
 		}
 		let gotSizeStr = match g.Size {
 		case option.None:
@@ -144,15 +144,15 @@ func verifyWalkMatchesLsTree(repoDir string, fmt oid.Format, treeOid oid.OID, pa
 			strconv.Itoa(sz.Value)
 		}
 		if gotSizeStr != w.size {
-			return oracle.Mismatch{Reason: "size mismatch at \(g.Path): got \(gotSizeStr), want \(w.size)"}
+			return oracle.Mismatch{"size mismatch at \(g.Path): got \(gotSizeStr), want \(w.size)"}
 		}
 		let looked = try LookupPath(fmt, treeOid, g.Path, 16777216)
 		match looked {
 		case option.None:
-			return oracle.Mismatch{Reason: "LookupPath missed \(g.Path)"}
+			return oracle.Mismatch{"LookupPath missed \(g.Path)"}
 		case option.Some[Entry] as e:
 			if !oid.Equal(e.Value.OID, g.OID) || ModeOctal(e.Value.Mode) != ModeOctal(g.Mode) {
-				return oracle.Mismatch{Reason: "LookupPath entry mismatch for \(g.Path)"}
+				return oracle.Mismatch{"LookupPath entry mismatch for \(g.Path)"}
 			}
 		}
 	}
@@ -215,50 +215,50 @@ func verifyFormatRepo(cwd string, oFmt oracle.OidFormat, fmt oid.Format, pathEnv
 
 	let (_, rootC) = try PeelToCommit(fmt, rootCommitOid, 8, 1048576)
 	if rootC.Parents.Len() != 0 {
-		return oracle.Mismatch{Reason: "root commit should have 0 parents"}
+		return oracle.Mismatch{"root commit should have 0 parents"}
 	}
 	if !strings.Contains(rootC.Message, "with body paragraph") {
-		return oracle.Mismatch{Reason: "root commit multiline message mismatch"}
+		return oracle.Mismatch{"root commit multiline message mismatch"}
 	}
 
 	let (peeledCommitOid, mergeC) = try PeelToCommit(fmt, tag2Oid, 8, 1048576)
 	if !oid.Equal(peeledCommitOid, mergeOid) {
-		return oracle.Mismatch{Reason: "PeelToCommit from nested tag2 did not reach merge commit"}
+		return oracle.Mismatch{"PeelToCommit from nested tag2 did not reach merge commit"}
 	}
 	if mergeC.Parents.Len() != 3 {
-		return oracle.Mismatch{Reason: "octopus merge expected 3 parents, got \(mergeC.Parents.Len())"}
+		return oracle.Mismatch{"octopus merge expected 3 parents, got \(mergeC.Parents.Len())"}
 	}
 	if oid.Hex(mergeC.Parents[0]) != mainHex || oid.Hex(mergeC.Parents[1]) != b1Hex || oid.Hex(mergeC.Parents[2]) != b2Hex {
-		return oracle.Mismatch{Reason: "octopus merge parent OIDs mismatch"}
+		return oracle.Mismatch{"octopus merge parent OIDs mismatch"}
 	}
 	if mergeC.Author.Name == "" || mergeC.Author.Email == "" || mergeC.Author.Offset != "+0000" {
-		return oracle.Mismatch{Reason: "commit author signature parse mismatch"}
+		return oracle.Mismatch{"commit author signature parse mismatch"}
 	}
 
 	let (peeledTreeOid, topEntries) = try PeelToTree(fmt, tag2Oid, 8, 1048576)
 	if !oid.Equal(peeledTreeOid, mergeTreeOid) {
-		return oracle.Mismatch{Reason: "PeelToTree from nested tag2 did not reach merge tree"}
+		return oracle.Mismatch{"PeelToTree from nested tag2 did not reach merge tree"}
 	}
 	let reEncoded = try EncodeTree(fmt, topEntries)
 	let reHashed = try oid.HashObject(fmt, oid.Tree, reEncoded)
 	if !oid.Equal(reHashed, mergeTreeOid) {
-		return oracle.Mismatch{Reason: "EncodeTree hash did not match C Git tree OID"}
+		return oracle.Mismatch{"EncodeTree hash did not match C Git tree OID"}
 	}
 
 	let tag2Obj = try readStoreObject(tag2Oid, 1048576)
 	let parsedTag2 = try ParseTag(fmt, tag2Obj.Data)
 	if parsedTag2.Name != "v2" || oid.KindName(parsedTag2.TargetKind) != "tag" || oid.Hex(parsedTag2.Target) != tag1Hex {
-		return oracle.Mismatch{Reason: "parsed nested tag2 mismatch"}
+		return oracle.Mismatch{"parsed nested tag2 mismatch"}
 	}
 	if parsedTag2.Tagger == option.None {
-		return oracle.Mismatch{Reason: "expected tagger on annotated tag2"}
+		return oracle.Mismatch{"expected tagger on annotated tag2"}
 	}
 
 	let _ = try oracle.RunGitOkWith(repoDir, []string{"repack", "-ad", "-q"}, "", pathEnv, 28)
 	try verifyWalkMatchesLsTree(repoDir, fmt, mergeTreeOid, pathEnv, 29)
 	let (peeledAfterRepack, _) = try PeelToTree(fmt, tag2Oid, 8, 1048576)
 	if !oid.Equal(peeledAfterRepack, mergeTreeOid) {
-		return oracle.Mismatch{Reason: "PeelToTree mismatch after repack -ad"}
+		return oracle.Mismatch{"PeelToTree mismatch after repack -ad"}
 	}
 }
 

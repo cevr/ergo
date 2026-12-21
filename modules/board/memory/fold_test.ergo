@@ -162,14 +162,14 @@ test TestBoardAgreesWithFold {
 	assert snap == board.Fold(initial, evts)
 	match snap.Messages.Get("msg_1") {
 	case option.Some[board.Message] as m:
-		assert m.Value.Reactions.Get("rocket") == option.Some[[]board.ActorID]{Value: []board.ActorID{"google:bob"}}
+		assert m.Value.Reactions.Get("rocket") == option.Some[[]board.ActorID]{[]board.ActorID{"google:bob"}}
 	case option.None:
 		assert false
 	}
 	match snap.Messages.Get("msg_2") {
 	case option.Some[board.Message] as m:
 		assert m.Value.Text == "from slack [removed: github]"
-		assert m.Value.Labels.Get("board.redacted") == option.Some[string]{Value: "github"}
+		assert m.Value.Labels.Get("board.redacted") == option.Some[string]{"github"}
 	case option.None:
 		assert false
 	}

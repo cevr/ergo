@@ -46,7 +46,7 @@ func Release[P Pacing](e Every[P]) { e.inner.Release() }
 type Quiet[P Pacing] { inner P } implements Pacing
 
 // NewQuiet is Quiet over inner.
-func NewQuiet[P Pacing](inner P) Quiet[P] { Quiet[P]{inner: inner} }
+func NewQuiet[P Pacing](inner P) Quiet[P] { Quiet[P]{inner} }
 
 // Edge does nothing.
 func Edge[P Pacing](_ Quiet[P]) {}

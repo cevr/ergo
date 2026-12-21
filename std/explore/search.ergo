@@ -220,11 +220,11 @@ func nearby(a Probe, which uint8, n int) Probe {
 func searchTwin(p Pick, n int) Pick {
 	match p {
 	case Right as r:
-		return Mirror{V: r.V}
+		return Mirror{r.V}
 	case Mirror as m:
-		return Right{V: m.V}
+		return Right{m.V}
 	case Left:
-		return Right{V: n % 2}
+		return Right{n % 2}
 	case Both:
 		return Left
 	}
@@ -279,7 +279,7 @@ func reconstructRun(parent []int32, sig []int32, i int) Run {
 
 func pushKept[S](kept []option.Option[S], held int, s S, words int) ([]option.Option[S], int) {
 	if words <= SmallWords {
-		return (kept.Append(option.Some[S]{Value: s}), held + 1)
+		return (kept.Append(option.Some[S]{s}), held + 1)
 	}
 	(kept.Append(option.None), held)
 }
@@ -582,14 +582,14 @@ func ceOracleBuild(m machines.Machine[ceState, ceEvent, ceOut], rawSignals []ceE
 						Signal:  sigIdx[evID],
 						EventID: evID,
 						Target:  Ended,
-						Obs:     MachineObs[ceOut]{Kind: DisDone, Output: option.Some[ceOut]{Value: done.Output}},
+						Obs:     MachineObs[ceOut]{Kind: DisDone, Output: option.Some[ceOut]{done.Output}},
 					})
 				case machines.Ignore:
 					edges = edges.Append(ceOracleEdge{
 						Source:  src,
 						Signal:  sigIdx[evID],
 						EventID: evID,
-						Target:  ToState{State: src},
+						Target:  ToState{src},
 						Obs:     MachineObs[ceOut]{Kind: DisIgnore, Output: option.None},
 					})
 				case machines.Reject:
@@ -597,7 +597,7 @@ func ceOracleBuild(m machines.Machine[ceState, ceEvent, ceOut], rawSignals []ceE
 						Source:  src,
 						Signal:  sigIdx[evID],
 						EventID: evID,
-						Target:  ToState{State: src},
+						Target:  ToState{src},
 						Obs:     MachineObs[ceOut]{Kind: DisReject, Output: option.None},
 					})
 				case machines.Enter[ceState] as en:
@@ -612,7 +612,7 @@ func ceOracleBuild(m machines.Machine[ceState, ceEvent, ceOut], rawSignals []ceE
 						Source:  src,
 						Signal:  sigIdx[evID],
 						EventID: evID,
-						Target:  ToState{State: dst},
+						Target:  ToState{dst},
 						Obs:     MachineObs[ceOut]{Kind: DisEnter, Output: option.None},
 					})
 				case machines.Stay[ceState] as st:
@@ -627,7 +627,7 @@ func ceOracleBuild(m machines.Machine[ceState, ceEvent, ceOut], rawSignals []ceE
 						Source:  src,
 						Signal:  sigIdx[evID],
 						EventID: evID,
-						Target:  ToState{State: dst},
+						Target:  ToState{dst},
 						Obs:     MachineObs[ceOut]{Kind: DisStay, Output: option.None},
 					})
 				case machines.Emit[ceState, ceOut] as em:
@@ -642,8 +642,8 @@ func ceOracleBuild(m machines.Machine[ceState, ceEvent, ceOut], rawSignals []ceE
 						Source:  src,
 						Signal:  sigIdx[evID],
 						EventID: evID,
-						Target:  ToState{State: dst},
-						Obs:     MachineObs[ceOut]{Kind: DisEmit, Output: option.Some[ceOut]{Value: em.Output}},
+						Target:  ToState{dst},
+						Obs:     MachineObs[ceOut]{Kind: DisEmit, Output: option.Some[ceOut]{em.Output}},
 					})
 				case machines.Tell[ceState, ceOut] as tl:
 					let mut dst = ceOracleFindState(states, tl.Next)
@@ -657,8 +657,8 @@ func ceOracleBuild(m machines.Machine[ceState, ceEvent, ceOut], rawSignals []ceE
 						Source:  src,
 						Signal:  sigIdx[evID],
 						EventID: evID,
-						Target:  ToState{State: dst},
-						Obs:     MachineObs[ceOut]{Kind: DisTell, Output: option.Some[ceOut]{Value: tl.Output}},
+						Target:  ToState{dst},
+						Obs:     MachineObs[ceOut]{Kind: DisTell, Output: option.Some[ceOut]{tl.Output}},
 					})
 				}
 			}
@@ -717,12 +717,12 @@ law EdgesKeepIdentity() {
 		}
 		let m = ceMachine(mod, bonus)
 		let signals = []ceEvent{
-			ceBump{Delta: 1},
-			ceBump{Delta: 2},
-			ceBump{Delta: 1},
-			ceProbe{Kind: uint8(0)},
-			ceProbe{Kind: uint8(1)},
-			ceFinish{Code: finishCode},
+			ceBump{1},
+			ceBump{2},
+			ceBump{1},
+			ceProbe{uint8(0)},
+			ceProbe{uint8(1)},
+			ceFinish{finishCode},
 		}
 		let bounds = ConcreteBounds{MaxStates: 64, MaxEdges: 256, MaxWork: 100000, MaxBytes: 65536}
 		let res = BuildConcrete(ConcreteOfMachine(m, signals), bounds)
@@ -753,7 +753,7 @@ law EdgesKeepIdentity() {
 					sawVisited = true
 				}
 			case Ended:
-				let wantDone = option.Some[ceOut]{Value: ceOut{Code: finishCode, At: 0}}
+				let wantDone = option.Some[ceOut]{ceOut{Code: finishCode, At: 0}}
 				if got.Obs.Kind == DisDone && got.Obs.Output == wantDone {
 					sawDone = true
 				}
@@ -779,9 +779,9 @@ law EdgesKeepIdentity() {
 			Signals: []int{0, 1},
 			Step:    func(s int, e int) EdgeOutcome[int, int] {
 				if e == 0 {
-					Disabled[int]{Obs: -1}
+					Disabled[int]{-1}
 				} else {
-					Terminal[int]{Obs: s + 1}
+					Terminal[int]{s + 1}
 				}
 			},
 		}

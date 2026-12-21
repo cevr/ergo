@@ -25,7 +25,7 @@ func Tree(body string, root string) Node fails Malformed {
 	for {
 		let t = p.Next() catch {
 		case xml.Malformed as m:
-			return Malformed{Reason: "a body that is not XML: \(m.Reason)"}
+			return Malformed{"a body that is not XML: \(m.Reason)"}
 		}
 		match t {
 		case xml.StartElement as s:
@@ -40,14 +40,14 @@ func Tree(body string, root string) Node fails Malformed {
 			open = open[0 : open.Len()-1]
 			if open.Len() == 0 {
 				if done.Name != root {
-					return Malformed{Reason: "a body whose root is <\(done.Name)>, not <\(root)>"}
+					return Malformed{"a body whose root is <\(done.Name)>, not <\(root)>"}
 				}
 				return done
 			}
 			let i = open.Len() - 1
 			open[i] = Node{..open[i], Children: open[i].Children.Append(done)}
 		case xml.EndDocument:
-			return Malformed{Reason: "a body with no root element"}
+			return Malformed{"a body with no root element"}
 		case xml.Comment | xml.ProcInst:
 		}
 	}
@@ -93,14 +93,14 @@ func TextOf(n Node) string fails Malformed { n.Text }
 func IntOf(n Node) int fails Malformed {
 	strconv.Atoi(strings.TrimSpace(n.Text)) catch {
 	case strconv.Malformed | strconv.OutOfRange:
-		return Malformed{Reason: "element \(n.Name) is not a number: \(n.Text)"}
+		return Malformed{"element \(n.Name) is not a number: \(n.Text)"}
 	}
 }
 
 func BoolOf(n Node) bool fails Malformed {
 	strconv.ParseBool(strings.TrimSpace(n.Text)) catch {
 	case strconv.Malformed:
-		return Malformed{Reason: "element \(n.Name) is not a flag: \(n.Text)"}
+		return Malformed{"element \(n.Name) is not a flag: \(n.Text)"}
 	}
 }
 

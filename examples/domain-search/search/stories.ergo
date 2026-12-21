@@ -44,7 +44,7 @@ func shows(m Sim, label string) bool {
 // domain request: at once the URL; no range a millisecond before the
 // debounce's end, and the first range at any wait past it.
 law TypingSyncsTheUrlBeforeTheRequest(w int where 1 <= w && w <= 100000) {
-	let typed = Feed(page(), Typed{Text: "acme"})
+	let typed = Feed(page(), Typed{"acme"})
 	let url = typed.URL
 	let before = Wait(typed, DebounceMs-1)
 	let none = before.Fetches.Len()
@@ -60,7 +60,7 @@ law SearchesTheNormalizedLabel(label int, scheme int, tail int, upper bool, pad 
 	let core = pick([]string{"", "http://", "https://"}, scheme) + l + pick([]string{"", ".com", ".io/path", "/docs", "/x.y"}, tail)
 	let cased = if upper { strings.ToUpper(core) } else { core }
 	let q = if pad { "  " + cased + " " } else { cased }
-	let m = Wait(Feed(page(), Typed{Text: q}), 150)
+	let m = Wait(Feed(page(), Typed{q}), 150)
 	fetched(m, 0, l, 0, 4) && route.Parse(m.URL) == m.S.Route
 }
 
@@ -70,7 +70,7 @@ law SearchesTheNormalizedLabel(label int, scheme int, tail int, upper bool, pad 
 law RejectsAnInvalidQueryWithoutLookups(label int, form int, wait int where 0 <= wait && wait <= 100000) {
 	let l = pick([]string{"acme", "b", "foldkit", "x-9", "a1b2"}, label)
 	let q = pick([]string{"\(l)@d", "-\(l)", "\(l)-", "\(l)_x", "b@\(l)", "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"}, form)
-	let m = Wait(Feed(page(), Typed{Text: q}), wait)
+	let m = Wait(Feed(page(), Typed{q}), wait)
 	let invalid = match m.S.Phase {
 	case Invalid as i:
 		i.Query == q
@@ -82,9 +82,9 @@ law RejectsAnInvalidQueryWithoutLookups(label int, form int, wait int where 0 <=
 
 // application: an unchanged input keeps its active Query request.
 test AnUnchangedInputKeepsItsRequest {
-	let m = Wait(Feed(page(), Typed{Text: "acme"}), 150)
-	let again = Feed(m, Typed{Text: "acme"})
-	assert again.Flying.Len() == 1 && again.Orphans.Len() == 0 && effectsOf(m, Typed{Text: "acme"}).Len() == 0
+	let m = Wait(Feed(page(), Typed{"acme"}), 150)
+	let again = Feed(m, Typed{"acme"})
+	assert again.Flying.Len() == 1 && again.Orphans.Len() == 0 && effectsOf(m, Typed{"acme"}).Len() == 0
 	assert fetched(Answer(again, 0, true), 1, "acme", 4, 56)
 }
 
@@ -92,8 +92,8 @@ test AnUnchangedInputKeepsItsRequest {
 // results or schedule loading. The names: a new key, the clear button,
 // and a navigation; the cut fetch's answer arrives after each.
 test ACanceledQueryCannotRestoreOldResults {
-	let loading = Wait(Feed(page(), Typed{Text: "acme"}), 150)
-	for sig in []Signal{Typed{Text: "beta"}, Cleared, Navigated{URL: "/"}} {
+	let loading = Wait(Feed(page(), Typed{"acme"}), 150)
+	for sig in []Signal{Typed{"beta"}, Cleared, Navigated{"/"}} {
 		let cut = Feed(loading, sig)
 		assert cut.Orphans.Len() == 1 && cut.Flying.Len() == 0
 		let late = Answer(cut, 0, true)
@@ -102,7 +102,7 @@ test ACanceledQueryCannotRestoreOldResults {
 		assert late.Broken.Len() == 0
 		// The cut load is gone: the label typed again is fetched again
 		// (the model's KeepPending would wait on it for ever).
-		let back = Wait(Feed(cut, Typed{Text: "acme"}), 150)
+		let back = Wait(Feed(cut, Typed{"acme"}), 150)
 		assert fetched(back, 1, "acme", 0, 4) && back.Fetches[1].Gen != back.Fetches[0].Gen
 	}
 }
@@ -110,8 +110,8 @@ test ACanceledQueryCannotRestoreOldResults {
 // The model's ByLabel run: type A, B, A; the first A's answer, served
 // with older data, comes last. It is not taken: the newer answer stays.
 test AnOldAnswerOfTheSameLabelIsDropped {
-	let first = Wait(Feed(page(), Typed{Text: "acme"}), 150)
-	let again = Wait(Feed(Feed(first, Typed{Text: "beta"}), Typed{Text: "acme"}), 150)
+	let first = Wait(Feed(page(), Typed{"acme"}), 150)
+	let again = Wait(Feed(Feed(first, Typed{"beta"}), Typed{"acme"}), 150)
 	let newer = Answer(Sim{..again, Version: 1}, 0, true)
 	assert versionOf(ListingsAt(newer.S, 0)) == 2
 	let old = newer.Orphans[0]
@@ -132,7 +132,7 @@ law AnOldDebounceCannotStartLookups(ops []int, wait int where 0 <= wait && wait 
 		let q = Feed(m, Quiet)
 		q.S == m.S && q.Fetches.Len() == m.Fetches.Len()
 	}
-	let cleared = Feed(Feed(m, Typed{Text: if Query(m.S.Route) == "zzz" { "zzy" } else { "zzz" }}), Cleared)
+	let cleared = Feed(Feed(m, Typed{if Query(m.S.Route) == "zzz" { "zzy" } else { "zzz" }}), Cleared)
 	let waited = Wait(cleared, wait)
 	let quiet = Feed(waited, Quiet)
 	stray && waited.Fetches.Len() == cleared.Fetches.Len() && quiet.S == waited.S && quiet.Fetches.Len() == waited.Fetches.Len()
@@ -141,7 +141,7 @@ law AnOldDebounceCannotStartLookups(ops []int, wait int where 0 <= wait && wait 
 // application: clearing the input returns to the idle route, restores
 // focus, and scrolls to the top (the focus is the view's, FD4b).
 test ClearingReturnsToTheIdleRoute {
-	let m = Feed(Settle(Feed(page(), Typed{Text: "acme"})), Scrolled{Top: 2000})
+	let m = Feed(Settle(Feed(page(), Typed{"acme"})), Scrolled{2000})
 	let cleared = Feed(m, Cleared)
 	assert cleared.URL == "/" && cleared.S.Route == route.Landing && cleared.S.Phase == Landing
 	assert cleared.Tops == 1 && cleared.S.Window.ScrollTop == 0
@@ -151,8 +151,8 @@ test ClearingReturnsToTheIdleRoute {
 // the route changes.
 test BackspacingToEmptyScrollsToTheTop {
 	let m = Settle(Type(page(), "ab", 200))
-	let a = Feed(m, Typed{Text: "a"})
-	let effects = effectsOf(a, Typed{Text: ""})
+	let a = Feed(m, Typed{"a"})
+	let effects = effectsOf(a, Typed{""})
 	assert effects.Len() == 2
 	match effects[0] {
 	case Replace as r:
@@ -169,10 +169,10 @@ test BackspacingToEmptyScrollsToTheTop {
 
 // application: unrelated URL changes do not restart a settled search.
 test UnrelatedUrlChangesDoNotRestart {
-	let m = Settle(Feed(page(), Typed{Text: "acme"}))
-	let same = Feed(m, Navigated{URL: "/?q=acme#results"})
+	let m = Settle(Feed(page(), Typed{"acme"}))
+	let same = Feed(m, Navigated{"/?q=acme#results"})
 	assert same.S == m.S
-	let tld = Feed(m, Navigated{URL: "/?q=acme&tld=com"})
+	let tld = Feed(m, Navigated{"/?q=acme&tld=com"})
 	assert tld.Fetches.Len() == 2 && tld.S.Checked == 60 && shows(tld, "acme")
 }
 
@@ -186,7 +186,7 @@ law CartAdditionsAreUniqueAndRemovalsIdempotent(ops []int) {
 	for i, a in ops {
 		let k = ((a % 7) + 7) % 7
 		if k < 3 {
-			m = Feed(m, Added{Domain: domains.Available{Name: names[k], TLD: "com", Price: 9.99, RenewalPrice: 12.99, Years: 1, IsPremium: false}})
+			m = Feed(m, Added{domains.Available{Name: names[k], TLD: "com", Price: 9.99, RenewalPrice: 12.99, Years: 1, IsPremium: false}})
 			let mut has = false
 			for n in model {
 				if n == names[k] {
@@ -197,7 +197,7 @@ law CartAdditionsAreUniqueAndRemovalsIdempotent(ops []int) {
 				model = model.Append(names[k])
 			}
 		} else if k < 6 {
-			m = Feed(m, Removed{Name: names[k-3]})
+			m = Feed(m, Removed{names[k-3]})
 			let mut kept = []string{}
 			for n in model {
 				if n != names[k-3] {
@@ -206,7 +206,7 @@ law CartAdditionsAreUniqueAndRemovalsIdempotent(ops []int) {
 			}
 			model = kept
 		} else {
-			m = Feed(m, Typed{Text: "q\(i)"})
+			m = Feed(m, Typed{"q\(i)"})
 		}
 	}
 	let mut cart = []string{}
@@ -219,30 +219,30 @@ law CartAdditionsAreUniqueAndRemovalsIdempotent(ops []int) {
 // application: clearing a scrolled search discards its virtual viewport
 // before another search.
 test ClearingDiscardsTheViewport {
-	let scrolled = Settle(Feed(Settle(Feed(page(), Typed{Text: "acme"})), Scrolled{Top: 270 * RowHeight()}))
+	let scrolled = Settle(Feed(Settle(Feed(page(), Typed{"acme"})), Scrolled{270 * RowHeight()}))
 	assert scrolled.Fetches.Len() == 3
-	let next = Settle(Feed(Feed(scrolled, Cleared), Typed{Text: "beta"}))
+	let next = Settle(Feed(Feed(scrolled, Cleared), Typed{"beta"}))
 	assert next.Fetches.Len() == 5 && fetched(next, 3, "beta", 0, 4) && fetched(next, 4, "beta", 4, 56)
 }
 
 // cached: a normalized fresh label restores after another label fails.
 test AFreshLabelRestoresAfterAnotherFails {
-	let acme = Settle(Feed(page(), Typed{Text: "acme"}))
-	let failed = Answer(Wait(Feed(acme, Typed{Text: "beta"}), 150), 0, false)
+	let acme = Settle(Feed(page(), Typed{"acme"}))
+	let failed = Answer(Wait(Feed(acme, Typed{"beta"}), 150), 0, false)
 	assert failed.S.Pages.Len() == 0
-	let back = Wait(Feed(failed, Typed{Text: "ACME.com"}), 150)
+	let back = Wait(Feed(failed, Typed{"ACME.com"}), 150)
 	assert back.Fetches.Len() == 3 && back.S.Checked == 60 && shows(back, "acme")
 }
 
 // cached: fresh results expire one minute after completion even after
 // reuse: a hit at 40 s does not renew the answer of 0 s.
 test FreshResultsExpireAfterAMinuteEvenAfterReuse {
-	let acme = Settle(Feed(page(), Typed{Text: "acme"}))
-	let away = Settle(Feed(Wait(acme, 40000), Typed{Text: "beta"}))
-	let reused = Settle(Feed(away, Typed{Text: "acme"}))
+	let acme = Settle(Feed(page(), Typed{"acme"}))
+	let away = Settle(Feed(Wait(acme, 40000), Typed{"beta"}))
+	let reused = Settle(Feed(away, Typed{"acme"}))
 	assert reused.Fetches.Len() == away.Fetches.Len()
-	let later = Wait(Feed(Wait(reused, 21000), Typed{Text: "beta"}), 150)
-	let expired = Wait(Feed(later, Typed{Text: "acme"}), 150)
+	let later = Wait(Feed(Wait(reused, 21000), Typed{"beta"}), 150)
+	let expired = Wait(Feed(later, Typed{"acme"}), 150)
 	assert fetched(expired, expired.Fetches.Len()-1, "acme", 0, 4)
 	assert expired.Broken.Len() == 0
 }
@@ -253,8 +253,8 @@ test FreshResultsExpireAfterAMinuteEvenAfterReuse {
 // and FreshBound): the failed refresh shows its failure, and the retry
 // shows the new data.
 test AFailedStaleRefreshRetriesToTheNewQuote {
-	let acme = Settle(Feed(page(), Typed{Text: "acme"}))
-	let stale = Wait(Feed(Settle(Feed(Wait(acme, 61000), Typed{Text: "beta"})), Typed{Text: "acme"}), 150)
+	let acme = Settle(Feed(page(), Typed{"acme"}))
+	let stale = Wait(Feed(Settle(Feed(Wait(acme, 61000), Typed{"beta"})), Typed{"acme"}), 150)
 	assert fetched(stale, 4, "acme", 0, 4)
 	let failed = Answer(stale, 0, false)
 	assert failed.S.Pages.Len() == 0 && failed.S.Failed != option.None
@@ -265,19 +265,19 @@ test AFailedStaleRefreshRetriesToTheNewQuote {
 // cached: global criteria reuse a fresh catalog and prune an active
 // failed page.
 test GlobalCriteriaReuseAFreshCatalog {
-	let acme = Settle(Feed(page(), Typed{Text: "acme"}))
-	let failed = Answer(Feed(acme, Scrolled{Top: 100 * RowHeight()}), 0, false)
+	let acme = Settle(Feed(page(), Typed{"acme"}))
+	let failed = Answer(Feed(acme, Scrolled{100 * RowHeight()}), 0, false)
 	assert fetched(failed, 2, "acme", 60, 60) && failed.S.Ranges[2] == plan.Failed
-	let whole = Settle(Feed(failed, Ordered{Order: route.PriceAscending}))
+	let whole = Settle(Feed(failed, Ordered{route.PriceAscending}))
 	assert fetched(whole, 3, "acme", 0, 556) && whole.S.Failed == option.None && whole.S.Ranges[2] == plan.Loaded
-	let reused = Settle(Wait(Feed(Settle(Feed(whole, Typed{Text: "beta"})), Typed{Text: "acme"}), 150))
+	let reused = Settle(Wait(Feed(Settle(Feed(whole, Typed{"beta"})), Typed{"acme"}), 150))
 	assert reused.S.Checked == 556 && !fetched(reused, reused.Fetches.Len()-1, "acme", 0, 556)
 }
 
 // progressive: loads the latest viewport after the current page
 // completes.
 test LoadsTheLatestViewportAfterTheCurrentPage {
-	let m = Feed(Feed(Wait(Feed(page(), Typed{Text: "acme"}), 150), Scrolled{Top: 100 * RowHeight()}), Scrolled{Top: 200 * RowHeight()})
+	let m = Feed(Feed(Wait(Feed(page(), Typed{"acme"}), 150), Scrolled{100 * RowHeight()}), Scrolled{200 * RowHeight()})
 	assert m.Fetches.Len() == 1
 	let next = Answer(m, 0, true)
 	assert fetched(next, 1, "acme", 180, 60) && next.Fetches.Len() == 2
@@ -286,12 +286,12 @@ test LoadsTheLatestViewportAfterTheCurrentPage {
 // progressive: a later failure preserves checked domain results, retries
 // only that page, and global sort loads the catalog.
 test ALaterFailureKeepsTheCheckedResults {
-	let acme = Settle(Feed(page(), Typed{Text: "acme"}))
-	let failed = Answer(Feed(acme, Scrolled{Top: 100 * RowHeight()}), 0, false)
+	let acme = Settle(Feed(page(), Typed{"acme"}))
+	let failed = Answer(Feed(acme, Scrolled{100 * RowHeight()}), 0, false)
 	assert failed.S.Checked == 60
 	let retried = Feed(failed, Retry)
 	assert retried.Fetches.Len() == 4 && fetched(retried, 3, "acme", 60, 60) && retried.S.Checked == 60
-	let sorted = Feed(Answer(retried, 0, false), Ordered{Order: route.PriceDescending})
+	let sorted = Feed(Answer(retried, 0, false), Ordered{route.PriceDescending})
 	assert fetched(sorted, 4, "acme", 0, 556)
 }
 
@@ -299,8 +299,8 @@ test ALaterFailureKeepsTheCheckedResults {
 // complete catalog: a price order or the available filter, chosen while
 // the page loads or after it failed.
 test CriteriaReplaceTheFailedPageWithTheCatalog {
-	for sig in []Signal{Ordered{Order: route.PriceAscending}, FilteredAvailable{On: true}} {
-		let loading = Feed(Settle(Feed(page(), Typed{Text: "acme"})), Scrolled{Top: 100 * RowHeight()})
+	for sig in []Signal{Ordered{route.PriceAscending}, FilteredAvailable{true}} {
+		let loading = Feed(Settle(Feed(page(), Typed{"acme"})), Scrolled{100 * RowHeight()})
 		let during = Answer(Feed(loading, sig), 0, false)
 		let after = Feed(Answer(loading, 0, false), sig)
 		for m in []Sim{during, after} {
@@ -314,9 +314,9 @@ test CriteriaReplaceTheFailedPageWithTheCatalog {
 // progressive: a failed complete catalog waits for explicit retry and
 // retries that catalog.
 test AFailedCatalogWaitsForRetry {
-	let failed = Answer(Feed(Settle(Feed(page(), Typed{Text: "acme"})), Ordered{Order: route.PriceAscending}), 0, false)
+	let failed = Answer(Feed(Settle(Feed(page(), Typed{"acme"})), Ordered{route.PriceAscending}), 0, false)
 	assert failed.S.Whole == plan.Failed
-	let waited = Feed(Wait(failed, 120000), Scrolled{Top: 500})
+	let waited = Feed(Wait(failed, 120000), Scrolled{500})
 	assert waited.Fetches.Len() == 3
 	let retried = Feed(waited, Retry)
 	assert fetched(retried, 3, "acme", 0, 556)
@@ -326,7 +326,7 @@ test AFailedCatalogWaitsForRetry {
 // visible candidate range (length and alphabetical order).
 test NameOrdersSortAtOnceAndRetryTheVisibleRange {
 	for o in []route.Order{route.Length, route.Alphabetical} {
-		let sorted = Feed(Wait(Feed(page(), Typed{Text: "acme"}), 150), Ordered{Order: o})
+		let sorted = Feed(Wait(Feed(page(), Typed{"acme"}), 150), Ordered{o})
 		assert sorted.S.Comparisons > 0
 		let first = At(sorted.S.Index, 0)
 		match o {

@@ -72,7 +72,7 @@ func PutBlob(s Store, data []byte) oid.OID fails source.TooLarge | source.StoreF
 	}
 	let id = oid.HashObject(s.policy.Format, oid.Blob, data) catch {
 	case oid.Collision as e:
-		return source.StoreFailed{Why: "blob collides: " + e.Digest}
+		return source.StoreFailed{"blob collides: " + e.Digest}
 	}
 	let key = oid.Hex(id)
 	let object = source.Object{ID: id, Kind: oid.Blob, Data: data}
@@ -85,12 +85,12 @@ func PutBlob(s Store, data []byte) oid.OID fails source.TooLarge | source.StoreF
 // Append records a changeset on parents and returns its id: the Git commit
 // id of its root tree, parents and meta.
 func Append(s Store, parents []source.ChangeID, changes []source.FileChange, meta source.Meta) source.ChangeID fails source.UnknownParent | source.MissingBlob | source.PathClash | source.Invalid | source.Denied | source.StoreFailed {
-	try checkMeta(meta)
+	try source.CheckMeta(meta)
 	for i, c in changes {
-		try checkPath(pathOf(c))
+		try source.CheckPath(source.PathOf(c))
 		for j in 0..i {
-			if clash(pathOf(changes[j]), pathOf(c)) {
-				return source.PathClash{Path: pathOf(c), Other: pathOf(changes[j])}
+			if clash(source.PathOf(changes[j]), source.PathOf(c)) {
+				return source.PathClash{Path: source.PathOf(c), Other: source.PathOf(changes[j])}
 			}
 		}
 	}
@@ -102,14 +102,14 @@ func Append(s Store, parents []source.ChangeID, changes []source.FileChange, met
 			case option.Some[change] as c:
 				gen = if c.Value.gen+1 > gen { c.Value.gen + 1 } else { gen }
 			case option.None:
-				return (appendRefused{Why: source.UnknownParent{ID: p}}, b)
+				return (appendRefused{source.UnknownParent{p}}, b)
 			}
 		}
 		for c in changes {
 			match c {
 			case source.Put as p:
 				if b.objects.Get(oid.Hex(p.Blob)) == option.None {
-					return (appendRefused{Why: source.MissingBlob{Path: p.Path, Blob: p.Blob}}, b)
+					return (appendRefused{source.MissingBlob{Path: p.Path, Blob: p.Blob}}, b)
 				}
 			case source.Delete:
 			}
@@ -118,20 +118,20 @@ func Append(s Store, parents []source.ChangeID, changes []source.FileChange, met
 		let files = apply(base, changes)
 		let (root, trees) = treeOf(format, files, "", []source.Object{}) catch {
 		case tree.InvalidEntryName as e:
-			return (appendRefused{Why: source.Invalid{Why: e.Reason}}, b)
+			return (appendRefused{source.Invalid{e.Reason}}, b)
 		case tree.DuplicateEntry as e:
-			return (appendRefused{Why: source.PathClash{Path: e.Name, Other: e.Name}}, b)
+			return (appendRefused{source.PathClash{Path: e.Name, Other: e.Name}}, b)
 		case oid.Collision as e:
-			return (appendRefused{Why: source.StoreFailed{Why: "tree collides: " + e.Digest}}, b)
+			return (appendRefused{source.StoreFailed{"tree collides: " + e.Digest}}, b)
 		}
 		let data = commitBytes(root, parents, meta)
 		let commit = oid.HashObject(format, oid.Commit, data) catch {
 		case oid.Collision as e:
-			return (appendRefused{Why: source.StoreFailed{Why: "change collides: " + e.Digest}}, b)
+			return (appendRefused{source.StoreFailed{"change collides: " + e.Digest}}, b)
 		}
 		let id = source.ChangeID(oid.Hex(commit))
 		if b.index.Get(id) != option.None {
-			return (appended{ID: id}, b)
+			return (appended{id}, b)
 		}
 		let set = source.Changeset{
 			ID:        id,
@@ -150,7 +150,7 @@ func Append(s Store, parents []source.ChangeID, changes []source.FileChange, met
 			objects[oid.Hex(t.ID)] = t
 		}
 		let index = b.index.Put(id, change{parents: parents, files: files, root: root, gen: gen})
-		(appended{ID: id}, book{..b, objects: objects, log: log, at: at, index: index})
+		(appended{id}, book{..b, objects: objects, log: log, at: at, index: index})
 	})
 	match outcome {
 	case appended as a:
@@ -166,7 +166,7 @@ func Append(s Store, parents []source.ChangeID, changes []source.FileChange, met
 		case source.Invalid as e:
 			e
 		case _:
-			source.StoreFailed{Why: "append refused"}
+			source.StoreFailed{"append refused"}
 		}
 	}
 }
@@ -178,7 +178,7 @@ func Get(s Store, id source.ChangeID) source.Changeset fails source.Unknown | so
 	case option.Some[int] as i:
 		b.log[i.Value]
 	case option.None:
-		source.Unknown{ID: id}
+		source.Unknown{id}
 	}
 }
 
@@ -201,7 +201,7 @@ func Want(s Store, ids []oid.OID, maxBytes int) []source.Object fails source.Mis
 				loaded[key] = o.Value
 				reads[key] = maps.GetOr(reads, key, 0) + 1
 			case option.None:
-				return (wantRefused{Why: source.Missing{ID: id}}, b)
+				return (wantRefused{source.Missing{id}}, b)
 			}
 		}
 		let mut out = []source.Object{}
@@ -212,14 +212,14 @@ func Want(s Store, ids []oid.OID, maxBytes int) []source.Object fails source.Mis
 			case option.Some[source.Object] as o:
 				size = size + o.Value.Data.Len()
 				if size > maxBytes {
-					return (wantRefused{Why: source.LimitExceeded{MaxBytes: maxBytes}}, b)
+					return (wantRefused{source.LimitExceeded{maxBytes}}, b)
 				}
 				out = out.Append(o.Value)
 			case option.None:
-				return (wantRefused{Why: source.Missing{ID: id}}, b)
+				return (wantRefused{source.Missing{id}}, b)
 			}
 		}
-		(wanted{Objects: out}, book{..b, reads: reads})
+		(wanted{out}, book{..b, reads: reads})
 	})
 	match outcome {
 	case wanted as w:
@@ -231,7 +231,7 @@ func Want(s Store, ids []oid.OID, maxBytes int) []source.Object fails source.Mis
 		case source.LimitExceeded as e:
 			e
 		case _:
-			source.StoreFailed{Why: "want refused"}
+			source.StoreFailed{"want refused"}
 		}
 	}
 }
@@ -280,27 +280,27 @@ func Diff(s Store, from source.ChangeID, to source.ChangeID) []source.FileChange
 	let a = (try changeOf(k, from)).root
 	let b = (try changeOf(k, to)).root
 	let out = try treeDiff(k, a, b, "", []source.FileChange{})
-	slices.SortFunc(out, func(x source.FileChange, y source.FileChange) int { strings.Compare(pathOf(x), pathOf(y)) })
+	slices.SortFunc(out, func(x source.FileChange, y source.FileChange) int { strings.Compare(source.PathOf(x), source.PathOf(y)) })
 }
 
 // Read returns the change name points at, if any.
 func Read(s Store, name string) option.Option[source.ChangeID] fails source.InvalidName | source.StoreFailed {
-	try checkName(name)
+	try source.CheckName(name)
 	s.cell.Get().refs.Get(name)
 }
 
 // Set points name at to when name now points at expected.
 func Set(s Store, name string, to source.ChangeID, expected option.Option[source.ChangeID]) fails source.Stale | source.Protected | source.InvalidName | source.Unknown | source.Denied | source.StoreFailed {
-	try checkName(name)
+	try source.CheckName(name)
 	if slices.Contains(s.policy.Protected, name) {
-		return source.Protected{Name: name}
+		return source.Protected{name}
 	}
 	let outcome = sync.Modify(s.cell, func(b book) (setOutcome, book) {
 		if b.index.Get(to) == option.None {
-			return (setRefused{Why: source.Unknown{ID: to}}, b)
+			return (setRefused{source.Unknown{to}}, b)
 		}
 		if b.refs.Get(name) != expected {
-			return (setRefused{Why: source.Stale{Name: name}}, b)
+			return (setRefused{source.Stale{name}}, b)
 		}
 		(moved, book{..b, refs: b.refs.Put(name, to)})
 	})
@@ -313,7 +313,7 @@ func Set(s Store, name string, to source.ChangeID, expected option.Option[source
 		case source.Stale as e:
 			return e
 		case _:
-			return source.StoreFailed{Why: "set refused"}
+			return source.StoreFailed{"set refused"}
 		}
 	}
 }
@@ -328,7 +328,7 @@ func changeOf(b book, id source.ChangeID) change fails source.Unknown {
 	case option.Some[change] as c:
 		c.Value
 	case option.None:
-		source.Unknown{ID: id}
+		source.Unknown{id}
 	}
 }
 
@@ -344,60 +344,8 @@ func filesOf(b book, parents []source.ChangeID) Map[string, file] {
 	}
 }
 
-func pathOf(c source.FileChange) string {
-	match c {
-	case source.Put as p:
-		p.Path
-	case source.Delete as d:
-		d.Path
-	}
-}
-
 func clash(a string, b string) bool {
 	a == b || strings.HasPrefix(a, b+"/") || strings.HasPrefix(b, a+"/")
-}
-
-func checkPath(path string) fails source.Invalid {
-	if path == "" || strings.HasPrefix(path, "/") || strings.HasSuffix(path, "/") {
-		return source.Invalid{Why: "path \(path) is not a relative file path"}
-	}
-	for part in strings.Split(path, "/") {
-		tree.ValidateEntryName(part) catch {
-		case tree.InvalidEntryName as e:
-			return source.Invalid{Why: "path \(path): " + e.Reason}
-		}
-	}
-}
-
-func checkIdentity(who source.Identity) fails source.Invalid {
-	for text in []string{who.Name, who.Email} {
-		if strings.IndexAny(text, "<>\n") >= 0 {
-			return source.Invalid{Why: "identity \(text) holds <, > or a line break"}
-		}
-	}
-	let zone = who.Zone.Bytes()
-	if zone.Len() != 5 || (zone[0] != byte('+') && zone[0] != byte('-')) {
-		return source.Invalid{Why: "zone \(who.Zone) is not +hhmm"}
-	}
-	for i in 1..5 {
-		if zone[i] < byte('0') || zone[i] > byte('9') {
-			return source.Invalid{Why: "zone \(who.Zone) is not +hhmm"}
-		}
-	}
-}
-
-func checkMeta(meta source.Meta) fails source.Invalid {
-	try checkIdentity(meta.Author)
-	try checkIdentity(meta.Committer)
-}
-
-func checkName(name string) fails source.InvalidName {
-	if name == "" || strings.HasPrefix(name, "/") || strings.HasSuffix(name, "/") || strings.HasSuffix(name, ".") || strings.HasSuffix(name, ".lock") {
-		return source.InvalidName{Name: name, Why: "a ref name neither starts nor ends with / and ends neither with . nor .lock"}
-	}
-	if strings.Contains(name, "..") || strings.Contains(name, "//") || strings.Contains(name, "@{") || strings.IndexAny(name, " ~^:?*[\\\t\n") >= 0 {
-		return source.InvalidName{Name: name, Why: "a ref name holds no .., //, @{, space, control or ~^:?*[\\"}
-	}
 }
 
 func apply(base Map[string, file], changes []source.FileChange) Map[string, file] {
@@ -432,25 +380,14 @@ func normalized(base Map[string, file], files Map[string, file]) []source.FileCh
 	for path in slices.Sort(paths) {
 		match files.Get(path) {
 		case option.Some[file] as f:
-			if base.Get(path) != (option.Some[file]{Value: f.Value}) {
+			if base.Get(path) != (option.Some[file]{f.Value}) {
 				out = out.Append(source.Put{Path: path, Blob: f.Value.blob, Mode: f.Value.mode})
 			}
 		case option.None:
-			out = out.Append(source.Delete{Path: path})
+			out = out.Append(source.Delete{path})
 		}
 	}
 	out
-}
-
-func treeMode(m source.Mode) tree.Mode {
-	match m {
-	case source.Regular:
-		tree.ModeRegular
-	case source.Executable:
-		tree.ModeExecutable
-	case source.Symlink:
-		tree.ModeSymlink
-	}
 }
 
 func treeOf(format oid.Format, files Map[string, file], prefix string, made []source.Object) (oid.OID, []source.Object) fails tree.InvalidEntryName | tree.DuplicateEntry | oid.Collision {
@@ -462,7 +399,7 @@ func treeOf(format oid.Format, files Map[string, file], prefix string, made []so
 			let rest = path.Slice(prefix.Len(), path.Len())
 			let slash = strings.Index(rest, "/")
 			if slash < 0 {
-				entries = entries.Append(tree.Entry{Mode: treeMode(f.mode), Name: rest, OID: f.blob})
+				entries = entries.Append(tree.Entry{Mode: source.TreeMode(f.mode), Name: rest, OID: f.blob})
 			} else {
 				let name = rest.Slice(0, slash)
 				if !slices.Contains(folders, name) {
@@ -534,10 +471,10 @@ func entriesOf(b book, id oid.OID) []tree.Entry fails source.StoreFailed {
 	case option.Some[source.Object] as o:
 		tree.ParseTree(id.Format, o.Value.Data) catch {
 		case tree.CorruptTree, tree.InvalidEntryName, tree.UnsortedTree, tree.DuplicateEntry:
-			return source.StoreFailed{Why: "tree " + oid.Hex(id) + " does not parse"}
+			return source.StoreFailed{"tree " + oid.Hex(id) + " does not parse"}
 		}
 	case option.None:
-		source.StoreFailed{Why: "tree " + oid.Hex(id) + " is not stored"}
+		source.StoreFailed{"tree " + oid.Hex(id) + " is not stored"}
 	}
 }
 
@@ -557,7 +494,7 @@ func side(b book, e tree.Entry, path string, put bool, acc []source.FileChange) 
 		if put {
 			return acc.Append(source.Put{Path: path, Blob: e.OID, Mode: fileMode(e.Mode)})
 		}
-		return acc.Append(source.Delete{Path: path})
+		return acc.Append(source.Delete{path})
 	}
 	let mut out = acc
 	for child in try entriesOf(b, e.OID) {

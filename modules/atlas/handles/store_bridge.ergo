@@ -10,14 +10,14 @@ type StoreBridgeError { Message string }
 func wrapExec[R](run func() memory.ExecuteResult fails memory.NotFound | memory.AlreadyExists | memory.InvalidTransition | memory.CommandReused | memory.InvalidInput | memory.LeaseFenced | memory.ThreadDomainErr | memory.SubagentDomainErr | memory.HandleDomainErr | memory.LimitDomainErr | memory.RequestDomainErr | memory.CutoverDomainErr | memory.StoreFailed needs R) memory.ExecuteResult fails StoreBridgeError needs R {
 	run() catch {
 	case memory.NotFound, memory.AlreadyExists, memory.InvalidTransition, memory.CommandReused, memory.InvalidInput, memory.LeaseFenced, memory.ThreadDomainErr, memory.SubagentDomainErr, memory.HandleDomainErr, memory.LimitDomainErr, memory.RequestDomainErr, memory.CutoverDomainErr, memory.StoreFailed:
-		return StoreBridgeError{Message: "store execute failed"}
+		return StoreBridgeError{"store execute failed"}
 	}
 }
 
 func wrapStoreOp[T, R](run func() T fails memory.StoreFailed needs R) T fails StoreBridgeError needs R {
 	run() catch {
 	case memory.StoreFailed:
-		return StoreBridgeError{Message: "store query failed"}
+		return StoreBridgeError{"store query failed"}
 	}
 }
 
@@ -119,7 +119,7 @@ func StoreSettleAndQueueWakeWith[R](execFn func(env memory.Envelope) memory.Exec
 			}
 			if !already {
 				let _ = try execFn(BridgeEnvelope(req.Seq+1, req.NowMs, memory.CmdRecordWake{
-					Wake: reconcile.WakeRecord{
+					reconcile.WakeRecord{
 						DeliveryID:     did,
 						HandleID:       req.ID,
 						Delivered:      false,
@@ -137,7 +137,7 @@ func StoreSettleAndQueueWakeWith[R](execFn func(env memory.Envelope) memory.Exec
 // StoreRetireOwnerCallsWith persists deadOwner retirement in store, leaving live foreign owners open.
 func StoreRetireOwnerCallsWith[R](execFn func(env memory.Envelope) memory.ExecuteResult fails StoreBridgeError needs R, seq int, nowMs int, deadOwner handle.OwnerID) fails StoreBridgeError needs R {
 	let _ = try execFn(BridgeEnvelope(seq, nowMs, memory.CmdRetireOwnerCalls{
-		DeadOwner: deadOwner,
+		deadOwner,
 	}))
 }
 
@@ -196,7 +196,7 @@ func StoreFlushBurstWith[R](execFn func(env memory.Envelope) memory.ExecuteResul
 	let letter = FormatBoundedWakeLetter(items)
 	let mut seq = req.SeqStart
 	for did in deliveryIDs {
-		let _ = try execFn(BridgeEnvelope(seq, req.NowMs, memory.CmdMarkWakeDelivered{WakeDeliveryID: did}))
+		let _ = try execFn(BridgeEnvelope(seq, req.NowMs, memory.CmdMarkWakeDelivered{did}))
 		seq = seq + 1
 	}
 	FlushOutcome{
@@ -341,7 +341,7 @@ func verifyHandleStoreWith[R](execFn func(env memory.Envelope) memory.ExecuteRes
 	case StoreBridgeError:
 		return false
 	}
-	let hv = viewFn(memory.HandleFilter{Session: option.Some[handle.SessionID]{Value: "s1"}, Owner: option.None, OpenOnly: false}) catch {
+	let hv = viewFn(memory.HandleFilter{Session: option.Some[handle.SessionID]{"s1"}, Owner: option.None, OpenOnly: false}) catch {
 	case StoreBridgeError:
 		return false
 	}

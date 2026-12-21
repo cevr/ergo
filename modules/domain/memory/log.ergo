@@ -20,7 +20,7 @@ type Book[E] {
 
 // New is an empty log.
 func New[E comparable]() Log[E] {
-	Log[E]{book: sync.NewRef(Book[E]{Streams: Map[string, []domain.Recorded[E]]{}, Receipts: Map[domain.CommandID, domain.Receipt]{}})}
+	Log[E]{sync.NewRef(Book[E]{Streams: Map[string, []domain.Recorded[E]]{}, Receipts: Map[domain.CommandID, domain.Receipt]{}})}
 }
 
 // Append keeps the record of id at the next position of stream when
@@ -36,7 +36,7 @@ func Append[E comparable](l Log[E], stream string, expected int, id domain.Comma
 	case Stale as s:
 		domain.Conflict{Stream: stream, Expected: expected, Actual: s.Actual}
 	case Taken:
-		domain.Reused{ID: id}
+		domain.Reused{id}
 	}
 }
 
@@ -53,18 +53,18 @@ func Admit[E comparable](b Book[E], stream string, expected int, id domain.Comma
 	case option.Some[domain.Receipt] as seen:
 		let r = seen.Value
 		if r.Stream == stream && RecordsOf(b, r.Stream)[r.Position-1].Events == events {
-			return (Resent{Receipt: r}, b)
+			return (Resent{r}, b)
 		}
 		return (Taken, b)
 	case option.None:
 	}
 	let at = records.Len()
 	if expected != at {
-		return (Stale{Actual: at}, b)
+		return (Stale{at}, b)
 	}
 	let r = domain.Receipt{ID: id, Stream: stream, Position: at + 1}
 	let kept = records.Append(domain.Recorded[E]{Position: r.Position, ID: id, Events: events})
-	(Kept{Receipt: r}, Book[E]{Streams: b.Streams.Put(stream, kept), Receipts: b.Receipts.Put(id, r)})
+	(Kept{r}, Book[E]{Streams: b.Streams.Put(stream, kept), Receipts: b.Receipts.Put(id, r)})
 }
 
 // RecordsOf is the records of stream in b, none for a stream it does not

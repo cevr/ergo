@@ -137,21 +137,21 @@ func Parse(c Call) Request fails UnknownTool | BadArguments {
 		case _:
 			return BadArguments{Tool: c.Name, Reason: "want {\"path\": TEXT}"}
 		}
-		ReadFile{Path: a.Path}
+		ReadFile{a.Path}
 	case "list":
 		let a = json.Decode(json.Codec[listArgs]{MaxBytes: 1 << 16, MaxDepth: 4}, c.Arguments) catch {
 		case _:
 			return BadArguments{Tool: c.Name, Reason: "want {\"dir\": TEXT}"}
 		}
-		ListDir{Dir: a.Dir}
+		ListDir{a.Dir}
 	case "shell":
 		let a = json.Decode(json.Codec[shellArgs]{MaxBytes: 1 << 16, MaxDepth: 4}, c.Arguments) catch {
 		case _:
 			return BadArguments{Tool: c.Name, Reason: "want {\"command\": TEXT}"}
 		}
-		RunShell{Command: a.Command}
+		RunShell{a.Command}
 	case _:
-		UnknownTool{Name: c.Name}
+		UnknownTool{c.Name}
 	}
 }
 
@@ -269,16 +269,16 @@ func Run(r Request) Outcome needs Tools | exec.Runner | time.Scheduler {
 		let text = Tools.Read(f.Path) catch {
 		case e:
 			let why ToolFailure = e
-			return Broke{Why: why}
+			return Broke{why}
 		}
-		Output{Text: Bounded(text)}
+		Output{Bounded(text)}
 	case ListDir as d:
 		let names = Tools.List(d.Dir) catch {
 		case e:
 			let why ToolFailure = e
-			return Broke{Why: why}
+			return Broke{why}
 		}
-		Output{Text: Bounded(strings.Join(names, "\n"))}
+		Output{Bounded(strings.Join(names, "\n"))}
 	case RunShell as s:
 		Shell(s.Command)
 	}

@@ -35,7 +35,7 @@ func NewTestHost() Host needs os.TestAmbient { Host{root: os.TestFolder(), base:
 // fails Denied naming it and makes no Host.
 func Confine(h Host, root string) Host fails Denied {
 	if !filepath.IsAbs(root) {
-		fail Denied{Name: root}
+		fail Denied{root}
 	}
 	if h.root != "" {
 		let _ = try confine(h.root, root, []string{})
@@ -104,7 +104,7 @@ func confinedHost(c confinedTestHeld) Host { c.h }
 // confinedOnTestFolder holds the test's Host.
 let confinedOnTestFolder = context needs os.TestAmbient { confinedHeld: confinedTestHeldOf() }
 
-func confinedTestHeldOf() confinedTestHeld needs os.TestAmbient { confinedTestHeld{h: NewTestHost()} }
+func confinedTestHeldOf() confinedTestHeld needs os.TestAmbient { confinedTestHeld{NewTestHost()} }
 
 extern go github.com/cevr/ergo/runtime/v1/exec.ExecConfine func confine(root string, dir string, args []string) string fails Denied
 

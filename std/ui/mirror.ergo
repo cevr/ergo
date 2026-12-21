@@ -79,7 +79,7 @@ type BadPatch { Why string }
 // NewMirror is the mirror of a tree with only its root.
 func NewMirror[E](root Id[E]) Mirror[E] {
 	let mut m = Mirror[E]{refs: Map[Id[E], arena.Ref[mirrored[E]]]{}, store: arena.New[mirrored[E]](), root: root, reads: 0, looks: defaultTable()}
-	let r = arena.Put(&m.store, mirrored[E]{node: BoxNode{Style: Plain()}, parent: root, first: option.None, last: option.None, next: option.None, prev: option.None})
+	let r = arena.Put(&m.store, mirrored[E]{node: BoxNode{Plain()}, parent: root, first: option.None, last: option.None, next: option.None, prev: option.None})
 	m.refs[root] = r
 	m
 }
@@ -128,19 +128,19 @@ func applyOp[E](m mut Mirror[E], op Op[E]) undo[E] fails BadPatch {
 	match op {
 	case Insert[E] as o:
 		if holds(m, o.Id) {
-			return BadPatch{Why: "insert of a node the mirror holds"}
+			return BadPatch{"insert of a node the mirror holds"}
 		}
 		let pr = try held(m, o.Parent)
 		try checkBefore(m, o.Parent, o.Id, o.Before)
 		try checkLook(m, o.Node)
 		m.refs[o.Id] = arena.Put(&m.store, mirrored[E]{node: o.Node, parent: o.Parent, first: option.None, last: option.None, next: option.None, prev: option.None})
 		attachAt(m, pr, o.Id, o.Before)
-		undoInsert[E]{id: o.Id}
+		undoInsert[E]{o.Id}
 	case Move[E] as o:
 		let r = try held(m, o.Id)
 		let e = entry(m, r)
 		if e.parent != o.Parent {
-			return BadPatch{Why: "move to another parent"}
+			return BadPatch{"move to another parent"}
 		}
 		let pr = try held(m, o.Parent)
 		try checkBefore(m, o.Parent, o.Id, o.Before)
@@ -150,7 +150,7 @@ func applyOp[E](m mut Mirror[E], op Op[E]) undo[E] fails BadPatch {
 	case Remove[E] as o:
 		let r = try held(m, o.Id)
 		if o.Id == m.root {
-			return BadPatch{Why: "remove of the root"}
+			return BadPatch{"remove of the root"}
 		}
 		let e = entry(m, r)
 		let pr = try held(m, e.parent)
@@ -160,7 +160,7 @@ func applyOp[E](m mut Mirror[E], op Op[E]) undo[E] fails BadPatch {
 		let r = try held(m, o.Id)
 		let e = entry(m, r)
 		if kindOf(e.node) != kindOf(o.Node) {
-			return BadPatch{Why: "set changes the kind of a node"}
+			return BadPatch{"set changes the kind of a node"}
 		}
 		try checkLook(m, o.Node)
 		let node = o.Node
@@ -168,7 +168,7 @@ func applyOp[E](m mut Mirror[E], op Op[E]) undo[E] fails BadPatch {
 		undoSet[E]{id: o.Id, node: e.node}
 	case Define as o:
 		if o.Id.n != m.looks.Len() {
-			return BadPatch{Why: "define of a look that is not the next"}
+			return BadPatch{"define of a look that is not the next"}
 		}
 		m.looks = m.looks.Append(o.Looks)
 		undoDefine
@@ -179,7 +179,7 @@ func applyOp[E](m mut Mirror[E], op Op[E]) undo[E] fails BadPatch {
 func checkLook[E](m mut Mirror[E], n Node[E]) fails BadPatch {
 	let id = LookIdOf(n)
 	if id.n < 0 || id.n >= m.looks.Len() {
-		return BadPatch{Why: "a node names a look the mirror does not hold"}
+		return BadPatch{"a node names a look the mirror does not hold"}
 	}
 }
 
@@ -237,7 +237,7 @@ func held[E](m mut Mirror[E], id Id[E]) arena.Ref[mirrored[E]] fails BadPatch {
 	case option.Some[arena.Ref[mirrored[E]]] as r:
 		r.Value
 	case option.None:
-		BadPatch{Why: "an op names a node the mirror does not hold"}
+		BadPatch{"an op names a node the mirror does not hold"}
 	}
 }
 
@@ -246,15 +246,15 @@ func checkBefore[E](m mut Mirror[E], parent Id[E], id Id[E], before option.Optio
 	match before {
 	case option.Some[Id[E]] as b:
 		if b.Value == id {
-			return BadPatch{Why: "before names no child of the parent"}
+			return BadPatch{"before names no child of the parent"}
 		}
 		match m.refs.Get(b.Value) {
 		case option.Some[arena.Ref[mirrored[E]]] as r:
 			if entry(m, r.Value).parent != parent {
-				return BadPatch{Why: "before names no child of the parent"}
+				return BadPatch{"before names no child of the parent"}
 			}
 		case option.None:
-			return BadPatch{Why: "before names no child of the parent"}
+			return BadPatch{"before names no child of the parent"}
 		}
 	case option.None:
 	}
@@ -268,16 +268,16 @@ func attachAt[E](m mut Mirror[E], pr arena.Ref[mirrored[E]], id Id[E], before op
 	case option.Some[Id[E]] as b:
 		let br = refOf(m, b.Value)
 		prev = entry(m, br).prev
-		edit(m, br, func(n mut mirrored[E]) { n.prev = option.Some{Value: id} })
+		edit(m, br, func(n mut mirrored[E]) { n.prev = option.Some{id} })
 	case option.None:
 		prev = entry(m, pr).last
-		edit(m, pr, func(n mut mirrored[E]) { n.last = option.Some{Value: id} })
+		edit(m, pr, func(n mut mirrored[E]) { n.last = option.Some{id} })
 	}
 	match prev {
 	case option.Some[Id[E]] as p:
-		edit(m, refOf(m, p.Value), func(n mut mirrored[E]) { n.next = option.Some{Value: id} })
+		edit(m, refOf(m, p.Value), func(n mut mirrored[E]) { n.next = option.Some{id} })
 	case option.None:
-		edit(m, pr, func(n mut mirrored[E]) { n.first = option.Some{Value: id} })
+		edit(m, pr, func(n mut mirrored[E]) { n.first = option.Some{id} })
 	}
 	let next = before
 	edit(m, refOf(m, id), func(n mut mirrored[E]) {
@@ -322,7 +322,7 @@ func edit[E](m mut Mirror[E], r arena.Ref[mirrored[E]], f func(n mut mirrored[E]
 
 // entry is a copy of the entry r names.
 func entry[E](m mut Mirror[E], r arena.Ref[mirrored[E]]) mirrored[E] {
-	let mut out = mirrored[E]{node: BoxNode{Style: Plain()}, parent: m.root, first: option.None, last: option.None, next: option.None, prev: option.None}
+	let mut out = mirrored[E]{node: BoxNode{Plain()}, parent: m.root, first: option.None, last: option.None, next: option.None, prev: option.None}
 	edit(m, r, func(n mut mirrored[E]) { out = *n })
 	out
 }
@@ -341,7 +341,7 @@ func refOf[E](m mut Mirror[E], id Id[E]) arena.Ref[mirrored[E]] {
 func entryOf[E](m mut Mirror[E], id Id[E]) option.Option[mirrored[E]] {
 	match m.refs.Get(id) {
 	case option.Some[arena.Ref[mirrored[E]]] as r:
-		option.Some{Value: entry(m, r.Value)}
+		option.Some{entry(m, r.Value)}
 	case option.None:
 		option.None
 	}
@@ -434,7 +434,7 @@ law MirrorWorkIsLinear(n int, seed int) {
 		}
 		reads = reads.Append(MirrorReads(&m))
 		let before = MirrorReads(&m)
-		let found = LocateIn(&m, WithText{Text: "row \((seed%size + size) % size)"})
+		let found = LocateIn(&m, WithText{"row \((seed%size + size) % size)"})
 		if found.Len() != 1 || MirrorReads(&m)-before != Held(&m) {
 			return false
 		}
@@ -569,28 +569,28 @@ law MirrorRejectsBadPatches(a int, b int) {
 		return false
 	}
 	let text = TextNode{Value: "x", Style: Plain()}
-	let box = BoxNode{Style: Plain()}
+	let box = BoxNode{Plain()}
 	// The valid ops before each bad one: a Set, a Move, an Insert, and a
 	// Remove of a row and of a whole column.
 	let good = []Op[int]{
 		Set[int]{Id: other.Id, Node: TextNode{Value: "changed", Style: Plain()}},
 		Move[int]{Id: other.Id, Parent: rc, Before: option.None},
-		Insert[int]{Id: adds[0].Id, Parent: lc, Before: option.Some{Value: row.Id}, Node: adds[0].Node},
-		Remove[int]{Id: gones[0].Id},
-		Remove[int]{Id: zrows[0].Parent},
+		Insert[int]{Id: adds[0].Id, Parent: lc, Before: option.Some{row.Id}, Node: adds[0].Node},
+		Remove[int]{gones[0].Id},
+		Remove[int]{zrows[0].Parent},
 	}
 	let bad = []Op[int]{
 		row,
 		Insert[int]{Id: fresh.Id, Parent: fresh.Id, Before: option.None, Node: text},
-		Insert[int]{Id: fresh.Id, Parent: lc, Before: option.Some{Value: fresh.Id}, Node: text},
-		Insert[int]{Id: fresh.Id, Parent: lc, Before: option.Some{Value: other.Id}, Node: text},
+		Insert[int]{Id: fresh.Id, Parent: lc, Before: option.Some{fresh.Id}, Node: text},
+		Insert[int]{Id: fresh.Id, Parent: lc, Before: option.Some{other.Id}, Node: text},
 		Move[int]{Id: row.Id, Parent: rc, Before: option.None},
-		Move[int]{Id: row.Id, Parent: lc, Before: option.Some{Value: row.Id}},
-		Move[int]{Id: row.Id, Parent: lc, Before: option.Some{Value: other.Id}},
+		Move[int]{Id: row.Id, Parent: lc, Before: option.Some{row.Id}},
+		Move[int]{Id: row.Id, Parent: lc, Before: option.Some{other.Id}},
 		Move[int]{Id: fresh.Id, Parent: lc, Before: option.None},
-		Remove[int]{Id: root},
-		Remove[int]{Id: fresh.Id},
-		Remove[int]{Id: gones[0].Id},
+		Remove[int]{root},
+		Remove[int]{fresh.Id},
+		Remove[int]{gones[0].Id},
 		Set[int]{Id: fresh.Id, Node: text},
 		Set[int]{Id: row.Id, Node: box},
 	}

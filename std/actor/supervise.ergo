@@ -205,7 +205,7 @@ func startSupervisor[R](policy supervise.Supervision, _ func() needs R) DynamicS
 		},
 		After: func(s supState[R]) option.Option[Timeout[supMsg[R]]] {
 			if s.hasTimer {
-				option.Some[Timeout[supMsg[R]]]{Value: Timeout[supMsg[R]]{In: s.nextDelay, Signal: supRestartTick}}
+				option.Some[Timeout[supMsg[R]]]{Timeout[supMsg[R]]{In: s.nextDelay, Signal: supRestartTick}}
 			} else {
 				option.None
 			}
@@ -220,13 +220,13 @@ func startSupervisor[R](policy supervise.Supervision, _ func() needs R) DynamicS
 		},
 	}
 	let raw = StartLive(spec, 1024, func(o bool) { let _ = o })
-	initial.selfSend.Set(option.Some[func(m supMsg[R])]{Value: func(m supMsg[R]) {
+	initial.selfSend.Set(option.Some[func(m supMsg[R])]{func(m supMsg[R]) {
 		raw.Send(m) catch {
 		case Stopped:
 			let _ = 0
 		}
 	}})
-	initial.selfFeed.Set(option.Some[func(fn own func())]{Value: func(fn own func()) {
+	initial.selfFeed.Set(option.Some[func(fn own func())]{func(fn own func()) {
 		feed(raw, func(send func(m supMsg[R])) {
 			let _ = send
 			fn()
@@ -304,7 +304,7 @@ func StopChild[R](sup DynamicSupervisor[R], id ChildID) fails Stopped {
 // ergo:was ScopedChildren
 func Children[R](sup DynamicSupervisor[R]) []ChildID {
 	let reply = sync.NewDeferred[[]ChildID]()
-	let _ = sup.raw.Ask(supChildren{Reply: reply}) catch {
+	let _ = sup.raw.Ask(supChildren{reply}) catch {
 	case Stopped:
 		return []ChildID{}
 	case supervise.GaveUp:
@@ -349,7 +349,7 @@ func Shutdown[R](sup DynamicSupervisor[R]) fails supervise.GaveUp {
 func supWorker(name string, log sync.Ref[[]string], latest sync.Ref[option.Option[Address[linkMsg]]]) Target needs time.Scheduler {
 	log.Update(func(xs []string) []string { xs.Append("start:" + name) })
 	let p = linkWorker(name)
-	latest.Set(option.Some[Address[linkMsg]]{Value: Addr(p)})
+	latest.Set(option.Some[Address[linkMsg]]{Addr(p)})
 	OnPeerEnd(p, func() {
 		log.Update(func(xs []string) []string { xs.Append("stop:" + name) })
 	}) catch {
@@ -519,7 +519,7 @@ func supShutdownReverse() bool needs time.Scheduler | time.Clock {
 }
 
 func sendShutdownAsk[R](sup DynamicSupervisor[R], ack sync.Deferred[bool]) bool {
-	let _ = sup.raw.Ask(supShutdown{Ack: ack}) catch {
+	let _ = sup.raw.Ask(supShutdown{ack}) catch {
 	case Stopped:
 		return false
 	case supervise.GaveUp:
@@ -541,7 +541,7 @@ func supStep[R](s supState[R], msg supMsg[R]) machines.Decision[supState[R], boo
 			id:         id,
 			spec:       add.Spec,
 			gen:        gen,
-			target:     option.Some[Target]{Value: t},
+			target:     option.Some[Target]{t},
 			running:    true,
 			restarts:   0,
 			awaiting:   false,
@@ -655,7 +655,7 @@ func executeRestarts[R](s supState[R], elapsed duration) machines.Decision[supSt
 				id:         e.id,
 				spec:       e.spec,
 				gen:        gen,
-				target:     option.Some[Target]{Value: t},
+				target:     option.Some[Target]{t},
 				running:    true,
 				restarts:   e.restarts + 1,
 				awaiting:   false,
@@ -769,7 +769,7 @@ func findEntryIdx[R](entries []supEntry[R], seq int64) option.Option[int] {
 	let mut i = 0
 	for i < entries.Len() {
 		if entries[i].id.seq == seq {
-			return option.Some[int]{Value: i}
+			return option.Some[int]{i}
 		}
 		i = i + 1
 	}

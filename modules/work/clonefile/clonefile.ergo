@@ -12,7 +12,7 @@ import github.com/cevr/ergo/modules/work/work
 type Cloner { trees system.Trees } implements work.Cloner
 
 // New is the Cloner over the host tree operations.
-func New(trees system.Trees) Cloner { Cloner{trees: trees} }
+func New(trees system.Trees) Cloner { Cloner{trees} }
 
 // unsupported are the errors of a cp with no -c, and of clonefile off
 // APFS.

@@ -58,13 +58,13 @@ func Parse(args []string) Command fails os.Exit {
 		return GenSeeded{Seed: try count(args[2]), D: try count(args[3]), F: try count(args[4]), K: try count(args[5]), H: try count(args[6])}
 	}
 	if args.Len() == 2 && args[0] == "id" {
-		return Identify{Weights: args[1]}
+		return Identify{args[1]}
 	}
 	if args.Len() == 3 && args[0] == "run" {
 		return RunOne{Weights: args[1], Record: args[2]}
 	}
 	if args.Len() == 2 && args[0] == "vectors" {
-		return Vectors{Dir: args[1]}
+		return Vectors{args[1]}
 	}
 	if (args.Len() == 4 || args.Len() == 5) && args[0] == "score" {
 		let mut bar suite.Bar = suite.Train

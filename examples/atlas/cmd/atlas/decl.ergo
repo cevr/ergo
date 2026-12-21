@@ -91,7 +91,7 @@ func runDeclDrill(e Env) fails os.Exit needs os.Ambient | io.Console | go.Foreig
 	let res = with context {
 		fs.Files:         mem,
 		fs.Writes:        mem,
-		exec.Runner:      exec.Script{Results: Map[string, exec.Result]{}},
+		exec.Runner:      exec.Script{Map[string, exec.Result]{}},
 		tools.Approver:   tools.AlwaysApprove,
 		tools.KernelPort: tools.ScriptedKernelPort{Engine: kernel.NewScriptedEngine(Map[string, kernel.ScriptedOutcome]{})},
 		time.Clock:       loop.NewStepClock(now, int64(100)),

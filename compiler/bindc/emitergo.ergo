@@ -398,9 +398,9 @@ func ErgoText(b Binding) string fails BindingFailure {
 	let raw = emitErgoRaw(b)
 	let out = format.Source(raw, 0) catch {
 	case format.SyntaxFailure as e:
-		return BindingFailure{Msg: "bindc: the generated Ergo does not format: " + e.Message}
+		return BindingFailure{"bindc: the generated Ergo does not format: " + e.Message}
 	case format.OutputLimit:
-		return BindingFailure{Msg: "bindc: the generated Ergo exceeded format output limit"}
+		return BindingFailure{"bindc: the generated Ergo exceeded format output limit"}
 	}
 	out
 }

@@ -41,7 +41,7 @@ func signalOf(n int, k int) Signal {
 	case 0:
 		Add
 	case 1:
-		Remove{Key: key}
+		Remove{key}
 	case 2:
 		At{Key: key, Sig: counter.Increment}
 	case _:
@@ -94,7 +94,7 @@ type Signal = Add{} | Remove{Key int} | At{Key int, Sig counter.Signal}
 law RemoveKeepsTheOthers(words []int, keys []int, key int) {
 	let k = pick(key, 8)
 	for r in reached(words, keys) {
-		let n = machines.Next(r, Step(r, Remove{Key: k}))
+		let n = machines.Next(r, Step(r, Remove{k}))
 		let mut kept = []Row{}
 		for x in r.Items {
 			if x.Key != k {
@@ -153,7 +153,7 @@ type Counters machine[Rows, Signal] { initial: Initial(), step: Step }
 func Given(counts []int) Rows {
 	let mut items = []Row{}
 	for i, n in counts {
-		items = items.Append(Row{Key: i, Counter: counter.Count{N: n}})
+		items = items.Append(Row{Key: i, Counter: counter.Count{n}})
 	}
 	Rows{Items: items, Next: counts.Len()}
 }

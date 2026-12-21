@@ -46,14 +46,14 @@ type Opt[K] { n uint32 }
 let limit = uint32(0xffffffff)
 
 // OptOf is the Opt that holds id.
-func OptOf[K](id ID[K]) Opt[K] { Opt[K]{n: id.n + uint32(1)} }
+func OptOf[K](id ID[K]) Opt[K] { Opt[K]{id.n + uint32(1)} }
 
 // NoID is the Opt that holds no id.
-func NoID[K]() Opt[K] { Opt[K]{n: uint32(0)} }
+func NoID[K]() Opt[K] { Opt[K]{uint32(0)} }
 
 // Or is the id o holds, or the id or when it holds none.
 func Or[K](o Opt[K], or ID[K]) ID[K] {
-	if o.n == uint32(0) { or } else { ID[K]{n: o.n - uint32(1)} }
+	if o.n == uint32(0) { or } else { ID[K]{o.n - uint32(1)} }
 }
 
 // Unpack is o as an Option, for a match.
@@ -61,7 +61,7 @@ func Unpack[K](o Opt[K]) option.Option[ID[K]] {
 	if o.n == uint32(0) {
 		return option.None
 	}
-	option.Some[ID[K]]{Value: ID[K]{n: o.n - uint32(1)}}
+	option.Some[ID[K]]{ID[K]{o.n - uint32(1)}}
 }
 
 // OptRoundTrips: an Opt holds the id it was made of, or none.
@@ -72,7 +72,7 @@ law OptRoundTrips(xs []int, k int) {
 	let (_, ids) = filled(xs)
 	let id = ids[pick(k, ids.Len())]
 	let other = ids[0]
-	Unpack(OptOf(id)) == option.Some[ID[int]]{Value: id} && Unpack(NoID[int]()) == option.None && Or(OptOf(id), other) == id && Or(NoID[int](), other) == other
+	Unpack(OptOf(id)) == option.Some[ID[int]]{id} && Unpack(NoID[int]()) == option.None && Or(OptOf(id), other) == id && Or(NoID[int](), other) == other
 }
 
 // Index is the position of id's row: 0 for the first row put.
@@ -81,7 +81,7 @@ func Index[K](id ID[K]) int { int(id.n) }
 // next is the id of a store that holds n rows already. A store of limit
 // rows is full: n + 1 does not fit uint32, a conversion defect (the last
 // value, limit, is the absent Opt's).
-func next[K](n int) ID[K] { ID[K]{n: uint32(n+1) - 1} }
+func next[K](n int) ID[K] { ID[K]{uint32(n+1) - 1} }
 
 // Table is an append-only store of rows of T. Its field is unexported,
 // so only New and the operations make and change one; change it through
@@ -125,7 +125,7 @@ law TableIDsStops(xs []int) {
 }
 
 // New is an empty table.
-func New[T]() Table[T] { Table[T]{rows: []T{}} }
+func New[T]() Table[T] { Table[T]{[]T{}} }
 
 type Capacity {}
 
@@ -135,7 +135,7 @@ func Reserve(n int) Room fails Capacity {
 	if n < 0 || n > int(limit) {
 		return Capacity
 	}
-	Room{count: n}
+	Room{n}
 }
 
 law ReserveRejectsOutOfRange(seed int) {
@@ -151,7 +151,7 @@ law ReserveRejectsOutOfRange(seed int) {
 }
 
 func WithCap[T](room Room) Table[T] {
-	Table[T]{rows: slices.WithCapacity[T](room.count)}
+	Table[T]{slices.WithCapacity[T](room.count)}
 }
 
 // Len is the count of rows.
@@ -169,7 +169,7 @@ func Put[T](t mut Table[T], v T) ID[T] {
 	// below), so a store with room left is not full: only a Put that grows
 	// the table checks for the last id (SL2b), and the table is unchanged
 	// when it faults.
-	let id = ID[T]{n: if grows { uint32(n+1) - 1 } else { uint32(n) }}
+	let id = ID[T]{if grows { uint32(n+1) - 1 } else { uint32(n) }}
 	t.rows = t.rows.Append(v)
 	if grows && (room(t.rows) > int(limit) || (n > 1 && room(t.rows) == n+1)) {
 		// Room past one per id is cut back to it. And only rows of no size
@@ -252,7 +252,7 @@ test AtPastTheEndIsAnIndexFault {
 	let t = task.Go() {
 		let mut s = New[int]()
 		let _ = s.Put(7)
-		At(s, ID[int]{n: uint32(1)})
+		At(s, ID[int]{uint32(1)})
 	}
 	let ok = match task.ExitOf(t) {
 	case task.Defected as d:
@@ -267,7 +267,7 @@ test AtPastTheEndIsAnIndexFault {
 // that came from outside, such as a decoded one.
 func Get[T](t Table[T], id ID[T]) option.Option[T] {
 	if int(id.n) < t.rows.Len() {
-		return option.Some[T]{Value: t.rows[int(id.n)]}
+		return option.Some[T]{t.rows[int(id.n)]}
 	}
 	option.None
 }
@@ -321,7 +321,7 @@ func Each[T](t Table[T]) core.Seq[Entry[T]] {
 	let rows = t.rows
 	core.Seq[Entry[T]](func(yield func(e Entry[T]) bool) {
 		for i, row in rows {
-			if !yield(Entry[T]{ID: ID[T]{n: uint32(i)}, Row: row}) {
+			if !yield(Entry[T]{ID: ID[T]{uint32(i)}, Row: row}) {
 				return
 			}
 		}
@@ -333,7 +333,7 @@ func IDs[T](t Table[T]) core.Seq[ID[T]] {
 	let n = t.rows.Len()
 	core.Seq[ID[T]](func(yield func(id ID[T]) bool) {
 		for i in 0..n {
-			if !yield(ID[T]{n: uint32(i)}) {
+			if !yield(ID[T]{uint32(i)}) {
 				return
 			}
 		}
@@ -369,7 +369,7 @@ func Rows[T](t Table[T]) []T { t.rows }
 // defect: the index defect of its row.
 func IDOf[T](t Table[T], i int) ID[T] {
 	let _ = t.rows[i]
-	ID[T]{n: uint32(i)}
+	ID[T]{uint32(i)}
 }
 
 // Count makes the ids of hand columns: one Count per row type, and a Col
@@ -378,7 +378,7 @@ func IDOf[T](t Table[T], i int) ID[T] {
 type Count[K] { n uint32 }
 
 // NewCount is a count of no rows.
-func NewCount[K]() Count[K] { Count[K]{n: uint32(0)} }
+func NewCount[K]() Count[K] { Count[K]{uint32(0)} }
 
 // Next is the id of the next row.
 func Next[K](c mut Count[K]) ID[K] {
@@ -416,7 +416,7 @@ func Total[K](c Count[K]) int { int(c.n) }
 // Total(c) is an id no column holds: In reports false of it, and Of of it
 // is a defect. With it, rows whose fields all live in Cols need no Table:
 // a Table of a type with no fields still keeps a slice.
-func IDAt[K](c Count[K], i int) ID[K] { ID[K]{n: uint32(i)} }
+func IDAt[K](c Count[K], i int) ID[K] { ID[K]{uint32(i)} }
 
 // IDAtPastTheEndIsNoRow: an id IDAt makes past Total names no row of a
 // column the count's ids fill: In is false of it.
@@ -450,11 +450,11 @@ law IDAtIsNext(k int) {
 type Col[K, V] { xs []V }
 
 // NewCol is an empty column.
-func NewCol[K, V]() Col[K, V] { Col[K, V]{xs: []V{}} }
+func NewCol[K, V]() Col[K, V] { Col[K, V]{[]V{}} }
 
 // ColWithCap is an empty column with room for n values, as WithCap is a
 // table.
-func ColWithCap[K, V](n int) Col[K, V] { Col[K, V]{xs: slices.WithCapacity[V](n)} }
+func ColWithCap[K, V](n int) Col[K, V] { Col[K, V]{slices.WithCapacity[V](n)} }
 
 // Push appends the value of the next row.
 func Push[K, V](c mut Col[K, V], v V) { c.xs = c.xs.Append(v) }
@@ -535,7 +535,7 @@ func SideSet[K, V](s mut Side[K, V], id ID[K], v V) {
 // the value set at any id.
 law SideSetHoldsIDs(k int, v int) {
 	let n = (k%32 + 32) % 32
-	let id = ID[int]{n: uint32(n)}
+	let id = ID[int]{uint32(n)}
 	let t = task.Go() {
 		let mut s = NewSide[int, int](0)
 		s.SideSet(id, v)
@@ -557,7 +557,7 @@ type Run[E] { start uint32, n uint32 }
 type Pool[E] { items []E }
 
 // NewPool is an empty pool.
-func NewPool[E]() Pool[E] { Pool[E]{items: []E{}} }
+func NewPool[E]() Pool[E] { Pool[E]{[]E{}} }
 
 // ListsDoNotOverlap: a later PutList changes no earlier list.
 law ListsDoNotOverlap(a []int, b []int, c []int) {
@@ -570,7 +570,7 @@ law ListsDoNotOverlap(a []int, b []int, c []int) {
 
 // PoolWithCap is an empty pool with room for n items of all its lists, as
 // WithCap is a table.
-func PoolWithCap[E](n int) Pool[E] { Pool[E]{items: slices.WithCapacity[E](n)} }
+func PoolWithCap[E](n int) Pool[E] { Pool[E]{slices.WithCapacity[E](n)} }
 
 // PutList appends xs as one list and returns its run. No earlier list
 // changes. The items go in one bulk append, and an empty list does no

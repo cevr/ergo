@@ -41,7 +41,7 @@ type Log[E comparable] {
 			return true
 		}
 		let after = Read(stream, at)
-		r == Receipt{ID: id, Stream: stream, Position: at + 1} && after == []Recorded[E]{Recorded[E]{Position: at + 1, ID: id, Events: events}} && Seen(id) == option.Some[Receipt]{Value: r}
+		r == Receipt{ID: id, Stream: stream, Position: at + 1} && after == []Recorded[E]{Recorded[E]{Position: at + 1, ID: id, Events: events}} && Seen(id) == option.Some[Receipt]{r}
 	},
 	// PositionsAreDense: after any appends, the positions of a stream are
 	// 1, 2, …, its number of records, in order.

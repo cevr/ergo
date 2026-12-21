@@ -9,7 +9,7 @@ import slices
 import sql
 
 func loadOneThreadScopeTx(s memory.State, id handle.ThreadID) memory.State fails memory.StoreFailed needs sql.Tx {
-	let rows = try queryTx("SELECT thread_json FROM threads WHERE thread_id = ?", []sql.Value{sql.Text{S: string(id)}})
+	let rows = try queryTx("SELECT thread_json FROM threads WHERE thread_id = ?", []sql.Value{sql.Text{string(id)}})
 	if rows.Len() == 0 {
 		return s
 	}
@@ -43,7 +43,7 @@ func loadOneTreeScopeTx(s memory.State, rootOpt option.Option[handle.ThreadID]) 
 func loadOneWakeScopeTx(s memory.State, deliveryID string) memory.State fails memory.StoreFailed needs sql.Tx {
 	let rows = try queryTx(
 		"SELECT delivery_id, handle_id, delivered, payload_summary FROM wakes WHERE delivery_id = ?",
-		[]sql.Value{sql.Text{S: deliveryID}},
+		[]sql.Value{sql.Text{deliveryID}},
 	)
 	if rows.Len() == 0 {
 		return s
@@ -62,7 +62,7 @@ func loadOneWakeScopeTx(s memory.State, deliveryID string) memory.State fails me
 }
 
 func loadOneHandleScopeTx(s memory.State, id handle.HandleID) memory.State fails memory.StoreFailed needs sql.Tx {
-	let hRows = try queryTx("SELECT wake_letter_count, handle_json FROM handles WHERE handle_id = ?", []sql.Value{sql.Text{S: string(id)}})
+	let hRows = try queryTx("SELECT wake_letter_count, handle_json FROM handles WHERE handle_id = ?", []sql.Value{sql.Text{string(id)}})
 	let s1 = if hRows.Len() == 0 {
 		s
 	} else {
@@ -85,7 +85,7 @@ func loadOneLeaseScopeTx(s memory.State, leaseID string) memory.State fails memo
 	if leaseID == "" {
 		return s
 	}
-	let rows = try queryTx("SELECT lease_json FROM leases WHERE lease_id = ?", []sql.Value{sql.Text{S: leaseID}})
+	let rows = try queryTx("SELECT lease_json FROM leases WHERE lease_id = ?", []sql.Value{sql.Text{leaseID}})
 	if rows.Len() == 0 {
 		return s
 	}
@@ -120,7 +120,7 @@ func loadThreadCmdScopeTx(s memory.State, cmd memory.Command) memory.State fails
 		let s2 = try loadOneThreadScopeTx(s1, c.Branch.ChildThreadID)
 		let eRows = try queryTx(
 			"SELECT parent_thread_id, child_thread_id, kind, label, created_at_ms FROM thread_edges WHERE parent_thread_id = ? AND child_thread_id = ?",
-			[]sql.Value{sql.Text{S: string(c.Branch.ParentThreadID)}, sql.Text{S: string(c.Branch.ChildThreadID)}},
+			[]sql.Value{sql.Text{string(c.Branch.ParentThreadID)}, sql.Text{string(c.Branch.ChildThreadID)}},
 		)
 		let mut edges = s2.BranchEdges
 		for _, row in eRows {
@@ -129,7 +129,7 @@ func loadThreadCmdScopeTx(s memory.State, cmd memory.Command) memory.State fails
 			case option.Some[memory.BranchKind] as k:
 				k.Value
 			case option.None:
-				return memory.StoreFailed{Reason: "unknown branch kind: \(kindName)"}
+				return memory.StoreFailed{"unknown branch kind: \(kindName)"}
 			}
 			edges = edges.Append(memory.BranchEdge{
 				ParentThreadID: handle.ThreadID(try textAt(row, 0)),
@@ -160,15 +160,15 @@ func loadThreadCmdScopeTx(s memory.State, cmd memory.Command) memory.State fails
 func loadSubagentHandleScopeTx(s memory.State, cmd memory.Command) memory.State fails memory.StoreFailed needs sql.Tx {
 	match cmd {
 	case memory.CmdInitSubagentTree as c:
-		try loadOneTreeScopeTx(s, option.Some[handle.ThreadID]{Value: c.RootID})
+		try loadOneTreeScopeTx(s, option.Some[handle.ThreadID]{c.RootID})
 	case memory.CmdSpawnSubagent as c:
-		try loadOneTreeScopeTx(s, option.Some[handle.ThreadID]{Value: c.RootID})
+		try loadOneTreeScopeTx(s, option.Some[handle.ThreadID]{c.RootID})
 	case memory.CmdSubagentControlHandle as c:
-		try loadOneTreeScopeTx(s, option.Some[handle.ThreadID]{Value: c.RootID})
+		try loadOneTreeScopeTx(s, option.Some[handle.ThreadID]{c.RootID})
 	case memory.CmdSubagentSettleHandle as c:
-		try loadOneTreeScopeTx(s, option.Some[handle.ThreadID]{Value: c.RootID})
+		try loadOneTreeScopeTx(s, option.Some[handle.ThreadID]{c.RootID})
 	case memory.CmdSubagentHandBack as c:
-		try loadOneTreeScopeTx(s, option.Some[handle.ThreadID]{Value: c.RootID})
+		try loadOneTreeScopeTx(s, option.Some[handle.ThreadID]{c.RootID})
 	case memory.CmdOpenHandle as c:
 		let s1 = try loadOneHandleScopeTx(s, c.Spec.ID)
 		try loadOneTreeScopeTx(s1, c.SubagentRoot)
@@ -180,7 +180,7 @@ func loadSubagentHandleScopeTx(s memory.State, cmd memory.Command) memory.State 
 	case memory.CmdRetireOwnerCalls as c:
 		let hRows = try queryTx(
 			"SELECT handle_id FROM handles WHERE server_id = ? AND location = ? AND epoch = ? ORDER BY seq_order ASC",
-			[]sql.Value{sql.Text{S: c.DeadOwner.ServerID}, sql.Text{S: c.DeadOwner.Location}, sql.Int{N: int64(c.DeadOwner.Epoch)}},
+			[]sql.Value{sql.Text{c.DeadOwner.ServerID}, sql.Text{c.DeadOwner.Location}, sql.Int{int64(c.DeadOwner.Epoch)}},
 		)
 		let mut cur = s
 		for _, row in hRows {
@@ -193,7 +193,7 @@ func loadSubagentHandleScopeTx(s memory.State, cmd memory.Command) memory.State 
 }
 
 func loadQuestionCmdScopeTx(s memory.State, qid turn.RequestID) memory.State fails memory.StoreFailed needs sql.Tx {
-	let qRows = try queryTx("SELECT question_json FROM questions WHERE question_id = ?", []sql.Value{sql.Text{S: string(qid)}})
+	let qRows = try queryTx("SELECT question_json FROM questions WHERE question_id = ?", []sql.Value{sql.Text{string(qid)}})
 	let s1 = if qRows.Len() == 0 {
 		s
 	} else {
@@ -205,7 +205,7 @@ func loadQuestionCmdScopeTx(s memory.State, qid turn.RequestID) memory.State fai
 		}
 		try loadOneHandleScopeTx(withQ, q.HandleID)
 	}
-	let rRows = try queryTx("SELECT request_json FROM requests WHERE request_id = ?", []sql.Value{sql.Text{S: string(qid)}})
+	let rRows = try queryTx("SELECT request_json FROM requests WHERE request_id = ?", []sql.Value{sql.Text{string(qid)}})
 	if rRows.Len() == 0 {
 		return s1
 	}
@@ -220,12 +220,12 @@ func loadWakeAndQuestionScopeTx(s memory.State, cmd memory.Command) memory.State
 	case memory.CmdMarkWakeDelivered as c:
 		try loadOneWakeScopeTx(s, c.WakeDeliveryID)
 	case memory.CmdOpenPoolHold as c:
-		let rows = try queryTx("SELECT hold_json FROM holds WHERE hold_key = ?", []sql.Value{sql.Text{S: c.HoldKey}})
+		let rows = try queryTx("SELECT hold_json FROM holds WHERE hold_key = ?", []sql.Value{sql.Text{c.HoldKey}})
 		if rows.Len() == 0 { return s }
 		let ph = try decodePoolHold(try textAt(rows[0], 0))
 		memory.State{..s, Holds: s.Holds.Put(c.HoldKey, ph), HoldOrder: slices.AppendUnique(s.HoldOrder, c.HoldKey)}
 	case memory.CmdTransitionHold as c:
-		let rows = try queryTx("SELECT hold_json FROM holds WHERE hold_key = ?", []sql.Value{sql.Text{S: c.HoldKey}})
+		let rows = try queryTx("SELECT hold_json FROM holds WHERE hold_key = ?", []sql.Value{sql.Text{c.HoldKey}})
 		if rows.Len() == 0 { return s }
 		let ph = try decodePoolHold(try textAt(rows[0], 0))
 		let s1 = memory.State{..s, Holds: s.Holds.Put(c.HoldKey, ph), HoldOrder: slices.AppendUnique(s.HoldOrder, c.HoldKey)}
@@ -245,29 +245,29 @@ func loadWakeAndQuestionScopeTx(s memory.State, cmd memory.Command) memory.State
 func loadPoolAndLimitScopeTx(s memory.State, cmd memory.Command) memory.State fails memory.StoreFailed needs sql.Tx {
 	match cmd {
 	case memory.CmdUpsertPoolAccount as c:
-		let rows = try queryTx("SELECT account_json FROM pool_accounts WHERE account_id = ?", []sql.Value{sql.Text{S: string(c.Pool.ID)}})
+		let rows = try queryTx("SELECT account_json FROM pool_accounts WHERE account_id = ?", []sql.Value{sql.Text{string(c.Pool.ID)}})
 		if rows.Len() == 0 { return s }
 		let a = try decodePoolAccount(try textAt(rows[0], 0))
 		memory.State{..s, Accounts: s.Accounts.Put(a.ID, a), AccountOrder: s.AccountOrder.Append(a.ID)}
 	case memory.CmdAdjustPoolInflight as c:
-		let rows = try queryTx("SELECT account_json FROM pool_accounts WHERE account_id = ?", []sql.Value{sql.Text{S: string(c.AccountID)}})
+		let rows = try queryTx("SELECT account_json FROM pool_accounts WHERE account_id = ?", []sql.Value{sql.Text{string(c.AccountID)}})
 		if rows.Len() == 0 { return s }
 		let a = try decodePoolAccount(try textAt(rows[0], 0))
 		memory.State{..s, Accounts: s.Accounts.Put(a.ID, a), AccountOrder: s.AccountOrder.Append(a.ID)}
 	case memory.CmdClaimResetDispatch as c:
 		let ck = memory.FormatResetClaimKey(c.AccountID, c.WindowKind, c.PeriodKey)
-		let rows = try queryTx("SELECT claim_json FROM pool_resets WHERE claim_key = ?", []sql.Value{sql.Text{S: ck}})
+		let rows = try queryTx("SELECT claim_json FROM pool_resets WHERE claim_key = ?", []sql.Value{sql.Text{ck}})
 		if rows.Len() == 0 { return s }
 		let cl = try decodeResetClaim(try textAt(rows[0], 0))
 		memory.State{..s, ResetClaims: s.ResetClaims.Put(ck, cl), ClaimOrder: slices.AppendUnique(s.ClaimOrder, ck)}
 	case memory.CmdSetOwnerPush as c:
-		let rows = try queryTx("SELECT push_json FROM pool_pushes WHERE push_id = ?", []sql.Value{sql.Text{S: c.Reserve.PushID}})
+		let rows = try queryTx("SELECT push_json FROM pool_pushes WHERE push_id = ?", []sql.Value{sql.Text{c.Reserve.PushID}})
 		if rows.Len() == 0 { return s }
 		let p = try decodeOwnerPush(try textAt(rows[0], 0))
 		memory.State{..s, Pushes: s.Pushes.Put(p.PushID, p), PushOrder: slices.AppendUnique(s.PushOrder, p.PushID)}
 	case memory.CmdStepLimitRecovery as c:
 		let lk = turn.FormatLimitRecoveryKey(c.Key)
-		let rows = try queryTx("SELECT limit_json FROM limit_states WHERE limit_key = ?", []sql.Value{sql.Text{S: lk}})
+		let rows = try queryTx("SELECT limit_json FROM limit_states WHERE limit_key = ?", []sql.Value{sql.Text{lk}})
 		if rows.Len() == 0 { return s }
 		let ls = try decodeLimitState(try textAt(rows[0], 0))
 		memory.State{..s, Limits: s.Limits.Put(lk, ls), LimitOrder: slices.AppendUnique(s.LimitOrder, lk)}
@@ -279,12 +279,12 @@ func loadPoolAndLimitScopeTx(s memory.State, cmd memory.Command) memory.State fa
 func loadKernelLeaseBootScopeTx(s memory.State, cmd memory.Command) memory.State fails memory.StoreFailed needs sql.Tx {
 	match cmd {
 	case memory.CmdSaveKernelSnapshot as c:
-		let rows = try queryTx("SELECT snapshot_json FROM kernel_snapshots WHERE session_id = ?", []sql.Value{sql.Text{S: string(c.SessionID)}})
+		let rows = try queryTx("SELECT snapshot_json FROM kernel_snapshots WHERE session_id = ?", []sql.Value{sql.Text{string(c.SessionID)}})
 		if rows.Len() == 0 { return s }
 		let sn = try decodeKernelSnapshot(try textAt(rows[0], 0))
 		memory.State{..s, Snapshots: s.Snapshots.Put(sn.SessionID, sn), SnapshotOrder: s.SnapshotOrder.Append(sn.SessionID)}
 	case memory.CmdRecordKernelCut as c:
-		let jRows = try queryTx("SELECT journal_json FROM kernel_journals WHERE cut_id = ?", []sql.Value{sql.Text{S: c.CutID}})
+		let jRows = try queryTx("SELECT journal_json FROM kernel_journals WHERE cut_id = ?", []sql.Value{sql.Text{c.CutID}})
 		let s1 = if jRows.Len() == 0 {
 			s
 		} else {
@@ -293,7 +293,7 @@ func loadKernelLeaseBootScopeTx(s memory.State, cmd memory.Command) memory.State
 		}
 		let uRows = try queryTx(
 			"SELECT active_cell_ms, window_start_ms, last_updated_ms, flagged FROM kernel_root_usage WHERE root_thread_id = ?",
-			[]sql.Value{sql.Text{S: string(c.RootThreadID)}},
+			[]sql.Value{sql.Text{string(c.RootThreadID)}},
 		)
 		if uRows.Len() == 0 { return s1 }
 		let u = memory.KernelRootUsage{

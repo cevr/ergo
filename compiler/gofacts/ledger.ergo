@@ -129,13 +129,13 @@ func Find(tbl LedgerTable, key string) option.Option[LedgerEntry] {
 	match dense.FindText(tbl.Strings, key) {
 	case option.None:
 		option.None
-	case option.Some{Value: kid}:
+	case option.Some{kid}:
 		let ki = dense.Index(kid)
 		if ki >= tbl.KeySlot.Len() || tbl.KeySlot[ki] == uint32(0) {
 			return option.None
 		}
 		let id = dense.IDAt(tbl.Count, int(tbl.KeySlot[ki]-uint32(1)))
-		option.Some{Value: LedgerEntry{
+		option.Some{LedgerEntry{
 			Key:     dense.Text(tbl.Strings, dense.Of(tbl.Key, id)),
 			Verdict: dense.Text(tbl.Strings, dense.Of(tbl.Verdict, id)),
 			By:      dense.Text(tbl.Strings, dense.Of(tbl.By, id)),
@@ -150,7 +150,7 @@ func Acts(tbl LedgerTable, key string, digest string, toolchain string) Verdict 
 	match Find(tbl, key) {
 	case option.None:
 		Verdict{OK: false, Refuted: false, Why: "the std ledger has no guard line for " + key + ": run go run ./scripts/stdlaws"}
-	case option.Some{Value: e}:
+	case option.Some{e}:
 		if e.Digest != digest || e.With != toolchain {
 			return Verdict{OK: false, Refuted: false, Why: "the guard line for " + key + " is stale (the row or the toolchain changed): run go run ./scripts/stdlaws"}
 		}
@@ -169,7 +169,7 @@ func SyncActs(eff EffectTable, l LedgerTable, target string, toolchain string) V
 	match SyncReason(eff, target) {
 	case option.None:
 		Verdict{OK: false, Refuted: false, Why: "v1.GoSyncCallbacks() has no reviewed row for it"}
-	case option.Some{Value: reason}:
+	case option.Some{reason}:
 		Acts(l, SyncKey(target), SyncDigest(target, reason, toolchain), toolchain)
 	}
 }
@@ -179,7 +179,7 @@ func EffectActs(eff EffectTable, l LedgerTable, target string, toolchain string)
 	match EffectOf(eff, target) {
 	case option.None:
 		Verdict{OK: false, Refuted: false, Why: "the reviewed table gofacts.Effects has no memory-only row for it"}
-	case option.Some{Value: e}:
+	case option.Some{e}:
 		Acts(l, EffectKey(target), EffectDigest(e, toolchain), toolchain)
 	}
 }
@@ -189,7 +189,7 @@ func HostActs(eff EffectTable, l LedgerTable, target string, toolchain string) V
 	match HostOf(eff, target) {
 	case option.None:
 		Verdict{OK: false, Refuted: false, Why: "the reviewed table gofacts.Hosts has no host row for it"}
-	case option.Some{Value: e}:
+	case option.Some{e}:
 		Acts(l, HostKey(target), HostDigest(e, toolchain), toolchain)
 	}
 }
@@ -255,7 +255,7 @@ law ParseGuardLastLineWins(digestA string, digestB string) {
 	let line2 = "fact go bytes.ContainsFunc sync callbacks refuted by guard with go1.27.4 " + tokB
 	let tbl = ParseGuardLines(line1 + "\n" + line2)
 	match Find(tbl, "go bytes.ContainsFunc sync callbacks") {
-	case option.Some{Value: e}:
+	case option.Some{e}:
 		e.Verdict == "refuted" && e.Digest == tokB
 	case option.None:
 		false
@@ -291,19 +291,19 @@ test LedgerActsVerdicts {
 	let ft = DefaultFactTable()
 	let et = DefaultEffectTable()
 	let syncReason = match SyncReason(et, "bytes.ContainsFunc") {
-	case option.Some{Value: r}:
+	case option.Some{r}:
 		r
 	case option.None:
 		""
 	}
 	let eff = match EffectOf(et, "time.Time.Add") {
-	case option.Some{Value: e}:
+	case option.Some{e}:
 		e
 	case option.None:
 		Effect{Target: "", Reason: "", Source: ""}
 	}
 	let host = match HostOf(et, "os.Getenv") {
-	case option.Some{Value: e}:
+	case option.Some{e}:
 		e
 	case option.None:
 		Effect{Target: "", Reason: "", Source: ""}

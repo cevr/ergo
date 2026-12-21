@@ -1227,7 +1227,7 @@ func closuresLowered(src string, prelude string) (option.Option[mir.Program], st
 		case Refused as rf:
 			return (none, "refused: " + rf.Why)
 		}
-		(option.Some{Value: prog}, "")
+		(option.Some{prog}, "")
 	}
 }
 

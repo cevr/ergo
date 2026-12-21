@@ -28,13 +28,13 @@ func load(j Journal) quota.Table fails quota.Unavailable {
 	case fs.NotFound:
 		""
 	case fs.Denied:
-		return quota.Unavailable{Reason: "\(j.path): permission denied"}
+		return quota.Unavailable{"\(j.path): permission denied"}
 	case fs.Failed as f:
-		return quota.Unavailable{Reason: "\(j.path): \(f.Reason)"}
+		return quota.Unavailable{"\(j.path): \(f.Reason)"}
 	}
 	Replay(text) catch {
 	case Corrupt as c:
-		return quota.Unavailable{Reason: "\(j.path):\(c.Line): \(c.Reason)"}
+		return quota.Unavailable{"\(j.path):\(c.Line): \(c.Reason)"}
 	}
 }
 
@@ -42,11 +42,11 @@ func load(j Journal) quota.Table fails quota.Unavailable {
 func add(j Journal, line string) fails quota.Unavailable {
 	j.write.AppendFile(j.path, line) catch {
 	case fs.NotFound:
-		return quota.Unavailable{Reason: "\(j.path): no such directory"}
+		return quota.Unavailable{"\(j.path): no such directory"}
 	case fs.Denied:
-		return quota.Unavailable{Reason: "\(j.path): permission denied"}
+		return quota.Unavailable{"\(j.path): permission denied"}
 	case fs.Failed as f:
-		return quota.Unavailable{Reason: "\(j.path): \(f.Reason)"}
+		return quota.Unavailable{"\(j.path): \(f.Reason)"}
 	}
 }
 

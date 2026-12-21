@@ -40,15 +40,15 @@ func ParseCommand(line string) Command fails Unknown | BadNumber | MissingText {
 	case "":
 		Blank
 	case "add":
-		Add{Text: try needText(word, rest)}
+		Add{try needText(word, rest)}
 	case "note":
-		Note{Title: try needText(word, rest)}
+		Note{try needText(word, rest)}
 	case "done":
-		Complete{At: try numberOf(word, rest)}
+		Complete{try numberOf(word, rest)}
 	case "undo":
-		Reopen{At: try numberOf(word, rest)}
+		Reopen{try numberOf(word, rest)}
 	case "drop":
-		Drop{At: try numberOf(word, rest)}
+		Drop{try numberOf(word, rest)}
 	case "list":
 		Show
 	case "clear":
@@ -58,14 +58,14 @@ func ParseCommand(line string) Command fails Unknown | BadNumber | MissingText {
 	case "quit":
 		Quit
 	case _:
-		Unknown{Word: word}
+		Unknown{word}
 	}
 }
 
 // needText is rest, or MissingText when it is empty.
 func needText(command string, rest string) string fails MissingText {
 	if rest == "" {
-		return MissingText{Command: command}
+		return MissingText{command}
 	}
 	rest
 }
@@ -86,7 +86,7 @@ func ParseNote(line string) NoteInput {
 	if strings.TrimSpace(line) == "." {
 		End
 	} else {
-		Line{Text: line}
+		Line{line}
 	}
 }
 

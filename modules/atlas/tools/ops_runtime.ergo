@@ -59,7 +59,7 @@ func RunShell(args ShellArgs, state ToolState, ctx ToolContext) (ToolState, Tool
 	}
 	let reg1 = handles.OpenHostHandle(s1.Handles, spec, ctx.ThreadID, args.Command) catch {
 	case handles.HandleServiceError as hs:
-		return ToolHandleError{Cause: hs}
+		return ToolHandleError{hs}
 	}
 	let (status, out) = try runShellCommandText(args.Command, effCwd)
 	let disp = if status == 0 { handle.DispSucceeded } else { handle.DispFailed }
@@ -72,7 +72,7 @@ func RunShell(args ShellArgs, state ToolState, ctx ToolContext) (ToolState, Tool
 	}
 	let (reg2, _) = handles.DeliverFromHost(reg1, req) catch {
 	case handles.HandleServiceError as hs:
-		return ToolHandleError{Cause: hs}
+		return ToolHandleError{hs}
 	}
 	let s2 = ToolState{..s1, Handles: reg2}
 	(s2, ToolResult{Text: "background handle \(hid) status=\(status)\n\(out)", Failed: status != 0})
@@ -247,7 +247,7 @@ func RunCell(p HostedKernelPort, reg handles.Registry, req kernel.EvalRequest) (
 // HostedRunCellCarriesHeldCalls: a cell whose call its call host holds
 // gives a registry where that call's handle is open, as a call.
 law HostedRunCellCarriesHeldCalls(k int where 0 <= k && k <= 3) {
-	let port = HostedKernelPort{Engine: host.NewEngine(host.NewInProcess(worker.NewScripted()), host.NewScriptedCalls())}
+	let port = HostedKernelPort{host.NewEngine(host.NewInProcess(worker.NewScripted()), host.NewScriptedCalls())}
 	let req = kernel.EvalRequest{CellID: "c" + strconv.Itoa(k), SessionID: "s", ThreadID: "t", RootThreadID: "t", Owner: handle.OwnerID{ServerID: "srv", Location: "host", Epoch: 1}, Role: subagent.RoleWorker, Code: "call slow", ComputeMs: 0, WaitMs: 0, AskMs: 0, IsAutomation: false, ToolNames: []string{"slow"}, ActiveHandles: []handle.HandleID{}, MaxCallWaitSteps: 0, CallWaitSteps: 0}
 	let (reg, _) = port.RunCell(handles.NewRegistry(), req) catch {
 	case kernel.KernelError:
@@ -305,18 +305,18 @@ func Answer(h ToolCallHost, req kernel.EvalRequest, call string, name string, ar
 	}
 	h.state.Set(next)
 	if outs.Len() != 1 {
-		return kernel.Failed{Message: name + " gave no outcome"}
+		return kernel.Failed{name + " gave no outcome"}
 	}
 	if outs[0].Failed {
-		return kernel.Failed{Message: outs[0].Text}
+		return kernel.Failed{outs[0].Text}
 	}
-	kernel.Answered{Value: json.Str{Value: outs[0].Text}}
+	kernel.Answered{json.Str{outs[0].Text}}
 }
 
 // onToolCalls runs the call host's laws on Atlas's tools over an empty
 // memory file system, a runner that runs nothing and an approver that
 // approves nothing.
-let onToolCalls = context { kernel.CallHost: NewToolCallHost(fstest.NewMemory(), fstest.NewMemory(), exec.Script{Results: Map[string, exec.Result]{}}, AlwaysDeny{Reason: "law"}, ScriptedKernelPort{Engine: kernel.NewScriptedEngine(Map[string, kernel.ScriptedOutcome]{})}, DefaultToolContext("/repo", adapter.ModeAutoEdit, adapter.CapabilitiesFor(adapter.CodexDirect, false)), NewToolState("t", subagent.TreeBounds{MaxDepth: 1, MaxFanOut: 1, MaxBudget: 1}, 0)) }
+let onToolCalls = context { kernel.CallHost: NewToolCallHost(fstest.NewMemory(), fstest.NewMemory(), exec.Script{Map[string, exec.Result]{}}, AlwaysDeny{"law"}, ScriptedKernelPort{kernel.NewScriptedEngine(Map[string, kernel.ScriptedOutcome]{})}, DefaultToolContext("/repo", adapter.ModeAutoEdit, adapter.CapabilitiesFor(adapter.CodexDirect, false)), NewToolState("t", subagent.TreeBounds{MaxDepth: 1, MaxFanOut: 1, MaxBudget: 1}, 0)) }
 
 // SnapshotSession captures the session from the hosted engine.
 func SnapshotSession(p HostedKernelPort, sessionID handle.SessionID) kernel.SnapshotBlob fails kernel.KernelError {
@@ -365,7 +365,7 @@ func runKernelEval(env kernelEnv) (ToolState, ToolResult) fails ToolError needs 
 	}
 	let (nextReg, res) = KernelPort.RunCell(env.State.Handles, rawReq) catch {
 	case kernel.KernelError as ke:
-		return ToolKernelError{Cause: ke}
+		return ToolKernelError{ke}
 	}
 	let failed = match res.Status {
 	case kernel.EvalFailed, kernel.EvalKilled:
@@ -390,7 +390,7 @@ func runKernelRestore(env kernelEnv) (ToolState, ToolResult) fails ToolError nee
 	}
 	let rr = KernelPort.RestoreSession(env.Context.SessionID, blob) catch {
 	case kernel.KernelError as ke:
-		return ToolKernelError{Cause: ke}
+		return ToolKernelError{ke}
 	}
 	let txt = if rr.Notice != "" { rr.Notice } else { "restored clean" }
 	(env.State, ToolResult{Text: txt, Failed: false})
@@ -406,21 +406,21 @@ func RunKernel(args KernelArgs, state ToolState, ctx ToolContext) (ToolState, To
 	if act == "cut" {
 		let cut = KernelPort.CutCell(args.CellID, kernel.CutWaiting) catch {
 		case kernel.KernelError as ke:
-			return ToolKernelError{Cause: ke}
+			return ToolKernelError{ke}
 		}
 		return (state, ToolResult{Text: "cut \(args.CellID) started=\(cut.Started)", Failed: false})
 	}
 	if act == "kill" {
 		KernelPort.KillCell(args.CellID) catch {
 		case kernel.KernelError as ke:
-			return ToolKernelError{Cause: ke}
+			return ToolKernelError{ke}
 		}
 		return (state, ToolResult{Text: "killed " + args.CellID, Failed: false})
 	}
 	if act == "snapshot" {
 		let snap = KernelPort.SnapshotSession(ctx.SessionID) catch {
 		case kernel.KernelError as ke:
-			return ToolKernelError{Cause: ke}
+			return ToolKernelError{ke}
 		}
 		return (state, ToolResult{Text: snap.BindingsJSON, Failed: false})
 	}
@@ -475,7 +475,7 @@ func runSubagentSpawn(args SubagentArgs, state ToolState, ctx ToolContext) (Tool
 
 	let tree1 = subagent.SpawnChild(s1.Tree, parentID, childID, role) catch {
 	case subagent.SubagentRefusal as sr:
-		return ToolSubagentError{Cause: sr}
+		return ToolSubagentError{sr}
 	}
 	let spec = handle.OpenHandleSpec{
 		ID:      hid,
@@ -486,11 +486,11 @@ func runSubagentSpawn(args SubagentArgs, state ToolState, ctx ToolContext) (Tool
 	}
 	let reg1 = handles.OpenHostHandle(s1.Handles, spec, parentID, string(childID)) catch {
 	case handles.HandleServiceError as hs:
-		return ToolHandleError{Cause: hs}
+		return ToolHandleError{hs}
 	}
 	let tree2 = subagent.OpenHandleOnNode(tree1, parentID, hid) catch {
 	case subagent.SubagentRefusal as sr:
-		return ToolSubagentError{Cause: sr}
+		return ToolSubagentError{sr}
 	}
 	let mut children = s1.ChildThreads
 	children[childID] = ChildThreadRecord{
@@ -513,12 +513,12 @@ func runSubagentOpenOrSettleHandle(args SubagentArgs, isOpen bool, state ToolSta
 	let nextTree = if isOpen {
 		subagent.OpenHandleOnNode(state.Tree, nid, hid) catch {
 		case subagent.SubagentRefusal as sr:
-			return ToolSubagentError{Cause: sr}
+			return ToolSubagentError{sr}
 		}
 	} else {
 		subagent.SettleHandleOnNode(state.Tree, nid, hid) catch {
 		case subagent.SubagentRefusal as sr:
-			return ToolSubagentError{Cause: sr}
+			return ToolSubagentError{sr}
 		}
 	}
 	let verb = if isOpen { "opened" } else { "settled" }
@@ -532,7 +532,7 @@ func runSubagentHandBack(args SubagentArgs, state ToolState) (ToolState, ToolRes
 	let childID = handle.ThreadID(args.ChildID)
 	let nextTree0 = subagent.FinalizeHandBack(state.Tree, childID) catch {
 	case subagent.SubagentRefusal as sr:
-		return ToolSubagentError{Cause: sr}
+		return ToolSubagentError{sr}
 	}
 	let mut nextTree = nextTree0
 	let mut nextReg = state.Handles
@@ -542,7 +542,7 @@ func runSubagentHandBack(args SubagentArgs, state ToolState) (ToolState, ToolRes
 		let r = rec.Value
 		nextTree = subagent.SettleHandleOnNode(nextTree, r.ParentThreadID, r.HandleID) catch {
 		case subagent.SubagentRefusal as sr:
-			return ToolSubagentError{Cause: sr}
+			return ToolSubagentError{sr}
 		}
 		let deliv = handles.HostDeliveryReq{
 			ID:        r.HandleID,
@@ -553,7 +553,7 @@ func runSubagentHandBack(args SubagentArgs, state ToolState) (ToolState, ToolRes
 		}
 		let (regAfter, _) = handles.DeliverFromHost(nextReg, deliv) catch {
 		case handles.HandleServiceError as hs:
-			return ToolHandleError{Cause: hs}
+			return ToolHandleError{hs}
 		}
 		nextReg = regAfter
 		nextChildren[childID] = ChildThreadRecord{..r, HandedBack: true}
@@ -603,7 +603,7 @@ func RunAskUserAsync(args AskUserAsyncArgs, state ToolState, ctx ToolContext) (T
 	let book = questions.QuestionBook{..s1.Questions, Registry: s1.Handles}
 	let (nextBook, outcome) = questions.AskAsync(book, input) catch {
 	case questions.QuestionError as qe:
-		return ToolQuestionError{Cause: qe}
+		return ToolQuestionError{qe}
 	}
 	let s2 = ToolState{..s1, Questions: nextBook, Handles: nextBook.Registry}
 	(s2, ToolResult{Text: "ask_user_async accepted id=\(outcome.ID) handle=\(outcome.HandleID) continuing_under_assumption=\(outcome.WorkingAssumption)", Failed: false})
@@ -626,7 +626,7 @@ func runJobStart(args JobArgs, state ToolState, ctx ToolContext) (ToolState, Too
 	}
 	let reg1 = handles.OpenHostHandle(s1.Handles, spec, ctx.ThreadID, args.Command) catch {
 	case handles.HandleServiceError as hs:
-		return ToolHandleError{Cause: hs}
+		return ToolHandleError{hs}
 	}
 	let (status, out) = try runShellCommandText(args.Command, cwd)
 	let disp = if status == 0 { handle.DispSucceeded } else { handle.DispFailed }
@@ -639,7 +639,7 @@ func runJobStart(args JobArgs, state ToolState, ctx ToolContext) (ToolState, Too
 	}
 	let (reg2, _) = handles.DeliverFromHost(reg1, req) catch {
 	case handles.HandleServiceError as hs:
-		return ToolHandleError{Cause: hs}
+		return ToolHandleError{hs}
 	}
 	let mut jobs = s1.Jobs
 	jobs[jobID] = JobRecord{ID: jHandle, Command: args.Command, Cwd: cwd, Status: status, Output: out, Settled: true}

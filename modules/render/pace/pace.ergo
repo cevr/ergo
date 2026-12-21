@@ -114,7 +114,7 @@ func NextDueAt(doc rig.Doc, now rig.Rat, frameStep rig.Rat, pending []Reason) (N
 		}
 	}
 	if found {
-		return (At{Time: best}, why)
+		return (At{best}, why)
 	}
 	(Idle, []Reason{})
 }
@@ -155,7 +155,7 @@ func CountReasons(stats FrameStats, reasons []Reason) FrameStats {
 // counted; pending reasons are owed at the first advanced tick.
 func StepLoop(anim rig.Animator, doc rig.Doc, start rig.Rat, ticks int, frameStep rig.Rat, pending []Reason) (LoopRun, FrameStats) fails rig.BadDoc {
 	if ticks <= 0 {
-		return (LoopRun{Scenes: []scene.Scene{}}, emptyStats())
+		return (LoopRun{[]scene.Scene{}}, emptyStats())
 	}
 	let (opening, _) = try anim.EvalAt(doc, start)
 	let (due0, why0) = NextDueAt(doc, start, frameStep, pending)
@@ -175,7 +175,7 @@ func StepLoop(anim rig.Animator, doc rig.Doc, start rig.Rat, ticks int, frameSte
 		}
 		scenes = scenes.Append(held)
 	}
-	(LoopRun{Scenes: scenes}, stats)
+	(LoopRun{scenes}, stats)
 }
 
 // blending is whether snap is mixing two states: it left a state and
@@ -325,11 +325,11 @@ func paceDoc(a int, b int) rig.Doc {
 		rig.State{Name: "jump", Tracks: []rig.Track{jumpLeft, jumpTop}},
 	}, Transitions: []rig.Transition{
 		rig.Transition{From: "idle", To: "walk", When: rig.IsSet{Name: "walk", Value: true}, Blend: frames(12)},
-		rig.Transition{From: "walk", To: "jump", When: rig.Fired{Name: "jump"}, Blend: frames(6)},
+		rig.Transition{From: "walk", To: "jump", When: rig.Fired{"jump"}, Blend: frames(6)},
 	}}
 	let events = []rig.Event{
 		rig.Event{At: frames(6), Signal: rig.SetBool{Name: "walk", Value: true}},
-		rig.Event{At: frames(34), Signal: rig.Fire{Name: "jump"}},
+		rig.Event{At: frames(34), Signal: rig.Fire{"jump"}},
 	}
 	rig.Doc{Scene: paceScene, Machine: mach, Events: events}
 }

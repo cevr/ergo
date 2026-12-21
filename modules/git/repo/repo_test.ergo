@@ -43,13 +43,13 @@ let onOracleWithHost = context needs os.TestAmbient {
 	fs.Writes:     fs.NewTestHost(),
 	os.Process:    os.NewTestHost(),
 	locks.LockOps: locks.NewFSLockOps(fs.NewTestHost()),
-	hostBox:       realHostBox{h: fs.NewTestHost()},
+	hostBox:       realHostBox{fs.NewTestHost()},
 }
 
 func runGit(dir string, args []string, pathEnv Map[string, string], step int) string fails oracle.Mismatch | exec.NotFound | exec.Denied | exec.Failed needs exec.Runner {
 	let r = try exec.Runner.Run(oracle.GitCommand(dir, args, pathEnv, oracle.StepEpoch(step)))
 	if r.Status != 0 {
-		return oracle.Mismatch{Reason: "git " + strings.Join(args, " ") + " failed: " + r.Stderr}
+		return oracle.Mismatch{"git " + strings.Join(args, " ") + " failed: " + r.Stderr}
 	}
 	r.Stdout
 }
@@ -96,7 +96,7 @@ func exercisePureErgoWorkflow(rootDir string, label string, fmt oid.Format, path
 		refusedEmpty = true
 		c1
 	case BareRepository, UnmergedIndex, RefError, ObjectError, IndexError, IOFailed:
-		return oracle.Mismatch{Reason: "unexpected error instead of EmptyCommit"}
+		return oracle.Mismatch{"unexpected error instead of EmptyCommit"}
 	}
 	try oracle.Check(refusedEmpty, "empty commit should have been refused")
 
@@ -135,7 +135,7 @@ func exercisePureErgoWorkflow(rootDir string, label string, fmt oid.Format, path
 	match mRes.Kind {
 	case MergeCommitted:
 	case MergeAlreadyUpToDate, MergeFastForward:
-		return oracle.Mismatch{Reason: "expected MergeCommitted for divergent merge"}
+		return oracle.Mismatch{"expected MergeCommitted for divergent merge"}
 	}
 	let cMerge = mRes.HeadOID
 	let origLog = try r.Log("HEAD", 10)
@@ -226,7 +226,7 @@ func exerciseReftableAndErrors(rootDir string, label string, fmt oid.Format, pat
 	match reopened.RefFormat {
 	case RefReftable:
 	case RefFiles:
-		return oracle.Mismatch{Reason: "expected RefReftable after Open"}
+		return oracle.Mismatch{"expected RefReftable after Open"}
 	}
 	try fs.Writes.WriteFile(filepath.Join([]string{rtDir, "data.txt"}), "reftable repo\n")
 	let _ = try reopened.Add([]string{"data.txt"}, locks.Durable)
@@ -251,7 +251,7 @@ func exerciseReftableAndErrors(rootDir string, label string, fmt oid.Format, pat
 	case BranchCheckedOut:
 		refusedDel = true
 	case BranchNotFound, RefError, ObjectError, IOFailed:
-		return oracle.Mismatch{Reason: "unexpected error deleting checked-out branch"}
+		return oracle.Mismatch{"unexpected error deleting checked-out branch"}
 	}
 	try oracle.Check(refusedDel, "DeleteBranch should refuse checked-out branch")
 }

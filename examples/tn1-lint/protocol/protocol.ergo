@@ -87,11 +87,11 @@ type loadFailed { Reason string }
 func loadNet(path string) tn1.Net fails loadFailed needs fs.Files {
 	let text = fs.Files.ReadFile(path) catch {
 	case fs.NotFound | fs.Denied | fs.Failed:
-		return loadFailed{Reason: "tn1-lint: cannot read \(path)"}
+		return loadFailed{"tn1-lint: cannot read \(path)"}
 	}
 	tn1.ParseNet(text) catch {
 	case tn1.Malformed as m:
-		return loadFailed{Reason: "tn1-lint: \(path):\(m.Line): \(m.Reason)"}
+		return loadFailed{"tn1-lint: \(path):\(m.Line): \(m.Reason)"}
 	}
 }
 
@@ -110,7 +110,7 @@ func Findings(rule string, net tn1.Net, path string, src string) []Diagnostic {
 			Code:     "ergo-tn1(\(rule))",
 			Severity: "advice",
 			Filename: path,
-			Labels:   []Label{Label{Span: Place{Offset: s.From, Length: s.To - s.From, Line: f.Line, Column: lineStart}}},
+			Labels:   []Label{Label{Place{Offset: s.From, Length: s.To - s.From, Line: f.Line, Column: lineStart}}},
 		})
 	}
 	out
@@ -129,7 +129,7 @@ func NoCommentFindings(path string, src string) []Diagnostic {
 			Code:     "ergo-tn1(no-comments)",
 			Severity: "error",
 			Filename: path,
-			Labels:   []Label{Label{Span: Place{Offset: c.From, Length: c.To - c.From, Line: c.Line, Column: col}}},
+			Labels:   []Label{Label{Place{Offset: c.From, Length: c.To - c.From, Line: c.Line, Column: col}}},
 		})
 	}
 	out

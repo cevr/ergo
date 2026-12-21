@@ -98,12 +98,12 @@ func crashing() (Journal[int, int], func(mode int), func() []int) {
 			let mode = armed.Get()
 			armed.Set(0)
 			if mode == 1 {
-				return journal.Failed{Reason: "crash before the write"}
+				return journal.Failed{"crash before the write"}
 			}
 			try inner.Append(e, expected)
 			all.Update(func(xs []int) []int { xs.Append(e) })
 			if mode == 2 {
-				return journal.Failed{Reason: "crash after the write"}
+				return journal.Failed{"crash after the write"}
 			}
 		},
 		snapshot: func(s int) { inner.snapshot(s) },
@@ -185,7 +185,7 @@ func New[S, E]() Journal[S, E] {
 				return journal.Stale{Expected: expected, Actual: actual}
 			}
 		},
-		snapshot: func(s S) { log.Set(journal.Log[S, E]{Snapshot: option.Some[S]{Value: s}, Signals: []E{}}) },
+		snapshot: func(s S) { log.Set(journal.Log[S, E]{Snapshot: option.Some[S]{s}, Signals: []E{}}) },
 		load:     func() journal.Log[S, E] { log.Get() },
 	}
 }
@@ -244,7 +244,7 @@ func relay(gate queue.Queue[int], sent queue.Queue[int]) machines.Machine[int, i
 		if s != 0 {
 			return option.None
 		}
-		option.Some[func(send func(e int))]{Value: func(send func(e int)) {
+		option.Some[func(send func(e int))]{func(send func(e int)) {
 			gate.Pop() catch {
 			case queue.Closed:
 				return

@@ -11,7 +11,7 @@ import taskscli/tasks
 // board, and "exit CODE: MESSAGE" when it fails.
 func ran(board memory.Board, input string, args []string) string {
 	let out = io.NewRecorder()
-	with context { tasks.Board: board, io.Stdout: out, io.Stdin: io.Input{Text: input} } {
+	with context { tasks.Board: board, io.Stdout: out, io.Stdin: io.Input{input} } {
 		Run(args) catch {
 		case os.Exit as e:
 			out.Print("exit \(e.Code): " + e.Message + "\n")

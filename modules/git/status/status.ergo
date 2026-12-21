@@ -56,7 +56,7 @@ func resolveHeadTree(format oid.Format, layout root.Layout, disk pack.DiskODB, h
 			return StatusError{Op: "peel-head", Detail: e.Detail}
 		}
 	}
-	option.Some[oid.OID]{Value: treeOid}
+	option.Some[oid.OID]{treeOid}
 }
 
 func openRepoIndex(format oid.Format, gitDir string, host fs.Host) option.Option[index.Index] fails StatusError {
@@ -96,7 +96,7 @@ func openRepoIndex(format oid.Format, gitDir string, host fs.Host) option.Option
 			return StatusError{Op: "open-index", Detail: e.Detail}
 		}
 	}
-	option.Some[index.Index]{Value: idx}
+	option.Some[index.Index]{idx}
 }
 
 func diffStagedWithUnbornSupport(format oid.Format, headTree option.Option[oid.OID], idx index.Index, diffOpts diff.DiffOptions) []diff.Change fails StatusError needs pack.ObjectStore {
@@ -130,7 +130,7 @@ func addTrackedAncestors(trackedDirs Map[string, bool], relPath string) Map[stri
 func Status(layout root.Layout, opts StatusOptions, host fs.Host) []Entry fails BareRepository | StatusError {
 	let workTree = match layout.WorkTree {
 	case option.None:
-		return BareRepository{GitDir: layout.GitDir}
+		return BareRepository{layout.GitDir}
 	case option.Some[string] as wt:
 		wt.Value
 	}
@@ -299,10 +299,10 @@ func Status(layout root.Layout, opts StatusOptions, host fs.Host) []Entry fails 
 					IndexCode:   "D",
 					WorkCode:    " ",
 					RenameScore: 0,
-					ModeHead:    option.Some[tree.Mode]{Value: w.Mode},
+					ModeHead:    option.Some[tree.Mode]{w.Mode},
 					ModeIndex:   option.None,
 					ModeWork:    option.None,
-					OIDHead:     option.Some[oid.OID]{Value: w.OID},
+					OIDHead:     option.Some[oid.OID]{w.OID},
 					OIDIndex:    option.None,
 				})
 			}

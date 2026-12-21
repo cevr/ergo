@@ -65,7 +65,7 @@ func exploreOnce(steps int) ui.Finding needs gen.Draws {
 			site.Stop()
 			return ui.Found{Script: []ui.Act{}, Step: 0, Violation: "actor stopped during settle"}
 		}
-		histRef.Set(option.Some[ui.MemoryHistory]{Value: ui.History(&h)})
+		histRef.Set(option.Some[ui.MemoryHistory]{ui.History(&h)})
 		let res = ui.Explore(&h, exploreProperties(), ui.ExploreConfig{Steps: steps, Swarm: false, AdvanceStep: 500ms, Weights: Map[string, int]{}})
 		site.Stop()
 		res

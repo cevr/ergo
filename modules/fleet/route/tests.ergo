@@ -44,9 +44,9 @@ func unreachable() HTTP fails http.InvalidClient | http.InvalidLimits | objstore
 func freeAddr() string fails peerDown needs os.TestLoopback {
 	let l = net.NewTestHost().Listen("127.0.0.1:0") catch {
 	case net.ListenFailed as f:
-		return peerDown{Reason: f.Reason}
+		return peerDown{f.Reason}
 	case net.Denied:
-		return peerDown{Reason: "loopback denied"}
+		return peerDown{"loopback denied"}
 	}
 	l.Addr()
 }
@@ -113,15 +113,15 @@ func Close(v liveVerdict) { v.held.End() }
 func verdict() liveVerdict fails http.InvalidClient | http.InvalidLimits | objstore.Unavailable | peerDown | queue.Closed needs os.TestLoopback {
 	let q = queue.New[bool](1)
 	try q.Push(try liveDelivers("x") && try liveDelivers(""))
-	liveVerdict{held: q}
+	liveVerdict{q}
 }
 
 func liveDelivers(id string) bool fails http.InvalidClient | http.InvalidLimits | objstore.Unavailable | peerDown needs os.TestLoopback {
 	let l = net.NewTestHost().Listen("127.0.0.1:0") catch {
 	case net.ListenFailed as f:
-		return peerDown{Reason: f.Reason}
+		return peerDown{f.Reason}
 	case net.Denied:
-		return peerDown{Reason: "loopback denied"}
+		return peerDown{"loopback denied"}
 	}
 	let st = memory.New()
 	try Publish(st, "p", l.Addr())

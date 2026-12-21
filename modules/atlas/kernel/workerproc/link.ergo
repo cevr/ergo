@@ -63,7 +63,7 @@ func Next(l Link) option.Option[worker.Frame] {
 	}
 	match line {
 	case option.Some[string] as s:
-		option.Some[worker.Frame]{Value: worker.ReadFrame(s.Value)}
+		option.Some[worker.Frame]{worker.ReadFrame(s.Value)}
 	case option.None:
 		option.None
 	}
@@ -88,11 +88,11 @@ func Run(l Link, sessions exec.Sessions) fails StartFailed {
 	let c = exec.Command{..exec.New(l.path, []string{}), Dir: l.dir}
 	let run = sessions.StartInteractive(c, exec.Streams{Stdout: exec.ToCaller, Stderr: exec.Inherit}) catch {
 	case exec.NotFound as e:
-		return ended(l, StartFailed{Reason: "not found: " + e.Name})
+		return ended(l, StartFailed{"not found: " + e.Name})
 	case exec.Denied as e:
-		return ended(l, StartFailed{Reason: "denied: " + e.Name})
+		return ended(l, StartFailed{"denied: " + e.Name})
 	case exec.Failed as e:
-		return ended(l, StartFailed{Reason: e.Reason})
+		return ended(l, StartFailed{e.Reason})
 	}
 	scope.OnExit() {
 		l.lines.End()
@@ -124,7 +124,7 @@ func writeStdin(l Link, run exec.Running) {
 func readStdout(l Link, run exec.Running) {
 	for line in run.Lines() {
 		if !line.Stderr {
-			l.lines.Push(option.Some[string]{Value: line.Text}) catch {
+			l.lines.Push(option.Some[string]{line.Text}) catch {
 			case queue.Closed:
 			}
 		}

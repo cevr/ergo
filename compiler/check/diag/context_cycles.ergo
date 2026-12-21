@@ -111,7 +111,7 @@ func reached(c overlapCtx, ctxs []dense.ID[store.PNode], x dense.ID[syntax.Node]
 	let mut out = acc
 	if syntax.KindOf(c.p.Tree, x) == syntax.KIdent {
 		match ovDeclOf(c, x) {
-		case option.Some{Value: d}:
+		case option.Some{d}:
 			for j, w in ctxs {
 				if w == d {
 					return (if slices.Contains(out, j) { out } else { out.Append(j) }, seen)
@@ -121,13 +121,13 @@ func reached(c overlapCtx, ctxs []dense.ID[store.PNode], x dense.ID[syntax.Node]
 				return (out, seen)
 			}
 			match parentNode(c, d) {
-			case option.Some{Value: up}:
+			case option.Some{up}:
 				let (q, ux) = nodeOf(c, up)
 				let (fq, _) = bind.RowOf(c.ps, up)
 				match syntax.ViewOf(q.Tree, ux) {
 				case syntax.FuncDecl as fd:
 					match dense.Unpack(fd.Body) {
-					case option.Some{Value: b}:
+					case option.Some{b}:
 						let cq = overlapCtx{p: q, f: fq, u: c.u, ps: c.ps, files: c.files}
 						return reached(cq, ctxs, b, seen.Append(d), out)
 					case option.None:
@@ -179,7 +179,7 @@ func outsideName(c overlapCtx, x dense.ID[syntax.Node]) bool {
 		true
 	case bind.NotUse:
 		match upNode(c, x) {
-		case option.Some{Value: up}:
+		case option.Some{up}:
 			match syntax.ViewOf(c.p.Tree, up) {
 			case syntax.CallExpr as call:
 				call.Fun != x && syntax.KindOf(c.p.Tree, call.Fun) == syntax.KIdent && (syntax.NodeText(c.p, call.Fun) == "with" || syntax.NodeText(c.p, call.Fun) == "within")

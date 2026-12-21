@@ -33,7 +33,7 @@ import github.com/cevr/ergo/modules/work/work
 type Lines { fault string } implements work.Splitter, work.Indexer, work.Checker
 
 // NewLines is the reference language with no fault.
-func NewLines() Lines { Lines{fault: ""} }
+func NewLines() Lines { Lines{""} }
 
 // linesOf is text cut after each newline (the last piece may have none).
 func linesOf(text string) []string {
@@ -290,7 +290,7 @@ func Env(_ Serving) Map[string, string] { Map[string, string]{} }
 
 func Run(sv Serving, c exec.Command) exec.Result fails exec.NotFound | exec.Denied | exec.Failed {
 	if c.Name != "lines" || c.Args.Len() != 0 {
-		return exec.NotFound{Name: c.Name}
+		return exec.NotFound{c.Name}
 	}
 	sv.runs.Set(sv.runs.Get() + 1)
 	if sv.status != 0 {
@@ -303,7 +303,7 @@ func Run(sv Serving, c exec.Command) exec.Result fails exec.NotFound | exec.Deni
 }
 
 func Start(sv Serving, c exec.Command, st exec.Streams) exec.Running fails exec.NotFound | exec.Denied | exec.Failed {
-	try exec.Script{Results: Map[string, exec.Result]{exec.Key(c): try sv.Run(c)}}.Start(c, st)
+	try exec.Script{Map[string, exec.Result]{exec.Key(c): try sv.Run(c)}}.Start(c, st)
 }
 
 // overPlugin binds the three contracts to the reference language
@@ -365,9 +365,9 @@ law PluginIsTransparent(names []string, bodies []string, extra []work.FileEdit, 
 		c = work.Absent
 	}
 	let p = work.PluginOf(runner, "lines", "/")
-	let s = work.Snapshot{Root: "", Layer: extra.Append(work.FileEdit{Path: "a.lines", Text: option.Some[string]{Value: text}})}
-	let head = work.Snapshot{Root: "", Layer: s.Layer.Append(work.FileEdit{Path: "a.lines", Text: option.Some[string]{Value: text + "unit zz\n\(of)\n"}})}
-	let requests = []work.Request{work.UnitsOf{File: "a.lines", Text: text}, work.UnitsOf{File: "b.lines", Text: "unit \nunit a\n"}, work.ChangesOf{Base: s, Head: s}, work.ChangesOf{Base: s, Head: head}, work.SitesOf{Snap: head, Of: of}, work.CommentOf{Text: note}, work.CheckOf{Base: s, Layer: head.Layer}}
+	let s = work.Snapshot{Root: "", Layer: extra.Append(work.FileEdit{Path: "a.lines", Text: option.Some[string]{text}})}
+	let head = work.Snapshot{Root: "", Layer: s.Layer.Append(work.FileEdit{Path: "a.lines", Text: option.Some[string]{text + "unit zz\n\(of)\n"}})}
+	let requests = []work.Request{work.UnitsOf{File: "a.lines", Text: text}, work.UnitsOf{File: "b.lines", Text: "unit \nunit a\n"}, work.ChangesOf{Base: s, Head: s}, work.ChangesOf{Base: s, Head: head}, work.SitesOf{Snap: head, Of: of}, work.CommentOf{note}, work.CheckOf{Base: s, Layer: head.Layer}}
 	for r in requests {
 		if work.AnswerOf(r, l, i, c) != work.AnswerOf(r, p, p, p) {
 			return false
@@ -385,10 +385,10 @@ law PluginFailuresAreUnanswered(names []string, bodies []string) {
 	if !utf8.ValidString(text) {
 		return true
 	}
-	let s = work.Snapshot{Root: "", Layer: []work.FileEdit{work.FileEdit{Path: "a.lines", Text: option.Some[string]{Value: text}}}}
+	let s = work.Snapshot{Root: "", Layer: []work.FileEdit{work.FileEdit{Path: "a.lines", Text: option.Some[string]{text}}}}
 	for broken in []Serving{Serving{..NewServing(), status: 1}, Serving{..NewServing(), silent: true}} {
 		let died = work.PluginOf(broken, "lines", "/")
-		for r in []work.Request{work.UnitsOf{File: "a.lines", Text: text}, work.ChangesOf{Base: s, Head: s}, work.SitesOf{Snap: s, Of: "a"}, work.CommentOf{Text: "n"}, work.CheckOf{Base: s, Layer: []work.FileEdit{}}} {
+		for r in []work.Request{work.UnitsOf{File: "a.lines", Text: text}, work.ChangesOf{Base: s, Head: s}, work.SitesOf{Snap: s, Of: "a"}, work.CommentOf{"n"}, work.CheckOf{Base: s, Layer: []work.FileEdit{}}} {
 			match work.AnswerOf(r, died, died, died) {
 			case work.Unanswered:
 			case work.UnitsAre | work.ChangesAre | work.SitesAre | work.CheckIs | work.CommentIs | work.Unreadable | work.NotProvided | work.ToolMissing:
@@ -396,7 +396,7 @@ law PluginFailuresAreUnanswered(names []string, bodies []string) {
 			}
 		}
 	}
-	let dropping = work.PluginOf(serving(Lines{fault: "drops"}), "lines", "/")
+	let dropping = work.PluginOf(serving(Lines{"drops"}), "lines", "/")
 	let _ = dropping.Units("a.lines", text) catch {
 	case work.Unanswered:
 		return true
@@ -467,7 +467,7 @@ func refusal(t work.Tool) work.PluginRefused {
 	none
 }
 
-let linesOnly = work.PluginTestOptions{Files: option.Some[string]{Value: "*.lines"}, Max: option.None, Seed: option.None}
+let linesOnly = work.PluginTestOptions{Files: option.Some[string]{"*.lines"}, Max: option.None, Seed: option.None}
 
 // plugin-test admits the reference language at level 2 with every law
 // it ran named, and refuses a plugin that drops a byte, or that reads a
@@ -475,9 +475,9 @@ let linesOnly = work.PluginTestOptions{Files: option.Some[string]{Value: "*.line
 test PluginTestNamesTheLaw {
 	let ok = try (try pluginWorld(NewLines(), pluginFiles)).PluginTest("lines", linesOnly)
 	assert ok == work.PluginAdmitted{Command: "lines", Level: 2, Files: 2, Unreadable: 0, Laws: []string{"UnitsAreTheFile", "KeysAreUnique", "EditStaysInItsUnit", "ChangesOfSameIsEmpty", "CommentEditIsNoChange", "CheckIsPure", "EmptyLayerIsTheBase"}}
-	let dropped = refusal(try pluginWorld(Lines{fault: "drops"}, pluginFiles))
+	let dropped = refusal(try pluginWorld(Lines{"drops"}, pluginFiles))
 	assert dropped == work.PluginRefused{Command: "lines", Law: "UnitsAreTheFile", File: "a.lines", Why: "the units' texts join to 27 bytes, the file has 28"}
-	let comments = refusal(try pluginWorld(Lines{fault: "comments"}, pluginFiles))
+	let comments = refusal(try pluginWorld(Lines{"comments"}, pluginFiles))
 	assert comments == work.PluginRefused{Command: "lines", Law: "CommentEditIsNoChange", File: "a.lines", Why: "a comment added at its end is a change of A (body)"}
 }
 
@@ -506,10 +506,10 @@ test LanguageRunsOnlyTrusted {
 
 test PluginTestRefusesEachFault {
 	let dupes = Map[string, string]{"d.lines": "unit d(x)\n  one\nunit d(y)\n  two\n"}
-	assert refusal(try pluginWorld(Lines{fault: "dupes"}, dupes)) == work.PluginRefused{Command: "lines", Law: "KeysAreUnique", File: "d.lines", Why: "two units have one key"}
-	let moved = refusal(try pluginWorld(Lines{fault: "positional"}, Map[string, string]{"p.lines": "unit A(x) y\n  call\nunit c\n"}))
+	assert refusal(try pluginWorld(Lines{"dupes"}, dupes)) == work.PluginRefused{Command: "lines", Law: "KeysAreUnique", File: "d.lines", Why: "two units have one key"}
+	let moved = refusal(try pluginWorld(Lines{"positional"}, Map[string, string]{"p.lines": "unit A(x) y\n  call\nunit c\n"}))
 	assert moved == work.PluginRefused{Command: "lines", Law: "EditStaysInItsUnit", File: "p.lines", Why: "a space added at byte 10, in unit A@0, changed another unit"}
-	assert refusal(try pluginWorld(Lines{fault: "layer"}, pluginFiles)) == work.PluginRefused{Command: "lines", Law: "EmptyLayerIsTheBase", File: "", Why: "2 diagnostics, the first check had 0"}
+	assert refusal(try pluginWorld(Lines{"layer"}, pluginFiles)) == work.PluginRefused{Command: "lines", Law: "EmptyLayerIsTheBase", File: "", Why: "2 diagnostics, the first check had 0"}
 }
 
 // The units merge (work.MergeUnits) against a reference written apart
@@ -619,7 +619,7 @@ func valuesOf(text string, members bool) option.Option[Map[int, int]] {
 			out[key] = value
 		}
 	}
-	option.Some[Map[int, int]]{Value: out}
+	option.Some[Map[int, int]]{out}
 }
 
 // UnitsMergeIsTheReference: two scripts on a file of units merge unit by
@@ -642,7 +642,7 @@ law UnitsMergeIsTheReference(units Map[int, int], ourEdits []classes.Edit, their
 	if names.Len() > 0 {
 		return slices.Sort(got.Conflicts) == slices.Sort(names)
 	}
-	got.Conflicts.Len() == 0 && valuesOf(got.Text, false) == option.Some[Map[int, int]]{Value: want} && keeps(got.Text, ours) && keeps(got.Text, theirs)
+	got.Conflicts.Len() == 0 && valuesOf(got.Text, false) == option.Some[Map[int, int]]{want} && keeps(got.Text, ours) && keeps(got.Text, theirs)
 }
 
 // keeps reports whether the units of text that side holds are in side's
@@ -698,7 +698,7 @@ law MembersMergeIsTheReference(units Map[int, int], ourEdits []classes.Edit, the
 	if names.Len() > 0 {
 		return slices.Sort(got.Conflicts) == slices.Sort(names)
 	}
-	got.Conflicts.Len() == 0 && valuesOf(got.Text, true) == option.Some[Map[int, int]]{Value: want}
+	got.Conflicts.Len() == 0 && valuesOf(got.Text, true) == option.Some[Map[int, int]]{want}
 }
 
 // bodyFile is one unit c with no members: a line "  kK vV" for each of
@@ -822,7 +822,7 @@ law MergeByLanguageIsMergeUnits(units Map[int, int], ourEdits []classes.Edit, th
 	let (tool, disk) = try configuredDisk(NewLines(), Map[string, string]{"m/b.lines": b, "m/o.lines": o, "m/t.lines": th}, languageConfig, trusted)
 	let mut conflicts = []string{}
 	let mut refused = false
-	tool.MergeFile("auto", theBase+"/m/b.lines", theBase+"/m/o.lines", theBase+"/m/t.lines", work.MergeFileOptions{Path: option.Some[string]{Value: "f.lines"}}) catch {
+	tool.MergeFile("auto", theBase+"/m/b.lines", theBase+"/m/o.lines", theBase+"/m/t.lines", work.MergeFileOptions{option.Some[string]{"f.lines"}}) catch {
 	case work.MergeConflict as m:
 		conflicts = m.Units
 		refused = m.Why == "the language lines runs only after work trust"
@@ -926,7 +926,7 @@ law UnitsCarryAMove(units Map[int, int], ourEdits []classes.Edit) {
 		}
 	}
 	let (want, _) = picked(base, ours, base)
-	got.Conflicts.Len() == 0 && valuesOf(got.Text, false) == option.Some[Map[int, int]]{Value: want}
+	got.Conflicts.Len() == 0 && valuesOf(got.Text, false) == option.Some[Map[int, int]]{want}
 }
 
 // TreeMergeStartsThePluginTwice: the merge of three trees with n files of
@@ -982,7 +982,7 @@ law TreeMergeStartsThePluginTwice(units Map[int, int], ourEdits []classes.Edit, 
 			return false
 		}
 	}
-	tool.MergeFile("auto", theBase+"/m/b.lines", theBase+"/m/o.lines", theBase+"/m/t.lines", work.MergeFileOptions{Path: option.Some[string]{Value: "f.lines"}}) catch {
+	tool.MergeFile("auto", theBase+"/m/b.lines", theBase+"/m/o.lines", theBase+"/m/t.lines", work.MergeFileOptions{option.Some[string]{"f.lines"}}) catch {
 	case fs.NotFound | fs.Denied | fs.Failed | work.BadConfig | work.BadClass | work.MergeConflict:
 	}
 	tree <= 2 && sv.Started()-tree <= 2
@@ -1046,7 +1046,7 @@ law FoldersAreTheirTrees(units Map[int, int], ourEdits []classes.Edit, theirEdit
 // doctor names the base's file system from mount(8)'s list.
 test DoctorNamesTheMountOfMount {
 	let list = "/dev/disk3s1s1 on / (apfs, sealed, local, read-only, journaled)\n/dev/disk5s1 on /Volumes/x (msdos, local)\n"
-	let runner = exec.Script{Results: Map[string, exec.Result]{exec.Key(exec.New("mount", []string{})): exec.Result{Status: 0, Stdout: list, Stderr: ""}}}
+	let runner = exec.Script{Map[string, exec.Result]{exec.Key(exec.New("mount", []string{})): exec.Result{Status: 0, Stdout: list, Stderr: ""}}}
 	let (tool, _) = try configuredWith(runner, Map[string, string]{}, "", false)
 	let _ = try tool.Init()
 	let report = try tool.Doctor(work.DoctorOptions{Rift: false, Registry: option.None, Unguard: false, Fix: false, Here: false, Repair: false})

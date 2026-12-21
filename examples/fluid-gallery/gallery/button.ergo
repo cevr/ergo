@@ -135,7 +135,7 @@ func pressNode(p Press) part.Node[int] {
 	} else {
 		[]part.Node[int]{part.Box{Sem: part.Plain(), Skin: s.Control.Content, Inline: true, Keys: []part.Binding[int]{}, Kids: row}}
 	}
-	part.Press{Sem: part.Sem{..part.Of(part.Button), States: if p.Busy { []part.State{part.Busy} } else { []part.State{} }}, Skin: s.Control, On: if p.Disabled || p.Busy { option.None } else { option.Some[int]{Value: 0} }, Kids: content}
+	part.Press{Sem: part.Sem{..part.Of(part.Button), States: if p.Busy { []part.State{part.Busy} } else { []part.State{} }}, Skin: s.Control, On: if p.Disabled || p.Busy { option.None } else { option.Some[int]{0} }, Kids: content}
 }
 
 // buttonOf is a button's HTML: its part tree, projected (the specimens send nothing the page acts
@@ -212,9 +212,9 @@ func buttonPage(buttonOf func(p Press) html.Node) Doc {
 		Stage("s1", false, html.Div([]html.Child{html.Class(rows.Column), html.Div(row), html.Div(stack)})),
 		Stage("s2", false, html.Div([]html.Child{
 			html.Class(rows.Wrap),
-			buttonOf(Press{..pressOf(look.Solid, "Create"), Lead: option.Some[Glyph]{Value: Plus}}),
-			buttonOf(Press{..pressOf(look.Soft, "Next"), Trail: option.Some[Glyph]{Value: ArrowRight}}),
-			buttonOf(Press{..pressOf(look.Outline, "Search"), Lead: option.Some[Glyph]{Value: Search}, Trail: option.Some[Glyph]{Value: ArrowRight}}),
+			buttonOf(Press{..pressOf(look.Solid, "Create"), Lead: option.Some[Glyph]{Plus}}),
+			buttonOf(Press{..pressOf(look.Soft, "Next"), Trail: option.Some[Glyph]{ArrowRight}}),
+			buttonOf(Press{..pressOf(look.Outline, "Search"), Lead: option.Some[Glyph]{Search}, Trail: option.Some[Glyph]{ArrowRight}}),
 		})),
 		Stage("s3", false, html.Div([]html.Child{
 			html.Class(rows.Wrap),
@@ -229,7 +229,7 @@ func buttonPage(buttonOf func(p Press) html.Node) Doc {
 		Install:  "Ergo source. Copy the prompt to install.",
 		Sections: []Section{
 			Section{Title: "Playground", Lead: []Run{}, Stage: stages[0], Controls: true},
-			Section{Title: "Variants", Lead: []Run{Plain{T: "5 variants, inline or full width: add "}, Mono{T: "className=\"w-full\""}, Plain{T: " to stretch one to its container."}}, Stage: stages[1], Controls: false},
+			Section{Title: "Variants", Lead: []Run{Plain{"5 variants, inline or full width: add "}, Mono{"className=\"w-full\""}, Plain{" to stretch one to its container."}}, Stage: stages[1], Controls: false},
 			Section{Title: "With Icons", Lead: []Run{}, Stage: stages[2], Controls: false},
 			Section{Title: "Loading & Disabled", Lead: []Run{}, Stage: stages[3], Controls: false},
 		},

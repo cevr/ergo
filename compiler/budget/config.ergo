@@ -37,10 +37,10 @@ func ParseSize(s string) uint64 fails ConfigError {
 	let raw = if mult > uint64(1) { s[0 : s.Len()-1] } else { s }
 	let v = parseNonNegInt64Text(raw) catch {
 	case ConfigError:
-		return ConfigError{Message: "budget: \(strconv.Quote(raw)) is not a size (40G, 512M, bytes)"}
+		return ConfigError{"budget: \(strconv.Quote(raw)) is not a size (40G, 512M, bytes)"}
 	}
 	if v > maxSigned64/mult {
-		return ConfigError{Message: "budget: \(strconv.Quote(raw)) is not a size (40G, 512M, bytes)"}
+		return ConfigError{"budget: \(strconv.Quote(raw)) is not a size (40G, 512M, bytes)"}
 	}
 	v * mult
 }
@@ -58,7 +58,7 @@ func ParseConfig(text string, path string) Config fails ConfigError {
 		Log:           "",
 	}
 	if text == "" {
-		return ConfigError{Message: "\(path): no cores line: the budget is the host owner's number"}
+		return ConfigError{"\(path): no cores line: the budget is the host owner's number"}
 	}
 	let rawLines = strings.Split(text, "\n")
 	let limit = if strings.HasSuffix(text, "\n") { rawLines.Len() - 1 } else { rawLines.Len() }
@@ -73,7 +73,7 @@ func ParseConfig(text string, path string) Config fails ConfigError {
 		} else if key == "cores" || key == "share" || key == "backfill" {
 			let v = parseNonNegUint32Strict(value) catch {
 			case ConfigError:
-				return ConfigError{Message: "\(path):\(lineNo): \(key) wants a value, has \(strconv.Quote(value))"}
+				return ConfigError{"\(path):\(lineNo): \(key) wants a value, has \(strconv.Quote(value))"}
 			}
 			if key == "cores" {
 				cfg.Cores = v
@@ -85,7 +85,7 @@ func ParseConfig(text string, path string) Config fails ConfigError {
 		} else if key == "memory" || key == "default-memory" {
 			let v = ParseSize(value) catch {
 			case ConfigError:
-				return ConfigError{Message: "\(path):\(lineNo): \(key) wants a value, has \(strconv.Quote(value))"}
+				return ConfigError{"\(path):\(lineNo): \(key) wants a value, has \(strconv.Quote(value))"}
 			}
 			if key == "memory" {
 				cfg.Memory = v
@@ -94,11 +94,11 @@ func ParseConfig(text string, path string) Config fails ConfigError {
 			}
 		} else if key == "gate-load" {
 			if value != "0" {
-				return ConfigError{Message: "\(path):\(lineNo): gate-load was removed: memory admission replaces the load gate (WS4c); delete the line"}
+				return ConfigError{"\(path):\(lineNo): gate-load was removed: memory admission replaces the load gate (WS4c); delete the line"}
 			}
 		} else if key == "state" || key == "log" {
 			if value == "" {
-				return ConfigError{Message: "\(path):\(lineNo): \(key) wants a value, has \(strconv.Quote(value))"}
+				return ConfigError{"\(path):\(lineNo): \(key) wants a value, has \(strconv.Quote(value))"}
 			}
 			let resolved = if filepath.IsAbs(value) { value } else { filepath.Join([]string{filepath.Dir(path), value}) }
 			if key == "state" {
@@ -107,14 +107,14 @@ func ParseConfig(text string, path string) Config fails ConfigError {
 				cfg.Log = resolved
 			}
 		} else {
-			return ConfigError{Message: "\(path):\(lineNo): unknown key \(strconv.Quote(key)) (cores, memory, default-memory, share, backfill, state, log)"}
+			return ConfigError{"\(path):\(lineNo): unknown key \(strconv.Quote(key)) (cores, memory, default-memory, share, backfill, state, log)"}
 		}
 	}
 	if cfg.Cores < uint32(1) {
-		return ConfigError{Message: "\(path): no cores line: the budget is the host owner's number"}
+		return ConfigError{"\(path): no cores line: the budget is the host owner's number"}
 	}
 	if cfg.Share > cfg.Cores {
-		return ConfigError{Message: "\(path): share \(cfg.Share) is over cores \(cfg.Cores)"}
+		return ConfigError{"\(path): share \(cfg.Share) is over cores \(cfg.Cores)"}
 	}
 	if cfg.Memory > uint64(0) && cfg.DefaultMemory > cfg.Memory {
 		cfg.DefaultMemory = cfg.Memory
@@ -132,13 +132,13 @@ func cutHalf(s string, sep string) (string, string) {
 
 func parseNonNegInt64Text(s string) uint64 fails ConfigError {
 	if s.Len() == 0 {
-		return ConfigError{Message: "empty"}
+		return ConfigError{"empty"}
 	}
 	let mut start = 0
 	if s[0] == byte('+') {
 		start = 1
 		if s.Len() == 1 {
-			return ConfigError{Message: "empty"}
+			return ConfigError{"empty"}
 		}
 	}
 	let mut acc = uint64(0)
@@ -146,11 +146,11 @@ func parseNonNegInt64Text(s string) uint64 fails ConfigError {
 	for i in start..s.Len() {
 		let b = s[i]
 		if b < byte('0') || b > byte('9') {
-			return ConfigError{Message: "bad digit"}
+			return ConfigError{"bad digit"}
 		}
 		let d = uint64(b - byte('0'))
 		if acc > maxDiv || (acc == maxDiv && d > maxSigned64-acc*uint64(10)) {
-			return ConfigError{Message: "overflow"}
+			return ConfigError{"overflow"}
 		}
 		acc = acc*uint64(10) + d
 	}
@@ -160,10 +160,10 @@ func parseNonNegInt64Text(s string) uint64 fails ConfigError {
 func parseNonNegUint32Strict(s string) uint32 fails ConfigError {
 	let v = strconv.Atoi(s) catch {
 	case strconv.Malformed, strconv.OutOfRange:
-		return ConfigError{Message: "bad int"}
+		return ConfigError{"bad int"}
 	}
 	if v < 0 || v > 2147483647 {
-		return ConfigError{Message: "range"}
+		return ConfigError{"range"}
 	}
 	uint32(v)
 }

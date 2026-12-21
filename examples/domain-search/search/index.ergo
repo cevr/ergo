@@ -30,7 +30,7 @@ func rebuild(s Search) Search {
 		false
 	}
 	if plain {
-		return Search{..s, Index: Identity{N: n}, IndexBuilds: built, Window: window.Spec{..s.Window, Count: n}}
+		return Search{..s, Index: Identity{n}, IndexBuilds: built, Window: window.Spec{..s.Window, Count: n}}
 	}
 	let mut rows = []int{}
 	for p in 0..n {
@@ -82,7 +82,7 @@ func rebuild(s Search) Search {
 			Sorted{Rows: out, Comparisons: byRank.Comparisons}
 		}
 	}
-	Search{..s, Index: Listed{Rows: sorted.Rows}, IndexBuilds: built, Comparisons: s.Comparisons + sorted.Comparisons, Window: window.Spec{..s.Window, Count: sorted.Rows.Len()}}
+	Search{..s, Index: Listed{sorted.Rows}, IndexBuilds: built, Comparisons: s.Comparisons + sorted.Comparisons, Window: window.Spec{..s.Window, Count: sorted.Rows.Len()}}
 }
 
 // taken is whether position p is loaded and taken (the available filter

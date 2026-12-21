@@ -57,16 +57,16 @@ func Batched(steps []memory.PlanStep) option.Option[OpenBatch] {
 			let tip = Tip{At: i, Unit: m.Unit, Round: m.Round, Onto: m.Base, Head: m.Head, Touched: m.Touched}
 			open = match open {
 			case option.Some[OpenBatch] as b:
-				option.Some[OpenBatch]{Value: OpenBatch{..b.Value, Tips: b.Value.Tips.Append(tip)}}
+				option.Some[OpenBatch]{OpenBatch{..b.Value, Tips: b.Value.Tips.Append(tip)}}
 			case option.None:
-				option.Some[OpenBatch]{Value: OpenBatch{Lander: m.Lander, Base: m.Base, Name: m.Unit, Tips: []Tip{tip}}}
+				option.Some[OpenBatch]{OpenBatch{Lander: m.Lander, Base: m.Base, Name: m.Unit, Tips: []Tip{tip}}}
 			}
 		case memory.LandRefused as r:
 			match open {
 			case option.Some[OpenBatch] as b:
 				let n = b.Value.Tips.Len()
 				if n > 0 && b.Value.Tips[n-1].Unit == r.Unit && b.Value.Tips[n-1].Round == r.Round {
-					open = if n == 1 { option.None } else { option.Some[OpenBatch]{Value: OpenBatch{..b.Value, Tips: b.Value.Tips.Slice(0, n-1)}} }
+					open = if n == 1 { option.None } else { option.Some[OpenBatch]{OpenBatch{..b.Value, Tips: b.Value.Tips.Slice(0, n-1)}} }
 				}
 			case option.None:
 			}
@@ -126,7 +126,7 @@ func nextTip(plan Plan, steps []memory.PlanStep, b OpenBatch) option.Option[(str
 	for _, u in plan.Units {
 		let r = readyRound(steps, u.Unit)
 		if r > 0 && !slices.Contains(inside, u.Unit) && !solo(steps, u.Unit, r) {
-			return option.Some[(string, int)]{Value: (u.Unit, r)}
+			return option.Some[(string, int)]{(u.Unit, r)}
 		}
 	}
 	option.None
@@ -137,7 +137,7 @@ func batchCheckAfter(steps []memory.PlanStep, at int, head string, name string) 
 		match s {
 		case memory.BatchChecked as c:
 			if i > at && c.Head == head && c.Name == name {
-				return option.Some[memory.BatchChecked]{Value: c}
+				return option.Some[memory.BatchChecked]{c}
 			}
 		case _:
 		}
@@ -179,10 +179,10 @@ func batchAct(plan Plan, steps []memory.PlanStep, seen Seen, b OpenBatch) Act {
 		return DoTakeLease
 	}
 	if seen.Head == head && head != b.Base {
-		return DoRecordForward{Units: UnitsIn(b)}
+		return DoRecordForward{UnitsIn(b)}
 	}
 	if seen.Head != b.Base {
-		return DoDiscard{Unit: b.Name}
+		return DoDiscard{b.Name}
 	}
 	let t = b.Tips[b.Tips.Len()-1]
 	for i, c in Affected(plan, t.Touched) {
@@ -204,7 +204,7 @@ func batchAct(plan Plan, steps []memory.PlanStep, seen Seen, b OpenBatch) Act {
 	for i, tier in RunTiers(plan) {
 		match batchCheckAfter(steps, t.At, head, tier.Name) {
 		case option.None:
-			return DoBatchCheck{Index: i}
+			return DoBatchCheck{i}
 		case option.Some[memory.BatchChecked] as done:
 			if done.Value.Exit != 0 {
 				return if b.Tips.Len() == 1 { refuseOrBase(steps, b.Base, t, tier.Name, done.Value.Exit, done.Value.SpillPath) } else { DoBatchRed{Name: tier.Name, Units: UnitsIn(b)} }
@@ -213,10 +213,10 @@ func batchAct(plan Plan, steps []memory.PlanStep, seen Seen, b OpenBatch) Act {
 	}
 	for _, tier in OwedTiers(plan) {
 		if !owedAfter(steps, t.At, head, tier.Name) {
-			return DoOwe{Name: tier.Name}
+			return DoOwe{tier.Name}
 		}
 	}
-	DoForward{Units: UnitsIn(b)}
+	DoForward{UnitsIn(b)}
 }
 
 // Started is the last round of unit started in steps, 0 for none.
@@ -253,7 +253,7 @@ func endedOf(steps []memory.PlanStep, unit string, round int) option.Option[memo
 		match s {
 		case memory.UnitEnded as e:
 			if e.Unit == unit && e.Round == round {
-				return option.Some[memory.UnitOutcome]{Value: e.Outcome}
+				return option.Some[memory.UnitOutcome]{e.Outcome}
 			}
 		case _:
 		}
@@ -267,7 +267,7 @@ func Landed(steps []memory.PlanStep, unit string) option.Option[string] {
 		match s {
 		case memory.LandForwarded as f:
 			if slices.Contains(f.Units, unit) {
-				return option.Some[string]{Value: f.Head}
+				return option.Some[string]{f.Head}
 			}
 		case _:
 		}
@@ -289,7 +289,7 @@ func refusedOf(steps []memory.PlanStep, unit string, round int) option.Option[me
 		match s {
 		case memory.LandRefused as r:
 			if r.Unit == unit && r.Round == round {
-				return option.Some[memory.LandRefusal]{Value: r.Why}
+				return option.Some[memory.LandRefusal]{r.Why}
 			}
 		case _:
 		}
@@ -338,7 +338,7 @@ func landCheckAfter(steps []memory.PlanStep, at int, unit string, round int, nam
 		match s {
 		case memory.LandChecked as c:
 			if i > at && c.Unit == unit && c.Round == round && c.Name == name {
-				return option.Some[memory.LandChecked]{Value: c}
+				return option.Some[memory.LandChecked]{c}
 			}
 		case _:
 		}
@@ -351,7 +351,7 @@ func baseCheck(steps []memory.PlanStep, head string, name string) option.Option[
 		match s {
 		case memory.BaseChecked as b:
 			if b.Head == head && b.Name == name {
-				return option.Some[int]{Value: b.Exit}
+				return option.Some[int]{b.Exit}
 			}
 		case _:
 		}
@@ -365,7 +365,7 @@ func RedBase(steps []memory.PlanStep, head string) option.Option[memory.BaseChec
 		match s {
 		case memory.BaseChecked as b:
 			if b.Head == head && b.Exit != 0 {
-				return option.Some[memory.BaseChecked]{Value: b}
+				return option.Some[memory.BaseChecked]{b}
 			}
 		case _:
 		}
@@ -400,7 +400,7 @@ func handedBackOf(steps []memory.UnitStep) option.Option[memory.UnitOutcome] {
 	for _, s in steps {
 		match s {
 		case memory.UnitHandedBack as h:
-			return option.Some[memory.UnitOutcome]{Value: h.Outcome}
+			return option.Some[memory.UnitOutcome]{h.Outcome}
 		case _:
 		}
 	}

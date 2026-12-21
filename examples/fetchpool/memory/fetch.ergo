@@ -11,7 +11,7 @@ type Limit { left sync.Ref[int], log sync.Ref[[]string] } implements domain.Limi
 
 func Open(s Recording, id int) domain.Conn fails domain.Offline {
 	if id < 0 {
-		return domain.Offline{ID: id}
+		return domain.Offline{id}
 	}
 	connection{id: id, log: s.Log}
 }
@@ -19,7 +19,7 @@ func Open(s Recording, id int) domain.Conn fails domain.Offline {
 // Script lets the runner exercise Fetcher's law without a generated
 // synchronized reference. Recording uses the same connection body.
 func Open(s Script, id int) domain.Conn fails domain.Offline {
-	let recording = Recording{Log: sync.NewRef[[]string]([]string{})}
+	let recording = Recording{sync.NewRef[[]string]([]string{})}
 	recording.Open(id)
 }
 
@@ -27,7 +27,7 @@ func Number(c connection) int { c.id }
 
 func Read(c connection) string fails domain.ReadFailed {
 	if c.id == 2 {
-		return domain.ReadFailed{Reason: "source ended"}
+		return domain.ReadFailed{"source ended"}
 	}
 	"data-\(c.id)"
 }

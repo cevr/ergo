@@ -21,7 +21,7 @@ type Page = IndexPage | EntryPage | FeedPage
 func Load(r Route) Page fails journal.Missing needs journal.Journal {
 	match r {
 	case Index:
-		IndexPage{Entries: journal.Journal.List()}
+		IndexPage{journal.Journal.List()}
 	case Entry as e:
 		let entry = try journal.Journal.Read(e.Slug)
 		let mut related = []journal.Entry{}
@@ -30,7 +30,7 @@ func Load(r Route) Page fails journal.Missing needs journal.Journal {
 		}
 		EntryPage{Entry: entry, Related: related}
 	case Feed:
-		FeedPage{Entries: journal.Journal.List()}
+		FeedPage{journal.Journal.List()}
 	}
 }
 
@@ -45,7 +45,7 @@ law LoadFailsMissingOnDanglingRelatedSlug(body string, extra string) {
 		journal.Entry{Slug: "second-note", Title: "Second", Day: "2026-01-01", Body: []string{}, Related: []string{}},
 	})
 	let good = with context { journal.Journal: intact } {
-		let p = Load(Entry{Slug: "first-note"}) catch {
+		let p = Load(Entry{"first-note"}) catch {
 		case journal.Missing:
 			return false
 		}
@@ -62,7 +62,7 @@ law LoadFailsMissingOnDanglingRelatedSlug(body string, extra string) {
 		return false
 	}
 	with context { journal.Journal: memory.NewJournal([]journal.Entry{dangling}) } {
-		let p = Load(Entry{Slug: "first-note"}) catch {
+		let p = Load(Entry{"first-note"}) catch {
 		case journal.Missing as m:
 			return m.Slug == missing
 		}
@@ -82,7 +82,7 @@ law LoadFailsMissingOnDanglingRelatedSlug(body string, extra string) {
 func Listed() []Route needs journal.Journal {
 	let mut out = []Route{Index, Feed}
 	for e in journal.Journal.List() {
-		out = out.Append(Entry{Slug: e.Slug})
+		out = out.Append(Entry{e.Slug})
 	}
 	out
 }
@@ -164,7 +164,7 @@ law EveryPageIsListed(entries []journal.Entry, r Route, pick int) {
 	with context { journal.Journal: journalOf(entries) } {
 		let list = Listed()
 		let all = journal.Journal.List()
-		let route = if all.Len() > 0 && pick%2 == 0 { Entry{Slug: all[((pick%all.Len())+all.Len())%all.Len()].Slug} } else { r }
+		let route = if all.Len() > 0 && pick%2 == 0 { Entry{all[((pick%all.Len())+all.Len())%all.Len()].Slug} } else { r }
 		let served = webtest.Get(New(origin), ui.Href(Href(Map, route)))
 		served.Status != 200 || slices.Contains(list, route)
 	}

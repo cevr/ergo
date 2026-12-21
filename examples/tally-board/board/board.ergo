@@ -81,12 +81,12 @@ func Step(s Board, sig Signal) machines.Decision[Board, string] {
 		if !slices.Contains(s.Items, x.ID) {
 			return machines.Enter[Board]{Next: Board{..s, Selected: option.None}}
 		}
-		machines.Emit[Board, string]{Next: Board{..s, Selected: option.Some[int]{Value: x.ID}}, Output: "/item/\(x.ID)"}
+		machines.Emit[Board, string]{Next: Board{..s, Selected: option.Some[int]{x.ID}}, Output: "/item/\(x.ID)"}
 	case RouteOpen as x:
 		if !slices.Contains(s.Items, x.ID) {
 			return machines.Enter[Board]{Next: Board{..s, Selected: option.None}}
 		}
-		machines.Enter[Board]{Next: Board{..s, Selected: option.Some[int]{Value: x.ID}}}
+		machines.Enter[Board]{Next: Board{..s, Selected: option.Some[int]{x.ID}}}
 	case DeleteSelected:
 		match s.Selected {
 		case option.Some[int] as id:
@@ -127,7 +127,7 @@ law AddItemCapsAtMaxItemsAndAllocatesUniqueIDs(extra uint8) {
 		return false
 	}
 	let freed = s.Items[0]
-	s = machines.Next(s, Step(s, OpenItem{ID: freed}))
+	s = machines.Next(s, Step(s, OpenItem{freed}))
 	let afterDelete = machines.Next(s, Step(s, DeleteSelected))
 	if afterDelete.Items.Len() != MaxItems-1 || slices.Contains(afterDelete.Items, freed) {
 		return false
@@ -153,15 +153,15 @@ func resetButtonLabel() string { "Reset" }
 
 func parseRoute(u ui.URL) option.Option[Signal] {
 	if u.Path == "/" {
-		return option.Some[Signal]{Value: BackToList}
+		return option.Some[Signal]{BackToList}
 	}
 	if strings.HasPrefix(u.Path, "/item/") {
 		let raw = u.Path[6:]
 		let id = strconv.Atoi(raw) catch {
 		case strconv.Malformed | strconv.OutOfRange:
-			return option.Some[Signal]{Value: BackToList}
+			return option.Some[Signal]{BackToList}
 		}
-		return option.Some[Signal]{Value: RouteOpen{ID: id}}
+		return option.Some[Signal]{RouteOpen{id}}
 	}
 	option.None
 }
@@ -173,7 +173,7 @@ func View(f mut ui.Frame[Signal], s Board) needs time.Scheduler {
 		let sid = s.SyncID
 		ui.Load(f, ui.ByInt(sid), func() Signal needs time.Scheduler {
 			time.Scheduler.Sleep(syncDelay())
-			Synced{ID: sid}
+			Synced{sid}
 		})
 	}
 	ui.Column(f, ui.Plain()) {
@@ -184,7 +184,7 @@ func View(f mut ui.Frame[Signal], s Board) needs time.Scheduler {
 				ui.Text(f, "Add")
 			}
 			if s.Items.Len() > 0 {
-				ui.Pressable(f, "Open", OpenItem{ID: s.Items[0]}) {
+				ui.Pressable(f, "Open", OpenItem{s.Items[0]}) {
 					ui.Text(f, "Open")
 				}
 			}
@@ -251,7 +251,7 @@ func ExploreOnce(steps int) ui.Finding needs gen.Draws {
 		case ui.BadPatch as bp:
 			return ui.Found{Script: []ui.Act{}, Step: 0, Violation: bp.Why}
 		}
-		histRef.Set(option.Some[ui.MemoryHistory]{Value: ui.History(&h)})
+		histRef.Set(option.Some[ui.MemoryHistory]{ui.History(&h)})
 		ui.Explore(&h, Properties(), ui.ExploreConfig{Steps: steps, Swarm: false, AdvanceStep: 500ms, Weights: Map[string, int]{}})
 	}
 }
@@ -292,15 +292,15 @@ law ReferenceModelBoundsReach() {
 		Step:    func(s NavState, a int) option.Option[NavState] {
 			if a == 0 && !s.Selected {
 				let n = if s.Items < MaxItems { s.Items + 1 } else { s.Items }
-				option.Some[NavState]{Value: NavState{..s, Items: n}}
+				option.Some[NavState]{NavState{..s, Items: n}}
 			} else if a == 1 && !s.Selected && s.Items > 0 {
-				option.Some[NavState]{Value: NavState{..s, Selected: true}}
+				option.Some[NavState]{NavState{..s, Selected: true}}
 			} else if a == 2 && s.Selected {
-				option.Some[NavState]{Value: NavState{Items: s.Items - 1, Selected: false, HasDeletedRoute: true}}
+				option.Some[NavState]{NavState{Items: s.Items - 1, Selected: false, HasDeletedRoute: true}}
 			} else if a == 3 && s.Selected {
-				option.Some[NavState]{Value: NavState{..s, Selected: false}}
+				option.Some[NavState]{NavState{..s, Selected: false}}
 			} else if a == 4 && !s.Selected && s.HasDeletedRoute {
-				option.Some[NavState]{Value: s}
+				option.Some[NavState]{s}
 			} else {
 				option.None
 			}

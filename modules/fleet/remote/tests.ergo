@@ -64,9 +64,9 @@ type Owner = Refusing{} | Dropping{}
 func ranHTTP(o Owner) httpHeld fails http.InvalidClient | http.InvalidLimits | objstore.Unavailable | PeerDown needs os.TestLoopback {
 	let l = net.NewTestHost().Listen("127.0.0.1:0") catch {
 	case net.ListenFailed as f:
-		return PeerDown{Reason: f.Reason}
+		return PeerDown{f.Reason}
 	case net.Denied:
-		return PeerDown{Reason: "loopback denied"}
+		return PeerDown{"loopback denied"}
 	}
 	let st = memory.New()
 	try owned(st, l.Addr())
@@ -79,7 +79,7 @@ func ranHTTP(o Owner) httpHeld fails http.InvalidClient | http.InvalidLimits | o
 		let server = task.Go() { hangUp(l) }
 		carriedAs(link, o)
 	}
-	httpHeld{ok: sync.NewRef[bool](ok)}
+	httpHeld{sync.NewRef[bool](ok)}
 }
 
 // carriedAs runs the law's body at link, then one carry more, which must

@@ -13,7 +13,7 @@ import strings
 // layout Go's json.MarshalIndent gives it (keys sorted, two spaces), the
 // numbers as their sides wrote them.
 func MergeMeasured(base string, ours string, theirs string) Merged fails Unreadable {
-	let (text, again) = try measured(option.Some[string]{Value: base}, option.Some[string]{Value: ours}, option.Some[string]{Value: theirs}, 0)
+	let (text, again) = try measured(option.Some[string]{base}, option.Some[string]{ours}, option.Some[string]{theirs}, 0)
 	Merged{Text: text + "\n", Conflicts: []string{}, Regenerate: again}
 }
 
@@ -141,7 +141,7 @@ func durationsRead(text string) option.Option[Map[int, int]] {
 		}
 		out[key] = value
 	}
-	option.Some[Map[int, int]]{Value: out}
+	option.Some[Map[int, int]]{out}
 }
 
 // MeasuredIsTheReference: two scripts on a durations file merge key by
@@ -174,5 +174,5 @@ law MeasuredIsTheReference(units Map[int, int], ourEdits []Edit, theirEdits []Ed
 	for key in want.Clashes {
 		measuredApart = measuredApart || (ours.Get(key) != option.None && theirs.Get(key) != option.None)
 	}
-	got.Conflicts.Len() == 0 && got.Regenerate == measuredApart && durationsRead(got.Text) == option.Some[Map[int, int]]{Value: units2}
+	got.Conflicts.Len() == 0 && got.Regenerate == measuredApart && durationsRead(got.Text) == option.Some[Map[int, int]]{units2}
 }

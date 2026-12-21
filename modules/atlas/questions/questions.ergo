@@ -181,7 +181,7 @@ func AskAsync(book QuestionBook, req AskInput) (QuestionBook, AskOutcome) fails 
 	try ValidateAsk(req)
 	match book.Entries.Get(req.ID) {
 	case option.Some[QuestionRecord]:
-		return DuplicateQuestion{ID: req.ID}
+		return DuplicateQuestion{req.ID}
 	case option.None:
 	}
 	let spec = handle.OpenHandleSpec{
@@ -193,7 +193,7 @@ func AskAsync(book QuestionBook, req AskInput) (QuestionBook, AskOutcome) fails 
 	}
 	let nextReg = handles.OpenHostHandle(book.Registry, spec, req.ThreadID, req.Prompt) catch {
 	case handles.HandleServiceError as err:
-		return QuestionHandleError{Cause: err}
+		return QuestionHandleError{err}
 	}
 	let rec = QuestionRecord{
 		ID:          req.ID,
@@ -234,7 +234,7 @@ func AnswerAsync(book QuestionBook, id turn.RequestID, answer string, by turn.Re
 	case option.Some[QuestionRecord] as s:
 		s.Value
 	case option.None:
-		return UnknownQuestion{ID: id}
+		return UnknownQuestion{id}
 	}
 	match rec.Status {
 	case memory.QuestionOpen:
@@ -252,15 +252,15 @@ func AnswerAsync(book QuestionBook, id turn.RequestID, answer string, by turn.Re
 		NowMs:     nowMs,
 	}) catch {
 	case handles.HandleServiceError as err:
-		return QuestionHandleError{Cause: err}
+		return QuestionHandleError{err}
 	}
 	let (flushedReg, outcome) = handles.FlushSessionBurst(nextReg, rec.Session, nowMs+handles.BurstWindowMs(), handles.TurnBusyState{TurnActive: false, Compacting: false, PoolHolding: false, QueuedPrompts: 0})
 	let updated = QuestionRecord{
 		..rec,
 		Status:      memory.QuestionAnswered,
-		Answer:      option.Some[string]{Value: answer},
-		AnsweredBy:  option.Some[turn.Responder]{Value: by},
-		ClosedAtMs:  option.Some[int]{Value: nowMs},
+		Answer:      option.Some[string]{answer},
+		AnsweredBy:  option.Some[turn.Responder]{by},
+		ClosedAtMs:  option.Some[int]{nowMs},
 		WakeEmitted: queued && outcome.Delivered,
 	}
 	let nextBook = QuestionBook{
@@ -277,7 +277,7 @@ func WithdrawAsync(book QuestionBook, id turn.RequestID, nowMs int) QuestionBook
 	case option.Some[QuestionRecord] as s:
 		s.Value
 	case option.None:
-		return UnknownQuestion{ID: id}
+		return UnknownQuestion{id}
 	}
 	match rec.Status {
 	case memory.QuestionOpen:
@@ -288,7 +288,7 @@ func WithdrawAsync(book QuestionBook, id turn.RequestID, nowMs int) QuestionBook
 	let updated = QuestionRecord{
 		..rec,
 		Status:      memory.QuestionWithdrawn,
-		ClosedAtMs:  option.Some[int]{Value: nowMs},
+		ClosedAtMs:  option.Some[int]{nowMs},
 		WakeEmitted: false,
 	}
 	QuestionBook{
@@ -362,27 +362,27 @@ func stepQModel(s QModelState, a QModelAction) Decision[QModelState, int] {
 	case QActAsk:
 		match s.Phase {
 		case QUnasked:
-			Stay[QModelState]{Next: QModelState{..s, Phase: QOpen, BlockedCaller: false, SurvivesRestart: true}}
+			Stay[QModelState]{QModelState{..s, Phase: QOpen, BlockedCaller: false, SurvivesRestart: true}}
 		case QOpen, QAnswered, QWithdrawn:
 			Ignore
 		}
 	case QActAnswer:
 		match s.Phase {
 		case QOpen:
-			Stay[QModelState]{Next: QModelState{..s, Phase: QAnswered, WakesEmitted: s.WakesEmitted + 1}}
+			Stay[QModelState]{QModelState{..s, Phase: QAnswered, WakesEmitted: s.WakesEmitted + 1}}
 		case QUnasked, QAnswered, QWithdrawn:
 			Ignore
 		}
 	case QActWithdraw:
 		match s.Phase {
 		case QOpen:
-			Stay[QModelState]{Next: QModelState{..s, Phase: QWithdrawn}}
+			Stay[QModelState]{QModelState{..s, Phase: QWithdrawn}}
 		case QUnasked, QAnswered, QWithdrawn:
 			Ignore
 		}
 	case QActCrash:
 		if s.Crashes < 2 {
-			Stay[QModelState]{Next: QModelState{..s, Crashes: s.Crashes + 1}}
+			Stay[QModelState]{QModelState{..s, Crashes: s.Crashes + 1}}
 		} else {
 			Ignore
 		}
@@ -465,7 +465,7 @@ type QuestionLifecycle machine[QModelState, QModelAction] {
 func wrapQExec[R](run func() memory.ExecuteResult fails memory.NotFound | memory.AlreadyExists | memory.InvalidTransition | memory.CommandReused | memory.InvalidInput | memory.LeaseFenced | memory.ThreadDomainErr | memory.SubagentDomainErr | memory.HandleDomainErr | memory.LimitDomainErr | memory.RequestDomainErr | memory.CutoverDomainErr | memory.StoreFailed needs R) memory.ExecuteResult fails QuestionError needs R {
 	run() catch {
 	case memory.NotFound, memory.AlreadyExists, memory.InvalidTransition, memory.CommandReused, memory.InvalidInput, memory.LeaseFenced, memory.ThreadDomainErr, memory.SubagentDomainErr, memory.HandleDomainErr, memory.LimitDomainErr, memory.RequestDomainErr, memory.CutoverDomainErr, memory.StoreFailed:
-		return QuestionStoreError{Message: "question store execute failed"}
+		return QuestionStoreError{"question store execute failed"}
 	}
 }
 
@@ -518,7 +518,7 @@ func StoreAnswerAsync[R](execFn func(env memory.Envelope) memory.ExecuteResult f
 
 // StoreWithdrawAsync persists silently withdrawing an open question into a store.
 func StoreWithdrawAsync[R](execFn func(env memory.Envelope) memory.ExecuteResult fails QuestionError needs R, seq int, nowMs int, id turn.RequestID) fails QuestionError needs R {
-	let _ = try execFn(questionEnvelope(seq, nowMs, memory.CmdWithdrawAsyncQuestion{ID: id}))
+	let _ = try execFn(questionEnvelope(seq, nowMs, memory.CmdWithdrawAsyncQuestion{id}))
 }
 
 // QuestionStoreChecks verifies MemStore and SQLite WALStore parity for ask_user_async lifecycle.
@@ -543,13 +543,13 @@ func CheckParity(_ goQuestionStoreChecks, _ int) bool needs go.Foreign {
 		func(f memory.QuestionFilter) []memory.AsyncQuestion fails QuestionError {
 			mem.GetQuestions(f) catch {
 			case memory.StoreFailed:
-				return QuestionStoreError{Message: "query failed"}
+				return QuestionStoreError{"query failed"}
 			}
 		},
 		func() memory.State fails QuestionError {
 			mem.Snapshot() catch {
 			case memory.StoreFailed:
-				return QuestionStoreError{Message: "snapshot failed"}
+				return QuestionStoreError{"snapshot failed"}
 			}
 		},
 	)
@@ -562,13 +562,13 @@ func CheckParity(_ goQuestionStoreChecks, _ int) bool needs go.Foreign {
 		func(f memory.QuestionFilter) []memory.AsyncQuestion fails QuestionError needs go.Foreign {
 			wal.GetQuestions(f) catch {
 			case memory.StoreFailed:
-				return QuestionStoreError{Message: "query failed"}
+				return QuestionStoreError{"query failed"}
 			}
 		},
 		func() memory.State fails QuestionError needs go.Foreign {
 			wal.Snapshot() catch {
 			case memory.StoreFailed:
-				return QuestionStoreError{Message: "snapshot failed"}
+				return QuestionStoreError{"snapshot failed"}
 			}
 		},
 	)
@@ -643,15 +643,15 @@ func verifyQuestionStore[R](execFn func(env memory.Envelope) memory.ExecuteResul
 		return false
 	}
 	let answered = queryFn(memory.QuestionFilter{
-		ThreadID: option.Some[handle.ThreadID]{Value: th},
-		Status:   option.Some[memory.QuestionStatus]{Value: memory.QuestionAnswered},
+		ThreadID: option.Some[handle.ThreadID]{th},
+		Status:   option.Some[memory.QuestionStatus]{memory.QuestionAnswered},
 	}) catch {
 	case QuestionError:
 		return false
 	}
 	let withdrawn = queryFn(memory.QuestionFilter{
-		ThreadID: option.Some[handle.ThreadID]{Value: th},
-		Status:   option.Some[memory.QuestionStatus]{Value: memory.QuestionWithdrawn},
+		ThreadID: option.Some[handle.ThreadID]{th},
+		Status:   option.Some[memory.QuestionStatus]{memory.QuestionWithdrawn},
 	}) catch {
 	case QuestionError:
 		return false
@@ -783,13 +783,13 @@ law MemoryStoreQuestionParity() {
 		func(f memory.QuestionFilter) []memory.AsyncQuestion fails QuestionError {
 			mem.GetQuestions(f) catch {
 			case memory.StoreFailed:
-				return QuestionStoreError{Message: "query failed"}
+				return QuestionStoreError{"query failed"}
 			}
 		},
 		func() memory.State fails QuestionError {
 			mem.Snapshot() catch {
 			case memory.StoreFailed:
-				return QuestionStoreError{Message: "snapshot failed"}
+				return QuestionStoreError{"snapshot failed"}
 			}
 		},
 	)

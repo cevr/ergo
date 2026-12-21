@@ -9,7 +9,7 @@ import option
 func wrapKernelExec[R](run func() memory.ExecuteResult fails memory.NotFound | memory.AlreadyExists | memory.InvalidTransition | memory.CommandReused | memory.InvalidInput | memory.LeaseFenced | memory.ThreadDomainErr | memory.SubagentDomainErr | memory.HandleDomainErr | memory.LimitDomainErr | memory.RequestDomainErr | memory.CutoverDomainErr | memory.StoreFailed needs R) memory.ExecuteResult fails KernelError needs R {
 	run() catch {
 	case memory.NotFound, memory.AlreadyExists, memory.InvalidTransition, memory.CommandReused, memory.InvalidInput, memory.LeaseFenced, memory.ThreadDomainErr, memory.SubagentDomainErr, memory.HandleDomainErr, memory.LimitDomainErr, memory.RequestDomainErr, memory.CutoverDomainErr, memory.StoreFailed:
-		return StoreFailure{Message: "kernel store execute failed"}
+		return StoreFailure{"kernel store execute failed"}
 	}
 }
 
@@ -164,7 +164,7 @@ func CheckParity(_ goKernelStoreChecks, _ int) bool needs go.Foreign {
 		func(sess handle.SessionID) memory.KernelView fails KernelError {
 			mem.GetKernelView(sess) catch {
 			case memory.StoreFailed:
-				return StoreFailure{Message: "kernel view failed"}
+				return StoreFailure{"kernel view failed"}
 			}
 		},
 	)
@@ -177,7 +177,7 @@ func CheckParity(_ goKernelStoreChecks, _ int) bool needs go.Foreign {
 		func(sess handle.SessionID) memory.KernelView fails KernelError needs go.Foreign {
 			wal.GetKernelView(sess) catch {
 			case memory.StoreFailed:
-				return StoreFailure{Message: "kernel view failed"}
+				return StoreFailure{"kernel view failed"}
 			}
 		},
 	)
@@ -248,7 +248,7 @@ func verifyKernelStore[R](execFn func(env memory.Envelope) memory.ExecuteResult 
 		Calls:   []CallJournalEntry{
 			CallJournalEntry{HandleID: "h1", Tool: "shell", Action: "start", Status: CallStarted, Summary: "bg"},
 		},
-		Maps:         option.Some[MapCutJournal]{Value: MapCutJournal{Items: 3, Finished: 1, Pending: 0, Started: 1, NotStarted: 1, Remaining: 2}},
+		Maps:         option.Some[MapCutJournal]{MapCutJournal{Items: 3, Finished: 1, Pending: 0, Started: 1, NotStarted: 1, Remaining: 2}},
 		Sleeps:       []SleepCutEntry{},
 		LostBindings: lostBlob.LostBindings,
 	})
@@ -283,7 +283,7 @@ law MemoryStoreKernelParity() {
 		func(sess handle.SessionID) memory.KernelView fails KernelError {
 			mem.GetKernelView(sess) catch {
 			case memory.StoreFailed:
-				return StoreFailure{Message: "kernel view failed"}
+				return StoreFailure{"kernel view failed"}
 			}
 		},
 	)

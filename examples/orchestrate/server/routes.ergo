@@ -16,7 +16,7 @@ func errorJSONResponse(status int, err orchestrate.InvalidInput) http.Response {
 func optionalQueryParam(fields []http.Field, name string) json.Optional[string] {
 	match http.Query(fields, name) {
 	case option.Some[string] as v:
-		json.Present[string]{Value: v.Value}
+		json.Present[string]{v.Value}
 	case option.None:
 		json.Absent
 	}
@@ -29,7 +29,7 @@ func optionalQueryInt(fields []http.Field, name string) json.Optional[int] fails
 		case strconv.Malformed, strconv.OutOfRange:
 			return orchestrate.InvalidInput{Field: name, Why: "must be an integer"}
 		}
-		json.Present[int]{Value: n}
+		json.Present[int]{n}
 	case option.None:
 		json.Absent
 	}
@@ -103,7 +103,7 @@ func resolveSinceParam(req http.Request) json.Optional[int] fails orchestrate.In
 			case strconv.Malformed, strconv.OutOfRange:
 				return orchestrate.InvalidInput{Field: "Last-Event-ID", Why: "must be a non-negative integer"}
 			}
-			return json.Present[int]{Value: n}
+			return json.Present[int]{n}
 		}
 	case option.None:
 	}
@@ -218,10 +218,10 @@ func handleEventsHTTP(hub ControlHub, req http.Request) http.Response fails http
 func resolveSourceParam(req http.Request) json.Optional[string] {
 	match optionalQueryParam(req.Query, "source") {
 	case json.Present[string] as s:
-		json.Present[string]{Value: s.Value}
+		json.Present[string]{s.Value}
 	case json.Absent:
 		if wantsSSE(req.Header) {
-			return json.Present[string]{Value: "all"}
+			return json.Present[string]{"all"}
 		}
 		json.Absent
 	}

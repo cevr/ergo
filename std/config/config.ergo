@@ -53,7 +53,7 @@ type Config {
 		let vars = Environ(name)
 		let mut sorted = true
 		for i, v in vars {
-			if !strings.HasPrefix(v.Name, name) || Lookup(v.Name) != (option.Some{Value: v.Text}) {
+			if !strings.HasPrefix(v.Name, name) || Lookup(v.Name) != (option.Some{v.Text}) {
 				return false
 			}
 			if i > 0 && strings.Compare(vars[i-1].Name, v.Name) >= 0 {
@@ -103,7 +103,7 @@ law RoundTripsThroughFiles(v settings) {
 	}
 	let files = Map[string, string]{"c.json": asJSON, "c.toml": asTOML}
 	with context { Config: NewMemory(Map[string, string]{}, files) } {
-		loadSettings("c.json", JSON) == option.Some{Value: v} && loadSettings("c.toml", TOML) == option.Some{Value: v}
+		loadSettings("c.json", JSON) == option.Some{v} && loadSettings("c.toml", TOML) == option.Some{v}
 	}
 }
 
@@ -124,7 +124,7 @@ func loadSettings(path string, format Format) option.Option[settings] needs Conf
 	case _:
 		return option.None
 	}
-	option.Some{Value: v}
+	option.Some{v}
 }
 
 // Host is the host's Config provider: its environment and its files. It
@@ -200,7 +200,7 @@ func readFileOn(files fs.Host, path string) option.Option[string] fails Unreadab
 	case fs.Failed as f:
 		return Unreadable{Path: path, Reason: f.Reason}
 	}
-	option.Some{Value: text}
+	option.Some{text}
 }
 
 // Memory is a Config provider for tests: Env is the environment and Files

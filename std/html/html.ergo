@@ -46,7 +46,7 @@ type Trusted { s string }
 
 // Trust is s as markup, written as it is by Raw, Script and Style. Every
 // call of Trust is a place where a string becomes markup.
-func Trust(s string) Trusted { Trusted{s: s} }
+func Trust(s string) Trusted { Trusted{s} }
 
 // markup is the node of markup m.
 func markup(m string) Node { Node{text: m, esc: false, late: option.None, parts: []Child{}} }
@@ -54,7 +54,7 @@ func markup(m string) Node { Node{text: m, esc: false, late: option.None, parts:
 // later is the node that w writes. In a fold a constructor builds its
 // template instead (compose).
 func later(w own func(b mut strings.Builder)) Node {
-	Node{text: "", esc: false, late: option.Some[Writer]{Value: Writer{write: w}}, parts: []Child{}}
+	Node{text: "", esc: false, late: option.Some[Writer]{Writer{w}}, parts: []Child{}}
 }
 
 // Text is s as an element's text, escaped when it is written (TextIsInert).
@@ -74,7 +74,7 @@ func Raw(t Trusted) Node { markup(t.s) }
 // Each is the node f makes of each item, in order. f runs when the node
 // is written, so no list of nodes is built.
 func Each[T](items []T, f own func(item T) Node) Node {
-	Node{text: "", esc: false, late: option.Some[Writer]{Value: Writer{write: func(b mut strings.Builder) {
+	Node{text: "", esc: false, late: option.Some[Writer]{Writer{func(b mut strings.Builder) {
 		for x in items {
 			writeNode(b, f(x))
 		}
@@ -116,7 +116,7 @@ func Render(n Node) string {
 // generator draws is refused, and every attribute name it reads from
 // data stays one attribute.
 law RenderParsesBack(seed int) {
-	let mut r = trng{x: (seed%2147483648 + 2147483648) % 2147483648}
+	let mut r = trng{(seed%2147483648 + 2147483648) % 2147483648}
 	let mut unsafe = 0
 	let b = tkids(&r, 0, &unsafe)
 	let markup = Render(Div(b.kids))
@@ -188,12 +188,12 @@ func addText(m []tnode, s string) []tnode {
 		match m[m.Len()-1] {
 		case ttext as t:
 			let mut out = m[0 : m.Len()-1]
-			out = out.Append(ttext{s: t.s + s})
+			out = out.Append(ttext{t.s + s})
 			return out
 		case tel, tvoid, tscript:
 		}
 	}
-	m.Append(ttext{s: s})
+	m.Append(ttext{s})
 }
 
 // tname is the name an attribute named from data s gets: s with each
@@ -386,7 +386,7 @@ func pkids(p mut tparser, close string) []tnode {
 			}
 			done = true
 		} else if p.s[p.i] != '<' {
-			out = out.Append(ttext{s: ptext(p)})
+			out = out.Append(ttext{ptext(p)})
 		} else if strings.HasPrefix(strings.Slice(p.s, p.i, p.s.Len()), "</") {
 			let end = "</" + close + ">"
 			if close != "" && strings.HasPrefix(strings.Slice(p.s, p.i, p.s.Len()), end) {
@@ -423,7 +423,7 @@ func pelement(p mut tparser) tnode {
 	}
 	if !strings.HasPrefix(rest, ">") {
 		p.ok = false
-		return ttext{s: ""}
+		return ttext{""}
 	}
 	p.i = p.i + 1
 	for v in tvoids() {
@@ -451,7 +451,7 @@ func pelement(p mut tparser) tnode {
 func tparse(s string) option.Option[[]tnode] {
 	let mut p = tparser{s: s, i: 0, ok: true}
 	let out = pkids(&p, "")
-	if p.ok { option.Some[[]tnode]{Value: out} } else { option.None }
+	if p.ok { option.Some[[]tnode]{out} } else { option.None }
 }
 
 // sameAttrs is whether a and b are one attribute list. (a law's helper)

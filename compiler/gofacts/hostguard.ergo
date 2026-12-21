@@ -105,7 +105,7 @@ func GuardEntries(ft FactTable, et EffectTable, toolchain string) []GuardEntry {
 	}
 	for s in AllSyncTargets(et) {
 		let reason = match SyncReason(et, s) {
-		case option.Some{Value: r}:
+		case option.Some{r}:
 			r
 		case option.None:
 			""
@@ -154,13 +154,13 @@ func CheckFreshProbe(firstAfterMutate string, secondResult string, expectedFresh
 // output under two distinct ambient host states and untouched operand bytes.
 func CheckEffectDeterminism(stateA AmbientState, outA string, stateB AmbientState, outB string, argBefore string, argAfter string) option.Option[string] {
 	if argBefore != argAfter {
-		return option.Some{Value: "effect none row mutated its input operand"}
+		return option.Some{"effect none row mutated its input operand"}
 	}
 	if stateA.Cwd == stateB.Cwd && stateA.EnvVal == stateB.EnvVal && stateA.ClockNano == stateB.ClockNano {
-		return option.Some{Value: "two ambient states must differ to prove host independence"}
+		return option.Some{"two ambient states must differ to prove host independence"}
 	}
 	if outA != outB {
-		return option.Some{Value: "effect none output changed across distinct host states"}
+		return option.Some{"effect none output changed across distinct host states"}
 	}
 	option.None
 }
@@ -181,13 +181,13 @@ func CheckHostConfinement(rootDir string, cwd string, targetPath string) bool {
 // states and verifies relative-path confinement inside confinedRoot.
 func CheckHostAdmission(stateA AmbientState, outA string, stateB AmbientState, outB string, relPath string, confinedRoot string) option.Option[string] {
 	if !CheckHostConfinement(confinedRoot, stateA.Cwd, relPath) {
-		return option.Some{Value: "relative path escapes ambient root in state A"}
+		return option.Some{"relative path escapes ambient root in state A"}
 	}
 	if !CheckHostConfinement(confinedRoot, stateB.Cwd, relPath) {
-		return option.Some{Value: "relative path escapes ambient root in state B"}
+		return option.Some{"relative path escapes ambient root in state B"}
 	}
 	if stateA.Cwd != stateB.Cwd && outA == outB && strings.HasPrefix(relPath, "rel:") {
-		return option.Some{Value: "host row ignored distinct working directory"}
+		return option.Some{"host row ignored distinct working directory"}
 	}
 	option.None
 }
@@ -225,13 +225,13 @@ func CheckPureImports(et EffectTable, imports []string, refs []PurityRef) []Pure
 // CheckSyncCallbackTrace checks synchronous callback execution and tunneling invariants.
 func CheckSyncCallbackTrace(inCall uint32, afterReturn uint32, cbFailed bool, surfacedErr bool) option.Option[string] {
 	if afterReturn > uint32(0) {
-		return option.Some{Value: "callback ran after Go function returned"}
+		return option.Some{"callback ran after Go function returned"}
 	}
 	if inCall == uint32(0) && cbFailed {
-		return option.Some{Value: "callback failure without invocation"}
+		return option.Some{"callback failure without invocation"}
 	}
 	if cbFailed && !surfacedErr {
-		return option.Some{Value: "callback failure dropped instead of tunneled"}
+		return option.Some{"callback failure dropped instead of tunneled"}
 	}
 	option.None
 }
@@ -327,7 +327,7 @@ func CheckLedgerFile(ledgerPath string, ft FactTable, et EffectTable, toolchain 
 			match Find(parsed, e.Key) {
 			case option.None:
 				report.Missing = report.Missing + uint32(1)
-			case option.Some{Value: _}:
+			case option.Some{_}:
 				if v.Refuted {
 					report.Refuted = report.Refuted + uint32(1)
 				} else {

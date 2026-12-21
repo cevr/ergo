@@ -36,7 +36,7 @@ func frameOf(t mir.Table, f mir.Func) ([]Home, int) {
 		if v >= f.Params && scalar && writes[v] == 1 && konst[v] >= 0 {
 			homes = homes.Append(Imm{K: f.Code[konst[v]].K, Off: off})
 		} else {
-			homes = homes.Append(Stack{Off: off})
+			homes = homes.Append(Stack{off})
 		}
 	}
 	(homes, roundTo(off, 16))
@@ -161,8 +161,8 @@ func StackUseOf(p mir.Program, f mir.Func) StackUse {
 			let regsArm = archRegs(objfmt.ArchARM64)
 			let cc = mir.CCallOf(ins)
 			let cargs = externCArgsOf(cc, mir.CCallArgLocals(ins), uint32(0))
-			let px = externCPlanOf(objfmt.ArchX86_64, externCCallRegs{regs: regsX86}, cargs, false)
-			let pa = externCPlanOf(objfmt.ArchARM64, externCCallRegs{regs: regsArm}, cargs, false)
+			let px = externCPlanOf(objfmt.ArchX86_64, externCCallRegs{regsX86}, cargs, false)
+			let pa = externCPlanOf(objfmt.ArchARM64, externCCallRegs{regsArm}, cargs, false)
 			let cstack = if px.area > pa.area { px.area } else { pa.area }
 			let mut bytes = cstack + 128
 			if ins.D >= 0 {
@@ -209,7 +209,7 @@ func StackUseOf(p mir.Program, f mir.Func) StackUse {
 func frameStackClass(pick int, s int) mir.CArgClass {
 	let widths = []int{1, 2, 4, 8}
 	if pick == 1 {
-		return mir.CFloat{Width: if s%2 == 0 { 4 } else { 8 }}
+		return mir.CFloat{if s%2 == 0 { 4 } else { 8 }}
 	}
 	if pick == 2 {
 		return mir.CPtrLen
@@ -241,7 +241,7 @@ func frameStackRes(kind int, s int) mir.CArgClass {
 		return mir.CWord{Width: widths[s%4], Signed: s%3 != 0}
 	}
 	if kind == 2 {
-		return mir.CFloat{Width: if s%2 == 0 { 4 } else { 8 }}
+		return mir.CFloat{if s%2 == 0 { 4 } else { 8 }}
 	}
 	mir.CNone
 }
@@ -283,8 +283,8 @@ law StackUseOfOCCallCountsItsLoweredCStack(seed int) {
 		let u = StackUseOf(p, f)
 		let cc = mir.CCallOf(ins)
 		let cargs = externCArgsOf(cc, xs, uint32(0))
-		let px = externCPlanOf(objfmt.ArchX86_64, externCCallRegs{regs: regsX86}, cargs, false)
-		let pa = externCPlanOf(objfmt.ArchARM64, externCCallRegs{regs: regsArm}, cargs, false)
+		let px = externCPlanOf(objfmt.ArchX86_64, externCCallRegs{regsX86}, cargs, false)
+		let pa = externCPlanOf(objfmt.ArchARM64, externCCallRegs{regsArm}, cargs, false)
 		let want = if px.area > pa.area { px.area } else { pa.area }
 		ok = ok && px.bad == "" && pa.bad == "" && u.Area >= want
 	}

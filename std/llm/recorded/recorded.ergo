@@ -152,31 +152,31 @@ func recordStream[E](m Record, r llm.Request, ask func(onDelta func(d llm.Delta)
 		try put(d)
 	}) catch {
 	case llm.RateLimited as x:
-		failed = option.Some[llm.Failure]{Value: x}
+		failed = option.Some[llm.Failure]{x}
 		llm.Turn{Text: "", Calls: []llm.Call{}, Stop: llm.Ended, Usage: llm.Usage{Input: 0, Output: 0, CacheRead: 0, CacheWrite: 0}}
 	case llm.Overloaded as x:
-		failed = option.Some[llm.Failure]{Value: x}
+		failed = option.Some[llm.Failure]{x}
 		llm.Turn{Text: "", Calls: []llm.Call{}, Stop: llm.Ended, Usage: llm.Usage{Input: 0, Output: 0, CacheRead: 0, CacheWrite: 0}}
 	case llm.Unauthorized as x:
-		failed = option.Some[llm.Failure]{Value: x}
+		failed = option.Some[llm.Failure]{x}
 		llm.Turn{Text: "", Calls: []llm.Call{}, Stop: llm.Ended, Usage: llm.Usage{Input: 0, Output: 0, CacheRead: 0, CacheWrite: 0}}
 	case llm.Refused as x:
-		failed = option.Some[llm.Failure]{Value: x}
+		failed = option.Some[llm.Failure]{x}
 		llm.Turn{Text: "", Calls: []llm.Call{}, Stop: llm.Ended, Usage: llm.Usage{Input: 0, Output: 0, CacheRead: 0, CacheWrite: 0}}
 	case llm.Truncated as x:
-		failed = option.Some[llm.Failure]{Value: x}
+		failed = option.Some[llm.Failure]{x}
 		llm.Turn{Text: "", Calls: []llm.Call{}, Stop: llm.Ended, Usage: llm.Usage{Input: 0, Output: 0, CacheRead: 0, CacheWrite: 0}}
 	case llm.Transport as x:
-		failed = option.Some[llm.Failure]{Value: x}
+		failed = option.Some[llm.Failure]{x}
 		llm.Turn{Text: "", Calls: []llm.Call{}, Stop: llm.Ended, Usage: llm.Usage{Input: 0, Output: 0, CacheRead: 0, CacheWrite: 0}}
 	case llm.InvalidRequest as x:
-		failed = option.Some[llm.Failure]{Value: x}
+		failed = option.Some[llm.Failure]{x}
 		llm.Turn{Text: "", Calls: []llm.Call{}, Stop: llm.Ended, Usage: llm.Usage{Input: 0, Output: 0, CacheRead: 0, CacheWrite: 0}}
 	case llm.InvalidResponse as x:
-		failed = option.Some[llm.Failure]{Value: x}
+		failed = option.Some[llm.Failure]{x}
 		llm.Turn{Text: "", Calls: []llm.Call{}, Stop: llm.Ended, Usage: llm.Usage{Input: 0, Output: 0, CacheRead: 0, CacheWrite: 0}}
 	case llm.UnsupportedSchema as x:
-		failed = option.Some[llm.Failure]{Value: x}
+		failed = option.Some[llm.Failure]{x}
 		llm.Turn{Text: "", Calls: []llm.Call{}, Stop: llm.Ended, Usage: llm.Usage{Input: 0, Output: 0, CacheRead: 0, CacheWrite: 0}}
 	case e:
 		return e
@@ -184,11 +184,11 @@ func recordStream[E](m Record, r llm.Request, ask func(onDelta func(d llm.Delta)
 	match failed {
 	case option.Some[llm.Failure] as f:
 		let failure = f.Value
-		keep(m, Exchange{Digest: Digest(r), Deltas: ds, End: Failed{Failure: failure}})
+		keep(m, Exchange{Digest: Digest(r), Deltas: ds, End: Failed{failure}})
 		return try llm.Raise(failure)
 	case option.None:
 	}
-	keep(m, Exchange{Digest: Digest(r), Deltas: ds, End: Answered{Turn: t}})
+	keep(m, Exchange{Digest: Digest(r), Deltas: ds, End: Answered{t}})
 	t
 }
 
@@ -224,7 +224,7 @@ func next(p Replay, digest string) option.Option[Exchange] {
 	for x in p.Exchanges {
 		if x.Digest == digest {
 			if seen == k {
-				return option.Some[Exchange]{Value: x}
+				return option.Some[Exchange]{x}
 			}
 			seen = seen + 1
 		}
@@ -248,7 +248,7 @@ func replayStream[E](p Replay, r llm.Request, put func(d llm.Delta) fails E) llm
 	let digest = Digest(r)
 	match next(p, digest) {
 	case option.None:
-		llm.InvalidRequest{Reason: Diverged(digest)}
+		llm.InvalidRequest{Diverged(digest)}
 	case option.Some[Exchange] as x:
 		for d in x.Value.Deltas {
 			try put(d)
@@ -269,23 +269,23 @@ func asked(m llm.Model, r llm.Request, stream bool) seen {
 		let g = m.Generate(r) catch {
 		case f:
 			let failure llm.Failure = f
-			return seen{Deltas: []llm.Delta{}, End: Failed{Failure: failure}}
+			return seen{Deltas: []llm.Delta{}, End: Failed{failure}}
 		}
-		return seen{Deltas: []llm.Delta{}, End: Answered{Turn: g}}
+		return seen{Deltas: []llm.Delta{}, End: Answered{g}}
 	}
 	let mut ds = []llm.Delta{}
 	let t = m.StreamEach(r, func(d llm.Delta) { ds = ds.Append(d) }) catch {
 	case f:
 		let failure llm.Failure = f
-		return seen{Deltas: ds, End: Failed{Failure: failure}}
+		return seen{Deltas: ds, End: Failed{failure}}
 	}
-	seen{Deltas: ds, End: Answered{Turn: t}}
+	seen{Deltas: ds, End: Answered{t}}
 }
 
 // request is the request a law's pick names: one of three.
 func request(pick int) llm.Request {
 	let text = "q\((pick%3 + 3) % 3)"
-	llm.Request{System: "", Messages: []llm.Message{llm.User{Text: text}}, Tools: []llm.ToolSpec{}, Choice: llm.Auto, Format: llm.Prose, MaxTokens: 0}
+	llm.Request{System: "", Messages: []llm.Message{llm.User{text}}, Tools: []llm.ToolSpec{}, Choice: llm.Auto, Format: llm.Prose, MaxTokens: 0}
 }
 
 // four is the first four of picks: three requests asked four times hold
@@ -332,7 +332,7 @@ law ReplayIsTheRecording(replies []memory.Reply, drawn []int, recordBy []bool, r
 law RecordedStreamsKeepDeltas(texts []string, byGenerate bool) {
 	let mut ds = []llm.Delta{}
 	for t in texts {
-		ds = ds.Append(llm.Text{Text: t})
+		ds = ds.Append(llm.Text{t})
 	}
 	let reply = memory.Says{Deltas: ds, Stop: llm.Ended, Usage: llm.Usage{Input: 0, Output: 0, CacheRead: 0, CacheWrite: 0}}
 	let rec = NewRecord(memory.NewSequence([]memory.Reply{reply}))
@@ -358,7 +358,7 @@ func shown(s seen, stream bool) seen { if stream { s } else { seen{Deltas: []llm
 // line each: a drawn exchange, then a small one, so the file has two
 // lines (more drawn ones stay within no check-time budget).
 law FileIsTheRecording(x Exchange) {
-	let y = Exchange{Digest: "d", Deltas: []llm.Delta{}, End: Failed{Failure: llm.Overloaded}}
+	let y = Exchange{Digest: "d", Deltas: []llm.Delta{}, End: Failed{llm.Overloaded}}
 	let back = Read(Write([]Exchange{x, y})) catch {
 	case _:
 		return false
@@ -402,7 +402,7 @@ law UnknownRequestDiverges(replies []memory.Reply, drawn []int) {
 	for k, r in asks {
 		let s = asked(replay, r, true)
 		let last = k == asks.Len()-1 && picks.Len() > 0
-		let diverges = s.End == Failed{Failure: llm.InvalidRequest{Reason: Diverged(Digest(r))}}
+		let diverges = s.End == Failed{llm.InvalidRequest{Diverged(Digest(r))}}
 		if (k == 0 || last) != diverges {
 			return false
 		}
@@ -415,7 +415,7 @@ law UnknownRequestDiverges(replies []memory.Reply, drawn []int) {
 // reply says it: then it is the model's text, as with bare).
 law RecordingHoldsNoKey(key string, replies []memory.Reply) {
 	let secret = "sk-ant-" + key
-	let r = llm.Request{System: secret, Messages: []llm.Message{llm.User{Text: secret}}, Tools: []llm.ToolSpec{}, Choice: llm.Auto, Format: llm.Prose, MaxTokens: 0}
+	let r = llm.Request{System: secret, Messages: []llm.Message{llm.User{secret}}, Tools: []llm.ToolSpec{}, Choice: llm.Auto, Format: llm.Prose, MaxTokens: 0}
 	let rec = NewRecord(memory.NewSequence(replies))
 	let _ = asked(rec, r, true)
 	let bare = NewRecord(memory.NewSequence(replies))

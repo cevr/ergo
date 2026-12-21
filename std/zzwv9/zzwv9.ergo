@@ -1,0 +1,180 @@
+import core
+import option
+import sync
+
+type R { n sync.Ref[int] } implements core.Closer
+
+func Close(p R) { p.n.Set(p.n.Get() + 1) }
+
+func lendR(r R) {}
+
+func paramReturns(cur own option.Option[R]) option.Option[R] {
+	match cur {
+	case option.Some[R]{h}:
+		option.Some[R]{h}
+	case option.None:
+		option.None
+	}
+}
+
+func paramCloses(cur own option.Option[R]) {
+	match cur {
+	case option.Some[R]{h}:
+		h.Close()
+	case option.None:
+	}
+}
+
+func paramDrops(cur own option.Option[R]) {
+	match cur {
+	case option.Some[R]{h}:
+		lendR(h)
+	case option.None:
+	}
+}
+
+func letReturns(n sync.Ref[int]) option.Option[R] {
+	let cur option.Option[R] = option.Some[R]{R{n}}
+	match cur {
+	case option.Some[R]{h}:
+		option.Some[R]{h}
+	case option.None:
+		option.None
+	}
+}
+
+func letCloses(n sync.Ref[int]) {
+	let cur option.Option[R] = option.Some[R]{R{n}}
+	match cur {
+	case option.Some[R]{h}:
+		h.Close()
+	case option.None:
+	}
+}
+
+func letDrops(n sync.Ref[int]) {
+	let cur option.Option[R] = option.Some[R]{R{n}}
+	match cur {
+	case option.Some[R]{h}:
+		lendR(h)
+	case option.None:
+	}
+}
+
+test ParamReturnedZero {
+	let n = sync.NewRef[int](0)
+	let back = paramReturns(option.Some[R]{R{n}})
+	let c = n.Get()
+	lendR2(back)
+	assert c == 0
+}
+
+test ParamClosedOne {
+	let n = sync.NewRef[int](0)
+	paramCloses(option.Some[R]{R{n}})
+	assert n.Get() == 1
+}
+
+test ParamDroppedOne {
+	let n = sync.NewRef[int](0)
+	paramDrops(option.Some[R]{R{n}})
+	assert n.Get() == 1
+}
+
+test LetReturnedZero {
+	let n = sync.NewRef[int](0)
+	let back = letReturns(n)
+	let c = n.Get()
+	lendR2(back)
+	assert c == 0
+}
+
+test LetClosedOne {
+	let n = sync.NewRef[int](0)
+	letCloses(n)
+	assert n.Get() == 1
+}
+
+test LetDroppedOne {
+	let n = sync.NewRef[int](0)
+	letDrops(n)
+	assert n.Get() == 1
+}
+
+func lendR2(o option.Option[R]) {}
+
+func keepEmpty(c own R) {}
+
+func keepBusy(c own R, m sync.Ref[int]) { m.Set(m.Get() + 0) }
+
+test KeepEmptyClosesOne {
+	let n = sync.NewRef[int](0)
+	keepEmpty(R{n: n})
+	assert n.Get() == 1
+}
+
+test KeepBusyClosesOne {
+	let n = sync.NewRef[int](0)
+	let m = sync.NewRef[int](0)
+	keepBusy(R{n: n}, m)
+	assert n.Get() == 1
+}
+
+type Pair { a R, b R }
+
+func two(n sync.Ref[int]) (R, R) { (R{n: n}, R{n: n}) }
+
+func mkPair(n sync.Ref[int]) Pair { Pair{a: R{n: n}, b: R{n: n}} }
+
+func patCall(n sync.Ref[int]) {
+	let (a, b) = two(n)
+	lendR(a)
+	lendR(b)
+}
+
+func patMatch(n sync.Ref[int]) {
+	let p = mkPair(n)
+	let (x, y) = match p {
+	case Pair{a: g, b: h}:
+		(g, h)
+	}
+	lendR(x)
+	lendR(y)
+}
+
+func patLocal(n sync.Ref[int]) {
+	let t = two(n)
+	let (a, b) = t
+	lendR(a)
+	lendR(b)
+}
+
+func patRecord(n sync.Ref[int]) {
+	let Pair{a: x, b: y} = mkPair(n)
+	lendR(x)
+	lendR(y)
+}
+
+test PatternLetCallClosesTwo {
+	let n = sync.NewRef[int](0)
+	patCall(n)
+	assert n.Get() == 2
+}
+
+test PatternLetMatchClosesTwo {
+	let n = sync.NewRef[int](0)
+	patMatch(n)
+	assert n.Get() == 2
+}
+
+test PatternLetLocalClosesTwo {
+	let n = sync.NewRef[int](0)
+	patLocal(n)
+	assert n.Get() == 2
+}
+
+test PatternLetRecordClosesTwo {
+	let n = sync.NewRef[int](0)
+	patRecord(n)
+	assert n.Get() == 2
+}

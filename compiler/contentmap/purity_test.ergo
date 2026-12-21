@@ -113,7 +113,7 @@ type purityStd {
 						continue
 					}
 					match purityRowOf(g, rows, p, fd) {
-					case option.Some{Value: body}:
+					case option.Some{body}:
 						let got = purityVerdict(g, rows, uint32(pi), uint32(i))
 						assert name+" "+got == name+" "+purityVerdict(g, rows, body.Pkg, body.Row)
 						if got == "" {
@@ -166,7 +166,7 @@ func purityRowMapperText(fn string) string {
 // holds no such function.
 func purityRowOf(g PackageGraph, rows Map[string, load.ExternBody], p syntax.Parsed, fd syntax.FuncDecl) option.Option[purityRowTarget] {
 	match dense.Unpack(fd.Extern) {
-	case option.Some{Value: ex}:
+	case option.Some{ex}:
 		let spec = syntax.ExternSpecOf(p.Tree, ex)
 		if spec.C {
 			return option.None
@@ -174,7 +174,7 @@ func purityRowOf(g PackageGraph, rows Map[string, load.ExternBody], p syntax.Par
 		match rows.Get(syntax.SourceOf(p)[syntax.NodePos(p, spec.Target):syntax.NodeEnd(p, spec.Target)]) {
 		case option.Some as r:
 			match LookupPkgIndex(g, r.Value.Package) {
-			case option.Some{Value: idx}:
+			case option.Some{idx}:
 				for dr in findNamedTopDecls(g.Pkgs[int(idx)], r.Value.Function, topDeclFunc) {
 					return option.Some{purityRowTarget{Pkg: idx, Row: dr, Name: r.Value.Package + "." + r.Value.Function}}
 				}
@@ -280,5 +280,5 @@ func purityDirs(s purityStdOnDisk, dir string, prefix string, out mut []string) 
 
 // onPurityStdOnDisk runs purityStd's law on the real std, read only.
 let onPurityStdOnDisk = context needs os.TestAmbient {
-	purityStd: purityStdOnDisk{std: fs.NewTestStd()},
+	purityStd: purityStdOnDisk{fs.NewTestStd()},
 }

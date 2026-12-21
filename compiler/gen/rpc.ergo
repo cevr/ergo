@@ -24,7 +24,7 @@ func newWalkerPlan() walkerPlan {
 func rpcExpr(tp TypePool, ft FieldTable, pkgPath string, tid uint32, impPaths mut []string, impNames mut []string) string fails GenError {
 	let k = tp.Kind[tid]
 	if k == TypeInvalid {
-		return GenError{Reason: "the type " + tp.PrintText[tid] + " has no wire form an RPC contract can carry"}
+		return GenError{"the type " + tp.PrintText[tid] + " has no wire form an RPC contract can carry"}
 	}
 	TupleExpr(tp, ft, pkgPath, tid, impPaths, impNames)
 }
@@ -289,11 +289,11 @@ func rpcCheckNames(st SpecTable, ot OpTable, ft FieldTable, tp TypePool, sid uin
 		for pi in pSt..pEn {
 			let pn = ft.Name[pi]
 			if isRPCReservedParam(pn) {
-				return GenError{Reason: opName + "." + on + ": the parameter name " + pn + " is one the generated code uses; rename it"}
+				return GenError{opName + "." + on + ": the parameter name " + pn + " is one the generated code uses; rename it"}
 			}
 			for impN in impNames {
 				if pn == impN {
-					return GenError{Reason: opName + "." + on + ": the parameter name " + pn + " is the package " + impN + " the generated code imports; rename it"}
+					return GenError{opName + "." + on + ": the parameter name " + pn + " is the package " + impN + " the generated code imports; rename it"}
 				}
 			}
 		}
@@ -303,7 +303,7 @@ func rpcCheckNames(st SpecTable, ot OpTable, ft FieldTable, tp TypePool, sid uin
 		for fi in fSt..fEn {
 			for tg in FailTags(tp, ot.FailTypeIDs[fi]) {
 				if slices.Contains(tags, tg) {
-					return GenError{Reason: opName + "." + on + ": two failures have the tag " + tg + " on the wire"}
+					return GenError{opName + "." + on + ": two failures have the tag " + tg + " on the wire"}
 				}
 				tags = tags.Append(tg)
 			}
@@ -326,7 +326,7 @@ func rpcFailureVariant(st SpecTable, tp TypePool, sid uint32, ftid uint32) strin
 // GenerateRPC emits <pkg>rpc/{wire,server,client}.ergo over the hub at apiPath.
 func GenerateRPC(st SpecTable, ot OpTable, ft FieldTable, tp TypePool, sid uint32, apiPath string, sc mut GenScratch) GeneratedPkg fails GenError {
 	if apiPath == "" {
-		return GenError{Reason: "the rpc package is written over the hub; run ergo gen api first"}
+		return GenError{"the rpc package is written over the hub; run ergo gen api first"}
 	}
 	ResetScratch(sc)
 	let opName = st.OpName[sid]

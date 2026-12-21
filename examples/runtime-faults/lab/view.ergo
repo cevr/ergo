@@ -43,7 +43,7 @@ func spend() fails Spent { return Spent }
 // surface. The session judges each pass against Budget and sends each
 // warning back as a Recorded signal.
 func Screen(f mut ui.Frame[Signal], s Lab) {
-	ui.OnSlow(f, Budget(), func(x ui.Slow) Signal { Recorded{Slow: x} })
+	ui.OnSlow(f, Budget(), func(x ui.Slow) Signal { Recorded{x} })
 	ui.Text(f, "Slow Warnings Lab")
 	ui.Text(f, "Each workload makes one part of a pass do more counted work than its budget allows.")
 	for p in []Phase{UpdatePhase, ViewPhase, PatchPhase, DependencyPhase} {
@@ -62,7 +62,7 @@ func Screen(f mut ui.Frame[Signal], s Lab) {
 func card(f mut ui.Frame[Signal], p Phase) {
 	ui.Text(f, "Slow \(Label(p))")
 	ui.Text(f, "Budget: \(Bound(p)) \(Unit(p))")
-	ui.Pressable(f, Button(p), Run{Phase: p}) {
+	ui.Pressable(f, Button(p), Run{p}) {
 		ui.Text(f, Button(p))
 	}
 }

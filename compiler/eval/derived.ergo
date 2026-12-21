@@ -55,7 +55,7 @@ func derivedPlanOf(prog Program, pkg uint32, base string) (bool, string, string)
 				continue
 			}
 			let d = match dense.Unpack(td.Derive) {
-			case option.Some{Value: v}:
+			case option.Some{v}:
 				v
 			case option.None:
 				return (false, "", "")
@@ -147,7 +147,7 @@ func derivedConvert(prog mut Program, ctx mut CompileUnitCtx, fb mut FnBuilder, 
 	CompileExprNode(prog, ctx, fb, syntax.Item(tr, ce.Args, 0), TypeVoid, false)
 	EmitOp(prog, OpIntoCell, uint8(0), uint32(0), uint32(0), uint32(0), fb.File, id)
 	let nf = match newFn {
-	case option.Some{Value: v}:
+	case option.Some{v}:
 		v
 	case option.None:
 		uint32(0)
@@ -199,7 +199,7 @@ func derivedOps(prog mut Program, ctx mut CompileUnitCtx, fb mut FnBuilder, sNod
 				sname = ifc.Decls[int(origin.Decl)].Name
 			}
 			spkg = match ctx.PkgMap.Get(ifc.Path) {
-			case option.Some{Value: pi}:
+			case option.Some{pi}:
 				pi
 			case option.None:
 				return (false, []derivedOp{})
@@ -240,7 +240,7 @@ func derivedOpsIn(prog mut Program, tctx mut TypeImportCtx, files []syntax.Parse
 				return (false, []derivedOp{})
 			}
 			let sp = match dense.Unpack(td.Spec) {
-			case option.Some{Value: v}:
+			case option.Some{v}:
 				v
 			case option.None:
 				return (false, []derivedOp{})
@@ -262,7 +262,7 @@ func derivedOpsIn(prog mut Program, tctx mut TypeImportCtx, files []syntax.Parse
 				}
 				let fd = syntax.FieldOf(p.Tree, m)
 				let ft = match dense.Unpack(fd.Type) {
-				case option.Some{Value: v}:
+				case option.Some{v}:
 					v
 				case option.None:
 					return (false, []derivedOp{})
@@ -326,7 +326,7 @@ func derivedFaultsOf(tp TypePool, fieldT uint32) []uint32 {
 // derivedSigOf is G of the field type F[A, G], or TypeVoid.
 func derivedSigOf(tp TypePool, fieldT uint32) uint32 {
 	match tp.InstArgs.Get(fieldT) {
-	case option.Some{Value: a}:
+	case option.Some{a}:
 		if a.Len() == 2 && int(a[1]) < tp.Kind.Len() && tp.Kind[int(a[1])] == KindFunc {
 			return a[1]
 		}
@@ -365,7 +365,7 @@ func derivedOpCall(prog mut Program, vm mut VM, recv Val, name string, args []Va
 	let g = derivedSigOf(prog.Types, fieldT)
 	let fpkg = prog.Types.Pkg[int(fieldT)]
 	let wrapFn = match prog.FnByKey.Get("\(fpkg):Wrap") {
-	case option.Some{Value: v}:
+	case option.Some{v}:
 		v
 	case option.None:
 		setVMFault(vm, CtlDefect, ownGapValuePrefix+"derived provider "+prog.Types.Name[int(t)], file, node)
@@ -374,7 +374,7 @@ func derivedOpCall(prog mut Program, vm mut VM, recv Val, name string, args []Va
 	let result = prog.Types.Elem[int(g)]
 	let void = result == TypeVoid
 	let ia = match prog.Types.InstArgs.Get(fieldT) {
-	case option.Some{Value: a}:
+	case option.Some{a}:
 		a
 	case option.None:
 		[]uint32{}
@@ -480,14 +480,14 @@ func derivedNativeCall(prog mut Program, vm mut VM, cl ClosureObj, args []Val, f
 func derivedDraw(prog mut Program, vm mut VM, fieldVal Val, fieldT uint32, n uint64, file uint32, node uint32) (uint64, bool) {
 	let fpkg = prog.Types.Pkg[int(fieldT)]
 	let drawFn = match prog.FnByKey.Get("\(fpkg):Draw") {
-	case option.Some{Value: v}:
+	case option.Some{v}:
 		v
 	case option.None:
 		setVMFault(vm, CtlDefect, ownGapValuePrefix+"derived provider Draw of "+prog.Types.Name[int(fieldT)], file, node)
 		return (uint64(0), false)
 	}
 	let ia = match prog.Types.InstArgs.Get(fieldT) {
-	case option.Some{Value: a}:
+	case option.Some{a}:
 		a
 	case option.None:
 		[]uint32{}

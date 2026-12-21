@@ -81,7 +81,7 @@ type Response { Status int, Headers []Header, Body string }
 func HeaderOf(headers []Header, name string) option.Option[string] {
 	for h in headers {
 		if strings.EqualFold(h.Name, name) {
-			return option.Some[string]{Value: h.Value}
+			return option.Some[string]{h.Value}
 		}
 	}
 	option.None

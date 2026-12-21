@@ -21,13 +21,13 @@ import github.com/cevr/ergo/modules/git/wref
 
 func requireWorkTree(r Repository, op string) string fails BareRepository {
 	if r.Layout.IsBare {
-		return BareRepository{Op: op}
+		return BareRepository{op}
 	}
 	match r.Layout.WorkTree {
 	case option.Some[string] as wt:
 		wt.Value
 	case option.None:
-		return BareRepository{Op: op}
+		return BareRepository{op}
 	}
 }
 
@@ -35,9 +35,9 @@ func openDiskODB(r Repository) pack.DiskODB fails ObjectError | IOFailed {
 	let odb = with context { fs.Files: r.Host } {
 		pack.FromLayout(r.Layout) catch {
 		case pack.Corrupt as e:
-			return ObjectError{Detail: e.Why}
+			return ObjectError{e.Why}
 		case pack.MismatchedPair as e:
-			return ObjectError{Detail: "mismatched pack pair: " + e.PackPath}
+			return ObjectError{"mismatched pack pair: " + e.PackPath}
 		case pack.IOFailed as e:
 			return IOFailed{Op: e.Op, Detail: e.Detail}
 		}
@@ -59,7 +59,7 @@ func readHeadState(r Repository) (option.Option[string], option.Option[oid.OID])
 		}
 		match headRefOpt.Target {
 		case refs.Symbolic as s:
-			symTarget = option.Some[string]{Value: s.Target}
+			symTarget = option.Some[string]{s.Target}
 		case refs.Direct:
 		}
 		let resolvedOpt = with context { fs.Files: r.Host } {
@@ -67,7 +67,7 @@ func readHeadState(r Repository) (option.Option[string], option.Option[oid.OID])
 			case refs.NotFound, refs.InvalidRefName, refs.CyclicSymref, refs.CorruptRef, refs.PathEscape, refs.IOFailed:
 				return (symTarget, option.None)
 			}
-			option.Some[oid.OID]{Value: res.OID}
+			option.Some[oid.OID]{res.OID}
 		}
 		(symTarget, resolvedOpt)
 	case RefReftable:
@@ -80,7 +80,7 @@ func readHeadState(r Repository) (option.Option[string], option.Option[oid.OID])
 		case option.Some[reftable.RefRecord] as rec:
 			match rec.Value.Value {
 			case reftable.RefSymref as s:
-				symTarget = option.Some[string]{Value: s.Target}
+				symTarget = option.Some[string]{s.Target}
 			case reftable.RefDelete, reftable.RefDirect, reftable.RefPeeled:
 			}
 		case option.None:
@@ -89,7 +89,7 @@ func readHeadState(r Repository) (option.Option[string], option.Option[oid.OID])
 		case reftable.RefNotFound, reftable.CyclicSymref:
 			return (symTarget, option.None)
 		}
-		(symTarget, option.Some[oid.OID]{Value: res.OID})
+		(symTarget, option.Some[oid.OID]{res.OID})
 	}
 }
 
@@ -100,7 +100,7 @@ func loadIndexEntries(r Repository) []index.Entry fails IndexError {
 		case fs.NotFound:
 			return []index.Entry{}
 		case fs.Denied, fs.Failed:
-			return IndexError{Detail: "failed to stat index"}
+			return IndexError{"failed to stat index"}
 		}
 		true
 	}
@@ -110,7 +110,7 @@ func loadIndexEntries(r Repository) []index.Entry fails IndexError {
 	let idx = with context { fs.Files: r.Host } {
 		index.Open(r.Format, idxPath) catch {
 		case index.BadMagic, index.UnsupportedVersion, index.Truncated, index.ChecksumMismatch, index.CorruptEntry, index.BadPathCompression, index.UnsupportedMandatoryExtension, index.DuplicateStage, index.UnsortedEntries, index.IOFailed:
-			return IndexError{Detail: "failed to read git index"}
+			return IndexError{"failed to read git index"}
 		}
 	}
 	idx.Entries()
@@ -124,7 +124,7 @@ func commitTreeOf(r Repository, commitOID oid.OID) oid.OID fails ObjectError | I
 	case revisions.NotACommit as e:
 		return InvalidRevision{Expr: oid.Hex(commitOID), Detail: "not a commit: " + e.GotKind}
 	case revisions.StoreError as e:
-		return ObjectError{Detail: e.Detail}
+		return ObjectError{e.Detail}
 	}
 	node.Tree
 }
@@ -153,7 +153,7 @@ func updateRefDirect(r Repository, refName string, newOID oid.OID, expected opti
 		let st = refs.FromLayout(r.Layout)
 		let disk = try openDiskODB(r)
 		let logSpec = option.Some[wref.ReflogSpec]{
-			Value: wref.ReflogSpec{
+			wref.ReflogSpec{
 				Ident: wref.ReflogIdentity{
 					Name:   if author.Name == "" { "Unknown" } else { author.Name },
 					Email:  if author.Email == "" { "unknown@example.com" } else { author.Email },
@@ -166,19 +166,19 @@ func updateRefDirect(r Repository, refName string, newOID oid.OID, expected opti
 		with context { pack.ObjectStore: disk, fs.Files: r.Host, fs.Writes: r.Host } {
 			wref.UpdateRef(st, refName, newOID, expected, logSpec, mode) catch {
 			case wref.InvalidRefName as e:
-				return RefError{Detail: "invalid ref name: " + e.Name}
+				return RefError{"invalid ref name: " + e.Name}
 			case wref.PathEscape as e:
-				return RefError{Detail: "ref path escape: " + e.Name}
+				return RefError{"ref path escape: " + e.Name}
 			case wref.StaleExpected as e:
-				return RefError{Detail: "stale expected OID for " + e.Ref}
+				return RefError{"stale expected OID for " + e.Ref}
 			case wref.ObjectMissing:
-				return ObjectError{Detail: "missing target object for " + refName}
+				return ObjectError{"missing target object for " + refName}
 			case wref.DirectoryFileConflict as e:
-				return RefError{Detail: "D/F conflict: " + e.Conflicting}
+				return RefError{"D/F conflict: " + e.Conflicting}
 			case wref.LockHeld as e:
-				return RefError{Detail: "lock held: " + e.Path}
+				return RefError{"lock held: " + e.Path}
 			case wref.LockFailed as e:
-				return RefError{Detail: e.Detail}
+				return RefError{e.Detail}
 			case wref.IOFailed as e:
 				return IOFailed{Op: e.Op, Detail: e.Detail}
 			}
@@ -192,7 +192,7 @@ func updateRefDirect(r Repository, refName string, newOID oid.OID, expected opti
 		}
 		let cleanMsg = strings.TrimRight(message, "\r\n") + "\n"
 		let _ = reftable.AppendTable(r.Layout.GitDir, r.Format, []reftable.RefRecord{
-			reftable.RefRecord{Name: refName, UpdateIndex: uint64(0), Value: reftable.RefDirect{OID: newOID}},
+			reftable.RefRecord{Name: refName, UpdateIndex: uint64(0), Value: reftable.RefDirect{newOID}},
 		}, []reftable.LogRecord{
 			reftable.LogRecord{
 				RefName:     refName,
@@ -209,7 +209,7 @@ func updateRefDirect(r Repository, refName string, newOID oid.OID, expected opti
 			},
 		}, mode, r.Host) catch {
 		case reftable.BadMagic, reftable.UnsupportedVersion, reftable.HashFormatMismatch, reftable.TruncatedTable, reftable.HeaderFooterMismatch, reftable.CorruptChecksum, reftable.CorruptBlock, reftable.CorruptRecord, reftable.ZlibFailed, reftable.InvalidUpdateIndex, reftable.LockFailed:
-			return RefError{Detail: "failed to append reftable update for " + refName}
+			return RefError{"failed to append reftable update for " + refName}
 		case reftable.IOFailed as e:
 			return IOFailed{Op: e.Op, Detail: e.Detail}
 		}
@@ -227,9 +227,9 @@ func ResolveRev(r Repository, expr string) oid.OID fails InvalidRevision | RefEr
 		let odb = with context { fs.Files: r.Host } {
 			pack.FromLayout(r.Layout) catch {
 			case pack.Corrupt as e:
-				return ObjectError{Detail: e.Why}
+				return ObjectError{e.Why}
 			case pack.MismatchedPair as e:
-				return ObjectError{Detail: "mismatched pack pair: " + e.PackPath}
+				return ObjectError{"mismatched pack pair: " + e.PackPath}
 			case pack.IOFailed as e:
 				return IOFailed{Op: e.Op, Detail: e.Detail}
 			}
@@ -252,13 +252,13 @@ func ResolveRev(r Repository, expr string) oid.OID fails InvalidRevision | RefEr
 			case revisions.DepthExceeded:
 				return InvalidRevision{Expr: expr, Detail: "revision depth exceeded"}
 			case revisions.StoreError as e:
-				return ObjectError{Detail: e.Detail}
+				return ObjectError{e.Detail}
 			}
 		}
 	case RefReftable:
 		let tables = reftable.ReadStack(r.Layout.GitDir, r.Host) catch {
 		case reftable.BadMagic, reftable.UnsupportedVersion, reftable.HashFormatMismatch, reftable.TruncatedTable, reftable.HeaderFooterMismatch, reftable.CorruptChecksum, reftable.CorruptBlock, reftable.CorruptRecord, reftable.ZlibFailed, reftable.InvalidUpdateIndex:
-			return RefError{Detail: "corrupt reftable stack"}
+			return RefError{"corrupt reftable stack"}
 		case reftable.IOFailed as e:
 			return IOFailed{Op: e.Op, Detail: e.Detail}
 		}
@@ -274,7 +274,7 @@ func ResolveRev(r Repository, expr string) oid.OID fails InvalidRevision | RefEr
 			case reftable.RefNotFound:
 				reftable.ResolvedRef{Name: "", Chain: []string{}, OID: oid.Zero(r.Format), Peeled: option.None}
 			case reftable.CyclicSymref as e:
-				return RefError{Detail: "cyclic symref: " + e.Ref}
+				return RefError{"cyclic symref: " + e.Ref}
 			}
 			if resOpt.Name != "" {
 				return resOpt.OID
@@ -297,9 +297,9 @@ func Status(r Repository, opts status.StatusOptions) []status.Entry fails BareRe
 	let _ = try requireWorkTree(r, "status")
 	status.Status(r.Layout, opts, r.Host) catch {
 	case status.BareRepository:
-		return BareRepository{Op: "status"}
+		return BareRepository{"status"}
 	case status.StatusError as e:
-		return IndexError{Detail: e.Detail}
+		return IndexError{e.Detail}
 	}
 }
 
@@ -320,7 +320,7 @@ func Add(r Repository, paths []string, mode locks.Durability) []index.Entry fail
 		let info = with context { fs.Files: r.Host } {
 			fs.Files.Lstat(full) catch {
 			case fs.NotFound:
-				return MissingPath{Path: rel}
+				return MissingPath{rel}
 			case fs.Denied as e:
 				return IOFailed{Op: "lstat", Detail: e.Path}
 			case fs.Failed as e:
@@ -333,7 +333,7 @@ func Add(r Repository, paths []string, mode locks.Durability) []index.Entry fail
 		let rawText = with context { fs.Files: r.Host } {
 			fs.Files.ReadFile(full) catch {
 			case fs.NotFound:
-				return MissingPath{Path: rel}
+				return MissingPath{rel}
 			case fs.Denied as e:
 				return IOFailed{Op: "read-file", Detail: e.Path}
 			case fs.Failed as e:
@@ -344,7 +344,7 @@ func Add(r Repository, paths []string, mode locks.Durability) []index.Entry fail
 		let blobOID = with context { fs.Files: r.Host, fs.Writes: r.Host } {
 			loose.InstallObject(looseStore, oid.Blob, rawBytes) catch {
 			case loose.Collision as e:
-				return ObjectError{Detail: "sha1 collision: " + e.Digest}
+				return ObjectError{"sha1 collision: " + e.Digest}
 			case loose.IOFailed as e:
 				return IOFailed{Op: e.Op, Detail: e.Detail}
 			}
@@ -387,15 +387,15 @@ func Add(r Repository, paths []string, mode locks.Durability) []index.Entry fail
 	case windex.InvalidPath as e:
 		return InvalidPath{Path: e.Path, Reason: e.Reason}
 	case windex.DuplicateEntry as e:
-		return IndexError{Detail: "duplicate index entry: " + e.Path}
+		return IndexError{"duplicate index entry: " + e.Path}
 	case windex.InvalidStage as e:
-		return IndexError{Detail: "invalid stage: " + e.Path}
+		return IndexError{"invalid stage: " + e.Path}
 	case windex.InvalidMode as e:
-		return IndexError{Detail: "invalid mode: " + e.Path}
+		return IndexError{"invalid mode: " + e.Path}
 	case windex.Collision as e:
-		return ObjectError{Detail: "index checksum collision: " + e.Digest}
+		return ObjectError{"index checksum collision: " + e.Digest}
 	case windex.LockFailed as e:
-		return IndexError{Detail: e.Detail}
+		return IndexError{e.Detail}
 	}
 	try loadIndexEntries(r)
 }
@@ -427,7 +427,7 @@ func Remove(r Repository, paths []string, mode locks.Durability) []index.Entry f
 		match removedAny.Get(rel) {
 		case option.Some[bool]:
 		case option.None:
-			return MissingPath{Path: rel}
+			return MissingPath{rel}
 		}
 	}
 	let idxPath = filepath.Join([]string{r.Layout.GitDir, "index"})
@@ -435,15 +435,15 @@ func Remove(r Repository, paths []string, mode locks.Durability) []index.Entry f
 	case windex.InvalidPath as e:
 		return InvalidPath{Path: e.Path, Reason: e.Reason}
 	case windex.DuplicateEntry as e:
-		return IndexError{Detail: "duplicate index entry: " + e.Path}
+		return IndexError{"duplicate index entry: " + e.Path}
 	case windex.InvalidStage as e:
-		return IndexError{Detail: "invalid stage: " + e.Path}
+		return IndexError{"invalid stage: " + e.Path}
 	case windex.InvalidMode as e:
-		return IndexError{Detail: "invalid mode: " + e.Path}
+		return IndexError{"invalid mode: " + e.Path}
 	case windex.Collision as e:
-		return ObjectError{Detail: "index checksum collision: " + e.Digest}
+		return ObjectError{"index checksum collision: " + e.Digest}
 	case windex.LockFailed as e:
-		return IndexError{Detail: e.Detail}
+		return IndexError{e.Detail}
 	}
 	try loadIndexEntries(r)
 }
@@ -456,7 +456,7 @@ func Commit(r Repository, opts CommitOptions) oid.OID fails BareRepository | Emp
 	let entries = try loadIndexEntries(r)
 	for e in entries {
 		if e.Stage != 0 {
-			return UnmergedIndex{Path: e.Path}
+			return UnmergedIndex{e.Path}
 		}
 	}
 
@@ -465,19 +465,19 @@ func Commit(r Repository, opts CommitOptions) oid.OID fails BareRepository | Emp
 	let treeOID = with context { loose.Objects: diskLoose } {
 		windex.WriteTree(r.Format, entries) catch {
 		case windex.InvalidPath as e:
-			return IndexError{Detail: "invalid path: " + e.Path}
+			return IndexError{"invalid path: " + e.Path}
 		case windex.DuplicateEntry as e:
-			return IndexError{Detail: "duplicate entry: " + e.Path}
+			return IndexError{"duplicate entry: " + e.Path}
 		case windex.InvalidStage as e:
-			return IndexError{Detail: "invalid stage: " + e.Path}
+			return IndexError{"invalid stage: " + e.Path}
 		case windex.InvalidMode as e:
-			return IndexError{Detail: "invalid mode: " + e.Path}
+			return IndexError{"invalid mode: " + e.Path}
 		case windex.UnmergedIndex as e:
-			return UnmergedIndex{Path: e.Path}
+			return UnmergedIndex{e.Path}
 		case windex.Collision as e:
-			return ObjectError{Detail: "sha1 collision: " + e.Digest}
+			return ObjectError{"sha1 collision: " + e.Digest}
 		case windex.ObjectFailed as e:
-			return ObjectError{Detail: e.Detail}
+			return ObjectError{e.Detail}
 		}
 	}
 
@@ -488,16 +488,16 @@ func Commit(r Repository, opts CommitOptions) oid.OID fails BareRepository | Emp
 		parents = parents.Append(parentID.Value)
 		let parentTree = commitTreeOf(r, parentID.Value) catch {
 		case InvalidRevision as e:
-			return ObjectError{Detail: e.Detail}
+			return ObjectError{e.Detail}
 		case ObjectError as e:
 			return e
 		}
 		if !opts.AllowEmpty && oid.Equal(parentTree, treeOID) {
-			return EmptyCommit{Detail: "nothing to commit: staged tree matches HEAD"}
+			return EmptyCommit{"nothing to commit: staged tree matches HEAD"}
 		}
 	case option.None:
 		if !opts.AllowEmpty && entries.Len() == 0 {
-			return EmptyCommit{Detail: "nothing to commit: empty index on unborn branch"}
+			return EmptyCommit{"nothing to commit: empty index on unborn branch"}
 		}
 	}
 
@@ -506,7 +506,7 @@ func Commit(r Repository, opts CommitOptions) oid.OID fails BareRepository | Emp
 	let commitOID = with context { fs.Files: r.Host, fs.Writes: r.Host } {
 		loose.InstallObject(looseStore, oid.Commit, payload) catch {
 		case loose.Collision as e:
-			return ObjectError{Detail: "sha1 collision: " + e.Digest}
+			return ObjectError{"sha1 collision: " + e.Digest}
 		case loose.IOFailed as e:
 			return IOFailed{Op: e.Op, Detail: e.Detail}
 		}
@@ -538,7 +538,7 @@ func Log(r Repository, revExpr string, limit int) []oid.OID fails InvalidRevisio
 		case revisions.NotACommit as e:
 			return InvalidRevision{Expr: target, Detail: "not a commit: " + e.GotKind}
 		case revisions.StoreError as e:
-			return ObjectError{Detail: e.Detail}
+			return ObjectError{e.Detail}
 		}
 	}
 }
@@ -554,13 +554,13 @@ func DiffTrees(r Repository, oldRev string, newRev string, opts diff.DiffOptions
 	with context { pack.ObjectStore: disk } {
 		diff.DiffTrees(r.Format, oldTree, newTree, opts) catch {
 		case diff.TreeError as e:
-			return ObjectError{Detail: e.Detail}
+			return ObjectError{e.Detail}
 		case diff.MissingObject:
-			return ObjectError{Detail: "missing object during diff"}
+			return ObjectError{"missing object during diff"}
 		case diff.StoreError as e:
-			return ObjectError{Detail: e.Detail}
+			return ObjectError{e.Detail}
 		case diff.DepthExceeded:
-			return ObjectError{Detail: "tree depth exceeded during diff"}
+			return ObjectError{"tree depth exceeded during diff"}
 		}
 	}
 }
@@ -572,7 +572,7 @@ func CreateBranch(r Repository, name string, startRev string, mode locks.Durabil
 	let srcExpr = if startRev == "" { "HEAD" } else { startRev }
 	let targetOID = try ResolveRev(r, srcExpr)
 	if sourceHasBranch(r, name) {
-		return BranchExists{Name: name}
+		return BranchExists{name}
 	}
 	try updateRefDirect(r, full, targetOID, option.None, Identity{Name: "ergo", Email: "ergo@local", Timestamp: int64(0), TzOffset: "+0000"}, "branch: Created from "+srcExpr, mode)
 	targetOID
@@ -586,13 +586,13 @@ func DeleteBranch(r Repository, name string, mode locks.Durability) fails Branch
 	match symTarget {
 	case option.Some[string] as cur:
 		if cur.Value == full {
-			return BranchCheckedOut{Name: name}
+			return BranchCheckedOut{name}
 		}
 	case option.None:
 	}
 	let currentOID = ResolveRev(r, full) catch {
 	case InvalidRevision:
-		return BranchNotFound{Name: name}
+		return BranchNotFound{name}
 	case RefError as e:
 		return e
 	case ObjectError as e:
@@ -607,19 +607,19 @@ func DeleteBranch(r Repository, name string, mode locks.Durability) fails Branch
 		with context { pack.ObjectStore: disk, fs.Files: r.Host, fs.Writes: r.Host } {
 			wref.DeleteRef(st, full, currentOID, mode) catch {
 			case wref.InvalidRefName as e:
-				return RefError{Detail: "invalid ref: " + e.Name}
+				return RefError{"invalid ref: " + e.Name}
 			case wref.PathEscape as e:
-				return RefError{Detail: "ref path escape: " + e.Name}
+				return RefError{"ref path escape: " + e.Name}
 			case wref.StaleExpected as e:
-				return RefError{Detail: "stale expected for " + e.Ref}
+				return RefError{"stale expected for " + e.Ref}
 			case wref.ObjectMissing:
-				return ObjectError{Detail: "missing object"}
+				return ObjectError{"missing object"}
 			case wref.DirectoryFileConflict as e:
-				return RefError{Detail: "D/F conflict: " + e.Conflicting}
+				return RefError{"D/F conflict: " + e.Conflicting}
 			case wref.LockHeld as e:
-				return RefError{Detail: "lock held: " + e.Path}
+				return RefError{"lock held: " + e.Path}
 			case wref.LockFailed as e:
-				return RefError{Detail: e.Detail}
+				return RefError{e.Detail}
 			case wref.IOFailed as e:
 				return IOFailed{Op: e.Op, Detail: e.Detail}
 			}
@@ -629,7 +629,7 @@ func DeleteBranch(r Repository, name string, mode locks.Durability) fails Branch
 			reftable.RefRecord{Name: full, UpdateIndex: uint64(0), Value: reftable.RefDelete},
 		}, []reftable.LogRecord{}, mode, r.Host) catch {
 		case reftable.BadMagic, reftable.UnsupportedVersion, reftable.HashFormatMismatch, reftable.TruncatedTable, reftable.HeaderFooterMismatch, reftable.CorruptChecksum, reftable.CorruptBlock, reftable.CorruptRecord, reftable.ZlibFailed, reftable.InvalidUpdateIndex, reftable.LockFailed:
-			return RefError{Detail: "failed to delete branch in reftable"}
+			return RefError{"failed to delete branch in reftable"}
 		case reftable.IOFailed as e:
 			return IOFailed{Op: e.Op, Detail: e.Detail}
 		}
@@ -641,31 +641,31 @@ func DeleteBranch(r Repository, name string, mode locks.Durability) fails Branch
 func CheckoutBranch(r Repository, branch string, opts checkout.Options) checkout.Result fails BareRepository | BranchNotFound | CheckoutFailed | RefError | ObjectError | IndexError | IOFailed needs locks.LockOps {
 	let _ = try requireWorkTree(r, "checkout")
 	if !sourceHasBranch(r, branch) {
-		return BranchNotFound{Name: branch}
+		return BranchNotFound{branch}
 	}
 	checkout.CheckoutBranch(r.Layout, branch, opts, r.Host) catch {
 	case checkout.BareRepository:
-		return BareRepository{Op: "checkout"}
+		return BareRepository{"checkout"}
 	case checkout.UnsafePath as e:
-		return CheckoutFailed{Detail: e.Reason}
+		return CheckoutFailed{e.Reason}
 	case checkout.SymlinkTraversal as e:
-		return CheckoutFailed{Detail: "symlink traversal: " + e.Path}
+		return CheckoutFailed{"symlink traversal: " + e.Path}
 	case checkout.DirtyOverwrite as e:
-		return CheckoutFailed{Detail: "dirty overwrite: " + e.Path}
+		return CheckoutFailed{"dirty overwrite: " + e.Path}
 	case checkout.UntrackedOverwrite as e:
-		return CheckoutFailed{Detail: "untracked overwrite: " + e.Path}
+		return CheckoutFailed{"untracked overwrite: " + e.Path}
 	case checkout.UnmergedIndex as e:
-		return CheckoutFailed{Detail: "unmerged index: " + e.Path}
+		return CheckoutFailed{"unmerged index: " + e.Path}
 	case checkout.InvalidTarget as e:
-		return CheckoutFailed{Detail: e.Reason}
+		return CheckoutFailed{e.Reason}
 	case checkout.MissingObject:
-		return ObjectError{Detail: "missing object during checkout"}
+		return ObjectError{"missing object during checkout"}
 	case checkout.TreeError as e:
-		return ObjectError{Detail: e.Detail}
+		return ObjectError{e.Detail}
 	case checkout.IndexError as e:
-		return IndexError{Detail: e.Detail}
+		return IndexError{e.Detail}
 	case checkout.RefError as e:
-		return RefError{Detail: e.Detail}
+		return RefError{e.Detail}
 	case checkout.IOFailed as e:
 		return IOFailed{Op: e.Op, Detail: e.Detail}
 	}
@@ -678,27 +678,27 @@ func CheckoutDetached(r Repository, revExpr string, opts checkout.Options) check
 	let targetOID = try ResolveRev(r, revExpr)
 	checkout.CheckoutDetached(r.Layout, targetOID, opts, r.Host) catch {
 	case checkout.BareRepository:
-		return BareRepository{Op: "checkout-detached"}
+		return BareRepository{"checkout-detached"}
 	case checkout.UnsafePath as e:
-		return CheckoutFailed{Detail: e.Reason}
+		return CheckoutFailed{e.Reason}
 	case checkout.SymlinkTraversal as e:
-		return CheckoutFailed{Detail: "symlink traversal: " + e.Path}
+		return CheckoutFailed{"symlink traversal: " + e.Path}
 	case checkout.DirtyOverwrite as e:
-		return CheckoutFailed{Detail: "dirty overwrite: " + e.Path}
+		return CheckoutFailed{"dirty overwrite: " + e.Path}
 	case checkout.UntrackedOverwrite as e:
-		return CheckoutFailed{Detail: "untracked overwrite: " + e.Path}
+		return CheckoutFailed{"untracked overwrite: " + e.Path}
 	case checkout.UnmergedIndex as e:
-		return CheckoutFailed{Detail: "unmerged index: " + e.Path}
+		return CheckoutFailed{"unmerged index: " + e.Path}
 	case checkout.InvalidTarget as e:
-		return CheckoutFailed{Detail: e.Reason}
+		return CheckoutFailed{e.Reason}
 	case checkout.MissingObject:
-		return ObjectError{Detail: "missing object during detached checkout"}
+		return ObjectError{"missing object during detached checkout"}
 	case checkout.TreeError as e:
-		return ObjectError{Detail: e.Detail}
+		return ObjectError{e.Detail}
 	case checkout.IndexError as e:
-		return IndexError{Detail: e.Detail}
+		return IndexError{e.Detail}
 	case checkout.RefError as e:
-		return RefError{Detail: e.Detail}
+		return RefError{e.Detail}
 	case checkout.IOFailed as e:
 		return IOFailed{Op: e.Op, Detail: e.Detail}
 	}
@@ -738,7 +738,7 @@ func Merge(r Repository, otherRev string, opts MergeOptions) MergeResult fails B
 		case revisions.NotACommit as e:
 			return InvalidRevision{Expr: otherRev, Detail: "not a commit: " + e.GotKind}
 		case revisions.StoreError as e:
-			return ObjectError{Detail: e.Detail}
+			return ObjectError{e.Detail}
 		}
 	}
 	if theirsIsAnc {
@@ -752,7 +752,7 @@ func Merge(r Repository, otherRev string, opts MergeOptions) MergeResult fails B
 		case revisions.NotACommit as e:
 			return InvalidRevision{Expr: otherRev, Detail: "not a commit: " + e.GotKind}
 		case revisions.StoreError as e:
-			return ObjectError{Detail: e.Detail}
+			return ObjectError{e.Detail}
 		}
 	}
 	if oursIsAnc {
@@ -760,29 +760,29 @@ func Merge(r Repository, otherRev string, opts MergeOptions) MergeResult fails B
 		coOpts.Durability = opts.Durability
 		let _ = checkout.CheckoutTree(r.Layout, theirsTree, coOpts, r.Host) catch {
 		case checkout.BareRepository:
-			return BareRepository{Op: "merge-ff"}
+			return BareRepository{"merge-ff"}
 		case checkout.UnsafePath as e:
-			return CheckoutFailed{Detail: e.Reason}
+			return CheckoutFailed{e.Reason}
 		case checkout.SymlinkTraversal as e:
-			return CheckoutFailed{Detail: "symlink traversal: " + e.Path}
+			return CheckoutFailed{"symlink traversal: " + e.Path}
 		case checkout.DirtyOverwrite as e:
-			return CheckoutFailed{Detail: "dirty overwrite: " + e.Path}
+			return CheckoutFailed{"dirty overwrite: " + e.Path}
 		case checkout.UntrackedOverwrite as e:
-			return CheckoutFailed{Detail: "untracked overwrite: " + e.Path}
+			return CheckoutFailed{"untracked overwrite: " + e.Path}
 		case checkout.UnmergedIndex as e:
-			return CheckoutFailed{Detail: "unmerged index: " + e.Path}
+			return CheckoutFailed{"unmerged index: " + e.Path}
 		case checkout.MissingObject:
-			return ObjectError{Detail: "missing object during fast-forward merge"}
+			return ObjectError{"missing object during fast-forward merge"}
 		case checkout.TreeError as e:
-			return ObjectError{Detail: e.Detail}
+			return ObjectError{e.Detail}
 		case checkout.IndexError as e:
-			return IndexError{Detail: e.Detail}
+			return IndexError{e.Detail}
 		case checkout.RefError as e:
-			return RefError{Detail: e.Detail}
+			return RefError{e.Detail}
 		case checkout.IOFailed as e:
 			return IOFailed{Op: e.Op, Detail: e.Detail}
 		}
-		try updateRefDirect(r, updateTarget, theirsOID, option.Some[oid.OID]{Value: oursOID}, committer, "merge "+otherRev+": Fast-forward", opts.Durability)
+		try updateRefDirect(r, updateTarget, theirsOID, option.Some[oid.OID]{oursOID}, committer, "merge "+otherRev+": Fast-forward", opts.Durability)
 		return MergeResult{Kind: MergeFastForward, HeadOID: theirsOID, TreeOID: theirsTree}
 	}
 
@@ -790,48 +790,48 @@ func Merge(r Repository, otherRev string, opts MergeOptions) MergeResult fails B
 	let mtRes = with context { pack.ObjectStore: disk, revisions.CommitDAG: dag } {
 		mergetree.MergeCommits(r.Format, oursOID, theirsOID, mergetree.DefaultOptions()) catch {
 		case mergetree.TreeError as e:
-			return ObjectError{Detail: e.Detail}
+			return ObjectError{e.Detail}
 		case mergetree.DiffError as e:
-			return ObjectError{Detail: e.Detail}
+			return ObjectError{e.Detail}
 		case mergetree.RevError as e:
 			return InvalidRevision{Expr: otherRev, Detail: e.Detail}
 		case mergetree.UntrustedDriver as e:
-			return ObjectError{Detail: "untrusted merge driver: " + e.Driver}
+			return ObjectError{"untrusted merge driver: " + e.Driver}
 		case mergetree.MissingObject:
-			return ObjectError{Detail: "missing object during merge-tree"}
+			return ObjectError{"missing object during merge-tree"}
 		case mergetree.StoreError as e:
-			return ObjectError{Detail: e.Detail}
+			return ObjectError{e.Detail}
 		case mergetree.DepthExceeded:
-			return ObjectError{Detail: "merge recursion depth exceeded"}
+			return ObjectError{"merge recursion depth exceeded"}
 		}
 	}
 	if !mtRes.Clean {
-		return MergeConflict{Conflicts: mtRes.Conflicts}
+		return MergeConflict{mtRes.Conflicts}
 	}
 
 	let mut coOpts = checkout.DefaultOptions()
 	coOpts.Durability = opts.Durability
 	let _ = checkout.CheckoutTree(r.Layout, mtRes.TreeOID, coOpts, r.Host) catch {
 	case checkout.BareRepository:
-		return BareRepository{Op: "merge-checkout"}
+		return BareRepository{"merge-checkout"}
 	case checkout.UnsafePath as e:
-		return CheckoutFailed{Detail: e.Reason}
+		return CheckoutFailed{e.Reason}
 	case checkout.SymlinkTraversal as e:
-		return CheckoutFailed{Detail: "symlink traversal: " + e.Path}
+		return CheckoutFailed{"symlink traversal: " + e.Path}
 	case checkout.DirtyOverwrite as e:
-		return CheckoutFailed{Detail: "dirty overwrite: " + e.Path}
+		return CheckoutFailed{"dirty overwrite: " + e.Path}
 	case checkout.UntrackedOverwrite as e:
-		return CheckoutFailed{Detail: "untracked overwrite: " + e.Path}
+		return CheckoutFailed{"untracked overwrite: " + e.Path}
 	case checkout.UnmergedIndex as e:
-		return CheckoutFailed{Detail: "unmerged index: " + e.Path}
+		return CheckoutFailed{"unmerged index: " + e.Path}
 	case checkout.MissingObject:
-		return ObjectError{Detail: "missing object during merge checkout"}
+		return ObjectError{"missing object during merge checkout"}
 	case checkout.TreeError as e:
-		return ObjectError{Detail: e.Detail}
+		return ObjectError{e.Detail}
 	case checkout.IndexError as e:
-		return IndexError{Detail: e.Detail}
+		return IndexError{e.Detail}
 	case checkout.RefError as e:
-		return RefError{Detail: e.Detail}
+		return RefError{e.Detail}
 	case checkout.IOFailed as e:
 		return IOFailed{Op: e.Op, Detail: e.Detail}
 	}
@@ -843,12 +843,12 @@ func Merge(r Repository, otherRev string, opts MergeOptions) MergeResult fails B
 	let mergeOID = with context { fs.Files: r.Host, fs.Writes: r.Host } {
 		loose.InstallObject(looseStore, oid.Commit, payload) catch {
 		case loose.Collision as e:
-			return ObjectError{Detail: "sha1 collision: " + e.Digest}
+			return ObjectError{"sha1 collision: " + e.Digest}
 		case loose.IOFailed as e:
 			return IOFailed{Op: e.Op, Detail: e.Detail}
 		}
 	}
-	try updateRefDirect(r, updateTarget, mergeOID, option.Some[oid.OID]{Value: oursOID}, committer, "merge "+otherRev+": Merge made", opts.Durability)
+	try updateRefDirect(r, updateTarget, mergeOID, option.Some[oid.OID]{oursOID}, committer, "merge "+otherRev+": Merge made", opts.Durability)
 	MergeResult{Kind: MergeCommitted, HeadOID: mergeOID, TreeOID: mtRes.TreeOID}
 }
 
@@ -857,25 +857,25 @@ func FetchLocal(r Repository, srcRepoDir string, refspecs []string, opts local.F
 	let src = try Open(srcRepoDir, r.Host)
 	local.Fetch(src.Layout, r.Layout, refspecs, opts, r.Host) catch {
 	case local.InvalidRefspec as e:
-		return TransferFailed{Detail: "invalid refspec: " + e.Spec}
+		return TransferFailed{"invalid refspec: " + e.Spec}
 	case local.HashFormatMismatch as e:
-		return TransferFailed{Detail: "hash format mismatch: " + e.SrcFormat + " vs " + e.DstFormat}
+		return TransferFailed{"hash format mismatch: " + e.SrcFormat + " vs " + e.DstFormat}
 	case local.NonFastForward as e:
-		return TransferFailed{Detail: "non-fast-forward: " + e.Ref}
+		return TransferFailed{"non-fast-forward: " + e.Ref}
 	case local.LeaseMismatch as e:
-		return TransferFailed{Detail: "lease mismatch: " + e.Ref}
+		return TransferFailed{"lease mismatch: " + e.Ref}
 	case local.ReceiveCurrentBranch as e:
-		return TransferFailed{Detail: "receive current branch: " + e.Ref}
+		return TransferFailed{"receive current branch: " + e.Ref}
 	case local.MissingRef as e:
-		return TransferFailed{Detail: "missing ref: " + e.Ref}
+		return TransferFailed{"missing ref: " + e.Ref}
 	case local.MissingObject:
-		return TransferFailed{Detail: "missing object during fetch"}
+		return TransferFailed{"missing object during fetch"}
 	case local.DanglingObject:
-		return TransferFailed{Detail: "dangling object during fetch"}
+		return TransferFailed{"dangling object during fetch"}
 	case local.TransferFailed as e:
-		return TransferFailed{Detail: e.Detail}
+		return TransferFailed{e.Detail}
 	case local.RefUpdateFailed as e:
-		return RefError{Detail: e.Detail}
+		return RefError{e.Detail}
 	case local.IOFailed as e:
 		return IOFailed{Op: e.Op, Detail: e.Detail}
 	}
@@ -886,25 +886,25 @@ func PushLocal(r Repository, dstRepoDir string, refspecs []string, opts local.Pu
 	let dst = try Open(dstRepoDir, r.Host)
 	local.Push(r.Layout, dst.Layout, refspecs, opts, r.Host) catch {
 	case local.InvalidRefspec as e:
-		return TransferFailed{Detail: "invalid refspec: " + e.Spec}
+		return TransferFailed{"invalid refspec: " + e.Spec}
 	case local.HashFormatMismatch as e:
-		return TransferFailed{Detail: "hash format mismatch: " + e.SrcFormat + " vs " + e.DstFormat}
+		return TransferFailed{"hash format mismatch: " + e.SrcFormat + " vs " + e.DstFormat}
 	case local.NonFastForward as e:
-		return TransferFailed{Detail: "non-fast-forward: " + e.Ref}
+		return TransferFailed{"non-fast-forward: " + e.Ref}
 	case local.LeaseMismatch as e:
-		return TransferFailed{Detail: "lease mismatch: " + e.Ref}
+		return TransferFailed{"lease mismatch: " + e.Ref}
 	case local.ReceiveCurrentBranch as e:
-		return TransferFailed{Detail: "receive current branch: " + e.Ref}
+		return TransferFailed{"receive current branch: " + e.Ref}
 	case local.MissingRef as e:
-		return TransferFailed{Detail: "missing ref: " + e.Ref}
+		return TransferFailed{"missing ref: " + e.Ref}
 	case local.MissingObject:
-		return TransferFailed{Detail: "missing object during push"}
+		return TransferFailed{"missing object during push"}
 	case local.DanglingObject:
-		return TransferFailed{Detail: "dangling object during push"}
+		return TransferFailed{"dangling object during push"}
 	case local.TransferFailed as e:
-		return TransferFailed{Detail: e.Detail}
+		return TransferFailed{e.Detail}
 	case local.RefUpdateFailed as e:
-		return RefError{Detail: e.Detail}
+		return RefError{e.Detail}
 	case local.IOFailed as e:
 		return IOFailed{Op: e.Op, Detail: e.Detail}
 	}

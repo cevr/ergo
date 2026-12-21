@@ -24,7 +24,7 @@ func FilterMap[T, U, E, R](xs []T, f func(x T) option.Option[U] fails E needs R)
 law FilterMapIsFilterThenMap(xs []int) {
 	let even = func(x int) bool { x%2 == 0 }
 	let triple = func(x int) int { x * 3 }
-	let f = func(x int) option.Option[int] { if even(x) { option.Some[int]{Value: triple(x)} } else { option.None } }
+	let f = func(x int) option.Option[int] { if even(x) { option.Some[int]{triple(x)} } else { option.None } }
 	Equal(FilterMap(xs, f), Transform(Filter(xs, even), triple))
 }
 
@@ -34,7 +34,7 @@ law FilterMapIsFilterThenMap(xs []int) {
 func Find[T, E, R](xs []T, accept func(x T) bool fails E needs R) option.Option[T] fails E needs R {
 	for x in xs {
 		if try accept(x) {
-			return option.Some[T]{Value: x}
+			return option.Some[T]{x}
 		}
 	}
 	option.None
@@ -68,7 +68,7 @@ law FindAnyAllAgree(xs []int, k int) {
 	let m = (k%5+5)%5 + 1
 	let accept = func(x int) bool { x%m == 0 }
 	let kept = Filter(xs, accept)
-	let first option.Option[int] = if kept.Len() == 0 { option.None } else { option.Some[int]{Value: kept[0]} }
+	let first option.Option[int] = if kept.Len() == 0 { option.None } else { option.Some[int]{kept[0]} }
 	Find(xs, accept) == first && Any(xs, accept) == (kept.Len() > 0) && All(xs, accept) == (kept.Len() == xs.Len())
 }
 

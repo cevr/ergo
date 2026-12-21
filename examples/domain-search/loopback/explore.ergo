@@ -50,7 +50,7 @@ func drawRegistryRequest() domainsapi.Request needs gen.Draws {
 		case core.Unsatisfied:
 			0
 		}
-		json.Present[domains.Offset]{Value: o}
+		json.Present[domains.Offset]{o}
 	} else {
 		json.Absent
 	}
@@ -59,7 +59,7 @@ func drawRegistryRequest() domainsapi.Request needs gen.Draws {
 		case core.Unsatisfied:
 			1
 		}
-		json.Present[domains.Limit]{Value: n}
+		json.Present[domains.Limit]{n}
 	} else {
 		json.Absent
 	}
@@ -70,13 +70,13 @@ func registryFold(blocked string, s int, req domainsapi.Request) (int, domainsap
 	match req {
 	case domainsapi.SearchDomainsRequest as x:
 		if string(x.Label) == blocked {
-			return (s, domainsapi.Rejected{Failure: domainsapi.Down{E: domains.Down}})
+			return (s, domainsapi.Rejected{domainsapi.Down{domains.Down}})
 		}
 		let out = sample.Sample.SearchDomains(x.Label, x.Offset, x.Limit) catch {
 		case domains.Down as e:
-			return (s, domainsapi.Rejected{Failure: domainsapi.Down{E: e}})
+			return (s, domainsapi.Rejected{domainsapi.Down{e}})
 		}
-		(s + 1, domainsapi.Done{Reply: domainsapi.SearchDomainsReply{Value: out}})
+		(s + 1, domainsapi.Done{domainsapi.SearchDomainsReply{out}})
 	}
 }
 
@@ -96,34 +96,34 @@ func carryOverHttpServer(reg domains.Registry, req domainsapi.Request) domainsap
 		RawPath: server.Mount(),
 		Query:   []http.Field{},
 		Header:  []http.Field{http.Field{Name: "Content-Type", Value: "application/json"}},
-		Body:    http.Buffered{Text: envelope},
+		Body:    http.Buffered{envelope},
 	}
 	let resp = with context { domains.Registry: reg, http.Streaming: http.NewRecorder() } {
 		server.Answer(httpReq)
 	} catch {
 	case http.Started:
-		fail testing.Refused{Why: "the server answered one request twice"}
+		fail testing.Refused{"the server answered one request twice"}
 	}
 	if resp.Status != 200 {
-		return testing.Refused{Why: "http status \(resp.Status)"}
+		return testing.Refused{"http status \(resp.Status)"}
 	}
 	let frames = rpc.Decode[[]rpcExitFrame]("http response", resp.Body) catch {
 	case rpc.Transport as t:
-		return testing.Refused{Why: t.Reason}
+		return testing.Refused{t.Reason}
 	}
 	if frames.Len() != 1 {
-		return testing.Refused{Why: "unexpected frame count \(frames.Len())"}
+		return testing.Refused{"unexpected frame count \(frames.Len())"}
 	}
 	match frames[0] {
 	case Exit as ex:
 		match ex.Exit {
 		case Success as ok:
-			domainsapi.Done{Reply: domainsapi.SearchDomainsReply{Value: ok.Value}}
+			domainsapi.Done{domainsapi.SearchDomainsReply{ok.Value}}
 		case Failure:
-			domainsapi.Rejected{Failure: domainsapi.Down{E: domains.Down}}
+			domainsapi.Rejected{domainsapi.Down{domains.Down}}
 		}
 	case Defect:
-		testing.Refused{Why: "server defect frame"}
+		testing.Refused{"server defect frame"}
 	}
 }
 
@@ -198,7 +198,7 @@ func drawWireRegistryRequest() domainsapi.Request needs gen.Draws {
 		case core.Unsatisfied:
 			0
 		}
-		json.Present[domains.Offset]{Value: o}
+		json.Present[domains.Offset]{o}
 	} else {
 		json.Absent
 	}
@@ -206,7 +206,7 @@ func drawWireRegistryRequest() domainsapi.Request needs gen.Draws {
 	case core.Unsatisfied:
 		1
 	}
-	domainsapi.SearchDomainsRequest{Label: label, Offset: offset, Limit: json.Present[domains.Limit]{Value: n}}
+	domainsapi.SearchDomainsRequest{Label: label, Offset: offset, Limit: json.Present[domains.Limit]{n}}
 }
 
 // GeneratedClientWireRoundTrips: drawn SearchDomains requests and outcomes

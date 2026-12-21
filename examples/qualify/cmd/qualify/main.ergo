@@ -180,7 +180,7 @@ func urlOf(o origin, r http.Request) http.URLRequest fails http.RequestFailed {
 	case http.Buffered as b:
 		b.Text
 	case http.BodyTooLarge | http.BodyReadFailed:
-		return http.RequestFailed{Cause: http.Malformed{Reason: "a request sends a Buffered body"}}
+		return http.RequestFailed{http.Malformed{"a request sends a Buffered body"}}
 	}
 	let path = if r.RawPath != "" { r.RawPath } else { r.Path }
 	let mut query = ""
@@ -193,11 +193,11 @@ func urlOf(o origin, r http.Request) http.URLRequest fails http.RequestFailed {
 func Send(o origin, r http.Request) http.Response fails http.RequestFailed {
 	o.net.SendURL(try urlOf(o, r)) catch {
 	case http.OriginRefused as e:
-		return http.RequestFailed{Cause: http.Refused{Reason: "origin \(e.Origin) refused"}}
+		return http.RequestFailed{http.Refused{"origin \(e.Origin) refused"}}
 	case http.Denied as e:
-		return http.RequestFailed{Cause: http.Refused{Reason: "origin \(e.Origin) denied"}}
+		return http.RequestFailed{http.Refused{"origin \(e.Origin) denied"}}
 	case http.RedirectLimit as e:
-		return http.RequestFailed{Cause: http.Refused{Reason: "redirected past \(e.Limit) hops at \(e.URL)"}}
+		return http.RequestFailed{http.Refused{"redirected past \(e.Limit) hops at \(e.URL)"}}
 	case http.RequestFailed as e:
 		return e
 	}
@@ -206,11 +206,11 @@ func Send(o origin, r http.Request) http.Response fails http.RequestFailed {
 func SendInto(o origin, r http.Request, accept http.Accept, put func(part string) fails http.SinkFailed) http.Response fails http.RequestFailed | http.StatusRefused | http.SinkFailed {
 	o.net.SendURLInto(try urlOf(o, r), accept, put) catch {
 	case http.OriginRefused as e:
-		return http.RequestFailed{Cause: http.Refused{Reason: "origin \(e.Origin) refused"}}
+		return http.RequestFailed{http.Refused{"origin \(e.Origin) refused"}}
 	case http.Denied as e:
-		return http.RequestFailed{Cause: http.Refused{Reason: "origin \(e.Origin) denied"}}
+		return http.RequestFailed{http.Refused{"origin \(e.Origin) denied"}}
 	case http.RedirectLimit as e:
-		return http.RequestFailed{Cause: http.Refused{Reason: "redirected past \(e.Limit) hops at \(e.URL)"}}
+		return http.RequestFailed{http.Refused{"redirected past \(e.Limit) hops at \(e.URL)"}}
 	case http.RequestFailed as e:
 		return e
 	case http.StatusRefused as e:

@@ -74,8 +74,8 @@ func Apply(n Net, op int) Net {
 	let p = get(n, who)
 	let name = "n\(x % 3)"
 	if k <= 1 {
-		let cmd = if k == 0 { lease.Take{Name: name} } else { lease.Give{Name: name} }
-		let st = replica.Advance(source, p.State, replica.Submit[lease.Cmd]{Cmd: cmd})
+		let cmd = if k == 0 { lease.Take{name} } else { lease.Give{name} }
+		let st = replica.Advance(source, p.State, replica.Submit[lease.Cmd]{cmd})
 		if st.Pending.Len() == p.State.Pending.Len() {
 			return n
 		}
@@ -132,11 +132,11 @@ func Apply(n Net, op int) Net {
 		return set(n, who, Peer{..p, State: replica.Advance(source, p.State, replica.DropCache)})
 	}
 	if k == 13 {
-		let conn = if p.Up { replica.Offline{Attempt: 1} } else { replica.Live }
+		let conn = if p.Up { replica.Offline{1} } else { replica.Live }
 		return set(n, who, Peer{..p, Up: !p.Up, State: replica.Advance(source, p.State, replica.Link{Conn: conn, At: at})})
 	}
 	if k == 14 && p.State.Refused.Len() > 0 {
-		return set(n, who, Peer{..p, State: replica.Advance(source, p.State, replica.Dismiss{ID: p.State.Refused[0].Envelope.ID})})
+		return set(n, who, Peer{..p, State: replica.Advance(source, p.State, replica.Dismiss{p.State.Refused[0].Envelope.ID})})
 	}
 	n
 }

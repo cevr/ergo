@@ -30,13 +30,13 @@ func Clash(seed int) Clashing {
 	let groups = Groups(base)
 	if groups.Len() == 0 {
 		let pair = Alt{Left: Group{Name: "d", Of: leaf(&g)}, Right: Group{Name: "d", Of: leaf(&g)}}
-		return Clashing{Tree: Cat{Parts: []Node{base, pair}}, Name: "d"}
+		return Clashing{Tree: Cat{[]Node{base, pair}}, Name: "d"}
 	}
 	let name = groups[g.IntN(groups.Len())].Name
 	let again = Group{Name: name, Of: leaf(&g)}
 	match g.IntN(2) {
 	case 0:
-		Clashing{Tree: Cat{Parts: []Node{base, again}}, Name: name}
+		Clashing{Tree: Cat{[]Node{base, again}}, Name: name}
 	case _:
 		Clashing{Tree: Alt{Left: base, Right: again}, Name: name}
 	}
@@ -53,15 +53,15 @@ func ctree(l mut labeler, depth int) Node {
 		if l.g.IntN(2) == 0 {
 			parts = parts.Append(l.ctree(depth - 1))
 		}
-		Cat{Parts: parts}
+		Cat{parts}
 	case 2:
 		Alt{Left: l.ctree(depth - 1), Right: l.ctree(depth - 1)}
 	case 3:
-		Star{Of: l.solid(depth - 1)}
+		Star{l.solid(depth - 1)}
 	case 4:
-		Plus{Of: l.solid(depth - 1)}
+		Plus{l.solid(depth - 1)}
 	case 5:
-		Quest{Of: l.solid(depth - 1)}
+		Quest{l.solid(depth - 1)}
 	case 6:
 		counted(&l.g, l.solid(depth-1))
 	case 7, 8:
@@ -82,7 +82,7 @@ func ctree(l mut labeler, depth int) Node {
 func solid(l mut labeler, depth int) Node {
 	let mut t = l.ctree(depth)
 	if Nullable(t) {
-		t = Cat{Parts: []Node{t, leaf(&l.g)}}
+		t = Cat{[]Node{t, leaf(&l.g)}}
 	}
 	if Outer(t).Len() >= 2 {
 		let name = "g\(l.next)"
@@ -110,12 +110,12 @@ func Parallel(seed int) Sided {
 			parts = parts.Append(leaf(&l.g))
 		}
 	}
-	let body = Cat{Parts: parts}
+	let body = Cat{parts}
 	let kind = l.g.IntN(3)
 	let min = l.g.IntN(2)
 	let max = if l.g.IntN(2) == 0 { -1 } else { 2 + l.g.IntN(2) }
-	let tree = Cat{Parts: []Node{base, repeatOf(kind, body, min, max)}}
-	let wrapped = Cat{Parts: []Node{base, repeatOf(kind, Group{Name: "entry", Of: body}, min, max)}}
+	let tree = Cat{[]Node{base, repeatOf(kind, body, min, max)}}
+	let wrapped = Cat{[]Node{base, repeatOf(kind, Group{Name: "entry", Of: body}, min, max)}}
 	Sided{Tree: tree, Names: names, Wrapped: wrapped}
 }
 
@@ -124,9 +124,9 @@ func Parallel(seed int) Sided {
 func repeatOf(kind int, of Node, min int, max int) Node {
 	match kind {
 	case 0:
-		Star{Of: of}
+		Star{of}
 	case 1:
-		Plus{Of: of}
+		Plus{of}
 	case _:
 		Count{Of: of, Min: min, Max: max, As: Counted(of, min, max)}
 	}
@@ -144,12 +144,12 @@ func Witness(n Node, seed int) option.Option[string] {
 func word(g mut rand.SplitMix64, n Node) option.Option[string] {
 	match n {
 	case Empty:
-		option.Some[string]{Value: ""}
+		option.Some[string]{""}
 	case Lit as l:
-		option.Some[string]{Value: strings.FromByte(l.C)}
+		option.Some[string]{strings.FromByte(l.C)}
 	case Any:
 		let i = g.IntN(alphabet.Len())
-		option.Some[string]{Value: alphabet[i : i+1]}
+		option.Some[string]{alphabet[i : i+1]}
 	case Class as k:
 		classMember(g, k)
 	case Cat as c:
@@ -162,7 +162,7 @@ func word(g mut rand.SplitMix64, n Node) option.Option[string] {
 				return option.None
 			}
 		}
-		option.Some[string]{Value: out}
+		option.Some[string]{out}
 	case Alt as a:
 		let (first, second) = if g.IntN(2) == 0 { (a.Left, a.Right) } else { (a.Right, a.Left) }
 		match word(g, first) {
@@ -176,7 +176,7 @@ func word(g mut rand.SplitMix64, n Node) option.Option[string] {
 		case option.Some[string] as w:
 			w
 		case option.None:
-			option.Some[string]{Value: ""}
+			option.Some[string]{""}
 		}
 	case Plus as p:
 		copies(g, p.Of, 1+g.IntN(3))
@@ -185,7 +185,7 @@ func word(g mut rand.SplitMix64, n Node) option.Option[string] {
 		case option.Some[string] as w:
 			w
 		case option.None:
-			option.Some[string]{Value: ""}
+			option.Some[string]{""}
 		}
 	case Count as c:
 		word(g, c.As)
@@ -204,7 +204,7 @@ func copies(g mut rand.SplitMix64, of Node, k int) option.Option[string] {
 			return option.None
 		}
 	}
-	option.Some[string]{Value: out}
+	option.Some[string]{out}
 }
 
 func classMember(g mut rand.SplitMix64, k Class) option.Option[string] {
@@ -212,12 +212,12 @@ func classMember(g mut rand.SplitMix64, k Class) option.Option[string] {
 	for d in 0..alphabet.Len() {
 		let i = (start + d) % alphabet.Len()
 		if k.Has(alphabet[i]) {
-			return option.Some[string]{Value: alphabet[i : i+1]}
+			return option.Some[string]{alphabet[i : i+1]}
 		}
 	}
 	for i in 0..256 {
 		if k.Has(byte(i)) {
-			return option.Some[string]{Value: strings.FromByte(byte(i))}
+			return option.Some[string]{strings.FromByte(byte(i))}
 		}
 	}
 	option.None

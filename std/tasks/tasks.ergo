@@ -260,22 +260,22 @@ type boundedRestartFault { Run int }
 law RestartRunsAgain(n int) {
 	let limit = limitOf(n) - 1
 	let runs = sync.NewRef[int](0)
-	let set = NewSet(Restart{Limit: limit})
+	let set = NewSet(Restart{limit})
 	Go(set, func() defects {
 		let r = sync.Modify(runs, func(v int) (int, int) { (v + 1, v + 1) })
 		if r <= limit {
-			die boundedRestartFault{Run: r}
+			die boundedRestartFault{r}
 		}
 	}) catch {
 	case Closed:
 	}
 	set.Wait()
 	let exhausted = task.Go() {
-		let s = NewSet(Restart{Limit: limit})
+		let s = NewSet(Restart{limit})
 		let attempts = sync.NewRef[int](0)
 		Go(s, func() defects {
 			let r = sync.Modify(attempts, func(v int) (int, int) { (v + 1, v + 1) })
-			die boundedRestartFault{Run: r}
+			die boundedRestartFault{r}
 		}) catch {
 		case Closed:
 		}
@@ -284,7 +284,7 @@ law RestartRunsAgain(n int) {
 	}
 	let kept = match task.ExitOf(exhausted) {
 	case task.Defected as d:
-		task.ReasonAs[boundedRestartFault](d) == option.Some[boundedRestartFault]{Value: boundedRestartFault{Run: limit + 1}}
+		task.ReasonAs[boundedRestartFault](d) == option.Some[boundedRestartFault]{boundedRestartFault{limit + 1}}
 	case _:
 		false
 	}
@@ -309,7 +309,7 @@ func policyOf(p int, limit int) Policy {
 	if p == 1 {
 		return LogFailures
 	}
-	Restart{Limit: limit}
+	Restart{limit}
 }
 
 // policyRun is the body of SetPoliciesDecideRestartLogAndStopSiblings'
@@ -324,7 +324,7 @@ func policyRun(p int, lim int, f int, held own setCapture, runs sync.Ref[int], e
 		}
 		let r = sync.Modify(runs, func(v int) (int, int) { (v + 1, v + 1) })
 		if r <= f {
-			die setDefect{Run: r}
+			die setDefect{r}
 		}
 	}) catch {
 	case Closed:
@@ -367,14 +367,14 @@ law SetPoliciesDecideRestartLogAndStopSiblings(failures uint8, limit uint8, poli
 	with context { time.Scheduler: c, time.Clock: c } {
 		let start = time.Clock.Now()
 		let t = task.Go() {
-			policyRun(p, lim, f, setCapture{closes: closes}, runs, exits, slept)
+			policyRun(p, lim, f, setCapture{closes}, runs, exits, slept)
 			0
 		}
 		let gives = (p == 0 && f > 0) || (p == 2 && f > lim)
 		let want = if p == 2 { if f > lim { lim + 1 } else { f + 1 } } else { 1 }
 		let ended = match task.ExitOf(t) {
 		case task.Defected as x:
-			gives && task.ReasonAs[setDefect](x) == option.Some[setDefect]{Value: setDefect{Run: want}} && slept.Get() == 0 && time.Clock.Now().Sub(start) == 0s
+			gives && task.ReasonAs[setDefect](x) == option.Some[setDefect]{setDefect{want}} && slept.Get() == 0 && time.Clock.Now().Sub(start) == 0s
 		case task.Done[int]:
 			!gives && slept.Get() == 1 && time.Clock.Now().Sub(start) == 1s
 		case _:

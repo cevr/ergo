@@ -32,17 +32,17 @@ func View(f mut ui.Frame[counter.Op], c counter.Count) {
 		ui.Row(f, row) {
 			ui.Text(f, "step")
 			ui.Each(f, Steps, func(by int) ui.Key { ui.ByInt(by) }) func(by int) {
-				ui.Check(f, "by \(by)", c.By == by, counter.StepBy{By: by})
+				ui.Check(f, "by \(by)", c.By == by, counter.StepBy{by})
 			}
 		}
 		ui.OnKey(f, func(k ui.KeyPress) option.Option[counter.Op] {
 			match k.Name {
 			case "+":
-				option.Some{Value: counter.Inc}
+				option.Some{counter.Inc}
 			case "-":
-				option.Some{Value: counter.Dec}
+				option.Some{counter.Dec}
 			case "0":
-				option.Some{Value: counter.Reset}
+				option.Some{counter.Reset}
 			case _:
 				option.None
 			}

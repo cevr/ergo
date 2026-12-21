@@ -93,7 +93,7 @@ let preamble = "type Deep { q int, r int }\n\ntype Inner { x int, y int, z Deep 
 type genProg { src string, dep bool }
 
 func program(n int) genProg {
-	let mut r = rng{s: (n%1000003+1000003)%1000003 + 7}
+	let mut r = rng{(n%1000003+1000003)%1000003 + 7}
 	let dep = next(&r, 2) == 1
 	let m = 1 + next(&r, 4)
 	let mut src = if dep { "import m/dep\n\n" } else { "" }
@@ -144,7 +144,7 @@ func depResolver(prog load.Program, known bool) DepReadResolver {
 	}
 	let d = load.TypeWholeAt(prog, 0)
 	let facts = Of(d.S, d.K, d.T, footprint.Of(d.S, d.K, d.T), UnknownDeps())
-	DepReadResolver{Read: func(c Callee, i int) Foot {
+	DepReadResolver{func(c Callee, i int) Foot {
 		let f = fnNamed(d, c.Name)
 		if c.Path != "m/dep" || f < 0 || i >= Params(facts, f) { Foot{Mode: ReadAll, Paths: [][]string{}} } else { FootOf(facts, f, i) }
 	}}
@@ -335,7 +335,7 @@ law ReadFootWorkIsLinear(n int) {
 // and forwarding a field of it.
 func unitSource(n int, u int, more bool) string {
 	let leaves = []string{"p.a", "p.b", "p.h", "p.c.x", "p.c.z.q", "p.c.z.r"}
-	let mut r = rng{s: (n%1000003+1000003)%1000003 + u*131 + 3}
+	let mut r = rng{(n%1000003+1000003)%1000003 + u*131 + 3}
 	let mut out = ""
 	for d in 0..2 {
 		let a = "a\(u)_\(d)"

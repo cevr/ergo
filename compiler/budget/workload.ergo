@@ -177,7 +177,7 @@ func ParseWorkload(text string) (Workload, []Problem) {
 		let key = fields[0]
 		let rest = fields[1:fields.Len()]
 		match seen.Get(key) {
-		case option.Some{Value: first}:
+		case option.Some{first}:
 			problems = problems.Append(Problem{Line: line, Text: "\(key) again (first on line \(first))"})
 			continue
 		case option.None:
@@ -279,7 +279,7 @@ func ParseWorkload(text string) (Workload, []Problem) {
 		}
 	}
 	match seen.Get("args") {
-	case option.Some{Value: line}:
+	case option.Some{line}:
 		if hasArgs {
 			if usesInput && w.InputKind == "" {
 				problems = problems.Append(Problem{Line: line, Text: "args name {input}, and there is no input line"})

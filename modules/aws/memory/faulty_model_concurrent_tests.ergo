@@ -12,7 +12,7 @@ func observeS3Key[S s3.S3](store S, key string) string fails awsPathDriveErr {
 	case s3.NotFound:
 		return "none"
 	case aws.Failed | aws.Malformed | http.RequestFailed:
-		return awsPathDriveErr{Message: "head failed"}
+		return awsPathDriveErr{"head failed"}
 	}
 	let n = match head.ContentLength {
 	case option.Some[int] as v:
@@ -42,13 +42,13 @@ func applyS3StoreAct[S s3.S3](store S, act awsPathAct) awsPathOut fails awsPathD
 	case AwsActPutStd as a:
 		let _ = store.PutObject(s3.PutObjectRequest{..s3.NewPutObjectRequest("bk", a.Key), Body: a.Body}) catch {
 		case aws.Failed | aws.Malformed | http.RequestFailed | s3.EncryptionTypeMismatch | s3.InvalidRequest | s3.InvalidWriteOffset | s3.TooManyParts:
-			return awsPathDriveErr{Message: "put std failed"}
+			return awsPathDriveErr{"put std failed"}
 		}
 		AwsOutPutOk
 	case AwsActPutGlacier as a:
 		let _ = store.PutObject(s3.PutObjectRequest{..s3.NewPutObjectRequest("bk", a.Key), Body: a.Body, StorageClass: option.Some[s3.StorageClass]{s3.StorageClassGlacier}}) catch {
 		case aws.Failed | aws.Malformed | http.RequestFailed | s3.EncryptionTypeMismatch | s3.InvalidRequest | s3.InvalidWriteOffset | s3.TooManyParts:
-			return awsPathDriveErr{Message: "put glacier failed"}
+			return awsPathDriveErr{"put glacier failed"}
 		}
 		AwsOutPutOk
 	case AwsActHead as a:
@@ -56,7 +56,7 @@ func applyS3StoreAct[S s3.S3](store S, act awsPathAct) awsPathOut fails awsPathD
 		case s3.NotFound:
 			return AwsOutNotFound
 		case aws.Failed | aws.Malformed | http.RequestFailed:
-			return awsPathDriveErr{Message: "head failed"}
+			return awsPathDriveErr{"head failed"}
 		}
 		let n = match out.ContentLength {
 		case option.Some[int] as v:
@@ -81,13 +81,13 @@ func applyS3StoreAct[S s3.S3](store S, act awsPathAct) awsPathOut fails awsPathD
 		case s3.InvalidObjectState:
 			return AwsOutInvalidState
 		case aws.Failed | aws.Malformed | http.RequestFailed | http.SinkFailed:
-			return awsPathDriveErr{Message: "get failed"}
+			return awsPathDriveErr{"get failed"}
 		}
-		AwsOutGet{Body: got.Get()}
+		AwsOutGet{got.Get()}
 	case AwsActDel as a:
 		let _ = store.DeleteObject(s3.NewDeleteObjectRequest("bk", a.Key)) catch {
 		case aws.Failed | aws.Malformed | http.RequestFailed:
-			return awsPathDriveErr{Message: "delete failed"}
+			return awsPathDriveErr{"delete failed"}
 		}
 		AwsOutDelOk
 	}
@@ -100,13 +100,13 @@ type awsModelStage {
 // onMemoryStage binds the stage over a fresh in-memory S3 client, as the
 // temporal laws drive it, so testing.Stage's laws run against it.
 let onMemoryStage = context {
-	testing.Stage[awsPathAct, awsPathObs]: awsModelStage{api: s3.New(http.InMemory(Handler(NewMemory())), aws.Unsigned)},
+	testing.Stage[awsPathAct, awsPathObs]: awsModelStage{s3.New(http.InMemory(Handler(NewMemory())), aws.Unsigned)},
 }
 
 func Do(st awsModelStage, act awsPathAct) fails testing.Refused {
 	let _ = applyS3StoreAct(st.api, act) catch {
 	case awsPathDriveErr as e:
-		return testing.Refused{Why: e.Message}
+		return testing.Refused{e.Message}
 	}
 }
 
@@ -245,7 +245,7 @@ law AwsS3FaultsFailClosed() {
 			case s3.NotFound | aws.Failed | aws.Malformed | http.RequestFailed:
 				return false
 			}
-			return still.ContentLength == option.Some[int]{Value: 2}
+			return still.ContentLength == option.Some[int]{2}
 		}
 		if !delOk {
 			return false
@@ -288,7 +288,7 @@ law AwsS3ModelTemporal() {
 					(v.K2 == "none" || v.K2 == "std:3")
 			})),
 		}
-		testing.AgreesAnd(m, awsModelStage{api: client}, 10, formulas) catch {
+		testing.AgreesAnd(m, awsModelStage{client}, 10, formulas) catch {
 		case testing.Diverged[awsPathAct, awsPathObs] | testing.TemporalBreach[awsPathAct, awsPathObs] | testing.Refused:
 			return false
 		}
@@ -335,7 +335,7 @@ law AwsS3ExploreTransports() {
 				Carry: func(act awsPathAct) awsPathOut fails testing.Refused {
 					applyS3StoreAct(viaHttp, act) catch {
 					case awsPathDriveErr as e:
-						return testing.Refused{Why: e.Message}
+						return testing.Refused{e.Message}
 					}
 				},
 				Snap: func() awsPathObs {
@@ -390,8 +390,8 @@ law AwsS3ConcurrentLinearizable() {
 		let k1 = gen.OneOf([]string{"k1", "k2"})
 		let k2 = gen.OneOf([]string{"k1", "k2"})
 		let plans = [][]awsConcAct{
-			[]awsConcAct{ConcPut{Key: k1, Body: "abc"}, ConcHead{Key: k1}, ConcDel{Key: k2}},
-			[]awsConcAct{ConcPut{Key: k2, Body: "hello"}, ConcHead{Key: k2}, ConcHead{Key: k1}},
+			[]awsConcAct{ConcPut{Key: k1, Body: "abc"}, ConcHead{k1}, ConcDel{k2}},
+			[]awsConcAct{ConcPut{Key: k2, Body: "hello"}, ConcHead{k2}, ConcHead{k1}},
 		}
 		testing.AgreesConcurrent(Map[string, int]{}, awsConcStep, plans, func(act awsConcAct) int {
 			match act {

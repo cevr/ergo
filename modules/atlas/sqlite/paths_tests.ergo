@@ -74,7 +74,7 @@ func sqlPathEnvelope(prefix string, seq int, cmd memory.PmCmd) memory.Envelope {
 	case memory.PmStageTransfer:
 		memory.Envelope{ID: cid, Actor: "sp", AtMs: int64(1200), LeaseFence: option.None, Command: memory.CmdStepLeaseCutover{LeaseID: "\(prefix)-lease", NewOwner: option.None, Action: cutover.ActStageTransfer}}
 	case memory.PmCommitCutover:
-		memory.Envelope{ID: cid, Actor: "sp", AtMs: int64(1300), LeaseFence: option.None, Command: memory.CmdStepLeaseCutover{LeaseID: "\(prefix)-lease", NewOwner: option.Some[handle.OwnerID]{Value: o2}, Action: cutover.ActCommitPersisted}}
+		memory.Envelope{ID: cid, Actor: "sp", AtMs: int64(1300), LeaseFence: option.None, Command: memory.CmdStepLeaseCutover{LeaseID: "\(prefix)-lease", NewOwner: option.Some[handle.OwnerID]{o2}, Action: cutover.ActCommitPersisted}}
 	case memory.PmCreateThread:
 		memory.Envelope{
 			ID:      cid, Actor: "sp", AtMs: int64(1400), LeaseFence: option.None,
@@ -133,7 +133,7 @@ type AtlasSQLitePaths {
 		let (openBefore, closeBefore) = Counts()
 		let res = explore.CheckPathsWithSink(
 			memory.PmModel(),
-			explore.ToDepth{Depth: 3},
+			explore.ToDepth{3},
 			explore.PathBounds{
 				MaxStates: 4096,
 				MaxEdges:  8192,
@@ -206,14 +206,14 @@ func lookupSQLSlot(id int) sqlSlot fails SQLDriveErr {
 	case option.Some[sqlSlot] as s:
 		s.Value
 	case option.None:
-		SQLDriveErr{detail: "missing slot \(id)"}
+		SQLDriveErr{"missing slot \(id)"}
 	}
 }
 
 func OpenSession(_ atlasSQLitePathProvider) int fails SQLDriveErr needs go.Foreign {
 	let dir = freshWALDir() catch {
 	case memory.StoreFailed as e:
-		return SQLDriveErr{detail: e.Reason}
+		return SQLDriveErr{e.Reason}
 	}
 	let name = "atlas-paths.db"
 	let cached = sync.Modify(sqlCachedStore, func(cur option.Option[Store]) (option.Option[Store], option.Option[Store]) {
@@ -223,20 +223,20 @@ func OpenSession(_ atlasSQLitePathProvider) int fails SQLDriveErr needs go.Forei
 	case option.Some[Store] as existing:
 		resetStoreData(existing.Value) catch {
 		case memory.StoreFailed as e:
-			return SQLDriveErr{detail: e.Reason}
+			return SQLDriveErr{e.Reason}
 		}
 	case option.None:
 		cleanupVerifyDB(dir, name)
 		let opened = Open("\(dir)/\(name)") catch {
 		case memory.StoreFailed as e:
 			cleanupVerifyDB(dir, name)
-			return SQLDriveErr{detail: e.Reason}
+			return SQLDriveErr{e.Reason}
 		}
 		resetStoreData(opened) catch {
 		case memory.StoreFailed as e:
 			closeSafe(opened)
 			cleanupVerifyDB(dir, name)
-			return SQLDriveErr{detail: e.Reason}
+			return SQLDriveErr{e.Reason}
 		}
 	}
 	let id = sync.Modify(sqlNextSlotID, func(cur int) (int, int) { (cur + 1, cur + 1) })
@@ -253,7 +253,7 @@ func OpenSession(_ atlasSQLitePathProvider) int fails SQLDriveErr needs go.Forei
 
 func ReadSession(_ atlasSQLitePathProvider, id int) explore.Observed[memory.PmState, memory.PmReply, core.Never] fails SQLDriveErr needs go.Foreign {
 	let slot = try lookupSQLSlot(id)
-	explore.InitialRead[memory.PmState]{State: projectSQLState(slot.store, slot.prefix)}
+	explore.InitialRead[memory.PmState]{projectSQLState(slot.store, slot.prefix)}
 }
 
 func ApplySession(_ atlasSQLitePathProvider, id int, cmd memory.PmCmd) explore.Observed[memory.PmState, memory.PmReply, core.Never] fails SQLDriveErr needs go.Foreign {
@@ -279,13 +279,13 @@ func ApplySession(_ atlasSQLitePathProvider, id int, cmd memory.PmCmd) explore.O
 	let env = sqlPathEnvelope(slot.prefix, n, cmd)
 	let _ = slot.store.Execute(env) catch {
 	case memory.StoreFailed as e:
-		return SQLDriveErr{detail: e.Reason}
+		return SQLDriveErr{e.Reason}
 	case memory.NotFound | memory.AlreadyExists | memory.InvalidTransition | memory.CommandReused | memory.InvalidInput | memory.LeaseFenced | memory.ThreadDomainErr | memory.SubagentDomainErr | memory.HandleDomainErr | memory.LimitDomainErr | memory.RequestDomainErr | memory.CutoverDomainErr:
 		return memory.PmReject(projectSQLState(slot.store, slot.prefix))
 	}
 	let after = projectSQLState(slot.store, slot.prefix)
 	explore.StepResult[memory.PmState, memory.PmReply, core.Never]{
-		Step: explore.StepObs[memory.PmState, memory.PmReply, core.Never]{Kind: explore.DisEnter, State: option.Some[memory.PmState]{Value: after}, Outputs: []memory.PmReply{}, Error: option.None, Terminal: false},
+		explore.StepObs[memory.PmState, memory.PmReply, core.Never]{Kind: explore.DisEnter, State: option.Some[memory.PmState]{after}, Outputs: []memory.PmReply{}, Error: option.None, Terminal: false},
 	}
 }
 
@@ -301,7 +301,7 @@ func CloseSession(_ atlasSQLitePathProvider, id int) needs go.Foreign {
 	}
 	slot.closed.Set(true)
 	sqlCloses.Update(func(cur int) int { cur + 1 })
-	sqlCachedStore.Set(option.Some[Store]{Value: slot.store})
+	sqlCachedStore.Set(option.Some[Store]{slot.store})
 }
 
 func Counts(_ atlasSQLitePathProvider) (int, int) {

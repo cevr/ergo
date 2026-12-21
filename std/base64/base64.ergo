@@ -191,7 +191,7 @@ func decode(table [256]byte, s string) string fails Malformed {
 				if j == 0 {
 					return out.Slice(0, di).Text()
 				}
-				fail Malformed{Offset: si - j}
+				fail Malformed{si - j}
 			}
 			let c = s[si]
 			si = si + 1
@@ -213,20 +213,20 @@ func decode(table [256]byte, s string) string fails Malformed {
 				continue
 			}
 			if c != '=' {
-				fail Malformed{Offset: si - 1}
+				fail Malformed{si - 1}
 			}
 			if j == 0 || j == 1 {
-				fail Malformed{Offset: si - 1}
+				fail Malformed{si - 1}
 			}
 			if j == 2 {
 				for si < n && (s[si] == '\n' || s[si] == '\r') {
 					si = si + 1
 				}
 				if si == n {
-					fail Malformed{Offset: n}
+					fail Malformed{n}
 				}
 				if s[si] != '=' {
-					fail Malformed{Offset: si - 1}
+					fail Malformed{si - 1}
 				}
 				si = si + 1
 			}
@@ -234,7 +234,7 @@ func decode(table [256]byte, s string) string fails Malformed {
 				si = si + 1
 			}
 			if si < n {
-				fail Malformed{Offset: si}
+				fail Malformed{si}
 			}
 			dlen = j
 			break

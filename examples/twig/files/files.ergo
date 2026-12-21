@@ -49,7 +49,7 @@ law ReadAnswersAWrittenSourceAndNamesAMissingOne(pick uint8) {
 type Disk { files fs.Files } implements script.Sources
 
 // New is the provider over files.
-func New(files fs.Files) Disk { Disk{files: files} }
+func New(files fs.Files) Disk { Disk{files} }
 
 // Read is the whole text of the file at path.
 func Read(d Disk, path string) string fails script.Unreadable {

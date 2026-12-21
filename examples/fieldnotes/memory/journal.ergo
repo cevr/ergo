@@ -18,7 +18,7 @@ func NewJournal(entries []journal.Entry) Journal {
 			kept = kept.Append(e)
 		}
 	}
-	Journal{entries: slices.SortFunc(kept, func(a journal.Entry, b journal.Entry) int {
+	Journal{slices.SortFunc(kept, func(a journal.Entry, b journal.Entry) int {
 		if journal.Before(a, b) {
 			return -1
 		}
@@ -37,5 +37,5 @@ func Read(j Journal, slug string) journal.Entry fails journal.Missing {
 			return e
 		}
 	}
-	journal.Missing{Slug: slug}
+	journal.Missing{slug}
 }

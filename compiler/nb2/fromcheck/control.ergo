@@ -417,7 +417,7 @@ func closerClose(pb mut Pb, t int) option.Option[closerCall] fails Refused {
 	if tt.Kind == mir.KCap {
 		for f in tt.Fields {
 			if f.Name == "Close" && pb.tab.Types[f.T].Kind == mir.KFunc && pb.tab.Types[f.T].Params.Len() == 0 {
-				return option.Some{Value: closerCall{pkg: -1, fn: -1, op: "Close"}}
+				return option.Some{closerCall{pkg: -1, fn: -1, op: "Close"}}
 			}
 		}
 		return option.None
@@ -443,7 +443,7 @@ func closerClose(pb mut Pb, t int) option.Option[closerCall] fails Refused {
 		if f.Close {
 			let ops = store.OperandsOf(d.S, f.Sig)
 			if ops.Len() > 0 && store.KindOfType(d.S, ops[0]) == store.KNamed && store.TypeNameText(d.S, store.ArgOf(d.S, ops[0])) == name {
-				return option.Some{Value: closerCall{pkg: at, fn: i, op: ""}}
+				return option.Some{closerCall{pkg: at, fn: i, op: ""}}
 			}
 		}
 	}
@@ -480,7 +480,7 @@ func blockLetName(pb mut Pb, fb mut Fb, n dense.ID[syntax.Node]) option.Option[d
 	if syntax.Len(vs.Names) != 1 {
 		return option.None
 	}
-	option.Some{Value: syntax.Item(tr, vs.Names, 0)}
+	option.Some{syntax.Item(tr, vs.Names, 0)}
 }
 
 // controlFrameOwnedParams are the owned parameter names of the function
@@ -664,7 +664,7 @@ func parentOf(pb mut Pb, fb mut Fb, n dense.ID[syntax.Node]) option.Option[dense
 	case option.None:
 		return option.None
 	}
-	option.Some{Value: syntax.NodeAt(d.K.Parsed[file].Tree, row)}
+	option.Some{syntax.NodeAt(d.K.Parsed[file].Tree, row)}
 }
 
 // localReadOnly is whether every use of the binding whose declaration
@@ -971,7 +971,7 @@ func exitCloserOf(pb mut Pb, fb mut Fb, n dense.ID[syntax.Node]) option.Option[i
 	if l < 0 || (try closerClose(pb, fb.locals[l])) == option.None || !(try localReadOnly(pb, fb, pn)) {
 		return option.None
 	}
-	option.Some{Value: l}
+	option.Some{l}
 }
 
 // paramClosers is the locals of the own Closer parameters of the frame
@@ -1459,7 +1459,7 @@ func shownCompare(pb mut Pb, fb mut Fb, x dense.ID[syntax.Node]) option.Option[s
 		if lt < 0 || rt < 0 || !printable(pb, fb, lt, 0) || !printable(pb, fb, rt, 0) {
 			return option.None
 		}
-		option.Some{Value: b}
+		option.Some{b}
 	case _:
 		option.None
 	}

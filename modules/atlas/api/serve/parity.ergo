@@ -17,7 +17,7 @@ func runOutcomeJSON(svc api.Service, req apiapi.Request) string {
 
 func buildParityScript() []apiapi.Request {
 	[]apiapi.Request{
-		apiapi.ThreadCreateRequest{Input: api.ThreadCreateInput{
+		apiapi.ThreadCreateRequest{api.ThreadCreateInput{
 			CommandID:          "p-tc-1",
 			Actor:              "root",
 			AtMs:               int64(1000),
@@ -34,7 +34,7 @@ func buildParityScript() []apiapi.Request {
 			LinkOriginKind:     json.Absent,
 			LinkOriginTarget:   json.Absent,
 		}},
-		apiapi.ThreadCreateRequest{Input: api.ThreadCreateInput{
+		apiapi.ThreadCreateRequest{api.ThreadCreateInput{
 			CommandID:          "p-tc-dup",
 			Actor:              "root",
 			AtMs:               int64(1001),
@@ -51,7 +51,7 @@ func buildParityScript() []apiapi.Request {
 			LinkOriginKind:     json.Absent,
 			LinkOriginTarget:   json.Absent,
 		}},
-		apiapi.ThreadCreateRequest{Input: api.ThreadCreateInput{
+		apiapi.ThreadCreateRequest{api.ThreadCreateInput{
 			CommandID:          "p-tc-1",
 			Actor:              "root",
 			AtMs:               int64(1002),
@@ -68,7 +68,7 @@ func buildParityScript() []apiapi.Request {
 			LinkOriginKind:     json.Absent,
 			LinkOriginTarget:   json.Absent,
 		}},
-		apiapi.DriverSwitchRequest{Input: api.DriverSwitchInput{
+		apiapi.DriverSwitchRequest{api.DriverSwitchInput{
 			CommandID:          "p-ds-1",
 			Actor:              "root",
 			AtMs:               int64(1010),
@@ -80,7 +80,7 @@ func buildParityScript() []apiapi.Request {
 			AgyDirectSupported: false,
 			SharedHome:         json.Absent,
 		}},
-		apiapi.PromptEnqueueRequest{Input: api.PromptEnqueueInput{
+		apiapi.PromptEnqueueRequest{api.PromptEnqueueInput{
 			CommandID:     "p-pe-1",
 			Actor:         "user",
 			AtMs:          int64(1020),
@@ -89,14 +89,14 @@ func buildParityScript() []apiapi.Request {
 			Body:          "next step",
 			RequestedMode: "ask",
 		}},
-		apiapi.TurnStartRequest{Input: api.TurnStartInput{
+		apiapi.TurnStartRequest{api.TurnStartInput{
 			CommandID: "p-ts-1",
 			Actor:     "root",
 			AtMs:      int64(1030),
 			ThreadID:  "p-th-1",
 			TurnID:    "t-1",
 		}},
-		apiapi.TurnStepRequest{Input: api.TurnStepInput{
+		apiapi.TurnStepRequest{api.TurnStepInput{
 			CommandID:     "p-delta-1",
 			Actor:         "driver",
 			AtMs:          int64(1040),
@@ -106,7 +106,7 @@ func buildParityScript() []apiapi.Request {
 			FailureDetail: json.Absent,
 			ResetAtMs:     json.Absent,
 		}},
-		apiapi.TurnStepRequest{Input: api.TurnStepInput{
+		apiapi.TurnStepRequest{api.TurnStepInput{
 			CommandID:     "p-fin-1",
 			Actor:         "driver",
 			AtMs:          int64(1050),
@@ -116,15 +116,15 @@ func buildParityScript() []apiapi.Request {
 			FailureDetail: json.Absent,
 			ResetAtMs:     json.Absent,
 		}},
-		apiapi.PromptDequeueRequest{Input: api.PromptDequeueInput{
+		apiapi.PromptDequeueRequest{api.PromptDequeueInput{
 			CommandID: "p-pd-1",
 			Actor:     "root",
 			AtMs:      int64(1060),
 			ThreadID:  "p-th-1",
 		}},
-		apiapi.ThreadGetRequest{Input: api.ThreadTargetInput{ThreadID: "p-th-1"}},
-		apiapi.ThreadGetRequest{Input: api.ThreadTargetInput{ThreadID: "missing-thread"}},
-		apiapi.SubagentTreeInitRequest{Input: api.SubagentTreeInitInput{
+		apiapi.ThreadGetRequest{api.ThreadTargetInput{"p-th-1"}},
+		apiapi.ThreadGetRequest{api.ThreadTargetInput{"missing-thread"}},
+		apiapi.SubagentTreeInitRequest{api.SubagentTreeInitInput{
 			CommandID: "p-si-1",
 			Actor:     "root",
 			AtMs:      int64(1070),
@@ -133,7 +133,7 @@ func buildParityScript() []apiapi.Request {
 			MaxFanOut: 4,
 			MaxBudget: 8,
 		}},
-		apiapi.SubagentSpawnRequest{Input: api.SubagentSpawnInput{
+		apiapi.SubagentSpawnRequest{api.SubagentSpawnInput{
 			CommandID: "p-ss-1",
 			Actor:     "root",
 			AtMs:      int64(1080),
@@ -142,7 +142,7 @@ func buildParityScript() []apiapi.Request {
 			ChildID:   "p-child-1",
 			Role:      "implementor",
 		}},
-		apiapi.HandleOpenRequest{Input: api.HandleOpenInput{
+		apiapi.HandleOpenRequest{api.HandleOpenInput{
 			CommandID:     "p-ho-1",
 			Actor:         "srv",
 			AtMs:          int64(1090),
@@ -156,7 +156,7 @@ func buildParityScript() []apiapi.Request {
 			SubagentRoot:  json.Absent,
 			NodeID:        json.Absent,
 		}},
-		apiapi.OwnerCallsRetireRequest{Input: api.OwnerCallsRetireInput{
+		apiapi.OwnerCallsRetireRequest{api.OwnerCallsRetireInput{
 			CommandID:     "p-ret-1",
 			Actor:         "boot",
 			AtMs:          int64(1100),
@@ -164,7 +164,7 @@ func buildParityScript() []apiapi.Request {
 			OwnerLocation: "us1",
 			OwnerEpoch:    1,
 		}},
-		apiapi.QuestionAskRequest{Input: api.QuestionAskInput{
+		apiapi.QuestionAskRequest{api.QuestionAskInput{
 			CommandID:     "p-qa-1",
 			Actor:         "child",
 			AtMs:          int64(1110),
@@ -181,7 +181,7 @@ func buildParityScript() []apiapi.Request {
 			Options:       []string{"yes", "no"},
 			TargetRole:    "implementor",
 		}},
-		apiapi.QuestionAnswerRequest{Input: api.QuestionAnswerInput{
+		apiapi.QuestionAnswerRequest{api.QuestionAnswerInput{
 			CommandID:  "p-qans-1",
 			Actor:      "user",
 			AtMs:       int64(1120),
@@ -189,7 +189,7 @@ func buildParityScript() []apiapi.Request {
 			Answer:     "yes",
 			Responder:  "primary",
 		}},
-		apiapi.PoolAccountUpsertRequest{Input: api.PoolAccountUpsertInput{
+		apiapi.PoolAccountUpsertRequest{api.PoolAccountUpsertInput{
 			CommandID:       "p-pa-1",
 			Actor:           "pool",
 			AtMs:            int64(1130),
@@ -204,7 +204,7 @@ func buildParityScript() []apiapi.Request {
 			InflightStarts:  1,
 			LimitedUntilMs:  int64(0),
 		}},
-		apiapi.PoolHoldOpenRequest{Input: api.PoolHoldOpenInput{
+		apiapi.PoolHoldOpenRequest{api.PoolHoldOpenInput{
 			CommandID:      "p-pho-1",
 			Actor:          "pool",
 			AtMs:           int64(1140),
@@ -214,8 +214,8 @@ func buildParityScript() []apiapi.Request {
 			RetryAtMs:      int64(1200),
 			ParentNotified: false,
 		}},
-		apiapi.PoolViewRequest{Input: api.PoolViewInput{NowMs: int64(1250)}},
-		apiapi.KernelSnapshotSaveRequest{Input: api.KernelSnapshotSaveInput{
+		apiapi.PoolViewRequest{api.PoolViewInput{int64(1250)}},
+		apiapi.KernelSnapshotSaveRequest{api.KernelSnapshotSaveInput{
 			CommandID:     "p-ks-1",
 			Actor:         "kernel",
 			AtMs:          int64(1260),
@@ -226,7 +226,7 @@ func buildParityScript() []apiapi.Request {
 			SnapshotBytes: 2,
 			LostNotice:    "",
 		}},
-		apiapi.LeaseAcquireRequest{Input: api.LeaseAcquireInput{
+		apiapi.LeaseAcquireRequest{api.LeaseAcquireInput{
 			CommandID:     "p-la-1",
 			Actor:         "boot",
 			AtMs:          int64(1270),
@@ -236,8 +236,8 @@ func buildParityScript() []apiapi.Request {
 			OwnerEpoch:    1,
 			ExpectedEpoch: 0,
 		}},
-		apiapi.HostCapacityGetRequest{Input: api.HostCapacityInput{Volumes: []string{"/"}}},
-		apiapi.WellnessReportGetRequest{Input: api.WellnessReportInput{
+		apiapi.HostCapacityGetRequest{api.HostCapacityInput{[]string{"/"}}},
+		apiapi.WellnessReportGetRequest{api.WellnessReportInput{
 			NowMs:                int64(1280),
 			Volumes:              []string{"/"},
 			LiveOwnersConfigured: false,
@@ -246,12 +246,12 @@ func buildParityScript() []apiapi.Request {
 			MinMemAvailGiB:       json.Absent,
 			MaxDiskUsedPct:       json.Absent,
 		}},
-		apiapi.ThreadArchiveRequest{Input: api.ThreadArchiveInput{
+		apiapi.ThreadArchiveRequest{api.ThreadArchiveInput{
 			CommandID:     "p-ta-1",
 			Actor:         "root",
 			AtMs:          int64(1290),
 			ThreadID:      "p-th-1",
-			ArchiveReason: json.Present[string]{Value: "done"},
+			ArchiveReason: json.Present[string]{"done"},
 		}},
 	}
 }
@@ -352,7 +352,7 @@ func seedSurfaceThread(srv AtlasServer) (string, int) fails memory.NotFound | me
 		ThreadID:  "th-1",
 		TurnID:    "turn-initial",
 	})
-	let tsNow = try srv.Service.ThreadGet(api.ThreadTargetInput{ThreadID: "th-1"})
+	let tsNow = try srv.Service.ThreadGet(api.ThreadTargetInput{"th-1"})
 	let sessID = match tsNow.ActiveSessionID {
 	case json.Present[string] as s:
 		s.Value
@@ -373,7 +373,7 @@ func seedSurfaceThread(srv AtlasServer) (string, int) fails memory.NotFound | me
 }
 
 func verifyHttpAndCliSurfaces(srv AtlasServer) bool fails memory.NotFound | memory.InvalidInput | memory.StoreFailed | http.Started {
-	let directOut = try srv.Service.ThreadGet(api.ThreadTargetInput{ThreadID: "th-1"})
+	let directOut = try srv.Service.ThreadGet(api.ThreadTargetInput{"th-1"})
 	let directJSON = json.Encode(json.Codec[api.ThreadSnapshot]{MaxBytes: 0, MaxDepth: 0}, directOut)
 	let cliOut = RunCLI(srv, []string{"--json", "thread-get", "-thread-id=th-1"})
 	if cliOut.Code != 0 || strings.TrimSpace(cliOut.Out) != directJSON {
@@ -462,7 +462,7 @@ func checkIdleExpiryRevivalAndRevoke(srv AtlasServer, clockRef sync.Ref[int64], 
 		Actor:         "root",
 		AtMs:          turnAt + int64(20),
 		ThreadID:      "th-1",
-		ArchiveReason: json.Present[string]{Value: "closed"},
+		ArchiveReason: json.Present[string]{"closed"},
 	})
 	let afterArchiveResp = try sendJSONHttp(srv, "/threads/th-1/mcp", thSessHdrs, "{\"jsonrpc\":\"2.0\",\"id\":10,\"method\":\"tools/call\",\"params\":{\"name\":\"thread-get\",\"arguments\":{\"threadID\":\"th-1\"}}}")
 	let _ = TickWellness(srv)
@@ -501,7 +501,7 @@ func runSurfaceFlow(store memory.Store) bool fails memory.NotFound | memory.Alre
 		Gen:            sessGen,
 		NowMs:          int64(1000035),
 		AudienceKind:   "outside",
-		ClientID:       json.Present[string]{Value: "ui-observer"},
+		ClientID:       json.Present[string]{"ui-observer"},
 		Scopes:         []string{"*"},
 		RotateExisting: false,
 	})
@@ -566,7 +566,7 @@ func sendJSONHttp(srv AtlasServer, path string, headers []http.Field, body strin
 			RawPath: path,
 			Query:   []http.Field{},
 			Header:  headers,
-			Body:    http.Buffered{Text: body},
+			Body:    http.Buffered{body},
 		})
 	}
 }
@@ -579,7 +579,7 @@ func getHttp(srv AtlasServer, path string, headers []http.Field) http.Response f
 			RawPath: path,
 			Query:   []http.Field{},
 			Header:  headers,
-			Body:    http.Buffered{Text: ""},
+			Body:    http.Buffered{""},
 		})
 	}
 }

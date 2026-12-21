@@ -259,11 +259,11 @@ func MergeFiles(base []byte, ours []byte, theirs []byte, opts MergeOptions) Merg
 
 	if slices.Equal(ours, theirs) || slices.Equal(theirs, base) {
 		let lines = diff.SplitLines(ours)
-		return MergeResult{Content: copyBytes(ours), Status: Clean, ConflictCount: 0, Hunks: []Hunk{CleanHunk{Lines: lines}}}
+		return MergeResult{Content: copyBytes(ours), Status: Clean, ConflictCount: 0, Hunks: []Hunk{CleanHunk{lines}}}
 	}
 	if slices.Equal(ours, base) {
 		let lines = diff.SplitLines(theirs)
-		return MergeResult{Content: copyBytes(theirs), Status: Clean, ConflictCount: 0, Hunks: []Hunk{CleanHunk{Lines: lines}}}
+		return MergeResult{Content: copyBytes(theirs), Status: Clean, ConflictCount: 0, Hunks: []Hunk{CleanHunk{lines}}}
 	}
 
 	let baseLines = diff.SplitLines(base)
@@ -316,7 +316,7 @@ func MergeFiles(base []byte, ours []byte, theirs []byte, opts MergeOptions) Merg
 
 		if basePos < winStart {
 			let unchanged = baseLines[basePos:winStart]
-			hunks = hunks.Append(CleanHunk{Lines: unchanged})
+			hunks = hunks.Append(CleanHunk{unchanged})
 			for l in unchanged {
 				rendered = rendered.Append(l)
 			}
@@ -324,13 +324,13 @@ func MergeFiles(base []byte, ours []byte, theirs []byte, opts MergeOptions) Merg
 
 		if j == jEnd {
 			let side = reconstructSide(baseLines, oursLines, winStart, winEnd, oursEdits[i:iEnd])
-			hunks = hunks.Append(CleanHunk{Lines: side})
+			hunks = hunks.Append(CleanHunk{side})
 			for l in side {
 				rendered = rendered.Append(l)
 			}
 		} else if i == iEnd {
 			let side = reconstructSide(baseLines, theirsLines, winStart, winEnd, theirsEdits[j:jEnd])
-			hunks = hunks.Append(CleanHunk{Lines: side})
+			hunks = hunks.Append(CleanHunk{side})
 			for l in side {
 				rendered = rendered.Append(l)
 			}
@@ -339,7 +339,7 @@ func MergeFiles(base []byte, ours []byte, theirs []byte, opts MergeOptions) Merg
 			let oursSec = reconstructSide(baseLines, oursLines, winStart, winEnd, oursEdits[i:iEnd])
 			let theirsSec = reconstructSide(baseLines, theirsLines, winStart, winEnd, theirsEdits[j:jEnd])
 			if slices.Equal(oursSec, theirsSec) {
-				hunks = hunks.Append(CleanHunk{Lines: oursSec})
+				hunks = hunks.Append(CleanHunk{oursSec})
 				for l in oursSec {
 					rendered = rendered.Append(l)
 				}
@@ -360,7 +360,7 @@ func MergeFiles(base []byte, ours []byte, theirs []byte, opts MergeOptions) Merg
 				}
 				if trimPref > 0 {
 					let pre = oursSec[:trimPref]
-					hunks = hunks.Append(CleanHunk{Lines: pre})
+					hunks = hunks.Append(CleanHunk{pre})
 					for l in pre {
 						rendered = rendered.Append(l)
 					}
@@ -378,12 +378,12 @@ func MergeFiles(base []byte, ours []byte, theirs []byte, opts MergeOptions) Merg
 				let midB = baseSec[bPre : baseSec.Len()-bSuff]
 				match opts.Favor {
 				case FavorOurs:
-					hunks = hunks.Append(CleanHunk{Lines: midO})
+					hunks = hunks.Append(CleanHunk{midO})
 					for l in midO {
 						rendered = rendered.Append(l)
 					}
 				case FavorTheirs:
-					hunks = hunks.Append(CleanHunk{Lines: midT})
+					hunks = hunks.Append(CleanHunk{midT})
 					for l in midT {
 						rendered = rendered.Append(l)
 					}
@@ -397,7 +397,7 @@ func MergeFiles(base []byte, ours []byte, theirs []byte, opts MergeOptions) Merg
 						combined = combined.Append(l)
 						rendered = rendered.Append(l)
 					}
-					hunks = hunks.Append(CleanHunk{Lines: combined})
+					hunks = hunks.Append(CleanHunk{combined})
 				case FavorNone:
 					hunks = hunks.Append(ConflictHunk{Base: midB, Ours: midO, Theirs: midT})
 					rendered = renderConflictHunk(rendered, midB, midO, midT, opts)
@@ -405,7 +405,7 @@ func MergeFiles(base []byte, ours []byte, theirs []byte, opts MergeOptions) Merg
 				}
 				if trimSuff > 0 {
 					let suf = oursSec[oursSec.Len()-trimSuff:]
-					hunks = hunks.Append(CleanHunk{Lines: suf})
+					hunks = hunks.Append(CleanHunk{suf})
 					for l in suf {
 						rendered = rendered.Append(l)
 					}
@@ -420,7 +420,7 @@ func MergeFiles(base []byte, ours []byte, theirs []byte, opts MergeOptions) Merg
 
 	if basePos < baseLines.Len() {
 		let tail = baseLines[basePos:]
-		hunks = hunks.Append(CleanHunk{Lines: tail})
+		hunks = hunks.Append(CleanHunk{tail})
 		for l in tail {
 			rendered = rendered.Append(l)
 		}

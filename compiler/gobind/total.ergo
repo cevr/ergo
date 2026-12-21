@@ -170,7 +170,7 @@ func isSymProven(entries []totalDeclEntry, sym uint32) option.Option[int] {
 	}
 	for i, e in entries {
 		if e.sym == sym {
-			return option.Some{Value: i}
+			return option.Some{i}
 		}
 	}
 	option.None
@@ -245,7 +245,7 @@ func totalCall(gt GoTypeTable, ga GoAstTable, entries []totalDeclEntry, c uint32
 		}
 		if okind == ObjFunc {
 			match isSymProven(entries, astFuncSym(ga, fun)) {
-			case option.Some{Value: idx}:
+			case option.Some{idx}:
 				return entries[idx].proven
 			case option.None:
 				return false
@@ -258,7 +258,7 @@ func totalCall(gt GoTypeTable, ga GoAstTable, entries []totalDeclEntry, c uint32
 			return false
 		}
 		let idx = match isSymProven(entries, astFuncSym(ga, fun)) {
-		case option.Some{Value: i}:
+		case option.Some{i}:
 			i
 		case option.None:
 			return false

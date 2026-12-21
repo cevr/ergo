@@ -57,15 +57,15 @@ func commands(moves []int) []script.Command {
 		let topic = topics[pick(m/20, topics.Len())]
 		let c = match pick(m, 5) {
 		case 0:
-			script.Send{Signal: route.Submit{Request: route.Request{ID: id, Change: route.Add{Topic: topic, Dest: dests[pick(m/60, dests.Len())]}}}}
+			script.Send{route.Submit{route.Request{ID: id, Change: route.Add{Topic: topic, Dest: dests[pick(m/60, dests.Len())]}}}}
 		case 1:
-			script.Send{Signal: route.Submit{Request: route.Request{ID: id, Change: route.Remove{Topic: topic}}}}
+			script.Send{route.Submit{route.Request{ID: id, Change: route.Remove{topic}}}}
 		case 2:
-			script.Send{Signal: route.Abort{ID: id}}
+			script.Send{route.Abort{id}}
 		case 3:
-			script.Send{Signal: route.Reply{Yes: true}}
+			script.Send{route.Reply{true}}
 		case _:
-			script.Send{Signal: route.Reply{Yes: false}}
+			script.Send{route.Reply{false}}
 		}
 		out = out.Append(c)
 	}
@@ -177,7 +177,7 @@ law HostSeesItsEntry(n int) {
 		case actor.Stopped:
 			return false
 		}
-		c.Ask(route.Message{Body: "x"}) catch {
+		c.Ask(route.Message{"x"}) catch {
 		case actor.Stopped:
 			return false
 		}
@@ -190,12 +190,12 @@ law HostSeesItsEntry(n int) {
 			}
 			match o {
 			case route.Delivered as m:
-				carried = option.Some[route.Delivered]{Value: m}
+				carried = option.Some[route.Delivered]{m}
 			case route.Question:
 			}
 		}
 		d.Stop()
-		carried == option.Some[route.Delivered]{Value: route.Delivered{Topic: "logs", Dest: "disk", Body: "x"}}
+		carried == option.Some[route.Delivered]{route.Delivered{Topic: "logs", Dest: "disk", Body: "x"}}
 	}
 }
 
@@ -214,7 +214,7 @@ type Router = actor.Actor[route.Router, route.Signal, machines.Decision[route.Ro
 // applied is whether the router r applied the request id, a route of
 // logs to disk, and is idle again: a new idle entry, with new couriers.
 func applied(r Router, id int) bool {
-	let _ = r.Ask(route.Submit{Request: route.Request{ID: id, Change: route.Add{Topic: "logs", Dest: "disk"}}}) catch {
+	let _ = r.Ask(route.Submit{route.Request{ID: id, Change: route.Add{Topic: "logs", Dest: "disk"}}}) catch {
 	case actor.Stopped:
 		return false
 	}
@@ -257,7 +257,7 @@ func InjectIfArmed(d Directory) defects {
 	let crash = sync.Modify(d.armed, func(b bool) (bool, bool) { (b, false) })
 	if crash {
 		let attempt = sync.Modify(d.attempts, func(n int) (int, int) { (n + 1, n + 1) })
-		die RegistryCrashInjected{Attempt: attempt}
+		die RegistryCrashInjected{attempt}
 	}
 }
 
@@ -286,7 +286,7 @@ law InjectIfArmedRaisesNominalFault(times int) {
 		}
 		let raised = match task.ExitOf(t) {
 		case task.Defected as x:
-			task.ReasonAs[RegistryCrashInjected](x) == option.Some[RegistryCrashInjected]{Value: RegistryCrashInjected{Attempt: i + 1}}
+			task.ReasonAs[RegistryCrashInjected](x) == option.Some[RegistryCrashInjected]{RegistryCrashInjected{i + 1}}
 		case _:
 			false
 		}
@@ -303,16 +303,16 @@ func Check(d Directory, t route.Table, change route.Change) route.Table fails ro
 	match change {
 	case route.Add as a:
 		if !Known(a.Dest) {
-			return route.Unknown{Why: "no destination \(a.Dest)"}
+			return route.Unknown{"no destination \(a.Dest)"}
 		}
 		let after = route.Routed(t, a.Topic, a.Dest)
 		if after.Routes.Len() > Room {
-			return route.Unknown{Why: "the table holds \(Room) routes"}
+			return route.Unknown{"the table holds \(Room) routes"}
 		}
 		after
 	case route.Remove as r:
 		if route.DestOf(t, r.Topic) == option.None {
-			return route.Unknown{Why: "no route for \(r.Topic)"}
+			return route.Unknown{"no route for \(r.Topic)"}
 		}
 		route.Unrouted(t, r.Topic)
 	}

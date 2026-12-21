@@ -38,19 +38,19 @@ type Command = Replay{Plain bool} | Events{Each bool} | Gen{Seed int, Size int}
 func Parse(args []string) Command fails os.Exit {
 	match (if args.Len() == 0 { "" } else { args[0] }, args.Len()) {
 	case ("replay", 1):
-		Replay{Plain: false}
+		Replay{false}
 	case ("replay", 2):
 		if args[1] != "-plain" {
 			return os.Exit{Code: 2, Message: Usage}
 		}
-		Replay{Plain: true}
+		Replay{true}
 	case ("events", 1):
-		Events{Each: true}
+		Events{true}
 	case ("events", 2):
 		if args[1] != "-tally" {
 			return os.Exit{Code: 2, Message: Usage}
 		}
-		Events{Each: false}
+		Events{false}
 	case ("gen", 3):
 		Gen{Seed: try count(args[1]), Size: try count(args[2])}
 	case (_, _):

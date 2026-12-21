@@ -72,7 +72,7 @@ func ParseName(funcName string) option.Option[string] {
 	if !strings.HasPrefix(funcName, "Parse") || funcName.Len() <= 5 {
 		return option.None
 	}
-	option.Some[string]{Value: funcName[5:]}
+	option.Some[string]{funcName[5:]}
 }
 
 func nodeText(p syntax.Parsed, src string, id dense.ID[syntax.Node]) string {
@@ -290,7 +290,7 @@ func LookupParsedLaw(t ParsedLawTable, rec string, name string) option.Option[ui
 	case option.Some[uint32] as kid:
 		let ki = int(kid.Value)
 		if ki < t.KeyIndex.Len() && t.KeyIndex[ki] > uint32(0) {
-			return option.Some[uint32]{Value: t.KeyIndex[ki] - uint32(1)}
+			return option.Some[uint32]{t.KeyIndex[ki] - uint32(1)}
 		}
 		option.None
 	case option.None:

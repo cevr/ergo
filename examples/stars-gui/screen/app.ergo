@@ -62,7 +62,7 @@ func Retyped(s catalog.State, text string) catalog.State {
 	for !strings.HasPrefix(text, Typed(at)) {
 		at = catalog.After(at, catalog.Backspace)
 	}
-	catalog.After(at, catalog.Type{Text: strings.Slice(text, Typed(at).Len(), text.Len())})
+	catalog.After(at, catalog.Type{strings.Slice(text, Typed(at).Len(), text.Len())})
 }
 
 // App is the table as a machine: an actor runs it under the view.
@@ -77,7 +77,7 @@ law RetextIsTyping(rows []catalog.Star, signals []catalog.Signal, text string) {
 	for sig in signals {
 		s = catalog.After(s, sig)
 	}
-	Retyped(s, Typed(s)+text) == catalog.After(s, catalog.Type{Text: text})
+	Retyped(s, Typed(s)+text) == catalog.After(s, catalog.Type{text})
 }
 
 // RetextIsBackspace: a field that lost its last letter is the table's

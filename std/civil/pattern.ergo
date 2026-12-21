@@ -126,7 +126,7 @@ func patternFields(text string, zoned bool) ([]Field, []int) fails BadPattern {
 			continue
 		}
 		if lit.Len() > 0 {
-			fields = fields.Append(Literal{Text: lit})
+			fields = fields.Append(Literal{lit})
 			at = at.Append(litAt)
 			lit = ""
 		}
@@ -134,7 +134,7 @@ func patternFields(text string, zoned bool) ([]Field, []int) fails BadPattern {
 		at = at.Append(t.at)
 	}
 	if lit.Len() > 0 {
-		fields = fields.Append(Literal{Text: lit})
+		fields = fields.Append(Literal{lit})
 		at = at.Append(litAt)
 	}
 	(fields, at)
@@ -146,10 +146,10 @@ func letterField(text string, t token, week bool, month bool, zoned bool) Field 
 	let c = t.letter
 	if c == 'y' {
 		if n == 1 {
-			return YearNumber{Digits: AllDigits}
+			return YearNumber{AllDigits}
 		}
 		if n == 4 {
-			return YearNumber{Digits: FourDigits}
+			return YearNumber{FourDigits}
 		}
 		if n == 2 {
 			return badAt(text, t.at, "yy is a two-digit year, which needs a pivot: build it with Fields and YearNumber{Digits: TwoDigits{Pivot: …}}")
@@ -167,22 +167,22 @@ func letterField(text string, t token, week bool, month bool, zoned bool) Field 
 	}
 	if c == 'M' {
 		if n == 1 {
-			return MonthNumber{Pad: NoPad}
+			return MonthNumber{NoPad}
 		}
 		if n == 2 {
-			return MonthNumber{Pad: ZeroPad}
+			return MonthNumber{ZeroPad}
 		}
 		if n == 3 {
-			return MonthName{Width: Short}
+			return MonthName{Short}
 		}
 		if n == 4 {
-			return MonthName{Width: Full}
+			return MonthName{Full}
 		}
 		return badAt(text, t.at, "write M, MM, MMM or MMMM for the month")
 	}
 	if c == 'd' {
 		if n <= 2 {
-			return DayOfMonth{Pad: pad(n)}
+			return DayOfMonth{pad(n)}
 		}
 		return badAt(text, t.at, "write d or dd for the day of the month")
 	}
@@ -191,49 +191,49 @@ func letterField(text string, t token, week bool, month bool, zoned bool) Field 
 			return badAt(text, t.at, "D is the day of the year; write d")
 		}
 		if n == 1 {
-			return DayOfYear{Pad: NoPad}
+			return DayOfYear{NoPad}
 		}
 		if n == 3 {
-			return DayOfYear{Pad: ZeroPad}
+			return DayOfYear{ZeroPad}
 		}
 		return badAt(text, t.at, "write D or DDD for the day of the year")
 	}
 	if c == 'E' {
 		if n <= 3 {
-			return WeekdayName{Width: Short}
+			return WeekdayName{Short}
 		}
 		if n == 4 {
-			return WeekdayName{Width: Full}
+			return WeekdayName{Full}
 		}
 		return badAt(text, t.at, "write E or EEEE for the weekday")
 	}
 	if c == 'w' {
 		if n <= 2 {
-			return ISOWeekNumber{Pad: pad(n)}
+			return ISOWeekNumber{pad(n)}
 		}
 		return badAt(text, t.at, "write w or ww for the ISO week")
 	}
 	if c == 'H' {
 		if n <= 2 {
-			return Hour24{Pad: pad(n)}
+			return Hour24{pad(n)}
 		}
 		return badAt(text, t.at, "write H or HH for the hour")
 	}
 	if c == 'h' {
 		if n <= 2 {
-			return Hour12{Pad: pad(n)}
+			return Hour12{pad(n)}
 		}
 		return badAt(text, t.at, "write h or hh for the hour of a 12-hour clock")
 	}
 	if c == 'm' {
 		if n <= 2 {
-			return MinuteNumber{Pad: pad(n)}
+			return MinuteNumber{pad(n)}
 		}
 		return badAt(text, t.at, "write m or mm for the minute")
 	}
 	if c == 's' {
 		if n <= 2 {
-			return SecondNumber{Pad: pad(n)}
+			return SecondNumber{pad(n)}
 		}
 		return badAt(text, t.at, "write s or ss for the second")
 	}
@@ -333,7 +333,7 @@ func layoutFields(text string, zoned bool) ([]Field, []int) fails BadPattern {
 			continue
 		}
 		if i > litAt {
-			fields = fields.Append(Literal{Text: text[litAt:i]})
+			fields = fields.Append(Literal{text[litAt:i]})
 			at = at.Append(litAt)
 		}
 		match f {
@@ -352,7 +352,7 @@ func layoutFields(text string, zoned bool) ([]Field, []int) fails BadPattern {
 		litAt = i
 	}
 	if text.Len() > litAt {
-		fields = fields.Append(Literal{Text: text[litAt:]})
+		fields = fields.Append(Literal{text[litAt:]})
 		at = at.Append(litAt)
 	}
 	(fields, at)
@@ -366,7 +366,7 @@ func layoutLead(text string, i int) option.Option[Field] {
 		for j < text.Len() && text[j] == '0' {
 			j = j + 1
 		}
-		return option.Some[Field]{Value: Fraction{Digits: j - i - 1, Trim: false}}
+		return option.Some[Field]{Fraction{Digits: j - i - 1, Trim: false}}
 	}
 	option.None
 }
@@ -382,83 +382,83 @@ func layoutElement(text string, i int, zoned bool) (int, option.Option[Field]) f
 	let c = text[i]
 	if c == 'J' && has(text, i, "Jan") {
 		if has(text, i, "January") {
-			return (7, option.Some[Field]{Value: MonthName{Width: Full}})
+			return (7, option.Some[Field]{MonthName{Full}})
 		}
 		if !lowerAt(text, i+3) {
-			return (3, option.Some[Field]{Value: MonthName{Width: Short}})
+			return (3, option.Some[Field]{MonthName{Short}})
 		}
 	}
 	if c == 'M' {
 		if has(text, i, "Mon") {
 			if has(text, i, "Monday") {
-				return (6, option.Some[Field]{Value: WeekdayName{Width: Full}})
+				return (6, option.Some[Field]{WeekdayName{Full}})
 			}
 			if !lowerAt(text, i+3) {
-				return (3, option.Some[Field]{Value: WeekdayName{Width: Short}})
+				return (3, option.Some[Field]{WeekdayName{Short}})
 			}
 		}
 		if has(text, i, "MST") {
 			if !zoned {
 				return badAt(text, i, "MST is a zone abbreviation, which needs a zone; build a ZonedFormat with ZonedLayout for tz.FormatZoned")
 			}
-			return (3, option.Some[Field]{Value: ZoneAbbreviation})
+			return (3, option.Some[Field]{ZoneAbbreviation})
 		}
 	}
 	if c == '0' && i+1 < text.Len() {
 		let d = text[i+1]
 		if d == '1' {
-			return (2, option.Some[Field]{Value: MonthNumber{Pad: ZeroPad}})
+			return (2, option.Some[Field]{MonthNumber{ZeroPad}})
 		}
 		if d == '2' {
-			return (2, option.Some[Field]{Value: DayOfMonth{Pad: ZeroPad}})
+			return (2, option.Some[Field]{DayOfMonth{ZeroPad}})
 		}
 		if d == '3' {
-			return (2, option.Some[Field]{Value: Hour12{Pad: ZeroPad}})
+			return (2, option.Some[Field]{Hour12{ZeroPad}})
 		}
 		if d == '4' {
-			return (2, option.Some[Field]{Value: MinuteNumber{Pad: ZeroPad}})
+			return (2, option.Some[Field]{MinuteNumber{ZeroPad}})
 		}
 		if d == '5' {
-			return (2, option.Some[Field]{Value: SecondNumber{Pad: ZeroPad}})
+			return (2, option.Some[Field]{SecondNumber{ZeroPad}})
 		}
 		if d == '6' {
 			return badAt(text, i, "06 is a two-digit year, which needs a pivot: build it with Fields and YearNumber{Digits: TwoDigits{Pivot: …}}")
 		}
 		if has(text, i, "002") {
-			return (3, option.Some[Field]{Value: DayOfYear{Pad: ZeroPad}})
+			return (3, option.Some[Field]{DayOfYear{ZeroPad}})
 		}
 	}
 	if c == '1' {
 		if has(text, i, "15") {
-			return (2, option.Some[Field]{Value: Hour24{Pad: ZeroPad}})
+			return (2, option.Some[Field]{Hour24{ZeroPad}})
 		}
-		return (1, option.Some[Field]{Value: MonthNumber{Pad: NoPad}})
+		return (1, option.Some[Field]{MonthNumber{NoPad}})
 	}
 	if c == '2' {
 		if has(text, i, "2006") {
-			return (4, option.Some[Field]{Value: YearNumber{Digits: FourDigits}})
+			return (4, option.Some[Field]{YearNumber{FourDigits}})
 		}
-		return (1, option.Some[Field]{Value: DayOfMonth{Pad: NoPad}})
+		return (1, option.Some[Field]{DayOfMonth{NoPad}})
 	}
 	if c == '_' {
 		if has(text, i, "_2") && !has(text, i, "_2006") {
-			return (2, option.Some[Field]{Value: DayOfMonth{Pad: SpacePad}})
+			return (2, option.Some[Field]{DayOfMonth{SpacePad}})
 		}
 		if has(text, i, "__2") {
-			return (3, option.Some[Field]{Value: DayOfYear{Pad: SpacePad}})
+			return (3, option.Some[Field]{DayOfYear{SpacePad}})
 		}
 	}
 	if c == '3' {
-		return (1, option.Some[Field]{Value: Hour12{Pad: NoPad}})
+		return (1, option.Some[Field]{Hour12{NoPad}})
 	}
 	if c == '4' {
-		return (1, option.Some[Field]{Value: MinuteNumber{Pad: NoPad}})
+		return (1, option.Some[Field]{MinuteNumber{NoPad}})
 	}
 	if c == '5' {
-		return (1, option.Some[Field]{Value: SecondNumber{Pad: NoPad}})
+		return (1, option.Some[Field]{SecondNumber{NoPad}})
 	}
 	if c == 'P' && has(text, i, "PM") {
-		return (2, option.Some[Field]{Value: Meridiem})
+		return (2, option.Some[Field]{Meridiem})
 	}
 	if c == 'p' && has(text, i, "pm") {
 		return badAt(text, i, "pm writes am or pm; write PM, or pass Names with lower-case AM and PM to Fields")
@@ -472,10 +472,10 @@ func layoutElement(text string, i int, zoned bool) (int, option.Option[Field]) f
 			return badAt(text, i, "the offset writes its seconds when it has them; write \(text[i : i+1])07:00 or \(text[i : i+1])0700")
 		}
 		if has(text, i+1, "07:00") {
-			return (6, option.Some[Field]{Value: OffsetField{Colon: true, Z: z}})
+			return (6, option.Some[Field]{OffsetField{Colon: true, Z: z}})
 		}
 		if has(text, i+1, "0700") {
-			return (5, option.Some[Field]{Value: OffsetField{Colon: false, Z: z}})
+			return (5, option.Some[Field]{OffsetField{Colon: false, Z: z}})
 		}
 		return badAt(text, i, "\(text[i : i+3]) drops the offset's minutes; write \(text[i : i+1])07:00 or \(text[i : i+1])0700")
 	}
@@ -487,12 +487,12 @@ func layoutElement(text string, i int, zoned bool) (int, option.Option[Field]) f
 		}
 		if !(j < text.Len() && text[j] >= '0' && text[j] <= '9') {
 			if ch == '0' {
-				return (j - i, option.Some[Field]{Value: Literal{Text: text[i : i+1]}})
+				return (j - i, option.Some[Field]{Literal{text[i : i+1]}})
 			}
 			if c == ',' {
 				return badAt(text, i, ",999 is a trimmed fraction after a comma; civil trims after a dot: write .999")
 			}
-			return (j - i, option.Some[Field]{Value: Fraction{Digits: j - i - 1, Trim: true}})
+			return (j - i, option.Some[Field]{Fraction{Digits: j - i - 1, Trim: true}})
 		}
 	}
 	(0, option.None)

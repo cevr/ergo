@@ -431,7 +431,7 @@ func machinelawsStartsOf(prog mut eval.Program, pkgIdx uint32, d machinelawsDecl
 	let fname = syntax.NameText(parsed, init)
 	if fname != "" {
 		match prog.FnByKey.Get("\(pkgIdx):\(fname)") {
-		case option.Some{Value: fnIdx}:
+		case option.Some{fnIdx}:
 			// A start function: the inputs are listed by the rule of every
 			// law's run, each combination once, the first input slowest.
 			let fm = prog.Fns[int(fnIdx)]
@@ -488,7 +488,7 @@ func machinelawsStartsOf(prog mut eval.Program, pkgIdx uint32, d machinelawsDecl
 	case syntax.CallExpr as ce:
 		if syntax.Len(ce.Args) == 0 {
 			match prog.FnByKey.Get("\(pkgIdx):\(syntax.NameText(parsed, ce.Fun))") {
-			case option.Some{Value: fnIdx}:
+			case option.Some{fnIdx}:
 				let (v, ctl, why) = machinelawsCall(prog, fnIdx, []eval.Val{}, budget)
 				if !machinelawsCompleted(ctl) {
 					return machinelawsStart{Why: "machine " + mname + "'s initial value did not complete: " + why, Vals: []eval.Val{}, Machines: []string{}, Drawn: false, Fn: uint32(0), Types: []uint32{}}
@@ -580,7 +580,7 @@ func machinelawsDecide(prog mut eval.Program, pkgIdx uint32, name string, source
 		return machinelawsRefused("the law's predicates are not readable")
 	}
 	let stepIdx = match prog.FnByKey.Get("\(pkgIdx):\(d.Step)") {
-	case option.Some{Value: i}:
+	case option.Some{i}:
 		i
 	case option.None:
 		return machinelawsRefused("machine " + mname + "'s step is not a function of the package")
@@ -601,7 +601,7 @@ func machinelawsDecide(prog mut eval.Program, pkgIdx uint32, name string, source
 		uint32(0)
 	} else {
 		match prog.FnByKey.Get("\(pkgIdx):\(d.Pred)") {
-		case option.Some{Value: i}:
+		case option.Some{i}:
 			i
 		case option.None:
 			return machinelawsRefused("the predicate " + d.Pred + " is not a function of the package")
@@ -609,7 +609,7 @@ func machinelawsDecide(prog mut eval.Program, pkgIdx uint32, name string, source
 	}
 	let qIdx = if liveness {
 		match prog.FnByKey.Get("\(pkgIdx):\(d.Targets[0])") {
-		case option.Some{Value: i}:
+		case option.Some{i}:
 			i
 		case option.None:
 			return machinelawsRefused("the predicate " + d.Targets[0] + " is not a function of the package")
@@ -656,7 +656,7 @@ func machinelawsDecide(prog mut eval.Program, pkgIdx uint32, name string, source
 				// A state past the budget was not stepped: the search
 				// stops before it steps one.
 				let t = if s*nsig+e < next.Len() { next[s*nsig+e] } else { -1 }
-				if t < 0 { option.None } else { option.Some[int]{Value: t} }
+				if t < 0 { option.None } else { option.Some[int]{t} }
 			},
 		}
 		let holds = lg.Holds
@@ -677,7 +677,7 @@ func machinelawsDecide(prog mut eval.Program, pkgIdx uint32, name string, source
 			for sv in sigVals {
 				let vname = machinelawsBase(prog.Types.Name[int(sv.Type)])
 				let fv = match d.Fair.Get(vname) {
-				case option.Some{Value: strength}:
+				case option.Some{strength}:
 					if strength == "strong" { explore.Strong } else { explore.Weak }
 				case option.None:
 					explore.Unfair
@@ -1137,7 +1137,7 @@ func machinelawsIntern(prog mut eval.Program, g mut machinelawsGraph, v eval.Val
 	}
 	let k = kb.String()
 	match g.Keys.Get(k) {
-	case option.Some{Value: id}:
+	case option.Some{id}:
 		id
 	case option.None:
 		let id = g.Vals.Len()

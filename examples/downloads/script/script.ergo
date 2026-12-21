@@ -78,12 +78,12 @@ func Play(lines []Line, clock time.Manual) []string needs fetch.Source | time.Sc
 	for l in lines {
 		match l {
 		case Get as g:
-			let _ = m.Ask(fetch.Add{Url: g.Url}) catch {
+			let _ = m.Ask(fetch.Add{g.Url}) catch {
 			case fetch.Closed:
-				asked = asked.Append(Refused{Get: g})
+				asked = asked.Append(Refused{g})
 				continue
 			case actor.Stopped:
-				asked = asked.Append(Refused{Get: g})
+				asked = asked.Append(Refused{g})
 				continue
 			}
 			asked = asked.Append(Accepted{Get: g, At: runs})
@@ -167,10 +167,10 @@ func watch(m ManagerActor, at int, cancel bool, clock time.Manual, now duration)
 			lines = lines.Append("  ?? \(o.Missed) states dropped")
 			continue
 		}
-		if last == (option.Some{Value: v}) {
+		if last == (option.Some{v}) {
 			continue
 		}
-		last = option.Some{Value: v}
+		last = option.Some{v}
 		if v.Wait == 0s {
 			lines = lines.Append("  @\(ms(t)) \(v.Got) bytes")
 			continue

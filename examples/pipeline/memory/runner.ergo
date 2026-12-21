@@ -31,7 +31,7 @@ func Run(f Flaky, id string, stage int, attempt int) bool fails pipeline.Offline
 		f.rest
 	}
 	if n < 0 && attempt <= -n {
-		return pipeline.Offline{Why: "the runner of stage \(stage + 1) does not answer"}
+		return pipeline.Offline{"the runner of stage \(stage + 1) does not answer"}
 	}
 	attempt > n
 }

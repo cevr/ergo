@@ -462,7 +462,7 @@ func d3Exempt(files []bind.File, ps bind.Parents, total int, prior []Diag) []boo
 			if kd == syntax.KVarSpec {
 				let vs = syntax.VarSpecOf(tr, node)
 				match dense.Unpack(vs.Value) {
-				case option.Some{Value: val}:
+				case option.Some{val}:
 					let lo = syntax.NodePos(p, val)
 					let hi = syntax.NodeEnd(p, val)
 					if holdsPrior(prior, f, lo, hi) {
@@ -473,7 +473,7 @@ func d3Exempt(files []bind.File, ps bind.Parents, total int, prior []Diag) []boo
 							}
 						}
 						match dense.Unpack(vs.Pattern) {
-						case option.Some{Value: pat}:
+						case option.Some{pat}:
 							markPatIdents(tr, ps, f, pat, &out)
 						case option.None:
 						}

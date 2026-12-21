@@ -12,7 +12,7 @@ import domain-search/domains/domainsapi
 type Client { conn rpc.Conn } implements domains.Registry
 
 // NewClient is the domains.Registry that conn serves.
-func NewClient(conn rpc.Conn) Client { Client{conn: conn} }
+func NewClient(conn rpc.Conn) Client { Client{conn} }
 
 // SearchDomainsChecked calls domains.Registry's SearchDomains on the server; the wire's failures are
 // typed failures.
@@ -26,7 +26,7 @@ func SearchDomainsChecked(client Client, label domains.Label, offset json.Option
 			let e = try rpc.Decode[domains.Down]("failure", f.Text)
 			return e
 		case _:
-			return rpc.Transport{Reason: "SearchDomains failed with a failure the contract does not name: \(f.Text)"}
+			return rpc.Transport{"SearchDomains failed with a failure the contract does not name: \(f.Text)"}
 		}
 	}
 	let v = try rpc.Decode[[]domains.Listing]("value", text)

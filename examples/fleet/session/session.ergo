@@ -39,7 +39,7 @@ func Save(files fs.Host, path string, h owner.Holder, cell owner.Cell, dir strin
 func num(text string, path string) int fails Broken {
 	strconv.Atoi(text) catch {
 	case strconv.Malformed, strconv.OutOfRange:
-		return Broken{Path: path}
+		return Broken{path}
 	}
 }
 
@@ -47,15 +47,15 @@ func num(text string, path string) int fails Broken {
 func Load(files fs.Host, path string, c owner.Config) Session fails Broken | fs.NotFound | fs.Denied | fs.Failed {
 	let parts = strings.Split(try files.ReadFile(path), "\n")
 	if parts.Len() != 12 {
-		return Broken{Path: path}
+		return Broken{path}
 	}
 	let name = owner.ParseName(parts[0]) catch {
 	case core.Unsatisfied:
-		return Broken{Path: path}
+		return Broken{path}
 	}
 	let cell = owner.ParseCell(parts[4]) catch {
 	case core.Unsatisfied:
-		return Broken{Path: path}
+		return Broken{path}
 	}
 	let lease = owner.Leased{Lease: owner.Lease{Inc: try num(parts[1], path), Until: int64(try num(parts[3], path))}, Tag: objstore.Tag(parts[2])}
 	let held = owner.Held{Epoch: try num(parts[5], path), Restored: true, Seq: try num(parts[6], path), Phase: owner.Idle, Base: owner.State{Ids: []string{}, Pages: owner.NoPages()}}

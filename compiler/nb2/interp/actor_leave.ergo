@@ -33,7 +33,7 @@ func actorLeaveExtern(m mut Machine, c int, name string, args []V) V fails Defec
 // while its open entry owed an exit action.
 func actorLeaveDied(m mut Machine, c int, t int) fails Defect {
 	if actorN(m, c, actorLeaveKOwed) != 0 {
-		return Defect{Msg: tasksPlainRecordGet(m.cells[t]).reason + " (in an actor's runner: its entry's exit action after a defect waits on AR-5's runner recovery)"}
+		return Defect{tasksPlainRecordGet(m.cells[t]).reason + " (in an actor's runner: its entry's exit action after a defect waits on AR-5's runner recovery)"}
 	}
 }
 

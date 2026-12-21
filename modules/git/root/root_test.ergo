@@ -196,21 +196,21 @@ test ConfigMatchesGitConfigNull {
 		)
 		assert FormatNull(cfg) == gitNull
 
-		assert GetLast(cfg, "core", option.None, "sharedkey") == option.Some[string]{Value: "from-local"}
-		assert try GetBool(cfg, "core", option.None, "implicitflag") == option.Some[bool]{Value: true}
-		assert try GetBool(cfg, "core", option.None, "worktreeonly") == option.Some[bool]{Value: true}
-		assert try GetBool(cfg, "core", option.None, "bare") == option.Some[bool]{Value: false}
-		assert try GetInt(cfg, "core", option.None, "sizelimit") == option.Some[int64]{Value: int64(2097152)}
-		assert GetLast(cfg, "remote", option.Some[string]{Value: "Origin"}, "url") == option.Some[string]{Value: "https://example.com/a b#not-comment"}
-		assert GetLast(cfg, "remote", option.Some[string]{Value: "origin"}, "url") == option.Some[string]{Value: "https://example.com/lower"}
-		assert GetLast(cfg, "remote", option.Some[string]{Value: "Origin"}, "escaped") == option.Some[string]{Value: "line1\n\t\"quoted\"\\end"}
-		assert GetLast(cfg, "section", option.Some[string]{Value: "sub\"quote\\slash"}, "joined") == option.Some[string]{Value: "part1 part2"}
+		assert GetLast(cfg, "core", option.None, "sharedkey") == option.Some[string]{"from-local"}
+		assert try GetBool(cfg, "core", option.None, "implicitflag") == option.Some[bool]{true}
+		assert try GetBool(cfg, "core", option.None, "worktreeonly") == option.Some[bool]{true}
+		assert try GetBool(cfg, "core", option.None, "bare") == option.Some[bool]{false}
+		assert try GetInt(cfg, "core", option.None, "sizelimit") == option.Some[int64]{int64(2097152)}
+		assert GetLast(cfg, "remote", option.Some[string]{"Origin"}, "url") == option.Some[string]{"https://example.com/a b#not-comment"}
+		assert GetLast(cfg, "remote", option.Some[string]{"origin"}, "url") == option.Some[string]{"https://example.com/lower"}
+		assert GetLast(cfg, "remote", option.Some[string]{"Origin"}, "escaped") == option.Some[string]{"line1\n\t\"quoted\"\\end"}
+		assert GetLast(cfg, "section", option.Some[string]{"sub\"quote\\slash"}, "joined") == option.Some[string]{"part1 part2"}
 
 		let multis = GetAll(cfg, "core", option.None, "multi")
 		assert multis.Len() == 3
-		assert multis[0] == option.Some[string]{Value: "first"}
-		assert multis[1] == option.Some[string]{Value: "second"}
-		assert multis[2] == option.Some[string]{Value: "third"}
+		assert multis[0] == option.Some[string]{"first"}
+		assert multis[1] == option.Some[string]{"second"}
+		assert multis[2] == option.Some[string]{"third"}
 	}
 }
 
@@ -247,12 +247,12 @@ test TrustBoundaryAndExtensions {
 		try fs.Writes.WriteFile(mainCfg, "[user]\n\tname = Main\n[include]\n\tpath = extra.cfg\n")
 
 		let untrustedCfg = try LoadConfigFiles([]ConfigFile{ConfigFile{Scope: Local, Path: mainCfg}}, ConfinedTrust(cwd))
-		assert GetLast(untrustedCfg, "user", option.None, "name") == option.Some[string]{Value: "Main"}
+		assert GetLast(untrustedCfg, "user", option.None, "name") == option.Some[string]{"Main"}
 		assert untrustedCfg.SkippedIncludes.Len() == 1
 		assert untrustedCfg.SkippedIncludes[0] == "extra.cfg"
 
 		let strictTrust = TrustPolicy{
-			TrustedRoot:       option.Some[string]{Value: cwd},
+			TrustedRoot:       option.Some[string]{cwd},
 			AllowIncludes:     false,
 			StrictIncludes:    true,
 			NoFollowSymlinks:  true,
@@ -271,7 +271,7 @@ test TrustBoundaryAndExtensions {
 		assert sawRefused == "extra.cfg"
 
 		let allowTrust = TrustPolicy{
-			TrustedRoot:       option.Some[string]{Value: cwd},
+			TrustedRoot:       option.Some[string]{cwd},
 			AllowIncludes:     true,
 			StrictIncludes:    false,
 			NoFollowSymlinks:  true,
@@ -279,7 +279,7 @@ test TrustBoundaryAndExtensions {
 			MaxIncludeDepth:   10,
 		}
 		let trustedCfg = try LoadConfigFiles([]ConfigFile{ConfigFile{Scope: Local, Path: mainCfg}}, allowTrust)
-		assert GetLast(trustedCfg, "user", option.None, "name") == option.Some[string]{Value: "FromInclude"}
+		assert GetLast(trustedCfg, "user", option.None, "name") == option.Some[string]{"FromInclude"}
 		assert trustedCfg.SkippedIncludes.Len() == 0
 
 		let escDir = filepath.Join([]string{base, "escape-wt"})
@@ -358,12 +358,12 @@ law ConfigCaseAndScopeLaw(a string, b string) {
 	case ConfigSyntax:
 		return false
 	}
-	let gotUpper = GetLast(cfg, "SeC", option.Some[string]{Value: "Sub"}, "MYKEY")
-	let gotLower = GetLast(cfg, "sec", option.Some[string]{Value: "sub"}, "mykey")
-	let allUpper = GetAll(cfg, "sec", option.Some[string]{Value: "Sub"}, "mykey")
-		gotUpper == option.Some[string]{Value: vb} &&
-		gotLower == option.Some[string]{Value: "lower"} &&
+	let gotUpper = GetLast(cfg, "SeC", option.Some[string]{"Sub"}, "MYKEY")
+	let gotLower = GetLast(cfg, "sec", option.Some[string]{"sub"}, "mykey")
+	let allUpper = GetAll(cfg, "sec", option.Some[string]{"Sub"}, "mykey")
+		gotUpper == option.Some[string]{vb} &&
+		gotLower == option.Some[string]{"lower"} &&
 		allUpper.Len() == 2 &&
-		allUpper[0] == option.Some[string]{Value: va} &&
-		allUpper[1] == option.Some[string]{Value: vb}
+		allUpper[0] == option.Some[string]{va} &&
+		allUpper[1] == option.Some[string]{vb}
 }

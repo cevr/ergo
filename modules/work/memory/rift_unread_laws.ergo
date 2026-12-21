@@ -13,7 +13,7 @@ import github.com/cevr/ergo/modules/work/work
 law MissingRiftRegistryFailsRiftUnread(k int where 0 <= k && k <= 3) {
 	let w = try world(true)
 	let file = "/missing/r\(k).json"
-	let _ = w.tool.AdoptRift(work.RiftOptions{Registry: option.Some[string]{Value: file}}) catch {
+	let _ = w.tool.AdoptRift(work.RiftOptions{option.Some[string]{file}}) catch {
 	case work.RiftUnread as u:
 		return u.Registry == file && u.Why == "no such file"
 	case work.Unkept | work.VcsFailed | work.NoBase | work.Locked:

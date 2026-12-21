@@ -51,9 +51,9 @@ func SeedBlob(m MemoryCheckouter, data []byte) oid.OID fails IOFailed {
 func SeedTree(m MemoryCheckouter, entries []tree.Entry) oid.OID fails TreeError | IOFailed {
 	let raw = tree.EncodeTree(m.format, entries) catch {
 	case tree.InvalidEntryName as e:
-		return TreeError{Detail: e.Name + ": " + e.Reason}
+		return TreeError{e.Name + ": " + e.Reason}
 	case tree.DuplicateEntry as e:
-		return TreeError{Detail: "duplicate entry: " + e.Name}
+		return TreeError{"duplicate entry: " + e.Name}
 	}
 	m.odb.Install(oid.Tree, raw) catch {
 	case pack.Collision as e:
@@ -77,7 +77,7 @@ func ReadWorktreeFile(m MemoryCheckouter, relPath string) option.Option[[]byte] 
 	let st = m.state.Get()
 	match st.files.Get(relPath) {
 	case option.Some[memFile] as f:
-		option.Some[[]byte]{Value: f.Value.data}
+		option.Some[[]byte]{f.Value.data}
 	case option.None:
 		option.None
 	}

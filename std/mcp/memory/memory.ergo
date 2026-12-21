@@ -107,7 +107,7 @@ func NextServer(t LiveTransport) option.Option[string] {
 	case queue.Closed:
 		return option.None
 	}
-	option.Some[string]{Value: msg}
+	option.Some[string]{msg}
 }
 
 // PollServer returns the next buffered server message without waiting, or None.
@@ -146,11 +146,11 @@ func integer(arguments json.Value, key string) int64 fails mcp.ToolError {
 	case option.Some[json.Value] as v:
 		let n = json.Decode(json.Codec[int64]{MaxBytes: 0, MaxDepth: 0}, json.Encode(json.Codec[json.Value]{MaxBytes: 0, MaxDepth: 0}, v.Value)) catch {
 		case _:
-			return mcp.ToolError{Message: "\(key) is not an integer"}
+			return mcp.ToolError{"\(key) is not an integer"}
 		}
 		n
 	case option.None:
-		mcp.ToolError{Message: "\(key) is missing"}
+		mcp.ToolError{"\(key) is missing"}
 	}
 }
 
@@ -206,7 +206,7 @@ func extractID(line string) option.Option[string] {
 	case option.Some[json.Value] as iv:
 		match iv.Value {
 		case json.Str as s:
-			option.Some[string]{Value: s.Value}
+			option.Some[string]{s.Value}
 		case json.Null, json.Boolean, json.Num, json.Array, json.Object:
 			option.None
 		}
@@ -226,8 +226,8 @@ func waitAnswerID(t LiveTransport, wantID string) option.Option[[]mcp.Notificati
 			case option.Some[mcp.Notification] as n:
 				out = out.Append(n.Value)
 			case option.None:
-				if extractID(msg.Value) == (option.Some[string]{Value: wantID}) {
-					return option.Some[[]mcp.Notification]{Value: out}
+				if extractID(msg.Value) == (option.Some[string]{wantID}) {
+					return option.Some[[]mcp.Notification]{out}
 				}
 				return option.None
 			}
@@ -249,7 +249,7 @@ law LiveSessionOrdersAndFilters(kinds []int, subKey string, otherKey string) {
 		if uri == target {
 			return []mcp.ResourceContents{mcp.TextContents(uri, "text/plain", "live")}
 		}
-		mcp.ResourceNotFound{URI: uri}
+		mcp.ResourceNotFound{uri}
 	})
 	let full = mcp.WithResources(calc, rs)
 	let n = mcp.NewNotifier(256)
@@ -337,7 +337,7 @@ law LiveSessionOrdersAndFilters(kinds []int, subKey string, otherKey string) {
 		case option.Some[mcp.Notification] as notif:
 			notifs = notifs.Append(notif.Value)
 		case option.None:
-			if extractID(msg) == (option.Some[string]{Value: "tail"}) {
+			if extractID(msg) == (option.Some[string]{"tail"}) {
 				sawTail = true
 			} else {
 				ok = false

@@ -22,7 +22,7 @@ type webStore {
 		case webStoreDown:
 			return false
 		}
-		got == option.Some[string]{Value: title}
+		got == option.Some[string]{title}
 	},
 }
 
@@ -33,7 +33,7 @@ let onMemWebStore = context {
 }
 
 func newMemWebStore() memWebStore {
-	memWebStore{rows: sync.NewRef(Map[int, string]{})}
+	memWebStore{sync.NewRef(Map[int, string]{})}
 }
 
 func Get(s memWebStore, id int) option.Option[string] fails webStoreDown {
@@ -177,7 +177,7 @@ func Do(st webModelStage, act webModelAct) fails testing.Refused {
 	case WebActPut as a:
 		st.store.Put(a.ID, "item-\(a.ID)") catch {
 		case webStoreDown:
-			return testing.Refused{Why: "put failed"}
+			return testing.Refused{"put failed"}
 		}
 	case WebActGet, WebActUnknown:
 	}
@@ -233,10 +233,10 @@ law WebSiteModelTemporal() {
 			Offer: func(cur webModelState) webModelAct needs gen.Draws {
 				let _ = cur
 				gen.OneOf([]webModelAct{
-					WebActPut{ID: 1},
-					WebActPut{ID: 2},
-					WebActGet{ID: 1},
-					WebActGet{ID: 2},
+					WebActPut{1},
+					WebActPut{2},
+					WebActGet{1},
+					WebActGet{2},
 					WebActUnknown,
 				})
 			},
@@ -263,7 +263,7 @@ law WebSiteModelTemporal() {
 			temporal.Always(temporal.Named("head-matches-get", func(v webModelObs) bool { v.headMatches })),
 			temporal.Always(temporal.Named("unknown-is-404", func(v webModelObs) bool { v.unknown404 })),
 		}
-		testing.AgreesAnd(m, webModelStage{store: store}, 8, formulas) catch {
+		testing.AgreesAnd(m, webModelStage{store}, 8, formulas) catch {
 		case testing.Diverged[webModelAct, webModelObs], testing.TemporalBreach[webModelAct, webModelObs], testing.Refused:
 			return false
 		}

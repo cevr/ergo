@@ -62,7 +62,7 @@ func ParseDir(word string) option.Option[Dir] {
 	for d in Dirs {
 		let name = DirName(d)
 		if word == name || word == strings.Slice(name, 0, 1) {
-			return option.Some[Dir]{Value: d}
+			return option.Some[Dir]{d}
 		}
 	}
 	option.None
@@ -72,7 +72,7 @@ func ParseDir(word string) option.Option[Dir] {
 // to it.
 law ParseDirReadsDirName(n int) {
 	let d = DirOf(n)
-	let back = option.Some[Dir]{Value: d}
+	let back = option.Some[Dir]{d}
 	ParseDir(DirName(d)) == back && ParseDir(strings.Slice(DirName(d), 0, 1)) == back
 }
 
@@ -110,7 +110,7 @@ type World { Rooms []Room, Exits []Exit, Items []Place, Start string, Goal strin
 func RoomOf(w World, name string) option.Option[Room] {
 	for r in w.Rooms {
 		if r.Name == name {
-			return option.Some[Room]{Value: r}
+			return option.Some[Room]{r}
 		}
 	}
 	option.None
@@ -120,7 +120,7 @@ func RoomOf(w World, name string) option.Option[Room] {
 func ExitOf(w World, room string, way Dir) option.Option[Exit] {
 	for e in w.Exits {
 		if e.From == room && e.Way == way {
-			return option.Some[Exit]{Value: e}
+			return option.Some[Exit]{e}
 		}
 	}
 	option.None

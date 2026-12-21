@@ -18,7 +18,7 @@ type OfficialSupportGate {
 
 // DefaultOfficialSupportGate returns the default support policy with Antigravity/Gemini direct gated off.
 func DefaultOfficialSupportGate() OfficialSupportGate {
-	OfficialSupportGate{AntigravityDirectSupported: false}
+	OfficialSupportGate{false}
 }
 
 // IsAntigravityDirectSupported reports whether gate enables direct Antigravity/Gemini support.
@@ -138,7 +138,7 @@ func requireDirectPathDriver(d adapter.DriverKind) fails DirectProviderError {
 	match adapter.PathOfDriver(d) {
 	case adapter.DirectPath:
 	case adapter.MetaPath:
-		return NotDirectDriverError{Driver: d}
+		return NotDirectDriverError{d}
 	}
 }
 
@@ -170,7 +170,7 @@ func OfficialOriginForGate(d adapter.DriverKind, gate OfficialSupportGate) strin
 	case adapter.AntigravityDirect:
 		"https://generativelanguage.googleapis.com"
 	case adapter.ClaudeMeta | adapter.CodexMeta | adapter.AntigravityMeta | adapter.GenericAcpMeta | adapter.PaneFallbackMeta:
-		NotDirectDriverError{Driver: d}
+		NotDirectDriverError{d}
 	}
 }
 
@@ -181,7 +181,7 @@ func OfficialPath(d adapter.DriverKind, gate OfficialSupportGate) string fails D
 	case option.Some as p:
 		p.Value
 	case option.None:
-		NotDirectDriverError{Driver: d}
+		NotDirectDriverError{d}
 	}
 }
 
@@ -200,7 +200,7 @@ func OfficialPathPrefix(d adapter.DriverKind, gate OfficialSupportGate) string f
 	case adapter.AntigravityDirect:
 		"/v1beta/"
 	case adapter.ClaudeMeta | adapter.CodexMeta | adapter.AntigravityMeta | adapter.GenericAcpMeta | adapter.PaneFallbackMeta:
-		NotDirectDriverError{Driver: d}
+		NotDirectDriverError{d}
 	}
 }
 
@@ -359,7 +359,7 @@ func NewPinnedRotationState(threadID handle.ThreadID, accountID session.AccountI
 			slots = slots.Append(s)
 		}
 	}
-	session.NewRotationState(threadID, session.RotationFixed, slots, option.Some[session.AccountID]{Value: accountID})
+	session.NewRotationState(threadID, session.RotationFixed, slots, option.Some[session.AccountID]{accountID})
 }
 
 // VerifyPinnedAccount ensures requested matches the session's pinned account and never rotates.
@@ -380,7 +380,7 @@ type DirectAdapter {
 func NewDirectAdapter(driver adapter.DriverKind, gate OfficialSupportGate) DirectAdapter fails NotDirectDriverError {
 	match adapter.PathOfDriver(driver) {
 	case adapter.MetaPath:
-		return NotDirectDriverError{Driver: driver}
+		return NotDirectDriverError{driver}
 	case adapter.DirectPath:
 	}
 	DirectAdapter{
@@ -489,7 +489,7 @@ law ProxyAndBaseUrlOverridesRefused(hostSuffix string, idx int) {
 	let mut refusedOrigin = false
 	let _ = ValidateEndpointPolicy(EndpointSpec{
 		Driver:           drv,
-		OriginOverride:   option.Some[string]{Value: badOrigin},
+		OriginOverride:   option.Some[string]{badOrigin},
 		PathOverride:     option.None,
 		ExtraHeaders:     []http.Field{},
 		EnvVars:          []EnvEntry{},
@@ -541,7 +541,7 @@ law ProxyAndBaseUrlOverridesRefused(hostSuffix string, idx int) {
 	let _ = ValidateEndpointPolicy(EndpointSpec{
 		Driver:           drv,
 		OriginOverride:   option.None,
-		PathOverride:     option.Some[string]{Value: "/../etc/passwd"},
+		PathOverride:     option.Some[string]{"/../etc/passwd"},
 		ExtraHeaders:     []http.Field{},
 		EnvVars:          []EnvEntry{},
 		ChatGPTAccountID: option.None,
@@ -578,7 +578,7 @@ law PinnedSessionNeverRotatesAccount(a string, b string) {
 		return false
 	}
 	let mut rotRefused = false
-	let _ = session.StepRotation(rot, session.ActPoolSwitchAccount{Target: accB}) catch {
+	let _ = session.StepRotation(rot, session.ActPoolSwitchAccount{accB}) catch {
 	case session.FixedAccountPolicyRefusal as fp:
 		rotRefused = fp.Pinned == accA
 		rot
@@ -639,7 +639,7 @@ test PolicyCredentialsStayRedactedAndPinned {
 		Gate:             gate,
 	})
 	let secret = "sk-ant-oat-secret-token"
-	let creds = try BuildCredentials(pol, session.AccountID("acc-anth"), BearerAuth{Token: config.NewRedacted(secret)})
+	let creds = try BuildCredentials(pol, session.AccountID("acc-anth"), BearerAuth{config.NewRedacted(secret)})
 	assert creds.Len() == 1
 	let net = try http.InMemoryAt(pol.Origin, creds, func(r http.Request) http.Response needs http.Streaming {
 		match http.Header(r.Header, "Authorization") {
@@ -658,7 +658,7 @@ test PolicyCredentialsStayRedactedAndPinned {
 		RawPath: pol.Path,
 		Query:   []http.Field{},
 		Header:  []http.Field{},
-		Body:    http.Buffered{Text: "{}"},
+		Body:    http.Buffered{"{}"},
 	})
 	assert resp.Status == 200 && resp.Body == "ok"
 

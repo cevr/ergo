@@ -74,7 +74,7 @@ law StatusIsTheReference(shape int) {
 		built = built && Write(w.trees, theBase, ".git/branch", "")
 	}
 	let head = maps.GetOr(Files(w.trees, made.Path), ".git/HEAD", "")
-	let got = work.ListWithin(w.tool, work.ListOptions{Status: true}, b) catch {
+	let got = work.ListWithin(w.tool, work.ListOptions{true}, b) catch {
 	case work.Unkept | work.NoBase:
 		return false
 	}
@@ -115,7 +115,7 @@ law PlainListIsUnchanged(count int) {
 		}
 	}
 	let before = Calls(w.vcs)
-	let got = w.tool.List(work.ListOptions{Status: false}) catch {
+	let got = w.tool.List(work.ListOptions{false}) catch {
 	case work.Unkept | work.NoBase:
 		return false
 	}
@@ -149,7 +149,7 @@ law ListStatusCostsAtMost(count int, removed int) {
 		}
 	}
 	let before = Calls(w.vcs)
-	let got = w.tool.List(work.ListOptions{Status: true}) catch {
+	let got = w.tool.List(work.ListOptions{true}) catch {
 	case work.Unkept | work.NoBase:
 		return false
 	}
@@ -182,7 +182,7 @@ law ListStatusWritesNothing(count int, dirty bool) {
 	}
 	let before = files()
 	let writes = IndexWrites(w.vcs)
-	let _ = w.tool.List(work.ListOptions{Status: true}) catch {
+	let _ = w.tool.List(work.ListOptions{true}) catch {
 	case work.Unkept | work.NoBase:
 		return false
 	}

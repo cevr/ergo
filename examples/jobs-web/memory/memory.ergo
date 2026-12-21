@@ -25,7 +25,7 @@ type Memory {
 // New is a Memory with no jobs. ergo test runs the jobs.Jobs laws
 // against it.
 func New() Memory {
-	Memory{cell: sync.NewRef[shelf](shelf{runs: Map[int, job.Run]{}, last: 0})}
+	Memory{sync.NewRef[shelf](shelf{runs: Map[int, job.Run]{}, last: 0})}
 }
 
 // Submit queues a job of spec and is its number. A spec with no name, with
@@ -33,13 +33,13 @@ func New() Memory {
 // reaches is Rejected.
 func Submit(m Memory, spec jobs.Spec) int fails jobs.Rejected {
 	if spec.Name == "" {
-		return jobs.Rejected{Reason: "a job needs a name"}
+		return jobs.Rejected{"a job needs a name"}
 	}
 	if spec.Steps < 1 || spec.Steps > 100 {
-		return jobs.Rejected{Reason: "a job runs 1 to 100 steps, not \(spec.Steps)"}
+		return jobs.Rejected{"a job runs 1 to 100 steps, not \(spec.Steps)"}
 	}
 	if spec.FailAt < 0 || spec.FailAt > spec.Steps {
-		return jobs.Rejected{Reason: "step \(spec.FailAt) is not one of the job's \(spec.Steps)"}
+		return jobs.Rejected{"step \(spec.FailAt) is not one of the job's \(spec.Steps)"}
 	}
 	sync.Modify(m.cell, func(s shelf) (int, shelf) {
 		let id = s.last + 1
@@ -65,7 +65,7 @@ func Cancel(m Memory, id int) fails jobs.NoSuchJob | jobs.AlreadyDone {
 		let d = job.Step(r, job.Cancel)
 		match d {
 		case machines.Reject:
-			(Ended{State: r.State}, s)
+			(Ended{r.State}, s)
 		case machines.Emit[job.Run, jobs.State], machines.Tell[job.Run, jobs.State], machines.Enter[job.Run], machines.Stay[job.Run], machines.Ignore, machines.Done[jobs.State]:
 			let mut next = s.runs
 			next[id] = machines.Next(r, d)
@@ -75,7 +75,7 @@ func Cancel(m Memory, id int) fails jobs.NoSuchJob | jobs.AlreadyDone {
 	match found {
 	case Stopped:
 	case Missing:
-		return jobs.NoSuchJob{ID: id}
+		return jobs.NoSuchJob{id}
 	case Ended as e:
 		return jobs.AlreadyDone{ID: id, State: e.State}
 	}
@@ -85,7 +85,7 @@ func Cancel(m Memory, id int) fails jobs.NoSuchJob | jobs.AlreadyDone {
 func Status(m Memory, id int) option.Option[jobs.Job] {
 	match m.cell.Get().runs.Get(id) {
 	case option.Some[job.Run] as s:
-		option.Some[jobs.Job]{Value: job.View(id, s.Value)}
+		option.Some[jobs.Job]{job.View(id, s.Value)}
 	case option.None:
 		option.None
 	}

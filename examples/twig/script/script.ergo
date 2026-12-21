@@ -43,13 +43,13 @@ func At(name string, at syntax.Pos) string { name + ":\(at.Line):\(at.Col)" }
 func Compile(name string, src string) resolve.Program fails Rejected {
 	let stmts = syntax.Parse(src) catch {
 	case syntax.LexError as e:
-		return Rejected{Line: At(name, e.At) + ": " + e.Msg}
+		return Rejected{At(name, e.At) + ": " + e.Msg}
 	case syntax.ParseError as e:
-		return Rejected{Line: At(name, e.At) + ": " + e.Msg}
+		return Rejected{At(name, e.At) + ": " + e.Msg}
 	}
 	resolve.Resolve(stmts) catch {
 	case resolve.ResolveError as e:
-		return Rejected{Line: At(name, e.At) + ": " + e.Msg}
+		return Rejected{At(name, e.At) + ": " + e.Msg}
 	}
 }
 

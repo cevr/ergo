@@ -23,7 +23,7 @@ type Screen =
 // with Back or with an added unit, returns the hub to that page or search.
 law HistoryRestores(page int, i int, query string, fromSearch bool, add bool) {
 	let m = fixture()
-	let from Screen = if fromSearch { Searching{Query: query, Page: math.FloorMod(page, 3) % 2} } else { Browsing{Page: math.FloorMod(page, 3) % 2} }
+	let from Screen = if fromSearch { Searching{Query: query, Page: math.FloorMod(page, 3) % 2} } else { Browsing{math.FloorMod(page, 3) % 2} }
 	let h = Hub{Library: m, Units: []Unit{}, Screen: from}
 	let parts = match from {
 	case Searching as q:
@@ -31,9 +31,9 @@ law HistoryRestores(page int, i int, query string, fromSearch bool, add bool) {
 	case _:
 		m.Pages[math.FloorMod(page, 3)%2]
 	}
-	match screenAfter(Step(h, Open{Index: math.FloorMod(i, 3)})) {
+	match screenAfter(Step(h, Open{math.FloorMod(i, 3)})) {
 	case option.Some[Screen] as s:
-		let ending HubSignal = if add { UnitAdded{L: lineOf(i)} } else { EditorBack }
+		let ending HubSignal = if add { UnitAdded{lineOf(i)} } else { EditorBack }
 		match screenAfter(Step(Hub{..h, Screen: s.Value}, ending)) {
 		case option.Some[Screen] as after:
 			sameScreen(after.Value, from)
@@ -50,7 +50,7 @@ func fixture() Library {
 	let a = Part{Name: "a", Size: 100, Slots: []Slot{}}
 	let b = Part{Name: "b", Size: 200, Slots: []Slot{}}
 	let composite = Part{Name: "ab", Size: 50, Slots: []Slot{Slot{Name: "x", Choices: []Part{a, b}}, Slot{Name: "y", Choices: []Part{b, a}}}}
-	Library{Pages: [][]Part{[]Part{a, b, composite}, []Part{composite, a}}}
+	Library{[][]Part{[]Part{a, b, composite}, []Part{composite, a}}}
 }
 
 func lineOf(n int) Unit { Unit{Part: "l\(math.FloorMod(n, 3))", Size: math.FloorMod(n, 3)*100 + 1, Count: math.FloorMod(n, 3) + 1, Subs: []Unit{}} }
@@ -86,9 +86,9 @@ type Hub { Library Library, Units []Unit, Screen Screen }
 // it was; one that adds a unit adds exactly that unit.
 law BackChangesNothing(ns []int, n int, text string, add bool) {
 	let plan = basketOf(ns)
-	let h = Hub{Library: fixture(), Units: plan, Screen: Editing{Part: fixture().Pages[0][0], From: FromList{Page: 0}, Editor: actor.NewHost[EditActor]()}}
+	let h = Hub{Library: fixture(), Units: plan, Screen: Editing{Part: fixture().Pages[0][0], From: FromList{0}, Editor: actor.NewHost[EditActor]()}}
 	if add {
-		let after = basketAfter(Step(h, UnitAdded{L: lineOf(n)}))
+		let after = basketAfter(Step(h, UnitAdded{lineOf(n)}))
 		after.Len() == plan.Len()+1 && Total(after) == Total(plan)+Total([]Unit{lineOf(n)})
 	} else {
 		let after = basketAfter(Step(h, EditorBack))
@@ -122,7 +122,7 @@ law EditorOpensOnlyFromAList(n int, m int, text string) {
 	let h = Hub{Library: fixture(), Units: []Unit{}, Screen: s}
 	let e HubSignal = match math.FloorMod(m, 3) + math.FloorMod(m/3, 3)*3 {
 	case 0:
-		Open{Index: 0}
+		Open{0}
 	case 1:
 		Close
 	case 2:
@@ -130,13 +130,13 @@ law EditorOpensOnlyFromAList(n int, m int, text string) {
 	case 3:
 		Search
 	case 4:
-		Type{Text: text}
+		Type{text}
 	case 5:
 		Deploy
 	case 6:
 		EditorBack
 	case 7:
-		UnitAdded{L: lineOf(m)}
+		UnitAdded{lineOf(m)}
 	case _:
 		Prev
 	}
@@ -165,11 +165,11 @@ func screenAt(n int, text string) Screen {
 	let k = math.FloorMod(n, 3)
 	match k {
 	case 0:
-		Browsing{Page: math.FloorMod(n, 3) % 2}
+		Browsing{math.FloorMod(n, 3) % 2}
 	case 1:
 		Searching{Query: text, Page: 1}
 	case _:
-		Editing{Part: fixture().Pages[0][2], From: if n%2 == 0 { FromList{Page: 1} } else { FromSearch{Query: text, Page: 0} }, Editor: actor.NewHost[EditActor]()}
+		Editing{Part: fixture().Pages[0][2], From: if n%2 == 0 { FromList{1} } else { FromSearch{Query: text, Page: 0} }, Editor: actor.NewHost[EditActor]()}
 	}
 }
 
@@ -192,7 +192,7 @@ type Builder machine[Hub, HubSignal] { initial: Start, step: Step, work: hubWork
 // HubActor is the hub's address (an alias, as EditActor is).
 type HubActor = actor.Actor[Hub, HubSignal, machines.Decision[Hub, Plan]]
 
-func Start(m Library) Hub { Hub{Library: m, Units: []Unit{}, Screen: Browsing{Page: 0}} }
+func Start(m Library) Hub { Hub{Library: m, Units: []Unit{}, Screen: Browsing{0}} }
 
 // Find is the parts of the library whose name holds the query.
 func Find(m Library, query string) []Part {
@@ -220,7 +220,7 @@ func Total(units []Unit) int {
 func back(f From) Screen {
 	match f {
 	case FromList as m:
-		Browsing{Page: m.Page}
+		Browsing{m.Page}
 	case FromSearch as q:
 		Searching{Query: q.Query, Page: q.Page}
 	}
@@ -243,18 +243,18 @@ func Step(h Hub, e HubSignal) machines.Decision[Hub, Plan] {
 	match (h.Screen, e) {
 	case (Browsing as b, Next):
 		if b.Page+1 < h.Library.Pages.Len() {
-			show(h, Browsing{Page: b.Page + 1})
+			show(h, Browsing{b.Page + 1})
 		} else {
 			machines.Reject
 		}
 	case (Browsing as b, Prev):
 		if b.Page > 0 {
-			show(h, Browsing{Page: b.Page - 1})
+			show(h, Browsing{b.Page - 1})
 		} else {
 			machines.Reject
 		}
 	case (Browsing as b, Open as o):
-		pick(h, h.Library.Pages[b.Page], o.Index, FromList{Page: b.Page})
+		pick(h, h.Library.Pages[b.Page], o.Index, FromList{b.Page})
 	case (Browsing as b, Search):
 		open(h, Searching{Query: "", Page: b.Page})
 	case (Browsing, Deploy):
@@ -270,7 +270,7 @@ func Step(h Hub, e HubSignal) machines.Decision[Hub, Plan] {
 	case (Searching as q, Open as o):
 		pick(h, Find(h.Library, q.Query), o.Index, FromSearch{Query: q.Query, Page: q.Page})
 	case (Searching as q, Close):
-		open(h, Browsing{Page: q.Page})
+		open(h, Browsing{q.Page})
 	case (Searching, _):
 		machines.Ignore
 	case (Editing as ed, UnitAdded as a):
@@ -286,7 +286,7 @@ func Step(h Hub, e HubSignal) machines.Decision[Hub, Plan] {
 func toHub(o EditOut) HubSignal {
 	match o {
 	case Added as a:
-		UnitAdded{L: a.L}
+		UnitAdded{a.L}
 	case WentBack:
 		EditorBack
 	}
@@ -297,7 +297,7 @@ func toHub(o EditOut) HubSignal {
 func hubWork(h Hub) option.Option[machines.Work[HubSignal, time.Scheduler]] {
 	match h.Screen {
 	case Editing as ed:
-		option.Some{machines.Work{Start: func(send entry func(e HubSignal)) needs time.Scheduler {
+		option.Some{machines.Work{func(send entry func(e HubSignal)) needs time.Scheduler {
 			let _ = actor.ChildIn(send, ed.Editor, machines.Start(Editor, ed.Part), 4, toHub)
 		}}}
 	case Browsing:

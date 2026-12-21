@@ -15,11 +15,11 @@ type Usage { Text string }
 func main() fails Usage needs io.Console | os.Ambient {
 	let args = with context { os.Process: os.NewHost() } { os.Process.Args() }
 	if args.Len() != 2 || (args[0] != "tree" && args[0] != "writer" && args[0] != "page") {
-		return Usage{Text: "usage: fluid-gallery-probe tree|writer|page N"}
+		return Usage{"usage: fluid-gallery-probe tree|writer|page N"}
 	}
 	let n = strconv.Atoi(args[1]) catch {
 	case _:
-		return Usage{Text: "N is not a number"}
+		return Usage{"N is not a number"}
 	}
 	let mut bytes = 0
 	for _ in 0..n {

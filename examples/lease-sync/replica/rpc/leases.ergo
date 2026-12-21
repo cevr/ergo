@@ -32,10 +32,10 @@ func Codec() server.Codec[lease.Pool, lease.Cmd, lease.Event, lease.Refusal] {
 type Leases { r Remote[lease.Pool, lease.Cmd, lease.Event, lease.Refusal] } implements replica.Authority[lease.Pool, lease.Cmd, lease.Event, lease.Refusal]
 
 // Dial is the lease authority at url (lease-server), with long polls.
-func Dial(url string) Leases needs os.Ambient { Leases{r: NewRemote(rpc.Dial(url), Codec(), true)} }
+func Dial(url string) Leases needs os.Ambient { Leases{NewRemote(rpc.Dial(url), Codec(), true)} }
 
 // Over is the lease authority conn serves; wait asks for long polls.
-func Over(conn rpc.Conn, wait bool) Leases { Leases{r: NewRemote(conn, Codec(), wait)} }
+func Over(conn rpc.Conn, wait bool) Leases { Leases{NewRemote(conn, Codec(), wait)} }
 
 func Push(l Leases, m domain.Envelope[lease.Cmd]) domain.Receipt fails replica.Unavailable | replica.Unauthorized | replica.OutOfOrder | replica.IDConflict {
 	try Send(l.r, m)
@@ -51,7 +51,7 @@ law RetryResendsTheSameID(drops int, n int) {
 	let k = (n%4+4)%4 + 1
 	let mut pending = []domain.Envelope[lease.Cmd]{}
 	for i in 1..k+1 {
-		pending = pending.Append(domain.Envelope[lease.Cmd]{ID: replica.IDOf(replica.ClientID("a"), i), By: "a", At: at, Command: lease.Give{Name: "n\(i)"}})
+		pending = pending.Append(domain.Envelope[lease.Cmd]{ID: replica.IDOf(replica.ClientID("a"), i), By: "a", At: at, Command: lease.Give{"n\(i)"}})
 	}
 	let c = testing.NewVirtualClock(0)
 	let conn = with context { time.Scheduler: c, time.Clock: c } {
@@ -99,7 +99,7 @@ func Push(f Flaky, m domain.Envelope[lease.Cmd]) domain.Receipt fails replica.Un
 	f.seen.Update(func(s []domain.CommandID) []domain.CommandID { s.Append(m.ID) })
 	let fail = sync.Modify(f.left, func(n int) (bool, int) { (n > 0, n - 1) })
 	if fail {
-		return replica.Unavailable{Reason: "dropped"}
+		return replica.Unavailable{"dropped"}
 	}
 	try f.inner.Push(m)
 }
@@ -175,7 +175,7 @@ func envelope(op int, next func(origin replica.ClientID) int) domain.Envelope[le
 	let origin = if x%2 == 0 { replica.ClientID("a") } else { replica.ClientID("b") }
 	let seq = next(origin) + (x/2)%3 - 1
 	let name = "n\((x / 6) % 3)"
-	let cmd = if (x/18)%2 == 0 { lease.Take{Name: name} } else { lease.Give{Name: name} }
+	let cmd = if (x/18)%2 == 0 { lease.Take{name} } else { lease.Give{name} }
 	domain.Envelope[lease.Cmd]{ID: replica.IDOf(origin, if seq < 1 { 1 } else { seq }), By: string(origin), At: at, Command: cmd}
 }
 

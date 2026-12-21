@@ -70,14 +70,14 @@ func runRound(r Rig, plan Plan, planPath string, a assignment, stop Stopper, hal
 			return RoundFailed{Run: run, Reason: f.Reason}
 		}
 		if BoundReached(steps) {
-			return RoundOver{Run: run}
+			return RoundOver{run}
 		}
 		let seen = Look(r, plan, steps) catch {
 		case LoopFailed as f:
 			return RoundFailed{Run: run, Reason: f.Reason}
 		}
 		if handedBackOf(stepsOf(seen.Runs, run)) != option.None {
-			return RoundOver{Run: run}
+			return RoundOver{run}
 		}
 		if stop.Stops() {
 			halt.Set(true)
@@ -91,7 +91,7 @@ func runRound(r Rig, plan Plan, planPath string, a assignment, stop Stopper, hal
 		case unitrun.RunHeld as h:
 			return RoundHeld{Run: run, Hold: h.Hold, Next: "\(a.Unit) round \(a.Round): \(h.Next)"}
 		case unitrun.RunEnded:
-			return RoundOver{Run: run}
+			return RoundOver{run}
 		case unitrun.RunWaiting as w:
 			return RoundWaiting{Run: run, Why: "\(a.Unit) round \(a.Round): \(w.Why)"}
 		case unitrun.RunStopped:
@@ -208,7 +208,7 @@ func coordinate(r Rig, plan Plan, planPath string, caller string, todo queue.Que
 				hold.MayStart(r.Store, hold.StartUnitStep) catch {
 				case hold.HeldDown as h:
 					halt.Set(true)
-					ending = option.Some[LoopState]{Value: LoopHeld{Hold: h.Hold, Next: ActName(act)}}
+					ending = option.Some[LoopState]{LoopHeld{Hold: h.Hold, Next: ActName(act)}}
 					held = true
 				case memory.StoreFailed as f:
 					halt.Set(true)
@@ -220,7 +220,7 @@ func coordinate(r Rig, plan Plan, planPath string, caller string, todo queue.Que
 				}
 				if stop.Stops() {
 					halt.Set(true)
-					ending = option.Some[LoopState]{Value: LoopStopped{Next: ActName(act)}}
+					ending = option.Some[LoopState]{LoopStopped{ActName(act)}}
 					continue
 				}
 				let did = DoAct(r, plan, planPath, caller, steps, seen, act) catch {
@@ -240,7 +240,7 @@ func coordinate(r Rig, plan Plan, planPath string, caller string, todo queue.Que
 						}
 					case PlanDone, LoopHeld, LoopStopped:
 						halt.Set(true)
-						ending = option.Some[LoopState]{Value: l.State}
+						ending = option.Some[LoopState]{l.State}
 						continue
 					}
 				}
@@ -259,12 +259,12 @@ func coordinate(r Rig, plan Plan, planPath string, caller string, todo queue.Que
 		case RoundHeld as h:
 			halt.Set(true)
 			if ending == option.None {
-				ending = option.Some[LoopState]{Value: LoopHeld{Hold: h.Hold, Next: h.Next}}
+				ending = option.Some[LoopState]{LoopHeld{Hold: h.Hold, Next: h.Next}}
 			}
 		case RoundStopped as s:
 			halt.Set(true)
 			if ending == option.None {
-				ending = option.Some[LoopState]{Value: LoopStopped{Next: s.Next}}
+				ending = option.Some[LoopState]{LoopStopped{s.Next}}
 			}
 		case RoundFailed as f:
 			halt.Set(true)
@@ -351,7 +351,7 @@ law ASlowTurnDelaysNoOtherUnit(seed int) {
 	let drive = task.Go() {
 		lawDriveWith(w, plan, "p", -1, true, hands) catch {
 		case LoopFailed as f:
-			LoopStopped{Next: f.Reason}
+			LoopStopped{f.Reason}
 		}
 	}
 	m.Advance(0ms)

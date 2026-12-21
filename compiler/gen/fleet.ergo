@@ -52,7 +52,7 @@ func fleetWireNames(st SpecTable, ot OpTable, ft FieldTable, tp TypePool, sid ui
 // GenerateFleet emits <pkg>fleet/fleet.ergo over the hub at apiPath.
 func GenerateFleet(st SpecTable, ot OpTable, ft FieldTable, tp TypePool, sid uint32, apiPath string, sc mut GenScratch) GeneratedPkg fails GenError {
 	if apiPath == "" {
-		return GenError{Reason: "the fleet package is written over the hub; run ergo gen api first"}
+		return GenError{"the fleet package is written over the hub; run ergo gen api first"}
 	}
 	let opName = st.OpName[sid]
 	let pkgPath = st.PkgPath[sid]
@@ -92,18 +92,18 @@ func GenerateFleet(st SpecTable, ot OpTable, ft FieldTable, tp TypePool, sid uin
 	for oi in opSt..opEn {
 		let on = ot.Name[oi]
 		if slices.Contains(fixedNames, on) {
-			return GenError{Reason: opName + "." + on + ": the fleet client declares " + on + " itself; rename the operation"}
+			return GenError{opName + "." + on + ": the fleet client declares " + on + " itself; rename the operation"}
 		}
 		let pSt = int(ot.ParamStart[oi])
 		let pEn = pSt + int(ot.ParamLen[oi])
 		for pi in pSt..pEn {
 			let pn = ft.Name[pi]
 			if slices.Contains(locals, pn) {
-				return GenError{Reason: opName + "." + on + ": the parameter name " + pn + " is one the fleet client uses for a local; rename it"}
+				return GenError{opName + "." + on + ": the parameter name " + pn + " is one the fleet client uses for a local; rename it"}
 			}
 			for impN in impSet.Names {
 				if pn == impN {
-					return GenError{Reason: opName + "." + on + ": the parameter name " + pn + " is the package " + impN + " the fleet client imports; rename it"}
+					return GenError{opName + "." + on + ": the parameter name " + pn + " is the package " + impN + " the fleet client imports; rename it"}
 				}
 			}
 		}
@@ -112,7 +112,7 @@ func GenerateFleet(st SpecTable, ot OpTable, ft FieldTable, tp TypePool, sid uin
 		for fi in fSt..fEn {
 			let e = TupleExpr(tp, ft, pkgPath, ot.FailTypeIDs[fi], &checkPaths, &checkNames)
 			if e == "remote.PeerUnreachable" || e == "remote.OutcomeUnknown" {
-				return GenError{Reason: opName + "." + on + ": its row already names " + e + ", which the fleet client adds"}
+				return GenError{opName + "." + on + ": its row already names " + e + ", which the fleet client adds"}
 			}
 		}
 	}

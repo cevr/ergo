@@ -23,7 +23,7 @@ type BadMinute { Text string }
 func MinuteIn(text string, z tz.Zone) time.Time fails BadMinute {
 	let dt = civil.ParseDateTime(civil.DateTimeMinutes, text) catch {
 	case civil.ParseError:
-		return BadMinute{Text: text}
+		return BadMinute{text}
 	}
 	tz.Compatible(tz.Resolve(z, dt))
 }

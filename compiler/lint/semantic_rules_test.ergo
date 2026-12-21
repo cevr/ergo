@@ -349,7 +349,7 @@ func semHalstead(src string) string {
 	}, true)
 	let u = inp.Units[0]
 	let b = match u.Typed {
-	case option.Some{Value: td}:
+	case option.Some{td}:
 		Bindings{Typed: true, File: 0, U: td.K.U, Ps: td.K.Ps}
 	case option.None:
 		NoBindings()

@@ -76,17 +76,17 @@ func Define(s Shape, u Use) Shape fails Refusal {
 	case (Header, Open):
 		Twice
 	case (Implicit, Append), (Header, Append), (Dotted, Append):
-		Conflict{Why: "is a table, not an array of tables"}
+		Conflict{"is a table, not an array of tables"}
 	case (Header, Dot):
-		Conflict{Why: "is a table a header defined, which dotted keys cannot extend"}
+		Conflict{"is a table a header defined, which dotted keys cannot extend"}
 	case (Dotted, Open):
-		Conflict{Why: "is a table dotted keys defined, which a header cannot define"}
+		Conflict{"is a table dotted keys defined, which a header cannot define"}
 	case (Tables, Open):
-		Conflict{Why: "is an array of tables, not a table"}
+		Conflict{"is an array of tables, not a table"}
 	case (Tables, Dot):
-		Conflict{Why: "is an array of tables, which dotted keys cannot extend"}
+		Conflict{"is an array of tables, which dotted keys cannot extend"}
 	case (Closed, Open), (Closed, Append), (Closed, Pass), (Closed, Dot):
-		Conflict{Why: "is a value, so nothing can be added to it"}
+		Conflict{"is a value, so nothing can be added to it"}
 	}
 }
 

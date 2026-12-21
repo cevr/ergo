@@ -49,7 +49,7 @@ func closed(p []syntax.Stmt) []syntax.Stmt {
 	let at = syntax.Pos{Line: 0, Col: 0}
 	let mut out = []syntax.Stmt{}
 	for n in syntax.Names {
-		out = out.Append(syntax.Let{Name: n, Val: syntax.NilLit{At: at}, At: at})
+		out = out.Append(syntax.Let{Name: n, Val: syntax.NilLit{at}, At: at})
 	}
 	out.Append(syntax.FnDecl{Name: "main", Params: []string{}, Body: p, At: at})
 }
@@ -186,7 +186,7 @@ func lookup(r mut resolver, name string, at Pos) Node fails ResolveError {
 		if b.Name == name {
 			let hops = r.depth() - b.Depth
 			if hops == 0 {
-				return Local{Slot: b.Slot}
+				return Local{b.Slot}
 			}
 			return Outer{Hops: hops, Slot: b.Slot}
 		}
@@ -194,7 +194,7 @@ func lookup(r mut resolver, name string, at Pos) Node fails ResolveError {
 	}
 	for p in Builtins {
 		if BuiltinName(p) == name {
-			return Prim{Op: p}
+			return Prim{p}
 		}
 	}
 	ResolveError{At: at, Msg: name + " is not declared"}
@@ -310,7 +310,7 @@ func statement(r mut resolver, s syntax.Stmt) Code fails ResolveError {
 		if r.depth() == 0 {
 			return ResolveError{At: ret.At, Msg: "return is outside a function"}
 		}
-		Ret{Val: try r.expr(ret.Val)}
+		Ret{try r.expr(ret.Val)}
 	case syntax.Break as b:
 		if r.frames[r.depth()].loops == 0 {
 			return ResolveError{At: b.At, Msg: "break is outside a loop"}
@@ -322,7 +322,7 @@ func statement(r mut resolver, s syntax.Stmt) Code fails ResolveError {
 		}
 		Cnt
 	case syntax.ExprStmt as e:
-		Do{X: try r.expr(e.X)}
+		Do{try r.expr(e.X)}
 	case syntax.FnDecl as f:
 		ResolveError{At: f.At, Msg: "a function is declared where a block cannot hoist it"}
 	}
@@ -341,13 +341,13 @@ func exprs(r mut resolver, xs []syntax.Expr) []Node fails ResolveError {
 func expr(r mut resolver, e syntax.Expr) Node fails ResolveError {
 	match e {
 	case syntax.IntLit as x:
-		KInt{N: x.N}
+		KInt{x.N}
 	case syntax.FloatLit as x:
-		KFloat{F: x.F}
+		KFloat{x.F}
 	case syntax.StrLit as x:
-		KStr{S: x.S}
+		KStr{x.S}
 	case syntax.BoolLit as x:
-		KBool{B: x.B}
+		KBool{x.B}
 	case syntax.NilLit:
 		KNil
 	case syntax.Name as x:
@@ -380,7 +380,7 @@ func expr(r mut resolver, e syntax.Expr) Node fails ResolveError {
 	case syntax.Field as x:
 		Get{X: try r.expr(x.X), Key: r.field(x.Key), At: x.At}
 	case syntax.ListLit as x:
-		MakeList{Items: try r.exprs(x.Items)}
+		MakeList{try r.exprs(x.Items)}
 	case syntax.RecLit as x:
 		let mut keys = []int{}
 		for k in x.Keys {
@@ -392,6 +392,6 @@ func expr(r mut resolver, e syntax.Expr) Node fails ResolveError {
 		let code = r.funcs.Len()
 		r.funcs = r.funcs.Append(Func{Name: "fn", Arity: x.Params.Len(), Slots: 0, Body: []Code{}, Captured: false, At: x.At})
 		try r.function(code, "fn", x.Params, x.Body, x.At)
-		Closure{Code: code}
+		Closure{code}
 	}
 }

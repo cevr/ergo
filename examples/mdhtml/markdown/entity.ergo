@@ -62,7 +62,7 @@ func parseEntityCodes(codes string) option.Option[string] {
 		}
 		b.WriteString(utf8.RuneText(rune(v)))
 	}
-	option.Some[string]{Value: b.String()}
+	option.Some[string]{b.String()}
 }
 
 func loadEntities(table string) Map[string, string] {
@@ -109,7 +109,7 @@ func EntityAt(s string) option.Option[Entity] {
 			return option.None
 		}
 		let r = if v == 0 || v > 0x10FFFF || (v >= 0xD800 && v <= 0xDFFF) { '\uFFFD' } else { rune(v) }
-		return option.Some[Entity]{Value: Entity{Len: i + 1, Text: utf8.RuneText(r)}}
+		return option.Some[Entity]{Entity{Len: i + 1, Text: utf8.RuneText(r)}}
 	}
 	let mut i = 1
 	for i < s.Len() && asciiAlnum(s[i]) && i <= 33 {
@@ -120,7 +120,7 @@ func EntityAt(s string) option.Option[Entity] {
 	}
 	match entities.Get(strings.Slice(s, 1, i)) {
 	case option.Some as t:
-		option.Some[Entity]{Value: Entity{Len: i + 1, Text: t.Value}}
+		option.Some[Entity]{Entity{Len: i + 1, Text: t.Value}}
 	case option.None:
 		option.None
 	}

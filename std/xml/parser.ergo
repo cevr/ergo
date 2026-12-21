@@ -101,7 +101,7 @@ func Next(p mut Parser) Token fails Malformed {
 	case 5:
 		ProcInst{Target: p.name, Inst: p.data, Offset: p.start}
 	case _:
-		EndDocument{Offset: p.start}
+		EndDocument{p.start}
 	}
 }
 

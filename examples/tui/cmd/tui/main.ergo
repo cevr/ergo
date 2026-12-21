@@ -108,10 +108,10 @@ func live(items []string) (option.Option[picker.Choice], bool) fails os.Exit nee
 				match e.Output {
 				case picker.Picked:
 					guard.Close()
-					return (option.Some[picker.Choice]{Value: e.Output}, true)
+					return (option.Some[picker.Choice]{e.Output}, true)
 				case picker.Cancelled:
 					guard.Close()
-					return (option.Some[picker.Choice]{Value: e.Output}, true)
+					return (option.Some[picker.Choice]{e.Output}, true)
 				}
 			}
 		case option.None:
@@ -125,19 +125,19 @@ func live(items []string) (option.Option[picker.Choice], bool) fails os.Exit nee
 func pickerKey(k term.Key) option.Option[keys.Key] {
 	match k {
 	case term.Char as c:
-		option.Some{Value: keys.Char{Text: c.Text}}
+		option.Some{keys.Char{c.Text}}
 	case term.Up:
-		option.Some{Value: keys.Up}
+		option.Some{keys.Up}
 	case term.Down:
-		option.Some{Value: keys.Down}
+		option.Some{keys.Down}
 	case term.Return:
-		option.Some{Value: keys.Return}
+		option.Some{keys.Return}
 	case term.Backspace:
-		option.Some{Value: keys.Backspace}
+		option.Some{keys.Backspace}
 	case term.Escape:
-		option.Some{Value: keys.Escape}
+		option.Some{keys.Escape}
 	case term.Interrupt:
-		option.Some{Value: keys.Interrupt}
+		option.Some{keys.Interrupt}
 	case _:
 		option.None
 	}
@@ -163,7 +163,7 @@ func Size(_ detached) term.Window fails term.NotTerminal { return term.NotTermin
 // "exit CODE: MESSAGE" when it fails.
 func ran(args []string, keys string) string {
 	let out = io.NewRecorder()
-	with context { io.Stdout: out, io.Stdin: io.Input{Text: keys}, term.Terminal: detached } {
+	with context { io.Stdout: out, io.Stdin: io.Input{keys}, term.Terminal: detached } {
 		run(args) catch {
 		case os.Exit as e:
 			out.Print("exit \(e.Code): " + e.Message + "\n")
@@ -176,7 +176,7 @@ func ran(args []string, keys string) string {
 // "exit CODE: MESSAGE" when it fails.
 func ranLive(args []string, s term.Script) string {
 	let out = io.NewRecorder()
-	with context { io.Stdout: out, io.Stdin: io.Input{Text: ""}, term.Terminal: s } {
+	with context { io.Stdout: out, io.Stdin: io.Input{""}, term.Terminal: s } {
 		run(args) catch {
 		case os.Exit as e:
 			out.Print("exit \(e.Code): " + e.Message + "\n")
@@ -195,7 +195,7 @@ test LiveTerminalStepsPerKeyAndRestores {
 	let picked = ranLive([]string{"a", "b", "c"}, pick)
 	assert pick.Modes().Len() == 0
 	assert strings.Contains(picked, "> a") && strings.Contains(picked, "> b") && strings.HasSuffix(picked, "b\n")
-	let cancel = term.NewScript([]term.Key{term.Char{Text: "q"}}, w)
+	let cancel = term.NewScript([]term.Key{term.Char{"q"}}, w)
 	let cancelled = ranLive([]string{"a", "b", "c"}, cancel)
 	assert cancel.Modes().Len() == 0
 	assert strings.HasSuffix(cancelled, "exit 1: tui: cancelled\n")

@@ -28,7 +28,7 @@ func UnionVariants(s store.Store, k expr.Pkg) []Diag {
 				let name = syntax.NodeText(p, td.Name)
 				shapes[name] = specNoun(p, td.Spec)
 				match unionsEntries(p, td) {
-				case option.Some{Value: ms}:
+				case option.Some{ms}:
 					let mut heads = []string{}
 					for m in ms {
 						heads = heads.Append(unionsHead(p, m))
@@ -52,14 +52,14 @@ func UnionVariants(s store.Store, k expr.Pkg) []Diag {
 			}
 			let td = syntax.TypeDeclOf(p.Tree, d)
 			let ms = match unionsEntries(p, td) {
-			case option.Some{Value: ms}:
+			case option.Some{ms}:
 				ms
 			case option.None:
 				continue
 			}
 			let un = syntax.NodeText(p, td.Name)
 			let pnames = match dense.Unpack(td.TypeParams) {
-			case option.Some{Value: tp}:
+			case option.Some{tp}:
 				types.BracketNames(p, tp)
 			case option.None:
 				[]string{}
@@ -95,7 +95,7 @@ func UnionVariants(s store.Store, k expr.Pkg) []Diag {
 					continue
 				}
 				match shapes.Get(name) {
-				case option.Some{Value: noun}:
+				case option.Some{noun}:
 					if noun != "a record" && noun != "a union" {
 						out = out.Append(Diag{File: f, Offset: at, Length: span, Code: CodeType, Message: "a union variant is a record declared in this package; \(name) is \(noun) (types.md, Unions 1)"})
 					}
@@ -153,7 +153,7 @@ func unionsEntries(p syntax.Parsed, td syntax.TypeDecl) option.Option[[]dense.ID
 		return option.None
 	}
 	match dense.Unpack(td.Spec) {
-	case option.Some{Value: sp}:
+	case option.Some{sp}:
 		match syntax.ViewOf(p.Tree, sp) {
 		case syntax.InterfaceType as it:
 			if syntax.Len(it.Members) == 1 && syntax.KindOf(p.Tree, syntax.Item(p.Tree, it.Members, 0)) != syntax.KVariantSpec {
@@ -163,7 +163,7 @@ func unionsEntries(p syntax.Parsed, td syntax.TypeDecl) option.Option[[]dense.ID
 			for i in 0..syntax.Len(it.Members) {
 				ms = ms.Append(syntax.Item(p.Tree, it.Members, i))
 			}
-			option.Some{Value: ms}
+			option.Some{ms}
 		case _:
 			option.None
 		}
@@ -214,7 +214,7 @@ func unionsReaches(lists Map[string, []string], from string, target string, seen
 	}
 	(*seen)[from] = true
 	match lists.Get(from) {
-	case option.Some{Value: heads}:
+	case option.Some{heads}:
 		for h in heads {
 			if isSome(lists.Get(h)) && unionsReaches(lists, h, target, seen) {
 				return true
@@ -259,7 +259,7 @@ law UnionVariantsRefuseNonRecordsOnly(n int) {
 
 func specNoun(p syntax.Parsed, spec dense.Opt[syntax.Node]) string {
 	match dense.Unpack(spec) {
-	case option.Some{Value: sp}:
+	case option.Some{sp}:
 		match syntax.ViewOf(p.Tree, sp) {
 		case syntax.StructType:
 			"a record"

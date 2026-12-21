@@ -178,13 +178,13 @@ func Match[T](routes []Route[T], method string, path string) MatchResult[T] {
 		}
 	}
 	if allow.Len() == 0 { return NotFound }
-	if slices.Contains(allow, "HEAD") { return MethodNotAllowed{Allow: allow} }
+	if slices.Contains(allow, "HEAD") { return MethodNotAllowed{allow} }
 	let mut withHead = []string{}
 	for m in allow {
 		withHead = withHead.Append(m)
 		if m == "GET" { withHead = withHead.Append("HEAD") }
 	}
-	MethodNotAllowed{Allow: withHead}
+	MethodNotAllowed{withHead}
 }
 
 // BuiltPathMatches is the route-construction law for two path segments.

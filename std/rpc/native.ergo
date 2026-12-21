@@ -423,7 +423,7 @@ law RpcDecodeAndLostRoundTrip(id int, msg string) {
 	case Transport as tr:
 		badReason = tr.Reason
 	}
-	let lostTask = task.Go(func() int defects { Lost[int](Transport{Reason: msg}) })
+	let lostTask = task.Go(func() int defects { Lost[int](Transport{msg}) })
 	let lostOk = match task.ExitOf(lostTask) {
 	case task.Defected as d:
 		match task.ReasonAs[dieCause](d) {

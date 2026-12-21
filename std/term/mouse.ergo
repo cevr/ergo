@@ -83,7 +83,7 @@ func ParseMouse(bytes string) option.Option[Mouse] {
 	let b = ps[0]
 	if b&64 != 0 {
 		let action = if b&1 == 0 { MouseWheelUp } else { MouseWheelDown }
-		return option.Some{Value: Mouse{Action: action, Button: NoButton, Mods: mouseMods(b), Col: ps[1], Row: ps[2]}}
+		return option.Some{Mouse{Action: action, Button: NoButton, Mods: mouseMods(b), Col: ps[1], Row: ps[2]}}
 	}
 	let action = if last == 'm' {
 		MouseUp
@@ -94,7 +94,7 @@ func ParseMouse(bytes string) option.Option[Mouse] {
 	} else {
 		MouseDown
 	}
-	option.Some{Value: Mouse{Action: action, Button: buttonOfCode(b & 3), Mods: mouseMods(b), Col: ps[1], Row: ps[2]}}
+	option.Some{Mouse{Action: action, Button: buttonOfCode(b & 3), Mods: mouseMods(b), Col: ps[1], Row: ps[2]}}
 }
 
 // EncodeMouse is the SGR bytes of m: a release ends in m, a press, a
@@ -124,10 +124,10 @@ func EncodeMouse(m Mouse) string {
 // None for any other bytes.
 func ParseFocus(bytes string) option.Option[bool] {
 	if bytes == "\x1b[I" {
-		return option.Some{Value: true}
+		return option.Some{true}
 	}
 	if bytes == "\x1b[O" {
-		return option.Some{Value: false}
+		return option.Some{false}
 	}
 	option.None
 }
@@ -145,9 +145,9 @@ let kittyTable = []recorded{
 	recorded{bytes: "\x1b[57355u", key: PageDown},
 	recorded{bytes: "\x1b[57356u", key: Home},
 	recorded{bytes: "\x1b[57357u", key: End},
-	recorded{bytes: "\x1b[57364u", key: F{N: 1}},
-	recorded{bytes: "\x1b[57376u", key: F{N: 13}},
-	recorded{bytes: "\x1b[57398u", key: F{N: 35}},
+	recorded{bytes: "\x1b[57364u", key: F{1}},
+	recorded{bytes: "\x1b[57376u", key: F{13}},
+	recorded{bytes: "\x1b[57398u", key: F{35}},
 	recorded{bytes: "\x1b[57352;5u", key: Chord{Mods: mods(false, false, true), Name: "ArrowUp"}},
 	recorded{bytes: "\x1b[57364;2u", key: Chord{Mods: mods(true, false, false), Name: "F1"}},
 }
@@ -177,13 +177,13 @@ law KittyFunctionalAndSgrMouseRoundTrip(seed int) {
 		Mouse{Action: MouseWheelDown, Button: NoButton, Mods: pressMods, Col: col, Row: row},
 	}
 	for m in reports {
-		ok = ok && ParseMouse(EncodeMouse(m)) == option.Some{Value: m}
+		ok = ok && ParseMouse(EncodeMouse(m)) == option.Some{m}
 	}
-	ok = ok && ParseMouse("\x1b[<0;3;3m") == option.Some{Value: Mouse{Action: MouseUp, Button: LeftButton, Mods: noMods, Col: 3, Row: 3}}
+	ok = ok && ParseMouse("\x1b[<0;3;3m") == option.Some{Mouse{Action: MouseUp, Button: LeftButton, Mods: noMods, Col: 3, Row: 3}}
 	ok = ok && ParseMouse("\x1b[<0;3;3") == option.None && ParseFocus("a") == option.None
 	let mut d = NewDecoder()
 	let fed = Feed(&d, "\x1b[57352u\x1b[57352;1:3u\x1b[57353;5:3u")
 	ok = ok && fed.Len() == 1 && fed[0] == Up
-	ok = ok && ParseFocus("\x1b[I") == option.Some{Value: true} && ParseFocus("\x1b[O") == option.Some{Value: false}
+	ok = ok && ParseFocus("\x1b[I") == option.Some{true} && ParseFocus("\x1b[O") == option.Some{false}
 	ok
 }

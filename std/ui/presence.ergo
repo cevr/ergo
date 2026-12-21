@@ -83,7 +83,7 @@ func Presence[E, F, R, T](f mut Frame[E], xs []T, key func(x T) Key, dur duratio
 		if step.x >= 0 {
 			f.parent = put(f, TransitionNode{Key: it.key, Motion: p.Motion, T: p.T}, option.None, option.None, at)
 			let run = f.passes
-			keptRun(f, IntKey{Value: run}, func() fails F needs R { try row(xs[step.x], p) }, at) catch {
+			keptRun(f, IntKey{run}, func() fails F needs R { try row(xs[step.x], p) }, at) catch {
 			case err:
 				cut(f, m)
 				f.each = outerEach
@@ -95,7 +95,7 @@ func Presence[E, F, R, T](f mut Frame[E], xs []T, key func(x T) Key, dur duratio
 		} else {
 			let mk = markOf(f)
 			f.parent = put(f, TransitionNode{Key: it.key, Motion: p.Motion, T: p.T}, option.None, option.None, at)
-			if keepExit(f, IntKey{Value: it.ran}, at) {
+			if keepExit(f, IntKey{it.ran}, at) {
 				f.parent = m.parent
 				kept = kept.Append(it)
 			} else {
@@ -232,7 +232,7 @@ func stepAt(it presenceItem, tick option.Option[duration], now duration, dur dur
 	if n.motion == 2 && p <= 0.0 {
 		return option.None
 	}
-	option.Some{Value: presenceStep{item: n, t: shownProgress(n, p), x: -1}}
+	option.Some{presenceStep{item: n, t: shownProgress(n, p), x: -1}}
 }
 
 // shownProgress is the T a row shows: 1 for a present row, p otherwise.
@@ -297,7 +297,7 @@ func motionOf(m int) Motion {
 // pass can keep its subtree (keepExit), as a Same does; it never skips.
 func keptRun[E, F, R](f mut Frame[E], key Key, body func() fails F needs R, at core.CallSite) fails F needs R {
 	let m = markOf(f)
-	let i = put(f, BoxNode{Style: Plain()}, option.None, option.None, at)
+	let i = put(f, BoxNode{Plain()}, option.None, option.None, at)
 	f.specs[i].memo = i
 	f.parent = i
 	body() catch {
@@ -305,7 +305,7 @@ func keptRun[E, F, R](f mut Frame[E], key Key, body func() fails F needs R, at c
 		cut(f, m)
 		return err
 	}
-	f.specs[i].same = option.Some{Value: memoRun[E]{key: key, keys: since(f.keys, m.nkeys, f.nkeys), urls: since(f.urls, m.nurls, f.nurls), anims: since(f.anims, m.nanims, f.nanims)}}
+	f.specs[i].same = option.Some{memoRun[E]{key: key, keys: since(f.keys, m.nkeys, f.nkeys), urls: since(f.urls, m.nurls, f.nurls), anims: since(f.anims, m.nanims, f.nanims)}}
 	f.parent = m.parent
 }
 
@@ -314,7 +314,7 @@ func keptRun[E, F, R](f mut Frame[E], key Key, body func() fails F needs R, at c
 // gone or a cell under it changed.
 func keepExit[E](f mut Frame[E], key Key, at core.CallSite) bool {
 	let m = markOf(f)
-	let i = put(f, BoxNode{Style: Plain()}, option.None, option.None, at)
+	let i = put(f, BoxNode{Plain()}, option.None, option.None, at)
 	match skippable(f, i, key) {
 	case option.Some[memoRun[E]] as run:
 		f.specs[i].skip = true
@@ -421,7 +421,7 @@ law TransitionEndsAtLayout(seed int, steps int) {
 			OnKey(f, func(k KeyPress) option.Option[int] {
 				for i in 0..8 {
 					if k.Name == "\(i)" {
-						return option.Some{Value: i}
+						return option.Some{i}
 					}
 				}
 				option.None
@@ -494,7 +494,7 @@ law PresenceKeepsTheList(seed int, steps int) {
 			OnKey(f, func(k KeyPress) option.Option[int] {
 				for i in 0..8 {
 					if k.Name == "\(i)" {
-						return option.Some{Value: i}
+						return option.Some{i}
 					}
 				}
 				option.None
@@ -619,7 +619,7 @@ law ExitTakesItsDuration(n int) {
 			OnKey(f, func(kp KeyPress) option.Option[int] {
 				for i in 0..3 {
 					if kp.Name == "\(i)" {
-						return option.Some{Value: i}
+						return option.Some{i}
 					}
 				}
 				option.None
@@ -709,7 +709,7 @@ law NoTickWhenRowsSettle(seed int, wait int) {
 			OnKey(f, func(k KeyPress) option.Option[int] {
 				for i in 0..8 {
 					if k.Name == "\(i)" {
-						return option.Some{Value: i}
+						return option.Some{i}
 					}
 				}
 				option.None

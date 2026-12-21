@@ -83,7 +83,7 @@ func ParseLevel(s string) option.Option[int] {
 	if v < 0 || v > 2 {
 		return option.None
 	}
-	option.Some{Value: v}
+	option.Some{v}
 }
 
 // ValidateToolchain verifies that tc has non-empty target platform and version fields.
@@ -169,7 +169,7 @@ law CleanEnvDeterministic(v1 string, v2 string) {
 test ToolchainProfileAndValidation {
 	assert TargetLevel(ReleaseProfile) == 2
 	assert TargetLevel(DevProfile) == 1
-	assert ParseLevel("2") == option.Some{Value: 2}
+	assert ParseLevel("2") == option.Some{2}
 	assert ParseLevel("9") == option.None
 	let good = Toolchain{GoRoot: "/go", Go: "go", GoOS: "linux", GoArch: "amd64", ErgoVer: "1", GoVer: "go1.27.4", BuildTags: "", Cgo: false}
 	let mut ok = true

@@ -145,7 +145,7 @@ func Perform(c testsandboxHere, folder string, op string, root string, req strin
 		case testfolderAnswered as a:
 			a.Answer
 		case testfolderPaths as p:
-			testsandboxRun(folder, option.Some[exec.Host]{Value: c.held}, op, p.Args, at)
+			testsandboxRun(folder, option.Some[exec.Host]{c.held}, op, p.Args, at)
 		}
 	}
 }

@@ -64,36 +64,36 @@ func readResolverObject(r Resolver, id oid.OID) pack.Object fails NotFound | Sto
 	case diskBackend as d:
 		pack.ReadObject(d.odb, id, r.maxBytes) catch {
 		case pack.Missing:
-			return NotFound{Spec: oid.Hex(id)}
+			return NotFound{oid.Hex(id)}
 		case pack.Corrupt as e:
-			return StoreError{Detail: e.Why}
+			return StoreError{e.Why}
 		case pack.MismatchedPair as e:
-			return StoreError{Detail: "mismatched pack pair: " + e.PackPath}
+			return StoreError{"mismatched pack pair: " + e.PackPath}
 		case pack.Collision as e:
-			return StoreError{Detail: "sha1 collision: " + e.Digest}
+			return StoreError{"sha1 collision: " + e.Digest}
 		case pack.LimitExceeded:
-			return StoreError{Detail: "object exceeds byte limit"}
+			return StoreError{"object exceeds byte limit"}
 		case pack.DepthExceeded:
-			return StoreError{Detail: "delta chain depth exceeded"}
+			return StoreError{"delta chain depth exceeded"}
 		case pack.IOFailed as e:
-			return StoreError{Detail: e.Op + ": " + e.Detail}
+			return StoreError{e.Op + ": " + e.Detail}
 		}
 	case memoryBackend as m:
 		m.store.Read(id, r.maxBytes) catch {
 		case pack.Missing:
-			return NotFound{Spec: oid.Hex(id)}
+			return NotFound{oid.Hex(id)}
 		case pack.Corrupt as e:
-			return StoreError{Detail: e.Why}
+			return StoreError{e.Why}
 		case pack.MismatchedPair as e:
-			return StoreError{Detail: "mismatched pack pair: " + e.PackPath}
+			return StoreError{"mismatched pack pair: " + e.PackPath}
 		case pack.Collision as e:
-			return StoreError{Detail: "sha1 collision: " + e.Digest}
+			return StoreError{"sha1 collision: " + e.Digest}
 		case pack.LimitExceeded:
-			return StoreError{Detail: "object exceeds byte limit"}
+			return StoreError{"object exceeds byte limit"}
 		case pack.DepthExceeded:
-			return StoreError{Detail: "delta chain depth exceeded"}
+			return StoreError{"delta chain depth exceeded"}
 		case pack.IOFailed as e:
-			return StoreError{Detail: e.Op + ": " + e.Detail}
+			return StoreError{e.Op + ": " + e.Detail}
 		}
 	}
 }
@@ -112,11 +112,11 @@ func findResolverPrefix(r Resolver, hexPrefix string) []oid.OID fails StoreError
 	case diskBackend as d:
 		pack.FindPrefix(d.odb, hexPrefix) catch {
 		case pack.Corrupt as e:
-			return StoreError{Detail: e.Why}
+			return StoreError{e.Why}
 		case pack.MismatchedPair as e:
-			return StoreError{Detail: "mismatched pack pair: " + e.PackPath}
+			return StoreError{"mismatched pack pair: " + e.PackPath}
 		case pack.IOFailed as e:
-			return StoreError{Detail: e.Op + ": " + e.Detail}
+			return StoreError{e.Op + ": " + e.Detail}
 		}
 	case memoryBackend as m:
 		let mut out = []oid.OID{}
@@ -138,25 +138,25 @@ func tryResolveRef(r Resolver, candidate string) option.Option[oid.OID] fails St
 		case refs.NotFound, refs.InvalidRefName, refs.PathEscape:
 			return option.None
 		case refs.CyclicSymref:
-			return StoreError{Detail: "cyclic symbolic ref: " + candidate}
+			return StoreError{"cyclic symbolic ref: " + candidate}
 		case refs.CorruptRef as e:
-			return StoreError{Detail: e.Why}
+			return StoreError{e.Why}
 		case refs.IOFailed as e:
-			return StoreError{Detail: e.Op + ": " + e.Detail}
+			return StoreError{e.Op + ": " + e.Detail}
 		}
-		option.Some[oid.OID]{Value: res.OID}
+		option.Some[oid.OID]{res.OID}
 	case memoryBackend as m:
 		let res = m.refStore.Resolve(candidate) catch {
 		case refs.NotFound, refs.InvalidRefName, refs.PathEscape:
 			return option.None
 		case refs.CyclicSymref:
-			return StoreError{Detail: "cyclic symbolic ref: " + candidate}
+			return StoreError{"cyclic symbolic ref: " + candidate}
 		case refs.CorruptRef as e:
-			return StoreError{Detail: e.Why}
+			return StoreError{e.Why}
 		case refs.IOFailed as e:
-			return StoreError{Detail: e.Op + ": " + e.Detail}
+			return StoreError{e.Op + ": " + e.Detail}
 		}
-		option.Some[oid.OID]{Value: res.OID}
+		option.Some[oid.OID]{res.OID}
 	}
 }
 
@@ -172,7 +172,7 @@ func resolveRefDWIM(r Resolver, name string) option.Option[oid.OID] fails StoreE
 	for cand in candidates {
 		match try tryResolveRef(r, cand) {
 		case option.Some[oid.OID] as id:
-			return option.Some[oid.OID]{Value: id.Value}
+			return option.Some[oid.OID]{id.Value}
 		case option.None:
 		}
 	}
@@ -182,7 +182,7 @@ func resolveRefDWIM(r Resolver, name string) option.Option[oid.OID] fails StoreE
 func resolvePrefixOID(r Resolver, spec string) oid.OID fails NotFound | Ambiguous | StoreError needs fs.Files {
 	let matches = try findResolverPrefix(r, spec)
 	if matches.Len() == 0 {
-		return NotFound{Spec: spec}
+		return NotFound{spec}
 	}
 	if matches.Len() > 1 {
 		return Ambiguous{Spec: spec, Candidates: matches}
@@ -200,17 +200,17 @@ func resolveBaseName(r Resolver, base string) oid.OID fails NotFound | Ambiguous
 	if base.Len() == hexLen && isLowerHex(base) {
 		let full = oid.ParseHex(r.format, base) catch {
 		case oid.BadHex, oid.WrongLength:
-			return NotFound{Spec: base}
+			return NotFound{base}
 		}
 		if containsResolverObject(r, full) {
 			return full
 		}
-		return NotFound{Spec: base}
+		return NotFound{base}
 	}
 	if base.Len() >= 4 && base.Len() < hexLen && isLowerHex(base) {
 		return try resolvePrefixOID(r, base)
 	}
-	return NotFound{Spec: base}
+	return NotFound{base}
 }
 
 func peelTags(r Resolver, start oid.OID) (oid.OID, pack.Object) fails NotFound | DepthExceeded | StoreError needs fs.Files {
@@ -221,16 +221,16 @@ func peelTags(r Resolver, start oid.OID) (oid.OID, pack.Object) fails NotFound |
 		case oid.Tag:
 			let parsed = tree.ParseTag(r.format, obj.Data) catch {
 			case tree.CorruptTag as e:
-				return StoreError{Detail: e.Reason}
+				return StoreError{e.Reason}
 			case tree.CorruptSignature as e:
-				return StoreError{Detail: e.Reason}
+				return StoreError{e.Reason}
 			}
 			cur = parsed.Target
 		case oid.Commit, oid.Tree, oid.Blob:
 			return (cur, obj)
 		}
 	}
-	return DepthExceeded{MaxDepth: MaxPeelDepth}
+	return DepthExceeded{MaxPeelDepth}
 }
 
 func peelToCommitObject(r Resolver, start oid.OID) (oid.OID, tree.Commit) fails NotFound | NotACommit | DepthExceeded | StoreError needs fs.Files {
@@ -239,9 +239,9 @@ func peelToCommitObject(r Resolver, start oid.OID) (oid.OID, tree.Commit) fails 
 	case oid.Commit:
 		let c = tree.ParseCommit(r.format, obj.Data) catch {
 		case tree.CorruptCommit as e:
-			return StoreError{Detail: e.Reason}
+			return StoreError{e.Reason}
 		case tree.CorruptSignature as e:
-			return StoreError{Detail: e.Reason}
+			return StoreError{e.Reason}
 		}
 		(id, c)
 	case oid.Blob, oid.Tree, oid.Tag:
@@ -257,9 +257,9 @@ func peelToTreeOID(r Resolver, start oid.OID) oid.OID fails NotFound | WrongKind
 	case oid.Commit:
 		let c = tree.ParseCommit(r.format, obj.Data) catch {
 		case tree.CorruptCommit as e:
-			return StoreError{Detail: e.Reason}
+			return StoreError{e.Reason}
 		case tree.CorruptSignature as e:
-			return StoreError{Detail: e.Reason}
+			return StoreError{e.Reason}
 		}
 		c.Tree
 	case oid.Blob, oid.Tag:
@@ -285,18 +285,18 @@ func lookupTreePath(r Resolver, treeOid oid.OID, relPath string) option.Option[t
 		}
 		let entries = tree.ParseTree(r.format, obj.Data) catch {
 		case tree.CorruptTree as e:
-			return StoreError{Detail: e.Reason}
+			return StoreError{e.Reason}
 		case tree.InvalidEntryName as e:
-			return StoreError{Detail: e.Reason}
+			return StoreError{e.Reason}
 		case tree.UnsortedTree:
-			return StoreError{Detail: "unsorted tree object"}
+			return StoreError{"unsorted tree object"}
 		case tree.DuplicateEntry as e:
-			return StoreError{Detail: "duplicate tree entry: " + e.Name}
+			return StoreError{"duplicate tree entry: " + e.Name}
 		}
 		let mut matched option.Option[tree.Entry] = option.None
 		for e in entries {
 			if e.Name == seg {
-				matched = option.Some[tree.Entry]{Value: e}
+				matched = option.Some[tree.Entry]{e}
 				break
 			}
 		}
@@ -305,7 +305,7 @@ func lookupTreePath(r Resolver, treeOid oid.OID, relPath string) option.Option[t
 			return option.None
 		case option.Some[tree.Entry] as found:
 			if i == parts.Len()-1 {
-				return option.Some[tree.Entry]{Value: found.Value}
+				return option.Some[tree.Entry]{found.Value}
 			}
 			if !tree.IsTree(found.Value.Mode) {
 				return option.None
@@ -485,7 +485,7 @@ func ResolveRev(r Resolver, spec string) oid.OID fails NotFound | Ambiguous | In
 	case option.Some[tree.Entry] as e:
 		e.Value.OID
 	case option.None:
-		return NotFound{Spec: spec}
+		return NotFound{spec}
 	}
 }
 

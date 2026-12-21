@@ -100,17 +100,17 @@ func base36(n int) string {
 func Atoms(l look.Look) []Atom {
 	let mut out = []Atom{}
 	for d in look.Decls(l.Rest) {
-		out = out.Append(Atom{Cond: Self{S: look.Rest}, Decl: d})
+		out = out.Append(Atom{Cond: Self{look.Rest}, Decl: d})
 	}
 	for s in look.States() {
 		match s {
 		case look.Rest:
 		case look.Hover, look.FocusWithin, look.FocusVisible, look.Active, look.Disabled:
-			let mut cond Cond = Self{S: s}
+			let mut cond Cond = Self{s}
 			match l.From {
 			case look.Own:
 			case look.Group:
-				cond = Of{S: s}
+				cond = Of{s}
 			}
 			for d in look.Decls(look.Overlay(l, s)) {
 				out = out.Append(Atom{Cond: cond, Decl: d})
@@ -119,7 +119,7 @@ func Atoms(l look.Look) []Atom {
 	}
 	for w in look.WideOf(l) {
 		for d in look.Decls(w.Style) {
-			out = out.Append(Atom{Cond: Wide{Min: w.Min}, Decl: d})
+			out = out.Append(Atom{Cond: Wide{w.Min}, Decl: d})
 		}
 	}
 	inRank(out)
@@ -204,7 +204,7 @@ func Style(t token.Theme, looks []look.Look) html.Node { html.Style([]html.Attr{
 type Names { of Map[string, string] }
 
 // Long is no short names: every atom keeps its long class.
-func Long() Names { Names{of: Map[string, string]{}} }
+func Long() Names { Names{Map[string, string]{}} }
 
 // NamesOf is the short names of the atoms of looks.
 func NamesOf(looks []look.Look) Names {
@@ -213,7 +213,7 @@ func NamesOf(looks []look.Look) Names {
 	for i in 0..all.Len() {
 		of[key(all[i])] = shortName(i)
 	}
-	Names{of: of}
+	Names{of}
 }
 
 // shortName is the i-th short name: one of 51 first letters, then digits in base 64.
@@ -471,7 +471,7 @@ func declarations(looks []look.Look) int {
 // ThemeChangesNoAtom: a theme changes the token block and no rule: a sheet under another
 // theme has the same rules, and the atoms do not read the theme.
 law ThemeChangesNoAtom(o token.Ref, a []look.Decl, b []look.Decl) {
-	let theme = token.With(token.Default, []token.Override{token.Override{Ref: o, Color: token.Fixed{V: token.Rgba{V: 0x123456ff}}}})
+	let theme = token.With(token.Default, []token.Override{token.Override{Ref: o, Color: token.Fixed{token.Rgba{0x123456ff}}}})
 	let looks = []look.Look{lookOf(a, b, false, a)}
 	rulesOf(Sheet(theme, looks)) == rulesOf(Sheet(token.Default, looks)) && rulesOf(Sheet(theme, Looks())) == rulesOf(Sheet(token.Default, Looks()))
 }

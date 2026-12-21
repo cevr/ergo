@@ -29,10 +29,10 @@ func makeSeededMemoryRefs(format oid.Format) MemoryRefs {
 	case oid.Collision:
 		oid.Zero(format)
 	}
-	PutPacked(m, Ref{Name: "refs/heads/main", Target: Direct{OID: id1}, Peeled: option.None})
-	PutLoose(m, Ref{Name: "refs/heads/main", Target: Direct{OID: id2}, Peeled: option.None})
-	PutPacked(m, Ref{Name: "refs/tags/v1", Target: Direct{OID: tagID}, Peeled: option.Some[oid.OID]{Value: id1}})
-	PutLoose(m, Ref{Name: "HEAD", Target: Symbolic{Target: "refs/heads/main"}, Peeled: option.None})
+	PutPacked(m, Ref{Name: "refs/heads/main", Target: Direct{id1}, Peeled: option.None})
+	PutLoose(m, Ref{Name: "refs/heads/main", Target: Direct{id2}, Peeled: option.None})
+	PutPacked(m, Ref{Name: "refs/tags/v1", Target: Direct{tagID}, Peeled: option.Some[oid.OID]{id1}})
+	PutLoose(m, Ref{Name: "HEAD", Target: Symbolic{"refs/heads/main"}, Peeled: option.None})
 	m
 }
 
@@ -372,10 +372,10 @@ test CyclicSymrefAndInvalidNamesRefused {
 		let _ = store.ReadRef("refs/heads/broken") catch {
 		case CorruptRef:
 			sawCorrupt = true
-			Ref{Name: "", Target: Symbolic{Target: ""}, Peeled: option.None}
+			Ref{Name: "", Target: Symbolic{""}, Peeled: option.None}
 		case NotFound, InvalidRefName, PathEscape, IOFailed:
 			assert false
-			Ref{Name: "", Target: Symbolic{Target: ""}, Peeled: option.None}
+			Ref{Name: "", Target: Symbolic{""}, Peeled: option.None}
 		}
 		assert sawCorrupt
 
@@ -383,10 +383,10 @@ test CyclicSymrefAndInvalidNamesRefused {
 		let _ = store.ReadRef("../escape") catch {
 		case PathEscape:
 			sawEscape = true
-			Ref{Name: "", Target: Symbolic{Target: ""}, Peeled: option.None}
+			Ref{Name: "", Target: Symbolic{""}, Peeled: option.None}
 		case NotFound, InvalidRefName, CorruptRef, IOFailed:
 			assert false
-			Ref{Name: "", Target: Symbolic{Target: ""}, Peeled: option.None}
+			Ref{Name: "", Target: Symbolic{""}, Peeled: option.None}
 		}
 		assert sawEscape
 
@@ -396,10 +396,10 @@ test CyclicSymrefAndInvalidNamesRefused {
 			let _ = store.ReadRef(bad) catch {
 			case InvalidRefName:
 				sawInvalid = true
-				Ref{Name: "", Target: Symbolic{Target: ""}, Peeled: option.None}
+				Ref{Name: "", Target: Symbolic{""}, Peeled: option.None}
 			case NotFound, CorruptRef, PathEscape, IOFailed:
 				assert false
-				Ref{Name: "", Target: Symbolic{Target: ""}, Peeled: option.None}
+				Ref{Name: "", Target: Symbolic{""}, Peeled: option.None}
 			}
 			assert sawInvalid
 		}

@@ -118,7 +118,7 @@ func hookEnv(source string, path string, id string, parentId string) []Setting {
 func runHook(t Tool, c Config, name string, dir string, env []Setting) Hooked {
 	let list = HookList(c.Hooks, name)
 	if list.Len() == 0 {
-		return HooksRan{Count: 0}
+		return HooksRan{0}
 	}
 	if !trusted(t, c) {
 		let v Hooked = untrusted(c)
@@ -133,7 +133,7 @@ func runHook(t Tool, c Config, name string, dir string, env []Setting) Hooked {
 		}
 		n = n + 1
 	}
-	HooksRan{Count: n}
+	HooksRan{n}
 }
 
 // Trusted is what work trust allowed: the digest and the commands.
@@ -188,7 +188,7 @@ func drop(t Tool, name string) fails Unkept | Locked {
 // a removal left: every mutation does, so no intent outlives the next.
 func hold(t Tool) fails Unkept | Locked {
 	if !try t.lock.Hold("") {
-		return Locked{Path: RegistryFile(t.home)}
+		return Locked{RegistryFile(t.home)}
 	}
 	finish(t) catch {
 	case Unkept as e:
@@ -213,15 +213,15 @@ func finish(t Tool) fails Unkept {
 		if t.copier.Has(w.Moving) && t.copier.Has(w.Path) {
 			// Another folder holds the trash's place: dropping the intent
 			// would leave the workspace with no record.
-			return Unkept{Reason: "\(w.Path) is taken: the move of \(w.Moving) to the trash did not end"}
+			return Unkept{"\(w.Path) is taken: the move of \(w.Moving) to the trash did not end"}
 		}
 		if t.copier.Has(w.Moving) {
 			t.copier.Move(w.Moving, w.Path) catch {
 			case Missing:
 			case Exists:
-				return Unkept{Reason: "\(w.Path) is taken: the move of \(w.Moving) to the trash did not end"}
+				return Unkept{"\(w.Path) is taken: the move of \(w.Moving) to the trash did not end"}
 			case CloneFailed as e:
-				return Unkept{Reason: "\(w.Moving): the move to the trash did not end: \(e.Reason)"}
+				return Unkept{"\(w.Moving): the move to the trash did not end: \(e.Reason)"}
 			}
 		}
 		try t.registry.Put(Workspace{..w, Moving: ""})

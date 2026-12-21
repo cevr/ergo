@@ -87,15 +87,15 @@ func VerifyCodeSignature(image []byte, cdhash []byte) []byte fails VerifyError {
 	if image.Len() >= 4 {
 		let magic = readU32BE(image, 0)
 		if magic == FatMagic || magic == FatMagic64 {
-			return VerifyError{Kind: VerifyErrUniversal}
+			return VerifyError{VerifyErrUniversal}
 		}
 	}
 	if cdhash.Len() != CDHashSize || image.Len() < 32 || readU32LE(image, 0) != MachoMagic64 {
-		return VerifyError{Kind: VerifyErrUnverified}
+		return VerifyError{VerifyErrUnverified}
 	}
 	let (sigStart, sigLen, codeEnd, okSig) = locateCodeSignature(image)
 	if !okSig {
-		return VerifyError{Kind: VerifyErrUnverified}
+		return VerifyError{VerifyErrUnverified}
 	}
 	let sig = image[sigStart : sigStart+sigLen]
 	let dirs = parseCodeDirectories(sig)
@@ -114,9 +114,9 @@ func VerifyCodeSignature(image []byte, cdhash []byte) []byte fails VerifyError {
 		}
 	}
 	if weak {
-		return VerifyError{Kind: VerifyErrWeakDirectory}
+		return VerifyError{VerifyErrWeakDirectory}
 	}
-	VerifyError{Kind: VerifyErrUnverified}
+	VerifyError{VerifyErrUnverified}
 }
 
 func locateCodeSignature(image []byte) (int, int, uint64, bool) {

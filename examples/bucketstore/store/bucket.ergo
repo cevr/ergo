@@ -13,7 +13,7 @@ type Bucket { counts Map[string, int], labels Map[string, Map[string, int]] }
 type Store { cell sync.Ref[Map[string, Bucket]] }
 
 // New is an empty store.
-func New() Store { Store{cell: sync.NewRef[Map[string, Bucket]](Map[string, Bucket]{})} }
+func New() Store { Store{sync.NewRef[Map[string, Bucket]](Map[string, Bucket]{})} }
 
 // fresh is a bucket with no counter yet, labelled as new.
 func fresh() Bucket {

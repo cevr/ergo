@@ -35,7 +35,7 @@ func Decimal(text string) option.Option[int64] {
 			v = v*10 + d
 		}
 	}
-	option.Some[int64]{Value: v}
+	option.Some[int64]{v}
 }
 
 // Sum is a + b, or None when it is outside int64.
@@ -46,12 +46,12 @@ func Sum(a int64, b int64) option.Option[int64] {
 	if b < 0 && a < -9223372036854775807-1-b {
 		return option.None
 	}
-	option.Some[int64]{Value: a + b}
+	option.Some[int64]{a + b}
 }
 
 // DecimalReadsItsText: the decimal text of any int64 reads back as it,
 // and the same text with a leading zero, a plus sign or a space does not.
 law DecimalReadsItsText(n int64) {
 	let text = "\(n)"
-	Decimal(text) == option.Some[int64]{Value: n} && Decimal("0"+text) == option.None && Decimal("+"+text) == option.None && Decimal(text+" ") == option.None
+	Decimal(text) == option.Some[int64]{n} && Decimal("0"+text) == option.None && Decimal("+"+text) == option.None && Decimal(text+" ") == option.None
 }

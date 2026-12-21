@@ -18,19 +18,19 @@ func Parse(line string) []Signal fails Unknown {
 		return []Signal{Halt}
 	}
 	if words.Len() != 2 {
-		return Unknown{Line: line}
+		return Unknown{line}
 	}
 	let n = strconv.Atoi(words[1]) catch {
 	case strconv.Malformed, strconv.OutOfRange:
-		return Unknown{Line: line}
+		return Unknown{line}
 	}
 	if words[0] == "call" {
-		return []Signal{Call{Floor: n}}
+		return []Signal{Call{n}}
 	}
 	if words[0] == "tick" && n >= 0 {
 		return Ticks(n)
 	}
-	Unknown{Line: line}
+	Unknown{line}
 }
 
 // Drive drives the car from io.Stdin, one command a line, and tells each

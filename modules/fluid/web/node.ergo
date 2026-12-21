@@ -86,7 +86,7 @@ func emit[E, R](n part.Node[E], inert bool, act func(e E) Act needs R) html.Node
 			case option.Some as e:
 				match act(e.Value) {
 				case Go as g:
-					option.Some[html.URL]{Value: g.URL}
+					option.Some[html.URL]{g.URL}
 				case Inert:
 					option.None
 				}
@@ -270,7 +270,7 @@ func element(tag string, kids []html.Child) html.Node {
 // implicitOf is the role an element has when it states none.
 func implicitOf(tag string, _ bool) part.Role {
 	if tag.Len() == 2 && tag[0] == 'h' {
-		return part.Heading{Level: int(tag[1]) - int('0')}
+		return part.Heading{int(tag[1]) - int('0')}
 	}
 	part.Generic
 }

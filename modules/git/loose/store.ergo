@@ -41,7 +41,7 @@ func searchDirs(store Store) []string {
 func DecodeAndVerify(id oid.OID, raw []byte, maxBytes int) Object fails Corrupt | Collision | LimitExceeded {
 	let inflated = zlib.Inflate(raw, maxBytes) catch {
 	case zlib.LimitExceeded as e:
-		return LimitExceeded{MaxBytes: e.Limit}
+		return LimitExceeded{e.Limit}
 	case zlib.BadHeader, zlib.UnsupportedDict, zlib.BadBlock, zlib.BadDistance, zlib.BadHuffman, zlib.BadChecksum, zlib.Truncated, zlib.TrailingData:
 		return Corrupt{OID: id, Why: "invalid zlib stream"}
 	}
@@ -113,7 +113,7 @@ func ReadObject(store Store, id oid.OID, maxBytes int) Object fails Missing | Co
 		}
 		return try DecodeAndVerify(id, rawOpt.Bytes(), maxBytes)
 	}
-	return Missing{OID: id}
+	return Missing{id}
 }
 
 // StatObject verifies the loose object for id and returns its Header without

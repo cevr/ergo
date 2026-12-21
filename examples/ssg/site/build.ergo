@@ -16,13 +16,13 @@ func Build() []Output fails Unreadable | BadFrontMatter | Unclosed | Stray | Bad
 	let mut pages = []Page{}
 	for path in Source.Pages() {
 		let p = try ParsePage(path, try Source.ReadPage(path))
-		if p.Meta.Get("draft") != (option.Some[string]{Value: "true"}) {
+		if p.Meta.Get("draft") != (option.Some[string]{"true"}) {
 			pages = pages.Append(p)
 		}
 	}
 	let mut index = []Value{}
 	for p in pages {
-		index = index.Append(Record{Fields: Map[string, Value]{"title": Text{S: TitleOf(p)}, "url": Text{S: URLOf(p.Path)}}})
+		index = index.Append(Record{Map[string, Value]{"title": Text{TitleOf(p)}, "url": Text{URLOf(p.Path)}}})
 	}
 	let mut out = []Output{}
 	for p in pages {
@@ -38,7 +38,7 @@ func Build() []Output fails Unreadable | BadFrontMatter | Unclosed | Stray | Bad
 		case option.None:
 			return MissingTemplate{Template: p.Path, Line: 0, Name: layout}
 		}
-		let text = try Render(lib, t, Top{Vars: varsOf(p, index)})
+		let text = try Render(lib, t, Top{varsOf(p, index)})
 		out = out.Append(Output{Path: URLOf(p.Path), Text: text})
 	}
 	out
@@ -50,21 +50,21 @@ func library() Library fails Unreadable | Unclosed | Stray | BadTag needs Source
 	for name in Source.TemplateNames() {
 		ts[name] = try Parse(name, try Source.ReadTemplate(name))
 	}
-	Library{Templates: ts}
+	Library{ts}
 }
 
 // varsOf is the variables of page p, with index as pages.
 func varsOf(p Page, index []Value) Map[string, Value] {
 	let mut meta = Map[string, Value]{}
 	for k, v in p.Meta {
-		meta[k] = Text{S: v}
+		meta[k] = Text{v}
 	}
 	Map[string, Value]{
-		"title": Text{S: TitleOf(p)},
-		"url":   Text{S: URLOf(p.Path)},
-		"body":  Text{S: Markup(p.Body)},
-		"meta":  Record{Fields: meta},
-		"pages": List{Items: index},
+		"title": Text{TitleOf(p)},
+		"url":   Text{URLOf(p.Path)},
+		"body":  Text{Markup(p.Body)},
+		"meta":  Record{meta},
+		"pages": List{index},
 	}
 }
 

@@ -632,7 +632,7 @@ law JudgeNodesSplitsLikeOneRun(seed int) {
 	for s in 0..m.Sites {
 		sites = sites.Append(SometimesSite{Site: "s\(s)", Expr: "e"})
 	}
-	let (res, ran) = with context { exec.Runner: exec.Script{Results: results} } {
+	let (res, ran) = with context { exec.Runner: exec.Script{results} } {
 		judgeNodes(bin, n, sites, false)
 	}
 	let mut want = NativeResult{Status: NativeHolds, Why: "", FailCase: -1}

@@ -27,7 +27,7 @@ let limits = http.Limits{MaxBodyBytes: 65536, MaxHeaderBytes: 16384, IdleTimeout
 func main() fails Usage | http.ListenFailed | http.InvalidLimits needs io.Console | os.Ambient {
 	let args = with context { os.Process: os.NewHost() } { os.Process.Args() }
 	if args.Len() < 1 {
-		return Usage{Text: "usage: lease-server ADDRESS [CLIENT...]"}
+		return Usage{"usage: lease-server ADDRESS [CLIENT...]"}
 	}
 	let clients = args[1:]
 	let allow = func(by replica.ClientID) bool { clients.Len() == 0 || slices.Contains(clients, string(by)) }

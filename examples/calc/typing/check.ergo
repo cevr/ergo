@@ -54,7 +54,7 @@ func In(e ast.Expr, s ast.Scope) ast.Type fails Failure {
 		case option.Some as t:
 			t.Value
 		case option.None:
-			Unbound{Name: v.Name}
+			Unbound{v.Name}
 		}
 	case ast.Neg as n:
 		try want(n.X, ast.IntT, s)

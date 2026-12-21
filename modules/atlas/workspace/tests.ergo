@@ -174,9 +174,9 @@ func testsConfine() testsConfineVerdict fails fs.NotFound | fs.Denied | fs.Faile
 	}
 	let outside = host.ReadFile("law-work/outside.txt") catch {
 	case fs.NotFound, fs.Denied, fs.Failed:
-		return testsConfineVerdict{testsConfinedValue: false}
+		return testsConfineVerdict{false}
 	}
 	let originUntouched = testsIsMissing(host, "law-origin/inside.txt")
 	let noMade = testsIsMissing(host, "law-work/made")
-	testsConfineVerdict{testsConfinedValue: ok && outside == "secret" && originUntouched && noMade}
+	testsConfineVerdict{ok && outside == "secret" && originUntouched && noMade}
 }

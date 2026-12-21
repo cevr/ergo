@@ -58,7 +58,7 @@ func parseUint64(s string) option.Option[uint64] {
 		}
 		acc = acc*uint64(10) + d
 	}
-	option.Some[uint64]{Value: acc}
+	option.Some[uint64]{acc}
 }
 
 // GroupBytes formats n in decimal with ASCII commas separating every three digits.
@@ -114,7 +114,7 @@ func MeasureClasses(root string) []CacheClass fails CacheCostError needs exec.Ru
 		let sizeText = line[0:tab]
 		let path = line[tab+1 : line.Len()]
 		let n = match parseUint64(sizeText) {
-		case option.Some{Value: v}:
+		case option.Some{v}:
 			v
 		case option.None:
 			return CacheCostError{Op: "du", Path: root, Reason: "unreadable line " + strconv.Quote(line)}
@@ -326,7 +326,7 @@ law CacheCostCoversEveryClassLaw(seed uint64) {
 	let duOut = "\(bGo)\t\(root)/go\n\(bLaws)\t\(root)/laws\n\(bModules)\t\(root)/modules\n\(bTrim)\t\(root)/trim.txt\n"
 	let mut results = Map[string, exec.Result]{}
 	results[exec.Key(duCmd)] = exec.Result{Status: 0, Stdout: duOut, Stderr: ""}
-	let script = exec.Script{Results: results}
+	let script = exec.Script{results}
 
 	let emptyClasses = with context { exec.Runner: script, fs.Files: mem } {
 		MeasureClasses(emptyRoot) catch {
@@ -358,10 +358,10 @@ law CacheCostCoversEveryClassLaw(seed uint64) {
 	for c in classes {
 		seen[c.Name] = c.Bytes
 	}
-	if seen.Get("go") != (option.Some[uint64]{Value: bGo}) ||
-		seen.Get("laws") != (option.Some[uint64]{Value: bLaws}) ||
-		seen.Get("modules") != (option.Some[uint64]{Value: bModules}) ||
-		seen.Get("trim.txt") != (option.Some[uint64]{Value: bTrim}) {
+	if seen.Get("go") != (option.Some[uint64]{bGo}) ||
+		seen.Get("laws") != (option.Some[uint64]{bLaws}) ||
+		seen.Get("modules") != (option.Some[uint64]{bModules}) ||
+		seen.Get("trim.txt") != (option.Some[uint64]{bTrim}) {
 		return false
 	}
 
@@ -392,7 +392,7 @@ law CacheCostCoversEveryClassLaw(seed uint64) {
 	let overOut = "\(bGo)\t\(root)/go\n\(bLaws)\t\(root)/laws\n\(overModules)\t\(root)/modules\n\(bTrim)\t\(root)/trim.txt\n"
 	let mut overResults = Map[string, exec.Result]{}
 	overResults[exec.Key(duCmd)] = exec.Result{Status: 0, Stdout: overOut, Stderr: ""}
-	let overScript = exec.Script{Results: overResults}
+	let overScript = exec.Script{overResults}
 
 	let recOut = io.NewRecorder()
 	let recErr = io.NewRecorder()

@@ -689,15 +689,15 @@ func buildSummaryData(e seriesEntry, cutoff option.Option[time.Time]) SummaryDat
 
 func snapshotEntry(e seriesEntry, cutoff option.Option[time.Time]) SeriesSnapshot {
 	let data SeriesData = if e.kind == 1 {
-		CounterSeries{Data: CounterData{IntTotal: e.intTotal, FloatTotal: e.floatTotal, HasFloat: e.hasFloat}}
+		CounterSeries{CounterData{IntTotal: e.intTotal, FloatTotal: e.floatTotal, HasFloat: e.hasFloat}}
 	} else if e.kind == 2 {
-		GaugeSeries{Data: GaugeData{Value: e.gaugeValue}}
+		GaugeSeries{GaugeData{e.gaugeValue}}
 	} else if e.kind == 3 {
-		HistogramSeries{Data: buildHistogramData(e)}
+		HistogramSeries{buildHistogramData(e)}
 	} else if e.kind == 4 {
-		FrequencySeries{Data: buildFrequencyData(e)}
+		FrequencySeries{buildFrequencyData(e)}
 	} else {
-		SummarySeries{Data: buildSummaryData(e, cutoff)}
+		SummarySeries{buildSummaryData(e, cutoff)}
 	}
 	SeriesSnapshot{
 		Name:   e.name,
@@ -741,7 +741,7 @@ func Collect(r Recorder) Snapshot {
 // CollectAt captures a deterministic Snapshot of r evaluating timed Summary
 // windows against now.
 func CollectAt(r Recorder, now time.Time) Snapshot {
-	collectWithCutoff(r, option.Some[time.Time]{Value: now})
+	collectWithCutoff(r, option.Some[time.Time]{now})
 }
 
 // Stats returns the current BudgetStats of r.
@@ -767,7 +767,7 @@ func CounterTotal(r Recorder, c Counter, labels []Label) option.Option[CounterDa
 	match r.state.Get().series.Get(sk) {
 	case option.Some[seriesEntry] as e:
 		if e.Value.kind == 1 {
-			option.Some[CounterData]{Value: CounterData{IntTotal: e.Value.intTotal, FloatTotal: e.Value.floatTotal, HasFloat: e.Value.hasFloat}}
+			option.Some[CounterData]{CounterData{IntTotal: e.Value.intTotal, FloatTotal: e.Value.floatTotal, HasFloat: e.Value.hasFloat}}
 		} else {
 			option.None
 		}
@@ -782,7 +782,7 @@ func GaugeValue(r Recorder, g Gauge, labels []Label) option.Option[float64] {
 	match r.state.Get().series.Get(sk) {
 	case option.Some[seriesEntry] as e:
 		if e.Value.kind == 2 {
-			option.Some[float64]{Value: e.Value.gaugeValue}
+			option.Some[float64]{e.Value.gaugeValue}
 		} else {
 			option.None
 		}
@@ -797,7 +797,7 @@ func HistogramValue(r Recorder, h Histogram, labels []Label) option.Option[Histo
 	match r.state.Get().series.Get(sk) {
 	case option.Some[seriesEntry] as e:
 		if e.Value.kind == 3 {
-			option.Some[HistogramData]{Value: buildHistogramData(e.Value)}
+			option.Some[HistogramData]{buildHistogramData(e.Value)}
 		} else {
 			option.None
 		}
@@ -812,7 +812,7 @@ func FrequencyValue(r Recorder, f Frequency, labels []Label) option.Option[Frequ
 	match r.state.Get().series.Get(sk) {
 	case option.Some[seriesEntry] as e:
 		if e.Value.kind == 4 {
-			option.Some[FrequencyData]{Value: buildFrequencyData(e.Value)}
+			option.Some[FrequencyData]{buildFrequencyData(e.Value)}
 		} else {
 			option.None
 		}
@@ -827,7 +827,7 @@ func SummaryValue(r Recorder, s Summary, labels []Label) option.Option[SummaryDa
 	match r.state.Get().series.Get(sk) {
 	case option.Some[seriesEntry] as e:
 		if e.Value.kind == 5 {
-			option.Some[SummaryData]{Value: buildSummaryData(e.Value, option.None)}
+			option.Some[SummaryData]{buildSummaryData(e.Value, option.None)}
 		} else {
 			option.None
 		}
@@ -865,7 +865,7 @@ func EncodeJSON(snap Snapshot) string {
 func DecodeJSON(text string) Snapshot fails InvalidSnapshot {
 	json.Decode(snapshotCodec(), text) catch {
 	case _:
-		return InvalidSnapshot{Reason: "invalid snapshot JSON"}
+		return InvalidSnapshot{"invalid snapshot JSON"}
 	}
 }
 
@@ -918,7 +918,7 @@ law SeriesBudgetEnforced(limitRaw int, extraRaw int, strict bool) {
 	always snap.Budget.ActiveSeries == limit
 	always snap.Budget.MaxSeries == limit
 	always snap.Budget.OverflowCount == int64(extra)
-	always rec.CounterTotal(c, []Label{LabelOf("id", "s0")}) == option.Some[CounterData]{Value: CounterData{IntTotal: int64(11), FloatTotal: 0.0, HasFloat: false}}
+	always rec.CounterTotal(c, []Label{LabelOf("id", "s0")}) == option.Some[CounterData]{CounterData{IntTotal: int64(11), FloatTotal: 0.0, HasFloat: false}}
 	let zeroBudget = NewSeriesBudget(0, FailOverflow) catch {
 	case InvalidBudget:
 		return false

@@ -211,7 +211,7 @@ func unitMapped(call string) string {
 func shellOut(src string, p syntax.Parsed, declID dense.ID[syntax.Node]) string {
 	let td = syntax.TypeDeclOf(p.Tree, declID)
 	let e = match dense.Unpack(td.Derive) {
-	case option.Some{Value: v}:
+	case option.Some{v}:
 		v
 	case option.None:
 		return src

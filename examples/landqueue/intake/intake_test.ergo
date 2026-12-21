@@ -120,7 +120,7 @@ test IntakeHoldsOracleRowLossAndEmptyDiff {
 			got = got.Append(classOf(o))
 		}
 		assert got == []string{"hold", "hold", "empty", "outside", "in", "hold"}
-		assert queue.Git.IsAncestor("t", ids[4], "HEAD") == queue.MemberYes{Commit: ids[4]}
+		assert queue.Git.IsAncestor("t", ids[4], "HEAD") == queue.MemberYes{ids[4]}
 		assert classOf(Classify(c, heads[4])) == "already"
 	}
 }
@@ -160,7 +160,7 @@ test TrialRebuildDropsHeldAndItsDescendants {
 		let r = try Rebuild(c, "t1", ids[0], heads, []string{ids[1]}, 0s)
 		assert branches(r.Kept) == "c" && branches(r.Withheld) == "a b"
 		assert r.Lane == "lanes/t1"
-		assert queue.Git.IsAncestor(r.Lane, ids[3], r.Tip) == queue.MemberYes{Commit: ids[3]}
+		assert queue.Git.IsAncestor(r.Lane, ids[3], r.Tip) == queue.MemberYes{ids[3]}
 		let u = try Rebuild(c, "t2", ids[0], heads, []string{"0123456789abcdef0123456789abcdef01234567"}, 0s)
 		assert branches(u.Kept) == "" && branches(u.Withheld) == "a b c" && u.Tip == ids[0]
 	}

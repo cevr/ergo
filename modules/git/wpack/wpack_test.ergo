@@ -81,15 +81,15 @@ func verifyFormatAgainstGit(base string, cwd string, oFmt oracle.OidFormat, fmt 
 
 	let smallId = oid.HashObject(fmt, oid.Blob, smallBlob) catch {
 	case oid.Collision as c:
-		return Collision{Digest: c.Digest}
+		return Collision{c.Digest}
 	}
 	let bigBaseId = oid.HashObject(fmt, oid.Blob, bigBase) catch {
 	case oid.Collision as c:
-		return Collision{Digest: c.Digest}
+		return Collision{c.Digest}
 	}
 	let bigDeltaId = oid.HashObject(fmt, oid.Blob, bigDelta) catch {
 	case oid.Collision as c:
-		return Collision{Digest: c.Digest}
+		return Collision{c.Digest}
 	}
 
 	let tree1Raw = try tree.EncodeTree(fmt, []tree.Entry{
@@ -98,12 +98,12 @@ func verifyFormatAgainstGit(base string, cwd string, oFmt oracle.OidFormat, fmt 
 	})
 	let tree1Id = oid.HashObject(fmt, oid.Tree, tree1Raw) catch {
 	case oid.Collision as c:
-		return Collision{Digest: c.Digest}
+		return Collision{c.Digest}
 	}
 	let commit1Raw = formatTestCommit(tree1Id, []oid.OID{}, 1700000010, "first packed commit")
 	let commit1Id = oid.HashObject(fmt, oid.Commit, commit1Raw) catch {
 	case oid.Collision as c:
-		return Collision{Digest: c.Digest}
+		return Collision{c.Digest}
 	}
 
 	let tree2Raw = try tree.EncodeTree(fmt, []tree.Entry{
@@ -112,18 +112,18 @@ func verifyFormatAgainstGit(base string, cwd string, oFmt oracle.OidFormat, fmt 
 	})
 	let tree2Id = oid.HashObject(fmt, oid.Tree, tree2Raw) catch {
 	case oid.Collision as c:
-		return Collision{Digest: c.Digest}
+		return Collision{c.Digest}
 	}
 	let commit2Raw = formatTestCommit(tree2Id, []oid.OID{commit1Id}, 1700000020, "second packed commit with ofs-delta")
 	let commit2Id = oid.HashObject(fmt, oid.Commit, commit2Raw) catch {
 	case oid.Collision as c:
-		return Collision{Digest: c.Digest}
+		return Collision{c.Digest}
 	}
 
 	let tagRaw = formatTestTag(commit2Id, "commit", "v1", "annotated packed tag")
 	let tagId = oid.HashObject(fmt, oid.Tag, tagRaw) catch {
 	case oid.Collision as c:
-		return Collision{Digest: c.Digest}
+		return Collision{c.Digest}
 	}
 
 	let batch = []PackObject{

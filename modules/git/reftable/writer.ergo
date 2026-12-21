@@ -84,10 +84,10 @@ func encodeRefValuePayload(val RefValue, fmt oid.Format) (int, []byte) fails Has
 
 func encodeRefRecordEntry(rec RefRecord, prevKey []byte, forceRestart bool, header Header) ([]byte, []byte) fails HashFormatMismatch | InvalidUpdateIndex | CorruptRecord {
 	if rec.Name == "" {
-		return CorruptRecord{Detail: "empty ref name"}
+		return CorruptRecord{"empty ref name"}
 	}
 	if rec.UpdateIndex < header.MinUpdateIndex || rec.UpdateIndex > header.MaxUpdateIndex {
-		return InvalidUpdateIndex{Detail: "ref update_index outside table header bounds"}
+		return InvalidUpdateIndex{"ref update_index outside table header bounds"}
 	}
 	let key = rec.Name.Bytes()
 	let plen = if forceRestart { 0 } else { commonPrefixLen(prevKey, key) }
@@ -220,7 +220,7 @@ func encodeLogBlock(sortedLogs []LogRecord, header Header, isFirstBlock bool, hl
 	let mut prevKey = []byte{}
 	for i, l in sortedLogs {
 		if l.RefName == "" {
-			return CorruptRecord{Detail: "empty log ref name"}
+			return CorruptRecord{"empty log ref name"}
 		}
 		let key = encodeLogKey(l.RefName, l.UpdateIndex)
 		let forceRestart = i%16 == 0

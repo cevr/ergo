@@ -300,31 +300,31 @@ func jobToolSpec() llm.ToolSpec {
 
 func specByName(name string) option.Option[llm.ToolSpec] {
 	if name == "read" {
-		return option.Some[llm.ToolSpec]{Value: readToolSpec()}
+		return option.Some[llm.ToolSpec]{readToolSpec()}
 	}
 	if name == "edit" {
-		return option.Some[llm.ToolSpec]{Value: editToolSpec()}
+		return option.Some[llm.ToolSpec]{editToolSpec()}
 	}
 	if name == "shell" {
-		return option.Some[llm.ToolSpec]{Value: shellToolSpec()}
+		return option.Some[llm.ToolSpec]{shellToolSpec()}
 	}
 	if name == "search" {
-		return option.Some[llm.ToolSpec]{Value: searchToolSpec()}
+		return option.Some[llm.ToolSpec]{searchToolSpec()}
 	}
 	if name == "handles" {
-		return option.Some[llm.ToolSpec]{Value: handlesToolSpec()}
+		return option.Some[llm.ToolSpec]{handlesToolSpec()}
 	}
 	if name == "kernel" {
-		return option.Some[llm.ToolSpec]{Value: kernelToolSpec()}
+		return option.Some[llm.ToolSpec]{kernelToolSpec()}
 	}
 	if name == "subagent" {
-		return option.Some[llm.ToolSpec]{Value: subagentToolSpec()}
+		return option.Some[llm.ToolSpec]{subagentToolSpec()}
 	}
 	if name == "ask_user_async" {
-		return option.Some[llm.ToolSpec]{Value: askUserAsyncToolSpec()}
+		return option.Some[llm.ToolSpec]{askUserAsyncToolSpec()}
 	}
 	if name == "job" {
-		return option.Some[llm.ToolSpec]{Value: jobToolSpec()}
+		return option.Some[llm.ToolSpec]{jobToolSpec()}
 	}
 	option.None
 }
@@ -352,7 +352,7 @@ func decodeRawJSONValue(raw string) option.Option[json.Value] {
 	case _:
 		return option.None
 	}
-	option.Some[json.Value]{Value: val}
+	option.Some[json.Value]{val}
 }
 
 func decodeJSONObject(tool string, rawJSON string) Map[string, json.Value] fails ToolError {
@@ -466,7 +466,7 @@ func optStringListField(m Map[string, json.Value], tool string, key string) []st
 }
 
 func parseReadArgs(m Map[string, json.Value]) ParsedToolCall fails ToolError {
-	ParsedRead{Args: ReadArgs{
+	ParsedRead{ReadArgs{
 		Path:   try reqStringField(m, "read", "path"),
 		Offset: try optIntField(m, "read", "offset", 1),
 		Limit:  try optIntField(m, "read", "limit", 200),
@@ -474,7 +474,7 @@ func parseReadArgs(m Map[string, json.Value]) ParsedToolCall fails ToolError {
 }
 
 func parseEditArgs(m Map[string, json.Value]) ParsedToolCall fails ToolError {
-	ParsedEdit{Args: EditArgs{
+	ParsedEdit{EditArgs{
 		Path:       try reqStringField(m, "edit", "path"),
 		OldString:  try optStringField(m, "edit", "old_string", ""),
 		NewString:  try optStringField(m, "edit", "new_string", ""),
@@ -484,7 +484,7 @@ func parseEditArgs(m Map[string, json.Value]) ParsedToolCall fails ToolError {
 }
 
 func parseShellArgs(m Map[string, json.Value]) ParsedToolCall fails ToolError {
-	ParsedShell{Args: ShellArgs{
+	ParsedShell{ShellArgs{
 		Command:    try reqStringField(m, "shell", "command"),
 		Cwd:        try optStringField(m, "shell", "cwd", ""),
 		Background: try optBoolField(m, "shell", "background", false),
@@ -492,7 +492,7 @@ func parseShellArgs(m Map[string, json.Value]) ParsedToolCall fails ToolError {
 }
 
 func parseSearchArgs(m Map[string, json.Value]) ParsedToolCall fails ToolError {
-	ParsedSearch{Args: SearchArgs{
+	ParsedSearch{SearchArgs{
 		Pattern:    try reqStringField(m, "search", "pattern"),
 		Root:       try optStringField(m, "search", "root", "."),
 		Glob:       try optStringField(m, "search", "glob", ""),
@@ -501,7 +501,7 @@ func parseSearchArgs(m Map[string, json.Value]) ParsedToolCall fails ToolError {
 }
 
 func parseHandlesArgs(m Map[string, json.Value]) ParsedToolCall fails ToolError {
-	ParsedHandles{Args: HandlesArgs{
+	ParsedHandles{HandlesArgs{
 		Action:  try reqStringField(m, "handles", "action"),
 		ID:      try optStringField(m, "handles", "id", ""),
 		Session: try optStringField(m, "handles", "session", ""),
@@ -509,7 +509,7 @@ func parseHandlesArgs(m Map[string, json.Value]) ParsedToolCall fails ToolError 
 }
 
 func parseKernelArgs(m Map[string, json.Value]) ParsedToolCall fails ToolError {
-	ParsedKernel{Args: KernelArgs{
+	ParsedKernel{KernelArgs{
 		Action:       try reqStringField(m, "kernel", "action"),
 		CellID:       try optStringField(m, "kernel", "cell_id", "cell-1"),
 		Code:         try optStringField(m, "kernel", "code", ""),
@@ -522,7 +522,7 @@ func parseKernelArgs(m Map[string, json.Value]) ParsedToolCall fails ToolError {
 }
 
 func parseSubagentArgs(m Map[string, json.Value]) ParsedToolCall fails ToolError {
-	ParsedSubagent{Args: SubagentArgs{
+	ParsedSubagent{SubagentArgs{
 		Action:   try reqStringField(m, "subagent", "action"),
 		ParentID: try optStringField(m, "subagent", "parent_id", ""),
 		ChildID:  try optStringField(m, "subagent", "child_id", ""),
@@ -538,7 +538,7 @@ func parseAskUserAsyncArgs(m Map[string, json.Value]) ParsedToolCall fails ToolE
 	case option.None:
 		try reqStringField(m, "ask_user_async", "question")
 	}
-	ParsedAskUserAsync{Args: AskUserAsyncArgs{
+	ParsedAskUserAsync{AskUserAsyncArgs{
 		ID:         try optStringField(m, "ask_user_async", "id", ""),
 		Header:     try optStringField(m, "ask_user_async", "header", "Question"),
 		Prompt:     prompt,
@@ -549,7 +549,7 @@ func parseAskUserAsyncArgs(m Map[string, json.Value]) ParsedToolCall fails ToolE
 }
 
 func parseJobArgs(m Map[string, json.Value]) ParsedToolCall fails ToolError {
-	ParsedJob{Args: JobArgs{
+	ParsedJob{JobArgs{
 		Action:  try reqStringField(m, "job", "action"),
 		ID:      try optStringField(m, "job", "id", ""),
 		Command: try optStringField(m, "job", "command", ""),
@@ -585,14 +585,14 @@ func dispatchParseByName(name string, m Map[string, json.Value]) ParsedToolCall 
 	if name == "job" {
 		return try parseJobArgs(m)
 	}
-	UnknownToolError{Name: name}
+	UnknownToolError{name}
 }
 
 // ParseToolCall decodes name and rawJSON into a typed ParsedToolCall, rejecting blocking question for all roles.
 func ParseToolCall(role subagent.AgentRole, name string, rawJSON string) ParsedToolCall fails ToolError {
 	questions.RequireAsyncOnly(role, name) catch {
 	case questions.BlockingQuestionForbidden as f:
-		return BlockingQuestionError{Cause: f}
+		return BlockingQuestionError{f}
 	}
 	let m = try decodeJSONObject(name, rawJSON)
 	try dispatchParseByName(name, m)

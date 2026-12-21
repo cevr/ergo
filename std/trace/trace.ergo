@@ -17,7 +17,7 @@ type span { name string }
 // Span is the context value that names the span of a with block and of
 // every task started there: `with trace.Span("checkout") { … }`. An inner
 // span shadows an outer one until its block ends.
-func Span(name string) span { span{name: name} }
+func Span(name string) span { span{name} }
 
 func contextKey(s span) string { "span" }
 
@@ -28,7 +28,7 @@ func contextText(s span) string { s.name }
 // empty capability row.
 func Current() option.Option[string] {
 	if contextBound("span") {
-		option.Some[string]{Value: contextValue("span")}
+		option.Some[string]{contextValue("span")}
 	} else {
 		option.None
 	}
@@ -39,7 +39,7 @@ func Current() option.Option[string] {
 law InnerSpanShadows(outer string, inner string) {
 	with Span(outer) {
 		with Span(inner) {
-			Current() == option.Some[string]{Value: inner}
+			Current() == option.Some[string]{inner}
 		}
 	}
 }

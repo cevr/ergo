@@ -58,7 +58,7 @@ type World { tool work.Tool, trees Cloner, vcs Vcs, registry work.Registry, cloc
 
 // records is the plain list of t's workspaces, as the registry keeps
 // them.
-func records(t work.Tool) []work.Workspace fails work.NoBase | work.Unkept { work.Records(try t.List(work.ListOptions{Status: false})) }
+func records(t work.Tool) []work.Workspace fails work.NoBase | work.Unkept { work.Records(try t.List(work.ListOptions{false})) }
 
 // world is a fresh World: the base committed as c0, initialized; the
 // sharing Cloner refuses every clone when sharing is false.
@@ -291,7 +291,7 @@ law ParityWithLaneRift(verbs []Verb) {
 				pushed = false
 			}
 			let mut handed = true
-			let _ = w.tool.Ready(work.ReadyOptions{Name: option.Some[string]{Value: "work"}, Request: option.None}) catch {
+			let _ = w.tool.Ready(work.ReadyOptions{Name: option.Some[string]{"work"}, Request: option.None}) catch {
 			case work.Unkept | work.VcsFailed | work.Moved | work.NotFastForward | work.NoBase | work.BadRequest | work.NoWorkspace | work.Locked | work.Busy | work.NotHere | work.Detached:
 				handed = false
 				work.Handed{Name: "", Branch: "", Commit: "", Snapshot: "", Parent: ""}
@@ -309,7 +309,7 @@ law ParityWithLaneRift(verbs []Verb) {
 				""
 			}
 			let mut synced = true
-			let _ = w.tool.Sync(work.SyncOptions{Name: option.Some[string]{Value: "work"}}) catch {
+			let _ = w.tool.Sync(work.SyncOptions{option.Some[string]{"work"}}) catch {
 			case work.Unkept | work.VcsFailed | work.Conflicted | work.BadConfig | work.NoBase | work.NoWorkspace | work.Locked | work.Busy | work.NotHere | work.Detached | work.Dirty:
 				synced = false
 				work.Synced{Commit: "", Deps: work.NoDeps}
@@ -442,12 +442,12 @@ law ToolAgreesWithTheReference(ops []Op, sharing bool, tree Map[string, string])
 			}
 			if !holds(want, name) {
 				let e = Expected{Name: name, State: "active", Parent: theBase, Kept: true, Sure: true, Since: at, Path: work.Home(theBase, "") + "/" + work.FolderOf(name), Cloned: false, Until: 0, Staged: 0}
-				want = freed(want, name, if sharing || o.Copy { option.Some[Expected]{Value: e} } else { option.None })
+				want = freed(want, name, if sharing || o.Copy { option.Some[Expected]{e} } else { option.None })
 			}
 		case OnOp as o:
 			let name = pick(o.Name)
 			let on = pick(o.On)
-			let made = (w.tool.New(name, work.NewOptions{Copy: true, From: option.None, Branch: option.None, On: option.Some[string]{Value: on}, Token: option.None}) catch {
+			let made = (w.tool.New(name, work.NewOptions{Copy: true, From: option.None, Branch: option.None, On: option.Some[string]{on}, Token: option.None}) catch {
 			case work.NotSameVolume | work.Unsupported | work.Exists | work.Missing | work.NoSpace | work.CloneFailed | work.Unkept | work.HookFailed | work.VcsFailed | work.NoRevision | work.BadConfig | work.NoBase | work.NoWorkspace | work.Locked | work.BadName | work.NameTaken | work.Diverged | work.CopyRefused | work.Busy:
 				nothing()
 			}).Path
@@ -459,7 +459,7 @@ law ToolAgreesWithTheReference(ops []Op, sharing bool, tree Map[string, string])
 				}
 				if can {
 					let e = Expected{Name: name, State: "active", Parent: parent.Value.Path, Kept: false, Sure: false, Since: at, Path: made, Cloned: false, Until: 0, Staged: 0}
-					want = freed(want, name, if made != "" { option.Some[Expected]{Value: e} } else { option.None })
+					want = freed(want, name, if made != "" { option.Some[Expected]{e} } else { option.None })
 				}
 			case option.None:
 				if made != "" {
@@ -495,7 +495,7 @@ law ToolAgreesWithTheReference(ops []Op, sharing bool, tree Map[string, string])
 			}
 		case ReadyOp as o:
 			let name = pick(o.Name)
-			let handed = w.tool.Ready(work.ReadyOptions{Name: option.Some[string]{Value: name}, Request: option.None}) catch {
+			let handed = w.tool.Ready(work.ReadyOptions{Name: option.Some[string]{name}, Request: option.None}) catch {
 			case work.Unkept | work.VcsFailed | work.Moved | work.NotFastForward | work.NoBase | work.BadRequest | work.NoWorkspace | work.Locked | work.Busy | work.NotHere | work.Detached:
 				work.Handed{Name: "", Branch: "", Commit: "", Snapshot: "", Parent: ""}
 			}
@@ -524,7 +524,7 @@ law ToolAgreesWithTheReference(ops []Op, sharing bool, tree Map[string, string])
 			}
 		case SyncOp as o:
 			let name = pick(o.Name)
-			let theirs = (w.tool.Sync(work.SyncOptions{Name: option.Some[string]{Value: name}}) catch {
+			let theirs = (w.tool.Sync(work.SyncOptions{option.Some[string]{name}}) catch {
 			case work.Unkept | work.VcsFailed | work.Conflicted | work.BadConfig | work.NoBase | work.NoWorkspace | work.Locked | work.Busy | work.NotHere | work.Detached | work.Dirty:
 				work.Synced{Commit: "", Deps: work.NoDeps}
 			}).Commit
@@ -627,9 +627,9 @@ law ToolAgreesWithTheReference(ops []Op, sharing bool, tree Map[string, string])
 			want = next
 		case GcOp as o:
 			let older = small(o.Older, 7200)
-			let idle = if o.Idle > 0 { option.Some[string]{Value: "\(small(o.Idle, 7200))s"} } else { option.None }
+			let idle = if o.Idle > 0 { option.Some[string]{"\(small(o.Idle, 7200))s"} } else { option.None }
 			let mut failed = false
-			let out = w.tool.Gc(work.GcOptions{Older: option.Some[string]{Value: "\(older)s"}, Idle: idle, Id: option.None, Archive: false, Dry: false}) catch {
+			let out = w.tool.Gc(work.GcOptions{Older: option.Some[string]{"\(older)s"}, Idle: idle, Id: option.None, Archive: false, Dry: false}) catch {
 			case work.Exists | work.Missing | work.CloneFailed | work.Unkept | work.HookFailed | work.VcsFailed | work.BadConfig | work.NoBase | work.BadAge | work.BadRequest | work.NoWorkspace | work.GcFailed | work.Locked:
 				failed = true
 				work.Collected{Purged: []string{}, Idle: []work.Idle{}, Preview: json.Absent, Creating: json.Absent}
@@ -687,17 +687,17 @@ law UseKeepsAWorkspace(sync bool) {
 	}
 	w.clock.Advance(time.Times(1s, 7200))
 	if sync {
-		let _ = w.tool.Sync(work.SyncOptions{Name: option.Some[string]{Value: "a"}}) catch {
+		let _ = w.tool.Sync(work.SyncOptions{option.Some[string]{"a"}}) catch {
 		case work.Unkept | work.VcsFailed | work.Conflicted | work.BadConfig | work.NoBase | work.NoWorkspace | work.Locked | work.Busy | work.NotHere | work.Detached | work.Dirty:
 			return false
 		}
 	} else {
-		let _ = w.tool.Ready(work.ReadyOptions{Name: option.Some[string]{Value: "a"}, Request: option.None}) catch {
+		let _ = w.tool.Ready(work.ReadyOptions{Name: option.Some[string]{"a"}, Request: option.None}) catch {
 		case work.Unkept | work.VcsFailed | work.Moved | work.NotFastForward | work.NoBase | work.BadRequest | work.NoWorkspace | work.Locked | work.Busy | work.NotHere | work.Detached:
 			return false
 		}
 	}
-	let out = w.tool.Gc(work.GcOptions{Older: option.None, Idle: option.Some[string]{Value: "1h"}, Id: option.None, Archive: false, Dry: false}) catch {
+	let out = w.tool.Gc(work.GcOptions{Older: option.None, Idle: option.Some[string]{"1h"}, Id: option.None, Archive: false, Dry: false}) catch {
 	case work.Exists | work.Missing | work.CloneFailed | work.Unkept | work.HookFailed | work.VcsFailed | work.BadConfig | work.NoBase | work.BadAge | work.BadRequest | work.NoWorkspace | work.GcFailed | work.Locked:
 		return false
 	}
@@ -716,7 +716,7 @@ law ArchiveKeepsTheWork(text string, archive bool, side bool, stash bool) {
 	case work.NotSameVolume | work.Unsupported | work.Exists | work.Missing | work.NoSpace | work.CloneFailed | work.Unkept | work.HookFailed | work.VcsFailed | work.NoRevision | work.BadConfig | work.NoBase | work.NoWorkspace | work.Locked | work.BadName | work.NameTaken | work.Diverged | work.CopyRefused | work.Busy:
 		return false
 	}
-	let b = w.tool.New("b", work.NewOptions{Copy: false, From: option.None, Branch: option.None, On: option.Some[string]{Value: "a"}, Token: option.None}) catch {
+	let b = w.tool.New("b", work.NewOptions{Copy: false, From: option.None, Branch: option.None, On: option.Some[string]{"a"}, Token: option.None}) catch {
 	case work.NotSameVolume | work.Unsupported | work.Exists | work.Missing | work.NoSpace | work.CloneFailed | work.Unkept | work.HookFailed | work.VcsFailed | work.NoRevision | work.BadConfig | work.NoBase | work.NoWorkspace | work.Locked | work.BadName | work.NameTaken | work.Diverged | work.CopyRefused | work.Busy:
 		return false
 	}
@@ -728,7 +728,7 @@ law ArchiveKeepsTheWork(text string, archive bool, side bool, stash bool) {
 	let _ = Write(w.trees, b.Path, "draft.txt", text)
 	let files = Working(Files(w.trees, b.Path))
 	w.clock.Advance(time.Times(1s, 7200))
-	let out = w.tool.Gc(work.GcOptions{Older: option.None, Idle: option.Some[string]{Value: "1h"}, Id: option.None, Archive: archive, Dry: false}) catch {
+	let out = w.tool.Gc(work.GcOptions{Older: option.None, Idle: option.Some[string]{"1h"}, Id: option.None, Archive: archive, Dry: false}) catch {
 	case work.Exists | work.Missing | work.CloneFailed | work.Unkept | work.HookFailed | work.VcsFailed | work.BadConfig | work.NoBase | work.BadAge | work.BadRequest | work.NoWorkspace | work.GcFailed | work.Locked:
 		return false
 	}
@@ -773,7 +773,7 @@ law IdleKeepsAStaleBranch(text string, archive bool, onDefault bool) {
 		return false
 	}
 	w.clock.Advance(time.Times(1s, 7200))
-	let out = w.tool.Gc(work.GcOptions{Older: option.None, Idle: option.Some[string]{Value: "1h"}, Id: option.None, Archive: archive, Dry: false}) catch {
+	let out = w.tool.Gc(work.GcOptions{Older: option.None, Idle: option.Some[string]{"1h"}, Id: option.None, Archive: archive, Dry: false}) catch {
 	case work.Exists | work.Missing | work.CloneFailed | work.Unkept | work.HookFailed | work.VcsFailed | work.BadConfig | work.NoBase | work.BadAge | work.BadRequest | work.NoWorkspace | work.GcFailed | work.Locked:
 		return false
 	}
@@ -863,7 +863,7 @@ law PinKeepsAWorkspace(unpin bool) {
 		}
 	}
 	w.clock.Advance(time.Times(1s, 7200))
-	let out = w.tool.Gc(work.GcOptions{Older: option.None, Idle: option.Some[string]{Value: "1h"}, Id: option.None, Archive: false, Dry: false}) catch {
+	let out = w.tool.Gc(work.GcOptions{Older: option.None, Idle: option.Some[string]{"1h"}, Id: option.None, Archive: false, Dry: false}) catch {
 	case work.Exists | work.Missing | work.CloneFailed | work.Unkept | work.HookFailed | work.VcsFailed | work.BadConfig | work.NoBase | work.BadAge | work.BadRequest | work.NoWorkspace | work.GcFailed | work.Locked:
 		return false
 	}
@@ -883,7 +883,7 @@ law InUseKeepsAWorkspace(why string) {
 	}
 	w.runner.Use(a.Path, why)
 	w.clock.Advance(time.Times(1s, 7200))
-	let out = w.tool.Gc(work.GcOptions{Older: option.None, Idle: option.Some[string]{Value: "1h"}, Id: option.None, Archive: false, Dry: false}) catch {
+	let out = w.tool.Gc(work.GcOptions{Older: option.None, Idle: option.Some[string]{"1h"}, Id: option.None, Archive: false, Dry: false}) catch {
 	case work.Exists | work.Missing | work.CloneFailed | work.Unkept | work.HookFailed | work.VcsFailed | work.BadConfig | work.NoBase | work.BadAge | work.BadRequest | work.NoWorkspace | work.GcFailed | work.Locked:
 		return false
 	}
@@ -901,7 +901,7 @@ law IdleTrashWaitsADay(wait int) {
 		return false
 	}
 	w.clock.Advance(time.Times(1s, 7200))
-	let first = w.tool.Gc(work.GcOptions{Older: option.None, Idle: option.Some[string]{Value: "1h"}, Id: option.None, Archive: false, Dry: false}) catch {
+	let first = w.tool.Gc(work.GcOptions{Older: option.None, Idle: option.Some[string]{"1h"}, Id: option.None, Archive: false, Dry: false}) catch {
 	case work.Exists | work.Missing | work.CloneFailed | work.Unkept | work.HookFailed | work.VcsFailed | work.BadConfig | work.NoBase | work.BadAge | work.BadRequest | work.NoWorkspace | work.GcFailed | work.Locked:
 		return false
 	}
@@ -934,7 +934,7 @@ law NoTrashDeletesForGood(viaGc bool, unsaved bool) {
 	}
 	let a = made[0]
 	let b = made[1]
-	let _ = w.tool.Rm("b", work.RmOptions{Abandon: false, Expect: option.Some[string]{Value: b.Id}, Tree: false}) catch {
+	let _ = w.tool.Rm("b", work.RmOptions{Abandon: false, Expect: option.Some[string]{b.Id}, Tree: false}) catch {
 	case work.Exists | work.Missing | work.CloneFailed | work.Unkept | work.HookFailed | work.VcsFailed | work.BadConfig | work.NoBase | work.NoWorkspace | work.Locked | work.Busy | work.NotHeld | work.IdMismatch | work.HasDescendants:
 		return false
 	}
@@ -949,7 +949,7 @@ law NoTrashDeletesForGood(viaGc bool, unsaved bool) {
 	let mut trash = "unread"
 	if viaGc {
 		w.clock.Advance(time.Times(1s, 7200))
-		let out = w.tool.Gc(work.GcOptions{Older: option.None, Idle: option.Some[string]{Value: "1h"}, Id: option.None, Archive: false, Dry: false}) catch {
+		let out = w.tool.Gc(work.GcOptions{Older: option.None, Idle: option.Some[string]{"1h"}, Id: option.None, Archive: false, Dry: false}) catch {
 		case work.Exists | work.Missing | work.CloneFailed | work.Unkept | work.HookFailed | work.VcsFailed | work.BadConfig | work.NoBase | work.BadAge | work.BadRequest | work.NoWorkspace | work.GcFailed | work.Locked:
 			return false
 		}
@@ -960,7 +960,7 @@ law NoTrashDeletesForGood(viaGc bool, unsaved bool) {
 		removed = out.Idle[i].Removed
 		trash = ""
 	} else {
-		let out = w.tool.Rm("a", work.RmOptions{Abandon: false, Expect: option.Some[string]{Value: a.Id}, Tree: false}) catch {
+		let out = w.tool.Rm("a", work.RmOptions{Abandon: false, Expect: option.Some[string]{a.Id}, Tree: false}) catch {
 		case work.NotHeld:
 			[]work.Removed{}
 		case work.Exists | work.Missing | work.CloneFailed | work.Unkept | work.HookFailed | work.VcsFailed | work.BadConfig | work.NoBase | work.NoWorkspace | work.Locked | work.Busy | work.IdMismatch | work.HasDescendants:
@@ -1032,7 +1032,7 @@ law TheHostSettingDecidesTrash(toml int, local int) {
 	case work.Unkept | work.VcsFailed | work.NoBase | work.Locked | work.RiftUnread:
 		return false
 	}
-	let out = w.tool.Rm("a", work.RmOptions{Abandon: false, Expect: option.Some[string]{Value: a.Id}, Tree: false}) catch {
+	let out = w.tool.Rm("a", work.RmOptions{Abandon: false, Expect: option.Some[string]{a.Id}, Tree: false}) catch {
 	case work.Exists | work.Missing | work.CloneFailed | work.Unkept | work.HookFailed | work.VcsFailed | work.BadConfig | work.NoBase | work.NoWorkspace | work.Locked | work.Busy | work.NotHeld | work.IdMismatch | work.HasDescendants:
 		return false
 	}
@@ -1041,7 +1041,7 @@ law TheHostSettingDecidesTrash(toml int, local int) {
 
 // removedBadly reports whether rm of a fails BadConfig and leaves it.
 func removedBadly(w World, id string) bool {
-	let _ = w.tool.Rm("a", work.RmOptions{Abandon: false, Expect: option.Some[string]{Value: id}, Tree: false}) catch {
+	let _ = w.tool.Rm("a", work.RmOptions{Abandon: false, Expect: option.Some[string]{id}, Tree: false}) catch {
 	case work.BadConfig:
 		return w.trees.Has(work.Home(theBase, "") + "/a")
 	case work.Exists | work.Missing | work.CloneFailed | work.Unkept | work.HookFailed | work.VcsFailed | work.NoBase | work.NoWorkspace | work.Locked | work.Busy | work.NotHeld | work.IdMismatch | work.HasDescendants:
@@ -1059,7 +1059,7 @@ law StackRecordsItsParent(tree Map[string, string]) {
 	case work.NotSameVolume | work.Unsupported | work.Exists | work.Missing | work.NoSpace | work.CloneFailed | work.Unkept | work.HookFailed | work.VcsFailed | work.NoRevision | work.BadConfig | work.NoBase | work.NoWorkspace | work.Locked | work.BadName | work.NameTaken | work.Diverged | work.CopyRefused | work.Busy:
 		return false
 	}
-	let _ = w.tool.New("b", work.NewOptions{Copy: false, From: option.None, Branch: option.None, On: option.Some[string]{Value: "a"}, Token: option.None}) catch {
+	let _ = w.tool.New("b", work.NewOptions{Copy: false, From: option.None, Branch: option.None, On: option.Some[string]{"a"}, Token: option.None}) catch {
 	case work.NotSameVolume | work.Unsupported | work.Exists | work.Missing | work.NoSpace | work.CloneFailed | work.Unkept | work.HookFailed | work.VcsFailed | work.NoRevision | work.BadConfig | work.NoBase | work.NoWorkspace | work.Locked | work.BadName | work.NameTaken | work.Diverged | work.CopyRefused | work.Busy:
 		return false
 	}
@@ -1098,7 +1098,7 @@ law MadeCloneOutlivesItsMaker(text string) {
 	}
 	Die(maker)
 	let _ = Write(w.trees, made.Path, "draft.txt", text)
-	let _ = toolOf(w, Sharing(w.lock, 99), []work.Cloner{w.trees}).Gc(work.GcOptions{Older: option.Some[string]{Value: "0s"}, Idle: option.None, Id: option.None, Archive: false, Dry: false}) catch {
+	let _ = toolOf(w, Sharing(w.lock, 99), []work.Cloner{w.trees}).Gc(work.GcOptions{Older: option.Some[string]{"0s"}, Idle: option.None, Id: option.None, Archive: false, Dry: false}) catch {
 	case work.Exists | work.Missing | work.CloneFailed | work.Unkept | work.HookFailed | work.VcsFailed | work.BadConfig | work.NoBase | work.BadAge | work.BadRequest | work.NoWorkspace | work.GcFailed | work.Locked:
 		return false
 	}
@@ -1106,7 +1106,7 @@ law MadeCloneOutlivesItsMaker(text string) {
 	case work.NoBase | work.Unkept:
 		return false
 	}
-	let kept = Files(w.trees, made.Path).Get("draft.txt") == option.Some[string]{Value: text}
+	let kept = Files(w.trees, made.Path).Get("draft.txt") == option.Some[string]{text}
 	kept && slices.IndexFunc(all, func(r work.Workspace) bool { r.Name == "a" && r.Id == made.Id && work.StateName(r.State) == "active" }) >= 0 && w.lock.Holds() == 0
 }
 
@@ -1199,7 +1199,7 @@ law ActivatedCloneIsRecordedAsMade(lock string) {
 	case work.NotSameVolume | work.Unsupported | work.Exists | work.Missing | work.NoSpace | work.CloneFailed | work.Unkept | work.HookFailed | work.VcsFailed | work.NoRevision | work.BadConfig | work.NoBase | work.NoWorkspace | work.Locked | work.BadName | work.NameTaken | work.Diverged | work.CopyRefused | work.Busy:
 		return false
 	}
-	let _ = toolOf(w, Sharing(w.lock, 99), []work.Cloner{w.trees}).Gc(work.GcOptions{Older: option.Some[string]{Value: "0s"}, Idle: option.None, Id: option.None, Archive: false, Dry: false}) catch {
+	let _ = toolOf(w, Sharing(w.lock, 99), []work.Cloner{w.trees}).Gc(work.GcOptions{Older: option.Some[string]{"0s"}, Idle: option.None, Id: option.None, Archive: false, Dry: false}) catch {
 	case work.Exists | work.Missing | work.CloneFailed | work.Unkept | work.HookFailed | work.VcsFailed | work.BadConfig | work.NoBase | work.BadAge | work.BadRequest | work.NoWorkspace | work.GcFailed | work.Locked:
 		return false
 	}
@@ -1210,7 +1210,7 @@ law ActivatedCloneIsRecordedAsMade(lock string) {
 	let a = slices.IndexFunc(all, func(r work.Workspace) bool { r.Name == "a" && work.StateName(r.State) == "active" })
 	let b = slices.IndexFunc(all, func(r work.Workspace) bool { r.Name == "b" })
 	let runs = w.runner.Ran().Len()
-	let deps = w.tool.Deps(work.DepsOptions{Name: option.Some[string]{Value: "a"}}) catch {
+	let deps = w.tool.Deps(work.DepsOptions{option.Some[string]{"a"}}) catch {
 	case work.Unkept | work.BadConfig | work.NoBase | work.NoWorkspace | work.Locked | work.Untrusted | work.DepsFailed | work.NotHere:
 		return false
 	}
@@ -1224,7 +1224,7 @@ law ActivatedCloneIsRecordedAsMade(lock string) {
 }
 
 // nothing is the answer of a new that failed.
-func nothing() work.Created { work.Created{Name: "", Id: "", Path: "", Branch: "", Deps: work.NoDeps, Hooks: work.HooksRan{Count: 0}} }
+func nothing() work.Created { work.Created{Name: "", Id: "", Path: "", Branch: "", Deps: work.NoDeps, Hooks: work.HooksRan{0}} }
 
 // carries reports whether the clone at path holds the base's installed
 // packages and ignored build output: a clone copies everything.
@@ -1489,7 +1489,7 @@ func freed(want []Expected, name string, made option.Option[Expected]) []Expecte
 func find(want []Expected, name string) option.Option[Expected] {
 	for e in want {
 		if e.Name == name {
-			return option.Some[Expected]{Value: e}
+			return option.Some[Expected]{e}
 		}
 	}
 	option.None
@@ -1632,7 +1632,7 @@ law CloneLeavesTheRiftMarker(id string, on bool) {
 		return false
 	}
 	let made = if on {
-		(w.tool.New("b", work.NewOptions{Copy: false, From: option.None, Branch: option.None, On: option.Some[string]{Value: "a"}, Token: option.None}) catch {
+		(w.tool.New("b", work.NewOptions{Copy: false, From: option.None, Branch: option.None, On: option.Some[string]{"a"}, Token: option.None}) catch {
 		case work.NotSameVolume | work.Unsupported | work.Exists | work.Missing | work.NoSpace | work.CloneFailed | work.Unkept | work.HookFailed | work.VcsFailed | work.NoRevision | work.BadConfig | work.NoBase | work.NoWorkspace | work.Locked | work.BadName | work.NameTaken | work.Diverged | work.CopyRefused | work.Busy:
 			return false
 		}).Path
@@ -1640,7 +1640,7 @@ law CloneLeavesTheRiftMarker(id string, on bool) {
 		a.Path
 	}
 	let files = Files(w.trees, made)
-	files.Get(work.RiftMarker) == option.None && files.Get("kept.txt") == option.Some[string]{Value: id} && Files(w.trees, theBase).Get(work.RiftMarker) != option.None
+	files.Get(work.RiftMarker) == option.None && files.Get("kept.txt") == option.Some[string]{id} && Files(w.trees, theBase).Get(work.RiftMarker) != option.None
 }
 
 // BasesAreTheLiveOnes: of the bases init registered, bases lists those
@@ -1715,11 +1715,11 @@ law AdoptLeavesPushesToTheOwner(own bool) {
 	let mine = if own { "https://example.invalid/fork.git" } else { Guard }
 	let _ = Write(w.trees, "/w/old", ".git/config/remote.origin.pushurl", mine)
 	let before = Files(w.trees, "/w/fresh")
-	let _ = w.tool.Adopt("/w/fresh", work.AdoptOptions{Name: option.None}) catch {
+	let _ = w.tool.Adopt("/w/fresh", work.AdoptOptions{option.None}) catch {
 	case work.Missing | work.Unkept | work.VcsFailed | work.NoBase | work.Locked | work.BadName | work.NameTaken:
 		return false
 	}
-	let _ = w.tool.Adopt("/w/old", work.AdoptOptions{Name: option.None}) catch {
+	let _ = w.tool.Adopt("/w/old", work.AdoptOptions{option.None}) catch {
 	case work.Missing | work.Unkept | work.VcsFailed | work.NoBase | work.Locked | work.BadName | work.NameTaken:
 		return false
 	}
@@ -1729,15 +1729,15 @@ law AdoptLeavesPushesToTheOwner(own bool) {
 		return false
 	}
 	let note = slices.Contains(noted.Notes, "1 adopted workspaces carry the push guard an older adopt wrote: run work doctor -unguard")
-	let still = Files(w.trees, "/w/old").Get(".git/config/remote.origin.pushurl") == option.Some[string]{Value: mine}
+	let still = Files(w.trees, "/w/old").Get(".git/config/remote.origin.pushurl") == option.Some[string]{mine}
 	let fixed = w.tool.Doctor(work.DoctorOptions{..o, Unguard: true}) catch {
 	case work.Unkept | work.VcsFailed | work.BadConfig | work.NoBase | work.Locked | work.RiftUnread:
 		return false
 	}
 	let left = Files(w.trees, "/w/old").Get(".git/config/remote.origin.pushurl")
-	let newKept = Files(w.trees, made.Path).Get(".git/config/remote.origin.pushurl") == option.Some[string]{Value: Guard}
+	let newKept = Files(w.trees, made.Path).Get(".git/config/remote.origin.pushurl") == option.Some[string]{Guard}
 	let fixedNote = slices.Contains(fixed.Notes, "dropped the push guard of 1 adopted workspaces")
-	Files(w.trees, "/w/fresh") == before && still && newKept && note == !own && fixedNote == !own && left == (if own { option.Some[string]{Value: mine} } else { option.None })
+	Files(w.trees, "/w/fresh") == before && still && newKept && note == !own && fixedNote == !own && left == (if own { option.Some[string]{mine} } else { option.None })
 }
 
 // ledgerPath and ledgerLine are the mutant ledger of the merge laws and
@@ -1814,7 +1814,7 @@ law NewWorkspaceMergesByClass(rows int, mine int, theirs int, adopt bool) {
 		if !attributed(w, root) {
 			return false
 		}
-		let _ = w.tool.Adopt(root, work.AdoptOptions{Name: option.None}) catch {
+		let _ = w.tool.Adopt(root, work.AdoptOptions{option.None}) catch {
 		case work.Missing | work.Unkept | work.VcsFailed | work.NoBase | work.Locked | work.BadName | work.NameTaken:
 			return false
 		}
@@ -1849,7 +1849,7 @@ law NewWorkspaceMergesByClass(rows int, mine int, theirs int, adopt bool) {
 		return false
 	}
 	let files = Files(w.trees, root)
-	want.Conflicts.Len() == 0 && files.Get(ledgerPath) == option.Some[string]{Value: want.Text} && files.Get(".git/config/rerere.enabled") == option.None
+	want.Conflicts.Len() == 0 && files.Get(ledgerPath) == option.Some[string]{want.Text} && files.Get(".git/config/rerere.enabled") == option.None
 }
 
 // RegisterDriversLeavesRerere: registering the merge drivers in a
@@ -1876,7 +1876,7 @@ law RegisterDriversLeavesRerere(set int) {
 		return false
 	}
 	let files = Files(w.trees, copy)
-	let drivers = slices.IndexFunc(work.DriverSettings(), func(kv []string) bool { files.Get(".git/config/"+kv[0]) != option.Some[string]{Value: kv[1]} }) < 0
+	let drivers = slices.IndexFunc(work.DriverSettings(), func(kv []string) bool { files.Get(".git/config/"+kv[0]) != option.Some[string]{kv[1]} }) < 0
 	let after = Setting(w.vcs, copy, "rerere.enabled") catch {
 	case work.VcsFailed:
 		return false
@@ -1955,7 +1955,7 @@ law DoctorPassesAGoneFolder(repair bool) {
 	case work.NotSameVolume | work.Unsupported | work.Exists | work.Missing | work.NoSpace | work.CloneFailed:
 		return false
 	}
-	let adopted = w.tool.Adopt(gone, work.AdoptOptions{Name: option.None}) catch {
+	let adopted = w.tool.Adopt(gone, work.AdoptOptions{option.None}) catch {
 	case work.Missing | work.Unkept | work.VcsFailed | work.NoBase | work.Locked | work.BadName | work.NameTaken:
 		return false
 	}
@@ -2035,7 +2035,7 @@ law RmDropsAGoneFolder(present bool) {
 	case work.NotSameVolume | work.Unsupported | work.Exists | work.Missing | work.NoSpace | work.CloneFailed:
 		return false
 	}
-	let adopted = w.tool.Adopt(gone, work.AdoptOptions{Name: option.None}) catch {
+	let adopted = w.tool.Adopt(gone, work.AdoptOptions{option.None}) catch {
 	case work.Missing | work.Unkept | work.VcsFailed | work.NoBase | work.Locked | work.BadName | work.NameTaken:
 		return false
 	}
@@ -2049,7 +2049,7 @@ law RmDropsAGoneFolder(present bool) {
 	case work.Unkept | work.NoBase:
 		return false
 	}
-	let removed = w.tool.Rm(adopted.Name, expecting(option.Some[string]{Value: adopted.Id})) catch {
+	let removed = w.tool.Rm(adopted.Name, expecting(option.Some[string]{adopted.Id})) catch {
 	case work.HookFailed:
 		[]work.Removed{}
 	case work.Exists | work.Missing | work.CloneFailed | work.Unkept | work.VcsFailed | work.BadConfig | work.NoBase | work.NoWorkspace | work.Locked | work.Busy | work.NotHeld | work.IdMismatch | work.HasDescendants:
@@ -2081,7 +2081,7 @@ law DoctorHereNamesAnOldRerere(set int, fix bool) {
 	case work.NotSameVolume | work.Unsupported | work.Exists | work.Missing | work.NoSpace | work.CloneFailed:
 		return false
 	}
-	let _ = w.tool.Adopt(copy, work.AdoptOptions{Name: option.None}) catch {
+	let _ = w.tool.Adopt(copy, work.AdoptOptions{option.None}) catch {
 	case work.Missing | work.Unkept | work.VcsFailed | work.NoBase | work.Locked | work.BadName | work.NameTaken:
 		return false
 	}
@@ -2125,7 +2125,7 @@ law DoctorHereFixesOnlyItsCheckout(fix bool, at int) {
 		if !attributed(w, c) {
 			return false
 		}
-		let _ = w.tool.Adopt(c, work.AdoptOptions{Name: option.None}) catch {
+		let _ = w.tool.Adopt(c, work.AdoptOptions{option.None}) catch {
 		case work.Missing | work.Unkept | work.VcsFailed | work.NoBase | work.Locked | work.BadName | work.NameTaken:
 			return false
 		}
@@ -2194,7 +2194,7 @@ law DoctorSeesAnUnregisteredDriver(fix bool, gone bool) {
 			return false
 		}
 	}
-	let _ = w.tool.Adopt(copy, work.AdoptOptions{Name: option.None}) catch {
+	let _ = w.tool.Adopt(copy, work.AdoptOptions{option.None}) catch {
 	case work.Missing | work.Unkept | work.VcsFailed | work.NoBase | work.Locked | work.BadName | work.NameTaken:
 		return false
 	}

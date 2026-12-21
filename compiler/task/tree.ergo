@@ -55,7 +55,7 @@ func DecodeLastRun(text string) option.Option[LastRun] {
 			}
 		} else if key == "in" || key == "dir" || key == "out" {
 			let path = match strings.Cut(rest, " ") {
-			case option.Some{Value: h}:
+			case option.Some{h}:
 				h.After
 			case option.None:
 				return option.None
@@ -71,7 +71,7 @@ func DecodeLastRun(text string) option.Option[LastRun] {
 			return option.None
 		}
 	}
-	option.Some{Value: LastRun{Files: files, Dirs: dirs, Outs: outs}}
+	option.Some{LastRun{Files: files, Dirs: dirs, Outs: outs}}
 }
 
 // Graph is the nodes and the edges their last runs give.
@@ -236,7 +236,7 @@ func GraphOf(nodes []Node, records Map[string, LastRun]) Graph {
 	let mut recs = []LastRun{}
 	for node in nodes {
 		match records.Get(node.Name) {
-		case option.Some{Value: rec}:
+		case option.Some{rec}:
 			known = known.Append(true)
 			recs = recs.Append(rec)
 		case option.None:

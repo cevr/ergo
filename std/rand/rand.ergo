@@ -99,7 +99,7 @@ func Choice[T](xs []T) option.Option[T] needs Random {
 	if xs.Len() == 0 {
 		option.None
 	} else {
-		option.Some[T]{Value: xs[Random.IntN(xs.Len())]}
+		option.Some[T]{xs[Random.IntN(xs.Len())]}
 	}
 }
 

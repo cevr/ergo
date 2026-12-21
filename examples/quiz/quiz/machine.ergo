@@ -130,7 +130,7 @@ func Step(q Quiz, s Signal) machines.Decision[Quiz, Picked] fails NoSuchChoice |
 			}
 			let choice = choices[c.Choice-1]
 			if Kept(choice, LeftOf(a)) == 0 {
-				return NoMatch{Label: choice.Label}
+				return NoMatch{choice.Label}
 			}
 			enter(Calculating{Set: set, Next: a.Question + 1, Answers: answers.Append(Answer{Question: a.Question, Choice: c.Choice - 1})})
 		case Showing:

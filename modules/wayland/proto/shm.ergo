@@ -59,7 +59,7 @@ func ParseShmEvent(m wire.Message) ShmFormat fails UnknownEvent | wire.Truncated
 		return UnknownEvent{Object: m.Object, Opcode: m.Opcode}
 	}
 	let a = try decode(m, []wire.ArgKind{wire.UintKind}, 0)
-	ShmFormat{Format: uintAt(a, 0)}
+	ShmFormat{uintAt(a, 0)}
 }
 
 // ParseBufferEvent reads wl_buffer.release.
@@ -101,7 +101,7 @@ func Acquire(t ShmPoolTracker) uint32 fails NoFreeBuffer {
 // Commit implements ShmPoolProtocol.Commit.
 func Commit(t ShmPoolTracker, buffer uint32) fails BufferBusy | UnknownBuffer {
 	if !holds(t.slots, buffer) {
-		return UnknownBuffer{Buffer: buffer}
+		return UnknownBuffer{buffer}
 	}
 	let ok = sync.Modify(t.busy, func(busy []uint32) (bool, []uint32) {
 		if holds(busy, buffer) {
@@ -111,14 +111,14 @@ func Commit(t ShmPoolTracker, buffer uint32) fails BufferBusy | UnknownBuffer {
 		}
 	})
 	if !ok {
-		return BufferBusy{Buffer: buffer}
+		return BufferBusy{buffer}
 	}
 }
 
 // Release implements ShmPoolProtocol.Release.
 func Release(t ShmPoolTracker, buffer uint32) fails NotCommitted | UnknownBuffer {
 	if !holds(t.slots, buffer) {
-		return UnknownBuffer{Buffer: buffer}
+		return UnknownBuffer{buffer}
 	}
 	let ok = sync.Modify(t.busy, func(busy []uint32) (bool, []uint32) {
 		let mut rest = []uint32{}
@@ -130,7 +130,7 @@ func Release(t ShmPoolTracker, buffer uint32) fails NotCommitted | UnknownBuffer
 		(rest.Len() != busy.Len(), rest)
 	})
 	if !ok {
-		return NotCommitted{Buffer: buffer}
+		return NotCommitted{buffer}
 	}
 }
 

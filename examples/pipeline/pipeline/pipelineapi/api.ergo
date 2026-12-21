@@ -134,60 +134,60 @@ func Call(r Request) Outcome needs pipeline.Pipeline {
 	case SubmitRequest as x:
 		let v = pipeline.Pipeline.Submit(x.C) catch {
 		case run.WrongState as e:
-			return Rejected{Failure: WrongState{E: e}}
+			return Rejected{WrongState{e}}
 		case run.WrongStage as e:
-			return Rejected{Failure: WrongStage{E: e}}
+			return Rejected{WrongStage{e}}
 		case run.Closed as e:
-			return Rejected{Failure: Closed{E: e}}
+			return Rejected{Closed{e}}
 		case run.BadLength as e:
-			return Rejected{Failure: BadLength{E: e}}
+			return Rejected{BadLength{e}}
 		case pipeline.NoSuchRun as e:
-			return Rejected{Failure: NoSuchRun{E: e}}
+			return Rejected{NoSuchRun{e}}
 		case pipeline.Unavailable as e:
-			return Rejected{Failure: Unavailable{E: e}}
+			return Rejected{Unavailable{e}}
 		}
-		Done{Reply: SubmitReply{Value: v}}
+		Done{SubmitReply{v}}
 	case CancelRequest as x:
 		let v = pipeline.Pipeline.Cancel(x.C) catch {
 		case run.WrongState as e:
-			return Rejected{Failure: WrongState{E: e}}
+			return Rejected{WrongState{e}}
 		case run.WrongStage as e:
-			return Rejected{Failure: WrongStage{E: e}}
+			return Rejected{WrongStage{e}}
 		case run.Closed as e:
-			return Rejected{Failure: Closed{E: e}}
+			return Rejected{Closed{e}}
 		case run.BadLength as e:
-			return Rejected{Failure: BadLength{E: e}}
+			return Rejected{BadLength{e}}
 		case pipeline.NoSuchRun as e:
-			return Rejected{Failure: NoSuchRun{E: e}}
+			return Rejected{NoSuchRun{e}}
 		case pipeline.Unavailable as e:
-			return Rejected{Failure: Unavailable{E: e}}
+			return Rejected{Unavailable{e}}
 		}
-		Done{Reply: CancelReply{Value: v}}
+		Done{CancelReply{v}}
 	case RetryRequest as x:
 		let v = pipeline.Pipeline.Retry(x.C) catch {
 		case run.WrongState as e:
-			return Rejected{Failure: WrongState{E: e}}
+			return Rejected{WrongState{e}}
 		case run.WrongStage as e:
-			return Rejected{Failure: WrongStage{E: e}}
+			return Rejected{WrongStage{e}}
 		case run.Closed as e:
-			return Rejected{Failure: Closed{E: e}}
+			return Rejected{Closed{e}}
 		case run.BadLength as e:
-			return Rejected{Failure: BadLength{E: e}}
+			return Rejected{BadLength{e}}
 		case pipeline.NoSuchRun as e:
-			return Rejected{Failure: NoSuchRun{E: e}}
+			return Rejected{NoSuchRun{e}}
 		case pipeline.Unavailable as e:
-			return Rejected{Failure: Unavailable{E: e}}
+			return Rejected{Unavailable{e}}
 		}
-		Done{Reply: RetryReply{Value: v}}
+		Done{RetryReply{v}}
 	case BoardRequest:
 		let v = pipeline.Pipeline.Board()
-		Done{Reply: BoardReply{Value: v}}
+		Done{BoardReply{v}}
 	case RunOfRequest as x:
 		let v = pipeline.Pipeline.RunOf(x.Id) catch {
 		case pipeline.NoSuchRun as e:
-			return Rejected{Failure: NoSuchRun{E: e}}
+			return Rejected{NoSuchRun{e}}
 		}
-		Done{Reply: RunOfReply{Value: v}}
+		Done{RunOfReply{v}}
 	}
 }
 
@@ -249,17 +249,17 @@ func RunOf(client Client, id string) run.Run fails pipeline.NoSuchRun {
 type CheckedClient { send func(r Request) Outcome fails rpc.Transport }
 
 // NewCheckedClient is the CheckedClient that send answers.
-func NewCheckedClient(send own func(r Request) Outcome fails rpc.Transport) CheckedClient { CheckedClient{send: send} }
+func NewCheckedClient(send own func(r Request) Outcome fails rpc.Transport) CheckedClient { CheckedClient{send} }
 
 // SubmitChecked sends pipeline.Pipeline's Submit over send and validates its Outcome.
 func SubmitChecked(client CheckedClient, c pipeline.SubmitRun) pipeline.Receipt fails run.WrongState | run.WrongStage | run.Closed | run.BadLength | pipeline.NoSuchRun | pipeline.Unavailable | rpc.Transport {
-	match try client.send(SubmitRequest{C: c}) {
+	match try client.send(SubmitRequest{c}) {
 	case Done as done:
 		match done.Reply {
 		case SubmitReply as reply:
 			reply.Value
 		case _:
-			return rpc.Transport{Reason: "pipelineapi: Submit was answered with the value of another operation"}
+			return rpc.Transport{"pipelineapi: Submit was answered with the value of another operation"}
 		}
 	case Rejected as rejected:
 		match rejected.Failure {
@@ -281,13 +281,13 @@ func SubmitChecked(client CheckedClient, c pipeline.SubmitRun) pipeline.Receipt 
 
 // CancelChecked sends pipeline.Pipeline's Cancel over send and validates its Outcome.
 func CancelChecked(client CheckedClient, c pipeline.CancelRun) pipeline.Receipt fails run.WrongState | run.WrongStage | run.Closed | run.BadLength | pipeline.NoSuchRun | pipeline.Unavailable | rpc.Transport {
-	match try client.send(CancelRequest{C: c}) {
+	match try client.send(CancelRequest{c}) {
 	case Done as done:
 		match done.Reply {
 		case CancelReply as reply:
 			reply.Value
 		case _:
-			return rpc.Transport{Reason: "pipelineapi: Cancel was answered with the value of another operation"}
+			return rpc.Transport{"pipelineapi: Cancel was answered with the value of another operation"}
 		}
 	case Rejected as rejected:
 		match rejected.Failure {
@@ -309,13 +309,13 @@ func CancelChecked(client CheckedClient, c pipeline.CancelRun) pipeline.Receipt 
 
 // RetryChecked sends pipeline.Pipeline's Retry over send and validates its Outcome.
 func RetryChecked(client CheckedClient, c pipeline.RetryRun) pipeline.Receipt fails run.WrongState | run.WrongStage | run.Closed | run.BadLength | pipeline.NoSuchRun | pipeline.Unavailable | rpc.Transport {
-	match try client.send(RetryRequest{C: c}) {
+	match try client.send(RetryRequest{c}) {
 	case Done as done:
 		match done.Reply {
 		case RetryReply as reply:
 			reply.Value
 		case _:
-			return rpc.Transport{Reason: "pipelineapi: Retry was answered with the value of another operation"}
+			return rpc.Transport{"pipelineapi: Retry was answered with the value of another operation"}
 		}
 	case Rejected as rejected:
 		match rejected.Failure {
@@ -343,29 +343,29 @@ func BoardChecked(client CheckedClient) board.View fails rpc.Transport {
 		case BoardReply as reply:
 			reply.Value
 		case _:
-			return rpc.Transport{Reason: "pipelineapi: Board was answered with the value of another operation"}
+			return rpc.Transport{"pipelineapi: Board was answered with the value of another operation"}
 		}
 	case Rejected:
-		return rpc.Transport{Reason: "pipelineapi: Board was answered with a failure outside its row"}
+		return rpc.Transport{"pipelineapi: Board was answered with a failure outside its row"}
 	}
 }
 
 // RunOfChecked sends pipeline.Pipeline's RunOf over send and validates its Outcome.
 func RunOfChecked(client CheckedClient, id string) run.Run fails pipeline.NoSuchRun | rpc.Transport {
-	match try client.send(RunOfRequest{Id: id}) {
+	match try client.send(RunOfRequest{id}) {
 	case Done as done:
 		match done.Reply {
 		case RunOfReply as reply:
 			reply.Value
 		case _:
-			return rpc.Transport{Reason: "pipelineapi: RunOf was answered with the value of another operation"}
+			return rpc.Transport{"pipelineapi: RunOf was answered with the value of another operation"}
 		}
 	case Rejected as rejected:
 		match rejected.Failure {
 		case NoSuchRun as failure:
 			return failure.E
 		case _:
-			return rpc.Transport{Reason: "pipelineapi: RunOf was answered with a failure outside its row"}
+			return rpc.Transport{"pipelineapi: RunOf was answered with a failure outside its row"}
 		}
 	}
 }
@@ -412,26 +412,26 @@ type Given { Values Values, Failure Failure, Failing bool }
 // from g. It is always an Outcome r's operation can have.
 func OutcomeOf(r Request, g Given) Outcome {
 	if g.Failing && inRow(OpOf(r), g.Failure) {
-		return Rejected{Failure: g.Failure}
+		return Rejected{g.Failure}
 	}
 	match r {
 	case SubmitRequest:
-		Done{Reply: SubmitReply{Value: g.Values.Submit}}
+		Done{SubmitReply{g.Values.Submit}}
 	case CancelRequest:
-		Done{Reply: CancelReply{Value: g.Values.Cancel}}
+		Done{CancelReply{g.Values.Cancel}}
 	case RetryRequest:
-		Done{Reply: RetryReply{Value: g.Values.Retry}}
+		Done{RetryReply{g.Values.Retry}}
 	case BoardRequest:
-		Done{Reply: BoardReply{Value: g.Values.Board}}
+		Done{BoardReply{g.Values.Board}}
 	case RunOfRequest:
-		Done{Reply: RunOfReply{Value: g.Values.RunOf}}
+		Done{RunOfReply{g.Values.RunOf}}
 	}
 }
 
 func scripted(g Given, sent sync.Ref[[]Request]) Client {
 	Client{
 		opSubmit: func(c pipeline.SubmitRun) pipeline.Receipt fails run.WrongState | run.WrongStage | run.Closed | run.BadLength | pipeline.NoSuchRun | pipeline.Unavailable {
-			sent.Update(func(rs []Request) []Request { rs.Append(SubmitRequest{C: c}) })
+			sent.Update(func(rs []Request) []Request { rs.Append(SubmitRequest{c}) })
 			if g.Failing {
 				match g.Failure {
 				case WrongState as err:
@@ -451,7 +451,7 @@ func scripted(g Given, sent sync.Ref[[]Request]) Client {
 			g.Values.Submit
 		},
 		opCancel: func(c pipeline.CancelRun) pipeline.Receipt fails run.WrongState | run.WrongStage | run.Closed | run.BadLength | pipeline.NoSuchRun | pipeline.Unavailable {
-			sent.Update(func(rs []Request) []Request { rs.Append(CancelRequest{C: c}) })
+			sent.Update(func(rs []Request) []Request { rs.Append(CancelRequest{c}) })
 			if g.Failing {
 				match g.Failure {
 				case WrongState as err:
@@ -471,7 +471,7 @@ func scripted(g Given, sent sync.Ref[[]Request]) Client {
 			g.Values.Cancel
 		},
 		opRetry: func(c pipeline.RetryRun) pipeline.Receipt fails run.WrongState | run.WrongStage | run.Closed | run.BadLength | pipeline.NoSuchRun | pipeline.Unavailable {
-			sent.Update(func(rs []Request) []Request { rs.Append(RetryRequest{C: c}) })
+			sent.Update(func(rs []Request) []Request { rs.Append(RetryRequest{c}) })
 			if g.Failing {
 				match g.Failure {
 				case WrongState as err:
@@ -495,7 +495,7 @@ func scripted(g Given, sent sync.Ref[[]Request]) Client {
 			g.Values.Board
 		},
 		opRunOf: func(id string) run.Run fails pipeline.NoSuchRun {
-			sent.Update(func(rs []Request) []Request { rs.Append(RunOfRequest{Id: id}) })
+			sent.Update(func(rs []Request) []Request { rs.Append(RunOfRequest{id}) })
 			if g.Failing {
 				match g.Failure {
 				case NoSuchRun as err:
@@ -513,71 +513,71 @@ func callChecked(client CheckedClient, r Request) Outcome fails rpc.Transport {
 	case SubmitRequest as x:
 		let v = SubmitChecked(client, x.C) catch {
 		case run.WrongState as e:
-			return Rejected{Failure: WrongState{E: e}}
+			return Rejected{WrongState{e}}
 		case run.WrongStage as e:
-			return Rejected{Failure: WrongStage{E: e}}
+			return Rejected{WrongStage{e}}
 		case run.Closed as e:
-			return Rejected{Failure: Closed{E: e}}
+			return Rejected{Closed{e}}
 		case run.BadLength as e:
-			return Rejected{Failure: BadLength{E: e}}
+			return Rejected{BadLength{e}}
 		case pipeline.NoSuchRun as e:
-			return Rejected{Failure: NoSuchRun{E: e}}
+			return Rejected{NoSuchRun{e}}
 		case pipeline.Unavailable as e:
-			return Rejected{Failure: Unavailable{E: e}}
+			return Rejected{Unavailable{e}}
 		case rpc.Transport as t:
 			return t
 		}
-		Done{Reply: SubmitReply{Value: v}}
+		Done{SubmitReply{v}}
 	case CancelRequest as x:
 		let v = CancelChecked(client, x.C) catch {
 		case run.WrongState as e:
-			return Rejected{Failure: WrongState{E: e}}
+			return Rejected{WrongState{e}}
 		case run.WrongStage as e:
-			return Rejected{Failure: WrongStage{E: e}}
+			return Rejected{WrongStage{e}}
 		case run.Closed as e:
-			return Rejected{Failure: Closed{E: e}}
+			return Rejected{Closed{e}}
 		case run.BadLength as e:
-			return Rejected{Failure: BadLength{E: e}}
+			return Rejected{BadLength{e}}
 		case pipeline.NoSuchRun as e:
-			return Rejected{Failure: NoSuchRun{E: e}}
+			return Rejected{NoSuchRun{e}}
 		case pipeline.Unavailable as e:
-			return Rejected{Failure: Unavailable{E: e}}
+			return Rejected{Unavailable{e}}
 		case rpc.Transport as t:
 			return t
 		}
-		Done{Reply: CancelReply{Value: v}}
+		Done{CancelReply{v}}
 	case RetryRequest as x:
 		let v = RetryChecked(client, x.C) catch {
 		case run.WrongState as e:
-			return Rejected{Failure: WrongState{E: e}}
+			return Rejected{WrongState{e}}
 		case run.WrongStage as e:
-			return Rejected{Failure: WrongStage{E: e}}
+			return Rejected{WrongStage{e}}
 		case run.Closed as e:
-			return Rejected{Failure: Closed{E: e}}
+			return Rejected{Closed{e}}
 		case run.BadLength as e:
-			return Rejected{Failure: BadLength{E: e}}
+			return Rejected{BadLength{e}}
 		case pipeline.NoSuchRun as e:
-			return Rejected{Failure: NoSuchRun{E: e}}
+			return Rejected{NoSuchRun{e}}
 		case pipeline.Unavailable as e:
-			return Rejected{Failure: Unavailable{E: e}}
+			return Rejected{Unavailable{e}}
 		case rpc.Transport as t:
 			return t
 		}
-		Done{Reply: RetryReply{Value: v}}
+		Done{RetryReply{v}}
 	case BoardRequest:
 		let v = BoardChecked(client) catch {
 		case rpc.Transport as t:
 			return t
 		}
-		Done{Reply: BoardReply{Value: v}}
+		Done{BoardReply{v}}
 	case RunOfRequest as x:
 		let v = RunOfChecked(client, x.Id) catch {
 		case pipeline.NoSuchRun as e:
-			return Rejected{Failure: NoSuchRun{E: e}}
+			return Rejected{NoSuchRun{e}}
 		case rpc.Transport as t:
 			return t
 		}
-		Done{Reply: RunOfReply{Value: v}}
+		Done{RunOfReply{v}}
 	}
 }
 
@@ -612,11 +612,11 @@ law ClientIsCall(r Request, g Given) {
 func tagObject(tag string, v json.Value) json.Value {
 	match v {
 	case json.Object as o:
-		let mut members = []json.Member{json.Member{Key: "_tag", Value: json.Str{Value: tag}}}
+		let mut members = []json.Member{json.Member{Key: "_tag", Value: json.Str{tag}}}
 		for m in o.Members {
 			members = members.Append(m)
 		}
-		json.Object{Members: members}
+		json.Object{members}
 	case json.Null, json.Boolean, json.Num, json.Str, json.Array:
 		v
 	}

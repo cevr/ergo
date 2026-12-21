@@ -9,7 +9,7 @@ type Life machine[Run, Command] {
 	// ClosedIsFinal: a run that ended refuses every command with Closed,
 	// whatever its outcome.
 	law ClosedIsFinal(o Outcome, c Command) {
-		let _ = Handle(Done{Outcome: o}, c) catch {
+		let _ = Handle(Done{o}, c) catch {
 		case Closed:
 			return true
 		case WrongState, WrongStage, BadLength:

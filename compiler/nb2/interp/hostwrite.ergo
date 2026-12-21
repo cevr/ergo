@@ -96,7 +96,7 @@ let hostwriteOnDisk = context needs TestAmbient { hostwriteProbe: hostwriteNewDi
 func hostwriteNewDisk() hostwriteDisk needs TestAmbient {
 	let h = fs.NewTestHost()
 	let dir = TestFolder()
-	hostwriteDisk{steps: func(k int, text string) []string { hostwriteSteps(h, dir, k, text) }}
+	hostwriteDisk{func(k int, text string) []string { hostwriteSteps(h, dir, k, text) }}
 }
 
 func Steps(d hostwriteDisk, k int, text string) []string { d.steps(k, text) }
@@ -119,7 +119,7 @@ func hostwriteSteps(h fs.Host, dir string, k int, text string) []string {
 	let b = dir + "/d\(n)"
 	let perm = hostwritePerm(k)
 	let other = hostwritePerm(k + 1)
-	let host = option.Some[fs.Host]{Value: h}
+	let host = option.Some[fs.Host]{h}
 	let mem = fstest.NewMemory()
 	let ask = func(p string, t string, mode int, how int) string {
 		let op = with context { fs.Files: mem, fs.Writes: mem, fs.Entries: mem } {

@@ -20,7 +20,7 @@ type Writer machine[Storing, WriteSignal] { initial: sending, step: writeStep, a
 func writeWork(s Storing) option.Option[machines.Work[WriteSignal, Targets]] {
 	match s {
 	case Sending as a:
-		option.Some{machines.Attempt(func() Ref fails Refused needs Targets { try Targets.Write(a.Share) }, func(r Ref) WriteSignal { Acked{R: r} }, func(failure) {
+		option.Some{machines.Attempt(func() Ref fails Refused needs Targets { try Targets.Write(a.Share) }, func(r Ref) WriteSignal { Acked{r} }, func(failure) {
 			let refused WriteSignal = failure
 			refused
 		})}

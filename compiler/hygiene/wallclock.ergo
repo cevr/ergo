@@ -60,7 +60,7 @@ func WallClockFindings(files [](string, string), allowText string, allowPath str
 			}
 			let vs = syntax.VarSpecOf(p.Tree, id)
 			match dense.Unpack(vs.Value) {
-			case option.Some{Value: val}:
+			case option.Some{val}:
 				for j in 0..syntax.Len(vs.Names) {
 					consts[syntax.NodeText(p, syntax.Item(p.Tree, vs.Names, j))] = val
 				}
@@ -85,7 +85,7 @@ func WallClockFindings(files [](string, string), allowText string, allowPath str
 				bodyOpt = ld.Body
 			}
 			match dense.Unpack(bodyOpt) {
-			case option.Some{Value: body}:
+			case option.Some{body}:
 				let comparisons = wallClockDeclComparisons(p, body, consts, lines, floor)
 				if comparisons.Len() > 0 {
 					let key = path + "\t" + declName
@@ -167,7 +167,7 @@ func wallClockDeclComparisons(p syntax.Parsed, body dense.ID[syntax.Node], const
 				}
 				let vs = syntax.VarSpecOf(p.Tree, spec)
 				match dense.Unpack(vs.Value) {
-				case option.Some{Value: val}:
+				case option.Some{val}:
 					let mut targets = []string{}
 					if syntax.Len(vs.Names) > 0 {
 						for j in 0..syntax.Len(vs.Names) {
@@ -175,7 +175,7 @@ func wallClockDeclComparisons(p syntax.Parsed, body dense.ID[syntax.Node], const
 						}
 					} else {
 						match dense.Unpack(vs.Pattern) {
-						case option.Some{Value: pat}:
+						case option.Some{pat}:
 							targets = wallClockPatternNames(p, pat, targets)
 						case option.None:
 						}
@@ -341,7 +341,7 @@ func wallClockFuncReturnsMeasured(p syntax.Parsed, litId dense.ID[syntax.Node], 
 		}
 		if kind == syntax.KReturnStmt {
 			match dense.Unpack(syntax.ReturnStmtOf(p.Tree, cur).Result) {
-			case option.Some{Value: r}:
+			case option.Some{r}:
 				if wallClockMeasured(p, r, names, funcs) {
 					found = true
 				}
@@ -447,7 +447,7 @@ func wallClockDuration(p syntax.Parsed, id dense.ID[syntax.Node], consts Map[str
 		}
 	case syntax.Name:
 		match consts.Get(syntax.NodeText(p, x)) {
-		case option.Some{Value: v}:
+		case option.Some{v}:
 			wallClockDuration(p, v, consts, depth+1)
 		case option.None:
 			(int64(0), false)

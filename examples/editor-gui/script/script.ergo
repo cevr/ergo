@@ -41,17 +41,17 @@ func Parse(line string) Command fails BadLine {
 		let row, col = strings.CutOrAll(rest, " ")
 		Click{Row: try count(line, row), Col: try count(line, col)}
 	case "type":
-		Send{Signal: edit.Type{Text: rest}}
+		Send{edit.Type{rest}}
 	case "replace":
-		Send{Signal: edit.Replace{With: rest}}
+		Send{edit.Replace{rest}}
 	case "left":
-		Send{Signal: edit.Left{N: try count(line, rest)}}
+		Send{edit.Left{try count(line, rest)}}
 	case "right":
-		Send{Signal: edit.Right{N: try count(line, rest)}}
+		Send{edit.Right{try count(line, rest)}}
 	case "up":
-		Send{Signal: edit.Up{N: try count(line, rest)}}
+		Send{edit.Up{try count(line, rest)}}
 	case "down":
-		Send{Signal: edit.Down{N: try count(line, rest)}}
+		Send{edit.Down{try count(line, rest)}}
 	case _:
 		if rest != "" && isBare(word) {
 			return BadLine{Text: line, Want: "no argument"}
@@ -60,37 +60,37 @@ func Parse(line string) Command fails BadLine {
 		case "show":
 			Show
 		case "enter":
-			Send{Signal: edit.Type{Text: "\n"}}
+			Send{edit.Type{"\n"}}
 		case "back":
-			Send{Signal: edit.Back}
+			Send{edit.Back}
 		case "del":
-			Send{Signal: edit.Del}
+			Send{edit.Del}
 		case "home":
-			Send{Signal: edit.Home}
+			Send{edit.Home}
 		case "end":
-			Send{Signal: edit.End}
+			Send{edit.End}
 		case "top":
-			Send{Signal: edit.Top}
+			Send{edit.Top}
 		case "bottom":
-			Send{Signal: edit.Bottom}
+			Send{edit.Bottom}
 		case "select":
-			Send{Signal: edit.Select}
+			Send{edit.Select}
 		case "find":
-			Send{Signal: edit.Find}
+			Send{edit.Find}
 		case "next":
-			Send{Signal: edit.Next}
+			Send{edit.Next}
 		case "undo":
-			Send{Signal: edit.UndoIt}
+			Send{edit.UndoIt}
 		case "redo":
-			Send{Signal: edit.RedoIt}
+			Send{edit.RedoIt}
 		case "escape":
-			Send{Signal: edit.Escape}
+			Send{edit.Escape}
 		case "save":
-			Send{Signal: edit.Save}
+			Send{edit.Save}
 		case "copy":
-			Send{Signal: edit.Copy}
+			Send{edit.Copy}
 		case "cut":
-			Send{Signal: edit.Cut}
+			Send{edit.Cut}
 		case "paste":
 			Paste
 		case _:
@@ -147,9 +147,9 @@ func Play(s edit.State, name string, lines core.Seq[string]) edit.State needs ed
 		case Send as m:
 			at = step(at, name, m.Signal)
 		case Paste:
-			at = step(at, name, edit.Type{Text: ui.Clipboard.Read()})
+			at = step(at, name, edit.Type{ui.Clipboard.Read()})
 		case Click as k:
-			at = step(at, name, edit.Goto{At: edit.PointAt(at, k.Row, k.Col)})
+			at = step(at, name, edit.Goto{edit.PointAt(at, k.Row, k.Col)})
 		}
 	}
 	at
@@ -198,7 +198,7 @@ law PasteTypesTheClipboard(text string, clip string) {
 // drawn as any command and as the command of any signal, so each signal's
 // line is drawn as often as the other commands'.
 law LineParsesBack(c Command, s edit.Signal) {
-	parsesBack(c) && parsesBack(Send{Signal: s})
+	parsesBack(c) && parsesBack(Send{s})
 }
 
 // parsesBack is whether c's line reads back as c, for a c that has a

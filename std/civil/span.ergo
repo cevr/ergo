@@ -42,7 +42,7 @@ func Intersect(a Span, b Span) option.Option[Span] {
 	if !Overlaps(a, b) {
 		return option.None
 	}
-	option.Some[Span]{Value: Span{from: Max(a.from, b.from), to: Min(a.to, b.to)}}
+	option.Some[Span]{Span{from: Max(a.from, b.from), to: Min(a.to, b.to)}}
 }
 
 // Dates is each date of s, From first.
@@ -50,7 +50,7 @@ func Dates(s Span) core.Seq[Date] {
 	core.Seq[Date](func(yield func(d Date) bool) {
 		let mut d = s.from.day
 		for d <= s.to.day {
-			if !yield(Date{day: d}) {
+			if !yield(Date{d}) {
 				return
 			}
 			d = d + 1

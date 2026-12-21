@@ -32,14 +32,14 @@ func FinishJob(r Running, at duration, res Result, p Policy) FinishOutcome fails
 	}
 	match res {
 	case Ok:
-		Finished{Output: Succeeded{N: r.N, At: at}}
+		Finished{Succeeded{N: r.N, At: at}}
 	case Fatal as e:
-		Finished{Output: GaveUp{N: r.N, At: at, Why: e.Reason}}
+		Finished{GaveUp{N: r.N, At: at, Why: e.Reason}}
 	case Transient as t:
 		if r.N >= p.Attempts {
-			Finished{Output: GaveUp{N: r.N, At: at, Why: "\(t.Reason); no tries left"}}
+			Finished{GaveUp{N: r.N, At: at, Why: "\(t.Reason); no tries left"}}
 		} else {
-			Retry{Next: Queued{N: r.N + 1, Ready: at + Backoff(p, r.N)}}
+			Retry{Queued{N: r.N + 1, Ready: at + Backoff(p, r.N)}}
 		}
 	}
 }

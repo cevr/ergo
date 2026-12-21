@@ -155,14 +155,14 @@ law RetryWithinBudget(moves []int) {
 func signal(m int) Signal {
 	let k = pick(m, 5)
 	if k == 0 {
-		return Got{Chunk: Chunk{Bytes: pick(m/5, 900) + 1, Last: pick(m/5, 4) == 0}}
+		return Got{Chunk{Bytes: pick(m/5, 900) + 1, Last: pick(m/5, 4) == 0}}
 	}
 	if k == 1 {
-		let s Signal = NotFound{Url: "x"}
+		let s Signal = NotFound{"x"}
 		return s
 	}
 	if k == 2 {
-		let s Signal = TimedOut{Url: "x"}
+		let s Signal = TimedOut{"x"}
 		return s
 	}
 	if k == 3 {
@@ -190,7 +190,7 @@ func fold(moves []int) Trace {
 				took = took + g.Chunk.Bytes
 			case (_, _):
 			}
-			return Trace{Last: s, End: option.Some[End]{Value: e.Output}, MostTry: most, Took: took}
+			return Trace{Last: s, End: option.Some[End]{e.Output}, MostTry: most, Took: took}
 		case machines.Enter[File] as e:
 			match (s, sig) {
 			case (Fetching, Got as g):
@@ -233,7 +233,7 @@ law BudgetIsExact(n int) {
 	let k = pick(n, Budget+1)
 	let mut s File = Fetching{Url: "x", Got: 0, Try: 0}
 	for _ in 0..k {
-		match Step(s, TimedOut{Url: "x"}) {
+		match Step(s, TimedOut{"x"}) {
 		case machines.Enter[File] as e:
 			s = e.Next
 		case machines.Stay[File], machines.Emit[File, End], machines.Tell[File, End], machines.Ignore, machines.Reject, machines.Done[End]:
@@ -246,7 +246,7 @@ law BudgetIsExact(n int) {
 			return false
 		}
 	}
-	let last = Step(s, TimedOut{Url: "x"})
+	let last = Step(s, TimedOut{"x"})
 	match last {
 	case machines.Done[End] as d:
 		k == Budget && d.Output == Failed{Url: "x", Why: "\(Budget + 1) timeouts"}
@@ -305,7 +305,7 @@ func GotOf(s File) int {
 func fetching(s File) option.Option[machines.Work[Signal, Source]] {
 	match s {
 	case Fetching as f:
-		option.Some{machines.Attempt(func() Chunk fails NotFound | TimedOut needs Source { try Source.Chunk(f.Url, f.Got) }, func(c Chunk) Signal { Got{Chunk: c} }, func(failure) {
+		option.Some{machines.Attempt(func() Chunk fails NotFound | TimedOut needs Source { try Source.Chunk(f.Url, f.Got) }, func(c Chunk) Signal { Got{c} }, func(failure) {
 			let failed Signal = failure
 			failed
 		})}
@@ -321,7 +321,7 @@ func fetching(s File) option.Option[machines.Work[Signal, Source]] {
 func Timer(s File) option.Option[machines.Timeout[Signal]] {
 	match s {
 	case Waiting as w:
-		option.Some[machines.Timeout[Signal]]{Value: machines.Timeout[Signal]{In: Backoff(w.Try), Signal: Retry}}
+		option.Some[machines.Timeout[Signal]]{machines.Timeout[Signal]{In: Backoff(w.Try), Signal: Retry}}
 	case Queued:
 		option.None
 	case Fetching:
@@ -397,11 +397,11 @@ func Step(s File, sig Signal) machines.Decision[File, End] {
 // QueuedIgnoresWorkSignalsUntilBegin: a queued file ignores the work
 // signals of Fetching and Waiting until Begin starts it.
 law QueuedIgnoresWorkSignalsUntilBegin(bytes int, last bool) {
-	let q File = Queued{Url: "a.txt"}
-	Step(q, Got{Chunk: Chunk{Bytes: pick(bytes, 500) + 1, Last: last}}) == machines.Ignore && Step(q, TimedOut{Url: "a.txt"}) == machines.Ignore && Step(q, Retry) == machines.Ignore && Step(q, Begin) == machines.Enter[File]{Next: Fetching{Url: "a.txt", Got: 0, Try: 0}}
+	let q File = Queued{"a.txt"}
+	Step(q, Got{Chunk{Bytes: pick(bytes, 500) + 1, Last: last}}) == machines.Ignore && Step(q, TimedOut{"a.txt"}) == machines.Ignore && Step(q, Retry) == machines.Ignore && Step(q, Begin) == machines.Enter[File]{Next: Fetching{Url: "a.txt", Got: 0, Try: 0}}
 }
 
-func queued(url string) File { Queued{Url: url} }
+func queued(url string) File { Queued{url} }
 
 // Download is the file as a machine: its input is its url.
 type Download machine[File, Signal] {

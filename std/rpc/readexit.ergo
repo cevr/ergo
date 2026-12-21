@@ -28,19 +28,19 @@ type readExitBad {}
 // every reply is decoded first, then the first Exit for id decides.
 func readExitBody(id string, status int, contentType string, body string) string fails Failed | Unrepresentable | Transport defects {
 	if status != 200 {
-		fail Transport{Reason: "status \(status): \(strings.TrimSpace(body))"}
+		fail Transport{"status \(status): \(strings.TrimSpace(body))"}
 	}
 	let replies = readExitReplies(body, strings.HasPrefix(contentType, "application/x-ndjson")) catch {
 	case readExitBad:
-		fail Transport{Reason: "malformed response: not Effect RPC's"}
+		fail Transport{"malformed response: not Effect RPC's"}
 	}
 	for r in replies {
 		if r.Tag == "Defect" {
 			let d = readExitDefectOf(r.Defect)
-			fail Transport{Reason: "the server failed: \(d.Name): \(d.Message)"}
+			fail Transport{"the server failed: \(d.Name): \(d.Message)"}
 		}
 		if r.Tag == "ClientProtocolError" {
-			fail Transport{Reason: "the server refused the request"}
+			fail Transport{"the server refused the request"}
 		}
 		if r.Tag != "Exit" || !r.Exit.Has || readExitTrimQuotes(r.RequestID) != id {
 			continue
@@ -55,7 +55,7 @@ func readExitBody(id string, status int, contentType string, body string) string
 			// Fail first, then Die: Go reads the causes in two passes.
 			for c in r.Exit.Causes {
 				if c.Tag == "Fail" {
-					fail Failed{Text: c.Error}
+					fail Failed{c.Error}
 				}
 			}
 			for c in r.Exit.Causes {
@@ -70,14 +70,14 @@ func readExitBody(id string, status int, contentType string, body string) string
 					fail Unrepresentable{Path: "", Value: ""}
 				}
 				if d.Name == "RpcError" {
-					fail Transport{Reason: "the server refused the call: \(d.Message)"}
+					fail Transport{"the server refused the call: \(d.Message)"}
 				}
 				die dieCause{Name: d.Name, Message: d.Message, Path: d.Path, Value: d.Value}
 			}
-			fail Transport{Reason: "the server interrupted the call"}
+			fail Transport{"the server interrupted the call"}
 		}
 	}
-	fail Transport{Reason: "no Exit for request \(id)"}
+	fail Transport{"no Exit for request \(id)"}
 }
 
 // readExitReplies decodes an answer's replies: one per non-blank line of

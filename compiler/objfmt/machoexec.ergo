@@ -448,7 +448,7 @@ func machoExecReached(ins []machoExecIn, entry string) []machoExecIn {
 			}
 			let name = d.SymNames[s]
 			match defAt.Get(name) {
-			case option.Some{Value: _}:
+			case option.Some{_}:
 			case option.None:
 				defAt[name] = i
 			}
@@ -456,7 +456,7 @@ func machoExecReached(ins []machoExecIn, entry string) []machoExecIn {
 	}
 	let mut root = -1
 	match defAt.Get(entry) {
-	case option.Some{Value: at}:
+	case option.Some{at}:
 		root = at
 	case option.None:
 		return ins
@@ -483,11 +483,11 @@ func machoExecReached(ins []machoExecIn, entry string) []machoExecIn {
 			let name = d.SymNames[s]
 			let mut at = -1
 			match defAt.Get(name) {
-			case option.Some{Value: v}:
+			case option.Some{v}:
 				at = v
 			case option.None:
 				match defAt.Get(machoSymAlias(name)) {
-				case option.Some{Value: v2}:
+				case option.Some{v2}:
 					at = v2
 				case option.None:
 				}
@@ -617,7 +617,7 @@ func linkMachOExecutable(objs [][]byte, entry string) Linked fails NotLinked {
 			}
 			let mut isDef = false
 			match definedNames.Get(name) {
-			case option.Some{Value: v}:
+			case option.Some{v}:
 				isDef = v
 			case option.None:
 			}
@@ -627,7 +627,7 @@ func linkMachOExecutable(objs [][]byte, entry string) Linked fails NotLinked {
 			// that stub call itself instead of binding libSystem.
 			if !isDef && machoImpIndex(libSystemSymbols, name) < 0 {
 				match definedNames.Get(machoSymAlias(name)) {
-				case option.Some{Value: v2}:
+				case option.Some{v2}:
 					isDef = v2
 				case option.None:
 				}
@@ -820,7 +820,7 @@ func linkMachOExecutable(objs [][]byte, entry string) Linked fails NotLinked {
 				let name = d.SymNames[s]
 				let weak = (d.SymDescs[s] & uint16(MachoWeakDef)) != uint16(0)
 				match defs.Get(name) {
-				case option.Some{Value: prev}:
+				case option.Some{prev}:
 					if !prev.weak && !weak {
 						return linkRefuse("symbol", "\(name) is defined twice: inputs \(prev.input) and \(i)")
 					}
@@ -845,7 +845,7 @@ func linkMachOExecutable(objs [][]byte, entry string) Linked fails NotLinked {
 			let name = d.SymNames[s]
 			if kind == NListUndf {
 				match defs.Get(name) {
-				case option.Some{Value: def}:
+				case option.Some{def}:
 					ins[i].symAt[s] = ins[def.input].symAt[def.sym]
 				case option.None:
 					// A name libSystem provides binds there even when a
@@ -856,7 +856,7 @@ func linkMachOExecutable(objs [][]byte, entry string) Linked fails NotLinked {
 						ins[i].symAt[s] = stubAddrs[impK2]
 					} else {
 						match defs.Get(machoSymAlias(name)) {
-						case option.Some{Value: def2}:
+						case option.Some{def2}:
 							ins[i].symAt[s] = ins[def2.input].symAt[def2.sym]
 						case option.None:
 							if (d.SymDescs[s] & uint16(MachoWeakRef)) != uint16(0) {
@@ -869,7 +869,7 @@ func linkMachOExecutable(objs [][]byte, entry string) Linked fails NotLinked {
 				}
 			} else if kind == NListSect || kind == NListAbs {
 				match defs.Get(name) {
-				case option.Some{Value: def}:
+				case option.Some{def}:
 					if def.input != i || def.sym != s {
 						ins[i].symAt[s] = ins[def.input].symAt[def.sym]
 					}
@@ -880,7 +880,7 @@ func linkMachOExecutable(objs [][]byte, entry string) Linked fails NotLinked {
 	}
 	let mut entryAddr = uint64(0)
 	match defs.Get(entry) {
-	case option.Some{Value: def}:
+	case option.Some{def}:
 		entryAddr = ins[def.input].symAt[def.sym]
 	case option.None:
 		return linkRefuse("undefined", "entry symbol \(entry) is not defined")
@@ -907,7 +907,7 @@ func linkMachOExecutable(objs [][]byte, entry string) Linked fails NotLinked {
 			}
 			let name = d.SymNames[s]
 			match defs.Get(name) {
-			case option.Some{Value: def}:
+			case option.Some{def}:
 				if def.input == i && def.sym == s {
 					syms[name] = ins[i].symAt[s]
 				}
@@ -1506,7 +1506,7 @@ law MachOExecutableIsWellFormed(seed uint64) {
 	let entryOff = lay.entryOff
 	let mut ansAddr = uint64(0)
 	match l.Syms.Get("macho_answer") {
-	case option.Some{Value: v}:
+	case option.Some{v}:
 		ansAddr = v
 	case option.None:
 		return false

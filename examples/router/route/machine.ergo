@@ -77,7 +77,7 @@ law AbortIsTaken(moves []int) { !fold(moves).Missed }
 type Output = Question{ID int, Text string} | Delivered
 
 // Initial is the router with no routes.
-let Initial = Idle{Board: Board{Table: Table{Routes: []Route{}}, Queue: []Request{}, Answers: []Answered{}}, Lanes: []Lane{}}
+let Initial = Idle{Board: Board{Table: Table{[]Route{}}, Queue: []Request{}, Answers: []Answered{}}, Lanes: []Lane{}}
 
 // idle is the router idle with the board b: a lane with a new host for
 // each route of b's table, and an empty log. The step that enters it
@@ -95,12 +95,12 @@ func idle(b Board) Router { Idle{Board: b, Lanes: lanes(b.Table)} }
 func work(s Router) option.Option[machines.Work[Signal, Registry | time.Scheduler]] {
 	match s {
 	case Applying as c:
-		option.Some{machines.Attempt(func() Table fails Unknown needs Registry | time.Scheduler { try Registry.Check(c.Board.Table, c.Current.Change) }, func(o Table) Signal { Checked{Table: o} }, func(failure) {
+		option.Some{machines.Attempt(func() Table fails Unknown needs Registry | time.Scheduler { try Registry.Check(c.Board.Table, c.Current.Change) }, func(o Table) Signal { Checked{o} }, func(failure) {
 			let unknown Signal = failure
 			unknown
 		})}
 	case Idle as i:
-		option.Some{machines.Work{Start: func(send entry func(e Signal)) needs time.Scheduler {
+		option.Some{machines.Work{func(send entry func(e Signal)) needs time.Scheduler {
 			for l in i.Lanes {
 				let _ = actor.ChildIn(send, l.Courier, machines.Start(Couriers, l.Route), 4, told)
 			}
@@ -110,7 +110,7 @@ func work(s Router) option.Option[machines.Work[Signal, Registry | time.Schedule
 	}
 }
 
-func told(d Delivered) Signal { Told{Delivered: d} }
+func told(d Delivered) Signal { Told{d} }
 
 // BoardOf is the book of s.
 func BoardOf(s Router) Board {
@@ -175,22 +175,22 @@ func move(s Router, m int) Signal {
 	let id = pick(m/6, 4) + 1
 	let k = pick(m, 6)
 	if k == 0 {
-		Submit{Request: Request{ID: id, Change: Add{Topic: Topics[pick(m/24, Topics.Len())], Dest: Dests[pick(m/96, Dests.Len())]}}}
+		Submit{Request{ID: id, Change: Add{Topic: Topics[pick(m/24, Topics.Len())], Dest: Dests[pick(m/96, Dests.Len())]}}}
 	} else if k == 1 {
-		Submit{Request: Request{ID: id, Change: Remove{Topic: Topics[pick(m/24, Topics.Len())]}}}
+		Submit{Request{ID: id, Change: Remove{Topics[pick(m/24, Topics.Len())]}}}
 	} else if k == 2 {
-		Abort{ID: id}
+		Abort{id}
 	} else if k == 3 {
-		Reply{Yes: pick(m/6, 2) == 0}
+		Reply{pick(m/6, 2) == 0}
 	} else if k == 4 {
 		match s {
 		case Applying as c:
-			Checked{Table: applied(c.Board.Table, c.Current.Change)}
+			Checked{applied(c.Board.Table, c.Current.Change)}
 		case Idle, Confirming:
-			Checked{Table: Sample}
+			Checked{Sample}
 		}
 	} else {
-		let out Signal = Unknown{Why: "out"}
+		let out Signal = Unknown{"out"}
 		out
 	}
 }
@@ -210,9 +210,9 @@ func applied(t Table, change Change) Table {
 func current(s Router) option.Option[Request] {
 	match s {
 	case Confirming as a:
-		option.Some[Request]{Value: a.Current}
+		option.Some[Request]{a.Current}
 	case Applying as c:
-		option.Some[Request]{Value: c.Current}
+		option.Some[Request]{c.Current}
 	case Idle:
 		option.None
 	}
@@ -307,7 +307,7 @@ func Busy(s Router) bool {
 func AnswerOf(s Router, id int) option.Option[Answer] {
 	for a in BoardOf(s).Answers {
 		if a.ID == id {
-			return option.Some[Answer]{Value: a.Answer}
+			return option.Some[Answer]{a.Answer}
 		}
 	}
 	option.None
@@ -361,7 +361,7 @@ func question(t Table, r Request) option.Option[Output] {
 		match DestOf(t, a.Topic) {
 		case option.Some[string] as d:
 			if d.Value != a.Dest {
-				option.Some[Output]{Value: Question{ID: r.ID, Text: "\(a.Topic) goes to \(d.Value): send it to \(a.Dest)?"}}
+				option.Some[Output]{Question{ID: r.ID, Text: "\(a.Topic) goes to \(d.Value): send it to \(a.Dest)?"}}
 			} else {
 				option.None
 			}
@@ -470,7 +470,7 @@ func Step(s Router, sig Signal) machines.Decision[Router, Output] {
 	case Checked as ok:
 		match s {
 		case Applying as c:
-			Settle(answered(Board{..c.Board, Table: ok.Table}, c.Current.ID, Applied{Table: ok.Table}))
+			Settle(answered(Board{..c.Board, Table: ok.Table}, c.Current.ID, Applied{ok.Table}))
 		case Idle:
 			machines.Ignore
 		case Confirming:
@@ -479,7 +479,7 @@ func Step(s Router, sig Signal) machines.Decision[Router, Output] {
 	case Unknown as u:
 		match s {
 		case Applying as c:
-			Settle(answered(c.Board, c.Current.ID, Refused{Why: u.Why}))
+			Settle(answered(c.Board, c.Current.ID, Refused{u.Why}))
 		case Idle:
 			machines.Ignore
 		case Confirming:
@@ -516,17 +516,17 @@ func LiveWork(beforeCheck own func() defects) func(s Router) option.Option[func(
 	func(s Router) option.Option[func(send entry func(e Signal)) needs Registry | time.Scheduler defects] {
 		match s {
 		case Applying as c:
-			option.Some{Value: func(send entry func(e Signal)) needs Registry | time.Scheduler defects {
+			option.Some{func(send entry func(e Signal)) needs Registry | time.Scheduler defects {
 				beforeCheck()
 				let table = Registry.Check(c.Board.Table, c.Current.Change) catch {
 				case Unknown as u:
 					send(u)
 					return
 				}
-				send(Checked{Table: table})
+				send(Checked{table})
 			}}
 		case Idle as i:
-			option.Some{Value: func(send entry func(e Signal)) needs Registry | time.Scheduler defects {
+			option.Some{func(send entry func(e Signal)) needs Registry | time.Scheduler defects {
 				for l in i.Lanes {
 					let _ = actor.ChildIn(send, l.Courier, machines.Start(Couriers, l.Route), 4, told)
 				}

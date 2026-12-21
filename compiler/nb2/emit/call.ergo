@@ -340,7 +340,7 @@ func mutHomes(p mir.Program, f mir.Func, homes []Home) []Home {
 				if x >= 0 {
 					match out[x] {
 					case Imm as imm:
-						out[x] = Stack{Off: imm.Off}
+						out[x] = Stack{imm.Off}
 					case _:
 					}
 				}
@@ -352,7 +352,7 @@ func mutHomes(p mir.Program, f mir.Func, homes []Home) []Home {
 				if i < callee.MutArgs.Len() && callee.MutArgs[i] {
 					match out[x] {
 					case Imm as k:
-						out[x] = Stack{Off: k.Off}
+						out[x] = Stack{k.Off}
 					case _:
 					}
 				}
@@ -599,7 +599,7 @@ func makeClosure[E objfmt.Emitter](c mut Ctx, e mut E, ins mir.Ins) fails NotEmi
 	}
 	let (offs, bytes) = capLayout(c.P.Types, cts)
 	let desc = capDesc(c, cts)
-	try callC(c, e, rtSym(c, "ergo_rc_alloc"), []CArg{ArgK{K: bytes}, ArgK{K: 0}, ArgK{K: 0}}, NoResult) // touched for DESC
+	try callC(c, e, rtSym(c, "ergo_rc_alloc"), []CArg{ArgK{bytes}, ArgK{0}, ArgK{0}}, NoResult) // touched for DESC
 	let t = scratch(*c, 0)
 	let p = scratch(*c, 1)
 	let thunk = c.fnSyms[c.P.Funcs.Len()+ins.A]
@@ -1004,7 +1004,7 @@ func coerceClosure[E objfmt.Emitter](c mut Ctx, e mut E, ins mir.Ins) fails NotE
 	}
 	let thunk = try coerceThunk(c, from, to)
 	let desc = capDesc(c, []int{from})
-	try callC(c, e, rtSym(c, "ergo_rc_alloc"), []CArg{ArgK{K: cloCaps + 8}, ArgK{K: 0}, ArgK{K: 0}}, InRegs{D: ins.D})
+	try callC(c, e, rtSym(c, "ergo_rc_alloc"), []CArg{ArgK{cloCaps + 8}, ArgK{0}, ArgK{0}}, InRegs{ins.D})
 	let t = scratch(*c, 0)
 	let p = scratch(*c, 1)
 	loadTo(*c, e, p, ins.D, 0, 8, false)

@@ -74,11 +74,11 @@ type CoverageReport {
 
 func resolveCompleteness(promise CoveragePromise, scope PathScope, stats PathStats, stop PathStop, incomplete bool) ScopeCompleteness {
 	if incomplete {
-		return ScopeIncomplete{Stop: stop}
+		return ScopeIncomplete{stop}
 	}
 	match promise {
 	case SelectedSubset as sel:
-		ScopeSelectedOnly{Strategy: sel.Strategy}
+		ScopeSelectedOnly{sel.Strategy}
 	case ExhaustiveScope:
 		match scope {
 		case ToDepth as d:
@@ -275,7 +275,7 @@ type cvSess {
 } implements PathSession[cvEvent, Observed[cvState, int, core.Never], cvDriveErr]
 
 func Read(s cvSess) Observed[cvState, int, core.Never] fails cvDriveErr {
-	InitialRead[cvState]{State: s.state.Get()}
+	InitialRead[cvState]{s.state.Get()}
 }
 
 func Apply(s cvSess, e cvEvent) Observed[cvState, int, core.Never] fails cvDriveErr {
@@ -299,7 +299,7 @@ func Apply(s cvSess, e cvEvent) Observed[cvState, int, core.Never] fails cvDrive
 				cvState{Tag: uint8(0), Val: cur.Val}
 			}
 		case cvEnd:
-			return StepResult[cvState, int, core.Never]{Step: StepObs[cvState, int, core.Never]{
+			return StepResult[cvState, int, core.Never]{StepObs[cvState, int, core.Never]{
 				Kind:     DisDone,
 				State:    option.None,
 				Outputs:  []int{cur.Val},
@@ -314,7 +314,7 @@ func Apply(s cvSess, e cvEvent) Observed[cvState, int, core.Never] fails cvDrive
 		case cvStepA:
 			cvState{Tag: uint8(1), Val: cur.Val}
 		case cvEnd:
-			return StepResult[cvState, int, core.Never]{Step: StepObs[cvState, int, core.Never]{
+			return StepResult[cvState, int, core.Never]{StepObs[cvState, int, core.Never]{
 				Kind:     DisDone,
 				State:    option.None,
 				Outputs:  []int{cur.Val + 1},
@@ -326,9 +326,9 @@ func Apply(s cvSess, e cvEvent) Observed[cvState, int, core.Never] fails cvDrive
 		}
 	}
 	s.state.Set(next)
-	StepResult[cvState, int, core.Never]{Step: StepObs[cvState, int, core.Never]{
+	StepResult[cvState, int, core.Never]{StepObs[cvState, int, core.Never]{
 		Kind:     DisEnter,
-		State:    option.Some[cvState]{Value: next},
+		State:    option.Some[cvState]{next},
 		Outputs:  []int{},
 		Error:    option.None,
 		Terminal: false,
@@ -354,16 +354,16 @@ func cvTwoStartModel(v int, cyclic bool) PathModel[cvState, cvEvent, cvState, in
 						let next = cvState{Tag: uint8(1), Val: s.Val}
 						Continue[cvState, StepObs[cvState, int, core.Never]]{
 							Next: next,
-							Obs:  StepObs[cvState, int, core.Never]{Kind: DisEnter, State: option.Some[cvState]{Value: next}, Outputs: []int{}, Error: option.None, Terminal: false},
+							Obs:  StepObs[cvState, int, core.Never]{Kind: DisEnter, State: option.Some[cvState]{next}, Outputs: []int{}, Error: option.None, Terminal: false},
 						}
 					case cvStepB:
 						let next = cvState{Tag: uint8(2), Val: s.Val}
 						Continue[cvState, StepObs[cvState, int, core.Never]]{
 							Next: next,
-							Obs:  StepObs[cvState, int, core.Never]{Kind: DisEnter, State: option.Some[cvState]{Value: next}, Outputs: []int{}, Error: option.None, Terminal: false},
+							Obs:  StepObs[cvState, int, core.Never]{Kind: DisEnter, State: option.Some[cvState]{next}, Outputs: []int{}, Error: option.None, Terminal: false},
 						}
 					case _:
-						Disabled[StepObs[cvState, int, core.Never]]{Obs: StepObs[cvState, int, core.Never]{Kind: DisIgnore, State: option.None, Outputs: []int{}, Error: option.None, Terminal: false}}
+						Disabled[StepObs[cvState, int, core.Never]]{StepObs[cvState, int, core.Never]{Kind: DisIgnore, State: option.None, Outputs: []int{}, Error: option.None, Terminal: false}}
 					}
 				case 1:
 					match e {
@@ -372,17 +372,17 @@ func cvTwoStartModel(v int, cyclic bool) PathModel[cvState, cvEvent, cvState, in
 							let next = cvState{Tag: uint8(0), Val: s.Val}
 							Continue[cvState, StepObs[cvState, int, core.Never]]{
 								Next: next,
-								Obs:  StepObs[cvState, int, core.Never]{Kind: DisEnter, State: option.Some[cvState]{Value: next}, Outputs: []int{}, Error: option.None, Terminal: false},
+								Obs:  StepObs[cvState, int, core.Never]{Kind: DisEnter, State: option.Some[cvState]{next}, Outputs: []int{}, Error: option.None, Terminal: false},
 							}
 						} else {
-							Disabled[StepObs[cvState, int, core.Never]]{Obs: StepObs[cvState, int, core.Never]{Kind: DisIgnore, State: option.None, Outputs: []int{}, Error: option.None, Terminal: false}}
+							Disabled[StepObs[cvState, int, core.Never]]{StepObs[cvState, int, core.Never]{Kind: DisIgnore, State: option.None, Outputs: []int{}, Error: option.None, Terminal: false}}
 						}
 					case cvEnd:
 						Terminal[StepObs[cvState, int, core.Never]]{
-							Obs: StepObs[cvState, int, core.Never]{Kind: DisDone, State: option.None, Outputs: []int{s.Val}, Error: option.None, Terminal: true},
+							StepObs[cvState, int, core.Never]{Kind: DisDone, State: option.None, Outputs: []int{s.Val}, Error: option.None, Terminal: true},
 						}
 					case _:
-						Disabled[StepObs[cvState, int, core.Never]]{Obs: StepObs[cvState, int, core.Never]{Kind: DisIgnore, State: option.None, Outputs: []int{}, Error: option.None, Terminal: false}}
+						Disabled[StepObs[cvState, int, core.Never]]{StepObs[cvState, int, core.Never]{Kind: DisIgnore, State: option.None, Outputs: []int{}, Error: option.None, Terminal: false}}
 					}
 				case _:
 					match e {
@@ -390,14 +390,14 @@ func cvTwoStartModel(v int, cyclic bool) PathModel[cvState, cvEvent, cvState, in
 						let next = cvState{Tag: uint8(1), Val: s.Val}
 						Continue[cvState, StepObs[cvState, int, core.Never]]{
 							Next: next,
-							Obs:  StepObs[cvState, int, core.Never]{Kind: DisEnter, State: option.Some[cvState]{Value: next}, Outputs: []int{}, Error: option.None, Terminal: false},
+							Obs:  StepObs[cvState, int, core.Never]{Kind: DisEnter, State: option.Some[cvState]{next}, Outputs: []int{}, Error: option.None, Terminal: false},
 						}
 					case cvEnd:
 						Terminal[StepObs[cvState, int, core.Never]]{
-							Obs: StepObs[cvState, int, core.Never]{Kind: DisDone, State: option.None, Outputs: []int{s.Val + 1}, Error: option.None, Terminal: true},
+							StepObs[cvState, int, core.Never]{Kind: DisDone, State: option.None, Outputs: []int{s.Val + 1}, Error: option.None, Terminal: true},
 						}
 					case _:
-						Disabled[StepObs[cvState, int, core.Never]]{Obs: StepObs[cvState, int, core.Never]{Kind: DisIgnore, State: option.None, Outputs: []int{}, Error: option.None, Terminal: false}}
+						Disabled[StepObs[cvState, int, core.Never]]{StepObs[cvState, int, core.Never]{Kind: DisIgnore, State: option.None, Outputs: []int{}, Error: option.None, Terminal: false}}
 					}
 				}
 			},
@@ -464,9 +464,9 @@ law CoverageStatesAgreeWithReference() {
 			return false
 		}
 
-		let fullPlan = PlanPaths(cycModel.Graph, ToDepth{Depth: 2}, big)
+		let fullPlan = PlanPaths(cycModel.Graph, ToDepth{2}, big)
 		let refHits = cvCountEdgeHits(fullPlan)
-		let fullRes = CheckPaths(cycModel, ToDepth{Depth: 2}, big, cvOpen(false))
+		let fullRes = CheckPaths(cycModel, ToDepth{2}, big, cvOpen(false))
 		let fullRep = BuildCoverageReport("full-depth-2", fullRes, declared)
 		let fullRep2 = BuildCoverageReport("full-depth-2", fullRes, declared)
 		if fullRep != fullRep2 || FormatCoverageReport(fullRep) != FormatCoverageReport(fullRep2) {
@@ -491,7 +491,7 @@ law CoverageStatesAgreeWithReference() {
 			}
 		}
 
-		let failRes = CheckPaths(cycModel, ToDepth{Depth: 2}, big, cvOpen(true))
+		let failRes = CheckPaths(cycModel, ToDepth{2}, big, cvOpen(true))
 		let failRep = BuildCoverageReport("broken-back", failRes, declared)
 		let mut sawMismatchEdge = false
 		let failEdgeID = match failRes.Verdict {
@@ -526,7 +526,7 @@ law CoverageStatesAgreeWithReference() {
 			return false
 		}
 
-		let cleanAfterFailRes = CheckPaths(cycModel, ToDepth{Depth: 1}, big, cvOpen(false))
+		let cleanAfterFailRes = CheckPaths(cycModel, ToDepth{1}, big, cvOpen(false))
 		let cleanAfterFailRep = BuildCoverageReport("clean-second", cleanAfterFailRes, declared)
 		if cleanAfterFailRep.CheckedSteps != cleanAfterFailRep.MatchedSteps || cleanAfterFailRep.FrontierStates <= 0 {
 			return false
@@ -542,7 +542,7 @@ law CoverageStatesAgreeWithReference() {
 			return false
 		}
 
-		let capRes = CheckPaths(cycModel, ToDepth{Depth: 2}, PathBounds{MaxStates: 64, MaxEdges: 256, MaxPaths: 1, MaxSteps: 2048, MaxWork: 200000, MaxBytes: 1048576}, cvOpen(false))
+		let capRes = CheckPaths(cycModel, ToDepth{2}, PathBounds{MaxStates: 64, MaxEdges: 256, MaxPaths: 1, MaxSteps: 2048, MaxWork: 200000, MaxBytes: 1048576}, cvOpen(false))
 		let capRep = BuildCoverageReport("capped", capRes, declared)
 		match capRep.Completeness {
 		case ScopeIncomplete:

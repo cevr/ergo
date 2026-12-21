@@ -75,18 +75,18 @@ func Resize(s MemoryScreen, width int, height int) {
 // Next waits for the next input.
 func Next(s MemoryScreen) driver.Input fails driver.ScreenLost {
 	if s.state.Get().Lost {
-		return driver.ScreenLost{Reason: "closed"}
+		return driver.ScreenLost{"closed"}
 	}
 	s.inputs.Pop() catch {
 	case queue.Closed:
-		return driver.ScreenLost{Reason: "closed"}
+		return driver.ScreenLost{"closed"}
 	}
 }
 
 // Poll is the next input if one is waiting.
 func Poll(s MemoryScreen) option.Option[driver.Input] fails driver.ScreenLost {
 	if s.state.Get().Lost {
-		return driver.ScreenLost{Reason: "closed"}
+		return driver.ScreenLost{"closed"}
 	}
 	s.inputs.Poll()
 }
@@ -127,7 +127,7 @@ func Frames(s MemoryScreen, on bool) {
 // Present paints sc into the screen's frame over the pixels damage names.
 func Present(s MemoryScreen, sc scene.Scene, a scene.Assets, damage scene.Damage) fails driver.ScreenLost {
 	if s.state.Get().Lost {
-		return driver.ScreenLost{Reason: "closed"}
+		return driver.ScreenLost{"closed"}
 	}
 	s.state.Update(func(st ScreenState) ScreenState {
 		let mut next = st

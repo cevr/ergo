@@ -70,9 +70,9 @@ func Ores(ns []int) []Signal {
 		case 2:
 			Select{At: at, Slot: "A1"}
 		case 3:
-			Tick{At: at}
+			Tick{at}
 		case 4:
-			Cancel{At: at}
+			Cancel{at}
 		case _:
 			Ore{At: at, Worth: 10}
 		})
@@ -148,7 +148,7 @@ func forged(slots []Slot, credit int, name string, refused bool) bool {
 // full and the machine is idle; a tick before then changes nothing.
 law TimeoutReturns(slots []Slot, credit int, until duration, at duration) {
 	let s State = Heating{Slots: slots, Credit: credit, Until: until}
-	let es = Decide(s, Tick{At: at}) catch {
+	let es = Decide(s, Tick{at}) catch {
 	case Refusal:
 		return false
 	}
@@ -165,7 +165,7 @@ type State = Idle{Slots []Slot} | Heating{Slots []Slot, Credit int, Until durati
 
 // ColdTakesNoOre: a machine that is cold refuses every ore and key.
 law ColdTakesNoOre(slots []Slot, sig Signal) {
-	let s = Cold{Slots: slots}
+	let s = Cold{slots}
 	let es = Decide(s, sig) catch {
 	case Unlit:
 		return true
@@ -210,7 +210,7 @@ type BadOre { Worth int }
 type Refusal = NotEnough | NoStock | NoSuchSlot | Busy | Unlit | BadOre
 
 // Start is a machine switched on with slots.
-func Start(slots []Slot) State { Idle{Slots: slots} }
+func Start(slots []Slot) State { Idle{slots} }
 
 // SlotsOf is the slots that s holds.
 func SlotsOf(s State) []Slot {
@@ -244,9 +244,9 @@ func CreditOf(s State) int {
 func Deadline(s State) option.Option[duration] {
 	match s {
 	case Heating as c:
-		option.Some[duration]{Value: c.Until}
+		option.Some[duration]{c.Until}
 	case Forging as v:
-		option.Some[duration]{Value: v.Until}
+		option.Some[duration]{v.Until}
 	case Idle:
 		option.None
 	case Cold:
@@ -275,7 +275,7 @@ func find(slots []Slot, name string) Slot fails NoSuchSlot {
 			return s
 		}
 	}
-	NoSuchSlot{Slot: name}
+	NoSuchSlot{name}
 }
 
 // take is slots with one fewer in the slot named name, in a new slice.
@@ -292,7 +292,7 @@ func take(slots []Slot, name string) []Slot {
 func craft(slots []Slot, name string, credit int) []Event fails NoSuchSlot | NoStock | NotEnough {
 	let s = try find(slots, name)
 	if s.Count <= 0 {
-		return NoStock{Slot: name}
+		return NoStock{name}
 	}
 	if credit < s.Cost {
 		return NotEnough{Slot: name, Cost: s.Cost, Credit: credit}
@@ -350,7 +350,7 @@ func machineRefusal(s State, sig Signal) string {
 func Decide(s State, sig Signal) []Event fails Refusal {
 	match (s, sig) {
 	case (Cold, Kindle as r):
-		[]Event{CameBack{At: r.At}}
+		[]Event{CameBack{r.At}}
 	case (Cold, Tick):
 		[]Event{}
 	case (Cold, Douse):
@@ -364,10 +364,10 @@ func Decide(s State, sig Signal) []Event fails Refusal {
 	case (Forging, Cancel):
 		Busy
 	case (Forging as v, Tick as t):
-		if t.At >= v.Until { []Event{Dropped{Slot: v.Slot}} } else { []Event{} }
+		if t.At >= v.Until { []Event{Dropped{v.Slot}} } else { []Event{} }
 	case (_, Ore as c):
 		if !IsGrade(c.Worth) {
-			return BadOre{Worth: c.Worth}
+			return BadOre{c.Worth}
 		}
 		[]Event{Accepted{At: c.At, Worth: c.Worth, Credit: CreditOf(s) + c.Worth}}
 	case (_, Select as k):
@@ -402,13 +402,13 @@ func Evolve(s State, at duration, e Event) State {
 	case Forged as d:
 		Forging{Slots: take(slots, d.Slot), Slot: d.Slot, Until: at + Drop}
 	case Returned:
-		Idle{Slots: slots}
+		Idle{slots}
 	case Dropped:
-		Idle{Slots: slots}
+		Idle{slots}
 	case WentCold:
-		Cold{Slots: slots}
+		Cold{slots}
 	case CameBack:
-		Idle{Slots: slots}
+		Idle{slots}
 	}
 }
 

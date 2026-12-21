@@ -83,7 +83,7 @@ func letterOf(n int) string {
 // focusedOn is the Alarm board focused on its field at pick(i).
 func focusedOn(i int) Pad {
 	let start = Start()
-	After(start, Focus{ID: Alarm()[pick(i, Alarm().Len())].ID})
+	After(start, Focus{Alarm()[pick(i, Alarm().Len())].ID})
 }
 
 // pressed is p after the keys, one every 400 ms.
@@ -124,7 +124,7 @@ type Keypad machine[Pad, Signal] {
 	// every field its text back.
 	law TypeThenBackspace(focus int, keys []Key, n int) {
 		let p = pressed(focusedOn(focus), keys)
-		let c = Char{Cap: capOf(n)}
+		let c = Char{capOf(n)}
 		if !CanPress(BoardOf(p), c) {
 			return true
 		}
@@ -135,7 +135,7 @@ type Keypad machine[Pad, Signal] {
 	// ShiftAppliesOnce: after one Shift, the next letter is upper case and
 	// the one after it is not.
 	law ShiftAppliesOnce(a int, b int) {
-		let p = pressed(Start(), []Key{Shift, Char{Cap: letterOf(a)}, Char{Cap: letterOf(b)}})
+		let p = pressed(Start(), []Key{Shift, Char{letterOf(a)}, Char{letterOf(b)}})
 		TextOf(p, "label") == strings.ToUpper(letterOf(a))+letterOf(b)
 	},
 
@@ -147,7 +147,7 @@ type Keypad machine[Pad, Signal] {
 		let mut p = locked
 		let mut want = ""
 		for n in ns {
-			p = After(p, Pressed{Key: Char{Cap: letterOf(n)}, At: time.Times(1ms, 400)})
+			p = After(p, Pressed{Key: Char{letterOf(n)}, At: time.Times(1ms, 400)})
 			want = want + strings.ToUpper(letterOf(n))
 		}
 		let unlocked = After(p, Pressed{Key: Shift, At: time.Times(1ms, 500)})
@@ -160,7 +160,7 @@ type Keypad machine[Pad, Signal] {
 	law LayoutHolds(focus int, caps []int) {
 		let mut keys = []Key{}
 		for n in caps {
-			keys = keys.Append(Char{Cap: capOf(n)})
+			keys = keys.Append(Char{capOf(n)})
 		}
 		for f in BoardOf(pressed(focusedOn(focus), keys)).Fields {
 			for c in f.Chars {
@@ -179,7 +179,7 @@ type Keypad machine[Pad, Signal] {
 		if victim == BoardOf(p).Focus {
 			return true
 		}
-		BoardOf(After(p, Remove{ID: victim})).Focus == BoardOf(p).Focus
+		BoardOf(After(p, Remove{victim})).Focus == BoardOf(p).Focus
 	},
 
 	// GreyedKeysAreIgnored: CanPress, which greys the keys on the screen, is

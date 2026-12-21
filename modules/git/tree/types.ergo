@@ -92,16 +92,16 @@ func OptionalModeOctal(m option.Option[Mode]) string {
 // bits that name no tree mode.
 func ModeOfIndex(m uint32) option.Option[Mode] {
 	if m == index.ModeRegular {
-		return option.Some[Mode]{Value: ModeRegular}
+		return option.Some[Mode]{ModeRegular}
 	}
 	if m == index.ModeExecutable {
-		return option.Some[Mode]{Value: ModeExecutable}
+		return option.Some[Mode]{ModeExecutable}
 	}
 	if m == index.ModeSymlink {
-		return option.Some[Mode]{Value: ModeSymlink}
+		return option.Some[Mode]{ModeSymlink}
 	}
 	if m == index.ModeGitlink {
-		return option.Some[Mode]{Value: ModeGitlink}
+		return option.Some[Mode]{ModeGitlink}
 	}
 	option.None
 }

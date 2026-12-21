@@ -106,11 +106,11 @@ func openAIToolChoiceJSON(choice llm.Choice) json.Value {
 // BuildOpenAIChatRequest encodes r into an OpenAI Chat Completions payload for OpenCode Console or OpenCode Go.
 func BuildOpenAIChatRequest(policy EndpointPolicy, model adapter.ModelID, r llm.Request, wireMode WireMode) string fails llm.UnsupportedSchema | llm.InvalidRequest {
 	if !isOpenCodeDriver(policy.Driver) {
-		return llm.InvalidRequest{Reason: "openai chat wire builder requires OpenCodeConsoleDirect or OpenCodeGoDirect"}
+		return llm.InvalidRequest{"openai chat wire builder requires OpenCodeConsoleDirect or OpenCodeGoDirect"}
 	}
 	let modelText = strings.TrimSpace(string(model))
 	if modelText == "" {
-		return llm.InvalidRequest{Reason: "model id cannot be empty"}
+		return llm.InvalidRequest{"model id cannot be empty"}
 	}
 	let streaming = match wireMode {
 	case WireStream:
@@ -201,7 +201,7 @@ func parseOpenCodeTokens(usageVal json.Value) option.Option[llm.Usage] {
 			0
 		}
 	}
-	option.Some[llm.Usage]{Value: llm.Usage{Input: n("input"), Output: n("output"), CacheRead: n("cache_read"), CacheWrite: n("cache_write_5m") + n("cache_write_1h")}}
+	option.Some[llm.Usage]{llm.Usage{Input: n("input"), Output: n("output"), CacheRead: n("cache_read"), CacheWrite: n("cache_write_5m") + n("cache_write_1h")}}
 }
 
 // parseOpenAIChatUsage reads a Chat Completions usage; an OpenCode gateway's billed tokens (usage.opencode.tokens: input without cache reads and writes, output with reasoning) win over the prompt and completion counts.
@@ -248,7 +248,7 @@ func mapOpenAIChatErrorFailure(payload json.Value) llm.Failure {
 	}
 	let combined = codeText + " " + details.Message
 	if containsAnyKeyword(combined, []string{"rate_limit", "too_many_requests"}) {
-		return llm.RateLimited{After: option.None}
+		return llm.RateLimited{option.None}
 	}
 	if containsAnyKeyword(combined, []string{"overloaded", "server_error", "engine_overloaded"}) {
 		return llm.Overloaded
@@ -257,12 +257,12 @@ func mapOpenAIChatErrorFailure(payload json.Value) llm.Failure {
 		return llm.Unauthorized
 	}
 	if containsAnyKeyword(combined, []string{"schema", "response_format"}) {
-		return llm.UnsupportedSchema{Reason: details.Message}
+		return llm.UnsupportedSchema{details.Message}
 	}
 	if containsAnyKeyword(combined, []string{"invalid_request"}) {
-		return llm.InvalidRequest{Reason: details.Message}
+		return llm.InvalidRequest{details.Message}
 	}
-	llm.Refused{Reason: details.Message}
+	llm.Refused{details.Message}
 }
 
 func failWithOpenAILLMFailure(f llm.Failure) llm.Turn fails llm.RateLimited | llm.Overloaded | llm.Unauthorized | llm.Refused | llm.Truncated | llm.Transport | llm.InvalidRequest | llm.InvalidResponse | llm.UnsupportedSchema {
@@ -330,14 +330,14 @@ func DecodeOpenAIChatResponseJSON(body string) llm.Turn fails llm.RateLimited | 
 	}
 	let choices = JSONArrayField(root, "choices")
 	if choices.Len() == 0 {
-		return llm.InvalidResponse{Reason: "openai chat response missing choices"}
+		return llm.InvalidResponse{"openai chat response missing choices"}
 	}
 	let first = choices[0]
 	let msgVal = match JSONField(first, "message") {
 	case option.Some[json.Value] as mv:
 		mv.Value
 	case option.None:
-		return llm.InvalidResponse{Reason: "openai chat choice missing message"}
+		return llm.InvalidResponse{"openai chat choice missing message"}
 	}
 	let textOut = match JSONStringField(msgVal, "content") {
 	case option.Some[string] as s:
@@ -404,7 +404,7 @@ func emitOpenAIDelta[E](st OpenAIChatStreamParser, d llm.Delta, put func(d llm.D
 func findOpenAICallSlot(calls []openAITrackedCall, wireIndex int) option.Option[int] {
 	for i, c in calls {
 		if c.WireIndex == wireIndex {
-			return option.Some[int]{Value: i}
+			return option.Some[int]{i}
 		}
 	}
 	option.None
@@ -415,7 +415,7 @@ func closeAllOpenAICalls[E](st OpenAIChatStreamParser, put func(d llm.Delta) fai
 	let mut nextTracked = st.TrackedCalls
 	for i, c in st.TrackedCalls {
 		if !c.Closed {
-			cur = try emitOpenAIDelta(cur, llm.CallEnd{Index: c.CallIndex}, put)
+			cur = try emitOpenAIDelta(cur, llm.CallEnd{c.CallIndex}, put)
 			nextTracked[i] = openAITrackedCall{
 				WireIndex: c.WireIndex,
 				CallIndex: c.CallIndex,
@@ -487,13 +487,13 @@ func onOpenAIChoiceDelta[E](st OpenAIChatStreamParser, choice json.Value, put fu
 		match JSONStringField(dVal.Value, "reasoning_content") {
 		case option.Some[string] as rc:
 			if rc.Value != "" {
-				cur = try emitOpenAIDelta(cur, llm.Reasoning{Text: rc.Value}, put)
+				cur = try emitOpenAIDelta(cur, llm.Reasoning{rc.Value}, put)
 			}
 		case option.None:
 			match JSONStringField(dVal.Value, "reasoning") {
 			case option.Some[string] as rs:
 				if rs.Value != "" {
-					cur = try emitOpenAIDelta(cur, llm.Reasoning{Text: rs.Value}, put)
+					cur = try emitOpenAIDelta(cur, llm.Reasoning{rs.Value}, put)
 				}
 			case option.None:
 			}
@@ -501,7 +501,7 @@ func onOpenAIChoiceDelta[E](st OpenAIChatStreamParser, choice json.Value, put fu
 		match JSONStringField(dVal.Value, "content") {
 		case option.Some[string] as txt:
 			if txt.Value != "" {
-				cur = try emitOpenAIDelta(cur, llm.Text{Text: txt.Value}, put)
+				cur = try emitOpenAIDelta(cur, llm.Text{txt.Value}, put)
 			}
 		case option.None:
 		}
@@ -533,7 +533,7 @@ func FeedOpenAIChatSSEEvent[E](st OpenAIChatStreamParser, ev http.ServerEvent, p
 	let payload = try DecodeJSONObject(trimmed)
 	match JSONField(payload, "error") {
 	case option.Some[json.Value]:
-		return OpenAIChatStreamParser{..st, Failure: option.Some[llm.Failure]{Value: mapOpenAIChatErrorFailure(payload)}}
+		return OpenAIChatStreamParser{..st, Failure: option.Some[llm.Failure]{mapOpenAIChatErrorFailure(payload)}}
 	case option.None:
 	}
 	let mut cur = match JSONField(payload, "usage") {
@@ -558,7 +558,7 @@ func FinishOpenAIChatStream(st OpenAIChatStreamParser) llm.Turn fails llm.RateLi
 	case option.None:
 	}
 	if !st.SawDone || !st.FinishReasonSeen || draft.Open.Len() > 0 {
-		return llm.Truncated{Text: draft.Text}
+		return llm.Truncated{draft.Text}
 	}
 	let stop = NormalizeFinishReason(st.StopHint, draft.Calls.Len() > 0)
 	try ValidateCompletedTurn(llm.Turn{
@@ -727,8 +727,8 @@ law OpenCodeConsoleAndGoStayEndpointIsolated() {
 		consolePol.Path == "/inference/openai/v1/chat/completions" &&
 		goPol.Path == "/inference/go/openai/v1/chat/completions" &&
 		consolePol.Path != goPol.Path &&
-		HeaderFolded(ch, "User-Agent") == option.Some[string]{Value: AtlasUserAgent()} &&
-		HeaderFolded(gh, "User-Agent") == option.Some[string]{Value: AtlasUserAgent()}
+		HeaderFolded(ch, "User-Agent") == option.Some[string]{AtlasUserAgent()} &&
+		HeaderFolded(gh, "User-Agent") == option.Some[string]{AtlasUserAgent()}
 }
 
 test OpenCodeConsoleAndGoToolCallsAndErrors {
@@ -753,7 +753,7 @@ test OpenCodeConsoleAndGoToolCallsAndErrors {
 	})
 	let req = llm.Request{
 		System:    "be helpful",
-		Messages:  []llm.Message{llm.User{Text: "list files"}},
+		Messages:  []llm.Message{llm.User{"list files"}},
 		Tools:     []llm.ToolSpec{},
 		Choice:    llm.Auto,
 		Format:    llm.Prose,
@@ -763,8 +763,8 @@ test OpenCodeConsoleAndGoToolCallsAndErrors {
 	let goBody = try BuildOpenAIChatRequest(goPol, adapter.ModelID("opencode/go-fast"), req, WireStream)
 	let cObj = try DecodeJSONObject(consoleBody)
 	let gObj = try DecodeJSONObject(goBody)
-	assert JSONBoolField(cObj, "stream") == option.Some[bool]{Value: false}
-	assert JSONBoolField(gObj, "stream") == option.Some[bool]{Value: true}
+	assert JSONBoolField(cObj, "stream") == option.Some[bool]{false}
+	assert JSONBoolField(gObj, "stream") == option.Some[bool]{true}
 
 	let decoded = try DecodeOpenAIChatResponseJSON(`{"id":"chatcmpl_1","choices":[{"index":0,"message":{"role":"assistant","content":"","tool_calls":[{"id":"call_go_1","type":"function","function":{"name":"read","arguments":"{\"path\":\"go.mod\"}"}}]},"finish_reason":"tool_calls"}],"usage":{"prompt_tokens":14,"completion_tokens":6,"prompt_tokens_details":{"cached_tokens":3}}}`)
 	assert decoded.Calls.Len() == 1

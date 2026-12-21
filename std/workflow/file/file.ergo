@@ -68,9 +68,9 @@ func Crashing(files fs.Files, writes fs.Writes, path string, cut int) Store fail
 	case fs.NotFound:
 		""
 	case fs.Denied:
-		return workflow.Failed{Reason: "\(path): permission denied"}
+		return workflow.Failed{"\(path): permission denied"}
 	case fs.Failed as f:
-		return workflow.Failed{Reason: "\(path): \(f.Reason)"}
+		return workflow.Failed{"\(path): \(f.Reason)"}
 	}
 	let mut s = workflow.Empty()
 	let mut n = 0
@@ -88,11 +88,11 @@ func Crashing(files fs.Files, writes fs.Writes, path string, cut int) Store fail
 	if whole < text.Len() {
 		writes.WriteFile(path, strings.Slice(text, 0, whole)) catch {
 		case fs.NotFound:
-			return workflow.Failed{Reason: "\(path): no such directory"}
+			return workflow.Failed{"\(path): no such directory"}
 		case fs.Denied:
-			return workflow.Failed{Reason: "\(path): permission denied"}
+			return workflow.Failed{"\(path): permission denied"}
 		case fs.Failed as f:
-			return workflow.Failed{Reason: "\(path): \(f.Reason)"}
+			return workflow.Failed{"\(path): \(f.Reason)"}
 		}
 	}
 	Store{path: path, files: files, writes: writes, state: sync.NewRef(s), broken: sync.NewRef(false), cut: sync.NewRef(cut), lock: sync.NewSemaphore(1), replayed: n}
@@ -113,7 +113,7 @@ func applyOp(s Store, op workflow.Op) workflow.Outcome fails workflow.Failed {
 
 func stepWith[R](s Store, op workflow.Op, fn func(st workflow.State) (R, workflow.State, bool)) R fails workflow.Failed {
 	if s.broken.Get() {
-		return workflow.Failed{Reason: "\(s.path): a write failed; open the store again"}
+		return workflow.Failed{"\(s.path): a write failed; open the store again"}
 	}
 	let (o, changed) = sync.Modify(s.state, func(st workflow.State) ((R, bool), workflow.State) {
 		let (o, next, changed) = fn(st)
@@ -136,18 +136,18 @@ func write(s Store, line string) fails workflow.Failed {
 		s.writes.AppendFile(s.path, part) catch {
 		case fs.NotFound:
 			s.broken.Set(true)
-			return workflow.Failed{Reason: "\(s.path): no such directory"}
+			return workflow.Failed{"\(s.path): no such directory"}
 		case fs.Denied:
 			s.broken.Set(true)
-			return workflow.Failed{Reason: "\(s.path): permission denied"}
+			return workflow.Failed{"\(s.path): permission denied"}
 		case fs.Failed as f:
 			s.broken.Set(true)
-			return workflow.Failed{Reason: "\(s.path): \(f.Reason)"}
+			return workflow.Failed{"\(s.path): \(f.Reason)"}
 		}
 	}
 	if part.Len() < line.Len() {
 		s.broken.Set(true)
-		return workflow.Failed{Reason: "\(s.path): crashed after \(part.Len()) bytes of a write"}
+		return workflow.Failed{"\(s.path): crashed after \(part.Len()) bytes of a write"}
 	}
 }
 
@@ -168,7 +168,7 @@ func Admit(s Store, run workflow.RunID, key string, signal string, value string,
 
 func Load(s Store, run workflow.RunID, from workflow.Cursor) workflow.Loaded fails workflow.Failed {
 	if s.broken.Get() {
-		return workflow.Failed{Reason: "\(s.path): a write failed; open the store again"}
+		return workflow.Failed{"\(s.path): a write failed; open the store again"}
 	}
 	sync.Modify(s.state, func(st workflow.State) (workflow.Loaded, workflow.State) { (workflow.LoadOf(st, run, from), st) })
 }
@@ -191,22 +191,22 @@ func Commit(s Store, c workflow.Claimed, expected workflow.Cursor, events []work
 	case workflow.CommitConflict as b:
 		workflow.Conflict{Expected: b.Expected, Actual: b.Actual}
 	case workflow.CommitFenced as u:
-		workflow.Fenced{Run: u.Run}
+		workflow.Fenced{u.Run}
 	}
 }
 
 // Settle ends c.
 func Settle(s Store, c own workflow.Claimed) fails workflow.Fenced | workflow.Failed {
-	match try applyOp(s, workflow.Settling{Grant: workflow.GrantOf(c)}) {
+	match try applyOp(s, workflow.Settling{workflow.GrantOf(c)}) {
 	case workflow.Unfenced as u:
-		return workflow.Fenced{Run: u.Run}
+		return workflow.Fenced{u.Run}
 	case _:
 	}
 }
 
 // GiveBack gives back the lease of g.
 func GiveBack(s Store, g workflow.Grant) fails workflow.Failed {
-	let _ = try applyOp(s, workflow.GivingBack{Grant: g})
+	let _ = try applyOp(s, workflow.GivingBack{g})
 }
 
 // Close does nothing: each write is in the file once it returns.
@@ -262,7 +262,7 @@ func operation(s workflow.Store, i int, events []workflow.Event, now time.Time) 
 		let _ = try s.Create(runOf(0), workflow.Started{Payload: "p", Version: "1", At: now}, now)
 	case 1:
 		let _ = try workflow.Work(s, now, 1s, func(c own workflow.Claimed) fails workflow.Failed | workflow.Conflict | workflow.Fenced {
-			let _ = try s.Commit(c, 1, events, option.Some[time.Time]{Value: now.Add(1s)})
+			let _ = try s.Commit(c, 1, events, option.Some[time.Time]{now.Add(1s)})
 			try s.Settle(c)
 		})
 	case _:
@@ -375,11 +375,11 @@ func eventsOf(picks []int, now time.Time) []workflow.Event {
 		case 5:
 			workflow.TimerSet{Name: t, Due: now.Add(2s)}
 		case 6:
-			workflow.TimerDue{Name: t}
+			workflow.TimerDue{t}
 		case 7:
 			workflow.SignalIn{Signal: "go", Value: t}
 		case 8:
-			workflow.WaitTimedOut{Signal: t}
+			workflow.WaitTimedOut{t}
 		case 9:
 			workflow.UndoAsked{Op: t, N: i}
 		case 10:
@@ -389,7 +389,7 @@ func eventsOf(picks []int, now time.Time) []workflow.Event {
 		case 12:
 			workflow.CancelAsked
 		case _:
-			workflow.Ended{Outcome: t}
+			workflow.Ended{t}
 		}
 		out = out.Append(e)
 	}
@@ -421,7 +421,7 @@ func worked(s workflow.Store, now time.Time, lease duration, events []workflow.E
 			0
 		}
 		let mut k = 0
-		let at = try s.Commit(c, expected, events, option.Some[time.Time]{Value: now.Add(5ms)}) catch {
+		let at = try s.Commit(c, expected, events, option.Some[time.Time]{now.Add(5ms)}) catch {
 		case workflow.Conflict as x:
 			k = -1 - int(x.Actual)
 			0
@@ -470,7 +470,7 @@ func lineOf(op workflow.Op) string {
 		"claim\t" + timeText(c.Now) + "\t\(int64(c.Lease))\n"
 	case workflow.Committing as c:
 		let next = match c.Next {
-		case option.Some{Value: t}:
+		case option.Some{t}:
 			timeText(t)
 		case option.None:
 			"-"
@@ -624,12 +624,12 @@ func event(r mut fields) workflow.Event fails workflow.Failed {
 		let name = try text(r)
 		workflow.TimerSet{Name: name, Due: try instant(r)}
 	case "due":
-		workflow.TimerDue{Name: try text(r)}
+		workflow.TimerDue{try text(r)}
 	case "signal":
 		let s = try text(r)
 		workflow.SignalIn{Signal: s, Value: try text(r)}
 	case "timedout":
-		workflow.WaitTimedOut{Signal: try text(r)}
+		workflow.WaitTimedOut{try text(r)}
 	case "undo":
 		let o = try text(r)
 		workflow.UndoAsked{Op: o, N: try count(r)}
@@ -643,7 +643,7 @@ func event(r mut fields) workflow.Event fails workflow.Failed {
 	case "cancel":
 		workflow.CancelAsked
 	case "ended":
-		workflow.Ended{Outcome: try text(r)}
+		workflow.Ended{try text(r)}
 	case _:
 		r.bad
 	}
@@ -651,7 +651,7 @@ func event(r mut fields) workflow.Event fails workflow.Failed {
 
 // opOf is the operation of line, the n-th of the log at path.
 func opOf(path string, n int, line string) workflow.Op fails workflow.Failed {
-	let bad = workflow.Failed{Reason: "\(path):\(n): not an operation"}
+	let bad = workflow.Failed{"\(path):\(n): not an operation"}
 	let mut r = fields{f: strings.Split(line, "\t"), at: 0, bad: bad}
 	let op workflow.Op = match try kind(&r) {
 	case "create":
@@ -674,7 +674,7 @@ func opOf(path string, n int, line string) workflow.Op fails workflow.Failed {
 			r.at = r.at + 1
 			option.None
 		} else {
-			option.Some[time.Time]{Value: try instant(&r)}
+			option.Some[time.Time]{try instant(&r)}
 		}
 		let k = try count(&r)
 		let mut events = []workflow.Event{}
@@ -683,9 +683,9 @@ func opOf(path string, n int, line string) workflow.Op fails workflow.Failed {
 		}
 		workflow.Committing{Grant: g, Expected: expected, Events: events, Next: next}
 	case "settle":
-		workflow.Settling{Grant: try grant(&r)}
+		workflow.Settling{try grant(&r)}
 	case "back":
-		workflow.GivingBack{Grant: try grant(&r)}
+		workflow.GivingBack{try grant(&r)}
 	case _:
 		return bad
 	}

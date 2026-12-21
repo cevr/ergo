@@ -66,7 +66,7 @@ func Empty() Table {
 func Open(b Table, id string, floor int64) Table fails VolumeExists | BadFloor {
 	match b.floors.Get(id) {
 	case option.Some[int64]:
-		return VolumeExists{ID: id}
+		return VolumeExists{id}
 	case option.None:
 	}
 	if floor > 0 {
@@ -85,7 +85,7 @@ func SizeOf(b Table, id string) int64 fails UnknownVolume {
 	case option.Some[int64] as v:
 		v.Value
 	case option.None:
-		UnknownVolume{ID: id}
+		UnknownVolume{id}
 	}
 }
 
@@ -95,7 +95,7 @@ func floor(b Table, id string) int64 fails UnknownVolume {
 	case option.Some[int64] as v:
 		v.Value
 	case option.None:
-		UnknownVolume{ID: id}
+		UnknownVolume{id}
 	}
 }
 
@@ -118,10 +118,10 @@ func Apply(b Table, t Move) (Table, Record) fails KeyReused | BadSize | SameVolu
 	case option.None:
 	}
 	if t.Size <= 0 {
-		return BadSize{Size: t.Size}
+		return BadSize{t.Size}
 	}
 	if t.From == t.To {
-		return SameVolume{ID: t.From}
+		return SameVolume{t.From}
 	}
 	let from = try SizeOf(b, t.From)
 	let to = try SizeOf(b, t.To)

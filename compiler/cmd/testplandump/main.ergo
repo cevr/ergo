@@ -47,7 +47,7 @@ func jField(v json.Value, key string) option.Option[json.Value] {
 		let mut out option.Option[json.Value] = option.None
 		for m in obj.Members {
 			if m.Key == key {
-				out = option.Some[json.Value]{Value: m.Value}
+				out = option.Some[json.Value]{m.Value}
 			}
 		}
 		out
@@ -58,7 +58,7 @@ func jField(v json.Value, key string) option.Option[json.Value] {
 
 func jStr(v json.Value, key string) string {
 	match jField(v, key) {
-	case option.Some{Value: fv}:
+	case option.Some{fv}:
 		match fv {
 		case json.Str as s:
 			s.Value
@@ -72,7 +72,7 @@ func jStr(v json.Value, key string) string {
 
 func jBool(v json.Value, key string) bool {
 	match jField(v, key) {
-	case option.Some{Value: fv}:
+	case option.Some{fv}:
 		match fv {
 		case json.Boolean as b:
 			b.Value
@@ -86,7 +86,7 @@ func jBool(v json.Value, key string) bool {
 
 func jInt(v json.Value, key string) int {
 	match jField(v, key) {
-	case option.Some{Value: fv}:
+	case option.Some{fv}:
 		match fv {
 		case json.Num as n:
 			strconv.Atoi(n.Wire()) catch {
@@ -103,7 +103,7 @@ func jInt(v json.Value, key string) int {
 
 func jUint64(v json.Value, key string) uint64 {
 	match jField(v, key) {
-	case option.Some{Value: fv}:
+	case option.Some{fv}:
 		match fv {
 		case json.Num as n:
 			let v64 = strconv.ParseInt(n.Wire(), 10, 64) catch {
@@ -121,7 +121,7 @@ func jUint64(v json.Value, key string) uint64 {
 
 func jInt64(v json.Value, key string) int64 {
 	match jField(v, key) {
-	case option.Some{Value: fv}:
+	case option.Some{fv}:
 		match fv {
 		case json.Num as n:
 			strconv.ParseInt(n.Wire(), 10, 64) catch {
@@ -138,7 +138,7 @@ func jInt64(v json.Value, key string) int64 {
 
 func jArray(v json.Value, key string) []json.Value {
 	match jField(v, key) {
-	case option.Some{Value: fv}:
+	case option.Some{fv}:
 		match fv {
 		case json.Array as a:
 			a.Items
@@ -376,13 +376,13 @@ func runCasesJudge(argv []string) string fails os.Exit needs fs.Files {
 	}
 	let root = try decodeJSON(try readFileText(argv[1]))
 	let cVal = match jField(root, "case") {
-	case option.Some{Value: v}:
+	case option.Some{v}:
 		v
 	case option.None:
 		return os.Exit{Code: 2, Message: "missing case object"}
 	}
 	let oVal = match jField(root, "outcome") {
-	case option.Some{Value: v}:
+	case option.Some{v}:
 		v
 	case option.None:
 		return os.Exit{Code: 2, Message: "missing outcome object"}
@@ -875,7 +875,7 @@ func runLawfixSpec(argv []string) string fails os.Exit needs fs.Files {
 	for k in ufKeys {
 		t.Key(k)
 		match unexpFiles.Get(k) {
-		case option.Some{Value: v}:
+		case option.Some{v}:
 			t.String(v)
 		case option.None:
 			t.String("")

@@ -24,5 +24,5 @@ func Load(names []string) memory.Shelf needs fs.Files {
 		}
 		entries = entries.Append(memory.Readable{Name: name, Text: text})
 	}
-	memory.Shelf{Entries: entries}
+	memory.Shelf{entries}
 }

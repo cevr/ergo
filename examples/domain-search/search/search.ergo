@@ -34,7 +34,7 @@ type Phase = Landing{} | Invalid{Query string} | Debouncing{Label string} | Show
 law ReachesShowing(ops []int) {
 	let m = drawn(ops)
 	let next = if Query(m.S.Route) == "zzz" { "zzy" } else { "zzz" }
-	let after = Wait(Feed(m, Typed{Text: next}), 200)
+	let after = Wait(Feed(m, Typed{next}), 200)
 	match after.S.Phase {
 	case Showing as s:
 		s.Label == next
@@ -117,7 +117,7 @@ func drawn(ops []int) Sim {
 		let b = a / 8
 		let c = op % 6
 		if c == 0 {
-			m = Wait(Feed(m, Typed{Text: pick(texts, a)}), pick(pauses, b))
+			m = Wait(Feed(m, Typed{pick(texts, a)}), pick(pauses, b))
 		} else if c == 1 {
 			m = Answer(m, a, true)
 		} else if c == 2 {
@@ -130,20 +130,20 @@ func drawn(ops []int) Sim {
 		} else if c == 4 {
 			let w = a % 5
 			if w == 0 {
-				m = Feed(m, Scrolled{Top: (b % 140) * RowHeight()})
+				m = Feed(m, Scrolled{(b % 140) * RowHeight()})
 			} else if w == 1 {
-				m = Feed(m, Ordered{Order: pick(route.Orders, b)})
+				m = Feed(m, Ordered{pick(route.Orders, b)})
 			} else if w == 2 {
-				m = Feed(m, FilteredTLD{TLD: pick(tlds, b)})
+				m = Feed(m, FilteredTLD{pick(tlds, b)})
 			} else if w == 3 {
-				m = Feed(m, FilteredAvailable{On: b%2 == 1})
+				m = Feed(m, FilteredAvailable{b%2 == 1})
 			} else {
-				m = Feed(m, Resized{Viewport: (2 + b%8) * RowHeight()})
+				m = Feed(m, Resized{(2 + b%8) * RowHeight()})
 			}
 		} else if a%2 == 0 {
 			m = Feed(m, Retry)
 		} else {
-			m = Feed(m, Navigated{URL: pick(urls, a)})
+			m = Feed(m, Navigated{pick(urls, a)})
 		}
 	}
 	m
@@ -159,7 +159,7 @@ type Signal = Typed{Text string} | Cleared{} | Navigated{URL string} | Quiet{} |
 // RetryLoadsOnlyTheFailedRange: with the top four loaded and the rest of
 // the first page failed, a retry asks for that range alone.
 law RetryLoadsOnlyTheFailedRange(later int where 0 <= later && later <= 100000) {
-	let top = Answer(Wait(Feed(open("/", domains.Catalog, 15), Typed{Text: "acme"}), 150), 0, true)
+	let top = Answer(Wait(Feed(open("/", domains.Catalog, 15), Typed{"acme"}), 150), 0, true)
 	let broken = Wait(Answer(top, 0, false), later)
 	let retried = Feed(broken, Retry)
 	retried.Fetches.Len() == 3 && retried.Fetches[2].Offset == 4 && retried.Fetches[2].Limit == 56 && retried.S.Checked == 4
@@ -171,8 +171,8 @@ law ScrollKeepsIndex(ops []int, tops []int) {
 	let m = drawn(ops)
 	let mut at = m
 	for t in tops {
-		at = Feed(at, Scrolled{Top: (t%100000 + 100000) % 100000})
-		at = Feed(at, Resized{Viewport: 240 + (t%400+400)%400})
+		at = Feed(at, Scrolled{(t%100000 + 100000) % 100000})
+		at = Feed(at, Resized{240 + (t%400+400)%400})
 	}
 	at.S.IndexBuilds == m.S.IndexBuilds
 }
@@ -230,7 +230,7 @@ func Begin(o Opening) Search {
 		InFlight:    option.None,
 		Failed:      option.None,
 		Window:      window.Spec{ScrollTop: 0, Viewport: o.Viewport, RowHeight: RowHeight(), Count: o.Catalog.Len(), Overscan: Overscan()},
-		Index:       Identity{N: o.Catalog.Len()},
+		Index:       Identity{o.Catalog.Len()},
 		IndexBuilds: 0,
 		Comparisons: 0,
 		Cart:        []domains.Available{},
@@ -273,7 +273,7 @@ func Normalize(query string) option.Option[string] {
 	case core.Unsatisfied:
 		return option.None
 	}
-	option.Some[string]{Value: string(l)}
+	option.Some[string]{string(l)}
 }
 
 // phaseOf is the phase a query starts: Landing for none, Invalid for a
@@ -284,9 +284,9 @@ func phaseOf(query string) Phase {
 	}
 	match Normalize(query) {
 	case option.None:
-		Invalid{Query: query}
+		Invalid{query}
 	case option.Some as l:
-		Debouncing{Label: l.Value}
+		Debouncing{l.Value}
 	}
 }
 
@@ -307,7 +307,7 @@ func LabelOf(p Phase) string {
 func Timer(s Search) option.Option[machines.Timeout[Signal]] {
 	match s.Phase {
 	case Debouncing:
-		option.Some[machines.Timeout[Signal]]{Value: machines.Timeout[Signal]{In: Debounce(), Signal: Quiet}}
+		option.Some[machines.Timeout[Signal]]{machines.Timeout[Signal]{In: Debounce(), Signal: Quiet}}
 	case Landing, Invalid, Showing:
 		option.None
 	}
@@ -341,7 +341,7 @@ func Step(s Search, sig Signal) machines.Decision[Search, []Effect] needs time.C
 	case Quiet:
 		match s.Phase {
 		case Debouncing as d:
-			let started = advance(Search{..s, Phase: Showing{Label: d.Label}}, Now())
+			let started = advance(Search{..s, Phase: Showing{d.Label}}, Now())
 			if started.Effects.Len() > 0 {
 				return machines.Emit[Search, []Effect]{Next: started.State, Output: started.Effects}
 			}
@@ -427,7 +427,7 @@ func cut(s Search) Planned {
 		Planned{State: s, Effects: []Effect{}}
 	case option.Some[Key] as k:
 		let ck = cacheKey(k.Value.Label, k.Value.Offset, k.Value.Limit)
-		Planned{State: Search{..s, Cache: cache.Cut(s.Cache, ck), InFlight: option.None}, Effects: []Effect{Cancel{Key: k.Value}}}
+		Planned{State: Search{..s, Cache: cache.Cut(s.Cache, ck), InFlight: option.None}, Effects: []Effect{Cancel{k.Value}}}
 	}
 }
 
@@ -468,7 +468,7 @@ func typed(s Search, text string) machines.Decision[Search, []Effect] {
 	}
 	let c = cut(s)
 	let r = withQuery(s.Route, text)
-	let mut effects = c.Effects.Append(Replace{URL: route.Print(r)})
+	let mut effects = c.Effects.Append(Replace{route.Print(r)})
 	if text == "" {
 		effects = effects.Append(ScrollToTop)
 	}
@@ -496,7 +496,7 @@ func navigated(s Search, url string) machines.Decision[Search, []Effect] needs t
 	let started = restart(c.State, r)
 	let showing = match started.Phase {
 	case Debouncing as d:
-		Search{..started, Phase: Showing{Label: d.Label}}
+		Search{..started, Phase: Showing{d.Label}}
 	case Landing, Invalid, Showing:
 		started
 	}
@@ -514,7 +514,7 @@ func criteria(s Search, r route.Route) machines.Decision[Search, []Effect] needs
 	if r == s.Route || route.Parse(route.Print(r)) != r {
 		return machines.Ignore
 	}
-	let p = then([]Effect{Replace{URL: route.Print(r)}}, advance(rebuild(Search{..s, Route: r}), Now()))
+	let p = then([]Effect{Replace{route.Print(r)}}, advance(rebuild(Search{..s, Route: r}), Now()))
 	machines.Emit[Search, []Effect]{Next: p.State, Output: p.Effects}
 }
 
@@ -579,7 +579,7 @@ func failed(s Search, k Key) machines.Decision[Search, []Effect] needs time.Cloc
 		return machines.Ignore
 	}
 	let ck = cacheKey(k.Label, k.Offset, k.Limit)
-	let next = Search{..s, Cache: cache.Cut(s.Cache, ck), InFlight: option.None, Failed: option.Some[Key]{Value: k}}
+	let next = Search{..s, Cache: cache.Cut(s.Cache, ck), InFlight: option.None, Failed: option.Some[Key]{k}}
 	if k.Label != LabelOf(s.Phase) {
 		return machines.Stay[Search]{Next: Search{..next, Failed: option.None}}
 	}
@@ -653,11 +653,11 @@ func request(s Search, r plan.Range, t int) Planned {
 	case cache.Fresh[[]domains.Listing] as f:
 		Planned{State: fill(at, r, f.Value), Effects: []Effect{}}
 	case cache.Waiting as w:
-		Planned{State: loading(Search{..at, InFlight: option.Some[Key]{Value: Key{Label: label, Offset: r.Offset, Limit: r.Limit, Gen: w.Gen}}}, r), Effects: []Effect{}}
+		Planned{State: loading(Search{..at, InFlight: option.Some[Key]{Key{Label: label, Offset: r.Offset, Limit: r.Limit, Gen: w.Gen}}}, r), Effects: []Effect{}}
 	case cache.Stale[[]domains.Listing], cache.Missing:
 		let b = cache.Begin(at.Cache, ck)
 		let k = Key{Label: label, Offset: r.Offset, Limit: r.Limit, Gen: b.Gen}
-		Planned{State: loading(Search{..at, Cache: b.Cache, InFlight: option.Some[Key]{Value: k}}, r), Effects: []Effect{Fetch{Key: k}}}
+		Planned{State: loading(Search{..at, Cache: b.Cache, InFlight: option.Some[Key]{k}}, r), Effects: []Effect{Fetch{k}}}
 	}
 }
 
@@ -755,7 +755,7 @@ func ListingAt(s Search, p int) option.Option[domains.Listing] {
 		if i < 0 || i >= page.Value.Len() {
 			return option.None
 		}
-		option.Some[domains.Listing]{Value: page.Value[i]}
+		option.Some[domains.Listing]{page.Value[i]}
 	}
 }
 

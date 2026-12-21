@@ -99,19 +99,19 @@ func exitStep(c exitCount, t exitTick) machines.Decision[exitCount, int] fails B
 	let e = t.K
 	match ((e % 7) + 7) % 7 {
 	case 0:
-		machines.Enter[exitCount]{Next: exitCount{N: s + 100}}
+		machines.Enter[exitCount]{Next: exitCount{s + 100}}
 	case 1:
-		machines.Stay[exitCount]{Next: exitCount{N: s + 1}}
+		machines.Stay[exitCount]{Next: exitCount{s + 1}}
 	case 2:
 		machines.Ignore
 	case 3:
 		machines.Reject
 	case 4:
-		machines.Emit[exitCount, int]{Next: exitCount{N: s + 1000}, Output: s}
+		machines.Emit[exitCount, int]{Next: exitCount{s + 1000}, Output: s}
 	case 5:
 		machines.Done[int]{Output: s}
 	case _:
-		Boom{At: s}
+		Boom{s}
 	}
 }
 
@@ -128,7 +128,7 @@ func leave(c exitCount) option.Option[func() needs exitSeen] {
 	option.Some{func() needs exitSeen { exitSeen.Left(s) }}
 }
 
-func exitFirst(i int) exitCount { exitCount{N: i} }
+func exitFirst(i int) exitCount { exitCount{i} }
 
 // exitCounter is the counter as a declared machine with an exit entry,
 // started from an input, so the conversion (Exit from exit:) and
@@ -157,7 +157,7 @@ func exitsLeft(signals []int) []int {
 	let mut s = 0
 	let mut out = []int{}
 	for e in signals {
-		let d = exitStep(exitCount{N: s}, exitTick{K: e}) catch {
+		let d = exitStep(exitCount{s}, exitTick{e}) catch {
 		case Boom:
 			return noteExit(out, s)
 		}
@@ -187,7 +187,7 @@ func exitsLeft(signals []int) []int {
 // stepped before the end: the State read comes after the Sends, in inbox
 // order.
 func exitsRan(signals []int, drain bool, durable bool) []int {
-	let log = exitLog{seen: sync.NewRef[[]int]([]int{})}
+	let log = exitLog{sync.NewRef[[]int]([]int{})}
 	with context { time.Scheduler: time.NewManual(0), exitSeen: log } {
 		let a = if durable {
 			StartDurable(machines.Start(exitCounter, 0), 1, func(o int) {}, func() option.Option[exitCount] { option.None }, func(prev exitCount, next exitCount, sig exitTick) {})
@@ -195,7 +195,7 @@ func exitsRan(signals []int, drain bool, durable bool) []int {
 			StartMachine(machines.Start(exitCounter, 0), 1, func(o int) {})
 		}
 		for e in signals {
-			a.Send(exitTick{K: e}) catch {
+			a.Send(exitTick{e}) catch {
 			case Stopped:
 			}
 		}

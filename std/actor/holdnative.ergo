@@ -168,7 +168,7 @@ func holdnativeKeepEnd(viaGo bool, failing bool, prev int, next int, sig int, sa
 		record(saw, "n", n)
 		record(saw, "e", e)
 		if failing {
-			fail holdnativeSaveFailed{N: e}
+			fail holdnativeSaveFailed{e}
 		}
 	}
 	let t = task.Go(func() bool defects {

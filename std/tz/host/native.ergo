@@ -136,7 +136,7 @@ func localOf(l Local, path string) (string, string) {
 	case fs.NotFound, fs.Denied, fs.Failed:
 		return localIn(l.files, option.None, path)
 	}
-	localIn(l.files, option.Some[string]{Value: target}, path)
+	localIn(l.files, option.Some[string]{target}, path)
 }
 
 // localIn is the zone name a link's target names (the target after its
@@ -219,7 +219,7 @@ func rowsAgree(c rowsCheck, pick uint8, bad string) bool { c.agreesOf(pick, bad)
 // newRowsCheck is the check over the harness's Zones.
 func newRowsCheck() rowsCheck needs os.TestAmbient {
 	let z = testZones()
-	rowsCheck{agreesOf: func(pick uint8, bad string) bool { rowsAgreeOn(z, pick, bad) }}
+	rowsCheck{func(pick uint8, bad string) bool { rowsAgreeOn(z, pick, bad) }}
 }
 
 // goZone is Go's bytes of the zone file name, through the held z.
@@ -250,14 +250,14 @@ func rowsAgreeOn(z Zones, pick uint8, bad string) bool {
 		}
 	}
 	let zoneRows = zoneInfoRows(z, "/opt/zi", []string{name, bad}.Concat(zoneNamesNoRead()))
-	let envRows = tzPair(option.None) == (false, "") && tzPair(option.Some[string]{Value: ""}) == (true, "") && tzPair(option.Some[string]{Value: bad}) == (true, bad)
+	let envRows = tzPair(option.None) == (false, "") && tzPair(option.Some[string]{""}) == (true, "") && tzPair(option.Some[string]{bad}) == (true, bad)
 	let text = "TZif" + bad
 	let local = fstest.MemoryWith(Map[string, string]{"/etc/localtime": text}) catch {
 	case fstest.BadFixture:
 		return false
 	}
 	let at = "/etc/localtime"
-	let localRows = localIn(local, option.Some[string]{Value: "../usr/share/zoneinfo/zoneinfo/Europe/Berlin"}, at) == ("Europe/Berlin", "") && localIn(local, option.Some[string]{Value: "/usr/share/zoneinfo/"}, at) == ("", text) && localIn(local, option.Some[string]{Value: "/opt/UTC"}, at) == ("", text) && localIn(local, option.None, at) == ("", text) && localIn(files, option.None, at) == ("", "")
+	let localRows = localIn(local, option.Some[string]{"../usr/share/zoneinfo/zoneinfo/Europe/Berlin"}, at) == ("Europe/Berlin", "") && localIn(local, option.Some[string]{"/usr/share/zoneinfo/"}, at) == ("", text) && localIn(local, option.Some[string]{"/opt/UTC"}, at) == ("", text) && localIn(local, option.None, at) == ("", text) && localIn(files, option.None, at) == ("", "")
 	envRows && localRows && zoneRows
 }
 
@@ -290,13 +290,13 @@ func zoneInfoRows(z Zones, dir string, names []string) bool {
 	}
 	for n in names {
 		let data = maps.GetOr(want, n, "")
-		if zoneIn(zfiles, option.Some[string]{Value: dir}, n) != data {
+		if zoneIn(zfiles, option.Some[string]{dir}, n) != data {
 			return false
 		}
-		if zoneIn(zfiles, option.Some[string]{Value: dir + "/"}, n) != data {
+		if zoneIn(zfiles, option.Some[string]{dir + "/"}, n) != data {
 			return false
 		}
-		if zoneIn(skipped, option.Some[string]{Value: dir}, n) != data {
+		if zoneIn(skipped, option.Some[string]{dir}, n) != data {
 			return false
 		}
 	}

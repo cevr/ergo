@@ -25,13 +25,13 @@ func Run(jobs []Job) []Event fails Stopped needs Gate {
 	}
 	for j in held {
 		Gate.Give(j.Weight)
-		out = out.Append(Finished{Name: j.Name})
+		out = out.Append(Finished{j.Name})
 	}
 	for j in later {
 		try Gate.Wait(j.Weight)
 		out = out.Append(Started{Name: j.Name, Weight: j.Weight})
 		Gate.Give(j.Weight)
-		out = out.Append(Finished{Name: j.Name})
+		out = out.Append(Finished{j.Name})
 	}
 	out
 }

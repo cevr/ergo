@@ -7,7 +7,7 @@ import sync
 type Tape { frames sync.Ref[[]sim.Frame] } implements sim.Screen
 
 // NewTape is an empty Tape.
-func NewTape() Tape { Tape{frames: sync.NewRef[[]sim.Frame]([]sim.Frame{})} }
+func NewTape() Tape { Tape{sync.NewRef[[]sim.Frame]([]sim.Frame{})} }
 
 // Show adds f at the end of t.
 func Show(t Tape, f sim.Frame) {

@@ -87,7 +87,7 @@ func NewPool() Pool {
 
 func unsetID(p mut Pool) dense.ID[TKey] {
 	match dense.Unpack(p.unset) {
-	case option.Some{Value: id}:
+	case option.Some{id}:
 		id
 	case option.None:
 		let n = dense.Interned(p.keys)
@@ -135,7 +135,7 @@ func list(p mut Pool, prefix string, ts []dense.ID[TKey]) uint32 {
 	}
 	let text = b.String()
 	match dense.FindText(p.lists, text) {
-	case option.Some{Value: id}:
+	case option.Some{id}:
 		uint32(dense.Index(id))
 	case option.None:
 		let id = dense.InternText(&p.lists, text)
@@ -286,7 +286,7 @@ func reapply(p mut Pool, recv dense.ID[TKey], op dense.ID[TKey], args []dense.ID
 		return unsetID(p)
 	}
 	match reapplyFunctionClaim(p, recv, op, args) {
-	case option.Some{Value: applied}:
+	case option.Some{applied}:
 		return applied
 	case option.None:
 	}
@@ -327,12 +327,12 @@ func substAt(p mut Pool, t dense.ID[TKey], args []dense.ID[TKey], self dense.Opt
 	}
 	if kind == tSelf {
 		return match dense.Unpack(self) {
-		case option.Some{Value: recv}:
+		case option.Some{recv}:
 			if ts.Len() == 0 {
 				recv
 			} else {
 				match dense.Unpack(op) {
-				case option.Some{Value: role}:
+				case option.Some{role}:
 					let mut outer = slices.Clone(Operands(*p, role))
 					for i, slot in positions {
 						if slot < 0 || slot >= outer.Len() || i >= ts.Len() {

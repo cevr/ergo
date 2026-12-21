@@ -283,14 +283,14 @@ func RunTestExecHost(args []string, workDir string, environ []string, tooling To
 		rand.Random: rand.NewHost(),
 		rand.Secure: rand.NewSecureHost(),
 	} {
-		laws.NewLawHost(tooling.Workers, option.Some[fs.Host]{Value: files}, option.Some[exec.Host]{Value: exec.NewHost()}, func(dir string, use func(fs.HostRoot)) fails fs.NotFound | fs.Denied | fs.Failed {
+		laws.NewLawHost(tooling.Workers, option.Some[fs.Host]{files}, option.Some[exec.Host]{exec.NewHost()}, func(dir string, use func(fs.HostRoot)) fails fs.NotFound | fs.Denied | fs.Failed {
 			with amb {
 				let r = try fs.OpenRoot(dir)
 				use(r)
 			}
 		})
 	}
-	testCmdRun(args, workDir, environ, tooling.Self.Exe, option.Some[laws.LawHost]{Value: host})
+	testCmdRun(args, workDir, environ, tooling.Self.Exe, option.Some[laws.LawHost]{host})
 }
 
 // testCmdRun is RunTestExec's body; host, when there is one, answers the
@@ -857,11 +857,11 @@ func testCmdImageRefused(label string, timingKey string, why string) testexec.Pa
 func testCmdEmittedPackage(opts TestOptions, label string, timingKey string, pkgPath string, source string, cacheRoot string, loaded load.Program, stdDir string, want []string, seed uint64, revision string, receiptPath string, host option.Option[laws.LawHost]) testexec.PackageOutcome fails testCmdEmitError needs fs.Files | fs.Writes | exec.Runner | io.Stderr {
 	fs.Writes.MkdirAll(cacheRoot) catch {
 	case fs.Denied | fs.Failed:
-		fail testCmdEmitError{Message: "--emitted: cannot make cache directory " + cacheRoot}
+		fail testCmdEmitError{"--emitted: cannot make cache directory " + cacheRoot}
 	}
 	let imageDir = fs.MkdirTemp(cacheRoot, "ergo-test-") catch {
 	case fs.NotFound | fs.Denied | fs.Failed:
-		fail testCmdEmitError{Message: "--emitted: cannot make work folder under " + cacheRoot}
+		fail testCmdEmitError{"--emitted: cannot make work folder under " + cacheRoot}
 	}
 	if opts.Work {
 		io.Stderr.Eprintln("WORK=" + imageDir)
@@ -890,7 +890,7 @@ func testCmdEmittedPackage(opts TestOptions, label string, timingKey string, pkg
 		let text = testexec.FormatLawReceiptJSON(source, revision, seed, testCmdImageReceiptTarget, receiptEntriesOf(ran.Output))
 		let writeFailed = writeReceipt(receiptPath, text)
 		if writeFailed != "" {
-			fail testCmdEmitError{Message: writeFailed}
+			fail testCmdEmitError{writeFailed}
 		}
 	}
 	testexec.ParseChildTestOutput(label, timingKey, ran.Output, stderr, exit, int64(0))
@@ -1078,7 +1078,7 @@ law TestReceiptRecordsTheRunsVerdicts(fail bool, held uint8) {
 		if refuted && (e.Status != "refuted" || json.OptionOf(e.Counterexample) == option.None) {
 			return false
 		}
-		if !refuted && (e.Status != "tested" || json.OptionOf(e.Cases) != option.Some{Value: 100}) {
+		if !refuted && (e.Status != "tested" || json.OptionOf(e.Cases) != option.Some{100}) {
 			return false
 		}
 	}
@@ -1235,7 +1235,7 @@ law UnreadableStoredCasesRefuse(denied bool) {
 // keeps none.
 func storedCasesFor(m Map[string, []eval.StoredCase], w string) []eval.StoredCase {
 	match m.Get(w) {
-	case option.Some{Value: list}:
+	case option.Some{list}:
 		list
 	case option.None:
 		[]eval.StoredCase{}
@@ -1292,7 +1292,7 @@ func testCmdCheckDiagOwner(workDir string, pkgStore driver.PkgStore, file string
 			rel == relDir || strings.HasPrefix(rel, relDir+"/")
 		}
 		if inDir && relDir.Len() > bestLen {
-			best = option.Some[uint32]{Value: uint32(u)}
+			best = option.Some[uint32]{uint32(u)}
 			bestLen = relDir.Len()
 		}
 	}
@@ -1304,7 +1304,7 @@ func testCmdCheckDiagOwner(workDir string, pkgStore driver.PkgStore, file string
 	for u in 0..int(pkgStore.PkgCount) {
 		let path = driver.PackagePath(pkgStore, uint32(u))
 		if path == rel || path == file {
-			return option.Some[uint32]{Value: uint32(u)}
+			return option.Some[uint32]{uint32(u)}
 		}
 	}
 	option.None
@@ -1442,7 +1442,7 @@ func runTestIn(mem fstest.Memory, args []string) (int, string, string) {
 	let code = with context {
 		fs.Files:    mem,
 		fs.Writes:   mem,
-		exec.Runner: exec.Script{Results: Map[string, exec.Result]{}},
+		exec.Runner: exec.Script{Map[string, exec.Result]{}},
 		io.Stdout:   out,
 		io.Stderr:   errs,
 	} {

@@ -232,21 +232,21 @@ func decodeWireReport(payload string) option.Option[Report] {
 	}
 	let ended option.Option[Ended] = match r.Kind {
 	case "Gives":
-		option.Some[Ended]{Value: Gives{Value: r.Value}}
+		option.Some[Ended]{Gives{r.Value}}
 	case "Fails":
-		option.Some[Ended]{Value: Fails{Code: r.Code}}
+		option.Some[Ended]{Fails{r.Code}}
 	case "OverTime":
-		option.Some[Ended]{Value: OverTime{Limit: duration(r.LimitNanos)}}
+		option.Some[Ended]{OverTime{duration(r.LimitNanos)}}
 	case "OverSteps":
-		option.Some[Ended]{Value: OverSteps{Limit: r.LimitSteps}}
+		option.Some[Ended]{OverSteps{r.LimitSteps}}
 	case "Crashed":
-		option.Some[Ended]{Value: Crashed{Reason: r.Text}}
+		option.Some[Ended]{Crashed{r.Text}}
 	case _:
 		option.None
 	}
 	match ended {
 	case option.Some[Ended] as e:
-		option.Some[Report]{Value: Report{Ended: e.Value, Cleaned: r.Cleaned}}
+		option.Some[Report]{Report{Ended: e.Value, Cleaned: r.Cleaned}}
 	case option.None:
 		option.None
 	}
@@ -271,28 +271,28 @@ func encodeWireReport(r Report) string {
 func parseWorkerLine(line string) workerStep {
 	let env = rpc.Decode[wireEnvelope]("child rpc envelope", line) catch {
 	case rpc.Transport as tr:
-		return workerInvalid{Reason: tr.Reason}
+		return workerInvalid{tr.Reason}
 	}
 	match env.Tag {
 	case "NeedSleep":
 		let w = rpc.Decode[wireWait]("sleep request", env.Payload) catch {
 		case rpc.Transport as tr:
-			return workerInvalid{Reason: tr.Reason}
+			return workerInvalid{tr.Reason}
 		}
-		workerNeedSleep{Duration: duration(w.Nanos)}
+		workerNeedSleep{duration(w.Nanos)}
 	case "Reply":
 		match decodeWireReport(env.Payload) {
 		case option.Some[Report] as rep:
-			workerReport{Report: rep.Value}
+			workerReport{rep.Value}
 		case option.None:
-			workerInvalid{Reason: "malformed process report"}
+			workerInvalid{"malformed process report"}
 		}
 	case "Defect":
-		workerReport{Report: Report{Ended: Crashed{Reason: env.Payload}, Cleaned: 0}}
+		workerReport{Report{Ended: Crashed{env.Payload}, Cleaned: 0}}
 	case "Fail":
-		workerReport{Report: Report{Ended: Crashed{Reason: env.Payload}, Cleaned: 0}}
+		workerReport{Report{Ended: Crashed{env.Payload}, Cleaned: 0}}
 	case _:
-		workerInvalid{Reason: "unexpected child envelope tag \(env.Tag)"}
+		workerInvalid{"unexpected child envelope tag \(env.Tag)"}
 	}
 }
 
@@ -350,7 +350,7 @@ func classifyExitReason(status int, signal int, stderr string, killFailed bool, 
 }
 
 func statusToReport(st childStatus, eff Limits) Report {
-	Report{Ended: Crashed{Reason: classifyExitReason(st.Status, st.Signal, st.Stderr, st.KillFailed, eff.Bytes)}, Cleaned: 0}
+	Report{Ended: Crashed{classifyExitReason(st.Status, st.Signal, st.Stderr, st.KillFailed, eff.Bytes)}, Cleaned: 0}
 }
 
 // Play runs s inside a child OS process under l, scheduling s.Waits and l.Time
@@ -369,7 +369,7 @@ func PlayExec(r ExecRunner, l Limits, s Script, on time.Scheduler) Report {
 func runLivePlay(c ChildRunner, eff Limits, s Script, killFailed sync.Ref[bool], finalReport sync.Ref[option.Option[Report]]) Report needs time.Scheduler {
 	let p = hostStartProc(c.spec.Binary, c.spec.Args, mergeEnv(c.spec.Env, c.base), c.spec.Dir, eff.Bytes, c.spec.Grace) catch {
 	case StartFailed as sf:
-		return Report{Ended: Crashed{Reason: "start failed: \(sf.Reason)"}, Cleaned: 0}
+		return Report{Ended: Crashed{"start failed: \(sf.Reason)"}, Cleaned: 0}
 	}
 	let waiting = sync.NewRef[bool](false)
 	let done = sync.NewRef[bool](false)
@@ -381,7 +381,7 @@ func runLivePlay(c ChildRunner, eff Limits, s Script, killFailed sync.Ref[bool],
 				if reply.Open {
 					match parseWorkerLine(reply.Text) {
 					case workerReport as rep:
-						finalReport.Set(option.Some[Report]{Value: rep.Report})
+						finalReport.Set(option.Some[Report]{rep.Report})
 					case _:
 					}
 				}
@@ -434,9 +434,9 @@ func runLivePlay(c ChildRunner, eff Limits, s Script, killFailed sync.Ref[bool],
 		case workerReport as r2:
 			r2.Report
 		case workerInvalid as bad:
-			Report{Ended: Crashed{Reason: bad.Reason}, Cleaned: 0}
+			Report{Ended: Crashed{bad.Reason}, Cleaned: 0}
 		case workerNeedSleep:
-			Report{Ended: Crashed{Reason: "unexpected second NeedSleep from child"}, Cleaned: 0}
+			Report{Ended: Crashed{"unexpected second NeedSleep from child"}, Cleaned: 0}
 		}
 	case workerInvalid as bad:
 		p.CloseStdin()
@@ -445,7 +445,7 @@ func runLivePlay(c ChildRunner, eff Limits, s Script, killFailed sync.Ref[bool],
 		if st.KillFailed || st.Status != 0 || st.Signal != 0 {
 			return statusToReport(st, eff)
 		}
-		Report{Ended: Crashed{Reason: bad.Reason}, Cleaned: 0}
+		Report{Ended: Crashed{bad.Reason}, Cleaned: 0}
 	}
 }
 
@@ -464,20 +464,20 @@ func playLive(c ChildRunner, eff Limits, s Script, on time.Scheduler) Report {
 		case task.Done[Report] as d:
 			d.Value
 		case task.Failed:
-			Report{Ended: Crashed{Reason: "unreachable"}, Cleaned: 0}
+			Report{Ended: Crashed{"unreachable"}, Cleaned: 0}
 		case task.Defected as cr:
-			Report{Ended: Crashed{Reason: cr.Reason}, Cleaned: 0}
+			Report{Ended: Crashed{cr.Reason}, Cleaned: 0}
 		case task.OverSteps:
-			Report{Ended: OverSteps{Limit: eff.Steps}, Cleaned: 0}
+			Report{Ended: OverSteps{eff.Steps}, Cleaned: 0}
 		case task.Stopped:
 			if killFailed.Get() {
-				Report{Ended: Crashed{Reason: "child did not terminate on SIGKILL"}, Cleaned: 0}
+				Report{Ended: Crashed{"child did not terminate on SIGKILL"}, Cleaned: 0}
 			} else {
 				match finalReport.Get() {
 				case option.Some[Report] as rep:
 					rep.Value
 				case option.None:
-					Report{Ended: OverTime{Limit: eff.Time}, Cleaned: 0}
+					Report{Ended: OverTime{eff.Time}, Cleaned: 0}
 				}
 			}
 		}
@@ -508,11 +508,11 @@ func runExecPlay(spec Spec, runner exec.Runner, eff Limits, s Script) Report {
 	let cmd = buildExecCommand(spec, runner, eff, req)
 	let run = runner.Start(cmd, exec.Streams{Stdout: exec.ToCaller, Stderr: exec.ToCaller}) catch {
 	case exec.NotFound as e:
-		return Report{Ended: Crashed{Reason: "not found: \(e.Name)"}, Cleaned: 0}
+		return Report{Ended: Crashed{"not found: \(e.Name)"}, Cleaned: 0}
 	case exec.Denied as e:
-		return Report{Ended: Crashed{Reason: "denied: \(e.Name)"}, Cleaned: 0}
+		return Report{Ended: Crashed{"denied: \(e.Name)"}, Cleaned: 0}
 	case exec.Failed as e:
-		return Report{Ended: Crashed{Reason: "start failed: \(e.Reason)"}, Cleaned: 0}
+		return Report{Ended: Crashed{"start failed: \(e.Reason)"}, Cleaned: 0}
 	}
 	let mut outLines = []string{}
 	let mut errLines = []string{}
@@ -527,18 +527,18 @@ func runExecPlay(spec Spec, runner exec.Runner, eff Limits, s Script) Report {
 	let stderrText = strings.Join(errLines, "\n")
 	if status != 0 {
 		let sig = if status > 128 { status - 128 } else { 0 }
-		return Report{Ended: Crashed{Reason: classifyExitReason(status, sig, stderrText, false, eff.Bytes)}, Cleaned: 0}
+		return Report{Ended: Crashed{classifyExitReason(status, sig, stderrText, false, eff.Bytes)}, Cleaned: 0}
 	}
 	if outLines.Len() == 0 {
-		return Report{Ended: Crashed{Reason: "empty output from child"}, Cleaned: 0}
+		return Report{Ended: Crashed{"empty output from child"}, Cleaned: 0}
 	}
 	match parseWorkerLine(outLines[outLines.Len()-1]) {
 	case workerReport as r:
 		r.Report
 	case workerInvalid as bad:
-		Report{Ended: Crashed{Reason: bad.Reason}, Cleaned: 0}
+		Report{Ended: Crashed{bad.Reason}, Cleaned: 0}
 	case workerNeedSleep:
-		Report{Ended: Crashed{Reason: "one-shot exec child requested interactive sleep"}, Cleaned: 0}
+		Report{Ended: Crashed{"one-shot exec child requested interactive sleep"}, Cleaned: 0}
 	}
 }
 
@@ -555,13 +555,13 @@ func playExec(spec Spec, runner exec.Runner, eff Limits, s Script, on time.Sched
 		case task.Done[Report] as d:
 			d.Value
 		case task.Failed:
-			Report{Ended: Crashed{Reason: "unreachable"}, Cleaned: 0}
+			Report{Ended: Crashed{"unreachable"}, Cleaned: 0}
 		case task.Defected as cr:
-			Report{Ended: Crashed{Reason: cr.Reason}, Cleaned: 0}
+			Report{Ended: Crashed{cr.Reason}, Cleaned: 0}
 		case task.OverSteps:
-			Report{Ended: OverSteps{Limit: eff.Steps}, Cleaned: 0}
+			Report{Ended: OverSteps{eff.Steps}, Cleaned: 0}
 		case task.Stopped:
-			Report{Ended: OverTime{Limit: eff.Time}, Cleaned: 0}
+			Report{Ended: OverTime{eff.Time}, Cleaned: 0}
 		}
 	}
 }
@@ -588,18 +588,18 @@ func decodeCallEnvelope[A wire](tag string, line string) A fails rpc.Failed | rp
 	case "Reply":
 		try rpc.Decode[A](tag, env.Payload)
 	case "Fail":
-		return rpc.Failed{Text: env.Payload}
+		return rpc.Failed{env.Payload}
 	case "Defect":
-		return Crashed{Reason: env.Payload}
+		return Crashed{env.Payload}
 	case _:
-		return rpc.Transport{Reason: "unexpected child envelope tag \(env.Tag)"}
+		return rpc.Transport{"unexpected child envelope tag \(env.Tag)"}
 	}
 }
 
 func runLiveCall[A wire](c ChildRunner, eff Limits, tag string, payload string, killFailed sync.Ref[bool]) A fails rpc.Failed | rpc.Transport | Exit needs wired[A] {
 	let p = hostStartProc(c.spec.Binary, c.spec.Args, mergeEnv(c.spec.Env, c.base), c.spec.Dir, eff.Bytes, c.spec.Grace) catch {
 	case StartFailed as sf:
-		return Crashed{Reason: "start failed: \(sf.Reason)"}
+		return Crashed{"start failed: \(sf.Reason)"}
 	}
 	let done = sync.NewRef[bool](false)
 	scope.OnExit() {
@@ -615,7 +615,7 @@ func runLiveCall[A wire](c ChildRunner, eff Limits, tag string, payload string, 
 		p.CloseStdin()
 		let st = p.Wait()
 		done.Set(true)
-		return Crashed{Reason: classifyExitReason(st.Status, st.Signal, st.Stderr, st.KillFailed, eff.Bytes)}
+		return Crashed{classifyExitReason(st.Status, st.Signal, st.Stderr, st.KillFailed, eff.Bytes)}
 	}
 	p.CloseStdin()
 	let mut lastLine = ""
@@ -631,10 +631,10 @@ func runLiveCall[A wire](c ChildRunner, eff Limits, tag string, payload string, 
 	let st = p.Wait()
 	done.Set(true)
 	if st.KillFailed || st.Status != 0 || st.Signal != 0 {
-		return Crashed{Reason: classifyExitReason(st.Status, st.Signal, st.Stderr, st.KillFailed, eff.Bytes)}
+		return Crashed{classifyExitReason(st.Status, st.Signal, st.Stderr, st.KillFailed, eff.Bytes)}
 	}
 	if !gotLine {
-		return rpc.Transport{Reason: "child closed stdout without replying"}
+		return rpc.Transport{"child closed stdout without replying"}
 	}
 	try decodeCallEnvelope[A](tag, lastLine)
 }
@@ -654,14 +654,14 @@ func callLive[A wire](c ChildRunner, eff Limits, tag string, payload string) A f
 	case task.Failed[rpc.Failed | rpc.Transport | Exit] as e:
 		return e.Error
 	case task.Defected as cr:
-		return Crashed{Reason: cr.Reason}
+		return Crashed{cr.Reason}
 	case task.OverSteps:
-		return OverSteps{Limit: eff.Steps}
+		return OverSteps{eff.Steps}
 	case task.Stopped:
 		if killFailed.Get() {
-			return Crashed{Reason: "child did not terminate on SIGKILL"}
+			return Crashed{"child did not terminate on SIGKILL"}
 		}
-		return OverTime{Limit: eff.Time}
+		return OverTime{eff.Time}
 	}
 }
 
@@ -728,7 +728,7 @@ func childCallTimeout(c ChildRunner, limit duration) childCallOutcome {
 
 func childCallHang(c ChildRunner, limit duration) childCallOutcome needs time.Scheduler {
 	let l = Limits{..Unlimited, Time: limit}
-	let _ = Call[childCallReq, childCallAns](c, "hang", childCallReq{Arg: ""}, l) catch {
+	let _ = Call[childCallReq, childCallAns](c, "hang", childCallReq{""}, l) catch {
 	case OverTime as o:
 		return childCallOutcome{Kind: "OverTime", Limit: o.Limit}
 	case Crashed:
@@ -751,11 +751,11 @@ func runExecCall[A wire](spec Spec, runner exec.Runner, eff Limits, tag string, 
 	let cmd = buildExecCommand(spec, runner, eff, payload+"\n")
 	let run = runner.Start(cmd, exec.Streams{Stdout: exec.ToCaller, Stderr: exec.ToCaller}) catch {
 	case exec.NotFound as e:
-		return Crashed{Reason: "not found: \(e.Name)"}
+		return Crashed{"not found: \(e.Name)"}
 	case exec.Denied as e:
-		return Crashed{Reason: "denied: \(e.Name)"}
+		return Crashed{"denied: \(e.Name)"}
 	case exec.Failed as e:
-		return Crashed{Reason: "start failed: \(e.Reason)"}
+		return Crashed{"start failed: \(e.Reason)"}
 	}
 	let mut outLines = []string{}
 	let mut errLines = []string{}
@@ -770,10 +770,10 @@ func runExecCall[A wire](spec Spec, runner exec.Runner, eff Limits, tag string, 
 	let stderrText = strings.Join(errLines, "\n")
 	if status != 0 {
 		let sig = if status > 128 { status - 128 } else { 0 }
-		return Crashed{Reason: classifyExitReason(status, sig, stderrText, false, eff.Bytes)}
+		return Crashed{classifyExitReason(status, sig, stderrText, false, eff.Bytes)}
 	}
 	if outLines.Len() == 0 {
-		return rpc.Transport{Reason: "child closed stdout without replying"}
+		return rpc.Transport{"child closed stdout without replying"}
 	}
 	try decodeCallEnvelope[A](tag, outLines[outLines.Len()-1])
 }
@@ -792,11 +792,11 @@ func callExec[A wire](spec Spec, runner exec.Runner, eff Limits, tag string, pay
 	case task.Failed[rpc.Failed | rpc.Transport | Exit] as e:
 		return e.Error
 	case task.Defected as cr:
-		return Crashed{Reason: cr.Reason}
+		return Crashed{cr.Reason}
 	case task.OverSteps:
-		return OverSteps{Limit: eff.Steps}
+		return OverSteps{eff.Steps}
 	case task.Stopped:
-		return OverTime{Limit: eff.Time}
+		return OverTime{eff.Time}
 	}
 }
 
@@ -813,7 +813,7 @@ func feedInbox(lines core.Seq[string], inbox queue.Queue[string]) {
 // ServeRunner serves Runner.Play requests over standard input and output.
 func ServeRunner() needs os.Ambient | time.Scheduler {
 	ServeWith(io.NewStdin(), io.NewHost(), func(tag string, _ string) string fails rpc.Failed {
-		return rpc.Failed{Text: "unknown rpc \(tag)"}
+		return rpc.Failed{"unknown rpc \(tag)"}
 	})
 }
 
@@ -872,11 +872,11 @@ func ServeWith[R](input io.Stdin, out io.Stdout, handle own func(tag string, pay
 func decodePlayScript(s wireScript) Script {
 	let end End = match s.End.Kind {
 	case "Gives":
-		Gives{Value: s.End.Value}
+		Gives{s.End.Value}
 	case "Fails":
-		Fails{Code: s.End.Code}
+		Fails{s.End.Code}
 	case _:
-		Panics{Text: s.End.Text}
+		Panics{s.End.Text}
 	}
 	Script{Cleanups: s.Cleanups, Waits: duration(s.WaitNanos), Steps: s.Steps, End: end}
 }
@@ -907,7 +907,7 @@ func servePlay(q wirePlay, reqID string, inbox queue.Queue[string], writeLine ow
 		let w = childWaiter{
 			base: time.NewManual(0),
 			send: func(d duration) {
-				writeLine(rpc.Encode(wireEnvelope{Tag: "NeedSleep", ID: reqID, RPC: "process.Play", Payload: rpc.Encode(wireWait{Nanos: int64(d)})}))
+				writeLine(rpc.Encode(wireEnvelope{Tag: "NeedSleep", ID: reqID, RPC: "process.Play", Payload: rpc.Encode(wireWait{int64(d)})}))
 				waitSleepAck(inbox, aborted)
 			},
 		}
@@ -918,7 +918,7 @@ func servePlay(q wirePlay, reqID string, inbox queue.Queue[string], writeLine ow
 		case OverSteps:
 			rep
 		case _:
-			Report{Ended: OverTime{Limit: l.Time}, Cleaned: rep.Cleaned}
+			Report{Ended: OverTime{l.Time}, Cleaned: rep.Cleaned}
 		}
 	} else {
 		rep

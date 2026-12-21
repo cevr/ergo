@@ -123,14 +123,14 @@ func decidePlanCmd(s State, env Envelope) []Event fails Refusal {
 				return InvalidTransition{From: "held by \(l.Value.Holder) until \(l.Value.UntilMs)", Action: "take the land lease"}
 			}
 			let token = if l.Value.Holder == c.Holder { l.Value.Token } else { s.LandToken + 1 }
-			[]Event{EvLandLeased{Lease: LandLease{Holder: c.Holder, UntilMs: env.AtMs + c.TtlMs, Token: token}}}
+			[]Event{EvLandLeased{LandLease{Holder: c.Holder, UntilMs: env.AtMs + c.TtlMs, Token: token}}}
 		case option.None:
-			[]Event{EvLandLeased{Lease: LandLease{Holder: c.Holder, UntilMs: env.AtMs + c.TtlMs, Token: s.LandToken + 1}}}
+			[]Event{EvLandLeased{LandLease{Holder: c.Holder, UntilMs: env.AtMs + c.TtlMs, Token: s.LandToken + 1}}}
 		}
 	case CmdReleaseLandLease as c:
 		match s.LandLease {
 		case option.Some[LandLease] as l:
-			if l.Value.Holder == c.Holder { []Event{EvLandLeaseReleased{Holder: c.Holder}} } else { []Event{} }
+			if l.Value.Holder == c.Holder { []Event{EvLandLeaseReleased{c.Holder}} } else { []Event{} }
 		case option.None:
 			[]Event{}
 		}
@@ -144,7 +144,7 @@ func applyPlanStepped(s State, e EvPlanStepped) State {
 }
 
 func applyLandLeased(s State, e EvLandLeased) State {
-	State{..s, LandLease: option.Some[LandLease]{Value: e.Lease}, LandToken: if e.Lease.Token > s.LandToken { e.Lease.Token } else { s.LandToken }}
+	State{..s, LandLease: option.Some[LandLease]{e.Lease}, LandToken: if e.Lease.Token > s.LandToken { e.Lease.Token } else { s.LandToken }}
 }
 
 func applyLandLeaseReleased(s State) State { State{..s, LandLease: option.None} }

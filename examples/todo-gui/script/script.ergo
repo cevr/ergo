@@ -35,7 +35,7 @@ func Parse(text string) []ui.Act fails BadLine {
 		}
 		match verb {
 		case "tap":
-			out = out.Append(ui.TapOn{Label: rest})
+			out = out.Append(ui.TapOn{rest})
 		case "type":
 			match strings.Cut(rest, "\t") {
 			case option.Some[strings.Halves] as c:

@@ -55,13 +55,13 @@ func value(p mut parser) Value fails stdtext.Malformed {
 	case '[':
 		try array(p)
 	case '"':
-		Str{S: try text(p)}
+		Str{try text(p)}
 	case 't':
 		try word(p, "true")
-		Bool{B: true}
+		Bool{true}
 	case 'f':
 		try word(p, "false")
-		Bool{B: false}
+		Bool{false}
 	case 'n':
 		try word(p, "null")
 		Null
@@ -93,7 +93,7 @@ func numeral(p mut parser) Value fails stdtext.Malformed {
 		fail(p, start+n, why.Value)
 	case option.None:
 		p.pos = start + n
-		Number{Text: strings.Slice(p.src, start, start+n)}
+		Number{strings.Slice(p.src, start, start+n)}
 	}
 }
 
@@ -114,7 +114,7 @@ func array(p mut parser) Value fails stdtext.Malformed {
 	if p.pos < p.src.Len() && p.src[p.pos] == ']' {
 		p.pos += 1
 		p.depth -= 1
-		return Array{Items: items}
+		return Array{items}
 	}
 	for {
 		items = items.Append(try value(p))
@@ -129,7 +129,7 @@ func array(p mut parser) Value fails stdtext.Malformed {
 			if c == ']' {
 				p.pos += 1
 				p.depth -= 1
-				return Array{Items: items}
+				return Array{items}
 			}
 		}
 		return fail(p, p.pos, "expected ',' or ']', found "+found(p))
@@ -143,7 +143,7 @@ func object(p mut parser) Value fails stdtext.Malformed {
 	if p.pos < p.src.Len() && p.src[p.pos] == '}' {
 		p.pos += 1
 		p.depth -= 1
-		return Object{Members: members}
+		return Object{members}
 	}
 	for {
 		if p.pos >= p.src.Len() || p.src[p.pos] != '"' {
@@ -168,7 +168,7 @@ func object(p mut parser) Value fails stdtext.Malformed {
 			if c == '}' {
 				p.pos += 1
 				p.depth -= 1
-				return Object{Members: members}
+				return Object{members}
 			}
 		}
 		return fail(p, p.pos, "expected ',' or '}', found "+found(p))

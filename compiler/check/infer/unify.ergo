@@ -91,7 +91,7 @@ func claimOf(s store.Store, u Unions, t dense.ID[store.TKey], o store.XRef) opti
 	if i >= 0 {
 		for cl in u.claims[i] {
 			if store.KindOfType(s, cl) == store.KInstance && store.OriginOfType(s, cl) == o {
-				return option.Some{Value: cl}
+				return option.Some{cl}
 			}
 		}
 	}
@@ -101,7 +101,7 @@ func claimOf(s store.Store, u Unions, t dense.ID[store.TKey], o store.XRef) opti
 			if g == to {
 				for tmpl in u.claimTemplates[j] {
 					if store.KindOfType(s, tmpl) == store.KInstance && store.OriginOfType(s, tmpl) == o {
-						return option.Some{Value: tmpl}
+						return option.Some{tmpl}
 					}
 				}
 			}
@@ -174,10 +174,10 @@ func unionMatch(s mut store.Store, f mut Frame, u Unions, c Call, x dense.ID[sto
 	}
 	for v in vs {
 		if sameOrigin(*s, v, y) {
-			return option.Some[bool]{Value: nify(s, f, u, c, v, y, exact, d)}
+			return option.Some[bool]{nify(s, f, u, c, v, y, exact, d)}
 		}
 	}
-	option.Some[bool]{Value: false}
+	option.Some[bool]{false}
 }
 
 // NoValue is the binding of a result parameter matched against a function
@@ -195,7 +195,7 @@ law InferBindsAbsentResultsToNoValue(picks []int) {
 	End(&f, c)
 	let none = store.TRow(&s, []dense.ID[store.TKey]{})
 	let paramSig = store.TSig(&s, []dense.ID[store.TKey]{}, t, none, none)
-	let got = Infer(&s, &f, NoUnions(), Callee{Params: []dense.ID[store.TKey]{paramSig}, Rows: []bool{false}, Base: base}, []dense.ID[store.TKey]{}, []Arg{Typed{T: store.TSig(&s, []dense.ID[store.TKey]{}, store.TTuple(&s, []dense.ID[store.TKey]{}), none, none)}})
+	let got = Infer(&s, &f, NoUnions(), Callee{Params: []dense.ID[store.TKey]{paramSig}, Rows: []bool{false}, Base: base}, []dense.ID[store.TKey]{}, []Arg{Typed{store.TSig(&s, []dense.ID[store.TKey]{}, store.TTuple(&s, []dense.ID[store.TKey]{}), none, none)}})
 	infers(got, NoValue(&s)) && Depth(f) == 0
 }
 
@@ -217,8 +217,8 @@ law TupleResultFuncArgBindsSingleTypeParam(picks []int) {
 	End(&f, c)
 	let none = store.TRow(&s, []dense.ID[store.TKey]{})
 	let pair = store.TTuple(&s, []dense.ID[store.TKey]{a, b})
-	let arg = Typed{T: store.TSig(&s, []dense.ID[store.TKey]{n}, pair, none, none)}
-	let xs = Typed{T: store.TSlice(&s, n)}
+	let arg = Typed{store.TSig(&s, []dense.ID[store.TKey]{n}, pair, none, none)}
+	let xs = Typed{store.TSlice(&s, n)}
 	let rows = []bool{false, false}
 	let got = Infer(&s, &f, NoUnions(), Callee{Params: []dense.ID[store.TKey]{store.TSlice(&s, t), store.TSig(&s, []dense.ID[store.TKey]{t}, r, none, none)}, Rows: rows, Base: base}, []dense.ID[store.TKey]{}, []Arg{xs, arg})
 	let concrete = Infer(&s, &f, NoUnions(), Callee{Params: []dense.ID[store.TKey]{store.TSlice(&s, t), store.TSig(&s, []dense.ID[store.TKey]{t}, a, none, none)}, Rows: []bool{false}, Base: base}, []dense.ID[store.TKey]{}, []Arg{xs, arg})
@@ -249,9 +249,9 @@ law SelfArgumentsUnifyByPart(picks []int) {
 	let none = store.TRow(&s, []dense.ID[store.TKey]{})
 	let param = store.TSig(&s, []dense.ID[store.TKey]{a}, store.TSelf(&s, []dense.ID[store.TKey]{u}), none, none)
 	let callee = Callee{Params: []dense.ID[store.TKey]{param}, Rows: []bool{false}, Base: base}
-	let ok = Infer(&s, &f, NoUnions(), callee, []dense.ID[store.TKey]{}, []Arg{Typed{T: store.TSig(&s, []dense.ID[store.TKey]{a}, store.TSelf(&s, []dense.ID[store.TKey]{t}), none, none)}})
-	let plain = Infer(&s, &f, NoUnions(), callee, []dense.ID[store.TKey]{}, []Arg{Typed{T: store.TSig(&s, []dense.ID[store.TKey]{a}, store.TSlice(&s, t), none, none)}})
-	let wide = Infer(&s, &f, NoUnions(), callee, []dense.ID[store.TKey]{}, []Arg{Typed{T: store.TSig(&s, []dense.ID[store.TKey]{a}, store.TSelf(&s, []dense.ID[store.TKey]{t, a}), none, none)}})
+	let ok = Infer(&s, &f, NoUnions(), callee, []dense.ID[store.TKey]{}, []Arg{Typed{store.TSig(&s, []dense.ID[store.TKey]{a}, store.TSelf(&s, []dense.ID[store.TKey]{t}), none, none)}})
+	let plain = Infer(&s, &f, NoUnions(), callee, []dense.ID[store.TKey]{}, []Arg{Typed{store.TSig(&s, []dense.ID[store.TKey]{a}, store.TSlice(&s, t), none, none)}})
+	let wide = Infer(&s, &f, NoUnions(), callee, []dense.ID[store.TKey]{}, []Arg{Typed{store.TSig(&s, []dense.ID[store.TKey]{a}, store.TSelf(&s, []dense.ID[store.TKey]{t, a}), none, none)}})
 	binds(ok, []dense.ID[store.TKey]{t}) && isNone(plain) && isNone(wide) && Depth(f) == 0
 }
 
@@ -293,11 +293,11 @@ law InferWidensVariantsToTheirUnion(picks []int) {
 	let none = []dense.ID[store.TKey]{}
 	let rows = []bool{false}
 	let pair = Callee{Params: []dense.ID[store.TKey]{t, t}, Rows: rows, Base: base}
-	let appends = Infer(&s, &f, u, Callee{Params: []dense.ID[store.TKey]{ts, t}, Rows: rows, Base: base}, none, []Arg{Typed{T: store.TSlice(&s, ut)}, Typed{T: v}})
-	let variantFirst = Infer(&s, &f, u, pair, none, []Arg{Typed{T: v}, Typed{T: ut}})
-	let unionFirst = Infer(&s, &f, u, pair, none, []Arg{Typed{T: ut}, Typed{T: v}})
-	let stranger = Infer(&s, &f, u, pair, none, []Arg{Typed{T: v}, Typed{T: x}})
-	let invariant = Infer(&s, &f, u, Callee{Params: []dense.ID[store.TKey]{t, ts}, Rows: rows, Base: base}, none, []Arg{Typed{T: v}, Typed{T: store.TSlice(&s, ut)}})
+	let appends = Infer(&s, &f, u, Callee{Params: []dense.ID[store.TKey]{ts, t}, Rows: rows, Base: base}, none, []Arg{Typed{store.TSlice(&s, ut)}, Typed{v}})
+	let variantFirst = Infer(&s, &f, u, pair, none, []Arg{Typed{v}, Typed{ut}})
+	let unionFirst = Infer(&s, &f, u, pair, none, []Arg{Typed{ut}, Typed{v}})
+	let stranger = Infer(&s, &f, u, pair, none, []Arg{Typed{v}, Typed{x}})
+	let invariant = Infer(&s, &f, u, Callee{Params: []dense.ID[store.TKey]{t, ts}, Rows: rows, Base: base}, none, []Arg{Typed{v}, Typed{store.TSlice(&s, ut)}})
 	infers(appends, ut) && infers(variantFirst, ut) && infers(unionFirst, ut) && isNone(stranger) && isNone(invariant) && Depth(f) == 0
 }
 
@@ -331,11 +331,11 @@ law InferWidensGenericVariants(picks []int) {
 	let pair = Callee{Params: []dense.ID[store.TKey]{t, t}, Rows: rows, Base: base}
 	let appendTo = Callee{Params: []dense.ID[store.TKey]{ts, t}, Rows: rows, Base: base}
 	let v = if at(picks, 2)%2 == 0 { se } else { nn }
-	let appends = Infer(&s, &f, u, appendTo, none, []Arg{Typed{T: store.TSlice(&s, oe)}, Typed{T: v}})
-	let variantFirst = Infer(&s, &f, u, pair, none, []Arg{Typed{T: v}, Typed{T: oe}})
-	let unionFirst = Infer(&s, &f, u, pair, none, []Arg{Typed{T: oe}, Typed{T: v}})
-	let unwraps = Infer(&s, &f, u, Callee{Params: []dense.ID[store.TKey]{ot}, Rows: rows, Base: base}, none, []Arg{Typed{T: se}})
-	let conflict = Infer(&s, &f, u, pair, none, []Arg{Typed{T: se}, Typed{T: store.TInstance(&s, opt, []dense.ID[store.TKey]{other})}})
+	let appends = Infer(&s, &f, u, appendTo, none, []Arg{Typed{store.TSlice(&s, oe)}, Typed{v}})
+	let variantFirst = Infer(&s, &f, u, pair, none, []Arg{Typed{v}, Typed{oe}})
+	let unionFirst = Infer(&s, &f, u, pair, none, []Arg{Typed{oe}, Typed{v}})
+	let unwraps = Infer(&s, &f, u, Callee{Params: []dense.ID[store.TKey]{ot}, Rows: rows, Base: base}, none, []Arg{Typed{se}})
+	let conflict = Infer(&s, &f, u, pair, none, []Arg{Typed{se}, Typed{store.TInstance(&s, opt, []dense.ID[store.TKey]{other})}})
 	infers(appends, oe) && infers(variantFirst, oe) && infers(unionFirst, oe) && infers(unwraps, e) && isNone(conflict) && Depth(f) == 0
 }
 
@@ -458,7 +458,7 @@ func nify(s mut store.Store, f mut Frame, u Unions, c Call, x0 dense.ID[store.TK
 		case option.None:
 			Bind(f, c, k, y)
 			return true
-		case option.Some{Value: b}:
+		case option.Some{b}:
 			let none = NoValue(s)
 			if b == none || y == none {
 				return b == y
@@ -490,7 +490,7 @@ func nify(s mut store.Store, f mut Frame, u Unions, c Call, x0 dense.ID[store.TK
 			// claim, outside exact mode (unify.go declaredInstance).
 			if mode&exact == 0 {
 				match claimOf(*s, u, y, store.OriginOfType(*s, x)) {
-				case option.Some{Value: cl}:
+				case option.Some{cl}:
 					let claim = if store.KindOfType(*s, y) == store.KInstance { store.TSubst(s, cl, store.OperandsOf(*s, y)) } else { cl }
 					return nify(s, f, u, c, x, claim, mode, d)
 				case option.None:
@@ -666,8 +666,8 @@ law ElidedRowArgumentInGenericClaimInfersEmptyRow(n int) {
 	let mut ok = true
 	for p in []dense.ID[store.TKey]{bare, wrapped} {
 		let callee = Callee{Params: []dense.ID[store.TKey]{p}, Rows: rows, Base: base}
-		ok = ok && binds(Infer(&s, &f, NoUnions(), callee, none, []Arg{Typed{T: elided}}), []dense.ID[store.TKey]{cv, ov, empty})
-		ok = ok && binds(Infer(&s, &f, NoUnions(), callee, none, []Arg{Typed{T: written}}), []dense.ID[store.TKey]{cv, ov, one})
+		ok = ok && binds(Infer(&s, &f, NoUnions(), callee, none, []Arg{Typed{elided}}), []dense.ID[store.TKey]{cv, ov, empty})
+		ok = ok && binds(Infer(&s, &f, NoUnions(), callee, none, []Arg{Typed{written}}), []dense.ID[store.TKey]{cv, ov, one})
 	}
 	// A provider claiming Transport[string, int] infers as its claim.
 	let mut u = NoUnions()
@@ -675,8 +675,8 @@ law ElidedRowArgumentInGenericClaimInfersEmptyRow(n int) {
 	AddClaim(&u, provider, store.TBasic(&s, 41))
 	AddClaim(&u, provider, elided)
 	let callee = Callee{Params: []dense.ID[store.TKey]{bare}, Rows: rows, Base: base}
-	ok = ok && binds(Infer(&s, &f, u, callee, none, []Arg{Typed{T: provider}}), []dense.ID[store.TKey]{cv, ov, empty})
-	ok && isNone(Infer(&s, &f, NoUnions(), callee, none, []Arg{Typed{T: provider}})) && Depth(f) == 0
+	ok = ok && binds(Infer(&s, &f, u, callee, none, []Arg{Typed{provider}}), []dense.ID[store.TKey]{cv, ov, empty})
+	ok && isNone(Infer(&s, &f, NoUnions(), callee, none, []Arg{Typed{provider}})) && Depth(f) == 0
 }
 
 // InferMatchesGenericProviderClaims: an argument that is an instance of a
@@ -715,11 +715,11 @@ law InferMatchesGenericProviderClaims(n int) {
 	let swappedArg = store.TInstance(&s, by, []dense.ID[store.TKey]{ov, cv})
 	let otherArg = store.TInstance(&s, other, []dense.ID[store.TKey]{cv})
 	let mut ok = true
-	ok = ok && binds(Infer(&s, &f, u, orderCal, none, []Arg{Typed{T: naturalArg}}), []dense.ID[store.TKey]{cv})
-	ok = ok && binds(Infer(&s, &f, u, orderCal, none, []Arg{Typed{T: byArg}}), []dense.ID[store.TKey]{ov})
-	ok = ok && binds(Infer(&s, &f, u, orderCal, none, []Arg{Typed{T: swappedArg}}), []dense.ID[store.TKey]{cv})
-	ok = ok && isNone(Infer(&s, &f, u, orderCal, none, []Arg{Typed{T: otherArg}}))
-	ok = ok && isNone(Infer(&s, &f, NoUnions(), orderCal, none, []Arg{Typed{T: naturalArg}}))
+	ok = ok && binds(Infer(&s, &f, u, orderCal, none, []Arg{Typed{naturalArg}}), []dense.ID[store.TKey]{cv})
+	ok = ok && binds(Infer(&s, &f, u, orderCal, none, []Arg{Typed{byArg}}), []dense.ID[store.TKey]{ov})
+	ok = ok && binds(Infer(&s, &f, u, orderCal, none, []Arg{Typed{swappedArg}}), []dense.ID[store.TKey]{cv})
+	ok = ok && isNone(Infer(&s, &f, u, orderCal, none, []Arg{Typed{otherArg}}))
+	ok = ok && isNone(Infer(&s, &f, NoUnions(), orderCal, none, []Arg{Typed{naturalArg}}))
 	// Provider[cv] claims Transport[cv, ov], its trailing row omitted.
 	let c1 = Begin(&f, []bool{false, false, true}, base)
 	let cp = Param(&s, c1, 0)
@@ -730,7 +730,7 @@ law InferMatchesGenericProviderClaims(n int) {
 	let trCal = Callee{Params: []dense.ID[store.TKey]{store.TInstance(&s, tr, []dense.ID[store.TKey]{cp, op, fp})}, Rows: rows3, Base: base}
 	let provArg = store.TInstance(&s, provider, []dense.ID[store.TKey]{cv})
 	let empty = store.TRow(&s, []dense.ID[store.TKey]{})
-	ok = ok && binds(Infer(&s, &f, u, trCal, none, []Arg{Typed{T: provArg}}), []dense.ID[store.TKey]{cv, ov, empty})
+	ok = ok && binds(Infer(&s, &f, u, trCal, none, []Arg{Typed{provArg}}), []dense.ID[store.TKey]{cv, ov, empty})
 	ok && Depth(f) == 0
 }
 
@@ -772,7 +772,7 @@ func unifyRow(s mut store.Store, f mut Frame, c Call, p dense.ID[store.TKey], a 
 				}
 				frees = frees + 1
 				continue
-			case option.Some{Value: b}:
+			case option.Some{b}:
 				if store.KindOfType(*s, b) == store.KRow {
 					if f.slots[c.at+k].joined && firstJoined < 0 {
 						firstJoined = k
@@ -796,7 +796,7 @@ func unifyRow(s mut store.Store, f mut Frame, c Call, p dense.ID[store.TKey], a 
 		}
 	} else if firstJoined >= 0 && extra.Len() > 0 {
 		match Binding(*f, c, firstJoined) {
-		case option.Some{Value: b}:
+		case option.Some{b}:
 			Bind(f, c, firstJoined, store.TRow(s, union(*s, store.OperandsOf(*s, b), extra)))
 		case option.None:
 		}
@@ -820,7 +820,7 @@ law InferWidensJoinedRowParameters(picks []int) {
 	let p = store.TInstance(&s, origin, []dense.ID[store.TKey]{b, store.TRow(&s, []dense.ID[store.TKey]{rowParam})})
 	let a1 = store.TInstance(&s, origin, []dense.ID[store.TKey]{b, store.TRow(&s, []dense.ID[store.TKey]{e1})})
 	let a2 = store.TInstance(&s, origin, []dense.ID[store.TKey]{b, store.TRow(&s, []dense.ID[store.TKey]{e2})})
-	let got = Infer(&s, &f, NoUnions(), Callee{Params: []dense.ID[store.TKey]{p, p}, Rows: []bool{true}, Base: base}, []dense.ID[store.TKey]{}, []Arg{Typed{T: a1}, Typed{T: a2}})
+	let got = Infer(&s, &f, NoUnions(), Callee{Params: []dense.ID[store.TKey]{p, p}, Rows: []bool{true}, Base: base}, []dense.ID[store.TKey]{}, []Arg{Typed{a1}, Typed{a2}})
 	infers(got, store.TRow(&s, []dense.ID[store.TKey]{e1, e2})) && Depth(f) == 0
 }
 

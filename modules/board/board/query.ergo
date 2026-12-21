@@ -142,18 +142,18 @@ func parseTerm(t string) TextTerm fails Invalid {
 		if strings.TrimSpace(inner) == "" || strings.Contains(inner, "\"") {
 			return badQuery("a phrase needs text and no inner quote")
 		}
-		return Phrase{Text: inner}
+		return Phrase{inner}
 	}
 	if !plainValue(t) || strings.Contains(t, ":") {
 		return badQuery("keyword \(t) is not plain")
 	}
-	Word{Text: t}
+	Word{t}
 }
 
 func parseLabelTest(v string) LabelTest {
 	let eq = strings.Index(v, "=")
 	if eq < 0 {
-		return HasLabel{Key: v}
+		return HasLabel{v}
 	}
 	LabelIs{Key: strings.Slice(v, 0, eq), Value: strings.Slice(v, eq+1, strings.Bytes(v).Len())}
 }
@@ -217,20 +217,20 @@ func ParseQuery(text string) Query fails Invalid {
 	let mut sawHours = false
 	for tok in try splitTokens(text) {
 		if strings.HasPrefix(tok, "\"") {
-			clauses = clauses.Append(TextAny{Terms: []TextTerm{try parseTerm(tok)}})
+			clauses = clauses.Append(TextAny{[]TextTerm{try parseTerm(tok)}})
 			continue
 		}
 		let colon = strings.Index(tok, ":")
 		if colon < 0 {
-			clauses = clauses.Append(TextAny{Terms: []TextTerm{try parseTerm(tok)}})
+			clauses = clauses.Append(TextAny{[]TextTerm{try parseTerm(tok)}})
 			continue
 		}
 		let key = strings.Slice(tok, 0, colon)
 		let v = strings.Slice(tok, colon+1, strings.Bytes(tok).Len())
 		if key == "mention" {
-			clauses = clauses.Append(MentionsAny{Who: try parseValues(key, v)})
+			clauses = clauses.Append(MentionsAny{try parseValues(key, v)})
 		} else if key == "by" {
-			clauses = clauses.Append(ByAny{Who: try parseValues(key, v)})
+			clauses = clauses.Append(ByAny{try parseValues(key, v)})
 		} else if key == "in" {
 			let mut paths = []string{}
 			for p in try parseValues(key, v) {
@@ -241,9 +241,9 @@ func ParseQuery(text string) Query fails Invalid {
 					return badQuery("in: empty path")
 				}
 			}
-			clauses = clauses.Append(InAny{Paths: paths})
+			clauses = clauses.Append(InAny{paths})
 		} else if key == "kind" {
-			clauses = clauses.Append(KindAny{Kinds: try parseValues(key, v)})
+			clauses = clauses.Append(KindAny{try parseValues(key, v)})
 		} else if key == "label" {
 			let mut tests = []LabelTest{}
 			for a in try parseValues(key, v) {
@@ -260,13 +260,13 @@ func ParseQuery(text string) Query fails Invalid {
 				}
 				tests = tests.Append(t)
 			}
-			clauses = clauses.Append(LabelAny{Tests: tests})
+			clauses = clauses.Append(LabelAny{tests})
 		} else if key == "text" {
 			let mut terms = []TextTerm{}
 			for a in try splitAlternatives(v) {
 				terms = terms.Append(try parseTerm(a))
 			}
-			clauses = clauses.Append(TextAny{Terms: terms})
+			clauses = clauses.Append(TextAny{terms})
 		} else if key == "thread" {
 			if v != "me" {
 				return badQuery("thread: only thread:me is known")
@@ -278,13 +278,13 @@ func ParseQuery(text string) Query fails Invalid {
 			}
 			sawDeliver = true
 			if key == "every" {
-				deliver = EveryMinutes{Minutes: try parseEvery(v)}
+				deliver = EveryMinutes{try parseEvery(v)}
 			} else {
 				let mut times = []int{}
 				for a in try parseValues(key, v) {
 					times = times.Append(try parseClock(a))
 				}
-				deliver = DailyAt{Minutes: times}
+				deliver = DailyAt{times}
 			}
 		} else if key == "hours" {
 			if sawHours {
@@ -732,8 +732,8 @@ func roundTripClause(k int, n int) Clause {
 	let who = []string{"me", "@bob", "google:bob+fx", "google:alice"}
 	let paths = []string{"dev", "ops/deploy", "team"}
 	let kinds = []string{"post", "reply", "answer", "task", "task-completed", "question", "review"}
-	let labels = []LabelTest{HasLabel{Key: "stage"}, LabelIs{Key: "env", Value: "prod"}, LabelIs{Key: "a.b", Value: "x=y"}}
-	let terms = []TextTerm{Word{Text: "deploy"}, Word{Text: "Ship"}, Phrase{Text: "ship it"}, Phrase{Text: "a, b: c"}}
+	let labels = []LabelTest{HasLabel{"stage"}, LabelIs{Key: "env", Value: "prod"}, LabelIs{Key: "a.b", Value: "x=y"}}
+	let terms = []TextTerm{Word{"deploy"}, Word{"Ship"}, Phrase{"ship it"}, Phrase{"a, b: c"}}
 	let count = 1 + ((n%3)+3)%3
 	let mut ws = []string{}
 	let mut ps = []string{}
@@ -749,17 +749,17 @@ func roundTripClause(k int, n int) Clause {
 	}
 	match ((k % 7) + 7) % 7 {
 	case 0:
-		MentionsAny{Who: ws}
+		MentionsAny{ws}
 	case 1:
-		ByAny{Who: ws}
+		ByAny{ws}
 	case 2:
-		InAny{Paths: ps}
+		InAny{ps}
 	case 3:
-		KindAny{Kinds: ks}
+		KindAny{ks}
 	case 4:
-		LabelAny{Tests: ls}
+		LabelAny{ls}
 	case 5:
-		TextAny{Terms: ts}
+		TextAny{ts}
 	case _:
 		InMyThread
 	}
@@ -770,9 +770,9 @@ func roundTripRule(d int, h int) TimeRule {
 	case 0:
 		TimeRule{Deliver: AtOnce, Hours: AnyHours}.Deliver
 	case 1:
-		EveryMinutes{Minutes: 1 + ((d%1440)+1440)%1440}
+		EveryMinutes{1 + ((d%1440)+1440)%1440}
 	case _:
-		DailyAt{Minutes: []int{((d % 1440) + 1440) % 1440, ((h % 1440) + 1440) % 1440}}
+		DailyAt{[]int{((d % 1440) + 1440) % 1440, ((h % 1440) + 1440) % 1440}}
 	}
 	let from = ((h % 1440) + 1440) % 1440
 	let hours = if h%2 == 0 { TimeRule{Deliver: AtOnce, Hours: AnyHours}.Hours } else { Within{From: from, To: (from + 1 + ((d%600)+600)%600) % 1440} }

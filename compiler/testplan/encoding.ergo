@@ -111,7 +111,7 @@ func keyWhyWalk(p TypePool, tid uint32, seen mut strSet) string {
 
 // KeyWhy explains why values of tid have no canonical state key, or "" if keyable.
 func KeyWhy(p TypePool, tid uint32) string {
-	let mut seen = strSet{m: Map[string, bool]{}}
+	let mut seen = strSet{Map[string, bool]{}}
 	keyWhyWalk(p, tid, &seen)
 }
 

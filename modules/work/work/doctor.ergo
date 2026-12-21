@@ -177,7 +177,7 @@ func Doctor(t Tool, o DoctorOptions) Report fails NoBase | BadConfig | Unkept | 
 	if !o.Here {
 		notes = slices.Concat(notes, try strayNotes(t))
 	}
-	let rift = if o.Rift { try RiftLeft(t, RiftOptions{Registry: o.Registry}) } else { []string{} }
+	let rift = if o.Rift { try RiftLeft(t, RiftOptions{o.Registry}) } else { []string{} }
 	if rift.Len() > 0 {
 		notes = notes.Append("\(rift.Len()) Rift copies of the base are no workspace: run work adopt-rift")
 	}
@@ -476,7 +476,7 @@ func registered(t Tool) []string fails Unkept {
 	case fs.NotFound:
 		return []string{}
 	case fs.Denied, fs.Failed:
-		return Unkept{Reason: "\(BasesFile(t.data)) does not read"}
+		return Unkept{"\(BasesFile(t.data)) does not read"}
 	}
 	let mut out = []string{}
 	for line in strings.Split(text, "\n") {

@@ -36,7 +36,7 @@ func TOML(input content.ContentInput) content.MappedErgo {
 	for e in mapped.Spans.Entries {
 		entries = entries.Append(content.SpanMapping{..e, Source: content.NewSpan(uint32(0), uint32(input.Bytes.Len()))})
 	}
-	content.MappedErgo{..mapped, Spans: content.SourceSpanMap{Entries: entries}}
+	content.MappedErgo{..mapped, Spans: content.SourceSpanMap{entries}}
 }
 
 // tomlMark is the length of the UTF-8 byte order mark that starts bs: 3,
@@ -86,7 +86,7 @@ func tomlAt(bs []byte, at int, reason string) content.MappedErgo {
 	}
 	let message = "not TOML at line " + strconv.Itoa(line) + ", column " + strconv.Itoa(col) + ": " + reason
 	let diag = content.ErrorDiag(uint32(start), uint32(end), "datafile-syntax", message, "")
-	content.MappedErgo{Source: "", Spans: content.SourceSpanMap{Entries: []content.SpanMapping{}}, Diags: []content.MapperDiag{diag}, Digest: []byte{}}
+	content.MappedErgo{Source: "", Spans: content.SourceSpanMap{[]content.SpanMapping{}}, Diags: []content.MapperDiag{diag}, Digest: []byte{}}
 }
 
 // tomlBareByte is whether c may appear in a bare TOML key.

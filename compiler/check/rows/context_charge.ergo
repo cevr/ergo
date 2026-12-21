@@ -25,7 +25,7 @@ func chargeContext(env rowEnv, w mut walker, s store.Store, k expr.Pkg, a dense.
 			for i in 0..syntax.Len(cb.Entries) {
 				let e = syntax.ContextEntryOf(p.Tree, syntax.Item(p.Tree, cb.Entries, i))
 				match dense.Unpack(e.Value) {
-				case option.Some{Value: v}:
+				case option.Some{v}:
 					walk(env, w, s, k, v)
 				case option.None:
 					chargeContext(env, w, s, k, e.Key)
@@ -41,8 +41,8 @@ func chargeContext(env rowEnv, w mut walker, s store.Store, k expr.Pkg, a dense.
 	if syntax.KindOf(p.Tree, ua) != syntax.KIdent {
 		return
 	}
-	let lit = match localContext(k, w.file, ua) {
-	case option.Some{Value: l}:
+	let lit = match expr.LocalContext(k, w.file, ua) {
+	case option.Some{l}:
 		l
 	case option.None:
 		return
@@ -55,7 +55,7 @@ func chargeContext(env rowEnv, w mut walker, s store.Store, k expr.Pkg, a dense.
 		let ce = syntax.CallExprOf(p.Tree, x)
 		let mut uses = []dense.ID[store.TKey]{}
 		match sigOf(env, w, s, k, x, ce.Fun) {
-		case option.Some{Value: sig}:
+		case option.Some{sig}:
 			let ops = store.OperandsOf(s, sig)
 			if ops.Len() >= 3 {
 				uses = store.OperandsOf(s, ops[ops.Len()-1])
@@ -65,7 +65,7 @@ func chargeContext(env rowEnv, w mut walker, s store.Store, k expr.Pkg, a dense.
 		let pn = bind.PNodeOf(k.Ps, w.file, x)
 		if dense.In(env.caps, pn) {
 			match dense.Unpack(dense.Of(env.caps, pn)) {
-			case option.Some{Value: cap}:
+			case option.Some{cap}:
 				uses = uses.Append(cap)
 			case option.None:
 			}
@@ -151,35 +151,6 @@ law InlineAndNestedWithContextProvidersChargeAndRecordFacts(n int) {
 	ok
 }
 
-func localContext(k expr.Pkg, file int, a dense.ID[syntax.Node]) option.Option[dense.ID[syntax.Node]] {
-	match bind.ResolutionOf(k.U, k.Ps, bind.PNodeOf(k.Ps, file, a)) {
-	case bind.Declared as d:
-		match dense.Unpack(bind.ParentOf(k.Ps, d.At)) {
-		case option.Some{Value: up}:
-			let (f, row) = bind.RowOf(k.Ps, up)
-			if f != file {
-				return option.None
-			}
-			let q = k.Parsed[f]
-			match syntax.ViewOf(q.Tree, syntax.NodeAt(q.Tree, row)) {
-			case syntax.VarSpec as sp:
-				match dense.Unpack(sp.Value) {
-				case option.Some{Value: v}:
-					if syntax.KindOf(q.Tree, v) == syntax.KContextLit { option.Some{Value: v} } else { option.None }
-				case option.None:
-					option.None
-				}
-			case _:
-				option.None
-			}
-		case option.None:
-			option.None
-		}
-	case _:
-		option.None
-	}
-}
-
 func providerCalls(p syntax.Parsed, x dense.ID[syntax.Node], acc []dense.ID[syntax.Node]) []dense.ID[syntax.Node] {
 	let kd = syntax.KindOf(p.Tree, x)
 	if kd == syntax.KFuncLit {
@@ -191,7 +162,7 @@ func providerCalls(p syntax.Parsed, x dense.ID[syntax.Node], acc []dense.ID[synt
 		let ce = syntax.CallExprOf(p.Tree, x)
 		if isWith(p, ce.Fun) {
 			match dense.Unpack(ce.Trailing) {
-			case option.Some{Value: b}:
+			case option.Some{b}:
 				skip = dense.Index(b)
 			case option.None:
 			}

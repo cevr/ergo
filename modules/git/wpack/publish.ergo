@@ -33,7 +33,7 @@ func collectBatchEdges(format oid.Format, incoming []PackObject, existing Map[st
 	for i, obj in incoming {
 		let id = oid.HashObject(format, obj.Kind, obj.Data) catch {
 		case oid.Collision as c:
-			return Collision{Digest: c.Digest}
+			return Collision{c.Digest}
 		}
 		present = present.Put(oid.Hex(id), true)
 		hashed = hashed.Append(hashedPackObj{
@@ -111,27 +111,27 @@ func VerifyConnectivity(format oid.Format, incoming []PackObject, odb option.Opt
 func validateIdxAndPackBytes(format oid.Format, idxPath string, idxRaw []byte, packPath string, packRaw []byte) fails InvalidPack {
 	let parsedIdx = packidx.Parse(format, idxRaw) catch {
 	case packidx.Truncated:
-		return InvalidPack{Reason: "truncated pack index"}
+		return InvalidPack{"truncated pack index"}
 	case packidx.BadMagic as e:
-		return InvalidPack{Reason: e.Reason}
+		return InvalidPack{e.Reason}
 	case packidx.UnsupportedVersion:
-		return InvalidPack{Reason: "unsupported pack index version"}
+		return InvalidPack{"unsupported pack index version"}
 	case packidx.CorruptFanout:
-		return InvalidPack{Reason: "corrupt pack index fanout"}
+		return InvalidPack{"corrupt pack index fanout"}
 	case packidx.UnsortedOIDs:
-		return InvalidPack{Reason: "unsorted OIDs in pack index"}
+		return InvalidPack{"unsorted OIDs in pack index"}
 	case packidx.BadLargeOffset:
-		return InvalidPack{Reason: "invalid large offset in pack index"}
+		return InvalidPack{"invalid large offset in pack index"}
 	case packidx.ChecksumMismatch:
-		return InvalidPack{Reason: "pack index checksum mismatch"}
+		return InvalidPack{"pack index checksum mismatch"}
 	case packidx.WrongFormat as e:
-		return InvalidPack{Reason: e.Reason}
+		return InvalidPack{e.Reason}
 	}
 	let _ = pack.ValidatePackPair(format, idxPath, parsedIdx, packPath, packRaw) catch {
 	case pack.Corrupt as e:
-		return InvalidPack{Reason: e.Why}
+		return InvalidPack{e.Why}
 	case pack.MismatchedPair:
-		return InvalidPack{Reason: "pack and index checksums do not match"}
+		return InvalidPack{"pack and index checksums do not match"}
 	}
 }
 
@@ -211,7 +211,7 @@ func PublishPackWithFault(objectsDir string, built BuiltPack, fault PublishFault
 		match fault {
 		case FaultBeforePackRename:
 			removeQuietly(tmpPackPath)
-			return FaultInjected{Stage: "before-pack-rename"}
+			return FaultInjected{"before-pack-rename"}
 		case FaultNone, FaultBeforeIdxRename, FaultInvalidIdx:
 		}
 		try renameChecked(tmpPackPath, finalPackPath, "rename-pack")
@@ -247,7 +247,7 @@ func PublishPackWithFault(objectsDir string, built BuiltPack, fault PublishFault
 		match fault {
 		case FaultBeforeIdxRename:
 			removeQuietly(tmpIdxPath)
-			return FaultInjected{Stage: "before-idx-rename"}
+			return FaultInjected{"before-idx-rename"}
 		case FaultNone, FaultBeforePackRename, FaultInvalidIdx:
 		}
 		try renameChecked(tmpIdxPath, finalIdxPath, "rename-idx")
@@ -258,7 +258,7 @@ func PublishPackWithFault(objectsDir string, built BuiltPack, fault PublishFault
 		match fault {
 		case FaultBeforePackRename:
 			removeQuietly(tmpPackPath)
-			return FaultInjected{Stage: "before-pack-rename"}
+			return FaultInjected{"before-pack-rename"}
 		case FaultNone, FaultBeforeIdxRename, FaultInvalidIdx:
 		}
 		try renameChecked(tmpPackPath, finalPackPath, "rename-pack")
@@ -298,9 +298,9 @@ func PublishQuarantinedPack(format oid.Format, objectsDir string, alternates []s
 	let cleanDir = filepath.Clean(objectsDir)
 	let odb = pack.Open(format, cleanDir, alternates, delta.DefaultLimits()) catch {
 	case pack.Corrupt as e:
-		return InvalidPack{Reason: e.Why}
+		return InvalidPack{e.Why}
 	case pack.MismatchedPair as e:
-		return InvalidPack{Reason: "mismatched pack pair: " + e.PackPath}
+		return InvalidPack{"mismatched pack pair: " + e.PackPath}
 	case pack.IOFailed as e:
 		return IOFailed{Op: e.Op, Detail: e.Detail}
 	}
@@ -317,29 +317,29 @@ func PublishQuarantinedPack(format oid.Format, objectsDir string, alternates []s
 		cleanQuarantineDir(qDir, option.None)
 		return e
 	}
-	VerifyConnectivity(format, objects, option.Some[pack.ODB]{Value: odb}) catch {
+	VerifyConnectivity(format, objects, option.Some[pack.ODB]{odb}) catch {
 	case Collision as e:
-		cleanQuarantineDir(qDir, option.Some[PublishedPack]{Value: staged})
+		cleanQuarantineDir(qDir, option.Some[PublishedPack]{staged})
 		return e
 	case DanglingObject as e:
-		cleanQuarantineDir(qDir, option.Some[PublishedPack]{Value: staged})
+		cleanQuarantineDir(qDir, option.Some[PublishedPack]{staged})
 		return e
 	case CorruptObject as e:
-		cleanQuarantineDir(qDir, option.Some[PublishedPack]{Value: staged})
+		cleanQuarantineDir(qDir, option.Some[PublishedPack]{staged})
 		return e
 	}
 	let published = PublishPackWithFault(cleanDir, built, fault) catch {
 	case InvalidPack as e:
-		cleanQuarantineDir(qDir, option.Some[PublishedPack]{Value: staged})
+		cleanQuarantineDir(qDir, option.Some[PublishedPack]{staged})
 		return e
 	case FaultInjected as e:
-		cleanQuarantineDir(qDir, option.Some[PublishedPack]{Value: staged})
+		cleanQuarantineDir(qDir, option.Some[PublishedPack]{staged})
 		return e
 	case IOFailed as e:
-		cleanQuarantineDir(qDir, option.Some[PublishedPack]{Value: staged})
+		cleanQuarantineDir(qDir, option.Some[PublishedPack]{staged})
 		return e
 	}
-	cleanQuarantineDir(qDir, option.Some[PublishedPack]{Value: staged})
+	cleanQuarantineDir(qDir, option.Some[PublishedPack]{staged})
 	(built, published)
 }
 
@@ -350,20 +350,20 @@ func PublishLooseBatch(format oid.Format, objectsDir string, alternates []string
 	let cleanDir = filepath.Clean(objectsDir)
 	let odb = pack.Open(format, cleanDir, alternates, delta.DefaultLimits()) catch {
 	case pack.Corrupt as e:
-		return InvalidPack{Reason: e.Why}
+		return InvalidPack{e.Why}
 	case pack.MismatchedPair as e:
-		return InvalidPack{Reason: "mismatched pack pair: " + e.PackPath}
+		return InvalidPack{"mismatched pack pair: " + e.PackPath}
 	case pack.IOFailed as e:
 		return IOFailed{Op: e.Op, Detail: e.Detail}
 	}
-	try VerifyConnectivity(format, objects, option.Some[pack.ODB]{Value: odb})
+	try VerifyConnectivity(format, objects, option.Some[pack.ODB]{odb})
 	let (unique, _) = try dedupPackObjects(format, objects)
 	let ls = loose.NewStore(format, cleanDir, alternates)
 	let mut ids = []oid.OID{}
 	for obj in unique {
 		let id = loose.InstallObject(ls, obj.kind, obj.data) catch {
 		case loose.Collision as c:
-			return Collision{Digest: c.Digest}
+			return Collision{c.Digest}
 		case loose.IOFailed as e:
 			return IOFailed{Op: e.Op, Detail: e.Detail}
 		}
@@ -402,14 +402,14 @@ func Publish(m MemoryPublisher, objects []PackObject) BuiltPack fails Collision 
 	let materialized = with context { delta.BaseSource: delta.EmptyBases } {
 		delta.MaterializePack(built.PackBytes, m.format, delta.DefaultLimits()) catch {
 		case delta.Truncated, delta.CorruptDelta, delta.BaseSizeMismatch, delta.TargetSizeMismatch, delta.LimitExceeded, delta.BadOfsDistance, delta.BadPackHeader, delta.DepthExceeded, delta.MissingBase, delta.ZlibFailed:
-			return InvalidPack{Reason: "built pack failed delta materialization"}
+			return InvalidPack{"built pack failed delta materialization"}
 		}
 	}
 	let mut nextKnown = m.known.Get()
 	for obj in materialized {
 		let id = m.store.Install(obj.Kind, obj.Data) catch {
 		case pack.Collision as c:
-			return Collision{Digest: c.Digest}
+			return Collision{c.Digest}
 		case pack.IOFailed as e:
 			return IOFailed{Op: e.Op, Detail: e.Detail}
 		}

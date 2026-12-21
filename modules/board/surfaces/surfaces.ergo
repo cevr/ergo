@@ -109,69 +109,69 @@ type surfaceStep {
 func baseSurfaceScript() []surfaceStep {
 	let fakeSecret = synthToken("ghp"+"_", "abcdefghijklmnopqrstuvwxyz0123456789")
 	[]surfaceStep{
-		surfaceStep{caller: surfaceAliceCaller(), req: boardapi.WhoamiRequest{Input: board.WhoamiInput{Board: option.None}}},
-		surfaceStep{caller: surfaceUnauthCaller(), req: boardapi.WhoamiRequest{Input: board.WhoamiInput{Board: option.None}}},
+		surfaceStep{caller: surfaceAliceCaller(), req: boardapi.WhoamiRequest{board.WhoamiInput{option.None}}},
+		surfaceStep{caller: surfaceUnauthCaller(), req: boardapi.WhoamiRequest{board.WhoamiInput{option.None}}},
 		surfaceStep{caller: surfaceAliceCaller(), req: boardapi.BoardsRequest},
-		surfaceStep{caller: surfaceAdminCaller(), req: boardapi.ChannelCreateRequest{Input: board.ChannelCreateInput{Board: option.None, Path: "priv", Private: true}}},
-		surfaceStep{caller: surfaceAdminCaller(), req: boardapi.PostRequest{Input: board.PostInput{Board: option.None, Channel: "priv", Text: "classified secret note", Labels: []string{}, NoSync: false, IdempotencyKey: option.None}}},
-		surfaceStep{caller: surfaceAliceCaller(), req: boardapi.ReadRequest{Input: board.ReadInput{Board: option.None, Channel: option.Some[string]{Value: "priv"}, ID: option.None, By: option.None, Mentions: option.None, Label: []string{}, Text: option.None, After: option.None, Limit: option.None}}},
-		surfaceStep{caller: surfaceAliceCaller(), req: boardapi.PostRequest{Input: board.PostInput{Board: option.None, Channel: "dev", Text: "hello @bob ship alpha", Labels: []string{"env=prod"}, NoSync: false, IdempotencyKey: option.Some[string]{Value: "k-1"}}}},
-		surfaceStep{caller: surfaceAliceCaller(), req: boardapi.PostRequest{Input: board.PostInput{Board: option.None, Channel: "dev", Text: "different payload", Labels: []string{}, NoSync: false, IdempotencyKey: option.Some[string]{Value: "k-1"}}}},
-		surfaceStep{caller: surfaceAliceCaller(), req: boardapi.PostRequest{Input: board.PostInput{Board: option.None, Channel: "dev", Text: "leak \(fakeSecret)", Labels: []string{}, NoSync: false, IdempotencyKey: option.None}}},
-		surfaceStep{caller: surfaceAliceCaller(), req: boardapi.ThreadReplyRequest{Input: board.ReplyInput{Board: option.None, ID: "msg_2", Text: "reply alpha", After: option.Some[string]{Value: "msg_2"}, Labels: []string{}, NoSync: false, IdempotencyKey: option.None}}},
-		surfaceStep{caller: surfaceAliceCaller(), req: boardapi.EditRequest{Input: board.EditInput{Board: option.None, ID: "msg_2", Text: "edited alpha @bob", IfRevision: option.Some[int]{Value: 1}}}},
-		surfaceStep{caller: surfaceAliceCaller(), req: boardapi.ReactRequest{Input: board.ReactInput{Board: option.None, ID: "msg_2", Emoji: "rocket", Remove: false}}},
-		surfaceStep{caller: surfaceAliceCaller(), req: boardapi.LabelRequest{Input: board.LabelInput{Board: option.None, ID: "msg_2", Set: []string{"stage=ok"}, Unset: []string{}, If: []string{"env=prod"}, IfUnset: []string{}}}},
-		surfaceStep{caller: surfaceAliceCaller(), req: boardapi.SearchRequest{Input: board.SearchInput{Board: option.None, Query: "alpha", Channel: option.None, Limit: option.Some[int]{Value: 10}}}},
-		surfaceStep{caller: surfaceAliceCaller(), req: boardapi.AskRequest{Input: board.AskInput{Board: option.None, Channel: option.Some[string]{Value: "dev"}, Thread: option.None, Text: "ship now?", To: []board.ActorID{"google:bob"}, OnlyFromAsked: true, ExpiresInMs: option.None, NoSync: false, IdempotencyKey: option.None}}},
-		surfaceStep{caller: surfaceAliceCaller(), req: boardapi.AskWithdrawRequest{Input: board.AskWithdrawInput{Board: option.None, ID: "msg_4"}}},
-		surfaceStep{caller: surfaceAliceCaller(), req: boardapi.TasksPlanRequest{Input: board.TasksPlanInput{
+		surfaceStep{caller: surfaceAdminCaller(), req: boardapi.ChannelCreateRequest{board.ChannelCreateInput{Board: option.None, Path: "priv", Private: true}}},
+		surfaceStep{caller: surfaceAdminCaller(), req: boardapi.PostRequest{board.PostInput{Board: option.None, Channel: "priv", Text: "classified secret note", Labels: []string{}, NoSync: false, IdempotencyKey: option.None}}},
+		surfaceStep{caller: surfaceAliceCaller(), req: boardapi.ReadRequest{board.ReadInput{Board: option.None, Channel: option.Some[string]{"priv"}, ID: option.None, By: option.None, Mentions: option.None, Label: []string{}, Text: option.None, After: option.None, Limit: option.None}}},
+		surfaceStep{caller: surfaceAliceCaller(), req: boardapi.PostRequest{board.PostInput{Board: option.None, Channel: "dev", Text: "hello @bob ship alpha", Labels: []string{"env=prod"}, NoSync: false, IdempotencyKey: option.Some[string]{"k-1"}}}},
+		surfaceStep{caller: surfaceAliceCaller(), req: boardapi.PostRequest{board.PostInput{Board: option.None, Channel: "dev", Text: "different payload", Labels: []string{}, NoSync: false, IdempotencyKey: option.Some[string]{"k-1"}}}},
+		surfaceStep{caller: surfaceAliceCaller(), req: boardapi.PostRequest{board.PostInput{Board: option.None, Channel: "dev", Text: "leak \(fakeSecret)", Labels: []string{}, NoSync: false, IdempotencyKey: option.None}}},
+		surfaceStep{caller: surfaceAliceCaller(), req: boardapi.ThreadReplyRequest{board.ReplyInput{Board: option.None, ID: "msg_2", Text: "reply alpha", After: option.Some[string]{"msg_2"}, Labels: []string{}, NoSync: false, IdempotencyKey: option.None}}},
+		surfaceStep{caller: surfaceAliceCaller(), req: boardapi.EditRequest{board.EditInput{Board: option.None, ID: "msg_2", Text: "edited alpha @bob", IfRevision: option.Some[int]{1}}}},
+		surfaceStep{caller: surfaceAliceCaller(), req: boardapi.ReactRequest{board.ReactInput{Board: option.None, ID: "msg_2", Emoji: "rocket", Remove: false}}},
+		surfaceStep{caller: surfaceAliceCaller(), req: boardapi.LabelRequest{board.LabelInput{Board: option.None, ID: "msg_2", Set: []string{"stage=ok"}, Unset: []string{}, If: []string{"env=prod"}, IfUnset: []string{}}}},
+		surfaceStep{caller: surfaceAliceCaller(), req: boardapi.SearchRequest{board.SearchInput{Board: option.None, Query: "alpha", Channel: option.None, Limit: option.Some[int]{10}}}},
+		surfaceStep{caller: surfaceAliceCaller(), req: boardapi.AskRequest{board.AskInput{Board: option.None, Channel: option.Some[string]{"dev"}, Thread: option.None, Text: "ship now?", To: []board.ActorID{"google:bob"}, OnlyFromAsked: true, ExpiresInMs: option.None, NoSync: false, IdempotencyKey: option.None}}},
+		surfaceStep{caller: surfaceAliceCaller(), req: boardapi.AskWithdrawRequest{board.AskWithdrawInput{Board: option.None, ID: "msg_4"}}},
+		surfaceStep{caller: surfaceAliceCaller(), req: boardapi.TasksPlanRequest{board.TasksPlanInput{
 			Board:   option.None,
 			Channel: "dev",
 			Tasks:   []board.PlanTaskSpec{
 				board.PlanTaskSpec{Key: "a", Text: "build alpha", Labels: Map[string, string]{}, Needs: []string{}, For: "", NoSync: false},
 				board.PlanTaskSpec{Key: "b", Text: "deploy alpha", Labels: Map[string, string]{}, Needs: []string{"a"}, For: "", NoSync: false},
 			},
-			IdempotencyKey: option.Some[string]{Value: "p-1"},
+			IdempotencyKey: option.Some[string]{"p-1"},
 		}}},
-		surfaceStep{caller: surfaceBobAgentCaller(), req: boardapi.TasksClaimRequest{Input: board.TasksClaimInput{Board: option.None, ID: option.Some[string]{Value: "msg_5"}, Ready: option.None, Label: []string{}, LeaseMs: option.Some[int]{Value: 60000}}}},
-		surfaceStep{caller: surfaceAliceAgentCaller(), req: boardapi.TasksClaimRequest{Input: board.TasksClaimInput{Board: option.None, ID: option.Some[string]{Value: "msg_5"}, Ready: option.None, Label: []string{}, LeaseMs: option.Some[int]{Value: 60000}}}},
-		surfaceStep{caller: surfaceAliceAgentCaller(), req: boardapi.TasksCompleteRequest{Input: board.TasksCompleteInput{Board: option.None, ID: "msg_5", Token: 99, Result: option.Some[string]{Value: "stale"}}}},
-		surfaceStep{caller: surfaceAliceAgentCaller(), req: boardapi.TasksCompleteRequest{Input: board.TasksCompleteInput{Board: option.None, ID: "msg_5", Token: 1, Result: option.Some[string]{Value: "built"}}}},
-		surfaceStep{caller: surfaceAliceAgentCaller(), req: boardapi.BoardCreateRequest{Input: board.BoardCreateInput{Name: "blocked-by-profile"}}},
-		surfaceStep{caller: surfaceAdminCaller(), req: boardapi.GrantExplainRequest{Input: board.GrantExplainInput{Board: option.None, Channel: "dev", Principal: option.None}}},
-		surfaceStep{caller: surfaceAliceCaller(), req: boardapi.EventsRequest{Input: surfaceEventsInput("mention:@bob \"ship alpha\" kind:post,reply every:30m")}},
-		surfaceStep{caller: surfaceAliceCaller(), req: boardapi.EventsRequest{Input: surfaceEventsInput("in:priv")}},
-		surfaceStep{caller: surfaceAliceCaller(), req: boardapi.EventsRequest{Input: surfaceEventsInput("label: \"unclosed")}},
-		surfaceStep{caller: surfaceAliceCaller(), req: boardapi.WaitRequest{Input: surfaceWaitInput("mention:@bob \"ship alpha\"")}},
-		surfaceStep{caller: surfaceAliceCaller(), req: boardapi.WaitRequest{Input: surfaceWaitInput("in:priv")}},
-		surfaceStep{caller: surfaceAliceCaller(), req: boardapi.WaitRequest{Input: surfaceWaitInput("label: \"unclosed")}},
+		surfaceStep{caller: surfaceBobAgentCaller(), req: boardapi.TasksClaimRequest{board.TasksClaimInput{Board: option.None, ID: option.Some[string]{"msg_5"}, Ready: option.None, Label: []string{}, LeaseMs: option.Some[int]{60000}}}},
+		surfaceStep{caller: surfaceAliceAgentCaller(), req: boardapi.TasksClaimRequest{board.TasksClaimInput{Board: option.None, ID: option.Some[string]{"msg_5"}, Ready: option.None, Label: []string{}, LeaseMs: option.Some[int]{60000}}}},
+		surfaceStep{caller: surfaceAliceAgentCaller(), req: boardapi.TasksCompleteRequest{board.TasksCompleteInput{Board: option.None, ID: "msg_5", Token: 99, Result: option.Some[string]{"stale"}}}},
+		surfaceStep{caller: surfaceAliceAgentCaller(), req: boardapi.TasksCompleteRequest{board.TasksCompleteInput{Board: option.None, ID: "msg_5", Token: 1, Result: option.Some[string]{"built"}}}},
+		surfaceStep{caller: surfaceAliceAgentCaller(), req: boardapi.BoardCreateRequest{board.BoardCreateInput{"blocked-by-profile"}}},
+		surfaceStep{caller: surfaceAdminCaller(), req: boardapi.GrantExplainRequest{board.GrantExplainInput{Board: option.None, Channel: "dev", Principal: option.None}}},
+		surfaceStep{caller: surfaceAliceCaller(), req: boardapi.EventsRequest{surfaceEventsInput("mention:@bob \"ship alpha\" kind:post,reply every:30m")}},
+		surfaceStep{caller: surfaceAliceCaller(), req: boardapi.EventsRequest{surfaceEventsInput("in:priv")}},
+		surfaceStep{caller: surfaceAliceCaller(), req: boardapi.EventsRequest{surfaceEventsInput("label: \"unclosed")}},
+		surfaceStep{caller: surfaceAliceCaller(), req: boardapi.WaitRequest{surfaceWaitInput("mention:@bob \"ship alpha\"")}},
+		surfaceStep{caller: surfaceAliceCaller(), req: boardapi.WaitRequest{surfaceWaitInput("in:priv")}},
+		surfaceStep{caller: surfaceAliceCaller(), req: boardapi.WaitRequest{surfaceWaitInput("label: \"unclosed")}},
 	}
 }
 
 func surfaceWaitInput(query string) board.WaitInput {
-	board.WaitInput{Board: option.None, Query: query, After: option.None, TimeoutMs: option.Some{Value: 0}}
+	board.WaitInput{Board: option.None, Query: query, After: option.None, TimeoutMs: option.Some{0}}
 }
 
 func surfaceEventsInput(query string) board.EventsInput {
-	board.EventsInput{Board: option.None, Query: query, After: option.None, Since: option.None, Until: option.None, WithinMs: option.None, Limit: option.Some{Value: 20}}
+	board.EventsInput{Board: option.None, Query: query, After: option.None, Since: option.None, Until: option.None, WithinMs: option.None, Limit: option.Some{20}}
 }
 
 func generatedSurfaceStep(k int, idx int) surfaceStep {
 	let n = if k < 0 { -k } else { k }
 	match n % 6 {
 	case 0:
-		surfaceStep{caller: surfaceAliceCaller(), req: boardapi.PostRequest{Input: board.PostInput{Board: option.None, Channel: "dev", Text: "gen-\(idx)", Labels: []string{}, NoSync: false, IdempotencyKey: option.None}}}
+		surfaceStep{caller: surfaceAliceCaller(), req: boardapi.PostRequest{board.PostInput{Board: option.None, Channel: "dev", Text: "gen-\(idx)", Labels: []string{}, NoSync: false, IdempotencyKey: option.None}}}
 	case 1:
-		surfaceStep{caller: surfaceAliceCaller(), req: boardapi.ReadRequest{Input: board.ReadInput{Board: option.None, Channel: option.Some[string]{Value: "dev"}, ID: option.None, By: option.None, Mentions: option.None, Label: []string{}, Text: option.None, After: option.None, Limit: option.Some[int]{Value: 10}}}}
+		surfaceStep{caller: surfaceAliceCaller(), req: boardapi.ReadRequest{board.ReadInput{Board: option.None, Channel: option.Some[string]{"dev"}, ID: option.None, By: option.None, Mentions: option.None, Label: []string{}, Text: option.None, After: option.None, Limit: option.Some[int]{10}}}}
 	case 2:
-		surfaceStep{caller: surfaceAliceCaller(), req: boardapi.TasksListRequest{Input: board.TasksListInput{Board: option.None, Channel: option.None, State: option.Some[string]{Value: "all"}, Label: []string{}, By: option.None, For: option.None, Limit: option.Some[int]{Value: 20}}}}
+		surfaceStep{caller: surfaceAliceCaller(), req: boardapi.TasksListRequest{board.TasksListInput{Board: option.None, Channel: option.None, State: option.Some[string]{"all"}, Label: []string{}, By: option.None, For: option.None, Limit: option.Some[int]{20}}}}
 	case 3:
-		surfaceStep{caller: surfaceAliceCaller(), req: boardapi.ChannelsRequest{Input: board.ChannelsInput{Board: option.None, Prefix: option.None}}}
+		surfaceStep{caller: surfaceAliceCaller(), req: boardapi.ChannelsRequest{board.ChannelsInput{Board: option.None, Prefix: option.None}}}
 	case 4:
-		surfaceStep{caller: surfaceAliceCaller(), req: boardapi.ActorsRequest{Input: board.ActorsInput{Query: option.Some[string]{Value: "al"}}}}
+		surfaceStep{caller: surfaceAliceCaller(), req: boardapi.ActorsRequest{board.ActorsInput{option.Some[string]{"al"}}}}
 	case _:
-		surfaceStep{caller: surfaceAliceCaller(), req: boardapi.ReadRequest{Input: board.ReadInput{Board: option.None, Channel: option.None, ID: option.Some[string]{Value: "msg_9999"}, By: option.None, Mentions: option.None, Label: []string{}, Text: option.None, After: option.None, Limit: option.None}}}
+		surfaceStep{caller: surfaceAliceCaller(), req: boardapi.ReadRequest{board.ReadInput{Board: option.None, Channel: option.None, ID: option.Some[string]{"msg_9999"}, By: option.None, Mentions: option.None, Label: []string{}, Text: option.None, After: option.None, Limit: option.None}}}
 	}
 }
 
@@ -250,23 +250,23 @@ func drawBoardAct() boardExploreAct needs gen.Draws {
 func stepOfBoardAct(a boardExploreAct) surfaceStep {
 	match a.Kind {
 	case 0:
-		surfaceStep{caller: surfaceAliceCaller(), req: boardapi.PostRequest{Input: board.PostInput{Board: option.None, Channel: "dev", Text: a.Body, Labels: []string{"env=prod"}, NoSync: false, IdempotencyKey: option.Some[string]{Value: a.Key}}}}
+		surfaceStep{caller: surfaceAliceCaller(), req: boardapi.PostRequest{board.PostInput{Board: option.None, Channel: "dev", Text: a.Body, Labels: []string{"env=prod"}, NoSync: false, IdempotencyKey: option.Some[string]{a.Key}}}}
 	case 1:
-		surfaceStep{caller: surfaceAliceCaller(), req: boardapi.PostRequest{Input: board.PostInput{Board: option.None, Channel: "dev", Text: "plain note", Labels: []string{}, NoSync: false, IdempotencyKey: option.None}}}
+		surfaceStep{caller: surfaceAliceCaller(), req: boardapi.PostRequest{board.PostInput{Board: option.None, Channel: "dev", Text: "plain note", Labels: []string{}, NoSync: false, IdempotencyKey: option.None}}}
 	case 2:
-		surfaceStep{caller: surfaceAliceCaller(), req: boardapi.ReadRequest{Input: board.ReadInput{Board: option.None, Channel: option.Some[string]{Value: "dev"}, ID: option.None, By: option.None, Mentions: option.None, Label: []string{}, Text: option.None, After: option.None, Limit: option.Some[int]{Value: 10}}}}
+		surfaceStep{caller: surfaceAliceCaller(), req: boardapi.ReadRequest{board.ReadInput{Board: option.None, Channel: option.Some[string]{"dev"}, ID: option.None, By: option.None, Mentions: option.None, Label: []string{}, Text: option.None, After: option.None, Limit: option.Some[int]{10}}}}
 	case 3:
-		surfaceStep{caller: surfaceAdminCaller(), req: boardapi.ChannelCreateRequest{Input: board.ChannelCreateInput{Board: option.None, Path: "priv", Private: true}}}
+		surfaceStep{caller: surfaceAdminCaller(), req: boardapi.ChannelCreateRequest{board.ChannelCreateInput{Board: option.None, Path: "priv", Private: true}}}
 	case 4:
-		surfaceStep{caller: surfaceAliceCaller(), req: boardapi.ReadRequest{Input: board.ReadInput{Board: option.None, Channel: option.Some[string]{Value: "priv"}, ID: option.None, By: option.None, Mentions: option.None, Label: []string{}, Text: option.None, After: option.None, Limit: option.None}}}
+		surfaceStep{caller: surfaceAliceCaller(), req: boardapi.ReadRequest{board.ReadInput{Board: option.None, Channel: option.Some[string]{"priv"}, ID: option.None, By: option.None, Mentions: option.None, Label: []string{}, Text: option.None, After: option.None, Limit: option.None}}}
 	case 5:
-		surfaceStep{caller: surfaceAliceCaller(), req: boardapi.TasksCreateRequest{Input: board.TasksCreateInput{Board: option.None, Channel: option.Some[string]{Value: "dev"}, ID: option.None, Text: option.Some[string]{Value: "work item"}, Labels: []string{}, Needs: []board.MessageID{}, For: option.None, Claim: false, LeaseMs: option.None, NoSync: false, IdempotencyKey: option.None}}}
+		surfaceStep{caller: surfaceAliceCaller(), req: boardapi.TasksCreateRequest{board.TasksCreateInput{Board: option.None, Channel: option.Some[string]{"dev"}, ID: option.None, Text: option.Some[string]{"work item"}, Labels: []string{}, Needs: []board.MessageID{}, For: option.None, Claim: false, LeaseMs: option.None, NoSync: false, IdempotencyKey: option.None}}}
 	case 6:
-		surfaceStep{caller: surfaceAliceAgentCaller(), req: boardapi.TasksClaimRequest{Input: board.TasksClaimInput{Board: option.None, ID: option.None, Ready: option.Some[string]{Value: "dev"}, Label: []string{}, LeaseMs: option.Some[int]{Value: 60000}}}}
+		surfaceStep{caller: surfaceAliceAgentCaller(), req: boardapi.TasksClaimRequest{board.TasksClaimInput{Board: option.None, ID: option.None, Ready: option.Some[string]{"dev"}, Label: []string{}, LeaseMs: option.Some[int]{60000}}}}
 	case 7:
-		surfaceStep{caller: surfaceAliceCaller(), req: boardapi.SearchRequest{Input: board.SearchInput{Board: option.None, Query: "hello", Channel: option.None, Limit: option.Some[int]{Value: 10}}}}
+		surfaceStep{caller: surfaceAliceCaller(), req: boardapi.SearchRequest{board.SearchInput{Board: option.None, Query: "hello", Channel: option.None, Limit: option.Some[int]{10}}}}
 	case 8:
-		surfaceStep{caller: surfaceUnauthCaller(), req: boardapi.WhoamiRequest{Input: board.WhoamiInput{Board: option.None}}}
+		surfaceStep{caller: surfaceUnauthCaller(), req: boardapi.WhoamiRequest{board.WhoamiInput{option.None}}}
 	case _:
 		surfaceStep{caller: surfaceAliceCaller(), req: boardapi.BoardsRequest}
 	}
@@ -395,10 +395,10 @@ test TestMcpToolsNeverAcceptAsOrProfile {
 
 test TestCliPolicyCodes {
 	let pol = CliPolicy()
-	assert pol.Code(boardapi.Unauthenticated{E: board.Unauthenticated}) == 3
-	assert pol.Code(boardapi.NotFound{E: board.NotFound{What: "msg_1"}}) == 1
-	assert pol.Code(boardapi.Forbidden{E: board.Forbidden{Permission: "manage", Channel: "*"}}) == 1
-	assert pol.Code(boardapi.ClaimLost{E: board.ClaimLost}) == 1
+	assert pol.Code(boardapi.Unauthenticated{board.Unauthenticated}) == 3
+	assert pol.Code(boardapi.NotFound{board.NotFound{"msg_1"}}) == 1
+	assert pol.Code(boardapi.Forbidden{board.Forbidden{Permission: "manage", Channel: "*"}}) == 1
+	assert pol.Code(boardapi.ClaimLost{board.ClaimLost}) == 1
 }
 
 test TestClaimResultTrustedBoundary {
@@ -407,9 +407,9 @@ test TestClaimResultTrustedBoundary {
 	let h = board.NewHandler(store, surfaceAliceCaller(), clock, board.NewScanWaiter(store))
 	let created = board.TasksCreate(h, board.TasksCreateInput{
 		Board:          option.None,
-		Channel:        option.Some[string]{Value: "dev"},
+		Channel:        option.Some[string]{"dev"},
 		ID:             option.None,
-		Text:           option.Some[string]{Value: "run checks"},
+		Text:           option.Some[string]{"run checks"},
 		Labels:         []string{},
 		Needs:          []board.MessageID{},
 		For:            option.None,
@@ -425,7 +425,7 @@ test TestClaimResultTrustedBoundary {
 	let listed = board.TasksList(h, board.TasksListInput{
 		Board:   option.None,
 		Channel: option.None,
-		State:   option.Some[string]{Value: "all"},
+		State:   option.Some[string]{"all"},
 		Label:   []string{},
 		By:      option.None,
 		For:     option.None,
@@ -439,10 +439,10 @@ test TestClaimResultTrustedBoundary {
 	let agent = board.NewHandler(store, surfaceAliceAgentCaller(), clock, board.NewScanWaiter(store))
 	let claimed = board.TasksClaim(agent, board.TasksClaimInput{
 		Board:   option.None,
-		ID:      option.Some[string]{Value: created.ID},
+		ID:      option.Some[string]{created.ID},
 		Ready:   option.None,
 		Label:   []string{},
-		LeaseMs: option.Some[int]{Value: 60000},
+		LeaseMs: option.Some[int]{60000},
 	}) catch {
 	case board.StoreFailed | board.Unauthenticated | board.Forbidden | board.NotFound | board.Invalid | board.Gone | board.BoardNotFound | board.BoardArchived | board.TaskClaimedRefusal | board.TaskAssignedRefusal | board.TaskWaitingRefusal | board.TaskBlockedRefusal | board.TaskFinished | board.TaskOwnerUntrusted | board.NothingReady:
 		assert false
@@ -473,7 +473,7 @@ test TestReadRefusesPrivateChannel {
 	}
 	let alice = board.NewHandler(store, surfaceAliceCaller(), clock, board.NewScanWaiter(store))
 	let mut denied = false
-	let _ = board.Read(alice, board.ReadInput{Board: option.None, Channel: option.Some[string]{Value: "priv"}, ID: option.None, By: option.None, Mentions: option.None, Label: []string{}, Text: option.None, After: option.None, Limit: option.None}) catch {
+	let _ = board.Read(alice, board.ReadInput{Board: option.None, Channel: option.Some[string]{"priv"}, ID: option.None, By: option.None, Mentions: option.None, Label: []string{}, Text: option.None, After: option.None, Limit: option.None}) catch {
 	case board.NotFound:
 		denied = true
 		board.ReadReply{Kind: "", Board: "", Cursor: 0, Threads: []board.ThreadSummary{}, Message: option.None, Replies: []board.MessageView{}, Task: option.None, Ask: option.None}
@@ -498,7 +498,7 @@ func seedEventsFixture(store memory.Store, clock time.Clock) fails board.Refusal
 	try board.Post(admin, board.PostInput{Board: option.None, Channel: "priv", Text: "@alice deploy: ship it today", Labels: []string{"env=prod"}, NoSync: false, IdempotencyKey: option.None})
 	try board.Post(bob, board.PostInput{Board: option.None, Channel: "dev", Text: "dev is open @alice", Labels: []string{}, NoSync: false, IdempotencyKey: option.None})
 	try board.Post(bob, board.PostInput{Board: option.None, Channel: "ops", Text: "ops is open", Labels: []string{}, NoSync: false, IdempotencyKey: option.None})
-	let asked = try bob.Ask(board.AskInput{Board: option.None, Channel: option.Some{Value: "team"}, Thread: option.None, Text: "can @alice review the deploy plan?", To: []board.ActorID{"google:alice"}, OnlyFromAsked: false, ExpiresInMs: option.None, NoSync: false, IdempotencyKey: option.None})
+	let asked = try bob.Ask(board.AskInput{Board: option.None, Channel: option.Some{"team"}, Thread: option.None, Text: "can @alice review the deploy plan?", To: []board.ActorID{"google:alice"}, OnlyFromAsked: false, ExpiresInMs: option.None, NoSync: false, IdempotencyKey: option.None})
 	try board.ThreadReply(bob, board.ReplyInput{Board: option.None, ID: asked.ID, Text: "ship it after review", After: option.None, Labels: []string{}, NoSync: false, IdempotencyKey: option.None})
 }
 
@@ -526,7 +526,7 @@ func Await(w stagedWaiter, boardName string, after board.Cursor, timeout duratio
 	if n%2 == 0 {
 		let texts = []string{"deploy alpha", "ship it @bob", "Review the plan"}
 		let labels = if (n/2)%2 == 0 { []string{"env=prod"} } else { []string{} }
-		let _ = board.Post(w.poster, board.PostInput{Board: option.Some[string]{Value: boardName}, Channel: "dev", Text: texts[(n/2)%texts.Len()], Labels: labels, NoSync: false, IdempotencyKey: option.None}) catch {
+		let _ = board.Post(w.poster, board.PostInput{Board: option.Some[string]{boardName}, Channel: "dev", Text: texts[(n/2)%texts.Len()], Labels: labels, NoSync: false, IdempotencyKey: option.None}) catch {
 		case _:
 			board.PostReply{ID: "", Board: "", Cursor: 0, Mentioned: []board.ActorID{}, Unresolved: []string{}}
 		}
@@ -560,7 +560,7 @@ func echoTool(name string) mcp.Tool {
 		case mcp.ToolError as e:
 			return e
 		case mcp.UnknownTool as e:
-			return mcp.ToolError{Message: "no tool is named " + e.Name}
+			return mcp.ToolError{"no tool is named " + e.Name}
 		}
 		let (_, back) = boardmcp.Arguments(r)
 		back
@@ -588,7 +588,7 @@ func echoed(name string, arguments json.Value) string {
 func isTaggedOption(v json.Value) bool {
 	match mcp.Field(v, "_tag") {
 	case option.Some[json.Value] as t:
-		t.Value == (json.Str{Value: "Some"}) || t.Value == (json.Str{Value: "None"})
+		t.Value == (json.Str{"Some"}) || t.Value == (json.Str{"None"})
 	case option.None:
 		false
 	}

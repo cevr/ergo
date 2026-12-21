@@ -40,7 +40,7 @@ func EscapingParams(files []bind.File, u bind.Uses, ps bind.Parents, s store.Sto
 				(fd.Body, nonEscapingParams(p, ps, f, ft.Params), has(ft.Results))
 			case syntax.LawDecl as ld:
 				let lp = match dense.Unpack(ld.Params) {
-				case option.Some{Value: l}:
+				case option.Some{l}:
 					nonEscapingParams(p, ps, f, l)
 				case option.None:
 					[]dense.ID[store.PNode]{}
@@ -50,7 +50,7 @@ func EscapingParams(files []bind.File, u bind.Uses, ps bind.Parents, s store.Sto
 				continue
 			}
 			let body = match dense.Unpack(written) {
-			case option.Some{Value: b}:
+			case option.Some{b}:
 				b
 			case option.None:
 				continue
@@ -163,7 +163,7 @@ func nonEscapingParams(p syntax.Parsed, ps bind.Parents, f int, l dense.ID[synta
 			match syntax.ViewOf(p.Tree, syntax.Item(p.Tree, fl.List, i)) {
 			case syntax.Field as fd:
 				match dense.Unpack(fd.Type) {
-				case option.Some{Value: t}:
+				case option.Some{t}:
 					if fd.Own < 0 && syntax.KindOf(p.Tree, t) == syntax.KFuncType {
 						for j in 0..syntax.Len(fd.Names) {
 							out = out.Append(bind.PNodeOf(ps, f, syntax.Item(p.Tree, fd.Names, j)))
@@ -207,7 +207,7 @@ func escapingAliases(p syntax.Parsed, u bind.Uses, ps bind.Parents, f int, body 
 				continue
 			}
 			match dense.Unpack(vs.Value) {
-			case option.Some{Value: v}:
+			case option.Some{v}:
 				let val = syntax.Unparen(p, v)
 				if syntax.KindOf(p.Tree, val) != syntax.KIdent {
 					continue
@@ -235,7 +235,7 @@ func bodyTail(p syntax.Parsed, body dense.ID[syntax.Node]) option.Option[dense.I
 	}
 	match syntax.ViewOf(p.Tree, syntax.Item(p.Tree, l, n-1)) {
 	case syntax.ExprStmt as es:
-		option.Some{Value: es.X}
+		option.Some{es.X}
 	case _:
 		option.None
 	}
@@ -250,7 +250,7 @@ test NonEscapingTailRefused {
 
 func keeps(p syntax.Parsed, ps bind.Parents, f int, x dense.ID[syntax.Node], tail option.Option[dense.ID[syntax.Node]], valued bool, w capturesWalk) bool {
 	match tail {
-	case option.Some{Value: t}:
+	case option.Some{t}:
 		if valued && t == x {
 			return true
 		}
@@ -261,7 +261,7 @@ func keeps(p syntax.Parsed, ps bind.Parents, f int, x dense.ID[syntax.Node], tai
 	let mut first = true
 	for {
 		match dense.Unpack(bind.ParentOf(ps, cur)) {
-		case option.Some{Value: up}:
+		case option.Some{up}:
 			let (_, row) = bind.RowOf(ps, up)
 			let y = syntax.NodeAt(p.Tree, row)
 			let k = syntax.KindOf(p.Tree, y)
@@ -285,7 +285,7 @@ func keeps(p syntax.Parsed, ps bind.Parents, f int, x dense.ID[syntax.Node], tai
 				}
 				if k == syntax.KKeyValueExpr && syntax.KeyValueExprOf(p.Tree, y).Value == child {
 					match dense.Unpack(bind.ParentOf(ps, up)) {
-					case option.Some{Value: gp}:
+					case option.Some{gp}:
 						let (_, grow) = bind.RowOf(ps, gp)
 						if syntax.KindOf(p.Tree, syntax.NodeAt(p.Tree, grow)) == syntax.KCompositeLit {
 							return enclosedByDecl(p, ps, f, gp)
@@ -306,7 +306,7 @@ func enclosedByDecl(p syntax.Parsed, ps bind.Parents, f int, n dense.ID[store.PN
 	let mut cur = n
 	for {
 		match dense.Unpack(bind.ParentOf(ps, cur)) {
-		case option.Some{Value: up}:
+		case option.Some{up}:
 			let (_, row) = bind.RowOf(ps, up)
 			let k = syntax.KindOf(p.Tree, syntax.NodeAt(p.Tree, row))
 			if k == syntax.KFuncLit {

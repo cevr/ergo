@@ -62,7 +62,7 @@ func Spans(c Counters) []profile.Span { c.state.Get().spans }
 type Sampler { runs Map[string, profile.Run] } implements profile.Sampler
 
 // NewSampler is a sampler that answers runs[path] for path.
-func NewSampler(runs Map[string, profile.Run]) Sampler { Sampler{runs: runs} }
+func NewSampler(runs Map[string, profile.Run]) Sampler { Sampler{runs} }
 
 func Sample(s Sampler, path string, args []string, env Map[string, string], dir string) profile.Run fails profile.NoCounter | profile.NotOnThisOs | profile.Failed {
 	match s.runs.Get(path) {

@@ -885,7 +885,7 @@ func capCallOf(pb mut Pb, fb mut Fb, n dense.ID[syntax.Node]) option.Option[dens
 	if ix == 0 {
 		return option.None
 	}
-	option.Some{Value: (try typedOf(pb, fb)).T.Caps[ix-1].T}
+	option.Some{(try typedOf(pb, fb)).T.Caps[ix-1].T}
 }
 
 // withCall is with C { block }: C a context literal (context { K: v,
@@ -990,7 +990,7 @@ func namedContextOption(pb mut Pb, fb mut Fb, name string) option.Option[(int, s
 			match syntax.ViewOf(p.Tree, d) {
 			case syntax.ContextDecl as cd:
 				if syntax.NameText(p, cd.Name) == name {
-					return option.Some{Value: (f, cd)}
+					return option.Some{(f, cd)}
 				}
 			case _:
 			}
@@ -3433,7 +3433,7 @@ func testHarnessCap(pb mut Pb, fb mut Fb, body dense.ID[syntax.Node]) option.Opt
 					continue
 				}
 				if types.Harness((try typedAt(pb, c.at)).K.Parsed, c.name) != "" {
-					return option.Some{Value: c}
+					return option.Some{c}
 				}
 			}
 		}

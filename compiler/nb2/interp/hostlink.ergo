@@ -61,7 +61,7 @@ let hostlinkOnDisk = context needs TestAmbient { hostlinkProbe: hostlinkNewDisk(
 func hostlinkNewDisk() hostlinkDisk needs TestAmbient {
 	let h = fs.NewTestHost()
 	let dir = TestFolder()
-	hostlinkDisk{steps: func(k int, text string) []string { hostlinkSteps(h, dir, k, text) }}
+	hostlinkDisk{func(k int, text string) []string { hostlinkSteps(h, dir, k, text) }}
 }
 
 func Steps(d hostlinkDisk, k int, text string) []string { d.steps(k, text) }
@@ -72,7 +72,7 @@ func hostlinkSteps(h fs.Host, dir string, k int, text string) []string {
 	let n = ((k % 4) + 4) % 4
 	let a = dir + "/s\(n)"
 	let b = dir + "/t\(n)"
-	let host = option.Some[fs.Host]{Value: h}
+	let host = option.Some[fs.Host]{h}
 	let mem = fstest.NewMemory()
 	let ask = func(p string, q string) string {
 		let op = with context { fs.Files: mem, fs.Writes: mem, fs.Entries: mem } {

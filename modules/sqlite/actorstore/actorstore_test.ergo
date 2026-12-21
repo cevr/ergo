@@ -50,7 +50,7 @@ func runCrashableCounter(db sqlite.DB, actorID string, initial int, policy super
 		},
 		After: func(s int) option.Option[machines.Timeout[int]] {
 			if s > 0 && s < 100 {
-				option.Some[machines.Timeout[int]]{Value: machines.Timeout[int]{In: 10s, Signal: 99}}
+				option.Some[machines.Timeout[int]]{machines.Timeout[int]{In: 10s, Signal: 99}}
 			} else {
 				option.None
 			}
@@ -109,7 +109,7 @@ func runAtomicCommitAndRollback() bool needs go.Foreign {
 	case sql.Unique | sql.Serialization | sql.Deadlock | sql.Timeout | sql.Closed | sql.Other:
 		return false
 	}
-	if wakes.Len() != 2 || ep != (option.Some[int64]{Value: 1}) {
+	if wakes.Len() != 2 || ep != (option.Some[int64]{1}) {
 		return false
 	}
 	AckOutbox(db, wakes[0].Seq) catch {
@@ -426,7 +426,7 @@ func runReplyWaitsForFencedSave() bool needs go.Foreign {
 			a.Send(r) catch {
 			case actor.Stopped:
 			}
-			actor.Continue[int]{State: s}
+			actor.Continue[int]{s}
 		})
 		let first = askForwarded(actor.Addr(fwd))
 		let newer = AcquireLease(db, "replies") catch {
@@ -435,7 +435,7 @@ func runReplyWaitsForFencedSave() bool needs go.Foreign {
 		}
 		let second = askForwarded(actor.Addr(fwd))
 		actor.Stop(fwd)
-		first == option.Some[int]{Value: 1} && newer.Epoch == 2 && second == option.None
+		first == option.Some[int]{1} && newer.Epoch == 2 && second == option.None
 	}
 }
 
@@ -446,5 +446,5 @@ func askForwarded(addr actor.Address[actor.Reply[int, decodeErr]]) option.Option
 	case _:
 		return option.None
 	}
-	option.Some[int]{Value: got}
+	option.Some[int]{got}
 }

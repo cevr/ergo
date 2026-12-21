@@ -423,11 +423,11 @@ func Of(ds []Decl) Style {
 		case option.None:
 		}
 	}
-	Style{decls: out}
+	Style{out}
 }
 
 // Empty sets nothing.
-func Empty() Style { Style{decls: []Decl{}} }
+func Empty() Style { Style{[]Decl{}} }
 
 // Decls is the style's declarations, ordered by property.
 func Decls(s Style) []Decl { s.decls }
@@ -467,26 +467,26 @@ func Same(a Style, b Style) bool {
 // Helpers that set a group of longhands at once.
 
 // Pad sets the four paddings: vertical v, horizontal h.
-func Pad(v token.SpaceStep, h token.SpaceStep) []Decl { []Decl{PadTop{V: v}, PadBottom{V: v}, PadLeft{V: h}, PadRight{V: h}} }
+func Pad(v token.SpaceStep, h token.SpaceStep) []Decl { []Decl{PadTop{v}, PadBottom{v}, PadLeft{h}, PadRight{h}} }
 
 // Gap sets both gaps.
-func Gap(n token.SpaceStep) []Decl { []Decl{GapX{V: n}, GapY{V: n}} }
+func Gap(n token.SpaceStep) []Decl { []Decl{GapX{n}, GapY{n}} }
 
 // Edge sets a border of width w on every side, in colour c.
 func Edge(w int, c token.Ref) []Decl {
-	[]Decl{EdgeTop{Px: w}, EdgeRight{Px: w}, EdgeBottom{Px: w}, EdgeLeft{Px: w}, EdgeColor{V: c}}
+	[]Decl{EdgeTop{w}, EdgeRight{w}, EdgeBottom{w}, EdgeLeft{w}, EdgeColor{c}}
 }
 
 // Round sets every corner.
-func Round(c Corner) []Decl { []Decl{RoundTL{V: c}, RoundTR{V: c}, RoundBR{V: c}, RoundBL{V: c}} }
+func Round(c Corner) []Decl { []Decl{RoundTL{c}, RoundTR{c}, RoundBR{c}, RoundBL{c}} }
 
 // Inset places an absolute box at n pixels inside each edge of its container.
-func Inset(n int) []Decl { []Decl{Position{V: Absolute}, Top{Px: n}, Right{Px: n}, Bottom{Px: n}, Left{Px: n}} }
+func Inset(n int) []Decl { []Decl{Position{Absolute}, Top{n}, Right{n}, Bottom{n}, Left{n}} }
 
 // Text sets a type step at a density, at its optical size, in weight w.
 func Text(s token.Step, d token.Density, w token.Weight) []Decl {
 	let t = token.TextPx(s, d)
-	[]Decl{FontPx{V: t.Size}, LinePx{V: t.Line}, Axes{Opsz: t.Opsz, Wght: w}}
+	[]Decl{FontPx{t.Size}, LinePx{t.Line}, Axes{Opsz: t.Opsz, Wght: w}}
 }
 
 // State is an interaction state of a box: at rest, under the pointer, holding the focus

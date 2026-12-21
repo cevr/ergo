@@ -231,7 +231,7 @@ func addGraphEdge(b mut graphBuilder, row codegraph.EdgeRow, at nodePosRec) {
 
 func ensureModuleNode(b mut graphBuilder, modPath string) uint32 {
 	match b.modMap.Get(modPath) {
-	case option.Some{Value: id}:
+	case option.Some{id}:
 		id
 	case option.None:
 		let id = addGraphNode(b, codegraph.NodeRow{
@@ -248,7 +248,7 @@ func unitPkgPath(u UnitInput) string {
 		return u.Path
 	}
 	match u.Typed {
-	case option.Some{Value: td}:
+	case option.Some{td}:
 		store.PathOf(td.S)
 	case option.None:
 		""
@@ -258,7 +258,7 @@ func unitPkgPath(u UnitInput) string {
 func ensurePackageNode(b mut graphBuilder, modName string, pkgPath string, sub string) uint32 {
 	let key = modName + "\x00" + pkgPath
 	match b.pkgMap.Get(key) {
-	case option.Some{Value: id}:
+	case option.Some{id}:
 		id
 	case option.None:
 		let parent = if modName != "" { int(ensureModuleNode(b, modName)) } else { -1 }
@@ -315,7 +315,7 @@ func resolveNominalOwner(ctx edgeCtx, typed load.Typed, uMod string, uPath strin
 			if idx >= 0 && idx < typed.K.Foreign.Len() {
 				let fr = typed.K.Foreign[idx]
 				let tm = match ctx.modByPkg.Get(fr.Path) {
-				case option.Some{Value: m}:
+				case option.Some{m}:
 					m
 				case option.None:
 					""
@@ -381,7 +381,7 @@ func declKindForSyntax(p syntax.Parsed, id dense.ID[syntax.Node]) (string, strin
 		let td = syntax.TypeDeclOf(t, id)
 		let mut sub = "type"
 		match dense.Unpack(td.Spec) {
-		case option.Some{Value: sp}:
+		case option.Some{sp}:
 			if syntax.KindOf(t, sp) == syntax.KMachineType {
 				sub = "machine"
 			}
@@ -456,7 +456,7 @@ func addTypeMembers(b mut graphBuilder, pnodeNodes mut []uint32, env declEnv, td
 	let t = env.p.Tree
 	let td = syntax.TypeDeclOf(t, tdID)
 	let sid = match dense.Unpack(td.Spec) {
-	case option.Some{Value: s}:
+	case option.Some{s}:
 		s
 	case option.None:
 		return
@@ -501,7 +501,7 @@ func addTypeMembers(b mut graphBuilder, pnodeNodes mut []uint32, env declEnv, td
 			if mk == syntax.KField {
 				let fd = syntax.FieldOf(t, mid)
 				let isOp = syntax.Len(fd.Names) >= 1 && match dense.Unpack(fd.Type) {
-				case option.Some{Value: ft}:
+				case option.Some{ft}:
 					syntax.KindOf(t, ft) == syntax.KFuncType
 				case option.None:
 					false
@@ -518,7 +518,7 @@ func addTypeMembers(b mut graphBuilder, pnodeNodes mut []uint32, env declEnv, td
 				let vname = NodeText(env.p, vs.Name)
 				let vkey = env.modName + "\x00" + env.pkgPath + "\x00" + vname
 				match (*b).handleMap.Get(vkey) {
-				case option.Some{Value: existing}:
+				case option.Some{existing}:
 					registerPNode(env, pnodeNodes, vs.Name, existing)
 				case option.None:
 					let _ = addMemberNode(b, pnodeNodes, env, ownerNode, "variant", vname, vs.Name)
@@ -562,10 +562,10 @@ law ImportSpecInfoReadsTheGoKeyword() {
 			byPath[path] = isGo
 		}
 	}
-	assert byPath.Get("os") == option.Some{Value: true}
-	assert byPath.Get("net/http") == option.Some{Value: true}
-	assert byPath.Get("strings") == option.Some{Value: false}
-	assert byPath.Get("slices") == option.Some{Value: false}
+	assert byPath.Get("os") == option.Some{true}
+	assert byPath.Get("net/http") == option.Some{true}
+	assert byPath.Get("strings") == option.Some{false}
+	assert byPath.Get("slices") == option.Some{false}
 	true
 }
 
@@ -601,7 +601,7 @@ func recordTopDecls(b mut graphBuilder, pnodeNodes mut []uint32, env declEnv, fu
 			continue
 		}
 		let nid = match dense.Unpack(nameOpt) {
-		case option.Some{Value: n}:
+		case option.Some{n}:
 			n
 		case option.None:
 			continue
@@ -620,13 +620,13 @@ func recordTopDecls(b mut graphBuilder, pnodeNodes mut []uint32, env declEnv, fu
 		let recv0 = if dr.Kind == syntax.KFuncDecl {
 			let fd = syntax.FuncDeclOf(t, id)
 			match dense.Unpack(fd.Recv) {
-			case option.Some{Value: rfl}:
+			case option.Some{rfl}:
 				if syntax.KindOf(t, rfl) == syntax.KFieldList {
 					let fl = syntax.FieldListOf(t, rfl)
 					if syntax.Len(fl.List) > 0 {
 						let f0 = syntax.FieldOf(t, syntax.Item(t, fl.List, 0))
 						match dense.Unpack(f0.Type) {
-						case option.Some{Value: ty}:
+						case option.Some{ty}:
 							typeNodeLastIdent(env.p, t, ty)
 						case option.None:
 							""
@@ -648,7 +648,7 @@ func recordTopDecls(b mut graphBuilder, pnodeNodes mut []uint32, env declEnv, fu
 			""
 		}
 		let fCount = match funcNameCounts.Get(local) {
-		case option.Some{Value: n}:
+		case option.Some{n}:
 			n
 		case option.None:
 			0
@@ -656,7 +656,7 @@ func recordTopDecls(b mut graphBuilder, pnodeNodes mut []uint32, env declEnv, fu
 		let overloadedWithRecv = dr.Kind == syntax.KFuncDecl && fCount > 1 && recv0 != ""
 		let key = env.modName + "\x00" + env.pkgPath + "\x00" + local
 		match (*b).handleMap.Get(key) {
-		case option.Some{Value: existing}:
+		case option.Some{existing}:
 			if !overloadedWithRecv && (sub != "func" || (*b).nodes[int(existing)].Sub != "func") {
 				registerPNode(env, pnodeNodes, nid, existing)
 				if dr.Kind != syntax.KTypeDecl {
@@ -709,14 +709,14 @@ func recordDeclMembers(b mut graphBuilder, pnodeNodes mut []uint32, env declEnv,
 
 func resolveExternalDecl(b mut graphBuilder, modByPkg Map[string, string], pkgPath string, symName string) uint32 {
 	let modName = match modByPkg.Get(pkgPath) {
-	case option.Some{Value: m}:
+	case option.Some{m}:
 		m
 	case option.None:
 		""
 	}
 	let key = modName + "\x00" + pkgPath + "\x00" + symName
 	match (*b).handleMap.Get(key) {
-	case option.Some{Value: id}:
+	case option.Some{id}:
 		return id
 	case option.None:
 	}
@@ -735,13 +735,13 @@ func resolveExternalDecl(b mut graphBuilder, modByPkg Map[string, string], pkgPa
 func resolveExternalMethod(b mut graphBuilder, modByPkg Map[string, string], pkgPath string, ownerType string, symName string) uint32 {
 	if ownerType != "" {
 		let modName = match modByPkg.Get(pkgPath) {
-		case option.Some{Value: m}:
+		case option.Some{m}:
 			m
 		case option.None:
 			""
 		}
 		match (*b).handleMap.Get(modName + "\x00" + pkgPath + "\x00" + ownerType + "." + symName) {
-		case option.Some{Value: id}:
+		case option.Some{id}:
 			return id
 		case option.None:
 		}
@@ -753,7 +753,7 @@ func resolveExternalMethod(b mut graphBuilder, modByPkg Map[string, string], pkg
 // unit of a program module, or a path std's naming cannot hold.
 func programPathIn(units []UnitInput, unitByPkg Map[string, int], path string) bool {
 	match unitByPkg.Get(path) {
-	case option.Some{Value: i}:
+	case option.Some{i}:
 		let m = units[i].Module
 		m != "" && m != "std" && m != stdModule
 	case option.None:
@@ -793,7 +793,7 @@ func resolveXRefPkg(ctx edgeCtx, typed load.Typed, uMod string, uPath string, xr
 		if di >= 0 && di < typed.K.Foreign.Len() {
 			let fr = typed.K.Foreign[di]
 			let tm = match ctx.modByPkg.Get(fr.Path) {
-			case option.Some{Value: m}:
+			case option.Some{m}:
 				m
 			case option.None:
 				""
@@ -813,7 +813,7 @@ func resolveXRefPkg(ctx edgeCtx, typed load.Typed, uMod string, uPath string, xr
 		let di = int(xref.Decl)
 		let tname = if di >= 0 && di < ifc.Decls.Len() { ifc.Decls[di].Name } else { "" }
 		let tm = match ctx.modByPkg.Get(ifc.Path) {
-		case option.Some{Value: m}:
+		case option.Some{m}:
 			m
 		case option.None:
 			""
@@ -823,7 +823,7 @@ func resolveXRefPkg(ctx edgeCtx, typed load.Typed, uMod string, uPath string, xr
 	if int(xref.Import) <= imps.Len() {
 		let tp = imps[int(xref.Import)-1]
 		let tm = match ctx.modByPkg.Get(tp) {
-		case option.Some{Value: m}:
+		case option.Some{m}:
 			m
 		case option.None:
 			""
@@ -845,14 +845,14 @@ func resolveXRefDecl(b mut graphBuilder, ctx edgeCtx, typed load.Typed, ref stor
 	let targetPath = imps[int(ref.Import)-1]
 	let sym = resolveDepDeclName(typed, targetPath, int(ref.Decl), fallback)
 	let tMod = match ctx.modByPkg.Get(targetPath) {
-	case option.Some{Value: m}:
+	case option.Some{m}:
 		m
 	case option.None:
 		""
 	}
 	let key = tMod + "\x00" + targetPath + "\x00" + sym
 	match (*b).handleMap.Get(key) {
-	case option.Some{Value: id}:
+	case option.Some{id}:
 		id
 	case option.None:
 		resolveExternalDecl(b, ctx.modByPkg, targetPath, sym)
@@ -863,7 +863,7 @@ func materializePendingField(b mut graphBuilder, pnodeNodes mut [][]uint32, pfId
 	let pf = (*b).pendingFields[pfIdx]
 	if (*b).pendingDone[pfIdx] {
 		match (*b).memberMap.Get(pf.key) {
-		case option.Some{Value: id}:
+		case option.Some{id}:
 			return id
 		case option.None:
 			return NoID
@@ -895,11 +895,11 @@ func resolveOwnerMember(b mut graphBuilder, pnodeNodes mut [][]uint32, ctx edgeC
 	let handle = ownerType + "." + member
 	let key = ownerMod + "\x00" + ownerPath + "\x00" + handle
 	match (*b).memberMap.Get(key) {
-	case option.Some{Value: id}:
+	case option.Some{id}:
 		(id, ownerPath)
 	case option.None:
 		match (*b).pendingByKey.Get(key) {
-		case option.Some{Value: pfIdx}:
+		case option.Some{pfIdx}:
 			return (materializePendingField(b, pnodeNodes, pfIdx), ownerPath)
 		case option.None:
 		}
@@ -925,15 +925,15 @@ func ownAliasDecl(b mut graphBuilder, ctx edgeCtx, uIdx int, text string) uint32
 	}
 	let path = unitPkgPath(ctx.units[uIdx])
 	match (*b).preludeAlias.Get(path + "\x00" + text) {
-	case option.Some{Value: name}:
+	case option.Some{name}:
 		let mod = match ctx.modByPkg.Get(path) {
-		case option.Some{Value: m}:
+		case option.Some{m}:
 			m
 		case option.None:
 			""
 		}
 		match (*b).handleMap.Get(mod + "\x00" + path + "\x00" + name) {
-		case option.Some{Value: id}:
+		case option.Some{id}:
 			id
 		case option.None:
 			NoID
@@ -1108,7 +1108,7 @@ law GraphDependencyImplementationIsNotAnImplementation() {
 	}, true)
 	assert !inp.Units[0].Files[0].Parsed.Failed && !inp.Units[1].Files[0].Parsed.Failed && !inp.Units[2].Files[0].Parsed.Failed
 	let g = BuildProgramGraph(inp)
-	assert g.ImplPkgs.Get("m/app") == option.Some{Value: true}
+	assert g.ImplPkgs.Get("m/app") == option.Some{true}
 	assert g.ImplPkgs.Get("m/dep") == option.None
 	true
 }
@@ -1190,9 +1190,9 @@ func lookupStructFieldType(ctx edgeCtx, xRes exprTypeRes, xt dense.ID[store.TKey
 	let (ownerMod, ownerPath, ownerType, okNom) = resolveNominalOwner(ctx, xRes.typed, xRes.uMod, xRes.uPath, xt)
 	if okNom && ownerPath != "" && ownerType != "" {
 		match ctx.unitByPkg.Get(ownerPath) {
-		case option.Some{Value: ouIdx}:
+		case option.Some{ouIdx}:
 			match ctx.units[ouIdx].Typed {
-			case option.Some{Value: otd}:
+			case option.Some{otd}:
 				let res = lookupRecFieldType(otd, ownerMod, ownerPath, xRes, xt, ownerType, fieldName)
 				if dense.Unpack(res.t) != option.None {
 					return res
@@ -1203,7 +1203,7 @@ func lookupStructFieldType(ctx edgeCtx, xRes exprTypeRes, xt dense.ID[store.TKey
 			for dep in xRes.typed.K.Deps {
 				if dep.Path == ownerPath {
 					let depMod = match ctx.modByPkg.Get(dep.Path) {
-					case option.Some{Value: m}:
+					case option.Some{m}:
 						m
 					case option.None:
 						""
@@ -1257,7 +1257,7 @@ func resolveOutsideSliceCall(
 					let sp = syntax.ImportSpecOf(t, syntax.ImportDeclOf(t, dn).Spec)
 					let (ip, _) = importSpecInfo(p, sp)
 					let alias = match dense.Unpack(sp.Name) {
-					case option.Some{Value: an}:
+					case option.Some{an}:
 						NodeText(p, an)
 					case option.None:
 						let slash = strings.LastIndex(ip, "/")
@@ -1272,7 +1272,7 @@ func resolveOutsideSliceCall(
 			let arg0 = syntax.Item(t, ce.Args, 0)
 			let argRes = resolveExprTypeEx(ctx, typed, uIdx, fIdx, uMod, uPath, arg0, depth+1)
 			match dense.Unpack(argRes.t) {
-			case option.Some{Value: rawAt}:
+			case option.Some{rawAt}:
 				let at = unwrapPtrOwnType(argRes.typed.S, rawAt)
 				let ak = store.KindOfType(argRes.typed.S, at)
 				if pkgMatch == "dense" && selName == "Rows" && ak == store.KInstance {
@@ -1310,9 +1310,9 @@ type calleeSrc {
 func calleeSource(ctx edgeCtx, typed load.Typed, fnUnit int, fnName string, declAt dense.Opt[store.PNode], fnPathFound string, callSig dense.Opt[store.TKey]) calleeSrc {
 	if fnUnit >= 0 && fnUnit < ctx.units.Len() && fnName != "" {
 		match ctx.units[fnUnit].Typed {
-		case option.Some{Value: td}:
+		case option.Some{td}:
 			match dense.Unpack(declAt) {
-			case option.Some{Value: da}:
+			case option.Some{da}:
 				let fi = expr.FnAt(td.K, da)
 				if fi >= 0 && fi < td.K.Fns.Len() {
 					return calleeSrc{from: calleeUnit, sig: dense.OptOf(td.K.Fns[fi].Sig)}
@@ -1332,11 +1332,11 @@ func calleeSource(ctx edgeCtx, typed load.Typed, fnUnit int, fnName string, decl
 			if dep.Path == fnPathFound {
 				for tfn in dep.K.Fns {
 					if tfn.File >= 0 && tfn.File < dep.K.Parsed.Len() && !dep.K.Parsed[tfn.File].Failed && validTreeNode(dep.K.Parsed[tfn.File], tfn.Name) && NodeText(dep.K.Parsed[tfn.File], tfn.Name) == fnName {
-						return calleeSrc{from: calleeDep{at: di}, sig: dense.OptOf(tfn.Sig)}
+						return calleeSrc{from: calleeDep{di}, sig: dense.OptOf(tfn.Sig)}
 					}
 				}
 				if dense.Unpack(callSig) != option.None {
-					return calleeSrc{from: calleeDep{at: di}, sig: callSig}
+					return calleeSrc{from: calleeDep{di}, sig: callSig}
 				}
 				break
 			}
@@ -1375,7 +1375,7 @@ func resolveGenericCallSliceElem(ctx edgeCtx, typed load.Typed, uIdx int, fIdx i
 			if im.Ref.Import > uint32(0) && int(im.Ref.Import) <= imps.Len() {
 				fnPathFound = imps[int(im.Ref.Import)-1]
 				match ctx.unitByPkg.Get(fnPathFound) {
-				case option.Some{Value: tu}:
+				case option.Some{tu}:
 					fnUnit = tu
 				case option.None:
 				}
@@ -1389,7 +1389,7 @@ func resolveGenericCallSliceElem(ctx edgeCtx, typed load.Typed, uIdx int, fIdx i
 				if im.Ref.Import > uint32(0) && int(im.Ref.Import) <= imps.Len() {
 					fnPathFound = imps[int(im.Ref.Import)-1]
 					match ctx.unitByPkg.Get(fnPathFound) {
-					case option.Some{Value: tu}:
+					case option.Some{tu}:
 						fnUnit = tu
 					case option.None:
 					}
@@ -1408,7 +1408,7 @@ func resolveGenericCallSliceElem(ctx edgeCtx, typed load.Typed, uIdx int, fIdx i
 			if im.Ref.Import > uint32(0) && int(im.Ref.Import) <= imps.Len() {
 				fnPathFound = imps[int(im.Ref.Import)-1]
 				match ctx.unitByPkg.Get(fnPathFound) {
-				case option.Some{Value: tu}:
+				case option.Some{tu}:
 					fnUnit = tu
 				case option.None:
 				}
@@ -1420,7 +1420,7 @@ func resolveGenericCallSliceElem(ctx edgeCtx, typed load.Typed, uIdx int, fIdx i
 	let fnTyped = match src.from {
 	case calleeUnit:
 		match ctx.units[fnUnit].Typed {
-		case option.Some{Value: td}:
+		case option.Some{td}:
 			td
 		case option.None:
 			typed
@@ -1436,7 +1436,7 @@ func resolveGenericCallSliceElem(ctx edgeCtx, typed load.Typed, uIdx int, fIdx i
 		ctx.units[fnUnit].Module
 	case calleeDep as d:
 		match ctx.modByPkg.Get(typed.K.Deps[d.at].Path) {
-		case option.Some{Value: m}:
+		case option.Some{m}:
 			m
 		case option.None:
 			""
@@ -1454,7 +1454,7 @@ func resolveGenericCallSliceElem(ctx edgeCtx, typed load.Typed, uIdx int, fIdx i
 	}
 	let sigOpt = src.sig
 	let sig = match dense.Unpack(sigOpt) {
-	case option.Some{Value: s}:
+	case option.Some{s}:
 		s
 	case option.None:
 		return resolveOutsideSliceCall(ctx, typed, uIdx, fIdx, uMod, uPath, target, ce, depth)
@@ -1490,7 +1490,7 @@ func resolveGenericCallSliceElem(ctx edgeCtx, typed load.Typed, uIdx int, fIdx i
 			if pOps.Len() > 0 && store.KindOfType(fnTyped.S, pOps[0]) == store.KParam && store.ArgOf(fnTyped.S, pOps[0]) == wantParam {
 				let argRes = resolveExprTypeEx(ctx, typed, uIdx, fIdx, uMod, uPath, syntax.Item(t, ce.Args, ai), depth+1)
 				match dense.Unpack(argRes.t) {
-				case option.Some{Value: rawAt}:
+				case option.Some{rawAt}:
 					let at = unwrapPtrOwnType(argRes.typed.S, rawAt)
 					if store.KindOfType(argRes.typed.S, at) == store.KSlice {
 						let aOps = store.OperandsOf(argRes.typed.S, at)
@@ -1507,7 +1507,7 @@ func resolveGenericCallSliceElem(ctx edgeCtx, typed load.Typed, uIdx int, fIdx i
 				if store.KindOfType(fnTyped.S, pArgs[ji]) == store.KParam && store.ArgOf(fnTyped.S, pArgs[ji]) == wantParam {
 					let argRes = resolveExprTypeEx(ctx, typed, uIdx, fIdx, uMod, uPath, syntax.Item(t, ce.Args, ai), depth+1)
 					match dense.Unpack(argRes.t) {
-					case option.Some{Value: rawAt}:
+					case option.Some{rawAt}:
 						let at = unwrapPtrOwnType(argRes.typed.S, rawAt)
 						if store.KindOfType(argRes.typed.S, at) == store.KInstance {
 							let aArgs = store.OperandsOf(argRes.typed.S, at)
@@ -1526,7 +1526,7 @@ func resolveGenericCallSliceElem(ctx edgeCtx, typed load.Typed, uIdx int, fIdx i
 
 func findEnclosingSwitchStmt(typed load.Typed, ccPN dense.ID[store.PNode], ccFile int, ccT syntax.Tree, ccNode dense.ID[syntax.Node]) (int, dense.Opt[syntax.Node]) {
 	match dense.Unpack(bind.ParentOf(typed.K.Ps, ccPN)) {
-	case option.Some{Value: swPN}:
+	case option.Some{swPN}:
 		let (swFile, swRow) = bind.RowOf(typed.K.Ps, swPN)
 		if swFile >= 0 && swFile < typed.K.Parsed.Len() && !typed.K.Parsed[swFile].Failed {
 			let swT = typed.K.Parsed[swFile].Tree
@@ -1566,7 +1566,7 @@ func findEnclosingSwitchStmt(typed load.Typed, ccPN dense.ID[store.PNode], ccFil
 func positionalFieldName(ctx edgeCtx, p syntax.Parsed, uPath string, cl syntax.CompositeLit, at int) string {
 	let t = p.Tree
 	let (pkg, name) = match dense.Unpack(cl.Type) {
-	case option.Some{Value: cty}:
+	case option.Some{cty}:
 		let base = stripCallTarget(t, cty)
 		let k = syntax.KindOf(t, base)
 		if k == syntax.KIdent {
@@ -1584,9 +1584,9 @@ func positionalFieldName(ctx edgeCtx, p syntax.Parsed, uPath string, cl syntax.C
 		return ""
 	}
 	match ctx.unitByPkg.Get(pkg) {
-	case option.Some{Value: ui}:
+	case option.Some{ui}:
 		match ctx.units[ui].Typed {
-		case option.Some{Value: td}:
+		case option.Some{td}:
 			for rec in td.K.Recs {
 				if rec.Name == name {
 					return if at < rec.Fields.Len() { rec.Fields[at].Name } else { "" }
@@ -1613,7 +1613,7 @@ func importPathOfName(p syntax.Parsed, name string) string {
 			let sp = syntax.ImportSpecOf(t, syntax.ImportDeclOf(t, dn).Spec)
 			let (ip, _) = importSpecInfo(p, sp)
 			let alias = match dense.Unpack(sp.Name) {
-			case option.Some{Value: an}:
+			case option.Some{an}:
 				NodeText(p, an)
 			case option.None:
 				let slash = strings.LastIndex(ip, "/")
@@ -1643,14 +1643,14 @@ func resolvePatternKVField(
 	let empty = exprTypeRes{typed: typed, uMod: uMod, uPath: uPath, t: dense.NoID[store.TKey]()}
 	let clRes = resolveExprTypeEx(ctx, typed, uIdx, clFile, uMod, uPath, clNode, depth+1)
 	match dense.Unpack(clRes.t) {
-	case option.Some{Value: ct}:
+	case option.Some{ct}:
 		let fRes = lookupStructFieldType(ctx, clRes, ct, fieldName)
 		if dense.Unpack(fRes.t) != option.None {
 			return fRes
 		}
 	case option.None:
 		match dense.Unpack(bind.ParentOf(typed.K.Ps, clPN)) {
-		case option.Some{Value: ccPN}:
+		case option.Some{ccPN}:
 			let (ccFile, ccRow) = bind.RowOf(typed.K.Ps, ccPN)
 			if ccFile >= 0 && ccFile < typed.K.Parsed.Len() && !typed.K.Parsed[ccFile].Failed {
 				let ccT = typed.K.Parsed[ccFile].Tree
@@ -1658,7 +1658,7 @@ func resolvePatternKVField(
 				if syntax.KindOf(ccT, ccNode) == syntax.KCaseClause {
 					let (swFile, swOpt) = findEnclosingSwitchStmt(typed, ccPN, ccFile, ccT, ccNode)
 					match dense.Unpack(swOpt) {
-					case option.Some{Value: swNode}:
+					case option.Some{swNode}:
 						let swT = typed.K.Parsed[swFile].Tree
 						let swExpr = if syntax.KindOf(swT, swNode) == syntax.KTypeSwitchStmt {
 							syntax.TypeSwitchStmtOf(swT, swNode).Subject
@@ -1667,11 +1667,11 @@ func resolvePatternKVField(
 						}
 						let swRes = resolveExprTypeEx(ctx, typed, uIdx, swFile, uMod, uPath, swExpr, depth+1)
 						match dense.Unpack(swRes.t) {
-						case option.Some{Value: swt}:
+						case option.Some{swt}:
 							let (_, swPath, _, _) = resolveNominalOwner(ctx, swRes.typed, swRes.uMod, swRes.uPath, swt)
 							let cl = syntax.CompositeLitOf(clT, clNode)
 							let (varPkg, varType) = match dense.Unpack(cl.Type) {
-							case option.Some{Value: cty}:
+							case option.Some{cty}:
 								let baseTy = stripCallTarget(clT, cty)
 								let ctk = syntax.KindOf(clT, baseTy)
 								if ctk == syntax.KIdent {
@@ -1694,9 +1694,9 @@ func resolvePatternKVField(
 							}
 							if varType != "" {
 								match ctx.unitByPkg.Get(tryPkg) {
-								case option.Some{Value: vuIdx}:
+								case option.Some{vuIdx}:
 									match ctx.units[vuIdx].Typed {
-									case option.Some{Value: vtd}:
+									case option.Some{vtd}:
 										for rec in vtd.K.Recs {
 											if rec.Name == varType {
 												for fld in rec.Fields {
@@ -1783,7 +1783,7 @@ func resolveExprTypeEx(ctx edgeCtx, typed load.Typed, uIdx int, fIdx int, uMod s
 		let ce = syntax.CallExprOf(t, node)
 		let fRes = resolveExprTypeEx(ctx, typed, uIdx, fIdx, uMod, uPath, ce.Fun, depth+1)
 		match dense.Unpack(fRes.t) {
-		case option.Some{Value: ft}:
+		case option.Some{ft}:
 			if store.KindOfType(fRes.typed.S, ft) == store.KSig {
 				let ops = store.OperandsOf(fRes.typed.S, ft)
 				if ops.Len() >= 3 {
@@ -1798,7 +1798,7 @@ func resolveExprTypeEx(ctx edgeCtx, typed load.Typed, uIdx int, fIdx int, uMod s
 		let ie = syntax.IndexExprOf(t, node)
 		let xRes = resolveExprTypeEx(ctx, typed, uIdx, fIdx, uMod, uPath, ie.X, depth+1)
 		match dense.Unpack(xRes.t) {
-		case option.Some{Value: xt}:
+		case option.Some{xt}:
 			let cur = unwrapPtrOwnType(xRes.typed.S, xt)
 			let xk = store.KindOfType(xRes.typed.S, cur)
 			if xk == store.KSlice || xk == store.KArray {
@@ -1825,7 +1825,7 @@ func resolveExprTypeEx(ctx edgeCtx, typed load.Typed, uIdx int, fIdx int, uMod s
 		let selName = NodeText(p, se.Sel)
 		let xRes = resolveExprTypeEx(ctx, typed, uIdx, fIdx, uMod, uPath, se.X, depth+1)
 		match dense.Unpack(xRes.t) {
-		case option.Some{Value: xt}:
+		case option.Some{xt}:
 			let fRes = lookupStructFieldType(ctx, xRes, xt, selName)
 			if dense.Unpack(fRes.t) != option.None {
 				return fRes
@@ -1847,7 +1847,7 @@ func resolveExprTypeEx(ctx edgeCtx, typed load.Typed, uIdx int, fIdx int, uMod s
 				}
 			}
 			match dense.Unpack(bind.ParentOf(typed.K.Ps, dec.At)) {
-			case option.Some{Value: parPN}:
+			case option.Some{parPN}:
 				let (parFile, parRow) = bind.RowOf(typed.K.Ps, parPN)
 				let (decFile, decRow) = bind.RowOf(typed.K.Ps, dec.At)
 				if parFile >= 0 && parFile < typed.K.Parsed.Len() && !typed.K.Parsed[parFile].Failed && decFile >= 0 && decFile < typed.K.Parsed.Len() && !typed.K.Parsed[decFile].Failed {
@@ -1859,11 +1859,11 @@ func resolveExprTypeEx(ctx edgeCtx, typed load.Typed, uIdx int, fIdx int, uMod s
 						let rs = syntax.RangeStmtOf(pt, parNode)
 						let colRes = resolveExprTypeEx(ctx, typed, uIdx, parFile, uMod, uPath, rs.X, depth+1)
 						match dense.Unpack(colRes.t) {
-						case option.Some{Value: ct}:
+						case option.Some{ct}:
 							let cur = unwrapPtrOwnType(colRes.typed.S, ct)
 							let ck = store.KindOfType(colRes.typed.S, cur)
 							let isKey = match dense.Unpack(rs.Key) {
-							case option.Some{Value: kn}:
+							case option.Some{kn}:
 								kn == decNode
 							case option.None:
 								false
@@ -1891,7 +1891,7 @@ func resolveExprTypeEx(ctx edgeCtx, typed load.Typed, uIdx int, fIdx int, uMod s
 							if syntax.KindOf(pt, rs.X) == syntax.KCallExpr {
 								let elRes = resolveGenericCallSliceElem(ctx, typed, uIdx, parFile, uMod, uPath, rs.X, depth+1)
 								let isKey = match dense.Unpack(rs.Key) {
-								case option.Some{Value: kn}:
+								case option.Some{kn}:
 									kn == decNode
 								case option.None:
 									false
@@ -1905,7 +1905,7 @@ func resolveExprTypeEx(ctx edgeCtx, typed load.Typed, uIdx int, fIdx int, uMod s
 						let vs = syntax.VarSpecOf(pt, parNode)
 						if syntax.Len(vs.Names) == 1 {
 							match dense.Unpack(vs.Value) {
-							case option.Some{Value: v}:
+							case option.Some{v}:
 								return resolveExprTypeEx(ctx, typed, uIdx, parFile, uMod, uPath, v, depth+1)
 							case option.None:
 							}
@@ -1915,7 +1915,7 @@ func resolveExprTypeEx(ctx edgeCtx, typed load.Typed, uIdx int, fIdx int, uMod s
 						if kv.Value == decNode && syntax.KindOf(pt, kv.Key) == syntax.KIdent {
 							let fieldName = NodeText(typed.K.Parsed[parFile], kv.Key)
 							match dense.Unpack(bind.ParentOf(typed.K.Ps, parPN)) {
-							case option.Some{Value: clPN}:
+							case option.Some{clPN}:
 								let (clFile, clRow) = bind.RowOf(typed.K.Ps, clPN)
 								if clFile >= 0 && clFile < typed.K.Parsed.Len() && !typed.K.Parsed[clFile].Failed {
 									let clT = typed.K.Parsed[clFile].Tree
@@ -1968,7 +1968,7 @@ func resolveExprTypeEx(ctx edgeCtx, typed load.Typed, uIdx int, fIdx int, uMod s
 					} else if parKind == syntax.KField {
 						let fld = syntax.FieldOf(pt, parNode)
 						match dense.Unpack(fld.Type) {
-						case option.Some{Value: ft}:
+						case option.Some{ft}:
 							let fRes = resolveExprTypeEx(ctx, typed, uIdx, parFile, uMod, uPath, ft, depth+1)
 							if dense.Unpack(fRes.t) != option.None {
 								return fRes
@@ -2044,7 +2044,7 @@ func emitCallEdge(
 	let at = posAt(fi, fileNode, syntax.NodePos(p, callPosNode))
 	if pi >= 0 && pi < ctx.pnodeCaps[uIdx].Len() {
 		match dense.Unpack(ctx.pnodeCaps[uIdx][pi]) {
-		case option.Some{Value: opT}:
+		case option.Some{opT}:
 			if tk == syntax.KSelectorExpr {
 				let se = syntax.SelectorExprOf(t, target)
 				let (ownerMod, ownerPath, ownerType, okNom) = resolveNominalOwner(ctx, typed, uMod, uPath, opT)
@@ -2062,9 +2062,9 @@ func emitCallEdge(
 	if tk == syntax.KSelectorExpr && fnIdx >= 0 && fnIdx < typed.K.Fns.Len() && typed.K.Fns[fnIdx].SelfBounds.Len() > 0 {
 		let se = syntax.SelectorExprOf(t, target)
 		match dense.Unpack(resolveExprType(ctx, typed, uIdx, fIdx, t, se.X)) {
-		case option.Some{Value: xt}:
+		case option.Some{xt}:
 			match dense.Unpack(typeParamOp(typed, fnIdx, xt)) {
-			case option.Some{Value: opT}:
+			case option.Some{opT}:
 				let (ownerMod, ownerPath, ownerType, okNom) = resolveNominalOwner(ctx, typed, uMod, uPath, opT)
 				if okNom {
 					let (to, _) = resolveOwnerMember(b, pnodeNodes, ctx, ownerMod, ownerPath, ownerType, NodeText(p, se.Sel))
@@ -2120,7 +2120,7 @@ func emitCallEdge(
 				}
 				let xRes = resolveExprTypeEx(ctx, typed, uIdx, fIdx, uMod, uPath, se.X, 0)
 				match dense.Unpack(xRes.t) {
-				case option.Some{Value: xt}:
+				case option.Some{xt}:
 					let (_, ownerPath, ownerType, okNom) = resolveNominalOwner(ctx, xRes.typed, xRes.uMod, xRes.uPath, xt)
 					if okNom && ownerPath != "" {
 						let to = resolveExternalMethod(b, ctx.modByPkg, ownerPath, ownerType, mname)
@@ -2197,7 +2197,7 @@ func emitSelectorFieldEdge(
 	}
 	let xRes = resolveExprTypeEx(ctx, typed, uIdx, fIdx, uMod, uPath, se.X, 0)
 	match dense.Unpack(xRes.t) {
-	case option.Some{Value: xt}:
+	case option.Some{xt}:
 		let (ownerMod, ownerPath, ownerType, okNom) = resolveNominalOwner(ctx, xRes.typed, xRes.uMod, xRes.uPath, xt)
 		if okNom {
 			let (to, _) = resolveOwnerMember(b, pnodeNodes, ctx, ownerMod, ownerPath, ownerType, NodeText(p, se.Sel))
@@ -2220,7 +2220,7 @@ func collectTypeLawSpans(b graphBuilder, uMod string, uPath string, p syntax.Par
 	let t = p.Tree
 	let td = syntax.TypeDeclOf(t, tdID)
 	let sid = match dense.Unpack(td.Spec) {
-	case option.Some{Value: s}:
+	case option.Some{s}:
 		s
 	case option.None:
 		return []lawSpan{}
@@ -2236,7 +2236,7 @@ func collectTypeLawSpans(b graphBuilder, uMod string, uPath string, p syntax.Par
 				let ld = syntax.LawDeclOf(t, mid)
 				let key = uMod + "\x00" + uPath + "\x00" + ownerName + "." + NodeText(p, ld.Name) + "#law"
 				match b.handleMap.Get(key) {
-				case option.Some{Value: ln}:
+				case option.Some{ln}:
 					spans = spans.Append(lawSpan{startPos: syntax.NodePos(p, mid), endPos: syntax.NodeEnd(p, mid), node: ln})
 				case option.None:
 				}
@@ -2250,7 +2250,7 @@ func collectTypeLawSpans(b graphBuilder, uMod string, uPath string, p syntax.Par
 				let ld = syntax.LawDeclOf(t, mid)
 				let key = uMod + "\x00" + uPath + "\x00" + ownerName + "." + NodeText(p, ld.Name) + "#law"
 				match b.handleMap.Get(key) {
-				case option.Some{Value: ln}:
+				case option.Some{ln}:
 					spans = spans.Append(lawSpan{startPos: syntax.NodePos(p, mid), endPos: syntax.NodeEnd(p, mid), node: ln})
 				case option.None:
 				}
@@ -2389,7 +2389,7 @@ func processDeclEdges(
 		} else if dr.Kind == syntax.KFuncDecl {
 			let fd = syntax.FuncDeclOf(t, syntax.NodeAt(t, int(dr.Node)))
 			match dense.Unpack(fd.Implements) {
-			case option.Some{Value: impNode}:
+			case option.Some{impNode}:
 				emitImplementsTarget(b, ctx, typed, uIdx, fIdx, uPath, fi, fileNode, p, from, impNode, &handledIdents)
 			case option.None:
 			}
@@ -2398,7 +2398,7 @@ func processDeclEdges(
 			let vs = syntax.VarSpecOf(t, vd.Spec)
 			if syntax.Len(vs.Names) == 1 {
 				match dense.Unpack(vs.Value) {
-				case option.Some{Value: val}:
+				case option.Some{val}:
 					let vk = syntax.KindOf(t, val)
 					let mut reName = dense.NoID[syntax.Node]()
 					if vk == syntax.KIdent {
@@ -2410,7 +2410,7 @@ func processDeclEdges(
 						}
 					}
 					match dense.Unpack(reName) {
-					case option.Some{Value: rn}:
+					case option.Some{rn}:
 						let to = resolveIdentUse(b, ctx, typed, uIdx, fIdx, rn, NodeText(p, rn))
 						if to != NoID && to != from {
 							addGraphEdge(b, codegraph.EdgeRow{
@@ -2498,7 +2498,7 @@ func processDeclEdges(
 			let cl = syntax.CompositeLitOf(t, litNode)
 			let effFrom = declFromForPos(lawSpans, syntax.NodePos(p, litNode), from)
 			match dense.Unpack(resolveExprType(ctx, typed, uIdx, fIdx, t, litNode)) {
-			case option.Some{Value: xt}:
+			case option.Some{xt}:
 				let (ownerMod, ownerPath, ownerType, okNom) = resolveNominalOwner(ctx, typed, uMod, uPath, xt)
 				if okNom {
 					for ei in 0..syntax.Len(cl.Elts) {
@@ -2522,7 +2522,7 @@ func processDeclEdges(
 
 func edgeKindOrder(kind string) int {
 	match edgeKindOrd.Get(kind) {
-	case option.Some{Value: v}:
+	case option.Some{v}:
 		v
 	case option.None:
 		99
@@ -2531,7 +2531,7 @@ func edgeKindOrder(kind string) int {
 
 func siteKindOrder(how string) int {
 	match siteKindOrd.Get(how) {
-	case option.Some{Value: v}:
+	case option.Some{v}:
 		v
 	case option.None:
 		99
@@ -2699,7 +2699,7 @@ func BuildProgramGraphWithIndexes(inp Input, fileIndexes [][]FileIndex) ProgramG
 		pkgNodes = pkgNodes.Append(pn)
 		b.unitTopNext = uint32(0)
 		let (pns, pts, pcs, kcs, hasTyped, ps) = match u.Typed {
-		case option.Some{Value: td}:
+		case option.Some{td}:
 			let total = bind.Written(td.K.Ps)
 			(
 				slices.Repeat([]uint32{NoID}, total+1),
@@ -2730,7 +2730,7 @@ func BuildProgramGraphWithIndexes(inp Input, fileIndexes [][]FileIndex) ProgramG
 					let fd = syntax.FuncDeclOf(t, syntax.NodeAt(t, int(dr.Node)))
 					let fname = NodeText(f.Parsed, fd.Name)
 					let prev = match funcNameCounts.Get(fname) {
-					case option.Some{Value: n}:
+					case option.Some{n}:
 						n
 					case option.None:
 						0
@@ -2814,7 +2814,7 @@ func BuildProgramGraphWithIndexes(inp Input, fileIndexes [][]FileIndex) ProgramG
 				let sp = syntax.ImportSpecOf(t, id.Spec)
 				let (impPath, isGo) = importSpecInfo(f.Parsed, sp)
 				let impMod = match b.modByPkg.Get(impPath) {
-				case option.Some{Value: m}:
+				case option.Some{m}:
 					m
 				case option.None:
 					""
@@ -2861,7 +2861,7 @@ func BuildProgramGraphWithIndexes(inp Input, fileIndexes [][]FileIndex) ProgramG
 
 	for uIdx, u in inp.Units {
 		let typed = match u.Typed {
-		case option.Some{Value: td}:
+		case option.Some{td}:
 			td
 		case option.None:
 			continue
@@ -3004,7 +3004,7 @@ func BuildProgramGraphWithIndexes(inp Input, fileIndexes [][]FileIndex) ProgramG
 				int(b.nodeTopRank[int(ev.node)])
 			} else {
 				match symRank.Get(ev.node) {
-				case option.Some{Value: r}:
+				case option.Some{r}:
 					r
 				case option.None:
 					let r = nextRank
@@ -3167,7 +3167,7 @@ func typedGraphOf(srcs []string) ProgramGraph {
 	let mut lu = load.UnitOf(load.TablesOf("", ""), bfiles, paths)
 	lu.Path = "m/p"
 	let prog = load.LoadAll([]load.Unit{lu}, []types.Iface{}, 1)
-	let typed = if prog.Units.Len() > 0 { option.Some{Value: load.TypeAt(prog, 0)} } else { option.None }
+	let typed = if prog.Units.Len() > 0 { option.Some{load.TypeAt(prog, 0)} } else { option.None }
 	BuildProgramGraph(Input{
 		Checked:    true,
 		Closed:     false,

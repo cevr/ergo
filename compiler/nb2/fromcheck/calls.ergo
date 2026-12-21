@@ -1170,7 +1170,7 @@ func constText(pb mut Pb, fb mut Fb, r int) option.Option[string] {
 		let c = fb.code[i]
 		if c.D == r {
 			if c.Op == mir.OStr {
-				return option.Some{Value: pb.strs[c.A]}
+				return option.Some{pb.strs[c.A]}
 			}
 			return option.None
 		}

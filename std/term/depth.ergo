@@ -169,7 +169,7 @@ law Palette16IsNearest(c color.RGBA, drawn []color.RGBA) {
 		short = e.Len == 15
 		p
 	}
-	q == Basic{N: best} && again && Xterm16().Quantize(c) == Basic{N: Nearest16(c)} && short
+	q == Basic{best} && again && Xterm16().Quantize(c) == Basic{Nearest16(c)} && short
 }
 
 // Depth is what a terminal can show: Quantize is the terminal colour it
@@ -207,11 +207,11 @@ func expandWith(c Color, system []color.RGBA) option.Option[color.RGBA] {
 	case DefaultColor:
 		option.None
 	case Basic as b:
-		option.Some[color.RGBA]{Value: shown(system, if b.N < 0 { 0 } else if b.N > 15 { 15 } else { b.N })}
+		option.Some[color.RGBA]{shown(system, if b.N < 0 { 0 } else if b.N > 15 { 15 } else { b.N })}
 	case Indexed as x:
-		option.Some[color.RGBA]{Value: shown(system, if x.N < 0 { 0 } else if x.N > 255 { 255 } else { x.N })}
+		option.Some[color.RGBA]{shown(system, if x.N < 0 { 0 } else if x.N > 255 { 255 } else { x.N })}
 	case RGB as x:
-		option.Some[color.RGBA]{Value: color.RGBA{R: uint8(clamp(x.R, 255)), G: uint8(clamp(x.G, 255)), B: uint8(clamp(x.B, 255)), A: 255}}
+		option.Some[color.RGBA]{color.RGBA{R: uint8(clamp(x.R, 255)), G: uint8(clamp(x.G, 255)), B: uint8(clamp(x.B, 255)), A: 255}}
 	}
 }
 
@@ -234,7 +234,7 @@ func Expand(_ TrueColor, c Color) option.Option[color.RGBA] { expandWith(c, []co
 type Palette256 {} implements Depth
 
 // Quantize is Indexed of Nearest256(c).
-func Quantize(_ Palette256, c color.RGBA) Color { Indexed{N: Nearest256(c)} }
+func Quantize(_ Palette256, c color.RGBA) Color { Indexed{Nearest256(c)} }
 
 // Expand is c as xterm shows it.
 func Expand(_ Palette256, c Color) option.Option[color.RGBA] { expandWith(c, []color.RGBA{}) }
@@ -256,27 +256,27 @@ func Xterm16() Palette16 {
 	for i in 0..16 {
 		cs = cs.Append(Palette(i))
 	}
-	Palette16{colors: cs}
+	Palette16{cs}
 }
 
 // NewPalette16 is the Palette16 of colors, the terminal's colours 0 to 15
 // in order, made opaque.
 func NewPalette16(colors []color.RGBA) Palette16 fails InvalidPalette {
 	if colors.Len() != 16 {
-		return InvalidPalette{Len: colors.Len()}
+		return InvalidPalette{colors.Len()}
 	}
 	let mut cs = []color.RGBA{}
 	for c in colors {
 		cs = cs.Append(color.RGB(c.R, c.G, c.B))
 	}
-	Palette16{colors: cs}
+	Palette16{cs}
 }
 
 // Quantize is Basic of the nearest of p's colours (the lowest on a tie).
 func Quantize(p Palette16, c color.RGBA) Color {
 	let n = if p.colors.Len() < 16 { p.colors.Len() } else { 16 }
 	if n == 0 {
-		return Basic{N: Nearest16(c)}
+		return Basic{Nearest16(c)}
 	}
 	let mut best = 0
 	let mut bestD = -1
@@ -288,7 +288,7 @@ func Quantize(p Palette16, c color.RGBA) Color {
 			bestD = d
 		}
 	}
-	Basic{N: best}
+	Basic{best}
 }
 
 // Expand is c as a terminal with p's colours shows it.
@@ -318,7 +318,7 @@ type Detected { level Level } implements Depth, Colors
 
 // NewDetected is the Detected of level l, for a program that knows its
 // terminal's level (a flag, a configuration).
-func NewDetected(l Level) Detected { Detected{level: l} }
+func NewDetected(l Level) Detected { Detected{l} }
 
 // LevelOf is d's level.
 func LevelOf(d Detected) Level { d.level }
@@ -333,9 +333,9 @@ func Quantize(d Detected, c color.RGBA) Color {
 	case LevelOff:
 		DefaultColor
 	case Level16:
-		Basic{N: Nearest16(c)}
+		Basic{Nearest16(c)}
 	case Level256:
-		Indexed{N: Nearest256(c)}
+		Indexed{Nearest256(c)}
 	case LevelTrue:
 		RGB{R: int(c.R), G: int(c.G), B: int(c.B)}
 	}
@@ -366,15 +366,6 @@ func rank(l Level) int {
 
 func nonNeg(n int) int { if n < 0 { -(n + 1) } else { n } }
 
-func text(v option.Option[string]) string {
-	match v {
-	case option.Some[string] as s:
-		s.Value
-	case option.None:
-		""
-	}
-}
-
 func hasNoColor(v option.Option[string]) bool {
 	match v {
 	case option.Some[string] as s:
@@ -385,11 +376,11 @@ func hasNoColor(v option.Option[string]) bool {
 }
 
 func termLevel(env Env) Level {
-	let tm = strings.ToLower(text(env.Term))
+	let tm = strings.ToLower(option.Text(env.Term))
 	if tm == "" || tm == "dumb" {
 		return LevelOff
 	}
-	let ct = strings.ToLower(text(env.ColorTerm))
+	let ct = strings.ToLower(option.Text(env.ColorTerm))
 	if ct == "truecolor" || ct == "24bit" || strings.HasSuffix(tm, "-direct") || strings.Contains(tm, "truecolor") || strings.Contains(tm, "24bit") {
 		return LevelTrue
 	}
@@ -411,17 +402,17 @@ func Decide(env Env) Detected {
 	case option.Some[string] as f:
 		let v = strings.ToLower(f.Value)
 		if v == "0" || v == "false" {
-			return Detected{level: LevelOff}
+			return Detected{LevelOff}
 		}
 		let floor = if v == "3" { LevelTrue } else if v == "2" { Level256 } else { Level16 }
 		let seen = termLevel(env)
-		return Detected{level: if rank(seen) > rank(floor) { seen } else { floor }}
+		return Detected{if rank(seen) > rank(floor) { seen } else { floor }}
 	case option.None:
 	}
 	if hasNoColor(env.NoColor) || !env.Terminal {
-		return Detected{level: LevelOff}
+		return Detected{LevelOff}
 	}
-	Detected{level: termLevel(env)}
+	Detected{termLevel(env)}
 }
 
 // Detect is Decide of this process's environment and standard output.
@@ -441,10 +432,10 @@ func Detect() Detected needs os.Process | io.Stdout {
 // the TERM's level to it; else non-empty NO_COLOR, no terminal, or no
 // usable TERM is off.
 law DetectIsTheEnvironment(nc int, fc int, tm int, ct int, terminal bool) {
-	let ncs = []option.Option[string]{option.None, option.Some[string]{Value: ""}, option.Some[string]{Value: "1"}}
-	let fcs = []option.Option[string]{option.None, option.Some[string]{Value: "0"}, option.Some[string]{Value: ""}, option.Some[string]{Value: "1"}, option.Some[string]{Value: "2"}, option.Some[string]{Value: "3"}, option.Some[string]{Value: "false"}}
-	let tms = []option.Option[string]{option.None, option.Some[string]{Value: "dumb"}, option.Some[string]{Value: "xterm"}, option.Some[string]{Value: "xterm-256color"}, option.Some[string]{Value: "xterm-direct"}, option.Some[string]{Value: ""}}
-	let cts = []option.Option[string]{option.None, option.Some[string]{Value: "truecolor"}, option.Some[string]{Value: "24bit"}}
+	let ncs = []option.Option[string]{option.None, option.Some[string]{""}, option.Some[string]{"1"}}
+	let fcs = []option.Option[string]{option.None, option.Some[string]{"0"}, option.Some[string]{""}, option.Some[string]{"1"}, option.Some[string]{"2"}, option.Some[string]{"3"}, option.Some[string]{"false"}}
+	let tms = []option.Option[string]{option.None, option.Some[string]{"dumb"}, option.Some[string]{"xterm"}, option.Some[string]{"xterm-256color"}, option.Some[string]{"xterm-direct"}, option.Some[string]{""}}
+	let cts = []option.Option[string]{option.None, option.Some[string]{"truecolor"}, option.Some[string]{"24bit"}}
 	let env = Env{NoColor: ncs[nonNeg(nc)%3], ForceColor: fcs[nonNeg(fc)%7], Term: tms[nonNeg(tm)%6], ColorTerm: cts[nonNeg(ct)%3], Terminal: terminal}
 	let t = nonNeg(tm) % 6
 	let usable = t >= 2 && t <= 4

@@ -32,7 +32,7 @@ type reader { stack sync.Ref[[]frame] } implements codec.Reader
 
 func newReader(root node) reader {
 	let top = frame{members: []member{member{Key: "", Value: root}}, next: 0, cur: -1, path: "", list: false, tag: option.None}
-	reader{stack: sync.NewRef[[]frame]([]frame{top})}
+	reader{sync.NewRef[[]frame]([]frame{top})}
 }
 
 func top(r reader) frame {
@@ -54,7 +54,7 @@ func peekNode(r reader) option.Option[node] {
 	if f.next >= f.members.Len() {
 		return option.None
 	}
-	option.Some{Value: f.members[f.next].Value}
+	option.Some{f.members[f.next].Value}
 }
 
 // take passes the next value and gives it: it is the one read last.
@@ -187,12 +187,12 @@ func numberText(n node) option.Option[string] {
 	case scalar as s:
 		match s.Value {
 		case json.Num as v:
-			option.Some{Value: v.Wire()}
+			option.Some{v.Wire()}
 		case _:
 			option.None
 		}
 	case texts as t:
-		option.Some{Value: last(t)}
+		option.Some{last(t)}
 	case _:
 		option.None
 	}
@@ -276,8 +276,8 @@ func StringBytes(r reader, into []byte) []byte fails codec.WireWrongKind { appen
 // ReaderStringBytesReadsString: a config reader's StringBytes adds to into
 // the bytes String reads from the same tree (GX12b).
 law ReaderStringBytesReadsString(s string, pre []byte) {
-	let a = newReader(scalar{Value: json.Str{Value: s}, From: FromDefault})
-	let b = newReader(scalar{Value: json.Str{Value: s}, From: FromDefault})
+	let a = newReader(scalar{Value: json.Str{s}, From: FromDefault})
+	let b = newReader(scalar{Value: json.Str{s}, From: FromDefault})
 	let got = try a.StringBytes(pre)
 	utf8.String(got) == utf8.String(pre)+try b.String()
 }
@@ -329,11 +329,11 @@ func BeginObject(r reader) fails codec.WireWrongKind {
 				case scalar as s:
 					match s.Value {
 					case json.Str as name:
-						tag = option.Some{Value: name.Value}
+						tag = option.Some{name.Value}
 					case _:
 					}
 				case texts as t:
-					tag = option.Some{Value: last(t)}
+					tag = option.Some{last(t)}
 				case _:
 				}
 			} else {
@@ -342,7 +342,7 @@ func BeginObject(r reader) fails codec.WireWrongKind {
 		}
 		push(r, ms, false, tag)
 	case texts as t:
-		push(r, []member{}, false, option.Some{Value: last(t)})
+		push(r, []member{}, false, option.Some{last(t)})
 	case _:
 		return wrong(r, n, "object")
 	}

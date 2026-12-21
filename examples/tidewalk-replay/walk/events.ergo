@@ -4,13 +4,13 @@ type Event = Walked{To Pos} | Waited{} | ShellCollected{At Pos} | TideRose{Tide 
 func moved(to Pos, m Move) Event {
 	match m {
 	case North:
-		return Walked{To: to}
+		return Walked{to}
 	case East:
-		return Walked{To: to}
+		return Walked{to}
 	case South:
-		return Walked{To: to}
+		return Walked{to}
 	case West:
-		return Walked{To: to}
+		return Walked{to}
 	case Wait:
 		return Waited
 	}
@@ -27,12 +27,12 @@ func record(w Walk, m Move) []Event {
 	let h = Height(to)
 	let mut out = []Event{moved(to, m)}
 	if ShellLeft(w, to) && h >= w.Tide {
-		out = out.Append(ShellCollected{At: to})
+		out = out.Append(ShellCollected{to})
 	}
 	let mut tide = w.Tide
 	if (w.Turn+1)%6 == 0 {
 		tide = tide + 1
-		out = out.Append(TideRose{Tide: tide})
+		out = out.Append(TideRose{tide})
 	}
 	if h < tide {
 		out = out.Append(WalkerDrowned)
@@ -103,18 +103,18 @@ func Decide(g Game, m Move) []Event {
 func evolveWalk(w Walk, e Event) Game {
 	match e {
 	case Walked as x:
-		return Playing{W: Walk{..w, At: x.To, Turn: w.Turn + 1}}
+		return Playing{Walk{..w, At: x.To, Turn: w.Turn + 1}}
 	case Waited:
-		return Playing{W: Walk{..w, Turn: w.Turn + 1}}
+		return Playing{Walk{..w, Turn: w.Turn + 1}}
 	case ShellCollected as s:
 		let k = s.At.Y*ground[0].Len() + s.At.X
-		return Playing{W: Walk{..w, Shells: w.Shells + 1, Left: w.Left[0:k] + "." + w.Left[k+1:]}}
+		return Playing{Walk{..w, Shells: w.Shells + 1, Left: w.Left[0:k] + "." + w.Left[k+1:]}}
 	case TideRose as t:
-		return Playing{W: Walk{..w, Tide: t.Tide}}
+		return Playing{Walk{..w, Tide: t.Tide}}
 	case WalkerDrowned:
-		return Drowned{W: w}
+		return Drowned{w}
 	case PeakReached:
-		return Won{W: w}
+		return Won{w}
 	}
 }
 

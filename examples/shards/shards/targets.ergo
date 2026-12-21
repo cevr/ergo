@@ -12,9 +12,9 @@ law WriteAlwaysAnswers(i int, disk string, size int, m int) {
 	let k = if m < 0 { -m } else { m }
 	let e WriteSignal = match k % 3 {
 	case 0:
-		Acked{R: Ref{ID: disk, Size: size}}
+		Acked{Ref{ID: disk, Size: size}}
 	case 1:
-		let r WriteSignal = Refused{Why: disk}
+		let r WriteSignal = Refused{disk}
 		r
 	case _:
 		NoAnswer
@@ -119,7 +119,7 @@ type Targets {
 // against it.
 type refusing {} implements Targets
 
-func Write(_ refusing, t Share) Ref fails Refused { Refused{Why: "no"} }
+func Write(_ refusing, t Share) Ref fails Refused { Refused{"no"} }
 
 func Erase(_ refusing, r Ref) int { r.Size }
 

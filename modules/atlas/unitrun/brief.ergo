@@ -62,9 +62,9 @@ type BadBrief { Reason string }
 func ParseBrief(text string) Brief fails BadBrief {
 	json.Decode(json.Codec[Brief]{MaxBytes: 1048576, MaxDepth: 16}, text) catch {
 	case json.Malformed as e:
-		return BadBrief{Reason: "the brief is not JSON: \(e.Reason)"}
+		return BadBrief{"the brief is not JSON: \(e.Reason)"}
 	case _:
-		return BadBrief{Reason: "the brief is not a unit brief"}
+		return BadBrief{"the brief is not a unit brief"}
 	}
 }
 
@@ -83,7 +83,7 @@ func Beside(path string, rel string) string {
 func ReadBrief(path string) Brief fails BadBrief needs fs.Files {
 	let text = fs.Files.ReadFile(path) catch {
 	case fs.NotFound, fs.Denied, fs.Failed:
-		return BadBrief{Reason: "cannot read the brief \(path)"}
+		return BadBrief{"cannot read the brief \(path)"}
 	}
 	try ParseBrief(text)
 }

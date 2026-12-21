@@ -58,12 +58,12 @@ func cellUnits() [][]int {
 // lowest digit first, at the cell with the fewest digits left, the
 // lowest such cell first.
 func Solve(_ Solver, puzzle board.Grid) board.Grid fails board.Unsolvable {
-	let unsolvable = board.Unsolvable{Givens: puzzle.Filled()}
+	let unsolvable = board.Unsolvable{puzzle.Filled()}
 	let mut cand [81]uint16
 	for i in 0..81 {
 		cand[i] = all
 	}
-	let mut s = state{cand: cand}
+	let mut s = state{cand}
 	for i in 0..81 {
 		let v = puzzle.At(i)
 		if v != 0 {

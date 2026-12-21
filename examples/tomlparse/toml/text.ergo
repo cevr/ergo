@@ -179,7 +179,7 @@ func multiBasic(b mut builder) string fails text.Malformed {
 // ClosingQuotesKeepTheirText: up to two quotes before a multi-line
 // basic string's closing quotes are its text.
 test ClosingQuotesKeepTheirText {
-	let want = Table{Members: []Member{Member{Key: "a", Val: Str{S: "x\"\""}}}}
+	let want = Table{[]Member{Member{Key: "a", Val: Str{"x\"\""}}}}
 	let got = try Parse("a = \"\"\"x\"\"\"\"\"\n")
 	assert got == want
 }

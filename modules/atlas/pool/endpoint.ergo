@@ -72,19 +72,19 @@ func endpointEnvelope(e ModelEndpoint, r http.Request) http.Response {
 func AdmitModel(e ModelEndpoint, f proxied.Forwarded) proxied.Reply {
 	let placed = e.endpointPlace(f.Model) catch {
 	case credential.KeysFailed:
-		return endpointFailed(llm.Transport{Reason: "the pool's keys were not read"})
+		return endpointFailed(llm.Transport{"the pool's keys were not read"})
 	}
 	let req = placed.Request
 	match placed.Outcome {
 	case PlaceRan as ran:
 		match ran.Reply {
 		case ProviderSent as sent:
-			proxied.Answered{Turn: llm.Turn{Text: sent.Text, Calls: []llm.Call{}, Stop: llm.Ended, Usage: llm.Usage{Input: 0, Output: 0, CacheRead: 0, CacheWrite: 0}}}
+			proxied.Answered{llm.Turn{Text: sent.Text, Calls: []llm.Call{}, Stop: llm.Ended, Usage: llm.Usage{Input: 0, Output: 0, CacheRead: 0, CacheWrite: 0}}}
 		case ProviderRejected as rejected:
-			endpointFailed(llm.Transport{Reason: "the provider answered \(rejected.Status)"})
+			endpointFailed(llm.Transport{"the provider answered \(rejected.Status)"})
 		}
 	case PlaceHeld as held:
-		endpointFailed(llm.RateLimited{After: option.Some{int((held.RetryAtMs - req.NowMs) / int64(1000))}})
+		endpointFailed(llm.RateLimited{option.Some{int((held.RetryAtMs - req.NowMs) / int64(1000))}})
 	}
 }
 
@@ -94,7 +94,7 @@ func EndpointNet(e ModelEndpoint) http.Handler {
 	http.InMemory(func(r http.Request) http.Response needs http.Streaming { e.ServeModel(r) })
 }
 
-func endpointFailed(f llm.Failure) proxied.Reply { proxied.Failed{Failure: f} }
+func endpointFailed(f llm.Failure) proxied.Reply { proxied.Failed{f} }
 
 // endpointPlaced is one request placed by the endpoint: the placement it
 // asked for (its start id the endpoint's next) and what the pool did.
@@ -146,7 +146,7 @@ func endpointCountsOnce(routes []int, nowMs int64) bool fails credential.KeysFai
 			break
 		}
 		sent = sent + 1
-		let req = llm.Request{System: "", Messages: []llm.Message{llm.User{Text: "ask \(i)"}}, Tools: []llm.ToolSpec{}, Choice: llm.Auto, Format: llm.Prose, MaxTokens: 16}
+		let req = llm.Request{System: "", Messages: []llm.Message{llm.User{"ask \(i)"}}, Tools: []llm.ToolSpec{}, Choice: llm.Auto, Format: llm.Prose, MaxTokens: 16}
 		let hops = ((r % 4) + 4) % 4
 		let ok = if hops == 0 {
 			endpointAnswered(homeEnd.AdmitModel(proxied.Forward("law-model", req)))

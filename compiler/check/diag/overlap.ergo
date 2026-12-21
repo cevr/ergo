@@ -208,7 +208,7 @@ func indexRel(c overlapCtx, g guardSite, x dense.ID[syntax.Node], y dense.ID[syn
 func ovDeclOf(c overlapCtx, x dense.ID[syntax.Node]) option.Option[dense.ID[store.PNode]] {
 	match bind.ResolutionOf(c.u, c.ps, bind.PNodeOf(c.ps, c.f, x)) {
 	case bind.Declared as d:
-		option.Some{Value: d.At}
+		option.Some{d.At}
 	case _:
 		option.None
 	}
@@ -224,13 +224,13 @@ func nodeOf(c overlapCtx, n dense.ID[store.PNode]) (syntax.Parsed, dense.ID[synt
 
 func declMut(c overlapCtx, d dense.ID[store.PNode]) bool {
 	match parentNode(c, d) {
-	case option.Some{Value: spec}:
+	case option.Some{spec}:
 		let (p, sx) = nodeOf(c, spec)
 		if syntax.KindOf(p.Tree, sx) != syntax.KVarSpec {
 			return false
 		}
 		match parentNode(c, spec) {
-		case option.Some{Value: decl}:
+		case option.Some{decl}:
 			let (q, dx) = nodeOf(c, decl)
 			match syntax.ViewOf(q.Tree, dx) {
 			case syntax.VarDecl as vd:
@@ -248,12 +248,12 @@ func declMut(c overlapCtx, d dense.ID[store.PNode]) bool {
 
 func declBorrow(c overlapCtx, d dense.ID[store.PNode]) bool {
 	match parentNode(c, d) {
-	case option.Some{Value: fl}:
+	case option.Some{fl}:
 		let (p, fx) = nodeOf(c, fl)
 		match syntax.ViewOf(p.Tree, fx) {
 		case syntax.Field as fd:
 			match dense.Unpack(fd.Type) {
-			case option.Some{Value: t}:
+			case option.Some{t}:
 				syntax.KindOf(p.Tree, t) == syntax.KStarExpr || fd.Mut >= 0
 			case option.None:
 				false
@@ -271,7 +271,7 @@ func pathKey(c overlapCtx, x dense.ID[syntax.Node], mutOK bool) string {
 	match syntax.ViewOf(c.p.Tree, y) {
 	case syntax.Name:
 		match ovDeclOf(c, y) {
-		case option.Some{Value: d}:
+		case option.Some{d}:
 			if !mutOK && declMut(c, d) {
 				return ""
 			}
@@ -282,7 +282,7 @@ func pathKey(c overlapCtx, x dense.ID[syntax.Node], mutOK bool) string {
 	case syntax.SelectorExpr as s:
 		if !mutOK && syntax.KindOf(c.p.Tree, syntax.Unparen(c.p, s.X)) == syntax.KIdent {
 			match ovDeclOf(c, syntax.Unparen(c.p, s.X)) {
-			case option.Some{Value: d}:
+			case option.Some{d}:
 				if declBorrow(c, d) {
 					return ""
 				}
@@ -327,7 +327,7 @@ func guardedFrom(c overlapCtx, from dense.ID[syntax.Node], stop dense.Opt[syntax
 	let mut child = bind.PNodeOf(c.ps, c.f, from)
 	for {
 		match parentNode(c, child) {
-		case option.Some{Value: up}:
+		case option.Some{up}:
 			let (_, ux) = nodeOf(c, up)
 			let (_, cx) = nodeOf(c, child)
 			if optIs(stop, ux) {
@@ -339,7 +339,7 @@ func guardedFrom(c overlapCtx, from dense.ID[syntax.Node], stop dense.Opt[syntax
 					return true
 				}
 				match dense.Unpack(s.Else) {
-				case option.Some{Value: e}:
+				case option.Some{e}:
 					if cx == e && proves(c, ovParts(c.p, s.Cond, "||"), "==", x, y) {
 						return true
 					}

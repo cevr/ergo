@@ -138,7 +138,7 @@ func Debounce[T](s core.Seq[T], d duration, clock time.Clock) core.Seq[T] {
 			case option.None:
 				at = clock.Now()
 			}
-			pending = option.Some[T]{Value: v}
+			pending = option.Some[T]{v}
 		}
 		match pending {
 		case option.Some[T] as p:

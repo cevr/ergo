@@ -82,15 +82,15 @@ func step(v Value, t string, prefix string) Value fails NoValue {
 			}
 			k -= 1
 		}
-		NoValue{At: prefix}
+		NoValue{prefix}
 	case Array as a:
 		let i = Index(t)
 		if i < 0 || i >= a.Items.Len() {
-			return NoValue{At: prefix}
+			return NoValue{prefix}
 		}
 		a.Items[i]
 	case Null, Bool, Number, Str:
-		NoValue{At: prefix}
+		NoValue{prefix}
 	}
 }
 

@@ -151,7 +151,7 @@ type LimitAction = ActArmLimit | ActReachReset | ActFireResume | ActMarkSessionE
 // CanArmLimitRecovery enforces all D9 preconditions for arming a usage-limit timer.
 func CanArmLimitRecovery(key LimitRecoveryKey, ctx LimitGuardContext) bool fails LimitRefusal {
 	if key.ResetAtMs <= 0 {
-		return ResetTimestampInvalid{ResetAtMs: key.ResetAtMs}
+		return ResetTimestampInvalid{key.ResetAtMs}
 	}
 	if ctx.ThreadArchived {
 		return ThreadArchivedRefusal
@@ -163,7 +163,7 @@ func CanArmLimitRecovery(key LimitRecoveryKey, ctx LimitGuardContext) bool fails
 		return PendingRequestBlocking
 	}
 	if ctx.AlreadyHandledForKey {
-		return DuplicateLimitKey{Key: FormatLimitRecoveryKey(key)}
+		return DuplicateLimitKey{FormatLimitRecoveryKey(key)}
 	}
 	if ctx.NowMs > key.ResetAtMs && ctx.NowMs-key.ResetAtMs > MaxLimitOverdueMs() {
 		return ResetOverdueBeyond24h{ResetAtMs: key.ResetAtMs, NowMs: ctx.NowMs}
@@ -208,7 +208,7 @@ func StepLimitRecovery(s LimitState, act LimitAction) LimitState fails LimitRefu
 				SessionExpired: true,
 				Armed:          false,
 				Reported:       true,
-				Disposition:    LimitCancelled{Reason: "session_expired"},
+				Disposition:    LimitCancelled{"session_expired"},
 			}
 		}
 		LimitState{..s, SessionExpired: true}
@@ -220,7 +220,7 @@ func StepLimitRecovery(s LimitState, act LimitAction) LimitState fails LimitRefu
 				ThreadArchived: true,
 				Armed:          false,
 				Reported:       true,
-				Disposition:    LimitCancelled{Reason: "thread_archived"},
+				Disposition:    LimitCancelled{"thread_archived"},
 			}
 		}
 		LimitState{..s, ThreadArchived: true}
@@ -232,7 +232,7 @@ func StepLimitRecovery(s LimitState, act LimitAction) LimitState fails LimitRefu
 				PendingRequest: true,
 				Armed:          false,
 				Reported:       true,
-				Disposition:    LimitCancelled{Reason: "pending_request"},
+				Disposition:    LimitCancelled{"pending_request"},
 			}
 		}
 		LimitState{..s, PendingRequest: true}
@@ -248,7 +248,7 @@ func StepLimitRecovery(s LimitState, act LimitAction) LimitState fails LimitRefu
 			..s,
 			Armed:       false,
 			Reported:    true,
-			Disposition: LimitCancelled{Reason: cs.Reason},
+			Disposition: LimitCancelled{cs.Reason},
 		}
 
 	case ActArmLimit as arm:
@@ -285,7 +285,7 @@ func StepLimitRecovery(s LimitState, act LimitAction) LimitState fails LimitRefu
 			return LimitAlreadySettled
 		}
 		if !s.Armed {
-			return ResetTimestampInvalid{ResetAtMs: s.Key.ResetAtMs}
+			return ResetTimestampInvalid{s.Key.ResetAtMs}
 		}
 		if !s.PastReset {
 			return ResetNotReachedYet{ResetAtMs: s.Key.ResetAtMs, NowMs: 0}
@@ -300,7 +300,7 @@ func StepLimitRecovery(s LimitState, act LimitAction) LimitState fails LimitRefu
 			return PendingRequestBlocking
 		}
 		if s.ResumeCount >= 1 {
-			return DuplicateLimitKey{Key: FormatLimitRecoveryKey(s.Key)}
+			return DuplicateLimitKey{FormatLimitRecoveryKey(s.Key)}
 		}
 		LimitState{
 			..s,
@@ -446,7 +446,7 @@ func stepLimitState(s LimitState, a LimitAct) machines.Decision[LimitState, stri
 	case ActLimitOpenRequest:
 		ActOpenPendingRequest
 	case ActLimitCancel:
-		ActCancelStale{Reason: "manual_cancel"}
+		ActCancelStale{"manual_cancel"}
 	}
 	let next = StepLimitRecovery(s, act) catch {
 	case ResetTimestampInvalid | ResetOverdueBeyond24h | ThreadArchivedRefusal | SessionExpiredRefusal | PendingRequestBlocking | DuplicateLimitKey | ResetNotReachedYet | LimitAlreadySettled:

@@ -58,13 +58,13 @@ func Read(text []string) Script fails testing.BadLine {
 		case "end":
 			return Script{Lines: lines, End: at}
 		case "open":
-			Open{URL: rest}
+			Open{rest}
 		case "link":
-			Follow{Label: rest}
+			Follow{rest}
 		case "away":
-			Away{Href: rest}
+			Away{rest}
 		case "type":
-			Write{Text: rest}
+			Write{rest}
 		case "back":
 			Back
 		case _:
@@ -123,7 +123,7 @@ func played[R](site Site, gone queue.Queue[[]gallery.Action], s Script, clock ti
 						true
 					}
 					if ms <= until && first {
-						next = option.Some[gallery.Job]{Value: j}
+						next = option.Some[gallery.Job]{j}
 						at = ms
 					}
 				case option.None:
@@ -153,16 +153,16 @@ func played[R](site Site, gone queue.Queue[[]gallery.Action], s Script, clock ti
 		let mut missing = ""
 		match l.Act {
 		case Away as a:
-			let _ = try site.Ask(gallery.Clicked{Link: gallery.External{Href: a.Href}})
+			let _ = try site.Ask(gallery.Clicked{gallery.External{a.Href}})
 			try ui.Settle(&h)
 		case Open, Follow, Write, Back:
 			let act ui.Act = match l.Act {
 			case Open as o:
-				ui.NavigateTo{Href: o.URL}
+				ui.NavigateTo{o.URL}
 			case Follow as fl:
-				ui.ClickOn{At: ui.WithRole{Role: ui.Link, Name: fl.Label}}
+				ui.ClickOn{ui.WithRole{Role: ui.Link, Name: fl.Label}}
 			case Write as w:
-				ui.FillIn{At: ui.WithPlaceholder{Text: screen.DraftPlaceholder}, Text: w.Text}
+				ui.FillIn{At: ui.WithPlaceholder{screen.DraftPlaceholder}, Text: w.Text}
 			case Back, Away:
 				ui.GoBack
 			}

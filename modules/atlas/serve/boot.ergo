@@ -56,7 +56,7 @@ func ComputeEarliestHoldAnchor(holds []memory.PoolHold) (int, option.Option[int6
 	if !found {
 		return (0, option.None, actor.NoAnchor())
 	}
-	(waitingCount, option.Some[int64]{Value: earliest}, HoldRetryAnchor(earliest))
+	(waitingCount, option.Some[int64]{earliest}, HoldRetryAnchor(earliest))
 }
 
 func acquireOrResumeLease(store memory.Store, cfg DaemonConfig, nowMs int64, cmdPrefix string) LeaseState fails ServeError {
@@ -91,10 +91,10 @@ func acquireOrResumeLease(store memory.Store, cfg DaemonConfig, nowMs int64, cmd
 			return LeaseStateFromRecord(rec)
 		}
 		if owner.Epoch < rec.Epoch {
-			return ReconcileFailed{Reason: "booting epoch \(owner.Epoch) precedes active lease epoch \(rec.Epoch)"}
+			return ReconcileFailed{"booting epoch \(owner.Epoch) precedes active lease epoch \(rec.Epoch)"}
 		}
 		if owner.Epoch == rec.Epoch {
-			return ReconcileFailed{Reason: "lease \(cfg.LeaseID) held by distinct owner \(rec.Owner.ServerID) at epoch \(rec.Epoch)"}
+			return ReconcileFailed{"lease \(cfg.LeaseID) held by distinct owner \(rec.Owner.ServerID) at epoch \(rec.Epoch)"}
 		}
 		let env = memory.Envelope{
 			ID:         memory.CommandID("\(cmdPrefix):lease-advance:\(owner.Epoch)"),
@@ -123,7 +123,7 @@ func acquireOrResumeLease(store memory.Store, cfg DaemonConfig, nowMs int64, cmd
 	case option.Some[memory.LeaseRecord] as rec:
 		LeaseStateFromRecord(rec.Value)
 	case option.None:
-		ReconcileFailed{Reason: "lease missing immediately after acquire"}
+		ReconcileFailed{"lease missing immediately after acquire"}
 	}
 }
 
@@ -144,7 +144,7 @@ func makeGoneNoticeEnvelope(actorName string, cmdID string, nowMs int64, h memor
 		AtMs:       nowMs,
 		LeaseFence: option.None,
 		Command:    memory.CmdRecordWake{
-			Wake: reconcile.WakeRecord{
+			reconcile.WakeRecord{
 				DeliveryID:     pool.GoneNoticeDeliveryID(h.ThreadID, h.RetryAtMs),
 				HandleID:       handle.HandleID(h.HoldKey),
 				Delivered:      true,
@@ -163,7 +163,7 @@ func RunHoldSweep(store memory.Store, actorName string, cmdPrefix string, nowMs 
 	let snap = try SnapshotStore(store, "hold_sweep_snapshot")
 	let openQs = store.GetQuestions(memory.QuestionFilter{
 		ThreadID: option.None,
-		Status:   option.Some[memory.QuestionStatus]{Value: memory.QuestionOpen},
+		Status:   option.Some[memory.QuestionStatus]{memory.QuestionOpen},
 	}) catch {
 	case memory.StoreFailed as e:
 		return StoreOperationFailed{Operation: "get_open_questions", Detail: e.Reason}
@@ -234,7 +234,7 @@ func runBootTreeReconcile(store memory.Store, cfg DaemonConfig, owner handle.Own
 				AtMs:       nowMs,
 				LeaseFence: option.None,
 				Command:    memory.CmdApplyBootReconcile{
-					RootID:                     option.Some[handle.ThreadID]{Value: rootID},
+					RootID:                     option.Some[handle.ThreadID]{rootID},
 					BootingOwner:               owner,
 					LiveForeignOwners:          cfg.LiveForeignOwners,
 					PendingRequestsSurviveBoot: cfg.PendingRequestsSurviveBoot,
@@ -254,7 +254,7 @@ func BootReconcileDaemon(store memory.Store, cfg DaemonConfig, nowMs int64, cmdP
 	let holdRep = try RunHoldSweep(store, "serve-boot", "\(cmdPrefix):holds", nowMs)
 	let openQs = store.GetQuestions(memory.QuestionFilter{
 		ThreadID: option.None,
-		Status:   option.Some[memory.QuestionStatus]{Value: memory.QuestionOpen},
+		Status:   option.Some[memory.QuestionStatus]{memory.QuestionOpen},
 	}) catch {
 	case memory.StoreFailed as e:
 		return StoreOperationFailed{Operation: "boot_open_questions", Detail: e.Reason}
@@ -403,7 +403,7 @@ law BootReconcileIsIdempotentAndSettlesLostCallsOnce(epochSeed int) {
 	case option.Some[thread.Thread] as th:
 		match th.Value.ActiveTurn {
 		case option.Some[turn.TurnState] as at:
-			at.Value.Phase == turn.PhaseEnded && at.Value.Outcome == option.Some[turn.TurnOutcome]{Value: turn.OutcomeLost}
+			at.Value.Phase == turn.PhaseEnded && at.Value.Outcome == option.Some[turn.TurnOutcome]{turn.OutcomeLost}
 		case option.None:
 			false
 		}
@@ -416,7 +416,7 @@ law BootReconcileIsIdempotentAndSettlesLostCallsOnce(epochSeed int) {
 		r1.OpenQuestionCount == 1 &&
 		r1.DueHoldsWoken == 1 &&
 		r1.UpcomingHoldCount == 1 &&
-		r1.EarliestHoldRetryMs == option.Some[int64]{Value: baseMs + int64(30000)} &&
+		r1.EarliestHoldRetryMs == option.Some[int64]{baseMs + int64(30000)} &&
 		r2.LostCallIDs.Len() == 0 &&
 		r2.DueHoldsWoken == 0 &&
 		r3.LostCallIDs.Len() == 0 &&

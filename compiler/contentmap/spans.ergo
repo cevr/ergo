@@ -46,7 +46,7 @@ func VerifySpans(genLen uint32, assetLen uint32, compLens []uint32, entries []co
 		}
 		prevEnd = e.Generated.End
 		let srcLimit = match e.Companion {
-		case option.Some{Value: ci}:
+		case option.Some{ci}:
 			if int(ci) >= compLens.Len() {
 				return MissingCompanion{Index: idx, Companion: ci, Count: uint32(compLens.Len())}
 			}
@@ -94,7 +94,7 @@ func AppendSpan(st mut SpanTable, m content.SpanMapping) {
 	dense.Push(&st.GenStart, m.Generated.Start)
 	dense.Push(&st.GenEnd, m.Generated.End)
 	match m.Companion {
-	case option.Some{Value: ci}:
+	case option.Some{ci}:
 		dense.Push(&st.HasComp, uint8(1))
 		dense.Push(&st.Companion, ci)
 	case option.None:
@@ -128,12 +128,12 @@ func SpanCount(st SpanTable) uint32 { uint32(dense.Total(st.Count)) }
 func SpanAt(st SpanTable, idx uint32) content.SpanMapping {
 	let id = dense.IDAt(st.Count, int(idx))
 	let comp = if dense.Of(st.HasComp, id) != uint8(0) {
-		option.Some[uint32]{Value: dense.Of(st.Companion, id)}
+		option.Some[uint32]{dense.Of(st.Companion, id)}
 	} else {
 		option.None
 	}
 	let lbl = match dense.Unpack(dense.Of(st.LabelID, id)) {
-	case option.Some{Value: sid}:
+	case option.Some{sid}:
 		dense.Text(st.Labels, sid)
 	case option.None:
 		""
@@ -170,10 +170,10 @@ func LookupSpanTable(st SpanTable, off uint32, length uint32) option.Option[cont
 		let gs = dense.Of(st.GenStart, id)
 		let ge = dense.Of(st.GenEnd, id)
 		if gs <= off && (off < ge || gs == ge) {
-			return option.Some[content.SpanMapping]{Value: SpanAt(st, uint32(lo))}
+			return option.Some[content.SpanMapping]{SpanAt(st, uint32(lo))}
 		}
 		if end > off && gs < end && off < ge {
-			return option.Some[content.SpanMapping]{Value: SpanAt(st, uint32(lo))}
+			return option.Some[content.SpanMapping]{SpanAt(st, uint32(lo))}
 		}
 	}
 	if lo > 0 {
@@ -181,7 +181,7 @@ func LookupSpanTable(st SpanTable, off uint32, length uint32) option.Option[cont
 		let ps = dense.Of(st.GenStart, prevId)
 		let pe = dense.Of(st.GenEnd, prevId)
 		if ps <= off && off <= pe {
-			return option.Some[content.SpanMapping]{Value: SpanAt(st, uint32(lo-1))}
+			return option.Some[content.SpanMapping]{SpanAt(st, uint32(lo-1))}
 		}
 	}
 	option.None
@@ -207,16 +207,16 @@ func LookupGeneratedSpan(entries []content.SpanMapping, off uint32, length uint3
 	if lo < n {
 		let e = entries[lo]
 		if e.Generated.Start <= off && (off < e.Generated.End || e.Generated.Start == e.Generated.End) {
-			return option.Some[content.SpanMapping]{Value: e}
+			return option.Some[content.SpanMapping]{e}
 		}
 		if end > off && e.Generated.Start < end && off < e.Generated.End {
-			return option.Some[content.SpanMapping]{Value: e}
+			return option.Some[content.SpanMapping]{e}
 		}
 	}
 	if lo > 0 {
 		let prev = entries[lo-1]
 		if prev.Generated.Start <= off && off <= prev.Generated.End {
-			return option.Some[content.SpanMapping]{Value: prev}
+			return option.Some[content.SpanMapping]{prev}
 		}
 	}
 	option.None
@@ -481,7 +481,7 @@ law VerifySpansAcceptsSortedDisjoint(a uint8, b uint8, c uint8) {
 	let s2End = s2Start + len2
 	let entries = []content.SpanMapping{
 		content.SpanMapping{Generated: content.SourceSpan{Start: uint32(0), End: s1End}, Companion: option.None, Source: content.SourceSpan{Start: uint32(0), End: len1}, Label: "a"},
-		content.SpanMapping{Generated: content.SourceSpan{Start: s2Start, End: s2End}, Companion: option.Some[uint32]{Value: uint32(0)}, Source: content.SourceSpan{Start: uint32(0), End: len2}, Label: "b"},
+		content.SpanMapping{Generated: content.SourceSpan{Start: s2Start, End: s2End}, Companion: option.Some[uint32]{uint32(0)}, Source: content.SourceSpan{Start: uint32(0), End: len2}, Label: "b"},
 	}
 	let st = BuildSpanTable(s2End, len1, []uint32{len2}, entries) catch {
 	case SpanViolation:
@@ -569,7 +569,7 @@ law LineColMonotonic(head string, tail string) {
 test VerifyLookupSpansAndUTF16AndEscapes {
 	let entries = []content.SpanMapping{
 		content.SpanMapping{Generated: content.SourceSpan{Start: uint32(0), End: uint32(5)}, Companion: option.None, Source: content.SourceSpan{Start: uint32(1), End: uint32(6)}, Label: "first"},
-		content.SpanMapping{Generated: content.SourceSpan{Start: uint32(8), End: uint32(12)}, Companion: option.Some[uint32]{Value: uint32(0)}, Source: content.SourceSpan{Start: uint32(2), End: uint32(6)}, Label: "comp"},
+		content.SpanMapping{Generated: content.SourceSpan{Start: uint32(8), End: uint32(12)}, Companion: option.Some[uint32]{uint32(0)}, Source: content.SourceSpan{Start: uint32(2), End: uint32(6)}, Label: "comp"},
 	}
 	let st = BuildSpanTable(uint32(16), uint32(10), []uint32{uint32(8)}, entries) catch {
 	case SpanViolation:
@@ -578,7 +578,7 @@ test VerifyLookupSpansAndUTF16AndEscapes {
 	}
 	assert SpanCount(st) == uint32(2)
 	match LookupSpanTable(st, uint32(6), uint32(4)) {
-	case option.Some{Value: found}:
+	case option.Some{found}:
 		assert found.Label == "comp"
 	case option.None:
 		assert false

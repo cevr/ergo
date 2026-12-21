@@ -98,7 +98,7 @@ func refinedTypesOf(refs []facts.Refined, parsed []syntax.Parsed, path string, q
 			spans = spans.Append(diag.RefinedSpan{LoKind: lk, LoNeg: ln, LoMag: lm, HiKind: hk, HiNeg: hn, HiMag: hm})
 		}
 		let admits = match r.Pattern {
-		case option.Some{Value: pat}:
+		case option.Some{pat}:
 			func(v string) bool { pat.Admits(v) }
 		case option.None:
 			func(_ string) bool { true }

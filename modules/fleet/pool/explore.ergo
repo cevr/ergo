@@ -144,7 +144,7 @@ func setSlot(w pwalk, i int, name string) pwalk {
 func memberOf(w pwalk, name string) option.Option[Member] {
 	for m in w.P.Members {
 		if string(m.Node) == name {
-			return option.Some[Member]{Value: m}
+			return option.Some[Member]{m}
 		}
 	}
 	option.None

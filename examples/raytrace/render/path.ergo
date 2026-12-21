@@ -32,17 +32,17 @@ func PathStep(p Path, e Event) machines.Decision[Path, Ended] {
 	match (p, e) {
 	case (Bouncing as b, Scattered):
 		if b.Bounce+1 >= MaxBounces {
-			machines.Done[Ended]{Output: Over{Bounces: b.Bounce + 1}}
+			machines.Done[Ended]{Output: Over{b.Bounce + 1}}
 		} else {
-			machines.Stay[Path]{Next: Bouncing{Bounce: b.Bounce + 1}}
+			machines.Stay[Path]{Next: Bouncing{b.Bounce + 1}}
 		}
 	case (Bouncing as b, Escaped), (Bouncing as b, Emitted), (Bouncing as b, Absorbed):
-		machines.Done[Ended]{Output: Over{Bounces: b.Bounce + 1}}
+		machines.Done[Ended]{Output: Over{b.Bounce + 1}}
 	}
 }
 
 // Start is a path at the camera.
-func Start() Path { Bouncing{Bounce: 0} }
+func Start() Path { Bouncing{0} }
 
 // Bounces is a path as a machine.
 type Bounces machine[Path, Event] {
@@ -62,7 +62,7 @@ type Bounces machine[Path, Event] {
 		}
 		match o {
 		case machines.Finished[Path, Ended] as f:
-			f.Output == Over{Bounces: MaxBounces}
+			f.Output == Over{MaxBounces}
 		case machines.Running[Path, Ended]:
 			false
 		}
@@ -75,14 +75,14 @@ type Bounces machine[Path, Event] {
 		for _ in 0..k {
 			events = events.Append(Scattered)
 		}
-		events = events.Append(Emitted{Glow: geom.V(1.0, 1.0, 1.0)})
+		events = events.Append(Emitted{geom.V(1.0, 1.0, 1.0)})
 		let o = machines.Run(Bounces, events) catch {
 		case machines.Rejected:
 			return false
 		}
 		match o {
 		case machines.Finished[Path, Ended] as f:
-			f.Output == Over{Bounces: k + 1}
+			f.Output == Over{k + 1}
 		case machines.Running[Path, Ended]:
 			false
 		}
@@ -131,7 +131,7 @@ func bounce(sc Scene, ray mut geom.Ray, through mut geom.Vec, s mut rand.SplitMi
 	match geom.Nearest(sc.Tree, r, Near, Far) {
 	case option.None:
 		let t = 0.5 * (geom.Unit(r.Dir).Y + 1.0)
-		Escaped{Sky: geom.Add(geom.Scale(geom.V(1.0, 1.0, 1.0), 1.0-t), geom.Scale(geom.V(0.5, 0.7, 1.0), t))}
+		Escaped{geom.Add(geom.Scale(geom.V(1.0, 1.0, 1.0), 1.0-t), geom.Scale(geom.V(0.5, 0.7, 1.0), t))}
 	case option.Some[geom.Hit] as h:
 		let shape = sc.Tree.Shapes[h.Value.Shape]
 		let at = geom.At(r, h.Value.T)
@@ -143,7 +143,7 @@ func bounce(sc Scene, ray mut geom.Ray, through mut geom.Vec, s mut rand.SplitMi
 		}
 		match sc.Materials[geom.MaterialOf(shape)] {
 		case Light as l:
-			Emitted{Glow: l.Emit}
+			Emitted{l.Emit}
 		case Diffuse as d:
 			let mut dir = geom.Add(n, OnSphere(s))
 			if geom.Dot(dir, dir) < 1e-16 {
@@ -195,7 +195,7 @@ func bounce(sc Scene, ray mut geom.Ray, through mut geom.Vec, s mut rand.SplitMi
 // product here is a rounded float product (types.md, Operators 5),
 // so the bent direction is the same on every host.
 law GlassBendsLightEnteringByInverseIndex() {
-	let sc = Scene{Tree: geom.Build([]geom.Shape{geom.Sphere{Center: geom.V(0.0, 0.0, 0.0), Radius: 1.0, Mat: 0}}), Materials: []Material{Glass{Index: 1.5}}, Camera: LookAt(geom.V(0.0, 2.0, -9.0), geom.V(0.0, 0.0, 0.0), 1.0)}
+	let sc = Scene{Tree: geom.Build([]geom.Shape{geom.Sphere{Center: geom.V(0.0, 0.0, 0.0), Radius: 1.0, Mat: 0}}), Materials: []Material{Glass{1.5}}, Camera: LookAt(geom.V(0.0, 2.0, -9.0), geom.V(0.0, 0.0, 0.0), 1.0)}
 	let n = geom.V(-0.7071067811865476, 0.7071067811865476, 0.0)
 	let u = geom.V(1.0, 0.0, 0.0)
 	let eta = 1.0 / 1.5

@@ -11,7 +11,7 @@ type countingDownloader {
 func Read(d countingDownloader, url string) string fails Denied | Failed {
 	d.reads.Update(func(n int) int { n + 1 })
 	if url == "" {
-		return Failed{Reason: "empty url"}
+		return Failed{"empty url"}
 	}
 	"body:" + url
 }
@@ -19,7 +19,7 @@ func Read(d countingDownloader, url string) string fails Denied | Failed {
 func Save(d countingDownloader, url string, path string) fails Denied | Failed {
 	d.saves.Update(func(n int) int { n + 1 })
 	if url == "" {
-		return Failed{Reason: "empty url"}
+		return Failed{"empty url"}
 	}
 	let _ = path
 }

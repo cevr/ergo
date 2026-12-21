@@ -27,12 +27,12 @@ func Git(run exec.Host, dir string, date string, args []string) string fails Lan
 	let cmd = exec.Command{..exec.New("git", args), Dir: dir, Env: gitEnv(date)}
 	let r = run.Run(cmd) catch {
 	case exec.NotFound, exec.Denied:
-		return LandFailed{Reason: "git cannot run"}
+		return LandFailed{"git cannot run"}
 	case exec.Failed as f:
-		return LandFailed{Reason: "git \(strings.Join(args, " ")): \(f.Reason)"}
+		return LandFailed{"git \(strings.Join(args, " ")): \(f.Reason)"}
 	}
 	if r.Status != 0 {
-		return LandFailed{Reason: "git \(strings.Join(args, " ")): exit \(r.Status): \(strings.TrimSpace(r.Stderr))"}
+		return LandFailed{"git \(strings.Join(args, " ")): exit \(r.Status): \(strings.TrimSpace(r.Stderr))"}
 	}
 	r.Stdout
 }
@@ -61,9 +61,9 @@ func gitRaw(l GitLander, dir string, args []string) exec.Result fails LandFailed
 	let cmd = exec.Command{..exec.New("git", args), Dir: dir, Env: gitEnv(l.date)}
 	l.run.Run(cmd) catch {
 	case exec.NotFound, exec.Denied:
-		return LandFailed{Reason: "git cannot run"}
+		return LandFailed{"git cannot run"}
 	case exec.Failed as f:
-		return LandFailed{Reason: "git \(strings.Join(args, " ")): \(f.Reason)"}
+		return LandFailed{"git \(strings.Join(args, " ")): \(f.Reason)"}
 	}
 }
 
@@ -81,22 +81,22 @@ func lines(text string) []string {
 func batchAt(l GitLander, dir string, onto string) fails LandFailed {
 	let parent = l.origin + ".batch"
 	if dir != parent+"/"+filepath.Base(dir) {
-		return LandFailed{Reason: "a batch lives in \(parent), not at \(dir)"}
+		return LandFailed{"a batch lives in \(parent), not at \(dir)"}
 	}
 	let base = try l.Head()
 	let there = hasGit(l, dir)
 	if !there && onto != base {
-		return LandFailed{Reason: "the batch at \(dir) is gone"}
+		return LandFailed{"the batch at \(dir) is gone"}
 	}
 	if onto == base {
 		with context { fs.Files: l.files, fs.Writes: l.files } {
 			fs.RemoveAll(dir) catch {
 			case fs.Denied, fs.Failed:
-				return LandFailed{Reason: "cannot clear \(dir)"}
+				return LandFailed{"cannot clear \(dir)"}
 			}
 			fs.Writes.MkdirAll(parent) catch {
 			case fs.Denied, fs.Failed:
-				return LandFailed{Reason: "cannot make \(parent)"}
+				return LandFailed{"cannot make \(parent)"}
 			}
 		}
 		let _ = try gitIn(l, parent, []string{"clone", "-q", "../" + filepath.Base(l.origin), filepath.Base(dir)})
@@ -122,7 +122,7 @@ func Integrate(l GitLander, dir string, onto string, unit string, change Source,
 		let c = ChangeOf(try l.Tree(t.From), ontoTree, t.Tree, writes)
 		match Refusal(c) {
 		case option.Some[memory.LandRefusal] as r:
-			return Refused{Why: r.Value}
+			return Refused{r.Value}
 		case option.None:
 		}
 		with context { fs.Files: l.files, fs.Writes: l.files } {
@@ -137,12 +137,12 @@ func Integrate(l GitLander, dir string, onto string, unit string, change Source,
 		if merged.Status != 0 {
 			let clashing = lines(try gitIn(l, dir, []string{"diff", "--name-only", "--diff-filter=U"}))
 			let _ = try gitRaw(l, dir, []string{"merge", "--abort"})
-			return Refused{Why: memory.LandConflict{Reason: "\(strings.Join(clashing, ", ")) changed on the base since the unit started"}}
+			return Refused{memory.LandConflict{"\(strings.Join(clashing, ", ")) changed on the base since the unit started"}}
 		}
 		let touched = lines(try gitIn(l, dir, []string{"diff", "--name-only", onto, "HEAD"}))
 		for _, p in touched {
 			if !Allowed(p, writes) {
-				return Refused{Why: memory.LandWroteOutside{Path: p}}
+				return Refused{memory.LandWroteOutside{p}}
 			}
 		}
 		Batch{Base: onto, Head: strings.TrimSpace(try gitIn(l, dir, []string{"rev-parse", "HEAD"})), Dir: dir, Touched: touched}
@@ -153,14 +153,14 @@ func Integrate(l GitLander, dir string, onto string, unit string, change Source,
 func Forward(l GitLander, b Batch) fails LandFailed | NotForward {
 	let now = try l.Head()
 	if now != b.Base {
-		return NotForward{Head: now}
+		return NotForward{now}
 	}
 	let _ = try gitIn(l, b.Dir, []string{"checkout", "-q", "--detach", b.Head})
 	let _ = try gitIn(l, l.origin, []string{"fetch", "-q", "../" + filepath.Base(l.origin) + ".batch/" + filepath.Base(b.Dir), "HEAD"})
 	let branch = strings.TrimSpace(try gitIn(l, l.origin, []string{"symbolic-ref", "-q", "HEAD"}))
 	let moved = try gitRaw(l, l.origin, []string{"update-ref", branch, b.Head, b.Base})
 	if moved.Status != 0 {
-		return NotForward{Head: try l.Head()}
+		return NotForward{try l.Head()}
 	}
 	let _ = try gitIn(l, l.origin, []string{"read-tree", "-u", "-m", b.Base, b.Head})
 }
@@ -169,7 +169,7 @@ func Discard(l GitLander, dir string) fails LandFailed {
 	with context { fs.Files: l.files, fs.Writes: l.files } {
 		fs.RemoveAll(dir) catch {
 		case fs.Denied, fs.Failed:
-			return LandFailed{Reason: "cannot remove \(dir)"}
+			return LandFailed{"cannot remove \(dir)"}
 		}
 	}
 }

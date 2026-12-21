@@ -30,7 +30,7 @@ type Doc { Root Table, Tables []Table }
 func Lookup(t Table, key string) option.Option[Entry] {
 	for e in t.Entries {
 		if e.Key == key {
-			return option.Some{Value: e}
+			return option.Some{e}
 		}
 	}
 	option.None

@@ -11,7 +11,7 @@ type locked { disk fstest.Memory } implements fs.Files
 
 func ReadFile(l locked, path string) string fails fs.NotFound | fs.Denied | fs.Failed {
 	if path == "locked.csv" {
-		return fs.Denied{Path: path}
+		return fs.Denied{path}
 	}
 	try l.disk.ReadFile(path)
 }
@@ -38,7 +38,7 @@ test LoadKeepsWhatItCanRead {
 	let disk = fstest.NewMemory()
 	try disk.WriteFile("a.csv", "x\n")
 	try disk.MkdirAll("dir")
-	with context { fs.Files: locked{disk: disk} } {
+	with context { fs.Files: locked{disk} } {
 		let s = Load([]string{"a.csv", "locked.csv", "gone.csv", "dir"})
 		assert outcome(s, "a.csv") == "text: x\n"
 		assert outcome(s, "locked.csv") == "unreadable: permission denied"

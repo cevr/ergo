@@ -51,7 +51,7 @@ func worker() handle.OwnerID { handle.OwnerID{ServerID: "atlas", Location: "work
 func execute(store memory.Store, id string, atMs int64, cmd memory.Command) fails unitrun.UnitFailed {
 	let _ = store.Execute(memory.Envelope{ID: memory.CommandID(id), Actor: "worker", AtMs: atMs, LeaseFence: option.None, Command: cmd}) catch {
 	case memory.StoreFailed as f:
-		return unitrun.UnitFailed{Reason: f.Reason}
+		return unitrun.UnitFailed{f.Reason}
 	case memory.NotFound | memory.AlreadyExists | memory.InvalidTransition | memory.CommandReused | memory.InvalidInput | memory.LeaseFenced | memory.ThreadDomainErr | memory.SubagentDomainErr | memory.HandleDomainErr | memory.LimitDomainErr | memory.RequestDomainErr | memory.CutoverDomainErr:
 		return
 	}
@@ -70,7 +70,7 @@ func onHost(h Host) OnHost fails unitrun.UnitFailed {
 	case OnHost as o:
 		o
 	case NoUnits:
-		unitrun.UnitFailed{Reason: "this service runs no units"}
+		unitrun.UnitFailed{"this service runs no units"}
 	}
 }
 
@@ -89,11 +89,11 @@ func AskUnit(store memory.Store, h Host, briefPath string, session string) unitr
 		fs.Writes:        o.Files,
 		exec.Runner:      o.Run,
 		tools.Approver:   tools.AlwaysApprove,
-		tools.KernelPort: tools.ScriptedKernelPort{Engine: kernel.NewScriptedEngine(Map[string, kernel.ScriptedOutcome]{})},
+		tools.KernelPort: tools.ScriptedKernelPort{kernel.NewScriptedEngine(Map[string, kernel.ScriptedOutcome]{})},
 	} {
 		let b = unitrun.ReadBrief(briefPath) catch {
 		case unitrun.BadBrief as e:
-			return unitrun.UnitFailed{Reason: e.Reason}
+			return unitrun.UnitFailed{e.Reason}
 		}
 		try unitrun.Ask(store, WorkspacesFor(o, b, briefPath), unitrun.ProcessHands(o.Nets), briefPath, o.Now())
 	}
@@ -115,15 +115,15 @@ func AskPlan(store memory.Store, h Host, planPath string, session string) (strin
 		fs.Writes:        o.Files,
 		exec.Runner:      o.Run,
 		tools.Approver:   tools.AlwaysApprove,
-		tools.KernelPort: tools.ScriptedKernelPort{Engine: kernel.NewScriptedEngine(Map[string, kernel.ScriptedOutcome]{})},
+		tools.KernelPort: tools.ScriptedKernelPort{kernel.NewScriptedEngine(Map[string, kernel.ScriptedOutcome]{})},
 	} {
 		let plan = loop.ReadPlan(planPath) catch {
 		case loop.BadPlan as e:
-			return unitrun.UnitFailed{Reason: e.Reason}
+			return unitrun.UnitFailed{e.Reason}
 		}
 		let s = loop.Ask(RigOf(store, o, plan, planPath), plan, planPath, session) catch {
 		case loop.LoopFailed as f:
-			return unitrun.UnitFailed{Reason: f.Reason}
+			return unitrun.UnitFailed{f.Reason}
 		}
 		(plan.Plan, s)
 	}
@@ -197,14 +197,14 @@ func WorkPass(store memory.Store, h Host, stopping sync.Ref[bool], see func(s Sa
 		fs.Writes:        o.Files,
 		exec.Runner:      o.Run,
 		tools.Approver:   tools.AlwaysApprove,
-		tools.KernelPort: tools.ScriptedKernelPort{Engine: kernel.NewScriptedEngine(Map[string, kernel.ScriptedOutcome]{})},
+		tools.KernelPort: tools.ScriptedKernelPort{kernel.NewScriptedEngine(Map[string, kernel.ScriptedOutcome]{})},
 	} {
 		let mut moved = true
 		for moved && !stop() {
 			moved = false
 			let open = store.GetOpenWork() catch {
 			case memory.StoreFailed as f:
-				return unitrun.UnitFailed{Reason: f.Reason}
+				return unitrun.UnitFailed{f.Reason}
 			}
 			for _, p in open.Plans {
 				if stop() {
@@ -218,7 +218,7 @@ func WorkPass(store memory.Store, h Host, stopping sync.Ref[bool], see func(s Sa
 				see(SawTakenUp{ID: p.ID, Runs: runsOf(plan, stepsOf(store, plan))})
 				let state = loop.Parallel(RigOf(store, o, plan, p.Path), plan, p.Path, "", loop.StopOnFlag(stopping)) catch {
 				case loop.LoopFailed as f:
-					return unitrun.UnitFailed{Reason: "plan \(p.ID): \(f.Reason)"}
+					return unitrun.UnitFailed{"plan \(p.ID): \(f.Reason)"}
 				}
 				see(sawPlan(store, p.ID, plan, state))
 				match state {

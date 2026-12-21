@@ -174,7 +174,7 @@ func DefaultDirectConfig(workspace string, driver adapter.DriverKind, agySupport
 		CompactionKeepTailGroups: 4,
 		MaxOutputTokens:          4096,
 		ToolContext:              tools.DefaultToolContext(workspace, effMode, caps),
-		ResultCap:                Uncapped{Why: "no provider adapter declared a cap"},
+		ResultCap:                Uncapped{"no provider adapter declared a cap"},
 		SpillDir:                 "",
 		SpillBudget:              RunSpillBudget(),
 		RetryPause:               func(ms int) {},
@@ -296,7 +296,7 @@ func streamWithPreDeltaRetry(req llm.Request, maxRetries int, pause func(int) ne
 func makeThreadForConfig(cfg DirectConfig) thread.Thread fails DirectError {
 	let origin = match cfg.ParentThreadID {
 	case option.Some[handle.ThreadID] as pid:
-		thread.OriginSubagentChild{ParentID: pid.Value}
+		thread.OriginSubagentChild{pid.Value}
 	case option.None:
 		thread.OriginLocal
 	}
@@ -314,25 +314,25 @@ func makeThreadForConfig(cfg DirectConfig) thread.Thread fails DirectError {
 	}
 	thread.NewThread(spec) catch {
 	case thread.ThreadRefusal as tr:
-		return LoopThreadError{Cause: tr}
+		return LoopThreadError{tr}
 	}
 }
 
 func startLoopTurn(th thread.Thread, turnSeq int, nowMs int64) thread.Thread fails DirectError {
 	thread.StartTurnOnThread(th, turn.TurnID("turn-\(turnSeq)"), nowMs) catch {
 	case thread.ThreadRefusal as tr:
-		return LoopThreadError{Cause: tr}
+		return LoopThreadError{tr}
 	}
 }
 
 func finishLoopTurn(th thread.Thread) thread.Thread fails DirectError {
 	let th1 = thread.StepThreadTurn(th, turn.ActionReceiveDelta) catch {
 	case thread.ThreadRefusal as tr:
-		return LoopThreadError{Cause: tr}
+		return LoopThreadError{tr}
 	}
-	thread.StepThreadTurn(th1, turn.ActionFinishTurn{Outcome: turn.OutcomeCompleted}) catch {
+	thread.StepThreadTurn(th1, turn.ActionFinishTurn{turn.OutcomeCompleted}) catch {
 	case thread.ThreadRefusal as tr:
-		return LoopThreadError{Cause: tr}
+		return LoopThreadError{tr}
 	}
 }
 
@@ -357,11 +357,11 @@ func maybeConsumeSteer(th thread.Thread, q queue.ThreadQueue, cfg DirectConfig) 
 		if isSteer {
 			adapter.RequireSteer(cfg.Driver, cfg.Capabilities, false, false) catch {
 			case adapter.AdapterRefusal as ar:
-				return SteerCapabilityError{Cause: ar}
+				return SteerCapabilityError{ar}
 			}
 		}
 		let _ = th
-		(nextQ, option.Some[string]{Value: item.Value.Prompt.Body})
+		(nextQ, option.Some[string]{item.Value.Prompt.Body})
 	}
 }
 
@@ -427,10 +427,10 @@ func countHandedSubagents(before tools.ToolState, after tools.ToolState) int {
 func RunDirectLoop(cfg DirectConfig, prompt string, initTools tools.ToolState, steers queue.ThreadQueue) DirectLoopResult fails DirectError needs llm.Model | fs.Files | fs.Writes | exec.Runner | tools.Approver | tools.KernelPort | time.Clock {
 	adapter.CanStartDriver(cfg.Driver, cfg.Capabilities) catch {
 	case adapter.AdapterRefusal as ar:
-		return UnsupportedDriverError{Cause: ar}
+		return UnsupportedDriverError{ar}
 	}
 	if strings.TrimSpace(prompt) == "" {
-		return InvalidDirectConfigError{Reason: "initial prompt cannot be empty"}
+		return InvalidDirectConfigError{"initial prompt cannot be empty"}
 	}
 	let maxTurns = if cfg.MaxTurns <= 0 { 16 } else { cfg.MaxTurns }
 	let startThread = try makeThreadForConfig(cfg)
@@ -442,7 +442,7 @@ func RunDirectLoop(cfg DirectConfig, prompt string, initTools tools.ToolState, s
 		OpenPrefix(FrozenPrefix, cfg.SystemPrompt, cfg.EnvBlock, toolSpecs)
 	}
 	let mut st = loopExecState{
-		Messages:    []llm.Message{llm.User{Text: prompt}},
+		Messages:    []llm.Message{llm.User{prompt}},
 		Thread:      startThread,
 		Tools:       initTools,
 		SteerQueue:  steers,
@@ -485,7 +485,7 @@ func RunDirectLoop(cfg DirectConfig, prompt string, initTools tools.ToolState, s
 			case option.Some[string] as txt:
 				st = loopExecState{
 					..st,
-					Messages:   st.Messages.Append(llm.User{Text: txt.Value}),
+					Messages:   st.Messages.Append(llm.User{txt.Value}),
 					SteerQueue: nextQ,
 					SteersUsed: st.SteersUsed + 1,
 				}
@@ -537,7 +537,7 @@ func RunDirectLoop(cfg DirectConfig, prompt string, initTools tools.ToolState, s
 			ToolCalls: st.ToolCalls + outcomes.Len(),
 		}
 	}
-	MaxTurnsExceededError{Turns: st.Turns}
+	MaxTurnsExceededError{st.Turns}
 }
 
 // SubagentRunSpec configures one delegated child subagent turn anchored to its parent thread.
@@ -552,7 +552,7 @@ type SubagentRunSpec {
 func SpawnAndRunSubagent(parentCfg DirectConfig, parentState tools.ToolState, spec SubagentRunSpec) (tools.ToolState, DirectLoopResult) fails DirectError needs llm.Model | fs.Files | fs.Writes | exec.Runner | tools.Approver | tools.KernelPort | time.Clock {
 	let tree1 = subagent.SpawnChild(parentState.Tree, parentCfg.ThreadID, spec.ChildID, spec.Role) catch {
 	case subagent.SubagentRefusal as sr:
-		return LoopSubagentError{Cause: sr}
+		return LoopSubagentError{sr}
 	}
 	let hid = handle.HandleID("sub-\(parentState.NextSeq)-\(spec.ChildID)")
 	let hSpec = handle.OpenHandleSpec{
@@ -564,11 +564,11 @@ func SpawnAndRunSubagent(parentCfg DirectConfig, parentState tools.ToolState, sp
 	}
 	let reg1 = handles.OpenHostHandle(parentState.Handles, hSpec, parentCfg.ThreadID, string(spec.ChildID)) catch {
 	case handles.HandleServiceError as hs:
-		return LoopHandleError{Cause: hs}
+		return LoopHandleError{hs}
 	}
 	let tree2 = subagent.OpenHandleOnNode(tree1, parentCfg.ThreadID, hid) catch {
 	case subagent.SubagentRefusal as sr:
-		return LoopSubagentError{Cause: sr}
+		return LoopSubagentError{sr}
 	}
 	let parentStateReady = tools.ToolState{
 		..parentState,
@@ -580,7 +580,7 @@ func SpawnAndRunSubagent(parentCfg DirectConfig, parentState tools.ToolState, sp
 	let childToolCtx = tools.ToolContext{
 		..parentCfg.ToolContext,
 		ThreadID:       spec.ChildID,
-		ParentThreadID: option.Some[handle.ThreadID]{Value: parentCfg.ThreadID},
+		ParentThreadID: option.Some[handle.ThreadID]{parentCfg.ThreadID},
 		Role:           spec.Role,
 	}
 	let parentPrefix = match parentCfg.Prefix {
@@ -593,7 +593,7 @@ func SpawnAndRunSubagent(parentCfg DirectConfig, parentState tools.ToolState, sp
 	let childCfg = DirectConfig{
 		..parentCfg,
 		ThreadID:       spec.ChildID,
-		ParentThreadID: option.Some[handle.ThreadID]{Value: parentCfg.ThreadID},
+		ParentThreadID: option.Some[handle.ThreadID]{parentCfg.ThreadID},
 		Role:           spec.Role,
 		MaxTurns:       if spec.MaxTurns <= 0 { parentCfg.MaxTurns } else { spec.MaxTurns },
 		ToolContext:    childToolCtx,
@@ -602,11 +602,11 @@ func SpawnAndRunSubagent(parentCfg DirectConfig, parentState tools.ToolState, sp
 	let childRes = try RunDirectLoop(childCfg, childReq.Prompt, parentStateReady, queue.NewQueue(spec.ChildID))
 	let treeFinal = subagent.FinalizeHandBack(childRes.ToolState.Tree, spec.ChildID) catch {
 	case subagent.SubagentRefusal as sr:
-		return LoopSubagentError{Cause: sr}
+		return LoopSubagentError{sr}
 	}
 	let treeSettled = subagent.SettleHandleOnNode(treeFinal, parentCfg.ThreadID, hid) catch {
 	case subagent.SubagentRefusal as sr:
-		return LoopSubagentError{Cause: sr}
+		return LoopSubagentError{sr}
 	}
 	let deliv = handles.HostDeliveryReq{
 		ID:        hid,
@@ -617,7 +617,7 @@ func SpawnAndRunSubagent(parentCfg DirectConfig, parentState tools.ToolState, sp
 	}
 	let (regFinal, _) = handles.DeliverFromHost(childRes.ToolState.Handles, deliv) catch {
 	case handles.HandleServiceError as hs:
-		return LoopHandleError{Cause: hs}
+		return LoopHandleError{hs}
 	}
 	let mergedState = tools.ToolState{..childRes.ToolState, Tree: treeSettled, Handles: regFinal}
 	(mergedState, DirectLoopResult{..childRes, ToolState: mergedState, SubagentsHanded: childRes.SubagentsHanded + 1})
@@ -637,11 +637,11 @@ func setupDirectTestEnv() (fstest.Memory, exec.Script, tools.ScriptedKernelPort)
 	)
 	let mem = fstest.MemoryOf(fix)
 	let cmdRun = exec.New("sh", []string{"-c", "echo ok"})
-	let script = exec.Script{Results: Map[string, exec.Result]{
+	let script = exec.Script{Map[string, exec.Result]{
 		exec.Key(exec.WithDir(cmdRun, "/repo")): exec.Result{Stdout: "ok\n", Stderr: "", Status: 0},
 	}}
 	let eng = kernel.NewScriptedEngine(Map[string, kernel.ScriptedOutcome]{})
-	(mem, script, tools.ScriptedKernelPort{Engine: eng})
+	(mem, script, tools.ScriptedKernelPort{eng})
 }
 
 func checkRetryAndNoRetryAfterDelta() bool {
@@ -651,13 +651,13 @@ func checkRetryAndNoRetryAfterDelta() bool {
 	}
 	let u = makeTestUsage()
 	let preDeltaModel = memory.NewScriptedModel([]memory.ScriptStep{
-		memory.ScriptFault{Error: llm.RateLimited{After: option.Some[int]{Value: 100}}},
+		memory.ScriptFault{llm.RateLimited{option.Some[int]{100}}},
 		memory.ScriptReply{Text: "recovered before delta", Reasoning: "", ToolCalls: []llm.Call{}, Stop: llm.Ended, Usage: u},
 	})
 	let postDeltaModel = memory.NewScriptedModel([]memory.ScriptStep{
-		memory.ScriptRaw{Reply: memory.Breaks{
-			Deltas:  []llm.Delta{llm.Text{Text: "partial chunk"}},
-			Failure: llm.Transport{Reason: "stream drop"},
+		memory.ScriptRaw{memory.Breaks{
+			Deltas:  []llm.Delta{llm.Text{"partial chunk"}},
+			Failure: llm.Transport{"stream drop"},
 		}},
 		memory.ScriptReply{Text: "must-never-retry", Reasoning: "", ToolCalls: []llm.Call{}, Stop: llm.Ended, Usage: u},
 	})
@@ -799,7 +799,7 @@ func checkSubagentAndDriverGate() bool {
 		case DirectError:
 			return false
 		}
-		childOk = childRes.FinalText == "child finished cleanly" && childRes.Thread.ParentThreadID == option.Some[handle.ThreadID]{Value: "th-root"} && subagent.ThreadMatchesParent(stOk.Tree, childRes.Thread)
+		childOk = childRes.FinalText == "child finished cleanly" && childRes.Thread.ParentThreadID == option.Some[handle.ThreadID]{"th-root"} && subagent.ThreadMatchesParent(stOk.Tree, childRes.Thread)
 	}
 	if !childOk {
 		return false

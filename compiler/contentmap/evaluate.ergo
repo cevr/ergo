@@ -104,7 +104,7 @@ func readU32(r mut reader) uint32 {
 
 func readCompanion(r mut reader) Option[uint32] {
 	let n = readNum(r, 44)
-	if n < 0 { None } else { Some[uint32]{Value: uint32(n)} }
+	if n < 0 { None } else { Some[uint32]{uint32(n)} }
 }
 
 // planText is what __ergoDerivePlan returns, read back.
@@ -127,7 +127,7 @@ func decodePlan(text string) option.Option[planText] {
 	if !r.ok || r.at != text.Len() {
 		return option.None
 	}
-	option.Some[planText]{Value: planText{MediaKind: mk, Bytes: bs.Bytes(), Companions: comps}}
+	option.Some[planText]{planText{MediaKind: mk, Bytes: bs.Bytes(), Companions: comps}}
 }
 
 func decodeMapped(text string) option.Option[content.MappedErgo] {
@@ -167,7 +167,7 @@ func decodeMapped(text string) option.Option[content.MappedErgo] {
 	if !r.ok || r.at != text.Len() {
 		return option.None
 	}
-	option.Some[content.MappedErgo]{Value: content.MappedErgo{Source: src, Spans: content.SourceSpanMap{Entries: spans}, Diags: diags, Digest: digest.Bytes()}}
+	option.Some[content.MappedErgo]{content.MappedErgo{Source: src, Spans: content.SourceSpanMap{spans}, Diags: diags, Digest: digest.Bytes()}}
 }
 
 // vmStepsPerStep is how many VM instructions one mapper budget step
@@ -209,7 +209,7 @@ type ran { Ok bool, Text string, Kind EvalErrorKind, Reason string, Steps uint64
 func runEntry(prog0 eval.Program, name string, args []eval.Val, budget eval.Budget) ran {
 	let mut prog = prog0
 	match prog.FnByKey.Get("\(prog.RootPkg):\(name)") {
-	case option.Some{Value: fnIdx}:
+	case option.Some{fnIdx}:
 		let mut vm = eval.NewVM(prog, budget)
 		let out = eval.ExecuteFunction(&prog, &vm, fnIdx, args)
 		if vm.Ctl != eval.CtlNone {
@@ -239,14 +239,14 @@ func clampU32(n uint64) uint32 {
 // native runs by (its row's Ergo body).
 func Evaluator(std []load.Unit, outside []types.Iface, tab load.Tables, rows Map[string, load.ExternBody]) DeriveEvaluator {
 	DeriveEvaluator{
-		Call: func(req Phase1DeriveRequest) DerivePlanResult {
+		func(req Phase1DeriveRequest) DerivePlanResult {
 			evaluatePhase1(std, outside, tab, rows, req)
 		},
 	}
 }
 
 func evalFailed(kind EvalErrorKind, msg string) DerivePlanResult {
-	DeriveEvalFailed{Err: makeEvalErr(kind, msg)}
+	DeriveEvalFailed{makeEvalErr(kind, msg)}
 }
 
 func evaluatePhase1(std []load.Unit, outside []types.Iface, tab load.Tables, rows Map[string, load.ExternBody], req Phase1DeriveRequest) DerivePlanResult {
@@ -275,13 +275,13 @@ func evaluatePhase1(std []load.Unit, outside []types.Iface, tab load.Tables, row
 		return evalFailed(planRun.Kind, "derive \(req.Target): \(planRun.Reason)")
 	}
 	let plan = match decodePlan(planRun.Text) {
-	case option.Some{Value: v}:
+	case option.Some{v}:
 		v
 	case option.None:
 		return evalFailed(ContractViolation, "derive \(req.Target) is not a content.Plan")
 	}
 	let runner = MapperRunner{
-		Call: func(b MapperBudget, input content.ContentInput) MapperInvokeOutcome {
+		func(b MapperBudget, input content.ContentInput) MapperInvokeOutcome {
 			runMapper(prog, b, input)
 		},
 	}
@@ -299,7 +299,7 @@ func evaluatePhase1(std []load.Unit, outside []types.Iface, tab load.Tables, row
 // unusedMapper stands for the plan's Mapper, which runs on the VM
 // (the Runner), never here.
 func unusedMapper(_ content.ContentInput) content.MappedErgo {
-	content.MappedErgo{Source: "", Spans: content.SourceSpanMap{Entries: []content.SpanMapping{}}, Diags: []content.MapperDiag{}, Digest: []byte{}}
+	content.MappedErgo{Source: "", Spans: content.SourceSpanMap{[]content.SpanMapping{}}, Diags: []content.MapperDiag{}, Digest: []byte{}}
 }
 
 func runMapper(prog0 eval.Program, b MapperBudget, input content.ContentInput) MapperInvokeOutcome {
@@ -328,19 +328,19 @@ func runMapper(prog0 eval.Program, b MapperBudget, input content.ContentInput) M
 // rows a call of an extern with no native runs by.
 func assetRunner(units []load.Unit, outside []types.Iface, mapper string, fn string, rows Map[string, load.ExternBody]) MapperRunner {
 	MapperRunner{
-		Call: func(b MapperBudget, input content.ContentInput) MapperInvokeOutcome {
+		func(b MapperBudget, input content.ContentInput) MapperInvokeOutcome {
 			let held = slices.Filter(units, func(v load.Unit) bool { v.Path != mapper })
 			let mut u = match slices.Find(units, func(v load.Unit) bool { v.Path == mapper }) {
 			case option.Some{u}:
 				u
 			case option.None:
-				return InvokeFailed{Err: makeEvalErr(ContractViolation, "missing mapper package \(mapper)")}
+				return InvokeFailed{makeEvalErr(ContractViolation, "missing mapper package \(mapper)")}
 			}
 			u.Files = u.Files.Append(bind.File{Name: assetEvalFile, Parsed: syntax.Parse(strings.ReplaceAll(assetEvalSource, "MAPPER(", fn+"("))})
 			u.Paths = u.Paths.Append(assetEvalFile)
 			let (prog0, errs) = eval.CompileProgram(load.Program{..load.LoadAll(held.Append(u), outside, 1), ExternRows: rows})
 			if errs.Len() > 0 {
-				return InvokeFailed{Err: makeEvalErr(ContractViolation, "content mapper for \(input.Target) does not compile for evaluation: \(errs[0].Reason)")}
+				return InvokeFailed{makeEvalErr(ContractViolation, "content mapper for \(input.Target) does not compile for evaluation: \(errs[0].Reason)")}
 			}
 			let mut prog = prog0
 			let path = match input.Origin {
@@ -415,12 +415,12 @@ law MapperRunsARowOnlyExtern(n int, rowTwice bool, rowContains bool) {
 // content.MappedErgo its text decodes to, or why there is none.
 func mappedOf(r ran, target string) MapperInvokeOutcome {
 	if !r.Ok {
-		return InvokeFailed{Err: makeEvalErr(r.Kind, "content mapper for \(target): \(r.Reason)")}
+		return InvokeFailed{makeEvalErr(r.Kind, "content mapper for \(target): \(r.Reason)")}
 	}
 	match decodeMapped(r.Text) {
-	case option.Some{Value: out}:
+	case option.Some{out}:
 		InvokeOutput{Out: out, Steps: clampU32(r.Steps), BytesUsed: clampU32(r.Bytes)}
 	case option.None:
-		InvokeFailed{Err: makeEvalErr(ContractViolation, "content mapper for \(target) did not return a content.MappedErgo")}
+		InvokeFailed{makeEvalErr(ContractViolation, "content mapper for \(target) did not return a content.MappedErgo")}
 	}
 }

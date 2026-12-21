@@ -211,7 +211,7 @@ func TouchStep(t Touch, input TouchInput, look TouchLook) (Touch, option.Option[
 			let axis Axis = if touchAbs(dx) > touchAbs(dy) { AxisX } else { AxisY }
 			let p = along(axis, m.X, m.Y)
 			let mut n = t
-			n.Phase = TouchDragging{Axis: axis}
+			n.Phase = TouchDragging{axis}
 			n.from = p
 			n.base = offsetOn(t, axis)
 			n.lastP = p
@@ -241,7 +241,7 @@ func TouchStep(t Touch, input TouchInput, look TouchLook) (Touch, option.Option[
 			if s.long || t.caught {
 				return (n, option.None)
 			}
-			(n, option.Some{Value: Tapped{X: t.downX, Y: t.downY}})
+			(n, option.Some{Tapped{X: t.downX, Y: t.downY}})
 		case TouchDragging as g:
 			let moved = dragTo(t, g.Axis, u.X, u.Y, u.At, look)
 			// A finger held still before it lifts flings nothing.
@@ -298,7 +298,7 @@ func stillFor(t Touch, at duration, look TouchLook) (Touch, option.Option[TouchS
 	}
 	let mut n = t
 	n.long = true
-	(n, option.Some{Value: LongPressed{X: t.downX, Y: t.downY}})
+	(n, option.Some{LongPressed{X: t.downX, Y: t.downY}})
 }
 
 // dragTo is a dragging finger at x, y at time at: the offset on the
@@ -329,7 +329,7 @@ func lifted(t Touch, a Axis, speed float64, at duration, look TouchLook) Touch {
 	let o = offsetOn(t, a)
 	let room = roomOn(t, a)
 	if o != edgeOf(o, room) {
-		n.Phase = TouchSettling{Axis: a}
+		n.Phase = TouchSettling{a}
 		return n
 	}
 	if room > 0 && touchAbs(speed) >= look.MinFling {
@@ -402,7 +402,7 @@ func Reach(targets []Reachable, x float64, y float64, margin float64) option.Opt
 	let mut i = targets.Len() - 1
 	for i >= 0 {
 		if reachDistance(targets[i].Box, x, y) == 0 {
-			return option.Some{Value: i}
+			return option.Some{i}
 		}
 		i = i - 1
 	}
@@ -420,7 +420,7 @@ func Reach(targets []Reachable, x float64, y float64, margin float64) option.Opt
 	if best < 0 {
 		return option.None
 	}
-	option.Some{Value: best}
+	option.Some{best}
 }
 
 // reachDistance is how far x, y is from the box: 0 inside it or on its
@@ -468,7 +468,7 @@ func fed(t Touch, input TouchInput, look TouchLook) Touch {
 func lockedTo(t Touch) option.Option[Axis] {
 	match t.Phase {
 	case TouchDragging as d:
-		option.Some{Value: d.Axis}
+		option.Some{d.Axis}
 	case TouchIdle, TouchPressed, TouchFlinging, TouchSettling:
 		option.None
 	}
@@ -521,7 +521,7 @@ law FingerLocksOneAxis(seed int) {
 	let want Axis = if dx*dx > dy*dy { AxisX } else { AxisY }
 	at = at + 10
 	t = fed(t, FingerMove{Id: 3, X: 500.0 + float64(dx), Y: 500.0 + float64(dy), At: tms(at)}, look)
-	if lockedTo(t) != (option.Some{Value: want}) || t.X != 0 || t.Y != 0 {
+	if lockedTo(t) != (option.Some{want}) || t.X != 0 || t.Y != 0 {
 		return false
 	}
 	for _ in 0..draw(&r, 12)+1 {
@@ -533,7 +533,7 @@ law FingerLocksOneAxis(seed int) {
 		case AxisY:
 			t.X
 		}
-		if other != 0 || lockedTo(t) != (option.Some{Value: want}) {
+		if other != 0 || lockedTo(t) != (option.Some{want}) {
 			return false
 		}
 	}
@@ -575,12 +575,12 @@ law FlingStops(seed int) {
 	let most = int(math.Log(look.MaxFling/look.MinFling)/look.Friction/(float64(period)/1000.0)) + 2
 	for k in 1..most+1 {
 		let at = tms(30 + k*period)
-		a = fed(a, TouchFrame{At: at}, look)
+		a = fed(a, TouchFrame{at}, look)
 		if a.Y < 0 || a.Y > float64(room) || a.X != 0 {
 			return false
 		}
 		if k%3 == 0 {
-			b = fed(b, TouchFrame{At: at}, look)
+			b = fed(b, TouchFrame{at}, look)
 			if isFlinging(a) && isFlinging(b) && math.Abs(a.Y-b.Y) > 0.001 {
 				return false
 			}
@@ -615,7 +615,7 @@ law OverscrollReturns(seed int) {
 	let period = []int{8, 16, 17, 33}[draw(&r, 4)]
 	let most = int(math.Log(math.Abs(gap)/look.Rest)/look.Return/(float64(period)/1000.0)) + 2
 	for k in 1..most+1 {
-		t = fed(t, TouchFrame{At: tms(400 + k*period)}, look)
+		t = fed(t, TouchFrame{tms(400 + k*period)}, look)
 		let g = t.Y - edge
 		if math.Abs(g) > math.Abs(gap) || g*gap < 0 {
 			return false
@@ -696,7 +696,7 @@ law LongPressNeedsStillness(seed int) {
 			}
 			FingerMove{Id: 0, X: fx, Y: fy, At: tms(at)}
 		} else {
-			TouchFrame{At: tms(at)}
+			TouchFrame{tms(at)}
 		}
 		let wasDragged = dragged
 		if kind == 0 {
@@ -798,7 +798,7 @@ law ReachPicksTheNearest(seed int) {
 		}
 	}
 	if under >= 0 {
-		return got == (option.Some{Value: under})
+		return got == (option.Some{under})
 	}
 	let mut near = -1
 	for i, t in ts {
@@ -809,5 +809,5 @@ law ReachPicksTheNearest(seed int) {
 	if near < 0 {
 		return got == option.None
 	}
-	got == (option.Some{Value: near})
+	got == (option.Some{near})
 }

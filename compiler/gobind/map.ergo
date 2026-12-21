@@ -584,7 +584,7 @@ type sigState {
 
 type mapErr { reason string }
 
-func failMap(s string) mapErr { mapErr{reason: s} }
+func failMap(s string) mapErr { mapErr{s} }
 
 func appendRefUnique(ms mut mapperState, ref string) {
 	ms.refs = ms.refs.Append(ref)
@@ -706,7 +706,7 @@ func typeRefusal(gt GoTypeTable, tid uint32) string {
 func substLookup(subst []substEntry, tp uint32) option.Option[uint32] {
 	for e in subst {
 		if e.tpID == tp {
-			return option.Some{Value: e.tyID}
+			return option.Some{e.tyID}
 		}
 	}
 	option.None
@@ -726,7 +726,7 @@ func mapType(gt GoTypeTable, ms mut mapperState, ss mut sigState, rawTID uint32,
 	}
 	if kd == TKTypeParam {
 		match substLookup(ss.subst, tid) {
-		case option.Some{Value: core}:
+		case option.Some{core}:
 			return try mapType(gt, ms, ss, core, at, cb)
 		case option.None:
 			return typeName(gt, tid)
@@ -1082,7 +1082,7 @@ func mapFuncDecl(ctx MapContext, ms mut mapperState, fnName string, sigID uint32
 		params[i].own = goResourceParam(gt, pt) && !gofacts.GoArgLent(ctx.ET, target, i+off)
 	}
 	match gofacts.GoWriteOf(ctx.ET, target) {
-	case option.Some{Value: w}:
+	case option.Some{w}:
 		if w.Reason != "" {
 			let idx = w.Index
 			if idx >= 0 && idx < params.Len() && !(sr.variadic && idx == params.Len()-1) && goSlice(gt, origParams[idx+first].Type) {
@@ -1154,7 +1154,7 @@ func mapFuncDecl(ctx MapContext, ms mut mapperState, fnName string, sigID uint32
 	ms.host = ""
 	if needStr == " needs go.Foreign" && !ss.ctxParam && hostActs(ctx, target) {
 		match gofacts.HostOf(ctx.ET, target) {
-		case option.Some{Value: e}:
+		case option.Some{e}:
 			needStr = " needs " + placeholdStd("core") + ".Ambient"
 			ms.host = e.Reason
 		case option.None:
@@ -1163,7 +1163,7 @@ func mapFuncDecl(ctx MapContext, ms mut mapperState, fnName string, sigID uint32
 	let rowTarget = declaredTarget(fnName, target, origPkg, origRecv)
 	if needStr != "" && !ss.ctxParam && effectActs(ctx, rowTarget) {
 		match gofacts.EffectOf(ctx.ET, rowTarget) {
-		case option.Some{Value: e}:
+		case option.Some{e}:
 			needStr = ""
 			ms.effect = e.Reason
 			if rowTarget != target {

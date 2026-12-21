@@ -622,7 +622,7 @@ func OpenAt(s FileSuite, name string, admins []board.Principal, now board.Timest
 func OpenFaultingAt(s FileSuite, name string, failExecAt int, failCommit bool) Store fails board.StoreFailed needs go.Foreign {
 	let raw = sqlite.Open(PathOf(s, name)) catch {
 	case sql.Unique | sql.Serialization | sql.Deadlock | sql.Timeout | sql.Closed | sql.Other:
-		return board.StoreFailed{Reason: "faulting open failed"}
+		return board.StoreFailed{"faulting open failed"}
 	}
 	s.handles.Set(s.handles.Get().Append(raw))
 	let fdb = faultingDB{
@@ -638,12 +638,12 @@ func OpenFaultingAt(s FileSuite, name string, failExecAt int, failCommit bool) S
 func SetSchemaVersion(s FileSuite, name string, ver string) fails board.StoreFailed needs go.Foreign {
 	let raw = sqlite.Open(PathOf(s, name)) catch {
 	case sql.Unique | sql.Serialization | sql.Deadlock | sql.Timeout | sql.Closed | sql.Other:
-		return board.StoreFailed{Reason: "open for schema version update failed"}
+		return board.StoreFailed{"open for schema version update failed"}
 	}
 	s.handles.Set(s.handles.Get().Append(raw))
-	let _ = raw.Exec("UPDATE schema_meta SET value = ? WHERE key = 'schema_version'", []sql.Value{sql.Text{S: ver}}) catch {
+	let _ = raw.Exec("UPDATE schema_meta SET value = ? WHERE key = 'schema_version'", []sql.Value{sql.Text{ver}}) catch {
 	case sql.Unique | sql.Serialization | sql.Deadlock | sql.Timeout | sql.Closed | sql.Other:
-		return board.StoreFailed{Reason: "update schema_version failed"}
+		return board.StoreFailed{"update schema_version failed"}
 	}
 }
 

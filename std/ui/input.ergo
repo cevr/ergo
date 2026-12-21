@@ -87,7 +87,7 @@ type KeyPress { Name string, Mods Mods }
 func Area[E, F, R](f mut Frame[E], label string, style Style, on own func(p PointerEvent) option.Option[E], body func() fails F needs R, at core.CallSite) fails F needs R {
 	let m = markOf(f)
 	let i = put(f, AreaNode{Label: label, Style: style}, option.None, option.None, at)
-	f.specs[i].onPoint = option.Some{Value: on}
+	f.specs[i].onPoint = option.Some{on}
 	f.parent = i
 	body() catch {
 	case err:
@@ -123,7 +123,7 @@ func OnFocusKey[E](f mut Frame[E], on own func(k KeyPress) option.Option[E]) {
 		OnKey(f, on)
 		return
 	}
-	f.specs[f.parent].onKey = option.Some{Value: on}
+	f.specs[f.parent].onKey = option.Some{on}
 }
 
 // Focused is the node the keyboard is on: the last one pressed or typed
@@ -132,7 +132,7 @@ func Focused[E](f mut Frame[E]) option.Option[Id[E]] {
 	if f.focus == arena.Null[node[E]]() || !arena.Has(f.nodes, f.focus) {
 		return option.None
 	}
-	option.Some{Value: Id[E]{ref: f.focus}}
+	option.Some{Id[E]{f.focus}}
 }
 
 // Animate asks for frames while a pass makes it: the host sends a Tick per
@@ -156,7 +156,7 @@ func Animating[E](f mut Frame[E]) bool { f.nanims > 0 || f.moving }
 // pass, in pass order.
 func ticked[E](f mut Frame[E], at duration) []E {
 	f.now = at
-	f.tickAt = option.Some{Value: at}
+	f.tickAt = option.Some{at}
 	let mut out = []E{}
 	for i in 0..f.nanims {
 		out = out.Append(f.anims[i](at))
@@ -207,7 +207,7 @@ func keyed[E](f mut Frame[E], k KeyPress) option.Option[E] {
 	case option.Some[Id[E]]:
 		match focusKey(f, f.root, k).signal {
 		case option.Some[E] as e:
-			return option.Some{Value: e.Value}
+			return option.Some{e.Value}
 		case option.None:
 		}
 	case option.None:
@@ -215,7 +215,7 @@ func keyed[E](f mut Frame[E], k KeyPress) option.Option[E] {
 	for i in 0..f.nkeys {
 		match f.keys[i](k) {
 		case option.Some[E] as e:
-			return option.Some{Value: e.Value}
+			return option.Some{e.Value}
 		case option.None:
 		}
 	}
@@ -349,7 +349,7 @@ func tabScreen(f mut Frame[int], s int, kinds []int) {
 			} else if k == 3 {
 				Check(f, "f\(i)", false, s)
 			} else if k == 4 {
-				Semantic(f, Named(Button, "f\(i)"), option.Some{Value: s}, Plain()) {
+				Semantic(f, Named(Button, "f\(i)"), option.Some{s}, Plain()) {
 					Text(f, "b\(i)")
 				}
 			} else if k == 5 {
@@ -417,7 +417,7 @@ law TabWalksTheFocusables(seed int, steps int) {
 			let act = draw(&r, 4)
 			if act == 3 && n > 0 {
 				let j = draw(&r, n)
-				Play(&h, []Act{ClickOn{At: WithLabel{Label: order[j]}}}) catch {
+				Play(&h, []Act{ClickOn{WithLabel{order[j]}}}) catch {
 				case _:
 					return false
 				}

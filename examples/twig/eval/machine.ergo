@@ -145,11 +145,11 @@ type Model = Folded{N int} | ByZero{}
 func model(e syntax.Expr) Model {
 	match e {
 	case syntax.IntLit as x:
-		Folded{N: x.N}
+		Folded{x.N}
 	case syntax.Unary as x:
 		match model(x.X) {
 		case Folded as v:
-			Folded{N: -v.N}
+			Folded{-v.N}
 		case ByZero:
 			ByZero
 		}
@@ -158,15 +158,15 @@ func model(e syntax.Expr) Model {
 		case (Folded as a, Folded as b):
 			match x.Op {
 			case syntax.Add:
-				Folded{N: a.N + b.N}
+				Folded{a.N + b.N}
 			case syntax.Sub:
-				Folded{N: a.N - b.N}
+				Folded{a.N - b.N}
 			case syntax.Mul:
-				Folded{N: a.N * b.N}
+				Folded{a.N * b.N}
 			case syntax.Div:
-				if b.N == 0 { ByZero } else { Folded{N: a.N / b.N} }
+				if b.N == 0 { ByZero } else { Folded{a.N / b.N} }
 			case syntax.Mod:
-				if b.N == 0 { ByZero } else { Folded{N: a.N % b.N} }
+				if b.N == 0 { ByZero } else { Folded{a.N % b.N} }
 			case syntax.Lt, syntax.Le, syntax.Gt, syntax.Ge, syntax.Eq, syntax.Ne, syntax.And, syntax.Or:
 				ByZero
 			}

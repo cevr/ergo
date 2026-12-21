@@ -6,7 +6,7 @@ type WireCodec {} implements Codec
 
 // FixedFromFloat rounds f to the nearest 24.8 fixed-point value.
 func FixedFromFloat(f float64) Fixed {
-	Fixed{Raw: int32(math.Floor(f*256.0 + 0.5))}
+	Fixed{int32(math.Floor(f*256.0 + 0.5))}
 }
 
 // ToFloat64 is f as a float64.
@@ -18,7 +18,7 @@ func ToFloat64(f Fixed) float64 {
 func Encode(_ WireCodec, m Message) []byte fails BadSize {
 	let size = headerSize + m.Payload.Len()
 	if m.Payload.Len()%4 != 0 || size > 0xFFFF {
-		return BadSize{Size: size}
+		return BadSize{size}
 	}
 	let word = (uint32(size) << uint32(16)) | uint32(m.Opcode)
 	le32(m.Object).Concat(le32(word)).AppendBytes(m.Payload)
@@ -34,7 +34,7 @@ func DecodeOne(_ WireCodec, buf []byte) Decoded fails ShortHeader | BadSize | Tr
 	let size = int((word >> uint32(16)) & uint32(0xFFFF))
 	let opcode = uint16(word & uint32(0xFFFF))
 	if !validHeaderSize(size) {
-		return BadSize{Size: size}
+		return BadSize{size}
 	}
 	if size > buf.Len() {
 		return Truncated
@@ -53,7 +53,7 @@ func Split(_ WireCodec, buffered []byte) Stream fails BadSize {
 		let word = readLE32(buffered, at+4)
 		let size = int((word >> uint32(16)) & uint32(0xFFFF))
 		if !validHeaderSize(size) {
-			return BadSize{Size: size}
+			return BadSize{size}
 		}
 		if size > buffered.Len()-at {
 			break
@@ -71,7 +71,7 @@ func Split(_ WireCodec, buffered []byte) Stream fails BadSize {
 func EncodeArgs(_ WireCodec, kinds []ArgKind, args []Arg) Encoded fails BadString | ArgMismatch {
 	if kinds.Len() != args.Len() {
 		let at = if kinds.Len() < args.Len() { kinds.Len() } else { args.Len() }
-		return ArgMismatch{At: at}
+		return ArgMismatch{at}
 	}
 	let mut out = []byte{}
 	let mut fds = 0
@@ -94,23 +94,23 @@ func DecodeArgs(_ WireCodec, kinds []ArgKind, payload []byte, fds int) DecodedAr
 			if payload.Len()-pos < 4 {
 				return Truncated
 			}
-			args = args.Append(IntArg{V: bits.Signed32(readLE32(payload, pos))})
+			args = args.Append(IntArg{bits.Signed32(readLE32(payload, pos))})
 			pos = pos + 4
 		case UintKind:
 			if payload.Len()-pos < 4 {
 				return Truncated
 			}
-			args = args.Append(UintArg{V: readLE32(payload, pos)})
+			args = args.Append(UintArg{readLE32(payload, pos)})
 			pos = pos + 4
 		case FixedKind:
 			if payload.Len()-pos < 4 {
 				return Truncated
 			}
-			args = args.Append(FixedArg{V: Fixed{Raw: bits.Signed32(readLE32(payload, pos))}})
+			args = args.Append(FixedArg{Fixed{bits.Signed32(readLE32(payload, pos))}})
 			pos = pos + 4
 		case StringKind:
 			let (s, next) = try readString(payload, pos)
-			args = args.Append(StrArg{V: s})
+			args = args.Append(StrArg{s})
 			pos = next
 		case ArrayKind:
 			if payload.Len()-pos < 4 {
@@ -127,19 +127,19 @@ func DecodeArgs(_ WireCodec, kinds []ArgKind, payload []byte, fds int) DecodedAr
 				return Truncated
 			}
 			let data = payload[pos+4 : pos+4+n]
-			args = args.Append(ArrayArg{V: data})
+			args = args.Append(ArrayArg{data})
 			pos = pos + 4 + padded
 		case ObjectKind:
 			if payload.Len()-pos < 4 {
 				return Truncated
 			}
-			args = args.Append(ObjArg{Id: readLE32(payload, pos)})
+			args = args.Append(ObjArg{readLE32(payload, pos)})
 			pos = pos + 4
 		case NewIdKind:
 			if payload.Len()-pos < 4 {
 				return Truncated
 			}
-			args = args.Append(NewIdArg{Id: readLE32(payload, pos)})
+			args = args.Append(NewIdArg{readLE32(payload, pos)})
 			pos = pos + 4
 		case UntypedNewIdKind:
 			let (iface, next) = try readString(payload, pos)
@@ -173,49 +173,49 @@ func encodeArg(kind ArgKind, arg Arg, at int) ([]byte, int) fails BadString | Ar
 		case IntArg as a:
 			return (le32(bits.Unsigned32(a.V)), 0)
 		case _:
-			return ArgMismatch{At: at}
+			return ArgMismatch{at}
 		}
 	case UintKind:
 		match arg {
 		case UintArg as a:
 			return (le32(a.V), 0)
 		case _:
-			return ArgMismatch{At: at}
+			return ArgMismatch{at}
 		}
 	case FixedKind:
 		match arg {
 		case FixedArg as a:
 			return (le32(bits.Unsigned32(a.V.Raw)), 0)
 		case _:
-			return ArgMismatch{At: at}
+			return ArgMismatch{at}
 		}
 	case StringKind:
 		match arg {
 		case StrArg as a:
 			return (try encodedString(a.V), 0)
 		case _:
-			return ArgMismatch{At: at}
+			return ArgMismatch{at}
 		}
 	case ArrayKind:
 		match arg {
 		case ArrayArg as a:
 			return (encodedArray(a.V), 0)
 		case _:
-			return ArgMismatch{At: at}
+			return ArgMismatch{at}
 		}
 	case ObjectKind:
 		match arg {
 		case ObjArg as a:
 			return (le32(a.Id), 0)
 		case _:
-			return ArgMismatch{At: at}
+			return ArgMismatch{at}
 		}
 	case NewIdKind:
 		match arg {
 		case NewIdArg as a:
 			return (le32(a.Id), 0)
 		case _:
-			return ArgMismatch{At: at}
+			return ArgMismatch{at}
 		}
 	case UntypedNewIdKind:
 		match arg {
@@ -223,14 +223,14 @@ func encodeArg(kind ArgKind, arg Arg, at int) ([]byte, int) fails BadString | Ar
 			let iface = try encodedString(a.Iface)
 			return (iface.Concat(le32(a.Version)).Concat(le32(a.Id)), 0)
 		case _:
-			return ArgMismatch{At: at}
+			return ArgMismatch{at}
 		}
 	case FdKind:
 		match arg {
 		case FdArg:
 			return ([]byte{}, 1)
 		case _:
-			return ArgMismatch{At: at}
+			return ArgMismatch{at}
 		}
 	}
 }

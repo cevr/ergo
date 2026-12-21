@@ -26,7 +26,7 @@ func ShiftStep(m Mode, t Tap) machines.Decision[Mode, core.Never] {
 	case ShiftTap as s:
 		match m {
 		case Lower:
-			machines.Enter[Mode]{Next: ShiftOnce{At: s.At}}
+			machines.Enter[Mode]{Next: ShiftOnce{s.At}}
 		case ShiftOnce as o:
 			if s.At >= o.At && s.At-o.At <= CapsWindow {
 				machines.Enter[Mode]{Next: Caps}
@@ -65,7 +65,7 @@ type Shifter machine[Mode, Tap] {
 	// back to Lower.
 	law SecondShiftLocksWithinTheWindow(gap int) {
 		let g = time.Times(1ms, gap%3000)
-		let o = machines.Run(Shifter, []Tap{ShiftTap{At: 0s}, ShiftTap{At: g}}) catch {
+		let o = machines.Run(Shifter, []Tap{ShiftTap{0s}, ShiftTap{g}}) catch {
 		case machines.Rejected:
 			return false
 		}

@@ -37,7 +37,7 @@ let onOracleWithHost = context needs os.TestAmbient {
 	fs.Writes:     fs.NewTestHost(),
 	os.Process:    os.NewTestHost(),
 	locks.LockOps: locks.NewFSLockOps(fs.NewTestHost()),
-	hostBox:       hostWrap{host: fs.NewTestHost()},
+	hostBox:       hostWrap{fs.NewTestHost()},
 }
 
 func verifyLocalFetchAndPushForFormat(cwd string, oFmt oracle.OidFormat, fmt oid.Format, pathEnv Map[string, string], host fs.Host) fails oracle.Mismatch | InvalidRefspec | HashFormatMismatch | NonFastForward | LeaseMismatch | ReceiveCurrentBranch | MissingRef | MissingObject | DanglingObject | TransferFailed | WireFailed | RefUpdateFailed | IOFailed | oid.BadHex | oid.WrongLength | root.NotARepository | root.BadGitDirFile | root.BadCommonDir | root.UnsupportedVersion | root.UnsupportedExtension | root.UntrustedPath | root.PathEscape | root.AlternateCycle | root.AlternateDepthExceeded | root.ConfigSyntax | root.ConfigBadValue | root.IncludeCycle | root.IncludeDepthExceeded | root.IncludeRefused | oracle.Missing | oracle.Corrupt | oracle.Ambiguous | oracle.InvalidRef | oracle.Conflict | oracle.CommandFailed | exec.NotFound | exec.Denied | exec.Failed | fs.NotFound | fs.Denied | fs.Failed needs exec.Runner | fs.Files | fs.Writes | locks.LockOps {
@@ -91,7 +91,7 @@ func verifyLocalFetchAndPushForFormat(cwd string, oFmt oracle.OidFormat, fmt oid
 		sawFetchNonFF = true
 		TransferResult{ObjectsTransferred: 0, PackChecksum: option.None, Updates: []PlannedRefUpdate{}}
 	case InvalidRefspec, HashFormatMismatch, LeaseMismatch, ReceiveCurrentBranch, MissingRef, MissingObject, DanglingObject, TransferFailed, RefUpdateFailed, IOFailed:
-		return oracle.Mismatch{Reason: "expected NonFastForward on non-FF fetch"}
+		return oracle.Mismatch{"expected NonFastForward on non-FF fetch"}
 	}
 	try oracle.Check(sawFetchNonFF, "non-FF fetch without + must fail NonFastForward")
 	let afterRefusedFetch = strings.TrimSpace(try oracle.RunGitOk(dstWorkDir, []string{"rev-parse", "refs/remotes/origin/main"}, pathEnv, 14))
@@ -113,26 +113,26 @@ func verifyLocalFetchAndPushForFormat(cwd string, oFmt oracle.OidFormat, fmt oid
 		sawPushNonFF = true
 		TransferResult{ObjectsTransferred: 0, PackChecksum: option.None, Updates: []PlannedRefUpdate{}}
 	case InvalidRefspec, HashFormatMismatch, LeaseMismatch, ReceiveCurrentBranch, MissingRef, MissingObject, DanglingObject, TransferFailed, RefUpdateFailed, IOFailed:
-		return oracle.Mismatch{Reason: "expected NonFastForward on non-FF push"}
+		return oracle.Mismatch{"expected NonFastForward on non-FF push"}
 	}
 	try oracle.Check(sawPushNonFF, "non-FF push without force must fail NonFastForward")
 	let bareMainAfterNonFF = strings.TrimSpace(try oracle.RunGitOk(dstBareDir, []string{"rev-parse", "refs/heads/main"}, pathEnv, 18))
 	try oracle.Check(bareMainAfterNonFF == c2Hex, "refused non-FF push must leave destination ref untouched")
 
 	let mut staleLease = Map[string, option.Option[oid.OID]]{}
-	staleLease["refs/heads/main"] = option.Some[oid.OID]{Value: c1Id}
+	staleLease["refs/heads/main"] = option.Some[oid.OID]{c1Id}
 	let mut sawLeaseMismatch = false
 	let _ = Push(srcLayout, dstBareLayout, []string{"+refs/heads/div:refs/heads/main"}, PushOptions{..DefaultPushOptions(), ExpectedOldOIDs: staleLease}, host) catch {
 	case LeaseMismatch:
 		sawLeaseMismatch = true
 		TransferResult{ObjectsTransferred: 0, PackChecksum: option.None, Updates: []PlannedRefUpdate{}}
 	case InvalidRefspec, HashFormatMismatch, NonFastForward, ReceiveCurrentBranch, MissingRef, MissingObject, DanglingObject, TransferFailed, RefUpdateFailed, IOFailed:
-		return oracle.Mismatch{Reason: "expected LeaseMismatch on stale force-with-lease"}
+		return oracle.Mismatch{"expected LeaseMismatch on stale force-with-lease"}
 	}
 	try oracle.Check(sawLeaseMismatch, "stale force-with-lease must fail LeaseMismatch")
 
 	let mut goodLease = Map[string, option.Option[oid.OID]]{}
-	goodLease["refs/heads/main"] = option.Some[oid.OID]{Value: c2Id}
+	goodLease["refs/heads/main"] = option.Some[oid.OID]{c2Id}
 	let _ = try Push(srcLayout, dstBareLayout, []string{"+refs/heads/div:refs/heads/main"}, PushOptions{..DefaultPushOptions(), ExpectedOldOIDs: goodLease}, host)
 	let bareMainAfterLease = strings.TrimSpace(try oracle.RunGitOk(dstBareDir, []string{"rev-parse", "refs/heads/main"}, pathEnv, 19))
 	try oracle.Check(bareMainAfterLease == divHex, "matching force-with-lease push should succeed")
@@ -151,7 +151,7 @@ func verifyLocalFetchAndPushForFormat(cwd string, oFmt oracle.OidFormat, fmt oid
 		sawCurBranch = e.Ref == "refs/heads/main"
 		TransferResult{ObjectsTransferred: 0, PackChecksum: option.None, Updates: []PlannedRefUpdate{}}
 	case InvalidRefspec, HashFormatMismatch, NonFastForward, LeaseMismatch, MissingRef, MissingObject, DanglingObject, TransferFailed, RefUpdateFailed, IOFailed:
-		return oracle.Mismatch{Reason: "expected ReceiveCurrentBranch pushing to non-bare checked-out branch"}
+		return oracle.Mismatch{"expected ReceiveCurrentBranch pushing to non-bare checked-out branch"}
 	}
 	try oracle.Check(sawCurBranch, "push to non-bare checked-out branch must fail ReceiveCurrentBranch")
 

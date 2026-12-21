@@ -74,9 +74,9 @@ func ParseLedger(text string) LedgerData fails LedgerError {
 	let codec = json.Codec[json.Value]{MaxBytes: 0, MaxDepth: 0}
 	let root = json.Decode(codec, text) catch {
 	case json.Malformed as e:
-		return MalformedJSON{Reason: e.Reason}
+		return MalformedJSON{e.Reason}
 	case _:
-		return MalformedJSON{Reason: "failed to decode json value"}
+		return MalformedJSON{"failed to decode json value"}
 	}
 	let obj = try asObject(root, "$")
 	let mut about = ""
@@ -148,7 +148,7 @@ func validateLedger(about string, env []string, cmds []NamedCommand, rows []Muta
 			return InvalidField{Field: "name", Reason: "mutant name must not be empty"}
 		}
 		if isSomeOpt(dense.FindText(seenRows, r.Name)) {
-			return DuplicateRow{Name: r.Name}
+			return DuplicateRow{r.Name}
 		}
 		let _ = dense.InternText(&seenRows, r.Name)
 		if r.File == "" {
@@ -253,7 +253,7 @@ func parseOneRow(v json.Value, path string) MutantRow fails LedgerError {
 		} else if k == "regenerate" {
 			if !isNullValue(m.Value) {
 				let reg = try parseRegenerateSpec(m.Value, "\(path).regenerate")
-				row.Regenerate = option.Some[RegenerateSpec]{Value: reg}
+				row.Regenerate = option.Some[RegenerateSpec]{reg}
 			}
 		} else {
 			return UnknownField{Path: path, Field: k}
@@ -720,7 +720,7 @@ law LedgerSchemaMatchesGoAnchorRegenAndRefused(seed uint64) {
 				Hangs:      "",
 				Anchor:     AnchorSpec{File: "tpl.go", Text: "func T() {}", Tests: []string{"pkg:TestOne"}},
 				Refused:    reason,
-				Regenerate: option.Some{Value: RegenerateSpec{Dir: "compiler/mutants", Argv: []string{"go", "generate", "./..."}}},
+				Regenerate: option.Some{RegenerateSpec{Dir: "compiler/mutants", Argv: []string{"go", "generate", "./..."}}},
 			},
 		},
 	}

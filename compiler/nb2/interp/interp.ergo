@@ -166,7 +166,7 @@ func interpBytesAppendFrom(m mut Machine, v V, start int, count int) V fails Def
 	let (id, lo, hi) = interpSliceMeta(v)
 	let n = if id > 0 { hi - lo } else { xsOf(v).Len() }
 	if count < 0 || start < 0 || start > n || (start == n && count > 0) {
-		return Defect{Msg: "panic: runtime error: slice bounds out of range"}
+		return Defect{"panic: runtime error: slice bounds out of range"}
 	}
 	if count == 0 {
 		return v
@@ -1062,7 +1062,7 @@ func binary(t mir.Table, ty int, op int, a V, b V) V fails Defect {
 		let ux = bits.Unsigned64(int64(x))
 		let uy = bits.Unsigned64(int64(y))
 		if (op == mir.BDiv || op == mir.BRem) && uy == uint64(0) {
-			return Defect{Msg: "panic: runtime error: integer divide by zero"}
+			return Defect{"panic: runtime error: integer divide by zero"}
 		}
 		return if op == mir.BDiv {
 			IntV(int(bits.Signed64(ux / uy)))
@@ -1083,11 +1083,11 @@ func binary(t mir.Table, ty int, op int, a V, b V) V fails Defect {
 		}
 	}
 	if (op == mir.BDiv || op == mir.BRem) && y == 0 {
-		return Defect{Msg: "panic: runtime error: integer divide by zero"}
+		return Defect{"panic: runtime error: integer divide by zero"}
 	}
 	if op == mir.BShl || op == mir.BShr {
 		if y < 0 {
-			return Defect{Msg: "panic: runtime error: negative shift amount"}
+			return Defect{"panic: runtime error: negative shift amount"}
 		}
 	}
 	intOp(op, x, y)
@@ -1143,7 +1143,7 @@ func intOp(op int, x int, y int) V {
 // does not hold is a defect, never an answer.
 func interpEqTyped(t mir.Table, ty int, a V, b V) bool fails Defect {
 	if ty < 0 || ty >= t.Types.Len() {
-		fail Defect{Msg: "nb2 interp: equality of a value without its type"}
+		fail Defect{"nb2 interp: equality of a value without its type"}
 	}
 	let tt = t.Types[ty]
 	let k = tt.Kind
@@ -1187,7 +1187,7 @@ func interpEqTyped(t mir.Table, ty int, a V, b V) bool fails Defect {
 			return false
 		}
 		if a.N < 0 || a.N >= tt.Variants.Len() {
-			fail Defect{Msg: "nb2 interp: equality of a union value with no variant \(a.N)"}
+			fail Defect{"nb2 interp: equality of a union value with no variant \(a.N)"}
 		}
 		let vt = tt.Variants[a.N]
 		let ax = xsOf(a)
@@ -1364,7 +1364,7 @@ func convDefect(t mir.Table, strs []string, ins mir.Ins, from int, to int, n int
 		return option.None
 	}
 	let v = if fk == mir.KUint { unsignedText(n) } else { strconv.Itoa(n) }
-	option.Some[string]{Value: ins.S + v + strs[ins.K]}
+	option.Some[string]{ins.S + v + strs[ins.K]}
 }
 
 // unsignedText is the decimal of the uint64 whose bits n holds.
@@ -1423,7 +1423,7 @@ func firingExtern(m mut Machine, name string) V fails Defect {
 	if name == "ergo_machine_firing_now" {
 		return boolV(m.firing)
 	}
-	Defect{Msg: "nb2 interp: no firing operation " + name}
+	Defect{"nb2 interp: no firing operation " + name}
 }
 
 // external runs the extern or builtin name on args.
@@ -1504,7 +1504,7 @@ func external(m mut Machine, name string, args []V) V fails Defect {
 	if name == "concat" {
 		return sharedV(xsOf(args[0]).Concat(xsOf(args[1])), 0)
 	}
-	Defect{Msg: "nb2 interp: no extern " + name}
+	Defect{"nb2 interp: no extern " + name}
 }
 
 // indexDefect is Go's report of an index i out of a length n: a negative

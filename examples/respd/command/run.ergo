@@ -8,7 +8,7 @@ import time
 type Session { Protocol resp.Protocol }
 
 // NewSession is a session that speaks RESP2.
-func NewSession() Session { Session{Protocol: resp.Resp2} }
+func NewSession() Session { Session{resp.Resp2} }
 
 // Run is the reply to c in session s. It reads the clock once and gives
 // that time to every operation of the engine and the leases.
@@ -18,22 +18,22 @@ func Run(s mut Session, c Command) resp.Value needs store.Engine | store.Leases 
 	case Ping as p:
 		match p.Message {
 		case option.Some[string] as m:
-			resp.Bulk{Data: m.Value}
+			resp.Bulk{m.Value}
 		case option.None:
-			resp.Simple{Text: "PONG"}
+			resp.Simple{"PONG"}
 		}
 	case Echo as e:
-		resp.Bulk{Data: e.Text}
+		resp.Bulk{e.Text}
 	case Get as g:
 		let v = store.Engine.Get(g.Key, now) catch {
 		case store.Missing:
 			return resp.Null
 		}
-		resp.Bulk{Data: v}
+		resp.Bulk{v}
 	case Set as x:
 		let until = match x.For {
 		case option.Some[int64] as ms:
-			option.Some[time.Time]{Value: now.Add(time.Times(1ms, int(ms.Value)))}
+			option.Some[time.Time]{now.Add(time.Times(1ms, int(ms.Value)))}
 		case option.None:
 			option.None
 		}
@@ -49,54 +49,54 @@ func Run(s mut Session, c Command) resp.Value needs store.Engine | store.Leases 
 				n += 1
 			}
 		}
-		resp.Integer{N: int64(n)}
+		resp.Integer{int64(n)}
 	case Expire as e:
-		let until = option.Some[time.Time]{Value: now.Add(time.Times(1ms, int(e.Ms)))}
+		let until = option.Some[time.Time]{now.Add(time.Times(1ms, int(e.Ms)))}
 		store.Engine.Expire(e.Key, until, now) catch {
 		case store.Missing:
-			return resp.Integer{N: 0}
+			return resp.Integer{0}
 		}
-		resp.Integer{N: 1}
+		resp.Integer{1}
 	case Persist as p:
 		match store.Left(p.Key, now) {
 		case option.Some[store.Expiry] as e:
 			if e.Value == store.Forever {
-				return resp.Integer{N: 0}
+				return resp.Integer{0}
 			}
 			store.Engine.Expire(p.Key, option.None, now) catch {
 			case store.Missing:
-				return resp.Integer{N: 0}
+				return resp.Integer{0}
 			}
-			resp.Integer{N: 1}
+			resp.Integer{1}
 		case option.None:
-			resp.Integer{N: 0}
+			resp.Integer{0}
 		}
 	case TTL as t:
 		match store.Left(t.Key, now) {
 		case option.None:
-			resp.Integer{N: -2}
+			resp.Integer{-2}
 		case option.Some[store.Expiry] as e:
 			match e.Value {
 			case store.Forever:
-				resp.Integer{N: -1}
+				resp.Integer{-1}
 			case store.Until as u:
 				let ms = int64(time.Count(u.At.Sub(now), 1ms))
 				match t.Unit {
 				case Millis:
-					resp.Integer{N: ms}
+					resp.Integer{ms}
 				case Seconds:
-					resp.Integer{N: (ms + 500) / 1000}
+					resp.Integer{(ms + 500) / 1000}
 				}
 			}
 		}
 	case Incr as i:
 		let n = store.Engine.Incr(i.Key, i.By, now) catch {
 		case store.NotInteger:
-			return resp.Fault{Text: "ERR value is not an integer or out of range"}
+			return resp.Fault{"ERR value is not an integer or out of range"}
 		case store.Overflow:
-			return resp.Fault{Text: "ERR increment or decrement would overflow"}
+			return resp.Fault{"ERR increment or decrement would overflow"}
 		}
-		resp.Integer{N: n}
+		resp.Integer{n}
 	case Hello as h:
 		let version = match h.Version {
 		case option.Some[int64] as v:
@@ -105,14 +105,14 @@ func Run(s mut Session, c Command) resp.Value needs store.Engine | store.Leases 
 			if s.Protocol == resp.Resp3 { 3 } else { 2 }
 		}
 		if version != 2 && version != 3 {
-			return resp.Fault{Text: "NOPROTO unsupported protocol version"}
+			return resp.Fault{"NOPROTO unsupported protocol version"}
 		}
 		s.Protocol = if version == 3 { resp.Resp3 } else { resp.Resp2 }
-		resp.Dict{Pairs: []resp.Pair{field("server", resp.Bulk{Data: "respd"}), field("version", resp.Bulk{Data: Version}), field("proto", resp.Integer{N: version})}}
+		resp.Dict{[]resp.Pair{field("server", resp.Bulk{"respd"}), field("version", resp.Bulk{Version}), field("proto", resp.Integer{version})}}
 	case Acquire as a:
 		let l = store.Leases.Acquire(a.Name, a.Owner, now.Add(time.Times(1ms, int(a.Ms))), now) catch {
 		case store.Held as h:
-			return resp.Fault{Text: "HELD \(h.Owner) \(time.Count(h.Until.Sub(now), 1ms))"}
+			return resp.Fault{"HELD \(h.Owner) \(time.Count(h.Until.Sub(now), 1ms))"}
 		}
 		grant(l)
 	case Renew as r:
@@ -130,13 +130,13 @@ func Run(s mut Session, c Command) resp.Value needs store.Engine | store.Leases 
 		}
 		OK
 	case Invalid as i:
-		resp.Fault{Text: i.Reason}
+		resp.Fault{i.Reason}
 	case Unknown as u:
 		let mut text = "ERR unknown command '\(u.Name)', with args beginning with: "
 		for a in u.Args {
 			text = text + "'\(a)' "
 		}
-		resp.Fault{Text: text}
+		resp.Fault{text}
 	}
 }
 
@@ -144,21 +144,21 @@ func Run(s mut Session, c Command) resp.Value needs store.Engine | store.Leases 
 let Version = "0.1.0"
 
 // OK is the reply of a command that worked and has nothing to say.
-let OK = resp.Simple{Text: "OK"}
+let OK = resp.Simple{"OK"}
 
 // field is one entry of HELLO's map.
-func field(name string, v resp.Value) resp.Pair { resp.Pair{Key: resp.Bulk{Data: name}, Value: v} }
+func field(name string, v resp.Value) resp.Pair { resp.Pair{Key: resp.Bulk{name}, Value: v} }
 
 // grant is the reply of a granted lease: its token and the milliseconds
 // of Unix time it ends at.
 func grant(l store.Lease) resp.Value {
 	let ms = l.Until.UnixSeconds()*1000 + l.Until.Nanosecond()/1000000
-	resp.Array{Items: []resp.Value{resp.Integer{N: l.Token}, resp.Integer{N: ms}}}
+	resp.Array{[]resp.Value{resp.Integer{l.Token}, resp.Integer{ms}}}
 }
 
 // lost is the reply of a renewal or a release of a lease that is not its
 // name's grant.
-func lost(name string, token int64) resp.Value { resp.Fault{Text: "LOST \(name) \(token)"} }
+func lost(name string, token int64) resp.Value { resp.Fault{"LOST \(name) \(token)"} }
 
 // Answer is the bytes of the reply to c, in the protocol s speaks after
 // it: HELLO's reply is in the protocol it asks for.

@@ -16,7 +16,7 @@ type Part = Opened{Ok bool} | Block{Raw int} | EndMark{} | Extra{}
 
 func openFrame(o Opened) Body fails Reason {
 	if o.Ok {
-		Body{Total: 0}
+		Body{0}
 	} else {
 		return BadMagic
 	}
@@ -26,10 +26,10 @@ func stepBlock(b Body, k Block) Body fails Reason {
 	if k.Raw > BlockMax {
 		return BlockTooLong
 	}
-	Body{Total: b.Total + k.Raw}
+	Body{b.Total + k.Raw}
 }
 
-func closeFrame(b Body) Ended { Ended{Total: b.Total} }
+func closeFrame(b Body) Ended { Ended{b.Total} }
 
 func rejectExtra(e Ended) Reason { Trailing }
 
@@ -70,11 +70,11 @@ type Framing machine[Frame, Part] {
 	// TotalIsTheBlocks: the end mark's total is the sum of the blocks,
 	// for blocks of 1 to BlockMax bytes.
 	law TotalIsTheBlocks(raws []int) {
-		let mut parts = []Part{Opened{Ok: true}}
+		let mut parts = []Part{Opened{true}}
 		let mut sum = 0
 		for r in raws {
 			let n = 1 + (r%BlockMax+BlockMax)%BlockMax
-			parts = parts.Append(Block{Raw: n})
+			parts = parts.Append(Block{n})
 			sum += n
 		}
 		parts = parts.Append(EndMark)
@@ -84,7 +84,7 @@ type Framing machine[Frame, Part] {
 		}
 		match o {
 		case machines.Running[Frame, Reason] as r:
-			r.State == Ended{Total: sum}
+			r.State == Ended{sum}
 		case machines.Finished[Frame, Reason]:
 			false
 		}
@@ -94,7 +94,7 @@ type Framing machine[Frame, Part] {
 	// frame with BlockTooLong.
 	law LongBlockIsRefused(extra int) {
 		let n = BlockMax + 1 + (extra%1000+1000)%1000
-		let o = machines.Run(Framing, []Part{Opened{Ok: true}, Block{Raw: n}}) catch {
+		let o = machines.Run(Framing, []Part{Opened{true}, Block{n}}) catch {
 		case machines.Rejected:
 			return false
 		}

@@ -75,7 +75,7 @@ func Open(columns []board.Column, clock time.Manual) Host fails Unread needs tim
 	})
 	let view = ui.NewTestHost(app, screen.Screen, clock, 64) catch {
 	case ui.BadPatch:
-		return Unread{Why: "the first screen's patch is refused"}
+		return Unread{"the first screen's patch is refused"}
 	}
 	Host{view: view, app: app, asked: asked, Made: 0, X: 0.0, Y: 0.0, said: "", acted: ui.Stats{Signals: 0, Written: 0, Rows: 0, Skipped: 0, Stopped: 0, Committed: 0, Inserted: 0, Moved: 0, Removed: 0, Set: 0, Lowered: 0, Painted: 0, Fetches: 0, Cancels: 0}}
 }
@@ -157,9 +157,9 @@ func Play(h mut Host, line string, raw string) []string fails Unread needs board
 	case Unread as u:
 		return u
 	case actor.Stopped:
-		return Unread{Why: "the program stopped"}
+		return Unread{"the program stopped"}
 	case ui.BadPatch as p:
-		return Unread{Why: "a patch is refused: \(p.Why)"}
+		return Unread{"a patch is refused: \(p.Why)"}
 	}
 	h.acted = ui.StatsOf(&h.view)
 	out = slices.Concat(out, try answer(h))
@@ -197,11 +197,11 @@ func act(h mut Host, b kanban.Board, w []string, rest string) fails Unread | act
 		try key(h, "Escape", false)
 	case "lift":
 		if w.Len() != 2 {
-			return Unread{Why: "lift is lift CARD"}
+			return Unread{"lift is lift CARD"}
 		}
 		let title = board.Title(b.Columns, w[1])
 		if board.Where(b.Columns, w[1]) == option.None {
-			return Unread{Why: "the board has no card \(w[1])"}
+			return Unread{"the board has no card \(w[1])"}
 		}
 		try tap(h, title, 0)
 	case "up":
@@ -220,7 +220,7 @@ func act(h mut Host, b kanban.Board, w []string, rest string) fails Unread | act
 		try key(h, " ", false)
 	case "add":
 		if w.Len() != 2 {
-			return Unread{Why: "add is add COLUMN"}
+			return Unread{"add is add COLUMN"}
 		}
 		// Each column without the form open shows one add button, in
 		// order: the column's is the one after those of the columns
@@ -231,18 +231,18 @@ func act(h mut Host, b kanban.Board, w []string, rest string) fails Unread | act
 			if c.ID == w[1] {
 				k = seen
 			}
-			if b.Adding != (option.Some{Value: c.ID}) {
+			if b.Adding != (option.Some{c.ID}) {
 				seen = seen + 1
 			}
 		}
 		if k < 0 {
-			return Unread{Why: "the board has no column \(w[1])"}
+			return Unread{"the board has no column \(w[1])"}
 		}
 		try tap(h, screen.AddLabel, k)
 	case "type":
-		let ids = ui.Locate(&h.view, ui.WithPlaceholder{Text: screen.TitleLabel})
+		let ids = ui.Locate(&h.view, ui.WithPlaceholder{screen.TitleLabel})
 		if ids.Len() == 0 {
-			return Unread{Why: "the form is shut"}
+			return Unread{"the form is shut"}
 		}
 		try ui.TypeText(&h.view, ids[0], rest)
 	case "submit":
@@ -250,7 +250,7 @@ func act(h mut Host, b kanban.Board, w []string, rest string) fails Unread | act
 	case "cancel":
 		try tap(h, "Cancel", 0)
 	case _:
-		return Unread{Why: "unknown word \(w[0])"}
+		return Unread{"unknown word \(w[0])"}
 	}
 }
 
@@ -272,7 +272,7 @@ func aim(b kanban.Board, w []string) (float64, float64) fails Unread {
 		return (float64(try num(w[1])), float64(try num(w[2])))
 	}
 	if w.Len() < 2 || w.Len() > 3 {
-		return Unread{Why: "\(w[0]) is \(w[0]) CARD, \(w[0]) X Y, or move COLUMN, move CARD upper|lower, move off"}
+		return Unread{"\(w[0]) is \(w[0]) CARD, \(w[0]) X Y, or move COLUMN, move CARD upper|lower, move off"}
 	}
 	if w[1] == "off" {
 		return (Column*float64(b.Columns.Len()) + 50.0, 100.0)
@@ -289,9 +289,9 @@ func aim(b kanban.Board, w []string) (float64, float64) fails Unread {
 		}
 	}
 	if w[0] == "press" {
-		return Unread{Why: "the board has no card \(w[1])"}
+		return Unread{"the board has no card \(w[1])"}
 	}
-	Unread{Why: "the board has no card or column \(w[1])"}
+	Unread{"the board has no card or column \(w[1])"}
 }
 
 // pointAt sends a pointer event at x, y in the Area's box, over the
@@ -299,16 +299,16 @@ func aim(b kanban.Board, w []string) (float64, float64) fails Unread {
 func pointAt(h mut Host, b kanban.Board, x float64, y float64, phase ui.Phase) fails Unread | actor.Stopped | ui.BadPatch {
 	h.X = x
 	h.Y = y
-	let areas = ui.Locate(&h.view, ui.WithLabel{Label: screen.Label})
+	let areas = ui.Locate(&h.view, ui.WithLabel{screen.Label})
 	if areas.Len() == 0 {
-		return Unread{Why: "the screen has no board"}
+		return Unread{"the screen has no board"}
 	}
 	let p = ui.PointerEvent{Pointer: ui.MousePointer, Phase: phase, X: x, Y: y, Zone: option.None}
 	match Box(b, x, y) {
 	case option.Some[Hit] as hit:
-		let zones = ui.Locate(&h.view, ui.WithZone{Key: ui.ByText(hit.Value.Key)})
+		let zones = ui.Locate(&h.view, ui.WithZone{ui.ByText(hit.Value.Key)})
 		if zones.Len() == 0 {
-			return Unread{Why: "the screen has no zone \(hit.Value.Key)"}
+			return Unread{"the screen has no zone \(hit.Value.Key)"}
 		}
 		try ui.PointOver(&h.view, areas[0], zones[0], hit.Value.Box, p)
 	case option.None:
@@ -335,10 +335,10 @@ func Box(b kanban.Board, x float64, y float64) option.Option[Hit] {
 		let i = int((y - Top) / Pitch)
 		let inside = x-left >= 10.0 && x-left < Column-30.0
 		if inside && i < col.Cards.Len() && y-Top-Pitch*float64(i) < Card {
-			return option.Some{Value: Hit{Key: col.Cards[i].ID, Box: ui.Rect{X: ui.Length(left + 10.0), Y: ui.Length(Top + Pitch*float64(i)), W: ui.Length(Column - 40.0), H: ui.Length(Card)}}}
+			return option.Some{Hit{Key: col.Cards[i].ID, Box: ui.Rect{X: ui.Length(left + 10.0), Y: ui.Length(Top + Pitch*float64(i)), W: ui.Length(Column - 40.0), H: ui.Length(Card)}}}
 		}
 	}
-	option.Some{Value: Hit{Key: col.ID, Box: ui.Rect{X: ui.Length(left), Y: ui.Length(0.0), W: ui.Length(Column - 20.0), H: ui.Length(1000.0)}}}
+	option.Some{Hit{Key: col.ID, Box: ui.Rect{X: ui.Length(left), Y: ui.Length(0.0), W: ui.Length(Column - 20.0), H: ui.Length(1000.0)}}}
 }
 
 func key(h mut Host, name string, shift bool) fails actor.Stopped | ui.BadPatch {
@@ -349,7 +349,7 @@ func key(h mut Host, name string, shift bool) fails actor.Stopped | ui.BadPatch 
 func tap(h mut Host, name string, k int) fails Unread | actor.Stopped | ui.BadPatch {
 	let ids = ui.Locate(&h.view, ui.WithRole{Role: ui.Button, Name: name})
 	if k >= ids.Len() {
-		return Unread{Why: "the screen has no button \(name)"}
+		return Unread{"the screen has no button \(name)"}
 	}
 	try ui.Tap(&h.view, ids[k])
 }
@@ -370,15 +370,15 @@ func answer(h mut Host) []string fails Unread needs board.Store {
 				out = out.Append("asks: " + line)
 				h.app.Send(sig) catch {
 				case actor.Stopped:
-					return Unread{Why: "the program stopped"}
+					return Unread{"the program stopped"}
 				}
 			}
 		case option.None:
 			ui.Settle(&h.view) catch {
 			case actor.Stopped:
-				return Unread{Why: "the program stopped"}
+				return Unread{"the program stopped"}
 			case ui.BadPatch as p:
-				return Unread{Why: "a patch is refused: \(p.Why)"}
+				return Unread{"a patch is refused: \(p.Why)"}
 			}
 			return out
 		}
@@ -401,17 +401,17 @@ func reply(h mut Host, b kanban.Board, c kanban.Command) (string, kanban.Signal)
 	case kanban.FocusForm:
 		("focus the form", kanban.FormFocused)
 	case kanban.FocusCard as f:
-		("focus \(f.ID)", kanban.Dragging{Signal: drag.Focused})
+		("focus \(f.ID)", kanban.Dragging{drag.Focused})
 	case kanban.Locate as l:
 		let to = board.Step(b.Columns, l.Item, l.At, l.Way)
-		("where a move goes from \(l.At.Column) \(l.At.Index): \(to.Column) \(to.Index)", kanban.Dragging{Signal: drag.Resolved{Container: to.Column, Index: to.Index}})
+		("where a move goes from \(l.At.Column) \(l.At.Index): \(to.Column) \(to.Index)", kanban.Dragging{drag.Resolved{Container: to.Column, Index: to.Index}})
 	}
 }
 
 func num(word string) int fails Unread {
 	strconv.Atoi(word) catch {
 	case strconv.Malformed, strconv.OutOfRange:
-		return Unread{Why: "\(word) is not a number"}
+		return Unread{"\(word) is not a number"}
 	}
 }
 

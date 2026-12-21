@@ -89,9 +89,9 @@ func bmApplyModel(st board.State, head int, cmd bmCmd, step int) (board.State, i
 	case bmPostAlpha | bmPostBeta | bmDeleteFirst:
 		let evts = board.Decide(st, bmCmdToBoard(cmd, step), now) catch {
 		case board.NotFound:
-			return (st, head, bmRefused{Kind: "not_found"})
+			return (st, head, bmRefused{"not_found"})
 		case board.Unauthenticated | board.Forbidden | board.Invalid | board.Gone | board.TooLarge | board.SecretDetected | board.IdempotencyConflict | board.NewerMessage | board.RevisionConflict | board.LabelConflict | board.NotAuthor | board.NotAsker | board.ReservedLabel | board.AskClosed | board.ChannelExists | board.ChannelGranted | board.BoardNameTaken | board.BoardNotFound | board.BoardArchived | board.TaskClaimedRefusal | board.TaskAssignedRefusal | board.TaskWaitingRefusal | board.TaskBlockedRefusal | board.TaskFinished | board.AlreadyTask | board.NotBlocked | board.NotFailed | board.TaskNotOwned | board.TaskOwnerUntrusted | board.ClaimLost | board.InvalidNeeds | board.PlanTooLarge | board.NothingReady:
-			return (st, head, bmRefused{Kind: "refused"})
+			return (st, head, bmRefused{"refused"})
 		}
 		let mut nextSt = st
 		let mut nextHead = head
@@ -100,7 +100,7 @@ func bmApplyModel(st board.State, head int, cmd bmCmd, step int) (board.State, i
 			let stamped = board.Event{..e, Seq: nextHead, Pos: nextHead, Board: board.DefaultBoard}
 			nextSt = board.Apply(nextSt, stamped)
 		}
-		(nextSt, nextHead, bmCommitted{Head: nextHead})
+		(nextSt, nextHead, bmCommitted{nextHead})
 	}
 }
 
@@ -127,7 +127,7 @@ func bmObsOf(st board.State, head int) bmObs {
 func bmModel() explore.PathModel[bmState, bmCmd, bmObs, bmReply, core.Never] {
 	explore.PathModel[bmState, bmCmd, bmObs, bmReply, core.Never]{
 		Graph: explore.ConcreteGraph[bmState, bmCmd, explore.StepObs[bmObs, bmReply, core.Never]]{
-			Starts:  []bmState{bmState{Ops: []bmCmd{}}},
+			Starts:  []bmState{bmState{[]bmCmd{}}},
 			Signals: []bmCmd{bmPostAlpha, bmPostBeta, bmStaleCommit, bmDeleteFirst},
 			Step:    func(s bmState, cmd bmCmd) explore.EdgeOutcome[bmState, explore.StepObs[bmObs, bmReply, core.Never]] {
 				let (curSt, curHead) = bmFold(s.Ops)
@@ -146,10 +146,10 @@ func bmModel() explore.PathModel[bmState, bmCmd, bmObs, bmReply, core.Never] {
 					explore.DisReject
 				}
 				explore.Continue[bmState, explore.StepObs[bmObs, bmReply, core.Never]]{
-					Next: bmState{Ops: nextOps},
+					Next: bmState{nextOps},
 					Obs:  explore.StepObs[bmObs, bmReply, core.Never]{
 						Kind:     kind,
-						State:    option.Some[bmObs]{Value: bmObsOf(nextSt, nextHead)},
+						State:    option.Some[bmObs]{bmObsOf(nextSt, nextHead)},
 						Outputs:  []bmReply{reply},
 						Error:    option.None,
 						Terminal: false,
@@ -161,7 +161,7 @@ func bmModel() explore.PathModel[bmState, bmCmd, bmObs, bmReply, core.Never] {
 			let (st, head) = bmFold(s.Ops)
 			bmObsOf(st, head)
 		},
-		ProjectionName: option.Some[string]{Value: "board-memory-store"},
+		ProjectionName: option.Some[string]{"board-memory-store"},
 	}
 }
 
@@ -175,38 +175,38 @@ type bmSess {
 func bmObserveLive(st Store) bmObs fails BoardMemDriveErr {
 	let evts = ReadEvents(st, board.DefaultBoard, 0) catch {
 	case board.StoreFailed as e:
-		return BoardMemDriveErr{Why: e.Reason}
+		return BoardMemDriveErr{e.Reason}
 	}
 	for i, e in evts {
 		if e.Seq != i+1 {
-			return BoardMemDriveErr{Why: "non-dense event sequence"}
+			return BoardMemDriveErr{"non-dense event sequence"}
 		}
 	}
 	let snap = Snapshot(st) catch {
 	case board.StoreFailed as e:
-		return BoardMemDriveErr{Why: e.Reason}
+		return BoardMemDriveErr{e.Reason}
 	}
 	let alpha = Search(st, bmAlphaQuery()) catch {
 	case board.StoreFailed as e:
-		return BoardMemDriveErr{Why: e.Reason}
+		return BoardMemDriveErr{e.Reason}
 	}
 	for hit in alpha {
 		if strings.Bytes(hit.Snippet).Len() != 120 {
-			return BoardMemDriveErr{Why: "expected 120-byte truncated snippet"}
+			return BoardMemDriveErr{"expected 120-byte truncated snippet"}
 		}
 	}
 	if alpha.Len() > 1 {
 		let one = Search(st, board.SearchQuery{..bmAlphaQuery(), Limit: 1}) catch {
 		case board.StoreFailed as e:
-			return BoardMemDriveErr{Why: e.Reason}
+			return BoardMemDriveErr{e.Reason}
 		}
 		if one.Len() != 1 {
-			return BoardMemDriveErr{Why: "search Limit=1 returned \(one.Len()) hits"}
+			return BoardMemDriveErr{"search Limit=1 returned \(one.Len()) hits"}
 		}
 	}
 	let beta = Search(st, bmBetaQuery()) catch {
 	case board.StoreFailed as e:
-		return BoardMemDriveErr{Why: e.Reason}
+		return BoardMemDriveErr{e.Reason}
 	}
 	let liveMsg1 = match snap.Messages.Get("msg_1") {
 	case option.Some[board.Message] as m:
@@ -223,7 +223,7 @@ func bmObserveLive(st Store) bmObs fails BoardMemDriveErr {
 }
 
 func Read(s bmSess) explore.Observed[bmObs, bmReply, core.Never] fails BoardMemDriveErr {
-	explore.InitialRead[bmObs]{State: try bmObserveLive(s.store)}
+	explore.InitialRead[bmObs]{try bmObserveLive(s.store)}
 }
 
 func Apply(s bmSess, cmd bmCmd) explore.Observed[bmObs, bmReply, core.Never] fails BoardMemDriveErr {
@@ -234,13 +234,13 @@ func Apply(s bmSess, cmd bmCmd) explore.Observed[bmObs, bmReply, core.Never] fai
 	case bmStaleCommit:
 		let snap = Snapshot(s.store) catch {
 		case board.StoreFailed as e:
-			return BoardMemDriveErr{Why: e.Reason}
+			return BoardMemDriveErr{e.Reason}
 		}
 		let planned = board.Decide(snap, bmCmdToBoard(cmd, n), now) catch {
 		case board.Unauthenticated | board.Forbidden | board.NotFound | board.Invalid | board.Gone | board.TooLarge | board.SecretDetected | board.IdempotencyConflict | board.NewerMessage | board.RevisionConflict | board.LabelConflict | board.NotAuthor | board.NotAsker | board.ReservedLabel | board.AskClosed | board.ChannelExists | board.ChannelGranted | board.BoardNameTaken | board.BoardNotFound | board.BoardArchived | board.TaskClaimedRefusal | board.TaskAssignedRefusal | board.TaskWaitingRefusal | board.TaskBlockedRefusal | board.TaskFinished | board.AlreadyTask | board.NotBlocked | board.NotFailed | board.TaskNotOwned | board.TaskOwnerUntrusted | board.ClaimLost | board.InvalidNeeds | board.PlanTooLarge | board.NothingReady:
-			return BoardMemDriveErr{Why: "decide for stale commit failed"}
+			return BoardMemDriveErr{"decide for stale commit failed"}
 		}
-		let mut reply bmReply = bmRefused{Kind: "unexpected"}
+		let mut reply bmReply = bmRefused{"unexpected"}
 		let mut sawStale = false
 		let _ = Commit(s.store, snap.Version+3, planned) catch {
 		case board.StalePosition as sp:
@@ -248,15 +248,15 @@ func Apply(s bmSess, cmd bmCmd) explore.Observed[bmObs, bmReply, core.Never] fai
 			sawStale = true
 			[]board.Event{}
 		case board.StoreFailed as e:
-			return BoardMemDriveErr{Why: e.Reason}
+			return BoardMemDriveErr{e.Reason}
 		}
 		if !sawStale {
-			return BoardMemDriveErr{Why: "stale commit unexpectedly succeeded"}
+			return BoardMemDriveErr{"stale commit unexpectedly succeeded"}
 		}
 		let obs = try bmObserveLive(s.store)
-		explore.StepResult[bmObs, bmReply, core.Never]{Step: explore.StepObs[bmObs, bmReply, core.Never]{
+		explore.StepResult[bmObs, bmReply, core.Never]{explore.StepObs[bmObs, bmReply, core.Never]{
 			Kind:     explore.DisReject,
-			State:    option.Some[bmObs]{Value: obs},
+			State:    option.Some[bmObs]{obs},
 			Outputs:  []bmReply{reply},
 			Error:    option.None,
 			Terminal: false,
@@ -264,44 +264,44 @@ func Apply(s bmSess, cmd bmCmd) explore.Observed[bmObs, bmReply, core.Never] fai
 	case bmPostAlpha | bmPostBeta | bmDeleteFirst:
 		let snap = Snapshot(s.store) catch {
 		case board.StoreFailed as e:
-			return BoardMemDriveErr{Why: e.Reason}
+			return BoardMemDriveErr{e.Reason}
 		}
 		let curEvts = ReadEvents(s.store, board.DefaultBoard, 0) catch {
 		case board.StoreFailed as e:
-			return BoardMemDriveErr{Why: e.Reason}
+			return BoardMemDriveErr{e.Reason}
 		}
 		let decided = board.Decide(snap, bmCmdToBoard(cmd, n), now) catch {
 		case board.NotFound:
 			let obs = try bmObserveLive(s.store)
-			return explore.StepResult[bmObs, bmReply, core.Never]{Step: explore.StepObs[bmObs, bmReply, core.Never]{
+			return explore.StepResult[bmObs, bmReply, core.Never]{explore.StepObs[bmObs, bmReply, core.Never]{
 				Kind:     explore.DisReject,
-				State:    option.Some[bmObs]{Value: obs},
-				Outputs:  []bmReply{bmRefused{Kind: "not_found"}},
+				State:    option.Some[bmObs]{obs},
+				Outputs:  []bmReply{bmRefused{"not_found"}},
 				Error:    option.None,
 				Terminal: false,
 			}}
 		case board.Unauthenticated | board.Forbidden | board.Invalid | board.Gone | board.TooLarge | board.SecretDetected | board.IdempotencyConflict | board.NewerMessage | board.RevisionConflict | board.LabelConflict | board.NotAuthor | board.NotAsker | board.ReservedLabel | board.AskClosed | board.ChannelExists | board.ChannelGranted | board.BoardNameTaken | board.BoardNotFound | board.BoardArchived | board.TaskClaimedRefusal | board.TaskAssignedRefusal | board.TaskWaitingRefusal | board.TaskBlockedRefusal | board.TaskFinished | board.AlreadyTask | board.NotBlocked | board.NotFailed | board.TaskNotOwned | board.TaskOwnerUntrusted | board.ClaimLost | board.InvalidNeeds | board.PlanTooLarge | board.NothingReady:
 			let obs = try bmObserveLive(s.store)
-			return explore.StepResult[bmObs, bmReply, core.Never]{Step: explore.StepObs[bmObs, bmReply, core.Never]{
+			return explore.StepResult[bmObs, bmReply, core.Never]{explore.StepObs[bmObs, bmReply, core.Never]{
 				Kind:     explore.DisReject,
-				State:    option.Some[bmObs]{Value: obs},
-				Outputs:  []bmReply{bmRefused{Kind: "refused"}},
+				State:    option.Some[bmObs]{obs},
+				Outputs:  []bmReply{bmRefused{"refused"}},
 				Error:    option.None,
 				Terminal: false,
 			}}
 		}
 		let stampedNow = Commit(s.store, snap.Version, decided) catch {
 		case board.StalePosition as sp:
-			return BoardMemDriveErr{Why: "unexpected stale: \(sp.Expected) vs \(sp.Actual)"}
+			return BoardMemDriveErr{"unexpected stale: \(sp.Expected) vs \(sp.Actual)"}
 		case board.StoreFailed as e:
-			return BoardMemDriveErr{Why: e.Reason}
+			return BoardMemDriveErr{e.Reason}
 		}
 		let newHead = if stampedNow.Len() > 0 { stampedNow[stampedNow.Len()-1].Seq } else { curEvts.Len() }
 		let obs = try bmObserveLive(s.store)
-		explore.StepResult[bmObs, bmReply, core.Never]{Step: explore.StepObs[bmObs, bmReply, core.Never]{
+		explore.StepResult[bmObs, bmReply, core.Never]{explore.StepObs[bmObs, bmReply, core.Never]{
 			Kind:     explore.DisEmit,
-			State:    option.Some[bmObs]{Value: obs},
-			Outputs:  []bmReply{bmCommitted{Head: newHead}},
+			State:    option.Some[bmObs]{obs},
+			Outputs:  []bmReply{bmCommitted{newHead}},
 			Error:    option.None,
 			Terminal: false,
 		}}
@@ -327,7 +327,7 @@ type BoardMemoryPaths {
 	law PathsAgree() {
 		let res = explore.CheckPathsWithSink(
 			bmModel(),
-			explore.ToDepth{Depth: 3},
+			explore.ToDepth{3},
 			explore.PathBounds{
 				MaxStates: 256,
 				MaxEdges:  1024,

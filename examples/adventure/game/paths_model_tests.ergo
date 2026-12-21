@@ -68,29 +68,29 @@ type advSession {
 func advLineOf(act advAct) Signal {
 	match act {
 	case AdvNorth:
-		Said{Line: "go north"}
+		Said{"go north"}
 	case AdvSouth:
-		Said{Line: "go south"}
+		Said{"go south"}
 	case AdvEast:
-		Said{Line: "go east"}
+		Said{"go east"}
 	case AdvWest:
-		Said{Line: "go west"}
+		Said{"go west"}
 	case AdvDown:
-		Said{Line: "go down"}
+		Said{"go down"}
 	case AdvUp:
-		Said{Line: "go up"}
+		Said{"go up"}
 	case AdvTakeLamp:
-		Said{Line: "take lamp"}
+		Said{"take lamp"}
 	case AdvDropLamp:
-		Said{Line: "drop lamp"}
+		Said{"drop lamp"}
 	case AdvTakeKey:
-		Said{Line: "take key"}
+		Said{"take key"}
 	case AdvQuit:
-		Said{Line: "quit"}
+		Said{"quit"}
 	case AdvCancelQuit:
-		Said{Line: "no"}
+		Said{"no"}
 	case AdvConfirmQuit:
-		Said{Line: "yes"}
+		Said{"yes"}
 	case AdvEnd:
 		Ended
 	}
@@ -153,16 +153,16 @@ func applyAdvLive(ref sync.Ref[advLive], act advAct) advOut {
 }
 
 func Read(s advSession) exp.Observed[advObs, advOut, core.Never] fails advDriveErr {
-	exp.InitialRead[advObs]{State: observeAdv(s.live.Get())}
+	exp.InitialRead[advObs]{observeAdv(s.live.Get())}
 }
 
 func Apply(s advSession, act advAct) exp.Observed[advObs, advOut, core.Never] fails advDriveErr {
 	let out = applyAdvLive(s.live, act)
 	let obs = observeAdv(s.live.Get())
 	exp.StepResult[advObs, advOut, core.Never]{
-		Step: exp.StepObs[advObs, advOut, core.Never]{
+		exp.StepObs[advObs, advOut, core.Never]{
 			Kind:     exp.DisEmit,
-			State:    option.Some[advObs]{Value: obs},
+			State:    option.Some[advObs]{obs},
 			Outputs:  []advOut{out},
 			Error:    option.None,
 			Terminal: false,
@@ -322,7 +322,7 @@ func advModel() exp.PathModel[advState, advAct, advObs, advOut, core.Never] {
 				Next: next,
 				Obs:  exp.StepObs[advObs, advOut, core.Never]{
 					Kind:     exp.DisEmit,
-					State:    option.Some[advObs]{Value: advProject(next)},
+					State:    option.Some[advObs]{advProject(next)},
 					Outputs:  []advOut{out},
 					Error:    option.None,
 					Terminal: false,
@@ -341,7 +341,7 @@ type AdventurePaths {
 		let bounds = exp.PathBounds{MaxStates: 64, MaxEdges: 512, MaxPaths: 512, MaxSteps: 2048, MaxWork: 50000, MaxBytes: 4194304}
 		let res = exp.CheckPathsWithSink(
 			advModel(),
-			exp.ToDepth{Depth: 3},
+			exp.ToDepth{3},
 			bounds,
 			func(start advState) exp.PathSession[advAct, exp.Observed[advObs, advOut, core.Never], advDriveErr] fails advOpenErr {
 				try OpenSession(start)
@@ -361,7 +361,7 @@ type memAdvPaths {} implements AdventurePaths
 
 func OpenSession(_ memAdvPaths, start advState) advSession fails advOpenErr {
 	let _ = start
-	advSession{live: sync.NewRef(advLive{State: machines.Initial(Play), Ended: ""})}
+	advSession{sync.NewRef(advLive{State: machines.Initial(Play), Ended: ""})}
 }
 
 // AdventureModelTemporal proves game.Step agrees with the castle model across

@@ -69,8 +69,8 @@ test IsolationIgnoresAmbientConfig {
 	let ops = []Op{
 		WriteFile{Path: "hello.txt", Content: "line1\r\nline2\r\n", Mode: Regular},
 		StageAll,
-		Commit{Message: "first"},
-		QueryCatFile{Spec: "HEAD:hello.txt"},
+		Commit{"first"},
+		QueryCatFile{"HEAD:hello.txt"},
 	}
 	let clean = with onOracle {
 		let cleanEnv = testPathEnv()
@@ -141,12 +141,12 @@ test OppositeResultsDetectedAndReplayed {
 		let opsA = []Op{
 			WriteFile{Path: "f.txt", Content: "left\n", Mode: Regular},
 			StageAll,
-			Commit{Message: "same-msg"},
+			Commit{"same-msg"},
 		}
 		let opsB = []Op{
 			WriteFile{Path: "f.txt", Content: "right\n", Mode: Regular},
 			StageAll,
-			Commit{Message: "same-msg"},
+			Commit{"same-msg"},
 		}
 		let tA = try RunHistory("opp-a", uint64(10), spec, opsA, pathEnv)
 		let tB = try RunHistory("opp-b", uint64(11), spec, opsB, pathEnv)

@@ -28,11 +28,11 @@ func usage() os.Exit {
 func checkOneFile(root string, std string, file string, src string) load.Program fails fromcheck.Refused | nb2.CheckFailed needs fs.Files | fs.Writes | modcheck.Expander {
 	fs.Writes.WriteFile(root+"/ergo.mod", "module prog\n") catch {
 	case fs.NotFound | fs.Denied | fs.Failed:
-		return fromcheck.Refused{Why: "cannot write ergo.mod"}
+		return fromcheck.Refused{"cannot write ergo.mod"}
 	}
 	fs.Writes.WriteFile(filepath.Join([]string{root, file}), src) catch {
 	case fs.NotFound | fs.Denied | fs.Failed:
-		return fromcheck.Refused{Why: "cannot write \(file)"}
+		return fromcheck.Refused{"cannot write \(file)"}
 	}
 	try nb2.Check(root, std, []string{"."})
 }
@@ -46,7 +46,7 @@ func lowerOneFile(host fs.Host, std string, file string, src string, result stri
 	}
 	let scratch = fs.NewScratch(host, host, tmp, "nb2traffic.") catch {
 	case fs.NotFound | fs.Denied | fs.Failed:
-		return fromcheck.Refused{Why: "cannot make scratch directory in \(tmp)"}
+		return fromcheck.Refused{"cannot make scratch directory in \(tmp)"}
 	}
 	let p = try checkOneFile(scratch.Path, std, filepath.Base(file), src)
 	let extText = if std == "" {
@@ -54,7 +54,7 @@ func lowerOneFile(host fs.Host, std string, file string, src string, result stri
 	} else {
 		fs.Files.ReadFile(std + "/native.externs") catch {
 		case fs.NotFound | fs.Denied | fs.Failed:
-			return fromcheck.Refused{Why: "cannot read \(std)/native.externs"}
+			return fromcheck.Refused{"cannot read \(std)/native.externs"}
 		}
 	}
 	let rows = try fromcheck.Rows(extText)

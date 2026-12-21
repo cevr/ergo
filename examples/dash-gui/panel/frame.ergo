@@ -49,7 +49,7 @@ func Describe(i int, s State, f int) string {
 law GaugeLineShowsItsFrame(from int, to int, start int, k int) {
 	let g = GaugeView{From: from % 1000, To: to % 1000, Start: start % 1000}
 	let f = g.Start + (k % EaseFrames)
-	let s = Live{P: Panel{View: g, Seen: 0, Got: 0, Alarm: 0}}
+	let s = Live{Panel{View: g, Seen: 0, Got: 0, Alarm: 0}}
 	strings.Contains(Describe(0, s, f), "at=\(Shown(g, f)) to=\(g.To)")
 }
 

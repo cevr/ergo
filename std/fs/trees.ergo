@@ -97,7 +97,7 @@ type plantHost { link func(target string, path string) fails NotFound | Denied |
 
 func newPlantHost() plantHost needs TestAmbient {
 	let h = NewTestHost()
-	plantHost{link: func(target string, path string) fails NotFound | Denied | Failed { try Symlink(h, target, path) }}
+	plantHost{func(target string, path string) fails NotFound | Denied | Failed { try Symlink(h, target, path) }}
 }
 
 func plant(l plantHost, target string, path string) fails NotFound | Denied | Failed {
@@ -312,7 +312,7 @@ test ReadDirThroughALinkOutIsDenied {
 // NotFound naming the path tried.
 func MkdirTemp(dir string, prefix string) string fails NotFound | Denied | Failed needs Writes {
 	if dir == "" {
-		return NotFound{Path: dir}
+		return NotFound{dir}
 	}
 	if strings.Contains(prefix, "/") {
 		return Failed{Path: dir, Reason: "pattern contains path separator"}
@@ -407,10 +407,10 @@ func Resolve(h Host, path string) string fails NotFound | Denied | Failed {
 	}
 	let rel = filepath.Rel(h.root, resolved) catch {
 	case filepath.NotRelative:
-		return Denied{Path: path}
+		return Denied{path}
 	}
 	if strings.HasPrefix(rel, "..") {
-		return Denied{Path: path}
+		return Denied{path}
 	}
 	rel
 }

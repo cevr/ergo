@@ -41,13 +41,13 @@ func Area(s Shape) Meters fails Degenerate | NegativeRadius {
 	match s {
 	case Circle as c:
 		if c.Radius < 0 {
-			return NegativeRadius{Radius: c.Radius}
+			return NegativeRadius{c.Radius}
 		}
 		Meters(pi * float64(c.Radius) * float64(c.Radius))
 	case Polygon as p:
 		let n = p.Points.Len()
 		if n < 3 {
-			return Degenerate{Points: int64(n)}
+			return Degenerate{int64(n)}
 		}
 		let mut twice = 0.0
 		for i in 0..n {
@@ -74,7 +74,7 @@ func Centroid(points []Point) option.Option[Point] {
 		y = y + float64(p.Y)
 	}
 	let n = float64(points.Len())
-	option.Some[Point]{Value: Point{X: Meters(x / n), Y: Meters(y / n)}}
+	option.Some[Point]{Point{X: Meters(x / n), Y: Meters(y / n)}}
 }
 
 // Scale multiplies every point's coordinates by by, in place.

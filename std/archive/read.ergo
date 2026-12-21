@@ -27,9 +27,9 @@ func Read(data []byte, maxBytes int) Archive fails Unsafe | UnsafeLink | Through
 	if data.Len() >= 2 && data[0] == byte(31) && data[1] == byte(139) {
 		let t = zlib.Gunzip(data, maxBytes) catch {
 		case zlib.LimitExceeded:
-			return LimitExceeded{Limit: maxBytes}
+			return LimitExceeded{maxBytes}
 		case zlib.Truncated as e:
-			return Truncated{Offset: e.Offset}
+			return Truncated{e.Offset}
 		case zlib.BadChecksum as e:
 			return BadChecksum{Path: "", Expected: e.Expected, Actual: e.Actual}
 		case zlib.BadGzip as e:
@@ -58,9 +58,9 @@ func pickFormat(pick int) Format {
 	if k == 0 {
 		Tar
 	} else if k == 1 {
-		TarGzip{Level: magnitude(pick) % 10}
+		TarGzip{magnitude(pick) % 10}
 	} else {
-		Zip{Level: magnitude(pick) % 10}
+		Zip{magnitude(pick) % 10}
 	}
 }
 

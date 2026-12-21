@@ -559,7 +559,7 @@ func checkBindingNames(
 		}
 	}
 	if errs.Len() > 0 {
-		return BindingFailure{Msg: contractErrorMsg(slices.Sort(errs))}
+		return BindingFailure{contractErrorMsg(slices.Sort(errs))}
 	}
 	(fnStart, fnLen, fnPool)
 }
@@ -658,7 +658,7 @@ func assignErgoNames(
 		}
 	}
 	if errs.Len() > 0 {
-		return BindingFailure{Msg: contractErrorMsg(slices.Sort(errs))}
+		return BindingFailure{contractErrorMsg(slices.Sort(errs))}
 	}
 	let mut outFuncs = slices.Clone(funcs)
 	let mut fi = 0
@@ -1030,7 +1030,7 @@ func Bind(mIn Model, headerSrc string, contractText string) Binding fails Contra
 		ei = ei + 1
 	}
 	if errs.Len() > 0 {
-		return BindingFailure{Msg: contractErrorMsg(errs)}
+		return BindingFailure{contractErrorMsg(errs)}
 	}
 
 	let mut constants = []uint32{}
@@ -1066,7 +1066,7 @@ func Bind(mIn Model, headerSrc string, contractText string) Binding fails Contra
 		}
 	}
 	if boundCbCount > MaxBoundCallbacks {
-		return BindingFailure{Msg: contractErrorMsg([]string{"callbacks: " + strconv.Itoa(boundCbCount) + " bound callback typedefs, above the bound of " + strconv.Itoa(MaxBoundCallbacks) + " per binding (each takes one of purego's 2000 callback slots per process, and purego never frees one)"})}
+		return BindingFailure{contractErrorMsg([]string{"callbacks: " + strconv.Itoa(boundCbCount) + " bound callback typedefs, above the bound of " + strconv.Itoa(MaxBoundCallbacks) + " per binding (each takes one of purego's 2000 callback slots per process, and purego never frees one)"})}
 	}
 
 	let mut funcs = []BoundFunc{}
@@ -1103,7 +1103,7 @@ func Bind(mIn Model, headerSrc string, contractText string) Binding fails Contra
 		fi = fi + 1
 	}
 	if planErrs.Len() > 0 {
-		return BindingFailure{Msg: contractErrorMsg(planErrs)}
+		return BindingFailure{contractErrorMsg(planErrs)}
 	}
 
 	let fields = ClassifyFields(k)

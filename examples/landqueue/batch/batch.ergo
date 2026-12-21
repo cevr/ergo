@@ -99,15 +99,15 @@ func Verify(p Plan, read own func(path string) string) Report fails NotRun needs
 	let lane = "acc-" + p.Name
 	let ws = queue.Lanes.Create(lane, p.Base) catch {
 	case queue.GitFailed as f:
-		return NotRun{Reason: "no lane \(lane): \(f.Reason)"}
+		return NotRun{"no lane \(lane): \(f.Reason)"}
 	}
 	let dir = ws.Dir
 	let at = queue.Git.Head(dir) catch {
 	case queue.GitFailed as f:
-		return NotRun{Reason: "lane \(lane) has no HEAD: \(f.Reason)"}
+		return NotRun{"lane \(lane) has no HEAD: \(f.Reason)"}
 	}
 	if at != p.Base {
-		return NotRun{Reason: "lane \(lane) is at \(short(at)), not the base \(short(p.Base))"}
+		return NotRun{"lane \(lane) is at \(short(at)), not the base \(short(p.Base))"}
 	}
 	let s = session{p: p, read: read, dir: dir, base: sync.NewRef[baseLane](baseUnmade), lines: sync.NewRef([]string{})}
 	let mut merged = []Head{}
@@ -123,11 +123,11 @@ func Verify(p Plan, read own func(path string) string) Report fails NotRun needs
 		}
 	}
 	if merged.Len() == 0 {
-		return NotRun{Reason: "no head merged"}
+		return NotRun{"no head merged"}
 	}
 	let m = queue.Git.Head(dir) catch {
 	case queue.GitFailed as f:
-		return NotRun{Reason: "lane \(lane) has no HEAD after the merges: \(f.Reason)"}
+		return NotRun{"lane \(lane) has no HEAD after the merges: \(f.Reason)"}
 	}
 	let built = runIn(s, dir, p.Build, p.Logs+"/build.log")
 	say(s, "build exit \(built.Status)")
@@ -135,7 +135,7 @@ func Verify(p Plan, read own func(path string) string) Report fails NotRun needs
 		say(s, "BATCH \(p.Name) merged \(m): RED: the merged tree does not build")
 		let mut out = []Outcome{}
 		for h in merged {
-			out = out.Append(Outcome{Head: h, Verdict: Red{Steps: []string{"build"}}})
+			out = out.Append(Outcome{Head: h, Verdict: Red{[]string{"build"}}})
 		}
 		return Report{Merged: m, Outcomes: out, Left: left, Lines: s.lines.Get()}
 	}
@@ -159,7 +159,7 @@ func Verify(p Plan, read own func(path string) string) Report fails NotRun needs
 		case option.Some[[]string] as steps:
 			r = r + 1
 			say(s, "UNIT \(h.Unit) \(h.Commit) RED: \(strings.Join(steps.Value, " "))")
-			Red{Steps: steps.Value}
+			Red{steps.Value}
 		case option.None:
 			if sharedRed {
 				held = held + 1
@@ -254,11 +254,11 @@ func shared(s session, merged string) (bool, []string, bool) needs queue.Git | q
 func needsFixpoint(repo string, base string, head string) Fixpoint needs queue.Git {
 	let changed = queue.Git.DiffNames(repo, base, head) catch {
 	case queue.GitFailed as f:
-		return FixpointNeeded{Why: "git could not diff \(base) and \(head) (\(f.Reason)): run on doubt"}
+		return FixpointNeeded{"git could not diff \(base) and \(head) (\(f.Reason)): run on doubt"}
 	}
 	for p in changed {
 		if strings.HasPrefix(p, "compiler/cmd/ergo-nb2/") {
-			return FixpointNeeded{Why: "compiler/cmd/ergo-nb2 changed: " + p}
+			return FixpointNeeded{"compiler/cmd/ergo-nb2 changed: " + p}
 		}
 	}
 	for p in changed {
@@ -276,7 +276,7 @@ func needsFixpoint(repo string, base string, head string) Fixpoint needs queue.G
 		let before = imports(was)
 		for i in imports(now) {
 			if !slices.Contains(before, i) {
-				return FixpointNeeded{Why: "an import added under compiler/nb2: \(p): \(i)"}
+				return FixpointNeeded{"an import added under compiler/nb2: \(p): \(i)"}
 			}
 		}
 	}
@@ -379,27 +379,27 @@ func atBase(s session, argv []string, log string) option.Option[string] needs qu
 			return option.None
 		}
 	}
-	option.Some[string]{Value: runIn(s, dir, argv, log).Log}
+	option.Some[string]{runIn(s, dir, argv, log).Log}
 }
 
 func makeBase(s session) baseLane needs queue.Git | queue.Lanes | queue.BoundedRunner {
 	let lane = "acc-\(s.p.Name)-base"
 	let ws = queue.Lanes.Create(lane, s.p.Base) catch {
 	case queue.GitFailed as f:
-		return baseBroken{Why: "lane \(lane) cannot be made: \(f.Reason)"}
+		return baseBroken{"lane \(lane) cannot be made: \(f.Reason)"}
 	}
 	let dir = ws.Dir
 	let at = queue.Git.Head(dir) catch {
 	case queue.GitFailed as f:
-		return baseBroken{Why: "lane \(lane) has no HEAD: \(f.Reason)"}
+		return baseBroken{"lane \(lane) has no HEAD: \(f.Reason)"}
 	}
 	if at != s.p.Base {
-		return baseBroken{Why: "lane \(lane) is not at the base \(s.p.Base)"}
+		return baseBroken{"lane \(lane) is not at the base \(s.p.Base)"}
 	}
 	if !runIn(s, dir, s.p.Build, s.p.Logs+"/base-build.log").green() {
-		return baseBroken{Why: "bin/ergo does not build at the base"}
+		return baseBroken{"bin/ergo does not build at the base"}
 	}
-	baseReady{Dir: dir}
+	baseReady{dir}
 }
 
 // removeBase removes the base workspace when it was made and is clean.

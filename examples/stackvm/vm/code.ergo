@@ -102,15 +102,15 @@ func Decode(code []int) []Instr fails BadCode {
 			let n = code[at+1]
 			program = program.Append(match op {
 			case 1:
-				Push{N: n}
+				Push{n}
 			case 14:
-				Jump{To: n}
+				Jump{n}
 			case 15:
-				JumpIf{To: n}
+				JumpIf{n}
 			case 16:
-				JumpIfNot{To: n}
+				JumpIfNot{n}
 			case _:
-				Call{To: n}
+				Call{n}
 			})
 			at += 1
 		case _:
@@ -163,15 +163,15 @@ func Program(seed int, size int) []Instr {
 		let k = d.IntN(20)
 		out = out.Append(match k {
 		case 0:
-			Push{N: d.IntN(21) - 10}
+			Push{d.IntN(21) - 10}
 		case 1:
-			Jump{To: to}
+			Jump{to}
 		case 2:
-			JumpIf{To: to}
+			JumpIf{to}
 		case 3:
-			JumpIfNot{To: to}
+			JumpIfNot{to}
 		case 4:
-			Call{To: to}
+			Call{to}
 		case _:
 			kinds[k-5]
 		})

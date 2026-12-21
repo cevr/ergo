@@ -127,7 +127,7 @@ func CreateExclusive(h HostLockOps, lockPath string) fails LockHeld | PathInvali
 	let abs = try resolveHostPath(h, lockPath)
 	let f = h.files.CreateNew(abs, fs.Shared()) catch {
 	case fs.Exists:
-		return LockHeld{Path: lockPath}
+		return LockHeld{lockPath}
 	case fs.NotFound as e:
 		return PathInvalid{Path: lockPath, Reason: "not found: " + e.Path}
 	case fs.Denied as e:
@@ -144,7 +144,7 @@ func WriteLock(h HostLockOps, lockPath string, data string) fails NotHeld | Path
 	let abs = try resolveHostPath(h, lockPath)
 	let f = h.files.OpenExisting(abs) catch {
 	case fs.NotFound | fs.Denied | fs.Failed:
-		return NotHeld{Path: lockPath}
+		return NotHeld{lockPath}
 	}
 	f.Write(data) catch {
 	case fs.Denied as e:
@@ -199,11 +199,11 @@ func RenamePublish(h HostLockOps, lockPath string, targetPath string) fails Publ
 func RemoveLock(h HostLockOps, lockPath string) fails NotHeld {
 	let absLock = resolveHostPath(h, lockPath) catch {
 	case PathInvalid:
-		return NotHeld{Path: lockPath}
+		return NotHeld{lockPath}
 	}
 	h.files.Remove(absLock) catch {
 	case fs.NotFound | fs.Denied | fs.Failed:
-		return NotHeld{Path: lockPath}
+		return NotHeld{lockPath}
 	}
 }
 
@@ -233,7 +233,7 @@ func ReadTarget(h HostLockOps, targetPath string) option.Option[string] {
 	case fs.NotFound | fs.Denied | fs.Failed:
 		return option.None
 	}
-	option.Some[string]{Value: data}
+	option.Some[string]{data}
 }
 
 // LockExists reports whether lockPath currently exists on disk.

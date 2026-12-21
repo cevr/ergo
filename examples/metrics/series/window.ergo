@@ -19,7 +19,7 @@ func StartOf(at int64, width int64) int64 {
 // time order. samples are in time order.
 func Tumbling(samples []Sample, width int64) []Bucket fails BadWidth {
 	if width < 1 {
-		return BadWidth{Width: width}
+		return BadWidth{width}
 	}
 	let mut out = []Bucket{}
 	for s in samples {
@@ -108,7 +108,7 @@ type Sliding { width int64, samples []Sample, head int, sum float64 }
 // NewSliding is an empty sliding window of width.
 func NewSliding(width int64) Sliding fails BadWidth {
 	if width < 1 {
-		return BadWidth{Width: width}
+		return BadWidth{width}
 	}
 	Sliding{width: width, samples: []Sample{}, head: 0, sum: 0}
 }

@@ -29,10 +29,10 @@ func Parse(_ Docs, u ui.URL) option.Option[Route] {
 		return option.None
 	}
 	if s[1] == "button" {
-		return option.Some[Route]{Value: ButtonDocs}
+		return option.Some[Route]{ButtonDocs}
 	}
 	if s[1] == "badge" {
-		return option.Some[Route]{Value: BadgeDocs}
+		return option.Some[Route]{BadgeDocs}
 	}
 	option.None
 }

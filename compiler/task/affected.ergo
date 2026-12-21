@@ -35,7 +35,7 @@ func moved(rec LastRun, nowListings Map[string, string], base Base) string {
 	}
 	for d in rec.Dirs {
 		let now = match nowListings.Get(d) {
-		case option.Some{Value: digest}:
+		case option.Some{digest}:
 			digest
 		case option.None:
 			"-"
@@ -67,7 +67,7 @@ func Affected(nodes []Node, records Map[string, LastRun], nowListings Map[string
 	}
 	for i in 0..n {
 		match records.Get(nodes[i].Name) {
-		case option.Some{Value: rec}:
+		case option.Some{rec}:
 			why[i] = moved(rec, nowListings, base)
 		case option.None:
 			why[i] = "no stored last run"
@@ -112,7 +112,7 @@ func lawBase(changedPath string, listedDir string, nowListings Map[string, strin
 				return "moved"
 			}
 			match nowListings.Get(d) {
-			case option.Some{Value: digest}:
+			case option.Some{digest}:
 				digest
 			case option.None:
 				"-"

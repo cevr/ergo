@@ -9,7 +9,7 @@ type infraModelStage { world World } implements testing.Stage[infraPathAct, infr
 func Do(st infraModelStage, act infraPathAct) fails testing.Refused {
 	let _ = applyInfraAct(st.world, act) catch {
 	case infraPathDriveErr as e:
-		return testing.Refused{Why: e.Message}
+		return testing.Refused{e.Message}
 	}
 }
 
@@ -44,7 +44,7 @@ func applyDirsWithFaulty(w World, drv infra.Driver[DirProps, Dir], st infra.Stat
 	let engines = []infra.Sweeper{dirs}
 	infra.Begin(r, w.lock, holder, engines) catch {
 	case infra.Held as h:
-		return Locked{Holder: h.Holder}
+		return Locked{h.Holder}
 	}
 	with context { infra.Kind[DirProps, Dir]: dirs } {
 		ensureTwoDirs(want)
@@ -56,7 +56,7 @@ func applyDirsWithFaulty(w World, drv infra.Driver[DirProps, Dir], st infra.Stat
 	case infra.Failed:
 		return Crashed
 	}
-	Finished{Steps: infra.Steps(r)}
+	Finished{infra.Steps(r)}
 }
 
 // InfraDriverAndStateFaultsPreserveInvariants wraps both infra.Driver and
@@ -68,7 +68,7 @@ law InfraDriverAndStateFaultsPreserveInvariants() {
 		let w = newWorld()
 		let faultyDrv = testing.Faulty[infra.Driver[DirProps, Dir]](DirsIn(w.cloud))
 		let faultyState = testing.Faulty[infra.State[DirProps]](w.dirs)
-		let want = Want{Of: []int{1, 0, 0, 0, 0, 0}}
+		let want = Want{[]int{1, 0, 0, 0, 0, 0}}
 		let drvApplyBefore = faultyDrv.Apply.Faults().Len()
 		let stPutBefore = faultyState.Put.Faults().Len()
 		let ran = applyDirsWithFaulty(w, faultyDrv, faultyState, "r1", want)
@@ -82,7 +82,7 @@ law InfraDriverAndStateFaultsPreserveInvariants() {
 				return false
 			}
 		case Crashed:
-			if w.lock.Holder() != (option.Some[string]{Value: "r1"}) {
+			if w.lock.Holder() != (option.Some[string]{"r1"}) {
 				return false
 			}
 			w.lock.Break("r1") catch {
@@ -128,7 +128,7 @@ law InfraWorldModelTemporal() {
 			temporal.Always(temporal.Named("no-orphan-and-live-true", func(v infraPathObs) bool { v.InvarOk })),
 			temporal.Always(temporal.Named("lock-free-after-step", func(v infraPathObs) bool { v.Free })),
 		}
-		testing.AgreesAnd(m, infraModelStage{world: w}, 8, formulas) catch {
+		testing.AgreesAnd(m, infraModelStage{w}, 8, formulas) catch {
 		case testing.Diverged[infraPathAct, infraPathObs], testing.TemporalBreach[infraPathAct, infraPathObs], testing.Refused:
 			return false
 		}
@@ -159,10 +159,10 @@ func infraLockStep(cur option.Option[string], act infraLockAct) (option.Option[s
 				(cur, "held:" + h.Value)
 			}
 		case option.None:
-			(option.Some[string]{Value: a.Holder}, "ok")
+			(option.Some[string]{a.Holder}, "ok")
 		}
 	case ILockRelease as a:
-		if cur == (option.Some[string]{Value: a.Holder}) {
+		if cur == (option.Some[string]{a.Holder}) {
 			(option.None, "ok")
 		} else {
 			(cur, "ok")
@@ -216,8 +216,8 @@ law InfraLockAndStateConcurrentLinearizable() {
 	let outcome = gen.Check(cfg, func() bool fails gen.Rejected needs gen.Draws {
 		let lk = NewLock()
 		let lockPlans = [][]infraLockAct{
-			[]infraLockAct{ILockAcquire{Holder: "r1"}, ILockHolder, ILockRelease{Holder: "r1"}},
-			[]infraLockAct{ILockAcquire{Holder: "r2"}, ILockBreak{Holder: "r1"}, ILockHolder},
+			[]infraLockAct{ILockAcquire{"r1"}, ILockHolder, ILockRelease{"r1"}},
+			[]infraLockAct{ILockAcquire{"r2"}, ILockBreak{"r1"}, ILockHolder},
 		}
 		testing.AgreesConcurrent[option.Option[string], infraLockAct, string](option.None, infraLockStep, lockPlans, func(act infraLockAct) string {
 			match act {
@@ -252,8 +252,8 @@ law InfraLockAndStateConcurrentLinearizable() {
 		let id1 = gen.OneOf([]string{"d0", "d1"})
 		let id2 = gen.OneOf([]string{"d0", "d1"})
 		let stPlans = [][]infraStateAct{
-			[]infraStateAct{IStatePut{ID: id1, Val: 1}, IStateGet{ID: id1}, IStateRemove{ID: id2}},
-			[]infraStateAct{IStatePut{ID: id2, Val: 2}, IStateGet{ID: id2}, IStateGet{ID: id1}},
+			[]infraStateAct{IStatePut{ID: id1, Val: 1}, IStateGet{id1}, IStateRemove{id2}},
+			[]infraStateAct{IStatePut{ID: id2, Val: 2}, IStateGet{id2}, IStateGet{id1}},
 		}
 		testing.AgreesConcurrent(Map[string, int]{}, infraStateStep, stPlans, func(act infraStateAct) int {
 			match act {

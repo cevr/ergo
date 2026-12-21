@@ -129,28 +129,28 @@ func SelectAll(e Editing) Editing { Editing{Text: e.Text, Caret: e.Text.Len(), A
 func KeyEdit(e Editing, k KeyPress, lines int) option.Option[Editing] {
 	let s = k.Mods.Shift
 	if (k.Mods.Ctrl || k.Mods.Meta) && k.Name == "a" {
-		return option.Some{Value: SelectAll(e)}
+		return option.Some{SelectAll(e)}
 	}
 	if k.Mods.Ctrl || k.Mods.Meta || k.Mods.Alt {
 		return option.None
 	}
 	match k.Name {
 	case "ArrowLeft":
-		option.Some{Value: Left(e, s)}
+		option.Some{Left(e, s)}
 	case "ArrowRight":
-		option.Some{Value: Right(e, s)}
+		option.Some{Right(e, s)}
 	case "ArrowUp":
-		if lines > 1 { option.Some{Value: LineUp(e, s)} } else { option.None }
+		if lines > 1 { option.Some{LineUp(e, s)} } else { option.None }
 	case "ArrowDown":
-		if lines > 1 { option.Some{Value: LineDown(e, s)} } else { option.None }
+		if lines > 1 { option.Some{LineDown(e, s)} } else { option.None }
 	case "Home":
-		option.Some{Value: LineStart(e, s)}
+		option.Some{LineStart(e, s)}
 	case "End":
-		option.Some{Value: LineEnd(e, s)}
+		option.Some{LineEnd(e, s)}
 	case "Backspace":
-		option.Some{Value: DeleteBack(e)}
+		option.Some{DeleteBack(e)}
 	case "Enter":
-		if lines > 1 { option.Some{Value: InsertText(e, "\n")} } else { option.None }
+		if lines > 1 { option.Some{InsertText(e, "\n")} } else { option.None }
 	case _:
 		option.None
 	}
@@ -311,8 +311,8 @@ func caretModel(seed int, m time.Manual) bool needs time.Scheduler {
 	case BadPatch:
 		return false
 	}
-	let draft = Locate(&h, WithPlaceholder{Text: "draft"})
-	let own = Locate(&h, WithPlaceholder{Text: "own"})
+	let draft = Locate(&h, WithPlaceholder{"draft"})
+	let own = Locate(&h, WithPlaceholder{"own"})
 	if draft.Len() != 1 || own.Len() != 1 {
 		return false
 	}
@@ -322,7 +322,7 @@ func caretModel(seed int, m time.Manual) bool needs time.Scheduler {
 		return false
 	}
 	let kept = OneLine(Editing{Text: text, Caret: text.Len(), Anchor: text.Len()}, lines)
-	if fieldAt(Screen(&h), 0) != (option.Some{Value: kept}) {
+	if fieldAt(Screen(&h), 0) != (option.Some{kept}) {
 		return false
 	}
 	// A one-line field holds no newline, whatever was typed into it; a
@@ -337,14 +337,14 @@ func caretModel(seed int, m time.Manual) bool needs time.Scheduler {
 	case _:
 		return false
 	}
-	if fieldAt(Screen(&h), 0) != (option.Some{Value: moved}) {
+	if fieldAt(Screen(&h), 0) != (option.Some{moved}) {
 		return false
 	}
 	EditText(&h, own[0], "fixed", 2, 1) catch {
 	case _:
 		return false
 	}
-	if fieldAt(Screen(&h), 0) != (option.Some{Value: moved}) || fieldAt(Screen(&h), 1) != (option.Some{Value: Editing{Text: "fixed", Caret: 2, Anchor: 1}}) {
+	if fieldAt(Screen(&h), 0) != (option.Some{moved}) || fieldAt(Screen(&h), 1) != (option.Some{Editing{Text: "fixed", Caret: 2, Anchor: 1}}) {
 		return false
 	}
 	// The program changes the own field's value: the caret goes to its end.
@@ -352,7 +352,7 @@ func caretModel(seed int, m time.Manual) bool needs time.Scheduler {
 	case _:
 		return false
 	}
-	fieldAt(Screen(&h), 1) == option.Some{Value: Editing{Text: "reset", Caret: 5, Anchor: 5}}
+	fieldAt(Screen(&h), 1) == option.Some{Editing{Text: "reset", Caret: 5, Anchor: 5}}
 }
 
 // fieldAt is the editing state of the i-th node of a screen when it is an
@@ -363,7 +363,7 @@ func fieldAt(screen []Shape[int], i int) option.Option[Editing] {
 	}
 	match screen[i].Node {
 	case InputNode as x:
-		option.Some{Value: EditingOf(x)}
+		option.Some{EditingOf(x)}
 	case _:
 		option.None
 	}

@@ -595,7 +595,7 @@ func testedOf(src string, filter string) option.Option[Tested] {
 	case Refused:
 		return option.None
 	}
-	option.Some{Value: t}
+	option.Some{t}
 }
 
 // DirectBackendTestRunsPassingAndFailingPackages: Direct.Test prints the Go
@@ -610,7 +610,7 @@ law DirectBackendTestRunsPassingAndFailingPackages() {
 	let refusedOnly = testedOf(good+"\ntest RefusedX {\n\tassert 1 == 1\n}\n", "")
 	let refusedAndFailed = testedOf(good+"\ntest RefusedX {\n\tassert 1 == 1\n}\n\ntest FailsAssert {\n\tassert 1 == 2\n}\n", "")
 	let only = testedOf(good+"\ntest FailsAssert {\n\tassert 1 == 2\n}\n", "Holds$")
-	pass == option.Some{Value: Tested{Output: "ok Passes\nok law Holds\nPASS (2 tests)\n", Passed: true}} && failAssert == option.Some{Value: Tested{Output: "ok Passes\nok law Holds\nFAIL FailsAssert: FailsAssert is false\nFAIL (1 of 3 tests)\n", Passed: false}} && failLaw == option.Some{Value: Tested{Output: "ok Passes\nok law Holds\nFAIL law FailsLaw: FailsLaw is false\nFAIL (1 of 3 tests)\n", Passed: false}} && refusedOnly == option.None && refusedAndFailed == option.Some{Value: Tested{Output: "ok Passes\nok law Holds\nREFUSED RefusedX: RefusedX is not lowered\nFAIL FailsAssert: FailsAssert is false\nFAIL (2 of 4 tests)\n", Passed: false}} && only == option.Some{Value: Tested{Output: "ok law Holds\nPASS (1 tests)\n", Passed: true}}
+	pass == option.Some{Tested{Output: "ok Passes\nok law Holds\nPASS (2 tests)\n", Passed: true}} && failAssert == option.Some{Tested{Output: "ok Passes\nok law Holds\nFAIL FailsAssert: FailsAssert is false\nFAIL (1 of 3 tests)\n", Passed: false}} && failLaw == option.Some{Tested{Output: "ok Passes\nok law Holds\nFAIL law FailsLaw: FailsLaw is false\nFAIL (1 of 3 tests)\n", Passed: false}} && refusedOnly == option.None && refusedAndFailed == option.Some{Tested{Output: "ok Passes\nok law Holds\nREFUSED RefusedX: RefusedX is not lowered\nFAIL FailsAssert: FailsAssert is false\nFAIL (2 of 4 tests)\n", Passed: false}} && only == option.Some{Tested{Output: "ok law Holds\nPASS (1 tests)\n", Passed: true}}
 }
 
 // Unlinked is the refusing backend provider kept for testing the seam

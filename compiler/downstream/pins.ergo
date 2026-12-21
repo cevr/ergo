@@ -74,7 +74,7 @@ func ParsePins(text string) []Pin fails PinError {
 		}
 		let fields = strings.Fields(trimmed)
 		if fields.Len() != 3 {
-			return PinError{Message: "\(pinsFile):\(i + 1): want NAME URL COMMIT, got \(strconv.Quote(trimmed))"}
+			return PinError{"\(pinsFile):\(i + 1): want NAME URL COMMIT, got \(strconv.Quote(trimmed))"}
 		}
 		let p = Pin{Name: fields[0], URL: fields[1], Commit: fields[2]}
 		let already = match seen.Get(p.Name) {
@@ -84,11 +84,11 @@ func ParsePins(text string) []Pin fails PinError {
 			false
 		}
 		if !validPinName(p.Name) {
-			return PinError{Message: "\(pinsFile):\(i + 1): \(strconv.Quote(p.Name)) is not a pin name (lower-case letters, digits, '.', '_' and '-')"}
+			return PinError{"\(pinsFile):\(i + 1): \(strconv.Quote(p.Name)) is not a pin name (lower-case letters, digits, '.', '_' and '-')"}
 		} else if already {
-			return PinError{Message: "\(pinsFile):\(i + 1): \(p.Name) is pinned twice"}
+			return PinError{"\(pinsFile):\(i + 1): \(p.Name) is pinned twice"}
 		} else if !validCommit(p.Commit) {
-			return PinError{Message: "\(pinsFile):\(i + 1): \(strconv.Quote(p.Commit)) is not a full commit hash; a pin is a commit, never a branch or a tag"}
+			return PinError{"\(pinsFile):\(i + 1): \(strconv.Quote(p.Commit)) is not a full commit hash; a pin is a commit, never a branch or a tag"}
 		}
 		seen[p.Name] = true
 		pins = pins.Append(p)
@@ -131,7 +131,7 @@ func SelectPins(pins []Pin, names []string) []Pin fails PinError {
 	for n in names {
 		match want.Get(n) {
 		case option.Some:
-			return PinError{Message: "no pin named \(n) in \(pinsFile)"}
+			return PinError{"no pin named \(n) in \(pinsFile)"}
 		case option.None:
 		}
 	}

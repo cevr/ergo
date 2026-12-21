@@ -34,7 +34,7 @@ law ZoomButtonsCoverTheRange() {
 	let mut f = ui.NewFrame[canvas.Signal]()
 	let ops = ui.Render(&f, View, canvas.Open(canvas.Empty()))
 	for z in zs {
-		if !offers(ops, "zoom \(z)", canvas.Zoom{Percent: z}) {
+		if !offers(ops, "zoom \(z)", canvas.Zoom{z}) {
 			return false
 		}
 	}
@@ -72,7 +72,7 @@ func View(f mut ui.Frame[canvas.Signal], s canvas.State) {
 	ui.Column(f, ui.Plain()) {
 		ui.Row(f, ui.Plain()) {
 			for k in []canvas.Kind{canvas.PenTool, canvas.RectTool, canvas.EllipseTool, canvas.LineTool, canvas.SelectTool} {
-				ui.Pressable(f, "tool "+canvas.ToolName(k), canvas.Pick{Tool: k}) {
+				ui.Pressable(f, "tool "+canvas.ToolName(k), canvas.Pick{k}) {
 					ui.Text(f, canvas.ToolName(k))
 				}
 			}
@@ -82,17 +82,17 @@ func View(f mut ui.Frame[canvas.Signal], s canvas.State) {
 		}
 		ui.Row(f, ui.Plain()) {
 			for n in 0..canvas.Layers {
-				ui.Pressable(f, "layer \(n)", canvas.OnLayer{N: n}) {
+				ui.Pressable(f, "layer \(n)", canvas.OnLayer{n}) {
 					ui.Text(f, "L\(n)")
 				}
 			}
 			for z in Zooms() {
-				ui.Pressable(f, "zoom \(z)", canvas.Zoom{Percent: z}) {
+				ui.Pressable(f, "zoom \(z)", canvas.Zoom{z}) {
 					ui.Text(f, "\(z)%")
 				}
 			}
 			for d in Pans() {
-				ui.Pressable(f, "pan \(d.X) \(d.Y)", canvas.Pan{By: d}) {
+				ui.Pressable(f, "pan \(d.X) \(d.Y)", canvas.Pan{d}) {
 					ui.Text(f, "pan")
 				}
 			}
@@ -116,7 +116,7 @@ law WindowShowsEveryPaintLine(x int, y int) {
 	let (one, _) = canvas.Add(canvas.Empty(), 0, canvas.Rect{At: canvas.Point{X: 10, Y: 20}, W: 40, H: 30})
 	let at = canvas.Point{X: ((x%700)+700)%700 + 10, Y: ((y%500)+500)%500 + 10}
 	let (two, _) = canvas.Add(one, 0, canvas.Ellipse{Center: at, RX: 20, RY: 10})
-	let s = canvas.Idle{C: canvas.Canvas{Pic: two, View: canvas.View{Pan: canvas.Point{X: 0, Y: 0}, Zoom: 100}, Tool: canvas.PenTool, Layer: 0, Selected: []int{}}}
+	let s = canvas.Idle{canvas.Canvas{Pic: two, View: canvas.View{Pan: canvas.Point{X: 0, Y: 0}, Zoom: 100}, Tool: canvas.PenTool, Layer: 0, Selected: []int{}}}
 	let mut f = ui.NewFrame[canvas.Signal]()
 	let texts = drawnTexts(ui.Render(&f, View, s))
 	for line in canvas.Frame(s) {
@@ -159,9 +159,9 @@ func listed(xs []string, x string) bool {
 func keyed(k ui.KeyPress) option.Option[canvas.Signal] {
 	match k.Name {
 	case "Escape":
-		option.Some{Value: canvas.Escape}
+		option.Some{canvas.Escape}
 	case "Delete":
-		option.Some{Value: canvas.Delete}
+		option.Some{canvas.Delete}
 	case _:
 		option.None
 	}
@@ -191,13 +191,13 @@ func Pointed(p ui.PointerEvent) option.Option[canvas.Signal] {
 	let at = canvas.Point{X: int(p.X), Y: int(p.Y)}
 	match p.Phase {
 	case ui.Down:
-		option.Some{Value: canvas.Down{At: at}}
+		option.Some{canvas.Down{at}}
 	case ui.Drag:
-		option.Some{Value: canvas.Drag{At: at}}
+		option.Some{canvas.Drag{at}}
 	case ui.Moved:
 		option.None
 	case ui.Up:
-		option.Some{Value: canvas.Up{At: at}}
+		option.Some{canvas.Up{at}}
 	case ui.Wheel, ui.PointerEnter, ui.PointerLeave:
 		option.None
 	}

@@ -57,7 +57,7 @@ func search(args []string) fails os.Exit needs io.Console | domains.Registry {
 		case core.Unsatisfied:
 			return os.Exit{Code: 1, Message: "domain-search: the offset is 0 to \(domains.Catalog.Len() - 1)"}
 		}
-		offset = json.Present[domains.Offset]{Value: o}
+		offset = json.Present[domains.Offset]{o}
 	}
 	let mut limit json.Optional[domains.Limit] = json.Absent
 	if args.Len() > 2 {
@@ -65,7 +65,7 @@ func search(args []string) fails os.Exit needs io.Console | domains.Registry {
 		case core.Unsatisfied:
 			return os.Exit{Code: 1, Message: "domain-search: the limit is 1 to \(domains.Catalog.Len())"}
 		}
-		limit = json.Present[domains.Limit]{Value: n}
+		limit = json.Present[domains.Limit]{n}
 	}
 	let listings = domains.Registry.SearchDomains(label, offset, limit) catch {
 	case domains.Down:

@@ -112,7 +112,7 @@ func parseCount(word string) option.Option[int] {
 		}
 		n = n*10 + int(r-'0')
 	}
-	option.Some[int]{Value: n}
+	option.Some[int]{n}
 }
 
 // parseTaskCode reads code as the scripted cell language; None when any
@@ -131,9 +131,9 @@ func parseTaskCode(code string) option.Option[[]taskStmt] {
 		let arg = words[1]
 		let count = parseCount(arg)
 		if verb == "set" {
-			out = out.Append(setStmt{Name: arg})
+			out = out.Append(setStmt{arg})
 		} else if verb == "return" {
-			out = out.Append(returnStmt{Value: arg})
+			out = out.Append(returnStmt{arg})
 		} else if verb == "call" || verb == "spin" || verb == "spawn" {
 			let endless = arg == "never" || arg == "forever"
 			let n = match count {
@@ -159,7 +159,7 @@ func parseTaskCode(code string) option.Option[[]taskStmt] {
 	if out.Len() == 0 {
 		return option.None
 	}
-	option.Some[[]taskStmt]{Value: out}
+	option.Some[[]taskStmt]{out}
 }
 
 func newScriptedTask(rec TaskRecord, program []taskStmt) scriptedTask {
@@ -171,7 +171,7 @@ func callKey(taskID string, seq int) string { "\(taskID)#\(seq)" }
 func loggedCall(calls []TaskCall, seq int) option.Option[TaskCall] {
 	for c in calls {
 		if c.Seq == seq {
-			return option.Some[TaskCall]{Value: c}
+			return option.Some[TaskCall]{c}
 		}
 	}
 	option.None
@@ -399,7 +399,7 @@ func Advance(e ScriptedEngine, taskID string, steps int) TaskReport fails Kernel
 	case option.Some[scriptedTask] as found:
 		found.Value
 	case option.None:
-		return EngineFailure{Message: "no task \(taskID)"}
+		return EngineFailure{"no task \(taskID)"}
 	}
 	if TaskIsDone(t0.State) {
 		return reportOf(e, t0, 0)

@@ -44,7 +44,7 @@ func resolveFailureResetAt(after option.Option[int], rate option.Option[RateLimi
 func MapFailureToTurnClass(f llm.Failure, rate option.Option[RateLimitInfo], nowMs int64) turn.FailureClass {
 	match f {
 	case llm.RateLimited as rl:
-		turn.FailureUsageLimit{ResetAtMs: resolveFailureResetAt(rl.After, rate, nowMs)}
+		turn.FailureUsageLimit{resolveFailureResetAt(rl.After, rate, nowMs)}
 	case llm.Overloaded, llm.Unauthorized, llm.Refused:
 		turn.FailureProvider
 	case llm.Transport, llm.Truncated:
@@ -206,7 +206,7 @@ func AdmitPinnedSessionTurn(spec PinnedAdmissionSpec) PinnedAdmissionResult fail
 		return InvalidProviderConfigError{Field: "PinnedAccount", Reason: "pinned account id cannot be empty"}
 	}
 	let rotBase = try NewPinnedRotationState(spec.ThreadID, spec.PinnedAccount, spec.StandbyAccounts)
-	let rotOpened = try stepPinnedRotationAction(spec, rotBase, session.ActPoolOpenSession{Account: spec.PinnedAccount})
+	let rotOpened = try stepPinnedRotationAction(spec, rotBase, session.ActPoolOpenSession{spec.PinnedAccount})
 	let rotInTurn = try stepPinnedRotationAction(spec, rotOpened, session.ActPoolStartTurn)
 	let entry = match pool.GetAccount(spec.Registry, spec.PinnedAccount) {
 	case option.Some[pool.AccountEntry] as found:
@@ -225,7 +225,7 @@ func AdmitPinnedSessionTurn(spec PinnedAdmissionSpec) PinnedAdmissionResult fail
 		Model:            string(spec.Model),
 		NowMs:            spec.NowMs,
 		EstimatedCostPpm: costPpm,
-		PreferredAccount: option.Some[session.AccountID]{Value: spec.PinnedAccount},
+		PreferredAccount: option.Some[session.AccountID]{spec.PinnedAccount},
 		IsPriority:       false,
 		IsAuxiliary:      false,
 		StaleAfterMs:     pool.StaleAfterMs(),
@@ -339,7 +339,7 @@ func RefusalEvidence(f llm.Failure, rate option.Option[RateLimitInfo], nowMs int
 	}
 	let rejected = match rate {
 	case option.Some[RateLimitInfo] as r:
-		r.Value.UnifiedStatus == option.Some[string]{Value: "rejected"}
+		r.Value.UnifiedStatus == option.Some[string]{"rejected"}
 	case option.None:
 		false
 	}
@@ -393,15 +393,15 @@ law PoolRateLimitMappingPreservesFutureHoldAndD8Reset(now int64, delaySec int) {
 	let clampedSec = absDelay + 1
 	let delayMs = int64(clampedSec) * int64(1000)
 	let info = RateLimitInfo{
-		RetryAfterMs:       option.Some[int64]{Value: delayMs},
-		PrimaryUsedPct:     option.Some[int]{Value: 96},
-		PrimaryResetAtMs:   option.Some[int64]{Value: baseMs + delayMs},
+		RetryAfterMs:       option.Some[int64]{delayMs},
+		PrimaryUsedPct:     option.Some[int]{96},
+		PrimaryResetAtMs:   option.Some[int64]{baseMs + delayMs},
 		SecondaryUsedPct:   option.None,
 		SecondaryResetAtMs: option.None,
 		UnifiedStatus:      option.None,
 	}
-	let fc = MapFailureToTurnClass(llm.RateLimited{After: option.Some[int]{Value: clampedSec * 1000}}, option.Some[RateLimitInfo]{Value: info}, baseMs)
-	let resetMatches = turn.FailureResetAtMs(fc) == option.Some[int64]{Value: baseMs + delayMs}
+	let fc = MapFailureToTurnClass(llm.RateLimited{option.Some[int]{clampedSec * 1000}}, option.Some[RateLimitInfo]{info}, baseMs)
+	let resetMatches = turn.FailureResetAtMs(fc) == option.Some[int64]{baseMs + delayMs}
 
 	let acc = session.AccountID("acc-primary")
 	let cfg = pool.AccountConfig{
@@ -416,7 +416,7 @@ law PoolRateLimitMappingPreservesFutureHoldAndD8Reset(now int64, delaySec int) {
 	}
 	let reg = pool.UpsertAccount(pool.NewRegistry(), pool.AccountEntry{
 		Config: cfg,
-		Limits: option.Some[pool.LimitsModel]{Value: RateInfoToPoolLimits(info, "gpt-5.4", baseMs, false)},
+		Limits: option.Some[pool.LimitsModel]{RateInfoToPoolLimits(info, "gpt-5.4", baseMs, false)},
 		Pace:   option.None,
 	})
 	let ledger = pool.RecordInflightStart(pool.NewInflightLedger(), pool.UnsettledStart{
@@ -432,8 +432,8 @@ law PoolRateLimitMappingPreservesFutureHoldAndD8Reset(now int64, delaySec int) {
 		AccountID:    acc,
 		StartID:      "start-1",
 		Model:        adapter.ModelID("gpt-5.4"),
-		Failure:      llm.RateLimited{After: option.Some[int]{Value: clampedSec * 1000}},
-		RateLimit:    option.Some[RateLimitInfo]{Value: info},
+		Failure:      llm.RateLimited{option.Some[int]{clampedSec * 1000}},
+		RateLimit:    option.Some[RateLimitInfo]{info},
 		NowMs:        baseMs,
 	})
 	let entryOpt = pool.GetAccount(settled.Registry, acc)
@@ -451,12 +451,12 @@ law NonUsageFailuresClearResetAtPerD8() {
 	let nonUsage = []llm.Failure{
 		llm.Overloaded,
 		llm.Unauthorized,
-		llm.Refused{Reason: "policy"},
-		llm.Transport{Reason: "reset"},
-		llm.Truncated{Text: "part"},
-		llm.InvalidRequest{Reason: "bad"},
-		llm.InvalidResponse{Reason: "json"},
-		llm.UnsupportedSchema{Reason: "schema"},
+		llm.Refused{"policy"},
+		llm.Transport{"reset"},
+		llm.Truncated{"part"},
+		llm.InvalidRequest{"bad"},
+		llm.InvalidResponse{"json"},
+		llm.UnsupportedSchema{"schema"},
 	}
 	for f in nonUsage {
 		let fc = MapFailureToTurnClass(f, option.None, nowMs)
@@ -509,7 +509,7 @@ func twoModelAccount(login string, models []string, nowMs int64) pool.AccountEnt
 	}
 	pool.AccountEntry{
 		Config: pool.AccountConfig{ID: session.AccountID(login), Provider: name, Model: models[0], Label: login, Priority: 1, Healthy: true, PaceWithheld: false, SupportedScopes: []string{}},
-		Limits: option.Some[pool.LimitsModel]{Value: pool.LimitsModel{
+		Limits: option.Some[pool.LimitsModel]{pool.LimitsModel{
 			Primary5h:    pool.WinReported{UsedPpm: int64(100000), ResetAtMs: nowMs + int64(3600000)},
 			Weekly7d:     pool.WinReported{UsedPpm: int64(50000), ResetAtMs: nowMs + int64(86400000)},
 			ModelWindows: wins,
@@ -549,15 +549,15 @@ law UsageLimitHoldsOnlyItsModel(delaySec int) {
 	let delayMs = int64((if delaySec < 0 { -(delaySec % 600) } else { delaySec % 600 })+1) * int64(1000)
 	let desk = refusal.NewDesk()
 	let reg = pool.UpsertAccount(pool.NewRegistry(), twoModelAccount("L1", []string{"claude-opus-4-1", "claude-sonnet-4-5"}, now))
-	let rate = RateLimitInfo{RetryAfterMs: option.Some[int64]{Value: delayMs}, PrimaryUsedPct: option.None, PrimaryResetAtMs: option.None, SecondaryUsedPct: option.None, SecondaryResetAtMs: option.None, UnifiedStatus: option.Some[string]{Value: "allowed"}}
+	let rate = RateLimitInfo{RetryAfterMs: option.Some[int64]{delayMs}, PrimaryUsedPct: option.None, PrimaryResetAtMs: option.None, SecondaryUsedPct: option.None, SecondaryResetAtMs: option.None, UnifiedStatus: option.Some[string]{"allowed"}}
 	let failed = SettlePoolOnFailure(PoolStateSnapshot{Registry: reg, Ledger: pool.NewInflightLedger(), Desk: desk}, PoolFailureSettle{
 		AccountID:    session.AccountID("L1"),
 		StartID:      "s1",
 		Session:      "th",
 		Orchestrator: "root",
 		Model:        adapter.ModelID("claude-opus-4-1"),
-		Failure:      llm.RateLimited{After: option.None},
-		RateLimit:    option.Some[RateLimitInfo]{Value: rate},
+		Failure:      llm.RateLimited{option.None},
+		RateLimit:    option.Some[RateLimitInfo]{rate},
 		NowMs:        now,
 	})
 	admitsOn(desk, failed.Registry, failed.Ledger, "claude-sonnet-4-5", now) && !admitsOn(desk, failed.Registry, failed.Ledger, "claude-opus-4-1", now) && refusal.HoldLines(refusal.HoldsOf(desk), now).Len() == 1
@@ -601,7 +601,7 @@ law PinnedDirectAdmissionNeverRotatesToStandbyAccount(now int64) {
 			PaceWithheld:    false,
 			SupportedScopes: []string{},
 		},
-		Limits: option.Some[pool.LimitsModel]{Value: lim},
+		Limits: option.Some[pool.LimitsModel]{lim},
 		Pace:   option.None,
 	})
 	reg = pool.UpsertAccount(reg, pool.AccountEntry{
@@ -615,7 +615,7 @@ law PinnedDirectAdmissionNeverRotatesToStandbyAccount(now int64) {
 			PaceWithheld:    false,
 			SupportedScopes: []string{},
 		},
-		Limits: option.Some[pool.LimitsModel]{Value: okLim},
+		Limits: option.Some[pool.LimitsModel]{okLim},
 		Pace:   option.None,
 	})
 	let mut heldOnPinned = false
@@ -668,7 +668,7 @@ test PoolSpendSettleAndHoldRecoveryLifecycle {
 			PaceWithheld:    false,
 			SupportedScopes: []string{},
 		},
-		Limits: option.Some[pool.LimitsModel]{Value: lim},
+		Limits: option.Some[pool.LimitsModel]{lim},
 		Pace:   option.None,
 	})
 	let adm1 = try AdmitPinnedSessionTurn(PinnedAdmissionSpec{
@@ -694,10 +694,10 @@ test PoolSpendSettleAndHoldRecoveryLifecycle {
 		AccountID: acc,
 		StartID:   "s-1",
 		Model:     adapter.ModelID("gpt-5.4"),
-		RateLimit: option.Some[RateLimitInfo]{Value: RateLimitInfo{
+		RateLimit: option.Some[RateLimitInfo]{RateLimitInfo{
 			RetryAfterMs:       option.None,
-			PrimaryUsedPct:     option.Some[int]{Value: 18},
-			PrimaryResetAtMs:   option.Some[int64]{Value: now0 + int64(3600000)},
+			PrimaryUsedPct:     option.Some[int]{18},
+			PrimaryResetAtMs:   option.Some[int64]{now0 + int64(3600000)},
 			SecondaryUsedPct:   option.None,
 			SecondaryResetAtMs: option.None,
 			UnifiedStatus:      option.None,
@@ -728,7 +728,7 @@ test PoolSpendSettleAndHoldRecoveryLifecycle {
 		AccountID:    acc,
 		StartID:      "s-2",
 		Model:        adapter.ModelID("gpt-5.4"),
-		Failure:      llm.RateLimited{After: option.Some[int]{Value: 30000}},
+		Failure:      llm.RateLimited{option.Some[int]{30000}},
 		RateLimit:    option.None,
 		NowMs:        now0 + int64(2000),
 	})

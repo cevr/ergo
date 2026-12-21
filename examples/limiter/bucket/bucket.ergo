@@ -36,9 +36,9 @@ func Step(b Bucket, s Signal) machines.Decision[Bucket, Told] {
 		}
 		if b.Tokens >= p.Cost {
 			let next = Bucket{Capacity: b.Capacity, RefillMs: b.RefillMs, Tokens: b.Tokens - p.Cost, Since: b.Since}
-			return machines.Emit[Bucket, Told]{Next: next, Output: Granted{Remaining: next.Tokens}}
+			return machines.Emit[Bucket, Told]{Next: next, Output: Granted{next.Tokens}}
 		}
-		machines.Emit[Bucket, Told]{Next: b, Output: Short{RetryAfterMs: (p.Cost-b.Tokens)*b.RefillMs - b.Since}}
+		machines.Emit[Bucket, Told]{Next: b, Output: Short{(p.Cost-b.Tokens)*b.RefillMs - b.Since}}
 	}
 }
 
@@ -62,9 +62,9 @@ func LevelOf(b Bucket) limits.Level {
 		return limits.Full
 	}
 	if b.Tokens == 0 {
-		return limits.Empty{RetryAfterMs: b.RefillMs - b.Since}
+		return limits.Empty{b.RefillMs - b.Since}
 	}
-	limits.Partial{Tokens: b.Tokens}
+	limits.Partial{b.Tokens}
 }
 
 // Tokens is the bucket as a machine: it starts full from its spec.
@@ -99,7 +99,7 @@ type Tokens machine[Bucket, Signal] {
 		let s = spec(c, r)
 		let b = drained(s, spent)
 		let k = 1 + pick(cost, s.Capacity)
-		match told(Step(b, Spend{Cost: k})) {
+		match told(Step(b, Spend{k})) {
 		case option.Some[Told] as t:
 			match t.Value {
 			case Granted:
@@ -107,7 +107,7 @@ type Tokens machine[Bucket, Signal] {
 			case Short as w:
 				let early = elapse(b, w.RetryAfterMs-1)
 				let late = elapse(b, w.RetryAfterMs)
-				isShort(Step(early, Spend{Cost: k})) && !isShort(Step(late, Spend{Cost: k}))
+				isShort(Step(early, Spend{k})) && !isShort(Step(late, Spend{k}))
 			}
 		case option.None:
 			false
@@ -126,7 +126,7 @@ type Tokens machine[Bucket, Signal] {
 			if k >= 1 && k <= b.Capacity {
 				fit = fit + 1
 			}
-			let d = Step(b, Spend{Cost: k})
+			let d = Step(b, Spend{k})
 			match d {
 			case machines.Emit[Bucket, Told], machines.Tell[Bucket, Told]:
 				told = told + 1
@@ -147,9 +147,9 @@ func spec(c int, r int) Spec { Spec{Capacity: 1 + pick(c, 8), RefillMs: 1 + pick
 // signal is a wait or a take drawn from an integer.
 func signal(n int) Signal {
 	if n%2 == 0 {
-		return Elapse{Ms: pick(n, 1500)}
+		return Elapse{pick(n, 1500)}
 	}
-	Spend{Cost: pick(n, 10)}
+	Spend{pick(n, 10)}
 }
 
 // drained is a full bucket of s after takes of one token, spent of them at
@@ -157,7 +157,7 @@ func signal(n int) Signal {
 func drained(s Spec, spent int) Bucket {
 	let mut b = Open(s)
 	for _ in 0..pick(spent, s.Capacity+1) {
-		b = machines.Next(b, Step(b, Spend{Cost: 1}))
+		b = machines.Next(b, Step(b, Spend{1}))
 	}
 	if b.Tokens < b.Capacity {
 		b = elapse(b, pick(spent, s.RefillMs))
@@ -168,7 +168,7 @@ func drained(s Spec, spent int) Bucket {
 func told(d machines.Decision[Bucket, Told]) option.Option[Told] {
 	match d {
 	case machines.Emit[Bucket, Told] as e:
-		option.Some[Told]{Value: e.Output}
+		option.Some[Told]{e.Output}
 	case machines.Enter[Bucket], machines.Stay[Bucket], machines.Tell[Bucket, Told], machines.Ignore, machines.Reject, machines.Done[Told]:
 		option.None
 	}

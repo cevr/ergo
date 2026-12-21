@@ -67,10 +67,10 @@ func fetchRemoteVia(h net.Host, origins []string, anyOrigin bool, loopback bool,
 			return SendFailed{Kind: 3, Reason: "the URL must have an http(s) origin without user information", Limit: 0}
 		}
 		if !anyOrigin && !fetchRemoteOriginAllowed(origin, origins) {
-			return OriginRefused{Origin: origin}
+			return OriginRefused{origin}
 		}
 		if loopback && !fetchLiteralLoopback(url.Hostname(u)) {
-			return Denied{Origin: fetchRemoteOriginText(u.Scheme, u.Host)}
+			return Denied{fetchRemoteOriginText(u.Scheme, u.Host)}
 		}
 		let mut fields = header
 		for i in 0..credentials.Len() {
@@ -270,10 +270,10 @@ func fetchRemoteExchange(h net.Host, u url.URL, target string, limits Limits, me
 		conn.Close()
 		return SendFailed{Kind: 3, Reason: e.Reason, Limit: 0}
 	}
-	let mut result Body = Buffered{Text: ""}
+	let mut result Body = Buffered{""}
 	let noBody = method == "HEAD" || head.Status == 204 || head.Status == 304 || (head.Status >= 100 && head.Status < 200)
 	if noBody {
-		result = Buffered{Text: ""}
+		result = Buffered{""}
 	} else if fetchRemoteChunked(head.Fields) {
 		result = readBody(func() string { fetchRemoteNextPart(conn, &rbuf) }, 0, true, limits.MaxBodyBytes)
 	} else if fetchRemoteContentLength(head.Fields) == -2 {
@@ -417,13 +417,13 @@ func fetchRemoteReadToClose(conn net.Conn, r mut remoteBuffer, max int) Body {
 		let part = fetchRemoteNextPart(conn, r)
 		if part == "" {
 			if r.failed {
-				return BodyReadFailed{Reason: "the connection failed inside a close-delimited body"}
+				return BodyReadFailed{"the connection failed inside a close-delimited body"}
 			}
-			return Buffered{Text: b.String()}
+			return Buffered{b.String()}
 		}
 		b.WriteString(part)
 		if b.Len() > max {
-			return BodyTooLarge{Limit: max}
+			return BodyTooLarge{max}
 		}
 	}
 }
@@ -492,14 +492,14 @@ func newFetchRemoteVerdict() fetchRemoteVerdict needs os.TestAmbient | os.TestLo
 	let limits = loopbackLimits()
 	let mut remotes = []Remote{}
 	for k in 0..3 {
-		let remote = NewTestNet(limits, Follow{MaxHops: k}) catch {
+		let remote = NewTestNet(limits, Follow{k}) catch {
 		case InvalidClient, InvalidLimits:
-			return fetchRemoteVerdict{agreesOf: func(hopCount uint8, crossOrigin bool, escapeLoopback bool) bool { false }}
+			return fetchRemoteVerdict{func(hopCount uint8, crossOrigin bool, escapeLoopback bool) bool { false }}
 		}
 		remotes = remotes.Append(remote)
 	}
 	fetchRemoteVerdict{
-		agreesOf: func(hopCount uint8, crossOrigin bool, escapeLoopback bool) bool { fetchRemoteAgreesOn(h, limits, remotes, hopCount, crossOrigin, escapeLoopback) },
+		func(hopCount uint8, crossOrigin bool, escapeLoopback bool) bool { fetchRemoteAgreesOn(h, limits, remotes, hopCount, crossOrigin, escapeLoopback) },
 	}
 }
 

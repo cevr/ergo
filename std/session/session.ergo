@@ -48,7 +48,7 @@ type BadPolicy { Reason string }
 type Token { text string }
 
 // TokenOf is the token whose text is text.
-func TokenOf(text string) Token { Token{text: text} }
+func TokenOf(text string) Token { Token{text} }
 
 // Text is the text of t, for a cookie.
 func Text(t Token) string { t.text }
@@ -58,7 +58,7 @@ func Text(t Token) string { t.text }
 type Digest { sum string }
 
 // DigestOf is the digest of t.
-func DigestOf(t Token) Digest { Digest{sum: sha256.Sum(t.text)} }
+func DigestOf(t Token) Digest { Digest{sha256.Sum(t.text)} }
 
 // DigestText is d in hex, for a store's log.
 func DigestText(d Digest) string { hex.Encode(d.sum) }
@@ -70,12 +70,12 @@ type BadDigest { Text string }
 func ParseDigest(text string) Digest fails BadDigest {
 	let sum = hex.Decode(text) catch {
 	case hex.Malformed:
-		return BadDigest{Text: text}
+		return BadDigest{text}
 	}
 	if sum.Len() != 32 {
-		return BadDigest{Text: text}
+		return BadDigest{text}
 	}
-	Digest{sum: sum}
+	Digest{sum}
 }
 
 // Record is a session: its subject, the subject's revision when it began,
@@ -90,7 +90,7 @@ type Policy { renewAfter duration, idle duration, maxAge duration }
 // it began. It fails unless 0 < renewAfter < idle <= maxAge.
 func NewPolicy(renewAfter duration, idle duration, maxAge duration) Policy fails BadPolicy {
 	if renewAfter <= 0ns || renewAfter >= idle || idle > maxAge {
-		return BadPolicy{Reason: "want 0 < renewAfter < idle <= maxAge"}
+		return BadPolicy{"want 0 < renewAfter < idle <= maxAge"}
 	}
 	Policy{renewAfter: renewAfter, idle: idle, maxAge: maxAge}
 }
@@ -117,9 +117,9 @@ func Judge(p Policy, r Record, floor int, now time.Time) Verdict {
 		return Invalid
 	}
 	if !now.Before(r.Renewed.Add(p.renewAfter)) {
-		return Renew{Record: r}
+		return Renew{r}
 	}
-	Valid{Record: r}
+	Valid{r}
 }
 
 // Store keeps sessions by digest.
@@ -147,7 +147,7 @@ type Store {
 		case Conflict:
 			return true
 		}
-		try Verify(d, now) == Valid{Record: Record{Subject: subject, Revision: revision, Created: now, Renewed: now}}
+		try Verify(d, now) == Valid{Record{Subject: subject, Revision: revision, Created: now, Renewed: now}}
 	},
 
 	// RevokedNeverVerifies: after Revoke, the digest verifies Invalid, a
@@ -184,7 +184,7 @@ type Store {
 		case Conflict:
 			return false
 		}
-		if r != (Record{Subject: subject, Revision: 0, Created: now, Renewed: now}) || try Verify(new, now) != (Valid{Record: r}) || try Verify(old, now) != Invalid {
+		if r != (Record{Subject: subject, Revision: 0, Created: now, Renewed: now}) || try Verify(new, now) != (Valid{r}) || try Verify(old, now) != Invalid {
 			return false
 		}
 		let _ = try Rotate(old, DigestOf(TokenOf(key+"''")), now) catch {
@@ -257,9 +257,9 @@ func floorOf(s State, subject string) int {
 func liveOf(v Verdict) option.Option[Record] {
 	match v {
 	case Valid as l:
-		option.Some[Record]{Value: l.Record}
+		option.Some[Record]{l.Record}
 	case Renew as l:
-		option.Some[Record]{Value: l.Record}
+		option.Some[Record]{l.Record}
 	case Invalid:
 		option.None
 	}
@@ -285,16 +285,16 @@ func Apply(p Policy, s State, op Op) (Outcome, State, bool) {
 			let moved = Record{Subject: live.Value.Subject, Revision: live.Value.Revision, Created: live.Value.Created, Renewed: r.Now}
 			st.sessions = st.sessions.Delete(r.Old.sum)
 			st.sessions[r.New.sum] = moved
-			(Moved{Record: moved}, st, true)
+			(Moved{moved}, st, true)
 		case option.None:
 			(Refused, st, false)
 		}
 	case RevokeOp as v:
 		if st.sessions.Get(v.Digest.sum) == option.None {
-			return (Ended{Held: false}, st, false)
+			return (Ended{false}, st, false)
 		}
 		st.sessions = st.sessions.Delete(v.Digest.sum)
-		(Ended{Held: true}, st, true)
+		(Ended{true}, st, true)
 	case RevokeAllOp as a:
 		if a.Revision > floorOf(st, a.Subject) {
 			st.floors[a.Subject] = a.Revision
@@ -308,14 +308,14 @@ func Apply(p Policy, s State, op Op) (Outcome, State, bool) {
 		for k in gone {
 			st.sessions = st.sessions.Delete(k)
 		}
-		(Ended{Held: gone.Len() > 0}, st, true)
+		(Ended{gone.Len() > 0}, st, true)
 	}
 }
 
 // Start begins a session of subject at revision: a new token of 32 bytes
 // of rand.Secure, whose digest s keeps.
 func Start(s Store, subject string, revision int) Token fails Conflict | Failed needs rand.Secure | time.Clock {
-	let t = Token{text: hex.Encode(rand.Secure.Bytes(32))}
+	let t = Token{hex.Encode(rand.Secure.Bytes(32))}
 	try s.Establish(DigestOf(t), subject, revision, time.Clock.Now())
 	t
 }
@@ -326,7 +326,7 @@ func Check(s Store, t Token) Verdict fails Failed needs time.Clock { try s.Verif
 // Refresh rotates the session of t to a new token, and is the new token:
 // the call a server makes when Check gives Renew.
 func Refresh(s Store, t Token) Token fails Conflict | Failed needs rand.Secure | time.Clock {
-	let next = Token{text: hex.Encode(rand.Secure.Bytes(32))}
+	let next = Token{hex.Encode(rand.Secure.Bytes(32))}
 	let _ = try s.Rotate(DigestOf(t), DigestOf(next), time.Clock.Now())
 	next
 }
@@ -371,7 +371,7 @@ law RenewalStaysUnderMaxAge(gaps []int) {
 			let next = DigestOf(TokenOf("\(i + 1)"))
 			let (o, s1, _) = Apply(p, s, RotateOp{Old: d, New: next, Now: now})
 			s = s1
-			if o != (Moved{Record: Record{Subject: "a", Revision: 0, Created: start, Renewed: now}}) {
+			if o != (Moved{Record{Subject: "a", Revision: 0, Created: start, Renewed: now}}) {
 				return false
 			}
 			d = next
@@ -398,19 +398,19 @@ type BadKeyring { Reason string }
 // one ID, and a generation below zero.
 func NewKeyring(current Key, older []Key, generation int) Keyring fails BadKeyring {
 	if generation < 0 {
-		return BadKeyring{Reason: "the generation is below zero"}
+		return BadKeyring{"the generation is below zero"}
 	}
 	let all = []Key{current}.Concat(older)
 	for i, k in all {
 		if k.Secret.Len() < 32 {
-			return BadKeyring{Reason: "key \(strconv.Quote(k.ID)): the secret is under 32 bytes"}
+			return BadKeyring{"key \(strconv.Quote(k.ID)): the secret is under 32 bytes"}
 		}
 		if k.ID == "" || strings.Contains(k.ID, ".") {
-			return BadKeyring{Reason: "key \(strconv.Quote(k.ID)): an ID is not empty and has no dot"}
+			return BadKeyring{"key \(strconv.Quote(k.ID)): an ID is not empty and has no dot"}
 		}
 		for j in 0..i {
 			if all[j].ID == k.ID {
-				return BadKeyring{Reason: "key \(strconv.Quote(k.ID)) is there twice"}
+				return BadKeyring{"key \(strconv.Quote(k.ID)) is there twice"}
 			}
 		}
 	}
@@ -473,11 +473,11 @@ func Open(k Keyring, token string, now time.Time) Claims fails Tampered | Expire
 		return Tampered
 	}
 	if gen < k.generation {
-		return Retired{Generation: gen}
+		return Retired{gen}
 	}
 	let expires = time.Unix(sec, 0)
 	if !now.Before(expires) {
-		return Expired{At: expires}
+		return Expired{expires}
 	}
 	Claims{Subject: subject, Expires: expires, Generation: gen}
 }

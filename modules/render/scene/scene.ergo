@@ -37,13 +37,13 @@ func Encode(s Scene) string { json.Encode(wire, s) }
 func Decode(text string) Scene fails BadScene {
 	json.Decode(wire, text) catch {
 	case json.Malformed as m:
-		return BadScene{Reason: "not JSON at byte \(m.Offset): \(m.Reason)"}
+		return BadScene{"not JSON at byte \(m.Offset): \(m.Reason)"}
 	case codec.WireMissingField as m:
-		return BadScene{Reason: "\(m.Path).\(m.Field) is missing; " + shape}
+		return BadScene{"\(m.Path).\(m.Field) is missing; " + shape}
 	case codec.WireWrongKind as w:
-		return BadScene{Reason: "\(w.Path) is not \(w.Want); " + shape}
+		return BadScene{"\(w.Path) is not \(w.Want); " + shape}
 	case _:
-		return BadScene{Reason: shape}
+		return BadScene{shape}
 	}
 }
 

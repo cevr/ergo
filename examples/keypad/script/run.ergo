@@ -73,7 +73,7 @@ func Run() Status needs io.Console | io.Stdin | keypad.Forms {
 		return 1
 	}
 	io.Console.Println("input ended")
-	tell(keypad.Closed{Fields: keypad.BoardOf(p).Fields})
+	tell(keypad.Closed{keypad.BoardOf(p).Fields})
 	0
 }
 

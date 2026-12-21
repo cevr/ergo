@@ -57,7 +57,7 @@ func ColumnName(c Column) string {
 func ColumnOf(name string) option.Option[Column] {
 	for c in Columns() {
 		if ColumnName(c) == name {
-			return option.Some[Column]{Value: c}
+			return option.Some[Column]{c}
 		}
 	}
 	option.None
@@ -71,21 +71,21 @@ type Cell = Text{Value string} | Fixed{Value int, Places int} | Hours{Minutes in
 func CellOf(s Star, c Column) Cell {
 	match c {
 	case Name:
-		Text{Value: s.Name}
+		Text{s.Name}
 	case Constellation:
-		Text{Value: s.Constellation}
+		Text{s.Constellation}
 	case Magnitude:
 		Fixed{Value: s.Magnitude, Places: 2}
 	case Distance:
 		Fixed{Value: s.Distance, Places: 1}
 	case Class:
-		Text{Value: s.Class}
+		Text{s.Class}
 	case Ascension:
-		Hours{Minutes: s.Ascension}
+		Hours{s.Ascension}
 	case Declination:
 		Fixed{Value: s.Declination, Places: 1}
 	case Planets:
-		Count{Value: s.Planets}
+		Count{s.Planets}
 	}
 }
 

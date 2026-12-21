@@ -57,11 +57,11 @@ func call(g Git, dir string, args []string, env Map[string, string]) exec.Result
 	let c = exec.WithEnvFrom(exec.New("git", []string{"-c", "user.name=" + g.name, "-c", "user.email=" + g.email, "-C", dir}.Concat(args)), env)
 	g.run.Run(c) catch {
 	case exec.NotFound:
-		return queue.GitFailed{Reason: "git is not on PATH"}
+		return queue.GitFailed{"git is not on PATH"}
 	case exec.Denied as d:
-		return queue.GitFailed{Reason: "git may not run: \(d.Name)"}
+		return queue.GitFailed{"git may not run: \(d.Name)"}
 	case exec.Failed as f:
-		return queue.GitFailed{Reason: "git: \(f.Reason)"}
+		return queue.GitFailed{"git: \(f.Reason)"}
 	}
 }
 
@@ -79,7 +79,7 @@ func ok(g Git, dir string, args []string) string fails queue.GitFailed {
 }
 
 func failed(dir string, args []string, r exec.Result) queue.GitFailed {
-	queue.GitFailed{Reason: "git \(strings.Join(args, " ")) in \(dir): exit \(r.Status): \(strings.TrimSpace(r.Stderr))"}
+	queue.GitFailed{"git \(strings.Join(args, " ")) in \(dir): exit \(r.Status): \(strings.TrimSpace(r.Stderr))"}
 }
 
 func lines(text string) []string {
@@ -96,7 +96,7 @@ func lines(text string) []string {
 func resolve(g Git, repo string, rev string) string fails queue.GitFailed {
 	let r = try git(g, repo, []string{"rev-parse", "--verify", "--quiet", rev + "^{commit}"})
 	if r.Status != 0 {
-		return queue.GitFailed{Reason: "\(repo) has no commit \(rev)"}
+		return queue.GitFailed{"\(repo) has no commit \(rev)"}
 	}
 	strings.TrimSpace(r.Stdout)
 }
@@ -107,24 +107,24 @@ func resolve(g Git, repo string, rev string) string fails queue.GitFailed {
 func IsAncestor(g Git, repo string, ancestor string, tip string) queue.Membership {
 	let a = resolve(g, repo, ancestor) catch {
 	case queue.GitFailed as f:
-		return queue.MemberUnknown{Reason: f.Reason}
+		return queue.MemberUnknown{f.Reason}
 	}
 	let t = resolve(g, repo, tip) catch {
 	case queue.GitFailed as f:
-		return queue.MemberUnknown{Reason: f.Reason}
+		return queue.MemberUnknown{f.Reason}
 	}
 	let args = []string{"merge-base", "--is-ancestor", a, t}
 	let r = git(g, repo, args) catch {
 	case queue.GitFailed as f:
-		return queue.MemberUnknown{Reason: f.Reason}
+		return queue.MemberUnknown{f.Reason}
 	}
 	match r.Status {
 	case 0:
-		queue.MemberYes{Commit: a}
+		queue.MemberYes{a}
 	case 1:
 		queue.MemberNo
 	case _:
-		queue.MemberUnknown{Reason: failed(repo, args, r).Reason}
+		queue.MemberUnknown{failed(repo, args, r).Reason}
 	}
 }
 
@@ -179,7 +179,7 @@ func Head(g Git, lane string) string fails queue.GitFailed { try resolve(g, lane
 // GitFailed naming it.
 func MergeHead(g Git, lane string, commit string) string fails queue.GitFailed | queue.DirtyWorkspace | queue.WrongBase {
 	if !try IsClean(g, lane) {
-		return queue.DirtyWorkspace{Lane: lane}
+		return queue.DirtyWorkspace{lane}
 	}
 	let c = try resolve(g, lane, commit)
 	match IsAncestor(g, lane, c, "HEAD") {
@@ -187,7 +187,7 @@ func MergeHead(g Git, lane string, commit string) string fails queue.GitFailed |
 		return try Head(g, lane)
 	case queue.MemberNo:
 	case queue.MemberUnknown as u:
-		return queue.GitFailed{Reason: u.Reason}
+		return queue.GitFailed{u.Reason}
 	}
 	let r = try call(g, lane, []string{"merge", "-q", "--no-ff", "-m", "merge: " + commit, c}, Drivers(g.work))
 	if r.Status == 0 {
@@ -196,7 +196,7 @@ func MergeHead(g Git, lane string, commit string) string fails queue.GitFailed |
 	let conflicted = lines(try ok(g, lane, []string{"diff", "--name-only", "--diff-filter=U"}))
 	if conflicted.Len() == 0 {
 		try abort(g, lane)
-		return queue.GitFailed{Reason: "merge of \(commit) failed with no conflicted file: \(strings.TrimSpace(r.Stderr))"}
+		return queue.GitFailed{"merge of \(commit) failed with no conflicted file: \(strings.TrimSpace(r.Stderr))"}
 	}
 	let mut sources = []string{}
 	for f in conflicted {
@@ -206,7 +206,7 @@ func MergeHead(g Git, lane string, commit string) string fails queue.GitFailed |
 	}
 	if sources.Len() > 0 {
 		try abort(g, lane)
-		return queue.GitFailed{Reason: "source conflict merging \(commit): \(strings.Join(sources, " "))"}
+		return queue.GitFailed{"source conflict merging \(commit): \(strings.Join(sources, " "))"}
 	}
 	let ours = git(g, lane, []string{"checkout", "--ours", "--"}.Concat(conflicted)) catch {
 	case queue.GitFailed as f:
@@ -223,7 +223,7 @@ func MergeHead(g Git, lane string, commit string) string fails queue.GitFailed |
 		}
 	}
 	try abort(g, lane)
-	queue.GitFailed{Reason: "could not keep ours merging \(commit)"}
+	queue.GitFailed{"could not keep ours merging \(commit)"}
 }
 
 // MergeCandidate stages the merge of commit into lane without moving its
@@ -236,7 +236,7 @@ func MergeHead(g Git, lane string, commit string) string fails queue.GitFailed |
 // GitFailed. A dirty workspace fails DirtyWorkspace.
 func MergeCandidate(g Git, lane string, commit string, derived []string, commands []string) string fails queue.GitFailed | queue.DirtyWorkspace | queue.WrongBase {
 	if !try IsClean(g, lane) {
-		return queue.DirtyWorkspace{Lane: lane}
+		return queue.DirtyWorkspace{lane}
 	}
 	let c = try resolve(g, lane, commit)
 	let head = try Head(g, lane)
@@ -245,7 +245,7 @@ func MergeCandidate(g Git, lane string, commit string, derived []string, command
 		return head
 	case queue.MemberNo:
 	case queue.MemberUnknown as u:
-		return queue.GitFailed{Reason: u.Reason}
+		return queue.GitFailed{u.Reason}
 	}
 	let r = try call(g, lane, []string{"merge", "-q", "--no-ff", "--no-commit", "-m", "merge: " + commit, c}, Drivers(g.work))
 	let mut conflicted = []string{}
@@ -253,7 +253,7 @@ func MergeCandidate(g Git, lane string, commit string, derived []string, command
 		conflicted = lines(try ok(g, lane, []string{"diff", "--name-only", "--diff-filter=U"}))
 		if conflicted.Len() == 0 {
 			discard(g, lane)
-			return queue.GitFailed{Reason: "merge of \(commit) failed with no conflicted file: \(strings.TrimSpace(r.Stderr))"}
+			return queue.GitFailed{"merge of \(commit) failed with no conflicted file: \(strings.TrimSpace(r.Stderr))"}
 		}
 		let mut sources = []string{}
 		for f in conflicted {
@@ -263,7 +263,7 @@ func MergeCandidate(g Git, lane string, commit string, derived []string, command
 		}
 		if sources.Len() > 0 {
 			discard(g, lane)
-			return queue.GitFailed{Reason: "source conflict merging \(commit): \(strings.Join(sources, " "))"}
+			return queue.GitFailed{"source conflict merging \(commit): \(strings.Join(sources, " "))"}
 		}
 	}
 	regenerate(g, lane, derived, commands, conflicted) catch {
@@ -318,15 +318,15 @@ func runGenerator(g Git, lane string, cmd string) fails queue.GitFailed {
 	let c = exec.New("sh", []string{"-c", cmd}).WithDir(lane)
 	let r = g.run.Run(c) catch {
 	case exec.NotFound as n:
-		return queue.GitFailed{Reason: "generator \(cmd): no program " + n.Name}
+		return queue.GitFailed{"generator \(cmd): no program " + n.Name}
 	case exec.Denied as d:
-		return queue.GitFailed{Reason: "generator \(cmd): may not run " + d.Name}
+		return queue.GitFailed{"generator \(cmd): may not run " + d.Name}
 	case exec.Failed as f:
-		return queue.GitFailed{Reason: "generator \(cmd): " + f.Reason}
+		return queue.GitFailed{"generator \(cmd): " + f.Reason}
 	}
 	if r.Status != 0 {
 		let why = strings.TrimSpace(r.Stderr)
-		return queue.GitFailed{Reason: "generator \(cmd) exited \(r.Status)" + (if why == "" { "" } else { ": " + why })}
+		return queue.GitFailed{"generator \(cmd) exited \(r.Status)" + (if why == "" { "" } else { ": " + why })}
 	}
 }
 
@@ -382,7 +382,7 @@ func regenerate(g Git, lane string, derived []string, commands []string, conflic
 		}
 	}
 	if left.Len() > 0 {
-		return queue.GitFailed{Reason: "tracked file left unstaged after the generators: " + strings.Join(left, " ")}
+		return queue.GitFailed{"tracked file left unstaged after the generators: " + strings.Join(left, " ")}
 	}
 }
 
@@ -473,7 +473,7 @@ func unknown(m queue.Membership) bool {
 test IsAncestorDistinguishesNoFromUnknown {
 	with onRepo {
 		let ids = try scratch("git init -q -b main r\ncd r\n$C commit -q --allow-empty -m base\nbase=$(git rev-parse HEAD)\n$C commit -q --allow-empty -m a\na=$(git rev-parse HEAD)\ngit checkout -q -b side $base\n$C commit -q --allow-empty -m b\necho $base $a $(git rev-parse HEAD)\n")
-		assert queue.Git.IsAncestor("r", ids[0], ids[1]) == queue.MemberYes{Commit: ids[0]}
+		assert queue.Git.IsAncestor("r", ids[0], ids[1]) == queue.MemberYes{ids[0]}
 		assert queue.Git.IsAncestor("r", ids[1], ids[2]) == queue.MemberNo
 		assert unknown(queue.Git.IsAncestor("r", "0123456789abcdef0123456789abcdef01234567", ids[1]))
 		assert unknown(queue.Git.IsAncestor("r", ids[1], "refs/heads/nosuch"))
@@ -503,8 +503,8 @@ test TrialMergeKeepsDerivedOursAndAbortsSourceConflict {
 			"git checkout -q main\necho ours > std/ergo.laws\necho ours > src.txt\n$C commit -qam ours\necho $d $s $(git rev-parse HEAD)\n")
 		let kept = try queue.Git.MergeHead("r", ids[0])
 		assert try queue.Git.ShowFile("r", kept, "std/ergo.laws") == "ours\n"
-		assert queue.Git.IsAncestor("r", ids[0], kept) == queue.MemberYes{Commit: ids[0]}
-		assert queue.Git.IsAncestor("r", ids[2], kept) == queue.MemberYes{Commit: ids[2]}
+		assert queue.Git.IsAncestor("r", ids[0], kept) == queue.MemberYes{ids[0]}
+		assert queue.Git.IsAncestor("r", ids[2], kept) == queue.MemberYes{ids[2]}
 		assert refused("r", ids[1])
 		assert try queue.Git.Head("r") == kept && try queue.Git.IsClean("r")
 	}
@@ -536,7 +536,7 @@ test MergeCandidateRegeneratesDerivedOrRefusesUnstagedByName {
 		let derived = []string{"gen/**"}
 		let got = try queue.Git.MergeCandidate("r", ids[0], derived, []string{"printf generated > gen/out.txt"})
 		assert try queue.Git.ShowFile("r", got, "gen/out.txt") == "generated"
-		assert queue.Git.IsAncestor("r", ids[0], got) == queue.MemberYes{Commit: ids[0]}
+		assert queue.Git.IsAncestor("r", ids[0], got) == queue.MemberYes{ids[0]}
 		try queue.Git.DropCandidate("r")
 		assert try queue.Git.IsClean("r") && try queue.Git.Head("r") == before
 		let untouched = candidateRefused("r", ids[0], derived, []string{})

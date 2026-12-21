@@ -53,11 +53,11 @@ func Next(l InProcess) option.Option[worker.Frame] {
 		if lines.Len() == 0 {
 			return (option.None, lines)
 		}
-		(option.Some[string]{Value: lines[0]}, slices.Slice(lines, 1, lines.Len()))
+		(option.Some[string]{lines[0]}, slices.Slice(lines, 1, lines.Len()))
 	})
 	match first {
 	case option.Some[string] as line:
-		option.Some[worker.Frame]{Value: worker.ReadFrame(line.Value)}
+		option.Some[worker.Frame]{worker.ReadFrame(line.Value)}
 	case option.None:
 		option.None
 	}
@@ -83,7 +83,7 @@ let onScripted = context { kernel.WorkerLink: NewInProcess(worker.NewScripted())
 type ScriptedWorkers { started sync.Ref[[]InProcess] } implements kernel.WorkerStarter
 
 // NewScriptedWorkers has started no worker.
-func NewScriptedWorkers() ScriptedWorkers { ScriptedWorkers{started: sync.NewRef([]InProcess{})} }
+func NewScriptedWorkers() ScriptedWorkers { ScriptedWorkers{sync.NewRef([]InProcess{})} }
 
 // Start is a fresh in-process worker over a fresh scripted VM.
 func Start(w ScriptedWorkers) kernel.WorkerLink fails kernel.WorkerNotStarted {

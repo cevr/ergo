@@ -33,10 +33,10 @@ func parse(args []string) Query fails flag.Help | flag.Unknown | flag.NeedsValue
 	let mut keeps = []report.Keep{}
 	let by = byFlag.Get(v)
 	if siteFlag.Get(v) != "" {
-		keeps = keeps.Append(report.AtSite{Name: siteFlag.Get(v)})
+		keeps = keeps.Append(report.AtSite{siteFlag.Get(v)})
 	}
 	if minFlag.Get(v) != 0 {
-		keeps = keeps.Append(report.AtLeast{Hours: minFlag.Get(v)})
+		keeps = keeps.Append(report.AtLeast{minFlag.Get(v)})
 	}
 	let file = match fileArg.Get(v) {
 	case option.Some[string] as f:

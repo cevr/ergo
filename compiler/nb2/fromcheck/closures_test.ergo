@@ -265,6 +265,6 @@ func closuresBareProg(src string) (option.Option[mir.Program], string) {
 				return (option.None, "verify \(fi): \(errs[0])")
 			}
 		}
-		(option.Some{Value: prog}, "")
+		(option.Some{prog}, "")
 	}
 }

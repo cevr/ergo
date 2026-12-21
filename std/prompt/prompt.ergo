@@ -89,7 +89,7 @@ test NotTerminalFailsNotInteractive {
 // and restores the terminal's mode.
 test AskDrawsEachNewFrame {
 	let r = io.NewRecorder()
-	let s = term.NewScript([]term.Key{term.Char{Text: "a"}, term.Char{Text: "b"}, term.Return}, term.Window{Cols: 80, Rows: 24})
+	let s = term.NewScript([]term.Key{term.Char{"a"}, term.Char{"b"}, term.Return}, term.Window{Cols: 80, Rows: 24})
 	let got = with context { term.Terminal: s, io.Stderr: r } {
 		Line("name", "x")
 	} catch {

@@ -38,13 +38,13 @@ func signals(n int) []Signal needs rand.Random {
 	for _ in 0..n {
 		let s = match rand.Random.IntN(10) {
 		case 4:
-			Turn{To: Up}
+			Turn{Up}
 		case 5:
-			Turn{To: Down}
+			Turn{Down}
 		case 6:
-			Turn{To: Left}
+			Turn{Left}
 		case 7:
-			Turn{To: Right}
+			Turn{Right}
 		case 8:
 			Pause
 		case 9:
@@ -140,7 +140,7 @@ law OverIsFinal(seed int, score int) {
 	let w = World{Width: 5, Height: 4, Body: []Point{Point{X: 0, Y: 0}}, Heading: Left, Moved: Left, Food: Point{X: 4, Y: 3}, Score: score}
 	let over = Over{W: w, Why: Wall}
 	with context { rand.Random: rand.Seeded(bits.Unsigned64(int64(seed))) } {
-		for s in []Signal{Begin, Tick, Turn{To: Up}, Pause} {
+		for s in []Signal{Begin, Tick, Turn{Up}, Pause} {
 			if Word(Step(over, s)) != "ignore" {
 				return false
 			}
@@ -217,7 +217,7 @@ func Step(m Mode, s Signal) machines.Decision[Mode, int] needs rand.Random {
 	case (_, Quit):
 		machines.Done[int]{Output: ScoreOf(m)}
 	case (Title as t, Begin):
-		machines.Enter[Mode]{Next: Playing{W: Start(t.Width, t.Height)}}
+		machines.Enter[Mode]{Next: Playing{Start(t.Width, t.Height)}}
 	case (Title, _):
 		machines.Ignore
 	case (Playing as p, Tick):
@@ -229,13 +229,13 @@ func Step(m Mode, s Signal) machines.Decision[Mode, int] needs rand.Random {
 		if t.To == p.W.Heading {
 			return machines.Ignore
 		}
-		machines.Enter[Mode]{Next: Playing{W: World{..p.W, Heading: t.To}}}
+		machines.Enter[Mode]{Next: Playing{World{..p.W, Heading: t.To}}}
 	case (Playing as p, Pause):
-		machines.Enter[Mode]{Next: Paused{W: p.W}}
+		machines.Enter[Mode]{Next: Paused{p.W}}
 	case (Playing, Begin):
 		machines.Ignore
 	case (Paused as p, Pause):
-		machines.Enter[Mode]{Next: Playing{W: p.W}}
+		machines.Enter[Mode]{Next: Playing{p.W}}
 	case (Paused, Turn):
 		machines.Reject
 	case (Paused, _):
@@ -262,11 +262,11 @@ func Advance(w World) Mode needs rand.Random {
 	}
 	let next = World{..w, Body: body, Moved: w.Heading, Score: if eats { w.Score + 1 } else { w.Score }}
 	if !eats {
-		return Playing{W: next}
+		return Playing{next}
 	}
 	match PlaceFood(w.Width, w.Height, body) {
 	case option.Some[Point] as p:
-		Playing{W: World{..next, Food: p.Value}}
+		Playing{World{..next, Food: p.Value}}
 	case option.None:
 		Over{W: next, Why: Filled}
 	}

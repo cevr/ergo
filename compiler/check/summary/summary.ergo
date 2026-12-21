@@ -435,7 +435,7 @@ func DigestFromRaw(raw string) option.Option[Digest] {
 		W2: readU64LE(bs, 16),
 		W3: readU64LE(bs, 24),
 	}
-	option.Some{Value: d}
+	option.Some{d}
 }
 
 func appendU64LE(dst []byte, v uint64) []byte {
@@ -813,7 +813,7 @@ func LookupExported(s Summary, kind uint8, name string) option.Option[ResolvedDe
 		} else if mk > kind || (mk == kind && mn > name) {
 			hi = mid
 		} else {
-			return option.Some{Value: ResolvedDecl{Kind: mk, Index: s.Check.DeclSubs[mid]}}
+			return option.Some{ResolvedDecl{Kind: mk, Index: s.Check.DeclSubs[mid]}}
 		}
 	}
 	option.None
@@ -827,8 +827,8 @@ func LookupObject(s Summary, ref ObjectRef) option.Option[ResolvedDecl] {
 	let kinds = []uint8{DeclFunc, DeclType, DeclVar, DeclConst, DeclContext, DeclLaw, DeclParse}
 	for i in 0..kinds.Len() {
 		match LookupExported(s, kinds[i], ref.NamePath) {
-		case option.Some{Value: d}:
-			return option.Some{Value: d}
+		case option.Some{d}:
+			return option.Some{d}
 		case option.None:
 		}
 	}
@@ -878,8 +878,8 @@ func VerifyCheckAssumptions(s Summary, resolved []ImportAssumption) fails Mismat
 		let expected = s.Check.ImportCheck[i]
 		match findAssumption(sorted, path) {
 		case option.None:
-			return MissingImport{Path: path}
-		case option.Some{Value: got}:
+			return MissingImport{path}
+		case option.Some{got}:
 			if got.CheckDigest != expected {
 				return CheckDigestMismatch{Path: path, Expected: expected, Actual: got.CheckDigest}
 			}
@@ -896,8 +896,8 @@ func VerifyAssumptions(s Summary, resolved []ImportAssumption) fails Mismatch {
 		let expected = s.Check.ImportCheck[i]
 		match findAssumption(sorted, path) {
 		case option.None:
-			return MissingImport{Path: path}
-		case option.Some{Value: got}:
+			return MissingImport{path}
+		case option.Some{got}:
 			if got.CheckDigest != expected {
 				return CheckDigestMismatch{Path: path, Expected: expected, Actual: got.CheckDigest}
 			}
@@ -912,8 +912,8 @@ func VerifyAssumptions(s Summary, resolved []ImportAssumption) fails Mismatch {
 		}
 		match findAssumption(sorted, path) {
 		case option.None:
-			return MissingImport{Path: path}
-		case option.Some{Value: got}:
+			return MissingImport{path}
+		case option.Some{got}:
 			if got.LowerDigest != expected {
 				return LowerDigestMismatch{Path: path, Expected: expected, Actual: got.LowerDigest}
 			}
@@ -938,7 +938,7 @@ func findAssumption(sorted []ImportAssumption, path string) option.Option[Import
 		} else if mp > path {
 			hi = mid
 		} else {
-			return option.Some{Value: sorted[mid]}
+			return option.Some{sorted[mid]}
 		}
 	}
 	option.None

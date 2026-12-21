@@ -14,11 +14,11 @@ func drawWorkRequest() workapi.Request needs gen.Draws {
 	case 0:
 		workapi.NewRequest{Name: name, O: work.NewOptions{Copy: false, From: option.None, Branch: option.None, On: option.None, Token: option.None}}
 	case 1:
-		workapi.ListRequest{O: work.ListOptions{Status: false}}
+		workapi.ListRequest{work.ListOptions{false}}
 	case 2:
-		workapi.PinRequest{Name: name}
+		workapi.PinRequest{name}
 	case 3:
-		workapi.UnpinRequest{Name: name}
+		workapi.UnpinRequest{name}
 	case 4:
 		workapi.RmRequest{Name: name, O: work.RmOptions{Abandon: true, Expect: option.None, Tree: false}}
 	case _:
@@ -27,7 +27,7 @@ func drawWorkRequest() workapi.Request needs gen.Draws {
 }
 
 func workListSnap(tool work.Tool) string {
-	let xs = tool.List(work.ListOptions{Status: false}) catch {
+	let xs = tool.List(work.ListOptions{false}) catch {
 	case work.Unkept | work.NoBase:
 		return "err"
 	}

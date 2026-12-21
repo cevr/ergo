@@ -509,8 +509,8 @@ law RowChildrenSitInPadding(top int, side int) {
 	rootStyle.Padding = [4]float32{pt, float32(0), float32(0), pl}
 	let root = Add(&t, rootStyle)
 	let mut childStyle = Default()
-	childStyle.Width = Px{Value: 12}
-	childStyle.Height = Px{Value: 8}
+	childStyle.Width = Px{12}
+	childStyle.Height = Px{8}
 	let child = Add(&t, childStyle)
 	with context { Measure: lawMeasure } {
 		Append(&t, root, child) catch {
@@ -540,17 +540,17 @@ law GapSitsBetweenChildren(gap int, a int, b int) {
 	let root = Add(&t, rootStyle)
 	let mut columnStyle = Default()
 	columnStyle.Direction = Column
-	columnStyle.Width = Px{Value: 80}
+	columnStyle.Width = Px{80}
 	columnStyle.Items = Start
 	columnStyle.Gap = g
 	let column = Add(&t, columnStyle)
 	let mut firstStyle = Default()
-	firstStyle.Width = Px{Value: 10}
-	firstStyle.Height = Px{Value: ha}
+	firstStyle.Width = Px{10}
+	firstStyle.Height = Px{ha}
 	let first = Add(&t, firstStyle)
 	let mut secondStyle = Default()
-	secondStyle.Width = Px{Value: 10}
-	secondStyle.Height = Px{Value: hb}
+	secondStyle.Width = Px{10}
+	secondStyle.Height = Px{hb}
 	let second = Add(&t, secondStyle)
 	with context { Measure: lawMeasure } {
 		Append(&t, root, column) catch {
@@ -648,13 +648,13 @@ law GrowWeightsShareFreeSpace(growA int, growB int, width int) {
 	rootStyle.Items = Start
 	let root = Add(&t, rootStyle)
 	let mut aStyle = Default()
-	aStyle.Width = Px{Value: bw}
-	aStyle.Height = Px{Value: 10}
+	aStyle.Width = Px{bw}
+	aStyle.Height = Px{10}
 	aStyle.Grow = ga
 	let a = Add(&t, aStyle)
 	let mut bStyle = Default()
-	bStyle.Width = Px{Value: bw}
-	bStyle.Height = Px{Value: 10}
+	bStyle.Width = Px{bw}
+	bStyle.Height = Px{10}
 	bStyle.Grow = gb
 	let b = Add(&t, bStyle)
 	with context { Measure: lawMeasure } {

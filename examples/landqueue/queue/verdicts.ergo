@@ -109,7 +109,7 @@ func ParseResult(line string) option.Option[ResultLine] {
 	for word in []string{"QUEUE STARTED", "QUEUE STOPPED", "CRITICAL"} {
 		if strings.HasPrefix(rest, word) {
 			let e ResultEvent = if word == "QUEUE STARTED" { QueueStartedLine } else if word == "QUEUE STOPPED" { QueueStoppedLine } else { CriticalLine }
-			return option.Some{Value: ResultLine{At: at, Event: e, Detail: strings.TrimPrefix(rest, word)}}
+			return option.Some{ResultLine{At: at, Event: e, Detail: strings.TrimPrefix(rest, word)}}
 		}
 	}
 	if strings.HasPrefix(rest, "UNIT ") {
@@ -131,7 +131,7 @@ func ParseResult(line string) option.Option[ResultLine] {
 				let detail = strings.TrimPrefix(verdictAndDetail, v)
 				if detail == "" || strings.HasPrefix(detail, ":") || strings.HasPrefix(detail, " ") {
 					let e = UnitVerdictLine{Unit: unit, Hash: hash, Verdict: v}
-					return option.Some{Value: ResultLine{At: at, Event: e, Detail: detail}}
+					return option.Some{ResultLine{At: at, Event: e, Detail: detail}}
 				}
 			}
 		}
@@ -149,7 +149,7 @@ func ParseResult(line string) option.Option[ResultLine] {
 			match numbered(head, n, after) {
 			case option.Some[(ResultEvent, string)] as m:
 				let (e, detail) = m.Value
-				return option.Some{Value: ResultLine{At: at, Event: e, Detail: detail}}
+				return option.Some{ResultLine{At: at, Event: e, Detail: detail}}
 			case option.None:
 				return option.None
 			}
@@ -161,31 +161,31 @@ func ParseResult(line string) option.Option[ResultLine] {
 // numbered is the event of a numbered head and the detail after its words.
 func numbered(head string, n int, after string) option.Option[(ResultEvent, string)] {
 	if head == "BATCH q" && strings.HasPrefix(after, " STARTED") {
-		return option.Some[(ResultEvent, string)]{Value: (BatchStartedLine{Batch: n}, strings.TrimPrefix(after, " STARTED"))}
+		return option.Some[(ResultEvent, string)]{(BatchStartedLine{n}, strings.TrimPrefix(after, " STARTED"))}
 	}
 	if head == "BATCH q" && strings.HasPrefix(after, " SHARED RED") {
-		return option.Some[(ResultEvent, string)]{Value: (SharedRedLine{Batch: n}, strings.TrimPrefix(after, " SHARED RED"))}
+		return option.Some[(ResultEvent, string)]{(SharedRedLine{n}, strings.TrimPrefix(after, " SHARED RED"))}
 	}
 	if head == "LANDING " && strings.HasPrefix(after, " STARTED") {
-		return option.Some[(ResultEvent, string)]{Value: (LandingStartedLine{Group: n}, strings.TrimPrefix(after, " STARTED"))}
+		return option.Some[(ResultEvent, string)]{(LandingStartedLine{n}, strings.TrimPrefix(after, " STARTED"))}
 	}
 	if head == "LANDING " && strings.HasPrefix(after, " REFUSED") {
-		return option.Some[(ResultEvent, string)]{Value: (LandingRefusedLine{Group: n}, strings.TrimPrefix(after, " REFUSED"))}
+		return option.Some[(ResultEvent, string)]{(LandingRefusedLine{n}, strings.TrimPrefix(after, " REFUSED"))}
 	}
 	if head == "LANDED " {
-		return option.Some[(ResultEvent, string)]{Value: (LandedLine{Group: n}, after)}
+		return option.Some[(ResultEvent, string)]{(LandedLine{n}, after)}
 	}
 	if head == "TABLE " {
-		return option.Some[(ResultEvent, string)]{Value: (TableLine{Main: n}, after)}
+		return option.Some[(ResultEvent, string)]{(TableLine{n}, after)}
 	}
 	if head == "AGREE " {
-		return option.Some[(ResultEvent, string)]{Value: (AgreeLine{Main: n}, after)}
+		return option.Some[(ResultEvent, string)]{(AgreeLine{n}, after)}
 	}
 	if head == "GAP " {
-		return option.Some[(ResultEvent, string)]{Value: (GapLine{Main: n}, after)}
+		return option.Some[(ResultEvent, string)]{(GapLine{n}, after)}
 	}
 	if head == "AFTER " {
-		return option.Some[(ResultEvent, string)]{Value: (AfterLine{Main: n}, after)}
+		return option.Some[(ResultEvent, string)]{(AfterLine{n}, after)}
 	}
 	option.None
 }
@@ -233,17 +233,17 @@ law ResultLineRoundTrips(e ResultEvent, hour int, minute int, detail string) {
 func nonNegative(e ResultEvent) ResultEvent {
 	match e {
 	case BatchStartedLine as b:
-		BatchStartedLine{Batch: abs(b.Batch)}
+		BatchStartedLine{abs(b.Batch)}
 	case LandingStartedLine as l:
-		LandingStartedLine{Group: abs(l.Group)}
+		LandingStartedLine{abs(l.Group)}
 	case LandedLine as l:
-		LandedLine{Group: abs(l.Group)}
+		LandedLine{abs(l.Group)}
 	case LandingRefusedLine as l:
-		LandingRefusedLine{Group: abs(l.Group)}
+		LandingRefusedLine{abs(l.Group)}
 	case TableLine as t:
-		TableLine{Main: abs(t.Main)}
+		TableLine{abs(t.Main)}
 	case AgreeLine as a:
-		AgreeLine{Main: abs(a.Main)}
+		AgreeLine{abs(a.Main)}
 	case UnitVerdictLine as u:
 		let unit = if u.Unit == "" || strings.Contains(u.Unit, " ") { "u" } else { u.Unit }
 		let hash = if u.Hash == "" || strings.Contains(u.Hash, " ") { "h" } else { u.Hash }
@@ -251,11 +251,11 @@ func nonNegative(e ResultEvent) ResultEvent {
 		let verdict = if pick == 0 { "GREEN" } else if pick == 1 { "RED" } else { "HELD" }
 		UnitVerdictLine{Unit: unit, Hash: hash, Verdict: verdict}
 	case SharedRedLine as s:
-		SharedRedLine{Batch: abs(s.Batch)}
+		SharedRedLine{abs(s.Batch)}
 	case GapLine as g:
-		GapLine{Main: abs(g.Main)}
+		GapLine{abs(g.Main)}
 	case AfterLine as a:
-		AfterLine{Main: abs(a.Main)}
+		AfterLine{abs(a.Main)}
 	case QueueStartedLine | QueueStoppedLine | CriticalLine:
 		e
 	}

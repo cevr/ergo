@@ -41,7 +41,7 @@ func Empty(n int) Pool { Pool{Cap: n, Held: []Hold{}} }
 func Holder(p Pool, name string) option.Option[string] {
 	for h in p.Held {
 		if h.Name == name {
-			return option.Some[string]{Value: h.By}
+			return option.Some[string]{h.By}
 		}
 	}
 	option.None
@@ -53,18 +53,18 @@ func Decide(p Pool, c domain.Envelope[Cmd]) []Event fails Refusal {
 	case Take as t:
 		match Holder(p, t.Name) {
 		case option.Some[string] as h:
-			return Refusal{Reason: InUse{Name: t.Name, By: h.Value}}
+			return Refusal{InUse{Name: t.Name, By: h.Value}}
 		case option.None:
 		}
 		if p.Held.Len() >= p.Cap {
-			return Refusal{Reason: Exhausted{Cap: p.Cap}}
+			return Refusal{Exhausted{p.Cap}}
 		}
 		[]Event{Taken{Name: t.Name, By: c.By}}
 	case Give as g:
-		if Holder(p, g.Name) != (option.Some[string]{Value: c.By}) {
-			return Refusal{Reason: NotHeld{Name: g.Name}}
+		if Holder(p, g.Name) != (option.Some[string]{c.By}) {
+			return Refusal{NotHeld{g.Name}}
 		}
-		[]Event{Given{Name: g.Name}}
+		[]Event{Given{g.Name}}
 	}
 }
 
@@ -136,9 +136,9 @@ law NeverOverCap(cap int, cmds []Cmd, users []string, name string) {
 	if p.Held.Len() < n || Holder(p, name) != option.None {
 		return true
 	}
-	let _ = Decide(p, envelope("x", Take{Name: name})) catch {
+	let _ = Decide(p, envelope("x", Take{name})) catch {
 	case Refusal as r:
-		return r.Reason == Exhausted{Cap: n}
+		return r.Reason == Exhausted{n}
 	}
 	false
 }
@@ -148,15 +148,15 @@ law NeverOverCap(cap int, cmds []Cmd, users []string, name string) {
 law NamesAreUnique(cmds []Cmd, users []string, by string) {
 	let p = play(3, cmds, users)
 	for h in p.Held {
-		let _ = Decide(p, envelope(by, Take{Name: h.Name})) catch {
+		let _ = Decide(p, envelope(by, Take{h.Name})) catch {
 		case Refusal as u:
 			if u.Reason != (InUse{Name: h.Name, By: h.By}) {
 				return false
 			}
 			if by != h.By {
-				let _ = Decide(p, envelope(by, Give{Name: h.Name})) catch {
+				let _ = Decide(p, envelope(by, Give{h.Name})) catch {
 				case Refusal as v:
-					if v.Reason != (NotHeld{Name: h.Name}) {
+					if v.Reason != (NotHeld{h.Name}) {
 						return false
 					}
 					continue

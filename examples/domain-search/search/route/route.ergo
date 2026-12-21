@@ -39,7 +39,7 @@ law UnknownPathIsNotFound(segment string, query string) {
 		return true
 	}
 	let path = "/" + url.Escape(segment)
-	Parse(path+"?q="+url.Escape(query)) == NotFound{Path: path}
+	Parse(path+"?q="+url.Escape(query)) == NotFound{path}
 }
 
 // orderName is the order's spelling in the URL.
@@ -118,7 +118,7 @@ func Parse(url string) Route {
 		(noFragment, "")
 	}
 	if path != "/" && path != "" {
-		return NotFound{Path: path}
+		return NotFound{path}
 	}
 	let fields = http.ParseQuery(query)
 	let q = first(fields, "q")

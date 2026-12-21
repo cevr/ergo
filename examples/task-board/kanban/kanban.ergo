@@ -19,18 +19,18 @@ type Board { Columns []board.Column, Drag drag.Drag, Adding option.Option[string
 law CancelRestoresTheBoard(ops []int) {
 	let mut r = fresh()
 	for o in ops {
-		r = feed(r, Dragging{Signal: dragSignal(r.Board, o)})
+		r = feed(r, Dragging{dragSignal(r.Board, o)})
 		match r.Board.Drag.State {
 		case drag.Dragging as g:
 			// A release here would drop on the target; give it up instead.
 			if pick(o/3, 2) == 0 {
-				r = feed(r, Dragging{Signal: drag.Moved{Screen: g.Origin, Client: g.At, Target: option.None}})
-				r = feed(r, Dragging{Signal: drag.Released})
+				r = feed(r, Dragging{drag.Moved{Screen: g.Origin, Client: g.At, Target: option.None}})
+				r = feed(r, Dragging{drag.Released})
 			}
 		case drag.Idle, drag.Pending, drag.Lifted:
 		}
 	}
-	r = feed(r, Dragging{Signal: drag.Cancel})
+	r = feed(r, Dragging{drag.Cancel})
 	r.Board.Columns == board.Defaults && r.Saves == 0 && r.Board.Drag.State == drag.Idle
 }
 
@@ -46,12 +46,12 @@ func dragSignal(b Board, o int) drag.Signal {
 		return drag.Pressed{Item: item, Container: col.ID, Index: index, Screen: drag.Point{X: 100, Y: 100}}
 	}
 	if op == 1 || op == 2 {
-		let target option.Option[drag.Target] = if op == 1 { option.Some[drag.Target]{Value: drag.Target{Container: col.ID, Index: index}} } else { option.None }
+		let target option.Option[drag.Target] = if op == 1 { option.Some[drag.Target]{drag.Target{Container: col.ID, Index: index}} } else { option.None }
 		return drag.Moved{Screen: drag.Point{X: 100 + index*3, Y: 100 + index*7}, Client: drag.Point{X: 1, Y: 1}, Target: target}
 	}
 	if op == 3 {
 		let ways = []drag.Direction{drag.Up, drag.Down, drag.Left, drag.Right, drag.NextContainer, drag.PreviousContainer}
-		return drag.Arrow{Way: ways[pick(o/8, 6)]}
+		return drag.Arrow{ways[pick(o/8, 6)]}
 	}
 	if op == 4 {
 		return drag.Activated{Item: item, Container: col.ID, Index: index}
@@ -86,12 +86,12 @@ law NewCardFollowsTheForm(ops []int) {
 		let op = pick(o, 4)
 		if op == 0 {
 			let c = columnIDs[pick(o/4, 3)]
-			r = feed(r, AddClicked{Column: c})
+			r = feed(r, AddClicked{c})
 			adding = c
 			title = ""
 		} else if op == 1 {
 			let t = titles[pick(o/4, titles.Len())]
-			r = feed(r, Typed{Text: t})
+			r = feed(r, Typed{t})
 			title = t
 		} else if op == 2 {
 			r = feed(r, Submitted)
@@ -111,7 +111,7 @@ law NewCardFollowsTheForm(ops []int) {
 			adding = ""
 			title = ""
 		}
-		let open option.Option[string] = if adding == "" { option.None } else { option.Some[string]{Value: adding} }
+		let open option.Option[string] = if adding == "" { option.None } else { option.Some[string]{adding} }
 		if r.Board.Adding != open || r.Board.Title != title || r.Board.Columns != lists || r.Saves != want.Saves {
 			return false
 		}
@@ -143,10 +143,10 @@ func feed(r Run, sig Signal) Run {
 			case FocusForm:
 				queue = queue.Append(FormFocused)
 			case FocusCard:
-				queue = queue.Append(Dragging{Signal: drag.Focused})
+				queue = queue.Append(Dragging{drag.Focused})
 			case Locate as l:
 				let to = board.Step(at.Board.Columns, l.Item, l.At, l.Way)
-				queue = queue.Append(Dragging{Signal: drag.Resolved{Container: to.Column, Index: to.Index}})
+				queue = queue.Append(Dragging{drag.Resolved{Container: to.Column, Index: to.Index}})
 			}
 		}
 	}
@@ -175,13 +175,13 @@ law KeyboardDropEqualsPointerDrop(card int where 1 <= card && card <= 17, to int
 	}
 	let target = drag.Target{Container: columnIDs[to], Index: index}
 	let mut p = fresh()
-	p = feed(p, Dragging{Signal: drag.Pressed{Item: id, Container: from.Column, Index: from.Index, Screen: drag.Point{X: 100, Y: 100}}})
-	p = feed(p, Dragging{Signal: drag.Moved{Screen: drag.Point{X: 100, Y: 200}, Client: drag.Point{X: 100, Y: 200}, Target: option.Some[drag.Target]{Value: target}}})
-	p = feed(p, Dragging{Signal: drag.Released})
+	p = feed(p, Dragging{drag.Pressed{Item: id, Container: from.Column, Index: from.Index, Screen: drag.Point{X: 100, Y: 100}}})
+	p = feed(p, Dragging{drag.Moved{Screen: drag.Point{X: 100, Y: 200}, Client: drag.Point{X: 100, Y: 200}, Target: option.Some[drag.Target]{target}}})
+	p = feed(p, Dragging{drag.Released})
 	let mut k = fresh()
-	k = feed(k, Dragging{Signal: drag.Activated{Item: id, Container: from.Column, Index: from.Index}})
-	k = feed(k, Dragging{Signal: drag.Resolved{Container: target.Container, Index: target.Index}})
-	k = feed(k, Dragging{Signal: drag.Confirmed})
+	k = feed(k, Dragging{drag.Activated{Item: id, Container: from.Column, Index: from.Index}})
+	k = feed(k, Dragging{drag.Resolved{Container: target.Container, Index: target.Index}})
+	k = feed(k, Dragging{drag.Confirmed})
 	let mut want = board.Defaults
 	want = board.Reorder(want, id, from.Column, target.Container, target.Index)
 	p.Board.Columns == k.Board.Columns && p.Board.Columns == want && p.Saves == 1 && k.Saves == 1
@@ -209,7 +209,7 @@ func Step(b Board, sig Signal) machines.Decision[Board, []Command] {
 	case Dragging as g:
 		dragged(b, g.Signal)
 	case AddClicked as a:
-		give(Board{..b, Adding: option.Some[string]{Value: a.Column}, Title: ""}, []Command{FocusForm})
+		give(Board{..b, Adding: option.Some[string]{a.Column}, Title: ""}, []Command{FocusForm})
 	case Typed as t:
 		give(Board{..b, Title: t.Text}, []Command{})
 	case Submitted:
@@ -228,7 +228,7 @@ func Step(b Board, sig Signal) machines.Decision[Board, []Command] {
 		for c in b.Columns {
 			columns = columns.Append(if c.ID == m.Column { board.Append(c, board.Card{ID: m.ID, Title: m.Title, Description: "", Key: ""}) } else { c })
 		}
-		give(Board{..b, Columns: columns, Adding: option.None, Title: ""}, []Command{Save{Columns: columns}})
+		give(Board{..b, Columns: columns, Adding: option.None, Title: ""}, []Command{Save{columns}})
 	case Cancelled:
 		give(Board{..b, Adding: option.None, Title: ""}, []Command{})
 	case Saved, FormFocused:
@@ -254,7 +254,7 @@ func dragged(b Board, sig drag.Signal) machines.Decision[Board, []Command] {
 		case drag.Reordered as r:
 			let columns = board.Reorder(at.Columns, r.Item, r.From, r.To, r.ToIndex)
 			at = Board{..at, Columns: columns, Said: "Dropped \(board.Title(b.Columns, r.Item)) in position \(r.ToIndex + 1) of \(board.Name(b.Columns, r.To))."}
-			out = out.Append(Save{Columns: columns})
+			out = out.Append(Save{columns})
 		case drag.Cancelled:
 			let said = match drag.Item(b.Drag.State) {
 			case option.Some[string] as id:
@@ -264,7 +264,7 @@ func dragged(b Board, sig drag.Signal) machines.Decision[Board, []Command] {
 			}
 			at = Board{..at, Said: said}
 		case drag.Focus as f:
-			out = out.Append(FocusCard{ID: f.Item})
+			out = out.Append(FocusCard{f.Item})
 		case drag.Resolve as r:
 			out = out.Append(Locate{Item: r.Item, At: board.Spot{Column: r.Container, Index: r.Index}, Way: way(r.Way)})
 		}

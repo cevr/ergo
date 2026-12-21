@@ -16,16 +16,16 @@ func Decide(m Mode, line string) []Event fails Unknown | BadNumber | MissingText
 	case Composing as c:
 		match ParseNote(line) {
 		case Line as t:
-			[]Event{NoteLineKept{Text: t.Text}}
+			[]Event{NoteLineKept{t.Text}}
 		case End:
 			[]Event{NoteSaved{At: c.L.Count() + 1, Title: c.Title, Lines: c.Lines.Len()}}
 		}
 	case Confirming as c:
 		match ParseAnswer(line) {
 		case Yes:
-			[]Event{Cleared{Count: c.L.Count()}}
+			[]Event{Cleared{c.L.Count()}}
 		case No:
-			[]Event{ClearKept{Count: c.L.Count()}}
+			[]Event{ClearKept{c.L.Count()}}
 		}
 	}
 }
@@ -44,9 +44,9 @@ func decideCommand(l todo.List, c Command) []Event fails todo.NoSuchItem {
 	case Show:
 		[]Event{Shown}
 	case Note as n:
-		[]Event{NoteOpened{Title: n.Title}}
+		[]Event{NoteOpened{n.Title}}
 	case Clear:
-		[]Event{ClearAsked{Count: l.Count()}}
+		[]Event{ClearAsked{l.Count()}}
 	case Help:
 		[]Event{Helped}
 	case Quit:
@@ -73,19 +73,19 @@ func Evolve(m Mode, e Event) Mode {
 	let l = ListOf(m)
 	match e {
 	case Added as a:
-		Listing{L: l.Add(a.Text)}
+		Listing{l.Add(a.Text)}
 	case Completed as d:
-		Listing{L: l.Complete(d.At) catch {
+		Listing{l.Complete(d.At) catch {
 		case todo.NoSuchItem:
 			l
 		}}
 	case Reopened as r:
-		Listing{L: l.Reopen(r.At) catch {
+		Listing{l.Reopen(r.At) catch {
 		case todo.NoSuchItem:
 			l
 		}}
 	case Dropped as d:
-		Listing{L: l.Drop(d.At) catch {
+		Listing{l.Drop(d.At) catch {
 		case todo.NoSuchItem:
 			l
 		}}
@@ -107,18 +107,18 @@ func Evolve(m Mode, e Event) Mode {
 	case NoteSaved:
 		match m {
 		case Composing as c:
-			Listing{L: l.AddNote(c.Title, strings.Join(c.Lines, "\n"))}
+			Listing{l.AddNote(c.Title, strings.Join(c.Lines, "\n"))}
 		case Listing:
 			m
 		case Confirming:
 			m
 		}
 	case ClearAsked:
-		Confirming{L: l}
+		Confirming{l}
 	case Cleared:
-		Listing{L: todo.Empty()}
+		Listing{todo.Empty()}
 	case ClearKept:
-		Listing{L: l}
+		Listing{l}
 	case Quitted:
 		m
 	}

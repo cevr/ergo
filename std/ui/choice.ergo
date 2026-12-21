@@ -37,12 +37,12 @@ func Select[E](f mut Frame[E], label string, options []string, selected string, 
 func choose[E](f mut Frame[E], group Role, label string, options []string, selected string, on own func(v string) E, at core.CallSite) {
 	let radio = group == RadioGroup
 	let mut g = Named(group, label)
-	g.Value = option.Some{Value: selected}
+	g.Value = option.Some{selected}
 	Semantic(f, g, option.None, Plain(), func() {
 		OnFocusKey(f, func(k KeyPress) option.Option[E] {
 			match picked(options, selected, k.Name, radio) {
 			case option.Some[string] as v:
-				option.Some{Value: on(v.Value)}
+				option.Some{on(v.Value)}
 			case option.None:
 				option.None
 			}
@@ -51,11 +51,11 @@ func choose[E](f mut Frame[E], group Role, label string, options []string, selec
 			let mut a = Named(ListOption, o)
 			if radio {
 				a.Role = Radio
-				a.Checked = option.Some{Value: o == selected}
+				a.Checked = option.Some{o == selected}
 			} else {
-				a.Selected = option.Some{Value: o == selected}
+				a.Selected = option.Some{o == selected}
 			}
-			Semantic(f, a, option.Some{Value: on(o)}, Plain()) {
+			Semantic(f, a, option.Some{on(o)}, Plain()) {
 				Text(f, o)
 			}
 		}
@@ -80,33 +80,33 @@ func picked(options []string, selected string, key string, wrap bool) option.Opt
 	let next = key == "ArrowDown" || (wrap && key == "ArrowRight")
 	let back = key == "ArrowUp" || (wrap && key == "ArrowLeft")
 	if key == "Home" {
-		return option.Some{Value: options[0]}
+		return option.Some{options[0]}
 	}
 	if key == "End" {
-		return option.Some{Value: options[n-1]}
+		return option.Some{options[n-1]}
 	}
 	if !next && !back {
 		return option.None
 	}
 	if at < 0 {
-		return option.Some{Value: options[0]}
+		return option.Some{options[0]}
 	}
 	if next {
 		if at+1 < n {
-			return option.Some{Value: options[at+1]}
+			return option.Some{options[at+1]}
 		}
 		if wrap {
-			return option.Some{Value: options[0]}
+			return option.Some{options[0]}
 		}
-		return option.Some{Value: options[n-1]}
+		return option.Some{options[n-1]}
 	}
 	if at > 0 {
-		return option.Some{Value: options[at-1]}
+		return option.Some{options[at-1]}
 	}
 	if wrap {
-		return option.Some{Value: options[n-1]}
+		return option.Some{options[n-1]}
 	}
-	option.Some{Value: options[0]}
+	option.Some{options[0]}
 }
 
 // choiceOptions is the options "o0" to "o<n-1>". (a law's helper)
@@ -138,7 +138,7 @@ func choiceShown[S, D, F](h mut TestHost[S, int, D, F], n int, sel int, radio bo
 	let group = if radio { RadioGroup } else { ListBox }
 	let item = if radio { Radio } else { ListOption }
 	let gs = Locate(h, WithRole{Role: group, Name: "pick"})
-	if gs.Len() != 1 || AccessAt(h, gs[0]).Value != (option.Some{Value: options[sel]}) {
+	if gs.Len() != 1 || AccessAt(h, gs[0]).Value != (option.Some{options[sel]}) {
 		return false
 	}
 	if Locate(h, WithRole{Role: item, Name: ""}).Len() != n {
@@ -146,11 +146,11 @@ func choiceShown[S, D, F](h mut TestHost[S, int, D, F], n int, sel int, radio bo
 	}
 	for i, o in options {
 		let ids = Locate(h, WithRole{Role: item, Name: o})
-		if ids.Len() != 1 || Locate(h, WithLabel{Label: o}) != ids {
+		if ids.Len() != 1 || Locate(h, WithLabel{o}) != ids {
 			return false
 		}
 		let a = AccessAt(h, ids[0])
-		let on = option.Some{Value: i == sel}
+		let on = option.Some{i == sel}
 		if radio && (a.Checked != on || a.Selected != option.None) {
 			return false
 		}
@@ -221,7 +221,7 @@ law ChoiceIsAnnouncedAndReachable(n int, from int, to int, radio bool) {
 		}
 		// The keys reach the choice once the focus is in it: a press on its
 		// selected option (UC-FOCUS).
-		Play(&h, []Act{ClickOn{At: WithLabel{Label: options[start]}}}) catch {
+		Play(&h, []Act{ClickOn{WithLabel{options[start]}}}) catch {
 		case _:
 			return false
 		}
@@ -249,7 +249,7 @@ law ChoiceIsAnnouncedAndReachable(n int, from int, to int, radio bool) {
 			return false
 		}
 		let other = (target + 1) % k
-		Play(&h, []Act{ClickOn{At: WithLabel{Label: options[other]}}}) catch {
+		Play(&h, []Act{ClickOn{WithLabel{options[other]}}}) catch {
 		case _:
 			return false
 		}
@@ -355,7 +355,7 @@ law ChoicesTakeKeysWhenFocused(seed int, steps int) {
 				let opts = if act == 0 { oa } else { ob }
 				// The run's first press is on the second choice's selected option.
 				let j = if i == 1 { b } else { draw(&r, opts.Len()) }
-				Play(&h, []Act{ClickOn{At: WithLabel{Label: opts[j]}}}) catch {
+				Play(&h, []Act{ClickOn{WithLabel{opts[j]}}}) catch {
 				case _:
 					return false
 				}
@@ -367,7 +367,7 @@ law ChoicesTakeKeysWhenFocused(seed int, steps int) {
 					focus = 2
 				}
 			} else if act == 2 {
-				Play(&h, []Act{ClickOn{At: WithLabel{Label: "elsewhere"}}}) catch {
+				Play(&h, []Act{ClickOn{WithLabel{"elsewhere"}}}) catch {
 				case _:
 					return false
 				}
@@ -410,25 +410,25 @@ func draw(r mut rng, n int) int {
 	(r.x / 65536) % n
 }
 
-func seeded(seed int) rng { rng{x: (seed%2147483648 + 2147483648) % 2147483648} }
+func seeded(seed int) rng { rng{(seed%2147483648 + 2147483648) % 2147483648} }
 
 let slots = 6
 
 func genProg(r mut rng, depth int, bounded bool) prog {
 	let kind = draw(r, 12)
 	if kind == 9 && bounded {
-		return pRead{slot: draw(r, slots)}
+		return pRead{draw(r, slots)}
 	}
 	if depth == 0 || kind < 4 {
 		match kind % 4 {
 		case 0:
-			pText{slot: draw(r, slots)}
+			pText{draw(r, slots)}
 		case 1:
-			pInput{slot: draw(r, slots)}
+			pInput{draw(r, slots)}
 		case 2:
-			pCheck{slot: draw(r, slots)}
+			pCheck{draw(r, slots)}
 		case _:
-			pSwap{slot: draw(r, slots)}
+			pSwap{draw(r, slots)}
 		}
 	} else {
 		let inner = bounded || kind == 8 || kind == 9
@@ -440,7 +440,7 @@ func genProg(r mut rng, depth int, bounded bool) prog {
 		case 4:
 			pBox{slot: draw(r, slots), kids: kids}
 		case 5:
-			pRow{kids: kids}
+			pRow{kids}
 		case 6:
 			pPress{slot: draw(r, slots), kids: kids}
 		case 7:
@@ -450,7 +450,7 @@ func genProg(r mut rng, depth int, bounded bool) prog {
 		case 11:
 			pSame{kids: kids, memo: true}
 		case _:
-			pBound{form: draw(r, 3), slot: draw(r, slots), kids: kids.Append(pRead{slot: draw(r, slots)})}
+			pBound{form: draw(r, 3), slot: draw(r, slots), kids: kids.Append(pRead{draw(r, slots)})}
 		}
 	}
 }
@@ -560,13 +560,13 @@ func model(p prog, s []int, row int) outcome {
 		if o.fail != 0 {
 			return o
 		}
-		done([]Shape[int]{Shape[int]{Node: BoxNode{Style: gapped(s[x.slot])}, Kids: o.shapes}})
+		done([]Shape[int]{Shape[int]{Node: BoxNode{gapped(s[x.slot])}, Kids: o.shapes}})
 	case pRow as x:
 		let o = outcomes(x.kids, s, row)
 		if o.fail != 0 {
 			return o
 		}
-		done([]Shape[int]{Shape[int]{Node: RowNode{Style: Plain()}, Kids: o.shapes}, leaf(TextNode{Value: "after", Style: Plain()})})
+		done([]Shape[int]{Shape[int]{Node: RowNode{Plain()}, Kids: o.shapes}, leaf(TextNode{Value: "after", Style: Plain()})})
 	case pPress as x:
 		let o = outcomes(x.kids, s, row)
 		if o.fail != 0 {
@@ -584,11 +584,11 @@ func model(p prog, s []int, row int) outcome {
 		if o.fail != 0 {
 			return o
 		}
-		let mut kids = []Shape[int]{leaf(ToggleNode{Label: "same", On: false}), Shape[int]{Node: BoxNode{Style: Plain()}, Kids: []Shape[int]{leaf(ToggleNode{Label: "inner", On: false})}}}
+		let mut kids = []Shape[int]{leaf(ToggleNode{Label: "same", On: false}), Shape[int]{Node: BoxNode{Plain()}, Kids: []Shape[int]{leaf(ToggleNode{Label: "inner", On: false})}}}
 		for k in o.shapes {
 			kids = kids.Append(k)
 		}
-		done([]Shape[int]{Shape[int]{Node: BoxNode{Style: Plain()}, Kids: kids}})
+		done([]Shape[int]{Shape[int]{Node: BoxNode{Plain()}, Kids: kids}})
 	case pEach as x:
 		let mut out = []Shape[int]{}
 		for k in items(s[x.slot]) {
@@ -619,7 +619,7 @@ func model(p prog, s []int, row int) outcome {
 			}
 		}
 		if x.form == 1 {
-			return done([]Shape[int]{Shape[int]{Node: BoxNode{Style: Plain()}, Kids: out}})
+			return done([]Shape[int]{Shape[int]{Node: BoxNode{Plain()}, Kids: out}})
 		}
 		done(out)
 	case pRead as x:
@@ -730,15 +730,15 @@ func genPaint(r mut rng, depth int) []pp {
 		if depth == 0 || kind < 5 {
 			match kind % 5 {
 			case 0:
-				out = out.Append(ppFill{k: k})
+				out = out.Append(ppFill{k})
 			case 1:
-				out = out.Append(ppStroke{k: k})
+				out = out.Append(ppStroke{k})
 			case 2:
-				out = out.Append(ppImage{k: k})
+				out = out.Append(ppImage{k})
 			case 3:
-				out = out.Append(ppSprite{k: k})
+				out = out.Append(ppSprite{k})
 			case _:
-				out = out.Append(ppRect{k: k})
+				out = out.Append(ppRect{k})
 			}
 		} else if kind == 5 {
 			out = out.Append(ppMove{k: k, kids: genPaint(r, depth-1)})

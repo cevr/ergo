@@ -51,18 +51,18 @@ func share(word string) option.Option[shards.Share] {
 func Parse(line string) Command {
 	let words = strings.Fields(line)
 	if words.Len() == 0 {
-		return Unknown{Line: line}
+		return Unknown{line}
 	}
 	match words[0] {
 	case "add":
 		if words.Len() != 3 {
-			return Unknown{Line: line}
+			return Unknown{line}
 		}
 		match numeral(words[2]) {
 		case option.Some[int] as n:
-			Send{S: shards.Add{Name: words[1], Size: n.Value}}
+			Send{shards.Add{Name: words[1], Size: n.Value}}
 		case option.None:
-			Unknown{Line: line}
+			Unknown{line}
 		}
 	case "place":
 		let mut shares = []shards.Share{}
@@ -71,18 +71,18 @@ func Parse(line string) Command {
 			case option.Some[shards.Share] as t:
 				shares = shares.Append(t.Value)
 			case option.None:
-				return Unknown{Line: line}
+				return Unknown{line}
 			}
 		}
-		Send{S: shards.Place{Shares: shares}}
+		Send{shards.Place{shares}}
 	case "cancel":
-		Send{S: shards.Cancel}
+		Send{shards.Cancel}
 	case "touch":
-		Send{S: shards.Touch}
+		Send{shards.Touch}
 	case "wait":
 		Wait
 	case _:
-		Unknown{Line: line}
+		Unknown{line}
 	}
 }
 

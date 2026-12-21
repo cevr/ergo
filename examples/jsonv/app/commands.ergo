@@ -32,7 +32,7 @@ let commands = []flag.Command[Cmd, BadIndent]{
 		Commands: []flag.Command[Cmd, BadIndent]{},
 		Usage:    "print the document on one line, with no white space",
 		Set:      flag.Set{Name: "jsonv min", Usage: "", Flags: []flag.Flag{}, Args: []flag.ArgSpec{docArg}},
-		Build:    func(v flag.Values) Cmd { Minify{Doc: docOf(v)} },
+		Build:    func(v flag.Values) Cmd { Minify{docOf(v)} },
 	},
 	flag.Command[Cmd, BadIndent]{
 		Name:     "check",
@@ -46,7 +46,7 @@ let commands = []flag.Command[Cmd, BadIndent]{
 		Commands: []flag.Command[Cmd, BadIndent]{},
 		Usage:    "print the narrowest schema that the document keeps",
 		Set:      flag.Set{Name: "jsonv infer", Usage: "", Flags: []flag.Flag{}, Args: []flag.ArgSpec{docArg}},
-		Build:    func(v flag.Values) Cmd { Infer{Doc: docOf(v)} },
+		Build:    func(v flag.Values) Cmd { Infer{docOf(v)} },
 	},
 }
 
@@ -61,7 +61,7 @@ func buildFormat(v flag.Values) Cmd fails BadIndent {
 	}
 	let n = indentFlag.Get(v)
 	if n < 0 || n > 8 {
-		return BadIndent{N: n}
+		return BadIndent{n}
 	}
 	Format{Doc: docOf(v), Indent: strings.Repeat(" ", n)}
 }

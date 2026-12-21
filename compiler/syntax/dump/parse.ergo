@@ -31,7 +31,7 @@ func b01(b bool) string { if b { "1" } else { "0" } }
 
 func opt(d mut dumper, depth int, o dense.Opt[syntax.Node]) {
 	match dense.Unpack(o) {
-	case option.Some{Value: s}:
+	case option.Some{s}:
 		node(d, depth, s)
 	case option.None:
 		line(d, depth, "nil")
@@ -40,7 +40,7 @@ func opt(d mut dumper, depth int, o dense.Opt[syntax.Node]) {
 
 func optPos(d mut dumper, o dense.Opt[syntax.Node]) int {
 	match dense.Unpack(o) {
-	case option.Some{Value: s}:
+	case option.Some{s}:
 		syntax.NodePos(d.p, s)
 	case option.None:
 		-1

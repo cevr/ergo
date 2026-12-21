@@ -83,7 +83,7 @@ func answer(method string, status int, page html.Node) http.Response {
 // Request is a request of method for path with no query, header or body,
 // as a test or a prerender asks a site; its raw path is path as given.
 func Request(method string, path string) http.Request {
-	http.Request{Method: method, Path: path, RawPath: path, Query: []http.Field{}, Header: []http.Field{}, Body: http.Buffered{Text: ""}}
+	http.Request{Method: method, Path: path, RawPath: path, Query: []http.Field{}, Header: []http.Field{}, Body: http.Buffered{""}}
 }
 
 // The laws' site: a home page and numbered items, where a negative item
@@ -106,7 +106,7 @@ func Href(_ lawMap, r lawRoute) ui.URL {
 func Parse(_ lawMap, u ui.URL) option.Option[lawRoute] {
 	let s = ui.Segments(u)
 	if s.Len() == 0 {
-		return option.Some[lawRoute]{Value: lawHome}
+		return option.Some[lawRoute]{lawHome}
 	}
 	if s.Len() == 2 && s[0] == "item" {
 		let n = strconv.Atoi(s[1]) catch {
@@ -114,7 +114,7 @@ func Parse(_ lawMap, u ui.URL) option.Option[lawRoute] {
 			return option.None
 		}
 		if strconv.Itoa(n) == s[1] {
-			return option.Some[lawRoute]{Value: lawItem{N: n}}
+			return option.Some[lawRoute]{lawItem{n}}
 		}
 	}
 	option.None
@@ -126,7 +126,7 @@ func lawLoad(r lawRoute) string fails lawGone {
 		"home"
 	case lawItem as i:
 		if i.N < 0 {
-			return lawGone{N: i.N}
+			return lawGone{i.N}
 		}
 		"item " + strconv.Itoa(i.N)
 	}

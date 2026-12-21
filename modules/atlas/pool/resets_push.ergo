@@ -85,23 +85,23 @@ func ExhaustionThresholdPpm(kind memory.LimitWindowKind) int64 {
 // ClaimReset attempts to win the sole exhaustion reset claim for one account, window kind, and period.
 func ClaimReset(ledger ResetClaimLedger, cand ResetCandidate, claimedBy string, nowMs int64) (ResetClaimLedger, ResetDecision) {
 	if cand.ReadAtMs <= int64(0) {
-		return (ledger, ResetSkippedNotFresh{AgeMs: nowMs})
+		return (ledger, ResetSkippedNotFresh{nowMs})
 	}
 	let age = nowMs - cand.ReadAtMs
 	if age < int64(0) || age > FreshWindowMs() {
-		return (ledger, ResetSkippedNotFresh{AgeMs: cmp.Max(int64(0), age)})
+		return (ledger, ResetSkippedNotFresh{cmp.Max(int64(0), age)})
 	}
 	if cand.ResetAtMs <= nowMs || cand.ResetAtMs-nowMs > ExpiringHorizonMs() {
 		return (ledger, ResetSkippedNoUpcomingReset)
 	}
 	let threshold = ExhaustionThresholdPpm(cand.Kind)
 	if cand.UsedPpm < threshold {
-		return (ledger, ResetSkippedNotExhausted{UsedPpm: cand.UsedPpm})
+		return (ledger, ResetSkippedNotExhausted{cand.UsedPpm})
 	}
 	let claimKey = ClaimKeyForReset(cand.AccountID, cand.Kind, cand.ResetAtMs)
 	match ledger.Claims.Get(claimKey) {
 	case option.Some:
-		(ledger, ResetSkippedDuplicate{ClaimKey: claimKey})
+		(ledger, ResetSkippedDuplicate{claimKey})
 	case option.None:
 		let claim = memory.ResetClaim{
 			ClaimKey:    claimKey,
@@ -115,7 +115,7 @@ func ClaimReset(ledger ResetClaimLedger, cand ResetCandidate, claimedBy string, 
 			Claims: ledger.Claims.Put(claimKey, claim),
 			Order:  ledger.Order.Append(claimKey),
 		}
-		(nextLedger, ResetClaimed{Claim: claim})
+		(nextLedger, ResetClaimed{claim})
 	}
 }
 
@@ -126,7 +126,7 @@ func checkExhaustedCandidate(accountID session.AccountID, kind memory.LimitWindo
 	case WinReported as rep:
 		if rep.ResetAtMs > nowMs && rep.UsedPpm >= ExhaustionThresholdPpm(kind) {
 			return option.Some[ResetCandidate]{
-				Value: ResetCandidate{
+				ResetCandidate{
 					AccountID: accountID,
 					Kind:      kind,
 					UsedPpm:   rep.UsedPpm,
@@ -158,7 +158,7 @@ func FindExhaustedCandidate(entry AccountEntry, requiredScopes []string, nowMs i
 			case option.None:
 				for _, scope in requiredScopes {
 					let mw = FindModelWindow(lim.ModelWindows, scope)
-					let mc = checkExhaustedCandidate(entry.Config.ID, memory.LimitWindowModel{Model: NormalizeScope(scope)}, mw, lim.ReadAtMs, nowMs)
+					let mc = checkExhaustedCandidate(entry.Config.ID, memory.LimitWindowModel{NormalizeScope(scope)}, mw, lim.ReadAtMs, nowMs)
 					match mc {
 					case option.Some:
 						return mc
@@ -208,7 +208,7 @@ func CreateOwnerPush(pushID string, scope memory.PushScope, extraPpm int64, star
 		return PushInvalidWindow{StartsAtMs: startsAtMs, EndsAtMs: endsAtMs}
 	}
 	if extraPpm < int64(0) {
-		return PushNegativeExtra{ExtraPpm: extraPpm}
+		return PushNegativeExtra{extraPpm}
 	}
 	OwnerPushSpec{
 		PushID:     pushID,
@@ -256,10 +256,10 @@ func ActivePushForRequest(pushes []OwnerPushSpec, accountID session.AccountID, m
 		if IsPushActiveAt(p, nowMs) && PushMatchesScope(p.Scope, accountID, model) {
 			best = match best {
 			case option.None:
-				option.Some[OwnerPushSpec]{Value: p}
+				option.Some[OwnerPushSpec]{p}
 			case option.Some as curWrap:
 				if p.ExtraPpm > curWrap.Value.ExtraPpm {
-					option.Some[OwnerPushSpec]{Value: p}
+					option.Some[OwnerPushSpec]{p}
 				} else {
 					best
 				}
@@ -376,12 +376,12 @@ test ExhaustionResetAndTimeBoxedPushLifecycle {
 	let start = int64(36000000)
 	let end = start + int64(1800000)
 	let extra15 = PctToPpm(15)
-	let mut pushed = try CreateOwnerPush("push-1", memory.PushModel{Model: adapter.ModelID("spark")}, extra15, start, end)
+	let mut pushed = try CreateOwnerPush("push-1", memory.PushModel{adapter.ModelID("spark")}, extra15, start, end)
 	assert !IsPushActiveAt(pushed, start-int64(1))
 	assert IsPushActiveAt(pushed, start)
 	assert !IsPushActiveAt(pushed, end)
 	let active = ActivePushForRequest([]OwnerPushSpec{pushed}, session.AccountID("acc-1"), "gpt-5.3-codex-spark", start+int64(500))
-	assert active == option.Some[OwnerPushSpec]{Value: pushed}
+	assert active == option.Some[OwnerPushSpec]{pushed}
 	assert ActivePushForRequest([]OwnerPushSpec{pushed}, session.AccountID("acc-1"), "claude-opus-4-6", start+int64(500)) == option.None
 	let roundTrip = FromMemoryOwnerPush(ToMemoryOwnerPush(pushed, start))
 	assert roundTrip.ExtraPpm == extra15
@@ -412,7 +412,7 @@ test ExhaustionResetAndTimeBoxedPushLifecycle {
 			SupportedScopes: []string{"spark"},
 		},
 		Limits: option.Some[LimitsModel]{
-			Value: LimitsModel{
+			LimitsModel{
 				Primary5h:    WinReported{UsedPpm: PctToPpm(92), ResetAtMs: now + int64(1800000)},
 				Weekly7d:     WinReported{UsedPpm: PctToPpm(50), ResetAtMs: now + int64(86400000)},
 				ModelWindows: []ModelQuota{ModelQuota{Scope: "spark", Status: WinReported{UsedPpm: PctToPpm(30), ResetAtMs: now + int64(86400000)}}},

@@ -152,7 +152,7 @@ type printParsedAllocs {
 type printAllocHost { allocs testing.Allocs } implements printParsedAllocs
 
 func newPrintAllocHost() printAllocHost needs os.TestAmbient {
-	printAllocHost{allocs: testing.NewAllocCounter()}
+	printAllocHost{testing.NewAllocCounter()}
 }
 
 func countPrint(h printAllocHost, runs int, f func()) int { h.allocs.PerRun(runs, f) }

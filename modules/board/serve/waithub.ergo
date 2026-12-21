@@ -45,7 +45,7 @@ type WaitHub {
 // NewWaitHub creates an idle WaitHub ready to be started under supervision.
 func NewWaitHub() WaitHub {
 	WaitHub{
-		state: sync.NewRef(hubState{
+		sync.NewRef(hubState{
 			active:     false,
 			generation: 0,
 			nextID:     1,
@@ -110,7 +110,7 @@ func RunWaitHub(h WaitHub, ready sync.Latch) defects {
 	let _ = sync.Open(ready)
 	let _ = sync.Open(up)
 	sync.Await(stop)
-	die WaitHubBroken{Reason: "wait hub crashed"}
+	die WaitHubBroken{"wait hub crashed"}
 }
 
 // CrashWaitHub causes the active RunWaitHub incarnation to defect so
@@ -152,7 +152,7 @@ func registerWaiter(h WaitHub, b string, scanHead board.Cursor) option.Option[(i
 		let curHead = hubHeadOf(st, b)
 		let slot = waiterSlot{id: id, board: b, from: scanHead, wake: wake}
 		let behind = curHead > scanHead
-		(option.Some[(int, queue.Queue[int], bool, board.Cursor)]{Value: (id, wake, behind, curHead)}, hubState{
+		(option.Some[(int, queue.Queue[int], bool, board.Cursor)]{(id, wake, behind, curHead)}, hubState{
 			..st,
 			nextID:  id + 1,
 			waiters: st.waiters.Append(slot),
@@ -214,7 +214,7 @@ func WaitFor(
 	case option.Some as r:
 		r.Value
 	case option.None:
-		return WaitStopped{Cursor: scanHead}
+		return WaitStopped{scanHead}
 	}
 	let _ = hubHead
 	scope.OnExit() {
@@ -244,7 +244,7 @@ func WaitFor(
 			recordWaitLine(rec, FormatEventLogNotify(after, 2))
 		}
 		recordWaitLine(rec, FormatEventLogTimeout(from))
-		return WaitTimeout{Cursor: from}
+		return WaitTimeout{from}
 	}
 
 	let timedOut = sync.NewRef(false)
@@ -321,11 +321,11 @@ func waitLoop(
 		}
 		if timedOut.Get() {
 			recordWaitLine(rec, FormatEventLogTimeout(from))
-			return WaitTimeout{Cursor: from}
+			return WaitTimeout{from}
 		}
 		let _ = wake.Pop() catch {
 		case queue.Closed:
-			return WaitStopped{Cursor: from}
+			return WaitStopped{from}
 		}
 	}
 }

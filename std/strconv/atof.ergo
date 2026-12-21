@@ -14,20 +14,20 @@ func ParseFloat(s string) float64 fails Malformed | OutOfRange {
 	let sp = special(s)
 	if sp.N > 0 {
 		if sp.N != s.Len() {
-			return Malformed{Text: s}
+			return Malformed{s}
 		}
 		return sp.F
 	}
 	let r = readFloat(s)
 	if r.Flags&textBad != byte(0) {
-		return Malformed{Text: s}
+		return Malformed{s}
 	}
 	let neg = r.Flags&textNeg != byte(0)
 	let trunc = r.Flags&textTrunc != byte(0)
 	if r.Flags&textHex != byte(0) {
 		let h = atofHex(r.Mant, r.Exp, neg, trunc)
 		if h.Over {
-			return OutOfRange{Text: s}
+			return OutOfRange{s}
 		}
 		return math.Float64frombits(h.Bits)
 	}
@@ -36,7 +36,7 @@ func ParseFloat(s string) float64 fails Malformed | OutOfRange {
 		return math.Float64frombits(sign)
 	}
 	if r.Exp > 310 {
-		return OutOfRange{Text: s}
+		return OutOfRange{s}
 	}
 	if r.Exp < -345 {
 		return math.Float64frombits(sign)
@@ -50,23 +50,23 @@ func ParseFloat(s string) float64 fails Malformed | OutOfRange {
 	let f = parseFloat64(r.Mant, r.Exp, sign)
 	if !trunc {
 		if f.Over {
-			return OutOfRange{Text: s}
+			return OutOfRange{s}
 		}
 		return f.F
 	}
 	if math.Float64bits(parseFloat64(r.Mant+uint64(1), r.Exp, sign).F) == math.Float64bits(f.F) {
 		if f.Over {
-			return OutOfRange{Text: s}
+			return OutOfRange{s}
 		}
 		return f.F
 	}
 	let mut d = decimal{d: [800]byte{}, nd: 0, dp: 0, neg: false, trunc: false}
 	if !setDecimal(&d, s) {
-		return Malformed{Text: s}
+		return Malformed{s}
 	}
 	let b = floatBitsOf(&d)
 	if b.Over {
-		return OutOfRange{Text: s}
+		return OutOfRange{s}
 	}
 	math.Float64frombits(b.Bits)
 }
@@ -632,14 +632,14 @@ func atofRefParseHex(s string, mantBits int, bias int) uint64 fails Malformed | 
 		}
 	}
 	if !sawdigits {
-		return Malformed{Text: s}
+		return Malformed{s}
 	}
 	if i >= s.Len() || (s[i]|byte(0x20)) != 'p' {
-		return Malformed{Text: s}
+		return Malformed{s}
 	}
 	i = i + 1
 	if i >= s.Len() {
-		return Malformed{Text: s}
+		return Malformed{s}
 	}
 	let mut esign = 1
 	if s[i] == '+' {
@@ -649,7 +649,7 @@ func atofRefParseHex(s string, mantBits int, bias int) uint64 fails Malformed | 
 		esign = -1
 	}
 	if i >= s.Len() || s[i] < '0' || s[i] > '9' {
-		return Malformed{Text: s}
+		return Malformed{s}
 	}
 	let mut e = 0
 	for i < s.Len() && ((s[i] >= '0' && s[i] <= '9') || s[i] == '_') {
@@ -659,7 +659,7 @@ func atofRefParseHex(s string, mantBits int, bias int) uint64 fails Malformed | 
 		i = i + 1
 	}
 	if i != s.Len() {
-		return Malformed{Text: s}
+		return Malformed{s}
 	}
 	if mant == uint64(0) {
 		return if neg { uint64(1) << uint64(if mantBits == 52 { 63 } else { 31 }) } else { uint64(0) }
@@ -668,7 +668,7 @@ func atofRefParseHex(s string, mantBits int, bias int) uint64 fails Malformed | 
 	let e2 = 4*(rem-fracDigits) + esign*e
 	let r = atofRefRoundBinary(mant, e2, dropped, neg, mantBits, bias)
 	if r.Over {
-		return OutOfRange{Text: s}
+		return OutOfRange{s}
 	}
 	r.Bits
 }
@@ -679,7 +679,7 @@ func atofRefParseWidth(s string, mantBits int, bias int) uint64 fails Malformed 
 	let sp = special(s)
 	if sp.N > 0 {
 		if sp.N != s.Len() {
-			return Malformed{Text: s}
+			return Malformed{s}
 		}
 		if mantBits == 52 {
 			return math.Float64bits(sp.F)
@@ -693,10 +693,10 @@ func atofRefParseWidth(s string, mantBits int, bias int) uint64 fails Malformed 
 		return uint64(0x7F800000)
 	}
 	if s.Len() == 0 {
-		return Malformed{Text: s}
+		return Malformed{s}
 	}
 	if !floatUnderscoresOK(s) {
-		return Malformed{Text: s}
+		return Malformed{s}
 	}
 	let mut j = 0
 	if s[j] == '+' || s[j] == '-' {
@@ -707,11 +707,11 @@ func atofRefParseWidth(s string, mantBits int, bias int) uint64 fails Malformed 
 	}
 	let mut d = decimal{d: [800]byte{}, nd: 0, dp: 0, neg: false, trunc: false}
 	if !setDecimal(&d, s) {
-		return Malformed{Text: s}
+		return Malformed{s}
 	}
 	let r = atofRefRoundDecimal(&d, mantBits, bias)
 	if r.Over {
-		return OutOfRange{Text: s}
+		return OutOfRange{s}
 	}
 	r.Bits
 }

@@ -54,13 +54,13 @@ func AcquireLease(db sqlite.DB, actorID string) Lease fails sql.Unique | sql.Ser
 	let conn sqlite.DB = db
 	with context { sql.DB: conn } {
 		try sqlite.WriteTransaction(func() Lease fails sql.Unique | sql.Serialization | sql.Deadlock | sql.Timeout | sql.Closed | sql.Other needs sql.Tx | sql.DB {
-			let rows = try sql.Tx.Query("SELECT epoch FROM actor_lease WHERE actor_id = ?", []sql.Value{sql.Text{S: actorID}})
+			let rows = try sql.Tx.Query("SELECT epoch FROM actor_lease WHERE actor_id = ?", []sql.Value{sql.Text{actorID}})
 			if rows.Len() == 0 {
-				let _ = try sql.Tx.Exec("INSERT INTO actor_lease (actor_id, epoch) VALUES (?, ?)", []sql.Value{sql.Text{S: actorID}, sql.Int{N: 1}})
+				let _ = try sql.Tx.Exec("INSERT INTO actor_lease (actor_id, epoch) VALUES (?, ?)", []sql.Value{sql.Text{actorID}, sql.Int{1}})
 				return Lease{ActorID: actorID, Epoch: 1}
 			}
 			let next = extractInt64(rows[0].Values[0]) + 1
-			let _ = try sql.Tx.Exec("UPDATE actor_lease SET epoch = ? WHERE actor_id = ?", []sql.Value{sql.Int{N: next}, sql.Text{S: actorID}})
+			let _ = try sql.Tx.Exec("UPDATE actor_lease SET epoch = ? WHERE actor_id = ?", []sql.Value{sql.Int{next}, sql.Text{actorID}})
 			Lease{ActorID: actorID, Epoch: next}
 		})
 	}
@@ -68,11 +68,11 @@ func AcquireLease(db sqlite.DB, actorID string) Lease fails sql.Unique | sql.Ser
 
 // CurrentLeaseEpoch returns the active lease epoch recorded for actorID, or None if no lease exists.
 func CurrentLeaseEpoch(db sqlite.DB, actorID string) option.Option[int64] fails sql.Unique | sql.Serialization | sql.Deadlock | sql.Timeout | sql.Closed | sql.Other needs go.Foreign {
-	let rows = try db.Query("SELECT epoch FROM actor_lease WHERE actor_id = ?", []sql.Value{sql.Text{S: actorID}})
+	let rows = try db.Query("SELECT epoch FROM actor_lease WHERE actor_id = ?", []sql.Value{sql.Text{actorID}})
 	if rows.Len() == 0 {
 		return option.None
 	}
-	option.Some[int64]{Value: extractInt64(rows[0].Values[0])}
+	option.Some[int64]{extractInt64(rows[0].Values[0])}
 }
 
 // SaveTransition atomically verifies lease, persists stateData and timer anchor in actor_state, and enqueues wakes in actor_outbox inside one BEGIN IMMEDIATE transaction.
@@ -86,7 +86,7 @@ func SaveTransitionWith[F, R](db sqlite.DB, lease Lease, stateData []byte, ancho
 	let activeFlag = if anchor.Active { int64(1) } else { int64(0) }
 	with context { sql.DB: conn } {
 		let _ = try sqlite.WriteTransaction(func() bool fails F | actor.StaleLease | sql.Unique | sql.Serialization | sql.Deadlock | sql.Timeout | sql.Closed | sql.Other needs R | sql.Tx | sql.DB {
-			let rows = try sql.Tx.Query("SELECT epoch FROM actor_lease WHERE actor_id = ?", []sql.Value{sql.Text{S: lease.ActorID}})
+			let rows = try sql.Tx.Query("SELECT epoch FROM actor_lease WHERE actor_id = ?", []sql.Value{sql.Text{lease.ActorID}})
 			if rows.Len() == 0 {
 				return actor.StaleLease{Expected: lease.Epoch, Observed: 0}
 			}
@@ -96,12 +96,12 @@ func SaveTransitionWith[F, R](db sqlite.DB, lease Lease, stateData []byte, ancho
 			}
 			let _ = try sql.Tx.Exec(
 				"INSERT INTO actor_state (actor_id, version, epoch, state_data, timer_active, timer_wall_ns) VALUES (?, 1, ?, ?, ?, ?) ON CONFLICT(actor_id) DO UPDATE SET version = actor_state.version + 1, epoch = excluded.epoch, state_data = excluded.state_data, timer_active = excluded.timer_active, timer_wall_ns = excluded.timer_wall_ns",
-				[]sql.Value{sql.Text{S: lease.ActorID}, sql.Int{N: lease.Epoch}, sql.Bytes{B: stateData}, sql.Int{N: activeFlag}, sql.Int{N: anchor.TargetWallNS}},
+				[]sql.Value{sql.Text{lease.ActorID}, sql.Int{lease.Epoch}, sql.Bytes{stateData}, sql.Int{activeFlag}, sql.Int{anchor.TargetWallNS}},
 			)
 			for payload in wakes {
 				let _ = try sql.Tx.Exec(
 					"INSERT INTO actor_outbox (actor_id, epoch, payload, acked) VALUES (?, ?, ?, 0)",
-					[]sql.Value{sql.Text{S: lease.ActorID}, sql.Int{N: lease.Epoch}, sql.Bytes{B: payload}},
+					[]sql.Value{sql.Text{lease.ActorID}, sql.Int{lease.Epoch}, sql.Bytes{payload}},
 				)
 			}
 			try beforeCommit()
@@ -112,7 +112,7 @@ func SaveTransitionWith[F, R](db sqlite.DB, lease Lease, stateData []byte, ancho
 
 // RecoverState reads the latest persisted snapshot and timer anchor for actorID, if present.
 func RecoverState(db sqlite.DB, actorID string) option.Option[StoredSnapshot] fails sql.Unique | sql.Serialization | sql.Deadlock | sql.Timeout | sql.Closed | sql.Other needs go.Foreign {
-	let rows = try db.Query("SELECT version, epoch, state_data, timer_active, timer_wall_ns FROM actor_state WHERE actor_id = ?", []sql.Value{sql.Text{S: actorID}})
+	let rows = try db.Query("SELECT version, epoch, state_data, timer_active, timer_wall_ns FROM actor_state WHERE actor_id = ?", []sql.Value{sql.Text{actorID}})
 	if rows.Len() == 0 {
 		return option.None
 	}
@@ -120,7 +120,7 @@ func RecoverState(db sqlite.DB, actorID string) option.Option[StoredSnapshot] fa
 	let active = extractInt64(row.Values[3]) != 0
 	let wallNS = extractInt64(row.Values[4])
 	let anchor = if active { actor.AnchorFromWallNS(wallNS) } else { actor.NoAnchor() }
-	option.Some[StoredSnapshot]{Value: StoredSnapshot{
+	option.Some[StoredSnapshot]{StoredSnapshot{
 		Version: extractInt64(row.Values[0]),
 		Epoch:   extractInt64(row.Values[1]),
 		Data:    extractBytes(row.Values[2]),
@@ -130,7 +130,7 @@ func RecoverState(db sqlite.DB, actorID string) option.Option[StoredSnapshot] fa
 
 // PendingOutbox returns all unacknowledged outbox rows for actorID in causal commit order.
 func PendingOutbox(db sqlite.DB, actorID string) []OutboxRow fails sql.Unique | sql.Serialization | sql.Deadlock | sql.Timeout | sql.Closed | sql.Other needs go.Foreign {
-	let rows = try db.Query("SELECT seq, actor_id, epoch, payload FROM actor_outbox WHERE actor_id = ? AND acked = 0 ORDER BY seq ASC", []sql.Value{sql.Text{S: actorID}})
+	let rows = try db.Query("SELECT seq, actor_id, epoch, payload FROM actor_outbox WHERE actor_id = ? AND acked = 0 ORDER BY seq ASC", []sql.Value{sql.Text{actorID}})
 	let mut out = []OutboxRow{}
 	for row in rows {
 		out = out.Append(OutboxRow{
@@ -148,7 +148,7 @@ func AckOutbox(db sqlite.DB, seq int64) fails sql.Unique | sql.Serialization | s
 	let conn sqlite.DB = db
 	with context { sql.DB: conn } {
 		let _ = try sqlite.WriteTransaction(func() bool fails sql.Unique | sql.Serialization | sql.Deadlock | sql.Timeout | sql.Closed | sql.Other needs sql.Tx | sql.DB {
-			let _ = try sql.Tx.Exec("UPDATE actor_outbox SET acked = 1 WHERE seq = ?", []sql.Value{sql.Int{N: seq}})
+			let _ = try sql.Tx.Exec("UPDATE actor_outbox SET acked = 1 WHERE seq = ?", []sql.Value{sql.Int{seq}})
 			true
 		})
 	}
@@ -179,7 +179,7 @@ func prepareSQLiteHooks[S, E, O, F, CF, R, W](db sqlite.DB, actorID string, m ac
 			case option.Some[duration] as rem:
 				match raw {
 				case option.Some[machines.Timeout[E]] as to:
-					option.Some[machines.Timeout[E]]{Value: machines.Timeout[E]{In: rem.Value, Signal: to.Value.Signal}}
+					option.Some[machines.Timeout[E]]{machines.Timeout[E]{In: rem.Value, Signal: to.Value.Signal}}
 				case option.None:
 					option.None
 				}
@@ -190,7 +190,7 @@ func prepareSQLiteHooks[S, E, O, F, CF, R, W](db sqlite.DB, actorID string, m ac
 	}
 	let recFn = func() option.Option[S] fails CF | actor.StaleLease | sql.Unique | sql.Serialization | sql.Deadlock | sql.Timeout | sql.Closed | sql.Other needs go.Foreign | time.Clock {
 		let lease = try AcquireLease(db, actorID)
-		leaseRef.Set(option.Some[Lease]{Value: lease})
+		leaseRef.Set(option.Some[Lease]{lease})
 		match try RecoverState(db, actorID) {
 		case option.Some[StoredSnapshot] as snap:
 			let st = try codec.DecodeState(snap.Value.Data)
@@ -200,11 +200,11 @@ func prepareSQLiteHooks[S, E, O, F, CF, R, W](db sqlite.DB, actorID string, m ac
 			}
 			let activeAnchor = anchorRef.Get()
 			if activeAnchor.Active {
-				pendingDelayRef.Set(option.Some[duration]{Value: actor.RemainingDelay(activeAnchor)})
+				pendingDelayRef.Set(option.Some[duration]{actor.RemainingDelay(activeAnchor)})
 			} else {
 				pendingDelayRef.Set(option.None)
 			}
-			option.Some[S]{Value: st}
+			option.Some[S]{st}
 		case option.None:
 			pendingDelayRef.Set(option.None)
 			match baseAfter(m.Initial) {

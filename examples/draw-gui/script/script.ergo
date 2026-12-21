@@ -42,9 +42,9 @@ func Parse(line string) Command fails BadLine {
 		case "save":
 			Save
 		case "delete":
-			Send{Signal: canvas.Delete}
+			Send{canvas.Delete}
 		case _:
-			Send{Signal: canvas.Escape}
+			Send{canvas.Escape}
 		}
 	case "hit", "down", "move", "up", "pan":
 		if args != 2 {
@@ -53,29 +53,29 @@ func Parse(line string) Command fails BadLine {
 		let p = canvas.Point{X: try whole(line, words[1]), Y: try whole(line, words[2])}
 		match words[0] {
 		case "hit":
-			Hit{At: p}
+			Hit{p}
 		case "down":
-			Send{Signal: canvas.Down{At: p}}
+			Send{canvas.Down{p}}
 		case "move":
-			Send{Signal: canvas.Drag{At: p}}
+			Send{canvas.Drag{p}}
 		case "up":
-			Send{Signal: canvas.Up{At: p}}
+			Send{canvas.Up{p}}
 		case _:
-			Send{Signal: canvas.Pan{By: p}}
+			Send{canvas.Pan{p}}
 		}
 	case "layer", "zoom":
 		if args != 1 {
 			return BadLine{Text: line, Want: "a number"}
 		}
 		let n = try whole(line, words[1])
-		if words[0] == "layer" { Send{Signal: canvas.OnLayer{N: n}} } else { Send{Signal: canvas.Zoom{Percent: n}} }
+		if words[0] == "layer" { Send{canvas.OnLayer{n}} } else { Send{canvas.Zoom{n}} }
 	case "tool":
 		if args != 1 {
 			return BadLine{Text: line, Want: "a tool: pen rect ellipse line select"}
 		}
 		match canvas.ToolNamed(words[1]) {
 		case option.Some[canvas.Kind] as k:
-			Send{Signal: canvas.Pick{Tool: k.Value}}
+			Send{canvas.Pick{k.Value}}
 		case option.None:
 			BadLine{Text: line, Want: "a tool: pen rect ellipse line select"}
 		}

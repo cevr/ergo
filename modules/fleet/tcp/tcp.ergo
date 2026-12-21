@@ -66,17 +66,17 @@ func dialing(host net.Host, link TCP) {
 		match link.peers.Get().Get(d.addr) {
 		case option.Some{p}:
 			if !p.taken.Get() {
-				answerDial(d, Connected{Peer: p})
+				answerDial(d, Connected{p})
 				continue
 			}
 		case option.None:
 		}
 		let c = host.Dial(d.addr) catch {
 		case net.DialFailed as f:
-			answerDial(d, Refused{Reason: "refused: " + f.Reason})
+			answerDial(d, Refused{"refused: " + f.Reason})
 			continue
 		case net.Denied:
-			answerDial(d, Refused{Reason: "denied: " + d.addr})
+			answerDial(d, Refused{"denied: " + d.addr})
 			continue
 		}
 		ids = ids + 1
@@ -89,7 +89,7 @@ func dialing(host net.Host, link TCP) {
 		case tasks.Closed:
 			return
 		}
-		answerDial(d, Connected{Peer: p})
+		answerDial(d, Connected{p})
 	}
 }
 
@@ -173,7 +173,7 @@ func readReplies(c net.Conn, p peer) string {
 func breakPeer(link TCP, addr string, p peer, reason string) {
 	p.taken.Set(true)
 	for s in p.slots {
-		s.Offer(remote.Lost{Reason: reason}) catch {
+		s.Offer(remote.Lost{reason}) catch {
 		case queue.Closed, queue.Full:
 		}
 	}
@@ -238,7 +238,7 @@ func carryTo(link TCP, addr string, cell owner.Cell, text string) remote.Carried
 		}
 		let c = p.slots[id].Pop() catch {
 		case queue.Closed:
-			remote.Lost{Reason: "the connection to " + addr + " ended"}
+			remote.Lost{"the connection to " + addr + " ended"}
 		}
 		p.free.Offer(id) catch {
 		case queue.Closed, queue.Full:
@@ -259,16 +259,16 @@ func connected(link TCP, addr string) peer fails remote.NotSent {
 	let answer = queue.New[dialed](1)
 	link.dials.Push(dial{addr: addr, answer: answer}) catch {
 	case queue.Closed:
-		return remote.NotSent{Reason: "the link's run ended"}
+		return remote.NotSent{"the link's run ended"}
 	}
 	let got = answer.Pop() catch {
 	case queue.Closed:
-		return remote.NotSent{Reason: "the link's run ended"}
+		return remote.NotSent{"the link's run ended"}
 	}
 	match got {
 	case Connected as c:
 		c.Peer
 	case Refused as r:
-		remote.NotSent{Reason: r.Reason}
+		remote.NotSent{r.Reason}
 	}
 }

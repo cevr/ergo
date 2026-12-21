@@ -23,7 +23,7 @@ func ParseConstraint(text string) Constraint fails semver.Malformed {
 }
 
 // Any is the constraint every version keeps.
-func Any() Constraint { Constraint{Range: semver.Range{Sets: [][]semver.Comparator{[]semver.Comparator{}}}, Text: "*"} }
+func Any() Constraint { Constraint{Range: semver.Range{[][]semver.Comparator{[]semver.Comparator{}}}, Text: "*"} }
 
 // Allows reports whether v keeps c.
 func Allows(c Constraint, v semver.Version) bool { semver.Satisfies(c.Range, v) }

@@ -410,7 +410,7 @@ func hostrootNewDisk() hostrootDisk needs TestAmbient {
 	case fs.NotFound, fs.Denied, fs.Failed:
 		return hostrootDisk{..none, setup: "the root in"}
 	}
-	hostrootDisk{..none, root: option.Some[fs.HostRoot]{Value: r}}
+	hostrootDisk{..none, root: option.Some[fs.HostRoot]{r}}
 }
 
 // hostrootMake is the tree: in/, in/l a link to ../out, out/keep.
@@ -498,7 +498,7 @@ func Steps(d hostrootDisk, draws []uint8) []string {
 	}
 	d.reset()
 	let names = hostrootNames(d.folder)
-	let host = option.Some[fs.Host]{Value: d.host}
+	let host = option.Some[fs.Host]{d.host}
 	let mut st = hostState{..newHostState(), folder: d.folder + "/in", roots: []fs.HostRoot{r}}
 	let mut given = []int{}
 	let mut out = []string{}

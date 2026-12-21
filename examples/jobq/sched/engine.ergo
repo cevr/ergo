@@ -281,7 +281,7 @@ func finish(es []Entry, now duration, p jobs.Policy) ([]Entry, []Event) needs jo
 					}
 					match step {
 					case jobs.Finished as d:
-						out = replaced(out, i, Entry{..e, S: Over{O: d.Output}})
+						out = replaced(out, i, Entry{..e, S: Over{d.Output}})
 						log = log.Append(ended(e.Job.ID, d.Output))
 					case jobs.Retry as rt:
 						out = replaced(out, i, Entry{..e, S: Live{P: rt.Next, Worker: 0}})
@@ -375,9 +375,9 @@ func next(es []Entry, now duration, workers int, b limit.Bucket) option.Option[d
 func earlier(o option.Option[duration], t duration) option.Option[duration] {
 	match o {
 	case option.Some[duration] as s:
-		if s.Value <= t { o } else { option.Some[duration]{Value: t} }
+		if s.Value <= t { o } else { option.Some[duration]{t} }
 	case option.None:
-		option.Some[duration]{Value: t}
+		option.Some[duration]{t}
 	}
 }
 

@@ -85,7 +85,7 @@ type Journal[S, E] {
 		case Failed:
 			return false
 		}
-		after.Signals.Len() == 0 && same(after.Snapshot, option.Some[S]{Value: s})
+		after.Signals.Len() == 0 && same(after.Snapshot, option.Some[S]{s})
 	},
 }
 
@@ -149,7 +149,7 @@ func StartNew[S, E, O, F, R, W](m pure machines.Machine[S, E, O, F, R, W], j Jou
 	actor.StartDurable(m, capacity, sink, func() option.Option[S] { option.None }, func(prev S, next S, sig E) fails Failed {
 		j.Append(sig, since.Get()) catch {
 		case Stale as s:
-			return Failed{Reason: "another writer kept signals: \(s.Expected) expected after the snapshot, \(s.Actual) kept"}
+			return Failed{"another writer kept signals: \(s.Expected) expected after the snapshot, \(s.Actual) kept"}
 		case Failed as f:
 			return f
 		}
@@ -175,11 +175,11 @@ func Start[S, E, O, F, R, W](m pure machines.Machine[S, E, O, F, R, W], j Journa
 			m.Initial
 		}
 		since.Set(log.Signals.Len())
-		option.Some[S]{Value: try replay(m.Step, from, log.Signals)}
+		option.Some[S]{try replay(m.Step, from, log.Signals)}
 	}, func(prev S, next S, sig E) fails Failed | Diverged {
 		j.Append(sig, since.Get()) catch {
 		case Stale as s:
-			return Failed{Reason: "another writer kept signals: \(s.Expected) expected after the snapshot, \(s.Actual) kept"}
+			return Failed{"another writer kept signals: \(s.Expected) expected after the snapshot, \(s.Actual) kept"}
 		case Failed as f:
 			return f
 		}
@@ -200,7 +200,7 @@ func replay[S, E, O, F, R](step func(s S, e E) machines.Decision[S, O] fails F n
 	for i, e in signals {
 		let d = step(at, e) catch {
 		case _:
-			return Diverged{At: i}
+			return Diverged{i}
 		}
 		match d {
 		case machines.Enter[S] as en:
@@ -212,11 +212,11 @@ func replay[S, E, O, F, R](step func(s S, e E) machines.Decision[S, O] fails F n
 		case machines.Tell[S, O] as tl:
 			at = tl.Next
 		case machines.Ignore:
-			return Diverged{At: i}
+			return Diverged{i}
 		case machines.Reject:
-			return Diverged{At: i}
+			return Diverged{i}
 		case machines.Done[O]:
-			return Diverged{At: i}
+			return Diverged{i}
 		}
 	}
 	at

@@ -21,6 +21,6 @@ type Drafts {
 		if drafts.Len() == 0 {
 			return Last() == before
 		}
-		Last() == option.Some[string]{Value: drafts[drafts.Len()-1]}
+		Last() == option.Some[string]{drafts[drafts.Len()-1]}
 	},
 }

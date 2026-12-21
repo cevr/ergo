@@ -41,7 +41,7 @@ func ledgerEntries(d Desk) []memory.RefusalEntry fails Untold {
 	case option.Some[memory.Store] as st:
 		let view = st.Value.GetPoolView(int64(0)) catch {
 		case memory.StoreFailed as e:
-			return Untold{Reason: e.Reason}
+			return Untold{e.Reason}
 		}
 		view.Refusals
 	case option.None:
@@ -75,7 +75,7 @@ func ReadMailbox(d Desk) Mailbox fails Untold {
 func putEntry(d Desk, e memory.RefusalEntry, id string) bool {
 	match d.ledger {
 	case option.Some[memory.Store] as st:
-		let _ = st.Value.Execute(memory.Envelope{ID: memory.CommandID(id), Actor: "refusal", AtMs: int64(0), LeaseFence: option.None, Command: memory.CmdRecordRefusal{Entry: e}}) catch {
+		let _ = st.Value.Execute(memory.Envelope{ID: memory.CommandID(id), Actor: "refusal", AtMs: int64(0), LeaseFence: option.None, Command: memory.CmdRecordRefusal{e}}) catch {
 		case memory.StoreFailed | memory.NotFound | memory.AlreadyExists | memory.InvalidTransition | memory.CommandReused | memory.InvalidInput | memory.LeaseFenced | memory.ThreadDomainErr | memory.SubagentDomainErr | memory.HandleDomainErr | memory.LimitDomainErr | memory.RequestDomainErr | memory.CutoverDomainErr:
 			return false
 		}
@@ -106,9 +106,9 @@ func putEntry(d Desk, e memory.RefusalEntry, id string) bool {
 func deskEvent(d Desk) (Mailbox, int) fails Untold {
 	let box = try ReadMailbox(d)
 	let n = box.Events + 1
-	let clock memory.RefusalEntry = memory.DeskClockRecord{Events: n}
+	let clock memory.RefusalEntry = memory.DeskClockRecord{n}
 	if !putEntry(d, clock, "desk-event-\(n)") {
-		return Untold{Reason: "the desk's ledger did not store its event \(n)"}
+		return Untold{"the desk's ledger did not store its event \(n)"}
 	}
 	(box, n)
 }
@@ -118,7 +118,7 @@ func tellLocked(d Desk, unit string, orchestrator string, kind RefusalKind, text
 	let id = "notice-\(n)"
 	let notice memory.RefusalEntry = memory.NoticeRecord{ID: id, Unit: unit, Orchestrator: orchestrator, Kind: KindName(kind), Text: text, Raised: n, Acked: false, ToOrchestrator: false, ToOwner: false}
 	if !putEntry(d, notice, "desk-\(n)-\(id)") {
-		return Untold{Reason: "the desk's ledger did not store the notice"}
+		return Untold{"the desk's ledger did not store the notice"}
 	}
 	id
 }
@@ -155,7 +155,7 @@ func TakeNotices(d Desk, to string) []memory.NoticeRecord fails Untold {
 				let taken = takenBy(x, to)
 				let e memory.RefusalEntry = taken
 				if !putEntry(d, e, "desk-\(n)-take-\(x.ID)-\(to)") {
-					return Untold{Reason: "the desk's ledger did not store the taking of \(x.ID)"}
+					return Untold{"the desk's ledger did not store the taking of \(x.ID)"}
 				}
 				out = out.Append(taken)
 			}
@@ -178,7 +178,7 @@ func AckNotice(d Desk, id string, by string) fails NotTold | Untold {
 				}
 				let acked memory.RefusalEntry = memory.NoticeRecord{..x, Acked: true}
 				if !putEntry(d, acked, "desk-\(n)-ack-\(id)") {
-					return Untold{Reason: "the desk's ledger did not store the acknowledgement"}
+					return Untold{"the desk's ledger did not store the acknowledgement"}
 				}
 				return
 			}
@@ -194,7 +194,7 @@ func SteerUnit(d Desk, unit string, from string, text string) string fails Untol
 		let id = "steer-\(n)"
 		let s memory.RefusalEntry = memory.SteerRecord{ID: id, Unit: unit, From: from, Text: text, Sent: n, Delivered: false, DeliveredAt: 0}
 		if !putEntry(d, s, "desk-\(n)-\(id)") {
-			return Untold{Reason: "the desk's ledger did not store the steer"}
+			return Untold{"the desk's ledger did not store the steer"}
 		}
 		id
 	})
@@ -210,7 +210,7 @@ func UnitNext(d Desk, unit string) []memory.SteerRecord fails Untold {
 				let given = memory.SteerRecord{..s, Delivered: true, DeliveredAt: n}
 				let e memory.RefusalEntry = given
 				if !putEntry(d, e, "desk-\(n)-deliver-\(s.ID)") {
-					return Untold{Reason: "the desk's ledger did not store the delivery of \(s.ID)"}
+					return Untold{"the desk's ledger did not store the delivery of \(s.ID)"}
 				}
 				out = out.Append(given)
 			}

@@ -133,7 +133,7 @@ func ParseLock(text string) LockGraph fails BadLock {
 		}
 		entries = entries.Append(LockEntry{Key: m.Key, Name: nameOfKey(m.Key), Version: version, Integrity: integrity, Deps: deps})
 	}
-	LockGraph{Entries: entries}
+	LockGraph{entries}
 }
 
 // genLock is a seeded canonical graph: entries in key order, deps
@@ -154,7 +154,7 @@ func genLock(seed int) LockGraph {
 		LockDep{Name: "gamma", Range: "^2.0.0", Key: "node_modules/gamma", Version: vg},
 	}})
 	entries = entries.Append(LockEntry{Key: "node_modules/gamma", Name: "gamma", Version: vg, Integrity: "sha512-gamma-\(seed)", Deps: []LockDep{}})
-	LockGraph{Entries: entries}
+	LockGraph{entries}
 }
 
 // LockIsAFixedPoint: a graph reads back as itself and writes back as

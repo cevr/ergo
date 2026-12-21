@@ -56,7 +56,7 @@ func source(file option.Option[string]) string fails os.Exit needs fs.Files | io
 
 // page is body in a whole HTML page with title.
 func page(title string, body string) string {
-	"<!doctype html>\n<html>\n<head>\n<meta charset=\"utf-8\">\n" + html.Render(html.El("title", []html.Node{html.Text{S: title}})) + "\n</head>\n<body>\n" + body + "</body>\n</html>\n"
+	"<!doctype html>\n<html>\n<head>\n<meta charset=\"utf-8\">\n" + html.Render(html.El("title", []html.Node{html.Text{title}})) + "\n</head>\n<body>\n" + body + "</body>\n</html>\n"
 }
 
 // highlighter is the Highlighter that -highlight chooses.
@@ -98,7 +98,7 @@ func main() fails os.Exit needs os.Ambient {
 func ran(args []string, input string) string fails fstest.BadFixture {
 	let out = io.NewRecorder()
 	let disk = fstest.MemoryOf(try fstest.NewFixture([]string{}, Map[string, string]{"notes.md": "# Notes\n\n- *a*\n"}))
-	with context { io.Stdout: out, io.Stdin: io.Input{Text: input}, fs.Files: disk } {
+	with context { io.Stdout: out, io.Stdin: io.Input{input}, fs.Files: disk } {
 		run(args) catch {
 		case os.Exit as e:
 			out.Println("exit \(e.Code): \(e.Message)")

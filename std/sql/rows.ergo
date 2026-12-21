@@ -24,7 +24,7 @@ func Rows[T, F](stmt string, args []Value, parse func(r Row) T fails F) []T fail
 func One[T, F](stmt string, args []Value, parse func(r Row) T fails F) T fails F | NoRows | Unique | Serialization | Deadlock | Timeout | Closed | Other needs DB {
 	let rows = try DB.Query(stmt, args)
 	if rows.Len() == 0 {
-		return NoRows{Statement: stmt}
+		return NoRows{stmt}
 	}
 	try parse(rows[0])
 }

@@ -68,7 +68,7 @@ func Empty(width int, height int, loss int) World fails BadSize | BadLoss {
 		return BadSize{Width: width, Height: height}
 	}
 	if loss < 0 {
-		return BadLoss{Loss: loss}
+		return BadLoss{loss}
 	}
 	World{width: width, height: height, loss: loss, tick: 0, ps: []Particle{}}
 }
