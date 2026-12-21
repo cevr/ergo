@@ -826,7 +826,8 @@ func compileIdentExpr(prog mut Program, ctx mut CompileUnitCtx, fb mut FnBuilder
 			let tplIdx = allocEmptyClosureTpl(prog)
 			let targs = LookupInstTypeArgs(*ctx, fb.File, id)
 			let targRun = AddTypeArgRun(prog, targs)
-			EmitOp(prog, OpMakeClosure, uint8(0), fnIdx, tplIdx, targRun, fb.File, id)
+			let _ = targRun + tplIdx + fnIdx
+			EmitOp(prog, OpConst, uint8(0), AddConst(prog, AllocStrVal(&prog.Arena, TypeString, "ZZ827")), uint32(0), uint32(0), fb.File, id)
 			return
 		case option.None:
 		}

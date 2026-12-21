@@ -1,0 +1,14 @@
+import strings
+
+// probe, removed
+test ZZProbe {
+	let mut out = []string{}
+	out = out.Append("A: " + strings.Join(verdictLinesOf2("type Row[T] { V T, N int }\n\nfunc MkRow[T](x T, n int) Row[T] { Row[T]{V: x, N: n} }\n", "import lib\n\ntest T {\n\tlet f func(x int, n int) lib.Row[int] = lib.MkRow\n\tassert f(3, 3) == lib.Row[int]{V: 3, N: 3}\n}\n"), " | "))
+	out = out.Append("B: " + strings.Join(verdictLinesOf2("type Row[T] { V T, N int }\n\nfunc MkRow[T](x T, n int) Row[T] { Row[T]{V: x, N: n} }\n", "import l lib\n\ntest T {\n\tlet f func(x int, n int) l.Row[int] = l.MkRow\n\tassert f(3, 3) == l.Row[int]{V: 3, N: 3}\n}\n"), " | "))
+	out = out.Append("C: " + strings.Join(verdictLinesOf2("type Row[T] { V T, N int }\n\nfunc MkRow[T](x T, n int) Row[T] { Row[T]{V: x, N: n} }\n", "import lib\n\ntest T {\n\tlet f func(x int, n int) lib.Row[int] = (lib.MkRow)\n\tassert f(3, 3) == lib.Row[int]{V: 3, N: 3}\n}\n"), " | "))
+	out = out.Append("D: " + strings.Join(verdictLinesOf2("type Row[T] { V T, N int }\n\nfunc MkRow[T](x T, n int) Row[T] { Row[T]{V: x, N: n} }\n", "import lib\n\nfunc apply(f func(x int, n int) lib.Row[int]) lib.Row[int] { f(3, 3) }\n\ntest T {\n\tassert apply(lib.MkRow) == lib.Row[int]{V: 3, N: 3}\n}\n"), " | "))
+	out = out.Append("E: " + strings.Join(verdictLinesOf2("type Row[T] { V T, N int }\n\nfunc MkRow[T](x T, n int) Row[T] { Row[T]{V: x, N: n} }\n", "import lib\n\nfunc pick() func(x int, n int) lib.Row[int] { lib.MkRow }\n\ntest T {\n\tassert pick()(3, 3) == lib.Row[int]{V: 3, N: 3}\n}\n"), " | "))
+	out = out.Append("F: " + strings.Join(verdictLinesOf2("type Row[T] { V T, N int }\n\nfunc MkRow[T](x T, n int) Row[T] { Row[T]{V: x, N: n} }\n", "import lib\n\ntype Box { F func(x int, n int) lib.Row[int] }\n\ntest T {\n\tlet b = Box{F: lib.MkRow}\n\tassert b.F(3, 3) == lib.Row[int]{V: 3, N: 3}\n}\n"), " | "))
+	out = out.Append("G: " + strings.Join(verdictLinesOf2("type Row[T] { V T, N int }\n\nfunc MkRow[T](x T, n int) Row[T] { Row[T]{V: x, N: n} }\n", "import lib\n\nfunc g[T](x T) bool {\n\tlet f func(x T, n int) lib.Row[T] = lib.MkRow\n\tf(x, 3) == lib.Row[T]{V: x, N: 3}\n}\n\ntest T {\n\tassert g(3)\n}\n"), " | "))
+	assert out == []string{}
+}
