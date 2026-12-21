@@ -1191,7 +1191,12 @@ func execOneInsn(prog mut Program, vm mut VM, fIdx int, insn Insn) {
 		let v = popVMVal(vm)
 		let fr = vm.Frames[fIdx]
 		let fm = prog.Fns[int(fr.FnIdx)]
-		if fm.FailsType != TypeVoid && MatchesType(prog.Types, v.Type, fm.FailsType) && !MatchesType(prog.Types, v.Type, fm.ReturnType) {
+		let failure = vmReturnFails(prog, *vm, fm, v, insn.Aux)
+		if failure == vmReturnRefused {
+			setVMFault(vm, CtlSkip, "the evaluator does not run it: a return whose failure and value types coincide at this instantiation", insn.File, insn.Node)
+			return
+		}
+		if failure == vmReturnFailure {
 			vm.ErrVal = v
 			vm.Ctl = CtlEscape
 			return
@@ -1300,6 +1305,83 @@ func execOneInsn(prog mut Program, vm mut VM, fIdx int, insn Insn) {
 		return
 	}
 }
+
+// vmReturnFact* are OpReturnVal's Aux: the checked type of the returned
+// expression, when the compiler knows it (compile_stmt.ergo, a return
+// statement in a generic function), decides failure or value; none leaves
+// it to vmReturnFails.
+let vmReturnFactNone = uint8(0)
+let vmReturnFactFailure = uint8(1)
+let vmReturnFactValue = uint8(2)
+
+// vmReturn* are vmReturnFails' answers.
+let vmReturnValue = uint8(0)
+let vmReturnFailure = uint8(1)
+let vmReturnRefused = uint8(2)
+
+// vmReturnFails decides whether OpReturnVal's v leaves fm's frame as a
+// failure. The Go route decides it from the checked type of the ending
+// expression (check.returnedErrorRow): a type in the fails row fails. The
+// static fact decides when the instruction carries one; else v's type is
+// matched against the fails and result types with the frame's type
+// arguments in place (a bare parameter E matches no value). When both
+// match in a generic frame (f[T, E] at T == E, or T a union holding E's
+// argument) only the checked type could say, so the evaluator refuses by
+// name. In a frame with no type parameter both match only for a declared
+// result that holds the error type, which the checker makes a value
+// (a constructor's return, K1).
+func vmReturnFails(prog mut Program, vm VM, fm FnMeta, v Val, fact uint8) uint8 {
+	if fm.FailsType == TypeVoid {
+		return vmReturnValue
+	}
+	if fact == vmReturnFactFailure {
+		return vmReturnFailure
+	}
+	if fact == vmReturnFactValue {
+		return vmReturnValue
+	}
+	let failsT = resolveFrameType(prog, vm, fm.FailsType)
+	let retT = resolveFrameType(prog, vm, fm.ReturnType)
+	let inFails = MatchesType(prog.Types, v.Type, failsT)
+	let inRet = MatchesType(prog.Types, v.Type, retT)
+	if inFails && inRet && (failsT != fm.FailsType || retT != fm.ReturnType) {
+		return vmReturnRefused
+	}
+	if inFails && !inRet { vmReturnFailure } else { vmReturnValue }
+}
+
+// ReturnOfARowTypeParameterFailsAsTheGoRoute: in a generic function
+// "T fails E", a value of type E that ends it fails it and a value of T is
+// its result, as the Go route decides from the checked type: as its last
+// expression, as a tail match arm's, by "return e" and by "return err" of
+// a catch arm's binding, at distinct T and E, at T == E and at T a union
+// that holds E's argument. Where only the checked type tells the two apart
+// (no static fact: not "return e" of a parameter, at T == E or the union)
+// the evaluator may refuse by name, never answer the other outcome.
+// Mutant: eval-return-compares-the-bare-fails-parameter.
+// Mutant: eval-return-matching-both-is-a-value.
+// Mutant: eval-return-type-is-not-resolved.
+// Mutant: eval-return-of-a-type-parameter-failure-is-a-value.
+law ReturnOfARowTypeParameterFailsAsTheGoRoute(shape uint8, inst uint8, bad bool, k uint8) {
+	let s = int(shape) % 4
+	let i = int(inst) % 3
+	let n = int(k)%50 + 1
+	let targs = if i == 0 { "[int, vmRtX]" } else if i == 1 { "[vmRtX, vmRtX]" } else { "[vmRtU, vmRtX]" }
+	let v = if i == 0 { "\(n)" } else if i == 1 { "vmRtX" } else { "vmRtY" }
+	let back = if i == 0 { "0" } else if i == 1 { "vmRtX" } else { "vmRtY" }
+	let fname = if s == 0 { "vmRtLast" } else if s == 1 { "vmRtArm" } else if s == 2 { "vmRtPick" } else { "vmRtCatch" }
+	let want = if bad { 1 } else { 0 }
+	let src = vmReturnSrc + "test T {\n\tlet mut failed = 0\n\tlet _ = " + fname + targs + "(" + v + ", vmRtX, \(bad)) catch {\n\tcase vmRtX:\n\t\tfailed = 1\n\t\t" + back + "\n\t}\n\tassert failed == \(want)\n}\n"
+	let got = verdictLinesOf(src)
+	if got == []string{"ok T"} {
+		return true
+	}
+	s != 2 && i != 0 && got.Len() == 1 && strings.Contains(got[0], "coincide at this instantiation")
+}
+
+// vmReturnSrc is the generic functions ReturnOfARowTypeParameterFailsAsTheGoRoute
+// calls, one per shape of an ending value of type E.
+let vmReturnSrc = "type vmRtX {}\n\ntype vmRtY {}\n\ntype vmRtU = vmRtX | vmRtY\n\nfunc vmRtLast[T, E](v T, e E, bad bool) T fails E {\n\tif !bad {\n\t\treturn v\n\t}\n\te\n}\n\nfunc vmRtArm[T, E](v T, e E, bad bool) T fails E {\n\tmatch bad {\n\tcase true:\n\t\te\n\tcase false:\n\t\tv\n\t}\n}\n\nfunc vmRtPick[T, E](v T, e E, bad bool) T fails E {\n\tif bad {\n\t\treturn e\n\t}\n\treturn v\n}\n\nfunc vmRtCatch[T, E](v T, e E, bad bool) T fails E {\n\tlet r = vmRtPick[T, E](v, e, bad) catch {\n\tcase err:\n\t\treturn err\n\t}\n\tr\n}\n\n"
 
 func ensureGlobalInit(prog mut Program, vm mut VM, gi int, file uint32, node uint32) bool {
 	let st = vm.GlobalState[gi]

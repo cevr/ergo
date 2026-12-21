@@ -1,0 +1,276 @@
+type vmRtX {}
+
+type vmRtY {}
+
+type vmRtU = vmRtX | vmRtY
+
+func vmRtLast[T, E](v T, e E, bad bool) T fails E {
+	if !bad {
+		return v
+	}
+	e
+}
+
+func vmRtArm[T, E](v T, e E, bad bool) T fails E {
+	match bad {
+	case true:
+		e
+	case false:
+		v
+	}
+}
+
+func vmRtPick[T, E](v T, e E, bad bool) T fails E {
+	if bad {
+		return e
+	}
+	return v
+}
+
+func vmRtCatch[T, E](v T, e E, bad bool) T fails E {
+	let r = vmRtPick[T, E](v, e, bad) catch {
+	case err:
+		return err
+	}
+	r
+}
+
+test S0I0Ok {
+	let mut failed = 0
+	let _ = vmRtLast[int, vmRtX](7, vmRtX, false) catch {
+	case vmRtX:
+		failed = 1
+		0
+	}
+	assert failed == 0
+}
+
+test S0I0Bad {
+	let mut failed = 0
+	let _ = vmRtLast[int, vmRtX](7, vmRtX, true) catch {
+	case vmRtX:
+		failed = 1
+		0
+	}
+	assert failed == 1
+}
+
+test S0I1Ok {
+	let mut failed = 0
+	let _ = vmRtLast[vmRtX, vmRtX](vmRtX, vmRtX, false) catch {
+	case vmRtX:
+		failed = 1
+		vmRtX
+	}
+	assert failed == 0
+}
+
+test S0I1Bad {
+	let mut failed = 0
+	let _ = vmRtLast[vmRtX, vmRtX](vmRtX, vmRtX, true) catch {
+	case vmRtX:
+		failed = 1
+		vmRtX
+	}
+	assert failed == 1
+}
+
+test S0I2Ok {
+	let mut failed = 0
+	let _ = vmRtLast[vmRtU, vmRtX](vmRtY, vmRtX, false) catch {
+	case vmRtX:
+		failed = 1
+		vmRtY
+	}
+	assert failed == 0
+}
+
+test S0I2Bad {
+	let mut failed = 0
+	let _ = vmRtLast[vmRtU, vmRtX](vmRtY, vmRtX, true) catch {
+	case vmRtX:
+		failed = 1
+		vmRtY
+	}
+	assert failed == 1
+}
+
+test S1I0Ok {
+	let mut failed = 0
+	let _ = vmRtArm[int, vmRtX](7, vmRtX, false) catch {
+	case vmRtX:
+		failed = 1
+		0
+	}
+	assert failed == 0
+}
+
+test S1I0Bad {
+	let mut failed = 0
+	let _ = vmRtArm[int, vmRtX](7, vmRtX, true) catch {
+	case vmRtX:
+		failed = 1
+		0
+	}
+	assert failed == 1
+}
+
+test S1I1Ok {
+	let mut failed = 0
+	let _ = vmRtArm[vmRtX, vmRtX](vmRtX, vmRtX, false) catch {
+	case vmRtX:
+		failed = 1
+		vmRtX
+	}
+	assert failed == 0
+}
+
+test S1I1Bad {
+	let mut failed = 0
+	let _ = vmRtArm[vmRtX, vmRtX](vmRtX, vmRtX, true) catch {
+	case vmRtX:
+		failed = 1
+		vmRtX
+	}
+	assert failed == 1
+}
+
+test S1I2Ok {
+	let mut failed = 0
+	let _ = vmRtArm[vmRtU, vmRtX](vmRtY, vmRtX, false) catch {
+	case vmRtX:
+		failed = 1
+		vmRtY
+	}
+	assert failed == 0
+}
+
+test S1I2Bad {
+	let mut failed = 0
+	let _ = vmRtArm[vmRtU, vmRtX](vmRtY, vmRtX, true) catch {
+	case vmRtX:
+		failed = 1
+		vmRtY
+	}
+	assert failed == 1
+}
+
+test S2I0Ok {
+	let mut failed = 0
+	let _ = vmRtPick[int, vmRtX](7, vmRtX, false) catch {
+	case vmRtX:
+		failed = 1
+		0
+	}
+	assert failed == 0
+}
+
+test S2I0Bad {
+	let mut failed = 0
+	let _ = vmRtPick[int, vmRtX](7, vmRtX, true) catch {
+	case vmRtX:
+		failed = 1
+		0
+	}
+	assert failed == 1
+}
+
+test S2I1Ok {
+	let mut failed = 0
+	let _ = vmRtPick[vmRtX, vmRtX](vmRtX, vmRtX, false) catch {
+	case vmRtX:
+		failed = 1
+		vmRtX
+	}
+	assert failed == 0
+}
+
+test S2I1Bad {
+	let mut failed = 0
+	let _ = vmRtPick[vmRtX, vmRtX](vmRtX, vmRtX, true) catch {
+	case vmRtX:
+		failed = 1
+		vmRtX
+	}
+	assert failed == 1
+}
+
+test S2I2Ok {
+	let mut failed = 0
+	let _ = vmRtPick[vmRtU, vmRtX](vmRtY, vmRtX, false) catch {
+	case vmRtX:
+		failed = 1
+		vmRtY
+	}
+	assert failed == 0
+}
+
+test S2I2Bad {
+	let mut failed = 0
+	let _ = vmRtPick[vmRtU, vmRtX](vmRtY, vmRtX, true) catch {
+	case vmRtX:
+		failed = 1
+		vmRtY
+	}
+	assert failed == 1
+}
+
+test S3I0Ok {
+	let mut failed = 0
+	let _ = vmRtCatch[int, vmRtX](7, vmRtX, false) catch {
+	case vmRtX:
+		failed = 1
+		0
+	}
+	assert failed == 0
+}
+
+test S3I0Bad {
+	let mut failed = 0
+	let _ = vmRtCatch[int, vmRtX](7, vmRtX, true) catch {
+	case vmRtX:
+		failed = 1
+		0
+	}
+	assert failed == 1
+}
+
+test S3I1Ok {
+	let mut failed = 0
+	let _ = vmRtCatch[vmRtX, vmRtX](vmRtX, vmRtX, false) catch {
+	case vmRtX:
+		failed = 1
+		vmRtX
+	}
+	assert failed == 0
+}
+
+test S3I1Bad {
+	let mut failed = 0
+	let _ = vmRtCatch[vmRtX, vmRtX](vmRtX, vmRtX, true) catch {
+	case vmRtX:
+		failed = 1
+		vmRtX
+	}
+	assert failed == 1
+}
+
+test S3I2Ok {
+	let mut failed = 0
+	let _ = vmRtCatch[vmRtU, vmRtX](vmRtY, vmRtX, false) catch {
+	case vmRtX:
+		failed = 1
+		vmRtY
+	}
+	assert failed == 0
+}
+
+test S3I2Bad {
+	let mut failed = 0
+	let _ = vmRtCatch[vmRtU, vmRtX](vmRtY, vmRtX, true) catch {
+	case vmRtX:
+		failed = 1
+		vmRtY
+	}
+	assert failed == 1
+}
