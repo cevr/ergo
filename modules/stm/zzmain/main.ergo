@@ -1,0 +1,43 @@
+import os
+import task
+
+type payload { N int }
+
+func deep(n int, k int) int defects {
+	if n > 0 {
+		return deep(n-1, k) + 1
+	}
+	let xs = []int{1, 2}
+	if k == 2 {
+		return xs[xs.Len()+1]
+	}
+	if k == 3 {
+		let zero = xs.Len() - xs.Len()
+		return xs.Len() / zero
+	}
+	if k == 4 {
+		return xs[1 : xs.Len()+2].Len()
+	}
+	if k == 6 {
+		return xs[xs.Len():1].Len()
+	}
+	die payload{N: k}
+}
+
+func reasonOf(k int) string {
+	let t = task.Go() { deep(2, k) }
+	match task.ExitOf(t) {
+	case task.Defected as x:
+		x.Reason + " | pos=" + x.Defect.Position() + " | n=\(x.Defect.DefectCount()) c=\(x.Defect.CauseCount())"
+	case _:
+		"not defected"
+	}
+}
+
+func main() fails os.Exit {
+	let mut s = ""
+	for k in []int{2, 3, 4, 5, 6} {
+		s = s + "\n[\(k)] " + reasonOf(k)
+	}
+	os.Exit{Code: 3, Message: s}
+}

@@ -1,0 +1,102 @@
+import strings
+import sync
+import task
+
+type bad { N int }
+
+type payload { N int }
+
+func deep(n int, k int) int fails bad defects {
+	if n > 0 {
+		return try deep(n-1, k) + 1
+	}
+	if k == 0 {
+		return 7
+	}
+	if k == 1 {
+		return bad{N: 3}
+	}
+	let xs = []int{1, 2}
+	if k == 2 {
+		return xs[xs.Len()+1]
+	}
+	if k == 3 {
+		let zero = xs.Len() - xs.Len()
+		return xs.Len() / zero
+	}
+	if k == 4 {
+		return xs[1:xs.Len()+2].Len()
+	}
+	if k == 6 {
+		return xs[xs.Len():1].Len()
+	}
+	die payload{N: k}
+}
+
+func reasonOf(k int) string {
+	let t = task.Go() { deep(2, k) }
+	match task.ExitOf(t) {
+	case task.Done[int] as d:
+		"done \(d.Value)"
+	case task.Failed[bad] as f:
+		"failed \(f.Error.N)"
+	case task.Defected as x:
+		"defected " + x.Reason
+	case task.Stopped:
+		"stopped"
+	}
+}
+
+law Done() {
+	reasonOf(0) == "done 9"
+}
+
+law Failed() {
+	reasonOf(1) == "failed 3"
+}
+
+law Index() {
+	reasonOf(2) == "defected runtime error: index out of range [3] with length 2"
+}
+
+law Divide() {
+	reasonOf(3) == "defected runtime error: integer divide by zero"
+}
+
+law SliceBound() {
+	reasonOf(4) == "defected runtime error: slice bounds out of range [:4:2]"
+}
+
+law Die() {
+	strings.HasPrefix(reasonOf(5), "defected die at ")
+}
+
+law WriteThenDefectIsSeen() {
+	let r = sync.NewRef(0)
+	let t = task.Go() {
+		sync.Modify(r, func(v int) (int, int) { (0, 5) })
+		let xs = []int{}
+		xs[0]
+	}
+	let ended = match task.ExitOf(t) {
+	case task.Defected:
+		true
+	case _:
+		false
+	}
+	let after = sync.Modify(r, func(v int) (int, int) { (v, v) })
+	ended && after == 5
+}
+
+law WaitRaises() {
+	let t = task.Go() {
+		let xs = []int{}
+		xs[0]
+	}
+	t.Wait() == 0
+}
+
+law SliceOrder() {
+	reasonOf(6) == "defected runtime error: slice bounds out of range [2:1]"
+}
+
