@@ -48,51 +48,91 @@ func TestFolder() string needs TestAmbient { TestFolderHandle().Name() }
 // process's arguments.
 func TestSource() string needs TestAmbient { sourceOf(hostArgs()) }
 
+// TestSourceFolder is the folder the test runner named for this run
+// (TestSource), spelled absolutely from the runner's work directory: ""
+// when it named none; the work directory itself for a source named by
+// its import path (std:fs, no folder); the source cleaned when it is
+// absolute; else the work directory joined with it. It exists because a
+// TestAmbient case's relative paths are its folder's, and the source is
+// not in the case's folder. When the work directory cannot be read it is
+// the source as written.
+func TestSourceFolder() string needs TestAmbient {
+	let src = TestSource()
+	if src == "" {
+		return ""
+	}
+	let byPath = src.Len() >= 4 && src[0:4] == "std:"
+	let (wd, e) = rawGetwd()
+	if e != 0 {
+		return if byPath { "." } else { filepath.Clean(src) }
+	}
+	if byPath {
+		return wd
+	}
+	if filepath.IsAbs(src) {
+		return filepath.Clean(src)
+	}
+	filepath.Join([]string{wd, src})
+}
+
 // osSourceCheck asks whether the runner named this package's folder as
-// the run's source.
+// the run's source, and whether TestSourceFolder names it absolutely.
 type osSourceCheck {
 	NamesThisPackage() bool,
+	FolderIsTheSource() bool,
 	// TestSourceIsTheRunsSource: the runner of a case in a test folder
 	// names the source of the run (os.TestSource is not ""), and it is
-	// this package's folder: its last element, relative to the runner's
-	// folder when it is relative, is os.
+	// this package: its import path std:os, or its folder (the last
+	// element of TestSourceFolder is os).
 	law TestSourceIsTheRunsSource() {
 		osSourceCheck.NamesThisPackage()
 	},
+	// TestSourceFolderIsTheSourceAbsolutely: TestSourceFolder is ""
+	// exactly when TestSource is; the runner's work directory for a source
+	// named by import path; and otherwise an absolute path whose folder
+	// (its device and inode) is the source's, read from the runner's work
+	// directory.
+	law TestSourceFolderIsTheSourceAbsolutely() {
+		osSourceCheck.FolderIsTheSource()
+	},
 }
 
-type osSourceVerdict { names bool } implements osSourceCheck
+type osSourceVerdict { names bool, folder bool } implements osSourceCheck
 
 func NamesThisPackage(v osSourceVerdict) bool { v.names }
 
-// osSourceNames is whether src names a folder whose last element is
-// name, a relative src read from the runner's folder cwd.
-func osSourceNames(src string, cwd string, name string) bool {
-	if src == "" {
-		return false
-	}
-	let abs = if filepath.IsAbs(src) { src } else { cwd + "/" + src }
-	filepath.Base(filepath.Clean(abs)) == name
-}
+func FolderIsTheSource(v osSourceVerdict) bool { v.folder }
 
 // osCheckSource is the verdict of the source the runner named for this
 // case.
 func osCheckSource() osSourceVerdict needs TestAmbient {
-	osSourceVerdict{names: osSourceNames(TestSource(), osRunnerFolder(), "os")}
+	let src = TestSource()
+	let f = TestSourceFolder()
+	let byPath = src.Len() >= 4 && src[0:4] == "std:"
+	let names = if byPath { src == "std:os" } else { src != "" && filepath.Base(f) == "os" }
+	let (wd, we) = rawGetwd()
+	let folder = if src == "" { f == "" } else if byPath { we == 0 && f == wd } else { osSameFolder(f, src) }
+	osSourceVerdict{names: names, folder: folder}
+}
+
+// osSameFolder is whether f is absolute and names the folder src names
+// from the runner's work directory.
+func osSameFolder(f string, src string) bool needs TestAmbient {
+	if !filepath.IsAbs(f) {
+		return false
+	}
+	let (wd, we) = rawGetwd()
+	if we != 0 {
+		return false
+	}
+	let from = if filepath.IsAbs(src) { src } else { wd + "/" + src }
+	let (_, _, dev, ino, e) = rawStat(f)
+	let (_, _, fdev, fino, fe) = rawStat(from)
+	e == 0 && fe == 0 && dev == fdev && ino == fino
 }
 
 let osOnSource = context needs TestAmbient {
 	osSourceCheck: osCheckSource(),
-}
-
-// osRunnerFolder is the runner's folder, the one a relative source is
-// read from ("" when the host has none).
-func osRunnerFolder() string needs TestAmbient {
-	let (dir, e) = rawGetwd()
-	if e != 0 {
-		return ""
-	}
-	dir
 }
 
 // sourceOf is the value of --source among args, "" when there is none.
