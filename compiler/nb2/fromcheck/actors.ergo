@@ -94,25 +94,14 @@ func actorsExternFunc(pb mut Pb, pkg int, f expr.Fn, ops []dense.ID[store.TKey],
 		if n != 1 {
 			return refuse("actor: halt of \(n) parameters")
 		}
-		let _ = actorsExt(&fb, mir.TInt, "ergo_actor_m_stop", []int{0})
-		emit(&fb, ins(mir.ORet, -1, -1, -1, -1))
+		actorcloHalt(pb, &fb)
 	} else if actorsChangesFunc(target) {
 		try actorsChangesExtern(pb, &fb, target, n)
 	} else if target == actorsLive {
 		if n != 1 || failset.Len() != 1 {
 			return refuse("actor: live of \(n) parameters")
 		}
-		let r = newLocal(&fb, mir.TupleOf(&pb.tab, []int{mir.TInt, result}))
-		emit(&fb, mir.Ins{..ins(mir.OExt, r, -1, -1, -1), Xs: []int{0}, S: "ergo_actor_m_live"})
-		let st = newLocal(&fb, mir.TInt)
-		emit(&fb, ins(mir.OField, st, r, 0, -1))
-		let no = newLabel(&fb)
-		statusIs(&fb, st, 0, no)
-		let v = newLocal(&fb, result)
-		emit(&fb, ins(mir.OField, v, r, 1, -1))
-		emit(&fb, ins(mir.ORet, -1, v, -1, -1))
-		label(&fb, no)
-		failWith(&fb, failset[0], 0)
+		actorcloLive(pb, &fb)
 	} else {
 		try actorsStartBody(pb, &fb, ops, targs, name, pos)
 	}
@@ -145,7 +134,7 @@ func actorsCall(pb mut Pb, fb mut Fb, t dense.ID[store.TKey], clo int, args []in
 	let np = sg.Len() - 3
 	let rt = try typeIn(pb, fb.pkg, sg[np], fb.subst)
 	if (try failsOf(pb, fb.pkg, sg[np+1], fb.subst)).Len() > 0 {
-		return refuse("actor.start: a step that fails (its F) waits on AR-4b")
+		return refuse("actor.start: a start function other than step that fails")
 	}
 	let d = newLocal(fb, rt)
 	emit(fb, mir.Ins{..ins(mir.OCallClo, d, clo, -1, -1), Xs: args.Concat(try capArgs(pb, fb, sg[np+2], []dense.ID[store.TKey]{}))})
@@ -204,24 +193,7 @@ func actorsStartBody(pb mut Pb, fb mut Fb, ops []dense.ID[store.TKey], targs []i
 	let (timed, worked) = try actorsTimed(pb, fb, ops, 6, 7, 8, 0)
 	actorsRefused(pb, fb, timed, "actor.start: a state with a timer (After) waits on AR-6")
 	actorsRefused(pb, fb, worked, "actor.start: a state with a work waits on AR-6")
-	let ds = newLocal(fb, mir.TInt)
-	emit(fb, mir.Ins{..ins(mir.OTypeDesc, ds, -1, -1, -1), K: try typeIn(pb, fb.pkg, ops[0], targs)})
-	let dd = newLocal(fb, mir.TInt)
-	emit(fb, mir.Ins{..ins(mir.OTypeDesc, dd, -1, -1, -1), K: targs[2]})
-	let h = newLocal(fb, fb.result)
-	emit(fb, mir.Ins{..ins(mir.OExt, h, -1, -1, -1), Xs: []int{ds, dd, 0, 15}, S: "ergo_actor_m_new"})
-	let mut caps = []int{}
-	for i in n..fb.params {
-		caps = caps.Append(i)
-	}
-	let fi = try actorsRunner(pb, fb, ops, name, pos)
-	let cl = newLocal(fb, mir.FuncOf(&pb.tab, []int{}, mir.TUnit, false))
-	emit(fb, mir.Ins{..ins(mir.OClosure, cl, fi, -1, -1), Xs: []int{h, 4, 12, 13, 14, 6, 7, 8, 10}.Concat(caps)})
-	let du = descOf(fb, -1)
-	let t = newLocal(fb, mir.TInt)
-	emit(fb, mir.Ins{..ins(mir.OExt, t, -1, -1, -1), Xs: []int{cl, du, du}, S: "ergo_task_spawn"})
-	let _ = actorsExt(fb, -1, "ergo_actor_m_bind", []int{h, t})
-	emit(fb, ins(mir.ORet, -1, h, -1, -1))
+	try actorcloStart(pb, fb, ops, name, pos)
 }
 
 // actorsRunner is the function of start's runner task at sf's instance:
@@ -353,14 +325,6 @@ func actorsRunner(pb mut Pb, sf mut Fb, ops []dense.ID[store.TKey], name string,
 // (std/actor's Actor[S, E, D, F]): Send, Ask, State, Stop and Drain; any
 // other operation is refused by name with its unit (actorWaits).
 func actorsMethod(pb mut Pb, fb mut Fb, n dense.ID[syntax.Node], ce syntax.CallExpr, se syntax.SelectorExpr, rt int, name string) int fails Refused {
-	let tr = (try parsedOf(pb, fb)).Tree
-	let ht = pb.tab.Types[rt]
-	let hd = match pb.handles.Get(ht.Name) {
-	case option.Some as h:
-		h.Value
-	case option.None:
-		return refuse("handle: \(ht.Name) has no declaration")
-	}
 	let nargs = syntax.Len(ce.Args)
 	let want = if name == "Send" || name == "Ask" { 1 } else { 0 }
 	if name == "LatestChanges" || name == "Held" {
@@ -373,31 +337,7 @@ func actorsMethod(pb mut Pb, fb mut Fb, n dense.ID[syntax.Node], ce syntax.CallE
 		return refuse("handle: actor.\(name) of \(nargs) arguments")
 	}
 	let h = try exprTo(pb, fb, se.X, rt)
-	if name == "State" {
-		return actorsExt(fb, ht.Value, "ergo_actor_m_state", []int{h})
-	}
-	if name == "Stop" || name == "Drain" {
-		// A step that fails is refused at start (AR-4b), so the end is
-		// never a failure here: Stop and Drain give unit.
-		let _ = actorsExt(fb, mir.TInt, if name == "Stop" { "ergo_actor_m_stop" } else { "ergo_actor_m_drain" }, []int{h})
-		return unitLocal(fb)
-	}
-	let e = try exprTo(pb, fb, syntax.Item(tr, ce.Args, 0), ht.Elem)
-	let stopped = try failureRecord(pb, hd.at, "Stopped")
-	let vt = if name == "Ask" {
-		match try checkedType(pb, fb, n) {
-		case option.Some as t:
-			try typeIn(pb, fb.pkg, t.Value, fb.subst)
-		case option.None:
-			return refuse("handle: actor.Ask's decision has no type")
-		}
-	} else {
-		-1
-	}
-	let fi = try actorsStatusFn(pb, hd.at, fb.pos, if name == "Ask" { "ergo_actor_m_ask" } else { "ergo_actor_m_send" }, []int{rt, ht.Elem}, vt, stopped)
-	let d = newLocal(fb, if vt < 0 { mir.TUnit } else { vt })
-	try fallibleCall(pb, fb, n, mir.Ins{..ins(mir.OCall, d, fi, -1, -1), Xs: []int{h, e}}, []int{stopped}, fb.backs.Len())
-	d
+	try actorcloMethod(pb, fb, n, ce, se, rt, name, h)
 }
 
 // actorsStatusFn is the function that runs the actor call sym on its

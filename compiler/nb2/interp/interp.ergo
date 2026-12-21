@@ -1477,7 +1477,7 @@ func external(m mut Machine, name string, args []V) V fails Defect {
 	if strings.HasPrefix(name, "ergo_script_") {
 		return try scriptExtern(m, name, args)
 	}
-	if strings.HasPrefix(name, "ergo_actor_m_") {
+	if strings.HasPrefix(name, "ergo_actor_m_") || strings.HasPrefix(name, "ergo_actor_clo_") || strings.HasPrefix(name, "ergo_actor_box_") {
 		return try actorExtern(m, name, args)
 	}
 	if strings.HasPrefix(name, "ergo_") {

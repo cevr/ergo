@@ -1,6 +1,7 @@
 import compiler/nb2/mir
 import option
 import strconv
+import strings
 
 // The interpreter's model of std/actor's runtime on the native route
 // (docs/specs/native-backend/actor-rows.md, AR-4): what
@@ -64,7 +65,7 @@ let actorLive = 4
 
 // actorParks is whether the actor call name may wait on a scheduled fiber.
 func actorParks(name string) bool {
-	name == "ergo_actor_m_send" || name == "ergo_actor_m_ask" || name == "ergo_actor_m_state" || name == "ergo_actor_m_live" || name == "ergo_actor_m_stop" || name == "ergo_actor_m_drain" || name == "ergo_actor_m_take" || actorExitParks(name) || actorChangesParks(name)
+	name == "ergo_actor_m_send" || name == "ergo_actor_m_ask" || name == "ergo_actor_m_state" || name == "ergo_actor_m_live" || name == "ergo_actor_m_stop" || name == "ergo_actor_m_drain" || name == "ergo_actor_m_take" || actorExitParks(name) || actorChangesParks(name) || name == "ergo_actor_clo_send" || name == "ergo_actor_clo_ask" || name == "ergo_actor_clo_state" || name == "ergo_actor_clo_stop" || name == "ergo_actor_clo_drain"
 }
 
 func actorGet(m mut Machine, c int, k int) V {
@@ -127,6 +128,9 @@ func actorCell(m mut Machine, h V, name string) int fails Defect {
 // ticket it waits on) while it waits, its value once it has one, or
 // rNone when actorExtern runs it now.
 func actorWaitOn(m mut Machine, name string, args []V, ticket int) Result fails Defect {
+	if strings.HasPrefix(name, "ergo_actor_clo_") {
+		return try actorCloWaitOn(m, name, args, ticket)
+	}
 	let c = try actorCell(m, args[0], name)
 	if actorExitParks(name) {
 		return actorExitWaitOn(m, c)
@@ -184,6 +188,9 @@ func actorWaitOn(m mut Machine, name string, args []V, ticket int) Result fails 
 // not wait (actorWaitOn) or off a scheduled fiber, where a wait is the
 // interpreter's interim defect (wouldPark).
 func actorExtern(m mut Machine, name string, args []V) V fails Defect {
+	if strings.HasPrefix(name, "ergo_actor_box_") || strings.HasPrefix(name, "ergo_actor_clo_") || name == "ergo_actor_m_turn_arg" || name == "ergo_actor_m_turned" || name == "ergo_actor_m_failed" || name == "ergo_actor_m_probe_arg" || name == "ergo_actor_m_probed" {
+		return try actorCloExtern(m, name, args)
+	}
 	if name == "ergo_actor_m_new" {
 		if args[3].N < 0 {
 			return Defect{Msg: "panic: actor: negative capacity " + strconv.Itoa(args[3].N)}
@@ -324,12 +331,304 @@ func actorReads(m mut Machine, c int) {
 func actorEnd(m mut Machine, c int) {
 	for env in actorInbox(m, c) {
 		let t = env.Xs[1].N
-		let a = if env.N == actorRead { actorGet(m, c, actorKState) } else if env.N == actorLive { actorPair(1, actorZero(m, c, actorKDescS)) } else if env.N == actorAsk { actorPair(1, actorZero(m, c, actorKDescD)) } else { IntV(1) }
+		let a = if env.N == actorRead { actorGet(m, c, actorKState) } else if env.N == actorLive { actorPair(1, actorGet(m, c, actorKState)) } else if env.N == actorAsk { actorPair(1, actorZero(m, c, actorKDescD)) } else { IntV(1) }
 		actorPut(m, c, actorKAnswer+t, a)
 	}
 	actorPut(m, c, actorKInbox, unit())
 	actorExitKeep(m, c)
 	actorPut(m, c, actorKPhase, IntV(actorEnded))
+}
+
+// The closure form (docs/specs/native-backend/actor-rows.md, "The
+// lowering of the closure form"): fromcheck starts an actor with
+// ergo_actor_clo_start(turn, box of s0, capacity, descS, descD) and calls
+// the handle's ergo_actor_clo_* (compiler/nativert/actor_clo.c), whose
+// mailbox loop is actor.c's. The model below is that loop on the cell
+// above: a runner fiber whose body (actorLoopFunc, the loop the C
+// runtime runs) takes each signal, calls the turn on (box of the state,
+// box of the signal), and does what its decision says (actorCloTurned);
+// at a Stop or a drained queue it runs the turn's end probe (message 0),
+// then the end's OnEnd actions, then the end. A box is V{N: 1, Xs: [v]}
+// (never 0, the null word).
+//
+//   ergo_actor_m_turn_arg(h) (S box, E box)  the taken signal's turn
+//   ergo_actor_m_turned(h, out) int          0 go on, 1 the end, 2 ended
+//   ergo_actor_m_failed(h, failure) int      0 go on (an Ask's), 1 the end
+//   ergo_actor_m_probe_arg(h) (S box, 0)     the end probe's turn
+//   ergo_actor_m_probed(h, out) int          0 the end, 2 ended (refused)
+
+// actorKFailure is the cell's Box key of a Send's step failure (the exit
+// Failed's value); actorExitFailedKind is exitKind's Failed.
+let actorKFailure = 7110
+let actorExitFailedKind = 2
+
+// actorLoopName is the model loop's function name in the program.
+let actorLoopName = "nb2.interp.actor.loop"
+
+func actorBox(v V) V { V{..unit(), N: 1, Xs: []V{v}} }
+
+func actorUnbox(b V) V { if b.N == 1 && b.Xs.Len() == 1 { b.Xs[0] } else { unit() } }
+
+// actorCloPair is an out parameter call's (word, status).
+func actorCloPair(w V, st int) V { V{..unit(), Xs: []V{w, IntV(st)}} }
+
+// actorCloAnswer is clo_ask's or clo_state's pair from the model's
+// answer pair (status, value): the value boxed when there is one.
+func actorCloAnswer(a V) V {
+	let st = a.Xs[0].N
+	actorCloPair(if st == 0 || st == actorCloFailedStatus { actorBox(a.Xs[1]) } else { IntV(0) }, st)
+}
+
+// actorCloFailedStatus is actor.h's ERGO_SEND_FAILED.
+let actorCloFailedStatus = 3
+
+// actorCloEnded is Stop's and Drain's pair once the cell c ended: the
+// failure that ended it (FAILED), else OK.
+func actorCloEnded(m mut Machine, c int) V {
+	if actorExitKindOf(m, c) == actorExitFailedKind {
+		return actorCloPair(actorBox(actorGet(m, c, actorKFailure)), actorCloFailedStatus)
+	}
+	actorCloPair(IntV(0), 0)
+}
+
+// actorCloModel is the model's call that the handle's call name runs.
+func actorCloModel(name string) string {
+	if name == "ergo_actor_clo_send" {
+		"ergo_actor_m_send"
+	} else if name == "ergo_actor_clo_ask" {
+		"ergo_actor_m_ask"
+	} else if name == "ergo_actor_clo_stop" {
+		"ergo_actor_m_stop"
+	} else {
+		"ergo_actor_m_drain"
+	}
+}
+
+// actorCloWaitOn is actorWaitOn for the handle's call name.
+func actorCloWaitOn(m mut Machine, name string, args []V, ticket int) Result fails Defect {
+	if name == "ergo_actor_clo_state" {
+		let c = try actorCell(m, args[0], name)
+		let phase = actorN(m, c, actorKPhase)
+		let parked = func(t int) Result { Result{..kindOnly(rParked), Fail: t} }
+		if ticket >= 0 {
+			return match actorAnswered(m, c, ticket) {
+			case option.Some as a:
+				valueOf(actorCloPair(actorBox(a.Value.Xs[1]), a.Value.Xs[0].N))
+			case option.None:
+				parked(ticket)
+			}
+		}
+		if phase != actorRunning {
+			// A read after the close: the last state once ended, STOPPED.
+			return if phase == actorEnded { noResult() } else { parked(-1) }
+		}
+		if !actorRoom(m, c) {
+			return parked(-1)
+		}
+		return parked(actorQueue(m, c, actorLive, unit()))
+	}
+	let model = actorCloModel(name)
+	let margs = if args.Len() > 1 { []V{args[0], actorUnbox(args[1])} } else { args }
+	let r = try actorWaitOn(m, model, margs, ticket)
+	if r.Kind != RValue {
+		return r
+	}
+	if name == "ergo_actor_clo_ask" {
+		return valueOf(actorCloAnswer(r.V))
+	}
+	if name == "ergo_actor_clo_stop" || name == "ergo_actor_clo_drain" {
+		return valueOf(actorCloEnded(m, try actorCell(m, args[0], name)))
+	}
+	r
+}
+
+// actorCloExtern runs the box calls, the handle's clo calls (as they run
+// once they do not wait) and the model loop's calls.
+func actorCloExtern(m mut Machine, name string, args []V) V fails Defect {
+	if name == "ergo_actor_box_new" {
+		return actorBox(args[1])
+	}
+	if name == "ergo_actor_box_value" {
+		return actorUnbox(args[0])
+	}
+	if name == "ergo_actor_box_drop" || name == "ergo_actor_box_dup" {
+		return unit()
+	}
+	if name == "ergo_actor_clo_start" {
+		return try actorCloStart(m, args)
+	}
+	let c = try actorCell(m, args[0], name)
+	if name == "ergo_actor_clo_state" {
+		if actorN(m, c, actorKPhase) == actorEnded {
+			return actorCloPair(actorBox(actorGet(m, c, actorKState)), 1)
+		}
+		return Defect{Msg: wouldPark("an actor's State")}
+	}
+	if name == "ergo_actor_m_turn_arg" {
+		return V{..unit(), Xs: []V{actorBox(actorGet(m, c, actorKState)), actorBox(actorGet(m, c, actorKCur).Xs[0])}}
+	}
+	if name == "ergo_actor_m_probe_arg" {
+		return V{..unit(), Xs: []V{actorBox(actorGet(m, c, actorKState)), IntV(0)}}
+	}
+	if name == "ergo_actor_m_probed" {
+		let xs = xsOf(args[1])
+		if xs[0].N == 7 {
+			actorEnd(m, c)
+			actorPut(m, c, actorKRefused, V{..unit(), S: actorUnbox(xs[2]).S})
+			return IntV(2)
+		}
+		return IntV(0)
+	}
+	if name == "ergo_actor_m_turned" {
+		return try actorCloTurned(m, c, args[1])
+	}
+	if name == "ergo_actor_m_failed" {
+		let f = actorUnbox(xsOf(args[1])[0])
+		let cur = actorGet(m, c, actorKCur)
+		if cur.N == actorAsk {
+			actorPut(m, c, actorKAnswer+cur.Xs[1].N, actorPair(actorCloFailedStatus, f))
+			return IntV(0)
+		}
+		actorExitRecord(m, c, actorExitFailedKind)
+		actorPut(m, c, actorKFailure, f)
+		return IntV(1)
+	}
+	let model = actorCloModel(name)
+	let v = try actorExtern(m, model, if args.Len() > 1 { []V{args[0], actorUnbox(args[1])} } else { args })
+	if name == "ergo_actor_clo_ask" {
+		return actorCloAnswer(v)
+	}
+	if name == "ergo_actor_clo_stop" || name == "ergo_actor_clo_drain" {
+		return actorCloEnded(m, c)
+	}
+	v
+}
+
+// actorCloStart is ergo_actor_clo_start(turn, box of s0, capacity, descS,
+// descD): the cell, and its runner, a task whose body is the model loop
+// over the cell and the turn.
+func actorCloStart(m mut Machine, args []V) V fails Defect {
+	let h = try actorExtern(m, "ergo_actor_m_new", []V{args[3], args[4], actorUnbox(args[1]), args[2]})
+	let body = V{..unit(), N: actorLoopFunc(m), Xs: []V{h, args[0]}}
+	let r = startTask(m, "ergo_task_spawn", []V{body, IntV(mir.TUnit), IntV(mir.TUnit)})
+	if r.Kind == RDefect {
+		return Defect{Msg: r.Msg}
+	}
+	let c = try actorCell(m, h, "ergo_actor_clo_start")
+	actorPut(m, c, actorKRunner, r.V)
+	h
+}
+
+// actorCloTurned does what the turn's answer out ({kind, next box, out
+// box}) says on the cell c: a Stay, a Tell, an Enter and an Emit commit
+// next; every kind but a refusal answers an Ask with out; a Done records
+// out as the exit (1: the end); a refusal (7) ends the actor refused by
+// out's text (2).
+func actorCloTurned(m mut Machine, c int, o V) V fails Defect {
+	let xs = xsOf(o)
+	let k = xs[0].N
+	if k == 7 {
+		actorEnd(m, c)
+		actorPut(m, c, actorKRefused, V{..unit(), S: actorUnbox(xs[2]).S})
+		return IntV(2)
+	}
+	if k < 0 || k > 6 {
+		return Defect{Msg: "panic: actor: a turn answered kind " + strconv.Itoa(k)}
+	}
+	if k == 0 || k == 1 || k == 2 || k == 6 {
+		let s = actorUnbox(xs[1])
+		actorPut(m, c, actorKState, s)
+		actorChangesCommit(m, c, s)
+	}
+	let d = actorUnbox(xs[2])
+	let cur = actorGet(m, c, actorKCur)
+	if cur.N == actorAsk {
+		actorPut(m, c, actorKAnswer+cur.Xs[1].N, actorPair(0, d))
+	}
+	if k == 5 {
+		actorExitRecord(m, c, actorExitFinished)
+		actorPut(m, c, actorExitKFinal, d)
+		return IntV(1)
+	}
+	IntV(0)
+}
+
+// actorLoopFunc is the model loop's function in the machine's program,
+// added at the first start: loop(h, turn) takes each signal, calls the
+// turn, does what it says, and at the end runs the end probe, the OnEnd
+// actions and the end.
+func actorLoopFunc(m mut Machine) int {
+	for i in 0..m.P.Funcs.Len() {
+		let j = m.P.Funcs.Len() - 1 - i
+		if m.P.Funcs[j].Name == actorLoopName {
+			return j
+		}
+	}
+	let x = func(name string, d int, xs []int) mir.Ins { mir.Ins{Op: mir.OExt, D: d, A: -1, B: -1, C: -1, K: 0, F: 0.0, Xs: xs, S: name} }
+	let o = func(op uint8, d int, a int, b int, c int, k int) mir.Ins { mir.Ins{Op: op, D: d, A: a, B: b, C: c, K: k, F: 0.0, Xs: []int{}, S: ""} }
+	let call = func(d int, f int, arg int, fail int, u int) mir.Ins { mir.Ins{Op: mir.OCallClo, D: d, A: f, B: fail, C: u, K: 0, F: 0.0, Xs: if arg < 0 { []int{} } else { []int{arg} }, S: ""} }
+	// Locals: 0 h, 1 turn, 2 k, 3 a bool, 4 the turn's argument, 5 its
+	// answer, 6 its failure, 7 a status, 8 zero, 9 one, 10 (int, action),
+	// 11 an action, 12 unit.
+	let code = []mir.Ins{
+		o(mir.OConst, 8, -1, -1, -1, 0),
+		o(mir.OConst, 9, -1, -1, -1, 1),
+		o(mir.OLabel, -1, 0, -1, -1, 0),
+		x("ergo_actor_m_take", 2, []int{0}),
+		o(mir.OBin, 3, 2, 8, mir.BEq, 0),
+		o(mir.OBranch, -1, 3, 1, 2, 0),
+		o(mir.OLabel, -1, 2, -1, -1, 0),
+		x("ergo_actor_m_turn_arg", 4, []int{0}),
+		call(5, 1, 4, 3, 6),
+		x("ergo_actor_m_turned", 7, []int{0, 5}),
+		o(mir.OJump, -1, 7, -1, -1, 0),
+		o(mir.OLabel, -1, 3, -1, -1, 0),
+		x("ergo_actor_m_failed", 7, []int{0, 6}),
+		// 0 goes on, 1 is the end, 2 has ended (refused).
+		o(mir.OLabel, -1, 7, -1, -1, 0),
+		o(mir.OBin, 3, 7, 8, mir.BEq, 0),
+		o(mir.OBranch, -1, 3, 0, 8, 0),
+		o(mir.OLabel, -1, 8, -1, -1, 0),
+		o(mir.OBin, 3, 7, 9, mir.BEq, 0),
+		o(mir.OBranch, -1, 3, 4, 6, 0),
+		// A Stop or a drained queue: the end probe.
+		o(mir.OLabel, -1, 1, -1, -1, 0),
+		x("ergo_actor_m_probe_arg", 4, []int{0}),
+		call(5, 1, 4, -1, -1),
+		x("ergo_actor_m_probed", 7, []int{0, 5}),
+		o(mir.OBin, 3, 7, 8, mir.BEq, 0),
+		o(mir.OBranch, -1, 3, 4, 6, 0),
+		// The end: its actions, in the order they came, then the end.
+		o(mir.OLabel, -1, 4, -1, -1, 0),
+		x("ergo_actor_m_end_take", 12, []int{0}),
+		o(mir.OLabel, -1, 5, -1, -1, 0),
+		x("ergo_actor_m_end_next", 10, []int{0}),
+		o(mir.OField, 7, 10, 0, -1, 0),
+		o(mir.OBin, 3, 7, 8, mir.BEq, 0),
+		o(mir.OBranch, -1, 3, 9, 10, 0),
+		o(mir.OLabel, -1, 9, -1, -1, 0),
+		o(mir.OField, 11, 10, 1, -1, 0),
+		call(12, 11, -1, -1, -1),
+		o(mir.OJump, -1, 5, -1, -1, 0),
+		o(mir.OLabel, -1, 10, -1, -1, 0),
+		x("ergo_actor_m_end", 12, []int{0}),
+		o(mir.OLabel, -1, 6, -1, -1, 0),
+		o(mir.ORet, -1, -1, -1, -1, 0),
+	}
+	let locals = []int{mir.TInt, mir.TInt, mir.TInt, mir.TBool, mir.TInt, mir.TInt, mir.TInt, mir.TInt, mir.TInt, mir.TInt, mir.TInt, mir.TInt, mir.TUnit}
+	let f = mir.NewFunc(actorLoopName, 2, locals, mir.TUnit, []int{}, code, 11)
+	let mut at = []int{}
+	for _ in 0..f.Labels {
+		at = at.Append(-1)
+	}
+	for pc, ins in f.Code {
+		if ins.Op == mir.OLabel {
+			at[ins.A] = pc
+		}
+	}
+	m.P.Funcs = m.P.Funcs.Append(f)
+	m.labels = m.labels.Append(at)
+	m.P.Funcs.Len() - 1
 }
 
 // ActorInboxIsFirstComeFirstServed: an actor of capacity 4 sent three

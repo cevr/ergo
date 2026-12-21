@@ -1,0 +1,593 @@
+import compiler/check/store
+import compiler/nb2/mir
+import compiler/syntax
+import dense
+import option
+import slices
+import strings
+
+// The closure form of an actor in the lowering (docs/specs/native-backend/
+// actor-rows.md, "The lowering of the closure form"; AR-4b part 2): one
+// form of an actor's step for both tiers. start builds the turn, a
+// closure over its step, kind, next, out, delay, workOf, hasWork and
+// hasExit and its capabilities, and starts the actor with
+// ergo_actor_clo_start (compiler/nativert/actor_clo.c); the mailbox loop
+// is actor.c's on the compiled tier and the interpreter's model of it
+// (interp/actor.ergo) on the other. The handle's Send, Ask, State, Stop,
+// Drain, live and halt are the ergo_actor_clo_* calls.
+//
+// Words. A state, a message, a decision and a failure cross as one box
+// each (ergo_actor_box_new; its value read by ergo_actor_box_value and
+// the box dropped by ergo_actor_box_drop), an int local the MIR moves by
+// hand: rc.Insert never sees one. An out parameter's call gives the pair
+// (word, status).
+//
+// The turn takes ErgoActorTurn (state box, message box; both its own)
+// and answers ErgoActorTurnOut {kind, next box or 0, box of the
+// decision}, or fails with the box of its step's failure. What it does
+// not lower yet it answers with kind 7 (actorcloRefused) and the box of
+// the refusal's text; a message box of 0 is the interpreter's end probe.
+
+// actorcloRefused is the turn's kind for a refusal: actor.c ends the
+// actor DEFECTED on it, the interpreter's loop ends it refused.
+let actorcloRefused = 7
+
+// actorcloStopped and actorcloFailed are actor.h's ERGO_SEND_STOPPED and
+// ERGO_SEND_FAILED.
+let actorcloStopped = 1
+let actorcloFailed = 3
+
+// actorcloTurnType and actorcloOutType are ErgoActorTurn's and
+// ErgoActorTurnOut's layouts: two words, three words.
+func actorcloTurnType(pb mut Pb) int { mir.TupleOf(&pb.tab, []int{mir.TInt, mir.TInt}) }
+
+func actorcloOutType(pb mut Pb) int { mir.TupleOf(&pb.tab, []int{mir.TInt, mir.TInt, mir.TInt}) }
+
+// actorcloPairType is an out parameter call's (word, status).
+func actorcloPairType(pb mut Pb) int { mir.TupleOf(&pb.tab, []int{mir.TInt, mir.TInt}) }
+
+// actorcloBox is a new box of the local v (of type t): an int local.
+func actorcloBox(fb mut Fb, t int, v int) int {
+	let d = descOf(fb, t)
+	actorsExt(fb, mir.TInt, "ergo_actor_box_new", []int{d, v})
+}
+
+// actorcloOpen is a new reference to the value of type t in box b, and
+// b dropped.
+func actorcloOpen(fb mut Fb, t int, b int) int {
+	let v = actorsExt(fb, t, "ergo_actor_box_value", []int{b})
+	let _ = actorsExt(fb, -1, "ergo_actor_box_drop", []int{b})
+	v
+}
+
+// actorcloPair calls sym on xs, an out parameter's call: (word, status),
+// the status's 32 bits (a uint32 in C).
+func actorcloPair(pb mut Pb, fb mut Fb, sym string, xs []int) (int, int) {
+	let r = actorsExt(fb, actorcloPairType(pb), sym, xs)
+	let w = newLocal(fb, mir.TInt)
+	emit(fb, ins(mir.OField, w, r, 0, -1))
+	(w, actorcloStatus(fb, r, 1))
+}
+
+// actorcloStatus is field i of the local r (or r itself, i < 0) cut to a
+// uint32 status.
+func actorcloStatus(fb mut Fb, r int, i int) int {
+	let mut st = r
+	if i >= 0 {
+		st = newLocal(fb, mir.TInt)
+		emit(fb, ins(mir.OField, st, r, i, -1))
+	}
+	let m = newLocal(fb, mir.TInt)
+	emit(fb, ins(mir.OBin, m, st, constInt(fb, mir.TInt, 4294967295), mir.BAnd))
+	m
+}
+
+// actorcloAnswer returns the turn's ErgoActorTurnOut {kind, next, out}.
+func actorcloAnswer(pb mut Pb, fb mut Fb, kind int, next int, out int) {
+	let o = newLocal(fb, actorcloOutType(pb))
+	emit(fb, mir.Ins{..ins(mir.ORec, o, -1, -1, -1), Xs: []int{kind, next, out}})
+	emit(fb, ins(mir.ORet, -1, o, -1, -1))
+}
+
+// actorcloRefuse answers the turn's refusal why (kind 7, its text's box),
+// after dropping the box b (-1: none).
+func actorcloRefuse(pb mut Pb, fb mut Fb, why string, b int) {
+	if b >= 0 {
+		let _ = actorsExt(fb, -1, "ergo_actor_box_drop", []int{b})
+	}
+	let tb = actorcloBox(fb, mir.TString, constStr(pb, fb, why))
+	actorcloAnswer(pb, fb, constInt(fb, mir.TInt, actorcloRefused), constInt(fb, mir.TInt, 0), tb)
+}
+
+// actorcloStart is the end of start's body in fb once its checks ran:
+// the turn's closure over start's parameters (step 4, kind 12, next 13,
+// out 14, delay 6, workOf 7, hasWork 8, hasExit 10) and capabilities, the
+// first state's box, and ergo_actor_clo_start with capacity 15.
+func actorcloStart(pb mut Pb, fb mut Fb, ops []dense.ID[store.TKey], name string, pos mir.Pos) fails Refused {
+	let n = ops.Len() - 3
+	let mut caps = []int{}
+	for i in n..fb.params {
+		caps = caps.Append(i)
+	}
+	let fi = try actorcloTurn(pb, fb, ops, name, pos)
+	let cl = newLocal(fb, mir.FuncFails(&pb.tab, []int{actorcloTurnType(pb)}, actorcloOutType(pb), []int{mir.TInt}))
+	emit(fb, mir.Ins{..ins(mir.OClosure, cl, fi, -1, -1), Xs: []int{4, 12, 13, 14, 6, 7, 8, 10}.Concat(caps)})
+	let s0 = actorcloBox(fb, fb.locals[0], 0)
+	// The descriptors of S and D follow for the interpreter's model (its
+	// zero answers); actor_clo.c's entry takes the first three.
+	let h = actorsExt(fb, fb.result, "ergo_actor_clo_start", []int{cl, s0, 15, descOf(fb, fb.locals[0]), descOf(fb, fb.subst[2])})
+	emit(fb, ins(mir.ORet, -1, h, -1, -1))
+}
+
+// actorcloTurn is the function of start's turn at sf's instance: over
+// the captures (step, kind, next, out, delay, workOf, hasWork, hasExit)
+// and start's capabilities, its one parameter the turn.
+func actorcloTurn(pb mut Pb, sf mut Fb, ops []dense.ID[store.TKey], name string, pos mir.Pos) int fails Refused {
+	let mut key = "nb2.actor.turn[" + name
+	for t in sf.locals[0:sf.params] {
+		key = key + "," + pb.tab.Types[t].Key
+	}
+	key = key + "]"
+	match pb.byKey.Get(key) {
+	case option.Some as i:
+		return i.Value
+	case option.None:
+	}
+	let mut fb = try newFb(pb, sf.pkg, sf.file, sf.subst, 8)
+	fb.pos = pos
+	let mut cs = []int{}
+	for p in []int{4, 12, 13, 14, 6, 7, 8, 10} {
+		cs = cs.Append(newLocal(&fb, sf.locals[p]))
+	}
+	let step = cs[0]
+	let kind = cs[1]
+	let next = cs[2]
+	let out = cs[3]
+	let hasExit = cs[7]
+	try capParams(pb, &fb, ops[ops.Len()-1])
+	let t = newLocal(&fb, actorcloTurnType(pb))
+	fb.params = fb.params + 1
+	fb.result = actorcloOutType(pb)
+	fb.failset = []int{mir.TInt}
+	let tS = sf.locals[0]
+	let tE = sf.subst[1]
+	let sb = newLocal(&fb, mir.TInt)
+	emit(&fb, ins(mir.OField, sb, t, 0, -1))
+	let mb = newLocal(&fb, mir.TInt)
+	emit(&fb, ins(mir.OField, mb, t, 1, -1))
+	let probe = newLabel(&fb)
+	actorsIf(&fb, mb, 0, probe)
+	let s = actorcloOpen(&fb, tS, sb)
+	let e = actorcloOpen(&fb, tE, mb)
+	let d = try actorcloStep(pb, &fb, ops[4], step, s, e)
+	let kd = try actorsCall(pb, &fb, ops[12], kind, []int{d})
+	let db = actorcloBox(&fb, fb.locals[d], d)
+	let zero = constInt(&fb, mir.TInt, 0)
+	let kept = newLabel(&fb)
+	let doneL = newLabel(&fb)
+	// Ignore (3) and Reject (4) commit nothing.
+	actorsIf(&fb, kd, 3, kept)
+	actorsIf(&fb, kd, 4, kept)
+	actorsIf(&fb, kd, 5, doneL)
+	let told = newLabel(&fb)
+	let untold = newLabel(&fb)
+	actorsIf(&fb, kd, 2, told)
+	actorsIf(&fb, kd, 6, told)
+	jump(&fb, untold)
+	label(&fb, told)
+	let _ = try actorsCall(pb, &fb, ops[14], out, []int{d})
+	label(&fb, untold)
+	// An Enter (0) or an Emit (2) ends the entry: its exit action first.
+	let entered = newLabel(&fb)
+	let stays = newLabel(&fb)
+	actorsIf(&fb, kd, 0, entered)
+	actorsIf(&fb, kd, 2, entered)
+	jump(&fb, stays)
+	label(&fb, entered)
+	let refuseExit = newLabel(&fb)
+	let hx = try actorsCall(pb, &fb, ops[10], hasExit, []int{s})
+	let goes = newLabel(&fb)
+	emit(&fb, ins(mir.OBranch, -1, hx, refuseExit, goes))
+	label(&fb, goes)
+	let s2 = try actorsCall(pb, &fb, ops[13], next, []int{s, d})
+	let (timed, worked) = try actorsTimed(pb, &fb, ops, cs[4], cs[5], cs[6], s2)
+	let refuseTimed = newLabel(&fb)
+	let refuseWork = newLabel(&fb)
+	let untimed = newLabel(&fb)
+	let unworked = newLabel(&fb)
+	emit(&fb, ins(mir.OBranch, -1, timed, refuseTimed, untimed))
+	label(&fb, untimed)
+	emit(&fb, ins(mir.OBranch, -1, worked, refuseWork, unworked))
+	label(&fb, unworked)
+	actorcloAnswer(pb, &fb, kd, actorcloBox(&fb, tS, s2), db)
+	// A Stay (1) or a Tell (6) commits and keeps the entry.
+	label(&fb, stays)
+	let s3 = try actorsCall(pb, &fb, ops[13], next, []int{s, d})
+	actorcloAnswer(pb, &fb, kd, actorcloBox(&fb, tS, s3), db)
+	label(&fb, kept)
+	actorcloAnswer(pb, &fb, kd, zero, db)
+	// Done (5): its output, the entry's exit action, the end.
+	label(&fb, doneL)
+	let _ = try actorsCall(pb, &fb, ops[14], out, []int{d})
+	let hd = try actorsCall(pb, &fb, ops[10], hasExit, []int{s})
+	let finish = newLabel(&fb)
+	emit(&fb, ins(mir.OBranch, -1, hd, refuseExit, finish))
+	label(&fb, finish)
+	actorcloAnswer(pb, &fb, kd, zero, db)
+	label(&fb, refuseExit)
+	actorcloRefuse(pb, &fb, "actor.start: a state with an exit action waits on AR-7", db)
+	label(&fb, refuseTimed)
+	actorcloRefuse(pb, &fb, "actor.start: a state with a timer (After) waits on AR-6", db)
+	label(&fb, refuseWork)
+	actorcloRefuse(pb, &fb, "actor.start: a state with a work waits on AR-6", db)
+	// The end probe (the interpreter's, at a Stop or a drained queue): the
+	// last entry's exit action.
+	label(&fb, probe)
+	let sl = actorcloOpen(&fb, tS, sb)
+	let he = try actorsCall(pb, &fb, ops[10], hasExit, []int{sl})
+	let ends = newLabel(&fb)
+	let probeExit = newLabel(&fb)
+	emit(&fb, ins(mir.OBranch, -1, he, probeExit, ends))
+	label(&fb, ends)
+	actorcloAnswer(pb, &fb, constInt(&fb, mir.TInt, 3), constInt(&fb, mir.TInt, 0), constInt(&fb, mir.TInt, 0))
+	label(&fb, probeExit)
+	actorcloRefuse(pb, &fb, "actor.start: a state with an exit action waits on AR-7", -1)
+	let mut muts = []bool{}
+	for _ in 0..fb.params {
+		muts = muts.Append(false)
+	}
+	let i = pb.funcs.Len()
+	pb.funcs = pb.funcs.Append(mir.Func{..mir.NewFunc(key, fb.params, fb.locals, fb.result, fb.failset, fb.code, fb.labels), MutArgs: muts, Pos: pos})
+	pb.keys = pb.keys.Append(key)
+	pb.byKey = pb.byKey.Put(key, i)
+	i
+}
+
+// actorcloStep calls start's step (the closure local step, of start's
+// parameter type t) on s and e: the decision. A failure of the step (its
+// F, one type) fails the turn with its box.
+func actorcloStep(pb mut Pb, fb mut Fb, t dense.ID[store.TKey], step int, s int, e int) int fails Refused {
+	let sg = try actorsSig(pb, fb, t)
+	let np = sg.Len() - 3
+	let rt = try typeIn(pb, fb.pkg, sg[np], fb.subst)
+	let fs = try failsOf(pb, fb.pkg, sg[np+1], fb.subst)
+	let d = newLocal(fb, rt)
+	let xs = []int{s, e}.Concat(try capArgs(pb, fb, sg[np+2], []dense.ID[store.TKey]{}))
+	if fs.Len() == 0 {
+		emit(fb, mir.Ins{..ins(mir.OCallClo, d, step, -1, -1), Xs: xs})
+		return d
+	}
+	if fs.Len() > 1 {
+		return refuse("actor.start: a step of \(fs.Len()) failure types")
+	}
+	let failed = newLabel(fb)
+	let u = newLocal(fb, failUnion(pb, fs))
+	emit(fb, mir.Ins{..ins(mir.OCallClo, d, step, failed, u), Xs: xs})
+	let ok = newLabel(fb)
+	jump(fb, ok)
+	label(fb, failed)
+	let f = newLocal(fb, fs[0])
+	emit(fb, ins(mir.OPayload, f, u, -1, -1))
+	emit(fb, ins(mir.OFail, -1, actorcloBox(fb, fs[0], f), 0, -1))
+	label(fb, ok)
+	d
+}
+
+// actorcloLive is live(a)'s body in fb (its parameter the handle): the
+// state, or its failure (failset's one) once the actor stopped.
+func actorcloLive(pb mut Pb, fb mut Fb) {
+	let (w, st) = actorcloPair(pb, fb, "ergo_actor_clo_state", []int{0})
+	let no = newLabel(fb)
+	statusIs(fb, st, 0, no)
+	emit(fb, ins(mir.ORet, -1, actorcloOpen(fb, fb.result, w), -1, -1))
+	label(fb, no)
+	let _ = actorsExt(fb, -1, "ergo_actor_box_drop", []int{w})
+	failWith(fb, fb.failset[0], 0)
+}
+
+// actorcloHalt is halt(a)'s body in fb: Stop, its failure dropped.
+func actorcloHalt(pb mut Pb, fb mut Fb) {
+	let (w, _) = actorcloPair(pb, fb, "ergo_actor_clo_stop", []int{0})
+	let _ = actorsExt(fb, -1, "ergo_actor_box_drop", []int{w})
+	emit(fb, ins(mir.ORet, -1, -1, -1, -1))
+}
+
+// actorcloMethod is the call x.name(args) on the actor handle h (local,
+// of type rt; the expression se.X): Send, Ask, State, Stop and Drain.
+func actorcloMethod(pb mut Pb, fb mut Fb, n dense.ID[syntax.Node], ce syntax.CallExpr, se syntax.SelectorExpr, rt int, name string, h int) int fails Refused {
+	let tr = (try parsedOf(pb, fb)).Tree
+	let ht = pb.tab.Types[rt]
+	let hd = match pb.handles.Get(ht.Name) {
+	case option.Some as x:
+		x.Value
+	case option.None:
+		return refuse("handle: \(ht.Name) has no declaration")
+	}
+	let targs = try handleTypeArgs(pb, fb, se.X)
+	if targs.Len() != 4 {
+		return refuse("handle: actor.\(name) on an Actor of \(targs.Len()) type arguments")
+	}
+	let fs = rowElems(pb, targs[3])
+	if fs.Len() > 1 {
+		return refuse("handle: actor.\(name) of an F of \(fs.Len()) failure types")
+	}
+	if name == "State" {
+		let fi = try actorcloOpFn(pb, hd.at, fb.pos, "state", rt, -1, ht.Value, []int{}, -1, fs)
+		let d = newLocal(fb, ht.Value)
+		emit(fb, mir.Ins{..ins(mir.OCall, d, fi, -1, -1), Xs: []int{h}})
+		return d
+	}
+	if name == "Stop" || name == "Drain" {
+		let fi = try actorcloOpFn(pb, hd.at, fb.pos, if name == "Stop" { "stop" } else { "drain" }, rt, -1, -1, fs, -1, fs)
+		let d = unitLocal(fb)
+		try fallibleCall(pb, fb, n, mir.Ins{..ins(mir.OCall, d, fi, -1, -1), Xs: []int{h}}, fs, fb.backs.Len())
+		return d
+	}
+	let e = try exprTo(pb, fb, syntax.Item(tr, ce.Args, 0), ht.Elem)
+	let stopped = try failureRecord(pb, hd.at, "Stopped")
+	let mut set = []int{stopped}
+	let mut vt = -1
+	if name == "Ask" {
+		vt = match try checkedType(pb, fb, n) {
+		case option.Some as t:
+			try typeIn(pb, fb.pkg, t.Value, fb.subst)
+		case option.None:
+			return refuse("handle: actor.Ask's decision has no type")
+		}
+		for f in fs {
+			if !slices.Contains(set, f) {
+				set = set.Append(f)
+			}
+		}
+		slices.SortFunc(set, func(a int, b int) int { strings.Compare(pb.tab.Types[a].Key, pb.tab.Types[b].Key) })
+	}
+	let fi = try actorcloOpFn(pb, hd.at, fb.pos, if name == "Ask" { "ask" } else { "send" }, rt, ht.Elem, vt, set, stopped, if name == "Ask" { fs } else { []int{} })
+	let d = newLocal(fb, if vt < 0 { mir.TUnit } else { vt })
+	try fallibleCall(pb, fb, n, mir.Ins{..ins(mir.OCall, d, fi, -1, -1), Xs: []int{h, e}}, set, fb.backs.Len())
+	d
+}
+
+// actorcloOpFn is the function of the handle's operation op (send, ask,
+// state, stop or drain) on a handle of type rt (and a signal of type et,
+// -1 for none): its value of type vt (-1 for none), failing with set,
+// whose Stopped is stopped (-1: none) and whose step failure is fs's one.
+func actorcloOpFn(pb mut Pb, at int, pos mir.Pos, op string, rt int, et int, vt int, set []int, stopped int, fs []int) int fails Refused {
+	let mut key = "nb2.actor.clo." + op + "[" + pb.tab.Types[rt].Key + "," + (if et < 0 { "" } else { pb.tab.Types[et].Key }) + "," + (if vt < 0 { "" } else { pb.tab.Types[vt].Key })
+	for f in set {
+		key = key + "," + pb.tab.Types[f].Key
+	}
+	key = key + "]"
+	match pb.byKey.Get(key) {
+	case option.Some as i:
+		return i.Value
+	case option.None:
+	}
+	let ps = if et < 0 { []int{rt} } else { []int{rt, et} }
+	let mut fb = try newFb(pb, at, 0, []int{}, ps.Len())
+	fb.pos = pos
+	let mut muts = []bool{}
+	for p in ps {
+		let _ = newLocal(&fb, p)
+		muts = muts.Append(false)
+	}
+	let result = if vt < 0 { mir.TUnit } else { vt }
+	fb.result = result
+	fb.failset = set
+	let failF = newLabel(&fb)
+	if op == "send" {
+		let st = actorcloStatus(&fb, actorsExt(&fb, mir.TInt, "ergo_actor_clo_send", []int{0, actorcloBox(&fb, et, 1)}), -1)
+		let no = newLabel(&fb)
+		statusIs(&fb, st, 0, no)
+		emit(&fb, ins(mir.ORet, -1, -1, -1, -1))
+		label(&fb, no)
+		failWith(&fb, stopped, actorcloIndex(set, stopped))
+	} else if op == "ask" {
+		let (w, st) = actorcloPair(pb, &fb, "ergo_actor_clo_ask", []int{0, actorcloBox(&fb, et, 1)})
+		let no = newLabel(&fb)
+		statusIs(&fb, st, 0, no)
+		emit(&fb, ins(mir.ORet, -1, actorcloOpen(&fb, result, w), -1, -1))
+		label(&fb, no)
+		let stop = newLabel(&fb)
+		statusIs(&fb, st, actorcloFailed, stop)
+		jump(&fb, failF)
+		label(&fb, stop)
+		failWith(&fb, stopped, actorcloIndex(set, stopped))
+		label(&fb, failF)
+		actorcloFailWith(pb, &fb, w, set, fs)
+	} else if op == "state" {
+		let (w, _) = actorcloPair(pb, &fb, "ergo_actor_clo_state", []int{0})
+		emit(&fb, ins(mir.ORet, -1, actorcloOpen(&fb, result, w), -1, -1))
+	} else {
+		let (w, st) = actorcloPair(pb, &fb, if op == "stop" { "ergo_actor_clo_stop" } else { "ergo_actor_clo_drain" }, []int{0})
+		let no = newLabel(&fb)
+		statusIs(&fb, st, actorcloFailed, no)
+		jump(&fb, failF)
+		label(&fb, no)
+		let _ = actorsExt(&fb, -1, "ergo_actor_box_drop", []int{w})
+		emit(&fb, ins(mir.ORet, -1, -1, -1, -1))
+		label(&fb, failF)
+		actorcloFailWith(pb, &fb, w, set, fs)
+	}
+	let fi = pb.funcs.Len()
+	pb.funcs = pb.funcs.Append(mir.Func{..mir.NewFunc(key, ps.Len(), fb.locals, result, set, fb.code, fb.labels), MutArgs: muts, Pos: pos})
+	pb.keys = pb.keys.Append(key)
+	pb.byKey = pb.byKey.Put(key, fi)
+	fi
+}
+
+// actorcloFailWith fails with the step's failure in box w (fs's one, at
+// its index in set), or, when the step cannot fail, drops w and defects:
+// no FAILED status comes from an actor whose step has no failure.
+func actorcloFailWith(pb mut Pb, fb mut Fb, w int, set []int, fs []int) {
+	if fs.Len() == 0 {
+		let _ = actorsExt(fb, -1, "ergo_actor_box_drop", []int{w})
+		emit(fb, ins(mir.ODefect, -1, strIndex(pb, "actor: a step that cannot fail answered FAILED"), -1, -1))
+		return
+	}
+	emit(fb, ins(mir.OFail, -1, actorcloOpen(fb, fs[0], w), actorcloIndex(set, fs[0]), -1))
+}
+
+// actorcloIndex is t's index in set.
+func actorcloIndex(set []int, t int) int {
+	for i, x in set {
+		if x == t {
+			return i
+		}
+	}
+	-1
+}
+
+// actorcloLowering lowers a program on the real std
+// (actorclo_test.ergo's provider, over std_fixture_test.ergo's
+// realStdLowering).
+type actorcloLowering {
+	Lower(src string) (option.Option[mir.Program], string),
+
+	// TurnHandsEachBoxOnOnce: the turn start writes drops or hands on
+	// every box it holds exactly once on each of its paths (every
+	// decision kind 0 to 6, the refusals, the end probe and a failing
+	// step's tag 1), reads none it gave away, and holds none when it
+	// answers: the state and message boxes it takes, the next state's and
+	// the decision's boxes it makes, the failure's box it fails with.
+	//
+	// Kills fromcheck-actorclo-turn-keeps-the-decision-on-a-timer (the
+	// timer refusal answers without dropping the decision's box: the rc
+	// tier never runs that path, as the interpreter refuses its laws).
+	law TurnHandsEachBoxOnOnce(failing bool) {
+		let (mp, err) = actorcloLowering.Lower(actorcloLawSource(failing))
+		assert err == ""
+		let p = match mp {
+		case option.Some as x:
+			x.Value
+		case option.None:
+			return false
+		}
+		let mut turns = 0
+		for f in p.Funcs {
+			if strings.HasPrefix(f.Name, "nb2.actor.turn[") {
+				turns = turns + 1
+				assert actorcloBoxesOnce(f)
+			}
+		}
+		turns == 1
+	},
+}
+
+// actorcloLawSource is a program that starts an actor of a step that
+// fails (failing) or cannot, sends it a signal, stops it and reads its
+// state.
+func actorcloLawSource(failing bool) string {
+	let f = if failing { ", bad" } else { "" }
+	let stop = if failing { "\t\ta.Stop() catch {\n\t\tcase bad:\n\t\t}\n" } else { "\t\ta.Stop()\n" }
+	let body = if failing { "\tif e < 0 {\n\t\tfail bad{N: e}\n\t}\n\tmachines.Stay[int]{Next: s + e}\n" } else { "\tmachines.Stay[int]{Next: s + e}\n" }
+		"import actor\nimport machines\nimport option\nimport time\n\ntype bad { N int }\n\n" +
+		"func step(s int, e int) machines.Decision[int, int]" + (if failing { " fails bad" } else { "" }) + " {\n" + body + "}\n\n" +
+		"func untimed(s int) option.Option[machines.Timeout[int]] { option.None }\n\n" +
+		"func unworked(s int) option.Option[func(send func(e int))] { option.None }\n\n" +
+		"func unexited(s int) option.Option[func()] { option.None }\n\n" +
+		"func Main(n int) int {\n\twith context { time.Scheduler: time.NewManual(0) } {\n" +
+		"\t\tlet a = actor.StartMachine(machines.Machine[int, int, int" + f + "]{Initial: 0, Step: step, After: untimed, Work: unworked, Exit: unexited}, 1, func(o int) {})\n" +
+		"\t\ta.Send(n) catch {\n\t\tcase actor.Stopped:\n\t\t}\n" + stop + "\t\ta.State()\n\t}\n}\n"
+}
+
+// actorcloPath is one path through a turn: where it is, the boxes it
+// holds, the ones it gave away, its zero constants, and the conditions
+// that test a box against zero (the end probe's null message).
+type actorcloPath { pc int, held []int, gone []int, zeros []int, nulls Map[int, int] }
+
+// actorcloBoxesOnce is whether every path of the turn f drops or hands
+// on each box it holds once, reads none it gave away, and holds none at
+// its ORet or OFail (a defect ends a path unjudged).
+func actorcloBoxesOnce(f mir.Func) bool {
+	let mut at = Map[int, int]{}
+	for pc, x in f.Code {
+		if x.Op == mir.OLabel {
+			at = at.Put(x.A, pc)
+		}
+	}
+	let t = f.Params - 1
+	let mut todo = []actorcloPath{actorcloPath{pc: 0, held: []int{}, gone: []int{}, zeros: []int{}, nulls: Map[int, int]{}}}
+	let mut steps = 0
+	for todo.Len() > 0 {
+		let mut p = todo[todo.Len()-1]
+		todo = todo[0 : todo.Len()-1]
+		for p.pc < f.Code.Len() {
+			steps = steps + 1
+			if steps > 1000000 {
+				return false
+			}
+			let x = f.Code[p.pc]
+			p.pc = p.pc + 1
+			for r in x.Xs {
+				if slices.Contains(p.gone, r) {
+					return false
+				}
+			}
+			if x.Op == mir.OField && x.A == t {
+				p.held = p.held.Append(x.D)
+			} else if x.Op == mir.OConst && x.K == 0 {
+				p.zeros = p.zeros.Append(x.D)
+			} else if x.Op == mir.OBin && x.C == mir.BEq && slices.Contains(p.held, x.A) && slices.Contains(p.zeros, x.B) {
+				p.nulls = p.nulls.Put(x.D, x.A)
+			} else if x.Op == mir.OExt && x.S == "ergo_actor_box_new" {
+				p.held = p.held.Append(x.D)
+			} else if x.Op == mir.OExt && x.S == "ergo_actor_box_drop" || x.Op == mir.ORec {
+				for r in x.Xs {
+					if slices.Contains(p.held, r) {
+						p.held = actorcloWithout(p.held, r)
+						p.gone = p.gone.Append(r)
+					}
+				}
+				if x.Op == mir.ORec {
+					p.held = p.held.Append(x.D)
+				}
+			} else if x.Op == mir.ORet || x.Op == mir.OFail {
+				if slices.Contains(p.gone, x.A) {
+					return false
+				}
+				if x.A >= 0 {
+					p.held = actorcloWithout(p.held, x.A)
+				}
+				if p.held.Len() > 0 {
+					return false
+				}
+				p.pc = f.Code.Len()
+			} else if x.Op == mir.ODefect {
+				p.pc = f.Code.Len()
+			} else if x.Op == mir.OJump {
+				p.pc = actorcloAt(at, x.A)
+			} else if x.Op == mir.OBranch {
+				let mut yes = actorcloPath{..p, pc: actorcloAt(at, x.B)}
+				match p.nulls.Get(x.A) {
+				case option.Some as b:
+					yes = actorcloPath{..yes, held: actorcloWithout(yes.held, b.Value)}
+				case option.None:
+				}
+				todo = todo.Append(yes)
+				p.pc = actorcloAt(at, x.C)
+			} else if (x.Op == mir.OCallClo || x.Op == mir.OCall) && x.B >= 0 {
+				todo = todo.Append(actorcloPath{..p, pc: actorcloAt(at, x.B)})
+			}
+		}
+	}
+	true
+}
+
+func actorcloAt(at Map[int, int], l int) int {
+	match at.Get(l) {
+	case option.Some as pc:
+		pc.Value
+	case option.None:
+		1 << 40
+	}
+}
+
+func actorcloWithout(xs []int, x int) []int {
+	let mut out = []int{}
+	for y in xs {
+		if y != x {
+			out = out.Append(y)
+		}
+	}
+	out
+}

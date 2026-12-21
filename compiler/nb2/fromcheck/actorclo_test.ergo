@@ -1,0 +1,16 @@
+import compiler/nb2/mir
+import fs
+import option
+
+// actorcloOnStd provides actorcloLowering on the real std's folder.
+type actorcloStdLowering { std fs.Files } implements actorcloLowering
+
+func Lower(l actorcloStdLowering, src string) (option.Option[mir.Program], string) { realStdLowering{std: l.std}.Lower(src) }
+
+// actorcloNewStdLowering is the one actorcloStdLowering: the real std's
+// folder, so no law case draws one over another Files.
+func actorcloNewStdLowering() actorcloStdLowering needs TestAmbient { actorcloStdLowering{std: fs.NewTestStd()} }
+
+let actorcloOnStd = context needs TestAmbient {
+	actorcloLowering: actorcloNewStdLowering(),
+}

@@ -1,0 +1,115 @@
+import compiler/nativert
+import compiler/nb2/mir
+import compiler/objfmt
+import slices
+import strings
+
+// An actor's calls on the compiled tier (docs/specs/native-backend/
+// actor-rows.md, "The lowering of the closure form"; AR-4b part 2): the
+// ergo_actor_box_* and ergo_actor_clo_* calls fromcheck's actorclo.ergo
+// writes are compiler/nativert/actor_clo.c's entries. Every word is an
+// int local: a box. ergo_actor_box_new copies its value's bytes, so the
+// counted path duplicates the value's references first (an OExt borrows
+// its arguments); ergo_actor_box_value is inlined, the value's bytes at
+// byte 8 of the box copied into the destination and duplicated, as a
+// field read is. ergo_actor_clo_start takes its closure over, so the
+// counted path duplicates it. _ask, _state, _stop and _drain write their
+// word at the destination pair's first field and their status goes to
+// its second. Every other ergo_actor_ call (the interpreter's model's,
+// and the exit readers', OnEnd's and Changes' calls that no entry of
+// actor_clo.c serves yet) is refused by name with the entry it waits on.
+
+// actorEntries are the actor calls the compiled tier emits, each its own
+// actor_clo.c entry.
+let actorEntries = []string{"ergo_actor_box_new", "ergo_actor_box_value", "ergo_actor_box_dup", "ergo_actor_box_drop", "ergo_actor_clo_start", "ergo_actor_clo_send", "ergo_actor_clo_ask", "ergo_actor_clo_state", "ergo_actor_clo_stop", "ergo_actor_clo_drain"}
+
+// actorWaits is why the actor call s is not emitted: the actor_clo.c
+// entry it waits on, or that it is the interpreter's model's alone.
+func actorWaits(s string) string {
+	if s == "ergo_actor_m_onend" {
+		return "\(s): OnEnd waits on actor_clo.c's ergo_actor_clo_onend (AR-5's C half: an end action closure on the actor's monitor)"
+	}
+	if s == "ergo_actor_m_ended" || s == "ergo_actor_m_exit_kind" || s == "ergo_actor_m_final" || s == "ergo_actor_m_defect_text" || s == "ergo_actor_m_defect" {
+		return "\(s): the exit readers wait on actor_clo.c's ergo_actor_clo_exit (AR-5's C half: the exit record's kind and value through the handle)"
+	}
+	if strings.HasPrefix(s, "ergo_actor_m_changes_") || s == "ergo_actor_m_held" || s == "ergo_actor_m_shown" {
+		return "\(s): Changes wait on actor_clo.c's ergo_actor_clo_changes (AR-8: actor.c has no change stream, G8)"
+	}
+	"\(s): the interpreter's actor model has no compiled form"
+}
+
+// actorDarwinAbsent is whether the darwin/arm64 runtime lacks the closure
+// form (nativert.DarwinAbsent, until the darwin sitting).
+func actorDarwinAbsent() bool { slices.Contains(nativert.DarwinAbsent(), "actor_clo.c") }
+
+// actorCall emits the actor call ins (its name starts ergo_actor_).
+func actorCall[E objfmt.Emitter](c mut Ctx, e mut E, ins mir.Ins) fails NotEmitted {
+	let s = ins.S
+	let x = ins.Xs
+	if !slices.Contains(actorEntries, s) {
+		return refuse(*c, "ext", actorWaits(s))
+	}
+	if c.target == DarwinArm64 && actorDarwinAbsent() {
+		return refuse(*c, "ext", "\(s): the closure form (actor_clo.c) is not in the darwin/arm64 runtime until the darwin sitting")
+	}
+	let w = func(v int) CArg { ArgWord{V: v, Off: 0, Width: 8, Signed: false} }
+	let one = s == "ergo_actor_box_value" || s == "ergo_actor_box_dup" || s == "ergo_actor_box_drop" || s == "ergo_actor_clo_state" || s == "ergo_actor_clo_stop" || s == "ergo_actor_clo_drain"
+	let two = s == "ergo_actor_box_new" || s == "ergo_actor_clo_send" || s == "ergo_actor_clo_ask"
+	if !(one && x.Len() == 1 || two && x.Len() == 2 || s == "ergo_actor_clo_start" && x.Len() >= 3) {
+		return refuse(*c, "ext", "\(s) with \(x.Len()) arguments")
+	}
+	if s == "ergo_actor_box_dup" || s == "ergo_actor_box_drop" {
+		try callC(c, e, rtSym(c, s), []CArg{w(x[0])}, NoResult)
+		return
+	}
+	if ins.D < 0 {
+		return refuse(*c, "ext", "\(s) with no destination")
+	}
+	if s == "ergo_actor_box_value" {
+		actorValue(c, e, ins.D, x[0])
+		if c.rcMode {
+			try rcEmitDupAt(c, e, ins.D, c.P.Funcs[c.fn].Locals[ins.D], 0)
+		}
+		return
+	}
+	if s == "ergo_actor_box_new" {
+		if c.rcMode {
+			try rcEmitDupAt(c, e, x[1], c.P.Funcs[c.fn].Locals[x[1]], 0)
+		}
+		try callC(c, e, rtSym(c, s), []CArg{w(x[0]), ArgAddr{V: x[1]}}, InRegs{D: ins.D})
+		return
+	}
+	if s == "ergo_actor_clo_start" {
+		if c.rcMode {
+			try rcEmitDupAt(c, e, x[0], c.P.Funcs[c.fn].Locals[x[0]], 0)
+		}
+		try callC(c, e, rtSym(c, s), []CArg{w(x[0]), w(x[1]), ArgWord{V: x[2], Off: 0, Width: 4, Signed: false}}, InRegs{D: ins.D})
+		return
+	}
+	if s == "ergo_actor_clo_send" {
+		try callC(c, e, rtSym(c, s), []CArg{w(x[0]), w(x[1])}, InRegs{D: ins.D})
+		return
+	}
+	let dt = typeOf(*c, ins.D)
+	if dt.Fields.Len() != 2 || dt.Fields[0].Off != 0 || dt.Fields[1].Off != 8 {
+		return refuse(*c, "ext", "\(s) into a pair not laid out as two words")
+	}
+	let args = if s == "ergo_actor_clo_ask" { []CArg{w(x[0]), w(x[1]), ArgAddr{V: ins.D}} } else { []CArg{w(x[0]), ArgAddr{V: ins.D}} }
+	try callC(c, e, rtSym(c, s), args, NoResult)
+	try storeWord(c, e, ins.D, 8, c.regs.rets[0], 8)
+}
+
+// actorValue copies the value of box b (at byte 8 of it) into local d.
+func actorValue[E objfmt.Emitter](c mut Ctx, e mut E, d int, b int) {
+	let n = typeOf(*c, d).Size
+	let p = scratch(*c, 0)
+	let t = scratch(*c, 1)
+	loadTo(*c, e, p, b, 0, 8, false)
+	let mut off = 0
+	for off < n {
+		let k = chunk(n - off)
+		e.Load(t, p, 8+off, k, false)
+		storeFrom(*c, e, d, off, t, k)
+		off = off + k
+	}
+}

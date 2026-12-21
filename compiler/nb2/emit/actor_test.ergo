@@ -1,0 +1,66 @@
+import compiler/nb2/mir
+import slices
+import strings
+
+// actorTestSyms are the actor calls fromcheck lowers (actorclo.ergo,
+// actors_exit.ergo, actors_changes.ergo): the closure form's entries and
+// the model's calls on the handle that no actor_clo.c entry serves yet.
+let actorTestSyms = []string{"ergo_actor_box_new", "ergo_actor_box_value", "ergo_actor_box_dup", "ergo_actor_box_drop", "ergo_actor_clo_start", "ergo_actor_clo_send", "ergo_actor_clo_ask", "ergo_actor_clo_state", "ergo_actor_clo_stop", "ergo_actor_clo_drain", "ergo_actor_m_onend", "ergo_actor_m_ended", "ergo_actor_m_exit_kind", "ergo_actor_m_final", "ergo_actor_m_defect_text", "ergo_actor_m_defect", "ergo_actor_m_changes_open", "ergo_actor_m_changes_next", "ergo_actor_m_changes_close", "ergo_actor_m_held", "ergo_actor_m_shown", "ergo_actor_m_take"}
+
+func actorTestIns(op uint8, d int, a int, xs []int, s string, k int) mir.Ins { mir.Ins{Op: op, D: d, A: a, B: -1, C: -1, K: k, F: 0.0, Xs: xs, S: s} }
+
+// actorTestProgram is Main(argc) making the call s on word locals as its
+// arguments (its destination a word, or a (word, status) pair for the out
+// parameter calls) and giving 0.
+func actorTestProgram(s string) mir.Program {
+	let mut t = mir.NewTable()
+	let pair = mir.TupleOf(&t, []int{mir.TInt, mir.TInt})
+	let n = if s == "ergo_actor_clo_start" { 3 } else if s == "ergo_actor_box_new" || s == "ergo_actor_clo_send" || s == "ergo_actor_clo_ask" || s == "ergo_actor_m_onend" || s == "ergo_actor_m_changes_open" || s == "ergo_actor_m_changes_next" || s == "ergo_actor_m_changes_close" { 2 } else { 1 }
+	let d = if s == "ergo_actor_clo_ask" || s == "ergo_actor_clo_state" || s == "ergo_actor_clo_stop" || s == "ergo_actor_clo_drain" { 5 } else if s == "ergo_actor_box_dup" || s == "ergo_actor_box_drop" { -1 } else { 4 }
+	let mut xs = []int{}
+	for i in 0..n {
+		xs = xs.Append(1 + i)
+	}
+	let main = mir.Func{..mir.NewFunc("Main", 1, []int{mir.TInt, mir.TInt, mir.TInt, mir.TInt, mir.TInt, pair}, mir.TInt, []int{}, []mir.Ins{
+		actorTestIns(mir.OConst, 1, -1, []int{}, "", 0),
+		actorTestIns(mir.OConst, 2, -1, []int{}, "", 0),
+		actorTestIns(mir.OConst, 3, -1, []int{}, "", 0),
+		actorTestIns(mir.OExt, d, -1, xs, s, 0),
+		actorTestIns(mir.OConst, 4, -1, []int{}, "", 0),
+		actorTestIns(mir.ORet, -1, 4, []int{}, "", 0),
+	}, 0), MutArgs: []bool{false}}
+	mir.Program{Types: t, Funcs: []mir.Func{main}, Strs: []string{}, Entry: 0, Globals: []int{}, Inits: []int{}}
+}
+
+// ActorCallsAreTheClosureFormOrRefusedByName: every actor call fromcheck
+// lowers is, on linux/amd64 and linux/arm64, its actor_clo.c entry
+// (never refused at the call) when it is one of the closure form's, and
+// refused by the entry it waits on otherwise, never by the interpreter's
+// model's AR-4b line; on darwin/arm64 the closure form's calls are
+// refused by name while nativert.DarwinAbsent() lists actor_clo.c.
+//
+// Kills emit-actor-clo-emitted-on-darwin (the darwin guard gone: a
+// darwin image would call entries its runtime does not hold).
+law ActorCallsAreTheClosureFormOrRefusedByName(pick uint8, arch uint8) {
+	let s = actorTestSyms[int(pick)%actorTestSyms.Len()]
+	let k = int(arch) % 3
+	let t = if k == 0 { LinuxAmd64 } else if k == 1 { LinuxArm64 } else { DarwinArm64 }
+	let (op, why) = actorTestEmit(t, actorTestProgram(s))
+	if !slices.Contains(actorEntries, s) {
+		return op == "ext" && why == actorWaits(s) && strings.Contains(why, s) && !strings.Contains(why, "AR-4b")
+	}
+	if t == DarwinArm64 && actorDarwinAbsent() {
+		return op == "ext" && strings.Contains(why, s) && strings.Contains(why, "actor_clo.c")
+	}
+	!(op == "ext" && strings.Contains(why, s))
+}
+
+// actorTestEmit links p for t with no runtime: the refusal's op and why,
+// ("", "") when it links.
+func actorTestEmit(t Target, p mir.Program) (string, string) {
+	let _ = LinkedFor(t, p, [][]byte{}) catch {
+	case NotEmitted as ne:
+		return (ne.Op, ne.Why)
+	}
+	("", "")
+}

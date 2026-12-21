@@ -673,18 +673,86 @@ func drainTasks[E objfmt.Emitter](c mut Ctx, e mut E) {
 	}
 }
 
-// spawns is whether some function of p starts a task or a Set's member
-// on its own fiber (ergo_task_spawn, ergo_set_spawn); a program that does not keeps the entry of
-// mainOnStack and names no scheduler symbol.
+// spawns is whether some function of p starts something that runs on a
+// scheduler worker (spawnStart): a program that does not keeps the entry
+// of mainOnStack and names no scheduler symbol.
 func spawns(p mir.Program) bool {
 	for f in p.Funcs {
 		for x in f.Code {
-			if x.Op == mir.OExt && (x.S == "ergo_task_spawn" || x.S == "ergo_set_spawn") {
+			if x.Op == mir.OExt && spawnStart(x.S) {
 				return true
 			}
 		}
 	}
 	false
+}
+
+// spawnStart is whether the extern name starts something that runs on a
+// scheduler worker: a task (ergo_task_spawn), a Set's member
+// (ergo_set_spawn) or an actor (ergo_actor_clo_start, whose turns its
+// mailbox runs on the workers).
+func spawnStart(name string) bool { name == "ergo_task_spawn" || name == "ergo_set_spawn" || name == "ergo_actor_clo_start" }
+
+// MainRunsOnTheSchedulerExactlyWhenSomethingStarts: a program that
+// starts a task, a Set's member or an actor, or any mix of them, calls
+// ergo_main_on_fiber (Main is the scheduler's root fiber, where the
+// first parking call can park), and a program that starts none names no
+// scheduler symbol (mainOnStack): the one promised fact of spawns, which
+// entry and which symbols, never the emitted bytes.
+//
+// Kills emit-entry-spawns-misses-the-actor (an actor's start alone
+// leaves Main on the kernel's stack: its first State or Send aborts).
+law MainRunsOnTheSchedulerExactlyWhenSomethingStarts(task bool, member bool, actor bool) {
+	let obj = objectWith(entryStarts(task, member, actor), true, false, false) catch {
+	case NotEmitted:
+		return false
+	}
+	let fiber = entryNames(obj, "ergo_main_on_fiber")
+	let named = fiber || entryNames(obj, "ergo_task_spawn") || entryNames(obj, "ergo_sched_run")
+	fiber == (task || member || actor) && named == fiber
+}
+
+// entryNames is whether the object obj leaves the symbol name undefined
+// (a call the runtime's objects answer).
+func entryNames(obj []byte, name string) bool {
+	let d = objfmt.DecodeELF64(obj) catch {
+	case objfmt.DecodeError:
+		return false
+	}
+	for i, s in d.SymNames {
+		if s == name && d.SymShndx[i] == uint32(0) {
+			return true
+		}
+	}
+	false
+}
+
+func entryIns(op uint8, d int, a int, xs []int, s string, k int) mir.Ins { mir.Ins{Op: op, D: d, A: a, B: -1, C: -1, K: k, F: 0.0, Xs: xs, S: s} }
+
+// entryStarts is a Main that starts a task (task), a Set's member
+// (member) and an actor (actor), each as fromcheck lowers its start, and
+// gives 0.
+func entryStarts(task bool, member bool, actor bool) mir.Program {
+	let mut t = mir.NewTable()
+	let body = mir.FuncFails(&t, []int{}, mir.TInt, []int{})
+	let each = mir.FuncFails(&t, []int{}, mir.TUnit, []int{})
+	let th = mir.Handle(&t, "entry.Task", mir.TInt)
+	let sh = mir.Handle(&t, "entry.Set", mir.TInt)
+	let mut code = []mir.Ins{entryIns(mir.OTypeDesc, 1, -1, []int{}, "", mir.TInt), entryIns(mir.OConst, 2, -1, []int{}, "", 1)}
+	if task {
+		code = code.Append(entryIns(mir.OClosure, 3, 0, []int{}, "", 0)).Append(entryIns(mir.OExt, 4, -1, []int{3, 1, 1}, "ergo_task_spawn", 0))
+	}
+	if member {
+		code = code.Append(entryIns(mir.OExt, 5, -1, []int{1, 2}, "ergo_set_new", 0)).Append(entryIns(mir.OClosure, 6, 1, []int{}, "", 0)).Append(entryIns(mir.OExt, 7, -1, []int{5, 6}, "ergo_set_spawn", 0))
+	}
+	if actor {
+		code = code.Append(entryIns(mir.OClosure, 8, 0, []int{}, "", 0)).Append(entryIns(mir.OExt, 9, -1, []int{8, 2, 2, 1, 1}, "ergo_actor_clo_start", 0))
+	}
+	code = code.Append(entryIns(mir.OConst, 10, -1, []int{}, "", 0)).Append(entryIns(mir.ORet, -1, 10, []int{}, "", 0))
+	let one = mir.NewFunc("entryOne", 0, []int{mir.TInt}, mir.TInt, []int{}, []mir.Ins{entryIns(mir.OConst, 0, -1, []int{}, "", 1), entryIns(mir.ORet, -1, 0, []int{}, "", 0)}, 0)
+	let none = mir.NewFunc("entryNone", 0, []int{}, mir.TUnit, []int{}, []mir.Ins{entryIns(mir.ORet, -1, -1, []int{}, "", 0)}, 0)
+	let main = mir.Func{..mir.NewFunc("Main", 1, []int{mir.TInt, mir.TInt, mir.TInt, body, th, sh, each, mir.TInt, body, mir.TInt, mir.TInt}, mir.TInt, []int{}, code, 0), MutArgs: []bool{false}}
+	mir.Program{Types: t, Funcs: []mir.Func{one, none, main}, Strs: []string{}, Entry: 2, Globals: []int{}, Inits: []int{}}
 }
 
 // defectCode is nb2.defect(msg, len) on x86-64 Linux: write(2, msg, len),
