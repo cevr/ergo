@@ -1,0 +1,54 @@
+
+import option
+
+law ZZCapFor(a int) {
+	let mut fs = []func() int{}
+	for x in []int{1, 2, 3} {
+		fs = fs.Append(func() int { x })
+	}
+	fs[0]() == 1 && fs[2]() == 3
+}
+
+law ZZCapLet(a int) {
+	let mut fs = []func() int{}
+	for x in []int{1, 2, 3} {
+		let y = x + 0
+		fs = fs.Append(func() int { y })
+	}
+	fs[0]() == 1 && fs[2]() == 3
+}
+
+law ZZCapMatch(a int) {
+	let mut fs = []func() int{}
+	for x in []option.Option[int]{option.Some[int]{Value: 1}, option.None, option.Some[int]{Value: 3}} {
+		match x {
+		case option.Some[int] as s:
+			fs = fs.Append(func() int { s.Value })
+		case option.None:
+		}
+	}
+	fs[0]() == 1 && fs[1]() == 3
+}
+
+law ZZCapEachNode(a string) {
+	let kids = []Node{Text("x"), Int(5)}
+	let mut late = []Child{}
+	for n in kids {
+		late = late.Append(Each([]int{0}, func(i int) Node { n }))
+	}
+	Render(Div(late)) == "<div>x5</div>"
+}
+
+law ZZCapMatchNode(a string) {
+	let kids = []Child{Text("x"), Int(5)}
+	let mut late = []Child{}
+	for x in kids {
+		match x {
+		case Attr as at:
+			late = late.Append(at)
+		case Node as n:
+			late = late.Append(Each([]int{0}, func(i int) Node { n }))
+		}
+	}
+	Render(Div(late)) == "<div>x5</div>"
+}

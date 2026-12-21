@@ -1,0 +1,23 @@
+
+import fs
+
+law ZZLit(name string) {
+	let m = NewMemory()
+	let made = func() string fails fs.NotFound | fs.Denied | fs.Failed {
+		let s = try fs.NewScratch(m, m, ".", "t")
+		s.Path
+	}
+	let path = try made()
+	path != ""
+}
+
+func zzNamed(m Memory) string fails fs.NotFound | fs.Denied | fs.Failed {
+	let s = try fs.NewScratch(m, m, ".", "t")
+	s.Path
+}
+
+law ZZNam(name string) {
+	let m = NewMemory()
+	let path = try zzNamed(m)
+	path != ""
+}
