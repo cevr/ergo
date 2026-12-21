@@ -745,7 +745,9 @@ func performHostFsOp(op string, args []V, at string, cwd string, h option.Option
 		HostOp{..none, Ints: []int{renameErrno(args[0].S, args[1].S)}}
 	case "ergo_fs_remove":
 		HostOp{..none, Ints: []int{removeErrno(args[0].S)}}
-	case "ergo_fs_link" | "ergo_fs_exchange":
+	case "ergo_fs_link":
+		hostlinkAnswer(args[0].S, args[1].S, at, h)
+	case "ergo_fs_exchange":
 		HostOp{..none, Ints: []int{enosys}}
 	case "ergo_fs_clone":
 		match h {
