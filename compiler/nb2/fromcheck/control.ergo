@@ -86,6 +86,22 @@ law AnEndingValueOfTheFailsRowFailsOnTheNativeRoute(shape uint8, inst uint8, bad
 
 let controlEndingSrc = "type X {}\n\ntype Y {}\n\ntype U = X | Y\n\nfunc last[T, E](v T, e E, bad bool) T fails E {\n\tif !bad {\n\t\treturn v\n\t}\n\te\n}\n\nfunc arm[T, E](v T, e E, bad bool) T fails E {\n\tmatch bad {\n\tcase true:\n\t\te\n\tcase false:\n\t\tv\n\t}\n}\n\nfunc pick[T, E](v T, e E, bad bool) T fails E {\n\tif bad {\n\t\treturn e\n\t}\n\treturn v\n}\n\nfunc caught[T, E](v T, e E, bad bool) T fails E {\n\tlet r = pick[T, E](v, e, bad) catch {\n\tcase err:\n\t\treturn err\n\t}\n\tr\n}\n\nfunc tailIf[T, E](v T, e E, bad bool) T fails E {\n\tif bad {\n\t\te\n\t} else {\n\t\tv\n\t}\n}\n\nfunc tailTry[T, E](v T, e E, bad bool) T fails E {\n\ttry pick[T, E](v, e, bad)\n}\n\n"
 
+// controlFailEnding fails the function with l, a value that ends it as a
+// failure (the checker's ending fact). A law's row may not list it (a
+// catch arm's "return c" of an error value, rows.md, Error rows 4): there
+// coerce carries it out as the law's failure (its open row; types.md
+// Laws 7), as the Go route's error result does.
+func controlFailEnding(pb mut Pb, fb mut Fb, l int) fails Refused {
+	let have = fb.locals[l]
+	for f in fb.failset {
+		if have == f {
+			try failLocal(pb, fb, l)
+			return
+		}
+	}
+	try retValue(pb, fb, l)
+}
+
 // failLocal fails the function with l, a failure of its fails row.
 func failLocal(pb mut Pb, fb mut Fb, l int) fails Refused {
 	let have = fb.locals[l]
@@ -125,7 +141,7 @@ func valueOf(pb mut Pb, fb mut Fb, n dense.ID[syntax.Node], want int) int fails 
 			// ending fact): it leaves here, as "return e" does.
 			let v = try lowerExpr(pb, fb, es.X, if fb.failset.Len() == 1 { fb.failset[0] } else { -1 })
 			try closeEnclosing(pb, fb, n) // the blocks left release (R5)
-			try failLocal(pb, fb, v)
+			try controlFailEnding(pb, fb, v)
 			return deadLocal(fb, want)
 		}
 		try exprTo(pb, fb, es.X, want)
@@ -407,7 +423,7 @@ func stmt(pb mut Pb, fb mut Fb, n dense.ID[syntax.Node]) fails Refused {
 			let v = try lowerExpr(pb, fb, x.Value, if !failing { fb.result } else if fb.failset.Len() == 1 { fb.failset[0] } else { -1 })
 			try closeEnclosing(pb, fb, n) // the blocks left release (R5)
 			if failing {
-				try failLocal(pb, fb, v)
+				try controlFailEnding(pb, fb, v)
 			} else {
 				try retValue(pb, fb, v)
 			}
