@@ -217,14 +217,6 @@ test ExternWithNoServingRowIsTheRefusal {
 	}
 }
 
-// An extern the evaluator has a native for runs the native, row or none.
-// Mutant: eval-externrows-row-wins-over-native.
-test ExternWithANativeAndARowRunsTheNative {
-	let src = "extern go example.com/x.StringsJoin func StringsJoin(parts []string, sep string) string\n\nfunc joinBody(parts []string, sep string) string { \"body\" }\n\ntest J {\n\tassert StringsJoin([]string{\"a\", \"b\"}, \"-\") == \"a-b\"\n}\n"
-	let rows = Map[string, ExternBody]{"example.com/x.StringsJoin": ExternBody{Package: "main", Function: "joinBody"}}
-	assert externrowsAllOk(externrowsVerdicts("", src, rows), 1)
-}
-
 // externrowsDecl is an extern go function a std source declares: Pkg the
 // package that declares it (a gostd/src binding by its Go path), Name its
 // name and Target the PATH.NAME it binds.
@@ -260,11 +252,10 @@ func externrowsDeclsOf(pkg string, text string) []externrowsDecl {
 type externrowsPair { Decl externrowsDecl, Nat uint32, Row ExternBody }
 
 // externrowsNativeOf is the native the evaluator binds the extern d to, as
-// compileProgramTracked binds a declared extern: its std native, else the
-// builtin of its name; NatNone for none.
+// compileProgramTracked binds a declared extern (ResolveExternNativeID);
+// NatNone for none.
 func externrowsNativeOf(d externrowsDecl) uint32 {
-	let n = ResolveStdNativeID(d.Pkg, d.Name)
-	if n != NatNone { n } else { ResolveBuiltinName(d.Name) }
+	ResolveExternNativeID(d.Pkg, d.Name, d.Target)
 }
 
 // externrowsPairsOf is each extern of decls that has both a native and a

@@ -6,8 +6,8 @@ import strings
 
 // JSONC is the content mapper of a .jsonc file, for an ergo.mod line
 // "map *.jsonc datafile.JSONC": std json's ParseJSONC gives the strict
-// JSON text of the file, which is read into a Tree (TreeOf) and emitted
-// (Emit), its package's Value the whole file. A UTF-8 byte order mark
+// JSON text of the file, which is read into a datafileTree (datafileTreeOf) and emitted
+// (datafileEmit), its package's Value the whole file. A UTF-8 byte order mark
 // before the text is passed over. A text that is not one JSONC value is
 // one Error at its byte in the file, its line and column in the message,
 // and no source; a collision's Error stands at the key in the file. The
@@ -24,8 +24,8 @@ func JSONC(input content.ContentInput) content.MappedErgo {
 
 // JSON5 is the content mapper of a .json5 file, for an ergo.mod line
 // "map *.json5 datafile.JSON5": std json's ParseJSON5 gives the strict
-// JSON text of the file, which is read into a Tree (TreeOf) and emitted
-// (Emit), its package's Value the whole file. A UTF-8 byte order mark
+// JSON text of the file, which is read into a datafileTree (datafileTreeOf) and emitted
+// (datafileEmit), its package's Value the whole file. A UTF-8 byte order mark
 // before the text is passed over. A text that is not one JSON5 value is
 // one Error at its byte in the file, its line and column in the message,
 // and no source; a collision's Error stands at the key in the file. The
@@ -50,14 +50,14 @@ func json5Strict5(text string) string fails json.Malformed {
 	try json.ParseJSON5(text, 0, 0)
 }
 
-// json5Mapped reads strict JSON text as a Tree and emits it for input's
+// json5Mapped reads strict JSON text as a datafileTree and emits it for input's
 // target, its spans covering the whole original input.
 func json5Mapped(input content.ContentInput, strict string, skip int) content.MappedErgo {
 	let r = json.Open(strict, 0, 0) catch {
 	case json.Malformed as m:
 		return jsonFailed(input.Bytes, skip, m.Reason)
 	}
-	let t = TreeOf(r) catch {
+	let t = datafileTreeOf(r) catch {
 	case codec.WireWrongKind as w:
 		return jsonFailed(input.Bytes, skip, w.Path+": "+w.Want)
 	}
@@ -193,23 +193,23 @@ func json5LocateKey(whole string, key string) content.SourceSpan {
 
 // json5TextTree is the canonical JSON text of t, for the laws' reference
 // input.
-func json5TextTree(t Tree) string {
+func json5TextTree(t datafileTree) string {
 	match t {
-	case Null:
+	case datafileNull:
 		"null"
-	case Bool as b:
+	case datafileBool as b:
 		if b.Value {
 			"true"
 		} else {
 			"false"
 		}
-	case Int as n:
+	case datafileInt as n:
 		strconv.Itoa(n.Value)
-	case Float as f:
+	case datafileFloat as f:
 		json.Encode(json.Codec[float64]{MaxBytes: 0, MaxDepth: 0}, f.Value)
-	case Text as s:
+	case datafileText as s:
 		json.Encode(json.Codec[string]{MaxBytes: 0, MaxDepth: 0}, s.Value)
-	case List as l:
+	case datafileList as l:
 		let mut out = "["
 		for i, item in l.Items {
 			if i > 0 {
@@ -218,7 +218,7 @@ func json5TextTree(t Tree) string {
 			out = out + json5TextTree(item)
 		}
 		out + "]"
-	case Object as o:
+	case datafileObject as o:
 		let mut out = "{"
 		for i, m in o.Members {
 			if i > 0 {
@@ -383,7 +383,7 @@ func json5SingleQuotes(s string) string {
 // the text with a comment added at a drawn place or a byte order mark
 // before it.
 law JSONCMapsAsTheJSONOfItsValue(g datafileGen, seed int) {
-	let canonical = json5TextTree(datafileTree(g))
+	let canonical = json5TextTree(datafileDraw(g))
 	let want = JSON(json5Input(canonical))
 	let plain = JSONC(json5Input(canonical))
 	if !json5SameOutcome(plain, want) {
@@ -402,7 +402,7 @@ law JSONCMapsAsTheJSONOfItsValue(g datafileGen, seed int) {
 // the text with a comment added at a drawn place, over the same text
 // with single-quoted strings, or with a byte order mark before it.
 law JSON5MapsAsTheJSONOfItsValue(g datafileGen, seed int) {
-	let canonical = json5TextTree(datafileTree(g))
+	let canonical = json5TextTree(datafileDraw(g))
 	let want = JSON(json5Input(canonical))
 	let plain = JSON5(json5Input(canonical))
 	if !json5SameOutcome(plain, want) {

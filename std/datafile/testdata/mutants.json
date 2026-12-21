@@ -12,10 +12,10 @@
       "name": "datafile-join-keeps-left-elements",
       "origin": "wf10 DATAFILE-A-JSON-FILE-IMPORTS-AS-TYPED-DECLARATIONS",
       "file": "std/datafile/datafile.ergo",
-      "decl": "Join",
-      "from": "\t\t[]Shape{a.Elem[0].Join(b.Elem[0])}\n",
+      "decl": "datafileJoin",
+      "from": "\t\t[]Shape{a.Elem[0].datafileJoin(b.Elem[0])}\n",
       "to": "\t\ta.Elem\n",
-      "rule": "Join joins two lists' element shapes; keeping the left one's makes Join(a, b) and Join(b, a) differ.",
+      "rule": "datafileJoin joins two lists' element shapes; keeping the left one's makes datafileJoin(a, b) and datafileJoin(b, a) differ.",
       "killers": [
         "std/datafile:law:ShapeJoinIsIdempotentCommutativeAndAssociative"
       ]
@@ -24,10 +24,10 @@
       "name": "datafile-shapeof-float-is-int",
       "origin": "wf10 DATAFILE-A-JSON-FILE-IMPORTS-AS-TYPED-DECLARATIONS",
       "file": "std/datafile/datafile.ergo",
-      "decl": "ShapeOf",
-      "from": "\tcase Float:\n\t\tShape{..datafileBottom, Floats: true}\n",
-      "to": "\tcase Float:\n\t\tShape{..datafileBottom, Ints: true}\n",
-      "rule": "ShapeOf of a float is the float kind; an Ints shape does not admit the float it was taken from.",
+      "decl": "datafileShapeOf",
+      "from": "\tcase datafileFloat:\n\t\tShape{..datafileBottom, Floats: true}\n",
+      "to": "\tcase datafileFloat:\n\t\tShape{..datafileBottom, Ints: true}\n",
+      "rule": "datafileShapeOf of a float is the float kind; an Ints shape does not admit the float it was taken from.",
       "killers": [
         "std/datafile:law:EveryValueFitsItsShape"
       ]
@@ -48,7 +48,7 @@
       "name": "datafile-fieldname-leading-digit",
       "origin": "wf10 DATAFILE-A-JSON-FILE-IMPORTS-AS-TYPED-DECLARATIONS",
       "file": "std/datafile/datafile.ergo",
-      "decl": "FieldName",
+      "decl": "datafileFieldName",
       "from": "\t\treturn \"F\" + out.Text()\n",
       "to": "\t\treturn out.Text()\n",
       "rule": "A key that starts with a digit gives a field name with F before it: an identifier cannot start with a digit.",
@@ -62,7 +62,7 @@
       "file": "std/datafile/yaml.ergo",
       "decl": "YAML",
       "from": "\tlet t = if trees.Len() == 1 {\n\t\ttrees[0]\n\t} else if trees.Len() > 1 {\n",
-      "to": "\tlet t = if trees.Len() == 1 {\n\t\tList{trees}\n\t} else if trees.Len() > 1 {\n",
+      "to": "\tlet t = if trees.Len() == 1 {\n\t\tdatafileList{trees}\n\t} else if trees.Len() > 1 {\n",
       "rule": "A file of one document maps as that document, not as a one-element list; the YAML mapper and the JSON mapper of the same value differ.",
       "killers": [
         "std/datafile:law:YAMLMapsAsTheJSONOfItsValue"
@@ -73,7 +73,7 @@
       "origin": "wf10 DATAFILE-MAPS-A-YAML-FILE-AND-ITS-DOCUMENTS",
       "file": "std/datafile/yaml.ergo",
       "decl": "YAML",
-      "from": "\t} else if trees.Len() > 1 {\n\t\tList{trees}\n\t} else {\n",
+      "from": "\t} else if trees.Len() > 1 {\n\t\tdatafileList{trees}\n\t} else {\n",
       "to": "\t} else if trees.Len() > 1 {\n\t\ttrees[0]\n\t} else {\n",
       "rule": "A file of several documents maps as the list of them, not as its first document; the YAML mapper and the JSON mapper of the same values differ.",
       "killers": [
@@ -109,8 +109,8 @@
       "origin": "wf10 DATAFILE-MAPS-AN-ENV-FILE-WITHOUT-ITS-VALUES",
       "file": "std/datafile/env.ergo",
       "decl": "Env",
-      "from": "\t\tmembers = members.Append(Member{Key: e.Name, Value: Text{Value: \"\"}})\n",
-      "to": "\t\tmembers = members.Append(Member{Key: e.Name + strconv.Itoa(members.Len()), Value: Text{Value: \"\"}})\n",
+      "from": "\t\tmembers = members.Append(datafileMember{Key: e.Name, Value: datafileText{Value: \"\"}})\n",
+      "to": "\t\tmembers = members.Append(datafileMember{Key: e.Name + strconv.Itoa(members.Len()), Value: datafileText{Value: \"\"}})\n",
       "rule": "Env builds the record from the names as they are, so two names that give one field are an Error naming both (law EnvFieldNamesAreDistinctOrReported).",
       "killers": [
         "std/datafile:law:EnvFieldNamesAreDistinctOrReported"
@@ -121,9 +121,9 @@
       "origin": "wf10 DATAFILE-MAPS-AN-ENV-FILE-WITHOUT-ITS-VALUES",
       "file": "std/datafile/env.ergo",
       "decl": "Env",
-      "from": "\t\tmembers = members.Append(Member{Key: e.Name, Value: Text{Value: \"\"}})\n",
-      "to": "\t\tmembers = members.Append(Member{Key: e.Name, Value: Text{Value: e.Value}})\n",
-      "rule": "Env gives every field the empty default in Emit's tree, never the file's value, so no value of the .env file is in the source (law EnvSourceHoldsNoValue).",
+      "from": "\t\tmembers = members.Append(datafileMember{Key: e.Name, Value: datafileText{Value: \"\"}})\n",
+      "to": "\t\tmembers = members.Append(datafileMember{Key: e.Name, Value: datafileText{Value: e.Value}})\n",
+      "rule": "Env gives every field the empty default in datafileEmit's tree, never the file's value, so no value of the .env file is in the source (law EnvSourceHoldsNoValue).",
       "killers": [
         "std/datafile:law:EnvSourceHoldsNoValue"
       ]
@@ -169,9 +169,9 @@
       "origin": "wf10 DATAFILE-MAPS-CSV-AND-TSV-FILES",
       "file": "std/datafile/csv.ergo",
       "decl": "csvMap",
-      "from": "\t\t\tmembers = members.Append(Member{Key: key, Value: Text{Value: cell}})\n",
-      "to": "\t\t\tmembers = members.Append(Member{Key: key, Value: Text{Value: cell + \"!\"}})\n",
-      "rule": "Every cell is a Text of its own string; changing it makes CSV's Source differ from the JSON list of the same records.",
+      "from": "\t\t\tmembers = members.Append(datafileMember{Key: key, Value: datafileText{Value: cell}})\n",
+      "to": "\t\t\tmembers = members.Append(datafileMember{Key: key, Value: datafileText{Value: cell + \"!\"}})\n",
+      "rule": "Every cell is a datafileText of its own string; changing it makes CSV's Source differ from the JSON list of the same records.",
       "killers": [
         "std/datafile:law:CSVMapsAsTheJSONListOfItsRecords"
       ]
@@ -205,8 +205,8 @@
       "origin": "wf10 DATAFILE-MAPS-TEXT-AND-MARKDOWN-FILES r1",
       "file": "std/datafile/text.ergo",
       "decl": "TXT",
-      "from": "\tlet mapped = emitTree(input.Target, Text{Value: input.Bytes.Text()}, emitNowhere)\n",
-      "to": "\tlet mapped = emitTree(input.Target, Text{Value: \"\"}, emitNowhere)\n",
+      "from": "\tlet mapped = emitTree(input.Target, datafileText{Value: input.Bytes.Text()}, emitNowhere)\n",
+      "to": "\tlet mapped = emitTree(input.Target, datafileText{Value: \"\"}, emitNowhere)\n",
       "rule": "The text mapper declares the file's own text; declaring the empty string makes the literal read back differ from a drawn non-empty text.",
       "killers": [
         "std/datafile:law:TextMapsEveryTextToItself"

@@ -8,7 +8,7 @@ import utf8
 
 // TOML is the content mapper of a .toml file, for an ergo.mod line
 // "map *.toml datafile.TOML": the file read with std toml's Reader into a
-// Tree (TreeOf) and emitted (Emit), its package's Value the whole file.
+// datafileTree (datafileTreeOf) and emitted (datafileEmit), its package's Value the whole file.
 // Dates and times are the strings std/toml writes. A UTF-8 byte order mark
 // before the text is passed over. A text that is not one TOML document is
 // one Error at the byte of the reader's line, its line and column in the
@@ -25,7 +25,7 @@ func TOML(input content.ContentInput) content.MappedErgo {
 	case toml.Malformed as m:
 		return tomlMalformed(input.Bytes, skip, m)
 	}
-	let t = TreeOf(r) catch {
+	let t = datafileTreeOf(r) catch {
 	case codec.WireWrongKind as w:
 		return tomlAt(input.Bytes, skip, w.Path+": "+w.Want)
 	}

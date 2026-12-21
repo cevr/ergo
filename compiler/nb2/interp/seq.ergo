@@ -161,7 +161,7 @@ func stepSeq(m mut Machine, f mir.Func, ls []V, ins mir.Ins) V fails Defect {
 		if n < 0 {
 			return Defect{Msg: "panic: runtime error: makeslice: cap out of range"}
 		}
-		return interpNewSliceBuf(m, MakeSlice[V](n), n)
+		return interpNewSliceBuf(m, []V{}, n)
 	}
 	if op == mir.OSliceTakeAt {
 		let xs = interpSliceElems(*m, ls[ins.A])
@@ -326,7 +326,11 @@ type rcHeap {
 	errors  []string,
 	globals []rv,
 	tape    []HostOp,
-	tapeAt  int,
+	// tapeCur, fiberNames and tapeHeld (hosttape.ergo): the replay's
+	// cursors by fiber, the inline bodies' spawn paths and those held.
+	tapeCur    hosttapeReplay,
+	fiberNames hosttapeFibers,
+	tapeHeld   []string,
 	// touched for MIR (POLY, captured frame slots): the live frames'
 	// pinned slots, innermost last, with their types and generations.
 	slots    []rv,
@@ -348,6 +352,8 @@ type rcHeap {
 	counts [][]bool,
 	// copied is RCStats.Copied.
 	copied int,
+	// slicePlaces counts host element places reserved for rcKindSlice cells.
+	slicePlaces int,
 	// moves onto the fiber record when tasks run on the run queue (NB2-INTERP-RUNS-TASKS-ON-ITS-RUN-QUEUE)
 	ctx rv,
 	// firing is std/machines' firing mark (firingExternRC).
@@ -392,7 +398,7 @@ func newRCHeap(p mir.Program, steps int) rcHeap {
 		labels = labels.Append(at)
 	}
 	let sentinel = rcCell{kind: rcKindNone, str: "", elems: []rv{}, capTys: []int{}, entries: []rcMapEntry{}, elemTy: -1, keyTy: -1, valTy: -1, rc: 0, shared: false, freed: false}
-	rcHeap{p: p, labels: labels, cells: []rcCell{sentinel}, out: strings.NewBuilder(), err: strings.NewBuilder(), steps: steps, live: 0, peak: 0, allocs: 0, dups: 0, drops: 0, inPlace: 0, boxes: 0, errors: []string{}, globals: []rv{}, tape: []HostOp{}, tapeAt: 0, slots: []rv{}, slotTys: []int{}, slotGens: []int{}, gen: 0, exits: []rv{}, exitTys: []int{}, exitFrames: []int{}, stackSlots: 0, slotBound: StackSlotBound, hostDepth: 0, counts: countsOf(p), copied: 0, ctx: rvZero(), firing: false, dies: []tasksDieRC{}, refused: rcKindOnly(rNone)}
+	rcHeap{p: p, labels: labels, cells: []rcCell{sentinel}, out: strings.NewBuilder(), err: strings.NewBuilder(), steps: steps, live: 0, peak: 0, allocs: 0, dups: 0, drops: 0, inPlace: 0, boxes: 0, errors: []string{}, globals: []rv{}, tape: []HostOp{}, tapeCur: hosttapeNewReplay(), fiberNames: hosttapeNewFibers(), tapeHeld: []string{}, slots: []rv{}, slotTys: []int{}, slotGens: []int{}, gen: 0, exits: []rv{}, exitTys: []int{}, exitFrames: []int{}, stackSlots: 0, slotBound: StackSlotBound, hostDepth: 0, counts: countsOf(p), copied: 0, slicePlaces: 0, ctx: rvZero(), firing: false, dies: []tasksDieRC{}, refused: rcKindOnly(rNone)}
 }
 
 func allocCell(h mut rcHeap, c rcCell) int {
@@ -414,6 +420,10 @@ func allocStr(h mut rcHeap, s string) rv {
 }
 
 func allocSlice(h mut rcHeap, elemTy int, elems []rv, force bool) rv {
+	let cap0 = interpHostCap(elems)
+	if cap0 > 0 {
+		h.slicePlaces = h.slicePlaces + cap0
+	}
 	if elems.Len() == 0 && !force {
 		return rvZero()
 	}
@@ -505,6 +515,15 @@ func dupCell(h mut rcHeap, id int, ctx string) {
 // rcPartAt is the part of v (of type ty) the field path names from hop
 // at on, borrowed: a record held as its zero (no parts yet) gives its
 // field's zero.
+// seqCellRef is the slen of a ref that names an interface's cell
+// (OIfaceRef): its n is the cell, never a slot (a slot's generation
+// starts at 1).
+let seqCellRef = -1
+
+// seqRefCell is the cell ref r names, or -1 when it names a slot: the one
+// place the counted tier reads a ref's kind.
+func seqRefCell(r rv) int { if r.slen == seqCellRef { r.n } else { -1 } }
+
 func rcPartAt(t mir.Table, ty int, v rv, path []rv, at int) rv {
 	if at == path.Len() {
 		return v
@@ -1140,7 +1159,12 @@ func mapDeleteRC(h mut rcHeap, m rv, keyTy int, valTy int, k rv, ctx string) rv 
 }
 
 func seqCellElemsPush(h mut rcHeap, id int, elem rv) {
+	let before = interpHostCap(h.cells[id].elems)
 	h.cells[id].elems = h.cells[id].elems.Append(elem)
+	let after = interpHostCap(h.cells[id].elems)
+	if after > before {
+		h.slicePlaces = h.slicePlaces + (after - before)
+	}
 }
 
 func seqCellElemsSet(h mut rcHeap, id int, idx int, elem rv) {
@@ -1167,7 +1191,7 @@ func seqBytesAppendStrRC(h mut rcHeap, a rv, s string, elemTy int, ctx string) r
 		}
 		return rv{..rvZero(), cell: a.cell, slen: a.slen + add, n: newCap}
 	}
-	let mut next = MakeSlice[rv](if newCap > a.slen+add { newCap } else { a.slen + add })
+	let mut next = MakeSlice[rv](a.slen + add)
 	if a.cell != 0 && checkCellLive(h, a.cell, ctx) {
 		for i in 0..a.slen {
 			next = next.Append(h.cells[a.cell].elems[i])
@@ -1198,7 +1222,7 @@ func seqBytesAppendFromRC(h mut rcHeap, a rv, start int, n int, elemTy int, ctx 
 		}
 		return rv{..rvZero(), cell: a.cell, slen: a.slen + n, n: newCap}
 	}
-	let mut out = MakeSlice[rv](if newCap > a.slen+n { newCap } else { a.slen + n })
+	let mut out = MakeSlice[rv](a.slen + n)
 	if a.cell != 0 && checkCellLive(h, a.cell, ctx) {
 		for i in 0..a.slen {
 			out = out.Append(h.cells[a.cell].elems[i])
@@ -1440,6 +1464,9 @@ func firingExternRC(h mut rcHeap, name string) rv fails Defect {
 }
 
 func externalRC(h mut rcHeap, name string, args []rv, argTys []int, resTy int) rv fails Defect {
+	if name == "ergo_hash" && args.Len() == 2 {
+		return rvInt((try hashExtern(h.p.Types, []V{IntV(args[0].n), fromRV(h, args[0].n, args[1])})).N)
+	}
 	if strings.HasPrefix(name, "ergo_ref_") {
 		return try refExternRC(h, name, args, argTys, resTy)
 	}
@@ -2114,14 +2141,21 @@ func callRCFrame(h mut rcHeap, fb mut rcFiber, fi int, locals []rv, refs []int, 
 		}
 		if op == mir.ORefLoad || op == mir.ORefStore {
 			let r = ls[ins.A]
-			if r.n < 0 || r.n >= h.slots.Len() || h.slotGens[r.n] != r.slen {
+			let rc = seqRefCell(r)
+			if rc >= 0 {
+				if rc >= h.cells.Len() || h.cells[rc].freed || h.cells[rc].rc <= 0 {
+					return rcDefect(refOutlived)
+				}
+			} else if r.n < 0 || r.n >= h.slots.Len() || h.slotGens[r.n] != r.slen {
 				return rcDefect(refOutlived)
 			}
+			let rty = if rc >= 0 { h.cells[rc].elemTy } else { h.slotTys[r.n] }
+			let rheld = if rc >= 0 { h.cells[rc].elems[0] } else { h.slots[r.n] }
 			if op == mir.ORefLoad {
 				if counted[ins.D] && lrefs[ins.D] > 0 {
 					rcErr(h, "overwrite live local \(ins.D) in \(ctx)")
 				}
-				ls[ins.D] = dupVal(h, f.Locals[ins.D], rcPartAt(h.p.Types, h.slotTys[r.n], h.slots[r.n], r.xs, 0), ctx)
+				ls[ins.D] = dupVal(h, f.Locals[ins.D], rcPartAt(h.p.Types, rty, rheld, r.xs, 0), ctx)
 				if counted[ins.D] {
 					lrefs[ins.D] = 1
 				}
@@ -2138,9 +2172,25 @@ func callRCFrame(h mut rcHeap, fb mut rcFiber, fi int, locals []rv, refs []int, 
 					}
 				}
 			}
-			let ty = h.slotTys[r.n]
-			let held = h.slots[r.n]
-			h.slots[r.n] = rcPartPut(h, ty, held, r.xs, 0, ls[ins.B], ctx)
+			let put = rcPartPut(h, rty, rheld, r.xs, 0, ls[ins.B], ctx)
+			if rc >= 0 {
+				h.cells[rc].elems[0] = put
+			} else {
+				h.slots[r.n] = put
+			}
+			continue
+		}
+		// OIfaceRef's ref names the cell interface A holds its provider in
+		// (seqRefCell decides which a ref names); it borrows A.
+		if op == mir.OIfaceRef {
+			if counted[ins.A] {
+				if lrefs[ins.A] < 0 { rcErr(h, "ifaceref-after-drop local \(ins.A) in \(ctx)") } else { checkValLive(h, f.Locals[ins.A], ls[ins.A], ctx) }
+			}
+			let v = ls[ins.A]
+			if v.cell == 0 {
+				return rcDefect(polyRefNoCell)
+			}
+			ls[ins.D] = rv{..rvInt(v.cell), slen: seqCellRef}
 			continue
 		}
 		if op == mir.OGlobal {
@@ -3017,7 +3067,7 @@ func callRCFrame(h mut rcHeap, fb mut rcFiber, fi int, locals []rv, refs []int, 
 			if counted[ins.D] && lrefs[ins.D] > 0 {
 				rcErr(h, "overwrite live local \(ins.D) in \(ctx)")
 			}
-			ls[ins.D] = rv{..allocSlice(h, elemTy, MakeSlice[rv](n), n > 0), n: n}
+			ls[ins.D] = rv{..allocSlice(h, elemTy, []rv{}, n > 0), n: n}
 			if counted[ins.D] {
 				lrefs[ins.D] = 1
 			}
@@ -3307,17 +3357,18 @@ func hostArgsTextRC(h mut rcHeap, name string, args []rv) string {
 	hostArgsFromStrings(xs)
 }
 
-// hostTakeRC replays and verifies the next tape entry of h.tape for (name, args).
+// hostTakeRC takes the running body's next entry of h.tape for (name,
+// args) (hosttapeTake).
 func hostTakeRC(h mut rcHeap, name string, args []rv) HostOp fails Defect {
 	let atText = hostArgsTextRC(h, name, args)
-	if (*h).tapeAt >= (*h).tape.Len() {
-		return Defect{hostMissing + name + " " + atText}
-	}
-	let idx = (*h).tapeAt
-	let entry = (*h).tape[idx]
-	(*h).tapeAt = idx + 1
-	if entry.Op != name || entry.Args != atText {
-		return Defect{"panic: nb2 interp: host tape mismatch at \(idx): got \(name)(\(atText)), tape has \(entry.Op)(\(entry.Args))"}
+	let path = (*h).fiberNames.hosttapeRunning()
+	// As hostTake: the disagreement ends the run; no task contains it.
+	let entry = h.tapeCur.hosttapeTake((*h).tape, path, name, atText) catch {
+	case Defect as d:
+		if (*h).refused.kind == rNone {
+			(*h).refused = rcDefect(d.Msg)
+		}
+		return d
 	}
 	if hostPanics(entry) {
 		return Defect{makesliceRange}
@@ -3371,9 +3422,21 @@ func CallCheckedTape(p mir.Program, fi int, args []V, steps int, tape []HostOp) 
 	callCheckedWithin(p, fi, args, steps, tape, StackSlotBound)
 }
 
+// seqCallCheckedPlaces runs fi under the counted interpreter and also
+// reports the total host element places reserved for slice cells.
+func seqCallCheckedPlaces(p mir.Program, fi int, args []V, steps int) (Result, string, RCStats, int) {
+	let (res, out, stats, h) = seqRunCheckedWithin(p, fi, args, steps, []HostOp{}, StackSlotBound)
+	(res, out, stats, h.slicePlaces)
+}
+
 // callCheckedWithin is CallCheckedTape with the live frames bound to
 // bound value slots.
 func callCheckedWithin(p mir.Program, fi int, args []V, steps int, tape []HostOp, bound int) (Result, string, RCStats) {
+	let (res, out, stats, _) = seqRunCheckedWithin(p, fi, args, steps, tape, bound)
+	(res, out, stats)
+}
+
+func seqRunCheckedWithin(p mir.Program, fi int, args []V, steps int, tape []HostOp, bound int) (Result, string, RCStats, rcHeap) {
 	let mut h = newRCHeap(p, steps)
 	h.tape = tape
 	h.slotBound = bound
@@ -3428,6 +3491,14 @@ func callCheckedWithin(p mir.Program, fi int, args []V, steps int, tape []HostOp
 		}
 	}
 	tasksDropDiesRC(&h)
+	// The replay ends as the plain tier's does (hosttapeEnded).
+	if res.Kind != RDefect && h.tape.Len() > 0 {
+		h.tapeCur.hosttapeDone(hosttapeEntry)
+		let left = h.tapeCur.hosttapeLeft(h.tape)
+		if left != "" {
+			res = Result{Kind: RDefect, V: unit(), Fail: -1, Msg: left, Muts: []V{}}
+		}
+	}
 	let stats = RCStats{
 		LiveCells:   h.live,
 		PeakCells:   h.peak,
@@ -3439,7 +3510,7 @@ func callCheckedWithin(p mir.Program, fi int, args []V, steps int, tape []HostOp
 		Copied:      h.copied,
 		Errors:      h.errors,
 	}
-	(res, h.out.String(), stats)
+	(res, h.out.String(), stats, h)
 }
 
 // CheckRC runs post-RC program p's entry on args and returns "" when its

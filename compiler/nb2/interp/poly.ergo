@@ -49,14 +49,23 @@ func polyStep(m mut Machine, f mir.Func, ins mir.Ins, ls mut []V) step {
 	stop(defect("nb2 interp: unknown op \(ins.Op)"))
 }
 
-// refStep runs OLocalRef, ORefField, ORefLoad or ORefStore in a frame of f
-// whose pinned slots pins gives by local. A ref is its slot's index in N,
-// its generation in Cap and its field path in Xs (one IntV per field hop,
-// empty for OLocalRef's): ORefField names the same slot one hop deeper,
-// never a copy of the field, so a write through it lands in the slot (Go's
-// &p.l). A slot whose frame has returned is a defect, never a read of
-// another frame's slot.
+// refStep runs OLocalRef, ORefField, ORefLoad, ORefStore or OIfaceRef in
+// a frame of f whose pinned slots pins gives by local. A ref is its slot's
+// index in N, its generation in Cap and its field path in Xs (one IntV per
+// field hop, empty for OLocalRef's): ORefField names the same slot one hop
+// deeper, never a copy of the field, so a write through it lands in the
+// slot (Go's &p.l). A slot whose frame has returned is a defect, never a
+// read of another frame's slot. OIfaceRef's ref names a provider's cell
+// instead (polyRefCell decides which a ref names).
 func refStep(m mut Machine, f mir.Func, ins mir.Ins, ls mut []V, pins mut Map[int, int]) fails Defect {
+	if ins.Op == mir.OIfaceRef {
+		let c = cellOf(m.P.Funcs, (*ls)[ins.A])
+		if c < 0 {
+			fail Defect{Msg: polyRefNoCell}
+		}
+		(*ls)[ins.D] = V{..unit(), N: c, Cap: polyCellRef}
+		return
+	}
 	if ins.Op == mir.ORefField {
 		if mir.Boxed(m.P.Types, m.P.Types.Types[f.Locals[ins.A]].Elem, ins.B) {
 			fail Defect{Msg: refIntoBoxed}
@@ -81,6 +90,18 @@ func refStep(m mut Machine, f mir.Func, ins mir.Ins, ls mut []V, pins mut Map[in
 		return
 	}
 	let r = (*ls)[ins.A]
+	let c = polyRefCell(r)
+	if c >= 0 {
+		if c >= m.cells.Len() {
+			fail Defect{Msg: refOutlived}
+		}
+		if ins.Op == mir.ORefLoad {
+			(*ls)[ins.D] = refPartAt(m.cells[c], r.Xs, 0)
+		} else {
+			m.cells[c] = refPartPut(m.cells[c], r.Xs, 0, (*ls)[ins.B])
+		}
+		return
+	}
 	if r.N < 0 || r.N >= m.slots.Len() || m.slotGens[r.N] != r.Cap {
 		fail Defect{Msg: refOutlived}
 	}
@@ -109,6 +130,20 @@ func refPartPut(v V, path []V, at int, x V) V {
 	w.Xs[path[at].N] = refPartPut(xsOf(v)[path[at].N], path, at+1, x)
 	w
 }
+
+// polyCellRef is the Cap of a ref that names a provider's cell (OIfaceRef):
+// its N is the cell, never a slot (a slot's generation starts at 1).
+let polyCellRef = -1
+
+// polyRefCell is the cell ref r names, or -1 when it names a slot: the one
+// place a ref's kind is read.
+func polyRefCell(r V) int { if r.Cap == polyCellRef { r.N } else { -1 } }
+
+// polyRefNoCell is the run refused at an OIfaceRef of an interface that
+// holds its provider in no cell: a verified program's lowering refuses
+// the op there first, so this is the interpreter's own gap, never a
+// verdict on the program (it does not start "panic: ").
+let polyRefNoCell = "interp: an interface ref of a provider held in no cell"
 
 // refOutlived is the defect of a ref read or written after its frame
 // returned.
