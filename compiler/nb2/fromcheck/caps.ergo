@@ -1109,13 +1109,13 @@ func provideContextBody(pb mut Pb, fb mut Fb, body dense.ID[syntax.Node], named 
 	case _:
 		return refuse("with: a context body of kind \(try kindName(pb, fb, body))")
 	}
+	let mut own = []capsEntry{}
 	let innerSkip = try contextEntryReplacedKeys(pb, fb, tr, entries, named, skip)
 	let inc = try provideContextIncludes(pb, fb, tr, entries, innerSkip, seen)
 	let mut add = Map[string, int]{}
 	for k, l in inc {
 		add = add.Put(k, l)
 	}
-	let mut own = []capsEntry{}
 	for i in 0..syntax.Len(entries) {
 		let e = match syntax.ViewOf(tr, syntax.Item(tr, entries, i)) {
 		case syntax.ContextEntry as x:
@@ -1274,7 +1274,8 @@ func capsTryProvider(pb mut Pb, fb mut Fb, v dense.ID[syntax.Node], waits []stri
 
 // capsSiblingSrc is a package whose named contexts bind Counter, Base and
 // Seed, each permutation of a chain of needs: Counter's provider open
-// needs Base, Base's mkB needs Seed. onNone's providers need nothing.
+// needs Base and Base's provider mkB needs Seed. onNone's providers need
+// nothing.
 // Main reads Counter.Next() under each context with a with.
 func capsSiblingSrc(v int) string {
 	let entries = []string{"Counter: open()", "Base: mkB()", "Seed: S{v: \(v)}"}
