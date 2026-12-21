@@ -766,7 +766,7 @@ func selflawsCtorRuns(kind int, ctxs int) option.Option[selflawsCtorRun] {
 		rand.Secure: rand.NewSeededSecure(0),
 		exec.Runner: exec.Script{Results: Map[string, exec.Result]{}},
 	} {
-		let h = NewLawHost(1, option.None, func(dir string, _ func(fs.HostRoot)) fails fs.NotFound | fs.Denied | fs.Failed {
+		let h = NewLawHost(1, option.None, option.None, func(dir string, _ func(fs.HostRoot)) fails fs.NotFound | fs.Denied | fs.Failed {
 			return fs.Failed{Path: dir, Reason: "no root"}
 		})
 		RunLoadedInterp(loaded, Options{..DefaultOptions(""), RunNative: false, Host: option.Some[LawHost]{Value: h}})
@@ -2146,7 +2146,7 @@ law ProviderIsGeneratedOnlyWhereItsPackageCouldBuildIt() {
 		rand.Secure: rand.NewSeededSecure(0),
 		exec.Runner: exec.Script{Results: Map[string, exec.Result]{}},
 	} {
-		let h = NewLawHost(1, option.None, func(dir string, _ func(fs.HostRoot)) fails fs.NotFound | fs.Denied | fs.Failed {
+		let h = NewLawHost(1, option.None, option.None, func(dir string, _ func(fs.HostRoot)) fails fs.NotFound | fs.Denied | fs.Failed {
 			return fs.Failed{Path: dir, Reason: "no root"}
 		})
 		RunLoadedInterp(loaded, Options{..DefaultOptions(""), RunNative: false, Host: option.Some[LawHost]{Value: h}})

@@ -61,13 +61,15 @@ type LawHost {
 	removeFolder func(string) fails fs.Denied | fs.Failed,
 }
 
-// NewLawHost is the host of the providers in force at its call.
-func NewLawHost(cores int, links option.Option[fs.Host], open own func(string, func(fs.HostRoot)) fails fs.NotFound | fs.Denied | fs.Failed) LawHost needs fs.Files | fs.Writes | fs.Scans | fs.Entries | fs.Owns | fs.Pages | io.Stderr | os.Process | os.Self | time.Clock | rand.Random | rand.Secure | exec.Runner {
+// NewLawHost is the host of the providers in force at its call; a case's
+// commands run in its folder's sandbox, sandbox confined to the folder
+// (interp.CallHostIn), and are refused with none.
+func NewLawHost(cores int, links option.Option[fs.Host], sandbox option.Option[exec.Host], open own func(string, func(fs.HostRoot)) fails fs.NotFound | fs.Denied | fs.Failed) LawHost needs fs.Files | fs.Writes | fs.Scans | fs.Entries | fs.Owns | fs.Pages | io.Stderr | os.Process | os.Self | time.Clock | rand.Random | rand.Secure | exec.Runner {
 	let ctx = InForce[fs.Files | fs.Writes | fs.Scans | fs.Entries | fs.Owns | fs.Pages | io.Stderr | os.Process | os.Self | time.Clock | rand.Random | rand.Secure | exec.Runner]()
 	LawHost{
 		run: func(m mut interp.Machine, fi int, args []interp.V, inits bool, folder string) interp.Result {
 			with ctx {
-				interp.CallHostIn(m, fi, args, inits, cores, folder, links, open)
+				interp.CallHostIn(m, fi, args, inits, cores, folder, sandbox, links, open)
 			}
 		},
 		openFolder: func() string fails fs.NotFound | fs.Denied | fs.Failed {
@@ -205,7 +207,7 @@ law ACaseOutsideATestFolderGetsNoHost() {
 		rand.Secure: rand.NewSeededSecure(0),
 		exec.Runner: exec.Script{Results: Map[string, exec.Result]{}},
 	} {
-		let host = NewLawHost(1, option.None, func(dir string, _ func(fs.HostRoot)) fails fs.NotFound | fs.Denied | fs.Failed {
+		let host = NewLawHost(1, option.None, option.None, func(dir string, _ func(fs.HostRoot)) fails fs.NotFound | fs.Denied | fs.Failed {
 			return fs.Failed{Path: dir, Reason: "no root"}
 		})
 		RunLoadedInterp(loaded, Options{..DefaultOptions(""), RunNative: false, Host: option.Some[LawHost]{Value: host}})
