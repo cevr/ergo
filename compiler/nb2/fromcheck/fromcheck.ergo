@@ -36,6 +36,7 @@ import compiler/check/store
 import compiler/check/types
 import compiler/driver
 import compiler/nativert
+import compiler/nb2/interp
 import compiler/nb2/mir
 import compiler/syntax
 import dense
@@ -223,8 +224,92 @@ func DrainPending(pb mut Pb) []Pending {
 // sets it false. Whoever lowers a queued slot lowers it here, so no
 // caller drops what the slot carries.
 func LowerPending(pb mut Pb, w Pending) mir.Func fails Refused {
-	let f = try Func(pb, w.Pkg, w.Fn, w.Targs)
+	let wantPlace = w.At >= 0 && w.At < pb.keys.Len() && isPlaceTwin(pb.keys[w.At])
+	let f = if !wantPlace {
+		match try fromcheckCopyPending(pb, w.Pkg, w.Fn, w.Targs) {
+		case option.Some as cf:
+			cf.Value
+		case option.None:
+			try Func(pb, w.Pkg, w.Fn, w.Targs)
+		}
+	} else {
+		match try fromcheckExternPlacePending(pb, w.Pkg, w.Fn, w.Targs) {
+		case option.Some as pf:
+			pf.Value
+		case option.None:
+			let body = try Func(pb, w.Pkg, w.Fn, w.Targs)
+			if w.At >= 0 && w.At < pb.funcs.Len() && pb.funcs[w.At].Code.Len() > 0 { pb.funcs[w.At] } else { body }
+		}
+	}
 	mir.Func{..f, ByLayout: w.At >= 0 && w.At < pb.funcs.Len() && pb.funcs[w.At].ByLayout}
+}
+
+// fromcheckCopyPending lowers a queued non-twin slot (funcRef) without
+// lowering the function's body when a copy-out entry or extern is all
+// the slot needs: an extern returns externFunc directly without making an
+// uncalled by-place twin, and a normal function with a mut parameter
+// builds its copy-out entry and queues its by-place twin on demand.
+func fromcheckCopyPending(pb mut Pb, pkg int, fn int, targs []int) option.Option[mir.Func] fails Refused {
+	let d = try typedAt(pb, pkg)
+	let f = d.K.Fns[fn]
+	let p = d.K.Parsed[f.File]
+	let s = d.S
+	let ops = store.OperandsOf(s, f.Sig)
+	if store.KindOfType(s, f.Sig) != store.KSig || ops.Len() < 3 {
+		return refuse("signature: none")
+	}
+	let n = ops.Len() - 3
+	match dense.Unpack(f.Body) {
+	case option.Some:
+	case option.None:
+		return option.Some{Value: try externFunc(pb, pkg, fn, targs)}
+	}
+	let fk = syntax.KindOf(p.Tree, f.Decl)
+	if fk == syntax.KTestDecl || fk == syntax.KLawDecl {
+		return option.None
+	}
+	if !anyMut(try sigMuts(pb, pkg, fn)) {
+		return option.None
+	}
+	let mut fb = try newFb(pb, pkg, f.File, targs, n)
+	fb.pos = try declPos(pb, pkg, f.File, f.Decl, pb.paths[pkg]+"."+syntax.NameText(p, f.Name))
+	let extra = bindBareSelf(pb.self, p, f, s, ops[0:n], &fb)
+	for i in 0..n {
+		let t = try typeIn(pb, pkg, ops[i], targs)
+		let byRef = store.KindOfType(s, ops[i]) == store.KPointer
+		let _ = newLocal(&fb, if byRef { mir.RefOf(&pb.tab, t) } else { t })
+	}
+	try capParams(pb, &fb, ops[n+2])
+	try bindOwnerCap(pb, pkg, fn, f, &fb)
+	fb.result = try typeIn(pb, pkg, ops[n], targs)
+	fb.failset = try failsOf(pb, pkg, ops[n+1], targs)
+	let mut muts = []bool{}
+	let mut lent = []bool{}
+	for i in 0..fb.params {
+		muts = muts.Append(i >= extra && i-extra < n && store.KindOfType(s, ops[i-extra]) == store.KPointer)
+		lent = lent.Append(false)
+	}
+	let name = pb.paths[pkg] + "." + syntax.NameText(p, f.Name)
+	let twin = try fromcheckTwinRef(pb, pkg, fn, targs)
+	let head = mir.Func{..mir.NewFunc(name, fb.params, fb.locals, fb.result, fb.failset, []mir.Ins{}, 0), MutArgs: lent, Pos: fb.pos}
+	option.Some{Value: try copyOutEntry(pb, pkg, f.File, targs, head, muts, twin)}
+}
+
+// fromcheckExternPlacePending lowers a queued by-place twin slot for an
+// extern function: it queues the extern's own copy-out entry and builds
+// the placeOverCopy wrapper over it.
+func fromcheckExternPlacePending(pb mut Pb, pkg int, fn int, targs []int) option.Option[mir.Func] fails Refused {
+	let d = try typedAt(pb, pkg)
+	let f = d.K.Fns[fn]
+	match dense.Unpack(f.Body) {
+	case option.Some:
+		return option.None
+	case option.None:
+	}
+	let ef = try externFunc(pb, pkg, fn, targs)
+	let em = try sigMuts(pb, pkg, fn)
+	let k = try funcRef(pb, pkg, fn, targs)
+	option.Some{Value: try placeOverCopy(pb, pkg, f.File, targs, ef, em, k)}
 }
 
 // LowerAllPending drains pb's queue to its fixpoint through LowerPending
@@ -755,16 +840,189 @@ func placeAt(pb mut Pb, key string, byLayout bool) int {
 	at
 }
 
+// fromcheckTwinRef is the index of the by-place twin (placeKey) of
+// function fn of package pkg at targs, allocated and queued on pb.pending
+// when new without allocating or queueing its copy-out entry.
+func fromcheckTwinRef(pb mut Pb, pkg int, fn int, targs []int) int fails Refused {
+	let key = try refKey(pb, pkg, fn, targs)
+	let tk = placeKey(key)
+	match pb.byKey.Get(tk) {
+	case option.Some as i:
+		return i.Value
+	case option.None:
+	}
+	let at = pb.funcs.Len()
+	pb.funcs = pb.funcs.Append(mir.Func{..mir.NewFunc(tk, 0, []int{}, mir.TUnit, []int{}, []mir.Ins{}, 0), ByLayout: targs.Len() > 0})
+	pb.keys = pb.keys.Append(tk)
+	pb.byKey = pb.byKey.Put(tk, at)
+	if pb.follow {
+		pb.pending = pb.pending.Append(want{pkg: pkg, fn: fn, targs: targs, at: at})
+	}
+	at
+}
+
 // callRef is the function a direct call of function fn of package pkg
 // at targs names: funcRef's, or, when fn takes a mut parameter, its
-// by-place twin (placeKey), to which the call passes each mut argument's
-// place (mutPlace).
+// by-place twin (fromcheckTwinRef), to which the call passes each mut
+// argument's place (mutPlace), without creating an uncalled copy-out
+// entry.
 func callRef(pb mut Pb, pkg int, fn int, targs []int) int fails Refused {
-	let k = try funcRef(pb, pkg, fn, targs)
 	if !anyMut(try sigMuts(pb, pkg, fn)) {
-		return k
+		return try funcRef(pb, pkg, fn, targs)
 	}
-	placeAt(pb, pb.keys[k], targs.Len() > 0)
+	try fromcheckTwinRef(pb, pkg, fn, targs)
+}
+
+// CopyOutEntriesAreMadeOnDemand: for drawn small programs combining
+// mut-parameter functions reached only by direct call, only as a function
+// value stored in a record field, only passed as a function argument,
+// only as a method value, only through an interface value (never called
+// directly), and both directly and through an interface value (in either
+// call order), every lowered copy-out entry is referenced (0 dead
+// copy-out entries), every by-place twin is referenced, every
+// OCall/OFuncRef/OClosure resolves to a lowered body, every function
+// passes mir.Verify, and the interpreter agrees with Go's arithmetic.
+// Kills fromcheck-mutplace-eager-copy-out-entry.
+law CopyOutEntriesAreMadeOnDemand(seed uint64) {
+	let a = int(seed%uint64(23)) + 1
+	let b = int((seed/uint64(23))%uint64(23)) + 2
+	let k = int((seed/uint64(529))%uint64(13)) + 1
+	let ifaceFirst = (seed/uint64(6877))%uint64(2) == uint64(1)
+	let useDirect = (seed/uint64(13754))%uint64(2) == uint64(1)
+	assert fromcheckOnDemandCheck(a, b, k, ifaceFirst, useDirect) == ""
+	true
+}
+
+func fromcheckOnDemandSrc(a int, b int, k int, ifaceFirst bool, useDirect bool) string {
+	let head = "type Box { v int }\n\ntype Ops { f func(b mut Box, k int) }\n\ntype Adder {\n\tmut Add(k int),\n\tGet() int,\n}\n\ntype OnlyIface { v int } implements Adder\n\nfunc Add(c mut OnlyIface, k int) { c.v = c.v*3 + k }\n\nfunc Get(c OnlyIface) int { c.v }\n\ntype Stepper {\n\tmut Step(k int),\n\tVal() int,\n}\n\ntype BothWays { v int } implements Stepper\n\nfunc Step(c mut BothWays, k int) { c.v = c.v*2 + k }\n\nfunc Val(c BothWays) int { c.v }\n\nfunc directOnly(b mut Box, k int) { b.v = b.v + k*5 }\n\nfunc valField(b mut Box, k int) { b.v = b.v + k*7 }\n\nfunc valArg(b mut Box, k int) { b.v = b.v + k*11 }\n\nfunc Bump(b mut Box, k int) { b.v = b.v + k*13 }\n\nfunc applyMut(f func(b mut Box, k int), b mut Box, k int) { f(b, k) }\n\n"
+	let b0Lines = if useDirect {
+		"\tlet mut b0 = Box{v: \(a) + argc}\n\tdirectOnly(&b0, \(k))\n"
+	} else {
+		"\tlet b0 = Box{v: \(a) + argc}\n"
+	}
+	let bothLines = if ifaceFirst {
+		"\tlet s Stepper = BothWays{v: \(b)}\n\ts.Step(\(k))\n\tlet mut bw = BothWays{v: \(b)}\n\tbw.Step(\(k))\n"
+	} else {
+		"\tlet mut bw = BothWays{v: \(b)}\n\tbw.Step(\(k))\n\tlet s Stepper = BothWays{v: \(b)}\n\ts.Step(\(k))\n"
+	}
+	head + "func Main(argc int) int {\n" + b0Lines + "\tlet mut b1 = Box{v: \(b)}\n\tlet ops = Ops{f: valField}\n\tops.f(&b1, \(k))\n\tapplyMut(valArg, &b1, \(k))\n\tlet mf = Bump\n\tmf(&b1, \(k))\n\tlet ad Adder = OnlyIface{v: \(a)}\n\tad.Add(\(k))\n" + bothLines + "\tb0.v + b1.v + ad.Get() + bw.v + s.Val()\n}\n"
+}
+
+func fromcheckOnDemandWant(a int, b int, k int, useDirect bool) int {
+	let b0 = a + 1 + if useDirect { k * 5 } else { 0 }
+	let b1 = b + k*7 + k*11 + k*13
+	let ad = a*3 + k
+	let bw = b*2 + k
+	b0 + b1 + ad + bw + bw
+}
+
+func fromcheckOnDemandCheck(a int, b int, k int, ifaceFirst bool, useDirect bool) string {
+	let src = fromcheckOnDemandSrc(a, b, k, ifaceFirst, useDirect)
+	let mem = fstest.NewMemory()
+	mem.MkdirAll("/m") catch { case fs.Denied | fs.Failed: return "mkdir" }
+	mem.WriteFile("/m/ergo.mod", "module m\n") catch { case fs.NotFound | fs.Denied | fs.Failed: return "mod" }
+	mem.WriteFile("/m/p.ergo", src) catch { case fs.NotFound | fs.Denied | fs.Failed: return "src" }
+	with context { fs.Files: mem, modcheck.Expander: modcheck.NoDerives } {
+		let st = driver.Discover("/m", []string{"."}) catch { case driver.DiscoverError | driver.ParseError | fs.NotFound | fs.Denied | fs.Failed: return "discover" }
+		let (r, p) = modcheck.CheckLoaded(st, "/m", "", false, []string{}, 1) catch { case driver.CycleError | fs.NotFound | fs.Denied | fs.Failed: return "check" }
+		if !r.Checked {
+			return "diag: " + r.Diagnostics[0].Message
+		}
+		let prog = Program(p, "m", "Main", []nativert.Row{}) catch { case Refused as rf: return "refused: " + rf.Why }
+		let nf = prog.Funcs.Len()
+		let mut byName = Map[string, int]{}
+		for fi, f in prog.Funcs {
+			byName = byName.Put(f.Name, fi)
+		}
+		let mut isPlace = []bool{}
+		let mut isCopy = []bool{}
+		let mut refd = []bool{}
+		for _ in 0..nf {
+			isPlace = isPlace.Append(false)
+			isCopy = isCopy.Append(false)
+			refd = refd.Append(false)
+		}
+		for fi, f in prog.Funcs {
+			if isPlaceTwin(f.Name) {
+				isPlace[fi] = true
+				let base = strings.TrimSuffix(f.Name, placeKey(""))
+				match byName.Get(base) {
+				case option.Some as bi:
+					isCopy[bi.Value] = true
+				case option.None:
+				}
+			}
+		}
+		if prog.Entry >= 0 && prog.Entry < nf {
+			refd[prog.Entry] = true
+		}
+		for ini in prog.Inits {
+			if ini >= 0 && ini < nf {
+				refd[ini] = true
+			}
+		}
+		for fi in 0..nf {
+			for insx in prog.Funcs[fi].Code {
+				if insx.Op == mir.OCall || insx.Op == mir.OFuncRef || insx.Op == mir.OClosure {
+					if insx.A < 0 || insx.A >= nf {
+						return "bad ref \(insx.A)"
+					}
+					if prog.Funcs[insx.A].Code.Len() == 0 {
+						return "unlowered target \(prog.Funcs[insx.A].Name)"
+					}
+					refd[insx.A] = true
+				}
+			}
+		}
+		let mut placeMade = 0
+		let mut placeCalled = 0
+		let mut copyMade = 0
+		let mut copyCalled = 0
+		for fi in 0..nf {
+			if isPlace[fi] {
+				placeMade = placeMade + 1
+				if refd[fi] {
+					placeCalled = placeCalled + 1
+				}
+			}
+			if isCopy[fi] {
+				copyMade = copyMade + 1
+				if refd[fi] {
+					copyCalled = copyCalled + 1
+				}
+			}
+		}
+		if placeMade != placeCalled {
+			return "dead place twin: made=\(placeMade) called=\(placeCalled)"
+		}
+		if copyMade != copyCalled {
+			return "dead copy-out entry: made=\(copyMade) called=\(copyCalled)"
+		}
+		if copyMade != 2 {
+			return "want 2 copy-out entries (OnlyIface.Add, BothWays.Step), got \(copyMade)"
+		}
+		let wantPlaces = if useDirect { 7 } else { 6 }
+		if placeMade != wantPlaces {
+			return "want \(wantPlaces) place twins, got \(placeMade)"
+		}
+		let ssa = mir.ProgramToSSA(prog)
+		for fi in 0..ssa.Funcs.Len() {
+			let errs = mir.Verify(ssa, fi)
+			if errs.Len() > 0 {
+				return "verify \(ssa.Funcs[fi].Name): " + errs[0]
+			}
+		}
+		let mut m = interp.New(prog, 1000000)
+		let res = interp.Run(&m, []interp.V{interp.IntV(1)})
+		if res.Kind != interp.RValue {
+			return "run: " + res.Msg
+		}
+		let want = fromcheckOnDemandWant(a, b, k, useDirect)
+		if res.V.N != want {
+			return "got \(res.V.N) want \(want)"
+		}
+		""
+	}
 }
 
 // anyMut is whether the mut mask muts lends any argument.
