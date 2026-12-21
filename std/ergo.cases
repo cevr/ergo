@@ -9,6 +9,13 @@ property github.com/cevr/ergo/std/fs.LinkMakesOneFile tape h1:IJp3Rkvtn3tsz2v14J
 property github.com/cevr/ergo/std/fs.LinkMakesOneFile tape h1:FHXscIUlW7Lazq+AIyJdhaxUSvwzPVk3oW/PgdoWED8= -
 property github.com/cevr/ergo/std/json.JSON5PrintedFormsReadBack tape h1:yDshXzHGBAV9gpCFEj+oa2X80t9AXjTI7hxnUiv0o/8= 2,1,1
 property github.com/cevr/ergo/std/json.JSON5PrintedFormsReadBack tape h1:2zeVL5dnHqbXNNPuWEP+2OxKxg1BtcWD2UWZnndEhuQ= 5,1,0,0,0,0,0,4,0,0,0,84b8,0,0,8,0,1,7f476
+property github.com/cevr/ergo/std/ncprobe.Counter.Above/under/on0 tape h1:Vbn/msHslnKkTCQUxXDRqTu7LLxx1mhDPleRCUk9V5s= 0,2a
+property github.com/cevr/ergo/std/ncprobe.Counter.Above/under/on1 tape h1:z6uz4sesHoqCLzsEe0N1An2Rh2SZmA6p2pbQctTIxsA= 0,2a
+property github.com/cevr/ergo/std/ncprobe.Counter.Above/under/on2 tape h1:n4Xp/QvjyeiwxmFtduDVjX2Y4tqw+vE4Pdni9jBS638= 0,2a
+property github.com/cevr/ergo/std/ncprobe.Counter.Above/under/on3 tape h1:Ms7v21gHShzyld/kppFgpM7A2mzZHp5a31+pBwrWLWc= 0,2a
+property github.com/cevr/ergo/std/ncprobe.Counter.Above/under/on4 tape h1:wpsB22QXT0xcMJ9+NjSarn3Ce0+Cv+Azb+XPY9DfbBA= 0,2a
+property github.com/cevr/ergo/std/ncprobe.Counter.Above/under/on5 tape h1:yF+gysHF5O1KVu/5gtTFJFoTtlyG8KW8myd02RSa51Q= 0,2a
+property github.com/cevr/ergo/std/ncprobe.Counter.Above/under/onNone tape h1:DdUXNDVfBhIIlReXOk2FRMq7SxSHzNit4m08dIlibw8= 0,2a
 property github.com/cevr/ergo/std/net.UnixBodiesCarryBytesAndDescriptorsAsGo tape h1:5hGLCEuOkqvld9HfHuhd0TjarT7fmJAT626kfycNL0Y= -
 property github.com/cevr/ergo/std/rpc.callCheck.CallAgreesWithGoOnAScriptedAnswer/under/onCallCheck tape h1:ahzdPZ7/3T3s2cm53l75eNettXz6jaCwmrO3zWb6sOY= 8
 property github.com/cevr/ergo/std/strconv.ParseAgreesWithGo tape h1:v0bdYmnng5kdCERCE1fFVHP4wTfbSH2ZFo0zvcARs/w= 1a,0,0,0,0,0,0,1,1

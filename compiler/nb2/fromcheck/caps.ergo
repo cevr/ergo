@@ -3394,3 +3394,66 @@ law HandleCapabilityProviderAndSuppliedClosureCapLower(n int) {
 	assert g2 == 7
 	true
 }
+
+// capsSiblingSrc is a package whose named contexts bind Counter, Base and
+// Seed, each permutation of a chain of needs: Counter's provider open
+// needs Base, Base's mkB needs Seed. onNone's providers need nothing.
+// Main reads Counter.Next() under each context with a with.
+func capsSiblingSrc(v int) string {
+	let entries = []string{"Counter: open()", "Base: mkB()", "Seed: S{v: \(v)}"}
+	let perms = [][]int{[]int{0, 1, 2}, []int{0, 2, 1}, []int{1, 0, 2}, []int{1, 2, 0}, []int{2, 0, 1}, []int{2, 1, 0}}
+	let mut src = "type Counter {\n\tNext() int,\n\n\tlaw Above(k int) { Next() > k },\n}\n\ntype Base {\n\tGet() int,\n}\n\ntype Seed {\n\tVal() int,\n}\n\ntype Fixed { base int } implements Counter\n\ntype B { v int } implements Base\n\ntype S { v int } implements Seed\n\nfunc Next(f Fixed) int { f.base + 1 }\n\nfunc Get(b B) int { b.v }\n\nfunc Val(s S) int { s.v }\n\nfunc open() Fixed needs Base { Fixed{base: Base.Get()} }\n\nfunc mkB() B needs Seed { B{v: Seed.Val()} }\n\nlet onNone = context { Counter: Fixed{base: \(v)}, Base: B{v: 0} }\n"
+	let mut main = "func Main() int {\n\tlet none = with onNone { Counter.Next() }\n"
+	let mut sum = "none"
+	for i, p in perms {
+		src = src + "\nlet on\(i) = context { " + entries[p[0]] + ", " + entries[p[1]] + ", " + entries[p[2]] + " }\n"
+		main = main + "\tlet x\(i) = with on\(i) { Counter.Next() }\n"
+		sum = sum + " + x\(i)"
+	}
+	src + "\n" + main + "\t" + sum + "\n}\n"
+}
+
+// NamedContextEntriesSeeTheirSiblings: a named context's provider that
+// needs a capability the same context binds, from an earlier entry, a
+// later one or two links down a chain, runs as on the Go route (rows.md,
+// Context 4; the builder builds in dependency order): a member law under
+// each of the six orders of the chain, and under onNone, whose providers
+// need nothing, holds by its body (Counter's Next is v + 1), and a with
+// of each in a function body reads the same value.
+//
+// Kills mutant 'fromcheck-named-context-sibling-out-of-scope' (a provider
+// is lowered outside the capabilities its context binds: "capability:
+// m.Base is not in scope") and 'fromcheck-named-context-source-order'
+// (entries build in source order: one that needs a later sibling is
+// refused).
+law NamedContextEntriesSeeTheirSiblings(n int, k int) {
+	let v = (n%1000 + 1000) % 1000
+	let at = (k%7 + 7) % 7
+	let name = if at == 6 { "onNone" } else { "on\(at)" }
+	let src = capsSiblingSrc(v)
+	let mem = fstest.NewMemory()
+	mem.MkdirAll("/std") catch { case fs.Denied | fs.Failed: return false }
+	mem.WriteFile("/std/builtin.ergo", "") catch { case fs.NotFound | fs.Denied | fs.Failed: return false }
+	mem.WriteFile("/std/prelude.ergo", "") catch { case fs.NotFound | fs.Denied | fs.Failed: return false }
+	let parsed = syntax.Parse(src)
+	if parsed.Failed {
+		return false
+	}
+	let pkgs = []modcheck.Pkg{modcheck.Pkg{Path: "m", Dir: "/m", Files: []modcheck.Source{modcheck.Source{Path: "/m/p.ergo", Text: src, Parsed: parsed}}}}
+	let lawOk = with context { fs.Files: mem, modcheck.Expander: modcheck.NoDerives } {
+		let res = modcheck.Diagnose(pkgs, []bool{true}, "/m", "/std", 1, false)
+		let r = lawcontextRun(res.Prog, name, v+k%2) catch { case Refused: return false }
+		r.Kind == interp.RValue && (r.V.N != 0) == (v+1 > v+k%2)
+	}
+	let (mp, err) = contextIncludeProg(src)
+	assert err == ""
+	let prog = match mp {
+	case option.Some as p:
+		p.Value
+	case option.None:
+		return false
+	}
+	let mut m = interp.New(prog, 100000)
+	let r = interp.Call(&m, prog.Entry, []interp.V{})
+	lawOk && r.Kind == interp.RValue && r.V.N == 7*(v+1)
+}
