@@ -1383,7 +1383,7 @@ func compileFunctionBlock(prog mut Program, ctx mut CompileUnitCtx, fb mut FnBui
 	}
 	CompileStmtList(prog, ctx, fb, bs.List, wantsVal, fb.ReturnType)
 	if wantsVal {
-		EmitOp(prog, OpReturnVal, uint8(0), uint32(0), uint32(0), uint32(0), fb.File, bodyNode)
+		EmitOp(prog, OpReturnVal, vmReturnBodyEnd, uint32(0), uint32(0), uint32(0), fb.File, bodyNode)
 	} else {
 		EmitOp(prog, OpReturn, uint8(0), uint32(0), uint32(0), uint32(0), fb.File, bodyNode)
 	}

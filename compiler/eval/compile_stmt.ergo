@@ -94,16 +94,17 @@ func CompileTailStmtNode(prog mut Program, ctx mut CompileUnitCtx, fb mut FnBuil
 	noteKind(prog, ctx.PkgIdx, int(kd))
 	if kd == syntax.KExprStmt {
 		let x = syntax.ExprStmtOf(tr, id).X
-		let fact = if fb.IsLaw || !compileStmtGenericFrame(prog.Types, fb.FailsType, fb.ReturnType) { vmReturnFactNone } else { compileStmtEndingFact(*ctx, fb.File, x) }
-		if fact == vmReturnFactFailure || fact == vmReturnFactValue {
+		match compileStmtEndingFact(*ctx, fb.File, x) {
+		case option.Some{Value: fact}:
 			// A value that ends the function leaves it here, as the
 			// checker's ending fact says, as "return x" does.
-			CompileExprNode(prog, ctx, fb, x, if fact == vmReturnFactFailure && fb.FailsType != TypeVoid { fb.FailsType } else { fb.ReturnType }, true)
+			CompileExprNode(prog, ctx, fb, x, if fact == vmReturnFactFailure { fb.FailsType } else { fb.ReturnType }, true)
 			EmitOp(prog, OpReturnVal, fact, uint32(0), uint32(0), uint32(0), fb.File, id)
 			EmitOp(prog, OpUnit, uint8(0), uint32(0), uint32(0), uint32(0), fb.File, id)
-			return
+		case option.None:
+			// The checker says it ends no function: a block's value.
+			CompileExprNode(prog, ctx, fb, x, wantType, true)
 		}
-		CompileExprNode(prog, ctx, fb, x, wantType, true)
 		return
 	}
 	if kd == syntax.KIfStmt {
@@ -158,6 +159,21 @@ func CompileStmtNode(prog mut Program, ctx mut CompileUnitCtx, fb mut FnBuilder,
 					EmitOp(prog, OpReturnFail, uint8(0), uint32(0), uint32(0), uint32(0), fb.File, id)
 					return
 				}
+				// A return inside a sequence's step: a failure leaves as
+				// "fail" does; a value is kept for the enclosing function.
+				match compileStmtEndingFact(*ctx, fb.File, res) {
+				case option.Some{Value: fact}:
+					if fact == vmReturnFactFailure {
+						CompileExprNode(prog, ctx, fb, res, fb.SeqFailsType, true)
+						EmitOp(prog, OpReturnFail, uint8(0), uint32(0), uint32(0), uint32(0), fb.File, id)
+						return
+					}
+				case option.None:
+					if fb.SeqFailsType != TypeVoid {
+						compileStmtNoFact(prog, fb, id)
+						return
+					}
+				}
 				CompileExprNode(prog, ctx, fb, res, fb.SeqRetType, false)
 				emitSeqRetStore(prog, fb, fb.File, id)
 			case option.None:
@@ -178,16 +194,18 @@ func CompileStmtNode(prog mut Program, ctx mut CompileUnitCtx, fb mut FnBuilder,
 			}
 			// The checker's ending fact for the returned value rides on
 			// the instruction (vmReturnFails, vm.ergo).
-			let fact = compileStmtEndingFact(*ctx, fb.File, res)
-			if fact == vmReturnFactNone && fb.FailsType != TypeVoid {
-				// Every return of a value has the checker's fact: one
-				// without is the checker's gap, refused by name.
-				let cIdx = AddConst(prog, AllocStrVal(&prog.Arena, TypeString, "return: the checker gave no ending fact for its value, so the evaluator does not run it"))
-				EmitOp(prog, OpSkip, uint8(0), cIdx, uint32(0), uint32(0), fb.File, id)
-				return
+			let fact = match compileStmtEndingFact(*ctx, fb.File, res) {
+			case option.Some{Value: f}:
+				f
+			case option.None:
+				if fb.FailsType != TypeVoid {
+					compileStmtNoFact(prog, fb, id)
+					return
+				}
+				// No fails row: the value can only be the result.
+				vmReturnFactValue
 			}
-			let want = if fact == vmReturnFactFailure && compileStmtGenericFrame(prog.Types, fb.FailsType, fb.ReturnType) { fb.FailsType } else { fb.ReturnType }
-			CompileExprNode(prog, ctx, fb, res, want, true)
+			CompileExprNode(prog, ctx, fb, res, if fact == vmReturnFactFailure { fb.FailsType } else { fb.ReturnType }, true)
 			EmitOp(prog, OpReturnVal, fact, uint32(0), uint32(0), uint32(0), fb.File, id)
 		case option.None:
 			EmitOp(prog, OpReturn, uint8(0), uint32(0), uint32(0), uint32(0), fb.File, id)
@@ -1786,46 +1804,28 @@ func compileStmtOpCall(prog mut Program, ctx mut CompileUnitCtx, fb mut FnBuilde
 	true
 }
 
-// compileStmtGenericFrame is whether a frame's fails row or result names a
-// type parameter, or a union holding one: only there can a value match
-// both at run time (T == E), so only there does a tail value leave at its
-// ending with the checker's fact; elsewhere it flows to the body's end,
-// past the block's release and a law's claim, as before.
-func compileStmtGenericFrame(tp TypePool, failsT uint32, retT uint32) bool {
-	if failsT == TypeVoid {
-		return false
-	}
-	for t in []uint32{failsT, retT} {
-		if int(t) < tp.Kind.Len() && tp.Kind[int(t)] == KindParam {
-			return true
-		}
-		if int(t) < tp.Kind.Len() && tp.Kind[int(t)] == KindUnion {
-			let start = int(tp.Aux[int(t)])
-			for i in 0..int(tp.Count[int(t)]) {
-				if tp.Kind[int(tp.FieldType[start+i])] == KindParam {
-					return true
-				}
-			}
-		}
-	}
-	false
+// compileStmtNoFact refuses, by name, a return of a value the checker gave
+// no ending fact in a function with a fails row: every such return has one.
+func compileStmtNoFact(prog mut Program, fb FnBuilder, id dense.ID[syntax.Node]) {
+	let cIdx = AddConst(prog, AllocStrVal(&prog.Arena, TypeString, "return: the checker gave no ending fact for its value, so the evaluator does not run it"))
+	EmitOp(prog, OpSkip, uint8(0), cIdx, uint32(0), uint32(0), fb.File, id)
 }
 
 // compileStmtEndingFact is the checker's ending fact for x in the file
 // (expr.EndingFactAt), as OpReturnVal's Aux: the one place the evaluator
 // reads it. A value that ends no function has none.
-func compileStmtEndingFact(ctx CompileUnitCtx, file uint32, x dense.ID[syntax.Node]) uint8 {
+func compileStmtEndingFact(ctx CompileUnitCtx, file uint32, x dense.ID[syntax.Node]) option.Option[uint8] {
 	let p = ctx.K.Parsed[int(file)]
 	if p.Failed {
-		return vmReturnFactNone
+		return option.None
 	}
 	match expr.EndingFactAt(ctx.Endings, bind.PNodeOf(ctx.K.Ps, int(file), unparenNode(p.Tree, x))) {
 	case expr.EndsFailing:
-		vmReturnFactFailure
+		option.Some{Value: vmReturnFactFailure}
 	case expr.EndsValued:
-		vmReturnFactValue
+		option.Some{Value: vmReturnFactValue}
 	case expr.EndsUnsaid:
-		vmReturnFactNone
+		option.None
 	}
 }
 

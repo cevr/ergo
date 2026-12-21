@@ -1191,9 +1191,13 @@ func execOneInsn(prog mut Program, vm mut VM, fIdx int, insn Insn) {
 		let v = popVMVal(vm)
 		let fr = vm.Frames[fIdx]
 		let fm = prog.Fns[int(fr.FnIdx)]
-		let failure = vmReturnFails(prog, *vm, fm, v, insn.Aux)
+		let failure = vmReturnFails(fm, insn.Aux)
 		if failure == vmReturnRefused {
-			setVMFault(vm, CtlSkip, "the evaluator does not run it: a return whose failure and value types coincide at this instantiation", insn.File, insn.Node)
+			setVMFault(vm, CtlSkip, "the evaluator does not run it: the checker gave no ending fact for the value that ends the function", insn.File, insn.Node)
+			return
+		}
+		if failure == vmReturnDefect {
+			setVMFault(vm, CtlDefect, "evaluator defect: OpReturnVal's Aux \(insn.Aux) is none of its four", insn.File, insn.Node)
 			return
 		}
 		if failure == vmReturnFailure {
@@ -1306,70 +1310,79 @@ func execOneInsn(prog mut Program, vm mut VM, fIdx int, insn Insn) {
 	}
 }
 
-// vmReturnFact* are OpReturnVal's Aux: the checker's ending fact for the
-// value (compile_stmt.ergo compileStmtEndingFact: a return statement's and
-// a tail value's) decides failure or value; none, on a return the compiler
-// makes (no source ending), leaves it to vmReturnFails.
-let vmReturnFactNone = uint8(0)
+// OpReturnVal's Aux is one of four, each matched by vmReturnFails alone:
+//   - vmReturnCompiled: a return the evaluator makes in a frame it builds
+//     (an extern row's wrap, a machine's synthesized body, a sequence's
+//     step, a refined type's constructor, a where clause, a law's check):
+//     its value is the frame's result; a failure there leaves by
+//     OpReturnFail or by its callee's escape, never by this instruction;
+//   - vmReturnFactFailure: the checker's ending fact says the value fails
+//     the function (compile_stmt.ergo compileStmtEndingFact);
+//   - vmReturnFactValue: the checker's ending fact says it is the result;
+//   - vmReturnBodyEnd: the end of a source function's body. A body with no
+//     result ends here with unit (its last statement is a loop, a binding,
+//     an assignment or a call of no value): a value. A body with a result
+//     reaches it only when its last value had no fact to leave by: refused
+//     by name in a frame with a fails row, a value in a frame without one.
+let vmReturnCompiled = uint8(0)
 let vmReturnFactFailure = uint8(1)
 let vmReturnFactValue = uint8(2)
+let vmReturnBodyEnd = uint8(3)
 
 // vmReturn* are vmReturnFails' answers.
 let vmReturnValue = uint8(0)
 let vmReturnFailure = uint8(1)
 let vmReturnRefused = uint8(2)
+let vmReturnDefect = uint8(3)
 
-// vmReturnFails decides whether OpReturnVal's v leaves fm's frame as a
-// failure. The Go route decides it from the checked type of the ending
-// expression (check.returnedErrorRow): a type in the fails row fails. The
-// static fact decides when the instruction carries one; else v's type is
-// matched against the fails and result types with the frame's type
-// arguments in place (a bare parameter E matches no value). When both
-// match in a generic frame (f[T, E] at T == E, or T a union holding E's
-// argument) only the checked type could say, so the evaluator refuses by
-// name. In a frame with no type parameter both match only for a declared
-// result that holds the error type, which the checker makes a value
-// (a constructor's return, K1).
-func vmReturnFails(prog mut Program, vm VM, fm FnMeta, v Val, fact uint8) uint8 {
-	if fm.FailsType == TypeVoid {
+// vmReturnFails decides whether OpReturnVal leaves fm's frame with its value
+// as a failure, by the instruction's Aux alone: the Go route decides it from
+// the checked type of the ending expression (check.returnedErrorRow), which
+// the checker says once and the Aux carries. An Aux outside the four is
+// the evaluator's defect.
+func vmReturnFails(fm FnMeta, aux uint8) uint8 {
+	if aux == vmReturnCompiled || aux == vmReturnFactValue {
 		return vmReturnValue
 	}
-	if fact == vmReturnFactFailure {
+	if aux == vmReturnFactFailure {
 		return vmReturnFailure
 	}
-	if fact == vmReturnFactValue {
-		return vmReturnValue
+	if aux == vmReturnBodyEnd {
+		return if fm.FailsType == TypeVoid || fm.ReturnType == TypeVoid { vmReturnValue } else { vmReturnRefused }
 	}
-	let failsT = resolveFrameType(prog, vm, fm.FailsType)
-	let retT = resolveFrameType(prog, vm, fm.ReturnType)
-	let inFails = MatchesType(prog.Types, v.Type, failsT)
-	let inRet = MatchesType(prog.Types, v.Type, retT)
-	if inFails && inRet && (failsT != fm.FailsType || retT != fm.ReturnType) {
-		return vmReturnRefused
-	}
-	if inFails && !inRet { vmReturnFailure } else { vmReturnValue }
+	vmReturnDefect
 }
 
-// AnEndingValueOfTheFailsRowFailsAsTheGoRoute: in a generic function
-// "T fails E", a value of type E that ends it fails it and a value of T is
-// its result, as the Go route decides from the checked type (the checker's
-// ending fact on OpReturnVal): as its last expression, a tail match arm's,
-// "return e", "return err" of a catch arm's binding, a tail if's branch
-// and a tail "try", at distinct T and E, at T == E and at T a union that
-// holds E's argument. The evaluator decides every one: no refusal.
+// AnEndingValueOfTheFailsRowFailsAsTheGoRoute: a value that ends a
+// function fails it or is its result as the Go route decides from the
+// checked type (the checker's ending fact on OpReturnVal): as its last
+// expression, a tail match arm's, "return e", "return err" of a catch arm's
+// binding, a tail if's branch and a tail "try", "return e" in a loop over a
+// sequence, and a body that ends in a statement (a failure only by "fail"). Drawn in the generic "T fails E" at
+// distinct T and E, at T == E and at T a union that holds E's argument, and
+// in the concrete "U fails X" with U = X | Y (a value of X fails) and
+// "X fails X" (a value of X is the result). The evaluator decides every
+// one: no refusal.
 // Mutant: eval-ending-fact-tail-flows-to-the-body-end.
 // Mutant: eval-ending-fact-return-is-unsaid.
-// Mutant: eval-ending-fact-is-matched-again.
+// Mutant: eval-ending-fact-failure-is-not-matched.
+// Mutant: eval-ending-fact-concrete-tail-flows-to-the-body-end.
+// Mutant: eval-ending-fact-sequence-return-is-a-value.
 law AnEndingValueOfTheFailsRowFailsAsTheGoRoute(shape uint8, inst uint8, bad bool, k uint8) {
-	let s = int(shape) % 6
-	let i = int(inst) % 3
+	let s = int(shape) % 8
+	let i = int(inst) % 5
 	let n = int(k)%50 + 1
-	let targs = if i == 0 { "[int, vmRtX]" } else if i == 1 { "[vmRtX, vmRtX]" } else { "[vmRtU, vmRtX]" }
-	let v = if i == 0 { "\(n)" } else if i == 1 { "vmRtX" } else { "vmRtY" }
-	let back = if i == 0 { "0" } else if i == 1 { "vmRtX" } else { "vmRtY" }
-	let fname = if s == 0 { "vmRtLast" } else if s == 1 { "vmRtArm" } else if s == 2 { "vmRtPick" } else if s == 3 { "vmRtCatch" } else if s == 4 { "vmRtTailIf" } else { "vmRtTailTry" }
-	let want = if bad { 1 } else { 0 }
-	let src = vmReturnSrc + "test T {\n\tlet mut failed = 0\n\tlet _ = " + fname + targs + "(" + v + ", vmRtX, \(bad)) catch {\n\tcase vmRtX:\n\t\tfailed = 1\n\t\t" + back + "\n\t}\n\tassert failed == \(want)\n}\n"
+	let targs = if i == 0 { "[int, vmRtX]" } else if i == 1 { "[vmRtX, vmRtX]" } else if i == 2 { "[vmRtU, vmRtX]" } else { "" }
+	let v = if i == 0 { "\(n)" } else if i == 1 || i == 4 { "vmRtX" } else { "vmRtY" }
+	let back = if i == 0 { "0" } else if i == 1 || i == 4 { "vmRtX" } else { "vmRtY" }
+	let base = []string{"vmRtLast", "vmRtArm", "vmRtPick", "vmRtCatch", "vmRtTailIf", "vmRtTailTry", "vmRtNone", "vmRtLoop"}[s]
+	let sfx = if i == 3 { "U" } else if i == 4 { "X" } else { "" }
+	let fname = base + sfx
+	// In "X fails X" every value of X is the result; only "fail" fails.
+	let want = if bad && (i != 4 || s == 6) { 1 } else { 0 }
+	let call = fname + targs + "(" + v + ", vmRtX, \(bad)) catch {\n\tcase vmRtX:\n\t\tfailed = 1\n"
+	let use = if s == 6 { "\t" + call + "\t}\n" } else { "\tlet _ = " + call + "\t\t" + back + "\n\t}\n" }
+	let src = vmReturnSrc + "test T {\n\tlet mut failed = 0\n" + use + "\tassert failed == \(want)\n}\n"
 	let vs = lawVerdictsOf(src)
 	if vs.Len() != 1 {
 		return false
@@ -1377,9 +1390,16 @@ law AnEndingValueOfTheFailsRowFailsAsTheGoRoute(shape uint8, inst uint8, bad boo
 	vs[0].Status == StatusPassed
 }
 
-// vmReturnSrc is the generic functions AnEndingValueOfTheFailsRowFailsAsTheGoRoute
-// calls, one per shape of an ending value of type E.
-let vmReturnSrc = "type vmRtX {}\n\ntype vmRtY {}\n\ntype vmRtU = vmRtX | vmRtY\n\nfunc vmRtLast[T, E](v T, e E, bad bool) T fails E {\n\tif !bad {\n\t\treturn v\n\t}\n\te\n}\n\nfunc vmRtArm[T, E](v T, e E, bad bool) T fails E {\n\tmatch bad {\n\tcase true:\n\t\te\n\tcase false:\n\t\tv\n\t}\n}\n\nfunc vmRtPick[T, E](v T, e E, bad bool) T fails E {\n\tif bad {\n\t\treturn e\n\t}\n\treturn v\n}\n\nfunc vmRtCatch[T, E](v T, e E, bad bool) T fails E {\n\tlet r = vmRtPick[T, E](v, e, bad) catch {\n\tcase err:\n\t\treturn err\n\t}\n\tr\n}\n\nfunc vmRtTailIf[T, E](v T, e E, bad bool) T fails E {\n\tif bad {\n\t\te\n\t} else {\n\t\tv\n\t}\n}\n\nfunc vmRtTailTry[T, E](v T, e E, bad bool) T fails E {\n\ttry vmRtPick[T, E](v, e, bad)\n}\n\n"
+// vmReturnFns is the law's eight functions with suffix sfx and type
+// parameters tps, result t and fails row e.
+func vmReturnFns(sfx string, tps string, t string, e string) string {
+	let head = tps + "(v " + t + ", e " + e + ", bad bool) " + t + " fails " + e
+	let targs = if tps == "" { "" } else { "[T, E]" }
+	let pick = "vmRtPick" + sfx + targs
+	"func vmRtLast" + sfx + head + " {\n\tif !bad {\n\t\treturn v\n\t}\n\te\n}\n\nfunc vmRtArm" + sfx + head + " {\n\tmatch bad {\n\tcase true:\n\t\te\n\tcase false:\n\t\tv\n\t}\n}\n\nfunc vmRtPick" + sfx + head + " {\n\tif bad {\n\t\treturn e\n\t}\n\treturn v\n}\n\nfunc vmRtCatch" + sfx + head + " {\n\tlet r = " + pick + "(v, e, bad) catch {\n\tcase err:\n\t\treturn err\n\t}\n\tr\n}\n\nfunc vmRtTailIf" + sfx + head + " {\n\tif bad {\n\t\te\n\t} else {\n\t\tv\n\t}\n}\n\nfunc vmRtTailTry" + sfx + head + " {\n\ttry " + pick + "(v, e, bad)\n}\n\nfunc vmRtNone" + sfx + tps + "(v " + t + ", e " + e + ", bad bool) fails " + e + " {\n\tif bad {\n\t\tfail e\n\t}\n\tvmRtSink(v)\n}\n\nfunc vmRtLoop" + sfx + head + " {\n\tfor i in vmRtOne() {\n\t\tlet _ = i\n\t\tif bad {\n\t\t\treturn e\n\t\t}\n\t\treturn v\n\t}\n\tv\n}\n\n"
+}
+
+let vmReturnSrc = "type vmRtX {}\n\ntype vmRtY {}\n\ntype vmRtU = vmRtX | vmRtY\n\nfunc vmRtSink[V](v V) {}\n\ntype vmRtSeq[T own] func(yield func(v T) bool)\n\nfunc vmRtOne() vmRtSeq[int] {\n\tvmRtSeq[int](func(yield func(v int) bool) {\n\t\tlet _ = yield(1)\n\t})\n}\n\n" + vmReturnFns("", "[T, E]", "T", "E") + vmReturnFns("U", "", "vmRtU", "vmRtX") + vmReturnFns("X", "", "vmRtX", "vmRtX")
 
 func ensureGlobalInit(prog mut Program, vm mut VM, gi int, file uint32, node uint32) bool {
 	let st = vm.GlobalState[gi]
