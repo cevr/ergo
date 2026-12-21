@@ -177,25 +177,34 @@ func machineinitGlobalOf(prog Program, pkg uint32, md machineDecl) int {
 
 // MachineInitialIsTheDeclaringPackages: a machine's initial value read
 // from another package is the value its declaring package computes, the
-// same as the same machine declared in the reading package gives (the
-// evaluator's own-package path is the reference), for each drawn initial
-// clause: a bare variant, a variant with a computed payload, a record
-// literal with a computed field, a call of a function of the declaring
-// package that reads a package let declared after the machine, a literal
-// that reads that let, and a clause that defects (both give the same
-// defect). Form 6: read from two packages in one run, the clause runs
-// once: the work two reads add over one (the VM's step counter) does not
-// grow with the clause's work.
+// value the same machine declared in the reading package gives and the
+// value the clause states, for each drawn initial clause: a bare variant,
+// a variant with a computed payload, a record literal with a computed
+// field, a call of a function of the declaring package that reads a
+// package let declared after the machine, a literal that reads that let,
+// and a clause that defects (the read defects). Form 6: read from two
+// packages in one run, the clause runs once: the work two reads add over
+// one (the VM's step counter) does not grow with the clause's work.
 // Mutants: eval-machine-initial-reads-the-bare-variant-again.
 law MachineInitialIsTheDeclaringPackages(form uint8, n int) {
 	let k = if n < 0 { 0 - (n % 1000) } else { n % 1000 }
 	let f = int(form) % 7
 	if f == 6 {
-		let w = k % 20
-		return machineinitTwice(w) == machineinitTwice(w+5)
+		return machineinitOnce(k % 20)
 	}
-	let read = machineinitProbe(f, k, true)
-	read == machineinitProbe(f, k, false) && (f == 5) == strings.HasPrefix(read, "defect")
+	let v = if f < 2 { "ValS" } else { "ValC" }
+	let local = if f == 5 { "" } else { machineinitBody(f, k, "L") + "\nfunc local() int { " + v + "(initialOf(L)) }\n" }
+	let main = "import lib\n" + machineinitOf + "\nfunc read() int { lib." + v + "(initialOf(lib.M)) }\n" + local
+	let mut prog = machineinitCompileUnits(machineinitBody(f, k, "M"), "", main)
+	let at = uint32(PackageIndex(prog, "main"))
+	let read = EvalEntryFn(&prog, at, "read", DefaultBudget())
+	if f == 5 {
+		return read.Status == StatusDefect
+	}
+	let m = k % 20
+	let want = []int{0 - 1, k + 1, k * 2, k*3 + m*(m-1)/2, k*3 + k}[f]
+	let same = EvalEntryFn(&prog, at, "local", DefaultBudget())
+	read.Status == StatusPassed && read.ValueText == "\(want)" && same.Status == StatusPassed && same.ValueText == read.ValueText
 }
 
 // machineinitBody is a package declaring machine mn whose initial clause
@@ -209,35 +218,22 @@ func machineinitBody(f int, k int, mn string) string {
 // machineinitOf is the generic reader of a machine value's Initial.
 let machineinitOf = "\nfunc initialOf[S, E, O, F, R, W](m Machine[S, E, O, F, R, W]) S { m.Initial }\n"
 
-// machineinitProbe runs form f drawn k with the machine declared in
-// package lib and read from main (imported true) or declared in main, and
-// gives the probe's status, value and reason.
-func machineinitProbe(f int, k int, imported bool) string {
-	let v = if f < 2 { "ValS" } else { "ValC" }
-	let main = if imported {
-		"import lib\n" + machineinitOf + "\nfunc probe() int { lib." + v + "(initialOf(lib.M)) }\n"
-	} else {
-		machineinitBody(f, k, "M") + machineinitOf + "\nfunc probe() int { " + v + "(initialOf(M)) }\n"
-	}
-	let mut prog = machineinitCompileUnits(machineinitBody(f, k, "M"), "", main)
-	let out = EvalEntryFn(&prog, uint32(PackageIndex(prog, "main")), "probe", DefaultBudget())
-	StatusName(out.Status) + ": " + out.ValueText + out.Reason
-}
-
-// machineinitTwice is the steps a read of lib's machine from package mid
-// and from main adds over main's one read, its clause Make(w).
-func machineinitTwice(w int) uint64 {
-	let mid = "import lib\n" + machineinitOf + "\nfunc Read() int { lib.ValC(initialOf(lib.M)) }\n"
-	let main = "import lib\nimport mid\n" + machineinitOf + "\nfunc once() int { lib.ValC(initialOf(lib.M)) }\n\nfunc twice() int { mid.Read() + lib.ValC(initialOf(lib.M)) }\n"
-	let mut prog = machineinitCompileUnits(machineinitBody(3, w, "M"), mid, main)
+// machineinitOnce is whether a read of lib's machine from package mid and
+// from main adds the same steps over main's one read for a clause Make(w)
+// and Make(w + 5): the clause runs once, whichever package reads it.
+func machineinitOnce(w int) bool {
+	let mid = "import lib\n" + machineinitOf + "\nfunc Read() int { lib.ValC(initialOf(lib.M)) }\n\nfunc ReadN() int { lib.ValC(initialOf(lib.N)) }\n"
+	let main = "import lib\nimport mid\n" + machineinitOf + "\nfunc once() int { lib.ValC(initialOf(lib.M)) }\n\nfunc twice() int { mid.Read() + lib.ValC(initialOf(lib.M)) }\n\nfunc onceN() int { lib.ValC(initialOf(lib.N)) }\n\nfunc twiceN() int { mid.ReadN() + lib.ValC(initialOf(lib.N)) }\n"
+	let lib = machineinitBody(3, w, "M") + "\ntype N machine[Count, Ev] {\n\tinitial: Make(\(w + 5)),\n\tstep:    StepC,\n}\n"
+	let mut prog = machineinitCompileUnits(lib, mid, main)
 	let at = uint32(PackageIndex(prog, "main"))
-	let one = EvalEntryFn(&prog, at, "once", DefaultBudget())
-	let two = EvalEntryFn(&prog, at, "twice", DefaultBudget())
-	if one.Status != StatusPassed || two.Status != StatusPassed {
-		// Not read: a count that differs at each w, so the law fails.
-		return uint64(1000000 + w)
+	let outs = []Outcome{EvalEntryFn(&prog, at, "once", DefaultBudget()), EvalEntryFn(&prog, at, "twice", DefaultBudget()), EvalEntryFn(&prog, at, "onceN", DefaultBudget()), EvalEntryFn(&prog, at, "twiceN", DefaultBudget())}
+	for o in outs {
+		if o.Status != StatusPassed {
+			return false
+		}
 	}
-	two.Steps - one.Steps
+	outs[1].Steps - outs[0].Steps == outs[3].Steps - outs[2].Steps
 }
 
 // machineinitCompileUnits compiles the prelude, lib, mid (when not "") and
