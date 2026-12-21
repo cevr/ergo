@@ -1,0 +1,11 @@
+import io
+import os
+import time
+
+func main() needs io.Console | os.Ambient {
+	with context { io.Stdin: io.NewStdin(), io.Stdout: io.NewHost(), io.Stderr: io.NewErrors(), time.Scheduler: time.NewLiveScheduler() } {
+		io.Stdout.Println("before")
+		time.Scheduler.Sleep(2s)
+		io.Stdout.Println("after")
+	}
+}

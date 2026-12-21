@@ -1,0 +1,10 @@
+import io
+import os
+
+func main() needs io.Console | os.Ambient {
+	with context { io.Stdin: io.NewStdin(), io.Stdout: io.NewHost(), io.Stderr: io.NewErrors() } {
+		for i in 0..1000 {
+			io.Stdout.Println("line \(i)")
+		}
+	}
+}

@@ -11,6 +11,7 @@ import strings
 import sync
 
 let hostTestC = embed.File[string]("host_test.c")
+let hostEnvIOFlushTestC = embed.File[string]("ergo_io_flush_test.c")
 
 let compiledHostBin = sync.NewRef[option.Option[string]](option.None)
 
@@ -284,4 +285,110 @@ func makeHostEnvIOProvider(files fs.Host, writes fs.Host, runner exec.Host, self
 
 let onHostEnvIO = context needs os.TestAmbient {
 	hostEnvIOSuite: makeHostEnvIOProvider(fs.NewTestHost(), fs.NewTestHost(), exec.NewTestHost(), os.NewTestHost()),
+}
+
+// hostEnvIOFlushRun is what a test read from the driver in one mode: its
+// lines while it ran, and why it could not run ("" when it did).
+type hostEnvIOFlushRun { Err string, Lines []string }
+
+// hostEnvIOFlushDriver compiles the current Headers() and Freestanding() C
+// sources and links ergo_io_flush_test.c with them, with no libc, into
+// flush_test_bin under the test's folder. It gives why it could not, or "".
+func hostEnvIOFlushDriver() string needs fs.Writes | exec.Runner | os.Self {
+	let dir = os.Self.HomeDir() catch { case os.NoDir: return "no home dir" }
+	for h in Headers() {
+		fs.Writes.WriteFile(h.Name, h.Bytes.Text()) catch { case fs.NotFound | fs.Denied | fs.Failed: return "write \(h.Name)" }
+	}
+	let mut objs = []string{}
+	for s in Freestanding() {
+		let err = compileFreestandingUnit(s.Name, s.Bytes.Text(), dir, []string{})
+		if err != "" {
+			return err
+		}
+		objs = objs.Append(s.Name + ".o")
+	}
+	let serr = compileFreestandingUnit("free_start.c", freeStartC, dir, []string{})
+	if serr != "" {
+		return serr
+	}
+	let derr = compileFreestandingUnit("ergo_io_flush_test.c", hostEnvIOFlushTestC, dir, []string{})
+	if derr != "" {
+		return derr
+	}
+	let args = []string{"-nostdlib", "-static", "-no-pie", "-o", "flush_test_bin"}.Concat(objs).Append("free_start.c.o").Append("ergo_io_flush_test.c.o")
+	let r = runHostTool("/usr/bin/cc", args) catch { case exec.NotFound | exec.Denied | exec.Failed: return "link flush_test_bin" }
+	if r.Status != 0 {
+		return "link flush_test_bin status \(r.Status): \(r.Stderr)"
+	}
+	""
+}
+
+// hostEnvIOFlushTalk runs the driver in mode with pipes for its standard
+// input and output, under a kernel memory bound, and gives its lines up to
+// last, where it ends the driver. It writes "hi" only after it has read
+// "ready". It waits for lines, never for a time: timeout's bound only ends
+// a hung driver, whose lines then lack the one it kept.
+func hostEnvIOFlushTalk(dir string, mode string, last string) hostEnvIOFlushRun needs exec.Sessions {
+	let args = []string{"--as=268435456", "--", "timeout", "-s", "KILL", "120", dir + "/flush_test_bin", mode}
+	let cmd = exec.New("/usr/bin/prlimit", args).WithEnv("PATH", "/usr/bin:/bin")
+	let r = exec.Sessions.StartInteractive(cmd, exec.Streams{Stdout: exec.ToCaller, Stderr: exec.ToCaller}) catch {
+	case exec.NotFound as f:
+		return hostEnvIOFlushRun{Err: "start flush_test_bin \(mode): no \(f.Name)", Lines: []string{}}
+	case exec.Denied as f:
+		return hostEnvIOFlushRun{Err: "start flush_test_bin \(mode): denied \(f.Name)", Lines: []string{}}
+	case exec.Failed as f:
+		return hostEnvIOFlushRun{Err: "start flush_test_bin \(mode): \(f.Reason)", Lines: []string{}}
+	}
+	let mut lines = []string{}
+	for line in r.Lines() {
+		lines = lines.Append(line.Text)
+		if line.Text == last {
+			break
+		}
+		if line.Text == "ready" {
+			r.WriteStdin("hi\n") catch {
+			case exec.Failed:
+				return hostEnvIOFlushRun{Err: "write to flush_test_bin \(mode)", Lines: lines}
+			}
+		}
+	}
+	let _ = r.Stop()
+	hostEnvIOFlushRun{Err: "", Lines: lines}
+}
+
+let onHostEnvIOFlush = context needs os.TestAmbient {
+	fs.Writes: fs.NewTestHost(),
+	exec.Runner: exec.NewTestHost(),
+	exec.Sessions: exec.NewTestHost(),
+	os.Self: os.NewTestHost(),
+}
+
+func hostEnvIOFlushHome() string needs os.Self {
+	os.Self.HomeDir() catch {
+	case os.NoDir:
+		""
+	}
+}
+
+// TestALinePrintedIsWrittenBeforeTheNextRead: a line printed into a pipe
+// reaches its reader before the program waits (docs/spec/stdlib.md, io 11):
+// for a line of standard input, which the reader sends only once it has
+// the line; in a sleep, off a fiber and on one; and for a child's output.
+// It builds C and runs it because the buffer and its flush points are the
+// C runtime's, and the prebuilt objects hide a source mutant; no check in
+// process sees when a byte reaches a descriptor.
+test TestALinePrintedIsWrittenBeforeTheNextRead {
+	let plat = os.Current()
+	if plat.OS != "linux" || plat.Arch != "amd64" {
+		return
+	}
+	with onHostEnvIOFlush {
+		let err = hostEnvIOFlushDriver()
+		assert err == ""
+		let dir = hostEnvIOFlushHome()
+		assert hostEnvIOFlushTalk(dir, "read", "got hi") == hostEnvIOFlushRun{Err: "", Lines: []string{"ready", "got hi"}}
+		assert hostEnvIOFlushTalk(dir, "sleep", "ready") == hostEnvIOFlushRun{Err: "", Lines: []string{"ready"}}
+		assert hostEnvIOFlushTalk(dir, "park", "ready") == hostEnvIOFlushRun{Err: "", Lines: []string{"ready"}}
+		assert hostEnvIOFlushTalk(dir, "child", "ready") == hostEnvIOFlushRun{Err: "", Lines: []string{"ready"}}
+	}
 }
