@@ -924,11 +924,45 @@ func compileAddrExpr(prog mut Program, ctx mut CompileUnitCtx, fb mut FnBuilder,
 		fb.Writebacks = fb.Writebacks.Append(Writeback{Slot: tmp, Place: u})
 		return
 	}
+	// A place reached through a deref whose root is no local or capture
+	// (&(*f()).x) has no slot to write back into: a defect naming it, never
+	// its value passed where the callee reads a borrow.
+	if placeDerefsOutsideALocal(p.Tree, u) {
+		let mIdx = AddConst(prog, AllocStrVal(&prog.Arena, TypeString, "the evaluator cannot borrow a place whose root is no local or capture"))
+		EmitOp(prog, OpConst, uint8(0), mIdx, uint32(0), uint32(0), fb.File, fullNode)
+		EmitOp(prog, OpDie, uint8(0), uint32(0), uint32(0), uint32(0), fb.File, fullNode)
+		return
+	}
 	CompileExprNode(prog, ctx, fb, target, TypeVoid, false)
 }
 
+// placeDerefsOutsideALocal reports whether u is a chain of selector, index
+// and deref steps with at least one deref, which placeRootedInLocal did not
+// take.
+func placeDerefsOutsideALocal(tr syntax.Tree, u dense.ID[syntax.Node]) bool {
+	let mut cur = u
+	let mut derefs = 0
+	for {
+		cur = unparenNode(tr, cur)
+		let ck = syntax.KindOf(tr, cur)
+		if ck == syntax.KSelectorExpr {
+			cur = syntax.SelectorExprOf(tr, cur).X
+		} else if ck == syntax.KIndexExpr {
+			cur = syntax.IndexExprOf(tr, cur).X
+		} else if ck == syntax.KStarExpr {
+			cur = syntax.StarExprOf(tr, cur).X
+			derefs = derefs + 1
+		} else {
+			break
+		}
+	}
+	derefs > 0
+}
+
 // placeRootedInLocal reports whether u is a field or index place (p.f,
-// xs[i], p.f[i].g) whose root is a local or a captured variable.
+// xs[i], p.f[i].g, (*t).f, (*(*t).p).f[i]) whose root is a local or a
+// captured variable, through any chain of selector, index and deref steps
+// with at least one selector or index (a bare *t is the borrow itself).
 func placeRootedInLocal(ctx CompileUnitCtx, fb FnBuilder, u dense.ID[syntax.Node]) bool {
 	let tr = ctx.K.Parsed[int(fb.File)].Tree
 	let mut cur = u
@@ -940,6 +974,9 @@ func placeRootedInLocal(ctx CompileUnitCtx, fb FnBuilder, u dense.ID[syntax.Node
 			cur = syntax.SelectorExprOf(tr, cur).X
 		} else if ck == syntax.KIndexExpr {
 			cur = syntax.IndexExprOf(tr, cur).X
+		} else if ck == syntax.KStarExpr {
+			cur = syntax.StarExprOf(tr, cur).X
+			continue
 		} else {
 			break
 		}
@@ -1826,7 +1863,55 @@ func compileSliceExprNode(prog mut Program, ctx mut CompileUnitCtx, fb mut FnBui
 func compileCallExprNode(prog mut Program, ctx mut CompileUnitCtx, fb mut FnBuilder, id dense.ID[syntax.Node], wantType uint32) {
 	let from = fb.Writebacks.Len()
 	compileCallExprBody(prog, ctx, fb, id, wantType)
+	// One place borrowed twice by one call is two pointers that alias on
+	// the Go route; two copies here would part from it: a defect naming it.
+	let tr = parsedAt(ctx, fb.File).Tree
+	for i in from..fb.Writebacks.Len() {
+		for j in (i + 1)..fb.Writebacks.Len() {
+			if placeSameSyntax(*ctx, *fb, tr, fb.Writebacks[i].Place, fb.Writebacks[j].Place) {
+				let mIdx = AddConst(prog, AllocStrVal(&prog.Arena, TypeString, "the evaluator cannot pass one place borrowed twice to one call"))
+				EmitOp(prog, OpConst, uint8(0), mIdx, uint32(0), uint32(0), fb.File, id)
+				EmitOp(prog, OpDie, uint8(0), uint32(0), uint32(0), uint32(0), fb.File, id)
+			}
+		}
+	}
 	flushWritebacks(prog, ctx, fb, from, id)
+}
+
+// placeSameSyntax reports whether two borrowed places name one place: the
+// same steps, the same fields, and indices that are the same literal or
+// the same local. Indices it cannot compare are not the same.
+func placeSameSyntax(ctx CompileUnitCtx, fb FnBuilder, tr syntax.Tree, a0 dense.ID[syntax.Node], b0 dense.ID[syntax.Node]) bool {
+	let p = ctx.K.Parsed[int(fb.File)]
+	let a = unparenNode(tr, a0)
+	let b = unparenNode(tr, b0)
+	let k = syntax.KindOf(tr, a)
+	if k != syntax.KindOf(tr, b) {
+		return false
+	}
+	if k == syntax.KIdent || k == syntax.KBasicLit {
+		return syntax.TokText(p, syntax.TokStartingAt(p, syntax.NodePos(p, a))) == syntax.TokText(p, syntax.TokStartingAt(p, syntax.NodePos(p, b)))
+	}
+	if k == syntax.KSelectorExpr {
+		let sa = syntax.SelectorExprOf(tr, a)
+		let sb = syntax.SelectorExprOf(tr, b)
+		return textOfNameNode(p, sa.Sel) == textOfNameNode(p, sb.Sel) && placeSameSyntax(ctx, fb, tr, sa.X, sb.X)
+	}
+	if k == syntax.KStarExpr {
+		return placeSameSyntax(ctx, fb, tr, syntax.StarExprOf(tr, a).X, syntax.StarExprOf(tr, b).X)
+	}
+	if k == syntax.KIndexExpr {
+		let ia = syntax.IndexExprOf(tr, a)
+		let ib = syntax.IndexExprOf(tr, b)
+		if syntax.Len(ia.Indices) != 1 || syntax.Len(ib.Indices) != 1 {
+			return false
+		}
+		let xa = unparenNode(tr, syntax.Item(tr, ia.Indices, 0))
+		let xb = unparenNode(tr, syntax.Item(tr, ib.Indices, 0))
+		let xk = syntax.KindOf(tr, xa)
+		return (xk == syntax.KIdent || xk == syntax.KBasicLit) && placeSameSyntax(ctx, fb, tr, xa, xb) && placeSameSyntax(ctx, fb, tr, ia.X, ib.X)
+	}
+	false
 }
 
 func compileCallExprBody(prog mut Program, ctx mut CompileUnitCtx, fb mut FnBuilder, id dense.ID[syntax.Node], wantType uint32) {
@@ -2081,6 +2166,64 @@ test BorrowOfAPlaceReachesThePlace {
 	let lines = verdictLinesOf(src)
 	assert lines.Len() == 1
 	assert lines[0] == "ok Borrows"
+}
+
+// BorrowThroughADerefReachesThePlace: a borrow of a place reached through
+// a deref of a mut parameter or of a local borrow, (*t).f, (*t).b.cs[k].v,
+// a chain of one to three selector and index steps, gives the callee the
+// place: it reads the place's value, its writes reach the place, and two
+// borrows of two fields of one root in one call keep both writes, as the
+// same program written with the place by hand gives (the Go route's
+// pointers). One place borrowed twice by one call is a defect naming it.
+// Before the fix the chain stopped at the deref and the callee got the
+// value, not a borrow (wf10 EVAL-READS-THROUGH-A-BORROW: "invalid borrow
+// dereference" at lawledger scratch.ergo:44:7, pinset.ergo:85:7 and
+// receipt.ergo:134:7, all internXStr(&((*t).Strings), &((*t).StrPool), s)).
+// Mutants: eval-borrow-chain-stops-at-a-deref,
+// eval-one-place-borrowed-twice-passes-two-copies.
+law BorrowThroughADerefReachesThePlace(local bool, shape uint8, k uint8, use uint8, x int8, y int8, d int8) {
+	let ki = int(k) % 2
+	let paths = []string{"", ".b", ".bs[\(ki)]", ".b.c", ".b.cs[\(ki)]", ".bs[\(ki)].c", ".bs[\(ki)].cs[\(ki)]"}
+	let path = paths[int(shape)%paths.Len()]
+	let u = int(use) % 5
+	let x0 = int(x)
+	let y0 = int(y)
+	let dk = int(d)
+	let root = if local { "(*q)" } else { "(*t)" }
+	let pv = "&(" + root + path + ".v)"
+	let pw = "&(" + root + path + ".w)"
+	let call = if u == 0 {
+		"rd(" + pv + ")"
+	} else if u == 1 {
+		"wr(" + pv + ", \(dk))"
+	} else if u == 2 {
+		"rw(" + pv + ", \(dk))"
+	} else if u == 3 {
+		"tw(" + pv + ", " + pw + ", \(dk))"
+	} else {
+		"tw(" + pv + ", " + pv + ", \(dk))"
+	}
+	let (r, v, w) = if u == 0 {
+		(x0, x0, y0)
+	} else if u == 1 {
+		(0, dk, y0)
+	} else if u == 2 {
+		(x0, x0 + dk, y0)
+	} else {
+		(x0 + dk + y0 + 2*dk, x0 + dk, y0 + 2*dk)
+	}
+	let types = "type C { v int, w int }\n\ntype B { c C, cs []C, v int, w int }\n\ntype A { b B, bs []B, v int, w int }\n\nfunc mkC() C {\n\tC{v: 0, w: 0}\n}\n\nfunc mkB() B {\n\tB{c: mkC(), cs: []C{mkC(), mkC()}, v: 0, w: 0}\n}\n\n"
+	let ops = "func rd(n mut int) int {\n\t*n\n}\n\nfunc wr(n mut int, k int) int {\n\t*n = k\n\t0\n}\n\nfunc rw(n mut int, k int) int {\n\tlet o = *n\n\t*n = o + k\n\to\n}\n\nfunc tw(a mut int, b mut int, k int) int {\n\t*a = *a + k\n\t*b = *b + 2*k\n\t*a + *b\n}\n\n"
+	let run = if local { "" } else { "func run(t mut A) int {\n\t" + call + "\n}\n\n" }
+	let setup = "\tlet mut a = A{b: mkB(), bs: []B{mkB(), mkB()}, v: 0, w: 0}\n\ta" + path + ".v = \(x0)\n\ta" + path + ".w = \(y0)\n"
+	let act = if local { "\tlet q = &a\n\tlet r = " + call + "\n" } else { "\tlet r = run(&a)\n" }
+	let check = "\tassert r == \(r) && a" + path + ".v == \(v) && a" + path + ".w == \(w)\n"
+	let lines = verdictLinesOf(types + ops + run + "test Borrows {\n" + setup + act + check + "}\n")
+	if u == 4 {
+		lines.Len() == 1 && strings.Contains(lines[0], "the evaluator cannot pass one place borrowed twice to one call")
+	} else {
+		lines == []string{"ok Borrows"}
+	}
 }
 
 // The smallest repro of "cannot index value (tag 0, type 0 ())" (wf10
