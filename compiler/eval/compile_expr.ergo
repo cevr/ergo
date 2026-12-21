@@ -580,7 +580,10 @@ func compileExprNodeBody(prog mut Program, ctx mut CompileUnitCtx, fb mut FnBuil
 	}
 	if kd == syntax.KStarExpr {
 		CompileExprNode(prog, ctx, fb, syntax.StarExprOf(tr, id).X, TypeVoid, false)
-		EmitOp(prog, OpDeref, uint8(0), uint32(0), uint32(0), uint32(0), fb.File, id)
+		// An alias reads as its place's value already.
+		if !option.IsSome(compileExprAliasOf(ctx, *fb, syntax.StarExprOf(tr, id).X)) {
+			EmitOp(prog, OpDeref, uint8(0), uint32(0), uint32(0), uint32(0), fb.File, id)
+		}
 		return
 	}
 	if kd == syntax.KBinaryExpr {
@@ -780,6 +783,12 @@ func compileIdentExpr(prog mut Program, ctx mut CompileUnitCtx, fb mut FnBuilder
 	match bind.ResolutionOf(ctx.K.U, ctx.K.Ps, pn) {
 	case bind.Declared as d:
 		let lk = LocalDefKey(d.At)
+		match fb.Aliases.Get(lk) {
+		case option.Some as al:
+			compileExprAliasLoad(prog, fb, al.Value, id)
+			return
+		case option.None:
+		}
 		match fb.LocalByDef.Get(lk) {
 		case option.Some{Value: slot}:
 			EmitOp(prog, OpLoadLocal, uint8(0), slot, uint32(0), uint32(0), fb.File, id)
@@ -886,9 +895,238 @@ func compileInterpStrExpr(prog mut Program, ctx mut CompileUnitCtx, fb mut FnBui
 	EmitOp(prog, OpConcatStrs, uint8(0), uint32(n), uint32(0), uint32(0), fb.File, id)
 }
 
+// compileExprAlias is a borrow a let binds (let s = &p.f[i]): the place it
+// names, which every use of s reads and writes, as the Go route's pointer
+// (lower/body.go, place) and the native route's by-ref head make a borrow
+// its place. Root is the place's root, a local's slot (RootKind 0) or a
+// capture (1); Steps its steps; Keys the slots that hold its index
+// operands, evaluated once at the let in Go's order (a later change of
+// the operand does not move the alias); ElemT the place's type.
+type compileExprAlias { RootKind uint8, RootIdx uint32, Steps []PlaceStep, Keys []uint32, ElemT uint32 }
+
+// compileExprAliasOf is the alias the identifier u names, if a let bound
+// it to a borrow of a place.
+func compileExprAliasOf(ctx mut CompileUnitCtx, fb FnBuilder, u dense.ID[syntax.Node]) option.Option[compileExprAlias] {
+	let p = parsedAt(ctx, fb.File)
+	let n = unparenNode(p.Tree, u)
+	if syntax.KindOf(p.Tree, n) != syntax.KIdent {
+		return option.None
+	}
+	match bind.ResolutionOf(ctx.K.U, ctx.K.Ps, bind.PNodeOf(ctx.K.Ps, int(fb.File), n)) {
+	case bind.Declared as d:
+		fb.Aliases.Get(LocalDefKey(d.At))
+	case _:
+		option.None
+	}
+}
+
+// compileExprAliasLet binds the let's name (its definition def, of type
+// varT) as an alias when its value rhs is &place, place a field or index
+// chain rooted in a local, a capture or an alias: the index operands are
+// evaluated into slots now and the name takes no value; false, with
+// nothing emitted, for any other value.
+func compileExprAliasLet(prog mut Program, ctx mut CompileUnitCtx, fb mut FnBuilder, rhs dense.ID[syntax.Node], def dense.ID[store.PNode], varT uint32) bool {
+	let p = parsedAt(ctx, fb.File)
+	let r = unparenNode(p.Tree, rhs)
+	if syntax.KindOf(p.Tree, r) != syntax.KUnaryExpr {
+		return false
+	}
+	let un = syntax.UnaryExprOf(p.Tree, r)
+	if syntax.TokKind(p, un.Op) != syntax.And || !placeRootedInLocal(*ctx, *fb, unparenNode(p.Tree, un.X)) {
+		return false
+	}
+	let tr = p.Tree
+	let mut rev = []dense.ID[syntax.Node]{}
+	let mut cur = unparenNode(tr, un.X)
+	for {
+		cur = unparenNode(tr, cur)
+		let ck = syntax.KindOf(tr, cur)
+		if ck == syntax.KSelectorExpr {
+			rev = rev.Append(cur)
+			cur = syntax.SelectorExprOf(tr, cur).X
+		} else if ck == syntax.KIndexExpr {
+			rev = rev.Append(cur)
+			cur = syntax.IndexExprOf(tr, cur).X
+		} else if ck == syntax.KStarExpr {
+			rev = rev.Append(cur)
+			cur = syntax.StarExprOf(tr, cur).X
+		} else {
+			break
+		}
+	}
+	let mut a = compileExprAlias{RootKind: uint8(0), RootIdx: uint32(0), Steps: []PlaceStep{}, Keys: []uint32{}, ElemT: TypeVoid}
+	let mut curT = TypeVoid
+	let mut outer = false
+	match compileExprAliasOf(ctx, *fb, cur) {
+	case option.Some as o:
+		a = o.Value
+		curT = o.Value.ElemT
+		outer = true
+	case option.None:
+		let lk = match bind.ResolutionOf(ctx.K.U, ctx.K.Ps, bind.PNodeOf(ctx.K.Ps, int(fb.File), cur)) {
+		case bind.Declared as d:
+			LocalDefKey(d.At)
+		case _:
+			return false
+		}
+		match fb.LocalByDef.Get(lk) {
+		case option.Some{Value: slot}:
+			a.RootIdx = slot
+			curT = fb.LocalTypes[int(slot)]
+		case option.None:
+			match fb.CapByDef.Get(lk) {
+			case option.Some{Value: capIdx}:
+				a.RootKind = uint8(1)
+				a.RootIdx = capIdx
+				curT = fb.CapTypes[int(capIdx)]
+			case option.None:
+				return false
+			}
+		}
+	}
+	let n = rev.Len()
+	for i in 0..n {
+		let stepNode = rev[n-1-i]
+		let sk = syntax.KindOf(tr, stepNode)
+		if sk == syntax.KSelectorExpr {
+			let selName = textOfNameNode(p, syntax.SelectorExprOf(tr, stepNode).Sel)
+			let recT = borrowedRecord(prog.Types, curT)
+			let fi = FieldIndexByName(prog.Types, recT, selName)
+			if fi >= 0 {
+				a.Steps = a.Steps.Append(PlaceStep{Kind: PlaceFieldIdx, FieldIdx: uint32(fi), NameStr: uint32(0)})
+				curT = prog.Types.FieldType[int(prog.Types.Aux[int(UnwrapType(prog.Types, recT))])+fi]
+			} else {
+				let sIdx = AllocStrVal(&prog.Arena, TypeString, selName).Aux
+				a.Steps = a.Steps.Append(PlaceStep{Kind: PlaceFieldName, FieldIdx: uint32(0), NameStr: sIdx})
+				curT = TypeVoid
+			}
+		} else if sk == syntax.KIndexExpr {
+			let ie = syntax.IndexExprOf(tr, stepNode)
+			let uT = UnwrapType(prog.Types, borrowedRecord(prog.Types, curT))
+			let mut keyT = TypeInt
+			let mut nextT = TypeVoid
+			if int(uT) < prog.Types.Kind.Len() {
+				let uk = prog.Types.Kind[int(uT)]
+				if uk == KindMap {
+					keyT = prog.Types.Elem[int(uT)]
+					nextT = prog.Types.Aux[int(uT)]
+				} else if uk == KindSlice || uk == KindArray {
+					nextT = prog.Types.Elem[int(uT)]
+				}
+			}
+			if syntax.Len(ie.Indices) > 0 {
+				CompileExprNode(prog, ctx, fb, syntax.Item(tr, ie.Indices, 0), keyT, false)
+			} else {
+				EmitOp(prog, OpZero, uint8(0), keyT, uint32(0), uint32(0), fb.File, stepNode)
+			}
+			let key = AllocLocalSlot(fb, dense.NoID[store.PNode](), keyT, false)
+			EmitOp(prog, OpStoreLocal, uint8(0), key, uint32(0), uint32(0), fb.File, stepNode)
+			a.Keys = a.Keys.Append(key)
+			a.Steps = a.Steps.Append(PlaceStep{Kind: PlaceIndex, FieldIdx: uint32(0), NameStr: uint32(0)})
+			curT = nextT
+		} else if sk == syntax.KStarExpr {
+			if !(outer && i == 0) {
+				a.Steps = a.Steps.Append(PlaceStep{Kind: PlaceDeref, FieldIdx: uint32(0), NameStr: uint32(0)})
+				curT = borrowedRecord(prog.Types, curT)
+			}
+		}
+	}
+	let vu = UnwrapType(prog.Types, varT)
+	a.ElemT = if int(vu) < prog.Types.Kind.Len() && prog.Types.Kind[int(vu)] == KindPointer { prog.Types.Elem[int(vu)] } else { curT }
+	fb.Aliases[LocalDefKey(def)] = a
+	true
+}
+
+// compileExprAliasLoad pushes the value of the place the alias a names,
+// read now.
+func compileExprAliasLoad(prog mut Program, fb mut FnBuilder, a compileExprAlias, node dense.ID[syntax.Node]) {
+	for k in a.Keys {
+		EmitOp(prog, OpLoadLocal, uint8(0), k, uint32(0), uint32(0), fb.File, node)
+	}
+	let start = uint32(prog.Places.Len())
+	prog.Places = prog.Places.Concat(a.Steps)
+	EmitOp(prog, OpPlaceLoad, a.RootKind, start, uint32(a.Steps.Len()), a.RootIdx, fb.File, node)
+	if a.Keys.Len() > 0 {
+		let tmp = AllocLocalSlot(fb, dense.NoID[store.PNode](), a.ElemT, false)
+		EmitOp(prog, OpStoreLocal, uint8(0), tmp, uint32(0), uint32(0), fb.File, node)
+		for _ in a.Keys {
+			EmitOp(prog, OpPop, uint8(0), uint32(0), uint32(0), uint32(0), fb.File, node)
+		}
+		EmitOp(prog, OpLoadLocal, uint8(0), tmp, uint32(0), uint32(0), fb.File, node)
+	}
+}
+
+// ALetBoundBorrowIsItsPlace: a borrow a let binds (let s = &place) is
+// its place, as the Go route's pointer is: every write through it reaches
+// the place written out, every read sees the place's current value, and
+// the place's index operand is the one the let read. Drawn: the place (a
+// field, an element whose index the loop then moves, a field of an alias's
+// place), the write (s.n = s.n + x, s.n += x, a call and a method call
+// that write through a mut parameter, *s = In{...}), a write made to the
+// place written out between two through the alias, a second alias of a
+// disjoint field, the loop's count, and the body run in the test or
+// through a mut parameter. The root's final value is the reference's (the
+// same writes added by hand). Before the fix the let copied the place into
+// a slot whose writes never came back (examples/jsonparse json.StatsOf
+// counted no value: FlatEqualsTree refuted at seed 0).
+// Mutants: eval-let-bound-borrow-is-a-copy, eval-alias-index-is-not-the-lets,
+// eval-alias-write-lands-on-its-root,
+// eval-alias-lent-to-a-call-is-not-written-back,
+// eval-alias-of-an-alias-names-the-outer-place.
+law ALetBoundBorrowIsItsPlace(shape uint8, op uint8, between bool, via bool, n uint8, x int8, y int8) {
+	let sh = int(shape) % 3
+	let o = int(op) % 5
+	let k = 1 + int(n)%3
+	let x0 = int(x)
+	let y0 = int(y)
+	let r = if via { "w" } else { "o" }
+	let place = if sh == 0 { r + ".s" } else if sh == 1 { r + ".ins[i]" } else { "s0.m" }
+	let outer = if sh == 2 { "\t\tlet s0 = &" + r + ".u\n" } else { "" }
+	let written = if sh == 0 { r + ".s" } else if sh == 1 { r + ".ins[j]" } else { r + ".u.m" }
+	let write = if o == 0 {
+		"s.n = s.n + \(x0)"
+	} else if o == 1 {
+		"s.n += \(x0)"
+	} else if o == 2 {
+		"bump(s, \(x0))"
+	} else if o == 3 {
+		"s.bump(\(x0))"
+	} else {
+		"*s = In{n: s.n + \(x0), pad: s.pad}"
+	}
+	let mut body = "\t\tlet j = i\n" + outer + "\t\tlet s = &" + place + "\n\t\tlet kk = &" + r + ".k\n\t\ti = 1\n\t\t" + write + "\n"
+	if between {
+		body = body + "\t\t" + written + ".n += \(y0)\n"
+	}
+	body = body + "\t\ts.n += 1\n\t\t*kk += 1\n\t\tlet _ = j\n"
+	let types = "type In { n int, pad int }\n\ntype Mid { m In }\n\ntype Out { s In, u Mid, k int, ins []In }\n\nfunc bump(p mut In, d int) {\n\tp.n += d\n}\n\n"
+	let run = if via { "func run(w mut Out, i0 int) int {\n\tlet mut i = i0\n" + body + "\ti\n}\n\n" } else { "" }
+	let each = if via { "\t\ti = run(&o, i)\n" } else { body }
+	let src = types + run + "test Borrows {\n\tlet mut o = Out{s: In{n: 0, pad: 7}, u: Mid{m: In{n: 0, pad: 7}}, k: 0, ins: []In{In{n: 0, pad: 7}, In{n: 0, pad: 7}}}\n\tlet mut i = 0\n\tfor _ in 0..\(k) {\n" + each + "\t}\n\tassert o.s.n == S && o.u.m.n == U && o.ins[0].n == A && o.ins[1].n == B && o.k == \(k) && o.s.pad == 7 && o.u.m.pad == 7\n}\n"
+	// The reference: each pass adds x, then y when between, then 1 to its
+	// place; the element's index is 0 in the first pass and 1 after.
+	let per = x0 + (if between { y0 } else { 0 }) + 1
+	let (s, u, a, b) = if sh == 0 { (k * per, 0, 0, 0) } else if sh == 1 { (0, 0, per, (k - 1) * per) } else { (0, k * per, 0, 0) }
+	let filled = strings.ReplaceAll(strings.ReplaceAll(strings.ReplaceAll(strings.ReplaceAll(src, "== S ", "== \(s) "), "== U ", "== \(u) "), "== A ", "== \(a) "), "== B ", "== \(b) ")
+	verdictLinesOf(filled) == []string{"ok Borrows"}
+}
+
 func compileAddrExpr(prog mut Program, ctx mut CompileUnitCtx, fb mut FnBuilder, target dense.ID[syntax.Node], fullNode dense.ID[syntax.Node]) {
 	let p = parsedAt(ctx, fb.File)
 	let u = unparenNode(p.Tree, target)
+	// An alias lent on (f(s), s.M() with a mut receiver, &s): its place is
+	// copied in and written back after the call, as a borrow of the place
+	// written out is.
+	match compileExprAliasOf(ctx, *fb, u) {
+	case option.Some as al:
+		compileExprAliasLoad(prog, fb, al.Value, fullNode)
+		let tmp = AllocLocalSlot(fb, dense.NoID[store.PNode](), al.Value.ElemT, false)
+		EmitOp(prog, OpStoreLocal, uint8(0), tmp, uint32(0), uint32(0), fb.File, fullNode)
+		EmitOp(prog, OpAddrLocal, uint8(0), tmp, uint32(0), InternPointer(&prog.Types, al.Value.ElemT), fb.File, fullNode)
+		fb.Writebacks = fb.Writebacks.Append(Writeback{Slot: tmp, Place: u})
+		return
+	case option.None:
+	}
 	if syntax.KindOf(p.Tree, u) == syntax.KIdent {
 		let pn = bind.PNodeOf(ctx.K.Ps, int(fb.File), u)
 		match bind.ResolutionOf(ctx.K.U, ctx.K.Ps, pn) {
@@ -2190,7 +2428,7 @@ func compileCallExprBody(prog mut Program, ctx mut CompileUnitCtx, fb mut FnBuil
 		let natMethod = resolveMethodCompileTime(*prog, *ctx, *fb, recvT, selName)
 		if natMethod != NatNone {
 			CompileExprNode(prog, ctx, fb, se.X, recvT, false)
-			if nativesRandReceiverNamed(*prog, recvT) != recvT {
+			if nativesRandReceiverNamed(*prog, recvT) != recvT && !option.IsSome(compileExprAliasOf(ctx, *fb, se.X)) {
 				EmitOp(prog, OpDeref, uint8(0), uint32(0), uint32(0), uint32(0), fb.File, id)
 			}
 			for i in 0..argN {
@@ -2211,12 +2449,15 @@ func compileCallExprBody(prog mut Program, ctx mut CompileUnitCtx, fb mut FnBuil
 			let borrows = fnMeta.ParamCount > uint32(0) && prog.ParamMut[int(fnMeta.ParamStart)]
 			if borrows && nativesRandReceiverNamed(*prog, recvT) == recvT {
 				compileAddrExpr(prog, ctx, fb, se.X, fun)
+			} else if borrows && option.IsSome(compileExprAliasOf(ctx, *fb, se.X)) {
+				// An alias receiver lends its place, as a field place does.
+				compileAddrExpr(prog, ctx, fb, se.X, fun)
 			} else if borrows {
 				CompileExprNode(prog, ctx, fb, se.X, recvT, false)
 			} else {
 				let rWant = prog.ParamTypes[int(fnMeta.ParamStart)]
 				CompileExprNode(prog, ctx, fb, se.X, rWant, false)
-				if nativesRandReceiverNamed(*prog, recvT) != recvT && nativesRandReceiverNamed(*prog, rWant) == rWant {
+				if nativesRandReceiverNamed(*prog, recvT) != recvT && nativesRandReceiverNamed(*prog, rWant) == rWant && !option.IsSome(compileExprAliasOf(ctx, *fb, se.X)) {
 					// A mut receiver (*T) of a function that takes T by value: the
 					// function, a native above all, gets the value, never the pointer.
 					EmitOp(prog, OpDeref, uint8(0), uint32(0), uint32(0), uint32(0), fb.File, id)
@@ -3236,6 +3477,14 @@ func collectFreeVarsInNode(ctx mut CompileUnitCtx, fb mut FnBuilder, root dense.
 			match bind.ResolutionOf(ctx.K.U, ctx.K.Ps, pn) {
 			case bind.Declared as d:
 				let lk = LocalDefKey(d.At)
+				if !isSomeBoolMap(col.Seen, lk) && option.IsSome(fb.Aliases.Get(lk)) {
+					// A closure that names an alias would hold a copy of its
+					// place: the evaluator refuses it by name.
+					col.Seen[lk] = true
+					let mIdx = AddConst(prog, AllocStrVal(&prog.Arena, TypeString, "the evaluator cannot capture a borrow a let binds ("+textOfNameNode(parsedAt(ctx, fb.File), cur)+") in a function literal"))
+					EmitOp(prog, OpConst, uint8(0), mIdx, uint32(0), uint32(0), fb.File, cur)
+					EmitOp(prog, OpDie, uint8(0), uint32(0), uint32(0), uint32(0), fb.File, cur)
+				}
 				if !isSomeBoolMap(col.Seen, lk) {
 					match fb.LocalByDef.Get(lk) {
 					case option.Some{Value: slot}:
@@ -3296,6 +3545,7 @@ func compileCatchExprNode(prog mut Program, ctx mut CompileUnitCtx, fb mut FnBui
 			continue
 		}
 		let patIdx = CompilePatternList(prog, ctx, fb, arm.Types, TypeVoid)
+		compileStmtBindPattern(prog, fb, patIdx, armNode)
 		EmitOp(prog, OpMatchPat, uint8(0), patIdx, uint32(0), uint32(0), fb.File, armNode)
 		let missJmp = EmitJumpOp(prog, OpJumpIfFalse, fb.File, armNode)
 		EmitOp(prog, OpPop, uint8(0), uint32(0), uint32(0), uint32(0), fb.File, armNode)

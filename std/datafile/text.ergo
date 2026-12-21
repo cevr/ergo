@@ -4,12 +4,12 @@ import strings
 
 // TXT is the content mapper of a .txt file, for an ergo.mod line
 // "map *.txt datafile.TXT": the package declares the whole file as one
-// string value, the Emit rule for a string at the root. Every byte is the
-// text as written; Emit quotes the string literal (content-mappers.md,
-// Data files 1). This mapper cannot be named Text: std/datafile already
-// declares the Tree variant type Text.
+// string value, the datafileEmit rule for a string at the root. Every byte is the
+// text as written; datafileEmit quotes the string literal (content-mappers.md,
+// Data files 1). This mapper cannot be named datafileText: std/datafile already
+// declares the datafileTree variant type datafileText.
 func TXT(input content.ContentInput) content.MappedErgo {
-	let mapped = emitTree(input.Target, Text{Value: input.Bytes.Text()}, emitNowhere)
+	let mapped = emitTree(input.Target, datafileText{Value: input.Bytes.Text()}, emitNowhere)
 	let mut entries = []content.SpanMapping{}
 	for e in mapped.Spans.Entries {
 		entries = entries.Append(content.SpanMapping{..e, Source: content.NewSpan(uint32(0), uint32(input.Bytes.Len()))})
@@ -30,7 +30,7 @@ func textInput(target string, text string) content.ContentInput {
 
 // TextMapsEveryTextToItself: for a drawn text, the source datafile.TXT
 // writes holds a string literal that reads back as that text, any bytes
-// included: quotes, backslashes and newlines survive Emit's escaping.
+// included: quotes, backslashes and newlines survive datafileEmit's escaping.
 law TextMapsEveryTextToItself(s string) {
 	let mapped = TXT(textInput("drawn", s))
 	if mapped.Diags.Len() != 0 {
