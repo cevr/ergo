@@ -9,6 +9,7 @@ property github.com/cevr/ergo/std/fs.LinkMakesOneFile tape h1:IJp3Rkvtn3tsz2v14J
 property github.com/cevr/ergo/std/fs.LinkMakesOneFile tape h1:FHXscIUlW7Lazq+AIyJdhaxUSvwzPVk3oW/PgdoWED8= -
 property github.com/cevr/ergo/std/json.JSON5PrintedFormsReadBack tape h1:yDshXzHGBAV9gpCFEj+oa2X80t9AXjTI7hxnUiv0o/8= 2,1,1
 property github.com/cevr/ergo/std/json.JSON5PrintedFormsReadBack tape h1:2zeVL5dnHqbXNNPuWEP+2OxKxg1BtcWD2UWZnndEhuQ= 5,1,0,0,0,0,0,4,0,0,0,84b8,0,0,8,0,1,7f476
+property github.com/cevr/ergo/std/llm.ASettledTurnKeepsTheDraftsReasoning tape h1:/s/1M3Pjc+mX+PKWy+ssCg0O91OL+lglfX42XaLAAV8= 0,0,1
 property github.com/cevr/ergo/std/net.UnixBodiesCarryBytesAndDescriptorsAsGo tape h1:5hGLCEuOkqvld9HfHuhd0TjarT7fmJAT626kfycNL0Y= -
 property github.com/cevr/ergo/std/nettest.MemoryDupFDAgreesWithGo tape h1:RVModVZnMUKiJY6yefCHWtx42ZFCIh6JNMNHsC9MOAU= 0,2,e,bc
 property github.com/cevr/ergo/std/rpc.callCheck.CallAgreesWithGoOnAScriptedAnswer/under/onCallCheck tape h1:ahzdPZ7/3T3s2cm53l75eNettXz6jaCwmrO3zWb6sOY= 8
