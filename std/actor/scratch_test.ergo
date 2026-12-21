@@ -1,0 +1,99 @@
+import machines
+import strconv
+import strings
+import sync
+import task
+import time
+
+func scratchInts(xs []int) string {
+	let mut out = []string{}
+	for x in xs {
+		out = out.Append(strconv.Itoa(x))
+	}
+	strings.Join(out, " ")
+}
+
+// scratchKeep: the end is "done" or Go's defect text up to the ": " before
+// the failure's own text.
+func scratchKeep(prev int, next int, sig int, failing bool) string {
+	let saw = sync.NewRef[[]string]([]string{})
+	let save = func(p int, n int, e int) fails holdnativeSaveFailed {
+		record(saw, "p", p)
+		record(saw, "n", n)
+		record(saw, "e", e)
+		if failing {
+			fail holdnativeSaveFailed{N: e}
+		}
+	}
+	let t = task.Go(func() bool defects {
+		keep(save, prev, next, sig)
+		true
+	})
+	let end = match task.ExitOf(t) {
+	case task.Done[bool]:
+		"done"
+	case task.Defected as d:
+		strings.Split(d.Reason, ": holdnativeSaveFailed")[0]
+	case _:
+		"other"
+	}
+	let how = if failing { "fails" } else { "saves" }
+	"k\t" + strconv.Itoa(prev) + "\t" + strconv.Itoa(next) + "\t" + strconv.Itoa(sig) + "\t" + how + "\t" + end + "\t" + strings.Join(saw.Get(), " ")
+}
+
+func scratchHold(n int, refuse int) string {
+	let ev = sync.NewRef[[]string]([]string{})
+	let t = task.Go(func() bool defects {
+		let ok = holdsGo(n, refuse, ev)
+		record(ev, "z", holdDepth())
+		ok
+	})
+	let _ = task.ExitOf(t)
+	"h\t" + strconv.Itoa(n) + "\t" + strconv.Itoa(refuse) + "\t" + strings.Join(ev.Get(), " ")
+}
+
+func scratchStep(events []int) string needs time.Scheduler {
+	let m = machines.Machine[int, int, int]{Initial: 0, Step: nativeCountStep, After: untimed, Work: unworked, Exit: unexited}
+	let a = StartMachine(m, 1, func(o int) {})
+	let tr = sync.NewRef[[]string]([]string{})
+	record(tr, "s", a.State())
+	for e in events {
+		a.Send(e) catch {
+		case Stopped:
+			return "stopped early"
+		}
+		record(tr, "s", a.State())
+	}
+	halt(a)
+	let mut end = "sent"
+	a.Send(1) catch {
+	case Stopped:
+		end = "stopped"
+	}
+	record(tr, "h", a.State())
+	a.Stop()
+	"s\t" + scratchInts(events) + "\t" + strings.Join(tr.Get(), " ") + " " + end
+}
+
+law ScratchRecord() {
+	let mut out = []string{}
+	out = out.Append("n\t" + strconv.Itoa(int(int64(noTimer()))))
+	for failing in []bool{false, true} {
+		out = out.Append(scratchKeep(0, 0, 0, failing))
+		out = out.Append(scratchKeep(1, 2, 3, failing))
+		out = out.Append(scratchKeep(-1, 7, -300, failing))
+		out = out.Append(scratchKeep(9223372036854775807, -9223372036854775807, 65536, failing))
+	}
+	for n in 1..5 {
+		for refuse in 0..n+1 {
+			out = out.Append(scratchHold(n, refuse))
+		}
+	}
+	with context { time.Scheduler: time.NewManual(0) } {
+		for events in [][]int{[]int{}, []int{0}, []int{255}, []int{1, 2, 3}, []int{0, 0, 7}, []int{255, 255, 1}, []int{-5, 5, -1}, []int{1, 2, 4, 8, 16, 32, 64, 128, 3, 9, 27, 81}} {
+			out = out.Append(scratchStep(events))
+		}
+	}
+	assert "BEGIN\n" + strings.Join(out, "\n") + "\nEND" == ""
+	true
+}

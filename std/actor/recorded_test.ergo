@@ -1,0 +1,143 @@
+// Go's answers for the actor's save, reply hold and start, recorded once
+// while Go lived (testdata/go-answers.txt; its first line names the Go
+// version) by the scratch program of unit
+// STD-ACTOR-HOLDS-A-RECORDED-CORPUS-OF-GOS-ANSWERS r1, whose text is in
+// that unit's round request. The inputs are an authored list: saves kept
+// and failed, every depth of 1 to 4 nested holds with every level that
+// refuses, and event lists of 0 to 12 events.
+
+import machines
+import strconv
+import strings
+import sync
+import task
+import time
+
+// recordedAnswers is the recorded file; its comment lines name each kind
+// of line.
+let recordedAnswers = embedded[string]("testdata/go-answers.txt")
+
+// recordedKeepTrace runs keepBody on a task of its own over a save that
+// records its arguments and fails when failing: "done" or the defect's
+// text, a tab, then the arguments the save saw.
+func recordedKeepTrace(prev int, next int, sig int, failing bool) string {
+	let saw = sync.NewRef[[]string]([]string{})
+	let save = func(p int, n int, e int) fails holdnativeSaveFailed {
+		record(saw, "p", p)
+		record(saw, "n", n)
+		record(saw, "e", e)
+		if failing {
+			fail holdnativeSaveFailed{N: e}
+		}
+	}
+	let t = task.Go(func() bool defects {
+		keepBody(save, prev, next, sig)
+		true
+	})
+	let end = match task.ExitOf(t) {
+	case task.Done[bool]:
+		"done"
+	case task.Defected as d:
+		d.Reason
+	case _:
+		"other"
+	}
+	end + "\t" + strings.Join(saw.Get(), " ")
+}
+
+// recordedHoldTrace is the trace of n nested gatedBody holds that pin one
+// reply each, where level refuse fails: the events holdsErgo records, then
+// the depth after the last hold.
+func recordedHoldTrace(n int, refuse int) string {
+	let events = sync.NewRef[[]string]([]string{})
+	let t = task.Go(func() bool defects {
+		let ok = holdsErgo(n, refuse, events)
+		record(events, "z", holdDepthBody())
+		ok
+	})
+	match task.ExitOf(t) {
+	case task.Done[bool]:
+		strings.Join(events.Get(), " ")
+	case _:
+		"other"
+	}
+}
+
+// recordedStepTrace starts the counting machine as an actor, sends it each
+// event and halts it: its state at the start, after each event and after
+// the halt, then "stopped" when a Send to it fails Stopped.
+func recordedStepTrace(events []int) string needs time.Scheduler {
+	let m = machines.Machine[int, int, int]{Initial: 0, Step: nativeCountStep, After: untimed, Work: unworked, Exit: unexited}
+	let a = StartMachine(m, 1, func(o int) {})
+	let trace = sync.NewRef[[]string]([]string{})
+	record(trace, "s", a.State())
+	for e in events {
+		a.Send(e) catch {
+		case Stopped:
+			a.Stop()
+			return "stopped early"
+		}
+		record(trace, "s", a.State())
+	}
+	halt(a)
+	let mut end = "sent"
+	a.Send(1) catch {
+	case Stopped:
+		end = "stopped"
+	}
+	record(trace, "h", a.State())
+	a.Stop()
+	strings.Join(trace.Get(), " ") + " " + end
+}
+
+// recordedLineHolds is whether the native bodies give one recorded line's
+// answer, the fields after its inputs.
+func recordedLineHolds(f []string) bool fails strconv.Malformed | strconv.OutOfRange {
+	if f[0] == "n" {
+		return f.Len() == 2 && strconv.Itoa(int(int64(noTimerBody()))) == f[1]
+	}
+	if f[0] == "k" {
+		return f.Len() == 7 && recordedKeepTrace(try strconv.Atoi(f[1]), try strconv.Atoi(f[2]), try strconv.Atoi(f[3]), f[4] == "fails") == f[5] + "\t" + f[6]
+	}
+	if f[0] == "h" {
+		return f.Len() == 4 && recordedHoldTrace(try strconv.Atoi(f[1]), try strconv.Atoi(f[2])) == f[3]
+	}
+	if f[0] == "s" {
+		let mut events = []int{}
+		for e in strings.Fields(f[1]) {
+			events = events.Append(try strconv.Atoi(e))
+		}
+		with context { time.Scheduler: time.NewManual(0) } {
+			return f.Len() == 3 && recordedStepTrace(events) == f[2]
+		}
+	}
+	false
+}
+
+// AgreesWithRecordedGo: noTimerBody, keepBody, the reply hold's native
+// store (gatedBody, pinBody, holdDepthBody) and a started, halted actor
+// answer as Go's ActorNoTimer, ActorKeep, ActorHeld, ActorHoldPin,
+// ActorHoldDepth, MachineSupervise and ActorHalt did on every recorded
+// line, and the file holds a line of each of the four kinds. The actor has
+// no Ergo body: its start, Send, State and halt are the running route's
+// (compiler/nativert/actor.c on the native one).
+law AgreesWithRecordedGo() {
+	let mut kinds = ""
+	for line in strings.Split(recordedAnswers, "\n") {
+		if line.Len() == 0 || line[0] == '#' {
+			continue
+		}
+		let f = strings.Split(line, "\t")
+		let holds = recordedLineHolds(f) catch {
+		case strconv.Malformed, strconv.OutOfRange:
+			false
+		}
+		if !holds {
+			return false
+		}
+		if !strings.Contains(kinds, f[0]) {
+			kinds = kinds + f[0]
+		}
+	}
+	kinds == "nkhs"
+}
