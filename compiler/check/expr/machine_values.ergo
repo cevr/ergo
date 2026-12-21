@@ -1,0 +1,191 @@
+import compiler/check/bind
+import compiler/check/infer
+import compiler/check/store
+import compiler/check/types
+import compiler/syntax
+import dense
+import option
+import strings
+
+// machineValuesType types the entry values of the package's machine
+// declarations (initial, step, after, work, exit), each outside every
+// function, in a closed context as a package let's value is (the Go
+// checker's checkEntryExpr, internal/stage0/check/machineentry.go): the
+// initial value is typed with the state as its hint, and a value that is
+// no function is assigned to the state ("machine M's initial value");
+// every other entry is typed as it is written. The entries' failures and
+// capabilities are the rows layer's (rows.machineEntries: S105, S102), and
+// their shapes the rows' and diag's checks, so the typer keeps no
+// capability call of its own here.
+func machineValuesType(s mut store.Store, k Pkg, t mut Typer) {
+	let nc = t.Caps.Len()
+	let (file, fn, res, errs, what, inLit) = (t.file, t.fn, t.res, t.errs, t.what, t.inFuncLit)
+	for f, p in k.Parsed {
+		if p.Failed {
+			continue
+		}
+		for d in syntax.TopDecls(p) {
+			match syntax.ViewOf(p.Tree, d) {
+			case syntax.TypeDecl as td:
+				// A generic machine's entries name its bracket parameters,
+				// which a closed context outside every function cannot.
+				if td.TypeParams != dense.NoID[syntax.Node]() {
+					continue
+				}
+				match dense.Unpack(td.Spec) {
+				case option.Some{sp}:
+					match syntax.ViewOf(p.Tree, sp) {
+					case syntax.MachineType as mt:
+						t.file = f
+						t.fn = -1
+						t.res = option.None
+						t.errs = option.None
+						t.inFuncLit = false
+						machineValuesOf(s, k, t, p, types.NameText(p, td.Name), mt)
+					case _:
+					}
+				case option.None:
+				}
+			case _:
+			}
+		}
+	}
+	t.file = file
+	t.fn = fn
+	t.res = res
+	t.errs = errs
+	t.what = what
+	t.inFuncLit = inLit
+	t.Caps = t.Caps[0:nc]
+}
+
+// machineValuesOf types the entries of the machine name, of type mt in
+// the file being typed.
+func machineValuesOf(s mut store.Store, k Pkg, t mut Typer, p syntax.Parsed, name string, mt syntax.MachineType) {
+	let state = types.Resolve(s, types.NewEnv(*s, k.Parsed, p, []string{}, k.Kinds, k.Ext, k.Foreign, k.Ifaces), mt.State)
+	let su = infer.Unmarked(*s, state)
+	let shaped = valid(*s, state) && (store.KindOfType(*s, su) == store.KNamed || store.KindOfType(*s, su) == store.KInstance)
+	for j in 0..syntax.Len(mt.Members) {
+		let it = syntax.Item(p.Tree, mt.Members, j)
+		if syntax.KindOf(p.Tree, it) != syntax.KMachineEntry {
+			continue
+		}
+		let me = syntax.MachineEntryOf(p.Tree, it)
+		let entry = syntax.TokText(p, me.Name)
+		if entry == "initial" {
+			t.what = "machine \(name)'s initial value"
+			if !shaped {
+				let _ = expr(s, k, t, me.Value, Free)
+				continue
+			}
+			// The state is the hint; a start (a function of the input)
+			// is no value of the state, and the start's own check reads it.
+			let ty = typed(s, k, t, me.Value, Exactly{state})
+			match ty {
+			case option.Some{got}:
+				let gu = infer.Unmarked(*s, got)
+				if store.KindOfType(*s, gu) != store.KSig {
+					checkExprExpect(s, k, t, me.Value, state, ty)
+				} else if !machineValuesStarts(s, gu, su) {
+					t.LookupDiags = t.LookupDiags.Append(LookupDiag{File: t.file, At: me.Value, Code: "S108", Message: "the start \(machineValuesLabel(p, me.Value))of machine \(name) must have the type func(…) \(typePrint(*s, k, *t, state)): its parameters are the machine's input, and it has no type parameters and no error or capability row (runtime.md, Machines and actors 10)"})
+				}
+			case option.None:
+				checkExprExpect(s, k, t, me.Value, state, ty)
+			}
+		} else if entry == "step" || entry == "after" || entry == "work" || entry == "exit" {
+			t.what = "machine \(name)'s \(entry)"
+			match expr(s, k, t, me.Value, Free) {
+			case option.Some{got}:
+				if store.KindOfType(*s, infer.Unmarked(*s, got)) != store.KSig {
+					let not = if syntax.KindOf(p.Tree, syntax.Unparen(p, me.Value)) == syntax.KIdent { "\(types.NameText(p, syntax.Unparen(p, me.Value))) is not a function" } else { "the entry has the type \(typePrint(*s, k, *t, got)), not a function type" }
+					t.LookupDiags = t.LookupDiags.Append(LookupDiag{File: t.file, At: me.Value, Code: "S108", Message: "\(not); a machine's \(entry) is a function value (runtime.md, Machines and actors 1)"})
+				}
+			case option.None:
+			}
+		}
+	}
+}
+
+// machineValuesStarts is whether the function type sig (its operands
+// its parameters, then its result, error row and capability row) is a
+// start of the state: one parameter or more and the state as its result
+// (the Go checker's machineInput).
+func machineValuesStarts(s mut store.Store, sig dense.ID[store.TKey], state dense.ID[store.TKey]) bool {
+	let ops = store.OperandsOf(*s, sig)
+	ops.Len() >= 4 && infer.Unmarked(*s, ops[ops.Len()-3]) == state
+}
+
+// machineValuesLabel is the name an entry's message gives it, with a
+// trailing space: the name it is written as, or nothing for a computed
+// entry (the Go checker's entryLabel).
+func machineValuesLabel(p syntax.Parsed, x dense.ID[syntax.Node]) string {
+	let u = syntax.Unparen(p, x)
+	if syntax.KindOf(p.Tree, u) == syntax.KIdent { types.NameText(p, u) + " " } else { "" }
+}
+
+// MachineEntriesAreTyped: every expression of a machine declaration's
+// entry values has a type in the checked program (machineValuesType), a
+// generic call with explicit type arguments, a plain call, a record
+// literal or a nesting of them, as the same expression in a function
+// body has; and the findings at the initial value are the Go checker's
+// (a value of another type, an unknown name, an unknown field).
+law MachineEntriesAreTyped(kind int, depth int) {
+	let inner = match ((kind % 6) + 6) % 6 {
+	case 0:
+		"mk[int, string](3)"
+	case 1:
+		"plain()"
+	case 2:
+		"St{V: plainInt()}"
+	case 3:
+		"plainInt()"
+	case 4:
+		"nope()"
+	case _:
+		"St{W: 2}"
+	}
+	let mut value = inner
+	for _ in 0..(((depth % 3) + 3) % 3) {
+		value = "wrap(\(value))"
+	}
+	let src = "type St { V int }\n\ntype Sig = Ping{} | Pong{}\n\ntype Dec { S St }\n\nfunc mk[S, E](v int) St { St{V: v} }\n\nfunc plain() St { St{V: 1} }\n\nfunc plainInt() int { 2 }\n\nfunc wrap(s St) St { s }\n\nfunc stepSt(s St, e Sig) Dec { Dec{S: s} }\n\ntype M machine[St, Sig] { initial: \(value), step: stepSt }\n"
+	let files = []bind.File{bind.File{Name: "p.ergo", Parsed: syntax.Parse(src)}}
+	let ps = bind.BuildParents(files)
+	let (bound, u) = bind.Bind(bind.Collect("p", files), []store.Frozen{}, ps, files, 1)
+	let mut s = bound
+	let k = Load(&s, files, u, ps, []types.Ext{}, []types.Foreign{}, []types.Iface{}, false)
+	let t = Check(&s, k)
+	let p = files[0].Parsed
+	let at = strings.Index(src, "initial: ") + 9
+	let end = at + value.Len()
+	let mut untyped = 0
+	for i in 0..syntax.NumNodes(p.Tree) {
+		let x = syntax.NodeAt(p.Tree, i)
+		let kd = syntax.KindOf(p.Tree, x)
+		let inEntry = syntax.NodePos(p, x) >= at && syntax.NodeEnd(p, x) <= end
+		let isValue = kd == syntax.KCallExpr || kd == syntax.KIndexExpr || kd == syntax.KCompositeLit || kd == syntax.KBasicLit
+		if inEntry && isValue && !entryAt(t, bind.PNodeOf(ps, 0, x)) {
+			untyped = untyped + 1
+		}
+	}
+	let mut found = []string{}
+	for d in t.LookupDiags {
+		found = found.Append("\(syntax.NodePos(p, d.At)) \(d.Code) \(d.Message)")
+	}
+	for d in t.ExactDiags {
+		found = found.Append("\(d.Offset) \(d.Code) \(d.Message)")
+	}
+	let at3 = at + strings.Index(value, "plainInt()")
+	let want = match ((kind % 6) + 6) % 6 {
+	case 3:
+		if value == inner { []string{"\(at) S108 cannot use int as St in machine M's initial value"} } else { []string{"\(at3) S108 cannot use int as St in argument"} }
+	case 4:
+		[]string{"\(at + strings.Index(value, "nope")) S104 unknown name nope"}
+	case 5:
+		[]string{"\(at + strings.Index(value, "W: 2")) S104 St has no field W"}
+	case _:
+		[]string{}
+	}
+	let refused = ((kind % 6) + 6) % 6 >= 4
+	(refused || untyped == 0) && strings.Join(found, "\n") == strings.Join(want, "\n")
+}
