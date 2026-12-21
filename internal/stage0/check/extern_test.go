@@ -18,6 +18,27 @@ import (
 // p3Text is the P3 message (check-v1 spec add-on), quoted exactly.
 const p3Text = "an extern function is called directly; wrap it in a literal: func() { f() }"
 
+// TestExternCIsNativeOnlyWhenNamed holds a package that declares extern c,
+// checked by name, to the one refusal of the Go route: S109 "extern c is
+// native only" at its first extern c declaration, and no S104 for LIB read
+// as a Go package or for c.Foreign (docs/spec/interop.md, The Go route). A
+// diagnostic's code, text and position is a concrete row's subject; the
+// self-hosted checker owns extern c's types, so no Ergo test here can
+// hold stage 0's answer. It kills stage0-extern-c-not-native-only and
+// stage0-extern-c-reads-go.
+func TestExternCIsNativeOnlyWhenNamed(t *testing.T) {
+	src := "func Plain() int32 { int32(1) }\n\n// ergo:wait none (vouched: abs reads its argument)\nextern c libc.abs func probeAbs(x int32) int32 needs c.Foreign\n\nextern c libc.labs func probeLabs(x int64) int64 needs c.Foreign\n\nfunc ProbeAbs(x int32) int32 needs c.Foreign { probeAbs(x) }\n"
+	_, diags := check.CheckSource(src)
+	if len(diags) != 1 {
+		t.Fatalf("want one diagnostic, got %d: %v", len(diags), diags)
+	}
+	d := diags[0]
+	want := "extern c libc.abs"
+	if d.Code != "S109" || d.Message != "extern c is native only" || d.Line != 4 || d.Column != 1 || src[d.Offset:d.Offset+d.Length] != want {
+		t.Fatalf("got %s %q at %d:%d %q; want S109 \"extern c is native only\" at 4:1 over %q", d.Code, d.Message, d.Line, d.Column, src[d.Offset:d.Offset+d.Length], want)
+	}
+}
+
 // TestExecStopTakes fixes the post-Stop use diagnostic. It kills CU4b's
 // lost-takes signature mutant: the generic ownership property cannot
 // detect a missing contract in a particular standard-library declaration.

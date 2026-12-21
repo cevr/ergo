@@ -3,6 +3,7 @@ package check
 import (
 	"fmt"
 	"github.com/cevr/ergo/internal/stage0/stdlib"
+	"github.com/cevr/ergo/internal/stage0/syntax"
 	v1 "github.com/cevr/ergo/runtime/v1"
 	"slices"
 	"strings"
@@ -496,6 +497,55 @@ type GoExtern struct {
 	// Binding is the Go target's declaration in its binding (Level 1),
 	// which ergo inspect reports (IG8).
 	Binding *Func
+}
+
+// ExternC is the first `extern c LIB.SYMBOL` declaration of files, in
+// the order given and each file's source order: the index of its file and
+// its binding, or -1 and nil. Stage 0 builds no C call and never will (the
+// Go route is being removed; docs/spec/interop.md, The Go route): a
+// package that declares one is native only, which check answers with
+// externCNativeOnly at this declaration alone, and a walk (DIR/...) of the
+// ergo command leaves the package and its importers out.
+func ExternC(files []*syntax.File) (int, *syntax.ExternSpec) {
+	for i, f := range files {
+		for _, d := range f.Decls {
+			var s *syntax.ExternSpec
+			switch d := d.(type) {
+			case *syntax.FuncDecl:
+				s = d.Extern
+			case *syntax.VarDecl:
+				s = d.Extern
+			case *syntax.TypeDecl:
+				s = d.Extern
+			}
+			if s != nil && externIsC(f.Src, s) {
+				return i, s
+			}
+		}
+	}
+	return -1, nil
+}
+
+// externIsC reports that the word after `extern` in src is `c`, not `go`.
+func externIsC(src string, s *syntax.ExternSpec) bool {
+	at := int(s.Go)
+	return at >= 0 && at+1 < len(src) && src[at] == 'c' && (src[at+1] == ' ' || src[at+1] == '\t')
+}
+
+// externCNativeOnly is the one diagnostic of a package that declares
+// extern c (ExternC), at its first such declaration in the canonical order
+// met: S109, and no other, so the Go route never reads LIB as a Go package
+// nor c.Foreign as an unknown name. File is the index in met.
+func externCNativeOnly(met []*syntax.File) (Diagnostic, bool) {
+	i, s := ExternC(met)
+	if s == nil {
+		return Diagnostic{}, false
+	}
+	f := met[i]
+	d := Diagnostic{Code: CodeOutside, Message: "extern c is native only", File: i, Offset: int(s.Pos())}
+	d.Line, d.Column = f.Position(s.Pos())
+	d.Length = int(s.End() - s.Pos())
+	return d, true
 }
 
 // GoExternOf is the admitted adapter of the user extern f, or nil.
