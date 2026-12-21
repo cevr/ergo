@@ -1,0 +1,104 @@
+ok BuildClosureMatchesReachRule
+ok DescEmitOpsRouteToE3b
+ok LowerLaneRoutesStdAndUntypedNoInst
+ok DirectBuildAndProbeRefuseSelfHoldingLayout
+ok ProbeLinkErrorNamesWhatIsNotAnUndefinedSymbol
+ok LaneOfSymbolRoutesByOwner
+ok SelfScoreLinksYesWhenClosureLinksCleanly
+ok SelfScoreReportsUndefinedSymbolsByOwnerLane
+ok SelfScorePartialClosureReportsUndefinedSymbols
+ok PrebuiltRuntimeLinksInMemoryWithoutCC
+ok PrebuiltHexTableLowersAndEmitsInNB2
+ok DirectBuildPassesExternRowsAndRuntime
+ok SelfScoreNamesUnboundExternsAndCountsThemAtLink
+ok BuiltinWrapperBodyIsItsOwnRow
+ok SelfScoreBoundsHold
+ok BuildClosureFiltersAndMatchesHeadline
+ok EmitOpRefusalNamesEachOp
+ok ProbeStubForIfaceOpIncludesReceiver
+ok ProbeFuncsSharesContextAndCountsOnce
+ok GenericScoredByInstancesAndUninstantiated
+ok CausesSortedDescending
+ok GenericTopLevelLawScoredAtInt
+ok StartObjectIsTheTargets
+ok HeadlineCountsEveryRowAndLinksOnlyAtZero
+ok CountedRowsCountAndProbeLinksNeverSayYes
+ok GlobalPlacementRefusalIsARow
+ok CountedPassRefusesWhatUncountedTakes
+ok PackageClosureCountsOnlyFuncs
+ok LargestCountsOwnSectionRelocs
+ok EntryReachFollowsValuesAndInits
+ok EntryReachCountsNativeBodiesOutsideTheClosure
+ok ReachOutsideClosureAndNativeIsUnsound
+ok SelfScoreProbesCheckedConversion
+ok RealProgramLinksWithClosureRowsOutsideIt
+ok law Backend.RefusesWithAReason for Direct (100 cases)
+ok law Backend.RefusesWithAReason for Unlinked (100 cases)
+ok law TestRunner.ReportsEachCaseOnceWithItsOutcome for nameRunner (proved: 1 case)
+ok law DirectBackendTestRunsPassingAndFailingPackages (proved: 1 case)
+ok law BuildForDarwinArm64WritesSignedMachO (100 cases)
+ok law EveryRefusalNamesALane (100 cases)
+ok law LowerLaneMatchesPrefix (100 cases)
+ok law EmitLaneMatchesOpAndWhy (100 cases)
+ok law DirectLibArchiveAndHeaderDeclareEveryExport (100 cases)
+ok law GenericRoleLawLowersItsChainedSelfCalls (proved: 1 case)
+ok law CauseKeyNormalizesDigits (100 cases)
+ok law ScoreResolvesPreludeAliasCallees (100 cases)
+ok law MemberLawScoreLowersAtLoadedProvider (proved: all 2 cases)
+ok law ScoreOmitsInlineIntrinsicsFromUninstantiated (100 cases)
+ok law BuildClosureOmitsPreludeAliases (proved: 1 case)
+ok law NativeBodiesIncludesExternTypeMethods (100 cases)
+ok law MemberLawsInstantiateBuiltinGenericAndEmbeddedClaims (100 cases)
+PASS (51 tests)
+ergo test: compiler/nb2/backend: 0 of 51 obligations proved and skipped, 51 run
+ergo test: compiler/nb2/backend: test BuildClosureMatchesReachRule: runs: --fresh
+ergo test: compiler/nb2/backend: test DescEmitOpsRouteToE3b: runs: --fresh
+ergo test: compiler/nb2/backend: test LowerLaneRoutesStdAndUntypedNoInst: runs: --fresh
+ergo test: compiler/nb2/backend: test DirectBuildAndProbeRefuseSelfHoldingLayout: runs: --fresh
+ergo test: compiler/nb2/backend: test ProbeLinkErrorNamesWhatIsNotAnUndefinedSymbol: runs: --fresh
+ergo test: compiler/nb2/backend: test LaneOfSymbolRoutesByOwner: runs: --fresh
+ergo test: compiler/nb2/backend: test SelfScoreLinksYesWhenClosureLinksCleanly: runs: --fresh
+ergo test: compiler/nb2/backend: test SelfScoreReportsUndefinedSymbolsByOwnerLane: runs: --fresh
+ergo test: compiler/nb2/backend: test SelfScorePartialClosureReportsUndefinedSymbols: runs: --fresh
+ergo test: compiler/nb2/backend: test PrebuiltRuntimeLinksInMemoryWithoutCC: runs: --fresh
+ergo test: compiler/nb2/backend: test PrebuiltHexTableLowersAndEmitsInNB2: runs: --fresh
+ergo test: compiler/nb2/backend: test DirectBuildPassesExternRowsAndRuntime: runs: --fresh
+ergo test: compiler/nb2/backend: test SelfScoreNamesUnboundExternsAndCountsThemAtLink: runs: --fresh
+ergo test: compiler/nb2/backend: test BuiltinWrapperBodyIsItsOwnRow: runs: --fresh
+ergo test: compiler/nb2/backend: test SelfScoreBoundsHold: runs: --fresh
+ergo test: compiler/nb2/backend: test BuildClosureFiltersAndMatchesHeadline: runs: --fresh
+ergo test: compiler/nb2/backend: test EmitOpRefusalNamesEachOp: runs: --fresh
+ergo test: compiler/nb2/backend: test ProbeStubForIfaceOpIncludesReceiver: runs: --fresh
+ergo test: compiler/nb2/backend: test ProbeFuncsSharesContextAndCountsOnce: runs: --fresh
+ergo test: compiler/nb2/backend: test GenericScoredByInstancesAndUninstantiated: runs: --fresh
+ergo test: compiler/nb2/backend: test CausesSortedDescending: runs: --fresh
+ergo test: compiler/nb2/backend: test GenericTopLevelLawScoredAtInt: runs: --fresh
+ergo test: compiler/nb2/backend: test StartObjectIsTheTargets: runs: --fresh
+ergo test: compiler/nb2/backend: test HeadlineCountsEveryRowAndLinksOnlyAtZero: runs: --fresh
+ergo test: compiler/nb2/backend: test CountedRowsCountAndProbeLinksNeverSayYes: runs: --fresh
+ergo test: compiler/nb2/backend: test GlobalPlacementRefusalIsARow: runs: --fresh
+ergo test: compiler/nb2/backend: test CountedPassRefusesWhatUncountedTakes: runs: --fresh
+ergo test: compiler/nb2/backend: test PackageClosureCountsOnlyFuncs: runs: --fresh
+ergo test: compiler/nb2/backend: test LargestCountsOwnSectionRelocs: runs: --fresh
+ergo test: compiler/nb2/backend: test EntryReachFollowsValuesAndInits: runs: --fresh
+ergo test: compiler/nb2/backend: test EntryReachCountsNativeBodiesOutsideTheClosure: runs: --fresh
+ergo test: compiler/nb2/backend: test ReachOutsideClosureAndNativeIsUnsound: runs: --fresh
+ergo test: compiler/nb2/backend: test SelfScoreProbesCheckedConversion: runs: --fresh
+ergo test: compiler/nb2/backend: test RealProgramLinksWithClosureRowsOutsideIt: runs: --fresh
+ergo test: compiler/nb2/backend: law Backend.RefusesWithAReason for Direct: runs: --fresh
+ergo test: compiler/nb2/backend: law Backend.RefusesWithAReason for Unlinked: runs: --fresh
+ergo test: compiler/nb2/backend: law TestRunner.ReportsEachCaseOnceWithItsOutcome for nameRunner: runs: --fresh
+ergo test: compiler/nb2/backend: law DirectBackendTestRunsPassingAndFailingPackages: runs: --fresh
+ergo test: compiler/nb2/backend: law BuildForDarwinArm64WritesSignedMachO: runs: --fresh
+ergo test: compiler/nb2/backend: law EveryRefusalNamesALane: runs: --fresh
+ergo test: compiler/nb2/backend: law LowerLaneMatchesPrefix: runs: --fresh
+ergo test: compiler/nb2/backend: law EmitLaneMatchesOpAndWhy: runs: --fresh
+ergo test: compiler/nb2/backend: law DirectLibArchiveAndHeaderDeclareEveryExport: runs: --fresh
+ergo test: compiler/nb2/backend: law GenericRoleLawLowersItsChainedSelfCalls: runs: --fresh
+ergo test: compiler/nb2/backend: law CauseKeyNormalizesDigits: runs: --fresh
+ergo test: compiler/nb2/backend: law ScoreResolvesPreludeAliasCallees: runs: --fresh
+ergo test: compiler/nb2/backend: law MemberLawScoreLowersAtLoadedProvider: runs: --fresh
+ergo test: compiler/nb2/backend: law ScoreOmitsInlineIntrinsicsFromUninstantiated: runs: --fresh
+ergo test: compiler/nb2/backend: law BuildClosureOmitsPreludeAliases: runs: --fresh
+ergo test: compiler/nb2/backend: law NativeBodiesIncludesExternTypeMethods: runs: --fresh
+ergo test: compiler/nb2/backend: law MemberLawsInstantiateBuiltinGenericAndEmbeddedClaims: runs: --fresh

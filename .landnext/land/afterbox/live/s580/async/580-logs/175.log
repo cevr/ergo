@@ -1,0 +1,124 @@
+ok CommentsAtEveryBoundary
+ok R1WidthBreaksAList
+ok R3BlankLinesBetweenDeclarations
+ok R4BlockSpacing
+ok R5RecordsAndUnions
+ok R6RecordLiterals
+ok R7Calls
+ok R8BinaryChains
+ok R9ChainsStay
+ok R10Ifs
+ok R11MatchArms
+ok R8ChainStatements
+ok R8LetAlternatives
+ok R12OneArmCatch
+ok R13Comments
+ok R14Imports
+ok R15Laws
+ok R16RedundantParentheses
+ok law LimitRefusesOneBelowTheSize (100 cases)
+ok law AlignCountsRunesNotBytes (100 cases)
+ok law AlignTaperAndEmptyColumnHold (100 cases)
+ok law FinishUnderLimitBuildsZeroBytes (100 cases)
+ok law TrailingCommentsAlign (100 cases)
+ok law ClauseCommentGapKept (100 cases)
+ok law PrintWorkGrowsLinearly (100 cases)
+ok law printParsedAllocs.PrintParsedPresizesLayout under onPrintAllocHost (proved: 1 case)
+ok law Layouter.Bounded for Cells (100 cases)
+ok law Layouter.NewlinesCoalesce for Cells (100 cases)
+ok law Layouter.Lines for Cells (100 cases)
+ok law WrittenFormsRoundTrip (100 cases)
+ok law DocStringsRoundTrip (100 cases)
+ok law LayoutStepsMatchPlainModel (100 cases)
+ok law RawStringTokensSplitTheirLines (100 cases)
+ok law TypeParamsRoundTrip (100 cases)
+ok law TypeModesRoundTrip (100 cases)
+ok law ExternCParsesAndFormatsBack (100 cases)
+ok law FieldModesRoundTrip (100 cases)
+ok law EntryAndPureClausesRoundTrip (100 cases)
+ok law FactClausesRoundTrip (100 cases)
+ok law FieldKeysPreserved (100 cases)
+ok law MemberModesRoundTrip (100 cases)
+ok law UnionMultiLineVariantSpanFormatsClean (100 cases)
+ok law MemberLawGuardRoundTrips (100 cases)
+ok law ContextFailsRowPrints (100 cases)
+ok law OneLineBodyHoldsOne (100 cases)
+ok law CompactCatchRoundTrips (100 cases)
+ok law CaseBarRoundTrips (100 cases)
+ok law LetBarRoundTrips (100 cases)
+ok law NestedAlternativesRoundTrip (100 cases)
+ok law MutSpellsTheBorrow (100 cases)
+ok law NumberSelectorKeepsBlank (100 cases)
+ok law SliceSingleBinaryIndexHasNoSpaces (100 cases)
+ok law OneLayoutPerTree (100 cases)
+ok law Idempotent (100 cases)
+ok law TreePreserved (100 cases)
+ok law CanonicalCaseCommasBecomeBars (100 cases)
+ok law BlockCommentKeepsCommaTight (100 cases, 1 extra case(s): digest changed)
+ok law CommentBeforeSynthToken (100 cases)
+ok law PrecedenceSpacing (100 cases, 1 extra case(s): digest changed)
+ok law CatchForcesBreak (100 cases)
+ok law MergingTokensGetABlank (100 cases)
+PASS (61 tests)
+ergo test: compiler/format: 0 of 61 obligations proved and skipped, 61 run
+ergo test: compiler/format: test CommentsAtEveryBoundary: runs: --fresh
+ergo test: compiler/format: test R1WidthBreaksAList: runs: --fresh
+ergo test: compiler/format: test R3BlankLinesBetweenDeclarations: runs: --fresh
+ergo test: compiler/format: test R4BlockSpacing: runs: --fresh
+ergo test: compiler/format: test R5RecordsAndUnions: runs: --fresh
+ergo test: compiler/format: test R6RecordLiterals: runs: --fresh
+ergo test: compiler/format: test R7Calls: runs: --fresh
+ergo test: compiler/format: test R8BinaryChains: runs: --fresh
+ergo test: compiler/format: test R9ChainsStay: runs: --fresh
+ergo test: compiler/format: test R10Ifs: runs: --fresh
+ergo test: compiler/format: test R11MatchArms: runs: --fresh
+ergo test: compiler/format: test R8ChainStatements: runs: --fresh
+ergo test: compiler/format: test R8LetAlternatives: runs: --fresh
+ergo test: compiler/format: test R12OneArmCatch: runs: --fresh
+ergo test: compiler/format: test R13Comments: runs: --fresh
+ergo test: compiler/format: test R14Imports: runs: --fresh
+ergo test: compiler/format: test R15Laws: runs: --fresh
+ergo test: compiler/format: test R16RedundantParentheses: runs: --fresh
+ergo test: compiler/format: law LimitRefusesOneBelowTheSize: runs: --fresh
+ergo test: compiler/format: law AlignCountsRunesNotBytes: runs: --fresh
+ergo test: compiler/format: law AlignTaperAndEmptyColumnHold: runs: --fresh
+ergo test: compiler/format: law FinishUnderLimitBuildsZeroBytes: runs: --fresh
+ergo test: compiler/format: law TrailingCommentsAlign: runs: --fresh
+ergo test: compiler/format: law ClauseCommentGapKept: runs: --fresh
+ergo test: compiler/format: law PrintWorkGrowsLinearly: runs: --fresh
+ergo test: compiler/format: law printParsedAllocs.PrintParsedPresizesLayout under onPrintAllocHost: runs: --fresh
+ergo test: compiler/format: law Layouter.Bounded for Cells: runs: --fresh
+ergo test: compiler/format: law Layouter.NewlinesCoalesce for Cells: runs: --fresh
+ergo test: compiler/format: law Layouter.Lines for Cells: runs: --fresh
+ergo test: compiler/format: law WrittenFormsRoundTrip: runs: --fresh
+ergo test: compiler/format: law DocStringsRoundTrip: runs: --fresh
+ergo test: compiler/format: law LayoutStepsMatchPlainModel: runs: --fresh
+ergo test: compiler/format: law RawStringTokensSplitTheirLines: runs: --fresh
+ergo test: compiler/format: law TypeParamsRoundTrip: runs: --fresh
+ergo test: compiler/format: law TypeModesRoundTrip: runs: --fresh
+ergo test: compiler/format: law ExternCParsesAndFormatsBack: runs: --fresh
+ergo test: compiler/format: law FieldModesRoundTrip: runs: --fresh
+ergo test: compiler/format: law EntryAndPureClausesRoundTrip: runs: --fresh
+ergo test: compiler/format: law FactClausesRoundTrip: runs: --fresh
+ergo test: compiler/format: law FieldKeysPreserved: runs: --fresh
+ergo test: compiler/format: law MemberModesRoundTrip: runs: --fresh
+ergo test: compiler/format: law UnionMultiLineVariantSpanFormatsClean: runs: --fresh
+ergo test: compiler/format: law MemberLawGuardRoundTrips: runs: --fresh
+ergo test: compiler/format: law ContextFailsRowPrints: runs: --fresh
+ergo test: compiler/format: law OneLineBodyHoldsOne: runs: --fresh
+ergo test: compiler/format: law CompactCatchRoundTrips: runs: --fresh
+ergo test: compiler/format: law CaseBarRoundTrips: runs: --fresh
+ergo test: compiler/format: law LetBarRoundTrips: runs: --fresh
+ergo test: compiler/format: law NestedAlternativesRoundTrip: runs: --fresh
+ergo test: compiler/format: law MutSpellsTheBorrow: runs: --fresh
+ergo test: compiler/format: law NumberSelectorKeepsBlank: runs: --fresh
+ergo test: compiler/format: law SliceSingleBinaryIndexHasNoSpaces: runs: --fresh
+ergo test: compiler/format: law OneLayoutPerTree: runs: --fresh
+ergo test: compiler/format: law Idempotent: runs: --fresh
+ergo test: compiler/format: law TreePreserved: runs: --fresh
+ergo test: compiler/format: law CanonicalCaseCommasBecomeBars: runs: --fresh
+ergo test: compiler/format: law BlockCommentKeepsCommaTight: runs: --fresh
+ergo test: compiler/format: law CommentBeforeSynthToken: runs: --fresh
+ergo test: compiler/format: law PrecedenceSpacing: runs: --fresh
+ergo test: compiler/format: law CatchForcesBreak: runs: --fresh
+ergo test: compiler/format: law MergingTokensGetABlank: runs: --fresh

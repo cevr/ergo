@@ -1,0 +1,8 @@
+NOT JUDGED:
+  TIMEOUT sq5-isdigit-is-number: timeout
+killed only by:
+  std/utf8:law:IsDigitLetterUpperSpaceAreGos: 2
+  std/utf8:law:RuneCountAddsRune: 1
+  std/utf8:law:RuneLenIsTextLenOrMinusOne: 1
+summary: 4 killed, 0 survived, 0 invalid, 1 unjudged, 0 gap, 0 skipped
+unjudged sq5-isdigit-is-number: std/utf8:law:IsDigitLetterUpperSpaceAreGos: refused: error: 1 of 1 tests failed

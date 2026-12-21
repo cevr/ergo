@@ -1,0 +1,11 @@
+#!/bin/sh
+# stub "go" for afterbox/test.sh and prop.sh (2026-12-18): no Go runs. "go version" prints STUB_GOVER (default go1.27.4), or go0.badgo in a box the stub made with the fault "create N badgo"; "go mod download"
+# succeeds; "go build ... -o OUT ..." writes a stub executable OUT, or fails when the tree holds NOBUILD (M's bin/ergo does not build).
+case $1 in
+version) v=${STUB_GOVER:-go1.27.4}; [ -e "$HOME/.badgo" ] && v=go0.badgo; echo "go version $v linux/amd64" ;;
+mod) exit 0 ;;
+build) [ -e NOBUILD ] && { echo "stub go: NOBUILD" >&2; exit 1; }
+  o=; while [ $# -gt 0 ]; do [ "$1" = -o ] && o=$2; shift; done; [ -n "$o" ] || exit 2
+  mkdir -p "$(dirname "$o")" && printf '#!/bin/sh\necho stub ergo "$@"\n' > "$o" && chmod +x "$o" ;;
+*) echo "stub go: $1 not stubbed" >&2; exit 2 ;;
+esac

@@ -1,0 +1,6 @@
+NOT JUDGED:
+  TIMEOUT lint-identical-arms-parens-not-unwrapped: timeout
+  TIMEOUT lint-identical-arms-plain-fields-not-ordered: timeout
+summary: 0 killed, 0 survived, 0 invalid, 2 unjudged, 0 gap, 0 skipped
+unjudged lint-identical-arms-parens-not-unwrapped: compiler/lint:law:IdenticalArmsFindingsSurviveFieldParensAndFieldOrder: refused: error: 1 of 1 tests failed
+unjudged lint-identical-arms-plain-fields-not-ordered: compiler/lint:law:IdenticalArmsFindingsSurviveFieldParensAndFieldOrder: refused: error: 1 of 1 tests failed

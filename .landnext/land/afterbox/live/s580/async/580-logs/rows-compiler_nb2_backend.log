@@ -1,0 +1,6 @@
+NOT JUDGED:
+  TIMEOUT backend-score-clears-generic-role-before-typing: timeout
+  TIMEOUT backend-member-law-row-operation-refused: timeout
+summary: 0 killed, 0 survived, 0 invalid, 2 unjudged, 0 gap, 0 skipped
+unjudged backend-score-clears-generic-role-before-typing: compiler/nb2/backend:law:GenericRoleLawLowersItsChainedSelfCalls: refused: ergo test: compiler/nb2/backend: refused: law GenericRoleLawLowersItsChainedSelfCalls: defect: the evaluator has no native for extern sync.NewRef at sync.ergo:42:1; the nb2 runner also refused: REFUSED law GenericRoleLawLowersItsChainedSelfCalls: nbN interp: step budget spent
+unjudged backend-member-law-row-operation-refused: compiler/nb2/backend:law:MemberLawsInstantiateBuiltinGenericAndEmbeddedClaims: refused: ergo test: compiler/nb2/backend: refused: law MemberLawsInstantiateBuiltinGenericAndEmbeddedClaims: defect: the evaluator has no native for extern sync.NewRef at sync.ergo:42:1; the nb2 runner also refused: REFUSED law MemberLawsInstantiateBuiltinGenericAndEmbeddedClaims: nbN interp: step budget spent

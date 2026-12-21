@@ -1,0 +1,6 @@
+NOT JUDGED:
+  TIMEOUT np4f5-sum-is-sha224: timeout
+killed only by:
+  std/sha256:law:SumIs32Bytes: 1
+summary: 1 killed, 0 survived, 0 invalid, 1 unjudged, 0 gap, 0 skipped
+unjudged np4f5-sum-is-sha224: std/sha256:law:SumIs32Bytes: refused: error: 1 of 1 tests failed

@@ -1,0 +1,5 @@
+package y
+
+fn g() Int {
+  2
+}

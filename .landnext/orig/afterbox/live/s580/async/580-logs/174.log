@@ -1,0 +1,182 @@
+ok PlanAtEnumeratesCartesianProductLastInputFastest
+ok StreamIntegerDrawsNegativeInt64
+ok StreamInDrawsAcrossARangeWiderThanHalf
+ok NearVariantsFlipsBitsAndDropsDoublesBytes
+ok BorrowOfAPlaceReachesThePlace
+ok ExternWithoutANativeIsADefect
+ok IfExpressionLocalHasItsBranchType
+ok FieldAndIndexReadThroughAMutParameter
+ok TypeParameterAsTypeArgumentCalls
+ok OneFieldVariantPatternsBindTheField
+ok ExplicitDerefThroughAMutParameterWritesOnce
+ok IfLocalWithAnEmptyElseHasTheThenBranchType
+ok Float32ValuePrintsAsItsLiteral
+ok FoldValueFnRefusesZeroBudgetAndClosureValue
+ok AFrameThatEndsInALoopEndsItsIterators
+ok LawRunnerFormatsProvedAndShrunkVerdictsCleanly
+ok RefutedAndEscapedLinesNameBinErgosSites
+ok LicenceStringClassesCompleteAndSized
+ok LicenceCorpusEncodeDecodeRoundtrips
+ok LicenceEdgesCoverAllPairsAndFormatLine
+ok JsonCursorAndTomlParseRoundtrip
+ok CsvAndTimeFormatParseRoundtrip
+ok GenericLiteralOverRecursiveRecordCompiles
+ok BytecodeVMExecutesArithmeticClosureAndBudget
+ok VMCatchHandlesEscapeAndRefutesEscapedFailure
+ok BodyDefectIsolatesAndReportsSite
+ok BodyDefectDoesNotStopThePackage
+ok ShrinkTapeBinarySearchesLargeCounterexample
+ok ShrinkTapeAbortsOnStopStatus
+ok SymbolicEmptyStringAndSliceChunksNormalize
+ok FormatArgumentMatchesReplayLiterals
+ok VerdictLineAndSummaryFormatMatchesNativeRunner
+ok WitnessTableClaimMethodAndContextLookup
+ok law NativePackageNamesOnlyVMBackedStdlib (proved: 1 case)
+ok law StdNativeLookupRecognizesCoreAndStdlib (proved: 1 case)
+ok law BuiltinExternsStrconvCmpAndMakeSliceAgree (100 cases)
+ok law BoundedSeriesListsEachValueOnce (100 cases)
+ok law BoundedNeedsEveryParameterListable (100 cases)
+ok law BoundOverLimitRefusesBeforeListing (100 cases)
+ok law SplitMixStreamReproducible (100 cases)
+ok law SignedIntegerReplayClampsMonotonically (100 cases)
+ok law FinSpanNumTextIsDecimal (proved: 1 case)
+ok law StoredCaseRunsBeforeDrawnCases (100 cases)
+ok law DeclNodeKeysUniquePerPkg (100 cases)
+ok law CompileProgramLiveUnitContextsDoNotGrowWithPackages (100 cases)
+ok law ImportedGenericUnitRecordAndFuncValueEvaluate (100 cases)
+ok law FieldPatternBindsTheFieldRead (100 cases)
+ok law evalCopies.CompileWalkReadsNoFileTree under onEvalCopies (proved: 1 case)
+ok law evalCopies.CompileWalkCopiesNoFnBuilder under onEvalCopies (proved: 1 case)
+ok law evalCopies.CompileWalkCopiesNoTypeStore under onEvalCopies (proved: 1 case)
+ok law evalCopies.VMReadsNoVMCopy under onEvalCopies (proved: 1 case)
+ok law evalCopies.VMBinaryReadsThePoolInPlace under onEvalCopies (proved: 1 case)
+ok law evalCopies.VMSortReadsThePoolAndArenaInPlace under onEvalCopies (proved: 1 case)
+ok law evalCopies.LawCasesDrawNoProgramCopy under onEvalCopies (proved: 1 case)
+ok law evalCopies.GeneratorBuildsAMapInPlace under onEvalCopies (proved: 1 case)
+ok law FoldConstScalarRoundtrips (100 cases)
+ok law FoldValueFnMaterializesFixedArraysAndNestedRecords (100 cases)
+ok law NoteKindCountsEachCompile (proved: 1 case)
+ok law BoundedRunIsLabelledBounded (100 cases)
+ok law ReachCountIsExact (100 cases)
+ok law BoundMethodValueAgreesWithDirectCall (proved: all 2 cases)
+ok law JsonFloatNamesInfinities (proved: 1 case)
+ok law JsonQuoteAlwaysWrappedInQuotes (100 cases)
+ok law EvalDigestNativesAgreeWithStd (100 cases)
+ok law DurationISORoundtripsNonMin (100 cases)
+ok law PureNativesJsonFloatBase64AndDurationDivideAgree (100 cases)
+ok law SignedDivisionWrapsMinOverMinusOne (proved: 1 case)
+ok law NegativeShiftAndZeroDivProduceDefects (proved: 1 case)
+ok law RightShiftRespectsSignedness (proved: 1 case)
+ok law ProgramInitPreallocatesTypeArgZero (proved: 1 case)
+ok law SubstitutionTerminatesOnRecordCycles (100 cases)
+ok law StepBudgetExhaustsBeforeInfiniteProgress (100 cases)
+ok law FloatNaNEqualityFalse (proved: 1 case)
+ok law RecordMatchesByPkgAndName (proved: 1 case)
+ok law GenSampleValTerminatesOnRecursiveUnionsAndPreservesRefinedTag (100 cases)
+ok law ShrinkRespectsBudget (100 cases)
+ok law ShrinkPreservesRefutationInShortlexOrder (100 cases)
+ok law SymbolicConcatAssociativeAndNormalized (100 cases)
+ok law BasicPrimitivesDistinctAndTyped (proved: 1 case)
+ok law MatchesTypeIsReflexiveAndMatchesUnion (proved: 1 case)
+ok law WrapIntBitsMatchesBitWidths (100 cases)
+ok law SliceAppendLeavesOriginalUntouched (100 cases)
+ok law CompareValsNaNIsUnordered (proved: 1 case)
+ok law ConvertValRoundTripsRuneSlicesAndCompositeNewtypes (100 cases)
+ok law OwnGapSeparatesEvaluatorLimitsFromBodyDefects (100 cases)
+ok law EvalFloatTextKeepsItsWidth (100 cases)
+ok law ArgumentsPrintFieldNamesAndQualifiersAsStage0 (proved: all 4 cases)
+ok law AssertDiffEmptyWhenSingleLineOrEqual (100 cases)
+ok law EncodeAndDecodeAgreeWithTheEventRule (100 cases)
+ok law OpCellAllocationRoundtripsAndMutationPersists (100 cases)
+PASS (90 tests)
+ergo test: compiler/eval: 0 of 90 obligations proved and skipped, 90 run
+ergo test: compiler/eval: test PlanAtEnumeratesCartesianProductLastInputFastest: runs: --fresh
+ergo test: compiler/eval: test StreamIntegerDrawsNegativeInt64: runs: --fresh
+ergo test: compiler/eval: test StreamInDrawsAcrossARangeWiderThanHalf: runs: --fresh
+ergo test: compiler/eval: test NearVariantsFlipsBitsAndDropsDoublesBytes: runs: --fresh
+ergo test: compiler/eval: test BorrowOfAPlaceReachesThePlace: runs: --fresh
+ergo test: compiler/eval: test ExternWithoutANativeIsADefect: runs: --fresh
+ergo test: compiler/eval: test IfExpressionLocalHasItsBranchType: runs: --fresh
+ergo test: compiler/eval: test FieldAndIndexReadThroughAMutParameter: runs: --fresh
+ergo test: compiler/eval: test TypeParameterAsTypeArgumentCalls: runs: --fresh
+ergo test: compiler/eval: test OneFieldVariantPatternsBindTheField: runs: --fresh
+ergo test: compiler/eval: test ExplicitDerefThroughAMutParameterWritesOnce: runs: --fresh
+ergo test: compiler/eval: test IfLocalWithAnEmptyElseHasTheThenBranchType: runs: --fresh
+ergo test: compiler/eval: test Float32ValuePrintsAsItsLiteral: runs: --fresh
+ergo test: compiler/eval: test FoldValueFnRefusesZeroBudgetAndClosureValue: runs: --fresh
+ergo test: compiler/eval: test AFrameThatEndsInALoopEndsItsIterators: runs: --fresh
+ergo test: compiler/eval: test LawRunnerFormatsProvedAndShrunkVerdictsCleanly: runs: --fresh
+ergo test: compiler/eval: test RefutedAndEscapedLinesNameBinErgosSites: runs: --fresh
+ergo test: compiler/eval: test LicenceStringClassesCompleteAndSized: runs: --fresh
+ergo test: compiler/eval: test LicenceCorpusEncodeDecodeRoundtrips: runs: --fresh
+ergo test: compiler/eval: test LicenceEdgesCoverAllPairsAndFormatLine: runs: --fresh
+ergo test: compiler/eval: test JsonCursorAndTomlParseRoundtrip: runs: --fresh
+ergo test: compiler/eval: test CsvAndTimeFormatParseRoundtrip: runs: --fresh
+ergo test: compiler/eval: test GenericLiteralOverRecursiveRecordCompiles: runs: --fresh
+ergo test: compiler/eval: test BytecodeVMExecutesArithmeticClosureAndBudget: runs: --fresh
+ergo test: compiler/eval: test VMCatchHandlesEscapeAndRefutesEscapedFailure: runs: --fresh
+ergo test: compiler/eval: test BodyDefectIsolatesAndReportsSite: runs: --fresh
+ergo test: compiler/eval: test BodyDefectDoesNotStopThePackage: runs: --fresh
+ergo test: compiler/eval: test ShrinkTapeBinarySearchesLargeCounterexample: runs: --fresh
+ergo test: compiler/eval: test ShrinkTapeAbortsOnStopStatus: runs: --fresh
+ergo test: compiler/eval: test SymbolicEmptyStringAndSliceChunksNormalize: runs: --fresh
+ergo test: compiler/eval: test FormatArgumentMatchesReplayLiterals: runs: --fresh
+ergo test: compiler/eval: test VerdictLineAndSummaryFormatMatchesNativeRunner: runs: --fresh
+ergo test: compiler/eval: test WitnessTableClaimMethodAndContextLookup: runs: --fresh
+ergo test: compiler/eval: law NativePackageNamesOnlyVMBackedStdlib: runs: --fresh
+ergo test: compiler/eval: law StdNativeLookupRecognizesCoreAndStdlib: runs: --fresh
+ergo test: compiler/eval: law BuiltinExternsStrconvCmpAndMakeSliceAgree: runs: --fresh
+ergo test: compiler/eval: law BoundedSeriesListsEachValueOnce: runs: --fresh
+ergo test: compiler/eval: law BoundedNeedsEveryParameterListable: runs: --fresh
+ergo test: compiler/eval: law BoundOverLimitRefusesBeforeListing: runs: --fresh
+ergo test: compiler/eval: law SplitMixStreamReproducible: runs: --fresh
+ergo test: compiler/eval: law SignedIntegerReplayClampsMonotonically: runs: --fresh
+ergo test: compiler/eval: law FinSpanNumTextIsDecimal: runs: --fresh
+ergo test: compiler/eval: law StoredCaseRunsBeforeDrawnCases: runs: --fresh
+ergo test: compiler/eval: law DeclNodeKeysUniquePerPkg: runs: --fresh
+ergo test: compiler/eval: law CompileProgramLiveUnitContextsDoNotGrowWithPackages: runs: --fresh
+ergo test: compiler/eval: law ImportedGenericUnitRecordAndFuncValueEvaluate: runs: --fresh
+ergo test: compiler/eval: law FieldPatternBindsTheFieldRead: runs: --fresh
+ergo test: compiler/eval: law evalCopies.CompileWalkReadsNoFileTree under onEvalCopies: runs: --fresh
+ergo test: compiler/eval: law evalCopies.CompileWalkCopiesNoFnBuilder under onEvalCopies: runs: --fresh
+ergo test: compiler/eval: law evalCopies.CompileWalkCopiesNoTypeStore under onEvalCopies: runs: --fresh
+ergo test: compiler/eval: law evalCopies.VMReadsNoVMCopy under onEvalCopies: runs: --fresh
+ergo test: compiler/eval: law evalCopies.VMBinaryReadsThePoolInPlace under onEvalCopies: runs: --fresh
+ergo test: compiler/eval: law evalCopies.VMSortReadsThePoolAndArenaInPlace under onEvalCopies: runs: --fresh
+ergo test: compiler/eval: law evalCopies.LawCasesDrawNoProgramCopy under onEvalCopies: runs: --fresh
+ergo test: compiler/eval: law evalCopies.GeneratorBuildsAMapInPlace under onEvalCopies: runs: --fresh
+ergo test: compiler/eval: law FoldConstScalarRoundtrips: runs: --fresh
+ergo test: compiler/eval: law FoldValueFnMaterializesFixedArraysAndNestedRecords: runs: --fresh
+ergo test: compiler/eval: law NoteKindCountsEachCompile: runs: --fresh
+ergo test: compiler/eval: law BoundedRunIsLabelledBounded: runs: --fresh
+ergo test: compiler/eval: law ReachCountIsExact: runs: --fresh
+ergo test: compiler/eval: law BoundMethodValueAgreesWithDirectCall: runs: --fresh
+ergo test: compiler/eval: law JsonFloatNamesInfinities: runs: --fresh
+ergo test: compiler/eval: law JsonQuoteAlwaysWrappedInQuotes: runs: --fresh
+ergo test: compiler/eval: law EvalDigestNativesAgreeWithStd: runs: --fresh
+ergo test: compiler/eval: law DurationISORoundtripsNonMin: runs: --fresh
+ergo test: compiler/eval: law PureNativesJsonFloatBase64AndDurationDivideAgree: runs: --fresh
+ergo test: compiler/eval: law SignedDivisionWrapsMinOverMinusOne: runs: --fresh
+ergo test: compiler/eval: law NegativeShiftAndZeroDivProduceDefects: runs: --fresh
+ergo test: compiler/eval: law RightShiftRespectsSignedness: runs: --fresh
+ergo test: compiler/eval: law ProgramInitPreallocatesTypeArgZero: runs: --fresh
+ergo test: compiler/eval: law SubstitutionTerminatesOnRecordCycles: runs: --fresh
+ergo test: compiler/eval: law StepBudgetExhaustsBeforeInfiniteProgress: runs: --fresh
+ergo test: compiler/eval: law FloatNaNEqualityFalse: runs: --fresh
+ergo test: compiler/eval: law RecordMatchesByPkgAndName: runs: --fresh
+ergo test: compiler/eval: law GenSampleValTerminatesOnRecursiveUnionsAndPreservesRefinedTag: runs: --fresh
+ergo test: compiler/eval: law ShrinkRespectsBudget: runs: --fresh
+ergo test: compiler/eval: law ShrinkPreservesRefutationInShortlexOrder: runs: --fresh
+ergo test: compiler/eval: law SymbolicConcatAssociativeAndNormalized: runs: --fresh
+ergo test: compiler/eval: law BasicPrimitivesDistinctAndTyped: runs: --fresh
+ergo test: compiler/eval: law MatchesTypeIsReflexiveAndMatchesUnion: runs: --fresh
+ergo test: compiler/eval: law WrapIntBitsMatchesBitWidths: runs: --fresh
+ergo test: compiler/eval: law SliceAppendLeavesOriginalUntouched: runs: --fresh
+ergo test: compiler/eval: law CompareValsNaNIsUnordered: runs: --fresh
+ergo test: compiler/eval: law ConvertValRoundTripsRuneSlicesAndCompositeNewtypes: runs: --fresh
+ergo test: compiler/eval: law OwnGapSeparatesEvaluatorLimitsFromBodyDefects: runs: --fresh
+ergo test: compiler/eval: law EvalFloatTextKeepsItsWidth: runs: --fresh
+ergo test: compiler/eval: law ArgumentsPrintFieldNamesAndQualifiersAsStage0: runs: --fresh
+ergo test: compiler/eval: law AssertDiffEmptyWhenSingleLineOrEqual: runs: --fresh
+ergo test: compiler/eval: law EncodeAndDecodeAgreeWithTheEventRule: runs: --fresh
+ergo test: compiler/eval: law OpCellAllocationRoundtripsAndMutationPersists: runs: --fresh

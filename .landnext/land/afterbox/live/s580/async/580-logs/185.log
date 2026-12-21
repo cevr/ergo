@@ -1,0 +1,10 @@
+ok law AffectedPropagatesAlongWriteToReadEdges (100 cases) (evaluated)
+ok law TaskKeyChangesExactlyWhenAReadChanges (100 cases)
+ok law TaskOrderRunsAWriterBeforeItsReader (100 cases)
+ok law TaskAffectedRunsExactlyTheStepsADiffReaches (100 cases)
+PASS (4 tests)
+ergo test: compiler/task: 0 of 4 obligations proved and skipped, 4 run
+ergo test: compiler/task: law AffectedPropagatesAlongWriteToReadEdges: runs: --fresh
+ergo test: compiler/task: law TaskKeyChangesExactlyWhenAReadChanges: runs: --fresh
+ergo test: compiler/task: law TaskOrderRunsAWriterBeforeItsReader: runs: --fresh
+ergo test: compiler/task: law TaskAffectedRunsExactlyTheStepsADiffReaches: runs: --fresh

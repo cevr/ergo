@@ -1,0 +1,37 @@
+NEW SURVIVORS:
+  SURVIVED g5-interleaves-cell-ignores-a (std/exec/exec.ergo )
+NOT JUDGED:
+  TIMEOUT exec-memory-interactive-stdin-never-reaches-output: timeout
+  TIMEOUT cu4-append-ignored: timeout
+  TIMEOUT cu4-script-drops-caller: timeout
+  TIMEOUT cu4-sink-kinds-swapped: timeout
+  TIMEOUT cu4-split-last-empty: timeout
+  TIMEOUT env-oracle-splits-at-newline: timeout
+  TIMEOUT exec-host-drops-inherited: timeout
+  TIMEOUT exec-test-host-env-hides-keys: timeout
+  TIMEOUT g5-ended-merged-drops-stderr: timeout
+  TIMEOUT g5-ended-merged-marked: timeout
+  TIMEOUT g5-shell-stderr-unredirected: timeout
+  TIMEOUT processes-kill-noop: timeout
+  TIMEOUT exec-confined-grace-lost: timeout
+  TIMEOUT exec-lost-transport-answers-notfound: timeout
+killed only by:
+  std/exec:law:InterleavesMatchesModel: 2
+  std/exec:law:LookPathSkipsRelative: 1
+  std/exec:law:LookPathSkipsTheUnrunnable: 1
+  std/exec:law:ProcessesSpawnedIsAliveUntilKilled: 1
+summary: 5 killed, 1 survived, 0 invalid, 14 unjudged, 0 gap, 0 skipped
+unjudged exec-memory-interactive-stdin-never-reaches-output: std/exec:law:MemoryInteractiveRunEchoesItsStdin: refused: ergo test: github.com/cevr/ergo/std/exec: refused: law MemoryInteractiveRunEchoesItsStdin: defect: the evaluator has no native for extern sync.NewRef at sync.ergo:42:1; the nb2 runner also refused: REFUSED law MemoryInteractiveRunEchoesItsStdin: package exec is not loaded
+unjudged cu4-append-ignored: std/exec:law:execHostStarts.HostStartWritesEachSink: refused: ergo test: github.com/cevr/ergo/std/exec: refused: law execHostStarts.HostStartWritesEachSink for execTestStarts: the evaluator does not run it; the nb2 runner also refused: REFUSED law execHostStarts.HostStartWritesEachSink for execTestStarts: package exec is not loaded
+unjudged cu4-script-drops-caller: std/exec:law:EndedReplaysTheResult: refused: ergo test: github.com/cevr/ergo/std/exec: refused: law EndedReplaysTheResult: defect: the evaluator has no native for extern sync.NewRef at sync.ergo:42:1; the nb2 runner also refused: REFUSED law EndedReplaysTheResult: package exec is not loaded
+unjudged cu4-sink-kinds-swapped: std/exec:law:execHostStarts.HostStartWritesEachSink: refused: ergo test: github.com/cevr/ergo/std/exec: refused: law execHostStarts.HostStartWritesEachSink for execTestStarts: the evaluator does not run it; the nb2 runner also refused: REFUSED law execHostStarts.HostStartWritesEachSink for execTestStarts: package exec is not loaded
+unjudged cu4-split-last-empty: std/exec:law:Runner.StartAgreesWithRun: refused: ergo test: github.com/cevr/ergo/std/exec: refused: law Runner.StartAgreesWithRun for Host: the evaluator does not run it; the nb2 runner also refused: REFUSED law Runner.StartAgreesWithRun for Script: package exec is not loaded
+unjudged env-oracle-splits-at-newline: std/exec:law:Runner.EnvIsExact: refused: ergo test: github.com/cevr/ergo/std/exec: refused: law Runner.EnvIsExact for Host: the evaluator does not run it; the nb2 runner also refused: ok law Runner.EnvIsExact for Script (100 cases)
+unjudged exec-host-drops-inherited: std/exec:law:Runner.EnvIsExact: refused: ergo test: github.com/cevr/ergo/std/exec: refused: law Runner.EnvIsExact for Host: the evaluator does not run it; the nb2 runner also refused: ok law Runner.EnvIsExact for Script (100 cases)
+unjudged exec-test-host-env-hides-keys: std/exec:law:Runner.EnvIsExact: refused: ergo test: github.com/cevr/ergo/std/exec: refused: law Runner.EnvIsExact for Host: the evaluator does not run it; the nb2 runner also refused: ok law Runner.EnvIsExact for Script (100 cases)
+unjudged g5-ended-merged-drops-stderr: std/exec:law:EndedReplaysTheResult: refused: ergo test: github.com/cevr/ergo/std/exec: refused: law EndedReplaysTheResult: defect: the evaluator has no native for extern sync.NewRef at sync.ergo:42:1; the nb2 runner also refused: REFUSED law EndedReplaysTheResult: package exec is not loaded
+unjudged g5-ended-merged-marked: std/exec:law:EndedReplaysTheResult: refused: ergo test: github.com/cevr/ergo/std/exec: refused: law EndedReplaysTheResult: defect: the evaluator has no native for extern sync.NewRef at sync.ergo:42:1; the nb2 runner also refused: REFUSED law EndedReplaysTheResult: package exec is not loaded
+unjudged g5-shell-stderr-unredirected: std/exec:law:Runner.ShellRunsAsWritten: refused: ergo test: github.com/cevr/ergo/std/exec: refused: law Runner.ShellRunsAsWritten for Host: the evaluator does not run it; the nb2 runner also refused: ok law Runner.ShellRunsAsWritten for Script (100 cases)
+unjudged processes-kill-noop: std/exec:law:Spawner.KilledIsNotAlive: refused: ergo test: github.com/cevr/ergo/std/exec: refused: law Spawner.KilledIsNotAlive for Host: the evaluator does not run it; the nb2 runner also refused: ok law Spawner.KilledIsNotAlive for Processes (100 cases)
+unjudged exec-confined-grace-lost: std/exec:law:execHostStarts.HostStartGivesTheGrace: refused: ergo test: github.com/cevr/ergo/std/exec: refused: law execHostStarts.HostStartGivesTheGrace for execTestStarts: the evaluator does not run it; the nb2 runner also refused: REFUSED law execHostStarts.HostStartGivesTheGrace for execTestStarts: package exec is not loaded
+unjudged exec-lost-transport-answers-notfound: std/exec:law:Runner.LostTransportIsFailed: refused: ergo test: github.com/cevr/ergo/std/exec: refused: law Runner.LostTransportIsFailed for Host: the evaluator does not run it; the nb2 runner also refused: ok law Runner.LostTransportIsFailed for Script (100 cases)

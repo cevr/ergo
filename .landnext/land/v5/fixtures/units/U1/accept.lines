@@ -1,0 +1,3 @@
+go run ./scripts/mutants -fresh -workers 2 -run '^(new1)$' pa
+go run ./scripts/mutants -fresh -workers 2 -run '^(new1|old1)$' pa
+go test -count=1 -run '^TestX$' ./internal/foo

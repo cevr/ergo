@@ -1,0 +1,8 @@
+{
+  "about": "fixture pa",
+  "mutants": [
+    {"name":"o1","file":"pa/a.go","from":"a","to":"b","killers":["pa:T"]},
+    {"name":"mv","file":"pa/a.go","from":"c","to":"d","killers":["pa:T"]},
+    {"name":"o2","file":"pa/a.go","from":"e","to":"f","killers":["pa:T"]}
+  ]
+}

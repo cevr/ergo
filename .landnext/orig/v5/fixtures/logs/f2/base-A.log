@@ -1,0 +1,5 @@
+=== RUN   TestA
+--- FAIL: TestA (0.01s)
+    x_test.go:9: stub failure
+FAIL
+FAIL	github.com/cevr/ergo/internal/stage0/stdlib	0.10s

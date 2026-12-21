@@ -1,0 +1,194 @@
+ok BareCallOnTypeSaysWhereAndWhat
+ok CaseCommasFixRechecksClean
+ok CommentsAndDirectives
+ok CompactCatchFixRechecksClean
+ok ConfigParsingAndLayering
+ok RatchetReadsOnlyGroupLines
+ok RatchetSwapOfOneGroupRefuses
+ok DuplicateFuncsReportTiersAndDestinations
+ok DuplicateDestinationIsTheLowestCommonPackage
+ok FileCaseAndConceptSuffixMatchGo
+ok ProgramGraphBuildsDeclImportAndLineRows
+ok GraphOwnAliasNameIsTheDeclaration
+ok GraphPositionalBinderHasItsFieldType
+ok GraphLayoutCatchesLongFileWideDirFolderCycleAndLayer
+ok WideObservedInterfaceCountsTypeParamOperationCalls
+ok HoistMovesTheExactGroup
+ok FileIndexCapturesNodesAndLines
+ok StrictJSONRejectsDupKeysAndTrailingData
+ok LawNamingATestDeclIsReportedInATest
+ok MetricsMatchKnownBodies
+ok OneFieldKeyFixRechecksClean
+ok PollingSleepInLoopFlagsProdForLoopAndAllowsSingleSleep
+ok NarrowReachIsProven
+ok RedundantTypeArgsFixRechecksClean
+ok RegistryBuiltinsAndPresetsAreConsistent
+ok StdShortPathTakesOnlyStdsModule
+ok DeprecatedDocString
+ok SemanticRulesCatchSelfAssignLongParamForeignStdAndVacuousTest
+ok RunnerProducesSortedFindingsAndAppliesSuppressions
+ok SemanticRuleWireKeyQuote
+ok SemanticRuleBannedWords
+ok SemanticRuleDeprecated
+ok SemanticRuleForeignOutsideAdapter
+ok SemanticRuleConsoleOutsideEntry
+ok SemanticRuleWithAtEntry
+ok WithAtEntrySkipsATestFileByItsName
+ok SemanticRuleCapabilityOutsideOwner
+ok SemanticRuleTestReadsUnexported
+ok SemanticRuleUnusedDeclaration
+ok SemanticRuleSilentCatch
+ok ImplementsInATestFileMarksNothing
+ok HalsteadKeepsItsValueWhenALocalIsRenamed
+ok IdenticalArmsAndDuplicateUnionTests
+ok StringlyErrorBranchFlagsReasonSubstringInCatchArm
+ok KillSetsAreReadAsWritten
+ok TableRowsFixDeletesTheExactCopy
+ok PolicyRejectsErrorAndStrictWarning
+ok VerificationOnlyPackageIsNotAnOrphan
+ok WildcardCatchNamesTheFailuresARestArmDrops
+ok WildcardCatchSparesArmsThatReadOrNameTheFailure
+ok WildcardCatchSparesAnOpenRow
+ok WorthlessAssertsAreTheFoldedOnes
+ok WorthlessTestFixDeletesOnlyTheWorthless
+FAIL law BareCallOfAFunctionOnATypeIsReportedAndFixed (case 1 of 100, seed 1, size 0: pick = -8898441557988077458, field = false, lastUse = false): defect: runtime error: index out of range [1088] with length 380 at tree.ergo:144:0
+	replay: ergo test ./lint --law BareCallOfAFunctionOnATypeIsReportedAndFixed --seed 1
+ok law ComplexityRatchetRefusesGrowthAndStaleCeiling (100 cases)
+ok law ComplexityRatchetAdvisoryPrintsWithoutFailing (100 cases)
+ok law CopiesTextRoundTrips (100 cases)
+ok law RatchetOnlyFalls (100 cases)
+ok law CopiesStandInForTrees (100 cases)
+ok law CaseWordsPreserveNonEmptyASCII (100 cases)
+ok law ImportSpecInfoReadsTheGoKeyword (proved: 1 case)
+ok law GraphDependencyImplementationIsNotAnImplementation (proved: 1 case)
+ok law ProgramGraphCSRBoundsHold (100 cases)
+ok law CycleEdgeOrdersByFirstMet (proved: 1 case)
+ok law ForeignRecordFieldWriteSitsOnTheDeclaration (proved: 1 case)
+ok law IsEntryFileAgreesOnEverySlashPath (100 cases)
+ok law IndexBodySpansAreSortedAndDisjoint (100 cases)
+ok law LawIgnoresParameterFindsUnusedAndAdmitsReads (100 cases, 2 extra case(s): digest changed)
+ok law LawNamingATestDeclIsReported (proved: 1 case)
+ok law CyclomaticAtLeastOne (100 cases)
+ok law NPathMultipliesSequenceAndAddsMatch (100 cases)
+ok law EarlyReturnLowersNestingDepth (proved: 1 case)
+ok law MetricsTableSortsWorstFirst (100 cases)
+ok law MetricsTableDiffIsZeroOnIdenticalSource (proved: 1 case)
+ok law PreferOptionCombinatorFixPreservesValueAndSkipsEffects (100 cases, 1 extra case(s): digest changed)
+ok law OrphanPackageMatchesModel (100 cases, 4 extra case(s): digest changed)
+ok law FileReachReadsItsFile (100 cases)
+ok law ReadsOnlyCopiesIsWhatTheRulesDeclare (100 cases)
+ok law ImportedFieldlessRecordSelectorResolvesToItsPackage (proved: 1 case)
+ok law RunEmitsEachFindingOnce (100 cases)
+ok law SemanticRuleBannedWordsPositionalBinder (proved: 1 case)
+ok law SemanticRuleWithAtEntryFieldlessImportedValue (proved: 1 case)
+ok law SemanticRuleWithAtEntryDotlessProgramType (proved: 1 case)
+ok law DuplicateShapeReadsGenericInstanceVariants (proved: 1 case)
+ok law IdenticalArmsFindingsSurviveFieldParensAndFieldOrder (100 cases)
+ok law UnbuiltVariantGenericInstanceBuiltByTestParam (proved: 1 case)
+ok law UnbuiltVariantSecondGenericInstanceBuilt (proved: 1 case)
+ok law UnbuiltVariantExportedVariantOfHiddenUnion (proved: 1 case)
+ok law ByteTableMatchesPredicates (100 cases)
+ok law NodeTablesMatchKinds (100 cases)
+ok law RowsOfOneTableGroup (100 cases)
+ok law NarrowLawsNameTheWide (100 cases)
+ok law TypedForLintDropsDependencyCopies (proved: 1 case)
+ok law TypedOnceHoldsEachPackageBelowOnce (100 cases)
+ok law SeverityRoundTrips (100 cases)
+FAIL (1 of 95 tests)
+ergo test: compiler/lint: 0 of 95 obligations proved and skipped, 95 run
+ergo test: compiler/lint: test BareCallOnTypeSaysWhereAndWhat: runs: --fresh
+ergo test: compiler/lint: test CaseCommasFixRechecksClean: runs: --fresh
+ergo test: compiler/lint: test CommentsAndDirectives: runs: --fresh
+ergo test: compiler/lint: test CompactCatchFixRechecksClean: runs: --fresh
+ergo test: compiler/lint: test ConfigParsingAndLayering: runs: --fresh
+ergo test: compiler/lint: test RatchetReadsOnlyGroupLines: runs: --fresh
+ergo test: compiler/lint: test RatchetSwapOfOneGroupRefuses: runs: --fresh
+ergo test: compiler/lint: test DuplicateFuncsReportTiersAndDestinations: runs: --fresh
+ergo test: compiler/lint: test DuplicateDestinationIsTheLowestCommonPackage: runs: --fresh
+ergo test: compiler/lint: test FileCaseAndConceptSuffixMatchGo: runs: --fresh
+ergo test: compiler/lint: test ProgramGraphBuildsDeclImportAndLineRows: runs: --fresh
+ergo test: compiler/lint: test GraphOwnAliasNameIsTheDeclaration: runs: --fresh
+ergo test: compiler/lint: test GraphPositionalBinderHasItsFieldType: runs: --fresh
+ergo test: compiler/lint: test GraphLayoutCatchesLongFileWideDirFolderCycleAndLayer: runs: --fresh
+ergo test: compiler/lint: test WideObservedInterfaceCountsTypeParamOperationCalls: runs: --fresh
+ergo test: compiler/lint: test HoistMovesTheExactGroup: runs: --fresh
+ergo test: compiler/lint: test FileIndexCapturesNodesAndLines: runs: --fresh
+ergo test: compiler/lint: test StrictJSONRejectsDupKeysAndTrailingData: runs: --fresh
+ergo test: compiler/lint: test LawNamingATestDeclIsReportedInATest: runs: --fresh
+ergo test: compiler/lint: test MetricsMatchKnownBodies: runs: --fresh
+ergo test: compiler/lint: test OneFieldKeyFixRechecksClean: runs: --fresh
+ergo test: compiler/lint: test PollingSleepInLoopFlagsProdForLoopAndAllowsSingleSleep: runs: --fresh
+ergo test: compiler/lint: test NarrowReachIsProven: runs: --fresh
+ergo test: compiler/lint: test RedundantTypeArgsFixRechecksClean: runs: --fresh
+ergo test: compiler/lint: test RegistryBuiltinsAndPresetsAreConsistent: runs: --fresh
+ergo test: compiler/lint: test StdShortPathTakesOnlyStdsModule: runs: --fresh
+ergo test: compiler/lint: test DeprecatedDocString: runs: --fresh
+ergo test: compiler/lint: test SemanticRulesCatchSelfAssignLongParamForeignStdAndVacuousTest: runs: --fresh
+ergo test: compiler/lint: test RunnerProducesSortedFindingsAndAppliesSuppressions: runs: --fresh
+ergo test: compiler/lint: test SemanticRuleWireKeyQuote: runs: --fresh
+ergo test: compiler/lint: test SemanticRuleBannedWords: runs: --fresh
+ergo test: compiler/lint: test SemanticRuleDeprecated: runs: --fresh
+ergo test: compiler/lint: test SemanticRuleForeignOutsideAdapter: runs: --fresh
+ergo test: compiler/lint: test SemanticRuleConsoleOutsideEntry: runs: --fresh
+ergo test: compiler/lint: test SemanticRuleWithAtEntry: runs: --fresh
+ergo test: compiler/lint: test WithAtEntrySkipsATestFileByItsName: runs: --fresh
+ergo test: compiler/lint: test SemanticRuleCapabilityOutsideOwner: runs: --fresh
+ergo test: compiler/lint: test SemanticRuleTestReadsUnexported: runs: --fresh
+ergo test: compiler/lint: test SemanticRuleUnusedDeclaration: runs: --fresh
+ergo test: compiler/lint: test SemanticRuleSilentCatch: runs: --fresh
+ergo test: compiler/lint: test ImplementsInATestFileMarksNothing: runs: --fresh
+ergo test: compiler/lint: test HalsteadKeepsItsValueWhenALocalIsRenamed: runs: --fresh
+ergo test: compiler/lint: test IdenticalArmsAndDuplicateUnionTests: runs: --fresh
+ergo test: compiler/lint: test StringlyErrorBranchFlagsReasonSubstringInCatchArm: runs: --fresh
+ergo test: compiler/lint: test KillSetsAreReadAsWritten: runs: --fresh
+ergo test: compiler/lint: test TableRowsFixDeletesTheExactCopy: runs: --fresh
+ergo test: compiler/lint: test PolicyRejectsErrorAndStrictWarning: runs: --fresh
+ergo test: compiler/lint: test VerificationOnlyPackageIsNotAnOrphan: runs: --fresh
+ergo test: compiler/lint: test WildcardCatchNamesTheFailuresARestArmDrops: runs: --fresh
+ergo test: compiler/lint: test WildcardCatchSparesArmsThatReadOrNameTheFailure: runs: --fresh
+ergo test: compiler/lint: test WildcardCatchSparesAnOpenRow: runs: --fresh
+ergo test: compiler/lint: test WorthlessAssertsAreTheFoldedOnes: runs: --fresh
+ergo test: compiler/lint: test WorthlessTestFixDeletesOnlyTheWorthless: runs: --fresh
+ergo test: compiler/lint: law BareCallOfAFunctionOnATypeIsReportedAndFixed: runs: --fresh
+ergo test: compiler/lint: law ComplexityRatchetRefusesGrowthAndStaleCeiling: runs: --fresh
+ergo test: compiler/lint: law ComplexityRatchetAdvisoryPrintsWithoutFailing: runs: --fresh
+ergo test: compiler/lint: law CopiesTextRoundTrips: runs: --fresh
+ergo test: compiler/lint: law RatchetOnlyFalls: runs: --fresh
+ergo test: compiler/lint: law CopiesStandInForTrees: runs: --fresh
+ergo test: compiler/lint: law CaseWordsPreserveNonEmptyASCII: runs: --fresh
+ergo test: compiler/lint: law ImportSpecInfoReadsTheGoKeyword: runs: --fresh
+ergo test: compiler/lint: law GraphDependencyImplementationIsNotAnImplementation: runs: --fresh
+ergo test: compiler/lint: law ProgramGraphCSRBoundsHold: runs: --fresh
+ergo test: compiler/lint: law CycleEdgeOrdersByFirstMet: runs: --fresh
+ergo test: compiler/lint: law ForeignRecordFieldWriteSitsOnTheDeclaration: runs: --fresh
+ergo test: compiler/lint: law IsEntryFileAgreesOnEverySlashPath: runs: --fresh
+ergo test: compiler/lint: law IndexBodySpansAreSortedAndDisjoint: runs: --fresh
+ergo test: compiler/lint: law LawIgnoresParameterFindsUnusedAndAdmitsReads: runs: --fresh
+ergo test: compiler/lint: law LawNamingATestDeclIsReported: runs: --fresh
+ergo test: compiler/lint: law CyclomaticAtLeastOne: runs: --fresh
+ergo test: compiler/lint: law NPathMultipliesSequenceAndAddsMatch: runs: --fresh
+ergo test: compiler/lint: law EarlyReturnLowersNestingDepth: runs: --fresh
+ergo test: compiler/lint: law MetricsTableSortsWorstFirst: runs: --fresh
+ergo test: compiler/lint: law MetricsTableDiffIsZeroOnIdenticalSource: runs: --fresh
+ergo test: compiler/lint: law PreferOptionCombinatorFixPreservesValueAndSkipsEffects: runs: --fresh
+ergo test: compiler/lint: law OrphanPackageMatchesModel: runs: --fresh
+ergo test: compiler/lint: law FileReachReadsItsFile: runs: --fresh
+ergo test: compiler/lint: law ReadsOnlyCopiesIsWhatTheRulesDeclare: runs: --fresh
+ergo test: compiler/lint: law ImportedFieldlessRecordSelectorResolvesToItsPackage: runs: --fresh
+ergo test: compiler/lint: law RunEmitsEachFindingOnce: runs: --fresh
+ergo test: compiler/lint: law SemanticRuleBannedWordsPositionalBinder: runs: --fresh
+ergo test: compiler/lint: law SemanticRuleWithAtEntryFieldlessImportedValue: runs: --fresh
+ergo test: compiler/lint: law SemanticRuleWithAtEntryDotlessProgramType: runs: --fresh
+ergo test: compiler/lint: law DuplicateShapeReadsGenericInstanceVariants: runs: --fresh
+ergo test: compiler/lint: law IdenticalArmsFindingsSurviveFieldParensAndFieldOrder: runs: --fresh
+ergo test: compiler/lint: law UnbuiltVariantGenericInstanceBuiltByTestParam: runs: --fresh
+ergo test: compiler/lint: law UnbuiltVariantSecondGenericInstanceBuilt: runs: --fresh
+ergo test: compiler/lint: law UnbuiltVariantExportedVariantOfHiddenUnion: runs: --fresh
+ergo test: compiler/lint: law ByteTableMatchesPredicates: runs: --fresh
+ergo test: compiler/lint: law NodeTablesMatchKinds: runs: --fresh
+ergo test: compiler/lint: law RowsOfOneTableGroup: runs: --fresh
+ergo test: compiler/lint: law NarrowLawsNameTheWide: runs: --fresh
+ergo test: compiler/lint: law TypedForLintDropsDependencyCopies: runs: --fresh
+ergo test: compiler/lint: law TypedOnceHoldsEachPackageBelowOnce: runs: --fresh
+ergo test: compiler/lint: law SeverityRoundTrips: runs: --fresh
+error: 1 of 95 tests failed

@@ -1,0 +1,12 @@
+NOT JUDGED:
+  TIMEOUT au2-token-stored: timeout
+killed only by:
+  std/session:law:RenewalStaysUnderMaxAge: 4
+  std/session/memory:law:session.Store.RevokedNeverVerifies: 2
+  std/session:law:SignedTamperFails: 2
+  std/session/memory:law:session.Store.RevisionEndsEverySession: 1
+  std/session/memory:law:session.Store.RotateMovesTheSession: 1
+  std/session:law:GenerationBumpEndsTokens: 1
+  std/session:law:OldKeyStillVerifies: 1
+summary: 12 killed, 0 survived, 0 invalid, 1 unjudged, 0 gap, 0 skipped
+unjudged au2-token-stored: std/session/memory:law:StartChecksValid: refused: ergo test: github.com/cevr/ergo/std/session/memory: refused: law StartChecksValid: defect: the evaluator has no native for extern sync.NewRef at sync.ergo:42:1; the nb2 runner also refused: REFUSED law StartChecksValid: nbN interp: step budget spent

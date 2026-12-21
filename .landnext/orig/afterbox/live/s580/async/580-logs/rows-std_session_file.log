@@ -1,0 +1,4 @@
+killed only by:
+  std/session/file:law:FileIsMemory: 3
+  std/session/file:law:OpenRefusesABrokenLine: 1
+summary: 4 killed, 0 survived, 0 invalid, 0 unjudged, 0 gap, 0 skipped

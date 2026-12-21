@@ -1,0 +1,482 @@
+ok DepRolesComeFromDeps
+ok AliasesHaveTheirUnderlyings
+ok DecisionVariantsComeFromTheForeignTable
+ok NestedUnionsExpandTransitively
+ok DerivedImportCallsAreNoConversions
+ok BadConversionsAreRefused
+ok OperationConversionsAreRecorded
+ok ShiftAndCompareMisusesAreRefused
+ok CallConstraintRefusalsAreAtTheCallee
+ok IterableBindingsAreKeyAndElement
+ok MultiLetArityMismatchIsRefused
+ok BareGenericsAreRefusedButBareLiteralsAreNot
+ok TypeAstRefusalsAreDiagnosed
+ok ImportAliasDeclIdentityIsItsTarget
+ok LetInterfaceTakesAddressOfImplementor
+ok SitelessSignatureDropsItsSite
+ok MemberLawBareOperations
+ok MemberLawSeesAnImportedEmbeddedOperation
+ok ArgumentMismatchAfterBindingIsS108
+ok SelectorTypeDropsTheReceiver
+ok GenericMethodInfersFromReceiver
+ok ArrayReceiverCoercesToSliceElement
+ok FuncTypedArgumentKeepsItsMark
+ok UnindexedBuiltinRecordsNoCallee
+ok BuiltinWrapperArityIsItsOwn
+ok BuiltinArgsAreNotTheSignatures
+ok ExplicitRowArgumentResolvesAsRow
+ok TypedLiteralWidensEarlierBinding
+ok MachineValueIsAdmittedByInference
+ok ImportedGenericCallNamedBySelector
+ok GenericHintInfersRecordLiteralAndConstraintLawRefusesBareCall
+ok GenericAndPointerFieldTypesAndPositionalElementsType
+ok ElidedOptionVariantsAndOutsideRecordFieldsRecordTypes
+ok RecordLiteralsEnforceAuthorityBareEmptyAndPositionalArity
+ok RecordLiteralsAndSelectorsRequireDeclaredFields
+ok ImportedAndHiddenRecordLiteralsEnforceVisibility
+ok BareGenericLiteralUnderAnUnreadContextStaysUntyped
+ok ClaimLookupIgnoresSiblingImports
+ok ClaimLookupAmbiguousIsDiagnosed
+ok ErrorReturnIsNoConversion
+ok MutReceiverProviderMovesIntoCell
+ok ImportedPortsTypeArguments
+ok ImportedFieldSubstitutesArgs
+ok DieCheckerRulesS108
+ok GenericFieldFuncTypeKeepsItsOwnParameter
+ok IntegerLiteralInDurationContext
+ok FloatLiteralTakesOnlyAFloatType
+ok StringLiteralTakesOnlyAStringType
+ok LiteralOperandTakesTheOtherOperandsType
+ok TwoLiteralsNameTheFloatForm
+ok NamedOperandMismatchNamesTheConversion
+ok CatchOverWithChecksItsTailRow
+ok FailedOfAnErrorAliasIsAVariant
+ok SliceAndMapReceiversReachPreludeOperations
+ok StringReceiversReachStringOperations
+ok RuneReceiversReachRuneOperations
+ok MethodCallResolvesToTheReceiversFunction
+ok MethodsOnAValuesTypeAreTyped
+ok CoreClaimSeesOnlyTheFilesImports
+ok OperationTypeNamedAsReceiverIsTyped
+ok PreludeCapabilityNamedAsReceiverIsTyped
+ok FieldlessRecordIndexIsNotTyped
+ok PreludeUnionNameIsNoValue
+ok OwnParameterShowsAsOwnAtTheCall
+ok BracketOwnMarksWholeField
+ok CloseTakesItsReceiverNotWrittenOwn
+ok TakenSignatureKeepsDefects
+ok FunctionTypeWritesWired
+ok WiredTokenFitsFiveBytes
+ok WiredFuncOfNoBracketParamIsLeftOut
+ok SlotOfANonFunctionNodeIsMinusOne
+ok PackageUnionsReachInference
+ok EquationLawResultIsNoBool
+ok LawTypeParamsNameTheirParams
+ok LawParamsPrintByName
+ok MemberLawOfEmbeddingTypeIsKept
+ok UniverseNamesAreDeclared
+ok ImportNamesAreDeclared
+ok ReceiverOperationIsNoNameInScope
+ok AssignmentToImmutableLetIsRefused
+ok LetMutLocalMayBeAssigned
+ok WriteThroughPointerIsAllowed
+ok DeepTargetIsRootedAtItsLet
+ok WholeReassignmentIsNotAFieldWrite
+ok LetWithoutMutIsImmutable
+ok TooManyArgumentsAreRefused
+ok TooFewArgumentsAreRefused
+ok SliceHasNoTextForm
+ok RecordHasNoTextForm
+ok BorrowsOfBorrowsKeepTheBorrow
+ok TwoLiteralOperandsTakeTheirDefaults
+ok ArithmeticMismatchDoesNotCascade
+ok ComparedBareGenericTakesItsFieldValues
+ok BareRecordsAreTheirValues
+ok CapabilitiesAndRecordsAreNotBareValues
+ok BuiltinDirectiveOutsideTheListIsADiagnostic
+ok DerivedProviderLiteralFieldsAreUntyped
+ok BlockRowsAreRecorded
+ok AssignmentTargetsEnforceAddressabilityAndMapWrites
+ok UninitializedLetEnforcesZeroValueAndAuthority
+ok ForRangeLiteralBoundsTypeCheck
+ok ImmutableLocalAndPackageLetRejectAssignment
+ok ValueBranchesYieldEveryPath
+ok ConstantIndexesStayInBounds
+ok ConvertedLiteralsFitInt
+ok MapLiteralKeysAreDistinct
+ok GrowingInstantiationsAndAliasLoopsAreRefused
+ok MainIsNoValue
+ok DefinedTypesAreDistinctInAssignment
+ok BranchJoinOfAVariantAndASameUnionsLiteral
+ok BarePreludeRecordsAreTheirValues
+ok law LawResultsAreBool (100 cases)
+ok law NewtypesHaveTheirUnderlyingType (100 cases)
+ok law IdenticalTypeIsAnEquivalence (100 cases, 1 extra case(s): digest changed)
+ok law RowSubsetAgreesWithMembership (100 cases)
+ok law DerivedLocalCallsAreNoConversions (100 cases)
+ok law MultiArgGenericAndPreludeTypeConversionsAreTyped (100 cases)
+ok law ConversionsAreTyped (100 cases)
+ok law ConstantAgainstNonBasicTargetIsRefused (100 cases)
+ok law SelfInAMemberLawSatisfiesItsInterface (100 cases, 1 extra case(s): digest changed)
+ok law VoidCallCatchIsTyped (100 cases, 1 extra case(s): digest changed)
+ok law DerivedParseCallsAreTyped (100 cases, 1 extra case(s): digest changed)
+ok law NonGenericCallRecordsOwn (100 cases)
+ok law WiredGenericCalleeNotRecorded (100 cases)
+ok law PlainCallNamesThePlainFunction (100 cases)
+ok law NamedCallsRecordNoReceiver (100 cases)
+ok law CodecCallRefusals (100 cases)
+ok law WithOperandRefusals (100 cases)
+ok law TrailingBlockCallsAreTyped (100 cases)
+ok law GenericBlockBindsItsFailsRow (100 cases)
+ok law GenericAndIndexedTrailingBlockCallsAreTyped (100 cases)
+ok law MethodCallTakesWrittenTypeArguments (100 cases)
+ok law UntypedClosuresInferAsWritten (100 cases)
+ok law LenOfContainersIsInt (100 cases)
+ok law AnAliasedDecisionLiteralNamesOnlyItsFields (100 cases)
+ok law WithBodiesHaveTheirValue (100 cases)
+ok law WithBodyTailTakesItsExpectedType (100 cases)
+ok law MakeSliceIsItsSlice (100 cases)
+ok law ConstraintMembersAreTyped (100 cases)
+ok law PositionalRecordValuesTakeFieldTypes (100 cases)
+ok law DerivedProviderOperationFieldOwnFuncArg (100 cases)
+ok law CallDeriveAppliesEachOperation (100 cases)
+ok law ExactFloatConstantTruncationRefused (100 cases)
+ok law GenericForeignRoleConversionIsRecorded (100 cases)
+ok law QualifiedCallPicksThePlainFunctionOfAGroup (100 cases)
+ok law AliasTargetResolvesDirectiveNameAndSkipsPreludeOps (100 cases)
+ok law EmbedMisuseIsDiagnosed (100 cases)
+ok law RefutableLetPatternIsRefused (100 cases)
+ok law BranchAndRangeRefusalsAreDiagnosed (100 cases)
+ok law MatchProofBudgetIsTheFloor (100 cases)
+ok law InPlaceUnionVariantsCoverAMatch (100 cases)
+ok law ForeignPatternTypesAreRefused (100 cases)
+ok law NonTotalAndUnreachableMatchesAreDiagnosed (100 cases)
+ok law CatchRowRefusalsAreDiagnosed (100 cases)
+ok law ReturnBarriersAreRespected (100 cases)
+ok law ClaimMethodsOnUnnamedSliceAndMapAreTyped (100 cases)
+ok law ClaimMethodOnUnnamedReceiverReadsItsImport (100 cases)
+ok law NonnegHiHoldsEveryValue (100 cases)
+ok law ExpressionProofNeverLies (100 cases)
+ok law NonnegHiRemainderBoundIsReached (100 cases)
+ok law NonnegHiProvesBitClearAndNonWrappingLeftShift (100 cases)
+ok law HoldsAllLaw (100 cases)
+ok law BuiltinsReadAlikeInBothForms (100 cases)
+ok law LawFunctionParametersBindAndInferFusionCalls (100 cases, 2 extra case(s): digest changed)
+ok law TyperWorkPerFunctionIsConstant (100 cases)
+ok law ReachedForeignTypeImplementsItsPackageRole (100 cases)
+ok law AliasedOperationReceiverResolvesAndChargesCapability (100 cases)
+ok law FusedWalkTypesAsCheck (100 cases)
+ok law ComparisonsAndLogicalsAreBool (100 cases)
+ok law PackageLetsAreTypedWhenUnused (100 cases)
+ok law PackageContextsAreTyped (100 cases)
+ok law AliasFunctionBodiesAreNotRecorded (100 cases)
+ok law CapRowLocalShadowIsRefused (100 cases)
+ok law TupleResultTypesItsBody (100 cases)
+ok law ValidAcceptsAnElidedEmptyRow (100 cases)
+ok law NestedRecordPatternsBindTyped (100 cases)
+ok law LiteralFailsRowIsNotAssumed (100 cases)
+ok law LiteralFailsRowBindsTheCall (100 cases)
+ok law LiteralNeedsRowBindsTheCall (100 cases)
+ok law LiteralPreservesItsDefectsMark (100 cases)
+ok law ContextProviderConvertsToItsCapability (100 cases)
+ok law ConstInContextTakesItsType (100 cases, 1 extra case(s): digest changed)
+ok law SignedLiteralsAreOneConstant (100 cases, 1 extra case(s): digest changed)
+ok law MisfitOperandsOfAnotherBasicTypeAreDiagnosed (100 cases)
+ok law MisfitConstantsOfAnotherKindAreDiagnosed (100 cases)
+ok law AssignableNonBasicContextsAreNotJudged (100 cases)
+ok law TyperMisfitsCarryTheirMessage (100 cases)
+ok law DefaultsThatDifferNeverFold (100 cases)
+ok law BorrowsOfValuesArePointers (100 cases, 1 extra case(s): digest changed)
+ok law TupleExpressionsTakeTheirFixedTuple (100 cases)
+ok law ValueCatchesHaveTheirCallsType (100 cases)
+ok law TypeArgumentIndexesAreNotTyped (100 cases)
+ok law ContextLiteralsStandOnlyInTheirPlaces (100 cases)
+ok law ATryIsCheckedOnceAtTheTry (100 cases)
+ok law AMapReadIsRefused (100 cases)
+ok law SlicesAreTyped (100 cases)
+ok law BorrowsReadTheirValue (100 cases)
+ok law FuncSlicesAreTyped (100 cases)
+ok law IndexesAreIntegers (100 cases)
+ok law BitwiseBinaryPreservesIntegerType (100 cases)
+ok law TypedLetsAreTheirWrittenType (100 cases)
+ok law StringIndexIsAByte (100 cases)
+ok law TuplePatternsInFieldsAreTyped (100 cases)
+ok law BuiltinDecodeCallIsTyped (100 cases)
+ok law ImportedBareGenericUnitVariantArgumentIsTyped (100 cases)
+ok law BareGenericUnitVariantArgumentIsTyped (100 cases)
+ok law GenericCallOnAHandleResultFieldHasAnInstance (100 cases)
+ok law TrailingBlockOfNoValueBindsUnit (100 cases, 1 extra case(s): digest changed)
+ok law PositionalRecordPatternsAreTyped (100 cases)
+ok law TupleSubjectCasesBindTyped (100 cases)
+ok law TupleLiteralsAreTyped (100 cases)
+ok law IndexAssignValueTakesTheElementType (100 cases)
+ok law TupleIfBranchesBindTyped (100 cases)
+ok law MultiLetNamesTakeTheirTupleParts (100 cases)
+ok law BuiltinWrapperCallsAreRecorded (100 cases)
+ok law DerivedProviderWrapsAreTyped (100 cases)
+ok law DerivedProviderOperationFieldCallIsTyped (100 cases)
+ok law DerivedProviderFieldValueInGenericCallIsTyped (100 cases)
+ok law RangeUpperBoundMisfitCarriesItsDiagnostic (100 cases)
+ok law AssertRequiresBoolAndLawsRejectErrorReturn (100 cases)
+ok law ProviderMapStoreIndexHasNoType (100 cases)
+ok law UnimportedPatternQualifierIsRefused (100 cases, 1 extra case(s): digest changed)
+ok law LeavingBranchesYieldAnyType (100 cases)
+ok law UnionBranchesJoinToTheUnion (100 cases)
+ok law ImportedGenericUnionBranchesJoinWithUnionAndThreeArms (100 cases)
+ok law OptionBranchesJoinToTheOption (100 cases)
+ok law ImportedUnionBranchesJoinToTheUnion (100 cases)
+ok law WiredNeedsAreTheirArgumentsCapabilities (100 cases)
+ok law DecodeRowsAreTheirWireForms (100 cases)
+ok law WiredParameterDecodesAsWired (100 cases)
+ok law WiredCallTakesItsArgumentsRow (100 cases)
+ok law WiredNameCalledIsNotAFunction (100 cases)
+ok law OptionDecodesAsAUnion (100 cases)
+ok law OnlyBasicsHaveBasicOrdinals (100 cases)
+ok law SubstSplicesBoundRows (100 cases)
+ok law PortKeepsFailsAndNeedsApart (100 cases)
+ok law WiredCallRecordsItsDecodeRow (100 cases, 4 extra case(s): digest changed)
+ok law WiredCallRecordsAppendFormPairRow (100 cases, 2 extra case(s): digest changed)
+ok law WireReasonNamesTheFault (100 cases)
+ok law RowParametersInTypePositionsStayUninferred (100 cases)
+PASS (240 tests)
+ergo test: compiler/check/expr: 0 of 240 obligations proved and skipped, 240 run
+ergo test: compiler/check/expr: test DepRolesComeFromDeps: runs: --fresh
+ergo test: compiler/check/expr: test AliasesHaveTheirUnderlyings: runs: --fresh
+ergo test: compiler/check/expr: test DecisionVariantsComeFromTheForeignTable: runs: --fresh
+ergo test: compiler/check/expr: test NestedUnionsExpandTransitively: runs: --fresh
+ergo test: compiler/check/expr: test DerivedImportCallsAreNoConversions: runs: --fresh
+ergo test: compiler/check/expr: test BadConversionsAreRefused: runs: --fresh
+ergo test: compiler/check/expr: test OperationConversionsAreRecorded: runs: --fresh
+ergo test: compiler/check/expr: test ShiftAndCompareMisusesAreRefused: runs: --fresh
+ergo test: compiler/check/expr: test CallConstraintRefusalsAreAtTheCallee: runs: --fresh
+ergo test: compiler/check/expr: test IterableBindingsAreKeyAndElement: runs: --fresh
+ergo test: compiler/check/expr: test MultiLetArityMismatchIsRefused: runs: --fresh
+ergo test: compiler/check/expr: test BareGenericsAreRefusedButBareLiteralsAreNot: runs: --fresh
+ergo test: compiler/check/expr: test TypeAstRefusalsAreDiagnosed: runs: --fresh
+ergo test: compiler/check/expr: test ImportAliasDeclIdentityIsItsTarget: runs: --fresh
+ergo test: compiler/check/expr: test LetInterfaceTakesAddressOfImplementor: runs: --fresh
+ergo test: compiler/check/expr: test SitelessSignatureDropsItsSite: runs: --fresh
+ergo test: compiler/check/expr: test MemberLawBareOperations: runs: --fresh
+ergo test: compiler/check/expr: test MemberLawSeesAnImportedEmbeddedOperation: runs: --fresh
+ergo test: compiler/check/expr: test ArgumentMismatchAfterBindingIsS108: runs: --fresh
+ergo test: compiler/check/expr: test SelectorTypeDropsTheReceiver: runs: --fresh
+ergo test: compiler/check/expr: test GenericMethodInfersFromReceiver: runs: --fresh
+ergo test: compiler/check/expr: test ArrayReceiverCoercesToSliceElement: runs: --fresh
+ergo test: compiler/check/expr: test FuncTypedArgumentKeepsItsMark: runs: --fresh
+ergo test: compiler/check/expr: test UnindexedBuiltinRecordsNoCallee: runs: --fresh
+ergo test: compiler/check/expr: test BuiltinWrapperArityIsItsOwn: runs: --fresh
+ergo test: compiler/check/expr: test BuiltinArgsAreNotTheSignatures: runs: --fresh
+ergo test: compiler/check/expr: test ExplicitRowArgumentResolvesAsRow: runs: --fresh
+ergo test: compiler/check/expr: test TypedLiteralWidensEarlierBinding: runs: --fresh
+ergo test: compiler/check/expr: test MachineValueIsAdmittedByInference: runs: --fresh
+ergo test: compiler/check/expr: test ImportedGenericCallNamedBySelector: runs: --fresh
+ergo test: compiler/check/expr: test GenericHintInfersRecordLiteralAndConstraintLawRefusesBareCall: runs: --fresh
+ergo test: compiler/check/expr: test GenericAndPointerFieldTypesAndPositionalElementsType: runs: --fresh
+ergo test: compiler/check/expr: test ElidedOptionVariantsAndOutsideRecordFieldsRecordTypes: runs: --fresh
+ergo test: compiler/check/expr: test RecordLiteralsEnforceAuthorityBareEmptyAndPositionalArity: runs: --fresh
+ergo test: compiler/check/expr: test RecordLiteralsAndSelectorsRequireDeclaredFields: runs: --fresh
+ergo test: compiler/check/expr: test ImportedAndHiddenRecordLiteralsEnforceVisibility: runs: --fresh
+ergo test: compiler/check/expr: test BareGenericLiteralUnderAnUnreadContextStaysUntyped: runs: --fresh
+ergo test: compiler/check/expr: test ClaimLookupIgnoresSiblingImports: runs: --fresh
+ergo test: compiler/check/expr: test ClaimLookupAmbiguousIsDiagnosed: runs: --fresh
+ergo test: compiler/check/expr: test ErrorReturnIsNoConversion: runs: --fresh
+ergo test: compiler/check/expr: test MutReceiverProviderMovesIntoCell: runs: --fresh
+ergo test: compiler/check/expr: test ImportedPortsTypeArguments: runs: --fresh
+ergo test: compiler/check/expr: test ImportedFieldSubstitutesArgs: runs: --fresh
+ergo test: compiler/check/expr: test DieCheckerRulesS108: runs: --fresh
+ergo test: compiler/check/expr: test GenericFieldFuncTypeKeepsItsOwnParameter: runs: --fresh
+ergo test: compiler/check/expr: test IntegerLiteralInDurationContext: runs: --fresh
+ergo test: compiler/check/expr: test FloatLiteralTakesOnlyAFloatType: runs: --fresh
+ergo test: compiler/check/expr: test StringLiteralTakesOnlyAStringType: runs: --fresh
+ergo test: compiler/check/expr: test LiteralOperandTakesTheOtherOperandsType: runs: --fresh
+ergo test: compiler/check/expr: test TwoLiteralsNameTheFloatForm: runs: --fresh
+ergo test: compiler/check/expr: test NamedOperandMismatchNamesTheConversion: runs: --fresh
+ergo test: compiler/check/expr: test CatchOverWithChecksItsTailRow: runs: --fresh
+ergo test: compiler/check/expr: test FailedOfAnErrorAliasIsAVariant: runs: --fresh
+ergo test: compiler/check/expr: test SliceAndMapReceiversReachPreludeOperations: runs: --fresh
+ergo test: compiler/check/expr: test StringReceiversReachStringOperations: runs: --fresh
+ergo test: compiler/check/expr: test RuneReceiversReachRuneOperations: runs: --fresh
+ergo test: compiler/check/expr: test MethodCallResolvesToTheReceiversFunction: runs: --fresh
+ergo test: compiler/check/expr: test MethodsOnAValuesTypeAreTyped: runs: --fresh
+ergo test: compiler/check/expr: test CoreClaimSeesOnlyTheFilesImports: runs: --fresh
+ergo test: compiler/check/expr: test OperationTypeNamedAsReceiverIsTyped: runs: --fresh
+ergo test: compiler/check/expr: test PreludeCapabilityNamedAsReceiverIsTyped: runs: --fresh
+ergo test: compiler/check/expr: test FieldlessRecordIndexIsNotTyped: runs: --fresh
+ergo test: compiler/check/expr: test PreludeUnionNameIsNoValue: runs: --fresh
+ergo test: compiler/check/expr: test OwnParameterShowsAsOwnAtTheCall: runs: --fresh
+ergo test: compiler/check/expr: test BracketOwnMarksWholeField: runs: --fresh
+ergo test: compiler/check/expr: test CloseTakesItsReceiverNotWrittenOwn: runs: --fresh
+ergo test: compiler/check/expr: test TakenSignatureKeepsDefects: runs: --fresh
+ergo test: compiler/check/expr: test FunctionTypeWritesWired: runs: --fresh
+ergo test: compiler/check/expr: test WiredTokenFitsFiveBytes: runs: --fresh
+ergo test: compiler/check/expr: test WiredFuncOfNoBracketParamIsLeftOut: runs: --fresh
+ergo test: compiler/check/expr: test SlotOfANonFunctionNodeIsMinusOne: runs: --fresh
+ergo test: compiler/check/expr: test PackageUnionsReachInference: runs: --fresh
+ergo test: compiler/check/expr: test EquationLawResultIsNoBool: runs: --fresh
+ergo test: compiler/check/expr: test LawTypeParamsNameTheirParams: runs: --fresh
+ergo test: compiler/check/expr: test LawParamsPrintByName: runs: --fresh
+ergo test: compiler/check/expr: test MemberLawOfEmbeddingTypeIsKept: runs: --fresh
+ergo test: compiler/check/expr: test UniverseNamesAreDeclared: runs: --fresh
+ergo test: compiler/check/expr: test ImportNamesAreDeclared: runs: --fresh
+ergo test: compiler/check/expr: test ReceiverOperationIsNoNameInScope: runs: --fresh
+ergo test: compiler/check/expr: test AssignmentToImmutableLetIsRefused: runs: --fresh
+ergo test: compiler/check/expr: test LetMutLocalMayBeAssigned: runs: --fresh
+ergo test: compiler/check/expr: test WriteThroughPointerIsAllowed: runs: --fresh
+ergo test: compiler/check/expr: test DeepTargetIsRootedAtItsLet: runs: --fresh
+ergo test: compiler/check/expr: test WholeReassignmentIsNotAFieldWrite: runs: --fresh
+ergo test: compiler/check/expr: test LetWithoutMutIsImmutable: runs: --fresh
+ergo test: compiler/check/expr: test TooManyArgumentsAreRefused: runs: --fresh
+ergo test: compiler/check/expr: test TooFewArgumentsAreRefused: runs: --fresh
+ergo test: compiler/check/expr: test SliceHasNoTextForm: runs: --fresh
+ergo test: compiler/check/expr: test RecordHasNoTextForm: runs: --fresh
+ergo test: compiler/check/expr: test BorrowsOfBorrowsKeepTheBorrow: runs: --fresh
+ergo test: compiler/check/expr: test TwoLiteralOperandsTakeTheirDefaults: runs: --fresh
+ergo test: compiler/check/expr: test ArithmeticMismatchDoesNotCascade: runs: --fresh
+ergo test: compiler/check/expr: test ComparedBareGenericTakesItsFieldValues: runs: --fresh
+ergo test: compiler/check/expr: test BareRecordsAreTheirValues: runs: --fresh
+ergo test: compiler/check/expr: test CapabilitiesAndRecordsAreNotBareValues: runs: --fresh
+ergo test: compiler/check/expr: test BuiltinDirectiveOutsideTheListIsADiagnostic: runs: --fresh
+ergo test: compiler/check/expr: test DerivedProviderLiteralFieldsAreUntyped: runs: --fresh
+ergo test: compiler/check/expr: test BlockRowsAreRecorded: runs: --fresh
+ergo test: compiler/check/expr: test AssignmentTargetsEnforceAddressabilityAndMapWrites: runs: --fresh
+ergo test: compiler/check/expr: test UninitializedLetEnforcesZeroValueAndAuthority: runs: --fresh
+ergo test: compiler/check/expr: test ForRangeLiteralBoundsTypeCheck: runs: --fresh
+ergo test: compiler/check/expr: test ImmutableLocalAndPackageLetRejectAssignment: runs: --fresh
+ergo test: compiler/check/expr: test ValueBranchesYieldEveryPath: runs: --fresh
+ergo test: compiler/check/expr: test ConstantIndexesStayInBounds: runs: --fresh
+ergo test: compiler/check/expr: test ConvertedLiteralsFitInt: runs: --fresh
+ergo test: compiler/check/expr: test MapLiteralKeysAreDistinct: runs: --fresh
+ergo test: compiler/check/expr: test GrowingInstantiationsAndAliasLoopsAreRefused: runs: --fresh
+ergo test: compiler/check/expr: test MainIsNoValue: runs: --fresh
+ergo test: compiler/check/expr: test DefinedTypesAreDistinctInAssignment: runs: --fresh
+ergo test: compiler/check/expr: test BranchJoinOfAVariantAndASameUnionsLiteral: runs: --fresh
+ergo test: compiler/check/expr: test BarePreludeRecordsAreTheirValues: runs: --fresh
+ergo test: compiler/check/expr: law LawResultsAreBool: runs: --fresh
+ergo test: compiler/check/expr: law NewtypesHaveTheirUnderlyingType: runs: --fresh
+ergo test: compiler/check/expr: law IdenticalTypeIsAnEquivalence: runs: --fresh
+ergo test: compiler/check/expr: law RowSubsetAgreesWithMembership: runs: --fresh
+ergo test: compiler/check/expr: law DerivedLocalCallsAreNoConversions: runs: --fresh
+ergo test: compiler/check/expr: law MultiArgGenericAndPreludeTypeConversionsAreTyped: runs: --fresh
+ergo test: compiler/check/expr: law ConversionsAreTyped: runs: --fresh
+ergo test: compiler/check/expr: law ConstantAgainstNonBasicTargetIsRefused: runs: --fresh
+ergo test: compiler/check/expr: law SelfInAMemberLawSatisfiesItsInterface: runs: --fresh
+ergo test: compiler/check/expr: law VoidCallCatchIsTyped: runs: --fresh
+ergo test: compiler/check/expr: law DerivedParseCallsAreTyped: runs: --fresh
+ergo test: compiler/check/expr: law NonGenericCallRecordsOwn: runs: --fresh
+ergo test: compiler/check/expr: law WiredGenericCalleeNotRecorded: runs: --fresh
+ergo test: compiler/check/expr: law PlainCallNamesThePlainFunction: runs: --fresh
+ergo test: compiler/check/expr: law NamedCallsRecordNoReceiver: runs: --fresh
+ergo test: compiler/check/expr: law CodecCallRefusals: runs: --fresh
+ergo test: compiler/check/expr: law WithOperandRefusals: runs: --fresh
+ergo test: compiler/check/expr: law TrailingBlockCallsAreTyped: runs: --fresh
+ergo test: compiler/check/expr: law GenericBlockBindsItsFailsRow: runs: --fresh
+ergo test: compiler/check/expr: law GenericAndIndexedTrailingBlockCallsAreTyped: runs: --fresh
+ergo test: compiler/check/expr: law MethodCallTakesWrittenTypeArguments: runs: --fresh
+ergo test: compiler/check/expr: law UntypedClosuresInferAsWritten: runs: --fresh
+ergo test: compiler/check/expr: law LenOfContainersIsInt: runs: --fresh
+ergo test: compiler/check/expr: law AnAliasedDecisionLiteralNamesOnlyItsFields: runs: --fresh
+ergo test: compiler/check/expr: law WithBodiesHaveTheirValue: runs: --fresh
+ergo test: compiler/check/expr: law WithBodyTailTakesItsExpectedType: runs: --fresh
+ergo test: compiler/check/expr: law MakeSliceIsItsSlice: runs: --fresh
+ergo test: compiler/check/expr: law ConstraintMembersAreTyped: runs: --fresh
+ergo test: compiler/check/expr: law PositionalRecordValuesTakeFieldTypes: runs: --fresh
+ergo test: compiler/check/expr: law DerivedProviderOperationFieldOwnFuncArg: runs: --fresh
+ergo test: compiler/check/expr: law CallDeriveAppliesEachOperation: runs: --fresh
+ergo test: compiler/check/expr: law ExactFloatConstantTruncationRefused: runs: --fresh
+ergo test: compiler/check/expr: law GenericForeignRoleConversionIsRecorded: runs: --fresh
+ergo test: compiler/check/expr: law QualifiedCallPicksThePlainFunctionOfAGroup: runs: --fresh
+ergo test: compiler/check/expr: law AliasTargetResolvesDirectiveNameAndSkipsPreludeOps: runs: --fresh
+ergo test: compiler/check/expr: law EmbedMisuseIsDiagnosed: runs: --fresh
+ergo test: compiler/check/expr: law RefutableLetPatternIsRefused: runs: --fresh
+ergo test: compiler/check/expr: law BranchAndRangeRefusalsAreDiagnosed: runs: --fresh
+ergo test: compiler/check/expr: law MatchProofBudgetIsTheFloor: runs: --fresh
+ergo test: compiler/check/expr: law InPlaceUnionVariantsCoverAMatch: runs: --fresh
+ergo test: compiler/check/expr: law ForeignPatternTypesAreRefused: runs: --fresh
+ergo test: compiler/check/expr: law NonTotalAndUnreachableMatchesAreDiagnosed: runs: --fresh
+ergo test: compiler/check/expr: law CatchRowRefusalsAreDiagnosed: runs: --fresh
+ergo test: compiler/check/expr: law ReturnBarriersAreRespected: runs: --fresh
+ergo test: compiler/check/expr: law ClaimMethodsOnUnnamedSliceAndMapAreTyped: runs: --fresh
+ergo test: compiler/check/expr: law ClaimMethodOnUnnamedReceiverReadsItsImport: runs: --fresh
+ergo test: compiler/check/expr: law NonnegHiHoldsEveryValue: runs: --fresh
+ergo test: compiler/check/expr: law ExpressionProofNeverLies: runs: --fresh
+ergo test: compiler/check/expr: law NonnegHiRemainderBoundIsReached: runs: --fresh
+ergo test: compiler/check/expr: law NonnegHiProvesBitClearAndNonWrappingLeftShift: runs: --fresh
+ergo test: compiler/check/expr: law HoldsAllLaw: runs: --fresh
+ergo test: compiler/check/expr: law BuiltinsReadAlikeInBothForms: runs: --fresh
+ergo test: compiler/check/expr: law LawFunctionParametersBindAndInferFusionCalls: runs: --fresh
+ergo test: compiler/check/expr: law TyperWorkPerFunctionIsConstant: runs: --fresh
+ergo test: compiler/check/expr: law ReachedForeignTypeImplementsItsPackageRole: runs: --fresh
+ergo test: compiler/check/expr: law AliasedOperationReceiverResolvesAndChargesCapability: runs: --fresh
+ergo test: compiler/check/expr: law FusedWalkTypesAsCheck: runs: --fresh
+ergo test: compiler/check/expr: law ComparisonsAndLogicalsAreBool: runs: --fresh
+ergo test: compiler/check/expr: law PackageLetsAreTypedWhenUnused: runs: --fresh
+ergo test: compiler/check/expr: law PackageContextsAreTyped: runs: --fresh
+ergo test: compiler/check/expr: law AliasFunctionBodiesAreNotRecorded: runs: --fresh
+ergo test: compiler/check/expr: law CapRowLocalShadowIsRefused: runs: --fresh
+ergo test: compiler/check/expr: law TupleResultTypesItsBody: runs: --fresh
+ergo test: compiler/check/expr: law ValidAcceptsAnElidedEmptyRow: runs: --fresh
+ergo test: compiler/check/expr: law NestedRecordPatternsBindTyped: runs: --fresh
+ergo test: compiler/check/expr: law LiteralFailsRowIsNotAssumed: runs: --fresh
+ergo test: compiler/check/expr: law LiteralFailsRowBindsTheCall: runs: --fresh
+ergo test: compiler/check/expr: law LiteralNeedsRowBindsTheCall: runs: --fresh
+ergo test: compiler/check/expr: law LiteralPreservesItsDefectsMark: runs: --fresh
+ergo test: compiler/check/expr: law ContextProviderConvertsToItsCapability: runs: --fresh
+ergo test: compiler/check/expr: law ConstInContextTakesItsType: runs: --fresh
+ergo test: compiler/check/expr: law SignedLiteralsAreOneConstant: runs: --fresh
+ergo test: compiler/check/expr: law MisfitOperandsOfAnotherBasicTypeAreDiagnosed: runs: --fresh
+ergo test: compiler/check/expr: law MisfitConstantsOfAnotherKindAreDiagnosed: runs: --fresh
+ergo test: compiler/check/expr: law AssignableNonBasicContextsAreNotJudged: runs: --fresh
+ergo test: compiler/check/expr: law TyperMisfitsCarryTheirMessage: runs: --fresh
+ergo test: compiler/check/expr: law DefaultsThatDifferNeverFold: runs: --fresh
+ergo test: compiler/check/expr: law BorrowsOfValuesArePointers: runs: --fresh
+ergo test: compiler/check/expr: law TupleExpressionsTakeTheirFixedTuple: runs: --fresh
+ergo test: compiler/check/expr: law ValueCatchesHaveTheirCallsType: runs: --fresh
+ergo test: compiler/check/expr: law TypeArgumentIndexesAreNotTyped: runs: --fresh
+ergo test: compiler/check/expr: law ContextLiteralsStandOnlyInTheirPlaces: runs: --fresh
+ergo test: compiler/check/expr: law ATryIsCheckedOnceAtTheTry: runs: --fresh
+ergo test: compiler/check/expr: law AMapReadIsRefused: runs: --fresh
+ergo test: compiler/check/expr: law SlicesAreTyped: runs: --fresh
+ergo test: compiler/check/expr: law BorrowsReadTheirValue: runs: --fresh
+ergo test: compiler/check/expr: law FuncSlicesAreTyped: runs: --fresh
+ergo test: compiler/check/expr: law IndexesAreIntegers: runs: --fresh
+ergo test: compiler/check/expr: law BitwiseBinaryPreservesIntegerType: runs: --fresh
+ergo test: compiler/check/expr: law TypedLetsAreTheirWrittenType: runs: --fresh
+ergo test: compiler/check/expr: law StringIndexIsAByte: runs: --fresh
+ergo test: compiler/check/expr: law TuplePatternsInFieldsAreTyped: runs: --fresh
+ergo test: compiler/check/expr: law BuiltinDecodeCallIsTyped: runs: --fresh
+ergo test: compiler/check/expr: law ImportedBareGenericUnitVariantArgumentIsTyped: runs: --fresh
+ergo test: compiler/check/expr: law BareGenericUnitVariantArgumentIsTyped: runs: --fresh
+ergo test: compiler/check/expr: law GenericCallOnAHandleResultFieldHasAnInstance: runs: --fresh
+ergo test: compiler/check/expr: law TrailingBlockOfNoValueBindsUnit: runs: --fresh
+ergo test: compiler/check/expr: law PositionalRecordPatternsAreTyped: runs: --fresh
+ergo test: compiler/check/expr: law TupleSubjectCasesBindTyped: runs: --fresh
+ergo test: compiler/check/expr: law TupleLiteralsAreTyped: runs: --fresh
+ergo test: compiler/check/expr: law IndexAssignValueTakesTheElementType: runs: --fresh
+ergo test: compiler/check/expr: law TupleIfBranchesBindTyped: runs: --fresh
+ergo test: compiler/check/expr: law MultiLetNamesTakeTheirTupleParts: runs: --fresh
+ergo test: compiler/check/expr: law BuiltinWrapperCallsAreRecorded: runs: --fresh
+ergo test: compiler/check/expr: law DerivedProviderWrapsAreTyped: runs: --fresh
+ergo test: compiler/check/expr: law DerivedProviderOperationFieldCallIsTyped: runs: --fresh
+ergo test: compiler/check/expr: law DerivedProviderFieldValueInGenericCallIsTyped: runs: --fresh
+ergo test: compiler/check/expr: law RangeUpperBoundMisfitCarriesItsDiagnostic: runs: --fresh
+ergo test: compiler/check/expr: law AssertRequiresBoolAndLawsRejectErrorReturn: runs: --fresh
+ergo test: compiler/check/expr: law ProviderMapStoreIndexHasNoType: runs: --fresh
+ergo test: compiler/check/expr: law UnimportedPatternQualifierIsRefused: runs: --fresh
+ergo test: compiler/check/expr: law LeavingBranchesYieldAnyType: runs: --fresh
+ergo test: compiler/check/expr: law UnionBranchesJoinToTheUnion: runs: --fresh
+ergo test: compiler/check/expr: law ImportedGenericUnionBranchesJoinWithUnionAndThreeArms: runs: --fresh
+ergo test: compiler/check/expr: law OptionBranchesJoinToTheOption: runs: --fresh
+ergo test: compiler/check/expr: law ImportedUnionBranchesJoinToTheUnion: runs: --fresh
+ergo test: compiler/check/expr: law WiredNeedsAreTheirArgumentsCapabilities: runs: --fresh
+ergo test: compiler/check/expr: law DecodeRowsAreTheirWireForms: runs: --fresh
+ergo test: compiler/check/expr: law WiredParameterDecodesAsWired: runs: --fresh
+ergo test: compiler/check/expr: law WiredCallTakesItsArgumentsRow: runs: --fresh
+ergo test: compiler/check/expr: law WiredNameCalledIsNotAFunction: runs: --fresh
+ergo test: compiler/check/expr: law OptionDecodesAsAUnion: runs: --fresh
+ergo test: compiler/check/expr: law OnlyBasicsHaveBasicOrdinals: runs: --fresh
+ergo test: compiler/check/expr: law SubstSplicesBoundRows: runs: --fresh
+ergo test: compiler/check/expr: law PortKeepsFailsAndNeedsApart: runs: --fresh
+ergo test: compiler/check/expr: law WiredCallRecordsItsDecodeRow: runs: --fresh
+ergo test: compiler/check/expr: law WiredCallRecordsAppendFormPairRow: runs: --fresh
+ergo test: compiler/check/expr: law WireReasonNamesTheFault: runs: --fresh
+ergo test: compiler/check/expr: law RowParametersInTypePositionsStayUninferred: runs: --fresh

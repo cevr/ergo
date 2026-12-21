@@ -1,0 +1,57 @@
+fkg1-actor-fires-plain: isolated: its test std/actor:law:EveryFiresWithTheReading is no Go test
+mq-tell-not-a-sink: isolated: its test std/actor:law:SinkGetsEachOutput is no Go test
+runner-needs-work-row: isolated: its test command:check-want-fold-row is no Go test
+sc2-advance-twice: isolated: its test std/actor:law:ActorStageAgreesWithFold is no Go test
+sc2-settle-early: isolated: its test std/actor:law:ActorStageAgreesWithFold is no Go test
+g1-durable-drops-exit: isolated: its test std/actor:law:ExitRunsOncePerEntry is no Go test
+baseline: build tool ergo (deadline 1h0m0s)
+baseline: built tool ergo in 48s
+baseline: 5 named tests to run on the unmutated tree
+baseline: 1/5 command:check-want-fold-row 0.3s
+baseline: 2/5 std/actor:law:SinkGetsEachOutput 11.0s
+baseline: 3/5 std/actor:law:ActorStageAgreesWithFold 10.7s
+baseline: 4/5 std/actor:law:EveryFiresWithTheReading 11.1s
+baseline: 5/5 std/actor:law:ExitRunsOncePerEntry 11.1s
+baseline receipt: 5 named tests run on the unmutated tree
+g1-durable-drops-exit: build tool ergo (deadline 10m0s)
+fkg1-actor-fires-plain: build tool ergo (deadline 10m0s)
+g1-durable-drops-exit: built tool ergo in 2s
+g1-durable-drops-exit: run std/actor:law:ExitRunsOncePerEntry (deadline 2m0s)
+fkg1-actor-fires-plain: built tool ergo in 2s
+fkg1-actor-fires-plain: run std/actor:law:EveryFiresWithTheReading (deadline 2m0s)
+fkg1-actor-fires-plain: killed std/actor:law:EveryFiresWithTheReading fail (32 s, 1 run, 0 stopped, 1 covering)
+mq-tell-not-a-sink: build tool ergo (deadline 10m0s)
+mq-tell-not-a-sink: built tool ergo in 2s
+mq-tell-not-a-sink: run std/actor:law:SinkGetsEachOutput (deadline 2m0s)
+g1-durable-drops-exit: killed std/actor:law:ExitRunsOncePerEntry fail (46 s, 1 run, 0 stopped, 1 covering)
+runner-needs-work-row: build tool ergo (deadline 10m0s)
+runner-needs-work-row: built tool ergo in 2s
+runner-needs-work-row: run command:check-want-fold-row (deadline 2m0s)
+runner-needs-work-row: killed command:check-want-fold-row fail (3 s, 1 run, 0 stopped, 1 covering)
+sc2-advance-twice: build tool ergo (deadline 10m0s)
+sc2-advance-twice: built tool ergo in 1s
+sc2-advance-twice: run std/actor:law:ActorStageAgreesWithFold (deadline 2m0s)
+mq-tell-not-a-sink: killed std/actor:law:SinkGetsEachOutput fail (42 s, 1 run, 0 stopped, 1 covering)
+sc2-settle-early: build tool ergo (deadline 10m0s)
+sc2-settle-early: built tool ergo in 1s
+sc2-settle-early: run std/actor:law:ActorStageAgreesWithFold (deadline 2m0s)
+sc2-advance-twice: killed std/actor:law:ActorStageAgreesWithFold fail (32 s, 1 run, 0 stopped, 1 covering)
+sc2-settle-early: killed std/actor:law:ActorStageAgreesWithFold fail (41 s, 1 run, 0 stopped, 1 covering)
+coverage: not measured: the named tests judged every row (6)
+builds: 0 of mutated copies, 0 of the schemata tree
+killed    fkg1-actor-fires-plain  std/actor/actor.ergo:285  by std/actor:law:EveryFiresWithTheReading (fail)  [1 run, 0 stopped, 1 covering, 32 s]
+killed    g1-durable-drops-exit  std/actor/actor.ergo:1187  by std/actor:law:ExitRunsOncePerEntry (fail)  [1 run, 0 stopped, 1 covering, 46 s]
+killed    mq-tell-not-a-sink  std/actor/actor.ergo:783  by std/actor:law:SinkGetsEachOutput (fail)  [1 run, 0 stopped, 1 covering, 42 s]
+killed    runner-needs-work-row  std/actor/actor.ergo:339  by command:check-want-fold-row (fail)  [1 run, 0 stopped, 1 covering, 3 s]
+killed    sc2-advance-twice  std/actor/stage.ergo:33  by std/actor:law:ActorStageAgreesWithFold (fail)  [1 run, 0 stopped, 1 covering, 32 s]
+killed    sc2-settle-early  std/actor/stage.ergo:38  by std/actor:law:ActorStageAgreesWithFold (fail)  [1 run, 0 stopped, 1 covering, 41 s]
+mutants: 6 judged: 6 killed
+receipt: 6 tests run on mutants (at most 1 on one), 0 stopped by a first kill
+killed only by:
+  fkg1-actor-fires-plain: killed only by std/actor:law:EveryFiresWithTheReading
+  g1-durable-drops-exit: killed only by std/actor:law:ExitRunsOncePerEntry
+  mq-tell-not-a-sink: killed only by std/actor:law:SinkGetsEachOutput
+  runner-needs-work-row: killed only by command:check-want-fold-row
+  sc2-advance-twice: killed only by std/actor:law:ActorStageAgreesWithFold
+  sc2-settle-early: killed only by std/actor:law:ActorStageAgreesWithFold
+time: 3m11s

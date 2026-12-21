@@ -1,0 +1,2 @@
+std/codec/codec.ergo:115:6: S108: ergo:builtin encode on github.com/cevr/ergo/std/codec.Encode: a builtin directive stands only on the declarations it lists (embed.File embedded, codec.Encode encode, codec.Decode decode, maps.Hash hash)
+std/codec/codec.ergo:120:6: S108: ergo:builtin decode on github.com/cevr/ergo/std/codec.Decode: a builtin directive stands only on the declarations it lists (embed.File embedded, codec.Encode encode, codec.Decode decode, maps.Hash hash)

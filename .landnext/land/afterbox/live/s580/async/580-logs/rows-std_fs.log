@@ -1,0 +1,92 @@
+fs-entry-drops-atlast: isolated: its test std/fs:law:Entries.EntryAgreesWithLstat is no Go test
+fs-scan-host-drops-at: isolated: its test std/fs:law:Scans.ScanAgreesWithReadDir is no Go test
+fs-scan-denied-dropped: isolated: its test std/fs:law:ScanRespectsOptionsHardlinksFiltersAndErrors is no Go test
+fs-scan-hardlink-double-counted: isolated: its test std/fs:law:ScanRespectsOptionsHardlinksFiltersAndErrors is no Go test
+fs-scan-maxdepth-ignored: isolated: its test std/fs:law:ScanRespectsOptionsHardlinksFiltersAndErrors is no Go test
+fs-scan-maxdepth-zero-descends: isolated: its test std/fs:law:ScanRespectsOptionsHardlinksFiltersAndErrors is no Go test
+fs-scan-onefilesystem-crossed: isolated: its test std/fs:law:ScanRespectsOptionsHardlinksFiltersAndErrors is no Go test
+fs-scan-prune-descends: isolated: its test std/fs:law:ScanRespectsOptionsHardlinksFiltersAndErrors is no Go test
+fs-scan-reset-keeps-seen: isolated: its test std/fs:law:ScanBufferResetClearsState is no Go test
+fs-entry-kind-symlink-as-file: isolated: its test std/fs:law:fsEntryKindCheck.ReadEntryDistinguishesSymlinkFromFile is no Go test
+fs-scan-reset-leaks-errors: isolated: its test std/fs:law:ScanBufferResetClearsState is no Go test
+baseline: build tool ergo (deadline 1h0m0s)
+baseline: built tool ergo in 46s
+baseline: 5 named tests to run on the unmutated tree
+baseline: 1/5 std/fs:law:ScanRespectsOptionsHardlinksFiltersAndErrors 0.5s
+baseline: 2/5 std/fs:law:ScanBufferResetClearsState 0.3s
+baseline: 3/5 std/fs:law:Scans.ScanAgreesWithReadDir 3.9s
+baseline: 4/5 std/fs:law:Entries.EntryAgreesWithLstat 3.9s
+baseline: 5/5 std/fs:law:fsEntryKindCheck.ReadEntryDistinguishesSymlinkFromFile 4.0s
+baseline receipt: 5 named tests run on the unmutated tree
+fs-entry-drops-atlast: build tool ergo (deadline 10m0s)
+fs-entry-kind-symlink-as-file: build tool ergo (deadline 10m0s)
+fs-entry-drops-atlast: built tool ergo in 2s
+fs-entry-drops-atlast: run std/fs:law:Entries.EntryAgreesWithLstat (deadline 2m0s)
+fs-entry-kind-symlink-as-file: built tool ergo in 2s
+fs-entry-kind-symlink-as-file: run std/fs:law:fsEntryKindCheck.ReadEntryDistinguishesSymlinkFromFile (deadline 2m0s)
+fs-entry-drops-atlast: killed std/fs:law:Entries.EntryAgreesWithLstat fail (23 s, 1 run, 0 stopped, 1 covering)
+fs-scan-host-drops-at: build tool ergo (deadline 10m0s)
+fs-entry-kind-symlink-as-file: killed std/fs:law:fsEntryKindCheck.ReadEntryDistinguishesSymlinkFromFile fail (24 s, 1 run, 0 stopped, 1 covering)
+fs-scan-denied-dropped: build tool ergo (deadline 10m0s)
+fs-scan-host-drops-at: built tool ergo in 2s
+fs-scan-host-drops-at: run std/fs:law:Scans.ScanAgreesWithReadDir (deadline 2m0s)
+fs-scan-denied-dropped: built tool ergo in 2s
+fs-scan-denied-dropped: run std/fs:law:ScanRespectsOptionsHardlinksFiltersAndErrors (deadline 2m0s)
+fs-scan-host-drops-at: killed std/fs:law:Scans.ScanAgreesWithReadDir fail (19 s, 1 run, 0 stopped, 1 covering)
+fs-scan-hardlink-double-counted: build tool ergo (deadline 10m0s)
+fs-scan-hardlink-double-counted: built tool ergo in 1s
+fs-scan-hardlink-double-counted: run std/fs:law:ScanRespectsOptionsHardlinksFiltersAndErrors (deadline 2m0s)
+fs-scan-denied-dropped: killed std/fs:law:ScanRespectsOptionsHardlinksFiltersAndErrors fail (20 s, 1 run, 0 stopped, 1 covering)
+fs-scan-maxdepth-ignored: build tool ergo (deadline 10m0s)
+fs-scan-maxdepth-ignored: built tool ergo in 2s
+fs-scan-maxdepth-ignored: run std/fs:law:ScanRespectsOptionsHardlinksFiltersAndErrors (deadline 2m0s)
+fs-scan-hardlink-double-counted: killed std/fs:law:ScanRespectsOptionsHardlinksFiltersAndErrors fail (20 s, 1 run, 0 stopped, 1 covering)
+fs-scan-maxdepth-zero-descends: build tool ergo (deadline 10m0s)
+fs-scan-maxdepth-zero-descends: built tool ergo in 1s
+fs-scan-maxdepth-zero-descends: run std/fs:law:ScanRespectsOptionsHardlinksFiltersAndErrors (deadline 2m0s)
+fs-scan-maxdepth-ignored: killed std/fs:law:ScanRespectsOptionsHardlinksFiltersAndErrors fail (20 s, 1 run, 0 stopped, 1 covering)
+fs-scan-onefilesystem-crossed: build tool ergo (deadline 10m0s)
+fs-scan-onefilesystem-crossed: built tool ergo in 2s
+fs-scan-onefilesystem-crossed: run std/fs:law:ScanRespectsOptionsHardlinksFiltersAndErrors (deadline 2m0s)
+fs-scan-maxdepth-zero-descends: killed std/fs:law:ScanRespectsOptionsHardlinksFiltersAndErrors fail (19 s, 1 run, 0 stopped, 1 covering)
+fs-scan-prune-descends: build tool ergo (deadline 10m0s)
+fs-scan-onefilesystem-crossed: killed std/fs:law:ScanRespectsOptionsHardlinksFiltersAndErrors fail (18 s, 1 run, 0 stopped, 1 covering)
+fs-scan-reset-keeps-seen: build tool ergo (deadline 10m0s)
+fs-scan-prune-descends: built tool ergo in 2s
+fs-scan-prune-descends: run std/fs:law:ScanRespectsOptionsHardlinksFiltersAndErrors (deadline 2m0s)
+fs-scan-reset-keeps-seen: built tool ergo in 1s
+fs-scan-reset-keeps-seen: run std/fs:law:ScanBufferResetClearsState (deadline 2m0s)
+fs-scan-prune-descends: killed std/fs:law:ScanRespectsOptionsHardlinksFiltersAndErrors fail (18 s, 1 run, 0 stopped, 1 covering)
+fs-scan-reset-leaks-errors: build tool ergo (deadline 10m0s)
+fs-scan-reset-keeps-seen: killed std/fs:law:ScanBufferResetClearsState fail (19 s, 1 run, 0 stopped, 1 covering)
+fs-scan-reset-leaks-errors: built tool ergo in 1s
+fs-scan-reset-leaks-errors: run std/fs:law:ScanBufferResetClearsState (deadline 2m0s)
+fs-scan-reset-leaks-errors: killed std/fs:law:ScanBufferResetClearsState fail (17 s, 1 run, 0 stopped, 1 covering)
+coverage: not measured: the named tests judged every row (11)
+builds: 0 of mutated copies, 0 of the schemata tree
+killed    fs-entry-drops-atlast  std/fs/fs.ergo:1153  by std/fs:law:Entries.EntryAgreesWithLstat (fail)  [1 run, 0 stopped, 1 covering, 23 s]
+killed    fs-entry-kind-symlink-as-file  std/fs/fs.ergo:1160  by std/fs:law:fsEntryKindCheck.ReadEntryDistinguishesSymlinkFromFile (fail)  [1 run, 0 stopped, 1 covering, 24 s]
+killed    fs-scan-host-drops-at  std/fs/fs.ergo:873  by std/fs:law:Scans.ScanAgreesWithReadDir (fail)  [1 run, 0 stopped, 1 covering, 19 s]
+killed    fs-scan-denied-dropped  std/fs/scan.ergo:297  by std/fs:law:ScanRespectsOptionsHardlinksFiltersAndErrors (fail)  [1 run, 0 stopped, 1 covering, 20 s]
+killed    fs-scan-hardlink-double-counted  std/fs/scan.ergo:268  by std/fs:law:ScanRespectsOptionsHardlinksFiltersAndErrors (fail)  [1 run, 0 stopped, 1 covering, 20 s]
+killed    fs-scan-maxdepth-ignored  std/fs/scan.ergo:382  by std/fs:law:ScanRespectsOptionsHardlinksFiltersAndErrors (fail)  [1 run, 0 stopped, 1 covering, 20 s]
+killed    fs-scan-maxdepth-zero-descends  std/fs/scan.ergo:351  by std/fs:law:ScanRespectsOptionsHardlinksFiltersAndErrors (fail)  [1 run, 0 stopped, 1 covering, 19 s]
+killed    fs-scan-onefilesystem-crossed  std/fs/scan.ergo:370  by std/fs:law:ScanRespectsOptionsHardlinksFiltersAndErrors (fail)  [1 run, 0 stopped, 1 covering, 18 s]
+killed    fs-scan-prune-descends  std/fs/scan.ergo:378  by std/fs:law:ScanRespectsOptionsHardlinksFiltersAndErrors (fail)  [1 run, 0 stopped, 1 covering, 18 s]
+killed    fs-scan-reset-keeps-seen  std/fs/scan.ergo:135  by std/fs:law:ScanBufferResetClearsState (fail)  [1 run, 0 stopped, 1 covering, 19 s]
+killed    fs-scan-reset-leaks-errors  std/fs/scan.ergo:123  by std/fs:law:ScanBufferResetClearsState (fail)  [1 run, 0 stopped, 1 covering, 17 s]
+mutants: 11 judged: 11 killed
+receipt: 11 tests run on mutants (at most 1 on one), 0 stopped by a first kill
+killed only by:
+  fs-entry-drops-atlast: killed only by std/fs:law:Entries.EntryAgreesWithLstat
+  fs-entry-kind-symlink-as-file: killed only by std/fs:law:fsEntryKindCheck.ReadEntryDistinguishesSymlinkFromFile
+  fs-scan-host-drops-at: killed only by std/fs:law:Scans.ScanAgreesWithReadDir
+  fs-scan-denied-dropped: killed only by std/fs:law:ScanRespectsOptionsHardlinksFiltersAndErrors
+  fs-scan-hardlink-double-counted: killed only by std/fs:law:ScanRespectsOptionsHardlinksFiltersAndErrors
+  fs-scan-maxdepth-ignored: killed only by std/fs:law:ScanRespectsOptionsHardlinksFiltersAndErrors
+  fs-scan-maxdepth-zero-descends: killed only by std/fs:law:ScanRespectsOptionsHardlinksFiltersAndErrors
+  fs-scan-onefilesystem-crossed: killed only by std/fs:law:ScanRespectsOptionsHardlinksFiltersAndErrors
+  fs-scan-prune-descends: killed only by std/fs:law:ScanRespectsOptionsHardlinksFiltersAndErrors
+  fs-scan-reset-keeps-seen: killed only by std/fs:law:ScanBufferResetClearsState
+  fs-scan-reset-leaks-errors: killed only by std/fs:law:ScanBufferResetClearsState
+time: 3m3s

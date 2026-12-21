@@ -1,0 +1,80 @@
+ok ExecDetachedRunFreestandingHandoffLeavesChildAlive
+ok ExecPipeFreestandingOpenDupReattachAndBrokenPipe
+ok ErgoExecTermPrimitivesHold
+ok ExecPTYChildFreestandingEchoAndNotFound
+ok ExecWaitForFreestandingImmediateAndExpiredLeaveChildAlive
+ok ThreadUnitPullsNoRuntimeBlocks
+ok PrebuiltLinuxAmd64MatchesFreestandingUnits
+ok PrebuiltLinuxArm64ObjectsAreAarch64Relocatables
+ok PrebuiltDarwinArm64ObjectsAreMachOArm64
+ok PrebuiltIncludesFiberSchedulerAndTaskBridge
+ok FreestandingFlagsForPinsSeedAndPrefixMap
+ok FreestandingCTests
+ok ProcessChildFreestandingLinesTimeoutAndKill
+ok ProfileFreestandingReadOffAndSampleChild
+ok FreestandingScriptOpsHoldReleaseAndReport
+ok TermPrimitivesMatchKernelContracts
+ok TermWakeAndShmBgraFreestanding
+ok law ScopeTypesLayTheABIsScope (100 cases)
+ok law hostEnvIOSuite.HostEnvFirstEntryAndStdinReadBound under onHostEnvIO (100 cases)
+ok law hostFsSuite.HostReadDirAndConfineBoundary under onHostFs (100 cases)
+ok law taskCtxSuite.PerTaskContextInheritsAndIsolatesSiblings under onTaskCtxHost (proved: all 2 cases)
+ok law slotsSuite.SlotsColumnsBalanceRCAndZeroSteadyAllocs under slotsOnHost (proved: 1 case)
+ok law exec.Runner.StartAgreesWithRun under onFreestandingHost (100 cases)
+ok law exec.Runner.StartMergedInterleavesRun under onFreestandingHost (100 cases)
+ok law exec.Runner.ShellRunsAsWritten under onFreestandingHost (100 cases)
+ok law exec.Runner.NotFoundNamesTheProgram under onFreestandingHost (100 cases)
+ok law exec.Runner.EnvIsExact under onFreestandingHost (100 cases)
+ok law exec.Runner.LookupUsesChildPath under onFreestandingHost (proved: 1 case)
+ok law exec.Runner.LostTransportIsFailed under onFreestandingHost (100 cases)
+ok law fs.Files.LstatDirIsStatDir under onFreestandingHost (100 cases)
+ok law fs.Files.ReadIsRepeatable under onFreestandingHost (100 cases)
+ok law fs.Writes.MkdirThenExists under onFreestandingHost (100 cases)
+ok law fs.Writes.MkdirAllIsIdempotent under onFreestandingHost (100 cases)
+ok law fs.Writes.RemoveThenNotFound under onFreestandingHost (100 cases)
+ok law fs.Writes.RenameMoves under onFreestandingHost (100 cases)
+ok law fs.Writes.CrossDeviceMovesNothing under onFreestandingHost (100 cases)
+ok law fs.Writes.LostTransportIsFailed under onFreestandingHost (100 cases)
+ok law os.Self.PidIsPositive under onFreestandingHost (proved: 1 case)
+ok law os.Self.DirsAreAbsolute under onFreestandingHost (proved: 1 case)
+PASS (39 tests)
+ergo test: compiler/nativert: 0 of 39 obligations proved and skipped, 39 run
+ergo test: compiler/nativert: test ExecDetachedRunFreestandingHandoffLeavesChildAlive: runs: --fresh
+ergo test: compiler/nativert: test ExecPipeFreestandingOpenDupReattachAndBrokenPipe: runs: --fresh
+ergo test: compiler/nativert: test ErgoExecTermPrimitivesHold: runs: --fresh
+ergo test: compiler/nativert: test ExecPTYChildFreestandingEchoAndNotFound: runs: --fresh
+ergo test: compiler/nativert: test ExecWaitForFreestandingImmediateAndExpiredLeaveChildAlive: runs: --fresh
+ergo test: compiler/nativert: test ThreadUnitPullsNoRuntimeBlocks: runs: --fresh
+ergo test: compiler/nativert: test PrebuiltLinuxAmd64MatchesFreestandingUnits: runs: --fresh
+ergo test: compiler/nativert: test PrebuiltLinuxArm64ObjectsAreAarch64Relocatables: runs: --fresh
+ergo test: compiler/nativert: test PrebuiltDarwinArm64ObjectsAreMachOArm64: runs: --fresh
+ergo test: compiler/nativert: test PrebuiltIncludesFiberSchedulerAndTaskBridge: runs: --fresh
+ergo test: compiler/nativert: test FreestandingFlagsForPinsSeedAndPrefixMap: runs: --fresh
+ergo test: compiler/nativert: test FreestandingCTests: runs: --fresh
+ergo test: compiler/nativert: test ProcessChildFreestandingLinesTimeoutAndKill: runs: --fresh
+ergo test: compiler/nativert: test ProfileFreestandingReadOffAndSampleChild: runs: --fresh
+ergo test: compiler/nativert: test FreestandingScriptOpsHoldReleaseAndReport: runs: --fresh
+ergo test: compiler/nativert: test TermPrimitivesMatchKernelContracts: runs: --fresh
+ergo test: compiler/nativert: test TermWakeAndShmBgraFreestanding: runs: --fresh
+ergo test: compiler/nativert: law ScopeTypesLayTheABIsScope: runs: --fresh
+ergo test: compiler/nativert: law hostEnvIOSuite.HostEnvFirstEntryAndStdinReadBound under onHostEnvIO: runs: --fresh
+ergo test: compiler/nativert: law hostFsSuite.HostReadDirAndConfineBoundary under onHostFs: runs: --fresh
+ergo test: compiler/nativert: law taskCtxSuite.PerTaskContextInheritsAndIsolatesSiblings under onTaskCtxHost: runs: --fresh
+ergo test: compiler/nativert: law slotsSuite.SlotsColumnsBalanceRCAndZeroSteadyAllocs under slotsOnHost: runs: --fresh
+ergo test: compiler/nativert: law exec.Runner.StartAgreesWithRun under onFreestandingHost: runs: --fresh
+ergo test: compiler/nativert: law exec.Runner.StartMergedInterleavesRun under onFreestandingHost: runs: --fresh
+ergo test: compiler/nativert: law exec.Runner.ShellRunsAsWritten under onFreestandingHost: runs: --fresh
+ergo test: compiler/nativert: law exec.Runner.NotFoundNamesTheProgram under onFreestandingHost: runs: --fresh
+ergo test: compiler/nativert: law exec.Runner.EnvIsExact under onFreestandingHost: runs: --fresh
+ergo test: compiler/nativert: law exec.Runner.LookupUsesChildPath under onFreestandingHost: runs: --fresh
+ergo test: compiler/nativert: law exec.Runner.LostTransportIsFailed under onFreestandingHost: runs: --fresh
+ergo test: compiler/nativert: law fs.Files.LstatDirIsStatDir under onFreestandingHost: runs: --fresh
+ergo test: compiler/nativert: law fs.Files.ReadIsRepeatable under onFreestandingHost: runs: --fresh
+ergo test: compiler/nativert: law fs.Writes.MkdirThenExists under onFreestandingHost: runs: --fresh
+ergo test: compiler/nativert: law fs.Writes.MkdirAllIsIdempotent under onFreestandingHost: runs: --fresh
+ergo test: compiler/nativert: law fs.Writes.RemoveThenNotFound under onFreestandingHost: runs: --fresh
+ergo test: compiler/nativert: law fs.Writes.RenameMoves under onFreestandingHost: runs: --fresh
+ergo test: compiler/nativert: law fs.Writes.CrossDeviceMovesNothing under onFreestandingHost: runs: --fresh
+ergo test: compiler/nativert: law fs.Writes.LostTransportIsFailed under onFreestandingHost: runs: --fresh
+ergo test: compiler/nativert: law os.Self.PidIsPositive under onFreestandingHost: runs: --fresh
+ergo test: compiler/nativert: law os.Self.DirsAreAbsolute under onFreestandingHost: runs: --fresh

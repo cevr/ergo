@@ -1,0 +1,12 @@
+killed only by:
+  std/flag:law:OwnLeafDispatchesFlagsAndRejectsWords: 3
+  std/flag:law:HelpNamesEveryCommand: 2
+  std/flag:law:HelpWinsInEveryForm: 2
+  std/flag:law:RenderParseTreeRoundTrip: 2
+  std/flag:law:AbsentIsNone: 1
+  std/flag:law:DoubledSpellingIsFound: 1
+  std/flag:law:ParseRejectsDoubledSpelling: 1
+  std/flag:law:ParseRootVersion: 1
+  std/flag:law:RepeatedIntsKeepOrder: 1
+  std/flag:law:UnknownCommandNamesItsGroup: 1
+summary: 21 killed, 0 survived, 0 invalid, 0 unjudged, 0 gap, 0 skipped

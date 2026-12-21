@@ -1,0 +1,75 @@
+package github.com/cevr/ergo/examples/dashgui/panel
+ok law RingColumnsReadInOrder (100 cases)
+ok law DownsampleKeepsMinMax (100 cases)
+ok law EasingEndsAtTarget (100 cases)
+ok law HeatKeepsItsTopBin (100 cases)
+ok law HeatCountsEverySample (100 cases)
+ok law Feed.GoesStale (proved by the run from Live{P: Panel{View: ChartView{Samples: Ring[int]{items: []int{}, head: 0, cap: 10000}}, Seen: 0, Got: 0, Alarm: -7}} with []Event{Tick{Frame: -521667}, Resume, Tick{Frame: 994958}})
+ok law Feed.PauseAndBack (proved by the run from Live{P: Panel{View: ChartView{Samples: Ring[int]{items: []int{}, head: 0, cap: 10000}}, Seen: 0, Got: 0, Alarm: 5535796424858746731}} with []Event{Pause, Resume})
+ok law Feed.StaleAfterSilence (100 cases)
+ok law Feed.GaugeEasesFromShown (100 cases)
+ok law Feed.LogWritesAboveAlarm (100 cases)
+ok law Feed.StaleCanPause (100 cases)
+ok law GaugeLineShowsItsFrame (100 cases)
+ok law RingKeepsLastN (100 cases)
+PASS (13 tests)
+ergo test: github.com/cevr/ergo/examples/dashgui/panel: every obligation runs: its run prints lines no test or law run names (an instance check, a postcondition, an imported law, a skip or a search)
+package github.com/cevr/ergo/examples/dashgui/feed
+ok law AdvanceCountsEveryDrop (100 cases) (evaluated)
+ok law NextFrameKeepsThePolicy (100 cases) (evaluated)
+ok law SamplesComeBeforeTheClock (100 cases) (evaluated)
+ok law Sensors.ReadIsRepeatable for lawBank (100 cases) (evaluated)
+ok law Sensors.CountIsRepeatable for lawBank (100 cases) (evaluated)
+ok law DropNewestKeepsTheFirst (100 cases) (evaluated)
+ok law DropOldestKeepsTheLast (100 cases) (evaluated)
+PASS (7 tests)
+ergo test: github.com/cevr/ergo/examples/dashgui/feed: 0 of 7 obligations proved and skipped, 7 run
+ergo test: github.com/cevr/ergo/examples/dashgui/feed: law AdvanceCountsEveryDrop: runs: no proof of it is kept
+ergo test: github.com/cevr/ergo/examples/dashgui/feed: law NextFrameKeepsThePolicy: runs: no proof of it is kept
+ergo test: github.com/cevr/ergo/examples/dashgui/feed: law SamplesComeBeforeTheClock: runs: no proof of it is kept
+ergo test: github.com/cevr/ergo/examples/dashgui/feed: law Sensors.ReadIsRepeatable for lawBank: runs: no proof of it is kept
+ergo test: github.com/cevr/ergo/examples/dashgui/feed: law Sensors.CountIsRepeatable for lawBank: runs: no proof of it is kept
+ergo test: github.com/cevr/ergo/examples/dashgui/feed: law DropNewestKeepsTheFirst: runs: no proof of it is kept
+ergo test: github.com/cevr/ergo/examples/dashgui/feed: law DropOldestKeepsTheLast: runs: no proof of it is kept
+package github.com/cevr/ergo/examples/dashgui/screen
+ok law App.PauseKeepsThePolicy (100 cases)
+ok law App.NotesReachTheOutput (100 cases)
+ok law ViewAsksForFrames (100 cases)
+ok law feed.Sensors.ReadIsRepeatable for quietBank (100 cases)
+ok law feed.Sensors.CountIsRepeatable for quietBank (100 cases)
+PASS (5 tests)
+ergo test: github.com/cevr/ergo/examples/dashgui/screen: 0 of 5 obligations proved and skipped, 5 run
+ergo test: github.com/cevr/ergo/examples/dashgui/screen: law App.PauseKeepsThePolicy: runs: no proof of it is kept
+ergo test: github.com/cevr/ergo/examples/dashgui/screen: law App.NotesReachTheOutput: runs: no proof of it is kept
+ergo test: github.com/cevr/ergo/examples/dashgui/screen: law ViewAsksForFrames: runs: no proof of it is kept
+ergo test: github.com/cevr/ergo/examples/dashgui/screen: law feed.Sensors.ReadIsRepeatable for quietBank: runs: no proof of it is kept
+ergo test: github.com/cevr/ergo/examples/dashgui/screen: law feed.Sensors.CountIsRepeatable for quietBank: runs: no proof of it is kept
+package github.com/cevr/ergo/examples/dashgui/synth
+ok law CountIsZeroOneTwoOrABurst (100 cases) (evaluated)
+ok law feed.Sensors.ReadIsRepeatable for Bank (100 cases) (evaluated)
+ok law feed.Sensors.CountIsRepeatable for Bank (100 cases) (evaluated)
+PASS (3 tests)
+ergo test: github.com/cevr/ergo/examples/dashgui/synth: 0 of 3 obligations proved and skipped, 3 run
+ergo test: github.com/cevr/ergo/examples/dashgui/synth: law CountIsZeroOneTwoOrABurst: runs: no proof of it is kept
+ergo test: github.com/cevr/ergo/examples/dashgui/synth: law feed.Sensors.ReadIsRepeatable for Bank: runs: no proof of it is kept
+ergo test: github.com/cevr/ergo/examples/dashgui/synth: law feed.Sensors.CountIsRepeatable for Bank: runs: no proof of it is kept
+package github.com/cevr/ergo/examples/dashgui/script
+ok law Explored (proved: 1 case)
+ok law TextsLeavesOutButtonCaptions (proved: 1 case)
+ok law ParseTakesDigitsOnly (100 cases)
+ok law LineParsesBack (100 cases)
+ok law PlayPacesEachFrame (100 cases)
+PASS (5 tests)
+ergo test: github.com/cevr/ergo/examples/dashgui/script: 0 of 5 obligations proved and skipped, 5 run
+ergo test: github.com/cevr/ergo/examples/dashgui/script: law Explored: runs: no proof of it is kept
+ergo test: github.com/cevr/ergo/examples/dashgui/script: law TextsLeavesOutButtonCaptions: runs: no proof of it is kept
+ergo test: github.com/cevr/ergo/examples/dashgui/script: law ParseTakesDigitsOnly: runs: no proof of it is kept
+ergo test: github.com/cevr/ergo/examples/dashgui/script: law LineParsesBack: runs: no proof of it is kept
+ergo test: github.com/cevr/ergo/examples/dashgui/script: law PlayPacesEachFrame: runs: no proof of it is kept
+package github.com/cevr/ergo/examples/dashgui/cmd/dash-gui
+ok law PlayKeepsItsFlags (100 cases)
+ok law PaceOfNamesTheProvider (100 cases)
+PASS (2 tests)
+ergo test: github.com/cevr/ergo/examples/dashgui/cmd/dash-gui: 0 of 2 obligations proved and skipped, 2 run
+ergo test: github.com/cevr/ergo/examples/dashgui/cmd/dash-gui: law PlayKeepsItsFlags: runs: no proof of it is kept
+ergo test: github.com/cevr/ergo/examples/dashgui/cmd/dash-gui: law PaceOfNamesTheProvider: runs: no proof of it is kept

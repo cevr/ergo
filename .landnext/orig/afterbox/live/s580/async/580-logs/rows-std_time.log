@@ -1,0 +1,6 @@
+killed only by:
+  std/time:law:SubSignFollowsInternalOrder: 3
+  std/time:law:TimesKeepsTheSign: 2
+  std/time:law:TimesSaturatesAtTheRangeEnds: 2
+  std/time:law:SubAddInverse: 1
+summary: 8 killed, 0 survived, 0 invalid, 0 unjudged, 0 gap, 0 skipped

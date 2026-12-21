@@ -1,0 +1,41 @@
+package idletimer/display
+ok law DisplayRun (100 cases)
+ok law Idler.Wakes (proved by the run from Suspended{P: Policy{StartWait: 10ns, ScreenWait: 5ns, AssistFactor: 813484, PromptFor: -2ns, TapWindow: 2499421129370109819ns, AdminFor: 3182689841186072797ns}} with []Signal{Open{Screen: Menu}})
+ok law Idler.OnlyIdlePrompts (proved: all 84 cases)
+ok law Idler.EndsAreTold (proved: all 168 cases)
+ok law Idler.OnlyTapsOpenAdmin (proved: all 168 cases)
+ok law Idler.NoAbandonBeforeIdle (100 cases)
+ok law Idler.ActivityDelays (100 cases)
+ok law Idler.StayKeepsDeadline (100 cases)
+ok law Idler.AssistWaitsLonger (100 cases)
+ok law Idler.ContinueKeepsTheSession (100 cases)
+ok law Idler.AdminNeedsFiveQuickTaps (100 cases)
+ok law SecondsRoundsAStartedSecondUp (100 cases)
+law Policies.EveryPolicyChecks runs where Policies has a provider: none is in this package or its imports
+law Policies.UnlistedIsNoSuchDisplay runs where Policies has a provider: none is in this package or its imports
+ok law IdlePolicyAgreesWithTimedModel (100 cases)
+PASS (13 tests)
+ergo test: idletimer/display: every obligation runs: its run prints lines no test or law run names (an instance check, a postcondition, an imported law, a skip or a search)
+package idletimer/memory
+ok law display.Policies.EveryPolicyChecks for Fixed (proved: 1 case) (evaluated)
+ok law display.Policies.EveryPolicyChecks under tables (proved: 1 case) (evaluated)
+ok law display.Policies.UnlistedIsNoSuchDisplay for Fixed (100 cases) (evaluated)
+ok law display.Policies.UnlistedIsNoSuchDisplay under tables (100 cases) (evaluated)
+PASS (4 tests)
+ergo test: idletimer/memory: 0 of 4 obligations proved and skipped, 4 run
+ergo test: idletimer/memory: law display.Policies.EveryPolicyChecks for Fixed: runs: no proof of it is kept
+ergo test: idletimer/memory: law display.Policies.EveryPolicyChecks under tables: runs: no proof of it is kept
+ergo test: idletimer/memory: law display.Policies.UnlistedIsNoSuchDisplay for Fixed: runs: no proof of it is kept
+ergo test: idletimer/memory: law display.Policies.UnlistedIsNoSuchDisplay under tables: runs: no proof of it is kept
+package idletimer/script
+ok law StatusWhere (proved: all 2 cases) (evaluated)
+PASS (1 tests)
+ergo test: idletimer/script: 0 of 1 obligations proved and skipped, 1 run
+ergo test: idletimer/script: law StatusWhere: runs: no proof of it is kept
+package idletimer/cmd/idle-timer
+ok law display.Policies.EveryPolicyChecks under Live (proved: 1 case) (evaluated)
+ok law display.Policies.UnlistedIsNoSuchDisplay under Live (100 cases) (evaluated)
+PASS (2 tests)
+ergo test: idletimer/cmd/idle-timer: 0 of 2 obligations proved and skipped, 2 run
+ergo test: idletimer/cmd/idle-timer: law display.Policies.EveryPolicyChecks under Live: runs: no proof of it is kept
+ergo test: idletimer/cmd/idle-timer: law display.Policies.UnlistedIsNoSuchDisplay under Live: runs: no proof of it is kept

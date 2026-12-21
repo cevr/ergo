@@ -1,0 +1,42 @@
+schemata: 3 rows folded into one tree (0 isolated), 3 suites to build once
+schemata: build cmd/ergo (deadline 1h0m0s)
+schemata: built cmd/ergo in 39s
+schemata: build internal/stage0/check (deadline 1h0m0s)
+schemata: built internal/stage0/check in 13s
+schemata: build internal/stage0/check/snapshot (deadline 1h0m0s)
+schemata: built internal/stage0/check/snapshot in 3s
+schemata: baseline cmd/ergo:TestCheckerFixtures ok=true, reaches 2 sites, 1.7 s
+schemata: baseline internal/stage0/check/snapshot:TestStdExportIsTheSameInEveryOrder ok=true, reaches 3 sites, 10.1 s
+schemata: baseline internal/stage0/check:FuzzCheck ok=true, reaches 2 sites, 3.8 s
+check-builtin-directive-outside-list: run cmd/ergo:TestCheckerFixtures on the schemata tree
+own-handoff-names-raw-offset: run internal/stage0/check:FuzzCheck on the schemata tree
+check-builtin-directive-outside-list: killed cmd/ergo:TestCheckerFixtures fail (23 s, 1 run, 0 stopped, 1 covering)
+own-handoff-names-raw-offset: killed internal/stage0/check:FuzzCheck fail (23 s, 1 run, 0 stopped, 1 covering)
+cs-snap-ties-by-map-order: run internal/stage0/check/snapshot:TestStdExportIsTheSameInEveryOrder on the schemata tree
+cs-snap-ties-by-map-order: isolated: no test killed it on the schemata tree; the isolated path confirms the verdict
+baseline: build internal/stage0/check/snapshot (deadline 1h0m0s)
+baseline: built internal/stage0/check/snapshot in 9s
+baseline: 1 named tests to run on the unmutated tree
+baseline: 1/1 internal/stage0/check/snapshot:TestStdExportIsTheSameInEveryOrder 9.9s
+baseline receipt: 1 named tests run on the unmutated tree
+cs-snap-ties-by-map-order: build internal/stage0/check/snapshot (deadline 10m0s)
+cs-snap-ties-by-map-order: built internal/stage0/check/snapshot in 3s
+cs-snap-ties-by-map-order: run internal/stage0/check/snapshot:TestStdExportIsTheSameInEveryOrder (deadline 2m0s)
+coverage: 1 of 3 rows are still open after their named tests
+coverage: tree b31d26ed9f0ae54a into /data/home/tmp/ergo-mutants-759993568/coverage-b31d26ed9f0ae54a.json.gz
+coverage: measuring every suite (tree b31d26ed9f0ae54a)
+coverage: /data/home/tmp/ergo-mutants-759993568/coverage-b31d26ed9f0ae54a.json.gz (2 tests)
+cs-snap-ties-by-map-order: survived   (14 s, 1 run, 0 stopped, 1 covering)
+builds: 1 of mutated copies, 3 of the schemata tree
+killed    check-builtin-directive-outside-list  internal/stage0/check/decl.go:483  by cmd/ergo:TestCheckerFixtures (fail)  [1 run, 0 stopped, 1 covering, 23 s]
+killed    own-handoff-names-raw-offset  internal/stage0/check/ownership.go:1398  by internal/stage0/check:FuzzCheck (fail)  [1 run, 0 stopped, 1 covering, 23 s]
+survived  cs-snap-ties-by-map-order  internal/stage0/check/snapshot/order.go:88  [1 run, 0 stopped, 1 covering, 14 s]
+mutants: 3 judged: 1 survived, 2 killed
+receipt: 3 tests run on mutants (at most 1 on one), 0 stopped by a first kill
+NEW SURVIVORS (no test kills them and the ledger records no gap):
+  cs-snap-ties-by-map-order (internal/stage0/check/snapshot/order.go:88, survived; known killers: internal/stage0/check/snapshot:TestStdExportIsTheSameInEveryOrder)
+killed only by:
+  check-builtin-directive-outside-list: killed only by cmd/ergo:TestCheckerFixtures
+  own-handoff-names-raw-offset: killed only by internal/stage0/check:FuzzCheck
+time: 4m51s
+exit status 1

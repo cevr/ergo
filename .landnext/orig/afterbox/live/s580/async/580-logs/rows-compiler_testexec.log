@@ -1,0 +1,4 @@
+NOT JUDGED:
+  TIMEOUT testexec-root-not-the-tested-package: timeout
+summary: 0 killed, 0 survived, 0 invalid, 1 unjudged, 0 gap, 0 skipped
+unjudged testexec-root-not-the-tested-package: compiler/testexec:law:TestedPackageTypesPrintBare: refused: error: 1 of 1 tests failed

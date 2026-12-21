@@ -1,0 +1,4 @@
+killed only by:
+  compiler/driver:law:ExternCLibNeedsARootLinkLine: 2
+  compiler/driver:law:ModFileLinkCLinesRoundTrip: 1
+summary: 3 killed, 0 survived, 0 invalid, 0 unjudged, 0 gap, 0 skipped

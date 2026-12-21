@@ -1,0 +1,3 @@
+modules/atlas: reconcile/reconcile.ergo:34: operation type Environments has no law; a domain package states its contract as an operation type with laws (AGENTS.md)
+examples: 1 layout errors; see examples/README.md
+exit status 2

@@ -1,0 +1,57 @@
+NOT JUDGED:
+  TIMEOUT mc-set-grow-loses: timeout
+  TIMEOUT dense-strings-tail-first: timeout
+  TIMEOUT dense-texts-counts-offsets: timeout
+  TIMEOUT dense-push-twice: timeout
+  TIMEOUT dense-setof-writes-first: timeout
+  TIMEOUT dense-sideset-short: timeout
+  TIMEOUT dense-intern-forgets: timeout
+  TIMEOUT dense-intern-value-first: timeout
+  TIMEOUT dense-lookup-never-finds: timeout
+  TIMEOUT dense-strings-compares-only-hash: timeout
+  TIMEOUT dense-strings-settle-from-zero: timeout
+  TIMEOUT dense-strings-settles-every-text: timeout
+killed only by:
+  std/dense:law:ReleaseThenReuse: 9
+  std/dense:law:SparseAgreesWithSet: 5
+  std/dense:law:IDsAreDense: 3
+  std/dense:law:OptRoundTrips: 3
+  std/dense:law:EmptyRunsKeepTheirPlace: 2
+  std/dense:law:FlatRowsTakeRoomOnce: 2
+  std/dense:law:GetAgreesWithHas: 2
+  std/dense:law:IDAtIsNext: 2
+  std/dense:law:ListRoundTrips: 2
+  std/dense:law:ListsDoNotOverlap: 2
+  std/dense:law:PutSinceIsPutList: 2
+  std/dense:law:SideDefaults: 2
+  std/dense:law:TableEachStops: 2
+  std/dense:law:WithCapIsNew: 2
+  std/dense:AtPastTheEndIsAnIndexFault: 1
+  std/dense:law:CutRestores: 1
+  std/dense:law:IDAtPastTheEndIsNoRow: 1
+  std/dense:law:NextThenOf: 1
+  std/dense:law:SetThenAt: 1
+  std/dense:law:TableIDsStops: 1
+  std/dense:law:ValueOfIntern: 1
+summary: 55 killed, 0 survived, 0 invalid, 12 unjudged, 0 gap, 0 skipped
+unjudged dense-index-off-by-one: std/dense:law:NextThenOf: refused: error: 1 of 1 tests failed
+unjudged dense-next-skips-zero: std/dense:law:NextThenOf: refused: error: 1 of 1 tests failed
+unjudged dense-next-no-advance: std/dense:law:NextThenOf: refused: error: 1 of 1 tests failed
+unjudged dense-of-reads-first: std/dense:law:NextThenOf: refused: error: 1 of 1 tests failed
+unjudged dense-counted-add-forgets: std/dense:law:SlotsRoundTripsPackedIDs: refused: error: 1 of 1 tests failed
+unjudged dense-counted-member-first: std/dense:law:SlotsRoundTripsPackedIDs: refused: error: 1 of 1 tests failed
+unjudged mc-set-grow-loses: std/dense:law:KeysAgreeWithAList: refused: ergo test: github.com/cevr/ergo/std/dense: refused: law KeysAgreeWithAList: defect: the evaluator has no native for extern sync.NewRef at sync.ergo:42:1; the nb2 runner also refused: REFUSED law KeysAgreeWithAList: nbN interp: step budget spent
+unjudged dense-strings-tail-first: std/dense:law:DistinctValuesDistinctIDs: refused: error: 1 of 1 tests failed
+unjudged dense-strings-tail-first: std/dense:law:InternTwiceSameID: refused: error: 1 of 1 tests failed
+unjudged dense-strings-tail-first: std/dense:law:ValueOfIntern: refused: error: 1 of 1 tests failed
+unjudged dense-texts-counts-offsets: std/dense:law:InternTwiceSameID: refused: error: 1 of 1 tests failed
+unjudged dense-texts-counts-offsets: std/dense:law:ValueOfIntern: refused: error: 1 of 1 tests failed
+unjudged dense-push-twice: std/dense:law:NextThenOf: refused: error: 1 of 1 tests failed
+unjudged dense-setof-writes-first: std/dense:law:SetOfThenOf: refused: error: 1 of 1 tests failed
+unjudged dense-sideset-short: std/dense:law:SideSetHoldsIDs: refused: ergo test: github.com/cevr/ergo/std/dense: refused: law SideSetHoldsIDs: defect: the evaluator has no native for extern task.Go at task.ergo:25:1; the nb2 runner also refused: REFUSED law SideSetHoldsIDs: fatal error: nbN: a task's contained defect on the single-tas
+unjudged dense-intern-forgets: std/dense:law:InternTwiceSameID: refused: error: 1 of 1 tests failed
+unjudged dense-intern-value-first: std/dense:law:ValueOfIntern: refused: error: 1 of 1 tests failed
+unjudged dense-lookup-never-finds: std/dense:law:ValueOfIntern: refused: error: 1 of 1 tests failed
+unjudged dense-strings-compares-only-hash: std/dense:law:DistinctValuesDistinctIDs: refused: error: 1 of 1 tests failed
+unjudged dense-strings-settle-from-zero: std/dense:law:ValueOfIntern: refused: error: 1 of 1 tests failed
+unjudged dense-strings-settles-every-text: std/dense:StringsInternGrowsSlowly: refused: ergo test: github.com/cevr/ergo/std/dense: refused: StringsInternGrowsSlowly: defect: the evaluator does not support with context: runtime error: attempt to call non-function value at dense/intern.ergo:255:2; the nb2 runner also refused: REFUSED StringsInternGrowsSlowly: nb2 interp: the runtime's ergo_std_allocs_per_run is not modelled

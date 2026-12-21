@@ -1,0 +1,130 @@
+pace-every-drops-hold: isolated: its test std/pace:law:EveryOneIsParent is no Go test
+pace-quiet-drops-release: isolated: its test std/pace:law:QuietForwardsHolds is no Go test
+pace-quiet-passes-edges: isolated: its test std/pace:law:QuietForwardsHolds is no Go test
+pace-atedges-edge-ignores-holds: isolated: its test std/pace:law:AtEdgesDefersToTheLastRelease is no Go test
+pace-atedges-hold-opens-nothing: isolated: its test std/pace:law:AtEdgesDefersToTheLastRelease is no Go test
+pace-atedges-never-collects: isolated: its test std/pace:law:AtEdgesGivesBackWhenDue is no Go test
+pace-atedges-release-drops-the-debt: isolated: its test std/pace:law:AtEdgesDefersToTheLastRelease is no Go test
+pace-counting-counts-nothing: isolated: its test std/pace:law:CountingCountsEachEdge is no Go test
+pace-counting-hold-opens-nothing: isolated: its test std/pace:law:HeldDefersToTheLastRelease is no Go test
+pace-held-never-releases: isolated: its test std/pace:law:HeldDefersToTheLastRelease is no Go test
+pace-held-releases-at-once: isolated: its test std/pace:law:HeldDefersToTheLastRelease is no Go test
+pace-holds-close-every-level: isolated: its test std/pace:law:HoldsOweTheLastClose is no Go test
+pace-holds-close-forgets-the-debt: isolated: its test std/pace:law:HoldsOweTheLastClose is no Go test
+pace-nextread-uses-all-the-room: isolated: its test std/pace:law:NextReadLeavesRoom is no Go test
+pace-owe-never-owes: isolated: its test std/pace:law:HoldsOweTheLastClose is no Go test
+pace-every-passes-first: isolated: its test std/pace:law:EveryOneIsParent is no Go test
+baseline: build tool ergo (deadline 1h0m0s)
+baseline: built tool ergo in 46s
+baseline: 8 named tests to run on the unmutated tree
+baseline: 1/8 std/pace:law:EveryOneIsParent 2.2s
+baseline: 2/8 std/pace:law:AtEdgesGivesBackWhenDue 2.2s
+baseline: 3/8 std/pace:law:QuietForwardsHolds 2.3s
+baseline: 4/8 std/pace:law:AtEdgesDefersToTheLastRelease 2.3s
+baseline: 5/8 std/pace:law:NextReadLeavesRoom 0.2s
+baseline: 6/8 std/pace:law:HoldsOweTheLastClose 0.9s
+baseline: 7/8 std/pace:law:CountingCountsEachEdge 1.0s
+baseline: 8/8 std/pace:law:HeldDefersToTheLastRelease 1.0s
+baseline receipt: 8 named tests run on the unmutated tree
+pace-every-passes-first: build tool ergo (deadline 10m0s)
+pace-every-drops-hold: build tool ergo (deadline 10m0s)
+pace-every-passes-first: built tool ergo in 1s
+pace-every-passes-first: run std/pace:law:EveryOneIsParent (deadline 2m0s)
+pace-every-drops-hold: built tool ergo in 1s
+pace-every-drops-hold: run std/pace:law:EveryOneIsParent (deadline 2m0s)
+pace-every-drops-hold: killed std/pace:law:EveryOneIsParent fail (18 s, 1 run, 0 stopped, 1 covering)
+pace-every-passes-first: killed std/pace:law:EveryOneIsParent fail (18 s, 1 run, 0 stopped, 1 covering)
+pace-quiet-drops-release: build tool ergo (deadline 10m0s)
+pace-quiet-passes-edges: build tool ergo (deadline 10m0s)
+pace-quiet-passes-edges: built tool ergo in 1s
+pace-quiet-passes-edges: run std/pace:law:QuietForwardsHolds (deadline 2m0s)
+pace-quiet-drops-release: built tool ergo in 2s
+pace-quiet-drops-release: run std/pace:law:QuietForwardsHolds (deadline 2m0s)
+pace-quiet-passes-edges: killed std/pace:law:QuietForwardsHolds fail (15 s, 1 run, 0 stopped, 1 covering)
+pace-quiet-drops-release: killed std/pace:law:QuietForwardsHolds fail (16 s, 1 run, 0 stopped, 1 covering)
+pace-atedges-edge-ignores-holds: build tool ergo (deadline 10m0s)
+pace-atedges-hold-opens-nothing: build tool ergo (deadline 10m0s)
+pace-atedges-edge-ignores-holds: built tool ergo in 2s
+pace-atedges-edge-ignores-holds: run std/pace:law:AtEdgesDefersToTheLastRelease (deadline 2m0s)
+pace-atedges-hold-opens-nothing: built tool ergo in 1s
+pace-atedges-hold-opens-nothing: run std/pace:law:AtEdgesDefersToTheLastRelease (deadline 2m0s)
+pace-atedges-edge-ignores-holds: killed std/pace:law:AtEdgesDefersToTheLastRelease fail (16 s, 1 run, 0 stopped, 1 covering)
+pace-atedges-hold-opens-nothing: killed std/pace:law:AtEdgesDefersToTheLastRelease fail (15 s, 1 run, 0 stopped, 1 covering)
+pace-atedges-never-collects: build tool ergo (deadline 10m0s)
+pace-atedges-release-drops-the-debt: build tool ergo (deadline 10m0s)
+pace-atedges-never-collects: built tool ergo in 1s
+pace-atedges-never-collects: run std/pace:law:AtEdgesGivesBackWhenDue (deadline 2m0s)
+pace-atedges-release-drops-the-debt: built tool ergo in 1s
+pace-atedges-release-drops-the-debt: run std/pace:law:AtEdgesDefersToTheLastRelease (deadline 2m0s)
+pace-atedges-never-collects: killed std/pace:law:AtEdgesGivesBackWhenDue fail (15 s, 1 run, 0 stopped, 1 covering)
+pace-counting-counts-nothing: build tool ergo (deadline 10m0s)
+pace-atedges-release-drops-the-debt: killed std/pace:law:AtEdgesDefersToTheLastRelease fail (16 s, 1 run, 0 stopped, 1 covering)
+pace-counting-hold-opens-nothing: build tool ergo (deadline 10m0s)
+pace-counting-counts-nothing: built tool ergo in 2s
+pace-counting-counts-nothing: run std/pace:law:CountingCountsEachEdge (deadline 2m0s)
+pace-counting-hold-opens-nothing: built tool ergo in 1s
+pace-counting-hold-opens-nothing: run std/pace:law:HeldDefersToTheLastRelease (deadline 2m0s)
+pace-counting-counts-nothing: killed std/pace:law:CountingCountsEachEdge fail (15 s, 1 run, 0 stopped, 1 covering)
+pace-held-never-releases: build tool ergo (deadline 10m0s)
+pace-counting-hold-opens-nothing: killed std/pace:law:HeldDefersToTheLastRelease fail (15 s, 1 run, 0 stopped, 1 covering)
+pace-held-releases-at-once: build tool ergo (deadline 10m0s)
+pace-held-never-releases: built tool ergo in 1s
+pace-held-never-releases: run std/pace:law:HeldDefersToTheLastRelease (deadline 2m0s)
+pace-held-releases-at-once: built tool ergo in 1s
+pace-held-releases-at-once: run std/pace:law:HeldDefersToTheLastRelease (deadline 2m0s)
+pace-held-never-releases: killed std/pace:law:HeldDefersToTheLastRelease fail (15 s, 1 run, 0 stopped, 1 covering)
+pace-holds-close-every-level: build tool ergo (deadline 10m0s)
+pace-held-releases-at-once: killed std/pace:law:HeldDefersToTheLastRelease fail (16 s, 1 run, 0 stopped, 1 covering)
+pace-holds-close-forgets-the-debt: build tool ergo (deadline 10m0s)
+pace-holds-close-every-level: built tool ergo in 1s
+pace-holds-close-every-level: run std/pace:law:HoldsOweTheLastClose (deadline 2m0s)
+pace-holds-close-forgets-the-debt: built tool ergo in 2s
+pace-holds-close-forgets-the-debt: run std/pace:law:HoldsOweTheLastClose (deadline 2m0s)
+pace-holds-close-every-level: killed std/pace:law:HoldsOweTheLastClose fail (15 s, 1 run, 0 stopped, 1 covering)
+pace-nextread-uses-all-the-room: build tool ergo (deadline 10m0s)
+pace-holds-close-forgets-the-debt: killed std/pace:law:HoldsOweTheLastClose fail (16 s, 1 run, 0 stopped, 1 covering)
+pace-owe-never-owes: build tool ergo (deadline 10m0s)
+pace-nextread-uses-all-the-room: built tool ergo in 1s
+pace-nextread-uses-all-the-room: run std/pace:law:NextReadLeavesRoom (deadline 2m0s)
+pace-owe-never-owes: built tool ergo in 1s
+pace-owe-never-owes: run std/pace:law:HoldsOweTheLastClose (deadline 2m0s)
+pace-nextread-uses-all-the-room: killed std/pace:law:NextReadLeavesRoom fail (16 s, 1 run, 0 stopped, 1 covering)
+pace-owe-never-owes: killed std/pace:law:HoldsOweTheLastClose fail (16 s, 1 run, 0 stopped, 1 covering)
+coverage: not measured: the named tests judged every row (16)
+builds: 0 of mutated copies, 0 of the schemata tree
+killed    pace-every-drops-hold  std/pace/compose.ergo:38  by std/pace:law:EveryOneIsParent (fail)  [1 run, 0 stopped, 1 covering, 18 s]
+killed    pace-every-passes-first  std/pace/compose.ergo:32  by std/pace:law:EveryOneIsParent (fail)  [1 run, 0 stopped, 1 covering, 18 s]
+killed    pace-quiet-drops-release  std/pace/compose.ergo:58  by std/pace:law:QuietForwardsHolds (fail)  [1 run, 0 stopped, 1 covering, 16 s]
+killed    pace-quiet-passes-edges  std/pace/compose.ergo:52  by std/pace:law:QuietForwardsHolds (fail)  [1 run, 0 stopped, 1 covering, 15 s]
+killed    pace-atedges-edge-ignores-holds  std/pace/pace.ergo:237  by std/pace:law:AtEdgesDefersToTheLastRelease (fail)  [1 run, 0 stopped, 1 covering, 16 s]
+killed    pace-atedges-hold-opens-nothing  std/pace/pace.ergo:264  by std/pace:law:AtEdgesDefersToTheLastRelease (fail)  [1 run, 0 stopped, 1 covering, 15 s]
+killed    pace-atedges-never-collects  std/pace/pace.ergo:255  by std/pace:law:AtEdgesGivesBackWhenDue (fail)  [1 run, 0 stopped, 1 covering, 15 s]
+killed    pace-atedges-release-drops-the-debt  std/pace/pace.ergo:269  by std/pace:law:AtEdgesDefersToTheLastRelease (fail)  [1 run, 0 stopped, 1 covering, 16 s]
+killed    pace-counting-counts-nothing  std/pace/pace.ergo:346  by std/pace:law:CountingCountsEachEdge (fail)  [1 run, 0 stopped, 1 covering, 15 s]
+killed    pace-counting-hold-opens-nothing  std/pace/pace.ergo:353  by std/pace:law:HeldDefersToTheLastRelease (fail)  [1 run, 0 stopped, 1 covering, 15 s]
+killed    pace-held-never-releases  std/pace/pace.ergo:74  by std/pace:law:HeldDefersToTheLastRelease (fail)  [1 run, 0 stopped, 1 covering, 15 s]
+killed    pace-held-releases-at-once  std/pace/pace.ergo:74  by std/pace:law:HeldDefersToTheLastRelease (fail)  [1 run, 0 stopped, 1 covering, 16 s]
+killed    pace-holds-close-every-level  std/pace/pace.ergo:95  by std/pace:law:HoldsOweTheLastClose (fail)  [1 run, 0 stopped, 1 covering, 15 s]
+killed    pace-holds-close-forgets-the-debt  std/pace/pace.ergo:98  by std/pace:law:HoldsOweTheLastClose (fail)  [1 run, 0 stopped, 1 covering, 16 s]
+killed    pace-nextread-uses-all-the-room  std/pace/pace.ergo:298  by std/pace:law:NextReadLeavesRoom (fail)  [1 run, 0 stopped, 1 covering, 16 s]
+killed    pace-owe-never-owes  std/pace/pace.ergo:107  by std/pace:law:HoldsOweTheLastClose (fail)  [1 run, 0 stopped, 1 covering, 16 s]
+mutants: 16 judged: 16 killed
+receipt: 16 tests run on mutants (at most 1 on one), 0 stopped by a first kill
+killed only by:
+  pace-every-drops-hold: killed only by std/pace:law:EveryOneIsParent
+  pace-every-passes-first: killed only by std/pace:law:EveryOneIsParent
+  pace-quiet-drops-release: killed only by std/pace:law:QuietForwardsHolds
+  pace-quiet-passes-edges: killed only by std/pace:law:QuietForwardsHolds
+  pace-atedges-edge-ignores-holds: killed only by std/pace:law:AtEdgesDefersToTheLastRelease
+  pace-atedges-hold-opens-nothing: killed only by std/pace:law:AtEdgesDefersToTheLastRelease
+  pace-atedges-never-collects: killed only by std/pace:law:AtEdgesGivesBackWhenDue
+  pace-atedges-release-drops-the-debt: killed only by std/pace:law:AtEdgesDefersToTheLastRelease
+  pace-counting-counts-nothing: killed only by std/pace:law:CountingCountsEachEdge
+  pace-counting-hold-opens-nothing: killed only by std/pace:law:HeldDefersToTheLastRelease
+  pace-held-never-releases: killed only by std/pace:law:HeldDefersToTheLastRelease
+  pace-held-releases-at-once: killed only by std/pace:law:HeldDefersToTheLastRelease
+  pace-holds-close-every-level: killed only by std/pace:law:HoldsOweTheLastClose
+  pace-holds-close-forgets-the-debt: killed only by std/pace:law:HoldsOweTheLastClose
+  pace-nextread-uses-all-the-room: killed only by std/pace:law:NextReadLeavesRoom
+  pace-owe-never-owes: killed only by std/pace:law:HoldsOweTheLastClose
+time: 3m12s

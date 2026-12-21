@@ -1,0 +1,5 @@
+--- FAIL: TestSelfHostedLintHoldsCeilings (209.88s)
+    lint_ceiling_test.go:63: bare-call-on-type: the lint run (exit 1 under 12 GiB) printed no count line, so it did not count the rule; a run that did not count is no ceiling at 2170
+FAIL
+FAIL	github.com/cevr/ergo/internal/selfhostcheck	209.924s
+FAIL

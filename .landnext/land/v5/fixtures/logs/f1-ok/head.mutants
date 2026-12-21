@@ -1,0 +1,2 @@
+mutants: 3 judged: 3 killed
+receipt: 9 tests run on mutants (at most 3 on one), 3 stopped by a first kill

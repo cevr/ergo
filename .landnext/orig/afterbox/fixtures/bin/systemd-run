@@ -1,0 +1,3 @@
+#!/bin/sh
+# stub "systemd-run" for v5/test.sh: drops its own options up to "--" and runs the rest (no scope, no memory bound: the stubs do no work).
+while [ $# -gt 0 ] && [ "$1" != -- ]; do shift; done; [ $# -gt 0 ] && shift; exec "$@"

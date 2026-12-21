@@ -1,0 +1,12 @@
+NOT JUDGED:
+  TIMEOUT rpc-mount-exact: timeout
+  TIMEOUT rchk-bad-value-defect: timeout
+  TIMEOUT rpc-method-405: timeout
+  TIMEOUT rpc-malformed-400: timeout
+  TIMEOUT rpc-defect-unframed: timeout
+summary: 0 killed, 0 survived, 0 invalid, 5 unjudged, 0 gap, 0 skipped
+unjudged rpc-mount-exact: std/rpc:law:FramedAnswerStreamsExitLines: refused: ergo test: github.com/cevr/ergo/std/rpc: refused: law FramedAnswerStreamsExitLines: defect: the evaluator has no native for extern sync.NewRef at sync.ergo:42:1; the nb2 runner also refused: REFUSED law FramedAnswerStreamsExitLines: package rpc is not loaded
+unjudged rchk-bad-value-defect: std/rpc:law:RpcDecodeAndLostRoundTrip: refused: ergo test: github.com/cevr/ergo/std/rpc: refused: law RpcDecodeAndLostRoundTrip: defect: the evaluator has no native for extern sync.NewRef at sync.ergo:42:1; the nb2 runner also refused: REFUSED law RpcDecodeAndLostRoundTrip: package rpc is not loaded
+unjudged rpc-method-405: std/rpc:law:AnswerRefusesWhatIsNotACall: refused: ergo test: github.com/cevr/ergo/std/rpc: refused: law AnswerRefusesWhatIsNotACall: defect: the evaluator has no native for extern sync.NewRef at sync.ergo:42:1; the nb2 runner also refused: REFUSED law AnswerRefusesWhatIsNotACall: package rpc is not loaded
+unjudged rpc-malformed-400: std/rpc:law:AnswerRefusesWhatIsNotACall: refused: ergo test: github.com/cevr/ergo/std/rpc: refused: law AnswerRefusesWhatIsNotACall: defect: the evaluator has no native for extern sync.NewRef at sync.ergo:42:1; the nb2 runner also refused: REFUSED law AnswerRefusesWhatIsNotACall: package rpc is not loaded
+unjudged rpc-defect-unframed: std/rpc:law:AnswerRefusesWhatIsNotACall: refused: ergo test: github.com/cevr/ergo/std/rpc: refused: law AnswerRefusesWhatIsNotACall: defect: the evaluator has no native for extern sync.NewRef at sync.ergo:42:1; the nb2 runner also refused: REFUSED law AnswerRefusesWhatIsNotACall: package rpc is not loaded

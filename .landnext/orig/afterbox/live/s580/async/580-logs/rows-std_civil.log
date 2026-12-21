@@ -1,0 +1,31 @@
+NOT JUDGED:
+  TIMEOUT t4-fraction-untrimmed: timeout
+  TIMEOUT t4-month-width-swapped: timeout
+  TIMEOUT t4-noon-is-zero: timeout
+  TIMEOUT t4-parse-trailing-text: timeout
+  TIMEOUT t4-zero-pad-dropped: timeout
+  TIMEOUT t4c-append-drops-into: timeout
+killed only by:
+  std/civil:law:DistanceIsTheNearestCount: 3
+  std/civil:law:DurationWordsReadsBack: 3
+  std/civil:law:PatternYearsSayWhichYear: 2
+  std/civil:law:ArithmeticSaturates: 1
+  std/civil:law:BetweenInvertsAdd: 1
+  std/civil:law:DateRoundTrips: 1
+  std/civil:law:DaysInAgreesWithCalendar: 1
+  std/civil:law:DistanceDatesCountsDates: 1
+  std/civil:law:ISOWeekIsThursdays: 1
+  std/civil:law:OffsetTextReadsAsSeconds: 1
+  std/civil:law:PartsAddUp: 1
+  std/civil:law:PeriodTextRoundTrips: 1
+  std/civil:law:SpansOverlapIffIntersect: 1
+summary: 22 killed, 0 survived, 0 invalid, 6 unjudged, 0 gap, 0 skipped
+unjudged t4-fraction-untrimmed: std/civil:law:FormatParseRoundTrips: refused: ergo test: github.com/cevr/ergo/std/civil: refused: law FormatParseRoundTrips: defect: the evaluator has no native for extern github.com/cevr/ergo/std/civil.buffer at civil/format.ergo:1107:1; the nb2 runner also refused: REFUSED law FormatParseRoundTrips: package civil is not loaded
+unjudged t4-month-width-swapped: std/civil:law:FormatParseRoundTrips: refused: ergo test: github.com/cevr/ergo/std/civil: refused: law FormatParseRoundTrips: defect: the evaluator has no native for extern github.com/cevr/ergo/std/civil.buffer at civil/format.ergo:1107:1; the nb2 runner also refused: REFUSED law FormatParseRoundTrips: package civil is not loaded
+unjudged t4-noon-is-zero: std/civil:law:FormatParseRoundTrips: refused: ergo test: github.com/cevr/ergo/std/civil: refused: law FormatParseRoundTrips: defect: the evaluator has no native for extern github.com/cevr/ergo/std/civil.buffer at civil/format.ergo:1107:1; the nb2 runner also refused: REFUSED law FormatParseRoundTrips: package civil is not loaded
+unjudged t4-parse-trailing-text: std/civil:law:ParseIsStrict: refused: ergo test: github.com/cevr/ergo/std/civil: refused: law ParseIsStrict: defect: the evaluator has no native for extern github.com/cevr/ergo/std/civil.buffer at civil/format.ergo:1107:1; the nb2 runner also refused: REFUSED law ParseIsStrict: package civil is not loaded
+unjudged t4-zero-pad-dropped: std/civil:law:AppendIsFormat: refused: ergo test: github.com/cevr/ergo/std/civil: refused: law AppendIsFormat: defect: the evaluator has no native for extern github.com/cevr/ergo/std/civil.buffer at civil/format.ergo:1107:1; the nb2 runner also refused: REFUSED law AppendIsFormat: package civil is not loaded
+unjudged t4-zero-pad-dropped: std/civil:law:FormatParseRoundTrips: refused: ergo test: github.com/cevr/ergo/std/civil: refused: law FormatParseRoundTrips: defect: the evaluator has no native for extern github.com/cevr/ergo/std/civil.buffer at civil/format.ergo:1107:1; the nb2 runner also refused: REFUSED law FormatParseRoundTrips: package civil is not loaded
+unjudged t4-zero-pad-dropped: std/civil:law:TextIsISO: refused: ergo test: github.com/cevr/ergo/std/civil: refused: law TextIsISO: defect: the evaluator has no native for extern github.com/cevr/ergo/std/civil.buffer at civil/format.ergo:1107:1; the nb2 runner also refused: REFUSED law TextIsISO: package civil is not loaded
+unjudged t4-zero-pad-dropped: std/civil:law:RFC3339SecondsAgreesWithPattern: refused: ergo test: github.com/cevr/ergo/std/civil: refused: law RFC3339SecondsAgreesWithPattern: defect: the evaluator has no native for extern github.com/cevr/ergo/std/civil.buffer at civil/format.ergo:1107:1; the nb2 runner also refused: REFUSED law RFC3339SecondsAgreesWithPattern: package civil is not loaded
+unjudged t4c-append-drops-into: std/civil:law:AppendIsFormat: refused: ergo test: github.com/cevr/ergo/std/civil: refused: law AppendIsFormat: defect: the evaluator has no native for extern github.com/cevr/ergo/std/civil.buffer at civil/format.ergo:1107:1; the nb2 runner also refused: REFUSED law AppendIsFormat: package civil is not loaded

@@ -1,0 +1,12 @@
+NOT JUDGED:
+  TIMEOUT sb1-deferred-wait-no-await: timeout
+  TIMEOUT sb1-sem-release-not-on-stop: timeout
+killed only by:
+  std/sync:law:AwaitBlocksUntilOpen: 1
+  std/sync:law:DeferredSetsOnce: 1
+  std/sync:law:HoldsOnlyItsPermits: 1
+  std/sync:law:LatchOpensOnce: 1
+  std/sync:law:ReleaseOnFailure: 1
+summary: 5 killed, 0 survived, 0 invalid, 2 unjudged, 0 gap, 0 skipped
+unjudged sb1-deferred-wait-no-await: std/sync:law:WaitBlocksUntilComplete: refused: ergo test: github.com/cevr/ergo/std/sync: refused: law WaitBlocksUntilComplete: defect: the evaluator has no native for extern time.newTimeline at clock.ergo:255:1; the nb2 runner also refused: REFUSED law WaitBlocksUntilComplete: fatal error: nbN: a task's contained defect on the single-tas
+unjudged sb1-sem-release-not-on-stop: std/sync:law:ReleaseOnInterrupt: refused: ergo test: github.com/cevr/ergo/std/sync: refused: law ReleaseOnInterrupt: defect: the evaluator has no native for extern queue.NewOpen at queue.ergo:230:1; the nb2 runner also refused: REFUSED law ReleaseOnInterrupt: nbN interp: step budget spent

@@ -1,0 +1,90 @@
+NOT JUDGED:
+  TIMEOUT bn2-base-first-always: timeout
+  TIMEOUT bn2-fixed-unbounded: timeout
+  TIMEOUT bn2-futility-at-80: timeout
+  TIMEOUT bn2-futility-never: timeout
+  TIMEOUT bn2-holm-skipped: timeout
+  TIMEOUT bn2-look-each-pair: timeout
+  TIMEOUT bn2-refusal-as-zero: timeout
+  TIMEOUT bn2-run-incomplete-kept: timeout
+  TIMEOUT bn2-secondary-ungated: timeout
+  TIMEOUT bn2-step-takes-any-block: timeout
+  TIMEOUT bn2-stop-on-any-word: timeout
+  TIMEOUT bn2-verdict-retaken: timeout
+  TIMEOUT bn2-warm-unmarked: timeout
+  TIMEOUT bn2-warmup-kept: timeout
+  TIMEOUT jdp-holm-first-two: timeout
+  TIMEOUT bn5-card-without-block: timeout
+  TIMEOUT bn5-digest-skipped: timeout
+  TIMEOUT bn5-home-path: timeout
+  TIMEOUT bn5-proof-dropped: timeout
+  TIMEOUT bn5-refused-value: timeout
+  TIMEOUT bn5-schema-unchecked: timeout
+  TIMEOUT bn5-unscrubbed-json: timeout
+  TIMEOUT bn5-update-appends: timeout
+  TIMEOUT bn5-update-over-edit: timeout
+  TIMEOUT blc-null-scaled-twice: timeout
+  TIMEOUT blc-null-stops-early: timeout
+  TIMEOUT blc-srp-gcd-ignored: timeout
+  TIMEOUT blc-srp-ties-read-untied: timeout
+  TIMEOUT blc-untied-past-median: timeout
+  TIMEOUT bn1-bound-absolute: timeout
+  TIMEOUT bn1-bound-on-ratio: timeout
+  TIMEOUT bn1-center-midrange: timeout
+  TIMEOUT bn1-coverage-half: timeout
+  TIMEOUT bn1-noworse-reads-center: timeout
+  TIMEOUT bn1-ties-untied: timeout
+  TIMEOUT bn1-walsh-index: timeout
+  TIMEOUT bn1-zero-interval-unclear: timeout
+  TIMEOUT bn1-zeros-kept: timeout
+summary: 1 killed, 0 survived, 0 invalid, 38 unjudged, 0 gap, 0 skipped
+unjudged bn2-base-first-always: std/bench:law:AlternatesOrder: refused: ergo test: github.com/cevr/ergo/std/bench: refused: law AlternatesOrder: defect: the evaluator has no native for extern sync.NewRef at sync.ergo:42:1; the nb2 runner also refused: REFUSED law AlternatesOrder: nbN: assert of a multi-line string (the line diff)
+unjudged bn2-base-first-always: std/bench:law:LoneSecondaryKeepsItsWord: refused: ergo test: github.com/cevr/ergo/std/bench: refused: law LoneSecondaryKeepsItsWord: skipped: calls effectful function oneFamily at bench/referee.ergo:30:1; the nb2 runner also refused: REFUSED law LoneSecondaryKeepsItsWord: nbN: assert of a multi-line string (the line diff)
+unjudged bn2-fixed-unbounded: std/bench:law:MatchesReference: refused: ergo test: github.com/cevr/ergo/std/bench: refused: law MatchesReference: skipped: calls effectful function Judge at bench/referee.ergo:128:1; the nb2 runner also refused: REFUSED law MatchesReference: nbN interp: step budget spent
+unjudged bn2-futility-at-80: std/bench:JudgeMatchesReferenceOnEveryPlan: refused: error: 1 of 1 tests failed
+unjudged bn2-futility-at-80: std/bench:PlannedFamilyMatchesReference: refused: error: 1 of 1 tests failed
+unjudged bn2-futility-never: std/bench:JudgeMatchesReferenceOnEveryPlan: refused: error: 1 of 1 tests failed
+unjudged bn2-futility-never: std/bench:PlannedFamilyMatchesReference: refused: error: 1 of 1 tests failed
+unjudged bn2-holm-skipped: std/bench:JudgeMatchesReferenceOnEveryPlan: refused: error: 1 of 1 tests failed
+unjudged bn2-holm-skipped: std/bench:SecondariesAreOneFamily: refused: error: 1 of 1 tests failed
+unjudged bn2-look-each-pair: std/bench:JudgeMatchesReferenceOnEveryPlan: refused: error: 1 of 1 tests failed
+unjudged bn2-look-each-pair: std/bench:PlannedFamilyMatchesReference: refused: error: 1 of 1 tests failed
+unjudged bn2-refusal-as-zero: std/bench:law:MatchesReference: refused: ergo test: github.com/cevr/ergo/std/bench: refused: law MatchesReference: skipped: calls effectful function Judge at bench/referee.ergo:128:1; the nb2 runner also refused: REFUSED law MatchesReference: nbN interp: step budget spent
+unjudged bn2-run-incomplete-kept: std/bench:law:MatchesReference: refused: ergo test: github.com/cevr/ergo/std/bench: refused: law MatchesReference: skipped: calls effectful function Judge at bench/referee.ergo:128:1; the nb2 runner also refused: REFUSED law MatchesReference: nbN interp: step budget spent
+unjudged bn2-secondary-ungated: std/bench:JudgeMatchesReferenceOnEveryPlan: refused: error: 1 of 1 tests failed
+unjudged bn2-secondary-ungated: std/bench:PlannedFamilyMatchesReference: refused: error: 1 of 1 tests failed
+unjudged bn2-step-takes-any-block: std/bench:law:MachineIsJudge: refused: ergo test: github.com/cevr/ergo/std/bench: refused: law MachineIsJudge: skipped: calls effectful function Judge at bench/referee.ergo:503:1; the nb2 runner also refused: REFUSED law MachineIsJudge: nbN: assert of a multi-line string (the line diff)
+unjudged bn2-stop-on-any-word: std/bench:JudgeMatchesReferenceOnEveryPlan: refused: error: 1 of 1 tests failed
+unjudged bn2-stop-on-any-word: std/bench:PlannedFamilyMatchesReference: refused: error: 1 of 1 tests failed
+unjudged bn2-verdict-retaken: std/bench:law:MatchesReference: refused: ergo test: github.com/cevr/ergo/std/bench: refused: law MatchesReference: skipped: calls effectful function Judge at bench/referee.ergo:128:1; the nb2 runner also refused: REFUSED law MatchesReference: nbN interp: step budget spent
+unjudged bn2-warm-unmarked: std/bench:law:AlternatesOrder: refused: ergo test: github.com/cevr/ergo/std/bench: refused: law AlternatesOrder: defect: the evaluator has no native for extern sync.NewRef at sync.ergo:42:1; the nb2 runner also refused: REFUSED law AlternatesOrder: nbN: assert of a multi-line string (the line diff)
+unjudged bn2-warmup-kept: std/bench:law:MatchesReference: refused: ergo test: github.com/cevr/ergo/std/bench: refused: law MatchesReference: skipped: calls effectful function Judge at bench/referee.ergo:128:1; the nb2 runner also refused: REFUSED law MatchesReference: nbN: assert of a multi-line string (the line diff)
+unjudged jdp-holm-first-two: std/bench:JudgeMatchesReferenceOnEveryPlan: refused: error: 1 of 1 tests failed
+unjudged jdp-holm-first-two: std/bench:SecondariesAreOneFamily: refused: error: 1 of 1 tests failed
+unjudged bn5-card-without-block: std/bench:law:CardNamesItsBlock: refused: ergo test: github.com/cevr/ergo/std/bench: refused: law CardNamesItsBlock: defect: the evaluator has no native for extern sync.NewRef at sync.ergo:42:1; the nb2 runner also refused: REFUSED law CardNamesItsBlock: nbN interp: step budget spent
+unjudged bn5-digest-skipped: std/bench:law:EditIsRefused: refused: ergo test: github.com/cevr/ergo/std/bench: refused: law EditIsRefused: defect: the evaluator has no native for extern sync.NewRef at sync.ergo:42:1; the nb2 runner also refused: REFUSED law EditIsRefused: nbN interp: step budget spent
+unjudged bn5-home-path: std/bench:law:NoHomePath: refused: ergo test: github.com/cevr/ergo/std/bench: refused: law NoHomePath: defect: the evaluator has no native for extern sync.NewRef at sync.ergo:42:1; the nb2 runner also refused: REFUSED law NoHomePath: nbN interp: step budget spent
+unjudged bn5-proof-dropped: std/bench:law:NumberHasItsProof: refused: ergo test: github.com/cevr/ergo/std/bench: refused: law NumberHasItsProof: defect: the evaluator has no native for extern sync.NewRef at sync.ergo:42:1; the nb2 runner also refused: REFUSED law NumberHasItsProof: nbN interp: step budget spent
+unjudged bn5-refused-value: std/bench:law:RefusedHasNoValue: refused: ergo test: github.com/cevr/ergo/std/bench: refused: law RefusedHasNoValue: defect: the evaluator has no native for extern sync.NewRef at sync.ergo:42:1; the nb2 runner also refused: REFUSED law RefusedHasNoValue: nbN: assert of a multi-line string (the line diff)
+unjudged bn5-schema-unchecked: std/bench:law:BlockRoundTrips: refused: ergo test: github.com/cevr/ergo/std/bench: refused: law BlockRoundTrips: defect: the evaluator has no native for extern sync.NewRef at sync.ergo:42:1; the nb2 runner also refused: REFUSED law BlockRoundTrips: nbN interp: step budget spent
+unjudged bn5-unscrubbed-json: std/bench:law:NoHomePath: refused: ergo test: github.com/cevr/ergo/std/bench: refused: law NoHomePath: defect: the evaluator has no native for extern sync.NewRef at sync.ergo:42:1; the nb2 runner also refused: REFUSED law NoHomePath: nbN interp: step budget spent
+unjudged bn5-update-appends: std/bench:law:UpdateReplacesItsBlock: refused: ergo test: github.com/cevr/ergo/std/bench: refused: law UpdateReplacesItsBlock: defect: the evaluator has no native for extern sync.NewRef at sync.ergo:42:1; the nb2 runner also refused: REFUSED law UpdateReplacesItsBlock: nbN interp: step budget spent
+unjudged bn5-update-over-edit: std/bench:law:EditIsRefused: refused: ergo test: github.com/cevr/ergo/std/bench: refused: law EditIsRefused: defect: the evaluator has no native for extern sync.NewRef at sync.ergo:42:1; the nb2 runner also refused: REFUSED law EditIsRefused: nbN interp: step budget spent
+unjudged blc-null-scaled-twice: std/bench:law:NullMatchesReference: refused: ergo test: github.com/cevr/ergo/std/bench: refused: law NullMatchesReference: defect: the evaluator has no native for extern sync.NewRef at sync.ergo:42:1; the nb2 runner also refused: REFUSED law NullMatchesReference: nbN: assert of a multi-line string (the line diff)
+unjudged blc-null-scaled-twice: std/bench:law:IntervalHoldsEstimate: refused: ergo test: github.com/cevr/ergo/std/bench: refused: law IntervalHoldsEstimate: defect: the evaluator has no native for extern sync.NewRef at sync.ergo:42:1; the nb2 runner also refused: REFUSED law IntervalHoldsEstimate: nbN interp: step budget spent
+unjudged blc-null-stops-early: std/bench:law:NullMatchesReference: refused: ergo test: github.com/cevr/ergo/std/bench: refused: law NullMatchesReference: defect: the evaluator has no native for extern sync.NewRef at sync.ergo:42:1; the nb2 runner also refused: REFUSED law NullMatchesReference: nbN: assert of a multi-line string (the line diff)
+unjudged blc-null-stops-early: std/bench:law:IntervalHoldsEstimate: refused: ergo test: github.com/cevr/ergo/std/bench: refused: law IntervalHoldsEstimate: defect: the evaluator has no native for extern sync.NewRef at sync.ergo:42:1; the nb2 runner also refused: REFUSED law IntervalHoldsEstimate: nbN interp: step budget spent
+unjudged blc-srp-gcd-ignored: std/bench:law:SignedRankPMatchesReference: refused: ergo test: github.com/cevr/ergo/std/bench: refused: law SignedRankPMatchesReference: defect: the evaluator has no native for extern sync.NewRef at sync.ergo:42:1; the nb2 runner also refused: REFUSED law SignedRankPMatchesReference: nbN interp: step budget spent
+unjudged blc-srp-gcd-ignored: std/bench:law:MatchesEnumeration: refused: ergo test: github.com/cevr/ergo/std/bench: refused: law MatchesEnumeration: defect: the evaluator has no native for extern sync.NewRef at sync.ergo:42:1; the nb2 runner also refused: REFUSED law MatchesEnumeration: nbN interp: step budget spent
+unjudged blc-srp-ties-read-untied: std/bench:law:SignedRankPMatchesReference: refused: ergo test: github.com/cevr/ergo/std/bench: refused: law SignedRankPMatchesReference: defect: the evaluator has no native for extern sync.NewRef at sync.ergo:42:1; the nb2 runner also refused: REFUSED law SignedRankPMatchesReference: nbN interp: step budget spent
+unjudged blc-untied-past-median: std/bench:law:HodgesLehmannMatchesReference: refused: ergo test: github.com/cevr/ergo/std/bench: refused: law HodgesLehmannMatchesReference: defect: the evaluator has no native for extern sync.NewRef at sync.ergo:42:1; the nb2 runner also refused: REFUSED law HodgesLehmannMatchesReference: nbN interp: step budget spent
+unjudged blc-untied-past-median: std/bench:law:MatchesReferenceAtLargeN: refused: ergo test: github.com/cevr/ergo/std/bench: refused: law MatchesReferenceAtLargeN: defect: the evaluator has no native for extern sync.NewRef at sync.ergo:42:1; the nb2 runner also refused: REFUSED law MatchesReferenceAtLargeN: nbN interp: step budget spent
+unjudged bn1-bound-absolute: std/bench:law:ThresholdScalesWithTheUnit: refused: ergo test: github.com/cevr/ergo/std/bench: refused: law ThresholdScalesWithTheUnit: defect: the evaluator has no native for extern sync.NewRef at sync.ergo:42:1; the nb2 runner also refused: REFUSED law ThresholdScalesWithTheUnit: nbN: assert of a multi-line string (the line diff)
+unjudged bn1-bound-on-ratio: std/bench:law:Mirror: refused: ergo test: github.com/cevr/ergo/std/bench: refused: law Mirror: defect: the evaluator has no native for extern sync.NewRef at sync.ergo:42:1; the nb2 runner also refused: REFUSED law Mirror: nbN interp: step budget spent
+unjudged bn1-center-midrange: std/bench:law:HodgesLehmannCenterIsMedian: refused: ergo test: github.com/cevr/ergo/std/bench: refused: law HodgesLehmannCenterIsMedian: defect: the evaluator has no native for extern sync.NewRef at sync.ergo:42:1; the nb2 runner also refused: REFUSED law HodgesLehmannCenterIsMedian: nbN: assert of a multi-line string (the line diff)
+unjudged bn1-coverage-half: std/bench:law:IntervalCoverageIsExact: refused: ergo test: github.com/cevr/ergo/std/bench: refused: law IntervalCoverageIsExact: defect: the evaluator has no native for extern sync.NewRef at sync.ergo:42:1; the nb2 runner also refused: REFUSED law IntervalCoverageIsExact: nbN interp: step budget spent
+unjudged bn1-noworse-reads-center: std/bench:law:NoWorseReadsTheInterval: refused: ergo test: github.com/cevr/ergo/std/bench: refused: law NoWorseReadsTheInterval: defect: the evaluator has no native for extern sync.NewRef at sync.ergo:42:1; the nb2 runner also refused: REFUSED law NoWorseReadsTheInterval: nbN interp: step budget spent
+unjudged bn1-ties-untied: std/bench:law:MatchesEnumeration: refused: ergo test: github.com/cevr/ergo/std/bench: refused: law MatchesEnumeration: defect: the evaluator has no native for extern sync.NewRef at sync.ergo:42:1; the nb2 runner also refused: REFUSED law MatchesEnumeration: nbN: assert of a multi-line string (the line diff)
+unjudged bn1-walsh-index: std/bench:law:IntervalCoverageIsExact: refused: ergo test: github.com/cevr/ergo/std/bench: refused: law IntervalCoverageIsExact: defect: the evaluator has no native for extern sync.NewRef at sync.ergo:42:1; the nb2 runner also refused: REFUSED law IntervalCoverageIsExact: nbN interp: step budget spent
+unjudged bn1-zero-interval-unclear: std/bench:law:AllEqualIsSame: refused: ergo test: github.com/cevr/ergo/std/bench: refused: law AllEqualIsSame: defect: the evaluator has no native for extern sync.NewRef at sync.ergo:42:1; the nb2 runner also refused: REFUSED law AllEqualIsSame: nbN interp: step budget spent
+unjudged bn1-zeros-kept: std/bench:law:MatchesEnumeration: refused: ergo test: github.com/cevr/ergo/std/bench: refused: law MatchesEnumeration: defect: the evaluator has no native for extern sync.NewRef at sync.ergo:42:1; the nb2 runner also refused: REFUSED law MatchesEnumeration: nbN: assert of a multi-line string (the line diff)

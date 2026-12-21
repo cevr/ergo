@@ -1,0 +1,16 @@
+## Where your commands run (the owner, 2026-12-18: "there should be little to no load in this box at all")
+This box (hel) only edits, reads and runs git. EVERY build, test, lint, fmt, check, mutant judge, example run or Done/accept line runs in your lane's own VM, through one wrapper, from inside your lane, in the directory the command should run in:
+
+    cd <lane>/<dir> || exit 3; sh /home/exedev/Developer/personal/ergo/tmp/orchestrate/wf10-hel/land/unitvm/vmrun.sh [-t MINUTES] '<command>'
+    cd <lane> || exit 3; sh /home/exedev/Developer/personal/ergo/tmp/orchestrate/wf10-hel/land/unitvm/vmrun.sh [-t MINUTES] -f <file of shell>      (for a command with quotes: the unit's done.cmd as it is)
+
+- It carries your tree AS IT IS (uncommitted and new files too) to the VM, rebuilds bin/ergo there, runs the command in the same directory, prints its last 300 lines and exits with its exit code. First use makes the VM (about a minute); later runs start in seconds. 8 cores, 16 GB; default bound 60 minutes (-t gives more).
+- bin/ergo-self is NOT rebuilt for you: when you need it, build it in the command ("(cd compiler && ../bin/ergo build -o ../bin/ergo-self ./cmd/ergo) && …").
+- Any "systemd-run … nice -n 19" or waitload prefix in a command is removed inside the VM: pass the unit's lines unchanged.
+- What the command changes in the tree (a formatter, a generator, a ledger) comes back as a patch applied to your lane. A file it writes OUTSIDE the tree (a log under /tmp) stays in the VM: print what you need at the end of the command.
+- One command at a time per lane (a second waits). Start it in the background and wait for its end, as you do now.
+- Do NOT run go build, go test, bin/ergo, bin/ergo-self, scripts/mutants or scripts/residue on hel any more. A command of yours that is running on hel now may finish; start no new one here. The ONE exception: a "perf stat -e instructions:u" measurement, if the VM has no hardware counters (try it there first): that one runs on hel, alone, GOMAXPROCS=1.
+- If the wrapper itself fails (its lines start "vmrun:"), say the line in a question to the root; do not fall back to hel.
+
+## The prebuilt runtime tables (added 2026-12-21T09:02:44Z, the root)
+The tables of compiler/nativert name their compiler, and the unit VM's cc is not it: in the VM the generator refuses to write ("not written"). That is by design, not a red. A unit whose paths hold the prebuilt tables regenerates them ON HEL, and only them: from the lane, the generator (compiler/nativert/prebuilt.sh --target …, or go run ./scripts/nativert-prebuilt) under "flock /tmp/opencode/prebuilt-hel.lock", "nice -n 19", a systemd scope of 8G with MemorySwapMax=0, a 1700 s timeout, and only while /proc/loadavg's first number is under the load gate (/tmp/opencode/loadgate); then --check under the same wrapping. The tables are their own commit, after the C commit. The darwin table is never written on Linux (ruling 44); the darwin live digest file is. A unit whose paths do NOT hold the tables asks first.

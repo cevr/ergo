@@ -1,0 +1,46 @@
+ok CacheKeyDeterminismAndWarmParity (evaluated)
+ok DiscoverAssetSandboxAndCompanions (evaluated)
+ok DiscoverRecursiveAndSkips (evaluated)
+ok DiscoverWorkspaceMembersAndReplace (evaluated)
+ok GraphWaveLevelsAndCycle (evaluated)
+ok CollectImportGraphWithReplace (evaluated)
+ok ParseModFileValidates (evaluated)
+ok ParseGoModSingleBlockAndReplace (evaluated)
+ok ParseWorkFileRepoAndCycleRejections (evaluated)
+ok law ActionKeySensitiveToFileEdit (100 cases) (evaluated)
+ok law ActionKeyIgnoresFileInputOrder (100 cases) (evaluated)
+ok law TestActionKeySensitiveToSeedAndFilter (100 cases) (evaluated)
+ok law BuildActionKeySensitiveToModeAndPlatform (100 cases) (evaluated)
+ok law ExternCLibNeedsARootLinkLine (100 cases) (evaluated)
+ok law DiscoverAssetSortsCompanionsCanonically (100 cases) (evaluated)
+ok law AdmitFolderExcludesReserved (100 cases) (evaluated)
+ok law ScheduleRespectsDepsAndDeterminism (100 cases) (evaluated)
+ok law MapRuleValidatesAndMatchesExact (100 cases) (evaluated)
+ok law EscapePatternRejected (100 cases) (evaluated)
+ok law ModFileRoundtrip (100 cases) (evaluated)
+ok law ModFileLinkCLinesRoundTrip (100 cases) (evaluated)
+ok law WorkFileRoundtrip (100 cases) (evaluated)
+PASS (22 tests)
+ergo test: compiler/driver: 0 of 22 obligations proved and skipped, 22 run
+ergo test: compiler/driver: test CacheKeyDeterminismAndWarmParity: runs: --fresh
+ergo test: compiler/driver: test DiscoverAssetSandboxAndCompanions: runs: --fresh
+ergo test: compiler/driver: test DiscoverRecursiveAndSkips: runs: --fresh
+ergo test: compiler/driver: test DiscoverWorkspaceMembersAndReplace: runs: --fresh
+ergo test: compiler/driver: test GraphWaveLevelsAndCycle: runs: --fresh
+ergo test: compiler/driver: test CollectImportGraphWithReplace: runs: --fresh
+ergo test: compiler/driver: test ParseModFileValidates: runs: --fresh
+ergo test: compiler/driver: test ParseGoModSingleBlockAndReplace: runs: --fresh
+ergo test: compiler/driver: test ParseWorkFileRepoAndCycleRejections: runs: --fresh
+ergo test: compiler/driver: law ActionKeySensitiveToFileEdit: runs: --fresh
+ergo test: compiler/driver: law ActionKeyIgnoresFileInputOrder: runs: --fresh
+ergo test: compiler/driver: law TestActionKeySensitiveToSeedAndFilter: runs: --fresh
+ergo test: compiler/driver: law BuildActionKeySensitiveToModeAndPlatform: runs: --fresh
+ergo test: compiler/driver: law ExternCLibNeedsARootLinkLine: runs: --fresh
+ergo test: compiler/driver: law DiscoverAssetSortsCompanionsCanonically: runs: --fresh
+ergo test: compiler/driver: law AdmitFolderExcludesReserved: runs: --fresh
+ergo test: compiler/driver: law ScheduleRespectsDepsAndDeterminism: runs: --fresh
+ergo test: compiler/driver: law MapRuleValidatesAndMatchesExact: runs: --fresh
+ergo test: compiler/driver: law EscapePatternRejected: runs: --fresh
+ergo test: compiler/driver: law ModFileRoundtrip: runs: --fresh
+ergo test: compiler/driver: law ModFileLinkCLinesRoundTrip: runs: --fresh
+ergo test: compiler/driver: law WorkFileRoundtrip: runs: --fresh

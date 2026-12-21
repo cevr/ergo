@@ -1,0 +1,18 @@
+expr-method-call-drops-written-type-arguments: isolated: its test compiler/check/expr:law:MethodCallTakesWrittenTypeArguments is no Go test
+baseline: build tool ergo (deadline 1h0m0s)
+baseline: built tool ergo in 51s
+baseline: 1 named tests to run on the unmutated tree
+baseline: 1/1 compiler/check/expr:law:MethodCallTakesWrittenTypeArguments 50.1s
+baseline receipt: 1 named tests run on the unmutated tree
+expr-method-call-drops-written-type-arguments: build tool ergo (deadline 10m0s)
+expr-method-call-drops-written-type-arguments: built tool ergo in 2s
+expr-method-call-drops-written-type-arguments: run compiler/check/expr:law:MethodCallTakesWrittenTypeArguments (deadline 8m21s)
+expr-method-call-drops-written-type-arguments: killed compiler/check/expr:law:MethodCallTakesWrittenTypeArguments fail (86 s, 1 run, 0 stopped, 1 covering)
+coverage: not measured: the named tests judged every row (1)
+builds: 0 of mutated copies, 0 of the schemata tree
+killed    expr-method-call-drops-written-type-arguments  compiler/check/expr/call.ergo:1606  by compiler/check/expr:law:MethodCallTakesWrittenTypeArguments (fail)  [1 run, 0 stopped, 1 covering, 86 s]
+mutants: 1 judged: 1 killed
+receipt: 1 tests run on mutants (at most 1 on one), 0 stopped by a first kill
+killed only by:
+  expr-method-call-drops-written-type-arguments: killed only by compiler/check/expr:law:MethodCallTakesWrittenTypeArguments
+time: 3m25s

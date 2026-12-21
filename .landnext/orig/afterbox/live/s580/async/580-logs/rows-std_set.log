@@ -1,0 +1,4 @@
+killed only by:
+  std/set:law:AddHasRemoveHasNot: 1
+  std/set:law:SetAlgebra: 1
+summary: 2 killed, 0 survived, 0 invalid, 0 unjudged, 0 gap, 0 skipped

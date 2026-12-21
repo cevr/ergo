@@ -1,0 +1,208 @@
+ok Amd64UndefinedLabelAndEncodingExact
+ok A64PairRefusesAnUnscaledOffset
+ok ArmLdstAndGotRelocsMatchTheReference
+ok ArmRelocsRefuseWhatTheyCannotPatch
+ok PrebuiltArm64RelocTypesAreLinked
+ok ArmSplitSectionsLinkAsTextAndRodata
+ok Arm64RefusesWhatItCannotEncode
+ok CrossArchEncoderAndAddendRoundTrips
+ok MachOSectionAlignmentReadsAddressNotOffset
+ok BackwardBranchesLink
+ok ArmLinkDropsOnlyAnUnwindTable
+ok SharedObjectLoadsInAProgram
+ok NativeLinkAndExecuteSingleObjectExit42
+ok NativeLinkAndExecuteTwoObjectsPutsAndErgoAdd
+ok InProcessLinkAgreesWithLd
+ok NativeReadelfMatchesPureErgoDecoder
+ok EmitterCorpusRunsAlike
+ok A64TextMatchesGoObjdump
+ok LinkRefusesWhatItDoesNotLink
+ok MachOLinkRefusesAnImportLibSystemDoesNotList
+ok AdHocSignatureMatchesAKnownOne
+ok ObjectBssAndAlignInvariants
+ok FreestandingRuntimeLinksAndRuns
+ok LinkRefusesThreadLocalObjects
+ok RodataWordSharesOnlyEqualBits
+ok PrebuiltDarwinArm64ObjectsDecodeAsMachO64
+ok DecodeAndLinkUnalignedElfSectionOffset
+ok law Amd64BranchesAndFramesEncode (100 cases)
+ok law Amd64EmitterIsTheEncoder (100 cases)
+ok law Amd64FloatFormsEncode (100 cases)
+ok law ArchiveRoundTripsOddEvenAndLongNames (100 cases)
+ok law A64ResolvesMachOPairs (100 cases)
+ok law A64EncodeDecodeRoundTrip (100 cases)
+ok law A64FormsMatchArchitecturalWords (100 cases, 2 extra case(s): digest changed)
+ok law A64RefusesOutOfRange (100 cases)
+ok law PrebuiltArm64RuntimeLinks (100 cases, 1 extra case(s): digest changed)
+ok law Arm64BranchesLand (100 cases)
+ok law Arm64MoveImmMaterializes (100 cases)
+ok law Arm64FloatFormsEncode (100 cases)
+ok law BufPrimitivesRoundTrip (100 cases)
+ok law StrPoolInternRoundTrips (100 cases)
+ok law ELF64BuilderRoundTrips (100 cases)
+ok law MachO64BuilderRoundTrips (100 cases)
+ok law DecodersRejectCorruptedImages (100 cases)
+ok law LinuxArm64ELFImageAndRelocsHold (100 cases)
+ok law Ea64ReachKeepsOnlyReachedSections (100 cases)
+ok law Ea64SymtabNamesOnlyKeptSymbols (100 cases)
+ok law ASharedObjectExportsItsFunctions (100 cases)
+ok law Emitter.UnplacedLabelRefused for Amd64Asm (100 cases)
+ok law Emitter.UnplacedLabelRefused for Arm64Asm (100 cases)
+ok law Emitter.SavedRegsAreApartFromArgsAndScratch for Amd64Asm (100 cases)
+ok law Emitter.SavedRegsAreApartFromArgsAndScratch for Arm64Asm (100 cases)
+ok law Emitter.SavedRegsAreInTheFiberSwitchSet for Amd64Asm (100 cases)
+ok law Emitter.SavedRegsAreInTheFiberSwitchSet for Arm64Asm (100 cases)
+ok law CondWhere (proved: all 10 cases)
+ok law LinkMapsTheBssPage (100 cases)
+ok law LinkRWPagesAreFewest (100 cases)
+ok law ELFExecutableIsWellFormed (100 cases)
+ok law LinkStartsNoProcess (100 cases)
+ok law OneDescriptorPerType (100 cases)
+ok law LinkKeepsWhatIsReached (100 cases)
+ok law LinkResolvesArm64 (100 cases)
+ok law LinkExecutableDispatchesArm64AndKeepsWhatIsReached (100 cases, 2 extra case(s): digest changed)
+ok law MachOArm64AddendRoundTripsOrIsRefused (100 cases)
+ok law MachOExecutableIsWellFormed (100 cases)
+ok law MachOExecutableBindsLibSystemImports (100 cases, 2 extra case(s): digest changed)
+ok law MachOPrebuiltRuntimeLinksWellFormedImage (proved: all 2 cases)
+ok law AdHocSignatureHashesEveryPage (100 cases)
+ok law ObjectValidationRejectsBadReloc (100 cases)
+ok law exec.Runner.StartAgreesWithRun under elfDynOnHost (100 cases)
+ok law exec.Runner.StartAgreesWithRun under onNativeExecHost (100 cases)
+ok law exec.Runner.StartMergedInterleavesRun under elfDynOnHost (100 cases)
+ok law exec.Runner.StartMergedInterleavesRun under onNativeExecHost (100 cases)
+ok law exec.Runner.ShellRunsAsWritten under elfDynOnHost (100 cases)
+ok law exec.Runner.ShellRunsAsWritten under onNativeExecHost (100 cases)
+ok law exec.Runner.NotFoundNamesTheProgram under elfDynOnHost (100 cases)
+ok law exec.Runner.NotFoundNamesTheProgram under onNativeExecHost (100 cases)
+ok law exec.Runner.EnvIsExact under elfDynOnHost (100 cases)
+ok law exec.Runner.EnvIsExact under onNativeExecHost (100 cases)
+ok law exec.Runner.LookupUsesChildPath under elfDynOnHost (proved: 1 case)
+ok law exec.Runner.LookupUsesChildPath under onNativeExecHost (proved: 1 case)
+ok law exec.Runner.LostTransportIsFailed under elfDynOnHost (100 cases)
+ok law exec.Runner.LostTransportIsFailed under onNativeExecHost (100 cases)
+ok law fs.Files.LstatDirIsStatDir under elfDynOnHost (100 cases)
+ok law fs.Files.LstatDirIsStatDir under onNativeExecHost (100 cases)
+ok law fs.Files.ReadIsRepeatable under elfDynOnHost (100 cases)
+ok law fs.Files.ReadIsRepeatable under onNativeExecHost (100 cases)
+ok law fs.Writes.MkdirThenExists under elfDynOnHost (100 cases)
+ok law fs.Writes.MkdirThenExists under onNativeExecHost (100 cases)
+ok law fs.Writes.MkdirAllIsIdempotent under elfDynOnHost (100 cases)
+ok law fs.Writes.MkdirAllIsIdempotent under onNativeExecHost (100 cases)
+ok law fs.Writes.RemoveThenNotFound under elfDynOnHost (100 cases)
+ok law fs.Writes.RemoveThenNotFound under onNativeExecHost (100 cases)
+ok law fs.Writes.RenameMoves under elfDynOnHost (100 cases)
+ok law fs.Writes.RenameMoves under onNativeExecHost (100 cases)
+ok law fs.Writes.CrossDeviceMovesNothing under elfDynOnHost (100 cases)
+ok law fs.Writes.CrossDeviceMovesNothing under onNativeExecHost (100 cases)
+ok law fs.Writes.LostTransportIsFailed under elfDynOnHost (100 cases)
+ok law fs.Writes.LostTransportIsFailed under onNativeExecHost (100 cases)
+ok law os.Self.PidIsPositive under elfDynOnHost (proved: 1 case)
+ok law os.Self.PidIsPositive under onNativeExecHost (proved: 1 case)
+ok law os.Self.DirsAreAbsolute under elfDynOnHost (proved: 1 case)
+ok law os.Self.DirsAreAbsolute under onNativeExecHost (proved: 1 case)
+PASS (103 tests)
+ergo test: compiler/objfmt: 0 of 103 obligations proved and skipped, 103 run
+ergo test: compiler/objfmt: test Amd64UndefinedLabelAndEncodingExact: runs: --fresh
+ergo test: compiler/objfmt: test A64PairRefusesAnUnscaledOffset: runs: --fresh
+ergo test: compiler/objfmt: test ArmLdstAndGotRelocsMatchTheReference: runs: --fresh
+ergo test: compiler/objfmt: test ArmRelocsRefuseWhatTheyCannotPatch: runs: --fresh
+ergo test: compiler/objfmt: test PrebuiltArm64RelocTypesAreLinked: runs: --fresh
+ergo test: compiler/objfmt: test ArmSplitSectionsLinkAsTextAndRodata: runs: --fresh
+ergo test: compiler/objfmt: test Arm64RefusesWhatItCannotEncode: runs: --fresh
+ergo test: compiler/objfmt: test CrossArchEncoderAndAddendRoundTrips: runs: --fresh
+ergo test: compiler/objfmt: test MachOSectionAlignmentReadsAddressNotOffset: runs: --fresh
+ergo test: compiler/objfmt: test BackwardBranchesLink: runs: --fresh
+ergo test: compiler/objfmt: test ArmLinkDropsOnlyAnUnwindTable: runs: --fresh
+ergo test: compiler/objfmt: test SharedObjectLoadsInAProgram: runs: --fresh
+ergo test: compiler/objfmt: test NativeLinkAndExecuteSingleObjectExit42: runs: --fresh
+ergo test: compiler/objfmt: test NativeLinkAndExecuteTwoObjectsPutsAndErgoAdd: runs: --fresh
+ergo test: compiler/objfmt: test InProcessLinkAgreesWithLd: runs: --fresh
+ergo test: compiler/objfmt: test NativeReadelfMatchesPureErgoDecoder: runs: --fresh
+ergo test: compiler/objfmt: test EmitterCorpusRunsAlike: runs: --fresh
+ergo test: compiler/objfmt: test A64TextMatchesGoObjdump: runs: --fresh
+ergo test: compiler/objfmt: test LinkRefusesWhatItDoesNotLink: runs: --fresh
+ergo test: compiler/objfmt: test MachOLinkRefusesAnImportLibSystemDoesNotList: runs: --fresh
+ergo test: compiler/objfmt: test AdHocSignatureMatchesAKnownOne: runs: --fresh
+ergo test: compiler/objfmt: test ObjectBssAndAlignInvariants: runs: --fresh
+ergo test: compiler/objfmt: test FreestandingRuntimeLinksAndRuns: runs: --fresh
+ergo test: compiler/objfmt: test LinkRefusesThreadLocalObjects: runs: --fresh
+ergo test: compiler/objfmt: test RodataWordSharesOnlyEqualBits: runs: --fresh
+ergo test: compiler/objfmt: test PrebuiltDarwinArm64ObjectsDecodeAsMachO64: runs: --fresh
+ergo test: compiler/objfmt: test DecodeAndLinkUnalignedElfSectionOffset: runs: --fresh
+ergo test: compiler/objfmt: law Amd64BranchesAndFramesEncode: runs: --fresh
+ergo test: compiler/objfmt: law Amd64EmitterIsTheEncoder: runs: --fresh
+ergo test: compiler/objfmt: law Amd64FloatFormsEncode: runs: --fresh
+ergo test: compiler/objfmt: law ArchiveRoundTripsOddEvenAndLongNames: runs: --fresh
+ergo test: compiler/objfmt: law A64ResolvesMachOPairs: runs: --fresh
+ergo test: compiler/objfmt: law A64EncodeDecodeRoundTrip: runs: --fresh
+ergo test: compiler/objfmt: law A64FormsMatchArchitecturalWords: runs: --fresh
+ergo test: compiler/objfmt: law A64RefusesOutOfRange: runs: --fresh
+ergo test: compiler/objfmt: law PrebuiltArm64RuntimeLinks: runs: --fresh
+ergo test: compiler/objfmt: law Arm64BranchesLand: runs: --fresh
+ergo test: compiler/objfmt: law Arm64MoveImmMaterializes: runs: --fresh
+ergo test: compiler/objfmt: law Arm64FloatFormsEncode: runs: --fresh
+ergo test: compiler/objfmt: law BufPrimitivesRoundTrip: runs: --fresh
+ergo test: compiler/objfmt: law StrPoolInternRoundTrips: runs: --fresh
+ergo test: compiler/objfmt: law ELF64BuilderRoundTrips: runs: --fresh
+ergo test: compiler/objfmt: law MachO64BuilderRoundTrips: runs: --fresh
+ergo test: compiler/objfmt: law DecodersRejectCorruptedImages: runs: --fresh
+ergo test: compiler/objfmt: law LinuxArm64ELFImageAndRelocsHold: runs: --fresh
+ergo test: compiler/objfmt: law Ea64ReachKeepsOnlyReachedSections: runs: --fresh
+ergo test: compiler/objfmt: law Ea64SymtabNamesOnlyKeptSymbols: runs: --fresh
+ergo test: compiler/objfmt: law ASharedObjectExportsItsFunctions: runs: --fresh
+ergo test: compiler/objfmt: law Emitter.UnplacedLabelRefused for Amd64Asm: runs: --fresh
+ergo test: compiler/objfmt: law Emitter.UnplacedLabelRefused for Arm64Asm: runs: --fresh
+ergo test: compiler/objfmt: law Emitter.SavedRegsAreApartFromArgsAndScratch for Amd64Asm: runs: --fresh
+ergo test: compiler/objfmt: law Emitter.SavedRegsAreApartFromArgsAndScratch for Arm64Asm: runs: --fresh
+ergo test: compiler/objfmt: law Emitter.SavedRegsAreInTheFiberSwitchSet for Amd64Asm: runs: --fresh
+ergo test: compiler/objfmt: law Emitter.SavedRegsAreInTheFiberSwitchSet for Arm64Asm: runs: --fresh
+ergo test: compiler/objfmt: law CondWhere: runs: --fresh
+ergo test: compiler/objfmt: law LinkMapsTheBssPage: runs: --fresh
+ergo test: compiler/objfmt: law LinkRWPagesAreFewest: runs: --fresh
+ergo test: compiler/objfmt: law ELFExecutableIsWellFormed: runs: --fresh
+ergo test: compiler/objfmt: law LinkStartsNoProcess: runs: --fresh
+ergo test: compiler/objfmt: law OneDescriptorPerType: runs: --fresh
+ergo test: compiler/objfmt: law LinkKeepsWhatIsReached: runs: --fresh
+ergo test: compiler/objfmt: law LinkResolvesArm64: runs: --fresh
+ergo test: compiler/objfmt: law LinkExecutableDispatchesArm64AndKeepsWhatIsReached: runs: --fresh
+ergo test: compiler/objfmt: law MachOArm64AddendRoundTripsOrIsRefused: runs: --fresh
+ergo test: compiler/objfmt: law MachOExecutableIsWellFormed: runs: --fresh
+ergo test: compiler/objfmt: law MachOExecutableBindsLibSystemImports: runs: --fresh
+ergo test: compiler/objfmt: law MachOPrebuiltRuntimeLinksWellFormedImage: runs: --fresh
+ergo test: compiler/objfmt: law AdHocSignatureHashesEveryPage: runs: --fresh
+ergo test: compiler/objfmt: law ObjectValidationRejectsBadReloc: runs: --fresh
+ergo test: compiler/objfmt: law exec.Runner.StartAgreesWithRun under elfDynOnHost: runs: --fresh
+ergo test: compiler/objfmt: law exec.Runner.StartAgreesWithRun under onNativeExecHost: runs: --fresh
+ergo test: compiler/objfmt: law exec.Runner.StartMergedInterleavesRun under elfDynOnHost: runs: --fresh
+ergo test: compiler/objfmt: law exec.Runner.StartMergedInterleavesRun under onNativeExecHost: runs: --fresh
+ergo test: compiler/objfmt: law exec.Runner.ShellRunsAsWritten under elfDynOnHost: runs: --fresh
+ergo test: compiler/objfmt: law exec.Runner.ShellRunsAsWritten under onNativeExecHost: runs: --fresh
+ergo test: compiler/objfmt: law exec.Runner.NotFoundNamesTheProgram under elfDynOnHost: runs: --fresh
+ergo test: compiler/objfmt: law exec.Runner.NotFoundNamesTheProgram under onNativeExecHost: runs: --fresh
+ergo test: compiler/objfmt: law exec.Runner.EnvIsExact under elfDynOnHost: runs: --fresh
+ergo test: compiler/objfmt: law exec.Runner.EnvIsExact under onNativeExecHost: runs: --fresh
+ergo test: compiler/objfmt: law exec.Runner.LookupUsesChildPath under elfDynOnHost: runs: --fresh
+ergo test: compiler/objfmt: law exec.Runner.LookupUsesChildPath under onNativeExecHost: runs: --fresh
+ergo test: compiler/objfmt: law exec.Runner.LostTransportIsFailed under elfDynOnHost: runs: --fresh
+ergo test: compiler/objfmt: law exec.Runner.LostTransportIsFailed under onNativeExecHost: runs: --fresh
+ergo test: compiler/objfmt: law fs.Files.LstatDirIsStatDir under elfDynOnHost: runs: --fresh
+ergo test: compiler/objfmt: law fs.Files.LstatDirIsStatDir under onNativeExecHost: runs: --fresh
+ergo test: compiler/objfmt: law fs.Files.ReadIsRepeatable under elfDynOnHost: runs: --fresh
+ergo test: compiler/objfmt: law fs.Files.ReadIsRepeatable under onNativeExecHost: runs: --fresh
+ergo test: compiler/objfmt: law fs.Writes.MkdirThenExists under elfDynOnHost: runs: --fresh
+ergo test: compiler/objfmt: law fs.Writes.MkdirThenExists under onNativeExecHost: runs: --fresh
+ergo test: compiler/objfmt: law fs.Writes.MkdirAllIsIdempotent under elfDynOnHost: runs: --fresh
+ergo test: compiler/objfmt: law fs.Writes.MkdirAllIsIdempotent under onNativeExecHost: runs: --fresh
+ergo test: compiler/objfmt: law fs.Writes.RemoveThenNotFound under elfDynOnHost: runs: --fresh
+ergo test: compiler/objfmt: law fs.Writes.RemoveThenNotFound under onNativeExecHost: runs: --fresh
+ergo test: compiler/objfmt: law fs.Writes.RenameMoves under elfDynOnHost: runs: --fresh
+ergo test: compiler/objfmt: law fs.Writes.RenameMoves under onNativeExecHost: runs: --fresh
+ergo test: compiler/objfmt: law fs.Writes.CrossDeviceMovesNothing under elfDynOnHost: runs: --fresh
+ergo test: compiler/objfmt: law fs.Writes.CrossDeviceMovesNothing under onNativeExecHost: runs: --fresh
+ergo test: compiler/objfmt: law fs.Writes.LostTransportIsFailed under elfDynOnHost: runs: --fresh
+ergo test: compiler/objfmt: law fs.Writes.LostTransportIsFailed under onNativeExecHost: runs: --fresh
+ergo test: compiler/objfmt: law os.Self.PidIsPositive under elfDynOnHost: runs: --fresh
+ergo test: compiler/objfmt: law os.Self.PidIsPositive under onNativeExecHost: runs: --fresh
+ergo test: compiler/objfmt: law os.Self.DirsAreAbsolute under elfDynOnHost: runs: --fresh
+ergo test: compiler/objfmt: law os.Self.DirsAreAbsolute under onNativeExecHost: runs: --fresh

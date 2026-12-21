@@ -1,0 +1,10 @@
+NOT JUDGED:
+  TIMEOUT std-regex-emit-direct-skips-eof-tags: timeout
+  TIMEOUT std-regex-emit-start-anchor-ignores-zero: timeout
+  TIMEOUT std-regex-emit-table-drops-edge-tags: timeout
+  TIMEOUT std-regex-shape-many-dropped: timeout
+summary: 0 killed, 0 survived, 0 invalid, 4 unjudged, 0 gap, 0 skipped
+unjudged std-regex-emit-direct-skips-eof-tags: std/regex:law:EmittedCodeAppliesCaptureTagsAndStartAnchor: refused: ergo test: github.com/cevr/ergo/std/regex: refused: law EmittedCodeAppliesCaptureTagsAndStartAnchor: incomplete: step budget exceeded at regex/regex_test.ergo:411:14; the nb2 runner also refused: REFUSED law EmittedCodeAppliesCaptureTagsAndStartAnchor: nbN interp: step budget spent
+unjudged std-regex-emit-start-anchor-ignores-zero: std/regex:law:EmittedCodeAppliesCaptureTagsAndStartAnchor: refused: ergo test: github.com/cevr/ergo/std/regex: refused: law EmittedCodeAppliesCaptureTagsAndStartAnchor: incomplete: step budget exceeded at regex/regex_test.ergo:411:14; the nb2 runner also refused: REFUSED law EmittedCodeAppliesCaptureTagsAndStartAnchor: nbN interp: step budget spent
+unjudged std-regex-emit-table-drops-edge-tags: std/regex:law:EmittedCodeAppliesCaptureTagsAndStartAnchor: refused: ergo test: github.com/cevr/ergo/std/regex: refused: law EmittedCodeAppliesCaptureTagsAndStartAnchor: incomplete: step budget exceeded at regex/regex_test.ergo:410:2; the nb2 runner also refused: REFUSED law EmittedCodeAppliesCaptureTagsAndStartAnchor: nbN interp: step budget spent
+unjudged std-regex-shape-many-dropped: std/regex:law:EmittedCodeAppliesCaptureTagsAndStartAnchor: refused: ergo test: github.com/cevr/ergo/std/regex: refused: law EmittedCodeAppliesCaptureTagsAndStartAnchor: incomplete: step budget exceeded at regex/regex_test.ergo:411:6; the nb2 runner also refused: REFUSED law EmittedCodeAppliesCaptureTagsAndStartAnchor: nbN interp: step budget spent

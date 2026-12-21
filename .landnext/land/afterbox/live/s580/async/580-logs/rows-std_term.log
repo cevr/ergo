@@ -1,0 +1,25 @@
+NOT JUDGED:
+  TIMEOUT uc2-bright-offset: timeout
+  TIMEOUT uc2-dim-code: timeout
+  TIMEOUT uc2-indexed-unclamped: timeout
+  TIMEOUT uc2-plain-sgr: timeout
+  TIMEOUT uc2-rgb-blue-unclamped: timeout
+  TIMEOUT uc2-write-int-digits: timeout
+killed only by:
+  std/term:law:DecodeIsTheTable: 10
+  std/term:law:StripIsTheTable: 3
+  std/term:law:DetectIsTheEnvironment: 2
+  std/term:law:NestedRestoresInOrder: 2
+  std/term:law:DecodeNamesBytes: 1
+  std/term:law:NeverPaints: 1
+  std/term:law:PaintIsSGRAndReset: 1
+  std/term:law:RawRestores: 1
+  std/term:law:ScriptResizes: 1
+  std/term:law:termHostKey.HostReadKeyNamesByDecode: 1
+summary: 23 killed, 0 survived, 0 invalid, 6 unjudged, 0 gap, 0 skipped
+unjudged uc2-bright-offset: std/term:law:SGRIsTheTable: refused: error: 1 of 1 tests failed
+unjudged uc2-dim-code: std/term:law:SGRIsTheTable: refused: error: 1 of 1 tests failed
+unjudged uc2-indexed-unclamped: std/term:law:SGRIsTheTable: refused: error: 1 of 1 tests failed
+unjudged uc2-plain-sgr: std/term:law:SGRIsTheTable: refused: error: 1 of 1 tests failed
+unjudged uc2-rgb-blue-unclamped: std/term:law:SGRIsTheTable: refused: error: 1 of 1 tests failed
+unjudged uc2-write-int-digits: std/term:law:SGRIsTheTable: refused: error: 1 of 1 tests failed

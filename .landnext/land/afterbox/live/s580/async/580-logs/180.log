@@ -1,0 +1,250 @@
+ok MutArgumentIsReadAtTheCall
+ok PlaceholderLendsItsMutArguments
+ok ConversionToANamedTypeIsItsValue
+ok ExternGoCapReadsSliceCapacity
+ok RefusedCapTypeLeavesNoReservation
+ok AuthoritiesCrossPackagesInOneOrder
+ok WritesAfterCaptureShareASlot
+ok NamedFunctionTypeIsItsSignature
+ok MutParameterOfAFunctionValueIsThePlace
+ok LiteralPassedToAnImportedFunctionTypeStays
+ok LetZeroArray
+ok TailFailureOfAUnitBodyFails
+ok MapFieldWriteIsSeenThroughItsRecord
+ok StatementCatchIsUnit
+ok FieldWriteReadsItsOperandsFirst
+ok MutFieldArgumentBesideItsRecord
+ok AppendOfAStringElementIsAnElement
+ok PartialCatchPassesTheRestOn
+ok CatchOverAWithTakesItsBlocksFailures
+ok SharedPbResetsWiredAndInstArgs
+ok InitFollowsAFuncLiteralsBody
+ok ImportedFunctionIsAValue
+ok SecondInstanceOfOneLayoutVerifies
+ok MemberLawOwnerCapIsAParameterAndRuns
+ok LetBoundPlaceWorksOnPinnedLocalAndChains
+ok LetBoundPlaceRefusesUnsupportedForms
+ok TypeInGenericUnionWriteBack
+ok CheckerTypesPatternBoundLocals
+ok MemberLawLowersAtItsProvider
+ok TypedLetsLowerAtTheirWrittenType
+ok TypedAtRetainsNoDepTrees
+ok ContextsRunTo
+ok law AliasOfAPreludeFunctionIsThePreludes (100 cases)
+ok law AliasOfAPreludeFunctionSkipsBuiltinOpsAndArityMismatches (100 cases)
+ok law BareMemberLawTrailingBlockAndGenericOpsRun (100 cases, 4 extra case(s): digest changed)
+ok law BlockEndRunsItsExits (100 cases)
+ok law EmbeddedFileIsItsBytes (100 cases)
+ok law EmbeddedTreeImplementsFilesAndAgrees (100 cases)
+ok law TenNewtypesOneInstance (proved: 1 case)
+ok law RowArgInstancesKeepTypeIdentity (proved: 1 case)
+ok law DerivedProviderConstructionLowers (100 cases)
+ok law LiteralArgumentInAnInstanceReadsItsOwnRow (100 cases)
+ok law ContextLiteralIncludesAndReplaces (100 cases)
+ok law InterfaceTypedCapabilityProviderBindsDirectly (100 cases)
+ok law MixedRowVariableAndConcreteCapLowers (100 cases)
+ok law DerivedFuncProviderRunsOperations (proved: all 2 cases)
+ok law DerivedScriptProviderHoldsAndReleases (proved: all 2 cases)
+ok law UnheldOperationRefusesOnlyWhenCalled (100 cases, 1 extra case(s): digest changed)
+ok law HandleCapabilityProviderAndSuppliedClosureCapLower (100 cases)
+ok law DerivedCapsResolvesInstantiatedRowMembers (100 cases)
+ok law ClosureReturnedOverARowVariableRuns (100 cases, 1 extra case(s): digest changed)
+ok law ClosuresInASliceOverARowVariableRun (100 cases, 1 extra case(s): digest changed)
+ok law ClosureReadingALoopCounterSeesEachValue (100 cases)
+ok law SeqValueCallLowersAsItsSignature (100 cases)
+ok law BareOperationInALiteralReachesTheProvider (100 cases)
+ok law BuiltinEncodeOmittableAndNullableAgree (100 cases, 1 extra case(s): digest changed)
+ok law BuiltinEncodeWritesTheWiredRow (100 cases, 1 extra case(s): digest changed)
+ok law BuiltinCodecByNamePairAgrees (100 cases)
+ok law BuiltinDecodeReadsTheWiredRow (100 cases, 2 extra case(s): digest changed)
+ok law BuiltinEncodeWritesInlineUnionVariants (100 cases)
+ok law realStd.BuiltinEncodeWireBareValueAgrees under onRealStd (100 cases)
+ok law realStd.BuiltinDecodeWireBareValueAgrees under onRealStd (100 cases)
+ok law BuiltinDecodeWireOmittableAndNullableAgree (100 cases)
+ok law BuiltinEncodeMapSortsKeysAndAgrees (100 cases)
+ok law BuiltinCodecEncodeTupleAgrees (100 cases)
+ok law WithOfAContextValueBindsForTheBody (proved: 1 case)
+ok law TryInTestDeclEscapes (proved: 1 case)
+ok law FrameEndStopsItsSetMembers (proved: 1 case)
+ok law FrameEndClosesItsCapturedCloser (proved: 1 case)
+ok law AssertFloatAndByteSliceLiteralsLower (100 cases)
+ok law CatchOnGenericOperationCallLowers (100 cases, 4 extra case(s): digest changed)
+ok law ParenthesizedAssignTargetLowers (100 cases)
+ok law MatchArmsWidenVariantToUnion (100 cases, 1 extra case(s): digest changed)
+ok law AssertLitTextFormatsUnionsAndNestedSlices (100 cases)
+ok law AssertFailureFormatsTupleOperand (100 cases)
+ok law QualifiedBareUnitVariantIsAValue (100 cases, 2 extra case(s): digest changed)
+ok law LenOnAnIndexReceiver (proved: 1 case)
+ok law DurationInterpolatesAsGoString (proved: 1 case)
+ok law BitwiseWithUntypedLiteralMatchesPeerWidth (100 cases)
+ok law ImportedMachineInitialValueLowersAndRuns (100 cases, 1 extra case(s): digest changed)
+ok law AListenersAcceptLowersToItsConnBody (proved: 1 case)
+ok law CRowSlicesAreSlicesOfTheirElement (100 cases)
+ok law CmpMinMaxMatchesGoPerInstance (proved: 1 case)
+ok law WidePushAndWideGetScopeAndShadow (proved: 1 case)
+ok law ExternErgoRowForwardsCapabilityRow (100 cases, 1 extra case(s): digest changed)
+ok law ArenaTakeEmptiesItsSlot (proved: 1 case)
+ok law WiredNeedsOnlyCallerRecordsDecodeRow (100 cases)
+ok law WiredRowExcludesCalleeConcreteFailures (100 cases)
+ok law CatchDistinguishesSameNamedFailuresAcrossPackages (proved: 1 case)
+ok law NestedPartialCatchHandlesRemainingFailures (100 cases, 1 extra case(s): digest changed)
+ok law FailuresShapeAgreesWithTheInterpreter (proved: 1 case)
+ok law ExitActionsRunOnEveryRoute (100 cases)
+ok law EquationLawSliceAndStringFuncParamsHold (100 cases)
+ok law SnapshotWithInitsOrdersPackageLets (100 cases)
+ok law InitReachingAProvidersOperationsLowers (100 cases)
+ok law HandleRowTakesTheHandleTypeArguments (100 cases)
+ok law QueueOfCloserReleasesRejectedAndDrained (100 cases, 1 extra case(s): digest changed)
+ok law ErgoHandleMethodWrapsCrossTypeReturn (proved: 1 case)
+ok law ErgoTypeRowLowersWithAliasAndClone (proved: 1 case)
+ok law PerCallDescHandleLowersAndBalancesRC (100 cases)
+ok law GenericOpIsItsInstance (100 cases)
+ok law SharedBodyKeepsSyncNewRefResultLayout (proved: 1 case)
+ok law MatchNameBinderOnTupleLiteralSubjectRuns (100 cases)
+ok law ScalarMatchNameBinderBindsSubject (100 cases)
+ok law ParseUint64HighBoundAndMapLenRefinementsRun (100 cases)
+ok law ParseRefinedAfterSidesAgrees (100 cases)
+ok law LetBoundPlaceAgreesWithDirectPlace (100 cases)
+ok law FuncRangeInLawBodyPropagatesTriedFailure (100 cases, 1 extra case(s): digest changed)
+ok law ImportedNamedContextConvertsToValue (100 cases)
+ok law PositionalVariantLiteralInABranch (100 cases)
+ok law ConstraintMemberOnGenericProviderAgrees (100 cases)
+ok law LowerSelfLawHandlesSliceIntrinsicAndGenericMethod (100 cases)
+ok law ThreeIndexSliceAgreesAndChecksMaxBound (100 cases, 3 extra case(s): digest changed)
+ok law TestFixtureWithStdBindsAmbientContext (100 cases)
+ok law TaskExitPreservesOverStepsAndStoppedStatus (100 cases)
+ok law TaskAlarmCancelsAndFiresAfterSettled (proved: all 2 cases)
+ok law typedOfSuite.TypedOfCountIsSizeIndependent under onTypedOfHost (100 cases)
+ok law GenericOperationNamedTypeLowersAtSubst (100 cases)
+ok law MachineDeclarationValueLowers (100 cases)
+ok law MachineInitialBareVariantLowers (100 cases)
+ok law MapGetEqualsNoneLowers (100 cases, 4 extra case(s): digest changed)
+ok law ContextLiteralWithNeedsHeaderConvertsToValue (100 cases, 1 extra case(s): digest changed)
+ok law fs.Files.LstatDirIsStatDir for stdOverlay (100 cases)
+ok law fs.Files.ReadIsRepeatable for stdOverlay (100 cases)
+PASS (124 tests)
+ergo test: compiler/nb2/fromcheck: 0 of 124 obligations proved and skipped, 124 run
+ergo test: compiler/nb2/fromcheck: test MutArgumentIsReadAtTheCall: runs: --fresh
+ergo test: compiler/nb2/fromcheck: test PlaceholderLendsItsMutArguments: runs: --fresh
+ergo test: compiler/nb2/fromcheck: test ConversionToANamedTypeIsItsValue: runs: --fresh
+ergo test: compiler/nb2/fromcheck: test ExternGoCapReadsSliceCapacity: runs: --fresh
+ergo test: compiler/nb2/fromcheck: test RefusedCapTypeLeavesNoReservation: runs: --fresh
+ergo test: compiler/nb2/fromcheck: test AuthoritiesCrossPackagesInOneOrder: runs: --fresh
+ergo test: compiler/nb2/fromcheck: test WritesAfterCaptureShareASlot: runs: --fresh
+ergo test: compiler/nb2/fromcheck: test NamedFunctionTypeIsItsSignature: runs: --fresh
+ergo test: compiler/nb2/fromcheck: test MutParameterOfAFunctionValueIsThePlace: runs: --fresh
+ergo test: compiler/nb2/fromcheck: test LiteralPassedToAnImportedFunctionTypeStays: runs: --fresh
+ergo test: compiler/nb2/fromcheck: test LetZeroArray: runs: --fresh
+ergo test: compiler/nb2/fromcheck: test TailFailureOfAUnitBodyFails: runs: --fresh
+ergo test: compiler/nb2/fromcheck: test MapFieldWriteIsSeenThroughItsRecord: runs: --fresh
+ergo test: compiler/nb2/fromcheck: test StatementCatchIsUnit: runs: --fresh
+ergo test: compiler/nb2/fromcheck: test FieldWriteReadsItsOperandsFirst: runs: --fresh
+ergo test: compiler/nb2/fromcheck: test MutFieldArgumentBesideItsRecord: runs: --fresh
+ergo test: compiler/nb2/fromcheck: test AppendOfAStringElementIsAnElement: runs: --fresh
+ergo test: compiler/nb2/fromcheck: test PartialCatchPassesTheRestOn: runs: --fresh
+ergo test: compiler/nb2/fromcheck: test CatchOverAWithTakesItsBlocksFailures: runs: --fresh
+ergo test: compiler/nb2/fromcheck: test SharedPbResetsWiredAndInstArgs: runs: --fresh
+ergo test: compiler/nb2/fromcheck: test InitFollowsAFuncLiteralsBody: runs: --fresh
+ergo test: compiler/nb2/fromcheck: test ImportedFunctionIsAValue: runs: --fresh
+ergo test: compiler/nb2/fromcheck: test SecondInstanceOfOneLayoutVerifies: runs: --fresh
+ergo test: compiler/nb2/fromcheck: test MemberLawOwnerCapIsAParameterAndRuns: runs: --fresh
+ergo test: compiler/nb2/fromcheck: test LetBoundPlaceWorksOnPinnedLocalAndChains: runs: --fresh
+ergo test: compiler/nb2/fromcheck: test LetBoundPlaceRefusesUnsupportedForms: runs: --fresh
+ergo test: compiler/nb2/fromcheck: test TypeInGenericUnionWriteBack: runs: --fresh
+ergo test: compiler/nb2/fromcheck: test CheckerTypesPatternBoundLocals: runs: --fresh
+ergo test: compiler/nb2/fromcheck: test MemberLawLowersAtItsProvider: runs: --fresh
+ergo test: compiler/nb2/fromcheck: test TypedLetsLowerAtTheirWrittenType: runs: --fresh
+ergo test: compiler/nb2/fromcheck: test TypedAtRetainsNoDepTrees: runs: --fresh
+ergo test: compiler/nb2/fromcheck: test ContextsRunTo: runs: --fresh
+ergo test: compiler/nb2/fromcheck: law AliasOfAPreludeFunctionIsThePreludes: runs: --fresh
+ergo test: compiler/nb2/fromcheck: law AliasOfAPreludeFunctionSkipsBuiltinOpsAndArityMismatches: runs: --fresh
+ergo test: compiler/nb2/fromcheck: law BareMemberLawTrailingBlockAndGenericOpsRun: runs: --fresh
+ergo test: compiler/nb2/fromcheck: law BlockEndRunsItsExits: runs: --fresh
+ergo test: compiler/nb2/fromcheck: law EmbeddedFileIsItsBytes: runs: --fresh
+ergo test: compiler/nb2/fromcheck: law EmbeddedTreeImplementsFilesAndAgrees: runs: --fresh
+ergo test: compiler/nb2/fromcheck: law TenNewtypesOneInstance: runs: --fresh
+ergo test: compiler/nb2/fromcheck: law RowArgInstancesKeepTypeIdentity: runs: --fresh
+ergo test: compiler/nb2/fromcheck: law DerivedProviderConstructionLowers: runs: --fresh
+ergo test: compiler/nb2/fromcheck: law LiteralArgumentInAnInstanceReadsItsOwnRow: runs: --fresh
+ergo test: compiler/nb2/fromcheck: law ContextLiteralIncludesAndReplaces: runs: --fresh
+ergo test: compiler/nb2/fromcheck: law InterfaceTypedCapabilityProviderBindsDirectly: runs: --fresh
+ergo test: compiler/nb2/fromcheck: law MixedRowVariableAndConcreteCapLowers: runs: --fresh
+ergo test: compiler/nb2/fromcheck: law DerivedFuncProviderRunsOperations: runs: --fresh
+ergo test: compiler/nb2/fromcheck: law DerivedScriptProviderHoldsAndReleases: runs: --fresh
+ergo test: compiler/nb2/fromcheck: law UnheldOperationRefusesOnlyWhenCalled: runs: --fresh
+ergo test: compiler/nb2/fromcheck: law HandleCapabilityProviderAndSuppliedClosureCapLower: runs: --fresh
+ergo test: compiler/nb2/fromcheck: law DerivedCapsResolvesInstantiatedRowMembers: runs: --fresh
+ergo test: compiler/nb2/fromcheck: law ClosureReturnedOverARowVariableRuns: runs: --fresh
+ergo test: compiler/nb2/fromcheck: law ClosuresInASliceOverARowVariableRun: runs: --fresh
+ergo test: compiler/nb2/fromcheck: law ClosureReadingALoopCounterSeesEachValue: runs: --fresh
+ergo test: compiler/nb2/fromcheck: law SeqValueCallLowersAsItsSignature: runs: --fresh
+ergo test: compiler/nb2/fromcheck: law BareOperationInALiteralReachesTheProvider: runs: --fresh
+ergo test: compiler/nb2/fromcheck: law BuiltinEncodeOmittableAndNullableAgree: runs: --fresh
+ergo test: compiler/nb2/fromcheck: law BuiltinEncodeWritesTheWiredRow: runs: --fresh
+ergo test: compiler/nb2/fromcheck: law BuiltinCodecByNamePairAgrees: runs: --fresh
+ergo test: compiler/nb2/fromcheck: law BuiltinDecodeReadsTheWiredRow: runs: --fresh
+ergo test: compiler/nb2/fromcheck: law BuiltinEncodeWritesInlineUnionVariants: runs: --fresh
+ergo test: compiler/nb2/fromcheck: law realStd.BuiltinEncodeWireBareValueAgrees under onRealStd: runs: --fresh
+ergo test: compiler/nb2/fromcheck: law realStd.BuiltinDecodeWireBareValueAgrees under onRealStd: runs: --fresh
+ergo test: compiler/nb2/fromcheck: law BuiltinDecodeWireOmittableAndNullableAgree: runs: --fresh
+ergo test: compiler/nb2/fromcheck: law BuiltinEncodeMapSortsKeysAndAgrees: runs: --fresh
+ergo test: compiler/nb2/fromcheck: law BuiltinCodecEncodeTupleAgrees: runs: --fresh
+ergo test: compiler/nb2/fromcheck: law WithOfAContextValueBindsForTheBody: runs: --fresh
+ergo test: compiler/nb2/fromcheck: law TryInTestDeclEscapes: runs: --fresh
+ergo test: compiler/nb2/fromcheck: law FrameEndStopsItsSetMembers: runs: --fresh
+ergo test: compiler/nb2/fromcheck: law FrameEndClosesItsCapturedCloser: runs: --fresh
+ergo test: compiler/nb2/fromcheck: law AssertFloatAndByteSliceLiteralsLower: runs: --fresh
+ergo test: compiler/nb2/fromcheck: law CatchOnGenericOperationCallLowers: runs: --fresh
+ergo test: compiler/nb2/fromcheck: law ParenthesizedAssignTargetLowers: runs: --fresh
+ergo test: compiler/nb2/fromcheck: law MatchArmsWidenVariantToUnion: runs: --fresh
+ergo test: compiler/nb2/fromcheck: law AssertLitTextFormatsUnionsAndNestedSlices: runs: --fresh
+ergo test: compiler/nb2/fromcheck: law AssertFailureFormatsTupleOperand: runs: --fresh
+ergo test: compiler/nb2/fromcheck: law QualifiedBareUnitVariantIsAValue: runs: --fresh
+ergo test: compiler/nb2/fromcheck: law LenOnAnIndexReceiver: runs: --fresh
+ergo test: compiler/nb2/fromcheck: law DurationInterpolatesAsGoString: runs: --fresh
+ergo test: compiler/nb2/fromcheck: law BitwiseWithUntypedLiteralMatchesPeerWidth: runs: --fresh
+ergo test: compiler/nb2/fromcheck: law ImportedMachineInitialValueLowersAndRuns: runs: --fresh
+ergo test: compiler/nb2/fromcheck: law AListenersAcceptLowersToItsConnBody: runs: --fresh
+ergo test: compiler/nb2/fromcheck: law CRowSlicesAreSlicesOfTheirElement: runs: --fresh
+ergo test: compiler/nb2/fromcheck: law CmpMinMaxMatchesGoPerInstance: runs: --fresh
+ergo test: compiler/nb2/fromcheck: law WidePushAndWideGetScopeAndShadow: runs: --fresh
+ergo test: compiler/nb2/fromcheck: law ExternErgoRowForwardsCapabilityRow: runs: --fresh
+ergo test: compiler/nb2/fromcheck: law ArenaTakeEmptiesItsSlot: runs: --fresh
+ergo test: compiler/nb2/fromcheck: law WiredNeedsOnlyCallerRecordsDecodeRow: runs: --fresh
+ergo test: compiler/nb2/fromcheck: law WiredRowExcludesCalleeConcreteFailures: runs: --fresh
+ergo test: compiler/nb2/fromcheck: law CatchDistinguishesSameNamedFailuresAcrossPackages: runs: --fresh
+ergo test: compiler/nb2/fromcheck: law NestedPartialCatchHandlesRemainingFailures: runs: --fresh
+ergo test: compiler/nb2/fromcheck: law FailuresShapeAgreesWithTheInterpreter: runs: --fresh
+ergo test: compiler/nb2/fromcheck: law ExitActionsRunOnEveryRoute: runs: --fresh
+ergo test: compiler/nb2/fromcheck: law EquationLawSliceAndStringFuncParamsHold: runs: --fresh
+ergo test: compiler/nb2/fromcheck: law SnapshotWithInitsOrdersPackageLets: runs: --fresh
+ergo test: compiler/nb2/fromcheck: law InitReachingAProvidersOperationsLowers: runs: --fresh
+ergo test: compiler/nb2/fromcheck: law HandleRowTakesTheHandleTypeArguments: runs: --fresh
+ergo test: compiler/nb2/fromcheck: law QueueOfCloserReleasesRejectedAndDrained: runs: --fresh
+ergo test: compiler/nb2/fromcheck: law ErgoHandleMethodWrapsCrossTypeReturn: runs: --fresh
+ergo test: compiler/nb2/fromcheck: law ErgoTypeRowLowersWithAliasAndClone: runs: --fresh
+ergo test: compiler/nb2/fromcheck: law PerCallDescHandleLowersAndBalancesRC: runs: --fresh
+ergo test: compiler/nb2/fromcheck: law GenericOpIsItsInstance: runs: --fresh
+ergo test: compiler/nb2/fromcheck: law SharedBodyKeepsSyncNewRefResultLayout: runs: --fresh
+ergo test: compiler/nb2/fromcheck: law MatchNameBinderOnTupleLiteralSubjectRuns: runs: --fresh
+ergo test: compiler/nb2/fromcheck: law ScalarMatchNameBinderBindsSubject: runs: --fresh
+ergo test: compiler/nb2/fromcheck: law ParseUint64HighBoundAndMapLenRefinementsRun: runs: --fresh
+ergo test: compiler/nb2/fromcheck: law ParseRefinedAfterSidesAgrees: runs: --fresh
+ergo test: compiler/nb2/fromcheck: law LetBoundPlaceAgreesWithDirectPlace: runs: --fresh
+ergo test: compiler/nb2/fromcheck: law FuncRangeInLawBodyPropagatesTriedFailure: runs: --fresh
+ergo test: compiler/nb2/fromcheck: law ImportedNamedContextConvertsToValue: runs: --fresh
+ergo test: compiler/nb2/fromcheck: law PositionalVariantLiteralInABranch: runs: --fresh
+ergo test: compiler/nb2/fromcheck: law ConstraintMemberOnGenericProviderAgrees: runs: --fresh
+ergo test: compiler/nb2/fromcheck: law LowerSelfLawHandlesSliceIntrinsicAndGenericMethod: runs: --fresh
+ergo test: compiler/nb2/fromcheck: law ThreeIndexSliceAgreesAndChecksMaxBound: runs: --fresh
+ergo test: compiler/nb2/fromcheck: law TestFixtureWithStdBindsAmbientContext: runs: --fresh
+ergo test: compiler/nb2/fromcheck: law TaskExitPreservesOverStepsAndStoppedStatus: runs: --fresh
+ergo test: compiler/nb2/fromcheck: law TaskAlarmCancelsAndFiresAfterSettled: runs: --fresh
+ergo test: compiler/nb2/fromcheck: law typedOfSuite.TypedOfCountIsSizeIndependent under onTypedOfHost: runs: --fresh
+ergo test: compiler/nb2/fromcheck: law GenericOperationNamedTypeLowersAtSubst: runs: --fresh
+ergo test: compiler/nb2/fromcheck: law MachineDeclarationValueLowers: runs: --fresh
+ergo test: compiler/nb2/fromcheck: law MachineInitialBareVariantLowers: runs: --fresh
+ergo test: compiler/nb2/fromcheck: law MapGetEqualsNoneLowers: runs: --fresh
+ergo test: compiler/nb2/fromcheck: law ContextLiteralWithNeedsHeaderConvertsToValue: runs: --fresh
+ergo test: compiler/nb2/fromcheck: law fs.Files.LstatDirIsStatDir for stdOverlay: runs: --fresh
+ergo test: compiler/nb2/fromcheck: law fs.Files.ReadIsRepeatable for stdOverlay: runs: --fresh

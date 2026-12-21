@@ -1,0 +1,202 @@
+ok ColumnsGroupCarriesItsLast
+ok MemberBracketsClosedBeforeTheError
+ok ContextEntryKeysUnterminatedString
+ok FailedScanIllegalCarriesEnd
+ok RecordWhereIsAccepted
+ok WhereasIsNotWhere
+ok CallsPlanShapeIsRefusedAtDerive
+ok LentTypeParamIsMarked
+ok OwnTypeParamIsMarked
+ok MutOperationIsMarked
+ok WireKeyNamesOneField
+ok MachineEntrySetTwice
+ok ExternMethodTargetMayBeAGoFunction
+ok ExternTargetNamesItsBuiltin
+ok ExternCRefusesTheGoOnlyForms
+ok RewriteLawTakesNoWhen
+ok RewriteLawIsAnEquation
+ok RewriteSideIsOneExpression
+ok LetMutBindsNoAlternatives
+ok LetAlternativesTakeNoType
+ok LetPatternIsBounded
+ok KeepsClauseKeepsItsWhen
+ok FactClausesParseInSignature
+ok FactWordsAreResultTypes
+ok OwnAsParameterName
+ok PureClauseBeforeParameterType
+ok EntryPrefixBeforeFunc
+ok MutTypeKeepsItsToken
+ok KeywordParameterSaysKeyword
+ok KeywordBeforeMutSaysKeyword
+ok RowInParenthesesSaysBare
+ok ContextLiteralParsesFails
+ok RetiredWordsAreNames
+ok OldTakesNamesOwn
+ok OldProvidesIsGone
+ok OldEscapingNamesOwn
+ok InvalidUTF8ByteNamesItsValue
+ok NBSPNamesItsCodePoint
+ok SkipScansAsIdent
+ok PathElementDoesNotStartWithDigit
+ok RawStringEndsPastBackquote
+ok RawStringOpenReportedAtBackquote
+ok OpenInterpolationReportedAtOpeningQuote
+ok NewlineInInterpolationIsNewlineInString
+ok RuneTokenEndsAtClosingQuote
+ok QuoteRuneIsGos
+ok SegmentEndStepsOverEscapedQuote
+ok TypeSetTildeTerms
+ok TypeSetBeforeAnOperation
+ok OneTypeSetMember
+ok VariantHoldsNoTypeSet
+ok MapTakesItsHashing
+ok law DirectivesAreOneWalk (100 cases) (evaluated)
+ok law ColumnsCarryTokenEnds (proved: all 1 cases) (evaluated)
+ok law ColumnsSayWhenTheParseFailed (proved: all 1 cases) (evaluated)
+ok law KeywordTableIsTheRule (100 cases) (evaluated)
+ok law LinesStartAfterNewlines (100 cases) (evaluated)
+ok law FailureReportsItsOwnPosition (100 cases) (evaluated)
+ok law ChildrenBeforeParent (100 cases) (evaluated)
+ok law OneParent (100 cases) (evaluated)
+ok law RootLast (100 cases) (evaluated)
+ok law ViewRoundTrips (100 cases)
+ok law ExtraTiles (100 cases)
+ok law ChildrenBeforeParentAnySource (100 cases)
+ok law ChunksTile (100 cases)
+ok law ParseAllIsEachParse (100 cases)
+ok law ParseStopsAtEOF (proved: 1 case)
+ok law LookaheadStopsAtTheLexicalError (100 cases)
+ok law BlankLineEndsACommentGroup (100 cases)
+ok law DocGroupsAndDirectives (100 cases)
+ok law TypeShapeVerdictsAreTheSyntaxRule (100 cases)
+ok law TypeSetOrFieldGroupIsTheGrammar (100 cases)
+ok law ExternCParsesAndFormatsBack (100 cases)
+ok law TopLevelPropertyLawTakesNoTypeParams (100 cases)
+ok law TryWrapsItsOperand (100 cases, 1 extra case(s): digest changed)
+ok law AlternativesExpansionIsBounded (100 cases)
+ok law CaseBarIsTheCommaList (100 cases)
+ok law SkipStartsOnlyBeforeALiteral (100 cases, 1 extra case(s): digest changed)
+ok law SkipReasonIsWrittenInTheSource (100 cases)
+ok law DieIsNotAValue (100 cases)
+ok law LetsMatchTheirTwins (100 cases)
+ok law ForIndexBindsOneShape (100 cases)
+ok law PackageLetPatternIsOneShape (100 cases)
+ok law RowInTypeKeepsEveryElement (100 cases)
+ok law BinaryOperandsAreTheirWords (proved: 1 case)
+ok law scanAllocs.ScanPresizesTokenColumns under onScanAllocs (proved: 1 case)
+ok law SemiMasksAreTheRule (100 cases)
+ok law ClassesAreTheRule (100 cases)
+ok law OpFastIsOpKind (100 cases)
+ok law PunctIsOperator (100 cases)
+ok law OneRuneOctalAgreesWithStrconv (100 cases)
+ok law SkipEndsAtItsReason (proved: 1 case)
+ok law IfEndsAtItsElse (100 cases)
+ok law StartsAdvance (100 cases)
+ok law EndsAreStored (100 cases)
+ok law EndRescans (100 cases)
+ok law RecKeepsTheOrderWritten (100 cases)
+ok law RecCutsTheStackToItsMark (100 cases)
+ok law RewindCutsTheExtraPool (100 cases)
+ok law ZeroWordIsNoChild (proved: 1 case)
+PASS (100 tests)
+ergo test: compiler/syntax: 0 of 100 obligations proved and skipped, 100 run
+ergo test: compiler/syntax: test ColumnsGroupCarriesItsLast: runs: --fresh
+ergo test: compiler/syntax: test MemberBracketsClosedBeforeTheError: runs: --fresh
+ergo test: compiler/syntax: test ContextEntryKeysUnterminatedString: runs: --fresh
+ergo test: compiler/syntax: test FailedScanIllegalCarriesEnd: runs: --fresh
+ergo test: compiler/syntax: test RecordWhereIsAccepted: runs: --fresh
+ergo test: compiler/syntax: test WhereasIsNotWhere: runs: --fresh
+ergo test: compiler/syntax: test CallsPlanShapeIsRefusedAtDerive: runs: --fresh
+ergo test: compiler/syntax: test LentTypeParamIsMarked: runs: --fresh
+ergo test: compiler/syntax: test OwnTypeParamIsMarked: runs: --fresh
+ergo test: compiler/syntax: test MutOperationIsMarked: runs: --fresh
+ergo test: compiler/syntax: test WireKeyNamesOneField: runs: --fresh
+ergo test: compiler/syntax: test MachineEntrySetTwice: runs: --fresh
+ergo test: compiler/syntax: test ExternMethodTargetMayBeAGoFunction: runs: --fresh
+ergo test: compiler/syntax: test ExternTargetNamesItsBuiltin: runs: --fresh
+ergo test: compiler/syntax: test ExternCRefusesTheGoOnlyForms: runs: --fresh
+ergo test: compiler/syntax: test RewriteLawTakesNoWhen: runs: --fresh
+ergo test: compiler/syntax: test RewriteLawIsAnEquation: runs: --fresh
+ergo test: compiler/syntax: test RewriteSideIsOneExpression: runs: --fresh
+ergo test: compiler/syntax: test LetMutBindsNoAlternatives: runs: --fresh
+ergo test: compiler/syntax: test LetAlternativesTakeNoType: runs: --fresh
+ergo test: compiler/syntax: test LetPatternIsBounded: runs: --fresh
+ergo test: compiler/syntax: test KeepsClauseKeepsItsWhen: runs: --fresh
+ergo test: compiler/syntax: test FactClausesParseInSignature: runs: --fresh
+ergo test: compiler/syntax: test FactWordsAreResultTypes: runs: --fresh
+ergo test: compiler/syntax: test OwnAsParameterName: runs: --fresh
+ergo test: compiler/syntax: test PureClauseBeforeParameterType: runs: --fresh
+ergo test: compiler/syntax: test EntryPrefixBeforeFunc: runs: --fresh
+ergo test: compiler/syntax: test MutTypeKeepsItsToken: runs: --fresh
+ergo test: compiler/syntax: test KeywordParameterSaysKeyword: runs: --fresh
+ergo test: compiler/syntax: test KeywordBeforeMutSaysKeyword: runs: --fresh
+ergo test: compiler/syntax: test RowInParenthesesSaysBare: runs: --fresh
+ergo test: compiler/syntax: test ContextLiteralParsesFails: runs: --fresh
+ergo test: compiler/syntax: test RetiredWordsAreNames: runs: --fresh
+ergo test: compiler/syntax: test OldTakesNamesOwn: runs: --fresh
+ergo test: compiler/syntax: test OldProvidesIsGone: runs: --fresh
+ergo test: compiler/syntax: test OldEscapingNamesOwn: runs: --fresh
+ergo test: compiler/syntax: test InvalidUTF8ByteNamesItsValue: runs: --fresh
+ergo test: compiler/syntax: test NBSPNamesItsCodePoint: runs: --fresh
+ergo test: compiler/syntax: test SkipScansAsIdent: runs: --fresh
+ergo test: compiler/syntax: test PathElementDoesNotStartWithDigit: runs: --fresh
+ergo test: compiler/syntax: test RawStringEndsPastBackquote: runs: --fresh
+ergo test: compiler/syntax: test RawStringOpenReportedAtBackquote: runs: --fresh
+ergo test: compiler/syntax: test OpenInterpolationReportedAtOpeningQuote: runs: --fresh
+ergo test: compiler/syntax: test NewlineInInterpolationIsNewlineInString: runs: --fresh
+ergo test: compiler/syntax: test RuneTokenEndsAtClosingQuote: runs: --fresh
+ergo test: compiler/syntax: test QuoteRuneIsGos: runs: --fresh
+ergo test: compiler/syntax: test SegmentEndStepsOverEscapedQuote: runs: --fresh
+ergo test: compiler/syntax: test TypeSetTildeTerms: runs: --fresh
+ergo test: compiler/syntax: test TypeSetBeforeAnOperation: runs: --fresh
+ergo test: compiler/syntax: test OneTypeSetMember: runs: --fresh
+ergo test: compiler/syntax: test VariantHoldsNoTypeSet: runs: --fresh
+ergo test: compiler/syntax: test MapTakesItsHashing: runs: --fresh
+ergo test: compiler/syntax: law DirectivesAreOneWalk: runs: --fresh
+ergo test: compiler/syntax: law ColumnsCarryTokenEnds: runs: --fresh
+ergo test: compiler/syntax: law ColumnsSayWhenTheParseFailed: runs: --fresh
+ergo test: compiler/syntax: law KeywordTableIsTheRule: runs: --fresh
+ergo test: compiler/syntax: law LinesStartAfterNewlines: runs: --fresh
+ergo test: compiler/syntax: law FailureReportsItsOwnPosition: runs: --fresh
+ergo test: compiler/syntax: law ChildrenBeforeParent: runs: --fresh
+ergo test: compiler/syntax: law OneParent: runs: --fresh
+ergo test: compiler/syntax: law RootLast: runs: --fresh
+ergo test: compiler/syntax: law ViewRoundTrips: runs: --fresh
+ergo test: compiler/syntax: law ExtraTiles: runs: --fresh
+ergo test: compiler/syntax: law ChildrenBeforeParentAnySource: runs: --fresh
+ergo test: compiler/syntax: law ChunksTile: runs: --fresh
+ergo test: compiler/syntax: law ParseAllIsEachParse: runs: --fresh
+ergo test: compiler/syntax: law ParseStopsAtEOF: runs: --fresh
+ergo test: compiler/syntax: law LookaheadStopsAtTheLexicalError: runs: --fresh
+ergo test: compiler/syntax: law BlankLineEndsACommentGroup: runs: --fresh
+ergo test: compiler/syntax: law DocGroupsAndDirectives: runs: --fresh
+ergo test: compiler/syntax: law TypeShapeVerdictsAreTheSyntaxRule: runs: --fresh
+ergo test: compiler/syntax: law TypeSetOrFieldGroupIsTheGrammar: runs: --fresh
+ergo test: compiler/syntax: law ExternCParsesAndFormatsBack: runs: --fresh
+ergo test: compiler/syntax: law TopLevelPropertyLawTakesNoTypeParams: runs: --fresh
+ergo test: compiler/syntax: law TryWrapsItsOperand: runs: --fresh
+ergo test: compiler/syntax: law AlternativesExpansionIsBounded: runs: --fresh
+ergo test: compiler/syntax: law CaseBarIsTheCommaList: runs: --fresh
+ergo test: compiler/syntax: law SkipStartsOnlyBeforeALiteral: runs: --fresh
+ergo test: compiler/syntax: law SkipReasonIsWrittenInTheSource: runs: --fresh
+ergo test: compiler/syntax: law DieIsNotAValue: runs: --fresh
+ergo test: compiler/syntax: law LetsMatchTheirTwins: runs: --fresh
+ergo test: compiler/syntax: law ForIndexBindsOneShape: runs: --fresh
+ergo test: compiler/syntax: law PackageLetPatternIsOneShape: runs: --fresh
+ergo test: compiler/syntax: law RowInTypeKeepsEveryElement: runs: --fresh
+ergo test: compiler/syntax: law BinaryOperandsAreTheirWords: runs: --fresh
+ergo test: compiler/syntax: law scanAllocs.ScanPresizesTokenColumns under onScanAllocs: runs: --fresh
+ergo test: compiler/syntax: law SemiMasksAreTheRule: runs: --fresh
+ergo test: compiler/syntax: law ClassesAreTheRule: runs: --fresh
+ergo test: compiler/syntax: law OpFastIsOpKind: runs: --fresh
+ergo test: compiler/syntax: law PunctIsOperator: runs: --fresh
+ergo test: compiler/syntax: law OneRuneOctalAgreesWithStrconv: runs: --fresh
+ergo test: compiler/syntax: law SkipEndsAtItsReason: runs: --fresh
+ergo test: compiler/syntax: law IfEndsAtItsElse: runs: --fresh
+ergo test: compiler/syntax: law StartsAdvance: runs: --fresh
+ergo test: compiler/syntax: law EndsAreStored: runs: --fresh
+ergo test: compiler/syntax: law EndRescans: runs: --fresh
+ergo test: compiler/syntax: law RecKeepsTheOrderWritten: runs: --fresh
+ergo test: compiler/syntax: law RecCutsTheStackToItsMark: runs: --fresh
+ergo test: compiler/syntax: law RewindCutsTheExtraPool: runs: --fresh
+ergo test: compiler/syntax: law ZeroWordIsNoChild: runs: --fresh

@@ -1,0 +1,1 @@
+std/maps/maps.ergo:23:6: S108: ergo:builtin hash on github.com/cevr/ergo/std/maps.Hash: a builtin directive stands only on the declarations it lists (embed.File embedded, codec.Encode encode, codec.Decode decode, maps.Hash hash)

@@ -1,0 +1,41 @@
+sc2-play-drops-last: isolated: its test std/testing:law:FirstDivergenceIsShrunkAndReplays is no Go test
+world-scheduler-own-clock: isolated: its test std/testing:law:WorldSharesEachPair is no Go test
+world-shared-tree: isolated: its test std/testing:law:WorldsAreFresh is no Go test
+world-writes-own-tree: isolated: its test std/testing:law:WorldSharesEachPair is no Go test
+baseline: build tool ergo (deadline 1h0m0s)
+baseline: built tool ergo in 60s
+baseline: 3 named tests to run on the unmutated tree
+baseline: 1/3 std/testing:law:WorldSharesEachPair 7.2s
+baseline: 2/3 std/testing:law:WorldsAreFresh 7.2s
+baseline: 3/3 std/testing:law:FirstDivergenceIsShrunkAndReplays 7.2s
+baseline receipt: 3 named tests run on the unmutated tree
+world-writes-own-tree: build tool ergo (deadline 10m0s)
+sc2-play-drops-last: build tool ergo (deadline 10m0s)
+world-writes-own-tree: built tool ergo in 2s
+world-writes-own-tree: run std/testing:law:WorldSharesEachPair (deadline 2m0s)
+sc2-play-drops-last: built tool ergo in 2s
+sc2-play-drops-last: run std/testing:law:FirstDivergenceIsShrunkAndReplays (deadline 2m0s)
+world-writes-own-tree: killed std/testing:law:WorldSharesEachPair fail (34 s, 1 run, 0 stopped, 1 covering)
+sc2-play-drops-last: killed std/testing:law:FirstDivergenceIsShrunkAndReplays fail (36 s, 1 run, 0 stopped, 1 covering)
+world-scheduler-own-clock: build tool ergo (deadline 10m0s)
+world-scheduler-own-clock: built tool ergo in 2s
+world-scheduler-own-clock: run std/testing:law:WorldSharesEachPair (deadline 2m0s)
+world-shared-tree: build tool ergo (deadline 10m0s)
+world-shared-tree: built tool ergo in 2s
+world-shared-tree: run std/testing:law:WorldsAreFresh (deadline 2m0s)
+world-scheduler-own-clock: killed std/testing:law:WorldSharesEachPair fail (27 s, 1 run, 0 stopped, 1 covering)
+world-shared-tree: killed std/testing:law:WorldsAreFresh fail (32 s, 1 run, 0 stopped, 1 covering)
+coverage: not measured: the named tests judged every row (4)
+builds: 0 of mutated copies, 0 of the schemata tree
+killed    sc2-play-drops-last  std/testing/stage.ergo:57  by std/testing:law:FirstDivergenceIsShrunkAndReplays (fail)  [1 run, 0 stopped, 1 covering, 36 s]
+killed    world-writes-own-tree  std/testing/world.ergo:24  by std/testing:law:WorldSharesEachPair (fail)  [1 run, 0 stopped, 1 covering, 34 s]
+killed    world-scheduler-own-clock  std/testing/world.ergo:24  by std/testing:law:WorldSharesEachPair (fail)  [1 run, 0 stopped, 1 covering, 27 s]
+killed    world-shared-tree  std/testing/world.ergo:21  by std/testing:law:WorldsAreFresh (fail)  [1 run, 0 stopped, 1 covering, 32 s]
+mutants: 4 judged: 4 killed
+receipt: 4 tests run on mutants (at most 1 on one), 0 stopped by a first kill
+killed only by:
+  sc2-play-drops-last: killed only by std/testing:law:FirstDivergenceIsShrunkAndReplays
+  world-writes-own-tree: killed only by std/testing:law:WorldSharesEachPair
+  world-scheduler-own-clock: killed only by std/testing:law:WorldSharesEachPair
+  world-shared-tree: killed only by std/testing:law:WorldsAreFresh
+time: 2m36s

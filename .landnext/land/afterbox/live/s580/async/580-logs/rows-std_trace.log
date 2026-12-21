@@ -1,0 +1,13 @@
+NOT JUDGED:
+  TIMEOUT obs-trace-drop-duration: timeout
+  TIMEOUT obs-trace-drop-parent-span-id: timeout
+  TIMEOUT obs-trace-overwrite-instead-of-sum-counter: timeout
+killed only by:
+  std/trace:law:InvalidTraceparentRejected: 1
+  std/trace:law:LogAnnotationsFlowIntoWideEvent: 1
+  std/trace:law:RedactedTextIsCanonicalMarker: 1
+  std/trace:law:WithSpanEmitsExactlyOneCanonicalEvent: 1
+summary: 4 killed, 0 survived, 0 invalid, 3 unjudged, 0 gap, 0 skipped
+unjudged obs-trace-drop-duration: std/trace:law:NestedSpansPreserveTraceIDAndLinkParent: refused: ergo test: github.com/cevr/ergo/std/trace: refused: law NestedSpansPreserveTraceIDAndLinkParent: skipped: calls effectful function WithMetaSpan at trace/wide.ergo:686:1; the nb2 runner also refused: REFUSED law NestedSpansPreserveTraceIDAndLinkParent: law: NestedSpansPreserveTraceIDAndLinkParent needs capability time.Clock, which the checker should have refused: S102
+unjudged obs-trace-drop-parent-span-id: std/trace:law:NestedSpansPreserveTraceIDAndLinkParent: refused: ergo test: github.com/cevr/ergo/std/trace: refused: law NestedSpansPreserveTraceIDAndLinkParent: skipped: calls effectful function WithMetaSpan at trace/wide.ergo:684:1; the nb2 runner also refused: REFUSED law NestedSpansPreserveTraceIDAndLinkParent: law: NestedSpansPreserveTraceIDAndLinkParent needs capability time.Clock, which the checker should have refused: S102
+unjudged obs-trace-overwrite-instead-of-sum-counter: std/trace:law:CountersAndTimingsAccumulateAcrossCalls: refused: ergo test: github.com/cevr/ergo/std/trace: refused: law CountersAndTimingsAccumulateAcrossCalls: skipped: calls effectful function WithMetaSpan at trace/wide.ergo:743:1; the nb2 runner also refused: REFUSED law CountersAndTimingsAccumulateAcrossCalls: law: CountersAndTimingsAccumulateAcrossCalls needs capability time.Clock, which the checker should have refused: S102

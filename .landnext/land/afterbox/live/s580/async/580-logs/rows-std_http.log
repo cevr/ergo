@@ -1,0 +1,9 @@
+killed only by:
+  std/http:law:QueryDecodesByTheRule: 6
+  std/http:law:AllowIsWhatMatches: 3
+  std/http:law:OneCharParamIsACapture: 2
+  std/http:law:SuccessJSONIsSuccess: 2
+  std/http:law:SuccessUsesRoute: 2
+  std/http:law:BuiltPathMatches: 1
+  std/http:law:QueryListTakesQueryOrder: 1
+summary: 17 killed, 0 survived, 0 invalid, 0 unjudged, 0 gap, 0 skipped

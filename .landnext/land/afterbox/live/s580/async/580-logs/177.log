@@ -1,0 +1,60 @@
+ok TestGoAndErgoDeclExtractionAnd3Way
+ok TestDeriveOperatorsDuplicatesAndStrict
+ok TestDropStmtCoversVoidTailCaseAndCatchArms
+ok TestReturnZeroReplacesWholeBody
+ok TestDropFailsDropsOnlyUnreturnedErrors
+ok TestParseAndValidateMutantsJSON
+ok TestPlannerGroupingAndKillerResolution
+ok TestVerdictAggregationAndReports
+ok law AnchorApplyRoundTrips (100 cases)
+ok law EnclosingAgreesWithLocate (100 cases)
+ok law LawAndTestDeclNamesAgreeWithLocate (100 cases)
+ok law CheckTextIgnoresHorizontalSpace (100 cases)
+ok law CheckTextIdempotent (100 cases)
+ok law CheckTextSeparatesBlankLines (100 cases)
+ok law DeriveIsDeterministic (100 cases)
+ok law DerivedEditsAlwaysApplyAndParse (100 cases)
+ok law StrictRefusesSurvivingLaw (100 cases)
+ok law LedgerRoundTripPreservesRows (100 cases)
+ok law LedgerRejectsUnknownField (100 cases)
+ok law LedgerSchemaMatchesGoAnchorRegenAndRefused (100 cases)
+ok law ResolveKillerInModuleMapsSameSiblingAndOutsidePackages (100 cases)
+ok law PlanOrderTestsBeforeLaws (100 cases)
+ok law PlanAndCacheKeysDeterministic (100 cases)
+ok law TimeoutNeverCountsAsKill (100 cases)
+ok law UniqueKillerCountsSingletonsOnly (100 cases)
+ok law StrictRejectsAnyDerivedSurvivor (100 cases)
+ok law SharedCommandsMergeRejectRedeclareAndStrip (100 cases)
+ok law StoreInternDeduplicates (100 cases)
+ok law StoreScratchPreservesOrder (100 cases)
+PASS (29 tests)
+ergo test: compiler/mutants: 0 of 29 obligations proved and skipped, 29 run
+ergo test: compiler/mutants: test TestGoAndErgoDeclExtractionAnd3Way: runs: --fresh
+ergo test: compiler/mutants: test TestDeriveOperatorsDuplicatesAndStrict: runs: --fresh
+ergo test: compiler/mutants: test TestDropStmtCoversVoidTailCaseAndCatchArms: runs: --fresh
+ergo test: compiler/mutants: test TestReturnZeroReplacesWholeBody: runs: --fresh
+ergo test: compiler/mutants: test TestDropFailsDropsOnlyUnreturnedErrors: runs: --fresh
+ergo test: compiler/mutants: test TestParseAndValidateMutantsJSON: runs: --fresh
+ergo test: compiler/mutants: test TestPlannerGroupingAndKillerResolution: runs: --fresh
+ergo test: compiler/mutants: test TestVerdictAggregationAndReports: runs: --fresh
+ergo test: compiler/mutants: law AnchorApplyRoundTrips: runs: --fresh
+ergo test: compiler/mutants: law EnclosingAgreesWithLocate: runs: --fresh
+ergo test: compiler/mutants: law LawAndTestDeclNamesAgreeWithLocate: runs: --fresh
+ergo test: compiler/mutants: law CheckTextIgnoresHorizontalSpace: runs: --fresh
+ergo test: compiler/mutants: law CheckTextIdempotent: runs: --fresh
+ergo test: compiler/mutants: law CheckTextSeparatesBlankLines: runs: --fresh
+ergo test: compiler/mutants: law DeriveIsDeterministic: runs: --fresh
+ergo test: compiler/mutants: law DerivedEditsAlwaysApplyAndParse: runs: --fresh
+ergo test: compiler/mutants: law StrictRefusesSurvivingLaw: runs: --fresh
+ergo test: compiler/mutants: law LedgerRoundTripPreservesRows: runs: --fresh
+ergo test: compiler/mutants: law LedgerRejectsUnknownField: runs: --fresh
+ergo test: compiler/mutants: law LedgerSchemaMatchesGoAnchorRegenAndRefused: runs: --fresh
+ergo test: compiler/mutants: law ResolveKillerInModuleMapsSameSiblingAndOutsidePackages: runs: --fresh
+ergo test: compiler/mutants: law PlanOrderTestsBeforeLaws: runs: --fresh
+ergo test: compiler/mutants: law PlanAndCacheKeysDeterministic: runs: --fresh
+ergo test: compiler/mutants: law TimeoutNeverCountsAsKill: runs: --fresh
+ergo test: compiler/mutants: law UniqueKillerCountsSingletonsOnly: runs: --fresh
+ergo test: compiler/mutants: law StrictRejectsAnyDerivedSurvivor: runs: --fresh
+ergo test: compiler/mutants: law SharedCommandsMergeRejectRedeclareAndStrip: runs: --fresh
+ergo test: compiler/mutants: law StoreInternDeduplicates: runs: --fresh
+ergo test: compiler/mutants: law StoreScratchPreservesOrder: runs: --fresh

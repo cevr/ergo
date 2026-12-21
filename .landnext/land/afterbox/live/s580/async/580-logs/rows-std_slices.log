@@ -1,0 +1,31 @@
+NOT JUDGED:
+  TIMEOUT c3-sortby-last-unsorted: timeout
+  TIMEOUT c3-sortby-short-len: timeout
+  TIMEOUT c3-sortby-unguarded: timeout
+  TIMEOUT np4f3-contains-nan: timeout
+  TIMEOUT np4f3-largest-no-nan: timeout
+  TIMEOUT np4f3-search-by-lt: timeout
+  TIMEOUT np4f3-search-nan-misses: timeout
+  TIMEOUT np4f3-smallest-no-nan: timeout
+  TIMEOUT d1-groupby-overwrites: timeout
+killed only by:
+  std/slices:law:DedupeKeepsFirst: 2
+  std/slices:law:ChunksConcat: 1
+  std/slices:law:CloneCopies: 1
+  std/slices:law:FilterMapIsFilterThenMap: 1
+  std/slices:law:FindAnyAllAgree: 1
+  std/slices:law:LastIsFinalElement: 1
+  std/slices:law:PartitionIsFilterTwice: 1
+  std/slices:law:SortByIsAPermutation: 1
+  std/slices:law:WindowsSlide: 1
+  std/slices:law:ZipLen: 1
+summary: 11 killed, 0 survived, 0 invalid, 9 unjudged, 0 gap, 0 skipped
+unjudged c3-sortby-last-unsorted: std/slices:law:SortByIsSorted: refused: panic: runtime error: index out of range [0] with length 0
+unjudged c3-sortby-short-len: std/slices:law:SortByIsSorted: refused: panic: runtime error: index out of range [0] with length 0
+unjudged c3-sortby-unguarded: std/slices:law:SortByEndsUnderAnUnlawfulOrder: refused: error: 1 of 1 tests failed
+unjudged np4f3-contains-nan: std/slices:law:ContainsNaNIsNotFound: refused: panic: runtime error: index out of range [1] with length 1
+unjudged np4f3-largest-no-nan: std/slices:law:MaxMinFollowGoNaN: refused: panic: runtime error: index out of range [1] with length 1
+unjudged np4f3-search-by-lt: std/slices:law:BinarySearchFindsNaN: refused: ergo test: github.com/cevr/ergo/std/slices: refused: law BinarySearchFindsNaN: defect: the evaluator has no native for extern github.com/cevr/ergo/std/slices.Sort at slices/slices.ergo:44:1; the nb2 runner also refused: REFUSED law BinarySearchFindsNaN: package slices is not loaded
+unjudged np4f3-search-nan-misses: std/slices:law:BinarySearchFindsNaN: refused: ergo test: github.com/cevr/ergo/std/slices: refused: law BinarySearchFindsNaN: defect: the evaluator has no native for extern github.com/cevr/ergo/std/slices.Sort at slices/slices.ergo:44:1; the nb2 runner also refused: REFUSED law BinarySearchFindsNaN: package slices is not loaded
+unjudged np4f3-smallest-no-nan: std/slices:law:MaxMinFollowGoNaN: refused: panic: runtime error: index out of range [1] with length 1
+unjudged d1-groupby-overwrites: std/slices:law:GroupByPartitions: refused: error: 1 of 1 tests failed

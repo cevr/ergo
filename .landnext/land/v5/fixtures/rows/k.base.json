@@ -1,0 +1,7 @@
+{"mutants":[
+{"name":"same","file":"p/a.ergo","from":"a","to":"b","rule":"r","killers":["p:T"]},
+{"name":"repoint","file":"p/a.ergo","from":"c","to":"d","rule":"r","killers":["internal/x:TestGo"]},
+{"name":"togap","file":"p/a.go","from":"e","to":"f","rule":"r","killers":["internal/x:TestGo"]},
+{"name":"ruleonly","file":"p/a.ergo","from":"g","to":"h","rule":"old words","killers":["p:T"]},
+{"name":"order","file":"p/a.ergo","from":"i","to":"j","rule":"r","killers":["p:A","p:B"]}
+]}

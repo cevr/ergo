@@ -1,0 +1,87 @@
+package github.com/cevr/ergo/modules/wayland/wire
+ok MalformedStringsRejected (evaluated)
+ok law Codec.WireRoundTrips for WireCodec (100 cases) (evaluated)
+ok law Codec.WireRoundTrips under onCodec (100 cases) (evaluated)
+ok law Codec.ArgsRoundTrip for WireCodec (100 cases) (evaluated)
+ok law Codec.ArgsRoundTrip under onCodec (100 cases) (evaluated)
+ok law Codec.ConcatenatedMessagesStream for WireCodec (100 cases) (evaluated)
+ok law Codec.ConcatenatedMessagesStream under onCodec (100 cases) (evaluated)
+ok law Codec.EveryCutFails for WireCodec (100 cases) (evaluated)
+ok law Codec.EveryCutFails under onCodec (100 cases) (evaluated)
+ok law Codec.BadHeaderSizeRejected for WireCodec (100 cases) (evaluated)
+ok law Codec.BadHeaderSizeRejected under onCodec (100 cases) (evaluated)
+ok law IdAlloc.IdDeletedOnlyAfterAck for ClientIdAlloc (100 cases) (evaluated)
+ok law IdAlloc.IdDeletedOnlyAfterAck under onClientIds (100 cases) (evaluated)
+PASS (13 tests)
+ergo test: github.com/cevr/ergo/modules/wayland/wire: 0 of 13 obligations proved and skipped, 13 run
+ergo test: github.com/cevr/ergo/modules/wayland/wire: test MalformedStringsRejected: runs: no proof of it is kept
+ergo test: github.com/cevr/ergo/modules/wayland/wire: law Codec.WireRoundTrips for WireCodec: runs: no proof of it is kept
+ergo test: github.com/cevr/ergo/modules/wayland/wire: law Codec.WireRoundTrips under onCodec: runs: no proof of it is kept
+ergo test: github.com/cevr/ergo/modules/wayland/wire: law Codec.ArgsRoundTrip for WireCodec: runs: no proof of it is kept
+ergo test: github.com/cevr/ergo/modules/wayland/wire: law Codec.ArgsRoundTrip under onCodec: runs: no proof of it is kept
+ergo test: github.com/cevr/ergo/modules/wayland/wire: law Codec.ConcatenatedMessagesStream for WireCodec: runs: no proof of it is kept
+ergo test: github.com/cevr/ergo/modules/wayland/wire: law Codec.ConcatenatedMessagesStream under onCodec: runs: no proof of it is kept
+ergo test: github.com/cevr/ergo/modules/wayland/wire: law Codec.EveryCutFails for WireCodec: runs: no proof of it is kept
+ergo test: github.com/cevr/ergo/modules/wayland/wire: law Codec.EveryCutFails under onCodec: runs: no proof of it is kept
+ergo test: github.com/cevr/ergo/modules/wayland/wire: law Codec.BadHeaderSizeRejected for WireCodec: runs: no proof of it is kept
+ergo test: github.com/cevr/ergo/modules/wayland/wire: law Codec.BadHeaderSizeRejected under onCodec: runs: no proof of it is kept
+ergo test: github.com/cevr/ergo/modules/wayland/wire: law IdAlloc.IdDeletedOnlyAfterAck for ClientIdAlloc: runs: no proof of it is kept
+ergo test: github.com/cevr/ergo/modules/wayland/wire: law IdAlloc.IdDeletedOnlyAfterAck under onClientIds: runs: no proof of it is kept
+package github.com/cevr/ergo/modules/wayland/proto
+ok law SurfaceProtocol.ConfigureBeforeAttach for SurfaceMachine (100 cases) (evaluated)
+ok law SurfaceProtocol.ConfigureBeforeAttach under onSurface (100 cases) (evaluated)
+ok law ShmPoolProtocol.ShmBufferReleasedOnce for ShmPoolTracker (100 cases) (evaluated)
+ok law ShmPoolProtocol.ShmBufferReleasedOnce under onShmPool (proved: 1 case) (evaluated)
+PASS (4 tests)
+ergo test: github.com/cevr/ergo/modules/wayland/proto: 0 of 4 obligations proved and skipped, 4 run
+ergo test: github.com/cevr/ergo/modules/wayland/proto: law SurfaceProtocol.ConfigureBeforeAttach for SurfaceMachine: runs: no proof of it is kept
+ergo test: github.com/cevr/ergo/modules/wayland/proto: law SurfaceProtocol.ConfigureBeforeAttach under onSurface: runs: no proof of it is kept
+ergo test: github.com/cevr/ergo/modules/wayland/proto: law ShmPoolProtocol.ShmBufferReleasedOnce for ShmPoolTracker: runs: no proof of it is kept
+ergo test: github.com/cevr/ergo/modules/wayland/proto: law ShmPoolProtocol.ShmBufferReleasedOnce under onShmPool: runs: no proof of it is kept
+package github.com/cevr/ergo/modules/wayland/client
+ok law ShmBuffer.ResizedSizeKeptAndClosedGivesNoDescriptor for MappedShm (100 cases)
+ok law ShmBuffer.ResizedSizeKeptAndClosedGivesNoDescriptor under onMappedShm (100 cases)
+ok law ShmBuffer.ResizedSizeKeptAndClosedGivesNoDescriptor under onMemoryShm (100 cases)
+ok law ShmBuffer.ResizedSizeKeptAndClosedGivesNoDescriptor under onSocketShm (100 cases)
+ok law Transport.ClosedTransportFailsClosed under onMemoryTransport (100 cases)
+ok law Transport.ClosedTransportFailsClosed under onSocketTransport (100 cases)
+PASS (6 tests)
+ergo test: github.com/cevr/ergo/modules/wayland/client: 0 of 6 obligations proved and skipped, 6 run
+ergo test: github.com/cevr/ergo/modules/wayland/client: law ShmBuffer.ResizedSizeKeptAndClosedGivesNoDescriptor for MappedShm: runs: no proof of it is kept
+ergo test: github.com/cevr/ergo/modules/wayland/client: law ShmBuffer.ResizedSizeKeptAndClosedGivesNoDescriptor under onMappedShm: runs: no proof of it is kept
+ergo test: github.com/cevr/ergo/modules/wayland/client: law ShmBuffer.ResizedSizeKeptAndClosedGivesNoDescriptor under onMemoryShm: runs: no proof of it is kept
+ergo test: github.com/cevr/ergo/modules/wayland/client: law ShmBuffer.ResizedSizeKeptAndClosedGivesNoDescriptor under onSocketShm: runs: it builds a context with the test runner's grant, TestAmbient (context onSocketShm), which no proof's input holds
+ergo test: github.com/cevr/ergo/modules/wayland/client: law Transport.ClosedTransportFailsClosed under onMemoryTransport: runs: no proof of it is kept
+ergo test: github.com/cevr/ergo/modules/wayland/client: law Transport.ClosedTransportFailsClosed under onSocketTransport: runs: it builds a context with the test runner's grant, TestAmbient (context onSocketTransport), which no proof's input holds
+package github.com/cevr/ergo/modules/wayland/fake
+ok HandshakeAdvertisesGlobalsAndConfigures
+ok PingPongAlwaysReplies
+ok CommitWritesPixelsAndReleasesOldBuffer
+ok PointerAndKeyEventsMapToInput
+ok ProtocolViolationFailsTyped
+ok ToplevelLimitsKept
+ok AllDeclaredRequestsAccepted
+PASS (7 tests)
+ergo test: github.com/cevr/ergo/modules/wayland/fake: 0 of 7 obligations proved and skipped, 7 run
+ergo test: github.com/cevr/ergo/modules/wayland/fake: test HandshakeAdvertisesGlobalsAndConfigures: runs: no proof of it is kept
+ergo test: github.com/cevr/ergo/modules/wayland/fake: test PingPongAlwaysReplies: runs: no proof of it is kept
+ergo test: github.com/cevr/ergo/modules/wayland/fake: test CommitWritesPixelsAndReleasesOldBuffer: runs: no proof of it is kept
+ergo test: github.com/cevr/ergo/modules/wayland/fake: test PointerAndKeyEventsMapToInput: runs: no proof of it is kept
+ergo test: github.com/cevr/ergo/modules/wayland/fake: test ProtocolViolationFailsTyped: runs: no proof of it is kept
+ergo test: github.com/cevr/ergo/modules/wayland/fake: test ToplevelLimitsKept: runs: no proof of it is kept
+ergo test: github.com/cevr/ergo/modules/wayland/fake: test AllDeclaredRequestsAccepted: runs: no proof of it is kept
+package github.com/cevr/ergo/modules/wayland/screen
+ok law WindowScreen.WindowOpensAndPresentsDamage under onFakeCompositor (100 cases)
+ok law WindowScreen.ClickReachesInput under onFakeCompositor (100 cases)
+ok law WindowScreen.KeyAndModifiersMapToInput under onFakeCompositor (proved: all 16 cases)
+ok law WindowScreen.ResizeUpdatesSizeAndReallocatesShm under onFakeCompositor (100 cases)
+ok law WindowScreen.CloseEndsWindow under onFakeCompositor (proved: 1 case)
+ok law client.Transport.ClosedTransportFailsClosed under onSteppedTransport (100 cases)
+PASS (6 tests)
+ergo test: github.com/cevr/ergo/modules/wayland/screen: 0 of 6 obligations proved and skipped, 6 run
+ergo test: github.com/cevr/ergo/modules/wayland/screen: law WindowScreen.WindowOpensAndPresentsDamage under onFakeCompositor: runs: no proof of it is kept
+ergo test: github.com/cevr/ergo/modules/wayland/screen: law WindowScreen.ClickReachesInput under onFakeCompositor: runs: no proof of it is kept
+ergo test: github.com/cevr/ergo/modules/wayland/screen: law WindowScreen.KeyAndModifiersMapToInput under onFakeCompositor: runs: no proof of it is kept
+ergo test: github.com/cevr/ergo/modules/wayland/screen: law WindowScreen.ResizeUpdatesSizeAndReallocatesShm under onFakeCompositor: runs: no proof of it is kept
+ergo test: github.com/cevr/ergo/modules/wayland/screen: law WindowScreen.CloseEndsWindow under onFakeCompositor: runs: no proof of it is kept
+ergo test: github.com/cevr/ergo/modules/wayland/screen: law client.Transport.ClosedTransportFailsClosed under onSteppedTransport: runs: no proof of it is kept

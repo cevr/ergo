@@ -1,0 +1,27 @@
+schemata: 1 rows folded into one tree (0 isolated), 1 suites to build once
+schemata: build internal/stage0/lint (deadline 1h0m0s)
+schemata: built internal/stage0/lint in 8s
+schemata: baseline internal/stage0/lint:TestFindingsSurviveTransforms ok=true, reaches 1 sites, 55.7 s
+identical-arms-plain-fields-not-sorted: run internal/stage0/lint:TestFindingsSurviveTransforms on the schemata tree
+identical-arms-plain-fields-not-sorted: isolated: no test killed it on the schemata tree; the isolated path confirms the verdict
+baseline: build internal/stage0/lint (deadline 1h0m0s)
+baseline: built internal/stage0/lint in 35s
+baseline: 1 named tests to run on the unmutated tree
+baseline: 1/1 internal/stage0/lint:TestFindingsSurviveTransforms 55.7s
+baseline receipt: 1 named tests run on the unmutated tree
+identical-arms-plain-fields-not-sorted: build internal/stage0/lint (deadline 10m0s)
+identical-arms-plain-fields-not-sorted: built internal/stage0/lint in 6s
+identical-arms-plain-fields-not-sorted: run internal/stage0/lint:TestFindingsSurviveTransforms (deadline 9m17s)
+coverage: 1 of 1 rows are still open after their named tests
+coverage: tree 98f9097a6e842eb8 into /data/home/tmp/ergo-mutants-1499958613/coverage-98f9097a6e842eb8.json.gz
+coverage: measuring every suite (tree 98f9097a6e842eb8)
+coverage: /data/home/tmp/ergo-mutants-1499958613/coverage-98f9097a6e842eb8.json.gz (1 tests)
+identical-arms-plain-fields-not-sorted: survived   (61 s, 1 run, 0 stopped, 1 covering)
+builds: 1 of mutated copies, 1 of the schemata tree
+survived  identical-arms-plain-fields-not-sorted  internal/stage0/lint/rule_identical_arms.go:211  [1 run, 0 stopped, 1 covering, 61 s]
+mutants: 1 judged: 1 survived
+receipt: 1 tests run on mutants (at most 1 on one), 0 stopped by a first kill
+NEW SURVIVORS (no test kills them and the ledger records no gap):
+  identical-arms-plain-fields-not-sorted (internal/stage0/lint/rule_identical_arms.go:211, survived; known killers: internal/stage0/lint:TestFindingsSurviveTransforms)
+time: 9m34s
+exit status 1

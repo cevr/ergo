@@ -1,0 +1,10 @@
+NOT JUDGED:
+  TIMEOUT fromcheck-frame-end-skips-owned-set: timeout
+  TIMEOUT fromcheck-frame-end-skips-captured-closer: timeout
+  TIMEOUT fromcheck-slice-of-row-closures-not-adapted: timeout
+killed only by:
+  compiler/nb2/fromcheck:law:SharedBodyKeepsSyncNewRefResultLayout: 1
+summary: 1 killed, 0 survived, 0 invalid, 3 unjudged, 0 gap, 0 skipped
+unjudged fromcheck-frame-end-skips-owned-set: compiler/nb2/fromcheck:law:FrameEndStopsItsSetMembers: refused: fatal error: runtime: out of memory
+unjudged fromcheck-frame-end-skips-captured-closer: compiler/nb2/fromcheck:law:FrameEndClosesItsCapturedCloser: refused: fatal error: runtime: out of memory
+unjudged fromcheck-slice-of-row-closures-not-adapted: compiler/nb2/fromcheck:law:ClosuresInASliceOverARowVariableRun: refused: fatal error: runtime: out of memory

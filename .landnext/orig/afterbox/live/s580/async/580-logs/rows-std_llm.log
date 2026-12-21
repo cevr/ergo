@@ -1,0 +1,19 @@
+NEW SURVIVORS:
+  SURVIVED llm-ask-parses-length-stop (std/llm/ask.ergo )
+  SURVIVED llm-retry-after-delta (std/llm/policy.ergo )
+  SURVIVED llm-fallback-after-delta (std/llm/policy.ergo )
+  SURVIVED llm-retry-ignores-after (std/llm/policy.ergo )
+  SURVIVED llm-retry-retries-unsafe (std/llm/policy.ergo )
+  SURVIVED llm-retry-ignores-stop (std/llm/policy.ergo )
+  SURVIVED llm-fallback-skips-member (std/llm/policy.ergo )
+  SURVIVED llm-metered-generate-uncounted (std/llm/policy.ergo )
+  SURVIVED llm-metered-hides-usage (std/llm/policy.ergo )
+  SURVIVED llmfloor-retry-never-reads-start (std/llm/policy.ergo )
+killed only by:
+  std/llm:law:FormatKeepsTheRequest: 2
+  std/llm:law:AnsweredCallsAreValid: 1
+  std/llm:law:FoldKeepsCallsApart: 1
+  std/llm:law:MeteredCountsStreamUsage: 1
+  std/llm:law:ParseDecodesOrFails: 1
+  std/llm:law:RequestFaultsAreUnsafe: 1
+summary: 7 killed, 10 survived, 0 invalid, 0 unjudged, 0 gap, 0 skipped

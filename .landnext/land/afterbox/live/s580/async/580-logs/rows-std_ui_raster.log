@@ -1,0 +1,4 @@
+NOT JUDGED:
+  TIMEOUT raster-oracle-coverage-shifted: timeout
+summary: 0 killed, 0 survived, 0 invalid, 1 unjudged, 0 gap, 0 skipped
+unjudged raster-oracle-coverage-shifted: std/ui/raster:law:RoundedEdgeMatchesArea: refused: error: 1 of 1 tests failed

@@ -1,0 +1,9 @@
+NOT JUDGED:
+  TIMEOUT lint4-std-span-bound-loose: timeout
+  TIMEOUT lint4-std-version-unchecked: timeout
+killed only by:
+  std/lint:law:CallCalleeRoundTrips: 1
+  std/lint:law:ParseOptionTypeReadsWire: 1
+summary: 2 killed, 0 survived, 0 invalid, 2 unjudged, 0 gap, 0 skipped
+unjudged lint4-std-span-bound-loose: std/lint:law:AnswerAdmitsAndChecks: refused: error: 1 of 1 tests failed
+unjudged lint4-std-version-unchecked: std/lint:law:AnswerAdmitsAndChecks: refused: error: 1 of 1 tests failed

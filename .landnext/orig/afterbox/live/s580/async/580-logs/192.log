@@ -1,0 +1,61 @@
+package github.com/cevr/ergo/modules/cells/grid
+ok law DiffReplaysToGrid (100 cases) (evaluated)
+ok law FrameWritesTheChanges (100 cases) (evaluated)
+ok law FrameIsOneUpdate (100 cases) (evaluated)
+ok law WideClusterClearsOrphanedHalf (100 cases) (evaluated)
+ok law QuantizedFrameReplaysCleanly (100 cases) (evaluated)
+PASS (5 tests)
+ergo test: github.com/cevr/ergo/modules/cells/grid: 0 of 5 obligations proved and skipped, 5 run
+ergo test: github.com/cevr/ergo/modules/cells/grid: law DiffReplaysToGrid: runs: no proof of it is kept
+ergo test: github.com/cevr/ergo/modules/cells/grid: law FrameWritesTheChanges: runs: no proof of it is kept
+ergo test: github.com/cevr/ergo/modules/cells/grid: law FrameIsOneUpdate: runs: no proof of it is kept
+ergo test: github.com/cevr/ergo/modules/cells/grid: law WideClusterClearsOrphanedHalf: runs: no proof of it is kept
+ergo test: github.com/cevr/ergo/modules/cells/grid: law QuantizedFrameReplaysCleanly: runs: no proof of it is kept
+package github.com/cevr/ergo/modules/cells/canvas
+ok law QuadrantBlocksMatch2x2Subpixels (100 cases)
+ok law EmptyCanvasLeavesGridUnchanged (100 cases)
+PASS (2 tests)
+ergo test: github.com/cevr/ergo/modules/cells/canvas: 0 of 2 obligations proved and skipped, 2 run
+ergo test: github.com/cevr/ergo/modules/cells/canvas: law QuadrantBlocksMatch2x2Subpixels: runs: no proof of it is kept
+ergo test: github.com/cevr/ergo/modules/cells/canvas: law EmptyCanvasLeavesGridUnchanged: runs: no proof of it is kept
+package github.com/cevr/ergo/modules/cells/host
+ok law LooksQuantizeAtDepth (100 cases)
+ok law PatchWritesItsChange (100 cases)
+ok law TableColumnsAlign (100 cases)
+ok law HitMatchesDraw (100 cases)
+ok law LiveRegionSpeaksOnce (100 cases)
+ok law hostAllocs.SteadyFrameAllocatesOnlyItsOutput under hostOnAllocs (100 cases)
+ok law EditOfIsTheTable (proved: all 16 cases)
+ok law TabCyclesAll (100 cases)
+ok law MultilineReturnInsertsALine (100 cases)
+ok law InputCaretEditsAtCaret (100 cases)
+ok law MouseDragScrollsVirtualRows (100 cases)
+ok law ResizedReflowsTheTree (100 cases)
+ok law ContainersDrawTheirFields (100 cases)
+ok law CellsShowEveryName (100 cases)
+ok law CellsAreMonotone (100 cases)
+ok law PatchIsOneFrame (100 cases)
+ok law layout.Measure.MinFitsMax for Cells (100 cases)
+ok law layout.Measure.WiderIsNoTaller for Cells (100 cases)
+ok law layout.Measure.AtMaxOneLinePerParagraph for Cells (100 cases)
+PASS (19 tests)
+ergo test: github.com/cevr/ergo/modules/cells/host: 0 of 19 obligations proved and skipped, 19 run
+ergo test: github.com/cevr/ergo/modules/cells/host: law LooksQuantizeAtDepth: runs: no proof of it is kept
+ergo test: github.com/cevr/ergo/modules/cells/host: law PatchWritesItsChange: runs: no proof of it is kept
+ergo test: github.com/cevr/ergo/modules/cells/host: law TableColumnsAlign: runs: no proof of it is kept
+ergo test: github.com/cevr/ergo/modules/cells/host: law HitMatchesDraw: runs: no proof of it is kept
+ergo test: github.com/cevr/ergo/modules/cells/host: law LiveRegionSpeaksOnce: runs: no proof of it is kept
+ergo test: github.com/cevr/ergo/modules/cells/host: law hostAllocs.SteadyFrameAllocatesOnlyItsOutput under hostOnAllocs: runs: it builds a context with the test runner's grant, TestAmbient (context hostOnAllocs), which no proof's input holds
+ergo test: github.com/cevr/ergo/modules/cells/host: law EditOfIsTheTable: runs: no proof of it is kept
+ergo test: github.com/cevr/ergo/modules/cells/host: law TabCyclesAll: runs: no proof of it is kept
+ergo test: github.com/cevr/ergo/modules/cells/host: law MultilineReturnInsertsALine: runs: no proof of it is kept
+ergo test: github.com/cevr/ergo/modules/cells/host: law InputCaretEditsAtCaret: runs: no proof of it is kept
+ergo test: github.com/cevr/ergo/modules/cells/host: law MouseDragScrollsVirtualRows: runs: no proof of it is kept
+ergo test: github.com/cevr/ergo/modules/cells/host: law ResizedReflowsTheTree: runs: no proof of it is kept
+ergo test: github.com/cevr/ergo/modules/cells/host: law ContainersDrawTheirFields: runs: no proof of it is kept
+ergo test: github.com/cevr/ergo/modules/cells/host: law CellsShowEveryName: runs: no proof of it is kept
+ergo test: github.com/cevr/ergo/modules/cells/host: law CellsAreMonotone: runs: no proof of it is kept
+ergo test: github.com/cevr/ergo/modules/cells/host: law PatchIsOneFrame: runs: no proof of it is kept
+ergo test: github.com/cevr/ergo/modules/cells/host: law layout.Measure.MinFitsMax for Cells: runs: no proof of it is kept
+ergo test: github.com/cevr/ergo/modules/cells/host: law layout.Measure.WiderIsNoTaller for Cells: runs: no proof of it is kept
+ergo test: github.com/cevr/ergo/modules/cells/host: law layout.Measure.AtMaxOneLinePerParagraph for Cells: runs: no proof of it is kept

@@ -1,0 +1,5 @@
+package x
+
+fn f() Int {
+  1
+}

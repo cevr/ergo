@@ -1,0 +1,3 @@
+# github.com/cevr/ergo/internal/stage0/stdlib
+x.go:1: undefined: y
+FAIL	github.com/cevr/ergo/internal/stage0/stdlib [build failed]

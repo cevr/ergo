@@ -1,0 +1,4 @@
+killed only by:
+  std/proof/file:law:FileIsMemory: 2
+  std/proof/file:law:OpenRefusesABrokenLine: 1
+summary: 4 killed, 0 survived, 0 invalid, 0 unjudged, 0 gap, 0 skipped

@@ -1,0 +1,7 @@
+killed only by:
+  std/url:law:HostPortAndLiteralRules: 2
+  std/url:law:ParseKeepsRawPath: 1
+  std/url:law:ParseQueryDropsSemicolonPairs: 1
+  std/url:law:PathEscapeWritesSegmentBytes: 1
+  std/url:law:ResolveRemovesDotSegments: 1
+summary: 6 killed, 0 survived, 0 invalid, 0 unjudged, 0 gap, 0 skipped

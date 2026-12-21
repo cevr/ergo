@@ -1,0 +1,3 @@
+#!/bin/sh
+# stub "work" for v5/test.sh: myrunC.sh only checks that a work binary exists (its merge drivers are named, never run here).
+exit 0

@@ -1,0 +1,18 @@
+NOT JUDGED:
+  TIMEOUT d3-uuid-no-variant: timeout
+  TIMEOUT d3-uuid-v7-no-time: timeout
+  TIMEOUT d3-uuid-counter-fresh: timeout
+  TIMEOUT d3-uuid-counter-wraps: timeout
+  TIMEOUT d3-uuid-fresh-unbounded: timeout
+  TIMEOUT d3-uuid-text-wrong-group: timeout
+  TIMEOUT d3-uuid-parse-hyphen-unchecked: timeout
+  TIMEOUT d3-uuid-parse-upper-refused: timeout
+summary: 0 killed, 0 survived, 0 invalid, 8 unjudged, 0 gap, 0 skipped
+unjudged d3-uuid-no-variant: std/uuid:law:V4HasVersionAndVariant: refused: ergo test: github.com/cevr/ergo/std/uuid: refused: law V4HasVersionAndVariant: skipped: calls effectful function V4 at uuid/uuid.ergo:203:1; the nb2 runner also refused: REFUSED law V4HasVersionAndVariant: law: V4HasVersionAndVariant needs capability gen.Draws, which the checker should have refused: S102
+unjudged d3-uuid-v7-no-time: std/uuid:law:V7IsOrderedByTime: refused: ergo test: github.com/cevr/ergo/std/uuid: refused: law V7IsOrderedByTime: defect: the evaluator has no native for extern sync.NewRef at sync.ergo:42:1; the nb2 runner also refused: REFUSED law V7IsOrderedByTime: law: V7IsOrderedByTime needs capability gen.Draws, which the checker should have refused: S102
+unjudged d3-uuid-counter-fresh: std/uuid:law:V7IsOrderedInProcess: refused: ergo test: github.com/cevr/ergo/std/uuid: refused: law V7IsOrderedInProcess: defect: the evaluator has no native for extern sync.NewRef at sync.ergo:42:1; the nb2 runner also refused: REFUSED law V7IsOrderedInProcess: nbN interp: step budget spent
+unjudged d3-uuid-counter-wraps: std/uuid:law:V7IsOrderedInProcess: refused: ergo test: github.com/cevr/ergo/std/uuid: refused: law V7IsOrderedInProcess: defect: the evaluator has no native for extern sync.NewRef at sync.ergo:42:1; the nb2 runner also refused: REFUSED law V7IsOrderedInProcess: nbN interp: step budget spent
+unjudged d3-uuid-fresh-unbounded: std/uuid:law:V7IsOrderedByTime: refused: ergo test: github.com/cevr/ergo/std/uuid: refused: law V7IsOrderedByTime: defect: the evaluator has no native for extern sync.NewRef at sync.ergo:42:1; the nb2 runner also refused: REFUSED law V7IsOrderedByTime: law: V7IsOrderedByTime needs capability gen.Draws, which the checker should have refused: S102
+unjudged d3-uuid-text-wrong-group: std/uuid:law:TextRoundTrips: refused: ergo test: github.com/cevr/ergo/std/uuid: refused: law TextRoundTrips: skipped: calls effectful function V4 at uuid/uuid.ergo:183:1; the nb2 runner also refused: REFUSED law TextRoundTrips: law: TextRoundTrips needs capability gen.Draws, which the checker should have refused: S102
+unjudged d3-uuid-parse-hyphen-unchecked: std/uuid:law:ParseRefusesOtherForms: refused: ergo test: github.com/cevr/ergo/std/uuid: refused: law ParseRefusesOtherForms: skipped: calls effectful function V4 at uuid/uuid.ergo:270:1; the nb2 runner also refused: REFUSED law ParseRefusesOtherForms: law: ParseRefusesOtherForms needs capability gen.Draws, which the checker should have refused: S102
+unjudged d3-uuid-parse-upper-refused: std/uuid:law:TextRoundTrips: refused: ergo test: github.com/cevr/ergo/std/uuid: refused: law TextRoundTrips: skipped: calls effectful function V4 at uuid/uuid.ergo:183:1; the nb2 runner also refused: REFUSED law TextRoundTrips: law: TextRoundTrips needs capability gen.Draws, which the checker should have refused: S102

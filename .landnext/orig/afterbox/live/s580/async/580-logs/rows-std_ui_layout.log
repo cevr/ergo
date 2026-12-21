@@ -1,0 +1,7 @@
+killed only by:
+  std/ui/layout:law:ChangeForgetsThePath: 1
+  std/ui/layout:law:GapSitsBetweenChildren: 1
+  std/ui/layout:law:GrowWeightsShareFreeSpace: 1
+  std/ui/layout:law:RowChildrenSitInPadding: 1
+  std/ui/layout:law:UnchangedLayoutDoesNoWork: 1
+summary: 5 killed, 0 survived, 0 invalid, 0 unjudged, 0 gap, 0 skipped

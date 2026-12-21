@@ -1,0 +1,10 @@
+NOT JUDGED:
+  TIMEOUT llm-cut-is-a-turn: timeout
+killed only by:
+  std/llm/memory:law:llm.Model.TruncatedIsNotATurn: 4
+  std/llm/memory:law:ReleasedArriveInOrder: 1
+  std/llm/memory:law:llm.Model.CallsAreWhole: 1
+  std/llm/memory:law:llm.Model.StreamFoldsToGenerate: 1
+  std/llm/memory:law:llm.Model.StreamReturnsItsFold: 1
+summary: 8 killed, 0 survived, 0 invalid, 1 unjudged, 0 gap, 0 skipped
+unjudged llm-cut-is-a-turn: std/llm/memory:law:CutIsTruncated: refused: error: 1 of 1 tests failed

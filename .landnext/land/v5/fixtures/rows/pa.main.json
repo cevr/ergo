@@ -1,0 +1,11 @@
+{
+  "about": "fixture pa",
+  "mutants": [
+    {"name":"n1","file":"pa/a.go","from":"g","to":"h","killers":["pa:T"]},
+    {"name":"o1","file":"pa/a.go","from":"a","to":"b","killers":["pa:T"]},
+    {"name":"n2","file":"pa/a.go","from":"i","to":"j","killers":["pa:T"]},
+    {"name":"o2","file":"pa/a.go","from":"e","to":"f","killers":["pa:T"]},
+    {"name":"n3","file":"pa/a.go","from":"k","to":"l","killers":["pa:T"]},
+    {"name":"mv","file":"pa/a.go","from":"c","to":"d","killers":["pa:T"]}
+  ]
+}

@@ -1,0 +1,8 @@
+{"mutants":[
+{"name":"same","file":"p/a.ergo","from":"a","to":"b","rule":"r","killers":["p:T"]},
+{"name":"repoint","file":"p/a.ergo","from":"c","to":"d","rule":"r","killers":["p:law:Holds"]},
+{"name":"togap","file":"p/a.go","from":"e","to":"f","rule":"r","killers":[],"gap":"go-tree: p/a.go; goes with the Go"},
+{"name":"ruleonly","file":"p/a.ergo","from":"g","to":"h","rule":"new words","killers":["p:T"]},
+{"name":"order","file":"p/a.ergo","from":"i","to":"j","rule":"r","killers":["p:B","p:A"]},
+{"name":"newgap","file":"p/a.go","from":"k","to":"l","rule":"r","killers":[],"gap":"no law sees it"}
+]}

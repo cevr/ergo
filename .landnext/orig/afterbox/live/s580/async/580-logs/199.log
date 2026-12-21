@@ -1,0 +1,1355 @@
+{"checked":true,"diagnostics":[],"diagnosticsTruncated":false,"evaluation":{"bytes":0,"bytesLimit":67108864,"obligations":[{"cases":100,"evidence":"tested","name":"law Doubles","seed":1,"site":{"column":1,"line":3},"status":"passed","steps":1015,"totalCases":100}],"revision":"e4efda5f5cd2e81b6227afb24534dbc6287bd2c20da8197231c50a6c03cc6cd8","schemaVersion":1,"status":"passed","steps":1015,"stepsLimit":1000000},"features":["check-strict","machine-laws","conform","conform-exit-codes","version-features"],"producer":{"strength":"executing-artifact","digest":"sha256:c4b50cf47020ac5cb1ca2c66f4ad64cf2013d2f4cf0a272319f30d070465333a","qualifier":"sha256:c4b50cf47020ac5cb1ca2c66f4ad64cf2013d2f4cf0a272319f30d070465333a","reuseScope":"artifact","declaration":{"goVersion":"go1.27.4","module":"github.com/cevr/ergo","version":"devel","goos":"linux","goarch":"amd64","cgoEnabled":"1"}},"revision":"e4efda5f5cd2e81b6227afb24534dbc6287bd2c20da8197231c50a6c03cc6cd8","schemaVersion":11,"snapshot":{"schemaVersion":11,"revision":"e4efda5f5cd2e81b6227afb24534dbc6287bd2c20da8197231c50a6c03cc6cd8","target":"go","producer":"sha256:c4b50cf47020ac5cb1ca2c66f4ad64cf2013d2f4cf0a272319f30d070465333a","reuseScope":"artifact"},"target":"go"}
+{"checked":true,"diagnostics":[],"diagnosticsTruncated":false,"evaluation":{"bytes":0,"bytesLimit":67108864,"obligations":[{"case":9,"cases":9,"name":"law Doubles","reason":"the evaluation used its 100 steps (1 for each of its 100 cases)","replay":"ergo test /data/home/tmp/TestCheckStrictRefusesUndecided1054551538/001/doubles.ergo --seed 1 --law Doubles","seed":1,"site":{"column":1,"line":3},"status":"incomplete","steps":100,"totalCases":100}],"revision":"e4efda5f5cd2e81b6227afb24534dbc6287bd2c20da8197231c50a6c03cc6cd8","schemaVersion":1,"status":"incomplete","steps":100,"stepsLimit":1},"features":["check-strict","machine-laws","conform","conform-exit-codes","version-features"],"producer":{"strength":"executing-artifact","digest":"sha256:c4b50cf47020ac5cb1ca2c66f4ad64cf2013d2f4cf0a272319f30d070465333a","qualifier":"sha256:c4b50cf47020ac5cb1ca2c66f4ad64cf2013d2f4cf0a272319f30d070465333a","reuseScope":"artifact","declaration":{"goVersion":"go1.27.4","module":"github.com/cevr/ergo","version":"devel","goos":"linux","goarch":"amd64","cgoEnabled":"1"}},"revision":"e4efda5f5cd2e81b6227afb24534dbc6287bd2c20da8197231c50a6c03cc6cd8","schemaVersion":11,"snapshot":{"schemaVersion":11,"revision":"e4efda5f5cd2e81b6227afb24534dbc6287bd2c20da8197231c50a6c03cc6cd8","target":"go","producer":"sha256:c4b50cf47020ac5cb1ca2c66f4ad64cf2013d2f4cf0a272319f30d070465333a","reuseScope":"artifact"},"target":"go"}
+{"checked":true,"diagnostics":[],"diagnosticsTruncated":false,"evaluation":{"bytes":0,"bytesLimit":67108864,"obligations":[{"case":9,"cases":9,"name":"law Doubles","reason":"the evaluation used its 100 steps (1 for each of its 100 cases)","replay":"ergo test /data/home/tmp/TestCheckStrictRefusesUndecided1054551538/001/doubles.ergo --seed 1 --law Doubles","seed":1,"site":{"column":1,"line":3},"status":"incomplete","steps":100,"totalCases":100}],"revision":"e4efda5f5cd2e81b6227afb24534dbc6287bd2c20da8197231c50a6c03cc6cd8","schemaVersion":1,"status":"incomplete","steps":100,"stepsLimit":1},"features":["check-strict","machine-laws","conform","conform-exit-codes","version-features"],"producer":{"strength":"executing-artifact","digest":"sha256:c4b50cf47020ac5cb1ca2c66f4ad64cf2013d2f4cf0a272319f30d070465333a","qualifier":"sha256:c4b50cf47020ac5cb1ca2c66f4ad64cf2013d2f4cf0a272319f30d070465333a","reuseScope":"artifact","declaration":{"goVersion":"go1.27.4","module":"github.com/cevr/ergo","version":"devel","goos":"linux","goarch":"amd64","cgoEnabled":"1"}},"revision":"e4efda5f5cd2e81b6227afb24534dbc6287bd2c20da8197231c50a6c03cc6cd8","schemaVersion":11,"snapshot":{"schemaVersion":11,"revision":"e4efda5f5cd2e81b6227afb24534dbc6287bd2c20da8197231c50a6c03cc6cd8","target":"go","producer":"sha256:c4b50cf47020ac5cb1ca2c66f4ad64cf2013d2f4cf0a272319f30d070465333a","reuseScope":"artifact"},"target":"go"}
+{"checked":true,"diagnostics":[],"diagnosticsTruncated":false,"evaluation":{"bytes":0,"bytesLimit":67108864,"obligations":[{"cases":0,"evidence":"tested","machine":{"checked":0,"complete":false,"depth":0,"edges":0,"runs":100,"states":0,"steps":650},"name":"law Counter.Small","reason":"100 runs","site":{"column":2,"line":26},"status":"passed","steps":13209},{"cases":0,"evidence":"proved","machine":{"checked":0,"complete":false,"depth":0,"edges":0,"run":"from Count{N: 0} with []Signal{Add{N: 255}, Add{N: -7286998919869860471}, Add{N: 2}}","runs":23,"states":0,"steps":33},"name":"law Counter.Some","reason":"proved by the run from Count{N: 0} with []Signal{Add{N: 255}, Add{N: -7286998919869860471}, Add{N: 2}}","site":{"column":2,"line":27},"status":"passed","steps":947}],"revision":"e934e412317cf4753662583113050e61fc93357859c7753792955d34221d0429","schemaVersion":1,"status":"passed","steps":14158,"stepsLimit":1000000},"features":["check-strict","machine-laws","conform","conform-exit-codes","version-features"],"producer":{"strength":"executing-artifact","digest":"sha256:c4b50cf47020ac5cb1ca2c66f4ad64cf2013d2f4cf0a272319f30d070465333a","qualifier":"sha256:c4b50cf47020ac5cb1ca2c66f4ad64cf2013d2f4cf0a272319f30d070465333a","reuseScope":"artifact","declaration":{"goVersion":"go1.27.4","module":"github.com/cevr/ergo","version":"devel","goos":"linux","goarch":"amd64","cgoEnabled":"1"}},"revision":"e934e412317cf4753662583113050e61fc93357859c7753792955d34221d0429","schemaVersion":11,"snapshot":{"schemaVersion":11,"revision":"e934e412317cf4753662583113050e61fc93357859c7753792955d34221d0429","target":"go","producer":"sha256:c4b50cf47020ac5cb1ca2c66f4ad64cf2013d2f4cf0a272319f30d070465333a","reuseScope":"artifact"},"target":"go"}
+{"checked":true,"diagnostics":[],"diagnosticsTruncated":false,"evaluation":{"bytes":0,"bytesLimit":67108864,"obligations":[{"cases":100,"evidence":"tested","name":"law Heavy","seed":1,"site":{"column":1,"line":9},"status":"passed","steps":61127,"totalCases":100},{"cases":100,"evidence":"tested","name":"law Light","seed":1,"site":{"column":1,"line":11},"status":"passed","steps":708,"totalCases":100}],"revision":"2887edb99d048ee3bbb2d94be6739916d2c4bb1d110e60ee5054792a0a909459","schemaVersion":1,"status":"passed","steps":61835,"stepsLimit":5000},"features":["check-strict","machine-laws","conform","conform-exit-codes","version-features"],"producer":{"strength":"executing-artifact","digest":"sha256:c4b50cf47020ac5cb1ca2c66f4ad64cf2013d2f4cf0a272319f30d070465333a","qualifier":"sha256:c4b50cf47020ac5cb1ca2c66f4ad64cf2013d2f4cf0a272319f30d070465333a","reuseScope":"artifact","declaration":{"goVersion":"go1.27.4","module":"github.com/cevr/ergo","version":"devel","goos":"linux","goarch":"amd64","cgoEnabled":"1"}},"revision":"2887edb99d048ee3bbb2d94be6739916d2c4bb1d110e60ee5054792a0a909459","schemaVersion":11,"snapshot":{"schemaVersion":11,"revision":"2887edb99d048ee3bbb2d94be6739916d2c4bb1d110e60ee5054792a0a909459","target":"go","producer":"sha256:c4b50cf47020ac5cb1ca2c66f4ad64cf2013d2f4cf0a272319f30d070465333a","reuseScope":"artifact"},"target":"go"}
+{"checked":true,"diagnostics":[],"diagnosticsTruncated":false,"evaluation":{"bytes":0,"bytesLimit":67108864,"obligations":[{"cases":100,"evidence":"tested","name":"law Heavy","seed":1,"site":{"column":1,"line":9},"status":"passed","steps":61127,"totalCases":100},{"cases":100,"evidence":"tested","name":"law Light","seed":1,"site":{"column":1,"line":11},"status":"passed","steps":708,"totalCases":100},{"case":1,"cases":1,"name":"law Endless","reason":"the evaluation used its 500000 steps (5000 for each of its 100 cases)","replay":"ergo test /data/home/tmp/TestCheckStrictGivesEachLawItsOwnStepBudget3361008913/002/four.ergo --seed 1 --law Endless","seed":1,"site":{"column":1,"line":21},"status":"incomplete","steps":500000,"totalCases":100},{"cases":100,"evidence":"tested","name":"law LightToo","seed":1,"site":{"column":1,"line":23},"status":"passed","steps":708,"totalCases":100}],"revision":"2e212b067acc4001090410b558becae59da889352ddadbecce2c3738d8577901","schemaVersion":1,"status":"incomplete","steps":562543,"stepsLimit":5000},"features":["check-strict","machine-laws","conform","conform-exit-codes","version-features"],"producer":{"strength":"executing-artifact","digest":"sha256:c4b50cf47020ac5cb1ca2c66f4ad64cf2013d2f4cf0a272319f30d070465333a","qualifier":"sha256:c4b50cf47020ac5cb1ca2c66f4ad64cf2013d2f4cf0a272319f30d070465333a","reuseScope":"artifact","declaration":{"goVersion":"go1.27.4","module":"github.com/cevr/ergo","version":"devel","goos":"linux","goarch":"amd64","cgoEnabled":"1"}},"revision":"2e212b067acc4001090410b558becae59da889352ddadbecce2c3738d8577901","schemaVersion":11,"snapshot":{"schemaVersion":11,"revision":"2e212b067acc4001090410b558becae59da889352ddadbecce2c3738d8577901","target":"go","producer":"sha256:c4b50cf47020ac5cb1ca2c66f4ad64cf2013d2f4cf0a272319f30d070465333a","reuseScope":"artifact"},"target":"go"}
+{"checked":true,"diagnostics":[],"diagnosticsTruncated":false,"evaluation":{"bytes":0,"bytesLimit":67108864,"obligations":[{"cases":100,"evidence":"tested","name":"law Heavy","seed":1,"site":{"column":1,"line":9},"status":"passed","steps":61127,"totalCases":100},{"case":14,"cases":13,"name":"law Light","reason":"the package's evaluation used its step pool (1 for each of its 100 cases)","replay":"ergo test /data/home/tmp/TestCheckStrictGivesEachLawItsOwnStepBudget3361008913/002/four.ergo --seed 1 --law Light","seed":1,"site":{"column":1,"line":11},"status":"incomplete","steps":100,"totalCases":100},{"case":1,"cases":1,"name":"law Endless","reason":"the package's evaluation used its step pool (1 for each of its 100 cases)","replay":"ergo test /data/home/tmp/TestCheckStrictGivesEachLawItsOwnStepBudget3361008913/002/four.ergo --seed 1 --law Endless","seed":1,"site":{"column":1,"line":21},"status":"incomplete","steps":100,"totalCases":100},{"case":14,"cases":13,"name":"law LightToo","reason":"the package's evaluation used its step pool (1 for each of its 100 cases)","replay":"ergo test /data/home/tmp/TestCheckStrictGivesEachLawItsOwnStepBudget3361008913/002/four.ergo --seed 1 --law LightToo","seed":1,"site":{"column":1,"line":23},"status":"incomplete","steps":100,"totalCases":100}],"revision":"2e212b067acc4001090410b558becae59da889352ddadbecce2c3738d8577901","schemaVersion":1,"status":"incomplete","steps":61427,"stepsLimit":5000},"features":["check-strict","machine-laws","conform","conform-exit-codes","version-features"],"producer":{"strength":"executing-artifact","digest":"sha256:c4b50cf47020ac5cb1ca2c66f4ad64cf2013d2f4cf0a272319f30d070465333a","qualifier":"sha256:c4b50cf47020ac5cb1ca2c66f4ad64cf2013d2f4cf0a272319f30d070465333a","reuseScope":"artifact","declaration":{"goVersion":"go1.27.4","module":"github.com/cevr/ergo","version":"devel","goos":"linux","goarch":"amd64","cgoEnabled":"1"}},"revision":"2e212b067acc4001090410b558becae59da889352ddadbecce2c3738d8577901","schemaVersion":11,"snapshot":{"schemaVersion":11,"revision":"2e212b067acc4001090410b558becae59da889352ddadbecce2c3738d8577901","target":"go","producer":"sha256:c4b50cf47020ac5cb1ca2c66f4ad64cf2013d2f4cf0a272319f30d070465333a","reuseScope":"artifact"},"target":"go"}
+ergo check: 0 of 12 packages proved and skipped, 12 checked
+ergo check: gen10/p000: no proof of it is kept
+ergo check: gen10/p001: no proof of it is kept
+ergo check: gen10/p002: no proof of it is kept
+ergo check: gen10/p003: no proof of it is kept
+ergo check: gen10/p004: no proof of it is kept
+ergo check: gen10/p005: no proof of it is kept
+ergo check: gen10/p006: no proof of it is kept
+ergo check: gen10/p007: no proof of it is kept
+ergo check: gen10/p008: no proof of it is kept
+ergo check: gen10/p009: no proof of it is kept
+ergo check: gen10/cmd/app: no proof of it is kept
+ergo check: gen10/quiet: no proof of it is kept
+ergo check: 11 of 12 packages proved and skipped, 1 checked
+ergo check: gen10/p009: no proof of it is kept
+ergo check: 12 of 12 packages proved and skipped, 0 checked (--fresh checks every one)
+ergo check: 12 of 12 packages proved and skipped, 0 checked (--fresh checks every one)
+ergo check: 0 of 1 packages proved and skipped, 1 checked
+ergo check: gen10/p008: no proof of it is kept
+ergo check: 1 of 1 packages proved and skipped, 0 checked (--fresh checks every one)
+ergo check: 1 of 1 packages proved and skipped, 0 checked (--fresh checks every one)
+ergo check: 1 of 1 packages proved and skipped, 0 checked (--fresh checks every one)
+ergo check: 0 of 12 packages proved and skipped, 12 checked
+ergo check: gen10/p000: no proof of it is kept
+ergo check: gen10/p001: no proof of it is kept
+ergo check: gen10/p002: no proof of it is kept
+ergo check: gen10/p003: no proof of it is kept
+ergo check: gen10/p004: no proof of it is kept
+ergo check: gen10/p005: no proof of it is kept
+ergo check: gen10/p006: no proof of it is kept
+ergo check: gen10/p007: no proof of it is kept
+ergo check: gen10/p008: no proof of it is kept
+ergo check: gen10/p009: no proof of it is kept
+ergo check: gen10/cmd/app: no proof of it is kept
+ergo check: gen10/quiet: no proof of it is kept
+ergo check: 11 of 12 packages proved and skipped, 1 checked
+ergo check: gen10/p009: no proof of it is kept
+ergo check: 12 of 12 packages proved and skipped, 0 checked (--fresh checks every one)
+ergo check: 12 of 12 packages proved and skipped, 0 checked (--fresh checks every one)
+ergo check: 0 of 1 packages proved and skipped, 1 checked
+ergo check: gen10/p008: no proof of it is kept
+ergo check: 1 of 1 packages proved and skipped, 0 checked (--fresh checks every one)
+ergo check: 1 of 1 packages proved and skipped, 0 checked (--fresh checks every one)
+ergo check: 1 of 1 packages proved and skipped, 0 checked (--fresh checks every one)
+ergo check: 0 of 12 packages proved and skipped, 12 checked
+ergo check: gen10/p000: no proof of it is kept
+ergo check: gen10/p001: no proof of it is kept
+ergo check: gen10/p002: no proof of it is kept
+ergo check: gen10/p003: no proof of it is kept
+ergo check: gen10/p004: no proof of it is kept
+ergo check: gen10/p005: no proof of it is kept
+ergo check: gen10/p006: no proof of it is kept
+ergo check: gen10/p007: no proof of it is kept
+ergo check: gen10/p008: no proof of it is kept
+ergo check: gen10/p009: no proof of it is kept
+ergo check: gen10/cmd/app: no proof of it is kept
+ergo check: gen10/quiet: no proof of it is kept
+ergo check: 11 of 12 packages proved and skipped, 1 checked
+ergo check: gen10/p009: no proof of it is kept
+ergo check: 12 of 12 packages proved and skipped, 0 checked (--fresh checks every one)
+ergo check: 12 of 12 packages proved and skipped, 0 checked (--fresh checks every one)
+ergo check: 0 of 1 packages proved and skipped, 1 checked
+ergo check: gen10/p008: no proof of it is kept
+ergo check: 1 of 1 packages proved and skipped, 0 checked (--fresh checks every one)
+ergo check: 1 of 1 packages proved and skipped, 0 checked (--fresh checks every one)
+ergo check: 1 of 1 packages proved and skipped, 0 checked (--fresh checks every one)
+ergo check: 0 of 12 packages proved and skipped, 12 checked
+ergo check: gen10/p000: no proof of it is kept
+ergo check: gen10/p001: no proof of it is kept
+ergo check: gen10/p002: no proof of it is kept
+ergo check: gen10/p003: no proof of it is kept
+ergo check: gen10/p004: no proof of it is kept
+ergo check: gen10/p005: no proof of it is kept
+ergo check: gen10/p006: no proof of it is kept
+ergo check: gen10/p007: no proof of it is kept
+ergo check: gen10/p008: no proof of it is kept
+ergo check: gen10/p009: no proof of it is kept
+ergo check: gen10/cmd/app: no proof of it is kept
+ergo check: gen10/quiet: no proof of it is kept
+ergo check: 11 of 12 packages proved and skipped, 1 checked
+ergo check: gen10/p009: no proof of it is kept
+ergo check: 12 of 12 packages proved and skipped, 0 checked
+ergo check: 12 of 12 packages proved and skipped, 0 checked (--fresh checks every one)
+ergo check: 0 of 1 packages proved and skipped, 1 checked
+ergo check: gen10/p008: no proof of it is kept
+ergo check: 1 of 1 packages proved and skipped, 0 checked (--fresh checks every one)
+ergo check: 1 of 1 packages proved and skipped, 0 checked
+ergo check: 1 of 1 packages proved and skipped, 0 checked (--fresh checks every one)
+ergo check: 0 of 12 packages proved and skipped, 12 checked
+ergo check: gen10/p000: no proof of it is kept
+ergo check: gen10/p001: no proof of it is kept
+ergo check: gen10/p002: no proof of it is kept
+ergo check: gen10/p003: no proof of it is kept
+ergo check: gen10/p004: no proof of it is kept
+ergo check: gen10/p005: no proof of it is kept
+ergo check: gen10/p006: no proof of it is kept
+ergo check: gen10/p007: no proof of it is kept
+ergo check: gen10/p008: no proof of it is kept
+ergo check: gen10/p009: no proof of it is kept
+ergo check: gen10/cmd/app: no proof of it is kept
+ergo check: gen10/quiet: no proof of it is kept
+ergo check: 11 of 12 packages proved and skipped, 1 checked
+ergo check: gen10/p009: no proof of it is kept
+ergo check: 9 of 12 packages proved and skipped, 3 checked
+ergo check: gen10/p001: no proof of it is kept
+ergo check: gen10/p009: it holds obligations and the body of gen10/p001 changed
+ergo check: gen10/cmd/app: it holds obligations and the body of gen10/p001 changed
+ergo check: 12 of 12 packages proved and skipped, 0 checked (--fresh checks every one)
+ergo check: 0 of 1 packages proved and skipped, 1 checked
+ergo check: gen10/p008: no proof of it is kept
+ergo check: 1 of 1 packages proved and skipped, 0 checked (--fresh checks every one)
+ergo check: 1 of 1 packages proved and skipped, 0 checked (--fresh checks every one)
+ergo check: 1 of 1 packages proved and skipped, 0 checked (--fresh checks every one)
+ergo check: 0 of 12 packages proved and skipped, 12 checked
+ergo check: gen10/p000: no proof of it is kept
+ergo check: gen10/p001: no proof of it is kept
+ergo check: gen10/p002: no proof of it is kept
+ergo check: gen10/p003: no proof of it is kept
+ergo check: gen10/p004: no proof of it is kept
+ergo check: gen10/p005: no proof of it is kept
+ergo check: gen10/p006: no proof of it is kept
+ergo check: gen10/p007: no proof of it is kept
+ergo check: gen10/p008: no proof of it is kept
+ergo check: gen10/p009: no proof of it is kept
+ergo check: gen10/cmd/app: no proof of it is kept
+ergo check: gen10/quiet: no proof of it is kept
+ergo check: 11 of 12 packages proved and skipped, 1 checked
+ergo check: gen10/p009: no proof of it is kept
+ergo check: 10 of 12 packages proved and skipped, 2 checked
+ergo check: gen10/p008: no proof of it is kept
+ergo check: gen10/cmd/app: it holds obligations and the body of gen10/p008 changed
+ergo check: 12 of 12 packages proved and skipped, 0 checked (--fresh checks every one)
+ergo check: 0 of 1 packages proved and skipped, 1 checked
+ergo check: gen10/p008: no proof of it is kept
+ergo check: 1 of 1 packages proved and skipped, 0 checked (--fresh checks every one)
+ergo check: 0 of 1 packages proved and skipped, 1 checked
+ergo check: gen10/p008: no proof of it is kept
+ergo check: 1 of 1 packages proved and skipped, 0 checked (--fresh checks every one)
+ergo check: 0 of 12 packages proved and skipped, 12 checked
+ergo check: gen10/p000: no proof of it is kept
+ergo check: gen10/p001: no proof of it is kept
+ergo check: gen10/p002: no proof of it is kept
+ergo check: gen10/p003: no proof of it is kept
+ergo check: gen10/p004: no proof of it is kept
+ergo check: gen10/p005: no proof of it is kept
+ergo check: gen10/p006: no proof of it is kept
+ergo check: gen10/p007: no proof of it is kept
+ergo check: gen10/p008: no proof of it is kept
+ergo check: gen10/p009: no proof of it is kept
+ergo check: gen10/cmd/app: no proof of it is kept
+ergo check: gen10/quiet: no proof of it is kept
+ergo check: 11 of 12 packages proved and skipped, 1 checked
+ergo check: gen10/p009: no proof of it is kept
+ergo check: 9 of 12 packages proved and skipped, 3 checked
+ergo check: gen10/p005: no proof of it is kept
+ergo check: gen10/p008: it holds obligations and the body of gen10/p005 changed
+ergo check: gen10/cmd/app: it holds obligations and the body of gen10/p005 changed
+ergo check: 12 of 12 packages proved and skipped, 0 checked (--fresh checks every one)
+ergo check: 0 of 1 packages proved and skipped, 1 checked
+ergo check: gen10/p008: no proof of it is kept
+ergo check: 1 of 1 packages proved and skipped, 0 checked (--fresh checks every one)
+ergo check: 0 of 1 packages proved and skipped, 1 checked
+ergo check: gen10/p008: it holds obligations and the body of gen10/p005 changed
+ergo check: 1 of 1 packages proved and skipped, 0 checked (--fresh checks every one)
+ergo check: 0 of 12 packages proved and skipped, 12 checked
+ergo check: gen10/p000: no proof of it is kept
+ergo check: gen10/p001: no proof of it is kept
+ergo check: gen10/p002: no proof of it is kept
+ergo check: gen10/p003: no proof of it is kept
+ergo check: gen10/p004: no proof of it is kept
+ergo check: gen10/p005: no proof of it is kept
+ergo check: gen10/p006: no proof of it is kept
+ergo check: gen10/p007: no proof of it is kept
+ergo check: gen10/p008: no proof of it is kept
+ergo check: gen10/p009: no proof of it is kept
+ergo check: gen10/cmd/app: no proof of it is kept
+ergo check: gen10/quiet: no proof of it is kept
+ergo check: 11 of 12 packages proved and skipped, 1 checked
+ergo check: gen10/p009: no proof of it is kept
+ergo check: 9 of 12 packages proved and skipped, 3 checked
+ergo check: gen10/p005: no proof of it is kept
+ergo check: gen10/p008: it holds obligations and the body of gen10/p005 changed
+ergo check: gen10/cmd/app: it holds obligations and the body of gen10/p008 changed
+ergo check: 12 of 12 packages proved and skipped, 0 checked (--fresh checks every one)
+ergo check: 0 of 1 packages proved and skipped, 1 checked
+ergo check: gen10/p008: no proof of it is kept
+ergo check: 1 of 1 packages proved and skipped, 0 checked (--fresh checks every one)
+ergo check: 0 of 1 packages proved and skipped, 1 checked
+ergo check: gen10/p008: it holds obligations and the body of gen10/p005 changed
+ergo check: 1 of 1 packages proved and skipped, 0 checked (--fresh checks every one)
+ergo check: 0 of 12 packages proved and skipped, 12 checked
+ergo check: gen10/p000: no proof of it is kept
+ergo check: gen10/p001: no proof of it is kept
+ergo check: gen10/p002: no proof of it is kept
+ergo check: gen10/p003: no proof of it is kept
+ergo check: gen10/p004: no proof of it is kept
+ergo check: gen10/p005: no proof of it is kept
+ergo check: gen10/p006: no proof of it is kept
+ergo check: gen10/p007: no proof of it is kept
+ergo check: gen10/p008: no proof of it is kept
+ergo check: gen10/p009: no proof of it is kept
+ergo check: gen10/cmd/app: no proof of it is kept
+ergo check: gen10/quiet: no proof of it is kept
+ergo check: 11 of 12 packages proved and skipped, 1 checked
+ergo check: gen10/p009: no proof of it is kept
+ergo check: 9 of 12 packages proved and skipped, 3 checked
+ergo check: gen10/p000: no proof of it is kept
+ergo check: gen10/p009: it holds obligations and the body of gen10/p000 changed
+ergo check: gen10/cmd/app: it holds obligations and the body of gen10/p000 changed
+ergo check: 12 of 12 packages proved and skipped, 0 checked (--fresh checks every one)
+ergo check: 0 of 1 packages proved and skipped, 1 checked
+ergo check: gen10/p008: no proof of it is kept
+ergo check: 1 of 1 packages proved and skipped, 0 checked (--fresh checks every one)
+ergo check: 1 of 1 packages proved and skipped, 0 checked (--fresh checks every one)
+ergo check: 1 of 1 packages proved and skipped, 0 checked (--fresh checks every one)
+ergo check: 0 of 12 packages proved and skipped, 12 checked
+ergo check: gen10/p000: no proof of it is kept
+ergo check: gen10/p001: no proof of it is kept
+ergo check: gen10/p002: no proof of it is kept
+ergo check: gen10/p003: no proof of it is kept
+ergo check: gen10/p004: no proof of it is kept
+ergo check: gen10/p005: no proof of it is kept
+ergo check: gen10/p006: no proof of it is kept
+ergo check: gen10/p007: no proof of it is kept
+ergo check: gen10/p008: no proof of it is kept
+ergo check: gen10/p009: no proof of it is kept
+ergo check: gen10/cmd/app: no proof of it is kept
+ergo check: gen10/quiet: no proof of it is kept
+ergo check: 11 of 12 packages proved and skipped, 1 checked
+ergo check: gen10/p009: no proof of it is kept
+ergo check: 9 of 12 packages proved and skipped, 3 checked
+ergo check: gen10/p000: no proof of it is kept
+ergo check: gen10/p009: it holds obligations and the body of gen10/p000 changed
+ergo check: gen10/cmd/app: it holds obligations and the body of gen10/p009 changed
+ergo check: 12 of 12 packages proved and skipped, 0 checked (--fresh checks every one)
+ergo check: 0 of 1 packages proved and skipped, 1 checked
+ergo check: gen10/p008: no proof of it is kept
+ergo check: 1 of 1 packages proved and skipped, 0 checked (--fresh checks every one)
+ergo check: 1 of 1 packages proved and skipped, 0 checked (--fresh checks every one)
+ergo check: 1 of 1 packages proved and skipped, 0 checked (--fresh checks every one)
+ergo check: 0 of 12 packages proved and skipped, 12 checked
+ergo check: gen10/p000: no proof of it is kept
+ergo check: gen10/p001: no proof of it is kept
+ergo check: gen10/p002: no proof of it is kept
+ergo check: gen10/p003: no proof of it is kept
+ergo check: gen10/p004: no proof of it is kept
+ergo check: gen10/p005: no proof of it is kept
+ergo check: gen10/p006: no proof of it is kept
+ergo check: gen10/p007: no proof of it is kept
+ergo check: gen10/p008: no proof of it is kept
+ergo check: gen10/p009: no proof of it is kept
+ergo check: gen10/cmd/app: no proof of it is kept
+ergo check: gen10/quiet: no proof of it is kept
+ergo check: 11 of 12 packages proved and skipped, 1 checked
+ergo check: gen10/p009: no proof of it is kept
+check: an obligation was refuted
+check: an obligation was refuted
+check: an obligation was refuted
+ergo check: 9 of 12 packages proved and skipped, 3 checked
+ergo check: gen10/p001: no proof of it is kept
+ergo check: gen10/p009: it holds obligations and the body of gen10/p001 changed
+ergo check: gen10/cmd/app: it holds obligations and the body of gen10/p009 changed
+check: an obligation was refuted
+ergo check: 11 of 12 packages proved and skipped, 1 checked
+ergo check: gen10/p009: it holds obligations and the body of gen10/p001 changed
+ergo check: 0 of 1 packages proved and skipped, 1 checked
+ergo check: gen10/p008: no proof of it is kept
+ergo check: 1 of 1 packages proved and skipped, 0 checked (--fresh checks every one)
+ergo check: 1 of 1 packages proved and skipped, 0 checked (--fresh checks every one)
+ergo check: 1 of 1 packages proved and skipped, 0 checked (--fresh checks every one)
+ergo check: 0 of 12 packages proved and skipped, 12 checked
+ergo check: gen10/p000: no proof of it is kept
+ergo check: gen10/p001: no proof of it is kept
+ergo check: gen10/p002: no proof of it is kept
+ergo check: gen10/p003: no proof of it is kept
+ergo check: gen10/p004: no proof of it is kept
+ergo check: gen10/p005: no proof of it is kept
+ergo check: gen10/p006: no proof of it is kept
+ergo check: gen10/p007: no proof of it is kept
+ergo check: gen10/p008: no proof of it is kept
+ergo check: gen10/p009: no proof of it is kept
+ergo check: gen10/cmd/app: no proof of it is kept
+ergo check: gen10/quiet: no proof of it is kept
+ergo check: 11 of 12 packages proved and skipped, 1 checked
+ergo check: gen10/p009: no proof of it is kept
+ergo check: 9 of 12 packages proved and skipped, 3 checked
+ergo check: gen10/p001: no proof of it is kept
+ergo check: gen10/p009: it holds obligations and the body of gen10/p001 changed
+ergo check: gen10/cmd/app: it holds obligations and the body of gen10/p001 changed
+ergo check: 12 of 12 packages proved and skipped, 0 checked (--fresh checks every one)
+ergo check: 0 of 1 packages proved and skipped, 1 checked
+ergo check: gen10/p008: no proof of it is kept
+ergo check: 1 of 1 packages proved and skipped, 0 checked (--fresh checks every one)
+ergo check: 1 of 1 packages proved and skipped, 0 checked (--fresh checks every one)
+ergo check: 1 of 1 packages proved and skipped, 0 checked (--fresh checks every one)
+ergo check: 0 of 12 packages proved and skipped, 12 checked
+ergo check: gen10/p000: no proof of it is kept
+ergo check: gen10/p001: no proof of it is kept
+ergo check: gen10/p002: no proof of it is kept
+ergo check: gen10/p003: no proof of it is kept
+ergo check: gen10/p004: no proof of it is kept
+ergo check: gen10/p005: no proof of it is kept
+ergo check: gen10/p006: no proof of it is kept
+ergo check: gen10/p007: no proof of it is kept
+ergo check: gen10/p008: no proof of it is kept
+ergo check: gen10/p009: no proof of it is kept
+ergo check: gen10/cmd/app: no proof of it is kept
+ergo check: gen10/quiet: no proof of it is kept
+ergo check: 9 of 12 packages proved and skipped, 3 checked
+ergo check: gen10/p008: no proof of it is kept
+ergo check: gen10/p009: no proof of it is kept
+ergo check: gen10/cmd/app: no proof of it is kept
+ergo check: 10 of 12 packages proved and skipped, 2 checked
+ergo check: gen10/p008: no proof of it is kept
+ergo check: gen10/cmd/app: no proof of it is kept
+ergo check: 10 of 12 packages proved and skipped, 2 checked
+ergo check: gen10/p008: no proof of it is kept
+ergo check: gen10/cmd/app: no proof of it is kept
+ergo check: 0 of 1 packages proved and skipped, 1 checked
+ergo check: gen10/p008: no proof of it is kept
+ergo check: 0 of 1 packages proved and skipped, 1 checked
+ergo check: gen10/p008: no proof of it is kept
+ergo check: 0 of 1 packages proved and skipped, 1 checked
+ergo check: gen10/p008: no proof of it is kept
+ergo check: 0 of 1 packages proved and skipped, 1 checked
+ergo check: gen10/p008: no proof of it is kept
+ergo check: 0 of 12 packages proved and skipped, 12 checked
+ergo check: gen10/p000: no proof of it is kept
+ergo check: gen10/p001: no proof of it is kept
+ergo check: gen10/p002: no proof of it is kept
+ergo check: gen10/p003: no proof of it is kept
+ergo check: gen10/p004: no proof of it is kept
+ergo check: gen10/p005: no proof of it is kept
+ergo check: gen10/p006: no proof of it is kept
+ergo check: gen10/p007: no proof of it is kept
+ergo check: gen10/p008: no proof of it is kept
+ergo check: gen10/p009: no proof of it is kept
+ergo check: gen10/cmd/app: no proof of it is kept
+ergo check: gen10/quiet: no proof of it is kept
+ergo check: 9 of 12 packages proved and skipped, 3 checked
+ergo check: gen10/p008: no proof of it is kept
+ergo check: gen10/p009: no proof of it is kept
+ergo check: gen10/cmd/app: no proof of it is kept
+ergo check: 10 of 12 packages proved and skipped, 2 checked
+ergo check: gen10/p008: no proof of it is kept
+ergo check: gen10/cmd/app: no proof of it is kept
+ergo check: 10 of 12 packages proved and skipped, 2 checked
+ergo check: gen10/p008: no proof of it is kept
+ergo check: gen10/cmd/app: no proof of it is kept
+ergo check: 0 of 1 packages proved and skipped, 1 checked
+ergo check: gen10/p008: no proof of it is kept
+ergo check: 0 of 1 packages proved and skipped, 1 checked
+ergo check: gen10/p008: no proof of it is kept
+ergo check: 0 of 1 packages proved and skipped, 1 checked
+ergo check: gen10/p008: no proof of it is kept
+ergo check: 0 of 1 packages proved and skipped, 1 checked
+ergo check: gen10/p008: no proof of it is kept
+ergo check: 0 of 12 packages proved and skipped, 12 checked
+ergo check: gen10/p000: no proof of it is kept
+ergo check: gen10/p001: no proof of it is kept
+ergo check: gen10/p002: no proof of it is kept
+ergo check: gen10/p003: no proof of it is kept
+ergo check: gen10/p004: no proof of it is kept
+ergo check: gen10/p005: no proof of it is kept
+ergo check: gen10/p006: no proof of it is kept
+ergo check: gen10/p007: no proof of it is kept
+ergo check: gen10/p008: no proof of it is kept
+ergo check: gen10/p009: no proof of it is kept
+ergo check: gen10/cmd/app: no proof of it is kept
+ergo check: gen10/quiet: no proof of it is kept
+ergo check: 9 of 12 packages proved and skipped, 3 checked
+ergo check: gen10/p008: no proof of it is kept
+ergo check: gen10/p009: no proof of it is kept
+ergo check: gen10/cmd/app: no proof of it is kept
+ergo check: 10 of 12 packages proved and skipped, 2 checked
+ergo check: gen10/p008: no proof of it is kept
+ergo check: gen10/cmd/app: no proof of it is kept
+ergo check: 10 of 12 packages proved and skipped, 2 checked
+ergo check: gen10/p008: no proof of it is kept
+ergo check: gen10/cmd/app: no proof of it is kept
+ergo check: 0 of 1 packages proved and skipped, 1 checked
+ergo check: gen10/p008: no proof of it is kept
+ergo check: 0 of 1 packages proved and skipped, 1 checked
+ergo check: gen10/p008: no proof of it is kept
+ergo check: 0 of 1 packages proved and skipped, 1 checked
+ergo check: gen10/p008: no proof of it is kept
+ergo check: 0 of 1 packages proved and skipped, 1 checked
+ergo check: gen10/p008: no proof of it is kept
+ergo check: 0 of 12 packages proved and skipped, 12 checked
+ergo check: gen10/p000: no proof of it is kept
+ergo check: gen10/p001: no proof of it is kept
+ergo check: gen10/p002: no proof of it is kept
+ergo check: gen10/p003: no proof of it is kept
+ergo check: gen10/p004: no proof of it is kept
+ergo check: gen10/p005: no proof of it is kept
+ergo check: gen10/p006: no proof of it is kept
+ergo check: gen10/p007: no proof of it is kept
+ergo check: gen10/p008: no proof of it is kept
+ergo check: gen10/p009: no proof of it is kept
+ergo check: gen10/cmd/app: no proof of it is kept
+ergo check: gen10/quiet: no proof of it is kept
+ergo check: 9 of 12 packages proved and skipped, 3 checked
+ergo check: gen10/p008: no proof of it is kept
+ergo check: gen10/p009: no proof of it is kept
+ergo check: gen10/cmd/app: no proof of it is kept
+ergo check: 10 of 12 packages proved and skipped, 2 checked
+ergo check: gen10/p008: no proof of it is kept
+ergo check: gen10/cmd/app: no proof of it is kept
+ergo check: 10 of 12 packages proved and skipped, 2 checked
+ergo check: gen10/p008: no proof of it is kept
+ergo check: gen10/cmd/app: no proof of it is kept
+ergo check: 0 of 1 packages proved and skipped, 1 checked
+ergo check: gen10/p008: no proof of it is kept
+ergo check: 0 of 1 packages proved and skipped, 1 checked
+ergo check: gen10/p008: no proof of it is kept
+ergo check: 0 of 1 packages proved and skipped, 1 checked
+ergo check: gen10/p008: no proof of it is kept
+ergo check: 0 of 1 packages proved and skipped, 1 checked
+ergo check: gen10/p008: no proof of it is kept
+ergo check: 0 of 12 packages proved and skipped, 12 checked
+ergo check: gen10/p000: no proof of it is kept
+ergo check: gen10/p001: no proof of it is kept
+ergo check: gen10/p002: no proof of it is kept
+ergo check: gen10/p003: no proof of it is kept
+ergo check: gen10/p004: no proof of it is kept
+ergo check: gen10/p005: no proof of it is kept
+ergo check: gen10/p006: no proof of it is kept
+ergo check: gen10/p007: no proof of it is kept
+ergo check: gen10/p008: no proof of it is kept
+ergo check: gen10/p009: no proof of it is kept
+ergo check: gen10/cmd/app: no proof of it is kept
+ergo check: gen10/quiet: no proof of it is kept
+ergo check: 9 of 12 packages proved and skipped, 3 checked
+ergo check: gen10/p008: no proof of it is kept
+ergo check: gen10/p009: no proof of it is kept
+ergo check: gen10/cmd/app: no proof of it is kept
+ergo check: 8 of 12 packages proved and skipped, 4 checked
+ergo check: gen10/p003: no proof of it is kept
+ergo check: gen10/p008: no proof of it is kept
+ergo check: gen10/p009: it holds obligations and the body of gen10/p003 changed
+ergo check: gen10/cmd/app: no proof of it is kept
+ergo check: 9 of 12 packages proved and skipped, 3 checked
+ergo check: gen10/p008: no proof of it is kept
+ergo check: gen10/p009: it holds obligations and the body of gen10/p003 changed
+ergo check: gen10/cmd/app: no proof of it is kept
+ergo check: 0 of 1 packages proved and skipped, 1 checked
+ergo check: gen10/p008: no proof of it is kept
+ergo check: 0 of 1 packages proved and skipped, 1 checked
+ergo check: gen10/p008: no proof of it is kept
+ergo check: 0 of 1 packages proved and skipped, 1 checked
+ergo check: gen10/p008: no proof of it is kept
+ergo check: 0 of 1 packages proved and skipped, 1 checked
+ergo check: gen10/p008: no proof of it is kept
+ergo check: 0 of 12 packages proved and skipped, 12 checked
+ergo check: gen10/p000: no proof of it is kept
+ergo check: gen10/p001: no proof of it is kept
+ergo check: gen10/p002: no proof of it is kept
+ergo check: gen10/p003: no proof of it is kept
+ergo check: gen10/p004: no proof of it is kept
+ergo check: gen10/p005: no proof of it is kept
+ergo check: gen10/p006: no proof of it is kept
+ergo check: gen10/p007: no proof of it is kept
+ergo check: gen10/p008: no proof of it is kept
+ergo check: gen10/p009: no proof of it is kept
+ergo check: gen10/cmd/app: no proof of it is kept
+ergo check: gen10/quiet: no proof of it is kept
+ergo check: 9 of 12 packages proved and skipped, 3 checked
+ergo check: gen10/p008: no proof of it is kept
+ergo check: gen10/p009: no proof of it is kept
+ergo check: gen10/cmd/app: no proof of it is kept
+ergo check: 8 of 12 packages proved and skipped, 4 checked
+ergo check: gen10/p001: no proof of it is kept
+ergo check: gen10/p008: no proof of it is kept
+ergo check: gen10/p009: it holds obligations and the body of gen10/p001 changed
+ergo check: gen10/cmd/app: no proof of it is kept
+ergo check: 10 of 12 packages proved and skipped, 2 checked
+ergo check: gen10/p008: no proof of it is kept
+ergo check: gen10/cmd/app: no proof of it is kept
+ergo check: 0 of 1 packages proved and skipped, 1 checked
+ergo check: gen10/p008: no proof of it is kept
+ergo check: 0 of 1 packages proved and skipped, 1 checked
+ergo check: gen10/p008: no proof of it is kept
+ergo check: 0 of 1 packages proved and skipped, 1 checked
+ergo check: gen10/p008: no proof of it is kept
+ergo check: 0 of 1 packages proved and skipped, 1 checked
+ergo check: gen10/p008: no proof of it is kept
+ergo check: 0 of 12 packages proved and skipped, 12 checked
+ergo check: gen10/p000: no proof of it is kept
+ergo check: gen10/p001: no proof of it is kept
+ergo check: gen10/p002: no proof of it is kept
+ergo check: gen10/p003: no proof of it is kept
+ergo check: gen10/p004: no proof of it is kept
+ergo check: gen10/p005: no proof of it is kept
+ergo check: gen10/p006: no proof of it is kept
+ergo check: gen10/p007: no proof of it is kept
+ergo check: gen10/p008: no proof of it is kept
+ergo check: gen10/p009: no proof of it is kept
+ergo check: gen10/cmd/app: no proof of it is kept
+ergo check: gen10/quiet: no proof of it is kept
+ergo check: 9 of 12 packages proved and skipped, 3 checked
+ergo check: gen10/p008: no proof of it is kept
+ergo check: gen10/p009: no proof of it is kept
+ergo check: gen10/cmd/app: no proof of it is kept
+ergo check: 8 of 12 packages proved and skipped, 4 checked
+ergo check: gen10/p003: no proof of it is kept
+ergo check: gen10/p008: no proof of it is kept
+ergo check: gen10/p009: it holds obligations and the body of gen10/p003 changed
+ergo check: gen10/cmd/app: no proof of it is kept
+ergo check: 10 of 12 packages proved and skipped, 2 checked
+ergo check: gen10/p008: no proof of it is kept
+ergo check: gen10/cmd/app: no proof of it is kept
+ergo check: 0 of 1 packages proved and skipped, 1 checked
+ergo check: gen10/p008: no proof of it is kept
+ergo check: 0 of 1 packages proved and skipped, 1 checked
+ergo check: gen10/p008: no proof of it is kept
+ergo check: 0 of 1 packages proved and skipped, 1 checked
+ergo check: gen10/p008: no proof of it is kept
+ergo check: 0 of 1 packages proved and skipped, 1 checked
+ergo check: gen10/p008: no proof of it is kept
+ergo check: 0 of 12 packages proved and skipped, 12 checked
+ergo check: gen10/p000: no proof of it is kept
+ergo check: gen10/p001: no proof of it is kept
+ergo check: gen10/p002: no proof of it is kept
+ergo check: gen10/p003: no proof of it is kept
+ergo check: gen10/p004: no proof of it is kept
+ergo check: gen10/p005: no proof of it is kept
+ergo check: gen10/p006: no proof of it is kept
+ergo check: gen10/p007: no proof of it is kept
+ergo check: gen10/p008: no proof of it is kept
+ergo check: gen10/p009: no proof of it is kept
+ergo check: gen10/cmd/app: no proof of it is kept
+ergo check: gen10/quiet: no proof of it is kept
+ergo check: 9 of 12 packages proved and skipped, 3 checked
+ergo check: gen10/p008: no proof of it is kept
+ergo check: gen10/p009: no proof of it is kept
+ergo check: gen10/cmd/app: no proof of it is kept
+ergo check: 8 of 12 packages proved and skipped, 4 checked
+ergo check: gen10/p000: no proof of it is kept
+ergo check: gen10/p008: no proof of it is kept
+ergo check: gen10/p009: it holds obligations and the body of gen10/p000 changed
+ergo check: gen10/cmd/app: no proof of it is kept
+ergo check: 10 of 12 packages proved and skipped, 2 checked
+ergo check: gen10/p008: no proof of it is kept
+ergo check: gen10/cmd/app: no proof of it is kept
+ergo check: 0 of 1 packages proved and skipped, 1 checked
+ergo check: gen10/p008: no proof of it is kept
+ergo check: 0 of 1 packages proved and skipped, 1 checked
+ergo check: gen10/p008: no proof of it is kept
+ergo check: 0 of 1 packages proved and skipped, 1 checked
+ergo check: gen10/p008: no proof of it is kept
+ergo check: 0 of 1 packages proved and skipped, 1 checked
+ergo check: gen10/p008: no proof of it is kept
+ergo check: 0 of 12 packages proved and skipped, 12 checked
+ergo check: gen10/p000: no proof of it is kept
+ergo check: gen10/p001: no proof of it is kept
+ergo check: gen10/p002: no proof of it is kept
+ergo check: gen10/p003: no proof of it is kept
+ergo check: gen10/p004: no proof of it is kept
+ergo check: gen10/p005: no proof of it is kept
+ergo check: gen10/p006: no proof of it is kept
+ergo check: gen10/p007: no proof of it is kept
+ergo check: gen10/p008: no proof of it is kept
+ergo check: gen10/p009: no proof of it is kept
+ergo check: gen10/cmd/app: no proof of it is kept
+ergo check: gen10/quiet: no proof of it is kept
+ergo check: 9 of 12 packages proved and skipped, 3 checked
+ergo check: gen10/p008: no proof of it is kept
+ergo check: gen10/p009: no proof of it is kept
+ergo check: gen10/cmd/app: no proof of it is kept
+ergo check: 8 of 12 packages proved and skipped, 4 checked
+ergo check: gen10/p000: no proof of it is kept
+ergo check: gen10/p008: no proof of it is kept
+ergo check: gen10/p009: it holds obligations and the body of gen10/p000 changed
+ergo check: gen10/cmd/app: no proof of it is kept
+ergo check: 10 of 12 packages proved and skipped, 2 checked
+ergo check: gen10/p008: no proof of it is kept
+ergo check: gen10/cmd/app: no proof of it is kept
+ergo check: 0 of 1 packages proved and skipped, 1 checked
+ergo check: gen10/p008: no proof of it is kept
+ergo check: 0 of 1 packages proved and skipped, 1 checked
+ergo check: gen10/p008: no proof of it is kept
+ergo check: 0 of 1 packages proved and skipped, 1 checked
+ergo check: gen10/p008: no proof of it is kept
+ergo check: 0 of 1 packages proved and skipped, 1 checked
+ergo check: gen10/p008: no proof of it is kept
+ergo check: 0 of 12 packages proved and skipped, 12 checked
+ergo check: gen10/p000: no proof of it is kept
+ergo check: gen10/p001: no proof of it is kept
+ergo check: gen10/p002: no proof of it is kept
+ergo check: gen10/p003: no proof of it is kept
+ergo check: gen10/p004: no proof of it is kept
+ergo check: gen10/p005: no proof of it is kept
+ergo check: gen10/p006: no proof of it is kept
+ergo check: gen10/p007: no proof of it is kept
+ergo check: gen10/p008: no proof of it is kept
+ergo check: gen10/p009: no proof of it is kept
+ergo check: gen10/cmd/app: no proof of it is kept
+ergo check: gen10/quiet: no proof of it is kept
+ergo check: 9 of 12 packages proved and skipped, 3 checked
+ergo check: gen10/p008: no proof of it is kept
+ergo check: gen10/p009: no proof of it is kept
+ergo check: gen10/cmd/app: no proof of it is kept
+ergo check: 8 of 12 packages proved and skipped, 4 checked
+ergo check: gen10/p000: no proof of it is kept
+ergo check: gen10/p008: no proof of it is kept
+ergo check: gen10/p009: it holds obligations and the body of gen10/p000 changed
+ergo check: gen10/cmd/app: no proof of it is kept
+ergo check: 10 of 12 packages proved and skipped, 2 checked
+ergo check: gen10/p008: no proof of it is kept
+ergo check: gen10/cmd/app: no proof of it is kept
+ergo check: 0 of 1 packages proved and skipped, 1 checked
+ergo check: gen10/p008: no proof of it is kept
+ergo check: 0 of 1 packages proved and skipped, 1 checked
+ergo check: gen10/p008: no proof of it is kept
+ergo check: 0 of 1 packages proved and skipped, 1 checked
+ergo check: gen10/p008: no proof of it is kept
+ergo check: 0 of 1 packages proved and skipped, 1 checked
+ergo check: gen10/p008: no proof of it is kept
+ergo check: 0 of 12 packages proved and skipped, 12 checked
+ergo check: gen10/p000: no proof of it is kept
+ergo check: gen10/p001: no proof of it is kept
+ergo check: gen10/p002: no proof of it is kept
+ergo check: gen10/p003: no proof of it is kept
+ergo check: gen10/p004: no proof of it is kept
+ergo check: gen10/p005: no proof of it is kept
+ergo check: gen10/p006: no proof of it is kept
+ergo check: gen10/p007: no proof of it is kept
+ergo check: gen10/p008: no proof of it is kept
+ergo check: gen10/p009: no proof of it is kept
+ergo check: gen10/cmd/app: no proof of it is kept
+ergo check: gen10/quiet: no proof of it is kept
+ergo check: 9 of 12 packages proved and skipped, 3 checked
+ergo check: gen10/p008: no proof of it is kept
+ergo check: gen10/p009: no proof of it is kept
+ergo check: gen10/cmd/app: no proof of it is kept
+check: an obligation was refuted
+check: an obligation was refuted
+check: an obligation was refuted
+ergo check: 8 of 12 packages proved and skipped, 4 checked
+ergo check: gen10/p001: no proof of it is kept
+ergo check: gen10/p008: no proof of it is kept
+ergo check: gen10/p009: it holds obligations and the body of gen10/p001 changed
+ergo check: gen10/cmd/app: no proof of it is kept
+check: an obligation was refuted
+ergo check: 9 of 12 packages proved and skipped, 3 checked
+ergo check: gen10/p008: no proof of it is kept
+ergo check: gen10/p009: it holds obligations and the body of gen10/p001 changed
+ergo check: gen10/cmd/app: no proof of it is kept
+ergo check: 0 of 1 packages proved and skipped, 1 checked
+ergo check: gen10/p008: no proof of it is kept
+ergo check: 0 of 1 packages proved and skipped, 1 checked
+ergo check: gen10/p008: no proof of it is kept
+ergo check: 0 of 1 packages proved and skipped, 1 checked
+ergo check: gen10/p008: no proof of it is kept
+ergo check: 0 of 1 packages proved and skipped, 1 checked
+ergo check: gen10/p008: no proof of it is kept
+ergo check: 0 of 12 packages proved and skipped, 12 checked
+ergo check: gen10/p000: no proof of it is kept
+ergo check: gen10/p001: no proof of it is kept
+ergo check: gen10/p002: no proof of it is kept
+ergo check: gen10/p003: no proof of it is kept
+ergo check: gen10/p004: no proof of it is kept
+ergo check: gen10/p005: no proof of it is kept
+ergo check: gen10/p006: no proof of it is kept
+ergo check: gen10/p007: no proof of it is kept
+ergo check: gen10/p008: no proof of it is kept
+ergo check: gen10/p009: no proof of it is kept
+ergo check: gen10/cmd/app: no proof of it is kept
+ergo check: gen10/quiet: no proof of it is kept
+ergo check: 9 of 12 packages proved and skipped, 3 checked
+ergo check: gen10/p008: no proof of it is kept
+ergo check: gen10/p009: no proof of it is kept
+ergo check: gen10/cmd/app: no proof of it is kept
+ergo check: 8 of 12 packages proved and skipped, 4 checked
+ergo check: gen10/p003: no proof of it is kept
+ergo check: gen10/p008: no proof of it is kept
+ergo check: gen10/p009: it holds obligations and the body of gen10/p003 changed
+ergo check: gen10/cmd/app: no proof of it is kept
+ergo check: 10 of 12 packages proved and skipped, 2 checked
+ergo check: gen10/p008: no proof of it is kept
+ergo check: gen10/cmd/app: no proof of it is kept
+ergo check: 0 of 1 packages proved and skipped, 1 checked
+ergo check: gen10/p008: no proof of it is kept
+ergo check: 0 of 1 packages proved and skipped, 1 checked
+ergo check: gen10/p008: no proof of it is kept
+ergo check: 0 of 1 packages proved and skipped, 1 checked
+ergo check: gen10/p008: no proof of it is kept
+ergo check: 0 of 1 packages proved and skipped, 1 checked
+ergo check: gen10/p008: no proof of it is kept
+example.com/e2e/pkg: lint failed policy
+ergo lint: 0 of 1 rule runs proved and skipped, 1 linted
+ergo fix: 0 of 1 rule runs proved and skipped, 1 linted
+test PingLinux in /data/home/tmp/TestFixLintFileNameCaseE2Edirs_false_and_check_dry_run_idempote3462811463/001/pkg names nothing in its package; state it in the package it is about
+ergo fix: 1 of 1 rule runs proved and skipped, 0 linted
+test PingLinux in /data/home/tmp/TestFixLintFileNameCaseE2Edirs_false_and_check_dry_run_idempote3462811463/001/pkg names nothing in its package; state it in the package it is about
+ergo fix: 1 of 1 rule runs proved and skipped, 0 linted
+ergo lint: 0 of 1 rule runs proved and skipped, 1 linted
+ergo check: 0 of 1 packages proved and skipped, 1 checked
+ergo check: example.com/e2e/pkg: no proof of it is kept
+ergo fix: 0 of 1 rule runs proved and skipped, 1 linted
+/data/home/tmp/TestFixLintFileNameCaseE2Edirs_true_updates_imports_and_refuses3825683587/001/Services -> /data/home/tmp/TestFixLintFileNameCaseE2Edirs_true_updates_imports_and_refuses3825683587/001/services: fixed file-name-case
+/data/home/tmp/TestFixLintFileNameCaseE2Edirs_true_updates_imports_and_refuses3825683587/001/Services/AuthAPI -> /data/home/tmp/TestFixLintFileNameCaseE2Edirs_true_updates_imports_and_refuses3825683587/001/services/auth_api: fixed file-name-case
+/data/home/tmp/TestFixLintFileNameCaseE2Edirs_true_updates_imports_and_refuses3825683587/001/cmd/AppEntry -> /data/home/tmp/TestFixLintFileNameCaseE2Edirs_true_updates_imports_and_refuses3825683587/001/cmd/app_entry: fixed file-name-case
+/data/home/tmp/TestFixLintFileNameCaseE2Edirs_true_updates_imports_and_refuses3825683587/001/Services/AuthAPI/TokenStore.ergo -> /data/home/tmp/TestFixLintFileNameCaseE2Edirs_true_updates_imports_and_refuses3825683587/001/services/auth_api/token_store.ergo: fixed file-name-case
+/data/home/tmp/TestFixLintFileNameCaseE2Edirs_true_updates_imports_and_refuses3825683587/001/cmd/AppEntry/MainFile.ergo -> /data/home/tmp/TestFixLintFileNameCaseE2Edirs_true_updates_imports_and_refuses3825683587/001/cmd/app_entry/main_file.ergo: fixed file-name-case
+ergo fix: 0 of 2 rule runs proved and skipped, 2 linted
+ergo fix: 2 of 2 rule runs proved and skipped, 0 linted
+ergo lint: 0 of 2 rule runs proved and skipped, 2 linted
+ergo check: 0 of 2 packages proved and skipped, 2 checked
+ergo check: example.com/e2edirs/services/auth_api: no proof of it is kept
+ergo check: example.com/e2edirs/cmd/app_entry: no proof of it is kept
+ergo fix: 0 of 3 rule runs proved and skipped, 3 linted
+{
+  "written": false,
+  "rounds": 1,
+  "changed": [
+    {
+      "File": "/data/home/tmp/TestFixCheckWritesNothing518209388/001/main.ergo",
+      "Function": "helper",
+      "Clause": "fails",
+      "Signature": "func helper() int fails Bad",
+      "Exported": false
+    }
+  ],
+  "remaining": [],
+  "unwritten": []
+}
+{
+  "written": true,
+  "rounds": 1,
+  "changed": [
+    {
+      "File": "/data/home/tmp/TestFixCheckWritesNothing518209388/001/main.ergo",
+      "Function": "helper",
+      "Clause": "fails",
+      "Signature": "func helper() int fails Bad",
+      "Exported": false
+    }
+  ],
+  "remaining": [],
+  "unwritten": []
+}
+{
+  "written": false,
+  "rounds": 1,
+  "changed": [],
+  "remaining": [],
+  "unwritten": []
+}
+{
+  "written": true,
+  "rounds": 1,
+  "changed": [
+    {
+      "File": "/data/home/tmp/TestFixLeavesTheFolderAsItWas2592869881/003/main.ergo",
+      "Function": "helper",
+      "Clause": "fails",
+      "Signature": "func helper() int fails Bad",
+      "Exported": false
+    }
+  ],
+  "remaining": [],
+  "unwritten": []
+}
+mut: 1 borrows rewritten in 1 files
+{
+  "written": false,
+  "rounds": 1,
+  "changed": [],
+  "remaining": [],
+  "unwritten": []
+}
+{
+  "written": false,
+  "rewrites": [
+    {
+      "file": "/data/home/tmp/TestFixLenCommand2726594488/003/count.ergo",
+      "line": 2,
+      "column": 2,
+      "before": "len(xs)",
+      "after": "xs.Len()"
+    },
+    {
+      "file": "/data/home/tmp/TestFixLenCommand2726594488/003/count.ergo",
+      "line": 2,
+      "column": 12,
+      "before": "len(*p)",
+      "after": "(*p).Len()"
+    }
+  ]
+}
+{
+  "written": false,
+  "rewrites": [
+    {
+      "file": "/data/home/tmp/TestFixLenCommand2726594488/003/count.ergo",
+      "line": 2,
+      "column": 2,
+      "before": "len(xs)",
+      "after": "xs.Len()"
+    },
+    {
+      "file": "/data/home/tmp/TestFixLenCommand2726594488/003/count.ergo",
+      "line": 2,
+      "column": 12,
+      "before": "len(*p)",
+      "after": "(*p).Len()"
+    }
+  ]
+}
+{
+  "written": true,
+  "rewrites": [
+    {
+      "file": "/data/home/tmp/TestFixLenCommand2726594488/003/count.ergo",
+      "line": 2,
+      "column": 2,
+      "before": "len(xs)",
+      "after": "xs.Len()"
+    },
+    {
+      "file": "/data/home/tmp/TestFixLenCommand2726594488/003/count.ergo",
+      "line": 2,
+      "column": 12,
+      "before": "len(*p)",
+      "after": "(*p).Len()"
+    }
+  ]
+}
+{
+  "written": false,
+  "rewrites": []
+}
+{
+  "written": false,
+  "rounds": 1,
+  "changed": [],
+  "remaining": [],
+  "unwritten": []
+}
+{
+  "written": false,
+  "rewrites": [
+    {
+      "file": "/data/home/tmp/TestFixGlobalFuncsCommand1600860969/003/hashed.ergo",
+      "line": 2,
+      "column": 2,
+      "before": "hash",
+      "after": "maps.Hash"
+    }
+  ]
+}
+{
+  "written": false,
+  "rewrites": [
+    {
+      "file": "/data/home/tmp/TestFixGlobalFuncsCommand1600860969/003/hashed.ergo",
+      "line": 2,
+      "column": 2,
+      "before": "hash",
+      "after": "maps.Hash"
+    }
+  ]
+}
+{
+  "written": true,
+  "rewrites": [
+    {
+      "file": "/data/home/tmp/TestFixGlobalFuncsCommand1600860969/003/hashed.ergo",
+      "line": 2,
+      "column": 2,
+      "before": "hash",
+      "after": "maps.Hash"
+    }
+  ]
+}
+{
+  "written": false,
+  "rewrites": []
+}
+{
+  "written": false,
+  "rounds": 1,
+  "changed": [],
+  "remaining": [],
+  "unwritten": []
+}
+{
+  "written": false,
+  "rewrites": [
+    {
+      "file": "/data/home/tmp/TestFixStdTypesCommand2193799378/001/main.ergo",
+      "line": 1,
+      "column": 19,
+      "before": "Console",
+      "after": "io.Console"
+    },
+    {
+      "file": "/data/home/tmp/TestFixStdTypesCommand2193799378/001/main.ergo",
+      "line": 2,
+      "column": 2,
+      "before": "Console",
+      "after": "io.Console"
+    }
+  ]
+}
+{
+  "written": false,
+  "rewrites": [
+    {
+      "file": "/data/home/tmp/TestFixStdTypesCommand2193799378/001/main.ergo",
+      "line": 1,
+      "column": 19,
+      "before": "Console",
+      "after": "io.Console"
+    },
+    {
+      "file": "/data/home/tmp/TestFixStdTypesCommand2193799378/001/main.ergo",
+      "line": 2,
+      "column": 2,
+      "before": "Console",
+      "after": "io.Console"
+    }
+  ]
+}
+{
+  "written": true,
+  "rewrites": [
+    {
+      "file": "/data/home/tmp/TestFixStdTypesCommand2193799378/001/main.ergo",
+      "line": 1,
+      "column": 19,
+      "before": "Console",
+      "after": "io.Console"
+    },
+    {
+      "file": "/data/home/tmp/TestFixStdTypesCommand2193799378/001/main.ergo",
+      "line": 2,
+      "column": 2,
+      "before": "Console",
+      "after": "io.Console"
+    }
+  ]
+}
+{
+  "written": false,
+  "rewrites": []
+}
+{
+  "written": false,
+  "rounds": 1,
+  "changed": [],
+  "remaining": [],
+  "unwritten": []
+}
+{
+  "written": false,
+  "rewrites": [
+    {
+      "file": "/data/home/tmp/TestFixMachinesCommand910367619/001/main.ergo",
+      "line": 1,
+      "column": 25,
+      "before": "Decision",
+      "after": "machines.Decision"
+    },
+    {
+      "file": "/data/home/tmp/TestFixMachinesCommand910367619/001/main.ergo",
+      "line": 2,
+      "column": 14,
+      "before": "Ignore",
+      "after": "machines.Ignore"
+    },
+    {
+      "file": "/data/home/tmp/TestFixMachinesCommand910367619/001/main.ergo",
+      "line": 2,
+      "column": 30,
+      "before": "Stay",
+      "after": "machines.Stay"
+    }
+  ]
+}
+{
+  "written": false,
+  "rewrites": [
+    {
+      "file": "/data/home/tmp/TestFixMachinesCommand910367619/001/main.ergo",
+      "line": 1,
+      "column": 25,
+      "before": "Decision",
+      "after": "machines.Decision"
+    },
+    {
+      "file": "/data/home/tmp/TestFixMachinesCommand910367619/001/main.ergo",
+      "line": 2,
+      "column": 14,
+      "before": "Ignore",
+      "after": "machines.Ignore"
+    },
+    {
+      "file": "/data/home/tmp/TestFixMachinesCommand910367619/001/main.ergo",
+      "line": 2,
+      "column": 30,
+      "before": "Stay",
+      "after": "machines.Stay"
+    }
+  ]
+}
+{
+  "written": true,
+  "rewrites": [
+    {
+      "file": "/data/home/tmp/TestFixMachinesCommand910367619/001/main.ergo",
+      "line": 1,
+      "column": 25,
+      "before": "Decision",
+      "after": "machines.Decision"
+    },
+    {
+      "file": "/data/home/tmp/TestFixMachinesCommand910367619/001/main.ergo",
+      "line": 2,
+      "column": 14,
+      "before": "Ignore",
+      "after": "machines.Ignore"
+    },
+    {
+      "file": "/data/home/tmp/TestFixMachinesCommand910367619/001/main.ergo",
+      "line": 2,
+      "column": 30,
+      "before": "Stay",
+      "after": "machines.Stay"
+    }
+  ]
+}
+{
+  "written": false,
+  "rewrites": []
+}
+{
+  "written": false,
+  "rounds": 1,
+  "changed": [],
+  "remaining": [],
+  "unwritten": []
+}
+{
+  "written": false,
+  "rewrites": [
+    {
+      "file": "/data/home/tmp/TestFixOptionCommand3474818151/001/main.ergo",
+      "line": 1,
+      "column": 19,
+      "before": "Option",
+      "after": "option.Option"
+    },
+    {
+      "file": "/data/home/tmp/TestFixOptionCommand3474818151/001/main.ergo",
+      "line": 2,
+      "column": 14,
+      "before": "None",
+      "after": "option.None"
+    },
+    {
+      "file": "/data/home/tmp/TestFixOptionCommand3474818151/001/main.ergo",
+      "line": 2,
+      "column": 28,
+      "before": "Some",
+      "after": "option.Some"
+    }
+  ]
+}
+{
+  "written": false,
+  "rewrites": [
+    {
+      "file": "/data/home/tmp/TestFixOptionCommand3474818151/001/main.ergo",
+      "line": 1,
+      "column": 19,
+      "before": "Option",
+      "after": "option.Option"
+    },
+    {
+      "file": "/data/home/tmp/TestFixOptionCommand3474818151/001/main.ergo",
+      "line": 2,
+      "column": 14,
+      "before": "None",
+      "after": "option.None"
+    },
+    {
+      "file": "/data/home/tmp/TestFixOptionCommand3474818151/001/main.ergo",
+      "line": 2,
+      "column": 28,
+      "before": "Some",
+      "after": "option.Some"
+    }
+  ]
+}
+{
+  "written": true,
+  "rewrites": [
+    {
+      "file": "/data/home/tmp/TestFixOptionCommand3474818151/001/main.ergo",
+      "line": 1,
+      "column": 19,
+      "before": "Option",
+      "after": "option.Option"
+    },
+    {
+      "file": "/data/home/tmp/TestFixOptionCommand3474818151/001/main.ergo",
+      "line": 2,
+      "column": 14,
+      "before": "None",
+      "after": "option.None"
+    },
+    {
+      "file": "/data/home/tmp/TestFixOptionCommand3474818151/001/main.ergo",
+      "line": 2,
+      "column": 28,
+      "before": "Some",
+      "after": "option.Some"
+    }
+  ]
+}
+{
+  "written": false,
+  "rewrites": []
+}
+moved law DoubleEven from /data/home/tmp/TestFixColocatesTestsAndLaws1133664385/003/double_test.ergo to /data/home/tmp/TestFixColocatesTestsAndLaws1133664385/003/double.ergo
+moved test DoubleWorks from /data/home/tmp/TestFixColocatesTestsAndLaws1133664385/003/tests.ergo to /data/home/tmp/TestFixColocatesTestsAndLaws1133664385/003/double.ergo with helperCount
+deleted /data/home/tmp/TestFixColocatesTestsAndLaws1133664385/003/double_test.ergo: no declaration is left in it
+deleted /data/home/tmp/TestFixColocatesTestsAndLaws1133664385/003/tests.ergo: no declaration is left in it
+{"checked":true,"diagnostics":[],"diagnosticsTruncated":false,"evaluation":{"bytes":353388,"bytesLimit":67108864,"obligations":[{"cases":1,"evidence":"evaluated","name":"DoubleWorks","seed":1,"site":{"column":1,"file":"double.ergo","line":13},"status":"passed","steps":137,"totalCases":1},{"cases":100,"evidence":"tested","name":"law DoubleEven","seed":1,"site":{"column":1,"file":"double.ergo","line":9},"status":"passed","steps":2494,"totalCases":100}],"revision":"2f1e91d16221fd2424575163d54a82ad424762b86450f2d3031114f04d3480cb","schemaVersion":1,"status":"passed","steps":281063,"stepsLimit":1000000},"features":["check-strict","machine-laws","conform","conform-exit-codes","version-features"],"producer":{"strength":"executing-artifact","digest":"sha256:c4b50cf47020ac5cb1ca2c66f4ad64cf2013d2f4cf0a272319f30d070465333a","qualifier":"sha256:c4b50cf47020ac5cb1ca2c66f4ad64cf2013d2f4cf0a272319f30d070465333a","reuseScope":"artifact","declaration":{"goVersion":"go1.27.4","module":"github.com/cevr/ergo","version":"devel","goos":"linux","goarch":"amd64","cgoEnabled":"1"}},"revision":"2f1e91d16221fd2424575163d54a82ad424762b86450f2d3031114f04d3480cb","schemaVersion":11,"snapshot":{"schemaVersion":11,"revision":"2f1e91d16221fd2424575163d54a82ad424762b86450f2d3031114f04d3480cb","target":"go","producer":"sha256:c4b50cf47020ac5cb1ca2c66f4ad64cf2013d2f4cf0a272319f30d070465333a","reuseScope":"artifact"},"target":"go"}
+formatted /data/home/tmp/TestGateKeyReachesReplacedModules3957343989/002/w0/v0/v0.ergo
+formatted /data/home/tmp/TestGateKeyReachesReplacedModules3957343989/002/w1/v1/v1.ergo
+formatted /data/home/tmp/TestGateKeyReachesReplacedModules3957343989/002/w0/v0/v0.ergo
+formatted /data/home/tmp/TestGateKeyReachesReplacedModules3957343989/002/w1/v1/v1.ergo
+formatted /data/home/tmp/TestLintChangeSetModel2324210128/001/p0/a.ergo
+formatted /data/home/tmp/TestLintChangeSetModel2324210128/001/p0/c.ergo
+formatted /data/home/tmp/TestLintChangeSetModel2324210128/001/p1/a.ergo
+formatted /data/home/tmp/TestLintChangeSetModel2324210128/001/p2/a.ergo
+already formatted /data/home/tmp/TestLintChangeSetModel2324210128/001/p2/b.ergo
+formatted /data/home/tmp/TestLintChangeSetModel2324210128/002/p0/a.ergo
+formatted /data/home/tmp/TestLintChangeSetModel2324210128/002/p0/c.ergo
+formatted /data/home/tmp/TestLintChangeSetModel2324210128/002/p3/a.ergo
+already formatted /data/home/tmp/TestLintChangeSetModel2324210128/002/p3/b.ergo
+formatted /data/home/tmp/TestLintChangeSetModel2324210128/003/p0/a.ergo
+formatted /data/home/tmp/TestLintChangeSetModel2324210128/003/p0/c.ergo
+formatted /data/home/tmp/TestLintChangeSetModel2324210128/003/p1/a.ergo
+formatted /data/home/tmp/TestLintChangeSetModel2324210128/003/p2/a.ergo
+formatted /data/home/tmp/TestLintChangeSetModel2324210128/003/p3/a.ergo
+formatted /data/home/tmp/TestLintChangeSetModel2324210128/004/p0/a.ergo
+formatted /data/home/tmp/TestLintChangeSetModel2324210128/004/p0/c.ergo
+formatted /data/home/tmp/TestLintChangeSetModel2324210128/004/p2/a.ergo
+formatted /data/home/tmp/TestLintChangeSetModel2324210128/005/p0/a.ergo
+formatted /data/home/tmp/TestLintChangeSetModel2324210128/005/p0/c.ergo
+formatted /data/home/tmp/TestLintChangeSetModel2324210128/005/p1/a.ergo
+already formatted /data/home/tmp/TestLintChangeSetModel2324210128/005/p1/b.ergo
+formatted /data/home/tmp/TestLintChangeSetModel2324210128/005/p2/a.ergo
+formatted /data/home/tmp/TestLintChangeSetModel2324210128/005/p3/a.ergo
+formatted /data/home/tmp/TestLintChangeSetModel2324210128/006/p0/a.ergo
+formatted /data/home/tmp/TestLintChangeSetModel2324210128/006/p0/c.ergo
+formatted /data/home/tmp/TestLintChangeSetModel2324210128/006/p1/a.ergo
+already formatted /data/home/tmp/TestLintChangeSetModel2324210128/006/p2/a.ergo
+already formatted /data/home/tmp/TestLintChangeSetModel2324210128/006/p2/b.ergo
+ergo lint: 0 of 102 rule runs proved and skipped, 102 linted
+ergo lint: 102 of 102 rule runs proved and skipped, 0 linted
+app/c: lint failed policy
+app/b: lint failed policy
+app/a: lint failed policy
+ergo lint: 0 of 6 rule runs proved and skipped, 6 linted
+ergo lint: 6 of 6 rule runs proved and skipped, 0 linted
+ergo lint: 6 of 6 rule runs proved and skipped, 0 linted
+ergo lint: 6 of 6 rule runs proved and skipped, 0 linted
+ergo lint: 5 of 5 rule runs proved and skipped, 0 linted
+/data/home/tmp/TestLintCommandTakesSeveralTargets1868786782/001/a: lint failed policy
+/data/home/tmp/TestLintCommandTakesSeveralTargets1868786782/001/b: lint failed policy
+ergo lint: 0 of 2 rule runs proved and skipped, 2 linted
+already formatted /data/home/tmp/TestTaskGateReplaysWhatHolds4219748218/002/api/api.ergo
+already formatted /data/home/tmp/TestTaskGateReplaysWhatHolds4219748218/002/api/api.ergo
+formatted /data/home/tmp/TestTaskGateAgreesWithRunningEverything2500623399/002/w0/v0/v0.ergo
+formatted /data/home/tmp/TestTaskGateAgreesWithRunningEverything2500623399/002/w1/v1/v1.ergo
+formatted /data/home/tmp/TestTaskGateAgreesWithRunningEverything2500623399/002/w2/v2/v2.ergo
+formatted /data/home/tmp/TestTaskGateAgreesWithRunningEverything2500623399/002/w3/v3/v3.ergo
+formatted /data/home/tmp/TestTaskGateAgreesWithRunningEverything2500623399/002/w0/v0/v0.ergo
+formatted /data/home/tmp/TestTaskGateAgreesWithRunningEverything2500623399/002/w1/v1/v1.ergo
+formatted /data/home/tmp/TestTaskGateAgreesWithRunningEverything2500623399/002/w2/v2/v2.ergo
+formatted /data/home/tmp/TestTaskGateAgreesWithRunningEverything2500623399/002/w3/v3/v3.ergo
+formatted /data/home/tmp/TestTaskGateAgreesWithRunningEverything2500623399/002/w0/v0/v0.ergo
+formatted /data/home/tmp/TestTaskGateAgreesWithRunningEverything2500623399/002/w1/v1/v1.ergo
+formatted /data/home/tmp/TestTaskGateAgreesWithRunningEverything2500623399/002/w2/v2/v2.ergo
+formatted /data/home/tmp/TestTaskGateAgreesWithRunningEverything2500623399/002/w3/v3/v3.ergo
+formatted /data/home/tmp/TestTaskGateAgreesWithRunningEverything2500623399/002/w0/v0/v0.ergo
+formatted /data/home/tmp/TestTaskGateAgreesWithRunningEverything2500623399/002/w1/v1/v1.ergo
+formatted /data/home/tmp/TestTaskGateAgreesWithRunningEverything2500623399/002/w2/v2/v2.ergo
+formatted /data/home/tmp/TestTaskGateAgreesWithRunningEverything2500623399/002/w3/v3/v3.ergo
+formatted /data/home/tmp/TestTaskGateAgreesWithRunningEverything2500623399/002/w0/v0/v0.ergo
+formatted /data/home/tmp/TestTaskGateAgreesWithRunningEverything2500623399/002/w1/v1/v1.ergo
+formatted /data/home/tmp/TestTaskGateAgreesWithRunningEverything2500623399/002/w2/v2/v2.ergo
+formatted /data/home/tmp/TestTaskGateAgreesWithRunningEverything2500623399/002/w3/v3/v3.ergo
+formatted /data/home/tmp/TestTaskGateAgreesWithRunningEverything2500623399/002/w0/v0/v0.ergo
+formatted /data/home/tmp/TestTaskGateAgreesWithRunningEverything2500623399/002/w1/v1/v1.ergo
+formatted /data/home/tmp/TestTaskGateAgreesWithRunningEverything2500623399/002/w2/v2/v2.ergo
+formatted /data/home/tmp/TestTaskGateAgreesWithRunningEverything2500623399/002/w3/v3/v3.ergo
+formatted /data/home/tmp/TestTaskGateAgreesWithRunningEverything2500623399/002/w0/v0/v0.ergo
+formatted /data/home/tmp/TestTaskGateAgreesWithRunningEverything2500623399/002/w1/v1/v1.ergo
+formatted /data/home/tmp/TestTaskGateAgreesWithRunningEverything2500623399/002/w2/v2/v2.ergo
+formatted /data/home/tmp/TestTaskGateAgreesWithRunningEverything2500623399/002/w3/v3/v3.ergo
+formatted /data/home/tmp/TestTaskGateAgreesWithRunningEverything2500623399/002/w0/v0/v0.ergo
+formatted /data/home/tmp/TestTaskGateAgreesWithRunningEverything2500623399/002/w1/v1/v1.ergo
+formatted /data/home/tmp/TestTaskGateAgreesWithRunningEverything2500623399/002/w2/v2/v2.ergo
+formatted /data/home/tmp/TestTaskGateAgreesWithRunningEverything2500623399/002/w3/v3/v3.ergo
+formatted /data/home/tmp/TestTaskGateAgreesWithRunningEverything2500623399/003/w0/v0/v0.ergo
+formatted /data/home/tmp/TestTaskGateAgreesWithRunningEverything2500623399/003/w1/v1/v1.ergo
+formatted /data/home/tmp/TestTaskGateAgreesWithRunningEverything2500623399/003/w2/v2/v2.ergo
+formatted /data/home/tmp/TestTaskGateAgreesWithRunningEverything2500623399/003/w3/v3/v3.ergo
+formatted /data/home/tmp/TestTaskGateAgreesWithRunningEverything2500623399/003/w4/v4/v4.ergo
+formatted /data/home/tmp/TestTaskGateAgreesWithRunningEverything2500623399/003/w0/v0/v0.ergo
+formatted /data/home/tmp/TestTaskGateAgreesWithRunningEverything2500623399/003/w1/v1/v1.ergo
+formatted /data/home/tmp/TestTaskGateAgreesWithRunningEverything2500623399/003/w2/v2/v2.ergo
+formatted /data/home/tmp/TestTaskGateAgreesWithRunningEverything2500623399/003/w3/v3/v3.ergo
+formatted /data/home/tmp/TestTaskGateAgreesWithRunningEverything2500623399/003/w4/v4/v4.ergo
+formatted /data/home/tmp/TestTaskGateAgreesWithRunningEverything2500623399/003/w0/v0/v0.ergo
+formatted /data/home/tmp/TestTaskGateAgreesWithRunningEverything2500623399/003/w1/v1/v1.ergo
+formatted /data/home/tmp/TestTaskGateAgreesWithRunningEverything2500623399/003/w2/v2/v2.ergo
+formatted /data/home/tmp/TestTaskGateAgreesWithRunningEverything2500623399/003/w3/v3/v3.ergo
+formatted /data/home/tmp/TestTaskGateAgreesWithRunningEverything2500623399/003/w4/v4/v4.ergo
+formatted /data/home/tmp/TestTaskGateAgreesWithRunningEverything2500623399/003/w0/v0/v0.ergo
+formatted /data/home/tmp/TestTaskGateAgreesWithRunningEverything2500623399/003/w1/v1/v1.ergo
+formatted /data/home/tmp/TestTaskGateAgreesWithRunningEverything2500623399/003/w2/v2/v2.ergo
+formatted /data/home/tmp/TestTaskGateAgreesWithRunningEverything2500623399/003/w3/v3/v3.ergo
+formatted /data/home/tmp/TestTaskGateAgreesWithRunningEverything2500623399/003/w4/v4/v4.ergo
+formatted /data/home/tmp/TestTaskGateAgreesWithRunningEverything2500623399/003/w0/v0/v0.ergo
+formatted /data/home/tmp/TestTaskGateAgreesWithRunningEverything2500623399/003/w1/v1/v1.ergo
+formatted /data/home/tmp/TestTaskGateAgreesWithRunningEverything2500623399/003/w2/v2/v2.ergo
+formatted /data/home/tmp/TestTaskGateAgreesWithRunningEverything2500623399/003/w3/v3/v3.ergo
+formatted /data/home/tmp/TestTaskGateAgreesWithRunningEverything2500623399/003/w4/v4/v4.ergo
+formatted /data/home/tmp/TestTaskGateAgreesWithRunningEverything2500623399/003/w0/v0/v0.ergo
+formatted /data/home/tmp/TestTaskGateAgreesWithRunningEverything2500623399/003/w1/v1/v1.ergo
+formatted /data/home/tmp/TestTaskGateAgreesWithRunningEverything2500623399/003/w2/v2/v2.ergo
+formatted /data/home/tmp/TestTaskGateAgreesWithRunningEverything2500623399/003/w3/v3/v3.ergo
+formatted /data/home/tmp/TestTaskGateAgreesWithRunningEverything2500623399/003/w4/v4/v4.ergo
+formatted /data/home/tmp/TestTaskGateAgreesWithRunningEverything2500623399/003/w0/v0/v0.ergo
+formatted /data/home/tmp/TestTaskGateAgreesWithRunningEverything2500623399/003/w1/v1/v1.ergo
+formatted /data/home/tmp/TestTaskGateAgreesWithRunningEverything2500623399/003/w2/v2/v2.ergo
+formatted /data/home/tmp/TestTaskGateAgreesWithRunningEverything2500623399/003/w3/v3/v3.ergo
+formatted /data/home/tmp/TestTaskGateAgreesWithRunningEverything2500623399/003/w4/v4/v4.ergo
+formatted /data/home/tmp/TestTaskGateAgreesWithRunningEverything2500623399/003/w0/v0/v0.ergo
+formatted /data/home/tmp/TestTaskGateAgreesWithRunningEverything2500623399/003/w1/v1/v1.ergo
+formatted /data/home/tmp/TestTaskGateAgreesWithRunningEverything2500623399/003/w2/v2/v2.ergo
+formatted /data/home/tmp/TestTaskGateAgreesWithRunningEverything2500623399/003/w3/v3/v3.ergo
+formatted /data/home/tmp/TestTaskGateAgreesWithRunningEverything2500623399/003/w4/v4/v4.ergo
+check: an obligation was refuted
+check: an obligation was refuted
+check: an obligation was refuted
+check: an obligation was refuted
+check: an obligation was refuted
+check: an obligation was refuted
+check: an obligation was refuted
+check: an obligation was refuted
+check: an obligation was refuted
+check: an obligation was refuted
+flag provided but not defined: -no-such-option
+flag provided but not defined: -no-such-option
+flag provided but not defined: -no-such-option
+flag provided but not defined: -no-such-option
+flag provided but not defined: -no-such-option
+flag provided but not defined: -no-such-option
+Go is a tool for managing Go source code.
+
+Usage:
+
+	go <command> [arguments]
+
+The commands are:
+
+	bug         start a bug report
+	build       compile packages and dependencies
+	clean       remove object files and cached files
+	doc         show documentation for package or symbol
+	env         print Go environment information
+	fix         apply fixes suggested by static checkers
+	fmt         gofmt (reformat) package sources
+	generate    generate Go files by processing source
+	get         add dependencies to current module and install them
+	install     compile and install packages and dependencies
+	list        list packages or modules
+	mod         module maintenance
+	run         compile and run Go program
+	telemetry   manage telemetry data and settings
+	test        test packages
+	tool        run specified go tool
+	version     print Go version
+	vet         report likely mistakes in packages
+	work        workspace maintenance
+
+Use "go help <command>" for more information about a command.
+
+Additional help topics:
+
+	buildconstraint build constraints
+	buildjson       build -json encoding
+	buildmode       build modes
+	c               calling between Go and C
+	cache           build and test caching
+	environment     environment variables
+	filetype        file types
+	goauth          GOAUTH environment variable
+	go.mod          the go.mod file
+	gopath          GOPATH environment variable
+	goproxy         module proxy protocol
+	importpath      import path syntax
+	modules         modules, module versions, and more
+	module-auth     module authentication using go.sum
+	packages        package lists and patterns
+	private         configuration for downloading non-public code
+	testflag        testing flags
+	testfunc        testing functions
+	vcs             controlling version control with GOVCS
+
+Use "go help <topic>" for more information about that topic.
+
+ok 213 fixtures
+ok 1 fixtures
+/data/home/tmp/TestCheckWantReadsTheMarkers2165710093/002/fixture.ergo: want [S109@4], got [S108@4]
+1 of 1 fixtures differ
+/data/home/tmp/TestCheckWantReadsTheMarkers2165710093/003/fixture.ergo: want [S108@1], got [S108@4]
+1 of 1 fixtures differ
+/data/home/tmp/TestCheckWantReadsTheMarkers2165710093/004/fixture.ergo: want [], got [S108@4]
+1 of 1 fixtures differ
+/data/home/tmp/TestCheckWantReadsTheMarkers2165710093/005/fixture.ergo: line 4: no message there holds "no such words"
+1 of 1 fixtures differ
+ergo check: 0 of 3 packages proved and skipped, 3 checked
+ergo check: lib/num: no proof of it is kept
+ergo check: lib/text: no proof of it is kept
+ergo check: app/core: no proof of it is kept
+--- FAIL: TestErgoPackages (93.64s)
+    --- FAIL: TestErgoPackages/scripts/examples_runs_tidewalk-replay (91.13s)
+        packages_test.go:164: scripts/examples tidewalk-replay: exit 1
+            
+            modules/atlas: reconcile/reconcile.ergo:34: operation type Environments has no law; a domain package states its contract as an operation type with laws (AGENTS.md)
+            examples: 1 layout errors; see examples/README.md
+            exit status 2
+FAIL
+FAIL	github.com/cevr/ergo/cmd/ergo	735.447s
+ok  	github.com/cevr/ergo/internal/selfhostcheck	38.802s
+ok  	github.com/cevr/ergo/internal/stage0front	1309.379s
+ok  	github.com/cevr/ergo/runtime/v1	17.047s
+ok  	github.com/cevr/ergo/runtime/v1/exec	6.924s
+FAIL

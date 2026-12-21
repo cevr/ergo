@@ -1,0 +1,341 @@
+ok BindCWritesTheBinding
+ok BuildLibAndRunCmd
+FAIL Arm64HelloRunsUnderQemu: assert failed at build_cmd.ergo:1487:2: rep == "": left "neither qemu-aarch64 nor qemu-aarch64-static is on PATH: this test runs the arm64 image under one", right ""
+FAIL Arm64IntTextRunsUnderQemu: assert failed at build_cmd.ergo:1500:2: rep == "": left "neither qemu-aarch64 nor qemu-aarch64-static is on PATH: this test runs the arm64 image under one", right ""
+ok CheckCmdChecksValidAndInvalidAndCycle
+ok CheckMovesOnlyWhatItChecks
+ok CheckAllCountsTheWorkAnEditReaches
+ok CheckAllLeavesAFileChangedWhileItRan
+ok CheckStoreSaveIsWholeOrOld
+ok CodeAnswersItsQueries
+ok DispatchRoutesFmtCheckHelpAndStubs
+ok DispatchRoutesConformAndVerifyConform
+ok VersionPrintsTheBuildsVersion
+ok FixCmdHoistsTheExactDuplicate
+ok FixCmdCheckAndWriteAndComments
+ok FixDocStringsFlag
+ok FmtCmdCheckStdinAndWrite
+ok HelpGroupedNoGoLeakage
+ok InspectPrintsApiMachineAndDeps
+ok InspectPrintsFactsCopiesFormsAndRewrites
+ok LintCmdHoldsCeilingOfDefaultOffRule
+ok NamedSiteRatchetReportsAddedSiteAndAllowsShrink
+ok LintCmdStrictAndGateAndRulesAndInvalidConfig
+ok LintCmdMetricsTableWorstFirstJSONAndDiff
+ok LintAndFixCmdHoldTableRows
+ok LintCmdRunsWorkspaceRuleAndHoldsTheRatchet
+ok WarmLintParsesOnlyWhatChanged
+ok DerivedMutantsLoadImportedPackageInputs
+ok MutantsCmdListAndScriptedKillAndSurvive
+ok MutantsRunTheRunningExecutable
+ok TestCmdRunsBodiesAndRefusesTheCompiledTier
+ok EmittedRunsOneNativeTestImage
+ok ARefinementsLawIsAnsweredByName
+ok VerifyCmdPipelineJsonAndShortCircuitAndMutantsSubcommand
+ok law BudgetRunsTheCommandInTheDecidedScope (100 cases)
+ok law BuildOptionsAndLibValidation (100 cases)
+ok law RunOptionsForwardArgsCleanly (100 cases)
+ok law BuildLibWritesANativeArchiveAndHeader (proved: all 2 cases)
+ok law TheTsBindingNamesEachExportedSymbol (100 cases)
+ok law BuildWritesOnlyTheDirectBackendsImage (100 cases, 2 extra case(s): digest changed)
+ok law BuildPlatformPicksItsRuntimeAndMachine (proved: all 2 cases)
+ok law VerifyCasesJudgesStdoutStderrAndStatus (100 cases)
+ok law DiagnosticsPrintsWhatCheckFinds (proved: all 2 cases)
+ok law StdResolutionFindsInstalledAndEnvOutsideRepo (100 cases)
+ok law CheckAllAgreesWithParts (100 cases, 1 extra case(s): digest changed)
+ok law CheckInCIReportsInsteadOfWriting (100 cases)
+ok law CheckAllLintParsesOnlyWhatAnEditReaches (100 cases, 1 extra case(s): digest changed)
+ok law CheckStoreTornIsAllMisses (100 cases)
+ok law CodeAnswersQueriesOverCheckedSource (100 cases)
+ok law conformCmdJudge.ConformFindsTheFirstRejectedStep under conformCmdOnStd (proved: all 2 cases)
+ok law DevAnswersMatchingCheckAndIdlesAfterInactivity (100 cases)
+ok law DispatchRouteTableCoversEveryActiveCommand (proved: 1 case)
+ok law RetiredLeakageFlagsRejected (100 cases)
+ok law UnifiedSubcommandsHonorStdFlagAndInstalledLayout (100 cases)
+ok law FixReachesMemberModuleFindings (proved: all 2 cases)
+ok law RunQualifiedModePassRespectsStdPkg (100 cases)
+ok law FixOptionsRejectConflictingPreview (proved: all 2 cases)
+ok law FixHoistKeepsMeaning (100 cases, 3 extra case(s): digest changed)
+ok law FmtCmdMatchesFormatSource (100 cases)
+ok law GenWritesWhatGenDirGenerates (proved: all 2 cases)
+ok law GetLocksWhatItFetched (100 cases)
+ok law GraphExportsCyclesAndWaves (100 cases)
+ok law PrimaryHelpIsClean (100 cases)
+ok law VerifyHygieneMatchesRulesAndPassesRepo (proved: 1 case)
+ok law LintSaysCheckedOnlyWithTheCheck (100 cases)
+ok law OrphanPackageRatchetKeyIsThePackage (proved: 1 case)
+ok law LintCountsALawNamingATestDecl (proved: 1 case)
+ok law LintGatePreservesNonPrecision (100 cases)
+ok law WarmLintIsFreshLint (100 cases, 2 extra case(s): digest changed)
+ok law MutantKillerPackageIsFoundFromTheModuleRoot (100 cases)
+ok law MutantsNonErgoRowsAreSkippedForTheGoRunner (100 cases)
+ok law MutantScratchDirIsIsolated (100 cases)
+ok law ARefusedKillerRunIsNotAKill (100 cases)
+ok law MutantKillerRunIsBoundedAndAKilledRunIsUnjudged (100 cases, 1 extra case(s): digest changed)
+ok law MutantExamplesKillerRunsTheRecordedCases (100 cases)
+ok law MutantKillerRunsInTheKillersPackage (100 cases)
+ok law MutantsCmdLoadsAndMergesSharedCommands (100 cases)
+ok law MutantsCheckApplyNamesEachRowThatDoesNotApply (100 cases)
+ok law MutantsCheckTouchedJudgesOnlyRowsOfChangedFiles (100 cases)
+ok law TaskListNamesEachTaskOnce (100 cases)
+ok law ATaskRunsOnceForUnchangedInputs (100 cases)
+ok law TaskGenCheckSeesAStaleOutput (proved: all 2 cases)
+ok law TaskGenCheckNamesAGeneratedFileThatDiffers (proved: all 4 cases)
+ok law TaskRunsStepsInOrderAndNamesEachFailure (100 cases)
+ok law TestReceiptRecordsTheRunsVerdicts (100 cases)
+ok law StoredTapesBelongToTheirObligation (100 cases)
+ok law UnreadableStoredCasesRefuse (proved: all 2 cases)
+ok law TestOptionsRejectInvalidFlags (100 cases)
+ok law WhatTheEvaluatorRefusesTheNb2RunnerAnswers (100 cases)
+ok law FilterFlagsSelectWhatTheEvaluatorRuns (100 cases, 1 extra case(s): digest changed)
+ok law SkipLawReportsItsSkip (100 cases)
+ok law TsmapMapsAPositionBothWays (100 cases)
+ok law VerifyFmtArgsAlwaysChecks (100 cases)
+ok law CheckWantJudgesAFixtureByItsComments (proved: all 4 cases)
+ok law CheckWantHoldsMarkersAndDiagnosticsEqual (100 cases)
+ok law WorkRunsTheWorkProgramWithItsStatus (100 cases)
+ok law exec.Runner.StartAgreesWithRun for mutantRecordingRunner (100 cases)
+ok law exec.Runner.StartAgreesWithRun for taskRunCountingRunner (100 cases)
+ok law exec.Runner.StartAgreesWithRun for taskGenLawRunner (100 cases)
+ok law exec.Runner.StartAgreesWithRun for taskGenNamesRunner (100 cases)
+ok law exec.Runner.StartAgreesWithRun for taskRunsLawRunner (100 cases)
+ok law exec.Runner.StartAgreesWithRun under onArm64RunHost (100 cases)
+ok law exec.Runner.StartAgreesWithRun under testCmdImageHost (100 cases)
+ok law exec.Runner.StartMergedInterleavesRun for mutantRecordingRunner (100 cases)
+ok law exec.Runner.StartMergedInterleavesRun for taskRunCountingRunner (100 cases)
+ok law exec.Runner.StartMergedInterleavesRun for taskGenLawRunner (100 cases)
+ok law exec.Runner.StartMergedInterleavesRun for taskGenNamesRunner (100 cases)
+ok law exec.Runner.StartMergedInterleavesRun for taskRunsLawRunner (100 cases)
+ok law exec.Runner.StartMergedInterleavesRun under onArm64RunHost (100 cases)
+ok law exec.Runner.StartMergedInterleavesRun under testCmdImageHost (100 cases)
+ok law exec.Runner.ShellRunsAsWritten for mutantRecordingRunner (100 cases)
+ok law exec.Runner.ShellRunsAsWritten for taskRunCountingRunner (100 cases, 1 extra case(s): digest changed)
+ok law exec.Runner.ShellRunsAsWritten for taskGenLawRunner (100 cases)
+ok law exec.Runner.ShellRunsAsWritten for taskGenNamesRunner (100 cases)
+ok law exec.Runner.ShellRunsAsWritten for taskRunsLawRunner (100 cases)
+ok law exec.Runner.ShellRunsAsWritten under onArm64RunHost (100 cases)
+ok law exec.Runner.ShellRunsAsWritten under testCmdImageHost (100 cases)
+ok law exec.Runner.NotFoundNamesTheProgram for mutantRecordingRunner (100 cases)
+ok law exec.Runner.NotFoundNamesTheProgram for taskRunCountingRunner (100 cases)
+ok law exec.Runner.NotFoundNamesTheProgram for taskGenLawRunner (100 cases)
+ok law exec.Runner.NotFoundNamesTheProgram for taskGenNamesRunner (100 cases)
+ok law exec.Runner.NotFoundNamesTheProgram for taskRunsLawRunner (100 cases)
+ok law exec.Runner.NotFoundNamesTheProgram under onArm64RunHost (100 cases)
+ok law exec.Runner.NotFoundNamesTheProgram under testCmdImageHost (100 cases)
+ok law exec.Runner.EnvIsExact for mutantRecordingRunner (100 cases)
+ok law exec.Runner.EnvIsExact for taskRunCountingRunner (100 cases, 1 extra case(s): digest changed)
+ok law exec.Runner.EnvIsExact for taskGenLawRunner (100 cases)
+ok law exec.Runner.EnvIsExact for taskGenNamesRunner (100 cases)
+ok law exec.Runner.EnvIsExact for taskRunsLawRunner (100 cases)
+ok law exec.Runner.EnvIsExact under onArm64RunHost (100 cases)
+ok law exec.Runner.EnvIsExact under testCmdImageHost (100 cases)
+ok law exec.Runner.LookupUsesChildPath for mutantRecordingRunner (100 cases)
+ok law exec.Runner.LookupUsesChildPath for taskRunCountingRunner (100 cases, 1 extra case(s): digest changed)
+ok law exec.Runner.LookupUsesChildPath for taskGenLawRunner (100 cases)
+ok law exec.Runner.LookupUsesChildPath for taskGenNamesRunner (100 cases)
+ok law exec.Runner.LookupUsesChildPath for taskRunsLawRunner (100 cases)
+ok law exec.Runner.LookupUsesChildPath under onArm64RunHost (proved: 1 case)
+ok law exec.Runner.LookupUsesChildPath under testCmdImageHost (proved: 1 case)
+ok law exec.Runner.LostTransportIsFailed for mutantRecordingRunner (100 cases)
+ok law exec.Runner.LostTransportIsFailed for taskRunCountingRunner (100 cases)
+ok law exec.Runner.LostTransportIsFailed for taskGenLawRunner (100 cases)
+ok law exec.Runner.LostTransportIsFailed for taskGenNamesRunner (100 cases)
+ok law exec.Runner.LostTransportIsFailed for taskRunsLawRunner (100 cases)
+ok law exec.Runner.LostTransportIsFailed under onArm64RunHost (100 cases)
+ok law exec.Runner.LostTransportIsFailed under testCmdImageHost (100 cases)
+ok law fs.Files.LstatDirIsStatDir for conformCmdStdOverlay (100 cases)
+ok law fs.Files.LstatDirIsStatDir for unreadableCases (100 cases)
+ok law fs.Files.LstatDirIsStatDir under onArm64RunHost (100 cases)
+ok law fs.Files.LstatDirIsStatDir under testCmdImageHost (100 cases)
+ok law fs.Files.ReadIsRepeatable for conformCmdStdOverlay (100 cases)
+ok law fs.Files.ReadIsRepeatable for unreadableCases (100 cases)
+ok law fs.Files.ReadIsRepeatable under onArm64RunHost (100 cases)
+ok law fs.Files.ReadIsRepeatable under testCmdImageHost (100 cases)
+ok law fs.Writes.MkdirThenExists under onArm64RunHost (100 cases)
+ok law fs.Writes.MkdirThenExists under testCmdImageHost (100 cases)
+ok law fs.Writes.MkdirAllIsIdempotent under onArm64RunHost (100 cases)
+ok law fs.Writes.MkdirAllIsIdempotent under testCmdImageHost (100 cases)
+ok law fs.Writes.RemoveThenNotFound under onArm64RunHost (100 cases)
+ok law fs.Writes.RemoveThenNotFound under testCmdImageHost (100 cases)
+ok law fs.Writes.RenameMoves under onArm64RunHost (100 cases)
+ok law fs.Writes.RenameMoves under testCmdImageHost (100 cases)
+ok law fs.Writes.CrossDeviceMovesNothing under onArm64RunHost (100 cases)
+ok law fs.Writes.CrossDeviceMovesNothing under testCmdImageHost (100 cases)
+ok law fs.Writes.LostTransportIsFailed under onArm64RunHost (100 cases)
+ok law fs.Writes.LostTransportIsFailed under testCmdImageHost (100 cases)
+ok law os.Self.PidIsPositive under onArm64RunHost (proved: 1 case)
+ok law os.Self.PidIsPositive under testCmdImageHost (proved: 1 case)
+ok law os.Self.DirsAreAbsolute under onArm64RunHost (proved: 1 case)
+ok law os.Self.DirsAreAbsolute under testCmdImageHost (proved: 1 case)
+FAIL (2 of 169 tests)
+ergo test: compiler/cmd/ergo: 0 of 169 obligations proved and skipped, 169 run
+ergo test: compiler/cmd/ergo: test BindCWritesTheBinding: runs: --fresh
+ergo test: compiler/cmd/ergo: test BuildLibAndRunCmd: runs: --fresh
+ergo test: compiler/cmd/ergo: test Arm64HelloRunsUnderQemu: runs: --fresh
+ergo test: compiler/cmd/ergo: test Arm64IntTextRunsUnderQemu: runs: --fresh
+ergo test: compiler/cmd/ergo: test CheckCmdChecksValidAndInvalidAndCycle: runs: --fresh
+ergo test: compiler/cmd/ergo: test CheckMovesOnlyWhatItChecks: runs: --fresh
+ergo test: compiler/cmd/ergo: test CheckAllCountsTheWorkAnEditReaches: runs: --fresh
+ergo test: compiler/cmd/ergo: test CheckAllLeavesAFileChangedWhileItRan: runs: --fresh
+ergo test: compiler/cmd/ergo: test CheckStoreSaveIsWholeOrOld: runs: --fresh
+ergo test: compiler/cmd/ergo: test CodeAnswersItsQueries: runs: --fresh
+ergo test: compiler/cmd/ergo: test DispatchRoutesFmtCheckHelpAndStubs: runs: --fresh
+ergo test: compiler/cmd/ergo: test DispatchRoutesConformAndVerifyConform: runs: --fresh
+ergo test: compiler/cmd/ergo: test VersionPrintsTheBuildsVersion: runs: --fresh
+ergo test: compiler/cmd/ergo: test FixCmdHoistsTheExactDuplicate: runs: --fresh
+ergo test: compiler/cmd/ergo: test FixCmdCheckAndWriteAndComments: runs: --fresh
+ergo test: compiler/cmd/ergo: test FixDocStringsFlag: runs: --fresh
+ergo test: compiler/cmd/ergo: test FmtCmdCheckStdinAndWrite: runs: --fresh
+ergo test: compiler/cmd/ergo: test HelpGroupedNoGoLeakage: runs: --fresh
+ergo test: compiler/cmd/ergo: test InspectPrintsApiMachineAndDeps: runs: --fresh
+ergo test: compiler/cmd/ergo: test InspectPrintsFactsCopiesFormsAndRewrites: runs: --fresh
+ergo test: compiler/cmd/ergo: test LintCmdHoldsCeilingOfDefaultOffRule: runs: --fresh
+ergo test: compiler/cmd/ergo: test NamedSiteRatchetReportsAddedSiteAndAllowsShrink: runs: --fresh
+ergo test: compiler/cmd/ergo: test LintCmdStrictAndGateAndRulesAndInvalidConfig: runs: --fresh
+ergo test: compiler/cmd/ergo: test LintCmdMetricsTableWorstFirstJSONAndDiff: runs: --fresh
+ergo test: compiler/cmd/ergo: test LintAndFixCmdHoldTableRows: runs: --fresh
+ergo test: compiler/cmd/ergo: test LintCmdRunsWorkspaceRuleAndHoldsTheRatchet: runs: --fresh
+ergo test: compiler/cmd/ergo: test WarmLintParsesOnlyWhatChanged: runs: --fresh
+ergo test: compiler/cmd/ergo: test DerivedMutantsLoadImportedPackageInputs: runs: --fresh
+ergo test: compiler/cmd/ergo: test MutantsCmdListAndScriptedKillAndSurvive: runs: --fresh
+ergo test: compiler/cmd/ergo: test MutantsRunTheRunningExecutable: runs: --fresh
+ergo test: compiler/cmd/ergo: test TestCmdRunsBodiesAndRefusesTheCompiledTier: runs: --fresh
+ergo test: compiler/cmd/ergo: test EmittedRunsOneNativeTestImage: runs: --fresh
+ergo test: compiler/cmd/ergo: test ARefinementsLawIsAnsweredByName: runs: --fresh
+ergo test: compiler/cmd/ergo: test VerifyCmdPipelineJsonAndShortCircuitAndMutantsSubcommand: runs: --fresh
+ergo test: compiler/cmd/ergo: law BudgetRunsTheCommandInTheDecidedScope: runs: --fresh
+ergo test: compiler/cmd/ergo: law BuildOptionsAndLibValidation: runs: --fresh
+ergo test: compiler/cmd/ergo: law RunOptionsForwardArgsCleanly: runs: --fresh
+ergo test: compiler/cmd/ergo: law BuildLibWritesANativeArchiveAndHeader: runs: --fresh
+ergo test: compiler/cmd/ergo: law TheTsBindingNamesEachExportedSymbol: runs: --fresh
+ergo test: compiler/cmd/ergo: law BuildWritesOnlyTheDirectBackendsImage: runs: --fresh
+ergo test: compiler/cmd/ergo: law BuildPlatformPicksItsRuntimeAndMachine: runs: --fresh
+ergo test: compiler/cmd/ergo: law VerifyCasesJudgesStdoutStderrAndStatus: runs: --fresh
+ergo test: compiler/cmd/ergo: law DiagnosticsPrintsWhatCheckFinds: runs: --fresh
+ergo test: compiler/cmd/ergo: law StdResolutionFindsInstalledAndEnvOutsideRepo: runs: --fresh
+ergo test: compiler/cmd/ergo: law CheckAllAgreesWithParts: runs: --fresh
+ergo test: compiler/cmd/ergo: law CheckInCIReportsInsteadOfWriting: runs: --fresh
+ergo test: compiler/cmd/ergo: law CheckAllLintParsesOnlyWhatAnEditReaches: runs: --fresh
+ergo test: compiler/cmd/ergo: law CheckStoreTornIsAllMisses: runs: --fresh
+ergo test: compiler/cmd/ergo: law CodeAnswersQueriesOverCheckedSource: runs: --fresh
+ergo test: compiler/cmd/ergo: law conformCmdJudge.ConformFindsTheFirstRejectedStep under conformCmdOnStd: runs: --fresh
+ergo test: compiler/cmd/ergo: law DevAnswersMatchingCheckAndIdlesAfterInactivity: runs: --fresh
+ergo test: compiler/cmd/ergo: law DispatchRouteTableCoversEveryActiveCommand: runs: --fresh
+ergo test: compiler/cmd/ergo: law RetiredLeakageFlagsRejected: runs: --fresh
+ergo test: compiler/cmd/ergo: law UnifiedSubcommandsHonorStdFlagAndInstalledLayout: runs: --fresh
+ergo test: compiler/cmd/ergo: law FixReachesMemberModuleFindings: runs: --fresh
+ergo test: compiler/cmd/ergo: law RunQualifiedModePassRespectsStdPkg: runs: --fresh
+ergo test: compiler/cmd/ergo: law FixOptionsRejectConflictingPreview: runs: --fresh
+ergo test: compiler/cmd/ergo: law FixHoistKeepsMeaning: runs: --fresh
+ergo test: compiler/cmd/ergo: law FmtCmdMatchesFormatSource: runs: --fresh
+ergo test: compiler/cmd/ergo: law GenWritesWhatGenDirGenerates: runs: --fresh
+ergo test: compiler/cmd/ergo: law GetLocksWhatItFetched: runs: --fresh
+ergo test: compiler/cmd/ergo: law GraphExportsCyclesAndWaves: runs: --fresh
+ergo test: compiler/cmd/ergo: law PrimaryHelpIsClean: runs: --fresh
+ergo test: compiler/cmd/ergo: law VerifyHygieneMatchesRulesAndPassesRepo: runs: --fresh
+ergo test: compiler/cmd/ergo: law LintSaysCheckedOnlyWithTheCheck: runs: --fresh
+ergo test: compiler/cmd/ergo: law OrphanPackageRatchetKeyIsThePackage: runs: --fresh
+ergo test: compiler/cmd/ergo: law LintCountsALawNamingATestDecl: runs: --fresh
+ergo test: compiler/cmd/ergo: law LintGatePreservesNonPrecision: runs: --fresh
+ergo test: compiler/cmd/ergo: law WarmLintIsFreshLint: runs: --fresh
+ergo test: compiler/cmd/ergo: law MutantKillerPackageIsFoundFromTheModuleRoot: runs: --fresh
+ergo test: compiler/cmd/ergo: law MutantsNonErgoRowsAreSkippedForTheGoRunner: runs: --fresh
+ergo test: compiler/cmd/ergo: law MutantScratchDirIsIsolated: runs: --fresh
+ergo test: compiler/cmd/ergo: law ARefusedKillerRunIsNotAKill: runs: --fresh
+ergo test: compiler/cmd/ergo: law MutantKillerRunIsBoundedAndAKilledRunIsUnjudged: runs: --fresh
+ergo test: compiler/cmd/ergo: law MutantExamplesKillerRunsTheRecordedCases: runs: --fresh
+ergo test: compiler/cmd/ergo: law MutantKillerRunsInTheKillersPackage: runs: --fresh
+ergo test: compiler/cmd/ergo: law MutantsCmdLoadsAndMergesSharedCommands: runs: --fresh
+ergo test: compiler/cmd/ergo: law MutantsCheckApplyNamesEachRowThatDoesNotApply: runs: --fresh
+ergo test: compiler/cmd/ergo: law MutantsCheckTouchedJudgesOnlyRowsOfChangedFiles: runs: --fresh
+ergo test: compiler/cmd/ergo: law TaskListNamesEachTaskOnce: runs: --fresh
+ergo test: compiler/cmd/ergo: law ATaskRunsOnceForUnchangedInputs: runs: --fresh
+ergo test: compiler/cmd/ergo: law TaskGenCheckSeesAStaleOutput: runs: --fresh
+ergo test: compiler/cmd/ergo: law TaskGenCheckNamesAGeneratedFileThatDiffers: runs: --fresh
+ergo test: compiler/cmd/ergo: law TaskRunsStepsInOrderAndNamesEachFailure: runs: --fresh
+ergo test: compiler/cmd/ergo: law TestReceiptRecordsTheRunsVerdicts: runs: --fresh
+ergo test: compiler/cmd/ergo: law StoredTapesBelongToTheirObligation: runs: --fresh
+ergo test: compiler/cmd/ergo: law UnreadableStoredCasesRefuse: runs: --fresh
+ergo test: compiler/cmd/ergo: law TestOptionsRejectInvalidFlags: runs: --fresh
+ergo test: compiler/cmd/ergo: law WhatTheEvaluatorRefusesTheNb2RunnerAnswers: runs: --fresh
+ergo test: compiler/cmd/ergo: law FilterFlagsSelectWhatTheEvaluatorRuns: runs: --fresh
+ergo test: compiler/cmd/ergo: law SkipLawReportsItsSkip: runs: --fresh
+ergo test: compiler/cmd/ergo: law TsmapMapsAPositionBothWays: runs: --fresh
+ergo test: compiler/cmd/ergo: law VerifyFmtArgsAlwaysChecks: runs: --fresh
+ergo test: compiler/cmd/ergo: law CheckWantJudgesAFixtureByItsComments: runs: --fresh
+ergo test: compiler/cmd/ergo: law CheckWantHoldsMarkersAndDiagnosticsEqual: runs: --fresh
+ergo test: compiler/cmd/ergo: law WorkRunsTheWorkProgramWithItsStatus: runs: --fresh
+ergo test: compiler/cmd/ergo: law exec.Runner.StartAgreesWithRun for mutantRecordingRunner: runs: --fresh
+ergo test: compiler/cmd/ergo: law exec.Runner.StartAgreesWithRun for taskRunCountingRunner: runs: --fresh
+ergo test: compiler/cmd/ergo: law exec.Runner.StartAgreesWithRun for taskGenLawRunner: runs: --fresh
+ergo test: compiler/cmd/ergo: law exec.Runner.StartAgreesWithRun for taskGenNamesRunner: runs: --fresh
+ergo test: compiler/cmd/ergo: law exec.Runner.StartAgreesWithRun for taskRunsLawRunner: runs: --fresh
+ergo test: compiler/cmd/ergo: law exec.Runner.StartAgreesWithRun under onArm64RunHost: runs: --fresh
+ergo test: compiler/cmd/ergo: law exec.Runner.StartAgreesWithRun under testCmdImageHost: runs: --fresh
+ergo test: compiler/cmd/ergo: law exec.Runner.StartMergedInterleavesRun for mutantRecordingRunner: runs: --fresh
+ergo test: compiler/cmd/ergo: law exec.Runner.StartMergedInterleavesRun for taskRunCountingRunner: runs: --fresh
+ergo test: compiler/cmd/ergo: law exec.Runner.StartMergedInterleavesRun for taskGenLawRunner: runs: --fresh
+ergo test: compiler/cmd/ergo: law exec.Runner.StartMergedInterleavesRun for taskGenNamesRunner: runs: --fresh
+ergo test: compiler/cmd/ergo: law exec.Runner.StartMergedInterleavesRun for taskRunsLawRunner: runs: --fresh
+ergo test: compiler/cmd/ergo: law exec.Runner.StartMergedInterleavesRun under onArm64RunHost: runs: --fresh
+ergo test: compiler/cmd/ergo: law exec.Runner.StartMergedInterleavesRun under testCmdImageHost: runs: --fresh
+ergo test: compiler/cmd/ergo: law exec.Runner.ShellRunsAsWritten for mutantRecordingRunner: runs: --fresh
+ergo test: compiler/cmd/ergo: law exec.Runner.ShellRunsAsWritten for taskRunCountingRunner: runs: --fresh
+ergo test: compiler/cmd/ergo: law exec.Runner.ShellRunsAsWritten for taskGenLawRunner: runs: --fresh
+ergo test: compiler/cmd/ergo: law exec.Runner.ShellRunsAsWritten for taskGenNamesRunner: runs: --fresh
+ergo test: compiler/cmd/ergo: law exec.Runner.ShellRunsAsWritten for taskRunsLawRunner: runs: --fresh
+ergo test: compiler/cmd/ergo: law exec.Runner.ShellRunsAsWritten under onArm64RunHost: runs: --fresh
+ergo test: compiler/cmd/ergo: law exec.Runner.ShellRunsAsWritten under testCmdImageHost: runs: --fresh
+ergo test: compiler/cmd/ergo: law exec.Runner.NotFoundNamesTheProgram for mutantRecordingRunner: runs: --fresh
+ergo test: compiler/cmd/ergo: law exec.Runner.NotFoundNamesTheProgram for taskRunCountingRunner: runs: --fresh
+ergo test: compiler/cmd/ergo: law exec.Runner.NotFoundNamesTheProgram for taskGenLawRunner: runs: --fresh
+ergo test: compiler/cmd/ergo: law exec.Runner.NotFoundNamesTheProgram for taskGenNamesRunner: runs: --fresh
+ergo test: compiler/cmd/ergo: law exec.Runner.NotFoundNamesTheProgram for taskRunsLawRunner: runs: --fresh
+ergo test: compiler/cmd/ergo: law exec.Runner.NotFoundNamesTheProgram under onArm64RunHost: runs: --fresh
+ergo test: compiler/cmd/ergo: law exec.Runner.NotFoundNamesTheProgram under testCmdImageHost: runs: --fresh
+ergo test: compiler/cmd/ergo: law exec.Runner.EnvIsExact for mutantRecordingRunner: runs: --fresh
+ergo test: compiler/cmd/ergo: law exec.Runner.EnvIsExact for taskRunCountingRunner: runs: --fresh
+ergo test: compiler/cmd/ergo: law exec.Runner.EnvIsExact for taskGenLawRunner: runs: --fresh
+ergo test: compiler/cmd/ergo: law exec.Runner.EnvIsExact for taskGenNamesRunner: runs: --fresh
+ergo test: compiler/cmd/ergo: law exec.Runner.EnvIsExact for taskRunsLawRunner: runs: --fresh
+ergo test: compiler/cmd/ergo: law exec.Runner.EnvIsExact under onArm64RunHost: runs: --fresh
+ergo test: compiler/cmd/ergo: law exec.Runner.EnvIsExact under testCmdImageHost: runs: --fresh
+ergo test: compiler/cmd/ergo: law exec.Runner.LookupUsesChildPath for mutantRecordingRunner: runs: --fresh
+ergo test: compiler/cmd/ergo: law exec.Runner.LookupUsesChildPath for taskRunCountingRunner: runs: --fresh
+ergo test: compiler/cmd/ergo: law exec.Runner.LookupUsesChildPath for taskGenLawRunner: runs: --fresh
+ergo test: compiler/cmd/ergo: law exec.Runner.LookupUsesChildPath for taskGenNamesRunner: runs: --fresh
+ergo test: compiler/cmd/ergo: law exec.Runner.LookupUsesChildPath for taskRunsLawRunner: runs: --fresh
+ergo test: compiler/cmd/ergo: law exec.Runner.LookupUsesChildPath under onArm64RunHost: runs: --fresh
+ergo test: compiler/cmd/ergo: law exec.Runner.LookupUsesChildPath under testCmdImageHost: runs: --fresh
+ergo test: compiler/cmd/ergo: law exec.Runner.LostTransportIsFailed for mutantRecordingRunner: runs: --fresh
+ergo test: compiler/cmd/ergo: law exec.Runner.LostTransportIsFailed for taskRunCountingRunner: runs: --fresh
+ergo test: compiler/cmd/ergo: law exec.Runner.LostTransportIsFailed for taskGenLawRunner: runs: --fresh
+ergo test: compiler/cmd/ergo: law exec.Runner.LostTransportIsFailed for taskGenNamesRunner: runs: --fresh
+ergo test: compiler/cmd/ergo: law exec.Runner.LostTransportIsFailed for taskRunsLawRunner: runs: --fresh
+ergo test: compiler/cmd/ergo: law exec.Runner.LostTransportIsFailed under onArm64RunHost: runs: --fresh
+ergo test: compiler/cmd/ergo: law exec.Runner.LostTransportIsFailed under testCmdImageHost: runs: --fresh
+ergo test: compiler/cmd/ergo: law fs.Files.LstatDirIsStatDir for conformCmdStdOverlay: runs: --fresh
+ergo test: compiler/cmd/ergo: law fs.Files.LstatDirIsStatDir for unreadableCases: runs: --fresh
+ergo test: compiler/cmd/ergo: law fs.Files.LstatDirIsStatDir under onArm64RunHost: runs: --fresh
+ergo test: compiler/cmd/ergo: law fs.Files.LstatDirIsStatDir under testCmdImageHost: runs: --fresh
+ergo test: compiler/cmd/ergo: law fs.Files.ReadIsRepeatable for conformCmdStdOverlay: runs: --fresh
+ergo test: compiler/cmd/ergo: law fs.Files.ReadIsRepeatable for unreadableCases: runs: --fresh
+ergo test: compiler/cmd/ergo: law fs.Files.ReadIsRepeatable under onArm64RunHost: runs: --fresh
+ergo test: compiler/cmd/ergo: law fs.Files.ReadIsRepeatable under testCmdImageHost: runs: --fresh
+ergo test: compiler/cmd/ergo: law fs.Writes.MkdirThenExists under onArm64RunHost: runs: --fresh
+ergo test: compiler/cmd/ergo: law fs.Writes.MkdirThenExists under testCmdImageHost: runs: --fresh
+ergo test: compiler/cmd/ergo: law fs.Writes.MkdirAllIsIdempotent under onArm64RunHost: runs: --fresh
+ergo test: compiler/cmd/ergo: law fs.Writes.MkdirAllIsIdempotent under testCmdImageHost: runs: --fresh
+ergo test: compiler/cmd/ergo: law fs.Writes.RemoveThenNotFound under onArm64RunHost: runs: --fresh
+ergo test: compiler/cmd/ergo: law fs.Writes.RemoveThenNotFound under testCmdImageHost: runs: --fresh
+ergo test: compiler/cmd/ergo: law fs.Writes.RenameMoves under onArm64RunHost: runs: --fresh
+ergo test: compiler/cmd/ergo: law fs.Writes.RenameMoves under testCmdImageHost: runs: --fresh
+ergo test: compiler/cmd/ergo: law fs.Writes.CrossDeviceMovesNothing under onArm64RunHost: runs: --fresh
+ergo test: compiler/cmd/ergo: law fs.Writes.CrossDeviceMovesNothing under testCmdImageHost: runs: --fresh
+ergo test: compiler/cmd/ergo: law fs.Writes.LostTransportIsFailed under onArm64RunHost: runs: --fresh
+ergo test: compiler/cmd/ergo: law fs.Writes.LostTransportIsFailed under testCmdImageHost: runs: --fresh
+ergo test: compiler/cmd/ergo: law os.Self.PidIsPositive under onArm64RunHost: runs: --fresh
+ergo test: compiler/cmd/ergo: law os.Self.PidIsPositive under testCmdImageHost: runs: --fresh
+ergo test: compiler/cmd/ergo: law os.Self.DirsAreAbsolute under onArm64RunHost: runs: --fresh
+ergo test: compiler/cmd/ergo: law os.Self.DirsAreAbsolute under testCmdImageHost: runs: --fresh
+error: 2 of 169 tests failed

@@ -1,0 +1,50 @@
+#!/bin/sh
+# (afterbox copy, 2026-12-18: faults "create N stop" and "exec N stop" send TERM to the pid in $STUB_STOP_PID, then go on as usual)
+# stub "instabox" for v5box/test.sh (2026-12-17): a box is a folder $STUB_BOXES/<name> whose home/ergo is a clone of $STUB_ORIGIN; a command
+# runs there with HOME, MQ_ROOT=<box>/root (where files given to the box land) and MQ_BOX=<name>. A job's line counts its exits in the job's
+# folder (LINE_COUNTS); they reach $STUB_DONE only when the runner reads that item's log (an exec naming ~/mq/<item>.log that exits 0): a run
+# whose result never left the box (a box lost or removed first) is not counted.
+# Faults, from $STUB_FAULTS (lines "create N", "job N kill", "job N oom", "exec N lose"; N counts calls of that kind across processes):
+# create N fails; job N is lost (it never runs: wait says status lost) or killed by memory (never runs: exitCode 137, oomKilled true);
+# exec N finds its box lost (moved to $STUB_BOXES.lost) and fails. Jobs run at start (exec --background), synchronously.
+case $STUB_BOXES in /tmp/opencode/?*) ;; *) echo "stub instabox: STUB_BOXES must be under /tmp/opencode" >&2; exit 9;; esac
+mkdir -p "$STUB_BOXES" "$STUB_BOXES.lost" "$STUB_BOXES.jobs"
+count() { ( flock 9; n=$(( $(cat "$STUB_BOXES.n.$1" 2> /dev/null || echo 0) + 1 )); echo $n > "$STUB_BOXES.n.$1"; echo $n ) 9> "$STUB_BOXES.lock"; }
+fault() { [ -f "$STUB_FAULTS" ] && grep -q -x -e "$1" "$STUB_FAULTS"; }
+c=$1; shift
+case $c in
+snapshot) printf '[{"name":"%s","createdAt":"2026-12-17T00:00:00Z"}]\n' "$STUB_SNAP" ;;
+create) name=""; while [ $# -gt 0 ]; do case $1 in --name) name=$2; shift 2;; --snapshot|--secrets|--delete-after|--meta) shift 2;; *) shift;; esac; done
+  n=$(count create); fault "create $n" && { echo "stub: create $n fails" >&2; exit 1; }
+  fault "create $n stop" && [ -s "$STUB_STOP_PID" ] && kill -TERM "$(cat "$STUB_STOP_PID")" 2> /dev/null
+  [ -e "$STUB_BOXES/$name" ] && { echo "stub: $name exists" >&2; exit 1; }
+  mkdir -p "$STUB_BOXES/$name/root" && git clone -q "$STUB_ORIGIN" "$STUB_BOXES/$name/home/ergo" && echo "created $name"
+  fault "create $n badgo" && : > "$STUB_BOXES/$name/home/.badgo"; : ;;
+exec) bg=0; js=0; while [ $# -gt 0 ] && [ "$1" != -- ]; do case $1 in --background) bg=1; shift;; --json) js=1; shift;; --timeout|--cwd|--env) shift 2;; --stdin) shift;; *) box=$1; shift;; esac; done; shift
+  n=$(count exec); d=$STUB_BOXES/$box
+  [ -d "$d" ] || { echo "stub: no sandbox $box" >&2; exit 1; }
+  fault "exec $n stop" && [ -s "$STUB_STOP_PID" ] && kill -TERM "$(cat "$STUB_STOP_PID")" 2> /dev/null
+  if fault "exec $n lose"; then mv "$d" "$STUB_BOXES.lost/$box.$n"; echo "stub: sandbox $box lost" >&2; exit 1; fi
+  run() { (cd "$d/home" && HOME=$d/home MQ_ROOT=$d/root MQ_BOX=$box LINE_COUNTS=$jd/counts sh -c "$*"); }
+  if [ $bg = 0 ]; then jd=$d; run "$*"; r=$?; it=$(printf '%s' "$*" | sed -n 's|.*~/mq/\([^ ]*\)\.log.*|\1|p')
+    if [ $r = 0 ] && [ -n "$it" ]; then for f in "$STUB_BOXES.jobs/$box".*; do [ "$(cat "$f/item" 2> /dev/null)" = "$it" ] && [ ! -f "$f/collected" ] && { cat "$f/counts" >> "$STUB_DONE" 2> /dev/null; : > "$f/collected"; }; done; fi
+    exit $r; fi
+  j=$(count job); jd=$STUB_BOXES.jobs/$box.$j; mkdir -p "$jd"; printf '%s' "$*" | sed -n 's|.*~/mq/item.sh \([^ ]*\).*|\1|p' > "$jd/item"
+  if fault "job $j kill"; then echo lost > "$jd/status"
+  elif fault "job $j oom"; then echo 137 > "$jd/status"; : > "$jd/oom"; [ -s "$jd/item" ] && cat "$jd/item" >> "$STUB_BOXES.oomed" && echo >> "$STUB_BOXES.oomed"
+  else run "$*" > "$jd/out" 2>&1 < /dev/null; echo $? > "$jd/status"; fi
+  if [ $js = 1 ]; then printf '{"jobId":"%s","pid":1}\n' "j$j"; else echo "started job j$j"; fi ;;
+jobs) sub=$1; box=$2; j=$(echo "$3" | sed 's/^j//'); jd=$STUB_BOXES.jobs/$box.$j
+  [ -d "$STUB_BOXES/$box" ] || { echo "stub: no sandbox $box" >&2; exit 1; }
+  case $sub in
+  wait) s=$(cat "$jd/status" 2> /dev/null || echo lost); o=false; [ -f "$jd/oom" ] && o=true
+    if [ "$s" = lost ]; then echo '{"status":"lost","exitCode":null,"oomKilled":false}'; exit 1; fi
+    printf '{"status":"exited","exitCode":%s,"oomKilled":%s}\n' "$s" "$o"; exit "$s" ;;
+  logs) cat "$jd/out" 2> /dev/null ;;
+  kill) : ;;
+  esac ;;
+rm) box=$1; d=$STUB_BOXES/$box; [ -d "$d" ] || { echo "stub: no sandbox $box" >&2; exit 1; }
+  rm -r -f "$d"; echo "removed $box" ;;
+ls) ls "$STUB_BOXES" ;;
+*) echo "stub instabox: $c not stubbed" >&2; exit 2 ;;
+esac

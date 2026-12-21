@@ -1,0 +1,1021 @@
+--- FAIL: TestStdCopyAgrees (213.94s)
+    copy_test.go:88: std package codec: its copy differs at check: 2 diagnostics, first S108 ergo:builtin encode on copy/codec.Encode: a builtin directive stands only on the: a std package must be ordinary
+    copy_test.go:88: std package embed: its copy differs at check: 2 diagnostics, first S108 ergo:builtin embedded on copy/embed.File: a builtin directive stands only on the: a std package must be ordinary
+    copy_test.go:88: std package maps: its copy differs at check: 1 diagnostics, first S108 ergo:builtin hash on copy/maps.Hash: a builtin directive stands only on the decl: a std package must be ordinary
+    copy_test.go:85: std package testing: its copy differs at lower: std "case testing__Diverged_#0[int, int]:", copy "case testing__Diverged_#0[testing__Step_#0[int64], int64]:"
+        seed 0: the lowered Go differs.
+        program:
+        import testing
+        import api
+        import gen
+        
+        type Oops {}
+        
+        func callCarryTransport(p0 api.Transport[int64, int64, Oops], p1 int64, p2 own func(int64) int64) int64 fails testing.Refused { testing.CarryTransport(p0, p1, p2) }
+        
+        func callAgreesConcurrentBy(p0 int64, p1 func(int64, int64) (int64, int64), p2 func(int64, int64) bool, p3 [][]int64, p4 own func(int64) int64) fails testing.NotLinearizable[int64, int64] { testing.AgreesConcurrentBy(p0, p1, p2, p3, p4) }
+        
+        func callAgreesConcurrent(p0 int64, p1 func(int64, int64) (int64, int64), p2 [][]int64, p3 own func(int64) int64) fails testing.NotLinearizable[int64, int64] { testing.AgreesConcurrent(p0, p1, p2, p3) }
+        
+        func callAgreesConcurrentModel(p0 testing.Model[int64, int64, int64], p1 int, p2 int, p3 own func(int64) int64) fails testing.NotLinearizable[int64, int64] needs gen.Draws { testing.AgreesConcurrentModel(p0, p1, p2, p3) }
+        
+        func callWrap(p0 testing.FaultOp[int64, int64], p1 func() int64 fails Oops, p2 func(int) int64 fails Oops) int64 fails Oops { testing.Wrap(p0, p1, p2) }
+        
+        func callAt(p0 string, p1 own func()) { testing.At(p0, p1) }
+        
+        func callPoint(p0 string) { testing.Point(p0) }
+        
+        func main() {
+        	let v0 = testing.NewAllocCounter
+        	_ = v0
+        	let v1 = callCarryTransport
+        	_ = v1
+        	let v2 = testing.ExploreTransports[int64, int64, int64]
+        	_ = v2
+        	let v3 = testing.ExploreApi[int64, int64, int64]
+        	_ = v3
+        	let v4 = testing.FirstTransportDivergence[int64, int64, int64]
+        	_ = v4
+        	let v5 = testing.ReplayTransport[int64, int64, int64]
+        	_ = v5
+        	let v6 = testing.WireRoundTrips[int64]
+        	_ = v6
+        	let v7 = testing.InjectUnknownField
+        	_ = v7
+        	let v8 = testing.WireIgnoresUnknownField[int64]
+        	_ = v8
+        	let v9 = testing.WireRefusesUnknownTag[int64]
+        	_ = v9
+        	let v10 = testing.LinearizeBy[int64, int64, int64]
+        	_ = v10
+        	let v11 = testing.LinearizableBy[int64, int64, int64]
+        	_ = v11
+        	let v12 = testing.Linearize[int64, int64, int64]
+        	_ = v12
+        	let v13 = testing.Linearizable[int64, int64, int64]
+        	_ = v13
+        	let v14 = callAgreesConcurrentBy
+        	_ = v14
+        	let v15 = callAgreesConcurrent
+        	_ = v15
+        	let v16 = callAgreesConcurrentModel
+        	_ = v16
+        	let v17 = testing.FormatHistory[int64, int64]
+        	_ = v17
+        	let v18 = testing.FormatConcurrentTest[int64, int64]
+        	_ = v18
+        	let v19 = testing.RecordCaseEvidence
+        	_ = v19
+        	let v20 = testing.ActiveEvidenceSink
+        	_ = v20
+        	let v21 = testing.TakeCaseEvidence
+        	_ = v21
+        	let v22 = testing.NewFaultOp[int64, int64]
+        	_ = v22
+        	let v23 = testing.Draw[int64, int64]
+        	_ = v23
+        	let v24 = testing.ChooseFault
+        	_ = v24
+        	let v25 = callWrap
+        	_ = v25
+        	let v26 = testing.Faults[int64, int64]
+        	_ = v26
+        	let v27 = testing.FormatFaults
+        	_ = v27
+        	let v28 = testing.Count
+        	_ = v28
+        	let v29 = testing.Get
+        	_ = v29
+        	let v30 = testing.Put
+        	_ = v30
+        	let v31 = testing.NewFuse
+        	_ = v31
+        	let v32 = testing.Arm
+        	_ = v32
+        	let v33 = testing.Armed
+        	_ = v33
+        	let v34 = testing.After
+        	_ = v34
+        	let v35 = testing.Burn
+        	_ = v35
+        	let v36 = callAt
+        	_ = v36
+        	let v37 = callPoint
+        	_ = v37
+        	let v38 = testing.LineInt
+        	_ = v38
+        	let v39 = testing.LineIntIn
+        	_ = v39
+        	let v40 = testing.ModelOf[int64, int64, int64]
+        	_ = v40
+        	let v41 = testing.FormatTest[int64, int64]
+        	_ = v41
+        	let v42 = testing.Agrees[int64, int64, int64]
+        	_ = v42
+        	let v43 = testing.AgreesTimed[int64, int64, int64]
+        	_ = v43
+        	let v44 = testing.AgreesAnd[int64, int64, int64]
+        	_ = v44
+        	let v45 = testing.AgreesAndEnd[int64, int64, int64]
+        	_ = v45
+        	let v46 = testing.FirstDivergence[int64, int64, int64]
+        	_ = v46
+        	let v47 = testing.FirstDivergenceTimed[int64, int64, int64]
+        	_ = v47
+        	let v48 = testing.FirstDivergenceAnd[int64, int64, int64]
+        	_ = v48
+        	let v49 = testing.FirstDivergenceCovering[int64, int64, int64]
+        	_ = v49
+        	let v50 = testing.AgreesCovering[int64, int64, int64]
+        	_ = v50
+        	let v51 = testing.CoverModel[int64, int64, int64]
+        	_ = v51
+        	let v52 = testing.NewFuncOp[int64, int64]
+        	_ = v52
+        	let v53 = testing.Call[int64, int64]
+        	_ = v53
+        	let v54 = testing.Set[int64, int64]
+        	_ = v54
+        	let v55 = testing.Unanswered
+        	_ = v55
+        	let v56 = testing.NormalizeTags
+        	_ = v56
+        	let v57 = testing.CompareRedacted
+        	_ = v57
+        	let v58 = testing.CompareRedactedText
+        	_ = v58
+        	let v59 = testing.FingerprintKey
+        	_ = v59
+        	let v60 = testing.GroupByFingerprint
+        	_ = v60
+        	let v61 = testing.MatchesCohort
+        	_ = v61
+        	let v62 = testing.CohortCompare
+        	_ = v62
+        	let v63 = testing.NewCheckpointLog
+        	_ = v63
+        	let v64 = testing.Record
+        	_ = v64
+        	let v65 = testing.RecordText
+        	_ = v65
+        	let v66 = testing.Entries
+        	_ = v66
+        	let v67 = testing.CompareCheckpoints
+        	_ = v67
+        	let v68 = testing.Differential[int64, int64]
+        	_ = v68
+        	let v69 = testing.RunShadow[int64, int64]
+        	_ = v69
+        	let v70 = testing.Play[int64, int64]
+        	_ = v70
+        	let v71 = testing.NewVirtualClock
+        	_ = v71
+        	let v72 = testing.Now
+        	_ = v72
+        	let v73 = testing.Elapsed
+        	_ = v73
+        	let v74 = testing.Sleep
+        	_ = v74
+        	let v75 = testing.Sleepers
+        	_ = v75
+        	let v76 = testing.Alarms
+        	_ = v76
+        	let v77 = testing.World
+        	_ = v77
+        }
+        
+        std:  	case testing__Diverged_#0[int, int]:
+        copy: 	case testing__Diverged_#0[testing__Step_#0[int64], int64]:
+        replay: ERGO_STD_COPY_PKG=testing ERGO_STD_COPY_SEED=0 go test -run 'TestStdCopyAgrees$' ./std (held by testdata/std-copy-differs.txt)
+    copy_test.go:85: std package ui: its copy differs at lower: std "c.Kids = ergo__CloneSlice_#10[E](v.Kids)", copy "c.Kids = ergo__CloneSlice_#11[E](v.Kids)"
+        seed 0: the lowered Go differs.
+        program:
+        import ui
+        import temporal
+        import gen
+        import actor
+        import pace
+        import time
+        
+        type Oops {}
+        
+        func callBoundary(p0 mut ui.Frame[int64], p1 func() fails Oops, p2 CallSite) fails Oops { ui.Boundary(p0, p1, p2) }
+        
+        func callPlainCrash(p0 mut ui.Frame[int64], p1 ui.Crash[int64, int64, Oops]) { ui.PlainCrash(p0, p1) }
+        
+        func callCrashOf(p0 mut ui.TestHost[int64, int64, int64, Oops]) Option[ui.Crash[int64, int64, Oops]] { ui.CrashOf(p0) }
+        
+        func callOffers(p0 mut ui.TestHost[int64, int64, int64, Oops]) []ui.Offer { ui.Offers(p0) }
+        
+        func callExplore(p0 mut ui.TestHost[int64, int64, int64, Oops], p1 []temporal.Formula[ui.ExploreSnapshot[int64, int64]], p2 ui.ExploreConfig) ui.Finding needs gen.Draws { ui.Explore(p0, p1, p2) }
+        
+        func callExploreWith(p0 mut ui.TestHost[int64, int64, int64, Oops], p1 func(int64) string, p2 []string, p3 []temporal.Formula[ui.ExploreSnapshot[int64, int64]], p4 ui.ExploreConfig) ui.Finding needs gen.Draws { ui.ExploreWith(p0, p1, p2, p3, p4) }
+        
+        func callFocusScope(p0 mut ui.Frame[int64], p1 func() fails Oops, p2 CallSite) fails Oops { ui.FocusScope(p0, p1, p2) }
+        
+        func callRoving(p0 mut ui.Frame[int64], p1 func() fails Oops, p2 CallSite) fails Oops { ui.Roving(p0, p1, p2) }
+        
+        func callRender(p0 mut ui.Frame[int64], p1 func(mut ui.Frame[int64], int64), p2 int64) []ui.Op[int64] { ui.Render(p0, p1, p2) }
+        
+        func callFieldset(p0 mut ui.Frame[int64], p1 bool, p2 string, p3 func() fails Oops, p4 CallSite) fails Oops { ui.Fieldset(p0, p1, p2, p3, p4) }
+        
+        func callBox(p0 mut ui.Frame[int64], p1 ui.Style, p2 func() fails Oops, p3 CallSite) fails Oops { ui.Box(p0, p1, p2, p3) }
+        
+        func callRow(p0 mut ui.Frame[int64], p1 ui.Style, p2 func() fails Oops, p3 CallSite) fails Oops { ui.Row(p0, p1, p2, p3) }
+        
+        func callColumn(p0 mut ui.Frame[int64], p1 ui.Style, p2 func() fails Oops, p3 CallSite) fails Oops { ui.Column(p0, p1, p2, p3) }
+        
+        func callScroll(p0 mut ui.Frame[int64], p1 ui.Style, p2 func() fails Oops, p3 CallSite) fails Oops { ui.Scroll(p0, p1, p2, p3) }
+        
+        func callPressable(p0 mut ui.Frame[int64], p1 string, p2 int64, p3 func() fails Oops, p4 CallSite) fails Oops { ui.Pressable(p0, p1, p2, p3, p4) }
+        
+        func callSemantic(p0 mut ui.Frame[int64], p1 ui.Access, p2 Option[int64], p3 ui.Style, p4 func() fails Oops, p5 CallSite) fails Oops { ui.Semantic(p0, p1, p2, p3, p4, p5) }
+        
+        func callEach(p0 mut ui.Frame[int64], p1 []int64, p2 func(int64) ui.Key, p3 func(int64) fails Oops, p4 CallSite) fails Oops { ui.Each(p0, p1, p2, p3, p4) }
+        
+        func callArea(p0 mut ui.Frame[int64], p1 string, p2 ui.Style, p3 own func(ui.PointerEvent) Option[int64], p4 func() fails Oops, p5 CallSite) fails Oops { ui.Area(p0, p1, p2, p3, p4, p5) }
+        
+        func callLayer(p0 mut ui.Frame[int64], p1 ui.Layered[int64], p2 ui.Style, p3 func() fails Oops, p4 CallSite) fails Oops { ui.Layer(p0, p1, p2, p3, p4) }
+        
+        func callPressableStyled(p0 mut ui.Frame[int64], p1 string, p2 int64, p3 ui.Style, p4 func() fails Oops, p5 CallSite) fails Oops { ui.PressableStyled(p0, p1, p2, p3, p4, p5) }
+        
+        func callPresence(p0 mut ui.Frame[int64], p1 []int64, p2 func(int64) ui.Key, p3 duration, p4 func(int64, ui.Progress) fails Oops, p5 CallSite) fails Oops { ui.Presence(p0, p1, p2, p3, p4, p5) }
+        
+        func callReadingIn(p0 mut ui.Session[int64, int64, int64, Oops], p1 int) Option[string] { ui.ReadingIn(p0, p1) }
+        
+        func callShownIn(p0 mut ui.Session[int64, int64, int64, Oops], p1 ui.Node[int64]) ui.Node[int64] { ui.ShownIn(p0, p1) }
+        
+        func callShownShapesIn(p0 mut ui.Session[int64, int64, int64, Oops], p1 []ui.Shape[int64]) []ui.Shape[int64] { ui.ShownShapesIn(p0, p1) }
+        
+        func callRows(p0 mut ui.Frame[int64], p1 string, p2 int, p3 ui.Length, p4 func(int) ui.Key, p5 func(int) fails Oops, p6 CallSite) fails Oops { ui.Rows(p0, p1, p2, p3, p4, p5, p6) }
+        
+        func callRowsKeeping(p0 mut ui.Frame[int64], p1 string, p2 int, p3 ui.Length, p4 int, p5 func(int) ui.Key, p6 func(int) fails Oops, p7 CallSite) fails Oops { ui.RowsKeeping(p0, p1, p2, p3, p4, p5, p6, p7) }
+        
+        func callRun(p0 ui.Host[int64], p1 actor.Actor[int64, int64, int64, Oops], p2 own func(mut ui.Frame[int64], int64)) fails actor.Stopped | ui.Closed needs pace.Pacing { ui.Run(p0, p1, p2) }
+        
+        func callSame(p0 mut ui.Frame[int64], p1 ui.Key, p2 func() fails Oops, p3 CallSite) fails Oops { ui.Same(p0, p1, p2, p3) }
+        
+        func callStart(p0 actor.Actor[int64, int64, int64, Oops], p1 own func(mut ui.Frame[int64], int64), p2 own func(ui.Event[int64])) (ui.Session[int64, int64, int64, Oops], []ui.Op[int64]) { ui.Start(p0, p1, p2) }
+        
+        func callStep(p0 mut ui.Session[int64, int64, int64, Oops], p1 ui.Event[int64]) []ui.Op[int64] fails actor.Stopped { ui.Step(p0, p1) }
+        
+        func callSessionRoot(p0 mut ui.Session[int64, int64, int64, Oops]) ui.Id[int64] { ui.SessionRoot(p0) }
+        
+        func callSessionHovered(p0 mut ui.Session[int64, int64, int64, Oops]) Option[ui.Id[int64]] { ui.SessionHovered(p0) }
+        
+        func callSessionLookState(p0 mut ui.Session[int64, int64, int64, Oops], p1 ui.Id[int64]) ui.LookState { ui.SessionLookState(p0, p1) }
+        
+        func callSessionAnimates(p0 mut ui.Session[int64, int64, int64, Oops]) bool { ui.SessionAnimates(p0) }
+        
+        func callSessionFocus(p0 mut ui.Session[int64, int64, int64, Oops]) Option[ui.Id[int64]] { ui.SessionFocus(p0) }
+        
+        func callSessionShielded(p0 mut ui.Session[int64, int64, int64, Oops], p1 ui.Id[int64]) bool { ui.SessionShielded(p0, p1) }
+        
+        func callFocusSession(p0 mut ui.Session[int64, int64, int64, Oops], p1 Option[ui.Id[int64]]) { ui.FocusSession(p0, p1) }
+        
+        func callInFlight(p0 mut ui.Session[int64, int64, int64, Oops]) int { ui.InFlight(p0) }
+        
+        func callSubmit(p0 mut ui.Frame[int64], p1 ui.Draft, p2 string, p3 int64, p4 func() fails Oops, p5 CallSite) fails Oops { ui.Submit(p0, p1, p2, p3, p4, p5) }
+        
+        func callAwait(p0 ui.Async[int64, Oops]) int64 fails Oops | ui.Pending { ui.Await(p0) }
+        
+        func callLoad(p0 mut ui.Frame[int64], p1 ui.Key, p2 own func() int64, p3 CallSite) { ui.Load(p0, p1, p2, p3) }
+        
+        func callStoppedAt(p0 mut ui.Session[int64, int64, int64, Oops]) []CallSite { ui.StoppedAt(p0) }
+        
+        func callSessionStats(p0 mut ui.Session[int64, int64, int64, Oops]) ui.Stats { ui.SessionStats(p0) }
+        
+        func callStatsOf(p0 mut ui.TestHost[int64, int64, int64, Oops]) ui.Stats { ui.StatsOf(p0) }
+        
+        func callNewTestHost(p0 actor.Actor[int64, int64, int64, Oops], p1 own func(mut ui.Frame[int64], int64), p2 time.Manual, p3 int) ui.TestHost[int64, int64, int64, Oops] fails ui.BadPatch { ui.NewTestHost(p0, p1, p2, p3) }
+        
+        func callTrackedValue(p0 mut ui.TestHost[int64, int64, int64, Oops], p1 ui.Key) Option[float64] { ui.TrackedValue(p0, p1) }
+        
+        func callCounts(p0 mut ui.TestHost[int64, int64, int64, Oops]) ui.StepCounts { ui.Counts(p0) }
+        
+        func callTap(p0 mut ui.TestHost[int64, int64, int64, Oops], p1 ui.Id[int64]) fails actor.Stopped | ui.BadPatch { ui.Tap(p0, p1) }
+        
+        func callTapWith(p0 mut ui.TestHost[int64, int64, int64, Oops], p1 ui.Id[int64], p2 ui.Pointer) fails actor.Stopped | ui.BadPatch { ui.TapWith(p0, p1, p2) }
+        
+        func callTypeText(p0 mut ui.TestHost[int64, int64, int64, Oops], p1 ui.Id[int64], p2 string) fails actor.Stopped | ui.BadPatch { ui.TypeText(p0, p1, p2) }
+        
+        func callEditText(p0 mut ui.TestHost[int64, int64, int64, Oops], p1 ui.Id[int64], p2 string, p3 int, p4 int) fails actor.Stopped | ui.BadPatch { ui.EditText(p0, p1, p2, p3, p4) }
+        
+        func callPump(p0 mut ui.TestHost[int64, int64, int64, Oops]) fails actor.Stopped | ui.BadPatch { ui.Pump(p0) }
+        
+        func callPosted(p0 mut ui.TestHost[int64, int64, int64, Oops]) int { ui.Posted(p0) }
+        
+        func callSettle(p0 mut ui.TestHost[int64, int64, int64, Oops]) fails actor.Stopped | ui.BadPatch { ui.Settle(p0) }
+        
+        func callRedraw(p0 mut ui.TestHost[int64, int64, int64, Oops]) fails ui.BadPatch { ui.Redraw(p0) }
+        
+        func callAdvance(p0 mut ui.TestHost[int64, int64, int64, Oops], p1 duration) fails actor.Stopped | ui.BadPatch { ui.Advance(p0, p1) }
+        
+        func callFrameEvery(p0 mut ui.TestHost[int64, int64, int64, Oops], p1 duration) { ui.FrameEvery(p0, p1) }
+        
+        func callWantsFrames(p0 mut ui.TestHost[int64, int64, int64, Oops]) bool { ui.WantsFrames(p0) }
+        
+        func callPointAt(p0 mut ui.TestHost[int64, int64, int64, Oops], p1 ui.Id[int64], p2 ui.PointerEvent) fails actor.Stopped | ui.BadPatch { ui.PointAt(p0, p1, p2) }
+        
+        func callKidsAt(p0 mut ui.TestHost[int64, int64, int64, Oops], p1 ui.Id[int64]) []ui.Id[int64] { ui.KidsAt(p0, p1) }
+        
+        func callLayersOf(p0 mut ui.TestHost[int64, int64, int64, Oops]) []ui.Id[int64] { ui.LayersOf(p0) }
+        
+        func callPointOver(p0 mut ui.TestHost[int64, int64, int64, Oops], p1 ui.Id[int64], p2 ui.Id[int64], p3 ui.Rect, p4 ui.PointerEvent) fails actor.Stopped | ui.BadPatch { ui.PointOver(p0, p1, p2, p3, p4) }
+        
+        func callCaptured(p0 mut ui.TestHost[int64, int64, int64, Oops]) Option[ui.Id[int64]] { ui.Captured(p0) }
+        
+        func callAnnounced(p0 mut ui.TestHost[int64, int64, int64, Oops]) []string { ui.Announced(p0) }
+        
+        func callScrollTo(p0 mut ui.TestHost[int64, int64, int64, Oops], p1 ui.Id[int64], p2 ui.Length, p3 ui.Length) fails actor.Stopped | ui.BadPatch { ui.ScrollTo(p0, p1, p2, p3) }
+        
+        func callRowRuns(p0 mut ui.TestHost[int64, int64, int64, Oops]) int { ui.RowRuns(p0) }
+        
+        func callPressKey(p0 mut ui.TestHost[int64, int64, int64, Oops], p1 ui.KeyPress) fails actor.Stopped | ui.BadPatch { ui.PressKey(p0, p1) }
+        
+        func callNow(p0 mut ui.TestHost[int64, int64, int64, Oops]) time.Time { ui.Now(p0) }
+        
+        func callFocusOf(p0 mut ui.TestHost[int64, int64, int64, Oops]) Option[ui.Id[int64]] { ui.FocusOf(p0) }
+        
+        func callScreen(p0 mut ui.TestHost[int64, int64, int64, Oops]) []ui.Shape[int64] { ui.Screen(p0) }
+        
+        func callLooksOf(p0 mut ui.TestHost[int64, int64, int64, Oops], p1 ui.Node[int64]) ui.Looks { ui.LooksOf(p0, p1) }
+        
+        func callPointNowhere(p0 mut ui.TestHost[int64, int64, int64, Oops]) fails actor.Stopped | ui.BadPatch { ui.PointNowhere(p0) }
+        
+        func callClickNowhere(p0 mut ui.TestHost[int64, int64, int64, Oops]) fails actor.Stopped | ui.BadPatch { ui.ClickNowhere(p0) }
+        
+        func callActivate(p0 mut ui.TestHost[int64, int64, int64, Oops], p1 ui.Id[int64]) fails actor.Stopped | ui.BadPatch { ui.Activate(p0, p1) }
+        
+        func callLookStateAt(p0 mut ui.TestHost[int64, int64, int64, Oops], p1 ui.Id[int64]) ui.LookState { ui.LookStateAt(p0, p1) }
+        
+        func callLookShownAt(p0 mut ui.TestHost[int64, int64, int64, Oops], p1 ui.Id[int64]) ui.Look { ui.LookShownAt(p0, p1) }
+        
+        func callStateOf(p0 mut ui.TestHost[int64, int64, int64, Oops]) int64 { ui.StateOf(p0) }
+        
+        func callFetching(p0 mut ui.TestHost[int64, int64, int64, Oops]) int { ui.Fetching(p0) }
+        
+        func callFind(p0 mut ui.TestHost[int64, int64, int64, Oops], p1 string) Option[ui.Id[int64]] { ui.Find(p0, p1) }
+        
+        func callHistory(p0 mut ui.TestHost[int64, int64, int64, Oops]) ui.MemoryHistory { ui.History(p0) }
+        
+        func callNavigate(p0 mut ui.TestHost[int64, int64, int64, Oops], p1 string) fails actor.Stopped | ui.BadPatch { ui.Navigate(p0, p1) }
+        
+        func callReplaceOn(p0 mut ui.TestHost[int64, int64, int64, Oops], p1 string) fails actor.Stopped | ui.BadPatch { ui.ReplaceOn(p0, p1) }
+        
+        func callOpenAt(p0 mut ui.TestHost[int64, int64, int64, Oops], p1 string) { ui.OpenAt(p0, p1) }
+        
+        func callGoBackOn(p0 mut ui.TestHost[int64, int64, int64, Oops]) bool fails actor.Stopped | ui.BadPatch { ui.GoBackOn(p0) }
+        
+        func callLocate(p0 mut ui.TestHost[int64, int64, int64, Oops], p1 ui.Locator) []ui.Id[int64] { ui.Locate(p0, p1) }
+        
+        func callAccessAt(p0 mut ui.TestHost[int64, int64, int64, Oops], p1 ui.Id[int64]) ui.Access { ui.AccessAt(p0, p1) }
+        
+        func callRelationsAt(p0 mut ui.TestHost[int64, int64, int64, Oops], p1 ui.Id[int64]) []ui.Related[int64] { ui.RelationsAt(p0, p1) }
+        
+        func callExpect(p0 mut ui.TestHost[int64, int64, int64, Oops], p1 ui.Locator, p2 ui.Matcher) fails ui.Mismatch { ui.Expect(p0, p1, p2) }
+        
+        func callPlay(p0 mut ui.TestHost[int64, int64, int64, Oops], p1 []ui.Act) fails actor.Stopped | ui.Ambiguous | ui.BadPatch | ui.Mismatch | ui.NoNode { ui.Play(p0, p1) }
+        
+        func callPlayTrace(p0 mut ui.TestHost[int64, int64, int64, Oops], p1 []ui.Act) []string fails actor.Stopped | ui.Ambiguous | ui.BadPatch | ui.Mismatch | ui.NoNode { ui.PlayTrace(p0, p1) }
+        
+        func callScreenshot(p0 mut ui.TestHost[int64, int64, int64, Oops]) string { ui.Screenshot(p0) }
+        
+        func callTrack(p0 mut ui.Frame[int64], p1 ui.Key, p2 ui.TrackProp, p3 float64, p4 ui.TrackCurve, p5 func() fails Oops, p6 CallSite) fails Oops { ui.Track(p0, p1, p2, p3, p4, p5, p6) }
+        
+        func callZone(p0 mut ui.Frame[int64], p1 ui.Key, p2 ui.Style, p3 func() fails Oops, p4 CallSite) fails Oops { ui.Zone(p0, p1, p2, p3, p4) }
+        
+        func main() {
+        	let v0 = callBoundary
+        	_ = v0
+        	let v1 = ui.BoxStyle
+        	_ = v1
+        	let v2 = ui.BoxOf
+        	_ = v2
+        	let v3 = ui.Runes
+        	_ = v3
+        	let v4 = ui.Changes
+        	_ = v4
+        	let v5 = ui.PrintChanges
+        	_ = v5
+        	let v6 = ui.Radios[int64]
+        	_ = v6
+        	let v7 = ui.Select[int64]
+        	_ = v7
+        	let v8 = callPlainCrash
+        	_ = v8
+        	let v9 = callCrashOf
+        	_ = v9
+        	let v10 = ui.EditingOf
+        	_ = v10
+        	let v11 = ui.FitCaret
+        	_ = v11
+        	let v12 = ui.OneLine
+        	_ = v12
+        	let v13 = ui.Selected
+        	_ = v13
+        	let v14 = ui.InsertText
+        	_ = v14
+        	let v15 = ui.DeleteBack
+        	_ = v15
+        	let v16 = ui.CaretTo
+        	_ = v16
+        	let v17 = ui.Left
+        	_ = v17
+        	let v18 = ui.Right
+        	_ = v18
+        	let v19 = ui.LineStart
+        	_ = v19
+        	let v20 = ui.LineEnd
+        	_ = v20
+        	let v21 = ui.LineUp
+        	_ = v21
+        	let v22 = ui.LineDown
+        	_ = v22
+        	let v23 = ui.SelectAll
+        	_ = v23
+        	let v24 = ui.KeyEdit
+        	_ = v24
+        	let v25 = ui.DefaultExploreConfig
+        	_ = v25
+        	let v26 = ui.SwarmExploreConfig
+        	_ = v26
+        	let v27 = ui.Defaults[int64, int64]
+        	_ = v27
+        	let v28 = ui.DefaultsWith[int64, int64]
+        	_ = v28
+        	let v29 = ui.OffersIn[int64]
+        	_ = v29
+        	let v30 = callOffers
+        	_ = v30
+        	let v31 = callExplore
+        	_ = v31
+        	let v32 = callExploreWith
+        	_ = v32
+        	let v33 = ui.FormatSceneTest
+        	_ = v33
+        	let v34 = callFocusScope
+        	_ = v34
+        	let v35 = callRoving
+        	_ = v35
+        	let v36 = ui.Focus[int64]
+        	_ = v36
+        	let v37 = ui.LookStateIn[int64]
+        	_ = v37
+        	let v38 = ui.LookNow
+        	_ = v38
+        	let v39 = ui.Hovered[int64]
+        	_ = v39
+        	let v40 = ui.FocusShows[int64]
+        	_ = v40
+        	let v41 = ui.Crossed[int64]
+        	_ = v41
+        	let v42 = ui.NewFrame[int64]
+        	_ = v42
+        	let v43 = callRender
+        	_ = v43
+        	let v44 = callFieldset
+        	_ = v44
+        	let v45 = callBox
+        	_ = v45
+        	let v46 = callRow
+        	_ = v46
+        	let v47 = callColumn
+        	_ = v47
+        	let v48 = callScroll
+        	_ = v48
+        	let v49 = callPressable
+        	_ = v49
+        	let v50 = callSemantic
+        	_ = v50
+        	let v51 = ui.Text[int64]
+        	_ = v51
+        	let v52 = ui.TextStyled[int64]
+        	_ = v52
+        	let v53 = ui.Check[int64]
+        	_ = v53
+        	let v54 = ui.Input[int64]
+        	_ = v54
+        	let v55 = ui.LabelledInput[int64]
+        	_ = v55
+        	let v56 = ui.InputLines[int64]
+        	_ = v56
+        	let v57 = ui.HintedInput[int64]
+        	_ = v57
+        	let v58 = callEach
+        	_ = v58
+        	let v59 = ui.Commit[int64]
+        	_ = v59
+        	let v60 = ui.Root[int64]
+        	_ = v60
+        	let v61 = ui.Len[int64]
+        	_ = v61
+        	let v62 = ui.Unplaced[int64]
+        	_ = v62
+        	let v63 = ui.Retained[int64]
+        	_ = v63
+        	let v64 = ui.Kids[int64]
+        	_ = v64
+        	let v65 = ui.NodeOf[int64]
+        	_ = v65
+        	let v66 = ui.Swept[int64]
+        	_ = v66
+        	let v67 = ui.GroupRuns[int64]
+        	_ = v67
+        	let v68 = ui.Compared[int64]
+        	_ = v68
+        	let v69 = ui.GroupsKept[int64]
+        	_ = v69
+        	let v70 = ui.LowerShapes[int64]
+        	_ = v70
+        	let v71 = ui.Lower[int64]
+        	_ = v71
+        	let v72 = ui.HostScope[int64]
+        	_ = v72
+        	let v73 = ui.HostAccess[int64]
+        	_ = v73
+        	let v74 = ui.HostFinds[int64]
+        	_ = v74
+        	let v75 = ui.HostTextOf[int64]
+        	_ = v75
+        	let v76 = ui.HostFocusable[int64]
+        	_ = v76
+        	let v77 = ui.HostPaintOf[int64]
+        	_ = v77
+        	let v78 = ui.HostLookId[int64]
+        	_ = v78
+        	let v79 = ui.HostDefaultLook[int64]
+        	_ = v79
+        	let v80 = ui.HostShotText[int64]
+        	_ = v80
+        	let v81 = callArea
+        	_ = v81
+        	let v82 = ui.OnKey[int64]
+        	_ = v82
+        	let v83 = ui.OnFocusKey[int64]
+        	_ = v83
+        	let v84 = ui.Focused[int64]
+        	_ = v84
+        	let v85 = ui.Animate[int64]
+        	_ = v85
+        	let v86 = ui.Animating[int64]
+        	_ = v86
+        	let v87 = ui.Focusable[int64]
+        	_ = v87
+        	let v88 = ui.FocusOn[int64]
+        	_ = v88
+        	let v89 = callLayer
+        	_ = v89
+        	let v90 = ui.StackOrder
+        	_ = v90
+        	let v91 = ui.PlaceLayer
+        	_ = v91
+        	let v92 = ui.Layers[int64]
+        	_ = v92
+        	let v93 = ui.Shielded[int64]
+        	_ = v93
+        	let v94 = ui.AnchorIn[int64]
+        	_ = v94
+        	let v95 = ui.Named
+        	_ = v95
+        	let v96 = ui.LocateIn[int64]
+        	_ = v96
+        	let v97 = ui.AccessOf[int64]
+        	_ = v97
+        	let v98 = ui.TextIn[int64]
+        	_ = v98
+        	let v99 = ui.ExpectIn[int64]
+        	_ = v99
+        	let v100 = ui.LocatorText
+        	_ = v100
+        	let v101 = ui.RoleName
+        	_ = v101
+        	let v102 = ui.ParseURL
+        	_ = v102
+        	let v103 = ui.Href
+        	_ = v103
+        	let v104 = ui.NewMemoryHistory
+        	_ = v104
+        	let v105 = ui.Current
+        	_ = v105
+        	let v106 = ui.Push
+        	_ = v106
+        	let v107 = ui.Replace
+        	_ = v107
+        	let v108 = ui.Back
+        	_ = v108
+        	let v109 = ui.Depth
+        	_ = v109
+        	let v110 = ui.OnURL[int64]
+        	_ = v110
+        	let v111 = ui.Escape
+        	_ = v111
+        	let v112 = ui.Unescape
+        	_ = v112
+        	let v113 = ui.Segments
+        	_ = v113
+        	let v114 = ui.PathOf
+        	_ = v114
+        	let v115 = ui.QueryOf[int64]
+        	_ = v115
+        	let v116 = ui.EncodeQuery[int64]
+        	_ = v116
+        	let v117 = ui.WithQuery[int64]
+        	_ = v117
+        	let v118 = ui.PlainInk
+        	_ = v118
+        	let v119 = ui.Clear
+        	_ = v119
+        	let v120 = ui.Rgb
+        	_ = v120
+        	let v121 = ui.Round
+        	_ = v121
+        	let v122 = ui.NoShadow
+        	_ = v122
+        	let v123 = ui.Bare
+        	_ = v123
+        	let v124 = ui.Inked
+        	_ = v124
+        	let v125 = ui.Steady
+        	_ = v125
+        	let v126 = ui.PressLook
+        	_ = v126
+        	let v127 = ui.BareId
+        	_ = v127
+        	let v128 = ui.PressId
+        	_ = v128
+        	let v129 = ui.DefaultLooks[int64]
+        	_ = v129
+        	let v130 = ui.PressStyle
+        	_ = v130
+        	let v131 = ui.LookFor[int64]
+        	_ = v131
+        	let v132 = ui.LookCount[int64]
+        	_ = v132
+        	let v133 = callPressableStyled
+        	_ = v133
+        	let v134 = ui.StyleOf[int64]
+        	_ = v134
+        	let v135 = ui.LookIdOf[int64]
+        	_ = v135
+        	let v136 = ui.LooksIn
+        	_ = v136
+        	let v137 = ui.FrameShape[int64]
+        	_ = v137
+        	let v138 = ui.TreeShape[int64]
+        	_ = v138
+        	let v139 = ui.SameShapes[int64]
+        	_ = v139
+        	let v140 = ui.NewMirror[int64]
+        	_ = v140
+        	let v141 = ui.Apply[int64]
+        	_ = v141
+        	let v142 = ui.MirrorLooks[int64]
+        	_ = v142
+        	let v143 = ui.MirrorLookCount[int64]
+        	_ = v143
+        	let v144 = ui.MirrorShape[int64]
+        	_ = v144
+        	let v145 = ui.Held[int64]
+        	_ = v145
+        	let v146 = ui.MirrorReads[int64]
+        	_ = v146
+        	let v147 = ui.All
+        	_ = v147
+        	let v148 = ui.Plain
+        	_ = v148
+        	let v149 = ui.ByInt
+        	_ = v149
+        	let v150 = ui.ByText
+        	_ = v150
+        	let v151 = ui.RectPath
+        	_ = v151
+        	let v152 = ui.Identity
+        	_ = v152
+        	let v153 = ui.Translate
+        	_ = v153
+        	let v154 = ui.Scale
+        	_ = v154
+        	let v155 = ui.Fill
+        	_ = v155
+        	let v156 = ui.Stroke
+        	_ = v156
+        	let v157 = ui.DrawImage
+        	_ = v157
+        	let v158 = ui.DrawSprite
+        	_ = v158
+        	let v159 = ui.Transformed
+        	_ = v159
+        	let v160 = ui.Clipped
+        	_ = v160
+        	let v161 = ui.Canvas[int64]
+        	_ = v161
+        	let v162 = ui.PaintOf[int64]
+        	_ = v162
+        	let v163 = callPresence
+        	_ = v163
+        	let v164 = ui.NewReadout
+        	_ = v164
+        	let v165 = ui.Publish
+        	_ = v165
+        	let v166 = ui.Reading
+        	_ = v166
+        	let v167 = ui.ReadoutText[int64]
+        	_ = v167
+        	let v168 = ui.ReadoutStyled[int64]
+        	_ = v168
+        	let v169 = callReadingIn
+        	_ = v169
+        	let v170 = callShownIn
+        	_ = v170
+        	let v171 = callShownShapesIn
+        	_ = v171
+        	let v172 = ui.RelationsIn[int64]
+        	_ = v172
+        	let v173 = ui.Visible
+        	_ = v173
+        	let v174 = callRows
+        	_ = v174
+        	let v175 = callRowsKeeping
+        	_ = v175
+        	let v176 = ui.Keep
+        	_ = v176
+        	let v177 = callRun
+        	_ = v177
+        	let v178 = callSame
+        	_ = v178
+        	let v179 = ui.Skips[int64]
+        	_ = v179
+        	let v180 = callStart
+        	_ = v180
+        	let v181 = callStep
+        	_ = v181
+        	let v182 = callSessionRoot
+        	_ = v182
+        	let v183 = callSessionHovered
+        	_ = v183
+        	let v184 = callSessionLookState
+        	_ = v184
+        	let v185 = callSessionAnimates
+        	_ = v185
+        	let v186 = callSessionFocus
+        	_ = v186
+        	let v187 = callSessionShielded
+        	_ = v187
+        	let v188 = callFocusSession
+        	_ = v188
+        	let v189 = callInFlight
+        	_ = v189
+        	let v190 = ui.NewDraft[int64]
+        	_ = v190
+        	let v191 = ui.NewFlag[int64]
+        	_ = v191
+        	let v192 = ui.Field[int64]
+        	_ = v192
+        	let v193 = ui.LabelledField[int64]
+        	_ = v193
+        	let v194 = ui.FieldLines[int64]
+        	_ = v194
+        	let v195 = ui.HintedField[int64]
+        	_ = v195
+        	let v196 = ui.Toggle[int64]
+        	_ = v196
+        	let v197 = callSubmit
+        	_ = v197
+        	let v198 = callAwait
+        	_ = v198
+        	let v199 = callLoad
+        	_ = v199
+        	let v200 = ui.Jobs[int64]
+        	_ = v200
+        	let v201 = ui.Arrive[int64]
+        	_ = v201
+        	let v202 = ui.Handle[int64]
+        	_ = v202
+        	let v203 = ui.PassStats[int64]
+        	_ = v203
+        	let v204 = callStoppedAt
+        	_ = v204
+        	let v205 = callSessionStats
+        	_ = v205
+        	let v206 = callStatsOf
+        	_ = v206
+        	let v207 = ui.CounterText
+        	_ = v207
+        	let v208 = ui.OnSlow[int64]
+        	_ = v208
+        	let v209 = ui.SlowsOf
+        	_ = v209
+        	let v210 = ui.NoCounts
+        	_ = v210
+        	let v211 = ui.PassCounts[int64]
+        	_ = v211
+        	let v212 = ui.AddCounts
+        	_ = v212
+        	let v213 = ui.CountsLine
+        	_ = v213
+        	let v214 = callNewTestHost
+        	_ = v214
+        	let v215 = callTrackedValue
+        	_ = v215
+        	let v216 = callCounts
+        	_ = v216
+        	let v217 = callTap
+        	_ = v217
+        	let v218 = callTapWith
+        	_ = v218
+        	let v219 = callTypeText
+        	_ = v219
+        	let v220 = callEditText
+        	_ = v220
+        	let v221 = callPump
+        	_ = v221
+        	let v222 = callPosted
+        	_ = v222
+        	let v223 = callSettle
+        	_ = v223
+        	let v224 = callRedraw
+        	_ = v224
+        	let v225 = callAdvance
+        	_ = v225
+        	let v226 = callFrameEvery
+        	_ = v226
+        	let v227 = callWantsFrames
+        	_ = v227
+        	let v228 = callPointAt
+        	_ = v228
+        	let v229 = callKidsAt
+        	_ = v229
+        	let v230 = callLayersOf
+        	_ = v230
+        	let v231 = callPointOver
+        	_ = v231
+        	let v232 = callCaptured
+        	_ = v232
+        	let v233 = callAnnounced
+        	_ = v233
+        	let v234 = callScrollTo
+        	_ = v234
+        	let v235 = callRowRuns
+        	_ = v235
+        	let v236 = callPressKey
+        	_ = v236
+        	let v237 = callNow
+        	_ = v237
+        	let v238 = callFocusOf
+        	_ = v238
+        	let v239 = callScreen
+        	_ = v239
+        	let v240 = callLooksOf
+        	_ = v240
+        	let v241 = callPointNowhere
+        	_ = v241
+        	let v242 = callClickNowhere
+        	_ = v242
+        	let v243 = callActivate
+        	_ = v243
+        	let v244 = callLookStateAt
+        	_ = v244
+        	let v245 = callLookShownAt
+        	_ = v245
+        	let v246 = callStateOf
+        	_ = v246
+        	let v247 = callFetching
+        	_ = v247
+        	let v248 = callFind
+        	_ = v248
+        	let v249 = callHistory
+        	_ = v249
+        	let v250 = callNavigate
+        	_ = v250
+        	let v251 = callReplaceOn
+        	_ = v251
+        	let v252 = callOpenAt
+        	_ = v252
+        	let v253 = callGoBackOn
+        	_ = v253
+        	let v254 = callLocate
+        	_ = v254
+        	let v255 = callAccessAt
+        	_ = v255
+        	let v256 = callRelationsAt
+        	_ = v256
+        	let v257 = callExpect
+        	_ = v257
+        	let v258 = callPlay
+        	_ = v258
+        	let v259 = callPlayTrace
+        	_ = v259
+        	let v260 = callScreenshot
+        	_ = v260
+        	let v261 = ui.Width
+        	_ = v261
+        	let v262 = ui.LineHeight
+        	_ = v262
+        	let v263 = ui.LayoutText
+        	_ = v263
+        	let v264 = ui.CaretAt
+        	_ = v264
+        	let v265 = ui.OffsetAt
+        	_ = v265
+        	let v266 = ui.SelectionRects
+        	_ = v266
+        	let v267 = ui.NewMemoryClipboard
+        	_ = v267
+        	let v268 = ui.Read
+        	_ = v268
+        	let v269 = ui.Write
+        	_ = v269
+        	let v270 = ui.KeyboardName
+        	_ = v270
+        	let v271 = ui.IOSTouch
+        	_ = v271
+        	let v272 = ui.AndroidTouch
+        	_ = v272
+        	let v273 = ui.NewTouch
+        	_ = v273
+        	let v274 = ui.TouchRoom
+        	_ = v274
+        	let v275 = ui.TouchMoving
+        	_ = v275
+        	let v276 = ui.TouchStep
+        	_ = v276
+        	let v277 = ui.Reach
+        	_ = v277
+        	let v278 = ui.InsetRect
+        	_ = v278
+        	let v279 = callTrack
+        	_ = v279
+        	let v280 = ui.TrackStill
+        	_ = v280
+        	let v281 = ui.TrackAt
+        	_ = v281
+        	let v282 = ui.TrackDone
+        	_ = v282
+        	let v283 = ui.TrackRetarget
+        	_ = v283
+        	let v284 = ui.TreeOf[int64]
+        	_ = v284
+        	let v285 = ui.StatesOf
+        	_ = v285
+        	let v286 = ui.TreeLine
+        	_ = v286
+        	let v287 = ui.ParseActs
+        	_ = v287
+        	let v288 = callZone
+        	_ = v288
+        	let v289 = ui.Announce[int64]
+        	_ = v289
+        	let v290 = ui.EdgeScroll
+        	_ = v290
+        }
+        
+        std:  	c.Kids = ergo__CloneSlice_#10[E](v.Kids)
+        copy: 	c.Kids = ergo__CloneSlice_#11[E](v.Kids)
+        replay: ERGO_STD_COPY_PKG=ui ERGO_STD_COPY_SEED=0 go test -run 'TestStdCopyAgrees$' ./std (held by testdata/std-copy-differs.txt)
+    copy_test.go:85: std package yaml: its copy differs at lower: std "Direct0\tfunc(*Env_#0, json__text_#0, int64) json__text_#0", copy "Direct0\tfunc(*Env_#0, yaml__writer_#0, int64) yaml__writer_#0"
+        seed 0: the lowered Go differs.
+        program:
+        import yaml
+        
+        func main() {
+        	let v0 = yaml.Path
+        	_ = v0
+        	let v1 = yaml.TakeNull
+        	_ = v1
+        	let v2 = yaml.Peek
+        	_ = v2
+        	let v3 = yaml.More
+        	_ = v3
+        	let v4 = yaml.Skip
+        	_ = v4
+        	let v5 = yaml.End
+        	_ = v5
+        	let v6 = yaml.Null
+        	_ = v6
+        	let v7 = yaml.EndList
+        	_ = v7
+        	let v8 = yaml.EndObject
+        	_ = v8
+        	let v9 = yaml.Decode[int64]
+        	_ = v9
+        	let v10 = yaml.DecodeAll[int64]
+        	_ = v10
+        	let v11 = yaml.Encode[int64]
+        	_ = v11
+        	let v12 = yaml.EncodeAll[int64]
+        	_ = v12
+        }
+        
+        std:  			Direct0	func(*Env_#0, json__text_#0, int64) json__text_#0
+        copy: 			Direct0	func(*Env_#0, yaml__writer_#0, int64) yaml__writer_#0
+        replay: ERGO_STD_COPY_PKG=yaml ERGO_STD_COPY_SEED=0 go test -run 'TestStdCopyAgrees$' ./std (held by testdata/std-copy-differs.txt)
+--- FAIL: TestStdExploreLawsRun (9.91s)
+    --- FAIL: TestStdExploreLawsRun/dense.KeysAgreeWithAList (0.00s)
+        lawledger.go:414: law dense KeysAgreeWithAList: KeysAgreeWithAList() { assert gen.Report(gen.Check(gen.Defaults(), func() bool fails gen.Rejected needs gen.Draws { let pairs = gen.Named("keys", showKeyPairs, func() []keyPair needs gen.Draws { gen.ListOf(0, 48, func() keyPair needs gen.Draws { let hi = gen.Below(uint64(16)) let lo = gen.Below(uint64(256)) << uint64(32) keyPair{hi: hi, lo: lo} }) }) let mut s = NewKeys() let mut his = []uint64{} let mut los = []uint64{} for kv in pairs { let mut fresh = true for j in 0..his.Len() { if his[j] == kv.hi && los[j] == kv.lo { fresh = false } } if AddKey(&s, kv.hi, kv.lo) != fresh { return false } if fresh { his = his.Append(kv.hi) los = los.Append(kv.lo) } } let mut ok = KeyCount(s) == his.Len() for j in 0..his.Len() { ok = ok && HasKey(s, his[j], los[j]) } ok && (his.Len() == 0 || !HasKey(s, his[0]+uint64(16), los[0])) })) == "" true }
+        explore_laws_test.go:62: law dense KeysAgreeWithAList: not run (an earlier obligation ended undecided) after 0 cases, seed 0, case 0: []
+--- FAIL: TestGroupProtocolCopyAgrees (5.54s)
+    group_copy_test.go:124: the copy of ui still has a law that reaches the group: law BoundaryCutDropsGroups, law BoundaryCutPendingCounts, law BoundaryCutKeepsGroupCounts, law GroupSkipsCellsAndSames, law GroupSkipsHonoursDisabledAndTops, law GroupSkipsCountsItsRuns, law GroupKeyedRowsKeepIdentity reaches writeGroup
+FAIL
+FAIL	github.com/cevr/ergo/internal/stage0/stdlib	283.097s
+FAIL

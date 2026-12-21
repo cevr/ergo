@@ -1,0 +1,9 @@
+NEW SURVIVORS:
+  SURVIVED mcp-http-last-event-id-replays-all (std/mcp/httpmcp/httpmcp.ergo Dispatch)
+killed only by:
+  std/mcp/httpmcp:law:ProtocolHeadersAndSecurity: 4
+  std/mcp/httpmcp:law:GetStreamSecurityAndLifecycle: 2
+  std/mcp/httpmcp:law:DeleteEndsOpenStreams: 1
+  std/mcp/httpmcp:law:SessionLifecycleAndIsolation: 1
+  std/mcp/httpmcp:law:SubscriptionAndLastEventIDReplay: 1
+summary: 9 killed, 1 survived, 0 invalid, 0 unjudged, 0 gap, 0 skipped

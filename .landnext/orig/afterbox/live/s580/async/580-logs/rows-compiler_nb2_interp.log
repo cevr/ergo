@@ -1,0 +1,8 @@
+NOT JUDGED:
+  TIMEOUT interp-timeline-wait-never-parks: timeout
+  TIMEOUT interp-call-runs-off-the-run-queue: timeout
+  TIMEOUT interp-transform-runs-one-at-a-time: timeout
+summary: 0 killed, 0 survived, 0 invalid, 3 unjudged, 0 gap, 0 skipped
+unjudged interp-timeline-wait-never-parks: compiler/nb2/interp:law:VirtualSleepsOverlap: refused: error: 1 of 1 tests failed
+unjudged interp-call-runs-off-the-run-queue: compiler/nb2/interp:law:VirtualSleepsOverlap: refused: error: 1 of 1 tests failed
+unjudged interp-transform-runs-one-at-a-time: compiler/nb2/interp:law:TransformRunsLimitAtOnce: refused: error: 1 of 1 tests failed

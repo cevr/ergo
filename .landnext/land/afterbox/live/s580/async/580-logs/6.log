@@ -1,0 +1,5 @@
+--- FAIL: TestRuntime199NoWaitBindings (0.63s)
+    runtime199_blocking_test.go:141: ExecHostMemCarrierDetach waits: ExecHostMemCarrierDetach ranges over a channel
+FAIL
+FAIL	github.com/cevr/ergo/internal/stage0/lower	1115.072s
+FAIL

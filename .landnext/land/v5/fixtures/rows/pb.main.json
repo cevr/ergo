@@ -1,0 +1,33 @@
+{
+  "about": "fixture pb",
+  "mutants": [
+    {
+      "name": "q1",
+      "file": "pb/b.go",
+      "from": "x",
+      "to": "z",
+      "killers": ["pb:T"]
+    },
+    {
+      "name": "q2",
+      "file": "pb/b.go",
+      "from": "u",
+      "to": "v",
+      "killers": ["pb:T"]
+    }
+    ,{
+      "name": "p1",
+      "file": "pb/b.go",
+      "from": "m",
+      "to": "n",
+      "killers": ["pb:T"]
+    },
+    {
+      "name": "p2",
+      "file": "pb/b.go",
+      "from": "o",
+      "to": "p",
+      "killers": ["pb:T"]
+    }
+  ]
+}

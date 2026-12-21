@@ -1,0 +1,19 @@
+{
+  "about": "fixture pb",
+  "mutants": [
+    {
+      "name": "q1",
+      "file": "pb/b.go",
+      "from": "x",
+      "to": "y",
+      "killers": ["pb:T"]
+    },
+    {
+      "name": "q2",
+      "file": "pb/b.go",
+      "from": "u",
+      "to": "v",
+      "killers": ["pb:T"]
+    }
+  ]
+}

@@ -1,0 +1,9 @@
+killed only by:
+  std/strings:law:FieldsFuncAndTrimFuncAgree: 2
+  std/strings:law:CountMatchesSplit: 1
+  std/strings:law:EqualFoldFoldsCase: 1
+  std/strings:law:IndexFinds: 1
+  std/strings:law:PadKeepsText: 1
+  std/strings:law:PadPadsWithTheRune: 1
+  std/strings:law:PadWidth: 1
+summary: 8 killed, 0 survived, 0 invalid, 0 unjudged, 0 gap, 0 skipped

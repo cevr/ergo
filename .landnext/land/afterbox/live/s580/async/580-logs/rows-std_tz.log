@@ -1,0 +1,28 @@
+NOT JUDGED:
+  TIMEOUT cr1-shift-forgets-gap: timeout
+  TIMEOUT cr1-shift-later-showing: timeout
+  TIMEOUT t2-compatible-later: timeout
+  TIMEOUT t2-gap-before-after-swapped: timeout
+  TIMEOUT t2-gap-start-off-by-one: timeout
+  TIMEOUT t2-resolve-wrong-offset: timeout
+  TIMEOUT t2-startofday-gap-before: timeout
+  TIMEOUT t2-civil-wrong-instant: timeout
+  TIMEOUT t3-add-reads-wall-as-utc: timeout
+  TIMEOUT t3-rfc9557-offset-unchecked: timeout
+  TIMEOUT t3-bad-tz-utc: timeout
+  TIMEOUT t3-tz-colon-kept: timeout
+killed only by:
+  std/tz:law:FixedOffsetIsFixed: 1
+summary: 1 killed, 0 survived, 0 invalid, 12 unjudged, 0 gap, 0 skipped
+unjudged cr1-shift-forgets-gap: std/tz:law:CompatibleShiftIsCompatible: refused: ergo test: github.com/cevr/ergo/std/tz: refused: law CompatibleShiftIsCompatible: defect: the evaluator has no native for extern github.com/cevr/ergo/std/tz.ianaNames at tz/draw.ergo:5:1; the nb2 runner also refused: REFUSED law CompatibleShiftIsCompatible: package tz/iana is not loaded
+unjudged cr1-shift-later-showing: std/tz:law:CompatibleShiftIsCompatible: refused: ergo test: github.com/cevr/ergo/std/tz: refused: law CompatibleShiftIsCompatible: defect: the evaluator has no native for extern github.com/cevr/ergo/std/tz.ianaNames at tz/draw.ergo:5:1; the nb2 runner also refused: REFUSED law CompatibleShiftIsCompatible: package tz/iana is not loaded
+unjudged t2-compatible-later: std/tz:law:OverlapIsOrdered: refused: ergo test: github.com/cevr/ergo/std/tz: refused: law OverlapIsOrdered: defect: the evaluator has no native for extern github.com/cevr/ergo/std/tz.ianaNames at tz/draw.ergo:5:1; the nb2 runner also refused: REFUSED law OverlapIsOrdered: package tz/iana is not loaded
+unjudged t2-gap-before-after-swapped: std/tz:law:GapIsNeverShown: refused: ergo test: github.com/cevr/ergo/std/tz: refused: law GapIsNeverShown: defect: the evaluator has no native for extern github.com/cevr/ergo/std/tz.ianaNames at tz/draw.ergo:5:1; the nb2 runner also refused: REFUSED law GapIsNeverShown: package tz/iana is not loaded
+unjudged t2-gap-start-off-by-one: std/tz:law:GapIsNeverShown: refused: ergo test: github.com/cevr/ergo/std/tz: refused: law GapIsNeverShown: defect: the evaluator has no native for extern github.com/cevr/ergo/std/tz.ianaNames at tz/draw.ergo:5:1; the nb2 runner also refused: REFUSED law GapIsNeverShown: package tz/iana is not loaded
+unjudged t2-resolve-wrong-offset: std/tz:law:GapIsNeverShown: refused: ergo test: github.com/cevr/ergo/std/tz: refused: law GapIsNeverShown: defect: the evaluator has no native for extern github.com/cevr/ergo/std/tz.ianaNames at tz/draw.ergo:5:1; the nb2 runner also refused: REFUSED law GapIsNeverShown: package tz/iana is not loaded
+unjudged t2-startofday-gap-before: std/tz:StartOfDaySkipsMidnight: refused: ergo test: github.com/cevr/ergo/std/tz: refused: StartOfDaySkipsMidnight: defect: the evaluator has no native for extern github.com/cevr/ergo/std/tz.ianaNames at tz/draw.ergo:5:1; the nb2 runner also refused: REFUSED StartOfDaySkipsMidnight: package tz/iana is not loaded
+unjudged t2-civil-wrong-instant: std/tz:law:OverlapIsOrdered: refused: ergo test: github.com/cevr/ergo/std/tz: refused: law OverlapIsOrdered: defect: the evaluator has no native for extern github.com/cevr/ergo/std/tz.ianaNames at tz/draw.ergo:5:1; the nb2 runner also refused: REFUSED law OverlapIsOrdered: package tz/iana is not loaded
+unjudged t3-add-reads-wall-as-utc: std/tz:law:ZonedAddKeepsWall: refused: ergo test: github.com/cevr/ergo/std/tz: refused: law ZonedAddKeepsWall: defect: the evaluator has no native for extern github.com/cevr/ergo/std/tz.ianaNames at tz/draw.ergo:5:1; the nb2 runner also refused: REFUSED law ZonedAddKeepsWall: package tz/iana is not loaded
+unjudged t3-rfc9557-offset-unchecked: std/tz:law:ParseTextChecksOffset: refused: ergo test: github.com/cevr/ergo/std/tz: refused: law ParseTextChecksOffset: skipped: calls effectful function ParseText at tz/zoned.ergo:224:1; the nb2 runner also refused: REFUSED law ParseTextChecksOffset: package tz/iana is not loaded
+unjudged t3-bad-tz-utc: std/tz:law:FromTZReadsTheName: refused: ergo test: github.com/cevr/ergo/std/tz: refused: law FromTZReadsTheName: defect: the evaluator has no native for extern github.com/cevr/ergo/std/tz.ianaNames at tz/draw.ergo:5:1; the nb2 runner also refused: REFUSED law FromTZReadsTheName: package tz/iana is not loaded
+unjudged t3-tz-colon-kept: std/tz:law:FromTZReadsTheName: refused: ergo test: github.com/cevr/ergo/std/tz: refused: law FromTZReadsTheName: defect: the evaluator has no native for extern github.com/cevr/ergo/std/tz.ianaNames at tz/draw.ergo:5:1; the nb2 runner also refused: REFUSED law FromTZReadsTheName: package tz/iana is not loaded

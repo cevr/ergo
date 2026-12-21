@@ -1,0 +1,4 @@
+AFTERBOX 581 at ced151a5152cdf013fdedba86033478950a7b92e since edad9b7433057d035d964cd033b40b5c264fc059: work /tmp/opencode/afterbox/581-134801
+AFTERBOX: boxes row-ab-581-134801-<slot> from ergo-main-ced151a515 at hel/after-581-134801, at most 24 at once
+AFTERBOX 581 done: wall 8704 s, boxes made 24, removed 24, lines 57, not run 0, box failures 0
+after exit 0

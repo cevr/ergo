@@ -1,0 +1,4 @@
+NOT JUDGED:
+  TIMEOUT net1-pipe-dial-fresh-network: timeout
+summary: 0 killed, 0 survived, 0 invalid, 1 unjudged, 0 gap, 0 skipped
+unjudged net1-pipe-dial-fresh-network: std/nettest:law:PipeTransfersTCPListenerFD: refused: ergo test: github.com/cevr/ergo/std/nettest: refused: law PipeTransfersTCPListenerFD: defect: the evaluator has no native for extern github.com/cevr/ergo/std/nettest.newPipeNet at nettest/pipe.ergo:39:1; the nb2 runner also refused: REFUSED law PipeTransfersTCPListenerFD: package nettest is not loaded

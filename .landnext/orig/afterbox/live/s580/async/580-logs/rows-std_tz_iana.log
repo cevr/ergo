@@ -1,0 +1,4 @@
+NOT JUDGED:
+  TIMEOUT t2-load-unknown-utc: timeout
+summary: 0 killed, 0 survived, 0 invalid, 1 unjudged, 0 gap, 0 skipped
+unjudged t2-load-unknown-utc: std/tz/iana:law:LoadRefusesOtherNames: refused: ergo test: github.com/cevr/ergo/std/tz/iana: refused: law LoadRefusesOtherNames: defect: the evaluator has no native for extern github.com/cevr/ergo/std/tz/iana.Names at tz/iana/iana.ergo:37:1; the nb2 runner also refused: REFUSED law LoadRefusesOtherNames: package tz/iana is not loaded

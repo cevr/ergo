@@ -1,0 +1,9 @@
+killed only by:
+  std/math:law:CheckedConversionsHoldTheirEdges: 7
+  std/math:law:FMARoundsOnce: 2
+  std/math:law:IsInfReadsItsSign: 1
+  std/math:law:Log10OfPowersOfTen: 1
+  std/math:law:ToUint64FailsOnlyOutside: 1
+  std/math:law:ToUintFailsOnlyOutside: 1
+  std/math:law:ToUintptrFailsOnlyOutside: 1
+summary: 14 killed, 0 survived, 0 invalid, 0 unjudged, 0 gap, 0 skipped

@@ -1,0 +1,4 @@
+killed only by:
+  std/proof:law:ApplyHonorsTheContract: 6
+  std/proof:law:VerifyCodeUsesAPeriodOnce: 1
+summary: 7 killed, 0 survived, 0 invalid, 0 unjudged, 0 gap, 0 skipped

@@ -1,0 +1,6 @@
+{
+  "about": "e2e pa",
+  "mutants": [
+    {"name":"old1","file":"pa/a.go","from":"a","to":"b","killers":["pa:T"]}
+  ]
+}

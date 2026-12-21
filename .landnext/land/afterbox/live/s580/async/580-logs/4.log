@@ -1,0 +1,21 @@
+--- FAIL: TestTypeBudgetHeadroom (4.21s)
+    selfcall_work_test.go:653: ../../../conformance/check/accept/check/fixtures/every-row/every-after-row-refused.ergo: 8649 of 67840 type steps (12.75%), want under 12.5%
+    selfcall_work_test.go:653: ../../../conformance/check/accept/check/fixtures/every-row/fold-needs-no-clock.ergo: 8779 of 68208 type steps (12.87%), want under 12.5%
+    selfcall_work_test.go:653: ../../../conformance/check/accept/check/fixtures/every-row/runner-needs-clock.ergo: 8797 of 68128 type steps (12.91%), want under 12.5%
+    selfcall_work_test.go:653: ../../../conformance/check/accept/check/fixtures/fold-row/fold-needs-step-row-only.ergo: 8779 of 68928 type steps (12.74%), want under 12.5%
+    selfcall_work_test.go:653: ../../../conformance/check/accept/check/fixtures/fold-row/runner-needs-work-row.ergo: 8788 of 68560 type steps (12.82%), want under 12.5%
+    selfcall_work_test.go:653: ../../../conformance/check/accept/check/fixtures/machine-expr/computed-product.ergo: 8901 of 70000 type steps (12.72%), want under 12.5%
+    selfcall_work_test.go:653: ../../../conformance/check/accept/check/fixtures/machine-expr/generic-name-step.ergo: 8795 of 68240 type steps (12.89%), want under 12.5%
+    selfcall_work_test.go:653: ../../../conformance/check/syntax/corpus/sketch-eval-9/actor.ergo: 8624 of 68096 type steps (12.66%), want under 12.5%
+    selfcall_work_test.go:653: ../../../conformance/check/syntax/corpus/sketch-eval-9/observe.ergo: 8624 of 67520 type steps (12.77%), want under 12.5%
+    selfcall_work_test.go:653: ../../../conformance/check/syntax/corpus/sketch-eval-8/loops/poller_test.ergo: 8708 of 68256 type steps (12.76%), want under 12.5%
+    selfcall_work_test.go:653: ../../../conformance/check/syntax/corpus/sketch-eval-9/loops/poller_test.ergo: 8708 of 68256 type steps (12.76%), want under 12.5%
+    selfcall_work_test.go:697: std/jobs/memory: 9500 of 75200 type steps (12.63%), want under 12.5%
+    selfcall_work_test.go:703: 593 corpus+std checks; worst share is 12.91% (../../../conformance/check/accept/check/fixtures/every-row/runner-needs-clock.ergo)
+--- FAIL: TestParity (0.04s)
+    --- FAIL: TestParity/reject/own-closure-param-handed-off-twice.ergo (0.00s)
+        fixtures_test.go:113: want no diagnostics, got
+            	18:10: S108 r was handed off at 17:10 (Take takes r) and cannot be used after that (resources R15, R20); use r before it is handed off
+FAIL
+FAIL	github.com/cevr/ergo/internal/stage0/check	89.096s
+FAIL

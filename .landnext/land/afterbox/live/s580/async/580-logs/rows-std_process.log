@@ -1,0 +1,6 @@
+NOT JUDGED:
+  TIMEOUT child-call-overtime-is-crash: timeout
+  TIMEOUT child-drops-stop-cleanup: timeout
+summary: 0 killed, 0 survived, 0 invalid, 2 unjudged, 0 gap, 0 skipped
+unjudged child-call-overtime-is-crash: std/process:law:childCaller.CallTimeLimitReturnsOverTime: refused: ergo test: github.com/cevr/ergo/std/process: refused: law childCaller.CallTimeLimitReturnsOverTime for ChildRunner: the evaluator does not run it; the nb2 runner also refused: REFUSED law childCaller.CallTimeLimitReturnsOverTime for ChildRunner: type: an extern go type (a host value)
+unjudged child-drops-stop-cleanup: std/process:law:Runner.CleanupRunsBeforeReturn: refused: ergo test: github.com/cevr/ergo/std/process: refused: law Runner.CleanupRunsBeforeReturn for ChildRunner: the evaluator does not run it; the nb2 runner also refused: REFUSED law Runner.CleanupRunsBeforeReturn for ChildRunner: capability: github.com/cevr/ergo/std/process.Runner is not in

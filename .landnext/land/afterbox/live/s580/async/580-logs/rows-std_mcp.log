@@ -1,0 +1,10 @@
+killed only by:
+  std/mcp:law:SubscriptionFiltersNotifications: 3
+  std/mcp:law:ArgumentsOutsideTheSchemaAreRefused: 1
+  std/mcp:law:FailingToolIsAnErrorResult: 1
+  std/mcp:law:ListNamesEveryTool: 1
+  std/mcp:law:NotificationIsSilent: 1
+  std/mcp:law:ResourceListAndReadRoundTrip: 1
+  std/mcp:law:ResourcesCapabilityMatchesServer: 1
+  std/mcp:law:UnknownToolIsATypedError: 1
+summary: 10 killed, 0 survived, 0 invalid, 0 unjudged, 0 gap, 0 skipped

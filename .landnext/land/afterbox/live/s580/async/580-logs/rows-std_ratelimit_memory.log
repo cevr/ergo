@@ -1,0 +1,4 @@
+killed only by:
+  std/ratelimit/memory:law:AgreesWithTheModel: 10
+  std/ratelimit/memory:law:LateTakeCountsAsTheLastGrant: 2
+summary: 12 killed, 0 survived, 0 invalid, 0 unjudged, 0 gap, 0 skipped

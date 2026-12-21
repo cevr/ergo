@@ -1,0 +1,112 @@
+package kvstore/kv
+ok law PutReadsTheRest (100 cases)
+ok law KeyCommandsTakeOneWord (100 cases)
+ok law ParseReadsEachCommand (100 cases)
+ok law ParseRefusesBadLines (100 cases)
+law Store.GetAfterPut runs where Store has a provider: none is in this package or its imports
+law Store.PutOverwrites runs where Store has a provider: none is in this package or its imports
+law Store.DeleteRemoves runs where Store has a provider: none is in this package or its imports
+law Store.PutKeepsOthers runs where Store has a provider: none is in this package or its imports
+law Store.KeysAreSortedAndDistinct runs where Store has a provider: none is in this package or its imports
+law Store.CompactKeepsContents runs where Store has a provider: none is in this package or its imports
+PASS (4 tests)
+ergo test: kvstore/kv: every obligation runs: its run prints lines no test or law run names (an instance check, a postcondition, an imported law, a skip or a search)
+package kvstore/memory
+ok FullMakesNoDirectory
+ok FullStillRenamesAndRemoves
+ok law TableConcurrentPutDeleteLinearizable (100 cases) (evaluated)
+ok law TableConcurrentLinearizableLaw (100 cases) (evaluated)
+ok law FullKeepsTheOldText (100 cases) (evaluated)
+ok law TableMatchesModel (proved: all 1 cases) (evaluated)
+ok law ACopySharesTheEntries (100 cases) (evaluated)
+ok law SessionPacesEachRequest (100 cases)
+ok law kv.Store.GetAfterPut for Table (100 cases)
+ok law kv.Store.PutOverwrites for Table (100 cases)
+ok law kv.Store.DeleteRemoves for Table (100 cases)
+ok law kv.Store.PutKeepsOthers for Table (100 cases)
+ok law kv.Store.KeysAreSortedAndDistinct for Table (100 cases)
+ok law kv.Store.CompactKeepsContents for Table (100 cases)
+ok law fs.Writes.MkdirThenExists for Full (100 cases)
+ok law fs.Writes.MkdirAllIsIdempotent for Full (100 cases)
+ok law fs.Writes.RemoveThenNotFound for Full (100 cases)
+ok law fs.Writes.RenameMoves for Full (100 cases)
+ok law fs.Writes.CrossDeviceMovesNothing for Full (100 cases)
+ok law fs.Writes.LostTransportIsFailed for Full (100 cases)
+PASS (20 tests)
+ergo test: kvstore/memory: every obligation runs: its obligations are not its run's lines
+package kvstore/file
+ok TheLogIsOnTheDisk
+ok TheLogIsOneLinePerChange
+ok OpenRemovesStaleTempFiles
+ok law FailedWriteKeepsTheStore (100 cases)
+ok law TheLogIsTheFile (100 cases)
+ok law LogAgreesWithTable (100 cases)
+ok law RoundTrip (100 cases)
+ok law OneLine (100 cases)
+ok law CompactedReplaysTheSame (100 cases)
+ok law kv.Store.GetAfterPut for Log (100 cases)
+ok law kv.Store.GetAfterPut under onDisk (100 cases)
+ok law kv.Store.PutOverwrites for Log (100 cases)
+ok law kv.Store.PutOverwrites under onDisk (100 cases)
+ok law kv.Store.DeleteRemoves for Log (100 cases)
+ok law kv.Store.DeleteRemoves under onDisk (100 cases)
+ok law kv.Store.PutKeepsOthers for Log (100 cases)
+ok law kv.Store.PutKeepsOthers under onDisk (100 cases)
+ok law kv.Store.KeysAreSortedAndDistinct for Log (100 cases)
+ok law kv.Store.KeysAreSortedAndDistinct under onDisk (100 cases)
+ok law kv.Store.CompactKeepsContents for Log (100 cases)
+ok law kv.Store.CompactKeepsContents under onDisk (100 cases)
+ok law fs.Files.LstatDirIsStatDir under onDisk (100 cases)
+ok law fs.Files.ReadIsRepeatable under onDisk (100 cases)
+ok law fstest.Confined.OutsideIsDenied under onDisk (100 cases)
+ok law fstest.Confined.InsideIsWritten under onDisk (100 cases)
+ok law fstest.Confined.EachCaseStartsEmpty under onDisk (100 cases)
+PASS (26 tests)
+ergo test: kvstore/file: 0 of 26 obligations proved and skipped, 26 run
+ergo test: kvstore/file: test TheLogIsOnTheDisk: runs: it builds a context with the test runner's grant, TestAmbient (context onDisk), which no proof's input holds
+ergo test: kvstore/file: test TheLogIsOneLinePerChange: runs: no proof of it is kept
+ergo test: kvstore/file: test OpenRemovesStaleTempFiles: runs: no proof of it is kept
+ergo test: kvstore/file: law FailedWriteKeepsTheStore: runs: no proof of it is kept
+ergo test: kvstore/file: law TheLogIsTheFile: runs: no proof of it is kept
+ergo test: kvstore/file: law LogAgreesWithTable: runs: no proof of it is kept
+ergo test: kvstore/file: law RoundTrip: runs: no proof of it is kept
+ergo test: kvstore/file: law OneLine: runs: no proof of it is kept
+ergo test: kvstore/file: law CompactedReplaysTheSame: runs: no proof of it is kept
+ergo test: kvstore/file: law kv.Store.GetAfterPut for Log: runs: no proof of it is kept
+ergo test: kvstore/file: law kv.Store.GetAfterPut under onDisk: runs: it builds a context with the test runner's grant, TestAmbient (context onDisk), which no proof's input holds
+ergo test: kvstore/file: law kv.Store.PutOverwrites for Log: runs: no proof of it is kept
+ergo test: kvstore/file: law kv.Store.PutOverwrites under onDisk: runs: it builds a context with the test runner's grant, TestAmbient (context onDisk), which no proof's input holds
+ergo test: kvstore/file: law kv.Store.DeleteRemoves for Log: runs: no proof of it is kept
+ergo test: kvstore/file: law kv.Store.DeleteRemoves under onDisk: runs: it builds a context with the test runner's grant, TestAmbient (context onDisk), which no proof's input holds
+ergo test: kvstore/file: law kv.Store.PutKeepsOthers for Log: runs: no proof of it is kept
+ergo test: kvstore/file: law kv.Store.PutKeepsOthers under onDisk: runs: it builds a context with the test runner's grant, TestAmbient (context onDisk), which no proof's input holds
+ergo test: kvstore/file: law kv.Store.KeysAreSortedAndDistinct for Log: runs: no proof of it is kept
+ergo test: kvstore/file: law kv.Store.KeysAreSortedAndDistinct under onDisk: runs: it builds a context with the test runner's grant, TestAmbient (context onDisk), which no proof's input holds
+ergo test: kvstore/file: law kv.Store.CompactKeepsContents for Log: runs: no proof of it is kept
+ergo test: kvstore/file: law kv.Store.CompactKeepsContents under onDisk: runs: it builds a context with the test runner's grant, TestAmbient (context onDisk), which no proof's input holds
+ergo test: kvstore/file: law fs.Files.LstatDirIsStatDir under onDisk: runs: it builds a context with the test runner's grant, TestAmbient (context onDisk), which no proof's input holds
+ergo test: kvstore/file: law fs.Files.ReadIsRepeatable under onDisk: runs: it builds a context with the test runner's grant, TestAmbient (context onDisk), which no proof's input holds
+ergo test: kvstore/file: law fstest.Confined.OutsideIsDenied under onDisk: runs: it builds a context with the test runner's grant, TestAmbient (context onDisk), which no proof's input holds
+ergo test: kvstore/file: law fstest.Confined.InsideIsWritten under onDisk: runs: it builds a context with the test runner's grant, TestAmbient (context onDisk), which no proof's input holds
+ergo test: kvstore/file: law fstest.Confined.EachCaseStartsEmpty under onDisk: runs: it builds a context with the test runner's grant, TestAmbient (context onDisk), which no proof's input holds
+package kvstore/cmd/kvstore
+ok TheFileStoreKeepsItsEntries (evaluated)
+ok TheMemoryStoreLastsOneRun (evaluated)
+ok AFullDiskEndsTheRun (evaluated)
+ok law kv.Store.GetAfterPut under Memory (100 cases) (evaluated)
+ok law kv.Store.PutOverwrites under Memory (100 cases) (evaluated)
+ok law kv.Store.DeleteRemoves under Memory (100 cases) (evaluated)
+ok law kv.Store.PutKeepsOthers under Memory (100 cases) (evaluated)
+ok law kv.Store.KeysAreSortedAndDistinct under Memory (100 cases) (evaluated)
+ok law kv.Store.CompactKeepsContents under Memory (100 cases) (evaluated)
+PASS (9 tests)
+ergo test: kvstore/cmd/kvstore: 0 of 9 obligations proved and skipped, 9 run
+ergo test: kvstore/cmd/kvstore: test TheFileStoreKeepsItsEntries: runs: no proof of it is kept
+ergo test: kvstore/cmd/kvstore: test TheMemoryStoreLastsOneRun: runs: no proof of it is kept
+ergo test: kvstore/cmd/kvstore: test AFullDiskEndsTheRun: runs: no proof of it is kept
+ergo test: kvstore/cmd/kvstore: law kv.Store.GetAfterPut under Memory: runs: no proof of it is kept
+ergo test: kvstore/cmd/kvstore: law kv.Store.PutOverwrites under Memory: runs: no proof of it is kept
+ergo test: kvstore/cmd/kvstore: law kv.Store.DeleteRemoves under Memory: runs: no proof of it is kept
+ergo test: kvstore/cmd/kvstore: law kv.Store.PutKeepsOthers under Memory: runs: no proof of it is kept
+ergo test: kvstore/cmd/kvstore: law kv.Store.KeysAreSortedAndDistinct under Memory: runs: no proof of it is kept
+ergo test: kvstore/cmd/kvstore: law kv.Store.CompactKeepsContents under Memory: runs: no proof of it is kept

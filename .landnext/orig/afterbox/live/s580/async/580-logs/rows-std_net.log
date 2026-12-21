@@ -1,0 +1,10 @@
+NOT JUDGED:
+  TIMEOUT net-unix-listen-unconfined: timeout
+  TIMEOUT net-unix-dial-unconfined: timeout
+  TIMEOUT net-unix-unixhost-allows-tcp-listen: timeout
+  TIMEOUT net-unix-unixhost-allows-tcp-dial: timeout
+summary: 0 killed, 0 survived, 0 invalid, 4 unjudged, 0 gap, 0 skipped
+unjudged net-unix-listen-unconfined: std/net:law:unixConfinedNetwork.UnixOutsideIsDenied: refused: ergo test: github.com/cevr/ergo/std/net: refused: law unixConfinedNetwork.UnixOutsideIsDenied for Host: the evaluator does not run it; the nb2 runner also refused: REFUSED law unixConfinedNetwork.UnixOutsideIsDenied for Host: law: provider Host constructor NewHost requires capabilities, fails, or type parameters
+unjudged net-unix-dial-unconfined: std/net:law:unixConfinedNetwork.UnixOutsideIsDenied: refused: ergo test: github.com/cevr/ergo/std/net: refused: law unixConfinedNetwork.UnixOutsideIsDenied for Host: the evaluator does not run it; the nb2 runner also refused: REFUSED law unixConfinedNetwork.UnixOutsideIsDenied for Host: law: provider Host constructor NewHost requires capabilities, fails, or type parameters
+unjudged net-unix-unixhost-allows-tcp-listen: std/net:law:unixConfinedNetwork.UnixOutsideIsDenied: refused: ergo test: github.com/cevr/ergo/std/net: refused: law unixConfinedNetwork.UnixOutsideIsDenied for Host: the evaluator does not run it; the nb2 runner also refused: REFUSED law unixConfinedNetwork.UnixOutsideIsDenied for Host: law: provider Host constructor NewHost requires capabilities, fails, or type parameters
+unjudged net-unix-unixhost-allows-tcp-dial: std/net:law:unixConfinedNetwork.UnixOutsideIsDenied: refused: ergo test: github.com/cevr/ergo/std/net: refused: law unixConfinedNetwork.UnixOutsideIsDenied for Host: the evaluator does not run it; the nb2 runner also refused: REFUSED law unixConfinedNetwork.UnixOutsideIsDenied for Host: law: provider Host constructor NewHost requires capabilities, fails, or type parameters

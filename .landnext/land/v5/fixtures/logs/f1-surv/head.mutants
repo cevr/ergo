@@ -1,0 +1,3 @@
+mutants: 3 judged: 1 survived, 2 killed
+NEW SURVIVORS (no test kills them and the ledger records no gap)
+  n2 (pa/a.go)

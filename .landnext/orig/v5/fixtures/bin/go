@@ -1,0 +1,12 @@
+#!/bin/sh
+# stub "go" for v5/test.sh: runs nothing, prints a canned log. "go build -o OUT ..." writes a stub OUT. Any other call is keyed
+# by its last "./path" argument's base name (go test ./internal/foo -> foo, go run ./scripts/mutants -> mutants) and the side
+# (base when the working folder's path has "-base" in it, else head): it prints $STUB_LOGS/SIDE.KEY and exits with
+# $STUB_LOGS/SIDE.KEY.rc (0 when that file is missing); with no canned log it prints an "ok" line and exits 0.
+case "$PWD" in *-base*) side=base;; *) side=head;; esac
+if [ "$1" = build ]; then while [ $# -gt 0 ]; do if [ "$1" = -o ]; then mkdir -p "$(dirname "$2")"; printf '#!/bin/sh\necho stub ergo\n' > "$2"; chmod +x "$2"; fi; shift; done; exit 0; fi
+key=other; for a in "$@"; do case $a in ./*) key=$(basename "$a");; esac; done
+echo "$side go $*" >> "${STUB_CALLS:-/dev/null}"
+f=$STUB_LOGS/$side.$key
+if [ -n "$STUB_LOGS" ] && [ -f "$f" ]; then cat "$f"; if [ -f "$f.rc" ]; then exit "$(cat "$f.rc")"; fi; exit 0; fi
+echo "ok  	github.com/cevr/ergo/$key	0.01s (stub)"; exit 0

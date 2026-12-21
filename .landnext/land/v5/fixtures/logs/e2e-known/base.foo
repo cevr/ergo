@@ -1,0 +1,5 @@
+=== RUN   TestX
+--- FAIL: TestX (0.01s)
+    x_test.go:9: stub failure
+FAIL
+FAIL	github.com/cevr/ergo/internal/foo	0.10s

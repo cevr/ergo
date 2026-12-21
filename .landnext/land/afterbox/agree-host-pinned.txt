@@ -1,0 +1,9 @@
+# agree-host-pinned.txt (afterbox, the root's ruling 2026-12-18 16:2xZ): the record-tier rows of compiler/nb2/testdata/want/*.obs (recorded
+# on hel by 77f7565532) that pin a fact of hel's host a box cannot equal. One row a line: NAME<TAB>cause. Only such a host fact belongs here;
+# a row that differs for any other reason is a red. agree-line.sh names a row of this file that is no longer red ("remove it"): the file
+# only shrinks, and the repo row that stops the record tier pinning hel's host deletes it.
+numcpu	pins hel's host: numcpu 32 (a box has 8 vCPUs)
+osself	pins hel's host: HOME /home/exedev (a box's is /data/home)
+fsclone	pins hel's host: the file system's clone behaviour (hel's /tmp and /dev/shm)
+fsentries	pins hel's host: the file system's entries (directory sizes and link counts on hel)
+fsownership	pins hel's host: the file system's ownership measure (extents on hel; unmeasured in a box)

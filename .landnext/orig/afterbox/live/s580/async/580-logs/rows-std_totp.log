@@ -1,0 +1,15 @@
+NOT JUDGED:
+  TIMEOUT au3-window-ignored: timeout
+  TIMEOUT hk-verify-short-code: timeout
+  TIMEOUT hk-verify-number-mod: timeout
+  TIMEOUT tf-verifykey-one-step: timeout
+  TIMEOUT tf-verify-early-exit: timeout
+killed only by:
+  std/totp:law:NewParamsBoundsTheWindow: 1
+  std/totp:law:StepsAreWholePeriods: 1
+summary: 2 killed, 0 survived, 0 invalid, 5 unjudged, 0 gap, 0 skipped
+unjudged au3-window-ignored: std/totp:law:OutsideWindowFails: refused: ergo test: github.com/cevr/ergo/std/totp: refused: law OutsideWindowFails: defect: the evaluator has no native for extern github.com/cevr/ergo/std/totp.keyState at totp/totp.ergo:82:1; the nb2 runner also refused: REFUSED law OutsideWindowFails: package totp is not loaded
+unjudged hk-verify-short-code: std/totp:law:ShortCodeFails: refused: ergo test: github.com/cevr/ergo/std/totp: refused: law ShortCodeFails: defect: the evaluator has no native for extern github.com/cevr/ergo/std/totp.keyState at totp/totp.ergo:82:1; the nb2 runner also refused: REFUSED law ShortCodeFails: package totp is not loaded
+unjudged hk-verify-number-mod: std/totp:law:VerifyOfCode: refused: ergo test: github.com/cevr/ergo/std/totp: refused: law VerifyOfCode: defect: the evaluator has no native for extern github.com/cevr/ergo/std/totp.keyState at totp/totp.ergo:82:1; the nb2 runner also refused: REFUSED law VerifyOfCode: package totp is not loaded
+unjudged tf-verifykey-one-step: std/totp:law:VerifyOfCode: refused: ergo test: github.com/cevr/ergo/std/totp: refused: law VerifyOfCode: defect: the evaluator has no native for extern github.com/cevr/ergo/std/totp.keyState at totp/totp.ergo:82:1; the nb2 runner also refused: REFUSED law VerifyOfCode: package totp is not loaded
+unjudged tf-verify-early-exit: std/totp:law:SameWorkForEveryCode: refused: ergo test: github.com/cevr/ergo/std/totp: refused: law SameWorkForEveryCode: defect: the evaluator has no native for extern github.com/cevr/ergo/std/totp.keyState at totp/totp.ergo:82:1; the nb2 runner also refused: REFUSED law SameWorkForEveryCode: package totp is not loaded

@@ -1,0 +1,8 @@
+=== RUN   TestStdLawLedger
+--- FAIL: TestStdLawLedger (0.01s)
+    x_test.go:9: stub failure
+=== RUN   TestStdHostProvidersHaveAuthority
+--- FAIL: TestStdHostProvidersHaveAuthority (0.01s)
+    x_test.go:9: stub failure
+FAIL
+FAIL	github.com/cevr/ergo/internal/stage0/stdlib	0.10s
