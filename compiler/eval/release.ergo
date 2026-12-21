@@ -43,8 +43,10 @@ type releaseTable {
 type releaseScope { Fn uint32, Loops int, Slots []uint32 }
 
 // releaseEntry is one owned binding of a live frame: its frame index and
-// slot, and whether it is still owned (its drop flag).
-type releaseEntry { Frame uint32, Slot uint32, Live bool }
+// slot, and whether it is still owned (its drop flag). A Parts entry is
+// a Close's receiver: its frame's exit releases the receiver's parts, not
+// the receiver (resources R3).
+type releaseEntry { Frame uint32, Slot uint32, Live bool, Parts bool }
 
 func releaseNewTable() releaseTable {
 	releaseTable{Pkgs: []diag.ReleasePoints{}, Res: Map[string, Map[string, bool]]{}, Walks: 0, Scopes: []releaseScope{}}
@@ -169,6 +171,9 @@ func releaseOpen(prog mut Program, fb mut FnBuilder, node dense.ID[syntax.Node])
 		}
 	}
 	slots = slices.Sort(slots)
+	if first && releaseClosesParts(*prog, *fb) {
+		EmitOp(prog, OpOwn, uint8(1), uint32(0), uint32(0), uint32(0), fb.File, node)
+	}
 	for s in slots {
 		EmitOp(prog, OpOwn, uint8(0), s, uint32(0), uint32(0), fb.File, node)
 	}
@@ -189,6 +194,36 @@ func releaseClose(prog mut Program, fb mut FnBuilder, node dense.ID[syntax.Node]
 		i = i - 1
 		EmitOp(prog, OpRelease, uint8(0), sc.Slots[i], uint32(0), uint32(0), fb.File, node)
 	}
+}
+
+// releaseClosesParts is whether fb is the Close of a record type whose
+// fields hold a resource: the Close releases those fields after its body,
+// for every caller (resources R3; stage 0 appends them to the Close's
+// body, Info.CloseParts).
+func releaseClosesParts(prog Program, fb FnBuilder) bool {
+	if fb.ParamCount != uint32(1) || fb.LocalTypes.Len() == 0 {
+		return false
+	}
+	let t = fb.LocalTypes[0]
+	match releaseCloseOf(prog, t) {
+	case option.Some{Value: f}:
+		if f != fb.FnIdx {
+			return false
+		}
+	case option.None:
+		return false
+	}
+	let u = UnwrapType(prog.Types, t)
+	if int(u) >= prog.Types.Kind.Len() || prog.Types.Kind[int(u)] != KindRecord {
+		return false
+	}
+	let at = int(prog.Types.Aux[int(u)])
+	for i in 0..int(prog.Types.Count[int(u)]) {
+		if at+i < prog.Types.FieldType.Len() && releaseHolds(prog, prog.Types.FieldType[at+i], 1) {
+			return true
+		}
+	}
+	false
 }
 
 // releaseBranch releases what a break or continue of fb's innermost loop
@@ -278,7 +313,7 @@ func releaseExec(prog mut Program, vm mut VM, fIdx int, insn Insn) {
 		for n > 0 && vm.Owned[n-1].Frame > uint32(fIdx) {
 			n = n - 1
 		}
-		vm.Owned = vm.Owned[0:n].Append(releaseEntry{Frame: uint32(fIdx), Slot: insn.A, Live: true})
+		vm.Owned = vm.Owned[0:n].Append(releaseEntry{Frame: uint32(fIdx), Slot: insn.A, Live: true, Parts: insn.Aux == uint8(1)})
 		return
 	}
 	let mut i = vm.Owned.Len()
@@ -288,7 +323,7 @@ func releaseExec(prog mut Program, vm mut VM, fIdx int, insn Insn) {
 		if e.Frame < uint32(fIdx) {
 			return
 		}
-		if e.Frame == uint32(fIdx) && e.Slot == insn.A && e.Live {
+		if e.Frame == uint32(fIdx) && e.Slot == insn.A && e.Live && !e.Parts {
 			vm.Owned[i].Live = false
 			if insn.Op == OpRelease {
 				releaseSlot(prog, vm, fIdx, e.Slot, insn.File, insn.Node)
@@ -313,7 +348,14 @@ func releaseFrom(prog mut Program, vm mut VM, fIdx int, mark int, file uint32, n
 		}
 		vm.Owned = vm.Owned[0 : vm.Owned.Len()-1]
 		if e.Live && e.Frame == uint32(fIdx) {
-			releaseSlot(prog, vm, fIdx, e.Slot, file, node)
+			if e.Parts {
+				let v = vm.Cells[int(vm.SlotCells[int(vm.Frames[fIdx].SlotBase+e.Slot)])]
+				RetainVal(&prog.Arena, v)
+				releaseParts(prog, vm, v, v.Type, file, node, 0)
+				ReleaseVal(&prog.Arena, v)
+			} else {
+				releaseSlot(prog, vm, fIdx, e.Slot, file, node)
+			}
 		}
 	}
 }
@@ -417,10 +459,12 @@ func releaseValue(prog mut Program, vm mut VM, v Val, t uint32, file uint32, nod
 		ReleaseVal(&prog.Arena, v)
 		return
 	}
+	let mut closed = false
 	match releaseCloseOf(*prog, t) {
 	case option.Some{Value: fnIdx}:
 		RetainVal(&prog.Arena, v)
 		releaseCall(prog, vm, fnIdx, v, file, node)
+		closed = int(fnIdx) < prog.Fns.Len() && !prog.Fns[int(fnIdx)].IsNative
 	case option.None:
 	}
 	if (v.Tag == TagQueue || v.Tag == TagQueueOpen) && int(v.Aux) < vm.Queues.Len() {
@@ -440,24 +484,35 @@ func releaseValue(prog mut Program, vm mut VM, v Val, t uint32, file uint32, nod
 			}
 		case option.None:
 		}
-	} else if v.Tag == TagRecord {
-		let u = UnwrapType(prog.Types, t)
-		if int(u) < prog.Types.Kind.Len() && prog.Types.Kind[int(u)] == KindRecord {
-			let at = int(prog.Types.Aux[int(u)])
-			let n = int(prog.Types.Count[int(u)])
-			let mut i = n
-			for i > 0 {
-				i = i - 1
-				let ft = if at+i < prog.Types.FieldType.Len() { prog.Types.FieldType[at+i] } else { TypeVoid }
-				if uint32(i) < PackLen(prog.Arena, v) && releaseHolds(*prog, ft, 0) {
-					let fv = ReadPackElem(prog.Arena, v, uint32(i))
-					RetainVal(&prog.Arena, fv)
-					releaseValue(prog, vm, fv, if fv.Type != TypeVoid { fv.Type } else { ft }, file, node, depth+1)
-				}
+	} else if !closed {
+		releaseParts(prog, vm, v, t, file, node, depth)
+	}
+	ReleaseVal(&prog.Arena, v)
+}
+
+// releaseParts releases the fields of the record v, of type t, whose
+// types hold a resource, last declared first; v stays the caller's. A
+// type with a Close of its own does this at that Close's end
+// (releaseClosesParts), so its release calls the Close and no more.
+func releaseParts(prog mut Program, vm mut VM, v Val, t uint32, file uint32, node uint32, depth int) {
+	if v.Tag != TagRecord {
+		return
+	}
+	let u = UnwrapType(prog.Types, t)
+	if int(u) < prog.Types.Kind.Len() && prog.Types.Kind[int(u)] == KindRecord {
+		let at = int(prog.Types.Aux[int(u)])
+		let n = int(prog.Types.Count[int(u)])
+		let mut i = n
+		for i > 0 {
+			i = i - 1
+			let ft = if at+i < prog.Types.FieldType.Len() { prog.Types.FieldType[at+i] } else { TypeVoid }
+			if uint32(i) < PackLen(prog.Arena, v) && releaseHolds(*prog, ft, 0) {
+				let fv = ReadPackElem(prog.Arena, v, uint32(i))
+				RetainVal(&prog.Arena, fv)
+				releaseValue(prog, vm, fv, if fv.Type != TypeVoid { fv.Type } else { ft }, file, node, depth+1)
 			}
 		}
 	}
-	ReleaseVal(&prog.Arena, v)
 }
 
 // releaseCall runs the Close fnIdx on v to its end, as a frame above the
@@ -816,6 +871,39 @@ law QueueReleasesLeftValuesByTheirOwnClose(viaOp bool, kinds []bool) {
 	let src = "import core\nimport queue\nimport sync\n\ntype Res {\n\t..core.Closer,\n\tName() string,\n}\n\ntype A { name string, log sync.Ref[[]string] } implements Res, core.Closer\n\nfunc Close(c A) {\n\tlet _ = sync.Modify(c.log, func(v []string) (int, []string) { (0, v.Append(c.name)) })\n}\n\nfunc Name(c A) string { c.name }\n\ntype B { name string, log sync.Ref[[]string] } implements Res, core.Closer\n\nfunc Close(c B) {\n\tlet _ = sync.Modify(c.log, func(v []string) (int, []string) { (0, v.Append(c.name)) })\n}\n\nfunc Name(c B) string { c.name }\n\nfunc drop(log sync.Ref[[]string]) int fails queue.Closed {\n\tlet q = queue.New[" + elem + "](4)\n" + pushes + "\t0\n}\n\ntest Queues {\n\tlet log = sync.NewRef[[]string]([]string{})\n\tlet d = drop(log) catch {\n\tcase queue.Closed:\n\t\t1\n\t}\n\tlet got = sync.Modify(log, func(v []string) ([]string, []string) { (v, v) })\n\tassert d == 0 && got == []string{" + want + "}\n}\n"
 	let (lines, _) = releaseVerdicts(src)
 	lines == []string{"ok Queues"}
+}
+
+// CloseReleasesItsFieldsAfterItsBody: a record W with k resource fields
+// and a Close of its own is released, on every path, by that Close's body
+// and then by each field's Close, last declared first, each once: an
+// explicit w.Close(), w's scope end, and the scope end of the
+// operation-type value a function returned, with a body that returns
+// early or not (resources R3: the generated field releases run after a hand-written
+// Close, for every caller of that Close).
+// Mutants: eval-close-leaves-the-fields-open,
+// eval-release-closes-the-fields-twice, eval-close-releases-fields-first.
+law CloseReleasesItsFieldsAfterItsBody(a uint8, path uint8, early bool) {
+	let k = int(a%3) + 1
+	let mut fields = ""
+	let mut lit = ""
+	let mut want = "\"w\""
+	for i in 0..k {
+		fields = fields + "f\(i) C, "
+		lit = lit + "f\(i): C{name: \"f\(i)\", log: log}, "
+		want = want + ", \"f\(k - 1 - i)\""
+	}
+	let build = "W{" + lit + "early: " + (if early { "true" } else { "false" }) + ", log: log}"
+	let body = match int(path % 3) {
+	case 0:
+		"\tlet w = " + build + "\n\tw.Close()\n"
+	case 1:
+		"\tlet w = " + build + "\n\tlet _ = peek(w)\n"
+	case _:
+		"\tlet r = mk(log)\n\tlet _ = peekRes(r)\n"
+	}
+	let src = "import sync\n\ntype Closer { Close() }\n\ntype Res {\n\t..Closer,\n\tName() string,\n}\n\ntype C { name string, log sync.Ref[[]string] } implements Closer\n\nfunc Close(c C) {\n\tlet _ = sync.Modify(c.log, func(v []string) (int, []string) { (0, v.Append(c.name)) })\n}\n\ntype W { " + fields + "early bool, log sync.Ref[[]string] } implements Res, Closer\n\nfunc Name(w W) string { \"w\" }\n\nfunc Close(w W) {\n\tif w.early {\n\t\tlet _ = sync.Modify(w.log, func(v []string) (int, []string) { (0, v.Append(\"w\")) })\n\t\treturn\n\t}\n\tlet _ = sync.Modify(w.log, func(v []string) (int, []string) { (0, v.Append(\"w\")) })\n}\n\nfunc peek(w W) int { 0 }\n\nfunc peekRes(r Res) int { 0 }\n\nfunc mk(log sync.Ref[[]string]) Res {\n\t" + build + "\n}\n\nfunc body(log sync.Ref[[]string]) {\n" + body + "}\n\ntest Closes {\n\tlet log = sync.NewRef[[]string]([]string{})\n\tbody(log)\n\tlet got = sync.Modify(log, func(v []string) ([]string, []string) { (v, v) })\n\tassert got == []string{" + want + "}\n}\n"
+	let (lines, _) = releaseVerdicts(src)
+	lines == []string{"ok Closes"}
 }
 
 // FlowWalksOnlyWhereAResourceIs: the compile walks the ownership flow of
