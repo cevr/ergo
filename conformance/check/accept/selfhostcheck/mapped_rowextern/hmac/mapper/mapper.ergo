@@ -1,0 +1,12 @@
+import content
+import hex
+import hmac
+import strconv
+
+// Map declares Tag, the HMAC-SHA-256 of the asset under the key "k" in
+// hex (hmac.Key and hmac.Tag reach keyState and keyedSum, externs that
+// run through their native.externs rows).
+func Map(input content.ContentInput) content.MappedErgo {
+	let tag = hex.Encode(hmac.Tag(hmac.Key(hmac.SHA256, "k"), input.Bytes.Text()))
+	content.MappedErgo{Source: "// Tag is the asset's HMAC-SHA-256 under k, in hex.\nfunc Tag() string { " + strconv.Quote(tag) + " }\n", Spans: content.SourceSpanMap{Entries: []content.SpanMapping{}}, Diags: []content.MapperDiag{}, Digest: []byte{}}
+}

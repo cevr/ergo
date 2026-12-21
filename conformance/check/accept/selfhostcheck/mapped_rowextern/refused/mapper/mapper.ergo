@@ -1,0 +1,11 @@
+import content
+import strconv
+
+// Map declares Word, the asset in title case: through title, an extern
+// with no native.externs row and no native, which no check-time mapper
+// may call.
+func Map(input content.ContentInput) content.MappedErgo {
+	content.MappedErgo{Source: "// Word is the asset in title case.\nfunc Word() string { " + strconv.Quote(title(input.Bytes.Text())) + " }\n", Spans: content.SourceSpanMap{Entries: []content.SpanMapping{}}, Diags: []content.MapperDiag{}, Digest: []byte{}}
+}
+
+extern go strings.ToTitle func title(s string) string
