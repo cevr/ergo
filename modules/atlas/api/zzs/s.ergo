@@ -1,0 +1,38 @@
+import json
+import mcp
+import rpc
+import github.com/cevr/ergo/modules/atlas/api
+import github.com/cevr/ergo/modules/atlas/api/apiapi
+import github.com/cevr/ergo/modules/atlas/api/apimcp
+
+func zzsText(v json.Value) string { json.Encode(json.Codec[json.Value]{MaxBytes: 0, MaxDepth: 0}, v) }
+
+let zzsHold = apiapi.HoldReleaseRequest{Input: api.HoldReleaseInput{Note: ""}}
+
+law ZzsP1Str(r apiapi.Request) { zzsText(json.Str{Value: "a"}) == "\"a\"" }
+
+law ZzsP2Obj(r apiapi.Request) { zzsText(json.Object{Members: []json.Member{json.Member{Key: "note", Value: json.Str{Value: ""}}}}) == "{\"note\":\"\"}" }
+
+law ZzsP3Encode(r apiapi.Request) { rpc.Encode(api.HoldReleaseInput{Note: ""}) == "{\"note\":\"\"}" }
+
+law ZzsP4Literal(r apiapi.Request) { json.Literal("{\"note\":\"\"}") == json.Object{Members: []json.Member{json.Member{Key: "note", Value: json.Str{Value: ""}}}} }
+
+law ZzsP5Name(r apiapi.Request) {
+	let (name, _) = apimcp.Arguments(zzsHold)
+	name == "hold-release"
+}
+
+law ZzsP6Args(r apiapi.Request) {
+	let (_, a) = apimcp.Arguments(zzsHold)
+	a == json.Object{Members: []json.Member{json.Member{Key: "note", Value: json.Str{Value: ""}}}}
+}
+
+law ZzsP7Conforms(r apiapi.Request) { mcp.Conforms(json.Literal("{\"type\":\"object\",\"properties\":{\"note\":{\"type\":\"string\"}},\"required\":[\"note\"]}"), json.Literal("{\"note\":\"\"}")) }
+
+law ZzsP8Schema(r apiapi.Request) { apimcp.Input("hold-release") == json.Literal("{\"type\":\"object\",\"properties\":{\"note\":{\"type\":\"string\"}},\"required\":[\"note\"]}") }
+
+law ZzsP9SchemaText(r apiapi.Request) { zzsText(apimcp.Input("hold-release")) == "?" }
+
+law ZzsPAFits(r apiapi.Request) { apimcp.FitsSchema(zzsHold) }
+
+law ZzsPBRound(r apiapi.Request) { apimcp.RoundTrips(zzsHold) }
