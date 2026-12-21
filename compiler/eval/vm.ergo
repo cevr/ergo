@@ -1,4 +1,7 @@
+import compiler/check/bind
 import compiler/check/expr
+import compiler/check/load
+import compiler/check/types
 import compiler/syntax
 import dense
 import option
@@ -2779,7 +2782,7 @@ func execNativeCall(prog mut Program, vm mut VM, id uint32, targs []uint32, args
 		wireExec(prog, vm, id, targs, args, file, node)
 		return
 	}
-	if (id >= NatCbOptionMap && id <= NatCbStrTrimFunc) || id == NatCbCsvScan {
+	if id >= NatCbOptionMap && id <= NatCbStrTrimFunc {
 		execCallbackNative(prog, vm, id, targs, args, file, node)
 		return
 	}
@@ -2899,13 +2902,16 @@ func execCallbackNative(prog mut Program, vm mut VM, id uint32, targs []uint32, 
 		let fnVal = args[1]
 		let n = int(ReadSliceLen(prog.Arena, xs))
 		let mut out = slices.WithCapacity[Val](n)
-		let mut elemT = TypeInt
+		// The result is a []U, U the call's second type argument, as the Go
+		// route types it, whatever f returns and when xs is empty.
+		let typed = targs.Len() >= 2 && targs[1] != TypeVoid && int(targs[1]) < prog.Types.Kind.Len() && prog.Types.Kind[int(targs[1])] != KindParam
+		let mut elemT = if typed { targs[1] } else { TypeInt }
 		for i in 0..n {
 			let elem = ReadSliceElem(prog.Arena, xs, uint32(i))
 			RetainVal(&prog.Arena, elem)
 			let (mapped, ok) = invokeCallbackSync(prog, vm, fnVal, []Val{elem}, file, node)
 			if !ok { return }
-			if i == 0 { elemT = mapped.Type }
+			if i == 0 && !typed { elemT = mapped.Type }
 			out = out.Append(mapped)
 		}
 		let st = InternSlice(&prog.Types, elemT)
@@ -3052,47 +3058,45 @@ func execCallbackNative(prog mut Program, vm mut VM, id uint32, targs []uint32, 
 		pushVMVal(vm, AllocStrVal(&prog.Arena, TypeString, s[left:right]))
 		return
 	}
-	if id == NatCbCsvScan {
-		let txt = ReadStr(prog.Arena, args[0])
-		let fnVal = args[1]
-		let (parsed, line, col, reason, msg) = csvParseAll(txt)
-		let strSliceT = InternSlice(&prog.Types, TypeString)
-		let posType = findPkgTypeByName(prog, "csv", "Position", []uint32{})
-		for ri in 0..parsed.Fields.Len() {
-			let row = parsed.Fields[ri]
-			let rLines = parsed.Lines[ri]
-			let rCols = parsed.Cols[ri]
-			let mut fVals = slices.WithCapacity[Val](row.Len())
-			let mut pVals = slices.WithCapacity[Val](row.Len())
-			for fi in 0..row.Len() {
-				fVals = fVals.Append(AllocStrVal(&prog.Arena, TypeString, row[fi]))
-				pVals = pVals.Append(makeStdRecordVal(prog, "Position", []string{"Line", "Column"}, []Val{
-					MakeIntVal(prog.Types, TypeInt, uint64(rLines[fi])),
-					MakeIntVal(prog.Types, TypeInt, uint64(rCols[fi])),
-				}))
-			}
-			let fieldsVal = MakeSliceVal(&prog.Arena, strSliceT, fVals, uint32(fVals.Len()))
-			let posSliceVal = MakeSliceVal(&prog.Arena, InternSlice(&prog.Types, posType), pVals, uint32(pVals.Len()))
-			let (moreVal, ok) = invokeCallbackSync(prog, vm, fnVal, []Val{fieldsVal, posSliceVal}, file, node)
-			if !ok { return }
-			if moreVal.Data == uint64(0) {
-				pushVMVal(vm, makeStdRecordVal(prog, "ParseError", []string{"Line", "Column", "Reason", "Message"}, []Val{
-					MakeIntVal(prog.Types, TypeInt, uint64(0)),
-					MakeIntVal(prog.Types, TypeInt, uint64(0)),
-					AllocStrVal(&prog.Arena, TypeString, ""),
-					AllocStrVal(&prog.Arena, TypeString, ""),
-				}))
-				return
-			}
-		}
-		pushVMVal(vm, makeStdRecordVal(prog, "ParseError", []string{"Line", "Column", "Reason", "Message"}, []Val{
-			MakeIntVal(prog.Types, TypeInt, uint64(line)),
-			MakeIntVal(prog.Types, TypeInt, uint64(col)),
-			AllocStrVal(&prog.Arena, TypeString, reason),
-			AllocStrVal(&prog.Arena, TypeString, msg),
-		}))
-		return
+}
+
+// TransformIsASliceOfTheCallbacksResultType: slices.Transform(xs, f) of
+// an f that returns a U is a []U, as the Go route types it, whether xs is
+// empty or not: it equals the plain loop that appends each f(x) to a []U{}.
+// Before the fix the native took the element type from the first result,
+// and from int for an empty xs, so Transform([]int{}, f) of a record f was
+// no []R{} (wf10 EVAL-GIVES-THE-GO-ROUTES-VERDICT-FOR-THE-GRAPH-LRU-AND-TALLY-BOARD-LAWS-IT-REFUTES:
+// lru's MostRecentKept at n = 0, keys = []int{}).
+// Mutant: eval-slices-transform-types-its-result-by-its-input.
+law TransformIsASliceOfTheCallbacksResultType(size uint8, pick uint8) {
+	let n = int(size) % 4
+	let mut elems = ""
+	for j in 0..n {
+		elems = elems + (if j > 0 { ", " } else { "" }) + "\(j*3 + int(pick)%5)"
 	}
+	let k = int(pick) % 3
+	let u = if k == 0 { "R" } else if k == 1 { "bool" } else { "int" }
+	let f = if k == 0 { "R{K: x, V: 2 * x}" } else if k == 1 { "x > 2" } else { "x + 1" }
+	let src = "import slices\n\ntype R { K int, V int }\n\nfunc loop(xs []int) []" + u + " {\n\tlet mut out = []" + u + "{}\n\tfor x in xs {\n\t\tout = out.Append(" + f + ")\n\t}\n\tout\n}\n\ntest T {\n\tlet xs = []int{" + elems + "}\n\tassert slices.Transform(xs, func(x int) " + u + " { " + f + " }) == loop(xs)\n}\n"
+	vmTransformPasses(src)
+}
+
+// vmTransformPasses reports whether the one test of src, a package main
+// beside the packages option and slices (builtinsSlicesLib), passes.
+func vmTransformPasses(src string) bool {
+	let tab = load.TablesOf("", "")
+	let unit = func(path string, s string) load.Unit {
+		load.Unit{
+			Tab:   load.Tables{Ext: tab.Ext, Foreign: tab.Foreign, PkgName: path, PkgPath: path},
+			Files: []bind.File{bind.File{Name: path + ".ergo", Parsed: syntax.Parse(s)}},
+			Paths: []string{path + ".ergo"},
+			Path:  path,
+			Dir:   path,
+		}
+	}
+	let optionSrc = "type Some[T] { Value T }\n\ntype None {}\n\ntype Option[T] = Some[T] | None\n"
+	let (rpt, errs) = EvalAndRunLoad(load.LoadAll([]load.Unit{unit("option", optionSrc), unit("slices", builtinsSlicesLib), unit("main", src)}, []types.Iface{}, 1), DefaultBudget())
+	errs.Len() == 0 && rpt.Outcomes.Len() == 1 && rpt.Outcomes[0].Status == StatusPassed
 }
 
 // vmCtxEnter keeps, beside the frame just pushed, the head in force at

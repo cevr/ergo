@@ -557,6 +557,12 @@ func taskExtern(m mut Machine, name string, args []V) V fails Defect {
 	}
 	if name == "ergo_task_exit" || name == "ergo_task_exit_contained" {
 		let k = m.cells[c]
+		if name == "ergo_task_exit" && k.N == tasksStatusDefect {
+			// ergo_task.c's ergo_task_exit raises the recorded defect in
+			// the joiner, as Go's Task.Wait does; only the contained exit
+			// answers it as status 2.
+			fail Defect{Msg: tasksPlainRecordGet(k).reason}
+		}
 		if k.N == tasksStatusValue {
 			return pair(tasksStatusValue, unit())
 		}
@@ -648,6 +654,10 @@ func taskExternRC(h mut rcHeap, name string, args []rv, resTy int) rv fails Defe
 		return rvInt(0)
 	}
 	if name == "ergo_task_exit" || name == "ergo_task_exit_contained" {
+		if name == "ergo_task_exit" && c.elemTy == tasksStatusDefect {
+			// As the plain tier: ergo_task_exit raises the recorded defect.
+			fail Defect{Msg: tasksTaskDefectRecordRC(*h, c).reason}
+		}
 		if c.elemTy == tasksStatusFailed {
 			return pair(tasksStatusFailed, dupVal(h, c.valTy, c.elems[0], name))
 		}
@@ -911,8 +921,9 @@ func tasksExt(name string, d int, xs []int) mir.Ins {
 // tasksLawTaskProgram builds Main: a task whose body recurses d frames,
 // each holding live strings and three exit actions (two printing g, the
 // middle printing b then defecting), and the deepest frame raising a
-// defect. Main exits the task (status 2) and returns that status.
-func tasksLawTaskProgram(d int) mir.Program {
+// defect. Main exits the task by exit (ergo_task_exit_contained: status
+// 2, which Main returns; ergo_task_exit raises the defect in Main).
+func tasksLawTaskProgram(d int, exit string) mir.Program {
 	let mut t = mir.NewTable()
 	let actTy = mir.FuncOf(&t, []int{}, mir.TUnit, false)
 	let bodyTy = mir.FuncOf(&t, []int{}, mir.TInt, false)
@@ -968,7 +979,7 @@ func tasksLawTaskProgram(d int) mir.Program {
 		tasksIns(mir.OTypeDesc, 1, -1, -1, -1, mir.TUnit, []int{}),
 		tasksIns(mir.OClosure, 2, 3, -1, -1, 0, []int{}),
 		tasksExt("ergo_task_go", 3, []int{2, 0, 1}),
-		tasksExt("ergo_task_exit", 4, []int{3}),
+		tasksExt(exit, 4, []int{3}),
 		tasksIns(mir.OField, 5, 4, 0, -1, 0, []int{}),
 		tasksIns(mir.ODrop, -1, 3, -1, -1, 0, []int{}),
 		tasksIns(mir.ODrop, -1, 2, -1, -1, 0, []int{}),
@@ -1032,7 +1043,7 @@ func tasksLawSetProgram(p int) mir.Program {
 		tasksIns(mir.OTypeDesc, 1, -1, -1, -1, mir.TUnit, []int{}),
 		tasksIns(mir.OClosure, 2, 2, -1, -1, 0, []int{}),
 		tasksExt("ergo_task_go", 3, []int{2, 0, 1}),
-		tasksExt("ergo_task_exit", 4, []int{3}),
+		tasksExt("ergo_task_exit_contained", 4, []int{3}),
 		tasksIns(mir.OField, 5, 4, 0, -1, 0, []int{}),
 		tasksIns(mir.ODrop, -1, 3, -1, -1, 0, []int{}),
 		tasksIns(mir.ODrop, -1, 2, -1, -1, 0, []int{}),
@@ -1053,7 +1064,7 @@ func tasksLawSetProgram(p int) mir.Program {
 law InterpContainsFiberDefectWithZeroRCLeak(depth uint8, policy uint8) {
 	let d = 1 + int(depth%4)
 	let p = int(policy % 4)
-	let progA = tasksLawTaskProgram(d)
+	let progA = tasksLawTaskProgram(d, "ergo_task_exit_contained")
 	let mut wantOutA = ""
 	for _ in 0..(d + 1) {
 		wantOutA = wantOutA + "g\nb\ng\n"
@@ -1080,6 +1091,32 @@ law InterpContainsFiberDefectWithZeroRCLeak(depth uint8, policy uint8) {
 	assert mb.Out.String() == wantOutB
 	assert mb.stackSlots == 0
 	true
+}
+
+// InterpTaskExitRaisesTheDefectInTheJoiner: ergo_task_exit of a task a
+// defect ended raises that defect, with its own text, in the joiner, as
+// ergo_task.c's ergo_task_exit and Go's Task.Wait do (Task.Wait lowers
+// to it), on the plain tier and under reference counting, over a drawn
+// depth of the body's recursion; the contained exit answers status 2 for
+// the same task (InterpContainsFiberDefectWithZeroRCLeak). Before, both
+// tiers answered the pair (2, unit), which Task.Wait's lowering took for
+// a failure its row does not hold.
+//
+// Kills 'interp-task-exit-answers-a-defect-as-a-pair' and
+// 'interp-rc-task-exit-answers-a-defect-as-a-pair'.
+law InterpTaskExitRaisesTheDefectInTheJoiner(depth uint8) {
+	let d = 1 + int(depth%4)
+	let prog = tasksLawTaskProgram(d, "ergo_task_exit")
+	let mut wantOut = ""
+	for _ in 0..(d + 1) {
+		wantOut = wantOut + "g\nb\ng\n"
+	}
+	let mut m = New(prog, 2000000)
+	let plain = Call(&m, prog.Entry, []V{})
+	assert plain.Kind == RDefect
+	assert plain.Msg == "die"
+	assert m.Out.String() == wantOut
+	CheckRC(prog, []V{}, plain, wantOut) == ""
 }
 
 // tasksDieLawProgram builds Main: a task whose body dies by
@@ -1268,7 +1305,7 @@ func tasksPolicyLawProgram(kind int, limit int, d int, f int) mir.Program {
 		tasksIns(mir.OTypeDesc, 1, -1, -1, -1, mir.TUnit, []int{}),
 		tasksIns(mir.OClosure, 2, 3, -1, -1, 0, []int{}),
 		tasksExt("ergo_task_go", 3, []int{2, 0, 1}),
-		tasksExt("ergo_task_exit", 4, []int{3}),
+		tasksExt("ergo_task_exit_contained", 4, []int{3}),
 		tasksIns(mir.OField, 5, 4, 0, -1, 0, []int{}),
 		tasksIns(mir.ODrop, -1, 3, -1, -1, 0, []int{}),
 		tasksIns(mir.ODrop, -1, 2, -1, -1, 0, []int{}),
@@ -1326,7 +1363,7 @@ func tasksPoisonLawProgram() mir.Program {
 		tasksIns(mir.ODup, -1, 2, -1, -1, 0, []int{}),
 		tasksIns(mir.OClosure, 4, 1, -1, -1, 0, []int{2}),
 		tasksExt("ergo_task_go", 5, []int{4, 0, 1}),
-		tasksExt("ergo_task_exit", 6, []int{5}),
+		tasksExt("ergo_task_exit_contained", 6, []int{5}),
 		tasksIns(mir.ODrop, -1, 5, -1, -1, 0, []int{}),
 		tasksIns(mir.ODrop, -1, 4, -1, -1, 0, []int{}),
 		tasksExt("ergo_ref_get", 7, []int{2}),

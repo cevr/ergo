@@ -572,6 +572,6 @@ law QueueExternsValuesYieldsInOrder() {
 // unknown method End.
 // Mutant: eval-native-function-value-calls-empty-body.
 law GenericNativeFunctionValueCallsItsNative() {
-	let src = "extern go example.Len func Len[T](xs []T) int\n\ntest Counts {\n\tlet f = Len[int]\n\tassert f([]int{1, 2}) == 2\n}\n"
+	let src = "extern go len func Len[T](xs []T) int\n\ntest Counts {\n\tlet f = Len[int]\n\tassert f([]int{1, 2}) == 2\n}\n"
 	verdictLinesOf(src) == []string{"ok Counts"}
 }
