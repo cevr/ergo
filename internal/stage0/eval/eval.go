@@ -269,7 +269,7 @@ type Result struct {
 	// "pin (…)," that pins a refuted drawn case; overTable and overSource
 	// are an over law's table name and source text (Laws 17). They are
 	// compiler/eval/verdict.ergo LawVerdict's Pins, PinIdx, Paste,
-	// OverTable and OverSource (lawclauses.go).
+	// OverTable and OverSource (cases.go, lawclausesOver).
 	pins, pinIdx                 int
 	paste, overTable, overSource string
 	// ShrunkTape is the shrunk draw tape of a refuted drawn property
@@ -297,10 +297,10 @@ type Result struct {
 
 type Argument struct {
 	Name, Value string
-	// lit says Value is an Ergo literal that reads back as the same value
-	// at its parameter's type (lawclausesLiteral): a refuted drawn case
-	// whose arguments all are prints the pin that keeps it.
-	lit bool
+	// inexact says Value is no Ergo literal that reads back as the same
+	// value at its parameter's type (lawclausesLiteral): a refuted drawn
+	// case prints the pin that keeps it unless one of its arguments is.
+	inexact bool
 }
 
 // Report is the evaluation of one checked package.
@@ -536,7 +536,7 @@ func runOrdered(pkg *check.Package, b Budget, order mapOrder, pool int64) (rep R
 						res.form = formOf(v.Evidence)
 					}
 					// The store's key covers the pins' text: the count is
-					// the declaration's (lawclauses.go).
+					// the declaration's (lawclausesPinCount).
 					res.pins = lawclausesPinCount(run.Law)
 					add(res)
 					continue

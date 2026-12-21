@@ -1203,7 +1203,7 @@ func (l *lowerer) lawRuns(b *strings.Builder, lr check.LawRun, scope *namer, env
 		return
 	}
 	// A top-level law's pins and table rows (types.md, Laws 16 and 17)
-	// run on the evaluator (eval/lawclauses.go); this binary does not
+	// run on the evaluator (eval/cases.go); this binary does not
 	// lower them, so it never runs such a law without them: it names the
 	// law skipped, with where it runs.
 	if d := law.Decl; law.Owner == nil && law.Machine == nil && (len(d.Pins) > 0 || d.Table != nil) {

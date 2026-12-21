@@ -114,8 +114,8 @@ func (c *checker) claimTestName(id *syntax.Ident, kind string) bool {
 
 // refuseLawClauses is S108 at each clause of d that no unit checks and runs
 // yet (grammar.md, Declarations 11), at its word, in the order needs, over
-// and pin, as compiler/check/diag's LawClausesUnchecked reports them: a
-// law's needs clause, and a member law's over and pin (a member law runs
+// and pin, as compiler/check/diag's LawClausesUnchecked reports them: the
+// needs clause of any law, and a member law's over and pin (a member law runs
 // per provider, on a tier that runs neither yet; a runner that saw a
 // pinned member law would run it without its pins). A top-level law's
 // over and pin are checked by lawclausesCheck and run by the evaluator.
