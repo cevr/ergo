@@ -30,6 +30,7 @@ property compiler/eval.TimelineNativeMatchesItsModel tape h1:dhIaJxDTLXE8b9Ygm3R
 property compiler/fix.RewriteRetiredNamesLaw tape h1:ssSAcVDnx/VeH2udG27kxozJS88HukY5Z342SN4mETU= -
 property compiler/format.BlockCommentKeepsCommaTight tape h1:7OqMEgKZa1t5bJEhu79bTrTFte74bYV5bLDQXBRpFHU= -
 property compiler/format.PrecedenceSpacing tape h1:5QutJWIt2uTAtJvcojLzAUe3EhDLiHuJQLIlIkvdQeE= -
+property compiler/gen.GeneratedNamesMeetNoParameterName tape h1:k7C901MKdfBaDIp0BGapGDOq3k+IDJPiPTHfAXxVVGg= -
 property compiler/hygiene.CompilerMapsAreNotPointerKeyed tape h1:Ax8XmZ+bICZrF46/L6k0Ok7VXnA9fdw0qRZib3mroVk= -
 property compiler/hygiene.DocsShowNoWireConstructLaw tape h1:BQ6MlShXh/56kWoYVpwQR1YhPsquX8ELXq+box3nVKg= -
 property compiler/hygiene.GoLeftShardFindingsLaw tape h1:lfFyprVApKeDScG+sSe4BAE/SVm37CFNv1/LgAP+ErU= -
