@@ -7,6 +7,7 @@ import compiler/check/bind
 import compiler/check/load
 import compiler/check/modcheck
 import compiler/check/types
+import compiler/driver
 import compiler/nativert
 import compiler/nb2/backend
 import compiler/nb2/fromcheck
@@ -423,6 +424,10 @@ type NativeImageRunner {
 	// Host answers the host operations the laws' cases reach on the
 	// interpreter (None: such a case is refused).
 	Host option.Option[LawHost],
+	// Links is the root module's link c lines (driver.PackageRootCLinks):
+	// the image of a law whose case calls C is linked by them
+	// (lawsImagePlan), as ergo build links the package's program.
+	Links []driver.CLink,
 }
 
 // JudgeNative is Judge on the native route: tests through
@@ -441,8 +446,7 @@ func JudgeNative(n NativeImageRunner, prog load.Program, root string, externs st
 		[]nativert.Row{}
 	}
 	let loaded = Loaded{Program: prog, Targets: []string{root}, Rows: rows, StdDir: ""}
-	let seed = if n.Seed == 0 { uint64(1) } else { n.Seed }
-	let opts = Options{..DefaultOptions(n.NativeDir), Seed: seed, RuntimeObjs: n.RuntimeObjs, Names: names, Host: n.Host}
+	let opts = runnerNativeOptions(n, names)
 	let mut out = []backend.TestCase{}
 	for r in RunAssertsNative(loaded, opts).Results {
 		let outcome = match r.Status {
@@ -462,6 +466,21 @@ func JudgeNative(n NativeImageRunner, prog load.Program, root string, externs st
 		out = out.Append(backend.TestCase{Name: r.Name, Label: r.Label, Outcome: runnerLawNativeOutcome(r)})
 	}
 	out.Concat(runnerUnlistedCases(lawSum))
+}
+
+// runnerNativeOptions is the options JudgeNative judges the obligations
+// names selects with: n's folder, runtime, seed (1 for none), host and link
+// c lines.
+func runnerNativeOptions(n NativeImageRunner, names []string) Options {
+	let seed = if n.Seed == 0 { uint64(1) } else { n.Seed }
+	Options{..DefaultOptions(n.NativeDir), Seed: seed, RuntimeObjs: n.RuntimeObjs, Names: names, Host: n.Host, Links: n.Links}
+}
+
+// runnerLoadedSource is the package p of src, loaded with no native rows
+// (ALawImageIsPlannedAsItsProgramIsBuilt's program).
+func runnerLoadedSource(src string) Loaded {
+	let u = load.UnitOf(load.TablesOf("", "@pkg p p 1\n"), []bind.File{bind.File{Name: "p.ergo", Parsed: syntax.Parse(src)}}, []string{"p/p.ergo"})
+	Loaded{Program: load.LoadAll([]load.Unit{u}, []types.Iface{}, 1), Targets: []string{"p"}, Rows: []nativert.Row{}, StdDir: ""}
 }
 
 // runnerUnlistedCases is a case of each run of s the Go route lists no
@@ -556,6 +575,63 @@ test ALawPastTheStepBudgetIsJudgedByItsNativeRun {
 	}
 	assert held && fell
 }
+
+// ACaseThatCallsCIsJudgedByItsHostedImage: the member law of a provider
+// whose operation calls the C library's abs through extern c is handed on
+// by the interpreter (a C call) and judged by its native run, whose image
+// is linked hosted (lawsImagePlan): it holds, where a freestanding image
+// cannot link abs. It runs the image because no law can watch the loader
+// resolve abs: the plan's law (ALawImageIsPlannedAsItsProgramIsBuilt) sees
+// the plan, not the run. The package is checked under a std of a builtin
+// and a prelude, in which c.Foreign is the predeclared authority.
+test ACaseThatCallsCIsJudgedByItsHostedImage {
+	let mem = fstest.NewMemory()
+	mem.MkdirAll("/ws/demo") catch {
+	case fs.Denied | fs.Failed:
+		assert false
+		return
+	}
+	mem.MkdirAll("/std") catch {
+	case fs.Denied | fs.Failed:
+		assert false
+		return
+	}
+	for f in []string{"/ws/ergo.mod", "/ws/demo/demo.ergo", "/std/builtin.ergo", "/std/prelude.ergo"} {
+		let text = if f == "/ws/ergo.mod" { "module demo\n" } else if f == "/ws/demo/demo.ergo" { runnerCAbsModule } else if f == "/std/prelude.ergo" { "type Some[T own] { Value T }\n\ntype None {}\n\ntype Option[T own] = Some[T] | None\n" } else { "" }
+		mem.WriteFile(f, text) catch {
+		case fs.NotFound | fs.Denied | fs.Failed:
+			assert false
+			return
+		}
+	}
+	let loaded = with context { fs.Files: mem, modcheck.Expander: modcheck.NoDerives } {
+		LoadPackages("/ws", "/std", []string{"./demo"}) catch {
+		case LoadError:
+			assert false
+			return
+		}
+	}
+	let sum = with runnerBudgetHost {
+		let dir = os.Self.HomeDir() catch {
+		case os.NoDir:
+			""
+		}
+		RunLoaded(loaded, DefaultOptions(dir))
+	}
+	let mut held = false
+	for r in sum.Results {
+		match runnerLawNativeOutcome(r) {
+		case backend.CasePass:
+			held = held || lawsHandOnKind(r.HandOn) == 2
+		case backend.CaseFail | backend.CaseRefused | backend.CaseDisagree | backend.CaseUnlisted:
+		}
+	}
+	assert held
+}
+
+// runnerCAbsModule is a provider of Abs whose operation calls libc's abs
+// (compiler/nb2/laws/testdata/cforeign).
+let runnerCAbsModule = "// ergo:wait none (vouched: abs reads its argument and nothing else)\nextern c libc.abs func cAbs(x int32) int32 needs c.Foreign\n\ntype Abs {\n\tOf(x int32) int32,\n\n\tlaw NonNegative(x int32) {\n\t\tx == int32(-2147483648) || Of(x) >= int32(0)\n\t},\n}\n\ntype CAbs {} implements Abs\n\nfunc Of(_ CAbs, x int32) int32 needs c.Foreign {\n\tcAbs(x)\n}\n"
 
 // runnerFilteredProgram builds a checked package p with n top-level tests
 // (T0..T{n-1}) and n top-level laws (L0..L{n-1}), all passing.

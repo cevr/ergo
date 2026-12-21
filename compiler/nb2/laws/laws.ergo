@@ -5,6 +5,7 @@ import compiler/check/infer
 import compiler/check/load
 import compiler/check/modcheck
 import compiler/check/store
+import compiler/driver
 import compiler/lawcache
 import compiler/nb2/backend
 import compiler/nb2/fromcheck
@@ -196,6 +197,10 @@ type Options {
 	// Host answers the host operations a law's case reaches (ergo test's
 	// host route); None refuses such a case (lawsHostless).
 	Host option.Option[LawHost],
+	// Links is the root module's link c lines (driver.PackageRootCLinks of
+	// the package under test): a law's image is linked by the plan they make
+	// with the program's closure (lawsImagePlan), as ergo build links it.
+	Links []driver.CLink,
 }
 
 // DefaultOptions returns the standard deterministic law oracle options.
@@ -212,6 +217,7 @@ func DefaultOptions(nativeDir string) Options {
 		Filter:      "",
 		Names:       []string{},
 		Host:        option.None,
+		Links:       []driver.CLink{},
 	}
 }
 
@@ -2373,8 +2379,8 @@ func judgeNative(r0 LawResult, jp judgedProgram, cand candidate, opts Options, t
 // (or a panic), or refused with the native refusal or a death by the run's
 // bound. The rc tier is not run: it checks the native route against a held
 // interpreter verdict, and there is none.
-func lawsBudgetNative(r0 LawResult, jp judgedProgram, cand candidate, opts Options, tag string) LawResult needs fs.Writes | exec.Runner {
-	let nr = RunNativeWithSometimes(jp.prog, jp.prog.Entry, jp.plan.Cases, cand.sometimesSites, opts.RuntimeObjs, opts.NativeDir, tag)
+func lawsBudgetNative(r0 LawResult, jp judgedProgram, cand candidate, opts Options, plan backend.HostedPlan, tag string) LawResult needs fs.Writes | exec.Runner {
+	let nr = RunNativeLinked(jp.prog, jp.prog.Entry, jp.plan.Cases, cand.sometimesSites, plan, opts.RuntimeObjs, opts.NativeDir, tag)
 	let rcWhy = "rc: not run: " + r0.InterpWhy
 	let r = LawResult{..r0, RCStatus: VRefused, RCWhy: rcWhy, RCLane: LaneOfCause(r0.InterpWhy)}
 	if nr.Status == NativeHolds {
@@ -2388,6 +2394,58 @@ func lawsBudgetNative(r0 LawResult, jp judgedProgram, cand candidate, opts Optio
 		return LawResult{..r, NativeStatus: VDisagree, NativeWhy: nr.Why, NativeInput: at}
 	}
 	LawResult{..r, NativeStatus: VRefused, NativeWhy: CauseKey(nr.Why), NativeLane: LaneOfCause(nr.Why)}
+}
+
+// lawsImagePlan is the hosted plan of a law image of loaded: the plan
+// ergo build makes for the program of the same package and root module
+// (backend.HostedPlanFor over the closure and opts.Links), so a law whose
+// case calls C links the libraries the program links, and a package that
+// declares no extern c keeps its freestanding image.
+func lawsImagePlan(loaded Loaded, opts Options) backend.HostedPlan {
+	let root = if loaded.Targets.Len() > 0 { loaded.Targets[0] } else { "" }
+	backend.HostedPlanFor(loaded.Program, root, opts.Links)
+}
+
+// ALawImageIsPlannedAsItsProgramIsBuilt: for every set of extern c
+// declarations over libc and two libraries and every list of the root
+// module's link c lines for those two (none, shared or static each), the
+// plan of a law image judged through JudgeNative's options
+// (runnerNativeOptions over a runner given the lines) equals the plan the
+// program build makes (backend.HostedPlanFor) for the same package and
+// lines: the same libraries, never one no extern c names.
+law ALawImageIsPlannedAsItsProgramIsBuilt() {
+	let libs = []string{"za", "zb"}
+	for externs in 0..8 {
+		let mut src = strings.NewBuilder()
+		if externs%2 == 1 {
+			src.WriteString("extern c libc.abs func cAbs(x int32) int32 needs c.Foreign\n")
+		}
+		for i, n in libs {
+			if (externs>>(i+1))%2 == 1 {
+				src.WriteString("extern c \(n).f\(n) func f\(n)(x int32) int32 needs c.Foreign\n")
+			}
+		}
+		src.WriteString("law L() { true }\n")
+		let loaded = runnerLoadedSource(src.String())
+		for lines in 0..9 {
+			let mut links = []driver.CLink{}
+			for i, n in libs {
+				let state = if i == 0 { lines % 3 } else { lines / 3 }
+				if state == 1 {
+					links = links.Append(driver.CLink{Name: n, Kind: "shared", Target: "lib" + n + ".so.1", Darwin: "", Line: i + 2})
+				} else if state == 2 {
+					links = links.Append(driver.CLink{Name: n, Kind: "static", Target: "lib" + n + ".a", Darwin: "", Line: i + 2})
+				}
+			}
+			let runner = NativeImageRunner{NativeDir: "", RuntimeObjs: [][]byte{}, Seed: uint64(1), Host: option.None, Links: links}
+			let got = lawsImagePlan(loaded, runnerNativeOptions(runner, []string{}))
+			let want = backend.HostedPlanFor(loaded.Program, "p", links)
+			if got.Hosted != want.Hosted || got.Shared != want.Shared || got.Static != want.Static || got.Unlinked != want.Unlinked {
+				return false
+			}
+		}
+	}
+	true
 }
 
 // lawsCompileFilter compiles a -k filter pattern for RunAsserts, RunLoaded,
@@ -2460,6 +2518,7 @@ func RunLoaded(loaded Loaded, opts Options) Summary needs fs.Writes | exec.Runne
 		fromcheck.SetRows(&pbCache, loadedMut.Rows)
 		let mut lastTrimPkg = ""
 		let mut trimmed = load.EmptyProgram()
+		let imagePlan = lawsImagePlan(loaded, opts)
 		for i, c in selected {
 			judged = judged + 1
 			let (r1, jpOpt) = judgeCached(&loadedMut, &pbCache, &trimmed, &lastTrimPkg, &refs, c, opts, opts.RunNative)
@@ -2469,7 +2528,7 @@ func RunLoaded(loaded Loaded, opts Options) Summary needs fs.Writes | exec.Runne
 				// native run alone: the next tier, not a refusal.
 				match jpOpt {
 				case option.Some as jp:
-					r = lawsBudgetNative(r, jp.Value, c, opts, "law_\(i)")
+					r = lawsBudgetNative(r, jp.Value, c, opts, imagePlan, "law_\(i)")
 				case option.None:
 				}
 			} else if opts.RunNative && !r.Cached {
