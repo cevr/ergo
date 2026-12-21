@@ -4,5 +4,5 @@
 unit join
 sizes 100000 1100000
 args bench spawn {n}
-control benchmarks/park/testdata/floor
+control benchmarks/rivals/go/park/floor
 binary park

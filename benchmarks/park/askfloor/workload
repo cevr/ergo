@@ -4,5 +4,5 @@
 unit ask
 sizes 100000 1100000
 args bench ask {n}
-control benchmarks/park/testdata/floor
+control benchmarks/rivals/go/park/floor
 binary park

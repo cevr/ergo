@@ -8,4 +8,4 @@
 unit run
 sizes 20000 220000
 args bench {n}
-control benchmarks/apifirst/cli/control
+control benchmarks/rivals/go/apifirst/cli/control
