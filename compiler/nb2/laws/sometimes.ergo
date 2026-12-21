@@ -285,7 +285,8 @@ func WrapForNativeWithSometimes(p mir.Program, lawFi int, cases [][]interp.V, si
 }
 
 // RunNativeWithSometimes compiles and executes p's law lawFi over cases,
-// verifying static sometimes sites natively when present.
+// with compiler/nb2/emit.Native, verifying static sometimes sites natively
+// when present.
 func RunNativeWithSometimes(p mir.Program, lawFi int, cases [][]interp.V, sites []SometimesSite, rt [][]byte, tmpDir string, binTag string) NativeResult needs fs.Writes | exec.Runner {
 	if sites.Len() == 0 && !hasSometimesExt(p) {
 		return RunNative(p, lawFi, cases, rt, tmpDir, binTag)
@@ -294,7 +295,7 @@ func RunNativeWithSometimes(p mir.Program, lawFi int, cases [][]interp.V, sites 
 	if wrapErr != "" {
 		return NativeResult{Status: NativeRefused, Why: wrapErr, FailCase: -1}
 	}
-	let image = emit.Linked(wrapped, rt) catch {
+	let image = emit.Native(wrapped, rt) catch {
 	case emit.NotEmitted as ne:
 		return NativeResult{Status: NativeRefused, Why: ClassifyEmitRefusal(ne.Op, ne.Why), FailCase: -1}
 	}
