@@ -68,13 +68,16 @@ func Build(d Direct, prog load.Program, root string, externs string) string fail
 	case option.None:
 		emit.LinuxAmd64
 	}
-	buildDirect(t, prog, root, externs)
+	// The Backend contract carries no module, so no link c line.
+	buildDirect(t, prog, root, externs, []driver.CLink{})
 }
 
 // BuildFor is Build for target t: emit.NativeFor t, linked with t's
-// prebuilt runtime.
-func BuildFor(t emit.Target, prog load.Program, root string, externs string) string fails Refused {
-	buildDirect(t, prog, root, externs)
+// prebuilt runtime and links, the link c lines of the root module of
+// root's entry (driver.PackageRootCLinks): an extern c's library is linked
+// by its line, and a line no extern c of prog names is not linked.
+func BuildFor(t emit.Target, prog load.Program, root string, externs string, links []driver.CLink) string fails Refused {
+	buildDirect(t, prog, root, externs, links)
 }
 
 // prebuiltFor is compiler/nativert's prebuilt runtime for t, refused by
@@ -147,7 +150,7 @@ func PrebuiltFor(t emit.Target) [][]byte fails Refused {
 	try prebuiltFor(t)
 }
 
-func buildDirect(t emit.Target, prog load.Program, root string, externs string) string fails Refused {
+func buildDirect(t emit.Target, prog load.Program, root string, externs string, links []driver.CLink) string fails Refused {
 	let at = loadedIndex(prog, root)
 	if at < 0 {
 		return Refused{FormatRefusal(Refusal{Func: root, Stage: "lower", Node: "package", Lane: "CORE", Why: "package \(root) is not loaded"})}
@@ -179,7 +182,12 @@ func buildDirect(t emit.Target, prog load.Program, root string, externs string) 
 		fail Refused{why.Value}
 	case option.None:
 	}
-	let plan = HostedPlanFor(prog, root, []driver.CLink{})
+	let plan = HostedPlanFor(prog, root, links)
+	match plan.UnlinkedWhy() {
+	case option.Some as why:
+		fail Refused{FormatRefusal(Refusal{Func: root + "." + entry, Stage: "link", Node: "extern c", Lane: "MIR", Why: why.Value})}
+	case option.None:
+	}
 	if plan.Hosted {
 		let hostedObj = EmitHosted(t, mp, plan) catch {
 		case emit.NotEmitted as n:
@@ -223,6 +231,114 @@ func buildDirect(t emit.Target, prog load.Program, root string, externs string) 
 		return Refused{strings.Join(lines, "\n")}
 	}
 	image.Text()
+}
+
+func backendLinkProgram(src string) load.Program {
+	let u = load.UnitOf(load.TablesOf("", "@pkg p p 1\n"), []bind.File{bind.File{Name: "p.ergo", Parsed: syntax.Parse(src)}}, []string{"p/p.ergo"})
+	load.LoadAll([]load.Unit{u}, []types.Iface{}, 1)
+}
+
+// backendLinkState is library i's drawn line in code (0..27): 0 none,
+// 1 shared, 2 static.
+func backendLinkState(code int, i int) int {
+	let mut c = code
+	for _ in 0..i {
+		c = c / 3
+	}
+	c % 3
+}
+
+func backendLinkSame(a []string, b []string) bool {
+	if a.Len() != b.Len() {
+		return false
+	}
+	for i, x in a {
+		if x != b[i] {
+			return false
+		}
+	}
+	true
+}
+
+// ARootModulesLinkLinesReachTheHostedPlan: for every list of the root
+// module's link c lines drawn over three libraries (each without a line,
+// with a shared line or with a static one, in a rotated module order) and
+// every set of extern c declarations (each library named or not, libc
+// named or not), the hosted plan links exactly the shared lines an extern c
+// names, in the module's order, its archives are exactly the static lines
+// an extern c names, it is hosted exactly when libc is named or a shared
+// line is linked, and an extern c whose library has no line makes it a
+// refusal by name. And buildDirect hands the plan the lines its caller
+// gave: with "link c m shared libm.so.6" a program calling m.hypot is
+// linked naming libm.so.6; with no line it is refused by name.
+law ARootModulesLinkLinesReachTheHostedPlan() {
+	let names = []string{"za", "zb", "zc"}
+	for externs in 0..16 {
+		let libcNamed = externs%2 == 1
+		let mut src = strings.NewBuilder()
+		if libcNamed {
+			src.WriteString("extern c libc.abs func cAbs(x int32) int32 needs c.Foreign\n")
+		}
+		for i, n in names {
+			if (externs>>(i+1))%2 == 1 {
+				src.WriteString("extern c \(n).f\(n) func f\(n)(x int32) int32 needs c.Foreign\n")
+			}
+		}
+		src.WriteString("func main() {}\n")
+		let prog = backendLinkProgram(src.String())
+		for lines in 0..81 {
+			let rot = lines / 27
+			let mut links = []driver.CLink{}
+			let mut shared = []string{}
+			let mut archives = []string{}
+			for k in 0..3 {
+				let i = (k + rot) % 3
+				let state = backendLinkState(lines%27, i)
+				let named = (externs>>(i+1))%2 == 1
+				if state == 1 {
+					links = links.Append(driver.CLink{Name: names[i], Kind: "shared", Target: "lib" + names[i] + ".so.1", Darwin: "", Line: k + 2})
+					if named {
+						shared = shared.Append("lib" + names[i] + ".so.1")
+					}
+				} else if state == 2 {
+					links = links.Append(driver.CLink{Name: names[i], Kind: "static", Target: "lib" + names[i] + ".a", Darwin: "", Line: k + 2})
+					if named {
+						archives = archives.Append("lib" + names[i] + ".a")
+					}
+				}
+			}
+			let mut unlinked = []string{}
+			for i, n in names {
+				if (externs>>(i+1))%2 == 1 && backendLinkState(lines%27, i) == 0 {
+					unlinked = unlinked.Append(n + ".f" + n)
+				}
+			}
+			let plan = HostedPlanFor(prog, "p", links)
+			if !backendLinkSame(plan.Shared, shared) || !backendLinkSame(plan.Static, archives) || !backendLinkSame(plan.Unlinked, unlinked) || plan.Hosted != (libcNamed || shared.Len() > 0) {
+				return false
+			}
+			let refusedByName = match plan.UnlinkedWhy() {
+			case option.Some as why:
+				unlinked.Len() > 0 && strings.Contains(why.Value, "extern c "+unlinked[0]+": no link c line for ")
+			case option.None:
+				unlinked.Len() == 0
+			}
+			if !refusedByName {
+				return false
+			}
+		}
+	}
+	let hypot = backendLinkProgram("extern c m.hypot func cHypot(x float64, y float64) float64\n\nfunc main() {\n\tlet _ = cHypot(3.0, 4.0)\n}\n")
+	let libm = driver.CLink{Name: "m", Kind: "shared", Target: "libm.so.6", Darwin: "", Line: 2}
+	let img = buildDirect(emit.LinuxAmd64, hypot, "p", "", []driver.CLink{libm}) catch {
+	case Refused:
+		return false
+	}
+	let _ = buildDirect(emit.LinuxAmd64, hypot, "p", "", []driver.CLink{}) catch {
+	case Refused as r:
+		return strings.Contains(img, "libm.so.6") && strings.Contains(r.Why, "extern c m.hypot: no link c line for m")
+	}
+	false
 }
 
 // Test runs the tests and laws of the package root of prog through
@@ -622,7 +738,7 @@ law BuildForDarwinArm64WritesSignedMachO(seed uint8) {
 	let prog = load.LoadAll([]load.Unit{u}, []types.Iface{}, 1)
 	let mut ok = true
 	for t in []emit.Target{emit.LinuxAmd64, emit.LinuxArm64, emit.DarwinArm64} {
-		let img = BuildFor(t, prog, "p", "") catch {
+		let img = BuildFor(t, prog, "p", "", []driver.CLink{}) catch {
 		case Refused:
 			return false
 		}

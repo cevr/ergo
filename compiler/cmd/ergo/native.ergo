@@ -216,15 +216,16 @@ func nativeExterns(stdDir string) string needs fs.Files {
 // nativeImage is the executable the direct backend (compiler/nb2/backend)
 // makes of the program the build's check loaded (loaded, the root at
 // import path root), linked with the prebuilt runtime: the check's program
-// goes in as it is, so nothing is checked twice.
-func nativeImage(loaded load.Program, root string, stdDir string, platform string) string fails NotBuilt needs fs.Files {
+// goes in as it is, so nothing is checked twice; links are the link c
+// lines of the root module of the entry (driver.PackageRootCLinks).
+func nativeImage(loaded load.Program, root string, stdDir string, platform string, links []driver.CLink) string fails NotBuilt needs fs.Files {
 	let target = match emit.TargetOf(platform) {
 	case option.Some[emit.Target] as t:
 		t.Value
 	case option.None:
 		return NotBuilt{Why: "link platform: the native route links \(strings.Join(nativePlatforms, ", ")) only, not \(platform)"}
 	}
-	backend.BuildFor(target, loaded, root, nativeExterns(stdDir)) catch {
+	backend.BuildFor(target, loaded, root, nativeExterns(stdDir), links) catch {
 	case backend.Refused as r:
 		return NotBuilt{Why: r.Why}
 	}
@@ -232,16 +233,16 @@ func nativeImage(loaded load.Program, root string, stdDir string, platform strin
 
 // nativeEmitted is the digest of the executable the direct backend makes
 // of the program (nativeImage).
-func nativeEmitted(loaded load.Program, root string, stdDir string, platform string) string fails NotBuilt needs fs.Files {
-	let image = try nativeImage(loaded, root, stdDir, platform)
+func nativeEmitted(loaded load.Program, root string, stdDir string, platform string, links []driver.CLink) string fails NotBuilt needs fs.Files {
+	let image = try nativeImage(loaded, root, stdDir, platform, links)
 	testexec.EmittedDigest([]testexec.EmittedFile{testexec.EmittedFile{Path: "image", Content: image}})
 }
 
 // nativeExecutable builds the program on the native route (nativeImage)
 // and writes it to out, only when the backend built it. A refusal writes
 // nothing.
-func nativeExecutable(loaded load.Program, root string, stdDir string, platform string, out string) fails NotBuilt needs fs.Files | fs.Writes {
-	let image = try nativeImage(loaded, root, stdDir, platform)
+func nativeExecutable(loaded load.Program, root string, stdDir string, platform string, out string, links []driver.CLink) fails NotBuilt needs fs.Files | fs.Writes {
+	let image = try nativeImage(loaded, root, stdDir, platform, links)
 	fs.Writes.MkdirAll(filepath.Dir(out)) catch {
 	case fs.Denied | fs.Failed:
 		return NotBuilt{Why: "write output: cannot create \(filepath.Dir(out))"}

@@ -549,6 +549,12 @@ func runBuildCore(opts BuildOptions, workDir string, environ []string, cmdName s
 	} else {
 		target
 	}
+	// The link c lines of the entry's root module, for the native link.
+	let links = if driver.PackageCount(store) > uint32(0) {
+		driver.PackageRootCLinks(store, uint32(0))
+	} else {
+		[]driver.CLink{}
+	}
 
 	let plan = testexec.PlanBuildExecution(testexec.BuildPlanRequest{
 		Mode:        mode,
@@ -629,7 +635,7 @@ func runBuildCore(opts BuildOptions, workDir string, environ []string, cmdName s
 	}
 
 	if opts.Emitted && !opts.Lib {
-		let digest = nativeEmitted(loaded, pkgPath, stdDir, plan.Platform) catch {
+		let digest = nativeEmitted(loaded, pkgPath, stdDir, plan.Platform, links) catch {
 		case NotBuilt as n:
 			emitBuildError(cmdName, opts.Json, 1, refusalText(n))
 			return 1
@@ -735,7 +741,7 @@ func runBuildCore(opts BuildOptions, workDir string, environ []string, cmdName s
 	} else {
 		filepath.Join([]string{workDir, plan.OutputPath})
 	}
-	nativeExecutable(loaded, pkgPath, stdDir, plan.Platform, absOut) catch {
+	nativeExecutable(loaded, pkgPath, stdDir, plan.Platform, absOut, links) catch {
 	case NotBuilt as n:
 		emitBuildError(cmdName, opts.Json, 1, refusalText(n))
 		return 1
@@ -840,6 +846,12 @@ func RunRunExec(args []string, workDir string, environ []string, self HostSelf) 
 	} else {
 		target
 	}
+	// The link c lines of the entry's root module, for the native link.
+	let links = if driver.PackageCount(store) > uint32(0) {
+		driver.PackageRootCLinks(store, uint32(0))
+	} else {
+		[]driver.CLink{}
+	}
 
 	let runBin = filepath.Join([]string{workDir, ".ergo-run", testexec.DefaultTargetName(target) + ".bin"})
 	let plan = testexec.PlanBuildExecution(testexec.BuildPlanRequest{
@@ -910,7 +922,7 @@ func RunRunExec(args []string, workDir string, environ []string, self HostSelf) 
 		return 1
 	}
 
-	nativeExecutable(loaded, pkgPath, stdDir, plan.Platform, runBin) catch {
+	nativeExecutable(loaded, pkgPath, stdDir, plan.Platform, runBin, links) catch {
 	case NotBuilt as n:
 		emitBuildError("run", opts.Json, 1, refusalText(n))
 		return 1
@@ -1068,7 +1080,7 @@ law BuildLibWritesANativeArchiveAndHeader(wide bool) {
 	}
 	let rec = io.NewRecorder()
 	let code = with context {
-		exec.Runner: exec.Script{Results: Map[string, exec.Result]{}},
+		exec.Runner: exec.Script{Map[string, exec.Result]{}},
 		fs.Files:    mem,
 		fs.Writes:   mem,
 		io.Stdout:   rec,
@@ -1262,7 +1274,7 @@ func nativeVerdictOf(workDir string, target string, self HostSelf) (string, bool
 	case option.None:
 		return ("", false)
 	}
-	let image = backend.BuildFor(tgt, loaded, driver.PackagePath(store, uint32(0)), externs) catch {
+	let image = backend.BuildFor(tgt, loaded, driver.PackagePath(store, uint32(0)), externs, driver.PackageRootCLinks(store, uint32(0))) catch {
 	case backend.Refused as r:
 		return (refusalText(NotBuilt{Why: r.Why}), false)
 	}
@@ -1292,7 +1304,7 @@ law BuildWritesOnlyTheDirectBackendsImage(k uint32, run bool) {
 	}
 	let rec = io.NewRecorder()
 	let code = with context {
-		exec.Runner: exec.Script{Map[string, exec.Result]{}},
+		exec.Runner: exec.Script{Results: Map[string, exec.Result]{}},
 		fs.Files:    mem,
 		fs.Writes:   mem,
 		io.Stdout:   rec,

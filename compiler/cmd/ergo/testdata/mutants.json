@@ -255,8 +255,8 @@
       "origin": "wf10 SELFHOST-BUILD-REAL",
       "file": "compiler/cmd/ergo/build_cmd.ergo",
       "decl": "runBuildCore",
-      "from": "\tnativeExecutable(loaded, pkgPath, stdDir, plan.Platform, absOut) catch {\n\tcase NotBuilt as n:\n\t\temitBuildError(cmdName, opts.Json, 1, refusalText(n))\n\t\treturn 1\n\t}\n",
-      "to": "\tnativeExecutable(loaded, pkgPath, stdDir, plan.Platform, absOut) catch {\n\tcase NotBuilt:\n\t\tfs.Writes.WriteFile(absOut, \"ergo: banner\\n\") catch {\n\t\tcase fs.NotFound, fs.Denied, fs.Failed:\n\t\t}\n\t}\n",
+      "from": "\tnativeExecutable(loaded, pkgPath, stdDir, plan.Platform, absOut, links) catch {\n\tcase NotBuilt as n:\n\t\temitBuildError(cmdName, opts.Json, 1, refusalText(n))\n\t\treturn 1\n\t}\n",
+      "to": "\tnativeExecutable(loaded, pkgPath, stdDir, plan.Platform, absOut, links) catch {\n\tcase NotBuilt:\n\t\tfs.Writes.WriteFile(absOut, \"ergo: banner\\n\") catch {\n\t\tcase fs.NotFound, fs.Denied, fs.Failed:\n\t\t}\n\t}\n",
       "rule": "ergo build exits 0 only when the direct backend built this program; a refusal prints its text, exits 1 and writes no file (the stub of 700243e3d wrote a banner program and exited 0).",
       "killers": ["compiler/cmd/ergo:law:BuildWritesOnlyTheDirectBackendsImage"],
       "gap": "not-run-crunch"
@@ -266,8 +266,8 @@
       "origin": "wf10 SELFHOST-BUILD-REAL",
       "file": "compiler/cmd/ergo/build_cmd.ergo",
       "decl": "RunRunExec",
-      "from": "\tnativeExecutable(loaded, pkgPath, stdDir, plan.Platform, runBin) catch {\n\tcase NotBuilt as n:\n\t\temitBuildError(\"run\", opts.Json, 1, refusalText(n))\n\t\treturn 1\n\t}\n",
-      "to": "\tnativeExecutable(loaded, pkgPath, stdDir, plan.Platform, runBin) catch {\n\tcase NotBuilt:\n\t\tio.Stdout.Println(\"ergo: banner\")\n\t\treturn 0\n\t}\n",
+      "from": "\tnativeExecutable(loaded, pkgPath, stdDir, plan.Platform, runBin, links) catch {\n\tcase NotBuilt as n:\n\t\temitBuildError(\"run\", opts.Json, 1, refusalText(n))\n\t\treturn 1\n\t}\n",
+      "to": "\tnativeExecutable(loaded, pkgPath, stdDir, plan.Platform, runBin, links) catch {\n\tcase NotBuilt:\n\t\tio.Stdout.Println(\"ergo: banner\")\n\t\treturn 0\n\t}\n",
       "rule": "ergo run runs only a program the direct backend built; a refusal prints its text and exits 1.",
       "killers": ["compiler/cmd/ergo:law:BuildWritesOnlyTheDirectBackendsImage"],
       "gap": "not-run-crunch"
@@ -726,7 +726,7 @@
       "origin": "wf10 SELFHOST-BUILD-ON-NB2",
       "file": "compiler/cmd/ergo/native.ergo",
       "decl": "nativeImage",
-      "from": "\tbackend.BuildFor(target, loaded, root, nativeExterns(stdDir)) catch {\n\tcase backend.Refused as r:\n\t\treturn NotBuilt{Why: r.Why}\n\t}\n",
+      "from": "\tbackend.BuildFor(target, loaded, root, nativeExterns(stdDir), links) catch {\n\tcase backend.Refused as r:\n\t\treturn NotBuilt{Why: r.Why}\n\t}\n",
       "to": "\t_ = target\n\tbackend.Unlinked.Build(loaded, root, nativeExterns(stdDir)) catch {\n\tcase backend.Refused as r:\n\t\treturn NotBuilt{Why: r.Why}\n\t}\n",
       "rule": "ergo build and run write exactly the image the direct backend (compiler/nb2/backend Direct) makes of the program the check loaded, never another road's output (here the unlinked object).",
       "killers": ["compiler/cmd/ergo:law:BuildWritesOnlyTheDirectBackendsImage"]
@@ -736,8 +736,8 @@
       "origin": "wf10 SELFHOST-BUILD-ON-NB2",
       "file": "compiler/cmd/ergo/native.ergo",
       "decl": "nativeImage",
-      "from": "\tbackend.BuildFor(target, loaded, root, nativeExterns(stdDir)) catch {\n\tcase backend.Refused as r:\n\t\treturn NotBuilt{Why: r.Why}\n\t}\n",
-      "to": "\tbackend.BuildFor(target, loaded, root, nativeExterns(stdDir)) catch {\n\tcase backend.Refused:\n\t\treturn \"\"\n\t}\n",
+      "from": "\tbackend.BuildFor(target, loaded, root, nativeExterns(stdDir), links) catch {\n\tcase backend.Refused as r:\n\t\treturn NotBuilt{Why: r.Why}\n\t}\n",
+      "to": "\tbackend.BuildFor(target, loaded, root, nativeExterns(stdDir), links) catch {\n\tcase backend.Refused:\n\t\treturn \"\"\n\t}\n",
       "rule": "A program the direct backend refuses is refused by build and run with its text and exit 1, and no file is written; the refusal is never dropped into an exit 0.",
       "killers": ["compiler/cmd/ergo:law:BuildWritesOnlyTheDirectBackendsImage"]
     },

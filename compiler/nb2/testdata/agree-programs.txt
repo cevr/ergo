@@ -20,6 +20,7 @@ capinclude=compiler/nb2/testdata/capinclude.ergo
 capreserve=compiler/nb2/testdata/capreserve.ergo
 capvalue=compiler/nb2/testdata/capvalue.ergo
 catchrest=compiler/nb2/testdata/catchrest.ergo
+clink=compiler/nb2/testdata/clink/main.ergo
 cellshare=compiler/nb2/testdata/cellshare.ergo
 celltuple=compiler/nb2/testdata/celltuple.ergo
 cloincl=compiler/nb2/testdata/cloincl.ergo
