@@ -109,22 +109,22 @@ func keepBusy(c own R, m sync.Ref[int]) { m.Set(m.Get() + 0) }
 
 test KeepEmptyClosesOne {
 	let n = sync.NewRef[int](0)
-	keepEmpty(R{n: n})
+	keepEmpty(R{n})
 	assert n.Get() == 1
 }
 
 test KeepBusyClosesOne {
 	let n = sync.NewRef[int](0)
 	let m = sync.NewRef[int](0)
-	keepBusy(R{n: n}, m)
+	keepBusy(R{n}, m)
 	assert n.Get() == 1
 }
 
 type Pair { a R, b R }
 
-func two(n sync.Ref[int]) (R, R) { (R{n: n}, R{n: n}) }
+func two(n sync.Ref[int]) (R, R) { (R{n}, R{n}) }
 
-func mkPair(n sync.Ref[int]) Pair { Pair{a: R{n: n}, b: R{n: n}} }
+func mkPair(n sync.Ref[int]) Pair { Pair{a: R{n}, b: R{n}} }
 
 func patCall(n sync.Ref[int]) {
 	let (a, b) = two(n)
