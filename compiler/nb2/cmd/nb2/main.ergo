@@ -3,7 +3,7 @@
 // (compiler/nb2/interp).
 //
 //	nb2 corpus -o DIR -std STD [-pkg NAME=FILE.ergo]... [-pkg-dir NAME=DIR]... [-manifest | -shard I/K]
-//	nb2 build -o OUT -std STD FILE.ergo
+//	nb2 build [-platform P] -o OUT -std STD FILE.ergo
 //	nb2 gap [-v] [-std STD] [-closure NAME=FILE.md]... DIR PATH...
 //	nb2 runtime -o DIR
 //	nb2 externs STD
@@ -72,7 +72,7 @@ import strings
 import time
 
 func usage() os.Exit {
-	os.Exit{Code: 2, Message: "usage: nb2 corpus -o DIR -std STD [-pkg NAME=FILE.ergo]... [-pkg-dir NAME=DIR]... [-srcgen N] [-only-srcgen] [-kind K] [-manifest | -shard I/K] | nb2 build -o OUT -std STD FILE.ergo | nb2 gap [-v] [-closure NAME=FILE.md]... DIR PATH | nb2 runtime -o DIR | nb2 laws [-by-cause] [-std STD] [-native-dir DIR] [-seed N] [-cases N] <pkg>... | nb2 asserts [-std STD] [-native-dir DIR] <target>... | nb2 externs STD | nb2 judge [-laws] -outcomes FILE [-wrong FILE] [-known FILE] [-interp-bound FILE] [-oracle TEXT]"}
+	os.Exit{Code: 2, Message: "usage: nb2 corpus -o DIR -std STD [-pkg NAME=FILE.ergo]... [-pkg-dir NAME=DIR]... [-srcgen N] [-only-srcgen] [-kind K] [-manifest | -shard I/K] | nb2 build [-platform P] -o OUT -std STD FILE.ergo | nb2 gap [-v] [-closure NAME=FILE.md]... DIR PATH | nb2 runtime -o DIR | nb2 laws [-by-cause] [-std STD] [-native-dir DIR] [-seed N] [-cases N] <pkg>... | nb2 asserts [-std STD] [-native-dir DIR] <target>... | nb2 externs STD | nb2 judge [-laws] -outcomes FILE [-wrong FILE] [-known FILE] [-interp-bound FILE] [-oracle TEXT]"}
 }
 
 func write(path string, text string) fails os.Exit needs fs.Writes {
@@ -1077,15 +1077,15 @@ func checkUniqueEnv() bool needs os.Process {
 // nativeDefault writes prog's native executable (emit.Native: the counted
 // tier, no leak check) to out, or why emit refuses it to out.why; whether
 // it wrote the executable.
-func emitDefault(prog mir.Program, rt [][]byte, checkUnique bool) []byte fails emit.NotEmitted {
+func emitDefault(t emit.Target, prog mir.Program, rt [][]byte, checkUnique bool) []byte fails emit.NotEmitted {
 	if checkUnique {
-		return try emit.LinkedRCCheckedFor(nativeTarget, rc.Insert(prog), rt, false, true)
+		return try emit.LinkedRCCheckedFor(t, rc.Insert(prog), rt, false, true)
 	}
-	try emit.NativeFor(nativeTarget, prog, rt)
+	try emit.NativeFor(t, prog, rt)
 }
 
-func nativeDefault(out string, prog mir.Program, rt [][]byte, checkUnique bool) bool fails os.Exit needs fs.Writes {
-	let image = emitDefault(prog, rt, checkUnique) catch {
+func nativeDefault(t emit.Target, out string, prog mir.Program, rt [][]byte, checkUnique bool) bool fails os.Exit needs fs.Writes {
+	let image = emitDefault(t, prog, rt, checkUnique) catch {
 	case emit.NotEmitted as n:
 		try drop(out)
 		try write(out+".why", "refused \(n.Func): \(n.Op): \(n.Why)\n")
@@ -1156,10 +1156,31 @@ func nativeRC(out string, prog mir.Program, rt [][]byte, checkUnique bool, plan 
 	true
 }
 
+// mainTargetOf is the Target of build's -platform value, refused as ergo
+// build refuses a platform the native route does not link.
+func mainTargetOf(platform string) emit.Target fails os.Exit {
+	match emit.TargetOf(platform) {
+	case option.Some as named:
+		named.Value
+	case option.None:
+		fail os.Exit{Code: 1, Message: "nb2: link platform: the native route links linux/amd64, linux/arm64, darwin/arm64 only, not \(platform)"}
+	}
+}
+
 // build writes the executable of the one-file program src (package
 // "prog") to out, lowered from its func main, or its Main when it has no
-// main.
-func build(args []string) fails os.Exit needs fs.Files | fs.Writes | modcheck.Expander | os.Process {
+// main, for the platform -platform names (as ergo build's --platform:
+// "-platform P" or "-platform=P"; linux/amd64 when absent).
+func build(all []string) fails os.Exit needs fs.Files | fs.Writes | modcheck.Expander | os.Process {
+	let mut t emit.Target = nativeTarget
+	let mut args = all
+	if all.Len() >= 2 && all[0] == "-platform" {
+		t = try mainTargetOf(all[1])
+		args = all[2:all.Len()]
+	} else if all.Len() >= 1 && strings.HasPrefix(all[0], "-platform=") {
+		t = try mainTargetOf(strings.TrimPrefix(all[0], "-platform="))
+		args = all[1:all.Len()]
+	}
 	if args.Len() != 5 || args[0] != "-o" || args[2] != "-std" {
 		return usage()
 	}
@@ -1177,7 +1198,7 @@ func build(args []string) fails os.Exit needs fs.Files | fs.Writes | modcheck.Ex
 	}
 	let plan = backend.HostedPlanFor(loaded, "prog", []driver.CLink{})
 	if plan.Hosted {
-		let objOpt = backend.EmitHosted(nativeTarget, prog, plan) catch {
+		let objOpt = backend.EmitHosted(t, prog, plan) catch {
 		case emit.NotEmitted as n:
 			try drop(out)
 			try write(out+".why", "refused \(n.Func): \(n.Op): \(n.Why)\n")
@@ -1190,7 +1211,12 @@ func build(args []string) fails os.Exit needs fs.Files | fs.Writes | modcheck.Ex
 		case option.None:
 			return os.Exit{Code: 1, Message: "nb2: hosted emit produced no object"}
 		}
-		let rt = nativert.PrebuiltLinuxAmd64Hosted()
+		let rt = backend.HostedRuntimeFor(t) catch {
+		case backend.Refused as r:
+			try drop(out)
+			try write(out+".why", "refused link: \(r.Why)\n")
+			return os.Exit{Code: 1, Message: "nb2: counted native: link refused it: see \(out).why"}
+		}
 		let img = backend.HostedImage([][]byte{obj}.Concat(rt), "main", plan, [][]byte{}) catch {
 		case objfmt.NotLinked as n:
 			try drop(out)
@@ -1209,7 +1235,11 @@ func build(args []string) fails os.Exit needs fs.Files | fs.Writes | modcheck.Ex
 			return os.Exit{Code: 1, Message: "nb2: hosted link produced no image"}
 		}
 	}
-	if !try nativeDefault(out, prog, nativert.PrebuiltLinuxAmd64(), checkUniqueEnv()) {
+	let freeRt = backend.PrebuiltFor(t) catch {
+	case backend.Refused as r:
+		return os.Exit{Code: 1, Message: "nb2: \(r.Why)"}
+	}
+	if !try nativeDefault(t, out, prog, freeRt, checkUniqueEnv()) {
 		return os.Exit{Code: 1, Message: "nb2: counted native: emit refused it: see \(out).why"}
 	}
 }
