@@ -30,9 +30,9 @@ Lexical rules, grammar, types, rows, resources, runtime, stdlib, diagnostics, in
 
 ## Surface
 
-Counted by `scripts/surface` (`go run ./scripts/surface -check docs/spec/README.md`).
+Checked by `ergo verify hygiene`; written by `ergo verify hygiene --write`.
 
-<!-- surface: go run ./scripts/surface -write docs/spec/README.md -->
+<!-- surface: ergo verify hygiene --write -->
 
 | Measure | Count | Members |
 | --- | --- | --- |
