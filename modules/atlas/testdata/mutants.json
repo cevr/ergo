@@ -8324,6 +8324,50 @@
       "killers": [
         "modules/atlas/serve:law:AServingDaemonHoldsItsTreeFromBootToItsEnd"
       ]
+    },
+    {
+      "name": "atlas-serve-served-cell-runs-in-the-daemons-own-process",
+      "origin": "ATLAS-A-SERVED-CELL-RUNS-IN-A-KERNEL-WORKER-UNDER-THE-DAEMONS-TREE",
+      "file": "modules/atlas/serve/served_cell.ergo",
+      "from": "\tlet why = w.cells.servedCellsAsk(one)\n",
+      "to": "\tlet why = \"\"\n",
+      "rule": "A served cell runs in a kernel worker whose life is a child of the daemon's handle-kernel-sup, never on a link no supervised worker life serves (a served cell runs in the daemon's own process).",
+      "killers": [
+        "modules/atlas/serve:law:AServedCellRunsInAKernelWorkerUnderTheDaemonsTree"
+      ]
+    },
+    {
+      "name": "atlas-serve-served-cell-worker-started-outside-handle-kernel-sup",
+      "origin": "ATLAS-A-SERVED-CELL-RUNS-IN-A-KERNEL-WORKER-UNDER-THE-DAEMONS-TREE",
+      "file": "modules/atlas/serve/served_cell.ergo",
+      "from": "\tStartSupervisedKernelWorker(sup, \"kernel-worker\", func() task.Task[int, kernel.WorkerNotStarted] needs time.Scheduler { task.Go() { servedCellLife(w, begun) } }) catch {\n",
+      "to": "\tStartKernelWorkerUnder(with context { time.Clock: time.NewManual(0) } { NewKernelWorkerSup() }, \"kernel-worker\", func() task.Task[int, kernel.WorkerNotStarted] needs time.Scheduler { task.Go() { servedCellLife(w, begun) } }) catch {\n",
+      "rule": "The worker of a served cell is started through StartSupervisedKernelWorker under the daemon's own handle-kernel-sup (the worker of a served cell is started outside handle-kernel-sup).",
+      "killers": [
+        "modules/atlas/serve:law:AServedCellRunsInAKernelWorkerUnderTheDaemonsTree"
+      ]
+    },
+    {
+      "name": "atlas-serve-served-cell-started-in-the-quiesced-window",
+      "origin": "ATLAS-A-SERVED-CELL-RUNS-IN-A-KERNEL-WORKER-UNDER-THE-DAEMONS-TREE",
+      "file": "modules/atlas/serve/served_cell.ergo",
+      "from": "\t\tif g.draining {\n\t\t\tadmitted.Set(false)\n",
+      "to": "\t\tif false {\n\t\t\tadmitted.Set(false)\n",
+      "rule": "A cell asked for between a cutover's quiesce and its rollback is refused by name, ServedCellsQuiescing (a cell asked for during the quiesced window is started).",
+      "killers": [
+        "modules/atlas/serve:law:AServedCellRunsInAKernelWorkerUnderTheDaemonsTree"
+      ]
+    },
+    {
+      "name": "atlas-serve-served-cell-cut-by-the-drain-is-resumed",
+      "origin": "ATLAS-A-SERVED-CELL-RUNS-IN-A-KERNEL-WORKER-UNDER-THE-DAEMONS-TREE",
+      "file": "modules/atlas/serve/served_cell.ergo",
+      "from": "\tfor id in actor.Children(hsup) {\n",
+      "to": "\tfor id in []actor.ChildID{} {\n",
+      "rule": "A drain stops every worker life under handle-kernel-sup, so after a rollback a cell runs in a fresh worker whose session the engine rebuilds from its log (a cell cut by the drain is resumed, not restarted from its log).",
+      "killers": [
+        "modules/atlas/serve:law:AServedCellRunsInAKernelWorkerUnderTheDaemonsTree"
+      ]
     }
   ]
 }

@@ -176,7 +176,7 @@ func pushCall(m mut Machine, fb mut fiber, caller frame, fn int, args []V) Resul
 	push(&fb.st, caller)
 	push(&fb.st, newFrame(m, fn, args))
 	if fb.budget > 0 && fb.stopAt == 0 && !fiberLeaf(m, fn) && fiberSpendStep(fb) {
-		fb.stopAt = fb.st.top
+		fb.stopAt = fiberStopsAll
 	}
 	kindOnly(rPushed)
 }
@@ -302,7 +302,12 @@ func invoke(m mut Machine, fb mut fiber, fn int, args []V) Result {
 		return defect(depthRefused())
 	}
 	if fb.budget > 0 && fb.stopAt == 0 && !fiberLeaf(m, fn) && fiberSpendStep(fb) {
-		fb.stopAt = fb.st.top + 1
+		// The budget ran out at this call's entry: the callee never runs
+		// and the whole fiber stops here, so its frame goes to the heap
+		// stack and every caller left inline spills below it.
+		push(&fb.st, newFrame(m, fn, args))
+		fb.stopAt = fiberStopsAll
+		return kindOnly(rPushed)
 	}
 	let mark = m.slots.Len()
 	let em = m.exitFrames.Len()
@@ -1458,6 +1463,78 @@ law LimitStepsEndsOverStepsAtItsBudget(a int8, b int8, k uint8) {
 	r.Kind == RValue && r.V.N == want
 }
 
+// fiberChainProg builds Main(b, d, k): a task calls LimitSteps(b), then
+// g(d, k), which recurses to g(0, k) (d + 1 non-leaf entries, each a
+// reduction) and calls loop(k), a leaf (its entry counts none) of k
+// back-edges that gives 7; Main joins the task and gives its exit status
+// (tasks.ergo: 0 its value, 4 OverSteps). The calls run inline below
+// HostDepth, so a charge can fall on a call whose callers are no frame
+// of the heap stack yet.
+func fiberChainProg() mir.Program {
+	let ints = []int{mir.TInt, mir.TInt, mir.TInt, mir.TInt, mir.TInt, mir.TInt, mir.TInt, mir.TInt}
+	let main = mir.NewFunc("Main", 3, ints, mir.TInt, []int{}, []mir.Ins{
+		tasksIns(mir.OClosure, 3, 1, -1, -1, 0, []int{0, 1, 2}),
+		tasksIns(mir.OConst, 4, -1, -1, -1, 0, []int{}),
+		tasksExt("ergo_task_spawn", 5, []int{3, 4, 4}),
+		tasksExt("ergo_task_join", -1, []int{5}),
+		tasksExt("ergo_task_exit", 6, []int{5}),
+		tasksIns(mir.OField, 7, 6, 0, -1, 0, []int{}),
+		tasksIns(mir.ORet, -1, 7, -1, -1, 0, []int{}),
+	}, 0)
+	let body = mir.NewFunc("body", 3, ints, mir.TInt, []int{}, []mir.Ins{
+		tasksExt("ergo_task_limit_steps", -1, []int{0}),
+		tasksIns(mir.OCall, 3, 2, -1, -1, 0, []int{1, 2}),
+		tasksIns(mir.ORet, -1, 3, -1, -1, 0, []int{}),
+	}, 0)
+	let g = mir.NewFunc("g", 2, ints, mir.TInt, []int{}, []mir.Ins{
+		tasksIns(mir.OConst, 2, -1, -1, -1, 0, []int{}),
+		tasksIns(mir.OBin, 3, 0, 2, mir.BEq, 0, []int{}),
+		tasksIns(mir.OBranch, -1, 3, 0, 1, 0, []int{}),
+		tasksIns(mir.OLabel, -1, 0, -1, -1, 0, []int{}),
+		tasksIns(mir.OCall, 6, 3, -1, -1, 0, []int{1}),
+		tasksIns(mir.ORet, -1, 6, -1, -1, 0, []int{}),
+		tasksIns(mir.OLabel, -1, 1, -1, -1, 0, []int{}),
+		tasksIns(mir.OConst, 4, -1, -1, -1, 1, []int{}),
+		tasksIns(mir.OBin, 5, 0, 4, mir.BSub, 0, []int{}),
+		tasksIns(mir.OCall, 6, 2, -1, -1, 0, []int{5, 1}),
+		tasksIns(mir.ORet, -1, 6, -1, -1, 0, []int{}),
+	}, 2)
+	let loop = mir.NewFunc("loop", 1, ints, mir.TInt, []int{}, []mir.Ins{
+		tasksIns(mir.OConst, 1, -1, -1, -1, 0, []int{}),
+		tasksIns(mir.OConst, 2, -1, -1, -1, 1, []int{}),
+		tasksIns(mir.OLabel, -1, 0, -1, -1, 0, []int{}),
+		tasksIns(mir.OBin, 3, 1, 0, mir.BLt, 0, []int{}),
+		tasksIns(mir.OBranch, -1, 3, 1, 2, 0, []int{}),
+		tasksIns(mir.OLabel, -1, 1, -1, -1, 0, []int{}),
+		tasksIns(mir.OBin, 1, 1, 2, mir.BAdd, 0, []int{}),
+		tasksIns(mir.OJump, -1, 0, -1, -1, 0, []int{}),
+		tasksIns(mir.OLabel, -1, 2, -1, -1, 0, []int{}),
+		tasksIns(mir.OConst, 4, -1, -1, -1, 7, []int{}),
+		tasksIns(mir.ORet, -1, 4, -1, -1, 0, []int{}),
+	}, 3)
+	mir.Program{Types: mir.NewTable(), Funcs: []mir.Func{main, body, g, loop}, Strs: []string{}, Entry: 0, Globals: []int{}, Inits: []int{}}
+}
+
+// ASpentBudgetStopsTheFiberAtItsCharge: a task under LimitSteps(b) that
+// runs d + 1 non-leaf entries and k back-edges (fiberChainProg) ends
+// OverSteps exactly when those d + 1 + k reductions pass b, wherever the
+// one past b falls: at a call's entry the callee never runs, and the
+// callers the interpreter ran inline unwind with it, as the compiled
+// tier's prologue trips ERGO_FIBER_OVER_STEPS (ergo_task.c).
+//
+// Kills 'interp-a-spent-call-runs-inline' (the charge at an inline call
+// marks a frame height and runs the callee: the inline callers return
+// to the task's root frame, which ends with its value).
+law ASpentBudgetStopsTheFiberAtItsCharge(a uint8, b uint8, c uint8) {
+	let budget = 1 + int(a)%40
+	let d = int(b) % 24
+	let k = int(c) % 24
+	let want = if d+1+k > budget { tasksStatusOverSteps } else { tasksStatusValue }
+	let mut m = New(fiberChainProg(), 1000000)
+	let r = Run(&m, []V{IntV(budget), IntV(d), IntV(k)})
+	r.Kind == RValue && r.V.N == want
+}
+
 // fiberStopDrains is whether frame c of a stopped fiber waits before it
 // unwinds: parked in a join (Wait's, ExitOf's or a Stop's) of a task that
 // still runs, it stops that task (fiberStopTask) and drains it, as
@@ -1510,6 +1587,13 @@ func fiberSpendStep(fb mut fiber) bool {
 	fb.budget = fb.budget - 1
 	false
 }
+
+// fiberStopsAll is the stopAt of a fiber whose step budget ran out: every
+// one of its frames unwinds when it next runs (unless masked), however
+// many frames a call left inline spill below the one that was charged.
+// A stopAt of the heap stack's height at the charge would leave the
+// charged frame and the frames above the spill point running.
+let fiberStopsAll = 9223372036854775807
 
 // fiberChildBudget is the budget an unshielded child task starts with
 // under a starter's budget b, as ergo_task_fiber.c's
