@@ -340,6 +340,7 @@
       "killers": [
         "std/time:law:SubSignFollowsInternalOrder"
       ]
-    }
+    },
+    {"name":"time-add-keeps-stale-mono","origin":"wf10 STD-TIME-ADD-MONOTONIC","file":"std/time/time.ergo","decl":"Add","from":"\tlet kept = if keep { mono } else { 0 }","to":"\tlet kept = mono","rule":"Add on a time with no monotonic reading, or one whose reading overflowed, gives a time with none (mono 0), as Go's Time.Add; == then compares the instant alone.","killers":["std/time:law:AddKeepsWallOnly","std/time:law:AddDropsAnOverflowedReading"]}
   ]
 }
