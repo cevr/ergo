@@ -1,0 +1,104 @@
+import os
+import strings
+
+func zzRun() string {
+	let base = Map[string, string]{"PATH": "/usr/bin:/bin"}
+	let cat = func() Running fails NotFound | Denied | Failed { try hostStartInteractive("cat", []string{}, base, "", "", 0s, 3, "", false, 1, "", false) }
+	let text = "line 0 0\nline 0 1\ntail 0"
+	runningText(text, 0, cat, true) + " ## " + runningText(text, 0, cat, false)
+}
+
+func zzConf() string {
+	let root = "/nonexistent/loop-probe-x"
+	let mut out = ""
+	for p in []string{"", ".", "..", "../x", "a//b/./../c/", "/", "/nonexistent/loop-probe-x/y", "-v", "x/../../y", "/nonexistent/loop-probe-xy", "sub"} {
+		out = out + confinedText(func() string fails Denied { try confine(root, p, []string{}) }) + "; " + confinedText(func() string fails Denied { try confineSink(root, p) }) + "; "
+	}
+	out
+}
+
+func zzPty(folder string) string {
+	let o = ptynativeOps{
+		run:     func(req string) (int, string, string, int, int) { rawRun(req) },
+		start:   func(rt string, ia bool, g duration, req string) (Running, int, int, int, string) { rawStart(rt, ia, g, req) },
+		goStart: func(name string, args []string, env Map[string, string], r ptynativeRoute, outPath string, errPath string) Running fails NotFound | Denied | Failed {
+			try hostStartInteractive(name, args, env, "", "", 0s, r.outKind, outPath, r.outAppend, r.errKind, errPath, r.errAppend)
+		},
+		goStartIn: func(root string, name string, args []string, env Map[string, string], r ptynativeRoute, outPath string, errPath string) Running fails NotFound | Denied | Failed {
+			try hostStartInteractiveIn(root, name, args, env, root, "", 0s, r.outKind, outPath, r.outAppend, r.errKind, errPath, r.errAppend)
+		},
+	}
+	let root = folder + "/r"
+	let _ = ptynativeSh(o, "mkdir -p \"$1\"", []string{root})
+	let env = Map[string, string]{"PATH": "/usr/bin:/bin"}
+	let mut out = ""
+	for k in 0..10 {
+		let r = ptynativeRouteOf(k)
+		let (name, args) = if r.stderr {
+			("sh", []string{"-c", "cat >&2"})
+		} else {
+			("cat", []string{})
+		}
+		ptynativePrepare(o, folder+"/out")
+		ptynativePrepare(o, folder+"/err")
+		ptynativePrepare(o, root+"/out")
+		ptynativePrepare(o, root+"/err")
+		out = out + "\(k) " + ptynativeStartText(o, func() Running fails NotFound | Denied | Failed { try o.goStart(name, args, env, r, folder+"/out", folder+"/err") }, r, folder+"/out", folder+"/err", "T")
+		out = out + " IN " + ptynativeStartText(o, func() Running fails NotFound | Denied | Failed { try o.goStartIn(root, name, args, env, r, root+"/out", root+"/err") }, r, root+"/out", root+"/err", "T") + "; "
+	}
+	out
+}
+
+law ZzBaseRunning(_ bool) {
+	let f = "/tmp/zzbase"
+	let got = strings.ReplaceAll(strings.ReplaceAll(zzRun(), "\n", "|"), f, "FOLDER")
+	assert got == "zz"
+	true
+}
+
+law ZzBaseConfine(_ bool) {
+	let f = "/tmp/zzbase"
+	let got = strings.ReplaceAll(strings.ReplaceAll(zzConf(), "\n", "|"), f, "FOLDER")
+	assert got == "zz"
+	true
+}
+
+law ZzBasePty(_ bool) {
+	let f = "/tmp/zzbase"
+	let got = strings.ReplaceAll(strings.ReplaceAll(zzPty(f), "\n", "|"), f, "FOLDER")
+	assert got == "zz"
+	true
+}
+
+type zzProbe {
+	zzFolder() string,
+
+	law ZzCaseRunning(_ bool) {
+		let f = zzFolder()
+		let got = strings.ReplaceAll(strings.ReplaceAll(zzRun(), "\n", "|"), f, "FOLDER")
+		assert got == "zz"
+		true
+	},
+
+	law ZzCaseConfine(_ bool) {
+		let f = zzFolder()
+		let got = strings.ReplaceAll(strings.ReplaceAll(zzConf(), "\n", "|"), f, "FOLDER")
+		assert got == "zz"
+		true
+	},
+
+	law ZzCasePty(_ bool) {
+		let f = zzFolder()
+		let got = strings.ReplaceAll(strings.ReplaceAll(zzPty(f), "\n", "|"), f, "FOLDER")
+		assert got == "zz"
+		true
+	},
+}
+
+type zzProbeCase { folder string } implements zzProbe
+
+func zzFolder(c zzProbeCase) string { c.folder }
+
+func zzProbeCaseOf() zzProbeCase needs os.TestAmbient { zzProbeCase{folder: os.TestFolder()} }
+
+let zzOnCase = context needs os.TestAmbient { zzProbe: zzProbeCaseOf() }
