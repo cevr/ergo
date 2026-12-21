@@ -39,8 +39,6 @@ property compiler/hygiene.SpecStatusIsGeneratedLaw tape h1:MaKwW0MTPYtZF7nSWvHUf
 property compiler/nb2/backend.CauseKeyKeepsAnExternNameWhole tape h1:1ZAxGiBLkui39QGeCOrW31ejsL0B+AUg7JTe7oXRmcc= -
 property compiler/nb2/emit.NativeForLinuxArm64IsAWellFormedImage tape h1:qKHr1asg6kwQH0esEVCHCQh8G9EMYGOf99letattsRs= -
 property compiler/nb2/fromcheck.AMatchOnASubUnionRunsAsTheGoRoute tape h1:lCaF2OY+x1XfgvCz1Jv9YYzJZ7VyatOQ4EU4JwOrNUY= -
-property compiler/nb2/fromcheck.AnOpTableFunctionTakesItsOperationsWords tape h1:GdUDgRfxRdz45KURkuQyQfCqOGgrahcNYE70OzVjUVA= -
-property compiler/nb2/fromcheck.AnOpTableFunctionTakesItsOperationsWords tape h1:QcW0To7EiiALb9c7LXjqPgm3qFj6Di/Xgz7/uq/RLA0= 1,1
 property compiler/nb2/fromcheck.BareMemberLawTrailingBlockAndGenericOpsRun tape h1:Y3m0YKuqkYIbF3vzJrjIheQGoa6oqhu4fGQU5uLSkAw= -
 property compiler/nb2/fromcheck.BareMemberLawTrailingBlockAndGenericOpsRun tape h1:pn3N3qUi8ELi8YdShRymk5t+3DiYqOGCS+HI34EDgNE= -
 property compiler/nb2/fromcheck.BareMemberLawTrailingBlockAndGenericOpsRun tape h1:8iecQbJZ8uSglTJHWu9mrvHhCfLPrWZSJHBhvrJlzfQ= -

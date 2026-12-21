@@ -173,8 +173,8 @@ func tokensRun(prog mir.Program, k int, x int) int {
 // Kills mutants 'fromcheck-tokens-a-provider-function-takes-a-word-the-table-does-not-pass'
 // (verify: "ifacemake at ...: method ... takes 3 parameters, the table's
 // call passes 2"), 'fromcheck-tokens-c-foreign-passed-in-a-direct-call-only'
-// (the same, for a row holding c.Foreign), 'fromcheck-tokens-a-tasks-block-needing-c-foreign-is-refused'
-// ("type: no c interop type c.Foreign") and
+// and 'fromcheck-tokens-a-tasks-block-needing-c-foreign-is-refused'
+// ("refused: type: no c interop type c.Foreign") and
 // 'fromcheck-tokens-a-token-takes-a-slot-in-a-blocks-bundle' (the block's
 // bundle and its row's type disagree).
 law AnOpTableFunctionTakesItsOperationsWords(row int, res int, shape int, x int where -1000 <= x && x <= 1000) {
