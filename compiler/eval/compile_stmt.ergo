@@ -94,11 +94,11 @@ func CompileTailStmtNode(prog mut Program, ctx mut CompileUnitCtx, fb mut FnBuil
 	noteKind(prog, ctx.PkgIdx, int(kd))
 	if kd == syntax.KExprStmt {
 		let x = syntax.ExprStmtOf(tr, id).X
-		let fact = compileStmtEndingFact(*ctx, fb.File, x)
+		let fact = if fb.IsLaw || !compileStmtGenericFrame(prog.Types, fb.FailsType, fb.ReturnType) { vmReturnFactNone } else { compileStmtEndingFact(*ctx, fb.File, x) }
 		if fact == vmReturnFactFailure || fact == vmReturnFactValue {
 			// A value that ends the function leaves it here, as the
 			// checker's ending fact says, as "return x" does.
-			CompileExprNode(prog, ctx, fb, x, if fact == vmReturnFactFailure { fb.FailsType } else { fb.ReturnType }, true)
+			CompileExprNode(prog, ctx, fb, x, if fact == vmReturnFactFailure && fb.FailsType != TypeVoid { fb.FailsType } else { fb.ReturnType }, true)
 			EmitOp(prog, OpReturnVal, fact, uint32(0), uint32(0), uint32(0), fb.File, id)
 			EmitOp(prog, OpUnit, uint8(0), uint32(0), uint32(0), uint32(0), fb.File, id)
 			return
@@ -186,7 +186,7 @@ func CompileStmtNode(prog mut Program, ctx mut CompileUnitCtx, fb mut FnBuilder,
 				EmitOp(prog, OpSkip, uint8(0), cIdx, uint32(0), uint32(0), fb.File, id)
 				return
 			}
-			let want = if fact == vmReturnFactFailure { fb.FailsType } else { fb.ReturnType }
+			let want = if fact == vmReturnFactFailure && compileStmtGenericFrame(prog.Types, fb.FailsType, fb.ReturnType) { fb.FailsType } else { fb.ReturnType }
 			CompileExprNode(prog, ctx, fb, res, want, true)
 			EmitOp(prog, OpReturnVal, fact, uint32(0), uint32(0), uint32(0), fb.File, id)
 		case option.None:
@@ -1784,6 +1784,31 @@ func compileStmtOpCall(prog mut Program, ctx mut CompileUnitCtx, fb mut FnBuilde
 	let m = AllocStrVal(&prog.Arena, TypeString, textOfNameNode(p, se.Sel)).Aux
 	EmitOp(prog, OpCtxCall, uint8(argN), opT, m, targRun, fb.File, id)
 	true
+}
+
+// compileStmtGenericFrame is whether a frame's fails row or result names a
+// type parameter, or a union holding one: only there can a value match
+// both at run time (T == E), so only there does a tail value leave at its
+// ending with the checker's fact; elsewhere it flows to the body's end,
+// past the block's release and a law's claim, as before.
+func compileStmtGenericFrame(tp TypePool, failsT uint32, retT uint32) bool {
+	if failsT == TypeVoid {
+		return false
+	}
+	for t in []uint32{failsT, retT} {
+		if int(t) < tp.Kind.Len() && tp.Kind[int(t)] == KindParam {
+			return true
+		}
+		if int(t) < tp.Kind.Len() && tp.Kind[int(t)] == KindUnion {
+			let start = int(tp.Aux[int(t)])
+			for i in 0..int(tp.Count[int(t)]) {
+				if tp.Kind[int(tp.FieldType[start+i])] == KindParam {
+					return true
+				}
+			}
+		}
+	}
+	false
 }
 
 // compileStmtEndingFact is the checker's ending fact for x in the file
