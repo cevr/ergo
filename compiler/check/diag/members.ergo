@@ -242,7 +242,7 @@ law AnExternInterfacesMethodMayWriteItsNeedsAsStageZeroAdmits(n int) {
 	let k = (n%3 + 3) % 3
 	let head = []string{"type Svc", "extern go hash.Svc type Svc", "extern go github.com/cevr/ergo/runtime/rt.Svc type Svc"}[k]
 	let bySelf = n/3%2 == 1
-	let c = n/6%3
+	let c = n / 6 % 3
 	let clause = if c == 0 { "" } else if c == 1 { " needs Store" } else { " needs go.Foreign" }
 	let param = if bySelf { "x Self" } else { "x int" }
 	let src = head + " {\n\tGet(" + param + ") int" + clause + ",\n\tPut(x int) int,\n}\n"
