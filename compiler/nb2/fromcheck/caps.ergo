@@ -531,7 +531,7 @@ func contextNeedsTestAmbient(pb mut Pb, fb mut Fb, file int, cd syntax.ContextDe
 // ContextNeedingAmbientIsRefusedToALawCase: a member law under a named
 // context whose header row lists Ambient is refused by name for every
 // input: a law case never holds the authority to choose the host, and the Go route
-// skips the law under such a context (rows.md, Contexts 4).
+// skips the law under such a context (rows.md, Named contexts).
 //
 // Kills mutant 'fromcheck-context-needing-ambient-runs-its-law' (Ambient
 // is passed as nothing, so the context is built and the law runs).

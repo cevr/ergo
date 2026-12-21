@@ -17,7 +17,7 @@ import option
 // at run time; whether a function may call C or choose the host is the
 // checker's fact (rows.md, Capability rows 4). TestAmbient's one
 // operation is unexported too, but its provider carries the case's folder
-// (rows.md, Test's ambient 6), which prelude.TestFolder reads: a token is
+// (rows.md, Test's ambient), which prelude.TestFolder reads: a token is
 // admitted by name, never by having no exported operation.
 // So a token is passed as nothing: rowMembers leaves it out of every needs
 // row it lists, and with it every reader of a row (capParams, capArgs,
