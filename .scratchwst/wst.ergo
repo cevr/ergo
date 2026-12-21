@@ -1,0 +1,38 @@
+import testing
+
+let wstG = wstF()
+
+let wstK = []int{4, 5}
+
+func wstF() int { wstK[0] }
+
+let wstK2 = []int{4, 5}
+
+func wstF2() int { wstK2[0] }
+
+let wstG2 = wstF2()
+
+law TopG() { wstG == 4 }
+
+law TopG2() { wstG2 == 4 }
+
+type stP {
+	k int,
+} implements testing.Stage[int, int]
+
+func Do(st stP, a int) fails testing.Refused {
+	let _ = (st, a)
+}
+
+func Advance(st stP, d duration) {
+	let _ = (st, d)
+}
+
+func Settle(st stP) {
+	let _ = st
+}
+
+func Show(st stP) int {
+	let _ = st
+	wstG2
+}

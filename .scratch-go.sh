@@ -1,0 +1,1 @@
+R=$PWD; (cd compiler && ../bin/ergo build -o ../bin/ergo-self ./cmd/ergo) || exit 9; cd .scratchwst && for b in ergo ergo-self; do echo "== $b"; ERGO_STD="$R/std" CI=1 timeout 1500 "$R/bin/$b" test --fresh -j 1 . 2>&1 | grep -a -v "runs: --fresh" | grep -a "Stage\|PASS\|FAIL" | cut -c1-300 | head -20; done
