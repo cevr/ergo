@@ -42,22 +42,22 @@ type Copies {
 	// named c is that call, never the copy.
 	law TextIsCsBytesToTheNul(s string, seed uint8, size uint16, cut uint16, to uint8) {
 		let clean = strings.ReplaceAll(s, "\x00", "\x01")
-		let n = 1 + int(size) % 4096
+		let n = 1 + int(size)%4096
 		let mut wb = []byte{}
 		for i in 0..n {
-			wb = wb.Append(uint8(1 + (i * 7 + int(seed)) % 255))
+			wb = wb.Append(uint8(1 + (i*7+int(seed))%255))
 		}
 		let wide = wb.Text()
-		let whole = Dup(clean) == clean && Dup(wide) == wide && Dup("") == "" && Dup(clean + "\x00" + wide) == clean
+		let whole = Dup(clean) == clean && Dup(wide) == wide && Dup("") == "" && Dup(clean+"\x00"+wide) == clean
 		let at = int(cut) % (clean.Len() + 1)
 		let suffix = clean[at:clean.Len()]
 		let h = (clean + "\x00").Bytes()
-		let found = Found(h, suffix + "\x00") == suffix
+		let found = Found(h, suffix+"\x00") == suffix
 		let other = if to == uint8(0) { uint8(1) } else { to }
 		let first = if at < clean.Len() { clean[at] } else { uint8(0) }
-		let changed = if other == first { uint8(other % 255 + 1) } else { other }
+		let changed = if other == first { uint8(other%255 + 1) } else { other }
 		let again = if at < clean.Len() {
-			Twice(h, suffix + "\x00", changed) == suffix + "\x00" + []byte{changed}.Text() + suffix[1:suffix.Len()]
+			Twice(h, suffix+"\x00", changed) == suffix+"\x00"+[]byte{changed}.Text()+suffix[1:suffix.Len()]
 		} else {
 			true
 		}
@@ -112,6 +112,6 @@ func Text(b ctextBox, p int) int { b.K + p }
 
 // ctextNamedLocal calls Text on a local named c.
 func ctextNamedLocal() int {
-	let c = ctextBox{K: 1}
+	let c = ctextBox{1}
 	c.Text(0)
 }
