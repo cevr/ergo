@@ -620,6 +620,12 @@ void ergo_actor_release(ErgoActor *a) {
         if (sp->drop_state != NULL) {
             sp->drop_state(a->state[0]);
         }
+        /* A Finished or Failed end's value is the record's too (actor.h,
+           drop_out): the readers borrowed it until now. */
+        if ((a->exit_kind == ERGO_EXIT_FINISHED || a->exit_kind == ERGO_EXIT_FAILED) && a->exit_value != NULL &&
+            sp->drop_out != NULL) {
+            sp->drop_out(a->exit_value);
+        }
         if (a->ext != NULL) {
             Last *l = a->ext->last;
             if (l != NULL) {
@@ -2182,6 +2188,11 @@ static bool handle(ErgoActor *a, Node *nd) {
            the Done can no longer have a Send admitted and then dropped. */
         atomic_fetch_or_explicit(&a->gate, GATE_CLOSED, memory_order_seq_cst);
         if (r != NULL) {
+            /* The asker's own reference, taken before answer can wake it:
+               the record keeps the exit's (actor.h). */
+            if (o != NULL && sp->dup_out != NULL) {
+                sp->dup_out(o);
+            }
             answer(r, ERGO_SEND_OK, o);
         }
         finish(a, ERGO_EXIT_FINISHED, o, ERGO_REASON_NONE);
