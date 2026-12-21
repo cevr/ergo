@@ -116,7 +116,7 @@ func barelawsHarnessCaps(pb mut Pb, fb mut Fb, at int, s store.Store, row dense.
 		case option.None:
 		}
 		if !(try barelawsHarnessHolds(pb, at, s, t, c)) {
-			return refuse("law: \(name) needs \(c.key), which a law case's harness does not hold (rows.md, Named contexts)")
+			return refuse("law: the harness of a law case does not hold \(c.key), the capability \(name) asks for (rows.md, Named contexts)")
 		}
 		if c.key == "prelude.TestLoopback" {
 			out = out.Append(try capsRunnerGrant(pb, fb, c))
@@ -137,7 +137,7 @@ func barelawsHarnessCaps(pb mut Pb, fb mut Fb, at int, s store.Store, row dense.
 // Capability rows 4): the runner's TestLoopback, and a foreign authority
 // (go.Foreign, c.Foreign) by the checker's own rule, types.ForeignAuthority,
 // which builtHeld (check/providing) asks of the same row. A package's own
-// type named Foreign is not one. It never holds Ambient (rows.md, Entry 4).
+// type named Foreign is not one. It never holds Ambient (rows.md, Capability rows 4).
 func barelawsHarnessHolds(pb mut Pb, at int, s store.Store, t dense.ID[store.TKey], c capRef) bool fails Refused {
 	if c.key == "prelude.TestLoopback" {
 		return true
@@ -178,7 +178,7 @@ law LawCaseHoldsTheForeignAuthorities(k int, x int) {
 	let row = barelawsHarnessRows[(k%5+5)%5]
 	let (mp, err) = barelawsHarnessProg(barelawsHarnessSrc(row))
 	if row == " needs Foreign" {
-		return mp == option.None && strings.Contains(err, "Of needs m.Foreign, which a law case's harness does not hold")
+		return mp == option.None && strings.Contains(err, "does not hold m.Foreign, the capability Of asks for")
 	}
 	let prog = match mp {
 	case option.Some as pr:
