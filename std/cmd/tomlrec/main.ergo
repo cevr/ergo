@@ -1,0 +1,79 @@
+// The scratch recorder of std/toml/testdata/go-answers.txt; not committed.
+
+import io
+import os
+import strconv
+import strings
+
+extern go github.com/cevr/ergo/runtime/v1.TOMLUnrepresentable type Unrepresentable { Key string, Reason string }
+
+extern go github.com/cevr/ergo/runtime/v1.TOMLFromJSON func fromJSON(text string) string fails Unrepresentable
+
+func hexOf(s string) string {
+	if s == "" {
+		return "-"
+	}
+	let digits = "0123456789abcdef"
+	let mut b = MakeSlice[byte](s.Len() * 2)
+	for i in 0..s.Len() {
+		let c = int(s[i])
+		b = b.Append(digits[c>>4]).Append(digits[c&15])
+	}
+	b.Text()
+}
+
+func outcome(text string) string {
+	let t = fromJSON(text) catch { case Unrepresentable as e: return "x\t" + hexOf(text) + "\t" + hexOf(e.Key) + "\t" + hexOf(e.Reason) }
+	"t\t" + hexOf(text) + "\t" + hexOf(t)
+}
+
+func oneByte(c int) string { MakeSlice[byte](1).Append(byte(c)).Text() }
+
+func record() needs io.Stdout {
+	io.Stdout.Println("# std toml's Go answers (runtime/v1.TOMLFromJSON) recorded once while Go lived, by the scratch program of unit STD-TOML-HOLDS-A-RECORDED-CORPUS-OF-GOS-ANSWERS r1. Fields are tab separated; a text is hex bytes, '-' is empty.")
+	io.Stdout.Println("# t INPUT OUTPUT: the JSON text INPUT is the TOML text OUTPUT.")
+	io.Stdout.Println("# x INPUT KEY REASON: INPUT is refused with Unrepresentable{KEY, REASON}.")
+	io.Stdout.Println("# n COUNT KEY REASON: the refusal of {\"a\": followed by COUNT opening brackets and nothing else.")
+	let authored = []string{
+		"", " ", "null", "true", "1", "\"a\"", "[]", "[{}]", "{}", " \t\r\n{ } \n", "{}{}", "{} x", "{}\x00", "\xef\xbb\xbf{}", "\x0b{}",
+		"{\"a\":null}", "{\"a\":{\"b\":null}}", "{\"a\":[1,null]}", "{\"a\":[[0],[1,2,null]]}", "{\"a\":[{},{\"b\":[null]}]}", "{\"a b\":{\"\":{\"c.d\":null}}}", "{\"\":null}", "{\"\":{\"b\":null}}",
+		"{\"a\":0}", "{\"a\":-0}", "{\"a\":9223372036854775807}", "{\"a\":9223372036854775808}", "{\"a\":-9223372036854775808}", "{\"a\":-9223372036854775809}", "{\"a\":[1,18446744073709551615]}", "{\"a\":{\"b\":99999999999999999999999}}",
+		"{\"a\":9223372036854775808.0}", "{\"a\":1.0}", "{\"a\":-0.0}", "{\"a\":1.50}", "{\"a\":1e5}", "{\"a\":1E5}", "{\"a\":1e+05}", "{\"a\":1.25E-7}", "{\"a\":1e999}", "{\"a\":5e-324}", "{\"a\":0e0}",
+		"{\"a\":01}", "{\"a\":-}", "{\"a\":-01}", "{\"a\":+1}", "{\"a\":.5}", "{\"a\":1.}", "{\"a\":1.e2}", "{\"a\":1e}", "{\"a\":1e+}", "{\"a\":1e-x}", "{\"a\":0x10}", "{\"a\":1_0}", "{\"a\":-", "{\"a\":1", "{\"a\":1.", "{\"a\":1e",
+		"{\"a\":true}", "{\"a\":false}", "{\"a\":tru}", "{\"a\":True}", "{\"a\":nul}", "{\"a\":nulll}", "{\"a\":falsey}", "{\"a\":NaN}", "{\"a\":Infinity}", "{\"a\":\"NaN\",\"b\":\"Infinity\",\"c\":\"-Infinity\"}",
+		"{\"a\":[]}", "{\"a\":[ ]}", "{\"a\":[[]]}", "{\"a\":[1,\"b\",true,2.5]}", "{\"a\":[{}]}", "{\"a\":[{\"x\":1},{}]}", "{\"a\":[{\"x\":1,\"y z\":[{\"w\":{}}]}]}", "{\"a\":[[{\"b\":{\"c\":1}}]]}", "{\"a\":[1,]}", "{\"a\":[,1]}", "{\"a\":[1 2]}", "{\"a\":[1}", "{\"a\":[1]", "{\"a\":]}",
+		"{\"a\":{}}", "{\"a\":{},\"b\":{}}", "{\"a\":{\"b\":{}}}", "{\"a\":{\"b\":1},\"c\":2}", "{\"a\":{\"b\":{\"c\":{\"d\":1}},\"e\":2},\"f\":[3],\"g\":{}}", "{\"x y\":{\"\":{\"k.l\":1,\"é\":{\"m\":2}}}}", "{\"z\":1,\"a\":2,\"M\":3,\"0\":4,\"-\":5,\"_\":6}", " { \"a\" : { \"b\" : [ 1 , { \"c\" : 2 } ] } , \"d\" : 3 } ",
+		"{\"a\":1,\"a\":2}", "{\"a\":1,\"b\":2,\"a\":null}", "{\"a\":{\"b\":1,\"b\":2}}", "{\"a\":[0,{\"b\":1,\"b\":2}]}", "{\"a\":1,\"\\u0061\":2}", "{\"\":1,\"\":2}", "{\"a\":{\"b\":1},\"b\":1,\"A\":1}",
+		"{\"a\":1,}", "{,}", "{\"a\"}", "{\"a\" 1}", "{\"a\"::1}", "{\"a\":}", "{a:1}", "{1:1}", "{'a':1}", "{\"a\":1;\"b\":2}", "{\"a\":1 \"b\":2}", "{\"a\":1]", "}", "{\"a\":1}}", "// c\n{}", "{\"a\":1/**/}",
+		"{\"a\":\"\"}", "{\"a\":\"é世界😀\"}", "{\"a\":\"\\u00e9\\u4E16\\ud83d\\ude00\"}", "{\"a\":\"\\u0000\\u001f\\u007f\\u0080\\u2028\"}", "{\"a\":\"\\ud800\"}", "{\"a\":\"\\ud800x\"}", "{\"a\":\"\\ud800\\n\"}", "{\"a\":\"\\ud800\\u0041\"}", "{\"a\":\"\\ud800\\ud83d\\ude00\"}", "{\"a\":\"\\ud800\\ud800\"}", "{\"a\":\"\\udbff\\udfff\"}", "{\"a\":\"\\udc00\"}", "{\"a\":\"\\udc7f\"}", "{\"a\":\"\\udc80\"}", "{\"a\":\"\\udcff\"}", "{\"a\":\"\\udd00\"}", "{\"a\":\"\\udfff\"}", "{\"a\":\"\\udcc3\\udca9\"}", "{\"a\":\"\\ufffd\\uffff\"}",
+		"{\"a\":\"\\u\"}", "{\"a\":\"\\u12\"}", "{\"a\":\"\\u12", "{\"a\":\"\\u123g\"}", "{\"a\":\"\\ug123\"}", "{\"a\":\"\\U0041\"}", "{\"a\":\"\\", "{\"a\":\"b", "{\"a\":\"b\\\"}", "{\"a",
+		"{\"\\udc80\":1}", "{\"a\":{\"\\udcff\":1}}", "{\"\\udcc3\\udca9\":1}", "{\"\\ud800\":1}", "{\"a\":[\"b\",\"\\udc80\"]}", "{\"a\\nb\":{\"c\\\"d\":1}}", "{\"😀\":{\"ключ\":[\"значение\"]}}",
+		"{\"a\":\"\xc3\xa9\"}", "{\"a\":\"\xc3\"}", "{\"a\":\"\xed\xa0\x80\"}", "{\"a\":\"\xc0\x80\"}", "{\"a\":\"\xf4\x90\x80\x80\"}",
+		"{\"Label\":\"l\",\"Ratio\":0.5,\"Mode\":{\"_tag\":\"shut\",\"Reason\":\"r\"},\"Inner\":{\"Name\":\"n\",\"Count\":3},\"Items\":[{\"Name\":\"i\"},{\"Name\":\"j\"}],\"Notes\":{\"k 1\":\"v\"}}",
+	}
+	for text in authored {
+		io.Stdout.Println(outcome(text))
+	}
+	// Every cut of one document, so each place a text can end is asked.
+	let whole = "{\"a\":{\"b\\u00e9\":[1,-2.5e+3,{\"c\":true}]},\"d\":false,\"e\":\"\\ud83d\\ude00\\n\"}"
+	for i in 1..whole.Len()+1 {
+		io.Stdout.Println(outcome(whole.Slice(0, i)))
+	}
+	// Every byte in a value, after a backslash, in a key and as a value.
+	for c in 0..256 {
+		let one = oneByte(c)
+		io.Stdout.Println(outcome("{\"a\":\"" + one + "\"}"))
+		io.Stdout.Println(outcome("{\"a\":\"\\" + one + "\"}"))
+		io.Stdout.Println(outcome("{\"" + one + "\":1}"))
+		io.Stdout.Println(outcome("{\"a\":" + one + "}"))
+	}
+	for n in []int{9999, 10000} {
+		let line = outcome("{\"a\":" + strings.Repeat("[", n))
+		let f = strings.Split(line, "\t")
+		io.Stdout.Println("n\t" + strconv.Itoa(n) + "\t" + f[2] + "\t" + f[3])
+	}
+}
+
+func main() needs os.Ambient {
+	with context { io.Stdout: io.NewHost() } { record() }
+}
