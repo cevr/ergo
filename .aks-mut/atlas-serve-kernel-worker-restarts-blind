@@ -1,0 +1,314 @@
+// Package serve's kernel-worker supervision: a kernel worker's life runs as
+// a Temporary child of handle-kernel-sup, never restarted blind by its
+// supervisor: a crashed worker drops so host.Engine can restart it from its
+// log on the next cell, and daemon shutdown or a core RestForOne reset
+// stops any still-running worker life. Two doors start a life, one body:
+// StartSupervisedKernelWorker under a daemon's handle-kernel-sup, and
+// StartKernelWorkerUnder under a supervisor the caller made with
+// NewKernelWorkerSup (a command with no daemon, such as atlas kernel-cell).
+import actor
+import github.com/cevr/ergo/modules/atlas/memory
+import machines
+import option
+import queue
+import scope
+import supervise
+import strings
+import sync
+import task
+import time
+
+// kernelWorkerCrash is the typed failure a law's worker life ends with when
+// it is told to crash.
+type kernelWorkerCrash {}
+
+// NewKernelWorkerSup starts a supervisor of kernel worker lives with
+// handle-kernel-sup's own policy (DefaultWorkerPolicy): the daemon's
+// handle-kernel-sup is one, and a command with no daemon makes its own.
+func NewKernelWorkerSup() actor.DynamicSupervisor needs time.Scheduler | time.Clock {
+	actor.StartDynamicSupervisor(DefaultWorkerPolicy())
+}
+
+// StartKernelWorkerUnder attaches the kernel worker life start starts as a
+// Temporary child of hsup, a supervisor NewKernelWorkerSup made. It refuses
+// with SupervisionFailed when hsup is stopped or gave up.
+func StartKernelWorkerUnder[T, E](
+	hsup actor.DynamicSupervisor,
+	name string,
+	start own func() task.Task[T, E] needs time.Scheduler,
+) fails ServeError needs time.Scheduler {
+	let spec = actor.PermanentChild(name, func() actor.Target needs time.Scheduler { actor.FromTask(start) })
+	let _ = actor.AddChild(hsup, spec) catch {
+	case actor.Stopped:
+		return SupervisionFailed{Reason: "handle-kernel-sup stopped"}
+	case supervise.GaveUp as g:
+		return SupervisionFailed{Reason: "handle-kernel-sup gave up: \(g.Reason)"}
+	}
+}
+
+// StartSupervisedKernelWorker attaches the kernel worker life start starts
+// as a Temporary child of sup's handle-kernel-sup. It refuses with
+// SupervisionFailed when handle-kernel-sup is unavailable (down or its
+// reference cleared), stopped, or gave up.
+func StartSupervisedKernelWorker[T, E](
+	sup DaemonSupervisor,
+	name string,
+	start own func() task.Task[T, E] needs time.Scheduler,
+) fails ServeError needs time.Scheduler {
+	let hsup = try kernelWorkerHandleSup(sup)
+	try StartKernelWorkerUnder(hsup, name, start)
+}
+
+// kernelWorkerHandleSup reads the current handle-kernel-sup supervisor from
+// sup, refusing when the daemon has none (down or quiesced).
+func kernelWorkerHandleSup(sup DaemonSupervisor) actor.DynamicSupervisor fails ServeError {
+	match sup.Handles.HandleSupRef.Get() {
+	case option.Some[actor.DynamicSupervisor] as d:
+		d.Value
+	case option.None:
+		SupervisionFailed{Reason: "handle-kernel-sup unavailable"}
+	}
+}
+
+// kernelWorkerLife is one scripted worker life of the law: its gate takes
+// how it ends (below zero: a crash) and alive says it runs.
+type kernelWorkerLife { gate queue.Queue[int], alive sync.Ref[bool] }
+
+// kernelWorkerTally is what the law counts: the lives the supervisor
+// started (starts), the lives running now (running), and every life the
+// door accepted, oldest first.
+type kernelWorkerTally { starts sync.Ref[int], running sync.Ref[int], lives sync.Ref[[]kernelWorkerLife] }
+
+// kernelWorkerDoor is the door a law's lives start through: the daemon's
+// handle-kernel-sup (bare false), or a supervisor of its own (bare true,
+// the one in mine).
+type kernelWorkerDoor { sup DaemonSupervisor, bare bool, mine sync.Ref[actor.DynamicSupervisor] }
+
+// kernelWorkerStart starts one life through d.
+func kernelWorkerStart(d kernelWorkerDoor, start own func() task.Task[int, kernelWorkerCrash] needs time.Scheduler) fails ServeError needs time.Scheduler {
+	if d.bare {
+		try StartKernelWorkerUnder(d.mine.Get(), "kernel-worker", start)
+	} else {
+		try StartSupervisedKernelWorker(d.sup, "kernel-worker", start)
+	}
+}
+
+// kernelWorkerChildren is how many children the supervisor of d's lives has
+// now, read from the daemon's own handle-kernel-sup reference; -1 when the
+// daemon has none.
+func kernelWorkerChildren(d kernelWorkerDoor) int {
+	if d.bare {
+		return actor.Count(d.mine.Get())
+	}
+	match d.sup.Handles.HandleSupRef.Get() {
+	case option.Some[actor.DynamicSupervisor] as h:
+		actor.Count(h.Value)
+	case option.None:
+		-1
+	}
+}
+
+// kernelWorkerStop stops d: the daemon's whole tree, or the own supervisor.
+func kernelWorkerStop(d kernelWorkerDoor) bool {
+	if d.bare {
+		actor.Shutdown(d.mine.Get()) catch {
+		case supervise.GaveUp:
+			return false
+		}
+		return true
+	}
+	ShutdownDaemonSupervisor(d.sup) catch {
+	case ServeError:
+		return false
+	}
+	true
+}
+
+// kernelWorkerReset resets the supervisor of d's lives as a core
+// RestForOne reset does: the daemon's pool-hold-scheduler crashes, so
+// handle-kernel-sup and every later child start again; the own supervisor
+// is stopped and a fresh one takes its place.
+func kernelWorkerReset(d kernelWorkerDoor) needs time.Scheduler | time.Clock {
+	if d.bare {
+		actor.Shutdown(d.mine.Get()) catch {
+		case supervise.GaveUp:
+		}
+		d.mine.Set(NewKernelWorkerSup())
+		return
+	}
+	match d.sup.Handles.HoldSchedRef.Get() {
+	case option.Some as a:
+		let _ = a.Value.Ask(HoldCrashProbe{Reason: "kernel-worker reset"}) catch {
+		case actor.Stopped | ServeError:
+			machines.Ignore
+		}
+	case option.None:
+	}
+}
+
+// kernelWorkerBegin starts one scripted life through d, counting it in t;
+// false when d refused it.
+func kernelWorkerBegin(t kernelWorkerTally, d kernelWorkerDoor) bool needs time.Scheduler {
+	let life = kernelWorkerLife{gate: queue.New[int](1), alive: sync.NewRef(false)}
+	d.kernelWorkerStart(func() task.Task[int, kernelWorkerCrash] needs time.Scheduler {
+		t.starts.Update(func(n int) int { n + 1 })
+		task.Go() { kernelWorkerBody(t.running, life) }
+	}) catch {
+	case ServeError:
+		return false
+	}
+	t.lives.Update(func(xs []kernelWorkerLife) []kernelWorkerLife { xs.Append(life) })
+	true
+}
+
+// kernelWorkerEndOldest ends the oldest life still running with how (below
+// zero: a crash); false when none runs.
+func kernelWorkerEndOldest(t kernelWorkerTally, how int) bool {
+	for l in t.lives.Get() {
+		if l.alive.Get() {
+			l.gate.Push(how) catch {
+			case queue.Closed:
+				return false
+			}
+			return true
+		}
+	}
+	false
+}
+
+// kernelWorkerRun runs ops through d (op mod 5: 0 a start, 1 the oldest
+// running life crashes, 2 it ends as the engine's close ends it, 3 a core
+// reset, 4 the daemon's stop) and gives what it saw after each, or "broken
+// <i>" at the first op after which a life runs that is not a child of the
+// supervisor, a crashed or ended life was started again, a reset or stop
+// left a life running, or a start after the stop was not refused.
+func kernelWorkerRun(d kernelWorkerDoor, clk time.Manual, ops []int) []string needs time.Scheduler | time.Clock {
+	let t = kernelWorkerTally{starts: sync.NewRef(0), running: sync.NewRef(0), lives: sync.NewRef[[]kernelWorkerLife]([]kernelWorkerLife{})}
+	let mut seen = []string{}
+	let mut expected = 0
+	let mut accepted = 0
+	let mut stopped = false
+	let mut i = 0
+	for raw in ops {
+		let op = ((raw % 5) + 5) % 5
+		let mut refused = false
+		if op == 0 {
+			if t.kernelWorkerBegin(d) {
+				accepted = accepted + 1
+				expected = expected + 1
+			} else {
+				refused = true
+			}
+		} else if op == 1 || op == 2 {
+			if !stopped && t.kernelWorkerEndOldest(if op == 1 { -1 } else { 1 }) {
+				expected = expected - 1
+			}
+		} else if op == 3 {
+			if !stopped {
+				d.kernelWorkerReset()
+				expected = 0
+			}
+		} else if !stopped {
+			if !d.kernelWorkerStop() {
+				return seen.Append("broken \(i): the stop failed")
+			}
+			stopped = true
+			expected = 0
+		}
+		clk.Advance(0s)
+		let running = t.running.Get()
+		let children = if stopped { 0 } else { d.kernelWorkerChildren() }
+		let held = running == expected && children == expected && t.starts.Get() == accepted && (op != 0 || refused == stopped)
+		if !held {
+			return seen.Append("broken \(i): op \(op) running \(running) children \(children) starts \(t.starts.Get()) expected \(expected) accepted \(accepted) refused \(refused) stopped \(stopped)")
+		}
+		seen = seen.Append("\(op) \(running) \(t.starts.Get()) \(refused)")
+		i = i + 1
+	}
+	if !stopped {
+		if !d.kernelWorkerStop() {
+			return seen.Append("broken: the last stop failed")
+		}
+		clk.Advance(0s)
+	}
+	if t.running.Get() != 0 {
+		return seen.Append("broken: a life runs after the stop")
+	}
+	if t.kernelWorkerBegin(d) {
+		return seen.Append("broken: a start after the stop was not refused")
+	}
+	seen
+}
+
+// kernelWorkerBody counts itself running until it ends, fails
+// kernelWorkerCrash when its gate says crash, else returns what the gate
+// gave.
+func kernelWorkerBody(running sync.Ref[int], life kernelWorkerLife) int fails kernelWorkerCrash {
+	running.Update(func(n int) int { n + 1 })
+	life.alive.Set(true)
+	scope.OnExit() {
+		life.alive.Set(false)
+		running.Update(func(n int) int { n - 1 })
+	}
+	let n = life.gate.Pop() catch {
+	case queue.Closed:
+		return 0
+	}
+	if n < 0 {
+		return kernelWorkerCrash
+	}
+	n
+}
+
+// kernelWorkerDaemon boots a daemon's supervision tree on store at clk's
+// time.
+func kernelWorkerDaemon(store memory.Store) DaemonSupervisor fails ServeError needs time.Scheduler | time.Clock {
+	let cfg = DefaultDaemonConfig("srv-kw", 1)
+	let boot = try BootReconcileDaemon(store, cfg, int64(1700000000000), "kw-boot")
+	try StartDaemonSupervisor(store, cfg, boot, func(_ HoldSweepEmitted) {})
+}
+
+// EachKernelWorkerLifeIsAChildOfHandleKernelSup: over drawn starts,
+// crashes, ends, core resets and one stop, every worker life that runs is
+// a child of handle-kernel-sup (the supervisor's children are exactly the
+// running lives); a crashed or ended life is gone from the children and the
+// supervisor never starts it again (host.Engine restarts a worker from its
+// log, by a start of its own); a core reset and the daemon's stop leave no
+// life running; a start after the stop is refused SupervisionFailed, and so
+// is one when the daemon has no handle-kernel-sup. The same ops through
+// StartKernelWorkerUnder, under a supervisor of NewKernelWorkerSup, see the
+// same: a command with no daemon supervises its lives as the daemon does.
+law EachKernelWorkerLifeIsAChildOfHandleKernelSup(ops []int) {
+	let clk = time.NewManual(1700000000)
+	with context { time.Scheduler: clk, time.Clock: clk } {
+		let sup = kernelWorkerDaemon(memory.New()) catch {
+		case ServeError:
+			return false
+		}
+		let spare = kernelWorkerDaemon(memory.New()) catch {
+		case ServeError:
+			return false
+		}
+		let daemon = kernelWorkerDoor{sup: sup, bare: false, mine: sync.NewRef(NewKernelWorkerSup())}
+		let viaDaemon = daemon.kernelWorkerRun(clk, ops)
+		let bare = kernelWorkerDoor{sup: spare, bare: true, mine: sync.NewRef(NewKernelWorkerSup())}
+		let viaBare = bare.kernelWorkerRun(clk, ops)
+		ShutdownDaemonSupervisor(spare) catch {
+		case ServeError:
+			return false
+		}
+		sup.Handles.HandleSupRef.Set(option.None)
+		let gone = kernelWorkerDoor{sup: sup, bare: false, mine: daemon.mine}
+		let t = kernelWorkerTally{starts: sync.NewRef(0), running: sync.NewRef(0), lives: sync.NewRef[[]kernelWorkerLife]([]kernelWorkerLife{})}
+		let refusedMissing = !t.kernelWorkerBegin(gone)
+		actor.Shutdown(daemon.mine.Get()) catch {
+		case supervise.GaveUp:
+		}
+		viaDaemon == viaBare && refusedMissing && !kernelWorkerBroken(viaDaemon)
+	}
+}
+
+// kernelWorkerBroken is whether a run's last line says it broke.
+func kernelWorkerBroken(seen []string) bool {
+	seen.Len() > 0 && strings.HasPrefix(seen[seen.Len()-1], "broken")
+}
