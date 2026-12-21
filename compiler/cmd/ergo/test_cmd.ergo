@@ -283,7 +283,7 @@ func RunTestExecHost(args []string, workDir string, environ []string, tooling To
 		rand.Random: rand.NewHost(),
 		rand.Secure: rand.NewSecureHost(),
 	} {
-		laws.NewLawHost(tooling.Workers, option.Some[fs.Host]{Value: files}, func(dir string, use func(fs.HostRoot)) fails fs.NotFound | fs.Denied | fs.Failed {
+		laws.NewLawHost(tooling.Workers, option.Some[fs.Host]{Value: files}, option.Some[exec.Host]{Value: exec.NewHost()}, func(dir string, use func(fs.HostRoot)) fails fs.NotFound | fs.Denied | fs.Failed {
 			with amb {
 				let r = try fs.OpenRoot(dir)
 				use(r)
@@ -719,7 +719,7 @@ func testCmdPastTheBudget(cases []backend.TestCase, host option.Option[laws.LawH
 			if laws.StepBudgetSpent(r.Why) {
 				spent = spent.Append(c.Name)
 			}
-		case backend.CasePass | backend.CaseFail | backend.CaseDisagree:
+		case backend.CasePass | backend.CaseFail | backend.CaseDisagree | backend.CaseUnlisted:
 		}
 	}
 	if spent.Len() == 0 || cacheRoot == "" {
@@ -768,18 +768,24 @@ func testCmdCasesOutput(cases []backend.TestCase) backend.Tested fails backend.R
 	let mut failed = 0
 	let mut refused = 0
 	for c in cases {
-		total = total + 1
 		match c.Outcome {
+		case backend.CaseUnlisted:
+			// The Go route lists no such obligation: no line, no count.
+			continue
 		case backend.CasePass as p:
+			total = total + 1
 			passed = passed + 1
 			lines = lines.Append(if p.Note == "" { "ok \(c.Label)" } else { "ok \(c.Label) (\(p.Note))" })
 		case backend.CaseFail as f:
+			total = total + 1
 			failed = failed + 1
 			lines = lines.Append(if f.At == "" { "FAIL \(c.Label): \(f.Why)" } else { "FAIL \(c.Label) \(f.At): \(f.Why)" })
 		case backend.CaseRefused as r:
+			total = total + 1
 			refused = refused + 1
 			lines = lines.Append("REFUSED \(c.Label): \(r.Why)")
 		case backend.CaseDisagree as g:
+			total = total + 1
 			failed = failed + 1
 			lines = lines.Append("DISAGREE \(c.Label): \(g.Why)")
 		}

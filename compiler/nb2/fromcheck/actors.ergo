@@ -19,9 +19,10 @@ import strings
 // and the emitter refuses the model's calls by that name.
 //
 // What AR-4 does not lower is refused by name with its unit: a limit
-// above 0 (supervision, AR-9), a state with an exit action (AR-7), and a
-// step that fails (AR-4b). An entry's timer and work, and feed, lower as
-// the Go route's runner runs them (actors_work.ergo, AR-6).
+// above 0 (supervision, AR-9) and a step that fails (AR-4b). A state's
+// exit action runs where the Go route's runner runs it (actors_leave.ergo,
+// AR-7), and so do an entry's timer and work, and feed (actors_work.ergo,
+// AR-6).
 
 let actorsStart = "github.com/cevr/ergo/runtime/v1.MachineSupervise"
 
@@ -203,7 +204,7 @@ func actorsStartBody(pb mut Pb, fb mut Fb, ops []dense.ID[store.TKey], targs []i
 	}
 	let fi = try actorsRunner(pb, fb, ops, name, pos)
 	let cl = newLocal(fb, mir.FuncOf(&pb.tab, []int{}, mir.TUnit, false))
-	emit(fb, mir.Ins{..ins(mir.OClosure, cl, fi, -1, -1), Xs: []int{h, 4, 12, 13, 14, 6, 7, 8, 10, 5, 9}.Concat(caps)})
+	emit(fb, mir.Ins{..ins(mir.OClosure, cl, fi, -1, -1), Xs: []int{h, 4, 12, 13, 14, 6, 7, 8, 10, 11, 5, 9}.Concat(caps)})
 	let du = descOf(fb, -1)
 	let t = newLocal(fb, mir.TInt)
 	emit(fb, mir.Ins{..ins(mir.OExt, t, -1, -1, -1), Xs: []int{cl, du, du}, S: "ergo_task_spawn"})
@@ -213,9 +214,9 @@ func actorsStartBody(pb mut Pb, fb mut Fb, ops []dense.ID[store.TKey], targs []i
 
 // actorsRunner is the function of start's runner task at sf's instance:
 // over the captures (the actor, step, kind, next, out, delay, workOf,
-// hasWork, hasExit, fire, work) and start's capabilities, it opens the
-// first entry (actors_work.ergo), steps each signal the runner takes, and
-// ends the actor when the take gives 0.
+// hasWork, hasExit, leave, fire, work) and start's capabilities, it opens
+// the first entry (actors_work.ergo), steps each signal the runner takes,
+// and ends the actor when the take gives 0.
 func actorsRunner(pb mut Pb, sf mut Fb, ops []dense.ID[store.TKey], name string, pos mir.Pos) int fails Refused {
 	let mut key = "nb2.actor.runner[" + name
 	for t in sf.locals[0:sf.params] {
@@ -227,11 +228,11 @@ func actorsRunner(pb mut Pb, sf mut Fb, ops []dense.ID[store.TKey], name string,
 		return i.Value
 	case option.None:
 	}
-	let mut fb = try newFb(pb, sf.pkg, sf.file, sf.subst, 11)
+	let mut fb = try newFb(pb, sf.pkg, sf.file, sf.subst, 12)
 	fb.pos = pos
 	let h = newLocal(&fb, sf.result)
 	let mut cs = []int{}
-	for p in []int{4, 12, 13, 14, 6, 7, 8, 10, 5, 9} {
+	for p in []int{4, 12, 13, 14, 6, 7, 8, 10, 11, 5, 9} {
 		cs = cs.Append(newLocal(&fb, sf.locals[p]))
 	}
 	let step = cs[0]
@@ -242,17 +243,17 @@ func actorsRunner(pb mut Pb, sf mut Fb, ops []dense.ID[store.TKey], name string,
 	let workOf = cs[5]
 	let hasWork = cs[6]
 	let hasExit = cs[7]
+	let leave = cs[8]
 	try capParams(pb, &fb, ops[ops.Len()-1])
 	let mut caps = []int{}
 	for i in cs.Len()+1..fb.params {
 		caps = caps.Append(i)
 	}
-	let hk = actorsWorkHooks{h: h, fire: cs[8], delay: delay, workOf: workOf, hasWork: hasWork, work: cs[9], caps: caps, key: key}
+	let hk = actorsWorkHooks{h: h, fire: cs[9], delay: delay, workOf: workOf, hasWork: hasWork, hasExit: hasExit, work: cs[10], caps: caps, key: key}
 	let tS = sf.locals[0]
 	let tE = sf.subst[1]
 	let sg = try actorsSig(pb, &fb, ops[4])
 	let tD = try typeIn(pb, fb.pkg, sg[sg.Len()-3], fb.subst)
-	let refuseL = newLabel(&fb)
 	let top = newLabel(&fb)
 	let endL = newLabel(&fb)
 	let answerL = newLabel(&fb)
@@ -271,6 +272,7 @@ func actorsRunner(pb mut Pb, sf mut Fb, ops []dense.ID[store.TKey], name string,
 	try actorsWorkTake(pb, &fb, ops, k, s, d, stepped, top, hk)
 	let e = actorsExt(&fb, tE, "ergo_actor_m_signal", []int{h})
 	emit(&fb, mir.Ins{..ins(mir.OExt, s, -1, -1, -1), Xs: []int{h}, S: "ergo_actor_m_get"})
+	try actorsLeaveOwe(pb, &fb, ops, hasExit, h, s)
 	let sd = try actorsCall(pb, &fb, ops[4], step, []int{s, e})
 	emit(&fb, ins(mir.OMove, d, sd, -1, -1))
 	label(&fb, stepped)
@@ -294,10 +296,7 @@ func actorsRunner(pb mut Pb, sf mut Fb, ops []dense.ID[store.TKey], name string,
 	emit(&fb, ins(mir.OJump, -1, commitL, -1, -1))
 	label(&fb, entered)
 	actorsWorkLeave(&fb, h)
-	let hx = try actorsCall(pb, &fb, ops[10], hasExit, []int{s})
-	let stays = newLabel(&fb)
-	emit(&fb, ins(mir.OBranch, -1, hx, refuseL, stays))
-	label(&fb, stays)
+	try actorsLeave(pb, &fb, ops, hasExit, leave, h, s)
 	let s2 = try actorsCall(pb, &fb, ops[13], next, []int{s, d})
 	let _ = actorsExt(&fb, -1, "ergo_actor_m_commit", []int{h, s2})
 	try actorsWorkOpen(pb, &fb, ops, s2, hk)
@@ -309,15 +308,12 @@ func actorsRunner(pb mut Pb, sf mut Fb, ops []dense.ID[store.TKey], name string,
 	label(&fb, answerL)
 	let _ = actorsExt(&fb, -1, "ergo_actor_m_answer", []int{h, d})
 	emit(&fb, ins(mir.OJump, -1, top, -1, -1))
-	// Done (5): its output, the entry's exit action, the answer, the end.
+	// Done (5): its output, the answer, the entry's exit action, the end.
 	label(&fb, doneL)
 	let _ = try actorsCall(pb, &fb, ops[14], out, []int{d})
-	let hd = try actorsCall(pb, &fb, ops[10], hasExit, []int{s})
-	let finish = newLabel(&fb)
-	emit(&fb, ins(mir.OBranch, -1, hd, refuseL, finish))
-	label(&fb, finish)
 	let _ = actorsExt(&fb, -1, "ergo_actor_m_answer", []int{h, d})
 	actorsWorkLeave(&fb, h)
+	try actorsLeave(pb, &fb, ops, hasExit, leave, h, s)
 	actorsWorkEnd(&fb, h)
 	actorsExitEnd(pb, &fb, h, d)
 	emit(&fb, ins(mir.ORet, -1, -1, -1, -1))
@@ -325,15 +321,9 @@ func actorsRunner(pb mut Pb, sf mut Fb, ops []dense.ID[store.TKey], name string,
 	label(&fb, endL)
 	actorsWorkLeave(&fb, h)
 	let sl = actorsExt(&fb, tS, "ergo_actor_m_get", []int{h})
-	let he = try actorsCall(pb, &fb, ops[10], hasExit, []int{sl})
-	let ends = newLabel(&fb)
-	emit(&fb, ins(mir.OBranch, -1, he, refuseL, ends))
-	label(&fb, ends)
+	try actorsLeave(pb, &fb, ops, hasExit, leave, h, sl)
 	actorsWorkEnd(&fb, h)
 	actorsExitEnd(pb, &fb, h, -1)
-	emit(&fb, ins(mir.ORet, -1, -1, -1, -1))
-	label(&fb, refuseL)
-	let _ = actorsExt(&fb, -1, "ergo_actor_m_refuse", []int{h, constStr(pb, &fb, "actor.start: a state with an exit action waits on AR-7")})
 	emit(&fb, ins(mir.ORet, -1, -1, -1, -1))
 	let mut muts = []bool{}
 	for _ in 0..fb.params {

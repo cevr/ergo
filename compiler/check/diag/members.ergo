@@ -14,12 +14,16 @@ func Members(k []syntax.Parsed) []Diag {
 			continue
 		}
 		out = out.Concat(membersLawsOnly(f, p))
+		let native = membersNative(p)
 		for i in 0..syntax.NumNodes(p.Tree) {
 			let x = syntax.NodeAt(p.Tree, i)
 			let kd = syntax.KindOf(p.Tree, x)
 			if kd == syntax.KInterfaceType {
 				let it = syntax.InterfaceTypeOf(p.Tree, x)
 				if constraintOnly(p, x, it) {
+					continue
+				}
+				if membersIsNative(native, x) {
 					continue
 				}
 				for j in 0..syntax.Len(it.Members) {
@@ -53,6 +57,55 @@ func Members(k []syntax.Parsed) []Diag {
 		}
 	}
 	out
+}
+
+// membersNative is the interface specs of the file p's binding types:
+// each type declaration with an extern clause whose target is not the
+// runtime's. Stage 0 never reports their members' needs: a package's
+// binding declaration is S109 whole (decl.go collect, IsBindingDecl and
+// runtimeTypeDecl), and a binding ergo bind go wrote declares Go types
+// (gobinding.go loadLocked, goType), which interfaceType exempts
+// ("!native", decl.go). A runtime type is checked as any other.
+func membersNative(p syntax.Parsed) []dense.ID[syntax.Node] {
+	let mut out = []dense.ID[syntax.Node]{}
+	for d in syntax.TopDecls(p) {
+		if syntax.KindOf(p.Tree, d) != syntax.KTypeDecl {
+			continue
+		}
+		let td = syntax.TypeDeclOf(p.Tree, d)
+		match dense.Unpack(td.Extern) {
+		case option.Some{Value: e}:
+			if membersRuntimeTarget(syntax.NodeText(p, syntax.ExternSpecOf(p.Tree, e).Target)) {
+				continue
+			}
+			match dense.Unpack(td.Spec) {
+			case option.Some{Value: sp}:
+				out = out.Append(sp)
+			case option.None:
+			}
+		case option.None:
+		}
+	}
+	out
+}
+
+// membersIsNative is whether x is one of the binding specs native.
+func membersIsNative(native []dense.ID[syntax.Node], x dense.ID[syntax.Node]) bool {
+	for y in native {
+		if y == x {
+			return true
+		}
+	}
+	false
+}
+
+// membersRuntimeTarget is whether an extern target path.Name names the
+// runtime module (stage 0's syntax.IsRuntimeTarget of its path).
+func membersRuntimeTarget(target string) bool {
+	let rt = "github.com/cevr/ergo/runtime"
+	let dot = strings.LastIndex(target, ".")
+	let path = if dot < 0 { "" } else { target[:dot] }
+	path == rt || strings.HasPrefix(path, rt+"/")
 }
 
 // membersLawsOnly is S108 at the name of each type of the file p whose
@@ -177,6 +230,29 @@ law AConstraintOnlyOperationSkipsItsMemberNeeds(n int) {
 	}
 	let p = syntax.Parse(src)
 	!p.Failed && Members([]syntax.Parsed{p}) == []Diag{}
+}
+
+// AnExternInterfacesMethodMayWriteItsNeedsAsStageZeroAdmits: seed n
+// draws an interface declaration (plain, an extern go binding type, an
+// extern go type of the runtime module), constraint-only by Self or not,
+// whose member writes a needs clause naming a capability, Go's foreign
+// capability, or none at all; Members reports S108 at the needs clause
+// exactly where stage 0 does (decl.go interfaceType: "!it.ConstraintOnly
+// && !native"; a non-runtime extern type is a binding, never checked
+// there): a plain or runtime interface that is not constraint-only and
+// writes a needs clause.
+law AnExternInterfacesMethodMayWriteItsNeedsAsStageZeroAdmits(n int) {
+	let k = (n%3 + 3) % 3
+	let head = []string{"type Svc", "extern go hash.Svc type Svc", "extern go github.com/cevr/ergo/runtime/rt.Svc type Svc"}[k]
+	let bySelf = n/3%2 == 1
+	let c = n / 6 % 3
+	let clause = if c == 0 { "" } else if c == 1 { " needs Store" } else { " needs go.Foreign" }
+	let param = if bySelf { "x Self" } else { "x int" }
+	let src = head + " {\n\tGet(" + param + ") int" + clause + ",\n\tPut(x int) int,\n}\n"
+	let p = syntax.Parse(src)
+	let reported = k != 1 && !bySelf && c != 0
+	let want = if reported { []Diag{diag9Span(src, clause[1:], CodeType, "an interface method writes no capability row: a provider's requirements are captured when it is built (types.md, Capabilities 4; README Gap 17)")} } else { []Diag{} }
+	!p.Failed && Members([]syntax.Parsed{p}) == want
 }
 
 // ABorrowInARecordFieldIsRefused: a record of seed n whose field type is

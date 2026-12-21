@@ -65,7 +65,7 @@ let actorsWorkFeedKind = 7
 // actorsWorkHooks is what the runner's timers and works are made of: the
 // runner's locals of the actor, fire, delay, workOf, hasWork and work,
 // its capability locals, and the key of its instance.
-type actorsWorkHooks { h int, fire int, delay int, workOf int, hasWork int, work int, caps []int, key string }
+type actorsWorkHooks { h int, fire int, delay int, workOf int, hasWork int, hasExit int, work int, caps []int, key string }
 
 // actorsWorkFunc is whether actors_work.ergo lowers the std/actor extern
 // target (feed).
@@ -165,6 +165,7 @@ func actorsWorkTake(pb mut Pb, fb mut Fb, ops []dense.ID[store.TKey], k int, s i
 	label(fb, timerL)
 	emit(fb, mir.Ins{..ins(mir.OExt, s, -1, -1, -1), Xs: []int{hk.h}, S: "ergo_actor_m_get"})
 	let at = actorsExt(fb, fb.locals[s], "ergo_actor_m_signal", []int{hk.h})
+	try actorsLeaveOwe(pb, fb, ops, hk.hasExit, hk.h, s)
 	let fd = try actorsCall(pb, fb, ops[5], hk.fire, []int{at, s})
 	emit(fb, ins(mir.OMove, d, fd, -1, -1))
 	emit(fb, ins(mir.OJump, -1, stepped, -1, -1))
@@ -207,6 +208,13 @@ func actorsWorkOpen(pb mut Pb, fb mut Fb, ops []dense.ID[store.TKey], s int, hk 
 	let _ = actorsExt(fb, -1, "ergo_actor_m_refuse", []int{hk.h, constStr(pb, fb, "actor.start: a timer that is not positive (MachineTimerDefect) waits on AR-2's defect text")})
 	emit(fb, ins(mir.ORet, -1, -1, -1, -1))
 	label(fb, arm)
+	if !(try actorsWorkHasScheduler(pb, fb, ops)) {
+		let _ = actorsExt(fb, -1, "ergo_actor_m_refuse", []int{hk.h, constStr(pb, fb, "actor.start: a timer with no Scheduler in its row")})
+		emit(fb, ins(mir.ORet, -1, -1, -1, -1))
+		label(fb, untimed)
+		try actorsWorkStart(pb, fb, ops, s, hk)
+		return
+	}
 	let ep = actorsExt(fb, mir.TInt, "ergo_actor_m_epoch", []int{hk.h})
 	let ti = try actorsWorkTimerFn(pb, fb, ops, s, dl, hk)
 	let tc = newLocal(fb, mir.FuncOf(&pb.tab, []int{}, mir.TUnit, false))
@@ -214,6 +222,12 @@ func actorsWorkOpen(pb mut Pb, fb mut Fb, ops []dense.ID[store.TKey], s int, hk 
 	let tt = actorsWorkSpawn(fb, tc)
 	let _ = actorsExt(fb, -1, "ergo_actor_m_timer_bind", []int{hk.h, tt})
 	label(fb, untimed)
+	try actorsWorkStart(pb, fb, ops, s, hk)
+}
+
+// actorsWorkStart starts the work of the entry of the committed state
+// local s (in fb, the runner), when hasWork(workOf(s)).
+func actorsWorkStart(pb mut Pb, fb mut Fb, ops []dense.ID[store.TKey], s int, hk actorsWorkHooks) fails Refused {
 	let w = try actorsCall(pb, fb, ops[7], hk.workOf, []int{s})
 	let hw = try actorsCall(pb, fb, ops[8], hk.hasWork, []int{w})
 	let start = newLabel(fb)
@@ -227,6 +241,23 @@ func actorsWorkOpen(pb mut Pb, fb mut Fb, ops []dense.ID[store.TKey], s int, hk 
 	let wt = actorsWorkSpawn(fb, wc)
 	let _ = actorsExt(fb, -1, "ergo_actor_m_work_bind", []int{hk.h, wt})
 	label(fb, idle)
+}
+
+// actorsWorkHasScheduler is whether start's needs row (ops' last) at fb
+// holds a Scheduler. A start without one lowers, and its runner refuses
+// by name when an entry arms a timer.
+func actorsWorkHasScheduler(pb mut Pb, fb mut Fb, ops []dense.ID[store.TKey]) bool fails Refused {
+	let s = (try typedAt(pb, fb.pkg)).S
+	for t in rowMembers(pb, fb.pkg, s, ops[ops.Len()-1]) {
+		let c = capOf(pb, fb.pkg, t) catch {
+		case Refused:
+			capRef{key: "", at: -1, name: "", args: []int{}}
+		}
+		if c.name == "Scheduler" {
+			return true
+		}
+	}
+	false
 }
 
 // actorsWorkScheduler is fb's local of the Scheduler start's needs row
@@ -310,11 +341,11 @@ func actorsWorkWorkFn(pb mut Pb, sf mut Fb, ops []dense.ID[store.TKey], w int, h
 // machine whose phases below n each have a work that sends its phase's
 // result (which enters the next phase), whose phase n has a timer when
 // timed (its fire enters n+1), and which is fed m values.
-let actorsWorkStd = alarmLawStd.Concat([]string{"/std/actor/actor.ergo", "import time\n\nextern go github.com/cevr/ergo/runtime/v1.ActorStopped type Stopped {}\n\nextern go github.com/cevr/ergo/runtime/v1.Actor type Actor[S, E, D, F] {\n\truntimeOnly(),\n\tSend(e E) fails Stopped,\n\tState() S,\n\tStop() fails F,\n}\n\nextern go github.com/cevr/ergo/runtime/v1.MachineSupervise func start[S, E, D, W, F, R, G, C](initial S, fresh own func() S fails G needs R, limit int, decide own func() duration needs C, step own func(s S, e E) D fails F needs R defects, fire own func(at S, s S) D fails F needs R defects, delay own func(s S) duration, workOf own func(s S) W, hasWork own func(w W) bool, work own func(w W, send entry func(e E)) needs R defects, hasExit own func(s S) bool, leave own func(s S) needs R, kind own func(d D) int, next own func(s S, d D) S, out own func(d D) needs R, capacity int) Actor[S, E, D, F] needs R | C | time.Scheduler\n\nextern go github.com/cevr/ergo/runtime/v1.ActorFeed func feed[S, E, D, F](a Actor[S, E, D, F], run own func(send func(e E)) defects) fails Stopped\n\ntype st { Phase int, Log []int }\n\ntype dec { K int, N st }\n\nfunc none() duration { duration(int64(-9223372036854775807 - 1)) }\n\nfunc fresh() st { st{Phase: 0, Log: []int{}} }\n\nfunc step(s st, e int) dec {\n\tif e >= 1000 {\n\t\treturn dec{K: 1, N: st{Phase: s.Phase, Log: s.Log.Append(e)}}\n\t}\n\tif e >= 100 {\n\t\treturn dec{K: 0, N: st{Phase: s.Phase + 1, Log: s.Log.Append(e)}}\n\t}\n\tdec{K: 3, N: s}\n}\n\nfunc fire(at st, s st) dec { dec{K: 0, N: st{Phase: s.Phase + 1, Log: s.Log.Append(-1)}} }\n\nfunc work(w int, send entry func(e int)) { send(100 + w) }\n\nfunc done(s st, n int, m int, phase int) bool {\n\tlet mut fed = 0\n\tfor x in s.Log {\n\t\tif x >= 1000 {\n\t\t\tfed = fed + 1\n\t\t}\n\t}\n\ts.Phase >= phase && fed >= m\n}\n\n// Scene runs the machine of n works and m fed values, with a timer at\n// phase n when timed, and gives its phase, whether its log holds every\n// result and value once in order, and how many timers fired:\n// phase*1000 + whole*100 + fired.\nfunc Scene(n int, m int, timed bool, tm time.Manual) int needs time.Scheduler {\n\tlet a = start(fresh(), fresh, 0, func() duration { duration(int64(0)) }, step, fire, func(s st) duration {\n\t\tif timed && s.Phase == n { duration(int64(5)) } else { none() }\n\t}, func(s st) int { if s.Phase < n { s.Phase } else { -1 } }, func(w int) bool { w >= 0 }, work, func(s st) bool { false }, func(s st) {}, func(d dec) int { d.K }, func(s st, d dec) st { d.N }, func(d dec) {}, 1)\n\tfeed(a, func(send func(e int)) {\n\t\tfor i in 0..m {\n\t\t\tsend(1000 + i)\n\t\t}\n\t}) catch {\n\tcase Stopped:\n\t\treturn -1\n\t}\n\ttm.Advance(duration(int64(1)))\n\tlet mut s = a.State()\n\tlet mut tries = 0\n\tfor !done(s, n, m, n) && tries < 10000 {\n\t\ts = a.State()\n\t\ttries = tries + 1\n\t}\n\tif timed {\n\t\ttm.Advance(duration(int64(5)))\n\t\ts = a.State()\n\t\tfor !done(s, n, m, n+1) && tries < 10000 {\n\t\t\ts = a.State()\n\t\t\ttries = tries + 1\n\t\t}\n\t}\n\ta.Stop()\n\tlet mut works = 100\n\tlet mut feeds = 1000\n\tlet mut ordered = true\n\tlet mut fired = 0\n\tfor x in s.Log {\n\t\tif x == -1 {\n\t\t\tfired = fired + 1\n\t\t} else if x >= 1000 {\n\t\t\tordered = ordered && x == feeds\n\t\t\tfeeds = feeds + 1\n\t\t} else {\n\t\t\tordered = ordered && x == works && fired == 0\n\t\t\tworks = works + 1\n\t\t}\n\t}\n\tlet whole = ordered && works == 100 + n && feeds == 1000 + m\n\ts.Phase*1000 + (if whole { 100 } else { 0 }) + fired\n}\n"})
+let actorsWorkStd = alarmLawStd.Concat([]string{"/std/actor/actor.ergo", "import queue\nimport time\n\nextern go github.com/cevr/ergo/runtime/v1.ActorStopped type Stopped {}\n\nextern go github.com/cevr/ergo/runtime/v1.Actor type Actor[S, E, D, F] {\n\truntimeOnly(),\n\tSend(e E) fails Stopped,\n\tState() S,\n\tStop() fails F,\n}\n\nextern go github.com/cevr/ergo/runtime/v1.MachineSupervise func start[S, E, D, W, F, R, G, C](initial S, fresh own func() S fails G needs R, limit int, decide own func() duration needs C, step own func(s S, e E) D fails F needs R defects, fire own func(at S, s S) D fails F needs R defects, delay own func(s S) duration, workOf own func(s S) W, hasWork own func(w W) bool, work own func(w W, send entry func(e E)) needs R defects, hasExit own func(s S) bool, leave own func(s S) needs R, kind own func(d D) int, next own func(s S, d D) S, out own func(d D) needs R, capacity int) Actor[S, E, D, F] needs R | C | time.Scheduler\n\nextern go github.com/cevr/ergo/runtime/v1.ActorFeed func feed[S, E, D, F](a Actor[S, E, D, F], run own func(send func(e E)) defects) fails Stopped\n\ntype st { Phase int, Log []int }\n\ntype dec { K int, N st }\n\nfunc none() duration { duration(int64(-9223372036854775807 - 1)) }\n\nfunc fresh() st { st{Phase: 0, Log: []int{}} }\n\nfunc step(s st, e int) dec {\n\tif e >= 1000 {\n\t\treturn dec{K: 1, N: st{Phase: s.Phase, Log: s.Log.Append(e)}}\n\t}\n\tif e >= 100 {\n\t\treturn dec{K: 0, N: st{Phase: s.Phase + 1, Log: s.Log.Append(e)}}\n\t}\n\tdec{K: 3, N: s}\n}\n\nfunc fire(at st, s st) dec { dec{K: 0, N: st{Phase: s.Phase + 1, Log: s.Log.Append(-1)}} }\n\nfunc done(s st, n int, m int, phase int) bool {\n\tlet mut fed = 0\n\tfor x in s.Log {\n\t\tif x >= 1000 {\n\t\t\tfed = fed + 1\n\t\t}\n\t}\n\ts.Phase >= phase && fed >= m\n}\n\n// Scene runs the machine of n works and m fed values, with a timer at\n// phase n when timed, and gives its phase, whether its log holds every\n// result and value once in order, and how many timers fired:\n// phase*1000 + whole*100 + fired. When ex, phase n also has an exit\n// action, a work that parks on qw and (when not timed) a timer of 50 that\n// never fires; the exit action pushes to qw, which would wake that work\n// were it still running, and to qx: the result adds 10000 for each exit\n// action that ran and 20000 for each work that woke.\nfunc Scene(n int, m int, timed bool, ex bool, tm time.Manual) int needs time.Scheduler {\n\tlet qw = queue.New[int](8)\n\tlet ql = queue.New[int](8)\n\tlet qx = queue.New[int](8)\n\tlet a = start(fresh(), fresh, 0, func() duration { duration(int64(0)) }, step, fire, func(s st) duration {\n\t\tif timed && s.Phase == n { duration(int64(5)) } else if ex && s.Phase == n { duration(int64(50)) } else { none() }\n\t}, func(s st) int { if s.Phase < n || (ex && s.Phase == n) { s.Phase } else { -1 } }, func(w int) bool { w >= 0 }, func(w int, send entry func(e int)) {\n\t\tif ex && w == n {\n\t\t\tlet _ = qw.Pop() catch {\n\t\t\tcase queue.Closed:\n\t\t\t\t0\n\t\t\t}\n\t\t\tql.Push(1) catch {\n\t\t\tcase queue.Closed:\n\t\t\t}\n\t\t}\n\t\tsend(100 + w)\n\t}, func(s st) bool { ex && s.Phase == n }, func(s st) {\n\t\tqw.Push(1) catch {\n\t\tcase queue.Closed:\n\t\t}\n\t\tqx.Push(s.Phase) catch {\n\t\tcase queue.Closed:\n\t\t}\n\t}, func(d dec) int { d.K }, func(s st, d dec) st { d.N }, func(d dec) {}, 1)\n\tfeed(a, func(send func(e int)) {\n\t\tfor i in 0..m {\n\t\t\tsend(1000 + i)\n\t\t}\n\t}) catch {\n\tcase Stopped:\n\t\treturn -1\n\t}\n\ttm.Advance(duration(int64(1)))\n\tlet mut s = a.State()\n\tlet mut tries = 0\n\tfor !done(s, n, m, n) && tries < 10000 {\n\t\ts = a.State()\n\t\ttries = tries + 1\n\t}\n\tif timed {\n\t\ttm.Advance(duration(int64(5)))\n\t\ts = a.State()\n\t\tfor !done(s, n, m, n+1) && tries < 10000 {\n\t\t\ts = a.State()\n\t\t\ttries = tries + 1\n\t\t}\n\t}\n\ta.Stop()\n\tlet mut works = 100\n\tlet mut feeds = 1000\n\tlet mut ordered = true\n\tlet mut fired = 0\n\tfor x in s.Log {\n\t\tif x == -1 {\n\t\t\tfired = fired + 1\n\t\t} else if x >= 1000 {\n\t\t\tordered = ordered && x == feeds\n\t\t\tfeeds = feeds + 1\n\t\t} else {\n\t\t\tordered = ordered && x == works && fired == 0\n\t\t\tworks = works + 1\n\t\t}\n\t}\n\tlet whole = ordered && works == 100 + n && feeds == 1000 + m\n\ts.Phase*1000 + (if whole { 100 } else { 0 }) + fired + 10000*count(qx) + 20000*count(ql)\n}\n\n// count is how many values q holds, which it pops.\nfunc count(q queue.Queue[int]) int {\n\tq.Push(-9) catch {\n\tcase queue.Closed:\n\t\treturn 0\n\t}\n\tlet mut c = 0\n\tfor {\n\t\tlet v = q.Pop() catch {\n\t\tcase queue.Closed:\n\t\t\treturn c\n\t\t}\n\t\tif v == -9 {\n\t\t\treturn c\n\t\t}\n\t\tc = c + 1\n\t}\n\tc\n}\n"})
 
 let actorsWorkRows = alarmLawRows + "github.com/cevr/ergo/runtime/v1.Actor\tt\tactor\ngithub.com/cevr/ergo/runtime/v1.MachineSupervise\tc\tergo_actor_h_start\tint,int,int,int\th\ngithub.com/cevr/ergo/runtime/v1.Actor.Send\tc\tergo_actor_h_send\th,T\tstatus:ok/Stopped\ngithub.com/cevr/ergo/runtime/v1.Actor.Stop\tc\tergo_actor_h_stop\th\tstatus:ok/F\n"
 
-let actorsWorkMain = "import actor\nimport time\n\nfunc Main(n int, m int, timed int) int {\n\tlet tm = time.NewManual(0)\n\twith context { time.Scheduler: tm } {\n\t\tactor.Scene(n, m, timed != 0, tm)\n\t}\n}\n"
+let actorsWorkMain = "import actor\nimport time\n\nfunc Main(n int, m int, timed int) int {\n\tlet tm = time.NewManual(0)\n\twith context { time.Scheduler: tm } {\n\t\tactor.Scene(n, m, timed != 0, m == 0, tm)\n\t}\n}\n"
 
 // actorsWorkProg is actorsWorkMain lowered over actorsWorkStd, or the
 // reason it is not.
@@ -352,13 +383,20 @@ func actorsWorkProg() (option.Option[mir.Program], string) {
 // rules 5 to 7, 10 and 14): every work result is stepped once, in its
 // entry's order and before the timer, each fed value once in the
 // source's order, and the timer fires once, at Advance, into phase n+1.
+// When m is 0, phase n also has an exit action and a work that is still
+// running (and, when not timed, a timer still armed) as the entry is left
+// (by the timer's fire, or by Stop): the Go route stops and awaits the
+// timer and the work before the exit action runs (actor.go:964-972, and
+// finish, actor.go:1608-1622), so the exit action runs once and the work
+// never wakes from the push the exit action makes.
 // The program is lowered once and run over a grid of n, m and timed.
 // Scene settles (an Advance of 1ns) before it reads the state: the
 // model admits by a room check, not a line of waiting senders as the Go
 // route's inbox does, so a reader polling State could starve the source
 // (a follow-up of AR-4's inbox, not this law's subject).
 // Kills fromcheck-actor-work-send-carries-no-epoch and
-// fromcheck-actor-work-opens-the-left-entry.
+// fromcheck-actor-work-opens-the-left-entry and
+// fromcheck-actor-work-leave-keeps-the-work-running.
 law ActorWorkTimerAndFeedAgreeWithGo() {
 	let (mp, err) = actorsWorkProg()
 	assert err == ""
@@ -376,7 +414,7 @@ law ActorWorkTimerAndFeedAgreeWithGo() {
 				let mut im = interp.New(prog, 100000000)
 				let r = interp.Run(&im, []interp.V{interp.IntV(n), interp.IntV(m), interp.IntV(timed)})
 				got = got.Append(if r.Kind == interp.RValue { r.V.N } else { -2 })
-				want = want.Append((n+timed)*1000 + 100 + timed)
+				want = want.Append((n+timed)*1000 + 100 + timed + (if m == 0 { 10000 } else { 0 }))
 			}
 		}
 	}

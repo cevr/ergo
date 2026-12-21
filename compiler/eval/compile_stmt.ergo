@@ -827,7 +827,7 @@ func compileSeqRangeStmtNode(prog mut Program, ctx mut CompileUnitCtx, fb mut Fn
 		SomeT:       TypeVoid,
 		Why:         uint32(0),
 	})
-	EmitOp(prog, OpMakeClosure, uint8(0), fnIdx, tplIdx, uint32(0), fb.File, id)
+	EmitOp(prog, OpMakeClosure, uint8(0), fnIdx, tplIdx, AddTypeArgRun(prog, fb.TypeParamID), fb.File, id)
 	EmitOp(prog, OpBool, uint8(0), uint32(0), uint32(0), uint32(0), fb.File, id)
 	emitSeqStateStore(prog, fb, fb.File, id)
 	EmitOp(prog, OpCallVal, uint8(0), uint32(0), uint32(1), uint32(0), fb.File, id)
@@ -879,6 +879,76 @@ func compileSeqYieldBody(prog mut Program, ctx mut CompileUnitCtx, pc PendingClo
 	EmitOp(prog, OpReturnVal, uint8(0), uint32(0), uint32(0), uint32(0), pc.File, rs.Body)
 	prog.Fns[int(pc.FnIdx)].SlotCount = fb.SlotCount
 }
+
+// AClosureTheEvaluatorMakesInAGenericFunctionCarriesItsTypeArguments:
+// every closure the evaluator makes inside a generic function runs at that
+// function's type arguments, so a type that names a type parameter means
+// the same inside the closure as outside it. A drawn generic function
+// builds a generic record, a Map and a slice of its parameter type inside
+// each closure-making construct and compares each with == to the same
+// value built outside: the body of a for over a Seq (the yield closure),
+// a function literal, a call's trailing block, and a machine value's step
+// (a clause function) and omitted after, work and exit (the functions the
+// evaluator makes for them), read by generic readers. Every answer is the
+// Go route's: true (wf10 NB2-HOLDS-STD-JOBS-FILES-FILEISMEMORY-THE-GO-ROUTE-
+// PASSES: std/jobs/file's Open replays its log in a for over
+// strings.Lines, and a dead letter built there was not == the memory
+// queue's). Mutants: eval-seq-yield-closure-drops-type-args.
+law AClosureTheEvaluatorMakesInAGenericFunctionCarriesItsTypeArguments(which uint8, v uint8) {
+	let n = int(v)%50 + 1
+	let k = int(which) % 3
+	let lit = if k == 0 { "\(n)" } else if k == 1 { "\"s\(n)\"" } else if n%2 == 0 { "true" } else { "false" }
+	compileStmtClosureFailing(lit, n) == []string{}
+}
+
+// compileStmtClosureForms is the generic functions of
+// compileStmtClosureMain, one closure-making construct each.
+let compileStmtClosureForms = []string{"InFor", "InLiteral", "InTrailing", "ViaMachine"}
+
+// compileStmtClosureFailing is each form of the law's program, called at
+// lit and n, that did not pass, with its reason.
+func compileStmtClosureFailing(lit string, n int) []string {
+	let prelude = load.Unit{
+		Tab:   load.TablesOf("", "@pkg prelude prelude 1\n"),
+		Files: []bind.File{bind.File{Name: "prelude.ergo", Parsed: syntax.Parse(machineLawPrelude)}},
+		Paths: []string{"prelude.ergo"},
+		Path:  "prelude",
+		Dir:   "prelude",
+	}
+	let (ext, foreign) = load.Prelude(load.LoadAll([]load.Unit{prelude}, []types.Iface{}, 1))
+	let unit = func(path string, src string) load.Unit {
+		load.Unit{
+			Tab:   load.Tables{Ext: ext, Foreign: foreign, PkgName: path, PkgPath: path},
+			Files: []bind.File{bind.File{Name: path + ".ergo", Parsed: syntax.Parse(src)}},
+			Paths: []string{path + ".ergo"},
+			Path:  path,
+			Dir:   path,
+		}
+	}
+	let mut tests = ""
+	for f in compileStmtClosureForms {
+		tests = tests + "\ntest " + f + "Holds {\n\tassert " + f + "(" + lit + ", \(n))\n}\n"
+	}
+	let units = []load.Unit{prelude, unit("main", machineLawProgram+compileStmtClosureMain+tests)}
+	let (rpt, errs) = EvalAndRunLoad(load.LoadAll(units, []types.Iface{}, 1), DefaultBudget())
+	if errs.Len() > 0 {
+		return []string{"compile: " + errs[0].Reason}
+	}
+	let mut bad = []string{}
+	for o in rpt.Outcomes {
+		if o.Status != StatusPassed {
+			bad = bad.Append(o.Name + ": " + StatusName(o.Status) + " " + o.Reason)
+		}
+	}
+	if rpt.Outcomes.Len() != compileStmtClosureForms.Len() {
+		bad = bad.Append("outcomes: \(rpt.Outcomes.Len())")
+	}
+	bad
+}
+
+// compileStmtClosureMain is the law's main package after
+// machineLawProgram: one generic function per construct.
+let compileStmtClosureMain = "\ntype M machine[St, Ev] {\n\tinitial: A,\n\tstep:    step,\n}\n\ntype Row[T] { V T, N int }\n\ntype Seq[T own] func(yield func(v T) bool)\n\nfunc one() Seq[int] {\n\tSeq[int](func(yield func(v int) bool) {\n\t\tlet _ = yield(1)\n\t})\n}\n\nfunc InFor[T](x T, n int) bool {\n\tlet mut r = Row[T]{V: x, N: 0}\n\tlet mut m = Map[int, T]{}\n\tlet mut s = []T{}\n\tfor i in one() {\n\t\tr = Row[T]{V: x, N: n + i - 1}\n\t\tm = Map[int, T]{i: x}\n\t\ts = []T{x}\n\t}\n\tr == Row[T]{V: x, N: n} && m == Map[int, T]{1: x} && s == []T{x}\n}\n\nfunc InLiteral[T](x T, n int) bool {\n\tlet f = func() Row[T] { Row[T]{V: x, N: n} }\n\tlet g = func() Map[int, T] { Map[int, T]{1: x} }\n\tlet h = func() []T { []T{x} }\n\tf() == Row[T]{V: x, N: n} && g() == Map[int, T]{1: x} && h() == []T{x}\n}\n\nfunc call0[R](f func() R) R { f() }\n\nfunc InTrailing[T](x T, n int) bool {\n\tlet r = call0() { Row[T]{V: x, N: n} }\n\tlet m = call0() { Map[int, T]{1: x} }\n\tlet s = call0() { []T{x} }\n\tr == Row[T]{V: x, N: n} && m == Map[int, T]{1: x} && s == []T{x}\n}\n\nfunc ViaMachine[T](x T, n int) bool {\n\tidx(initialOf(M)) == 0 && idx(run(M, []Ev{X})) == 1 && nones(M) == 3 && Row[T]{V: x, N: n} == Row[T]{V: x, N: n}\n}\n"
 
 func compileRangeStmtNode(prog mut Program, ctx mut CompileUnitCtx, fb mut FnBuilder, id dense.ID[syntax.Node]) {
 	let p = parsedAt(ctx, fb.File)
@@ -1542,9 +1612,10 @@ law SeqRangeRecognizesASeqFunction() {
 // with's. Each provider moves into a cell (OpIntoCell) the binding and
 // every operation call share. The block's end unbinds them (OpCtxPop); a
 // return, a failure and a defect unbind them in the VM (vm.ergo, vmCtx).
-// A form this does not lower (a named context, a Context value, an entry
-// without a provider or with replace, a break out of the block) is a
-// refusal naming it, never a guess.
+// An operand of type Context[R] (scope.InForce's value) binds the
+// providers it holds (inforce.ergo). A form this does not lower (a named
+// context, an entry without a provider or with replace, a break out of
+// the block) is a refusal naming it, never a guess.
 func compileStmtWithContext(prog mut Program, ctx mut CompileUnitCtx, fb mut FnBuilder, id dense.ID[syntax.Node], fun dense.ID[syntax.Node], wantType uint32) bool {
 	let p = parsedAt(ctx, fb.File)
 	let tr = p.Tree
@@ -1558,16 +1629,23 @@ func compileStmtWithContext(prog mut Program, ctx mut CompileUnitCtx, fb mut FnB
 	case option.None:
 		return false
 	}
-	let why = compileStmtWithRefusal(p, ce)
+	let vals = inforceValueOperands(prog, ctx, fb, ce)
+	let why = compileStmtWithRefusal(p, ce, vals)
 	if why != "" {
 		let s = AllocStrVal(&prog.Arena, TypeString, why).Aux
 		EmitOp(prog, OpCtxPush, uint8(1), uint32(0), s, uint32(0), fb.File, id)
 		EmitOp(prog, OpUnit, uint8(0), uint32(0), uint32(0), uint32(0), fb.File, id)
 		return true
 	}
-	let mut bound = 0
+	let mut counts = []int{}
 	for ai in 0..syntax.Len(ce.Args) {
 		let arg = unparenNode(tr, syntax.Item(tr, ce.Args, ai))
+		if vals[ai] {
+			CompileExprNode(prog, ctx, fb, arg, TypeVoid, false)
+			EmitOp(prog, OpCtxPush, uint8(2), uint32(0), uint32(0), uint32(0), fb.File, arg)
+			counts = counts.Append(0 - 1)
+			continue
+		}
 		let cb = syntax.ContextBodyOf(tr, syntax.ContextLitOf(tr, arg).Body)
 		let mut keys = []uint32{}
 		for ei in 0..syntax.Len(cb.Entries) {
@@ -1597,24 +1675,27 @@ func compileStmtWithContext(prog mut Program, ctx mut CompileUnitCtx, fb mut FnB
 			k = k - 1
 			EmitOp(prog, OpCtxPush, uint8(0), keys[k], uint32(0), uint32(0), fb.File, arg)
 		}
-		bound = bound + keys.Len()
+		counts = counts.Append(keys.Len())
 	}
 	CompileBlockStmtNode(prog, ctx, fb, body, true, wantType, false)
-	EmitOp(prog, OpCtxPop, uint8(0), uint32(bound), uint32(0), uint32(0), fb.File, id)
+	inforceEmitUnbinds(prog, *fb, counts, id)
 	true
 }
 
 // compileStmtWithRefusal is why the evaluator does not lower the with ce,
-// or "" when it does: every operand an inline context literal whose
-// entries each bind names to a provider, and no break or continue leaving
-// the block.
-func compileStmtWithRefusal(p syntax.Parsed, ce syntax.CallExpr) string {
+// or "" when it does: every operand a Context value (vals) or an inline
+// context literal whose entries each bind names to a provider, and no
+// break or continue leaving the block.
+func compileStmtWithRefusal(p syntax.Parsed, ce syntax.CallExpr, vals []bool) string {
 	let tr = p.Tree
 	if syntax.Len(ce.Args) == 0 {
 		return "a with without a context"
 	}
 	for ai in 0..syntax.Len(ce.Args) {
 		let arg = unparenNode(tr, syntax.Item(tr, ce.Args, ai))
+		if vals[ai] {
+			continue
+		}
 		if syntax.KindOf(tr, arg) != syntax.KContextLit {
 			return "a named context or a Context value"
 		}

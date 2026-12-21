@@ -1,0 +1,21 @@
+import content
+import strconv
+import strings
+import time
+
+// Map declares Text, the duration the asset writes as Go writes it back
+// (time.ParseDuration, then time.DurationText: externs that run through
+// their native.externs rows).
+func Map(input content.ContentInput) content.MappedErgo {
+	content.MappedErgo{Source: "// Text is the asset's duration as Go writes it.\nfunc Text() string { " + strconv.Quote(durationText(strings.TrimSpace(input.Bytes.Text()))) + " }\n", Spans: content.SourceSpanMap{Entries: []content.SpanMapping{}}, Diags: []content.MapperDiag{}, Digest: []byte{}}
+}
+
+// durationText is the duration s writes, as Go writes it, or the parse's
+// message.
+func durationText(s string) string {
+	let d = time.ParseDuration(s) catch {
+	case time.ParseError as e:
+		return e.Message
+	}
+	time.DurationText(d)
+}

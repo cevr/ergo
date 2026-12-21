@@ -44,7 +44,7 @@ func printEmittedJSON(opts fileOptions) error {
 	shared := false
 	if recursivePattern(opts.file) {
 		if packages, loads, shared = loadShared(opts, opts.platform); !shared {
-			found, err := stage0front.DiscoverPackages(filepath.Dir(filepath.Clean(opts.file)))
+			found, err := discoverWalk(nil, filepath.Dir(filepath.Clean(opts.file)))
 			if err != nil {
 				return invalidInvocation(err)
 			}

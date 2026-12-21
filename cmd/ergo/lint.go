@@ -199,6 +199,7 @@ func lintCommand(args []string) error {
 	if err != nil {
 		return invalidInvocation(err)
 	}
+	nativeOnlyNotice(opts)
 	proofs := startLintProofs(opts)
 	if proofs != nil {
 		defer boundLaws(proofs.store)

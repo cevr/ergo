@@ -1,0 +1,680 @@
+// The runtime's durable file calls, as the interpreter's host answers
+// them (compiler/nativert ergo_fs.c, runtime/v1's Go twins):
+//   ergo_fs_file_op(slot, text, perm, how) (slot, errno): FSHostFileOp.
+//     how 0 CreateNew(text, perm), 1 OpenExisting(text), 2
+//     OpenAppend(text, perm) open the file at the path text and answer
+//     its slot; 3 Write(text), 4 Sync, 5 SyncData and 6 Close act on
+//     slot and answer slot 0. A stale slot is EBADF to Write, Sync and
+//     SyncData, and Close of it is 0; any other how is EINVAL.
+//   ergo_root_write(root, path, arg, perm, how) (slot, errno, reason):
+//     FSHostRootWrite below the root. how 0 CreateNew, 1 OpenExisting, 2
+//     OpenAppend open a file in the same slot table; 3 WriteDurable(path,
+//     arg), 4 WriteDurableMode(path, arg, perm), 5 WriteNewFile(path, arg,
+//     perm), 6 SyncFile, 7 SyncDir and 8 Rename(path, arg) answer slot 0.
+//   ergo_root_remove(root, path), ergo_root_remove_all(root, path)
+//     (errno, reason): FSHostRootRemove, FSHostRootRemoveAll.
+// A failure of a root call is an errno with no reason, or -1 with the
+// reason when it is no errno: a step out of the root is -1 "path escapes
+// from parent" (rootErrEscapes). A failed opening answers slot 0, as the
+// Go twins do (the C answers -1; std fs reads no slot of a failure).
+//
+// The model performs each call once through std fs's own bodies: an
+// opening through fs.Host's CreateNew, OpenExisting and OpenAppend, or
+// fs.DurableRoot over the HostRoot the run opened, makes or empties the
+// file and closes it at once (a File is a resource, which the run's
+// state cannot hold); the run keeps the slot (hostState's files: the
+// next number from 1, never given twice, as runtime/v1's holdFile gives
+// them) with the file's absolute path, its device and inode, whether it
+// appends, and the offset it writes at. A Write is fs.Writes' AppendFile
+// of that path, a Sync or SyncData fs.Host's SyncFile of it; the model
+// refuses, naming it, the two cases where that is not the runtime's
+// write: the path holds another file than the slot opened (renamed or
+// removed since), or a slot that does not append writes at an offset
+// that is not its file's end. std fs's failure is answered as the errno
+// std fs reads back to it (NotFound 2, Denied 13, Exists 17, CrossDevice
+// 18, a Failed's text as its errno). A mode std fs's Mode does not hold
+// (write without read: modeOf) is a refusal too, never an invented
+// errno. A slot this run did not open is stale to it (EBADF).
+//
+// In a test folder, file_op's path goes through the folder's one rule,
+// confineHost (testfolder.ergo), with last for CreateNew (O_EXCL) and
+// OpenExisting (O_NOFOLLOW) and following the link for OpenAppend: a
+// path out of the folder is (0, EACCES) and nothing is opened. These
+// calls never reach testfolderGate: hostrootAsk answers every one of
+// them first (performHostFullOp). A root's calls are confined by the
+// root, as its reads are (testfolderPathArgs): driveHost asked the
+// folder of the root's opening. A slot's later writes reach only the
+// file it opened (its inode), so they stay in the folder too. No file
+// stays open: a slot the program never closes holds no descriptor.
+
+import fs
+import option
+import os
+import strings
+
+// hostrootSlot is a slot the run opened: the absolute path of its file,
+// the file's device and inode then, whether it appends, and the offset
+// it writes at (the bytes it wrote since its open, which emptied or made
+// the file).
+type hostrootSlot { path string, dev int, ino int, append bool, offset int }
+
+// hostrootState is the slots the run opened and has not closed, and the
+// last slot given.
+type hostrootState { slots Map[int, hostrootSlot], last int }
+
+func hostrootNewState() hostrootState { hostrootState{slots: Map[int, hostrootSlot]{}, last: 0} }
+
+// hold is s with the file at path, just opened, held under the next slot,
+// and that slot.
+func hold(s hostrootState, path string, append bool) (hostrootState, int) needs fs.Files | fs.Entries {
+	let st = statInts(path, true)
+	let slot = s.last + 1
+	(hostrootState{slots: s.slots.Put(slot, hostrootSlot{path: path, dev: st[2], ino: st[3], append: append, offset: 0}), last: slot}, slot)
+}
+
+// hostrootIsOp reports whether name is one of the runtime's durable file
+// calls the model answers.
+func hostrootIsOp(name string) bool {
+	match name {
+	case "ergo_fs_file_op" | "ergo_root_write" | "ergo_root_remove" | "ergo_root_remove_all":
+		true
+	case _:
+		false
+	}
+}
+
+// hostrootShape is hostArgShape of a durable file call.
+func hostrootShape(name string) string {
+	match name {
+	case "ergo_fs_file_op":
+		"nsnn"
+	case "ergo_root_write":
+		"rssnn"
+	case "ergo_root_remove" | "ergo_root_remove_all":
+		"rs"
+	case _:
+		""
+	}
+}
+
+// hostrootValue is hostValue of a durable file call's answer.
+func hostrootValue(op HostOp) V {
+	match op.Op {
+	case "ergo_fs_file_op":
+		V{..unit(), Xs: []V{IntV(op.Ints[0]), IntV(op.Ints[1])}}
+	case "ergo_root_write":
+		V{..unit(), Xs: []V{IntV(op.Ints[0]), IntV(op.Ints[1]), V{..unit(), S: op.Str}}}
+	case _:
+		V{..unit(), Xs: []V{IntV(op.Ints[0]), V{..unit(), S: op.Str}}}
+	}
+}
+
+// hostrootValueRC is hostExtraValueRC of a durable file call's answer.
+func hostrootValueRC(h mut rcHeap, op HostOp) rv {
+	match op.Op {
+	case "ergo_fs_file_op":
+		rv{..rvZero(), xs: []rv{rvInt(op.Ints[0]), rvInt(op.Ints[1])}}
+	case "ergo_root_write":
+		rv{..rvZero(), xs: []rv{rvInt(op.Ints[0]), rvInt(op.Ints[1]), allocStr(h, op.Str)}}
+	case _:
+		rv{..rvZero(), xs: []rv{rvInt(op.Ints[0]), allocStr(h, op.Str)}}
+	}
+}
+
+// hostrootAnswer is op's answer: slot, errno e and reason in op's layout
+// (file_op has no reason; the removals no slot).
+func hostrootAnswer(op string, at string, slot int, e int, reason string) HostOp {
+	match op {
+	case "ergo_fs_file_op":
+		HostOp{Op: op, Args: at, Ints: []int{slot, e}, Str: "", Strs: []string{}}
+	case "ergo_root_write":
+		HostOp{Op: op, Args: at, Ints: []int{slot, e}, Str: reason, Strs: []string{}}
+	case _:
+		HostOp{Op: op, Args: at, Ints: []int{e}, Str: reason, Strs: []string{}}
+	}
+}
+
+// hostrootRefusal is the run's refusal of what the model does not hold.
+func hostrootRefusal(at string, what string) HostOp {
+	HostOp{Op: testfolderRefusedOp, Args: at, Ints: []int{}, Str: "nb2 interp: the durable file model does not hold " + what, Strs: []string{}}
+}
+
+// hostrootMode is the Mode of perm's permission bits (FileMode(perm) &
+// ModePerm), none when std fs's Mode cannot hold them.
+func hostrootMode(perm int) option.Option[fs.Mode] {
+	if perm < 0 {
+		return option.None
+	}
+	modeOf(perm % 512)
+}
+
+// hostrootFailure is a root call's errno and reason for std fs's Failed
+// text: the errno whose text it is, else -1 with the text.
+func hostrootFailure(reason string) (int, string) {
+	for e in 1..134 {
+		if os.ErrnoText(e) == reason {
+			return (e, "")
+		}
+	}
+	(-1, reason)
+}
+
+// hostrootAsk is the answer of the durable file call op of raw (at its
+// tape text) in the run of st, whose working directory is cwd and whose
+// Host is h: none for any other call. It is the only way such a call is
+// performed (performHostFullOp asks it first).
+func hostrootAsk(st mut hostState, op string, raw []V, at string, cwd string, h option.Option[fs.Host]) option.Option[HostOp] needs fs.Files | fs.Writes | fs.Entries {
+	match op {
+	case "ergo_fs_file_op":
+		option.Some{hostrootFileOp(st, raw, at, cwd, h)}
+	case "ergo_root_write" | "ergo_root_remove" | "ergo_root_remove_all":
+		let (idx, closed) = rootKeyParts(raw[0].S)
+		if closed {
+			return option.Some{hostrootAnswer(op, at, 0, -1, rootClosedText)}
+		}
+		if idx < 0 || idx >= (*st).roots.Len() {
+			return option.Some{hostrootAnswer(op, at, 0, 9, "")}
+		}
+		option.Some{hostrootRootOp(st, (*st).roots[idx], op, raw, at, cwd)}
+	case _:
+		option.None
+	}
+}
+
+// hostrootFileOp is ergo_fs_file_op of args in the run of st.
+func hostrootFileOp(st mut hostState, args []V, at string, cwd string, h option.Option[fs.Host]) HostOp needs fs.Files | fs.Writes | fs.Entries {
+	let op = "ergo_fs_file_op"
+	let how = args[3].N
+	if how < 0 || how > 6 {
+		return hostrootAnswer(op, at, 0, 22, "")
+	}
+	if how >= 3 {
+		return hostrootSlotOp(st, args[0].N, args[1].S, how, at, h)
+	}
+	let (path, ok) = if (*st).folder == "" { (absUnder(cwd, args[1].S), true) } else { confineHost((*st).folder, args[1].S, how != 2, cwd) }
+	if !ok {
+		return hostrootAnswer(op, at, 0, 13, "")
+	}
+	let host = match h {
+	case option.Some as x:
+		x.Value
+	case option.None:
+		return hostrootAnswer(op, at, 0, enosys, "")
+	}
+	let mode = match hostrootMode(if how == 1 { 0 } else { args[2].N }) {
+	case option.Some as m:
+		m.Value
+	case option.None:
+		return hostrootRefusal(at, "the mode \(args[2].N) (decimal), a write without read")
+	}
+	hostrootHostOpen(host, path, mode, how) catch {
+	case fs.NotFound:
+		return hostrootAnswer(op, at, 0, 2, "")
+	case fs.Denied:
+		return hostrootAnswer(op, at, 0, 13, "")
+	case fs.Exists:
+		return hostrootAnswer(op, at, 0, 17, "")
+	case fs.Failed as x:
+		return hostrootAnswer(op, at, 0, errnoOf(x.Reason), "")
+	}
+	let (s, slot) = (*st).files.hold(path, how == 2)
+	(*st).files = s
+	hostrootAnswer(op, at, slot, 0, "")
+}
+
+// hostrootHostOpen is the opening how (0 CreateNew, 1 OpenExisting, 2
+// OpenAppend) of path on host: its file made or emptied, then closed.
+func hostrootHostOpen(host fs.Host, path string, mode fs.Mode, how int) fails fs.NotFound | fs.Denied | fs.Failed | fs.Exists {
+	if how == 0 {
+		let f = try host.CreateNew(path, mode)
+		f.Close()
+		return
+	}
+	if how == 1 {
+		let f = try host.OpenExisting(path)
+		f.Close()
+		return
+	}
+	let f = try host.OpenAppend(path, mode)
+	f.Close()
+}
+
+// hostrootSlotOp is how (3 Write of text, 4 Sync, 5 SyncData, 6 Close)
+// on slot in the run of st. A file is written at its end (fs.Writes'
+// AppendFile) and synced by its path (fs.Host's SyncFile), so the model
+// refuses a write or sync of a slot whose path holds another file than it
+// opened, or, for a slot that does not append, a write at an offset that
+// is not the file's end: there the runtime writes a file or bytes the
+// model cannot reach.
+func hostrootSlotOp(st mut hostState, slot int, text string, how int, at string, h option.Option[fs.Host]) HostOp needs fs.Files | fs.Writes | fs.Entries {
+	let op = "ergo_fs_file_op"
+	let held = match (*st).files.slots.Get(slot) {
+	case option.Some as x:
+		x.Value
+	case option.None:
+		return hostrootAnswer(op, at, 0, if how == 6 { 0 } else { 9 }, "")
+	}
+	if how == 6 {
+		(*st).files = hostrootState{..(*st).files, slots: (*st).files.slots.Delete(slot)}
+		return hostrootAnswer(op, at, 0, 0, "")
+	}
+	let now = statInts(held.path, true)
+	if now[4] != 0 || now[2] != held.dev || now[3] != held.ino {
+		return hostrootRefusal(at, "slot \(slot) once its path \(held.path) holds another file than it opened")
+	}
+	if how >= 4 {
+		let host = match h {
+		case option.Some as x:
+			x.Value
+		case option.None:
+			return hostrootAnswer(op, at, 0, enosys, "")
+		}
+		host.SyncFile(held.path) catch {
+		case fs.NotFound:
+			return hostrootAnswer(op, at, 0, 2, "")
+		case fs.Denied:
+			return hostrootAnswer(op, at, 0, 13, "")
+		case fs.Failed as x:
+			return hostrootAnswer(op, at, 0, errnoOf(x.Reason), "")
+		}
+		return hostrootAnswer(op, at, 0, 0, "")
+	}
+	if !held.append && now[0] != held.offset {
+		return hostrootRefusal(at, "a write of slot \(slot) at \(held.offset), not its file's end \(now[0])")
+	}
+	fs.Writes.AppendFile(held.path, text) catch {
+	case fs.NotFound:
+		return hostrootAnswer(op, at, 0, 2, "")
+	case fs.Denied:
+		return hostrootAnswer(op, at, 0, 13, "")
+	case fs.Failed as x:
+		return hostrootAnswer(op, at, 0, errnoOf(x.Reason), "")
+	}
+	(*st).files = hostrootState{..(*st).files, slots: (*st).files.slots.Put(slot, hostrootSlot{..held, offset: held.offset + text.Len()})}
+	hostrootAnswer(op, at, 0, 0, "")
+}
+
+// hostrootRootOp is the root call op of args below the open root r in
+// the run of st.
+func hostrootRootOp(st mut hostState, r fs.HostRoot, op string, args []V, at string, cwd string) HostOp needs fs.Files | fs.Entries {
+	let path = args[1].S
+	let how = if op == "ergo_root_write" { args[4].N } else { -1 }
+	if op == "ergo_root_write" && (how < 0 || how > 8) {
+		return hostrootAnswer(op, at, 0, 22, "")
+	}
+	let perm = if op == "ergo_root_write" { args[3].N } else { 0 }
+	let needsMode = how == 0 || how == 2 || how == 4 || how == 5
+	let mode = match hostrootMode(if needsMode { perm } else { 0 }) {
+	case option.Some as m:
+		m.Value
+	case option.None:
+		return hostrootRefusal(at, "the mode \(perm) (decimal), a write without read")
+	}
+	hostrootRootAct(r, op, how, path, if op == "ergo_root_write" { args[2].S } else { "" }, mode) catch {
+	case fs.NotFound:
+		return hostrootAnswer(op, at, 0, 2, "")
+	case fs.Denied:
+		return hostrootAnswer(op, at, 0, 13, "")
+	case fs.Exists:
+		return hostrootAnswer(op, at, 0, 17, "")
+	case fs.CrossDevice:
+		return hostrootAnswer(op, at, 0, 18, "")
+	case fs.Escapes:
+		return hostrootAnswer(op, at, 0, -1, "path escapes from parent")
+	case fs.Failed as x:
+		let (e, reason) = hostrootFailure(x.Reason)
+		return hostrootAnswer(op, at, 0, e, reason)
+	}
+	if how < 0 || how > 2 {
+		return hostrootAnswer(op, at, 0, 0, "")
+	}
+	let (s, slot) = (*st).files.hold(absUnder(absUnder(cwd, r.Name()), path), how == 2)
+	(*st).files = s
+	hostrootAnswer(op, at, slot, 0, "")
+}
+
+// hostrootRootAct is the root call op (how for ergo_root_write) of path
+// and arg below r; an opening's file is made or emptied, then closed.
+func hostrootRootAct(r fs.HostRoot, op string, how int, path string, arg string, mode fs.Mode) fails fs.NotFound | fs.Denied | fs.Failed | fs.Exists | fs.CrossDevice | fs.Escapes {
+	if op == "ergo_root_remove" {
+		try r.Remove(path)
+		return
+	}
+	if op == "ergo_root_remove_all" {
+		try r.RemoveAll(path)
+		return
+	}
+	let d = fs.DurableRoot(r)
+	match how {
+	case 0:
+		let f = try d.CreateNew(path, mode)
+		f.Close()
+	case 1:
+		let f = try d.OpenExisting(path)
+		f.Close()
+	case 2:
+		let f = try d.OpenAppend(path, mode)
+		f.Close()
+	case 3:
+		try d.WriteDurable(path, arg)
+	case 4:
+		try d.WriteDurableMode(path, arg, mode)
+	case 5:
+		try d.WriteNewFile(path, arg, mode)
+	case 6:
+		try d.SyncFile(path)
+	case 7:
+		try d.SyncDir(path)
+	case _:
+		try d.Rename(path, arg)
+	}
+}
+
+// hostrootProbe is DurableCallsAnswerAsTheRuntime's subject: the
+// answers hostrootAsk gives a drawn sequence of the four calls in a
+// folder on the disk, then what is left out of the folder.
+type hostrootProbe {
+	Steps(draws []uint8) []string,
+	// DurableCallsAnswerAsTheRuntime: in a test folder in/ beside a
+	// folder out/ holding keep and a link in/l to out, each drawn call
+	// (file_op's CreateNew, OpenAppend, Write, Sync and Close; root_write's
+	// WriteDurable, CreateNew and Rename; root_remove; root_remove_all, on
+	// a name in the folder, out of it by "..", by an absolute path,
+	// through the link, or the link itself) answers the tuple and errno
+	// runtime/v1's Go twin gives for it (hostrootWant, the reference
+	// model): a path out of the folder is file_op's EACCES and a root
+	// call's escape, a stale slot EBADF, and out/ holds only keep after
+	// the run. With no folder a path is performed as given.
+	law DurableCallsAnswerAsTheRuntime(draws []uint8) {
+		let n = if draws.Len() > 16 { 16 } else { draws.Len() }
+		assert hostrootProbe.Steps(draws[0:n]) == hostrootWant(draws[0:n])
+		true
+	},
+}
+
+// hostrootDisk is hostrootProbe on the case folder folder: its Host and
+// the root opened at folder/in; setup names a step of the folder's
+// making that failed ("" for none).
+type hostrootDisk { host fs.Host, root option.Option[fs.HostRoot], folder string, setup string } implements hostrootProbe
+
+let onHostrootDisk = context needs TestAmbient { hostrootProbe: hostrootNewDisk() }
+
+func hostrootNewDisk() hostrootDisk needs TestAmbient {
+	let h = fs.NewTestHost()
+	let none = hostrootDisk{host: h, root: option.None, folder: TestFolder(), setup: ""}
+	hostrootMake(h) catch {
+	case fs.NotFound, fs.Denied, fs.Failed, fs.Exists:
+		return hostrootDisk{..none, setup: "the folder's tree"}
+	}
+	let r = fs.OpenTestRoot(fs.TestRootFolder(), "in") catch {
+	case fs.NotFound, fs.Denied, fs.Failed:
+		return hostrootDisk{..none, setup: "the root in"}
+	}
+	hostrootDisk{..none, root: option.Some[fs.HostRoot]{Value: r}}
+}
+
+// hostrootMake is the tree: in/, in/l a link to ../out, out/keep.
+func hostrootMake(h fs.Host) fails fs.NotFound | fs.Denied | fs.Failed | fs.Exists {
+	for d in []string{"in", "out"} {
+		try h.Mkdir(d, fs.PrivateDir())
+	}
+	try h.WriteFile("out/keep", "k")
+	try h.Symlink("../out", "in/l")
+}
+
+// hostrootNames is the drawn path of a call: two names in the folder,
+// three ways out of it, and the link itself (removals only).
+func hostrootNames(folder string) []string { []string{"a", "b", "../out/x", folder + "/out/x", "l/x", "l"} }
+
+// hostrootDraw is draw's call: its op, its how, its path index (or slot).
+func hostrootDraw(draw uint8) (string, int, int) {
+	let x = int(draw)
+	let k = x / 10
+	match x % 10 {
+	case 0:
+		("ergo_fs_file_op", 0, k % 5)
+	case 1:
+		("ergo_fs_file_op", 2, k % 5)
+	case 2:
+		("ergo_fs_file_op", 3, k % 5)
+	case 3:
+		("ergo_fs_file_op", 4, k % 5)
+	case 4:
+		("ergo_fs_file_op", 6, k % 5)
+	case 5:
+		("ergo_root_write", 3, k % 5)
+	case 6:
+		("ergo_root_write", 0, k % 5)
+	case 7:
+		("ergo_root_write", 8, k % 5)
+	case 8:
+		("ergo_root_remove", -1, k % 6)
+	case _:
+		("ergo_root_remove_all", -1, k % 6)
+	}
+}
+
+// hostrootOther is the name a rename of path i moves it to.
+func hostrootOther(i int) string { if i == 0 { "b" } else { "a" } }
+
+// hostrootText is op's answer as the law compares it: a refusal is
+// "refused", and a slot an opening gave is s.
+func hostrootText(op HostOp, opened bool) string {
+	if op.Op == testfolderRefusedOp {
+		return "refused"
+	}
+	let mut t = ""
+	for i, n in op.Ints {
+		let x = if i == 0 && opened && n != 0 { "s" } else { "\(n)" }
+		t = t + (if i == 0 { "" } else { " " }) + x
+	}
+	if op.Op == "ergo_fs_file_op" { t } else { t + " " + op.Str }
+}
+
+// hostrootRaw is draw's call's arguments on names, its slots being given.
+func hostrootRaw(op string, how int, i int, names []string, given []int) []V {
+	let slot = if i >= 1 && i <= given.Len() { given[i-1] } else if i == 0 { 0 } else { 1 << 40 }
+	if op == "ergo_fs_file_op" {
+		if how <= 2 {
+			return []V{IntV(-1), hostfdS(names[i]), IntV(420), IntV(how)}
+		}
+		return []V{IntV(slot), hostfdS("z"), IntV(0), IntV(how)}
+	}
+	if op == "ergo_root_write" {
+		return []V{hostfdS("0"), hostfdS(names[i]), hostfdS(if how == 8 { hostrootOther(i) } else { "t" }), IntV(384), IntV(how)}
+	}
+	[]V{hostfdS("0"), hostfdS(names[i])}
+}
+
+func Steps(d hostrootDisk, draws []uint8) []string {
+	if d.setup != "" {
+		return []string{"setup failed: " + d.setup}
+	}
+	let r = match d.root {
+	case option.Some as x:
+		x.Value
+	case option.None:
+		return []string{"setup failed: no root"}
+	}
+	d.reset()
+	let names = hostrootNames(d.folder)
+	let host = option.Some[fs.Host]{Value: d.host}
+	let mut st = hostState{..newHostState(), folder: d.folder + "/in", roots: []fs.HostRoot{r}}
+	let mut given = []int{}
+	let mut out = []string{}
+	for draw in draws {
+		let (op, how, i) = hostrootDraw(draw)
+		let opens = (op == "ergo_fs_file_op" || op == "ergo_root_write") && how >= 0 && how <= 2
+		let raw = hostrootRaw(op, how, i, names, given)
+		let a = with context { fs.Files: d.host, fs.Entries: d.host, fs.Writes: d.host } { hostrootAsk(&st, op, raw, hostArgsText(op, raw), "/", host) }
+		match a {
+		case option.Some as x:
+			if opens && x.Value.Op == op && x.Value.Ints[0] != 0 {
+				given = given.Append(x.Value.Ints[0])
+			}
+			out = out.Append(hostrootText(x.Value, opens))
+		case option.None:
+			out = out.Append("unanswered")
+		}
+	}
+	// With no folder a path is performed as given; a slot another run
+	// opened is not this run's.
+	let mut other = newHostState()
+	let mut mine = hostState{..newHostState(), folder: d.folder + "/in"}
+	let free = []V{IntV(-1), hostfdS(d.folder + "/in/free"), IntV(420), IntV(0)}
+	let w = []V{IntV(1), hostfdS("z"), IntV(0), IntV(3)}
+	let fixed = with context { fs.Files: d.host, fs.Entries: d.host, fs.Writes: d.host } {
+		[]option.Option[HostOp]{
+			hostrootAsk(&other, "ergo_fs_file_op", free, hostArgsText("ergo_fs_file_op", free), "/", host),
+			hostrootAsk(&mine, "ergo_fs_file_op", w, hostArgsText("ergo_fs_file_op", w), "/", host),
+		}
+	}
+	for j, a in fixed {
+		match a {
+		case option.Some as x:
+			out = out.Append(hostrootText(x.Value, j == 0))
+		case option.None:
+			out = out.Append("unanswered")
+		}
+	}
+	let left = d.host.ReadDir("out") catch {
+	case fs.NotFound, fs.Denied, fs.Failed:
+		[]string{"?"}
+	}
+	let keep = d.host.ReadFile("out/keep") catch {
+	case fs.NotFound, fs.Denied, fs.Failed:
+		"?"
+	}
+	d.reset()
+	out.Append("out: \(strings.Join(left, " ")) keep=" + keep)
+}
+
+// reset gives d's tree back the shape hostrootMake made, for the next
+// call on the same folder (a runner that keeps the context's value across
+// cases): no a, b or free in in/, the link in/l, nothing but keep in out/.
+func reset(d hostrootDisk) {
+	for p in []string{"in/a", "in/b", "in/free", "in/l", "out/x"} {
+		d.host.Remove(p) catch {
+		case fs.NotFound, fs.Denied, fs.Failed:
+		}
+	}
+	d.host.Symlink("../out", "in/l") catch {
+	case fs.NotFound, fs.Denied, fs.Failed:
+	}
+}
+
+// hostrootFile is a name's file in hostrootWant: whether one is there,
+// which file (a number given once per file made) and its size.
+type hostrootFile { there bool, id int, size int }
+
+// hostrootOpen is an open slot in hostrootWant: its name, the file it
+// opened, whether it appends, and its offset.
+type hostrootOpen { name string, id int, append bool, offset int }
+
+func hostrootFileAt(m Map[string, hostrootFile], k string) hostrootFile {
+	match m.Get(k) {
+	case option.Some as x:
+		x.Value
+	case option.None:
+		hostrootFile{there: false, id: 0, size: 0}
+	}
+}
+
+// hostrootWant is the reference model of draws' answers: runtime/v1's
+// FSHostFileOp, FSHostRootWrite, FSHostRootRemove and
+// FSHostRootRemoveAll on the tree hostrootMake makes, the folder being
+// in/ and the root opened there, and the model's refusals: a write or
+// sync of a slot whose name holds another file than it opened, and a
+// write of a slot that does not append at an offset not its file's end.
+func hostrootWant(draws []uint8) []string {
+	let escapes = "path escapes from parent"
+	let mut files = Map[string, hostrootFile]{}
+	let mut link = true
+	let mut open = Map[int, hostrootOpen]{}
+	let mut last = 0
+	let mut made = 0
+	let mut out = []string{}
+	for draw in draws {
+		let (op, how, i) = hostrootDraw(draw)
+		let name = if i == 0 { "a" } else { "b" }
+		let f = hostrootFileAt(files, name)
+		let present = i <= 1 && f.there
+		let outside = i == 2 || i == 3 || (i == 4 && link)
+		if op == "ergo_fs_file_op" && how <= 2 {
+			if outside {
+				out = out.Append("0 13")
+			} else if i == 4 {
+				out = out.Append("0 2")
+			} else if how == 0 && present {
+				out = out.Append("0 17")
+			} else {
+				let mut g = f
+				if !present {
+					made = made + 1
+					g = hostrootFile{there: true, id: made, size: 0}
+					files = files.Put(name, g)
+				}
+				last = last + 1
+				open = open.Put(last, hostrootOpen{name: name, id: g.id, append: how == 2, offset: 0})
+				out = out.Append("s 0")
+			}
+		} else if op == "ergo_fs_file_op" {
+			match open.Get(i) {
+			case option.None:
+				out = out.Append(if how == 6 { "0 0" } else { "0 9" })
+			case option.Some as x:
+				let s = x.Value
+				let now = hostrootFileAt(files, s.name)
+				if how == 6 {
+					open = open.Delete(i)
+					out = out.Append("0 0")
+				} else if !now.there || now.id != s.id {
+					out = out.Append("refused")
+				} else if how == 4 {
+					out = out.Append("0 0")
+				} else if !s.append && now.size != s.offset {
+					out = out.Append("refused")
+				} else {
+					files = files.Put(s.name, hostrootFile{..now, size: now.size + 1})
+					open = open.Put(i, hostrootOpen{..s, offset: s.offset + 1})
+					out = out.Append("0 0")
+				}
+			}
+		} else if outside {
+			out = out.Append(if op == "ergo_root_write" { "0 -1 " + escapes } else { "-1 " + escapes })
+		} else if op == "ergo_root_write" {
+			if i == 4 {
+				out = out.Append("0 2 ")
+			} else if how == 3 {
+				made = made + 1
+				files = files.Put(name, hostrootFile{there: true, id: made, size: 1})
+				out = out.Append("0 0 ")
+			} else if how == 0 {
+				if present {
+					out = out.Append("0 17 ")
+				} else {
+					made = made + 1
+					files = files.Put(name, hostrootFile{there: true, id: made, size: 0})
+					last = last + 1
+					open = open.Put(last, hostrootOpen{name: name, id: made, append: false, offset: 0})
+					out = out.Append("s 0 ")
+				}
+			} else if present {
+				files = files.Put(hostrootOther(i), f).Put(name, hostrootFile{there: false, id: 0, size: 0})
+				out = out.Append("0 0 ")
+			} else {
+				out = out.Append("0 2 ")
+			}
+		} else if i == 5 {
+			let was = link
+			link = false
+			out = out.Append(if was || op == "ergo_root_remove_all" { "0 " } else { "2 " })
+		} else if i == 4 {
+			out = out.Append(if op == "ergo_root_remove_all" { "0 " } else { "2 " })
+		} else {
+			files = files.Put(name, hostrootFile{there: false, id: 0, size: 0})
+			out = out.Append(if present || op == "ergo_root_remove_all" { "0 " } else { "2 " })
+		}
+	}
+	out.Append("s 0").Append("0 9").Append("out: keep keep=k")
+}

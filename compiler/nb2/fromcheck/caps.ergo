@@ -1109,6 +1109,7 @@ func provideContextBody(pb mut Pb, fb mut Fb, body dense.ID[syntax.Node], named 
 	case _:
 		return refuse("with: a context body of kind \(try kindName(pb, fb, body))")
 	}
+	let mut own = []capsEntry{}
 	let innerSkip = try contextEntryReplacedKeys(pb, fb, tr, entries, named, skip)
 	let inc = try provideContextIncludes(pb, fb, tr, entries, innerSkip, seen)
 	let mut add = Map[string, int]{}
@@ -1167,12 +1168,172 @@ func provideContextBody(pb mut Pb, fb mut Fb, body dense.ID[syntax.Node], named 
 		if needed.Len() == 0 {
 			continue
 		}
+		if named {
+			own = own.Append(capsEntry{v: v, needed: needed})
+			continue
+		}
 		let prov = try lowerExpr(pb, fb, v, -1)
 		for c in needed {
 			add = add.Put(c.key, try provide(pb, fb, c, prov))
 		}
 	}
+	if named {
+		return try capsBuildNamed(pb, fb, own, add)
+	}
 	add
+}
+
+// capsEntry is an entry of a named context still to build: its provider
+// and the capabilities it binds.
+type capsEntry { v dense.ID[syntax.Node], needed []capRef }
+
+// capsBuildNamed builds the own entries es of a named context over add,
+// what its embedded contexts bind, as the Go route's builder does (rows.md,
+// Context 4: "A context may use a capability it binds itself"; the
+// acquisition order of internal/stage0/check/withown.go acquire): a
+// provider sees every capability of the context already built, and the
+// entries build in dependency order, each time the first entry in source
+// order whose provider needs no capability a sibling not yet built binds.
+// Entries that need each other are the checker's S108 (Context 5).
+func capsBuildNamed(pb mut Pb, fb mut Fb, es []capsEntry, add Map[string, int]) Map[string, int] fails Refused {
+	let outer = fb.caps
+	let mut built = add
+	let mut done = slices.Repeat([]bool{false}, es.Len())
+	let mut left = es.Len()
+	for left > 0 {
+		let mut next = -1
+		for i in 0..es.Len() {
+			if done[i] || next >= 0 {
+				continue
+			}
+			fb.caps = capsWithin(outer, built)
+			match try capsTryProvider(pb, fb, es[i].v, capsWaits(es, done, i)) {
+			case option.Some as p:
+				for c in es[i].needed {
+					built = built.Put(c.key, try provide(pb, fb, c, p.Value))
+				}
+				done[i] = true
+				next = i
+			case option.None:
+			}
+		}
+		fb.caps = outer
+		if next < 0 {
+			return refuse("with: the entries of a named context need each other, so none can be built first (rows.md, Context 5)")
+		}
+		left = left - 1
+	}
+	let mut out = add
+	for k, l in built {
+		out = out.Put(k, l)
+	}
+	out
+}
+
+// capsWithin is the capabilities outer with built's put over them.
+func capsWithin(outer Map[string, int], built Map[string, int]) Map[string, int] {
+	let mut m = outer
+	for k, l in built {
+		m = m.Put(k, l)
+	}
+	m
+}
+
+// capsWaits is the capability keys the entries of es other than i and not
+// yet done bind.
+func capsWaits(es []capsEntry, done []bool, i int) []string {
+	let mut out = []string{}
+	for j, e in es {
+		if j == i || done[j] {
+			continue
+		}
+		for c in e.needed {
+			out = out.Append(c.key)
+		}
+	}
+	out
+}
+
+// capsTryProvider is the provider v lowered in fb, or none, with fb as it
+// was, when its lowering is refused for a capability of waits not in scope:
+// one a sibling not yet built binds, so the entry builds after it.
+func capsTryProvider(pb mut Pb, fb mut Fb, v dense.ID[syntax.Node], waits []string) option.Option[int] fails Refused {
+	let snap = *fb
+	let prov = lowerExpr(pb, fb, v, -1) catch {
+	case Refused as r:
+		for k in waits {
+			if strings.Contains(r.Why, k+" is not in scope") {
+				*fb = snap
+				return option.None
+			}
+		}
+		return r
+	}
+	option.Some{prov}
+}
+
+// capsSiblingSrc is a package whose named contexts bind Counter, Base and
+// Seed, each permutation of a chain of needs: Counter's provider open
+// needs Base and Base's provider mkB needs Seed. onNone's providers need
+// nothing.
+// Main reads Counter.Next() under each context with a with.
+func capsSiblingSrc(v int) string {
+	let entries = []string{"Counter: open()", "Base: mkB()", "Seed: S{v: \(v)}"}
+	let perms = [][]int{[]int{0, 1, 2}, []int{0, 2, 1}, []int{1, 0, 2}, []int{1, 2, 0}, []int{2, 0, 1}, []int{2, 1, 0}}
+	let mut src = "type Counter {\n\tNext() int,\n\n\tlaw Above(k int) { Next() > k },\n}\n\ntype Base {\n\tGet() int,\n}\n\ntype Seed {\n\tVal() int,\n}\n\ntype Fixed { base int } implements Counter\n\ntype B { v int } implements Base\n\ntype S { v int } implements Seed\n\nfunc Next(f Fixed) int { f.base + 1 }\n\nfunc Get(b B) int { b.v }\n\nfunc Val(s S) int { s.v }\n\nfunc open() Fixed needs Base { Fixed{base: Base.Get()} }\n\nfunc mkB() B needs Seed { B{v: Seed.Val()} }\n\nlet onNone = context { Counter: Fixed{base: \(v)}, Base: B{v: 0} }\n"
+	let mut main = "func Main() int {\n\tlet none = with onNone { Counter.Next() }\n"
+	let mut sum = "none"
+	for i, p in perms {
+		src = src + "\nlet on\(i) = context { " + entries[p[0]] + ", " + entries[p[1]] + ", " + entries[p[2]] + " }\n"
+		main = main + "\tlet x\(i) = with on\(i) { Counter.Next() }\n"
+		sum = sum + " + x\(i)"
+	}
+	src + "\n" + main + "\t" + sum + "\n}\n"
+}
+
+// NamedContextEntriesSeeTheirSiblings: a named context's provider that
+// needs a capability the same context binds, from an earlier entry, a
+// later one or two links down a chain, runs as on the Go route (rows.md,
+// Context 4; the builder builds in dependency order): a member law under
+// each of the six orders of the chain, and under onNone, whose providers
+// need nothing, holds by its body (Counter's Next is v + 1), and a with
+// of each in a function body reads the same value.
+//
+// Kills mutant 'fromcheck-named-context-sibling-out-of-scope' (a provider
+// is lowered outside the capabilities its context binds: "capability:
+// m.Base is not in scope") and 'fromcheck-named-context-source-order'
+// (entries build in source order: one that needs a later sibling is
+// refused).
+law NamedContextEntriesSeeTheirSiblings(n int, k int) {
+	let v = (n%1000 + 1000) % 1000
+	let at = (k%7 + 7) % 7
+	let name = if at == 6 { "onNone" } else { "on\(at)" }
+	let src = capsSiblingSrc(v)
+	let mem = fstest.NewMemory()
+	mem.MkdirAll("/std") catch { case fs.Denied | fs.Failed: return false }
+	mem.WriteFile("/std/builtin.ergo", "") catch { case fs.NotFound | fs.Denied | fs.Failed: return false }
+	mem.WriteFile("/std/prelude.ergo", "") catch { case fs.NotFound | fs.Denied | fs.Failed: return false }
+	let parsed = syntax.Parse(src)
+	if parsed.Failed {
+		return false
+	}
+	let pkgs = []modcheck.Pkg{modcheck.Pkg{Path: "m", Dir: "/m", Files: []modcheck.Source{modcheck.Source{Path: "/m/p.ergo", Text: src, Parsed: parsed}}}}
+	let lawOk = with context { fs.Files: mem, modcheck.Expander: modcheck.NoDerives } {
+		let res = modcheck.Diagnose(pkgs, []bool{true}, "/m", "/std", 1, false)
+		let r = lawcontextRun(res.Prog, name, v+k%2) catch { case Refused: return false }
+		r.Kind == interp.RValue && (r.V.N != 0) == (v+1 > v+k%2)
+	}
+	let (mp, err) = contextIncludeProg(src)
+	assert err == ""
+	let prog = match mp {
+	case option.Some as p:
+		p.Value
+	case option.None:
+		return false
+	}
+	let mut m = interp.New(prog, 100000)
+	let r = interp.Call(&m, prog.Entry, []interp.V{})
+	lawOk && r.Kind == interp.RValue && r.V.N == 7*(v+1)
 }
 
 func contextIncludeProg(src string) (option.Option[mir.Program], string) {
@@ -1483,9 +1644,14 @@ func capHandleSlotNative(pb mut Pb, fb mut Fb, hd handleDecl, pt int, row native
 func providerPkgs(pb mut Pb, fb mut Fb, c capRef, pt int) []int fails Refused {
 	let key = pb.tab.Types[pt].Key
 	let mut out = []int{}
-	let dot = strings.LastIndex(key, ".")
+	// The provider's package is its type name's, never one of its type
+	// arguments': the key of mem.Log[m.Entry] ends in m's path, so the
+	// last dot is looked for before the first "[" (capsImportedGenericProviderRun).
+	let open = strings.Index(key, "[")
+	let named = if open > 0 { key[0:open] } else { key }
+	let dot = strings.LastIndex(named, ".")
 	if dot > 0 {
-		match pb.index.Get(key[0:dot]) {
+		match pb.index.Get(named[0:dot]) {
 		case option.Some as i:
 			out = out.Append(i.Value)
 		case option.None:
@@ -1497,6 +1663,62 @@ func providerPkgs(pb mut Pb, fb mut Fb, c capRef, pt int) []int fails Refused {
 		}
 	}
 	out
+}
+
+// capsImportedGenericProviderRun is what Main gives on the interpreter
+// for a generic provider mem.Log[T] of an imported package converted to
+// the operation type dom.Log[T] of a third package (T a record of the
+// package under test when entry, else int): once kept in a field at the
+// interface type and passed on, once converted at the call. It is the
+// value n*1000 + n+1, or a refusal's or a failure's text.
+func capsImportedGenericProviderRun(n int, entry bool) (int, string) {
+	let t = if entry { "Entry" } else { "int" }
+	let x = if entry { "Entry{k: 1}" } else { "1" }
+	let dom = "type Log[E comparable] {\n\tAppend(e E) int,\n}\n"
+	let mem = "import dom\n\ntype Log[E comparable] { n int } implements dom.Log[E]\n\nfunc New[E comparable](n int) Log[E] { Log[E]{n: n} }\n\nfunc Append[E comparable](l Log[E], e E) int { l.n }\n"
+	let main = "import dom\nimport mem\n\ntype Entry { k int }\n\ntype Holder { log dom.Log[\(t)] }\n\nfunc played(log dom.Log[\(t)], e \(t)) int { log.Append(e) }\n\nfunc Main(argc int) int {\n\tlet h = Holder{log: mem.New[\(t)](\(n))}\n\tlet a = played(h.log, \(x))\n\tlet b = played(mem.New[\(t)](\(n + 1)), \(x))\n\ta*1000 + b\n}\n"
+	let fsys = fstest.NewMemory()
+	fsys.MkdirAll("/std/dom") catch { case fs.Denied | fs.Failed: return (0, "mkdir") }
+	fsys.MkdirAll("/std/mem") catch { case fs.Denied | fs.Failed: return (0, "mkdir") }
+	fsys.MkdirAll("/m") catch { case fs.Denied | fs.Failed: return (0, "mkdir") }
+	fsys.WriteFile("/std/dom/dom.ergo", dom) catch { case fs.NotFound | fs.Denied | fs.Failed: return (0, "write dom") }
+	fsys.WriteFile("/std/mem/mem.ergo", mem) catch { case fs.NotFound | fs.Denied | fs.Failed: return (0, "write mem") }
+	fsys.WriteFile("/m/ergo.mod", "module m\n") catch { case fs.NotFound | fs.Denied | fs.Failed: return (0, "write mod") }
+	fsys.WriteFile("/m/p.ergo", main) catch { case fs.NotFound | fs.Denied | fs.Failed: return (0, "write src") }
+	with context { fs.Files: fsys, modcheck.Expander: modcheck.NoDerives } {
+		let st = driver.Discover("/m", []string{"."}) catch { case driver.DiscoverError | driver.ParseError | fs.NotFound | fs.Denied | fs.Failed: return (0, "discover") }
+		let (r, p) = modcheck.CheckLoaded(st, "/m", "/std", false, []string{}, 1) catch { case driver.CycleError | fs.NotFound | fs.Denied | fs.Failed: return (0, "check") }
+		if !r.Checked {
+			return (0, "diag: \(r.Diagnostics[0].Message)")
+		}
+		let prog = Program(p, "m", "Main", []nativert.Row{}) catch { case Refused as rf: return (0, "refused: \(rf.Why)") }
+		let mut m = interp.New(prog, 1000000)
+		let res = interp.Run(&m, []interp.V{interp.IntV(1)})
+		if res.Kind != interp.RValue {
+			return (0, "interp kind \(res.Kind): \(res.Msg)")
+		}
+		(res.V.N, "")
+	}
+}
+
+// ImportedGenericProviderBindsItsOperationsAtItsInstance: a generic
+// provider declared in an imported package (modules/domain/memory's
+// Log[E]), at an instance whose type argument is a type of another
+// package (examples/pipeline's Entry), converted to its generic
+// operation type of a third package (domain.Log[E]) and passed on at
+// that type, from a field or from the call, binds its operations: the
+// provider's own package is where they are looked for, as the Go route
+// finds the methods of memory.Log[Entry] in package memory. Both shapes
+// run on the interpreter to the provider's value.
+//
+// Kills mutant 'fromcheck-provider-pkg-from-type-argument' (the
+// provider's package read from the last dot of its whole key, its type
+// arguments' included: "capability: no function Append of Log").
+law ImportedGenericProviderBindsItsOperationsAtItsInstance(v uint8, entry bool) {
+	let n = int(v)
+	let (got, why) = capsImportedGenericProviderRun(n, entry)
+	assert why == ""
+	got == n*1000+n+1
 }
 
 // footprintNeedsCap is whether frame fn of package at exercises capability

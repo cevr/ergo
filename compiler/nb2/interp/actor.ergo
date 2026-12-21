@@ -120,6 +120,7 @@ func actorCell(m mut Machine, h V, name string) int fails Defect {
 	// A runner whose step died ended the actor Defected (AR-5's exit).
 	let t = actorN(m, c, actorKRunner) - 1
 	if t >= 0 && t < m.cells.Len() && m.cells[t].N == tasksStatusDefect && actorN(m, c, actorKPhase) != actorEnded {
+		try actorLeaveDied(m, c, t)
 		try actorExitDied(m, c, t)
 	}
 	c
@@ -269,6 +270,7 @@ func actorExtern(m mut Machine, name string, args []V) V fails Defect {
 	if actorExitOwns(name) {
 		return try actorExitExtern(m, c, phase, name, args)
 	}
+	if actorLeaveOwns(name) { return try actorLeaveExtern(m, c, name, args) }
 	if actorChangesOwns(name) {
 		return try actorChangesExtern(m, c, name, args)
 	}

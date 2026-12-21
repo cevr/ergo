@@ -585,6 +585,9 @@ func ResolveStdNativeID(pkgPath string, name string) uint32 {
 	} else {
 		basePkg
 	}
+	if inforceResolve(normPkg, name) != NatNone {
+		return NatScopeInForce
+	}
 	if normPkg == "" || normPkg == "prelude" || normPkg == "core" {
 		return ResolveBuiltinName(name)
 	}
@@ -815,6 +818,8 @@ func ResolveStdNativeID(pkgPath string, name string) uint32 {
 		if name == "ianaZone" { return NatTzIanaZone }
 		return NatNone
 	}
+	let mc = nativesMachinesResolve(normPkg, name)
+	if mc != NatNone { return mc }
 	let tk = nativesTasksResolve(normPkg, name)
 	if tk != NatNone {
 		return tk

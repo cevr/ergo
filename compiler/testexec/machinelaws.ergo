@@ -470,6 +470,20 @@ func machinelawsStartsOf(prog mut eval.Program, pkgIdx uint32, d machinelawsDecl
 		case option.None:
 		}
 	}
+	// A value: the Go route's start is M{}.Initial() (lower machinelaws.go),
+	// the clause evaluated as the expression it is, arguments and all. The
+	// evaluator computes it in the declaring package as the global "machine
+	// M" (eval machineinit.ergo); the start reads it there. A generic
+	// machine has no such global: its clause is read below.
+	let gi = machinelawsInitialGlobal(*prog, pkgIdx, mname)
+	if gi >= 0 {
+		let mut vm = eval.NewVM(*prog, budget)
+		let _ = eval.ExecuteFunction(prog, &vm, prog.Globals[gi].InitFn, []eval.Val{})
+		if !machinelawsCompleted(vm.Ctl) {
+			return machinelawsStart{Why: "machine " + mname + "'s initial value did not complete: " + vm.Reason, Vals: []eval.Val{}, Machines: []string{}, Drawn: false, Fn: uint32(0), Types: []uint32{}}
+		}
+		return machinelawsStart{Why: "", Vals: []eval.Val{vm.Globals[gi]}, Machines: []string{text}, Drawn: false, Fn: uint32(0), Types: []uint32{}}
+	}
 	match syntax.ViewOf(parsed.Tree, init) {
 	case syntax.CallExpr as ce:
 		if syntax.Len(ce.Args) == 0 {
@@ -490,6 +504,55 @@ func machinelawsStartsOf(prog mut eval.Program, pkgIdx uint32, d machinelawsDecl
 		return machinelawsStart{Why: "the evaluator does not read machine " + mname + "'s initial value", Vals: []eval.Val{}, Machines: []string{}, Drawn: false, Fn: uint32(0), Types: []uint32{}}
 	}
 	machinelawsStart{Why: "", Vals: []eval.Val{v}, Machines: []string{text}, Drawn: false, Fn: uint32(0), Types: []uint32{}}
+}
+
+// machinelawsInitialGlobal is the global of package pkgIdx that holds the
+// initial value of its machine mname (eval's "machine " + mname), -1 when
+// it has none (a generic machine, an InputMachine's start function).
+func machinelawsInitialGlobal(prog eval.Program, pkgIdx uint32, mname string) int {
+	let want = "machine " + mname
+	for gi, g in prog.Globals {
+		if g.Pkg == pkgIdx && g.Name == want {
+			return gi
+		}
+	}
+	-1
+}
+
+// MachineStartsAtItsInitialCall: a machine whose initial clause calls a
+// function of its package with arguments starts at the value that call
+// gives, as the Go route's M{}.Initial() does: on a ring of m states, the
+// start k drawn, passed as one literal, as a difference with a package let
+// declared after the machine, through a nested call, or inside a record;
+// "sometimes atK" is proved by the run of no signals from Pos{N: k}, and
+// "always" on the ring is proved on its m states. Mutants:
+// testexec-machine-initial-call-with-arguments-is-built.
+law MachineStartsAtItsInitialCall(n uint8) {
+	let m = int(n)%5 + 2
+	let k = (int(n) / 5) % m
+	let f = int(n) % 4
+	let (begin, clause) = if f == 0 {
+		("func begin(a int) Pos { Pos{N: a} }", "begin(\(k))")
+	} else if f == 1 {
+		("func begin(a int, b int) Pos { Pos{N: a + b} }", "begin(\(k + 3) - base, base - 3)")
+	} else if f == 2 {
+		("func begin(a int) Pos { Pos{N: a / 2} }\n\nfunc twice(a int) int { a * 2 }", "begin(twice(\(k)))")
+	} else {
+		("func begin(p Pos, c int) Pos { Pos{N: p.N + c} }", "begin(Pos{N: \(k)}, 0)")
+	}
+	let src = "type Tick = Inc{}\n\ntype Pos { N int }\n\ntype Decision = Enter{Next Pos} | Ignore{}\n\nfunc step(s Pos, e Tick) Decision {\n\tEnter{Next: Pos{N: (s.N + 1) % \(m)}}\n}\n\n" +
+		begin + "\n\nfunc atK(s Pos) bool { s.N == \(k) }\n\nfunc inRing(s Pos) bool { s.N >= 0 && s.N < \(m) }\n\n" +
+		"type Ring machine[Pos, Tick] {\n\tinitial: " + clause + ",\n\tstep:    step,\n\n\tlaw Starts sometimes atK,\n\tlaw Stays always inRing,\n}\n\nlet base = 7\n"
+	let (prog0, at) = machinelawsCompiled(src)
+	if at < 0 {
+		return false
+	}
+	let mut prog = prog0
+	let starts = machinelawsDecide(&prog, uint32(at), "law Ring.Starts", "", TestBudget(), 100, uint64(1))
+	let stays = machinelawsDecide(&prog, uint32(at), "law Ring.Stays", "", TestBudget(), 100, uint64(1))
+	let size = strconv.Itoa(m)
+		starts.Decided && !starts.Failed && strings.HasPrefix(starts.Text, "ok law Ring.Starts (proved by the run from Pos{N: \(k)} with []Tick{})") &&
+		stays.Decided && !stays.Failed && strings.HasPrefix(stays.Text, "ok law Ring.Stays (proved: "+size+" states, "+size+" edges")
 }
 
 // machinelawsDecide decides the machine law name ("law M.L") of the

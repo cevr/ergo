@@ -83,7 +83,7 @@ func mapFind(mp V, k V) option.Option[V] {
 	option.None
 }
 
-func stepSeq(f mir.Func, ls []V, ins mir.Ins) V fails Defect {
+func stepSeq(m mut Machine, f mir.Func, ls []V, ins mir.Ins) V fails Defect {
 	let op = ins.Op
 	if op == mir.ODup || op == mir.ODrop || op == mir.OShare {
 		return unit()
@@ -92,18 +92,18 @@ func stepSeq(f mir.Func, ls []V, ins mir.Ins) V fails Defect {
 		return boolV(false)
 	}
 	if op == mir.OMapLit {
-		let mut m = V{..unit(), Xs: []V{}}
+		let mut mp = V{..unit(), Xs: []V{}}
 		let mut i = 0
 		for i+1 < ins.Xs.Len() {
-			m = mapPutV(m, ls[ins.Xs[i]], ls[ins.Xs[i+1]])
+			mp = mapPutV(mp, interpMaterialize(*m, ls[ins.Xs[i]]), ls[ins.Xs[i+1]])
 			i = i + 2
 		}
-		return m
+		return mp
 	}
 	if op == mir.OMapHas {
-		let m = ls[ins.A]
-		let k = ls[ins.B]
-		for e in xsOf(m) {
+		let mp = ls[ins.A]
+		let k = interpMaterialize(*m, ls[ins.B])
+		for e in xsOf(mp) {
 			if deepEq(xsOf(e)[0], k) {
 				return boolV(true)
 			}
@@ -111,60 +111,60 @@ func stepSeq(f mir.Func, ls []V, ins mir.Ins) V fails Defect {
 		return boolV(false)
 	}
 	if op == mir.OMapPut {
-		return mapPutV(ls[ins.A], ls[ins.B], ls[ins.C])
+		return mapPutV(ls[ins.A], interpMaterialize(*m, ls[ins.B]), ls[ins.C])
 	}
 	if op == mir.OMapDelete {
-		return mapDeleteV(ls[ins.A], ls[ins.B])
+		return mapDeleteV(ls[ins.A], interpMaterialize(*m, ls[ins.B]))
 	}
 	if op == mir.OMapNext {
-		let m = ls[ins.A]
+		let mp = ls[ins.A]
 		let i = ls[ins.B].N
 		let start = if i < 0 { 0 } else { i }
-		if start >= xsOf(m).Len() {
+		if start >= xsOf(mp).Len() {
 			return IntV(-1)
 		}
 		return IntV(start)
 	}
 	if op == mir.OMapKeyAt {
-		let m = ls[ins.A]
+		let mp = ls[ins.A]
 		let i = ls[ins.B].N
-		if i < 0 || i >= xsOf(m).Len() {
-			return Defect{Msg: indexDefect(i, xsOf(m).Len())}
+		if i < 0 || i >= xsOf(mp).Len() {
+			return Defect{Msg: indexDefect(i, xsOf(mp).Len())}
 		}
-		return xsOf(xsOf(m)[i])[0]
+		return xsOf(xsOf(mp)[i])[0]
 	}
 	if op == mir.OMapValAt {
-		let m = ls[ins.A]
+		let mp = ls[ins.A]
 		let i = ls[ins.B].N
-		if i < 0 || i >= xsOf(m).Len() {
-			return Defect{Msg: indexDefect(i, xsOf(m).Len())}
+		if i < 0 || i >= xsOf(mp).Len() {
+			return Defect{Msg: indexDefect(i, xsOf(mp).Len())}
 		}
-		return xsOf(xsOf(m)[i])[1]
+		return xsOf(xsOf(mp)[i])[1]
 	}
 	if op == mir.OSliceRepeat {
-		let xs = xsOf(ls[ins.A])
+		let xs = interpSliceElems(*m, ls[ins.A])
 		let n = ls[ins.B].N
 		if n < 0 {
 			return Defect{Msg: "panic: slices.Repeat: count cannot be negative"}
 		}
-		let mut out = []V{}
+		let mut out = MakeSlice[V](xs.Len() * n)
 		for _ in 0..n {
 			out = out.Concat(xs)
 		}
 		return sharedV(out, 0)
 	}
 	if op == mir.OSliceClone {
-		return sharedV(slices.Clone(xsOf(ls[ins.A])), 0)
+		return sharedV(slices.Clone(interpSliceElems(*m, ls[ins.A])), 0)
 	}
 	if op == mir.OSliceMake {
 		let n = ls[ins.A].N
 		if n < 0 {
 			return Defect{Msg: "panic: runtime error: makeslice: cap out of range"}
 		}
-		return V{..unit(), Xs: []V{}, Cap: n}
+		return interpNewSliceBuf(m, MakeSlice[V](n), n)
 	}
 	if op == mir.OSliceTakeAt {
-		let xs = xsOf(ls[ins.A])
+		let xs = interpSliceElems(*m, ls[ins.A])
 		let i = ls[ins.B].N
 		if i < 0 || i >= xs.Len() {
 			return Defect{Msg: indexDefect(i, xs.Len())}
@@ -174,47 +174,20 @@ func stepSeq(f mir.Func, ls []V, ins mir.Ins) V fails Defect {
 	}
 	if op == mir.OStringBytes {
 		let s = ls[ins.A].S
-		let mut out = []V{}
+		let mut out = MakeSlice[V](s.Len())
 		for i in 0..s.Len() {
 			out = out.Append(IntV(int(s[i])))
 		}
-		return sharedV(out, 0)
+		return interpNewSliceBuf(m, out, 0)
 	}
 	if op == mir.OBytesText {
-		let bs = xsOf(ls[ins.A])
-		let mut raw = []uint8{}
-		for b in bs {
-			raw = raw.Append(uint8(b.N))
-		}
-		return V{..unit(), S: raw.Text()}
+		return interpBytesText(*m, ls[ins.A])
 	}
 	if op == mir.OBytesAppendStr {
-		let mut out = slices.Clone(xsOf(ls[ins.A]))
-		let s = ls[ins.B].S
-		for i in 0..s.Len() {
-			out = out.Append(IntV(int(s[i])))
-		}
-		return sharedV(out, 0)
+		return interpBytesAppendStr(m, ls[ins.A], ls[ins.B].S)
 	}
 	if op == mir.OBytesAppendFrom {
-		let bs = xsOf(ls[ins.A])
-		let start = ls[ins.B].N
-		let n = ls[ins.C].N
-		if n < 0 || start < 0 || start > bs.Len() || (start == bs.Len() && n > 0) {
-			return Defect{Msg: "panic: runtime error: slice bounds out of range"}
-		}
-		let mut out = slices.Clone(bs)
-		if start+n <= out.Len() {
-			return sharedV(out.Concat(out[start:start+n]), 0)
-		}
-		let mut rem = n
-		for rem > 0 && start < out.Len() {
-			let avail = out.Len() - start
-			let k = if rem < avail { rem } else { avail }
-			out = out.Concat(out[start : start+k])
-			rem = rem - k
-		}
-		return sharedV(out, 0)
+		return try interpBytesAppendFrom(m, ls[ins.A], ls[ins.B].N, ls[ins.C].N)
 	}
 	if op == mir.OSliceGrow {
 		let n = ls[ins.B].N
@@ -1163,6 +1136,80 @@ func mapDeleteRC(h mut rcHeap, m rv, keyTy int, valTy int, k rv, ctx string) rv 
 	rv{..rvZero(), cell: id}
 }
 
+func seqCellElemsPush(h mut rcHeap, id int, elem rv) {
+	h.cells[id].elems = h.cells[id].elems.Append(elem)
+}
+
+func seqCellElemsSet(h mut rcHeap, id int, idx int, elem rv) {
+	h.cells[id].elems[idx] = elem
+}
+
+func seqCellElemsTrunc(h mut rcHeap, id int, n int) {
+	h.cells[id].elems = h.cells[id].elems[0:n]
+}
+
+func seqBytesAppendStrRC(h mut rcHeap, a rv, s string, elemTy int, ctx string) rv {
+	let add = s.Len()
+	if add == 0 {
+		return a
+	}
+	let newCap = capAppended(a.n, a.slen, add, 1)
+	if a.cell != 0 && isUniqueCell(*h, a.cell) {
+		h.inPlace = h.inPlace + 1
+		if a.slen < h.cells[a.cell].elems.Len() {
+			seqCellElemsTrunc(h, a.cell, a.slen)
+		}
+		for i in 0..add {
+			seqCellElemsPush(h, a.cell, rvInt(int(s[i])))
+		}
+		return rv{..rvZero(), cell: a.cell, slen: a.slen + add, n: newCap}
+	}
+	let mut next = MakeSlice[rv](if newCap > a.slen+add { newCap } else { a.slen + add })
+	if a.cell != 0 && checkCellLive(h, a.cell, ctx) {
+		for i in 0..a.slen {
+			next = next.Append(h.cells[a.cell].elems[i])
+		}
+	}
+	for i in 0..add {
+		next = next.Append(rvInt(int(s[i])))
+	}
+	if a.cell != 0 {
+		dropCell(h, a.cell, ctx)
+	}
+	rv{..allocSlice(h, elemTy, next, false), n: newCap}
+}
+
+func seqBytesAppendFromRC(h mut rcHeap, a rv, start int, n int, elemTy int, ctx string) rv {
+	if n == 0 {
+		return a
+	}
+	let newCap = capAppended(a.n, a.slen, n, 1)
+	if a.cell != 0 && isUniqueCell(*h, a.cell) {
+		h.inPlace = h.inPlace + 1
+		if a.slen < h.cells[a.cell].elems.Len() {
+			seqCellElemsTrunc(h, a.cell, a.slen)
+		}
+		for k in 0..n {
+			let b = h.cells[a.cell].elems[start+k]
+			seqCellElemsPush(h, a.cell, b)
+		}
+		return rv{..rvZero(), cell: a.cell, slen: a.slen + n, n: newCap}
+	}
+	let mut out = MakeSlice[rv](if newCap > a.slen+n { newCap } else { a.slen + n })
+	if a.cell != 0 && checkCellLive(h, a.cell, ctx) {
+		for i in 0..a.slen {
+			out = out.Append(h.cells[a.cell].elems[i])
+		}
+	}
+	for k in 0..n {
+		out = out.Append(out[start+k])
+	}
+	if a.cell != 0 {
+		dropCell(h, a.cell, ctx)
+	}
+	rv{..allocSlice(h, elemTy, out, false), n: newCap}
+}
+
 func sliceAppendRC(h mut rcHeap, s rv, elemTy int, elem rv, ctx string) rv {
 	if s.cell == 0 {
 		return allocSlice(h, elemTy, []rv{elem}, false)
@@ -1172,19 +1219,17 @@ func sliceAppendRC(h mut rcHeap, s rv, elemTy int, elem rv, ctx string) rv {
 	}
 	if isUniqueCell(*h, s.cell) {
 		h.inPlace = h.inPlace + 1
-		let c = h.cells[s.cell]
-		if s.slen < c.elems.Len() {
-			dropVal(h, elemTy, c.elems[s.slen], ctx)
-			let mut next = slices.Clone(c.elems)
-			next[s.slen] = elem
-			h.cells[s.cell] = rcCell{..c, elems: next}
+		if s.slen < h.cells[s.cell].elems.Len() {
+			let oldElem = h.cells[s.cell].elems[s.slen]
+			dropVal(h, elemTy, oldElem, ctx)
+			seqCellElemsSet(h, s.cell, s.slen, elem)
 		} else {
-			h.cells[s.cell] = rcCell{..c, elems: c.elems.Append(elem)}
+			seqCellElemsPush(h, s.cell, elem)
 		}
 		return rv{..rvZero(), cell: s.cell, slen: s.slen + 1}
 	}
 	let old = h.cells[s.cell]
-	let mut next = []rv{}
+	let mut next = MakeSlice[rv](s.slen + 1)
 	for i in 0..s.slen {
 		next = next.Append(dupVal(h, elemTy, old.elems[i], ctx))
 	}
@@ -1202,11 +1247,9 @@ func sliceSetIndexRC(h mut rcHeap, s rv, elemTy int, idx int, val rv, ctx string
 	}
 	if isUniqueCell(*h, s.cell) {
 		h.inPlace = h.inPlace + 1
-		let c = h.cells[s.cell]
-		dropVal(h, elemTy, c.elems[idx], ctx)
-		let mut next = slices.Clone(c.elems)
-		next[idx] = val
-		h.cells[s.cell] = rcCell{..c, elems: next}
+		let oldElem = h.cells[s.cell].elems[idx]
+		dropVal(h, elemTy, oldElem, ctx)
+		seqCellElemsSet(h, s.cell, idx, val)
 		return s
 	}
 	let old = h.cells[s.cell]
@@ -2971,7 +3014,7 @@ func callRCFrame(h mut rcHeap, fb mut rcFiber, fi int, locals []rv, refs []int, 
 			if counted[ins.D] && lrefs[ins.D] > 0 {
 				rcErr(h, "overwrite live local \(ins.D) in \(ctx)")
 			}
-			ls[ins.D] = rv{..allocSlice(h, elemTy, []rv{}, n > 0), n: n}
+			ls[ins.D] = rv{..allocSlice(h, elemTy, MakeSlice[rv](n), n > 0), n: n}
 			if counted[ins.D] {
 				lrefs[ins.D] = 1
 			}
@@ -3053,7 +3096,7 @@ func callRCFrame(h mut rcHeap, fb mut rcFiber, fi int, locals []rv, refs []int, 
 				if lrefs[ins.A] < 0 { rcErr(h, "bytestext-after-drop local \(ins.A) in \(ctx)") } else { checkValLive(h, f.Locals[ins.A], ls[ins.A], ctx) }
 			}
 			let bs = ls[ins.A]
-			let mut raw = []uint8{}
+			let mut raw = MakeSlice[uint8](bs.slen)
 			if bs.cell != 0 && checkCellLive(h, bs.cell, ctx) {
 				for i in 0..bs.slen {
 					raw = raw.Append(uint8(h.cells[bs.cell].elems[i].n))
@@ -3084,33 +3127,7 @@ func callRCFrame(h mut rcHeap, fb mut rcFiber, fi int, locals []rv, refs []int, 
 			let a = ls[ins.A]
 			let s = strOfRC(h, ls[ins.B], ctx)
 			let elemTy = h.p.Types.Types[f.Locals[ins.D]].Elem
-			let mut res = a
-			if s.Len() > 0 {
-				if a.cell != 0 && isUniqueCell(*h, a.cell) {
-					h.inPlace = h.inPlace + 1
-					let c = h.cells[a.cell]
-					let mut next = slices.Clone(c.elems[0:a.slen])
-					for i in 0..s.Len() {
-						next = next.Append(rvInt(int(s[i])))
-					}
-					h.cells[a.cell] = rcCell{..c, elems: next}
-					res = rv{..rvZero(), cell: a.cell, slen: next.Len()}
-				} else {
-					let mut next = []rv{}
-					if a.cell != 0 && checkCellLive(h, a.cell, ctx) {
-						for i in 0..a.slen {
-							next = next.Append(h.cells[a.cell].elems[i])
-						}
-					}
-					for i in 0..s.Len() {
-						next = next.Append(rvInt(int(s[i])))
-					}
-					if a.cell != 0 {
-						dropCell(h, a.cell, ctx)
-					}
-					res = allocSlice(h, elemTy, next, false)
-				}
-			}
+			let res = seqBytesAppendStrRC(h, a, s, elemTy, ctx)
 			if counted[ins.D] && lrefs[ins.D] > 0 {
 				rcErr(h, "overwrite live local \(ins.D) in \(ctx)")
 			}
@@ -3137,37 +3154,7 @@ func callRCFrame(h mut rcHeap, fb mut rcFiber, fi int, locals []rv, refs []int, 
 				return rcDefect("panic: runtime error: slice bounds out of range")
 			}
 			let elemTy = h.p.Types.Types[f.Locals[ins.D]].Elem
-			let mut out = []rv{}
-			if a.cell != 0 && checkCellLive(h, a.cell, ctx) {
-				for i in 0..a.slen {
-					out = out.Append(h.cells[a.cell].elems[i])
-				}
-			}
-			if n > 0 {
-				if start+n <= out.Len() {
-					out = out.Concat(out[start : start+n])
-				} else {
-					let mut rem = n
-					for rem > 0 && start < out.Len() {
-						let avail = out.Len() - start
-						let k = if rem < avail { rem } else { avail }
-						out = out.Concat(out[start : start+k])
-						rem = rem - k
-					}
-				}
-			}
-			let mut res = rvZero()
-			if a.cell != 0 && isUniqueCell(*h, a.cell) {
-				h.inPlace = h.inPlace + 1
-				let c = h.cells[a.cell]
-				h.cells[a.cell] = rcCell{..c, elems: out}
-				res = rv{..rvZero(), cell: a.cell, slen: out.Len()}
-			} else {
-				if a.cell != 0 {
-					dropCell(h, a.cell, ctx)
-				}
-				res = allocSlice(h, elemTy, out, false)
-			}
+			let res = seqBytesAppendFromRC(h, a, start, n, elemTy, ctx)
 			if counted[ins.D] && lrefs[ins.D] > 0 {
 				rcErr(h, "overwrite live local \(ins.D) in \(ctx)")
 			}

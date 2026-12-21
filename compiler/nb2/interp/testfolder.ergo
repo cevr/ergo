@@ -24,14 +24,8 @@ import time
 // (callHostIn, driveHost: a refusal, never a verdict).
 let testfolderRefusedOp = "nb2_testfolder_refused"
 
-// testfolderExecRefusal is the refusal of a command in a test folder: on
-// the Go route it runs in the folder's sandbox (rows.md, Test's ambient
-// 5), which this route does not have, and a command never runs
-// unconfined.
-let testfolderExecRefusal = "exec in a test folder needs the folder sandbox, which the native route does not have yet"
-
 // testfolderVerdict is the folder's answer to one host operation: the
-// answer itself (Denied, or the refusal of a command), or the arguments
+// answer itself (Denied, or a refusal), or the arguments
 // to perform it on.
 type testfolderVerdict = testfolderAnswered{Answer HostOp} | testfolderPaths{Args []V}
 
@@ -42,10 +36,12 @@ type testfolderArg { at int, last bool }
 
 // CallHostIn is CallHost of a law case that runs in the test folder
 // folder, an absolute folder the runner made for the case: every host
-// operation of the run is confined to it (testfolderGate). folder "" is
-// CallHost.
-func CallHostIn(m mut Machine, fi int, args []V, inits bool, cores int, folder string, h option.Option[fs.Host], open func(string, func(fs.HostRoot)) fails fs.NotFound | fs.Denied | fs.Failed) Result needs fs.Files | fs.Writes | fs.Scans | fs.Entries | fs.Owns | fs.Pages | io.Stderr | os.Process | os.Self | time.Clock | rand.Random | rand.Secure | exec.Runner {
-	callHostIn(m, fi, args, inits, cores, folder, h, open)
+// operation of the run is confined to it (testfolderGate), and its
+// commands run in the folder's sandbox, sandbox (a Host the caller holds)
+// confined to it (testsandboxRun); with none they are refused. folder ""
+// is CallHost.
+func CallHostIn(m mut Machine, fi int, args []V, inits bool, cores int, folder string, sandbox option.Option[exec.Host], h option.Option[fs.Host], open func(string, func(fs.HostRoot)) fails fs.NotFound | fs.Denied | fs.Failed) Result needs fs.Files | fs.Writes | fs.Scans | fs.Entries | fs.Owns | fs.Pages | io.Stderr | os.Process | os.Self | time.Clock | rand.Random | rand.Secure | exec.Runner {
+	callHostIn(m, fi, args, inits, cores, folder, sandbox, h, open)
 }
 
 // testfolderGate is the test folder folder's answer to the host operation
@@ -55,8 +51,16 @@ func testfolderGate(folder string, op string, args []V, at string, cwd string) t
 	if folder == "" {
 		return testfolderPaths{Args: args}
 	}
-	if op == "ergo_exec_run" || op == "ergo_exec_run_in" {
-		return testfolderAnswered{Answer: HostOp{Op: testfolderRefusedOp, Args: at, Ints: []int{}, Str: testfolderExecRefusal, Strs: []string{}}}
+	if op == "ergo_exec_run_in" {
+		// The sandbox's root is a path of the folder (testsandboxRun runs
+		// the command in it); one out of it is the command's Denied.
+		let (root, inFolder) = confineHost(folder, args[0].S, false, cwd)
+		if !inFolder {
+			return testfolderAnswered{Answer: HostOp{Op: op, Args: at, Ints: []int{0, 2, 0}, Str: "", Strs: []string{"", ""}}}
+		}
+		let mut confined = args
+		confined[0] = V{..args[0], S: root}
+		return testfolderPaths{Args: confined}
 	}
 	let mut out = args
 	for a in testfolderPathArgs(op) {
