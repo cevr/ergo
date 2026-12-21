@@ -1,0 +1,29 @@
+import io
+import queue
+import sql
+import sqltest
+import strings
+import task
+import time
+
+func main() needs io.Console {
+	let s = sqltest.NewScript([]sqltest.Rule{})
+	let started = queue.New[bool](1)
+	let t = with context { sql.DB: s, time.Scheduler: time.NewManual(0) } {
+		task.Go() {
+			sql.Transaction() {
+				try started.Push(true)
+				time.Scheduler.Sleep(1h)
+			} catch {
+			case _:
+			}
+		}
+	}
+	let ok = started.Pop() catch {
+	case queue.Closed:
+		false
+	}
+	t.Stop()
+	io.Console.Println("ended " + strings.Join(s.Log(), ","))
+	let _ = ok
+}
