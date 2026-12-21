@@ -28,6 +28,7 @@ property compiler/eval.MachineStepBareVariantPatternFindsItsCase tape h1:DCLPKb5
 property compiler/eval.ReturnOfAFailureFailsWhateverItsType tape h1:U89dvOLa9qIrHcYbMV9wA72Tbqh0aFhkmkLCwYWKa1g= -
 property compiler/eval.ReturnOfAFailureFailsWhateverItsType tape h1:H6SdVnm2kcYrxPwKUvU37NrJNk3Tp5R8vYtMHp7E0gE= 2,1
 property compiler/eval.ReturnOfAFailureFailsWhateverItsType tape h1:4OjAhXMSdPbk1OGUVOIEPlsQaYDv5qZPgqW5whZIt/w= 2,1
+property compiler/eval.ReturnOfARowTypeParameterFailsAsTheGoRoute tape h1:djJRRJ2ApmZhvcA5WZr3t/T3rLf3qCBet1KgwKzFVTM= 9d
 property compiler/eval.SlicesNativesAgreeWithGo tape h1:m3Xf/t0Y+kNcT8HuJZMONmko9mrLcosvvHyllNPg44M= -
 property compiler/eval.TimelineNativeMatchesItsModel tape h1:dhIaJxDTLXE8b9Ygm3Rf/3s5L0koD7BuHq0ZUf2JDMs= -
 property compiler/fix.RewriteRetiredNamesLaw tape h1:ssSAcVDnx/VeH2udG27kxozJS88HukY5Z342SN4mETU= -
