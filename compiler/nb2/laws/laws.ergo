@@ -1633,14 +1633,44 @@ func isInterpDisagree(r interp.Result) bool {
 	r.V.N == 0
 }
 
-func interpDisagreeWhy(r interp.Result) string {
+// interpDisagreeWhy is why prog's run r disagrees: its defect, the
+// failure that escaped the law with its value (assertFailValueText), or
+// false.
+func interpDisagreeWhy(prog mir.Program, r interp.Result) string {
 	if r.Kind == interp.RDefect {
 		return "interp defect: " + r.Msg
 	}
 	if r.Kind == interp.RFail {
-		return "interp unexpected failure"
+		return "interp unexpected failure: " + assertFailValueText(prog, r)
 	}
 	"interp returned false"
+}
+
+// InterpDisagreementNamesTheEscapedFailure: a law whose body lets a try
+// failure escape (RFail) fails with that failure's value, "interp
+// unexpected failure: Boom{Code: N}", never the bare text.
+law InterpDisagreementNamesTheEscapedFailure(code int where -50 <= code && code <= 50) {
+	let mem = fstest.NewMemory()
+	mem.MkdirAll("/ws/demo") catch {
+	case fs.Denied | fs.Failed:
+		return false
+	}
+	let src = "type Boom { Code int }\n\nfunc failBoom(c int) int fails Boom { fail Boom{Code: c} }\n\nlaw EscapesTry(x bool) {\n\tlet _ = try failBoom(\(code))\n\tx || !x\n}\n"
+	let bodies = []string{"module demo\n", src}
+	for i, path in []string{"/ws/ergo.mod", "/ws/demo/demo.ergo"} {
+		mem.WriteFile(path, bodies[i]) catch {
+		case fs.NotFound | fs.Denied | fs.Failed:
+			return false
+		}
+	}
+	let loaded = with context { fs.Files: mem, modcheck.Expander: modcheck.NoDerives } {
+		LoadPackages("/ws", "", []string{"./demo"})
+	} catch {
+	case LoadError:
+		return false
+	}
+	let sum = RunLoadedInterp(loaded, Options{..DefaultOptions(""), RunNative: false})
+	sum.Results.Len() == 1 && sum.Results[0].InterpStatus == VDisagree && sum.Results[0].InterpWhy == "interp unexpected failure: Boom{Code: \(code)}"
 }
 
 func trimProgram(loaded Loaded, rootPath string) load.Program {
@@ -1837,7 +1867,7 @@ func judgeInterp(prog mir.Program, plan InputPlan, paramTypes []int, refs Map[st
 					Exhaustive:   plan.Exhaustive,
 					CasesRun:     ran,
 					InterpStatus: VDisagree,
-					InterpWhy:    interpDisagreeWhy(smallR),
+					InterpWhy:    interpDisagreeWhy(prog, smallR),
 					Input:        FormatArgs(prog.Types, cand.pnames, paramTypes, small),
 					NativeWhy:    "interp disagreed",
 					NativeLane:   LaneOfCause("interp disagreed"),
@@ -1895,7 +1925,7 @@ func judgeInterp(prog mir.Program, plan InputPlan, paramTypes []int, refs Map[st
 					Exhaustive:   plan.Exhaustive,
 					CasesRun:     ran,
 					InterpStatus: VDisagree,
-					InterpWhy:    "ssa differs from pre-ssa: " + interpDisagreeWhy(rs),
+					InterpWhy:    "ssa differs from pre-ssa: " + interpDisagreeWhy(ssa, rs),
 					Input:        FormatArgs(prog.Types, cand.pnames, paramTypes, small),
 					NativeWhy:    "ssa disagreed",
 					NativeLane:   LaneOfCause("ssa disagreed"),

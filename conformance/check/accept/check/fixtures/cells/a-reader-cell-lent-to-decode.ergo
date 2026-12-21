@@ -1,0 +1,57 @@
+type Src {
+	..Reader,
+	seal(),
+}
+
+type src { at int } implements Src
+
+func TakeNull(s src) bool { false }
+
+func Peek(s src) WireKind { WireNumber }
+
+func Number(s mut src) string fails WireWrongKind {
+	s.at = s.at + 1
+	"1"
+}
+
+func Path(s src) string { "/" }
+
+func Bool(s mut src) bool fails WireWrongKind { WireWrongKind{Path: "/", Want: "bool"} }
+
+func Int(s mut src) int64 fails WireWrongKind {
+	s.at = s.at + 1
+	int64(s.at)
+}
+
+func Uint(s mut src) uint64 fails WireWrongKind { 1 }
+
+func Float(s mut src) float64 fails WireWrongKind { 1.0 }
+
+func String(s mut src) string fails WireWrongKind { "" }
+
+func StringBytes(s mut src, into []byte) []byte fails WireWrongKind { into }
+
+func BeginList(s mut src) fails WireWrongKind {}
+
+func BeginObject(s mut src) fails WireWrongKind {}
+
+func Tag(s mut src) string fails WireMissingField { "" }
+
+func More(s mut src) bool { false }
+
+func Key(s src) string { "" }
+
+func Skip(s mut src) {}
+
+func End(s mut src) {}
+
+func seal(s src) {}
+
+func main() {
+	let r Src = src{0}
+	let n = decode[int](r) catch {
+	case _:
+		0
+	}
+	let _ = n
+}

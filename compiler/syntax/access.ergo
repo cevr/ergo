@@ -5,7 +5,9 @@ import option
 // The readers of a parse: its tokens, comment groups and node spans. A
 // token is its index; a position is a byte offset.
 
-func parsedToks(p Parsed) tokens { tokens{starts: p.starts, ends: p.ends, cmt0: p.cmt0} }
+func parsedToks(p Parsed) tokens {
+	if p.spanStarts.Len() == 0 { tokens{starts: p.starts, ends: p.ends, cmt0: p.cmt0} } else { tokens{starts: p.spanStarts, ends: p.spanEnds, cmt0: p.cmt0} }
+}
 
 // TokPos is the offset of token j.
 func TokPos(p Parsed, j int) int { int(p.starts[j]) }
@@ -16,6 +18,9 @@ func TokKind(p Parsed, j int) uint8 { uint8(p.kinds[j]) }
 // TokText is the source text of token j (a raw string without carriage
 // returns).
 func TokText(p Parsed, j int) string {
+	if p.spelled.Len() > 0 && p.spelled[j] != "" {
+		return p.spelled[j]
+	}
 	let s = p.src[int(p.starts[j]):int(p.ends[j])]
 	if uint8(p.kinds[j]) == String && s.Len() > 0 && s[0] == '`' {
 		return dropCR(s)
@@ -23,8 +28,12 @@ func TokText(p Parsed, j int) string {
 	s
 }
 
-// TokStartingAt is the token that starts at offset at and is no inserted
-// semicolon, or -1.
+// TokStartingAt is the token of the user's text that starts at offset
+// at, never an inserted semicolon: at an offset an inserted token shares
+// with one of the user's it is the user's. In a respelled parse
+// (ParseRespelled) where none of the user's starts at at, it is the
+// inserted name its piece set there (Piece.At), else -1: at an insertion
+// point alone -1.
 func TokStartingAt(p Parsed, at int) int {
 	let mut lo = 0
 	let mut hi = p.starts.Len()
@@ -38,9 +47,17 @@ func TokStartingAt(p Parsed, at int) int {
 	}
 	for j in lo..p.starts.Len() {
 		if int(p.starts[j]) != at {
-			return -1
+			break
 		}
-		if uint8(p.kinds[j]) != Semicolon {
+		if uint8(p.kinds[j]) != Semicolon && !(p.spelled.Len() > 0 && p.spelled[j] != "") {
+			return j
+		}
+	}
+	if p.spelled.Len() == 0 {
+		return -1
+	}
+	for j in 0..p.spelled.Len() {
+		if p.spelled[j] != "" && uint8(p.kinds[j]) == Ident && int(p.spanStarts[j]) == at {
 			return j
 		}
 	}
