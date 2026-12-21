@@ -423,6 +423,48 @@ func externCCallName(pb mut Pb, fb mut Fb, n dense.ID[syntax.Node]) string fails
 	}
 }
 
+// externCTextNull is the text of the defect c.Text of a NULL c.Chars dies
+// with (docs/spec/interop.md, Pointers and ownership).
+let externCTextNull = "c.Text: a NULL c.Chars (C returned no string)"
+
+// externCText lowers c.Text(p), p the pointer word of a c.Chars: a NULL p
+// is the defect externCTextNull; else n = strlen(p), a []uint8 of n zero
+// bytes, bcopy(p, buf, n) and the string of buf. strlen and bcopy are
+// libc's, which a hosted Linux image always names in DT_NEEDED
+// (compiler/objfmt/elf_exec_dyn.ergo:1105), so no link line adds them.
+// bcopy and not memcpy: bcopy's (src, dst, n) order is the words the
+// existing classes give (a CWord p, then the (ptr, len) pair of buf), with
+// no MIR form for a slice's data pointer alone. When n is 0 the pair
+// passes the static zero byte and 0, and bcopy reads nothing.
+func externCText(pb mut Pb, fb mut Fb, p int) int fails Refused {
+	let w = mir.Int(&pb.tab, 8, false)
+	let word = mir.CWord{Width: 8, Signed: false}
+	let d = constStr(pb, fb, "")
+	let null = newLocal(fb, mir.TBool)
+	emit(fb, ins(mir.OBin, null, p, constInt(fb, w, 0), mir.BEq))
+	let dead = newLabel(fb)
+	let live = newLabel(fb)
+	let done = newLabel(fb)
+	emit(fb, ins(mir.OBranch, -1, null, dead, live))
+	label(fb, dead)
+	emit(fb, ins(mir.ODefect, -1, strIndex(pb, externCTextNull), -1, -1))
+	label(fb, live)
+	let nw = newLocal(fb, w)
+	emit(fb, mir.CCallIns(nw, "strlen", []mir.CArgClass{word}, []int{p}, word))
+	let n = newLocal(fb, mir.TInt)
+	emit(fb, ins(mir.OConv, n, nw, -1, -1))
+	let bytes = mir.SliceOf(&pb.tab, mir.Int(&pb.tab, 1, false))
+	let one = newLocal(fb, bytes)
+	emit(fb, ins(mir.OStringBytes, one, constStr(pb, fb, "\x00"), -1, -1))
+	let buf = newLocal(fb, bytes)
+	emit(fb, ins(mir.OSliceRepeat, buf, one, n, -1))
+	emit(fb, mir.CCallIns(-1, "bcopy", []mir.CArgClass{word, mir.CPtrLen}, []int{p, buf}, mir.CNone))
+	emit(fb, ins(mir.OBytesText, d, buf, -1, -1))
+	jump(fb, done)
+	label(fb, done)
+	d
+}
+
 // externCParamIsCString is whether the extern c parameter t is c.CString.
 func externCParamIsCString(pb mut Pb, pkg int, t dense.ID[store.TKey]) bool fails Refused {
 	let d = try typedAt(pb, pkg)
