@@ -186,6 +186,6 @@ law MachineEntriesAreTyped(kind int, depth int) {
 	case _:
 		[]string{}
 	}
-	let refused = ((kind % 6) + 6) % 6 >= 4
+	let refused = ((kind%6)+6)%6 >= 4
 	(refused || untyped == 0) && strings.Join(found, "\n") == strings.Join(want, "\n")
 }
