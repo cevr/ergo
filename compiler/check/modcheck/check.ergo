@@ -763,7 +763,7 @@ law StepRouteAgreesWithLoadAll(kind uint8, importer bool) {
 	// kind 3: a second file writes a NormalForm of a type with no claim,
 	// so the package counts as many NormalForms as claims.
 	let zSrc = "type Z {}\n\nfunc NormalForm(_ Z) bool { true }\n"
-	let two = int(kind) % 4 == 3
+	let two = int(kind)%4 == 3
 	let appFiles = if two { []bind.File{bind.File{Name: "app.ergo", Parsed: syntax.Parse(appSrc)}, bind.File{Name: "z.ergo", Parsed: syntax.Parse(zSrc)}} } else { []bind.File{bind.File{Name: "app.ergo", Parsed: syntax.Parse(appSrc)}} }
 	let appPaths = if two { []string{"m/app/app.ergo", "m/app/z.ergo"} } else { []string{"m/app/app.ergo"} }
 	let appSrcs = if two { []string{appSrc, zSrc} } else { []string{appSrc} }
