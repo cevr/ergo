@@ -68,6 +68,27 @@ func variantIndex(pb mut Pb, u int, name string) int {
 	-1
 }
 
+// matchOwnType is the test of the type pattern p (named name) on the
+// subject s, whose type is no union. The checker admits a type pattern
+// there only when it names the subject's own type: a value of a row of
+// one error type is that type's value (internal/stage0/check/handlers.go
+// rowValue; compiler/check/expr/match_checks.ergo, a row value in place),
+// so Wrap[Boom | Boom]'s Error is a Boom and case Boom matches it. Such a
+// pattern always matches and gives s itself, which an as binding takes
+// as it takes a union arm's payload (patTest's AsPattern). A pattern
+// naming another type is refused by name.
+func matchOwnType(pb mut Pb, fb mut Fb, p dense.ID[syntax.Node], s int, name string) int fails Refused {
+	let st = fb.locals[s]
+	let pt = resolveTypeArg(pb, fb, p) catch {
+	case Refused:
+		return refuse("match: pattern \(name) on a \(pb.tab.Types[st].Name)")
+	}
+	if pt != st {
+		return refuse("match: pattern \(name) on a \(pb.tab.Types[st].Name)")
+	}
+	s
+}
+
 // patTest emits the test of pattern p on the subject s: on a match it
 // falls through, else it jumps to no; it gives the local a binding (case
 // T as x) names: the variant's payload, else s.
@@ -129,8 +150,10 @@ func patTest(pb mut Pb, fb mut Fb, p dense.ID[syntax.Node], s int, no int) int f
 			return s
 		}
 		if name != "true" && name != "false" {
-			return refuse("match: pattern \(name) on a \(tt.Name)")
+			return try matchOwnType(pb, fb, p, s, name)
 		}
+	case syntax.SelectorExpr:
+		return try matchOwnType(pb, fb, p, s, name)
 	case _:
 		return refuse("match: pattern kind \(syntax.KindOf(tr, p)) on a \(tt.Name)")
 	}
