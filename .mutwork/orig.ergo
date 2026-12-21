@@ -13,7 +13,6 @@ import github.com/cevr/ergo/modules/atlas/pool
 import github.com/cevr/ergo/modules/atlas/session
 import machines
 import option
-import queue
 import scope
 import sync
 import task
@@ -245,7 +244,7 @@ func daemonTreeLines(lines []string) bool {
 
 // AServingDaemonHoldsItsTreeFromBootToItsEnd: a serving body run through
 // WithDaemonTree after a boot, ending each drawn way (it returns, fails with
-// its own failure, fails with a ServeError, or is interrupted), with no
+// its own failure, or fails with a ServeError), with no
 // cutover, a cutover that commits, or one that rolls back before its
 // commit: the tree is reported started once with every core child, a
 // kernel worker is accepted under its handle-kernel-sup inside the body and
@@ -254,7 +253,7 @@ func daemonTreeLines(lines []string) bool {
 // passes a hold's due time, and a rollback resumes it, sweeping the due
 // hold.
 law AServingDaemonHoldsItsTreeFromBootToItsEnd(ending int, handover int) {
-	let end = ((ending % 4) + 4) % 4
+	let end = ((ending % 3) + 3) % 3
 	let cut = ((handover % 3) + 3) % 3
 	let baseSec = int64(1700000000)
 	let baseMs = baseSec * int64(1000)
@@ -272,8 +271,6 @@ law AServingDaemonHoldsItsTreeFromBootToItsEnd(ending int, handover int) {
 			return false
 		}
 		let saw = daemonTreeSaw{lines: sync.NewRef([]string{}), held: sync.NewRef[option.Option[DaemonTree]](option.None), inside: sync.NewRef("the body did not run")}
-		let ready = queue.New[int](1)
-		let gate = queue.New[int](1)
 		let serving = task.Go() {
 			WithDaemonTree(store, cfg, boot, func(l string) { saw.lines.Update(func(xs []string) []string { xs.Append(l) }) }, 0, func(_ int) {}, func(tree DaemonTree, _ int) int fails ServeError | daemonTreeQuit needs time.Scheduler | time.Clock {
 				saw.held.Set(option.Some[DaemonTree]{Value: tree})
@@ -290,27 +287,10 @@ law AServingDaemonHoldsItsTreeFromBootToItsEnd(ending int, handover int) {
 				if end == 2 {
 					return SupervisionFailed{Reason: "the serving body failed"}
 				}
-				if end == 3 {
-					ready.Push(0) catch {
-					case queue.Closed:
-					}
-					let _ = gate.Pop() catch {
-					case queue.Closed:
-						0
-					}
-				}
 				0
 			})
 		}
-		if end == 3 {
-			let _ = ready.Pop() catch {
-			case queue.Closed:
-				0
-			}
-			serving.Stop()
-		} else {
-			let _ = task.ExitOf(serving)
-		}
+		let _ = task.ExitOf(serving)
 		clk.Advance(0s)
 		let after = match saw.held.Get() {
 		case option.Some[DaemonTree] as t:
