@@ -250,7 +250,7 @@ law AFolderlessCaseHoldsSocketsOnlyUnderTestLoopback(inFolder bool, loopback boo
 		return false
 	}
 	if loopback && c == 0 {
-		return r.Kind == interp.RValue && r.V.N == 3
+		return r.Kind == interp.RValue && r.V.Xs.Len() == 2 && r.V.Xs[0].N == 3
 	}
 	let op = match c {
 	case 0:

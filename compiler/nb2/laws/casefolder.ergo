@@ -76,9 +76,10 @@ func casefolderProgram(prog mir.Program) (mir.Program, casefolderCase) {
 }
 
 // casefolderHoldsLoopback is whether prog's entry holds the runner's
-// TestLoopback: the case builds a context that needs it, and its frame
-// mints the token in a local of its own (fromcheck's capsRunnerGrant), so
-// a case in no folder gets loopback sockets (runnerSocketsHost).
+// TestLoopback: the case builds a context whose header row lists it, and
+// its frame mints the token in a local of its own (fromcheck's
+// capsRunnerGrant), so a case in no folder gets loopback sockets
+// (runnerSocketsHost).
 func casefolderHoldsLoopback(prog mir.Program) bool {
 	for t in prog.Funcs[prog.Entry].Locals {
 		if prog.Types.Types[t].Key == "cap:prelude.TestLoopback" {
