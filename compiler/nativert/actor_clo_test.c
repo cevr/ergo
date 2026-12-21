@@ -10,8 +10,12 @@
 #include <stdatomic.h>
 #include <stdio.h>
 #include <string.h>
+#include <sys/wait.h>
+#include <unistd.h>
 
 #include "actor.h"
+
+ErgoStr ergo_host_text(const uint8_t *p, int64_t n);
 
 static _Atomic int clo_failures;
 
@@ -66,7 +70,19 @@ static int64_t num(void *w) {
 
 /* A message's number says what the step decides: below 1000 a Stay that
    adds it; the others below. */
-enum { OP_REJECT = 1000, OP_FAIL = 1001, OP_DONE = 1002, OP_SAME = 1003, OP_TELL = 1004 };
+enum { OP_REJECT = 1000, OP_FAIL = 1001, OP_DONE = 1002, OP_SAME = 1003, OP_TELL = 1004, OP_REFUSE = 1005, OP_KIND = 1006 };
+
+/* The text of OP_REFUSE's refusal (kind 7). */
+#define REFUSAL "a drawn refusal"
+
+/* Whether box is a string box of the text want. */
+static bool text_is(void *box, const char *want) {
+    if (box == NULL || *(const ErgoTypeDesc **)box != &ergo_desc_string) {
+        return false;
+    }
+    const ErgoStr *s = (const ErgoStr *)ergo_actor_box_value(box);
+    return s->len == (int64_t)strlen(want) && memcmp(s->ptr, want, (size_t)s->len) == 0;
+}
 
 static int64_t step_entry(void *clo, const void *arg, void *out) {
     (void)clo;
@@ -96,6 +112,18 @@ static int64_t step_entry(void *clo, const void *arg, void *out) {
     case OP_TELL:
         ergo_actor_box_drop(t.state);
         *r = (ErgoActorTurnOut){6, word(s + 1), word(s + 1)};
+        return 0;
+    case OP_REFUSE: {
+        /* A refusal: its text's box; a next word, which is dropped. */
+        ergo_actor_box_drop(t.state);
+        ErgoStr txt = ergo_host_text((const uint8_t *)REFUSAL, (int64_t)(sizeof(REFUSAL) - 1u));
+        *r = (ErgoActorTurnOut){7, word(s + 1), ergo_actor_box_new(&ergo_desc_string, &txt)};
+        return 0;
+    }
+    case OP_KIND:
+        /* No kind of std actor's. */
+        ergo_actor_box_drop(t.state);
+        *r = (ErgoActorTurnOut){9, word(s), word(s)};
         return 0;
     default:
         ergo_actor_box_drop(t.state);
@@ -149,7 +177,7 @@ static void stop_and_drop(void *h) {
 
 /* ---- the laws ---- */
 
-static bool commits_held, ask_held, reject_held, failed_held, drops_held, read_held;
+static bool commits_held, ask_held, reject_held, failed_held, drops_held, read_held, kind_held, spec_held;
 
 static void commits_main(void *arg) {
     (void)arg;
@@ -255,6 +283,89 @@ static void read_main(void *arg) {
     read_held = ok;
 }
 
+/* An answer of no kind of std actor's ends the actor Defected with the
+   box of its kind's text as the value: never a silent defect. */
+static void kind_main(void *arg) {
+    (void)arg;
+    void *h = start(10, 4u);
+    CHECK(ergo_actor_clo_send(h, word(OP_KIND)) == ERGO_SEND_OK);
+    void *v = NULL;
+    uint32_t k = ergo_actor_wait(ergo_actor_clo_actor(h), &v);
+    bool ok = k == ERGO_EXIT_DEFECTED && text_is(v, "actor: the turn answered kind 9");
+    stop_and_drop(h);
+    kind_held = ok;
+}
+
+/* An actor of a capacity no law used (its spec made here) started, sent
+   to and stopped: main counts the program's live blocks around it. */
+static void spec_main(void *arg) {
+    (void)arg;
+    void *h = start(10, 7u);
+    CHECK(ergo_actor_clo_send(h, word(1)) == ERGO_SEND_OK);
+    bool ok = state_of(h) == 11;
+    stop_and_drop(h);
+    spec_held = ok;
+}
+
+/* ---- a refusal ends the run (in a child process: it exits) ---- */
+
+static void refusal_main(void *arg) {
+    (void)arg;
+    void *h = start(10, 4u);
+    CHECK(ergo_actor_clo_send(h, word(OP_REFUSE)) == ERGO_SEND_OK);
+    /* Not a Stop, which could end the actor before its step: the end. */
+    void *v = NULL;
+    (void)ergo_actor_wait(ergo_actor_clo_actor(h), &v);
+    stop_and_drop(h);
+}
+
+static size_t read_all(int fd, char *buf, size_t cap) {
+    size_t n = 0;
+    while (n + 1u < cap) {
+        ssize_t r = read(fd, buf + n, cap - 1u - n);
+        if (r <= 0) {
+            break;
+        }
+        n += (size_t)r;
+    }
+    buf[n] = 0;
+    return n;
+}
+
+/* Kind 7 ends the actor Defected with the text's box as its value, and
+   the end's notice then the run: "refused: <text>" on stderr and exit 1,
+   as the interpreter tier's run ends (nb2run). The notice refuses only a
+   Defected end and prints the record's value, so the text on stderr is
+   the exit value's: a dropped text prints none, a kind 7 taken as a
+   commit survives. */
+static bool refusal_ends_the_run(void) {
+    int err[2];
+    if (pipe(err) != 0) {
+        return false;
+    }
+    pid_t pid = fork();
+    if (pid == 0) {
+        close(err[0]);
+        (void)dup2(err[1], 2);
+        ErgoSchedConfig c;
+        memset(&c, 0, sizeof c);
+        c.workers = 1u;
+        (void)ergo_sched_run(&c, refusal_main, NULL, NULL);
+        _exit(0);
+    }
+    close(err[1]);
+    char said[256];
+    (void)read_all(err[0], said, sizeof said);
+    close(err[0]);
+    int st = -1;
+    bool waited = pid > 0 && waitpid(pid, &st, 0) == pid;
+    bool ok = waited && WIFEXITED(st) && WEXITSTATUS(st) == 1 && strcmp(said, "refused: " REFUSAL "\n") == 0;
+    if (!ok) {
+        fprintf(stderr, "actor_clo_test: refusal: status %d, stderr \"%s\"\n", st, said);
+    }
+    return ok;
+}
+
 static bool run(ErgoFiberFn f, uint32_t workers) {
     ErgoSchedConfig c;
     memset(&c, 0, sizeof c);
@@ -273,6 +384,12 @@ typedef struct Law {
 
 int main(void) {
     setvbuf(stdout, NULL, _IOLBF, 0);
+    /* First, before any run: the child forks a process with no threads. */
+    bool refused = refusal_ends_the_run();
+    CHECK(refused);
+    if (refused) {
+        printf("closure_form_refusal_ends_the_actor_and_the_run=1\n");
+    }
     const Law laws[] = {
         {commits_main, &commits_held, "closure_form_step_commits_the_next_state"},
         {ask_main, &ask_held, "closure_form_ask_gets_the_steps_output"},
@@ -280,6 +397,7 @@ int main(void) {
         {failed_main, &failed_held, "closure_form_failed_step_ends_failed_with_its_failure"},
         {drops_main, &drops_held, "closure_form_drops_state_message_and_output_once"},
         {read_main, &read_held, "closure_form_state_read_is_owned"},
+        {kind_main, &kind_held, "closure_form_unknown_kind_defects_with_its_text"},
     };
     for (size_t i = 0; i < sizeof laws / sizeof laws[0]; i++) {
         /* On one worker, then on four. */
@@ -290,6 +408,15 @@ int main(void) {
         if (ok) {
             printf("%s=1\n", laws[i].line);
         }
+    }
+    /* The spec block is the runtime's (ergo_os_alloc): an actor started,
+       sent to and stopped leaves no program block live. */
+    uint64_t live0 = ergo_alloc_stats().live_blocks;
+    bool spec_ok = run(spec_main, 1u) && spec_held;
+    uint64_t live1 = ergo_alloc_stats().live_blocks;
+    CHECK(spec_ok && live1 == live0);
+    if (spec_ok && live1 == live0) {
+        printf("closure_form_spec_block_is_the_runtimes=1\n");
     }
     if (atomic_load(&clo_failures) != 0) {
         fprintf(stderr, "actor_clo_test: %d check(s) failed\n", atomic_load(&clo_failures));

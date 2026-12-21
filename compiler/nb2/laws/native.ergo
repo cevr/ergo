@@ -553,6 +553,13 @@ func classifyNode(r exec.Result, n int, counted bool) nodeOutcome {
 	if counted && r.Status == 2 && strings.Contains(r.Stderr, "live blocks at exit") {
 		return nodeOutcome{Kind: nodeFinal, Case: -1, Missed: 0, Res: NativeResult{Status: NativeLeak, Why: "rc native leak: " + trimmedFirst, FailCase: -1}}
 	}
+	// The compiled runtime's named refusal (actor_clo.c's
+	// ergo_actor_clo_refuse, the interpreter tier's words: nb2run's
+	// refuse): exit 1 and a first line "refused: <why>". Any such refusal,
+	// whatever its why, is the tier's refusal, never its verdict.
+	if r.Status == 1 && strings.HasPrefix(r.Stderr, nodeRefusedMark) {
+		return nodeOutcome{Kind: nodeFinal, Case: -1, Missed: 0, Res: NativeResult{Status: NativeRefused, Why: "\(who) runtime: " + strings.TrimPrefix(rawFirst, nodeRefusedMark), FailCase: -1}}
+	}
 	let why = if r.Status == 2 && strings.HasPrefix(r.Stderr, "panic: ") {
 		"\(who) defect: " + rawFirst
 	} else if counted {
@@ -561,6 +568,29 @@ func classifyNode(r exec.Result, n int, counted bool) nodeOutcome {
 		"native exit \(r.Status): " + strings.TrimSpace(r.Stderr)
 	}
 	nodeOutcome{Kind: nodeDies, Case: -1, Missed: 0, Res: NativeResult{Status: bad, Why: why, FailCase: -1}}
+}
+
+// nodeRefusedMark starts the first line of a compiled run that its
+// runtime refused by name (classifyNode).
+let nodeRefusedMark = "refused: "
+
+// ClassifyNodeReadsTheRuntimesRefusalByItsForm: a process that exits 1
+// with a first line "refused: " and a drawn why is refused with that why
+// on both tiers, whatever the why; a defect whose words are the same
+// ("panic: refused: ...", exit 2) is a death; a counted run's leak line
+// is a leak; the same line on another exit status is a death.
+law ClassifyNodeReadsTheRuntimesRefusalByItsForm(why string, counted bool, status uint8) {
+	let w = strings.ReplaceAll(why, "\n", " ")
+	let who = if counted { "rc native" } else { "native" }
+	let refused = classifyNode(exec.Result{Status: 1, Stdout: "", Stderr: "refused: " + w + "\n"}, 3, counted)
+	let defect = classifyNode(exec.Result{Status: 2, Stdout: "", Stderr: "panic: refused: " + w + "\n"}, 3, counted)
+	let leak = classifyNode(exec.Result{Status: 2, Stdout: "", Stderr: "fatal error: rc: live blocks at exit\n"}, 3, counted)
+	let other = if int(status) == 1 { 3 } else { int(status) }
+	let elsewhere = classifyNode(exec.Result{Status: other, Stdout: "", Stderr: "refused: " + w + "\n"}, 3, counted)
+	assert refused.Kind == nodeFinal && refused.Res.Status == NativeRefused && refused.Res.Why == "\(who) runtime: " + w
+	assert defect.Kind == nodeDies && defect.Res.Status != NativeRefused
+	assert !counted || leak.Res.Status == NativeLeak
+	other == 0 || elsewhere.Kind == nodeDies
 }
 
 // judgeNodes runs a wrapped law's n cases and judges them. The whole run is

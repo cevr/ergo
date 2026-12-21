@@ -1,4 +1,5 @@
 #include "actor.h"
+#include "ergo_os.h"
 
 /* The closure form of an actor (docs/specs/native-backend/actor-rows.md,
    Spec and State Layout; the ruling of 2026-12-21): the compiled tier's
@@ -23,7 +24,12 @@
    step words: Stay and Tell commit next (CONTINUE), Enter and Emit commit
    it and open an entry (ENTERED), Ignore and Reject commit nothing (KEPT:
    a next word is dropped), Done ends the actor Finished with the output
-   (FINISHED). out runs inside the closure, before the commit (rule 17). */
+   (FINISHED). out runs inside the closure, before the commit (rule 17).
+   A refusal (kind 7: what the lowering does not run yet, by name) ends
+   the actor DEFECTED with the text's box as its exit value, and then the
+   run refused at the end's notice, in the interpreter tier's words
+   (ergo_actor_clo_refuse); any other kind is a defect whose value is the
+   box of "actor: the turn answered kind <n>". */
 
 enum {
     CLO_ENTER = 0,
@@ -33,6 +39,9 @@ enum {
     CLO_REJECT = 4,
     CLO_DONE = 5,
     CLO_TELL = 6,
+    /* The turn's refusal (fromcheck's actorcloRefused): out is the box of
+       its text, a string. */
+    CLO_REFUSED = 7,
     /* An RC cell's type tags (diagnostics only). */
     CLO_BOX_TAG = 0x41424fu,
     CLO_ENV_TAG = 0x41454eu,
@@ -92,10 +101,57 @@ static void clo_drop_state(uint64_t s) {
     ergo_actor_box_drop((void *)(uintptr_t)s);
 }
 
-/* The machine environment: the site's step closure, one reference. */
+/* The machine environment: the site's step closure, one reference, and
+   whether the turn refused (the end's notice then ends the run). */
 typedef struct CloEnv {
     void *step;
+    bool refused;
 } CloEnv;
+
+ErgoStr ergo_host_text(const uint8_t *p, int64_t n);
+_Noreturn void ergo_actor_clo_refuse(void *box);
+
+/* The run's end by a refusal, as the interpreter tier ends it (nb2run's
+   refuse): "refused: " and the text of the string box on stderr, exit 1.
+   The program's own output so far is flushed first. */
+_Noreturn void ergo_actor_clo_refuse(void *box) {
+    static const char head[] = "refused: ";
+    ergo_stdout_flush();
+    (void)ergo_write(2, (const uint8_t *)head, (int64_t)(sizeof(head) - 1u));
+    if (box != NULL && *(const ErgoTypeDesc **)box == &ergo_desc_string) {
+        const ErgoStr *s = (const ErgoStr *)ergo_actor_box_value(box);
+        (void)ergo_write(2, s->ptr, s->len);
+    } else {
+        static const char none[] = "actor: a refusal with no text";
+        (void)ergo_write(2, (const uint8_t *)none, (int64_t)(sizeof(none) - 1u));
+    }
+    (void)ergo_write(2, (const uint8_t *)"\n", 1);
+    ergo_sys_exit(1);
+}
+
+/* The defect value of a turn that answered no kind of std actor's. */
+static void *clo_kind_defect(int64_t k) {
+    char text[64];
+    bool neg = k < 0;
+    uint64_t kind = neg ? (uint64_t)0 - (uint64_t)k : (uint64_t)k;
+    static const char head[] = "actor: the turn answered kind ";
+    size_t n = sizeof(head) - 1u;
+    memcpy(text, head, n);
+    char digits[20];
+    size_t d = 0;
+    do {
+        digits[d++] = (char)('0' + (int)(kind % 10u));
+        kind /= 10u;
+    } while (kind != 0u);
+    if (neg) {
+        text[n++] = '-';
+    }
+    while (d > 0) {
+        text[n++] = digits[--d];
+    }
+    ErgoStr s = ergo_host_text((const uint8_t *)text, (int64_t)n);
+    return ergo_actor_box_new(&ergo_desc_string, &s);
+}
 
 static void clo_env_free(void *payload) {
     ergo_closure_drop(((CloEnv *)payload)->step);
@@ -145,13 +201,19 @@ static uint32_t clo_step(ErgoActor *self, uint64_t *state, void *msg, void **out
         ergo_actor_box_drop(res.next);
         *out = res.out;
         return ERGO_STEP_FINISHED;
+    case CLO_REFUSED:
+        ergo_actor_box_drop(res.next);
+        env->refused = true;
+        *out = res.out;
+        return ERGO_STEP_DEFECTED;
     default:
         break;
     }
-    /* No kind of std actor's, or a commit with no state: a defect. */
+    /* No kind of std actor's, or a commit with no state: a defect, by its
+       kind. */
     ergo_actor_box_drop(res.next);
     ergo_actor_box_drop(res.out);
-    *out = NULL;
+    *out = clo_kind_defect(res.kind);
     return ERGO_STEP_DEFECTED;
 }
 
@@ -180,7 +242,8 @@ static const ErgoActorSpec *clo_spec_for(uint32_t capacity) {
             return &s->spec;
         }
     }
-    CloSpec *n = (CloSpec *)ergo_alloc(sizeof *n);
+    /* The runtime's own block (ergo_os.h): never the program's. */
+    CloSpec *n = (CloSpec *)ergo_os_alloc(sizeof *n);
     memset(n, 0, sizeof *n);
     n->spec.step = clo_step;
     n->spec.drop = clo_word_drop;
@@ -211,17 +274,22 @@ static ErgoActor *clo_actor(void *h) {
 }
 
 /* The end's notice: no hook reads the environment after it (finish drops
-   the unstepped messages, by spec->drop, before it tells the monitors). */
+   the unstepped messages, by spec->drop, before it tells the monitors).
+   An actor the turn refused ends the run refused (its value the text's
+   box); it is the first monitor, so it is told last. */
 static void clo_env_end(void *ctx, ErgoActor *ended, uint32_t kind, void *value) {
     (void)ended;
-    (void)kind;
-    (void)value;
+    bool refused = ((CloEnv *)ctx)->refused;
     ergo_rc_drop(ctx, clo_env_free);
+    if (refused && kind == ERGO_EXIT_DEFECTED) {
+        ergo_actor_clo_refuse(value);
+    }
 }
 
 void *ergo_actor_clo_start(void *step, void *s0, uint32_t capacity) {
     CloEnv *env = (CloEnv *)ergo_rc_alloc(sizeof(CloEnv), CLO_ENV_TAG, ERGO_RC_FLAG_SHARED);
     env->step = step;
+    env->refused = false;
     (void)ergo_closure_share(step);
     ErgoActor *a = ergo_actor_spawn(clo_spec_for(capacity), (uint64_t)(uintptr_t)s0, (uint64_t)(uintptr_t)env);
     (void)ergo_actor_monitor(a, clo_env_end, env);
