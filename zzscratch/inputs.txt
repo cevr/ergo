@@ -1,0 +1,387 @@
+# TCP ports, names and refusals: port 0 takes the counter's next free port and never a freed one.
+new
+listen a 127.0.0.1:1
+listen b 127.0.0.1:0
+listen x 127.0.0.1:2
+listen x 127.0.0.1
+listen x -
+close a
+listen c 127.0.0.1:0
+close b
+close c
+listen d 127.0.0.1:0
+dial x 127.0.0.1:9999
+dial x 127.0.0.1:0
+dial x 127.0.0.1:1
+dial x -
+dial c1 127.0.0.1:4
+listen e 127.0.0.1:0
+listen f 127.0.0.1:7
+listen g 127.0.0.1:0
+listen h localhost:0
+listen i :0
+listen j [::1]:0
+dial c2 [::1]:10
+close d
+dial x 127.0.0.1:4
+listen d2 127.0.0.1:4
+dial c3 127.0.0.1:4
+# Accept takes the dials in their order, and each end's bytes reach only its peer.
+new
+listen l 127.0.0.1:0
+dial c1 127.0.0.1:1
+dial c2 127.0.0.1:1
+dial c3 127.0.0.1:1
+accept s1 l
+write c2 32
+write c1 31
+write c3 33
+accept s2 l
+accept s3 l
+read s1
+read s2
+read s3
+write s3 7333
+write s1 7331
+read c1
+read c3
+close c2
+read s2
+write s2 6c617465
+# Delivered bytes: writes join in one Read, an empty write is nothing, every byte value passes, one direction holds 64 KiB.
+new
+listen l 127.0.0.1:0
+dial c 127.0.0.1:1
+accept s l
+write c 6162
+write c -
+write c 6364
+read s
+write c 000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f202122232425262728292a2b2c2d2e2f303132333435363738393a3b3c3d3e3f404142434445464748494a4b4c4d4e4f505152535455565758595a5b5c5d5e5f606162636465666768696a6b6c6d6e6f707172737475767778797a7b7c7d7e7f808182838485868788898a8b8c8d8e8f909192939495969798999a9b9c9d9e9fa0a1a2a3a4a5a6a7a8a9aaabacadaeafb0b1b2b3b4b5b6b7b8b9babbbcbdbebfc0c1c2c3c4c5c6c7c8c9cacbcccdcecfd0d1d2d3d4d5d6d7d8d9dadbdcdddedfe0e1e2e3e4e5e6e7e8e9eaebecedeeeff0f1f2f3f4f5f6f7f8f9fafbfcfdfeff
+read s
+write c 61*65536
+read s
+write c 62*40000
+write c 62*25536
+read s
+write s 63*65536
+write c 64*100
+read c
+read s
+write c 746f
+write c 6f6b
+close c
+read s
+read s
+read s
+write s 78
+# A close with bytes unread resets the peer; a listener's close resets the dials it did not accept.
+new
+listen l 127.0.0.1:0
+dial c 127.0.0.1:1
+accept s l
+write c 6c6f7374
+write s 6261636b
+close s
+read c
+read c
+write c 78
+read c
+dial d1 127.0.0.1:1
+dial d2 127.0.0.1:1
+accept t1 l
+write d2 71
+close l
+read d2
+write d2 78
+write d1 6f6b
+read t1
+close d1
+read t1
+dial x 127.0.0.1:1
+# Unix paths: a taken path, the unlink rule, a path left behind by a listener that does not unlink.
+new
+listenunix x -
+dialunix x -
+dialunix x missing.sock
+listenunix u u.sock
+listenunix x u.sock
+close u
+dialunix x u.sock
+listenunix u u.sock
+unlink u false
+close u
+listenunix x u.sock
+dialunix x u.sock
+listenunix v v.sock
+unlink v false
+unlink v true
+close v
+listenunix v v.sock
+listen t u.sock:0
+# Unix connections: names, bytes, order, end of file and reset.
+new
+listenunix l a.sock
+dialunix c a.sock
+dialunix d a.sock
+accept s l
+accept t l
+write c 6331
+write d 6431
+read t
+read s
+write s 000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f202122232425262728292a2b2c2d2e2f303132333435363738393a3b3c3d3e3f404142434445464748494a4b4c4d4e4f505152535455565758595a5b5c5d5e5f606162636465666768696a6b6c6d6e6f707172737475767778797a7b7c7d7e7f808182838485868788898a8b8c8d8e8f909192939495969798999a9b9c9d9e9fa0a1a2a3a4a5a6a7a8a9aaabacadaeafb0b1b2b3b4b5b6b7b8b9babbbcbdbebfc0c1c2c3c4c5c6c7c8c9cacbcccdcecfd0d1d2d3d4d5d6d7d8d9dadbdcdddedfe0e1e2e3e4e5e6e7e8e9eaebecedeeeff0f1f2f3f4f5f6f7f8f9fafbfcfdfeff
+read c
+close s
+read c
+write c 78
+write t 756e72656164
+write d 7065657273
+close d
+read t
+write t 78
+dialunix e a.sock
+close l
+read e
+write e 78
+# Frames without descriptors: a frame is its length and data; failures of a short, large or absent frame.
+new
+listenunix l a.sock
+dialunix c a.sock
+accept s l
+send c 68656c6c6f
+send c -
+send c 000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f202122232425262728292a2b2c2d2e2f303132333435363738393a3b3c3d3e3f404142434445464748494a4b4c4d4e4f505152535455565758595a5b5c5d5e5f606162636465666768696a6b6c6d6e6f707172737475767778797a7b7c7d7e7f808182838485868788898a8b8c8d8e8f909192939495969798999a9b9c9d9e9fa0a1a2a3a4a5a6a7a8a9aaabacadaeafb0b1b2b3b4b5b6b7b8b9babbbcbdbebfc0c1c2c3c4c5c6c7c8c9cacbcccdcecfd0d1d2d3d4d5d6d7d8d9dadbdcdddedfe0e1e2e3e4e5e6e7e8e9eaebecedeeeff0f1f2f3f4f5f6f7f8f9fafbfcfdfeff
+recv s 0
+recv s 1
+recv s 64
+send c 61*65532
+recv s 4
+send c 7769
+read s
+write c 000000026f6b
+recv s 0
+write s 0000
+write s 0003616263
+recv c 0
+recv s -1
+recv s 65
+send c 6e657874
+recv s 0
+write c 00000005616263
+close c
+recv s 0
+recv s 0
+send s 78
+dialunix c2 a.sock
+accept s2 l
+write c2 0000
+close c2
+recv s2 0
+recv s2 0
+dialunix c3 a.sock
+accept s3 l
+write c3 00400001
+recv s3 0
+write c3 ffffffff
+recv s3 0
+dialunix c4 a.sock
+accept s4 l
+write s4 78
+send c4 676f6e65
+close s4
+recv c4 0
+recv c4 0
+send c4 78
+# Descriptors of a TCP listener: numbers from the table, the address held until the last reference closes.
+new
+listen l 127.0.0.1:0
+dup f l
+dup g l
+dupfd h f
+close l
+listen x 127.0.0.1:1
+dial c 127.0.0.1:1
+intolistener m f
+accept s m
+write c 6869
+read s
+close m
+listen x 127.0.0.1:1
+intoconn y g
+listen x 127.0.0.1:1
+close h
+listen n 127.0.0.1:1
+dial x 127.0.0.1:9
+dup p n
+intounixlistener y p
+dup q n
+intounixconn y q
+dup r n
+intolistener o r
+close n
+dial d 127.0.0.1:1
+close o
+read d
+listen n2 127.0.0.1:1
+# Descriptors of a Unix listener.
+new
+listenunix l a.sock
+dup f l
+dupfd g f
+close l
+dialunix x a.sock
+listenunix l2 a.sock
+dialunix c a.sock
+accept s l2
+intounixlistener m f
+dup k m
+close m
+intolistener y g
+intoconn y k
+listenunix n n.sock
+unlink n false
+dup nf n
+close n
+dialunix d n.sock
+intounixlistener n2 nf
+accept t n2
+write d 6869
+read t
+close n2
+dialunix x n.sock
+# Descriptors of a TCP connection: the peer reads end of file only after the last reference closes.
+new
+listen l 127.0.0.1:0
+dial c 127.0.0.1:1
+accept s l
+dup f c
+dup g c
+dupfd h g
+close g
+close c
+write s 746f
+intoconn c2 f
+read c2
+write c2 66726f6d
+read s
+close c2
+write s 7374696c6c
+intoconn c3 h
+read c3
+close c3
+read s
+write s 78
+dial d 127.0.0.1:1
+accept t l
+dup k d
+intolistener y k
+dup m d
+intounixconn y m
+dup n d
+intounixlistener y n
+write d 6f6b
+read t
+dup o d
+close d
+close o
+read t
+# Descriptors of a Unix connection.
+new
+listenunix l a.sock
+dialunix c a.sock
+accept s l
+dup f c
+dupfd g f
+close f
+close c
+intounixconn c2 g
+send c2 6869
+recv s 0
+dup h s
+close s
+write c2 6162
+intounixconn s2 h
+read s2
+close s2
+read c2
+write c2 78
+dialunix d a.sock
+dup k d
+intoconn y k
+dup m d
+intounixlistener y m
+dup n d
+intolistener y n
+# Frames that carry descriptors: numbers and order, too many for the reader, references released when dropped.
+new
+listenunix l a.sock
+dialunix c a.sock
+accept s l
+listen t 127.0.0.1:0
+listenunix u u.sock
+dup ft t
+dup fu u
+dup fc c
+sendfds c 74776f ft,fu
+sendfds c 6f6e65 fc
+recvfds s 4 rt,ru
+recvfds s 1 rc
+close t
+close u
+close ft
+close fu
+intolistener t2 rt
+dial tc 127.0.0.1:1
+accept ts t2
+write tc 6869
+read ts
+intounixlistener u2 ru
+intounixconn c2 rc
+send c2 766961
+recv s 0
+close t2
+listen t3 127.0.0.1:1
+dup f3 t3
+sendfds c 6f766572 f3
+close f3
+close t3
+listen x 127.0.0.1:1
+recvfds s 0 no
+read s
+listen t4 127.0.0.1:1
+dialunix d a.sock
+accept e l
+dup f4 t4
+sendfds d 71 f4
+sendfds d 72 f4
+close f4
+close t4
+listen x 127.0.0.1:1
+close e
+listen t5 127.0.0.1:1
+dup f5 t5
+sendfds d 78 f5
+close f5
+close t5
+listen t6 127.0.0.1:1
+dup f6 t6
+sendfds c - f6
+dup g6 t6
+sendfds c 7a f6,g6
+recvfds s 64 r6
+recvfds s 2 r7,r8
+close r6
+close r7
+close r8
+close f6
+close g6
+close t6
+listen t7 127.0.0.1:1
+dup f7 t7
+sendfds c 6b f7
+close f7
+close t7
+listen x 127.0.0.1:1
+read s
+listen t8 127.0.0.1:1

@@ -1,0 +1,576 @@
+// Records Go's answers for std/nettest: runs inputs.txt on nettest.NewPipe
+// (the Go route's runtime/v1/net PipeNet) and prints each input and answer.
+import io
+import net
+import nettest
+import option
+import os
+import slices
+import strings
+
+let inputs = embedded[string]("inputs.txt")
+
+func scratchHexDigit(c byte) int {
+	if c >= '0' && c <= '9' {
+		return int(c - '0')
+	}
+	int(c-'a') + 10
+}
+
+// scratchData is the bytes a data word names: "-" is none, "61*9" nine of
+// the byte 61, else two hex digits for each byte.
+func scratchData(word string) string {
+	if word == "-" {
+		return ""
+	}
+	let star = strings.Index(word, "*")
+	let hex = if star < 0 { word } else { word.Slice(0, star) }
+	let mut b = MakeSlice[byte](0)
+	for i in 0..hex.Len()/2 {
+		b = b.Append(byte(scratchHexDigit(hex[2*i])*16 + scratchHexDigit(hex[2*i+1])))
+	}
+	if star < 0 {
+		return b.Text()
+	}
+	strings.Repeat(b.Text(), scratchInt(word.Slice(star+1, word.Len())))
+}
+
+// scratchWord is the data word that names text: a run of one byte longer
+// than 32 is written as its count.
+func scratchWord(text string) string {
+	if text == "" {
+		return "-"
+	}
+	let digits = "0123456789abcdef"
+	if text.Len() > 32 && text == strings.Repeat(text.Slice(0, 1), text.Len()) {
+		return scratchWord(text.Slice(0, 1)) + "*\(text.Len())"
+	}
+	let mut b = MakeSlice[byte](0)
+	for i in 0..text.Len() {
+		let v = int(text[i])
+		b = b.Append(digits[v/16])
+		b = b.Append(digits[v%16])
+	}
+	b.Text()
+}
+
+func scratchInt(s string) int {
+	let neg = s.Len() > 0 && s[0] == '-'
+	let mut v = 0
+	for i in (if neg { 1 } else { 0 })..s.Len() {
+		v = v*10 + int(s[i]-'0')
+	}
+	if neg { -v } else { v }
+}
+
+// scratchAddress is an address word; "-" is the empty address.
+func scratchAddress(word string) string { if word == "-" { "" } else { word } }
+
+func without(xs []string, i int) []string { xs.Slice(0, i).Concat(xs.Slice(i+1, xs.Len())) }
+
+func goListen(p nettest.Pipe, a string) (string, option.Option[net.Listener]) {
+	let v = p.Listen(a) catch {
+	case net.ListenFailed as f:
+		return ("listenFailed|" + f.Addr + "|" + f.Reason, option.None)
+	}
+	("ok|" + v.Addr(), option.Some[net.Listener]{Value: v})
+}
+
+func goListenUnix(p nettest.Pipe, a string) (string, option.Option[net.UnixListener]) {
+	let v = p.ListenUnix(a) catch {
+	case net.ListenFailed as f:
+		return ("listenFailed|" + f.Addr + "|" + f.Reason, option.None)
+	}
+	("ok|" + v.Addr(), option.Some[net.UnixListener]{Value: v})
+}
+
+func goDial(p nettest.Pipe, a string) (string, option.Option[net.Conn]) {
+	let v = p.Dial(a) catch {
+	case net.DialFailed as f:
+		return ("dialFailed|" + f.Addr + "|" + f.Reason, option.None)
+	}
+	("ok|" + v.LocalAddr() + "|" + v.RemoteAddr(), option.Some[net.Conn]{Value: v})
+}
+
+func goDialUnix(p nettest.Pipe, a string) (string, option.Option[net.UnixConn]) {
+	let v = p.DialUnix(a) catch {
+	case net.DialFailed as f:
+		return ("dialFailed|" + f.Addr + "|" + f.Reason, option.None)
+	}
+	("ok|" + v.LocalAddr() + "|" + v.RemoteAddr(), option.Some[net.UnixConn]{Value: v})
+}
+
+func goAccept(l net.Listener) (string, option.Option[net.Conn]) {
+	let v = l.Accept() catch {
+	case net.Failed as f:
+		return ("failed|" + f.Reason, option.None)
+	}
+	("ok|" + v.LocalAddr() + "|" + v.RemoteAddr(), option.Some[net.Conn]{Value: v})
+}
+
+func goAcceptUnix(l net.UnixListener) (string, option.Option[net.UnixConn]) {
+	let v = l.Accept() catch {
+	case net.Failed as f:
+		return ("failed|" + f.Reason, option.None)
+	case net.Unsupported as u:
+		return ("unsupported|" + u.Reason, option.None)
+	}
+	("ok|" + v.LocalAddr() + "|" + v.RemoteAddr(), option.Some[net.UnixConn]{Value: v})
+}
+
+func dupL(l net.Listener) (string, option.Option[net.FD]) {
+	let v = l.DupFD() catch {
+	case net.Failed as f:
+		return ("failed|" + f.Reason, option.None)
+	case net.Unsupported as u:
+		return ("unsupported|" + u.Reason, option.None)
+	}
+	("ok|\(v.Fd())", option.Some[net.FD]{Value: v})
+}
+
+func dupU(l net.UnixListener) (string, option.Option[net.FD]) {
+	let v = l.DupFD() catch {
+	case net.Failed as f:
+		return ("failed|" + f.Reason, option.None)
+	case net.Unsupported as u:
+		return ("unsupported|" + u.Reason, option.None)
+	}
+	("ok|\(v.Fd())", option.Some[net.FD]{Value: v})
+}
+
+func dupC(l net.Conn) (string, option.Option[net.FD]) {
+	let v = l.DupFD() catch {
+	case net.Failed as f:
+		return ("failed|" + f.Reason, option.None)
+	case net.Unsupported as u:
+		return ("unsupported|" + u.Reason, option.None)
+	}
+	("ok|\(v.Fd())", option.Some[net.FD]{Value: v})
+}
+
+func dupX(l net.UnixConn) (string, option.Option[net.FD]) {
+	let v = l.DupFD() catch {
+	case net.Failed as f:
+		return ("failed|" + f.Reason, option.None)
+	case net.Unsupported as u:
+		return ("unsupported|" + u.Reason, option.None)
+	}
+	("ok|\(v.Fd())", option.Some[net.FD]{Value: v})
+}
+
+func dupF(l net.FD) (string, option.Option[net.FD]) {
+	let v = l.Dup() catch {
+	case net.Failed as f:
+		return ("failed|" + f.Reason, option.None)
+	case net.Unsupported as u:
+		return ("unsupported|" + u.Reason, option.None)
+	}
+	("ok|\(v.Fd())", option.Some[net.FD]{Value: v})
+}
+
+func goListener(fd own net.FD) (string, option.Option[net.Listener]) {
+	let v = fd.IntoListener() catch {
+	case net.Failed as f:
+		return ("failed|" + f.Reason, option.None)
+	case net.Unsupported as u:
+		return ("unsupported|" + u.Reason, option.None)
+	}
+	("ok|" + v.Addr(), option.Some[net.Listener]{Value: v})
+}
+
+func goUnixListener(fd own net.FD) (string, option.Option[net.UnixListener]) {
+	let v = fd.IntoUnixListener() catch {
+	case net.Failed as f:
+		return ("failed|" + f.Reason, option.None)
+	case net.Unsupported as u:
+		return ("unsupported|" + u.Reason, option.None)
+	}
+	("ok|" + v.Addr(), option.Some[net.UnixListener]{Value: v})
+}
+
+func goConn(fd own net.FD) (string, option.Option[net.Conn]) {
+	let v = fd.IntoConn() catch {
+	case net.Failed as f:
+		return ("failed|" + f.Reason, option.None)
+	case net.Unsupported as u:
+		return ("unsupported|" + u.Reason, option.None)
+	}
+	("ok|" + v.LocalAddr() + "|" + v.RemoteAddr(), option.Some[net.Conn]{Value: v})
+}
+
+func goUnixConn(fd own net.FD) (string, option.Option[net.UnixConn]) {
+	let v = fd.IntoUnixConn() catch {
+	case net.Failed as f:
+		return ("failed|" + f.Reason, option.None)
+	case net.Unsupported as u:
+		return ("unsupported|" + u.Reason, option.None)
+	}
+	("ok|" + v.LocalAddr() + "|" + v.RemoteAddr(), option.Some[net.UnixConn]{Value: v})
+}
+
+func readC(c net.Conn) string {
+	let t = c.Read() catch {
+	case net.Failed as f:
+		return "failed|" + f.Reason
+	}
+	"ok|" + scratchWord(t)
+}
+
+func writeC(c net.Conn, data string) string {
+	c.Write(data) catch {
+	case net.Failed as f:
+		return "failed|" + f.Reason
+	}
+	"ok"
+}
+
+func readX(c net.UnixConn) string {
+	let t = c.Read() catch {
+	case net.Failed as f:
+		return "failed|" + f.Reason
+	case net.Unsupported as u:
+		return "unsupported|" + u.Reason
+	}
+	"ok|" + scratchWord(t)
+}
+
+func writeX(c net.UnixConn, data string) string {
+	c.Write(data) catch {
+	case net.Failed as f:
+		return "failed|" + f.Reason
+	case net.Unsupported as u:
+		return "unsupported|" + u.Reason
+	}
+	"ok"
+}
+
+func send(c net.UnixConn, data string, fds []net.FD) string {
+	c.SendFDs(data, fds) catch {
+	case net.Failed as f:
+		return "failed|" + f.Reason
+	case net.Unsupported as u:
+		return "unsupported|" + u.Reason
+	}
+	"ok"
+}
+
+func recv(c net.UnixConn, max int) (string, []net.FD) {
+	let r = c.RecvFDs(max) catch {
+	case net.Failed as f:
+		return ("failed|" + f.Reason, []net.FD{})
+	case net.Unsupported as u:
+		return ("unsupported|" + u.Reason, []net.FD{})
+	}
+	match r {
+	case net.ReceivedFDs{Data: data, FDs: fds}:
+		let mut out = "ok|" + scratchWord(data) + "|\(fds.Len())"
+		for i in 0..fds.Len() {
+			out = out + "|\(fds[i].Fd())"
+		}
+		(out, fds)
+	}
+}
+
+func main() needs io.Console | os.Ambient {
+	let mut p = nettest.NewPipe()
+	let mut sL = []net.Listener{}
+	let mut nL = []string{}
+	let mut sU = []net.UnixListener{}
+	let mut nU = []string{}
+	let mut sC = []net.Conn{}
+	let mut nC = []string{}
+	let mut sX = []net.UnixConn{}
+	let mut nX = []string{}
+	let mut sF = []net.FD{}
+	let mut nF = []string{}
+	for line in strings.Split(inputs, "\n") {
+		if line == "" || line[0] == '#' {
+			if line != "" {
+				io.Console.Println(line)
+			}
+			continue
+		}
+		let w = strings.Split(line, " ")
+		let mut ans = "none"
+		match w[0] {
+		case "new":
+			p = nettest.NewPipe()
+			sL = []net.Listener{}
+			nL = []string{}
+			sU = []net.UnixListener{}
+			nU = []string{}
+			sC = []net.Conn{}
+			nC = []string{}
+			sX = []net.UnixConn{}
+			nX = []string{}
+			sF = []net.FD{}
+			nF = []string{}
+			ans = "ok"
+		case "listen":
+			let (code, got) = goListen(p, scratchAddress(w[2]))
+			ans = code
+			match got {
+			case option.Some[net.Listener]{Value: v}:
+				sL = sL.Append(v)
+				nL = nL.Append(w[1])
+			case option.None:
+			}
+		case "listenunix":
+			let (code, got) = goListenUnix(p, scratchAddress(w[2]))
+			ans = code
+			match got {
+			case option.Some[net.UnixListener]{Value: v}:
+				sU = sU.Append(v)
+				nU = nU.Append(w[1])
+			case option.None:
+			}
+		case "dial":
+			let (code, got) = goDial(p, scratchAddress(w[2]))
+			ans = code
+			match got {
+			case option.Some[net.Conn]{Value: v}:
+				sC = sC.Append(v)
+				nC = nC.Append(w[1])
+			case option.None:
+			}
+		case "dialunix":
+			let (code, got) = goDialUnix(p, scratchAddress(w[2]))
+			ans = code
+			match got {
+			case option.Some[net.UnixConn]{Value: v}:
+				sX = sX.Append(v)
+				nX = nX.Append(w[1])
+			case option.None:
+			}
+		case "accept":
+			let i = slices.Index(nL, w[2])
+			if i >= 0 {
+			let (code, got) = goAccept(sL[i])
+			ans = code
+			match got {
+			case option.Some[net.Conn]{Value: v}:
+				sC = sC.Append(v)
+				nC = nC.Append(w[1])
+			case option.None:
+			}
+			}
+			let j = slices.Index(nU, w[2])
+			if j >= 0 {
+			let (code, got) = goAcceptUnix(sU[j])
+			ans = code
+			match got {
+			case option.Some[net.UnixConn]{Value: v}:
+				sX = sX.Append(v)
+				nX = nX.Append(w[1])
+			case option.None:
+			}
+			}
+		case "read":
+			let i = slices.Index(nC, w[1])
+			if i >= 0 {
+				ans = readC(sC[i])
+			}
+			let j = slices.Index(nX, w[1])
+			if j >= 0 {
+				ans = readX(sX[j])
+			}
+		case "write":
+			let i = slices.Index(nC, w[1])
+			if i >= 0 {
+				ans = writeC(sC[i], scratchData(w[2]))
+			}
+			let j = slices.Index(nX, w[1])
+			if j >= 0 {
+				ans = writeX(sX[j], scratchData(w[2]))
+			}
+		case "unlink":
+			let j = slices.Index(nU, w[1])
+			sU[j].SetUnlinkOnClose(w[2] == "true")
+			ans = "ok"
+		case "send":
+			ans = send(sX[slices.Index(nX, w[1])], scratchData(w[2]), []net.FD{})
+		case "sendfds":
+			let names = strings.Split(w[3], ",")
+			let mut fds = []net.FD{}
+			for name in names {
+				let i = slices.Index(nF, name)
+				let (fd, rest) = slices.Take(sF, i)
+				sF = rest
+				nF = without(nF, i)
+				fds = fds.Append(fd)
+			}
+			ans = send(sX[slices.Index(nX, w[1])], scratchData(w[2]), fds)
+			for name in names {
+				let (fd, rest) = slices.Take(fds, 0)
+				fds = rest
+				sF = sF.Append(fd)
+				nF = nF.Append(name)
+			}
+		case "recv":
+			let (code, dropped) = recv(sX[slices.Index(nX, w[1])], scratchInt(w[2]))
+			net.CloseAll(dropped)
+			ans = code
+		case "recvfds":
+			let (code, fds) = recv(sX[slices.Index(nX, w[1])], scratchInt(w[2]))
+			ans = code
+			let names = strings.Split(w[3], ",")
+			let mut left = fds
+			for k in 0..left.Len() {
+				let (fd, rest) = slices.Take(left, 0)
+				left = rest
+				sF = sF.Append(fd)
+				nF = nF.Append(names[k])
+			}
+		case "dup":
+			let i0 = slices.Index(nL, w[2])
+			if i0 >= 0 {
+			let (code, got) = dupL(sL[i0])
+			ans = code
+			match got {
+			case option.Some[net.FD]{Value: v}:
+				sF = sF.Append(v)
+				nF = nF.Append(w[1])
+			case option.None:
+			}
+			}
+			let i1 = slices.Index(nU, w[2])
+			if i1 >= 0 {
+			let (code, got) = dupU(sU[i1])
+			ans = code
+			match got {
+			case option.Some[net.FD]{Value: v}:
+				sF = sF.Append(v)
+				nF = nF.Append(w[1])
+			case option.None:
+			}
+			}
+			let i2 = slices.Index(nC, w[2])
+			if i2 >= 0 {
+			let (code, got) = dupC(sC[i2])
+			ans = code
+			match got {
+			case option.Some[net.FD]{Value: v}:
+				sF = sF.Append(v)
+				nF = nF.Append(w[1])
+			case option.None:
+			}
+			}
+			let i3 = slices.Index(nX, w[2])
+			if i3 >= 0 {
+			let (code, got) = dupX(sX[i3])
+			ans = code
+			match got {
+			case option.Some[net.FD]{Value: v}:
+				sF = sF.Append(v)
+				nF = nF.Append(w[1])
+			case option.None:
+			}
+			}
+		case "dupfd":
+			let (code, got) = dupF(sF[slices.Index(nF, w[2])])
+			ans = code
+			match got {
+			case option.Some[net.FD]{Value: v}:
+				sF = sF.Append(v)
+				nF = nF.Append(w[1])
+			case option.None:
+			}
+		case "intolistener":
+			let i = slices.Index(nF, w[2])
+			let (fd, rest) = slices.Take(sF, i)
+			sF = rest
+			nF = without(nF, i)
+			let (code, got) = goListener(fd)
+			ans = code
+			match got {
+			case option.Some[net.Listener]{Value: v}:
+				sL = sL.Append(v)
+				nL = nL.Append(w[1])
+			case option.None:
+			}
+		case "intounixlistener":
+			let i = slices.Index(nF, w[2])
+			let (fd, rest) = slices.Take(sF, i)
+			sF = rest
+			nF = without(nF, i)
+			let (code, got) = goUnixListener(fd)
+			ans = code
+			match got {
+			case option.Some[net.UnixListener]{Value: v}:
+				sU = sU.Append(v)
+				nU = nU.Append(w[1])
+			case option.None:
+			}
+		case "intoconn":
+			let i = slices.Index(nF, w[2])
+			let (fd, rest) = slices.Take(sF, i)
+			sF = rest
+			nF = without(nF, i)
+			let (code, got) = goConn(fd)
+			ans = code
+			match got {
+			case option.Some[net.Conn]{Value: v}:
+				sC = sC.Append(v)
+				nC = nC.Append(w[1])
+			case option.None:
+			}
+		case "intounixconn":
+			let i = slices.Index(nF, w[2])
+			let (fd, rest) = slices.Take(sF, i)
+			sF = rest
+			nF = without(nF, i)
+			let (code, got) = goUnixConn(fd)
+			ans = code
+			match got {
+			case option.Some[net.UnixConn]{Value: v}:
+				sX = sX.Append(v)
+				nX = nX.Append(w[1])
+			case option.None:
+			}
+		case "close":
+			let i0 = slices.Index(nL, w[1])
+			if i0 >= 0 {
+				let (v, rest) = slices.Take(sL, i0)
+				sL = rest
+				nL = without(nL, i0)
+				v.Close()
+				ans = "ok"
+			}
+			let i1 = slices.Index(nU, w[1])
+			if i1 >= 0 {
+				let (v, rest) = slices.Take(sU, i1)
+				sU = rest
+				nU = without(nU, i1)
+				v.Close()
+				ans = "ok"
+			}
+			let i2 = slices.Index(nC, w[1])
+			if i2 >= 0 {
+				let (v, rest) = slices.Take(sC, i2)
+				sC = rest
+				nC = without(nC, i2)
+				v.Close()
+				ans = "ok"
+			}
+			let i3 = slices.Index(nX, w[1])
+			if i3 >= 0 {
+				let (v, rest) = slices.Take(sX, i3)
+				sX = rest
+				nX = without(nX, i3)
+				v.Close()
+				ans = "ok"
+			}
+			let i4 = slices.Index(nF, w[1])
+			if i4 >= 0 {
+				let (v, rest) = slices.Take(sF, i4)
+				sF = rest
+				nF = without(nF, i4)
+				v.Close()
+				ans = "ok"
+			}
+		case _:
+			ans = "unknown"
+		}
+		io.Console.Println(line + "\t" + ans)
+	}
+}
