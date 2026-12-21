@@ -189,6 +189,18 @@ type Summary {
 	// Judged counts the laws lowered and judged (excluding any skipped by Filter).
 	Judged  int,
 	Results []LawResult,
+	// Unlisted is each judged run the Go route lists no obligation for,
+	// with why (selflawsDropBuilt): in no total and no report line.
+	Unlisted []UnlistedRun,
+}
+
+// UnlistedRun is a run of package Pkg, by its name and label, that the Go
+// route lists no obligation for, and why.
+type UnlistedRun {
+	Pkg   string,
+	Name  string,
+	Label string,
+	Why   backend.UnlistedWhy,
 }
 
 type candidate {
@@ -1994,6 +2006,7 @@ func summarize(results []LawResult) Summary {
 		CachedHits:        cachedHits,
 		Judged:            0,
 		Results:           results,
+		Unlisted:          []UnlistedRun{},
 	}
 }
 
@@ -2347,14 +2360,9 @@ func lawsKeeps(s lawsSelection, name string, label string) bool {
 func RunLoaded(loaded Loaded, opts Options) Summary needs fs.Writes | exec.Runner {
 	let (cands, refs0, left) = collectCandidates(loaded)
 	let sel = lawsSelect(opts)
-	let mut selected = []candidate{}
-	for c in cands {
-		if !sel.lawsKeeps(c.name, c.label) {
-			continue
-		}
-		selected = selected.Append(c)
-	}
+	let (selected, keep) = sel.selflawsSelect(cands)
 	let mut results = []LawResult{}
+	let mut unlisted = []UnlistedRun{}
 	let mut judged = 0
 	if selected.Len() > 0 {
 		let mut loadedMut = loaded
@@ -2386,7 +2394,9 @@ func RunLoaded(loaded Loaded, opts Options) Summary needs fs.Writes | exec.Runne
 			}
 			results = results.Append(r)
 		}
-		results = selflawsDropBuilt(selected, results)
+		let (kept, dropped) = selflawsDropBuilt(selected, keep, results)
+		results = kept
+		unlisted = dropped
 	}
 	for lo in left {
 		if !sel.lawsKeeps(lo.name, "law "+lo.name) {
@@ -2394,7 +2404,7 @@ func RunLoaded(loaded Loaded, opts Options) Summary needs fs.Writes | exec.Runne
 		}
 		results = results.Append(refusedResult(lo))
 	}
-	Summary{..summarize(results), Judged: judged}
+	Summary{..summarize(results), Judged: judged, Unlisted: unlisted}
 }
 
 // RunLoadedInterp judges every eligible top-level law matching opts.Filter (""
@@ -2405,14 +2415,9 @@ func RunLoaded(loaded Loaded, opts Options) Summary needs fs.Writes | exec.Runne
 func RunLoadedInterp(loaded Loaded, opts Options) Summary {
 	let (cands, refs0, left) = collectCandidates(loaded)
 	let sel = lawsSelect(opts)
-	let mut selected = []candidate{}
-	for c in cands {
-		if !sel.lawsKeeps(c.name, c.label) {
-			continue
-		}
-		selected = selected.Append(c)
-	}
+	let (selected, keep) = sel.selflawsSelect(cands)
 	let mut results = []LawResult{}
+	let mut unlisted = []UnlistedRun{}
 	let mut judged = 0
 	if selected.Len() > 0 {
 		let mut loadedMut = loaded
@@ -2426,7 +2431,9 @@ func RunLoadedInterp(loaded Loaded, opts Options) Summary {
 			let (r, _) = judgeCached(&loadedMut, &pbCache, &trimmed, &lastTrimPkg, &refs, c, opts, false)
 			results = results.Append(r)
 		}
-		results = selflawsDropBuilt(selected, results)
+		let (kept, dropped) = selflawsDropBuilt(selected, keep, results)
+		results = kept
+		unlisted = dropped
 	}
 	for lo in left {
 		if !sel.lawsKeeps(lo.name, "law "+lo.name) {
@@ -2434,7 +2441,7 @@ func RunLoadedInterp(loaded Loaded, opts Options) Summary {
 		}
 		results = results.Append(refusedResult(lo))
 	}
-	Summary{..summarize(results), Judged: judged}
+	Summary{..summarize(results), Judged: judged, Unlisted: unlisted}
 }
 
 // warmLawSrc is the synthetic program of WarmLawVerdictsAgreeWithFresh: a pure

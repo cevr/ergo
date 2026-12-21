@@ -911,6 +911,7 @@ func checkCommand(args []string) error {
 		return err
 	}
 	useFresh(opts)
+	nativeOnlyNotice(opts)
 	if opts.json {
 		return checkJSONCommand(opts, packSelection{})
 	}
@@ -957,6 +958,7 @@ func checkWithLintFlags(args []string) error {
 		return invalidInvocation(fmt.Errorf("--lint-config and --rules require --json on ergo check"))
 	}
 	useFresh(opts)
+	nativeOnlyNotice(opts)
 	return checkJSONCommand(opts, sel)
 }
 
@@ -984,7 +986,7 @@ func expandCheckTargets(opts fileOptions) ([]fileOptions, error) {
 	var out []fileOptions
 	for _, t := range raw {
 		if recursivePattern(t) {
-			pkgs, err := stage0front.DiscoverPackages(filepath.Dir(filepath.Clean(t)))
+			pkgs, err := discoverWalk(nil, filepath.Dir(filepath.Clean(t)))
 			if err != nil {
 				return nil, invalidInvocation(err)
 			}

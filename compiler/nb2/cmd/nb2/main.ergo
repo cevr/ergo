@@ -101,6 +101,13 @@ type Source { Path string, Text string }
 // file, as the Go route names it (a defect's position names the file);
 // each other package's is prog.ergo.
 func checkSources(root string, std string, pkgs []Source, file string) load.Program fails fromcheck.Refused | nb2.CheckFailed needs fs.Files | fs.Writes | modcheck.Expander {
+	try checkSourcesLinked(root, std, pkgs, file, []driver.CLink{})
+}
+
+// checkSourcesLinked is checkSources whose scratch module's ergo.mod holds
+// links, the link c lines of the root module of the program's entry
+// (mainRootCLinks), so the check sees the lines the build links with.
+func checkSourcesLinked(root string, std string, pkgs []Source, file string, links []driver.CLink) load.Program fails fromcheck.Refused | nb2.CheckFailed needs fs.Files | fs.Writes | modcheck.Expander {
 	let mut module = ""
 	for s in pkgs {
 		if module == "" || s.Path.Len() < module.Len() {
@@ -115,7 +122,11 @@ func checkSources(root string, std string, pkgs []Source, file string) load.Prog
 	case fs.Denied | fs.Failed:
 		return fromcheck.Refused{Why: "cannot make \(root)"}
 	}
-	fs.Writes.WriteFile(root+"/ergo.mod", "module \(module)\n") catch {
+	let mut mod = "module \(module)\n"
+	for l in links {
+		mod = mod + driver.FormatCLink(l) + "\n"
+	}
+	fs.Writes.WriteFile(root+"/ergo.mod", mod) catch {
 	case fs.NotFound | fs.Denied | fs.Failed:
 		return fromcheck.Refused{Why: "cannot write ergo.mod"}
 	}
@@ -138,8 +149,8 @@ func checkSources(root string, std string, pkgs []Source, file string) load.Prog
 // lowered is the program pkgs checked and lowered from its root "prog"'s
 // Main for an int or string result, its func main otherwise; the root
 // package's source is the file named file.
-func loweredWithProgram(root string, std string, pkgs []Source, result string, file string) (load.Program, mir.Program) fails fromcheck.Refused | nb2.CheckFailed needs fs.Files | fs.Writes | modcheck.Expander {
-	let p = try checkSources(root, std, pkgs, file)
+func loweredWithProgram(root string, std string, pkgs []Source, result string, file string, links []driver.CLink) (load.Program, mir.Program) fails fromcheck.Refused | nb2.CheckFailed needs fs.Files | fs.Writes | modcheck.Expander {
+	let p = try checkSourcesLinked(root, std, pkgs, file, links)
 	let rows = try fromcheck.Rows(fs.Files.ReadFile(std + "/native.externs") catch {
 	case fs.NotFound | fs.Denied | fs.Failed:
 		return fromcheck.Refused{Why: "cannot read \(std)/native.externs"}
@@ -148,8 +159,45 @@ func loweredWithProgram(root string, std string, pkgs []Source, result string, f
 }
 
 func lowered(root string, std string, pkgs []Source, result string, file string) mir.Program fails fromcheck.Refused | nb2.CheckFailed needs fs.Files | fs.Writes | modcheck.Expander {
-	let (_, prog) = try loweredWithProgram(root, std, pkgs, result, file)
+	let (_, prog) = try loweredWithProgram(root, std, pkgs, result, file, []driver.CLink{})
 	prog
+}
+
+// mainRootCLinks is the link c lines of the root module of the entry at
+// path (a file or a folder): the module of the nearest ergo.mod at or above
+// it, read by driver.PackageRootCLinks, the function ergo build reads them
+// with, so the two builds link one entry with one list. An entry outside
+// every module has none.
+func mainRootCLinks(path string) []driver.CLink fails os.Exit needs fs.Files | os.Process {
+	let wd = os.Process.Getwd() catch {
+	case os.NoWorkdir:
+		"."
+	}
+	let store = driver.Discover(wd, []string{path}) catch {
+	case driver.DiscoverError as e:
+		return os.Exit{Code: 1, Message: "nb2: \(e.Path): \(e.Reason)"}
+	case driver.ParseError as e:
+		return os.Exit{Code: 1, Message: "nb2: " + driver.FormatParseError(e)}
+	case fs.NotFound, fs.Denied, fs.Failed:
+		return os.Exit{Code: 1, Message: "nb2: cannot read the module of \(path)"}
+	}
+	if driver.PackageCount(store) == uint32(0) {
+		return []driver.CLink{}
+	}
+	driver.PackageRootCLinks(store, uint32(0))
+}
+
+// mainUnlinked writes plan's refusal by name (backend's UnlinkedWhy) to
+// out.why and fails, when an extern c library of the program has no link c
+// line of its root module: no such program reaches the link.
+func mainUnlinked(plan backend.HostedPlan, out string) fails os.Exit needs fs.Writes {
+	match plan.UnlinkedWhy() {
+	case option.Some as why:
+		try drop(out)
+		try write(out+".why", "refused link: \(why.Value)\n")
+		fail os.Exit{Code: 1, Message: "nb2: counted native: link refused it: see \(out).why"}
+	case option.None:
+	}
 }
 
 // observe is the interpreter's observation of prog (Main(1) for an int or
@@ -799,6 +847,8 @@ func corpus(args []string, cores int) fails os.Exit needs fs.Files | fs.Writes |
 func corpusOn(args []string, cores int) fails os.Exit needs fs.Files | fs.Writes | fs.Scans | fs.Entries | fs.Owns | fs.Pages | interpDisk | modcheck.Expander | io.Stderr | os.Process | os.Self | time.Clock | exec.Runner | rand.Random | rand.Secure {
 	let mut dir = ""
 	let mut extra = []entry{}
+	// entryLinks: each -pkg or -pkg-dir program's root module link c lines.
+	let mut entryLinks = Map[string, []driver.CLink]{}
 	let mut std = ""
 	let mut srcgen = 0
 	let mut onlySrcgen = false
@@ -845,12 +895,14 @@ func corpusOn(args []string, cores int) fails os.Exit needs fs.Files | fs.Writes
 			// touched for CALL: a program with func main() runs as build's does.
 			let result = if strings.Contains(src, "func main()") { "main" } else { agreegen.ResultOf(src) }
 			extra = extra.Append(entry{name: args[i+1][0:eq], kind: "pkg", seed: 0, result: result, pkgs: []Source{Source{Path: "prog", Text: src}}})
+			entryLinks = entryLinks.Put(args[i+1][0:eq], try mainRootCLinks(path))
 		} else if args[i] == "-pkg-dir" && i+1 < args.Len() {
 			let (pkgName, pkgDir) = parsePkgDir(args[i+1]) catch {
 			case pkgDirRefused as r:
 				return os.Exit{Code: 2, Message: "nb2: " + r.Why}
 			}
 			extra = extra.Append(try pkgDirEntry(pkgName, pkgDir))
+			entryLinks = entryLinks.Put(pkgName, try mainRootCLinks(pkgDir))
 		} else {
 			return usage()
 		}
@@ -900,12 +952,18 @@ func corpusOn(args []string, cores int) fails os.Exit needs fs.Files | fs.Writes
 	let mut invalid = []string{}
 	let mut kept = []entry{}
 	for e in (if shards > 0 { shard(es, at, shards) } else { es }) {
+		let links = match entryLinks.Get(e.name) {
+		case option.Some as l:
+			l.Value
+		case option.None:
+			[]driver.CLink{}
+		}
 		let mut all = strings.NewBuilder()
 		for p in e.pkgs {
 			all.WriteString("// package " + p.Path + "\n" + p.Text + "\n")
 		}
 		try write(dir+"/"+e.name+".ergo", all.String())
-		let (loaded, prog) = loweredWithProgram(dir+"/src/"+e.name, std, e.pkgs, e.result, e.name+".ergo") catch {
+		let (loaded, prog) = loweredWithProgram(dir+"/src/"+e.name, std, e.pkgs, e.result, e.name+".ergo", links) catch {
 		case nb2.CheckFailed as c:
 			for f in c.Findings {
 				invalid = invalid.Append("nb2: \(e.name): refused by the checker: " + nb2.FindingLine(f))
@@ -926,7 +984,8 @@ func corpusOn(args []string, cores int) fails os.Exit needs fs.Files | fs.Writes
 		}
 		kept = kept.Append(e)
 		try write(dir+"/"+e.name+".nb2", observe(prog, e.result, cores)+"\n")
-		let plan = backend.HostedPlanFor(loaded, "prog", []driver.CLink{})
+		let plan = backend.HostedPlanFor(loaded, "prog", links)
+		try mainUnlinked(plan, dir+"/"+e.name+".native")
 		let _ = try native(dir+"/"+e.name+".native", prog, rt, plan)
 		let _ = try nativeRC(dir+"/"+e.name+".native.rc", prog, rt, checkUnique, plan)
 		manifest.WriteString("\(e.name) \(e.kind) \(e.seed) \(e.result)\n")
@@ -1190,13 +1249,15 @@ func build(all []string) fails os.Exit needs fs.Files | fs.Writes | modcheck.Exp
 		return os.Exit{Code: 1, Message: "nb2: cannot read \(args[4])"}
 	}
 	let result = if strings.Contains(src, "func main()") { "main" } else { agreegen.ResultOf(src) }
-	let (loaded, prog) = loweredWithProgram(out+".src", args[3], []Source{Source{Path: "prog", Text: src}}, result, filepath.Base(args[4])) catch {
+	let links = try mainRootCLinks(args[4])
+	let (loaded, prog) = loweredWithProgram(out+".src", args[3], []Source{Source{Path: "prog", Text: src}}, result, filepath.Base(args[4]), links) catch {
 	case nb2.CheckFailed as c:
 		return os.Exit{Code: 1, Message: checkerLines(c)}
 	case fromcheck.Refused as r:
 		return os.Exit{Code: 1, Message: "nb2: refused: " + r.Why}
 	}
-	let plan = backend.HostedPlanFor(loaded, "prog", []driver.CLink{})
+	let plan = backend.HostedPlanFor(loaded, "prog", links)
+	try mainUnlinked(plan, out)
 	if plan.Hosted {
 		let objOpt = backend.EmitHosted(t, prog, plan) catch {
 		case emit.NotEmitted as n:

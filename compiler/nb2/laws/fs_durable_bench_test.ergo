@@ -1,5 +1,6 @@
 import bench
 import compiler/check/modcheck
+import compiler/driver
 import compiler/nativert
 import compiler/nb2/backend
 import compiler/nb2/emit
@@ -127,7 +128,7 @@ func buildNativeStdDriver(src string, stdHost fs.Files) (string, string) {
 			return ("", "LoadPackages: " + e.Why)
 		}
 	}
-	let img = backend.BuildFor(emit.LinuxAmd64, loaded.Program, "benchdrv/app", externs) catch {
+	let img = backend.BuildFor(emit.LinuxAmd64, loaded.Program, "benchdrv/app", externs, []driver.CLink{}) catch {
 	case backend.Refused as r:
 		return ("", "BuildFor refused: " + r.Why)
 	}

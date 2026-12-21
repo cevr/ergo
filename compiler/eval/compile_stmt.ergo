@@ -1612,9 +1612,10 @@ law SeqRangeRecognizesASeqFunction() {
 // with's. Each provider moves into a cell (OpIntoCell) the binding and
 // every operation call share. The block's end unbinds them (OpCtxPop); a
 // return, a failure and a defect unbind them in the VM (vm.ergo, vmCtx).
-// A form this does not lower (a named context, a Context value, an entry
-// without a provider or with replace, a break out of the block) is a
-// refusal naming it, never a guess.
+// An operand of type Context[R] (scope.InForce's value) binds the
+// providers it holds (inforce.ergo). A form this does not lower (a named
+// context, an entry without a provider or with replace, a break out of
+// the block) is a refusal naming it, never a guess.
 func compileStmtWithContext(prog mut Program, ctx mut CompileUnitCtx, fb mut FnBuilder, id dense.ID[syntax.Node], fun dense.ID[syntax.Node], wantType uint32) bool {
 	let p = parsedAt(ctx, fb.File)
 	let tr = p.Tree
@@ -1628,16 +1629,23 @@ func compileStmtWithContext(prog mut Program, ctx mut CompileUnitCtx, fb mut FnB
 	case option.None:
 		return false
 	}
-	let why = compileStmtWithRefusal(p, ce)
+	let vals = inforceValueOperands(prog, ctx, fb, ce)
+	let why = compileStmtWithRefusal(p, ce, vals)
 	if why != "" {
 		let s = AllocStrVal(&prog.Arena, TypeString, why).Aux
 		EmitOp(prog, OpCtxPush, uint8(1), uint32(0), s, uint32(0), fb.File, id)
 		EmitOp(prog, OpUnit, uint8(0), uint32(0), uint32(0), uint32(0), fb.File, id)
 		return true
 	}
-	let mut bound = 0
+	let mut counts = []int{}
 	for ai in 0..syntax.Len(ce.Args) {
 		let arg = unparenNode(tr, syntax.Item(tr, ce.Args, ai))
+		if vals[ai] {
+			CompileExprNode(prog, ctx, fb, arg, TypeVoid, false)
+			EmitOp(prog, OpCtxPush, uint8(2), uint32(0), uint32(0), uint32(0), fb.File, arg)
+			counts = counts.Append(0 - 1)
+			continue
+		}
 		let cb = syntax.ContextBodyOf(tr, syntax.ContextLitOf(tr, arg).Body)
 		let mut keys = []uint32{}
 		for ei in 0..syntax.Len(cb.Entries) {
@@ -1667,24 +1675,27 @@ func compileStmtWithContext(prog mut Program, ctx mut CompileUnitCtx, fb mut FnB
 			k = k - 1
 			EmitOp(prog, OpCtxPush, uint8(0), keys[k], uint32(0), uint32(0), fb.File, arg)
 		}
-		bound = bound + keys.Len()
+		counts = counts.Append(keys.Len())
 	}
 	CompileBlockStmtNode(prog, ctx, fb, body, true, wantType, false)
-	EmitOp(prog, OpCtxPop, uint8(0), uint32(bound), uint32(0), uint32(0), fb.File, id)
+	inforceEmitUnbinds(prog, *fb, counts, id)
 	true
 }
 
 // compileStmtWithRefusal is why the evaluator does not lower the with ce,
-// or "" when it does: every operand an inline context literal whose
-// entries each bind names to a provider, and no break or continue leaving
-// the block.
-func compileStmtWithRefusal(p syntax.Parsed, ce syntax.CallExpr) string {
+// or "" when it does: every operand a Context value (vals) or an inline
+// context literal whose entries each bind names to a provider, and no
+// break or continue leaving the block.
+func compileStmtWithRefusal(p syntax.Parsed, ce syntax.CallExpr, vals []bool) string {
 	let tr = p.Tree
 	if syntax.Len(ce.Args) == 0 {
 		return "a with without a context"
 	}
 	for ai in 0..syntax.Len(ce.Args) {
 		let arg = unparenNode(tr, syntax.Item(tr, ce.Args, ai))
+		if vals[ai] {
+			continue
+		}
 		if syntax.KindOf(tr, arg) != syntax.KContextLit {
 			return "a named context or a Context value"
 		}

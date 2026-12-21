@@ -10,14 +10,19 @@ import strings
 
 // HostedPlan is the one hosted-Linux decision of a build closure: Hosted
 // says whether the program is linked hosted (a libc extern c symbol or a
-// shared link c line), Shared the sonames of the root's shared link c
-// lines, and Static the paths of its static link c lines. Both readers,
+// shared link c line an extern c names), Shared the sonames of the root's
+// shared link c lines an extern c of the closure names, in the module's
+// order, Static the paths of its static link c lines an extern c names, and
+// Unlinked each extern c target (LIB.SYMBOL) whose LIB is not libc and has
+// no line in the list the build was given: such a plan is a refusal
+// (UnlinkedWhy), never a link with an undefined symbol. Both readers,
 // EmitHosted (emit.HostedObjectFor) and HostedImage (objfmt's hosted
 // linker), read Hosted from this one value.
 type HostedPlan {
-	Hosted bool,
-	Shared []string,
-	Static []string,
+	Hosted   bool,
+	Shared   []string,
+	Static   []string,
+	Unlinked []string,
 }
 
 func hostedLibOfTarget(target string) string {
@@ -31,6 +36,25 @@ func hostedLibOfTarget(target string) string {
 // hostedExternCLibs is every library named by an extern c function or
 // opaque type declaration in prog's loaded packages.
 func hostedExternCLibs(prog load.Program) []string {
+	let mut out = []string{}
+	for target in hostedExternCTargets(prog) {
+		out = out.Append(hostedLibOfTarget(target))
+	}
+	out
+}
+
+func hostedHas(xs []string, s string) bool {
+	for x in xs {
+		if x == s {
+			return true
+		}
+	}
+	false
+}
+
+// hostedExternCTargets is the target (LIB.SYMBOL) of every extern c
+// function or opaque type declaration in prog's loaded packages.
+func hostedExternCTargets(prog load.Program) []string {
 	let mut out = []string{}
 	for d in prog.Loaded {
 		for p in d.K.Parsed {
@@ -46,7 +70,7 @@ func hostedExternCLibs(prog load.Program) []string {
 						case option.Some as ex:
 							if syntax.ExternIsC(p.Tree, ex.Value) {
 								let spec = syntax.ExternSpecOf(p.Tree, ex.Value)
-								out = out.Append(hostedLibOfTarget(syntax.NodeText(p, spec.Target)))
+								out = out.Append(syntax.NodeText(p, spec.Target))
 							}
 						case option.None:
 						}
@@ -55,7 +79,7 @@ func hostedExternCLibs(prog load.Program) []string {
 						case option.Some as ex:
 							if syntax.ExternIsC(p.Tree, ex.Value) {
 								let spec = syntax.ExternSpecOf(p.Tree, ex.Value)
-								out = out.Append(hostedLibOfTarget(syntax.NodeText(p, spec.Target)))
+								out = out.Append(syntax.NodeText(p, spec.Target))
 							}
 						case option.None:
 						}
@@ -70,33 +94,46 @@ func hostedExternCLibs(prog load.Program) []string {
 }
 
 // HostedPlanFor computes the hosted decision from prog's closure and the
-// root module's link c lines: a libc extern c symbol or a shared link c
-// line makes the program hosted; a program with only static lines and no
-// libc symbol stays freestanding.
+// root module's link c lines (links, driver.PackageRootCLinks of the
+// entry; empty on a path that carries no module): a libc extern c symbol or
+// a shared link c line an extern c names makes the program hosted; a
+// program with only static lines and no libc symbol stays freestanding; a
+// line no extern c of the closure names is not linked; an extern c whose
+// LIB has no line is Unlinked.
 func HostedPlanFor(prog load.Program, root string, links []driver.CLink) HostedPlan {
+	let targets = hostedExternCTargets(prog)
 	let libs = hostedExternCLibs(prog)
 	let mut shared = []string{}
 	let mut staticPaths = []string{}
-	let mut hosted = false
 	for l in links {
+		if !hostedHas(libs, l.Name) {
+			continue
+		}
 		if l.Kind == "shared" {
 			shared = shared.Append(l.Target)
-			hosted = true
 		} else if l.Kind == "static" {
 			staticPaths = staticPaths.Append(l.Target)
 		}
 	}
-	for lib in libs {
-		if lib == "libc" {
-			hosted = true
-		}
-		for l in links {
-			if l.Name == lib && l.Kind == "shared" {
-				hosted = true
-			}
+	let mut unlinked = []string{}
+	for target in targets {
+		if !driver.CLinkIsKnown(links, hostedLibOfTarget(target)) && !hostedHas(unlinked, target) {
+			unlinked = unlinked.Append(target)
 		}
 	}
-	HostedPlan{Hosted: hosted, Shared: shared, Static: staticPaths}
+	HostedPlan{Hosted: hostedHas(libs, "libc") || shared.Len() > 0, Shared: shared, Static: staticPaths, Unlinked: unlinked}
+}
+
+// UnlinkedWhy is the build's refusal by name of plan's first Unlinked
+// extern c target (check's S108, if the check ran), None when every
+// extern c library has its line: no build reaches the link with it.
+func UnlinkedWhy(plan HostedPlan) option.Option[string] {
+	if plan.Unlinked.Len() == 0 {
+		return option.None
+	}
+	let target = plan.Unlinked[0]
+	let lib = hostedLibOfTarget(target)
+	option.Some{"extern c \(target): no link c line for \(lib) reached this build"}
 }
 
 // EmitHosted is the emit reader of plan: when plan.Hosted it makes p's

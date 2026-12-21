@@ -742,6 +742,9 @@ func performHostFsOp(op string, args []V, at string, cwd string, h option.Option
 		let (path, ok) = confineHost(args[0].S, args[1].S, op == "ergo_fs_confine_last", cwd)
 		HostOp{..none, Ints: []int{if ok { 1 } else { 0 }}, Str: path}
 	case "ergo_fs_write_file":
+		if args[3].N >= 3 {
+			return hostwriteDurable(args[0].S, args[1].S, args[2].N, args[3].N, at, h)
+		}
 		HostOp{..none, Ints: []int{writeFileErrno(args[0].S, args[1].S, args[2].N, args[3].N)}}
 	case "ergo_fs_mkdir":
 		HostOp{..none, Ints: []int{mkdirErrno(args[0].S, args[1].N)}}
@@ -751,7 +754,9 @@ func performHostFsOp(op string, args []V, at string, cwd string, h option.Option
 		HostOp{..none, Ints: []int{renameErrno(args[0].S, args[1].S)}}
 	case "ergo_fs_remove":
 		HostOp{..none, Ints: []int{removeErrno(args[0].S)}}
-	case "ergo_fs_link" | "ergo_fs_exchange":
+	case "ergo_fs_link":
+		hostlinkAnswer(args[0].S, args[1].S, at, h)
+	case "ergo_fs_exchange":
 		HostOp{..none, Ints: []int{enosys}}
 	case "ergo_fs_clone":
 		match h {
