@@ -1,0 +1,201 @@
+import compiler/check/modcheck
+import compiler/check/store
+import compiler/driver
+import compiler/nb2/interp
+import compiler/nb2/mir
+import dense
+import fs
+import fstest
+import option
+
+// A token capability is a predeclared foreign authority, go.Foreign or
+// c.Foreign (capOf: a capability of no package, at -1): it holds no
+// operation, and nothing reads a value of it at run time; whether a
+// function may call C is the checker's fact (rows.md, Capability rows 4).
+// So a token is passed as nothing: rowMembers leaves it out of every needs
+// row it lists, and with it every reader of a row (capParams, capArgs,
+// closureCaps, the law harness, an extern's wrapper), a bundle of a row
+// variable (typeIn of a row, packRow) and so a closure's or a task's
+// block. A provider's function then takes the words of its operation and
+// the provider, and nothing else, whether it is called directly, through
+// its operation's table, or in a task, and no caller writes a word for it
+// that another call path leaves out.
+
+// tokensIsToken is whether c is a token capability.
+func tokensIsToken(c capRef) bool {
+	c.at < 0 && c.name == "Foreign" && (c.key == "go.Foreign" || c.key == "c.Foreign")
+}
+
+// tokensIn is whether t, a member of a row of package at's pool (store
+// s), is a token capability; a member that is no capability (a failure of
+// a fails row) is not.
+func tokensIn(pb mut Pb, at int, s store.Store, t dense.ID[store.TKey]) bool {
+	let k = store.KindOfType(s, t)
+	if k != store.KForeign && k != store.KInstance {
+		return false
+	}
+	let c = capOf(pb, at, t) catch {
+	case Refused:
+		return false
+	}
+	tokensIsToken(c)
+}
+
+// tokensRows are the drawn needs rows of the provider's operation.
+let tokensRows = []string{"", " needs c.Foreign", " needs go.Foreign", " needs go.Foreign | c.Foreign"}
+
+// tokensResults are the drawn results of the operation: none, a word, a
+// record of two words, a record holding a slice and a string.
+let tokensResults = []string{"", " int", " Rec", " Big"}
+
+// tokensFields, tokensLits and tokensVals are the drawn providers: no
+// field, an int, a sync.Ref, a queue, two fields; each one's literal and
+// the value 7 its operation reads from it.
+let tokensFields = []string{"", "n int", "r sync.Ref[int]", "q queue.Queue[int]", "r sync.Ref[int], n int"}
+
+let tokensLits = []string{"P", "P{n: 7}", "P{r: sync.NewRef[int](7)}", "P{q: queue.New[int](1)}", "P{r: sync.NewRef[int](5), n: 2}"}
+
+let tokensVals = []string{"7", "p.n", "p.r.Get()", "7", "p.r.Get() + p.n"}
+
+// tokensPaths is the count of call paths Main(k, x) takes: 0 direct, 1 a
+// context binding, 2 a field of operation type, 3 converted at a
+// helper's parameter, 4 converted in the case, 5 a direct call in
+// task.Go, 6 a call through a context binding in task.Go.
+let tokensPaths = 7
+
+// tokensBody is the statements that call c and give its answer as an
+// int, for the result res.
+func tokensBody(res int, c string) string {
+	if res == 0 {
+		return "\t" + c + "\n\t1\n"
+	}
+	let enc = if res == 1 { "v" } else if res == 2 { "v.a * 1000 + v.b" } else { "v.xs[0] * 1000 + v.xs[1] + (if v.s == \"s\" { 100000 } else { 0 })" }
+	"\tlet v = " + c + "\n\t" + enc + "\n"
+}
+
+// tokensSrc is the program of the drawn row, result and provider shape:
+// a provider P of Op whose Get needs the row, and Main(k, x) calling Get
+// on path k.
+func tokensSrc(row int, res int, shape int) string {
+	let r = tokensResults[res]
+	let mut src = "import task\n"
+	if shape == 2 || shape == 4 {
+		src = src + "import sync\n"
+	}
+	if shape == 3 {
+		src = src + "import queue\n"
+	}
+	src = src + "\ntype Rec { a int, b int }\n\ntype Big { xs []int, s string }\n\ntype Op {\n\tGet(x int)" + r + ",\n}\n\n"
+	src = src + (if shape == 0 { "type P {}" } else { "type P { " + tokensFields[shape] + " }" }) + " implements Op\n\n"
+	let v = tokensVals[shape]
+	let get = if res == 0 { "\tlet _ = " + v + " + x\n" } else if res == 1 { "\t" + v + " + x\n" } else if res == 2 { "\tRec{a: " + v + ", b: x}\n" } else { "\tBig{xs: []int{" + v + ", x}, s: \"s\"}\n" }
+	src = src + "func Get(p P, x int)" + r + tokensRows[row] + " {\n" + get + "}\n\n"
+	src = src + "type H { o Op }\n\n"
+	src = src + "func viaParam(o Op, x int)" + r + " { o.Get(x) }\n\n"
+	src = src + "func viaCtx(x int)" + r + " needs Op { Op.Get(x) }\n\n"
+	let need = " needs go.Foreign | c.Foreign"
+	let bodies = []string{
+		tokensBody(res, "p.Get(x)"),
+		"\twith context { Op: p } {\n" + tokensBody(res, "viaCtx(x)") + "\t}\n",
+		"\tlet h = H{o: p}\n" + tokensBody(res, "h.o.Get(x)"),
+		tokensBody(res, "viaParam(p, x)"),
+		"\tlet o Op = p\n" + tokensBody(res, "o.Get(x)"),
+		"\tlet t = task.Go() {\n" + tokensBody(res, "p.Get(x)") + "\t}\n\tt.Wait()\n",
+		"\twith context { Op: p } {\n\t\tlet t = task.Go() {\n" + tokensBody(res, "viaCtx(x)") + "\t\t}\n\t\tt.Wait()\n\t}\n",
+	}
+	for k, b in bodies {
+		src = src + "func run\(k)(p P, x int) int" + need + " {\n" + b + "}\n\n"
+	}
+	src = src + "func Main(k int, x int) int" + need + " {\n\tlet p = " + tokensLits[shape] + "\n"
+	for k in 0..tokensPaths-1 {
+		src = src + "\tif k == \(k) {\n\t\treturn run\(k)(p, x)\n\t}\n"
+	}
+	src + "\trun\(tokensPaths - 1)(p, x)\n}\n"
+}
+
+// tokensProg is src lowered from Main over a std of task, sync and queue,
+// every function's SSA form verified (mir.Verify, whose OIfaceMake check
+// refuses a table method of another count of parameters than its
+// operation's call passes), or why not.
+func tokensProg(src string) (option.Option[mir.Program], string) {
+	let mem = fstest.NewMemory()
+	for d in []string{"/std/time", "/std/queue", "/std/task", "/std/sync", "/m"} {
+		mem.MkdirAll(d) catch { case fs.Denied | fs.Failed: return (option.None, "mkdir") }
+	}
+	let files = alarmLawStd.Concat([]string{"/std/sync/sync.ergo", owedIndexStdSync, "/m/p.ergo", src})
+	for i in 0..files.Len()/2 {
+		mem.WriteFile(files[2*i], files[2*i+1]) catch { case fs.NotFound | fs.Denied | fs.Failed: return (option.None, "write") }
+	}
+	let rows = Rows(alarmLawRows + owedIndexRows) catch {
+	case Refused as rf:
+		return (option.None, rf.Why)
+	}
+	with context { fs.Files: mem, modcheck.Expander: modcheck.NoDerives } {
+		let st = driver.Discover("/m", []string{"."}) catch { case driver.DiscoverError | driver.ParseError | fs.NotFound | fs.Denied | fs.Failed: return (option.None, "discover") }
+		let (r, p) = modcheck.CheckLoaded(st, "/m", "/std", false, []string{}, 1) catch { case driver.CycleError | fs.NotFound | fs.Denied | fs.Failed: return (option.None, "check") }
+		if !r.Checked {
+			return (option.None, "diag: " + r.Diagnostics[0].Message)
+		}
+		let prog = Program(p, "m", "Main", rows) catch {
+		case Refused as rf:
+			return (option.None, "refused: " + rf.Why)
+		}
+		let ssa = mir.ProgramToSSA(prog)
+		for fi in 0..ssa.Funcs.Len() {
+			let errs = mir.Verify(ssa, fi)
+			if errs.Len() > 0 {
+				return (option.None, "verify: " + errs[0])
+			}
+		}
+		(option.Some{prog}, "")
+	}
+}
+
+// tokensRun is Main(k, x) of prog, interpreted: its answer, or -1 for
+// another end.
+func tokensRun(prog mir.Program, k int, x int) int {
+	let mut m = interp.New(prog, 1000000)
+	let r = interp.Run(&m, []interp.V{interp.IntV(k), interp.IntV(x)})
+	if r.Kind == interp.RValue { r.V.N } else { -1 }
+}
+
+// AnOpTableFunctionTakesItsOperationsWords: a provider P of Op whose Get
+// needs a drawn row (none, c.Foreign, go.Foreign, both), with a drawn
+// result (none, int, a record, a record of a slice and a string) and a
+// drawn shape (no field, an int, a sync.Ref, a queue, two fields), called
+// directly, through a context binding, through a field of operation
+// type, converted at a parameter, converted in place, and in task.Go
+// directly and through a context binding: the lowered program passes the
+// MIR check (a function in an operation's table takes the provider and
+// the operation's parameters, nothing more), and on the interpreter each
+// path's answer is the direct call's, which is Get's.
+//
+// Kills mutants 'fromcheck-tokens-a-provider-function-takes-a-word-the-table-does-not-pass'
+// (verify: "ifacemake at ...: method ... takes 3 parameters, the table's
+// call passes 2"), 'fromcheck-tokens-c-foreign-passed-in-a-direct-call-only'
+// (the same, for a row holding c.Foreign), 'fromcheck-tokens-a-tasks-block-needing-c-foreign-is-refused'
+// ("type: no c interop type c.Foreign") and
+// 'fromcheck-tokens-a-token-takes-a-slot-in-a-blocks-bundle' (the block's
+// bundle and its row's type disagree).
+law AnOpTableFunctionTakesItsOperationsWords(row int, res int, shape int, x int where -1000 <= x && x <= 1000) {
+	let rw = (row%4 + 4) % 4
+	let rs = (res%4 + 4) % 4
+	let sh = (shape%5 + 5) % 5
+	let (mp, why) = tokensProg(tokensSrc(rw, rs, sh))
+	assert why == ""
+	let prog = match mp {
+	case option.Some as pr:
+		pr.Value
+	case option.None:
+		return false
+	}
+	let want = if rs == 0 { 1 } else if rs == 1 { 7 + x } else if rs == 2 { 7000 + x } else { 7000 + x + 100000 }
+	let direct = tokensRun(prog, 0, x)
+	let mut same = direct == want
+	for k in 1..tokensPaths {
+		let got = tokensRun(prog, k, x)
+		assert got == direct
+		same = same && got == direct
+	}
+	same
+}
