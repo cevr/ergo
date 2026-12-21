@@ -1,0 +1,29 @@
+type W { Up []bool, N int }
+
+type V { W W }
+
+func down(s W, i int) W {
+	let mut w = s
+	w.Up[i] = false
+	w
+}
+
+func downV(s V, i int) V {
+	let mut v = s
+	v.W.Up[i] = false
+	v
+}
+
+law AStepKeepsTheOld(n uint8) {
+	let a = W{Up: []bool{true, true, true}, N: int(n)}
+	let b = down(a, 0)
+	let c = down(b, 1)
+	a.Up[0] && a.Up[1] && b.Up[1] && !b.Up[0] && !c.Up[1]
+}
+
+law ANestedStepKeepsTheOld(n uint8) {
+	let a = V{W: W{Up: []bool{true, true, true}, N: int(n)}}
+	let b = downV(a, 0)
+	let c = downV(b, 1)
+	a.W.Up[0] && a.W.Up[1] && b.W.Up[1] && !b.W.Up[0] && !c.W.Up[1]
+}
