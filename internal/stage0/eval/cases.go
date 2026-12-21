@@ -377,7 +377,7 @@ func (in *interp) cases(fr *frame, body *syntax.BlockStmt, law, existential bool
 					for j, param := range ctor.Sig.Params {
 						shown[j] = in.argument(cf, param.Type, vs[j])
 					}
-					return Argument{Name: input.Name, Value: in.root.Qualified(ctor.Pkg, ctor.Name) + "(" + strings.Join(shown, ", ") + ")"}
+					return Argument{Name: input.Name, Value: in.root.Qualified(ctor.Pkg, ctor.Name) + "(" + strings.Join(shown, ", ") + ")", inexact: true}
 				})
 			} else {
 				// The tie rule (testplan.Tie): an input may repeat an
@@ -389,11 +389,11 @@ func (in *interp) cases(fr *frame, body *syntax.BlockStmt, law, existential bool
 			case len(shows) > i:
 			case input.Callback != nil && pinVals == nil:
 				label := v.(*nativeFunc).name
-				shows = append(shows, func() Argument { return Argument{Name: input.Name, Value: label} })
+				shows = append(shows, func() Argument { return Argument{Name: input.Name, Value: label, inexact: true} })
 			case input.Provider != nil:
 				// A provider's state may change as its operations run:
 				// its text is the one it had before the case.
-				a := Argument{Name: input.Name, Value: in.argument(cf, input.Type, v)}
+				a := Argument{Name: input.Name, Value: in.argument(cf, input.Type, v), inexact: true}
 				shows = append(shows, func() Argument { return a })
 			default:
 				gv := v

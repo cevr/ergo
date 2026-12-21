@@ -688,7 +688,8 @@ func lawClausesPinsText(k int) string {
 // (testdata/mutants.json): eval-stage0-pins-not-run,
 // eval-stage0-pins-after-the-drawn-cases, eval-stage0-over-draws,
 // eval-stage0-over-stops-early, eval-stage0-row-not-named,
-// eval-stage0-cached-pins-dropped, syntax-inspect-skips-the-clauses.
+// eval-stage0-cached-pins-dropped, eval-stage0-provider-pasted,
+// eval-stage0-built-provider-pasted, syntax-inspect-skips-the-clauses.
 func TestPinsAndRowsRunAsCases(t *testing.T) {
 	base := uint64(1)
 	if v := os.Getenv(seedPinsAndRows); v != "" {
@@ -699,6 +700,7 @@ func TestPinsAndRowsRunAsCases(t *testing.T) {
 		base = n
 	}
 	lawClausesMemberLine(t)
+	lawClausesNoPaste(t)
 	for seed := base; seed < base+60; seed++ {
 		r := rand.New(rand.NewPCG(seed, 0x9e37))
 		var first, second string
@@ -908,5 +910,24 @@ func lawClausesMemberLine(t *testing.T) {
 	}
 	if len(a) != 1 || len(b) != 1 || a[0] != b[0] || !cached[0] || strings.Contains(a[0], "pin") || !strings.HasPrefix(a[0], "ok ") {
 		t.Fatalf("first %q, second %q (cached %v)", a, b, cached)
+	}
+}
+
+// lawClausesNoPaste: a refuted drawn case prints no pin line when one of
+// its values has no literal a pin can hold, here a capability's provider
+// (runtime.md, Verdicts).
+func lawClausesNoPaste(t *testing.T) {
+	t.Helper()
+	// With a constructor the provider is drawn through it; without one its
+	// fields are drawn.
+	for _, ctor := range []string{"func NewP(n int) P { P{N: n} }\n\n", ""} {
+		src := "type Reader { Read() int }\n\ntype P { N int } implements Reader\n\n" + ctor + "func Read(p P) int { p.N }\n\nlaw L(r Reader, n int) {\n\tr.Read() != r.Read() && n == n\n}\n"
+		lines, _, err := lawClausesRun(src, lawClausesStore{})
+		if err != nil {
+			t.Fatalf("%v\n%s", err, src)
+		}
+		if len(lines) != 1 || !strings.HasPrefix(lines[0], "FAIL law L") || strings.Contains(lines[0], "\tpin (") {
+			t.Fatalf("want one FAIL with no pin line, got %q\n%s", lines, src)
+		}
 	}
 }
