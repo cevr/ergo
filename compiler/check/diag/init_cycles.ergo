@@ -1,0 +1,546 @@
+// Initialization cycles of package lets (docs/spec/diagnostics.md:129; the
+// Go checker's initorder.go checkInitCycles): a package let whose initializer
+// reaches its own value through the references of its initializer and of the
+// package functions it reaches (a let read, a name of a function, a call of a
+// function or method, and any of these inside a function literal's body) is
+// S108 at the earliest let it declares, once per strongly connected component
+// that holds a let and a cycle. The message names every node of the component
+// sorted. A cycle through functions alone is recursion and legal. Interface
+// operations and provider outputs are not followed, as stage 0 leaves them.
+
+import compiler/check/bind
+import compiler/check/expr
+import compiler/syntax
+import dense
+import option
+import slices
+import strings
+
+// initCyclesNode is one package let name or function of the graph.
+type initCyclesNode {
+	file      int,
+	name      dense.ID[syntax.Node],
+	isVar     bool,
+	nameText  string,
+	ownerName string,
+}
+
+// initCyclesEdge is a reference from one node's body to another node.
+type initCyclesEdge { from int, to int }
+
+// initCyclesState is the package's graph while it is collected.
+type initCyclesState {
+	files   []bind.File,
+	u       bind.Uses,
+	ps      bind.Parents,
+	nodes   []initCyclesNode,
+	deps    [][]int,
+	nameMap Map[int, int],
+	callMap Map[int, int],
+	edges   []initCyclesEdge,
+}
+
+// InitCycles is S108 for each initialization cycle of the package's package
+// lets, as the Go checker's checkInitCycles reports it (the finding at the
+// earliest let name of the component, the message naming its members sorted).
+func InitCycles(files []bind.File, u bind.Uses, ps bind.Parents, calls []expr.CallTo) []Diag {
+	let mut w = initCyclesState{
+		files:   files,
+		u:       u,
+		ps:      ps,
+		nodes:   []initCyclesNode{},
+		deps:    [][]int{},
+		nameMap: Map[int, int]{},
+		callMap: Map[int, int]{},
+		edges:   []initCyclesEdge{},
+	}
+	let mut typeNames = Map[string, bool]{}
+	for _, file in files {
+		let p = file.Parsed
+		if p.Failed {
+			continue
+		}
+		for d in syntax.TopDecls(p) {
+			if syntax.KindOf(p.Tree, d) != syntax.KTypeDecl {
+				continue
+			}
+			let td = syntax.TypeDeclOf(p.Tree, d)
+			match dense.Unpack(td.Spec) {
+			case option.Some{Value: spec}:
+				if syntax.KindOf(p.Tree, spec) != syntax.KInterfaceType {
+					typeNames[syntax.NodeText(p, td.Name)] = true
+				}
+			case option.None:
+			}
+		}
+	}
+	for f, file in files {
+		let p = file.Parsed
+		if p.Failed {
+			continue
+		}
+		for d in syntax.TopDecls(p) {
+			let k = syntax.KindOf(p.Tree, d)
+			if k == syntax.KFuncDecl {
+				let fd = syntax.FuncDeclOf(p.Tree, d)
+				let idx = w.nodes.Len()
+				w.nodes = w.nodes.Append(initCyclesNode{file: f, name: fd.Name, isVar: false, nameText: syntax.NodeText(p, fd.Name), ownerName: initCyclesOwnerName(p, fd, typeNames)})
+				w.nameMap[dense.Index(bind.PNodeOf(ps, f, fd.Name))] = idx
+			} else if k == syntax.KVarDecl {
+				let vd = syntax.VarDeclOf(p.Tree, d)
+				let vs = syntax.VarSpecOf(p.Tree, vd.Spec)
+				for j in 0..syntax.Len(vs.Names) {
+					let nn = syntax.Item(p.Tree, vs.Names, j)
+					let idx = w.nodes.Len()
+					w.nodes = w.nodes.Append(initCyclesNode{file: f, name: nn, isVar: true, nameText: syntax.NodeText(p, nn), ownerName: ""})
+					w.nameMap[dense.Index(bind.PNodeOf(ps, f, nn))] = idx
+				}
+			}
+		}
+	}
+	if w.nodes.Len() == 0 {
+		return []Diag{}
+	}
+	for ct in calls {
+		if !expr.IsOwn(ct.Callee) {
+			continue
+		}
+		let cf = ct.Callee.File
+		if cf < 0 || cf >= files.Len() {
+			continue
+		}
+		match w.nameMap.Get(dense.Index(bind.PNodeOf(ps, cf, ct.Callee.Name))) {
+		case option.Some{Value: ci}:
+			w.callMap[dense.Index(ct.Call)] = ci
+		case option.None:
+		}
+	}
+	for f, file in files {
+		let p = file.Parsed
+		if p.Failed {
+			continue
+		}
+		for d in syntax.TopDecls(p) {
+			let k = syntax.KindOf(p.Tree, d)
+			if k == syntax.KFuncDecl {
+				let fd = syntax.FuncDeclOf(p.Tree, d)
+				let owner = initCyclesNodeOf(ps, f, w, fd.Name)
+				match dense.Unpack(fd.Body) {
+				case option.Some{Value: b}:
+					if owner >= 0 {
+						initCyclesWalkNode(f, p, &w, owner, b)
+					}
+				case option.None:
+				}
+			} else if k == syntax.KVarDecl {
+				let vd = syntax.VarDeclOf(p.Tree, d)
+				let vs = syntax.VarSpecOf(p.Tree, vd.Spec)
+				match dense.Unpack(vs.Value) {
+				case option.Some{Value: v}:
+					for j in 0..syntax.Len(vs.Names) {
+						let nn = syntax.Item(p.Tree, vs.Names, j)
+						let owner = initCyclesNodeOf(ps, f, w, nn)
+						if owner >= 0 {
+							initCyclesWalkNode(f, p, &w, owner, v)
+						}
+					}
+				case option.None:
+				}
+			}
+		}
+	}
+	let n = w.nodes.Len()
+	let mut deps = [][]int{}
+	for _ in 0..n {
+		deps = deps.Append([]int{})
+	}
+	for e in w.edges {
+		let list = deps[e.from]
+		if !slices.Contains(list, e.to) {
+			deps[e.from] = list.Append(e.to)
+		}
+	}
+	w.deps = deps
+	let mut reach = [][]bool{}
+	for i in 0..n {
+		reach = reach.Append(initCyclesReach(i, n, deps))
+	}
+	let mut assigned = slices.Repeat([]bool{false}, n)
+	let mut out = []Diag{}
+	for i in 0..n {
+		if assigned[i] {
+			continue
+		}
+		let mut cls = []int{i}
+		assigned[i] = true
+		for j in i+1..n {
+			if assigned[j] {
+				continue
+			}
+			if reach[i][j] && reach[j][i] {
+				cls = cls.Append(j)
+				assigned[j] = true
+			}
+		}
+		if !initCyclesCyclic(cls, w) {
+			continue
+		}
+		let first = initCyclesFirstVar(cls, w)
+		if first < 0 {
+			continue
+		}
+		let mut names = []string{}
+		for j in cls {
+			names = names.Append(initCyclesDepName(j, w))
+		}
+		let sortedNames = slices.Sort(names)
+		let nd = w.nodes[first]
+		let p = w.files[nd.file].Parsed
+		let at = syntax.NodePos(p, nd.name)
+		out = out.Append(Diag{File: nd.file, Offset: at, Length: syntax.NodeEnd(p, nd.name) - at, Code: CodeType, Message: "initialization cycle: the initializer of \(nd.nameText) refers to itself through \(strings.Join(sortedNames, ", ")) (Go's initialization order)"})
+	}
+	out
+}
+
+// initCyclesWalkNode walks the body or initializer x of owner, adding an
+// edge for each identifier that names a package let or function and for
+// each typed call of one (a method included), and following a function
+// literal's body.
+func initCyclesWalkNode(f int, p syntax.Parsed, w mut initCyclesState, owner int, x dense.ID[syntax.Node]) {
+	let tr = p.Tree
+	let k = syntax.KindOf(tr, x)
+	if k == syntax.KIdent {
+		let pn = bind.PNodeOf(w.ps, f, x)
+		match bind.ResolutionOf(w.u, w.ps, pn) {
+		case bind.Declared as d:
+			match w.nameMap.Get(dense.Index(d.At)) {
+			case option.Some{Value: to}:
+				w.edges = w.edges.Append(initCyclesEdge{from: owner, to: to})
+			case option.None:
+			}
+		case _:
+		}
+	}
+	if k == syntax.KCallExpr {
+		match w.callMap.Get(dense.Index(bind.PNodeOf(w.ps, f, x))) {
+		case option.Some{Value: to}:
+			w.edges = w.edges.Append(initCyclesEdge{from: owner, to: to})
+		case option.None:
+		}
+	}
+	if k == syntax.KFuncLit {
+		let fl = syntax.FuncLitOf(tr, x)
+		initCyclesWalkNode(f, p, w, owner, fl.Body)
+		return
+	}
+	for ch in syntax.Children(tr, x, []uint32{}) {
+		initCyclesWalkNode(f, p, w, owner, syntax.NodeAt(tr, int(ch)))
+	}
+}
+
+// initCyclesNodeOf is the node index of the declaration name of (f, name).
+func initCyclesNodeOf(ps bind.Parents, f int, w initCyclesState, name dense.ID[syntax.Node]) int {
+	match w.nameMap.Get(dense.Index(bind.PNodeOf(ps, f, name))) {
+	case option.Some{Value: i}:
+		i
+	case option.None:
+		-1
+	}
+}
+
+// initCyclesDepName is node i's name in a cycle message: a let's name, a
+// method's Type.Name, or a function's name.
+func initCyclesDepName(i int, w initCyclesState) string {
+	let nd = w.nodes[i]
+	if nd.isVar {
+		return nd.nameText
+	}
+	if nd.ownerName != "" {
+		return nd.ownerName + "." + nd.nameText
+	}
+	nd.nameText
+}
+
+// initCyclesOwnerName is the local type a function is a method of, as stage
+// 0 names it (its first parameter's named type when that is a local record),
+// or "" for a plain function.
+func initCyclesOwnerName(p syntax.Parsed, fd syntax.FuncDecl, typeNames Map[string, bool]) string {
+	let ft = match syntax.ViewOf(p.Tree, fd.Type) {
+	case syntax.FuncType as ft:
+		ft
+	case _:
+		return ""
+	}
+	let fl = syntax.FieldListOf(p.Tree, ft.Params)
+	if syntax.Len(fl.List) == 0 {
+		return ""
+	}
+	let fld = match syntax.ViewOf(p.Tree, syntax.Item(p.Tree, fl.List, 0)) {
+	case syntax.Field as field:
+		field
+	case _:
+		return ""
+	}
+	let mut t = match dense.Unpack(fld.Type) {
+	case option.Some{Value: ty}:
+		ty
+	case option.None:
+		return ""
+	}
+	for {
+		let tk = syntax.KindOf(p.Tree, t)
+		if tk == syntax.KStarExpr {
+			t = syntax.StarExprOf(p.Tree, t).X
+		} else if tk == syntax.KParenExpr {
+			t = syntax.ParenExprOf(p.Tree, t).X
+		} else if tk == syntax.KIndexExpr {
+			t = syntax.IndexExprOf(p.Tree, t).X
+		} else {
+			break
+		}
+	}
+	if syntax.KindOf(p.Tree, t) != syntax.KIdent {
+		return ""
+	}
+	let name = syntax.NodeText(p, t)
+	match dense.Unpack(fd.TypeParams) {
+	case option.Some{Value: tp}:
+		match syntax.ViewOf(p.Tree, tp) {
+		case syntax.FieldList as params:
+			for j in 0..syntax.Len(params.List) {
+				match syntax.ViewOf(p.Tree, syntax.Item(p.Tree, params.List, j)) {
+				case syntax.Field as pf:
+					for m in 0..syntax.Len(pf.Names) {
+						if syntax.NodeText(p, syntax.Item(p.Tree, pf.Names, m)) == name {
+							return ""
+						}
+					}
+				case _:
+				}
+			}
+		case _:
+		}
+	case option.None:
+	}
+	if option.IsSome(typeNames.Get(name)) { name } else { "" }
+}
+
+// initCyclesReach is the nodes reachable from from over deps.
+func initCyclesReach(from int, n int, deps [][]int) []bool {
+	let mut seen = slices.Repeat([]bool{false}, n)
+	let mut stack = []int{}
+	for e in deps[from] {
+		stack = stack.Append(e)
+	}
+	for stack.Len() > 0 {
+		let v = stack[stack.Len()-1]
+		stack = stack.Slice(0, stack.Len()-1)
+		if seen[v] {
+			continue
+		}
+		seen[v] = true
+		for e in deps[v] {
+			if !seen[e] {
+				stack = stack.Append(e)
+			}
+		}
+	}
+	seen
+}
+
+// initCyclesCyclic is whether the strongly connected component cls holds a
+// cycle: more than one node, or a node that refers to itself.
+func initCyclesCyclic(cls []int, w initCyclesState) bool {
+	if cls.Len() == 1 {
+		return slices.Contains(w.deps[cls[0]], cls[0])
+	}
+	cls.Len() > 1
+}
+
+// initCyclesFirstVar is the earliest file-then-position package let in cls,
+// or -1 when cls holds none.
+func initCyclesFirstVar(cls []int, w initCyclesState) int {
+	let mut first = -1
+	for i in cls {
+		if !w.nodes[i].isVar {
+			continue
+		}
+		if first < 0 || initCyclesBefore(i, first, w) {
+			first = i
+		}
+	}
+	first
+}
+
+// initCyclesBefore is whether node a is declared before node b.
+func initCyclesBefore(a int, b int, w initCyclesState) bool {
+	let na = w.nodes[a]
+	let nb = w.nodes[b]
+	if na.file != nb.file {
+		return na.file < nb.file
+	}
+	let pa = w.files[na.file].Parsed
+	let pb = w.files[nb.file].Parsed
+	syntax.NodePos(pa, na.name) < syntax.NodePos(pb, nb.name)
+}
+
+// initCyclesReachGraph is the nodes reachable from from in the flat
+// adjacency matrix g of n nodes.
+func initCyclesReachGraph(from int, n int, g []bool) []bool {
+	let mut seen = slices.Repeat([]bool{false}, n)
+	let mut stack = []int{}
+	for j in 0..n {
+		if g[from*n+j] {
+			stack = stack.Append(j)
+		}
+	}
+	for stack.Len() > 0 {
+		let v = stack[stack.Len()-1]
+		stack = stack.Slice(0, stack.Len()-1)
+		if seen[v] {
+			continue
+		}
+		seen[v] = true
+		for j in 0..n {
+			if g[v*n+j] && !seen[j] {
+				stack = stack.Append(j)
+			}
+		}
+	}
+	seen
+}
+
+// initCyclesExpected is the rule's expected diagnostics for the drawn
+// graph g (lets 0..nLets-1, functions after) of source src.
+func initCyclesExpected(g []bool, n int, nLets int, src string) []Diag {
+	let mut out = []Diag{}
+	let mut assigned = slices.Repeat([]bool{false}, n)
+	let mut reach = [][]bool{}
+	for i in 0..n {
+		reach = reach.Append(initCyclesReachGraph(i, n, g))
+	}
+	for i in 0..n {
+		if assigned[i] {
+			continue
+		}
+		let mut cls = []int{i}
+		assigned[i] = true
+		for j in i+1..n {
+			if assigned[j] {
+				continue
+			}
+			if reach[i][j] && reach[j][i] {
+				cls = cls.Append(j)
+				assigned[j] = true
+			}
+		}
+		let cyclic = cls.Len() > 1 || g[i*n+i]
+		if !cyclic {
+			continue
+		}
+		let mut first = -1
+		let mut names = []string{}
+		for j in cls {
+			if j < nLets {
+				if first < 0 || j < first {
+					first = j
+				}
+				names = names.Append("g\(j)")
+			} else {
+				names = names.Append("f\(j-nLets)")
+			}
+		}
+		if first < 0 {
+			continue
+		}
+		let sortedNames = slices.Sort(names)
+		let nm = "g\(first)"
+		let off = strings.Index(src, "let " + nm + " int = ") + 4
+		out = out.Append(Diag{File: 0, Offset: off, Length: nm.Len(), Code: CodeType, Message: "initialization cycle: the initializer of \(nm) refers to itself through \(strings.Join(sortedNames, ", ")) (Go's initialization order)"})
+	}
+	Sorted(out)
+}
+
+// InitCyclesMatchStage0: over seed n's package of 2 to 5 lets and 2 to 4
+// functions whose initializers and bodies read lets, call and name
+// functions, and reference them inside function literals, InitCycles
+// reports exactly the cycles a plain graph search over the drawn
+// references finds. The drawn package always holds a three-node cycle
+// (a let initializer reading a let inside a function literal, that let
+// calling a function, and the function reading the first let) so every
+// seed exercises the diagnostic, its earliest-let position and its message.
+law InitCyclesMatchStage0(seed int) {
+	let m = (seed%65536 + 65536) % 65536
+	let nLets = 2 + m%4
+	let nFuncs = 2 + m/4%3
+	let n = nLets + nFuncs
+	let mut r = (m*2654435761 + 1) % 2147483648
+	let mut g = slices.Repeat([]bool{false}, n*n)
+	r = (r*1103515245 + 12345) % 2147483648
+	let a = r/65536 % nLets
+	r = (r*1103515245 + 12345) % 2147483648
+	let b = (a + 1 + r/65536 % (nLets-1)) % nLets
+	r = (r*1103515245 + 12345) % 2147483648
+	let f = nLets + r/65536 % nFuncs
+	g[a*n+b] = true
+	g[b*n+f] = true
+	g[f*n+a] = true
+	for i in 0..n {
+		for j in 0..n {
+			r = (r*1103515245 + 12345) % 2147483648
+			if r/65536 % 5 == 0 {
+				g[i*n+j] = true
+			}
+		}
+	}
+	let mut sb = strings.NewBuilder()
+	for i in 0..n {
+		let mut parts = []string{}
+		for j in 0..n {
+			if !g[i*n+j] {
+				continue
+			}
+			r = (r*1103515245 + 12345) % 2147483648
+			let pick = r/65536 % 3
+			let mut piece = ""
+			if i == a && j == b {
+				piece = "func() int { g\(j) }()"
+			} else if i == b && j == f {
+				piece = "f\(j-nLets)()"
+			} else if i == f && j == a {
+				piece = "g\(j)"
+			} else if j < nLets {
+				piece = if pick == 0 { "g\(j)" } else { "func() int { g\(j) }()" }
+			} else {
+				let fname = "f\(j-nLets)"
+				if pick == 0 {
+					piece = fname + "()"
+				} else if pick == 1 {
+					piece = "func() int { let h = " + fname + "; h() }()"
+				} else {
+					piece = "func() int { " + fname + "() }()"
+				}
+			}
+			parts = parts.Append(piece)
+		}
+		let expr = if parts.Len() == 0 {
+			if i < nLets { "1" } else { "0" }
+		} else {
+			strings.Join(parts, " + ")
+		}
+		if i < nLets {
+			sb.WriteString("let g\(i) int = \(expr)\n\n")
+		} else {
+			sb.WriteString("func f\(i-nLets)() int { \(expr) }\n\n")
+		}
+	}
+	let src = sb.String()
+	let files = []bind.File{bind.File{Name: "p.ergo", Parsed: syntax.Parse(src)}}
+	if files[0].Parsed.Failed {
+		return false
+	}
+	let t = diag9Typed(files)
+	let got = Sorted(InitCycles(t.K.Files, t.K.U, t.K.Ps, t.T.Calls))
+	let want = initCyclesExpected(g, n, nLets, src)
+	got == want
+}

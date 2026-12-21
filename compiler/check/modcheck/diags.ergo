@@ -280,6 +280,9 @@ func Diags(d load.Typed, x Expanded, miss []string, deps Map[string, Map[string,
 	for g in diag.ContextCycles(d.K.Files, d.K.U, d.K.Ps) {
 		ds = ds.Append(g)
 	}
+	for g in diag.InitCycles(d.K.Files, d.K.U, d.K.Ps, d.T.Calls) {
+		ds = ds.Append(g)
+	}
 	for g in diag.UnionVariants(d.S, d.K) {
 		ds = ds.Append(g)
 	}
