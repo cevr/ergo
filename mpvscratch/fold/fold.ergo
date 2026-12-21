@@ -1,0 +1,12 @@
+import maps
+import strings
+
+type Fold {} implements maps.Hashing[string]
+
+func Hash(_ Fold, s string) uint64 { maps.Hash(strings.ToLower(s)) }
+
+func Equal(_ Fold, a string, b string) bool { strings.ToLower(a) == strings.ToLower(b) }
+
+func A() Map[string, int, Fold] { Map[string, int, Fold]{}.Put("Web", 1).Put("db", 2) }
+
+func B() Map[string, int, Fold] { Map[string, int, Fold]{}.Put("DB", 2).Put("web", 1) }

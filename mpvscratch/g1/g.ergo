@@ -1,0 +1,18 @@
+import maps
+import strings
+
+type GFold[T] {} implements maps.Hashing[string]
+
+func Hash[T](_ GFold[T], s string) uint64 { maps.Hash(strings.ToLower(s)) }
+
+func Equal[T](_ GFold[T], a string, b string) bool { strings.ToLower(a) == strings.ToLower(b) }
+
+test GenericProviderSites {
+	let mut m = Map[string, int, GFold[int]]{"Web": 1}
+	m["WEB"] = 2
+	let mut n = 0
+	for _, v in m {
+		n = n + v
+	}
+	assert len(m) == 1 && n == 2 && m == Map[string, int, GFold[int]]{"web": 2}
+}

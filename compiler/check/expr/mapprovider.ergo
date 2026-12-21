@@ -65,6 +65,25 @@ func MapSitesMention(files []bind.File) bool {
 	false
 }
 
+// MapSitesMentionReadsNamesNotFields: a file names Hashing when it
+// writes it as a name of its own or of an import (Hashing[K],
+// maps.Hashing[K], an aliased import's, "Hashing [K]" with a space, a
+// bound), and not when Hashing is only a field (m.Hashing), a comment or
+// a string's text.
+law MapSitesMentionReadsNamesNotFields(n int) {
+	let m = (n%6 + 6) % 6
+	let srcs = []string{
+		"type F {} implements Hashing[string]\n",
+		"import maps\n\ntype F {} implements maps.Hashing[string]\n",
+		"import h maps\n\ntype F {} implements h.Hashing [string]\n",
+		"type V { Hashing int }\n\nfunc f(m V) int { m.Hashing }\n",
+		"// Hashing\nfunc f() string { \"Hashing\" }\n",
+		"func f[H Hashing[int]](h H) H { h }\n",
+	}
+	let want = []bool{true, true, true, false, false, true}
+	MapSitesMention([]bind.File{bind.File{Name: "f.ergo", Parsed: syntax.Parse(srcs[m])}}) == want[m]
+}
+
 // mapproviderImportNames is the name each import of p binds: its alias,
 // else its path's last element.
 func mapproviderImportNames(p syntax.Parsed) []string {

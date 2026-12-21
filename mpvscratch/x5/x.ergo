@@ -1,0 +1,7 @@
+import mpv/fold
+
+test ErrorAtTheSite {
+	let mut m = fold.A()
+	m["x"] = "one"
+	assert len(m) == 2 && len(m) == "two"
+}

@@ -1,0 +1,7 @@
+import mpv/fold
+
+test ErrorInsideThePlace {
+	let mut ms = []Map[string, int, fold.Fold]{fold.A()}
+	ms[nope]["x"] = 1
+	assert true
+}

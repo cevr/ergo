@@ -1,0 +1,6 @@
+import mpv/fold
+import option
+
+test OptionOfProviderMapEq {
+	assert option.Some[Map[string, int, fold.Fold]]{Value: fold.A()} == option.Some[Map[string, int, fold.Fold]]{Value: fold.B()}
+}
