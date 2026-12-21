@@ -101,6 +101,7 @@ var darwinAbsent = map[string]string{
 	"ergo_exec_detach.c":  "no darwin arm yet: its body is direct Linux system calls (brought by NB2-DERIVED-SCRIPT-PROVIDER-AND-OP-HANDLE-LOWER-P4)",
 	"ergo_exec_waitfor.c": "no darwin arm yet: its body is direct Linux system calls (brought by NB2-DERIVED-SCRIPT-PROVIDER-AND-OP-HANDLE-LOWER-P4)",
 	"ergo_exec_ptyproc.c": "no darwin arm yet: its body is direct Linux system calls (brought by NB2-DERIVED-SCRIPT-PROVIDER-AND-OP-HANDLE-LOWER-P4)",
+	"actor_clo.c":         "no darwin arm yet: the closure form of an actor (AR-4b) waits on the darwin sitting, AR-12's",
 }
 
 // darwinArms maps each Freestanding() unit whose Linux body is direct
