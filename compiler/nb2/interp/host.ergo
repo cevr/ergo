@@ -448,7 +448,7 @@ func driveHost(m mut Machine, st mut hostState, cores int, cwd string, h option.
 					resumeQueued(m, rootOpenAnswer(op, at, -1, "", r.Errno, r.Reason))
 					continue
 				}
-				if !testfolderHolds((*st).folder, dir, false, cwd) {
+				if !testfolderHolds((*st).folder, dir, false, cwd, h) {
 					resumeQueued(m, rootOpenAnswer(op, at, -1, "", 13, ""))
 					continue
 				}
@@ -606,7 +606,13 @@ func performHostFullOp(st mut hostState, op string, raw []V, cores int, cwd stri
 		return d.Value
 	case option.None:
 	}
-	let args = match hostfdGate(*st, op, raw, at, cwd) {
+	let linked = match testfolderLinked((*st).folder, op, raw, at, cwd, h) {
+	case testfolderAnswered as a:
+		return a.Answer
+	case testfolderPaths as l:
+		l.Args
+	}
+	let args = match hostfdGate(*st, op, linked, at, cwd) {
 	case testfolderAnswered as a:
 		return a.Answer
 	case testfolderPaths as p:
@@ -739,7 +745,7 @@ func performHostFsOp(op string, args []V, at string, cwd string, h option.Option
 	case "ergo_fs_lstat":
 		HostOp{..none, Ints: statInts(args[0].S, false)}
 	case "ergo_fs_confine" | "ergo_fs_confine_last":
-		let (path, ok) = confineHost(args[0].S, args[1].S, op == "ergo_fs_confine_last", cwd)
+		let (path, ok) = testfolderConfine(args[0].S, args[1].S, op == "ergo_fs_confine_last", cwd, h)
 		HostOp{..none, Ints: []int{if ok { 1 } else { 0 }}, Str: path}
 	case "ergo_fs_write_file":
 		if args[3].N >= 3 {
