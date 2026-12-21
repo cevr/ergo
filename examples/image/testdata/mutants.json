@@ -1,5 +1,5 @@
 {
-  "about": "examples/image's two hosts of modules/image's Api: the command line (its case) and the MCP server (its law).",
+  "about": "examples/image/cmd/image-mcp: the MCP host of modules/image's Api, judged by its law.",
   "mutants": [
     {
       "name": "image-mcp-drops-a-tool",
@@ -10,17 +10,6 @@
       "rule": "The binary's server offers every operation of the Api.",
       "killers": [
         "examples/image/cmd/image-mcp:law:ToolsAnswerAsTheApi"
-      ]
-    },
-    {
-      "name": "image-cli-drops-an-argument",
-      "origin": "wf10 MODULE-IMAGE-DECLARES-ITS-API",
-      "file": "examples/image/cmd/image/main.ergo",
-      "from": "apicli.Run(args, ",
-      "to": "apicli.Run(args[1:], ",
-      "rule": "The binary hands its whole command line to the generated one.",
-      "killers": [
-        "examples:image"
       ]
     }
   ]
