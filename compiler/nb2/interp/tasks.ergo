@@ -578,7 +578,7 @@ func taskExtern(m mut Machine, name string, args []V) V fails Defect {
 		m.cells[c] = V{..k, F: 1.0}
 		return xsOf(k)[0]
 	}
-	fail Defect{Msg: "nb2 interp: no task operation " + name}
+	fail fiberUnmodelled(m, name)
 }
 
 // taskExternRC is the task runtime's operations under reference counting
@@ -666,7 +666,7 @@ func taskExternRC(h mut rcHeap, name string, args []rv, resTy int) rv fails Defe
 		h.cells[id] = rcCell{..c, elems: []rv{}, capTys: []int{}}
 		return c.elems[0]
 	}
-	fail Defect{Msg: "nb2 interp: no task operation " + name}
+	fail fiberUnmodelledRC(h, name)
 }
 
 // tasksDie is a defect ergo_die_raise raised that no Task cell holds
@@ -723,9 +723,12 @@ func tasksDieKey(t mir.Table, ty int) string {
 	strings.TrimPrefix(t.Types[ty].Key, "exit:")
 }
 
-// tasksDefectText is Defect.Text: the first defect's report without its
-// "panic: " head and last newline (Defected.Reason).
-func tasksDefectText(reason string) string { strings.TrimSuffix(strings.TrimPrefix(reason, "panic: "), "\n") }
+// tasksDefectText is Defect.Text: the first defect's text, its record's
+// reason without the report's "panic: " head (Defected.Reason, runtime/v1
+// defectReason: rt.Text of the value, as it is). A Defect's Msg carries
+// the head and no newline: the newline is the printer's, where the report
+// is written, so a text that ends in a newline keeps it.
+func tasksDefectText(reason string) string { strings.TrimPrefix(reason, "panic: ") }
 
 // tasksDieRaise is ergo_die_raise(text, desc, payload, key[, at]): the
 // defect ergo_assert_failed raises, its payload (read through the ref)
@@ -1084,7 +1087,7 @@ law InterpContainsFiberDefectWithZeroRCLeak(depth uint8, policy uint8) {
 // ergo_task_exit_contained; Main reads the task's Defect handle and
 // returns (status, text, cause count, defect count, has t.fault, has
 // t.other, as ok, the payload's code, position, occurrence).
-func tasksDieLawProgram() mir.Program {
+func tasksDieLawProgram(text string) mir.Program {
 	let mut t = mir.NewTable()
 	let faultTy = mir.Intern(&t, mir.Type{Kind: mir.KRecord, Name: "fault", Size: 0, Align: 1, Width: 0, Fields: []mir.Field{mir.Field{Name: "code", T: mir.TInt, Off: 0}}, Variants: []int{}, PayloadOff: 0, Elem: -1, Value: -1, Params: []int{}, Desc: mir.Desc{Drop: false, Share: false, Hash: uint64(0)}, Key: "t.fault"})
 	let refTy = mir.RefOf(&t, faultTy)
@@ -1093,7 +1096,7 @@ func tasksDieLawProgram() mir.Program {
 	let defectTy = mir.Handle(&t, "github.com/cevr/ergo/runtime/v1.Defect", mir.TUnit)
 	let pairTy = mir.TupleOf(&t, []int{mir.TInt, mir.TUnit})
 	let resTy = mir.TupleOf(&t, []int{mir.TInt, mir.TString, mir.TInt, mir.TInt, mir.TInt, mir.TInt, mir.TInt, mir.TInt, mir.TString, mir.TInt})
-	let strs = []string{"die at t.ergo:3:2: (t.fault)", "t.fault", "t.other"}
+	let strs = []string{text, "t.fault", "t.other"}
 	let body = mir.NewFunc("body", 0, []int{mir.TString, faultTy, refTy, mir.TInt, mir.TString, mir.TInt, mir.TInt}, mir.TInt, []int{}, []mir.Ins{
 		tasksIns(mir.OConst, 5, -1, -1, -1, 7, []int{}),
 		tasksIns(mir.ORec, 1, -1, -1, -1, 0, []int{5}),
@@ -1150,7 +1153,7 @@ func tasksDieLawProgram() mir.Program {
 // answers with no leak, under reference counting.
 // Mutants interp-defect-text-answers-empty.
 law InterpAnswersContainedExitDefectAndDieRaise() {
-	let p = tasksDieLawProgram()
+	let p = tasksDieLawProgram("die at t.ergo:3:2: (t.fault)")
 	let mut m = New(p, 2000000)
 	let got = Call(&m, p.Entry, []V{})
 	assert got.Kind == RValue
@@ -1165,6 +1168,32 @@ law InterpAnswersContainedExitDefectAndDieRaise() {
 	assert xs[9].N > 0
 	assert CheckRC(p, []V{}, got, m.Out.String()) == ""
 	true
+}
+
+// tasksDieTextForms is the die texts DefectTextIsTheDieTextAsItIs draws
+// among: one that ends in a newline, one that begins with the report's
+// head, the empty one, and both at once.
+let tasksDieTextForms = []string{"\n", "panic: x", "", "panic: \n", "a\nb\n"}
+
+// DefectTextIsTheDieTextAsItIs: a contained die's Defect.Text is its text
+// as it is, "die at SITE: " and the die's value's text, on the plain tier
+// and under reference counting: a last newline and a "panic: " inside the
+// text stay, as Go's Defected.Reason (rt.Text of the value) keeps them.
+//
+// Kills 'interp-defect-text-trims-its-last-newline' (Text drops the last
+// newline of the record's reason: a die text "\n" reads as "", the
+// std/process law DefectIsCrashed for Local with text "\n").
+law DefectTextIsTheDieTextAsItIs(k uint8, tail string) {
+	let form = tasksDieTextForms[int(k)%tasksDieTextForms.Len()]
+	let text = "die at t.ergo:3:2: " + form + (if k >= 128 { tail } else { "" })
+	let p = tasksDieLawProgram(text)
+	let mut m = New(p, 2000000)
+	let got = Call(&m, p.Entry, []V{})
+	assert got.Kind == RValue
+	let xs = xsOf(got.V)
+	assert xs.Len() == 10 && xs[0].N == tasksStatusDefect
+	assert xs[1].S == text
+	CheckRC(p, []V{}, got, m.Out.String()) == ""
 }
 
 // tasksPolicyLawProgram builds Main: a task running driver, which makes a

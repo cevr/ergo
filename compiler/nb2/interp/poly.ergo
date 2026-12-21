@@ -459,7 +459,7 @@ func runtimeExtern(m mut Machine, name string, args []V) V fails Defect {
 			let (n, f) = r.Value
 			V{..unit(), N: n, F: f}
 		case option.None:
-			Defect{Msg: "nb2 interp: the runtime's \(name) is not modelled"}
+			fail fiberUnmodelled(m, name)
 		}
 	}
 }
