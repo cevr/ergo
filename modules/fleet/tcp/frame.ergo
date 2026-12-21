@@ -69,19 +69,19 @@ func replyFrame(id int, r remote.Reply) string {
 // readReply is what the reply frame at at, ending at end, says of its call.
 func readReply(s string, at int, end int) remote.Carried {
 	if end-at < 9 {
-		return remote.Lost{Reason: "a reply frame too short"}
+		return remote.Lost{"a reply frame too short"}
 	}
 	let tag = int(s[at+8])
 	if tag == tagAnswered {
-		return remote.Answered{Text: s.Slice(at+9, end)}
+		return remote.Answered{s.Slice(at+9, end)}
 	}
 	if tag == tagDeclined {
-		return remote.NotSent{Reason: "the owner does not hold the cell"}
+		return remote.NotSent{"the owner does not hold the cell"}
 	}
 	if tag == tagUnreadable {
-		return remote.NotSent{Reason: "the owner could not read the call"}
+		return remote.NotSent{"the owner could not read the call"}
 	}
-	remote.Lost{Reason: "no reply of a call"}
+	remote.Lost{"no reply of a call"}
 }
 
 // incoming is a call as the peer reads it from its frame.
@@ -90,15 +90,15 @@ type incoming { id int, cell owner.Cell, text string }
 // readCall is the call frame at at, ending at end.
 func readCall(s string, at int, end int) incoming fails remote.Malformed {
 	if end-at < 9 {
-		return remote.Malformed{Text: s.Slice(at, end)}
+		return remote.Malformed{s.Slice(at, end)}
 	}
 	let n = int(s[at+8])
 	if at+9+n > end {
-		return remote.Malformed{Text: s.Slice(at, end)}
+		return remote.Malformed{s.Slice(at, end)}
 	}
 	let cell = owner.ParseCell(s.Slice(at+9, at+9+n)) catch {
 	case core.Unsatisfied:
-		return remote.Malformed{Text: s.Slice(at, end)}
+		return remote.Malformed{s.Slice(at, end)}
 	}
 	incoming{id: word(s, at+4), cell: cell, text: s.Slice(at+9+n, end)}
 }

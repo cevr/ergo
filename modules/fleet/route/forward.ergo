@@ -113,11 +113,11 @@ type Next = Ends{Outcome Outcome} | Again{} | Waiting{V Via}
 func OnAnswer(a Answer, v Via) Next {
 	match a {
 	case Took as t:
-		Ends{Outcome: Applied{By: t.By, Epoch: t.Epoch, Deduped: t.Deduped}}
+		Ends{Applied{By: t.By, Epoch: t.Epoch, Deduped: t.Deduped}}
 	case Declined, NotSent:
 		Again
 	case Unsure:
-		Ends{Outcome: Unknown{Owner: v.To}}
+		Ends{Unknown{v.To}}
 	}
 }
 
@@ -128,9 +128,9 @@ func OnAnswer(a Answer, v Via) Next {
 func OnDeadline(v Via, c owner.Config) Next fails objstore.Unavailable needs owner.Ownership | time.Clock {
 	let (v2, lapsed) = try Lapsed(v, c)
 	if lapsed {
-		return Ends{Outcome: Unknown{Owner: v.To}}
+		return Ends{Unknown{v.To}}
 	}
-	Waiting{V: v2}
+	Waiting{v2}
 }
 
 // Forwarded is how a forward ended: Ended, with the client's outcome; or
@@ -161,13 +161,13 @@ func Forward(r own Request, v Via, c owner.Config) Forwarded fails objstore.Unav
 				continue
 			case Ends as e:
 				poster.Stop()
-				return Ended{Outcome: e.Outcome}
+				return Ended{e.Outcome}
 			case Again:
 				poster.Stop()
-				return Back{R: back(m)}
+				return Back{back(m)}
 			}
 		case queue.Closed:
-			return Ended{Outcome: Unknown{Owner: via.To}}
+			return Ended{Unknown{via.To}}
 		}
 		let _ = poster.Wait() catch {
 		case queue.Closed:
@@ -185,9 +185,9 @@ func Forward(r own Request, v Via, c owner.Config) Forwarded fails objstore.Unav
 		}
 		return match OnAnswer(a, via) {
 		case Ends as e:
-			Ended{Outcome: e.Outcome}
+			Ended{e.Outcome}
 		case Again, Waiting:
-			Back{R: back(m)}
+			Back{back(m)}
 		}
 	}
 }
@@ -206,13 +206,13 @@ func encode(m message) string {
 func ReadForward(body string) Incoming fails Malformed {
 	let parts = strings.Split(body, " ")
 	if parts.Len() != 4 {
-		return Malformed{Text: body}
+		return Malformed{body}
 	}
 	let mut out = []string{}
 	for p in parts[0:3] {
 		out = out.Append(hex.Decode(p) catch {
 		case hex.Malformed:
-			return Malformed{Text: body}
+			return Malformed{body}
 		})
 	}
 	Incoming{Id: out[0], Cell: out[1], Body: out[2], Idem: parts[3] == "1"}

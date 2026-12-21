@@ -80,11 +80,11 @@ func DecodePages(bytes string) Pages fails BadPages {
 		return NoPages()
 	}
 	if bytes.Len() < 8 {
-		return BadPages{Reason: "a page set shorter than its header"}
+		return BadPages{"a page set shorter than its header"}
 	}
 	let size = uint32At(bytes, 0)
 	if size == 0 || (bytes.Len()-8)%(4+size) != 0 {
-		return BadPages{Reason: "a page set whose length is not whole pages of \(size) bytes"}
+		return BadPages{"a page set whose length is not whole pages of \(size) bytes"}
 	}
 	let mut list = []Page{}
 	let mut at = 8
@@ -92,7 +92,7 @@ func DecodePages(bytes string) Pages fails BadPages {
 	for at < bytes.Len() {
 		let no = uint32At(bytes, at)
 		if no <= last {
-			return BadPages{Reason: "page \(no) after page \(last)"}
+			return BadPages{"page \(no) after page \(last)"}
 		}
 		list = list.Append(Page{No: no, Bytes: bytes[at+4 : at+4+size]})
 		last = no
@@ -118,7 +118,7 @@ func Fold(base Pages, sets []string) Pages fails BadPages {
 			continue
 		}
 		if size != 0 && p.Size != size {
-			return BadPages{Reason: "pages of \(p.Size) bytes over pages of \(size)"}
+			return BadPages{"pages of \(p.Size) bytes over pages of \(size)"}
 		}
 		size = p.Size
 		count = p.Count
@@ -147,13 +147,13 @@ func Fold(base Pages, sets []string) Pages fails BadPages {
 // page missing is BadPages, since the file would not be the database.
 func Image(p Pages) string fails BadPages {
 	if p.List.Len() != p.Count {
-		return BadPages{Reason: "\(p.List.Len()) pages of a database of \(p.Count)"}
+		return BadPages{"\(p.List.Len()) pages of a database of \(p.Count)"}
 	}
 	let mut b = strings.NewBuilder()
 	b.Grow(p.Count * p.Size)
 	for i, pg in p.List {
 		if pg.No != i+1 {
-			return BadPages{Reason: "page \(i + 1) is missing"}
+			return BadPages{"page \(i + 1) is missing"}
 		}
 		b.WriteString(pg.Bytes)
 	}
