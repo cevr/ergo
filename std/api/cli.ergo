@@ -1,5 +1,8 @@
 import flag
+import option
 import rpc
+import strconv
+import strings
 
 // Globals are the global flags of a generated command line, read before
 // its command: JSON (--json: values and failures as JSON on standard
@@ -151,4 +154,183 @@ func NeedsYes(question string) Output {
 // Declined is the end of a call whose question was answered no.
 func Declined(question string) Output {
 	Output{Out: "", Err: question + ": not confirmed\n", Code: 1}
+}
+
+// Flag is what a binary declares of a flag that its contract requires: a
+// short name, and the value the flag has when it is left out (with none it
+// must be given). These two are all: other wording or another name of a
+// flag is an edit of the generated file.
+type Flag[T] { Short option.Option[flag.ShortName], Default option.Option[T] }
+
+// Required is a flag with neither: what a generated command line declares.
+func Required[T]() Flag[T] { Flag[T]{Short: option.None, Default: option.None} }
+
+// Or is f left out as value.
+func Or[T](f Flag[T], value T) Flag[T] { Flag[T]{Short: f.Short, Default: option.Some[T]{Value: value}} }
+
+// Named is f with the short name a.
+func Named[T](f Flag[T], a flag.ShortName) Flag[T] { Flag[T]{..f, Short: option.Some[flag.ShortName]{Value: a}} }
+
+// Short is the short name a, for a flag of which a binary declares no more:
+// a switch, an optional or a repeated flag, --json and --yes.
+func Short(a flag.ShortName) option.Option[flag.ShortName] { option.Some[flag.ShortName]{Value: a} }
+
+// Front is a command line whose global flags before the command are read:
+// the value each switch was given there, or None, and Rest, the command
+// and every word after it.
+type Front { JSON option.Option[bool], Yes option.Option[bool], Rest []string }
+
+// FrontOf reads the switches asJSON and yes at the front of args, up to the
+// first other word. With bare only the switch alone is read there and not
+// -name=value: for a command line with no command name, whose own flag of
+// the same name may come first.
+func FrontOf(args []string, asJSON flag.BoolFlag, yes flag.BoolFlag, bare bool) Front fails flag.Failure {
+	let mut n = 0
+	for n < args.Len() && (asJSON.Spells(args[n]) || yes.Spells(args[n])) && !(bare && strings.Contains(args[n], "=")) {
+		n += 1
+	}
+	let globals = flag.Set{Name: "", Usage: "", Flags: []flag.Flag{asJSON, yes}, Args: []flag.ArgSpec{}}
+	let v = try flag.Once(try flag.Parse(globals, args[0:n]))
+	Front{JSON: typed(asJSON, v), Yes: typed(yes, v), Rest: args[n:]}
+}
+
+func typed(f flag.BoolFlag, v flag.Values) option.Option[bool] {
+	if f.Typed(v) { option.Some[bool]{Value: f.Get(v)} } else { option.None }
+}
+
+// Global is the value of the global switch f: before is what it was given
+// before the command (Front), and v holds the command's own words. Given in
+// both places it is given twice, which Once refuses anywhere else.
+func Global(f flag.BoolFlag, before option.Option[bool], v flag.Values) bool fails flag.Failure {
+	match before {
+	case option.Some[bool] as b:
+		if f.Typed(v) {
+			return flag.Invalid{Name: f.Name(), Text: strconv.FormatBool(f.Get(v)), Reason: "given more than once"}
+		}
+		b.Value
+	case option.None:
+		f.Get(v)
+	}
+}
+
+// GlobalIsReadOnceAnywhere: a global switch means the same before the
+// command and after its words, is off when absent, and is refused when it
+// is given in both places.
+law GlobalIsReadOnceAnywhere(before bool, after bool, short bool, word string) {
+	let asJSON = flag.Bool("json", false, "").WithAlias("j")
+	let yes = flag.Bool("yes", false, "").WithAlias("y")
+	let spelt = if short { "-j" } else { "--json" }
+	let mut args = []string{}
+	if before { args = args.Append(spelt) }
+	args = args.Append("cmd").Append("x" + word)
+	if after { args = args.Append(spelt) }
+	let front = try FrontOf(args, asJSON, yes, false)
+	let set = flag.Set{Name: "cmd", Usage: "", Flags: []flag.Flag{asJSON, yes}, Args: []flag.ArgSpec{flag.Remaining("words", "")}}
+	let v = try flag.Parse(set, front.Rest)
+	let got = Global(asJSON, front.JSON, v) catch {
+	case flag.Invalid as i:
+		return before && after && i.Name == "json"
+	case _:
+		return false
+	}
+	!(before && after) && got == (before || after) && !(try Global(yes, front.Yes, v)) && flag.Rest(v) == []string{"cmd", "x" + word}
+}
+
+// RefusedAs is Refused under a binary's policy: the help as it is, with
+// status 0; a usage error as text, or flag.Describe's when it has none, with
+// the status code.
+func RefusedAs(f flag.Failure, text func(f flag.Failure) option.Option[string], code int) Output {
+	match f {
+	case flag.Help as h:
+		Output{Out: h.Text, Err: "", Code: 0}
+	case flag.Unknown, flag.NeedsValue, flag.Invalid, flag.Missing, flag.Extra, flag.UnknownCommand:
+		Output{Out: "", Err: OutLine(textOr(text(f), flag.Describe(f))), Code: code}
+	}
+}
+
+func textOr(text option.Option[string], fallback string) string {
+	match text {
+	case option.Some[string] as s:
+		s.Value
+	case option.None:
+		fallback
+	}
+}
+
+// FailedAs is Failed with a binary's own text of the failure, a line on
+// standard error; with none it is Failed. With --json text is not used.
+func FailedAs(asJSON bool, tagged string, text option.Option[string], status int) Output {
+	match text {
+	case option.Some[string] as s:
+		if asJSON {
+			return Failed(asJSON, tagged, status)
+		}
+		Output{Out: "", Err: OutLine(s.Value), Code: status}
+	case option.None:
+		Failed(asJSON, tagged, status)
+	}
+}
+
+// NeedsYesAs is NeedsYes with the status code. With status 0 it is on
+// standard output: Exit prints an Err only with a failure.
+func NeedsYesAs(question string, code int) Output {
+	let o = NeedsYes(question)
+	if code == 0 { Output{Out: o.Err, Err: "", Code: 0} } else { Output{..o, Code: code} }
+}
+
+// UnsoundCode is the status of a command line whose binary declares one
+// short name twice: the program's fault and not its caller's (sysexits'
+// EX_SOFTWARE), so no policy changes it.
+let UnsoundCode = 70
+
+// Unsound is the first short name that commands or the global flags declare
+// twice, as a sentence that names the letter and both flags, or None.
+func Unsound[C](commands []flag.Command[C], globals []flag.Flag) option.Option[string] {
+	match flag.Clash(flag.Set{Name: "", Usage: "", Flags: globals, Args: []flag.ArgSpec{}}) {
+	case option.Some[flag.Clashing] as c:
+		return option.Some[string]{Value: unsoundText("the global flags", c.Value)}
+	case option.None:
+	}
+	for c in commands {
+		match flag.Clash(c.Set) {
+		case option.Some[flag.Clashing] as x:
+			return option.Some[string]{Value: unsoundText("the command "+c.Name, x.Value)}
+		case option.None:
+		}
+	}
+	option.None
+}
+
+func unsoundText(of string, c flag.Clashing) string {
+	"this program declares -" + c.Spelling + " for two flags of " + of + ": -" + c.First + " and -" + c.Second
+}
+
+// RefusedUnsound is the end of a command line whose declaration is unsound.
+func RefusedUnsound(why string) Output { Output{Out: "", Err: OutLine(why), Code: UnsoundCode} }
+
+// ThePolicysTextAndCodeAreUsed: a usage error, a failure and an unanswered
+// question end with the binary's code and its text when it gives one, else
+// with the text they have without a policy; --json and the help are the
+// same under every policy.
+law ThePolicysTextAndCodeAreUsed(text option.Option[string], code int, name string) {
+	let bad = flag.Unknown{Name: name}
+	let help = flag.Help{Text: name}
+	let tagged = "{\"_tag\":\"Gone\"}"
+	let of = func(_ flag.Failure) option.Option[string] { text }
+	let usage = Output{Out: "", Err: OutLine(textOr(text, flag.Describe(bad))), Code: code}
+	let failure = Output{Out: "", Err: OutLine(textOr(text, "Gone: "+tagged)), Code: code}
+	RefusedAs(bad, of, code) == usage && RefusedAs(help, of, code) == Refused(help) && FailedAs(false, tagged, text, code) == failure && FailedAs(true, tagged, text, code) == Failed(true, tagged, code) && NeedsYesAs(name, code) == (if code == 0 { Output{Out: NeedsYes(name).Err, Err: "", Code: 0} } else { Output{..NeedsYes(name), Code: code} })
+}
+
+// UnsoundNamesTheCommandAndBothFlags: one letter for two flags of a command,
+// or for both global flags, is a sentence with the letter and both names;
+// two letters are None.
+law UnsoundNamesTheCommandAndBothFlags(same bool, global bool) {
+	let one = flag.Bool("json", false, "").WithAlias("j")
+	let two = flag.Bool("yes", false, "").WithAlias(if same { "j" } else { "y" })
+	let set = flag.Set{Name: "", Usage: "", Flags: []flag.Flag{one, two}, Args: []flag.ArgSpec{}}
+	let command = flag.Command[int]{Name: "list", Usage: "", Set: set, Build: func(_ flag.Values) int { 0 }, Commands: []flag.Command[int]{}}
+	let of = if global { "the global flags" } else { "the command list" }
+	let got = Unsound([]flag.Command[int]{command}, if global { set.Flags } else { []flag.Flag{} })
+	got == if same { option.Some[string]{Value: "this program declares -j for two flags of " + of + ": -json and -yes"} } else { option.None }
 }
