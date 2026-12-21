@@ -11,6 +11,8 @@ property github.com/cevr/ergo/std/json.JSON5PrintedFormsReadBack tape h1:yDshXzH
 property github.com/cevr/ergo/std/json.JSON5PrintedFormsReadBack tape h1:2zeVL5dnHqbXNNPuWEP+2OxKxg1BtcWD2UWZnndEhuQ= 5,1,0,0,0,0,0,4,0,0,0,84b8,0,0,8,0,1,7f476
 property github.com/cevr/ergo/std/net.UnixBodiesCarryBytesAndDescriptorsAsGo tape h1:5hGLCEuOkqvld9HfHuhd0TjarT7fmJAT626kfycNL0Y= -
 property github.com/cevr/ergo/std/nettest.MemoryDupFDAgreesWithGo tape h1:RVModVZnMUKiJY6yefCHWtx42ZFCIh6JNMNHsC9MOAU= 0,2,e,bc
+property github.com/cevr/ergo/std/rand.NotPositiveIsGosDefect tape h1:jDU7dwHS6wfTyknexUzVmQ+9anDs9/nBonq+tWGVPPg= -
+property github.com/cevr/ergo/std/rand.NotPositiveIsGosDefect tape h1:LM/0DK+7qW1dfSLuwwOYjaIRjhbCQ8UtRBSmfXYWq1A= -
 property github.com/cevr/ergo/std/rpc.callCheck.CallAgreesWithGoOnAScriptedAnswer/under/onCallCheck tape h1:ahzdPZ7/3T3s2cm53l75eNettXz6jaCwmrO3zWb6sOY= 8
 property github.com/cevr/ergo/std/strconv.ParseAgreesWithGo tape h1:v0bdYmnng5kdCERCE1fFVHP4wTfbSH2ZFo0zvcARs/w= 1a,0,0,0,0,0,0,1,1
 property github.com/cevr/ergo/std/strconv.ParseCutoffAgreesWithGo tape h1:XGdRh61WOE3VWf3BECwJOWvdCgxJbWHiOKgFzeeEjB4= -
