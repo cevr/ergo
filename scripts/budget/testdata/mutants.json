@@ -1,5 +1,11 @@
 {
-  "about": "scripts/budget/{light,heavy}.sh: the host's wrappers of `ergo budget`. Each mutant restores a way the run's own copies went wrong, and a test of this package kills it.",
+  "about": "scripts/budget/{light,heavy}.sh: the host's wrappers of `ergo budget`. Each mutant restores a way the run's own copies went wrong, and self_test.sh kills it.",
+  "commands": {
+    "self-test": [
+      "sh",
+      "{root}/scripts/budget/self_test.sh"
+    ]
+  },
   "mutants": [
     {
       "name": "budget-light-crit-from-env",
@@ -8,7 +14,7 @@
       "from": "class=lane\nif [ -n",
       "to": "class=lane\n[ \"${LIGHT_CRIT:-0}\" = 1 ] && class=crit\nif [ -n",
       "rule": "A light run is crit only when its workspace is in the crit file.",
-      "killers": ["scripts/budget:TestSelfTests"]
+      "killers": ["command:self-test"]
     },
     {
       "name": "budget-light-ceiling-ignored",
@@ -17,8 +23,8 @@
       "from": "then set -- --ceiling \"${ERGO_BUDGET_CEILING:-}\" \"$@\"; fi",
       "to": "then :; fi",
       "rule": "Light runs pass the host's ceiling without asking for a reservation.",
-      "killers": ["scripts/budget:TestSelfTests"],
-      "anchor": {"tests": ["scripts/budget:TestSelfTests"]}
+      "killers": ["command:self-test"],
+      "anchor": {"tests": ["command:self-test"]}
     },
     {
       "name": "ceiling-flag-always-passed",
@@ -27,8 +33,8 @@
       "from": "if [ -n \"${ERGO_BUDGET_CEILING:-}\" ]; then set",
       "to": "if true; then set",
       "rule": "With no ceiling configured, light runs pass exactly the old argv so they still work with an older ergo binary.",
-      "killers": ["scripts/budget:TestSelfTests"],
-      "anchor": {"tests": ["scripts/budget:TestSelfTests"]}
+      "killers": ["command:self-test"],
+      "anchor": {"tests": ["command:self-test"]}
     },
     {
       "name": "budget-scratch-no-sweep",
@@ -37,7 +43,7 @@
       "from": "    flock -n \"$l\" true 2>/dev/null && scratch_remove \"${l%.lock}\"\n",
       "to": "    :\n",
       "rule": "A run's start removes every scratch folder whose lock no run holds: a killed run's.",
-      "killers": ["scripts/budget:TestSelfTests"]
+      "killers": ["command:self-test"]
     },
     {
       "name": "scratch-keeps-readonly-dirs",
@@ -46,7 +52,7 @@
       "from": "  find -P \"$1\" -xdev -type d ! -perm -0700 -exec chmod u+rwx '{}' ';' >/dev/null 2>&1 || :\n",
       "to": "  :\n",
       "rule": "A run's read-only directories are removed on exit and during a later sweep.",
-      "killers": ["scripts/budget:TestSelfTests"]
+      "killers": ["command:self-test"]
     },
     {
       "name": "scratch-follows-linked-dirs",
@@ -55,7 +61,7 @@
       "from": "  find -P \"$1\" -xdev",
       "to": "  find -L \"$1\" -xdev",
       "rule": "Scratch cleanup does not alter the mode of an external symbolic-link target.",
-      "killers": ["scripts/budget:TestSelfTests"]
+      "killers": ["command:self-test"]
     },
     {
       "name": "scratch-prints-raw-removal-errors",
@@ -64,7 +70,7 @@
       "from": "  if ! { rm -rf \"$1\" && rm -f \"$1.lock\"; } 2>/dev/null; then\n",
       "to": "  if ! { rm -rf \"$1\" && rm -f \"$1.lock\"; }; then\n",
       "rule": "A cleanup failure prints one line naming the folder, not the remover's raw diagnostics.",
-      "killers": ["scripts/budget:TestSelfTests"]
+      "killers": ["command:self-test"]
     },
     {
       "name": "budget-heavy-crit-from-env",
@@ -73,7 +79,7 @@
       "from": "  cls=lane\n",
       "to": "  cls=lane\n  [ \"${HEAVY_CRIT:-0}\" = 1 ] && cls=crit\n",
       "rule": "A heavy run is crit only when its workspace is in the crit file.",
-      "killers": ["scripts/budget:TestSelfTests"]
+      "killers": ["command:self-test"]
     },
     {
       "name": "budget-heavy-width-uncapped",
@@ -82,7 +88,7 @@
       "from": "*) [ \"$mine\" -gt \"$max\" ] && mine=$max ;;",
       "to": "*) ;;",
       "rule": "A heavy run's width is at most the budget's cores, so a run wider than the budget still runs.",
-      "killers": ["scripts/budget:TestSelfTests"]
+      "killers": ["command:self-test"]
     },
     {
       "name": "budget-heavy-p-ignored",
@@ -91,7 +97,7 @@
       "from": "        -p:*) c=$a ;;\n",
       "to": "        -p:*) ;;\n",
       "rule": "A heavy go test takes its -p as its width.",
-      "killers": ["scripts/budget:TestSelfTests"]
+      "killers": ["command:self-test"]
     }
   ]
 }
