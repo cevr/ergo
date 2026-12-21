@@ -2262,7 +2262,7 @@ func vmTallyCase(form int, fields int, n int) string {
 // KeyOf, whose Hasher took in nothing under bin/ergo-self (every key one).
 // Mutants: eval-op-value-mut-call-runs-on-a-copy, eval-wire-op-value-event-runs-on-a-copy.
 law OperationValueKeepsItsWrites(form uint8, fields uint8, k uint8) {
-	wirePassesWithPrelude(vmTallySrc + vmTallyCase(int(form%uint8(6)), int(fields%uint8(3)) + 1, int(k%uint8(9))))
+	wirePassesWithPrelude(vmTallySrc + vmTallyCase(int(form%uint8(6)), int(fields%uint8(3))+1, int(k%uint8(9))))
 }
 
 // vmReceiverTypeArgs is the type arguments a method fnIdx runs at on a
