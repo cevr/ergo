@@ -544,6 +544,11 @@ func unresolvedCall(pb mut Pb, fb mut Fb, n dense.ID[syntax.Node], ce syntax.Cal
 			}
 			return x
 		}
+		if name == "Text" && nargs == 1 && expr.CinteropCallee((try typedOf(pb, fb)).K, fb.file, ce.Fun) == "Text" {
+			let w = mir.Int(&pb.tab, 8, false)
+			let p = try lowerExpr(pb, fb, syntax.Item(tr, ce.Args, 0), w)
+			return try externCText(pb, fb, if fb.locals[p] != w { try coerce(pb, fb, p, w) } else { p })
+		}
 		let rt = try optType(pb, fb, se.X)
 		if rt >= 0 && rt == defectView(pb) {
 			// A Defect's operation: the runtime's reading of its cell.

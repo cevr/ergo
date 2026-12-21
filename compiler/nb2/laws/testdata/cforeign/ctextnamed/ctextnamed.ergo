@@ -1,0 +1,5 @@
+// Package ctextnamed is imported as c by ../ctext_named.ergo: a call
+// c.Text there is this package's Text, never C interop's copy.
+
+// Text is p + 2.
+func Text(p int) int { p + 2 }

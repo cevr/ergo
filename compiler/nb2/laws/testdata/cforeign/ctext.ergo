@@ -1,0 +1,117 @@
+// c.Text's evidence: Copies's law TextIsCsBytesToTheNul runs for CText,
+// whose operations hand C an Ergo string or byte slice by (ptr, len) and
+// copy the c.Chars C hands back to its NUL (docs/spec/interop.md, Pointers
+// and ownership). The C functions take the (ptr, len) pair with their own
+// arity: strndup(s, n) and memmem(h, hn, n, nn). A c.CString argument is
+// not used: the native emitter does not pass one yet.
+
+import strings
+import task
+
+// strndup's copy is malloc'd and stays live until freed; the spec gives no
+// way to free a c.Chars (a free function takes no c.Chars parameter), so
+// each call leaks its copy: a few bytes a draw.
+// ergo:wait none (vouched: strndup reads its n bytes and allocates)
+extern c libc.strndup func cDup(s string) c.Chars needs c.Foreign
+
+// memmem's result points into h, or is NULL when n is not in h.
+// ergo:wait none (vouched: memmem reads its two buffers and nothing else)
+extern c libc.memmem func cFind(h []byte, n string) c.Chars needs c.Foreign
+
+// Copies is C's text read back: each operation is c.Text of a pointer C
+// hands back.
+type Copies {
+	// Dup is c.Text of strndup(s): s up to its first NUL.
+	Dup(s string) string,
+	// Found is c.Text of memmem(h, n): h from n's first place to h's NUL.
+	Found(h []byte, n string) string,
+	// Twice reads the place of n in a copy of h twice, writing to at that
+	// place between the reads: the two texts, joined by one NUL.
+	Twice(h []byte, n string, to uint8) string,
+	// Missing is c.Text of memmem(h, n) for an n that is not in h: NULL.
+	Missing(h []byte, n string) string,
+
+	// TextIsCsBytesToTheNul: c.Text copies C's bytes up to the NUL and not
+	// past it: s with no NUL comes back whole, the empty string empty, a
+	// string with a NUL up to it, 1 to 4096 bytes of every value but 0
+	// whole; a pointer into a NUL-terminated buffer gives the suffix from
+	// it (the empty text at the NUL itself); a second read after C's byte
+	// changed sees the change while the first copy keeps its bytes (the
+	// copy does not alias C's memory); a NULL dies with a defect that
+	// names c.Text. A call that names c.Text through a local or an import
+	// named c is that call, never the copy.
+	law TextIsCsBytesToTheNul(s string, seed uint8, size uint16, cut uint16, to uint8) {
+		let clean = strings.ReplaceAll(s, "\x00", "\x01")
+		let n = 1 + int(size) % 4096
+		let mut wb = []byte{}
+		for i in 0..n {
+			wb = wb.Append(uint8(1 + (i * 7 + int(seed)) % 255))
+		}
+		let wide = wb.Text()
+		let whole = Dup(clean) == clean && Dup(wide) == wide && Dup("") == "" && Dup(clean + "\x00" + wide) == clean
+		let at = int(cut) % (clean.Len() + 1)
+		let suffix = clean[at:clean.Len()]
+		let h = (clean + "\x00").Bytes()
+		let found = Found(h, suffix + "\x00") == suffix
+		let other = if to == uint8(0) { uint8(1) } else { to }
+		let first = if at < clean.Len() { clean[at] } else { uint8(0) }
+		let changed = if other == first { uint8(other % 255 + 1) } else { other }
+		let again = if at < clean.Len() {
+			Twice(h, suffix + "\x00", changed) == suffix + "\x00" + []byte{changed}.Text() + suffix[1:suffix.Len()]
+		} else {
+			true
+		}
+		let dies = match task.ExitOf(task.Go() { Missing("ab".Bytes(), "zz") }) {
+		case task.Defected as x:
+			strings.Contains(x.Reason, "c.Text")
+		case _:
+			false
+		}
+		whole && found && again && dies && ctextNamedLocal() == 1 && ctextNamedImport() == 2
+	},
+}
+
+// CText is Copies answered by the C library.
+type CText {} implements Copies
+
+// Dup copies strndup's copy of s.
+func Dup(_ CText, s string) string needs c.Foreign {
+	c.Text(cDup(s))
+}
+
+// Found copies h from n's place in it.
+func Found(_ CText, h []byte, n string) string needs c.Foreign {
+	c.Text(cFind(h, n))
+}
+
+// Twice copies from n's place in a copy of h, writes to there, and copies
+// again; b stays live past both reads.
+func Twice(_ CText, h []byte, n string, to uint8) string needs c.Foreign {
+	let mut b = h.Clone()
+	let p = cFind(b, n)
+	let first = c.Text(p)
+	b[b.Len()-n.Len()] = to
+	let second = c.Text(p)
+	if b.Len() == 0 {
+		return ""
+	}
+	first + "\x00" + second
+}
+
+// Missing copies the NULL memmem gives for an n not in h.
+func Missing(_ CText, h []byte, n string) string needs c.Foreign {
+	c.Text(cFind(h, n))
+}
+
+// ctextBox has a method Text of one int: a local named c of it is no
+// C qualifier.
+type ctextBox { K int }
+
+// Text is the box's own Text, never C's copy.
+func Text(b ctextBox, p int) int { b.K + p }
+
+// ctextNamedLocal calls Text on a local named c.
+func ctextNamedLocal() int {
+	let c = ctextBox{K: 1}
+	c.Text(0)
+}

@@ -1,0 +1,6 @@
+// A package imported as c: its Text is its own function, never C's copy.
+
+import c cforeign/ctextnamed
+
+// ctextNamedImport calls the package imported as c.
+func ctextNamedImport() int { c.Text(0) }
