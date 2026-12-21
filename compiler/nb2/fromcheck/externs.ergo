@@ -486,8 +486,10 @@ func externCStringCheck(pb mut Pb, fb mut Fb, l int) fails Refused {
 
 // externCFunc lowers an extern c function declaration: a direct CCall of
 // its symbol with each parameter's C ABI class, copied to a NUL when it is
-// c.CString (failing c.InteriorNul on an interior NUL), and a status word
-// compared with zero when the declaration fails c.Status.
+// c.CString (failing c.InteriorNul on an interior NUL), an Option of an
+// opaque extern c type passed as its pointer word (None as zero) and its
+// result converted back (NULL is None, any other pointer Some), and a
+// status word compared with zero when the declaration fails c.Status.
 func externCFunc(pb mut Pb, pkg int, fn int, targs []int, target string) mir.Func fails Refused {
 	let d = try typedAt(pb, pkg)
 	let f = d.K.Fns[fn]
@@ -509,6 +511,7 @@ func externCFunc(pb mut Pb, pkg int, fn int, targs []int, target string) mir.Fun
 	let mut classes = []mir.CArgClass{}
 	let mut argLocals = []int{}
 	let mut cstringArgs = []int{}
+	let mut optionArgs = []int{}
 	for i in 0..n {
 		let t = try typeIn(pb, pkg, ops[i], targs)
 		let l = newLocal(&fb, t)
@@ -518,8 +521,15 @@ func externCFunc(pb mut Pb, pkg int, fn int, targs []int, target string) mir.Fun
 		if try externCParamIsCString(pb, pkg, ops[i]) {
 			cstringArgs = cstringArgs.Append(l)
 		}
+		if try externCOptionType(pb, pkg, ops[i]) {
+			optionArgs = optionArgs.Append(i)
+		}
 	}
 	try capParams(pb, &fb, ops[n+2])
+	for i in optionArgs {
+		let w = try externCOptionToWord(pb, &fb, argLocals[i])
+		argLocals[i] = w
+	}
 	let statusTy = externCStatusType(pb)
 	let statusFail = slices.Contains(failset, statusTy)
 	let resClass = if statusFail {
@@ -531,10 +541,13 @@ func externCFunc(pb mut Pb, pkg int, fn int, targs []int, target string) mir.Fun
 	for l in cstringArgs {
 		try externCStringCheck(pb, &fb, l)
 	}
+	let resultOption = !statusFail && (try externCOptionType(pb, pkg, ops[n]))
 	let resultLocal = if result == mir.TUnit && !statusFail {
 		-1
 	} else if statusFail {
 		newLocal(&fb, mir.Int(&pb.tab, 4, true))
+	} else if resultOption {
+		newLocal(&fb, try externCOptionWordType(pb, result))
 	} else {
 		let d0 = newLocal(&fb, result)
 		d0
@@ -559,6 +572,9 @@ func externCFunc(pb mut Pb, pkg int, fn int, targs []int, target string) mir.Fun
 		emit(&fb, ins(mir.OFail, -1, failv, fi, -1))
 		label(&fb, ok)
 		emit(&fb, ins(mir.ORet, -1, -1, -1, -1))
+	} else if resultOption {
+		let opt = try externCOptionFromWord(pb, &fb, result, resultLocal)
+		emit(&fb, ins(mir.ORet, -1, opt, -1, -1))
 	} else {
 		emit(&fb, ins(mir.ORet, -1, if result == mir.TUnit { -1 } else { resultLocal }, -1, -1))
 	}
@@ -567,6 +583,111 @@ func externCFunc(pb mut Pb, pkg int, fn int, targs []int, target string) mir.Fun
 		muts = muts.Append(i < n && store.KindOfType(s, ops[i]) == store.KPointer)
 	}
 	mir.Func{..mir.NewFunc(name0, fb.params, fb.locals, result, failset, fb.code, fb.labels), MutArgs: muts, Pos: pos}
+}
+
+// externCOptionType is whether the checker type t of package pkg is Option
+// of an opaque extern c type: externCTypeWord classes it as one pointer
+// word, and its store type is the imported Option instance (KForeign or
+// KInstance), not the bare opaque type (KNamed).
+func externCOptionType(pb mut Pb, pkg int, t dense.ID[store.TKey]) bool fails Refused {
+	let d = try typedAt(pb, pkg)
+	let s = d.S
+	let k = store.KindOfType(s, t)
+	if k != store.KForeign && k != store.KInstance {
+		return false
+	}
+	if !(try externCTypeWord(pb, pkg, t)) {
+		return false
+	}
+	let (_, name, targs) = expr.ImportedRec(s, d.K, t)
+	name == "Option" && targs.Len() == 1
+}
+
+// externCOptionWordType is the one C pointer word type of the union
+// Option of an opaque extern c type opt: the type of Some's payload field.
+func externCOptionWordType(pb mut Pb, opt int) int fails Refused {
+	let tt = pb.tab.Types[opt]
+	let someIdx = variantIndex(pb, opt, "Some")
+	if tt.Kind != mir.KUnion || someIdx < 0 {
+		return refuse("extern c: Option result is no union with Some (\(tt.Name))")
+	}
+	let fields = pb.tab.Types[tt.Variants[someIdx]].Fields
+	if fields.Len() != 1 {
+		return refuse("extern c: Option's Some has \(fields.Len()) fields")
+	}
+	fields[0].T
+}
+
+// externCOptionToWord converts a non-mut parameter local l of Option of an
+// opaque extern c type to the pointer word the C call receives: None as
+// zero, Some as its payload field.
+func externCOptionToWord(pb mut Pb, fb mut Fb, l int) int fails Refused {
+	let opt = fb.locals[l]
+	let tt = pb.tab.Types[opt]
+	let someIdx = variantIndex(pb, opt, "Some")
+	let noneIdx = variantIndex(pb, opt, "None")
+	if tt.Kind != mir.KUnion || someIdx < 0 || noneIdx < 0 {
+		return refuse("extern c: Option parameter is no Some | None union (\(tt.Name))")
+	}
+	let someRec = tt.Variants[someIdx]
+	let fields = pb.tab.Types[someRec].Fields
+	if fields.Len() != 1 {
+		return refuse("extern c: Option's Some has \(fields.Len()) fields")
+	}
+	let w = newLocal(fb, fields[0].T)
+	let tag = newLocal(fb, mir.TInt)
+	emit(fb, ins(mir.OTag, tag, l, -1, -1))
+	let isNone = newLocal(fb, mir.TBool)
+	emit(fb, ins(mir.OBin, isNone, tag, constInt(fb, mir.TInt, noneIdx), mir.BEq))
+	let some = newLabel(fb)
+	let none = newLabel(fb)
+	let end = newLabel(fb)
+	emit(fb, ins(mir.OBranch, -1, isNone, none, some))
+	label(fb, none)
+	emit(fb, ins(mir.OZero, w, -1, -1, -1))
+	jump(fb, end)
+	label(fb, some)
+	let pl = newLocal(fb, someRec)
+	emit(fb, ins(mir.OPayload, pl, l, -1, -1))
+	emit(fb, ins(mir.OField, w, pl, 0, -1))
+	label(fb, end)
+	w
+}
+
+// externCOptionFromWord builds the union value of Option of an opaque
+// extern c type opt from the pointer word C returned: zero is None, any
+// other pointer is Some of it.
+func externCOptionFromWord(pb mut Pb, fb mut Fb, opt int, word int) int fails Refused {
+	let tt = pb.tab.Types[opt]
+	let someIdx = variantIndex(pb, opt, "Some")
+	let noneIdx = variantIndex(pb, opt, "None")
+	if tt.Kind != mir.KUnion || someIdx < 0 || noneIdx < 0 {
+		return refuse("extern c: Option result is no Some | None union (\(tt.Name))")
+	}
+	let someRec = tt.Variants[someIdx]
+	let noneRec = tt.Variants[noneIdx]
+	let fields = pb.tab.Types[someRec].Fields
+	if fields.Len() != 1 {
+		return refuse("extern c: Option's Some has \(fields.Len()) fields")
+	}
+	let isZero = newLocal(fb, mir.TBool)
+	emit(fb, ins(mir.OBin, isZero, word, constInt(fb, fields[0].T, 0), mir.BEq))
+	let none = newLabel(fb)
+	let some = newLabel(fb)
+	let end = newLabel(fb)
+	let d = newLocal(fb, opt)
+	emit(fb, ins(mir.OBranch, -1, isZero, none, some))
+	label(fb, none)
+	let nr = newLocal(fb, noneRec)
+	emit(fb, mir.Ins{..ins(mir.ORec, nr, -1, -1, -1), Xs: []int{}})
+	emit(fb, ins(mir.OVariant, d, nr, noneIdx, -1))
+	jump(fb, end)
+	label(fb, some)
+	let sr = newLocal(fb, someRec)
+	emit(fb, mir.Ins{..ins(mir.ORec, sr, -1, -1, -1), Xs: []int{word}})
+	emit(fb, ins(mir.OVariant, d, sr, someIdx, -1))
+	label(fb, end)
+	d
 }
 
 // externTarget is the Go function an extern declaration binds (PATH.NAME

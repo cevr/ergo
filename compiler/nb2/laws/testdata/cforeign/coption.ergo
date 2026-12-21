@@ -9,15 +9,32 @@ extern c libc.memmem func cFind(h string, n string) Option[P] needs c.Foreign
 // ergo:wait none (vouched: time reads its argument and writes the clock there when not NULL)
 extern c libc.time func cTime(t Option[P]) int64 needs c.Foreign
 
+// ergo:wait none (vouched: memset with n 0 reads and writes nothing and returns its pointer)
+extern c libc.memset func cMemset(p Option[P], c int32, n int64) Option[P] needs c.Foreign
+
 // Find is whether n is a substring of h and the library's clock. Its one
 // law: cFind answers None exactly when n is not in h, and C's time(NULL)
 // is above zero.
 type Find {
 	Of(h string, n string) Option[P],
 	Now() int64,
+	Keeps(p Option[P]) bool,
 
 	law ANullResultIsNone(h string, n string) {
-		(n == "" || (Of(h, n) == None) == !strings.Contains(h, n)) && Now() > 0
+		let r = Of(h, n)
+		let kept = match r {
+		case Some as s:
+			Keeps(Some[P]{Value: s.Value})
+		case None:
+			Keeps(None)
+		}
+		let found = match Of("abc", "b") {
+		case Some as s:
+			Keeps(Some[P]{Value: s.Value})
+		case None:
+			false
+		}
+		(n == "" || (r == None) == !strings.Contains(h, n)) && kept && found && Keeps(None) && Of("abc", "z") == None && Now() > 0
 	},
 }
 
@@ -32,4 +49,20 @@ func Of(_ CFind, h string, n string) Option[P] needs c.Foreign {
 // Now calls the C library's time with NULL.
 func Now(_ CFind) int64 needs c.Foreign {
 	cTime(None)
+}
+
+// Keeps calls the C library's memset with a zero length: it answers the
+// same pointer, NULL only when p was None.
+func Keeps(_ CFind, p Option[P]) bool needs c.Foreign {
+	match cMemset(p, int32(0), int64(0)) {
+	case Some as back:
+		match p {
+		case Some as orig:
+			back.Value == orig.Value
+		case None:
+			false
+		}
+	case None:
+		p == None
+	}
 }
