@@ -888,6 +888,24 @@ func Load(s mut store.Store, files []bind.File, u bind.Uses, ps bind.Parents, ex
 		recs = opTypes(s, p, parsed, kinds, ext, foreign, deps, recs)
 	}
 	recs = expandIncludes(s, recs)
+	// A record whose declaration has a named role is an operation type:
+	// an include-only body parses as a record, and when what it includes
+	// has operations (type R { ..Closer }, or an operation type of this
+	// package) types.Roles names its role, whose members are its
+	// operations (types.md, Operation types).
+	for i in 0..recs.Len() {
+		if recs[i].Op || recs[i].Params.Len() != 0 {
+			continue
+		}
+		match store.Lookup(*s, recs[i].Name) {
+		case option.Some{Value: d}:
+			let di = dense.Index(d)
+			if di < roles.Len() && roles[di].Name != "" {
+				recs[i] = Rec{..recs[i], Op: true, Fields: slices.Transform(roles[di].Members, func(m types.RoleMember) Field { Field{Name: m.Name, T: m.Sig} })}
+			}
+		case option.None:
+		}
+	}
 	// The functions by their name's node and the records by their
 	// declaration: a lookup per expression reads one slot, so typing a
 	// body costs the same in a package of any size.
