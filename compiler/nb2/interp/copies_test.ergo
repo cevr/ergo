@@ -1,4 +1,5 @@
 import compiler/nb2/mir
+import option
 import os
 import testing
 
@@ -42,6 +43,53 @@ func copiesOBinProgram(nOps int, extraTypes int) mir.Program {
 	code = code.Append(mir.Ins{Op: mir.ORet, D: -1, A: 2, B: -1, C: -1, K: 0, F: 0.0, Xs: []int{}, S: ""})
 	let mainFn = mir.NewFunc("Main", 1, []int{mir.TInt, mir.TInt, mir.TInt}, mir.TInt, []int{}, code, 0)
 	mir.Program{Types: t, Funcs: []mir.Func{mainFn}, Strs: []string{}, Entry: 0, Globals: []int{}, Inits: []int{}}
+}
+
+// copiesHostProg builds a program with one function Main() int making nCalls
+// ergo_os_getenv host calls on key "k" and returning 1.
+func copiesHostProg(nCalls int) mir.Program {
+	let mut code = []mir.Ins{
+		mir.Ins{Op: mir.OStr, D: 0, A: 0, B: -1, C: -1, K: 0, F: 0.0, Xs: []int{}, S: ""},
+	}
+	for _ in 0..nCalls {
+		code = code.Append(mir.Ins{Op: mir.OExt, D: 1, A: -1, B: -1, C: -1, K: 0, F: 0.0, Xs: []int{0}, S: "ergo_os_getenv"})
+	}
+	code = code.Append(mir.Ins{Op: mir.OConst, D: 2, A: -1, B: -1, C: -1, K: 1, F: 0.0, Xs: []int{}, S: ""})
+	code = code.Append(mir.Ins{Op: mir.ORet, D: -1, A: 2, B: -1, C: -1, K: 0, F: 0.0, Xs: []int{}, S: ""})
+	let mainFn = mir.NewFunc("Main", 0, []int{mir.TString, mir.TString, mir.TInt}, mir.TInt, []int{}, code, 0)
+	mir.Program{Types: mir.NewTable(), Funcs: []mir.Func{mainFn}, Strs: []string{"k"}, Entry: 0, Globals: []int{}, Inits: []int{}}
+}
+
+// copiesHostOp returns a HostOp for ergo_os_getenv("k") with non-empty Ints
+// and Strs slices so any V2 deep clone of a []HostOp prefix allocates in
+// proportion to the prefix's length.
+func copiesHostOp(val string) HostOp {
+	HostOp{Op: "ergo_os_getenv", Args: "s:1:k", Ints: []int{1}, Str: val, Strs: []string{"a"}}
+}
+
+// copiesHostMachine builds a Machine preloaded with count HostOp entries
+// and sets hostWait to record.
+func copiesHostMachine(prog mir.Program, count int, record bool) Machine {
+	let mut m = New(prog, 10000)
+	m.hostWait = record
+	for _ in 0..count {
+		m.Tape = m.Tape.Append(copiesHostOp("v"))
+	}
+	m
+}
+
+// copiesHostReplayAt returns a hosttapeReplay positioned at index k of the
+// entry fiber's tape (the start of a new case after k earlier entries).
+func copiesHostReplayAt(k int, recLen int) hosttapeReplay {
+	hosttapeReplay{
+		cur:        Map[string, hosttapeCursor]{hosttapeEntry: hosttapeCursor{at: k, who: hosttapeEntry, taken: k, from: k}},
+		recWho:     hosttapeEntry,
+		recLen:     recLen,
+		ended:      Map[string, bool]{},
+		checked:    k,
+		checkedWho: hosttapeEntry,
+		read:       0,
+	}
 }
 
 // copiesCount is the heap allocation count the law reads: its perRun is
@@ -92,6 +140,123 @@ type copiesCount {
 			}
 		}
 		ok && d1 <= 4 && d2 <= 4
+	},
+
+	// HosttapeCallsDoNotCloneTheTape: recording (hosttapeHas, resumeHost,
+	// hosttapeRecordOn) and replaying (hostTake, hosttapeTakeOn, hosttapeEnded)
+		// a case's host operations on a Machine whose cumulative Tape already
+		// holds k earlier entries (k = 0, 32, 64) allocates no more as the
+		// prior tape grows. A V2 deep copy of m.Tape allocates in proportion
+		// to k on every host call.
+		law HosttapeCallsDoNotCloneTheTape() {
+			let nCalls = 8
+			let prog = copiesHostProg(nCalls)
+			let mut rep0 = copiesHostMachine(prog, nCalls, false)
+			let mut rep1 = copiesHostMachine(prog, 32+nCalls, false)
+			let mut rep2 = copiesHostMachine(prog, 64+nCalls, false)
+			let mut ok = true
+			let mut recD1 = 1000000
+			let mut recD2 = 1000000
+			let mut repD1 = 1000000
+			let mut repD2 = 1000000
+			for _ in 0..3 {
+				let mut rec0 = copiesHostMachine(prog, 0, true)
+				let mut rec1 = copiesHostMachine(prog, 32, true)
+				let mut rec2 = copiesHostMachine(prog, 64, true)
+				let r0 = perRun(5, func() {
+					let before = rec0.Tape.Len()
+					rec0.Steps = 10000
+					rec0.tapeCur = copiesHostReplayAt(before, before)
+					rec0.fiberNames = hosttapeNewFibers()
+					let mut fb = newFiber(&rec0, 0, []V{}, false)
+					for !fb.done {
+						match stepUntilHost(&rec0, &fb) {
+						case option.Some:
+							resumeHost(&rec0, &fb, HostOp{Op: "ergo_os_getenv", Args: "s:1:k", Ints: []int{}, Str: "v", Strs: []string{}})
+						case option.None:
+						}
+					}
+					if fb.r.Kind != RValue || fb.r.V.N != 1 || rec0.Tape.Len() != before+nCalls {
+						ok = false
+					}
+				})
+				let r1 = perRun(5, func() {
+					let before = rec1.Tape.Len()
+					rec1.Steps = 10000
+					rec1.tapeCur = copiesHostReplayAt(before, before)
+					rec1.fiberNames = hosttapeNewFibers()
+					let mut fb = newFiber(&rec1, 0, []V{}, false)
+					for !fb.done {
+						match stepUntilHost(&rec1, &fb) {
+						case option.Some:
+							resumeHost(&rec1, &fb, HostOp{Op: "ergo_os_getenv", Args: "s:1:k", Ints: []int{}, Str: "v", Strs: []string{}})
+						case option.None:
+						}
+					}
+					if fb.r.Kind != RValue || fb.r.V.N != 1 || rec1.Tape.Len() != before+nCalls {
+						ok = false
+					}
+				})
+				let r2 = perRun(5, func() {
+					let before = rec2.Tape.Len()
+					rec2.Steps = 10000
+					rec2.tapeCur = copiesHostReplayAt(before, before)
+					rec2.fiberNames = hosttapeNewFibers()
+					let mut fb = newFiber(&rec2, 0, []V{}, false)
+					for !fb.done {
+						match stepUntilHost(&rec2, &fb) {
+						case option.Some:
+							resumeHost(&rec2, &fb, HostOp{Op: "ergo_os_getenv", Args: "s:1:k", Ints: []int{}, Str: "v", Strs: []string{}})
+						case option.None:
+						}
+					}
+					if fb.r.Kind != RValue || fb.r.V.N != 1 || rec2.Tape.Len() != before+nCalls {
+						ok = false
+					}
+				})
+			if r1-r0 < recD1 {
+				recD1 = r1 - r0
+			}
+			if r2-r0 < recD2 {
+				recD2 = r2 - r0
+			}
+			let p0 = perRun(5, func() {
+				rep0.Steps = 10000
+				rep0.tapeCur = copiesHostReplayAt(0, nCalls)
+				let r = Call(&rep0, 0, []V{})
+				if r.Kind != RValue || r.V.N != 1 {
+					ok = false
+				}
+			})
+				let p1 = perRun(5, func() {
+					rep1.Steps = 10000
+					rep1.tapeCur = copiesHostReplayAt(32, 32+nCalls)
+					let r = Call(&rep1, 0, []V{})
+					if r.Kind != RValue || r.V.N != 1 {
+						ok = false
+					}
+				})
+				let p2 = perRun(5, func() {
+					rep2.Steps = 10000
+					rep2.tapeCur = copiesHostReplayAt(64, 64+nCalls)
+					let r = Call(&rep2, 0, []V{})
+					if r.Kind != RValue || r.V.N != 1 {
+						ok = false
+					}
+				})
+			if p1-p0 < repD1 {
+				repD1 = p1 - p0
+			}
+			if p2-p0 < repD2 {
+				repD2 = p2 - p0
+			}
+		}
+		assert ok
+		assert recD1 <= 4
+		assert recD2 <= 4
+		assert repD1 <= 4
+		assert repD2 <= 4
+		true
 	},
 }
 
