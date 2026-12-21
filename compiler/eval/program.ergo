@@ -1602,36 +1602,63 @@ law AnAliasIsItsTargetInEveryOrder(order uint8, kind uint8, use uint8, v int16, 
 // does: a record and the function whose row makes it an error type.
 let programFailurePrelude = "type Unsatisfied { Type string, Where string }\n\nfunc unsatisfied(u Unsatisfied) fails Unsatisfied { u }\n"
 
-// programFailureMain is a test that parses n through rf.ParseR, whose
-// where is lo <= it && it <= hi, and catches its failure by the arm form
-// form (0 the prelude's name, 1 the name std/core's alias gives it, 2 the
-// name bound with as and its Type read, 3 any failure): the arm gives -1,
-// so the test asserts the value when n is inside the bounds and -1
-// outside, as the Go route gives.
-func programFailureMain(form int, lo int, hi int, n int) string {
-	let arms = []string{"case Unsatisfied:\n\t\treturn -1", "case cr.Unsatisfied:\n\t\treturn -1", "case Unsatisfied as u:\n\t\treturn if u.Type == \"R\" { -1 } else { -2 }", "case _:\n\t\treturn -1"}
-	let want = if lo <= n && n <= hi { n } else { -1 }
-	"import cr\nimport rf\n\nfunc parsed(n int) int {\n\tlet v = rf.ParseR(n) catch {\n\t\(arms[form])\n\t}\n\tint(v)\n}\n\ntest T {\n\tassert parsed(\(n)) == \(want)\n}\n"
+// programFailureClause is the refined type R of the clause form clause
+// at the bounds lo and hi: rf's source, the literal of the value n is
+// drawn to (an int, or a string of n's a's), the Where its failure states
+// by stage 0's rule (internal/stage0/syntax/refine.go: tokens one space
+// apart, none after ( or ! or a sign, none before ), and "the where of R"
+// for a clause holding a quote), and whether the value holds the clause.
+func programFailureClause(clause int, lo int, hi int, n int) (string, string, string, bool) {
+	let k = ((n % 50) + 50) % 50
+	let text = "\"" + strings.Repeat("a", k) + "\""
+	match clause {
+	case 0:
+		("type R int where (\(lo)<=it)&&(it <=  \(hi))\n", "\(n)", "(\(lo) <= it) && (it <= \(hi))", lo <= n && n <= hi)
+	case 1:
+		("type R int where !(it < -\(lo)) && it <= \(hi)\n", "\(n)", "!(it < -\(lo)) && it <= \(hi)", n >= 0-lo && n <= hi)
+	case 2:
+		("type R string where len(it) >= \(lo) && len(it) <= \(hi)\n", text, "len (it) >= \(lo) && len (it) <= \(hi)", lo <= k && k <= hi)
+	case 3:
+		("type R string where it.Len() >= \(lo)\n", text, "it . Len () >= \(lo)", k >= lo)
+	case _:
+		("type R string where matches(it, \"b+\")\n", text, "the where of R", false)
+	}
+}
+
+// programFailureMain is a test that parses the literal lit through
+// rf.ParseR and catches its failure by the arm form form (0 the prelude's
+// name, 1 the name std/core's alias gives it, 2 the name bound with as,
+// its Type and Where read, 3 any failure): the test asserts "in" when the
+// value holds the clause, else the arm's answer, as the Go route gives.
+func programFailureMain(form int, lit string, where string, holds bool) string {
+	let arms = []string{"case Unsatisfied:\n\t\treturn \"out\"", "case cr.Unsatisfied:\n\t\treturn \"out\"", "case Unsatisfied as u:\n\t\treturn u.Type + \"|\" + u.Where", "case _:\n\t\treturn \"out\""}
+	let want = if holds { "in" } else if form == 2 { "R|" + where } else { "out" }
+	"import cr\nimport rf\n\nfunc parsed() string {\n\tlet _ = rf.ParseR(\(lit)) catch {\n\t\(arms[form])\n\t}\n\t\"in\"\n}\n\ntest T {\n\tassert parsed() == \"" + want + "\"\n}\n"
 }
 
 // ADerivedParsersFailureIsThePreludes: the failure a refined type's
 // derived ParseR raises is the prelude's declared Unsatisfied, so a catch
 // arm that names it (bare, through std/core's alias, bound with as) or any
 // failure takes it, whatever order the prelude, the alias's package, an
-// unrelated package and the refined type's package load in: a value
-// outside the drawn bounds is caught with its Type, one inside is the
-// value, as the Go route gives. Before the fix the evaluator raised a
-// builtin Unsatisfied of package 0, a second type no arm names when the
-// prelude is not package 0 (std's load), and the failure escaped
-// (wf10 EVAL-HOLDS-BOUNDSARETHECATALOG-AND-SUBMITONLYWHENALLVALID-THE-GO-ROUTE-PASSES:
+// unrelated package and the refined type's package load in; its Type is
+// the refined type's name and its Where the clause as stage 0 states it,
+// over the drawn clause forms (an int chain in parentheses, a negation
+// and a sign, len bounds on a string, a method bound, a matches with a
+// quote) and bounds; a value that holds the clause is the value, as the
+// Go route gives. Before the fix the evaluator raised a builtin
+// Unsatisfied of package 0, a second type no arm names when the prelude
+// is not package 0 (std's load), and the failure escaped; its Where held
+// the value, not the clause (wf10
+// EVAL-HOLDS-BOUNDSARETHECATALOG-AND-SUBMITONLYWHENALLVALID-THE-GO-ROUTE-PASSES:
 // examples/domain-search's BoundsAreTheCatalog, examples/signup-form's
 // SubmitOnlyWhenAllValid).
-// Mutants: eval-derived-parse-fails-with-a-builtin-unsatisfied.
-law ADerivedParsersFailureIsThePreludes(order uint8, form uint8, lo uint8, span uint8, n int8) {
+// Mutants: eval-derived-parse-fails-with-a-builtin-unsatisfied,
+// eval-unsatisfied-where-holds-the-value, syntax-wheretext-spaces-after-a-sign.
+law ADerivedParsersFailureIsThePreludes(order uint8, form uint8, clause uint8, lo uint8, span uint8, n int8) {
 	let orders = [][]int{[]int{0, 1, 2, 3}, []int{2, 0, 1, 3}, []int{3, 2, 0, 1}, []int{1, 3, 2, 0}}
 	let low = int(lo) % 40
 	let high = low + int(span)%40
-	let rf = "type R int where \(low) <= it && it <= \(high)\n"
+	let (rf, lit, where, holds) = programFailureClause(int(clause)%5, low, high, int(n))
 	let boot = func(path string, src string) load.Unit {
 		load.Unit{
 			Tab:   load.TablesOf("", "@pkg \(path) \(path) 1\n"),
@@ -1657,7 +1684,7 @@ law ADerivedParsersFailureIsThePreludes(order uint8, form uint8, lo uint8, span 
 	for i in orders[int(order)%orders.Len()] {
 		units = units.Append(all[i])
 	}
-	units = units.Append(unit("main", programFailureMain(int(form)%4, low, high, int(n))))
+	units = units.Append(unit("main", programFailureMain(int(form)%4, lit, where, holds)))
 	let (rpt, errs) = EvalAndRunLoad(load.LoadAll(units, []types.Iface{}, 1), DefaultBudget())
 	errs.Len() == 0 && rpt.Outcomes.Len() == 1 && rpt.Outcomes[0].Status == StatusPassed
 }

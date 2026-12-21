@@ -1,0 +1,3 @@
+// Package q is a scratch repro.
+
+type Z int where it < 3
