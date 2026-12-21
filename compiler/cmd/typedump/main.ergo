@@ -171,7 +171,7 @@ func mapAssets(pkgPath string, pkgDir string, m driver.AssetModule, files []bind
 			}
 			canonOf[site.path] = found.CanonPath
 			let imported = load.Imported([]string{found.Rule.MapperPkg, "content", "strconv"}, []string{}, modOpt, std)
-			let asset = modcheck.Asset{Found: found, Path: found.CanonPath, Import: importFile, Offset: site.offset, Length: site.length, Line: site.line, Column: site.column, Tab: tab}
+			let asset = modcheck.Asset{Found: found, Path: found.CanonPath, Import: importFile, Offset: site.offset, Length: site.length, Line: site.line, Column: site.column, Tab: tab, Rows: Map[string, load.ExternBody]{}}
 			let x = modcheck.Expander.MapAsset(asset, imported)
 			if !x.Ok {
 				continue
@@ -485,7 +485,7 @@ func directed(l string, aside []string) bool {
 // "func Derived() int { <pkg>.V }" for each mapped package handed to Expand.
 type assetDeriver {} implements modcheck.Expander
 
-func Expand(_ assetDeriver, u load.Unit, srcs []string, _ []task.Package, mapped []load.Unit) modcheck.Expanded {
+func Expand(_ assetDeriver, u load.Unit, srcs []string, _ []task.Package, mapped []load.Unit, _ Map[string, load.ExternBody]) modcheck.Expanded {
 	let mut x = modcheck.Unexpanded(u, srcs)
 	let mut files = []bind.File{}
 	for i, f in u.Files {
