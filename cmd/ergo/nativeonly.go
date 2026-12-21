@@ -92,6 +92,31 @@ func nativeOnlyWalk(fsys stage0front.FS, packages []stage0front.PackageTarget) (
 	return kept, left
 }
 
+// nativeOnlyMentioned reports that a source file below dir says
+// "extern c", the only files nativeOnlyWalk parses for a declaration.
+func nativeOnlyMentioned(dir string) bool {
+	found := false
+	_ = filepath.WalkDir(dir, func(p string, e fs.DirEntry, err error) error {
+		if err != nil {
+			return nil
+		}
+		if e.IsDir() {
+			if n := e.Name(); p != dir && (strings.HasPrefix(n, ".") || strings.HasPrefix(n, "_") || n == "testdata") {
+				return filepath.SkipDir
+			}
+			return nil
+		}
+		if e.Type().IsRegular() && filepath.Ext(p) == sourceExtension {
+			if data, err := os.ReadFile(p); err == nil && strings.Contains(string(data), "extern c") {
+				found = true
+				return filepath.SkipAll
+			}
+		}
+		return nil
+	})
+	return found
+}
+
 // nativeOnlySource is one source file of a package folder.
 type nativeOnlySource struct {
 	name, text string
@@ -173,13 +198,15 @@ func discoverWalk(fsys stage0front.FS, dir string) ([]stage0front.PackageTarget,
 // nativeOnlyNotice prints the line of each package a walk of check, test,
 // lint or build leaves out (nativeOnlyWalk), once per command, for each
 // DIR/... among its targets, before the packages run. A discovery that
-// fails prints nothing: the walk reports it.
+// fails prints nothing: the walk reports it. A tree with no source that
+// says extern c is not discovered here, so a warm answer parses nothing.
 func nativeOnlyNotice(opts fileOptions) {
 	for _, t := range append([]string{opts.file}, opts.more...) {
-		if !recursivePattern(t) {
+		dir := filepath.Dir(filepath.Clean(t))
+		if !recursivePattern(t) || !nativeOnlyMentioned(dir) {
 			continue
 		}
-		packages, err := stage0front.DiscoverPackages(filepath.Dir(filepath.Clean(t)))
+		packages, err := stage0front.DiscoverPackages(dir)
 		if err != nil {
 			continue
 		}
