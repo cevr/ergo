@@ -1189,8 +1189,11 @@ func controlKeeper(pb mut Pb, fb mut Fb, n dense.ID[syntax.Node]) option.Option[
 // controlLends is whether the task call n lends the resource the node
 // root declares instead of moving it (resources R27, structured lend):
 // its keeper is released first, a let of root's own block after root, or
-// of a block inside it, or root is a parameter of a frame the keeper is
-// bound inside (controlParamOutlives).
+// of a block inside it, or root is a parameter of the frame that binds
+// and releases a tasks.Go's Set (controlParamOutlives). A task.Go never
+// lends a parameter: the frame's end joins its Sets, not its Tasks, so
+// one no path stops may still run then; its body runs once, so the
+// move closes the parameter once.
 func controlLends(pb mut Pb, fb mut Fb, n dense.ID[syntax.Node], root dense.ID[syntax.Node]) bool fails Refused {
 	let keeper = match try controlKeeper(pb, fb, n) {
 	case option.Some as k:
@@ -1208,6 +1211,9 @@ func controlLends(pb mut Pb, fb mut Fb, n dense.ID[syntax.Node], root dense.ID[s
 	case option.Some as s:
 		s.Value
 	case option.None:
+		if try controlTaskTarget(pb, fb, n) != taskV1+"TasksGo" {
+			return false
+		}
 		return try controlParamOutlives(pb, fb, root, keeper, ks)
 	}
 	if ks == rs {
@@ -1224,7 +1230,7 @@ func controlLends(pb mut Pb, fb mut Fb, n dense.ID[syntax.Node], root dense.ID[s
 // its blocks (the Go route's releasesBefore, check/lend.go). A Set
 // member that captures root under Restart then only lends it, and the
 // frame closes it once, not each run. A keeper that leaves the frame (a
-// Set or a Task returned, or kept in a value returned) outlives root,
+// Set returned, or kept in a value returned) outlives root,
 // and the capture stays a move (R12). False when root is no parameter.
 func controlParamOutlives(pb mut Pb, fb mut Fb, root dense.ID[syntax.Node], keeper dense.ID[syntax.Node], ks dense.ID[syntax.Node]) bool fails Refused {
 	let tr = (try parsedOf(pb, fb)).Tree
@@ -1310,6 +1316,27 @@ func controlParamLeaveSrc(ret string, tail string, field string) string {
 law KeeperLeavingItsFrameTakesTheParameter(boxed bool) {
 	let src = if boxed { controlParamLeaveSrc("Box", "Box{set: set}", ".set") } else { controlParamLeaveSrc("Set[Fail]", "set", "") }
 	assert controlFrameRun(src) == "1"
+	true
+}
+
+// controlParamTaskSrc is a frame start whose task.Go captures its own
+// Closer parameter held and which stops the Task only when n > 0. The
+// task uses held once gate is raised: by start before its Stop, else by
+// Main(n) after start returned, which then waits for the use and the
+// Close. Main gives the uses of held after its Close times 10 plus the
+// closes.
+let controlParamTaskSrc = "import sync\nimport task\n\ntype Capture { closes sync.Ref[int], wrong sync.Ref[int] } implements Closer\n\nfunc Close(c Capture) {\n\tc.closes.Update(func(v int) int { v + 1 })\n}\n\nfunc use(c Capture) {\n\tif c.closes.Get() > 0 {\n\t\tc.wrong.Update(func(v int) int { v + 1 })\n\t}\n}\n\nfunc raise(r sync.Ref[int]) {\n\tr.Update(func(v int) int { v + 1 })\n}\n\nfunc start(held own Capture, n int, gate sync.Ref[int], done sync.Ref[int]) {\n\tlet t = task.Go() {\n\t\tfor gate.Get() == 0 {\n\t\t}\n\t\tuse(held)\n\t\traise(done)\n\t\t0\n\t}\n\tif n > 0 {\n\t\traise(gate)\n\t\tt.Stop()\n\t}\n}\n\nfunc Main(n int) int {\n\tlet closes = sync.NewRef[int](0)\n\tlet wrong = sync.NewRef[int](0)\n\tlet gate = sync.NewRef[int](0)\n\tlet done = sync.NewRef[int](0)\n\tstart(Capture{closes: closes, wrong: wrong}, n, gate, done)\n\traise(gate)\n\tfor n == 0 && (done.Get() == 0 || closes.Get() == 0) {\n\t}\n\twrong.Get()*10 + closes.Get()\n}\n"
+
+// TaskTakesItsFramesParameter: the own Closer parameter a task.Go's body
+// captures moves into the task (resources R12), whether or not start
+// stops it: the task reads it open and closes it once (wrong 0, closes
+// 1). Lent instead, start's end would close it under a Task no path
+// stopped.
+//
+// Kills 'fromcheck-task-go-borrows-its-frames-parameter'.
+law TaskTakesItsFramesParameter(stops bool) {
+	let files = tasksStopStd[0 : tasksStopStd.Len()-1].Append(controlParamTaskSrc)
+	assert tasksStdRun(files, if stops { 1 } else { 0 }) == "1"
 	true
 }
 
