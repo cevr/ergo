@@ -626,6 +626,11 @@ func emitExt[E objfmt.Emitter](c mut Ctx, e mut E, ins mir.Ins) fails NotEmitted
 	if !strings.HasPrefix(ins.S, "ergo_") {
 		return refuse(*c, "ext", "extern \(ins.S) is not emitted yet")
 	}
+	if strings.HasPrefix(ins.S, "ergo_actor_m_") {
+		// The interpreter's actor model (interp/actor.ergo): the compiled
+		// tier's ErgoActorSpec and trampolines are actor-rows.md's AR-4b.
+		return refuse(*c, "ext", "\(ins.S): an actor's spec and trampolines wait on AR-4b")
+	}
 	if byAddress(ins.S) {
 		try handleCall(c, e, ins)
 		return
