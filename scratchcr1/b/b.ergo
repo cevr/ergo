@@ -1,0 +1,9 @@
+import s/a
+
+type Store { n int, m string } implements a.Loader
+
+func NewStore() Store { Store{n: 10, m: "x"} }
+
+func Load(s Store, i int) int { s.n + i }
+
+func Both() int { a.NewStore().Load(0) + NewStore().Load(0) }

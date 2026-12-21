@@ -1,0 +1,7 @@
+type Loader { Load(i int) int }
+
+type Store { xs []int } implements Loader
+
+func NewStore() Store { Store{xs: []int{1, 2, 3}} }
+
+func Load(s Store, i int) int { s.xs[i%3] }

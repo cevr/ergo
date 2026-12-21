@@ -1,0 +1,33 @@
+import option
+import sync
+
+law G7DraftLeave(k int) { saved([]int{1, 8, 5}) == leaves([]int{1, 8, 5}) }
+
+law G8DraftEnd(k int) { saved([]int{1, 8}) == leaves([]int{1, 8}) }
+
+law G9LeaveNoDraft(k int) { saved([]int{1, 5}) == leaves([]int{1, 5}) }
+
+law G10DraftOnly(k int) { saved([]int{8}) == leaves([]int{8}) }
+
+law G11Leave(k int) {
+	let s = Site{..Blank, Route: option.Some[Route]{Value: Studio}, Draft: "d"}
+	match leave(s) {
+	case option.Some:
+		true
+	case option.None:
+		false
+	}
+}
+
+law G12LeaveRun(k int) {
+	let store = kept{saved: sync.NewRef[[]string]([]string{})}
+	let s = Site{..Blank, Route: option.Some[Route]{Value: Studio}, Draft: "d"}
+	with context { Drafts: store } {
+		match leave(s) {
+		case option.Some as f:
+			f.Value()
+		case option.None:
+		}
+	}
+	store.saved.Get().Len() == 1
+}
