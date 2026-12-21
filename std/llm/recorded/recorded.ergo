@@ -52,7 +52,7 @@ func form(r llm.Request) []string {
 			} else {
 				out = out.Append("t").Append("\(ps.Len());")
 				for p in ps {
-					out = out.Append(recordedKindLetter(p.Kind)).Append(piece(p.Text)).Append(piece(p.Opaque))
+					out = out.Append(recordedKindLetter(p.Kind)).Append(piece(p.Text)).Append(piece(p.Opaque)).Append("\(p.TextBefore);")
 				}
 			}
 			out = out.Append(piece(a.Text)).Append("\(a.Calls.Len());")
@@ -422,6 +422,29 @@ law AReplyWithNoReasoningKeepsItsRecordedBytes(text string, calls []llm.Call, us
 law DigestIsTheRequest(a llm.Request, c llm.Request, part int) {
 	let b = spliced(a, c, part)
 	(Digest(a) == Digest(b)) == (a == b)
+}
+
+// DigestNamesAReplysReasoning: two requests that differ in a reply's
+// reasoning alone have two digests, and a reply with none is written with
+// the letter it had before reasoning had a place, so an old recording's
+// digest still names its request.
+law DigestNamesAReplysReasoning(text string, x string, y string, p []llm.ReasoningPart, q []llm.ReasoningPart) {
+	let part = llm.ReasoningPart{Kind: llm.Signed, Text: "t", Opaque: "o", TextBefore: 0}
+	let ls = [][]llm.ReasoningPart{p, []llm.ReasoningPart{llm.ReasoningPart{..part, Text: x}}, []llm.ReasoningPart{llm.ReasoningPart{..part, Opaque: x}}, []llm.ReasoningPart{part}, []llm.ReasoningPart{part}}
+	let rs = [][]llm.ReasoningPart{q, []llm.ReasoningPart{llm.ReasoningPart{..part, Text: y}}, []llm.ReasoningPart{llm.ReasoningPart{..part, Opaque: y}}, []llm.ReasoningPart{llm.ReasoningPart{..part, TextBefore: 1}}, []llm.ReasoningPart{llm.ReasoningPart{..part, Kind: llm.Redacted}}}
+	sometimes x != y
+	for i, l in ls {
+		if (Digest(recordedReasoned(text, l)) == Digest(recordedReasoned(text, rs[i]))) != (l == rs[i]) {
+			return false
+		}
+	}
+	form(recordedReasoned(text, []llm.ReasoningPart{}))[3] == "a"
+}
+
+// recordedReasoned is a request whose transcript is one reply of text and
+// parts.
+func recordedReasoned(text string, parts []llm.ReasoningPart) llm.Request {
+	llm.Request{System: "", Messages: []llm.Message{llm.Assistant{Text: text, Calls: []llm.Call{}, Reasoning: llm.ReasoningOf(parts)}}, Tools: []llm.ToolSpec{}, Choice: llm.Auto, Format: llm.Prose, MaxTokens: 0}
 }
 
 // spliced is a with its part-th field (of six) taken from c.

@@ -868,7 +868,11 @@ func wireOpenAIEvent(delta []json.Member, finish string) http.ServerEvent {
 // calls), streamed as the vendor's chunks, settles into a turn whose
 // message (llm.Transcribe) goes back in the next request with the
 // reasoning, the pieces joined, under the member it came under, beside
-// the reply's calls; a reply with no reasoning has no such member.
+// the reply's calls; a reply with no reasoning has no such member. After a
+// compaction that cut the message before it, the kept reply still goes
+// with its reasoning ("the reasoning_content must be fully passed back to
+// the API in all subsequent requests",
+// https://api-docs.deepseek.com/guides/thinking_mode).
 law AReplysReasoningReachesTheNextRequestOnTheOpenAIChatWire(reasoning []string, text []string, names []string, viaReasoning bool) {
 	let member = if viaReasoning { "reasoning" } else { "reasoning_content" }
 	let other = if viaReasoning { "reasoning_content" } else { "reasoning" }
@@ -902,10 +906,21 @@ law AReplysReasoningReachesTheNextRequestOnTheOpenAIChatWire(reasoning []string,
 	case _:
 		return false
 	}
-	let mut msgs = []llm.Message{llm.User{Text: "go"}, t.Transcribe()}
-	for c in t.Calls {
-		msgs = msgs.Append(llm.Result{CallId: c.Id, Text: "ok", Failed: false})
+	let joined = strings.Join(reasoning, "")
+	sometimes joined != "" && calls.Len() > 0
+	sometimes joined != "" && calls.Len() == 0
+	sometimes joined == ""
+	let msgs = wireReplyTranscript(t)
+	let goes = func(ms []llm.Message) bool {
+		wireOpenAISendsReasoning(ms, member, joined) && wireOpenAISendsReasoning(ms, other, "")
 	}
+	t.Text == strings.Join(text, "") && t.Calls.Len() == calls.Len() && goes(msgs) && goes(wireCutBefore(msgs))
+}
+
+// wireOpenAISendsReasoning reports whether the one assistant message of a
+// request built from msgs holds want under member, or has no such member
+// when want is empty.
+func wireOpenAISendsReasoning(msgs []llm.Message, member string, want string) bool {
 	let pol = ValidateEndpointPolicy(EndpointSpec{
 		Driver:           adapter.OpenCodeGoDirect,
 		OriginOverride:   option.None,
@@ -927,27 +942,21 @@ law AReplysReasoningReachesTheNextRequestOnTheOpenAIChatWire(reasoning []string,
 	case _:
 		return false
 	}
-	let joined = strings.Join(reasoning, "")
-	sometimes joined != "" && calls.Len() > 0
-	sometimes joined != "" && calls.Len() == 0
-	sometimes joined == ""
+	let mut seen = 0
 	for m in JSONArrayField(root, "messages") {
-		if JSONStringField(m, "role") != (option.Some[string]{Value: "assistant"}) {
+		if roleOf(m) != "assistant" {
 			continue
 		}
-		let sent = match JSONStringField(m, member) {
+		seen = seen + 1
+		let holds = match JSONStringField(m, member) {
 		case option.Some[string] as v:
-			v.Value != "" && v.Value == joined
+			want != "" && v.Value == want
 		case option.None:
-			joined == ""
+			want == ""
 		}
-		let none = match JSONStringField(m, other) {
-		case option.Some[string]:
-			false
-		case option.None:
-			true
+		if !holds {
+			return false
 		}
-		return sent && none && JSONArrayField(m, "tool_calls").Len() == calls.Len() && t.Text == strings.Join(text, "")
 	}
-	false
+	seen == 1
 }

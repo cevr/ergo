@@ -870,7 +870,7 @@ law ALoopsNextRequestCarriesTheReplysReasoning(why string) {
 		case DirectError:
 			return false
 		}
-		let want = llm.ReasoningOf([]llm.ReasoningPart{llm.ReasoningPart{Kind: llm.Plain, Text: reason, Opaque: ""}})
+		let want = llm.ReasoningOf([]llm.ReasoningPart{llm.ReasoningPart{Kind: llm.Plain, Text: reason, Opaque: "", TextBefore: "looking".Len()}})
 		res.FinalText == "done" && loopSecondRequestReasoning(model) == []llm.ReplyReasoning{want}
 	}
 }

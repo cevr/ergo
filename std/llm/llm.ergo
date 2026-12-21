@@ -62,12 +62,17 @@ func WireForm(r ReplyReasoning) WireOmittable { WireOmittable }
 // the Reasoning deltas of the part joined; and Opaque, what the vendor
 // gave beside the text, which a provider sends back unmodified and no
 // code of this package reads (a signature, a hidden part's data, or the
-// name the text came under).
-type ReasoningPart { Kind ReasoningKind, Text string, Opaque string }
+// name the text came under). TextBefore is how many bytes of the reply's
+// text came before the part's end, so a provider that must send a reply back in
+// its own order can put the part where it was.
+type ReasoningPart { Kind ReasoningKind, Text string, Opaque string, TextBefore int }
 
 // ReasoningKind is what a part of reasoning is: text the vendor did not
 // seal (Plain); text the vendor sealed with its Opaque value (Signed); or
-// reasoning the vendor hid, held only as its Opaque value (Redacted).
+// reasoning the vendor hid, held only as its Opaque value (Redacted). A
+// Signed or Redacted part is valid only after the exact messages it was
+// produced after: a transcript whose earlier messages were cut or
+// rewritten must not carry it.
 type ReasoningKind = Plain{} | Signed{} | Redacted{}
 
 // ReasoningOf is the reasoning of parts, in their order: NoReasoning when
@@ -299,22 +304,22 @@ func Settle(d Draft, stop Stop, usage Usage) Turn {
 }
 
 // ASettledTurnKeepsTheDraftsReasoning: the turn of a draft holds each
-// reasoning part the deltas gave, in order, with its kind and its Opaque
-// value; the parts' texts join to Draft.Reasoning; and the message
+// reasoning part the deltas gave, in order, with its kind, its Opaque
+// value and its place in the text; the parts' texts join to Draft.Reasoning; and the message
 // Transcribe makes of the turn holds the same reasoning, text and calls.
 // Two parts always come before the drawn ones, so a turn holds several.
 law ASettledTurnKeepsTheDraftsReasoning(texts []string, opaques []string, tail string) {
 	let mut ds = []Delta{Reasoning{Text: "a"}, ReasoningEnd{Kind: Signed, Opaque: "s"}, ReasoningEnd{Kind: Redacted, Opaque: "h"}, Text{Text: "t"}}
-	let mut want = []ReasoningPart{ReasoningPart{Kind: Signed, Text: "a", Opaque: "s"}, ReasoningPart{Kind: Redacted, Text: "", Opaque: "h"}}
+	let mut want = []ReasoningPart{ReasoningPart{Kind: Signed, Text: "a", Opaque: "s", TextBefore: 0}, ReasoningPart{Kind: Redacted, Text: "", Opaque: "h", TextBefore: 0}}
 	for i, x in texts {
 		let o = if i < opaques.Len() { opaques[i] } else { "" }
 		let k ReasoningKind = if o == "" { Plain } else { Signed }
 		ds = ds.Append(Reasoning{Text: x}).Append(ReasoningEnd{Kind: k, Opaque: o})
-		want = want.Append(ReasoningPart{Kind: k, Text: x, Opaque: o})
+		want = want.Append(ReasoningPart{Kind: k, Text: x, Opaque: o, TextBefore: 1})
 	}
 	if tail != "" {
 		ds = ds.Append(Reasoning{Text: tail})
-		want = want.Append(ReasoningPart{Kind: Plain, Text: tail, Opaque: ""})
+		want = want.Append(ReasoningPart{Kind: Plain, Text: tail, Opaque: "", TextBefore: 1})
 	}
 	let d = Fold(ds)
 	let t = d.Settle(ToolUse, Usage{Input: 1, Output: 2, CacheRead: 0, CacheWrite: 0})
@@ -337,6 +342,7 @@ func Fold(ds []Delta) Draft {
 	let mut reasoning = []string{}
 	let mut part = []string{}
 	let mut parts = []ReasoningPart{}
+	let mut textLen = 0
 	let mut index = []int{}
 	let mut ids = []string{}
 	let mut names = []string{}
@@ -346,11 +352,12 @@ func Fold(ds []Delta) Draft {
 		match d {
 		case Text as t:
 			text = text.Append(t.Text)
+			textLen = textLen + t.Text.Len()
 		case Reasoning as t:
 			reasoning = reasoning.Append(t.Text)
 			part = part.Append(t.Text)
 		case ReasoningEnd as e:
-			parts = parts.Append(ReasoningPart{Kind: e.Kind, Text: strings.Join(part, ""), Opaque: e.Opaque})
+			parts = parts.Append(ReasoningPart{Kind: e.Kind, Text: strings.Join(part, ""), Opaque: e.Opaque, TextBefore: textLen})
 			part = []string{}
 		case CallStart as s:
 			let k = slot(index, s.Index)
@@ -394,7 +401,7 @@ func Fold(ds []Delta) Draft {
 	}
 	let rest = strings.Join(part, "")
 	if rest != "" {
-		parts = parts.Append(ReasoningPart{Kind: Plain, Text: rest, Opaque: ""})
+		parts = parts.Append(ReasoningPart{Kind: Plain, Text: rest, Opaque: "", TextBefore: textLen})
 	}
 	Draft{Text: strings.Join(text, ""), Reasoning: strings.Join(reasoning, ""), Calls: calls, Open: open, ReasoningParts: parts}
 }

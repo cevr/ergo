@@ -19,6 +19,9 @@ func messageCharLen(m llm.Message) int {
 		for c in a.Calls {
 			n = n + c.Id.Len() + c.Name.Len() + c.Arguments.Len()
 		}
+		for p in a.Reasoning.Parts() {
+			n = n + p.Text.Len() + p.Opaque.Len()
+		}
 		n
 	case llm.Result as r:
 		r.CallId.Len() + r.Text.Len() + 8
@@ -145,7 +148,26 @@ func selectTailGroups(groups []turnGroup, maxChars int, minTail int) (int, []tur
 	(startIdx, groups[startIdx:n])
 }
 
-// CompactTranscript shrinks ms toward maxChars without breaking Assistant tool calls from their Result messages.
+// compactAfterACut is m as it may stand after messages before it were cut:
+// a reply keeps its Plain reasoning and loses its Signed and Redacted
+// parts, which hold only after the exact messages they were produced
+// after (llm.ReasoningKind).
+func compactAfterACut(m llm.Message) llm.Message {
+	match m {
+	case llm.Assistant as a:
+		let mut kept = []llm.ReasoningPart{}
+		for p in a.Reasoning.Parts() {
+			if p.Kind == llm.Plain {
+				kept = kept.Append(p)
+			}
+		}
+		llm.Assistant{..a, Reasoning: llm.ReasoningOf(kept)}
+	case llm.User, llm.Result:
+		m
+	}
+}
+
+// CompactTranscript shrinks ms toward maxChars without breaking Assistant tool calls from their Result messages. A cut takes the Signed and Redacted reasoning off the replies it keeps (compactAfterACut); with no cut the messages are ms.
 func CompactTranscript(ms []llm.Message, maxChars int, keepTailGroups int) CompactionResult {
 	let total = TranscriptCharCount(ms)
 	if maxChars <= 0 || total <= maxChars {
@@ -168,7 +190,9 @@ func CompactTranscript(ms []llm.Message, maxChars int, keepTailGroups int) Compa
 	let summaryMsg = llm.User{Text: "[compacted \(droppedCount) earlier turn groups; \(rootPrefix)active tool branch preserved]"}
 	let mut out = []llm.Message{summaryMsg}
 	for grp in tailGroups {
-		out = out.Concat(grp.Messages)
+		for m in grp.Messages {
+			out = out.Append(compactAfterACut(m))
+		}
 	}
 	if !llm.Valid(out) {
 		return CompactionResult{Messages: ms, Compacted: false, DroppedGroups: 0, KeptChars: total}
@@ -179,6 +203,47 @@ func CompactTranscript(ms []llm.Message, maxChars int, keepTailGroups int) Compa
 		DroppedGroups: droppedCount,
 		KeptChars:     TranscriptCharCount(out),
 	}
+}
+
+// ReasoningCountsTowardTheCompactionBudget: a reply's reasoning goes back
+// with the reply, so a transcript's length holds its text and its Opaque
+// value.
+law ReasoningCountsTowardTheCompactionBudget(text string, why string, opaque string) {
+	let bare = llm.Assistant{Text: text, Calls: []llm.Call{}, Reasoning: llm.NoReasoning}
+	let part = llm.ReasoningPart{Kind: llm.Signed, Text: why, Opaque: opaque, TextBefore: 0}
+	let reasoned = llm.Assistant{..bare, Reasoning: llm.ReasoningOf([]llm.ReasoningPart{part})}
+	TranscriptCharCount([]llm.Message{reasoned}) == TranscriptCharCount([]llm.Message{bare})+why.Len()+opaque.Len()
+}
+
+// AKeptTurnKeepsOnlyTheReasoningACutLeavesValid: over a drawn turn with a
+// Plain, a Signed and a Redacted part and a tool group open to the end, a
+// compaction that cuts the message before it keeps the turn with its
+// Plain parts alone, its text, its calls and their results; one that cuts
+// nothing gives the transcript it was given.
+law AKeptTurnKeepsOnlyTheReasoningACutLeavesValid(text string, parts []llm.ReasoningPart, results []string) {
+	let mut calls = []llm.Call{}
+	let mut answers = []llm.Message{}
+	for i, r in results {
+		calls = calls.Append(llm.Call{Id: "c\(i)", Name: "read", Arguments: "{}"})
+		answers = answers.Append(llm.Result{CallId: "c\(i)", Text: r, Failed: false})
+	}
+	let plain = llm.ReasoningPart{Kind: llm.Plain, Text: "why", Opaque: "", TextBefore: 0}
+	let signed = llm.ReasoningPart{Kind: llm.Signed, Text: "why", Opaque: "s", TextBefore: 0}
+	let hidden = llm.ReasoningPart{Kind: llm.Redacted, Text: "", Opaque: "h", TextBefore: 0}
+	let mut left = []llm.ReasoningPart{plain}
+	for p in parts {
+		match p.Kind {
+		case llm.Plain:
+			left = left.Append(p)
+		case llm.Signed, llm.Redacted:
+		}
+	}
+	let turn = llm.Assistant{Text: text, Calls: calls, Reasoning: llm.ReasoningOf([]llm.ReasoningPart{signed, plain, hidden}.Concat(parts))}
+	let kept = llm.Assistant{..turn, Reasoning: llm.ReasoningOf(left)}
+	let ms = []llm.Message{llm.User{Text: strings.Repeat("task ", 80)}, turn}.Concat(answers)
+	let total = TranscriptCharCount(ms)
+	let cut = CompactTranscript(ms, total-1, 2)
+	cut.Compacted && cut.DroppedGroups == 1 && llm.Valid(cut.Messages) && cut.Messages[1:] == []llm.Message{kept}.Concat(answers) && CompactTranscript(ms, total, 2).Messages == ms
 }
 
 // compactHolds reports whether ms holds m, whole.
@@ -192,19 +257,19 @@ func compactHolds(ms []llm.Message, m llm.Message) bool {
 }
 
 // CompactionPreservesValidTranscriptLaw verifies branch-preserving compaction keeps llm.Valid true and never orphans tool Results;
-// a kept turn keeps its message whole, its reasoning included, and a turn compacted away loses its reasoning with it.
+// a turn compacted away loses its reasoning with it.
 law CompactionPreservesValidTranscriptLaw() {
 	let ms = []llm.Message{
 		llm.User{Text: "implement widget"},
 		llm.Assistant{Text: "reading", Calls: []llm.Call{
 			llm.Call{Id: "c1", Name: "read", Arguments: "{\"path\":\"a.txt\"}"},
 			llm.Call{Id: "c2", Name: "read", Arguments: "{\"path\":\"b.txt\"}"},
-		}, Reasoning: llm.ReasoningOf([]llm.ReasoningPart{llm.ReasoningPart{Kind: llm.Plain, Text: "why read", Opaque: ""}})},
+		}, Reasoning: llm.ReasoningOf([]llm.ReasoningPart{llm.ReasoningPart{Kind: llm.Plain, Text: "why read", Opaque: "", TextBefore: 0}})},
 		llm.Result{CallId: "c1", Text: strings.Repeat("alpha-", 40), Failed: false},
 		llm.Result{CallId: "c2", Text: strings.Repeat("beta-", 40), Failed: false},
 		llm.Assistant{Text: "editing", Calls: []llm.Call{
 			llm.Call{Id: "c3", Name: "edit", Arguments: "{\"path\":\"a.txt\"}"},
-		}, Reasoning: llm.ReasoningOf([]llm.ReasoningPart{llm.ReasoningPart{Kind: llm.Signed, Text: "why edit", Opaque: "sig"}})},
+		}, Reasoning: llm.ReasoningOf([]llm.ReasoningPart{llm.ReasoningPart{Kind: llm.Plain, Text: "ed", Opaque: "", TextBefore: 0}})},
 		llm.Result{CallId: "c3", Text: "edited /repo/a.txt", Failed: false},
 		llm.User{Text: "now verify tests"},
 	}

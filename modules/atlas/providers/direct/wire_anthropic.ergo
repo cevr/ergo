@@ -1,5 +1,6 @@
 import config
 import github.com/cevr/ergo/modules/atlas/adapter
+import github.com/cevr/ergo/modules/atlas/direct
 import http
 import json
 import llm
@@ -38,13 +39,7 @@ func appendAnthropicMessageBlocks(blocks []json.Value, m llm.Message) (string, [
 			})),
 		)
 	case llm.Assistant as a:
-		let mut out = wireAnthropicThinkingBlocks(a.Reasoning)
-		if a.Text != "" {
-			out = out.Append(JSONObject([]json.Member{
-				json.Member{Key: "type", Value: JSONString("text")},
-				json.Member{Key: "text", Value: JSONString(a.Text)},
-			}))
-		}
+		let mut out = wireAnthropicReplyBlocks(a.Text, a.Reasoning)
 		for c in a.Calls {
 			out = out.Append(JSONObject([]json.Member{
 				json.Member{Key: "type", Value: JSONString("tool_use")},
@@ -57,39 +52,54 @@ func appendAnthropicMessageBlocks(blocks []json.Value, m llm.Message) (string, [
 	}
 }
 
-// wireAnthropicThinkingBlocks is the thinking blocks an assistant
-// message's reasoning goes back as, first in its content and in their
-// order, each unmodified with its signature (a redacted one with its
-// data). Anthropic's "Thinking blocks" page
+// wireAnthropicTextBlock is a text block.
+func wireAnthropicTextBlock(text string) json.Value {
+	JSONObject([]json.Member{json.Member{Key: "type", Value: JSONString("text")}, json.Member{Key: "text", Value: JSONString(text)}})
+}
+
+// wireAnthropicReplyBlocks is the content of an assistant message before
+// its tool_use blocks: the reply's text, and each thinking block where it
+// stood in that text, unmodified with its signature (a redacted one with
+// its data). Anthropic's "Thinking blocks" page
 // (https://platform.claude.com/docs/en/build-with-claude/thinking/reference/blocks,
 // "Send thinking blocks back"): "Add the response's content to messages
-// as one assistant message, unchanged"; returning tool results, "Send
-// every thinking block of the turn in progress"; "Editing, reordering, or
-// dropping part of a run of blocks: 400 error". A part with no signature
-// (a Plain part: another vendor's reasoning, or a block whose signature
-// never came) cannot go back as a block, so it is left out: "An assistant
-// message with no thinking block: Valid with adaptive thinking, including
-// history from a model or setting that didn't think".
-func wireAnthropicThinkingBlocks(r llm.ReplyReasoning) []json.Value {
+// as one assistant message, unchanged"; returning tool results: "Required.
+// Send every thinking block of the turn in progress"; "Editing,
+// reordering, or dropping part of a run of blocks: 400 error". A part
+// with no Opaque value (another vendor's reasoning, or a block whose
+// signature never came) cannot go back as a block, so it is left out: "An
+// assistant message with no thinking block: Valid with adaptive thinking,
+// including history from a model or setting that didn't think".
+func wireAnthropicReplyBlocks(text string, r llm.ReplyReasoning) []json.Value {
 	let mut out = []json.Value{}
+	let mut at = 0
 	for p in r.Parts() {
 		if p.Opaque == "" {
 			continue
 		}
-		match p.Kind {
+		let block = match p.Kind {
 		case llm.Signed:
-			out = out.Append(JSONObject([]json.Member{
+			JSONObject([]json.Member{
 				json.Member{Key: "type", Value: JSONString("thinking")},
 				json.Member{Key: "thinking", Value: JSONString(p.Text)},
 				json.Member{Key: "signature", Value: JSONString(p.Opaque)},
-			}))
+			})
 		case llm.Redacted:
-			out = out.Append(JSONObject([]json.Member{
+			JSONObject([]json.Member{
 				json.Member{Key: "type", Value: JSONString("redacted_thinking")},
 				json.Member{Key: "data", Value: JSONString(p.Opaque)},
-			}))
+			})
 		case llm.Plain:
+			continue
 		}
+		if p.TextBefore > at && p.TextBefore <= text.Len() {
+			out = out.Append(wireAnthropicTextBlock(strings.Slice(text, at, p.TextBefore)))
+			at = p.TextBefore
+		}
+		out = out.Append(block)
+	}
+	if at < text.Len() {
+		out = out.Append(wireAnthropicTextBlock(strings.Slice(text, at, text.Len())))
 	}
 	out
 }
@@ -404,8 +414,11 @@ type anthTrackedBlock {
 	ArgsEmitted    bool,
 	InitialInput   string,
 	Closed         bool,
-	// Seal is a thinking block's signature, as its signature_delta gave it.
-	Seal string,
+	// Seal is a thinking block's signature. The first signature_delta
+	// replaces the one its start gave and later ones append, as OpenCode's
+	// anthropic-messages.ts reads them; SealStreamed says one came.
+	Seal         string,
+	SealStreamed bool,
 }
 
 // AnthropicStreamParser accumulates incremental Anthropic Messages SSE events into llm.Delta emissions.
@@ -503,6 +516,7 @@ func onAnthTextBlockStart[E](st AnthropicStreamParser, blkIdx int, blk json.Valu
 			InitialInput:   "",
 			Closed:         false,
 			Seal:           "",
+			SealStreamed:   false,
 		}),
 	}
 	match JSONStringField(blk, "text") {
@@ -534,6 +548,7 @@ func onAnthThinkingBlockStart[E](st AnthropicStreamParser, blkIdx int, blk json.
 			InitialInput:   "",
 			Closed:         false,
 			Seal:           seal,
+			SealStreamed:   false,
 		}),
 	}
 	match JSONStringField(blk, "thinking") {
@@ -567,6 +582,7 @@ func wireAnthropicRedactedBlockStart[E](st AnthropicStreamParser, blkIdx int, bl
 			InitialInput:   "",
 			Closed:         true,
 			Seal:           data,
+			SealStreamed:   false,
 		}),
 	}
 	try emitAnthDelta(recorded, llm.ReasoningEnd{Kind: llm.Redacted, Opaque: data}, put)
@@ -604,6 +620,7 @@ func onAnthToolBlockStart[E](st AnthropicStreamParser, blkIdx int, blk json.Valu
 			InitialInput:   initInput,
 			Closed:         false,
 			Seal:           "",
+			SealStreamed:   false,
 		}),
 	}
 	try emitAnthDelta(recorded, llm.CallStart{Index: callIdx, Id: callID, Name: callName}, put)
@@ -682,7 +699,7 @@ func onAnthContentBlockDelta[E](st AnthropicStreamParser, payload json.Value, pu
 		return match (JSONStringField(delta, "signature"), findAnthBlockSlot(st.Blocks, blkIdx)) {
 		case (option.Some[string] as sg, option.Some[int] as slotIdx):
 			let mut updated = st.Blocks
-			updated[slotIdx.Value] = anthTrackedBlock{..st.Blocks[slotIdx.Value], Seal: st.Blocks[slotIdx.Value].Seal + sg.Value}
+			updated[slotIdx.Value] = anthTrackedBlock{..st.Blocks[slotIdx.Value], Seal: if st.Blocks[slotIdx.Value].SealStreamed { st.Blocks[slotIdx.Value].Seal + sg.Value } else { sg.Value }, SealStreamed: true}
 			AnthropicStreamParser{..st, Blocks: updated}
 		case (_, _):
 			st
@@ -703,6 +720,7 @@ func onAnthContentBlockDelta[E](st AnthropicStreamParser, payload json.Value, pu
 					InitialInput:   prev.InitialInput,
 					Closed:         prev.Closed,
 					Seal:           prev.Seal,
+					SealStreamed:   prev.SealStreamed,
 				}
 				let next = AnthropicStreamParser{..st, Blocks: updated}
 				try emitAnthDelta(next, llm.CallArgs{Index: prev.CallIndex, Text: pj.Value}, put)
@@ -745,6 +763,7 @@ func onAnthContentBlockStop[E](st AnthropicStreamParser, payload json.Value, put
 				InitialInput:   prev.InitialInput,
 				Closed:         true,
 				Seal:           prev.Seal,
+				SealStreamed:   prev.SealStreamed,
 			}
 			AnthropicStreamParser{..cur, Blocks: updated}
 		case anthBlockThinking:
@@ -987,46 +1006,89 @@ func wireAnthropicBlockEvents(at int, block []json.Member, deltas [][]json.Membe
 	out.Append(wireAnthropicEvent("content_block_stop", []json.Member{index}))
 }
 
+// wireAnthropicAssistant is the content of the one assistant message of a
+// request built from msgs, or None when the request has none or several.
+func wireAnthropicAssistant(msgs []llm.Message) option.Option[[]json.Value] {
+	let pol = ValidateEndpointPolicy(EndpointSpec{Driver: adapter.AnthropicDirect, OriginOverride: option.None, PathOverride: option.None, ExtraHeaders: []http.Field{}, EnvVars: []EnvEntry{}, ChatGPTAccountID: option.None, Gate: DefaultOfficialSupportGate()}) catch {
+	case _:
+		return option.None
+	}
+	let req = llm.Request{System: "", Messages: msgs, Tools: []llm.ToolSpec{}, Choice: llm.Auto, Format: llm.Prose, MaxTokens: 64}
+	let body = BuildAnthropicRequest(pol, AnthropicCachePolicy(), adapter.ModelID("claude-sonnet-4-5"), req, WireStream) catch {
+	case _:
+		return option.None
+	}
+	let root = DecodeJSONObject(body) catch {
+	case _:
+		return option.None
+	}
+	let mut found = [][]json.Value{}
+	for m in JSONArrayField(root, "messages") {
+		if roleOf(m) == "assistant" {
+			found = found.Append(JSONArrayField(m, "content"))
+		}
+	}
+	if found.Len() != 1 {
+		return option.None
+	}
+	option.Some[[]json.Value]{Value: found[0]}
+}
+
 // AReplysReasoningReachesTheNextRequestOnTheAnthropicWire: a drawn reply
-// streamed as the vendor's events (a signed thinking block and a
-// redacted one, then the drawn thinking blocks, each signed when its
-// drawn signature is not empty, then text and zero to three tool_use
-// blocks) settles into a turn whose message (llm.Transcribe) goes back
-// in the next request with every signed thinking block, its text and its
-// signature unmodified, and the redacted block's data, in their order and
-// before the text and the tool_use blocks; a block with no signature is
-// not sent; a reply with no reasoning sends no thinking block.
-law AReplysReasoningReachesTheNextRequestOnTheAnthropicWire(thoughts []string, signatures []string, text string, names []string, reasoned bool) {
+// streamed as the vendor's events (a signed thinking block and a redacted
+// one, a drawn text, the drawn thinking blocks, each signed when its drawn
+// signature is not empty, a second drawn text, and zero to three tool_use
+// blocks) settles into a turn whose message (llm.Transcribe) goes back in
+// the next request as it came: every signed thinking block with its text
+// and signature, the redacted block's data, the text between them in its
+// place, then the tool_use blocks. A block with no signature is not sent,
+// and a reply with no reasoning sends no thinking block. Sent after a
+// compaction that cut the message before it, the reply holds its text and
+// calls and no thinking block ("remove the kept turns' thinking",
+// https://platform.claude.com/docs/en/build-with-claude/preserved-thinking/change-tools-or-instructions).
+law AReplysReasoningReachesTheNextRequestOnTheAnthropicWire(thoughts []string, signatures []string, early string, late string, names []string, reasoned bool) {
 	let calls = if names.Len() > 3 { names[:3] } else { names }
 	let mut events = []http.ServerEvent{wireAnthropicEvent("message_start", []json.Member{json.Member{Key: "message", Value: JSONObject([]json.Member{})}})}
 	let mut want = []json.Value{}
 	let mut at = 0
+	let mut text = ""
 	let mut drawn = []string{}
 	if reasoned {
 		drawn = []string{"first"}.Concat(thoughts)
 	}
 	for i, th in drawn {
 		let sig = if i == 0 { "sig-0" } else if i-1 < signatures.Len() { signatures[i-1] } else { "" }
+		let mut start = []json.Member{json.Member{Key: "type", Value: JSONString("thinking")}, json.Member{Key: "thinking", Value: JSONString("")}}
 		let mut deltas = [][]json.Member{[]json.Member{json.Member{Key: "type", Value: JSONString("thinking_delta")}, json.Member{Key: "thinking", Value: JSONString(th)}}}
 		if sig != "" {
+			start = start.Append(json.Member{Key: "signature", Value: JSONString("replaced")})
 			deltas = deltas.Append([]json.Member{json.Member{Key: "type", Value: JSONString("signature_delta")}, json.Member{Key: "signature", Value: JSONString(sig)}})
+			if text != "" {
+				want = want.Append(wireAnthropicTextBlock(text))
+				text = ""
+			}
 			want = want.Append(JSONObject([]json.Member{json.Member{Key: "type", Value: JSONString("thinking")}, json.Member{Key: "thinking", Value: JSONString(th)}, json.Member{Key: "signature", Value: JSONString(sig)}}))
 		}
-		events = events.Concat(wireAnthropicBlockEvents(at, []json.Member{json.Member{Key: "type", Value: JSONString("thinking")}, json.Member{Key: "thinking", Value: JSONString("")}}, deltas))
+		events = events.Concat(wireAnthropicBlockEvents(at, start, deltas))
 		at = at + 1
 		if i == 0 {
-			let hidden = []json.Member{json.Member{Key: "type", Value: JSONString("redacted_thinking")}, json.Member{Key: "data", Value: JSONString("opaque-\(text.Len())")}}
-			events = events.Concat(wireAnthropicBlockEvents(at, hidden, [][]json.Member{}))
+			let hidden = []json.Member{json.Member{Key: "type", Value: JSONString("redacted_thinking")}, json.Member{Key: "data", Value: JSONString("hidden-data")}}
+			events = events.Concat(wireAnthropicBlockEvents(at, hidden, [][]json.Member{})).Concat(wireAnthropicTextEvents(at+1, early))
 			want = want.Append(JSONObject(hidden))
-			at = at + 1
+			text = early
+			at = at + 2
 		}
 	}
-	if text != "" {
-		events = events.Concat(wireAnthropicBlockEvents(at, []json.Member{json.Member{Key: "type", Value: JSONString("text")}, json.Member{Key: "text", Value: JSONString("")}}, [][]json.Member{[]json.Member{json.Member{Key: "type", Value: JSONString("text_delta")}, json.Member{Key: "text", Value: JSONString(text)}}}))
-		at = at + 1
+	events = events.Concat(wireAnthropicTextEvents(at, late))
+	at = at + 1
+	if text+late != "" {
+		want = want.Append(wireAnthropicTextBlock(text + late))
 	}
+	let mut uses = []json.Value{}
 	for i, n in calls {
-		events = events.Concat(wireAnthropicBlockEvents(at, []json.Member{json.Member{Key: "type", Value: JSONString("tool_use")}, json.Member{Key: "id", Value: JSONString("toolu_\(i)")}, json.Member{Key: "name", Value: JSONString("tool_" + n)}, json.Member{Key: "input", Value: JSONObject([]json.Member{})}}, [][]json.Member{}))
+		let use = []json.Member{json.Member{Key: "type", Value: JSONString("tool_use")}, json.Member{Key: "id", Value: JSONString("toolu_\(i)")}, json.Member{Key: "name", Value: JSONString("tool_" + n)}, json.Member{Key: "input", Value: JSONObject([]json.Member{})}}
+		events = events.Concat(wireAnthropicBlockEvents(at, use, [][]json.Member{}))
+		uses = uses.Append(JSONObject(use))
 		at = at + 1
 	}
 	let stopReason = if calls.Len() > 0 { "tool_use" } else { "end_turn" }
@@ -1042,51 +1104,33 @@ law AReplysReasoningReachesTheNextRequestOnTheAnthropicWire(thoughts []string, s
 	case _:
 		return false
 	}
-	let mut msgs = []llm.Message{llm.User{Text: "go"}, t.Transcribe()}
+	let msgs = wireReplyTranscript(t)
+	sometimes reasoned && calls.Len() > 0 && early != "" && thoughts.Len() > 0
+	sometimes !reasoned
+	let bare = if t.Text == "" { uses } else { []json.Value{wireAnthropicTextBlock(t.Text)}.Concat(uses) }
+	wireAnthropicAssistant(msgs) == (option.Some[[]json.Value]{Value: want.Concat(uses)}) && wireAnthropicAssistant(wireCutBefore(msgs)) == (option.Some[[]json.Value]{Value: bare})
+}
+
+// wireAnthropicTextEvents is a streamed text block of text, or no event
+// when text is empty.
+func wireAnthropicTextEvents(at int, text string) []http.ServerEvent {
+	if text == "" {
+		return []http.ServerEvent{}
+	}
+	wireAnthropicBlockEvents(at, []json.Member{json.Member{Key: "type", Value: JSONString("text")}, json.Member{Key: "text", Value: JSONString("")}}, [][]json.Member{[]json.Member{json.Member{Key: "type", Value: JSONString("text_delta")}, json.Member{Key: "text", Value: JSONString(text)}}})
+}
+
+// wireReplyTranscript is the transcript after the reply t: a long first
+// message, the reply, a result for each of its calls and the next
+// message.
+func wireReplyTranscript(t llm.Turn) []llm.Message {
+	let mut msgs = []llm.Message{llm.User{Text: strings.Repeat("task ", 80)}, t.Transcribe()}
 	for c in t.Calls {
 		msgs = msgs.Append(llm.Result{CallId: c.Id, Text: "ok", Failed: false})
 	}
-	if t.Calls.Len() == 0 {
-		msgs = msgs.Append(llm.User{Text: "next"})
-	}
-	let pol = ValidateEndpointPolicy(EndpointSpec{Driver: adapter.AnthropicDirect, OriginOverride: option.None, PathOverride: option.None, ExtraHeaders: []http.Field{}, EnvVars: []EnvEntry{}, ChatGPTAccountID: option.None, Gate: DefaultOfficialSupportGate()}) catch {
-	case _:
-		return false
-	}
-	let req = llm.Request{System: "", Messages: msgs, Tools: []llm.ToolSpec{}, Choice: llm.Auto, Format: llm.Prose, MaxTokens: 64}
-	let body = BuildAnthropicRequest(pol, AnthropicCachePolicy(), adapter.ModelID("claude-sonnet-4-5"), req, WireStream) catch {
-	case _:
-		return false
-	}
-	let root = DecodeJSONObject(body) catch {
-	case _:
-		return false
-	}
-	sometimes reasoned && calls.Len() > 0 && thoughts.Len() > 0
-	sometimes !reasoned
-	for m in JSONArrayField(root, "messages") {
-		if JSONStringField(m, "role") != (option.Some[string]{Value: "assistant"}) {
-			continue
-		}
-		let content = JSONArrayField(m, "content")
-		if content.Len() < want.Len() {
-			return false
-		}
-		let mut rest = 0
-		for b in content[want.Len():] {
-			match JSONStringField(b, "type") {
-			case option.Some[string] as ty:
-				if ty.Value == "thinking" || ty.Value == "redacted_thinking" {
-					return false
-				}
-				if ty.Value == "tool_use" {
-					rest = rest + 1
-				}
-			case option.None:
-				return false
-			}
-		}
-		return content[:want.Len()] == want && rest == calls.Len()
-	}
-	false
+	msgs.Append(llm.User{Text: "next"})
 }
+
+// wireCutBefore is msgs compacted by one character under its length, so
+// its long first message is cut and the reply after it is kept.
+func wireCutBefore(msgs []llm.Message) []llm.Message { direct.CompactTranscript(msgs, direct.TranscriptCharCount(msgs)-1, 2).Messages }
