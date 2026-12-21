@@ -2716,6 +2716,10 @@ func checkMatchNode(s mut store.Store, k Pkg, t mut Typer, idx mcIndex, mNode de
 			}
 		}
 	}
+	// A row met as a value is matched by its members (assignRowValue).
+	for j in 0..subjs.Len() {
+		subjs[j] = assignRowValue(s, subjs[j])
+	}
 	let mut sp = newPatSpace(matchWritten(tr, n, clauses))
 	let mut cols = []int{}
 	if valid {
@@ -2858,6 +2862,50 @@ func checkMatchNode(s mut store.Store, k Pkg, t mut Typer, idx mcIndex, mNode de
 		let what = if n > 1 { "(\(strings.Join(parts, ", ")))" } else { parts[0] }
 		t.ExactDiags = t.ExactDiags.Append(ExactDiag{File: t.file, Offset: syntax.TokPos(p, kwTok), Length: 5, Code: "S103", Message: "this match is not total: no case handles \(what); name every variant or add case _ (rows.md, Totality 2)"})
 	}
+}
+
+// RowsMetAsValuesMatchByTheirMembers: a function literal's parameter bound
+// to the error row of a generic callee (attempt(run, func(f) { match f
+// {…} })) is matched by the row's members, as stage 0 matches the row's
+// value (handlers.go rowValue, match.go head): naming every member is
+// total, a member left out is S103 at the match, and a type outside the
+// row is S108 at its pattern. Drawn: a row of one, two or three members,
+// its first member written once or twice, and the arms (every member,
+// all but the last, every member and one more type).
+law RowsMetAsValuesMatchByTheirMembers(n int) {
+	let d = (n%18 + 18) % 18
+	let names = []string{"Alpha", "Bravo", "Charlie"}
+	let m = 1 + d%3
+	let twice = (d/3)%2 == 1
+	let shape = (d / 6) % 3
+	let mut written = []string{}
+	if twice {
+		written = written.Append(names[0])
+	}
+	for i in 0..m {
+		written = written.Append(names[i])
+	}
+	let covered = if shape == 1 && m > 1 { m - 1 } else { m }
+	let mut arms = ""
+	for i in 0..covered {
+		arms = arms + "\t\tcase \(names[i]):\n\t\t\t\(i + 1)\n"
+	}
+	if shape == 2 {
+		arms = arms + "\t\tcase Other:\n\t\t\t9\n"
+	}
+	let src = "type Alpha {}\ntype Bravo {}\ntype Charlie {}\ntype Other {}\n\nfunc attempt[T, F](run func() T fails F, on func(f F) T) T {\n\trun() catch {\n\tcase err:\n\t\ton(err)\n\t}\n}\n\nfunc run() int fails \(strings.Join(written, " | ")) {\n\treturn Alpha\n}\n\nfunc use() int {\n\tattempt(run, func(f) {\n\t\tmatch f {\n" + arms + "\t\t}\n\t})\n}\n"
+	let value = strings.Join(names[0:m], " | ")
+	let want = if covered < m {
+		"\(strings.Index(src, "match f")) S103 this match is not total: no case handles \(names[m-1]); name every variant or add case _ (rows.md, Totality 2)"
+	} else if shape == 2 && m == 1 {
+		"\(strings.Index(src, "case Other") + 5) S108 Other does not match a value of Alpha: a type in a pattern names a variant of the subject's union or the subject's own type (rows.md, Totality 1)"
+	} else if shape == 2 {
+		"\(strings.Index(src, "case Other") + 5) S108 Other is not a variant of \(value) (rows.md, Totality 1)"
+	} else {
+		""
+	}
+	assert typerDiags(src) == want
+	true
 }
 
 func substCallSig(s mut store.Store, k Pkg, idx mcIndex, file int, cNode dense.ID[syntax.Node], c syntax.CallExpr, t Typer) option.Option[dense.ID[store.TKey]] {
