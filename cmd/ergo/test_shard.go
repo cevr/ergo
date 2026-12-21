@@ -338,7 +338,7 @@ func expandTestTargets(opts fileOptions) ([]testTarget, bool, error) {
 	var out []testTarget
 	for _, t := range rawTargets {
 		if recursivePattern(t) {
-			pkgs, err := stage0front.DiscoverPackages(filepath.Dir(filepath.Clean(t)))
+			pkgs, err := discoverWalk(nil, filepath.Dir(filepath.Clean(t)))
 			if err != nil {
 				return nil, multiMode, invalidInvocation(err)
 			}

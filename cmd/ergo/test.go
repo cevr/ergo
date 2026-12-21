@@ -95,6 +95,7 @@ func testCommand(args []string) error {
 		}
 		return mutantsTestCommand(opts, os.Stdout, os.Stderr)
 	}
+	nativeOnlyNotice(opts)
 	if trace && (recursivePattern(opts.file) || len(opts.more) > 0 || opts.explore || opts.search.mode != "" || opts.sharding.shard.enabled || opts.sharding.parallel || opts.sharding.jobs > 1) {
 		return invalidInvocation(fmt.Errorf("ergo test: --trace takes one package, played plainly, not a pattern, --explore or --parallel/--shard"))
 	}
