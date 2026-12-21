@@ -37,7 +37,7 @@ func Markdown(input content.ContentInput) content.MappedErgo {
 	markdownMapped(input, front+markdownMd(f.Body))
 }
 
-// markdownRename rewrites Emit's Value binding in source to name, with
+// markdownRename rewrites datafileEmit's Value binding in source to name, with
 // what as its doc comment subject.
 func markdownRename(source string, name string, what string) string {
 	let old = "// Value is the whole data file, typed.\nlet Value "
@@ -45,10 +45,10 @@ func markdownRename(source string, name string, what string) string {
 	strings.ReplaceAll(source, old, repl)
 }
 
-// markdownMd is the Md declaration of body, Emit's string at the root
+// markdownMd is the Md declaration of body, datafileEmit's string at the root
 // with the binding named Md.
 func markdownMd(body string) string {
-	let emitted = emitTree("md", Text{Value: body}, emitNowhere)
+	let emitted = emitTree("md", datafileText{Value: body}, emitNowhere)
 	markdownRename(emitted.Source, "Md", "the Markdown body")
 }
 

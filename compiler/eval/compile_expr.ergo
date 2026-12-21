@@ -3545,6 +3545,7 @@ func compileCatchExprNode(prog mut Program, ctx mut CompileUnitCtx, fb mut FnBui
 			continue
 		}
 		let patIdx = CompilePatternList(prog, ctx, fb, arm.Types, TypeVoid)
+		compileStmtBindPattern(prog, fb, patIdx, armNode)
 		EmitOp(prog, OpMatchPat, uint8(0), patIdx, uint32(0), uint32(0), fb.File, armNode)
 		let missJmp = EmitJumpOp(prog, OpJumpIfFalse, fb.File, armNode)
 		EmitOp(prog, OpPop, uint8(0), uint32(0), uint32(0), uint32(0), fb.File, armNode)

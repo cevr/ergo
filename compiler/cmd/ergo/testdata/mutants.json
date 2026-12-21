@@ -1465,8 +1465,8 @@
       "origin": "wf10 ERGO-TEST-EMITTED-RUNS-ONE-NATIVE-TEST-IMAGE",
       "file": "compiler/cmd/ergo/test_cmd.ergo",
       "decl": "testCmdEmittedPackage",
-      "from": "\tlet runner = laws.NativeImageRunner{NativeDir: imageDir, RuntimeObjs: testCmdRuntime(), Seed: seed, Host: host}\n",
-      "to": "\tlet runner = laws.NativeImageRunner{NativeDir: \"\", RuntimeObjs: [][]byte{}, Seed: seed, Host: host}\n",
+      "from": "\tlet runner = laws.NativeImageRunner{NativeDir: imageDir, RuntimeObjs: testCmdRuntime(), Seed: seed, Host: host, Links: links}\n",
+      "to": "\tlet runner = laws.NativeImageRunner{NativeDir: \"\", RuntimeObjs: [][]byte{}, Seed: seed, Host: host, Links: links}\n",
       "rule": "--emitted hands the native judge a work folder and the prebuilt runtime so the package's tests and laws link and run native images, never reading the interpreter's verdict without running an image.",
       "killers": ["compiler/cmd/ergo:EmittedRunsOneNativeTestImage"]
     },

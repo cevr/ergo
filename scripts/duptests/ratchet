@@ -1,2 +1,0 @@
-# Derived by go run ./scripts/duptests -write (LINT-DUPLICATE-TESTS-AND-LAWS): duplicate Go tests per root; a count may only fall. Do not edit.
-structural internal 50

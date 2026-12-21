@@ -880,21 +880,16 @@ Package `regex` implements typed byte regular expressions (`regex.Pattern`, `reg
 
 ## datafile
 
-Package `datafile` types a data file at check time: a content mapper reads the file into a `Tree`, finds its `Shape` and emits a record type per object shape and `Value`, the whole file as a typed value ([content-mappers.md, Data files](content-mappers.md#data-files)). It is a client of the codecs, which know nothing of content mapping.
+Package `datafile` types a data file at check time: a content mapper reads the file into an internal value tree, finds its `Shape` and emits a record type per object shape and `Value`, the whole file as a typed value ([content-mappers.md, Data files](content-mappers.md#data-files)). It is a client of the codecs, which know nothing of content mapping.
 
 | Declaration | Meaning |
 | --- | --- |
-| `type Tree = Null \| Bool \| Int \| Float \| Text \| List \| Object` | One value of a data file, whatever its format; an `Object`'s `Members` keep file order and a repeated key. |
-| `func TreeOf(r codec.Reader) Tree fails codec.WireWrongKind` | Reads the next value of any prelude Reader whole: the walk every format shares. A number with no fraction or exponent that fits int64 is an `Int`, any other a `Float`. |
 | `type Shape`, `type Field` | The kinds a value was seen with: `Nullable`, `Bools`, `Ints`, `Floats`, `Texts`, `Lists` with `Elem`, `Objects` with `Fields` (a key `Optional` when some object lacks it). |
-| `func ShapeOf(t Tree) Shape`, `func Join(a Shape, b Shape) Shape`, `func Fits(t Tree, s Shape) bool` | The shape of a value; the least shape both fit (an int with a float a float); whether a value is of a shape. |
-| `func FieldName(key string) string` | A key's exported field name: kebab, snake and spaces to CamelCase, `F` before a leading digit. |
-| `func Emit(target string, t Tree) content.MappedErgo`, `let CollisionCode` | The Ergo source of a value for the file stem `target`; two keys that give one field name are an Error of code `CollisionCode`. |
-| `func JSON(input content.ContentInput) content.MappedErgo` | The mapper of a `.json` file (`map *.json datafile.JSON`): std json's Reader, `TreeOf`, `Emit`; a syntax error is one Error at the reader's byte. |
+| `let CollisionCode` | The code of the Error a mapper reports for two keys of one object shape that give one field name: `"datafile-field"`. |
+| `func JSON(input content.ContentInput) content.MappedErgo` | The mapper of a `.json` file (`map *.json datafile.JSON`): std json's Reader, a syntax error is one Error at the reader's byte. |
 | `func JSONC`, `func JSON5`, `func TOML`, `func YAML`, `func CSV`, `func TSV`, `func TXT`, `func Markdown`, `func Env` (each `(input content.ContentInput) content.MappedErgo`) | The mappers of `.jsonc`, `.json5`, `.toml`, `.yaml`, `.csv`, `.tsv`, `.txt`, `.md` and `.env` files: the table of what each reads and declares is [content-mappers.md, Data files](content-mappers.md#data-files). |
-| `type Nothing` | The type of a value with no kind: an always-empty list's element, a key only ever null. |
 
-1. **Laws.** `ShapeJoinIsIdempotentCommutativeAndAssociative` (Join is a semilattice up to field order, the bottom its identity), `EveryValueFitsItsShape` (and Emit maps every value, null and `[]` included), `FitsSurvivesAJoin` and `FieldNamesAreDistinctIdentifiers` (every key gives an exported identifier, and Emit reports a collision exactly when two keys share one) ([Std laws](#std-laws)).
+1. **Laws.** `ShapeJoinIsIdempotentCommutativeAndAssociative` (the shape join is a semilattice up to field order, the bottom its identity), `EveryValueFitsItsShape` (and a mapper writes every value, null and `[]` included), `FitsSurvivesAJoin` and `FieldNamesAreDistinctIdentifiers` (every key gives an exported identifier, and a mapper reports a collision exactly when two keys share one) ([Std laws](#std-laws)).
 
 ## Pure bodies
 
