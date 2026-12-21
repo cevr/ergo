@@ -19,28 +19,33 @@ type Expander {
 	// inline derive, after its inline derives, with imported the std
 	// packages u's imports reach (load.Imported) and mapped the packages
 	// mapped from the file assets u imports, each at its import's path
-	// with its name (driver.AssetStem).
-	Expand(u load.Unit, srcs []string, imported []task.Package, mapped []load.Unit) Expanded,
+	// with its name (driver.AssetStem), and rows the program's extern rows
+	// (std's native.externs, load.StdExternRows), by which the evaluator
+	// runs an extern it has no native for.
+	Expand(u load.Unit, srcs []string, imported []task.Package, mapped []load.Unit, rows Map[string, load.ExternBody]) Expanded,
 
 	// GeneratedFilesFollow: the unit's own files come first and each
 	// generated file after them, so RemapOf finds a file's derive by its
 	// index alone.
 	law GeneratedFilesFollow(n int) {
 		let src = derivingSource(n)
-		let x = Expand(derivingUnit(src), []string{src}, []task.Package{}, []load.Unit{})
+		let x = Expand(derivingUnit(src), []string{src}, []task.Package{}, []load.Unit{}, Map[string, load.ExternBody]{})
 		x.Orig == 1 && x.Srcs.Len() == x.Orig+x.Gen.Len() && x.Unit.Files.Len() == x.Srcs.Len()
 	},
 
 	// MapAsset is the package the file asset a generates: its mapper
 	// (a's rule's) run on a's bytes and companions, with imported the
-	// packages the mapper reaches (load.Imported).
+	// packages the mapper reaches (load.Imported) and a's Rows the
+	// program's extern rows.
 	MapAsset(a Asset, imported []task.Package) MappedAsset,
 }
 
 // Asset is a mapped file asset an import names: what discovery found
 // (driver.DiscoverAsset), the package path it has, the import's file
-// (module-relative), the import's place in it, and the tables the
-// mapper's packages are read with.
+// (module-relative), the import's place in it, the tables the mapper's
+// packages are read with, and the program's extern rows (std's
+// native.externs, load.StdExternRows) the mapper's evaluation runs an
+// extern with no native by.
 type Asset {
 	Found  driver.DiscoveredAsset,
 	Path   string,
@@ -50,6 +55,7 @@ type Asset {
 	Line   int,
 	Column int,
 	Tab    load.Tables,
+	Rows   Map[string, load.ExternBody],
 }
 
 // MappedAsset is the package a file asset generates: its source when Ok,
@@ -75,8 +81,15 @@ func derivingUnit(src string) load.Unit {
 // packages of mapped (a check's mapped file assets, mapAssets) that u
 // imports in scope and the packages they import loaded: with no std ("")
 // or no inline derive, u as it is. A unit that imports no mapped package
-// loads what it did without them.
+// loads what it did without them. The Expander gets no extern rows (a
+// check hands it the program's, expandUnitRows).
 func ExpandUnit(u load.Unit, srcs []string, std string, mapped []load.Unit) Expanded needs fs.Files | Expander {
+	expandUnitRows(u, srcs, std, mapped, Map[string, load.ExternBody]{})
+}
+
+// expandUnitRows is ExpandUnit handing the Expander rows, the program's
+// extern rows (load.StdExternRows, read once by the check).
+func expandUnitRows(u load.Unit, srcs []string, std string, mapped []load.Unit, rows Map[string, load.ExternBody]) Expanded needs fs.Files | Expander {
 	if std == "" || !HasInlineDerive(u.Files) {
 		return Unexpanded(u, srcs)
 	}
@@ -88,7 +101,7 @@ func ExpandUnit(u load.Unit, srcs []string, std string, mapped []load.Unit) Expa
 		queue = queue.Concat(bind.Imports(m.Files))
 		held = held.Append(m.Path)
 	}
-	Expander.Expand(u, srcs, load.Imported(queue, held, load.ModuleOf(u.Dir), std), own)
+	Expander.Expand(u, srcs, load.Imported(queue, held, load.ModuleOf(u.Dir), std), own, rows)
 }
 
 // Expanded is a package after its inline derives are expanded: the unit
@@ -177,7 +190,7 @@ func inlineDerives(files []bind.File) []inlineDerive {
 type NoDerives {} implements Expander
 
 // Expand is u as it is, with a finding at each inline derive.
-func Expand(n NoDerives, u load.Unit, srcs []string, imported []task.Package, mapped []load.Unit) Expanded {
+func Expand(n NoDerives, u load.Unit, srcs []string, imported []task.Package, mapped []load.Unit, _ Map[string, load.ExternBody]) Expanded {
 	let mut x = Unexpanded(u, srcs)
 	for d in inlineDerives(u.Files) {
 		let p = u.Files[d.file].Parsed
@@ -198,7 +211,7 @@ func MapAsset(n NoDerives, a Asset, imported []task.Package) MappedAsset {
 // derive expression, and the unit comes back as it is.
 test NoDerivesRefusesAtTheDerive {
 	let src = derivingSource(7)
-	let x = NoDerives.Expand(derivingUnit(src), []string{src}, []task.Package{}, []load.Unit{})
+	let x = NoDerives.Expand(derivingUnit(src), []string{src}, []task.Package{}, []load.Unit{}, Map[string, load.ExternBody]{})
 	assert x.Diags.Len() == 1 && x.Gen.Len() == 0 && x.Srcs[0] == src
 	let d = x.Diags[0]
 	assert d.File == 0 && d.Offset == strings.Index(src, "f(7)") && d.Length == 4 && d.Code == "E_DERIVE"
@@ -247,7 +260,7 @@ type valueDeriver {} implements Expander
 
 // Expand is u with each inline derive a discard, and one generated file
 // for each package of mapped.
-func Expand(v valueDeriver, u load.Unit, srcs []string, imported []task.Package, mapped []load.Unit) Expanded {
+func Expand(v valueDeriver, u load.Unit, srcs []string, imported []task.Package, mapped []load.Unit, _ Map[string, load.ExternBody]) Expanded {
 	let mut x = Unexpanded(u, srcs)
 	let mut files = []bind.File{}
 	for i, f in u.Files {

@@ -8,12 +8,27 @@ func add(s mut S, i int, t string) {
 	s.b = s.b.AppendString(t)
 }
 
+func put(b mut []int, i int) { *b = (*b).Append(i) }
+
+func put2(b mut []int, i int) { put(b, i) }
+
+func set(m mut Map[int, int], i int) { *m = (*m).Put(i%4, i) }
+
+func say(b mut []byte, t string) { *b = (*b).AppendString(t) }
+
 func Main(argc int) int {
 	let mut u = U{at: S{xs: []int{}, m: Map[int, int]{}, b: []byte{}}, n: 0}
+	let mut ys = []int{}
+	let mut m = Map[int, int]{}
+	let mut bs = []byte{}
 	let t = "x"
 	for i in 0..argc {
 		add(&u.at, i, t)
 		u.at.xs = u.at.xs.Append(-i)
+		put(&ys, i)
+		put2(&ys, -i)
+		set(&m, i)
+		say(&bs, t)
 	}
-	u.at.xs[2] + u.at.xs[3] + int(u.at.b[0])
+	u.at.xs[2] + u.at.xs[3] + (int(u.at.b[0])+int(bs[0]))/2 + ys[0] + ys[1]
 }

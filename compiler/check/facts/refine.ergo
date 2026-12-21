@@ -429,7 +429,7 @@ func decide(s mut store.Store, w whereOf, t dense.ID[store.TKey]) (option.Option
 	}
 	match set(r, w.where) {
 	case Holds as h:
-		if h.Spans.Len() == 0 {
+		if h.Spans.Len() == 0 || !patternAllows(pat, h.Spans) {
 			refuse(w, "no value of \(shown) satisfies this where (types.md, Refinements 2)")
 		} else {
 			(option.Some{Value: Refinement{Len: isLen, Spans: h.Spans}}, pat, []diag.Diag{})
