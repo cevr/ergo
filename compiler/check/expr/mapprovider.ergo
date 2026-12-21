@@ -36,10 +36,11 @@ type MapSiteFile { File int, Pieces []syntax.Piece }
 type MapSitePlan { Files []MapSiteFile, Refusals []MapSiteRefusal, Sites int }
 
 // MapSitesMention is whether files may reach a Map with a provider by
-// their own text: a file that names Hashing as a name of its own or of
-// a package it imports (an implements clause, a bound, an alias, an
-// operation type that includes it; "Hashing [K]" with a space too), not a
-// field of that name (a syntax view's m.Hashing). A provider's type is
+// their own text: a file that names the type Hashing, its own or a
+// package's it imports (Hashing[K] in an implements clause, a bound or an
+// operation type that includes it, "Hashing [K]" with a space too, or an
+// alias = Hashing), not a field of that name (a syntax view's Hashing
+// field, m.Hashing). A provider's type is
 // declared by naming Hashing, so a package can hold a provider Map's site
 // only when it or a package it imports, at any depth, names it; the check
 // asks it of that closure (modcheck). It is a cost shortcut only:
@@ -55,7 +56,9 @@ func MapSitesMention(files []bind.File) bool {
 		for syntax.TokKind(p, j) != syntax.EOF {
 			if syntax.TokKind(p, j) == syntax.Ident && syntax.TokText(p, j) == "Hashing" {
 				let field = j >= 2 && syntax.TokKind(p, j-1) == syntax.Period && !(syntax.TokKind(p, j-2) == syntax.Ident && slices.Contains(names, syntax.TokText(p, j-2)))
-				if !field {
+				let named = if j >= 2 && syntax.TokKind(p, j-1) == syntax.Period { j - 2 } else { j }
+				let asType = syntax.TokKind(p, j+1) == syntax.LBrack || (named >= 1 && syntax.TokKind(p, named-1) == syntax.Assign)
+				if !field && asType {
 					return true
 				}
 			}
@@ -76,7 +79,7 @@ law MapSitesMentionReadsNamesNotFields(n int) {
 		"type F {} implements Hashing[string]\n",
 		"import maps\n\ntype F {} implements maps.Hashing[string]\n",
 		"import h maps\n\ntype F {} implements h.Hashing [string]\n",
-		"import x/y\n\nfunc f(m y.V) int { m.Hashing }\n",
+		"type V { Hashing int }\n\nfunc f(m V) int { m.Hashing }\n",
 		"// Hashing\nfunc f() string { \"Hashing\" }\n",
 		"func f[H Hashing[int]](h H) H { h }\n",
 	}
