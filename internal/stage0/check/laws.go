@@ -1260,6 +1260,9 @@ func (c *checker) checkLaw(law *Law) {
 			law.Ties[i] = nil
 		}
 	}
+	// A top-level law's pin and over clauses (lawclauses.go), typed in
+	// the package's scope, with the law's facts.
+	c.lawclausesCheck(law)
 	if law.ClaimEquation() {
 		c.checkClaimEquation(law)
 	} else if d.Rewrite != nil {
