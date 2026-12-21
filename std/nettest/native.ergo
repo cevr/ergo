@@ -2230,8 +2230,8 @@ type nativeAccepted { H int, Local string, Remote string }
 // far, the descriptors queued with the header, and whether it is whole.
 type nativeFrame { Hdr string, Data string, Fds []pipeQFD, Whole bool }
 
-// nativeNoFD is why a memory end's DupFD and a frame that carries
-// descriptors fail on the native route.
+// nativeNoFD is why a frame that carries descriptors fails on the native
+// route.
 let nativeNoFD = "no extern makes an FD from a pipe end: needs a row in std/native.externs"
 
 // nativeNewPipe is NetNewPipe on the native route: an empty memory
@@ -2271,7 +2271,39 @@ func nativeOps(p nativePipeBody) net.PipeOps {
 		Write:     func(h int, data string) fails net.Failed { try p.nativeWrite(h, data) },
 		SendFrame: func(h int, data string, n int) fails net.Failed { try p.nativeSendFrame(h, data, n) },
 		RecvFrame: func(h int, max int) string fails net.Failed | net.Unsupported { try p.nativeRecvFrame(h, max) },
-		DupFD:     func(h int) Never fails net.Failed | net.Unsupported { try p.nativeDupFD(h) },
+		DupFD:     func(h int) int fails net.Failed | net.Unsupported { try p.nativeDupFD(h) },
+		FdNum:     func(h int) int { p.nativeStep(func() int { p.mem.pipeFDFd(h) }) },
+		FdDup:     func(h int) int fails net.Failed { try p.nativeStep(func() int fails net.Failed { try p.mem.pipeFDDup(h) }) },
+		FdClose:   func(h int) {
+			p.nativeStep(func() bool {
+				p.mem.pipeFDClose(h)
+				true
+			})
+		},
+		FdIntoListener: func(h int) (int, string) fails net.Failed {
+			try p.nativeStep(func() (int, string) fails net.Failed {
+				let l = try p.mem.pipeFDIntoListener(h)
+				(l, p.mem.pipeListenerAddr(l))
+			})
+		},
+		FdIntoUnixListener: func(h int) (int, string) fails net.Failed {
+			try p.nativeStep(func() (int, string) fails net.Failed {
+				let l = try p.mem.pipeFDIntoUnixListener(h)
+				(l, p.mem.pipeListenerAddr(l))
+			})
+		},
+		FdIntoConn: func(h int) (int, string, string) fails net.Failed {
+			try p.nativeStep(func() (int, string, string) fails net.Failed {
+				let c = try p.mem.pipeFDIntoConn(h)
+				(c, p.mem.pipeConnLocal(c), p.mem.pipeConnRemote(c))
+			})
+		},
+		FdIntoUnixConn: func(h int) (int, string, string) fails net.Failed {
+			try p.nativeStep(func() (int, string, string) fails net.Failed {
+				let c = try p.mem.pipeFDIntoUnixConn(h)
+				(c, p.mem.pipeConnLocal(c), p.mem.pipeConnRemote(c))
+			})
+		},
 		SetUnlink: func(h int, unlink bool) { p.nativeSetUnlink(h, unlink) },
 		Close:     func(h int) { p.nativeClose(h) },
 	}
@@ -2509,20 +2541,299 @@ func nativeFrameStep(p nativePipeBody, h int, max int, fr nativeFrame) (pipeNetS
 // nativeFrameLen is the length a frame's 4-byte big-endian header gives.
 func nativeFrameLen(hdr string) int { int(hdr[0])*16777216 + int(hdr[1])*65536 + int(hdr[2])*256 + int(hdr[3]) }
 
-// nativeDupFD is DupFD on the listener or connection h: Go's failure of a
-// closed one, else Unsupported, as no extern makes an FD from a pipe end
-// (nativeNoFD).
-func nativeDupFD(p nativePipeBody, h int) Never fails net.Failed | net.Unsupported {
-	let s = p.mem.state.Get()
-	let hd = pipeFindHandle(s, h)
-	if hd.Kind == pipeTCPListener || hd.Kind == pipeUnixListener {
-		if hd.Closed || s.LStates[hd.State].Closed {
-			fail net.Failed{Reason: "use of closed listener"}
+// nativeDupFD is DupFD on the listener or connection h: the handle of a
+// new FD numbered from the network's own table, its end's references one
+// more, as Go's pipe makes one (runtime/v1/net/unix.go, UnixConn.DupFD:
+// "c.end.refs++; return &FD{pipe: p, kind: fdUnixConn, fdNum:
+// p.nextFDLocked(), pconn: c.end}"); Go's failure of a closed one.
+func nativeDupFD(p nativePipeBody, h int) int fails net.Failed | net.Unsupported {
+	try p.nativeStep(func() int fails net.Failed {
+		let k = pipeFindHandle(p.mem.state.Get(), h).Kind
+		if k == pipeTCPListener || k == pipeUnixListener {
+			try p.mem.pipeDupFDListener(h)
+		} else {
+			try p.mem.pipeDupFDConn(h)
 		}
-	} else if hd.Closed || s.CEnds[hd.State].Shut {
-		fail net.Failed{Reason: "use of closed network connection"}
+	})
+}
+
+// MemoryDupFDAgreesWithGo: an FD of a memory end of the drawn kind (TCP
+// or Unix listener, TCP or Unix connection), made by the native route's
+// DupFD and then duplicated, closed, converted into each kind, made again,
+// and its end closed (Close takes the end, so no step meets it closed),
+// gives the same numbers, addresses and failures as Go's NewPipe; once
+// all is closed, the end's references are zero.
+law MemoryDupFDAgreesWithGo(end uint8, steps []uint8) {
+	let k = int(end) % 4
+	let nb = nativeNewPipe()
+	let o = nb.nativeOps()
+	let p = NewPipe()
+	let mut goLn option.Option[net.Listener] = option.None
+	let mut goULn option.Option[net.UnixListener] = option.None
+	let mut goCt option.Option[net.Conn] = option.None
+	let mut goCu option.Option[net.UnixConn] = option.None
+	let mut nLn = -1
+	let mut nh = -1
+	if k == 0 || k == 2 {
+		let (gc, gl) = pipeGoListenCode(p, "127.0.0.1:0")
+		goLn = gl
+		let (nc, h) = nativeListenCode(nb, "127.0.0.1:0")
+		if gc != nc {
+			return false
+		}
+		nLn = h
+		nh = h
+	} else {
+		let (gc, gl) = pipeGoListenUnixCode(p, "a.sock")
+		goULn = gl
+		let (nc, h) = nativeListenUnixCode(nb, "a.sock")
+		if gc != nc {
+			return false
+		}
+		nLn = h
+		nh = h
 	}
-	fail net.Unsupported{Reason: nativeNoFD}
+	if k == 2 {
+		let addr = nb.mem.pipeListenerAddr(nLn)
+		let (gc, gct) = pipeGoDialCode(p, addr)
+		goCt = gct
+		let (nc, h) = nativeDialCode(nb, addr)
+		if gc != nc {
+			return false
+		}
+		nh = h
+	}
+	if k == 3 {
+		let (gc, gcu) = pipeGoDialUnixCode(p, "a.sock")
+		goCu = gcu
+		let (nc, h) = nativeDialUnixCode(nb, "a.sock")
+		if gc != nc {
+			return false
+		}
+		nh = h
+	}
+	let mut goFD option.Option[net.FD] = option.None
+	let mut nFD = -1
+	let mut same = true
+	let mut endOpen = true
+	for i, s in []uint8{3}.Concat(steps) {
+		if i > 16 || !same {
+			break
+		}
+		let step = int(s) % 5
+		if step == 3 {
+			goFD = memoryGoFDClose(goFD)
+			if nFD >= 0 {
+				o.FdClose(nFD)
+			}
+			let mut gc = "none"
+			if k == 0 {
+				let (l2, c, f) = pipeGoDupListenerStep(goLn)
+				goLn = l2
+				gc = c
+				goFD = f
+			} else if k == 1 {
+				let (l2, c, f) = pipeGoDupUnixListenerStep(goULn)
+				goULn = l2
+				gc = c
+				goFD = f
+			} else if k == 2 {
+				let (c2, c, f) = pipeGoDupConnStep(goCt)
+				goCt = c2
+				gc = c
+				goFD = f
+			} else {
+				let (c2, c, f) = pipeGoDupUnixConnStep(goCu)
+				goCu = c2
+				gc = c
+				goFD = f
+			}
+			let (nc, h) = if endOpen { memoryNativeDupCode(o, nh) } else { ("none", -1) }
+			nFD = h
+			same = gc == nc
+		} else if step == 0 {
+			let (g2, gc) = memoryGoFDDup(goFD)
+			goFD = g2
+			let (nc, h) = memoryNativeFDDupCode(o, nFD)
+			nFD = h
+			same = gc == nc
+		} else if step == 1 {
+			goFD = memoryGoFDClose(goFD)
+			if nFD >= 0 {
+				o.FdClose(nFD)
+			}
+			nFD = -1
+		} else if step == 2 {
+			let into = int(s/5) % 4
+			let gc = memoryGoInto(goFD, into)
+			goFD = option.None
+			let nc = memoryNativeIntoCode(o, nFD, into)
+			nFD = -1
+			same = gc == nc
+		} else {
+			goLn = pipeGoCloseListener(goLn)
+			goULn = pipeGoCloseUnixListener(goULn)
+			goCt = pipeGoCloseConn(goCt)
+			goCu = pipeGoCloseUnixConn(goCu)
+			if nh != nLn {
+				o.Close(nh)
+			}
+			o.Close(nLn)
+			endOpen = false
+		}
+	}
+	goFD = memoryGoFDClose(goFD)
+	if nFD >= 0 {
+		o.FdClose(nFD)
+	}
+	goLn = pipeGoCloseListener(goLn)
+	goULn = pipeGoCloseUnixListener(goULn)
+	goCt = pipeGoCloseConn(goCt)
+	goCu = pipeGoCloseUnixConn(goCu)
+	if nh != nLn {
+		o.Close(nh)
+	}
+	o.Close(nLn)
+	let st = nb.mem.state.Get()
+	let hd = pipeFindHandle(st, nh)
+	let refs = if k < 2 { st.LStates[hd.State].Refs } else { st.CEnds[hd.State].Refs }
+	same && refs == 0
+}
+
+// memoryNativeDupCode is DupFD on the native end h as the law compares
+// it: the FD's number, or the failure; and the FD's handle (-1 if none).
+func memoryNativeDupCode(o net.PipeOps, h int) (string, int) {
+	let fh = o.DupFD(h) catch {
+	case net.Failed as f:
+		return ("failed|" + f.Reason, -1)
+	case net.Unsupported as u:
+		return ("unsupported|" + u.Reason, -1)
+	}
+	("ok|\(o.FdNum(fh))", fh)
+}
+
+// memoryNativeFDDupCode duplicates the native FD fh and closes fh, as
+// memoryGoFDDup does on Go's: the new one's number and handle, or the
+// failure and fh kept (-1 when there was none).
+func memoryNativeFDDupCode(o net.PipeOps, fh int) (string, int) {
+	if fh < 0 {
+		return ("none", -1)
+	}
+	let nf = o.FdDup(fh) catch {
+	case net.Failed as f:
+		return ("failed|" + f.Reason, fh)
+	}
+	o.FdClose(fh)
+	("ok|\(o.FdNum(nf))", nf)
+}
+
+// memoryNativeIntoCode converts the native FD fh into the end of kind
+// into (0 TCP listener, 1 Unix listener, 2 TCP conn, 3 Unix conn) and
+// closes what it made: its names, or the failure.
+func memoryNativeIntoCode(o net.PipeOps, fh int, into int) string {
+	if fh < 0 {
+		return "none"
+	}
+	let named = memoryNativeInto(o, fh, into) catch {
+	case net.Failed as f:
+		return "failed|" + f.Reason
+	}
+	let (h, names) = named
+	o.Close(h)
+	"ok|" + names
+}
+
+// memoryNativeInto is the conversion of memoryNativeIntoCode: the end's
+// handle and its names.
+func memoryNativeInto(o net.PipeOps, fh int, into int) (int, string) fails net.Failed {
+	if into == 0 {
+		return try o.FdIntoListener(fh)
+	}
+	if into == 1 {
+		return try o.FdIntoUnixListener(fh)
+	}
+	let (h, local, remote) = if into == 2 { try o.FdIntoConn(fh) } else { try o.FdIntoUnixConn(fh) }
+	(h, local + "|" + remote)
+}
+
+// memoryGoFDClose closes Go's FD in o, if any.
+func memoryGoFDClose(o own option.Option[net.FD]) option.Option[net.FD] {
+	match o {
+	case option.Some[net.FD]{Value: fd}:
+		fd.Close()
+	case option.None:
+	}
+	option.None
+}
+
+// memoryGoFDDup duplicates Go's FD in o and closes it: the new one and its
+// number, or the failure and o kept.
+func memoryGoFDDup(o own option.Option[net.FD]) (option.Option[net.FD], string) {
+	match o {
+	case option.Some[net.FD]{Value: fd}:
+		let (gc, nfd) = pipeGoFDDupCode(fd)
+		match nfd {
+		case option.Some[net.FD]:
+			fd.Close()
+			(nfd, gc)
+		case option.None:
+			(option.Some[net.FD]{Value: fd}, gc)
+		}
+	case option.None:
+		(option.None, "none")
+	}
+}
+
+// memoryGoInto converts Go's FD in o into the end of kind into, as
+// memoryNativeIntoCode does.
+func memoryGoInto(o own option.Option[net.FD], into int) string {
+	match o {
+	case option.Some[net.FD]{Value: fd}:
+		if into == 0 {
+			let l = fd.IntoListener() catch {
+			case net.Failed as f:
+				return "failed|" + f.Reason
+			case net.Unsupported as u:
+				return "unsupported|" + u.Reason
+			}
+			let a = l.Addr()
+			l.Close()
+			return "ok|" + a
+		}
+		if into == 1 {
+			let l = fd.IntoUnixListener() catch {
+			case net.Failed as f:
+				return "failed|" + f.Reason
+			case net.Unsupported as u:
+				return "unsupported|" + u.Reason
+			}
+			let a = l.Addr()
+			l.Close()
+			return "ok|" + a
+		}
+		if into == 2 {
+			let c = fd.IntoConn() catch {
+			case net.Failed as f:
+				return "failed|" + f.Reason
+			case net.Unsupported as u:
+				return "unsupported|" + u.Reason
+			}
+			let names = c.LocalAddr() + "|" + c.RemoteAddr()
+			c.Close()
+			return "ok|" + names
+		}
+		let c = fd.IntoUnixConn() catch {
+		case net.Failed as f:
+			return "failed|" + f.Reason
+		case net.Unsupported as u:
+			return "unsupported|" + u.Reason
+		}
+		let names = c.LocalAddr() + "|" + c.RemoteAddr()
+		c.Close()
+		"ok|" + names
+	case option.None:
+		"none"
+	}
 }
 
 // nativeSetUnlink is SetUnlinkOnClose on the Unix listener h.
@@ -2669,9 +2980,9 @@ func nativeDialOrder(nb nativePipeBody, o net.PipeOps, p Pipe) bool {
 // read and close, and a Unix frame sent and received with no descriptor,
 // give the same addresses, bytes and failures; accept takes the dials in
 // their order. A step Go would wait on is drawn only when it need not
-// wait. DupFD and the transfer of a descriptor are outside it: no extern
-// makes an FD from a pipe end, so the native arm fails them Unsupported
-// (nativeNoFD) where Go's pipe makes one.
+// wait. DupFD is MemoryDupFDAgreesWithGo's; the transfer of a descriptor
+// is outside it: the native arm fails a frame that carries one
+// Unsupported (nativeNoFD) where Go's pipe sends it.
 law PipeNetAgreesWithGo(ops []uint8, data string) {
 	let nb = nativeNewPipe()
 	let o = nb.nativeOps()
