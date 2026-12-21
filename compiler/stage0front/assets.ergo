@@ -129,15 +129,15 @@ func RunMappedFileAsset(fsys fs.Files, modRoot string, modName string, pkgDir st
 		}
 	}
 	let res = contentmap.RunFileAsset(contentmap.FileAssetRequest{
-		Target:          pkgRelPath,
-		AssetPath:       discovered.CanonPath,
-		PackagePath:     pkgPath,
-		MediaKind:       filepath.Ext(discovered.RelPath),
-		Bytes:           discovered.Bytes,
-		Companions:      discovered.Companions,
-		MapperPkg:       discovered.Rule.MapperPkg,
-		MapperFunc:      discovered.Rule.MapperFunc,
-		Graph:           graph,
+		Target:      pkgRelPath,
+		AssetPath:   discovered.CanonPath,
+		PackagePath: pkgPath,
+		MediaKind:   filepath.Ext(discovered.RelPath),
+		Bytes:       discovered.Bytes,
+		Companions:  discovered.Companions,
+		MapperPkg:   discovered.Rule.MapperPkg,
+		MapperFunc:  discovered.Rule.MapperFunc,
+		Graph:       graph,
 		// No caller of RunMappedFileAsset holds std's table, so its walk
 		// carries none: an empty table fails closed, refusing a row-only
 		// extern the mapper reaches.

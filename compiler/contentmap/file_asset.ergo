@@ -186,15 +186,15 @@ func ExecuteMapperCached(req CachedRunRequest, runner MapperRunner) CachedRunRes
 
 // FileAssetRequest describes a file-level content import executed through ContentInput -> MappedErgo.
 type FileAssetRequest {
-	Target          string,
-	AssetPath       string,
-	PackagePath     string,
-	MediaKind       string,
-	Bytes           []byte,
-	Companions      []content.CompanionAsset,
-	MapperPkg       string,
-	MapperFunc      string,
-	Graph           PackageGraph,
+	Target      string,
+	AssetPath   string,
+	PackagePath string,
+	MediaKind   string,
+	Bytes       []byte,
+	Companions  []content.CompanionAsset,
+	MapperPkg   string,
+	MapperFunc  string,
+	Graph       PackageGraph,
 	// Rows are std's native.externs rows the evaluator runs
 	// (load.StdExternRows): the purity walk walks the body of each one the
 	// mapper reaches.

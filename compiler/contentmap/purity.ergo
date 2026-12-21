@@ -308,7 +308,7 @@ func inspectSingleParamType(p syntax.Parsed, paramsID dense.ID[syntax.Node]) (in
 }
 
 type purityWalker {
-	Graph       PackageGraph,
+	Graph PackageGraph,
 	// Rows are std's native.externs rows the evaluator runs
 	// (load.StdExternRows), by the extern's Go target.
 	Rows        Map[string, load.ExternBody],
