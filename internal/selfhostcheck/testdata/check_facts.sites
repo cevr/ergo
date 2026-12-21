@@ -15,6 +15,7 @@ case examples/adventure/cmd/adventure
 case examples/adventure/game
 case examples/adventure/world
 case examples/atlas/cmd/atlas
+case examples/atlas/cmd/atlas-env
 case examples/atlas/cmd/atlas-kernel
 case examples/atlas/drill
 case examples/atlas/settings
@@ -55,6 +56,10 @@ case examples/cborpack/cbor
 case examples/cborpack/cmd/cborpack
 case examples/cborpack/registry
 case examples/cells/cmd/cells
+case examples/cells/cmd/counter-tui
+case examples/cells/cmd/dash-tui
+case examples/cells/cmd/stars-tui
+case examples/cells/cmd/todo-tui
 case examples/cells/scenes
 case examples/chat/cmd/chat
 case examples/chat/memory
@@ -88,6 +93,11 @@ case examples/dash-gui/panel
 case examples/dash-gui/screen
 case examples/dash-gui/script
 case examples/dash-gui/synth
+case examples/datafiles/cmd/datafiles
+case examples/datafiles/deploy
+case examples/datafiles/fleet
+case examples/datafiles/notes
+case examples/datafiles/relay
 case examples/deploys/api
 case examples/deploys/cmd/deploys
 case examples/deploys/deploys
@@ -232,6 +242,16 @@ case examples/kvstore/cmd/kvstore
 case examples/kvstore/file
 case examples/kvstore/kv
 case examples/kvstore/memory
+case examples/landqueue/batch
+case examples/landqueue/cmd/landqueue
+case examples/landqueue/daemon
+case examples/landqueue/git
+case examples/landqueue/intake
+case examples/landqueue/land
+case examples/landqueue/memory
+case examples/landqueue/queue
+case examples/landqueue/runner
+case examples/landqueue/store
 case examples/lease-sync/cmd/lease-server
 case examples/lease-sync/cmd/lease-sync
 case examples/lease-sync/lease
@@ -486,7 +506,6 @@ case examples/timetable/timetable
 case examples/tn1-lint/cmd/tn1-lint
 case examples/tn1-lint/protocol
 case examples/tn1/cmd/tn1
-case examples/tn1/suite
 case examples/todo-gui/cmd/todo-gui
 case examples/todo-gui/script
 case examples/todo-gui/todo
@@ -537,6 +556,7 @@ case examples/vt/vt
 case examples/vt/width
 case examples/wasmhello/cmd/wasmhello
 case examples/wasmhello/numbers
+case examples/wayland-box/cmd/wayland-box
 case examples/weather/cmd/weather
 case examples/weather/memory
 case examples/weather/screen
@@ -671,26 +691,26 @@ case fact seed 97
 case fact seed 98
 case fact seed 99
 site conv extra in examples/atlas/settings: conv settings.ergo 182:3 ConfigError -> api.HostCapacity cell=false
-site conv extra in examples/fetchpool/pool: conv pool.ergo 79:2 domain.Offline -> domain.Conn cell=false
+site conv extra in examples/fetchpool/pool: conv pool.ergo 143:2 domain.Offline -> domain.Conn cell=false
 site conv extra in examples/station-stats/weather: conv faulty_gen_laws.ergo 15:2 Unreadable -> fs.Mapped cell=false
-site conv missing in examples/admit/memory: conv paths_faulty_concurrent_tests.ergo 86:42 Gate -> jobs.Gate cell=false
+site conv missing in examples/admit/memory: conv paths_faulty_concurrent_tests.ergo 87:42 Gate -> jobs.Gate cell=false
 site conv missing in examples/backups/keeper: conv faulty_tests.ergo 23:47 memory.Log -> backup.Backups cell=false
 site conv missing in examples/bookmarks/disk: conv paths_faulty_tests.ergo 236:42 fstest.Memory -> fs.Writes cell=false
 site conv missing in examples/csvreport/report: conv faulty_gen_laws.ergo 41:39 stubReportSource -> Source cell=false
 site conv missing in examples/deps/resolve: conv faulty_tests.ergo 52:38 Table -> Index cell=false
-site conv missing in examples/domain-search/loopback: conv explore.ergo 161:33 domainsrpc.Wire -> api.Transport[domainsapi.Request, domainsapi.Outcome] cell=false
+site conv missing in examples/domain-search/loopback: conv explore.ergo 156:32 domainsrpc.Wire -> api.Transport[domainsapi.Request, domainsapi.Outcome] cell=false
 site conv missing in examples/download/domain: conv faulty_tests.ergo 34:43 countingDownloader -> Downloader cell=false
-site conv missing in examples/fetchpool/pool: conv pool.ergo 118:44 retryFetcher -> domain.Fetcher cell=false
-site conv missing in examples/fetchpool/pool: conv pool.ergo 145:46 retryFetcher -> domain.Fetcher cell=false
+site conv missing in examples/fetchpool/pool: conv pool.ergo 182:44 retryFetcher -> domain.Fetcher cell=false
+site conv missing in examples/fetchpool/pool: conv pool.ergo 209:46 retryFetcher -> domain.Fetcher cell=false
 site conv missing in examples/fluid-gallery/cmd/fluid-gallery-web: conv main.ergo 31:23 fs.HostRoot -> fs.Root cell=false
 site conv missing in examples/gent/cmd/gent: conv main.ergo 75:70 fs.HostRoot -> fs.Root cell=false
 site conv missing in examples/jobs-web/cmd/jobs-web: conv main.ergo 45:9 fs.HostRoot -> fs.Root cell=false
-site conv missing in examples/jobs-web/loopback: conv api_explore_tests.ergo 147:33 jobsrpc.Wire -> api.Transport[jobsapi.Request, jobsapi.Outcome] cell=false
+site conv missing in examples/jobs-web/loopback: conv api_explore_tests.ergo 145:32 jobsrpc.Wire -> api.Transport[jobsapi.Request, jobsapi.Outcome] cell=false
 site conv missing in examples/jobs/cmd/jobs: conv main.ergo 57:119 fs.HostRoot -> fs.Root cell=false
-site conv missing in examples/limiter/loopback: conv api_explore_tests.ergo 151:33 limitsrpc.Wire -> api.Transport[limitsapi.Request, limitsapi.Outcome] cell=false
-site conv missing in examples/pipeline/surfaces: conv api_explore_tests.ergo 70:42 pipelinecli.Wire -> api.Transport[pipelineapi.Request, pipelineapi.Outcome, rpc.Transport] cell=false
-site conv missing in examples/pipeline/surfaces: conv api_explore_tests.ergo 81:42 pipelinemcp.Wire -> api.Transport[pipelineapi.Request, pipelineapi.Outcome, rpc.Transport] cell=false
-site conv missing in examples/pipeline/surfaces: conv api_explore_tests.ergo 92:42 pipelinerpc.Wire -> api.Transport[pipelineapi.Request, pipelineapi.Outcome] cell=false
+site conv missing in examples/limiter/loopback: conv api_explore_tests.ergo 149:32 limitsrpc.Wire -> api.Transport[limitsapi.Request, limitsapi.Outcome] cell=false
+site conv missing in examples/pipeline/surfaces: conv api_explore_tests.ergo 72:42 pipelinecli.Wire -> api.Transport[pipelineapi.Request, pipelineapi.Outcome, rpc.Transport] cell=false
+site conv missing in examples/pipeline/surfaces: conv api_explore_tests.ergo 83:42 pipelinemcp.Wire -> api.Transport[pipelineapi.Request, pipelineapi.Outcome, rpc.Transport] cell=false
+site conv missing in examples/pipeline/surfaces: conv api_explore_tests.ergo 94:42 pipelinerpc.Wire -> api.Transport[pipelineapi.Request, pipelineapi.Outcome] cell=false
 site conv missing in examples/pipeline/surfaces: conv laws.ergo 238:11 pipelinerpc.Wire -> api.Transport[pipelineapi.Request, pipelineapi.Outcome] cell=false
 site conv missing in examples/qualify/providers: conv providers.ergo 73:18 memory.Dirs -> infra.Driver[memory.DirProps, memory.Dir] cell=false
 site conv missing in examples/qualify/providers: conv providers.ergo 74:18 memory.Files -> infra.Driver[memory.FileProps, memory.File] cell=false
@@ -699,10 +719,5 @@ site conv missing in examples/qualify/providers: conv providers.ergo 89:17 local
 site conv missing in examples/quota/console: conv faulty_tests.ergo 35:44 memory.Store -> quota.Store cell=false
 site conv missing in examples/router/cmd/router: conv main.ergo 37:38 embed.FS -> fs.Files cell=false
 site conv missing in examples/router/cmd/router: conv main.ergo 63:39 embed.FS -> fs.Files cell=false
-site conv missing in examples/router/memory: conv paths_model_tests.ergo 398:47 Directory -> route.Registry cell=false
+site conv missing in examples/router/memory: conv paths_model_tests.ergo 413:47 Directory -> route.Registry cell=false
 site conv missing in examples/station-stats/weather: conv faulty_gen_laws.ergo 38:41 stubWeatherReadings -> Readings cell=false
-site with missing in examples/pipeline/deploy: with stack.ergo 59:3 op 0: infra.Kind[local.DirProps, local.Dir] <- #0
-site with missing in examples/pipeline/deploy: with stack.ergo 59:3 op 0: infra.Kind[local.FileProps, local.File] <- #1
-site with missing in examples/pipeline/deploy: with stack.ergo 59:3 op 0: infra.Kind[local.ProcessProps, local.Process] <- #2
-site with missing in examples/relay/cmd/relay: with main.ergo 23:2 op 0: chat.Codec[chat.Join] <- #2
-site with missing in examples/relay/cmd/relay: with main.ergo 23:2 op 0: chat.Codec[chat.Note] <- #1
