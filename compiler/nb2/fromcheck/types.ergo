@@ -285,7 +285,8 @@ func typesRowValue(pb mut Pb, at int, t dense.ID[store.TKey], subst []int) int f
 	if ts.Len() == 1 {
 		return ts[0]
 	}
-	failUnion(pb, slices.SortFunc(ts, func(a int, b int) int { strings.Compare(pb.tab.Types[a].Key, pb.tab.Types[b].Key) }))
+	let sorted = slices.SortFunc(ts, func(a int, b int) int { strings.Compare(pb.tab.Types[a].Key, pb.tab.Types[b].Key) })
+	failUnion(pb, sorted)
 }
 
 // ATypeArgumentThatIsARowValueLowersAsTheGoRouteRunsIt: a row value
