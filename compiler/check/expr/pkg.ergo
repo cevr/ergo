@@ -898,7 +898,7 @@ func Load(s mut store.Store, files []bind.File, u bind.Uses, ps bind.Parents, ex
 			continue
 		}
 		match store.Lookup(*s, recs[i].Name) {
-		case option.Some{Value: d}:
+		case option.Some{d}:
 			let di = dense.Index(d)
 			if di < roles.Len() && roles[di].Name != "" {
 				recs[i] = Rec{..recs[i], Op: true, Fields: slices.Transform(roles[di].Members, func(m types.RoleMember) Field { Field{Name: m.Name, T: m.Sig} })}

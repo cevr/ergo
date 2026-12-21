@@ -1732,7 +1732,7 @@ func callReleasesProvider(s mut store.Store, k Pkg, op dense.ID[store.TKey], nam
 		closer = dense.OptOf(op)
 	} else {
 		match callRoleOf(s, k, op) {
-		case option.Some{Value: role}:
+		case option.Some{role}:
 			for inc in role.Includes {
 				if callIsCloser(*s, k, inc) {
 					closer = dense.OptOf(inc)
@@ -1743,9 +1743,9 @@ func callReleasesProvider(s mut store.Store, k Pkg, op dense.ID[store.TKey], nam
 		}
 	}
 	match dense.Unpack(closer) {
-	case option.Some{Value: c}:
+	case option.Some{c}:
 		match callRoleOf(s, k, c) {
-		case option.Some{Value: role}:
+		case option.Some{role}:
 			for m in role.Members {
 				if m.Name == name && !m.Fallible {
 					return true
