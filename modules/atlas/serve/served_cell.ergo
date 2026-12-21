@@ -526,4 +526,3 @@ func servedCellLawServe(ops []int, commit bool) string {
 		""
 	}
 }
-
