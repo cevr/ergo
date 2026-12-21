@@ -464,7 +464,7 @@ func PackageRest(o PackageOutcome, multi bool, written string) string {
 			match owed.Get(line) {
 			case option.Some as n:
 				if n.Value > 0 {
-					owed = owed.Put(line, n.Value - 1)
+					owed = owed.Put(line, n.Value-1)
 					continue
 				}
 			case option.None:
@@ -481,7 +481,7 @@ func verdictTests(n int, failMask uint32) string {
 	let mut b = strings.NewBuilder()
 	let mut bits = failMask
 	for i in 0..n {
-		b.WriteString(if bits % uint32(2) == uint32(1) { "test T\(i) {\n\tassert 1 == 2\n}\n\n" } else { "test T\(i) {\n\tassert 1 == 1\n}\n\n" })
+		b.WriteString(if bits%uint32(2) == uint32(1) { "test T\(i) {\n\tassert 1 == 2\n}\n\n" } else { "test T\(i) {\n\tassert 1 == 1\n}\n\n" })
 		bits = bits / uint32(2)
 	}
 	b.String()
@@ -496,13 +496,13 @@ func verdictTests(n int, failMask uint32) string {
 // Mutants: testexec-verdicts-written-after-the-last-obligation,
 // testexec-handed-on-law-writes-its-undecided-line.
 law VerdictsWrittenWhenObligationsEnd(size uint8, failMask uint32, handOn uint8) {
-	let n = 1 + int(size % uint8(5))
+	let n = 1 + int(size%uint8(5))
 	let h = int(handOn) % (n + 1)
 	let mut want = []string{}
 	let mut words = []string{}
 	let mut bits = failMask
 	for i in 0..n {
-		let failing = bits % uint32(2) == uint32(1)
+		let failing = bits%uint32(2) == uint32(1)
 		bits = bits / uint32(2)
 		if i != h {
 			want = want.Append("T\(i)")
@@ -535,7 +535,7 @@ law VerdictsWrittenWhenObligationsEnd(size uint8, failMask uint32, handOn uint8)
 		return false
 	}
 	for i, w in writes {
-		if !strings.HasPrefix(w, words[i] + "T") {
+		if !strings.HasPrefix(w, words[i]+"T") {
 			return false
 		}
 	}

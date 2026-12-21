@@ -600,111 +600,111 @@ func testCmdRun(args []string, workDir string, environ []string, exe string, hos
 	let verdictLog = testexec.NewVerdictRecorder()
 	let verdictOut = testCmdVerdictOut{held: if opts.Json { option.None } else { option.Some[Context[io.Stdout]]{Value: InForce[io.Stdout]()} }, log: verdictLog}
 	with context { testexec.VerdictSink: verdictOut } {
-	for idx, tid in selectedTargetIDs {
-		testCmdVerdictsEnd(outcomes, multi, checkTree.TreeFailed, verdictLog)
-		let sel = selections[idx]
-		let label = pkgLabels[idx]
-		if multi {
-			testexec.VerdictSink.Verdict("package " + label + "\n")
-		}
-		let tKey = targetTbl.TimingKeys[int(tid)]
-		let pkgPath = driver.PackagePath(pkgStore, targetTbl.PkgIndices[int(tid)])
-		let receiptPath = receiptPathOf(opts.Receipt, selectedTargetIDs.Len(), pkgPath)
-		if checkTree.FailByTarget[int(tid)] {
-			outcomes = outcomes.Append(checkFailedOutcome(label, tKey, checkTree.DiagsByTarget[int(tid)]))
-			continue
-		}
-		if sel.Empty || sel.HasError {
-			let emptyOut = testexec.ExecuteEmptyTestTarget(label, tKey, checkRep.Revision, sel, effSeed, receiptPath, testReceiptTarget) catch {
-			case fs.NotFound as nf:
-				emitTestError(opts.Json, 2, nf.Path+": not found")
-				return 2
-			case fs.Denied as dn:
-				emitTestError(opts.Json, 2, dn.Path+": permission denied")
-				return 2
-			case fs.Failed as ff:
-				emitTestError(opts.Json, 2, ff.Path+": "+ff.Reason)
-				return 2
+		for idx, tid in selectedTargetIDs {
+			testCmdVerdictsEnd(outcomes, multi, checkTree.TreeFailed, verdictLog)
+			let sel = selections[idx]
+			let label = pkgLabels[idx]
+			if multi {
+				testexec.VerdictSink.Verdict("package " + label + "\n")
 			}
-			if sel.HasError && sel.ErrorCode == 1 && opts.Law != "" {
-				outcomes = outcomes.Append(testexec.PackageOutcome{..emptyOut, Stderr: emptyOut.Stderr + "error: no law " + opts.Law + "\n"})
+			let tKey = targetTbl.TimingKeys[int(tid)]
+			let pkgPath = driver.PackagePath(pkgStore, targetTbl.PkgIndices[int(tid)])
+			let receiptPath = receiptPathOf(opts.Receipt, selectedTargetIDs.Len(), pkgPath)
+			if checkTree.FailByTarget[int(tid)] {
+				outcomes = outcomes.Append(checkFailedOutcome(label, tKey, checkTree.DiagsByTarget[int(tid)]))
 				continue
 			}
-			outcomes = outcomes.Append(emptyOut)
-			continue
-		}
-		let source = testCmdCaseSource(workDir, effTargets, driver.PackageDir(pkgStore, targetTbl.PkgIndices[int(tid)]))
-		let caseHost = testCmdHostFor(host, source)
-		let pkgPats = testexec.EvalPatterns{
-			Filter:  evalPats.Filter,
-			Skip:    if sel.ResolvedSkipLaw != "" && opts.SkipLaw == "" { "" } else { evalPats.Skip },
-			SkipLaw: sel.ResolvedSkipLaw,
-		}
-		let want = declaredVerdictNames(obStore, targetTbl.PkgIndices[int(tid)], evalSel, pkgPats)
-		if opts.Explore != "" || opts.Schedule != "" {
-			if selectedTargetIDs.Len() != 1 {
-				emitTestError(opts.Json, 2, "ergo test: a schedule search runs one package, not \(selectedTargetIDs.Len())")
-				return 2
-			}
-			return exploreCmdSearch(opts, source, pkgPath, loaded, stdDir, want)
-		}
-		if opts.Emitted {
-			let emittedOutcome = testCmdEmittedPackage(opts, label, tKey, pkgPath, source, imageCacheRoot, loaded, stdDir, want, effSeed, checkRep.Revision, receiptPath, caseHost, driver.PackageRootCLinks(pkgStore, targetTbl.PkgIndices[int(tid)])) catch {
-			case testCmdEmitError as e:
-				emitTestError(opts.Json, 2, e.Message)
-				return 2
-			}
-			outcomes = outcomes.Append(emittedOutcome)
-			continue
-		}
-		if compileErrs.Len() > 0 {
-			outcomes = outcomes.Append(refusedOutcome(label, tKey, testexec.RefusalOf(pkgPath, "", "the evaluator cannot compile the program: "+compileErrs[0].Reason)))
-			continue
-		}
-		if opts.EvalKinds {
-			let at = eval.PackageIndex(evalProg, pkgPath)
-			if at >= 0 {
-				io.Stderr.Eprintln("ergo test: evaluator compiled " + pkgPath + ": " + eval.KindsCompiled(evalProg, uint32(at)))
-			}
-		}
-		let (stored, badStored) = storedCasesOf(casesPath, pkgPath, want)
-		if badStored != "" {
-			outcomes = outcomes.Append(refusedOutcome(label, tKey, testexec.RefusalOf(pkgPath, "", badStored)))
-			continue
-		}
-		let a = testexec.EvaluatePackageStates(&evalProg, pkgPath, want, evalSel, pkgPats, effSeed, source, stored, opts.States) catch {
-		case testexec.Undecided as u:
-			if secondTierNames(u).Len() == 0 {
-				outcomes = outcomes.Append(refusedOutcome(label, tKey, u))
+			if sel.Empty || sel.HasError {
+				let emptyOut = testexec.ExecuteEmptyTestTarget(label, tKey, checkRep.Revision, sel, effSeed, receiptPath, testReceiptTarget) catch {
+				case fs.NotFound as nf:
+					emitTestError(opts.Json, 2, nf.Path+": not found")
+					return 2
+				case fs.Denied as dn:
+					emitTestError(opts.Json, 2, dn.Path+": permission denied")
+					return 2
+				case fs.Failed as ff:
+					emitTestError(opts.Json, 2, ff.Path+": "+ff.Reason)
+					return 2
+				}
+				if sel.HasError && sel.ErrorCode == 1 && opts.Law != "" {
+					outcomes = outcomes.Append(testexec.PackageOutcome{..emptyOut, Stderr: emptyOut.Stderr + "error: no law " + opts.Law + "\n"})
+					continue
+				}
+				outcomes = outcomes.Append(emptyOut)
 				continue
 			}
-			let (nativeProg, nativeRoot) = nativeTestProgram(loaded, pkgPath, driver.PackageDir(pkgStore, targetTbl.PkgIndices[int(tid)]), stdDir)
-			let tiered = secondTierPackage(label, tKey, u, caseHost, nativeProg, nativeRoot, nativeExterns(stdDir), testCmdCacheRoot(environ), effSeed, driver.PackageRootCLinks(pkgStore, targetTbl.PkgIndices[int(tid)]))
-			if receiptPath != "" && tiered.ExitCode != 2 {
-				let text = testexec.FormatLawReceiptJSON(source, checkRep.Revision, effSeed, testReceiptTarget, receiptEntriesOf(tiered.Stdout))
-				let writeFailed = writeReceipt(receiptPath, text)
-				if writeFailed != "" {
-					emitTestError(opts.Json, 2, writeFailed)
+			let source = testCmdCaseSource(workDir, effTargets, driver.PackageDir(pkgStore, targetTbl.PkgIndices[int(tid)]))
+			let caseHost = testCmdHostFor(host, source)
+			let pkgPats = testexec.EvalPatterns{
+				Filter:  evalPats.Filter,
+				Skip:    if sel.ResolvedSkipLaw != "" && opts.SkipLaw == "" { "" } else { evalPats.Skip },
+				SkipLaw: sel.ResolvedSkipLaw,
+			}
+			let want = declaredVerdictNames(obStore, targetTbl.PkgIndices[int(tid)], evalSel, pkgPats)
+			if opts.Explore != "" || opts.Schedule != "" {
+				if selectedTargetIDs.Len() != 1 {
+					emitTestError(opts.Json, 2, "ergo test: a schedule search runs one package, not \(selectedTargetIDs.Len())")
+					return 2
+				}
+				return exploreCmdSearch(opts, source, pkgPath, loaded, stdDir, want)
+			}
+			if opts.Emitted {
+				let emittedOutcome = testCmdEmittedPackage(opts, label, tKey, pkgPath, source, imageCacheRoot, loaded, stdDir, want, effSeed, checkRep.Revision, receiptPath, caseHost, driver.PackageRootCLinks(pkgStore, targetTbl.PkgIndices[int(tid)])) catch {
+				case testCmdEmitError as e:
+					emitTestError(opts.Json, 2, e.Message)
+					return 2
+				}
+				outcomes = outcomes.Append(emittedOutcome)
+				continue
+			}
+			if compileErrs.Len() > 0 {
+				outcomes = outcomes.Append(refusedOutcome(label, tKey, testexec.RefusalOf(pkgPath, "", "the evaluator cannot compile the program: "+compileErrs[0].Reason)))
+				continue
+			}
+			if opts.EvalKinds {
+				let at = eval.PackageIndex(evalProg, pkgPath)
+				if at >= 0 {
+					io.Stderr.Eprintln("ergo test: evaluator compiled " + pkgPath + ": " + eval.KindsCompiled(evalProg, uint32(at)))
+				}
+			}
+			let (stored, badStored) = storedCasesOf(casesPath, pkgPath, want)
+			if badStored != "" {
+				outcomes = outcomes.Append(refusedOutcome(label, tKey, testexec.RefusalOf(pkgPath, "", badStored)))
+				continue
+			}
+			let a = testexec.EvaluatePackageStates(&evalProg, pkgPath, want, evalSel, pkgPats, effSeed, source, stored, opts.States) catch {
+			case testexec.Undecided as u:
+				if secondTierNames(u).Len() == 0 {
+					outcomes = outcomes.Append(refusedOutcome(label, tKey, u))
+					continue
+				}
+				let (nativeProg, nativeRoot) = nativeTestProgram(loaded, pkgPath, driver.PackageDir(pkgStore, targetTbl.PkgIndices[int(tid)]), stdDir)
+				let tiered = secondTierPackage(label, tKey, u, caseHost, nativeProg, nativeRoot, nativeExterns(stdDir), testCmdCacheRoot(environ), effSeed, driver.PackageRootCLinks(pkgStore, targetTbl.PkgIndices[int(tid)]))
+				if receiptPath != "" && tiered.ExitCode != 2 {
+					let text = testexec.FormatLawReceiptJSON(source, checkRep.Revision, effSeed, testReceiptTarget, receiptEntriesOf(tiered.Stdout))
+					let writeFailed = writeReceipt(receiptPath, text)
+					if writeFailed != "" {
+						emitTestError(opts.Json, 2, writeFailed)
+						return 2
+					}
+				}
+				outcomes = outcomes.Append(tiered)
+				continue
+			}
+			if opts.Reach {
+				io.Stderr.Eprint(a.Reach)
+			}
+			if receiptPath != "" {
+				let text = testexec.FormatLawReceiptJSON(source, checkRep.Revision, effSeed, testReceiptTarget, receiptEntriesOf(a.Stdout))
+				let failed = writeReceipt(receiptPath, text)
+				if failed != "" {
+					emitTestError(opts.Json, 2, failed)
 					return 2
 				}
 			}
-			outcomes = outcomes.Append(tiered)
-			continue
+			outcomes = outcomes.Append(testexec.ParseChildTestOutput(label, tKey, a.Stdout, a.Stderr, a.Exit, int64(0)))
 		}
-		if opts.Reach {
-			io.Stderr.Eprint(a.Reach)
-		}
-		if receiptPath != "" {
-			let text = testexec.FormatLawReceiptJSON(source, checkRep.Revision, effSeed, testReceiptTarget, receiptEntriesOf(a.Stdout))
-			let failed = writeReceipt(receiptPath, text)
-			if failed != "" {
-				emitTestError(opts.Json, 2, failed)
-				return 2
-			}
-		}
-		outcomes = outcomes.Append(testexec.ParseChildTestOutput(label, tKey, a.Stdout, a.Stderr, a.Exit, int64(0)))
-	}
-	testCmdVerdictsEnd(outcomes, multi, checkTree.TreeFailed, verdictLog)
+		testCmdVerdictsEnd(outcomes, multi, checkTree.TreeFailed, verdictLog)
 	}
 
 	if checkTree.TreeFailed {
