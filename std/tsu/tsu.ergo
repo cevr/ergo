@@ -1,0 +1,83 @@
+import core
+import sync
+import task
+import testing
+import time
+
+type tsuFail {}
+
+type tsuCap { closes sync.Ref[int], wrong sync.Ref[int] } implements core.Closer
+
+func Close(c tsuCap) { c.closes.Update(func(v int) int { v + 1 }) }
+
+func tsuUse(c tsuCap) {
+	if c.closes.Get() > 0 {
+		c.wrong.Update(func(v int) int { v + 1 })
+	}
+}
+
+// own parameter root, the Task awaited only when n > 0.
+func tsuParam(held own tsuCap, n int) needs time.Scheduler {
+	let t = task.Go(func() int fails tsuFail needs time.Scheduler {
+		time.Scheduler.Sleep(1s)
+		tsuUse(held)
+		0
+	})
+	if n > 0 {
+		let _ = task.ExitOf(t)
+	}
+}
+
+// let root, the same.
+func tsuLet(closes sync.Ref[int], wrong sync.Ref[int], n int) needs time.Scheduler {
+	let held = tsuCap{closes: closes, wrong: wrong}
+	let t = task.Go(func() int fails tsuFail needs time.Scheduler {
+		time.Scheduler.Sleep(1s)
+		tsuUse(held)
+		0
+	})
+	if n > 0 {
+		let _ = task.ExitOf(t)
+	}
+}
+
+// tsuRun: closes*10 + wrong, read 5s after the frame ended.
+func tsuRun(param bool, n int) int {
+	let c = testing.NewVirtualClock(0)
+	let closes = sync.NewRef[int](0)
+	let wrong = sync.NewRef[int](0)
+	with context { time.Scheduler: c, time.Clock: c } {
+		let t = task.Go() {
+			if param {
+				tsuParam(tsuCap{closes: closes, wrong: wrong}, n)
+			} else {
+				tsuLet(closes, wrong, n)
+			}
+			time.Scheduler.Sleep(5s)
+			0
+		}
+		let _ = task.ExitOf(t)
+		closes.Get()*10 + wrong.Get()
+	}
+}
+
+law TsuParamAwait0Ok(z bool) { tsuRun(true, 0) == 10 }
+law TsuParamAwait0C0W0(z bool) { tsuRun(true, 0) == 0 }
+law TsuParamAwait0C1W1(z bool) { tsuRun(true, 0) == 11 }
+law TsuParamAwait0C2W0(z bool) { tsuRun(true, 0) == 20 }
+law TsuParamAwait0C2W1(z bool) { tsuRun(true, 0) == 21 }
+law TsuParamAwait1Ok(z bool) { tsuRun(true, 1) == 10 }
+law TsuParamAwait1C0W0(z bool) { tsuRun(true, 1) == 0 }
+law TsuParamAwait1C1W1(z bool) { tsuRun(true, 1) == 11 }
+law TsuParamAwait1C2W0(z bool) { tsuRun(true, 1) == 20 }
+law TsuParamAwait1C2W1(z bool) { tsuRun(true, 1) == 21 }
+law TsuLetAwait0Ok(z bool) { tsuRun(false, 0) == 10 }
+law TsuLetAwait0C0W0(z bool) { tsuRun(false, 0) == 0 }
+law TsuLetAwait0C1W1(z bool) { tsuRun(false, 0) == 11 }
+law TsuLetAwait0C2W0(z bool) { tsuRun(false, 0) == 20 }
+law TsuLetAwait0C2W1(z bool) { tsuRun(false, 0) == 21 }
+law TsuLetAwait1Ok(z bool) { tsuRun(false, 1) == 10 }
+law TsuLetAwait1C0W0(z bool) { tsuRun(false, 1) == 0 }
+law TsuLetAwait1C1W1(z bool) { tsuRun(false, 1) == 11 }
+law TsuLetAwait1C2W0(z bool) { tsuRun(false, 1) == 20 }
+law TsuLetAwait1C2W1(z bool) { tsuRun(false, 1) == 21 }
