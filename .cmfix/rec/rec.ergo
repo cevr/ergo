@@ -1,0 +1,12 @@
+import content
+import time
+
+func Rec(field string) content.Plan {
+	content.Plan{Mapper: mapRec, MediaKind: "rec", Bytes: field.Bytes(), Companions: []content.CompanionAsset{}}
+}
+
+func mapRec(input content.ContentInput) content.MappedErgo {
+	let d = time.DurationText(duration(int64(1500000000)))
+	let src = "type " + input.Target + " { " + input.Bytes.Text() + " string }\n\nfunc Dur() string { \"" + d + "\" }\n"
+	content.MappedErgo{Source: src, Spans: content.SourceSpanMap{[]content.SpanMapping{}}, Diags: []content.MapperDiag{}, Digest: []byte{}}
+}

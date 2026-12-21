@@ -1,0 +1,291 @@
+import compiler/check/bind
+import compiler/check/diag
+import compiler/check/load
+import compiler/check/task
+import compiler/driver
+import compiler/syntax
+import dense
+import fs
+import fstest
+import option
+import slices
+import strings
+
+// Expander expands a package's inline derives before it is bound: ergo
+// binds the one on the evaluator (contentmap.Expanding), ergo-nb2 binds
+// NoDerives. It reads no file: ExpandUnit reads what it needs.
+type Expander {
+	// Expand is the unit u, whose files have the texts srcs and some
+	// inline derive, after its inline derives, with imported the std
+	// packages u's imports reach (load.Imported) and mapped the packages
+	// mapped from the file assets u imports, each at its import's path
+	// with its name (driver.AssetStem), and rows the program's extern rows
+	// (std's native.externs, load.StdExternRows), by which the evaluator
+	// runs an extern it has no native for.
+	Expand(u load.Unit, srcs []string, imported []task.Package, mapped []load.Unit, rows Map[string, load.ExternBody]) Expanded,
+
+	// GeneratedFilesFollow: the unit's own files come first and each
+	// generated file after them, so RemapOf finds a file's derive by its
+	// index alone.
+	law GeneratedFilesFollow(n int) {
+		let src = derivingSource(n)
+		let x = Expand(derivingUnit(src), []string{src}, []task.Package{}, []load.Unit{}, Map[string, load.ExternBody]{})
+		x.Orig == 1 && x.Srcs.Len() == x.Orig+x.Gen.Len() && x.Unit.Files.Len() == x.Srcs.Len()
+	},
+
+	// MapAsset is the package the file asset a generates: its mapper
+	// (a's rule's) run on a's bytes and companions, with imported the
+	// packages the mapper reaches (load.Imported) and a's Rows the
+	// program's extern rows.
+	MapAsset(a Asset, imported []task.Package) MappedAsset,
+}
+
+// Asset is a mapped file asset an import names: what discovery found
+// (driver.DiscoverAsset), the package path it has, the import's file
+// (module-relative), the import's place in it, the tables the mapper's
+// packages are read with, and the program's extern rows (std's
+// native.externs, load.StdExternRows) the mapper's evaluation runs an
+// extern with no native by.
+type Asset {
+	Found  driver.DiscoveredAsset,
+	Path   string,
+	Import string,
+	Offset int,
+	Length int,
+	Line   int,
+	Column int,
+	Tab    load.Tables,
+	Rows   Map[string, load.ExternBody],
+}
+
+// MappedAsset is the package a file asset generates: its source when Ok,
+// the findings of its mapper (each File module-relative), and At, the
+// finding at an offset and length of the source, written in the asset
+// or its companion.
+type MappedAsset { Ok bool, Source string, Findings []Finding, At func(int, int, string, string) Finding }
+
+// derivingSource is a file whose one type is an inline derive with
+// argument n.
+func derivingSource(n int) string {
+	"type T derive f(\(n))\n\nfunc g() {}\n"
+}
+
+// derivingUnit is the package main of the one file a.ergo with the text
+// src.
+func derivingUnit(src string) load.Unit {
+	load.Unit{Tab: load.TablesOf("", ""), Files: []bind.File{bind.File{Name: "a.ergo", Parsed: syntax.Parse(src)}}, Paths: []string{"a.ergo"}, Path: "main", Dir: "."}
+}
+
+// ExpandUnit is the unit u, whose files have the texts srcs, after its
+// inline derives (the bound Expander's), reading std from std, with the
+// packages of mapped (a check's mapped file assets, mapAssets) that u
+// imports in scope and the packages they import loaded: with no std ("")
+// or no inline derive, u as it is. A unit that imports no mapped package
+// loads what it did without them. The Expander gets no extern rows (a
+// check hands it the program's, expandUnitRows).
+func ExpandUnit(u load.Unit, srcs []string, std string, mapped []load.Unit) Expanded needs fs.Files | Expander {
+	expandUnitRows(u, srcs, std, mapped, Map[string, load.ExternBody]{})
+}
+
+// expandUnitRows is ExpandUnit handing the Expander rows, the program's
+// extern rows (load.StdExternRows, read once by the check).
+func expandUnitRows(u load.Unit, srcs []string, std string, mapped []load.Unit, rows Map[string, load.ExternBody]) Expanded needs fs.Files | Expander {
+	if std == "" || !HasInlineDerive(u.Files) {
+		return Unexpanded(u, srcs)
+	}
+	let imports = bind.Imports(u.Files)
+	let own = slices.Filter(mapped, func(m load.Unit) bool { slices.Contains(imports, m.Path) })
+	let mut queue = imports
+	let mut held = []string{u.Path}
+	for m in own {
+		queue = queue.Concat(bind.Imports(m.Files))
+		held = held.Append(m.Path)
+	}
+	Expander.Expand(u, srcs, load.Imported(queue, held, load.ModuleOf(u.Dir), std), []load.Unit{}, rows)
+}
+
+// Expanded is a package after its inline derives are expanded: the unit
+// with each generated file after its own (Srcs their texts, in the
+// unit's file order), Orig the count of the unit's own files, Gen the
+// generated files in the order they follow, and Diags what expansion
+// reports (each in a deriving file).
+type Expanded { Unit load.Unit, Srcs []string, Orig int, Gen []Generated, Diags []diag.Diag }
+
+// Generated is a file a derive generated: the derive's target, the
+// file's text, and At, a diagnostic at an offset and length of the file
+// written in its deriving file.
+type Generated { Target string, Source string, At func(int, int, string, string) diag.Diag }
+
+// Unexpanded is the unit u with the texts srcs as it is: nothing
+// generated, nothing reported.
+func Unexpanded(u load.Unit, srcs []string) Expanded {
+	Expanded{Unit: u, Srcs: srcs, Orig: srcs.Len(), Gen: []Generated{}, Diags: []diag.Diag{}}
+}
+
+// RemapOf is a diagnostic at offset and length in file of x, written in
+// its deriving file when file is generated: (file, offset, length,
+// message).
+func RemapOf(x Expanded, file int, offset int, length int, code string, message string) (int, int, int, string) {
+	if file < x.Orig || file-x.Orig >= x.Gen.Len() {
+		return (file, offset, length, message)
+	}
+	let d = x.Gen[file-x.Orig].At(offset, length, code, message)
+	(d.File, d.Offset, d.Length, d.Message)
+}
+
+// HasInlineDerive is whether some file of files declares a type by an
+// inline derive (type T derive E, E no provider plan).
+func HasInlineDerive(files []bind.File) bool {
+	inlineDerives(files).Len() > 0
+}
+
+// IsProviderPlan is whether the derive expression e of p is a provider
+// plan (Provider(...)), which the binder reads and no evaluator expands.
+func IsProviderPlan(p syntax.Parsed, e dense.ID[syntax.Node]) bool {
+	match syntax.ViewOf(p.Tree, e) {
+	case syntax.CallExpr as ce:
+		if syntax.KindOf(p.Tree, ce.Fun) == syntax.KIdent {
+			let j = syntax.TokStartingAt(p, syntax.NodePos(p, ce.Fun))
+			return j >= 0 && syntax.TokText(p, j) == "Provider"
+		}
+		false
+	case _:
+		false
+	}
+}
+
+// inlineDerive is an inline derive: its file's index and its derive
+// expression.
+type inlineDerive { file int, expr dense.ID[syntax.Node] }
+
+// inlineDerives is each inline derive of files.
+func inlineDerives(files []bind.File) []inlineDerive {
+	let mut out = []inlineDerive{}
+	for i, f in files {
+		let p = f.Parsed
+		if p.Failed {
+			continue
+		}
+		let decls = syntax.FileOf(p.Tree, syntax.Root(p.Tree)).Decls
+		for k in 0..syntax.Len(decls) {
+			let d = syntax.Item(p.Tree, decls, k)
+			if syntax.KindOf(p.Tree, d) != syntax.KTypeDecl {
+				continue
+			}
+			let td = syntax.TypeDeclOf(p.Tree, d)
+			match (dense.Unpack(td.Derive), dense.Unpack(td.TypeParams)) {
+			case (option.Some{Value: e}, option.None):
+				if !IsProviderPlan(p, e) {
+					out = out.Append(inlineDerive{file: i, expr: e})
+				}
+			case _:
+			}
+		}
+	}
+	out
+}
+
+// NoDerives expands nothing: each inline derive of a unit is one finding
+// at its derive, and the unit comes back as it is.
+type NoDerives {} implements Expander
+
+// Expand is u as it is, with a finding at each inline derive.
+func Expand(n NoDerives, u load.Unit, srcs []string, imported []task.Package, mapped []load.Unit, _ Map[string, load.ExternBody]) Expanded {
+	let mut x = Unexpanded(u, srcs)
+	for d in inlineDerives(u.Files) {
+		let p = u.Files[d.file].Parsed
+		let at = syntax.NodePos(p, d.expr)
+		x.Diags = x.Diags.Append(diag.Diag{File: d.file, Offset: at, Length: syntax.NodeEnd(p, d.expr) - at, Code: noDeriveCode, Message: noDeriveMessage})
+	}
+	x
+}
+
+// MapAsset is no package: one finding at the import, which needs the
+// evaluator this binary does not link.
+func MapAsset(n NoDerives, a Asset, imported []task.Package) MappedAsset {
+	let at = Finding{Code: noDeriveCode, File: a.Import, Line: a.Line, Column: a.Column, Length: a.Length, Message: noAssetMessage}
+	MappedAsset{Ok: false, Source: "", Findings: []Finding{at}, At: func(_ int, _ int, _ string, _ string) Finding { at }}
+}
+
+// NoDerivesRefusesAtTheDerive: an inline derive is one finding at its
+// derive expression, and the unit comes back as it is.
+test NoDerivesRefusesAtTheDerive {
+	let src = derivingSource(7)
+	let x = NoDerives.Expand(derivingUnit(src), []string{src}, []task.Package{}, []load.Unit{}, Map[string, load.ExternBody]{})
+	assert x.Diags.Len() == 1 && x.Gen.Len() == 0 && x.Srcs[0] == src
+	let d = x.Diags[0]
+	assert d.File == 0 && d.Offset == strings.Index(src, "f(7)") && d.Length == 4 && d.Code == "E_DERIVE"
+	assert d.Message == "inline derives need the full ergo: this binary has no evaluator"
+}
+
+// InlineDeriveSeesMappedFilePackages: a package whose inline derive reads
+// a value of a package mapped from a file it imports expands with that
+// package in scope under its stem's name, and checks clean with the
+// declaration the derive generates.
+law InlineDeriveSeesMappedFilePackages(n int) {
+	let mem = fstest.NewMemory()
+	for d in []string{"/std", "/ws/app/vals"} {
+		mem.MkdirAll(d) catch { case fs.Denied | fs.Failed: return false }
+	}
+	let paths = []string{"/ws/ergo.mod", "/std/builtin.ergo", "/std/prelude.ergo", "/ws/app/vals/n.num", "/ws/app/a.ergo"}
+	let texts = []string{
+		"module sample\nmap app/vals/*.num sample/m.Map\n",
+		"",
+		"",
+		"\(n)",
+		"import ./vals/n.num\n\ntype T derive n.V\n\nlet W = Derived() + n.V\n",
+	}
+	for i, path in paths {
+		mem.WriteFile(path, texts[i]) catch { case fs.NotFound | fs.Denied | fs.Failed: return false }
+	}
+	let r = with context { fs.Files: mem, Expander: valueDeriver } {
+		let st = driver.Discover("/ws", []string{"./app"}) catch {
+		case driver.DiscoverError | driver.ParseError | fs.NotFound | fs.Denied | fs.Failed:
+			return false
+		}
+		Check(st, "/ws", "/std", false, []string{}, 1) catch {
+		case driver.CycleError | fs.NotFound | fs.Denied | fs.Failed:
+			return false
+		}
+	}
+	r.Checked && r.Diagnostics.Len() == 0
+}
+
+// valueDeriver is an Expander without an evaluator: it maps an asset to
+// a package of one value, V, its bytes; and expands a unit's inline
+// derive (type T derive) to a discard of its expression and, for each
+// mapped package it is handed, func Derived reading that package's V by
+// the package's name.
+type valueDeriver {} implements Expander
+
+// Expand is u with each inline derive a discard, and one generated file
+// for each package of mapped.
+func Expand(v valueDeriver, u load.Unit, srcs []string, imported []task.Package, mapped []load.Unit, _ Map[string, load.ExternBody]) Expanded {
+	let mut x = Unexpanded(u, srcs)
+	let mut files = []bind.File{}
+	for i, f in u.Files {
+		x.Srcs[i] = strings.ReplaceAll(srcs[i], "type T derive ", "let _ =       ")
+		files = files.Append(bind.File{Name: f.Name, Parsed: syntax.Parse(x.Srcs[i])})
+	}
+	for m in mapped {
+		let src = "import " + m.Path + "\n\nfunc Derived() int { " + m.Tab.PkgName + ".V }\n"
+		files = files.Append(bind.File{Name: "derived.ergo", Parsed: syntax.Parse(src)})
+		x.Srcs = x.Srcs.Append(src)
+		x.Unit.Paths = x.Unit.Paths.Append("derived.ergo")
+		x.Gen = x.Gen.Append(Generated{Target: "T", Source: src, At: func(offset int, length int, code string, message string) diag.Diag { diag.Diag{File: 0, Offset: 0, Length: 0, Code: code, Message: message} }})
+	}
+	x.Unit.Files = files
+	x
+}
+
+// MapAsset is the package "let V = <a's bytes>".
+func MapAsset(v valueDeriver, a Asset, imported []task.Package) MappedAsset {
+	let none = Finding{Code: "", File: a.Import, Line: a.Line, Column: a.Column, Length: a.Length, Message: ""}
+	MappedAsset{Ok: true, Source: "let V = " + a.Found.Bytes.Text() + "\n", Findings: []Finding{}, At: func(_ int, _ int, _ string, _ string) Finding { none }}
+}
+
+let noDeriveCode = "E_DERIVE"
+
+let noDeriveMessage = "inline derives need the full ergo: this binary has no evaluator"
+
+let noAssetMessage = "mapped file assets need the full ergo: this binary has no evaluator"

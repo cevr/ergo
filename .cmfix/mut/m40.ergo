@@ -1,0 +1,2328 @@
+import compiler/check/bind
+import compiler/check/diag
+import compiler/check/expr
+import compiler/check/load
+import compiler/check/lowerfacts
+import compiler/check/store
+import compiler/check/task
+import compiler/check/types
+import compiler/driver
+import compiler/nativeabi/externs
+import compiler/syntax
+import filepath
+import fs
+import fstest
+import option
+import slices
+import strings
+
+// Finding is one diagnostic of a check: its code, its file as the check
+// displays it (relative to the working folder), its line and column, the
+// length in bytes of its span, and its text.
+type Finding { Code string, File string, Line int, Column int, Length int, Message string }
+
+// Report is a check's result: whether it checked with no diagnostic, the
+// checked packages, the scheduler's wave count, the revision of the
+// sources it read and its diagnostics in file and position order.
+type Report { Checked bool, Packages []string, WaveCount uint32, Revision string, Diagnostics []Finding, Facts []string }
+
+// Check is `ergo check` in workDir of store, the packages driver.Discover
+// found, reading std from stdDir ("" reads none): those packages, in the
+// scheduler's order, each parsed (a file that does not parse is its only
+// finding), its inline derives expanded, then bound and loaded with the
+// bootstrap std packages and every std package their imports reach
+// (load.OutsideUnits), each typed with the packages it reads (load.TypeAt)
+// and diagnosed by every pass (Diags). strict and environ key the
+// revision's actions; threads binds on up to that many tasks.
+func Check(store driver.PkgStore, workDir string, stdDir string, strict bool, environ []string, threads int) Report fails driver.CycleError | fs.NotFound | fs.Denied | fs.Failed needs fs.Files | Expander {
+	let (r, _) = try checkWith(store, workDir, stdDir, strict, environ, threads, false, false)
+	r
+}
+
+// CheckLoaded is Check with the program it loaded: the checked packages,
+// the bootstrap std packages and every std package their imports reach,
+// as load.LoadAll made it (no package when a file does not parse), with
+// the asset of every single-file embed.File call of each package it loaded
+// (load.FillAssets), checked or only imported.
+func CheckLoaded(store driver.PkgStore, workDir string, stdDir string, strict bool, environ []string, threads int) (Report, load.Program) fails driver.CycleError | fs.NotFound | fs.Denied | fs.Failed needs fs.Files | Expander {
+	try checkWith(store, workDir, stdDir, strict, environ, threads, false, true)
+}
+
+test CheckLoadedReportsAsCheckDoes {
+	let mem = fstest.NewMemory()
+	mem.MkdirAll("/ws/app") catch { case fs.Denied | fs.Failed: assert false }
+	mem.WriteFile("/ws/ergo.mod", "module sample\n") catch {
+	case fs.NotFound | fs.Denied | fs.Failed:
+		assert false
+	}
+	mem.WriteFile("/ws/app/a.ergo", "func Good() int { 1 }\n\nfunc Broken() int {\n\treturn unknownName\n}\n") catch {
+	case fs.NotFound | fs.Denied | fs.Failed:
+		assert false
+	}
+	let (plain, loaded, pkgs) = with context { fs.Files: mem, Expander: NoDerives } { bothReportsOf("/ws", "./app") }
+	assert strings.Contains(plain, "unknownName")
+	assert loaded == plain
+	assert pkgs > 0
+}
+
+func reportText(r Report) string {
+	let mut out = "checked=" + (if r.Checked { "true" } else { "false" }) + " rev=" + r.Revision + " pkgs=" + strings.Join(r.Packages, ",") + "\n"
+	for f in r.Diagnostics {
+		out = out + f.File + ":" + f.Code + ":" + f.Message + "\n"
+	}
+	out
+}
+
+func bothReportsOf(workDir string, target string) (string, string, int) needs fs.Files | Expander {
+	let st = driver.Discover(workDir, []string{target}) catch {
+	case driver.DiscoverError | driver.ParseError | fs.NotFound | fs.Denied | fs.Failed:
+		return ("", "", 0)
+	}
+	let p = Check(st, workDir, "", false, []string{}, 1) catch {
+	case driver.CycleError | fs.NotFound | fs.Denied | fs.Failed:
+		return ("", "", 0)
+	}
+	let (l, lp) = CheckLoaded(st, workDir, "", false, []string{}, 1) catch {
+	case driver.CycleError | fs.NotFound | fs.Denied | fs.Failed:
+		return ("", "", 0)
+	}
+	(reportText(p), reportText(l), lp.Loaded.Len())
+}
+
+// CheckFacts is Check with each checked package's facts for the lowering
+// in Facts: a line of lowerfacts.Lines after its package's folder as the
+// check displays it.
+func CheckFacts(store driver.PkgStore, workDir string, stdDir string, threads int) Report fails driver.CycleError | fs.NotFound | fs.Denied | fs.Failed needs fs.Files | Expander {
+	let (r, _) = try checkWith(store, workDir, stdDir, false, []string{}, threads, true, false)
+	r
+}
+
+// Source is one file of a package as a check reads it: its path, its text
+// and its parse.
+type Source { Path string, Text string, Parsed syntax.Parsed }
+
+// Pkg is one package as a check reads it: its import path, its folder and
+// its files in driver.PackageFiles's order.
+type Pkg { Path string, Dir string, Files []Source }
+
+// Diagnosed is Diagnose's result: each package's findings in file and
+// position order (none for a package it was not asked to diagnose) and,
+// when asked, the facts lines of the diagnosed packages, and the program
+// it loaded.
+type Diagnosed { Findings [][]Finding, Facts []string, Prog load.Program }
+
+func checkWith(store driver.PkgStore, workDir string, stdDir string, strict bool, environ []string, threads int, withFacts bool, whole bool) (Report, load.Program) fails driver.CycleError | fs.NotFound | fs.Denied | fs.Failed needs fs.Files | Expander {
+	let mut pkgs = []Pkg{}
+	let mut rawDeps = [][]uint32{}
+	for u in 0..int(store.PkgCount) {
+		let uid = uint32(u)
+		let mut files = []Source{}
+		let mut bFiles = []bind.File{}
+		for fp in driver.PackageFiles(store, uid) {
+			let src = try fs.Files.ReadFile(fp)
+			let parsed = syntax.Parse(src)
+			files = files.Append(Source{Path: fp, Text: src, Parsed: parsed})
+			bFiles = bFiles.Append(bind.File{Name: filepath.Base(fp), Parsed: parsed})
+		}
+		rawDeps = rawDeps.Append(slices.FilterMap(bind.Imports(bFiles), func(imp string) option.Option[uint32] { driver.ResolveImportToPackage(store, uid, imp) }))
+		pkgs = pkgs.Append(Pkg{Path: driver.PackagePath(store, uid), Dir: driver.PackageDir(store, uid), Files: files})
+	}
+	let sched = try driver.ScheduleWaves(driver.BuildCSRFromEdges(store.PkgPaths, rawDeps))
+	let ordered = slices.Transform(sched.Order, func(uid uint32) Pkg { pkgs[int(uid)] })
+	let names = slices.Transform(ordered, func(p Pkg) string { p.Path })
+	let rev = Revision(ProgramFiles(slices.FlatMap(ordered, func(p Pkg) []ProgramFile {
+		slices.Transform(p.Files, func(s Source) ProgramFile {
+			let im = importsOf(s.Parsed)
+			ProgramFile{Path: s.Path, Text: s.Text, Imports: im.imports, GoImports: im.goImports}
+		})
+	})))
+	let failed = ParseFindings(ordered, workDir)
+	if failed.Len() > 0 {
+		return (Report{Checked: false, Packages: names, WaveCount: sched.WaveCount, Revision: rev, Diagnostics: failed, Facts: []string{}}, load.EmptyProgram())
+	}
+	let d = diagnoseWith(ordered, slices.Repeat([]bool{true}, ordered.Len()), workDir, stdDir, threads, withFacts, whole)
+	let mut all = []Finding{}
+	for found in d.Findings {
+		all = all.Concat(found)
+	}
+	let sorted = sortFindings(all)
+	(Report{Checked: sorted.Len() == 0, Packages: names, WaveCount: sched.WaveCount, Revision: rev, Diagnostics: sorted, Facts: d.Facts}, d.Prog)
+}
+
+// ParseFindings is the parse failure of each file of pkgs that does not
+// parse, its file as the check displays it from workDir, in file and
+// position order: a check with one reports only these.
+func ParseFindings(pkgs []Pkg, workDir string) []Finding {
+	let mut out = []Finding{}
+	for p in pkgs {
+		for s in p.Files {
+			if s.Parsed.Failed {
+				out = out.Append(ParseFinding(s.Parsed, DisplayPath(workDir, s.Path)))
+			}
+		}
+	}
+	sortFindings(out)
+}
+
+// ParseFinding is the finding of parsed, a parse that failed, in the file
+// displayed as disp.
+func ParseFinding(parsed syntax.Parsed, disp string) Finding {
+	Finding{Code: parsed.Code, File: disp, Line: parsed.Line, Column: parsed.Column, Length: parsed.Length, Message: parsed.Message}
+}
+
+// Diagnose checks pkgs, which parse, are in the scheduler's order and hold
+// every package of the run that one of them imports: each has its inline
+// derives expanded, then all are bound and loaded with the bootstrap std
+// packages and every std package their imports reach (load.OutsideUnits),
+// and each package i with diagnose[i] is typed with the packages it reads
+// (load.TypeAt) and diagnosed by every pass (Diags); its findings display
+// its files from workDir. A package that is not diagnosed is only loaded,
+// for the packages that read it. threads binds on up to that many tasks.
+// Its program holds the assets of the diagnosed packages' embed.File calls.
+func Diagnose(pkgs []Pkg, diagnose []bool, workDir string, stdDir string, threads int, withFacts bool) Diagnosed needs fs.Files | Expander {
+	diagnoseWith(pkgs, diagnose, workDir, stdDir, threads, withFacts, false)
+}
+
+// diagnoseWith is Diagnose; when whole, its program also holds the assets
+// of every package it only loaded (load.FillAssets types those whose files
+// import embed), for a caller that lowers the program.
+func diagnoseWith(pkgs []Pkg, diagnose []bool, workDir string, stdDir string, threads int, withFacts bool, whole bool) Diagnosed needs fs.Files | Expander {
+	let mut units = []load.Unit{}
+	let mut userSet = Map[string, bool]{}
+	for p in pkgs {
+		userSet[p.Path] = true
+	}
+	if stdDir != "" {
+		for bPath in []string{"collections", "option", "core", "prelude"} {
+			if isSome(userSet.Get(bPath)) {
+				continue
+			}
+			match BootstrapUnit(stdDir, bPath) {
+			case option.Some{bu}:
+				units = units.Append(bu)
+			case option.None:
+			}
+		}
+	}
+	let bootstrapCount = units.Len()
+	let (boot, pext, pforeign) = Bootstrapped(units, threads)
+	units = boot
+	// std's extern rows are read once, before the derives and the assets
+	// run, and the program holds the same rows.
+	let (rows, table) = checkStdRows(workDir, stdDir)
+	let mapped = mapAssets(pkgs, workDir, stdDir, load.Tables{Ext: pext, Foreign: pforeign, PkgName: "", PkgPath: ""}, rows)
+	let mut expanded = []Expanded{}
+	for p in pkgs {
+		let bFiles = slices.Transform(p.Files, func(s Source) bind.File { bind.File{Name: DisplayPath(workDir, s.Path), Parsed: s.Parsed} })
+		let x = expandUnitRows(load.Unit{
+			Tab:   load.Tables{Ext: pext, Foreign: pforeign, PkgName: PkgName(p.Path), PkgPath: p.Path},
+			Files: bFiles,
+			Paths: slices.Transform(p.Files, func(s Source) string { s.Path }),
+			Path:  p.Path,
+			Dir:   p.Dir,
+		}, slices.Transform(p.Files, func(s Source) string { s.Text }), stdDir, mapped.units, rows)
+		expanded = expanded.Append(x)
+		units = units.Append(x.Unit)
+	}
+	// A package that imports a broken asset, or a package that is
+	// broken so, is loaded but not diagnosed, as Stage 0 leaves it.
+	let mut brokenPaths = mapped.broken
+	let mut skip = []bool{}
+	for i, p in pkgs {
+		let broken = slices.Any(bind.Imports(expanded[i].Unit.Files), func(imp string) bool { isSome(brokenPaths.Get(imp)) })
+		if broken {
+			brokenPaths[p.Path] = true
+		}
+		skip = skip.Append(broken)
+	}
+	for a, u in mapped.units {
+		expanded = expanded.Append(Unexpanded(u, []string{mapped.sources[a]}))
+		units = units.Append(u)
+	}
+	// A package with a call derive checks twice (patterns.md, Call
+	// derives 8): its first pass, with the derive's stub companions,
+	// gives the instances it writes; the second, with their synthesized
+	// declarations and the site table, is the check.
+	let mut callsAt = []int{}
+	for i in 0..pkgs.Len() {
+		match CallsFirst(units[bootstrapCount+i], []string{}) {
+		case option.Some{Value: fu}:
+			callsAt = callsAt.Append(i)
+			units[bootstrapCount+i] = fu
+		case option.None:
+		}
+	}
+	let checkedEnd = units.Len()
+	let mut per = slices.Repeat([][]Finding{[]Finding{}}, pkgs.Len())
+	for i, found in mapped.findings {
+		if diagnose[i] {
+			per[i] = found
+		}
+	}
+	// A std table that does not parse is one finding, with the first
+	// package diagnosed, so every caller of Diagnose reports it.
+	let mut tableShown = false
+	for i in 0..pkgs.Len() {
+		if diagnose[i] && !tableShown {
+			per[i] = per[i].Concat(table)
+			tableShown = true
+		}
+	}
+	let mut facts = []string{}
+	let mut known = Map[string, bool]{}
+	for u in units {
+		known[u.Path] = true
+	}
+	for u in load.OutsideUnits(units, stdDir) {
+		units = units.Append(u)
+		known[u.Path] = true
+	}
+	// A package that imports a call derive is read by the first pass too:
+	// an instance it writes of the import's derive is refused.
+	let mut derives = []string{}
+	for u in units {
+		if expr.CallsDeclared(u.Files) {
+			derives = derives.Append(u.Path)
+		}
+	}
+	for i in 0..pkgs.Len() {
+		let ui = bootstrapCount + i
+		if !slices.Contains(callsAt, i) {
+			match CallsFirst(units[ui], derives) {
+			case option.Some{Value: fu}:
+				callsAt = callsAt.Append(i)
+				units[ui] = fu
+			case option.None:
+			}
+		}
+	}
+	if callsAt.Len() > 0 {
+		let first = load.LoadAll(units, []types.Iface{}, threads)
+		for i in callsAt {
+			let ui = bootstrapCount + i
+			let mut x = CallsSecond(expanded[i], units[ui], option.None)
+			for li, lu in first.Units {
+				if lu == ui {
+					x = CallsSecond(expanded[i], units[ui], option.Some[load.Typed]{Value: load.TypeAt(first, li)})
+				}
+			}
+			units[ui] = x.Unit
+			expanded[i] = x
+		}
+	}
+	let prog = load.LoadAll(units, []types.Iface{}, threads)
+	let mut deps = Map[string, Map[string, bool]]{}
+	let mut sizes = slices.Repeat([]int{0}, prog.Loaded.Len())
+	let mut grew = true
+	for grew {
+		grew = false
+		for i, e in prog.Loaded {
+			let r = diag.Resources(e.S, e.K, deps)
+			grew = grew || r.Len() != sizes[i]
+			sizes[i] = r.Len()
+			if e.Path != "main" {
+				deps[e.Path] = r
+			}
+		}
+	}
+	// Each checked package types and diagnoses on its own task: it reads
+	// the loaded program and the resources, which no task writes, and
+	// its findings join in the packages' order.
+	// An asset's findings are its importer's, and an importer waits on
+	// the assets it imports: one whose generated package does not check
+	// is not diagnosed itself (Stage 0's broken asset).
+	let mut jobs = []int{}
+	let mut weights = []int{}
+	let mut assetJob = Map[string, int]{}
+	for i in 0..prog.Loaded.Len() {
+		let ui = prog.Units[i]
+		if ui < bootstrapCount || ui >= checkedEnd {
+			continue
+		}
+		let pi = ui - bootstrapCount
+		let wanted = if pi < pkgs.Len() { diagnose[pi] && !skip[pi] } else { diagnose[mapped.owner[pi-pkgs.Len()]] }
+		if wanted {
+			if pi >= pkgs.Len() {
+				assetJob[units[ui].Path] = jobs.Len()
+			}
+			jobs = jobs.Append(i)
+			weights = weights.Append(task.WeightOf(task.Package{Path: units[ui].Path, Files: units[ui].Files}))
+		}
+	}
+	let inputs = slices.Transform(jobs, func(i int) []int { slices.FilterMap(bind.Imports(units[prog.Units[i]].Files), func(imp string) option.Option[int] { assetJob.Get(imp) }) })
+	let typedOut = task.Ready(inputs, weights, threads, task.Together, func(at int, ins []option.Option[typedPkg]) typedPkg {
+		if slices.Any(ins, brokeAsset) {
+			return typedPkg{facts: []string{}, findings: []Finding{}, emb: option.None}
+		}
+		let pi = prog.Units[jobs[at]] - bootstrapCount
+		let remap = if pi < pkgs.Len() { option.None } else { option.Some{mapped.at[pi-pkgs.Len()]} }
+		typePkg(prog, jobs[at], units[prog.Units[jobs[at]]].Path, expanded, bootstrapCount, known, deps, withFacts, remap)
+	})
+	let mut typeds = slices.Repeat([]option.Option[load.Typed]{option.None}, prog.Loaded.Len())
+	let mut untyped = slices.Repeat([]bool{whole}, prog.Loaded.Len())
+	for i in jobs {
+		untyped[i] = false
+	}
+	for k, t in typedOut {
+		for l in t.facts {
+			facts = facts.Append(l)
+		}
+		let ui = prog.Units[jobs[k]] - bootstrapCount
+		let pi = if ui < pkgs.Len() { ui } else { mapped.owner[ui-pkgs.Len()] }
+		for f in t.findings {
+			per[pi] = per[pi].Append(f)
+		}
+		typeds[jobs[k]] = t.emb
+	}
+	let (filledProg, assetFindings) = load.FillAssets(prog, units, typeds, untyped)
+	for af in assetFindings {
+		let ui = prog.Units[af.Unit]
+		let pi = ui - bootstrapCount
+		let x = expanded[pi]
+		let (f, off, n, msg) = RemapOf(x, af.File, af.Offset, af.Length, "S108", af.Message)
+		let m = if f >= 0 && f < x.Unit.Files.Len() { diag.FirstLine(x.Unit.Files[f].Parsed, off, n) } else { n }
+		let disp = if f >= 0 && f < x.Unit.Files.Len() { x.Unit.Files[f].Name } else { units[ui].Path }
+		let pos = if f >= 0 && f < x.Srcs.Len() { syntax.PositionOf(syntax.LinesOf(x.Srcs[f]), off) } else { syntax.Position{Line: 1, Column: 1} }
+		per[pi] = per[pi].Append(Finding{Code: "S108", File: disp, Line: pos.Line, Column: pos.Column, Length: m, Message: msg})
+	}
+	Diagnosed{Findings: slices.Transform(per, sortFindings), Facts: facts, Prog: filledProg}
+}
+
+// checkStdRows is std's extern rows (load.StdExternRows of stdDir) and,
+// for a table that does not parse, no rows and its one finding: at the
+// table's line, displayed from workDir, saying "native.externs line N"
+// as the native route does.
+func checkStdRows(workDir string, stdDir string) (Map[string, load.ExternBody], []Finding) needs fs.Files {
+	let rows = load.StdExternRows(stdDir) catch {
+	case externs.Malformed as m:
+		let at = DisplayPath(workDir, filepath.Join([]string{stdDir, externs.File}))
+		return (Map[string, load.ExternBody]{}, []Finding{Finding{Code: checkTableCode, File: at, Line: m.Line, Column: 1, Length: 0, Message: "\(externs.File) line \(m.Line): \(m.Why)"}})
+	}
+	(rows, []Finding{})
+}
+
+// checkTableCode is the code of a std native.externs that does not parse:
+// a broken std, as E_STD names one that is missing.
+let checkTableCode = "E_STD"
+
+// ImportedPackagesEmbedIntoTheProgram: CheckLoaded of a module's package
+// that imports another, each embedding one file of its own folder, holds
+// both files' bytes, each at its own package's index.
+law ImportedPackagesEmbedIntoTheProgram(top string, sub string) {
+	let mem = fstest.NewMemory()
+	for d in []string{"/std/embed", "/ws/app/sub"} {
+		mem.MkdirAll(d) catch { case fs.Denied | fs.Failed: return false }
+	}
+	let paths = []string{"/ws/ergo.mod", "/std/embed/embed.ergo", "/std/builtin.ergo", "/std/prelude.ergo", "/ws/app/a.ergo", "/ws/app/a.txt", "/ws/app/sub/s.ergo", "/ws/app/sub/a.txt"}
+	let texts = []string{
+		"module sample\n",
+		"// ergo:builtin embedded\nfunc File[T](pattern string) T { embedded[T](pattern) }\n",
+		"",
+		"",
+		"import embed\nimport sample/app/sub\n\nlet A = embed.File[string](\"a.txt\")\n\nlet B = sub.S\n",
+		top,
+		"import embed\n\nlet S = embed.File[string](\"a.txt\")\n",
+		sub,
+	}
+	for i, path in paths {
+		mem.WriteFile(path, texts[i]) catch { case fs.NotFound | fs.Denied | fs.Failed: return false }
+	}
+	let (_, p) = with context { fs.Files: mem, Expander: NoDerives } {
+		let st = driver.Discover("/ws", []string{"./app"}) catch {
+		case driver.DiscoverError | driver.ParseError | fs.NotFound | fs.Denied | fs.Failed:
+			return false
+		}
+		CheckLoaded(st, "/ws", "/std", false, []string{}, 1) catch {
+		case driver.CycleError | fs.NotFound | fs.Denied | fs.Failed:
+			return false
+		}
+	}
+	let want = Map[string, string]{"sample/app": top, "sample/app/sub": sub}
+	let mut held = 0
+	for a in p.Assets {
+		match want.Get(p.Loaded[a.Unit].Path) {
+		case option.Some as w:
+			if a.Bytes != w.Value.Bytes() {
+				return false
+			}
+			held = held + 1
+		case option.None:
+			return false
+		}
+	}
+	held == 2
+}
+
+// The program a check loads holds the Ergo rows of std's native.externs,
+// read where the check reads std, so a compile of it runs an extern with
+// no native by its row's body (eval.CompileProgram); the table's c row
+// reaches no extern.
+// Mutant: modcheck-check-drops-std-extern-rows.
+test CheckedProgramHoldsStdsExternRows {
+	let mem = fstest.NewMemory()
+	for d in []string{"/std", "/ws/app"} {
+		mem.MkdirAll(d) catch {
+		case fs.Denied | fs.Failed:
+			assert false
+			return
+		}
+	}
+	let paths = []string{"/ws/ergo.mod", "/std/builtin.ergo", "/std/prelude.ergo", "/std/native.externs", "/ws/app/a.ergo"}
+	let texts = []string{"module sample\n", "", "", "# rows\nexample.com/x.Dbl\ttime\tdblBody\nexample.com/x.G\tc\tergo_g\tint\tint\n", "func F() int { 1 }\n"}
+	for i, path in paths {
+		mem.WriteFile(path, texts[i]) catch {
+		case fs.NotFound | fs.Denied | fs.Failed:
+			assert false
+			return
+		}
+	}
+	let (_, p) = with context { fs.Files: mem, Expander: NoDerives } {
+		let st = driver.Discover("/ws", []string{"./app"}) catch {
+		case driver.DiscoverError | driver.ParseError | fs.NotFound | fs.Denied | fs.Failed:
+			assert false
+			return
+		}
+		CheckLoaded(st, "/ws", "/std", false, []string{}, 1) catch {
+		case driver.CycleError | fs.NotFound | fs.Denied | fs.Failed:
+			assert false
+			return
+		}
+	}
+	assert p.ExternRows.Len() == 1
+	match p.ExternRows.Get("example.com/x.Dbl") {
+	case option.Some as b:
+		assert b.Value.Package == "time" && b.Value.Function == "dblBody"
+	case option.None:
+		assert false
+	}
+}
+
+// CallsFirst is u for the first pass of a call derive (patterns.md, Call
+// derives 8), its stub file last: the derive's companions (expr.CallsStub)
+// when u declares one, nothing of its own (expr.CallsImporterStub) when u
+// imports a package of derives (the paths of the packages that declare
+// one); None when neither, and u checks once. Every check of a package
+// (Check, and checkdump's corpus) takes this route.
+func CallsFirst(u load.Unit, derives []string) option.Option[load.Unit] {
+	let stub = expr.CallsStub(u.Files)
+	if stub != "" {
+		return option.Some[load.Unit]{Value: withCallsFile(u, stub)}
+	}
+	if slices.Any(bind.Imports(u.Files), func(imp string) bool { slices.Contains(derives, imp) }) {
+		return option.Some[load.Unit]{Value: withCallsFile(u, expr.CallsImporterStub)}
+	}
+	option.None
+}
+
+// CallsSecond is x for the second pass: first is x's unit as CallsFirst
+// gives it and typed is first as the first pass typed it. The result's
+// unit holds the synthesized file (expr.CallsPlanOf) in the stub's place,
+// or no file there when the plan writes none or first was not typed, and
+// the plan's refusals are S108s.
+func CallsSecond(x Expanded, first load.Unit, typed option.Option[load.Typed]) Expanded {
+	let n = first.Files.Len() - 1
+	let base = load.Unit{..first, Files: first.Files[0:n], Paths: first.Paths[0:n]}
+	let plan = match typed {
+	case option.Some{Value: t}:
+		let mut s = t.S
+		expr.CallsPlanOf(&s, t.K, t.T, n)
+	case option.None:
+		expr.CallsPlan{Source: "", Refusals: []expr.CallsRefusal{}, File: 0, Offset: 0, Length: 0}
+	}
+	withCallsPlan(x, if plan.Source == "" { base } else { withCallsFile(base, plan.Source) }, plan)
+}
+
+// withCallsFile is u with a file of the text src after its own: a call
+// derive's stub or its synthesized instances.
+func withCallsFile(u load.Unit, src string) load.Unit {
+	let path = u.Dir + "/calls_derived.ergo"
+	load.Unit{..u, Files: u.Files.Append(bind.File{Name: path, Parsed: syntax.Parse(src)}), Paths: u.Paths.Append(path)}
+}
+
+// withCallsPlan is x, whose unit is now u, with the call derive's plan:
+// its synthesized file a generated one (a finding of it stands at the
+// derive) and each refusal an S108.
+func withCallsPlan(x Expanded, u load.Unit, plan expr.CallsPlan) Expanded {
+	let mut out = Expanded{..x, Unit: u}
+	if plan.Source != "" {
+		out.Srcs = out.Srcs.Append(plan.Source)
+		out.Gen = out.Gen.Append(Generated{Target: "Calls", Source: plan.Source, At: func(_ int, _ int, code string, message string) diag.Diag {
+			diag.Diag{File: plan.File, Offset: plan.Offset, Length: plan.Length, Code: code, Message: message}
+		}})
+	}
+	for r in plan.Refusals {
+		out.Diags = out.Diags.Append(diag.Diag{File: r.File, Offset: r.Offset, Length: r.Length, Code: "S108", Message: r.Message})
+	}
+	out
+}
+
+// typedPkg is one checked package typed: its facts' lines, its findings,
+// and its typing when it contains an embed.File builtin call.
+type typedPkg { facts []string, findings []Finding, emb option.Option[load.Typed] }
+
+// typePkg types the program's i-th loaded package (load.TypeAt) and
+// diagnoses it by every pass (Diags), with its facts for the lowering
+// when withFacts; path names a finding past its files. remap places
+// each finding of a mapped asset's generated package in the asset.
+func typePkg(prog load.Program, i int, path string, expanded []Expanded, bootstrapCount int, known Map[string, bool], deps Map[string, Map[string, bool]], withFacts bool, remap option.Option[func(int, int, string, string) Finding]) typedPkg {
+	let ui = prog.Units[i]
+	let typed = load.TypeAt(prog, i)
+	let mut facts = []string{}
+	if withFacts && typed.K.Files.Len() > 0 {
+		let dir = filepath.Dir(typed.K.Files[0].Name)
+		for l in lowerfacts.Lines(typed.S, typed.K, lowerfacts.Of(typed.S, typed.K, typed.T)) {
+			facts = facts.Append(dir + " " + l)
+		}
+	}
+	let mut miss = []string{}
+	for imp in bind.Imports(typed.K.Files) {
+		if !isSome(known.Get(imp)) {
+			miss = miss.Append(imp)
+		}
+	}
+	let x = expanded[ui-bootstrapCount]
+	let mut lines = []syntax.Lines{}
+	for s in x.Srcs {
+		lines = lines.Append(syntax.LinesOf(s))
+	}
+	let mut findings = []Finding{}
+	for g in Diags(typed, x, miss, deps) {
+		match remap {
+		case option.Some{at}:
+			findings = findings.Append(at(g.Offset, g.Length, g.Code, g.Message))
+			continue
+		case option.None:
+		}
+		let disp = if g.File < typed.K.Files.Len() { typed.K.Files[g.File].Name } else { path }
+		let pos = if g.File < lines.Len() { syntax.PositionOf(lines[g.File], g.Offset) } else { syntax.Position{Line: 1, Column: 1} }
+		findings = findings.Append(Finding{Code: g.Code, File: disp, Line: pos.Line, Column: pos.Column, Length: g.Length, Message: g.Message})
+	}
+	let mut hasEmb = false
+	for bc in typed.T.Builtins {
+		if bc.Name == "embedded" {
+			hasEmb = true
+			break
+		}
+	}
+	let emb = if hasEmb { option.Some{typed} } else { option.None }
+	typedPkg{facts: facts, findings: findings, emb: emb}
+}
+
+func isSome[T](o option.Option[T]) bool {
+	match o {
+	case option.Some:
+		true
+	case option.None:
+		false
+	}
+}
+
+// mappedAssets is the file assets of a check's packages, each mapped
+// once by the bound Expander: the generated packages' units (an import's
+// path is its unit's) with their sources, the index of the package that
+// first imports each and At for each, the findings of each package's
+// assets, and the import paths of the assets that are broken.
+type mappedAssets { units []load.Unit, sources []string, owner []int, at []func(int, int, string, string) Finding, findings [][]Finding, broken Map[string, bool] }
+
+// importSite is an import of a file: its path and its place.
+type importSite { path string, offset int, length int, line int, column int }
+
+// importSites is each import of the file s.
+func importSites(s Source) []importSite {
+	let p = s.Parsed
+	if p.Failed {
+		return []importSite{}
+	}
+	let lines = syntax.LinesOf(s.Text)
+	let decls = syntax.FileOf(p.Tree, syntax.Root(p.Tree)).Decls
+	let mut out = []importSite{}
+	for k in 0..syntax.Len(decls) {
+		let d = syntax.Item(p.Tree, decls, k)
+		if syntax.KindOf(p.Tree, d) != syntax.KImportDecl {
+			continue
+		}
+		let spec = syntax.ImportDeclOf(p.Tree, d).Spec
+		if syntax.KindOf(p.Tree, spec) != syntax.KImportSpec {
+			continue
+		}
+		let j = syntax.TokStartingAt(p, syntax.NodePos(p, syntax.ImportSpecOf(p.Tree, spec).Path))
+		if j < 0 {
+			continue
+		}
+		let at = syntax.NodePos(p, spec)
+		let pos = syntax.PositionOf(lines, at)
+		out = out.Append(importSite{path: strings.TrimRight(strings.TrimLeft(syntax.TokText(p, j), "\""), "\""), offset: at, length: syntax.NodeEnd(p, spec) - at, line: pos.Line, column: pos.Column})
+	}
+	out
+}
+
+// mapAssets maps each file asset an import of pkgs names (a relative
+// path, or a path of its module that a map rule of the module's ergo.mod
+// can match), reading std from stdDir and the mapper's packages with
+// tab's prelude: an asset discovery cannot find is an unknown package at
+// the import, and two imports of one path naming two assets a refusal.
+// Each mapper runs with rows, the program's extern rows.
+func mapAssets(pkgs []Pkg, workDir string, stdDir string, tab load.Tables, rows Map[string, load.ExternBody]) mappedAssets needs fs.Files | Expander {
+	let mut out = mappedAssets{units: []load.Unit{}, sources: []string{}, owner: []int{}, at: []func(int, int, string, string) Finding{}, findings: slices.Repeat([][]Finding{[]Finding{}}, pkgs.Len()), broken: Map[string, bool]{}}
+	let mut canonOf = Map[string, string]{}
+	for i, p in pkgs {
+		let none = driver.AssetModule{Dir: "", Name: "", Maps: []driver.MapRule{}}
+		let m = driver.AssetModuleOf(p.Dir) catch { case driver.ParseError | fs.NotFound | fs.Denied | fs.Failed: none }
+		for s in p.Files {
+			for site in importSites(s) {
+				if !driver.IsAssetImport(m, site.path) {
+					continue
+				}
+				let importFile = filepath.Rel(m.Dir, s.Path) catch { case filepath.NotRelative: s.Path }
+				let place = func(code string, msg string) Finding { Finding{Code: code, File: DisplayPath(workDir, s.Path), Line: site.line, Column: site.column, Length: site.length, Message: msg} }
+				let found = driver.DiscoverAsset(driver.DiscoverRequest{ModRoot: m.Dir, ModName: m.Name, PackageDir: p.Dir, PackagePath: p.Path, ImportPath: site.path, Rules: m.Maps}) catch {
+				case driver.DiscoveryProblem as problem:
+					out.findings[i] = out.findings[i].Append(place(unknownCode, "unknown package \""+site.path+"\": "+driver.FormatDiscoveryProblem(problem)))
+					out.broken[site.path] = true
+					continue
+				}
+				match canonOf.Get(site.path) {
+				case option.Some{canon}:
+					if canon != found.CanonPath {
+						out.findings[i] = out.findings[i].Append(place(unknownCode, "unknown package \""+site.path+"\": it names "+canon+" in another package and "+found.CanonPath+" here"))
+						out.broken[site.path] = true
+					}
+					continue
+				case option.None:
+				}
+				canonOf[site.path] = found.CanonPath
+				let imported = load.Imported([]string{found.Rule.MapperPkg, "content", "strconv"}, []string{}, load.ModuleOf(p.Dir), stdDir)
+				let asset = Asset{Found: found, Path: found.CanonPath, Import: importFile, Offset: site.offset, Length: site.length, Line: site.line, Column: site.column, Tab: tab, Rows: rows}
+				let x = Expander.MapAsset(asset, imported)
+				let shown = func(f Finding) Finding { Finding{..f, File: DisplayPath(workDir, filepath.Join([]string{m.Dir, f.File}))} }
+				out.findings[i] = out.findings[i].Concat(slices.Transform(x.Findings, shown))
+				if !x.Ok {
+					out.broken[site.path] = true
+					continue
+				}
+				let gen = found.AbsPath + ".ergo"
+				out.units = out.units.Append(load.Unit{
+					Tab:   load.Tables{Ext: tab.Ext, Foreign: tab.Foreign, PkgName: driver.AssetStem(found.RelPath), PkgPath: found.CanonPath},
+					Files: []bind.File{bind.File{Name: DisplayPath(workDir, gen), Parsed: syntax.Parse(x.Source)}},
+					Paths: []string{gen},
+					Path:  site.path,
+					Dir:   filepath.Dir(found.AbsPath),
+				})
+				out.sources = out.sources.Append(x.Source)
+				out.owner = out.owner.Append(i)
+				out.at = out.at.Append(func(offset int, length int, code string, msg string) Finding { shown(x.At(offset, length, code, msg)) })
+			}
+		}
+	}
+	out
+}
+
+let unknownCode = "S104"
+
+// brokeAsset is whether o is an asset's typing that found something.
+func brokeAsset(o option.Option[typedPkg]) bool {
+	match o {
+	case option.Some{t}:
+		t.findings.Len() > 0
+	case option.None:
+		false
+	}
+}
+
+// PreludeTables is the tables a checked package reads the prelude's names
+// from (load.Prelude), of the bootstrap units boot loaded on their own.
+func PreludeTables(boot []load.Unit, threads int) ([]types.Ext, []types.Foreign) {
+	if boot.Len() == 0 {
+		return ([]types.Ext{}, []types.Foreign{})
+	}
+	load.Prelude(load.LoadAll(boot, []types.Iface{}, threads))
+}
+
+// Bootstrapped is the bootstrap units boot as a program loads them, and
+// the tables a checked package reads the prelude's names from
+// (PreludeTables). The prelude's own unit reads option's and
+// collections' names (Option, Some, None, Seq) from the tables of the
+// others, as every package does: its Get and Take return an Option.
+func Bootstrapped(boot []load.Unit, threads int) ([]load.Unit, []types.Ext, []types.Foreign) {
+	let mut units = boot
+	let mut others = []load.Unit{}
+	let mut at = -1
+	for i, u in boot {
+		if u.Path == "prelude" {
+			at = i
+		} else {
+			others = others.Append(u)
+		}
+	}
+	if at >= 0 && others.Len() > 0 {
+		let (ext, foreign) = PreludeTables(others, threads)
+		let mut tab = units[at].Tab
+		for e in ext {
+			tab.Ext = tab.Ext.Append(e)
+		}
+		for f in foreign {
+			tab.Foreign = tab.Foreign.Append(f)
+		}
+		units[at] = load.Unit{..units[at], Tab: tab}
+	}
+	let (ext, foreign) = PreludeTables(units, threads)
+	(units, ext, foreign)
+}
+
+// PreludeReturnsTypedOptions: with std's bootstrap packages, a Map read
+// m.Get(k) has a type (the prelude's Get returns option's Option), so no
+// expression of a checked package is left with the invalid type, and it
+// is the option.Option[T] a package importing option names (isSome).
+law PreludeReturnsTypedOptions(n int) {
+	let mem = fstest.NewMemory()
+	for d in []string{"/std/option", "/ws/app"} {
+		mem.MkdirAll(d) catch { case fs.Denied | fs.Failed: return false }
+	}
+	let paths = []string{"/ws/ergo.mod", "/std/option/option.ergo", "/std/builtin.ergo", "/std/prelude.ergo", "/ws/app/a.ergo"}
+	let texts = []string{
+		"module sample\n",
+		"type Some[T own] { Value T }\n\ntype None {}\n\ntype Option[T own] = Some[T] | None\n",
+		"extern go github.com/cevr/ergo/runtime/v1.Get func Get[K comparable, V](m Map[K, V], k K) Option[V]\n",
+		"type Console {\n\tPrintln(line string),\n}\n",
+		"import option\n\nfunc F(m Map[int, int]) int {\n\tmatch m.Get(\(n)) {\n\tcase Some as s:\n\t\ts.Value\n\tcase None:\n\t\t0\n\t}\n}\n\nfunc isSome[T](o option.Option[T]) bool {\n\tmatch o {\n\tcase option.Some:\n\t\ttrue\n\tcase option.None:\n\t\tfalse\n\t}\n}\n\nfunc G(m Map[int, int]) bool { isSome(m.Get(\(n))) }\n",
+	}
+	for i, path in paths {
+		mem.WriteFile(path, texts[i]) catch { case fs.NotFound | fs.Denied | fs.Failed: return false }
+	}
+	let (r, p) = with context { fs.Files: mem, Expander: NoDerives } {
+		let st = driver.Discover("/ws", []string{"./app"}) catch {
+		case driver.DiscoverError | driver.ParseError | fs.NotFound | fs.Denied | fs.Failed:
+			return false
+		}
+		CheckLoaded(st, "/ws", "/std", false, []string{}, 1) catch {
+		case driver.CycleError | fs.NotFound | fs.Denied | fs.Failed:
+			return false
+		}
+	}
+	let mut calls = 0
+	for i, d in p.Loaded {
+		if d.Path != "sample/app" {
+			continue
+		}
+		let typed = load.TypeAt(p, i)
+		for e in typed.T.Entries {
+			let mut ts = typed.S
+			if store.KindOfType(ts, e.T) == store.KBasic && store.BasicOrdinal(&ts, e.T) == 0 {
+				return false
+			}
+			calls = calls + 1
+		}
+	}
+	r.Checked && calls > 0
+}
+
+// ImportedNewtypesHaveTheirUnderlyingType: expr.Underlying answers the
+// declared type of a dependency's newtype and of its extern refined type
+// (os.Code's shape) in the importer.
+law ImportedNewtypesHaveTheirUnderlyingType(n int) {
+	let mem = fstest.NewMemory()
+	for d in []string{"/std/option", "/std/os", "/ws/lib", "/ws/app"} {
+		mem.MkdirAll(d) catch { case fs.Denied | fs.Failed: return false }
+	}
+	let paths = []string{"/ws/ergo.mod", "/std/option/option.ergo", "/std/builtin.ergo", "/std/prelude.ergo", "/std/os/os.ergo", "/ws/lib/lib.ergo", "/ws/app/a.ergo"}
+	let texts = []string{
+		"module sample\n",
+		"type Some[T own] { Value T }\n\ntype None {}\n\ntype Option[T own] = Some[T] | None\n",
+		"",
+		"type Console {\n\tPrintln(line string),\n}\n",
+		"extern go github.com/cevr/ergo/runtime/v1.Code type Code int where 1 <= it && it <= 125\n",
+		"// case \(n)\ntype Id string\n\ntype Box[T] []T\n",
+		"import os\nimport sample/lib\n\nfunc F(i lib.Id, c os.Code, b lib.Box[bool]) (lib.Id, os.Code, lib.Box[bool]) {\n\t(i, c, b)\n}\n",
+	}
+	for i, path in paths {
+		mem.WriteFile(path, texts[i]) catch { case fs.NotFound | fs.Denied | fs.Failed: return false }
+	}
+	let (r, p) = with context { fs.Files: mem, Expander: NoDerives } {
+		let st = driver.Discover("/ws", []string{"./app"}) catch {
+		case driver.DiscoverError | driver.ParseError | fs.NotFound | fs.Denied | fs.Failed:
+			return false
+		}
+		CheckLoaded(st, "/ws", "/std", false, []string{}, 1) catch {
+		case driver.CycleError | fs.NotFound | fs.Denied | fs.Failed:
+			return false
+		}
+	}
+	let mut kinds = []int{}
+	for i, d in p.Loaded {
+		if d.Path != "sample/app" {
+			continue
+		}
+		let typed = load.TypeAt(p, i)
+		let mut ts = typed.S
+		for e in typed.T.Entries {
+			let ek = store.KindOfType(ts, e.T)
+			if ek == store.KNamed || ek == store.KInstance || ek == store.KForeign {
+				match expr.Underlying(&ts, typed.K, e.T) {
+				case option.Some as ut:
+					kinds = kinds.Append(store.KindOfType(ts, ut.Value))
+				case option.None:
+					return false
+				}
+			}
+		}
+	}
+	r.Checked && kinds == []int{store.KBasic, store.KBasic, store.KSlice}
+}
+
+// memoryDiagnostics checks the packages pkgs (names under module
+// sample, the last one the root Discover starts from) of sources texts in
+// a memory file system with an empty std, under NoDerives, and gives each
+// diagnostic as "CODE@LINE MESSAGE", then "unchecked" when the report is
+// not Checked; a setup failure is its own line.
+func memoryDiagnostics(pkgs []string, texts []string) []string {
+	let mem = fstest.NewMemory()
+	for d in []string{"/std", "/ws"} {
+		mem.MkdirAll(d) catch { case fs.Denied | fs.Failed: return []string{"mkdir \(d)"} }
+	}
+	mem.WriteFile("/ws/ergo.mod", "module sample\n") catch { case fs.NotFound | fs.Denied | fs.Failed: return []string{"write ergo.mod"} }
+	for f in []string{"/std/builtin.ergo", "/std/prelude.ergo"} {
+		mem.WriteFile(f, "") catch { case fs.NotFound | fs.Denied | fs.Failed: return []string{"write \(f)"} }
+	}
+	for i, pkg in pkgs {
+		mem.MkdirAll("/ws/\(pkg)") catch { case fs.Denied | fs.Failed: return []string{"mkdir \(pkg)"} }
+		mem.WriteFile("/ws/\(pkg)/\(pkg).ergo", texts[i]) catch { case fs.NotFound | fs.Denied | fs.Failed: return []string{"write \(pkg)"} }
+	}
+	let root = pkgs[pkgs.Len()-1]
+	let (r, _) = with context { fs.Files: mem, Expander: NoDerives } {
+		let st = driver.Discover("/ws", []string{"./\(root)"}) catch {
+		case driver.DiscoverError | driver.ParseError | fs.NotFound | fs.Denied | fs.Failed:
+			return []string{"discover"}
+		}
+		CheckLoaded(st, "/ws", "/std", false, []string{}, 1) catch {
+		case driver.CycleError | fs.NotFound | fs.Denied | fs.Failed:
+			return []string{"check"}
+		}
+	}
+	let mut got = []string{}
+	for f in r.Diagnostics {
+		got = got.Append("\(f.Code)@\(f.Line) \(f.Message)")
+	}
+	if !r.Checked {
+		got = got.Append("unchecked")
+	}
+	got
+}
+
+// RowArgumentAndWrittenRowAreOneSet: a type argument bound from a fails
+// row (Odd | Even) and the row a pattern writes (Failed[Odd | Even]) are
+// one set, so the pattern is a variant of the matched union, local or
+// imported.
+test RowArgumentAndWrittenRowAreOneSet {
+	assert memoryDiagnostics([]string{"app"}, []string{"type Odd { N int }\n\ntype Even { N int }\n\ntype Done[T] { Value T }\n\ntype Failed[E] { Error E }\n\ntype Res[T, E] = Done[T] | Failed[E]\n\nfunc wrap[T, E](f func() T fails E) []Res[T, E] {\n\t[]Res[T, E]{}\n}\n\nfunc g() int fails Odd | Even {\n\t1\n}\n\nfunc H() int {\n\tlet rs = wrap(g)\n\tlet mut n = 0\n\tfor r in rs {\n\t\tmatch r {\n\t\tcase Done[int] as d:\n\t\t\tn = n + d.Value\n\t\tcase Failed[Odd | Even]:\n\t\t\tn = n + 1\n\t\t}\n\t}\n\tn\n}\n"}) == []string{}
+	assert memoryDiagnostics([]string{"lib", "app"}, []string{"type Done[T] { Value T }\n\ntype Failed[E] { Error E }\n\ntype Outcome[T, E] = Done[T] | Failed[E]\n\nfunc Run[T, E](f func() T fails E) []Outcome[T, E] {\n\t[]Outcome[T, E]{}\n}\n", "import sample/lib\n\ntype Odd { N int }\n\ntype Even { N int }\n\nfunc g() int fails Odd | Even {\n\t1\n}\n\nfunc H() int {\n\tlet mut n = 0\n\tfor r in lib.Run(g) {\n\t\tmatch r {\n\t\tcase lib.Done[int] as d:\n\t\t\tn = n + d.Value\n\t\tcase lib.Failed[Odd | Even]:\n\t\t\tn = n + 1\n\t\t}\n\t}\n\tn\n}\n"}) == []string{}
+}
+
+// PropertyParameterOfASealedImportIsRefused: a law's parameter is
+// generated, so an imported record with an unexported field is refused as
+// one, and an imported record whose fields are exported is not.
+test PropertyParameterOfASealedImportIsRefused {
+	assert memoryDiagnostics([]string{"lib", "app"}, []string{"type Token { v int }\n\ntype Open { V int }\n", "import sample/lib\n\nlaw Holds(t lib.Token) {\n\ttrue\n}\n\nlaw Fine(o lib.Open) {\n\to.V == o.V\n}\n"}) == []string{"S108@3 a property parameter is generated, and lib.Token cannot be: lib.Token has an unexported field, so only package lib builds it", "unchecked"}
+}
+
+// ForeignGenericInstanceHasItsDeclaredUnderlying: a generic type of a
+// package the importer reaches only through another (seqs.Seq[int] in
+// lib.Count's parameter) has its declared underlying type, so a function
+// literal is assignable to it.
+test ForeignGenericInstanceHasItsDeclaredUnderlying {
+	assert memoryDiagnostics([]string{"seqs", "lib", "app"}, []string{"type Seq[T] func(yield func(T) bool)\n", "import sample/seqs\n\nfunc Count(s seqs.Seq[int]) int {\n\tlet mut n = 0\n\ts(func(v int) bool {\n\t\tn = n + v\n\t\ttrue\n\t})\n\tn\n}\n", "import sample/lib\n\nfunc F() int {\n\tlib.Count(func(yield func(int) bool) {\n\t\tyield(1)\n\t})\n}\n"}) == []string{}
+}
+
+// ImportAliasAsATypeArgumentIsItsTarget: an import's alias written as a
+// type argument (seqs.Box[seqs.IntPair]) is the type it names
+// (seqs.Box[seqs.Pair[int, string]]), in either direction of assignment.
+test ImportAliasAsATypeArgumentIsItsTarget {
+	assert memoryDiagnostics([]string{"seqs", "lib", "app"}, []string{"type Pair[A, B] { First A, Second B }\n\ntype Box[T] { V T }\n\ntype IntPair = Pair[int, string]\n", "import sample/seqs\n\ntype Holder { B seqs.Box[seqs.IntPair] }\n\nfunc Mk() seqs.Box[seqs.Pair[int, string]] {\n\tseqs.Box[seqs.Pair[int, string]]{V: seqs.Pair[int, string]{First: 1, Second: \"a\"}}\n}\n", "import sample/lib\nimport sample/seqs\n\nfunc F(h lib.Holder) seqs.Box[seqs.Pair[int, string]] {\n\th.B\n}\n\nfunc G(b seqs.Box[seqs.Pair[int, string]]) lib.Holder {\n\tlib.Holder{B: b}\n}\n\nfunc H(b seqs.Box[seqs.IntPair]) seqs.Box[seqs.Pair[int, string]] {\n\tb\n}\n"}) == []string{}
+}
+
+// GenericReexportsAreTheirDeclaration: a generic type a std package
+// re-exports by an alias directive (machines.Decision, core.Seq) is the
+// declaration it names, one type with it and never the invalid type: its
+// variants are the prelude union's, a function value is a core.Seq, and
+// core.Seq[T] is collections.Seq[T].
+law GenericReexportsAreTheirDeclaration(n int) {
+	let mem = fstest.NewMemory()
+	for d in []string{"/std/option", "/std/collections", "/std/core", "/std/machines", "/ws/app"} {
+		mem.MkdirAll(d) catch { case fs.Denied | fs.Failed: return false }
+	}
+	let paths = []string{"/ws/ergo.mod", "/std/option/option.ergo", "/std/collections/collections.ergo", "/std/core/types.ergo", "/std/machines/types.ergo", "/std/builtin.ergo", "/std/prelude.ergo", "/ws/app/a.ergo"}
+	let texts = []string{
+		"module sample\n",
+		"type Some[T own] { Value T }\n\ntype None {}\n\ntype Option[T own] = Some[T] | None\n",
+		"type Seq[T own] func(yield func(v T) bool)\n\nfunc Collect[T](s Seq[T]) []T {\n\tlet mut out = []T{}\n\tfor v in s {\n\t\tout = out.Append(v)\n\t}\n\tout\n}\n",
+		"// ergo:alias Seq\ntype Seq[T own] {}\n",
+		"// ergo:alias Enter\ntype Enter {}\n\n// ergo:alias Stay\ntype Stay {}\n\n// ergo:alias Decision\ntype Decision {}\n",
+		"",
+		"type Console {\n\tPrintln(line string),\n}\n\ntype Enter[S] { Next S }\n\ntype Stay[S] { Next S }\n\ntype Emit[S, O] { Next S, Output O }\n\ntype Ignore {}\n\ntype Reject {}\n\ntype Done[O] { Output O }\n\ntype Tell[S, O] { Next S, Output O }\n\ntype Decision[S, O] = Enter[S] | Stay[S] | Emit[S, O] | Ignore | Reject | Done[O] | Tell[S, O]\n",
+		"import collections\nimport core\nimport machines\n\nfunc Step(n int) machines.Decision[int, int] {\n\tif n > \(n % 7) { machines.Enter[int]{Next: n} } else { machines.Stay[int]{Next: n} }\n}\n\nfunc Next(n int) int {\n\tmatch Step(n) {\n\tcase machines.Enter[int] as e:\n\t\te.Next\n\tcase machines.Stay[int] as st:\n\t\tst.Next\n\tcase _:\n\t\t0\n\t}\n}\n\nfunc Ones() core.Seq[int] {\n\tfunc(yield func(v int) bool) {\n\t\tif yield(1) {\n\t\t\treturn\n\t\t}\n\t}\n}\n\nfunc All[T](s core.Seq[T]) []T { collections.Collect(s) }\n",
+	}
+	for i, path in paths {
+		mem.WriteFile(path, texts[i]) catch { case fs.NotFound | fs.Denied | fs.Failed: return false }
+	}
+	let (r, p) = with context { fs.Files: mem, Expander: NoDerives } {
+		let st = driver.Discover("/ws", []string{"./app"}) catch {
+		case driver.DiscoverError | driver.ParseError | fs.NotFound | fs.Denied | fs.Failed:
+			return false
+		}
+		CheckLoaded(st, "/ws", "/std", false, []string{}, 1) catch {
+		case driver.CycleError | fs.NotFound | fs.Denied | fs.Failed:
+			return false
+		}
+	}
+	// And each expression has its type, none the invalid type.
+	let mut typed = 0
+	for i, d in p.Loaded {
+		if d.Path != "sample/app" {
+			continue
+		}
+		let tk = load.TypeAt(p, i)
+		let mut ts = tk.S
+		for e in tk.T.Entries {
+			if store.KindOfType(ts, e.T) == store.KBasic && store.BasicOrdinal(&ts, e.T) == 0 {
+				return false
+			}
+			typed = typed + 1
+		}
+	}
+	r.Checked && typed > 0
+}
+
+// ReachedTypesAreTyped: a value whose type a package the importer does
+// not import declares, at any depth below its imports (d.Deep(n).C.B.A
+// of types c.C, b.B and a.A, where app imports only d), is typed, and so
+// are its fields and what is built on them, as the Go checker types
+// them.
+law ReachedTypesAreTyped(n int) {
+	let mem = fstest.NewMemory()
+	for d in []string{"/std/option", "/ws/a", "/ws/b", "/ws/c", "/ws/d", "/ws/app"} {
+		mem.MkdirAll(d) catch { case fs.Denied | fs.Failed: return false }
+	}
+	let paths = []string{"/ws/ergo.mod", "/std/option/option.ergo", "/std/builtin.ergo", "/std/prelude.ergo", "/ws/a/a.ergo", "/ws/b/b.ergo", "/ws/c/c.ergo", "/ws/d/d.ergo", "/ws/app/app.ergo"}
+	let texts = []string{
+		"module sample\n",
+		"type Some[T own] { Value T }\n\ntype None {}\n\ntype Option[T own] = Some[T] | None\n",
+		"",
+		"type Console {\n\tPrintln(line string),\n}\n",
+		"type A { Xs []int }\n",
+		"import sample/a\n\ntype B { A a.A }\n\nfunc Make(n int) B { B{A: a.A{Xs: []int{1, n}}} }\n\nfunc F(n int) a.A { a.A{Xs: []int{n}} }\n",
+		"import sample/b\n\ntype C { B b.B }\n\nfunc Wrap(n int) C { C{B: b.Make(n)} }\n",
+		"import sample/b\nimport sample/c\n\ntype D { C c.C, N int }\n\nfunc Deep(n int) D { D{C: c.Wrap(n), N: n} }\n\nfunc Far(n int) b.B { b.Make(n) }\n",
+		"import sample/d\n\nfunc Main(argc int) int {\n\tlet x = d.Deep(argc + \(n % 3))\n\tlet y = x.C.B.A.Xs\n\tlet v = d.Far(argc).A\n\ty[1] + v.Xs[0] + x.N\n}\n",
+	}
+	for i, path in paths {
+		mem.WriteFile(path, texts[i]) catch { case fs.NotFound | fs.Denied | fs.Failed: return false }
+	}
+	let (r, p) = with context { fs.Files: mem, Expander: NoDerives } {
+		let st = driver.Discover("/ws", []string{"./app"}) catch {
+		case driver.DiscoverError | driver.ParseError | fs.NotFound | fs.Denied | fs.Failed:
+			return false
+		}
+		CheckLoaded(st, "/ws", "/std", false, []string{}, 1) catch {
+		case driver.CycleError | fs.NotFound | fs.Denied | fs.Failed:
+			return false
+		}
+	}
+	// Every selector, call and index of app has its type.
+	let mut seen = 0
+	for i, d in p.Loaded {
+		if d.Path != "sample/app" {
+			continue
+		}
+		let tk = load.TypeAt(p, i)
+		// The packages below its import (a, b, c) carry, in its typing,
+		// no deps of their own and no bound files: a count, not a size
+		// (each typing held its whole closure, each with its own closure).
+		for dep in tk.K.Deps {
+			if dep.Path == "sample/a" || dep.Path == "sample/b" || dep.Path == "sample/c" {
+				if dep.K.Deps.Len() != 0 {
+					return false
+				}
+				for f in dep.K.Files {
+					if syntax.NumNodes(f.Parsed.Tree) != 0 {
+						return false
+					}
+				}
+			}
+		}
+		let tr = tk.K.Parsed[0].Tree
+		for j in 0..syntax.NumNodes(tr) {
+			let x = syntax.NodeAt(tr, j)
+			let kd = syntax.KindOf(tr, x)
+			if kd == syntax.KSelectorExpr || kd == syntax.KCallExpr || kd == syntax.KIndexExpr {
+				seen = seen + 1
+				let at = bind.PNodeOf(tk.K.Ps, 0, x)
+				let mut found = false
+				for e in tk.T.Entries {
+					found = found || e.At == at
+				}
+				if !found {
+					return false
+				}
+			}
+		}
+	}
+	r.Checked && seen > 0
+}
+
+// ReachedTypesCheckAsDeclared: a type the importer meets only through an
+// import's imports is checked as its package declares it: an operation
+// type is one (b.Use(b.New(n), 1) with Use's parameter a.Dr[P] and New's
+// type implementing it reports no D6 mismatch) and a newtype converts to
+// the type it is defined over (string(c.Id) with Id an a.ID), as the Go
+// checker checks them.
+law ReachedTypesCheckAsDeclared(n int) {
+	let mem = fstest.NewMemory()
+	for d in []string{"/std/option", "/ws/a", "/ws/b", "/ws/app"} {
+		mem.MkdirAll(d) catch { case fs.Denied | fs.Failed: return false }
+	}
+	let paths = []string{"/ws/ergo.mod", "/std/option/option.ergo", "/std/builtin.ergo", "/std/prelude.ergo", "/ws/a/a.ergo", "/ws/b/b.ergo", "/ws/app/app.ergo"}
+	let texts = []string{
+		"module sample\n",
+		"type Some[T own] { Value T }\n\ntype None {}\n\ntype Option[T own] = Some[T] | None\n",
+		"",
+		"type Console {\n\tPrintln(line string),\n}\n",
+		"type ID string\n\ntype Dr[P comparable] {\n\tGet(p P) int,\n}\n",
+		"import sample/a\n\ntype Impl { n int } implements a.Dr[int]\n\nfunc Get(d Impl, p int) int { d.n + p }\n\nfunc New(n int) Impl { Impl{n: n} }\n\nfunc Use[P comparable](d a.Dr[P], p P) int { d.Get(p) }\n\ntype C { Id a.ID }\n\nfunc MakeC(s string) C { C{Id: a.ID(s)} }\n",
+		"import sample/b\n\nfunc Main(argc int) int {\n\tlet c = b.MakeC(\"x\")\n\tlet s = string(c.Id)\n\tlet m = if s == \"\" { 0 } else { 1 }\n\tb.Use(b.New(argc), \(n % 5)) + m\n}\n",
+	}
+	for i, path in paths {
+		mem.WriteFile(path, texts[i]) catch { case fs.NotFound | fs.Denied | fs.Failed: return false }
+	}
+	let r = with context { fs.Files: mem, Expander: NoDerives } {
+		let st = driver.Discover("/ws", []string{"./app"}) catch {
+		case driver.DiscoverError | driver.ParseError | fs.NotFound | fs.Denied | fs.Failed:
+			return false
+		}
+		let (rep, _) = CheckLoaded(st, "/ws", "/std", false, []string{}, 1) catch {
+		case driver.CycleError | fs.NotFound | fs.Denied | fs.Failed:
+			return false
+		}
+		rep
+	}
+	r.Checked && r.Diagnostics.Len() == 0
+}
+
+// PatternBoundArgumentsInfer: a local a match arm binds from an
+// imported generic union (case opt.Some{Value: d}, case opt.Some as s with
+// s.Value), passed to an imported generic function, records the call's
+// instance, as it does for a parameter written with the same type.
+law PatternBoundArgumentsInfer(n int) {
+	let mem = fstest.NewMemory()
+	for d in []string{"/std/option", "/ws/opt", "/ws/app"} {
+		mem.MkdirAll(d) catch { case fs.Denied | fs.Failed: return false }
+	}
+	let paths = []string{"/ws/ergo.mod", "/std/option/option.ergo", "/std/builtin.ergo", "/std/prelude.ergo", "/ws/opt/opt.ergo", "/ws/app/app.ergo"}
+	let texts = []string{
+		"module sample\n",
+		"type Some[T own] { Value T }\n\ntype None {}\n\ntype Option[T own] = Some[T] | None\n",
+		"",
+		"type Console {\n\tPrintln(line string),\n}\n",
+		"type Some[T] { Value T }\n\ntype None {}\n\ntype Opt[T] = Some[T] | None\n\ntype ID[T] { n int }\n\nfunc Index[T](d ID[T]) int { d.n }\n",
+		"import sample/opt\n\ntype Decl { n int }\n\nfunc Q(o opt.Opt[opt.ID[Decl]]) int {\n\tmatch o {\n\tcase opt.Some{Value: d}:\n\t\topt.Index(d) + \(n % 3)\n\tcase opt.None:\n\t\t0\n\t}\n}\n\nfunc R(o opt.Opt[opt.ID[Decl]]) int {\n\tmatch o {\n\tcase opt.Some as s:\n\t\topt.Index(s.Value)\n\tcase opt.None:\n\t\t0\n\t}\n}\n",
+	}
+	for i, path in paths {
+		mem.WriteFile(path, texts[i]) catch { case fs.NotFound | fs.Denied | fs.Failed: return false }
+	}
+	let (r, p) = with context { fs.Files: mem, Expander: NoDerives } {
+		let st = driver.Discover("/ws", []string{"./app"}) catch {
+		case driver.DiscoverError | driver.ParseError | fs.NotFound | fs.Denied | fs.Failed:
+			return false
+		}
+		CheckLoaded(st, "/ws", "/std", false, []string{}, 1) catch {
+		case driver.CycleError | fs.NotFound | fs.Denied | fs.Failed:
+			return false
+		}
+	}
+	// Each opt.Index call has its instance.
+	let mut seen = 0
+	for i, d in p.Loaded {
+		if d.Path != "sample/app" {
+			continue
+		}
+		let tk = load.TypeAt(p, i)
+		let tr = tk.K.Parsed[0].Tree
+		for j in 0..syntax.NumNodes(tr) {
+			let x = syntax.NodeAt(tr, j)
+			if syntax.KindOf(tr, x) == syntax.KCallExpr {
+				seen = seen + 1
+				let at = bind.PNodeOf(tk.K.Ps, 0, x)
+				let mut found = false
+				for e in tk.T.Insts {
+					found = found || e.Call == at
+				}
+				if !found {
+					return false
+				}
+			}
+		}
+	}
+	r.Checked && seen == 2
+}
+
+// ResultBindsAnUnboundRow: a row parameter no argument of a generic call
+// binds takes the row at its place in the call's expected type, known
+// exactly (New's tail mk(n) is a Set[E] at New's E, not at the empty row;
+// types.md, Generics 6, checker ask 23, as tasks.NewSet's arms over
+// newSetPolicy); a written argument (Fixed), one an argument binds (Pass)
+// and a call with no expected type (Loose) mark none.
+law ResultBindsAnUnboundRow(n int) {
+	let mem = fstest.NewMemory()
+	for d in []string{"/std/option", "/ws/app"} {
+		mem.MkdirAll(d) catch { case fs.Denied | fs.Failed: return false }
+	}
+	let paths = []string{"/ws/ergo.mod", "/std/option/option.ergo", "/std/builtin.ergo", "/std/prelude.ergo", "/ws/app/app.ergo"}
+	let texts = []string{
+		"module sample\n",
+		"type Some[T own] { Value T }\n\ntype None {}\n\ntype Option[T own] = Some[T] | None\n",
+		"",
+		"type Console {\n\tPrintln(line string),\n}\n",
+		"type Odd {}\n\ntype Set[E] { f func() int fails E }\n\nfunc mk[E](n int) Set[E] {\n\tSet[E]{f: func() int { n }}\n}\n\nfunc keep[E](s Set[E]) Set[E] { s }\n\nfunc New[E](n int) Set[E] { mk(n) }\n\nfunc Fixed(n int) Set[Odd] { mk[Odd](n) }\n\nfunc Pass[E](s Set[E]) Set[E] { keep(s) }\n\nfunc Loose(n int) int {\n\tlet _ = mk(n)\n\tn + \(n % 3)\n}\n",
+	}
+	for i, path in paths {
+		mem.WriteFile(path, texts[i]) catch { case fs.NotFound | fs.Denied | fs.Failed: return false }
+	}
+	let (r, p) = with context { fs.Files: mem, Expander: NoDerives } {
+		let st = driver.Discover("/ws", []string{"./app"}) catch {
+		case driver.DiscoverError | driver.ParseError | fs.NotFound | fs.Denied | fs.Failed:
+			return false
+		}
+		CheckLoaded(st, "/ws", "/std", false, []string{}, 1) catch {
+		case driver.CycleError | fs.NotFound | fs.Denied | fs.Failed:
+			return false
+		}
+	}
+	let mut seen = 0
+	for i, d in p.Loaded {
+		if d.Path != "sample/app" {
+			continue
+		}
+		let tk = load.TypeAt(p, i)
+		let pf = tk.K.Parsed[0]
+		for e in tk.T.Insts {
+			let caller = types.NameText(pf, tk.K.Fns[e.Fn].Name)
+			seen = seen + 1
+			if caller == "New" {
+				let a = e.Args[0]
+				let empty = store.KindOfType(tk.S, a) == store.KRow && store.OperandsOf(tk.S, a).Len() == 0
+				if e.FromWant.Len() != 1 || !e.FromWant[0] || empty {
+					return false
+				}
+			} else if slices.Contains(e.FromWant, true) {
+				return false
+			}
+		}
+	}
+	r.Checked && seen == 4
+}
+
+// TypeParametersStillNeedTheirArguments: the expected result binds only a
+// row no argument binds; a type parameter it would fix stays S108 "cannot
+// infer" (UseP: Pair[int, Odd] expected, pk's T written by no argument),
+// and a written row that the expected one does not admit stays a mismatch
+// (Clash: mk[Even] where a Set[Odd] is the result).
+test TypeParametersStillNeedTheirArguments {
+	let mem = fstest.NewMemory()
+	for d in []string{"/std/option", "/ws/app"} {
+		mem.MkdirAll(d) catch { case fs.Denied | fs.Failed: assert false }
+	}
+	let paths = []string{"/ws/ergo.mod", "/std/option/option.ergo", "/std/builtin.ergo", "/std/prelude.ergo", "/ws/app/app.ergo"}
+	let texts = []string{
+		"module sample\n",
+		"type Some[T own] { Value T }\n\ntype None {}\n\ntype Option[T own] = Some[T] | None\n",
+		"",
+		"type Console {\n\tPrintln(line string),\n}\n",
+		"type Odd {}\n\ntype Even {}\n\ntype Set[E] { f func() int fails E }\n\ntype Pair[T, E] { v T, f func() int fails E }\n\nfunc mk[E](n int) Set[E] {\n\tSet[E]{f: func() int { n }}\n}\n\nfunc pk[T, E](n int) Pair[T, E] { pk[T, E](n) }\n\nfunc UseP(n int) Pair[int, Odd] { pk(n) }\n\nfunc Clash(n int) Set[Odd] { mk[Even](n) }\n",
+	}
+	for i, path in paths {
+		mem.WriteFile(path, texts[i]) catch { case fs.NotFound | fs.Denied | fs.Failed: assert false }
+	}
+	let (r, _) = with context { fs.Files: mem, Expander: NoDerives } {
+		let st = driver.Discover("/ws", []string{"./app"}) catch {
+		case driver.DiscoverError | driver.ParseError | fs.NotFound | fs.Denied | fs.Failed:
+			return
+		}
+		CheckLoaded(st, "/ws", "/std", false, []string{}, 1) catch {
+		case driver.CycleError | fs.NotFound | fs.Denied | fs.Failed:
+			return
+		}
+	}
+	let mut got = []string{}
+	for f in r.Diagnostics {
+		got = got.Append("\(f.Code)@\(f.Line) \(f.Message)")
+	}
+	assert got.Len() == 2
+	assert strings.HasPrefix(got[0], "S108@15 cannot infer T")
+	assert strings.HasPrefix(got[1], "S108@17 ")
+}
+
+// InstanceValuesAreTyped: an instance value of an import's generic
+// function, its type arguments written (cmpx.Compare[string] passed for a
+// func parameter, as compiler/check/lowerfacts passes cmp.Compare[string]
+// to slices.SortFunc), is typed at the instance, the plain one of a group
+// of the name, and records its instance (checker ask 21).
+law InstanceValuesAreTyped(n int) {
+	let mem = fstest.NewMemory()
+	for d in []string{"/std/option", "/ws/cmpx", "/ws/app"} {
+		mem.MkdirAll(d) catch { case fs.Denied | fs.Failed: return false }
+	}
+	let paths = []string{"/ws/ergo.mod", "/std/option/option.ergo", "/std/builtin.ergo", "/std/prelude.ergo", "/ws/cmpx/cmpx.ergo", "/ws/app/app.ergo"}
+	let texts = []string{
+		"module sample\n",
+		"type Some[T own] { Value T }\n\ntype None {}\n\ntype Option[T own] = Some[T] | None\n",
+		"",
+		"type Console {\n\tPrintln(line string),\n}\n",
+		"type Natural[T] {}\n\nfunc Compare[T](a T, b T) int { 0 }\n\nfunc Compare[T](_ Natural[T], a T, b T) int { 0 }\n\nfunc Plain[T](a T, b T) int { 0 }\n",
+		"import sample/cmpx\n\nfunc Sort(xs []string, f func(a string, b string) int) int { f(xs[0], xs[1]) + \(n % 3) }\n\nfunc F(xs []string) int {\n\tSort(xs, cmpx.Compare[string]) + Sort(xs, cmpx.Plain[string])\n}\n",
+	}
+	for i, path in paths {
+		mem.WriteFile(path, texts[i]) catch { case fs.NotFound | fs.Denied | fs.Failed: return false }
+	}
+	let (r, p) = with context { fs.Files: mem, Expander: NoDerives } {
+		let st = driver.Discover("/ws", []string{"./app"}) catch {
+		case driver.DiscoverError | driver.ParseError | fs.NotFound | fs.Denied | fs.Failed:
+			return false
+		}
+		CheckLoaded(st, "/ws", "/std", false, []string{}, 1) catch {
+		case driver.CycleError | fs.NotFound | fs.Denied | fs.Failed:
+			return false
+		}
+	}
+	let mut seen = 0
+	for i, d in p.Loaded {
+		if d.Path != "sample/app" {
+			continue
+		}
+		let tk = load.TypeAt(p, i)
+		let tr = tk.K.Parsed[0].Tree
+		for j in 0..syntax.NumNodes(tr) {
+			let x = syntax.NodeAt(tr, j)
+			if syntax.KindOf(tr, x) == syntax.KIndexExpr && syntax.KindOf(tr, syntax.IndexExprOf(tr, x).X) == syntax.KSelectorExpr {
+				seen = seen + 1
+				let at = bind.PNodeOf(tk.K.Ps, 0, x)
+				let mut sig = false
+				for e in tk.T.Entries {
+					sig = sig || e.At == at && store.KindOfType(tk.S, e.T) == store.KSig && store.OperandsOf(tk.S, e.T).Len() == 5
+				}
+				let mut inst = false
+				for e in tk.T.Insts {
+					inst = inst || e.Call == at
+				}
+				if !sig || !inst {
+					return false
+				}
+			}
+		}
+	}
+	r.Checked && seen == 2
+}
+
+// GenericNewtypeConversionsAreTyped: a conversion to an instance of a
+// generic newtype has the instance's type, the package's own (Seq[T](f))
+// and an import's (seqs.Seq[int](f)), as the Go checker types it (checker
+// ask 28: strings.Lines, collections.FromSlice and the other Seq builders),
+// and an import's name an alias directive re-exports (core.Seq[string](f)).
+law GenericNewtypeConversionsAreTyped(n int) {
+	let mem = fstest.NewMemory()
+	for d in []string{"/std/option", "/ws/seqs", "/ws/core2", "/ws/app"} {
+		mem.MkdirAll(d) catch { case fs.Denied | fs.Failed: return false }
+	}
+	let paths = []string{"/ws/ergo.mod", "/std/option/option.ergo", "/std/builtin.ergo", "/std/prelude.ergo", "/ws/seqs/seqs.ergo", "/ws/core2/core2.ergo", "/ws/app/app.ergo"}
+	let texts = []string{
+		"module sample\n",
+		"type Some[T own] { Value T }\n\ntype None {}\n\ntype Option[T own] = Some[T] | None\n",
+		"",
+		"type Console {\n\tPrintln(line string),\n}\n\ntype Seq[T own] func(yield func(v T) bool)\n",
+		"type Seq[T] func(yield func(v T) bool)\n\nfunc One[T](x T) Seq[T] {\n\tSeq[T](func(yield func(v T) bool) {\n\t\tlet _ = yield(x)\n\t})\n}\n",
+		"// Seq is the prelude's.\n//\n// ergo:alias Seq\ntype Seq[T own] {}\n",
+		"import sample/core2\nimport sample/seqs\n\nfunc Upto() seqs.Seq[int] {\n\tseqs.Seq[int](func(yield func(v int) bool) {\n\t\tlet _ = yield(\(n % 5))\n\t})\n}\n\nfunc Lines() core2.Seq[int] {\n\tcore2.Seq[int](func(yield func(v int) bool) {\n\t\tlet _ = yield(\(n % 3))\n\t})\n}\n",
+	}
+	for i, path in paths {
+		mem.WriteFile(path, texts[i]) catch { case fs.NotFound | fs.Denied | fs.Failed: return false }
+	}
+	let (r, p) = with context { fs.Files: mem, Expander: NoDerives } {
+		let st = driver.Discover("/ws", []string{"./app"}) catch {
+		case driver.DiscoverError | driver.ParseError | fs.NotFound | fs.Denied | fs.Failed:
+			return false
+		}
+		CheckLoaded(st, "/ws", "/std", false, []string{}, 1) catch {
+		case driver.CycleError | fs.NotFound | fs.Denied | fs.Failed:
+			return false
+		}
+	}
+	// Each conversion call is typed, in both packages.
+	let mut seen = 0
+	for i, d in p.Loaded {
+		if d.Path != "sample/app" && d.Path != "sample/seqs" {
+			continue
+		}
+		let tk = load.TypeAt(p, i)
+		let tr = tk.K.Parsed[0].Tree
+		for j in 0..syntax.NumNodes(tr) {
+			let x = syntax.NodeAt(tr, j)
+			if syntax.KindOf(tr, x) == syntax.KCallExpr && syntax.KindOf(tr, syntax.CallExprOf(tr, x).Fun) == syntax.KIndexExpr {
+				seen = seen + 1
+				let at = bind.PNodeOf(tk.K.Ps, 0, x)
+				let mut found = false
+				for e in tk.T.Entries {
+					found = found || e.At == at
+				}
+				if !found {
+					return false
+				}
+			}
+		}
+	}
+	r.Checked && seen == 3
+}
+
+// ImportedLetsAreTyped: an import's package let read in a package let
+// or a function (conf.Total * 2 + len(conf.Table)) is typed, and so is
+// each expression built on it.
+law ImportedLetsAreTyped(n int) {
+	let mem = fstest.NewMemory()
+	for d in []string{"/std/option", "/ws/conf", "/ws/app"} {
+		mem.MkdirAll(d) catch { case fs.Denied | fs.Failed: return false }
+	}
+	let paths = []string{"/ws/ergo.mod", "/std/option/option.ergo", "/std/builtin.ergo", "/std/prelude.ergo", "/ws/conf/conf.ergo", "/ws/app/a.ergo"}
+	let texts = []string{
+		"module sample\n",
+		"type Some[T own] { Value T }\n\ntype None {}\n\ntype Option[T own] = Some[T] | None\n",
+		"",
+		"type Console {\n\tPrintln(line string),\n}\n",
+		"let Total = Base + 1\n\nlet Table = []int{1, 2}\n\nlet Base = \(n % 100) * 7\n",
+		"import sample/conf\n\nlet Offset = conf.Total * 2 + Local\n\nlet Local = conf.Base - 3 + len(conf.Table)\n\nfunc Main(argc int) int {\n\targc * conf.Total + Offset * 7 + Local\n}\n",
+	}
+	for i, path in paths {
+		mem.WriteFile(path, texts[i]) catch { case fs.NotFound | fs.Denied | fs.Failed: return false }
+	}
+	let (r, p) = with context { fs.Files: mem, Expander: NoDerives } {
+		let st = driver.Discover("/ws", []string{"./app"}) catch {
+		case driver.DiscoverError | driver.ParseError | fs.NotFound | fs.Denied | fs.Failed:
+			return false
+		}
+		CheckLoaded(st, "/ws", "/std", false, []string{}, 1) catch {
+		case driver.CycleError | fs.NotFound | fs.Denied | fs.Failed:
+			return false
+		}
+	}
+	let mut parts = 0
+	let mut typed = 0
+	for i, d in p.Loaded {
+		if d.Path != "sample/app" {
+			continue
+		}
+		let tk = load.TypeAt(p, i)
+		let tr = tk.K.Parsed[0].Tree
+		for j in 0..syntax.NumNodes(tr) {
+			let x = syntax.NodeAt(tr, j)
+			let kd = syntax.KindOf(tr, x)
+			if kd == syntax.KBinaryExpr || kd == syntax.KSelectorExpr {
+				parts = parts + 1
+				let at = bind.PNodeOf(tk.K.Ps, 0, x)
+				let mut found = false
+				for e in tk.T.Entries {
+					found = found || e.At == at
+				}
+				if found {
+					typed = typed + 1
+				}
+			}
+		}
+	}
+	r.Checked && parts == 12 && typed == parts
+}
+
+// PkgName is the name of the package at pkgPath: its last element, main
+// for a root.
+func PkgName(pkgPath string) string {
+	let b = filepath.Base(pkgPath)
+	if b == "." || b == "/" || b == "" {
+		return "main"
+	}
+	b
+}
+
+// BootstrapUnit is the std package pkgPath of stdDir as a unit (prelude
+// is std's builtin.ergo and prelude.ergo; another its folder's admitted
+// files); none when it has no file or one cannot be read.
+func BootstrapUnit(stdDir string, pkgPath string) option.Option[load.Unit] needs fs.Files {
+	let dir = if pkgPath == "prelude" { stdDir } else { filepath.Join([]string{stdDir, pkgPath}) }
+	let mut rawNames = []string{}
+	if pkgPath == "prelude" {
+		rawNames = []string{"builtin.ergo", "prelude.ergo"}
+	} else {
+		let entries = fs.Files.ReadDir(dir) catch {
+		case fs.NotFound | fs.Denied | fs.Failed:
+			return option.None
+		}
+		for name in entries {
+			if driver.AdmitSourceFile(name) {
+				rawNames = rawNames.Append(name)
+			}
+		}
+		rawNames = slices.Sort(rawNames)
+	}
+	if rawNames.Len() == 0 {
+		return option.None
+	}
+	let mut bFiles = []bind.File{}
+	let mut paths = []string{}
+	for name in rawNames {
+		let full = filepath.Join([]string{dir, name})
+		let src = fs.Files.ReadFile(full) catch {
+		case fs.NotFound | fs.Denied | fs.Failed:
+			return option.None
+		}
+		bFiles = bFiles.Append(bind.File{Name: name, Parsed: syntax.Parse(src)})
+		paths = paths.Append(full)
+	}
+	option.Some{load.Unit{Tab: load.TablesOf("", "@pkg "+pkgPath+" "+pkgPath+" 1\n"), Files: bFiles, Paths: paths, Path: pkgPath, Dir: dir}}
+}
+
+// DisplayPath is fullPath relative to workDir, or fullPath when it is not
+// below it.
+func DisplayPath(workDir string, fullPath string) string {
+	let rel = filepath.Rel(workDir, fullPath) catch { case filepath.NotRelative: return fullPath }
+	if rel == "." || strings.HasPrefix(rel, "..") {
+		return fullPath
+	}
+	rel
+}
+
+func sortFindings(xs []Finding) []Finding {
+	slices.SortFunc(xs, func(a Finding, b Finding) int {
+		if a.File < b.File {
+			return -1
+		}
+		if a.File > b.File {
+			return 1
+		}
+		if a.Line != b.Line {
+			return a.Line - b.Line
+		}
+		if a.Column != b.Column {
+			return a.Column - b.Column
+		}
+		if a.Code < b.Code {
+			return -1
+		}
+		if a.Code > b.Code {
+			return 1
+		}
+		0
+	})
+}
+
+// ImportedBuiltinWrapperCallsAreRecorded: an import's builtin wrapper
+// called from another package is recorded (expr.BuiltinCall) and typed,
+// in a generic body too: config.Load's codec.Decode[T](r), whose fails
+// wired[T] needs wired[T] rows port into the importer (types.Port), and
+// maps.Hash, inferred and written.
+law ImportedBuiltinWrapperCallsAreRecorded(n int) {
+	let mem = fstest.NewMemory()
+	for d in []string{"/std/option", "/std/maps", "/std/codec", "/ws/app"} {
+		mem.MkdirAll(d) catch { case fs.Denied | fs.Failed: return false }
+	}
+	let paths = []string{"/ws/ergo.mod", "/std/option/option.ergo", "/std/builtin.ergo", "/std/prelude.ergo", "/std/maps/maps.ergo", "/std/codec/codec.ergo", "/ws/app/app.ergo"}
+	let texts = []string{
+		"module sample\n",
+		"type Some[T own] { Value T }\n\ntype None {}\n\ntype Option[T own] = Some[T] | None\n",
+		"",
+		"type Console {\n\tPrintln(line string),\n}\n",
+		"// ergo:builtin hash\nfunc Hash[K comparable](k K) uint64 { hash(k) }\n",
+		"type Reader {}\n\n// ergo:builtin decode\nfunc Decode[T wire](r Reader) T fails wired[T] needs wired[T] { try decode[T](r) }\n",
+		"import codec\nimport maps\n\nfunc f[T wire](r codec.Reader) T fails wired[T] needs wired[T] { try codec.Decode[T](r) }\n\nfunc a(n int) uint64 { maps.Hash(n + \(n % 5)) }\n\nfunc b[K comparable](k K) uint64 { maps.Hash[K](k) }\n",
+	}
+	for i, path in paths {
+		mem.WriteFile(path, texts[i]) catch { case fs.NotFound | fs.Denied | fs.Failed: return false }
+	}
+	let (r, p) = with context { fs.Files: mem, Expander: NoDerives } {
+		let st = driver.Discover("/ws", []string{"./app"}) catch {
+		case driver.DiscoverError | driver.ParseError | fs.NotFound | fs.Denied | fs.Failed:
+			return false
+		}
+		CheckLoaded(st, "/ws", "/std", false, []string{}, 1) catch {
+		case driver.CycleError | fs.NotFound | fs.Denied | fs.Failed:
+			return false
+		}
+	}
+	let mut calls = 0
+	let mut names = ""
+	for i, d in p.Loaded {
+		if d.Path != "sample/app" {
+			continue
+		}
+		let tk = load.TypeAt(p, i)
+		let tr = tk.K.Parsed[0].Tree
+		for j in 0..syntax.NumNodes(tr) {
+			let x = syntax.NodeAt(tr, j)
+			if syntax.KindOf(tr, x) == syntax.KCallExpr {
+				calls = calls + 1
+				let at = bind.PNodeOf(tk.K.Ps, 0, x)
+				let mut found = false
+				for e in tk.T.Entries {
+					found = found || e.At == at
+				}
+				if !found {
+					return false
+				}
+			}
+		}
+		for c in tk.T.Builtins {
+			names = names + c.Name + " "
+		}
+	}
+	r.Checked && calls == 3 && names == "decode hash hash "
+}
+
+// CloseTakesThroughAnIncludedCloser: a type that implements an operation
+// type including Closer (explore.PathSession's ..core.Closer), of its own
+// package or an import, has a Close that takes its receiver (resources
+// R1), as the Go checker's implementsCloser reads its declared operations;
+// typedump prints it func(own T). A function of another name takes nothing.
+law CloseTakesThroughAnIncludedCloser(n int) {
+	let mem = fstest.NewMemory()
+	for d in []string{"/std/option", "/std/core", "/ws/ps", "/ws/app"} {
+		mem.MkdirAll(d) catch { case fs.Denied | fs.Failed: return false }
+	}
+	let paths = []string{"/ws/ergo.mod", "/std/option/option.ergo", "/std/builtin.ergo", "/std/prelude.ergo", "/std/core/core.ergo", "/ws/ps/ps.ergo", "/ws/app/app.ergo"}
+	let texts = []string{
+		"module sample\n",
+		"type Some[T own] { Value T }\n\ntype None {}\n\ntype Option[T own] = Some[T] | None\n",
+		"",
+		"type Console {\n\tPrintln(line string),\n}\n\ntype Closer {\n\tClose(),\n}\n",
+		"// ergo:alias Closer\ntype Closer {}\n",
+		"import core\n\ntype PS[E] {\n\t..core.Closer,\n\tRead() E,\n}\n\ntype loc {} implements PS[int]\n\nfunc Read(l loc) int { 0 }\n\nfunc Close(l loc) {}\n",
+		"import sample/ps\n\ntype sess {} implements ps.PS[int]\n\nfunc Read(s sess) int { \(n % 9) }\n\nfunc Close(s sess) {}\n",
+	}
+	for i, path in paths {
+		mem.WriteFile(path, texts[i]) catch { case fs.NotFound | fs.Denied | fs.Failed: return false }
+	}
+	let (r, p) = with context { fs.Files: mem, Expander: NoDerives } {
+		let st = driver.Discover("/ws", []string{"./app"}) catch {
+		case driver.DiscoverError | driver.ParseError | fs.NotFound | fs.Denied | fs.Failed:
+			return false
+		}
+		CheckLoaded(st, "/ws", "/std", false, []string{}, 1) catch {
+		case driver.CycleError | fs.NotFound | fs.Denied | fs.Failed:
+			return false
+		}
+	}
+	let mut msg = ""
+	for i, d in p.Loaded {
+		let tk = load.TypeAt(p, i)
+		for f in tk.K.Fns {
+			msg = msg + d.Path + "." + types.NameText(tk.K.Parsed[f.File], f.Name) + " \(f.Takes.Len() > 0 && f.Takes[0]); "
+		}
+	}
+	r.Checked && msg == "sample/app.Read false; sample/app.Close true; sample/ps.Read false; sample/ps.Close true; "
+}
+
+// AliasFunctionsCallThePrelude: a function an "// ergo:alias" directive
+// re-exports (std/time's NewLiveScheduler, whose body calls its own name)
+// is the prelude's, as stage 0's ReExports makes it: a call of it from an
+// importer, and its body's call of its own name, record the prelude's
+// function as the callee, never the re-export (which would recurse).
+law AliasFunctionsCallThePrelude(n int) {
+	let mem = fstest.NewMemory()
+	for d in []string{"/std/option", "/std/tm", "/ws/app"} {
+		mem.MkdirAll(d) catch { case fs.Denied | fs.Failed: return false }
+	}
+	let paths = []string{"/ws/ergo.mod", "/std/option/option.ergo", "/std/builtin.ergo", "/std/prelude.ergo", "/std/tm/tm.ergo", "/ws/app/app.ergo"}
+	let texts = []string{
+		"module sample\n",
+		"type Some[T own] { Value T }\n\ntype None {}\n\ntype Option[T own] = Some[T] | None\n",
+		"",
+		"type Console {\n\tPrintln(line string),\n}\n\ntype Live { N int }\n\nfunc NewLive() Live { Live{N: 1} }\n",
+		"// NewLive is the prelude's.\n//\n// ergo:alias NewLive\nfunc NewLive() Live { NewLive() }\n",
+		"import tm\n\nfunc g() int { tm.NewLive().N + \(n % 7) }\n",
+	}
+	for i, path in paths {
+		mem.WriteFile(path, texts[i]) catch { case fs.NotFound | fs.Denied | fs.Failed: return false }
+	}
+	let (r, p) = with context { fs.Files: mem, Expander: NoDerives } {
+		let st = driver.Discover("/ws", []string{"./app"}) catch {
+		case driver.DiscoverError | driver.ParseError | fs.NotFound | fs.Denied | fs.Failed:
+			return false
+		}
+		CheckLoaded(st, "/ws", "/std", false, []string{}, 1) catch {
+		case driver.CycleError | fs.NotFound | fs.Denied | fs.Failed:
+			return false
+		}
+	}
+	let mut got = ""
+	for i, d in p.Loaded {
+		if d.Path != "sample/app" && d.Path != "tm" {
+			continue
+		}
+		let tk = load.TypeAt(p, i)
+		for c in tk.T.Calls {
+			let f = c.Callee
+			let path = if expr.IsOwn(f) { d.Path } else { tk.K.Deps[expr.DepOf(f)].Path }
+			got = got + d.Path + ">" + path + " "
+		}
+	}
+	r.Diagnostics.Len() == 0 && strings.Contains(got, "tm>prelude ") && strings.Contains(got, "sample/app>prelude ") && !strings.Contains(got, ">tm ")
+}
+
+// PreludeCallsRecordTheirCallee: a bare call of a prelude function in a
+// user package (NewLiveScheduler() in main) records the prelude's
+// function as its callee, a function of its dep, as a call of an
+// import's function does, and its result is the prelude's type, which
+// declares what it implements (a Live is a Counter); a call of the
+// package's own function records its own.
+law PreludeCallsRecordTheirCallee(n int) {
+	let mem = fstest.NewMemory()
+	for d in []string{"/std/option", "/ws/app"} {
+		mem.MkdirAll(d) catch { case fs.Denied | fs.Failed: return false }
+	}
+	let paths = []string{"/ws/ergo.mod", "/std/option/option.ergo", "/std/builtin.ergo", "/std/prelude.ergo", "/ws/app/app.ergo"}
+	let texts = []string{
+		"module sample\n",
+		"type Some[T own] { Value T }\n\ntype None {}\n\ntype Option[T own] = Some[T] | None\n",
+		"",
+		"type Console {\n\tPrintln(line string),\n}\n\ntype Counter {\n\tCount() int,\n}\n\ntype Live { N int } implements Counter\n\nfunc Count(l Live) int { l.N }\n\nfunc NewLive(n int) Live { Live{N: n} }\n",
+		"func own(n int) int { n }\n\nfunc g() Live { NewLive(own(\(n % 7))) }\n\nfunc h() Counter { NewLive(1) }\n",
+	}
+	for i, path in paths {
+		mem.WriteFile(path, texts[i]) catch { case fs.NotFound | fs.Denied | fs.Failed: return false }
+	}
+	let (r, p) = with context { fs.Files: mem, Expander: NoDerives } {
+		let st = driver.Discover("/ws", []string{"./app"}) catch {
+		case driver.DiscoverError | driver.ParseError | fs.NotFound | fs.Denied | fs.Failed:
+			return false
+		}
+		CheckLoaded(st, "/ws", "/std", false, []string{}, 1) catch {
+		case driver.CycleError | fs.NotFound | fs.Denied | fs.Failed:
+			return false
+		}
+	}
+	let mut got = ""
+	for i, d in p.Loaded {
+		if d.Path != "sample/app" {
+			continue
+		}
+		let tk = load.TypeAt(p, i)
+		for c in tk.T.Calls {
+			let f = c.Callee
+			let fp = if expr.IsOwn(f) { tk.K.Parsed[f.File] } else { tk.K.Deps[expr.DepOf(f)].K.Parsed[f.File] }
+			let path = if expr.IsOwn(f) { "own" } else { tk.K.Deps[expr.DepOf(f)].Path }
+			got = got + path + "." + types.NameText(fp, f.Name) + " "
+		}
+	}
+	r.Diagnostics.Len() == 0 && got == "prelude.NewLive own.own prelude.NewLive "
+}
+
+// ReexportedCapabilityCallsAreRecorded: an operation called through a
+// std re-export of a prelude capability (time.Scheduler.Sleep, time's
+// "// ergo:alias Scheduler") records the capability call, as the
+// prelude's own name does (Scheduler.Sleep).
+law ReexportedCapabilityCallsAreRecorded(n int) {
+	let mem = fstest.NewMemory()
+	for d in []string{"/std/option", "/std/tm", "/ws/app"} {
+		mem.MkdirAll(d) catch { case fs.Denied | fs.Failed: return false }
+	}
+	let paths = []string{"/ws/ergo.mod", "/std/option/option.ergo", "/std/builtin.ergo", "/std/prelude.ergo", "/std/tm/tm.ergo", "/ws/app/app.ergo"}
+	let texts = []string{
+		"module sample\n",
+		"type Some[T own] { Value T }\n\ntype None {}\n\ntype Option[T own] = Some[T] | None\n",
+		"",
+		"type Console {\n\tPrintln(line string),\n}\n\ntype Scheduler {\n\tSleep(n int),\n}\n",
+		"// Scheduler is the prelude's.\n//\n// ergo:alias Scheduler\ntype Scheduler {}\n",
+		"import tm\n\nfunc nap() needs tm.Scheduler { tm.Scheduler.Sleep(\(n % 7)) }\n\nfunc nap2() needs Scheduler { Scheduler.Sleep(1) }\n",
+	}
+	for i, path in paths {
+		mem.WriteFile(path, texts[i]) catch { case fs.NotFound | fs.Denied | fs.Failed: return false }
+	}
+	let (r, p) = with context { fs.Files: mem, Expander: NoDerives } {
+		let st = driver.Discover("/ws", []string{"./app"}) catch {
+		case driver.DiscoverError | driver.ParseError | fs.NotFound | fs.Denied | fs.Failed:
+			return false
+		}
+		CheckLoaded(st, "/ws", "/std", false, []string{}, 1) catch {
+		case driver.CycleError | fs.NotFound | fs.Denied | fs.Failed:
+			return false
+		}
+	}
+	let mut caps = -1
+	let mut same = false
+	for i, d in p.Loaded {
+		if d.Path != "sample/app" {
+			continue
+		}
+		let tk = load.TypeAt(p, i)
+		caps = tk.T.Caps.Len()
+		same = caps == 2 && tk.T.Caps[0].T == tk.T.Caps[1].T
+	}
+	r.Diagnostics.Len() == 0 && same
+}
+
+// MutParameterUsesAreGos: a mut parameter is a borrow, and the uses the Go
+// checker refuses through one are refused with its codes: the language's
+// operations take the value (xs.Len() of a mut []int, S104), an index
+// never sees through it (xs[0], S108), and a defined type reaches a
+// prelude operation only after assignment (Ints.Len(), mut or not,
+// S104, its text naming a fresh raw); a record's field and function, and the value's operations and
+// index after *xs, stay accepted.
+law MutParameterUsesAreGos(n int) {
+	let mem = fstest.NewMemory()
+	for d in []string{"/std/option", "/ws/app"} {
+		mem.MkdirAll(d) catch { case fs.Denied | fs.Failed: return false }
+	}
+	let paths = []string{"/ws/ergo.mod", "/std/option/option.ergo", "/std/builtin.ergo", "/std/prelude.ergo", "/ws/app/app.ergo"}
+	let texts = []string{
+		"module sample\n",
+		"type Some[T own] { Value T }\n\ntype None {}\n\ntype Option[T own] = Some[T] | None\n",
+		"func Len[T](xs []T) int { 0 }\n\nfunc Size(s string) int { 0 }\n",
+		"type Console {\n\tPrintln(line string),\n}\n",
+		"type C { n int }\n\ntype Ints []int\n\nfunc Get(c C) int { c.n }\n\nfunc ok1(c mut C) int { c.n + c.Get() + \(n % 7) }\n\nfunc ok2(xs mut []int, s mut string) int { (*xs).Len() + (*xs)[0] + (*s).Size() }\n\nfunc bad1(xs mut []int) int { xs.Len() }\n\nfunc bad2(xs mut []int) int { xs[0] }\n\nfunc bad3(s mut string) int { s.Size() }\n\nfunc bad4(xs mut Ints) int { xs.Len() + xs[0] }\n\nfunc bad5(xs Ints) int {\n\tlet raw = 1\n\txs.Len() + raw\n}\n",
+	}
+	for i, path in paths {
+		mem.WriteFile(path, texts[i]) catch { case fs.NotFound | fs.Denied | fs.Failed: return false }
+	}
+	let (r, _) = with context { fs.Files: mem, Expander: NoDerives } {
+		let st = driver.Discover("/ws", []string{"./app"}) catch {
+		case driver.DiscoverError | driver.ParseError | fs.NotFound | fs.Denied | fs.Failed:
+			return false
+		}
+		CheckLoaded(st, "/ws", "/std", false, []string{}, 1) catch {
+		case driver.CycleError | fs.NotFound | fs.Denied | fs.Failed:
+			return false
+		}
+	}
+	let mut got = ""
+	for dg in r.Diagnostics {
+		got = got + "\(dg.Line):\(dg.Code) \(dg.Message)\n"
+	}
+	got == "11:S104 mut []int has no field or method Len\n13:S108 an index does not see through a pointer: write (*p)[i]\n15:S104 mut string has no field or method Size\n17:S104 mut Ints has no field or method Len; the prelude function Len is on []int exactly; a defined type reaches it after assignment: let raw []int = xs; then raw.Len(…)\n17:S108 an index does not see through a pointer: write (*p)[i]\n21:S104 Ints has no field or method Len; the prelude function Len is on []int exactly; a defined type reaches it after assignment: let raw2 []int = xs; then raw2.Len(…)\n"
+}
+
+// ConstantShiftsTakeTheExpectedType: a shift of a constant integer by a
+// non-constant count, in an operation with an expected type, has that
+// type, as in the Go checker (0-(1<<(int(w)-1)) compared with an int64 in
+// compiler/eval convFault); its other operand then matches.
+law ConstantShiftsTakeTheExpectedType(n int) {
+	let mem = fstest.NewMemory()
+	for d in []string{"/std/option", "/ws/app"} {
+		mem.MkdirAll(d) catch { case fs.Denied | fs.Failed: return false }
+	}
+	let paths = []string{"/ws/ergo.mod", "/std/option/option.ergo", "/std/builtin.ergo", "/std/prelude.ergo", "/ws/app/app.ergo"}
+	let texts = []string{
+		"module sample\n",
+		"type Some[T own] { Value T }\n\ntype None {}\n\ntype Option[T own] = Some[T] | None\n",
+		"",
+		"type Console {\n\tPrintln(line string),\n}\n",
+		"func f(s int64, w uint8) bool { s >= 0-(1<<(int(w)-1)) + \(n % 7) }\n",
+	}
+	for i, path in paths {
+		mem.WriteFile(path, texts[i]) catch { case fs.NotFound | fs.Denied | fs.Failed: return false }
+	}
+	let (r, _) = with context { fs.Files: mem, Expander: NoDerives } {
+		let st = driver.Discover("/ws", []string{"./app"}) catch {
+		case driver.DiscoverError | driver.ParseError | fs.NotFound | fs.Denied | fs.Failed:
+			return false
+		}
+		CheckLoaded(st, "/ws", "/std", false, []string{}, 1) catch {
+		case driver.CycleError | fs.NotFound | fs.Denied | fs.Failed:
+			return false
+		}
+	}
+	r.Diagnostics.Len() == 0
+}
+
+// IncludedRecordFieldsResolve: a field of an included record (..R)
+// resolves as the Go checker resolves it: read plainly, in an
+// interpolation, through a mut parameter, through two levels of
+// inclusion, of a generic include at its instance, and named by a
+// literal; a function of R is no method of the including record (S104),
+// as in Go (types.md, Structs 7).
+law IncludedRecordFieldsResolve(n int) {
+	let mem = fstest.NewMemory()
+	for d in []string{"/std/option", "/ws/app"} {
+		mem.MkdirAll(d) catch { case fs.Denied | fs.Failed: return false }
+	}
+	let paths = []string{"/ws/ergo.mod", "/std/option/option.ergo", "/std/builtin.ergo", "/std/prelude.ergo", "/ws/app/app.ergo"}
+	let texts = []string{
+		"module sample\n",
+		"type Some[T own] { Value T }\n\ntype None {}\n\ntype Option[T own] = Some[T] | None\n",
+		"",
+		"type Console {\n\tPrintln(line string),\n}\n",
+		"type Base { id string, n int }\n\nfunc Name(b Base) string { b.id }\n\ntype Left { ..Base, l []int }\n\ntype Top { ..Left, t bool }\n\ntype G[T] { v T }\n\ntype H[U] { ..G[U], w int }\n\ntype K[U, V] { ..G[V], w U }\n\nfunc a6(k K[int, string]) string { k.v + \"x\" }\n\nfunc a1(a Left) string { \"x \\(a.id) y\" + a.id }\n\nfunc a2(a mut Left) string { \"x \\(a.id) y\" + a.id }\n\nfunc a3(a Top, h H[int]) int { a.n + h.v + h.w + \(n % 7) }\n\nfunc a4(a Left) string { a.Name() }\n\nfunc a5() Top { Top{id: \"a\", n: 1, l: []int{}, t: true} }\n",
+	}
+	for i, path in paths {
+		mem.WriteFile(path, texts[i]) catch { case fs.NotFound | fs.Denied | fs.Failed: return false }
+	}
+	let (r, _) = with context { fs.Files: mem, Expander: NoDerives } {
+		let st = driver.Discover("/ws", []string{"./app"}) catch {
+		case driver.DiscoverError | driver.ParseError | fs.NotFound | fs.Denied | fs.Failed:
+			return false
+		}
+		CheckLoaded(st, "/ws", "/std", false, []string{}, 1) catch {
+		case driver.CycleError | fs.NotFound | fs.Denied | fs.Failed:
+			return false
+		}
+	}
+	let mut got = ""
+	for dg in r.Diagnostics {
+		got = got + "\(dg.Line):\(dg.Code) \(dg.Message)\n"
+	}
+	got == "23:S104 Left has no field or method Name\n"
+}
+
+// OverApplicationReportsArity: a call with too many or too few arguments
+// reports the Go checker's S108 at the call (call.go "%s arguments: want
+// %d, have %d", counted without the receiver), once, and never panics: a
+// generic function, a generic function called as a method, one with a
+// row parameter, and a plain one (an argument past the last parameter
+// has no parameter type to read, generic in compiler/check/expr). A
+// member law's call of a function of its own name calls the function.
+law OverApplicationReportsArity(n int) {
+	let k = if n%2 == 0 { "0" } else { "1" }
+	let mem = fstest.NewMemory()
+	for d in []string{"/std/option", "/ws/app"} {
+		mem.MkdirAll(d) catch { case fs.Denied | fs.Failed: return false }
+	}
+	let paths = []string{"/ws/ergo.mod", "/std/option/option.ergo", "/std/builtin.ergo", "/std/prelude.ergo", "/ws/app/app.ergo"}
+	let texts = []string{
+		"module sample\n",
+		"type Some[T own] { Value T }\n\ntype None {}\n\ntype Option[T own] = Some[T] | None\n",
+		"",
+		"type Console {\n\tPrintln(line string),\n}\n",
+		"func id[T](x T) T { x }\n\nfunc f(p int) int {\n\tlet a = id(p, p + \(k))\n\ta\n}\n\nfunc two[T](x T, y T) T { x }\n\nfunc g(p int) int { two(p) }\n\ntype Box { v int }\n\nfunc Get[T](b Box, x T) T { x }\n\nfunc h(b Box) int { b.Get(1, 2) + b.Get() }\n\nfunc r[R](x int, k func() int needs R) int needs R { k() }\n\nfunc q() int { r(1, func() int { 2 }, 3) + r(1) }\n\nfunc one(x int) int { x }\n\nfunc o(p int) int { one(p, p) }\n\ntype Store {\n\tGet(x int) Box,\n\n\tlaw Same(x int) { Same(Get(x), x) },\n}\n\nfunc Same(b Box, x int) bool { b.v == x }\n",
+	}
+	for i, path in paths {
+		mem.WriteFile(path, texts[i]) catch { case fs.NotFound | fs.Denied | fs.Failed: return false }
+	}
+	let (r, _) = with context { fs.Files: mem, Expander: NoDerives } {
+		let st = driver.Discover("/ws", []string{"./app"}) catch {
+		case driver.DiscoverError | driver.ParseError | fs.NotFound | fs.Denied | fs.Failed:
+			return false
+		}
+		CheckLoaded(st, "/ws", "/std", false, []string{}, 1) catch {
+		case driver.CycleError | fs.NotFound | fs.Denied | fs.Failed:
+			return false
+		}
+	}
+	let mut got = ""
+	for dg in r.Diagnostics {
+		got = got + "\(dg.Line):\(dg.Column)+\(dg.Length) \(dg.Code) \(dg.Message)\n"
+	}
+	got == "4:10+12 S108 too many arguments: want 1, have 2\n10:21+6 S108 not enough arguments: want 2, have 1\n16:21+11 S108 too many arguments: want 1, have 2\n16:35+7 S108 not enough arguments: want 1, have 0\n20:16+25 S108 too many arguments: want 2, have 3\n20:44+4 S108 not enough arguments: want 2, have 1\n24:21+9 S108 too many arguments: want 1, have 2\n"
+}
+
+// DocStringRefusals: the seven refusals of the doc-string rule (owner,
+// 2026-12-04; the kind refusal for each kind that carries none), each
+// the smallest program of its row, one file each: the message and the
+// position of each, on the `///` line, as `ergo check` prints them.
+test DocStringRefusals {
+	let mem = fstest.NewMemory()
+	for d in []string{"/std/option", "/ws/app"} {
+		mem.MkdirAll(d) catch { case fs.Denied | fs.Failed: assert false }
+	}
+	let rows = []string{
+		"/// note\nfunc helper() int { 1 }\n",
+		"type T {\n\t/// note\n\traw int,\n}\n",
+		"type box {\n\t/// note\n\tVal int,\n}\n",
+		"func F() int {\n\t/// step\n\t1\n}\n",
+		"/// checks\ntest Add { assert true }\n",
+		"/// deps\nimport os\n\nfunc Main() {}\n",
+		"type S = Idle{} | Busy{}\ntype E = Ping{}\ntype M machine[S, E] {\n\t/// boot\n\tinitial: Idle,\n\tstep: Step,\n}\n",
+		"type C { Op() int }\ntype Impl {}\n\nlet Ctx = context {\n\t/// wire\n\tC: Impl,\n}\n",
+		"let Max = 10 /// upper bound\n",
+		"/// Package overview.\n\nfunc G() int { 1 }\n",
+	}
+	let paths = []string{"/ws/ergo.mod", "/std/option/option.ergo", "/std/builtin.ergo", "/std/prelude.ergo"}
+	let texts = []string{"module sample\n", "type Some[T own] { Value T }\n\ntype None {}\n\ntype Option[T own] = Some[T] | None\n", "", "type Console {\n\tPrintln(line string),\n}\n"}
+	for i, path in paths {
+		mem.WriteFile(path, texts[i]) catch { case fs.NotFound | fs.Denied | fs.Failed: assert false }
+	}
+	for i, src in rows {
+		mem.WriteFile("/ws/app/r\(i).ergo", src) catch { case fs.NotFound | fs.Denied | fs.Failed: assert false }
+	}
+	let (r, _) = with context { fs.Files: mem, Expander: NoDerives } {
+		let st = driver.Discover("/ws", []string{"./app"}) catch {
+		case driver.DiscoverError | driver.ParseError | fs.NotFound | fs.Denied | fs.Failed:
+			return
+		}
+		CheckLoaded(st, "/ws", "/std", false, []string{}, 1) catch {
+		case driver.CycleError | fs.NotFound | fs.Denied | fs.Failed:
+			return
+		}
+	}
+	let mut got = ""
+	for dg in r.Diagnostics {
+		if strings.Contains(dg.Message, "doc string") {
+			got = got + "\(dg.File):\(dg.Line):\(dg.Column)+\(dg.Length) \(dg.Code) \(dg.Message)\n"
+		}
+	}
+	let kinds = "doc strings attach only to exported type, func, extern, let, context, or law"
+	assert got == "app/r0.ergo:1:1+8 S108 doc string on unexported declaration helper: doc strings are allowed only on exported declarations\n"+
+		"app/r1.ergo:2:2+8 S108 doc string on unexported member raw of T: doc strings are allowed only on exported members\n"+
+		"app/r2.ergo:2:2+8 S108 doc string on member Val of unexported type box: doc strings require an exported enclosing type\n"+
+		"app/r3.ergo:2:2+8 S108 doc string inside a body: doc strings attach only to exported declarations, not statements\n"+
+		"app/r4.ergo:1:1+10 S108 doc string on test Add: \(kinds)\n"+
+		"app/r5.ergo:1:1+8 S108 doc string on import: \(kinds)\n"+
+		"app/r6.ergo:4:2+8 S108 doc string on machine entry initial: \(kinds)\n"+
+		"app/r7.ergo:5:2+8 S108 doc string on context entry C: \(kinds)\n"+
+		"app/r8.ergo:1:14+15 S108 trailing doc string: a doc string must stand on its own line directly above an exported declaration\n"+
+		"app/r9.ergo:1:1+21 S108 detached doc string: a doc string must stand directly above an exported declaration\n"
+}
+
+// DeclaringPackageRowMakesAnErrorType: a struct an error row of its
+// declaring package names is an error type in every package that uses it
+// (types.md, Error types 1-2; Stage 0's collectBodyErrorRows and
+// isErrorValue): a value of it at a body's tail is a failure, not a value
+// nobody reads, whether the using package's own rows name it too. A
+// struct no row names is no error type: its value at a tail is S110. The
+// type here is named by only the declaring package's row (a), only the
+// using package's (b), both (c), or neither (d).
+test DeclaringPackageRowMakesAnErrorType {
+	let mem = fstest.NewMemory()
+	for d in []string{"/std/option", "/ws/lib", "/ws/ga", "/ws/gb", "/ws/gc", "/ws/gd"} {
+		mem.MkdirAll(d) catch { case fs.Denied | fs.Failed: assert false }
+	}
+	let paths = []string{
+		"/ws/ergo.mod", "/std/option/option.ergo", "/std/builtin.ergo", "/std/prelude.ergo",
+		"/ws/lib/lib.ergo", "/ws/ga/ga.ergo", "/ws/gb/gb.ergo", "/ws/gc/gc.ergo", "/ws/gd/gd.ergo",
+	}
+	let texts = []string{
+		"module sample\n",
+		"type Some[T own] { Value T }\n\ntype None {}\n\ntype Option[T own] = Some[T] | None\n",
+		"",
+		"type Console {\n\tPrintln(line string),\n}\n",
+		"type A { why string }\n\ntype B { why string }\n\ntype C { why string }\n\ntype D { why string }\n\nfunc names(a A, c C) fails A | C {\n\ta\n}\n",
+		"import sample/lib\n\nfunc g(b lib.A) {\n\tb\n}\n",
+		"import sample/lib\n\nfunc declares(b lib.B) fails lib.B {\n\tb\n}\n\nfunc g(b lib.B) {\n\tb\n}\n",
+		"import sample/lib\n\nfunc declares(c lib.C) fails lib.C {\n\tc\n}\n\nfunc g(b lib.C) {\n\tb\n}\n",
+		"import sample/lib\n\nfunc g(b lib.D) {\n\tb\n}\n",
+	}
+	for i, path in paths {
+		mem.WriteFile(path, texts[i]) catch { case fs.NotFound | fs.Denied | fs.Failed: assert false }
+	}
+	let rep = with context { fs.Files: mem, Expander: NoDerives } {
+		declaredRowReport(mem)
+	}
+	match rep {
+	case option.Some{Value: r}:
+		let mut got = ""
+		for dg in r.Diagnostics {
+			got = got + "\(dg.File):\(dg.Line):\(dg.Column)+\(dg.Length) \(dg.Code) \(dg.Message)\n"
+		}
+		assert got == "ga/ga.ergo:4:2+1 S101 {lib.A} escapes function g, whose error row {} does not list it; write: func g(b lib.A) fails lib.A\n"+
+			"gb/gb.ergo:8:2+1 S101 {lib.B} escapes function g, whose error row {} does not list it; write: func g(b lib.B) fails lib.B\n"+
+			"gc/gc.ergo:8:2+1 S101 {lib.C} escapes function g, whose error row {} does not list it; write: func g(b lib.C) fails lib.C\n"+
+			"gd/gd.ergo:4:2+1 S110 this value is not used; an expression statement is a call, try, catch or with\n"
+	case option.None:
+		assert false
+	}
+}
+
+// declaredRowReport is the report DeclaringPackageRowMakesAnErrorType
+// reads over mem, or none when the fixture's packages are refused.
+func declaredRowReport(mem fstest.Memory) option.Option[Report] needs fs.Files | Expander {
+	let st = driver.Discover("/ws", []string{"./ga", "./gb", "./gc", "./gd"}) catch {
+	case driver.DiscoverError | driver.ParseError | fs.NotFound | fs.Denied | fs.Failed:
+		return option.None
+	}
+	let (r, _) = CheckLoaded(st, "/ws", "/std", false, []string{}, 1) catch {
+	case driver.CycleError | fs.NotFound | fs.Denied | fs.Failed:
+		return option.None
+	}
+	option.Some{Value: r}
+}
+
+// ModcheckParallelAgreesWithSerial: full modcheck.Check over three
+// fixtures gives the same findings at every thread count it runs.
+// Chain is a three-package module (app reads util and lib, util reads lib)
+// at threads 1, 2 and 4: each package's own findings are in diag.Before
+// order (diag.Sorted), the packages answer in their file and position
+// order rather than the scheduler's, and the resource map (diag.Resources)
+// is complete before any package types: util's Hold stores lib's resource,
+// an import's, so it takes it (own; resources.md R17). Wide is lib and eight sibling
+// packages w0..w7, each reading lib and none of the others, so all eight
+// are ready together, and app reads all eight: at threads 1, 2, 4 and 8
+// the findings are identical, two per sibling, in file then line order,
+// and every sibling's holder is held (no false S110). Cyclic draws an
+// import cycle instead: the refusal is the same at every count. A data
+// race that needs an unlucky schedule is the agreement run's and the race
+// detector's to catch, not this law's.
+type ParallelFixture = Cyclic{} | Chain{} | Wide{}
+
+law ModcheckParallelAgreesWithSerial(which ParallelFixture) {
+	let mem = fstest.NewMemory()
+	with context { fs.Files: mem, Expander: NoDerives } {
+		match which {
+		case Cyclic:
+			cyclicFixture(mem)
+		case Chain:
+			chainFixture(mem)
+		case Wide:
+			wideFixture(mem)
+		}
+	}
+}
+
+// cyclicFixture writes the module whose app, c1 and c2 import in a cycle
+// and asks Check at 1, 2 and 4 threads: each refusal is the cycle's text.
+func cyclicFixture(mem fstest.Memory) bool needs fs.Files | Expander {
+	for d in []string{"/ws/app", "/ws/c1", "/ws/c2"} {
+		mem.MkdirAll(d) catch { case fs.Denied | fs.Failed: return false }
+	}
+	let paths = []string{"/ws/ergo.mod", "/ws/app/app.ergo", "/ws/c1/c1.ergo", "/ws/c2/c2.ergo"}
+	let texts = []string{
+		"module sample\n",
+		"import sample/c1\n\nfunc Main() int {\n\tc1.One()\n}\n",
+		"import sample/c2\n\nfunc One() int {\n\tc2.Two()\n}\n",
+		"import sample/c1\n\nfunc Two() int {\n\tc1.One()\n}\n",
+	}
+	for i, path in paths {
+		mem.WriteFile(path, texts[i]) catch { case fs.NotFound | fs.Denied | fs.Failed: return false }
+	}
+	let mut first = ""
+	for t in []int{1, 2, 4} {
+		let (got, ok) = parallelCycleText(t)
+		if !ok {
+			return false
+		}
+		if t == 1 {
+			first = got
+		} else if got != first {
+			return false
+		}
+	}
+	first == "import cycle: sample/c1 -> sample/c2 -> sample/c1"
+}
+
+// chainFixture writes the chain module and asks Check at 1, 2 and 4
+// threads: every count's findings are the frozen chainWant text.
+func chainFixture(mem fstest.Memory) bool needs fs.Files | Expander {
+	for d in []string{"/std/option", "/ws/lib", "/ws/util", "/ws/app"} {
+		mem.MkdirAll(d) catch { case fs.Denied | fs.Failed: return false }
+	}
+	let paths = []string{
+		"/ws/ergo.mod", "/std/builtin.ergo", "/std/prelude.ergo", "/std/option/option.ergo",
+		"/ws/lib/lib.ergo", "/ws/util/util.ergo", "/ws/app/app.ergo",
+	}
+	let texts = []string{
+		"module sample\n",
+		"",
+		modcheckLawPrelude(),
+		modcheckLawOption(),
+		modcheckLawLib(),
+		"import sample/lib\n\ntype Holder { r lib.Res }\n\nfunc Hold(r own lib.Res) Holder {\n\tHolder{r: r}\n}\n\nfunc Make(n int) lib.Res {\n\tlib.NewRes(n)\n}\n\nfunc Use(h Holder) int {\n\tlib.Id[int](h.r.N)\n}\n\nfunc Keep(n int) int {\n\tlet h = Holder{r: lib.NewRes(n)}\n\t0\n}\n",
+		"import sample/lib\nimport sample/util\n\ntype M machine[(int, int), int] {\n\tinitial: Zero,\n\tstep: Step,\n}\n\ntype D derive mark(3)\n\nfunc Zero() (int, int) {\n\t(0, 0)\n}\n\nfunc Step(s (int, int), sig int) (int, int) {\n\ts\n}\n\nfunc Needs() int {\n\twith context needs Closer {} {\n\t\t1\n\t}\n}\n\nfunc Use(n int) int {\n\tlet v = lib.Id[int](n + 1)\n\tutil.Use(util.Hold(lib.NewRes(n))) + v + util.Make(n).N + lib.Overlap(n) + util.Keep(n)\n}\n\nfunc More(x int) int {\n\tunknownThing(x) + 1\n}\n",
+	}
+	for i, path in paths {
+		mem.WriteFile(path, texts[i]) catch { case fs.NotFound | fs.Denied | fs.Failed: return false }
+	}
+	let mut first = []Finding{}
+	for t in []int{1, 2, 4} {
+		let (got, ok) = diagnosticsOf([]string{"./app", "./lib", "./util"}, t)
+		if !ok {
+			return false
+		}
+		if t == 1 {
+			first = got
+		} else if !findingsEqual(got, first) {
+			return false
+		}
+	}
+	findingsText(first) == chainWant()
+}
+
+// wideFixture writes lib, eight siblings w0..w7 that each read lib and
+// not each other, and an app that reads all eight: at threads 1, 2, 4
+// and 8 the findings are identical; each sibling has two, in file then
+// line order; the total is the siblings' two each plus the chain's; and
+// no sibling's held value is reported as unused.
+func wideFixture(mem fstest.Memory) bool needs fs.Files | Expander {
+	let siblings = 8
+	for d in []string{"/std/option", "/ws/lib", "/ws/app"} {
+		mem.MkdirAll(d) catch { case fs.Denied | fs.Failed: return false }
+	}
+	for i in 0..siblings {
+		mem.MkdirAll("/ws/w\(i)") catch { case fs.Denied | fs.Failed: return false }
+	}
+	mem.WriteFile("/ws/ergo.mod", "module sample\n") catch { case fs.NotFound | fs.Denied | fs.Failed: return false }
+	mem.WriteFile("/std/builtin.ergo", "") catch { case fs.NotFound | fs.Denied | fs.Failed: return false }
+	mem.WriteFile("/std/prelude.ergo", modcheckLawPrelude()) catch { case fs.NotFound | fs.Denied | fs.Failed: return false }
+	mem.WriteFile("/std/option/option.ergo", modcheckLawOption()) catch { case fs.NotFound | fs.Denied | fs.Failed: return false }
+	mem.WriteFile("/ws/lib/lib.ergo", modcheckLawLib()) catch { case fs.NotFound | fs.Denied | fs.Failed: return false }
+	let mut targets = []string{"./app", "./lib"}
+	for i in 0..siblings {
+		mem.WriteFile("/ws/w\(i)/w\(i).ergo", wideSibling(i)) catch { case fs.NotFound | fs.Denied | fs.Failed: return false }
+		targets = targets.Append("./w\(i)")
+	}
+	mem.WriteFile("/ws/app/app.ergo", wideApp(siblings)) catch { case fs.NotFound | fs.Denied | fs.Failed: return false }
+	let mut first = []Finding{}
+	for t in []int{1, 2, 4, 8} {
+		let (got, ok) = diagnosticsOf(targets, t)
+		if !ok {
+			return false
+		}
+		if t == 1 {
+			first = got
+		} else if !findingsEqual(got, first) {
+			return false
+		}
+	}
+	// Two findings per sibling, both in its own file.
+	for i in 0..siblings {
+		let file = "w\(i)/w\(i).ergo"
+		let mut n = 0
+		for f in first {
+			if f.File == file {
+				n = n + 1
+			}
+		}
+		if n != 2 {
+			return false
+		}
+	}
+	// The siblings' two each plus the chain's own (lib and app).
+	if first.Len() != 2*siblings+strings.Count(chainWant(), "\n") {
+		return false
+	}
+	// A sibling's holder is a resource and stays held.
+	for f in first {
+		if f.Code == "S110" && strings.Contains(f.Message, "declared and not used") {
+			return false
+		}
+	}
+	// File order, then line, column and code, in every neighbour pair.
+	for i in 1..first.Len() {
+		if findingBefore(first[i-1], first[i]) > 0 {
+			return false
+		}
+	}
+	true
+}
+
+// wideSibling is w<i>'s source: a holder of lib's resource (its unused
+// let is held), an overlapping borrow (S108) and an unknown name (S104).
+func wideSibling(i int) string {
+	"import sample/lib\n\ntype Holder { r lib.Res }\n\nfunc Hold(r own lib.Res) Holder {\n\tHolder{r: r}\n}\n\nfunc Use(h Holder) int {\n\tlib.Id[int](h.r.N)\n}\n\nfunc Keep(n int) int {\n\tlet h = Holder{r: lib.NewRes(n)}\n\t0\n}\n\nfunc Borrow(n int) int {\n\tlet mut c = lib.NewCell(n)\n\tlib.Touch(&c, &c)\n}\n\nfunc Bad(x int) int {\n\tunknownThing\(i)(x) + 1\n}\n"
+}
+
+// wideApp is app's source: it reads every sibling's holder and has the
+// chain app's four findings (machine tuple, derive, needs, unknown name).
+func wideApp(siblings int) string {
+	let mut imports = "import sample/lib\n"
+	let mut terms = ""
+	for i in 0..siblings {
+		imports = imports + "import sample/w\(i)\n"
+		terms = terms + "w\(i).Use(w\(i).Hold(lib.NewRes(n))) + "
+	}
+	imports + "\ntype M machine[(int, int), int] {\n\tinitial: Zero,\n\tstep: Step,\n}\n\ntype D derive mark(3)\n\nfunc Zero() (int, int) {\n\t(0, 0)\n}\n\nfunc Step(s (int, int), sig int) (int, int) {\n\ts\n}\n\nfunc Needs() int {\n\twith context needs Closer {} {\n\t\t1\n\t}\n}\n\nfunc Use(n int) int {\n\t" + terms + "lib.Id[int](n + 1)\n}\n\nfunc More(x int) int {\n\tunknownThing(x) + 1\n}\n"
+}
+
+// modcheckLawPrelude is the law's prelude stub: the capabilities its
+// modules implement.
+func modcheckLawPrelude() string {
+	"type Console {\n\tPrintln(line string),\n}\n\ntype Closer {\n\town Close(),\n}\n"
+}
+
+// modcheckLawOption is the law's option stub.
+func modcheckLawOption() string {
+	"type Some[T own] { Value T }\n\ntype None {}\n\ntype Option[T own] = Some[T] | None\n"
+}
+
+// modcheckLawLib is the law's bottom package: a resource (Res), a cell
+// with an overlapping-borrow call (Overlap) and a generic (Id).
+func modcheckLawLib() string {
+	"type Res { N int } implements Closer\n\nfunc Close(r own Res) {\n\tlet _ = r.N\n}\n\nfunc NewRes(n int) Res {\n\tRes{N: n}\n}\n\ntype Cell { n int }\n\nfunc NewCell(n int) Cell {\n\tCell{n: n}\n}\n\nfunc Touch(a mut Cell, b mut Cell) int {\n\ta.n + b.n\n}\n\nfunc Id[T](x T) T {\n\tx\n}\n\nfunc Overlap(n int) int {\n\tlet mut c = NewCell(n)\n\tTouch(&c, &c)\n}\n"
+}
+
+// chainWant is the chain fixture's findings, frozen: app's machine tuple
+// (S108), derive (E_DERIVE), needs clause (S109) and unknown name (S104),
+// then lib's overlapping borrow (S108), in file and position order.
+func chainWant() string {
+		"app/app.ergo:4:16+10 S108 a machine's state type must be a union or a record, not (int, int); write a record, such as type MState { A int, B int } (runtime.md, Machines and actors 1)\n" +
+		"app/app.ergo:9:15+7 E_DERIVE inline derives need the full ergo: this binary has no evaluator\n" +
+		"app/app.ergo:20:15+12 S109 a context's needs clause waits for context header checking (rows.md Context 8); it is not checked yet\n" +
+		"app/app.ergo:31:2+12 S104 unknown name unknownThing\n" +
+		"lib/lib.ergo:27:13+1 S108 c and c are borrows of one place; a call takes no two overlapping borrows: pass one, or two places apart (types.md, Borrows 2)\n"
+}
+
+// diagnosticsOf is Check's findings over the module at targets at
+// threads, discovered from /ws with std at /std.
+func diagnosticsOf(targets []string, threads int) ([]Finding, bool) needs fs.Files | Expander {
+	let st = driver.Discover("/ws", targets) catch {
+	case driver.DiscoverError | driver.ParseError | fs.NotFound | fs.Denied | fs.Failed:
+		return ([]Finding{}, false)
+	}
+	let r = Check(st, "/ws", "/std", false, []string{}, threads) catch {
+	case driver.CycleError | fs.NotFound | fs.Denied | fs.Failed:
+		return ([]Finding{}, false)
+	}
+	(r.Diagnostics, true)
+}
+
+// findingsText is findings each with its file, position, span, code and
+// text, in order.
+func findingsText(xs []Finding) string {
+	let mut out = ""
+	for f in xs {
+		out = out + "\(f.File):\(f.Line):\(f.Column)+\(f.Length) \(f.Code) \(f.Message)\n"
+	}
+	out
+}
+
+// findingsEqual is whether a and b hold the same findings in the same
+// order, every field compared.
+func findingsEqual(a []Finding, b []Finding) bool {
+	if a.Len() != b.Len() {
+		return false
+	}
+	for i in 0..a.Len() {
+		let x = a[i]
+		let y = b[i]
+		if x.Code != y.Code || x.File != y.File || x.Line != y.Line || x.Column != y.Column || x.Length != y.Length || x.Message != y.Message {
+			return false
+		}
+	}
+	true
+}
+
+// findingBefore is the order of sortFindings (file, line, column, code).
+func findingBefore(a Finding, b Finding) int {
+	if a.File < b.File {
+		return -1
+	}
+	if a.File > b.File {
+		return 1
+	}
+	if a.Line != b.Line {
+		return a.Line - b.Line
+	}
+	if a.Column != b.Column {
+		return a.Column - b.Column
+	}
+	if a.Code < b.Code {
+		return -1
+	}
+	if a.Code > b.Code {
+		return 1
+	}
+	0
+}
+
+// parallelCycleText is the modcheck refusal of the cyclic fixture at
+// threads: the import cycle's text, and whether the run refused.
+func parallelCycleText(threads int) (string, bool) needs fs.Files | Expander {
+	let st = driver.Discover("/ws", []string{"./app", "./c1", "./c2"}) catch {
+	case driver.DiscoverError | driver.ParseError | fs.NotFound | fs.Denied | fs.Failed:
+		return ("", false)
+	}
+	Check(st, "/ws", "/std", false, []string{}, threads) catch {
+	case driver.CycleError as c:
+		return (driver.FormatCycle(c), true)
+	case fs.NotFound | fs.Denied | fs.Failed:
+		return ("", false)
+	}
+	("", false)
+}

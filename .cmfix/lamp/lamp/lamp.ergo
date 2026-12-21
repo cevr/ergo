@@ -1,0 +1,22 @@
+type Light = Off{} | On{}
+
+type Press = Flip{} | Jam{}
+
+func lampStep(s Light, e Press) Decision[Light, string] {
+	match e {
+	case Jam:
+		Ignore
+	case Flip:
+		match s {
+		case Off:
+			Enter{On}
+		case On:
+			Enter{Off}
+		}
+	}
+}
+
+type Lamp machine[Light, Press] {
+	initial: Off,
+	step: lampStep,
+}
