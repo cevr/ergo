@@ -958,7 +958,7 @@ func callFrame(m mut Machine, fb mut fiber, fi int, locals []V, pinned Map[int, 
 			}
 			got = r
 			kk = kIns
-		} else if op == mir.OLocalRef || op == mir.ORefField || op == mir.ORefLoad || op == mir.ORefStore {
+		} else if op == mir.OLocalRef || op == mir.ORefField || op == mir.ORefLoad || op == mir.ORefStore || op == mir.OIfaceRef {
 			refStep(m, f, ins, &ls, &pins) catch {
 			case Defect as d:
 				return defect(d.Msg)

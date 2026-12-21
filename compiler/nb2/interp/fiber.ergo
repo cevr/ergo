@@ -1957,7 +1957,7 @@ func fiberExploreWalkPure(x mut fiberExplorer, m mut Machine, start fiberExplore
 			for p in r.pcs {
 				work = work.Append(fiberExploreWalk{fi: r.fi, pc: p, rets: w.rets[0 : w.rets.Len()-1]})
 			}
-		} else if op == mir.OCallValue || op == mir.OCallClo || op == mir.OIfaceCall || op == mir.ODefect || op == mir.OSetGlobal || op == mir.OLocalRef || op == mir.ORefField || op == mir.ORefLoad || op == mir.ORefStore {
+		} else if op == mir.OCallValue || op == mir.OCallClo || op == mir.OIfaceCall || op == mir.ODefect || op == mir.OSetGlobal || op == mir.OLocalRef || op == mir.ORefField || op == mir.ORefLoad || op == mir.ORefStore || op == mir.OIfaceRef {
 			return false
 		} else if op == mir.OGlobal && x.shared {
 			return false
