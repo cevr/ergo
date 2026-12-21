@@ -110,15 +110,15 @@ type testsandboxCase {
 		let name = "out-\(n)"
 		let out = outer + "/" + name
 		assert testsandboxRan(testsandboxCase.Perform(outer, "ergo_exec_run_in", outer, testsandboxRequest(outer, "mkdir -p case"))) || testsandboxCase.Direct(outer, testsandboxRequest(outer, "true")).Ints[1] == 5
-		let write = testsandboxRequest(folder, "printf %s " + name + " > in && cat in")
+		let write = testsandboxRequest(folder, "printf %s "+name+" > in && cat in")
 		let direct = testsandboxCase.Direct(folder, write)
 		let rooted = testsandboxCase.Perform(folder, "ergo_exec_run_in", folder, write)
 		assert rooted.Ints == direct.Ints && rooted.Strs == direct.Strs
 		let bare = testsandboxCase.Perform(folder, "ergo_exec_run", "", write)
 		assert bare.Ints == direct.Ints && bare.Strs == direct.Strs
-		assert !testsandboxRan(testsandboxCase.Perform(folder, "ergo_exec_run_in", folder, testsandboxRequest(folder, "printf x > " + out)))
-		assert testsandboxCase.Perform(folder, "ergo_exec_run_in", outer, testsandboxRequest(outer, "printf x > " + name)).Ints[1] == 2
-		!testsandboxRan(testsandboxCase.Perform(outer, "ergo_exec_run_in", outer, testsandboxRequest(outer, "test -e " + name)))
+		assert !testsandboxRan(testsandboxCase.Perform(folder, "ergo_exec_run_in", folder, testsandboxRequest(folder, "printf x > "+out)))
+		assert testsandboxCase.Perform(folder, "ergo_exec_run_in", outer, testsandboxRequest(outer, "printf x > "+name)).Ints[1] == 2
+		!testsandboxRan(testsandboxCase.Perform(outer, "ergo_exec_run_in", outer, testsandboxRequest(outer, "test -e "+name)))
 	},
 }
 
