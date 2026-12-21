@@ -1,3 +1,8 @@
+import compiler/check/modcheck
+import compiler/driver
+import filepath
+import fs
+import fstest
 import slices
 import strconv
 import strings
@@ -31,10 +36,6 @@ let hubFixedNames = []string{
 	"ReplyFitsItsSchema", "tagObject", "fitsJSON", "Call",
 	"CallIsTheOperation", "ClientIsCall", "inRow", "scripted", "callChecked",
 	"valueOf", noFailure,
-}
-
-func isHubLocal(name string) bool {
-	name == "client" || name == "done" || name == "rejected" || name == "reply" || name == "failure"
 }
 
 func hubImportNames(st SpecTable, sid uint32) ([]string, []string) {
@@ -114,9 +115,6 @@ func hubCheckNames(st SpecTable, ot OpTable, ft FieldTable, tp TypePool, sid uin
 		let pEn = pSt + int(ot.ParamLen[oi])
 		for pi in pSt..pEn {
 			let pn = ft.Name[pi]
-			if isHubLocal(pn) {
-				return GenError{Reason: opName + "." + on + ": the parameter name " + pn + " is one the hub uses for a local; rename it"}
-			}
 			for impN in impNames {
 				if pn == impN {
 					return GenError{Reason: opName + "." + on + ": the parameter name " + pn + " is the package " + impN + " the hub imports; rename it"}
@@ -208,6 +206,93 @@ func hubFreshName(base string, impNames []string, ot OpTable, ft FieldTable, opS
 		i = i + 1
 	}
 	base
+}
+
+// hubFreshNamesDrawn is every name a generator writes for a value of its own
+// beside a contract's parameters, and two plain ones.
+let hubFreshNamesDrawn = []string{
+	"client", "p", "text", "f", "e", "u", "v", "t", "r", "req", "x", "done", "rejected", "reply", "failure",
+	"script", "given", "err", "k", "inner", "held", "g", "sent", "rs", "key", "count",
+}
+
+// hubFreshNamesStd is the std and fleet surface a generated package calls,
+// as declarations: what its check needs, with no behaviour.
+let hubFreshNamesStd = [](string, string){
+	("/std/builtin.ergo", "extern go github.com/cevr/ergo/runtime/v1.Append func Append[T own](xs own []T, x own T) []T\n"),
+	("/std/codec/codec.ergo", "type WireOmittable {}\n"),
+	("/std/json/json.ergo", "type Member { Key string, Value Value }\n\ntype Value = Null{} | Boolean{B bool} | Num{Text string} | Str{Value string} | Array{Items []Value} | Object{Members []Member}\n\ntype Codec[T] { MaxBytes int, MaxDepth int }\n\ntype Malformed { Reason string }\n\nfunc Literal(text string) Value { Str{Value: text} }\n\nfunc Encode[T](c Codec[T], v T) string { \"\" }\n\nfunc Decode[T](c Codec[T], text string) T fails Malformed { return Malformed{Reason: text} }\n"),
+	("/std/jsonschema/jsonschema.ergo", "import json\n\ntype Schema { Root json.Value }\n\ntype Invalid { Reason string }\n\nfunc Of(v json.Value) Schema fails Invalid {\n\tmatch v {\n\tcase json.Null:\n\t\treturn Invalid{Reason: \"\"}\n\tcase _:\n\t}\n\tSchema{Root: v}\n}\n\nfunc Conforms(s Schema, v json.Value) bool { true }\n"),
+	("/std/rpc/rpc.ergo", "type Transport { Reason string }\n\ntype Failed { Text string }\n\ntype Unrepresentable { Path string, Value string }\n\ntype Conn { post func(tag string, payload string) string fails Failed | Unrepresentable | Transport }\n\nfunc Loopback(handle own func(tag string, payload string) string fails Failed) Conn {\n\tConn{post: func(tag string, payload string) string fails Failed | Unrepresentable | Transport { try handle(tag, payload) }}\n}\n\nfunc Call(c Conn, tag string, payload string) string fails Failed | Unrepresentable | Transport { try c.post(tag, payload) }\n\nfunc Tagged(tag string, object string) string { tag + object }\n\nfunc TagOf(text string) string { text }\n\nextern go github.com/cevr/ergo/runtime/v1/rpc.RPCDie func Die[T](name string, message string) T\n\nextern go github.com/cevr/ergo/runtime/v1/rpc.RPCExact func Exact(path string, n int64) fails Unrepresentable\n\nfunc Under(prefix string, u Unrepresentable) Unrepresentable { u }\n\nextern go github.com/cevr/ergo/runtime/v1/rpc.RPCRefuse func Refuse[T](u Unrepresentable) T\n\nfunc Lost[T](t Transport) T { Die[T](\"\", t.Reason) }\n\nfunc Encode[T](v T) string { \"\" }\n\nfunc Decode[T](what string, text string) T fails Transport { return Transport{Reason: text} }\n"),
+	("/std/scope/scope.ergo", "extern go github.com/cevr/ergo/runtime/v1.InForce func InForce[R]() Context[R] needs R\n"),
+	("/std/sync/sync.ergo", "extern go github.com/cevr/ergo/runtime/v1.Ref type Ref[T] {\n\tGet() T,\n\tUpdate(f func(v T) T),\n}\n\nextern go github.com/cevr/ergo/runtime/v1.NewRef func NewRef[T](v T) Ref[T]\n"),
+	("/std/api/api.ergo", "type Transport[C, O, F] {\n\tCarry(c C, answer own func(c C) O) O fails F,\n}\n\nfunc Agrees[C, O, F](t Transport[C, O, F], c C, o O) bool { true }\n"),
+	("/ws/owner/owner.ergo", "type Cell string\n"),
+	("/ws/wire/wire.ergo", "type Names { list []string }\n\ntype Malformed { Reason string }\n\nfunc NewNames(names []string) Names { Names{list: names} }\n\nfunc Encode[T](names Names, v T) string { \"\" }\n\nfunc Decode[T](names Names, s string) T fails Malformed { return Malformed{Reason: s} }\n"),
+	("/ws/remote/remote.ergo", "import github.com/cevr/ergo/modules/fleet/owner\n\ntype PeerUnreachable { Cell string, Reason string }\n\ntype OutcomeUnknown { Cell string, Reason string }\n\ntype Malformed { Text string }\n\ntype Fault = Delivered{} | Unreachable{} | LostReply{}\n\ntype Link { answer func(text string) string }\n\ntype Prepared { Cell owner.Cell, Text string }\n\nfunc Prepare(cell owner.Cell, text string) Prepared { Prepared{Cell: cell, Text: text} }\n\nfunc Send(p Prepared, link Link) string fails PeerUnreachable | OutcomeUnknown {\n\tif p.Text == \"\" {\n\t\treturn PeerUnreachable{Cell: \"\", Reason: \"\"}\n\t}\n\tif p.Text == \"?\" {\n\t\treturn OutcomeUnknown{Cell: \"\", Reason: \"\"}\n\t}\n\tlink.answer(p.Text)\n}\n\nfunc NewLoopback(fault Fault, answer func(text string) string) Link { Link{answer: answer} }\n"),
+}
+
+// hubFreshNamesContract is an operation type with an operation per drawn
+// name, whose first parameter has it. The second has another drawn name, or
+// the first name a generator tries when that one is taken. An operation
+// with no value has a failure.
+func hubFreshNamesContract(seed int) string {
+	let n = hubFreshNamesDrawn.Len()
+	let s = (seed%1000003 + 1000003) % 1000003
+	let mut ops = strings.NewBuilder()
+	for i, name in hubFreshNamesDrawn {
+		let other = if (s+i)%2 == 0 { name + "0" } else { hubFreshNamesDrawn[(i+1+s%(n-1))%n] }
+		let end = []string{" Note fails Lost | Full", " string fails Lost", " fails Lost", " int", " string"}[(s/7+i)%5]
+		ops.WriteString("\tDo" + strconv.Itoa(i) + "(" + name + " string, " + other + " " + (if (s/3+i)%3 == 0 { "int" } else { "string" }) + ")" + end + ",\n")
+	}
+	"type Note { Count int }\n\ntype Lost { Why string }\n\ntype Full { Size int }\n\ntype Svc {\n" + ops.String() + "}\n"
+}
+
+// hubFreshNamesChecked is what the checker says of the packages kind
+// generates for contract, over hubFreshNamesStd: "" when they check.
+func hubFreshNamesChecked(kind string, contract string) string {
+	let mem = fstest.NewMemory()
+	let mut files = hubFreshNamesStd
+	files = files.Append(("/ws/ergo.mod", "module github.com/cevr/ergo/modules/fleet\n"))
+	files = files.Append(("/ws/svc/svc.ergo", contract))
+	for file in files {
+		let (path, text) = file
+		mem.MkdirAll(filepath.Dir(path)) catch { case fs.Denied | fs.Failed: return "cannot make " + path }
+		mem.WriteFile(path, text) catch { case fs.NotFound | fs.Denied | fs.Failed: return "cannot write " + path }
+	}
+	with context { fs.Files: mem, modcheck.Expander: modcheck.NoDerives } {
+		let (pkgs, _) = GenDir(kind, "/ws/svc", "Svc", "/std") catch { case GenError as e: return e.Reason }
+		let mut targets = []string{}
+		for g in pkgs {
+			targets = targets.Append("./svc/" + g.Dir)
+			mem.MkdirAll("/ws/svc/" + g.Dir) catch { case fs.Denied | fs.Failed: return "cannot make " + g.Dir }
+			for i, name in g.FileNames {
+				mem.WriteFile("/ws/svc/"+g.Dir+"/"+name, g.FileTexts[i]) catch { case fs.NotFound | fs.Denied | fs.Failed: return "cannot write " + name }
+			}
+		}
+		let st = driver.Discover("/ws", targets) catch {
+		case driver.DiscoverError | driver.ParseError | fs.NotFound | fs.Denied | fs.Failed:
+			return "cannot discover"
+		}
+		let r = modcheck.Check(st, "/ws", "/std", false, []string{}, 1) catch {
+		case driver.CycleError | fs.NotFound | fs.Denied | fs.Failed:
+			return "cannot check"
+		}
+		let mut out = if r.Checked { "" } else { "not checked\n" }
+		for d in r.Diagnostics {
+			out = out + d.Code + ": " + d.Message + "\n"
+		}
+		out
+	}
+}
+
+// GeneratedNamesMeetNoParameterName: whatever a contract names its
+// parameters, a generator's own names included, the hub, the rpc package
+// and the fleet client are written and check.
+law GeneratedNamesMeetNoParameterName(seed int) {
+	let contract = hubFreshNamesContract(seed)
+	assert hubFreshNamesChecked("rpc", contract) == ""
+	assert hubFreshNamesChecked("fleet", contract) == ""
+	seed == seed
 }
 
 func opHasTransport(ot OpTable, ft FieldTable, tp TypePool, pkgPath string, oi int, impPaths mut []string, impNames mut []string) bool fails GenError {
@@ -443,7 +528,8 @@ func GenerateAPI(st SpecTable, ot OpTable, ft FieldTable, tp TypePool, sid uint3
 			let on = ot.Name[oi]
 			let pSt = int(ot.ParamStart[oi])
 			let pEn = pSt + int(ot.ParamLen[oi])
-			let mut params = []string{"client Client"}
+			let clientVar = hubFreshName("client", impNames, ot, ft, oi, oi+1)
+			let mut params = []string{clientVar + " Client"}
 			let mut args = []string{}
 			for pi in pSt..pEn {
 				params = params.Append(ft.Name[pi] + " " + (try hubExpr(tp, ft, pkgPath, ft.TypeID[pi], &impPaths, &impNames)))
@@ -463,7 +549,7 @@ func GenerateAPI(st SpecTable, ot OpTable, ft FieldTable, tp TypePool, sid uint3
 				sig = sig + " fails " + strings.Join(fs, " | ")
 			}
 			let prefix = if fEn > fSt { "try " } else { "" }
-			(*b).WriteString("\n// " + on + " invokes " + capName + "'s " + on + " directly.\n" + sig + " {\n" + prefix + "client.op" + on + "(" + strings.Join(args, ", ") + ")\n}\n")
+			(*b).WriteString("\n// " + on + " invokes " + capName + "'s " + on + " directly.\n" + sig + " {\n" + prefix + clientVar + ".op" + on + "(" + strings.Join(args, ", ") + ")\n}\n")
 		}
 
 		(*b).WriteString("\n// CheckedClient carries erased " + capName + " requests over send and validates each\n// Outcome against the requested operation, failing rpc.Transport on a\n// sibling reply or a failure outside the operation's row.\n")
@@ -474,7 +560,13 @@ func GenerateAPI(st SpecTable, ot OpTable, ft FieldTable, tp TypePool, sid uint3
 			let on = ot.Name[oi]
 			let pSt = int(ot.ParamStart[oi])
 			let pEn = pSt + int(ot.ParamLen[oi])
-			let mut params = []string{"client CheckedClient"}
+			// The body's own names, each clear of this operation's parameters.
+			let clientVar = hubFreshName("client", impNames, ot, ft, oi, oi+1)
+			let doneVar = hubFreshName("done", impNames, ot, ft, oi, oi+1)
+			let replyVar = hubFreshName("reply", impNames, ot, ft, oi, oi+1)
+			let rejectedVar = hubFreshName("rejected", impNames, ot, ft, oi, oi+1)
+			let failureVar = hubFreshName("failure", impNames, ot, ft, oi, oi+1)
+			let mut params = []string{clientVar + " CheckedClient"}
 			let mut fields = []string{}
 			for pi in pSt..pEn {
 				params = params.Append(ft.Name[pi] + " " + (try hubExpr(tp, ft, pkgPath, ft.TypeID[pi], &impPaths, &impNames)))
@@ -499,9 +591,9 @@ func GenerateAPI(st SpecTable, ot OpTable, ft FieldTable, tp TypePool, sid uint3
 				req = req + "{" + strings.Join(fields, ", ") + "}"
 			}
 			(*b).WriteString("\n// " + on + "Checked sends " + capName + "'s " + on + " over send and validates its Outcome.\n" + sig + " {\n")
-			(*b).WriteString("match try client.send(" + req + ") {\ncase Done as done:\nmatch done.Reply {\n")
+			(*b).WriteString("match try " + clientVar + ".send(" + req + ") {\ncase Done as " + doneVar + ":\nmatch " + doneVar + ".Reply {\n")
 			if ot.ResultType[oi] != NoIndex() {
-				(*b).WriteString("case " + ReplyName(on) + " as reply:\nreply.Value\n")
+				(*b).WriteString("case " + ReplyName(on) + " as " + replyVar + ":\n" + replyVar + ".Value\n")
 			} else {
 				(*b).WriteString("case " + ReplyName(on) + ":\n")
 			}
@@ -514,9 +606,9 @@ func GenerateAPI(st SpecTable, ot OpTable, ft FieldTable, tp TypePool, sid uint3
 				(*b).WriteString("case Rejected:\nreturn rpc.Transport{Reason: " + outside + "}\n}\n}\n")
 				continue
 			}
-			(*b).WriteString("case Rejected as rejected:\nmatch rejected.Failure {\n")
+			(*b).WriteString("case Rejected as " + rejectedVar + ":\nmatch " + rejectedVar + ".Failure {\n")
 			for fi in fSt..fEn {
-				(*b).WriteString("case " + specFailureVariant(st, tp, sid, ot.FailTypeIDs[fi]) + " as failure:\nreturn failure.E\n")
+				(*b).WriteString("case " + specFailureVariant(st, tp, sid, ot.FailTypeIDs[fi]) + " as " + failureVar + ":\nreturn " + failureVar + ".E\n")
 			}
 			if !opCoversAllFailures(st, ot, tp, sid, oi) {
 				(*b).WriteString("case _:\nreturn rpc.Transport{Reason: " + outside + "}\n")
