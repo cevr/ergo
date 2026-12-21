@@ -128,7 +128,10 @@ ErgoStr ergo_testdir_name(void *h) {
    Stopped. A task has ended when its cell's fiber word is NULL (it ran
    inline, or a join took it) or names a fiber that ended; the task whose
    end runs the settle has ended too (its block returned before the stop
-   reached it: Done). */
+   reached it: Done). The word is read, and its fiber stopped, under
+   ergo_task_fiber.c's task_joins_mu, which the join clears it under
+   (ergo_task_stop_unless_ended), so a fire never stops a fiber a join
+   freed for another task's spawn. */
 
 #include "ergo_os.h"
 #include "fiber.h"
@@ -155,11 +158,10 @@ typedef struct ErgoTaskAlarm {
 static ErgoTaskAlarm *task_alarms;
 static ErgoLock task_alarms_mu = ERGO_LOCK_INIT;
 
-__attribute__((weak)) void ergo_fiber_stop(ErgoFiber *f);
-__attribute__((weak)) ErgoFiber *ergo_fiber_self(void);
-
-/* The fiber a task cell runs on (ergo_task.c's fiber word), or NULL. */
-static ErgoFiber *task_alarm_fiber(void *task) { return (ErgoFiber *)*ergo_task_fiber_word(task); }
+/* ergo_task_fiber.c's: stops the task's fiber unless it has ended,
+   reading the cell's fiber word under task_joins_mu, which a join clears
+   it under; linked when tasks run on fibers. */
+__attribute__((weak)) void ergo_task_stop_unless_ended(void *task);
 
 void ergo_task_alarm_drop_payload(void *h) {
     ErgoTaskAlarm *a = (ErgoTaskAlarm *)h;
@@ -200,14 +202,6 @@ void *ergo_task_alarm_arm(void *alarms, void *task, int64_t d) {
     return a;
 }
 
-static int task_alarm_task_ended(void *task) {
-    ErgoFiber *f = task_alarm_fiber(task);
-    if (f == NULL || atomic_load(&f->state) == ERGO_FIBER_ENDED) {
-        return 1;
-    }
-    return ergo_fiber_self != NULL && ergo_fiber_self() == f;
-}
-
 /* task_alarm_unlist_locked takes a off task_alarms (task_alarms_mu
    held); the list's reference passes to the caller, which drops it once
    the lock is released. */
@@ -225,8 +219,8 @@ static void task_alarm_unlist_locked(ErgoTaskAlarm *a) {
    lock): it stops its task unless the task has ended (or no scheduler
    runs, where every task ran inline). */
 static void task_alarm_fire(ErgoTaskAlarm *a) {
-    if (!task_alarm_task_ended(a->task) && ergo_fiber_stop != NULL) {
-        ergo_fiber_stop(task_alarm_fiber(a->task));
+    if (ergo_task_stop_unless_ended != NULL) {
+        ergo_task_stop_unless_ended(a->task);
     }
 }
 
