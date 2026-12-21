@@ -1,0 +1,38 @@
+import io
+
+type Boom { At int }
+
+type Oops { Code int }
+
+type Wrap[F] { Error F }
+
+func f(x Wrap[Boom | Boom]) int {
+	match x.Error {
+	case Boom as b:
+		b.At
+	}
+}
+
+func g(x Wrap[Boom | Oops]) int {
+	match x.Error {
+	case Boom as b:
+		b.At
+	case Oops as o:
+		o.Code * 10
+	}
+}
+
+func mk(n int) Wrap[Boom | Oops] {
+	if n > 0 {
+		return Wrap[Boom | Oops]{Error: Boom{At: n}}
+	}
+	Wrap[Boom | Oops]{Error: Oops{Code: n}}
+}
+
+law RowValueArgRuns() {
+	f(Wrap[Boom | Boom]{Error: Boom{At: 1}}) == 1 && g(mk(3)) == 3 && g(mk(-2)) == -20
+}
+
+func main() needs io.Console {
+	io.Console.Println("\(f(Wrap[Boom | Boom]{Error: Boom{At: 1}})) \(g(mk(3))) \(g(mk(-2)))")
+}
