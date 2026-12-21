@@ -1,0 +1,2070 @@
+import bits
+import cmp
+import compiler/check/expr
+import compiler/check/load
+import compiler/check/modcheck
+import compiler/check/store
+import compiler/driver
+import compiler/nativert
+import compiler/nb2/interp
+import compiler/nb2/mir
+import compiler/syntax
+import dense
+import fs
+import fstest
+import math
+import option
+import os
+import slices
+import strings
+
+// Rows is the native.externs text's rows (nativert.ParseRows), refused by
+// the line of a malformed one.
+func Rows(text string) []nativert.Row fails Refused {
+	nativert.ParseRows(text) catch {
+	case nativert.MalformedRow as m:
+		return refuse("extern: native.externs line \(m.Line): \(m.Why)")
+	}
+}
+
+// SetRows makes rows the extern table pb resolves Go-bound calls by: an
+// extern's PATH.NAME to the Ergo function or runtime symbol that
+// implements it on the native route.
+func SetRows(pb mut Pb, rows []nativert.Row) {
+	for e in nativert.Externs() {
+		pb.rows = pb.rows.Put(e.Path+"."+e.Name, nativert.Row{Extern: e, Package: "", Function: "", Kind: "", Acquire: ""})
+	}
+	for r in rows {
+		pb.rows = pb.rows.Put(r.Extern.Path+"."+r.Extern.Name, r)
+	}
+}
+
+// rowFor is the row of the extern target (PATH.NAME), refused by name
+// when no row holds it.
+func rowFor(pb mut Pb, target string) nativert.Row fails Refused {
+	match pb.rows.Get(target) {
+	case option.Some as r:
+		r.Value
+	case option.None:
+		refuse("extern: no native.externs row for \(target)")
+	}
+}
+
+// rowOf is the package and function of the extern target's Ergo row.
+func rowOf(pb mut Pb, row nativert.Row) (int, string) fails Refused {
+	(try pkgIndex(pb, row.Package), row.Function)
+}
+
+// irType is the mir type of a c row's type in the IR's spelling.
+func irType(pb mut Pb, t string) int fails Refused {
+	match t {
+	case "string":
+		mir.TString
+	case "int":
+		mir.TInt
+	case "bool":
+		mir.TBool
+	case "int64":
+		mir.Int(&pb.tab, 8, true)
+	case "int32":
+		mir.Int(&pb.tab, 4, true)
+	case "uint8":
+		mir.Int(&pb.tab, 1, false)
+	case "uint64":
+		mir.Int(&pb.tab, 8, false)
+	case "float64":
+		mir.Float(&pb.tab, 8)
+	case "uint32":
+		mir.Int(&pb.tab, 4, false)
+	case "float32":
+		mir.Float(&pb.tab, 4)
+	case "[]uint8":
+		mir.SliceOf(&pb.tab, mir.Int(&pb.tab, 1, false))
+	case "[]string":
+		mir.SliceOf(&pb.tab, mir.TString)
+	case "[]int":
+		mir.SliceOf(&pb.tab, mir.TInt)
+	case "[]int64":
+		mir.SliceOf(&pb.tab, mir.Int(&pb.tab, 8, true))
+	case _:
+		refuse("extern: a c row's type \(t)")
+	}
+}
+
+// CRowSlicesAreSlicesOfTheirElement: a c row's slice spelling []E is
+// the mir slice of E's type, for each element a row spells (rawGetfsstat's
+// packed kernel words are []int64: refused, std os/host's getfsstat body
+// did not lower).
+law CRowSlicesAreSlicesOfTheirElement(pick uint8) {
+	let elems = []string{"uint8", "string", "int", "int64"}
+	let e = elems[int(pick)%elems.Len()]
+	let mut pb = Pb{prog: load.EmptyProgram(), paths: []string{"p"}, index: Map[string, int]{}, typed: Map[int, load.Typed]{}, tab: mir.NewTable(), funcs: []mir.Func{}, keys: []string{}, byKey: Map[string, int]{}, pending: []want{}, strs: []string{}, strAt: Map[string, int]{}, follow: false, bad: Map[string, string]{}, sides: Map[int, sides]{}, lets: []option.Option[Map[string, letDecl]]{}, gslot: Map[string, int]{}, gtypes: []int{}, gdecls: []letDecl{}, rows: Map[string, nativert.Row]{}, owed: 0, self: -1, ops: Map[string, OpImpl]{}, handles: Map[string, handleDecl]{}, targets: Map[string, string]{}, lazy: false, called: Map[string, bool]{}, slots: []slot{}, unheld: Map[string, string]{}, depPaths: [][]string{}, opsOf: Map[string, []capOp]{}, wired: Map[string, []int]{}, lines: Map[string, syntax.Lines]{}, instArgs: Map[int, []int]{}}
+	let s = irType(&pb, "[]"+e) catch {
+	case Refused:
+		return false
+	}
+	let x = irType(&pb, e) catch {
+	case Refused:
+		return false
+	}
+	s == mir.SliceOf(&pb.tab, x)
+}
+
+// cResult is the mir result type of a c row: unit, its one result, or a
+// tuple of them.
+func cResult(pb mut Pb, row nativert.Row) int fails Refused {
+	let mut ts = []int{}
+	for t in row.Extern.Results {
+		ts = ts.Append(try irType(pb, t))
+	}
+	if ts.Len() == 1 {
+		return ts[0]
+	}
+	mir.TupleOf(&pb.tab, ts)
+}
+
+// fnNamed is the index of the function name in package at.
+func fnNamed(pb mut Pb, at int, name string) int fails Refused {
+	let d = try typedAt(pb, at)
+	for i, f in d.K.Fns {
+		if expr.IsOwn(f) && syntax.NameText(d.K.Parsed[f.File], f.Name) == name {
+			return i
+		}
+	}
+	refuse("extern: no func \(name) in \(pb.paths[at])")
+}
+
+// externCIsC is whether f declares an extern c function (its target
+// carries the link library and the C symbol, not a native.externs row).
+func externCIsC(d load.Typed, f expr.Fn) bool {
+	let p = d.K.Parsed[f.File]
+	match syntax.ViewOf(p.Tree, f.Decl) {
+	case syntax.FuncDecl as fd:
+		match dense.Unpack(fd.Extern) {
+		case option.Some as ex:
+			syntax.ExternIsC(p.Tree, ex.Value)
+		case option.None:
+			false
+		}
+	case _:
+		false
+	}
+}
+
+// externCOpaqueTypeName is whether name is an opaque `extern c LIB type`
+// declaration of package at.
+func externCOpaqueTypeName(pb mut Pb, at int, name string) bool fails Refused {
+	let d = try typedAt(pb, at)
+	for p in d.K.Parsed {
+		if p.Failed {
+			continue
+		}
+		match syntax.ViewOf(p.Tree, syntax.Root(p.Tree)) {
+		case syntax.File as root:
+			for i in 0..syntax.Len(root.Decls) {
+				match syntax.ViewOf(p.Tree, syntax.Item(p.Tree, root.Decls, i)) {
+				case syntax.TypeDecl as td:
+					if syntax.NameText(p, td.Name) == name {
+						match dense.Unpack(td.Extern) {
+						case option.Some as ex:
+							if syntax.ExternIsC(p.Tree, ex.Value) {
+								return true
+							}
+						case option.None:
+						}
+					}
+				case _:
+				}
+			}
+		case _:
+		}
+	}
+	false
+}
+
+// externCStatusType is the mir record c.Status{Code int64} a C function's
+// `fails c.Status` reports: its integer status is Code.
+func externCStatusType(pb mut Pb) int {
+	match mir.Find(pb.tab, "c.Status") {
+	case option.Some as i:
+		return i.Value
+	case option.None:
+	}
+	let code = mir.Int(&pb.tab, 8, true)
+	mir.Intern(&pb.tab, mir.Type{Kind: mir.KRecord, Name: "Status", Size: 0, Align: 1, Width: 0, Fields: []mir.Field{mir.Field{Name: "Code", T: code, Off: 0}}, Variants: []int{}, PayloadOff: 0, Elem: -1, Value: -1, Params: []int{}, Desc: mir.Desc{Drop: false, Share: false, Hash: uint64(0)}, Key: "c.Status"})
+}
+
+// externCInteriorNulType is the mir record c.InteriorNul{Param string} a
+// c.CString argument with an interior NUL fails with.
+func externCInteriorNulType(pb mut Pb) int {
+	match mir.Find(pb.tab, "c.InteriorNul") {
+	case option.Some as i:
+		return i.Value
+	case option.None:
+	}
+	mir.Intern(&pb.tab, mir.Type{Kind: mir.KRecord, Name: "InteriorNul", Size: 0, Align: 1, Width: 0, Fields: []mir.Field{mir.Field{Name: "Param", T: mir.TString, Off: 0}}, Variants: []int{}, PayloadOff: 0, Elem: -1, Value: -1, Params: []int{}, Desc: mir.Desc{Drop: false, Share: false, Hash: uint64(0)}, Key: "c.InteriorNul"})
+}
+
+// externCForeignType is the mir type of the predeclared c qualifier's type
+// name: c.CString is the string it copies to NUL, c.Chars and the opaque
+// extern c types are one pointer word, and c.Status and c.InteriorNul are
+// their failure records.
+func externCForeignType(pb mut Pb, name string) option.Option[int] {
+	match name {
+	case "CString":
+		option.Some{Value: mir.TString}
+	case "Chars":
+		option.Some{Value: mir.Int(&pb.tab, 8, false)}
+	case "Status":
+		option.Some{Value: externCStatusType(pb)}
+	case "InteriorNul":
+		option.Some{Value: externCInteriorNulType(pb)}
+	case _:
+		option.None
+	}
+}
+
+// externCTypeWord is whether t, a checker type of package pkg, is an
+// opaque extern c type or Option of one: both are one C pointer word.
+func externCTypeWord(pb mut Pb, pkg int, t dense.ID[store.TKey]) bool fails Refused {
+	let d = try typedAt(pb, pkg)
+	let s = d.S
+	let k = store.KindOfType(s, t)
+	if k == store.KNamed {
+		return try externCOpaqueTypeName(pb, pkg, store.TypeNameText(s, store.ArgOf(s, t)))
+	}
+	if k == store.KForeign || k == store.KInstance {
+		let (path, name, targs) = expr.ImportedRec(s, d.K, t)
+		if (path == "prelude" || path == "core" || path == "-") && name == "Option" && targs.Len() == 1 {
+			let a = targs[0]
+			if store.KindOfType(s, a) == store.KNamed {
+				return try externCOpaqueTypeName(pb, pkg, store.TypeNameText(s, store.ArgOf(s, a)))
+			}
+		}
+	}
+	false
+}
+
+// externCByteSlice is whether t is []byte (a slice of uint8).
+func externCByteSlice(s store.Store, t dense.ID[store.TKey]) bool {
+	if store.KindOfType(s, t) != store.KSlice {
+		return false
+	}
+	let e = store.OperandsOf(s, t)[0]
+	store.KindOfType(s, e) == store.KBasic && store.ArgOf(s, e) == 9
+}
+
+// externCScalarClass is the C argument class of a basic scalar ordinal.
+func externCScalarClass(o int) mir.CArgClass {
+	if o == 1 {
+		return mir.CWord{Width: 1, Signed: false}
+	}
+	if o == 3 {
+		return mir.CWord{Width: 8, Signed: true}
+	}
+	if o == 4 {
+		return mir.CWord{Width: 1, Signed: true}
+	}
+	if o == 5 {
+		return mir.CWord{Width: 2, Signed: true}
+	}
+	if o == 6 {
+		return mir.CWord{Width: 4, Signed: true}
+	}
+	if o == 7 {
+		return mir.CWord{Width: 8, Signed: true}
+	}
+	if o == 8 {
+		return mir.CWord{Width: 8, Signed: false}
+	}
+	if o == 9 {
+		return mir.CWord{Width: 1, Signed: false}
+	}
+	if o == 10 {
+		return mir.CWord{Width: 2, Signed: false}
+	}
+	if o == 11 {
+		return mir.CWord{Width: 4, Signed: false}
+	}
+	if o == 12 {
+		return mir.CWord{Width: 8, Signed: false}
+	}
+	if o == 14 {
+		return mir.CFloat{Width: 4}
+	}
+	if o == 15 {
+		return mir.CFloat{Width: 8}
+	}
+	mir.CWord{Width: 0, Signed: false}
+}
+
+// externCArgClass is one extern c parameter's C ABI class (the spec's
+// Types table): a signed or unsigned integer word by width, a float, a
+// (ptr, len) pair for a string or byte slice, an out slot for any other
+// mut T, a NUL copy for c.CString, or a pointer word for an extern c type
+// or Option of one.
+func externCArgClass(pb mut Pb, pkg int, t dense.ID[store.TKey]) mir.CArgClass fails Refused {
+	let d = try typedAt(pb, pkg)
+	let s = d.S
+	let k = store.KindOfType(s, t)
+	if k == store.KPointer || k == store.KOwn || k == store.KEntry {
+		let inner = store.OperandsOf(s, t)[0]
+		if store.KindOfType(s, inner) == store.KSlice {
+			if externCByteSlice(s, inner) {
+				return mir.CPtrLen
+			}
+			return refuse("extern c: a mut slice argument is not []byte")
+		}
+		return mir.COut
+	}
+	if k == store.KBasic {
+		let o = store.ArgOf(s, t)
+		if o == 2 {
+			return mir.CPtrLen
+		}
+		let c = externCScalarClass(o)
+		match c {
+		case mir.CWord as w:
+			if w.Width == 0 {
+				return refuse("extern c: basic type \(o) has no C class")
+			}
+		case _:
+		}
+		return c
+	}
+	if k == store.KSlice {
+		if externCByteSlice(s, t) {
+			return mir.CPtrLen
+		}
+		return refuse("extern c: a slice argument is not []byte")
+	}
+	if k == store.KForeign || k == store.KInstance {
+		let (path, name, targs) = expr.ImportedRec(s, d.K, t)
+		if path == "c" {
+			if name == "CString" && targs.Len() == 0 {
+				return mir.CCString
+			}
+			return refuse("extern c: c.\(name) is no C parameter type")
+		}
+		if try externCTypeWord(pb, pkg, t) {
+			return mir.CWord{Width: 8, Signed: false}
+		}
+	}
+	if k == store.KNamed {
+		if try externCTypeWord(pb, pkg, t) {
+			return mir.CWord{Width: 8, Signed: false}
+		}
+	}
+	refuse("extern c: a parameter of type kind \(k) has no C class")
+}
+
+// externCResultClass is one extern c result's C ABI class: a scalar
+// word or float, a pointer word for an extern c type, Option of one or
+// c.Chars, or none.
+func externCResultClass(pb mut Pb, pkg int, t dense.ID[store.TKey], rt int) mir.CArgClass fails Refused {
+	if rt == mir.TUnit {
+		return mir.CNone
+	}
+	let d = try typedAt(pb, pkg)
+	let s = d.S
+	let k = store.KindOfType(s, t)
+	if k == store.KBasic {
+		let o = store.ArgOf(s, t)
+		if o == 2 {
+			return refuse("extern c: a string is no C result")
+		}
+		let c = externCScalarClass(o)
+		match c {
+		case mir.CWord as w:
+			if w.Width == 0 {
+				return refuse("extern c: basic type \(o) has no C result class")
+			}
+		case _:
+		}
+		return c
+	}
+	if k == store.KForeign || k == store.KInstance {
+		let (path, name, targs) = expr.ImportedRec(s, d.K, t)
+		if path == "c" {
+			if name == "Chars" && targs.Len() == 0 {
+				return mir.CWord{Width: 8, Signed: false}
+			}
+			return refuse("extern c: c.\(name) is no C result type")
+		}
+		if try externCTypeWord(pb, pkg, t) {
+			return mir.CWord{Width: 8, Signed: false}
+		}
+	}
+	if k == store.KNamed {
+		if try externCTypeWord(pb, pkg, t) {
+			return mir.CWord{Width: 8, Signed: false}
+		}
+	}
+	refuse("extern c: a result of type kind \(k) has no C class")
+}
+
+// externCCallName is the predeclared c qualifier conversion or copy the
+// call n names (CString or Text), "" for any other call.
+func externCCallName(pb mut Pb, fb mut Fb, n dense.ID[syntax.Node]) string fails Refused {
+	match try checkedType(pb, fb, n) {
+	case option.Some as t:
+		let d = try typedOf(pb, fb)
+		let s = d.S
+		let k = store.KindOfType(s, t.Value)
+		if k == store.KForeign || k == store.KInstance {
+			let (path, name, _) = expr.ImportedRec(s, d.K, t.Value)
+			if path == "c" {
+				return name
+			}
+		}
+		""
+	case option.None:
+		""
+	}
+}
+
+// externCParamIsCString is whether the extern c parameter t is c.CString.
+func externCParamIsCString(pb mut Pb, pkg int, t dense.ID[store.TKey]) bool fails Refused {
+	let d = try typedAt(pb, pkg)
+	let s = d.S
+	let k = store.KindOfType(s, t)
+	if k != store.KForeign && k != store.KInstance {
+		return false
+	}
+	let (path, name, targs) = expr.ImportedRec(s, d.K, t)
+	path == "c" && name == "CString" && targs.Len() == 0
+}
+
+// externCFailIndex is the index of failure type ft in fb's failset.
+func externCFailIndex(fb mut Fb, ft int) int {
+	for i, f in fb.failset {
+		if f == ft {
+			return i
+		}
+	}
+	-1
+}
+
+// externCStringCheck emits the scan of a c.CString argument's string for
+// an interior NUL: at the first byte 0 it fails c.InteriorNul{Param: l},
+// the declaration's failure edge.
+func externCStringCheck(pb mut Pb, fb mut Fb, l int) fails Refused {
+	let ft = externCInteriorNulType(pb)
+	let fi = externCFailIndex(fb, ft)
+	if fi < 0 {
+		return refuse("extern c: a c.CString parameter without c.InteriorNul in its fails row")
+	}
+	let bt = mir.Int(&pb.tab, 1, false)
+	let n = newLocal(fb, mir.TInt)
+	emit(fb, ins(mir.OLen, n, l, -1, -1))
+	let i = newLocal(fb, mir.TInt)
+	emit(fb, ins(mir.OMove, i, constInt(fb, mir.TInt, 0), -1, -1))
+	let top = newLabel(fb)
+	let body = newLabel(fb)
+	let next = newLabel(fb)
+	let hit = newLabel(fb)
+	let done = newLabel(fb)
+	label(fb, top)
+	let more = newLocal(fb, mir.TBool)
+	emit(fb, ins(mir.OBin, more, i, n, mir.BLt))
+	emit(fb, ins(mir.OBranch, -1, more, body, done))
+	label(fb, body)
+	let b = newLocal(fb, bt)
+	emit(fb, ins(mir.OIndex, b, l, i, -1))
+	let nul = newLocal(fb, mir.TBool)
+	emit(fb, ins(mir.OBin, nul, b, constInt(fb, bt, 0), mir.BEq))
+	emit(fb, ins(mir.OBranch, -1, nul, hit, next))
+	label(fb, hit)
+	let failv = newLocal(fb, ft)
+	emit(fb, mir.Ins{..ins(mir.ORec, failv, -1, -1, -1), Xs: []int{l}})
+	emit(fb, ins(mir.OFail, -1, failv, fi, -1))
+	label(fb, next)
+	emit(fb, ins(mir.OBin, i, i, constInt(fb, mir.TInt, 1), mir.BAdd))
+	jump(fb, top)
+	label(fb, done)
+}
+
+// externCFunc lowers an extern c function declaration: a direct CCall of
+// its symbol with each parameter's C ABI class, copied to a NUL when it is
+// c.CString (failing c.InteriorNul on an interior NUL), and a status word
+// compared with zero when the declaration fails c.Status.
+func externCFunc(pb mut Pb, pkg int, fn int, targs []int, target string) mir.Func fails Refused {
+	let d = try typedAt(pb, pkg)
+	let f = d.K.Fns[fn]
+	let p = d.K.Parsed[f.File]
+	let s = d.S
+	let ops = store.OperandsOf(s, f.Sig)
+	if store.KindOfType(s, f.Sig) != store.KSig || ops.Len() < 3 {
+		return refuse("extern c: \(target) has no signature")
+	}
+	let n = ops.Len() - 3
+	let pos = try declPos(pb, pkg, f.File, f.Decl, pb.paths[pkg]+"."+syntax.NameText(p, f.Name))
+	let name0 = pb.paths[pkg] + "." + syntax.NameText(p, f.Name)
+	let mut fb = try newFb(pb, pkg, f.File, targs, n)
+	fb.pos = pos
+	let result = try typeIn(pb, pkg, ops[n], targs)
+	let failset = try failsOf(pb, pkg, ops[n+1], targs)
+	fb.result = result
+	fb.failset = failset
+	let mut classes = []mir.CArgClass{}
+	let mut argLocals = []int{}
+	let mut cstringArgs = []int{}
+	for i in 0..n {
+		let t = try typeIn(pb, pkg, ops[i], targs)
+		let l = newLocal(&fb, t)
+		let cls = try externCArgClass(pb, pkg, ops[i])
+		classes = classes.Append(cls)
+		argLocals = argLocals.Append(l)
+		if try externCParamIsCString(pb, pkg, ops[i]) {
+			cstringArgs = cstringArgs.Append(l)
+		}
+	}
+	try capParams(pb, &fb, ops[n+2])
+	let statusTy = externCStatusType(pb)
+	let statusFail = slices.Contains(failset, statusTy)
+	let resClass = if statusFail {
+		mir.CWord{Width: 4, Signed: true}
+	} else {
+		try externCResultClass(pb, pkg, ops[n], result)
+	}
+	let sym = target[strings.LastIndex(target, ".")+1 : target.Len()]
+	for l in cstringArgs {
+		try externCStringCheck(pb, &fb, l)
+	}
+	let resultLocal = if result == mir.TUnit && !statusFail {
+		-1
+	} else if statusFail {
+		newLocal(&fb, mir.Int(&pb.tab, 4, true))
+	} else {
+		let d0 = newLocal(&fb, result)
+		d0
+	}
+	emit(&fb, mir.CCallIns(resultLocal, sym, classes, argLocals, resClass))
+	if statusFail {
+		let st32 = mir.Int(&pb.tab, 4, true)
+		let nonzero = newLocal(&fb, mir.TBool)
+		emit(&fb, ins(mir.OBin, nonzero, resultLocal, constInt(&fb, st32, 0), mir.BNe))
+		let failed = newLabel(&fb)
+		let ok = newLabel(&fb)
+		emit(&fb, ins(mir.OBranch, -1, nonzero, failed, ok))
+		label(&fb, failed)
+		let fi = externCFailIndex(&fb, statusTy)
+		if fi < 0 {
+			return refuse("extern c: fails c.Status without its failure type")
+		}
+		let code = newLocal(&fb, mir.TInt)
+		emit(&fb, ins(mir.OConv, code, resultLocal, -1, -1))
+		let failv = newLocal(&fb, statusTy)
+		emit(&fb, mir.Ins{..ins(mir.ORec, failv, -1, -1, -1), Xs: []int{code}})
+		emit(&fb, ins(mir.OFail, -1, failv, fi, -1))
+		label(&fb, ok)
+		emit(&fb, ins(mir.ORet, -1, -1, -1, -1))
+	} else {
+		emit(&fb, ins(mir.ORet, -1, if result == mir.TUnit { -1 } else { resultLocal }, -1, -1))
+	}
+	let mut muts = []bool{}
+	for i in 0..fb.params {
+		muts = muts.Append(i < n && store.KindOfType(s, ops[i]) == store.KPointer)
+	}
+	mir.Func{..mir.NewFunc(name0, fb.params, fb.locals, result, failset, fb.code, fb.labels), MutArgs: muts, Pos: pos}
+}
+
+// externTarget is the Go function an extern declaration binds (PATH.NAME
+// of extern go PATH.NAME func ...), "" for a function with a body.
+func externTarget(d load.Typed, f expr.Fn) string {
+	let p = d.K.Parsed[f.File]
+	match syntax.ViewOf(p.Tree, f.Decl) {
+	case syntax.FuncDecl as fd:
+		match dense.Unpack(fd.Extern) {
+		case option.Some as ex:
+			let spec = syntax.ExternSpecOf(p.Tree, ex.Value)
+			let src = syntax.SourceOf(p)
+			src[syntax.NodePos(p, spec.Target):syntax.NodeEnd(p, spec.Target)]
+		case option.None:
+			""
+		}
+	case _:
+		""
+	}
+}
+
+// externFunc is the extern declaration fn of package pkg lowered: a body
+// that calls the Ergo function its native.externs row names with its
+// parameters and returns that call's result. A row function that takes two
+// parameters more than its extern takes the hidden context arguments
+// first: the running task's context chain and the extern's declaring
+// package's namespace (contextReadFunc).
+func externFunc(pb mut Pb, pkg int, fn int, targs []int) mir.Func fails Refused {
+	let d = try typedAt(pb, pkg)
+	let f = d.K.Fns[fn]
+	let pos = try declPos(pb, pkg, f.File, f.Decl, pb.paths[pkg]+"."+syntax.NameText(d.K.Parsed[f.File], f.Name))
+	let target = externTarget(d, f)
+	if target == "" {
+		return refuse("extern: no body")
+	}
+	if externCIsC(d, f) {
+		return try externCFunc(pb, pkg, fn, targs, target)
+	}
+	let ops = store.OperandsOf(d.S, f.Sig)
+	if target == "len" || target == "cap" {
+		return try lenFunc(pb, pkg, f, ops, targs, target)
+	}
+	if target == "append" || target == "delete" {
+		return try builtinFunc(pb, pkg, f, target, ops, targs)
+	}
+	if target == arenaTakeTarget {
+		return try arenaTakeFunc(pb, pkg, f, ops, targs)
+	}
+	if target == cmpMinTarget || target == cmpMaxTarget {
+		return try cmpMinMaxFunc(pb, pkg, f, ops, targs, target == cmpMaxTarget)
+	}
+	if target == widePushTarget || target == wideGetTarget {
+		return try wideFunc(pb, pkg, f, ops, targs, target == widePushTarget)
+	}
+	if actorsFunc(target) {
+		return try actorsExternFunc(pb, pkg, f, ops, targs, target, pos)
+	}
+	if isTaskFunc(target) {
+		let n0 = ops.Len() - 3
+		let mut tps = []int{}
+		for i in 0..n0 {
+			tps = tps.Append(try typeIn(pb, pkg, ops[i], targs))
+		}
+		let mut caps = []int{}
+		if store.KindOfType(d.S, ops[n0+2]) == store.KRow {
+			for o in store.OperandsOf(d.S, ops[n0+2]) {
+				let b = bundleType(pb, d.S, o, targs)
+				if b < 0 {
+					fail refuse("tasks: a body's needs row the instance binds to no capabilities")
+				}
+				caps = caps.Append(b)
+			}
+		}
+		return try taskFunc(pb, pkg, f.File, f.Decl, pb.paths[pkg]+"."+syntax.NameText(d.K.Parsed[f.File], f.Name), target, tps, caps, try typeIn(pb, pkg, ops[n0], targs), try failsOf(pb, pkg, ops[n0+1], targs))
+	}
+	if isTimeoutFunc(target) {
+		let n0 = ops.Len() - 3
+		let mut tps = []int{}
+		for i in 0..n0 {
+			tps = tps.Append(try typeIn(pb, pkg, ops[i], targs))
+		}
+		return try timeoutFunc(pb, pkg, f.File, f.Decl, pb.paths[pkg]+"."+syntax.NameText(d.K.Parsed[f.File], f.Name), target, tps, targs, ops[n0+2], try typeIn(pb, pkg, ops[n0], targs), try failsOf(pb, pkg, ops[n0+1], targs))
+	}
+	let hrow = match pb.rows.Get(target) {
+	case option.Some as r:
+		r.Value
+	case option.None:
+		nativert.Row{Extern: nativert.Extern{Path: "", Name: "", Symbol: "", Params: []string{}, Results: []string{}}, Package: "", Function: "", Kind: "", Acquire: ""}
+	}
+	if isHandleFunc(hrow) {
+		let n0 = ops.Len() - 3
+		let mut hps = []int{}
+		for i in 0..n0 {
+			hps = hps.Append(try typeIn(pb, pkg, ops[i], targs))
+		}
+		let hres = try typeIn(pb, pkg, ops[n0], targs)
+		// The capabilities its row needs follow its parameters (the
+		// symbol takes none of them).
+		hps = hps.Concat(try externCaps(pb, pkg, f.File, targs, ops[n0+2]))
+		let hcode = try handleFunc(pb, hrow, hps, hres, targs)
+		let mut hlocals = hps
+		if handleFuncDesc(hrow) {
+			hlocals = hlocals.Append(mir.TInt)
+		}
+		hlocals = hlocals.Append(hres)
+		let mut hmuts = []bool{}
+		for _ in 0..hps.Len() {
+			hmuts = hmuts.Append(false)
+		}
+		return mir.Func{..mir.NewFunc(pb.paths[pkg]+"."+syntax.NameText(d.K.Parsed[f.File], f.Name), hps.Len(), hlocals, hres, []int{}, hcode, 0), MutArgs: hmuts, Pos: pos}
+	}
+	let row = try rowFor(pb, target)
+	let n = ops.Len() - 3
+	let mut locals = []int{}
+	let mut args = []int{}
+	for i in 0..n {
+		locals = locals.Append(try typeIn(pb, pkg, ops[i], targs))
+		args = args.Append(i)
+	}
+	let result = try typeIn(pb, pkg, ops[n], targs)
+	let failset = try failsOf(pb, pkg, ops[n+1], targs)
+	let name0 = pb.paths[pkg] + "." + syntax.NameText(d.K.Parsed[f.File], f.Name)
+	let mut muts = []bool{}
+	for _ in 0..n {
+		muts = muts.Append(false)
+	}
+	if row.Package == "" {
+		let cr = try cResult(pb, row)
+		if row.Extern.Params.Len() != n || !sameLayout(pb, cr, result) {
+			return refuse("extern: \(target)'s c row does not match its declaration")
+		}
+		locals = locals.Concat(try externCaps(pb, pkg, f.File, targs, ops[n+2]))
+		let np = locals.Len()
+		for _ in n..np {
+			muts = muts.Append(false)
+		}
+		locals = locals.Append(result)
+		let code = []mir.Ins{mir.Ins{..ins(mir.OExt, if result == mir.TUnit { -1 } else { np }, -1, -1, -1), Xs: args, S: row.Extern.Symbol}, ins(mir.ORet, -1, if result == mir.TUnit { -1 } else { np }, -1, -1)}
+		return mir.Func{..mir.NewFunc(name0, np, locals, result, failset, code, 0), MutArgs: muts, Pos: pos}
+	}
+	let (at, name) = try rowOf(pb, row)
+	let fi = try fnNamed(pb, at, name)
+	// A generic body takes the extern's type arguments, in order (an
+	// extern Hint[W, T] bound to hintBody[W, T]).
+	let rd = try typedAt(pb, at)
+	let rargs = if typeParamCount(rd, rd.K.Fns[fi]) > 0 { targs } else { []int{} }
+	let (ps, rt, cfails) = try signatureOf(pb, at, fi, rargs)
+	if ps.Len() == n+2 && cfails.Len() == 0 {
+		// The hidden context arguments (the doc comment above).
+		return try contextReadFunc(pb, pkg, f.File, f.Decl, name0, pos, locals, result, ps, rt, try funcRef(pb, at, fi, rargs))
+	}
+	if ps.Len() != n {
+		return refuse("extern: \(target) takes \(n) arguments, \(pb.paths[at]).\(name) \(ps.Len())")
+	}
+	let mut unwrap = []bool{}
+	let mut unwrapAny = false
+	let mut adapt = []bool{}
+	let mut paramMut = []bool{}
+	let fops = store.OperandsOf(rd.S, rd.K.Fns[fi].Sig)
+	for i in 0..n {
+		let mut u = false
+		let mut a = false
+		if !sameLayout(pb, ps[i], locals[i]) {
+			if isErgoHandle(pb, locals[i]) && sameLayout(pb, ps[i], pb.tab.Types[locals[i]].Elem) {
+				u = true
+				unwrapAny = true
+			} else if externsAdapts(pb, locals[i], ps[i]) {
+				// A function value whose signature names an Ergo handle
+				// where the row's names its type (http.IntoFile's fetch
+				// takes a BodyFile, nativeIntoFile's a bodyFileBody): the
+				// row function gets an adapter (externsAdapted).
+				a = true
+				unwrapAny = true
+			} else {
+				return refuse("extern: \(target) argument \(i) is \(externsShown(pb, locals[i])), \(pb.paths[at]).\(name) takes \(externsShown(pb, ps[i]))")
+			}
+		}
+		unwrap = unwrap.Append(u)
+		adapt = adapt.Append(a)
+		paramMut = paramMut.Append(store.KindOfType(rd.S, fops[i]) == store.KPointer)
+	}
+	let wrapRes = isErgoHandle(pb, result) && !sameLayout(pb, rt, result) && sameLayout(pb, rt, pb.tab.Types[result].Elem)
+	if !wrapRes && !sameLayout(pb, rt, result) {
+		return refuse("extern: \(pb.paths[at]).\(name) returns \(pb.tab.Types[rt].Name), \(target) \(pb.tab.Types[result].Name)")
+	}
+	let r = try funcRef(pb, at, fi, rargs)
+	if row.Acquire != "" && pb.tab.Types[result].Kind != mir.KHandle {
+		return refuse("extern: \(target)'s acquire row gives no handle")
+	}
+	let needy = !emptyRow(d.S, ops[n+2])
+	let frow = fops[fops.Len()-1]
+	if cfails.Len() > 0 || !emptyRow(d.S, frow) || row.Acquire != "" || needy || wrapRes || unwrapAny {
+		// The row's function fails as the extern does: each of its
+		// failures is passed on as the member of the extern's row it is.
+		// It takes the capabilities its own row needs after its
+		// parameters, as every callee does (capParams): the ones the
+		// extern's row bound are forwarded, and a token it needs beyond
+		// them is passed as the zero interface.
+		let mut fb = try newFb(pb, pkg, f.File, targs, n)
+		fb.locals = locals
+		fb.result = result
+		fb.failset = failset
+		try capParams(pb, &fb, ops[n+2])
+		for _ in n..fb.params {
+			muts = muts.Append(false)
+		}
+		let mut callArgs = []int{}
+		for i in 0..n {
+			if unwrap[i] {
+				let st = newLocal(&fb, pb.tab.Types[locals[i]].Elem)
+				emit(&fb, mir.Ins{..ins(mir.OExt, st, -1, -1, -1), Xs: []int{args[i]}, S: "ergo_ref_get"})
+				callArgs = callArgs.Append(st)
+			} else if adapt[i] {
+				callArgs = callArgs.Append(try externsAdapted(pb, &fb, f.Decl, args[i], ps[i], try externsAdaptCaps(pb, at, fops[i], rargs)))
+			} else {
+				callArgs = callArgs.Append(args[i])
+			}
+		}
+		let xs = callArgs.Concat(try externRowCapArgs(pb, &fb, at, fi, true))
+		let rres = newLocal(&fb, rt)
+		if cfails.Len() > 0 {
+			try fallibleCall(pb, &fb, f.Decl, mir.Ins{..ins(mir.OCall, rres, r, -1, -1), Xs: xs}, cfails, 0)
+		} else {
+			emit(&fb, mir.Ins{..ins(mir.OCall, rres, r, -1, -1), Xs: xs})
+		}
+		for i in 0..n {
+			if unwrap[i] && paramMut[i] {
+				emit(&fb, mir.Ins{..ins(mir.OExt, unitLocal(&fb), -1, -1, -1), Xs: []int{args[i], callArgs[i]}, S: "ergo_ref_set"})
+			}
+		}
+		let mut v = rres
+		if wrapRes {
+			let desc = newLocal(&fb, mir.TInt)
+			emit(&fb, mir.Ins{..ins(mir.OTypeDesc, desc, -1, -1, -1), K: pb.tab.Types[result].Elem})
+			v = newLocal(&fb, result)
+			emit(&fb, mir.Ins{..ins(mir.OExt, v, -1, -1, -1), Xs: []int{desc, rres}, S: "ergo_ref_new"})
+		}
+		if row.Acquire != "" {
+			// An acquire row: once the handle is had, its release goes on
+			// the caller's exit, as Go's binding registers it on its
+			// caller's frame. A failed acquisition registers nothing.
+			registerExit(&fb, try releaseOf(pb, &fb, row.Acquire, result, v))
+		}
+		emit(&fb, ins(mir.ORet, -1, if result == mir.TUnit { -1 } else { v }, -1, -1))
+		return mir.Func{..mir.NewFunc(name0, fb.params, fb.locals, result, failset, fb.code, fb.labels), MutArgs: muts, Pos: pos}
+	}
+	locals = locals.Append(result)
+	let mut code = []mir.Ins{mir.Ins{..ins(mir.OCall, n, r, -1, -1), Xs: args}}
+	code = code.Append(ins(mir.ORet, -1, if result == mir.TUnit { -1 } else { n }, -1, -1))
+	mir.Func{..mir.NewFunc(name0, n, locals, result, failset, code, 0), MutArgs: muts, Pos: pos}
+}
+
+// externsAdapts is whether a function value of the extern's parameter type
+// from passes for the row function's parameter type to through an adapter
+// (externsAdapted): both function types of as many parameters, each
+// parameter and the result the same layout, or an Ergo handle on from's
+// side of to's type there (the rule an extern's own argument and result
+// follow), and every failure of from one of to's.
+func externsAdapts(pb mut Pb, from int, to int) bool {
+	let a = pb.tab.Types[from]
+	let b = pb.tab.Types[to]
+	if a.Kind != mir.KFunc || b.Kind != mir.KFunc || a.Params.Len() != b.Params.Len() {
+		return false
+	}
+	for j, p in a.Params {
+		if !externsPassesAs(pb, p, b.Params[j]) {
+			return false
+		}
+	}
+	if !externsPassesAs(pb, a.Elem, b.Elem) {
+		return false
+	}
+	for f in a.Variants {
+		if !slices.Contains(b.Variants, f) {
+			return false
+		}
+	}
+	true
+}
+
+// externsPassesAs is whether the extern's side type a stands for the row's
+// type b: the same layout, or an Ergo handle of b.
+func externsPassesAs(pb mut Pb, a int, b int) bool {
+	sameLayout(pb, b, a) || (isErgoHandle(pb, a) && sameLayout(pb, b, pb.tab.Types[a].Elem))
+}
+
+// externsShown is type t as a refusal names it: a function type with its
+// parameter, result and failure types, so two that part show where.
+func externsShown(pb mut Pb, t int) string {
+	let ty = pb.tab.Types[t]
+	if ty.Kind != mir.KFunc {
+		return mir.ShownName(ty, "")
+	}
+	let mut ps = []string{}
+	for p in ty.Params {
+		ps = ps.Append(externsShown(pb, p))
+	}
+	let mut fs = []string{}
+	for f in ty.Variants {
+		fs = fs.Append(externsShown(pb, f))
+	}
+	"func(" + strings.Join(ps, ", ") + ")" + (if ty.Elem == mir.TUnit { "" } else { " " + externsShown(pb, ty.Elem) }) + (if fs.Len() == 0 { "" } else { " fails " + strings.Join(fs, " | ") })
+}
+
+// externsAdaptCaps is the type of each capability the row function passes
+// after the arguments when it calls a value of its parameter type t (of
+// package at's pool, its type parameters standing for rargs), in capArgs'
+// order: a bound row variable's bundle, or the capability's own type.
+func externsAdaptCaps(pb mut Pb, at int, t dense.ID[store.TKey], rargs []int) []int fails Refused {
+	let d = try typedAt(pb, at)
+	let s = d.S
+	let sg = try sigOf(s, d.K, t)
+	let ops = store.OperandsOf(s, sg)
+	let row = ops[ops.Len()-1]
+	let mut ts = []int{}
+	if store.KindOfType(s, row) != store.KRow {
+		return ts
+	}
+	for m in rowMembers(pb, at, s, row) {
+		if wiredBound(s, m, []dense.ID[store.TKey]{}, rargs) {
+			continue
+		}
+		let b = bundleType(pb, s, m, rargs)
+		ts = ts.Append(if b >= 0 { b } else { try capType(pb, try capOfIn(pb, at, m, rargs)) })
+	}
+	ts
+}
+
+// externsAdapted is the extern's function argument v as a value of the row
+// function's parameter type to: a closure over v taking what the row
+// function passes (to's parameters, then the capabilities caps), which
+// wraps each argument v takes as an Ergo handle into that handle, as the
+// extern's own handle result is wrapped, passes the rest and the
+// capabilities on as they are, calls v, and unwraps a handle result into
+// the row's type. On the Go route the runtime's function receives the Go
+// closure and calls it with its own handle value; here the row function
+// calls the caller's function with the handle it made.
+func externsAdapted(pb mut Pb, fb mut Fb, n dense.ID[syntax.Node], v int, to int, caps []int) int fails Refused {
+	let from = fb.locals[v]
+	let ft = pb.tab.Types[from]
+	let tt = pb.tab.Types[to]
+	let mut key = "nb2.handleadapt[" + ft.Key + ";" + tt.Key + ";"
+	for c in caps {
+		key = key + pb.tab.Types[c].Key + ","
+	}
+	key = key + "]"
+	let fi = match pb.byKey.Get(key) {
+	case option.Some as i:
+		i.Value
+	case option.None:
+		let np = 1 + tt.Params.Len() + caps.Len()
+		let mut af = try newFb(pb, fb.pkg, fb.file, []int{}, np)
+		af.pos = fb.pos
+		let f = newLocal(&af, from)
+		let mut xs = []int{}
+		for p in tt.Params {
+			xs = xs.Append(newLocal(&af, p))
+		}
+		let mut cs = []int{}
+		for c in caps {
+			cs = cs.Append(newLocal(&af, c))
+		}
+		let mut ys = []int{}
+		for j, p in ft.Params {
+			if sameLayout(pb, tt.Params[j], p) {
+				ys = ys.Append(xs[j])
+				continue
+			}
+			let desc = newLocal(&af, mir.TInt)
+			emit(&af, mir.Ins{..ins(mir.OTypeDesc, desc, -1, -1, -1), K: pb.tab.Types[p].Elem})
+			let h = newLocal(&af, p)
+			emit(&af, mir.Ins{..ins(mir.OExt, h, -1, -1, -1), Xs: []int{desc, xs[j]}, S: "ergo_ref_new"})
+			ys = ys.Append(h)
+		}
+		af.result = tt.Elem
+		af.failset = tt.Variants
+		let d = newLocal(&af, ft.Elem)
+		try fallibleCall(pb, &af, n, mir.Ins{..ins(mir.OCallClo, d, f, -1, -1), Xs: ys.Concat(cs)}, ft.Variants, 0)
+		let mut r = d
+		if !sameLayout(pb, tt.Elem, ft.Elem) {
+			r = newLocal(&af, tt.Elem)
+			emit(&af, mir.Ins{..ins(mir.OExt, r, -1, -1, -1), Xs: []int{d}, S: "ergo_ref_get"})
+		}
+		emit(&af, ins(mir.ORet, -1, if tt.Elem == mir.TUnit { -1 } else { r }, -1, -1))
+		let mut muts = []bool{}
+		for _ in 0..np {
+			muts = muts.Append(false)
+		}
+		let i = pb.funcs.Len()
+		pb.funcs = pb.funcs.Append(mir.Func{..mir.NewFunc(key, np, af.locals, tt.Elem, tt.Variants, af.code, af.labels), MutArgs: muts, Pos: af.pos})
+		pb.keys = pb.keys.Append(key)
+		pb.byKey = pb.byKey.Put(key, i)
+		i
+	}
+	let a = newLocal(fb, to)
+	emit(fb, mir.Ins{..ins(mir.OClosure, a, fi, -1, -1), Xs: []int{v}})
+	a
+}
+
+// externsAdaptStd is the ext package of ExternFunctionArgumentTakesTheRowsHandle:
+// an extern type H whose row type is hb, and an extern With whose
+// function argument takes an H (first or second: first), returns an H or
+// an int (hres), fails Miss or not (fallible), is own or not (own) and needs
+// a row variable R or nothing (capped), bound to the row function withBody,
+// which takes the same function over hb and calls it with hb{n: k}. bad:
+// withBody's function takes a string where With's takes an int.
+func externsAdaptStd(first bool, hres bool, fallible bool, own bool, capped bool, bad bool) string {
+	let tp = if capped { "[R]" } else { "" }
+	let ft = if fallible { " fails Miss" } else { "" }
+	let nr = if capped { " needs R" } else { "" }
+	let o = if own { "own " } else { "" }
+	let j = if bad { "j string" } else { "j int" }
+	let (ep, rp) = if first { ("h H, j int", "h hb, " + j) } else { ("j int, h H", j + ", h hb") }
+	let jarg = if bad { "\"x\"" } else { "k * 2" }
+	let call = if first { "use(hb{n: k}, " + jarg + ")" } else { "use(" + jarg + ", hb{n: k})" }
+	let tr = if fallible { "try " } else { "" }
+	let sum = if hres { "r.n + 1" } else { "r + 1" }
+	"extern go example.com/ext.H type H {\n\truntimeOnly(),\n\tGet() int,\n}\n\ntype Miss { N int }\n\ntype hb { n int }\n\nfunc get(h hb) int { h.n }\n\nextern go example.com/ext.With func With" + tp + "(k int, use " + o + "func(" + ep + ") " + (if hres { "H" } else { "int" }) + ft + nr + ") int" + ft + nr + "\n\nfunc withBody" + tp + "(k int, use " + o + "func(" + rp + ") " + (if hres { "hb" } else { "int" }) + ft + nr + ") int" + ft + nr + " {\n\tlet r = " + tr + call + "\n\t" + sum + "\n}\n"
+}
+
+// externsAdaptCaller is the program that calls ext.With(k, …) with a
+// function that reads the handle it is given, fails Miss{N: j} on a
+// negative one (fallible), adds the capability Base's 1000 (capped, bound by
+// a with-context), and returns the handle (hres) or 10 times its value
+// plus j.
+func externsAdaptCaller(k int, first bool, hres bool, fallible bool, capped bool) string {
+	let ps = if first { "h ext.H, j int" } else { "j int, h ext.H" }
+	let guard = if fallible { "\t\tif h.Get() < 0 {\n\t\t\treturn ext.Miss{N: j}\n\t\t}\n" } else { "" }
+	let base = if capped { " + Base.Of()" } else { "" }
+	let body = if hres { "\t\th\n" } else { "\t\th.Get()*10 + j" + base + "\n" }
+	let fnText = "func(" + ps + ") " + (if hres { "ext.H" } else { "int" }) + " {\n" + guard + body + "\t}"
+	let catchText = if fallible { " catch {\n\tcase ext.Miss as e:\n\t\te.N - 1000\n\t}" } else { "" }
+	let call = "ext.With(\(k), " + fnText + ")" + catchText
+	let head = "import ext\n\ntype Base {\n\tOf() int,\n}\n\ntype B { v int } implements Base\n\nfunc Of(b B) int { b.v }\n\n"
+	if capped {
+		return head + "func Main(argc int) string {\n\twith context { Base: B{v: 1000} } {\n\t\tlet v = " + call + "\n\t\t\"\\(v)\"\n\t}\n}\n"
+	}
+	head + "func Main(argc int) string {\n\tlet v = " + call + "\n\t\"\\(v)\"\n}\n"
+}
+
+let externsAdaptRows = "example.com/ext.H\text\thb\nexample.com/ext.With\text\twithBody\n"
+
+// ExternFunctionArgumentTakesTheRowsHandle: an extern whose function
+// argument's signature names an Ergo handle where its row function's
+// names the row's type (http.IntoFile's fetch over a BodyFile against
+// nativeIntoFile's over a bodyFileBody; http.serve's handle over an
+// Exchange) is bound: the caller's function reads the handle the row
+// function made (h.Get() is k), its handle result reaches the row
+// function as the row's type, its failure is the extern's, and its
+// capabilities pass through, as the Go route's runtime function calls the
+// Go closure with its own handle. A function whose signature parts
+// elsewhere (a string for an int) is refused by a message naming both
+// function types in full.
+//
+// Kills mutants 'fromcheck-extern-func-arg-handle-not-wrapped' (the
+// adapter passes the row's value where the caller's function takes the
+// handle) and 'fromcheck-extern-func-arg-other-param-bound' (a function
+// argument that differs in a non-handle parameter is bound).
+law ExternFunctionArgumentTakesTheRowsHandle(shape int, k0 int) {
+	let s = ((shape % 32) + 32) % 32
+	let first = s%2 == 1
+	let hres = (s/2)%2 == 1
+	let fallible = (s/4)%2 == 1
+	let own = (s/8)%2 == 1
+	let capped = (s/16)%2 == 1
+	let k = k0 % 1000
+	let got = handlesTypeRun(externsAdaptStd(first, hres, fallible, own, capped, false), externsAdaptRows, externsAdaptCaller(k, first, hres, fallible, capped))
+	let want = if fallible && k < 0 { 2*k - 1000 } else if hres { k + 1 } else { 12*k + 1 + (if capped { 1000 } else { 0 }) }
+	assert got == "\(want)"
+	let bad = handlesTypeRun(externsAdaptStd(first, hres, fallible, own, capped, true), externsAdaptRows, externsAdaptCaller(k, first, hres, fallible, capped))
+	strings.HasPrefix(bad, "refused: extern: example.com/ext.With argument 1 is func(") && strings.Contains(bad, "string") && strings.Contains(bad, "takes func(")
+}
+
+// externCaps is the type of each capability an extern of package pkg
+// whose needs row is row takes after its parameters (capParams), as
+// every callee does.
+func externCaps(pb mut Pb, pkg int, file int, targs []int, row dense.ID[store.TKey]) []int fails Refused {
+	let mut fb = try newFb(pb, pkg, file, targs, 0)
+	try capParams(pb, &fb, row)
+	fb.locals
+}
+
+// releaseOf is a closure, in fb, that calls the runtime's release symbol
+// on the handle h of type ht: an acquire row's exit action.
+func releaseOf(pb mut Pb, fb mut Fb, symbol string, ht int, h int) int fails Refused {
+	let key = "nb2.release." + symbol + "[" + pb.tab.Types[ht].Key + "]"
+	let fi = match pb.byKey.Get(key) {
+	case option.Some as i:
+		i.Value
+	case option.None:
+		let mut af = try newFb(pb, fb.pkg, fb.file, []int{}, 1)
+		af.pos = fb.pos
+		let x = newLocal(&af, ht)
+		emit(&af, mir.Ins{..ins(mir.OExt, -1, -1, -1, -1), Xs: []int{x}, S: symbol})
+		emit(&af, ins(mir.ORet, -1, -1, -1, -1))
+		let i = pb.funcs.Len()
+		pb.funcs = pb.funcs.Append(mir.Func{..mir.NewFunc(key, 1, af.locals, mir.TUnit, []int{}, af.code, af.labels), MutArgs: []bool{false}, Pos: af.pos})
+		pb.keys = pb.keys.Append(key)
+		pb.byKey = pb.byKey.Put(key, i)
+		i
+	}
+	let a = newLocal(fb, mir.FuncOf(&pb.tab, []int{}, mir.TUnit, false))
+	emit(fb, mir.Ins{..ins(mir.OClosure, a, fi, -1, -1), Xs: []int{h}})
+	a
+}
+
+// sameLayout is whether a value of a passes as one of b unchanged.
+func sameLayout(pb mut Pb, a int, b int) bool {
+	a == b || mir.LayoutKey(pb.tab, a) == mir.LayoutKey(pb.tab, b)
+}
+
+// signatureOf is the parameter, result and failure types of function fi
+// of package at, its type parameters standing for targs (one each).
+func signatureOf(pb mut Pb, at int, fi int, targs []int) ([]int, int, []int) fails Refused {
+	let d = try typedAt(pb, at)
+	let f = d.K.Fns[fi]
+	if typeParamCount(d, f) != targs.Len() {
+		return refuse("extern: \(pb.paths[at]).\(syntax.NameText(d.K.Parsed[f.File], f.Name)) is generic")
+	}
+	let ops = store.OperandsOf(d.S, f.Sig)
+	if store.KindOfType(d.S, f.Sig) != store.KSig || ops.Len() < 3 {
+		return refuse("extern: callee has no signature")
+	}
+	let n = ops.Len() - 3
+	let mut ps = []int{}
+	for i in 0..n {
+		ps = ps.Append(try typeIn(pb, at, ops[i], targs))
+	}
+	(ps, try typeIn(pb, at, ops[n], targs), try failsOf(pb, at, ops[n+1], targs))
+}
+
+// externRowCapArgs is the arguments a call of the Ergo row function fi of
+// package at passes for the capabilities the function needs, in its
+// parameters' order (capParams), read from fb, the caller: each capability
+// the caller binds (its own row's, or a with-context's) is passed on, and
+// a token it does not bind -- a capability of no exported operation, which
+// no program calls (an authority such as os.Ambient, held by whoever may
+// call the extern the row implements) -- is the zero interface, as the
+// entry passes main's (emit entry.ergo, authorities). own is whether fb is
+// the extern's own wrapper, whose row binds the row variables of fi's row;
+// another caller's row variables are its own, so one of fi's is refused.
+// A capability the caller does not bind and that is no token is refused,
+// by name: the callee would call it.
+func externRowCapArgs(pb mut Pb, fb mut Fb, at int, fi int, own bool) []int fails Refused {
+	let d = try typedAt(pb, at)
+	let fops = store.OperandsOf(d.S, d.K.Fns[fi].Sig)
+	let row = fops[fops.Len()-1]
+	let mut out = []int{}
+	if emptyRow(d.S, row) {
+		return out
+	}
+	let callee = "\(pb.paths[at]).\(syntax.NameText(d.K.Parsed[d.K.Fns[fi].File], d.K.Fns[fi].Name))"
+	for t in rowMembers(pb, at, d.S, row) {
+		let k = store.KindOfType(d.S, t)
+		if k == store.KRow {
+			return refuse("call: callee needs capabilities: \(callee)'s row holds an open row")
+		}
+		let c = try capOf(pb, at, t)
+		if k == store.KParam && !own {
+			return refuse("call: callee needs capabilities: \(callee)'s row variable \(c.key) is bound by no caller of \(fb.pos.Def)")
+		}
+		match fb.caps.Get(c.key) {
+		case option.Some as l:
+			out = out.Append(l.Value)
+			continue
+		case option.None:
+		}
+		if k == store.KParam {
+			// A row variable the extern's own row did not bind.
+			return refuse("call: callee needs capabilities: \(callee)'s row variable \(c.key) is not bound by its extern's row")
+		}
+		if k == store.KWiredNeeds {
+			if concrete(d.S, store.OperandsOf(d.S, t)[0], fb.subst) {
+				continue
+			}
+			return refuse("call: callee needs capabilities: \(callee) needs \(c.key), which \(fb.pos.Def) does not bind")
+		}
+		for op in try capOps(pb, c) {
+			if op.Name == "" || op.Name[0] < byte('A') || op.Name[0] > byte('Z') {
+				continue
+			}
+			// An extern's operation writes no row (types.md Capabilities
+			// 4), so the checker asks no caller for what its Ergo body
+			// needs: a caller that binds none is refused here.
+			return refuse("call: callee needs capabilities: \(callee) needs \(c.key), which \(fb.pos.Def) does not bind (its extern's operation declares no row)")
+		}
+		let l = newLocal(fb, try capType(pb, c))
+		emit(fb, ins(mir.OZero, l, -1, -1, -1))
+		out = out.Append(l)
+	}
+	out
+}
+
+// externsRowCapStd is package ext for ExternErgoBodyTakesCallersCapabilities:
+// capabilities Lt and Rt (one exported operation each), the token Seal
+// (none), and the extern handle Box whose methods are Ergo bodies needing
+// row -- a non-mut one (get), a non-mut fallible one (peek), a mut one
+// (bump) and a mut fallible one (step, the wrapper ergoMutCallOp makes).
+// Each body adds sum, the operations of the capabilities row holds.
+func externsRowCapStd(row string, sum string) string {
+	let rowText = if row == "" { "" } else { " needs " + row }
+	"type Lt {\n\tL() int,\n}\n\ntype Rt {\n\tR() int,\n}\n\ntype Seal {\n\tseal(),\n}\n\ntype Bad { n int }\n\nextern go example.com/ext.Box type Box {\n\truntimeOnly(),\n\tGet(k int) int,\n\tPeek(k int) int fails Bad,\n\tBump(k int) int,\n\tStep(k int) int fails Bad,\n}\n\nextern go example.com/ext.NewBox func New() Box\n\ntype box { n int }\n\nfunc newBox() box { box{n: 0} }\n\nfunc get(b box, k int) int" + rowText + " { b.n + k + " + sum + " }\n\nfunc peek(b box, k int) int fails Bad" + rowText + " {\n\tif k < 0 {\n\t\treturn Bad{n: b.n}\n\t}\n\tb.n + k + " + sum + "\n}\n\nfunc bump(b mut box, k int) int" + rowText + " {\n\tb.n = b.n + k\n\tb.n + " + sum + "\n}\n\nfunc step(b mut box, k int) int fails Bad" + rowText + " {\n\tb.n = b.n + k\n\tif k < 0 {\n\t\treturn Bad{n: b.n}\n\t}\n\tb.n + " + sum + "\n}\n"
+}
+
+// externsRowCapCaller is the program that calls each method of ext.Box with
+// the capabilities ext's bodies need bound by a with-context, and either
+// called there (ctx) or through use, whose own row (in the order given)
+// holds them.
+func externsRowCapCaller(ctx bool, order string) string {
+	let calls = "\tlet b = ext.New()\n\tlet p = b.Peek(-1) catch {\n\tcase ext.Bad:\n\t\t-1\n\t}\n\tlet x = b.Get(1)\n\tlet y = b.Bump(2)\n\tlet z = b.Step(3) catch {\n\tcase ext.Bad:\n\t\t-1\n\t}\n\tlet w = b.Step(-1) catch {\n\tcase ext.Bad as e:\n\t\te.n - 100000\n\t}\n\tlet v = b.Peek(0) catch {\n\tcase ext.Bad:\n\t\t-1\n\t}\n\t\"\\(p)|\\(x)|\\(y)|\\(z)|\\(w)|\\(v)\"\n"
+	let head = "import ext\n\ntype IL { v int } implements ext.Lt\n\nfunc L(x IL) int { x.v }\n\ntype IR { v int } implements ext.Rt\n\nfunc R(x IR) int { x.v }\n\n"
+	let bind = "\twith context { ext.Lt: IL{v: 10}, ext.Rt: IR{v: 100} } {\n"
+	if ctx {
+		return head + "func Main(argc int) string {\n" + bind + calls + "\t}\n}\n"
+	}
+	head + "func use() string needs " + order + " {\n" + calls + "}\n\nfunc Main(argc int) string {\n" + bind + "\t\tuse()\n\t}\n}\n"
+}
+
+// ExternErgoBodyTakesCallersCapabilities: a call of an extern method whose
+// Ergo body needs capabilities (std/process's ChildProc.ReadLineWithin,
+// whose body needs time.Scheduler) passes the body the ones its caller
+// binds, by a with-context or its own row in either order, in the body's
+// parameter order, and a zero for a token (Seal) none binds: get, peek,
+// bump and step (the mut fallible wrapper, which takes them as parameters)
+// all run, and Main gives what the Go route's extern gives, a body's sum
+// of the drawn capabilities added to the box's arithmetic.
+//
+// Kills mutants 'fromcheck-extern-body-caps-refused' (a capability the
+// caller binds is refused, as before this unit),
+// 'fromcheck-extern-body-mut-wrapper-zero-caps' (the mut wrapper passes
+// zeros) and 'fromcheck-extern-body-caps-order' (the arguments in the
+// other order).
+law ExternErgoBodyTakesCallersCapabilities(shape int) {
+	let n = ((shape % 32) + 32) % 32
+	let hasL = n%2 == 1
+	let hasR = (n/2)%2 == 1
+	let token = (n/4)%2 == 1
+	let ctx = (n/8)%2 == 1
+	let flip = (n/16)%2 == 1
+	let mut members = []string{}
+	let mut terms = []string{}
+	let mut sum = 0
+	if hasR && flip {
+		members = members.Append("Rt")
+	}
+	if hasL {
+		members = members.Append("Lt")
+		terms = terms.Append("Lt.L()")
+		sum += 10
+	}
+	if hasR {
+		if !flip {
+			members = members.Append("Rt")
+		}
+		terms = terms.Append("Rt.R()")
+		sum += 100
+	}
+	if token {
+		members = members.Append("Seal")
+	}
+	let row = strings.Join(members, " | ")
+	let sumText = if terms.Len() == 0 { "0" } else { strings.Join(terms, " + ") }
+	let order = if flip { "ext.Rt | ext.Lt" } else { "ext.Lt | ext.Rt" }
+	let got = handlesTypeRun(externsRowCapStd(row, sumText), "example.com/ext.Box\text\tbox\nexample.com/ext.NewBox\text\tnewBox\n", externsRowCapCaller(ctx, order))
+	got == "-1|\(1 + sum)|\(2 + sum)|\(5 + sum)|\(4 - 100000)|\(4 + sum)"
+}
+
+// goImport is the Go package path the file binds to name by an import go,
+// "" when none does.
+func goImport(p syntax.Parsed, name string) string {
+	for d in syntax.TopDecls(p) {
+		match syntax.ViewOf(p.Tree, d) {
+		case syntax.ImportDecl as id:
+			match syntax.ViewOf(p.Tree, id.Spec) {
+			case syntax.ImportSpec as is:
+				if is.NamePos >= 0 && syntax.TokKind(p, is.NamePos) == syntax.Go {
+					let src = syntax.SourceOf(p)
+					let path = strings.TrimSuffix(strings.TrimPrefix(src[syntax.NodePos(p, is.Path):syntax.NodeEnd(p, is.Path)], "\""), "\"")
+					let bound = match dense.Unpack(is.Name) {
+					case option.Some as a:
+						let t = syntax.NameText(p, a.Value)
+						if t == "go" { path[strings.LastIndex(path, "/")+1 : path.Len()] } else { t }
+					case option.None:
+						path[strings.LastIndex(path, "/")+1 : path.Len()]
+					}
+					if bound == name {
+						return path
+					}
+				}
+			case _:
+			}
+		case _:
+		}
+	}
+	""
+}
+
+// goValue is a value of a Go import (import go runtime: runtime.GOOS,
+// runtime.GOARCH), None when se reads no Go import. The executable runs on
+// the host nb2 builds for, so the host's values are the program's, as the
+// Go route's are.
+func goValue(pb mut Pb, fb mut Fb, se syntax.SelectorExpr) option.Option[int] fails Refused {
+	match syntax.ViewOf((try parsedOf(pb, fb)).Tree, se.X) {
+	case syntax.Name:
+	case _:
+		return option.None
+	}
+	let path = goImport(try parsedOf(pb, fb), try text(pb, fb, se.X))
+	if path == "" {
+		return option.None
+	}
+	let target = path + "." + try text(pb, fb, se.Sel)
+	let host = os.Current()
+	let v = if target == "runtime.GOOS" { host.OS } else if target == "runtime.GOARCH" { host.Arch } else { return refuse("extern: the Go value \(target)") }
+	let d = newLocal(fb, mir.TString)
+	emit(fb, ins(mir.OStr, d, strIndex(pb, v), -1, -1))
+	option.Some{Value: d}
+}
+
+// goCall is a call of a function of a Go import (import go strings;
+// strings.HasPrefix(s, p)): a call of the Ergo function its native.externs
+// row names; "" when x names no Go import.
+func goCall(pb mut Pb, fb mut Fb, n dense.ID[syntax.Node], ce syntax.CallExpr, se syntax.SelectorExpr) option.Option[int] fails Refused {
+	match syntax.ViewOf((try parsedOf(pb, fb)).Tree, se.X) {
+	case syntax.Name:
+	case _:
+		return option.None
+	}
+	let path = goImport(try parsedOf(pb, fb), try text(pb, fb, se.X))
+	if path == "" {
+		return option.None
+	}
+	let target = path + "." + try text(pb, fb, se.Sel)
+	let row = try rowFor(pb, target)
+	let tr = (try parsedOf(pb, fb)).Tree
+	if row.Package == "" {
+		if row.Extern.Params.Len() != syntax.Len(ce.Args) {
+			return refuse("extern: \(target) called with \(syntax.Len(ce.Args)) arguments, its c row takes \(row.Extern.Params.Len())")
+		}
+		let mut cargs = []int{}
+		for i, t in row.Extern.Params {
+			let pt = try irType(pb, t)
+			cargs = cargs.Append(try exprTo(pb, fb, syntax.Item(tr, ce.Args, i), pt))
+		}
+		let rt = try cResult(pb, row)
+		let d = if rt == mir.TUnit { -1 } else { newLocal(fb, rt) }
+		emit(fb, mir.Ins{..ins(mir.OExt, d, -1, -1, -1), Xs: cargs, S: row.Extern.Symbol})
+		return option.Some{Value: if d < 0 { unitLocal(fb) } else { d }}
+	}
+	let (at, name) = try rowOf(pb, row)
+	let fi = try fnNamed(pb, at, name)
+	let (ps, rt, cfails) = try signatureOf(pb, at, fi, []int{})
+	if ps.Len() != syntax.Len(ce.Args) {
+		return refuse("extern: \(target) called with \(syntax.Len(ce.Args)) arguments, \(pb.paths[at]).\(name) takes \(ps.Len())")
+	}
+	let mut args = []int{}
+	for i, pt in ps {
+		let a = try lowerExpr(pb, fb, syntax.Item(tr, ce.Args, i), pt)
+		if !sameLayout(pb, fb.locals[a], pt) {
+			args = args.Append(try coerce(pb, fb, a, pt))
+		} else {
+			args = args.Append(a)
+		}
+	}
+	let r = try funcRef(pb, at, fi, []int{})
+	args = args.Concat(try externRowCapArgs(pb, fb, at, fi, false))
+	let d = newLocal(fb, rt)
+	try fallibleCall(pb, fb, n, mir.Ins{..ins(mir.OCall, d, r, -1, -1), Xs: args}, cfails, fb.backs.Len())
+	option.Some{Value: d}
+}
+
+// lenFunc is an extern of Go's len or cap (extern go len func Len(xs []T)
+// int; extern go cap func room[T](xs []T) int): the length of its one
+// parameter (a slice, string or map), or a slice's capacity (mir.OCap,
+// nb2's growth policy: it differs from Go's numbers on purpose, mir.md).
+func lenFunc(pb mut Pb, pkg int, f expr.Fn, ops []dense.ID[store.TKey], targs []int, target string) mir.Func fails Refused {
+	let d = try typedAt(pb, pkg)
+	if ops.Len() != 4 {
+		return refuse("extern: \(target) of \(ops.Len() - 3) parameters")
+	}
+	let x = try typeIn(pb, pkg, ops[0], targs)
+	let k = pb.tab.Types[x].Kind
+	if k != mir.KSlice && (target == "cap" || k != mir.KString && k != mir.KMap) {
+		return refuse("extern: \(target) of a \(pb.tab.Types[x].Name)")
+	}
+	let code = []mir.Ins{ins(if target == "cap" { mir.OCap } else { mir.OLen }, 1, 0, -1, -1), ins(mir.ORet, -1, 1, -1, -1)}
+	let pos = try declPos(pb, pkg, f.File, f.Decl, pb.paths[pkg]+"."+syntax.NameText(d.K.Parsed[f.File], f.Name))
+	mir.Func{..mir.NewFunc(pb.paths[pkg]+"."+syntax.NameText(d.K.Parsed[f.File], f.Name), 1, []int{x, mir.TInt}, mir.TInt, []int{}, code, 0), MutArgs: []bool{false}, Pos: pos}
+}
+
+// builtinFunc is an extern declaration bound to Go's append or delete
+// (extern go append func appendElem[T](xs []T, x T) []T) lowered as the
+// op Go's builtin is: append of an element OAppend, of a slice the
+// runtime's concat, of a string to a byte slice OBytesAppendStr; delete
+// OMapDelete.
+func builtinFunc(pb mut Pb, pkg int, f expr.Fn, target string, ops []dense.ID[store.TKey], targs []int) mir.Func fails Refused {
+	let d = try typedAt(pb, pkg)
+	if ops.Len() != 5 {
+		return refuse("extern: \(target) of \(ops.Len() - 3) parameters")
+	}
+	let a = try typeIn(pb, pkg, ops[0], targs)
+	let b = try typeIn(pb, pkg, ops[1], targs)
+	let r = try typeIn(pb, pkg, ops[2], targs)
+	let ak = pb.tab.Types[a].Kind
+	let mut body = ins(mir.OMapDelete, 2, 0, 1, -1)
+	if target == "append" {
+		if ak != mir.KSlice || !sameLayout(pb, a, r) {
+			return refuse("extern: append to a \(pb.tab.Types[a].Name)")
+		}
+		body = if sameLayout(pb, a, b) {
+			mir.Ins{..ins(mir.OExt, 2, -1, -1, -1), Xs: []int{0, 1}, S: "concat"}
+		} else if b == mir.TString && isByteSlice(pb.tab, a) {
+			// append([]byte, string...): a string's bytes. A string onto
+			// a []string (appendElem[string]) is an element.
+			ins(mir.OBytesAppendStr, 2, 0, 1, -1)
+		} else {
+			ins(mir.OAppend, 2, 0, 1, -1)
+		}
+	} else if ak != mir.KMap {
+		return refuse("extern: delete from a \(pb.tab.Types[a].Name)")
+	}
+	let code = []mir.Ins{body, ins(mir.ORet, -1, 2, -1, -1)}
+	let pos = try declPos(pb, pkg, f.File, f.Decl, pb.paths[pkg]+"."+syntax.NameText(d.K.Parsed[f.File], f.Name))
+	mir.Func{..mir.NewFunc(pb.paths[pkg]+"."+syntax.NameText(d.K.Parsed[f.File], f.Name), 2, []int{a, b, r}, r, []int{}, code, 0), MutArgs: []bool{false, false}, Pos: pos}
+}
+
+// arenaTakeTarget is runtime/v1.ArenaTake, the take of std/arena's private
+// host cell (stored[T], runtime/v1/data.go): it removes the cell's value
+// and clears the cell.
+let arenaTakeTarget = "github.com/cevr/ergo/runtime/v1.ArenaTake"
+
+// arenaTakeFunc is arenaTakeTarget lowered: the cell's Value is read out
+// (OField, which dups it) and the cell is stored zero (OZero, OSetField,
+// which drops the field's old count), so the value leaves with the one
+// count its result holds and the freed slot keeps no pointerful value.
+// The parameter is a mut cell, so the cleared cell is written back into
+// the caller's place (MutArgs), as Go's write through *ArenaValue is seen.
+func arenaTakeFunc(pb mut Pb, pkg int, f expr.Fn, ops []dense.ID[store.TKey], targs []int) mir.Func fails Refused {
+	if ops.Len() != 4 {
+		return refuse("extern: ArenaTake of \(ops.Len() - 3) parameters")
+	}
+	let d = try typedAt(pb, pkg)
+	if store.KindOfType(d.S, ops[0]) != store.KPointer {
+		return refuse("extern: ArenaTake's cell is no mut parameter")
+	}
+	let st = try typeIn(pb, pkg, ops[0], targs)
+	let rt = try typeIn(pb, pkg, ops[1], targs)
+	let sTy = pb.tab.Types[st]
+	let fi = 0
+	if sTy.Kind != mir.KRecord || sTy.Fields.Len() != 1 || sTy.Fields[fi].Name != "Value" {
+		return refuse("extern: ArenaTake's cell is no Value record")
+	}
+	if !sameLayout(pb, sTy.Fields[fi].T, rt) {
+		return refuse("extern: ArenaTake returns no cell value")
+	}
+	let failset = try failsOf(pb, pkg, ops[2], targs)
+	let code = []mir.Ins{
+		ins(mir.OField, 1, 0, fi, -1),
+		ins(mir.OZero, 2, -1, -1, -1),
+		ins(mir.OSetField, 0, 2, fi, -1),
+		ins(mir.ORet, -1, if rt == mir.TUnit { -1 } else { 1 }, -1, -1),
+	}
+	let pos = try declPos(pb, pkg, f.File, f.Decl, pb.paths[pkg]+"."+syntax.NameText(d.K.Parsed[f.File], f.Name))
+	mir.Func{..mir.NewFunc(pb.paths[pkg]+"."+syntax.NameText(d.K.Parsed[f.File], f.Name), 1, []int{st, rt, rt}, rt, failset, code, 0), MutArgs: []bool{true}, Pos: pos}
+}
+
+let cmpMinTarget = "github.com/cevr/ergo/runtime/v1.CmpMin"
+
+let cmpMaxTarget = "github.com/cevr/ergo/runtime/v1.CmpMax"
+
+// cmpMinMaxFunc lowers cmp.Min[T] / cmp.Max[T] per concrete type argument T:
+// ordered integer/string instances compare and return the selected operand;
+// float32/float64 instances match Go's min/max builtin spec (NaN propagates,
+// and -0.0 / +0.0 ties distinguish sign via IEEE-754 bit casts).
+func cmpMinMaxFunc(pb mut Pb, pkg int, f expr.Fn, ops []dense.ID[store.TKey], targs []int, isMax bool) mir.Func fails Refused {
+	let target = if isMax { cmpMaxTarget } else { cmpMinTarget }
+	if ops.Len() != 5 {
+		return refuse("extern: \(target) of \(ops.Len() - 3) parameters")
+	}
+	let d = try typedAt(pb, pkg)
+	let t = try typeIn(pb, pkg, ops[0], targs)
+	let t1 = try typeIn(pb, pkg, ops[1], targs)
+	let rt = try typeIn(pb, pkg, ops[2], targs)
+	if !sameLayout(pb, t, t1) || !sameLayout(pb, t, rt) {
+		return refuse("extern: \(target) parameter or result layout mismatch")
+	}
+	let ty = pb.tab.Types[t]
+	let k = ty.Kind
+	let name = pb.paths[pkg] + "." + syntax.NameText(d.K.Parsed[f.File], f.Name)
+	if k == mir.KInt || k == mir.KUint || k == mir.KString {
+		let op = if isMax { mir.BGt } else { mir.BLt }
+		let code = []mir.Ins{
+			ins(mir.OBin, 2, 0, 1, op),
+			ins(mir.OBranch, -1, 2, 0, 1),
+			ins(mir.OLabel, -1, 0, -1, -1),
+			ins(mir.ORet, -1, 0, -1, -1),
+			ins(mir.OLabel, -1, 1, -1, -1),
+			ins(mir.ORet, -1, 1, -1, -1),
+		}
+		return mir.Func{..mir.NewFunc(name, 2, []int{t, t, mir.TBool}, rt, []int{}, code, 2), MutArgs: []bool{false, false}, Pos: try declPos(pb, pkg, f.File, f.Decl, name)}
+	}
+	if k == mir.KFloat {
+		if ty.Size != 4 && ty.Size != 8 {
+			return refuse("extern: \(target) of a \(ty.Name)")
+		}
+		let uT = mir.Int(&pb.tab, ty.Size, false)
+		let sym = if ty.Size == 8 { "ergo_std_float64_bits" } else { "ergo_std_float32_bits" }
+		let cmpOp = if isMax { mir.BGt } else { mir.BLt }
+		let lRetA = 0
+		let lRetB = 1
+		let lCheckBNaN = 2
+		let lCmpAB = 3
+		let lCmpBA = 4
+		let lTie = 5
+		let posA = if isMax { lRetA } else { lRetB }
+		let negA = if isMax { lRetB } else { lRetA }
+		let code = []mir.Ins{
+			ins(mir.OBin, 2, 0, 0, mir.BNe),
+			ins(mir.OBranch, -1, 2, lRetA, lCheckBNaN),
+			ins(mir.OLabel, -1, lCheckBNaN, -1, -1),
+			ins(mir.OBin, 2, 1, 1, mir.BNe),
+			ins(mir.OBranch, -1, 2, lRetB, lCmpAB),
+			ins(mir.OLabel, -1, lCmpAB, -1, -1),
+			ins(mir.OBin, 2, 0, 1, cmpOp),
+			ins(mir.OBranch, -1, 2, lRetA, lCmpBA),
+			ins(mir.OLabel, -1, lCmpBA, -1, -1),
+			ins(mir.OBin, 2, 1, 0, cmpOp),
+			ins(mir.OBranch, -1, 2, lRetB, lTie),
+			ins(mir.OLabel, -1, lTie, -1, -1),
+			mir.Ins{..ins(mir.OExt, 3, -1, -1, -1), Xs: []int{0}, S: sym},
+			ins(mir.OConst, 4, -1, -1, -1),
+			ins(mir.OBin, 2, 3, 4, mir.BEq),
+			ins(mir.OBranch, -1, 2, posA, negA),
+			ins(mir.OLabel, -1, lRetA, -1, -1),
+			ins(mir.ORet, -1, 0, -1, -1),
+			ins(mir.OLabel, -1, lRetB, -1, -1),
+			ins(mir.ORet, -1, 1, -1, -1),
+		}
+		return mir.Func{..mir.NewFunc(name, 2, []int{t, t, mir.TBool, uT, uT}, rt, []int{}, code, 6), MutArgs: []bool{false, false}, Pos: try declPos(pb, pkg, f.File, f.Decl, name)}
+	}
+	refuse("extern: \(target) of a \(ty.Name)")
+}
+
+let cmpStdStub = "// ergo:alias ordered\ntype Ordered {}\n\nextern go github.com/cevr/ergo/runtime/v1.CmpMax func Max[T Ordered](a T, b T) T\n\nextern go github.com/cevr/ergo/runtime/v1.CmpMin func Min[T Ordered](a T, b T) T\n"
+
+let cmpMainStub = "import cmp\n\ntype Weight float64\n\ntype Tag string\n\nfunc MinI(a int64, b int64) int64 { cmp.Min(a, b) }\n\nfunc MaxI(a int64, b int64) int64 { cmp.Max(a, b) }\n\nfunc MinU(a uint64, b uint64) uint64 { cmp.Min(a, b) }\n\nfunc MaxU(a uint64, b uint64) uint64 { cmp.Max(a, b) }\n\nfunc MinS(a string, b string) string { cmp.Min(a, b) }\n\nfunc MaxS(a string, b string) string { cmp.Max(a, b) }\n\nfunc MinF64(a float64, b float64) float64 { cmp.Min(a, b) }\n\nfunc MaxF64(a float64, b float64) float64 { cmp.Max(a, b) }\n\nfunc MinF32(a float32, b float32) float32 { cmp.Min(a, b) }\n\nfunc MaxF32(a float32, b float32) float32 { cmp.Max(a, b) }\n\nfunc MinW(a Weight, b Weight) Weight { cmp.Min(a, b) }\n\nfunc MaxW(a Weight, b Weight) Weight { cmp.Max(a, b) }\n\nfunc MinTag(a Tag, b Tag) Tag { cmp.Min(a, b) }\n\nfunc Main(argc int) int64 {\n\tint64(len(string(MinTag(Tag(\"a\"), Tag(\"b\"))))) + MinI(int64(argc), int64(2)) + MaxI(int64(argc), int64(2)) + int64(MinU(uint64(argc), uint64(2))) + int64(MaxU(uint64(argc), uint64(2))) + int64(len(MinS(\"a\", \"b\"))) + int64(len(MaxS(\"a\", \"b\"))) + int64(MinF64(1.0, 2.0)) + int64(MaxF64(1.0, 2.0)) + int64(MinF32(float32(1.0), float32(2.0))) + int64(MaxF32(float32(1.0), float32(2.0))) + int64(float64(MinW(Weight(1.0), Weight(2.0)))) + int64(float64(MaxW(Weight(1.0), Weight(2.0))))\n}\n"
+
+func buildCmpTestProg() (option.Option[mir.Program], string) {
+	let mem = fstest.NewMemory()
+	mem.MkdirAll("/std/cmp") catch { case fs.Denied | fs.Failed: return (option.None, "mkdir1") }
+	mem.MkdirAll("/m") catch { case fs.Denied | fs.Failed: return (option.None, "mkdir2") }
+	mem.WriteFile("/std/cmp/cmp.ergo", cmpStdStub) catch { case fs.NotFound | fs.Denied | fs.Failed: return (option.None, "cmp") }
+	mem.WriteFile("/m/ergo.mod", "module m\n") catch { case fs.NotFound | fs.Denied | fs.Failed: return (option.None, "mod") }
+	mem.WriteFile("/m/p.ergo", cmpMainStub) catch { case fs.NotFound | fs.Denied | fs.Failed: return (option.None, "src") }
+	with context { fs.Files: mem, modcheck.Expander: modcheck.NoDerives } {
+		let st = driver.Discover("/m", []string{"."}) catch { case driver.DiscoverError | driver.ParseError | fs.NotFound | fs.Denied | fs.Failed: return (option.None, "discover") }
+		let (r, p) = modcheck.CheckLoaded(st, "/m", "/std", false, []string{}, 1) catch { case driver.CycleError | fs.NotFound | fs.Denied | fs.Failed: return (option.None, "check") }
+		if !r.Checked {
+			return (option.None, "diag: " + r.Diagnostics[0].Message)
+		}
+		let prog = Program(p, "m", "Main", []nativert.Row{}) catch {
+		case Refused as rf:
+			return (option.None, "refused: " + rf.Why)
+		}
+		let ssa = mir.ProgramToSSA(prog)
+		for fi in 0..ssa.Funcs.Len() {
+			let errs = mir.Verify(ssa, fi)
+			if errs.Len() > 0 {
+				return (option.None, "verify: " + errs[0])
+			}
+		}
+		(option.Some{prog}, "")
+	}
+}
+
+func findFunc(prog mir.Program, name string) int {
+	for i, f in prog.Funcs {
+		if f.Name == name {
+			return i
+		}
+	}
+	-1
+}
+
+func runCmpPair(m mut interp.Machine, prog mir.Program, fnName string, a interp.V, b interp.V) option.Option[interp.V] {
+	let fi = findFunc(prog, fnName)
+	if fi < 0 {
+		return option.None
+	}
+	let r = interp.Call(m, fi, []interp.V{a, b})
+	if r.Kind != interp.RValue {
+		return option.None
+	}
+	option.Some{r.V}
+}
+
+func f64Val(x float64) interp.V { interp.V{..interp.IntV(0), F: x} }
+
+func strVal(s string) interp.V { interp.V{..interp.IntV(0), S: s} }
+
+func float64MatchesGo(got float64, want float64) bool {
+	if math.IsNaN(want) {
+		return math.IsNaN(got)
+	}
+	if want == 0.0 {
+		return got == 0.0 && (1.0/got < 0.0) == (1.0/want < 0.0)
+	}
+	got == want
+}
+
+func float32MatchesGo(got float32, want float32) bool {
+	if math.IsNaN(float64(want)) {
+		return math.IsNaN(float64(got))
+	}
+	if want == float32(0.0) {
+		return got == float32(0.0) && (float32(1.0)/got < float32(0.0)) == (float32(1.0)/want < float32(0.0))
+	}
+	got == want
+}
+
+// CmpMinMaxMatchesGoPerInstance: cmp.Min and cmp.Max lower per concrete
+// ordered instance (int64, uint64, string, float64, float32, and newtypes)
+// and agree with Go's min/max across signed/unsigned boundaries, UTF-8
+// strings, NaNs, infinities, and signed zeros (-0.0 vs +0.0).
+law CmpMinMaxMatchesGoPerInstance() {
+	let (mp, err) = buildCmpTestProg()
+	assert err == ""
+	let prog = match mp {
+	case option.Some as p:
+		p.Value
+	case option.None:
+		return false
+	}
+	let mut m = interp.New(prog, 100000)
+	let intPairs = [][]int64{
+		[]int64{-1, 1},
+		[]int64{1, -1},
+		[]int64{int64(-9223372036854775807) - int64(1), int64(9223372036854775807)},
+		[]int64{42, 42},
+	}
+	for pr in intPairs {
+		let a = pr[0]
+		let b = pr[1]
+		let i1 = runCmpPair(&m, prog, "m.MinI", interp.IntV(int(a)), interp.IntV(int(b)))
+		let i2 = runCmpPair(&m, prog, "m.MaxI", interp.IntV(int(a)), interp.IntV(int(b)))
+		match (i1, i2) {
+		case (option.Some as r1, option.Some as r2):
+			if int64(r1.Value.N) != cmp.Min(a, b) || int64(r2.Value.N) != cmp.Max(a, b) {
+				return false
+			}
+		case _:
+			return false
+		}
+	}
+	let maxU uint64 = 0xFFFFFFFFFFFFFFFF
+	let uintPairs = [][]uint64{
+		[]uint64{uint64(0), uint64(1) << uint64(63)},
+		[]uint64{uint64(1) << uint64(63), uint64(1)},
+		[]uint64{maxU, uint64(0)},
+	}
+	for pr in uintPairs {
+		let u1 = pr[0]
+		let u2 = pr[1]
+		let ua = runCmpPair(&m, prog, "m.MinU", interp.IntV(int(bits.Signed64(u1))), interp.IntV(int(bits.Signed64(u2))))
+		let ub = runCmpPair(&m, prog, "m.MaxU", interp.IntV(int(bits.Signed64(u1))), interp.IntV(int(bits.Signed64(u2))))
+		match (ua, ub) {
+		case (option.Some as r1, option.Some as r2):
+			if bits.Unsigned64(int64(r1.Value.N)) != cmp.Min(u1, u2) || bits.Unsigned64(int64(r2.Value.N)) != cmp.Max(u1, u2) {
+				return false
+			}
+		case _:
+			return false
+		}
+	}
+	let strPairs = [][]string{
+		[]string{"", "a"},
+		[]string{"abc", "abd"},
+		[]string{"abd", "abc"},
+	}
+	for pr in strPairs {
+		let s1 = pr[0]
+		let s2 = pr[1]
+		let sa = runCmpPair(&m, prog, "m.MinS", strVal(s1), strVal(s2))
+		let sb = runCmpPair(&m, prog, "m.MaxS", strVal(s1), strVal(s2))
+		match (sa, sb) {
+		case (option.Some as r1, option.Some as r2):
+			if r1.Value.S != cmp.Min(s1, s2) || r2.Value.S != cmp.Max(s1, s2) {
+				return false
+			}
+		case _:
+			return false
+		}
+		let st = runCmpPair(&m, prog, "m.MinTag", strVal(s1), strVal(s2))
+		match st {
+		case option.Some as r1:
+			if r1.Value.S != cmp.Min(s1, s2) {
+				return false
+			}
+		case option.None:
+			return false
+		}
+	}
+	let posZero = 0.0
+	let negZero = -posZero
+	let nan64 = math.NaN()
+	let inf64 = math.Inf(1)
+	let ninf64 = math.Inf(-1)
+	let pairs64 = [][]float64{
+		[]float64{-3.5, 42.25},
+		[]float64{posZero, negZero},
+		[]float64{negZero, posZero},
+		[]float64{negZero, negZero},
+		[]float64{posZero, posZero},
+		[]float64{nan64, 1.0},
+		[]float64{1.0, nan64},
+		[]float64{nan64, nan64},
+		[]float64{inf64, ninf64},
+	}
+	for pr in pairs64 {
+		let x = pr[0]
+		let y = pr[1]
+		let g1 = runCmpPair(&m, prog, "m.MinF64", f64Val(x), f64Val(y))
+		let g2 = runCmpPair(&m, prog, "m.MaxF64", f64Val(x), f64Val(y))
+		let w1 = runCmpPair(&m, prog, "m.MinW", f64Val(x), f64Val(y))
+		let w2 = runCmpPair(&m, prog, "m.MaxW", f64Val(x), f64Val(y))
+		match (g1, g2, w1, w2) {
+		case (option.Some as r1, option.Some as r2, option.Some as r3, option.Some as r4):
+			if !float64MatchesGo(r1.Value.F, cmp.Min(x, y)) || !float64MatchesGo(r2.Value.F, cmp.Max(x, y)) || !float64MatchesGo(r3.Value.F, cmp.Min(x, y)) || !float64MatchesGo(r4.Value.F, cmp.Max(x, y)) {
+				return false
+			}
+		case _:
+			return false
+		}
+	}
+	let p32 = float32(0.0)
+	let n32 = -p32
+	let nan32 = float32(nan64)
+	let pairs32 = [][]float32{
+		[]float32{float32(-3.5), float32(42.25)},
+		[]float32{p32, n32},
+		[]float32{n32, p32},
+		[]float32{n32, n32},
+		[]float32{nan32, float32(1.0)},
+		[]float32{float32(1.0), nan32},
+		[]float32{float32(inf64), float32(ninf64)},
+	}
+	for pr in pairs32 {
+		let x = pr[0]
+		let y = pr[1]
+		let g1 = runCmpPair(&m, prog, "m.MinF32", f64Val(float64(x)), f64Val(float64(y)))
+		let g2 = runCmpPair(&m, prog, "m.MaxF32", f64Val(float64(x)), f64Val(float64(y)))
+		match (g1, g2) {
+		case (option.Some as r1, option.Some as r2):
+			if !float32MatchesGo(float32(r1.Value.F), cmp.Min(x, y)) || !float32MatchesGo(float32(r2.Value.F), cmp.Max(x, y)) {
+				return false
+			}
+		case _:
+			return false
+		}
+	}
+	true
+}
+
+// Wide slots (runtime/v1 wide.go; NB2-WIDE-PUSH-AND-WIDE-GET-LOWER-ON-
+// TASK-SLOTS). WidePush[T](slot, val) binds val under slot until its
+// caller's frame exits, on every path; WideGet[T](slot) reads the
+// innermost binding under slot, or (zero, false) when there is none or it
+// holds no T (Go's v.(T)).
+//
+// nb2 keeps the bindings as the context chain is kept (context.ergo): in
+// hidden program globals, a task's while tasks run inline where they
+// start. One global holds the chain of slot, type key pairs, outermost
+// first; one global per T holds the T values bound, in the same order. A
+// push appends to both and puts an exit action on its caller's frame
+// (registerExit, the OnExit machinery exitFrames brackets) that gives
+// both their saved slices back, as Go's saved.End() does.
+
+let widePushTarget = "github.com/cevr/ergo/runtime/v1.WidePush"
+let wideGetTarget = "github.com/cevr/ergo/runtime/v1.WideGet"
+
+// wideChainKey keys the slot chain's global in pb.gslot; wideValuesKey a
+// T's values' global: no package let's key ("pkg:file:node") has either
+// form.
+let wideChainKey = "wide chain"
+
+func wideValuesKey(pb mut Pb, t int) string { "wide values " + pb.tab.Types[t].Key }
+
+// wideZeroKey marks the global slot s as a hidden one whose initializer
+// is its type's zero (wideSlotInit).
+func wideZeroKey(s int) string { "wide zero \(s)" }
+
+// wideSlot is the hidden global keyed key of type t, made at its first
+// use, site the extern that first needs it.
+func wideSlot(pb mut Pb, key string, t int, site dense.ID[syntax.Node]) int {
+	match pb.gslot.Get(key) {
+	case option.Some as s:
+		return s.Value
+	case option.None:
+	}
+	let slot = pb.gtypes.Len()
+	pb.gtypes = pb.gtypes.Append(t)
+	pb.gdecls = pb.gdecls.Append(letDecl{pkg: 0, file: 0, name: site, value: site})
+	pb.gslot = pb.gslot.Put(key, slot).Put(wideZeroKey(slot), slot)
+	slot
+}
+
+// isWideSlot is whether the global slot s is a hidden wide slot.
+func isWideSlot(pb mut Pb, s int) bool { pb.gslot.Get(wideZeroKey(s)) != option.None }
+
+// wideSlotInit is the hidden slot s's initializer: no binding is in force
+// when main starts.
+func wideSlotInit(pb mut Pb, s int) int fails Refused {
+	let mut fb = try newFb(pb, 0, 0, []int{}, 0)
+	fb.result = pb.gtypes[s]
+	let d = newLocal(&fb, fb.result)
+	emit(&fb, ins(mir.OZero, d, -1, -1, -1))
+	emit(&fb, ins(mir.ORet, -1, d, -1, -1))
+	let key = "wide.slot\(s)$init"
+	pb.funcs = pb.funcs.Append(mir.NewFunc(key, 0, fb.locals, fb.result, []int{}, fb.code, fb.labels))
+	pb.keys = pb.keys.Append(key)
+	pb.funcs.Len() - 1
+}
+
+// wideRestore is the function an exit action of a push of a T calls: it
+// gives the chain and the T values the slices saved before the push.
+func wideRestore(pb mut Pb, cs int, vs int, t int, pos mir.Pos) int {
+	let key = "nb2.wide.restore[" + pb.tab.Types[t].Key + "]"
+	match pb.byKey.Get(key) {
+	case option.Some as i:
+		return i.Value
+	case option.None:
+	}
+	let code = []mir.Ins{ins(mir.OSetGlobal, -1, cs, 0, -1), ins(mir.OSetGlobal, -1, vs, 1, -1), ins(mir.ORet, -1, -1, -1, -1)}
+	let i = pb.funcs.Len()
+	pb.funcs = pb.funcs.Append(mir.Func{..mir.NewFunc(key, 2, []int{pb.gtypes[cs], pb.gtypes[vs]}, mir.TUnit, []int{}, code, 0), MutArgs: []bool{false, false}, Pos: pos})
+	pb.keys = pb.keys.Append(key)
+	pb.byKey = pb.byKey.Put(key, i)
+	i
+}
+
+// wideFunc is the extern WidePush (push) or WideGet of package pkg at the
+// instance targs lowered.
+func wideFunc(pb mut Pb, pkg int, f expr.Fn, ops []dense.ID[store.TKey], targs []int, push bool) mir.Func fails Refused {
+	let d = try typedAt(pb, pkg)
+	let name = pb.paths[pkg] + "." + syntax.NameText(d.K.Parsed[f.File], f.Name)
+	let pos = try declPos(pb, pkg, f.File, f.Decl, name)
+	let n = ops.Len() - 3
+	if n != (if push { 2 } else { 1 }) {
+		return refuse("extern: \(name) of \(n) parameters")
+	}
+	let mut fb = try newFb(pb, pkg, f.File, targs, n)
+	fb.pos = pos
+	for i in 0..n {
+		let _ = newLocal(&fb, try typeIn(pb, pkg, ops[i], targs))
+	}
+	if fb.locals[0] != mir.TString {
+		return refuse("extern: \(name)'s slot is no string")
+	}
+	let rt = try typeIn(pb, pkg, ops[n], targs)
+	fb.result = rt
+	let t = if push { fb.locals[1] } else { pb.tab.Types[rt].Fields[0].T }
+	let ct = mir.SliceOf(&pb.tab, mir.TString)
+	let cs = wideSlot(pb, wideChainKey, ct, f.Decl)
+	let vs = wideSlot(pb, wideValuesKey(pb, t), mir.SliceOf(&pb.tab, t), f.Decl)
+	let c0 = newLocal(&fb, ct)
+	emit(&fb, ins(mir.OGlobal, c0, cs, -1, -1))
+	if push {
+		let v0 = newLocal(&fb, pb.gtypes[vs])
+		emit(&fb, ins(mir.OGlobal, v0, vs, -1, -1))
+		let c1 = newLocal(&fb, ct)
+		emit(&fb, ins(mir.OAppend, c1, c0, 0, -1))
+		let c2 = newLocal(&fb, ct)
+		emit(&fb, ins(mir.OAppend, c2, c1, constStr(pb, &fb, pb.tab.Types[t].Key), -1))
+		let v1 = newLocal(&fb, pb.gtypes[vs])
+		emit(&fb, ins(mir.OAppend, v1, v0, 1, -1))
+		emit(&fb, ins(mir.OSetGlobal, -1, cs, c2, -1))
+		emit(&fb, ins(mir.OSetGlobal, -1, vs, v1, -1))
+		let a = newLocal(&fb, mir.FuncOf(&pb.tab, []int{}, mir.TUnit, false))
+		emit(&fb, mir.Ins{..ins(mir.OClosure, a, wideRestore(pb, cs, vs, t, pos), -1, -1), Xs: []int{c0, v0}})
+		registerExit(&fb, a)
+		emit(&fb, ins(mir.ORet, -1, -1, -1, -1))
+		return mir.Func{..mir.NewFunc(name, n, fb.locals, rt, []int{}, fb.code, fb.labels), MutArgs: []bool{false, false}, Pos: pos}
+	}
+	// Outside every span the chain is empty: one load, one length and one
+	// branch (wide.go's promise). Else i walks the chain's pairs from the
+	// innermost, comparing the slot first; at the innermost pair of the
+	// slot, its type key decides, and the T values of the pairs above it,
+	// counted, place its value in the T values.
+	let i = newLocal(&fb, mir.TInt)
+	emit(&fb, ins(mir.OLen, i, c0, -1, -1))
+	let zero = constInt(&fb, mir.TInt, 0)
+	let top = newLabel(&fb)
+	let next = newLabel(&fb)
+	let hit = newLabel(&fb)
+	let found = newLabel(&fb)
+	let above = newLabel(&fb)
+	let more = newLabel(&fb)
+	let isT = newLabel(&fb)
+	let step = newLabel(&fb)
+	let take = newLabel(&fb)
+	let none = newLabel(&fb)
+	label(&fb, top)
+	let atEnd = newLocal(&fb, mir.TBool)
+	emit(&fb, ins(mir.OBin, atEnd, i, zero, mir.BEq))
+	emit(&fb, ins(mir.OBranch, -1, atEnd, none, next))
+	label(&fb, next)
+	let two = constInt(&fb, mir.TInt, 2)
+	emit(&fb, ins(mir.OBin, i, i, two, mir.BSub))
+	let s = newLocal(&fb, mir.TString)
+	emit(&fb, ins(mir.OIndex, s, c0, i, -1))
+	let mine = newLocal(&fb, mir.TBool)
+	emit(&fb, ins(mir.OBin, mine, s, 0, mir.BEq))
+	emit(&fb, ins(mir.OBranch, -1, mine, hit, top))
+	label(&fb, hit)
+	let one = constInt(&fb, mir.TInt, 1)
+	let tk = constStr(pb, &fb, pb.tab.Types[t].Key)
+	let i1 = newLocal(&fb, mir.TInt)
+	emit(&fb, ins(mir.OBin, i1, i, one, mir.BAdd))
+	let sk = newLocal(&fb, mir.TString)
+	emit(&fb, ins(mir.OIndex, sk, c0, i1, -1))
+	let same = newLocal(&fb, mir.TBool)
+	emit(&fb, ins(mir.OBin, same, sk, tk, mir.BEq))
+	emit(&fb, ins(mir.OBranch, -1, same, found, none))
+	label(&fb, found)
+	let v0 = newLocal(&fb, pb.gtypes[vs])
+	emit(&fb, ins(mir.OGlobal, v0, vs, -1, -1))
+	let k = newLocal(&fb, mir.TInt)
+	emit(&fb, ins(mir.OLen, k, v0, -1, -1))
+	emit(&fb, ins(mir.OBin, k, k, one, mir.BSub))
+	let n0 = newLocal(&fb, mir.TInt)
+	emit(&fb, ins(mir.OLen, n0, c0, -1, -1))
+	let j = newLocal(&fb, mir.TInt)
+	emit(&fb, ins(mir.OBin, j, i, two, mir.BAdd))
+	label(&fb, above)
+	let past = newLocal(&fb, mir.TBool)
+	emit(&fb, ins(mir.OBin, past, j, n0, mir.BGe))
+	emit(&fb, ins(mir.OBranch, -1, past, take, more))
+	label(&fb, more)
+	let j1 = newLocal(&fb, mir.TInt)
+	emit(&fb, ins(mir.OBin, j1, j, one, mir.BAdd))
+	let jk = newLocal(&fb, mir.TString)
+	emit(&fb, ins(mir.OIndex, jk, c0, j1, -1))
+	let jt = newLocal(&fb, mir.TBool)
+	emit(&fb, ins(mir.OBin, jt, jk, tk, mir.BEq))
+	emit(&fb, ins(mir.OBranch, -1, jt, isT, step))
+	label(&fb, isT)
+	emit(&fb, ins(mir.OBin, k, k, one, mir.BSub))
+	jump(&fb, step)
+	label(&fb, step)
+	emit(&fb, ins(mir.OBin, j, j, two, mir.BAdd))
+	jump(&fb, above)
+	label(&fb, take)
+	let v = newLocal(&fb, t)
+	emit(&fb, ins(mir.OIndex, v, v0, k, -1))
+	let yes = constInt(&fb, mir.TBool, 1)
+	let r = newLocal(&fb, rt)
+	emit(&fb, mir.Ins{..ins(mir.ORec, r, -1, -1, -1), Xs: []int{v, yes}})
+	emit(&fb, ins(mir.ORet, -1, r, -1, -1))
+	label(&fb, none)
+	let z = newLocal(&fb, t)
+	emit(&fb, ins(mir.OZero, z, -1, -1, -1))
+	let no = constInt(&fb, mir.TBool, 0)
+	let r0 = newLocal(&fb, rt)
+	emit(&fb, mir.Ins{..ins(mir.ORec, r0, -1, -1, -1), Xs: []int{z, no}})
+	emit(&fb, ins(mir.ORet, -1, r0, -1, -1))
+	mir.Func{..mir.NewFunc(name, n, fb.locals, rt, []int{}, fb.code, fb.labels), MutArgs: []bool{false}, Pos: pos}
+}
+
+let wideLawPrelude = "type Closer {\n\town Close(),\n}\n\ntype Keeping[T own] {\n\town drain() []T,\n}\n\nextern go github.com/cevr/ergo/runtime/v1.Task type Task[T own, E] {\n\truntimeOnly(),\n\town Wait() T fails E,\n\tStop(),\n\t..Closer,\n\t..Keeping[T],\n}\n"
+
+let wideLawStd = "extern go github.com/cevr/ergo/runtime/v1.WidePush func Push[T](slot string, val T)\n\nextern go github.com/cevr/ergo/runtime/v1.WideGet func Get[T](slot string) (T, bool)\n\nextern go github.com/cevr/ergo/runtime/v1.Go func Go[T own, E, R](body own func() T fails E needs R defects) Task[T, E] needs R\n"
+
+let wideLawSrc = "import w\n\ntype Boom {}\n\nfunc show() string {\n\tlet s, ok = w.Get[string](\"s\")\n\tlet k, okn = w.Get[int](\"n\")\n\t(if ok { \"T\" } else { \"F\" }) + s + (if okn { \"T\\(k)\" } else { \"F\\(k)\" })\n}\n\nfunc inner(b string, n int) string {\n\tw.Push[string](\"s\", b)\n\tw.Push[int](\"n\", n)\n\tlet r = show()\n\tif n > 5 {\n\t\treturn r\n\t}\n\tr + \".\"\n}\n\nfunc failing(n int) int fails Boom {\n\tw.Push[string](\"s\", \"f\")\n\tif n >= 0 {\n\t\tfail Boom\n\t}\n\tn\n}\n\nfunc child(b string) string {\n\tlet t = w.Go(func() string {\n\t\tlet before = show()\n\t\tw.Push[string](\"s\", b + \"c\")\n\t\tbefore + \"/\" + show()\n\t})\n\tlet mid = show()\n\tw.Push[string](\"s\", b + \"p\")\n\tlet got = t.Wait()\n\tgot + \"/\" + mid + \"/\" + show()\n}\n\nfunc Main(a string, b string, n int) string {\n\tlet mut out = show()\n\tw.Push[string](\"s\", a)\n\tout = out + \"|\" + show()\n\tout = out + \"|\" + inner(b, n)\n\tout = out + \"|\" + show()\n\tlet x = failing(n) catch {\n\tcase Boom:\n\t\t0\n\t}\n\tout = out + \"|\" + show() + \"\\(x)\"\n\tout = out + \"|\" + child(b)\n\tout = out + \"|\" + show()\n\tw.Push[int](\"s\", n)\n\tout + \"|\" + show()\n}\n"
+
+// wideLawProg is wideLawSrc lowered against a std whose package w
+// declares the wide externs and a task's Go, none and why when it is not.
+func wideLawProg() (option.Option[mir.Program], string) {
+	let mem = fstest.NewMemory()
+	mem.MkdirAll("/m") catch { case fs.Denied | fs.Failed: return (option.None, "mkdir") }
+	mem.WriteFile("/m/ergo.mod", "module m\n") catch { case fs.NotFound | fs.Denied | fs.Failed: return (option.None, "mod") }
+	mem.WriteFile("/m/p.ergo", wideLawSrc) catch { case fs.NotFound | fs.Denied | fs.Failed: return (option.None, "src") }
+	mem.MkdirAll("/std/w") catch { case fs.Denied | fs.Failed: return (option.None, "mkdir w") }
+	mem.WriteFile("/std/builtin.ergo", "") catch { case fs.NotFound | fs.Denied | fs.Failed: return (option.None, "write builtin") }
+	mem.WriteFile("/std/prelude.ergo", wideLawPrelude) catch { case fs.NotFound | fs.Denied | fs.Failed: return (option.None, "write prelude") }
+	mem.WriteFile("/std/w/w.ergo", wideLawStd) catch { case fs.NotFound | fs.Denied | fs.Failed: return (option.None, "write w") }
+	with context { fs.Files: mem, modcheck.Expander: modcheck.NoDerives } {
+		let st = driver.Discover("/m", []string{"."}) catch { case driver.DiscoverError | driver.ParseError | fs.NotFound | fs.Denied | fs.Failed: return (option.None, "discover") }
+		let (r, p) = modcheck.CheckLoaded(st, "/m", "/std", false, []string{}, 1) catch { case driver.CycleError | fs.NotFound | fs.Denied | fs.Failed: return (option.None, "check") }
+		if !r.Checked {
+			return (option.None, "diag: " + r.Diagnostics[0].Message)
+		}
+		let prog = Program(p, "m", "Main", []nativert.Row{}) catch {
+		case Refused as rf:
+			return (option.None, "refused: " + rf.Why)
+		}
+		(option.Some{prog}, "")
+	}
+}
+
+// WidePushAndWideGetScopeAndShadow: WideGet finds nothing before any
+// push; a push binds its value until its caller's frame exits by its end,
+// a return or a failure; an inner push of the slot shadows the outer one
+// and another slot's leaves it be; a task reads the bindings in force
+// when it started and its own pushes, which it alone sees, and the task
+// that started it reads its own before and after; the innermost binding
+// of another type hides the slot (Go's v.(T)). The program, lowered once
+// and interpreted on a few slots' values, gives Go's text (runtime/v1,
+// wide.go; runtime/rt, values.go).
+//
+// Kills mutant 'fromcheck-wide-slot-shared-by-every-task' (no restore:
+// a push outlives its frame, so a task's push is the starter's too),
+// 'fromcheck-wide-slot-any-type' (a binding of another type is passed
+// over) and 'fromcheck-wide-slot-values-not-restored' (the restore gives
+// back the chain but not the values).
+law WidePushAndWideGetScopeAndShadow() {
+	let (mp, err) = wideLawProg()
+	assert err == ""
+	let prog = match mp {
+	case option.Some as p:
+		p.Value
+	case option.None:
+		return false
+	}
+	let s = func(x string) interp.V { interp.V{..interp.IntV(0), S: x} }
+	for c in [][]string{[]string{"req", "b2", "3"}, []string{"", "", "9"}, []string{"s", "s", "-4"}, []string{"x", "yy", "6"}} {
+		let (a, b) = (c[0], c[1])
+		let n = if c[2] == "3" { 3 } else if c[2] == "9" { 9 } else if c[2] == "6" { 6 } else { -4 }
+		let mut m = interp.New(prog, 1000000)
+		let r = interp.Run(&m, []interp.V{s(a), s(b), interp.IntV(n)})
+		assert r.Kind == interp.RValue
+		let e1 = "T" + a + "F0"
+		let inner = "T" + b + "T\(n)" + (if n > 5 { "" } else { "." })
+		let x = if n >= 0 { 0 } else { n }
+		let kid = e1 + "/T" + b + "cF0/" + e1 + "/T" + b + "pF0"
+		assert r.V.S == "FF0|"+e1+"|"+inner+"|"+e1+"|"+e1+"\(x)|"+kid+"|"+e1+"|FF0"
+	}
+	true
+}
+
+// externRowCapSrc is a program whose extern run[R] (a native.externs Ergo
+// row, runBody) calls its closure f with the capabilities R names, so the
+// wrapper must pass runBody the capabilities its own row bound (module m's
+// Greeter and Counter) and a zero token for the authority Seal it needs
+// beyond them. Main's answer is argc + 3.
+let externRowCapSrc = "type Greeter {\n\tValue() int,\n}\n\ntype Counter {\n\tCount() int,\n}\n\ntype Name { n int } implements Greeter\n\nfunc Value(n Name) int { n.n }\n\ntype Tally { c int } implements Counter\n\nfunc Count(t Tally) int { t.c }\n\ntype Seal {\n\tseal(),\n}\n\nextern go example.com/x.Run func run[R](f func() int needs R) int needs R\n\nfunc runBody[R](f func() int needs R) int needs R | Seal {\n\tf() + 1\n}\n\nfunc Main(argc int) int {\n\twith context { Greeter: Name{n: argc}, Counter: Tally{c: 2} } {\n\t\trun(func() int needs Greeter | Counter { Greeter.Value() + Counter.Count() })\n\t}\n}\n"
+
+// externRowCapRows binds the program's extern to runBody, as
+// std/native.externs binds rpc's exits to exitsBody.
+let externRowCapRows = "example.com/x.Run\tm\trunBody\n"
+
+// externRowCapRun lowers externRowCapSrc with its row and runs Main(argc)
+// on the interpreter after the SSA verifier sees every function.
+func externRowCapRun(argc int) (int, string) {
+	let mem = fstest.NewMemory()
+	mem.MkdirAll("/m") catch { case fs.Denied | fs.Failed: return (-1, "mkdir") }
+	mem.WriteFile("/m/ergo.mod", "module m\n") catch { case fs.NotFound | fs.Denied | fs.Failed: return (-1, "mod") }
+	mem.WriteFile("/m/p.ergo", externRowCapSrc) catch { case fs.NotFound | fs.Denied | fs.Failed: return (-1, "src") }
+	with context { fs.Files: mem, modcheck.Expander: modcheck.NoDerives } {
+		let st = driver.Discover("/m", []string{"."}) catch { case driver.DiscoverError | driver.ParseError | fs.NotFound | fs.Denied | fs.Failed: return (-1, "discover") }
+		let (r, p) = modcheck.CheckLoaded(st, "/m", "", false, []string{}, 1) catch { case driver.CycleError | fs.NotFound | fs.Denied | fs.Failed: return (-1, "check") }
+		if !r.Checked {
+			return (-1, "diag: " + r.Diagnostics[0].Message)
+		}
+		let rows = Rows(externRowCapRows) catch { case Refused as rf: return (-1, "rows: " + rf.Why) }
+		let prog = Program(p, "m", "Main", rows) catch { case Refused as rf: return (-1, "refused: " + rf.Why) }
+		let ssa = mir.ProgramToSSA(prog)
+		for fi in 0..ssa.Funcs.Len() {
+			let errs = mir.Verify(ssa, fi)
+			if errs.Len() > 0 {
+				return (-1, "verify: " + errs[0])
+			}
+		}
+		let mut m = interp.New(prog, 1000000)
+		let res = interp.Run(&m, []interp.V{interp.IntV(argc)})
+		if res.Kind != interp.RValue {
+			return (-1, "run \(res.Kind): " + res.Msg)
+		}
+		(res.V.N, "")
+	}
+}
+
+// ExternErgoRowForwardsCapabilityRow: an extern whose body is an Ergo row
+// function passes that function the capabilities its own needs row bound
+// (rpc's exitsBody gets the caller's R rather than a refusal), and a zero
+// token for an authority the function needs beyond it. Main runs to
+// argc + 3 for any argc.
+//
+// Kills mutant 'fromcheck-extern-row-caps-dropped' (the bound capability
+// reaches the row function as a zero) and
+// 'fromcheck-extern-row-caps-refuses-unneeded' (the wrapper refuses the
+// capability its own row bound).
+law ExternErgoRowForwardsCapabilityRow(a int, b int) {
+	let k = a % 1000
+	let j = b % 1000
+	let (x, ex) = externRowCapRun(k)
+	assert ex == ""
+	assert x == k+3
+	let (y, ey) = externRowCapRun(j)
+	assert ey == ""
+	y == j+3
+}

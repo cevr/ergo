@@ -1,0 +1,33 @@
+ACCEPT 1 exit 0
+  acc1: ergo test: compiler/nb2/fromcheck: law MapGetEqualsNoneLowers: runs: --fresh
+  acc1: ergo test: compiler/nb2/fromcheck: law ContextLiteralWithNeedsHeaderConvertsToValue: runs: --fresh
+  acc1: ergo test: compiler/nb2/fromcheck: law fs.Files.LstatDirIsStatDir for stdOverlay: runs: --fresh
+  acc1: ergo test: compiler/nb2/fromcheck: law fs.Files.ReadIsRepeatable for stdOverlay: runs: --fresh
+ACCEPT 2 exit 0
+  acc2: ../bin/ergo-self
+  acc2: check-apply: 0 rows do not apply
+ACCEPT 3 exit 0
+  acc3: ../bin/ergo-self
+KBH fromcheck-inforce-refused :: compiler/nb2/fromcheck:law:InForceGivesTheProvidersInForce :: KILLED-BY-HAND :: clean exit 0 ok-line yes :: mutant exit 1 :: FAIL law InForceGivesTheProvidersInForce (case 0, extra case, digest changed: shape = 0, argc = 0): assert failed at externs.ergo:2208:2: got 
+KBH fromcheck-inforce-bundle-zero :: compiler/nb2/fromcheck:law:InForceGivesTheProvidersInForce :: KILLED-BY-HAND :: clean exit 0 ok-line yes :: mutant exit 2 :: FAIL law InForceGivesTheProvidersInForce (case 0 of 100, seed 1, size 0: shape = 0, argc = 0): defect: runtime error: index out of range [
+KBH-END bad 0
+PKGEXIT 1 std ./http 1
+DONE exit 0
+COUNT base ./http ok 51 FAIL 1 REFUSED 7 inforce-lines 0
+LINE base ./http REFUSED law loopbackRedirectCheck.RedirectOutsideLoopbackIsDenied under onTestRedirect: the evaluator does not run it; the nb2 runner also refused: law: a host operation (ergo_net_socket) outside a test folder: the law's case runs under no context that needs TestAmbient
+LINE base ./http REFUSED law sendCheck.SendAgreesWithGoOverLoopback under onSendCheck: the evaluator does not run it; the nb2 runner also refused: law: every task waits: a read on a socket no task can write
+LINE base ./http REFUSED law net.Network.AcceptsInDialOrder under onTestNetwork: the evaluator does not run it; the nb2 runner also refused: law: a host operation (ergo_net_socket) outside a test folder: the law's case runs under no context that needs TestAmbient
+LINE base ./http REFUSED law net.Network.CloseEndsReads under onTestNetwork: the evaluator does not run it; the nb2 runner also refused: law: a host operation (ergo_net_socket) outside a test folder: the law's case runs under no context that needs TestAmbient
+LINE base ./http REFUSED law net.Network.DialAfterCloseFails under onTestNetwork: the evaluator does not run it; the nb2 runner also refused: law: a host operation (ergo_net_socket) outside a test folder: the law's case runs under no context that needs TestAmbient
+LINE base ./http REFUSED law net.Network.ListenTakenFails under onTestNetwork: the evaluator does not run it; the nb2 runner also refused: law: a host operation (ergo_net_socket) outside a test folder: the law's case runs under no context that needs TestAmbient
+LINE base ./http REFUSED law net.Network.WriteThenReadRoundTrips under onTestNetwork: the evaluator does not run it; the nb2 runner also refused: law: a host operation (ergo_net_socket) outside a test folder: the law's case runs under no context that needs TestAmbient
+LINE base ./http FAIL (17 of 68 tests)
+COUNT self ./http ok 51 FAIL 1 REFUSED 7 inforce-lines 0
+LINE self ./http REFUSED law loopbackRedirectCheck.RedirectOutsideLoopbackIsDenied under onTestRedirect: the evaluator does not run it; the nb2 runner also refused: law: a host operation (ergo_net_socket) outside a test folder: the law's case runs under no context that needs TestAmbient
+LINE self ./http REFUSED law sendCheck.SendAgreesWithGoOverLoopback under onSendCheck: the evaluator does not run it; the nb2 runner also refused: law: every task waits: a read on a socket no task can write
+LINE self ./http REFUSED law net.Network.AcceptsInDialOrder under onTestNetwork: the evaluator does not run it; the nb2 runner also refused: law: a host operation (ergo_net_socket) outside a test folder: the law's case runs under no context that needs TestAmbient
+LINE self ./http REFUSED law net.Network.CloseEndsReads under onTestNetwork: the evaluator does not run it; the nb2 runner also refused: law: a host operation (ergo_net_socket) outside a test folder: the law's case runs under no context that needs TestAmbient
+LINE self ./http REFUSED law net.Network.DialAfterCloseFails under onTestNetwork: the evaluator does not run it; the nb2 runner also refused: law: a host operation (ergo_net_socket) outside a test folder: the law's case runs under no context that needs TestAmbient
+LINE self ./http REFUSED law net.Network.ListenTakenFails under onTestNetwork: the evaluator does not run it; the nb2 runner also refused: law: a host operation (ergo_net_socket) outside a test folder: the law's case runs under no context that needs TestAmbient
+LINE self ./http REFUSED law net.Network.WriteThenReadRoundTrips under onTestNetwork: the evaluator does not run it; the nb2 runner also refused: law: a host operation (ergo_net_socket) outside a test folder: the law's case runs under no context that needs TestAmbient
+LINE self ./http FAIL (17 of 68 tests)
