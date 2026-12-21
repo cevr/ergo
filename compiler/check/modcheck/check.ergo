@@ -186,7 +186,12 @@ func Diagnose(pkgs []Pkg, diagnose []bool, workDir string, stdDir string, thread
 // diagnoseWith is Diagnose; when whole, its program also holds the assets
 // of every package it only loaded (load.FillAssets types those whose files
 // import embed), for a caller that lowers the program.
-func diagnoseWith(pkgs []Pkg, diagnose []bool, workDir string, stdDir string, threads int, withFacts bool, whole bool) Diagnosed needs fs.Files | Expander {
+func diagnoseWith(runPkgs []Pkg, diagnose []bool, workDir string, stdDir string, threads int, withFacts bool, whole bool) Diagnosed needs fs.Files | Expander {
+	// The root of the std the run resolved (builtin.ergo and prelude.ergo)
+	// is the bootstrap unit prelude, one unit whichever way the run names
+	// it, as Stage 0's prelude check types it (check.go prelude): it is
+	// decided here, by the folder, and nowhere else.
+	let pkgs = slices.Transform(runPkgs, func(p Pkg) Pkg { if checkIsRunStdRoot(p.Dir, stdDir, workDir) { Pkg{..p, Path: "prelude"} } else { p } })
 	let mut units = []load.Unit{}
 	let mut userSet = Map[string, bool]{}
 	for p in pkgs {
@@ -1522,6 +1527,88 @@ func PkgName(pkgPath string) string {
 		return "main"
 	}
 	b
+}
+
+// checkIsRunStdRoot is whether the package folder dir is the root of the
+// std the run resolved (stdDir, from workDir when relative): only that
+// folder is the bootstrap unit prelude; a folder named std, a package
+// with a prelude.ergo, or another std's root is a plain package.
+func checkIsRunStdRoot(dir string, stdDir string, workDir string) bool {
+	if stdDir == "" {
+		return false
+	}
+	let abs = func(p string) string { if filepath.IsAbs(p) { filepath.Clean(p) } else { filepath.Clean(filepath.Join([]string{workDir, p})) } }
+	abs(dir) == abs(stdDir)
+}
+
+// StdsRootIsCheckedAsStageZeroChecksIt: std's root (builtin.ergo and
+// prelude.ergo) in a run is the bootstrap unit, checked once with its
+// bootstrap tables, so its findings are Stage 0's prelude check's
+// (internal/stage0/check prelude, PreludeDiagnostics: none) whether the run
+// names "./..." or the root alone; std's other packages find what each
+// finds alone, as Stage 0's package check does. Drawn decoys that only
+// look like it (a user module's folder std, a module whose path ends in
+// /std, a package holding prelude.ergo and builtin.ergo, a second std
+// root the run did not resolve) are plain packages and keep the finding
+// a plain package gives the prelude's empty match over Never.
+// Mutant: modcheck-check-std-root-is-any-folder-named-std,
+// modcheck-check-std-root-stays-a-plain-package.
+law StdsRootIsCheckedAsStageZeroChecksIt(shape uint8) {
+	let prelude = "type Never {}\n\nfunc Absurd[T](n Never) T {\n\tmatch n {\n\t}\n}\n"
+	let mem = fstest.NewMemory()
+	for d in []string{"/std/option", "/std/u1", "/std/u2", "/ws/std", "/ws/app", "/wstd", "/std2/u1"} {
+		mem.MkdirAll(d) catch { case fs.Denied | fs.Failed: return false }
+	}
+	let paths = []string{"/std/ergo.mod", "/std/builtin.ergo", "/std/prelude.ergo", "/std/option/option.ergo", "/std/u1/u1.ergo", "/std/u2/u2.ergo", "/ws/ergo.mod", "/ws/std/prelude.ergo", "/ws/app/prelude.ergo", "/ws/app/builtin.ergo", "/wstd/ergo.mod", "/wstd/prelude.ergo", "/std2/ergo.mod", "/std2/builtin.ergo", "/std2/prelude.ergo", "/std2/u1/u1.ergo"}
+	let texts = []string{
+		"module github.com/cevr/ergo/std\n",
+		"",
+		prelude,
+		"type Some[T own] { Value T }\n\ntype None {}\n\ntype Option[T own] = Some[T] | None\n",
+		"func A(x int) Option[int] { Some[int]{Value: x} }\n",
+		"func B(o Option[int]) int {\n\tmatch o {\n\tcase Some as s:\n\t\ts.Value\n\t}\n}\n",
+		"module example.com/ws\n",
+		prelude,
+		prelude,
+		"",
+		"module example.com/std\n",
+		prelude,
+		"module github.com/cevr/ergo/std\n",
+		"",
+		prelude,
+		"func C() int { 1 }\n",
+	}
+	for i, path in paths {
+		mem.WriteFile(path, texts[i]) catch { case fs.NotFound | fs.Denied | fs.Failed: return false }
+	}
+	let findingsOf = func(work string, targets []string) []string {
+		let r = with context { fs.Files: mem, Expander: NoDerives } {
+			let st = driver.Discover(work, targets) catch {
+			case driver.DiscoverError | driver.ParseError | fs.NotFound | fs.Denied | fs.Failed:
+				return []string{"discover failed"}
+			}
+			Check(st, work, "/std", false, []string{}, 1) catch {
+			case driver.CycleError | fs.NotFound | fs.Denied | fs.Failed:
+				return []string{"check failed"}
+			}
+		}
+		slices.Transform(r.Diagnostics, func(d Finding) string { d.Code + " " + d.File })
+	}
+	let inRoot = func(xs []string) []string { slices.Filter(xs, func(f string) bool { strings.HasSuffix(f, " prelude.ergo") || strings.HasSuffix(f, " builtin.ergo") }) }
+	let only = func(xs []string, prefix string) []string { slices.Filter(xs, func(f string) bool { strings.Contains(f, " "+prefix) }) }
+	match int(shape) % 5 {
+	case 0:
+		let all = findingsOf("/std", []string{"./..."})
+		inRoot(all).Len() == 0 && inRoot(findingsOf("/std", []string{"."})).Len() == 0 && only(all, "u1/") == findingsOf("/std", []string{"./u1"}) && only(all, "u2/") == findingsOf("/std", []string{"./u2"}) && only(all, "u2/").Len() > 0
+	case 1:
+		only(findingsOf("/ws", []string{"./std"}), "std/prelude.ergo").Len() > 0
+	case 2:
+		only(findingsOf("/ws", []string{"./app"}), "app/prelude.ergo").Len() > 0
+	case 3:
+		inRoot(findingsOf("/wstd", []string{"."})).Len() > 0
+	case _:
+		inRoot(findingsOf("/std2", []string{"./..."})).Len() > 0
+	}
 }
 
 // BootstrapUnit is the std package pkgPath of stdDir as a unit (prelude
