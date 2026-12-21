@@ -10,10 +10,11 @@ import (
 type caseForm uint8
 
 const (
-	formNone   caseForm = iota // not run by a case plan (a machine law)
-	formSingle                 // a test with no parameters: one run
-	formListed                 // every value of a finite domain
-	formDrawn                  // generated cases from the seed
+	formNone    caseForm = iota // not run by a case plan (a machine law)
+	formSingle                  // a test with no parameters: one run
+	formListed                  // every value of a finite domain
+	formDrawn                   // generated cases from the seed
+	formVectors                 // every row of an over law's table, in order
 )
 
 // VerdictLine is r's verdict as the native test runner prints it, byte for
@@ -41,12 +42,14 @@ func VerdictLine(r Result, source string) (line string, ok bool) {
 		case "evaluated":
 			return "ok " + r.Name, true
 		case "proved":
-			return "ok " + r.Name + " (" + provedText(r.Cases) + ")", true
+			return "ok " + r.Name + " (" + provedText(r.Cases) + lawclausesPinsText(r.pins) + ")", true
+		case "vectors":
+			return "ok " + r.Name + " (" + lawclausesRowsText(r.Cases) + ", " + r.overSource + ")", true
 		case "tested":
 			if r.Reason != "" {
-				return "ok " + r.Name + " (tested: " + r.Reason + ")", true
+				return "ok " + r.Name + " (tested: " + r.Reason + lawclausesPinsText(r.pins) + ")", true
 			}
-			text := strconv.Itoa(r.Cases) + " cases"
+			text := strconv.Itoa(r.Cases) + " cases" + lawclausesPinsText(r.pins)
 			if r.ExtraStaleCases > 0 {
 				text += ", " + strconv.Itoa(r.ExtraStaleCases) + " extra case(s): digest changed"
 			}
@@ -69,7 +72,21 @@ func VerdictLine(r Result, source string) (line string, ok bool) {
 	law := strings.HasPrefix(r.Name, "law ")
 	var b strings.Builder
 	b.WriteString("FAIL " + r.Name)
-	switch r.form {
+	// An over law's refuting row, then a refuting pin, are named before
+	// the plan's own forms (verdict.ergo FormatVerdictLine).
+	form := r.form
+	switch {
+	case r.form == formVectors:
+		b.WriteString(" (row " + strconv.Itoa(r.Case) + " of " + strconv.Itoa(r.TotalCases) + " of " + r.overTable)
+		writeArguments(&b, r.Arguments)
+		b.WriteString(")")
+	case r.pinIdx > 0:
+		b.WriteString(" (pin " + strconv.Itoa(r.pinIdx) + " of " + strconv.Itoa(r.pins))
+		writeArguments(&b, r.Arguments)
+		b.WriteString(")")
+		form = formSingle
+	}
+	switch form {
 	case formSingle:
 	case formListed:
 		b.WriteString(" (case " + strconv.Itoa(r.Case) + " of " + strconv.Itoa(r.TotalCases) + ", every value")
@@ -102,6 +119,9 @@ func VerdictLine(r Result, source string) (line string, ok bool) {
 		b.WriteString(")")
 	}
 	b.WriteString(": " + r.Message)
+	if r.paste != "" && r.pinIdx == 0 {
+		b.WriteString("\n\t" + r.paste)
+	}
 	if law {
 		file := source
 		if file == "" {
@@ -109,7 +129,7 @@ func VerdictLine(r Result, source string) (line string, ok bool) {
 			file = file[:strings.Index(file, ":")]
 		}
 		b.WriteString("\n\treplay: ergo test " + file + " --law " + r.title)
-		if r.form == formDrawn || r.Schedule != 0 {
+		if (r.form == formDrawn && r.pinIdx == 0) || r.Schedule != 0 {
 			b.WriteString(" --seed " + strconv.FormatUint(r.Seed, 10))
 		}
 		if r.Schedule != 0 {

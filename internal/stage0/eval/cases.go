@@ -255,6 +255,11 @@ func (in *interp) cases(fr *frame, body *syntax.BlockStmt, law, existential bool
 			out.Evidence = ""
 		}
 	}()
+	// An over law's plan is its table: every row, in order, none drawn
+	// (types.md, Laws 17; lawclauses.go).
+	if d, ok := fr.decl.(*syntax.LawDecl); ok && law && d.Table != nil {
+		return in.lawclausesOver(fr, d, body, params, out)
+	}
 	if p.Reason != "" {
 		out.Status, out.Reason = Skipped, p.Reason
 		return
@@ -311,6 +316,9 @@ func (in *interp) cases(fr *frame, body *syntax.BlockStmt, law, existential bool
 	}
 	r := testgen.New(in.budget.Seed, res.Name)
 	r.Charge = func(n int64) { mustCharge(in, fr, n) }
+	// pinVals, when not nil, are the values of the pin case run runs, by
+	// parameter: it draws nothing (lawclausesPin).
+	var pinVals []Value
 	// run draws case k's arguments from r, as it stands, and runs the body.
 	run := func(k int) (Result, []func() Argument) {
 		cf := in.newFrame(fr.pkg, fr.decl)
@@ -338,7 +346,9 @@ func (in *interp) cases(fr *frame, body *syntax.BlockStmt, law, existential bool
 				}
 				return in.generate(cf, r, t, testplan.Depth, input.Where)
 			}
-			if p.Listed {
+			if pinVals != nil && input.Param >= 0 {
+				v = pinVals[input.Param]
+			} else if p.Listed {
 				v = in.listValue(cf, listed[i])
 			} else if sig := input.Callback; sig != nil {
 				variant := r.Intn(testplan.CallbackVariants)
@@ -374,7 +384,7 @@ func (in *interp) cases(fr *frame, body *syntax.BlockStmt, law, existential bool
 			drawn[i] = v
 			switch {
 			case len(shows) > i:
-			case input.Callback != nil:
+			case input.Callback != nil && pinVals == nil:
 				label := v.(*nativeFunc).name
 				shows = append(shows, func() Argument { return Argument{Name: input.Name, Value: label} })
 			case input.Provider != nil:
@@ -384,7 +394,9 @@ func (in *interp) cases(fr *frame, body *syntax.BlockStmt, law, existential bool
 				shows = append(shows, func() Argument { return a })
 			default:
 				gv := v
-				shows = append(shows, func() Argument { return Argument{Name: input.Name, Value: in.argument(cf, input.Type, gv)} })
+				shows = append(shows, func() Argument {
+					return Argument{Name: input.Name, Value: in.argument(cf, input.Type, gv), lit: lawclausesLiteral(fr.pkg, input.Type, gv, 0)}
+				})
 			}
 			if input.Provider != nil {
 				v = &operation{value: v, conv: input.Provider.Conv, env: cf.env}
@@ -451,6 +463,7 @@ func (in *interp) cases(fr *frame, body *syntax.BlockStmt, law, existential bool
 				out.StoredStale = sc.Stale
 				out.StoredOldDigest = sc.Digest
 				out.ShrunkTape = best
+				out.paste = lawclausesPaste(out.Arguments, len(params))
 				return true
 			}
 			if result.Status != Passed {
@@ -541,6 +554,9 @@ func (in *interp) cases(fr *frame, body *syntax.BlockStmt, law, existential bool
 			if result.Status != Passed {
 				in.resetCaseEv()
 				out.Case, out.Arguments, out.Drawn, out.ShrunkTape = k+1, shown(shows), result.Drawn, result.ShrunkTape
+				if out.form == formDrawn {
+					out.paste = lawclausesPaste(out.Arguments, len(params))
+				}
 				return true
 			}
 			if !in.applyCaseEv(&out, law) {
@@ -557,6 +573,33 @@ func (in *interp) cases(fr *frame, body *syntax.BlockStmt, law, existential bool
 			}
 		}
 		return false
+	}
+	// The law's pins run first, cases 1 to k in the clause's order
+	// (types.md, Laws 16), before the stored tapes and the plan's own
+	// cases, which keep their numbers and their draws (lawclauses.go).
+	if d, ok := fr.decl.(*syntax.LawDecl); ok && law && !existential && len(d.Pins) > 0 && len(d.Pins[0].Elts) == len(params) {
+		out.pins = len(d.Pins)
+		for i, cs := range d.Pins {
+			mustCharge(in, fr, 1)
+			in.resetCaseEv()
+			vals, result, stopped := in.lawclausesPinValues(fr, cs, res)
+			var shows []func() Argument
+			if !stopped {
+				pinVals = vals
+				result, shows = runCapped(0)
+				pinVals = nil
+			}
+			in.resetCaseEv()
+			if result.Status == Passed {
+				continue
+			}
+			out.Status, out.Reason, out.Site, out.escaped, out.Message = result.Status, result.Reason, result.Site, result.escaped, result.Message
+			if result.Schedule != 0 {
+				out.Schedule = result.Schedule
+			}
+			out.Case, out.pinIdx, out.Arguments = 0, i+1, shown(shows)
+			return
+		}
 	}
 	if !existential && replayStored() {
 		return

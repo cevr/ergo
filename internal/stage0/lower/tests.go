@@ -1202,6 +1202,16 @@ func (l *lowerer) lawRuns(b *strings.Builder, lr check.LawRun, scope *namer, env
 		b.WriteString("\t" + l.helper("Record") + "(" + strconv.Quote("law "+title) + ", nil, " + strconv.Quote(law.Unrun) + ")\n")
 		return
 	}
+	// A top-level law's pins and table rows (types.md, Laws 16 and 17)
+	// run on the evaluator (eval/lawclauses.go); this binary does not
+	// lower them, so it never runs such a law without them: it names the
+	// law skipped, with where it runs.
+	if d := law.Decl; law.Owner == nil && law.Machine == nil && (len(d.Pins) > 0 || d.Table != nil) {
+		why := testsClausesUnlowered
+		b.WriteString("\t" + fmtPkg + ".Println(" + strconv.Quote("skip law "+title+": "+why) + ")\n")
+		b.WriteString("\t" + l.helper("Record") + "(" + strconv.Quote("law "+title) + ", nil, " + strconv.Quote(why) + ")\n")
+		return
+	}
 	// A machine's reachability law has no operation-type slot, so no
 	// context binds it: it runs before the context runs are deferred.
 	if l.machineLawRuns(b, law, scope, env, seed, failed) {
@@ -1247,6 +1257,11 @@ func (l *lowerer) lawRuns(b *strings.Builder, lr check.LawRun, scope *namer, env
 		b.WriteString("\t}\n")
 	}
 }
+
+// testsClausesUnlowered is why the test binary skips a law with a pin or
+// over clause: the evaluator runs its pins and rows, and the binary lowers
+// neither.
+const testsClausesUnlowered = "its pin or over clause runs on the evaluator (ergo test with every obligation evaluated), not in the test binary"
 
 // skippable writes the run run writes into b inside a function that
 // $Skippable calls: a skip in the run's body ends the run there
