@@ -1,0 +1,791 @@
+FAIL law CheckPathsObservesPrefixes (case 1 of 1, every value): assert failed at checkpaths.ergo:734:2: "" == gen.Report(gen.Check(gen.Defaults(), func() bool fails gen.Rejected needs gen.Draws { (evaluated)
+		let initVal = gen.Named("initVal", showInt, func() int needs gen.Draws { gen.IntIn(0, 3) })
+		let badCode = gen.Named("badCode", showInt, func() int needs gen.Draws { gen.IntIn(1, 5) })
+		let sigs = []cpEvent{cpAdd{N: 1}, cpBad{Code: badCode}, cpNoop, cpFinish}
+		let model = cpModel(initVal, sigs)
+		let big = PathBounds{MaxStates: 64, MaxEdges: 256, MaxPaths: 256, MaxSteps: 1024, MaxWork: 200000, MaxBytes: 1048576}
+
+		let okOpen = sync.NewRef(0)
+		let okRel = sync.NewRef(0)
+		let passRes = CheckPaths(model, ToDepth{Depth: 2}, big, cpOpenWith(cpNoBug, okOpen, okRel))
+		match passRes.Verdict {
+		case CampaignPassed:
+		case _:
+			return false
+		}
+		if okOpen.Get() != passRes.Counts.Planned || okRel.Get() != okOpen.Get() || passRes.Counts.PathsCompleted != passRes.Counts.Planned {
+			return false
+		}
+
+		let capOpen = sync.NewRef(0)
+		let capRel = sync.NewRef(0)
+		let capRes = CheckPaths(model, ToDepth{Depth: 2}, PathBounds{MaxStates: 64, MaxEdges: 256, MaxPaths: 2, MaxSteps: 1024, MaxWork: 200000, MaxBytes: 1048576}, cpOpenWith(cpNoBug, capOpen, capRel))
+		match capRes.Verdict {
+		case CampaignIncomplete:
+		case _:
+			return false
+		}
+		if capOpen.Get() != 0 || capRel.Get() != 0 || capRes.Counts.Opened != 0 {
+			return false
+		}
+
+		let payOpen = sync.NewRef(0)
+		let payRel = sync.NewRef(0)
+		let payRes = CheckPaths(model, ToDepth{Depth: 2}, big, cpOpenWith(cpWrongErrPayload, payOpen, payRel))
+		let payFailOK = match payRes.Verdict {
+		case CampaignRefuted as ref:
+			match ref.Failure {
+			case StepMismatch as sm:
+				let repOpen = sync.NewRef(0)
+				let repRel = sync.NewRef(0)
+				let rep = ReplayPath(model, sm.StartIndex, sm.Start, sm.Inputs, cpOpenWith(cpWrongErrPayload, repOpen, repRel))
+				let repSame = match rep {
+				case ReplayFailed as rf:
+					match rf.Failure {
+					case StepMismatch as rsm:
+						rsm.Step == sm.Step && rsm.Field == sm.Field && rsm.Expected == sm.Expected && rsm.Actual == sm.Actual
+					case _:
+						false
+					}
+				case _:
+					false
+				}
+				sm.Field == DiffErrorPayload && sm.Step == 1 && repSame && repOpen.Get() == 1 && repRel.Get() == 1
+			case _:
+				false
+			}
+		case _:
+			false
+		}
+		if !payFailOK || payRel.Get() != payOpen.Get() || payOpen.Get() >= passRes.Counts.Planned {
+			return false
+		}
+
+		let maskOpen = sync.NewRef(0)
+		let maskRel = sync.NewRef(0)
+		let maskRes = ReplayPath(model, 0, model.Graph.Starts[0], []cpEvent{cpAdd{N: 1}, cpAdd{N: 1}}, cpOpenWith(cpMaskedStep1, maskOpen, maskRel))
+		let maskOK = match maskRes {
+		case ReplayFailed as rf:
+			match rf.Failure {
+			case StepMismatch as sm:
+				sm.Step == 1 && sm.Field == DiffOutputs && sm.Inputs.Len() == 1
+			case _:
+				false
+			}
+		case _:
+			false
+		}
+		if !maskOK || maskOpen.Get() != 1 || maskRel.Get() != 1 {
+			return false
+		}
+
+		let emptyModel = cpModel(initVal, []cpEvent{})
+		let eaOpen = sync.NewRef(0)
+		let eaRel = sync.NewRef(0)
+		let eaRes = CheckPaths(emptyModel, All, big, cpOpenWith(cpBadInitial, eaOpen, eaRel))
+		let eaOK = match eaRes.Verdict {
+		case CampaignRefuted as ref:
+			match ref.Failure {
+			case InitialMismatch as im:
+				match im.Actual {
+				case option.Some as a:
+					im.Field == DiffInitial && im.Expected != a.Value
+				case option.None:
+					false
+				}
+			case _:
+				false
+			}
+		case _:
+			false
+		}
+		if !eaOK || eaOpen.Get() != 1 || eaRel.Get() != 1 {
+			return false
+		}
+
+		let afterTerm = ReplayPath(model, 0, model.Graph.Starts[0], []cpEvent{cpFinish, cpNoop}, cpOpenWith(cpNoBug, sync.NewRef(0), sync.NewRef(0)))
+		match afterTerm {
+		case ReplayAfterTerminal as rt:
+			rt.Step == 2
+		case _:
+			false
+		}
+	})) == "": left false, right ""
+	replay: ergo test ./explore --law CheckPathsObservesPrefixes
+ok law TraceErrorsNameTheLine (100 cases) (evaluated)
+FAIL law FitFastAgreesWithDecode (case 32 of 100, seed 1, size 8: a = 0, b = 111415702499988894, mask = 276222586629948164; shrunk from: a = 970237, b = 9361963448247043990, mask = 910647887380769806): law refuted at conform.ergo:1420:2: the law is false (evaluated)
+	law declared at conform.ergo:1414:1
+	pin (0, 111415702499988894, 276222586629948164),
+	replay: ergo test ./explore --law FitFastAgreesWithDecode --seed 1
+FAIL law CoverageStatesAgreeWithReference (case 1 of 1, every value): assert failed at coverage.ergo:443:2: "" == gen.Report(gen.Check(gen.Defaults(), func() bool fails gen.Rejected needs gen.Draws { (evaluated)
+		let base = gen.Named("base", showInt, func() int needs gen.Draws { gen.IntIn(0, 3) })
+		let big = PathBounds{MaxStates: 64, MaxEdges: 256, MaxPaths: 512, MaxSteps: 2048, MaxWork: 200000, MaxBytes: 1048576}
+		let cycModel = cvTwoStartModel(base, true)
+		let absentTarget = DeclaredTarget{Source: 99, Signal: 0, EventID: 0, Target: Ended}
+		let declared = []DeclaredTarget{absentTarget}
+
+		let selRes = CheckSelectedPaths(cycModel, SelectedShortest, All, big, cvOpen(false))
+		let selRep = BuildCoverageReport("selected", selRes, declared)
+		let selOK = match selRep.Completeness {
+		case ScopeSelectedOnly:
+			true
+		case _:
+			false
+		}
+		if !selOK || selRep.Opened != selRep.Planned || selRep.DistinctUncovered <= 0 || selRep.MatchedSteps != selRep.CheckedSteps {
+			return false
+		}
+		match selRep.Declared[0].Status {
+		case EdgeUnknown:
+		case _:
+			return false
+		}
+
+		let fullPlan = PlanPaths(cycModel.Graph, ToDepth{Depth: 2}, big)
+		let refHits = cvCountEdgeHits(fullPlan)
+		let fullRes = CheckPaths(cycModel, ToDepth{Depth: 2}, big, cvOpen(false))
+		let fullRep = BuildCoverageReport("full-depth-2", fullRes, declared)
+		let fullRep2 = BuildCoverageReport("full-depth-2", fullRes, declared)
+		if fullRep != fullRep2 || FormatCoverageReport(fullRep) != FormatCoverageReport(fullRep2) {
+			return false
+		}
+		if fullRep.Planned != fullPlan.Stats.Paths || fullRep.Opened != fullPlan.Stats.Paths || fullRep.PathsCompleted != fullPlan.Stats.Paths {
+			return false
+		}
+		if fullRep.CheckedSteps != fullPlan.Stats.Steps || fullRep.MatchedSteps != fullPlan.Stats.Steps {
+			return false
+		}
+		for i in 0..fullRep.Edges.Len() {
+			if fullRep.Edges[i].Checked != refHits[i] || fullRep.Edges[i].Matched != refHits[i] {
+				return false
+			}
+			if refHits[i] > 0 {
+				match fullRep.Edges[i].Status {
+				case EdgeCovered:
+				case _:
+					return false
+				}
+			}
+		}
+
+		let failRes = CheckPaths(cycModel, ToDepth{Depth: 2}, big, cvOpen(true))
+		let failRep = BuildCoverageReport("broken-back", failRes, declared)
+		let mut sawMismatchEdge = false
+		let failEdgeID = match failRes.Verdict {
+		case CampaignRefuted as ref:
+			match ref.Failure {
+			case StepMismatch as sm:
+				sm.EdgeID
+			case _:
+				-1
+			}
+		case _:
+			-1
+		}
+		if failEdgeID < 0 || failRep.CheckedSteps != failRep.MatchedSteps+1 {
+			return false
+		}
+		for row in failRep.Edges {
+			if row.EdgeID == failEdgeID {
+				let isUncovered = match row.Status {
+				case EdgeUncovered:
+					true
+				case _:
+					false
+				}
+				if row.Checked != 1 || row.Matched != 0 || !isUncovered {
+					return false
+				}
+				sawMismatchEdge = true
+			}
+		}
+		if !sawMismatchEdge {
+			return false
+		}
+
+		let cleanAfterFailRes = CheckPaths(cycModel, ToDepth{Depth: 1}, big, cvOpen(false))
+		let cleanAfterFailRep = BuildCoverageReport("clean-second", cleanAfterFailRes, declared)
+		if cleanAfterFailRep.CheckedSteps != cleanAfterFailRep.MatchedSteps || cleanAfterFailRep.FrontierStates <= 0 {
+			return false
+		}
+		match cleanAfterFailRep.Completeness {
+		case ScopeCompleteDepthBounded:
+		case _:
+			return false
+		}
+		match cleanAfterFailRep.Declared[0].Status {
+		case EdgeUnknown:
+		case _:
+			return false
+		}
+
+		let capRes = CheckPaths(cycModel, ToDepth{Depth: 2}, PathBounds{MaxStates: 64, MaxEdges: 256, MaxPaths: 1, MaxSteps: 2048, MaxWork: 200000, MaxBytes: 1048576}, cvOpen(false))
+		let capRep = BuildCoverageReport("capped", capRes, declared)
+		match capRep.Completeness {
+		case ScopeIncomplete:
+		case _:
+			return false
+		}
+		if capRep.Opened != 0 || capRep.InitialReads != 0 || capRep.CheckedSteps != 0 || capRep.MatchedSteps != 0 {
+			return false
+		}
+		for row in capRep.Edges {
+			match row.Status {
+			case EdgeUnknown:
+			case _:
+				return false
+			}
+		}
+		match capRep.Declared[0].Status {
+		case EdgeUnknown:
+		case _:
+			return false
+		}
+
+		let acyclicModel = cvTwoStartModel(base, false)
+		let closedRes = CheckPaths(acyclicModel, All, big, cvOpen(false))
+		let closedRep = BuildCoverageReport("closed-acyclic", closedRes, declared)
+		match closedRep.Completeness {
+		case ScopeCompleteExhaustive:
+		case _:
+			return false
+		}
+		match closedRep.Declared[0].Status {
+		case EdgeUnreachable:
+			true
+		case _:
+			false
+		}
+	})) == "": left false, right ""
+	replay: ergo test ./explore --law CoverageStatesAgreeWithReference
+FAIL law LeadstoAgreesWithReference (case 1 of 100, seed 1, size 0: seed = 0; shrunk from: seed = 4294967295): law refuted at live.ergo:599:2: the law is false (evaluated)
+	law declared at live.ergo:553:1
+	pin (0),
+	replay: ergo test ./explore --law LeadstoAgreesWithReference --seed 1
+FAIL law WalksAgreeWithReference (case 1 of 1, every value): assert failed at paths.ergo:925:2: "" == gen.Report(gen.Check(gen.Defaults(), func() bool fails gen.Rejected needs gen.Draws { (evaluated)
+		let bias = gen.Named("bias", showInt, func() int needs gen.Draws { gen.IntIn(0, 2) })
+		let growBase = gen.Named("growBase", showInt, func() int needs gen.Draws { gen.IntIn(0, 4) })
+		let gDepth = gen.Named("gDepth", showInt, func() int needs gen.Draws { gen.IntIn(1, 3) })
+		let acycBase = gen.Named("acycBase", showInt, func() int needs gen.Draws { gen.IntIn(0, 3) })
+		let big = PathBounds{MaxStates: 64, MaxEdges: 256, MaxPaths: 2048, MaxSteps: 8192, MaxWork: 200000, MaxBytes: 1048576}
+		let jg = pwJoinGraph(bias)
+
+		for d in 0..4 {
+			let plan = PlanPaths(jg, ToDepth{Depth: d}, big)
+			let okComplete = match plan.Stop {
+			case PathComplete:
+				true
+			case _:
+				false
+			}
+			if !okComplete {
+				return false
+			}
+			let (got, opened) = pwCollectCases(plan)
+			if !opened {
+				return false
+			}
+			let want = pwRefEnumAll(jg, d)
+			if !pwCasesEqual(got, want) {
+				return false
+			}
+			let mut wantSteps = 0
+			for w in want {
+				wantSteps = wantSteps + w.Signals.Len()
+			}
+			if plan.Stats.Paths != want.Len() || plan.Stats.Steps != wantSteps || plan.Stats.Work <= 0 {
+				return false
+			}
+			if d == 3 {
+				let exact = PathBounds{
+					MaxStates: plan.Stats.States,
+					MaxEdges:  plan.Stats.Edges,
+					MaxPaths:  plan.Stats.Paths,
+					MaxSteps:  plan.Stats.Steps,
+					MaxWork:   plan.Stats.Work,
+					MaxBytes:  plan.Stats.Bytes,
+				}
+				let atCap = PlanPaths(jg, ToDepth{Depth: d}, exact)
+				match atCap.Stop {
+				case PathComplete:
+				case _:
+					return false
+				}
+				let overPaths = PlanPaths(jg, ToDepth{Depth: d}, PathBounds{
+					MaxStates: exact.MaxStates,
+					MaxEdges:  exact.MaxEdges,
+					MaxPaths:  exact.MaxPaths - 1,
+					MaxSteps:  exact.MaxSteps,
+					MaxWork:   exact.MaxWork,
+					MaxBytes:  exact.MaxBytes,
+				})
+				match overPaths.Stop {
+				case PathOverPaths:
+				case _:
+					return false
+				}
+				match OpenPaths(overPaths) {
+				case option.None:
+				case option.Some:
+					return false
+				}
+				let overSteps = PlanPaths(jg, ToDepth{Depth: d}, PathBounds{
+					MaxStates: exact.MaxStates,
+					MaxEdges:  exact.MaxEdges,
+					MaxPaths:  exact.MaxPaths,
+					MaxSteps:  exact.MaxSteps - 1,
+					MaxWork:   exact.MaxWork,
+					MaxBytes:  exact.MaxBytes,
+				})
+				match overSteps.Stop {
+				case PathOverSteps:
+				case _:
+					return false
+				}
+				match OpenPaths(overSteps) {
+				case option.None:
+				case option.Some:
+					return false
+				}
+			}
+		}
+
+		let cycAll = PlanPaths(jg, All, big)
+		match cycAll.Stop {
+		case CycleRequiresDepth:
+		case _:
+			return false
+		}
+		match OpenPaths(cycAll) {
+		case option.None:
+		case option.Some:
+			return false
+		}
+
+		let gg = pwGrowingGraph(growBase)
+		let growPlan = PlanPaths(gg, ToDepth{Depth: gDepth}, big)
+		match growPlan.Stop {
+		case PathComplete:
+		case _:
+			return false
+		}
+		let (growGot, growOpened) = pwCollectCases(growPlan)
+		let growWant = pwRefEnumAll(gg, gDepth)
+		if !growOpened || !pwCasesEqual(growGot, growWant) || growPlan.Stats.Frontier <= 0 {
+			return false
+		}
+		let growAll = PlanPaths(gg, All, PathBounds{MaxStates: 6, MaxEdges: 64, MaxPaths: 256, MaxSteps: 1024, MaxWork: 200000, MaxBytes: 1048576})
+		match growAll.Stop {
+		case PathOverStates:
+		case _:
+			return false
+		}
+		match OpenPaths(growAll) {
+		case option.None:
+		case option.Some:
+			return false
+		}
+
+		let ag = pwAcyclicGraph(acycBase)
+		let allPlan = PlanPaths(ag, All, big)
+		match allPlan.Stop {
+		case PathComplete:
+		case _:
+			return false
+		}
+		let (allGot, allOpened) = pwCollectCases(allPlan)
+		let allWant = pwRefEnumAll(ag, 4)
+		if !allOpened || !pwCasesEqual(allGot, allWant) || allPlan.Stats.Frontier != 0 {
+			return false
+		}
+
+		let emptyAlpha = ConcreteGraph[pwState, pwEvent, int]{
+			Starts:  ag.Starts,
+			Signals: []pwEvent{},
+			Step:    ag.Step,
+		}
+		let eaPlan = PlanPaths(emptyAlpha, All, big)
+		match eaPlan.Stop {
+		case PathComplete:
+		case _:
+			return false
+		}
+		let (eaGot, eaOpened) = pwCollectCases(eaPlan)
+		if !eaOpened || eaGot.Len() != 2 || eaPlan.Stats.Steps != 0 || eaGot[0].Start != 0 || eaGot[1].Start != 1 || eaGot[0].Edges.Len() != 0 || eaGot[1].Edges.Len() != 0 {
+			return false
+		}
+
+		let noStarts = ConcreteGraph[pwState, pwEvent, int]{
+			Starts:  []pwState{},
+			Signals: ag.Signals,
+			Step:    ag.Step,
+		}
+		let nsPlan = PlanPaths(noStarts, ToDepth{Depth: 1}, big)
+		match nsPlan.Stop {
+		case EmptyStarts:
+		case _:
+			return false
+		}
+		match OpenPaths(nsPlan) {
+		case option.None:
+		case option.Some:
+			return false
+		}
+
+		let negDepth = PlanPaths(ag, ToDepth{Depth: -1}, big)
+		match negDepth.Stop {
+		case BadBounds:
+		case _:
+			return false
+		}
+		match OpenPaths(negDepth) {
+		case option.None:
+		case option.Some:
+			return false
+		}
+
+		true
+	})) == "": left false, right ""
+	replay: ergo test ./explore --law WalksAgreeWithReference
+FAIL law PlanningReuseDoesNotRestepJoins (case 1 of 1, every value): law refuted at paths.ergo:1334:2: the law is false (evaluated)
+	law declared at paths.ergo:1236:1
+	replay: ergo test ./explore --law PlanningReuseDoesNotRestepJoins
+FAIL law ExactReplayKeepsTypedInput (case 1 of 1, every value): assert failed at replay.ergo:480:2: "" == gen.Report(gen.Check(gen.Defaults(), func() bool fails gen.Rejected needs gen.Draws { (evaluated)
+		let base = gen.Named("base", showInt, func() int needs gen.Draws { gen.IntIn(0, 3) })
+		let diagSeed = gen.Named("diagSeed", showUint64, func() uint64 needs gen.Draws { gen.Below(uint64(0)) })
+		let model = rpModel(base)
+		let big = PathBounds{MaxStates: 64, MaxEdges: 256, MaxPaths: 256, MaxSteps: 1024, MaxWork: 200000, MaxBytes: 1048576}
+		let res = CheckPaths(model, ToDepth{Depth: 2}, big, rpOpen)
+		let fail = match res.Verdict {
+		case CampaignRefuted as r:
+			r.Failure
+		case _:
+			return false
+		}
+
+		let fix = BuildReplayFixture(model, "explore/replay", "rev-abc", "rpModel/v1", "inMemory", fail)
+		let encoded = EncodeReplayFixture(fix)
+		let decoded = DecodeReplayFixture[rpState, rpEvent](encoded, "rev-abc", "rpModel/v1") catch {
+		case _:
+			return false
+		}
+		if decoded.StartIdx != 1 || decoded.Start != model.Graph.Starts[1] || decoded.Inputs != []rpEvent{rpPush{Payload: 2}} {
+			return false
+		}
+
+		let badRev = DecodeReplayFixture[rpState, rpEvent](encoded, "rev-other", "rpModel/v1") catch {
+		case ReplayRevisionMismatch:
+			decoded
+		case _:
+			return false
+		}
+		let _ = badRev
+
+		let badType = DecodeReplayFixture[rpState, rpEvent](encoded, "rev-abc", "other/v1") catch {
+		case ReplayTypeMismatch:
+			decoded
+		case _:
+			return false
+		}
+		let _ = badType
+
+		let badVer = DecodeReplayFixture[rpState, rpEvent]("{\"version\":99,\"source\":\"x\",\"revision\":\"r\",\"typeKey\":\"t\",\"binding\":\"b\",\"startIdx\":0,\"start\":null,\"inputs\":[]}", "", "") catch {
+		case ReplayUnsupportedVersion:
+			decoded
+		case _:
+			return false
+		}
+		let _ = badVer
+
+		let replayed = ReplayFromFixture(model, decoded, rpOpen)
+		let sameFailure = match (fail, replayed) {
+		case (StepMismatch as cf, ReplayFailed as rf):
+			match rf.Failure {
+			case StepMismatch as rsm:
+				rsm.StartIndex == cf.StartIndex && rsm.Step == cf.Step && rsm.Field == cf.Field && rsm.Expected == cf.Expected && rsm.Actual == cf.Actual && rsm.Field == DiffOutputs
+			case _:
+				false
+			}
+		case _:
+			false
+		}
+		if !sameFailure {
+			return false
+		}
+
+		let pubSpec = ReplayDiagnosticSpec{
+			Package:       "./pkg with space",
+			QualifiedLaw:  "Sessions.MatchesMachine",
+			Seed:          diagSeed,
+			ExecutionMode: "native",
+			ScheduleToken: "0*1'2",
+			ScopeSummary:  "depth <= 2",
+			Visibility:    PublicPayload,
+		}
+		let cmd = FormatReplayCommand(pubSpec)
+		if !strings.Contains(cmd, "'./pkg with space'") || !strings.Contains(cmd, "--native") || !strings.Contains(cmd, "'0*1'\\''2'") {
+			return false
+		}
+		let pubDiag = FormatFailureDiagnostic(pubSpec, decoded, fail)
+		if !strings.Contains(pubDiag, "field=outputs") || !strings.Contains(pubDiag, "fixture: {") {
+			return false
+		}
+
+		let redSpec = ReplayDiagnosticSpec{
+			Package:       "./pkg",
+			QualifiedLaw:  "Sessions.MatchesMachine",
+			Seed:          diagSeed,
+			ExecutionMode: "native",
+			ScheduleToken: "",
+			ScopeSummary:  "depth <= 2",
+			Visibility:    RedactedPayload,
+		}
+		let redDiag = FormatFailureDiagnostic(redSpec, decoded, fail)
+		strings.Contains(redDiag, "field=outputs") && strings.Contains(redDiag, "withheld") && !strings.Contains(redDiag, "SECRET_TOKEN_99")
+	})) == "": left false, right ""
+	replay: ergo test ./explore --law ExactReplayKeepsTypedInput
+FAIL law KeyIsEquality (case 1 of 100, seed 1, size 0: a = Probe{N: 0, On: false, F: 0.0, Text: "", Xs: []uint8{}, M: Map[string, int]{}, Pick: Left}, which = 1, n = 0; shrunk from: a = Probe{N: -2745107409960406645, On: true, F: -7.828825687973799e+08, Text: "", Xs: []uint8{}, M: Map[string, int]{}, Pick: Mirror{V: -128}}, which = 253, n = 9): law refuted at search.ergo:182:2: the law is false (evaluated)
+	law declared at search.ergo:178:1
+	pin (Probe{N: 0, On: false, F: 0.0, Text: "", Xs: []uint8{}, M: Map[string, int]{}, Pick: Left}, 1, 0),
+	replay: ergo test ./explore --law KeyIsEquality --seed 1
+FAIL law EdgesKeepIdentity (case 1 of 1, every value): assert failed at search.ergo:709:2: "" == gen.Report(gen.Check(gen.Defaults(), func() bool fails gen.Rejected needs gen.Draws { (evaluated)
+		let mod = gen.Named("mod", showInt, func() int needs gen.Draws { gen.IntIn(3, 5) })
+		let bonus = gen.Named("bonus", showInt, func() int needs gen.Draws { gen.IntIn(0, 4) })
+		let finishCode = gen.Named("finishCode", showInt, func() int needs gen.Draws { gen.IntIn(1, 11) })
+		let val = gen.Named("val", showInt, func() int needs gen.Draws { gen.IntIn(0, 96) })
+		let hashHi = gen.Named("hashHi", showUint64, func() uint64 needs gen.Draws { gen.Below(uint64(0)) })
+		if !checkForcedCollision(val, hashHi) {
+			return false
+		}
+		let m = ceMachine(mod, bonus)
+		let signals = []ceEvent{
+			ceBump{Delta: 1},
+			ceBump{Delta: 2},
+			ceBump{Delta: 1},
+			ceProbe{Kind: uint8(0)},
+			ceProbe{Kind: uint8(1)},
+			ceFinish{Code: finishCode},
+		}
+		let bounds = ConcreteBounds{MaxStates: 64, MaxEdges: 256, MaxWork: 100000, MaxBytes: 65536}
+		let res = BuildConcrete(ConcreteOfMachine(m, signals), bounds)
+		match res.Stop {
+		case ConcreteComplete:
+		case OverStates, OverEdges, OverWork, OverBytes, InvalidBounds, Unkeyable:
+			return false
+		}
+		let (wantStates, wantEdges, wantDepth) = ceOracleBuild(m, signals)
+		if res.Stats.States != wantStates || res.Stats.Edges != wantEdges.Len() || res.Stats.Depth != wantDepth || res.Edges.Len() != wantEdges.Len() || res.Roots != []int{0} {
+			return false
+		}
+		let mut sawVisited = false
+		let mut sawIgnore = false
+		let mut sawReject = false
+		let mut sawDone = false
+		let mut sawAlias1 = false
+		let mut sawAlias2 = false
+		for i in 0..wantEdges.Len() {
+			let got = res.Edges[i]
+			let want = wantEdges[i]
+			if got.Source != want.Source || got.Signal != want.Signal || got.EventID != want.EventID || got.Target != want.Target || got.Obs != want.Obs {
+				return false
+			}
+			match got.Target {
+			case ToState as ts:
+				if ts.State <= got.Source && got.Obs.Kind != DisIgnore && got.Obs.Kind != DisReject {
+					sawVisited = true
+				}
+			case Ended:
+				let wantDone = option.Some[ceOut]{Value: ceOut{Code: finishCode, At: 0}}
+				if got.Obs.Kind == DisDone && got.Obs.Output == wantDone {
+					sawDone = true
+				}
+			}
+			if got.Source == 0 && got.Obs.Kind == DisIgnore {
+				sawIgnore = true
+			}
+			if got.Source == 0 && got.Obs.Kind == DisReject {
+				sawReject = true
+			}
+			if got.Source == 0 && got.Signal == 0 && got.Obs.Kind == DisEnter {
+				sawAlias1 = true
+			}
+			if got.Source == 0 && got.Signal == 1 && got.Obs.Kind == DisEmit {
+				sawAlias2 = true
+			}
+		}
+		if !sawVisited || !sawIgnore || !sawReject || !sawDone || !sawAlias1 || !sawAlias2 {
+			return false
+		}
+		let disabledGraph = ConcreteGraph[int, int, int]{
+			Starts:  []int{0},
+			Signals: []int{0, 1},
+			Step:    func(s int, e int) EdgeOutcome[int, int] {
+				if e == 0 {
+					Disabled[int]{Obs: -1}
+				} else {
+					Terminal[int]{Obs: s + 1}
+				}
+			},
+		}
+		let disRes = BuildConcrete(disabledGraph, bounds)
+		let disOK = disRes.Stop == ConcreteComplete && disRes.Stats.Disabled == 1 && disRes.Stats.Edges == 1 && disRes.Stats.Work > 2
+		let tightEdges = BuildConcrete(ConcreteOfMachine(m, signals), ConcreteBounds{MaxStates: 64, MaxEdges: 1, MaxWork: 100000, MaxBytes: 65536})
+		let tightOK = tightEdges.Stop == OverEdges && tightEdges.Edges.Len() == 1
+		let reach = Always(OfMachine(m, signals), func(s ceState) bool { s.Val >= 0 }, 64)
+		let reachOK = match reach {
+		case Proved as pr:
+			pr.Stats.States == wantStates
+		case NotProved, Refuted, Witness, Absent:
+			false
+		}
+		disOK && tightOK && reachOK
+	})) == "": left false, right ""
+	replay: ergo test ./explore --law EdgesKeepIdentity
+FAIL law SelectedPathsKeepTheirPromise (case 1 of 1, every value): assert failed at strategies.ergo:647:2: "" == gen.Report(gen.Check(gen.Defaults(), func() bool fails gen.Rejected needs gen.Draws { (evaluated)
+		let bias = gen.Named("bias", showInt, func() int needs gen.Draws { gen.IntIn(0, 3) })
+		let big = PathBounds{MaxStates: 64, MaxEdges: 256, MaxPaths: 2048, MaxSteps: 8192, MaxWork: 200000, MaxBytes: 1048576}
+		let g1 = spGraph(bias, false)
+		let g2 = spGraph(bias, true)
+
+		let pShort1 = SelectPaths(g1, SelectedShortest, All, big)
+		let pShort2 = SelectPaths(g2, SelectedShortest, All, big)
+		let pSimple2 = SelectPaths(g2, SelectedSimple, All, big)
+		let pEdges1 = SelectPaths(g1, SelectedEdges, All, big)
+		let pEdges2 = SelectPaths(g2, SelectedEdges, All, big)
+
+		if IsExhaustivePromise(pShort1.Promise) || IsExhaustivePromise(pShort2.Promise) || IsExhaustivePromise(pSimple2.Promise) || IsExhaustivePromise(pEdges1.Promise) || IsExhaustivePromise(pEdges2.Promise) {
+			return false
+		}
+
+		let cShort1 = match SelectedCases(pShort1) {
+		case option.Some as x:
+			x.Value
+		case option.None:
+			return false
+		}
+		let cShort2 = match SelectedCases(pShort2) {
+		case option.Some as x:
+			x.Value
+		case option.None:
+			return false
+		}
+		let cSimple2 = match SelectedCases(pSimple2) {
+		case option.Some as x:
+			x.Value
+		case option.None:
+			return false
+		}
+		let cEdges1 = match SelectedCases(pEdges1) {
+		case option.Some as x:
+			x.Value
+		case option.None:
+			return false
+		}
+		let cEdges2 = match SelectedCases(pEdges2) {
+		case option.Some as x:
+			x.Value
+		case option.None:
+			return false
+		}
+
+		if !spCasesMatch(cShort1, spOracleShortest(g1)) {
+			return false
+		}
+		if !spCasesMatch(cShort2, spOracleShortest(g2)) {
+			return false
+		}
+		if !spCasesMatch(cSimple2, spOracleSimple(g2)) || !spSimpleHasNoRepeat(g2, cSimple2) {
+			return false
+		}
+		if !spCasesMatch(cEdges1, spOracleEdges(g1)) || !spCasesMatch(cEdges2, spOracleEdges(g2)) {
+			return false
+		}
+
+		if !spHasSignalEnding(cEdges1, 0) || !spHasSignalEnding(cEdges1, 1) || !spHasSignalEnding(cEdges1, 2) || !spHasSignalEnding(cEdges1, 4) || !spHasSignalEnding(cEdges1, 5) || !spHasSignalEnding(cEdges1, 6) {
+			return false
+		}
+
+		let capEdges = SelectPaths(g1, SelectedEdges, All, PathBounds{
+			MaxStates: 64,
+			MaxEdges:  256,
+			MaxPaths:  cEdges1.Len() - 1,
+			MaxSteps:  8192,
+			MaxWork:   200000,
+			MaxBytes:  1048576,
+		})
+		match capEdges.Stop {
+		case PathOverPaths:
+		case _:
+			return false
+		}
+		match SelectedCases(capEdges) {
+		case option.None:
+		case option.Some:
+			return false
+		}
+
+		let fromGraph = SelectFromGraph(pEdges1.Graph, SelectedEdges, All, big)
+		let cFromGraph = match SelectedCases(fromGraph) {
+		case option.Some as x:
+			x.Value
+		case option.None:
+			return false
+		}
+		spCasesMatch(cFromGraph, spOracleEdges(g1))
+	})) == "": left false, right ""
+	replay: ergo test ./explore --law SelectedPathsKeepTheirPromise
+FAIL law AlwaysAgreesWithReference (case 1 of 1, every value): assert failed at verdict.ergo:157:2: "" == gen.Report(gen.Check(gen.Defaults(), func() bool fails gen.Rejected needs gen.Draws { (evaluated)
+		let n = gen.Named("n", showInt, func() int needs gen.Draws { gen.IntIn(1, 24) })
+		let k = gen.Named("k", showInt, func() int needs gen.Draws { gen.IntIn(1, 4) })
+		let b = gen.Named("budget", showInt, func() int needs gen.Draws { gen.IntIn(1, 40) })
+		let twoStarts = gen.Named("twoStarts", showBool, func() bool needs gen.Draws { gen.IntIn(0, 2) == 0 })
+		let table = gen.Named("table", showIntSlice, func() []int needs gen.Draws { drawTable(n, k) })
+		let mask = gen.Named("mask", showUint64, func() uint64 needs gen.Draws { gen.Below(uint64(0)) })
+		let starts = if n > 1 && twoStarts { []int{0, n - 1} } else { []int{0} }
+		let targets = mask & (mask >> uint64(7))
+		let hit = func(s int) bool { (targets>>uint64(s))&uint64(1) == uint64(1) }
+		let ref = refSearch(table, k, starts, hit, b)
+		let mut ss = []RefState{}
+		for s in starts {
+			ss = ss.Append(refState(s))
+		}
+		let mut sigs = []int{}
+		for e in 0..k {
+			sigs = sigs.Append(e)
+		}
+		let g = Graph[RefState, int]{Starts: ss, Signals: sigs, Step: func(s RefState, e int) option.Option[RefState] {
+			let t = table[s.N*k+e]
+			if t < 0 { option.None } else { option.Some[RefState]{Value: refState(t)} }
+		}}
+		let r = Search(g, func(s RefState) bool { hit(s.N) }, b)
+		let st = r.Stats
+		let mut ok = r.Found == ref.Found && st.States == ref.States && st.Edges == ref.Edges && st.Depth == ref.Depth && st.Checked == ref.Checked && st.Complete == ref.Complete && st.Frontier <= ref.Small
+		if ok && r.Found >= 0 {
+			let run = RunTo(r, r.Found)
+			ok = ReplayRun(g, run).N == ref.State && run.Signals.Len() == ref.Run
+		}
+		let v = Always(g, func(s RefState) bool { !hit(s.N) }, b)
+		match v {
+		case Refuted as x:
+			ok && ref.Found >= 0 && x.Run.Signals.Len() == ref.Run
+		case Proved:
+			ok && ref.Found < 0 && ref.Complete
+		case NotProved:
+			ok && ref.Found < 0 && !ref.Complete
+		case Witness:
+			false
+		case Absent:
+			false
+		}
+	})) == "": left false, right ""
+	replay: ergo test ./explore --law AlwaysAgreesWithReference
+REFUSED law ProjectionsConform: incomplete: step budget exceeded at json.ergo:835:20; the nb2 runner also refused: coerce: string to bool
+REFUSED law ConformAgreesWithReference: incomplete: step budget exceeded at keys.ergo:44:20; the nb2 runner also refused: coerce: string to bool
+REFUSED law ConformBreaksWithReference: incomplete: step budget exceeded at explore/search.ergo:82:2; the nb2 runner also refused: coerce: string to bool
+REFUSED law DisabledLineMismatches: incomplete: step budget exceeded at json.ergo:347:10; the nb2 runner also refused: coerce: string to bool
+REFUSED law LimitNeverConforms: incomplete: step budget exceeded at json.ergo:466:5; the nb2 runner also refused: coerce: string to bool
+ok law ReplayWithoutAnExplorerDoesNothing (proved: 1 case)
+REFUSED law SessionReleasesOnEveryExit: skipped: the evaluator runs one task at a time: the body of task.Go waits on queue.Pop on an open empty queue at latch.ergo:36:16; the nb2 runner also refused: coerce: string to bool
+FAIL (11 of 13 tests)
+error: 11 of 13 tests failed
+ergo test: explore: refused: 6 of 19 obligations the evaluator left undecided (each REFUSED line gives both tiers' reasons)
