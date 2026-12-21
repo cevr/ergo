@@ -407,7 +407,8 @@ func clockAsleepSleepers(plan clockAsleepPlan) int {
 // Kills clock-asleep-want-ignores-wake (std/time's reference rule
 // forgets the wake length), interp-timeline-asleep-own-sleeper-only and
 // interp-timeline-asleep-counts-deadline-waiter (the interpreter's model
-// of Asleep), and emit-timeline-asleep-one-arg (the emitter's call).
+// of Asleep), and emit-timeline-asleep-swaps-task-and-timeline (the
+// emitter's call).
 law AsleepSeesBelow(bits uint8) {
 	let b = int(bits)
 	let plan = clockAsleepPlan{mode: b%2 == 1, aKind: (b / 32) % 3, cChild: (b/2)%2 == 1, cSleep: (b/4)%2 == 1, dSleep: (b/8)%2 == 1, half: (b/16)%2 == 1}
@@ -423,6 +424,9 @@ law AsleepSeesBelow(bits uint8) {
 	case queue.Closed:
 		return false
 	}
+	// A task says it is ready just before it sleeps: an Advance by nothing
+	// returns once each has run on to its wait.
+	m.Advance(0s)
 	let expected = clockAsleepSleepers(plan)
 	let preSleepers = m.Sleepers() == expected
 	let aPre = Asleep(m, a)
