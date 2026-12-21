@@ -129,11 +129,15 @@ func NoNativeExternDefectPrefix() string {
 
 // OwnGap reports whether r is a defect of the evaluator itself (a call on a
 // non-function context value, including the prefixed `with context` form, or
-// a call to an extern the evaluator has no native for) in a body that ran,
-// rather than a defect in the tested body.
+// a call to an extern the evaluator has no native for, or a slice past the
+// evaluator's own bound, builtinsSliceBoundText) in a body that ran, rather
+// than a defect in the tested body.
 func OwnGap(r LawVerdict) bool {
+	if r.Status == StatusDefect && !DefectStopsRun(r) && (r.Reason == builtinsSliceBoundText || (r.Reason == "" && r.Message == builtinsSliceBoundText)) {
+		return true
+	}
 	let text = if r.Reason != "" { r.Reason } else { r.Message }
-	r.Status == StatusDefect && !DefectStopsRun(r) && (text == NonFuncCallDefectReason() || strings.HasPrefix(text, NoNativeExternDefectPrefix()) || strings.HasPrefix(text, ownGapValuePrefix) || strings.HasPrefix(text, ownGapContextPrefix) || text == builtinsSliceBoundText)
+	r.Status == StatusDefect && !DefectStopsRun(r) && (text == NonFuncCallDefectReason() || strings.HasPrefix(text, NoNativeExternDefectPrefix()) || strings.HasPrefix(text, ownGapValuePrefix) || strings.HasPrefix(text, ownGapContextPrefix))
 }
 
 // ASlicePastTheEvaluatorsBoundIsAnOwnGap: a body that asks a native for
