@@ -567,7 +567,6 @@ func resolveImportTarget(st mut loaderState, fromModID uint32, fromDir string, t
 
 	if st.hasLock {
 		let answer = ResolveLocked(st.locked, st.replaces, target)
-		why = LockRefusal(answer, fromModName)
 		match answer {
 		case LockFolder as f:
 			bestExtMod = f.Module
@@ -575,6 +574,7 @@ func resolveImportTarget(st mut loaderState, fromModID uint32, fromDir string, t
 		case LockUnstored as u:
 			bestExtMod = u.Module
 			bestExtDir = u.Dir
+			why = LockRefusal(answer, fromModName)
 		case LockUnknown:
 		}
 	}
@@ -611,7 +611,8 @@ func resolveImportTarget(st mut loaderState, fromModID uint32, fromDir string, t
 		return resolvedTarget{ok: true, importPath: target, dir: targetDir, modID: fromModID, rel: rel, isAsset: false, ruleID: NoID, why: ""}
 	}
 
-	resolvedTarget{ok: false, importPath: target, dir: "", modID: NoID, rel: "", isAsset: false, ruleID: NoID, why: why}
+	let unlocked = if st.hasLock { LockRefusal(LockUnknown, fromModName) } else { "" }
+	resolvedTarget{ok: false, importPath: target, dir: "", modID: NoID, rel: "", isAsset: false, ruleID: NoID, why: unlocked}
 }
 
 func formatImportCycle(stackNames []string, target string) string {
