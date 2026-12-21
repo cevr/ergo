@@ -123,7 +123,7 @@
       "name": "rand-intn-not-positive-by-a-conversion",
       "origin": "wf10 EVAL-COMPARES-A-NATIVE-THAT-ANSWERS-A-HANDLE-WITH-ITS-ROWS-BODY-BY-WHAT-ITS-METHODS-OBSERVE r1",
       "file": "std/rand/stream.ergo",
-      "decl": "intNOver",
+      "decl": "intNOverChecked",
       "from": "\t\tdie \"invalid argument to IntN\"",
       "to": "\t\tlet _ = uint(n - 1)",
       "rule": "IntN of an n of zero or less is a defect with Go's text (math/rand/v2 rand.go:196), stated directly: a conversion of n - 1 does not fail for the least int, which then answered a draw.",

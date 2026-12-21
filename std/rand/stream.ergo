@@ -42,14 +42,19 @@ func Uint64(st mut stream) uint64 {
 	x
 }
 
-// intNOver is Go's (*rand.Rand).uint64n (runtime/v1/rand.go) over a
-// draw: Lemire's multiply-and-reject, masking a power of two. An n of
-// zero or less is a defect with Go's panic text, "invalid argument to
-// IntN", and draws nothing.
-func intNOver(draw func() uint64, n int) int defects {
+// intNOverChecked is Go's check before IntN draws: an n of zero or less
+// is a defect with Go's panic text, "invalid argument to IntN"
+// (math/rand/v2 rand.go:196, runtime/v1/rand/rand.go:65).
+func intNOverChecked(n int) defects {
 	if n <= 0 {
 		die "invalid argument to IntN"
 	}
+}
+
+// intNOver is Go's (*rand.Rand).uint64n (runtime/v1/rand.go) over a
+// draw: Lemire's multiply-and-reject, masking a power of two, for an n
+// above zero; its callers check n first (intNOverChecked).
+func intNOver(draw func() uint64, n int) int {
 	let un = uint64(n)
 	if un&(un-1) == uint64(0) {
 		return int(draw() & (un - uint64(1)))
@@ -135,6 +140,7 @@ func float64Over(draw func() uint64) float64 {
 // IntN is in 0..n-1: intNOver over this stream's draws. An n of zero or
 // less is a defect.
 func IntN(st mut stream, n int) int defects {
+	intNOverChecked(n)
 	intNOver(func() uint64 { st.Uint64() }, n)
 }
 
