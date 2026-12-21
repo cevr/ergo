@@ -86,20 +86,20 @@ type observedStubModel {
 func Generate(s observedStubModel, _ Request) Turn fails RateLimited | Overloaded | Unauthorized | Refused | Truncated | Transport | InvalidRequest | InvalidResponse | UnsupportedSchema {
 	s.clk.Advance(12ms)
 	if s.failCall {
-		return RateLimited{After: option.Some[int]{Value: 100}}
+		return RateLimited{option.Some[int]{100}}
 	}
 	Turn{Text: "answer", Calls: []Call{}, Stop: Ended, Usage: s.usage}
 }
 
 func Stream(s observedStubModel, r Request, put func(d Delta) fails SinkFailed) Turn fails RateLimited | Overloaded | Unauthorized | Refused | Truncated | Transport | InvalidRequest | InvalidResponse | UnsupportedSchema | SinkFailed {
 	let t = try s.Generate(r)
-	try put(Text{Text: t.Text})
+	try put(Text{t.Text})
 	t
 }
 
 func StreamEach(s observedStubModel, r Request, put func(d Delta)) Turn fails RateLimited | Overloaded | Unauthorized | Refused | Truncated | Transport | InvalidRequest | InvalidResponse | UnsupportedSchema {
 	let t = try s.Generate(r)
-	put(Text{Text: t.Text})
+	put(Text{t.Text})
 	t
 }
 
@@ -116,7 +116,7 @@ law ObservedModelAccumulatesCallsTokensAndErrors(inRaw int, outRaw int, failCall
 	let usage = Usage{Input: tin, Output: tout, CacheRead: 0, CacheWrite: 0}
 	let okModel = Observed(observedStubModel{clk: clk, usage: usage, failCall: false}, clk)
 	let callModel = Observed(observedStubModel{clk: clk, usage: usage, failCall: failCall}, clk)
-	let req = Request{System: "sys", Messages: []Message{User{Text: "hi"}}, Tools: []ToolSpec{}, Choice: Auto, Format: Prose, MaxTokens: 0}
+	let req = Request{System: "sys", Messages: []Message{User{"hi"}}, Tools: []ToolSpec{}, Choice: Auto, Format: Prose, MaxTokens: 0}
 	let outTurn = okModel.Generate(req) catch {
 	case RateLimited | Overloaded | Unauthorized | Refused | Truncated | Transport | InvalidRequest | InvalidResponse | UnsupportedSchema:
 		return false

@@ -126,7 +126,7 @@ func membergenRead(path string) (option.Option[string], string) needs fs.Files {
 	case fs.Failed as ff:
 		return (option.None, ff.Path + ": " + ff.Reason)
 	}
-	(option.Some[string]{Value: text}, "")
+	(option.Some[string]{text}, "")
 }
 
 // membergenModule is the module line's path of an ergo.mod text.

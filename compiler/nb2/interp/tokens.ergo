@@ -31,14 +31,14 @@ func tokenExtern(m mut Machine, name string, args []V) V fails Defect {
 	if name == "ergo_testdir_name" {
 		let c = args[0].N - 1
 		if c < 0 || c >= m.cells.Len() {
-			return Defect{Msg: "nb2 interp: \(name) of no TestDirectory cell"}
+			return Defect{"nb2 interp: \(name) of no TestDirectory cell"}
 		}
 		return V{..unit(), S: m.cells[c].S}
 	}
 	if name == "ergo_task_alarm_arm" || name == "ergo_task_alarm_cancel" {
 		return try taskAlarmExtern(m, name, args)
 	}
-	Defect{Msg: "nb2 interp: no runtime token operation \(name)"}
+	Defect{"nb2 interp: no runtime token operation \(name)"}
 }
 
 // rcKindAlarms is an AlarmClock's cell (capTys [time]); rcKindTestDir a
@@ -62,7 +62,7 @@ func alarmsCellRC(h mut rcHeap, t int, tl int) rv {
 func alarmsNow(m mut Machine, a V) int fails Defect {
 	let c = a.N - 1
 	if c < 0 || c >= m.cells.Len() {
-		return Defect{Msg: "nb2 interp: ergo_alarms_now of no AlarmClock cell"}
+		return Defect{"nb2 interp: ergo_alarms_now of no AlarmClock cell"}
 	}
 	let tl = m.cells[c].N
 	if tl <= 0 {
@@ -71,7 +71,7 @@ func alarmsNow(m mut Machine, a V) int fails Defect {
 	}
 	let t = tl - 1
 	if t < 0 || t >= m.cells.Len() {
-		return Defect{Msg: "nb2 interp: ergo_alarms_now of no timeline cell"}
+		return Defect{"nb2 interp: ergo_alarms_now of no timeline cell"}
 	}
 	xsOf(m.cells[t])[1].N - xsOf(m.cells[t])[0].N
 }
@@ -80,7 +80,7 @@ func alarmsNow(m mut Machine, a V) int fails Defect {
 func alarmsNowRC(h mut rcHeap, a rv) int fails Defect {
 	let id = a.cell
 	if id <= 0 || id >= h.cells.Len() || !checkCellLive(h, id, "ergo_alarms_now") || h.cells[id].kind != rcKindAlarms {
-		return Defect{Msg: "nb2 interp: ergo_alarms_now of no AlarmClock cell"}
+		return Defect{"nb2 interp: ergo_alarms_now of no AlarmClock cell"}
 	}
 	let c = h.cells[id]
 	if c.capTys[0] == alarmsHost || c.elems.Len() == 0 {
@@ -89,7 +89,7 @@ func alarmsNowRC(h mut rcHeap, a rv) int fails Defect {
 	}
 	let tl = c.elems[0].cell
 	if tl <= 0 || tl >= h.cells.Len() || !checkCellLive(h, tl, "ergo_alarms_now") || h.cells[tl].kind != rcKindTimeline {
-		return Defect{Msg: "nb2 interp: ergo_alarms_now of no timeline cell"}
+		return Defect{"nb2 interp: ergo_alarms_now of no timeline cell"}
 	}
 	h.cells[tl].capTys[1] - h.cells[tl].capTys[0]
 }
@@ -104,14 +104,14 @@ func tokenExternRC(h mut rcHeap, name string, args []rv) rv fails Defect {
 	if name == "ergo_testdir_name" {
 		let id = args[0].cell
 		if id <= 0 || id >= h.cells.Len() || !checkCellLive(h, id, name) || h.cells[id].kind != rcKindTestDir {
-			return Defect{Msg: "nb2 interp: \(name) of no TestDirectory cell"}
+			return Defect{"nb2 interp: \(name) of no TestDirectory cell"}
 		}
 		return allocStr(h, h.cells[id].str)
 	}
 	if name == "ergo_task_alarm_arm" || name == "ergo_task_alarm_cancel" {
 		return try taskAlarmExternRC(h, name, args)
 	}
-	Defect{Msg: "nb2 interp: no runtime token operation \(name)"}
+	Defect{"nb2 interp: no runtime token operation \(name)"}
 }
 
 // std/task's Alarm (the t row kind taskalarm, ergo_tokens.c holds it) is
@@ -165,7 +165,7 @@ func taskAlarmExtern(m mut Machine, name string, args []V) V fails Defect {
 	}
 	let c = args[0].N - 1
 	if c < 0 || c >= m.cells.Len() || xsOf(m.cells[c]).Len() != 4 {
-		return Defect{Msg: "nb2 interp: \(name) of no Alarm cell"}
+		return Defect{"nb2 interp: \(name) of no Alarm cell"}
 	}
 	let a = xsOf(m.cells[c])
 	if m.cells[c].N != taskAlarmArmed {
@@ -276,7 +276,7 @@ func taskAlarmExternRC(h mut rcHeap, name string, args []rv) rv fails Defect {
 	}
 	let id = args[0].cell
 	if id <= 0 || id >= h.cells.Len() || !checkCellLive(h, id, name) || h.cells[id].kind != rcKindTaskAlarm {
-		return Defect{Msg: "nb2 interp: \(name) of no Alarm cell"}
+		return Defect{"nb2 interp: \(name) of no Alarm cell"}
 	}
 	let a = h.cells[id]
 	if a.capTys[0] != taskAlarmArmed {

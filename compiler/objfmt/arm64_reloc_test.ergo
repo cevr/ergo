@@ -283,5 +283,5 @@ law PrebuiltArm64RuntimeLinks(unit uint8) {
 	case NotLinked:
 		return false
 	}
-	ea64Rd16(img, 18) == uint16(ElfMachineAArch64) && rep.Syms.Get(DevStartSym) == option.Some[uint64]{Value: rep.Entry}
+	ea64Rd16(img, 18) == uint16(ElfMachineAArch64) && rep.Syms.Get(DevStartSym) == option.Some[uint64]{rep.Entry}
 }

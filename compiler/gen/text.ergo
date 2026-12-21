@@ -84,7 +84,7 @@ func UnquoteFieldKey(raw string) option.Option[string] {
 	if u == "" || !utf8.ValidString(u) {
 		return option.None
 	}
-	option.Some[string]{Value: u}
+	option.Some[string]{u}
 }
 
 // Exported reports whether name begins with an uppercase ASCII letter.
@@ -673,7 +673,7 @@ func keptDocGroups(p syntax.Parsed) []bool {
 			keepGroup(td.Doc, pub)
 			if pub {
 				match dense.Unpack(td.Spec) {
-				case option.Some{Value: sp}:
+				case option.Some{sp}:
 					match syntax.ViewOf(p.Tree, sp) {
 					case syntax.StructType as st:
 						if syntax.KindOf(p.Tree, st.Fields) == syntax.KFieldList {
@@ -881,7 +881,7 @@ func tokenStreamText(src string) option.Option[string] {
 		}
 		j = j + 1
 	}
-	option.Some[string]{Value: b.String()}
+	option.Some[string]{b.String()}
 }
 
 // StripBannedComments removes non-public-doc comments while preserving
@@ -889,7 +889,7 @@ func tokenStreamText(src string) option.Option[string] {
 func StripBannedComments(src string) string fails GenError {
 	let first = syntax.Parse(src)
 	if first.Failed {
-		return GenError{Reason: first.Message}
+		return GenError{first.Message}
 	}
 	let initial = bannedCommentEdits(src, first)
 	if initial.Len() == 0 {
@@ -900,12 +900,12 @@ func StripBannedComments(src string) string fails GenError {
 	let mut round = 0
 	for edits.Len() > 0 {
 		if round > initial.Len() {
-			return GenError{Reason: "generated source: comment removal reaches no fixed point"}
+			return GenError{"generated source: comment removal reaches no fixed point"}
 		}
 		out = applyCommentEdits(out, edits)
 		let next = syntax.Parse(out)
 		if next.Failed {
-			return GenError{Reason: "generated source: comment removal does not parse: " + next.Message}
+			return GenError{"generated source: comment removal does not parse: " + next.Message}
 		}
 		edits = bannedCommentEdits(out, next)
 		round = round + 1
@@ -917,13 +917,13 @@ func StripBannedComments(src string) string fails GenError {
 	if reFmt == src {
 		out = format.Source(out, 0) catch {
 		case format.SyntaxFailure as e:
-			return GenError{Reason: e.Message}
+			return GenError{e.Message}
 		case format.OutputLimit:
-			return GenError{Reason: "generated source exceeds formatter limit"}
+			return GenError{"generated source exceeds formatter limit"}
 		}
 	}
 	if tokenStreamText(out) != tokenStreamText(src) {
-		return GenError{Reason: "generated source: removing comments would change its tokens"}
+		return GenError{"generated source: removing comments would change its tokens"}
 	}
 	out
 }
@@ -933,9 +933,9 @@ func StripBannedComments(src string) string fails GenError {
 func Source(src string) string fails GenError {
 	let formatted = format.Source(src, 0) catch {
 	case format.SyntaxFailure as e:
-		return GenError{Reason: e.Message}
+		return GenError{e.Message}
 	case format.OutputLimit:
-		return GenError{Reason: "generated source exceeds formatter limit"}
+		return GenError{"generated source exceeds formatter limit"}
 	}
 	try StripBannedComments(formatted)
 }

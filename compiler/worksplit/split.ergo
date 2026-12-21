@@ -257,7 +257,7 @@ func declUnit(p syntax.Parsed, text string, start int, end int, id dense.ID[synt
 		let mut key = name
 		let mut kind = "func"
 		match dense.Unpack(fd.Recv) {
-		case option.Some{Value: recv}:
+		case option.Some{recv}:
 			key = receiverName(p, text, recv) + "." + name
 			kind = "method"
 		case option.None:
@@ -282,7 +282,7 @@ func declUnit(p syntax.Parsed, text string, start int, end int, id dense.ID[synt
 		let mut key = firstNameOf(p, spec.Names)
 		if key == "" {
 			match dense.Unpack(spec.Pattern) {
-			case option.Some{Value: pat}:
+			case option.Some{pat}:
 				key = nodeKey(p, text, pat)
 			case option.None:
 				key = ""
@@ -319,7 +319,7 @@ func receiverName(p syntax.Parsed, text string, recv dense.ID[syntax.Node]) stri
 	}
 	let fd = syntax.FieldOf(p.Tree, syntax.Item(p.Tree, fl.List, 0))
 	match dense.Unpack(fd.Type) {
-	case option.Some{Value: ty}:
+	case option.Some{ty}:
 		receiverText(spanText(text, syntax.NodePos(p, ty), syntax.NodeEnd(p, ty)))
 	case option.None:
 		""
@@ -386,7 +386,7 @@ func fieldInfo(p syntax.Parsed, text string, id dense.ID[syntax.Node]) memberInf
 	let mut key = namesOf(p, fd.Names)
 	if key == "" {
 		match dense.Unpack(fd.Type) {
-		case option.Some{Value: ty}:
+		case option.Some{ty}:
 			key = nodeKey(p, text, ty)
 		case option.None:
 		}
@@ -409,7 +409,7 @@ func braceAfter(text string, from int) int {
 // machine's entries and laws.
 func typeMembers(p syntax.Parsed, text string, td syntax.TypeDecl) []Unit {
 	let spec = match dense.Unpack(td.Spec) {
-	case option.Some{Value: s}:
+	case option.Some{s}:
 		s
 	case option.None:
 		return []Unit{}
@@ -619,7 +619,7 @@ func byKey(units []Unit) Map[string, Unit] {
 func textAt(units []Unit, key string) option.Option[string] {
 	match byKey(units).Get(key) {
 	case option.Some[Unit] as u:
-		option.Some[string]{Value: u.Value.Text}
+		option.Some[string]{u.Value.Text}
 	case option.None:
 		option.None
 	}
@@ -651,7 +651,7 @@ func mergeByKey(base []Unit, ours []Unit, theirs []Unit) (string, bool) {
 			}
 			order = joinAround(order, at, u.Key)
 		}
-		after = option.Some[string]{Value: u.Key}
+		after = option.Some[string]{u.Key}
 	}
 	let mut parts = []string{}
 	let mut clean = true

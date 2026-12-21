@@ -340,7 +340,7 @@ func accept(l ListenerBody) ConnBody fails Failed {
 	match l.arm {
 	case memorySock as m:
 		let (h, local, remote) = try m.End.Ops.Accept(m.End.H)
-		return ConnBody{fd: -1, local: local, remote: remote, ops: l.ops, arm: memorySock{End: PipeEnd{H: h, Ops: m.End.Ops}}}
+		return ConnBody{fd: -1, local: local, remote: remote, ops: l.ops, arm: memorySock{PipeEnd{H: h, Ops: m.End.Ops}}}
 	case liveSock:
 	}
 	try l.acceptVia(l.ops)
@@ -365,7 +365,7 @@ func dupFD(l ListenerBody) FD fails Failed | Unsupported {
 	case liveSock:
 	}
 	if l.fd < 0 {
-		fail Failed{Reason: "file tcp " + l.local + ": use of closed network connection"}
+		fail Failed{"file tcp " + l.local + ": use of closed network connection"}
 	}
 	try l.ops.adopt(l.fd)
 }
@@ -409,7 +409,7 @@ func dupFD(c ConnBody) FD fails Failed | Unsupported {
 	case liveSock:
 	}
 	if c.fd < 0 {
-		fail Failed{Reason: "file tcp " + c.local + "->" + c.remote + ": use of closed network connection"}
+		fail Failed{"file tcp " + c.local + "->" + c.remote + ": use of closed network connection"}
 	}
 	try c.ops.adopt(c.fd)
 }
@@ -468,25 +468,25 @@ type PipeOps {
 // PipeListener is the Listener body of the memory end e bound at addr:
 // nettest's Pipe's Listen on the native route.
 func PipeListener(e PipeEnd, addr string) ListenerBody {
-	ListenerBody{fd: -1, local: addr, remote: "", ops: pipeOps(), arm: memorySock{End: e}}
+	ListenerBody{fd: -1, local: addr, remote: "", ops: pipeOps(), arm: memorySock{e}}
 }
 
 // PipeConn is the Conn body of the memory end e, local to remote:
 // nettest's Pipe's Dial on the native route.
 func PipeConn(e PipeEnd, local string, remote string) ConnBody {
-	ConnBody{fd: -1, local: local, remote: remote, ops: pipeOps(), arm: memorySock{End: e}}
+	ConnBody{fd: -1, local: local, remote: remote, ops: pipeOps(), arm: memorySock{e}}
 }
 
 // PipeUnixListener is the UnixListener body of the memory end e bound at
 // path: nettest's Pipe's ListenUnix on the native route.
 func PipeUnixListener(e PipeEnd, path string) UnixListenerBody {
-	UnixListenerBody{fd: -1, local: path, remote: "", unlink: true, ops: pipeOps(), arm: memorySock{End: e}}
+	UnixListenerBody{fd: -1, local: path, remote: "", unlink: true, ops: pipeOps(), arm: memorySock{e}}
 }
 
 // PipeUnixConn is the UnixConn body of the memory end e, local to remote:
 // nettest's Pipe's DialUnix on the native route.
 func PipeUnixConn(e PipeEnd, local string, remote string) UnixConnBody {
-	UnixConnBody{fd: -1, local: local, remote: remote, unlink: false, ops: pipeOps(), arm: memorySock{End: e}}
+	UnixConnBody{fd: -1, local: local, remote: remote, unlink: false, ops: pipeOps(), arm: memorySock{e}}
 }
 
 // pipeOps are the system calls of a memory body, which no step of it
@@ -504,7 +504,7 @@ func pipeOps() sockOps {
 		close:      func(fd int) int { 9 },
 		sockname:   func(fd int) (string, int) { ("", 9) },
 		peername:   func(fd int) (string, int) { ("", 9) },
-		adopt:      func(fd int) FD fails Failed | Unsupported { fail Failed{Reason: "bad file descriptor"} },
+		adopt:      func(fd int) FD fails Failed | Unsupported { fail Failed{"bad file descriptor"} },
 		sendFDs:    func(fd int, d string, f string) (int, int) { (0, 9) },
 		recvFDs:    func(fd int, n int, m int) (string, string, int, int) { ("", "", 0, 9) },
 		dup:        func(fd int) (int, int) { (-1, 9) },
@@ -533,7 +533,7 @@ func fd(f fdBody) int { f.fd }
 
 func dup(f fdBody) fdBody fails Failed | Unsupported {
 	if f.fd < 0 {
-		fail Failed{Reason: "use of closed FD"}
+		fail Failed{"use of closed FD"}
 	}
 	try adoptVia(f.fd, f.ops)
 }
@@ -547,7 +547,7 @@ func intoListener(f mut fdBody) ListenerBody fails Failed | Unsupported {
 		return ListenerBody{fd: fd, local: formatSockaddr(sockname(fd, o)), remote: "", ops: o, arm: liveSock}
 	}
 	let _ = o.close(fd)
-	fail Failed{Reason: if k == fdUnix() { "FD is a unix listener, use UnixListenFromFD" } else { fdWhy(k, f.name) }}
+	fail Failed{if k == fdUnix() { "FD is a unix listener, use UnixListenFromFD" } else { fdWhy(k, f.name) }}
 }
 
 func intoUnixListener(f mut fdBody) UnixListenerBody fails Failed | Unsupported {
@@ -557,7 +557,7 @@ func intoUnixListener(f mut fdBody) UnixListenerBody fails Failed | Unsupported 
 		return UnixListenerBody{fd: fd, local: formatUnixSockaddr(sockname(fd, o)), remote: "", unlink: false, ops: o, arm: liveSock}
 	}
 	let _ = o.close(fd)
-	fail Failed{Reason: if k == fdTCP() { "FD is not a unix listener" } else { fdWhy(k, f.name) }}
+	fail Failed{if k == fdTCP() { "FD is not a unix listener" } else { fdWhy(k, f.name) }}
 }
 
 func intoConn(f mut fdBody) ConnBody fails Failed | Unsupported {
@@ -570,7 +570,7 @@ func intoConn(f mut fdBody) ConnBody fails Failed | Unsupported {
 		return connOf(fd, o)
 	}
 	let _ = o.close(fd)
-	fail Failed{Reason: if k == fdUnix() { "FD is a unix connection, use UnixConnFromFD" } else { fdWhy(k, f.name) }}
+	fail Failed{if k == fdUnix() { "FD is a unix connection, use UnixConnFromFD" } else { fdWhy(k, f.name) }}
 }
 
 func intoUnixConn(f mut fdBody) UnixConnBody fails Failed | Unsupported {
@@ -581,18 +581,18 @@ func intoUnixConn(f mut fdBody) UnixConnBody fails Failed | Unsupported {
 		return UnixConnBody{fd: fd, local: formatUnixSockaddr(sockname(fd, o)), remote: formatUnixSockaddr(r), unlink: false, ops: o, arm: liveSock}
 	}
 	let _ = o.close(fd)
-	fail Failed{Reason: if k == fdTCP() || k == fdPacket() { "FD is not a unix connection" } else { fdWhy(k, f.name) }}
+	fail Failed{if k == fdTCP() || k == fdPacket() { "FD is not a unix connection" } else { fdWhy(k, f.name) }}
 }
 
 // adoptVia is AdoptFD's and Dup's duplicate of fd, close-on-exec, as Go's
 // dupCloseOnExec makes it.
 func adoptVia(fd int, o sockOps) fdBody fails Failed {
 	if fd < 0 {
-		fail Failed{Reason: "invalid file descriptor"}
+		fail Failed{"invalid file descriptor"}
 	}
 	let (n, e) = o.dup(fd)
 	if e != 0 {
-		fail Failed{Reason: os.ErrnoText(e)}
+		fail Failed{os.ErrnoText(e)}
 	}
 	fdBody{fd: n, name: "fd", ops: o}
 }
@@ -602,11 +602,11 @@ func adoptVia(fd int, o sockOps) fdBody fails Failed {
 func openFileVia(path string, o sockOps) fdBody fails Failed {
 	let (fd, e, regular) = o.openFile(path)
 	if fd < 0 {
-		fail Failed{Reason: "open " + path + ": " + os.ErrnoText(e)}
+		fail Failed{"open " + path + ": " + os.ErrnoText(e)}
 	}
 	if e != 0 || regular != 1 {
 		let _ = o.close(fd)
-		fail Failed{Reason: if e != 0 { "stat " + path + ": " + os.ErrnoText(e) } else { path + " is not a regular file" }}
+		fail Failed{if e != 0 { "stat " + path + ": " + os.ErrnoText(e) } else { path + " is not a regular file" }}
 	}
 	fdBody{fd: fd, name: path, ops: o}
 }
@@ -615,7 +615,7 @@ func openFileVia(path string, o sockOps) fdBody fails Failed {
 // kind Go's net.FileListener and net.FileConn find in it (fdKind).
 func takeFD(f mut fdBody) (int, int) fails Failed {
 	if f.fd < 0 {
-		fail Failed{Reason: "use of closed FD"}
+		fail Failed{"use of closed FD"}
 	}
 	let fd = f.fd
 	f.fd = -1
@@ -1081,30 +1081,30 @@ type unixCase {
 			if onUnix {
 				let gl = hostListenUnix(path) catch {
 				case ListenFailed as e:
-					fail Failed{Reason: e.Reason}
+					fail Failed{e.Reason}
 				case Unsupported as e:
-					fail Failed{Reason: e.Reason}
+					fail Failed{e.Reason}
 				}
 				gl.SetUnlinkOnClose(false)
 				let g = gl.DupFD() catch {
 				case Failed as e:
 					fail e
 				case Unsupported as e:
-					fail Failed{Reason: e.Reason}
+					fail Failed{e.Reason}
 				}
 				gl.Close()
 				return (g, path)
 			}
 			let gl = hostListen("127.0.0.1:0") catch {
 			case ListenFailed as e:
-				fail Failed{Reason: e.Reason}
+				fail Failed{e.Reason}
 			}
 			let a = gl.Addr()
 			let g = gl.DupFD() catch {
 			case Failed as e:
 				fail e
 			case Unsupported as e:
-				fail Failed{Reason: e.Reason}
+				fail Failed{e.Reason}
 			}
 			gl.Close()
 			(g, a)
@@ -1599,7 +1599,7 @@ func accept(l UnixListenerBody) UnixConnBody fails Failed | Unsupported {
 	match l.arm {
 	case memorySock as m:
 		let (h, local, remote) = try m.End.Ops.Accept(m.End.H)
-		return UnixConnBody{fd: -1, local: local, remote: remote, unlink: false, ops: l.ops, arm: memorySock{End: PipeEnd{H: h, Ops: m.End.Ops}}}
+		return UnixConnBody{fd: -1, local: local, remote: remote, unlink: false, ops: l.ops, arm: memorySock{PipeEnd{H: h, Ops: m.End.Ops}}}
 	case liveSock:
 	}
 	try l.acceptUnixVia(l.ops)
@@ -1633,7 +1633,7 @@ func dupFD(l UnixListenerBody) FD fails Failed | Unsupported {
 	case liveSock:
 	}
 	if l.fd < 0 {
-		fail Failed{Reason: "file unix " + l.local + ": use of closed network connection"}
+		fail Failed{"file unix " + l.local + ": use of closed network connection"}
 	}
 	try l.ops.adopt(l.fd)
 }
@@ -1660,10 +1660,10 @@ func sendFDs(c UnixConnBody, data string, fds []FD) fails Failed | Unsupported {
 	match c.arm {
 	case memorySock as m:
 		if fds.Len() > 64 {
-			fail Failed{Reason: "too many FDs"}
+			fail Failed{"too many FDs"}
 		}
 		if data.Len() > frameMax() {
-			fail Failed{Reason: "FD message data too large"}
+			fail Failed{"FD message data too large"}
 		}
 		try m.End.Ops.SendFrame(m.End.H, data, fds.Len())
 	case liveSock:
@@ -1683,7 +1683,7 @@ func recvFDs(c UnixConnBody, maxFDs int) ReceivedFDs fails Failed | Unsupported 
 func sendMsg(c UnixConnBody, data string, fds []FD) int fails Failed | Unsupported {
 	match c.arm {
 	case memorySock:
-		fail Unsupported{Reason: "in-memory sockets do not carry unframed messages"}
+		fail Unsupported{"in-memory sockets do not carry unframed messages"}
 	case liveSock:
 		try sendMsgVia(c, data, fds, c.ops)
 	}
@@ -1691,11 +1691,11 @@ func sendMsg(c UnixConnBody, data string, fds []FD) int fails Failed | Unsupport
 
 func recvMsg(c UnixConnBody, maxBytes int, maxFDs int) ReceivedFDs fails Failed | Unsupported {
 	if maxBytes <= 0 || maxBytes > 65536 {
-		fail Failed{Reason: "invalid maxBytes"}
+		fail Failed{"invalid maxBytes"}
 	}
 	match c.arm {
 	case memorySock:
-		fail Unsupported{Reason: "in-memory sockets do not carry unframed messages"}
+		fail Unsupported{"in-memory sockets do not carry unframed messages"}
 	case liveSock:
 		try recvMsgVia(c, maxBytes, maxFDs, c.ops)
 	}
@@ -1722,7 +1722,7 @@ func dupFD(c UnixConnBody) FD fails Failed | Unsupported {
 	case liveSock:
 	}
 	if c.fd < 0 {
-		fail Failed{Reason: "file unix " + c.local + "->" + c.remote + ": use of closed network connection"}
+		fail Failed{"file unix " + c.local + "->" + c.remote + ": use of closed network connection"}
 	}
 	try c.ops.adopt(c.fd)
 }
@@ -1802,7 +1802,7 @@ func dialUnixVia(path string, o sockOps) UnixConnBody fails DialFailed {
 // again when a connection was aborted before it, as Go's accept does.
 func acceptUnixVia(l UnixListenerBody, o sockOps) UnixConnBody fails Failed {
 	if l.fd < 0 {
-		fail Failed{Reason: "accept unix " + l.local + ": use of closed network connection"}
+		fail Failed{"accept unix " + l.local + ": use of closed network connection"}
 	}
 	let (first, firstErr) = o.accept(l.fd)
 	let mut fd = first
@@ -1813,7 +1813,7 @@ func acceptUnixVia(l UnixListenerBody, o sockOps) UnixConnBody fails Failed {
 		e = nextErr
 	}
 	if e != 0 {
-		fail Failed{Reason: "accept unix " + l.local + ": " + acceptCall() + ": " + os.ErrnoText(e)}
+		fail Failed{"accept unix " + l.local + ": " + acceptCall() + ": " + os.ErrnoText(e)}
 	}
 	let (ln, _) = o.sockname(fd)
 	let (rn, _) = o.peername(fd)
@@ -1823,11 +1823,11 @@ func acceptUnixVia(l UnixListenerBody, o sockOps) UnixConnBody fails Failed {
 // readUnixVia is c.Read(): at most 64 KiB, "" once the peer closed.
 func readUnixVia(c UnixConnBody, o sockOps) string fails Failed {
 	if c.fd < 0 {
-		fail Failed{Reason: "read unix " + c.local + "->" + c.remote + ": use of closed network connection"}
+		fail Failed{"read unix " + c.local + "->" + c.remote + ": use of closed network connection"}
 	}
 	let (s, e) = o.read(c.fd, 65536)
 	if e != 0 {
-		fail Failed{Reason: "read unix " + c.local + "->" + c.remote + ": read: " + os.ErrnoText(e)}
+		fail Failed{"read unix " + c.local + "->" + c.remote + ": read: " + os.ErrnoText(e)}
 	}
 	s
 }
@@ -1836,13 +1836,13 @@ func readUnixVia(c UnixConnBody, o sockOps) string fails Failed {
 // least once.
 func writeUnixVia(c UnixConnBody, data string, o sockOps) fails Failed {
 	if c.fd < 0 {
-		fail Failed{Reason: "write unix " + c.local + "->" + c.remote + ": use of closed network connection"}
+		fail Failed{"write unix " + c.local + "->" + c.remote + ": use of closed network connection"}
 	}
 	let mut off = 0
 	for {
 		let (n, e) = o.write(c.fd, data.Slice(off, data.Len()))
 		if e != 0 {
-			fail Failed{Reason: "write unix " + c.local + "->" + c.remote + ": write: " + os.ErrnoText(e)}
+			fail Failed{"write unix " + c.local + "->" + c.remote + ": write: " + os.ErrnoText(e)}
 		}
 		off = off + n
 		if off >= data.Len() {
@@ -1857,23 +1857,23 @@ func writeUnixVia(c UnixConnBody, data string, o sockOps) fails Failed {
 // descriptor, which the kernel's copy makes the same.
 func sendMsgVia(c UnixConnBody, data string, fds []FD, o sockOps) int fails Failed | Unsupported {
 	if fds.Len() > 64 {
-		fail Failed{Reason: "too many FDs"}
+		fail Failed{"too many FDs"}
 	}
 	let mut packed = []byte{}
 	for f in fds {
 		let n = f.Fd()
 		if n < 0 {
-			fail Failed{Reason: "use of closed FD"}
+			fail Failed{"use of closed FD"}
 		}
 		packed = packed.Append(byte(n % 256)).Append(byte(n / 256 % 256)).Append(byte(n / 65536 % 256)).Append(byte(n / 16777216 % 256))
 	}
 	let msg = data
 	if c.fd < 0 {
-		fail Failed{Reason: "write unix " + c.local + ": use of closed network connection"}
+		fail Failed{"write unix " + c.local + ": use of closed network connection"}
 	}
 	let (n, e) = o.sendFDs(c.fd, msg, packed.Text())
 	if e != 0 {
-		fail Failed{Reason: "write unix " + c.local + ": sendmsg: " + os.ErrnoText(e)}
+		fail Failed{"write unix " + c.local + ": sendmsg: " + os.ErrnoText(e)}
 	}
 	if n < msg.Len() {
 		try writeUnixVia(c, msg.Slice(n, msg.Len()), o)
@@ -1887,27 +1887,27 @@ func sendMsgVia(c UnixConnBody, data string, fds []FD, o sockOps) int fails Fail
 // closed; end of the stream fails Failed{Reason: "EOF"}.
 func recvMsgVia(c UnixConnBody, maxBytes int, maxFDs int, o sockOps) ReceivedFDs fails Failed | Unsupported {
 	if maxBytes <= 0 || maxBytes > 65536 {
-		fail Failed{Reason: "invalid maxBytes"}
+		fail Failed{"invalid maxBytes"}
 	}
 	if maxFDs < 0 || maxFDs > 64 {
-		fail Failed{Reason: "invalid maxFDs"}
+		fail Failed{"invalid maxFDs"}
 	}
 	let ends = c.local + "->" + c.remote
 	if c.fd < 0 {
-		fail Failed{Reason: "read unix " + ends + ": use of closed network connection"}
+		fail Failed{"read unix " + ends + ": use of closed network connection"}
 	}
 	let (first, raw, flags, e) = o.recvFDs(c.fd, maxBytes, maxFDs)
 	let got = unpackFDs(raw)
 	if got.Len() > 0 && (flags&msgCtrunc() != 0 || got.Len() > maxFDs) {
 		closeAll(got, o)
-		fail Failed{Reason: "received FDs exceeded maxFDs"}
+		fail Failed{"received FDs exceeded maxFDs"}
 	}
 	if e != 0 {
 		closeAll(got, o)
-		fail Failed{Reason: "read unix " + ends + ": recvmsg: " + os.ErrnoText(e)}
+		fail Failed{"read unix " + ends + ": recvmsg: " + os.ErrnoText(e)}
 	}
 	if first == "" && got.Len() == 0 {
-		fail Failed{Reason: "EOF"}
+		fail Failed{"EOF"}
 	}
 	let mut out = []FD{}
 	for i in 0..got.Len() {
@@ -1931,16 +1931,16 @@ func recvMsgVia(c UnixConnBody, maxBytes int, maxFDs int, o sockOps) ReceivedFDs
 // duplicate of each descriptor, which the kernel's copy makes the same.
 func sendFDsVia(c UnixConnBody, data string, fds []FD, o sockOps) fails Failed {
 	if fds.Len() > 64 {
-		fail Failed{Reason: "too many FDs"}
+		fail Failed{"too many FDs"}
 	}
 	if data.Len() > frameMax() {
-		fail Failed{Reason: "FD message data too large"}
+		fail Failed{"FD message data too large"}
 	}
 	let mut packed = []byte{}
 	for f in fds {
 		let n = f.Fd()
 		if n < 0 {
-			fail Failed{Reason: "use of closed FD"}
+			fail Failed{"use of closed FD"}
 		}
 		packed = packed.Append(byte(n % 256)).Append(byte(n / 256 % 256)).Append(byte(n / 65536 % 256)).Append(byte(n / 16777216 % 256))
 	}
@@ -1948,11 +1948,11 @@ func sendFDsVia(c UnixConnBody, data string, fds []FD, o sockOps) fails Failed {
 	let head = []byte{byte(k / 16777216 % 256), byte(k / 65536 % 256), byte(k / 256 % 256), byte(k % 256)}
 	let msg = head.Text() + data
 	if c.fd < 0 {
-		fail Failed{Reason: "write unix " + c.local + ": use of closed network connection"}
+		fail Failed{"write unix " + c.local + ": use of closed network connection"}
 	}
 	let (n, e) = o.sendFDs(c.fd, msg, packed.Text())
 	if e != 0 {
-		fail Failed{Reason: "write unix " + c.local + ": sendmsg: " + os.ErrnoText(e)}
+		fail Failed{"write unix " + c.local + ": sendmsg: " + os.ErrnoText(e)}
 	}
 	if n < msg.Len() {
 		try c.writeUnixVia(msg.Slice(n, msg.Len()), o)
@@ -1965,46 +1965,46 @@ func sendFDsVia(c UnixConnBody, data string, fds []FD, o sockOps) fails Failed {
 // maxFDs fail, every one closed.
 func recvFDsVia(c UnixConnBody, maxFDs int, o sockOps) ReceivedFDs fails Failed | Unsupported {
 	if maxFDs < 0 || maxFDs > 64 {
-		fail Failed{Reason: "invalid maxFDs"}
+		fail Failed{"invalid maxFDs"}
 	}
 	let ends = c.local + "->" + c.remote
 	if c.fd < 0 {
-		fail Failed{Reason: "read unix " + ends + ": use of closed network connection"}
+		fail Failed{"read unix " + ends + ": use of closed network connection"}
 	}
 	let (first, raw, flags, e) = o.recvFDs(c.fd, 4, maxFDs)
 	let got = unpackFDs(raw)
 	if got.Len() > 0 && (flags&msgCtrunc() != 0 || got.Len() > maxFDs) {
 		closeAll(got, o)
-		fail Failed{Reason: "received FDs exceeded maxFDs"}
+		fail Failed{"received FDs exceeded maxFDs"}
 	}
 	if e != 0 {
 		closeAll(got, o)
-		fail Failed{Reason: "read unix " + ends + ": recvmsg: " + os.ErrnoText(e)}
+		fail Failed{"read unix " + ends + ": recvmsg: " + os.ErrnoText(e)}
 	}
 	if first == "" {
 		closeAll(got, o)
-		fail Failed{Reason: "EOF"}
+		fail Failed{"EOF"}
 	}
 	let mut head = first
 	for head.Len() < 4 {
 		let (part, re) = o.read(c.fd, 4-head.Len())
 		if re != 0 || part == "" {
 			closeAll(got, o)
-			fail Failed{Reason: if re != 0 { "read unix " + ends + ": read: " + os.ErrnoText(re) } else { "EOF" }}
+			fail Failed{if re != 0 { "read unix " + ends + ": read: " + os.ErrnoText(re) } else { "EOF" }}
 		}
 		head = head + part
 	}
 	let size = int(head[0])*16777216 + int(head[1])*65536 + int(head[2])*256 + int(head[3])
 	if size > frameMax() {
 		closeAll(got, o)
-		fail Failed{Reason: "FD message frame too large"}
+		fail Failed{"FD message frame too large"}
 	}
 	let mut body = ""
 	for body.Len() < size {
 		let (part, re) = o.read(c.fd, if size-body.Len() < 65536 { size - body.Len() } else { 65536 })
 		if re != 0 || part == "" {
 			closeAll(got, o)
-			fail Failed{Reason: if re != 0 { "read unix " + ends + ": read: " + os.ErrnoText(re) } else { "unexpected EOF" }}
+			fail Failed{if re != 0 { "read unix " + ends + ": read: " + os.ErrnoText(re) } else { "unexpected EOF" }}
 		}
 		body = body + part
 	}
@@ -2242,7 +2242,7 @@ func connOf(fd int, o sockOps) ConnBody {
 // takes the next one again when a connection was aborted before it.
 func acceptVia(l ListenerBody, o sockOps) ConnBody fails Failed {
 	if l.fd < 0 {
-		fail Failed{Reason: "accept tcp " + l.local + ": use of closed network connection"}
+		fail Failed{"accept tcp " + l.local + ": use of closed network connection"}
 	}
 	let (first, firstErr) = o.accept(l.fd)
 	let mut fd = first
@@ -2253,7 +2253,7 @@ func acceptVia(l ListenerBody, o sockOps) ConnBody fails Failed {
 		e = nextErr
 	}
 	if e != 0 {
-		fail Failed{Reason: "accept tcp " + l.local + ": " + acceptCall() + ": " + os.ErrnoText(e)}
+		fail Failed{"accept tcp " + l.local + ": " + acceptCall() + ": " + os.ErrnoText(e)}
 	}
 	tcpOptions(fd, o)
 	connOf(fd, o)
@@ -2262,11 +2262,11 @@ func acceptVia(l ListenerBody, o sockOps) ConnBody fails Failed {
 // readVia is c.Read(): at most 64 KiB, "" once the peer closed.
 func readVia(c ConnBody, o sockOps) string fails Failed {
 	if c.fd < 0 {
-		fail Failed{Reason: "read tcp " + c.local + "->" + c.remote + ": use of closed network connection"}
+		fail Failed{"read tcp " + c.local + "->" + c.remote + ": use of closed network connection"}
 	}
 	let (s, e) = o.read(c.fd, 65536)
 	if e != 0 {
-		fail Failed{Reason: "read tcp " + c.local + "->" + c.remote + ": read: " + os.ErrnoText(e)}
+		fail Failed{"read tcp " + c.local + "->" + c.remote + ": read: " + os.ErrnoText(e)}
 	}
 	s
 }
@@ -2275,13 +2275,13 @@ func readVia(c ConnBody, o sockOps) string fails Failed {
 // once (an empty data is one write of nothing, as Go's).
 func writeVia(c ConnBody, data string, o sockOps) fails Failed {
 	if c.fd < 0 {
-		fail Failed{Reason: "write tcp " + c.local + "->" + c.remote + ": use of closed network connection"}
+		fail Failed{"write tcp " + c.local + "->" + c.remote + ": use of closed network connection"}
 	}
 	let mut off = 0
 	for {
 		let (n, e) = o.write(c.fd, data.Slice(off, data.Len()))
 		if e != 0 {
-			fail Failed{Reason: "write tcp " + c.local + "->" + c.remote + ": write: " + os.ErrnoText(e)}
+			fail Failed{"write tcp " + c.local + "->" + c.remote + ": write: " + os.ErrnoText(e)}
 		}
 		off = off + n
 		if off >= data.Len() {

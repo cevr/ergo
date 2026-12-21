@@ -45,13 +45,13 @@ let maxLength = 256
 // pre-release identifier with no leading zero.
 func Parse(text string) Version fails Malformed {
 	if text.Len() > maxLength {
-		return Malformed{Text: text}
+		return Malformed{text}
 	}
 	match full(trim(text)) {
 	case option.Some as v:
 		v.Value
 	case option.None:
-		Malformed{Text: text}
+		Malformed{text}
 	}
 }
 
@@ -176,7 +176,7 @@ func ParseRange(text string) Range fails Malformed {
 	for part in splitOn(raw, "||") {
 		let set = parseSet(trim(part)) catch {
 		case Malformed:
-			return Malformed{Text: text}
+			return Malformed{text}
 		}
 		sets = sets.Append(set)
 	}
@@ -188,18 +188,18 @@ func ParseRange(text string) Range fails Malformed {
 			}
 		}
 		if kept.Len() == 0 {
-			return Range{Sets: [][]Comparator{sets[0]}}
+			return Range{[][]Comparator{sets[0]}}
 		}
 		if kept.Len() > 1 {
 			for set in kept {
 				if set.Len() == 0 {
-					return Range{Sets: [][]Comparator{set}}
+					return Range{[][]Comparator{set}}
 				}
 			}
 		}
-		return Range{Sets: kept}
+		return Range{kept}
 	}
-	Range{Sets: sets}
+	Range{sets}
 }
 
 // FormatRange is r as semver.validRange writes it: each set's comparators
@@ -329,7 +329,7 @@ func Holds(c Comparator, v Version) bool {
 
 // A range of one comparator holds for a version without a pre-release
 // exactly when the comparator does.
-law OneComparatorHolds(c Comparator, v Version) { v.Pre.Len() > 0 || Satisfies(Range{Sets: [][]Comparator{[]Comparator{c}}}, v) == Holds(c, v) }
+law OneComparatorHolds(c Comparator, v Version) { v.Pre.Len() > 0 || Satisfies(Range{[][]Comparator{[]Comparator{c}}}, v) == Holds(c, v) }
 
 func keeps(set []Comparator, v Version) bool {
 	for c in set {
@@ -438,13 +438,13 @@ func comparator(t string) Comparator fails Malformed {
 	let n = opLen(t)
 	let rest = t.Slice(n, t.Len())
 	if rest.Len() > maxLength {
-		return Malformed{Text: t}
+		return Malformed{t}
 	}
 	let v = match full(trim(rest)) {
 	case option.Some as v:
 		v.Value
 	case option.None:
-		return Malformed{Text: t}
+		return Malformed{t}
 	}
 	Comparator{Op: opOf(t.Slice(0, n)), Version: v}
 }
@@ -522,7 +522,7 @@ func full(s string) option.Option[Version] {
 	if i != s.Len() {
 		return option.None
 	}
-	option.Some[Version]{Value: Version{Major: major.N, Minor: minor.N, Patch: patch.N, Pre: pre, Build: build}}
+	option.Some[Version]{Version{Major: major.N, Minor: minor.N, Patch: patch.N, Pre: pre, Build: build}}
 }
 
 // Read is a number read from a text and the offset after it.
@@ -546,7 +546,7 @@ func idents(text string, pre bool) option.Option[[]string] {
 			return option.None
 		}
 	}
-	option.Some[[]string]{Value: ids}
+	option.Some[[]string]{ids}
 }
 
 // identsEnd is the end of the run of identifier bytes and dots from i.
@@ -673,7 +673,7 @@ func partial(s string) option.Option[Partial] {
 		return option.None
 	}
 	let none = Missing
-	option.Some[Partial]{Value: Partial{M: parts[0], Mi: if parts.Len() > 1 { parts[1] } else { none }, P: if parts.Len() > 2 { parts[2] } else { none }, Pre: pre}}
+	option.Some[Partial]{Partial{M: parts[0], Mi: if parts.Len() > 1 { parts[1] } else { none }, P: if parts.Len() > 2 { parts[2] } else { none }, Pre: pre}}
 }
 
 // next is n + 1 in decimal, or a text no comparator reads when n is past
@@ -722,7 +722,7 @@ func hyphenAt(from string, to string) option.Option[string] {
 	case option.None:
 		return option.None
 	}
-	option.Some[string]{Value: trim(hyphenFrom(from, f) + " " + hyphenTo(to, t))}
+	option.Some[string]{trim(hyphenFrom(from, f) + " " + hyphenTo(to, t))}
 }
 
 func hyphenFrom(raw string, f Partial) string {

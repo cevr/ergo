@@ -30,9 +30,9 @@ func Next(e Expr, z tz.Zone, t time.Time) option.Option[time.Time] {
 				if gap > 0s {
 					// A skipped minute fires a gap late, so a minute after
 					// it within the gap may fire before it.
-					return option.Some[time.Time]{Value: earliestWithin(e, z, t, n.Value, s, gap, limit)}
+					return option.Some[time.Time]{earliestWithin(e, z, t, n.Value, s, gap, limit)}
 				}
-				return option.Some[time.Time]{Value: s}
+				return option.Some[time.Time]{s}
 			}
 			w = n.Value
 		case option.None:
@@ -89,9 +89,9 @@ func Previous(e Expr, z tz.Zone, t time.Time) option.Option[time.Time] {
 				// this one fires a gap late, so it may fire after it.
 				let g = gapBehind(z, s)
 				if g == 0 {
-					return option.Some[time.Time]{Value: s}
+					return option.Some[time.Time]{s}
 				}
-				return option.Some[time.Time]{Value: latestWithin(e, z, t, p.Value, s, g, limit)}
+				return option.Some[time.Time]{latestWithin(e, z, t, p.Value, s, g, limit)}
 			}
 			w = p.Value
 		case option.None:
@@ -257,10 +257,10 @@ func firstFiring(e Expr, z tz.Zone, t time.Time) option.Option[time.Time] {
 				match best {
 				case option.Some[time.Time] as b:
 					if time.Before(s, b.Value) {
-						best = option.Some[time.Time]{Value: s}
+						best = option.Some[time.Time]{s}
 					}
 				case option.None:
-					best = option.Some[time.Time]{Value: s}
+					best = option.Some[time.Time]{s}
 				}
 			}
 		}
@@ -309,11 +309,11 @@ law GapFiresOnce() {
 	let a = time.Unix(1772955000, 0)
 	let b = time.Unix(1773037800, 0)
 	let three = time.Unix(1772953200, 0)
-	let once = Next(job, z, time.Unix(1772902800, 0)) == option.Some[time.Time]{Value: a} && Next(job, z, a) == option.Some[time.Time]{Value: b}
-	let within = Next(job, z, time.Unix(1772953800, 0)) == option.Some[time.Time]{Value: a}
+	let once = Next(job, z, time.Unix(1772902800, 0)) == option.Some[time.Time]{a} && Next(job, z, a) == option.Some[time.Time]{b}
+	let within = Next(job, z, time.Unix(1772953800, 0)) == option.Some[time.Time]{a}
 	let pair = try Parse("15,40 2 * * *")
-	let earliest = Next(pair, try lordHowe(), time.Unix(1791040800, 0)) == option.Some[time.Time]{Value: time.Unix(1791042000, 0)}
-	once && within && earliest && Next(half, z, time.Unix(1772951400, 0)) == option.Some[time.Time]{Value: three} && Next(half, z, three) == option.Some[time.Time]{Value: a}
+	let earliest = Next(pair, try lordHowe(), time.Unix(1791040800, 0)) == option.Some[time.Time]{time.Unix(1791042000, 0)}
+	once && within && earliest && Next(half, z, time.Unix(1772951400, 0)) == option.Some[time.Time]{three} && Next(half, z, three) == option.Some[time.Time]{a}
 }
 
 // OverlapFiresOnce: on 2026-11-01, when New York's clocks go back from
@@ -325,7 +325,7 @@ law OverlapFiresOnce() {
 	let e = try Parse("30 1 * * *")
 	let first = time.Unix(1793511000, 0)
 	let second = time.Unix(1793601000, 0)
-	let once = Next(e, z, time.Unix(1793462400, 0)) == option.Some[time.Time]{Value: first} && Next(e, z, first) == option.Some[time.Time]{Value: second}
-	let within = Previous(e, z, time.Unix(1793513400, 0)) == option.Some[time.Time]{Value: first}
-	once && within && Previous(e, z, second) == option.Some[time.Time]{Value: first} && Previous(e, z, time.Unix(1793514600, 0)) == option.Some[time.Time]{Value: first}
+	let once = Next(e, z, time.Unix(1793462400, 0)) == option.Some[time.Time]{first} && Next(e, z, first) == option.Some[time.Time]{second}
+	let within = Previous(e, z, time.Unix(1793513400, 0)) == option.Some[time.Time]{first}
+	once && within && Previous(e, z, second) == option.Some[time.Time]{first} && Previous(e, z, time.Unix(1793514600, 0)) == option.Some[time.Time]{first}
 }

@@ -174,7 +174,7 @@ func inlineDerives(files []bind.File) []inlineDerive {
 			}
 			let td = syntax.TypeDeclOf(p.Tree, d)
 			match (dense.Unpack(td.Derive), dense.Unpack(td.TypeParams)) {
-			case (option.Some{Value: e}, option.None):
+			case (option.Some{e}, option.None):
 				if !IsProviderPlan(p, e) {
 					out = out.Append(inlineDerive{file: i, expr: e})
 				}

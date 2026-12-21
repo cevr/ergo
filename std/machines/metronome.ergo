@@ -38,7 +38,7 @@ func pulse(b Beats, p Pulse) Decision[Beats, core.Never] {
 // after the entry opened.
 func beat(b Beats) option.Option[Every[Pulse]] { option.Some{Every[Pulse]{In: Tempo, Signal: beatAt}} }
 
-func beatAt(at time.Time) Pulse { Beat{At: at} }
+func beatAt(at time.Time) Pulse { Beat{at} }
 
 // beatOf is the reading of a timer's Beat, time.Unix(0, 0) for no timer
 // or a Nudge.
@@ -74,7 +74,7 @@ law EveryCarriesTheReading(gaps []int) {
 		let mut at = 0s
 		for g in gaps {
 			at = at + time.Times(1ms, ((g%20)+20)%20)
-			trace = trace.Append(Timed[Pulse]{At: at, Signal: Nudge{At: start.Add(at)}})
+			trace = trace.Append(Timed[Pulse]{At: at, Signal: Nudge{start.Add(at)}})
 		}
 		let o = RunTimed(Start(Metronome, start), trace, at+time.Times(Tempo, 3)) catch {
 		case Rejected:

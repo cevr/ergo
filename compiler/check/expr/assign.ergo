@@ -134,7 +134,7 @@ func typePrint(s store.Store, k Pkg, t Typer, ty dense.ID[store.TKey]) string {
 
 func optBracketNames(p syntax.Parsed, o dense.Opt[syntax.Node]) []string {
 	match dense.Unpack(o) {
-	case option.Some{Value: tp}:
+	case option.Some{tp}:
 		types.BracketNames(p, tp)
 	case option.None:
 		[]string{}
@@ -191,8 +191,8 @@ func anyGoForeign(s store.Store, k Pkg, t dense.ID[store.TKey], depth int) bool 
 func resolveRole(s store.Store, k Pkg, t dense.ID[store.TKey]) option.Option[types.Role] {
 	let u = infer.Unmarked(s, t)
 	match types.RoleAt(s, k.Roles, k.Ifaces, u) {
-	case option.Some{Value: r}:
-		return option.Some{Value: r}
+	case option.Some{r}:
+		return option.Some{r}
 	case option.None:
 	}
 	let f = foreignIdxOf(s, u)
@@ -204,7 +204,7 @@ func resolveRole(s store.Store, k Pkg, t dense.ID[store.TKey]) option.Option[typ
 			}
 			for r in ic.Roles {
 				if r.Name == entry.Name {
-					return option.Some{Value: r}
+					return option.Some{r}
 				}
 			}
 		}
@@ -231,7 +231,7 @@ test DepRolesComeFromDeps {
 	let dk = Pkg{..k, Foreign: fr, Roles: []types.Role{}, Ifaces: []types.Iface{}, Deps: []Dep{Dep{Path: "time", S: s, K: Pkg{..k, Roles: []types.Role{types.Role{Name: "Manual", Params: []types.Bracket{}, Members: []types.RoleMember{}, Self: 0, Includes: []dense.ID[store.TKey]{}}}}}}}
 	let t = store.TForeign(&s, fr.Len()-1)
 	match resolveRole(s, dk, t) {
-	case option.Some{Value: r}:
+	case option.Some{r}:
 		assert r.Name == "Manual"
 	case option.None:
 		assert false
@@ -258,7 +258,7 @@ func reachedRole(s store.Store, k Pkg, t dense.ID[store.TKey]) bool {
 
 func isOpValType(s store.Store, k Pkg, t dense.ID[store.TKey]) bool {
 	match resolveRole(s, k, t) {
-	case option.Some{Value: r}:
+	case option.Some{r}:
 		!types.ConstraintOnlyRole(r) || r.Members.Len() > 0
 	case option.None:
 		false
@@ -272,13 +272,13 @@ func lookupTypeDeclRef(s store.Store, k Pkg, t dense.ID[store.TKey]) option.Opti
 func buildDeclCons(s mut store.Store, env types.Env, p syntax.Parsed, tdTypeParams dense.Opt[syntax.Node], roles []types.Role, parsed []syntax.Parsed, deps []types.Iface, ext []types.Ext, foreign []types.Foreign, kinds types.Kinds) []paramCons {
 	let mut out = []paramCons{}
 	match dense.Unpack(tdTypeParams) {
-	case option.Some{Value: tp}:
+	case option.Some{tp}:
 		let fl = syntax.FieldListOf(p.Tree, tp).List
 		for i in 0..syntax.Len(fl) {
 			let fd = syntax.FieldOf(p.Tree, syntax.Item(p.Tree, fl, i))
 			let cNode = fd.Type
 			let cText = match dense.Unpack(cNode) {
-			case option.Some{Value: cn}:
+			case option.Some{cn}:
 				nodeSrcText(p, cn)
 			case option.None:
 				""
@@ -297,7 +297,7 @@ func buildDeclCons(s mut store.Store, env types.Env, p syntax.Parsed, tdTypePara
 func classifyConstraint(s mut store.Store, env types.Env, p syntax.Parsed, deps []types.Iface, cNode dense.Opt[syntax.Node], cText string) paramCons {
 	let base = paramCons{name: "", text: cText, isComp: false, isOrd: false, isNum: false, isWire: false, terms: []tsTerm{}, hasSet: false, role: dense.NoID[store.TKey]()}
 	match dense.Unpack(cNode) {
-	case option.Some{Value: cn}:
+	case option.Some{cn}:
 		let u = unparenExpr(p.Tree, cn)
 		if syntax.KindOf(p.Tree, u) == syntax.KIdent {
 			let idName = types.NameText(p, u)
@@ -328,7 +328,7 @@ func classifyConstraint(s mut store.Store, env types.Env, p syntax.Parsed, deps 
 			if selName == "Ordered" || selName == "Number" {
 				let q = types.NameText(p, se.X)
 				match store.Lookup(*s, q) {
-				case option.Some{Value: d}:
+				case option.Some{d}:
 					if store.KindName(int(store.DeclOf(*s, d).Kind)) == "pkg" {
 						let imp = store.ImportOf(*s, d)
 						if imp > 0 && imp <= deps.Len() && deps[imp-1].Path == "cmp" {
@@ -392,7 +392,7 @@ func assignMemberOwnerBrackets(p syntax.Parsed, decl dense.ID[syntax.Node]) dens
 		}
 		let td = syntax.TypeDeclOf(p.Tree, dn)
 		match dense.Unpack(td.Spec) {
-		case option.Some{Value: sp}:
+		case option.Some{sp}:
 			match syntax.ViewOf(p.Tree, sp) {
 			case syntax.InterfaceType as it:
 				for j in 0..syntax.Len(it.Members) {
@@ -463,7 +463,7 @@ func buildTypeFacts(s mut store.Store, parsed []syntax.Parsed, kinds types.Kinds
 				let td = syntax.TypeDeclOf(p.Tree, node)
 				let tname = types.NameText(p, td.Name)
 				let di = match store.Lookup(*s, tname) {
-				case option.Some{Value: d}:
+				case option.Some{d}:
 					dense.Index(d)
 				case option.None:
 					continue
@@ -483,7 +483,7 @@ func buildTypeFacts(s mut store.Store, parsed []syntax.Parsed, kinds types.Kinds
 					claims = claims.Append(types.Resolve(s, env, syntax.Item(p.Tree, td.Implements, j)))
 				}
 				match dense.Unpack(td.Derive) {
-				case option.Some{Value: dv}:
+				case option.Some{dv}:
 					let ud = unparenExpr(p.Tree, dv)
 					if syntax.KindOf(p.Tree, ud) == syntax.KCallExpr {
 						let dce = syntax.CallExprOf(p.Tree, ud)
@@ -514,7 +514,7 @@ func buildTypeFacts(s mut store.Store, parsed []syntax.Parsed, kinds types.Kinds
 				let mut underT = dense.NoID[store.TKey]()
 				let mut variants = []dense.ID[store.TKey]{}
 				match dense.Unpack(td.Spec) {
-				case option.Some{Value: sp}:
+				case option.Some{sp}:
 					specNode = dense.OptOf(sp)
 					let sk = syntax.KindOf(p.Tree, sp)
 					if sk == syntax.KStructType {
@@ -529,7 +529,7 @@ func buildTypeFacts(s mut store.Store, parsed []syntax.Parsed, kinds types.Kinds
 							if syntax.KindOf(p.Tree, m) == syntax.KVariantSpec {
 								let vs = syntax.VariantSpecOf(p.Tree, m)
 								match store.Lookup(*s, types.NameText(p, vs.Name)) {
-								case option.Some{Value: vd}:
+								case option.Some{vd}:
 									let vdi = dense.Index(vd)
 									if vdi >= 0 && vdi < nDecls && vdi != di {
 										decls[vdi] = declFact{..decls[vdi], file: file, isStruct: true}
@@ -577,7 +577,7 @@ func buildTypeFacts(s mut store.Store, parsed []syntax.Parsed, kinds types.Kinds
 				}
 				let refined = isSome(dense.Unpack(td.Where))
 				let whereText = match dense.Unpack(td.Where) {
-				case option.Some{Value: w}:
+				case option.Some{w}:
 					nodeSrcText(p, w)
 				case option.None:
 					""
@@ -625,7 +625,7 @@ func buildTypeFacts(s mut store.Store, parsed []syntax.Parsed, kinds types.Kinds
 	let mut errImports = []errImportRef{}
 	for f in fns {
 		match sigErrors(*s, f.Sig) {
-		case option.Some{Value: er}:
+		case option.Some{er}:
 			markErrTypes(*s, &errDecls, &errImports, er)
 		case option.None:
 		}
@@ -633,7 +633,7 @@ func buildTypeFacts(s mut store.Store, parsed []syntax.Parsed, kinds types.Kinds
 	for r in roles {
 		for m in r.Members {
 			match sigErrors(*s, m.Sig) {
-			case option.Some{Value: er}:
+			case option.Some{er}:
 				markErrTypes(*s, &errDecls, &errImports, er)
 			case option.None:
 			}
@@ -679,7 +679,7 @@ func markErrTypes(s store.Store, errDecls mut []bool, errImports mut []errImport
 			continue
 		}
 		match types.Nominal(s, u) {
-		case option.Some{Value: ref}:
+		case option.Some{ref}:
 			if ref.Import == uint32(0) {
 				let di = int(ref.Decl)
 				if di >= 0 && di < (*errDecls).Len() {
@@ -729,7 +729,7 @@ func isErrorReturnType(s mut store.Store, k Pkg, ty dense.ID[store.TKey]) bool {
 		}
 		let mut ok = false
 		match typeDeclIdentity(*s, k, u) {
-		case option.Some{Value: id}:
+		case option.Some{id}:
 			if id.Path == "prelude" && id.Name == "Error" {
 				ok = true
 			}
@@ -739,7 +739,7 @@ func isErrorReturnType(s mut store.Store, k Pkg, ty dense.ID[store.TKey]) bool {
 			continue
 		}
 		match lookupTypeDeclRef(*s, k, u) {
-		case option.Some{Value: ref}:
+		case option.Some{ref}:
 			if ref.Import == uint32(0) {
 				let di = int(ref.Decl)
 				if di >= 0 && di < k.facts.errDecls.Len() && k.facts.errDecls[di] {
@@ -752,7 +752,7 @@ func isErrorReturnType(s mut store.Store, k Pkg, ty dense.ID[store.TKey]) bool {
 					let d = k.Deps[di]
 					let dec = ic.Decls[int(ref.Decl)]
 					match store.Lookup(d.S, dec.Name) {
-					case option.Some{Value: dd}:
+					case option.Some{dd}:
 						let ddi = dense.Index(dd)
 						if ddi >= 0 && ddi < d.K.facts.errDecls.Len() && d.K.facts.errDecls[ddi] {
 							ok = true
@@ -788,14 +788,14 @@ func isErrorReturnType(s mut store.Store, k Pkg, ty dense.ID[store.TKey]) bool {
 func IsErrorType(s store.Store, k Pkg, ty dense.ID[store.TKey]) bool {
 	let u = infer.Unmarked(s, ty)
 	match typeDeclIdentity(s, k, u) {
-	case option.Some{Value: id}:
+	case option.Some{id}:
 		if (id.Path == "go" || id.Path == "prelude") && id.Name == "Error" {
 			return true
 		}
 	case option.None:
 	}
 	match lookupTypeDeclRef(s, k, u) {
-	case option.Some{Value: ref}:
+	case option.Some{ref}:
 		if ref.Import == uint32(0) {
 			let di = int(ref.Decl)
 			return di >= 0 && di < k.facts.errDecls.Len() && k.facts.errDecls[di] && di < k.facts.decls.Len() && k.facts.decls[di].isStruct
@@ -838,7 +838,7 @@ func importDeclIndex(d Dep, ic types.Iface, decl int) int {
 		return -1
 	}
 	match store.Lookup(d.S, ic.Decls[decl].Name) {
-	case option.Some{Value: dd}:
+	case option.Some{dd}:
 		dense.Index(dd)
 	case option.None:
 		-1
@@ -902,15 +902,15 @@ func foreignUnder(s mut store.Store, k Pkg, f int) option.Option[dense.ID[store.
 	}
 	let d = k.Deps[di]
 	match store.Lookup(d.S, entry.Name) {
-	case option.Some{Value: dd}:
+	case option.Some{dd}:
 		let ddi = dense.Index(dd)
 		if ddi >= 0 && ddi < d.K.facts.decls.Len() {
 			match dense.Unpack(d.K.facts.decls[ddi].underT) {
-			case option.Some{Value: dut}:
+			case option.Some{dut}:
 				match types.Port(s, k.Ifaces, k.Foreign, d.S, d.Path, func(r store.XRef) option.Option[types.DeclIdentity] { types.DepIdentity(d.K.Ifaces, r) }, d.K.Foreign, dut) {
-				case option.Some{Value: ported}:
+				case option.Some{ported}:
 					if !isInvalidT(*s, ported) {
-						return option.Some{Value: ported}
+						return option.Some{ported}
 					}
 				case option.None:
 				}
@@ -931,7 +931,7 @@ func underType(s mut store.Store, k Pkg, facts typeFacts, t dense.ID[store.TKey]
 			let f = foreignIdxOf(*s, u)
 			if f >= 0 && f < k.Foreign.Len() {
 				match foreignUnder(s, k, f) {
-				case option.Some{Value: ported}:
+				case option.Some{ported}:
 					if ported != u {
 						cur = ported
 						continue
@@ -951,7 +951,7 @@ func underType(s mut store.Store, k Pkg, facts typeFacts, t dense.ID[store.TKey]
 			let o = store.OriginOfType(*s, u)
 			if int(o.Import) == store.ForeignBit {
 				match foreignUnder(s, k, int(o.Decl)) {
-				case option.Some{Value: ported}:
+				case option.Some{ported}:
 					let next = store.TSubst(s, ported, store.OperandsOf(*s, u))
 					if !isInvalidT(*s, next) && next != u {
 						cur = next
@@ -965,12 +965,12 @@ func underType(s mut store.Store, k Pkg, facts typeFacts, t dense.ID[store.TKey]
 		let mut nextCur = cur
 		let mut advanced = false
 		match lookupTypeDeclRef(*s, k, u) {
-		case option.Some{Value: ref}:
+		case option.Some{ref}:
 			if ref.Import == uint32(0) {
 				let di = int(ref.Decl)
 				if di >= 0 && di < facts.decls.Len() {
 					match dense.Unpack(facts.decls[di].underT) {
-					case option.Some{Value: ut}:
+					case option.Some{ut}:
 						let next = if kind == store.KInstance { store.TSubst(s, ut, store.OperandsOf(*s, u)) } else { ut }
 						if !isInvalidT(*s, next) && next != u {
 							nextCur = next
@@ -989,13 +989,13 @@ func underType(s mut store.Store, k Pkg, facts typeFacts, t dense.ID[store.TKey]
 				if di >= 0 {
 					let d = k.Deps[di]
 					match store.Lookup(d.S, dec.Name) {
-					case option.Some{Value: dd}:
+					case option.Some{dd}:
 						let ddi = dense.Index(dd)
 						if ddi >= 0 && ddi < d.K.facts.decls.Len() {
 							match dense.Unpack(d.K.facts.decls[ddi].underT) {
-							case option.Some{Value: dut}:
+							case option.Some{dut}:
 								match types.Port(s, k.Ifaces, k.Foreign, d.S, d.Path, func(r store.XRef) option.Option[types.DeclIdentity] { types.DepIdentity(d.K.Ifaces, r) }, d.K.Foreign, dut) {
-								case option.Some{Value: ported}:
+								case option.Some{ported}:
 									let next = if kind == store.KInstance { store.TSubst(s, ported, store.OperandsOf(*s, u)) } else { ported }
 									if !isInvalidT(*s, next) && next != u {
 										nextCur = next
@@ -1023,15 +1023,15 @@ func underType(s mut store.Store, k Pkg, facts typeFacts, t dense.ID[store.TKey]
 func directUnderlying(s mut store.Store, k Pkg, facts typeFacts, t dense.ID[store.TKey]) option.Option[dense.ID[store.TKey]] {
 	let u = infer.Unmarked(*s, t)
 	match lookupTypeDeclRef(*s, k, u) {
-	case option.Some{Value: ref}:
+	case option.Some{ref}:
 		if ref.Import == uint32(0) {
 			let di = int(ref.Decl)
 			if di >= 0 && di < facts.decls.Len() {
 				match dense.Unpack(facts.decls[di].underT) {
-				case option.Some{Value: ut}:
+				case option.Some{ut}:
 					let next = if store.KindOfType(*s, u) == store.KInstance { store.TSubst(s, ut, store.OperandsOf(*s, u)) } else { ut }
 					if !isInvalidT(*s, next) {
-						return option.Some{Value: next}
+						return option.Some{next}
 					}
 				case option.None:
 				}
@@ -1046,16 +1046,16 @@ func directUnderlying(s mut store.Store, k Pkg, facts typeFacts, t dense.ID[stor
 			if di >= 0 {
 				let d = k.Deps[di]
 				match store.Lookup(d.S, dec.Name) {
-				case option.Some{Value: dd}:
+				case option.Some{dd}:
 					let ddi = dense.Index(dd)
 					if ddi >= 0 && ddi < d.K.facts.decls.Len() {
 						match dense.Unpack(d.K.facts.decls[ddi].underT) {
-						case option.Some{Value: dut}:
+						case option.Some{dut}:
 							match types.Port(s, k.Ifaces, k.Foreign, d.S, d.Path, func(r store.XRef) option.Option[types.DeclIdentity] { types.DepIdentity(d.K.Ifaces, r) }, d.K.Foreign, dut) {
-							case option.Some{Value: ported}:
+							case option.Some{ported}:
 								let next = if store.KindOfType(*s, u) == store.KInstance { store.TSubst(s, ported, store.OperandsOf(*s, u)) } else { ported }
 								if !isInvalidT(*s, next) {
-									return option.Some{Value: next}
+									return option.Some{next}
 								}
 							case option.None:
 							}
@@ -1073,10 +1073,10 @@ func directUnderlying(s mut store.Store, k Pkg, facts typeFacts, t dense.ID[stor
 		let f = foreignIdxOf(*s, u)
 		if f >= 0 {
 			match foreignUnder(s, k, f) {
-			case option.Some{Value: ut}:
+			case option.Some{ut}:
 				let next = if store.KindOfType(*s, u) == store.KInstance { store.TSubst(s, ut, store.OperandsOf(*s, u)) } else { ut }
 				if !isInvalidT(*s, next) && next != u {
-					return option.Some{Value: next}
+					return option.Some{next}
 				}
 			case option.None:
 			}
@@ -1094,7 +1094,7 @@ func directUnderlying(s mut store.Store, k Pkg, facts typeFacts, t dense.ID[stor
 func Underlying(s mut store.Store, k Pkg, t dense.ID[store.TKey]) option.Option[dense.ID[store.TKey]] {
 	let u = infer.Unmarked(*s, t)
 	let under = underType(s, k, k.facts, u)
-	if under == u || isInvalidT(*s, under) { option.None } else { option.Some{Value: under} }
+	if under == u || isInvalidT(*s, under) { option.None } else { option.Some{under} }
 }
 
 // NewtypesHaveTheirUnderlyingType: a newtype, a refined type and a
@@ -1151,7 +1151,7 @@ func hasName(s store.Store, t dense.ID[store.TKey]) bool {
 func isRefinedType(s store.Store, k Pkg, facts typeFacts, t dense.ID[store.TKey]) (bool, string, string) {
 	let u = infer.Unmarked(s, t)
 	match lookupTypeDeclRef(s, k, u) {
-	case option.Some{Value: ref}:
+	case option.Some{ref}:
 		if ref.Import == uint32(0) {
 			let di = int(ref.Decl)
 			if di >= 0 && di < facts.decls.Len() && facts.decls[di].refined {
@@ -1164,7 +1164,7 @@ func isRefinedType(s store.Store, k Pkg, facts typeFacts, t dense.ID[store.TKey]
 				let d = k.Deps[di]
 				let dec = k.Ifaces[int(ref.Import)-1].Decls[int(ref.Decl)]
 				match store.Lookup(d.S, dec.Name) {
-				case option.Some{Value: dd}:
+				case option.Some{dd}:
 					let ddi = dense.Index(dd)
 					if ddi >= 0 && ddi < d.K.facts.decls.Len() && d.K.facts.decls[ddi].refined {
 						return (true, parseNameOf(dec.Name), d.K.facts.decls[ddi].whereText)
@@ -1192,7 +1192,7 @@ func identicalType(s store.Store, k Pkg, a dense.ID[store.TKey], b dense.ID[stor
 	}
 	if (ak == store.KNamed || ak == store.KInstance || ak == store.KForeign) && (bk == store.KNamed || bk == store.KInstance || bk == store.KForeign) {
 		match (typeDeclIdentity(s, k, a), typeDeclIdentity(s, k, b)) {
-		case (option.Some{Value: ia}, option.Some{Value: ib}):
+		case (option.Some{ia}, option.Some{ib}):
 			if ia.Path != ib.Path || ia.Name != ib.Name {
 				return false
 			}
@@ -1484,7 +1484,7 @@ func isUnionTypeHint(s store.Store, k Pkg, facts typeFacts, t dense.ID[store.TKe
 		return k.Foreign[f].Variants.Len() > 0
 	}
 	match lookupTypeDeclRef(s, k, u) {
-	case option.Some{Value: ref}:
+	case option.Some{ref}:
 		if ref.Import == uint32(0) {
 			let di = int(ref.Decl)
 			return di >= 0 && di < facts.decls.Len() && facts.decls[di].isUnion
@@ -1498,24 +1498,24 @@ func isUnionTypeHint(s store.Store, k Pkg, facts typeFacts, t dense.ID[store.TKe
 
 func preludeDeclType(s mut store.Store, k Pkg, name string, args []dense.ID[store.TKey]) option.Option[dense.ID[store.TKey]] {
 	match types.ImportRef(*s, k.Ifaces, "prelude", name) {
-	case option.Some{Value: ref}:
-		return option.Some{Value: store.TInstance(s, ref, args)}
+	case option.Some{ref}:
+		return option.Some{store.TInstance(s, ref, args)}
 	case option.None:
 	}
 	let fi = foreignAt(k, "prelude", name)
 	if fi >= 0 {
 		if args.Len() == 0 {
-			return option.Some{Value: store.TForeign(s, fi)}
+			return option.Some{store.TForeign(s, fi)}
 		}
-		return option.Some{Value: store.TInstance(s, store.XRef{Import: uint32(store.ForeignBit), Decl: uint32(fi)}, args)}
+		return option.Some{store.TInstance(s, store.XRef{Import: uint32(store.ForeignBit), Decl: uint32(fi)}, args)}
 	}
 	if store.PathOf(*s) == "prelude" {
 		match store.Lookup(*s, name) {
-		case option.Some{Value: d}:
+		case option.Some{d}:
 			if args.Len() == 0 {
-				return option.Some{Value: store.TNamed(s, d)}
+				return option.Some{store.TNamed(s, d)}
 			}
-			return option.Some{Value: store.TInstance(s, store.XRef{Import: uint32(0), Decl: uint32(dense.Index(d))}, args)}
+			return option.Some{store.TInstance(s, store.XRef{Import: uint32(0), Decl: uint32(dense.Index(d))}, args)}
 		case option.None:
 		}
 	}
@@ -1525,7 +1525,7 @@ func preludeDeclType(s mut store.Store, k Pkg, name string, args []dense.ID[stor
 func directUnionVariants(s mut store.Store, k Pkg, facts typeFacts, t dense.ID[store.TKey]) []dense.ID[store.TKey] {
 	let u = unwrapAlias(s, k, t)
 	match typeDeclIdentity(*s, k, u) {
-	case option.Some{Value: id}:
+	case option.Some{id}:
 		if id.Path == "prelude" && id.Name == "Decision" {
 			let ops = store.OperandsOf(*s, u)
 			if ops.Len() == 2 {
@@ -1544,7 +1544,7 @@ func directUnionVariants(s mut store.Store, k Pkg, facts typeFacts, t dense.ID[s
 				let mut out = []dense.ID[store.TKey]{}
 				for vi, nm in names {
 					match preludeDeclType(s, k, nm, argSets[vi]) {
-					case option.Some{Value: vt}:
+					case option.Some{vt}:
 						out = out.Append(vt)
 					case option.None:
 					}
@@ -1564,7 +1564,7 @@ func directUnionVariants(s mut store.Store, k Pkg, facts typeFacts, t dense.ID[s
 		return ivs
 	}
 	match lookupTypeDeclRef(*s, k, u) {
-	case option.Some{Value: ref}:
+	case option.Some{ref}:
 		if ref.Import == uint32(0) {
 			let di = int(ref.Decl)
 			if di >= 0 && di < facts.decls.Len() && facts.decls[di].variants.Len() > 0 {
@@ -1586,14 +1586,14 @@ func directUnionVariants(s mut store.Store, k Pkg, facts typeFacts, t dense.ID[s
 			if di >= 0 {
 				let d = k.Deps[di]
 				match store.Lookup(d.S, dec.Name) {
-				case option.Some{Value: dd}:
+				case option.Some{dd}:
 					let ddi = dense.Index(dd)
 					if ddi >= 0 && ddi < d.K.facts.decls.Len() && d.K.facts.decls[ddi].variants.Len() > 0 {
 						let args = store.OperandsOf(*s, u)
 						let mut out = []dense.ID[store.TKey]{}
 						for v in d.K.facts.decls[ddi].variants {
 							match types.Port(s, k.Ifaces, k.Foreign, d.S, d.Path, func(r store.XRef) option.Option[types.DeclIdentity] { types.DepIdentity(d.K.Ifaces, r) }, d.K.Foreign, v) {
-							case option.Some{Value: pv}:
+							case option.Some{pv}:
 								out = out.Append(if args.Len() > 0 { store.TSubst(s, pv, args) } else { pv })
 							case option.None:
 							}
@@ -1709,12 +1709,12 @@ func matchClaimPat(s store.Store, k Pkg, pat dense.ID[store.TKey], act dense.ID[
 				return false
 			}
 			match (*binds)[i] {
-			case option.Some{Value: prev}:
+			case option.Some{prev}:
 				if !identicalType(s, k, prev, cur.b) {
 					return false
 				}
 			case option.None:
-				(*binds)[i] = option.Some{Value: cur.b}
+				(*binds)[i] = option.Some{cur.b}
 			}
 			continue
 		}
@@ -1727,7 +1727,7 @@ func matchClaimPat(s store.Store, k Pkg, pat dense.ID[store.TKey], act dense.ID[
 		}
 		if (pk == store.KNamed || pk == store.KInstance || pk == store.KForeign) && (ak == store.KNamed || ak == store.KInstance || ak == store.KForeign) {
 			match (typeDeclIdentity(s, k, cur.a), typeDeclIdentity(s, k, cur.b)) {
-			case (option.Some{Value: rp}, option.Some{Value: ra}):
+			case (option.Some{rp}, option.Some{ra}):
 				if rp.Path != ra.Path || rp.Name != ra.Name {
 					return false
 				}
@@ -1790,12 +1790,12 @@ func roleMatchesOrIncluded(s mut store.Store, k Pkg, claimedRole dense.ID[store.
 func depDeclImplements(s mut store.Store, k Pkg, di int, name string, targs []dense.ID[store.TKey], wantRole dense.ID[store.TKey]) bool {
 	let d = k.Deps[di]
 	match store.Lookup(d.S, name) {
-	case option.Some{Value: dd}:
+	case option.Some{dd}:
 		let ddi = dense.Index(dd)
 		if ddi >= 0 && ddi < d.K.facts.decls.Len() {
 			for cl in d.K.facts.decls[ddi].claims {
 				match types.Port(s, k.Ifaces, k.Foreign, d.S, d.Path, func(r store.XRef) option.Option[types.DeclIdentity] { types.DepIdentity(d.K.Ifaces, r) }, d.K.Foreign, cl) {
-				case option.Some{Value: ported}:
+				case option.Some{ported}:
 					let c = if targs.Len() > 0 { store.TSubst(s, ported, targs) } else { ported }
 					if roleMatchesOrIncluded(s, k, c, wantRole) {
 						return true
@@ -1837,7 +1837,7 @@ func typeDeclImplements(s mut store.Store, k Pkg, facts typeFacts, got dense.ID[
 		return depDeclImplements(s, k, fdi, k.Foreign[fi].Name, store.OperandsOf(*s, ug), wantRole)
 	}
 	match lookupTypeDeclRef(*s, k, ug) {
-	case option.Some{Value: ref}:
+	case option.Some{ref}:
 		if ref.Import == uint32(0) {
 			let di = int(ref.Decl)
 			if di >= 0 && di < facts.decls.Len() {
@@ -1860,16 +1860,16 @@ func typeDeclImplements(s mut store.Store, k Pkg, facts typeFacts, got dense.ID[
 			} else if int(ref.Decl) < ic.Claims.Len() {
 				for lay in ic.Claims[int(ref.Decl)] {
 					let oid = if lay.Op.Import == uint32(0) {
-						option.Some{Value: types.DeclIdentity{Path: ic.Path, Name: ic.Decls[int(lay.Op.Decl)].Name}}
+						option.Some{types.DeclIdentity{Path: ic.Path, Name: ic.Decls[int(lay.Op.Decl)].Name}}
 					} else {
 						roleRefLookup(ic.Refs, lay.Op)
 					}
 					match oid {
-					case option.Some{Value: id}:
+					case option.Some{id}:
 						let oref = if id.Path == store.PathOf(*s) {
 							match store.Lookup(*s, id.Name) {
-							case option.Some{Value: local}:
-								option.Some{Value: store.XRef{Import: uint32(0), Decl: uint32(dense.Index(local))}}
+							case option.Some{local}:
+								option.Some{store.XRef{Import: uint32(0), Decl: uint32(dense.Index(local))}}
 							case option.None:
 								option.None
 							}
@@ -1877,7 +1877,7 @@ func typeDeclImplements(s mut store.Store, k Pkg, facts typeFacts, got dense.ID[
 							types.ImportRef(*s, k.Ifaces, id.Path, id.Name)
 						}
 						match oref {
-						case option.Some{Value: ro}:
+						case option.Some{ro}:
 							let mut opArgs = []dense.ID[store.TKey]{}
 							let mut validPos = true
 							for pos in lay.Positions {
@@ -1918,7 +1918,7 @@ func typeDeclImplements(s mut store.Store, k Pkg, facts typeFacts, got dense.ID[
 				continue
 			}
 			match typeDeclIdentity(*s, k, g.Role) {
-			case option.Some{Value: rid}:
+			case option.Some{rid}:
 				if (rid.Path != "core" && rid.Path != "prelude") || rid.Name != "Lengthed" {
 					continue
 				}
@@ -1935,7 +1935,7 @@ func typeDeclImplements(s mut store.Store, k Pkg, facts typeFacts, got dense.ID[
 			let mut ready = true
 			for bi, b in binds {
 				match b {
-				case option.Some{Value: bv}:
+				case option.Some{bv}:
 					vals = vals.Append(bv)
 				case option.None:
 					if bi < g.Binds.Len() && g.Binds[bi] {
@@ -1958,7 +1958,7 @@ func typeDeclImplements(s mut store.Store, k Pkg, facts typeFacts, got dense.ID[
 func isMachineDeclType(s store.Store, k Pkg, facts typeFacts, t dense.ID[store.TKey]) bool {
 	let u = infer.Unmarked(s, t)
 	match lookupTypeDeclRef(s, k, u) {
-	case option.Some{Value: ref}:
+	case option.Some{ref}:
 		if ref.Import == uint32(0) {
 			let di = int(ref.Decl)
 			return di >= 0 && di < facts.decls.Len() && facts.decls[di].isMachine
@@ -1969,7 +1969,7 @@ func isMachineDeclType(s store.Store, k Pkg, facts typeFacts, t dense.ID[store.T
 				let d = k.Deps[di]
 				let dec = k.Ifaces[int(ref.Import)-1].Decls[int(ref.Decl)]
 				match store.Lookup(d.S, dec.Name) {
-				case option.Some{Value: dd}:
+				case option.Some{dd}:
 					let ddi = dense.Index(dd)
 					return ddi >= 0 && ddi < d.K.facts.decls.Len() && d.K.facts.decls[ddi].isMachine
 				case option.None:
@@ -2059,7 +2059,7 @@ func isLocalOrPkgInferredLet(s store.Store, k Pkg, t Typer, x dense.ID[syntax.No
 	match bind.ResolutionOf(k.U, k.Ps, pnode(k, t.file, u)) {
 	case bind.Declared as d:
 		match dense.Unpack(bind.ParentOf(k.Ps, d.At)) {
-		case option.Some{Value: pn}:
+		case option.Some{pn}:
 			let (vf, _) = bind.RowOf(k.Ps, d.At)
 			let tr = tree(k, vf)
 			let (pf, pr) = bind.RowOf(k.Ps, pn)
@@ -2143,7 +2143,7 @@ func assignRefusal(s mut store.Store, k Pkg, t Typer, x dense.ID[syntax.Node], w
 		}
 	}
 	match resolveRole(*s, k, uw0) {
-	case option.Some{Value: role}:
+	case option.Some{role}:
 		if types.ConstraintOnlyRole(role) {
 			return ""
 		}
@@ -2339,14 +2339,14 @@ func convertible(s mut store.Store, k Pkg, t Typer, got dense.ID[store.TKey], ta
 	}
 	if !hasName(*s, g) || !hasName(*s, w) {
 		match directUnderlying(s, k, k.facts, w) {
-		case option.Some{Value: baseW}:
+		case option.Some{baseW}:
 			if identicalType(*s, k, g, baseW) {
 				return ""
 			}
 		case option.None:
 		}
 		match directUnderlying(s, k, k.facts, g) {
-		case option.Some{Value: baseG}:
+		case option.Some{baseG}:
 			if identicalType(*s, k, baseG, w) {
 				return ""
 			}
@@ -2358,14 +2358,14 @@ func convertible(s mut store.Store, k Pkg, t Typer, got dense.ID[store.TKey], ta
 
 func isDirectHop(s mut store.Store, k Pkg, facts typeFacts, g dense.ID[store.TKey], w dense.ID[store.TKey]) bool {
 	match directUnderlying(s, k, facts, w) {
-	case option.Some{Value: bw}:
+	case option.Some{bw}:
 		if identicalType(*s, k, g, bw) {
 			return true
 		}
 	case option.None:
 	}
 	match directUnderlying(s, k, facts, g) {
-	case option.Some{Value: bg}:
+	case option.Some{bg}:
 		if identicalType(*s, k, bg, w) {
 			return true
 		}
@@ -2385,7 +2385,7 @@ func conversionHopOrRefusal(s mut store.Store, k Pkg, t Typer, g dense.ID[store.
 	}
 	if store.KindOfType(*s, w) == store.KBasic && store.KindOfType(*s, g) != store.KBasic {
 		match directUnderlying(s, k, k.facts, g) {
-		case option.Some{Value: bg}:
+		case option.Some{bg}:
 			if identicalType(*s, k, bg, w) {
 				return ""
 			}
@@ -2395,7 +2395,7 @@ func conversionHopOrRefusal(s mut store.Store, k Pkg, t Typer, g dense.ID[store.
 	}
 	if store.KindOfType(*s, g) == store.KBasic && store.KindOfType(*s, w) != store.KBasic {
 		match directUnderlying(s, k, k.facts, w) {
-		case option.Some{Value: bw}:
+		case option.Some{bw}:
 			if identicalType(*s, k, bw, g) {
 				return ""
 			}
@@ -2415,7 +2415,7 @@ func conversionTarget(s mut store.Store, k Pkg, t mut Typer, fun dense.ID[syntax
 	if isInvalidT(*s, ty) {
 		return option.None
 	}
-	option.Some{Value: ty}
+	option.Some{ty}
 }
 
 // derivedImport is whether the import imp's type name is a derived type
@@ -2510,7 +2510,7 @@ func isTypeExpr(s mut store.Store, k Pkg, t mut Typer, u dense.ID[syntax.Node]) 
 				match store.FindName(*s, nm) {
 				case option.Some:
 					match store.Lookup(*s, nm) {
-					case option.Some{Value: dec}:
+					case option.Some{dec}:
 						let kd = store.KindName(int(store.DeclOf(*s, dec).Kind))
 						if kd == "type" && !isSome(DefType(*t, d.At)) {
 							res = true
@@ -2774,7 +2774,7 @@ func checkConversion(s mut store.Store, k Pkg, t mut Typer, callNode dense.ID[sy
 		return
 	}
 	match argGot {
-	case option.Some{Value: g0}:
+	case option.Some{g0}:
 		if !hasInvalidT(*s, g0, 0) {
 			noteConversion(s, k, t, callNode, target, argNode, g0)
 		}
@@ -2810,7 +2810,7 @@ func checkConversion(s mut store.Store, k Pkg, t mut Typer, callNode dense.ID[sy
 		}
 	}
 	let g = match argGot {
-	case option.Some{Value: gt}:
+	case option.Some{gt}:
 		gt
 	case option.None:
 		return
@@ -3255,7 +3255,7 @@ func checkExprExpect(s mut store.Store, k Pkg, t mut Typer, x dense.ID[syntax.No
 		return
 	}
 	match ty {
-	case option.Some{Value: got}:
+	case option.Some{got}:
 		if got == want {
 			let kd = syntax.KindOf(tree(k, t.file), x)
 			if kd == syntax.KBasicLit || kd == syntax.KUnaryExpr || kd == syntax.KBinaryExpr || kd == syntax.KParenExpr {
@@ -3272,13 +3272,13 @@ func checkExprExpect(s mut store.Store, k Pkg, t mut Typer, x dense.ID[syntax.No
 			return
 		}
 		match ty {
-		case option.Some{Value: got}:
+		case option.Some{got}:
 			misfit(k, t, x, x, assignRefusal(s, k, *t, x, want, got))
 		case option.None:
 			let mut msg2 = ""
 			if isConst(k, t.file, x) {
 				match constType(s, k, *t, x, Free) {
-				case option.Some{Value: got}:
+				case option.Some{got}:
 					msg2 = assignRefusal(s, k, *t, x, want, got)
 				case option.None:
 				}
@@ -3291,7 +3291,7 @@ func checkExprExpect(s mut store.Store, k Pkg, t mut Typer, x dense.ID[syntax.No
 		return
 	}
 	match ty {
-	case option.Some{Value: got}:
+	case option.Some{got}:
 		let msg = assignRefusal(s, k, *t, x, want, got)
 		if msg != "" {
 			misfit(k, t, x, x, msg)
@@ -3375,7 +3375,7 @@ func checkShiftBinary(s mut store.Store, k Pkg, t mut Typer, x dense.ID[syntax.N
 	}
 	expr(s, k, t, b.Y, Free)
 	match xt {
-	case option.Some{Value: lt}:
+	case option.Some{lt}:
 		let ul = underType(s, k, k.facts, lt)
 		let ord = basicOrdOf(*s, ul)
 		if isIntOrd(ord) {
@@ -3434,7 +3434,7 @@ func isEquatableType(s mut store.Store, k Pkg, t Typer, ty dense.ID[store.TKey])
 						continue
 					}
 					match dense.Unpack(tm.named) {
-					case option.Some{Value: nt}:
+					case option.Some{nt}:
 						stack = stack.Append(eqWork{ty: nt, seen: cur.seen})
 					case option.None:
 						return false
@@ -3443,7 +3443,7 @@ func isEquatableType(s mut store.Store, k Pkg, t Typer, ty dense.ID[store.TKey])
 				continue
 			}
 			match dense.Unpack(pc.role) {
-			case option.Some{Value: rt}:
+			case option.Some{rt}:
 				if isRoleType(*s, k, rt) {
 					return false
 				}
@@ -3477,7 +3477,7 @@ func isEquatableType(s mut store.Store, k Pkg, t Typer, ty dense.ID[store.TKey])
 		if kind == store.KNamed || kind == store.KInstance {
 			let mut handled = false
 			match lookupTypeDeclRef(*s, k, u) {
-			case option.Some{Value: ref}:
+			case option.Some{ref}:
 				let mut cyc = false
 				for old in cur.seen {
 					if old == ref {
@@ -3521,7 +3521,7 @@ func isEquatableType(s mut store.Store, k Pkg, t Typer, ty dense.ID[store.TKey])
 									for i in 0..n {
 										let fld = flds[n-1-i]
 										match port(s, k, d, fld.T) {
-										case option.Some{Value: pft}:
+										case option.Some{pft}:
 											let ft = if args.Len() > 0 { store.TSubst(s, pft, args) } else { pft }
 											stack = stack.Append(eqWork{ty: ft, seen: nextSeen})
 										case option.None:
@@ -3580,7 +3580,7 @@ func isComparableType(s mut store.Store, k Pkg, pcons []paramCons, ty dense.ID[s
 							continue
 						}
 						match dense.Unpack(tm.named) {
-						case option.Some{Value: nt}:
+						case option.Some{nt}:
 							stack = stack.Append(eqWork{ty: nt, seen: cur.seen})
 						case option.None:
 							return (false, "is not comparable")
@@ -3606,7 +3606,7 @@ func isComparableType(s mut store.Store, k Pkg, pcons []paramCons, ty dense.ID[s
 		if kind == store.KNamed || kind == store.KInstance {
 			let mut handled = false
 			match lookupTypeDeclRef(*s, k, u) {
-			case option.Some{Value: ref}:
+			case option.Some{ref}:
 				let mut cyc = false
 				for old in cur.seen {
 					if old == ref {
@@ -3650,7 +3650,7 @@ func isComparableType(s mut store.Store, k Pkg, pcons []paramCons, ty dense.ID[s
 									for i in 0..n {
 										let fld = flds[n-1-i]
 										match port(s, k, d, fld.T) {
-										case option.Some{Value: pft}:
+										case option.Some{pft}:
 											let ft = if args.Len() > 0 { store.TSubst(s, pft, args) } else { pft }
 											stack = stack.Append(eqWork{ty: ft, seen: nextSeen})
 										case option.None:
@@ -3794,15 +3794,15 @@ func satisfiesConstraint(s mut store.Store, k Pkg, t Typer, callerCons []paramCo
 	let mut curReq = req
 	if !curReq.hasSet && !curReq.isComp && !curReq.isOrd && !curReq.isNum {
 		match dense.Unpack(curReq.role) {
-		case option.Some{Value: rt}:
+		case option.Some{rt}:
 			match lookupTypeDeclRef(*s, k, rt) {
-			case option.Some{Value: rref}:
+			case option.Some{rref}:
 				if rref.Import == uint32(0) {
 					let rdi = int(rref.Decl)
 					if rdi >= 0 && rdi < k.facts.decls.Len() && !k.facts.decls[rdi].isOp {
 						let df = k.facts.decls[rdi]
 						match dense.Unpack(df.specNode) {
-						case option.Some{Value: sp}:
+						case option.Some{sp}:
 							if syntax.KindOf(k.Parsed[df.file].Tree, sp) == syntax.KInterfaceType {
 								let it = syntax.InterfaceTypeOf(k.Parsed[df.file].Tree, sp)
 								if syntax.Len(it.Members) == 1 {
@@ -3876,7 +3876,7 @@ func satisfiesConstraint(s mut store.Store, k Pkg, t Typer, callerCons []paramCo
 				}
 			} else if tm.under {
 				match dense.Unpack(tm.named) {
-				case option.Some{Value: nt}:
+				case option.Some{nt}:
 					let uu = underType(s, k, k.facts, u)
 					let unt = underType(s, k, k.facts, nt)
 					if identicalType(*s, k, uu, unt) {
@@ -3887,7 +3887,7 @@ func satisfiesConstraint(s mut store.Store, k Pkg, t Typer, callerCons []paramCo
 				}
 			} else {
 				match dense.Unpack(tm.named) {
-				case option.Some{Value: nt}:
+				case option.Some{nt}:
 					if identicalType(*s, k, u, nt) {
 						ok = true
 						break
@@ -3902,13 +3902,13 @@ func satisfiesConstraint(s mut store.Store, k Pkg, t Typer, callerCons []paramCo
 		return "\(argTxt) does not match \(curReq.text)"
 	}
 	match dense.Unpack(curReq.role) {
-	case option.Some{Value: rt}:
+	case option.Some{rt}:
 		if isRoleType(*s, k, rt) {
 			if store.KindOfType(*s, u) == store.KParam {
 				let pi = store.ArgOf(*s, u)
 				if pi >= 0 && pi < callerCons.Len() {
 					match dense.Unpack(callerCons[pi].role) {
-					case option.Some{Value: cr}:
+					case option.Some{cr}:
 						if roleMatchesOrIncluded(s, k, cr, rt) {
 							return ""
 						}
@@ -3922,7 +3922,7 @@ func satisfiesConstraint(s mut store.Store, k Pkg, t Typer, callerCons []paramCo
 				// arguments (self.go receiverOperationType, roleOf), so it
 				// satisfies a constraint that operation type meets.
 				match roleOf(s, k, t, u) {
-				case option.Some{Value: sr}:
+				case option.Some{sr}:
 					if roleMatchesOrIncluded(s, k, sr, rt) {
 						return ""
 					}
@@ -4004,9 +4004,9 @@ func fnConstraintsOf(s mut store.Store, k Pkg, t Typer, f Fn) []paramCons {
 			for pc in raw {
 				let mut pr = dense.NoID[store.TKey]()
 				match dense.Unpack(pc.role) {
-				case option.Some{Value: r}:
+				case option.Some{r}:
 					match types.Port(s, k.Ifaces, k.Foreign, d.S, d.Path, func(xr store.XRef) option.Option[types.DeclIdentity] { types.DepIdentity(d.K.Ifaces, xr) }, d.K.Foreign, r) {
-					case option.Some{Value: pt}:
+					case option.Some{pt}:
 						pr = dense.OptOf(pt)
 					case option.None:
 					}
@@ -4051,7 +4051,7 @@ func checkCallConstraints(s mut store.Store, k Pkg, t mut Typer, callNode dense.
 		}
 		let mut req = fcons[i]
 		match dense.Unpack(req.role) {
-		case option.Some{Value: r}:
+		case option.Some{r}:
 			req.role = dense.OptOf(store.TSubst(s, r, targs))
 		case option.None:
 		}
@@ -4193,7 +4193,7 @@ func instanceIterableBindings(s store.Store, k Pkg, t dense.ID[store.TKey]) (boo
 	}
 	let isLocalSeqFn = if o.Import == uint32(0) && int(o.Decl) < k.facts.decls.Len() {
 		match dense.Unpack(k.facts.decls[int(o.Decl)].underT) {
-		case option.Some{Value: ut}:
+		case option.Some{ut}:
 			store.KindOfType(s, ut) == store.KSig
 		case option.None:
 			false
@@ -4352,7 +4352,7 @@ func propagatePatBinders(k Pkg, t mut Typer, l syntax.List) {
 			for other in all {
 				if other.name == b.name {
 					match DefType(*t, pnode(k, t.file, other.node)) {
-					case option.Some{Value: ty}:
+					case option.Some{ty}:
 						def(k, t, b.node, ty)
 						break
 					case option.None:
@@ -4375,14 +4375,14 @@ func funcLitParamTypes(s mut store.Store, k Pkg, t mut Typer, at dense.ID[syntax
 	let expected = match w {
 	case Exactly as e:
 		let x = infer.Unmarked(*s, e.T)
-		if store.KindOfType(*s, x) == store.KSig { option.Some{Value: x} } else { option.None }
+		if store.KindOfType(*s, x) == store.KSig { option.Some{x} } else { option.None }
 	case _:
 		option.None
 	}
 	let mut anyOmitted = false
 	let mut expParams = []dense.ID[store.TKey]{}
 	match expected {
-	case option.Some{Value: es}:
+	case option.Some{es}:
 		let ops = store.OperandsOf(*s, es)
 		if ops.Len() >= 3 {
 			expParams = ops[0 : ops.Len()-3]
@@ -4399,7 +4399,7 @@ func funcLitParamTypes(s mut store.Store, k Pkg, t mut Typer, at dense.ID[syntax
 			case syntax.Field as fd:
 				let cnt = if syntax.Len(fd.Names) == 0 { 1 } else { syntax.Len(fd.Names) }
 				match dense.Unpack(fd.Type) {
-				case option.Some{Value: tyNode}:
+				case option.Some{tyNode}:
 					let pt = types.Resolve(s, env, tyNode)
 					for _ in 0..cnt {
 						paramTypes = paramTypes.Append(pt)
@@ -4434,7 +4434,7 @@ func funcLitParamTypes(s mut store.Store, k Pkg, t mut Typer, at dense.ID[syntax
 		}
 	}
 	let resT = match dense.Unpack(ft.Results) {
-	case option.Some{Value: rNode}:
+	case option.Some{rNode}:
 		match syntax.ViewOf(tr, rNode) {
 		case syntax.FieldList as rfl:
 			let mut rts = []dense.ID[store.TKey]{}
@@ -4442,7 +4442,7 @@ func funcLitParamTypes(s mut store.Store, k Pkg, t mut Typer, at dense.ID[syntax
 				match syntax.ViewOf(tr, syntax.Item(tr, rfl.List, i)) {
 				case syntax.Field as rfd:
 					match dense.Unpack(rfd.Type) {
-					case option.Some{Value: rn}:
+					case option.Some{rn}:
 						if syntax.KindOf(tr, rn) != syntax.KErrorRow {
 							let cnt = if syntax.Len(rfd.Names) == 0 { 1 } else { syntax.Len(rfd.Names) }
 							let rt = types.Resolve(s, env, rn)
@@ -4463,7 +4463,7 @@ func funcLitParamTypes(s mut store.Store, k Pkg, t mut Typer, at dense.ID[syntax
 		store.TTuple(s, []dense.ID[store.TKey]{})
 	}
 	let emptyRow = store.TRow(s, []dense.ID[store.TKey]{})
-	(option.Some{Value: store.TSigWith(s, paramTypes, resT, emptyRow, emptyRow, ft.Defects >= 0)}, true)
+	(option.Some{store.TSigWith(s, paramTypes, resT, emptyRow, emptyRow, ft.Defects >= 0)}, true)
 }
 
 func genericTypeConstraints(s mut store.Store, k Pkg, facts typeFacts, p syntax.Parsed, x dense.ID[syntax.Node]) ([]paramCons, string) {
@@ -4479,7 +4479,7 @@ func genericTypeConstraints(s mut store.Store, k Pkg, facts typeFacts, p syntax.
 			}
 		}
 		match store.Lookup(*s, nm) {
-		case option.Some{Value: dec}:
+		case option.Some{dec}:
 			let di = dense.Index(dec)
 			if store.KindName(int(store.DeclOf(*s, dec).Kind)) == "type" && di < facts.decls.Len() {
 				return (facts.decls[di].params, nm)
@@ -4490,7 +4490,7 @@ func genericTypeConstraints(s mut store.Store, k Pkg, facts typeFacts, p syntax.
 		if dp >= 0 {
 			let d = k.Deps[dp]
 			match store.Lookup(d.S, nm) {
-			case option.Some{Value: dec}:
+			case option.Some{dec}:
 				if store.KindName(int(store.DeclOf(d.S, dec).Kind)) == "type" {
 					return (depTypeDeclCons(s, k, d, dec), nm)
 				}
@@ -4502,7 +4502,7 @@ func genericTypeConstraints(s mut store.Store, k Pkg, facts typeFacts, p syntax.
 		let q = types.NameText(p, se.X)
 		let nm = types.NameText(p, se.Sel)
 		match store.Lookup(*s, q) {
-		case option.Some{Value: pkgD}:
+		case option.Some{pkgD}:
 			if store.KindName(int(store.DeclOf(*s, pkgD).Kind)) == "pkg" {
 				let imp = store.ImportOf(*s, pkgD)
 				if imp > 0 && imp <= k.Ifaces.Len() {
@@ -4510,7 +4510,7 @@ func genericTypeConstraints(s mut store.Store, k Pkg, facts typeFacts, p syntax.
 					if di >= 0 {
 						let d = k.Deps[di]
 						match store.Lookup(d.S, nm) {
-						case option.Some{Value: dec}:
+						case option.Some{dec}:
 							return (depTypeDeclCons(s, k, d, dec), nm)
 						case option.None:
 						}
@@ -4536,9 +4536,9 @@ func depTypeDeclCons(s mut store.Store, k Pkg, d Dep, dec dense.ID[store.Decl]) 
 	for pc in raw {
 		let mut pr = dense.NoID[store.TKey]()
 		match dense.Unpack(pc.role) {
-		case option.Some{Value: r}:
+		case option.Some{r}:
 			match types.Port(s, k.Ifaces, k.Foreign, d.S, d.Path, func(xr store.XRef) option.Option[types.DeclIdentity] { types.DepIdentity(d.K.Ifaces, xr) }, d.K.Foreign, r) {
-			case option.Some{Value: pt}:
+			case option.Some{pt}:
 				pr = dense.OptOf(pt)
 			case option.None:
 			}
@@ -4618,7 +4618,7 @@ func checkTypeNodes(s mut store.Store, k Pkg, t mut Typer) {
 					let pnames = optBracketNames(p, td.TypeParams)
 					let env = if pnames.Len() > 0 { types.NewEnv(*s, k.Parsed, p, pnames, k.Kinds, k.Ext, k.Foreign, k.Ifaces) } else { baseEnv }
 					let pcons = match store.Lookup(*s, types.NameText(p, td.Name)) {
-					case option.Some{Value: d}:
+					case option.Some{d}:
 						let di = dense.Index(d)
 						if di >= 0 && di < k.facts.decls.Len() { k.facts.decls[di].params } else { []paramCons{} }
 					case option.None:
@@ -4660,7 +4660,7 @@ func checkTypeNodes(s mut store.Store, k Pkg, t mut Typer) {
 
 func ownMapIn(s store.Store) bool {
 	match store.Lookup(s, "Map") {
-	case option.Some{Value: d}:
+	case option.Some{d}:
 		store.KindName(int(store.DeclOf(s, d).Kind)) == "type"
 	case option.None:
 		false
@@ -4690,7 +4690,7 @@ func checkPropertyParams(s mut store.Store, k Pkg, t mut Typer, p syntax.Parsed,
 			continue
 		}
 		match dense.Unpack(syntax.FieldOf(tr, fn).Type) {
-		case option.Some{Value: ft}:
+		case option.Some{ft}:
 			let pt = types.Resolve(s, env, ft)
 			if !hasInvalidT(*s, pt, 0) {
 				let mut seen = []dense.ID[store.TKey]{}
@@ -4714,7 +4714,7 @@ func bareGeneric(s mut store.Store, k Pkg, t mut Typer, env types.Env, x dense.I
 	// A literal's type written bare takes its arguments from the values
 	// or the expected type (types.md, Generics 6; types.Literal).
 	match dense.Unpack(bind.ParentOf(k.Ps, pnode(k, t.file, x))) {
-	case option.Some{Value: up}:
+	case option.Some{up}:
 		let (_, row) = bind.RowOf(k.Ps, up)
 		let tr = k.Parsed[t.file].Tree
 		let ux = syntax.NodeAt(tr, row)
@@ -4724,7 +4724,7 @@ func bareGeneric(s mut store.Store, k Pkg, t mut Typer, env types.Env, x dense.I
 	case option.None:
 	}
 	let b = match types.BareOf(*s, env, x) {
-	case option.Some{Value: v}:
+	case option.Some{v}:
 		v
 	case option.None:
 		return
@@ -4792,7 +4792,7 @@ func walkTypeAst(s mut store.Store, k Pkg, t mut Typer, p syntax.Parsed, pnames 
 func assignInstanceArgs(s mut store.Store, k Pkg, t mut Typer, p syntax.Parsed, pnames []string, env types.Env, x dense.ID[syntax.Node], ix syntax.IndexExpr) {
 	let tr = p.Tree
 	let b = match types.BareOf(*s, env, ix.X) {
-	case option.Some{Value: v}:
+	case option.Some{v}:
 		v
 	case option.None:
 		return
@@ -4873,7 +4873,7 @@ func walkTypeAstMode(s mut store.Store, k Pkg, t mut Typer, p syntax.Parsed, pna
 			kids = kids.Append(astCheckItem{node: mt.Key, mode: astModeType})
 			kids = kids.Append(astCheckItem{node: mt.Value, mode: astModeType})
 			match dense.Unpack(mt.Hashing) {
-			case option.Some{Value: h}:
+			case option.Some{h}:
 				kids = kids.Append(astCheckItem{node: h, mode: astModeType})
 			case option.None:
 			}
@@ -4911,7 +4911,7 @@ func walkTypeAstMode(s mut store.Store, k Pkg, t mut Typer, p syntax.Parsed, pna
 				if j < gcons.Len() {
 					let mut req = gcons[j]
 					match dense.Unpack(req.role) {
-					case option.Some{Value: r}:
+					case option.Some{r}:
 						req.role = dense.OptOf(store.TSubst(s, r, resolved))
 					case option.None:
 					}
@@ -5058,26 +5058,26 @@ func walkTypeAstMode(s mut store.Store, k Pkg, t mut Typer, p syntax.Parsed, pna
 		match syntax.ViewOf(tr, x) {
 		case syntax.TypeDecl as td:
 			match dense.Unpack(td.TypeParams) {
-			case option.Some{Value: tp}:
+			case option.Some{tp}:
 				kids = kids.Append(astCheckItem{node: tp, mode: astModeParamCons})
 			case option.None:
 			}
 			match dense.Unpack(td.Spec) {
-			case option.Some{Value: sp}:
+			case option.Some{sp}:
 				kids = kids.Append(astCheckItem{node: sp, mode: astModeType})
 			case option.None:
 			}
 		case syntax.FuncDecl as fd:
 			if fd.Extern == dense.NoID[syntax.Node]() {
 				match dense.Unpack(fd.TypeParams) {
-				case option.Some{Value: tp}:
+				case option.Some{tp}:
 					kids = kids.Append(astCheckItem{node: tp, mode: astModeParamCons})
 				case option.None:
 				}
 				kids = kids.Append(astCheckItem{node: fd.Type, mode: astModeType})
 			}
 			match dense.Unpack(fd.Body) {
-			case option.Some{Value: bd}:
+			case option.Some{bd}:
 				kids = kids.Append(astCheckItem{node: bd, mode: astModeExpr})
 			case option.None:
 			}
@@ -5088,18 +5088,18 @@ func walkTypeAstMode(s mut store.Store, k Pkg, t mut Typer, p syntax.Parsed, pna
 					let merged = mergeParamNames(pnames, extra)
 					let extEnv = types.NewEnv(*s, k.Parsed, p, merged, k.Kinds, k.Ext, k.Foreign, k.Ifaces)
 					match dense.Unpack(ld.TypeParams) {
-					case option.Some{Value: tp}:
+					case option.Some{tp}:
 						walkTypeAstMode(s, k, t, p, merged, ownMap, extEnv, pcons, tp, astModeParamCons)
 					case option.None:
 					}
 					match dense.Unpack(ld.Params) {
-					case option.Some{Value: ps}:
+					case option.Some{ps}:
 						checkPropertyParams(s, k, t, p, merged, extEnv, ps)
 						walkTypeAstMode(s, k, t, p, merged, ownMap, extEnv, pcons, ps, astModeType)
 					case option.None:
 					}
 					match dense.Unpack(ld.Body) {
-					case option.Some{Value: bd}:
+					case option.Some{bd}:
 						walkTypeAstMode(s, k, t, p, merged, ownMap, extEnv, pcons, bd, astModeExpr)
 					case option.None:
 					}
@@ -5107,41 +5107,41 @@ func walkTypeAstMode(s mut store.Store, k Pkg, t mut Typer, p syntax.Parsed, pna
 				}
 			}
 			match dense.Unpack(ld.TypeParams) {
-			case option.Some{Value: tp}:
+			case option.Some{tp}:
 				kids = kids.Append(astCheckItem{node: tp, mode: astModeParamCons})
 			case option.None:
 			}
 			match dense.Unpack(ld.Params) {
-			case option.Some{Value: ps}:
+			case option.Some{ps}:
 				checkPropertyParams(s, k, t, p, pnames, env, ps)
 				kids = kids.Append(astCheckItem{node: ps, mode: astModeType})
 			case option.None:
 			}
 			match dense.Unpack(ld.Body) {
-			case option.Some{Value: bd}:
+			case option.Some{bd}:
 				kids = kids.Append(astCheckItem{node: bd, mode: astModeExpr})
 			case option.None:
 			}
 		case syntax.TestDecl as td:
 			match dense.Unpack(td.Params) {
-			case option.Some{Value: ps}:
+			case option.Some{ps}:
 				checkPropertyParams(s, k, t, p, pnames, env, ps)
 				kids = kids.Append(astCheckItem{node: ps, mode: astModeType})
 			case option.None:
 			}
 			match dense.Unpack(td.Body) {
-			case option.Some{Value: bd}:
+			case option.Some{bd}:
 				kids = kids.Append(astCheckItem{node: bd, mode: astModeExpr})
 			case option.None:
 			}
 		case syntax.ContextDecl as cd:
 			match dense.Unpack(cd.Fails) {
-			case option.Some{Value: f}:
+			case option.Some{f}:
 				kids = kids.Append(astCheckItem{node: f, mode: astModeExpr})
 			case option.None:
 			}
 			match dense.Unpack(cd.Needs) {
-			case option.Some{Value: n}:
+			case option.Some{n}:
 				kids = kids.Append(astCheckItem{node: n, mode: astModeExpr})
 			case option.None:
 			}
@@ -5156,7 +5156,7 @@ func walkTypeAstMode(s mut store.Store, k Pkg, t mut Typer, p syntax.Parsed, pna
 			kids = kids.Append(astCheckItem{node: cl.Body, mode: astModeExpr})
 		case syntax.ContextEntry as ce:
 			match dense.Unpack(ce.Value) {
-			case option.Some{Value: v}:
+			case option.Some{v}:
 				let mut keys = []dense.ID[syntax.Node]{ce.Key}
 				for i in 0..syntax.Len(ce.Keys) {
 					keys = keys.Append(syntax.Item(tr, ce.Keys, i))
@@ -5184,12 +5184,12 @@ func walkTypeAstMode(s mut store.Store, k Pkg, t mut Typer, p syntax.Parsed, pna
 			kids = kids.Append(astCheckItem{node: vd.Spec, mode: astModeExpr})
 		case syntax.VarSpec as vs:
 			match dense.Unpack(vs.Type) {
-			case option.Some{Value: ty}:
+			case option.Some{ty}:
 				kids = kids.Append(astCheckItem{node: ty, mode: astModeType})
 			case option.None:
 			}
 			match dense.Unpack(vs.Value) {
-			case option.Some{Value: v}:
+			case option.Some{v}:
 				kids = kids.Append(astCheckItem{node: v, mode: astModeExpr})
 			case option.None:
 			}
@@ -5203,13 +5203,13 @@ func walkTypeAstMode(s mut store.Store, k Pkg, t mut Typer, p syntax.Parsed, pna
 			kids = kids.Append(astCheckItem{node: is.Cond, mode: astModeExpr})
 			kids = kids.Append(astCheckItem{node: is.Body, mode: astModeExpr})
 			match dense.Unpack(is.Else) {
-			case option.Some{Value: e}:
+			case option.Some{e}:
 				kids = kids.Append(astCheckItem{node: e, mode: astModeExpr})
 			case option.None:
 			}
 		case syntax.ForStmt as fs:
 			match dense.Unpack(fs.Cond) {
-			case option.Some{Value: c}:
+			case option.Some{c}:
 				kids = kids.Append(astCheckItem{node: c, mode: astModeExpr})
 			case option.None:
 			}
@@ -5252,7 +5252,7 @@ func walkTypeAstMode(s mut store.Store, k Pkg, t mut Typer, p syntax.Parsed, pna
 			kids = kids.Append(astCheckItem{node: asg.Rhs, mode: astModeExpr})
 		case syntax.ReturnStmt as ret:
 			match dense.Unpack(ret.Result) {
-			case option.Some{Value: r}:
+			case option.Some{r}:
 				kids = kids.Append(astCheckItem{node: r, mode: astModeExpr})
 			case option.None:
 			}
@@ -5264,7 +5264,7 @@ func walkTypeAstMode(s mut store.Store, k Pkg, t mut Typer, p syntax.Parsed, pna
 			}
 		case syntax.Field as fd:
 			match dense.Unpack(fd.Type) {
-			case option.Some{Value: ft}:
+			case option.Some{ft}:
 				if mode == astModeParamCons {
 					if syntax.KindOf(tr, ft) == syntax.KIdent {
 						let cn = types.NameText(p, ft)
@@ -5288,18 +5288,18 @@ func walkTypeAstMode(s mut store.Store, k Pkg, t mut Typer, p syntax.Parsed, pna
 					let merged = mergeParamNames(pnames, extra)
 					let extEnv = types.NewEnv(*s, k.Parsed, p, merged, k.Kinds, k.Ext, k.Foreign, k.Ifaces)
 					match dense.Unpack(ft.TypeParams) {
-					case option.Some{Value: tp}:
+					case option.Some{tp}:
 						walkTypeAstMode(s, k, t, p, merged, ownMap, extEnv, pcons, tp, astModeParamCons)
 					case option.None:
 					}
 					walkTypeAstMode(s, k, t, p, merged, ownMap, extEnv, pcons, ft.Params, astModeType)
 					match dense.Unpack(ft.Results) {
-					case option.Some{Value: r}:
+					case option.Some{r}:
 						walkTypeAstMode(s, k, t, p, merged, ownMap, extEnv, pcons, r, astModeType)
 					case option.None:
 					}
 					match dense.Unpack(ft.Needs) {
-					case option.Some{Value: n}:
+					case option.Some{n}:
 						walkTypeAstMode(s, k, t, p, merged, ownMap, extEnv, pcons, n, astModeType)
 					case option.None:
 					}
@@ -5308,12 +5308,12 @@ func walkTypeAstMode(s mut store.Store, k Pkg, t mut Typer, p syntax.Parsed, pna
 			}
 			kids = kids.Append(astCheckItem{node: ft.Params, mode: astModeType})
 			match dense.Unpack(ft.Results) {
-			case option.Some{Value: r}:
+			case option.Some{r}:
 				kids = kids.Append(astCheckItem{node: r, mode: astModeType})
 			case option.None:
 			}
 			match dense.Unpack(ft.Needs) {
-			case option.Some{Value: n}:
+			case option.Some{n}:
 				kids = kids.Append(astCheckItem{node: n, mode: astModeType})
 			case option.None:
 			}
@@ -5332,7 +5332,7 @@ func walkTypeAstMode(s mut store.Store, k Pkg, t mut Typer, p syntax.Parsed, pna
 			kids = kids.Append(astCheckItem{node: pe.X, mode: mode})
 		case syntax.CompositeLit as cl:
 			match dense.Unpack(cl.Type) {
-			case option.Some{Value: ct}:
+			case option.Some{ct}:
 				kids = kids.Append(astCheckItem{node: ct, mode: astModeType})
 			case option.None:
 			}
@@ -5348,7 +5348,7 @@ func walkTypeAstMode(s mut store.Store, k Pkg, t mut Typer, p syntax.Parsed, pna
 				kids = kids.Append(astCheckItem{node: syntax.Item(tr, ce.Args, i), mode: astModeExpr})
 			}
 			match dense.Unpack(ce.Trailing) {
-			case option.Some{Value: trl}:
+			case option.Some{trl}:
 				kids = kids.Append(astCheckItem{node: trl, mode: astModeExpr})
 			case option.None:
 			}
@@ -5463,7 +5463,7 @@ func isCapabilityType(s mut store.Store, k Pkg, rt dense.ID[store.TKey]) bool {
 	}
 	if kind == store.KNamed {
 		match store.Lookup(*s, store.TypeNameText(*s, store.ArgOf(*s, rt))) {
-		case option.Some{Value: d}:
+		case option.Some{d}:
 			let di = dense.Index(d)
 			if di >= 0 && di < k.facts.decls.Len() {
 				return k.facts.decls[di].isOp || assignIncludesOps(s, k, di, 0)
@@ -5548,7 +5548,7 @@ func assignIncludesOps(s mut store.Store, k Pkg, di int, depth int) bool {
 		let mut dj = -1
 		if kind == store.KNamed {
 			match store.Lookup(*s, store.TypeNameText(*s, store.ArgOf(*s, inc))) {
-			case option.Some{Value: d}:
+			case option.Some{d}:
 				dj = dense.Index(d)
 			case option.None:
 			}
@@ -5613,7 +5613,7 @@ func isErrorTypeElem(s mut store.Store, k Pkg, rt dense.ID[store.TKey]) bool {
 	}
 	if kind == store.KNamed {
 		match store.Lookup(*s, store.TypeNameText(*s, store.ArgOf(*s, rt))) {
-		case option.Some{Value: d}:
+		case option.Some{d}:
 			let di = dense.Index(d)
 			if di >= 0 && di < k.facts.decls.Len() {
 				let df = k.facts.decls[di]
@@ -5704,22 +5704,22 @@ func typeDeclIdentity(s store.Store, k Pkg, t dense.ID[store.TKey]) option.Optio
 			let at = strings.LastIndex(entry.Key, ".")
 			if at > 0 && at < entry.Key.Len()-1 {
 				let (cp, cn) = canonicalDeclId(entry.Key[0:at], entry.Key[at+1:])
-				return option.Some{Value: types.DeclIdentity{Path: cp, Name: cn}}
+				return option.Some{types.DeclIdentity{Path: cp, Name: cn}}
 			}
 		}
 		let (cp, cn) = canonicalDeclId(entry.Path, entry.Name)
-		return option.Some{Value: types.DeclIdentity{Path: cp, Name: cn}}
+		return option.Some{types.DeclIdentity{Path: cp, Name: cn}}
 	}
 	match types.Nominal(s, u) {
-	case option.Some{Value: ref}:
+	case option.Some{ref}:
 		if ref.Import == uint32(0) {
 			let (cp, cn) = canonicalDeclId(store.PathOf(s), store.DeclText(s, int(ref.Decl)))
-			return option.Some{Value: types.DeclIdentity{Path: cp, Name: cn}}
+			return option.Some{types.DeclIdentity{Path: cp, Name: cn}}
 		}
 		if int(ref.Import) <= k.Ifaces.Len() {
 			let ic = k.Ifaces[int(ref.Import)-1]
 			let (cp, cn) = canonicalDeclId(ic.Path, ic.Decls[int(ref.Decl)].Name)
-			return option.Some{Value: types.DeclIdentity{Path: cp, Name: cn}}
+			return option.Some{types.DeclIdentity{Path: cp, Name: cn}}
 		}
 	case option.None:
 	}
@@ -5751,7 +5751,7 @@ test ImportAliasDeclIdentityIsItsTarget {
 	assert at >= 0
 	let ft = store.TForeign(&s, at)
 	match typeDeclIdentity(s, k, ft) {
-	case option.Some{Value: id}:
+	case option.Some{id}:
 		assert id.Path == "somelib" && id.Name == "N"
 	case option.None:
 		assert false
@@ -5760,7 +5760,7 @@ test ImportAliasDeclIdentityIsItsTarget {
 
 func isNeverType(s store.Store, k Pkg, t dense.ID[store.TKey]) bool {
 	match typeDeclIdentity(s, k, t) {
-	case option.Some{Value: id}:
+	case option.Some{id}:
 		id.Path == "core" && id.Name == "Never"
 	case option.None:
 		false
@@ -5831,13 +5831,13 @@ func unwrapAlias(s mut store.Store, k Pkg, t dense.ID[store.TKey]) dense.ID[stor
 				if di >= 0 {
 					let d = k.Deps[di]
 					match store.Lookup(d.S, entry.Name) {
-					case option.Some{Value: dd}:
+					case option.Some{dd}:
 						let ddi = dense.Index(dd)
 						if ddi >= 0 && ddi < d.K.facts.decls.Len() {
 							match dense.Unpack(d.K.facts.decls[ddi].underT) {
-							case option.Some{Value: dut}:
+							case option.Some{dut}:
 								match types.Port(s, k.Ifaces, k.Foreign, d.S, d.Path, func(r store.XRef) option.Option[types.DeclIdentity] { types.DepIdentity(d.K.Ifaces, r) }, d.K.Foreign, dut) {
-								case option.Some{Value: ported}:
+								case option.Some{ported}:
 									if !isInvalidT(*s, ported) && ported != cur {
 										cur = infer.Unmarked(*s, ported)
 										continue
@@ -5855,12 +5855,12 @@ func unwrapAlias(s mut store.Store, k Pkg, t dense.ID[store.TKey]) dense.ID[stor
 		}
 		let mut advanced = false
 		match lookupTypeDeclRef(*s, k, cur) {
-		case option.Some{Value: ref}:
+		case option.Some{ref}:
 			if ref.Import == uint32(0) {
 				let di = int(ref.Decl)
 				if di >= 0 && di < k.facts.decls.Len() {
 					match dense.Unpack(k.facts.decls[di].underT) {
-					case option.Some{Value: ut}:
+					case option.Some{ut}:
 						let next = if kind == store.KInstance { store.TSubst(s, ut, store.OperandsOf(*s, cur)) } else { ut }
 						if !isInvalidT(*s, next) && next != cur {
 							cur = infer.Unmarked(*s, next)
@@ -5876,13 +5876,13 @@ func unwrapAlias(s mut store.Store, k Pkg, t dense.ID[store.TKey]) dense.ID[stor
 				if di >= 0 {
 					let d = k.Deps[di]
 					match store.Lookup(d.S, dec.Name) {
-					case option.Some{Value: dd}:
+					case option.Some{dd}:
 						let ddi = dense.Index(dd)
 						if ddi >= 0 && ddi < d.K.facts.decls.Len() {
 							match dense.Unpack(d.K.facts.decls[ddi].underT) {
-							case option.Some{Value: dut}:
+							case option.Some{dut}:
 								match types.Port(s, k.Ifaces, k.Foreign, d.S, d.Path, func(r store.XRef) option.Option[types.DeclIdentity] { types.DepIdentity(d.K.Ifaces, r) }, d.K.Foreign, dut) {
-								case option.Some{Value: ported}:
+								case option.Some{ported}:
 									let next = if kind == store.KInstance { store.TSubst(s, ported, store.OperandsOf(*s, cur)) } else { ported }
 									if !isInvalidT(*s, next) && next != cur {
 										cur = infer.Unmarked(*s, next)
@@ -5930,7 +5930,7 @@ func isAliasType(s store.Store, k Pkg, t dense.ID[store.TKey]) bool {
 		return foreignAlias(k, k.Foreign[f])
 	}
 	match types.Nominal(s, u) {
-	case option.Some{Value: ref}:
+	case option.Some{ref}:
 		if ref.Import == uint32(0) {
 			let di = int(ref.Decl)
 			if di >= 0 && di < k.facts.decls.Len() {
@@ -5948,7 +5948,7 @@ func isAliasType(s store.Store, k Pkg, t dense.ID[store.TKey]) bool {
 func roleRefLookup(refs []types.RoleRef, ref store.XRef) option.Option[types.DeclIdentity] {
 	for r in refs {
 		if r.Ref == ref {
-			return option.Some{Value: r.Decl}
+			return option.Some{r.Decl}
 		}
 	}
 	option.None
@@ -5968,7 +5968,7 @@ func readRoleIncludes(s mut store.Store, k Pkg, roleT dense.ID[store.TKey]) []de
 					let mut out = []dense.ID[store.TKey]{}
 					for inc in r.Includes {
 						match types.Port(s, k.Ifaces, k.Foreign, ic.Types, ic.Path, func(xr store.XRef) option.Option[types.DeclIdentity] { roleRefLookup(ic.Refs, xr) }, ic.Foreign, inc) {
-						case option.Some{Value: ported}:
+						case option.Some{ported}:
 							out = out.Append(ported)
 						case option.None:
 						}
@@ -5980,7 +5980,7 @@ func readRoleIncludes(s mut store.Store, k Pkg, roleT dense.ID[store.TKey]) []de
 		return []dense.ID[store.TKey]{}
 	}
 	match types.ReadRole(s, k.Ifaces, k.Foreign, k.Roles, u) {
-	case option.Some{Value: role}:
+	case option.Some{role}:
 		role.Includes
 	case option.None:
 		[]dense.ID[store.TKey]{}
@@ -5994,7 +5994,7 @@ func roleAssignable(s store.Store, k Pkg, claimed dense.ID[store.TKey], target d
 	let ca = infer.Unmarked(s, claimed)
 	let tb = infer.Unmarked(s, target)
 	match (typeDeclIdentity(s, k, ca), typeDeclIdentity(s, k, tb)) {
-	case (option.Some{Value: ia}, option.Some{Value: ib}):
+	case (option.Some{ia}, option.Some{ib}):
 		if ia.Path != ib.Path || ia.Name != ib.Name {
 			return false
 		}
@@ -6024,7 +6024,7 @@ func roleAssignable(s store.Store, k Pkg, claimed dense.ID[store.TKey], target d
 
 func failsReturnAllowed(s mut store.Store, k Pkg, t Typer, got dense.ID[store.TKey]) bool {
 	let row = match t.errs {
-	case option.Some{Value: er}:
+	case option.Some{er}:
 		er
 	case option.None:
 		return false
@@ -6155,4 +6155,33 @@ test LetInterfaceTakesAddressOfImplementor {
 	assert typerDiags(good) == ""
 	let bad = "type Cell {\n\tmut Set(v int),\n}\n\ntype Entry { n int }\n\nfunc Set(e mut Entry, v int) {\n\te.n = v\n}\n\nfunc f() {\n\tlet mut e = Entry{n: 1}\n\tlet c Cell = &e\n\tc.Set(2)\n}\n"
 	assert strings.Contains(typerDiags(bad), "S108 cannot use mut Entry as Cell in let c")
+}
+
+func LocalContext(k Pkg, file int, a dense.ID[syntax.Node]) option.Option[dense.ID[syntax.Node]] {
+	match bind.ResolutionOf(k.U, k.Ps, bind.PNodeOf(k.Ps, file, a)) {
+	case bind.Declared as d:
+		match dense.Unpack(bind.ParentOf(k.Ps, d.At)) {
+		case option.Some{up}:
+			let (f, row) = bind.RowOf(k.Ps, up)
+			if f != file {
+				return option.None
+			}
+			let q = k.Parsed[f]
+			match syntax.ViewOf(q.Tree, syntax.NodeAt(q.Tree, row)) {
+			case syntax.VarSpec as sp:
+				match dense.Unpack(sp.Value) {
+				case option.Some{v}:
+					if syntax.KindOf(q.Tree, v) == syntax.KContextLit { option.Some{v} } else { option.None }
+				case option.None:
+					option.None
+				}
+			case _:
+				option.None
+			}
+		case option.None:
+			option.None
+		}
+	case _:
+		option.None
+	}
 }

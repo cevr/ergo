@@ -86,7 +86,7 @@ func ParseBool(s string) bool fails Malformed {
 	case "0", "f", "F", "FALSE", "false", "False":
 		false
 	case _:
-		return Malformed{Text: s}
+		return Malformed{s}
 	}
 }
 

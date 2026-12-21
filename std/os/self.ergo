@@ -146,10 +146,10 @@ func userDir(goos string, xdgName string, xdg string, home string, suffix string
 // is not absolute, fails NoDir; so every directory Self names is absolute.
 func selfDir(dir string, why string) string fails NoDir {
 	if why != "" {
-		fail NoDir{Message: why}
+		fail NoDir{why}
 	}
 	if !filepath.IsAbs(dir) {
-		fail NoDir{Message: "the directory " + dir + " is relative"}
+		fail NoDir{"the directory " + dir + " is relative"}
 	}
 	dir
 }
@@ -166,17 +166,17 @@ func executableBody() string fails NoDir needs Ambient {
 func executableWith(raw func() (string, int), stat func(string) (int, int, int, int, int), getenv func(string) string, getcwd func() (string, int)) string fails NoDir {
 	let (p, e) = raw()
 	if e > 0 {
-		fail NoDir{Message: p + ": " + ErrnoText(e)}
+		fail NoDir{p + ": " + ErrnoText(e)}
 	}
 	if e < 0 {
-		fail NoDir{Message: p}
+		fail NoDir{p}
 	}
 	if filepath.IsAbs(p) {
 		return p
 	}
 	let wd = getwdWith(stat, getenv, getcwd) catch {
 	case NoWorkdir as n:
-		fail NoDir{Message: n.Message}
+		fail NoDir{n.Message}
 	}
 	filepath.Join([]string{wd, p})
 }

@@ -86,10 +86,10 @@ type frameHeader { Version int, Length int, Rest string }
 // payloadOf is the payload after h: exactly its length, with nothing after.
 func payloadOf(h frameHeader) string fails FrameMalformed {
 	if h.Rest.Len() < h.Length {
-		return FrameMalformed{Reason: "frame truncated after \(h.Rest.Len()) of \(h.Length) bytes: end of output"}
+		return FrameMalformed{"frame truncated after \(h.Rest.Len()) of \(h.Length) bytes: end of output"}
 	}
 	if h.Rest.Len() > h.Length {
-		return FrameMalformed{Reason: "data follows the frame"}
+		return FrameMalformed{"data follows the frame"}
 	}
 	h.Rest
 }
@@ -100,18 +100,18 @@ func frameHeaderOf(text string) frameHeader fails FrameMalformed {
 	let end = strings.Index(text, "\n")
 	if end < 0 {
 		if text.Len() == 0 {
-			return FrameMalformed{Reason: "no frame: end of output"}
+			return FrameMalformed{"no frame: end of output"}
 		}
 		if text.Len() > maxFrameHeaderBytes {
-			return FrameMalformed{Reason: "frame header exceeds \(maxFrameHeaderBytes) bytes"}
+			return FrameMalformed{"frame header exceeds \(maxFrameHeaderBytes) bytes"}
 		}
-		return FrameMalformed{Reason: "truncated frame header: end of output"}
+		return FrameMalformed{"truncated frame header: end of output"}
 	}
 	if end > maxFrameHeaderBytes {
-		return FrameMalformed{Reason: "frame header exceeds \(maxFrameHeaderBytes) bytes"}
+		return FrameMalformed{"frame header exceeds \(maxFrameHeaderBytes) bytes"}
 	}
 	let line = strings.Slice(text, 0, end)
-	let malformed = FrameMalformed{Reason: "malformed frame header \(strconv.Quote(line))"}
+	let malformed = FrameMalformed{"malformed frame header \(strconv.Quote(line))"}
 	let fields = strings.Split(line, " ")
 	if fields.Len() != 3 || fields[0] != frameMagic {
 		return malformed
@@ -192,21 +192,21 @@ func Serve(p Pack) fails ServeFailed | io.ReadFailed needs io.Stdin | io.Stdout 
 func Answer(p Pack, input string) string fails ServeFailed {
 	let h = try frameHeaderOf(input)
 	if h.Version != ProtocolVersion {
-		return VersionUnsupported{Version: h.Version}
+		return VersionUnsupported{h.Version}
 	}
 	if h.Length > MaxRequestBytes {
-		return RequestTooLarge{Bytes: h.Length}
+		return RequestTooLarge{h.Length}
 	}
 	let payload = try payloadOf(h)
 	let r = json.Decode(json.Codec[request]{MaxBytes: 0, MaxDepth: 0}, payload) catch {
 	case json.Malformed as m:
-		return RequestInvalid{Reason: "invalid request: \(m.Reason) at byte \(m.Offset)"}
+		return RequestInvalid{"invalid request: \(m.Reason) at byte \(m.Offset)"}
 	case codec.WireMissingField as m:
-		return RequestInvalid{Reason: "invalid request: missing \(at(m.Path, m.Field))"}
+		return RequestInvalid{"invalid request: missing \(at(m.Path, m.Field))"}
 	case codec.WireWrongKind as k:
-		return RequestInvalid{Reason: "invalid request: \(at(k.Path, "")) is not \(k.Want)"}
+		return RequestInvalid{"invalid request: \(at(k.Path, "")) is not \(k.Want)"}
 	case codec.WireUnknownTag as u:
-		return RequestInvalid{Reason: "invalid request: \(at(u.Path, "")) has no variant \(u.Tag)"}
+		return RequestInvalid{"invalid request: \(at(u.Path, "")) has no variant \(u.Tag)"}
 	}
 	WriteFrame(json.Encode(json.Codec[response]{MaxBytes: 0, MaxDepth: 0}, respond(p, r)))
 }
@@ -250,7 +250,7 @@ law AnswerAdmitsAndChecks(offset int, length int, sameVersion bool) {
 // protocol version, so the runner names the mismatch.
 func Refusal(version int) string {
 	let text = "unsupported protocol version \(version); this pack speaks \(ProtocolVersion)"
-	WriteFrame(json.Encode(json.Codec[refusal]{MaxBytes: 0, MaxDepth: 0}, refusal{Error: text}))
+	WriteFrame(json.Encode(json.Codec[refusal]{MaxBytes: 0, MaxDepth: 0}, refusal{text}))
 }
 
 // Reason is the text of a Serve failure, for a pack's standard error.

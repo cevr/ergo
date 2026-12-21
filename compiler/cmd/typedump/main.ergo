@@ -73,7 +73,7 @@ func fieldLines(s mut store.Store, env types.Env, names types.Names, p syntax.Pa
 					continue
 				}
 				match dense.Unpack(fd.Type) {
-				case option.Some{Value: t}:
+				case option.Some{t}:
 					let ty = types.Resolve(s, env, t)
 					let text = types.Text(*s, names, ty)
 					for j in 0..syntax.Len(fd.Names) {
@@ -90,22 +90,6 @@ func fieldLines(s mut store.Store, env types.Env, names types.Names, p syntax.Pa
 
 func absPath(wd string, p string) string {
 	if wd == "" || filepath.IsAbs(p) { p } else { filepath.AbsFrom(wd, p) }
-}
-
-func bootTables(std string, threads int) load.Tables needs fs.Files {
-	if std == "" {
-		return load.TablesOf("", "")
-	}
-	let mut units = []load.Unit{}
-	for bPath in []string{"collections", "option", "core", "prelude"} {
-		match modcheck.BootstrapUnit(std, bPath) {
-		case option.Some{bu}:
-			units = units.Append(bu)
-		case option.None:
-		}
-	}
-	let (_, pext, pforeign) = modcheck.Bootstrapped(units, threads)
-	load.Tables{Ext: pext, Foreign: pforeign, PkgName: "", PkgPath: ""}
 }
 
 type importSite { path string, offset int, length int, line int, column int }
@@ -137,17 +121,8 @@ func importSites(p syntax.Parsed, src string) []importSite {
 	out
 }
 
-func hasAssetImports(m driver.AssetModule, files []bind.File) bool needs fs.Files {
-	for imp in bind.Imports(files) {
-		if driver.IsAssetImport(m, imp) {
-			return true
-		}
-	}
-	false
-}
-
 func mapAssets(pkgPath string, pkgDir string, m driver.AssetModule, files []bind.File, paths []string, srcs []string, std string, tab load.Tables) []load.Unit needs fs.Files | modcheck.Expander {
-	if std == "" || files.Len() == 0 || !hasAssetImports(m, files) {
+	if std == "" || files.Len() == 0 || !driver.HasAssetImports(m, files) {
 		return []load.Unit{}
 	}
 	let mut out = []load.Unit{}
@@ -247,11 +222,11 @@ func dumpTypes(extText string, foreignText string, paths []string, std string, k
 	} else {
 		noneMod
 	}
-	let hasAssets = absPaths.Len() > 0 && std != "" && hasAssetImports(am, files)
+	let hasAssets = absPaths.Len() > 0 && std != "" && driver.HasAssetImports(am, files)
 	let needsExpand = absPaths.Len() > 0 && std != "" && (hasAssets || modcheck.HasInlineDerive(files))
 	let mut mapped = []load.Unit{}
 	if needsExpand {
-		let btab = bootTables(std, 1)
+		let btab = modcheck.BootTables(std, 1)
 		mapped = mapAssets(pkgPath, pkgDir, am, files, absPaths, srcs, std, btab)
 		let exp = modcheck.ExpandUnit(load.Unit{Tab: btab, Files: files, Paths: absPaths, Path: pkgPath, Dir: pkgDir}, srcs, std, mapped)
 		files = exp.Unit.Files

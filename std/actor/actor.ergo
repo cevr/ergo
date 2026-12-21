@@ -241,7 +241,7 @@ func liveOf[S, E, O, F, R, W](m machines.Machine[S, E, O, F, R, W]) LiveMachine[
 		Work:    func(s S) option.Option[func(send entry func(e E)) needs W defects] {
 			match work(s) {
 			case option.Some[func(send func(e E)) needs W] as wk:
-				option.Some[func(send entry func(e E)) needs W defects]{Value: func(send entry func(e E)) needs W defects { wk.Value(send) }}
+				option.Some[func(send entry func(e E)) needs W defects]{func(send entry func(e E)) needs W defects { wk.Value(send) }}
 			case option.None:
 				option.None
 			}
@@ -497,7 +497,7 @@ func stagedStep(s staged, e stagedSignal) machines.Decision[staged, int] {
 func stagedTimer(s staged) option.Option[machines.Timeout[stagedSignal]] {
 	match s {
 	case stagedOpen:
-		option.Some[machines.Timeout[stagedSignal]]{Value: machines.Timeout[stagedSignal]{In: 1s, Signal: stagedTick}}
+		option.Some[machines.Timeout[stagedSignal]]{machines.Timeout[stagedSignal]{In: 1s, Signal: stagedTick}}
 	case stagedSaving, stagedSaved:
 		option.None
 	}
@@ -507,7 +507,7 @@ func stagedTimer(s staged) option.Option[machines.Timeout[stagedSignal]] {
 func stagedWork(s staged) option.Option[machines.Work[stagedSignal, time.Scheduler]] {
 	match s {
 	case stagedSaving:
-		option.Some[machines.Work[stagedSignal, time.Scheduler]]{Value: machines.Do[stagedSignal, time.Scheduler](func() stagedSignal { stagedStored })}
+		option.Some[machines.Work[stagedSignal, time.Scheduler]]{machines.Do[stagedSignal, time.Scheduler](func() stagedSignal { stagedStored })}
 	case stagedOpen, stagedSaved:
 		option.None
 	}
@@ -525,11 +525,11 @@ type stagedLife machine[staged, stagedSignal] {
 func stagedStepOf(k int) testing.Step[stagedSignal] {
 	match ((k % 4) + 4) % 4 {
 	case 0:
-		testing.Do[stagedSignal]{Act: stagedAdd{N: k}}
+		testing.Do[stagedSignal]{stagedAdd{k}}
 	case 1:
-		testing.Do[stagedSignal]{Act: stagedSave}
+		testing.Do[stagedSignal]{stagedSave}
 	case 2:
-		testing.Advance{By: stagedMove(k)}
+		testing.Advance{stagedMove(k)}
 	case _:
 		testing.Settle
 	}
@@ -664,7 +664,7 @@ func crashes(e int) bool { ((e%5)+5)%5 == 4 }
 
 func crashStep(s int, e int) machines.Decision[int, int] defects {
 	if crashes(e) {
-		die injectedStepFault{Signal: e}
+		die injectedStepFault{e}
 	}
 	tallyStep(s, e)
 }
@@ -711,7 +711,7 @@ func supervised(a Actor[int, int, machines.Decision[int, int]], signals []int, l
 	if defected {
 		match ExitOf(a) {
 		case Defected as d:
-			return same && ReasonAs[injectedStepFault](d) == option.Some[injectedStepFault]{Value: injectedStepFault{Signal: lastCrash}}
+			return same && ReasonAs[injectedStepFault](d) == option.Some[injectedStepFault]{injectedStepFault{lastCrash}}
 		case _:
 			return false
 		}
@@ -722,7 +722,7 @@ func supervised(a Actor[int, int, machines.Decision[int, int]], signals []int, l
 
 func restarted(signals []int, n int) bool needs time.Scheduler {
 	let limit = ((n % 3) + 3) % 3
-	supervised(SuperviseLive(crashy(), 1, func(o int) {}, tasks.Restart{Limit: limit}), signals, limit, false)
+	supervised(SuperviseLive(crashy(), 1, func(o int) {}, tasks.Restart{limit}), signals, limit, false)
 }
 
 // Restarts is how many times a restarted after a defect (Supervise,
@@ -944,7 +944,7 @@ test SuperviseWithWindowAndBackoff {
 		}
 		match ExitOf(a) {
 		case Defected as d:
-			Restarts(a) == 2 && time.Clock.Now().Sub(start) == 3s && ReasonAs[injectedStepFault](d) == option.Some[injectedStepFault]{Value: injectedStepFault{Signal: 4}}
+			Restarts(a) == 2 && time.Clock.Now().Sub(start) == 3s && ReasonAs[injectedStepFault](d) == option.Some[injectedStepFault]{injectedStepFault{4}}
 		case _:
 			false
 		}
@@ -959,7 +959,7 @@ test SuperviseDurableWithRecoversAndBacksOff {
 	let ok = with context { time.Scheduler: c, time.Clock: c } {
 		let start = time.Clock.Now()
 		let a = SuperviseDurableLiveWith(crashy(), 1, func(o int) {}, policy, func() option.Option[int] { cell.Get() }, func(prev int, next int, sig int) {
-			cell.Set(option.Some[int]{Value: next})
+			cell.Set(option.Some[int]{next})
 		})
 		let _ = a.Ask(6) catch {
 		case Stopped:
@@ -991,7 +991,7 @@ test SuperviseDurableWithRecoversAndBacksOff {
 		}
 		match ExitOf(a) {
 		case Defected as d:
-			s1 == 7 && t1 == 1s && s2 == 8 && t2 == 3s && a.State() == 8 && Restarts(a) == 2 && time.Clock.Now().Sub(start) == 3s && ReasonAs[injectedStepFault](d) == option.Some[injectedStepFault]{Value: injectedStepFault{Signal: 4}}
+			s1 == 7 && t1 == 1s && s2 == 8 && t2 == 3s && a.State() == 8 && Restarts(a) == 2 && time.Clock.Now().Sub(start) == 3s && ReasonAs[injectedStepFault](d) == option.Some[injectedStepFault]{injectedStepFault{4}}
 		case _:
 			false
 		}
@@ -1010,8 +1010,8 @@ law RestartRecovers(signals []int, n int) {
 func recoveredRun(signals []int, n int) bool needs time.Scheduler {
 	let limit = ((n % 3) + 3) % 3
 	let cell = sync.NewRef[option.Option[int]](option.None)
-	let a = SuperviseDurableLive(crashy(), 1, func(o int) {}, tasks.Restart{Limit: limit}, func() option.Option[int] { cell.Get() }, func(prev int, next int, sig int) {
-		cell.Set(option.Some[int]{Value: next})
+	let a = SuperviseDurableLive(crashy(), 1, func(o int) {}, tasks.Restart{limit}, func() option.Option[int] { cell.Get() }, func(prev int, next int, sig int) {
+		cell.Set(option.Some[int]{next})
 	})
 	supervised(a, signals, limit, true)
 }
@@ -1043,14 +1043,14 @@ func parkedSave(clock time.Manual) bool needs time.Scheduler {
 		},
 		After: func(s int) option.Option[machines.Timeout[int]] {
 			if s == 0 {
-				return option.Some[machines.Timeout[int]]{Value: machines.Timeout[int]{In: 1s, Signal: 30}}
+				return option.Some[machines.Timeout[int]]{machines.Timeout[int]{In: 1s, Signal: 30}}
 			}
 			option.None
 		},
 		Work: func(s int) option.Option[func(send entry func(e int)) defects] { option.None },
 		Exit: func(s int) option.Option[func()] { option.None },
 	}
-	let a = SuperviseDurableLive(m, 4, func(o int) {}, tasks.Restart{Limit: 0}, func() option.Option[int] { option.None }, func(prev int, next int, sig int) {
+	let a = SuperviseDurableLive(m, 4, func(o int) {}, tasks.Restart{0}, func() option.Option[int] { option.None }, func(prev int, next int, sig int) {
 		if sig == 1 {
 			sync.Await(gate)
 		}
@@ -1127,7 +1127,7 @@ func holdsEnd(signals []int) bool needs time.Scheduler {
 		Work:  func(s int) option.Option[func(send entry func(e int)) defects] { option.None },
 		Exit:  func(s int) option.Option[func()] { option.None },
 	}
-	let a = SuperviseDurableLive(m, 1, func(o int) {}, tasks.Restart{Limit: signals.Len() + 1}, func() option.Option[int] { option.None }, func(prev int, next int, sig int) fails stepRefused {
+	let a = SuperviseDurableLive(m, 1, func(o int) {}, tasks.Restart{signals.Len() + 1}, func() option.Option[int] { option.None }, func(prev int, next int, sig int) fails stepRefused {
 		if ((sig%3)+3)%3 == 2 {
 			return stepRefused
 		}
@@ -1586,12 +1586,12 @@ func dropped(room int, n int) bool needs time.Scheduler {
 		}
 		kept = kept.Append(i)
 	}
-	let mut want = []Change[int]{Changed[int]{State: 0}}
+	let mut want = []Change[int]{Changed[int]{0}}
 	if missed > 0 {
-		want = want.Append(Overflowed{Missed: missed})
+		want = want.Append(Overflowed{missed})
 	}
 	for s in kept {
-		want = want.Append(Changed[int]{State: s})
+		want = want.Append(Changed[int]{s})
 	}
 	if got.Len() != want.Len() {
 		return false
@@ -1629,9 +1629,9 @@ func changesStop(k int) bool needs time.Scheduler {
 	calls == 1
 }
 
-func changedOf[S](s S) Change[S] { Changed[S]{State: s} }
+func changedOf[S](s S) Change[S] { Changed[S]{s} }
 
-func overflowedOf[S](n int) Change[S] { Overflowed{Missed: n} }
+func overflowedOf[S](n int) Change[S] { Overflowed{n} }
 
 // changesOf is the loop of Changes(a, room), built by changed and
 // overflowed.
@@ -1730,7 +1730,7 @@ law FailedIsExit(n int) {
 
 func boomStep(s int, e int) machines.Decision[int, int] fails Boom {
 	if e < 0 {
-		return Boom{At: s}
+		return Boom{s}
 	}
 	machines.Enter[int]{Next: s + 1}
 }
@@ -1826,14 +1826,14 @@ func ExitOf[S, E, O, F](a Actor[S, E, machines.Decision[S, O], F]) Exit[S, O, F]
 	if k == 2 {
 		failure(a) catch {
 		case err:
-			return Failed[F]{Error: err}
+			return Failed[F]{err}
 		}
 	}
 	if k == 3 {
 		let d = exitDefect(a)
 		return Defected{Reason: d.Text(), Defect: d}
 	}
-	Halted[S]{State: a.State()}
+	Halted[S]{a.State()}
 }
 
 // Ended is whether a has ended: true exactly when ExitOf of a would not
@@ -2054,7 +2054,7 @@ func Lookup[K comparable, S, E, D, F](r Registry[K, S, E, D, F], k K) option.Opt
 			r.entries.Update(func(m Map[K, registered[S, E, D, F]]) Map[K, registered[S, E, D, F]] { unregistered(m, k, n) })
 			return option.None
 		}
-		option.Some[Actor[S, E, D, F]]{Value: e.Value.Actor}
+		option.Some[Actor[S, E, D, F]]{e.Value.Actor}
 	case option.None:
 		option.None
 	}
@@ -2170,7 +2170,7 @@ func named(r Registry[int, int, int, machines.Decision[int, int]], k int) bool {
 // before the first. It does not wait.
 func Latest[S, E, D, F](a Actor[S, E, D, F]) option.Option[D] {
 	if hasLatest(a) {
-		option.Some[D]{Value: latest(a)}
+		option.Some[D]{latest(a)}
 	} else {
 		option.None
 	}

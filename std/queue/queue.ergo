@@ -144,7 +144,7 @@ law PollTakesTheFront(a int, b int) {
 	try q.Push(a)
 	try q.Push(b)
 	q.End()
-	q.Poll() == option.Some[int]{Value: a} && q.Poll() == option.Some[int]{Value: b} && q.Poll() == option.None
+	q.Poll() == option.Some[int]{a} && q.Poll() == option.Some[int]{b} && q.Poll() == option.None
 }
 
 // CapIsTheCapacity: Cap is the capacity New was given, whatever it holds.
@@ -165,7 +165,7 @@ law LenCountsUntaken(xs []int) {
 	let full = q.Len() == xs.Len()
 	let mut drained = true
 	for x in xs {
-		drained = drained && q.Poll() == option.Some[int]{Value: x}
+		drained = drained && q.Poll() == option.Some[int]{x}
 	}
 	full && drained && q.Len() == 0
 }
@@ -188,7 +188,7 @@ law PushAfterEndReleases() {
 	let seen = New[int](8)
 	let q = New[releaseCount](1)
 	q.End()
-	let r = releaseCount{Seen: seen}
+	let r = releaseCount{seen}
 	q.Push(r) catch {
 	case Closed:
 		return seen.Len() == 1
@@ -203,7 +203,7 @@ law DrainReleasesLeft(n int) {
 	if true {
 		let q = New[releaseCount](k)
 		for _ in 0..k {
-			let r = releaseCount{Seen: seen}
+			let r = releaseCount{seen}
 			try q.Push(r)
 		}
 	}

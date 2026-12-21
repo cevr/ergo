@@ -20,7 +20,7 @@ func LinesOf(src string) Lines {
 		at = at + k + 1
 		starts = starts.Append(uint32(at))
 	}
-	Lines{starts: starts}
+	Lines{starts}
 }
 
 // NumLines is the number of lines.

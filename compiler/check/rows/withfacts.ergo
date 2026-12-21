@@ -97,7 +97,7 @@ func withFacts(env rowEnv, w mut walker, s store.Store, k expr.Pkg, x dense.ID[s
 	for j in 0..n {
 		let i = n - 1 - j
 		let binds = match operandBinds(k, w.file, syntax.Item(tr, c.Args, i), 0) {
-		case option.Some{Value: bs}:
+		case option.Some{bs}:
 			bs
 		case option.None:
 			left = []dense.ID[store.TKey]{}
@@ -234,8 +234,8 @@ func operandBinds(k expr.Pkg, file int, a dense.ID[syntax.Node], depth int) opti
 	}
 	if kind == syntax.KIdent {
 		let name = types.NameText(p, x)
-		match localContext(k, file, x) {
-		case option.Some{Value: lit}:
+		match expr.LocalContext(k, file, x) {
+		case option.Some{lit}:
 			return bodyBinds(k, p, name, syntax.ContextLitOf(p.Tree, lit).Body, depth)
 		case option.None:
 		}
@@ -332,7 +332,7 @@ func bodyBinds(k expr.Pkg, p syntax.Parsed, name string, b dense.ID[syntax.Node]
 					}
 				case option.None:
 					match embeddedBinds(k, p, e.Key, depth) {
-					case option.Some{Value: bs}:
+					case option.Some{bs}:
 						embedded = embedded.Concat(bs)
 					case option.None:
 						return option.None
@@ -356,7 +356,7 @@ func bodyBinds(k expr.Pkg, p syntax.Parsed, name string, b dense.ID[syntax.Node]
 			out = out.Append(bd)
 		}
 	}
-	option.Some{Value: out}
+	option.Some{out}
 }
 
 // embeddedBinds is what the context the embedding key kn of a context of

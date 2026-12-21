@@ -69,9 +69,9 @@ law CopiesAgree(xs []int, ys []int, n int) {
 law MapCloneIsACopy(m Map[string, int], k string, v int) {
 	let c = m.Clone()
 	let c2 = c.Put(k, v)
-	let mut same = c.Len() == m.Len() && c2.Get(k) == Some[int]{Value: v}
+	let mut same = c.Len() == m.Len() && c2.Get(k) == Some[int]{v}
 	for key, val in m {
-		same = same && c.Get(key) == Some[int]{Value: val}
+		same = same && c.Get(key) == Some[int]{val}
 	}
 	same
 }

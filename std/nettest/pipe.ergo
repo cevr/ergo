@@ -13,7 +13,7 @@ import slices
 type Pipe { mem PipeNet } implements net.Network, net.UnixNetwork
 
 // NewPipe is an empty memory network.
-func NewPipe() Pipe { Pipe{mem: newPipeNet()} }
+func NewPipe() Pipe { Pipe{newPipeNet()} }
 
 func Listen(p Pipe, addr string) net.Listener fails net.ListenFailed { try p.mem.Listen(addr) }
 

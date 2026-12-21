@@ -65,9 +65,9 @@ func CaseEvidenceOf[S, E, V, O, Err, OpenErr, DriveErr](
 	case CampaignIncomplete as inc:
 		let why = pathStopReason(inc.Stop)
 		let msg = if why != "" { why } else { "preflight incomplete" }
-		testing.EvidenceIncomplete{Reason: msg}
+		testing.EvidenceIncomplete{msg}
 	case CampaignRefuted:
-		testing.EvidenceRefuted{Reason: "path mismatch observed"}
+		testing.EvidenceRefuted{"path mismatch observed"}
 	}
 	testing.CaseEvidence{
 		Tested:  cov.PathsCompleted,

@@ -27,7 +27,7 @@ func Exec(h Host, stmt string, args []Value) Result fails Unique | Serialization
 	case hostFailure as e:
 		try raise[hostResult](read(h.dialect, e))
 	}
-	Result{Affected: r.Affected}
+	Result{r.Affected}
 }
 
 func Query(h Host, stmt string, args []Value) []Row fails Unique | Serialization | Deadlock | Timeout | Closed | Other {
@@ -57,7 +57,7 @@ func Exec(t hostTx, stmt string, args []Value) Result fails Unique | Serializati
 	case hostFailure as e:
 		try raise[hostResult](read(t.Host.dialect, e))
 	}
-	Result{Affected: r.Affected}
+	Result{r.Affected}
 }
 
 func Query(t hostTx, stmt string, args []Value) []Row fails Unique | Serialization | Deadlock | Timeout | Closed | Other {
@@ -95,7 +95,7 @@ func savepointLine(t hostTx, stmt string) fails Timeout | Closed | Other {
 // dialect's reading of it.
 func read(d Dialect, e hostFailure) Failure {
 	if e.Closed {
-		return Closed{Message: e.Message}
+		return Closed{e.Message}
 	}
 	d.Classify(HostError{Code: e.Code, Constraint: e.Constraint, Message: e.Message})
 }
@@ -188,17 +188,17 @@ func fromHost(r hostResult) []Row {
 func value(h hostArg) Value {
 	match h.Kind {
 	case 1:
-		Int{N: h.N}
+		Int{h.N}
 	case 2:
-		Float{F: h.F}
+		Float{h.F}
 	case 3:
-		Bool{B: h.B}
+		Bool{h.B}
 	case 4:
-		Text{S: h.S}
+		Text{h.S}
 	case 5:
-		Bytes{B: h.Data}
+		Bytes{h.Data}
 	case 6:
-		Stamp{At: time.Unix(h.Sec, h.Nsec)}
+		Stamp{time.Unix(h.Sec, h.Nsec)}
 	case _:
 		Null
 	}

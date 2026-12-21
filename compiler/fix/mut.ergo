@@ -85,13 +85,13 @@ func IsGoSource(src string, fileImports []string) bool {
 		}
 		let ft = syntax.FuncTypeOf(tr, id)
 		match dense.Unpack(ft.Results) {
-		case option.Some{Value: fl}:
+		case option.Some{fl}:
 			if syntax.KindOf(tr, fl) == syntax.KFieldList {
 				let list = syntax.FieldListOf(tr, fl).List
 				for j in 0..syntax.Len(list) {
 					let f = syntax.FieldOf(tr, syntax.Item(tr, list, j))
 					match dense.Unpack(f.Type) {
-					case option.Some{Value: ty}:
+					case option.Some{ty}:
 						if syntax.KindOf(tr, ty) == syntax.KStarExpr {
 							let se = syntax.StarExprOf(tr, ty)
 							if syntax.TokKind(p, se.Star) == syntax.Mul {
@@ -168,7 +168,7 @@ func walkFieldsForStars(p syntax.Parsed, n dense.ID[syntax.Node], out mut []type
 	if k == syntax.KField {
 		let f = syntax.FieldOf(tr, n)
 		match dense.Unpack(f.Type) {
-		case option.Some{Value: ty}:
+		case option.Some{ty}:
 			walkTypeStars(p, ty, false, out, scratch)
 		case option.None:
 		}
@@ -234,7 +234,7 @@ func collectLentEdits(p syntax.Parsed) []Edit {
 			continue
 		}
 		match dense.Unpack(fd.TypeParams) {
-		case option.Some{Value: tp}:
+		case option.Some{tp}:
 			if syntax.KindOf(tr, tp) != syntax.KFieldList {
 				continue
 			}
@@ -244,9 +244,9 @@ func collectLentEdits(p syntax.Parsed) []Edit {
 				let fldNode = syntax.Item(tr, list, j)
 				let fld = syntax.FieldOf(tr, fldNode)
 				let hasConstraintLent = match dense.Unpack(fld.Lent) {
-				case option.Some{Value: ln}:
+				case option.Some{ln}:
 					match dense.Unpack(fld.Type) {
-					case option.Some{Value: ty}:
+					case option.Some{ty}:
 						edits = edits.Append(Edit{From: syntax.NodePos(p, ln), To: syntax.NodePos(p, ty), Replace: ""})
 					case option.None:
 					}
@@ -265,7 +265,7 @@ func collectLentEdits(p syntax.Parsed) []Edit {
 					continue
 				}
 				match dense.Unpack(fld.Type) {
-				case option.Some{Value: ty}:
+				case option.Some{ty}:
 					if syntax.KindOf(tr, ty) == syntax.KIdent {
 						let tok = syntax.NameOf(tr, ty).Tok
 						if tok >= 0 && syntax.TokText(p, tok) == "lent" && syntax.Len(fld.Names) > 0 {
@@ -294,7 +294,7 @@ func collectLentParamEdits(p syntax.Parsed, n dense.ID[syntax.Node], lentNames [
 			for j in 0..syntax.Len(list) {
 				let fld = syntax.FieldOf(tr, syntax.Item(tr, list, j))
 				match dense.Unpack(fld.Type) {
-				case option.Some{Value: ty}:
+				case option.Some{ty}:
 					if syntax.KindOf(tr, ty) == syntax.KIdent {
 						let tok = syntax.NameOf(tr, ty).Tok
 						if tok >= 0 && slices.Contains(lentNames, syntax.TokText(p, tok)) {

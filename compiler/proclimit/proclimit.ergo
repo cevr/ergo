@@ -40,12 +40,12 @@ func ParseSize(s string) uint64 fails SizeError {
 	}
 	let clean = strings.TrimSpace(numText)
 	if clean.Len() == 0 {
-		return SizeError{Message: "not a size: use bytes, KiB, MiB or GiB, or 0 for no limit"}
+		return SizeError{"not a size: use bytes, KiB, MiB or GiB, or 0 for no limit"}
 	}
 	for i in 0..clean.Len() {
 		let b = clean[i]
 		if b < byte('0') || b > byte('9') {
-			return SizeError{Message: "not a size: use bytes, KiB, MiB or GiB, or 0 for no limit"}
+			return SizeError{"not a size: use bytes, KiB, MiB or GiB, or 0 for no limit"}
 		}
 	}
 	let mut acc = uint64(0)
@@ -53,12 +53,12 @@ func ParseSize(s string) uint64 fails SizeError {
 	for i in 0..clean.Len() {
 		let digit = uint64(clean[i] - byte('0'))
 		if acc > maxDiv || (acc == maxDiv && digit > maxU64-acc*uint64(10)) {
-			return SizeError{Message: "size out of range"}
+			return SizeError{"size out of range"}
 		}
 		acc = acc*uint64(10) + digit
 	}
 	if acc > (maxU64 >> shift) {
-		return SizeError{Message: "size out of range"}
+		return SizeError{"size out of range"}
 	}
 	acc << shift
 }
@@ -95,7 +95,7 @@ func Limit(env []string, def uint64) uint64 fails SizeError {
 	}
 	ParseSize(val) catch {
 	case SizeError as e:
-		return SizeError{Message: "\(Variable)=\(strconv.Quote(val)): \(e.Message)"}
+		return SizeError{"\(Variable)=\(strconv.Quote(val)): \(e.Message)"}
 	}
 }
 

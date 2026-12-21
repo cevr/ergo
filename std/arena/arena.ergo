@@ -166,7 +166,7 @@ func Put[T](a mut Of[T], v T) Ref[T] {
 	a.live = a.live + 1
 	let at = a.free
 	if at == -1 {
-		a.slots = grow(a.slots, slot[T]{value: stored[T]{Value: v}, gen: 1, next: none})
+		a.slots = grow(a.slots, slot[T]{value: stored[T]{v}, gen: 1, next: none})
 		return Ref[T]{index: a.slots.Len() - 1, gen: 1}
 	}
 	a.free = reuse(&a.slots[at], v)
@@ -178,7 +178,7 @@ func Put[T](a mut Of[T], v T) Ref[T] {
 // borrow, so the lowered Go indexes the store once, as hand-written Go
 // does with a pointer to the slot.
 func reuse[T](s mut slot[T], v own T) int {
-	s.value = stored[T]{Value: v}
+	s.value = stored[T]{v}
 	s.gen = s.gen + 1
 	s.next
 }

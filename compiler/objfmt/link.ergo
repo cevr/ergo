@@ -231,7 +231,7 @@ func linkAssignGot(ls mut linkSet) int {
 			}
 			let key = linkGotKey(ls.ins[i], i, int(ls.ins[i].d.RelocSyms[r]))
 			match slots.Get(key) {
-			case option.Some{Value: k}:
+			case option.Some{k}:
 				got = got.Append(k)
 			case option.None:
 				slots[key] = n
@@ -439,7 +439,7 @@ func linkGlobals(ins []linkIn) Map[string, linkDef] fails NotLinked {
 			}
 			let weak = d.SymBinds[s] == BindWeak
 			match defs.Get(name) {
-			case option.Some{Value: prev}:
+			case option.Some{prev}:
 				if !prev.weak && !weak {
 					return linkRefuse("symbol", "\(name) is defined twice: inputs \(prev.input) and \(i)")
 				}
@@ -464,7 +464,7 @@ func linkResolve(ls mut linkSet, defs Map[string, linkDef]) fails NotLinked {
 				// reference, this input's own too, reaches one address.
 				if ls.ins[i].d.SymBinds[s] == BindWeak {
 					match defs.Get(ls.ins[i].d.SymNames[s]) {
-					case option.Some{Value: def}:
+					case option.Some{def}:
 						if def.input != i {
 							ls.ins[i].symAt[s] = ls.ins[def.input].symAt[def.sym]
 						}
@@ -475,7 +475,7 @@ func linkResolve(ls mut linkSet, defs Map[string, linkDef]) fails NotLinked {
 			}
 			let name = ls.ins[i].d.SymNames[s]
 			match defs.Get(name) {
-			case option.Some{Value: def}:
+			case option.Some{def}:
 				ls.ins[i].symAt[s] = ls.ins[def.input].symAt[def.sym]
 			case option.None:
 				if ls.ins[i].d.SymBinds[s] != BindWeak {
@@ -704,7 +704,7 @@ func linkSymtab(w mut Buf, ins []linkIn, defs Map[string, linkDef], lay linkLayo
 			let name = d.SymNames[s]
 			let def = defs.Get(name)
 			let mine = match def {
-			case option.Some{Value: x}:
+			case option.Some{x}:
 				x.input == i && x.sym == s
 			case option.None:
 				false
@@ -754,7 +754,7 @@ func linkSecHdr(w mut Buf, name uint32, kind uint32, flags uint64, addr uint64, 
 func linkReached(ins []linkIn, entry string) []linkIn fails NotLinked {
 	let defs = try linkGlobals(ins)
 	let root = match defs.Get(entry) {
-	case option.Some{Value: e}:
+	case option.Some{e}:
 		e.input
 	case option.None:
 		return ins
@@ -774,7 +774,7 @@ func linkReached(ins []linkIn, entry string) []linkIn fails NotLinked {
 				continue
 			}
 			match defs.Get(d.SymNames[s]) {
-			case option.Some{Value: def}:
+			case option.Some{def}:
 				if !kept[def.input] {
 					kept[def.input] = true
 					work = work.Append(def.input)
@@ -823,7 +823,7 @@ func linkELF64(objs [][]byte, entry string) Linked fails NotLinked {
 	}
 	let elfMachine = ins[0].d.Machine
 	let page = if elfMachine == ElfMachineAArch64 { uint64(65536) } else { linkPage }
-	let mut ls = linkSet{ins: ins}
+	let mut ls = linkSet{ins}
 	st.GotSlots = linkAssignGot(&ls)
 	let lay = try linkLay(&ls, st.GotSlots, page)
 	linkDefined(&ls, lay)
@@ -835,7 +835,7 @@ func linkELF64(objs [][]byte, entry string) Linked fails NotLinked {
 	}
 	ins = ls.ins
 	let entryAt = match defs.Get(entry) {
-	case option.Some{Value: e}:
+	case option.Some{e}:
 		ins[e.input].symAt[e.sym]
 	case option.None:
 		return linkRefuse("entry", "entry symbol \(entry) is not defined")
@@ -1177,13 +1177,13 @@ func linkAddStaticArchives(objs [][]byte, archives [][]byte) [][]byte fails NotL
 			}
 			for nm in cands[j].defs {
 				let needed = match need.Get(nm) {
-				case option.Some{Value: _}:
+				case option.Some{_}:
 					true
 				case option.None:
 					false
 				}
 				let have = match defined.Get(nm) {
-				case option.Some{Value: _}:
+				case option.Some{_}:
 					true
 				case option.None:
 					false
@@ -1243,13 +1243,13 @@ func linkSampleObject(j int, k int, seed uint32) Object fails UndefinedLabel {
 
 func linkCallLands(l Linked, o Object, j int) bool {
 	let from = match l.Syms.Get("f\(j)") {
-	case option.Some{Value: v}:
+	case option.Some{v}:
 		v
 	case option.None:
 		return false
 	}
 	let to = match l.Syms.Get("f\(j + 1)") {
-	case option.Some{Value: v}:
+	case option.Some{v}:
 		v
 	case option.None:
 		return false
@@ -1309,7 +1309,7 @@ law LinkStartsNoProcess(seed uint32) {
 		calls = calls && linkCallLands(l, built[j], j)
 	}
 	let entryOk = match l.Syms.Get(DevStartSym) {
-	case option.Some{Value: v}:
+	case option.Some{v}:
 		v == l.Entry
 	case option.None:
 		false
@@ -1509,7 +1509,7 @@ law LinkKeepsWhatIsReached(seed uint32) {
 
 func linkSym(l Linked, name string) uint64 {
 	match l.Syms.Get(name) {
-	case option.Some{Value: v}:
+	case option.Some{v}:
 		v
 	case option.None:
 		uint64(0)

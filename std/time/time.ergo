@@ -411,7 +411,7 @@ func Intersect(a Interval, b Interval) option.Option[Interval] {
 	if !Overlaps(a, b) {
 		return option.None
 	}
-	option.Some[Interval]{Value: Interval{start: Max(a.start, b.start), end: Min(a.end, b.end)}}
+	option.Some[Interval]{Interval{start: Max(a.start, b.start), end: Min(a.end, b.end)}}
 }
 
 // IntervalContainsStart: NewInterval fails exactly when end is before

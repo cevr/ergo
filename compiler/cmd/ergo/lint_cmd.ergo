@@ -1551,7 +1551,7 @@ func canonicalSiteKey(
 			collectWorkspaceModuleDirs(dir, "", modDirs)
 		}
 		match (*modDirs).Get(f.Module) {
-		case option.Some{Value: relMod}:
+		case option.Some{relMod}:
 			if relMod != "" && relMod != "." {
 				relFile = lint.CleanSlashPath(relMod + "/" + relFile)
 			}
@@ -1617,7 +1617,7 @@ func parseGoOrErgoModuleName(text string) string {
 
 func findingEnclosingDecl(absPath string, offset int, parsedCache mut Map[string, syntax.Parsed]) string needs fs.Files {
 	let p = match (*parsedCache).Get(absPath) {
-	case option.Some{Value: cached}:
+	case option.Some{cached}:
 		cached
 	case option.None:
 		let src = fs.Files.ReadFile(absPath) catch {
@@ -2132,7 +2132,7 @@ test LintCmdMetricsTableWorstFirstJSONAndDiff {
 	}
 	let rec = io.NewRecorder()
 	let code = with context {
-		exec.Runner: exec.Script{Results: Map[string, exec.Result]{}},
+		exec.Runner: exec.Script{Map[string, exec.Result]{}},
 		fs.Files:    mem,
 		fs.Writes:   mem,
 		io.Stdout:   rec,
@@ -2147,7 +2147,7 @@ test LintCmdMetricsTableWorstFirstJSONAndDiff {
 	assert strings.Index(text, "\"Bad\"") < strings.Index(text, "\"Plain\"")
 	let recDiff = io.NewRecorder()
 	let codeDiff = with context {
-		exec.Runner: exec.Script{Results: Map[string, exec.Result]{}},
+		exec.Runner: exec.Script{Map[string, exec.Result]{}},
 		fs.Files:    mem,
 		fs.Writes:   mem,
 		io.Stdout:   recDiff,

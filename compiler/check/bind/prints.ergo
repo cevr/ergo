@@ -101,7 +101,7 @@ func cutOf(p syntax.Parsed, d dense.ID[syntax.Node]) (int, int) {
 			return (0, 0)
 		}
 		match dense.Unpack(fd.Body) {
-		case option.Some{Value: body}:
+		case option.Some{body}:
 			(syntax.NodePos(p, body), syntax.NodeEnd(p, body))
 		case option.None:
 			(0, 0)
@@ -109,7 +109,7 @@ func cutOf(p syntax.Parsed, d dense.ID[syntax.Node]) (int, int) {
 	case syntax.TestDecl as td:
 		// A harness member `test H` has no body.
 		match dense.Unpack(td.Body) {
-		case option.Some{Value: tb}:
+		case option.Some{tb}:
 			(syntax.NodePos(p, tb), syntax.NodeEnd(p, tb))
 		case option.None:
 			(0, 0)

@@ -200,7 +200,7 @@ law SortByIsSorted(xs []int) { IsSortedBy(SortBy(xs, cmp.Natural[int]), cmp.Natu
 // SortByIsAPermutation: SortBy's result holds the elements of xs, each as
 // often, under any order, a backward one too.
 law SortByIsAPermutation(xs []int) {
-	let sorted = SortBy(xs, cmp.Reverse[int, cmp.Natural[int]]{Of: cmp.Natural[int]})
+	let sorted = SortBy(xs, cmp.Reverse[int, cmp.Natural[int]]{cmp.Natural[int]})
 	let mut same = sorted.Len() == xs.Len()
 	for x in xs {
 		same = same && count(sorted, x) == count(xs, x)
@@ -455,7 +455,7 @@ func Max[T cmp.Ordered](xs []T) option.Option[T] {
 	if xs.Len() == 0 {
 		option.None
 	} else {
-		option.Some[T]{Value: largest(xs)}
+		option.Some[T]{largest(xs)}
 	}
 }
 
@@ -466,7 +466,7 @@ law MaxIsLastSorted(xs []int) {
 	if s.Len() == 0 {
 		return Max(xs) == option.None && Min(xs) == option.None
 	}
-	Max(xs) == option.Some[int]{Value: s[s.Len()-1]} && Min(xs) == option.Some[int]{Value: s[0]}
+	Max(xs) == option.Some[int]{s[s.Len()-1]} && Min(xs) == option.Some[int]{s[0]}
 }
 
 // Min is the smallest element of xs, or None when xs is empty.
@@ -474,7 +474,7 @@ func Min[T cmp.Ordered](xs []T) option.Option[T] {
 	if xs.Len() == 0 {
 		option.None
 	} else {
-		option.Some[T]{Value: smallest(xs)}
+		option.Some[T]{smallest(xs)}
 	}
 }
 
@@ -518,7 +518,7 @@ func Last[T](xs []T) option.Option[T] {
 	if xs.Len() == 0 {
 		option.None
 	} else {
-		option.Some[T]{Value: xs[xs.Len()-1]}
+		option.Some[T]{xs[xs.Len()-1]}
 	}
 }
 
@@ -528,7 +528,7 @@ law LastIsFinalElement(xs []int) {
 	if xs.Len() == 0 {
 		return Last(xs) == option.None
 	}
-	Last(xs) == option.Some[int]{Value: xs[xs.Len()-1]}
+	Last(xs) == option.Some[int]{xs[xs.Len()-1]}
 }
 
 // Ascending is a slice in ascending order. Its field is unexported, so
@@ -538,7 +538,7 @@ law LastIsFinalElement(xs []int) {
 type Ascending[T cmp.Ordered] { xs []T }
 
 // Ascend is a sorted copy of xs, as Sort is; xs is unchanged.
-func Ascend[T cmp.Ordered](xs []T) Ascending[T] { Ascending[T]{xs: Sort(xs)} }
+func Ascend[T cmp.Ordered](xs []T) Ascending[T] { Ascending[T]{Sort(xs)} }
 
 // AscendOrders: the items of Ascend(xs) are in ascending order.
 law AscendOrders(xs []int) { isSorted(Items(Ascend(xs))) }
@@ -727,7 +727,7 @@ func BinarySearch[T cmp.Ordered](a Ascending[T], x T) option.Option[int] {
 	if i < 0 {
 		option.None
 	} else {
-		option.Some[int]{Value: i}
+		option.Some[int]{i}
 	}
 }
 
@@ -752,7 +752,7 @@ law BinarySearchFindsNaN(xs []int) {
 	let fixed = Ascend([]float64{nan, -2.5, 1.5})
 	let a = Ascend(Transform(xs, func(x int) float64 { float64(x) }).Append(nan).Append(1.5).Append(-2.5))
 	let s = Items(a)
-	let fixedFound = BinarySearch(fixed, nan) == option.Some[int]{Value: 0} && BinarySearch(fixed, -2.5) == option.Some[int]{Value: 1}
+	let fixedFound = BinarySearch(fixed, nan) == option.Some[int]{0} && BinarySearch(fixed, -2.5) == option.Some[int]{1}
 	let nanFound = match BinarySearch(a, nan) {
 	case option.Some[int] as i:
 		i.Value == 0 && math.IsNaN(s[0])
@@ -825,7 +825,7 @@ func perRun(h counter, runs int, f func()) int { allocs.PerRun(h.c, runs, f) }
 
 // counts is the context counted's law runs under (types.md, Laws 10): only
 // the test's ambient makes the counter.
-let counts = context needs TestAmbient { counted: counter{c: allocs.New()} }
+let counts = context needs TestAmbient { counted: counter{allocs.New()} }
 
 // Values is xs as a Seq: each element, in order.
 func Values[T](xs []T) core.Seq[T] { collections.FromSlice(xs) }

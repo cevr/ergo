@@ -4,7 +4,7 @@
 type Scan { tables Tables } implements Reader
 
 // ScanOf is the reference reader of t.
-func ScanOf(t Tables) Scan { Scan{tables: t} }
+func ScanOf(t Tables) Scan { Scan{t} }
 
 // NewScan is the reference reader of the tables Generated(seed) makes:
 // the provider a law run builds.
@@ -58,7 +58,7 @@ func Symbol(s Scan, a string) Decl fails NoSymbol | Ambiguous {
 				}
 			}
 		}
-		return NoSymbol{Address: a}
+		return NoSymbol{a}
 	}
 	let mut candidates = []Decl{}
 	for p in s.tables.Packages {
@@ -69,7 +69,7 @@ func Symbol(s Scan, a string) Decl fails NoSymbol | Ambiguous {
 		}
 	}
 	if candidates.Len() == 0 {
-		return NoSymbol{Address: a}
+		return NoSymbol{a}
 	}
 	if candidates.Len() > 1 {
 		let mut handles = []string{}
@@ -105,7 +105,7 @@ func scanHandle(t Tables, h string, a string) Decl fails NoSymbol {
 			}
 		}
 	}
-	NoSymbol{Address: a}
+	NoSymbol{a}
 }
 
 // summaryOf is the summary of the tables t.

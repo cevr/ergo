@@ -423,15 +423,15 @@ func DecodeStateJSON(raw string) State fails BudgetError {
 	let codec = json.Codec[json.Value]{MaxBytes: 0, MaxDepth: 0}
 	let root = json.Decode(codec, raw) catch {
 	case json.Malformed as e:
-		return BudgetError{Message: e.Reason}
+		return BudgetError{e.Reason}
 	case _:
-		return BudgetError{Message: "malformed budget state json"}
+		return BudgetError{"malformed budget state json"}
 	}
 	let obj = match root {
 	case json.Object as o:
 		o
 	case _:
-		return BudgetError{Message: "budget state must be object"}
+		return BudgetError{"budget state must be object"}
 	}
 	let mut st = NewState()
 	for m in obj.Members {
@@ -458,7 +458,7 @@ func EncodePeaksJSON(peaks Map[string, uint64]) string {
 	for k in keys {
 		t.Key(k)
 		let val = match peaks.Get(k) {
-		case option.Some{Value: v}:
+		case option.Some{v}:
 			v
 		case option.None:
 			uint64(0)
@@ -474,9 +474,9 @@ func DecodePeaksJSON(raw string) Map[string, uint64] fails BudgetError {
 	let codec = json.Codec[json.Value]{MaxBytes: 0, MaxDepth: 0}
 	let root = json.Decode(codec, raw) catch {
 	case json.Malformed as e:
-		return BudgetError{Message: e.Reason}
+		return BudgetError{e.Reason}
 	case _:
-		return BudgetError{Message: "malformed peaks json"}
+		return BudgetError{"malformed peaks json"}
 	}
 	let mut out = Map[string, uint64]{}
 	match root {
@@ -489,7 +489,7 @@ func DecodePeaksJSON(raw string) Map[string, uint64] fails BudgetError {
 		}
 		out
 	case _:
-		return BudgetError{Message: "peaks json must be object"}
+		return BudgetError{"peaks json must be object"}
 	}
 }
 
@@ -543,7 +543,7 @@ func chargeWaiter(s mut State, r Rules, i int) {
 	let mut w = s.Waiters[i]
 	if r.HasPeaks && r.Memory > uint64(0) {
 		let peak = match r.Peaks.Get(w.Key) {
-		case option.Some{Value: v}:
+		case option.Some{v}:
 			v
 		case option.None:
 			uint64(0)
@@ -692,7 +692,7 @@ func parseEntryList(v json.Value) []Entry fails BudgetError {
 		}
 		out
 	case _:
-		return BudgetError{Message: "entries must be array or null"}
+		return BudgetError{"entries must be array or null"}
 	}
 }
 
@@ -701,7 +701,7 @@ func parseEntryObj(v json.Value) Entry fails BudgetError {
 	case json.Object as o:
 		o
 	case _:
-		return BudgetError{Message: "entry must be object"}
+		return BudgetError{"entry must be object"}
 	}
 	let mut e = Entry{
 		ID:      "",
@@ -752,7 +752,7 @@ func jsonStr(v json.Value) string fails BudgetError {
 	case json.Str as s:
 		s.Value
 	case _:
-		return BudgetError{Message: "expected string"}
+		return BudgetError{"expected string"}
 	}
 }
 
@@ -761,7 +761,7 @@ func jsonBool(v json.Value) bool fails BudgetError {
 	case json.Boolean as b:
 		b.Value
 	case _:
-		return BudgetError{Message: "expected bool"}
+		return BudgetError{"expected bool"}
 	}
 }
 
@@ -771,14 +771,14 @@ func jsonNumToU64(v json.Value) uint64 fails BudgetError {
 		let raw = json.Encode(json.Codec[json.Value]{MaxBytes: 0, MaxDepth: 0}, v)
 		parseBudgetU64(raw)
 	case _:
-		return BudgetError{Message: "expected number"}
+		return BudgetError{"expected number"}
 	}
 }
 
 func parseBudgetU64(s string) uint64 fails BudgetError {
 	let clean = strings.TrimSpace(s)
 	if clean.Len() == 0 {
-		return BudgetError{Message: "empty uint64"}
+		return BudgetError{"empty uint64"}
 	}
 	let mut acc = uint64(0)
 	let maxU = ^uint64(0)
@@ -786,11 +786,11 @@ func parseBudgetU64(s string) uint64 fails BudgetError {
 	for i in 0..clean.Len() {
 		let b = clean[i]
 		if b < byte('0') || b > byte('9') {
-			return BudgetError{Message: "invalid uint64"}
+			return BudgetError{"invalid uint64"}
 		}
 		let d = uint64(b - byte('0'))
 		if acc > maxDiv || (acc == maxDiv && d > maxU-acc*uint64(10)) {
-			return BudgetError{Message: "uint64 overflow"}
+			return BudgetError{"uint64 overflow"}
 		}
 		acc = acc*uint64(10) + d
 	}

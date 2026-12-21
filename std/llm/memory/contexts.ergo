@@ -17,9 +17,9 @@ import testing
 // conversation gets reply n, and an ask past the last reply fails
 // InvalidResponse.
 func lawScript() Scripted {
-	let broke llm.Failure = llm.Transport{Reason: "reset"}
+	let broke llm.Failure = llm.Transport{"reset"}
 	let busy llm.Failure = llm.Overloaded
-	NewScripted([]string{"the ", "answer"}, []string{"find"}, false, []Reply{Breaks{Deltas: []llm.Delta{llm.Text{Text: "par"}}, Failure: broke}, Fails{Failure: busy}, Cuts{Deltas: []llm.Delta{llm.Text{Text: "cut"}}}})
+	NewScripted([]string{"the ", "answer"}, []string{"find"}, false, []Reply{Breaks{Deltas: []llm.Delta{llm.Text{"par"}}, Failure: broke}, Fails{busy}, Cuts{[]llm.Delta{llm.Text{"cut"}}}})
 }
 
 // lawRetry is Retry over the script, on one virtual clock for its time and
@@ -34,7 +34,7 @@ func lawRetry() llm.Retry {
 // falls to the script.
 func lawFallback() llm.Fallback {
 	let down llm.Failure = llm.Overloaded
-	llm.Fallback{Members: []llm.Model{Scripted{Replies: []Reply{}}, Scripted{Replies: []Reply{Fails{Failure: down}}}, lawScript()}}
+	llm.Fallback{[]llm.Model{Scripted{[]Reply{}}, Scripted{[]Reply{Fails{down}}}, lawScript()}}
 }
 
 // lawHeld is a Held over the script's first reply, open, so its member

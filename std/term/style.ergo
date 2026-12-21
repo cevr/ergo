@@ -7,28 +7,28 @@ import strings
 type Color = DefaultColor{} | Basic{N int} | Indexed{N int} | RGB{R int, G int, B int}
 
 // Black is basic ANSI colour 0.
-let Black = Basic{N: 0}
+let Black = Basic{0}
 
 // Red is basic ANSI colour 1.
-let Red = Basic{N: 1}
+let Red = Basic{1}
 
 // Green is basic ANSI colour 2.
-let Green = Basic{N: 2}
+let Green = Basic{2}
 
 // Yellow is basic ANSI colour 3.
-let Yellow = Basic{N: 3}
+let Yellow = Basic{3}
 
 // Blue is basic ANSI colour 4.
-let Blue = Basic{N: 4}
+let Blue = Basic{4}
 
 // Magenta is basic ANSI colour 5.
-let Magenta = Basic{N: 5}
+let Magenta = Basic{5}
 
 // Cyan is basic ANSI colour 6.
-let Cyan = Basic{N: 6}
+let Cyan = Basic{6}
 
 // White is basic ANSI colour 7.
-let White = Basic{N: 7}
+let White = Basic{7}
 
 // Style is the colours and text attributes painted onto a string.
 type Style { Fg Color, Bg Color, Bold bool, Dim bool, Italic bool, Underline bool, Reverse bool, Strike bool }
@@ -59,13 +59,13 @@ type Never {} implements Colors
 func On(_ Never) bool { false }
 
 let onTerminal = context {
-	Colors: Decide(Env{NoColor: option.None, ForceColor: option.None, Term: option.Some[string]{Value: "xterm-256color"}, ColorTerm: option.None, Terminal: true}),
-	Depth:  Decide(Env{NoColor: option.None, ForceColor: option.None, Term: option.Some[string]{Value: "xterm-256color"}, ColorTerm: option.None, Terminal: true}),
+	Colors: Decide(Env{NoColor: option.None, ForceColor: option.None, Term: option.Some[string]{"xterm-256color"}, ColorTerm: option.None, Terminal: true}),
+	Depth:  Decide(Env{NoColor: option.None, ForceColor: option.None, Term: option.Some[string]{"xterm-256color"}, ColorTerm: option.None, Terminal: true}),
 }
 
 let onDumbTerminal = context {
-	Colors: Decide(Env{NoColor: option.None, ForceColor: option.None, Term: option.Some[string]{Value: "dumb"}, ColorTerm: option.None, Terminal: true}),
-	Depth:  Decide(Env{NoColor: option.None, ForceColor: option.None, Term: option.Some[string]{Value: "dumb"}, ColorTerm: option.None, Terminal: true}),
+	Colors: Decide(Env{NoColor: option.None, ForceColor: option.None, Term: option.Some[string]{"dumb"}, ColorTerm: option.None, Terminal: true}),
+	Depth:  Decide(Env{NoColor: option.None, ForceColor: option.None, Term: option.Some[string]{"dumb"}, ColorTerm: option.None, Terminal: true}),
 }
 
 // Paint is text wrapped in s's SGR sequence and Reset when Colors is on
@@ -308,11 +308,11 @@ law SGRIsTheTable() {
 	let p = Plain
 		SGR(p) == "" &&
 		SGR(Style{..p, Fg: Red}) == "\x1b[31m" &&
-		SGR(Style{..p, Fg: Basic{N: 9}}) == "\x1b[91m" &&
+		SGR(Style{..p, Fg: Basic{9}}) == "\x1b[91m" &&
 		SGR(Style{..p, Bg: Blue}) == "\x1b[44m" &&
-		SGR(Style{..p, Bg: Basic{N: 15}}) == "\x1b[107m" &&
-		SGR(Style{..p, Fg: Indexed{N: 208}}) == "\x1b[38;5;208m" &&
-		SGR(Style{..p, Bg: Indexed{N: 300}}) == "\x1b[48;5;255m" &&
+		SGR(Style{..p, Bg: Basic{15}}) == "\x1b[107m" &&
+		SGR(Style{..p, Fg: Indexed{208}}) == "\x1b[38;5;208m" &&
+		SGR(Style{..p, Bg: Indexed{300}}) == "\x1b[48;5;255m" &&
 		SGR(Style{..p, Fg: RGB{R: 255, G: 128, B: -4}}) == "\x1b[38;2;255;128;0m" &&
 		SGR(Style{..p, Bold: true}) == "\x1b[1m" &&
 		SGR(Style{..p, Bold: true, Underline: true, Fg: Green, Bg: Black}) == "\x1b[1;4;32;40m" &&
@@ -359,9 +359,9 @@ func drawColor(k int, n int) Color {
 	case 0:
 		DefaultColor
 	case 1:
-		Basic{N: v % 20}
+		Basic{v % 20}
 	case 2:
-		Indexed{N: v}
+		Indexed{v}
 	case _:
 		RGB{R: v, G: 255 - v, B: v / 2}
 	}

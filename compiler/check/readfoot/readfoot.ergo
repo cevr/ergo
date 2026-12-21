@@ -70,7 +70,7 @@ type DepReadResolver { Read func(Callee, int) Foot }
 // UnknownDeps is the resolver that knows no import: every parameter of
 // an imported function reads all.
 func UnknownDeps() DepReadResolver {
-	DepReadResolver{Read: func(_ Callee, _ int) Foot { Foot{Mode: ReadAll, Paths: [][]string{}} }}
+	DepReadResolver{func(_ Callee, _ int) Foot { Foot{Mode: ReadAll, Paths: [][]string{}} }}
 }
 
 // Params is the number of value parameters frame f has.
@@ -181,10 +181,10 @@ func Of(s store.Store, k expr.Pkg, t expr.Typer, fp footprint.Facts, deps DepRea
 			let v = w.mode.Len()
 			w.paths = w.paths.Append([]string{})
 			match dense.Unpack(nm) {
-			case option.Some{Value: name}:
+			case option.Some{name}:
 				let at = bind.PNodeOf(k.Ps, f.File, name)
 				let ty = match expr.DefType(t, at) {
-				case option.Some{Value: d}:
+				case option.Some{d}:
 					dense.OptOf(d)
 				case option.None:
 					dense.NoID[store.TKey]()
@@ -205,7 +205,7 @@ func Of(s store.Store, k expr.Pkg, t expr.Typer, fp footprint.Facts, deps DepRea
 	for i, f in k.Fns {
 		if live[i] {
 			match dense.Unpack(f.Body) {
-			case option.Some{Value: b}:
+			case option.Some{b}:
 				walk(&w, s, k, t, fnStart, deps, f.File, b)
 			case option.None:
 			}
@@ -229,7 +229,7 @@ func walkable(k expr.Pkg, f expr.Fn) bool {
 
 func isPointer(s store.Store, ty dense.Opt[store.TKey]) bool {
 	match dense.Unpack(ty) {
-	case option.Some{Value: t}:
+	case option.Some{t}:
 		store.KindOfType(s, t) == store.KPointer
 	case option.None:
 		false
@@ -269,7 +269,7 @@ func typeAt(w work, k expr.Pkg, file int, x dense.ID[syntax.Node]) dense.Opt[sto
 // that is absent or a variant's.
 func isField(s store.Store, k expr.Pkg, w work, ty dense.Opt[store.TKey], name string) bool {
 	let t = match dense.Unpack(ty) {
-	case option.Some{Value: t0}:
+	case option.Some{t0}:
 		t0
 	case option.None:
 		return false
@@ -277,7 +277,7 @@ func isField(s store.Store, k expr.Pkg, w work, ty dense.Opt[store.TKey], name s
 	let kind = store.KindOfType(s, t)
 	if kind == store.KNamed {
 		match w.recs.Get(store.TypeNameText(s, store.ArgOf(s, t))) {
-		case option.Some{Value: r}:
+		case option.Some{r}:
 			return hasField(k.Recs[r], name)
 		case option.None:
 			return false
@@ -443,7 +443,7 @@ func call(w mut work, s store.Store, k expr.Pkg, t expr.Typer, fnStart []int, de
 		stack = arg(w, s, k, t, fnStart, deps, file, tg, j+first, syntax.Item(tr, c.Args, j), stack)
 	}
 	match dense.Unpack(c.Trailing) {
-	case option.Some{Value: tb}:
+	case option.Some{tb}:
 		stack = stack.Append(uint32(dense.Index(tb)))
 	case option.None:
 	}

@@ -23,15 +23,15 @@ let onRangeHost = context needs os.TestAmbient {
 func rangeProgram(dir string, src string) mir.Program fails fromcheck.Refused | nb2.CheckFailed needs fs.Writes | fs.Files | modcheck.Expander {
 	fs.Writes.MkdirAll(dir) catch {
 	case _:
-		return fromcheck.Refused{Why: "mkdir \(dir)"}
+		return fromcheck.Refused{"mkdir \(dir)"}
 	}
 	fs.Writes.WriteFile(dir+"/ergo.mod", "module prog\n") catch {
 	case _:
-		return fromcheck.Refused{Why: "write \(dir)/ergo.mod"}
+		return fromcheck.Refused{"write \(dir)/ergo.mod"}
 	}
 	fs.Writes.WriteFile(dir+"/prog.ergo", src) catch {
 	case _:
-		return fromcheck.Refused{Why: "write \(dir)/prog.ergo"}
+		return fromcheck.Refused{"write \(dir)/prog.ergo"}
 	}
 	Insert(try nb2.Compile(dir, "", []string{"."}, "prog", "Main"))
 }

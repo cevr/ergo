@@ -308,7 +308,7 @@ func TestLogFlag(args []string) string {
 		}
 		let trimmed = strings.TrimPrefix(arg, "-")
 		let (name, value, hasValue) = match strings.Cut(trimmed, "=") {
-		case option.Some{Value: h}:
+		case option.Some{h}:
 			(h.Before, h.After, true)
 		case option.None:
 			(trimmed, "", false)
@@ -373,7 +373,7 @@ func ModuleRoot(startDir string) option.Option[string] needs fs.Files {
 			continue
 		}
 		let _ = found
-		return option.Some[string]{Value: dir}
+		return option.Some[string]{dir}
 	}
 	option.None
 }

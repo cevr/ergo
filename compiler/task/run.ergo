@@ -37,9 +37,9 @@ func StatedEnv(host []string, names []string, extra []string) ChildEnv {
 	let mut m = Map[string, string]{}
 	for kv in host {
 		match strings.Cut(kv, "=") {
-		case option.Some{Value: h}:
+		case option.Some{h}:
 			let named = match want.Get(h.Before) {
-			case option.Some{Value: v}:
+			case option.Some{v}:
 				v
 			case option.None:
 				false
@@ -52,7 +52,7 @@ func StatedEnv(host []string, names []string, extra []string) ChildEnv {
 	}
 	for kv in extra {
 		match strings.Cut(kv, "=") {
-		case option.Some{Value: h}:
+		case option.Some{h}:
 			m = m.Put(h.Before, h.After)
 		case option.None:
 		}
@@ -65,7 +65,7 @@ func StatedEnv(host []string, names []string, extra []string) ChildEnv {
 	let mut entries = []string{}
 	for k in keys {
 		match m.Get(k) {
-		case option.Some{Value: v}:
+		case option.Some{v}:
 			entries = entries.Append(k + "=" + v)
 		case option.None:
 		}
@@ -75,7 +75,7 @@ func StatedEnv(host []string, names []string, extra []string) ChildEnv {
 			entries = entries.Append("\x00unset " + n)
 		}
 	}
-	ChildEnv{Entries: entries}
+	ChildEnv{entries}
 }
 
 // EnvKey is the environment as a key part, one entry per line. The lent
@@ -86,7 +86,7 @@ func EnvKey(env ChildEnv) string {
 	for kv in env.Entries {
 		let mut line = kv
 		match strings.Cut(kv, "=") {
-		case option.Some{Value: h}:
+		case option.Some{h}:
 			if h.Before == budget.GrantEnv {
 				line = h.Before + "=(lent grant)"
 			}
@@ -103,7 +103,7 @@ func Environ(env ChildEnv) Map[string, string] {
 	for kv in env.Entries {
 		if !strings.HasPrefix(kv, "\x00") {
 			match strings.Cut(kv, "=") {
-			case option.Some{Value: h}:
+			case option.Some{h}:
 				out = out.Put(h.Before, h.After)
 			case option.None:
 			}
@@ -143,11 +143,11 @@ func RunScratchDir(root string) string fails RunFailure needs fs.Files | fs.Writ
 	}
 	let dir = fs.MkdirTemp(parent, ScratchPrefix) catch {
 	case fs.NotFound as nf:
-		return RunFailure{Message: nf.Path + ": not found"}
+		return RunFailure{nf.Path + ": not found"}
 	case fs.Denied as dn:
-		return RunFailure{Message: dn.Path + ": permission denied"}
+		return RunFailure{dn.Path + ": permission denied"}
 	case fs.Failed as ff:
-		return RunFailure{Message: ff.Path + ": " + ff.Reason}
+		return RunFailure{ff.Path + ": " + ff.Reason}
 	}
 	dir
 }
@@ -183,11 +183,11 @@ func runMode(perm int) fs.Mode {
 func CopyTree(src string, dst string) fails RunFailure needs fs.Files | fs.Writes {
 	let walked = fs.Walk(src) catch {
 	case fs.NotFound as nf:
-		return RunFailure{Message: nf.Path + ": not found"}
+		return RunFailure{nf.Path + ": not found"}
 	case fs.Denied as dn:
-		return RunFailure{Message: dn.Path + ": permission denied"}
+		return RunFailure{dn.Path + ": permission denied"}
 	case fs.Failed as ff:
-		return RunFailure{Message: ff.Path + ": " + ff.Reason}
+		return RunFailure{ff.Path + ": " + ff.Reason}
 	}
 	for p in walked {
 		let rel = if p == src {
@@ -201,7 +201,7 @@ func CopyTree(src string, dst string) fails RunFailure needs fs.Files | fs.Write
 			continue
 		}
 		let first = match strings.Cut(rel, "/") {
-		case option.Some{Value: h}:
+		case option.Some{h}:
 			h.Before
 		case option.None:
 			rel
@@ -212,35 +212,35 @@ func CopyTree(src string, dst string) fails RunFailure needs fs.Files | fs.Write
 		let to = filepath.Join([]string{dst, rel})
 		let info = fs.Files.Lstat(p) catch {
 		case fs.NotFound as nf:
-			return RunFailure{Message: nf.Path + ": not found"}
+			return RunFailure{nf.Path + ": not found"}
 		case fs.Denied as dn:
-			return RunFailure{Message: dn.Path + ": permission denied"}
+			return RunFailure{dn.Path + ": permission denied"}
 		case fs.Failed as ff:
-			return RunFailure{Message: ff.Path + ": " + ff.Reason}
+			return RunFailure{ff.Path + ": " + ff.Reason}
 		}
 		if info.Dir {
 			fs.Writes.MkdirAll(to) catch {
 			case fs.Denied as dn:
-				return RunFailure{Message: dn.Path + ": permission denied"}
+				return RunFailure{dn.Path + ": permission denied"}
 			case fs.Failed as ff:
-				return RunFailure{Message: ff.Path + ": " + ff.Reason}
+				return RunFailure{ff.Path + ": " + ff.Reason}
 			}
 		} else {
 			let text = fs.Files.ReadFile(p) catch {
 			case fs.NotFound as nf:
-				return RunFailure{Message: nf.Path + ": not found"}
+				return RunFailure{nf.Path + ": not found"}
 			case fs.Denied as dn:
-				return RunFailure{Message: dn.Path + ": permission denied"}
+				return RunFailure{dn.Path + ": permission denied"}
 			case fs.Failed as ff:
-				return RunFailure{Message: ff.Path + ": " + ff.Reason}
+				return RunFailure{ff.Path + ": " + ff.Reason}
 			}
 			fs.Writes.WriteFileMode(to, text, runMode(info.Perm)) catch {
 			case fs.NotFound as nf:
-				return RunFailure{Message: nf.Path + ": not found"}
+				return RunFailure{nf.Path + ": not found"}
 			case fs.Denied as dn:
-				return RunFailure{Message: dn.Path + ": permission denied"}
+				return RunFailure{dn.Path + ": permission denied"}
 			case fs.Failed as ff:
-				return RunFailure{Message: ff.Path + ": " + ff.Reason}
+				return RunFailure{ff.Path + ": " + ff.Reason}
 			}
 		}
 	}
@@ -288,25 +288,25 @@ func runCopyIndex(root string, scratch string) fails RunFailure needs fs.Files |
 	let src = filepath.Join([]string{root, ".git", "index"})
 	let text = fs.Files.ReadFile(src) catch {
 	case fs.NotFound as nf:
-		return RunFailure{Message: nf.Path + ": not found"}
+		return RunFailure{nf.Path + ": not found"}
 	case fs.Denied as dn:
-		return RunFailure{Message: dn.Path + ": permission denied"}
+		return RunFailure{dn.Path + ": permission denied"}
 	case fs.Failed as ff:
-		return RunFailure{Message: ff.Path + ": " + ff.Reason}
+		return RunFailure{ff.Path + ": " + ff.Reason}
 	}
 	fs.Writes.MkdirAll(filepath.Join([]string{scratch, ".git"})) catch {
 	case fs.Denied as dn:
-		return RunFailure{Message: dn.Path + ": permission denied"}
+		return RunFailure{dn.Path + ": permission denied"}
 	case fs.Failed as ff:
-		return RunFailure{Message: ff.Path + ": " + ff.Reason}
+		return RunFailure{ff.Path + ": " + ff.Reason}
 	}
 	fs.Writes.WriteFile(runIndexPath(scratch), text) catch {
 	case fs.NotFound as nf:
-		return RunFailure{Message: nf.Path + ": not found"}
+		return RunFailure{nf.Path + ": not found"}
 	case fs.Denied as dn:
-		return RunFailure{Message: dn.Path + ": permission denied"}
+		return RunFailure{dn.Path + ": permission denied"}
 	case fs.Failed as ff:
-		return RunFailure{Message: ff.Path + ": " + ff.Reason}
+		return RunFailure{ff.Path + ": " + ff.Reason}
 	}
 }
 
@@ -346,15 +346,15 @@ func runDrop(scratch string) needs fs.Files | fs.Writes {
 // be made or the child cannot start.
 func RunInCopy(root string, argv []string, env ChildEnv) (bool, string) fails RunFailure needs fs.Files | fs.Writes | exec.Runner {
 	if argv.Len() == 0 {
-		return RunFailure{Message: "no command"}
+		return RunFailure{"no command"}
 	}
 	let names = fs.Files.ReadDir(root) catch {
 	case fs.NotFound as nf:
-		return RunFailure{Message: nf.Path + ": not found"}
+		return RunFailure{nf.Path + ": not found"}
 	case fs.Denied as dn:
-		return RunFailure{Message: dn.Path + ": permission denied"}
+		return RunFailure{dn.Path + ": permission denied"}
 	case fs.Failed as ff:
-		return RunFailure{Message: ff.Path + ": " + ff.Reason}
+		return RunFailure{ff.Path + ": " + ff.Reason}
 	}
 	let hasGit = runHasGit(root)
 	let hasIndex = runHasIndex(root)
@@ -364,17 +364,17 @@ func RunInCopy(root string, argv []string, env ChildEnv) (bool, string) fails Ru
 		let copied = exec.Runner.Run(copy) catch {
 		case exec.NotFound as nf:
 			runDrop(scratch)
-			return RunFailure{Message: "exec: " + nf.Name + ": not found"}
+			return RunFailure{"exec: " + nf.Name + ": not found"}
 		case exec.Denied as dn:
 			runDrop(scratch)
-			return RunFailure{Message: "exec: " + dn.Name + ": permission denied"}
+			return RunFailure{"exec: " + dn.Name + ": permission denied"}
 		case exec.Failed as ff:
 			runDrop(scratch)
-			return RunFailure{Message: "exec: " + ff.Name + ": " + ff.Reason}
+			return RunFailure{"exec: " + ff.Name + ": " + ff.Reason}
 		}
 		if copied.Status != 0 {
 			runDrop(scratch)
-			return RunFailure{Message: "copy of " + root + ": cp exit " + strconv.Itoa(copied.Status) + ": " + strings.TrimSpace(copied.Stderr)}
+			return RunFailure{"copy of " + root + ": cp exit " + strconv.Itoa(copied.Status) + ": " + strings.TrimSpace(copied.Stderr)}
 		}
 	}
 	if hasIndex {
@@ -387,13 +387,13 @@ func RunInCopy(root string, argv []string, env ChildEnv) (bool, string) fails Ru
 	let res = exec.Runner.Run(CopyChild(root, hasGit, hasIndex, scratch, argv, env)) catch {
 	case exec.NotFound as nf:
 		runDrop(scratch)
-		return RunFailure{Message: "exec: " + nf.Name + ": not found"}
+		return RunFailure{"exec: " + nf.Name + ": not found"}
 	case exec.Denied as dn:
 		runDrop(scratch)
-		return RunFailure{Message: "exec: " + dn.Name + ": permission denied"}
+		return RunFailure{"exec: " + dn.Name + ": permission denied"}
 	case exec.Failed as ff:
 		runDrop(scratch)
-		return RunFailure{Message: "exec: " + ff.Name + ": " + ff.Reason}
+		return RunFailure{"exec: " + ff.Name + ": " + ff.Reason}
 	}
 	runDrop(scratch)
 	(res.Status == 0, res.Stdout + res.Stderr)
@@ -431,17 +431,17 @@ law RunInCopyCopiesAsCpAndGitAnswers(names []string, withGit bool) {
 		copy.Name == "cp" && copy.Args == slices.AppendAll([]string{"-a"}, kept).Append(scratch)
 	}
 	let argv = []string{"git", "ls-files"}
-	let env = ChildEnv{Entries: []string{"PATH=/bin"}}
+	let env = ChildEnv{[]string{"PATH=/bin"}}
 	let child = CopyChild(root, withGit, true, scratch, argv, env)
 	let bare = CopyChild(root, withGit, false, scratch, argv, env)
 	let gitOk = if withGit {
-		child.Env.Get("GIT_DIR") == (option.Some[string]{Value: "/ws/.git"}) && child.Env.Get("GIT_WORK_TREE") == (option.Some[string]{Value: scratch}) && child.Env.Get("GIT_INDEX_FILE") == (option.Some[string]{Value: scratch + "/.git/index"})
+		child.Env.Get("GIT_DIR") == (option.Some[string]{"/ws/.git"}) && child.Env.Get("GIT_WORK_TREE") == (option.Some[string]{scratch}) && child.Env.Get("GIT_INDEX_FILE") == (option.Some[string]{scratch + "/.git/index"})
 	} else {
 		child.Env.Get("GIT_DIR") == option.None && child.Env.Get("GIT_WORK_TREE") == option.None && child.Env.Get("GIT_INDEX_FILE") == option.None
 	}
-	let indexOk = bare.Env.Get("GIT_INDEX_FILE") == option.None && child.Env.Get("GIT_OPTIONAL_LOCKS") == (option.Some[string]{Value: "0"}) && bare.Env.Get("GIT_OPTIONAL_LOCKS") == (option.Some[string]{Value: "0"})
+	let indexOk = bare.Env.Get("GIT_INDEX_FILE") == option.None && child.Env.Get("GIT_OPTIONAL_LOCKS") == (option.Some[string]{"0"}) && bare.Env.Get("GIT_OPTIONAL_LOCKS") == (option.Some[string]{"0"})
 	let bareOk = if withGit {
-		bare.Env.Get("GIT_DIR") == (option.Some[string]{Value: "/ws/.git"}) && bare.Env.Get("GIT_WORK_TREE") == (option.Some[string]{Value: scratch})
+		bare.Env.Get("GIT_DIR") == (option.Some[string]{"/ws/.git"}) && bare.Env.Get("GIT_WORK_TREE") == (option.Some[string]{scratch})
 	} else {
 		bare.Env.Get("GIT_DIR") == option.None && bare.Env.Get("GIT_WORK_TREE") == option.None
 	}
@@ -516,7 +516,7 @@ func SnapshotParts(root string) []VerdictKeyPart needs fs.Files {
 			continue
 		}
 		let first = match strings.Cut(rel, "/") {
-		case option.Some{Value: h}:
+		case option.Some{h}:
 			h.Before
 		case option.None:
 			rel
@@ -565,7 +565,7 @@ func runStoreRead(cache string, mem Map[string, string], key string) option.Opti
 	case fs.NotFound | fs.Denied | fs.Failed:
 		return option.None
 	}
-	option.Some[string]{Value: text}
+	option.Some[string]{text}
 }
 
 // runStorePut keeps text under key on disk when cache is not empty.
@@ -602,7 +602,7 @@ func CommandParts(argv []string, env ChildEnv) []VerdictKeyPart {
 // the steps VerdictAffected selects (steps with a changed read or no
 // reads, and every dependent) while marking the others unaffected.
 func RunVerdicts(root string, cache string, hostEnv []string, jobs int, steps []VerdictStep, mode VerdictMode) VerdictReport needs fs.Files | fs.Writes | exec.Runner {
-	let mut rep = VerdictReport{Steps: []VerdictResult{}}
+	let mut rep = VerdictReport{[]VerdictResult{}}
 	let mut done = Map[string, VerdictResult]{}
 	let mut mem = Map[string, string]{}
 	let mut sels = []VerdictSelection{}

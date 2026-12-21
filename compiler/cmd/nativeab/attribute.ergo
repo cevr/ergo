@@ -229,7 +229,7 @@ func traceDifference(c Case, check TraceCheck) option.Option[Difference] {
 		match check {
 		case TraceRecovery:
 			if r.Why != c.Truth.Refusal {
-				return option.Some{Value: Difference{Observed: "refused \(r.Why) at \(r.At)", Reference: reference(c)}}
+				return option.Some{Difference{Observed: "refused \(r.Why) at \(r.At)", Reference: reference(c)}}
 			}
 		case TraceConservation:
 		case TraceStages:
@@ -240,12 +240,12 @@ func traceDifference(c Case, check TraceCheck) option.Option[Difference] {
 	case TraceRecovery:
 		let seen = Lines(cells)
 		if c.Truth.Refusal != "" || !slices.Equal(seen, Lines(c.Truth.Cells)) {
-			return option.Some{Value: Difference{Observed: strings.Join(seen, "\n"), Reference: reference(c)}}
+			return option.Some{Difference{Observed: strings.Join(seen, "\n"), Reference: reference(c)}}
 		}
 	case TraceConservation:
 		let n = Sum(cells)
 		if n != c.Trace.Tree {
-			return option.Some{Value: Difference{Observed: "cell sum \(n)", Reference: "tree total \(c.Trace.Tree)"}}
+			return option.Some{Difference{Observed: "cell sum \(n)", Reference: "tree total \(c.Trace.Tree)"}}
 		}
 	case TraceStages:
 		return stageDifference(c, cells)
@@ -278,7 +278,7 @@ func stageDifference(c Case, cells Map[string, int]) option.Option[Difference] {
 			want = "both parse and check"
 		}
 		if want != "" {
-			return option.Some{Value: Difference{Observed: "\(p.Name) route \(p.Route) stages [\(strings.Join(st, ", "))]", Reference: want}}
+			return option.Some{Difference{Observed: "\(p.Name) route \(p.Route) stages [\(strings.Join(st, ", "))]", Reference: want}}
 		}
 	}
 	option.None

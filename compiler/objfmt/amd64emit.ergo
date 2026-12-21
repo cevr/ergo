@@ -25,7 +25,7 @@ func x64Disp32(a mut Amd64Asm, op string, field string, v int) option.Option[int
 		a.Refused = a.Refused.Append(Unencodable{Op: op, Field: field, Value: v})
 		return option.None
 	}
-	option.Some[int32]{Value: n}
+	option.Some[int32]{n}
 }
 
 func x64Refuse(a mut Amd64Asm, op string, field string, v int) {
@@ -736,7 +736,7 @@ func Finish(a mut Amd64Asm) ([]byte, []AsmReloc) fails UndefinedLabel | Unencoda
 // Amd64Asm's own encoders, finishes to the same bytes and relocations:
 // keeping Emitter changed no byte the lowering emits.
 law Amd64EmitterIsTheEncoder(seed uint64, imm uint64, disp int) {
-	let mut r = a64Rng{s: seed | uint64(1)}
+	let mut r = a64Rng{seed | uint64(1)}
 	let mut e = NewAmd64Asm()
 	let mut d = NewAmd64Asm()
 	let frame = uint32(16 * int(r.a64Next()%uint64(5)))

@@ -42,7 +42,7 @@ func hostdurableRootOps(_ HostRoot) hostdurableOps { hostdurableOnce }
 // path to name.
 func hostdurableFileFails(e int) fails Denied | Failed {
 	if e == 1 || e == 13 {
-		fail Denied{Path: ""}
+		fail Denied{""}
 	}
 	if e != 0 {
 		fail Failed{Path: "", Reason: os.ErrnoText(e)}
@@ -97,7 +97,7 @@ func Close(f own hostFile) {
 func hostdurableCreateNewAt(p string, path string, mode Mode, o hostdurableOps) File fails NotFound | Denied | Failed | Exists {
 	let (slot, e) = o.fileOp(-1, p, Perm(mode), 0)
 	if e == 17 {
-		fail Exists{Path: path}
+		fail Exists{path}
 	}
 	try errnoFails(path, e)
 	hostFile{slot: slot, fileOp: o.fileOp}
@@ -133,7 +133,7 @@ func OpenAppend(h Host, path string, mode Mode) File fails NotFound | Denied | F
 func hostdurableWriteNewFileAt(p string, path string, text string, mode Mode, o hostdurableOps) fails NotFound | Denied | Failed | Exists {
 	let e = o.write(p, text, Perm(mode), 5)
 	if e == 17 {
-		fail Exists{Path: path}
+		fail Exists{path}
 	}
 	try errnoFails(path, e)
 }
@@ -255,7 +255,7 @@ func SyncDir(r HostRootDurable, path string) fails NotFound | Denied | Failed | 
 func hostdurableRootCreateNew(root HostRoot, path string, mode Mode, o hostdurableOps) File fails NotFound | Denied | Failed | Exists | Escapes {
 	let (slot, e, reason) = o.rootWrite(root, path, "", Perm(mode), 0)
 	if e == 17 {
-		fail Exists{Path: path}
+		fail Exists{path}
 	}
 	try rootFails(path, e, reason)
 	hostFile{slot: slot, fileOp: o.fileOp}
@@ -276,7 +276,7 @@ func hostdurableRootOpenAppend(root HostRoot, path string, mode Mode, o hostdura
 func hostdurableRootWriteNewFile(root HostRoot, path string, text string, mode Mode, o hostdurableOps) fails NotFound | Denied | Failed | Exists | Escapes {
 	let (_, e, reason) = o.rootWrite(root, path, text, Perm(mode), 5)
 	if e == 17 {
-		fail Exists{Path: path}
+		fail Exists{path}
 	}
 	try rootFails(path, e, reason)
 }
@@ -309,10 +309,10 @@ func hostdurableRootRename(root HostRoot, from string, to string, o hostdurableO
 	if e == 2 {
 		let there = root.Lstat(from) catch {
 		case NotFound, Denied, Failed, Escapes:
-			return NotFound{Path: from}
+			return NotFound{from}
 		}
 		let _ = there
-		fail NotFound{Path: to}
+		fail NotFound{to}
 	}
 	try rootFails(from, e, reason)
 }
@@ -453,7 +453,7 @@ func hostdurableRawRun(h Host, root HostRoot, o hostdurableOps) hostdurableRun {
 			let q = try atLast(h, p)
 			let (slot, e) = o.fileOp(-1, q, Perm(mode), 0)
 			if e == 17 {
-				fail Exists{Path: p}
+				fail Exists{p}
 			}
 			try errnoFails(p, e)
 			hostFile{slot: slot, fileOp: o.fileOp}
@@ -474,7 +474,7 @@ func hostdurableRawRun(h Host, root HostRoot, o hostdurableOps) hostdurableRun {
 			let q = try atLast(h, p)
 			let e = o.write(q, text, Perm(mode), 5)
 			if e == 17 {
-				fail Exists{Path: p}
+				fail Exists{p}
 			}
 			try errnoFails(p, e)
 		},
@@ -502,17 +502,17 @@ func hostdurableRawRun(h Host, root HostRoot, o hostdurableOps) hostdurableRun {
 			if e == 2 {
 				let there = root.Lstat(from) catch {
 				case NotFound, Denied, Failed, Escapes:
-					return NotFound{Path: from}
+					return NotFound{from}
 				}
 				let _ = there
-				fail NotFound{Path: to}
+				fail NotFound{to}
 			}
 			try rootFails(from, e, reason)
 		},
 		rootCreateNew: func(p string, mode Mode) File fails NotFound | Denied | Failed | Exists | Escapes {
 			let (slot, e, reason) = o.rootWrite(root, p, "", Perm(mode), 0)
 			if e == 17 {
-				fail Exists{Path: p}
+				fail Exists{p}
 			}
 			try rootFails(p, e, reason)
 			hostFile{slot: slot, fileOp: o.fileOp}
@@ -530,7 +530,7 @@ func hostdurableRawRun(h Host, root HostRoot, o hostdurableOps) hostdurableRun {
 		rootWriteNewFile: func(p string, text string, mode Mode) fails NotFound | Denied | Failed | Exists | Escapes {
 			let (_, e, reason) = o.rootWrite(root, p, text, Perm(mode), 5)
 			if e == 17 {
-				fail Exists{Path: p}
+				fail Exists{p}
 			}
 			try rootFails(p, e, reason)
 		},
@@ -1176,16 +1176,16 @@ func hostdurableNewVerdict() hostdurableVerdict needs TestAmbient {
 	let _ = rawMkdir(baseBody, 448)
 	let rootGo = OpenTestRoot(TestRootFolder(), "go") catch {
 	case NotFound, Denied, Failed:
-		return hostdurableVerdict{check: func(_ int) bool { false }}
+		return hostdurableVerdict{func(_ int) bool { false }}
 	}
 	let rootBody = OpenTestRoot(TestRootFolder(), "body") catch {
 	case NotFound, Denied, Failed:
-		return hostdurableVerdict{check: func(_ int) bool { false }}
+		return hostdurableVerdict{func(_ int) bool { false }}
 	}
-	let goRun = hostdurableProvider(Host{root: baseGo}, DurableRoot(rootGo))
-	let bodyHost = Host{root: baseBody}
+	let goRun = hostdurableProvider(Host{baseGo}, DurableRoot(rootGo))
+	let bodyHost = Host{baseBody}
 	let bodyRun = hostdurableRawRun(bodyHost, rootBody, hostdurableRawOps(bodyHost))
-	hostdurableVerdict{check: func(k int) bool { hostdurableAgrees(bodyHost, folder, goRun, bodyRun, k) }}
+	hostdurableVerdict{func(k int) bool { hostdurableAgrees(bodyHost, folder, goRun, bodyRun, k) }}
 }
 
 let hostdurableOnAgreement = context needs TestAmbient {

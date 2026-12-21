@@ -54,7 +54,7 @@ func aliasTarget(s store.Store, d dense.ID[store.Decl], files []syntax.Parsed) o
 					case syntax.TestDecl:
 						option.None
 					case _:
-						option.Some[AliasOf]{Value: AliasOf{p: p, x: ms[0]}}
+						option.Some[AliasOf]{AliasOf{p: p, x: ms[0]}}
 					}
 				case _:
 					option.None
@@ -87,7 +87,7 @@ law OneMemberUnionIsItsMember() {
 				continue
 			}
 			match store.Lookup(s, name) {
-			case option.Some{Value: id}:
+			case option.Some{id}:
 				match aliasTarget(s, id, files) {
 				case option.Some[AliasOf]:
 					got = got.Append(true)
@@ -143,7 +143,7 @@ law ParentDeclIsTheFirstRowPast() {
 		match syntax.ViewOf(p.Tree, d) {
 		case syntax.TypeDecl as td:
 			match dense.Unpack(parentDecl(p, dense.Index(td.Name))) {
-			case option.Some{Value: want}:
+			case option.Some{want}:
 				if want == d {
 					got = got + 1
 				}
@@ -281,13 +281,13 @@ func SelfSites(p syntax.Parsed, x dense.ID[syntax.Node]) int {
 			return 0
 		}
 		let params = match dense.Unpack(d.Params) {
-		case option.Some{Value: t}:
+		case option.Some{t}:
 			selfTypeSites(p, t)
 		case option.None:
 			0
 		}
 		return match dense.Unpack(d.Body) {
-		case option.Some{Value: b}:
+		case option.Some{b}:
 			maxSelfSite(params, selfLawBody(p, b))
 		case option.None:
 			params
@@ -316,7 +316,7 @@ func maxSelfSite(a int, b int) int { if a > b { a } else { b } }
 
 func shadowsSelf(p syntax.Parsed, at dense.Opt[syntax.Node]) bool {
 	match dense.Unpack(at) {
-	case option.Some{Value: n}:
+	case option.Some{n}:
 		let l = syntax.FieldListOf(p.Tree, n).List
 		for i in 0..syntax.Len(l) {
 			let f = syntax.FieldOf(p.Tree, syntax.Item(p.Tree, l, i))
@@ -335,7 +335,7 @@ func selfLawBody(p syntax.Parsed, x dense.ID[syntax.Node]) int {
 	let mut sites = match syntax.ViewOf(p.Tree, x) {
 	case syntax.VarSpec as v:
 		match dense.Unpack(v.Type) {
-		case option.Some{Value: t}:
+		case option.Some{t}:
 			selfTypeSites(p, t)
 		case option.None:
 			0
@@ -370,7 +370,7 @@ func selfTypeSites(p syntax.Parsed, x dense.ID[syntax.Node]) int {
 	}
 	if kind == syntax.KField {
 		return match dense.Unpack(syntax.FieldOf(p.Tree, x).Type) {
-		case option.Some{Value: t}:
+		case option.Some{t}:
 			selfTypeSites(p, t)
 		case option.None:
 			0
@@ -394,21 +394,21 @@ func SelfBounds(s mut store.Store, e Env, roles []Role, at dense.Opt[syntax.Node
 	let mut out = []SelfBound{}
 	let noSelf = SelfBound{Op: dense.NoID[store.TKey](), Arity: -1}
 	match dense.Unpack(at) {
-	case option.Some{Value: tp}:
+	case option.Some{tp}:
 		let fs = syntax.FieldListOf(e.p.Tree, tp).List
 		for i in 0..syntax.Len(fs) {
 			let f = syntax.FieldOf(e.p.Tree, syntax.Item(e.p.Tree, fs, i))
 			let bound = match dense.Unpack(f.Type) {
-			case option.Some{Value: x}:
+			case option.Some{x}:
 				let t = Resolve(s, e, x)
 				let (sites, isRole) = match RoleAt(*s, roles, e.deps, t) {
-				case option.Some{Value: role}:
+				case option.Some{role}:
 					(role.Self, true)
 				case option.None:
 					(0, false)
 				}
 				let functionRole = match Nominal(*s, t) {
-				case option.Some{Value: ref}:
+				case option.Some{ref}:
 					store.HasFunctionClaimRole(s, ref)
 				case option.None:
 					false
@@ -472,7 +472,7 @@ law ByteAndRuneAreTheirBases() {
 		match syntax.ViewOf(p.Tree, d) {
 		case syntax.TypeDecl as td:
 			match dense.Unpack(td.Spec) {
-			case option.Some{Value: sp}:
+			case option.Some{sp}:
 				let t = Resolve(&s, env, sp)
 				got = got.Append(Text(s, names, t))
 			case option.None:
@@ -553,7 +553,7 @@ func headOf(s store.Store, e Env, x dense.ID[syntax.Node]) head {
 		let t = nameText(e.p, x)
 		for i, n in e.params {
 			if n == t {
-				return HParam{At: i}
+				return HParam{i}
 			}
 		}
 		match store.Lookup(s, t) {
@@ -566,7 +566,7 @@ func headOf(s store.Store, e Env, x dense.ID[syntax.Node]) head {
 		}
 		let b = basicOrdinal(t)
 		if b > 0 {
-			return HBasic{Ord: b}
+			return HBasic{b}
 		}
 		let f = foreignIndex(e, "-", t)
 		return if f >= 0 { HForeign{At: f, Text: t} } else { HNone }
@@ -593,7 +593,7 @@ func headOf(s store.Store, e Env, x dense.ID[syntax.Node]) head {
 				// type (types.md, Unions 7): board.MessageID is string.
 				let ab = basicOrdinal(e.deps[imp.Value-1].Decls[i].Print)
 				if ab > 0 && e.deps[imp.Value-1].Decls[i].Key == e.deps[imp.Value-1].Decls[i].Print {
-					return HBasic{Ord: ab}
+					return HBasic{ab}
 				}
 				// An alias of a named type is that type, the declaration the
 				// importer names as Port names it (go/types: an alias denotes
@@ -624,14 +624,14 @@ func headOf(s store.Store, e Env, x dense.ID[syntax.Node]) head {
 						}
 						match ImportRef(s, e.deps, e.foreign[f].Path, r.Target) {
 						case option.Some[store.XRef] as ref:
-							return HImport{Ref: ref.Value}
+							return HImport{ref.Value}
 						case option.None:
 						}
 						return HForeign{At: f, Text: r.Target}
 					}
 				}
 			}
-			return if i >= 0 { HImport{Ref: store.XRef{Import: uint32(imp.Value), Decl: uint32(i)}} } else { HNone }
+			return if i >= 0 { HImport{store.XRef{Import: uint32(imp.Value), Decl: uint32(i)}} } else { HNone }
 		case option.None:
 		}
 		match store.Lookup(s, q) {
@@ -752,7 +752,7 @@ func aliasHead(s store.Store, e Env, key string) option.Option[head] {
 		match store.Lookup(s, name) {
 		case option.Some[dense.ID[store.Decl]] as d:
 			if store.KindName(int(store.DeclOf(s, d.Value).Kind)) == "type" && localKinds(e, d.Value).Len() == 0 {
-				return option.Some[head]{Value: HLocal{Decl: d.Value, Name: name}}
+				return option.Some[head]{HLocal{Decl: d.Value, Name: name}}
 			}
 		case option.None:
 		}
@@ -760,14 +760,14 @@ func aliasHead(s store.Store, e Env, key string) option.Option[head] {
 	}
 	match ImportRef(s, e.deps, path, name) {
 	case option.Some[store.XRef] as ref:
-		return if importDecl(e.deps, ref.Value).Kinds.Len() == 0 { option.Some[head]{Value: HImport{Ref: ref.Value}} } else { option.None }
+		return if importDecl(e.deps, ref.Value).Kinds.Len() == 0 { option.Some[head]{HImport{ref.Value}} } else { option.None }
 	case option.None:
 	}
 	let g = portForeign(e.foreign, path, name)
 	if g < 0 || e.foreign[g].Arity > 0 {
 		return option.None
 	}
-	option.Some[head]{Value: HForeign{At: g, Text: e.foreign[g].Print}}
+	option.Some[head]{HForeign{At: g, Text: e.foreign[g].Print}}
 }
 
 // localKinds is the solved kinds of the package's generic type
@@ -992,7 +992,7 @@ func wireReach(s store.Store, e Env, x dense.ID[syntax.Node]) option.Option[wire
 				return option.None
 			}
 		}
-		option.Some[wireReached]{Value: out}
+		option.Some[wireReached]{out}
 	case syntax.IndexExpr as ix:
 		let is = listIDs(e.p, ix.Indices)
 		if is.Len() != 1 || !namesOption(s, e, ix.X) {
@@ -1000,14 +1000,14 @@ func wireReach(s store.Store, e Env, x dense.ID[syntax.Node]) option.Option[wire
 		}
 		match wireReach(s, e, is[0]) {
 		case option.Some[wireReached] as ps:
-			option.Some[wireReached]{Value: wireReached{params: ps.Value.params, union: true}}
+			option.Some[wireReached]{wireReached{params: ps.Value.params, union: true}}
 		case option.None:
 			option.None
 		}
 	case _:
 		match headOf(s, e, x) {
 		case HParam as p:
-			option.Some[wireReached]{Value: wireReached{params: []int{p.At}, union: false}}
+			option.Some[wireReached]{wireReached{params: []int{p.At}, union: false}}
 		case _:
 			option.None
 		}
@@ -1486,7 +1486,7 @@ func genericVariants(s mut store.Store, e Env, d dense.ID[store.Decl]) option.Op
 	}
 	let p = e.files[int(row.File)]
 	let td = match dense.Unpack(parentDecl(p, int(row.Node))) {
-	case option.Some{Value: dn}:
+	case option.Some{dn}:
 		match syntax.ViewOf(p.Tree, dn) {
 		case syntax.TypeDecl as td:
 			td
@@ -1497,14 +1497,14 @@ func genericVariants(s mut store.Store, e Env, d dense.ID[store.Decl]) option.Op
 		return option.None
 	}
 	let params = match dense.Unpack(td.TypeParams) {
-	case option.Some{Value: tp}:
+	case option.Some{tp}:
 		let (names, _) = bracketNames(p, tp)
 		names
 	case option.None:
 		return option.None
 	}
 	let members = match dense.Unpack(td.Spec) {
-	case option.Some{Value: sp}:
+	case option.Some{sp}:
 		match syntax.ViewOf(p.Tree, sp) {
 		case syntax.InterfaceType as it:
 			listIDs(p, it.Members)
@@ -1524,7 +1524,7 @@ func genericVariants(s mut store.Store, e Env, d dense.ID[store.Decl]) option.Op
 		match syntax.ViewOf(p.Tree, m) {
 		case syntax.VariantSpec as vs:
 			let vd = match store.Lookup(*s, nameText(p, vs.Name)) {
-			case option.Some{Value: x}:
+			case option.Some{x}:
 				x
 			case option.None:
 				return option.None
@@ -1552,7 +1552,7 @@ func genericVariants(s mut store.Store, e Env, d dense.ID[store.Decl]) option.Op
 			out = out.Append(t)
 		}
 	}
-	option.Some{Value: out}
+	option.Some{out}
 }
 
 // addClaims records the claims of d, a type declared with no type
@@ -1565,7 +1565,7 @@ func addClaims(s mut store.Store, e Env, out mut infer.Unions, d dense.ID[store.
 	}
 	let p = e.files[int(row.File)]
 	match dense.Unpack(parentDecl(p, int(row.Node))) {
-	case option.Some{Value: dn}:
+	case option.Some{dn}:
 		match syntax.ViewOf(p.Tree, dn) {
 		case syntax.TypeDecl as td:
 			if syntax.Len(td.Implements) == 0 || td.TypeParams != dense.NoID[syntax.Node]() {
@@ -1678,7 +1678,7 @@ law UnionsOfSubstitutesSubsetAndReorderedVariantsAcrossImports(seed int) {
 		let refOf = func(name string) store.XRef {
 			if c == 0 {
 				let i = match store.Lookup(s, name) {
-				case option.Some{Value: d}:
+				case option.Some{d}:
 					dense.Index(d)
 				case option.None:
 					-1
@@ -1716,11 +1716,11 @@ law UnionsOfRecordsClaims(xs []int) {
 	infer.End(&f, c)
 	let callee = infer.Callee{Params: []dense.ID[store.TKey]{param}, Rows: rows, Base: base}
 	let none = []dense.ID[store.TKey]{}
-	let claimed = infer.Infer(&s, &f, u, callee, none, []infer.Arg{infer.Typed{T: namedOf(&s, "P")}})
-	let unclaimed = infer.Infer(&s, &f, u, callee, none, []infer.Arg{infer.Typed{T: namedOf(&s, "Q")}})
+	let claimed = infer.Infer(&s, &f, u, callee, none, []infer.Arg{infer.Typed{namedOf(&s, "P")}})
+	let unclaimed = infer.Infer(&s, &f, u, callee, none, []infer.Arg{infer.Typed{namedOf(&s, "Q")}})
 	let empty = store.TRow(&s, []dense.ID[store.TKey]{})
 	let got = match claimed {
-	case option.Some{Value: ts}:
+	case option.Some{ts}:
 		ts.Len() == 3 && ts[2] == empty
 	case option.None:
 		false
@@ -1774,8 +1774,8 @@ func unionVariants(s store.Store, e Env, d dense.ID[store.Decl]) option.Option[U
 
 func unionMembers(s store.Store, files []syntax.Parsed, d dense.ID[store.Decl]) option.Option[UnionOf] {
 	match unionSpec(s, files, d) {
-	case option.Some{Value: u}:
-		if u.params.Len() > 0 { option.None } else { option.Some{Value: UnionOf{p: u.p, members: u.members}} }
+	case option.Some{u}:
+		if u.params.Len() > 0 { option.None } else { option.Some{UnionOf{p: u.p, members: u.members}} }
 	case option.None:
 		option.None
 	}
@@ -1791,7 +1791,7 @@ func unionMembers(s store.Store, files []syntax.Parsed, d dense.ID[store.Decl]) 
 // parameters or a declaration that is no union.
 func VariantParams(s store.Store, files []syntax.Parsed, d dense.ID[store.Decl]) [][]int {
 	let u = match unionSpec(s, files, d) {
-	case option.Some{Value: u}:
+	case option.Some{u}:
 		u
 	case option.None:
 		return [][]int{}
@@ -1839,7 +1839,7 @@ func unionSpec(s store.Store, files []syntax.Parsed, d dense.ID[store.Decl]) opt
 		match syntax.ViewOf(p.Tree, dn.Value) {
 		case syntax.TypeDecl as td:
 			let params = match dense.Unpack(td.TypeParams) {
-			case option.Some{Value: tp}:
+			case option.Some{tp}:
 				let (names, _) = bracketNames(p, tp)
 				names
 			case option.None:
@@ -1864,7 +1864,7 @@ func unionSpec(s store.Store, files []syntax.Parsed, d dense.ID[store.Decl]) opt
 						case _:
 						}
 					}
-					option.Some{Value: UnionSpec{p: p, members: ms, params: params}}
+					option.Some{UnionSpec{p: p, members: ms, params: params}}
 				case _:
 					option.None
 				}
@@ -1917,7 +1917,7 @@ func Resolve(s mut store.Store, e Env, x dense.ID[syntax.Node]) dense.ID[store.T
 			for i, pn in e.params {
 				if name == pn && i < e.selfBounds.Len() {
 					match dense.Unpack(e.selfBounds[i].Op) {
-					case option.Some{Value: op}:
+					case option.Some{op}:
 						if syntax.Len(ix.Indices) == e.selfBounds[i].Arity {
 							return store.TReapplied(s, store.TParam(s, i), op, readArgs(s, e, ix.Indices))
 						}
@@ -1928,7 +1928,7 @@ func Resolve(s mut store.Store, e Env, x dense.ID[syntax.Node]) dense.ID[store.T
 			}
 		}
 		match callsInstanceType(s, e, head, ix.Indices) {
-		case option.Some{Value: t}:
+		case option.Some{t}:
 			return t
 		case option.None:
 		}
@@ -1996,11 +1996,11 @@ func callsInstanceType(s mut store.Store, e Env, head dense.ID[syntax.Node], ind
 	}
 	let x = Resolve(s, e, syntax.Item(e.p.Tree, indices, 0))
 	match CallsTypeText(*s, e.deps, e.foreign, x) {
-	case option.Some{Value: xt}:
+	case option.Some{xt}:
 		match store.Lookup(*s, CallsInstanceName(name, xt.Text)) {
-		case option.Some{Value: d}:
+		case option.Some{d}:
 			if store.KindName(int(store.DeclOf(*s, d).Kind)) == "type" {
-				return option.Some{Value: store.TNamed(s, d)}
+				return option.Some{store.TNamed(s, d)}
 			}
 		case option.None:
 		}
@@ -2021,7 +2021,7 @@ func CallsDeriveName(files []syntax.Parsed) string {
 			match syntax.ViewOf(p.Tree, d) {
 			case syntax.TypeDecl as td:
 				match dense.Unpack(td.Derive) {
-				case option.Some{Value: e}:
+				case option.Some{e}:
 					if IsCallsPlan(p, e) {
 						return nameText(p, td.Name)
 					}
@@ -2080,17 +2080,17 @@ type CallsText { Text string, Imports []string }
 func CallsTypeText(s store.Store, deps []Iface, foreign []Foreign, t dense.ID[store.TKey]) option.Option[CallsText] {
 	let kind = store.KindOfType(s, t)
 	if kind == store.KBasic {
-		return if store.ArgOf(s, t) == 0 { option.None } else { option.Some{Value: CallsText{Text: BasicName(store.ArgOf(s, t)), Imports: []string{}}} }
+		return if store.ArgOf(s, t) == 0 { option.None } else { option.Some{CallsText{Text: BasicName(store.ArgOf(s, t)), Imports: []string{}}} }
 	}
 	if kind == store.KNamed {
-		return option.Some{Value: CallsText{Text: store.TypeNameText(s, store.ArgOf(s, t)), Imports: []string{}}}
+		return option.Some{CallsText{Text: store.TypeNameText(s, store.ArgOf(s, t)), Imports: []string{}}}
 	}
 	if kind == store.KSlice || kind == store.KMap || kind == store.KTuple || kind == store.KInstance {
 		let mut parts = []string{}
 		let mut imps = []string{}
 		for o in store.OperandsOf(s, t) {
 			match CallsTypeText(s, deps, foreign, o) {
-			case option.Some{Value: ot}:
+			case option.Some{ot}:
 				parts = parts.Append(ot.Text)
 				imps = imps.Concat(ot.Imports)
 			case option.None:
@@ -2098,18 +2098,18 @@ func CallsTypeText(s store.Store, deps []Iface, foreign []Foreign, t dense.ID[st
 			}
 		}
 		if kind == store.KSlice {
-			return option.Some{Value: CallsText{Text: "[]" + parts[0], Imports: imps}}
+			return option.Some{CallsText{Text: "[]" + parts[0], Imports: imps}}
 		}
 		if kind == store.KMap {
-			return option.Some{Value: CallsText{Text: "Map[" + strings.Join(parts, ", ") + "]", Imports: imps}}
+			return option.Some{CallsText{Text: "Map[" + strings.Join(parts, ", ") + "]", Imports: imps}}
 		}
 		if kind == store.KTuple {
-			return option.Some{Value: CallsText{Text: "(" + strings.Join(parts, ", ") + ")", Imports: imps}}
+			return option.Some{CallsText{Text: "(" + strings.Join(parts, ", ") + ")", Imports: imps}}
 		}
 		let o = store.OriginOfType(s, t)
 		let args = if parts.Len() == 0 { "" } else { "[" + strings.Join(parts, ", ") + "]" }
 		if int(o.Import) == 0 {
-			return option.Some{Value: CallsText{Text: store.DeclText(s, int(o.Decl)) + args, Imports: imps}}
+			return option.Some{CallsText{Text: store.DeclText(s, int(o.Decl)) + args, Imports: imps}}
 		}
 		if int(o.Import) == store.ForeignBit {
 			if int(o.Decl) >= foreign.Len() {
@@ -2121,7 +2121,7 @@ func CallsTypeText(s store.Store, deps []Iface, foreign []Foreign, t dense.ID[st
 			return option.None
 		}
 		let d = deps[int(o.Import)-1]
-		return option.Some{Value: CallsText{Text: callsQualifier(d.Path) + "." + d.Decls[int(o.Decl)].Name + args, Imports: imps.Append(d.Path)}}
+		return option.Some{CallsText{Text: callsQualifier(d.Path) + "." + d.Decls[int(o.Decl)].Name + args, Imports: imps.Append(d.Path)}}
 	}
 	if kind == store.KForeign && store.ArgOf(s, t) < foreign.Len() {
 		return callsForeignText(foreign[store.ArgOf(s, t)], "", []string{})
@@ -2134,12 +2134,12 @@ func CallsTypeText(s store.Store, deps []Iface, foreign []Foreign, t dense.ID[st
 // none for a Go type.
 func callsForeignText(f Foreign, args string, imps []string) option.Option[CallsText] {
 	if f.Path == "" || f.Path == "prelude" || f.Path == "builtin" {
-		return option.Some{Value: CallsText{Text: f.Name + args, Imports: imps}}
+		return option.Some{CallsText{Text: f.Name + args, Imports: imps}}
 	}
 	if strings.Contains(f.Path, ".") || strings.HasPrefix(f.Path, "go") {
 		return option.None
 	}
-	option.Some{Value: CallsText{Text: callsQualifier(f.Path) + "." + f.Name + args, Imports: imps.Append(f.Path)}}
+	option.Some{CallsText{Text: callsQualifier(f.Path) + "." + f.Name + args, Imports: imps.Append(f.Path)}}
 }
 
 // callsQualifier is the name an import of path binds: its last element.

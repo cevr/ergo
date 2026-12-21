@@ -83,7 +83,7 @@ func casefolderJudged(c casefolderCase, jp judgedProgram) option.Option[judgedPr
 	if c.fn >= 0 {
 		return option.None
 	}
-	option.Some{Value: jp}
+	option.Some{jp}
 }
 
 // casefolderArgs is a case's drawn args and, when c's cases run in a
@@ -101,7 +101,7 @@ func casefolderArgs(c casefolderCase, args []interp.V, folder string) []interp.V
 func casefolderRun(c casefolderCase, m mut interp.Machine, inited mut bool, reuseInits bool, args []interp.V, steps int, host option.Option[LawHost], folder mut string) interp.Result {
 	if c.fn < 0 {
 		*folder = ""
-		return lawsHostCase(m, inited, reuseInits, args, steps, runnerCaseHost(runnerCase{Folder: ""}, host), "")
+		return lawsHostCase(m, inited, reuseInits, args, steps, runnerCaseHost(runnerCase{""}, host), "")
 	}
 	let h = match host {
 	case option.Some as hv:
@@ -118,7 +118,7 @@ func casefolderRun(c casefolderCase, m mut interp.Machine, inited mut bool, reus
 		return casefolderRefused("law: the case's folder: " + e.Reason)
 	}
 	*folder = dir
-	let r = lawsHostCase(m, inited, reuseInits, c.casefolderArgs(args, dir), steps, runnerCaseHost(runnerCase{Folder: dir}, host), dir)
+	let r = lawsHostCase(m, inited, reuseInits, c.casefolderArgs(args, dir), steps, runnerCaseHost(runnerCase{dir}, host), dir)
 	h.removeFolder(dir) catch {
 	case fs.Denied as e:
 		return casefolderRefused("law: removing the case's folder: denied " + e.Path)
@@ -277,7 +277,7 @@ func casefolderFixture(ops []int) option.Option[Loaded] {
 		case LoadError:
 			return option.None
 		}
-		option.Some[Loaded]{Value: l}
+		option.Some[Loaded]{l}
 	}
 }
 
@@ -331,7 +331,7 @@ law TestAmbientCaseStaysInItsFolderAndTheFolderIsRemoved(ops []int) {
 		fs.Files:    mem,
 		fs.Writes:   mem,
 		fs.Scans:    mem,
-		fs.Entries:  casefolderDisk{mem: mem},
+		fs.Entries:  casefolderDisk{mem},
 		fs.Owns:     mem,
 		fs.Pages:    mem,
 		io.Stderr:   io.NewRecorder(),
@@ -340,13 +340,13 @@ law TestAmbientCaseStaysInItsFolderAndTheFolderIsRemoved(ops []int) {
 		time.Clock:  time.NewManual(0),
 		rand.Random: rand.Seeded(0),
 		rand.Secure: rand.NewSeededSecure(0),
-		exec.Runner: exec.Script{Results: Map[string, exec.Result]{}},
+		exec.Runner: exec.Script{Map[string, exec.Result]{}},
 	} {
 		let host = NewLawHost(1, option.None, func(dir string, _ func(fs.HostRoot)) fails fs.NotFound | fs.Denied | fs.Failed {
 			return fs.Failed{Path: dir, Reason: "no root"}
 		})
-		let all = RunLoadedInterp(loaded, Options{..DefaultOptions(""), RunNative: false, Filter: "Stays|Refuted|Runs|Bare", Host: option.Some[LawHost]{Value: host}})
-		let spent = RunLoadedInterp(loaded, Options{..DefaultOptions(""), RunNative: false, Filter: "Spends", StepBudget: 5000, Host: option.Some[LawHost]{Value: host}})
+		let all = RunLoadedInterp(loaded, Options{..DefaultOptions(""), RunNative: false, Filter: "Stays|Refuted|Runs|Bare", Host: option.Some[LawHost]{host}})
+		let spent = RunLoadedInterp(loaded, Options{..DefaultOptions(""), RunNative: false, Filter: "Spends", StepBudget: 5000, Host: option.Some[LawHost]{host}})
 		Summary{..all, Results: all.Results.Concat(spent.Results)}
 	}
 	let (stays, _) = casefolderStatus(sum, "law Ops.Stays under onCase")

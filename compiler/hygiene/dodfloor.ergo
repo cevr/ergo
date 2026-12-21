@@ -60,7 +60,7 @@ func DodFloorFindings(modulePath string, files [](string, string)) []string {
 			let td = syntax.TypeDeclOf(p.Tree, d)
 			let key = dodFloorTableKey(folder, syntax.NodeText(p, td.Name))
 			match dense.Unpack(td.Spec) {
-			case option.Some{Value: spec}:
+			case option.Some{spec}:
 				kinds[key] = dodFloorDeclaredKind(p, spec)
 			case option.None:
 				kinds[key] = "a defined type"
@@ -187,7 +187,7 @@ func dodFloorImports(p syntax.Parsed, modulePath string) (Map[string, string], s
 		let is = syntax.ImportSpecOf(p.Tree, spec)
 		let mut alias = ""
 		match dense.Unpack(is.Name) {
-		case option.Some{Value: n}:
+		case option.Some{n}:
 			alias = syntax.NodeText(p, n)
 		case option.None:
 		}
@@ -289,7 +289,7 @@ func dodFloorMapKeyKind(p syntax.Parsed, folder string, floorOwned bool, key den
 			""
 		} else {
 			match kinds.Get(dodFloorTableKey(folder, name)) {
-			case option.Some{Value: v}:
+			case option.Some{v}:
 				v
 			case option.None:
 				if floorOwned { "non-string key " + name + " in hot floor package" } else { "" }
@@ -300,11 +300,11 @@ func dodFloorMapKeyKind(p syntax.Parsed, folder string, floorOwned bool, key den
 		let mut what = ""
 		if syntax.KindOf(p.Tree, s.X) == syntax.KIdent {
 			match folders.Get(syntax.NodeText(p, s.X)) {
-			case option.Some{Value: to}:
+			case option.Some{to}:
 				if to != "" {
 					handled = true
 					match kinds.Get(dodFloorTableKey(to, syntax.NodeText(p, s.Sel))) {
-					case option.Some{Value: v}:
+					case option.Some{v}:
 						what = v
 					case option.None:
 					}
@@ -349,7 +349,7 @@ func dodFloorCheckStructWidths(p syntax.Parsed, path string, floorOwned bool, li
 		}
 		let td = syntax.TypeDeclOf(p.Tree, d)
 		match dense.Unpack(td.Spec) {
-		case option.Some{Value: spec}:
+		case option.Some{spec}:
 			match syntax.ViewOf(p.Tree, spec) {
 			case syntax.StructType as st:
 				dodFloorCheckFields(p, path, floorOwned, lines, syntax.NodeText(p, td.Name), st.Fields, out)
@@ -380,7 +380,7 @@ func dodFloorCheckFields(p syntax.Parsed, path string, floorOwned bool, lines sy
 		}
 		let field = syntax.FieldOf(p.Tree, fid)
 		match dense.Unpack(field.Type) {
-		case option.Some{Value: ft}:
+		case option.Some{ft}:
 			let nNames = syntax.Len(field.Names)
 			let count = if nNames == 0 { 1 } else { nNames }
 			for j in 0..count {
@@ -452,7 +452,7 @@ func dodFloorCheckScratchAllocs(p syntax.Parsed, path string, floorOwned bool, l
 			continue
 		}
 		match dense.Unpack(fd.Body) {
-		case option.Some{Value: body}:
+		case option.Some{body}:
 			let callsSelfOrChildren = dodFloorCallsSelfOrChildren(p, body, fnName, kids)
 			dodFloorCheckBlock(p, path, fnName, callsSelfOrChildren, lines, body, false, kids, out)
 		case option.None:
@@ -495,7 +495,7 @@ func dodFloorCheckBlock(p syntax.Parsed, path string, fnName string, callsSelfOr
 	if k == syntax.KForStmt {
 		let fs = syntax.ForStmtOf(p.Tree, id)
 		match dense.Unpack(fs.Cond) {
-		case option.Some{Value: cond}:
+		case option.Some{cond}:
 			dodFloorCheckBlock(p, path, fnName, callsSelfOrChildren, lines, cond, true, kids, out)
 		case option.None:
 		}
@@ -559,7 +559,7 @@ func dodFloorIsEmptySliceLit(p syntax.Parsed, id dense.ID[syntax.Node]) bool {
 		return false
 	}
 	match dense.Unpack(lit.Type) {
-	case option.Some{Value: ty}:
+	case option.Some{ty}:
 		syntax.KindOf(p.Tree, ty) == syntax.KArrayType
 	case option.None:
 		false

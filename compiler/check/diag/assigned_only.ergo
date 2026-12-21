@@ -15,7 +15,7 @@ func assignedOnly(p syntax.Parsed, ps bind.Parents, f int, id dense.ID[syntax.No
 	let mut tuple = false
 	for {
 		let up = match dense.Unpack(bind.ParentOf(ps, bind.PNodeOf(ps, f, child))) {
-		case option.Some{Value: n}:
+		case option.Some{n}:
 			let (_, row) = bind.RowOf(ps, n)
 			syntax.NodeAt(p.Tree, row)
 		case option.None:

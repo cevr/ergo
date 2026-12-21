@@ -46,7 +46,7 @@ func callsRun[S, C, R](a Agreement[S, C, R], steps int) option.Option[callsDiver
 		calls = calls.Append(c)
 		gen.Draws.Show("call \(step)", a.Show(c))
 		if !a.Same(want, got) {
-			return option.Some[callsDiverged[C, R]]{Value: callsDiverged[C, R]{Calls: calls, At: step, Want: want, Got: got}}
+			return option.Some[callsDiverged[C, R]]{callsDiverged[C, R]{Calls: calls, At: step, Want: want, Got: got}}
 		}
 	}
 	option.None
@@ -70,7 +70,7 @@ func callsFirstRunOf[S, C, R](a Agreement[S, C, R], steps int, cfg gen.Config) c
 		found.Set(option.None)
 		match callsRun(a, steps) {
 		case option.Some[callsDiverged[C, R]] as d:
-			found.Set(option.Some[callsDiverged[C, R]]{Value: d.Value})
+			found.Set(option.Some[callsDiverged[C, R]]{d.Value})
 			failed.Set("different return at call \(d.Value.At)")
 			return false
 		case option.None:
@@ -82,12 +82,12 @@ func callsFirstRunOf[S, C, R](a Agreement[S, C, R], steps int, cfg gen.Config) c
 	case gen.Held:
 		callsFirstRun[C, R]{diverged: option.None, text: option.None}
 	case gen.GaveUp:
-		callsFirstRun[C, R]{diverged: option.None, text: option.Some[string]{Value: gen.Report(outcome)}}
+		callsFirstRun[C, R]{diverged: option.None, text: option.Some[string]{gen.Report(outcome)}}
 	case gen.Refuted as r:
 		let _ = gen.Replay(r.Shrunk.Tape, body)
 		callsFirstRun[C, R]{
 			diverged: found.Get(),
-			text:     option.Some[string]{Value: failed.Get() + "\n" + gen.Report(outcome)},
+			text:     option.Some[string]{failed.Get() + "\n" + gen.Report(outcome)},
 		}
 	}
 }
@@ -121,7 +121,7 @@ type callsAnswer = callsPutA{failed option.Option[callsMissing | callsBroken]} |
 type callsMap { entries sync.Ref[Map[string, int]] } implements callsStore
 
 func callsNewMap() callsMap {
-	callsMap{entries: sync.NewRef[Map[string, int]](Map[string, int]{})}
+	callsMap{sync.NewRef[Map[string, int]](Map[string, int]{})}
 }
 
 func Put(p callsMap, key string, value int) fails callsMissing | callsBroken {
@@ -133,7 +133,7 @@ func Get(p callsMap, key string) int fails callsMissing | callsBroken {
 	case option.Some[int] as v:
 		v.Value
 	case option.None:
-		fail callsMissing{Key: key}
+		fail callsMissing{key}
 	}
 }
 
@@ -142,7 +142,7 @@ func Get(p callsMap, key string) int fails callsMissing | callsBroken {
 type callsDrop { entries sync.Ref[Map[string, int]] } implements callsStore
 
 func callsNewDrop() callsDrop {
-	callsDrop{entries: sync.NewRef[Map[string, int]](Map[string, int]{})}
+	callsDrop{sync.NewRef[Map[string, int]](Map[string, int]{})}
 }
 
 func Put(p callsDrop, key string, value int) fails callsMissing | callsBroken {
@@ -159,22 +159,22 @@ func Get(p callsDrop, key string) int fails callsMissing | callsBroken {
 	case option.Some[int] as v:
 		v.Value
 	case option.None:
-		fail callsMissing{Key: key}
+		fail callsMissing{key}
 	}
 }
 
 // callsFailA and callsFailB always fail, with different declared failures.
 type callsFailA {} implements callsStore
 
-func Put(_ callsFailA, key string, _ int) fails callsMissing | callsBroken { fail callsMissing{Key: key} }
+func Put(_ callsFailA, key string, _ int) fails callsMissing | callsBroken { fail callsMissing{key} }
 
-func Get(_ callsFailA, key string) int fails callsMissing | callsBroken { fail callsMissing{Key: key} }
+func Get(_ callsFailA, key string) int fails callsMissing | callsBroken { fail callsMissing{key} }
 
 type callsFailB {} implements callsStore
 
-func Put(_ callsFailB, _ string, _ int) fails callsMissing | callsBroken { fail callsBroken{Reason: "different"} }
+func Put(_ callsFailB, _ string, _ int) fails callsMissing | callsBroken { fail callsBroken{"different"} }
 
-func Get(_ callsFailB, _ string) int fails callsMissing | callsBroken { fail callsBroken{Reason: "different"} }
+func Get(_ callsFailB, _ string) int fails callsMissing | callsBroken { fail callsBroken{"different"} }
 
 // callsApply plays one drawn call on p and records its answer.
 func callsApply(p callsStore, a callsAct) callsAnswer {
@@ -182,15 +182,15 @@ func callsApply(p callsStore, a callsAct) callsAnswer {
 	case callsPut as x:
 		p.Put(x.key, x.value) catch {
 		case err:
-			return callsPutA{failed: option.Some[callsMissing | callsBroken]{Value: err}}
+			return callsPutA{option.Some[callsMissing | callsBroken]{err}}
 		}
-		callsPutA{failed: option.None}
+		callsPutA{option.None}
 	case callsGet as x:
 		let v = p.Get(x.key) catch {
 		case err:
-			return callsGetA{value: option.None, failed: option.Some[callsMissing | callsBroken]{Value: err}}
+			return callsGetA{value: option.None, failed: option.Some[callsMissing | callsBroken]{err}}
 		}
-		callsGetA{value: option.Some[int]{Value: v}, failed: option.None}
+		callsGetA{value: option.Some[int]{v}, failed: option.None}
 	}
 }
 
@@ -200,7 +200,7 @@ func callsDraw() callsAct needs gen.Draws {
 	case 0:
 		callsPut{key: callsDrawKey(), value: gen.IntIn(0, 9)}
 	case _:
-		callsGet{key: callsDrawKey()}
+		callsGet{callsDrawKey()}
 	}
 }
 

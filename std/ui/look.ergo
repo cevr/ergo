@@ -170,7 +170,7 @@ law QueryRoundTrips(seed int, a string, b string, tags []string) {
 	let mut r = seeded(seed)
 	let mut note json.Optional[string] = json.Absent
 	if draw(&r, 2) == 0 {
-		note = json.Present{Value: b + a}
+		note = json.Present{b + a}
 	}
 	let mut ts = tags
 	if ts.Len() == 0 {
@@ -255,10 +255,10 @@ func defaultIds() Map[Looks, int] {
 }
 
 // BareId is the LookId of Bare in every state: Plain's.
-func BareId() LookId { LookId{n: 0} }
+func BareId() LookId { LookId{0} }
 
 // PressId is the LookId of PressLook in every state: a Pressable's.
-func PressId() LookId { LookId{n: 1} }
+func PressId() LookId { LookId{1} }
 
 // DefaultLooks is the LookId std writes for a node's kind when the view
 // gives none: PressId for a Pressable, BareId for the rest.
@@ -285,12 +285,12 @@ func PressStyle() Style {
 func LookFor[E](f mut Frame[E], ls Looks) LookId {
 	match f.lookIds.Get(ls) {
 	case option.Some[int] as n:
-		LookId{n: n.Value}
+		LookId{n.Value}
 	case option.None:
 		let n = f.lookList.Len()
 		f.lookList = f.lookList.Append(ls)
 		f.lookIds[ls] = n
-		LookId{n: n}
+		LookId{n}
 	}
 }
 
@@ -302,7 +302,7 @@ func LookCount[E](f mut Frame[E]) int { f.lookList.Len() }
 func defines[E](f mut Frame[E]) []Op[E] {
 	let mut out = []Op[E]{}
 	for f.lookSent < f.lookList.Len() {
-		out = out.Append(Define{Id: LookId{n: f.lookSent}, Looks: f.lookList[f.lookSent]})
+		out = out.Append(Define{Id: LookId{f.lookSent}, Looks: f.lookList[f.lookSent]})
 		f.lookSent = f.lookSent + 1
 	}
 	out
@@ -319,25 +319,25 @@ func PressableStyled[E, F, R](f mut Frame[E], label string, on E, style Style, b
 func StyleOf[E](n Node[E]) option.Option[Style] {
 	match n {
 	case BoxNode as x:
-		option.Some{Value: x.Style}
+		option.Some{x.Style}
 	case RowNode as x:
-		option.Some{Value: x.Style}
+		option.Some{x.Style}
 	case ColumnNode as x:
-		option.Some{Value: x.Style}
+		option.Some{x.Style}
 	case ScrollNode as x:
-		option.Some{Value: x.Style}
+		option.Some{x.Style}
 	case TextNode as x:
-		option.Some{Value: x.Style}
+		option.Some{x.Style}
 	case ReadoutNode as x:
-		option.Some{Value: x.Style}
+		option.Some{x.Style}
 	case PressableNode[E] as x:
-		option.Some{Value: x.Style}
+		option.Some{x.Style}
 	case AreaNode as x:
-		option.Some{Value: x.Style}
+		option.Some{x.Style}
 	case ZoneNode as x:
-		option.Some{Value: x.Style}
+		option.Some{x.Style}
 	case SemanticNode[E] as x:
-		option.Some{Value: x.Style}
+		option.Some{x.Style}
 	case _:
 		option.None
 	}
@@ -576,7 +576,7 @@ law PaintIsWhatWasGiven(seed int, state int, part int) {
 				return false
 			}
 			if step == 0 {
-				let ids = Locate(&h, WithLabel{Label: "go"})
+				let ids = Locate(&h, WithLabel{"go"})
 				if ids.Len() != 1 {
 					return false
 				}

@@ -10,14 +10,14 @@ import dense
 func NameOf(t Tree, id dense.ID[Node]) Name {
 	let i = uint32(dense.Index(id))
 	let tok = t.tok[int(i)]
-	Name{Tok: int(tok)}
+	Name{int(tok)}
 }
 
 // BasicLitOf reads a row of kind KBasicLit.
 func BasicLitOf(t Tree, id dense.ID[Node]) BasicLit {
 	let i = uint32(dense.Index(id))
 	let tok = t.tok[int(i)]
-	BasicLit{Tok: int(tok)}
+	BasicLit{int(tok)}
 }
 
 // SelectorExprOf reads a row of kind KSelectorExpr.
@@ -92,14 +92,14 @@ func TryExprOf(t Tree, id dense.ID[Node]) TryExpr {
 func ExprStmtOf(t Tree, id dense.ID[Node]) ExprStmt {
 	let i = uint32(dense.Index(id))
 	let a = t.a[int(i)]
-	ExprStmt{X: nid(t, a)}
+	ExprStmt{nid(t, a)}
 }
 
 // DeclStmtOf reads a row of kind KDeclStmt.
 func DeclStmtOf(t Tree, id dense.ID[Node]) DeclStmt {
 	let i = uint32(dense.Index(id))
 	let a = t.a[int(i)]
-	DeclStmt{Decl: nid(t, a)}
+	DeclStmt{nid(t, a)}
 }
 
 // AssignStmtOf reads a row of kind KAssignStmt.
@@ -123,7 +123,7 @@ func ReturnStmtOf(t Tree, id dense.ID[Node]) ReturnStmt {
 func BranchStmtOf(t Tree, id dense.ID[Node]) BranchStmt {
 	let i = uint32(dense.Index(id))
 	let tok = t.tok[int(i)]
-	BranchStmt{Tok: int(tok)}
+	BranchStmt{int(tok)}
 }
 
 // AssertStmtOf reads a row of kind KAssertStmt.
@@ -323,7 +323,7 @@ func FuncTypeOf(t Tree, id dense.ID[Node]) FuncType {
 func StructTypeOf(t Tree, id dense.ID[Node]) StructType {
 	let i = uint32(dense.Index(id))
 	let a = t.a[int(i)]
-	StructType{Fields: nid(t, a)}
+	StructType{nid(t, a)}
 }
 
 // InterfaceTypeOf reads a row of kind KInterfaceType.
@@ -364,13 +364,13 @@ func AsPatternOf(t Tree, id dense.ID[Node]) AsPattern {
 // OrPatternOf reads a row of kind KOrPattern.
 func OrPatternOf(t Tree, id dense.ID[Node]) OrPattern {
 	let i = uint32(dense.Index(id))
-	OrPattern{Alts: listAt(t, i, 0, items(t, i, 0))}
+	OrPattern{listAt(t, i, 0, items(t, i, 0))}
 }
 
 // InterpolatedStringOf reads a row of kind KInterpolatedString.
 func InterpolatedStringOf(t Tree, id dense.ID[Node]) InterpolatedString {
 	let i = uint32(dense.Index(id))
-	InterpolatedString{Parts: listAt(t, i, 0, items(t, i, 0))}
+	InterpolatedString{listAt(t, i, 0, items(t, i, 0))}
 }
 
 // FieldOf reads a row of kind KField.

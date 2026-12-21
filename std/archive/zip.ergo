@@ -163,7 +163,7 @@ func inflateEntry(packed []byte, usize int, at int) []byte fails Malformed | Tru
 	case zlib.LimitExceeded:
 		return Malformed{Offset: at, Reason: "entry larger than its recorded size"}
 	case zlib.Truncated:
-		return Truncated{Offset: at + packed.Len()}
+		return Truncated{at + packed.Len()}
 	case zlib.BadBlock:
 		return Malformed{Offset: at, Reason: "deflate block"}
 	case zlib.BadDistance:
@@ -180,7 +180,7 @@ func inflateEntry(packed []byte, usize int, at int) []byte fails Malformed | Tru
 func readZip(data []byte, maxBytes int) Archive fails Unsafe | UnsafeLink | ThroughLink | Malformed | Truncated | Unsupported | BadChecksum | LimitExceeded {
 	let n = data.Len()
 	if n < 22 {
-		return Truncated{Offset: n}
+		return Truncated{n}
 	}
 	let end = findEnd(data)
 	if end < 0 {
@@ -278,14 +278,14 @@ func readZip(data []byte, maxBytes int) Archive fails Unsafe | UnsafeLink | Thro
 			return Unsupported{Path: name, Feature: "zip method \(method)"}
 		}
 		if off > n-30 {
-			return Truncated{Offset: n}
+			return Truncated{n}
 		}
 		if le32(data, off) != sigLocal {
 			return Malformed{Offset: off, Reason: "local header"}
 		}
 		let start = off + 30 + le16(data, off+26) + le16(data, off+28)
 		if start > n || csize > n-start {
-			return Truncated{Offset: n}
+			return Truncated{n}
 		}
 		spans = spans.Append(span{start: off, end: start + csize})
 		let umode = ext >> 16
@@ -306,7 +306,7 @@ func readZip(data []byte, maxBytes int) Archive fails Unsafe | UnsafeLink | Thro
 			continue
 		}
 		if usize > maxBytes-used {
-			return LimitExceeded{Limit: maxBytes}
+			return LimitExceeded{maxBytes}
 		}
 		let packed = data[start : start+csize]
 		let content = if method == 0 {

@@ -39,7 +39,7 @@ func boundRow(env rowEnv, w mut walker, s store.Store, k expr.Pkg, x dense.ID[sy
 				continue
 			}
 			match dense.Unpack(dense.Of(env.types, an)) {
-			case option.Some{Value: at}:
+			case option.Some{at}:
 				if store.KindOfType(s, at) == store.KSig {
 					let aops = store.OperandsOf(s, at)
 					out = out.Concat(store.OperandsOf(s, aops[aops.Len()-2]))

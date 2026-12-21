@@ -61,7 +61,7 @@ func secondTierPackage(label string, timingKey string, u testexec.Undecided, hos
 	let names = secondTierNames(u)
 	let cases = testCmdSecondTier(host, prog, root, externs, names, cacheRoot, seed) catch {
 	case backend.Refused as r:
-		return secondTierOutcome(label, timingKey, u, names, []backend.TestCase{}, option.Some[string]{Value: r.Why})
+		return secondTierOutcome(label, timingKey, u, names, []backend.TestCase{}, option.Some[string]{r.Why})
 	}
 	secondTierOutcome(label, timingKey, u, names, cases, option.None)
 }
@@ -239,7 +239,7 @@ law TheSecondTierKeepsEachObligationsVerdict(n int where 0 <= n && n <= 400, k i
 	}
 	let u = testexec.Undecided{Package: "p", Name: names[0], Reason: "the evaluator does not run it", Others: others, Decided: ""}
 	let scratch = fstest.NewMemory()
-	let judged = with context { fs.Files: scratch, fs.Writes: scratch, exec.Runner: exec.Script{Results: Map[string, exec.Result]{}} } {
+	let judged = with context { fs.Files: scratch, fs.Writes: scratch, exec.Runner: exec.Script{Map[string, exec.Result]{}} } {
 		testCmdSecondTier(option.None, secondTierProgram(k, failing), "p", "", names, "", uint64(1)) catch {
 		case backend.Refused:
 			return false

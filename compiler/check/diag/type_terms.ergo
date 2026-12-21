@@ -56,7 +56,7 @@ func typeTermsDecls(p syntax.Parsed) Map[string, dense.ID[syntax.Node]] {
 func typeTermsMembers(p syntax.Parsed, spec dense.Opt[syntax.Node]) []dense.ID[syntax.Node] {
 	let mut ms = []dense.ID[syntax.Node]{}
 	match dense.Unpack(spec) {
-	case option.Some{Value: sp}:
+	case option.Some{sp}:
 		match syntax.ViewOf(p.Tree, sp) {
 		case syntax.InterfaceType as it:
 			if it.Lbrace < 0 {
@@ -103,12 +103,12 @@ func typeTermsIncludesSet(p syntax.Parsed, decls Map[string, dense.ID[syntax.Nod
 				continue
 			}
 			match dense.Unpack(fd.Type) {
-			case option.Some{Value: ty}:
+			case option.Some{ty}:
 				if syntax.KindOf(p.Tree, ty) != syntax.KIdent {
 					continue
 				}
 				match decls.Get(syntax.NodeText(p, ty)) {
-				case option.Some{Value: d}:
+				case option.Some{d}:
 					let inc = syntax.TypeDeclOf(p.Tree, d).Spec
 					if typeTermsOf(p, inc).Len() > 0 || typeTermsIncludesSet(p, decls, inc, depth+1) {
 						return true
@@ -156,13 +156,13 @@ func typeTermsUnder(p syntax.Parsed, decls Map[string, dense.ID[syntax.Node]], n
 		return ""
 	}
 	match decls.Get(name) {
-	case option.Some{Value: d}:
+	case option.Some{d}:
 		let td = syntax.TypeDeclOf(p.Tree, d)
 		if typeTermsHas(td.TypeParams) || typeTermsHas(td.Where) {
 			return ""
 		}
 		match dense.Unpack(td.Spec) {
-		case option.Some{Value: sp}:
+		case option.Some{sp}:
 			if syntax.KindOf(p.Tree, sp) == syntax.KIdent {
 				return typeTermsUnder(p, decls, syntax.NodeText(p, sp), depth+1)
 			}

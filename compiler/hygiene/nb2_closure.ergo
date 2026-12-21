@@ -694,7 +694,7 @@ func Nb2ClosureOf(pkgFiles Map[string, [](string, string)], stdDirs Map[string, 
 	let mut queue = []nb2Item{}
 	let (rdir, rkind, rok) = nb2Resolve(entry, stdDirs, moduleDirs)
 	if !rok {
-		return Nb2Closure{Pkgs: pkgs}
+		return Nb2Closure{pkgs}
 	}
 	queue = queue.Append(nb2Item{Path: entry, Dir: rdir, Kind: rkind, Chain: []string{entry}})
 	for {
@@ -736,7 +736,7 @@ func Nb2ClosureOf(pkgFiles Map[string, [](string, string)], stdDirs Map[string, 
 			queue = queue.Append(nb2Item{Path: d, Dir: dir, Kind: kind, Chain: chain})
 		}
 	}
-	Nb2Closure{Pkgs: pkgs}
+	Nb2Closure{pkgs}
 }
 
 // Nb2OfKind is the closure's package paths of that kind, sorted.

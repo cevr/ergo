@@ -43,7 +43,7 @@ func UnsupportedTarget(target string) option.Option[Diagnostic] {
 	if target == Target {
 		return option.None
 	}
-	option.Some[Diagnostic]{Value: Diagnostic{Code: "EF110", File: "", Message: "unsupported target " + target + "; the only target is " + Target, Span: NoSpan()}}
+	option.Some[Diagnostic]{Diagnostic{Code: "EF110", File: "", Message: "unsupported target " + target + "; the only target is " + Target, Span: NoSpan()}}
 }
 
 // UnsupportedPlatform is the EF110 diagnostic for a platform (GOOS/GOARCH)
@@ -255,10 +255,10 @@ law NewIndexAgreesWithByteScan(s string, k int) {
 // line before the CR.
 func position(x Index, text string, offset int) option.Option[Position] {
 	if x.valid[offset] {
-		return option.Some[Position]{Value: x.positions[offset]}
+		return option.Some[Position]{x.positions[offset]}
 	}
 	if offset > 0 && offset < text.Len() && text[offset-1] == '\r' && text[offset] == '\n' && x.valid[offset-1] {
-		return option.Some[Position]{Value: x.positions[offset-1]}
+		return option.Some[Position]{x.positions[offset-1]}
 	}
 	option.None
 }
@@ -278,7 +278,7 @@ func RangeOf(x Index, text string, span Span) option.Option[Range] {
 		case option.None:
 			option.None
 		case option.Some[Position] as end:
-			option.Some[Range]{Value: Range{Start: start.Value, End: end.Value}}
+			option.Some[Range]{Range{Start: start.Value, End: end.Value}}
 		}
 	}
 }

@@ -69,7 +69,7 @@ func json5Mapped(input content.ContentInput, strict string, skip int) content.Ma
 	for e in mapped.Spans.Entries {
 		entries = entries.Append(content.SpanMapping{..e, Source: content.NewSpan(uint32(0), uint32(input.Bytes.Len()))})
 	}
-	content.MappedErgo{..mapped, Spans: content.SourceSpanMap{Entries: entries}}
+	content.MappedErgo{..mapped, Spans: content.SourceSpanMap{entries}}
 }
 
 // json5KeySpan is where key stands in whole: its canonical quoted

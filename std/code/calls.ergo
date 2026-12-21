@@ -74,7 +74,7 @@ func depthOf(q CallQuery) int {
 }
 
 // inward is whether q asks for the calls into Of.
-func inward(q CallQuery) bool { text(q.Direction) == "in" }
+func inward(q CallQuery) bool { option.Text(q.Direction) == "in" }
 
 // callPage is the page of q's window over hops.
 func callPage(t Tables, q CallQuery, hops []Hop) CallPage {

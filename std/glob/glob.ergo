@@ -244,7 +244,7 @@ func compileSegment(seg string, fullPattern string) SegPattern fails InvalidPatt
 				return InvalidPattern{Pattern: fullPattern, Offset: i, Reason: "trailing backslash escape"}
 			}
 			let esc = bs[i+1]
-			tokens = tokens.Append(TokLit{Ch: esc})
+			tokens = tokens.Append(TokLit{esc})
 			litBytes = litBytes.Append(esc)
 			i = i + 2
 		} else if b == byte('*') {
@@ -273,7 +273,7 @@ func compileSegment(seg string, fullPattern string) SegPattern fails InvalidPatt
 			tokens = tokens.Append(tok)
 			i = nextI
 		} else {
-			tokens = tokens.Append(TokLit{Ch: b})
+			tokens = tokens.Append(TokLit{b})
 			litBytes = litBytes.Append(b)
 			i = i + 1
 		}
@@ -289,7 +289,7 @@ func compileSegment(seg string, fullPattern string) SegPattern fails InvalidPatt
 		false
 	}
 	let staticLit = if allLit {
-		option.Some[string]{Value: litBytes.Text()}
+		option.Some[string]{litBytes.Text()}
 	} else {
 		option.None
 	}
@@ -328,7 +328,7 @@ func compileBranch(branchStr string, fullPattern string) (CompiledBranch, bool) 
 			segs = segs.Append(sp)
 		}
 	}
-	(CompiledBranch{Segments: segs}, hasExplicitDot)
+	(CompiledBranch{segs}, hasExplicitDot)
 }
 
 func branchStaticPrefix(b CompiledBranch) []string {

@@ -182,7 +182,7 @@ type Process {
 	law EnvironAgreesWithGetenv(key string) {
 		let env = Environ()
 		for k, v in env {
-			if Getenv(k) != (option.Some[string]{Value: v}) {
+			if Getenv(k) != (option.Some[string]{v}) {
 				return false
 			}
 		}
@@ -228,7 +228,7 @@ type Host { root string } implements Process, Self
 
 // NewHost is the host's Process provider. It needs Ambient: only code
 // whose row holds the authority to choose the host makes one.
-func NewHost() Host needs Ambient { Host{root: ""} }
+func NewHost() Host needs Ambient { Host{""} }
 
 // Args is the host process's arguments after the program name.
 func Args(h Host) []string {
@@ -245,7 +245,7 @@ func Getenv(h Host, key string) option.Option[string] {
 		return confinedEnv(h, key)
 	}
 	if hostHasEnv(key) {
-		option.Some[string]{Value: hostGetenv(key)}
+		option.Some[string]{hostGetenv(key)}
 	} else {
 		option.None
 	}
@@ -297,7 +297,7 @@ law EnvironAgreesWithGo() {
 	let gos = goEnviron()
 	assert ours.Len() == gos.Len()
 	for k, v in gos {
-		assert ours.Get(k) == option.Some[string]{Value: v}
+		assert ours.Get(k) == option.Some[string]{v}
 		assert hostHasEnv(k) && hostGetenv(k) == v
 	}
 	for k in []string{"", "PATH=", "=", "/nonexistent/loop-probe-x"} {
@@ -321,7 +321,7 @@ func getwdHost() string fails NoWorkdir needs Ambient {
 func getwdWith(stat func(string) (int, int, int, int, int), getenv func(string) string, getcwd func() (string, int)) string fails NoWorkdir {
 	let (_, _, dotDev, dotIno, e) = stat(".")
 	if e != 0 {
-		return NoWorkdir{Message: "stat .: " + ErrnoText(e)}
+		return NoWorkdir{"stat .: " + ErrnoText(e)}
 	}
 	let pwd = getenv("PWD")
 	if pwd.Len() > 0 && pwd[0] == byte('/') {
@@ -332,14 +332,14 @@ func getwdWith(stat func(string) (int, int, int, int, int), getenv func(string) 
 	}
 	let (dir, ge) = getcwd()
 	if ge != 0 {
-		return NoWorkdir{Message: dir + ": " + ErrnoText(ge)}
+		return NoWorkdir{dir + ": " + ErrnoText(ge)}
 	}
 	let (_, _, dev, ino, se) = stat(dir)
 	if se != 0 {
-		return NoWorkdir{Message: "stat " + dir + ": " + ErrnoText(se)}
+		return NoWorkdir{"stat " + dir + ": " + ErrnoText(se)}
 	}
 	if dev != dotDev || ino != dotIno {
-		return NoWorkdir{Message: "getwd: " + dir + " no longer names the working directory"}
+		return NoWorkdir{"getwd: " + dir + " no longer names the working directory"}
 	}
 	dir
 }
@@ -365,7 +365,7 @@ type osHostGetwd {
 type osTestHostGetwd { h Host } implements osHostGetwd
 
 // osTestHostGetwdOf is the host's own Host as an osHostGetwd.
-func osTestHostGetwdOf() osTestHostGetwd needs TestAmbient { osTestHostGetwd{h: Host{root: ""}} }
+func osTestHostGetwdOf() osTestHostGetwd needs TestAmbient { osTestHostGetwd{Host{""}} }
 
 // onTestHostGetwd runs osHostGetwd's law on the host's own Host.
 let onTestHostGetwd = context needs TestAmbient { osHostGetwd: osTestHostGetwdOf() }

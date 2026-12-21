@@ -113,13 +113,13 @@ func actorCell(m mut Machine, h V, name string) int fails Defect {
 	let c = try handleRefCell(m, h, name)
 	let r = actorGet(m, c, actorKRefused)
 	if r.S != "" {
-		return Defect{Msg: r.S}
+		return Defect{r.S}
 	}
 	// A runner whose step died ended the actor Defected: its readers are
 	// AR-5's, so a caller refuses by that name, with the defect.
 	let t = actorN(m, c, actorKRunner) - 1
 	if t >= 0 && t < m.cells.Len() && m.cells[t].N == tasksStatusDefect && actorN(m, c, actorKPhase) != actorEnded {
-		return Defect{Msg: tasksPlainRecordGet(m.cells[t]).reason + " (in an actor's runner: a Defected end's readers wait on AR-5)"}
+		return Defect{tasksPlainRecordGet(m.cells[t]).reason + " (in an actor's runner: a Defected end's readers wait on AR-5)"}
 	}
 	c
 }
@@ -184,7 +184,7 @@ func actorWaitOn(m mut Machine, name string, args []V, ticket int) Result fails 
 func actorExtern(m mut Machine, name string, args []V) V fails Defect {
 	if name == "ergo_actor_m_new" {
 		if args[3].N < 0 {
-			return Defect{Msg: "panic: actor: negative capacity " + strconv.Itoa(args[3].N)}
+			return Defect{"panic: actor: negative capacity " + strconv.Itoa(args[3].N)}
 		}
 		let b = Map[int, V]{}.Put(actorKState, args[2]).Put(actorKCap, args[3]).Put(actorKDescS, args[0]).Put(actorKDescD, args[1]).Put(actorKInbox, unit()).Put(actorKPhase, IntV(actorRunning)).Put(actorKTicket, IntV(0))
 		return newCell(m, args[0].N, V{..unit(), Box: b})
@@ -196,7 +196,7 @@ func actorExtern(m mut Machine, name string, args []V) V fails Defect {
 			return IntV(1)
 		}
 		if !actorRoom(m, c) || actorN(m, c, actorKCap) == 0 {
-			return Defect{Msg: wouldPark("an actor's Send")}
+			return Defect{wouldPark("an actor's Send")}
 		}
 		let _ = actorQueue(m, c, actorSend, args[1])
 		return IntV(0)
@@ -205,25 +205,25 @@ func actorExtern(m mut Machine, name string, args []V) V fails Defect {
 		if phase != actorRunning {
 			return actorPair(1, actorZero(m, c, actorKDescD))
 		}
-		return Defect{Msg: wouldPark("an actor's Ask")}
+		return Defect{wouldPark("an actor's Ask")}
 	}
 	if name == "ergo_actor_m_state" {
 		if phase == actorEnded {
 			return actorGet(m, c, actorKState)
 		}
-		return Defect{Msg: wouldPark("an actor's State")}
+		return Defect{wouldPark("an actor's State")}
 	}
 	if name == "ergo_actor_m_live" {
 		if phase != actorRunning {
 			return actorPair(1, actorZero(m, c, actorKDescS))
 		}
-		return Defect{Msg: wouldPark("an actor's live state")}
+		return Defect{wouldPark("an actor's live state")}
 	}
 	if name == "ergo_actor_m_stop" || name == "ergo_actor_m_drain" {
 		if phase == actorEnded {
 			return IntV(0)
 		}
-		return Defect{Msg: wouldPark("an actor's Stop")}
+		return Defect{wouldPark("an actor's Stop")}
 	}
 	if name == "ergo_actor_m_take" {
 		return actorTake(m, c)
@@ -262,7 +262,7 @@ func actorExtern(m mut Machine, name string, args []V) V fails Defect {
 	if actorChangesOwns(name) {
 		return try actorChangesExtern(m, c, name, args)
 	}
-	Defect{Msg: "nb2 interp: no actor operation " + name}
+	Defect{"nb2 interp: no actor operation " + name}
 }
 
 // actorTake is the runner's next signal: 0 at the end (a Stop, or a
@@ -280,7 +280,7 @@ func actorTake(m mut Machine, c int) V fails Defect {
 			if phase == actorDraining {
 				return IntV(0)
 			}
-			return Defect{Msg: wouldPark("an actor's runner")}
+			return Defect{wouldPark("an actor's runner")}
 		}
 		let env = q[0]
 		actorPut(m, c, actorKInbox, V{..unit(), Xs: q[1:q.Len()]})

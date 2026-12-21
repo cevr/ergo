@@ -141,7 +141,7 @@ func CompileStmtNode(prog mut Program, ctx mut CompileUnitCtx, fb mut FnBuilder,
 		let rs = syntax.ReturnStmtOf(tr, id)
 		if fb.IsSeqYield {
 			match dense.Unpack(rs.Result) {
-			case option.Some{Value: res}:
+			case option.Some{res}:
 				if rs.Fail {
 					CompileExprNode(prog, ctx, fb, res, fb.SeqFailsType, true)
 					EmitOp(prog, OpReturnFail, uint8(0), uint32(0), uint32(0), uint32(0), fb.File, id)
@@ -158,7 +158,7 @@ func CompileStmtNode(prog mut Program, ctx mut CompileUnitCtx, fb mut FnBuilder,
 			return
 		}
 		match dense.Unpack(rs.Result) {
-		case option.Some{Value: res}:
+		case option.Some{res}:
 			if rs.Fail {
 				// fail e (q106): a failure whatever the result type is.
 				CompileExprNode(prog, ctx, fb, res, fb.FailsType, true)
@@ -249,17 +249,17 @@ func compileLocalVarDecl(prog mut Program, ctx mut CompileUnitCtx, fb mut FnBuil
 	let inLoop = fb.Loops.Len() > 0
 	let mut writtenT = TypeVoid
 	match dense.Unpack(vs.Type) {
-	case option.Some{Value: tyNode}:
+	case option.Some{tyNode}:
 		writtenT = ResolveSyntaxTypeNode(prog, ctx, fb, fb.File, tyNode)
 	case option.None:
 	}
 	match dense.Unpack(vs.Pattern) {
-	case option.Some{Value: patNode}:
+	case option.Some{patNode}:
 		let patT = if writtenT != TypeVoid {
 			writtenT
 		} else {
 			match dense.Unpack(vs.Value) {
-			case option.Some{Value: rhs}:
+			case option.Some{rhs}:
 				ResolveExprType(prog, ctx, fb, rhs, TypeVoid)
 			case option.None:
 				TypeVoid
@@ -267,7 +267,7 @@ func compileLocalVarDecl(prog mut Program, ctx mut CompileUnitCtx, fb mut FnBuil
 		}
 		let patIdx = CompilePatternNode(prog, ctx, fb, patNode, patT)
 		match dense.Unpack(vs.Value) {
-		case option.Some{Value: rhs}:
+		case option.Some{rhs}:
 			CompileExprNode(prog, ctx, fb, rhs, patT, false)
 		case option.None:
 			EmitOp(prog, OpZero, uint8(0), patT, uint32(0), uint32(0), fb.File, declNode)
@@ -289,14 +289,14 @@ func compileLocalVarDecl(prog mut Program, ctx mut CompileUnitCtx, fb mut FnBuil
 		}
 		if varT == TypeVoid {
 			match dense.Unpack(vs.Value) {
-			case option.Some{Value: rhs}:
+			case option.Some{rhs}:
 				varT = ResolveExprType(prog, ctx, fb, rhs, TypeVoid)
 			case option.None:
 			}
 		}
 		if nmText == "_" {
 			match dense.Unpack(vs.Value) {
-			case option.Some{Value: rhs}:
+			case option.Some{rhs}:
 				CompileExprNode(prog, ctx, fb, rhs, varT, false)
 				EmitOp(prog, OpPop, uint8(0), uint32(0), uint32(0), uint32(0), fb.File, declNode)
 			case option.None:
@@ -309,7 +309,7 @@ func compileLocalVarDecl(prog mut Program, ctx mut CompileUnitCtx, fb mut FnBuil
 			EmitOp(prog, OpRebindCell, uint8(0), slot, uint32(0), uint32(0), fb.File, nmNode)
 		}
 		match dense.Unpack(vs.Value) {
-		case option.Some{Value: rhs}:
+		case option.Some{rhs}:
 			CompileExprNode(prog, ctx, fb, rhs, varT, false)
 		case option.None:
 			EmitOp(prog, OpZero, uint8(0), varT, uint32(0), uint32(0), fb.File, nmNode)
@@ -341,7 +341,7 @@ func compileLocalVarDecl(prog mut Program, ctx mut CompileUnitCtx, fb mut FnBuil
 	}
 	let tupT = InternTuple(&prog.Types, elemTs)
 	match dense.Unpack(vs.Value) {
-	case option.Some{Value: rhs}:
+	case option.Some{rhs}:
 		CompileExprNode(prog, ctx, fb, rhs, tupT, false)
 		let tmp = AllocLocalSlot(fb, dense.NoID[store.PNode](), tupT, false)
 		EmitOp(prog, OpStoreLocal, uint8(0), tmp, uint32(0), uint32(0), fb.File, declNode)
@@ -467,7 +467,7 @@ func compileAssignStmtNode(prog mut Program, ctx mut CompileUnitCtx, fb mut FnBu
 		case bind.Declared as d:
 			let lk = LocalDefKey(d.At)
 			match fb.LocalByDef.Get(lk) {
-			case option.Some{Value: slot}:
+			case option.Some{slot}:
 				if binOp == uint8(0) && tryCompileSelfAppend(prog, ctx, fb, slot, d.At, a.Rhs, id) {
 					return
 				}
@@ -485,7 +485,7 @@ func compileAssignStmtNode(prog mut Program, ctx mut CompileUnitCtx, fb mut FnBu
 			case option.None:
 			}
 			match fb.CapByDef.Get(lk) {
-			case option.Some{Value: capIdx}:
+			case option.Some{capIdx}:
 				let ct = fb.CapTypes[int(capIdx)]
 				if binOp != uint8(0) {
 					EmitOp(prog, OpLoadCap, uint8(0), capIdx, uint32(0), uint32(0), fb.File, lhs)
@@ -550,13 +550,13 @@ func compilePlaceChainAssign(prog mut Program, ctx mut CompileUnitCtx, fb mut Fn
 	case bind.Declared as d:
 		let lk = LocalDefKey(d.At)
 		match fb.LocalByDef.Get(lk) {
-		case option.Some{Value: slot}:
+		case option.Some{slot}:
 			rootKind = uint8(0)
 			rootIdx = slot
 			curT = fb.LocalTypes[int(slot)]
 		case option.None:
 			match fb.CapByDef.Get(lk) {
-			case option.Some{Value: capIdx}:
+			case option.Some{capIdx}:
 				rootKind = uint8(1)
 				rootIdx = capIdx
 				curT = fb.CapTypes[int(capIdx)]
@@ -632,7 +632,7 @@ func CompileIfStmtNode(prog mut Program, ctx mut CompileUnitCtx, fb mut FnBuilde
 	let elseJmp = EmitJumpOp(prog, OpJumpIfFalse, fb.File, ifs.Cond)
 	CompileBlockStmtNode(prog, ctx, fb, ifs.Body, wantsVal, wantType, isTail)
 	match dense.Unpack(ifs.Else) {
-	case option.Some{Value: elseNode}:
+	case option.Some{elseNode}:
 		let endJmp = EmitJumpOp(prog, OpJump, fb.File, id)
 		PatchJumpTarget(prog, elseJmp, CurrentPC(*prog))
 		let ek = syntax.KindOf(tr, elseNode)
@@ -672,7 +672,7 @@ func compileForStmtNode(prog mut Program, ctx mut CompileUnitCtx, fb mut FnBuild
 	let mut condExit = uint32(0)
 	let mut hasCond = false
 	match dense.Unpack(fs.Cond) {
-	case option.Some{Value: condExpr}:
+	case option.Some{condExpr}:
 		hasCond = true
 		CompileExprNode(prog, ctx, fb, condExpr, TypeBool, false)
 		condExit = EmitJumpOp(prog, OpJumpIfFalse, fb.File, condExpr)
@@ -917,7 +917,7 @@ func compileRangeStmtNode(prog mut Program, ctx mut CompileUnitCtx, fb mut FnBui
 	if hasKeyNode {
 		bindKind = uint8(2)
 		match dense.Unpack(rs.Key) {
-		case option.Some{Value: kn}:
+		case option.Some{kn}:
 			if syntax.KindOf(tr, kn) == syntax.KIdent && textOfNameNode(p, kn) != "_" {
 				hasKeySlot = true
 				let kt = LookupNodeType(*ctx, fb.File, kn)
@@ -1289,7 +1289,7 @@ func resolvePatternTypeNode(prog mut Program, ctx mut CompileUnitCtx, fb mut FnB
 		case bind.Outside:
 			if bare == "Some" || bare == "None" {
 				pkg = match ctx.PkgMap.Get("option") {
-				case option.Some{Value: pi}:
+				case option.Some{pi}:
 					pi
 				case option.None:
 					uint32(0)
@@ -1340,7 +1340,7 @@ func aliasedPatternPkg(prog Program, ctx CompileUnitCtx, file uint32, head dense
 			for fr in ctx.K.Foreign {
 				if fr.Qual == "-" && fr.Name == nm {
 					match ctx.PkgMap.Get(fr.Path) {
-					case option.Some{Value: pi}:
+					case option.Some{pi}:
 						return pi
 					case option.None:
 						return uint32(0)
@@ -1466,7 +1466,7 @@ func compilePatternNodeBody(prog mut Program, ctx mut CompileUnitCtx, fb mut FnB
 		let mut bare = ""
 		let mut pkg = ctx.PkgIdx
 		match dense.Unpack(cl.Type) {
-		case option.Some{Value: tn}:
+		case option.Some{tn}:
 			let (rt, bn, pk) = resolvePatternTypeNode(prog, ctx, fb, tn, subjT)
 			recT = rt
 			bare = bn
@@ -1553,7 +1553,7 @@ func compileStmtWithContext(prog mut Program, ctx mut CompileUnitCtx, fb mut FnB
 	}
 	let ce = syntax.CallExprOf(tr, id)
 	let body = match dense.Unpack(ce.Trailing) {
-	case option.Some{Value: b}:
+	case option.Some{b}:
 		b
 	case option.None:
 		return false
@@ -1577,7 +1577,7 @@ func compileStmtWithContext(prog mut Program, ctx mut CompileUnitCtx, fb mut FnB
 				names = names.Append(syntax.Item(tr, ent.Keys, ki))
 			}
 			match dense.Unpack(ent.Value) {
-			case option.Some{Value: v}:
+			case option.Some{v}:
 				CompileExprNode(prog, ctx, fb, v, TypeVoid, false)
 			case option.None:
 			}
@@ -1627,7 +1627,7 @@ func compileStmtWithRefusal(p syntax.Parsed, ce syntax.CallExpr) string {
 		}
 	}
 	match dense.Unpack(ce.Trailing) {
-	case option.Some{Value: b}:
+	case option.Some{b}:
 		if compileStmtBranchLeaves(tr, b) {
 			return "a break or continue out of a with block"
 		}

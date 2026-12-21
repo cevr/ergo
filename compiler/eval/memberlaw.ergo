@@ -270,7 +270,7 @@ func memberlawOpsOf(path string, parsed []syntax.Parsed) []memberlawOp {
 			}
 			let td = syntax.TypeDeclOf(p.Tree, dc)
 			let spec = match dense.Unpack(td.Spec) {
-			case option.Some{Value: s}:
+			case option.Some{s}:
 				s
 			case option.None:
 				continue
@@ -279,7 +279,7 @@ func memberlawOpsOf(path string, parsed []syntax.Parsed) []memberlawOp {
 				continue
 			}
 			let (params, _) = match dense.Unpack(td.TypeParams) {
-			case option.Some{Value: tp}:
+			case option.Some{tp}:
 				memberlawParams(memberlawInner(memberlawText(p, tp)))
 			case option.None:
 				([]string{}, []string{})
@@ -294,7 +294,7 @@ func memberlawOpsOf(path string, parsed []syntax.Parsed) []memberlawOp {
 					let fld = syntax.FieldOf(p.Tree, mem)
 					if fld.Dots >= 0 {
 						match dense.Unpack(fld.Type) {
-						case option.Some{Value: ty}:
+						case option.Some{ty}:
 							embeds = embeds.Append(memberlawText(p, ty))
 						case option.None:
 						}
@@ -341,7 +341,7 @@ func memberlawClaimsOf(parsed []syntax.Parsed) []memberlawClaim {
 					continue
 				}
 				let isOp = match dense.Unpack(td.Spec) {
-				case option.Some{Value: s}:
+				case option.Some{s}:
 					memberlawIsOp(p, s)
 				case option.None:
 					false
@@ -351,7 +351,7 @@ func memberlawClaimsOf(parsed []syntax.Parsed) []memberlawClaim {
 				}
 				let name = syntax.NameText(p, td.Name)
 				let (names, decls) = match dense.Unpack(td.TypeParams) {
-				case option.Some{Value: tp}:
+				case option.Some{tp}:
 					memberlawParams(memberlawInner(memberlawText(p, tp)))
 				case option.None:
 					([]string{}, []string{})
@@ -364,7 +364,7 @@ func memberlawClaimsOf(parsed []syntax.Parsed) []memberlawClaim {
 			} else if dk == syntax.KFuncDecl {
 				let fd = syntax.FuncDeclOf(p.Tree, dc)
 				let op = match dense.Unpack(fd.Implements) {
-				case option.Some{Value: im}:
+				case option.Some{im}:
 					memberlawText(p, im)
 				case option.None:
 					continue
@@ -375,7 +375,7 @@ func memberlawClaimsOf(parsed []syntax.Parsed) []memberlawClaim {
 				}
 				let recv = memberlawText(p, recvs[0])
 				let (all, allDecls) = match dense.Unpack(fd.TypeParams) {
-				case option.Some{Value: tp}:
+				case option.Some{tp}:
 					memberlawParams(memberlawInner(memberlawText(p, tp)))
 				case option.None:
 					([]string{}, []string{})

@@ -70,7 +70,7 @@ func actorChangesCommit(m mut Machine, c int, s V) {
 func actorChangesTake(m mut Machine, c int, r int) option.Option[V] fails Defect {
 	let rs = actorChangesReaders(m, c)
 	if r < 0 || r >= rs.Len() || rs[r].N == 0 {
-		return Defect{Msg: "nb2 interp: a Changes read of no open reader \(r)"}
+		return Defect{"nb2 interp: a Changes read of no open reader \(r)"}
 	}
 	let held = rs[r].Xs[0].Xs
 	if held.Len() > 0 {
@@ -116,7 +116,7 @@ func actorChangesExtern(m mut Machine, c int, name string, args []V) V fails Def
 		case option.Some as v:
 			return v.Value
 		case option.None:
-			return Defect{Msg: wouldPark("an actor's Changes loop")}
+			return Defect{wouldPark("an actor's Changes loop")}
 		}
 	}
 	if name == "ergo_actor_m_changes_close" {

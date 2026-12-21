@@ -61,7 +61,7 @@ func StreamEach(p Retry, r Request, put func(d Delta)) Turn fails RateLimited | 
 }
 
 func retryStream[E](p Retry, r Request, ask func(onDelta func(d Delta) fails E) Turn fails RateLimited | Overloaded | Unauthorized | Refused | Truncated | Transport | InvalidRequest | InvalidResponse | UnsupportedSchema | E, put func(d Delta) fails E) Turn fails RateLimited | Overloaded | Unauthorized | Refused | Truncated | Transport | InvalidRequest | InvalidResponse | UnsupportedSchema | E {
-	let start option.Option[time.Time] = if schedule.Timed(p.Schedule) { option.Some[time.Time]{Value: p.Clock.Now()} } else { option.None }
+	let start option.Option[time.Time] = if schedule.Timed(p.Schedule) { option.Some[time.Time]{p.Clock.Now()} } else { option.None }
 	let mut runs = 0
 	for {
 		runs = runs + 1
@@ -72,31 +72,31 @@ func retryStream[E](p Retry, r Request, ask func(onDelta func(d Delta) fails E) 
 			try put(d)
 		}) catch {
 		case RateLimited as x:
-			failed = option.Some[Failure]{Value: x}
+			failed = option.Some[Failure]{x}
 			Turn{Text: "", Calls: []Call{}, Stop: Ended, Usage: Usage{Input: 0, Output: 0, CacheRead: 0, CacheWrite: 0}}
 		case Overloaded as x:
-			failed = option.Some[Failure]{Value: x}
+			failed = option.Some[Failure]{x}
 			Turn{Text: "", Calls: []Call{}, Stop: Ended, Usage: Usage{Input: 0, Output: 0, CacheRead: 0, CacheWrite: 0}}
 		case Unauthorized as x:
-			failed = option.Some[Failure]{Value: x}
+			failed = option.Some[Failure]{x}
 			Turn{Text: "", Calls: []Call{}, Stop: Ended, Usage: Usage{Input: 0, Output: 0, CacheRead: 0, CacheWrite: 0}}
 		case Refused as x:
-			failed = option.Some[Failure]{Value: x}
+			failed = option.Some[Failure]{x}
 			Turn{Text: "", Calls: []Call{}, Stop: Ended, Usage: Usage{Input: 0, Output: 0, CacheRead: 0, CacheWrite: 0}}
 		case Truncated as x:
-			failed = option.Some[Failure]{Value: x}
+			failed = option.Some[Failure]{x}
 			Turn{Text: "", Calls: []Call{}, Stop: Ended, Usage: Usage{Input: 0, Output: 0, CacheRead: 0, CacheWrite: 0}}
 		case Transport as x:
-			failed = option.Some[Failure]{Value: x}
+			failed = option.Some[Failure]{x}
 			Turn{Text: "", Calls: []Call{}, Stop: Ended, Usage: Usage{Input: 0, Output: 0, CacheRead: 0, CacheWrite: 0}}
 		case InvalidRequest as x:
-			failed = option.Some[Failure]{Value: x}
+			failed = option.Some[Failure]{x}
 			Turn{Text: "", Calls: []Call{}, Stop: Ended, Usage: Usage{Input: 0, Output: 0, CacheRead: 0, CacheWrite: 0}}
 		case InvalidResponse as x:
-			failed = option.Some[Failure]{Value: x}
+			failed = option.Some[Failure]{x}
 			Turn{Text: "", Calls: []Call{}, Stop: Ended, Usage: Usage{Input: 0, Output: 0, CacheRead: 0, CacheWrite: 0}}
 		case UnsupportedSchema as x:
-			failed = option.Some[Failure]{Value: x}
+			failed = option.Some[Failure]{x}
 			Turn{Text: "", Calls: []Call{}, Stop: Ended, Usage: Usage{Input: 0, Output: 0, CacheRead: 0, CacheWrite: 0}}
 		case e:
 			return e
@@ -133,7 +133,7 @@ func again(p Retry, f Failure, runs int, start option.Option[time.Time]) option.
 			option.None
 		case schedule.Continue as c:
 			let asked = after(f)
-			option.Some[duration]{Value: if asked > c.After { asked } else { c.After }}
+			option.Some[duration]{if asked > c.After { asked } else { c.After }}
 		}
 	}
 }
@@ -187,7 +187,7 @@ func StreamEach(p Fallback, r Request, put func(d Delta)) Turn fails RateLimited
 }
 
 func fallbackStream[E](p Fallback, r Request, ask func(m Model, onDelta func(d Delta) fails E) Turn fails RateLimited | Overloaded | Unauthorized | Refused | Truncated | Transport | InvalidRequest | InvalidResponse | UnsupportedSchema | E, put func(d Delta) fails E) Turn fails RateLimited | Overloaded | Unauthorized | Refused | Truncated | Transport | InvalidRequest | InvalidResponse | UnsupportedSchema | E {
-	let mut last Failure = InvalidRequest{Reason: "a fallback with no member"}
+	let mut last Failure = InvalidRequest{"a fallback with no member"}
 	for m in p.Members {
 		let mut seen = false
 		let mut modelFailed = false
@@ -296,13 +296,13 @@ func Generate(s policyMeterStub, _ Request) Turn fails RateLimited | Overloaded 
 
 func Stream(s policyMeterStub, r Request, put func(d Delta) fails SinkFailed) Turn fails RateLimited | Overloaded | Unauthorized | Refused | Truncated | Transport | InvalidRequest | InvalidResponse | UnsupportedSchema | SinkFailed {
 	let t = try s.Generate(r)
-	try put(Text{Text: t.Text})
+	try put(Text{t.Text})
 	t
 }
 
 func StreamEach(s policyMeterStub, r Request, put func(d Delta)) Turn fails RateLimited | Overloaded | Unauthorized | Refused | Truncated | Transport | InvalidRequest | InvalidResponse | UnsupportedSchema {
 	let t = try s.Generate(r)
-	put(Text{Text: t.Text})
+	put(Text{t.Text})
 	t
 }
 
@@ -312,7 +312,7 @@ law MeteredCountsStreamUsage(us []Usage, failLast bool) {
 	let zero = Usage{Input: 0, Output: 0, CacheRead: 0, CacheWrite: 0}
 	let cur = sync.NewRef(zero)
 	let m = NewMetered(policyMeterStub{usage: cur, failCall: false})
-	let r = Request{System: "", Messages: []Message{User{Text: "q"}}, Tools: []ToolSpec{}, Choice: Auto, Format: Prose, MaxTokens: 0}
+	let r = Request{System: "", Messages: []Message{User{"q"}}, Tools: []ToolSpec{}, Choice: Auto, Format: Prose, MaxTokens: 0}
 	let mut want = zero
 	for i, u in us {
 		cur.Set(u)

@@ -118,7 +118,7 @@ func searchLinearizeMask[S, A, R](
 	trace []int,
 ) option.Option[[]int] {
 	if (used & requiredMask) == requiredMask {
-		return option.Some[[]int]{Value: trace}
+		return option.Some[[]int]{trace}
 	}
 	for idx in order {
 		let bit = uint64(1) << uint64(idx)
@@ -163,7 +163,7 @@ func searchLinearizeSlice[S, A, R](
 	trace []int,
 ) option.Option[[]int] {
 	if completedLeft == 0 {
-		return option.Some[[]int]{Value: trace}
+		return option.Some[[]int]{trace}
 	}
 	for idx in order {
 		if used[idx] {
@@ -203,7 +203,7 @@ func LinearizeBy[S, A, R](
 ) option.Option[[]int] {
 	let n = history.Len()
 	if n == 0 {
-		return option.Some[[]int]{Value: []int{}}
+		return option.Some[[]int]{[]int{}}
 	}
 	for op in history {
 		if op.Completed && op.ReturnTime < op.CallTime {
@@ -531,8 +531,8 @@ law LinearizableAcceptsSequentialAndOverlappingValidHistories(aRaw int, bRaw int
 		RegWrite{Key: 0, Val: a},
 		RegWrite{Key: 1, Val: b},
 		RegAdd{Key: 0, Delta: c},
-		RegRead{Key: 0},
-		RegRead{Key: 1},
+		RegRead{0},
+		RegRead{1},
 	}
 	let mut st = start
 	let mut seqHist = []HistoryOp[regAct, int]{}
@@ -561,7 +561,7 @@ law LinearizableAcceptsSequentialAndOverlappingValidHistories(aRaw int, bRaw int
 	let overlapHist = []HistoryOp[regAct, int]{
 		HistoryOp[regAct, int]{Task: 0, Act: RegWrite{Key: 0, Val: a}, Result: 0, CallTime: 1, ReturnTime: 4, Completed: true},
 		HistoryOp[regAct, int]{Task: 1, Act: RegWrite{Key: 0, Val: b}, Result: 0, CallTime: 2, ReturnTime: 5, Completed: true},
-		HistoryOp[regAct, int]{Task: 0, Act: RegRead{Key: 0}, Result: a, CallTime: 6, ReturnTime: 7, Completed: true},
+		HistoryOp[regAct, int]{Task: 0, Act: RegRead{0}, Result: a, CallTime: 6, ReturnTime: 7, Completed: true},
 	}
 	match Linearize(start, regStep, overlapHist) {
 	case option.Some[[]int] as ord:
@@ -575,11 +575,11 @@ law LinearizableAcceptsSequentialAndOverlappingValidHistories(aRaw int, bRaw int
 	// 3. In-flight write: linearizable both when its effect is observed and when omitted.
 	let inflightVisible = []HistoryOp[regAct, int]{
 		HistoryOp[regAct, int]{Task: 0, Act: RegWrite{Key: 0, Val: a}, Result: 0, CallTime: 1, ReturnTime: 0, Completed: false},
-		HistoryOp[regAct, int]{Task: 1, Act: RegRead{Key: 0}, Result: a, CallTime: 2, ReturnTime: 3, Completed: true},
+		HistoryOp[regAct, int]{Task: 1, Act: RegRead{0}, Result: a, CallTime: 2, ReturnTime: 3, Completed: true},
 	}
 	let inflightOmitted = []HistoryOp[regAct, int]{
 		HistoryOp[regAct, int]{Task: 0, Act: RegWrite{Key: 0, Val: a}, Result: 0, CallTime: 1, ReturnTime: 0, Completed: false},
-		HistoryOp[regAct, int]{Task: 1, Act: RegRead{Key: 0}, Result: 0, CallTime: 2, ReturnTime: 3, Completed: true},
+		HistoryOp[regAct, int]{Task: 1, Act: RegRead{0}, Result: 0, CallTime: 2, ReturnTime: 3, Completed: true},
 	}
 	if !Linearizable(start, regStep, inflightVisible) || !Linearizable(start, regStep, inflightOmitted) {
 		return false
@@ -588,8 +588,8 @@ law LinearizableAcceptsSequentialAndOverlappingValidHistories(aRaw int, bRaw int
 	// 4. Live AgreesConcurrent run on an atomic sync.Ref matches the story.
 	let cell = sync.NewRef(start)
 	let plans = [][]regAct{
-		[]regAct{RegWrite{Key: 0, Val: a}, RegRead{Key: 0}},
-		[]regAct{RegWrite{Key: 1, Val: b}, RegRead{Key: 1}},
+		[]regAct{RegWrite{Key: 0, Val: a}, RegRead{0}},
+		[]regAct{RegWrite{Key: 1, Val: b}, RegRead{1}},
 	}
 	AgreesConcurrent(start, regStep, plans, func(act regAct) int {
 		sync.Modify(cell) func(s regPair) (int, regPair) {
@@ -641,7 +641,7 @@ law LinearizableRejectsLostUpdateAndRespectsRealTimeOrder(v1Raw int, v2Raw int) 
 	let lostUpdate = []HistoryOp[regAct, int]{
 		HistoryOp[regAct, int]{Task: 0, Act: RegWrite{Key: 0, Val: v1}, Result: 0, CallTime: 1, ReturnTime: 4, Completed: true},
 		HistoryOp[regAct, int]{Task: 1, Act: RegWrite{Key: 1, Val: v2}, Result: 0, CallTime: 2, ReturnTime: 3, Completed: true},
-		HistoryOp[regAct, int]{Task: 1, Act: RegRead{Key: 1}, Result: 0, CallTime: 5, ReturnTime: 6, Completed: true},
+		HistoryOp[regAct, int]{Task: 1, Act: RegRead{1}, Result: 0, CallTime: 5, ReturnTime: 6, Completed: true},
 	}
 	if Linearizable(start, regStep, lostUpdate) {
 		return false
@@ -653,7 +653,7 @@ law LinearizableRejectsLostUpdateAndRespectsRealTimeOrder(v1Raw int, v2Raw int) 
 	let staleRealTime = []HistoryOp[regAct, int]{
 		HistoryOp[regAct, int]{Task: 0, Act: RegWrite{Key: 0, Val: v1}, Result: 0, CallTime: 1, ReturnTime: 2, Completed: true},
 		HistoryOp[regAct, int]{Task: 1, Act: RegWrite{Key: 0, Val: v2}, Result: 0, CallTime: 3, ReturnTime: 4, Completed: true},
-		HistoryOp[regAct, int]{Task: 0, Act: RegRead{Key: 0}, Result: v1, CallTime: 5, ReturnTime: 6, Completed: true},
+		HistoryOp[regAct, int]{Task: 0, Act: RegRead{0}, Result: v1, CallTime: 5, ReturnTime: 6, Completed: true},
 	}
 	if Linearizable(start, regStep, staleRealTime) {
 		return false
@@ -662,7 +662,7 @@ law LinearizableRejectsLostUpdateAndRespectsRealTimeOrder(v1Raw int, v2Raw int) 
 	// 3. Return value mismatch: single write followed by read returning wrong value.
 	let wrongReturn = []HistoryOp[regAct, int]{
 		HistoryOp[regAct, int]{Task: 0, Act: RegWrite{Key: 0, Val: v1}, Result: 0, CallTime: 1, ReturnTime: 2, Completed: true},
-		HistoryOp[regAct, int]{Task: 0, Act: RegRead{Key: 0}, Result: v2, CallTime: 3, ReturnTime: 4, Completed: true},
+		HistoryOp[regAct, int]{Task: 0, Act: RegRead{0}, Result: v2, CallTime: 3, ReturnTime: 4, Completed: true},
 	}
 	if Linearizable(start, regStep, wrongReturn) {
 		return false
@@ -679,7 +679,7 @@ law FormatHistoryRendersTaskActResultAndSpan(aRaw int, vRaw int) {
 	let v = 1 + modPos(vRaw, 40)
 	let history = []HistoryOp[regAct, int]{
 		HistoryOp[regAct, int]{Task: 1, Act: RegWrite{Key: 0, Val: a}, Result: 0, CallTime: 1, ReturnTime: 3, Completed: true},
-		HistoryOp[regAct, int]{Task: 2, Act: RegRead{Key: 0}, Result: v, CallTime: 4, ReturnTime: 0, Completed: false},
+		HistoryOp[regAct, int]{Task: 2, Act: RegRead{0}, Result: v, CallTime: 4, ReturnTime: 0, Completed: false},
 	}
 	let showAct = func(act regAct) string {
 		match act {

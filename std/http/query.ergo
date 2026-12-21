@@ -92,7 +92,7 @@ func DecodeQuery[T wire](fields []Field) T fails QueryRepeated | wired[T] needs 
 	case codec.WireWrongKind as w:
 		match r.repeated.Get() {
 		case option.Some as key:
-			return QueryRepeated{Key: key.Value}
+			return QueryRepeated{key.Value}
 		case option.None:
 			return w
 		}
@@ -393,10 +393,10 @@ func queryExpected(pairs []Field) (string, queryProbe) {
 	let notes = queryValues(pairs, "note")
 	let ons = queryValues(pairs, "on")
 	let sizes = queryValues(pairs, "size")
-	let load json.Optional[float64] = if loads.Len() == 0 { json.Absent } else { json.Present{Value: float64(queryNumber(loads[0]))} }
-	let note json.Optional[string] = if notes.Len() == 0 { json.Absent } else { json.Present{Value: notes[0]} }
-	let on json.Optional[bool] = if ons.Len() == 0 { json.Absent } else { json.Present{Value: ons[0] == "true"} }
-	let size json.Optional[uint64] = if sizes.Len() == 0 { json.Absent } else { json.Present{Value: uint64(queryNumber(sizes[0]))} }
+	let load json.Optional[float64] = if loads.Len() == 0 { json.Absent } else { json.Present{float64(queryNumber(loads[0]))} }
+	let note json.Optional[string] = if notes.Len() == 0 { json.Absent } else { json.Present{notes[0]} }
+	let on json.Optional[bool] = if ons.Len() == 0 { json.Absent } else { json.Present{ons[0] == "true"} }
+	let size json.Optional[uint64] = if sizes.Len() == 0 { json.Absent } else { json.Present{uint64(queryNumber(sizes[0]))} }
 	("ok", queryProbe{Load: load, Name: names[0], Note: note, On: on, Page: queryNumber(pages[0]), Size: size, Tags: tags})
 }
 

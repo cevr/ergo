@@ -412,7 +412,7 @@ func fetchLocalBody[R](origins []string, anyOrigin bool, limits Limits, hops int
 	for {
 		let origin = try fetchCanonicalOrigin(current.origin)
 		if !fetchAllowedOrigin(origin, origins, anyOrigin) {
-			return OriginRefused{Origin: origin}
+			return OriginRefused{origin}
 		}
 		let mut fields = []Field{}
 		for f in header {
@@ -591,7 +591,7 @@ law FetchLocalRedirectsAndCredentialsAgreeWithGo(codePick uint8, crossOrigin boo
 	let creds = []Field{Field{Name: "X-Mark-A", Value: "mark-A"}, Field{Name: "X-Mark-B", Value: "mark-B"}}
 	let marked = []Credential{credA, credB}
 	let startReq = URLRequest{URL: first + "/start", Method: method, Header: plain, Credentials: marked, Body: reqBody}
-	let netFollow = InMemoryNetwork(AnyOrigin, limits, Follow{MaxHops: 3}, fetchLawGoHandler(code, target)) catch {
+	let netFollow = InMemoryNetwork(AnyOrigin, limits, Follow{3}, fetchLawGoHandler(code, target)) catch {
 	case InvalidClient:
 		return false
 	case InvalidLimits:
@@ -600,7 +600,7 @@ law FetchLocalRedirectsAndCredentialsAgreeWithGo(codePick uint8, crossOrigin boo
 	if fetchLawGoOutcome(netFollow, startReq) != fetchLawNativeOutcome([]string{}, true, limits, 3, method, first+"/start", plain, owners, creds, reqBody, fetchLawNativeHandler(code, target)) {
 		return false
 	}
-	let netFirstOnly = InMemoryNetwork(Origins{Values: []string{first}}, limits, Follow{MaxHops: 3}, fetchLawGoHandler(code, target)) catch {
+	let netFirstOnly = InMemoryNetwork(Origins{[]string{first}}, limits, Follow{3}, fetchLawGoHandler(code, target)) catch {
 	case InvalidClient:
 		return false
 	case InvalidLimits:
@@ -609,7 +609,7 @@ law FetchLocalRedirectsAndCredentialsAgreeWithGo(codePick uint8, crossOrigin boo
 	if fetchLawGoOutcome(netFirstOnly, startReq) != fetchLawNativeOutcome([]string{first}, false, limits, 3, method, first+"/start", plain, owners, creds, reqBody, fetchLawNativeHandler(code, target)) {
 		return false
 	}
-	let netSecondOnly = InMemoryNetwork(Origins{Values: []string{second}}, limits, Follow{MaxHops: 3}, fetchLawGoHandler(code, target)) catch {
+	let netSecondOnly = InMemoryNetwork(Origins{[]string{second}}, limits, Follow{3}, fetchLawGoHandler(code, target)) catch {
 	case InvalidClient:
 		return false
 	case InvalidLimits:
@@ -619,7 +619,7 @@ law FetchLocalRedirectsAndCredentialsAgreeWithGo(codePick uint8, crossOrigin boo
 	if fetchLawGoOutcome(netSecondOnly, echoReq) != fetchLawNativeOutcome([]string{second}, false, limits, 3, "GET", first+"/echo", plain, owners, creds, "", fetchLawNativeHandler(code, target)) {
 		return false
 	}
-	let netLoop = InMemoryNetwork(AnyOrigin, limits, Follow{MaxHops: hopsCap}, fetchLawGoHandler(code, target)) catch {
+	let netLoop = InMemoryNetwork(AnyOrigin, limits, Follow{hopsCap}, fetchLawGoHandler(code, target)) catch {
 	case InvalidClient:
 		return false
 	case InvalidLimits:

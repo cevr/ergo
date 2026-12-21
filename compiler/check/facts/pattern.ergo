@@ -785,7 +785,7 @@ func patternDeterminize(b patternNFA, start int) PatternCompiled {
 			let next = b.patternClosure(targets)
 			let key = patternKey(next)
 			let to = match index.Get(key) {
-			case option.Some{Value: j}:
+			case option.Some{j}:
 				j
 			case option.None:
 				index[key] = sets.Len()
@@ -852,7 +852,7 @@ func patternMinimize(p Pattern) Pattern {
 			}
 			let key = sb.String()
 			let id = match ids.Get(key) {
-			case option.Some{Value: v}:
+			case option.Some{v}:
 				v
 			case option.None:
 				let v = ids.Len()
@@ -881,7 +881,7 @@ func patternMinimize(p Pattern) Pattern {
 		let mut edges = []PatternEdge{}
 		for e in p.patternLiveEdges(q, live, class) {
 			let to = match number.Get(e.To) {
-			case option.Some{Value: v}:
+			case option.Some{v}:
 				v
 			case option.None:
 				let v = order.Len()
@@ -1040,7 +1040,7 @@ func patternFeasible(p Pattern, spans []Span) bool {
 // value of a length in spans.
 func patternAllows(pat option.Option[Pattern], spans []Span) bool {
 	match pat {
-	case option.Some{Value: q}:
+	case option.Some{q}:
 		q.patternFeasible(spans)
 	case option.None:
 		true

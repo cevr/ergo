@@ -226,7 +226,7 @@ func bareOpCall(pb mut Pb, fb mut Fb, n dense.ID[syntax.Node], ce syntax.CallExp
 	let r = try funcRef(pb, op.Pkg, op.Fn, fullTargs)
 	let d = newLocal(fb, rt)
 	try fallibleCall(pb, fb, n, mir.Ins{..ins(mir.OCall, d, r, -1, -1), Xs: args}, failset, mark)
-	option.Some{Value: d}
+	option.Some{d}
 }
 
 // bareTrailingSrc is a Self-less member law calling a generic bare
@@ -337,7 +337,7 @@ func bareTrailingProg() (option.Option[mir.Program], string) {
 				return (option.None, "verify \(fi): \(errs[0])")
 			}
 		}
-		(option.Some{Value: prog}, "")
+		(option.Some{prog}, "")
 	}
 }
 
@@ -385,7 +385,7 @@ func bareOwnerOpCall(pb mut Pb, fb mut Fb, n dense.ID[syntax.Node], ce syntax.Ca
 	if fb.caps.Get(c.key) == option.None {
 		return refuse("call: unresolved \(name): the law's owner \(c.name) is bound neither as Self nor by its context")
 	}
-	option.Some{Value: try capCall(pb, fb, n, ce, owner, name)}
+	option.Some{try capCall(pb, fb, n, ce, owner, name)}
 }
 
 // BareCallInAContextLawIsTheOwnersOnlyByName: in a member law run under
@@ -453,7 +453,7 @@ func barelawsOwnerOf(pb mut Pb, fb mut Fb) option.Option[dense.ID[store.TKey]] f
 			}
 			let at = try declPos(pb, fb.pkg, f.File, f.Decl, def)
 			if at.File == fb.pos.File && at.Line == fb.pos.Line && at.Col == fb.pos.Col {
-				return option.Some{Value: sr.Value}
+				return option.Some{sr.Value}
 			}
 		case option.None:
 		}

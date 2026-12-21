@@ -1005,7 +1005,7 @@ func Parse(file string, src string) Model fails ParseFailure {
 	let mut dt = NewDiagTable()
 	let tt = Lex(file, src, &m.Strings, &dt)
 	if DiagCount(dt) > 0 {
-		return ParseFailure{Diags: CollectDiags(dt, m.Strings)}
+		return ParseFailure{CollectDiags(dt, m.Strings)}
 	}
 	let pr = RunDirectives(file, tt, &m, &dt)
 	let mut p = parser{
@@ -1037,7 +1037,7 @@ func Parse(file string, src string) Model fails ParseFailure {
 		}
 	}
 	if DiagCount(p.dt) > 0 {
-		return ParseFailure{Diags: CollectDiags(p.dt, p.m.Strings)}
+		return ParseFailure{CollectDiags(p.dt, p.m.Strings)}
 	}
 	p.m
 }

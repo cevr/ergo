@@ -538,7 +538,7 @@ func PkgDeclIDs(gd GoDeclTable, pkgPath string) []uint32 {
 	match dense.FindText(gd.Strings, pkgPath) {
 	case option.None:
 		[]uint32{}
-	case option.Some{Value: pid}:
+	case option.Some{pid}:
 		let pi = dense.Index(pid)
 		if pi >= gd.PkgHead.Len() {
 			return []uint32{}
@@ -559,7 +559,7 @@ func LookupGoDecl(gd GoDeclTable, pkgPath string, name string) option.Option[uin
 	for idx in PkgDeclIDs(gd, pkgPath) {
 		let id = dense.IDAt(gd.Count, int(idx))
 		if dense.Text(gd.Strings, dense.Of(gd.Name, id)) == name {
-			return option.Some{Value: idx}
+			return option.Some{idx}
 		}
 	}
 	option.None
@@ -609,13 +609,13 @@ func HasFact(ft FactsTable, target string, key string) bool {
 	let tidOpt = dense.FindText(ft.Strings, target)
 	let kidOpt = dense.FindText(ft.Strings, key)
 	let tid = match tidOpt {
-	case option.Some{Value: v}:
+	case option.Some{v}:
 		v
 	case option.None:
 		return false
 	}
 	let kid = match kidOpt {
-	case option.Some{Value: v}:
+	case option.Some{v}:
 		v
 	case option.None:
 		return false
@@ -853,7 +853,7 @@ test TypeAndDeclTableRoundTrip {
 	let did = AddGoDecl(&gd, GKFunc, "example.com/p", "p", "F", tid, "func F() int", "example.com/p.F", DFFlagExported)
 	assert PkgDeclIDs(gd, "example.com/p").Len() == 1
 	match LookupGoDecl(gd, "example.com/p", "F") {
-	case option.Some{Value: got}:
+	case option.Some{got}:
 		assert got == did
 	case option.None:
 		assert false

@@ -104,7 +104,7 @@ type observedStubStore {
 func Get(s observedStubStore, key string) option.Option[string] fails Failed {
 	s.clk.Advance(2ms)
 	if s.failKey != "" && key == s.failKey {
-		return Failed{Reason: "injected failure"}
+		return Failed{"injected failure"}
 	}
 	s.entries.Get().Get(key)
 }
@@ -169,7 +169,7 @@ law ObservedStoreAccumulatesOpsHitsMissesAndErrors(key string, val string, failG
 	case Failed:
 		return false
 	}
-	always outGot == option.Some[string]{Value: val}
+	always outGot == option.Some[string]{val}
 	let (_, events) = trace.CaptureWithClock(clk, func() bool needs trace.Sink | time.Clock {
 		trace.WithSpan("kv.work", func() bool needs trace.Sink | time.Clock {
 			let _ = store.Get("missing") catch {
@@ -184,7 +184,7 @@ law ObservedStoreAccumulatesOpsHitsMissesAndErrors(key string, val string, failG
 			case Failed:
 				return false
 			}
-			if hit != (option.Some[string]{Value: val}) {
+			if hit != (option.Some[string]{val}) {
 				return false
 			}
 			if failGet {

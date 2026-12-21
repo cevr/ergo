@@ -483,7 +483,7 @@ law NativeAssertRunnerBindsAndRemovesCaseFolder(seed int) {
 	let mut results = Map[string, exec.Result]{}
 	results[exec.Key(cmd)] = res
 	let opts = Options{..DefaultOptions(dir), RuntimeObjs: nativert.PrebuiltLinuxAmd64()}
-	let (asPass, asFail) = with context { fs.Files: mem, fs.Writes: mem, exec.Runner: exec.Script{Results: results} } {
+	let (asPass, asFail) = with context { fs.Files: mem, fs.Writes: mem, exec.Runner: exec.Script{results} } {
 		(assertNative(loaded, r, true, opts, tag), assertNative(loaded, r, false, opts, tag))
 	}
 	let mut gone = false
@@ -574,7 +574,7 @@ law HarnessedTestDrawsAndShrinksFailure(bound int where 2 <= bound && bound <= 2
 		let mut results = Map[string, exec.Result]{}
 		results[exec.Key(cmd)] = res
 		let opts = Options{..DefaultOptions("/native"), RuntimeObjs: nativert.PrebuiltLinuxAmd64()}
-		let why = with context { fs.Files: mem, fs.Writes: mem, exec.Runner: exec.Script{Results: results} } {
+		let why = with context { fs.Files: mem, fs.Writes: mem, exec.Runner: exec.Script{results} } {
 			assertNative(loaded, r, pass, opts, tag)
 		}
 		ok = ok && why == ""
@@ -643,7 +643,7 @@ law UncaughtTryAndCustomHarnessFailureReportCleanly(code int where -50 <= code &
 				let mut results = Map[string, exec.Result]{}
 				results[exec.Key(cmd)] = res
 				let opts = Options{..DefaultOptions("/native"), RuntimeObjs: nativert.PrebuiltLinuxAmd64()}
-				let why = with context { fs.Files: mem, fs.Writes: mem, exec.Runner: exec.Script{Results: results} } {
+				let why = with context { fs.Files: mem, fs.Writes: mem, exec.Runner: exec.Script{results} } {
 					assertNative(loaded, r, false, opts, tag)
 				}
 				ok = ok && why == ""

@@ -918,7 +918,7 @@ func wireFormName(pb mut Pb, at int, name string) option.Option[string] fails Re
 			let r = syntax.FieldOf(p.Tree, syntax.Item(p.Tree, rf, 0))
 			match dense.Unpack(r.Type) {
 			case option.Some as rt:
-				return option.Some{Value: typeBaseName(p, rt.Value)}
+				return option.Some{typeBaseName(p, rt.Value)}
 			case option.None:
 			}
 		case option.None:

@@ -58,11 +58,11 @@ func csvMap(input content.ContentInput, delim byte, format string) content.Mappe
 		let mut members = []Member{}
 		for i, key in header {
 			let cell = if i < row.Len() { row[i] } else { "" }
-			members = members.Append(Member{Key: key, Value: Text{Value: cell}})
+			members = members.Append(Member{Key: key, Value: Text{cell}})
 		}
-		items = items.Append(Object{Members: members})
+		items = items.Append(Object{members})
 	}
-	let mapped = emitTree(input.Target, List{Items: items}, func(key string) content.SourceSpan {
+	let mapped = emitTree(input.Target, List{items}, func(key string) content.SourceSpan {
 		let at = strings.Index(text, key)
 		if at < 0 {
 			return content.NewSpan(uint32(0), uint32(0))
@@ -73,7 +73,7 @@ func csvMap(input content.ContentInput, delim byte, format string) content.Mappe
 	for e in mapped.Spans.Entries {
 		entries = entries.Append(content.SpanMapping{..e, Source: content.NewSpan(uint32(0), uint32(input.Bytes.Len()))})
 	}
-	content.MappedErgo{..mapped, Spans: content.SourceSpanMap{Entries: entries}}
+	content.MappedErgo{..mapped, Spans: content.SourceSpanMap{entries}}
 }
 
 // csvMark is the length of the UTF-8 byte order mark that starts bs: 3,
@@ -88,7 +88,7 @@ func csvFailed(bs []byte, at int, message string) content.MappedErgo {
 	let start = if at < 0 { 0 } else if at > bs.Len() { bs.Len() } else { at }
 	let end = if start < bs.Len() { start + 1 } else { start }
 	let diag = content.ErrorDiag(uint32(start), uint32(end), "datafile-syntax", message, "")
-	content.MappedErgo{Source: "", Spans: content.SourceSpanMap{Entries: []content.SpanMapping{}}, Diags: []content.MapperDiag{diag}, Digest: []byte{}}
+	content.MappedErgo{Source: "", Spans: content.SourceSpanMap{[]content.SpanMapping{}}, Diags: []content.MapperDiag{diag}, Digest: []byte{}}
 }
 
 // csvOffset is the byte offset in text of a reader's line and column,

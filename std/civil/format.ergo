@@ -113,30 +113,30 @@ func Named(f DateTimeFormat, names Names) DateTimeFormat fails BadPattern { try 
 
 // ISODate is yyyy-MM-dd, the format of Text.
 func ISODate() DateFormat {
-	DateFormat{fields: []Field{YearNumber{Digits: FourDigits}, Literal{Text: "-"}, MonthNumber{Pad: ZeroPad}, Literal{Text: "-"}, DayOfMonth{Pad: ZeroPad}}, names: English()}
+	DateFormat{fields: []Field{YearNumber{FourDigits}, Literal{"-"}, MonthNumber{ZeroPad}, Literal{"-"}, DayOfMonth{ZeroPad}}, names: English()}
 }
 
 // ISODateTime is yyyy-MM-dd'T'HH:mm:ss, RFC 3339's date and time with no
 // offset and no fraction.
 func ISODateTime() DateTimeFormat {
-	DateTimeFormat{fields: []Field{YearNumber{Digits: FourDigits}, Literal{Text: "-"}, MonthNumber{Pad: ZeroPad}, Literal{Text: "-"}, DayOfMonth{Pad: ZeroPad}, Literal{Text: "T"}, Hour24{Pad: ZeroPad}, Literal{Text: ":"}, MinuteNumber{Pad: ZeroPad}, Literal{Text: ":"}, SecondNumber{Pad: ZeroPad}}, names: English()}
+	DateTimeFormat{fields: []Field{YearNumber{FourDigits}, Literal{"-"}, MonthNumber{ZeroPad}, Literal{"-"}, DayOfMonth{ZeroPad}, Literal{"T"}, Hour24{ZeroPad}, Literal{":"}, MinuteNumber{ZeroPad}, Literal{":"}, SecondNumber{ZeroPad}}, names: English()}
 }
 
 // ISOWeekFormat is the ISO 8601 week without a weekday: YYYY-'W'ww.
-let ISOWeekFormat = DateFormat{fields: []Field{ISOWeekYear, Literal{Text: "-W"}, ISOWeekNumber{Pad: ZeroPad}}, names: English()}
+let ISOWeekFormat = DateFormat{fields: []Field{ISOWeekYear, Literal{"-W"}, ISOWeekNumber{ZeroPad}}, names: English()}
 
 // ClockMinutes and ClockSeconds are HH:mm and HH:mm:ss, respectively.
-let ClockMinutes = DateTimeFormat{fields: []Field{Hour24{Pad: ZeroPad}, Literal{Text: ":"}, MinuteNumber{Pad: ZeroPad}}, names: English()}
+let ClockMinutes = DateTimeFormat{fields: []Field{Hour24{ZeroPad}, Literal{":"}, MinuteNumber{ZeroPad}}, names: English()}
 
-let ClockSeconds = DateTimeFormat{fields: ClockMinutes.fields.Append(Literal{Text: ":"}).Append(SecondNumber{Pad: ZeroPad}), names: English()}
+let ClockSeconds = DateTimeFormat{fields: ClockMinutes.fields.Append(Literal{":"}).Append(SecondNumber{ZeroPad}), names: English()}
 
 // DateTimeMinutes is a calendar date and clock time to the minute,
 // separated by a space: yyyy-MM-dd HH:mm.
-let DateTimeMinutes = DateTimeFormat{fields: ISODate().fields.Append(Literal{Text: " "}).Concat(ClockMinutes.fields), names: English()}
+let DateTimeMinutes = DateTimeFormat{fields: ISODate().fields.Append(Literal{" "}).Concat(ClockMinutes.fields), names: English()}
 
 // WithWeekday appends a space and a weekday name to f.
 func WithWeekday(f DateTimeFormat, width Width) DateTimeFormat {
-	DateTimeFormat{fields: f.fields.Append(Literal{Text: " "}).Append(WeekdayName{Width: width}), names: f.names}
+	DateTimeFormat{fields: f.fields.Append(Literal{" "}).Append(WeekdayName{width}), names: f.names}
 }
 
 // FormatFields is the fields of f, in order.
@@ -386,7 +386,7 @@ func oneWay(xs []string) bool {
 }
 
 // FormatDate is the text of d in f.
-func FormatDate(d Date, f DateFormat) string { bytesText(render(buffer(32), d, TimeOfDay{ns: 0}, noZone(), f.fields, f.names)) }
+func FormatDate(d Date, f DateFormat) string { bytesText(render(buffer(32), d, TimeOfDay{0}, noZone(), f.fields, f.names)) }
 
 // FormatDateTime is the text of dt in f.
 func FormatDateTime(dt DateTime, f DateTimeFormat) string { bytesText(render(buffer(32), dt.Date, dt.Time, noZone(), f.fields, f.names)) }
@@ -396,7 +396,7 @@ func FormatDateTime(dt DateTime, f DateTimeFormat) string { bytesText(render(buf
 // with no string of it (the append form of codecs, types.md Codecs 1).
 func AppendDate(d Date, f DateFormat, into []byte) []byte {
 	let mut out = into
-	out = render(out, d, TimeOfDay{ns: 0}, noZone(), f.fields, f.names)
+	out = render(out, d, TimeOfDay{0}, noZone(), f.fields, f.names)
 	out
 }
 
@@ -813,7 +813,7 @@ func dateOf(r reading, s string) Date fails ParseError {
 		if r.year < 1 || r.year > 9999 || r.yday < 1 || r.yday > (if IsLeap(r.year) { 366 } else { 365 }) {
 			return ParseError{Text: s, At: end, Reason: "no such day"}
 		}
-		Date{day: int32(daysFromCivil(int64(r.year), 1, 1) + int64(r.yday) - 1)}
+		Date{int32(daysFromCivil(int64(r.year), 1, 1) + int64(r.yday) - 1)}
 	} else if r.isoYear >= 0 && r.isoWeek >= 0 && r.wday >= 0 {
 		if r.isoYear < 1 || r.isoYear > 9999 || r.isoWeek < 1 || r.isoWeek > 53 {
 			return ParseError{Text: s, At: end, Reason: "no such ISO week"}
@@ -823,7 +823,7 @@ func dateOf(r reading, s string) Date fails ParseError {
 		if n < minDay() || n > maxDay() {
 			return ParseError{Text: s, At: end, Reason: "no such ISO week"}
 		}
-		Date{day: int32(n)}
+		Date{int32(n)}
 	} else {
 		return ParseError{Text: s, At: end, Reason: "the format names no whole date"}
 	}
@@ -877,38 +877,38 @@ func anyWidth(x int64) Width { []Width{Full, Short}[pick(x, 2)] }
 // a drawn separator. Every draw passes Fields.
 func anyFormat(seed int64) DateTimeFormat {
 	let mut x = draw(seed)
-	let ys = []YearDigits{AllDigits, FourDigits, TwoDigits{Pivot: 1 + pick(draw(x), 9900)}}
-	let year = YearNumber{Digits: ys[pick(x, 3)]}
+	let ys = []YearDigits{AllDigits, FourDigits, TwoDigits{1 + pick(draw(x), 9900)}}
+	let year = YearNumber{ys[pick(x, 3)]}
 	x = draw(draw(x))
-	let month = if pick(x, 2) == 0 { MonthNumber{Pad: anyPad(draw(x))} } else { MonthName{Width: anyWidth(draw(x))} }
+	let month = if pick(x, 2) == 0 { MonthNumber{anyPad(draw(x))} } else { MonthName{anyWidth(draw(x))} }
 	x = draw(draw(x))
-	let day = DayOfMonth{Pad: anyPad(x)}
+	let day = DayOfMonth{anyPad(x)}
 	x = draw(x)
 	let order = pick(x, 3)
-	let mut all = if pick(draw(x), 2) == 0 { []Field{} } else { []Field{WeekdayName{Width: anyWidth(draw(draw(x)))}} }
+	let mut all = if pick(draw(x), 2) == 0 { []Field{} } else { []Field{WeekdayName{anyWidth(draw(draw(x)))}} }
 	all = if order == 0 { all.Append(year).Append(month).Append(day) } else if order == 1 { all.Append(day).Append(month).Append(year) } else { all.Append(month).Append(day).Append(year) }
 	x = draw(draw(draw(x)))
 	if pick(x, 3) == 0 {
-		all = all.Append(DayOfYear{Pad: anyPad(draw(x))})
+		all = all.Append(DayOfYear{anyPad(draw(x))})
 	}
 	x = draw(draw(x))
 	if pick(x, 3) == 0 {
-		all = all.Append(ISOWeekYear).Append(ISOWeekNumber{Pad: anyPad(draw(x))})
+		all = all.Append(ISOWeekYear).Append(ISOWeekNumber{anyPad(draw(x))})
 	}
 	x = draw(draw(x))
 	let hours = pick(x, 3)
 	if hours == 1 {
-		all = all.Append(Hour24{Pad: anyPad(draw(x))})
+		all = all.Append(Hour24{anyPad(draw(x))})
 	} else if hours == 2 {
-		all = all.Append(Hour12{Pad: anyPad(draw(x))})
+		all = all.Append(Hour12{anyPad(draw(x))})
 	}
 	x = draw(draw(x))
 	if pick(x, 2) == 0 {
-		all = all.Append(MinuteNumber{Pad: anyPad(draw(x))})
+		all = all.Append(MinuteNumber{anyPad(draw(x))})
 	}
 	x = draw(draw(x))
 	if pick(x, 2) == 0 {
-		all = all.Append(SecondNumber{Pad: anyPad(draw(x))})
+		all = all.Append(SecondNumber{anyPad(draw(x))})
 	}
 	x = draw(draw(x))
 	if pick(x, 2) == 0 {
@@ -922,7 +922,7 @@ func anyFormat(seed int64) DateTimeFormat {
 	for i in 0..all.Len() {
 		if i > 0 {
 			x = draw(x)
-			fields = fields.Append(Literal{Text: seps[pick(x, seps.Len())]})
+			fields = fields.Append(Literal{seps[pick(x, seps.Len())]})
 		}
 		fields = fields.Append(all[i])
 	}

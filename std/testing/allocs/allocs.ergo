@@ -38,7 +38,7 @@ type Counter { folder string } implements Allocs
 // New is the counter of a test. It needs the test's ambient, which only
 // the test runner provides, to a context that states it:
 // `context needs TestAmbient { allocs.Allocs: allocs.New() }`.
-func New() Counter needs TestAmbient { Counter{folder: TestFolder()} }
+func New() Counter needs TestAmbient { Counter{TestFolder()} }
 
 func PerRun(c Counter, runs int, f func()) int { allocsPerRun(runs, f) }
 

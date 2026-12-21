@@ -181,7 +181,7 @@ func Intern(c mut Contract, s string) uint32 {
 func Lookup(c Contract, s string) option.Option[uint32] {
 	match dense.FindText(c.Strings, s) {
 	case option.Some[dense.ID[dense.Str]] as id:
-		option.Some[uint32]{Value: uint32(dense.Index(id.Value))}
+		option.Some[uint32]{uint32(dense.Index(id.Value))}
 	case option.None:
 		option.None
 	}
@@ -482,7 +482,7 @@ func Validate(c Contract) Checked fails SpecFailure {
 		try checkFunc(c, id)
 	}
 	try checkDistinct(c, c.Funcs.Name, "the contract's functions")
-	Checked{contract: c}
+	Checked{c}
 }
 
 func lawBase() Contract {

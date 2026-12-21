@@ -35,12 +35,12 @@ type Buf {
 
 // NewBuf creates an empty Buf.
 func NewBuf() Buf {
-	Buf{Bytes: []byte{}}
+	Buf{[]byte{}}
 }
 
 // BufWithCap creates an empty Buf with preallocated capacity.
 func BufWithCap(cap uint32) Buf {
-	Buf{Bytes: slices.WithCapacity[byte](int(cap))}
+	Buf{slices.WithCapacity[byte](int(cap))}
 }
 
 // BufLen returns the number of bytes written to w.

@@ -146,7 +146,7 @@ func tick(d Disk) fails IOFailed {
 		d.state.Set(diskState{files: files, holder: st.holder, next: st.next})
 	}
 	if !d.alive.Get() {
-		return IOFailed{Reason: "the handle stopped"}
+		return IOFailed{"the handle stopped"}
 	}
 	if n == d.StopAt {
 		d.alive.Set(false)
@@ -154,10 +154,10 @@ func tick(d Disk) fails IOFailed {
 		if st.holder == d.id {
 			d.state.Set(diskState{files: st.files, holder: 0, next: st.next})
 		}
-		return IOFailed{Reason: "the handle stopped"}
+		return IOFailed{"the handle stopped"}
 	}
 	if n == d.FailAt {
-		return IOFailed{Reason: "the call failed"}
+		return IOFailed{"the call failed"}
 	}
 }
 
@@ -179,13 +179,13 @@ func Read(d Disk, path string) string fails Missing | IOFailed {
 	case option.Some[string] as t:
 		t.Value
 	case option.None:
-		Missing{Path: path}
+		Missing{path}
 	}
 }
 
 func Write(d Disk, path string, text string) fails IOFailed {
 	try tick(d)
-	setFile(d, path, option.Some[string]{Value: text})
+	setFile(d, path, option.Some[string]{text})
 }
 
 func Exchange(d Disk, a string, b string) fails Missing | IOFailed {
@@ -193,8 +193,8 @@ func Exchange(d Disk, a string, b string) fails Missing | IOFailed {
 	let files = d.state.Get().files
 	let x = try present(files, a)
 	let y = try present(files, b)
-	setFile(d, a, option.Some[string]{Value: y})
-	setFile(d, b, option.Some[string]{Value: x})
+	setFile(d, a, option.Some[string]{y})
+	setFile(d, b, option.Some[string]{x})
 }
 
 func present(files Map[string, string], path string) string fails Missing {
@@ -202,7 +202,7 @@ func present(files Map[string, string], path string) string fails Missing {
 	case option.Some[string] as t:
 		t.Value
 	case option.None:
-		Missing{Path: path}
+		Missing{path}
 	}
 }
 
@@ -327,7 +327,7 @@ func Apply(a Applier, id string) Receipt fails NoPlan | NotReady | Stale | Busy 
 		// still answer; a stopped applier leaves it to the next one.
 		let _ = restoreLocked(a.files) catch {
 		case IOFailed:
-			Recovered{Outcome: "none"}
+			Recovered{"none"}
 		}
 		release(a.files)
 		return e
@@ -407,7 +407,7 @@ func applyLocked(files Files, p Planned) Receipt fails Stale | IOFailed {
 func exchanged(files Files, a string, b string) fails IOFailed {
 	files.Exchange(a, b) catch {
 	case Missing as m:
-		return IOFailed{Reason: "\(m.Path) is missing"}
+		return IOFailed{"\(m.Path) is missing"}
 	case IOFailed as e:
 		return e
 	}
@@ -417,7 +417,7 @@ func exchanged(files Files, a string, b string) fails IOFailed {
 func readOr(files Files, path string) string fails IOFailed {
 	files.Read(path) catch {
 	case Missing as m:
-		return IOFailed{Reason: "\(m.Path) is missing"}
+		return IOFailed{"\(m.Path) is missing"}
 	case IOFailed as e:
 		return e
 	}
@@ -458,7 +458,7 @@ func journalEntries(text string) []journalEntry {
 // at most a few rounds a file settle it.
 func restoreLocked(files Files) Recovered fails IOFailed {
 	if !try files.Exists(JournalPath) {
-		return Recovered{Outcome: "none"}
+		return Recovered{"none"}
 	}
 	let text = try readOr(files, JournalPath)
 	let entries = journalEntries(text)
@@ -469,7 +469,7 @@ func restoreLocked(files Files) Recovered fails IOFailed {
 			}
 		}
 		try files.Remove(JournalPath)
-		return Recovered{Outcome: "forward"}
+		return Recovered{"forward"}
 	}
 	for _ in 0..4*entries.Len()+4 {
 		let mut busy = false
@@ -501,10 +501,10 @@ func restoreLocked(files Files) Recovered fails IOFailed {
 		}
 		if !busy {
 			try files.Remove(JournalPath)
-			return Recovered{Outcome: "back"}
+			return Recovered{"back"}
 		}
 	}
-	IOFailed{Reason: "the restore did not settle"}
+	IOFailed{"the restore did not settle"}
 }
 
 // readyTrial is a Ready plan that changes at least one file, drawn from
@@ -560,11 +560,11 @@ func appliedIsPlanned(seed int, pick int, word int) bool {
 	let files = Contents(disk)
 	let mut ok = clean(disk) && r.ID == t.Plan.ID && r.Files.Len() == t.Plan.Files.Len()
 	for i, f in t.Plan.Files {
-		ok = ok && files.Get(f.File) == option.Some[string]{Value: f.Text} && r.Files[i] == FileRead{File: f.File, Revision: f.New}
+		ok = ok && files.Get(f.File) == option.Some[string]{f.Text} && r.Files[i] == FileRead{File: f.File, Revision: f.New}
 	}
 	for s in t.Sources {
 		if textOf(changedTexts(t.Plan), s.File) == "" {
-			ok = ok && files.Get(s.File) == option.Some[string]{Value: s.Text}
+			ok = ok && files.Get(s.File) == option.Some[string]{s.Text}
 		}
 	}
 	ok
@@ -598,7 +598,7 @@ func staleChangesNothing(seed int, pick int, word int, which int) bool {
 		let mut ok = clean(disk) && s.Files == []string{file}
 		for src in t.Sources {
 			let want = if src.File == file { OutsideText(src.Text) } else { src.Text }
-			ok = ok && files.Get(src.File) == option.Some[string]{Value: want}
+			ok = ok && files.Get(src.File) == option.Some[string]{want}
 		}
 		return ok
 	case NoPlan:
@@ -700,7 +700,7 @@ func applyIsSafe(seed int, mode int, at int, out int) bool {
 		let name = strings.TrimPrefix(e.Handle, packageOf(e.File)+".")
 		steps = steps.Append(Replace{Of: e.Handle, Text: "func \(name)\n\tkeep \(seed)\n"})
 	}
-	let t = trialOf(sources, Script{Steps: steps})
+	let t = trialOf(sources, Script{steps})
 	if !t.Ok || !isReady(t.Plan.Verdict) || t.Plan.Files.Len() != 2 {
 		return false
 	}
@@ -750,7 +750,7 @@ func applyIsSafe(seed int, mode int, at int, out int) bool {
 	let mut untouched = true
 	for s in sources {
 		if textOf(changedTexts(t.Plan), s.File) == "" {
-			untouched = untouched && files.Get(s.File) == option.Some[string]{Value: s.Text}
+			untouched = untouched && files.Get(s.File) == option.Some[string]{s.Text}
 		}
 	}
 	kept && whole && untouched && clean(disk)

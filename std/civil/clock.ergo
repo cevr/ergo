@@ -19,17 +19,17 @@ type DateTime { Date Date, Time TimeOfDay }
 func dayNanos() int64 { 86400000000000 }
 
 // Midnight is 00:00, the first TimeOfDay.
-func Midnight() TimeOfDay { TimeOfDay{ns: 0} }
+func Midnight() TimeOfDay { TimeOfDay{0} }
 
 type ClockHour int where 0 <= it && it <= 23
 
 type ClockMinute int where 0 <= it && it <= 59
 
 func At(hour ClockHour, minute ClockMinute) TimeOfDay {
-	TimeOfDay{ns: (int64(int(hour))*60 + int64(int(minute))) * 60000000000}
+	TimeOfDay{(int64(int(hour))*60 + int64(int(minute))) * 60000000000}
 }
 
-func TruncateMinute(t TimeOfDay) TimeOfDay { TimeOfDay{ns: (t.ns / 60000000000) * 60000000000} }
+func TruncateMinute(t TimeOfDay) TimeOfDay { TimeOfDay{(t.ns / 60000000000) * 60000000000} }
 
 // NewTimeOfDay is hour:minute:second.nanosecond, or NoSuchTime when the
 // hour is not 0 to 23, the minute or second not 0 to 59, or the
@@ -38,7 +38,7 @@ func NewTimeOfDay(hour int, minute int, second int, nanosecond int) TimeOfDay fa
 	if hour < 0 || hour > 23 || minute < 0 || minute > 59 || second < 0 || second > 59 || nanosecond < 0 || nanosecond > 999999999 {
 		return NoSuchTime{Hour: hour, Minute: minute, Second: second, Nanosecond: nanosecond}
 	}
-	TimeOfDay{ns: ((int64(hour)*60+int64(minute))*60+int64(second))*1000000000 + int64(nanosecond)}
+	TimeOfDay{((int64(hour)*60+int64(minute))*60+int64(second))*1000000000 + int64(nanosecond)}
 }
 
 // Hour is the hour of t, 0 to 23; Minute, Second and Nanosecond its other
@@ -63,9 +63,9 @@ func DateTimeOf(t time.Time) DateTime {
 		return DateTime{Date: MinDate(), Time: Midnight()}
 	}
 	if days > maxDay() {
-		return DateTime{Date: MaxDate(), Time: TimeOfDay{ns: dayNanos() - 1}}
+		return DateTime{Date: MaxDate(), Time: TimeOfDay{dayNanos() - 1}}
 	}
-	DateTime{Date: Date{day: int32(days)}, Time: TimeOfDay{ns: (time.UnixSeconds(t)-days*86400)*1000000000 + time.Nanosecond(t)}}
+	DateTime{Date: Date{int32(days)}, Time: TimeOfDay{(time.UnixSeconds(t)-days*86400)*1000000000 + time.Nanosecond(t)}}
 }
 
 // Instant is the instant dt reads in UTC.

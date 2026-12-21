@@ -182,7 +182,7 @@ func Cut(s string, sep string) option.Option[Halves] {
 	if i < 0 {
 		option.None
 	} else {
-		option.Some[Halves]{Value: Halves{Before: Slice(s, 0, i), After: Slice(s, i+sep.Len(), s.Len())}}
+		option.Some[Halves]{Halves{Before: Slice(s, 0, i), After: Slice(s, i+sep.Len(), s.Len())}}
 	}
 }
 

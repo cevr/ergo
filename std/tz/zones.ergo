@@ -79,7 +79,7 @@ func FromTZ(zones Zones, set bool, value string, name string, data string) Zone 
 		if data != "" {
 			return FromTZif("Local", data) catch {
 			case BadData:
-				return UnknownZone{Name: "Local"}
+				return UnknownZone{"Local"}
 			}
 		}
 		return UTC()

@@ -51,7 +51,7 @@ func Repeat[T, E, R](s Schedule, block func() T fails E needs R) T fails E needs
 // startOf reads the clock before the first run only if s uses elapsed time.
 func startOf(s Schedule) option.Option[time.Time] needs time.Clock {
 	if Timed(s) {
-		option.Some[time.Time]{Value: time.Clock.Now()}
+		option.Some[time.Time]{time.Clock.Now()}
 	} else {
 		option.None
 	}
@@ -132,7 +132,7 @@ law RetryFollowsDecide(failing int, work int, k int, limit int, timed bool) {
 			time.Scheduler.Sleep(w)
 			let i = sync.Modify(calls, func(v int) (int, int) { (v + 1, v + 1) })
 			if i <= n {
-				return lawFailed{Run: i}
+				return lawFailed{i}
 			}
 			i
 		}) catch {

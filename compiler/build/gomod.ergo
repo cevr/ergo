@@ -32,29 +32,29 @@ func ParseGoVersion(raw string) GoVersion fails InvalidGoVersion {
 		s = s[2:s.Len()]
 	}
 	if s == "" {
-		return InvalidGoVersion{Raw: raw}
+		return InvalidGoVersion{raw}
 	}
 	let parts = strings.Split(s, ".")
 	if parts.Len() < 2 || parts.Len() > 3 {
-		return InvalidGoVersion{Raw: raw}
+		return InvalidGoVersion{raw}
 	}
 	let maj = strconv.Atoi(parts[0]) catch {
 	case strconv.Malformed, strconv.OutOfRange:
-		return InvalidGoVersion{Raw: raw}
+		return InvalidGoVersion{raw}
 	}
 	let min = strconv.Atoi(parts[1]) catch {
 	case strconv.Malformed, strconv.OutOfRange:
-		return InvalidGoVersion{Raw: raw}
+		return InvalidGoVersion{raw}
 	}
 	let mut pat = 0
 	if parts.Len() == 3 {
 		pat = strconv.Atoi(parts[2]) catch {
 		case strconv.Malformed, strconv.OutOfRange:
-			return InvalidGoVersion{Raw: raw}
+			return InvalidGoVersion{raw}
 		}
 	}
 	if maj < 0 || min < 0 || pat < 0 {
-		return InvalidGoVersion{Raw: raw}
+		return InvalidGoVersion{raw}
 	}
 	GoVersion{Major: maj, Minor: min, Patch: pat}
 }
@@ -158,7 +158,7 @@ test ResolveGoModWithReplacesAndLimits {
 	}
 	assert res.MainModule == "example.com/app"
 	assert res.ToolchainOK
-	assert LookupReplacedDir(res, "example.com/dep", "v1.2.0") == option.Some{Value: "/repo/dep"}
+	assert LookupReplacedDir(res, "example.com/dep", "v1.2.0") == option.Some{"/repo/dep"}
 
 	let mut rejected = false
 	let _ = ResolveModuleGraph("module x\ngo 1.29\n", "go.mod", "/repo", "go1.27.4") catch {

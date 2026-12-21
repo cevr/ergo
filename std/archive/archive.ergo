@@ -323,7 +323,7 @@ func Lookup(a Archive, path string) option.Option[int] {
 	let mut i = a.rows.Len() - 1
 	for i >= 0 {
 		if a.rows[i].path == path {
-			return option.Some[int]{Value: i}
+			return option.Some[int]{i}
 		}
 		i = i - 1
 	}

@@ -409,7 +409,7 @@ law FilterAlwaysEndsWithAllow(arch uint8, target bool) {
 	let prog = BuildFilter(arch, target)
 	let last = slices.Last(prog)
 	match last {
-	case option.Some{Value: ins}:
+	case option.Some{ins}:
 		ins.Code == BpfRetK && ins.K == SeccompRetAllow
 	case option.None:
 		false

@@ -208,7 +208,7 @@ func Lower(l realStdLowering, src string) (option.Option[mir.Program], string) {
 
 // newRealStdLowering is the one realStdLowering: the real std's folder,
 // so no law case draws one over another Files.
-func newRealStdLowering() realStdLowering needs TestAmbient { realStdLowering{std: fs.NewTestStd()} }
+func newRealStdLowering() realStdLowering needs TestAmbient { realStdLowering{fs.NewTestStd()} }
 
 let onRealStd = context needs TestAmbient {
 	realStd: newRealStdLowering(),

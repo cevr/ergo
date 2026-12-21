@@ -267,7 +267,7 @@ func LoadCachedVerdict(store lawcache.Store, key string, fresh bool, root string
 		option.None
 	case option.Some[string] as got:
 		let normText = if root != "" { lawcache.Unroot(root, got.Value) } else { got.Value }
-		option.Some[string]{Value: normText}
+		option.Some[string]{normText}
 	}
 }
 
@@ -290,15 +290,15 @@ type WarmHitOutcome =
 func CheckWarmHit(manifestText string, payload string, root string, envMap Map[string, string]) WarmHitOutcome needs fs.Files {
 	let (inputs, ok) = front.DecodeWarmManifest(manifestText)
 	if !ok {
-		return WarmHitStale{Reason: "malformed warm manifest"}
+		return WarmHitStale{"malformed warm manifest"}
 	}
 	if root != "" && !front.InputsWithin(inputs, root) {
-		return WarmHitStale{Reason: "inputs outside workspace root"}
+		return WarmHitStale{"inputs outside workspace root"}
 	}
 	if !front.InputsFresh(inputs, envMap) {
-		return WarmHitStale{Reason: "filesystem inputs changed"}
+		return WarmHitStale{"filesystem inputs changed"}
 	}
-	WarmHitValid{Payload: payload}
+	WarmHitValid{payload}
 }
 
 // StageCounters tracks phase latencies in nanoseconds and warm-hit state using uint64 scalars.

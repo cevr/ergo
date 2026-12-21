@@ -81,7 +81,7 @@ extern go github.com/cevr/ergo/runtime/v1/signal.SignalUnwatch func hostUnwatch(
 type Script { q queue.OpenQueue[int] } implements Stops
 
 func NewScript(raised []Stop) Script {
-	let s = Script{q: queue.NewOpen[int](raised.Len() + 8)}
+	let s = Script{queue.NewOpen[int](raised.Len() + 8)}
 	for k in raised {
 		s.Raise(k)
 	}
@@ -118,7 +118,7 @@ law RaisedInOrder(picks []int) {
 law PollTakesOnce(pick int) {
 	let k = stopOf((pick%5+5)%5 + 1)
 	let s = NewScript([]Stop{k})
-	s.Poll() == option.Some[Stop]{Value: k} && s.Poll() == option.None
+	s.Poll() == option.Some[Stop]{k} && s.Poll() == option.None
 }
 
 // UntilStop runs body until it ends or a stop comes from s, whichever is
@@ -129,7 +129,7 @@ law PollTakesOnce(pick int) {
 func UntilStop[T own, E, R](s Stops, body own func() T fails E needs R) T fails E | Stopped needs R {
 	try tasks.Race([]func() T fails E | Stopped needs R{
 		func() T fails E | Stopped needs R { try body() },
-		func() T fails E | Stopped needs R { Stopped{Kind: s.Next()} },
+		func() T fails E | Stopped needs R { Stopped{s.Next()} },
 	})
 }
 
@@ -283,7 +283,7 @@ func nextOf(q queue.OpenQueue[int]) Stop {
 func pollOf(q queue.OpenQueue[int]) option.Option[Stop] {
 	match q.Poll() {
 	case option.Some[int] as c:
-		option.Some[Stop]{Value: stopOf(c.Value)}
+		option.Some[Stop]{stopOf(c.Value)}
 	case option.None:
 		option.None
 	}

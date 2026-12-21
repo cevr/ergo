@@ -235,7 +235,7 @@ test FoldValueFnRefusesZeroBudgetAndClosureValue {
 
 func foldValueFnIndex(prog Program, name string) uint32 {
 	match prog.FnByKey.Get("\(prog.RootPkg):\(name)") {
-	case option.Some{Value: fnIdx}:
+	case option.Some{fnIdx}:
 		return fnIdx
 	case option.None:
 		return uint32(0)

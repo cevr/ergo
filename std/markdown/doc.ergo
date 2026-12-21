@@ -162,27 +162,27 @@ func View(d Doc, i int) Element {
 	} else if k == kPara {
 		Paragraph
 	} else if k == kHeading {
-		Heading{Level: a}
+		Heading{a}
 	} else if k == kCode {
 		CodeBlock{Info: span(d, ext(d, i, 2), ext(d, i, 3)), Body: span(d, ext(d, i, 0), ext(d, i, 1)), Fenced: b != 0}
 	} else if k == kHTML {
-		HTMLBlock{Body: span(d, a, b)}
+		HTMLBlock{span(d, a, b)}
 	} else if k == kHR {
 		ThematicBreak
 	} else if k == kTable {
-		Table{Columns: a}
+		Table{a}
 	} else if k == kRow {
-		TableRow{Head: a != 0}
+		TableRow{a != 0}
 	} else if k == kCell {
 		TableCell{Align: alignOf(a), Head: b != 0}
 	} else if k == kText {
-		Text{Body: span(d, a, b)}
+		Text{span(d, a, b)}
 	} else if k == kSoft {
 		SoftBreak
 	} else if k == kHard {
 		HardBreak
 	} else if k == kCodeSpan {
-		Code{Body: span(d, a, b)}
+		Code{span(d, a, b)}
 	} else if k == kEmph {
 		Emphasis
 	} else if k == kStrong {
@@ -194,6 +194,6 @@ func View(d Doc, i int) Element {
 	} else if k == kImage {
 		Image{Dest: span(d, ext(d, i, 0), ext(d, i, 1)), Title: span(d, ext(d, i, 2), ext(d, i, 3))}
 	} else {
-		HTMLSpan{Body: span(d, a, b)}
+		HTMLSpan{span(d, a, b)}
 	}
 }

@@ -218,7 +218,7 @@ func FindProcess(processes []Process, pid int) Process fails NotFound {
 			return p
 		}
 	}
-	return NotFound{Target: strconv.Itoa(pid)}
+	return NotFound{strconv.Itoa(pid)}
 }
 
 // CPUPercentInvariants: CPUPercent is never negative, returns zero when

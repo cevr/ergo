@@ -137,7 +137,7 @@ func splitMountOptions(raw string) []string fails Malformed {
 func findSubvolOption(superOpts []string) option.Option[string] {
 	for opt in superOpts {
 		if strings.HasPrefix(opt, "subvol=") {
-			return option.Some[string]{Value: strings.TrimPrefix(opt, "subvol=")}
+			return option.Some[string]{strings.TrimPrefix(opt, "subvol=")}
 		}
 	}
 	option.None
@@ -330,7 +330,7 @@ func MountsFromMountinfo(infos []MountInfo, volumes []Volume) []Mount fails Malf
 	for info in infos {
 		let vol = match byPath.Get(filepath.Clean(info.MountPoint)) {
 		case option.Some[Volume] as v:
-			option.Some[Volume]{Value: Volume{
+			option.Some[Volume]{Volume{
 				Path:           info.MountPoint,
 				TotalBytes:     v.Value.TotalBytes,
 				FreeBytes:      v.Value.FreeBytes,

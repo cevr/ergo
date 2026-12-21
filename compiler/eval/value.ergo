@@ -252,7 +252,7 @@ func Float64FromBits(bits uint64) float64 {
 func AllocStrVal(arena mut ValArena, typeIdx uint32, s string) Val {
 	let t = if typeIdx == TypeVoid { TypeString } else { typeIdx }
 	let id = match arena.StrIndex.Get(s) {
-	case option.Some{Value: existing}:
+	case option.Some{existing}:
 		existing
 	case option.None:
 		let next = uint32(arena.Strs.Len())
@@ -901,7 +901,7 @@ func MakeEmptyMap(arena mut ValArena, mapType uint32) Val {
 	let bi = uint32(arena.MapBacks.Len())
 	arena.MapBacks = arena.MapBacks.Append(MapBack{Start: start, Len: uint32(0), Cap: uint32(0), Refs: uint32(1)})
 	let hi = uint32(arena.MapHeads.Len())
-	arena.MapHeads = arena.MapHeads.Append(MapHead{Back: bi})
+	arena.MapHeads = arena.MapHeads.Append(MapHead{bi})
 	Val{Tag: TagMap, Type: mapType, Aux: hi, Data: uint64(0)}
 }
 
@@ -939,7 +939,7 @@ func allocMapFromSorted(arena mut ValArena, mapType uint32, keys []Val, vals []V
 	let bi = uint32(arena.MapBacks.Len())
 	arena.MapBacks = arena.MapBacks.Append(MapBack{Start: start, Len: n, Cap: n, Refs: uint32(1)})
 	let hi = uint32(arena.MapHeads.Len())
-	arena.MapHeads = arena.MapHeads.Append(MapHead{Back: bi})
+	arena.MapHeads = arena.MapHeads.Append(MapHead{bi})
 	Val{Tag: TagMap, Type: mapType, Aux: hi, Data: uint64(n)}
 }
 

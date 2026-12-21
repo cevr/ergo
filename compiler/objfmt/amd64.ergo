@@ -429,7 +429,7 @@ func FinishAmd64(a mut Amd64Asm) ([]byte, []AsmReloc) fails UndefinedLabel {
 		let lbl = a.FixupLabel[i]
 		let idx = int(lbl)
 		if idx >= a.Labels.Len() || a.Labels[idx] == noAsmLabel {
-			return UndefinedLabel{Label: lbl}
+			return UndefinedLabel{lbl}
 		}
 		let pc = int(a.FixupPc[i])
 		let target = int(a.Labels[idx])

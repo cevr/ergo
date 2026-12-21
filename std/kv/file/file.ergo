@@ -51,9 +51,9 @@ func Open(files fs.Files, writes fs.Writes, path string) Store fails kv.Failed {
 	case fs.NotFound:
 		""
 	case fs.Denied:
-		return kv.Failed{Reason: "\(path): permission denied"}
+		return kv.Failed{"\(path): permission denied"}
 	case fs.Failed as f:
-		return kv.Failed{Reason: "\(path): \(f.Reason)"}
+		return kv.Failed{"\(path): \(f.Reason)"}
 	}
 	let index = memory.New()
 	let mut n = 0
@@ -129,11 +129,11 @@ func Compact(s Store) fails kv.Failed {
 func add(s Store, line string) fails kv.Failed {
 	s.writes.AppendFile(s.path, line) catch {
 	case fs.NotFound:
-		return kv.Failed{Reason: "\(s.path): no such directory"}
+		return kv.Failed{"\(s.path): no such directory"}
 	case fs.Denied:
-		return kv.Failed{Reason: "\(s.path): permission denied"}
+		return kv.Failed{"\(s.path): permission denied"}
 	case fs.Failed as f:
-		return kv.Failed{Reason: "\(s.path): \(f.Reason)"}
+		return kv.Failed{"\(s.path): \(f.Reason)"}
 	}
 }
 
@@ -141,23 +141,23 @@ func add(s Store, line string) fails kv.Failed {
 func write(writes fs.Writes, path string, text string) fails kv.Failed {
 	writes.WriteFile(path, text) catch {
 	case fs.NotFound:
-		return kv.Failed{Reason: "\(path): no such directory"}
+		return kv.Failed{"\(path): no such directory"}
 	case fs.Denied:
-		return kv.Failed{Reason: "\(path): permission denied"}
+		return kv.Failed{"\(path): permission denied"}
 	case fs.Failed as f:
-		return kv.Failed{Reason: "\(path): \(f.Reason)"}
+		return kv.Failed{"\(path): \(f.Reason)"}
 	}
 }
 
 // recordOf is the record of line, the n-th of the log at path.
 func recordOf(path string, n int, line string) record fails kv.Failed {
 	let fields = strings.Split(line, "\t")
-	let bad = kv.Failed{Reason: "\(path):\(n): not a record"}
+	let bad = kv.Failed{"\(path):\(n): not a record"}
 	match (fields[0], fields.Len()) {
 	case ("put", 3):
 		set{key: try unquote(fields[1], bad), value: try unquote(fields[2], bad)}
 	case ("del", 2):
-		unset{key: try unquote(fields[1], bad)}
+		unset{try unquote(fields[1], bad)}
 	case (_, _):
 		bad
 	}

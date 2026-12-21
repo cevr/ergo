@@ -97,7 +97,7 @@ func funcNamed(files []syntax.Parsed, name string) option.Option[harnessFunc] {
 			match syntax.ViewOf(p.Tree, d) {
 			case syntax.FuncDecl as fd:
 				if !isSome(dense.Unpack(fd.Recv)) && nameText(p, fd.Name) == name {
-					return option.Some{Value: harnessFunc{p: p, fd: fd}}
+					return option.Some{harnessFunc{p: p, fd: fd}}
 				}
 			case _:
 			}

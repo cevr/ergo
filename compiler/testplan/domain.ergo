@@ -676,7 +676,7 @@ func Domain(p TypePool, a mut ValArena, tid uint32) ([]uint32, bool) {
 	for _ in 0..n {
 		flags = flags.Append(false)
 	}
-	let mut seen = seenFlags{v: flags}
+	let mut seen = seenFlags{flags}
 	domainWalk(p, a, tid, &seen)
 }
 
@@ -692,7 +692,7 @@ func NewValueRanks(p TypePool) ValueRanks {
 	for _ in 0..n {
 		s = s.Append(uint32(0))
 	}
-	ValueRanks{Solved: s}
+	ValueRanks{s}
 }
 
 let rankInfinite = 1 << 30
@@ -919,7 +919,7 @@ func ByConstructor(p TypePool, tid uint32) bool {
 	for _ in 0..n {
 		flags = flags.Append(false)
 	}
-	let mut seen = seenFlags{v: flags}
+	let mut seen = seenFlags{flags}
 	!valueTextWalk(p, tid, tid, &seen)
 }
 

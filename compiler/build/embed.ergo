@@ -95,14 +95,14 @@ func ResolveEmbed(pkgDir string, patterns []string) []EmbedRule fails EmbedError
 		let includeHidden = strings.HasPrefix(raw, "all:")
 		let pat = if includeHidden { raw[4:raw.Len()] } else { raw }
 		if strings.HasPrefix(pat, "/") || strings.HasPrefix(pat, "../") || pat == ".." {
-			return EscapingEmbed{Pattern: raw}
+			return EscapingEmbed{raw}
 		}
 		if !ValidEmbedName(pat) {
 			return InvalidEmbedName{Pattern: raw, Reason: "invalid embed pattern segment"}
 		}
 		let matched = try matchEmbedPattern(cleanRoot, pat, includeHidden, allRel)
 		if matched.Len() == 0 {
-			return UnmatchedEmbed{Pattern: raw}
+			return UnmatchedEmbed{raw}
 		}
 		out = out.Append(EmbedRule{
 			RawPattern:   raw,
@@ -142,7 +142,7 @@ func EmbedConfigJSON(rules []EmbedRule) string {
 		let r = rules[i]
 		wr = wr.Append(embedWireRule{Pattern: r.RawPattern, Files: r.Files})
 	}
-	json.Encode(json.Codec[embedWire]{MaxBytes: 0, MaxDepth: 0}, embedWire{Patterns: wr})
+	json.Encode(json.Codec[embedWire]{MaxBytes: 0, MaxDepth: 0}, embedWire{wr})
 }
 
 func listFilesRel(absDir string, relPrefix string) []string fails fs.NotFound | fs.Denied | fs.Failed needs fs.Files {

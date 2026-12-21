@@ -82,7 +82,7 @@ func TreeOf(r codec.Reader) Tree fails codec.WireWrongKind {
 		let _ = r.TakeNull()
 		Null
 	case codec.WireBool:
-		Bool{Value: try r.Bool()}
+		Bool{try r.Bool()}
 	case codec.WireNumber:
 		let text = try r.Number()
 		if strings.IndexAny(text, ".eE") < 0 {
@@ -90,11 +90,11 @@ func TreeOf(r codec.Reader) Tree fails codec.WireWrongKind {
 			case strconv.Malformed, strconv.OutOfRange:
 				return try datafileFloat(r, text)
 			}
-			return Int{Value: n}
+			return Int{n}
 		}
 		try datafileFloat(r, text)
 	case codec.WireString:
-		Text{Value: try r.String()}
+		Text{try r.String()}
 	case codec.WireList:
 		try r.BeginList()
 		let mut items = []Tree{}
@@ -102,7 +102,7 @@ func TreeOf(r codec.Reader) Tree fails codec.WireWrongKind {
 			items = items.Append(try TreeOf(r))
 		}
 		r.End()
-		List{Items: items}
+		List{items}
 	case codec.WireObject:
 		try r.BeginObject()
 		let mut members = []Member{}
@@ -111,7 +111,7 @@ func TreeOf(r codec.Reader) Tree fails codec.WireWrongKind {
 			members = members.Append(Member{Key: key, Value: try TreeOf(r)})
 		}
 		r.End()
-		Object{Members: members}
+		Object{members}
 	case codec.WireEnd:
 		return codec.WireWrongKind{Path: r.Path(), Want: "a value"}
 	}
@@ -124,7 +124,7 @@ func datafileFloat(r codec.Reader, text string) Tree fails codec.WireWrongKind {
 	case strconv.Malformed, strconv.OutOfRange:
 		return codec.WireWrongKind{Path: r.Path(), Want: "a number that fits float64, not " + text}
 	}
-	Float{Value: f}
+	Float{f}
 }
 
 // ShapeOf is the shape of t: its kind, a list's elements joined, an
@@ -272,26 +272,26 @@ func datafileTree(g datafileGen) Tree {
 	case datafileGenNull:
 		Null
 	case datafileGenBool as b:
-		Bool{Value: b.V}
+		Bool{b.V}
 	case datafileGenInt as n:
-		Int{Value: n.V}
+		Int{n.V}
 	case datafileGenFloat as f:
-		Float{Value: float64(f.V) + 0.5}
+		Float{float64(f.V) + 0.5}
 	case datafileGenText as s:
-		Text{Value: s.V}
+		Text{s.V}
 	case datafileGenList as l:
 		let mut items = []Tree{}
 		for item in l.Items {
 			items = items.Append(datafileTree(item))
 		}
-		List{Items: items}
+		List{items}
 	case datafileGenObject as o:
 		let mut members = []Member{}
 		for i, k in o.Keys {
 			let v = if i < o.Vals.Len() { datafileTree(o.Vals[i]) } else { Null }
 			members = members.Append(Member{Key: datafileKeys[int(k)%datafileKeys.Len()], Value: v})
 		}
-		Object{Members: members}
+		Object{members}
 	}
 }
 
@@ -457,8 +457,8 @@ law FieldNamesAreDistinctIdentifiers(raw string, keys []uint8, n int) {
 			}
 		}
 		names = names.Append(name)
-		members = members.Append(Member{Key: key, Value: Int{Value: n}})
+		members = members.Append(Member{Key: key, Value: Int{n}})
 	}
-	let diags = Emit("drawn", Object{Members: members}).Diags
+	let diags = Emit("drawn", Object{members}).Diags
 	collide == (diags.Len() > 0) && datafileOnlyCollisions(diags)
 }

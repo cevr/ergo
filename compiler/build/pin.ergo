@@ -102,7 +102,7 @@ func ParsePinLock(text string) PinLock fails InvalidPinLock {
 		}
 		let cols = strings.Split(line, "\t")
 		if cols.Len() < 2 {
-			return InvalidPinLock{Reason: "malformed pin line " + strconv.Itoa(i+1)}
+			return InvalidPinLock{"malformed pin line " + strconv.Itoa(i+1)}
 		}
 		if cols[0] == "schema" {
 			schema = cols[1]
@@ -114,15 +114,15 @@ func ParsePinLock(text string) PinLock fails InvalidPinLock {
 			goarch = cols[1]
 		} else if cols[0] == "pin" {
 			if cols.Len() != 5 || cols[1] == "" {
-				return InvalidPinLock{Reason: "invalid pin entry at line " + strconv.Itoa(i+1)}
+				return InvalidPinLock{"invalid pin entry at line " + strconv.Itoa(i+1)}
 			}
 			entries = entries.Append(PinEntry{Path: cols[1], GoMod: cols[2], Version: cols[3], Digest: cols[4]})
 		} else {
-			return InvalidPinLock{Reason: "unknown pin directive " + cols[0]}
+			return InvalidPinLock{"unknown pin directive " + cols[0]}
 		}
 	}
 	if schema != PinSchema {
-		return InvalidPinLock{Reason: "unsupported pin schema " + schema}
+		return InvalidPinLock{"unsupported pin schema " + schema}
 	}
 	PinLock{
 		Schema:    schema,
@@ -137,7 +137,7 @@ func ParsePinLock(text string) PinLock fails InvalidPinLock {
 func LookupPin(lock PinLock, importPath string) option.Option[PinEntry] {
 	for i in 0..lock.Entries.Len() {
 		if lock.Entries[i].Path == importPath {
-			return option.Some{Value: lock.Entries[i]}
+			return option.Some{lock.Entries[i]}
 		}
 	}
 	option.None

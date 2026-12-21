@@ -33,7 +33,7 @@ func textFormNone(s store.Store, k Pkg, ty dense.ID[store.TKey], depth int) bool
 		return false
 	}
 	match lookupTypeDeclRef(s, k, u) {
-	case option.Some{Value: ref}:
+	case option.Some{ref}:
 		if ref.Import == uint32(0) {
 			let di = int(ref.Decl)
 			return di >= 0 && di < k.facts.decls.Len() && textFormDecl(s, k, k.facts.decls[di], depth)
@@ -59,7 +59,7 @@ func textFormDep(k Pkg, path string, name string, depth int) bool {
 	}
 	let d = k.Deps[di]
 	match store.Lookup(d.S, name) {
-	case option.Some{Value: dd}:
+	case option.Some{dd}:
 		let ddi = dense.Index(dd)
 		ddi >= 0 && ddi < d.K.facts.decls.Len() && textFormDecl(d.S, d.K, d.K.facts.decls[ddi], depth)
 	case option.None:
@@ -79,7 +79,7 @@ func textFormDecl(ds store.Store, dk Pkg, f declFact, depth int) bool {
 		return true
 	}
 	match dense.Unpack(f.underT) {
-	case option.Some{Value: ut}:
+	case option.Some{ut}:
 		textFormNone(ds, dk, ut, depth+1)
 	case option.None:
 		false

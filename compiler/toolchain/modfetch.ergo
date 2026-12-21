@@ -65,7 +65,7 @@ func LookupSumDB(p MemoryProxy, path string, version string) SumProof fails Tool
 
 func memoryModule(p MemoryProxy, path string, version string) fails ToolchainError {
 	if path != p.Module || version != p.Version {
-		return ToolchainError{Message: "memory proxy: \(path)@\(version) is not \(p.Module)@\(p.Version)"}
+		return ToolchainError{"memory proxy: \(path)@\(version) is not \(p.Module)@\(p.Version)"}
 	}
 }
 
@@ -89,7 +89,7 @@ func NewHTTPProxy(origin string, sumURL string, height int) HTTPProxy fails Tool
 func tryModClient(origin string, limits http.Limits) http.Client fails ToolchainError needs os.Ambient {
 	http.NewClient(origin, limits, []http.Credential{}) catch {
 	case http.InvalidClient, http.InvalidLimits:
-		return ToolchainError{Message: "GET \(origin): the origin or its limits are invalid"}
+		return ToolchainError{"GET \(origin): the origin or its limits are invalid"}
 	}
 }
 
@@ -137,14 +137,14 @@ func httpGet(client http.Client, path string) string fails ToolchainError {
 		RawPath: path,
 		Query:   []http.Field{},
 		Header:  []http.Field{},
-		Body:    http.Buffered{Text: ""},
+		Body:    http.Buffered{""},
 	}
 	let resp = client.Send(r) catch {
 	case http.RequestFailed as e:
-		return ToolchainError{Message: "GET \(path) failed: \(causeText(e.Cause))"}
+		return ToolchainError{"GET \(path) failed: \(causeText(e.Cause))"}
 	}
 	if resp.Status != 200 {
-		return ToolchainError{Message: "GET \(path): status \(resp.Status)"}
+		return ToolchainError{"GET \(path): status \(resp.Status)"}
 	}
 	resp.Body
 }
@@ -253,21 +253,21 @@ func cachedModuleDir(cache string, mv ModVer) string needs fs.Files {
 func PlanModuleZip(zip []byte, prefix string) (archive.Archive, []ZipEntryPlan) fails ToolchainError {
 	let arc = archive.Read(zip, MaxZip) catch {
 	case _:
-		return ToolchainError{Message: "not a valid module zip"}
+		return ToolchainError{"not a valid module zip"}
 	}
 	let mut plans = []ZipEntryPlan{}
 	for ent in archive.Entries(arc) {
 		match ent.Kind {
 		case archive.File:
 		case archive.Dir, archive.Symlink, archive.HardLink:
-			return ToolchainError{Message: "zip entry \(ent.Path): not a regular file"}
+			return ToolchainError{"zip entry \(ent.Path): not a regular file"}
 		}
 		if !strings.HasPrefix(ent.Path, prefix) {
-			return ToolchainError{Message: "zip entry \(ent.Path): not a file of \(strings.TrimSuffix(prefix, "/"))"}
+			return ToolchainError{"zip entry \(ent.Path): not a file of \(strings.TrimSuffix(prefix, "/"))"}
 		}
 		let rel = strings.TrimPrefix(ent.Path, prefix)
 		if !safeArchiveRel(rel) {
-			return ToolchainError{Message: "zip entry \(ent.Path): not a safe path below \(strings.TrimSuffix(prefix, "/"))"}
+			return ToolchainError{"zip entry \(ent.Path): not a safe path below \(strings.TrimSuffix(prefix, "/"))"}
 		}
 		plans = plans.Append(ZipEntryPlan{Rel: rel, Mode: uint32(0x1a4)})
 	}
@@ -286,17 +286,17 @@ func safeArchiveRel(rel string) bool {
 func stageReadOnly(staging string, arc archive.Archive, plans []ZipEntryPlan) fails ToolchainError needs fs.Writes {
 	fs.Writes.MkdirAll(staging) catch {
 	case fs.Denied, fs.Failed:
-		return ToolchainError{Message: "cannot make the staging directory \(staging)"}
+		return ToolchainError{"cannot make the staging directory \(staging)"}
 	}
 	for i in 0..plans.Len() {
 		let target = filepath.Join([]string{staging, plans[i].Rel})
 		fs.Writes.MkdirAll(filepath.Dir(target)) catch {
 		case fs.Denied, fs.Failed:
-			return ToolchainError{Message: "cannot make the directory of \(target)"}
+			return ToolchainError{"cannot make the directory of \(target)"}
 		}
 		fs.Writes.WriteFileMode(target, archive.Content(arc, i).Text(), readOnly()) catch {
 		case fs.NotFound, fs.Denied, fs.Failed:
-			return ToolchainError{Message: "cannot write \(target)"}
+			return ToolchainError{"cannot write \(target)"}
 		}
 	}
 }
@@ -335,7 +335,7 @@ func FetchModule(cache string, mv ModVer, db SumDB, expected string) string fail
 		return e
 	}
 	if !sumProofHolds(db, proof, mv, computed, expected) {
-		return ToolchainError{Message: "\(mv.Path)@\(mv.Version): the sumdb proof does not match the module zip and the wanted line"}
+		return ToolchainError{"\(mv.Path)@\(mv.Version): the sumdb proof does not match the module zip and the wanted line"}
 	}
 	let prefix = mv.Path + "@" + mv.Version + "/"
 	let (arc, plans) = PlanModuleZip(zip, prefix) catch {
@@ -345,7 +345,7 @@ func FetchModule(cache string, mv ModVer, db SumDB, expected string) string fail
 	let dir = ModuleCacheDir(cache, mv, computed)
 	fs.Writes.MkdirAll(filepath.Dir(dir)) catch {
 	case fs.Denied, fs.Failed:
-		return ToolchainError{Message: "\(mv.Path)@\(mv.Version): cannot make the module store"}
+		return ToolchainError{"\(mv.Path)@\(mv.Version): cannot make the module store"}
 	}
 	let staging = filepath.Join([]string{cache, "staging", CacheDirName(mv, computed)})
 	removeQuietly(staging)
@@ -357,7 +357,7 @@ func FetchModule(cache string, mv ModVer, db SumDB, expected string) string fail
 	fs.Writes.Rename(staging, dir) catch {
 	case fs.NotFound, fs.Denied, fs.Failed, fs.CrossDevice:
 		removeQuietly(staging)
-		return ToolchainError{Message: "\(mv.Path)@\(mv.Version): cannot place the verified module in the store"}
+		return ToolchainError{"\(mv.Path)@\(mv.Version): cannot place the verified module in the store"}
 	}
 	dir
 }
@@ -514,21 +514,21 @@ func lawZip(path string, ver string, modText string, evil bool) []byte fails Too
 	let mut arc = archive.New()
 	archive.AddFile(&arc, prefix+"go.mod", modText.Bytes()) catch {
 	case _:
-		return ToolchainError{Message: "law zip: cannot add go.mod"}
+		return ToolchainError{"law zip: cannot add go.mod"}
 	}
 	archive.AddFile(&arc, prefix+"lib/a.ergo", "func A() int { 1 }\n".Bytes()) catch {
 	case _:
-		return ToolchainError{Message: "law zip: cannot add lib/a.ergo"}
+		return ToolchainError{"law zip: cannot add lib/a.ergo"}
 	}
 	if evil {
 		archive.AddFile(&arc, "elsewhere/evil.txt", "x".Bytes()) catch {
 		case _:
-			return ToolchainError{Message: "law zip: cannot add the evil entry"}
+			return ToolchainError{"law zip: cannot add the evil entry"}
 		}
 	}
-	archive.Write(arc, archive.Zip{Level: 0}) catch {
+	archive.Write(arc, archive.Zip{0}) catch {
 	case archive.TooLarge, archive.Unsupported:
-		return ToolchainError{Message: "law zip: cannot write the archive"}
+		return ToolchainError{"law zip: cannot write the archive"}
 	}
 }
 
@@ -659,7 +659,7 @@ law TamperedZipOrNoteLeavesStoreUnchanged(seed int) {
 	}
 	for k in tileKeys {
 		let v = match badTiles.Get(k) {
-		case option.Some{Value: b}:
+		case option.Some{b}:
 			b
 		case option.None:
 			[]byte{}

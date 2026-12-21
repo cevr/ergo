@@ -58,7 +58,7 @@ func Exec(p Pool, stmt string, args []Value) Result fails Unique | Serialization
 	case hostFailure as e:
 		try raise[hostResult](read(p.dialect, e))
 	}
-	Result{Affected: r.Affected}
+	Result{r.Affected}
 }
 
 func Query(p Pool, stmt string, args []Value) []Row fails Unique | Serialization | Deadlock | Timeout | Closed | Other {
@@ -85,7 +85,7 @@ func Exec(t hostnativeTx, stmt string, args []Value) Result fails Unique | Seria
 	case hostFailure as e:
 		try raise[hostResult](read(t.pool.dialect, e))
 	}
-	Result{Affected: r.Affected}
+	Result{r.Affected}
 }
 
 func Query(t hostnativeTx, stmt string, args []Value) []Row fails Unique | Serialization | Deadlock | Timeout | Closed | Other {
@@ -161,7 +161,7 @@ law HostRowsAgreeWithGoOnAScriptedEngine(ops []uint8) {
 		let kind = int(b) % 7
 		let id = int64((int(b) / 7) % 4)
 		let stmt = "s\(b)"
-		let got = p.bodyStep(kind, id, stmt, toHost([]Value{Int{N: int64(b)}, Text{S: stmt}}))
+		let got = p.bodyStep(kind, id, stmt, toHost([]Value{Int{int64(b)}, Text{stmt}}))
 		if got != m.step(kind, id) {
 			return false
 		}
@@ -249,11 +249,11 @@ func hostnativeScriptFault(b int, code string) Fault {
 // row, two when b is odd.
 func hostnativeScriptRows(b int) []Row {
 	let columns = []string{"n", "t"}
-	let first = Row{Columns: columns, Values: []Value{Int{N: int64(b)}, Text{S: "r\(b)"}}}
+	let first = Row{Columns: columns, Values: []Value{Int{int64(b)}, Text{"r\(b)"}}}
 	if b%2 == 0 {
 		return []Row{first}
 	}
-	[]Row{first, Row{Columns: columns, Values: []Value{Int{N: int64(b + 1)}, Null}}}
+	[]Row{first, Row{Columns: columns, Values: []Value{Int{int64(b + 1)}, Null}}}
 }
 
 // hostnativeScript is an Engine whose sessions answer from ops, one byte
@@ -276,7 +276,7 @@ func Exec(s hostnativeSession, _ string, _ []Value) Result fails Fault {
 	if b%5 == 0 {
 		return hostnativeScriptFault(b, "23505")
 	}
-	Result{Affected: int64(b)}
+	Result{int64(b)}
 }
 
 func Query(s hostnativeSession, _ string, _ []Value) []Row fails Fault {
@@ -471,7 +471,7 @@ func take(p hostnativePool) Session fails hostFailure {
 		if idle.Len() == 0 {
 			return (option.None, idle)
 		}
-		(option.Some[Session]{Value: idle[idle.Len()-1]}, idle.Slice(0, idle.Len()-1))
+		(option.Some[Session]{idle[idle.Len()-1]}, idle.Slice(0, idle.Len()-1))
 	})
 	match got {
 	case option.Some as s:
@@ -511,7 +511,7 @@ func held(p hostnativePool, id int64, end bool) Session fails hostFailure {
 		let mut rest = []hostnativeHeld{}
 		for h in t.open {
 			if h.id == id {
-				found = option.Some[Session]{Value: h.s}
+				found = option.Some[Session]{h.s}
 				if !end {
 					rest = rest.Append(h)
 				}

@@ -46,7 +46,7 @@ func Elided(s mut store.Store, e Env, x dense.ID[syntax.Node], ctx dense.ID[stor
 	case HForeign as f:
 		let ref = foreignRef(f.At)
 		if ref.Import == o.Import && ref.Decl == o.Decl {
-			return option.Some{Value: base}
+			return option.Some{base}
 		}
 		if o.Import == uint32(0) {
 			return localMember(s, e, int(o.Decl), ref, args)
@@ -72,7 +72,7 @@ func Elided(s mut store.Store, e Env, x dense.ID[syntax.Node], ctx dense.ID[stor
 	case HLocal as l:
 		let ref = store.XRef{Import: uint32(0), Decl: uint32(dense.Index(l.Decl))}
 		if ref.Import == o.Import && ref.Decl == o.Decl {
-			return option.Some{Value: base}
+			return option.Some{base}
 		}
 		if o.Import != uint32(0) {
 			return option.None
@@ -84,7 +84,7 @@ func Elided(s mut store.Store, e Env, x dense.ID[syntax.Node], ctx dense.ID[stor
 		// a variant takes the union's arguments its member names
 		// (case opt.Some{Value: d} against an opt.Opt[T]).
 		if hi.Ref.Import == o.Import && hi.Ref.Decl == o.Decl {
-			return option.Some{Value: base}
+			return option.Some{base}
 		}
 		if o.Import == uint32(0) {
 			return localMember(s, e, int(o.Decl), hi.Ref, args)
@@ -113,7 +113,7 @@ func Elided(s mut store.Store, e Env, x dense.ID[syntax.Node], ctx dense.ID[stor
 
 func elideTestOperandCount(s store.Store, got option.Option[dense.ID[store.TKey]]) int {
 	match got {
-	case option.Some{Value: v}:
+	case option.Some{v}:
 		store.OperandsOf(s, v).Len()
 	case option.None:
 		-1
@@ -122,7 +122,7 @@ func elideTestOperandCount(s store.Store, got option.Option[dense.ID[store.TKey]
 
 func elideTestIs(got option.Option[dense.ID[store.TKey]], want dense.ID[store.TKey]) bool {
 	match got {
-	case option.Some{Value: v}:
+	case option.Some{v}:
 		v == want
 	case option.None:
 		false
@@ -228,7 +228,7 @@ law ElidedVariantWithSubsetArityResolvesToInstance(seed int) {
 		let refOf = func(name string) store.XRef {
 			if c == 0 {
 				let i = match store.Lookup(s, name) {
-				case option.Some{Value: d}:
+				case option.Some{d}:
 					dense.Index(d)
 				case option.None:
 					-1
@@ -245,10 +245,10 @@ law ElidedVariantWithSubsetArityResolvesToInstance(seed int) {
 		for j, name in []string{"W", "X"} {
 			let want = store.TInstance(&s, refOf(if j == 0 { "A" } else { "B" }), []dense.ID[store.TKey]{args[if j == 0 { k } else { 1 - k }]})
 			match store.Lookup(s, name) {
-			case option.Some{Value: d}:
+			case option.Some{d}:
 				match aliasTarget(s, d, files) {
-				case option.Some{Value: a}:
-					ok = ok && Elided(&s, env, a.x, ctx) == option.Some{Value: want}
+				case option.Some{a}:
+					ok = ok && Elided(&s, env, a.x, ctx) == option.Some{want}
 				case option.None:
 					ok = false
 				}
@@ -268,7 +268,7 @@ func elideWrappedMatches(s mut store.Store, e Env, x dense.ID[syntax.Node], ctx 
 	let own = store.TOwn(s, ctx)
 	let pointer = store.TPointer(s, ctx)
 	let entry = store.TEntry(s, ctx)
-	Elided(s, e, x, ctx) == option.Some{Value: want} && Elided(s, e, x, own) == option.Some{Value: want} && Elided(s, e, x, pointer) == option.Some{Value: want} && Elided(s, e, x, entry) == option.Some{Value: want}
+	Elided(s, e, x, ctx) == option.Some{want} && Elided(s, e, x, own) == option.Some{want} && Elided(s, e, x, pointer) == option.Some{want} && Elided(s, e, x, entry) == option.Some{want}
 }
 
 law ElidedResolvesMultiArgImportedAndOwnedContextVariants(seed int) {
@@ -309,7 +309,7 @@ law ElidedResolvesMultiArgImportedAndOwnedContextVariants(seed int) {
 		let refOf = func(name string) store.XRef {
 			if c == 0 {
 				let i = match store.Lookup(s, name) {
-				case option.Some{Value: d}:
+				case option.Some{d}:
 					dense.Index(d)
 				case option.None:
 					-1
@@ -323,7 +323,7 @@ law ElidedResolvesMultiArgImportedAndOwnedContextVariants(seed int) {
 		}
 		let localRef = func(name string) store.XRef {
 			let i = match store.Lookup(s, name) {
-			case option.Some{Value: d}:
+			case option.Some{d}:
 				dense.Index(d)
 			case option.None:
 				-1
@@ -332,10 +332,10 @@ law ElidedResolvesMultiArgImportedAndOwnedContextVariants(seed int) {
 		}
 		let xOf = func(name string) option.Option[dense.ID[syntax.Node]] {
 			match store.Lookup(s, name) {
-			case option.Some{Value: d}:
+			case option.Some{d}:
 				match aliasTarget(s, d, files) {
-				case option.Some{Value: a}:
-					option.Some{Value: a.x}
+				case option.Some{a}:
+					option.Some{a.x}
 				case option.None:
 					option.None
 				}
@@ -344,9 +344,9 @@ law ElidedResolvesMultiArgImportedAndOwnedContextVariants(seed int) {
 			}
 		}
 		match xOf("Bx") {
-		case option.Some{Value: xB}:
+		case option.Some{xB}:
 			match xOf("W") {
-			case option.Some{Value: xW}:
+			case option.Some{xW}:
 				let intT = store.TBasic(&s, basicOrdinal("int"))
 				let strT = store.TBasic(&s, basicOrdinal("string"))
 				let wantA = store.TInstance(&s, refOf("A"), []dense.ID[store.TKey]{intT})
@@ -383,7 +383,7 @@ func variantOf(s mut store.Store, ref store.XRef, args []dense.ID[store.TKey], p
 		}
 		vargs = vargs.Append(args[i])
 	}
-	option.Some{Value: store.TInstance(s, ref, vargs)}
+	option.Some{store.TInstance(s, ref, vargs)}
 }
 
 // inOrder is the indexes of n parameters in their order.
@@ -401,7 +401,7 @@ type localUnionDecl { p syntax.Parsed, params []string, members []dense.ID[synta
 
 func localUnion(s mut store.Store, e Env, union int) option.Option[localUnionDecl] {
 	let d = match store.Lookup(*s, store.DeclText(*s, union)) {
-	case option.Some{Value: d}:
+	case option.Some{d}:
 		d
 	case option.None:
 		return option.None
@@ -412,7 +412,7 @@ func localUnion(s mut store.Store, e Env, union int) option.Option[localUnionDec
 	}
 	let p = e.files[int(row.File)]
 	let td = match dense.Unpack(parentDecl(p, int(row.Node))) {
-	case option.Some{Value: dn}:
+	case option.Some{dn}:
 		match syntax.ViewOf(p.Tree, dn) {
 		case syntax.TypeDecl as td:
 			td
@@ -423,14 +423,14 @@ func localUnion(s mut store.Store, e Env, union int) option.Option[localUnionDec
 		return option.None
 	}
 	let params = match dense.Unpack(td.TypeParams) {
-	case option.Some{Value: tp}:
+	case option.Some{tp}:
 		let (names, _) = bracketNames(p, tp)
 		names
 	case option.None:
 		return option.None
 	}
 	let members = match dense.Unpack(td.Spec) {
-	case option.Some{Value: sp}:
+	case option.Some{sp}:
 		match syntax.ViewOf(p.Tree, sp) {
 		case syntax.InterfaceType as it:
 			listIDs(p, it.Members)
@@ -440,7 +440,7 @@ func localUnion(s mut store.Store, e Env, union int) option.Option[localUnionDec
 	case option.None:
 		return option.None
 	}
-	option.Some{Value: localUnionDecl{p: p, params: params, members: members}}
+	option.Some{localUnionDecl{p: p, params: params, members: members}}
 }
 
 // localMember is the instance of the local generic union whose declaration
@@ -448,7 +448,7 @@ func localUnion(s mut store.Store, e Env, union int) option.Option[localUnionDec
 // instantiated with the union's arguments args.
 func localMember(s mut store.Store, e Env, union int, ref store.XRef, args []dense.ID[store.TKey]) option.Option[dense.ID[store.TKey]] {
 	let u = match localUnion(s, e, union) {
-	case option.Some{Value: u}:
+	case option.Some{u}:
 		u
 	case option.None:
 		return option.None
@@ -469,13 +469,13 @@ func localMember(s mut store.Store, e Env, union int, ref store.XRef, args []den
 			if k == store.KInstance {
 				let o = store.OriginOfType(*s, t)
 				if o.Import == ref.Import && o.Decl == ref.Decl {
-					return option.Some{Value: store.TSubst(s, t, args)}
+					return option.Some{store.TSubst(s, t, args)}
 				}
 			}
 			if k == store.KForeign {
 				let o = foreignRef(store.ArgOf(*s, t))
 				if o.Import == ref.Import && o.Decl == ref.Decl {
-					return option.Some{Value: store.TSubst(s, t, args)}
+					return option.Some{store.TSubst(s, t, args)}
 				}
 			}
 		}
@@ -490,7 +490,7 @@ func localMember(s mut store.Store, e Env, union int, ref store.XRef, args []den
 // type with the union's arguments for its parameters.
 func localVariant(s mut store.Store, e Env, l HLocal, ref store.XRef, union int, args []dense.ID[store.TKey]) option.Option[dense.ID[store.TKey]] {
 	let u = match localUnion(s, e, union) {
-	case option.Some{Value: u}:
+	case option.Some{u}:
 		u
 	case option.None:
 		return option.None
@@ -515,7 +515,7 @@ func localVariant(s mut store.Store, e Env, l HLocal, ref store.XRef, union int,
 			if vargs.Len() == 0 || vargs.Len() != arity {
 				return option.None
 			}
-			return option.Some{Value: store.TInstance(s, ref, vargs)}
+			return option.Some{store.TInstance(s, ref, vargs)}
 		case syntax.IndexExpr as ix:
 			if syntax.Len(ix.Indices) == 0 {
 				continue
@@ -525,7 +525,7 @@ func localVariant(s mut store.Store, e Env, l HLocal, ref store.XRef, union int,
 				continue
 			}
 			if store.KindOfType(*s, t) == store.KInstance && store.OriginOfType(*s, t) == ref {
-				return option.Some{Value: store.TSubst(s, t, args)}
+				return option.Some{store.TSubst(s, t, args)}
 			}
 		case _:
 			let t = Resolve(s, Env{..e, p: u.p, params: u.params}, m)
@@ -533,10 +533,10 @@ func localVariant(s mut store.Store, e Env, l HLocal, ref store.XRef, union int,
 				continue
 			}
 			if store.KindOfType(*s, t) == store.KInstance && store.OriginOfType(*s, t) == ref {
-				return option.Some{Value: store.TSubst(s, t, args)}
+				return option.Some{store.TSubst(s, t, args)}
 			}
 			if store.KindOfType(*s, t) == store.KNamed && t == store.TNamed(s, l.Decl) {
-				return option.Some{Value: store.TSubst(s, t, args)}
+				return option.Some{store.TSubst(s, t, args)}
 			}
 		}
 	}
@@ -570,7 +570,7 @@ func BareOf(s store.Store, e Env, x dense.ID[syntax.Node]) option.Option[Bare] {
 		let k = if i < kinds.Len() { kinds[i] } else { kindType }
 		rows = rows.Append(k == kindErrors || k == kindUses)
 	}
-	option.Some{Value: Bare{Ref: ref, Rows: rows}}
+	option.Some{Bare{Ref: ref, Rows: rows}}
 }
 
 // TypeParamNames is the names of the type parameters of the type tname
@@ -589,7 +589,7 @@ func TypeParamNames(files []syntax.Parsed, tname string) []string {
 				continue
 			}
 			match dense.Unpack(td.TypeParams) {
-			case option.Some{Value: tp}:
+			case option.Some{tp}:
 				return BracketNames(p, tp)
 			case option.None:
 				return []string{}

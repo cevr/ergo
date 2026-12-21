@@ -199,11 +199,11 @@ func tailWant(k sink) Want {
 	}
 	match k.want {
 	case option.Some[dense.ID[store.TKey]] as w:
-		Exactly{T: w.Value}
+		Exactly{w.Value}
 	case option.None:
 		match k.join {
 		case option.Some[dense.ID[store.TKey]] as j:
-			Exactly{T: j.Value}
+			Exactly{j.Value}
 		case option.None:
 			Free
 		}
@@ -319,7 +319,7 @@ func yieldStmt(s mut store.Store, k Pkg, t mut Typer, x dense.ID[syntax.Node], k
 		}
 	} else if kd == syntax.KIfStmt {
 		let i = syntax.IfStmtOf(tr, x)
-		expr(s, k, t, i.Cond, Exactly{T: store.TBasic(s, bBool)})
+		expr(s, k, t, i.Cond, Exactly{store.TBasic(s, bBool)})
 		yieldBlock(s, k, t, i.Body, kk)
 		match dense.Unpack(i.Else) {
 		case option.Some[dense.ID[syntax.Node]] as e:
@@ -573,7 +573,7 @@ func importJoin(s mut store.Store, k Pkg, cur dense.ID[store.TKey], next dense.I
 		let mut ms = []dense.ID[store.TKey]{}
 		for m in g.Members {
 			match port(s, k, d, m) {
-			case option.Some{Value: pm}:
+			case option.Some{pm}:
 				ms = ms.Append(pm)
 			case option.None:
 			}
@@ -582,7 +582,7 @@ func importJoin(s mut store.Store, k Pkg, cur dense.ID[store.TKey], next dense.I
 			continue
 		}
 		let ref = match types.ImportRef(*s, k.Ifaces, path, g.Name) {
-		case option.Some{Value: r}:
+		case option.Some{r}:
 			r
 		case option.None:
 			continue
@@ -597,7 +597,7 @@ func importJoin(s mut store.Store, k Pkg, cur dense.ID[store.TKey], next dense.I
 			}
 		}
 		match types.JoinArgs(s, g.N, ms, []dense.ID[store.TKey]{cur, next}) {
-		case option.Some{Value: targs}:
+		case option.Some{targs}:
 			found = found.Append(store.TInstance(s, ref, targs))
 		case option.None:
 		}
@@ -613,7 +613,7 @@ func optionForeign(k Pkg, name string) int {
 func optionTypeKind(s store.Store, k Pkg, t dense.ID[store.TKey]) (string, dense.ID[store.TKey]) {
 	let u = infer.Unmarked(s, t)
 	match typeDeclIdentity(s, k, u) {
-	case option.Some{Value: id}:
+	case option.Some{id}:
 		if id.Path == "option" {
 			let ops = store.OperandsOf(s, u)
 			if id.Name == "None" && ops.Len() == 0 {
@@ -630,7 +630,7 @@ func optionTypeKind(s store.Store, k Pkg, t dense.ID[store.TKey]) (string, dense
 
 func makeOptionType(s mut store.Store, k Pkg, elem dense.ID[store.TKey]) option.Option[dense.ID[store.TKey]] {
 	match types.ImportRef(*s, k.Ifaces, "option", "Option") {
-	case option.Some{Value: ref}:
+	case option.Some{ref}:
 		return some(store.TInstance(s, ref, []dense.ID[store.TKey]{elem}))
 	case option.None:
 	}
@@ -640,7 +640,7 @@ func makeOptionType(s mut store.Store, k Pkg, elem dense.ID[store.TKey]) option.
 	}
 	if store.PathOf(*s) == "option" || store.PathOf(*s) == "prelude" {
 		match store.Lookup(*s, "Option") {
-		case option.Some{Value: d}:
+		case option.Some{d}:
 			return some(store.TInstance(s, store.XRef{Import: uint32(0), Decl: uint32(dense.Index(d))}, []dense.ID[store.TKey]{elem}))
 		case option.None:
 		}

@@ -64,7 +64,7 @@ func pwIntLiteral(p syntax.Parsed, x0 dense.ID[syntax.Node]) option.Option[facts
 	if tk == syntax.Int {
 		match facts.ParseInt(syntax.TokText(p, tok)) {
 		case option.Some as n:
-			return option.Some{Value: if neg { pwNegate(n.Value) } else { n.Value }}
+			return option.Some{if neg { pwNegate(n.Value) } else { n.Value }}
 		case option.None:
 			return option.None
 		}
@@ -82,7 +82,7 @@ func pwIntLiteral(p syntax.Parsed, x0 dense.ID[syntax.Node]) option.Option[facts
 			return option.None
 		}
 		let v = facts.At{Neg: false, Mag: uint64(int(utf8.DecodeRuneInString(s).Rune))}
-		return option.Some{Value: if neg { pwNegate(v) } else { v }}
+		return option.Some{if neg { pwNegate(v) } else { v }}
 	}
 	if tk == syntax.Duration {
 		let raw = syntax.TokText(p, tok)
@@ -127,7 +127,7 @@ func pwIntLiteral(p syntax.Parsed, x0 dense.ID[syntax.Node]) option.Option[facts
 			return option.None
 		}
 		let v = facts.At{Neg: false, Mag: mag * scale}
-		return option.Some{Value: if neg { pwNegate(v) } else { v }}
+		return option.Some{if neg { pwNegate(v) } else { v }}
 	}
 	option.None
 }
@@ -212,7 +212,7 @@ func pwCompare(p syntax.Parsed, subject string, dom facts.Span, isLen bool, b sy
 	} else {
 		pwClip(v, dom.Hi, dom)
 	}
-	option.Some{Value: sp}
+	option.Some{sp}
 }
 
 func pwEvalExpr(p syntax.Parsed, subject string, dom facts.Span, isLen bool, x dense.ID[syntax.Node]) option.Option[[]facts.Span] {
@@ -222,10 +222,10 @@ func pwEvalExpr(p syntax.Parsed, subject string, dom facts.Span, isLen bool, x d
 		return pwEvalExpr(p, subject, dom, isLen, syntax.ParenExprOf(tr, x).X)
 	}
 	if pwIdentIs(p, x, "true") {
-		return option.Some{Value: []facts.Span{dom}}
+		return option.Some{[]facts.Span{dom}}
 	}
 	if pwIdentIs(p, x, "false") {
-		return option.Some{Value: []facts.Span{}}
+		return option.Some{[]facts.Span{}}
 	}
 	if kd == syntax.KUnaryExpr {
 		let u = syntax.UnaryExprOf(tr, x)
@@ -234,7 +234,7 @@ func pwEvalExpr(p syntax.Parsed, subject string, dom facts.Span, isLen bool, x d
 		}
 		return match pwEvalExpr(p, subject, dom, isLen, u.X) {
 		case option.Some as sp:
-			option.Some{Value: facts.Complement(sp.Value, dom)}
+			option.Some{facts.Complement(sp.Value, dom)}
 		case option.None:
 			option.None
 		}
@@ -257,7 +257,7 @@ func pwEvalExpr(p syntax.Parsed, subject string, dom facts.Span, isLen bool, x d
 		case option.None:
 			return option.None
 		}
-		return option.Some{Value: if op == syntax.Land { facts.Intersect(a, c, dom) } else { facts.Union(a, c) }}
+		return option.Some{if op == syntax.Land { facts.Intersect(a, c, dom) } else { facts.Union(a, c) }}
 	}
 	if op == syntax.Eql || op == syntax.Neq || op == syntax.Lss || op == syntax.Leq || op == syntax.Gtr || op == syntax.Geq {
 		return pwCompare(p, subject, dom, isLen, b, op)
@@ -267,31 +267,31 @@ func pwEvalExpr(p syntax.Parsed, subject string, dom facts.Span, isLen bool, x d
 
 func pwBasicDomain(ord int) option.Option[pwDomain] {
 	if ord == 3 || ord == 7 || ord == 18 {
-		return option.Some{Value: pwDomain{span: facts.Span{Lo: facts.NumOf(-9223372036854775807 - 1), Hi: facts.NumOf(9223372036854775807)}, isLen: false}}
+		return option.Some{pwDomain{span: facts.Span{Lo: facts.NumOf(-9223372036854775807 - 1), Hi: facts.NumOf(9223372036854775807)}, isLen: false}}
 	}
 	if ord == 4 {
-		return option.Some{Value: pwDomain{span: facts.Span{Lo: facts.NumOf(-128), Hi: facts.NumOf(127)}, isLen: false}}
+		return option.Some{pwDomain{span: facts.Span{Lo: facts.NumOf(-128), Hi: facts.NumOf(127)}, isLen: false}}
 	}
 	if ord == 5 {
-		return option.Some{Value: pwDomain{span: facts.Span{Lo: facts.NumOf(-32768), Hi: facts.NumOf(32767)}, isLen: false}}
+		return option.Some{pwDomain{span: facts.Span{Lo: facts.NumOf(-32768), Hi: facts.NumOf(32767)}, isLen: false}}
 	}
 	if ord == 6 {
-		return option.Some{Value: pwDomain{span: facts.Span{Lo: facts.NumOf(-2147483648), Hi: facts.NumOf(2147483647)}, isLen: false}}
+		return option.Some{pwDomain{span: facts.Span{Lo: facts.NumOf(-2147483648), Hi: facts.NumOf(2147483647)}, isLen: false}}
 	}
 	if ord == 8 || ord == 12 || ord == 13 {
-		return option.Some{Value: pwDomain{span: facts.Span{Lo: facts.NumOf(0), Hi: facts.At{Neg: false, Mag: maxU64Val}}, isLen: false}}
+		return option.Some{pwDomain{span: facts.Span{Lo: facts.NumOf(0), Hi: facts.At{Neg: false, Mag: maxU64Val}}, isLen: false}}
 	}
 	if ord == 9 {
-		return option.Some{Value: pwDomain{span: facts.Span{Lo: facts.NumOf(0), Hi: facts.NumOf(255)}, isLen: false}}
+		return option.Some{pwDomain{span: facts.Span{Lo: facts.NumOf(0), Hi: facts.NumOf(255)}, isLen: false}}
 	}
 	if ord == 10 {
-		return option.Some{Value: pwDomain{span: facts.Span{Lo: facts.NumOf(0), Hi: facts.NumOf(65535)}, isLen: false}}
+		return option.Some{pwDomain{span: facts.Span{Lo: facts.NumOf(0), Hi: facts.NumOf(65535)}, isLen: false}}
 	}
 	if ord == 11 {
-		return option.Some{Value: pwDomain{span: facts.Span{Lo: facts.NumOf(0), Hi: facts.NumOf(4294967295)}, isLen: false}}
+		return option.Some{pwDomain{span: facts.Span{Lo: facts.NumOf(0), Hi: facts.NumOf(4294967295)}, isLen: false}}
 	}
 	if ord == 2 {
-		return option.Some{Value: pwDomain{span: facts.Span{Lo: facts.NumOf(0), Hi: facts.NumOf(9223372036854775807)}, isLen: true}}
+		return option.Some{pwDomain{span: facts.Span{Lo: facts.NumOf(0), Hi: facts.NumOf(9223372036854775807)}, isLen: true}}
 	}
 	option.None
 }
@@ -313,7 +313,7 @@ func pwBaseDomain(d load.Typed, t dense.ID[store.TKey], depth int) option.Option
 		return pwBasicDomain(store.ArgOf(s, t))
 	}
 	if k == store.KSlice {
-		return option.Some{Value: pwDomain{span: facts.Span{Lo: facts.NumOf(0), Hi: facts.NumOf(9223372036854775807)}, isLen: true}}
+		return option.Some{pwDomain{span: facts.Span{Lo: facts.NumOf(0), Hi: facts.NumOf(9223372036854775807)}, isLen: true}}
 	}
 	if k == store.KNamed {
 		let mut su = d.S

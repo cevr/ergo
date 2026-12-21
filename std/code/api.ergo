@@ -66,7 +66,7 @@ func apiOf(t Tables, q ApiQuery) ApiView fails NoPackage {
 			return ApiView{Revision: t.Revision, Package: p.Path, Functions: slices.SortFunc(p.Contracts, func(a Contract, b Contract) int { strings.Compare(a.Name, b.Name) })}
 		}
 	}
-	NoPackage{Package: want}
+	NoPackage{want}
 }
 
 // ApiDiff is the changed contracts from old to new, in name order.
@@ -248,9 +248,9 @@ func apiDiffBreaksOnANewTake(seed int, pick int, how int) bool {
 	}
 	let removed = ApiDiff([]Contract{f}, []Contract{})
 	let added = ApiDiff([]Contract{}, []Contract{g})
-		changes.Len() == 1 && changes[0] == ApiChange{Name: f.Name, Old: option.Some[Contract]{Value: f}, New: option.Some[Contract]{Value: g}, BreaksResourceCallers: breaks} &&
-		removed == []ApiChange{ApiChange{Name: f.Name, Old: option.Some[Contract]{Value: f}, New: option.None, BreaksResourceCallers: false}} &&
-		added == []ApiChange{ApiChange{Name: g.Name, Old: option.None, New: option.Some[Contract]{Value: g}, BreaksResourceCallers: false}}
+		changes.Len() == 1 && changes[0] == ApiChange{Name: f.Name, Old: option.Some[Contract]{f}, New: option.Some[Contract]{g}, BreaksResourceCallers: breaks} &&
+		removed == []ApiChange{ApiChange{Name: f.Name, Old: option.Some[Contract]{f}, New: option.None, BreaksResourceCallers: false}} &&
+		added == []ApiChange{ApiChange{Name: g.Name, Old: option.None, New: option.Some[Contract]{g}, BreaksResourceCallers: false}}
 }
 
 // ImpactIsTheChangedContracts: a plan's contract impact names each

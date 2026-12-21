@@ -85,7 +85,7 @@ func TallyTree(root string, o TallyOptions) Tallied fails NotFound | Denied | Fa
 			let path = filepath.Join([]string{at.dir, c.Name})
 			let e = c.Entry
 			if stops(o, c.Name) || stopsAsFile(o, c.Name, e.Kind) {
-				t.Stopped = option.Some[string]{Value: path}
+				t.Stopped = option.Some[string]{path}
 				return finished(t)
 			}
 			if Dev(e.ID) != dev {

@@ -48,5 +48,5 @@ func RecordCaseEvidence(ev CaseEvidence) {
 // ActiveEvidenceSink returns a CaseEvidenceSink wired to the active test
 // runner's case-evidence channel.
 func ActiveEvidenceSink() CaseEvidenceSink {
-	CaseEvidenceSink{Submit: func(ev CaseEvidence) { RecordCaseEvidence(ev) }}
+	CaseEvidenceSink{func(ev CaseEvidence) { RecordCaseEvidence(ev) }}
 }

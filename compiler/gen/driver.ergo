@@ -8,7 +8,7 @@ let Kinds = []string{"api", "rpc", "cli", "mcp", "llm", "fleet", "schema"}
 
 func driverCheckKind(kind string) fails GenError {
 	if kind != "api" && kind != "rpc" && kind != "cli" && kind != "mcp" && kind != "llm" && kind != "schema" {
-		return GenError{Reason: "unknown generator kind " + kind}
+		return GenError{"unknown generator kind " + kind}
 	}
 }
 

@@ -226,11 +226,11 @@ func aimView(f mut Frame[aimEvent], s aiming) {
 		Text(f, "aimed")
 	}
 	for n in 0..4 {
-		Pressable(f, "aim\(n)", aimTo{n: n}) {
+		Pressable(f, "aim\(n)", aimTo{n}) {
 			Text(f, "aim")
 		}
 	}
-	Animate(f, func(at duration) aimEvent { aimFrame{at: at} })
+	Animate(f, func(at duration) aimEvent { aimFrame{at} })
 }
 
 // TrackEqualsAnimate: a spring of a drawn stiffness and damping ratio
@@ -251,9 +251,9 @@ law TrackEqualsAnimate(seed int) {
 			return false
 		}
 		for _ in 0..40 {
-			let mut acts = []Act{AdvanceBy{By: 16ms}, SettleAll}
+			let mut acts = []Act{AdvanceBy{16ms}, SettleAll}
 			if draw(&r, 4) == 0 {
-				acts = acts.Append(TapOn{Label: "aim\(draw(&r, aims.Len()))"})
+				acts = acts.Append(TapOn{"aim\(draw(&r, aims.Len()))"})
 				acts = acts.Append(SettleAll)
 			}
 			Play(&h, acts) catch {
@@ -278,7 +278,7 @@ law TrackEqualsAnimate(seed int) {
 
 // stillView tracks a box's opacity to target n's share; no Animate.
 func stillView(f mut Frame[int], s int) {
-	Track(f, ByText("faded"), TrackOpacity, float64(s)/4.0, TrackEase{Over: 120ms}) {
+	Track(f, ByText("faded"), TrackOpacity, float64(s)/4.0, TrackEase{120ms}) {
 		Text(f, "faded")
 	}
 	for n in 0..4 {
@@ -310,14 +310,14 @@ law TrackCostsNoPass(seed int) {
 		for _ in 0..draw(&r, 6)+2 {
 			let n = draw(&r, 4)
 			let was = StateOf(&h)
-			Play(&h, []Act{TapOn{Label: "fade\(n)"}, SettleAll}) catch {
+			Play(&h, []Act{TapOn{"fade\(n)"}, SettleAll}) catch {
 			case _:
 				return false
 			}
 			let tapped = Counts(&h)
 			let frames = h.Frames()
 			let from = faded(&h)
-			Play(&h, []Act{AdvanceBy{By: duration(int64(draw(&r, 8)+1) * int64(16000000))}}) catch {
+			Play(&h, []Act{AdvanceBy{duration(int64(draw(&r, 8)+1) * int64(16000000))}}) catch {
 			case _:
 				return false
 			}
@@ -327,7 +327,7 @@ law TrackCostsNoPass(seed int) {
 			if n != was && (h.Frames() == frames || faded(&h) == from) {
 				return false
 			}
-			Play(&h, []Act{AdvanceBy{By: 200ms}}) catch {
+			Play(&h, []Act{AdvanceBy{200ms}}) catch {
 			case _:
 				return false
 			}
@@ -344,10 +344,10 @@ law TrackCostsNoPass(seed int) {
 func drawCurve(r mut rng) TrackCurve {
 	let kind = draw(r, 3)
 	if kind == 0 {
-		return TrackLinear{Over: duration(int64(draw(r, 400)+1) * int64(1000000))}
+		return TrackLinear{duration(int64(draw(r, 400)+1) * int64(1000000))}
 	}
 	if kind == 1 {
-		return TrackEase{Over: duration(int64(draw(r, 400)+1) * int64(1000000))}
+		return TrackEase{duration(int64(draw(r, 400)+1) * int64(1000000))}
 	}
 	let k = float64(draw(r, 361) + 40)
 	TrackSpring{Stiffness: k, Damping: 2.0 * math.Sqrt(k) * zetas[draw(r, zetas.Len())]}

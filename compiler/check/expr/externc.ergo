@@ -27,7 +27,7 @@ func externcNodeText(p syntax.Parsed, x dense.ID[syntax.Node]) string {
 // externcIsCDecl is whether the function declaration fd is extern c.
 func externcIsCDecl(p syntax.Parsed, fd syntax.FuncDecl) bool {
 	match dense.Unpack(fd.Extern) {
-	case option.Some{Value: ex}:
+	case option.Some{ex}:
 		syntax.ExternIsC(p.Tree, ex)
 	case option.None:
 		false
@@ -44,7 +44,7 @@ func externcHasCStringParam(p syntax.Parsed, tr syntax.Tree, ft syntax.FuncType)
 				continue
 			}
 			match dense.Unpack(syntax.FieldOf(tr, fnode).Type) {
-			case option.Some{Value: ftNode}:
+			case option.Some{ftNode}:
 				if externcNodeText(p, syntax.Unparen(p, ftNode)) == "c.CString" {
 					return true
 				}
@@ -81,7 +81,7 @@ func externcDeclChecks(k Pkg, t mut Typer) {
 			let mut hasResult = false
 			let mut resultNode = fd.Name
 			match dense.Unpack(ft.Results) {
-			case option.Some{Value: rs}:
+			case option.Some{rs}:
 				match syntax.ViewOf(tr, rs) {
 				case syntax.FieldList as fl:
 					for i in 0..syntax.Len(fl.List) {
@@ -91,7 +91,7 @@ func externcDeclChecks(k Pkg, t mut Typer) {
 						}
 						let field = syntax.FieldOf(tr, fnode)
 						match dense.Unpack(field.Type) {
-						case option.Some{Value: t0}:
+						case option.Some{t0}:
 							if syntax.KindOf(tr, t0) == syntax.KErrorRow {
 								let er = syntax.ErrorRowOf(tr, t0)
 								for j in 0..syntax.Len(er.Types) {
@@ -154,18 +154,18 @@ func externcParsedOf(k Pkg, fn Fn) option.Option[syntax.Parsed] {
 		if fn.File < 0 || fn.File >= dk.Parsed.Len() {
 			return option.None
 		}
-		return option.Some{Value: dk.Parsed[fn.File]}
+		return option.Some{dk.Parsed[fn.File]}
 	}
 	if fn.File < 0 || fn.File >= k.Parsed.Len() {
 		return option.None
 	}
-	option.Some{Value: k.Parsed[fn.File]}
+	option.Some{k.Parsed[fn.File]}
 }
 
 // externcFnIsC is whether fn declares an extern c function.
 func externcFnIsC(k Pkg, fn Fn) bool {
 	let p = match externcParsedOf(k, fn) {
-	case option.Some{Value: v}:
+	case option.Some{v}:
 		v
 	case option.None:
 		return false
@@ -180,13 +180,13 @@ func externcFnIsC(k Pkg, fn Fn) bool {
 // `ergo:wait none` line.
 func externcFnVouched(k Pkg, fn Fn) bool {
 	let p = match externcParsedOf(k, fn) {
-	case option.Some{Value: v}:
+	case option.Some{v}:
 		v
 	case option.None:
 		return false
 	}
 	match syntax.DirectiveAbove(p, syntax.NodePos(p, fn.Decl), "ergo:wait") {
-	case option.Some{Value: arg}:
+	case option.Some{arg}:
 		externcVouchedArg(arg)
 	case option.None:
 		false
@@ -308,7 +308,7 @@ func externcWalk(k Pkg, file int, tr syntax.Tree, x dense.ID[syntax.Node], ctx e
 		let ce = syntax.CallExprOf(tr, x)
 		if cur.task || cur.actor {
 			match calls.Get(dense.Index(pnode(k, file, x))) {
-			case option.Some{Value: co}:
+			case option.Some{co}:
 				if externcFnIsC(k, co.Callee) && !externcFnVouched(k, co.Callee) {
 					t.LookupDiags = t.LookupDiags.Append(LookupDiag{File: file, At: x, Code: "S108", Message: "a C call may block this thread's scheduler: only main and functions it calls directly may call extern c"})
 				}
@@ -327,7 +327,7 @@ func externcWalk(k Pkg, file int, tr syntax.Tree, x dense.ID[syntax.Node], ctx e
 			externcWalk(k, file, tr, a, actx, calls, handlers, lits, t)
 		}
 		match dense.Unpack(ce.Trailing) {
-		case option.Some{Value: b}:
+		case option.Some{b}:
 			let bctx = if isTask {
 				externcCtx{task: true, actor: cur.actor}
 			} else if isActor {

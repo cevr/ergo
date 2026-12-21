@@ -23,7 +23,7 @@ func Variants(s mut store.Store, e Env, t dense.ID[store.TKey]) []dense.ID[store
 	let args = store.OperandsOf(*s, t)
 	if store.KindOfType(*s, t) == store.KInstance && o.Import == uint32(0) && args.Len() > 0 {
 		match genericMembers(s, e, store.DeclAt(*s, int(o.Decl))) {
-		case option.Some{Value: g}:
+		case option.Some{g}:
 			if args.Len() != g.n {
 				return []dense.ID[store.TKey]{}
 			}
@@ -57,7 +57,7 @@ func Variants(s mut store.Store, e Env, t dense.ID[store.TKey]) []dense.ID[store
 					out = out.Append(store.TForeign(s, vi))
 				} else {
 					match variantOf(s, foreignRef(vi), args, ps, arity) {
-					case option.Some{Value: v}:
+					case option.Some{v}:
 						out = out.Append(v)
 					case option.None:
 						return []dense.ID[store.TKey]{}
@@ -88,7 +88,7 @@ func Variants(s mut store.Store, e Env, t dense.ID[store.TKey]) []dense.ID[store
 					out = out.Append(store.TInstance(s, store.XRef{Import: o.Import, Decl: uint32(vi)}, []dense.ID[store.TKey]{}))
 				} else {
 					match variantOf(s, store.XRef{Import: o.Import, Decl: uint32(vi)}, args, ps, arity) {
-					case option.Some{Value: v}:
+					case option.Some{v}:
 						out = out.Append(v)
 					case option.None:
 						return []dense.ID[store.TKey]{}
@@ -110,14 +110,14 @@ func Variants(s mut store.Store, e Env, t dense.ID[store.TKey]) []dense.ID[store
 func Join(s mut store.Store, e Env, cur dense.ID[store.TKey], next dense.ID[store.TKey]) option.Option[dense.ID[store.TKey]] {
 	let nv = Variants(s, e, next)
 	if nv.Len() > 0 {
-		return if Has(nv, cur) { option.Some[dense.ID[store.TKey]]{Value: next} } else { option.None }
+		return if Has(nv, cur) { option.Some[dense.ID[store.TKey]]{next} } else { option.None }
 	}
 	let cv = Variants(s, e, cur)
 	if cv.Len() > 0 {
-		return if Has(cv, next) { option.Some[dense.ID[store.TKey]]{Value: cur} } else { option.None }
+		return if Has(cv, next) { option.Some[dense.ID[store.TKey]]{cur} } else { option.None }
 	}
 	let cands = listing(s, e, cur, next)
-	if cands.Len() == 1 { option.Some[dense.ID[store.TKey]]{Value: cands[0]} } else { option.None }
+	if cands.Len() == 1 { option.Some[dense.ID[store.TKey]]{cands[0]} } else { option.None }
 }
 
 test GenericInstanceHasItsVariants {
@@ -185,7 +185,7 @@ law JoinIsSymmetricOnUnionAndVariantAcrossImports(pick int) {
 		let refOf = func(typeName string) store.XRef {
 			if c == 0 {
 				let i = match store.Lookup(s, typeName) {
-				case option.Some{Value: d}:
+				case option.Some{d}:
 					dense.Index(d)
 				case option.None:
 					-1
@@ -207,10 +207,10 @@ law JoinIsSymmetricOnUnionAndVariantAcrossImports(pick int) {
 		let vz = store.TInstance(&s, refOf("Z"), []dense.ID[store.TKey]{args[0]})
 		let vs = Variants(&s, e, u)
 		ok = ok && vs.Len() == 2 && vs[0] == va && vs[1] == vb
-		ok = ok && Join(&s, e, u, va) == option.Some{Value: u}
-		ok = ok && Join(&s, e, va, u) == option.Some{Value: u}
-		ok = ok && Join(&s, e, u, vb) == option.Some{Value: u}
-		ok = ok && Join(&s, e, vb, u) == option.Some{Value: u}
+		ok = ok && Join(&s, e, u, va) == option.Some{u}
+		ok = ok && Join(&s, e, va, u) == option.Some{u}
+		ok = ok && Join(&s, e, u, vb) == option.Some{u}
+		ok = ok && Join(&s, e, vb, u) == option.Some{u}
 		ok = ok && !isSome(Join(&s, e, u, other))
 		ok = ok && !isSome(Join(&s, e, u, vz))
 	}
@@ -243,7 +243,7 @@ func listing(s mut store.Store, e Env, a dense.ID[store.TKey], b dense.ID[store.
 				store.TNamed(s, d)
 			} else {
 				match joinInstance(s, e, i, d, []dense.ID[store.TKey]{a, b}) {
-				case option.Some{Value: g}:
+				case option.Some{g}:
 					g
 				case option.None:
 					continue
@@ -282,7 +282,7 @@ type Generic { n int, members []dense.ID[store.TKey] }
 // union's order (localVariant); another member is the type it writes.
 func genericMembers(s mut store.Store, e Env, d dense.ID[store.Decl]) option.Option[Generic] {
 	let u = match unionSpec(*s, e.files, d) {
-	case option.Some{Value: u}:
+	case option.Some{u}:
 		u
 	case option.None:
 		return option.None
@@ -296,7 +296,7 @@ func genericMembers(s mut store.Store, e Env, d dense.ID[store.Decl]) option.Opt
 		match syntax.ViewOf(u.p.Tree, m) {
 		case syntax.VariantSpec as vs:
 			let vd = match store.Lookup(*s, nameText(u.p, vs.Name)) {
-			case option.Some{Value: vd}:
+			case option.Some{vd}:
 				vd
 			case option.None:
 				return option.None
@@ -313,7 +313,7 @@ func genericMembers(s mut store.Store, e Env, d dense.ID[store.Decl]) option.Opt
 			ms = ms.Append(Resolve(s, inner, m))
 		}
 	}
-	option.Some{Value: Generic{n: u.params.Len(), members: ms}}
+	option.Some{Generic{n: u.params.Len(), members: ms}}
 }
 
 // joinInstance is the instance of the package's generic union d (the
@@ -322,14 +322,14 @@ func genericMembers(s mut store.Store, e Env, d dense.ID[store.Decl]) option.Opt
 // joinInstance), or none when one stays free.
 func joinInstance(s mut store.Store, e Env, i int, d dense.ID[store.Decl], ts []dense.ID[store.TKey]) option.Option[dense.ID[store.TKey]] {
 	let g = match genericMembers(s, e, d) {
-	case option.Some{Value: g}:
+	case option.Some{g}:
 		g
 	case option.None:
 		return option.None
 	}
 	match bindArgs(*s, g.n, g.members, ts) {
-	case option.Some{Value: args}:
-		option.Some{Value: store.TInstance(s, store.XRef{Import: uint32(0), Decl: uint32(i)}, args)}
+	case option.Some{args}:
+		option.Some{store.TInstance(s, store.XRef{Import: uint32(0), Decl: uint32(i)}, args)}
 	case option.None:
 		option.None
 	}
@@ -353,13 +353,13 @@ func bindArgs(s store.Store, n int, ms []dense.ID[store.TKey], ts []dense.ID[sto
 	let mut args = []dense.ID[store.TKey]{}
 	for b in binds {
 		match b {
-		case option.Some{Value: a}:
+		case option.Some{a}:
 			args = args.Append(a)
 		case option.None:
 			return option.None
 		}
 	}
-	option.Some{Value: args}
+	option.Some{args}
 }
 
 // GenericUnion is a generic union by name: its parameter count and its
@@ -377,7 +377,7 @@ func GenericUnions(s mut store.Store, e Env) []GenericUnion {
 			continue
 		}
 		match genericMembers(s, e, d) {
-		case option.Some{Value: g}:
+		case option.Some{g}:
 			out = out.Append(GenericUnion{Name: name, N: g.n, Members: g.members})
 		case option.None:
 		}
@@ -391,7 +391,7 @@ func GenericUnions(s mut store.Store, e Env) []GenericUnion {
 // type of ts is no member at them.
 func JoinArgs(s mut store.Store, n int, ms []dense.ID[store.TKey], ts []dense.ID[store.TKey]) option.Option[[]dense.ID[store.TKey]] {
 	let args = match bindArgs(*s, n, ms, ts) {
-	case option.Some{Value: a}:
+	case option.Some{a}:
 		a
 	case option.None:
 		return option.None
@@ -405,7 +405,7 @@ func JoinArgs(s mut store.Store, n int, ms []dense.ID[store.TKey], ts []dense.ID
 			return option.None
 		}
 	}
-	option.Some{Value: args}
+	option.Some{args}
 }
 
 // sameHead is whether the member m and the type t are one declared type:
@@ -430,7 +430,7 @@ func bindParams(s store.Store, m dense.ID[store.TKey], t dense.ID[store.TKey], b
 	if k == store.KParam {
 		let i = store.ArgOf(s, m)
 		if i < (*binds).Len() && !isSome((*binds)[i]) {
-			(*binds)[i] = option.Some{Value: t}
+			(*binds)[i] = option.Some{t}
 		}
 		return
 	}

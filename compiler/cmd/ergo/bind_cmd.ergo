@@ -210,11 +210,11 @@ func parseBindCArgs(args []string) bindCArgs fails bindFlagError {
 func readBindFile(path string) string fails bindPathError needs fs.Files {
 	fs.Files.ReadFile(path) catch {
 	case fs.NotFound:
-		return bindPathError{Msg: "open " + path + ": no such file or directory"}
+		return bindPathError{"open " + path + ": no such file or directory"}
 	case fs.Denied:
-		return bindPathError{Msg: "open " + path + ": permission denied"}
+		return bindPathError{"open " + path + ": permission denied"}
 	case fs.Failed as e:
-		return bindPathError{Msg: "open " + path + ": " + e.Reason}
+		return bindPathError{"open " + path + ": " + e.Reason}
 	}
 }
 
@@ -237,7 +237,7 @@ func bindErgoDest(out string, workDir string, importPath string) bindDest fails 
 	case fs.NotFound:
 		""
 	case fs.Denied | fs.Failed:
-		return bindPathError{Msg: "cannot read " + ergoModPath}
+		return bindPathError{"cannot read " + ergoModPath}
 	}
 	let modPath = match bindc.ModModulePath(ergoModText) {
 	case option.Some[string] as s:
@@ -245,15 +245,15 @@ func bindErgoDest(out string, workDir string, importPath string) bindDest fails 
 	case option.None:
 		let goModText = fs.Files.ReadFile(goModPath) catch {
 		case fs.NotFound:
-			return bindPathError{Msg: "the module at " + root.Dir + " has no module directive in ergo.mod or go.mod"}
+			return bindPathError{"the module at " + root.Dir + " has no module directive in ergo.mod or go.mod"}
 		case fs.Denied | fs.Failed:
-			return bindPathError{Msg: "cannot read " + goModPath}
+			return bindPathError{"cannot read " + goModPath}
 		}
 		match bindc.ModModulePath(goModText) {
 		case option.Some[string] as s:
 			s.Value
 		case option.None:
-			return bindPathError{Msg: goModPath + " has no module directive"}
+			return bindPathError{goModPath + " has no module directive"}
 		}
 	}
 	bindDest{Path: filepath.Join([]string{root.Dir, rel}), Stamp: modPath}

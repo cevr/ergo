@@ -54,7 +54,7 @@ func V4() UUID needs rand.Secure {
 type Generator { last atomic.Int64 }
 
 // NewGenerator is a Generator that has made no id.
-func NewGenerator() Generator { Generator{last: atomic.NewInt64(0)} }
+func NewGenerator() Generator { Generator{atomic.NewInt64(0)} }
 
 // counterTop is the largest value of the 12-bit counter in rand_a.
 func counterTop() int64 { 0xfff }

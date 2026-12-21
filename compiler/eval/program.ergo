@@ -704,7 +704,7 @@ func ImportStoreType(prog mut Program, ctx mut TypeImportCtx, t dense.ID[store.T
 			}
 		}
 		let pkgNum = match ctx.PkgMap.Get(fPath) {
-		case option.Some{Value: pi}:
+		case option.Some{pi}:
 			pi
 		case option.None:
 			ctx.PkgIdx
@@ -736,7 +736,7 @@ func ImportStoreType(prog mut Program, ctx mut TypeImportCtx, t dense.ID[store.T
 				let ff = ctx.K.Foreign[fIdx]
 				targetName = ff.Name
 				targetPkg = match ctx.PkgMap.Get(ff.Path) {
-				case option.Some{Value: pi}:
+				case option.Some{pi}:
 					pi
 				case option.None:
 					uint32(0)
@@ -753,7 +753,7 @@ func ImportStoreType(prog mut Program, ctx mut TypeImportCtx, t dense.ID[store.T
 					targetName = ifc.Decls[int(origin.Decl)].Name
 				}
 				targetPkg = match ctx.PkgMap.Get(ifc.Path) {
-				case option.Some{Value: pi}:
+				case option.Some{pi}:
 					pi
 				case option.None:
 					uint32(0)
@@ -814,7 +814,7 @@ func mentionsSubstParam(tp TypePool, t uint32, n int, visited mut Map[uint32, bo
 			}
 			(*visited)[t] = true
 			match tp.InstArgs.Get(t) {
-			case option.Some{Value: ia}:
+			case option.Some{ia}:
 				for a in ia {
 					if mentionsSubstParam(tp, a, n, visited) {
 						return true
@@ -972,7 +972,7 @@ func programCanonicalInstance(tp mut TypePool, t uint32, args []uint32, seen mut
 	// An instance programInstantiateIn made is its declaration at the
 	// arguments it recorded: a phantom argument has no field to recover.
 	match tp.InstArgs.Get(t) {
-	case option.Some{Value: ia}:
+	case option.Some{ia}:
 		let mut recArgs = []uint32{}
 		for a in ia {
 			recArgs = recArgs.Append(substRuntimeTypeWith(tp, a, args, seen))
@@ -1265,7 +1265,7 @@ law GenericUnionVariantSharesTheVariantInstance() {
 
 func registerPreludeOptionTypes(prog mut Program, ctx TypeImportCtx) {
 	let optPkg = match ctx.PkgMap.Get("option") {
-	case option.Some{Value: pi}:
+	case option.Some{pi}:
 		pi
 	case option.None:
 		uint32(0)
@@ -1301,7 +1301,7 @@ func programPreludeFailure(prog mut Program, ctx TypeImportCtx, name string, fie
 		return
 	}
 	match ctx.PkgMap.Get("prelude") {
-	case option.Some{Value: pi}:
+	case option.Some{pi}:
 		let declared = LookupTypeByKey(prog.Types, LookupDeclKey(pi, name, []uint32{}))
 		if declared != TypeVoid {
 			prog.Types.DeclToType[key] = declared
@@ -1393,7 +1393,7 @@ func programRegisterTypeNames(prog mut Program, pkgIdx uint32, parsed []syntax.P
 				continue
 			}
 			match dense.Unpack(td.Spec) {
-			case option.Some{Value: sp}:
+			case option.Some{sp}:
 				let spKind = syntax.KindOf(p.Tree, sp)
 				if spKind == syntax.KStructType {
 					let id = AllocNamedType(&prog.Types, KindRecord, pkgIdx, tname, uint32(0))
@@ -1702,7 +1702,7 @@ func fillEarlyInstances(tp mut TypePool) {
 			continue
 		}
 		let args = match tp.InstArgs.Get(t) {
-		case option.Some{Value: a}:
+		case option.Some{a}:
 			a
 		case option.None:
 			continue
@@ -1779,11 +1779,11 @@ func registerDepTypes(prog mut Program, pkgIdx uint32, pkgPath string, s store.S
 				continue
 			}
 			match dense.Unpack(td.Spec) {
-			case option.Some{Value: sp}:
+			case option.Some{sp}:
 				let mut tparamNames = []string{}
 				let mut tparamIDs = []uint32{}
 				match dense.Unpack(td.TypeParams) {
-				case option.Some{Value: tpNode}:
+				case option.Some{tpNode}:
 					let fl = syntax.FieldListOf(p.Tree, tpNode).List
 					for ti in 0..syntax.Len(fl) {
 						let fd = syntax.FieldOf(p.Tree, syntax.Item(p.Tree, fl, ti))

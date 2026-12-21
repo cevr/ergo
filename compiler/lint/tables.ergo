@@ -106,7 +106,7 @@ func HalsteadFixedOp(k uint8) uint8 {
 // StdCoveredBy returns the std package covering a Go standard-library import path.
 func StdCoveredBy(goPath string) (string, bool) {
 	match stdCoverageMap.Get(goPath) {
-	case option.Some{Value: v}:
+	case option.Some{v}:
 		(v, true)
 	case option.None:
 		("", false)
@@ -197,7 +197,7 @@ let pureGoMap = Map[string, bool]{
 // IsPureGoPackage reports whether a Go import path belongs to the pure allowlist.
 func IsPureGoPackage(path string) bool {
 	match pureGoMap.Get(path) {
-	case option.Some{Value: v}:
+	case option.Some{v}:
 		v
 	case option.None:
 		false
@@ -317,7 +317,7 @@ let pureRuntimeBodyMap = Map[string, bool]{
 // IsStdRuntimePureOrInert reports whether a runtime/v1 body name adds no footprint.
 func IsStdRuntimePureOrInert(name string) bool {
 	match pureRuntimeBodyMap.Get(name) {
-	case option.Some{Value: v}:
+	case option.Some{v}:
 		v
 	case option.None:
 		false

@@ -62,7 +62,7 @@ func SplitFrontmatter(text string) Frontmatter fails FrontmatterUnclosed {
 		return Frontmatter{Meta: "", MetaOffset: 0, Body: text, BodyOffset: 0}
 	}
 	if !foundNL {
-		fail FrontmatterUnclosed{Line: 1}
+		fail FrontmatterUnclosed{1}
 	}
 	let metaStart = firstEnd + 1
 	let mut pos = metaStart
@@ -90,11 +90,11 @@ func SplitFrontmatter(text string) Frontmatter fails FrontmatterUnclosed {
 			}
 		}
 		if !closedLine {
-			fail FrontmatterUnclosed{Line: 1}
+			fail FrontmatterUnclosed{1}
 		}
 		pos = next
 	}
-	fail FrontmatterUnclosed{Line: 1}
+	fail FrontmatterUnclosed{1}
 }
 
 // JoinFrontmatter is the canonical text for f: the "---" lines around Meta

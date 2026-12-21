@@ -196,7 +196,7 @@ func matchName(pattern0 string, name0 string) bool fails BadPattern {
 			continue
 		}
 		if bad {
-			return BadPattern{Pattern: pattern0}
+			return BadPattern{pattern0}
 		}
 		let mut found = false
 		if star {
@@ -207,7 +207,7 @@ func matchName(pattern0 string, name0 string) bool fails BadPattern {
 					name = t2
 					found = true
 				} else if !ok2 && bad2 {
-					return BadPattern{Pattern: pattern0}
+					return BadPattern{pattern0}
 				}
 				i = i + 1
 			}
@@ -637,7 +637,7 @@ func nativeRefMatchRunes(pattern0 string, pat []rune, name []rune, pi int, ni in
 	}
 	let end = nativeRefChunkEnd(pat, start)
 	if !nativeRefChunkValid(pat, start, end) {
-		return BadPattern{Pattern: pattern0}
+		return BadPattern{pattern0}
 	}
 	let t = nativeRefChunkMatch(pat, start, end, name, ni)
 	if t >= 0 && (t == name.Len() || end < pat.Len()) {

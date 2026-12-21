@@ -148,7 +148,7 @@ func Look(at string) Visit needs PathResolver {
 		Visit{At: at, Kind: KindFile, Dev: uint64(0), Ino: uint64(0), Target: "", Err: ""}
 	case LinkOther:
 		Visit{At: at, Kind: KindOther, Dev: uint64(0), Ino: uint64(0), Target: "", Err: ""}
-	case LinkSymlink{Target: target}:
+	case LinkSymlink{target}:
 		Visit{At: at, Kind: KindLink, Dev: uint64(0), Ino: uint64(0), Target: target, Err: ""}
 	}
 }
@@ -353,30 +353,30 @@ func EncodeIdentityJSON(t IdentityTable) string {
 func DecodeIdentityJSON(text string) IdentityTable fails IdentityError {
 	let r = json.Open(text, 0, 0) catch {
 	case json.Malformed as e:
-		return IdentityError{Reason: e.Reason}
+		return IdentityError{e.Reason}
 	}
 	let mut table = NewIdentityTable()
 	r.BeginObject() catch {
 	case WireWrongKind as e:
-		return IdentityError{Reason: "wrong kind at " + e.Path}
+		return IdentityError{"wrong kind at " + e.Path}
 	}
 	for r.More() {
 		let field = r.Key()
 		if field == "walks" {
 			r.BeginObject() catch {
 			case WireWrongKind as e:
-				return IdentityError{Reason: "wrong kind at " + e.Path}
+				return IdentityError{"wrong kind at " + e.Path}
 			}
 			for r.More() {
 				let pathKey = r.Key()
 				r.BeginList() catch {
 				case WireWrongKind as e:
-					return IdentityError{Reason: "wrong kind at " + e.Path}
+					return IdentityError{"wrong kind at " + e.Path}
 				}
 				for r.More() {
 					r.BeginList() catch {
 					case WireWrongKind as e:
-						return IdentityError{Reason: "wrong kind at " + e.Path}
+						return IdentityError{"wrong kind at " + e.Path}
 					}
 					let mut visits = []Visit{}
 					for r.More() {
@@ -395,12 +395,12 @@ func DecodeIdentityJSON(text string) IdentityTable fails IdentityError {
 		} else if field == "changed" {
 			r.BeginList() catch {
 			case WireWrongKind as e:
-				return IdentityError{Reason: "wrong kind at " + e.Path}
+				return IdentityError{"wrong kind at " + e.Path}
 			}
 			for r.More() {
 				let ch = r.String() catch {
 				case WireWrongKind as e:
-					return IdentityError{Reason: "wrong kind at " + e.Path}
+					return IdentityError{"wrong kind at " + e.Path}
 				}
 				table.Changed = table.Changed.Append(ch)
 			}
@@ -416,7 +416,7 @@ func DecodeIdentityJSON(text string) IdentityTable fails IdentityError {
 func readVisitJSON(r json.Reader) Visit fails IdentityError {
 	r.BeginObject() catch {
 	case WireWrongKind as e:
-		return IdentityError{Reason: "wrong kind at " + e.Path}
+		return IdentityError{"wrong kind at " + e.Path}
 	}
 	let mut at = ""
 	let mut kind = ""
@@ -429,32 +429,32 @@ func readVisitJSON(r json.Reader) Visit fails IdentityError {
 		if k == "at" {
 			at = r.String() catch {
 			case WireWrongKind as e:
-				return IdentityError{Reason: e.Path}
+				return IdentityError{e.Path}
 			}
 		} else if k == "kind" {
 			kind = r.String() catch {
 			case WireWrongKind as e:
-				return IdentityError{Reason: e.Path}
+				return IdentityError{e.Path}
 			}
 		} else if k == "dev" {
 			dev = r.Uint() catch {
 			case WireWrongKind as e:
-				return IdentityError{Reason: e.Path}
+				return IdentityError{e.Path}
 			}
 		} else if k == "ino" {
 			ino = r.Uint() catch {
 			case WireWrongKind as e:
-				return IdentityError{Reason: e.Path}
+				return IdentityError{e.Path}
 			}
 		} else if k == "target" {
 			target = r.String() catch {
 			case WireWrongKind as e:
-				return IdentityError{Reason: e.Path}
+				return IdentityError{e.Path}
 			}
 		} else if k == "err" {
 			err = r.String() catch {
 			case WireWrongKind as e:
-				return IdentityError{Reason: e.Path}
+				return IdentityError{e.Path}
 			}
 		} else {
 			r.Skip()
@@ -530,7 +530,7 @@ func MountVerdict(start string, end string, watchedDirs []string, visitedKeys []
 	let mut points = []string{}
 	for id, line in a {
 		let matchLine = match b.Get(id) {
-		case option.Some{Value: bl}:
+		case option.Some{bl}:
 			bl == line
 		case option.None:
 			false

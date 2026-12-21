@@ -549,7 +549,7 @@ func expectObj(v json.Value, field string) json.Object fails ContractFailure {
 	case json.Object as o:
 		o
 	case _:
-		return ContractFailure{Msg: "contract: wrong type for " + field}
+		return ContractFailure{"contract: wrong type for " + field}
 	}
 }
 
@@ -558,7 +558,7 @@ func expectStr(v json.Value, field string) string fails ContractFailure {
 	case json.Str as s:
 		s.Value
 	case _:
-		return ContractFailure{Msg: "contract: wrong type for " + field}
+		return ContractFailure{"contract: wrong type for " + field}
 	}
 }
 
@@ -567,7 +567,7 @@ func expectArr(v json.Value, field string) []json.Value fails ContractFailure {
 	case json.Array as a:
 		a.Items
 	case _:
-		return ContractFailure{Msg: "contract: wrong type for " + field}
+		return ContractFailure{"contract: wrong type for " + field}
 	}
 }
 
@@ -627,11 +627,11 @@ func fieldOptInt(obj json.Object, key string, path string) int64 fails ContractF
 		let raw = json.Encode(json.Codec[json.Value]{MaxBytes: 0, MaxDepth: 0}, v)
 		let n = strconv.ParseInt(raw, 10, 64) catch {
 		case _:
-			return ContractFailure{Msg: "contract: invalid integer for " + path}
+			return ContractFailure{"contract: invalid integer for " + path}
 		}
 		n
 	case _:
-		return ContractFailure{Msg: "contract: wrong type for " + path}
+		return ContractFailure{"contract: wrong type for " + path}
 	}
 }
 
@@ -656,13 +656,13 @@ func DecodeContract(data string) ContractTable fails ContractFailure {
 	let valCodec = json.Codec[json.Value]{MaxBytes: 0, MaxDepth: 0}
 	let rootVal = json.Decode(valCodec, data) catch {
 	case json.Malformed as m:
-		return ContractFailure{Msg: "contract: " + m.Reason}
+		return ContractFailure{"contract: " + m.Reason}
 	case _:
-		return ContractFailure{Msg: "contract: malformed json"}
+		return ContractFailure{"contract: malformed json"}
 	}
 	let shapeErrs = walkContractShape(rootVal, "", []string{})
 	if shapeErrs.Len() > 0 {
-		return ContractFailure{Msg: contractErrorMsg(shapeErrs)}
+		return ContractFailure{contractErrorMsg(shapeErrs)}
 	}
 	let root = try expectObj(rootVal, "contract")
 	let mut ct = newEmptyContractTable()
@@ -972,7 +972,7 @@ func DecodeContract(data string) ContractTable fails ContractFailure {
 	}
 
 	if errs.Len() > 0 {
-		return ContractFailure{Msg: contractErrorMsg(errs)}
+		return ContractFailure{contractErrorMsg(errs)}
 	}
 	ct
 }

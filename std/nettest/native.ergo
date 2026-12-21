@@ -40,7 +40,7 @@ type pipeQFD { Kind int, FdNum int, State int }
 type pipeHandle { Kind int, Closed bool, State int, Unlink bool, FdKind int, FdNum int }
 
 func newPipeNetBody() pipeNetBody {
-	pipeNetBody{state: sync.NewRef[pipeNetState](pipeNetState{Ports: 0, FdSeq: 1000, Listeners: Map[string, int]{}, UnixListeners: Map[string, int]{}, LStates: []pipeLState{}, CEnds: []pipeCEnd{}, Halves: []pipeHalf{}, Handles: Map[int, pipeHandle]{}, NextHandle: 1})}
+	pipeNetBody{sync.NewRef[pipeNetState](pipeNetState{Ports: 0, FdSeq: 1000, Listeners: Map[string, int]{}, UnixListeners: Map[string, int]{}, LStates: []pipeLState{}, CEnds: []pipeCEnd{}, Halves: []pipeHalf{}, Handles: Map[int, pipeHandle]{}, NextHandle: 1})}
 }
 
 func pipeMin(a int, b int) int {
@@ -501,14 +501,14 @@ func pipeAccept(b pipeNetBody, lh int) int fails net.Failed {
 	let mut s = b.state.Get()
 	let h = pipeFindHandle(s, lh)
 	if h.Closed {
-		fail net.Failed{Reason: "use of closed listener"}
+		fail net.Failed{"use of closed listener"}
 	}
 	let st = s.LStates[h.State]
 	if st.Closed {
-		fail net.Failed{Reason: "use of closed listener"}
+		fail net.Failed{"use of closed listener"}
 	}
 	if st.Backlog.Len() == 0 {
-		fail net.Failed{Reason: "would block"}
+		fail net.Failed{"would block"}
 	}
 	let endId = st.Backlog[0]
 	let mut ns = st
@@ -523,14 +523,14 @@ func pipeUnixAccept(b pipeNetBody, lh int) int fails net.Failed {
 	let mut s = b.state.Get()
 	let h = pipeFindHandle(s, lh)
 	if h.Closed {
-		fail net.Failed{Reason: "use of closed listener"}
+		fail net.Failed{"use of closed listener"}
 	}
 	let st = s.LStates[h.State]
 	if st.Closed {
-		fail net.Failed{Reason: "use of closed listener"}
+		fail net.Failed{"use of closed listener"}
 	}
 	if st.Backlog.Len() == 0 {
-		fail net.Failed{Reason: "would block"}
+		fail net.Failed{"would block"}
 	}
 	let endId = st.Backlog[0]
 	let mut ns = st
@@ -556,7 +556,7 @@ func pipeConnRead(b pipeNetBody, ch int) string fails net.Failed {
 	let s = b.state.Get()
 	let h = pipeFindHandle(s, ch)
 	if h.Closed {
-		fail net.Failed{Reason: "use of closed network connection"}
+		fail net.Failed{"use of closed network connection"}
 	}
 	let e = s.CEnds[h.State]
 	let inId = e.In
@@ -568,7 +568,7 @@ func pipeConnRead(b pipeNetBody, ch int) string fails net.Failed {
 		return out
 	}
 	if hf.Reset {
-		fail net.Failed{Reason: "connection reset by peer"}
+		fail net.Failed{"connection reset by peer"}
 	}
 	if hf.Closed {
 		return ""
@@ -594,16 +594,16 @@ func pipeConnWrite(b pipeNetBody, ch int, data string) fails net.Failed {
 	let s = b.state.Get()
 	let h = pipeFindHandle(s, ch)
 	if h.Closed {
-		fail net.Failed{Reason: "use of closed network connection"}
+		fail net.Failed{"use of closed network connection"}
 	}
 	let e = s.CEnds[h.State]
 	let outId = e.Out
 	let hf = s.Halves[outId]
 	if hf.Gone {
-		fail net.Failed{Reason: "broken pipe"}
+		fail net.Failed{"broken pipe"}
 	}
 	if data.Len() > pipeReadMax-hf.Buf.Len() {
-		fail net.Failed{Reason: "would block"}
+		fail net.Failed{"would block"}
 	}
 	let mut nh = hf
 	nh.Buf = hf.Buf + data
@@ -646,7 +646,7 @@ func pipeDupFDListener(b pipeNetBody, lh int) int fails net.Failed {
 	let h = pipeFindHandle(s, lh)
 	let st = if h.Kind == pipeTCPListener || h.Kind == pipeUnixListener { s.LStates[h.State] } else { pipeLState{Addr: "", Unix: false, Backlog: []int{}, Refs: 0, Closed: true} }
 	if h.Closed || st.Closed || (h.Kind != pipeTCPListener && h.Kind != pipeUnixListener) {
-		fail net.Failed{Reason: "use of closed listener"}
+		fail net.Failed{"use of closed listener"}
 	}
 	let fdNum = s.FdSeq + 1
 	s = pipeNetState{..s, FdSeq: fdNum}
@@ -662,11 +662,11 @@ func pipeDupFDConn(b pipeNetBody, ch int) int fails net.Failed {
 	let mut s = b.state.Get()
 	let h = pipeFindHandle(s, ch)
 	if h.Kind != pipeTCPConn && h.Kind != pipeUnixConn {
-		fail net.Failed{Reason: "use of closed network connection"}
+		fail net.Failed{"use of closed network connection"}
 	}
 	let e = s.CEnds[h.State]
 	if h.Closed || e.Shut {
-		fail net.Failed{Reason: "use of closed network connection"}
+		fail net.Failed{"use of closed network connection"}
 	}
 	let fdNum = s.FdSeq + 1
 	s = pipeNetState{..s, FdSeq: fdNum}
@@ -692,7 +692,7 @@ func pipeFDDup(b pipeNetBody, fh int) int fails net.Failed {
 	let mut s = b.state.Get()
 	let h = pipeFindHandle(s, fh)
 	if h.Kind != pipeFDKind || h.Closed {
-		fail net.Failed{Reason: "use of closed FD"}
+		fail net.Failed{"use of closed FD"}
 	}
 	let fdNum = s.FdSeq + 1
 	s = pipeNetState{..s, FdSeq: fdNum}
@@ -719,7 +719,7 @@ func pipeFDIntoListener(b pipeNetBody, fh int) int fails net.Failed {
 	let mut s = b.state.Get()
 	let h = pipeFindHandle(s, fh)
 	if h.Kind != pipeFDKind || h.Closed {
-		fail net.Failed{Reason: "use of closed FD"}
+		fail net.Failed{"use of closed FD"}
 	}
 	let mut nh = h
 	nh.Closed = true
@@ -735,14 +735,14 @@ func pipeFDIntoListener(b pipeNetBody, fh int) int fails net.Failed {
 	}
 	s = pipeReleaseFd(s, q)
 	b.state.Set(s)
-	fail net.Failed{Reason: "FD is not an open TCP listener"}
+	fail net.Failed{"FD is not an open TCP listener"}
 }
 
 func pipeFDIntoUnixListener(b pipeNetBody, fh int) int fails net.Failed {
 	let mut s = b.state.Get()
 	let h = pipeFindHandle(s, fh)
 	if h.Kind != pipeFDKind || h.Closed {
-		fail net.Failed{Reason: "use of closed FD"}
+		fail net.Failed{"use of closed FD"}
 	}
 	let mut nh = h
 	nh.Closed = true
@@ -758,14 +758,14 @@ func pipeFDIntoUnixListener(b pipeNetBody, fh int) int fails net.Failed {
 	}
 	s = pipeReleaseFd(s, q)
 	b.state.Set(s)
-	fail net.Failed{Reason: "FD is not an open Unix listener"}
+	fail net.Failed{"FD is not an open Unix listener"}
 }
 
 func pipeFDIntoConn(b pipeNetBody, fh int) int fails net.Failed {
 	let mut s = b.state.Get()
 	let h = pipeFindHandle(s, fh)
 	if h.Kind != pipeFDKind || h.Closed {
-		fail net.Failed{Reason: "use of closed FD"}
+		fail net.Failed{"use of closed FD"}
 	}
 	let mut nh = h
 	nh.Closed = true
@@ -781,14 +781,14 @@ func pipeFDIntoConn(b pipeNetBody, fh int) int fails net.Failed {
 	}
 	s = pipeReleaseFd(s, q)
 	b.state.Set(s)
-	fail net.Failed{Reason: "FD is not an open TCP connection"}
+	fail net.Failed{"FD is not an open TCP connection"}
 }
 
 func pipeFDIntoUnixConn(b pipeNetBody, fh int) int fails net.Failed {
 	let mut s = b.state.Get()
 	let h = pipeFindHandle(s, fh)
 	if h.Kind != pipeFDKind || h.Closed {
-		fail net.Failed{Reason: "use of closed FD"}
+		fail net.Failed{"use of closed FD"}
 	}
 	let mut nh = h
 	nh.Closed = true
@@ -804,7 +804,7 @@ func pipeFDIntoUnixConn(b pipeNetBody, fh int) int fails net.Failed {
 	}
 	s = pipeReleaseFd(s, q)
 	b.state.Set(s)
-	fail net.Failed{Reason: "FD is not an open Unix connection"}
+	fail net.Failed{"FD is not an open Unix connection"}
 }
 
 func pipeUnixSendReady(b pipeNetBody, ch int, data string, fds []int) bool {
@@ -833,20 +833,20 @@ func pipeUnixSendReady(b pipeNetBody, ch int, data string, fds []int) bool {
 func pipeUnixSendFDs(b pipeNetBody, ch int, data string, fds []int) fails net.Failed {
 	let mut s = b.state.Get()
 	if fds.Len() > pipeMaxControlFDs {
-		fail net.Failed{Reason: "too many FDs"}
+		fail net.Failed{"too many FDs"}
 	}
 	if data.Len() > pipeUnixFrameMax {
-		fail net.Failed{Reason: "FD message data too large"}
+		fail net.Failed{"FD message data too large"}
 	}
 	let h = pipeFindHandle(s, ch)
 	if h.Closed {
-		fail net.Failed{Reason: "use of closed network connection"}
+		fail net.Failed{"use of closed network connection"}
 	}
 	let mut qs = []pipeQFD{}
 	for fi in fds {
 		let fh = pipeFindHandle(s, fi)
 		if fh.Kind != pipeFDKind || fh.Closed {
-			fail net.Failed{Reason: "invalid or closed FD"}
+			fail net.Failed{"invalid or closed FD"}
 		}
 		qs = qs.Append(pipeQFD{Kind: fh.FdKind, FdNum: fh.FdNum, State: fh.State})
 	}
@@ -859,7 +859,7 @@ func pipeUnixSendFDs(b pipeNetBody, ch int, data string, fds []int) fails net.Fa
 	if hf.Gone {
 		s = pipeReleaseQFDs(s, qs)
 		b.state.Set(s)
-		fail net.Failed{Reason: "broken pipe"}
+		fail net.Failed{"broken pipe"}
 	}
 	let n = data.Len()
 	let hdr = []byte{byte(n / 16777216 % 256), byte(n / 65536 % 256), byte(n / 256 % 256), byte(n % 256)}.Text()
@@ -867,7 +867,7 @@ func pipeUnixSendFDs(b pipeNetBody, ch int, data string, fds []int) fails net.Fa
 	if msg.Len() > pipeReadMax-hf.Buf.Len() {
 		s = pipeReleaseQFDs(s, qs)
 		b.state.Set(s)
-		fail net.Failed{Reason: "would block"}
+		fail net.Failed{"would block"}
 	}
 	let mut nh = hf
 	if qs.Len() > 0 {
@@ -913,11 +913,11 @@ func pipeUnixRecvReady(b pipeNetBody, ch int, maxFDs int) bool {
 func pipeUnixRecvFDs(b pipeNetBody, ch int, maxFDs int) (string, []int) fails net.Failed {
 	let mut s = b.state.Get()
 	if maxFDs < 0 || maxFDs > pipeMaxControlFDs {
-		fail net.Failed{Reason: "invalid maxFDs"}
+		fail net.Failed{"invalid maxFDs"}
 	}
 	let h = pipeFindHandle(s, ch)
 	if h.Closed {
-		fail net.Failed{Reason: "use of closed network connection"}
+		fail net.Failed{"use of closed network connection"}
 	}
 	let inId = s.CEnds[h.State].In
 	let mut hdr = ""
@@ -928,19 +928,19 @@ func pipeUnixRecvFDs(b pipeNetBody, ch int, maxFDs int) (string, []int) fails ne
 			if hf.Reset {
 				s = pipeReleaseQFDs(s, handles)
 				b.state.Set(s)
-				fail net.Failed{Reason: "connection reset by peer"}
+				fail net.Failed{"connection reset by peer"}
 			}
 			if hf.Closed {
 				s = pipeReleaseQFDs(s, handles)
 				b.state.Set(s)
 				if hdr.Len() > 0 {
-					fail net.Failed{Reason: "unexpected EOF"}
+					fail net.Failed{"unexpected EOF"}
 				}
-				fail net.Failed{Reason: "EOF"}
+				fail net.Failed{"EOF"}
 			}
 			s = pipeReleaseQFDs(s, handles)
 			b.state.Set(s)
-			fail net.Failed{Reason: "would block"}
+			fail net.Failed{"would block"}
 		}
 		if hdr.Len() == 0 {
 			let (sp, popped) = pipeHalfPopCmsgs(s, inId, hf.ReadPos)
@@ -959,13 +959,13 @@ func pipeUnixRecvFDs(b pipeNetBody, ch int, maxFDs int) (string, []int) fails ne
 	if handles.Len() > maxFDs {
 		s = pipeReleaseQFDs(s, handles)
 		b.state.Set(s)
-		fail net.Failed{Reason: "received FDs exceeded maxFDs"}
+		fail net.Failed{"received FDs exceeded maxFDs"}
 	}
 	let dataLen = int(hdr[0])*16777216 + int(hdr[1])*65536 + int(hdr[2])*256 + int(hdr[3])
 	if dataLen > pipeUnixFrameMax {
 		s = pipeReleaseQFDs(s, handles)
 		b.state.Set(s)
-		fail net.Failed{Reason: "FD message frame too large"}
+		fail net.Failed{"FD message frame too large"}
 	}
 	let mut data = ""
 	for data.Len() < dataLen {
@@ -974,16 +974,16 @@ func pipeUnixRecvFDs(b pipeNetBody, ch int, maxFDs int) (string, []int) fails ne
 			if hf.Reset {
 				s = pipeReleaseQFDs(s, handles)
 				b.state.Set(s)
-				fail net.Failed{Reason: "connection reset by peer"}
+				fail net.Failed{"connection reset by peer"}
 			}
 			if hf.Closed {
 				s = pipeReleaseQFDs(s, handles)
 				b.state.Set(s)
-				fail net.Failed{Reason: "unexpected EOF"}
+				fail net.Failed{"unexpected EOF"}
 			}
 			s = pipeReleaseQFDs(s, handles)
 			b.state.Set(s)
-			fail net.Failed{Reason: "would block"}
+			fail net.Failed{"would block"}
 		}
 		let need = dataLen - data.Len()
 		let n = pipeMin(hf.Buf.Len(), need)
@@ -1017,7 +1017,7 @@ func pipeGoListenCode(p Pipe, addr string) (string, option.Option[net.Listener])
 	case net.ListenFailed as f:
 		return ("listenFailed|" + f.Addr + "|" + f.Reason, option.None)
 	}
-	("ok|" + l.Addr(), option.Some[net.Listener]{Value: l})
+	("ok|" + l.Addr(), option.Some[net.Listener]{l})
 }
 
 func pipeListenUnixCode(b pipeNetBody, path string) (string, int) {
@@ -1033,7 +1033,7 @@ func pipeGoListenUnixCode(p Pipe, path string) (string, option.Option[net.UnixLi
 	case net.ListenFailed as f:
 		return ("listenFailed|" + f.Addr + "|" + f.Reason, option.None)
 	}
-	("ok|" + l.Addr(), option.Some[net.UnixListener]{Value: l})
+	("ok|" + l.Addr(), option.Some[net.UnixListener]{l})
 }
 
 func pipeDialCode(b pipeNetBody, addr string) (string, int) {
@@ -1049,7 +1049,7 @@ func pipeGoDialCode(p Pipe, addr string) (string, option.Option[net.Conn]) {
 	case net.DialFailed as f:
 		return ("dialFailed|" + f.Addr + "|" + f.Reason, option.None)
 	}
-	("ok|" + c.LocalAddr() + "|" + c.RemoteAddr(), option.Some[net.Conn]{Value: c})
+	("ok|" + c.LocalAddr() + "|" + c.RemoteAddr(), option.Some[net.Conn]{c})
 }
 
 func pipeDialUnixCode(b pipeNetBody, path string) (string, int) {
@@ -1065,7 +1065,7 @@ func pipeGoDialUnixCode(p Pipe, path string) (string, option.Option[net.UnixConn
 	case net.DialFailed as f:
 		return ("dialFailed|" + f.Addr + "|" + f.Reason, option.None)
 	}
-	("ok|" + c.LocalAddr() + "|" + c.RemoteAddr(), option.Some[net.UnixConn]{Value: c})
+	("ok|" + c.LocalAddr() + "|" + c.RemoteAddr(), option.Some[net.UnixConn]{c})
 }
 
 func pipeAcceptCode(b pipeNetBody, lh int) (string, int) {
@@ -1081,7 +1081,7 @@ func pipeGoAcceptCode(l net.Listener) (string, option.Option[net.Conn]) {
 	case net.Failed as f:
 		return ("failed|" + f.Reason, option.None)
 	}
-	("ok|" + c.LocalAddr() + "|" + c.RemoteAddr(), option.Some[net.Conn]{Value: c})
+	("ok|" + c.LocalAddr() + "|" + c.RemoteAddr(), option.Some[net.Conn]{c})
 }
 
 func pipeUnixAcceptCode(b pipeNetBody, lh int) (string, int) {
@@ -1099,7 +1099,7 @@ func pipeGoUnixAcceptCode(l net.UnixListener) (string, option.Option[net.UnixCon
 	case net.Unsupported as u:
 		return ("unsupported|" + u.Reason, option.None)
 	}
-	("ok|" + c.LocalAddr() + "|" + c.RemoteAddr(), option.Some[net.UnixConn]{Value: c})
+	("ok|" + c.LocalAddr() + "|" + c.RemoteAddr(), option.Some[net.UnixConn]{c})
 }
 
 func pipeReadCode(b pipeNetBody, ch int) string {
@@ -1177,7 +1177,7 @@ func pipeGoDupListenerCode(l net.Listener) (string, option.Option[net.FD]) {
 	case net.Unsupported as u:
 		return ("unsupported|" + u.Reason, option.None)
 	}
-	("ok|\(fd.Fd())", option.Some[net.FD]{Value: fd})
+	("ok|\(fd.Fd())", option.Some[net.FD]{fd})
 }
 
 func pipeGoDupUnixListenerCode(l net.UnixListener) (string, option.Option[net.FD]) {
@@ -1187,7 +1187,7 @@ func pipeGoDupUnixListenerCode(l net.UnixListener) (string, option.Option[net.FD
 	case net.Unsupported as u:
 		return ("unsupported|" + u.Reason, option.None)
 	}
-	("ok|\(fd.Fd())", option.Some[net.FD]{Value: fd})
+	("ok|\(fd.Fd())", option.Some[net.FD]{fd})
 }
 
 func pipeGoDupConnCode(c net.Conn) (string, option.Option[net.FD]) {
@@ -1197,7 +1197,7 @@ func pipeGoDupConnCode(c net.Conn) (string, option.Option[net.FD]) {
 	case net.Unsupported as u:
 		return ("unsupported|" + u.Reason, option.None)
 	}
-	("ok|\(fd.Fd())", option.Some[net.FD]{Value: fd})
+	("ok|\(fd.Fd())", option.Some[net.FD]{fd})
 }
 
 func pipeGoDupUnixConnCode(c net.UnixConn) (string, option.Option[net.FD]) {
@@ -1207,7 +1207,7 @@ func pipeGoDupUnixConnCode(c net.UnixConn) (string, option.Option[net.FD]) {
 	case net.Unsupported as u:
 		return ("unsupported|" + u.Reason, option.None)
 	}
-	("ok|\(fd.Fd())", option.Some[net.FD]{Value: fd})
+	("ok|\(fd.Fd())", option.Some[net.FD]{fd})
 }
 
 func pipeGoFDDupCode(fd net.FD) (string, option.Option[net.FD]) {
@@ -1217,7 +1217,7 @@ func pipeGoFDDupCode(fd net.FD) (string, option.Option[net.FD]) {
 	case net.Unsupported as u:
 		return ("unsupported|" + u.Reason, option.None)
 	}
-	("ok|\(nfd.Fd())", option.Some[net.FD]{Value: nfd})
+	("ok|\(nfd.Fd())", option.Some[net.FD]{nfd})
 }
 
 func pipeFDDupCode(b pipeNetBody, fh int) (string, int) {
@@ -1310,7 +1310,7 @@ func pipeFixedTCP(b pipeNetBody, p Pipe) bool {
 		return false
 	}
 	match goBad {
-	case option.Some[net.Listener]{Value: lb}:
+	case option.Some[net.Listener]{lb}:
 		lb.Close()
 	case option.None:
 	}
@@ -1323,7 +1323,7 @@ func pipeFixedTCP(b pipeNetBody, p Pipe) bool {
 		return false
 	}
 	match goMiss {
-	case option.Some[net.Listener]{Value: lm}:
+	case option.Some[net.Listener]{lm}:
 		lm.Close()
 	case option.None:
 	}
@@ -1349,7 +1349,7 @@ func pipeFixedTCP(b pipeNetBody, p Pipe) bool {
 		return false
 	}
 	match goD {
-	case option.Some[net.Conn]{Value: cd}:
+	case option.Some[net.Conn]{cd}:
 		cd.Close()
 	case option.None:
 	}
@@ -1373,7 +1373,7 @@ func pipeFixedUnix(b pipeNetBody, p Pipe) bool {
 		return false
 	}
 	match goL {
-	case option.Some[net.UnixListener]{Value: l}:
+	case option.Some[net.UnixListener]{l}:
 		l.Close()
 	case option.None:
 	}
@@ -1386,7 +1386,7 @@ func pipeFixedUnix(b pipeNetBody, p Pipe) bool {
 		return false
 	}
 	match goD {
-	case option.Some[net.UnixConn]{Value: c}:
+	case option.Some[net.UnixConn]{c}:
 		c.Close()
 	case option.None:
 	}
@@ -1399,7 +1399,7 @@ func pipeFixedUnix(b pipeNetBody, p Pipe) bool {
 		return false
 	}
 	match goR {
-	case option.Some[net.UnixConn]{Value: c}:
+	case option.Some[net.UnixConn]{c}:
 		c.Close()
 	case option.None:
 	}
@@ -1427,7 +1427,7 @@ func pipeFixedUnix(b pipeNetBody, p Pipe) bool {
 		return false
 	}
 	match goV2 {
-	case option.Some[net.UnixListener]{Value: l}:
+	case option.Some[net.UnixListener]{l}:
 		l.Close()
 	case option.None:
 	}
@@ -1466,7 +1466,7 @@ func pipeFixedUnix(b pipeNetBody, p Pipe) bool {
 		return false
 	}
 	match goD2 {
-	case option.Some[net.UnixConn]{Value: c}:
+	case option.Some[net.UnixConn]{c}:
 		c.Close()
 	case option.None:
 	}
@@ -1482,7 +1482,7 @@ func pipeFixedUnix(b pipeNetBody, p Pipe) bool {
 
 func pipeGoListenStep(o own option.Option[net.Listener], p Pipe, addr string) (option.Option[net.Listener], string) {
 	match o {
-	case option.Some[net.Listener]{Value: l}:
+	case option.Some[net.Listener]{l}:
 		l.Close()
 	case option.None:
 	}
@@ -1492,14 +1492,14 @@ func pipeGoListenStep(o own option.Option[net.Listener], p Pipe, addr string) (o
 
 func pipeGoListenProbe(o own option.Option[net.Listener], p Pipe) (option.Option[net.Listener], string) {
 	match o {
-	case option.Some[net.Listener]{Value: l}:
+	case option.Some[net.Listener]{l}:
 		let (gc, gnew) = pipeGoListenCode(p, l.Addr())
 		match gnew {
-		case option.Some[net.Listener]{Value: l2}:
+		case option.Some[net.Listener]{l2}:
 			l2.Close()
 		case option.None:
 		}
-		(option.Some[net.Listener]{Value: l}, gc)
+		(option.Some[net.Listener]{l}, gc)
 	case option.None:
 		(option.None, "none")
 	}
@@ -1507,9 +1507,9 @@ func pipeGoListenProbe(o own option.Option[net.Listener], p Pipe) (option.Option
 
 func pipeGoAcceptStep(o own option.Option[net.Listener]) (option.Option[net.Listener], string, option.Option[net.Conn]) {
 	match o {
-	case option.Some[net.Listener]{Value: l}:
+	case option.Some[net.Listener]{l}:
 		let (gc, c) = pipeGoAcceptCode(l)
-		(option.Some[net.Listener]{Value: l}, gc, c)
+		(option.Some[net.Listener]{l}, gc, c)
 	case option.None:
 		(option.None, "none", option.None)
 	}
@@ -1517,7 +1517,7 @@ func pipeGoAcceptStep(o own option.Option[net.Listener]) (option.Option[net.List
 
 func pipeGoCloseListener(o own option.Option[net.Listener]) option.Option[net.Listener] {
 	match o {
-	case option.Some[net.Listener]{Value: l}:
+	case option.Some[net.Listener]{l}:
 		l.Close()
 	case option.None:
 	}
@@ -1526,9 +1526,9 @@ func pipeGoCloseListener(o own option.Option[net.Listener]) option.Option[net.Li
 
 func pipeGoDupListenerStep(o own option.Option[net.Listener]) (option.Option[net.Listener], string, option.Option[net.FD]) {
 	match o {
-	case option.Some[net.Listener]{Value: l}:
+	case option.Some[net.Listener]{l}:
 		let (gc, fd) = pipeGoDupListenerCode(l)
-		(option.Some[net.Listener]{Value: l}, gc, fd)
+		(option.Some[net.Listener]{l}, gc, fd)
 	case option.None:
 		(option.None, "none", option.None)
 	}
@@ -1536,9 +1536,9 @@ func pipeGoDupListenerStep(o own option.Option[net.Listener]) (option.Option[net
 
 func pipeGoWriteConnStep(o own option.Option[net.Conn], data string) (option.Option[net.Conn], string) {
 	match o {
-	case option.Some[net.Conn]{Value: c}:
+	case option.Some[net.Conn]{c}:
 		let gc = pipeGoWriteCode(c, data)
-		(option.Some[net.Conn]{Value: c}, gc)
+		(option.Some[net.Conn]{c}, gc)
 	case option.None:
 		(option.None, "none")
 	}
@@ -1546,9 +1546,9 @@ func pipeGoWriteConnStep(o own option.Option[net.Conn], data string) (option.Opt
 
 func pipeGoReadConnStep(o own option.Option[net.Conn]) (option.Option[net.Conn], string) {
 	match o {
-	case option.Some[net.Conn]{Value: c}:
+	case option.Some[net.Conn]{c}:
 		let gc = pipeGoReadCode(c)
-		(option.Some[net.Conn]{Value: c}, gc)
+		(option.Some[net.Conn]{c}, gc)
 	case option.None:
 		(option.None, "none")
 	}
@@ -1556,7 +1556,7 @@ func pipeGoReadConnStep(o own option.Option[net.Conn]) (option.Option[net.Conn],
 
 func pipeGoCloseConn(o own option.Option[net.Conn]) option.Option[net.Conn] {
 	match o {
-	case option.Some[net.Conn]{Value: c}:
+	case option.Some[net.Conn]{c}:
 		c.Close()
 	case option.None:
 	}
@@ -1565,9 +1565,9 @@ func pipeGoCloseConn(o own option.Option[net.Conn]) option.Option[net.Conn] {
 
 func pipeGoDupConnStep(o own option.Option[net.Conn]) (option.Option[net.Conn], string, option.Option[net.FD]) {
 	match o {
-	case option.Some[net.Conn]{Value: c}:
+	case option.Some[net.Conn]{c}:
 		let (gc, fd) = pipeGoDupConnCode(c)
-		(option.Some[net.Conn]{Value: c}, gc, fd)
+		(option.Some[net.Conn]{c}, gc, fd)
 	case option.None:
 		(option.None, "none", option.None)
 	}
@@ -1575,7 +1575,7 @@ func pipeGoDupConnStep(o own option.Option[net.Conn]) (option.Option[net.Conn], 
 
 func pipeGoListenUnixStep(o own option.Option[net.UnixListener], p Pipe, path string) (option.Option[net.UnixListener], string) {
 	match o {
-	case option.Some[net.UnixListener]{Value: l}:
+	case option.Some[net.UnixListener]{l}:
 		l.Close()
 	case option.None:
 	}
@@ -1585,14 +1585,14 @@ func pipeGoListenUnixStep(o own option.Option[net.UnixListener], p Pipe, path st
 
 func pipeGoListenUnixProbe(o own option.Option[net.UnixListener], p Pipe) (option.Option[net.UnixListener], string) {
 	match o {
-	case option.Some[net.UnixListener]{Value: l}:
+	case option.Some[net.UnixListener]{l}:
 		let (gc, gnew) = pipeGoListenUnixCode(p, l.Addr())
 		match gnew {
-		case option.Some[net.UnixListener]{Value: l2}:
+		case option.Some[net.UnixListener]{l2}:
 			l2.Close()
 		case option.None:
 		}
-		(option.Some[net.UnixListener]{Value: l}, gc)
+		(option.Some[net.UnixListener]{l}, gc)
 	case option.None:
 		(option.None, "none")
 	}
@@ -1600,9 +1600,9 @@ func pipeGoListenUnixProbe(o own option.Option[net.UnixListener], p Pipe) (optio
 
 func pipeGoUnixSetUnlinkStep(o own option.Option[net.UnixListener], unlink bool) option.Option[net.UnixListener] {
 	match o {
-	case option.Some[net.UnixListener]{Value: l}:
+	case option.Some[net.UnixListener]{l}:
 		l.SetUnlinkOnClose(unlink)
-		option.Some[net.UnixListener]{Value: l}
+		option.Some[net.UnixListener]{l}
 	case option.None:
 		option.None
 	}
@@ -1610,9 +1610,9 @@ func pipeGoUnixSetUnlinkStep(o own option.Option[net.UnixListener], unlink bool)
 
 func pipeGoUnixAcceptStep(o own option.Option[net.UnixListener]) (option.Option[net.UnixListener], string, option.Option[net.UnixConn]) {
 	match o {
-	case option.Some[net.UnixListener]{Value: l}:
+	case option.Some[net.UnixListener]{l}:
 		let (gc, c) = pipeGoUnixAcceptCode(l)
-		(option.Some[net.UnixListener]{Value: l}, gc, c)
+		(option.Some[net.UnixListener]{l}, gc, c)
 	case option.None:
 		(option.None, "none", option.None)
 	}
@@ -1620,7 +1620,7 @@ func pipeGoUnixAcceptStep(o own option.Option[net.UnixListener]) (option.Option[
 
 func pipeGoCloseUnixListener(o own option.Option[net.UnixListener]) option.Option[net.UnixListener] {
 	match o {
-	case option.Some[net.UnixListener]{Value: l}:
+	case option.Some[net.UnixListener]{l}:
 		l.Close()
 	case option.None:
 	}
@@ -1629,9 +1629,9 @@ func pipeGoCloseUnixListener(o own option.Option[net.UnixListener]) option.Optio
 
 func pipeGoDupUnixListenerStep(o own option.Option[net.UnixListener]) (option.Option[net.UnixListener], string, option.Option[net.FD]) {
 	match o {
-	case option.Some[net.UnixListener]{Value: l}:
+	case option.Some[net.UnixListener]{l}:
 		let (gc, fd) = pipeGoDupUnixListenerCode(l)
-		(option.Some[net.UnixListener]{Value: l}, gc, fd)
+		(option.Some[net.UnixListener]{l}, gc, fd)
 	case option.None:
 		(option.None, "none", option.None)
 	}
@@ -1639,9 +1639,9 @@ func pipeGoDupUnixListenerStep(o own option.Option[net.UnixListener]) (option.Op
 
 func pipeGoUnixWriteStep(o own option.Option[net.UnixConn], data string) (option.Option[net.UnixConn], string) {
 	match o {
-	case option.Some[net.UnixConn]{Value: c}:
+	case option.Some[net.UnixConn]{c}:
 		let gc = pipeGoUnixWriteCode(c, data)
-		(option.Some[net.UnixConn]{Value: c}, gc)
+		(option.Some[net.UnixConn]{c}, gc)
 	case option.None:
 		(option.None, "none")
 	}
@@ -1649,9 +1649,9 @@ func pipeGoUnixWriteStep(o own option.Option[net.UnixConn], data string) (option
 
 func pipeGoUnixReadStep(o own option.Option[net.UnixConn]) (option.Option[net.UnixConn], string) {
 	match o {
-	case option.Some[net.UnixConn]{Value: c}:
+	case option.Some[net.UnixConn]{c}:
 		let gc = pipeGoUnixReadCode(c)
-		(option.Some[net.UnixConn]{Value: c}, gc)
+		(option.Some[net.UnixConn]{c}, gc)
 	case option.None:
 		(option.None, "none")
 	}
@@ -1659,7 +1659,7 @@ func pipeGoUnixReadStep(o own option.Option[net.UnixConn]) (option.Option[net.Un
 
 func pipeGoCloseUnixConn(o own option.Option[net.UnixConn]) option.Option[net.UnixConn] {
 	match o {
-	case option.Some[net.UnixConn]{Value: c}:
+	case option.Some[net.UnixConn]{c}:
 		c.Close()
 	case option.None:
 	}
@@ -1668,9 +1668,9 @@ func pipeGoCloseUnixConn(o own option.Option[net.UnixConn]) option.Option[net.Un
 
 func pipeGoDupUnixConnStep(o own option.Option[net.UnixConn]) (option.Option[net.UnixConn], string, option.Option[net.FD]) {
 	match o {
-	case option.Some[net.UnixConn]{Value: c}:
+	case option.Some[net.UnixConn]{c}:
 		let (gc, fd) = pipeGoDupUnixConnCode(c)
-		(option.Some[net.UnixConn]{Value: c}, gc, fd)
+		(option.Some[net.UnixConn]{c}, gc, fd)
 	case option.None:
 		(option.None, "none", option.None)
 	}
@@ -1678,18 +1678,18 @@ func pipeGoDupUnixConnStep(o own option.Option[net.UnixConn]) (option.Option[net
 
 func pipeGoUnixSendStep(o own option.Option[net.UnixConn], data string, withFD bool) (option.Option[net.UnixConn], string, string) {
 	match o {
-	case option.Some[net.UnixConn]{Value: c}:
+	case option.Some[net.UnixConn]{c}:
 		if !withFD {
 			let gc = pipeGoUnixSendCode(c, data, []net.FD{})
-			(option.Some[net.UnixConn]{Value: c}, "", gc)
+			(option.Some[net.UnixConn]{c}, "", gc)
 		} else {
 			let (gdc, gfd) = pipeGoDupUnixConnCode(c)
 			match gfd {
-			case option.Some[net.FD]{Value: fd}:
+			case option.Some[net.FD]{fd}:
 				let gc = pipeGoUnixSendCode(c, data, []net.FD{fd})
-				(option.Some[net.UnixConn]{Value: c}, gdc, gc)
+				(option.Some[net.UnixConn]{c}, gdc, gc)
 			case option.None:
-				(option.Some[net.UnixConn]{Value: c}, gdc, "none")
+				(option.Some[net.UnixConn]{c}, gdc, "none")
 			}
 		}
 	case option.None:
@@ -1699,9 +1699,9 @@ func pipeGoUnixSendStep(o own option.Option[net.UnixConn], data string, withFD b
 
 func pipeGoUnixRecvStep(o own option.Option[net.UnixConn], maxFDs int) (option.Option[net.UnixConn], string) {
 	match o {
-	case option.Some[net.UnixConn]{Value: c}:
+	case option.Some[net.UnixConn]{c}:
 		let gc = pipeGoUnixRecvCode(c, maxFDs)
-		(option.Some[net.UnixConn]{Value: c}, gc)
+		(option.Some[net.UnixConn]{c}, gc)
 	case option.None:
 		(option.None, "none")
 	}
@@ -1709,10 +1709,10 @@ func pipeGoUnixRecvStep(o own option.Option[net.UnixConn], maxFDs int) (option.O
 
 func pipeGoFDDupStep(o own option.Option[net.FD]) string {
 	match o {
-	case option.Some[net.FD]{Value: fd}:
+	case option.Some[net.FD]{fd}:
 		let (gc, nfd) = pipeGoFDDupCode(fd)
 		match nfd {
-		case option.Some[net.FD]{Value: fd2}:
+		case option.Some[net.FD]{fd2}:
 			fd2.Close()
 		case option.None:
 		}
@@ -2390,10 +2390,10 @@ func nativeWrite(p nativePipeBody, h int, data string) fails net.Failed {
 func nativeSendFrame(p nativePipeBody, h int, data string, n int) fails net.Failed {
 	try p.nativeStep(func() bool fails net.Failed {
 		if pipeFindHandle(p.mem.state.Get(), h).Closed {
-			fail net.Failed{Reason: "use of closed network connection"}
+			fail net.Failed{"use of closed network connection"}
 		}
 		if n > 0 {
-			fail net.Failed{Reason: "invalid or closed FD"}
+			fail net.Failed{"invalid or closed FD"}
 		}
 		true
 	})
@@ -2408,7 +2408,7 @@ func nativeSendFrame(p nativePipeBody, h int, data string, n int) fails net.Fail
 // (nativeNoFD), its descriptors released.
 func nativeRecvFrame(p nativePipeBody, h int, max int) string fails net.Failed | net.Unsupported {
 	if max < 0 || max > pipeMaxControlFDs {
-		fail net.Failed{Reason: "invalid maxFDs"}
+		fail net.Failed{"invalid maxFDs"}
 	}
 	let mut fr = nativeFrame{Hdr: "", Data: "", Fds: []pipeQFD{}, Whole: false}
 	for {
@@ -2420,7 +2420,7 @@ func nativeRecvFrame(p nativePipeBody, h int, max int) string fails net.Failed |
 			case option.Some as f:
 				p.mem.state.Set(s.pipeReleaseQFDs(next.Fds))
 				p.nativeWakeLocked()
-				fail net.Failed{Reason: f.Value}
+				fail net.Failed{f.Value}
 			case option.None:
 			}
 			p.mem.state.Set(s)
@@ -2438,7 +2438,7 @@ func nativeRecvFrame(p nativePipeBody, h int, max int) string fails net.Failed |
 					p.mem.state.Set(p.mem.state.Get().pipeReleaseQFDs(fr.Fds))
 					true
 				})
-				fail net.Unsupported{Reason: nativeNoFD}
+				fail net.Unsupported{nativeNoFD}
 			}
 			return fr.Data
 		}
@@ -2517,12 +2517,12 @@ func nativeDupFD(p nativePipeBody, h int) Never fails net.Failed | net.Unsupport
 	let hd = pipeFindHandle(s, h)
 	if hd.Kind == pipeTCPListener || hd.Kind == pipeUnixListener {
 		if hd.Closed || s.LStates[hd.State].Closed {
-			fail net.Failed{Reason: "use of closed listener"}
+			fail net.Failed{"use of closed listener"}
 		}
 	} else if hd.Closed || s.CEnds[hd.State].Shut {
-		fail net.Failed{Reason: "use of closed network connection"}
+		fail net.Failed{"use of closed network connection"}
 	}
-	fail net.Unsupported{Reason: nativeNoFD}
+	fail net.Unsupported{nativeNoFD}
 }
 
 // nativeSetUnlink is SetUnlinkOnClose on the Unix listener h.

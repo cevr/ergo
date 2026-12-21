@@ -125,7 +125,7 @@ func loopbackLimits() Limits {
 }
 
 let onTestNetwork = context fails InvalidClient | InvalidLimits needs os.TestLoopback {
-	loopbackNetwork: try NewTestNet(loopbackLimits(), Follow{MaxHops: 2}),
+	loopbackNetwork: try NewTestNet(loopbackLimits(), Follow{2}),
 	net.Network:     net.NewTestHost(),
 	time.Scheduler:  time.NewManual(0),
 }
@@ -143,7 +143,7 @@ func rejectsLoopbackRequest(url string, origin string) bool needs loopbackNetwor
 
 func rejectsLoopbackStream(r URLRequest, origin string) bool needs loopbackNetwork {
 	let _ = loopbackNetwork.SendURLInto(r, AnySuccess, func(_ string) fails SinkFailed {
-		return SinkFailed{Reason: "an escaped response reached the sink"}
+		return SinkFailed{"an escaped response reached the sink"}
 	}) catch {
 	case Denied as d:
 		return d.Origin == origin
@@ -165,7 +165,7 @@ type redirectVerdict { denied bool } implements loopbackRedirectCheck
 func DeniedRedirect(v redirectVerdict) bool { v.denied }
 
 func checkRedirectOutsideLoopback() redirectVerdict fails InvalidClient | InvalidLimits needs os.TestLoopback {
-	let testNet = try NewTestNet(loopbackLimits(), Follow{MaxHops: 2})
+	let testNet = try NewTestNet(loopbackLimits(), Follow{2})
 	let hostNet = net.NewTestHost()
 	let denied = with context {
 		loopbackNetwork: testNet,
@@ -175,7 +175,7 @@ func checkRedirectOutsideLoopback() redirectVerdict fails InvalidClient | Invali
 		let outside = "http://localhost:0"
 		let l = net.Network.Listen("127.0.0.1:0") catch {
 		case net.ListenFailed, net.Denied:
-			return redirectVerdict{denied: false}
+			return redirectVerdict{false}
 		}
 		let url = "http://" + l.Addr()
 		let server = task.Go() {
@@ -189,7 +189,7 @@ func checkRedirectOutsideLoopback() redirectVerdict fails InvalidClient | Invali
 		server.Stop()
 		ok
 	}
-	redirectVerdict{denied: denied}
+	redirectVerdict{denied}
 }
 
 let onTestRedirect = context fails InvalidClient | InvalidLimits needs os.TestLoopback {
@@ -232,7 +232,7 @@ func SendURL(n Remote, r URLRequest) Response fails RequestFailed | OriginRefuse
 	}
 	try fetch(n.origins, n.anyOrigin, n.loopback, n.limits, n.hops, r.Method, r.URL, r.Header, owners, fields, r.Body) catch {
 	case SendFailed as f:
-		return RequestFailed{Cause: causeOf(f.Kind, f.Reason, f.Limit)}
+		return RequestFailed{causeOf(f.Kind, f.Reason, f.Limit)}
 	}
 }
 
@@ -245,7 +245,7 @@ func SendURLInto(n Remote, r URLRequest, accept Accept, put func(part string) fa
 	}
 	try fetchInto(n.origins, n.anyOrigin, n.loopback, n.limits, n.hops, r.Method, r.URL, r.Header, owners, fields, r.Body, func(status int) bool { Accepts(accept, status) }, put) catch {
 	case SendFailed as f:
-		return RequestFailed{Cause: causeOf(f.Kind, f.Reason, f.Limit)}
+		return RequestFailed{causeOf(f.Kind, f.Reason, f.Limit)}
 	}
 }
 
@@ -358,7 +358,7 @@ func serveEcho[T own, E, R](f func(origin string) T fails E needs R) T fails E |
 // the checks of remoteCheck's four laws, in one case's folder.
 func checkRemote() remoteVerdict needs os.TestLoopback | os.TestAmbient {
 	let limits = loopbackLimits()
-	let following = NewTestNet(limits, Follow{MaxHops: 1}) catch {
+	let following = NewTestNet(limits, Follow{1}) catch {
 	case InvalidClient, InvalidLimits:
 		return remoteVerdict{limited: false, refused: false, accepted: false, wrote: false, body: "no Network"}
 	}
@@ -521,7 +521,7 @@ func SendURL(n Local, r URLRequest) Response fails RequestFailed | OriginRefused
 	let m = n.net
 	try fetchLocal(m.origins, m.anyOrigin, m.limits, m.hops, r.Method, r.URL, r.Header, owners(r), credentials(r), r.Body, n.answerer()) catch {
 	case SendFailed as f:
-		return RequestFailed{Cause: causeOf(f.Kind, f.Reason, f.Limit)}
+		return RequestFailed{causeOf(f.Kind, f.Reason, f.Limit)}
 	}
 }
 
@@ -529,7 +529,7 @@ func SendURLInto(n Local, r URLRequest, accept Accept, put func(part string) fai
 	let m = n.net
 	try fetchLocalInto(m.origins, m.anyOrigin, m.limits, m.hops, r.Method, r.URL, r.Header, owners(r), credentials(r), r.Body, func(status int) bool { Accepts(accept, status) }, put, n.answerer()) catch {
 	case SendFailed as f:
-		return RequestFailed{Cause: causeOf(f.Kind, f.Reason, f.Limit)}
+		return RequestFailed{causeOf(f.Kind, f.Reason, f.Limit)}
 	}
 }
 
@@ -539,7 +539,7 @@ func answerer(n Local) func(origin string, method string, path string, rawPath s
 	let handle = n.handle
 	func(origin string, method string, path string, rawPath string, query []Field, header []Field, body string) Response {
 		with context { Streaming: NewRecorder() } {
-			answeredOnce(func(r Request) Response fails Started needs Streaming { try handle(origin, r) }, Request{Method: method, Path: path, RawPath: rawPath, Query: query, Header: header, Body: Buffered{Text: body}})
+			answeredOnce(func(r Request) Response fails Started needs Streaming { try handle(origin, r) }, Request{Method: method, Path: path, RawPath: rawPath, Query: query, Header: header, Body: Buffered{body}})
 		}
 	}
 }

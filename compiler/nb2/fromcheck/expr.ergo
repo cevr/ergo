@@ -446,7 +446,7 @@ func bareUnitVariantOf(pb mut Pb, fb mut Fb, want int, target string) option.Opt
 	if wt.Kind == mir.KRecord && wt.Fields.Len() == 0 && wt.Name == target {
 		let out = newLocal(fb, want)
 		emit(fb, ins(mir.ORec, out, -1, -1, -1))
-		return option.Some{Value: out}
+		return option.Some{out}
 	}
 	if wt.Kind == mir.KUnion {
 		for i, v in wt.Variants {
@@ -455,7 +455,7 @@ func bareUnitVariantOf(pb mut Pb, fb mut Fb, want int, target string) option.Opt
 				emit(fb, ins(mir.ORec, rec, -1, -1, -1))
 				let out = newLocal(fb, want)
 				emit(fb, ins(mir.OVariant, out, rec, i, -1))
-				return option.Some{Value: out}
+				return option.Some{out}
 			}
 		}
 	}
@@ -1381,7 +1381,7 @@ func machineDeclValue(pb mut Pb, fb mut Fb, n dense.ID[syntax.Node], name string
 	if syntax.KindOf(p.Tree, spec) != syntax.KMachineType {
 		return option.None
 	}
-	option.Some{Value: try machineRecord(pb, fb, n, name, fb.pkg, file, spec)}
+	option.Some{try machineRecord(pb, fb, n, name, fb.pkg, file, spec)}
 }
 
 // importedMachineValue (MachineDeclarationValueLowers) is machineDeclValue
@@ -1419,7 +1419,7 @@ func importedMachineValue(pb mut Pb, fb mut Fb, n dense.ID[syntax.Node], ref sto
 			match dense.Unpack(td.Spec) {
 			case option.Some as s:
 				if syntax.KindOf(p.Tree, s.Value) == syntax.KMachineType {
-					return option.Some{Value: try machineRecord(pb, fb, n, name, at, file, s.Value)}
+					return option.Some{try machineRecord(pb, fb, n, name, at, file, s.Value)}
 				}
 			case option.None:
 			}
@@ -1436,7 +1436,7 @@ func machineConv(pb mut Pb, fb mut Fb, n dense.ID[syntax.Node]) option.Option[de
 	let at = try pnode(pb, fb, n)
 	for c in (try typedOf(pb, fb)).T.MachineConvs {
 		if c.At == at {
-			return option.Some{Value: c.To}
+			return option.Some{c.To}
 		}
 	}
 	option.None

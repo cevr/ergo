@@ -296,7 +296,7 @@ func entryProvider(k expr.Pkg, file int, a dense.ID[syntax.Node], ref EntryRef) 
 	let (bf, body, own) = if kind == syntax.KContextLit {
 		(file, syntax.ContextLitOf(p.Tree, x).Body, "")
 	} else if kind == syntax.KIdent {
-		match localContext(k, file, x) {
+		match expr.LocalContext(k, file, x) {
 		case option.Some{lit}:
 			(file, syntax.ContextLitOf(p.Tree, lit).Body, srcOf(p, x))
 		case option.None:

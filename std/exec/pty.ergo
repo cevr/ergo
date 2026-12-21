@@ -510,14 +510,14 @@ type Sessions {
 		let info = dr.Info()
 		let pre = dr.BufferedStdout()
 		let inP = match dr.TakeStdin() {
-		case option.Some[Pipe]{Value: p}:
+		case option.Some[Pipe]{p}:
 			p
 		case option.None:
 			dr.Close()
 			return false
 		}
 		let outP = match dr.TakeStdout() {
-		case option.Some[Pipe]{Value: p}:
+		case option.Some[Pipe]{p}:
 			p
 		case option.None:
 			inP.Close()
@@ -785,7 +785,7 @@ func WaitDetachedFor(d Detached, limit duration) ExitOutcome fails timeout.Expir
 // OpenPTY allocates a pseudo-terminal pair on host h.
 func OpenPTY(h Host) PTY fails Failed | Denied | Unsupported {
 	if h.root != "" {
-		return Denied{Name: "pty"}
+		return Denied{"pty"}
 	}
 	let b = try openPTYVia(sessionsnativeHostPTYOps(h))
 	PTY{body: b, mem: false}
@@ -794,7 +794,7 @@ func OpenPTY(h Host) PTY fails Failed | Denied | Unsupported {
 // StartWithPTY starts c attached to p's slave terminal on host h.
 func StartWithPTY(h Host, c Command, p PTY) Running fails NotFound | Denied | Failed | Unsupported {
 	if h.root != "" {
-		return Denied{Name: c.Name}
+		return Denied{c.Name}
 	}
 	let cmd = c.WithEnvFrom(h.base)
 	let fd = p.Fd()
@@ -807,7 +807,7 @@ func StartWithPTY(h Host, c Command, p PTY) Running fails NotFound | Denied | Fa
 // SpawnWithPTY starts detached c attached to p's slave terminal on host h.
 func SpawnWithPTY(h Host, c Command, p PTY) Detached fails NotFound | Denied | Failed | Unsupported {
 	if h.root != "" {
-		return Denied{Name: c.Name}
+		return Denied{c.Name}
 	}
 	let cmd = c.WithEnvFrom(h.base)
 	let fd = p.Fd()
@@ -832,7 +832,7 @@ func StartInteractive(h Host, c Command, s Streams) Running fails NotFound | Den
 // OpenPipe allocates an OS pipe pair (read end, write end) on host h.
 func OpenPipe(h Host) (Pipe, Pipe) fails Failed | Denied | Unsupported {
 	if h.root != "" {
-		return Denied{Name: "pipe"}
+		return Denied{"pipe"}
 	}
 	let (r, w) = try openPipeVia(sessionsnativeHostPipeOps(h))
 	(Pipe{body: r, mem: false}, Pipe{body: w, mem: false})
@@ -841,7 +841,7 @@ func OpenPipe(h Host) (Pipe, Pipe) fails Failed | Denied | Unsupported {
 // ReattachPTY adopts a transferred master PTY descriptor fd on host h.
 func ReattachPTY(h Host, fd int) PTY fails Failed | Denied | Unsupported {
 	if h.root != "" {
-		return Denied{Name: "pty"}
+		return Denied{"pty"}
 	}
 	let b = try reattachPTYVia(sessionsnativeHostPTYOps(h), fd)
 	PTY{body: b, mem: false}
@@ -850,7 +850,7 @@ func ReattachPTY(h Host, fd int) PTY fails Failed | Denied | Unsupported {
 // ReattachPipe adopts a transferred stream descriptor fd on host h.
 func ReattachPipe(h Host, fd int) Pipe fails Failed | Denied | Unsupported {
 	if h.root != "" {
-		return Denied{Name: "pipe"}
+		return Denied{"pipe"}
 	}
 	let b = try reattachPipeVia(sessionsnativeHostPipeOps(h), fd)
 	Pipe{body: b, mem: false}
@@ -859,7 +859,7 @@ func ReattachPipe(h Host, fd int) Pipe fails Failed | Denied | Unsupported {
 // PollDetached inspects the current state or exit status of d on host h.
 func PollDetached(h Host, d Detached) ExitOutcome fails Denied | Unsupported {
 	if h.root != "" {
-		return Denied{Name: d.Name}
+		return Denied{d.Name}
 	}
 	let (kind, status, sig, notChild, reason) = try hostPollDetached(d.Pid, d.Start)
 	decodeOutcome(kind, status, sig, notChild, reason)
@@ -868,7 +868,7 @@ func PollDetached(h Host, d Detached) ExitOutcome fails Denied | Unsupported {
 // WaitDetached waits until d exits or becomes unavailable on host h.
 func WaitDetached(h Host, d Detached) ExitOutcome fails Denied | Unsupported {
 	if h.root != "" {
-		return Denied{Name: d.Name}
+		return Denied{d.Name}
 	}
 	let (kind, status, sig, notChild, reason) = try hostWaitDetached(d.Pid, d.Start)
 	decodeOutcome(kind, status, sig, notChild, reason)
@@ -899,7 +899,7 @@ type MemorySessions { mem memSessions } implements Spawner, Sessions
 // NewMemorySessions constructs an in-memory Sessions and Spawner
 // provider recognizing programs.
 func NewMemorySessions(programs []string) MemorySessions {
-	MemorySessions{mem: sessionsnativeNew(programs)}
+	MemorySessions{sessionsnativeNew(programs)}
 }
 
 // OpenPTY allocates a virtual PTY in m.

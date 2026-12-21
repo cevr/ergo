@@ -294,7 +294,7 @@ func mutantNameIsLedgerRow(name string, rows Map[string, bool]) bool {
 		return false
 	}
 	match rows.Get(name) {
-	case option.Some{Value: present}:
+	case option.Some{present}:
 		return present
 	case option.None:
 		return false

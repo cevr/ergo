@@ -83,7 +83,7 @@ type MemoryTransport { state sync.Ref[memoryState] } implements Transport
 // NewMemoryTransport constructs a MemoryTransport seeded with incoming payloads.
 func NewMemoryTransport(inputs []string) MemoryTransport {
 	MemoryTransport{
-		state: sync.NewRef(memoryState{
+		sync.NewRef(memoryState{
 			inbox:  inputs,
 			cursor: 0,
 			outbox: []string{},
@@ -100,7 +100,7 @@ func Read(t MemoryTransport) option.Option[string] fails TransportError {
 		}
 		let msg = st.inbox[st.cursor]
 		let next = memoryState{inbox: st.inbox, cursor: st.cursor + 1, outbox: st.outbox, closed: st.closed}
-		(option.Some{Value: msg}, next)
+		(option.Some{msg}, next)
 	})
 }
 
@@ -175,20 +175,20 @@ func Read(t StdioTransport) option.Option[string] fails TransportError {
 	case TruncatedFrame as tr:
 		return tr
 	case io.ReadFailed as r:
-		return TransportReadError{Detail: r.Reason}
+		return TransportReadError{r.Reason}
 	}
 	match frame {
 	case option.None:
 		option.None
 	case option.Some as f:
-		option.Some{Value: f.Value.Payload}
+		option.Some{f.Value.Payload}
 	}
 }
 
 // Send writes payload to t's output wrapped in a Content-Length frame, serialized safely across tasks.
 func Send(t StdioTransport, payload string) fails TransportError {
 	if t.limits.MaxBodyBytes < 0 || payload.Len() > t.limits.MaxBodyBytes {
-		return BodyTooLarge{Size: payload.Len()}
+		return BodyTooLarge{payload.Len()}
 	}
 	let sent = sync.With(t.sendMu, func() bool {
 		if t.closed.Get() {
@@ -239,7 +239,7 @@ func NextServer(t LiveTransport) option.Option[string] {
 	case queue.Closed:
 		return option.None
 	}
-	option.Some{Value: item}
+	option.Some{item}
 }
 
 // TryNextServer polls for an already-queued server payload without blocking.
@@ -265,7 +265,7 @@ func Read(t LiveTransport) option.Option[string] fails TransportError {
 	case queue.Closed:
 		return option.None
 	}
-	option.Some{Value: msg}
+	option.Some{msg}
 }
 
 // Send pushes payload onto t's outgoing server queue unless closed.

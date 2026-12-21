@@ -41,7 +41,7 @@ type TransportDiverged[C any, S comparable] {
 func CarryTransport[C wire, O wire, F](t api.Transport[C, O, F], c C, answer own func(c C) O) O fails Refused {
 	t.Carry(c, answer) catch {
 	case _:
-		return Refused{Why: "transport delivery failed"}
+		return Refused{"transport delivery failed"}
 	}
 }
 
@@ -159,7 +159,7 @@ func ReplayTransport[S comparable, C, O](
 		}
 	})
 	if why.Get() != "" {
-		return Refused{Why: why.Get()}
+		return Refused{why.Get()}
 	}
 	got.Get()
 }
@@ -175,7 +175,7 @@ func apiExplorePlay[S comparable, C, O](e ApiExploration[S, C, O], transport str
 			return got
 		}
 	}
-	return Refused{Why: "no transport named \(transport)"}
+	return Refused{"no transport named \(transport)"}
 }
 
 // apiExploreFirstRun is one FirstTransportDivergence run: gen's outcome, the
@@ -203,7 +203,7 @@ func apiExploreFirstRunOf[S comparable, C, O](
 		within(func(e ApiExploration[S, C, O]) bool needs gen.Draws {
 			apiExploreSteps(e.Model, e.Runners, steps, wireText) catch {
 			case TransportDiverged[C, S] as td:
-				found.Set(option.Some[TransportDiverged[C, S]]{Value: td})
+				found.Set(option.Some[TransportDiverged[C, S]]{td})
 				failed.Set(apiExploreTestText(td, callType, showCall, showState))
 				return false
 			case Refused as r:
@@ -222,10 +222,10 @@ func apiExploreFirstRunOf[S comparable, C, O](
 	case gen.Held:
 		apiExploreFirstRun[C, S]{outcome: outcome, diverged: option.None, text: option.None}
 	case gen.GaveUp:
-		apiExploreFirstRun[C, S]{outcome: outcome, diverged: option.None, text: option.Some[string]{Value: gen.Report(outcome)}}
+		apiExploreFirstRun[C, S]{outcome: outcome, diverged: option.None, text: option.Some[string]{gen.Report(outcome)}}
 	case gen.Refuted as r:
 		let _ = gen.Replay(r.Shrunk.Tape, body)
-		apiExploreFirstRun[C, S]{outcome: outcome, diverged: found.Get(), text: option.Some[string]{Value: failed.Get() + "\n" + gen.Report(outcome)}}
+		apiExploreFirstRun[C, S]{outcome: outcome, diverged: found.Get(), text: option.Some[string]{failed.Get() + "\n" + gen.Report(outcome)}}
 	}
 }
 
@@ -358,7 +358,7 @@ func apiExploreFold(s int, c apiExploreReq) (int, apiExploreOut) {
 	match c {
 	case ApiAddReq as a:
 		if a.Delta <= 0 {
-			return (s, ApiBadOut{Reason: "non-positive"})
+			return (s, ApiBadOut{"non-positive"})
 		}
 		let next = s + a.Delta
 		(next, ApiOkOut{Total: next, Tag: a.Tag})
@@ -375,7 +375,7 @@ func makeApiExploreHandler(st sync.Ref[int], commitEarly bool) func(c apiExplore
 				st.Update(func(n int) int { n + a.Delta })
 			}
 			if a.Delta <= 0 {
-				return ApiBadOut{Reason: "non-positive"}
+				return ApiBadOut{"non-positive"}
 			}
 			if !commitEarly {
 				st.Update(func(n int) int { n + a.Delta })
@@ -605,7 +605,7 @@ law WireRoundTripAndUnknownFieldLaws(seed int) {
 		let out apiExploreOut = if gen.Bool() {
 			ApiOkOut{Total: gen.IntIn(0, 100), Tag: gen.OneOf([]string{"ok", "read"})}
 		} else {
-			ApiBadOut{Reason: "bad"}
+			ApiBadOut{"bad"}
 		}
 		let extra = gen.OneOf([]string{"v1", "extra", "ignored"})
 			WireRoundTrips(req) &&

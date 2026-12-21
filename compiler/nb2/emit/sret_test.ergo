@@ -11,8 +11,8 @@ func sretCallMatches[E objfmt.Emitter](arch objfmt.Arch, got mut E, want mut E) 
 	let mut c = newCtx(mir.Program{Types: mir.NewTable(), Funcs: []mir.Func{}, Strs: []string{}, Entry: 0, Globals: []int{}, Inits: []int{}})
 	c.arch = arch
 	c.regs = archRegs(arch)
-	c.homes = []Home{Stack{Off: 16}}
-	callC(&c, got, uint32(0), []CArg{ArgK{K: 7}}, ThroughSret{D: 0}) catch {
+	c.homes = []Home{Stack{16}}
+	callC(&c, got, uint32(0), []CArg{ArgK{7}}, ThroughSret{0}) catch {
 	case NotEmitted:
 		return false
 	}

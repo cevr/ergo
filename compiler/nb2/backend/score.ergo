@@ -1385,7 +1385,7 @@ func isWireMarker(p syntax.Parsed, d dense.ID[syntax.Node]) bool {
 		}
 		let ft = syntax.FuncTypeOf(p.Tree, fd.Type)
 		match dense.Unpack(ft.Results) {
-		case option.Some{Value: rs}:
+		case option.Some{rs}:
 			if syntax.KindOf(p.Tree, rs) != syntax.KFieldList {
 				return false
 			}
@@ -1398,7 +1398,7 @@ func isWireMarker(p syntax.Parsed, d dense.ID[syntax.Node]) bool {
 				return false
 			}
 			match dense.Unpack(syntax.FieldOf(p.Tree, f0).Type) {
-			case option.Some{Value: rt}:
+			case option.Some{rt}:
 				let nm = match syntax.ViewOf(p.Tree, rt) {
 				case syntax.SelectorExpr as se:
 					syntax.NameText(p, se.Sel)

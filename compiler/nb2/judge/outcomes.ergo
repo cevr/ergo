@@ -130,16 +130,16 @@ func InScope(v Outcomes, name string) bool {
 func parseCost(name string, tail string) Cost fails BadInput {
 	let f = strings.Fields(tail)
 	if f.Len() != 3 {
-		return BadInput{Message: "rccost row wants dups=D drops=R ins=I, not \(strconv.Quote(tail))"}
+		return BadInput{"rccost row wants dups=D drops=R ins=I, not \(strconv.Quote(tail))"}
 	}
 	let mut nums = []int{}
 	for j, key in []string{"dups=", "drops=", "ins="} {
 		if !strings.HasPrefix(f[j], key) {
-			return BadInput{Message: "rccost row wants dups=D drops=R ins=I, not \(strconv.Quote(tail))"}
+			return BadInput{"rccost row wants dups=D drops=R ins=I, not \(strconv.Quote(tail))"}
 		}
 		let (v, good) = atoiOk(strings.TrimPrefix(f[j], key))
 		if !good || v < 0 {
-			return BadInput{Message: "rccost \(strings.TrimSuffix(key, "=")) is not a count: \(strconv.Quote(f[j]))"}
+			return BadInput{"rccost \(strings.TrimSuffix(key, "=")) is not a count: \(strconv.Quote(f[j]))"}
 		}
 		nums = nums.Append(v)
 	}
@@ -198,7 +198,7 @@ func ParseOutcomes(data string, laws bool) Outcomes fails BadInput {
 				}
 			}
 			if !hasStr(judgeTiers, f[1]) || badCount || fields.Len() != 3 {
-				return BadInput{Message: "outcomes line \(i + 1): want @count TIER HOLDS REFUSED TOTAL: \(strconv.Quote(line))"}
+				return BadInput{"outcomes line \(i + 1): want @count TIER HOLDS REFUSED TOTAL: \(strconv.Quote(line))"}
 			}
 			totals = totals.Put(f[1], [3]int{n0, n1, n2})
 			continue
@@ -206,18 +206,18 @@ func ParseOutcomes(data string, laws bool) Outcomes fails BadInput {
 		if !laws && f.Len() >= 2 && f[1] == "rccost" {
 			let c = parseCost(f[0], strings.Join(f[2:], " ")) catch {
 			case BadInput as e:
-				return BadInput{Message: "outcomes line \(i + 1): \(e.Message): \(strconv.Quote(line))"}
+				return BadInput{"outcomes line \(i + 1): \(e.Message): \(strconv.Quote(line))"}
 			}
 			for old in costs {
 				if old.Name == c.Name {
-					return BadInput{Message: "outcomes line \(i + 1): \(c.Name) rccost repeats"}
+					return BadInput{"outcomes line \(i + 1): \(c.Name) rccost repeats"}
 				}
 			}
 			costs = costs.Append(c)
 			continue
 		}
 		if f.Len() < 3 {
-			return BadInput{Message: "outcomes line \(i + 1): want NAME TIER KIND DETAIL: \(strconv.Quote(line))"}
+			return BadInput{"outcomes line \(i + 1): want NAME TIER KIND DETAIL: \(strconv.Quote(line))"}
 		}
 		let name = f[0]
 		let tier = f[1]
@@ -225,21 +225,21 @@ func ParseOutcomes(data string, laws bool) Outcomes fails BadInput {
 		let detail = if f.Len() == 4 { f[3] } else { "" }
 		let ok = (!laws && (tier == "go" || tier == "record") && kind == "oracle") || (hasStr(judgeTiers, tier) && (kind == "agree" || kind == "obs" || kind == "refused" || allowsKind(tier, kind))) || (!laws && tier == "record" && (kind == "agree" || kind == "disagree"))
 		if !ok || laws && !failing(kind) {
-			return BadInput{Message: "outcomes line \(i + 1): no \(tier) outcome \(kind)"}
+			return BadInput{"outcomes line \(i + 1): no \(tier) outcome \(kind)"}
 		}
 		if !hasStr(names, name) {
 			names = names.Append(name)
 		}
 		let key = name + " " + tier
 		if got.Get(key) != option.None {
-			return BadInput{Message: "outcomes line \(i + 1): \(name) \(tier) repeats"}
+			return BadInput{"outcomes line \(i + 1): \(name) \(tier) repeats"}
 		}
 		got = got.Put(key, Outcome{Kind: kind, Detail: detail})
 	}
 	if laws {
 		for tier in judgeTiers {
 			if totals.Get(tier) == option.None {
-				return BadInput{Message: "outcomes: no @count line for \(tier)"}
+				return BadInput{"outcomes: no @count line for \(tier)"}
 			}
 		}
 	} else {
@@ -256,7 +256,7 @@ func ParseOutcomes(data string, laws bool) Outcomes fails BadInput {
 						continue
 					}
 					if got.Get(name+" "+tier) == option.None {
-						return BadInput{Message: "outcomes: \(name) has no \(tier) line"}
+						return BadInput{"outcomes: \(name) has no \(tier) line"}
 					}
 				}
 			}
@@ -298,7 +298,7 @@ func gotMatches(got Map[string, Outcome], want Map[string, Outcome]) bool {
 		return false
 	}
 	for k, w in want {
-		let wantOpt = option.Some[Outcome]{Value: w}
+		let wantOpt = option.Some[Outcome]{w}
 		if got.Get(k) != wantOpt {
 			return false
 		}
@@ -312,7 +312,7 @@ func totalsMatch(got Map[string, [3]int], want Map[string, [3]int]) bool {
 		return false
 	}
 	for k, w in want {
-		let wantOpt = option.Some[[3]int]{Value: w}
+		let wantOpt = option.Some[[3]int]{w}
 		if got.Get(k) != wantOpt {
 			return false
 		}
