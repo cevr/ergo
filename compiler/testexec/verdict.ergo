@@ -1,7 +1,13 @@
+import compiler/check/bind
+import compiler/check/load
+import compiler/check/types
+import compiler/eval
+import compiler/syntax
 import json
 import option
 import strconv
 import strings
+import sync
 
 // FormatLicenceVerdictLine renders a rewrite law's licence-run verdict: its word and the run (eval) that gave it.
 func FormatLicenceVerdictLine(name string, word string, by string, reason string, cases uint32) string {
@@ -328,43 +334,213 @@ func RollupVerdicts(outcomes []PackageOutcome) VerdictSummary {
 	}
 }
 
-// FormatHumanSummary renders deterministic human-readable package and rollup verdict lines.
+// FormatHumanSummary renders deterministic human-readable package and rollup
+// verdict lines: each outcome's HumanPackageLines, then HumanRollupText. It
+// is the whole text the human form prints for summary.
 func FormatHumanSummary(summary VerdictSummary) string {
-	let mut lines = []string{}
 	let multi = summary.Outcomes.Len() > 1
+	let mut lines = []string{}
 	for o in summary.Outcomes {
-		if multi {
-			lines = lines.Append("package " + o.Label)
-		}
-		let trimmed = strings.TrimRight(o.Stdout, "\n")
-		if trimmed != "" {
-			lines = lines.Append(trimmed)
-		} else {
-			let total = o.Passed + o.Failed
-			let skipSuffix = if o.Skipped > 0 { ", " + strconv.Itoa(o.Skipped) + " skipped" } else { "" }
-			if o.ExitCode >= 2 {
-				if multi {
-					lines = lines.Append("FAIL " + o.Label + " (exit " + strconv.Itoa(o.ExitCode) + ")")
-				}
-			} else if o.Failed > 0 || o.ExitCode != 0 {
-				lines = lines.Append("FAIL (" + strconv.Itoa(o.Failed) + " of " + strconv.Itoa(total) + " tests" + skipSuffix + ")")
-			} else {
-				lines = lines.Append("PASS (" + strconv.Itoa(o.Passed) + " tests" + skipSuffix + ")")
-			}
+		for line in HumanPackageLines(o, multi) {
+			lines = lines.Append(line)
 		}
 	}
-	if multi {
-		let skipPart = if summary.TestsSkipped > 0 { ", " + strconv.Itoa(summary.TestsSkipped) + " skipped" } else { "" }
-		if summary.ExitCode == 0 {
-			lines = lines.Append("PASS (" + strconv.Itoa(summary.PkgPassed) + "/" + strconv.Itoa(summary.PkgTotal) + " packages, " + strconv.Itoa(summary.TestsPassed) + " tests" + skipPart + ")")
-		} else {
-			lines = lines.Append(summary.StatusLabel + " (" + strconv.Itoa(summary.PkgFailed) + " of " + strconv.Itoa(summary.PkgTotal) + " packages failed, " + strconv.Itoa(summary.TestsFailed) + " of " + strconv.Itoa(summary.TestsPassed+summary.TestsFailed) + " tests" + skipPart + ")")
-		}
+	let packages = if lines.Len() == 0 { "" } else { strings.Join(lines, "\n") + "\n" }
+	packages + HumanRollupText(summary)
+}
+
+// HumanRollupText is the human form's text after every package's lines:
+// the rollup line of a run of more than one package, and "PASS (0 tests)"
+// for a run that has no line at all and no error.
+func HumanRollupText(summary VerdictSummary) string {
+	let multi = summary.Outcomes.Len() > 1
+	let mut n = 0
+	for o in summary.Outcomes {
+		n = n + HumanPackageLines(o, multi).Len()
 	}
-	if lines.Len() == 0 {
+	let roll = HumanRollupLines(summary)
+	if n+roll.Len() == 0 {
 		return if summary.ExitCode >= 2 { "" } else { "PASS (0 tests)\n" }
 	}
-	strings.Join(lines, "\n") + "\n"
+	if roll.Len() == 0 { "" } else { strings.Join(roll, "\n") + "\n" }
+}
+
+// HumanPackageLines is the human form's lines of one package's outcome o:
+// its "package" line when the run has more than one (multi), then its
+// verdict lines and summary as its tier printed them, or the summary its
+// counts give when it printed none.
+func HumanPackageLines(o PackageOutcome, multi bool) []string {
+	let mut lines = []string{}
+	if multi {
+		lines = lines.Append("package " + o.Label)
+	}
+	let trimmed = strings.TrimRight(o.Stdout, "\n")
+	if trimmed != "" {
+		return lines.Append(trimmed)
+	}
+	let total = o.Passed + o.Failed
+	let skipSuffix = if o.Skipped > 0 { ", " + strconv.Itoa(o.Skipped) + " skipped" } else { "" }
+	if o.ExitCode >= 2 {
+		if multi {
+			lines = lines.Append("FAIL " + o.Label + " (exit " + strconv.Itoa(o.ExitCode) + ")")
+		}
+	} else if o.Failed > 0 || o.ExitCode != 0 {
+		lines = lines.Append("FAIL (" + strconv.Itoa(o.Failed) + " of " + strconv.Itoa(total) + " tests" + skipSuffix + ")")
+	} else {
+		lines = lines.Append("PASS (" + strconv.Itoa(o.Passed) + " tests" + skipSuffix + ")")
+	}
+	lines
+}
+
+// HumanRollupLines is the human form's rollup line of a run of more than
+// one package, and no line for a run of one.
+func HumanRollupLines(summary VerdictSummary) []string {
+	if summary.Outcomes.Len() <= 1 {
+		return []string{}
+	}
+	let skipPart = if summary.TestsSkipped > 0 { ", " + strconv.Itoa(summary.TestsSkipped) + " skipped" } else { "" }
+	if summary.ExitCode == 0 {
+		return []string{"PASS (" + strconv.Itoa(summary.PkgPassed) + "/" + strconv.Itoa(summary.PkgTotal) + " packages, " + strconv.Itoa(summary.TestsPassed) + " tests" + skipPart + ")"}
+	}
+	[]string{summary.StatusLabel + " (" + strconv.Itoa(summary.PkgFailed) + " of " + strconv.Itoa(summary.PkgTotal) + " packages failed, " + strconv.Itoa(summary.TestsFailed) + " of " + strconv.Itoa(summary.TestsPassed+summary.TestsFailed) + " tests" + skipPart + ")"}
+}
+
+// VerdictSink takes the verdict lines of an `ergo test` run as each
+// obligation ends: the evaluator writes a decided obligation's line when it
+// decides it, the second tier the lines of the obligations it was handed when
+// it ends, and the command each package's other lines (PackageRest) when the
+// package ends, so a run stopped at a bound has written every verdict it
+// reached. Verdict is the one operation all of them call.
+// law-exempt: VerdictSink has no read operation; the recording provider VerdictRecorder carries the law (VerdictsWrittenWhenObligationsEnd).
+type VerdictSink {
+	Verdict(lines string),
+}
+
+// VerdictRecorder is a VerdictSink for tests and for the JSON form, which
+// prints one document at the end: it keeps each write whole, in order. Its
+// writes are in a sync.Ref, so the copy a context binds and the copy that
+// reads them keep the same writes.
+type VerdictRecorder { writes sync.Ref[[]string] } implements VerdictSink
+
+// NewVerdictRecorder is a VerdictRecorder with no write.
+func NewVerdictRecorder() VerdictRecorder { VerdictRecorder{writes: sync.NewRef[[]string]([]string{})} }
+
+// Verdict keeps lines as one write.
+func Verdict(r VerdictRecorder, lines string) {
+	r.writes.Update(func(writes []string) []string { writes.Append(lines) })
+}
+
+// Writes is each write r kept, in order.
+func Writes(r VerdictRecorder) []string {
+	sync.Modify(r.writes, func(writes []string) ([]string, []string) { (writes, writes) })
+}
+
+// Take is everything written to r since the last Take, and r holds no
+// write after it.
+func Take(r VerdictRecorder) string {
+	sync.Modify(r.writes, func(writes []string) (string, []string) { (strings.Join(writes, ""), []string{}) })
+}
+
+// PackageRest is the text the human form still owes for o once written has
+// been written for it: the lines of HumanPackageLines(o, multi) that written
+// does not hold (each written line answers one equal line), in their order,
+// so written followed by PackageRest holds exactly the package's lines, and
+// is them in order when written is a prefix of them.
+func PackageRest(o PackageOutcome, multi bool, written string) string {
+	let mut owed = Map[string, int]{}
+	for w in strings.Split(written, "\n") {
+		if w != "" {
+			owed = owed.Put(w, match owed.Get(w) {
+			case option.Some as n:
+				n.Value + 1
+			case option.None:
+				1
+			})
+		}
+	}
+	let mut b = strings.NewBuilder()
+	for block in HumanPackageLines(o, multi) {
+		for line in strings.Split(block, "\n") {
+			match owed.Get(line) {
+			case option.Some as n:
+				if n.Value > 0 {
+					owed = owed.Put(line, n.Value - 1)
+					continue
+				}
+			case option.None:
+			}
+			b.WriteString(line + "\n")
+		}
+	}
+	b.String()
+}
+
+// verdictTests is a package of n tests T0..T{n-1}; Ti fails when bit i of
+// failMask is set.
+func verdictTests(n int, failMask uint32) string {
+	let mut b = strings.NewBuilder()
+	let mut bits = failMask
+	for i in 0..n {
+		b.WriteString(if bits % uint32(2) == uint32(1) { "test T\(i) {\n\tassert 1 == 2\n}\n\n" } else { "test T\(i) {\n\tassert 1 == 1\n}\n\n" })
+		bits = bits / uint32(2)
+	}
+	b.String()
+}
+
+// VerdictsWrittenWhenObligationsEnd: over a drawn package of tests that pass
+// or fail, one of them handed on (the package does not declare it, so the
+// evaluator leaves it undecided) or none, the evaluator writes one write per
+// decided obligation, each its verdict line as the run prints it, in order,
+// and none for the handed-on one; and when every obligation is decided, the
+// writes followed by PackageRest are the human form's whole text.
+// Mutants: testexec-verdicts-written-after-the-last-obligation,
+// testexec-handed-on-law-writes-its-undecided-line.
+law VerdictsWrittenWhenObligationsEnd(size uint8, failMask uint32, handOn uint8) {
+	let n = 1 + int(size % uint8(5))
+	let h = int(handOn) % (n + 1)
+	let mut want = []string{}
+	let mut words = []string{}
+	let mut bits = failMask
+	for i in 0..n {
+		let failing = bits % uint32(2) == uint32(1)
+		bits = bits / uint32(2)
+		if i != h {
+			want = want.Append("T\(i)")
+			words = words.Append(if failing { "FAIL " } else { "ok " })
+		}
+	}
+	let rec = NewVerdictRecorder()
+	let unit = load.Unit{
+		Tab:   load.TablesOf("", ""),
+		Files: []bind.File{bind.File{Name: "p.ergo", Parsed: syntax.Parse(verdictTests(n, failMask))}},
+		Paths: []string{"p.ergo"},
+		Path:  "main",
+		Dir:   ".",
+	}
+	let (prog0, _) = eval.CompileProgram(load.LoadAll([]load.Unit{unit}, []types.Iface{}, 1))
+	let mut prog = prog0
+	let got = with context { VerdictSink: rec } {
+		EvaluatePackage(&prog, "main", want, EvalSelection{Law: "", Run: ""}, NoEvalPatterns(), uint64(1), "", Map[string, []eval.StoredCase]{}) catch {
+		case Undecided as u:
+			EvalAnswer{Stdout: u.Decided, Stderr: "", Exit: -1, Ran: 0, Reported: 0, Reach: ""}
+		}
+	}
+	let decided = got.Exit >= 0
+	let writes = rec.Writes()
+	let trimmed = strings.TrimSuffix(got.Stdout, "\n")
+	let cut = strings.LastIndex(trimmed, "\n")
+	let body = if !decided { got.Stdout } else if cut < 0 { "" } else { trimmed[0 : cut+1] }
+	let written = strings.Join(writes, "")
+	if writes.Len() != want.Len() || written != body || decided != (h == n) {
+		return false
+	}
+	for i, w in writes {
+		if !strings.HasPrefix(w, words[i] + "T") {
+			return false
+		}
+	}
+	let o = ParseChildTestOutput("p", "p", got.Stdout, "", got.Exit, int64(0))
+	!decided || written+PackageRest(o, false, written) == FormatHumanSummary(RollupVerdicts([]PackageOutcome{o}))
 }
 
 func jsonQuoteString(s string) string {
