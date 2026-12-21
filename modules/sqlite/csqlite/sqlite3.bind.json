@@ -1,0 +1,53 @@
+{
+  "header": "sqlite3.h",
+  "header_sha256": "18ea770157ee512acc877a1a1005988e990a1395e200e52a2fbe9d082cd5a101",
+  "go": {
+    "package": "csqlite",
+    "import_path": "github.com/cevr/ergo/modules/sqlite/csqlite"
+  },
+  "prefixes": {
+    "function": "sqlite3_",
+    "macro": "SQLITE_",
+    "type": "sqlite3_"
+  },
+  "status": {
+    "type": "int",
+    "macro_prefix": "SQLITE_",
+    "success": "SQLITE_OK",
+    "exclude": []
+  },
+  "abi": {
+    "function": "sqlite3_libversion_number",
+    "macro": "SQLITE_VERSION_NUMBER"
+  },
+  "handles": [
+    {
+      "type": "sqlite3",
+      "create": "sqlite3_open_v2",
+      "out": "ppDb",
+      "destroy": "sqlite3_close_v2",
+      "thread": "owner"
+    },
+    {
+      "type": "sqlite3_stmt",
+      "create": "sqlite3_prepare_v2",
+      "out": "ppStmt",
+      "destroy": "sqlite3_finalize",
+      "thread": "owner"
+    }
+  ],
+  "autofill": [],
+  "buffers": {
+    "length_names": [],
+    "byte_length_names": [
+      "nByte",
+      "n"
+    ],
+    "capacity_names": [],
+    "count_names": [],
+    "out_prefix": "out_"
+  },
+  "callbacks": [],
+  "exceptions": [],
+  "skips": []
+}
