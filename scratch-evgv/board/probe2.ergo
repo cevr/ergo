@@ -1,0 +1,41 @@
+import explore
+
+type P3One { N int }
+
+type P3Two { A int, B bool }
+
+test PKInt {
+	let (a, _) = explore.KeyOf(1)
+	let (b, _) = explore.KeyOf(2)
+	assert a != b
+}
+
+test PKBool {
+	let (a, _) = explore.KeyOf(true)
+	let (b, _) = explore.KeyOf(false)
+	assert a != b
+}
+
+test PKRec1 {
+	let (a, _) = explore.KeyOf(P3One{N: 1})
+	let (b, _) = explore.KeyOf(P3One{N: 2})
+	assert a != b
+}
+
+test PKRec2 {
+	let (a, na) = explore.KeyOf(P3Two{A: 1, B: true})
+	let (b, _) = explore.KeyOf(P3Two{A: 1, B: false})
+	assert na == -1
+	assert a != b
+}
+
+test PKRec3 {
+	let (a, _) = explore.KeyOf(P3Two{A: 1, B: true})
+	let (b, _) = explore.KeyOf(P3Two{A: 2, B: true})
+	assert a != b
+}
+
+test PKNav {
+	let (_, na) = explore.KeyOf(NavState{Items: 1, Selected: false, HasDeletedRoute: false})
+	assert na == -1
+}

@@ -1,0 +1,324 @@
+import actor
+import explore
+import gen
+import machines
+import option
+import slices
+import strconv
+import strings
+import sync
+import temporal
+import time
+import ui
+
+// MaxItems is the maximum number of tally items allowed on the board.
+let MaxItems = 3
+
+// Board is the state of the tally board: active item IDs, next ID to allocate,
+// optional open item detail, and async sync state.
+type Board {
+	Items       []int,
+	NextID      int,
+	Selected    option.Option[int],
+	Syncing     bool,
+	SyncID      int,
+	SyncedCount int,
+}
+
+// AddItem appends a new item up to MaxItems.
+type AddItem {}
+
+// OpenItem opens item ID in detail view and emits its route path.
+type OpenItem { ID int }
+
+// RouteOpen handles browser back/forward navigation to an item route.
+type RouteOpen { ID int }
+
+// DeleteSelected removes the currently selected item and returns to the list.
+type DeleteSelected {}
+
+// BackToList returns to the list view.
+type BackToList {}
+
+// ResetBoard resets the board to a single initial item.
+type ResetBoard {}
+
+// StartSync begins an asynchronous sync load.
+type StartSync {}
+
+// Synced completes an in-flight sync load.
+type Synced { ID int }
+
+// Signal is an event accepted by the Board machine.
+type Signal = AddItem | OpenItem | RouteOpen | DeleteSelected | BackToList | ResetBoard | StartSync | Synced
+
+// Initial returns the starting board with one item so open/delete/back flows
+// are immediately reachable.
+func Initial() Board {
+	Board{Items: []int{1}, NextID: 2, Selected: option.None, Syncing: false, SyncID: 0, SyncedCount: 0}
+}
+
+// SelectedExists reports whether any selected item is currently in s.Items.
+func SelectedExists(s Board) bool {
+	match s.Selected {
+	case option.None:
+		true
+	case option.Some[int] as id:
+		slices.Contains(s.Items, id.Value)
+	}
+}
+
+// Step advances the Board state machine by one Signal, emitting route paths to
+// push onto browser history.
+func Step(s Board, sig Signal) machines.Decision[Board, string] {
+	match sig {
+	case AddItem:
+		if s.Items.Len() >= MaxItems {
+			return machines.Ignore
+		}
+		machines.Enter[Board]{Next: Board{..s, Items: s.Items.Append(s.NextID), NextID: s.NextID + 1}}
+	case OpenItem as x:
+		if !slices.Contains(s.Items, x.ID) {
+			return machines.Enter[Board]{Next: Board{..s, Selected: option.None}}
+		}
+		machines.Emit[Board, string]{Next: Board{..s, Selected: option.Some[int]{Value: x.ID}}, Output: "/item/\(x.ID)"}
+	case RouteOpen as x:
+		if !slices.Contains(s.Items, x.ID) {
+			return machines.Enter[Board]{Next: Board{..s, Selected: option.None}}
+		}
+		machines.Enter[Board]{Next: Board{..s, Selected: option.Some[int]{Value: x.ID}}}
+	case DeleteSelected:
+		match s.Selected {
+		case option.Some[int] as id:
+			machines.Emit[Board, string]{Next: Board{..s, Items: slices.Filter(s.Items, func(kept int) bool { kept != id.Value }), Selected: option.None}, Output: "/"}
+		case option.None:
+			machines.Ignore
+		}
+	case BackToList:
+		machines.Enter[Board]{Next: Board{..s, Selected: option.None}}
+	case ResetBoard:
+		machines.Enter[Board]{Next: Board{Items: []int{1}, NextID: 2, Selected: option.None, Syncing: s.Syncing, SyncID: s.SyncID, SyncedCount: s.SyncedCount}}
+	case StartSync:
+		if s.Syncing {
+			return machines.Ignore
+		}
+		machines.Enter[Board]{Next: Board{..s, Syncing: true, SyncID: s.SyncID + 1}}
+	case Synced as x:
+		if s.Syncing && s.SyncID == x.ID {
+			return machines.Enter[Board]{Next: Board{..s, Syncing: false, SyncedCount: s.SyncedCount + 1}}
+		}
+		machines.Ignore
+	}
+}
+
+// AddItemCapsAtMaxItemsAndAllocatesUniqueIDs: AddItem fills the board to
+// MaxItems and ignores further adds; deleting an item and adding again
+// allocates a strictly greater NextID, never the deleted ID.
+law AddItemCapsAtMaxItemsAndAllocatesUniqueIDs(extra uint8) {
+	let mut s = Initial()
+	for _ in 0..MaxItems-1 {
+		let before = s.NextID
+		s = machines.Next(s, Step(s, AddItem))
+		if s.Items.Len() > MaxItems || s.NextID != before+1 || !slices.Contains(s.Items, before) {
+			return false
+		}
+	}
+	if s.Items.Len() != MaxItems {
+		return false
+	}
+	let freed = s.Items[0]
+	s = machines.Next(s, Step(s, OpenItem{ID: freed}))
+	let afterDelete = machines.Next(s, Step(s, DeleteSelected))
+	if afterDelete.Items.Len() != MaxItems-1 || slices.Contains(afterDelete.Items, freed) {
+		return false
+	}
+	let before = afterDelete.NextID
+	s = machines.Next(afterDelete, Step(afterDelete, AddItem))
+	if s.Items.Len() != MaxItems || s.NextID != before+1 || !slices.Contains(s.Items, before) || slices.Contains(s.Items, freed) {
+		return false
+	}
+	for _ in 0..int(extra%4)+1 {
+		let held = s.NextID
+		s = machines.Next(s, Step(s, AddItem))
+		if s.Items.Len() != MaxItems || s.NextID != held {
+			return false
+		}
+	}
+	true
+}
+
+func syncDelay() duration { 100ms }
+
+func resetButtonLabel() string { "Reset" }
+
+func parseRoute(u ui.URL) option.Option[Signal] {
+	if u.Path == "/" {
+		return option.Some[Signal]{Value: BackToList}
+	}
+	if strings.HasPrefix(u.Path, "/item/") {
+		let raw = u.Path[6:]
+		let id = strconv.Atoi(raw) catch {
+		case strconv.Malformed | strconv.OutOfRange:
+			return option.Some[Signal]{Value: BackToList}
+		}
+		return option.Some[Signal]{Value: RouteOpen{ID: id}}
+	}
+	option.None
+}
+
+// View renders the tally board screen into f.
+func View(f mut ui.Frame[Signal], s Board) needs time.Scheduler {
+	ui.OnURL(f, parseRoute)
+	if s.Syncing {
+		let sid = s.SyncID
+		ui.Load(f, ui.ByInt(sid), func() Signal needs time.Scheduler {
+			time.Scheduler.Sleep(syncDelay())
+			Synced{ID: sid}
+		})
+	}
+	ui.Column(f, ui.Plain()) {
+		ui.Text(f, "items: \(s.Items.Len()) synced: \(s.SyncedCount)")
+		match s.Selected {
+		case option.None:
+			ui.Pressable(f, "Add", AddItem) {
+				ui.Text(f, "Add")
+			}
+			if s.Items.Len() > 0 {
+				ui.Pressable(f, "Open", OpenItem{ID: s.Items[0]}) {
+					ui.Text(f, "Open")
+				}
+			}
+			if !s.Syncing {
+				ui.Pressable(f, "Sync", StartSync) {
+					ui.Text(f, "Sync")
+				}
+			}
+			ui.Pressable(f, resetButtonLabel(), ResetBoard) {
+				ui.Text(f, resetButtonLabel())
+			}
+		case option.Some[int] as id:
+			ui.Text(f, "detail #\(id.Value)")
+			ui.Pressable(f, "Delete", DeleteSelected) {
+				ui.Text(f, "Delete")
+			}
+			ui.Pressable(f, "Back", BackToList) {
+				ui.Text(f, "Back")
+			}
+		}
+	}
+}
+
+// BoardMachine constructs the tally board state machine.
+func BoardMachine() machines.Machine[Board, Signal, string] {
+	machines.Machine[Board, Signal, string]{
+		Initial: Initial(),
+		Step:    Step,
+		After:   func(s Board) option.Option[machines.Timeout[Signal]] { option.None },
+		Work:    func(s Board) option.Option[func(send func(e Signal))] { option.None },
+		Exit:    func(s Board) option.Option[func()] { option.None },
+	}
+}
+
+// Properties returns ui.Defaults plus the board's domain invariants.
+func Properties() []temporal.Formula[ui.ExploreSnapshot[Board, Signal]] {
+	let mut props = ui.DefaultsWith[Board, Signal](1s)
+	props = props.Append(temporal.Always[ui.ExploreSnapshot[Board, Signal]](
+		temporal.Named[ui.ExploreSnapshot[Board, Signal]]("count-within-limit", func(s ui.ExploreSnapshot[Board, Signal]) bool {
+			s.State.Items.Len() <= MaxItems
+		}),
+	))
+	props = props.Append(temporal.Always[ui.ExploreSnapshot[Board, Signal]](
+		temporal.Named[ui.ExploreSnapshot[Board, Signal]]("selected-exists", func(s ui.ExploreSnapshot[Board, Signal]) bool {
+			SelectedExists(s.State)
+		}),
+	))
+	props
+}
+
+// ExploreOnce runs a single autonomous exploration walk on a fresh TestHost.
+func ExploreOnce(steps int) ui.Finding needs gen.Draws {
+	let m = time.NewManual(0)
+	let histRef = sync.NewRef[option.Option[ui.MemoryHistory]](option.None)
+	with context { time.Scheduler: m } {
+		let a = actor.StartMachine(BoardMachine(), 8, func(path string) {
+			match histRef.Get() {
+			case option.Some[ui.MemoryHistory] as loc:
+				ui.Push(loc.Value, ui.ParseURL(path))
+			case option.None:
+			}
+		})
+		let mut h = ui.NewTestHost(a, View, m, 8) catch {
+		case ui.BadPatch as bp:
+			return ui.Found{Script: []ui.Act{}, Step: 0, Violation: bp.Why}
+		}
+		histRef.Set(option.Some[ui.MemoryHistory]{Value: ui.History(&h)})
+		ui.Explore(&h, Properties(), ui.ExploreConfig{Steps: steps, Swarm: false, AdvanceStep: 500ms, Weights: Map[string, int]{}})
+	}
+}
+
+// Explored holds that autonomous exploration over seeds 1 to 3 finds no default
+// or domain property violation on the tally board.
+law Explored() {
+	let mut allClean = true
+	for seed in 1..4 {
+		let cfg = gen.Config{Seed: uint64(seed), Cases: 20, Shrinks: 200, MaxDraws: 4096, MaxRejected: 100}
+		let outcome = gen.Check(cfg, func() bool fails gen.Rejected needs gen.Draws {
+			match ExploreOnce(25) {
+			case ui.Clean:
+				true
+			case ui.Found:
+				false
+			}
+		})
+		match outcome {
+		case gen.Held:
+		case gen.Refuted, gen.GaveUp:
+			allClean = false
+		}
+	}
+	allClean
+}
+
+// NavState is the abstract navigation state used by ReferenceModelBoundsReach.
+type NavState { Items int, Selected bool, HasDeletedRoute bool }
+
+// ReferenceModelBoundsReach verifies via exhaustive BFS on the abstract board
+// navigation graph that count stays within MaxItems and back-after-delete is
+// reachable in 3 steps.
+law ReferenceModelBoundsReach() {
+	let g = explore.Graph[NavState, int]{
+		Starts:  []NavState{NavState{Items: 1, Selected: false, HasDeletedRoute: false}},
+		Signals: []int{0, 1, 2, 3, 4},
+		Step:    func(s NavState, a int) option.Option[NavState] {
+			if a == 0 && !s.Selected {
+				let n = if s.Items < MaxItems { s.Items + 1 } else { s.Items }
+				option.Some[NavState]{Value: NavState{..s, Items: n}}
+			} else if a == 1 && !s.Selected && s.Items > 0 {
+				option.Some[NavState]{Value: NavState{..s, Selected: true}}
+			} else if a == 2 && s.Selected {
+				option.Some[NavState]{Value: NavState{Items: s.Items - 1, Selected: false, HasDeletedRoute: true}}
+			} else if a == 3 && s.Selected {
+				option.Some[NavState]{Value: NavState{..s, Selected: false}}
+			} else if a == 4 && !s.Selected && s.HasDeletedRoute {
+				option.Some[NavState]{Value: s}
+			} else {
+				option.None
+			}
+		},
+	}
+	let safe = explore.Always[NavState, int](g, func(s NavState) bool { s.Items <= MaxItems }, 100)
+	let reach = explore.Sometimes[NavState, int](g, func(s NavState) bool { s.HasDeletedRoute }, 100)
+	let safeOK = match safe {
+	case explore.Proved:
+		true
+	case explore.NotProved, explore.Refuted, explore.Witness, explore.Absent:
+		false
+	}
+	let reachOK = match reach {
+	case explore.Witness as w:
+		w.Run.Signals.Len() == 2
+	case explore.Proved, explore.NotProved, explore.Refuted, explore.Absent:
+		false
+	}
+	safeOK && reachOK
+}

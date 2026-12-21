@@ -1,0 +1,45 @@
+import slices
+
+func probeG() Graph[int] {
+	Of([]int{}, []Edge[int]{Edge[int]{From: 1, To: 0}, Edge[int]{From: 0, To: 1}})
+}
+
+law ProbeNodes() { probeG().Nodes() == []int{0, 1} }
+
+law ProbeNeeds0() { probeG().Needs(0) == []int{1} }
+
+law ProbeNeeds1() { probeG().Needs(1) == []int{0} }
+
+law ProbeOrderFails() {
+	let _ = Order(probeG()) catch {
+	case Cycle[int]:
+		return true
+	}
+	false
+}
+
+law ProbeWalk() {
+	let _ = Order(probeG()) catch {
+	case Cycle[int] as c:
+		return IsClosedWalk(probeG(), c.Path)
+	}
+	false
+}
+
+law ProbePath() {
+	let _ = Order(probeG()) catch {
+	case Cycle[int] as c:
+		return c.Path == []int{0, 1, 0}
+	}
+	false
+}
+
+law ProbeAdd() { Empty[int]().Add(1).Add(0).Nodes() == []int{0, 1} }
+
+law ProbeLink1() { Empty[int]().Link(1, 0).Needs(1) == []int{0} }
+
+law ProbeLink2() { Empty[int]().Link(1, 0).Link(0, 1).Needs(1) == []int{0} }
+
+law ProbeLink3() { Empty[int]().Link(1, 0).Link(0, 1).Needs(0) == []int{1} }
+
+law ProbeSort() { slices.Sort([]int{1}.Append(0)) == []int{0, 1} }
