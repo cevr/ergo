@@ -548,6 +548,42 @@
       "killers": [
         "std/exec:law:confinedHeld.ConfineSeesAFolderMadeAgain"
       ]
+    },
+    {
+      "name": "exec-pty-start-keeps-the-parents-slave",
+      "origin": "wf10 ATLAS-REX-TERMINAL-REPORTS-CASE-ENDS-WITH-ITS-EXPECTED-LINES r1",
+      "file": "std/exec/ptynative.ergo",
+      "decl": "ptynativeStartWithPTY",
+      "from": "\t\tlet launched = launch(fd, path, g, req)\n\t\tp.CloseSlave()\n",
+      "to": "\t\tlet launched = launch(fd, path, g, req)\n",
+      "rule": "A command launched on a terminal, or refused at its launch, leaves this process's own slave handle closed and the master open, as Go's releaseParentSlave does: while the parent holds the slave, the master's reads never end.",
+      "killers": [
+        "std/exec:law:PTYLaunchReleasesTheParentsSlave"
+      ]
+    },
+    {
+      "name": "exec-pty-spawn-keeps-the-parents-slave",
+      "origin": "wf10 ATLAS-REX-TERMINAL-REPORTS-CASE-ENDS-WITH-ITS-EXPECTED-LINES r1",
+      "file": "std/exec/ptynative.ergo",
+      "decl": "ptynativeSpawnWithPTY",
+      "from": "\t\tlet launched = launch(fd, path, req)\n\t\tp.CloseSlave()\n",
+      "to": "\t\tlet launched = launch(fd, path, req)\n",
+      "rule": "A command launched on a terminal, or refused at its launch, leaves this process's own slave handle closed and the master open, as Go's releaseParentSlave does: while the parent holds the slave, the master's reads never end.",
+      "killers": [
+        "std/exec:law:PTYLaunchReleasesTheParentsSlave"
+      ]
+    },
+    {
+      "name": "exec-pty-start-closes-the-master",
+      "origin": "wf10 ATLAS-REX-TERMINAL-REPORTS-CASE-ENDS-WITH-ITS-EXPECTED-LINES r1",
+      "file": "std/exec/ptynative.ergo",
+      "decl": "ptynativeStartWithPTY",
+      "from": "\t\tlet launched = launch(fd, path, g, req)\n\t\tp.CloseSlave()\n",
+      "to": "\t\tlet launched = launch(fd, path, g, req)\n\t\tp.Close()\n",
+      "rule": "A command launched on a terminal, or refused at its launch, leaves this process's own slave handle closed and the master open, as Go's releaseParentSlave does: while the parent holds the slave, the master's reads never end.",
+      "killers": [
+        "std/exec:law:PTYLaunchReleasesTheParentsSlave"
+      ]
     }
   ]
 }
