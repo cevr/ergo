@@ -3,24 +3,23 @@ import compiler/check/store
 import compiler/nb2/mir
 import compiler/syntax
 import dense
-import option
 import strings
 
 // std/actor's start and its Actor handle on the native route
-// (docs/specs/native-backend/actor-rows.md, AR-4: rows 2, 2a to 2d, 2h, 3
-// and 14). start lowers to an actor cell (ergo_actor_m_new) and its
-// runner, a task whose body steps the machine: it takes the next signal,
-// runs step and kind, and, as the Go route's runner orders it (rule 17),
-// gives a Tell's, an Emit's or a Done's output to out before it commits
-// next and answers an Ask. The handle's Send, Ask, State, Stop and Drain
-// and live queue envelopes the runner answers in inbox order. The
-// interpreter models the cell (interp/actor.ergo); the compiled tier's
-// ErgoActorSpec and trampolines over compiler/nativert/actor.c are AR-4b,
-// and the emitter refuses the model's calls by that name.
+// (docs/specs/native-backend/actor-rows.md, AR-4 and the closure form:
+// rows 2, 2a to 2d, 2h, 3 and 14). start lowers to one turn closure
+// (actorclo.ergo) and ergo_actor_clo_start: each turn runs step and kind
+// on the state's and the signal's boxes and, as the Go route's runner
+// orders it (rule 17), gives a Tell's, an Emit's or a Done's output to out
+// before it answers the next state; a step that fails fails the turn with
+// its failure's box. The handle's Send, Ask, State, Stop and Drain are the
+// ergo_actor_clo_* calls. Both tiers run the same turn: the interpreter
+// models the clo_* calls (interp/actor.ergo), the compiled tier calls
+// compiler/nativert/actor_clo.c (emit/actor.ergo).
 //
-// What AR-4 does not lower is refused by name with its unit: a limit
-// above 0 (supervision, AR-9), a state with a timer or a work (AR-6), a
-// state with an exit action (AR-7), and a step that fails (AR-4b).
+// What is not lowered is refused by name with its unit: a limit above 0
+// (supervision, AR-9), a state with a timer or a work (AR-6), and a state
+// with an exit action (AR-7).
 
 let actorsStart = "github.com/cevr/ergo/runtime/v1.MachineSupervise"
 
@@ -196,131 +195,6 @@ func actorsStartBody(pb mut Pb, fb mut Fb, ops []dense.ID[store.TKey], targs []i
 	try actorcloStart(pb, fb, ops, name, pos)
 }
 
-// actorsRunner is the function of start's runner task at sf's instance:
-// over the captures (the actor, step, kind, next, out, delay, workOf,
-// hasWork, hasExit) and start's capabilities, it steps each signal the
-// runner takes, and ends the actor when the take gives 0.
-func actorsRunner(pb mut Pb, sf mut Fb, ops []dense.ID[store.TKey], name string, pos mir.Pos) int fails Refused {
-	let mut key = "nb2.actor.runner[" + name
-	for t in sf.locals[0:sf.params] {
-		key = key + "," + pb.tab.Types[t].Key
-	}
-	key = key + "]"
-	match pb.byKey.Get(key) {
-	case option.Some as i:
-		return i.Value
-	case option.None:
-	}
-	let mut fb = try newFb(pb, sf.pkg, sf.file, sf.subst, 9)
-	fb.pos = pos
-	let h = newLocal(&fb, sf.result)
-	let mut cs = []int{}
-	for p in []int{4, 12, 13, 14, 6, 7, 8, 10} {
-		cs = cs.Append(newLocal(&fb, sf.locals[p]))
-	}
-	let step = cs[0]
-	let kind = cs[1]
-	let next = cs[2]
-	let out = cs[3]
-	let delay = cs[4]
-	let workOf = cs[5]
-	let hasWork = cs[6]
-	let hasExit = cs[7]
-	try capParams(pb, &fb, ops[ops.Len()-1])
-	let tS = sf.locals[0]
-	let tE = sf.subst[1]
-	let refuseL = newLabel(&fb)
-	let refuseTimed = newLabel(&fb)
-	let refuseWork = newLabel(&fb)
-	let top = newLabel(&fb)
-	let endL = newLabel(&fb)
-	let answerL = newLabel(&fb)
-	let doneL = newLabel(&fb)
-	let commitL = newLabel(&fb)
-	let k = newLocal(&fb, mir.TInt)
-	let s = newLocal(&fb, tS)
-	label(&fb, top)
-	emit(&fb, mir.Ins{..ins(mir.OExt, k, -1, -1, -1), Xs: []int{h}, S: "ergo_actor_m_take"})
-	actorsIf(&fb, k, 0, endL)
-	let e = actorsExt(&fb, tE, "ergo_actor_m_signal", []int{h})
-	emit(&fb, mir.Ins{..ins(mir.OExt, s, -1, -1, -1), Xs: []int{h}, S: "ergo_actor_m_get"})
-	let d = try actorsCall(pb, &fb, ops[4], step, []int{s, e})
-	let kd = try actorsCall(pb, &fb, ops[12], kind, []int{d})
-	// Ignore (3) and Reject (4) commit nothing.
-	actorsIf(&fb, kd, 3, answerL)
-	actorsIf(&fb, kd, 4, answerL)
-	actorsIf(&fb, kd, 5, doneL)
-	let told = newLabel(&fb)
-	let untold = newLabel(&fb)
-	actorsIf(&fb, kd, 2, told)
-	actorsIf(&fb, kd, 6, told)
-	emit(&fb, ins(mir.OJump, -1, untold, -1, -1))
-	label(&fb, told)
-	let _ = try actorsCall(pb, &fb, ops[14], out, []int{d})
-	label(&fb, untold)
-	// An Enter (0) or an Emit (2) ends the entry: its exit action first.
-	let entered = newLabel(&fb)
-	actorsIf(&fb, kd, 0, entered)
-	actorsIf(&fb, kd, 2, entered)
-	emit(&fb, ins(mir.OJump, -1, commitL, -1, -1))
-	label(&fb, entered)
-	let hx = try actorsCall(pb, &fb, ops[10], hasExit, []int{s})
-	let stays = newLabel(&fb)
-	emit(&fb, ins(mir.OBranch, -1, hx, refuseL, stays))
-	label(&fb, stays)
-	let s2 = try actorsCall(pb, &fb, ops[13], next, []int{s, d})
-	let _ = actorsExt(&fb, -1, "ergo_actor_m_commit", []int{h, s2})
-	let (timed, worked) = try actorsTimed(pb, &fb, ops, delay, workOf, hasWork, s2)
-	let untimed = newLabel(&fb)
-	emit(&fb, ins(mir.OBranch, -1, timed, refuseTimed, untimed))
-	label(&fb, untimed)
-	emit(&fb, ins(mir.OBranch, -1, worked, refuseWork, answerL))
-	// A Stay (1) or a Tell (6) commits and keeps the entry.
-	label(&fb, commitL)
-	let s3 = try actorsCall(pb, &fb, ops[13], next, []int{s, d})
-	let _ = actorsExt(&fb, -1, "ergo_actor_m_commit", []int{h, s3})
-	label(&fb, answerL)
-	let _ = actorsExt(&fb, -1, "ergo_actor_m_answer", []int{h, d})
-	emit(&fb, ins(mir.OJump, -1, top, -1, -1))
-	// Done (5): its output, the entry's exit action, the answer, the end.
-	label(&fb, doneL)
-	let _ = try actorsCall(pb, &fb, ops[14], out, []int{d})
-	let hd = try actorsCall(pb, &fb, ops[10], hasExit, []int{s})
-	let finish = newLabel(&fb)
-	emit(&fb, ins(mir.OBranch, -1, hd, refuseL, finish))
-	label(&fb, finish)
-	let _ = actorsExt(&fb, -1, "ergo_actor_m_answer", []int{h, d})
-	actorsExitEnd(pb, &fb, h, d)
-	emit(&fb, ins(mir.ORet, -1, -1, -1, -1))
-	// A Stop, or a drained queue: the last entry's exit action, the end.
-	label(&fb, endL)
-	let sl = actorsExt(&fb, tS, "ergo_actor_m_get", []int{h})
-	let he = try actorsCall(pb, &fb, ops[10], hasExit, []int{sl})
-	let ends = newLabel(&fb)
-	emit(&fb, ins(mir.OBranch, -1, he, refuseL, ends))
-	label(&fb, ends)
-	actorsExitEnd(pb, &fb, h, -1)
-	emit(&fb, ins(mir.ORet, -1, -1, -1, -1))
-	label(&fb, refuseL)
-	let _ = actorsExt(&fb, -1, "ergo_actor_m_refuse", []int{h, constStr(pb, &fb, "actor.start: a state with an exit action waits on AR-7")})
-	emit(&fb, ins(mir.ORet, -1, -1, -1, -1))
-	label(&fb, refuseTimed)
-	let _ = actorsExt(&fb, -1, "ergo_actor_m_refuse", []int{h, constStr(pb, &fb, "actor.start: a state with a timer (After) waits on AR-6")})
-	emit(&fb, ins(mir.ORet, -1, -1, -1, -1))
-	label(&fb, refuseWork)
-	let _ = actorsExt(&fb, -1, "ergo_actor_m_refuse", []int{h, constStr(pb, &fb, "actor.start: a state with a work waits on AR-6")})
-	emit(&fb, ins(mir.ORet, -1, -1, -1, -1))
-	let mut muts = []bool{}
-	for _ in 0..fb.params {
-		muts = muts.Append(false)
-	}
-	let i = pb.funcs.Len()
-	pb.funcs = pb.funcs.Append(mir.Func{..mir.NewFunc(key, fb.params, fb.locals, mir.TUnit, []int{}, fb.code, fb.labels), MutArgs: muts, Pos: pos})
-	pb.keys = pb.keys.Append(key)
-	pb.byKey = pb.byKey.Put(key, i)
-	i
-}
-
 // actorsMethod is the call x.name(args) on the actor handle x of type rt
 // (std/actor's Actor[S, E, D, F]): Send, Ask, State, Stop and Drain; any
 // other operation is refused by name with its unit (actorWaits).
@@ -338,51 +212,4 @@ func actorsMethod(pb mut Pb, fb mut Fb, n dense.ID[syntax.Node], ce syntax.CallE
 	}
 	let h = try exprTo(pb, fb, se.X, rt)
 	try actorcloMethod(pb, fb, n, ce, se, rt, name, h)
-}
-
-// actorsStatusFn is the function that runs the actor call sym on its
-// parameters (of the types ps) and gives its value (of type vt; -1 for
-// none), failing Stopped (of type stopped) on a status of 1.
-func actorsStatusFn(pb mut Pb, at int, pos mir.Pos, sym string, ps []int, vt int, stopped int) int fails Refused {
-	let mut key = "nb2.actor." + sym + "["
-	for p in ps {
-		key = key + pb.tab.Types[p].Key + ","
-	}
-	key = key + (if vt < 0 { "" } else { pb.tab.Types[vt].Key }) + "]"
-	match pb.byKey.Get(key) {
-	case option.Some as i:
-		return i.Value
-	case option.None:
-	}
-	let result = if vt < 0 { mir.TUnit } else { vt }
-	let mut fb = try newFb(pb, at, 0, []int{}, ps.Len())
-	fb.pos = pos
-	let mut xs = []int{}
-	let mut muts = []bool{}
-	for p in ps {
-		xs = xs.Append(newLocal(&fb, p))
-		muts = muts.Append(false)
-	}
-	fb.result = result
-	fb.failset = []int{stopped}
-	let st = newLocal(&fb, mir.TInt)
-	let mut v = -1
-	if vt >= 0 {
-		let r = actorsExt(&fb, mir.TupleOf(&pb.tab, []int{mir.TInt, vt}), sym, xs)
-		emit(&fb, ins(mir.OField, st, r, 0, -1))
-		v = newLocal(&fb, vt)
-		emit(&fb, ins(mir.OField, v, r, 1, -1))
-	} else {
-		emit(&fb, mir.Ins{..ins(mir.OExt, st, -1, -1, -1), Xs: xs, S: sym})
-	}
-	let no = newLabel(&fb)
-	statusIs(&fb, st, 0, no)
-	emit(&fb, ins(mir.ORet, -1, v, -1, -1))
-	label(&fb, no)
-	failWith(&fb, stopped, 0)
-	let fi = pb.funcs.Len()
-	pb.funcs = pb.funcs.Append(mir.Func{..mir.NewFunc(key, ps.Len(), fb.locals, result, []int{stopped}, fb.code, fb.labels), MutArgs: muts, Pos: pos})
-	pb.keys = pb.keys.Append(key)
-	pb.byKey = pb.byKey.Put(key, fi)
-	fi
 }

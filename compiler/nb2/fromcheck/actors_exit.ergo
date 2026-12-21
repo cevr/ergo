@@ -3,12 +3,9 @@ import compiler/nb2/mir
 // std/actor's exit readers and OnEnd on the native route
 // (docs/specs/native-backend/actor-rows.md, AR-5: rows 13 and 16 to 22):
 // Ended, exitKind, final, failure, defectOf, exitDefect and OnEnd lower to
-// the actor cell's calls (interp/actor_exit.ergo models them), and the
-// runner's end (actorsExitEnd) keeps the Go route's order
-// (runtime/v1/actor.go ActorOnEnd, finish): the exit is recorded, the end
-// takes its actions, each OnEnd action runs on the runner in the order
-// the calls came, and only then is the end published, so Stop, Drain and
-// ExitOf return after the last action. The compiled tier refuses the
+// the actor cell's calls (interp/actor_exit.ergo models them); the
+// actor's end, in the Go route's order (runtime/v1/actor.go ActorOnEnd,
+// finish), is the interpreter's model loop (interp/actor.ergo). The compiled tier refuses the
 // cell's calls with AR-4b's name (emit/extern.ergo).
 
 let actorsExitV1 = "github.com/cevr/ergo/runtime/v1."
@@ -45,28 +42,4 @@ func actorsExitBody(pb mut Pb, fb mut Fb, target string) fails Refused {
 	let sym = if name == "ActorEnded" { "ergo_actor_m_ended" } else if name == "ActorExitKind" { "ergo_actor_m_exit_kind" } else if name == "ActorFinal" { "ergo_actor_m_final" } else if name == "ActorDefectReason" { "ergo_actor_m_defect_text" } else { "ergo_actor_m_defect" }
 	let r = actorsExt(fb, fb.result, sym, []int{0})
 	emit(fb, ins(mir.ORet, -1, r, -1, -1))
-}
-
-// actorsExitEnd is the runner's end of the actor local h in fb: the Done
-// local d (-1: none) recorded as the exit, the end's actions taken and
-// run in order on the runner, then the end published.
-func actorsExitEnd(pb mut Pb, fb mut Fb, h int, d int) {
-	if d >= 0 {
-		let _ = actorsExt(fb, -1, "ergo_actor_m_final_set", []int{h, d})
-	}
-	let _ = actorsExt(fb, -1, "ergo_actor_m_end_take", []int{h})
-	let ft = mir.FuncOf(&pb.tab, []int{}, mir.TUnit, false)
-	let top = newLabel(fb)
-	let out = newLabel(fb)
-	label(fb, top)
-	let r = actorsExt(fb, mir.TupleOf(&pb.tab, []int{mir.TInt, ft}), "ergo_actor_m_end_next", []int{h})
-	let st = newLocal(fb, mir.TInt)
-	emit(fb, ins(mir.OField, st, r, 0, -1))
-	statusIs(fb, st, 0, out)
-	let f = newLocal(fb, ft)
-	emit(fb, ins(mir.OField, f, r, 1, -1))
-	emit(fb, mir.Ins{..ins(mir.OCallClo, unitLocal(fb), f, -1, -1), Xs: []int{}})
-	emit(fb, ins(mir.OJump, -1, top, -1, -1))
-	label(fb, out)
-	let _ = actorsExt(fb, -1, "ergo_actor_m_end", []int{h})
 }
