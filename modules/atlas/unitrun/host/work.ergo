@@ -195,10 +195,10 @@ func WorkPass(store memory.Store, h Host, stopping sync.Ref[bool], see func(s Sa
 	let o = try onHost(h)
 	let mut lines = []string{}
 	with context {
-		fs.Files:         o.Files,
-		fs.Writes:        o.Files,
-		exec.Runner:      o.Run,
-		tools.Approver:   tools.AlwaysApprove,
+		fs.Files:       o.Files,
+		fs.Writes:      o.Files,
+		exec.Runner:    o.Run,
+		tools.Approver: tools.AlwaysApprove,
 	} {
 		let mut moved = true
 		for moved && !stop() {
