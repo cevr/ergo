@@ -1,0 +1,452 @@
+import github.com/cevr/ergo/modules/atlas/api/apiapi
+import github.com/cevr/ergo/modules/atlas/api/apimcp
+
+law ZzsKThreadCreate(r apiapi.Request) {
+	match r {
+	case apiapi.ThreadCreateRequest:
+		apimcp.FitsSchema(r) && apimcp.RoundTrips(r)
+	case _:
+		true
+	}
+}
+
+law ZzsKThreadGet(r apiapi.Request) {
+	match r {
+	case apiapi.ThreadGetRequest:
+		apimcp.FitsSchema(r) && apimcp.RoundTrips(r)
+	case _:
+		true
+	}
+}
+
+law ZzsKThreadList(r apiapi.Request) {
+	match r {
+	case apiapi.ThreadListRequest:
+		apimcp.FitsSchema(r) && apimcp.RoundTrips(r)
+	case _:
+		true
+	}
+}
+
+law ZzsKThreadArchive(r apiapi.Request) {
+	match r {
+	case apiapi.ThreadArchiveRequest:
+		apimcp.FitsSchema(r) && apimcp.RoundTrips(r)
+	case _:
+		true
+	}
+}
+
+law ZzsKDriverSwitch(r apiapi.Request) {
+	match r {
+	case apiapi.DriverSwitchRequest:
+		apimcp.FitsSchema(r) && apimcp.RoundTrips(r)
+	case _:
+		true
+	}
+}
+
+law ZzsKPromptEnqueue(r apiapi.Request) {
+	match r {
+	case apiapi.PromptEnqueueRequest:
+		apimcp.FitsSchema(r) && apimcp.RoundTrips(r)
+	case _:
+		true
+	}
+}
+
+law ZzsKPromptDequeue(r apiapi.Request) {
+	match r {
+	case apiapi.PromptDequeueRequest:
+		apimcp.FitsSchema(r) && apimcp.RoundTrips(r)
+	case _:
+		true
+	}
+}
+
+law ZzsKTurnStart(r apiapi.Request) {
+	match r {
+	case apiapi.TurnStartRequest:
+		apimcp.FitsSchema(r) && apimcp.RoundTrips(r)
+	case _:
+		true
+	}
+}
+
+law ZzsKTurnStep(r apiapi.Request) {
+	match r {
+	case apiapi.TurnStepRequest:
+		apimcp.FitsSchema(r) && apimcp.RoundTrips(r)
+	case _:
+		true
+	}
+}
+
+law ZzsKSubagentTreeInit(r apiapi.Request) {
+	match r {
+	case apiapi.SubagentTreeInitRequest:
+		apimcp.FitsSchema(r) && apimcp.RoundTrips(r)
+	case _:
+		true
+	}
+}
+
+law ZzsKSubagentSpawn(r apiapi.Request) {
+	match r {
+	case apiapi.SubagentSpawnRequest:
+		apimcp.FitsSchema(r) && apimcp.RoundTrips(r)
+	case _:
+		true
+	}
+}
+
+law ZzsKSubagentControlHandle(r apiapi.Request) {
+	match r {
+	case apiapi.SubagentControlHandleRequest:
+		apimcp.FitsSchema(r) && apimcp.RoundTrips(r)
+	case _:
+		true
+	}
+}
+
+law ZzsKSubagentSettleHandle(r apiapi.Request) {
+	match r {
+	case apiapi.SubagentSettleHandleRequest:
+		apimcp.FitsSchema(r) && apimcp.RoundTrips(r)
+	case _:
+		true
+	}
+}
+
+law ZzsKSubagentHandBack(r apiapi.Request) {
+	match r {
+	case apiapi.SubagentHandBackRequest:
+		apimcp.FitsSchema(r) && apimcp.RoundTrips(r)
+	case _:
+		true
+	}
+}
+
+law ZzsKSubagentTreeGet(r apiapi.Request) {
+	match r {
+	case apiapi.SubagentTreeGetRequest:
+		apimcp.FitsSchema(r) && apimcp.RoundTrips(r)
+	case _:
+		true
+	}
+}
+
+law ZzsKHandleOpen(r apiapi.Request) {
+	match r {
+	case apiapi.HandleOpenRequest:
+		apimcp.FitsSchema(r) && apimcp.RoundTrips(r)
+	case _:
+		true
+	}
+}
+
+law ZzsKHandleSettle(r apiapi.Request) {
+	match r {
+	case apiapi.HandleSettleRequest:
+		apimcp.FitsSchema(r) && apimcp.RoundTrips(r)
+	case _:
+		true
+	}
+}
+
+law ZzsKHandleList(r apiapi.Request) {
+	match r {
+	case apiapi.HandleListRequest:
+		apimcp.FitsSchema(r) && apimcp.RoundTrips(r)
+	case _:
+		true
+	}
+}
+
+law ZzsKOwnerCallsRetire(r apiapi.Request) {
+	match r {
+	case apiapi.OwnerCallsRetireRequest:
+		apimcp.FitsSchema(r) && apimcp.RoundTrips(r)
+	case _:
+		true
+	}
+}
+
+law ZzsKQuestionAsk(r apiapi.Request) {
+	match r {
+	case apiapi.QuestionAskRequest:
+		apimcp.FitsSchema(r) && apimcp.RoundTrips(r)
+	case _:
+		true
+	}
+}
+
+law ZzsKQuestionAnswer(r apiapi.Request) {
+	match r {
+	case apiapi.QuestionAnswerRequest:
+		apimcp.FitsSchema(r) && apimcp.RoundTrips(r)
+	case _:
+		true
+	}
+}
+
+law ZzsKQuestionWithdraw(r apiapi.Request) {
+	match r {
+	case apiapi.QuestionWithdrawRequest:
+		apimcp.FitsSchema(r) && apimcp.RoundTrips(r)
+	case _:
+		true
+	}
+}
+
+law ZzsKQuestionList(r apiapi.Request) {
+	match r {
+	case apiapi.QuestionListRequest:
+		apimcp.FitsSchema(r) && apimcp.RoundTrips(r)
+	case _:
+		true
+	}
+}
+
+law ZzsKPoolAccountUpsert(r apiapi.Request) {
+	match r {
+	case apiapi.PoolAccountUpsertRequest:
+		apimcp.FitsSchema(r) && apimcp.RoundTrips(r)
+	case _:
+		true
+	}
+}
+
+law ZzsKPoolHoldOpen(r apiapi.Request) {
+	match r {
+	case apiapi.PoolHoldOpenRequest:
+		apimcp.FitsSchema(r) && apimcp.RoundTrips(r)
+	case _:
+		true
+	}
+}
+
+law ZzsKPoolHoldTransition(r apiapi.Request) {
+	match r {
+	case apiapi.PoolHoldTransitionRequest:
+		apimcp.FitsSchema(r) && apimcp.RoundTrips(r)
+	case _:
+		true
+	}
+}
+
+law ZzsKStartSteer(r apiapi.Request) {
+	match r {
+	case apiapi.StartSteerRequest:
+		apimcp.FitsSchema(r) && apimcp.RoundTrips(r)
+	case _:
+		true
+	}
+}
+
+law ZzsKUnitSteer(r apiapi.Request) {
+	match r {
+	case apiapi.UnitSteerRequest:
+		apimcp.FitsSchema(r) && apimcp.RoundTrips(r)
+	case _:
+		true
+	}
+}
+
+law ZzsKUnitNext(r apiapi.Request) {
+	match r {
+	case apiapi.UnitNextRequest:
+		apimcp.FitsSchema(r) && apimcp.RoundTrips(r)
+	case _:
+		true
+	}
+}
+
+law ZzsKNoticeTake(r apiapi.Request) {
+	match r {
+	case apiapi.NoticeTakeRequest:
+		apimcp.FitsSchema(r) && apimcp.RoundTrips(r)
+	case _:
+		true
+	}
+}
+
+law ZzsKNoticeAck(r apiapi.Request) {
+	match r {
+	case apiapi.NoticeAckRequest:
+		apimcp.FitsSchema(r) && apimcp.RoundTrips(r)
+	case _:
+		true
+	}
+}
+
+law ZzsKUnitRun(r apiapi.Request) {
+	match r {
+	case apiapi.UnitRunRequest:
+		apimcp.FitsSchema(r) && apimcp.RoundTrips(r)
+	case _:
+		true
+	}
+}
+
+law ZzsKPlanRun(r apiapi.Request) {
+	match r {
+	case apiapi.PlanRunRequest:
+		apimcp.FitsSchema(r) && apimcp.RoundTrips(r)
+	case _:
+		true
+	}
+}
+
+law ZzsKPlanStatus(r apiapi.Request) {
+	match r {
+	case apiapi.PlanStatusRequest:
+		apimcp.FitsSchema(r) && apimcp.RoundTrips(r)
+	case _:
+		true
+	}
+}
+
+law ZzsKLogin(r apiapi.Request) {
+	match r {
+	case apiapi.LoginRequest:
+		apimcp.FitsSchema(r) && apimcp.RoundTrips(r)
+	case _:
+		true
+	}
+}
+
+law ZzsKHoldDown(r apiapi.Request) {
+	match r {
+	case apiapi.HoldDownRequest:
+		apimcp.FitsSchema(r) && apimcp.RoundTrips(r)
+	case _:
+		true
+	}
+}
+
+law ZzsKHoldRelease(r apiapi.Request) {
+	match r {
+	case apiapi.HoldReleaseRequest:
+		apimcp.FitsSchema(r) && apimcp.RoundTrips(r)
+	case _:
+		true
+	}
+}
+
+law ZzsKContextMeter(r apiapi.Request) {
+	match r {
+	case apiapi.ContextMeterRequest:
+		apimcp.FitsSchema(r) && apimcp.RoundTrips(r)
+	case _:
+		true
+	}
+}
+
+law ZzsKPoolView(r apiapi.Request) {
+	match r {
+	case apiapi.PoolViewRequest:
+		apimcp.FitsSchema(r) && apimcp.RoundTrips(r)
+	case _:
+		true
+	}
+}
+
+law ZzsKKernelSnapshotSave(r apiapi.Request) {
+	match r {
+	case apiapi.KernelSnapshotSaveRequest:
+		apimcp.FitsSchema(r) && apimcp.RoundTrips(r)
+	case _:
+		true
+	}
+}
+
+law ZzsKKernelCutRecord(r apiapi.Request) {
+	match r {
+	case apiapi.KernelCutRecordRequest:
+		apimcp.FitsSchema(r) && apimcp.RoundTrips(r)
+	case _:
+		true
+	}
+}
+
+law ZzsKKernelView(r apiapi.Request) {
+	match r {
+	case apiapi.KernelViewRequest:
+		apimcp.FitsSchema(r) && apimcp.RoundTrips(r)
+	case _:
+		true
+	}
+}
+
+law ZzsKLeaseAcquire(r apiapi.Request) {
+	match r {
+	case apiapi.LeaseAcquireRequest:
+		apimcp.FitsSchema(r) && apimcp.RoundTrips(r)
+	case _:
+		true
+	}
+}
+
+law ZzsKBootReconcile(r apiapi.Request) {
+	match r {
+	case apiapi.BootReconcileRequest:
+		apimcp.FitsSchema(r) && apimcp.RoundTrips(r)
+	case _:
+		true
+	}
+}
+
+law ZzsKBootStatus(r apiapi.Request) {
+	match r {
+	case apiapi.BootStatusRequest:
+		apimcp.FitsSchema(r) && apimcp.RoundTrips(r)
+	case _:
+		true
+	}
+}
+
+law ZzsKHostCapacityGet(r apiapi.Request) {
+	match r {
+	case apiapi.HostCapacityGetRequest:
+		apimcp.FitsSchema(r) && apimcp.RoundTrips(r)
+	case _:
+		true
+	}
+}
+
+law ZzsKWellnessReportGet(r apiapi.Request) {
+	match r {
+	case apiapi.WellnessReportGetRequest:
+		apimcp.FitsSchema(r) && apimcp.RoundTrips(r)
+	case _:
+		true
+	}
+}
+
+law ZzsKMcpTokenMint(r apiapi.Request) {
+	match r {
+	case apiapi.McpTokenMintRequest:
+		apimcp.FitsSchema(r) && apimcp.RoundTrips(r)
+	case _:
+		true
+	}
+}
+
+law ZzsKMcpTokenRevoke(r apiapi.Request) {
+	match r {
+	case apiapi.McpTokenRevokeRequest:
+		apimcp.FitsSchema(r) && apimcp.RoundTrips(r)
+	case _:
+		true
+	}
+}
+
+law ZzsKMcpTokenList(r apiapi.Request) {
+	match r {
+	case apiapi.McpTokenListRequest:
+		apimcp.FitsSchema(r) && apimcp.RoundTrips(r)
+	case _:
+		true
+	}
+}

@@ -1,0 +1,10 @@
+import json
+import github.com/cevr/ergo/modules/atlas/api/apiapi
+
+type zzs2A { X string }
+
+type zzs2B { Y string }
+
+func zzs2Enc[T](v T) string needs wired[T] { json.Encode(json.Codec[T]{MaxBytes: 0, MaxDepth: 0}, v) }
+
+law Zzs2Own(r apiapi.Request) { zzs2Enc(zzs2A{X: "a"}) == "{\"x\":\"a\"}" && zzs2Enc(zzs2B{Y: "b"}) == "{\"y\":\"b\"}" }
