@@ -196,6 +196,86 @@
       "killers": [
         "modules/sqlite/sqlite:law:heldFilesChecks.HeldFilesRemoveBelowTheirRoot"
       ]
+    },
+    {
+      "name": "csqlite-column-read-short",
+      "origin": "wf10 MODULES-SQLITE-CSQLITE-BINDS-THE-C-LIBRARY",
+      "file": "modules/sqlite/csqlite/stmt.ergo",
+      "from": "\tlet n = int(cColumnBytes(s.raw, at))\n",
+      "to": "\tlet n = int(cColumnBytes(s.raw, at)) / 2\n",
+      "rule": "A text or blob column is read with its whole length (sqlite3_column_bytes), zero bytes included: csqlite law Engine.BoundValuesReadBackThroughSelect.",
+      "anchor": {
+        "tests": [
+          "modules/sqlite/csqlite:law:Engine.BoundValuesReadBackThroughSelect"
+        ]
+      },
+      "killers": [
+        "modules/sqlite/csqlite:law:Engine.BoundValuesReadBackThroughSelect"
+      ]
+    },
+    {
+      "name": "csqlite-blob-read-as-text",
+      "origin": "wf10 MODULES-SQLITE-CSQLITE-BINDS-THE-C-LIBRARY",
+      "file": "modules/sqlite/csqlite/stmt.ergo",
+      "from": "\t\treturn Blob{s.stmtBytes(cColumnBlob(s.raw, at), at)}\n",
+      "to": "\t\treturn Text{strings.FromBytes(s.stmtBytes(cColumnBlob(s.raw, at), at))}\n",
+      "rule": "A BLOB column reads back as a Blob, not as text: csqlite law Engine.BoundValuesReadBackThroughSelect.",
+      "anchor": {
+        "tests": [
+          "modules/sqlite/csqlite:law:Engine.BoundValuesReadBackThroughSelect"
+        ]
+      },
+      "killers": [
+        "modules/sqlite/csqlite:law:Engine.BoundValuesReadBackThroughSelect"
+      ]
+    },
+    {
+      "name": "csqlite-float-read-as-null",
+      "origin": "wf10 MODULES-SQLITE-CSQLITE-BINDS-THE-C-LIBRARY",
+      "file": "modules/sqlite/csqlite/stmt.ergo",
+      "from": "\tif kind == int32(2) {\n",
+      "to": "\tif kind == int32(-2) {\n",
+      "rule": "A FLOAT column (SQLITE_FLOAT, 2) reads back as a Float: csqlite law Engine.BoundValuesReadBackThroughSelect.",
+      "anchor": {
+        "tests": [
+          "modules/sqlite/csqlite:law:Engine.BoundValuesReadBackThroughSelect"
+        ]
+      },
+      "killers": [
+        "modules/sqlite/csqlite:law:Engine.BoundValuesReadBackThroughSelect"
+      ]
+    },
+    {
+      "name": "csqlite-bool-bound-inverted",
+      "origin": "wf10 MODULES-SQLITE-CSQLITE-BINDS-THE-C-LIBRARY",
+      "file": "modules/sqlite/csqlite/stmt.ergo",
+      "from": "\t\tcBindInt64(s.raw, at, if b.B { int64(1) } else { int64(0) })\n",
+      "to": "\t\tcBindInt64(s.raw, at, if b.B { int64(0) } else { int64(1) })\n",
+      "rule": "A Bool binds as the integer 1 for true and 0 for false: csqlite law Engine.BoundValuesReadBackThroughSelect.",
+      "anchor": {
+        "tests": [
+          "modules/sqlite/csqlite:law:Engine.BoundValuesReadBackThroughSelect"
+        ]
+      },
+      "killers": [
+        "modules/sqlite/csqlite:law:Engine.BoundValuesReadBackThroughSelect"
+      ]
+    },
+    {
+      "name": "csqlite-constraint-mapped-to-other",
+      "origin": "wf10 MODULES-SQLITE-CSQLITE-BINDS-THE-C-LIBRARY",
+      "file": "modules/sqlite/csqlite/failure.ergo",
+      "from": "\tif primary == 19 {\n",
+      "to": "\tif primary == -19 {\n",
+      "rule": "A result code whose primary code is SQLITE_CONSTRAINT (19) fails Constraint, not Other: csqlite law Engine.ConstraintViolationIsATypedFailure.",
+      "anchor": {
+        "tests": [
+          "modules/sqlite/csqlite:law:Engine.ConstraintViolationIsATypedFailure"
+        ]
+      },
+      "killers": [
+        "modules/sqlite/csqlite:law:Engine.ConstraintViolationIsATypedFailure"
+      ]
     }
   ]
 }
