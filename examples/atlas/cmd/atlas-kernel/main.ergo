@@ -12,7 +12,9 @@
 // attaches; one it cannot read is the empty string, and a cell's relative
 // (or `~`) path then stays as the cell named it.
 //
-// Build: internal/experimental/kernelprobe/native/build_worker.sh OUT.
+// Build: modules/atlas/kernel/luauvm/native/build_worker.sh OUT, which
+// builds libluau_c.so beside the worker; the loader must find it there
+// (LD_LIBRARY_PATH) or in a system folder.
 
 import github.com/cevr/ergo/modules/atlas/kernel/luauvm
 import github.com/cevr/ergo/modules/atlas/kernel/worker
@@ -20,7 +22,7 @@ import io
 import os
 import pace
 
-func main() needs io.Console | os.Ambient | go.Foreign {
+func main() needs io.Console | os.Ambient | c.Foreign {
 	let process = os.NewHost()
 	let dir = process.Getwd() catch {
 	case os.NoWorkdir:

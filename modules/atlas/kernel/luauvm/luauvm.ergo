@@ -1,26 +1,50 @@
 // Package luauvm provides the kernel worker's VM (worker.VM) with the Luau
-// VM: its Go package, shim, holds it behind the C ABI's session entries
-// (internal/experimental/kernelprobe/native/include/kp_abi.h) through cgo,
-// and this package reads the stops the ABI reports. Built without cgo the
-// shim has no VM, and every cell stops as refused.
+// VM, called through the C ABI's session entries (native/include/kp_abi.h,
+// declared extern c in abi.ergo), and reads the stops the ABI reports. The
+// library is libluau_c.so, which native/build_worker.sh builds beside the
+// worker; a process the loader cannot give it does not start.
 
-import go github.com/cevr/ergo/modules/atlas/kernel/luauvm/shim
 import github.com/cevr/ergo/modules/atlas/kernel/worker
 import json
 import option
 import strconv
 import strings
+import sync
 
-// Luau is the process's one Luau VM.
-type Luau {} implements worker.VM
+// Luau is the process's one Luau VM: its session, none before Open and
+// after Close.
+type Luau { session sync.Ref[Option[abiSession]] } implements worker.VM
 
 // New is the process's Luau VM; Open makes its session.
-func New() Luau { Luau }
+func New() Luau { Luau{session: sync.NewRef[Option[abiSession]](None)} }
 
-func Open(_ Luau, session string, clock int64, seed int64, heapBytes int64) needs go.Foreign { shim.Open(session, clock, seed, heapBytes) }
+// noSession is the stop of a cell call with no session (before Open, or a
+// text C cannot read, one with a NUL).
+let noSession = "{\"state\":\"refused\",\"output\":[]}"
 
-func Start(_ Luau, cell string, code string, given worker.Given) worker.Stop needs go.Foreign {
-	ReadStop(shim.Start(cell, code, GivenText(given)))
+// Open makes the process's VM for the session, its clock, its seed and its
+// heap limit; an open VM is closed first. A VM that cannot be made under the
+// limit is no session.
+func Open(l Luau, session string, clock int64, seed int64, heapBytes int64) needs c.Foreign {
+	l.Close()
+	let s = abiSessionNew(c.CString(session), clock, seed, heapBytes) catch {
+	case c.InteriorNul:
+		None
+	}
+	l.session.Set(s)
+}
+
+func Start(l Luau, cell string, code string, given worker.Given) worker.Stop needs c.Foreign {
+	match l.session.Get() {
+	case Some as s:
+		let answer = abiCellStart(s.Value, c.CString(cell), code, c.CString(GivenText(given))) catch {
+		case c.InteriorNul:
+			None
+		}
+		ReadStop(abiText(answer, noSession))
+	case None:
+		ReadStop(noSession)
+	}
 }
 
 // GivenText is what the host gives a cell, as the ABI's JSON text: its
@@ -51,42 +75,113 @@ func GivenText(given worker.Given) string {
 	"{\"computeMs\":" + strconv.Itoa(given.ComputeMs) + ",\"outputChars\":" + strconv.Itoa(given.OutputChars) + ",\"tools\":[" + strings.Join(tools, ",") + "],\"withheld\":[" + strings.Join(withheld, ",") + "],\"clock\":" + strconv.FormatInt(given.Clock, 10) + cut + "}"
 }
 
-func Settle(_ Luau, n int, ok bool, value json.Value) needs go.Foreign {
-	shim.Settle(int64(n), ok, worker.Raw(value))
+func Settle(l Luau, n int, ok bool, value json.Value) needs c.Foreign {
+	match l.session.Get() {
+	case Some as s:
+		let flag = if ok { int32(1) } else { int32(0) }
+		abiCellSettle(s.Value, int64(n), flag, c.CString(worker.Raw(value))) catch {
+		case c.InteriorNul:
+		}
+	case None:
+	}
 }
 
-func SettleHeld(_ Luau, n int, handle string, tool string, message string) needs go.Foreign {
-	shim.SettleHeld(int64(n), handle, tool, message)
+func SettleHeld(l Luau, n int, handle string, tool string, message string) needs c.Foreign {
+	match l.session.Get() {
+	case Some as s:
+		abiCellSettleHeld(s.Value, int64(n), c.CString(handle), c.CString(tool), c.CString(message)) catch {
+		case c.InteriorNul:
+		}
+	case None:
+	}
 }
 
-func Resume(_ Luau, cell string) worker.Stop needs go.Foreign { ReadStop(shim.Resume(cell)) }
+func Resume(l Luau, cell string) worker.Stop needs c.Foreign {
+	match l.session.Get() {
+	case Some as s:
+		let answer = abiCellResume(s.Value, c.CString(cell)) catch {
+		case c.InteriorNul:
+			None
+		}
+		ReadStop(abiText(answer, noSession))
+	case None:
+		ReadStop(noSession)
+	}
+}
 
 // Cut drops the cell and returns its maps in flight, as the ABI's cut
 // answer writes them: each record's text, none when it reads no list.
-func Cut(_ Luau, cell string) []json.Raw needs go.Foreign {
-	let t = json.Decode(json.Codec[cutText]{MaxBytes: 0, MaxDepth: 0}, shim.Cut(cell)) catch {
+func Cut(l Luau, cell string) []json.Raw needs c.Foreign {
+	let body = match l.session.Get() {
+	case Some as s:
+		let answer = abiCellCut(s.Value, c.CString(cell)) catch {
+		case c.InteriorNul:
+			None
+		}
+		abiText(answer, noSession)
+	case None:
+		noSession
+	}
+	let t = json.Decode(json.Codec[cutText]{MaxBytes: 0, MaxDepth: 0}, body) catch {
 	case _:
 		return []json.Raw{}
 	}
 	t.Maps
 }
 
-func Interrupt(_ Luau, cell string) needs go.Foreign { shim.Interrupt(cell) }
+// Interrupt asks the VM to stop cell at its next interrupt point; an empty
+// cell says the host is gone. It reads no session, so another task may
+// call it while Start or Resume runs.
+func Interrupt(_ Luau, cell string) needs c.Foreign {
+	abiInterrupt(c.CString(cell)) catch {
+	case c.InteriorNul:
+	}
+}
 
 // cutText is the ABI's cut answer: each map record as its text.
 type cutText { Maps []json.Raw }
 
-func Close(_ Luau) needs go.Foreign { shim.Close() }
-
-func Snapshot(_ Luau, delta bool) worker.Snapshot needs go.Foreign { ReadSnapshot(shim.Snapshot(delta)) }
-
-func Restore(_ Luau, bindings []worker.Binding) []string needs go.Foreign {
-	texts(member(object(shim.Restore(restoreBindingsText(bindings))), "names"))
+// Close frees the VM.
+func Close(l Luau) needs c.Foreign {
+	match l.session.Get() {
+	case Some as s:
+		abiSessionFree(s.Value)
+	case None:
+	}
+	l.session.Set(None)
 }
 
-// restoreBindingsText encodes bindings as the JSON array text the shim's
-// Restore expects: each value goes as the text it came in, and the list is
-// joined once (one copy of the values' text, no tree).
+func Snapshot(l Luau, delta bool) worker.Snapshot needs c.Foreign {
+	match l.session.Get() {
+	case Some as s:
+		let flag = if delta { int32(1) } else { int32(0) }
+		ReadSnapshot(abiText(abiSessionSnapshot(s.Value, flag), noSnapshot))
+	case None:
+		ReadSnapshot(noSnapshot)
+	}
+}
+
+// noSnapshot and noRestore are the answers with no session: no globals.
+let noSnapshot = "{\"bindings\":[],\"omitted\":[],\"same\":[]}"
+let noRestore = "{\"names\":[]}"
+
+func Restore(l Luau, bindings []worker.Binding) []string needs c.Foreign {
+	let body = match l.session.Get() {
+	case Some as s:
+		let answer = abiSessionRestore(s.Value, c.CString(restoreBindingsText(bindings))) catch {
+		case c.InteriorNul:
+			None
+		}
+		abiText(answer, noRestore)
+	case None:
+		noRestore
+	}
+	texts(member(object(body), "names"))
+}
+
+// restoreBindingsText encodes bindings as the JSON array text the ABI's
+// kp_session_restore expects: each value goes as the text it came in, and
+// the list is joined once (one copy of the values' text, no tree).
 func restoreBindingsText(bindings []worker.Binding) string {
 	let mut parts = []string{"["}
 	for i, b in bindings {
@@ -97,7 +192,7 @@ func restoreBindingsText(bindings []worker.Binding) string {
 }
 
 // restoreValueTextAllocs is the heap allocation count of encoding a restore
-// call's bindings argument for the shim: its Count is the test's counter,
+// call's bindings argument for the ABI: its Count is the test's counter,
 // which only the test's ambient makes (testing/allocs.ergo).
 type restoreValueTextAllocs {
 	// Count is the mean number of heap allocations of one
@@ -105,8 +200,8 @@ type restoreValueTextAllocs {
 	Count(runs int, bs []worker.Binding) int,
 
 	// RestoreValueTextAllocationsDoNotScaleWithValueMembers: a restore hands
-	// each binding's value to the shim as the text it came in (Binding.Value
-	// is a json.Raw), so encoding the shim's bindings argument allocates the
+	// each binding's value to the ABI as the text it came in (Binding.Value
+	// is a json.Raw), so encoding the ABI's bindings argument allocates the
 	// same objects however many members one binding's value holds; rebuilding
 	// each value as a json.Value tree and writing it back
 	// (worker.Raw(b.Value.Wire())) allocates per member, and the count grows

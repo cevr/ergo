@@ -1,0 +1,91 @@
+// The C ABI of the kernel worker's Luau VM: the session entries of
+// native/include/kp_abi.h (built with native/luau_c/luau_c.cpp into
+// libluau_c.so by native/build_luau.sh or native/build_worker.sh), declared
+// as extern c and linked as the shared library the root module's ergo.mod
+// names (link c luau shared libluau_c.so). The written signature is the
+// whole contract (docs/spec/interop.md, C interop). Each declaration's C
+// prototype stands above it. A string parameter passes (ptr, len), which
+// meets kp_cell_start's (code, code_len); a c.CString is the NUL-terminated
+// copy every other text parameter reads. An answer is C's malloc'd JSON
+// text, copied with strlen and bcopy (abiText) and released with kp_free.
+//
+// Every entry is vouched wait none: the worker calls Interrupt from its
+// reader task while Start or Resume runs (kp_interrupt only sets the flag
+// the VM's interrupt reads), and a cell's run is compute the cell's own
+// compute bound stops, never a wait on I/O; the Go shim these replace was
+// wait none for the same reason.
+
+// abiSession is C's kp_session *, one VM.
+extern c luau type abiSession
+
+// abiAnswer is a JSON text the ABI answers (char *), the caller's to free.
+extern c luau type abiAnswer
+
+// kp_session* kp_session_new(const char* session_id, int64_t clock_ms, int64_t seed, int64_t heap_bytes);
+// ergo:wait none (vouched: makes the VM in memory and touches nothing else)
+extern c luau.kp_session_new func abiSessionNew(sessionID c.CString, clockMs int64, seed int64, heapBytes int64) Option[abiSession] fails c.InteriorNul needs c.Foreign
+
+// void kp_session_free(kp_session* s);
+// ergo:wait none (vouched: frees the VM's memory and touches nothing else)
+extern c luau.kp_session_free func abiSessionFree(s abiSession) needs c.Foreign
+
+// char* kp_cell_start(kp_session* s, const char* cell, const char* code, size_t code_len, const char* given_json);
+// ergo:wait none (vouched: runs the cell's compute, bounded by its own compute limit and stopped by kp_interrupt; no I/O)
+extern c luau.kp_cell_start func abiCellStart(s abiSession, cell c.CString, code string, givenJSON c.CString) Option[abiAnswer] fails c.InteriorNul needs c.Foreign
+
+// void kp_cell_settle(kp_session* s, int64_t call, int ok, const char* value_json);
+// ergo:wait none (vouched: records a value in the VM's memory, running nothing)
+extern c luau.kp_cell_settle func abiCellSettle(s abiSession, call int64, ok int32, valueJSON c.CString) fails c.InteriorNul needs c.Foreign
+
+// void kp_cell_settle_held(kp_session* s, int64_t call, const char* handle, const char* tool, const char* message);
+// ergo:wait none (vouched: records a value in the VM's memory, running nothing)
+extern c luau.kp_cell_settle_held func abiCellSettleHeld(s abiSession, call int64, handle c.CString, tool c.CString, message c.CString) fails c.InteriorNul needs c.Foreign
+
+// char* kp_cell_resume(kp_session* s, const char* cell);
+// ergo:wait none (vouched: runs the cell's compute, bounded by its own compute limit and stopped by kp_interrupt; no I/O)
+extern c luau.kp_cell_resume func abiCellResume(s abiSession, cell c.CString) Option[abiAnswer] fails c.InteriorNul needs c.Foreign
+
+// char* kp_cell_cut(kp_session* s, const char* cell);
+// ergo:wait none (vouched: drops the cell's coroutine in memory)
+extern c luau.kp_cell_cut func abiCellCut(s abiSession, cell c.CString) Option[abiAnswer] fails c.InteriorNul needs c.Foreign
+
+// char* kp_session_snapshot(kp_session* s, int delta);
+// ergo:wait none (vouched: reads the VM's globals in memory)
+extern c luau.kp_session_snapshot func abiSessionSnapshot(s abiSession, delta int32) Option[abiAnswer] needs c.Foreign
+
+// char* kp_session_restore(kp_session* s, const char* bindings_json);
+// ergo:wait none (vouched: defines globals in the VM's memory)
+extern c luau.kp_session_restore func abiSessionRestore(s abiSession, bindingsJSON c.CString) Option[abiAnswer] fails c.InteriorNul needs c.Foreign
+
+// void kp_interrupt(const char* cell);
+// ergo:wait none (vouched: sets the flag the VM's interrupt reads, from any thread)
+extern c luau.kp_interrupt func abiInterrupt(cell c.CString) fails c.InteriorNul needs c.Foreign
+
+// void kp_free(char* p);
+// ergo:wait none (vouched: frees memory)
+extern c luau.kp_free func abiFree(p abiAnswer) needs c.Foreign
+
+// size_t strlen(const char* s);
+// ergo:wait none (vouched: strlen reads memory and touches nothing else)
+extern c libc.strlen func abiStrlen(s abiAnswer) uint64 needs c.Foreign
+
+// void bcopy(const void* src, void* dst, size_t n);
+// ergo:wait none (vouched: bcopy copies memory and touches nothing else)
+extern c libc.bcopy func abiCopy(src abiAnswer, dst mut []byte) needs c.Foreign
+
+// abiText is the answer's text, which it frees; none (C answered NULL: no
+// memory for it) is fallback.
+func abiText(answer Option[abiAnswer], fallback string) string needs c.Foreign {
+	match answer {
+	case Some as a:
+		let n = int(abiStrlen(a.Value))
+		let mut out = []byte{byte(0)}.Repeat(n)
+		if n > 0 {
+			abiCopy(a.Value, &out)
+		}
+		abiFree(a.Value)
+		string(out)
+	case None:
+		fallback
+	}
+}
