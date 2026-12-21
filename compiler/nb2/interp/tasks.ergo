@@ -578,7 +578,7 @@ func taskExtern(m mut Machine, name string, args []V) V fails Defect {
 		m.cells[c] = V{..k, F: 1.0}
 		return xsOf(k)[0]
 	}
-	fail Defect{Msg: "nb2 interp: no task operation " + name}
+	fail fiberUnmodelled(m, name)
 }
 
 // taskExternRC is the task runtime's operations under reference counting
@@ -666,7 +666,7 @@ func taskExternRC(h mut rcHeap, name string, args []rv, resTy int) rv fails Defe
 		h.cells[id] = rcCell{..c, elems: []rv{}, capTys: []int{}}
 		return c.elems[0]
 	}
-	fail Defect{Msg: "nb2 interp: no task operation " + name}
+	fail fiberUnmodelledRC(h, name)
 }
 
 // tasksDie is a defect ergo_die_raise raised that no Task cell holds
