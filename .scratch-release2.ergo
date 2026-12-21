@@ -1,0 +1,954 @@
+import compiler/check/bind
+import compiler/check/diag
+import compiler/check/load
+import compiler/check/store
+import compiler/check/types
+import compiler/syntax
+import dense
+import option
+import slices
+import strconv
+import strings
+
+// Releases of owned values (resources R5, R6, R10, R13; the runtime
+// rules on queues). The checker's ownership flow decides which binding a frame
+// owns and which use hands it off (diag.Releases, the walk diag.Flow
+// reports from); the evaluator only places the releases. Its compile
+// emits OpOwn after an owned let binds (and for a frame's owned
+// parameters at its body's start), OpDisown before a statement that
+// hands a binding off, and OpRelease at a block's end and at a break or
+// continue for the blocks it leaves, last bound first. The VM keeps one
+// list of entries (frame, slot), oldest first; an entry's liveness is its
+// drop flag. A return or a failure that leaves a frame releases the
+// frame's live entries after the result is computed, last first; a catch
+// releases those bound after it was entered. A release calls the type's
+// Close and then releases each part whose type holds a resource; a
+// queue of resources ends admission and releases what is left, last
+// first. A rejected Push or Offer releases its taken value
+// (natives_queue.ergo).
+
+// releaseTable is the compile's release record, one diag.ReleasePoints per
+// package by index; Res is each compiled package's resources by path (the
+// deps diag.Releases reads); Walks counts the flow walks made; Scopes is
+// the compile's open blocks, innermost last.
+type releaseTable {
+	Pkgs   []diag.ReleasePoints,
+	Res    Map[string, Map[string, bool]],
+	Walks  int,
+	Scopes []releaseScope,
+}
+
+// releaseScope is one open block of the function Fn: the loops open
+// around it and the owned slots its lets bound, in binding order.
+type releaseScope { Fn uint32, Loops int, Slots []uint32 }
+
+// releaseEntry is one owned binding of a live frame: its frame index and
+// slot, and whether it is still owned (its drop flag). A Parts entry is
+// a Close's receiver: its frame's exit releases the receiver's parts, not
+// the receiver (resources R3).
+type releaseEntry { Frame uint32, Slot uint32, Live bool, Parts bool }
+
+func releaseNewTable() releaseTable {
+	releaseTable{Pkgs: []diag.ReleasePoints{}, Res: Map[string, Map[string, bool]]{}, Walks: 0, Scopes: []releaseScope{}}
+}
+
+// ReleaseWalks is the number of ownership flow walks the compile of prog
+// made: one per package that holds or imports a resource.
+func ReleaseWalks(prog Program) int { prog.Releases.Walks }
+
+// releaseRecordPackage records package pkgIdx's release points once: the
+// flow's walk when the package holds a resource or imports one, an empty
+// record otherwise.
+func releaseRecordPackage(prog mut Program, pkgIdx uint32, pkgPath string, d load.Typed) {
+	if prog.Releases.Pkgs.Len() != int(pkgIdx) {
+		return
+	}
+	releaseRecordDeps(prog, d)
+	let res = diag.Resources(d.S, d.K, prog.Releases.Res)
+	prog.Releases.Res[pkgPath] = res
+	let mut reach = res.Len() > 0
+	for dep in d.K.Deps {
+		match prog.Releases.Res.Get(dep.Path) {
+		case option.Some{Value: m}:
+			reach = reach || m.Len() > 0
+		case option.None:
+		}
+	}
+	if !reach {
+		prog.Releases.Pkgs = prog.Releases.Pkgs.Append(diag.ReleasePoints{Owned: Map[int, bool]{}, Hands: Map[int, int]{}})
+		return
+	}
+	prog.Releases.Walks = prog.Releases.Walks + 1
+	prog.Releases.Pkgs = prog.Releases.Pkgs.Append(diag.Releases(d.S, d.K, d.T, prog.Releases.Res))
+}
+
+// releaseRecordDeps records the resources of each package d reads (its
+// imports and the packages below them, d.K.Deps) that no compile has
+// recorded yet, each after the packages it imports: packages compile in
+// the program's load order, which is not the import order, and the
+// record of d must not depend on it (resources R1, R3: a record that holds
+// an imported resource is a resource). A dep whose imports never all
+// record (an import cycle, which the loader reports and no run reaches)
+// stays unrecorded, as it was before.
+func releaseRecordDeps(prog mut Program, d load.Typed) {
+	let mut changed = true
+	for changed {
+		changed = false
+		for dep in d.K.Deps {
+			if prog.Releases.Res.Get(dep.Path) != option.None {
+				continue
+			}
+			let mut ready = true
+			for imp in store.ImportPaths(dep.S) {
+				ready = ready && (prog.Releases.Res.Get(imp) != option.None || !releaseReads(d, imp))
+			}
+			if ready {
+				prog.Releases.Res[dep.Path] = diag.Resources(dep.S, dep.K, prog.Releases.Res)
+				changed = true
+			}
+		}
+	}
+}
+
+// releaseReads is whether path is one of the packages d reads.
+func releaseReads(d load.Typed, path string) bool {
+	for dep in d.K.Deps {
+		if dep.Path == path {
+			return true
+		}
+	}
+	false
+}
+
+// releasePoints is the record of package pkg in t, none when it owns
+// nothing.
+func releasePoints(t releaseTable, pkg uint32) option.Option[diag.ReleasePoints] {
+	if int(pkg) >= t.Pkgs.Len() {
+		return option.None
+	}
+	let r = t.Pkgs[int(pkg)]
+	if r.Owned.Len() == 0 {
+		return option.None
+	}
+	option.Some{Value: r}
+}
+
+// releaseOwns is whether r says the frame owns the binding declared at row.
+func releaseOwns(r diag.ReleasePoints, row int) bool {
+	match r.Owned.Get(row) {
+	case option.Some{Value: b}:
+		b
+	case option.None:
+		false
+	}
+}
+
+// releaseOpen opens a block of fb; the first block of a function owns its
+// owned parameters, in parameter order.
+func releaseOpen(prog mut Program, fb mut FnBuilder, node dense.ID[syntax.Node]) {
+	let mut first = true
+	for sc in prog.Releases.Scopes {
+		first = first && sc.Fn != fb.FnIdx
+	}
+	let mut slots = []uint32{}
+	if first {
+		match releasePoints(prog.Releases, fb.PkgIdx) {
+		case option.Some{Value: r}:
+			for key, slot in fb.LocalByDef {
+				if slot < fb.ParamCount {
+					let row = strconv.Atoi(key) catch {
+					case strconv.Malformed:
+						-1
+					case strconv.OutOfRange:
+						-1
+					}
+					if releaseOwns(r, row) {
+						slots = slots.Append(slot)
+					}
+				}
+			}
+		case option.None:
+		}
+	}
+	slots = slices.Sort(slots)
+	if first && releaseClosesParts(*prog, *fb) {
+		EmitOp(prog, OpOwn, uint8(1), uint32(0), uint32(0), uint32(0), fb.File, node)
+	}
+	for s in slots {
+		EmitOp(prog, OpOwn, uint8(0), s, uint32(0), uint32(0), fb.File, node)
+	}
+	prog.Releases.Scopes = prog.Releases.Scopes.Append(releaseScope{Fn: fb.FnIdx, Loops: fb.Loops.Len(), Slots: slots})
+}
+
+// releaseClose ends fb's innermost block: its owned slots release, last
+// bound first.
+func releaseClose(prog mut Program, fb mut FnBuilder, node dense.ID[syntax.Node]) {
+	let n = prog.Releases.Scopes.Len()
+	if n == 0 {
+		return
+	}
+	let sc = prog.Releases.Scopes[n-1]
+	prog.Releases.Scopes = prog.Releases.Scopes[0 : n-1]
+	let mut i = sc.Slots.Len()
+	for i > 0 {
+		i = i - 1
+		EmitOp(prog, OpRelease, uint8(0), sc.Slots[i], uint32(0), uint32(0), fb.File, node)
+	}
+}
+
+// releaseClosesParts is whether fb is the Close of a record type whose
+// fields hold a resource: the Close releases those fields after its body,
+// for every caller (resources R3; stage 0 appends them to the Close's
+// body, Info.CloseParts).
+func releaseClosesParts(prog Program, fb FnBuilder) bool {
+	if fb.ParamCount != uint32(1) || fb.LocalTypes.Len() == 0 {
+		return false
+	}
+	let t = fb.LocalTypes[0]
+	match releaseCloseOf(prog, t) {
+	case option.Some{Value: f}:
+		if f != fb.FnIdx {
+			return false
+		}
+	case option.None:
+		return false
+	}
+	let u = UnwrapType(prog.Types, t)
+	if int(u) >= prog.Types.Kind.Len() || prog.Types.Kind[int(u)] != KindRecord {
+		return false
+	}
+	let at = int(prog.Types.Aux[int(u)])
+	for i in 0..int(prog.Types.Count[int(u)]) {
+		if at+i < prog.Types.FieldType.Len() && releaseHolds(prog, prog.Types.FieldType[at+i], 1) {
+			return true
+		}
+	}
+	false
+}
+
+// releaseBranch releases what a break or continue of fb's innermost loop
+// leaves: the blocks opened inside that loop, innermost first.
+func releaseBranch(prog mut Program, fb mut FnBuilder, node dense.ID[syntax.Node]) {
+	let mut k = prog.Releases.Scopes.Len()
+	for k > 0 {
+		k = k - 1
+		let sc = prog.Releases.Scopes[k]
+		if sc.Fn != fb.FnIdx || sc.Loops < fb.Loops.Len() {
+			return
+		}
+		let mut i = sc.Slots.Len()
+		for i > 0 {
+			i = i - 1
+			EmitOp(prog, OpRelease, uint8(0), sc.Slots[i], uint32(0), uint32(0), fb.File, node)
+		}
+	}
+}
+
+// releaseOwnLet emits OpOwn for the let name nm bound in slot when the
+// flow says the frame owns it.
+func releaseOwnLet(prog mut Program, ctx mut CompileUnitCtx, fb mut FnBuilder, nm dense.ID[syntax.Node], slot uint32) {
+	let zzrow = dense.Index(bind.PNodeOf(ctx.K.Ps, int(fb.File), nm))
+	let zzpts = match releasePoints(prog.Releases, fb.PkgIdx) {
+	case option.Some{Value: r}:
+		"owns=\(releaseOwns(r, zzrow)) nOwned=\(r.Owned.Len())"
+	case option.None:
+		"nopoints"
+	}
+	prog.Releases.Res["ZZDBG own pkg=\(prog.PkgPaths[int(fb.PkgIdx)]) file=\(prog.FileNames[int(fb.PkgIdx)][int(fb.File)]) fn=\(fb.FnIdx) slot=\(slot) row=\(zzrow) \(zzpts) sc=\(prog.Releases.Scopes.Len())"] = Map[string, bool]{}
+	match releasePoints(prog.Releases, fb.PkgIdx) {
+	case option.Some{Value: r}:
+		if !releaseOwns(r, dense.Index(bind.PNodeOf(ctx.K.Ps, int(fb.File), nm))) {
+			return
+		}
+	case option.None:
+		return
+	}
+	let n = prog.Releases.Scopes.Len()
+	if n == 0 {
+		return
+	}
+	EmitOp(prog, OpOwn, uint8(0), slot, uint32(0), uint32(0), fb.File, nm)
+	prog.Releases.Scopes[n-1].Slots = prog.Releases.Scopes[n-1].Slots.Append(slot)
+}
+
+// releaseDisown emits OpDisown for each binding the statement st hands
+// off, outside the blocks and function literals it holds (their own
+// statements say theirs).
+func releaseDisown(prog mut Program, ctx mut CompileUnitCtx, fb mut FnBuilder, st dense.ID[syntax.Node]) {
+	let r = match releasePoints(prog.Releases, fb.PkgIdx) {
+	case option.Some{Value: x}:
+		x
+	case option.None:
+		return
+	}
+	if r.Hands.Len() == 0 {
+		return
+	}
+	let tr = ctx.K.Parsed[int(fb.File)].Tree
+	let mut stack = []dense.ID[syntax.Node]{st}
+	let mut slots = []uint32{}
+	for stack.Len() > 0 {
+		let x = stack[stack.Len()-1]
+		stack = stack[0 : stack.Len()-1]
+		let kd = syntax.KindOf(tr, x)
+		if x != st && (kd == syntax.KBlockStmt || kd == syntax.KFuncLit) {
+			continue
+		}
+		if kd == syntax.KIdent {
+			match r.Hands.Get(dense.Index(bind.PNodeOf(ctx.K.Ps, int(fb.File), x))) {
+			case option.Some{Value: decl}:
+				match fb.LocalByDef.Get("\(decl)") {
+				case option.Some{Value: slot}:
+					slots = slots.Append(slot)
+				case option.None:
+				}
+			case option.None:
+			}
+		}
+		for kid in syntax.Children(tr, x, []uint32{}) {
+			stack = stack.Append(syntax.NodeAt(tr, int(kid)))
+		}
+	}
+	for s in slots {
+		EmitOp(prog, OpDisown, uint8(0), s, uint32(0), uint32(0), fb.File, st)
+	}
+}
+
+// releaseExec runs OpOwn, OpDisown and OpRelease in frame fIdx.
+func releaseExec(prog mut Program, vm mut VM, fIdx int, insn Insn) {
+	if insn.Op == OpOwn {
+		let mut zzo = ""
+		for kk, _ in prog.Releases.Res {
+			if strings.HasPrefix(kk, "ZZDBG own") && strings.Contains(kk, "zz_scratch") {
+				zzo = zzo + " || " + kk
+			}
+		}
+		setVMFault(vm, CtlDefect, "ZZOWN" + zzo, insn.File, insn.Node)
+		return
+	}
+	if insn.Op == OpOwn {
+		let mut n = vm.Owned.Len()
+		for n > 0 && vm.Owned[n-1].Frame > uint32(fIdx) {
+			n = n - 1
+		}
+		vm.Owned = vm.Owned[0:n].Append(releaseEntry{Frame: uint32(fIdx), Slot: insn.A, Live: true, Parts: insn.Aux == uint8(1)})
+		return
+	}
+	let mut i = vm.Owned.Len()
+	for i > 0 {
+		i = i - 1
+		let e = vm.Owned[i]
+		if e.Frame < uint32(fIdx) {
+			return
+		}
+		if e.Frame == uint32(fIdx) && e.Slot == insn.A && e.Live && !e.Parts {
+			vm.Owned[i].Live = false
+			if insn.Op == OpRelease {
+				releaseSlot(prog, vm, fIdx, e.Slot, insn.File, insn.Node)
+			}
+			return
+		}
+	}
+}
+
+// releasePending is whether frame fIdx has an entry.
+func releasePending(vm VM, fIdx int) bool {
+	vm.Owned.Len() > 0 && vm.Owned[vm.Owned.Len()-1].Frame >= uint32(fIdx)
+}
+
+// releaseFrom releases frame fIdx's live entries from index mark on, last
+// first, and drops them with any stale entry of a deeper frame.
+func releaseFrom(prog mut Program, vm mut VM, fIdx int, mark int, file uint32, node uint32) {
+	for vm.Owned.Len() > mark {
+		let e = vm.Owned[vm.Owned.Len()-1]
+		if e.Frame < uint32(fIdx) {
+			return
+		}
+		vm.Owned = vm.Owned[0 : vm.Owned.Len()-1]
+		if e.Live && e.Frame == uint32(fIdx) {
+			if e.Parts {
+				let v = vm.Cells[int(vm.SlotCells[int(vm.Frames[fIdx].SlotBase+e.Slot)])]
+				RetainVal(&prog.Arena, v)
+				releaseParts(prog, vm, v, v.Type, file, node, 0)
+				ReleaseVal(&prog.Arena, v)
+			} else {
+				releaseSlot(prog, vm, fIdx, e.Slot, file, node)
+			}
+		}
+	}
+}
+
+// releaseSlot releases the value slot of frame fIdx holds.
+func releaseSlot(prog mut Program, vm mut VM, fIdx int, slot uint32, file uint32, node uint32) {
+	let fr = vm.Frames[fIdx]
+	let v = vm.Cells[int(vm.SlotCells[int(fr.SlotBase+slot)])]
+	RetainVal(&prog.Arena, v)
+	releaseValue(prog, vm, v, v.Type, file, node, 0)
+}
+
+// releaseCloseOf is the Close of type t, none when it has none.
+func releaseCloseOf(prog Program, t uint32) option.Option[uint32] {
+	if t == TypeVoid || int(t) >= prog.Types.Name.Len() {
+		return option.None
+	}
+	let base, _ = strings.CutOrAll(prog.Types.Name[int(t)], "[")
+	prog.FnByKey.Get("\(prog.Types.Pkg[int(t)]):\(base).Close")
+}
+
+// releaseQueueElem is the element type of t when t is a queue.Queue or
+// queue.OpenQueue, none otherwise.
+func releaseQueueElem(prog Program, t uint32) option.Option[uint32] {
+	if t == TypeVoid || int(t) >= prog.Types.Name.Len() {
+		return option.None
+	}
+	let base, _ = strings.CutOrAll(prog.Types.Name[int(t)], "[")
+	let pkg = int(prog.Types.Pkg[int(t)])
+	if (base != "Queue" && base != "OpenQueue") || pkg >= prog.PkgPaths.Len() || prog.PkgPaths[pkg] != "queue" {
+		return option.None
+	}
+	match prog.Types.InstArgs.Get(t) {
+	case option.Some{Value: args}:
+		if args.Len() == 1 {
+			return option.Some{Value: args[0]}
+		}
+	case option.None:
+	}
+	option.None
+}
+
+// releaseHolds is whether a value of type t has a release: a Close, a
+// queue of such values, or a record field of such a type.
+func releaseHolds(prog Program, t uint32, depth int) bool {
+	if depth > 8 {
+		return false
+	}
+	if releaseCloseOf(prog, t) != option.None {
+		return true
+	}
+	match releaseQueueElem(prog, t) {
+	case option.Some{Value: e}:
+		return releaseHolds(prog, e, depth+1)
+	case option.None:
+	}
+	let u = UnwrapType(prog.Types, t)
+	if int(u) < prog.Types.Kind.Len() && prog.Types.Kind[int(u)] == KindOp {
+		return releaseOpHolds(prog, u)
+	}
+	if int(u) >= prog.Types.Kind.Len() || prog.Types.Kind[int(u)] != KindRecord {
+		return false
+	}
+	let at = int(prog.Types.Aux[int(u)])
+	for i in 0..int(prog.Types.Count[int(u)]) {
+		if at+i < prog.Types.FieldType.Len() && releaseHolds(prog, prog.Types.FieldType[at+i], depth+1) {
+			return true
+		}
+	}
+	false
+}
+
+// releaseOpHolds is whether the operation type t is a resource as the
+// checker reads it (resources R1: an operation type that includes
+// Closer): its package's record of resources names it. A value of it is
+// released by its own type's Close (releaseValue reads v.Type).
+func releaseOpHolds(prog Program, t uint32) bool {
+	let pkg = int(prog.Types.Pkg[int(t)])
+	if pkg >= prog.PkgPaths.Len() {
+		return false
+	}
+	let base, _ = strings.CutOrAll(prog.Types.Name[int(t)], "[")
+	match prog.Releases.Res.Get(prog.PkgPaths[pkg]) {
+	case option.Some{Value: m}:
+		match m.Get(base) {
+		case option.Some{Value: h}:
+			h
+		case option.None:
+			false
+		}
+	case option.None:
+		false
+	}
+}
+
+// releaseValue releases v, of type t, and consumes it: its Close, then
+// each part whose type holds a resource; a queue of resources ends
+// admission and releases what is left, last first.
+func releaseValue(prog mut Program, vm mut VM, v Val, t uint32, file uint32, node uint32, depth int) {
+	if depth > 8 || vm.Ctl != CtlNone && vm.Ctl != CtlReturn && vm.Ctl != CtlFail && vm.Ctl != CtlEscape {
+		ReleaseVal(&prog.Arena, v)
+		return
+	}
+	let mut closed = false
+	match releaseCloseOf(*prog, t) {
+	case option.Some{Value: fnIdx}:
+		RetainVal(&prog.Arena, v)
+		releaseCall(prog, vm, fnIdx, v, file, node)
+		closed = int(fnIdx) < prog.Fns.Len() && !prog.Fns[int(fnIdx)].IsNative
+	case option.None:
+	}
+	if (v.Tag == TagQueue || v.Tag == TagQueueOpen) && int(v.Aux) < vm.Queues.Len() {
+		match releaseQueueElem(*prog, t) {
+		case option.Some{Value: e}:
+			if releaseHolds(*prog, e, 0) {
+				let mut q = vm.Queues[int(v.Aux)]
+				let left = q.Buf
+				q.Buf = []Val{}
+				q.Closed = true
+				vm.Queues[int(v.Aux)] = q
+				let mut i = left.Len()
+				for i > 0 {
+					i = i - 1
+					releaseValue(prog, vm, left[i], if left[i].Type != TypeVoid { left[i].Type } else { e }, file, node, depth+1)
+				}
+			}
+		case option.None:
+		}
+	} else if !closed {
+		releaseParts(prog, vm, v, t, file, node, depth)
+	}
+	ReleaseVal(&prog.Arena, v)
+}
+
+// releaseParts releases the fields of the record v, of type t, whose
+// types hold a resource, last declared first; v stays the caller's. A
+// type with a Close of its own does this at that Close's end
+// (releaseClosesParts), so its release calls the Close and no more.
+func releaseParts(prog mut Program, vm mut VM, v Val, t uint32, file uint32, node uint32, depth int) {
+	if v.Tag != TagRecord {
+		return
+	}
+	let u = UnwrapType(prog.Types, t)
+	if int(u) < prog.Types.Kind.Len() && prog.Types.Kind[int(u)] == KindRecord {
+		let at = int(prog.Types.Aux[int(u)])
+		let n = int(prog.Types.Count[int(u)])
+		let mut i = n
+		for i > 0 {
+			i = i - 1
+			let ft = if at+i < prog.Types.FieldType.Len() { prog.Types.FieldType[at+i] } else { TypeVoid }
+			if uint32(i) < PackLen(prog.Arena, v) && releaseHolds(*prog, ft, 0) {
+				let fv = ReadPackElem(prog.Arena, v, uint32(i))
+				RetainVal(&prog.Arena, fv)
+				releaseValue(prog, vm, fv, if fv.Type != TypeVoid { fv.Type } else { ft }, file, node, depth+1)
+			}
+		}
+	}
+}
+
+// releaseCall runs the Close fnIdx on v to its end, as a frame above the
+// current one, keeping the control state it interrupts unless the Close
+// ends in a defect or a stop.
+func releaseCall(prog mut Program, vm mut VM, fnIdx uint32, v Val, file uint32, node uint32) {
+	let savedCtl = vm.Ctl
+	let savedErr = vm.ErrVal
+	let savedRet = vm.RetVal
+	vm.Ctl = CtlNone
+	let targs = match prog.Types.InstArgs.Get(v.Type) {
+	case option.Some{Value: a}:
+		a
+	case option.None:
+		[]uint32{}
+	}
+	let stop = vm.Frames.Len()
+	if pushFnFrame(*prog, vm, fnIdx, []Val{v}, targs, uint32(0), false, file, node) {
+		runVMLoop(prog, vm, stop)
+	}
+	if vm.Ctl != CtlNone {
+		return
+	}
+	ReleaseVal(&prog.Arena, vm.RetVal)
+	vm.Ctl = savedCtl
+	vm.ErrVal = savedErr
+	vm.RetVal = savedRet
+}
+
+// releaseGenVar is a binding a drawn program holds: its name, the name of
+// the C its value releases, and whether the value is a Box around it.
+type releaseGenVar { name string, value string, box bool }
+
+// releaseGen draws a program of owned C locals in nested blocks and
+// loops, with hand-offs, returns, breaks, continues and failures, and
+// keeps the model: the Close calls in the order the Go route makes them
+// (resources R5, R6, R10; nb2 fromcheck closeOwned and closeEnclosing):
+// a block's end, a break and a continue release the blocks they leave,
+// last bound first; a return or a failure releases every block of the
+// frame, innermost first; a callee that takes a value releases it at its
+// end.
+type releaseGen { src string, st uint64, closed []string, scopes [][]releaseGenVar, running bool, next int }
+
+func releaseGenNew(seed uint64) releaseGen {
+	releaseGen{src: "", st: seed*uint64(2654435761) + uint64(1), closed: []string{}, scopes: [][]releaseGenVar{[]releaseGenVar{}}, running: true, next: 0}
+}
+
+// releaseGenPick is a draw in 0..m.
+func releaseGenPick(g mut releaseGen, m int) int {
+	g.st = g.st*uint64(6364136223846793005) + uint64(1442695040888963407)
+	int((g.st >> uint64(33)) % uint64(m))
+}
+
+func releaseGenLine(g mut releaseGen, depth int, text string) {
+	g.src = g.src + strings.Repeat("\t", depth+1) + text + "\n"
+}
+
+// releaseGenLeave records the release of scope k's values, last bound first.
+func releaseGenLeave(g mut releaseGen, k int) {
+	let vs = g.scopes[k]
+	let mut i = vs.Len()
+	for i > 0 {
+		i = i - 1
+		g.closed = g.closed.Append(vs[i].value)
+	}
+}
+
+// releaseGenExit records a return or a failure: every open block
+// releases, innermost first, and the frame ends.
+func releaseGenExit(g mut releaseGen) {
+	let mut k = g.scopes.Len()
+	for k > 0 {
+		k = k - 1
+		g.releaseGenLeave(k)
+	}
+	g.running = false
+}
+
+func releaseGenBind(g mut releaseGen, v releaseGenVar) {
+	let top = g.scopes.Len() - 1
+	g.scopes[top] = g.scopes[top].Append(v)
+}
+
+func releaseGenFresh(g mut releaseGen) string {
+	let name = "v" + strconv.Itoa(g.next)
+	g.next = g.next + 1
+	name
+}
+
+// releaseGenStmts draws up to n statements of a block at depth.
+func releaseGenStmts(g mut releaseGen, depth int, n int) {
+	for _ in 0..n {
+		if !g.running {
+			return
+		}
+		g.releaseGenStmt(depth)
+	}
+}
+
+func releaseGenStmt(g mut releaseGen, depth int) {
+	let r = g.releaseGenPick(10)
+	let top = g.scopes.Len() - 1
+	if r == 3 && depth < 3 {
+		g.releaseGenLine(depth, "if n > 0 {")
+		g.scopes = g.scopes.Append([]releaseGenVar{})
+		let k = g.releaseGenPick(4) + 1
+		g.releaseGenStmts(depth+1, k)
+		if g.running {
+			g.releaseGenLeave(g.scopes.Len() - 1)
+		}
+		g.scopes = g.scopes[0 : g.scopes.Len()-1]
+		g.releaseGenLine(depth, "}")
+		return
+	}
+	if r == 4 && depth < 3 {
+		g.releaseGenLine(depth, "for _ in 0..1 {")
+		g.scopes = g.scopes.Append([]releaseGenVar{})
+		let k = g.releaseGenPick(4) + 1
+		g.releaseGenStmts(depth+1, k)
+		if g.running {
+			let word = if g.releaseGenPick(2) == 0 { "break" } else { "continue" }
+			g.releaseGenLine(depth+1, "if n > 0 {")
+			g.releaseGenLine(depth+2, word)
+			g.releaseGenLine(depth+1, "}")
+			g.releaseGenLeave(g.scopes.Len() - 1)
+		}
+		g.scopes = g.scopes[0 : g.scopes.Len()-1]
+		g.releaseGenLine(depth, "}")
+		return
+	}
+	if r == 5 {
+		g.releaseGenLine(depth, "if n > 0 {")
+		g.releaseGenLine(depth+1, "return 1")
+		g.releaseGenLine(depth, "}")
+		g.releaseGenExit()
+		return
+	}
+	if r == 6 {
+		g.releaseGenLine(depth, "let _ = try boom(n)")
+		g.releaseGenExit()
+		return
+	}
+	let held = g.scopes[top]
+	if r == 7 && held.Len() > 0 {
+		let j = g.releaseGenPick(held.Len())
+		let v = held[j]
+		let mut rest = []releaseGenVar{}
+		for i, h in held {
+			if i != j {
+				rest = rest.Append(h)
+			}
+		}
+		g.scopes[top] = rest
+		let kind = g.releaseGenPick(5)
+		let name = g.releaseGenFresh()
+		if kind == 1 && !v.box {
+			g.releaseGenLine(depth, "keep("+v.name+")")
+			g.closed = g.closed.Append(v.value)
+			return
+		}
+		if kind == 2 && !v.box {
+			g.releaseGenLine(depth, "let "+name+" = pass("+v.name+")")
+			g.releaseGenBind(releaseGenVar{name: name, value: v.value, box: false})
+			return
+		}
+		if kind == 3 && !v.box {
+			g.releaseGenLine(depth, "let "+name+" = Box{c: "+v.name+"}")
+			g.releaseGenBind(releaseGenVar{name: name, value: v.value, box: true})
+			return
+		}
+		if kind == 4 && !v.box {
+			g.releaseGenLine(depth, "let "+name+" = if n > 0 { "+v.name+" } else { C{name: \"never\", log: log} }")
+			g.releaseGenBind(releaseGenVar{name: name, value: v.value, box: false})
+			return
+		}
+		g.releaseGenLine(depth, "let "+name+" = "+v.name)
+		g.releaseGenBind(releaseGenVar{name: name, value: v.value, box: v.box})
+		return
+	}
+	let name = g.releaseGenFresh()
+	g.releaseGenLine(depth, "let "+name+" = C{name: \""+name+"\", log: log}")
+	g.releaseGenBind(releaseGenVar{name: name, value: name, box: false})
+}
+
+// releaseGenProgram is the drawn program's main package and its model's
+// sequence of Close calls.
+func releaseGenProgram(seed uint64) (string, []string) {
+	let mut g = releaseGenNew(seed)
+	g.releaseGenStmts(0, g.releaseGenPick(6)+2)
+	if g.running {
+		g.releaseGenExit()
+	}
+	let mut want = ""
+	for i, c in g.closed {
+		want = want + (if i == 0 { "" } else { ", " }) + "\"" + c + "\""
+	}
+	let src = "import core\nimport sync\n\ntype C { name string, log sync.Ref[[]string] } implements core.Closer\n\nfunc Close(c C) {\n\tlet _ = sync.Modify(c.log, func(v []string) (int, []string) { (0, v.Append(c.name)) })\n}\n\ntype Box { c C }\n\ntype Bad {}\n\nfunc boom(n int) int fails Bad {\n\tif n > 0 {\n\t\treturn Bad{}\n\t}\n\tn\n}\n\nfunc keep(c own C) {}\n\nfunc pass(c own C) C { c }\n\nfunc body(log sync.Ref[[]string], n int) int fails Bad {\n" + g.src + "\t0\n}\n\ntest Releases {\n\tlet log = sync.NewRef[[]string]([]string{})\n\tlet r = body(log, 1) catch {\n\tcase Bad:\n\t\t2\n\t}\n\tlet got = sync.Modify(log, func(v []string) ([]string, []string) { (v, v) })\n\tassert r >= 0 && got == []string{" + want + "}\n}\n"
+	(src, g.closed)
+}
+
+// releaseVerdicts checks and runs main with the prelude's Closer and
+// sync's Ref beside it, through the one CompileProgram, and gives its
+// verdict lines and the compile's count of flow walks.
+func releaseVerdicts(mainSrc string) ([]string, int) {
+	let tab = load.TablesOf("", "")
+	let unit = func(path string, src string) load.Unit {
+		load.Unit{
+			Tab:   load.Tables{Ext: tab.Ext, Foreign: tab.Foreign, PkgName: path, PkgPath: path},
+			Files: []bind.File{bind.File{Name: path + ".ergo", Parsed: syntax.Parse(src)}},
+			Paths: []string{path + ".ergo"},
+			Path:  path,
+			Dir:   path,
+		}
+	}
+	let coreSrc = "type Closer {\n\town Close(),\n}\n"
+	let queueUnit = unit("queue", releaseQueueSrc)
+	let syncSrc = "type Ref[T] { held T }\n\nextern go github.com/cevr/ergo/runtime/v1.NewRef func NewRef[T](v T) Ref[T]\n\nextern go github.com/cevr/ergo/runtime/v1.RefModify func Modify[T, R](r Ref[T], f func(v T) (R, T)) R\n"
+	let (prog0, _) = CompileProgram(load.LoadAll([]load.Unit{unit("core", coreSrc), queueUnit, unit("sync", syncSrc), unit("main", mainSrc)}, []types.Iface{}, 1))
+	let mut prog = prog0
+	let mut root = prog.RootPkg
+	for i, p in prog.PkgPaths {
+		if p == "main" {
+			root = uint32(i)
+		}
+	}
+	let (vs, _) = EvalPackageLaws(&prog, root, DefaultLawRunConfig(DefaultBudget(), uint64(1)))
+	let mut out = []string{}
+	for v in vs {
+		out = out.Append(v.VerdictLine)
+	}
+	(out, ReleaseWalks(prog))
+}
+
+// ClosesFollowTheGoRoutesOrder: for a drawn program of owned Closer
+// locals in nested blocks and loops, handed off by a let, a callee that
+// takes it (and one that returns it), a literal field and a block's
+// value, and left by a block's end, a break, a continue, a return and a
+// failure, the Close calls the evaluator makes are the model's, in its
+// order: the checker's flow says what is owned and what is handed off,
+// the VM places the releases.
+// Mutants: eval-release-block-end-skipped, eval-release-frame-exit-skipped,
+// eval-release-order-reversed, eval-release-disown-skipped.
+law ClosesFollowTheGoRoutesOrder(seed uint64) {
+	let (src, _) = releaseGenProgram(seed)
+	let (lines, _) = releaseVerdicts(src)
+	lines == []string{"ok Releases"}
+}
+
+// releaseQueueSrc is a package queue of the runtime's Queue, the part the
+// queue law reads.
+let releaseQueueSrc = "extern go github.com/cevr/ergo/runtime/v1.Closed type Closed {}\n\nextern go github.com/cevr/ergo/runtime/v1.Full type Full {}\n\nextern go github.com/cevr/ergo/runtime/v1.Queue type Queue[T own] {\n\tPush(v own T) fails Closed,\n\tEnd(),\n\tOffer(v own T) fails Closed | Full,\n\tLen() int,\n}\n\nextern go github.com/cevr/ergo/runtime/v1.New func New[T own](capacity int) Queue[T]\n"
+
+// QueueReleasesAtItsThreePoints: a queue of Closer values releases each
+// value it took or refused, at the Go route's three points (the runtime
+// rules on queues): a Push after End releases its value in the call's
+// step, an Offer to a full queue releases its value, and a queue dropped
+// at its owner's end releases the k values left, last pushed first.
+// Mutants: eval-queue-rejected-push-kept, eval-queue-drop-not-drained.
+law QueueReleasesAtItsThreePoints(n uint8) {
+	let k = int(n % 4)
+	let mut want = "\"rejected\", \"full\""
+	let mut i = k
+	for i > 0 {
+		i = i - 1
+		want = want + ", \"d\(i)\""
+	}
+	let src = "import core\nimport queue\nimport sync\n\ntype C { name string, log sync.Ref[[]string] } implements core.Closer\n\nfunc Close(c C) {\n\tlet _ = sync.Modify(c.log, func(v []string) (int, []string) { (0, v.Append(c.name)) })\n}\n\nfunc reject(q queue.Queue[C], log sync.Ref[[]string]) bool {\n\tq.Push(C{name: \"rejected\", log: log}) catch {\n\tcase queue.Closed:\n\t\treturn true\n\t}\n\tfalse\n}\n\nfunc full(log sync.Ref[[]string]) bool {\n\tlet q = queue.New[C](0)\n\tq.Offer(C{name: \"full\", log: log}) catch {\n\tcase queue.Full:\n\t\treturn true\n\tcase queue.Closed:\n\t\treturn false\n\t}\n\tfalse\n}\n\nfunc drop(log sync.Ref[[]string], k int) int fails queue.Closed {\n\tlet q = queue.New[C](k)\n\tfor i in 0..k {\n\t\ttry q.Push(C{name: \"d\\(i)\", log: log})\n\t}\n\tk\n}\n\ntest Queues {\n\tlet log = sync.NewRef[[]string]([]string{})\n\tlet q0 = queue.New[C](1)\n\tq0.End()\n\tlet rejected = reject(q0, log)\n\tlet offered = full(log)\n\tlet d = drop(log, \(k)) catch {\n\tcase queue.Closed:\n\t\t0 - 1\n\t}\n\tlet got = sync.Modify(log, func(v []string) ([]string, []string) { (v, v) })\n\tassert rejected && offered && d == \(k) && got == []string{" + want + "}\n}\n"
+	let (lines, _) = releaseVerdicts(src)
+	lines == []string{"ok Queues"}
+}
+
+// ResourcesReadAcrossPackagesInAnyOrder: in an import chain of n
+// packages whose package j declares a resource R and each later one a
+// record W around the one before, an owned W that main binds closes R
+// once at its scope's end, as the Go route does (resources R1, R3), in
+// whatever order the program lists its packages: the compile records a
+// package's imports before the flow reads them (releaseRecordDeps).
+// Mutant: eval-release-deps-recorded-in-compile-order.
+law ResourcesReadAcrossPackagesInAnyOrder(a uint8, b uint8, order int) {
+	let n = int(a%3) + 1
+	let j = int(b) % n
+	let mut names = []string{"core", "sync"}
+	let mut srcs = []string{"type Closer {\n\town Close(),\n}\n", "type Ref[T] { held T }\n\nextern go github.com/cevr/ergo/runtime/v1.NewRef func NewRef[T](v T) Ref[T]\n\nextern go github.com/cevr/ergo/runtime/v1.RefModify func Modify[T, R](r Ref[T], f func(v T) (R, T)) R\n"}
+	for i in 0..n {
+		let mut src = if i < j { "" } else if i == j { "import core\nimport sync\n" } else { "import sync\n" }
+		if i > j {
+			src = src + "import p\(i - 1)\n"
+		}
+		if i < j {
+			src = src + "\ntype T { n int }\n\nfunc Peek(t T) int { t.n }\n"
+		} else if i == j {
+			src = src + "\ntype R { log sync.Ref[[]string] } implements core.Closer\n\nfunc Close(r R) {\n\tlet _ = sync.Modify(r.log, func(v []string) (int, []string) { (0, v.Append(\"r\")) })\n}\n\nfunc Make(log sync.Ref[[]string]) R { R{log: log} }\n\nfunc Peek(r R) int { 0 }\n"
+		} else {
+			let inner = if i-1 == j { "R" } else { "W" }
+			src = src + "\ntype W { inner p\(i - 1).\(inner) }\n\nfunc Make(log sync.Ref[[]string]) W { W{inner: p\(i - 1).Make(log)} }\n\nfunc Peek(w W) int { 0 }\n"
+		}
+		names = names.Append("p\(i)")
+		srcs = srcs.Append(src)
+	}
+	names = names.Append("main")
+	srcs = srcs.Append("import p\(n - 1)\nimport sync\n\nfunc use(log sync.Ref[[]string]) int {\n\tlet w = p\(n - 1).Make(log)\n\tp\(n - 1).Peek(w)\n}\n\ntest Releases {\n\tlet log = sync.NewRef[[]string]([]string{})\n\tlet r = use(log)\n\tlet got = sync.Modify(log, func(v []string) ([]string, []string) { (v, v) })\n\tassert r == 0 && got == []string{\"r\"}\n}\n")
+	let mut at = []int{}
+	for i in 0..names.Len() {
+		at = at.Append(i)
+	}
+	let mut s = (order%1000003 + 1000003) % 1000003
+	let mut i = at.Len() - 1
+	for i > 0 {
+		s = (s*7919 + 104729) % 1000003
+		let k = s % (i + 1)
+		let x = at[i]
+		at[i] = at[k]
+		at[k] = x
+		i = i - 1
+	}
+	let tab = load.TablesOf("", "")
+	let mut units = []load.Unit{}
+	for u in at {
+		let path = names[u]
+		units = units.Append(load.Unit{Tab: load.Tables{Ext: tab.Ext, Foreign: tab.Foreign, PkgName: path, PkgPath: path}, Files: []bind.File{bind.File{Name: path + ".ergo", Parsed: syntax.Parse(srcs[u])}}, Paths: []string{path + ".ergo"}, Path: path, Dir: path})
+	}
+	let (prog0, _) = CompileProgram(load.LoadAll(units, []types.Iface{}, 1))
+	let mut prog = prog0
+	let mut root = prog.RootPkg
+	for k, p in prog.PkgPaths {
+		if p == "main" {
+			root = uint32(k)
+		}
+	}
+	let (vs, _) = EvalPackageLaws(&prog, root, DefaultLawRunConfig(DefaultBudget(), uint64(1)))
+	let mut out = []string{}
+	for v in vs {
+		out = out.Append(v.VerdictLine)
+	}
+	out == []string{"ok Releases"}
+}
+
+// QueueReleasesLeftValuesByTheirOwnClose: a queue dropped at its owner's
+// end releases the values left in it, last pushed first, each by its own
+// type's Close, whether its element type is a concrete resource or an
+// operation type that includes Closer and holds two different resources
+// (resources R1, R13; runtime Queues 7: the queue's Close releases the
+// remaining elements LIFO). kinds draws each pushed value's type.
+// Mutant: eval-release-operation-type-holds-nothing.
+law QueueReleasesLeftValuesByTheirOwnClose(viaOp bool, kinds []bool) {
+	let k = 1 + (if kinds.Len() > 3 { 3 } else { kinds.Len() })
+	let elem = if viaOp { "Res" } else { "A" }
+	let mut pushes = ""
+	let mut want = ""
+	for i in 0..k {
+		let b = viaOp && i < kinds.Len() && kinds[i]
+		let name = (if b { "b" } else { "a" }) + strconv.Itoa(i)
+		pushes = pushes + "\ttry q.Push(" + (if b { "B" } else { "A" }) + "{name: \"" + name + "\", log: log})\n"
+		want = "\"" + name + "\"" + (if i == 0 { "" } else { ", " }) + want
+	}
+	let src = "import core\nimport queue\nimport sync\n\ntype Res {\n\t..core.Closer,\n\tName() string,\n}\n\ntype A { name string, log sync.Ref[[]string] } implements Res, core.Closer\n\nfunc Close(c A) {\n\tlet _ = sync.Modify(c.log, func(v []string) (int, []string) { (0, v.Append(c.name)) })\n}\n\nfunc Name(c A) string { c.name }\n\ntype B { name string, log sync.Ref[[]string] } implements Res, core.Closer\n\nfunc Close(c B) {\n\tlet _ = sync.Modify(c.log, func(v []string) (int, []string) { (0, v.Append(c.name)) })\n}\n\nfunc Name(c B) string { c.name }\n\nfunc drop(log sync.Ref[[]string]) int fails queue.Closed {\n\tlet q = queue.New[" + elem + "](4)\n" + pushes + "\t0\n}\n\ntest Queues {\n\tlet log = sync.NewRef[[]string]([]string{})\n\tlet d = drop(log) catch {\n\tcase queue.Closed:\n\t\t1\n\t}\n\tlet got = sync.Modify(log, func(v []string) ([]string, []string) { (v, v) })\n\tassert d == 0 && got == []string{" + want + "}\n}\n"
+	let (lines, _) = releaseVerdicts(src)
+	lines == []string{"ok Queues"}
+}
+
+// CloseReleasesItsFieldsAfterItsBody: a record W with k resource fields
+// and a Close of its own is released, on every path, by that Close's body
+// and then by each field's Close, last declared first, each once: an
+// explicit w.Close(), w's scope end, and the scope end of the
+// operation-type value a function returned, with a body that returns
+// early or not (resources R3: the generated field releases run after a hand-written
+// Close, for every caller of that Close).
+// Mutants: eval-close-leaves-the-fields-open,
+// eval-release-closes-the-fields-twice, eval-close-releases-fields-first.
+law CloseReleasesItsFieldsAfterItsBody(a uint8, path uint8, early bool) {
+	let k = int(a%3) + 1
+	let mut fields = ""
+	let mut lit = ""
+	let mut want = "\"w\""
+	for i in 0..k {
+		fields = fields + "f\(i) C, "
+		lit = lit + "f\(i): C{name: \"f\(i)\", log: log}, "
+		want = want + ", \"f\(k - 1 - i)\""
+	}
+	let build = "W{" + lit + "early: " + (if early { "true" } else { "false" }) + ", log: log}"
+	let body = match int(path % 3) {
+	case 0:
+		"\tlet w = " + build + "\n\tw.Close()\n"
+	case 1:
+		"\tlet w = " + build + "\n\tlet _ = peek(w)\n"
+	case _:
+		"\tlet r = mk(log)\n\tlet _ = peekRes(r)\n"
+	}
+	let src = "import sync\n\ntype Closer { Close() }\n\ntype Res {\n\t..Closer,\n\tName() string,\n}\n\ntype C { name string, log sync.Ref[[]string] } implements Closer\n\nfunc Close(c C) {\n\tlet _ = sync.Modify(c.log, func(v []string) (int, []string) { (0, v.Append(c.name)) })\n}\n\ntype W { " + fields + "early bool, log sync.Ref[[]string] } implements Res, Closer\n\nfunc Name(w W) string { \"w\" }\n\nfunc Close(w W) {\n\tif w.early {\n\t\tlet _ = sync.Modify(w.log, func(v []string) (int, []string) { (0, v.Append(\"w\")) })\n\t\treturn\n\t}\n\tlet _ = sync.Modify(w.log, func(v []string) (int, []string) { (0, v.Append(\"w\")) })\n}\n\nfunc peek(w W) int { 0 }\n\nfunc peekRes(r Res) int { 0 }\n\nfunc mk(log sync.Ref[[]string]) Res {\n\t" + build + "\n}\n\nfunc body(log sync.Ref[[]string]) {\n" + body + "}\n\ntest Closes {\n\tlet log = sync.NewRef[[]string]([]string{})\n\tbody(log)\n\tlet got = sync.Modify(log, func(v []string) ([]string, []string) { (v, v) })\n\tassert got == []string{" + want + "}\n}\n"
+	let (lines, _) = releaseVerdicts(src)
+	lines == []string{"ok Closes"}
+}
+
+// FlowWalksOnlyWhereAResourceIs: the compile walks the ownership flow of
+// each package that holds a resource or imports one that does, and of no
+// other: n packages in an import chain, the first resource at position j
+// (none when j is n), make n - j walks (a count of work, not a time).
+// Mutant: eval-release-walks-every-package.
+law FlowWalksOnlyWhereAResourceIs(a uint8, b uint8) {
+	let n = int(a%4) + 1
+	let j = int(b) % (n + 1)
+	let tab = load.TablesOf("", "")
+	let mut units = []load.Unit{load.Unit{Tab: load.Tables{Ext: tab.Ext, Foreign: tab.Foreign, PkgName: "core", PkgPath: "core"}, Files: []bind.File{bind.File{Name: "core.ergo", Parsed: syntax.Parse("type Closer {\n\town Close(),\n}\n")}}, Paths: []string{"core.ergo"}, Path: "core", Dir: "core"}}
+	for i in 0..n {
+		let path = "p\(i)"
+		let mut src = "import core\n"
+		if i > 0 {
+			src = src + "import p\(i - 1)\n"
+		}
+		src = src + "\ntype T\(i) { n int }\n"
+		if i == j {
+			src = src + "\ntype R\(i) { n int } implements core.Closer\n\nfunc Close(r R\(i)) {}\n"
+		}
+		if i > 0 {
+			src = src + "\nfunc F\(i)(t p\(i - 1).T\(i - 1)) int { t.n }\n"
+		}
+		units = units.Append(load.Unit{Tab: load.Tables{Ext: tab.Ext, Foreign: tab.Foreign, PkgName: path, PkgPath: path}, Files: []bind.File{bind.File{Name: path + ".ergo", Parsed: syntax.Parse(src)}}, Paths: []string{path + ".ergo"}, Path: path, Dir: path})
+	}
+	let (prog, _) = CompileProgram(load.LoadAll(units, []types.Iface{}, 1))
+	ReleaseWalks(prog) == n-j
+}

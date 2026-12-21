@@ -1,0 +1,2 @@
+sh /home/exedev/Developer/personal/ergo/tmp/orchestrate/wf10/units/EVAL-GIVES-THE-GO-ROUTES-VERDICT-FOR-STD-HTMLS-STATICISITSTREE-AND-FSTESTS-SCRATCHISREMOVED/done.cmd; echo DONE-EXIT $?
+cd std && for p in ./html ./fstest; do ERGO_STD=$PWD CI=1 timeout 1500 ../bin/ergo test --fresh -j 1 $p > /tmp/go-$$.out 2>&1; echo "GO $p exit $?"; grep -a -E "^(FAIL|REFUSED)" /tmp/go-$$.out | head; grep -a -c "^ok" /tmp/go-$$.out; done

@@ -1,0 +1,204 @@
+
+type zzV = zzA{n int} | zzB{n int}
+
+type zzP { a int, b int }
+
+type zzE { n int }
+
+func zzMk(n int) zzV {
+	if n%2 == 0 {
+		return zzA{n: n}
+	}
+	zzB{n: n}
+}
+
+func zzFail(n int) int fails zzE {
+	if n >= 0 {
+		return zzE{n: n}
+	}
+	n
+}
+
+func zzRunLet() []int {
+	let mut fs = []func() int{}
+	for i in 0..3 {
+		let x = i
+		fs = fs.Append(func() int { x })
+	}
+	let mut got = []int{}
+	for f in fs {
+		got = got.Append(f())
+	}
+	got
+}
+
+test ZZTLet {
+	assert zzRunLet() == []int{0, 1, 2}
+}
+
+func zzRunLetTuple() []int {
+	let mut fs = []func() int{}
+	for i in 0..3 {
+		let (x, y) = (i, 0)
+		fs = fs.Append(func() int { x + y })
+	}
+	let mut got = []int{}
+	for f in fs {
+		got = got.Append(f())
+	}
+	got
+}
+
+test ZZTLetTuple {
+	assert zzRunLetTuple() == []int{0, 1, 2}
+}
+
+func zzRunLetPattern() []int {
+	let mut fs = []func() int{}
+	for i in 0..3 {
+		let zzP{a: x, b: _} = zzP{a: i, b: 0}
+		fs = fs.Append(func() int { x })
+	}
+	let mut got = []int{}
+	for f in fs {
+		got = got.Append(f())
+	}
+	got
+}
+
+test ZZTLetPattern {
+	assert zzRunLetPattern() == []int{0, 1, 2}
+}
+
+func zzRunMatchAs() []int {
+	let mut fs = []func() int{}
+	for i in 0..3 {
+		match zzMk(i) {
+		case zzA as x:
+		fs = fs.Append(func() int { x.n })
+		case zzB as x:
+		fs = fs.Append(func() int { x.n })
+		}
+	}
+	let mut got = []int{}
+	for f in fs {
+		got = got.Append(f())
+	}
+	got
+}
+
+test ZZTMatchAs {
+	assert zzRunMatchAs() == []int{0, 1, 2}
+}
+
+func zzRunMatchBare() []int {
+	let mut fs = []func() int{}
+	for i in 0..3 {
+		match (i, 0) {
+		case (x, _):
+		fs = fs.Append(func() int { x })
+		}
+	}
+	let mut got = []int{}
+	for f in fs {
+		got = got.Append(f())
+	}
+	got
+}
+
+test ZZTMatchBare {
+	assert zzRunMatchBare() == []int{0, 1, 2}
+}
+
+func zzRunMatchFields() []int {
+	let mut fs = []func() int{}
+	for i in 0..3 {
+		match zzMk(i) {
+		case zzA{n: x}, zzB{n: x}:
+		fs = fs.Append(func() int { x })
+		}
+	}
+	let mut got = []int{}
+	for f in fs {
+		got = got.Append(f())
+	}
+	got
+}
+
+test ZZTMatchFields {
+	assert zzRunMatchFields() == []int{0, 1, 2}
+}
+
+func zzRunCatchArm() []int {
+	let mut fs = []func() int{}
+	for i in 0..3 {
+		let _ = zzFail(i) catch {
+		case zzE as x:
+		fs = fs.Append(func() int { x.n })
+		0
+		}
+	}
+	let mut got = []int{}
+	for f in fs {
+		got = got.Append(f())
+	}
+	got
+}
+
+test ZZTCatchArm {
+	assert zzRunCatchArm() == []int{0, 1, 2}
+}
+
+func zzRunForValue() []int {
+	let mut fs = []func() int{}
+	for i in 0..3 {
+		for x in []int{i} {
+		fs = fs.Append(func() int { x })
+		}
+	}
+	let mut got = []int{}
+	for f in fs {
+		got = got.Append(f())
+	}
+	got
+}
+
+test ZZTForValue {
+	assert zzRunForValue() == []int{0, 1, 2}
+}
+
+func zzRunForKey() []int {
+	let mut fs = []func() int{}
+	for i in 0..3 {
+		for x, _ in []int{0} {
+		fs = fs.Append(func() int { x + i })
+		}
+	}
+	let mut got = []int{}
+	for f in fs {
+		got = got.Append(f())
+	}
+	got
+}
+
+test ZZTForKey {
+	assert zzRunForKey() == []int{0, 1, 2}
+}
+
+func zzRunForRange() []int {
+	let mut fs = []func() int{}
+	for i in 0..3 {
+		for x in i..(i + 1) {
+		fs = fs.Append(func() int { x })
+		}
+	}
+	let mut got = []int{}
+	for f in fs {
+		got = got.Append(f())
+	}
+	got
+}
+
+test ZZTForRange {
+	assert zzRunForRange() == []int{0, 1, 2}
+}
