@@ -1226,7 +1226,10 @@ func fiberFinishEnd(m mut Machine, fb mut fiber) bool {
 
 // waits is whether the extern name can wait on a scheduled fiber.
 func waits(name string) bool {
-	name == fiberExploreGet || name == fiberExploreSet || name == "ergo_task_join" || name == "ergo_task_stop_join" || name == "ergo_set_join" || name == "ergo_timeline_wait" || name == "ergo_timeline_advance" || name == "ergo_queue_push" || name == "ergo_queue_pop" || name == "ergo_deadline_pop" || name == "ergo_script_call" || name == "ergo_script_wait_call" || actorParks(name)
+	if actorParks(name) {
+		return true
+	}
+	name == fiberExploreGet || name == fiberExploreSet || name == "ergo_task_join" || name == "ergo_task_stop_join" || name == "ergo_set_join" || name == "ergo_timeline_wait" || name == "ergo_timeline_advance" || name == "ergo_queue_push" || name == "ergo_queue_pop" || name == "ergo_deadline_pop" || name == "ergo_script_call" || name == "ergo_script_wait_call"
 }
 
 // waitOn is whether the extern name on args waits: rParked (Fail the
