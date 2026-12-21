@@ -378,8 +378,9 @@ func reportLaw(w mut walker, s store.Store, k expr.Pkg, f expr.Fn) []diag.Diag {
 // runs under: the diagnostics of its needs clause; the type name and the
 // harness H of the one capability it names when the clause is of the one
 // admitted shape (runtime.md, Tests: harnesses 2), whose charges the body may
-// make, else ""; and bare, whether the law is top-level, of no parameter
-// and no needs clause, so a charge of a harnessed capability says the fix.
+// make, else ""; and bare, whether the law is a plain top-level one that
+// has neither a parameter nor a needs clause: its charge of a harnessed
+// capability says the fix.
 type clauseNeeds { diags []diag.Diag, name string, harness string, bare bool }
 
 // clauseLawNeeds is the needs clause of the law f (clauseNeeds): it is
@@ -436,26 +437,34 @@ func clauseLawNeeds(s store.Store, k expr.Pkg, f expr.Fn) clauseNeeds {
 	}
 	let (dname, h) = clauseHarnessNamed(k, caps[0])
 	if h == "" {
-		return refuse("law \(name) needs \(caps[0]), which declares no test harness: a law's needs clause names one capability that declares one (runtime.md, Tests: harnesses 2)")
+		return refuse("law \(name) needs \(caps[0]) and \(caps[0]) declares no test harness: a law's needs clause names one capability that declares one (runtime.md, Tests: harnesses 2)")
 	}
 	clauseNeeds{..none, diags: clauseNotRunYet(word, name, caps[0], h), name: dname, harness: h}
 }
 
-// ALawsNeedsNamesOneHarness: seed n draws a law's header (0 to 2
-// parameters; no needs, a capability with a harness, one with none, or
-// two; plain, sometimes, rewrite, pinned or over; top-level or a member)
-// over a body that charges the harnessed GoodCap. A member law's needs is
-// the parser's S001; a top-level law's needs is admitted only as one
-// capability that declares a harness on a plain law of no parameter
+// ALawsNeedsNamesOneHarness: seed n draws a law's form (plain, sometimes,
+// rewrite, pinned or over; top-level or a member), and its header is each
+// of 0 to 2 parameters by no needs, a capability with a harness, one with
+// none, or two, over a body that charges the harnessed GoodCap. A member
+// law's needs is the parser's S001; a top-level law's needs is admitted
+// only as one capability that declares a harness on a plain law of no
+// parameter
 // (still refused, until it runs, as not run yet), and the charges of that
 // capability are its; each other needs is S108 at the word naming the
 // rule, and a charge of GoodCap with no needs clause stays S102, which
 // says the fix on a plain law of no parameter.
-law ALawsNeedsNamesOneHarness(m int where 0 <= m && m < 120) {
-	let np = m % 3
-	let nk = (m / 3) % 4
-	let shape = (m / 12) % 5
-	let member = (m/60)%2 == 1
+law ALawsNeedsNamesOneHarness(n int) {
+	let form = (n%10 + 10) % 10
+	let mut held = true
+	for i in 0..12 {
+		held = held && clauseNeedsFormHolds(i%3, i/3, form%5, form >= 5)
+	}
+	held
+}
+
+// clauseNeedsFormHolds is ALawsNeedsNamesOneHarness on one header: np
+// parameters, the needs clause nk, the form shape, a member law or not.
+func clauseNeedsFormHolds(np int, nk int, shape int, member bool) bool {
 	let params = []string{"", "a int", "a int, b int"}[np]
 	let clause = []string{"", " needs GoodCap", " needs Plain", " needs GoodCap | Plain"}[nk]
 	let head = "type RunRec { Name string, Seed uint64, Site string, Source string }\ntype Err { Message string }\ntype GoodCap { test goodRun, Run() int }\ntype Plain { Go() int }\nfunc goodRun(r RunRec, body func() fails Err needs GoodCap) fails Err {}\nfunc useIt() int needs GoodCap { GoodCap.Run() }\nlet rows = []int{1}\n"
@@ -498,7 +507,7 @@ law ALawsNeedsNamesOneHarness(m int where 0 <= m && m < 120) {
 	} else if nk == 3 {
 		"a law runs under one harness: law L needs GoodCap and Plain; name the one capability that declares it"
 	} else if nk == 2 {
-		"law L needs Plain, which declares no test harness: a law's needs clause names one capability that declares one (runtime.md, Tests: harnesses 2)"
+		"law L needs Plain and Plain declares no test harness: a law's needs clause names one capability that declares one (runtime.md, Tests: harnesses 2)"
 	} else {
 		"law L takes the harness goodRun of GoodCap, and a law that takes a harness is not run yet: write it as test L { …; assert … } until it is"
 	}
