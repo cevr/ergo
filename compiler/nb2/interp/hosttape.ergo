@@ -45,15 +45,17 @@ type hosttapeCursor { at int, who string, taken int, from int }
 
 // hosttapeReplay is a tape's replay state: each fiber's cursor, the
 // recording's last named fiber with the tape's length when it was named,
-// and the fibers of this run that ended by themselves (hosttapeDone).
-type hosttapeReplay { cur Map[string, hosttapeCursor], recWho string, recLen int, ended Map[string, bool] }
+// the fibers of this run that ended by themselves (hosttapeDone), and the
+// end of the tape an earlier run's end checked (checked, with the fiber
+// whose entries follow it) and how many entries the last check read.
+type hosttapeReplay { cur Map[string, hosttapeCursor], recWho string, recLen int, ended Map[string, bool], checked int, checkedWho string, read int }
 
 // hosttapeFibers is a run's naming of its fibers: the running fiber's
 // path (hosttapeNone while none runs), each path's count of started
 // tasks, and each restartable Set member's path by "cell:member".
 type hosttapeFibers { at string, kids Map[string, int], members Map[string, string] }
 
-func hosttapeNewReplay() hosttapeReplay { hosttapeReplay{cur: Map[string, hosttapeCursor]{}, recWho: hosttapeEntry, recLen: 0, ended: Map[string, bool]{}} }
+func hosttapeNewReplay() hosttapeReplay { hosttapeReplay{cur: Map[string, hosttapeCursor]{}, recWho: hosttapeEntry, recLen: 0, ended: Map[string, bool]{}, checked: 0, checkedWho: hosttapeEntry, read: 0} }
 
 func hosttapeNewFibers() hosttapeFibers { hosttapeFibers{at: hosttapeNone, kids: Map[string, int]{}, members: Map[string, string]{}} }
 
@@ -302,25 +304,85 @@ func hosttapeEnded(m mut Machine) {
 // naming the first such fiber that left one, with its recorded calls from
 // there. A fiber the run's end stopped (or never ran), as Go's main
 // return ends its goroutines wherever they are, made a prefix of its
-// recorded calls that the schedule chose: no disagreement.
-func hosttapeLeft(r hosttapeReplay, tape []HostOp) string {
-	let mut who = hosttapeEntry
-	for i, e in tape {
+// recorded calls that the schedule chose: no disagreement. A run reads
+// only what the runs before it on the machine did not check (read): the
+// tape of a law's cases grows with them, a case's check does not.
+func hosttapeLeft(r mut hosttapeReplay, tape []HostOp) string {
+	let mut i = (*r).checked
+	let mut who = (*r).checkedWho
+	if i > tape.Len() {
+		i = 0
+		who = hosttapeEntry
+	}
+	(*r).read = 0
+	for i < tape.Len() {
+		let e = tape[i]
+		(*r).read = (*r).read + 1
+		i = i + 1
 		if e.Op == hosttapeMark {
 			who = e.Args
 			continue
 		}
-		let at = match r.cur.Get(who) {
+		let at = match (*r).cur.Get(who) {
 		case option.Some[hosttapeCursor] as c:
 			c.Value.at
 		case option.None:
 			0
 		}
-		if i >= at && r.ended.Get(who) != option.None {
-			return "panic: nb2 interp: host tape mismatch at \(i): fiber \(who) ended its host calls, tape has \(e.Op)(\(e.Args))" + hosttapeOwnFrom(tape, i, who)
+		if i-1 >= at && (*r).ended.Get(who) != option.None {
+			return "panic: nb2 interp: host tape mismatch at \(i-1): fiber \(who) ended its host calls, tape has \(e.Op)(\(e.Args))" + hosttapeOwnFrom(tape, i-1, who)
 		}
 	}
+	(*r).checked = tape.Len()
+	(*r).checkedWho = who
 	""
+}
+
+// HosttapeEndCheckReadsOnlyItsOwnCase: k cases replayed one after another
+// on one replay state, each a run of Main and a task that take turns at
+// two host calls each, on a tape that holds every case before it (as a
+// law's cases do on its machines): each case's end check reads the same
+// number of entries, at k = 2, 4 and 8: its work does not grow with the
+// cases already replayed.
+law HosttapeEndCheckReadsOnlyItsOwnCase() {
+	let mut per = -1
+	for k in []int{2, 4, 8} {
+		let mut rec = hosttapeNewReplay()
+		let mut rep = hosttapeNewReplay()
+		let mut tape = []HostOp{}
+		for i in 0..k {
+			for j in 0..4 {
+				let who = if j % 2 == 0 { hosttapeEntry } else { hosttapeEntry + ".0" }
+				tape = rec.hosttapeRecord(tape, who, HostOp{Op: "ergo_os_getenv", Args: "\(i):\(j)", Ints: []int{}, Str: "v", Strs: []string{}})
+			}
+			rep.hosttapeNewRun()
+			let _ = rep.hosttapeTake(tape, hosttapeEntry, "ergo_os_getenv", "\(i):0") catch {
+			case Defect:
+				return false
+			}
+			rep.hosttapeBorn(hosttapeEntry+".0", hosttapeEntry)
+			for j in 1..4 {
+				let who = if j % 2 == 0 { hosttapeEntry } else { hosttapeEntry + ".0" }
+				let _ = rep.hosttapeTake(tape, who, "ergo_os_getenv", "\(i):\(j)") catch {
+				case Defect:
+					return false
+				}
+			}
+			rep.hosttapeDone(hosttapeEntry)
+			rep.hosttapeDone(hosttapeEntry + ".0")
+			if rep.hosttapeLeft(tape) != "" {
+				return false
+			}
+			// The first case has no mark before its first entry.
+			if i > 0 && per < 0 {
+				per = rep.read
+			}
+			if i > 0 && rep.read != per {
+				return false
+			}
+		}
+	}
+	true
 }
 
 // HosttapeReplayAgreesExactlyWhenEachFibersOwnCallsAgree: a program of two
