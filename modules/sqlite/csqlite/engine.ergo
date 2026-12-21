@@ -1,0 +1,149 @@
+import math
+
+// Engine is SQLite as the driver uses it, reduced to what its laws read: a
+// value bound to a statement's parameter and read back, and a statement
+// that breaks a constraint. Memory answers it with the C library over a
+// private in-memory database, so its laws run against libsqlite3 itself
+// (a law case's harness holds c.Foreign: docs/spec/rows.md, Capability
+// rows 4; no Go route runs them).
+type Engine {
+	// Echo binds v to "SELECT ?" and is the one column of its one row.
+	Echo(v Value) Value fails Busy | Constraint | Misuse | Other,
+
+	// Violate makes the tables of k and runs a statement that breaks k's
+	// constraint.
+	Violate(k Kind) fails Busy | Constraint | Misuse | Other,
+
+	// BoundValuesReadBackThroughSelect: every kind of value reads back as
+	// itself, as SQLite stores it (a Bool as the integer 0 or 1, a NaN as
+	// NULL): the drawn value, a text with a zero byte and non-ASCII, a blob
+	// with a zero byte, and the empty text and blob.
+	law BoundValuesReadBackThroughSelect(v Value, s string) {
+		let probes = []Value{v, Text{"\x00é" + s}, Blob{Bytes("\x00" + s)}, Text{""}, Blob{[]byte{}}, Null{}}
+		for p in probes {
+			let got = Echo(p) catch {
+			case Busy | Constraint | Misuse | Other:
+				return false
+			}
+			if !engineSame(got, engineStored(p)) {
+				return false
+			}
+		}
+		true
+	},
+
+	// ConstraintViolationIsATypedFailure: a statement that breaks a
+	// constraint fails Constraint, with the constraint's extended code.
+	law ConstraintViolationIsATypedFailure(k Kind) {
+		Violate(k) catch {
+		case Constraint as e:
+			return e.Code == engineCode(k)
+		case Busy | Misuse | Other:
+			return false
+		}
+		false
+	},
+}
+
+// Kind is a constraint SQLite checks, one per extended code the driver's
+// callers tell apart.
+type Kind = Unique{} | PrimaryKey{} | ForeignKey{} | NotNull{} | Check{}
+
+// Memory is Engine answered by the C library over ":memory:".
+type Memory {} implements Engine
+
+// Echo opens a private database, reads v back through "SELECT ?" and
+// closes it.
+func Echo(_ Memory, v Value) Value fails Busy | Constraint | Misuse | Other needs c.Foreign {
+	let conn = try Open(":memory:")
+	let rows = try conn.Query("SELECT ?", []Value{v})
+	rows.Values[0][0]
+}
+
+// Violate opens a private database with foreign keys on, makes the table of
+// k and a row, and runs the insert that breaks k.
+func Violate(_ Memory, k Kind) fails Busy | Constraint | Misuse | Other needs c.Foreign {
+	let conn = try Open(":memory:")
+	let _ = try conn.Exec("PRAGMA foreign_keys = ON", []Value{})
+	let _ = try conn.Exec("CREATE TABLE p (id INTEGER PRIMARY KEY, u TEXT UNIQUE, n TEXT NOT NULL, c INTEGER CHECK (c > 0))", []Value{})
+	let _ = try conn.Exec("CREATE TABLE f (pid INTEGER REFERENCES p(id))", []Value{})
+	let _ = try conn.Exec("INSERT INTO p (id, u, n, c) VALUES (1, 'a', 'x', 1)", []Value{})
+	let bad = match k {
+	case Unique:
+		"INSERT INTO p (id, u, n, c) VALUES (2, 'a', 'x', 1)"
+	case PrimaryKey:
+		"INSERT INTO p (id, u, n, c) VALUES (1, 'b', 'x', 1)"
+	case ForeignKey:
+		"INSERT INTO f (pid) VALUES (9)"
+	case NotNull:
+		"INSERT INTO p (id, u, n, c) VALUES (2, 'b', NULL, 1)"
+	case Check:
+		"INSERT INTO p (id, u, n, c) VALUES (2, 'b', 'x', 0)"
+	}
+	let _ = try conn.Exec(bad, []Value{})
+}
+
+// engineCode is SQLite's extended result code for breaking k.
+func engineCode(k Kind) int {
+	match k {
+	case Unique:
+		2067
+	case PrimaryKey:
+		1555
+	case ForeignKey:
+		787
+	case NotNull:
+		1299
+	case Check:
+		275
+	}
+}
+
+// engineStored is v as SQLite stores and gives it back.
+func engineStored(v Value) Value {
+	match v {
+	case Bool as b:
+		Int{if b.B { int64(1) } else { int64(0) }}
+	case Float as f:
+		if math.IsNaN(f.F) { Null{} } else { f }
+	case _:
+		v
+	}
+}
+
+// engineSame is whether a and b are the same value; two floats are the
+// same when their bits are.
+func engineSame(a Value, b Value) bool {
+	match a {
+	case Null:
+		match b {
+		case Null: true
+		case _: false
+		}
+	case Int as x:
+		match b {
+		case Int as y: x.N == y.N
+		case _: false
+		}
+	case Float as x:
+		match b {
+		case Float as y: math.Float64bits(x.F) == math.Float64bits(y.F)
+		case _: false
+		}
+	case Bool as x:
+		match b {
+		case Bool as y: x.B == y.B
+		case _: false
+		}
+	case Text as x:
+		match b {
+		case Text as y: x.S == y.S
+		case _: false
+		}
+	case Blob as x:
+		match b {
+		case Blob as y: Text(x.B) == Text(y.B)
+		case _: false
+		}
+	}
+}
