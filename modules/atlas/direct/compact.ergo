@@ -112,9 +112,9 @@ func firstUserSummary(groups []turnGroup) option.Option[string] {
 	case llm.User as u:
 		let trimmed = strings.TrimSpace(u.Text)
 		if trimmed.Len() <= 120 {
-			return option.Some[string]{Value: trimmed}
+			return option.Some[string]{trimmed}
 		}
-		option.Some[string]{Value: strings.Slice(trimmed, 0, 120) + "..."}
+		option.Some[string]{strings.Slice(trimmed, 0, 120) + "..."}
 	case llm.Assistant, llm.Result:
 		option.None
 	}
@@ -165,7 +165,7 @@ func CompactTranscript(ms []llm.Message, maxChars int, keepTailGroups int) Compa
 	case option.None:
 		""
 	}
-	let summaryMsg = llm.User{Text: "[compacted \(droppedCount) earlier turn groups; \(rootPrefix)active tool branch preserved]"}
+	let summaryMsg = llm.User{"[compacted \(droppedCount) earlier turn groups; \(rootPrefix)active tool branch preserved]"}
 	let mut out = []llm.Message{summaryMsg}
 	for grp in tailGroups {
 		out = out.Concat(grp.Messages)
@@ -184,7 +184,7 @@ func CompactTranscript(ms []llm.Message, maxChars int, keepTailGroups int) Compa
 // CompactionPreservesValidTranscriptLaw verifies branch-preserving compaction keeps llm.Valid true and never orphans tool Results.
 law CompactionPreservesValidTranscriptLaw() {
 	let ms = []llm.Message{
-		llm.User{Text: "implement widget"},
+		llm.User{"implement widget"},
 		llm.Assistant{Text: "reading", Calls: []llm.Call{
 			llm.Call{Id: "c1", Name: "read", Arguments: "{\"path\":\"a.txt\"}"},
 			llm.Call{Id: "c2", Name: "read", Arguments: "{\"path\":\"b.txt\"}"},
@@ -195,7 +195,7 @@ law CompactionPreservesValidTranscriptLaw() {
 			llm.Call{Id: "c3", Name: "edit", Arguments: "{\"path\":\"a.txt\"}"},
 		}},
 		llm.Result{CallId: "c3", Text: "edited /repo/a.txt", Failed: false},
-		llm.User{Text: "now verify tests"},
+		llm.User{"now verify tests"},
 	}
 	if !llm.Valid(ms) {
 		return false

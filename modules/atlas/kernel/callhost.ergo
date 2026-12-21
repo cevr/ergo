@@ -22,7 +22,7 @@ type CallHost {
 		let req = callLawReq("cell-" + strconv.Itoa(k))
 		let call = "k" + strconv.Itoa(k+1)
 		let other = "k" + strconv.Itoa(k+5)
-		let args = json.Object{Members: []json.Member{json.Member{Key: "k", Value: json.IntNumber(int64(k))}}}
+		let args = json.Object{[]json.Member{json.Member{Key: "k", Value: json.IntNumber(int64(k))}}}
 		let first = Answer(req, call, "law.none", args)
 		let again = Answer(req, call, "law.none", args)
 		let next = Answer(req, other, "law.none", args)
@@ -38,7 +38,7 @@ type CallAnswer = Answered{Value json.Value} | Failed{Message string} | Held{Han
 // AnsweredBefore is the failure a CallHost answers a call it answered
 // before with.
 func AnsweredBefore(call string) CallAnswer {
-	Failed{Message: answeredBeforeText(call)}
+	Failed{answeredBeforeText(call)}
 }
 
 func answeredBeforeText(call string) string { "call " + call + " was answered before" }

@@ -213,7 +213,7 @@ type Lander {
 		case LandFailed:
 			return false
 		}
-		clash == "conflict" && b.Base == a.Head && c.Base == a.Head && head == c.Head && landed.Get("a/f.txt") == option.Some[string]{Value: "a \(n)"} && landed.Get("c/f.txt") == option.Some[string]{Value: "c \(n)"} && landed.Get("b/f.txt") == option.None
+		clash == "conflict" && b.Base == a.Head && c.Base == a.Head && head == c.Head && landed.Get("a/f.txt") == option.Some[string]{"a \(n)"} && landed.Get("c/f.txt") == option.Some[string]{"c \(n)"} && landed.Get("b/f.txt") == option.None
 	},
 }
 
@@ -299,10 +299,10 @@ func Applied(head Map[string, string], tree Map[string, string], touched []strin
 // Refusal is c's refusal, if it has one.
 func Refusal(c Change) option.Option[memory.LandRefusal] {
 	if c.Conflict != "" {
-		return option.Some[memory.LandRefusal]{Value: memory.LandConflict{Reason: "\(c.Conflict) changed on the base since the unit started"}}
+		return option.Some[memory.LandRefusal]{memory.LandConflict{"\(c.Conflict) changed on the base since the unit started"}}
 	}
 	if c.Outside != "" {
-		return option.Some[memory.LandRefusal]{Value: memory.LandWroteOutside{Path: c.Outside}}
+		return option.Some[memory.LandRefusal]{memory.LandWroteOutside{c.Outside}}
 	}
 	option.None
 }
@@ -311,13 +311,13 @@ func Refusal(c Change) option.Option[memory.LandRefusal] {
 func ReadTree(dir string) Map[string, string] fails LandFailed needs fs.Files {
 	let files = unitrun.TreeFiles(dir, "") catch {
 	case unitrun.WorkspaceFailed as f:
-		return LandFailed{Reason: f.Reason}
+		return LandFailed{f.Reason}
 	}
 	let mut out = Map[string, string]{}
 	for _, p in files {
 		let text = fs.Files.ReadFile(dir + p) catch {
 		case fs.NotFound, fs.Denied, fs.Failed:
-			return LandFailed{Reason: "cannot read \(dir + p)"}
+			return LandFailed{"cannot read \(dir + p)"}
 		}
 		out = out.Put(p.Slice(1, p.Len()), text)
 	}
@@ -328,7 +328,7 @@ func ReadTree(dir string) Map[string, string] fails LandFailed needs fs.Files {
 func WriteTree(dir string, tree Map[string, string]) fails LandFailed needs fs.Files | fs.Writes {
 	fs.Writes.MkdirAll(dir) catch {
 	case fs.Denied, fs.Failed:
-		return LandFailed{Reason: "cannot make \(dir)"}
+		return LandFailed{"cannot make \(dir)"}
 	}
 	let old = try ReadTree(dir)
 	for p, _ in old {
@@ -336,7 +336,7 @@ func WriteTree(dir string, tree Map[string, string]) fails LandFailed needs fs.F
 			fs.Writes.Remove(dir + "/" + p) catch {
 			case fs.NotFound:
 			case fs.Denied, fs.Failed:
-				return LandFailed{Reason: "cannot remove \(dir)/\(p)"}
+				return LandFailed{"cannot remove \(dir)/\(p)"}
 			}
 		}
 	}
@@ -344,11 +344,11 @@ func WriteTree(dir string, tree Map[string, string]) fails LandFailed needs fs.F
 		let path = dir + "/" + p
 		fs.Writes.MkdirAll(path.Slice(0, strings.LastIndex(path, "/"))) catch {
 		case fs.Denied, fs.Failed:
-			return LandFailed{Reason: "cannot make the folder of \(path)"}
+			return LandFailed{"cannot make the folder of \(path)"}
 		}
 		fs.Writes.WriteFile(path, text) catch {
 		case fs.NotFound, fs.Denied, fs.Failed:
-			return LandFailed{Reason: "cannot write \(path)"}
+			return LandFailed{"cannot write \(path)"}
 		}
 	}
 }
@@ -396,7 +396,7 @@ func Tree(l MemoryLander, head string) Map[string, string] fails LandFailed {
 	case option.Some[Map[string, string]] as t:
 		t.Value
 	case option.None:
-		LandFailed{Reason: "no commit \(head)"}
+		LandFailed{"no commit \(head)"}
 	}
 }
 
@@ -405,13 +405,13 @@ func Integrate(l MemoryLander, dir string, onto string, unit string, change Sour
 	case FromTree as t:
 		t
 	case FromLane as lane:
-		return LandFailed{Reason: "a memory lander takes trees, not the lane at \(lane.Dir)"}
+		return LandFailed{"a memory lander takes trees, not the lane at \(lane.Dir)"}
 	}
 	let ontoTree = try l.Tree(onto)
 	let c = ChangeOf(try l.Tree(tree.From), ontoTree, tree.Tree, writes)
 	match Refusal(c) {
 	case option.Some[memory.LandRefusal] as r:
-		return Refused{Why: r.Value}
+		return Refused{r.Value}
 	case option.None:
 	}
 	let merged = Applied(ontoTree, tree.Tree, c.Touched)
@@ -426,7 +426,7 @@ func Integrate(l MemoryLander, dir string, onto string, unit string, change Sour
 func Forward(l MemoryLander, b Batch) fails LandFailed | NotForward {
 	let now = l.head.Get()
 	if now != b.Base {
-		return NotForward{Head: now}
+		return NotForward{now}
 	}
 	l.head.Set(b.Head)
 	l.held.Update(func(hs []string) []string { hs.Append(b.Head) })
@@ -439,7 +439,7 @@ func Discard(l MemoryLander, dir string) fails LandFailed {
 	with context { fs.Files: l.mem, fs.Writes: l.mem } {
 		fs.RemoveAll(dir) catch {
 		case fs.Denied, fs.Failed:
-			return LandFailed{Reason: "cannot remove \(dir)"}
+			return LandFailed{"cannot remove \(dir)"}
 		}
 	}
 }

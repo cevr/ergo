@@ -398,7 +398,7 @@ func From(f RunFiles, o Options) Result {
 	}
 	let n = units.Len()
 	let tiers = []loop.Tier{loop.Tier{Name: "gate", Argv: []string{"sh", "scripts/gate.sh"}, Owed: false}, loop.Tier{Name: "full", Argv: []string{"sh", "scripts/gate.sh", "--full"}, Owed: true}}
-	let plan = loop.Plan{Plan: o.Plan, Repo: o.Repo, Max: o.Max, Rounds: 3, FamilyCaps: []loop.FamilyCap{}, Spend: unitrun.SpendBound{Input: o.Spend.Input * n * 3, Output: o.Spend.Output * n * 3}, LeaseMs: 600000, E2e: []loop.LandCheck{}, Tiers: json.Present[[]loop.Tier]{Value: tiers}, Workspace: json.Present[string]{Value: "lanework"}, Units: units}
+	let plan = loop.Plan{Plan: o.Plan, Repo: o.Repo, Max: o.Max, Rounds: 3, FamilyCaps: []loop.FamilyCap{}, Spend: unitrun.SpendBound{Input: o.Spend.Input * n * 3, Output: o.Spend.Output * n * 3}, LeaseMs: 600000, E2e: []loop.LandCheck{}, Tiers: json.Present[[]loop.Tier]{tiers}, Workspace: json.Present[string]{"lanework"}, Units: units}
 	Result{Plan: plan, Skipped: skipped, Notes: notes}
 }
 

@@ -82,12 +82,12 @@ func Quiesce(t DaemonTree) fails ServeError {
 	let owner = try ActiveStoreOwner(t.Sup)
 	let _ = PauseStoreAdmission(owner, true) catch {
 	case actor.Stopped, actor.NoReply:
-		return SupervisionFailed{Reason: "store-owner stopped during quiesce"}
+		return SupervisionFailed{"store-owner stopped during quiesce"}
 	}
 	let sched = try daemonTreeScheduler(t.Sup)
 	let _ = try sched.Ask(HoldPause) catch {
 	case actor.Stopped:
-		return SupervisionFailed{Reason: "pool-hold-scheduler stopped during quiesce"}
+		return SupervisionFailed{"pool-hold-scheduler stopped during quiesce"}
 	}
 	t.quiesced.Set(true)
 }
@@ -102,12 +102,12 @@ func Resume(t DaemonTree) fails ServeError needs time.Clock {
 	let owner = try ActiveStoreOwner(t.Sup)
 	let _ = ResumeStoreAdmission(owner) catch {
 	case actor.Stopped, actor.NoReply:
-		return SupervisionFailed{Reason: "store-owner stopped during resume"}
+		return SupervisionFailed{"store-owner stopped during resume"}
 	}
 	let sched = try daemonTreeScheduler(t.Sup)
-	let _ = try sched.Ask(HoldResume{NowMs: nowMsFromClock()}) catch {
+	let _ = try sched.Ask(HoldResume{nowMsFromClock()}) catch {
 	case actor.Stopped:
-		return SupervisionFailed{Reason: "pool-hold-scheduler stopped during resume"}
+		return SupervisionFailed{"pool-hold-scheduler stopped during resume"}
 	}
 	t.quiesced.Set(false)
 }
@@ -118,7 +118,7 @@ func daemonTreeScheduler(sup DaemonSupervisor) actor.Actor[HoldSchedState, HoldS
 	case option.Some[actor.Actor[HoldSchedState, HoldSchedSignal, machines.Decision[HoldSchedState, HoldSweepEmitted], ServeError]] as a:
 		a.Value
 	case option.None:
-		SupervisionFailed{Reason: "pool-hold-scheduler unavailable"}
+		SupervisionFailed{"pool-hold-scheduler unavailable"}
 	}
 }
 
@@ -150,7 +150,7 @@ func daemonTreeSweeps(sup DaemonSupervisor) int fails ServeError {
 	let sched = try daemonTreeScheduler(sup)
 	let _ = try sched.Ask(HoldPause) catch {
 	case actor.Stopped:
-		return SupervisionFailed{Reason: "pool-hold-scheduler stopped"}
+		return SupervisionFailed{"pool-hold-scheduler stopped"}
 	}
 	sched.State().SweepsRun
 }
@@ -273,7 +273,7 @@ law AServingDaemonHoldsItsTreeFromBootToItsEnd(ending int, handover int) {
 		let saw = daemonTreeSaw{lines: sync.NewRef([]string{}), held: sync.NewRef[option.Option[DaemonTree]](option.None), inside: sync.NewRef("the body did not run")}
 		let serving = task.Go() {
 			WithDaemonTree(store, cfg, boot, func(l string) { saw.lines.Update(func(xs []string) []string { xs.Append(l) }) }, 0, func(_ int) {}, func(tree DaemonTree, _ int) int fails ServeError | daemonTreeQuit needs time.Scheduler | time.Clock {
-				saw.held.Set(option.Some[DaemonTree]{Value: tree})
+				saw.held.Set(option.Some[DaemonTree]{tree})
 				let mut broke = ""
 				if !daemonTreeWorkerAccepted(tree.Sup) {
 					broke = "handle-kernel-sup refused a worker inside the body"
@@ -285,7 +285,7 @@ law AServingDaemonHoldsItsTreeFromBootToItsEnd(ending int, handover int) {
 					return daemonTreeQuit
 				}
 				if end == 2 {
-					return SupervisionFailed{Reason: "the serving body failed"}
+					return SupervisionFailed{"the serving body failed"}
 				}
 				0
 			})

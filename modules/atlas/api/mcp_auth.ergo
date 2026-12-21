@@ -151,19 +151,19 @@ func VerifyTokenDigest(storedDigest string, presentedSecret string) bool {
 
 func validateMintSpec(spec MintTokenSpec) fails McpAuthDenied {
 	if strings.TrimSpace(spec.TokenID) == "" {
-		return McpAuthDenied{Reason: "token_id must not be empty"}
+		return McpAuthDenied{"token_id must not be empty"}
 	}
 	if strings.TrimSpace(string(spec.ThreadID)) == "" {
-		return McpAuthDenied{Reason: "thread_id must not be empty"}
+		return McpAuthDenied{"thread_id must not be empty"}
 	}
 	if spec.Gen < 0 {
-		return McpAuthDenied{Reason: "session generation must be non-negative"}
+		return McpAuthDenied{"session generation must be non-negative"}
 	}
 	match spec.Audience {
 	case AudienceThread:
 	case AudienceOutside as out:
 		if strings.TrimSpace(out.ClientID) == "" {
-			return McpAuthDenied{Reason: "outside audience client_id must not be empty"}
+			return McpAuthDenied{"outside audience client_id must not be empty"}
 		}
 	}
 }
@@ -220,7 +220,7 @@ func touchForTurnInState(reg TokenRegistryState, threadID handle.ThreadID, sessi
 
 func addRecordToState(reg TokenRegistryState, rec TokenRecord, revokePrev bool) TokenRegistryState fails McpAuthDenied {
 	if reg.Records.Get(rec.TokenID) != option.None {
-		return McpAuthDenied{Reason: "duplicate token_id '\(rec.TokenID)'"}
+		return McpAuthDenied{"duplicate token_id '\(rec.TokenID)'"}
 	}
 	let base = if revokePrev {
 		let (revoked, _) = revokeThreadInState(reg, rec.ThreadID)
@@ -262,7 +262,7 @@ func MintThreadToken(auth McpAuthStore, spec MintTokenSpec, nowMs int64) MintedT
 		next
 	})
 	if !inserted {
-		return McpAuthDenied{Reason: "token_id '\(spec.TokenID)' already exists"}
+		return McpAuthDenied{"token_id '\(spec.TokenID)' already exists"}
 	}
 	MintedToken{
 		TokenID:     rec.TokenID,
@@ -356,7 +356,7 @@ func ParseBearerHeader(headers []http.Field) option.Option[string] {
 	if tok == "" {
 		return option.None
 	}
-	option.Some[string]{Value: tok}
+	option.Some[string]{tok}
 }
 
 // ParseMcpThreadRoute extracts the bound ThreadID from /threads/<id>/mcp or ?thread=<id>.
@@ -370,7 +370,7 @@ func ParseMcpThreadRoute(req http.Request) option.Option[handle.ThreadID] {
 				return option.None
 			}
 			if decoded != "" {
-				return option.Some[handle.ThreadID]{Value: handle.ThreadID(decoded)}
+				return option.Some[handle.ThreadID]{handle.ThreadID(decoded)}
 			}
 		}
 	}
@@ -378,7 +378,7 @@ func ParseMcpThreadRoute(req http.Request) option.Option[handle.ThreadID] {
 	case option.Some[string] as q:
 		let trimmed = strings.TrimSpace(q.Value)
 		if trimmed != "" {
-			return option.Some[handle.ThreadID]{Value: handle.ThreadID(trimmed)}
+			return option.Some[handle.ThreadID]{handle.ThreadID(trimmed)}
 		}
 	case option.None:
 	}
@@ -392,7 +392,7 @@ func constantTimeFindRecord(reg TokenRegistryState, presented string) option.Opt
 		match reg.Records.Get(tid) {
 		case option.Some[TokenRecord] as rec:
 			if rec.Value.Digest.Len() == 32 && hmac.Equal(candidateDigest, rec.Value.Digest) {
-				matched = option.Some[TokenRecord]{Value: rec.Value}
+				matched = option.Some[TokenRecord]{rec.Value}
 			}
 		case option.None:
 		}
@@ -423,7 +423,7 @@ func validateRecordAgainstThread(rec TokenRecord, dataStore memory.Store) fails 
 			}
 		case option.None:
 		}
-		if !thread.CanAccessLinkedThread(tv.Thread, thread.CallerMcp{ThreadID: rec.ThreadID}) {
+		if !thread.CanAccessLinkedThread(tv.Thread, thread.CallerMcp{rec.ThreadID}) {
 			return McpHttpRejection{Status: 403, Code: "origin_denied", Reason: "linked thread access denied for MCP caller"}
 		}
 	case AudienceOutside:
@@ -515,7 +515,7 @@ func jsonStringArg(args json.Value, field string) option.Option[string] {
 			if trimmed == "" {
 				return option.None
 			}
-			option.Some[string]{Value: trimmed}
+			option.Some[string]{trimmed}
 		case json.Null, json.Boolean, json.Num, json.Array, json.Object:
 			option.None
 		}
@@ -564,12 +564,12 @@ func isWithinCallerScope(dataStore memory.Store, callerThread handle.ThreadID, t
 // AuthorizeMcpTool enforces D12 per-thread argument scoping, scope ceilings, and D13 outside-audience handler refusals.
 func AuthorizeMcpTool(caller AuthenticatedCaller, dataStore memory.Store, toolName string, arguments json.Value) option.Option[string] {
 	if !scopeAllowsTool(caller.Scopes, toolName) {
-		return option.Some[string]{Value: "scope denied for tool '\(toolName)'"}
+		return option.Some[string]{"scope denied for tool '\(toolName)'"}
 	}
 	match caller.Audience {
 	case AudienceOutside as out:
 		if IsThreadOnlyTool(toolName) {
-			return option.Some[string]{Value: "thread-only tool '\(toolName)' refused for outside caller '\(out.ClientID)'"}
+			return option.Some[string]{"thread-only tool '\(toolName)' refused for outside caller '\(out.ClientID)'"}
 		}
 		return option.None
 	case AudienceThread:
@@ -577,7 +577,7 @@ func AuthorizeMcpTool(caller AuthenticatedCaller, dataStore memory.Store, toolNa
 	let targets = targetThreadIDsFromArgs(toolName, arguments)
 	for _, target in targets {
 		if !isWithinCallerScope(dataStore, caller.ThreadID, target) {
-			return option.Some[string]{Value: "wrong thread scope: caller '\(string(caller.ThreadID))' cannot address '\(string(target))'"}
+			return option.Some[string]{"wrong thread scope: caller '\(string(caller.ThreadID))' cannot address '\(string(target))'"}
 		}
 	}
 	option.None
@@ -596,7 +596,7 @@ func GuardMcpTools(base []mcp.Tool, caller AuthenticatedCaller, dataStore memory
 			Call:        func(arguments json.Value) json.Value fails mcp.ToolError {
 				match AuthorizeMcpTool(caller, dataStore, toolName, arguments) {
 				case option.Some[string] as errMsg:
-					return mcp.ToolError{Message: errMsg.Value}
+					return mcp.ToolError{errMsg.Value}
 				case option.None:
 				}
 				try origCall(arguments)
@@ -611,14 +611,14 @@ func NewMcpEndpoint(auth McpAuthStore, dataStore memory.Store, opts httpmcp.Opti
 	httpmcp.NewDynamic(opts, func(req http.Request) httpmcp.Resolved {
 		let caller = AuthenticateMcpRequest(auth, dataStore, req, nowFn()) catch {
 		case McpHttpRejection as rej:
-			return httpmcp.Reject{Response: BuildRejectionResponse(rej)}
+			return httpmcp.Reject{BuildRejectionResponse(rej)}
 		}
-		httpmcp.UseFull{Full: buildServer(caller)}
+		httpmcp.UseFull{buildServer(caller)}
 	})
 }
 
 func demoObjectSchema() json.Value {
-	json.Object{Members: []json.Member{json.Member{Key: "type", Value: json.Str{Value: "object"}}}}
+	json.Object{[]json.Member{json.Member{Key: "type", Value: json.Str{"object"}}}}
 }
 
 func makeDemoTools() []mcp.Tool {
@@ -630,9 +630,9 @@ func makeDemoTools() []mcp.Tool {
 		Call:        func(arguments json.Value) json.Value fails mcp.ToolError {
 			match jsonStringArg(arguments, "threadID") {
 			case option.Some[string] as tid:
-				json.Str{Value: tid.Value}
+				json.Str{tid.Value}
 			case option.None:
-				mcp.ToolError{Message: "missing threadID"}
+				mcp.ToolError{"missing threadID"}
 			}
 		},
 	}
@@ -643,9 +643,9 @@ func makeDemoTools() []mcp.Tool {
 		Call:        func(arguments json.Value) json.Value fails mcp.ToolError {
 			match jsonStringArg(arguments, "threadID") {
 			case option.Some[string] as tid:
-				json.Str{Value: "started:" + tid.Value}
+				json.Str{"started:" + tid.Value}
 			case option.None:
-				mcp.ToolError{Message: "missing threadID"}
+				mcp.ToolError{"missing threadID"}
 			}
 		},
 	}
@@ -691,7 +691,7 @@ law McpAuthDigestScopingIdleExpiryRevokeAndRotation() {
 		RawPath: "/threads/th-a/mcp",
 		Query:   []http.Field{},
 		Header:  []http.Field{http.Field{Name: "Authorization", Value: "Bearer " + minted.BearerToken}},
-		Body:    http.Buffered{Text: ""},
+		Body:    http.Buffered{""},
 	}
 	let at23h = now0 + session.McpTokenIdleExpiryMs() - int64(1000)
 	let caller = AuthenticateMcpRequest(auth, store, goodReq, at23h) catch {
@@ -773,7 +773,7 @@ law McpHttpEndpointEnforcesBearerAndAudiences() {
 		ThreadID:       handle.ThreadID("th-1"),
 		SessionID:      handle.SessionID("s-1"),
 		Gen:            1,
-		Audience:       AudienceOutside{ClientID: "dashboard"},
+		Audience:       AudienceOutside{"dashboard"},
 		Scopes:         []string{"*"},
 		RevokePrevious: false,
 	}, now) catch {
@@ -794,12 +794,12 @@ law McpHttpEndpointEnforcesBearerAndAudiences() {
 			http.Field{Name: "Content-Type", Value: "application/json"},
 			http.Field{Name: "Accept", Value: "application/json"},
 		}
-		let r1 = try httpmcp.Handle(ep, http.Request{Method: "POST", Path: "/threads/th-1/mcp", RawPath: "/threads/th-1/mcp", Query: []http.Field{}, Header: baseHdrs, Body: http.Buffered{Text: postCall}})
-		let r2 = try httpmcp.Handle(ep, http.Request{Method: "POST", Path: "/threads/th-other/mcp", RawPath: "/threads/th-other/mcp", Query: []http.Field{}, Header: baseHdrs.Append(http.Field{Name: "Authorization", Value: "Bearer " + tokThread.BearerToken}), Body: http.Buffered{Text: postCall}})
-		let r3 = try httpmcp.Handle(ep, http.Request{Method: "POST", Path: "/threads/th-1/mcp", RawPath: "/threads/th-1/mcp", Query: []http.Field{}, Header: baseHdrs.Append(http.Field{Name: "Authorization", Value: "Bearer " + tokThread.BearerToken}), Body: http.Buffered{Text: postCall}})
-		let r4 = try httpmcp.Handle(ep, http.Request{Method: "POST", Path: "/threads/th-1/mcp", RawPath: "/threads/th-1/mcp", Query: []http.Field{}, Header: baseHdrs.Append(http.Field{Name: "Authorization", Value: "Bearer " + tokThread.BearerToken}), Body: http.Buffered{Text: postOther}})
-		let r5 = try httpmcp.Handle(ep, http.Request{Method: "POST", Path: "/threads/th-1/mcp", RawPath: "/threads/th-1/mcp", Query: []http.Field{}, Header: baseHdrs.Append(http.Field{Name: "Authorization", Value: "Bearer " + tokOutside.BearerToken}), Body: http.Buffered{Text: postCall}})
-		let r6 = try httpmcp.Handle(ep, http.Request{Method: "POST", Path: "/threads/th-1/mcp", RawPath: "/threads/th-1/mcp", Query: []http.Field{}, Header: baseHdrs.Append(http.Field{Name: "Authorization", Value: "Bearer " + tokOutside.BearerToken}), Body: http.Buffered{Text: postRead}})
+		let r1 = try httpmcp.Handle(ep, http.Request{Method: "POST", Path: "/threads/th-1/mcp", RawPath: "/threads/th-1/mcp", Query: []http.Field{}, Header: baseHdrs, Body: http.Buffered{postCall}})
+		let r2 = try httpmcp.Handle(ep, http.Request{Method: "POST", Path: "/threads/th-other/mcp", RawPath: "/threads/th-other/mcp", Query: []http.Field{}, Header: baseHdrs.Append(http.Field{Name: "Authorization", Value: "Bearer " + tokThread.BearerToken}), Body: http.Buffered{postCall}})
+		let r3 = try httpmcp.Handle(ep, http.Request{Method: "POST", Path: "/threads/th-1/mcp", RawPath: "/threads/th-1/mcp", Query: []http.Field{}, Header: baseHdrs.Append(http.Field{Name: "Authorization", Value: "Bearer " + tokThread.BearerToken}), Body: http.Buffered{postCall}})
+		let r4 = try httpmcp.Handle(ep, http.Request{Method: "POST", Path: "/threads/th-1/mcp", RawPath: "/threads/th-1/mcp", Query: []http.Field{}, Header: baseHdrs.Append(http.Field{Name: "Authorization", Value: "Bearer " + tokThread.BearerToken}), Body: http.Buffered{postOther}})
+		let r5 = try httpmcp.Handle(ep, http.Request{Method: "POST", Path: "/threads/th-1/mcp", RawPath: "/threads/th-1/mcp", Query: []http.Field{}, Header: baseHdrs.Append(http.Field{Name: "Authorization", Value: "Bearer " + tokOutside.BearerToken}), Body: http.Buffered{postCall}})
+		let r6 = try httpmcp.Handle(ep, http.Request{Method: "POST", Path: "/threads/th-1/mcp", RawPath: "/threads/th-1/mcp", Query: []http.Field{}, Header: baseHdrs.Append(http.Field{Name: "Authorization", Value: "Bearer " + tokOutside.BearerToken}), Body: http.Buffered{postRead}})
 		(r1, r2, r3, r4, r5, r6)
 	}
 		rUnauth.Status == 401 &&

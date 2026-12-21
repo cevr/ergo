@@ -277,7 +277,7 @@ type Api {
 			Actor:         "root",
 			AtMs:          int64(1070),
 			ThreadID:      tid,
-			ArchiveReason: json.Present[string]{Value: "done"},
+			ArchiveReason: json.Present[string]{"done"},
 		}) catch {
 		case memory.NotFound | memory.AlreadyExists | memory.InvalidTransition | memory.CommandReused | memory.InvalidInput | memory.LeaseFenced | memory.ThreadDomainErr | memory.SubagentDomainErr | memory.HandleDomainErr | memory.LimitDomainErr | memory.RequestDomainErr | memory.CutoverDomainErr | memory.StoreFailed:
 			return false
@@ -292,22 +292,22 @@ type Api {
 	// ApiHoldIsTheOwners: the owner's hold-down holds atlas down with its reason until the owner releases it, a second hold-down keeps the first, and a service that runs no units refuses a unit run.
 	law ApiHoldIsTheOwners(why string) {
 		let reason = if strings.TrimSpace(why) == "" { "a reason" } else { strings.TrimSpace(why) }
-		let down = HoldDown(HoldDownInput{Why: reason}) catch {
+		let down = HoldDown(HoldDownInput{reason}) catch {
 		case memory.InvalidInput | memory.StoreFailed:
 			return false
 		}
-		let again = HoldDown(HoldDownInput{Why: reason + " again"}) catch {
+		let again = HoldDown(HoldDownInput{reason + " again"}) catch {
 		case memory.InvalidInput | memory.StoreFailed:
 			return false
 		}
 		let ran = UnitRun(UnitRunInput{Brief: "/nonexistent/brief.json", Session: json.Absent}) catch {
 		case memory.InvalidInput:
-			UnitRunOutput{Run: "refused", Status: UnitRunEnded{Outcome: memory.UnitBlocked{Refusal: ""}}, Steps: []string{}}
+			UnitRunOutput{Run: "refused", Status: UnitRunEnded{memory.UnitBlocked{""}}, Steps: []string{}}
 		case memory.StoreFailed:
 			return false
 		}
 		let refused = ran.Run == "refused"
-		let up = HoldRelease(HoldReleaseInput{Note: ""}) catch {
+		let up = HoldRelease(HoldReleaseInput{""}) catch {
 		case memory.InvalidInput | memory.StoreFailed:
 			return false
 		}
@@ -347,11 +347,11 @@ type Api {
 		case SteerUnitEnded | SteerUnknownUnit:
 			false
 		}
-		let first = UnitNext(UnitNextInput{Unit: tid}) catch {
+		let first = UnitNext(UnitNextInput{tid}) catch {
 		case memory.InvalidInput | memory.StoreFailed:
 			return false
 		}
-		let second = UnitNext(UnitNextInput{Unit: tid}) catch {
+		let second = UnitNext(UnitNextInput{tid}) catch {
 		case memory.InvalidInput | memory.StoreFailed:
 			return false
 		}
@@ -379,7 +379,7 @@ type Api {
 		case SteerDelivered | SteerUnitEnded:
 			false
 		}
-		let after = UnitNext(UnitNextInput{Unit: tid}) catch {
+		let after = UnitNext(UnitNextInput{tid}) catch {
 		case memory.InvalidInput | memory.StoreFailed:
 			return false
 		}
@@ -528,7 +528,7 @@ type Api {
 		case memory.NotFound | memory.AlreadyExists | memory.InvalidTransition | memory.CommandReused | memory.InvalidInput | memory.LeaseFenced | memory.ThreadDomainErr | memory.SubagentDomainErr | memory.HandleDomainErr | memory.LimitDomainErr | memory.RequestDomainErr | memory.CutoverDomainErr | memory.StoreFailed:
 			return false
 		}
-		let hc = HostCapacityGet(HostCapacityInput{Volumes: []string{"/"}}) catch {
+		let hc = HostCapacityGet(HostCapacityInput{[]string{"/"}}) catch {
 		case memory.InvalidInput | HostCapacityFailed:
 			return false
 		}

@@ -37,7 +37,7 @@ type Workspace {
 		case WorkspaceFailed:
 			return false
 		}
-		a == b && Find(u) == option.Some[string]{Value: a}
+		a == b && Find(u) == option.Some[string]{a}
 	},
 
 	// StartsAtTheOrigin: a new workspace holds what the origin holds.
@@ -120,7 +120,7 @@ func ValidUnit(unit string) bool { unit != "" && unit.Len() <= workspaceUnitMax 
 func TreeFiles(dir string, rel string) []string fails WorkspaceFailed needs fs.Files {
 	let names = fs.Files.ReadDir(dir + rel) catch {
 	case fs.NotFound, fs.Denied, fs.Failed:
-		return WorkspaceFailed{Reason: "cannot read \(dir + rel)"}
+		return WorkspaceFailed{"cannot read \(dir + rel)"}
 	}
 	let mut out = []string{}
 	for _, n in slices.SortFunc(names, func(a string, b string) int { strings.Compare(a, b) }) {
@@ -130,7 +130,7 @@ func TreeFiles(dir string, rel string) []string fails WorkspaceFailed needs fs.F
 		let p = rel + "/" + n
 		let info = fs.Files.Stat(dir + p) catch {
 		case fs.NotFound, fs.Denied, fs.Failed:
-			return WorkspaceFailed{Reason: "cannot stat \(dir + p)"}
+			return WorkspaceFailed{"cannot stat \(dir + p)"}
 		}
 		if info.Dir {
 			out = slices.Concat(out, try TreeFiles(dir, p))
@@ -147,7 +147,7 @@ func TreeHead(dir string) string fails WorkspaceFailed needs fs.Files {
 	for _, p in try TreeFiles(dir, "") {
 		let text = fs.Files.ReadFile(dir + p) catch {
 		case fs.NotFound, fs.Denied, fs.Failed:
-			return WorkspaceFailed{Reason: "cannot read \(dir + p)"}
+			return WorkspaceFailed{"cannot read \(dir + p)"}
 		}
 		files = files.Put(p, text)
 	}
@@ -180,21 +180,21 @@ law ATreeHeadSaysWhatTheFilesHold(seed int) {
 func CopyTree(from string, to string) fails WorkspaceFailed needs fs.Files | fs.Writes {
 	fs.Writes.MkdirAll(to) catch {
 	case fs.Denied, fs.Failed:
-		return WorkspaceFailed{Reason: "cannot make \(to)"}
+		return WorkspaceFailed{"cannot make \(to)"}
 	}
 	for _, p in try TreeFiles(from, "") {
 		let text = fs.Files.ReadFile(from + p) catch {
 		case fs.NotFound, fs.Denied, fs.Failed:
-			return WorkspaceFailed{Reason: "cannot read \(from + p)"}
+			return WorkspaceFailed{"cannot read \(from + p)"}
 		}
 		let cut = strings.LastIndex(to+p, "/")
 		fs.Writes.MkdirAll((to + p).Slice(0, cut)) catch {
 		case fs.Denied, fs.Failed:
-			return WorkspaceFailed{Reason: "cannot make the folder of \(to + p)"}
+			return WorkspaceFailed{"cannot make the folder of \(to + p)"}
 		}
 		fs.Writes.WriteFile(to+p, text) catch {
 		case fs.NotFound, fs.Denied, fs.Failed:
-			return WorkspaceFailed{Reason: "cannot write \(to + p)"}
+			return WorkspaceFailed{"cannot write \(to + p)"}
 		}
 	}
 }
@@ -207,7 +207,7 @@ func MakeOnce(origin string, path string) bool fails WorkspaceFailed needs fs.Fi
 	try CopyTree(origin, path+".partial")
 	fs.Writes.Rename(path+".partial", path) catch {
 	case fs.NotFound, fs.Denied, fs.Failed, fs.CrossDevice:
-		return WorkspaceFailed{Reason: "cannot move \(path).partial into place"}
+		return WorkspaceFailed{"cannot move \(path).partial into place"}
 	}
 	true
 }
@@ -247,7 +247,7 @@ func Origin(w MemoryWorkspaces) string { w.origin }
 func Make(w MemoryWorkspaces, unit string) string fails WorkspaceFailed {
 	let path = w.root + "/" + unit
 	if !ValidUnit(unit) {
-		return WorkspaceFailed{Reason: "unit \(unit) is not a workspace name"}
+		return WorkspaceFailed{"unit \(unit) is not a workspace name"}
 	}
 	let copied = with context { fs.Files: w.mem, fs.Writes: w.mem } {
 		try MakeOnce(w.origin, path)
@@ -262,7 +262,7 @@ func Find(w MemoryWorkspaces, unit string) option.Option[string] {
 	let path = w.root + "/" + unit
 	with context { fs.Files: w.mem } {
 		if ValidUnit(unit) && fs.IsDir(path) {
-			return option.Some[string]{Value: path}
+			return option.Some[string]{path}
 		}
 		option.None
 	}
@@ -291,7 +291,7 @@ func Origin(w TempWorkspaces) string { w.origin }
 func Make(w TempWorkspaces, unit string) string fails WorkspaceFailed {
 	let path = w.root + "/" + unit
 	if !ValidUnit(unit) {
-		return WorkspaceFailed{Reason: "unit \(unit) is not a workspace name"}
+		return WorkspaceFailed{"unit \(unit) is not a workspace name"}
 	}
 	let _ = with context { fs.Files: w.host, fs.Writes: w.host } {
 		try MakeOnce(w.origin, path)
@@ -303,7 +303,7 @@ func Find(w TempWorkspaces, unit string) option.Option[string] {
 	let path = w.root + "/" + unit
 	with context { fs.Files: w.host } {
 		if ValidUnit(unit) && fs.IsDir(path) {
-			return option.Some[string]{Value: path}
+			return option.Some[string]{path}
 		}
 		option.None
 	}
@@ -325,7 +325,7 @@ type GitWorkTree {
 func GitWorkTreeAt(run exec.Runner, path string) GitWorkTree { GitWorkTree{run: run, path: strings.TrimSuffix(path, "/")} }
 
 // NotAWorkTree is the refusal of a "git" workspace whose path is not the top of a git work tree.
-func NotAWorkTree(path string, why string) WorkspaceFailed { WorkspaceFailed{Reason: "\(path) is not a git work tree: \(why)"} }
+func NotAWorkTree(path string, why string) WorkspaceFailed { WorkspaceFailed{"\(path) is not a git work tree: \(why)"} }
 
 func gitOut(run exec.Runner, dir string, args []string) (int, string) {
 	let r = run.Run(exec.New("git", slices.Concat([]string{"-C", dir}, args))) catch {
@@ -340,7 +340,7 @@ func Origin(w GitWorkTree) string { w.path }
 // Make is the work tree itself, once git says it is the top of one; it keeps the run's .atlas folder (spilled results, a failed check's output) out of git's view in the tree's own info/exclude, so a unit's files are only what it changed.
 func Make(w GitWorkTree, unit string) string fails WorkspaceFailed {
 	if !ValidUnit(unit) {
-		return WorkspaceFailed{Reason: "unit \(unit) is not a workspace name"}
+		return WorkspaceFailed{"unit \(unit) is not a workspace name"}
 	}
 	let (status, top) = gitOut(w.run, w.path, []string{"rev-parse", "--show-toplevel"})
 	if status != 0 {
@@ -351,17 +351,17 @@ func Make(w GitWorkTree, unit string) string fails WorkspaceFailed {
 	}
 	let keep = w.run.Run(exec.New("sh", []string{"-c", KeepAtlasOutOfGit(), "keep", w.path})) catch {
 	case exec.NotFound | exec.Denied | exec.Failed:
-		return WorkspaceFailed{Reason: "cannot keep .atlas out of git in \(w.path)"}
+		return WorkspaceFailed{"cannot keep .atlas out of git in \(w.path)"}
 	}
 	if keep.Status != 0 {
-		return WorkspaceFailed{Reason: "cannot keep .atlas out of git in \(w.path): \(strings.TrimSpace(keep.Stderr))"}
+		return WorkspaceFailed{"cannot keep .atlas out of git in \(w.path): \(strings.TrimSpace(keep.Stderr))"}
 	}
 	w.path
 }
 
 func Find(w GitWorkTree, unit string) option.Option[string] {
 	let (status, _) = gitOut(w.run, w.path, []string{"rev-parse", "--show-toplevel"})
-	if ValidUnit(unit) && status == 0 { option.Some[string]{Value: w.path} } else { option.None }
+	if ValidUnit(unit) && status == 0 { option.Some[string]{w.path} } else { option.None }
 }
 
 // Head is the work tree's commit, and when anything is not committed (an edit, a file git does not track yet) a "+" and the digest of git's status and diff.
@@ -373,7 +373,7 @@ func Head(w GitWorkTree, path string) string fails WorkspaceFailed {
 	let (s2, status) = gitOut(w.run, path, []string{"status", "--porcelain"})
 	let (s3, diff) = gitOut(w.run, path, []string{"diff", "HEAD"})
 	if s2 != 0 || s3 != 0 {
-		return WorkspaceFailed{Reason: "git status cannot read \(path)"}
+		return WorkspaceFailed{"git status cannot read \(path)"}
 	}
 	let commit = strings.TrimSpace(at)
 	if strings.TrimSpace(status) == "" { commit } else { commit + "+" + Digest(status+diff) }

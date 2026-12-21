@@ -47,7 +47,7 @@ func treeOf(dir string) Map[string, string] fails WorkspaceFailed needs fs.Files
 	for _, p in try TreeFiles(dir, "") {
 		let text = fs.Files.ReadFile(dir + p) catch {
 		case fs.NotFound, fs.Denied, fs.Failed:
-			return WorkspaceFailed{Reason: "cannot read \(dir + p)"}
+			return WorkspaceFailed{"cannot read \(dir + p)"}
 		}
 		out = out.Put(p.Slice(1, p.Len()), text)
 	}

@@ -197,7 +197,7 @@ func ExecuteThroughStoreOwner(ag actor.Agent[StoreOwnerState], req FencedWriteRe
 			ID:         req.CommandID,
 			Actor:      req.Actor,
 			AtMs:       req.AtMs,
-			LeaseFence: option.Some[memory.LeaseFenceCheck]{Value: MakeLeaseFence(s.Lease)},
+			LeaseFence: option.Some[memory.LeaseFenceCheck]{MakeLeaseFence(s.Lease)},
 			Command:    req.Command,
 		}
 		let res = try ExecuteFencedStore(s.Store, "store_owner_exec", env)
@@ -271,7 +271,7 @@ func buildHoldSchedulerMachine(
 				let resumed = HoldSchedState{..s, Paused: false}
 				sweepAndScheduleHolds(store, resumed, rs.NowMs, true)
 			case HoldCrashProbe as cp:
-				die HoldSchedDefect{Reason: cp.Reason}
+				die HoldSchedDefect{cp.Reason}
 			}
 		},
 		After: func(s HoldSchedState) option.Option[machines.Timeout[HoldSchedSignal]] {
@@ -281,7 +281,7 @@ func buildHoldSchedulerMachine(
 			match s.PendingDelay {
 			case option.Some[duration] as rem:
 				return option.Some[machines.Timeout[HoldSchedSignal]]{
-					Value: machines.Timeout[HoldSchedSignal]{In: rem.Value, Signal: HoldTickDue},
+					machines.Timeout[HoldSchedSignal]{In: rem.Value, Signal: HoldTickDue},
 				}
 			case option.None:
 			}
@@ -289,7 +289,7 @@ func buildHoldSchedulerMachine(
 				return option.None
 			}
 			option.Some[machines.Timeout[HoldSchedSignal]]{
-				Value: machines.Timeout[HoldSchedSignal]{In: duration(sweepIntervalMs * int64(1000000)), Signal: HoldTickDue},
+				machines.Timeout[HoldSchedSignal]{In: duration(sweepIntervalMs * int64(1000000)), Signal: HoldTickDue},
 			}
 		},
 		Work: func(s HoldSchedState) option.Option[func(send entry func(e HoldSchedSignal)) needs time.Clock defects] {
@@ -343,33 +343,33 @@ func StartHoldSchedulerWithPolicy(
 					return option.None
 				}
 				let rem = actor.RemainingDelay(anchor)
-				option.Some[HoldSchedState]{Value: HoldSchedState{
+				option.Some[HoldSchedState]{HoldSchedState{
 					..initial,
 					NextRetryAtMs: earliestOpt,
 					Anchor:        anchor,
-					PendingDelay:  option.Some[duration]{Value: rem},
+					PendingDelay:  option.Some[duration]{rem},
 				}}
 			case option.Some[HoldSchedState] as saved:
 				let st = saved.Value
 				if st.Anchor.Active && !st.Paused {
 					let rem = actor.RemainingDelay(st.Anchor)
-					return option.Some[HoldSchedState]{Value: HoldSchedState{
+					return option.Some[HoldSchedState]{HoldSchedState{
 						..st,
-						PendingDelay: option.Some[duration]{Value: rem},
+						PendingDelay: option.Some[duration]{rem},
 					}}
 				}
-				option.Some[HoldSchedState]{Value: st}
+				option.Some[HoldSchedState]{st}
 			}
 		},
 		func(prev HoldSchedState, next HoldSchedState, sig HoldSchedSignal) fails ServeError needs time.Clock {
 			let _ = (prev, sig)
 			let withDelay = if next.Anchor.Active && !next.Paused {
 				let rem = actor.RemainingDelay(next.Anchor)
-				HoldSchedState{..next, PendingDelay: option.Some[duration]{Value: rem}}
+				HoldSchedState{..next, PendingDelay: option.Some[duration]{rem}}
 			} else {
 				HoldSchedState{..next, PendingDelay: option.None}
 			}
-			checkpoint.Set(option.Some[HoldSchedState]{Value: withDelay})
+			checkpoint.Set(option.Some[HoldSchedState]{withDelay})
 		},
 	) catch {
 	case ServeError as se:
@@ -387,22 +387,22 @@ func StartDaemonSupervisor(
 ) DaemonSupervisor fails ServeError needs time.Scheduler | time.Clock {
 	try ValidateDaemonConfig(cfg)
 	let handles = newSubsystemHandles()
-	let checkpoint = sync.NewRef[option.Option[HoldSchedState]](option.Some[HoldSchedState]{Value: initialHoldSchedState(boot)})
+	let checkpoint = sync.NewRef[option.Option[HoldSchedState]](option.Some[HoldSchedState]{initialHoldSchedState(boot)})
 	let core = actor.SuperviseSet[time.Clock]([]actor.ChildSpec[time.Clock]{}, DefaultCorePolicy()) catch {
 	case actor.Stopped:
-		return SupervisionFailed{Reason: "core supervisor stopped during start"}
+		return SupervisionFailed{"core supervisor stopped during start"}
 	case supervise.GaveUp as g:
-		return SupervisionFailed{Reason: "core supervisor gave up: \(g.Reason)"}
+		return SupervisionFailed{"core supervisor gave up: \(g.Reason)"}
 	}
 	let storeOwnerID = actor.AddChild(core, actor.PermanentChild[time.Clock]("store-owner", func() actor.Target needs time.Clock | time.Scheduler {
 		let ag = StartStoreOwner(store, cfg, boot)
-		handles.StoreOwnerRef.Set(option.Some[actor.Agent[StoreOwnerState]]{Value: ag})
+		handles.StoreOwnerRef.Set(option.Some[actor.Agent[StoreOwnerState]]{ag})
 		ag
 	})) catch {
 	case actor.Stopped:
-		return SupervisionFailed{Reason: "store-owner stopped"}
+		return SupervisionFailed{"store-owner stopped"}
 	case supervise.GaveUp as g:
-		return SupervisionFailed{Reason: "store-owner gave up: \(g.Reason)"}
+		return SupervisionFailed{"store-owner gave up: \(g.Reason)"}
 	}
 	let holdSchedID = actor.AddChild(core, actor.PermanentChild[time.Clock]("pool-hold-scheduler", func() actor.Target needs time.Clock | time.Scheduler {
 		let zeroSelfPolicy = supervise.Supervision{
@@ -417,33 +417,33 @@ func StartDaemonSupervisor(
 			Initial:    initialHoldSchedState(boot),
 			Policy:     zeroSelfPolicy,
 		}, onSweep)
-		handles.HoldSchedRef.Set(option.Some[actor.Actor[HoldSchedState, HoldSchedSignal, machines.Decision[HoldSchedState, HoldSweepEmitted], ServeError]]{Value: sched})
+		handles.HoldSchedRef.Set(option.Some[actor.Actor[HoldSchedState, HoldSchedSignal, machines.Decision[HoldSchedState, HoldSweepEmitted], ServeError]]{sched})
 		actor.FromActor(sched)
 	})) catch {
 	case actor.Stopped:
-		return SupervisionFailed{Reason: "pool-hold-scheduler stopped"}
+		return SupervisionFailed{"pool-hold-scheduler stopped"}
 	case supervise.GaveUp as g:
-		return SupervisionFailed{Reason: "pool-hold-scheduler gave up: \(g.Reason)"}
+		return SupervisionFailed{"pool-hold-scheduler gave up: \(g.Reason)"}
 	}
 	let handleSupID = actor.AddChild(core, actor.PermanentChild[time.Clock]("handle-kernel-sup", func() actor.Target needs time.Clock | time.Scheduler {
 		let hsup = NewKernelWorkerSup()
-		handles.HandleSupRef.Set(option.Some[actor.DynamicSupervisor]{Value: hsup})
+		handles.HandleSupRef.Set(option.Some[actor.DynamicSupervisor]{hsup})
 		hsup
 	})) catch {
 	case actor.Stopped:
-		return SupervisionFailed{Reason: "handle-kernel-sup stopped"}
+		return SupervisionFailed{"handle-kernel-sup stopped"}
 	case supervise.GaveUp as g:
-		return SupervisionFailed{Reason: "handle-kernel-sup gave up: \(g.Reason)"}
+		return SupervisionFailed{"handle-kernel-sup gave up: \(g.Reason)"}
 	}
 	let turnSupID = actor.AddChild(core, actor.PermanentChild[time.Clock]("turn-subagent-sup", func() actor.Target needs time.Clock | time.Scheduler {
 		let tsup = actor.StartDynamicSupervisor(DefaultWorkerPolicy())
-		handles.TurnSupRef.Set(option.Some[actor.DynamicSupervisor]{Value: tsup})
+		handles.TurnSupRef.Set(option.Some[actor.DynamicSupervisor]{tsup})
 		tsup
 	})) catch {
 	case actor.Stopped:
-		return SupervisionFailed{Reason: "turn-subagent-sup stopped"}
+		return SupervisionFailed{"turn-subagent-sup stopped"}
 	case supervise.GaveUp as g:
-		return SupervisionFailed{Reason: "turn-subagent-sup gave up: \(g.Reason)"}
+		return SupervisionFailed{"turn-subagent-sup gave up: \(g.Reason)"}
 	}
 	DaemonSupervisor{
 		Core:           core,
@@ -460,7 +460,7 @@ func StartDaemonSupervisor(
 func ShutdownDaemonSupervisor(sup DaemonSupervisor) fails ServeError {
 	actor.Shutdown(sup.Core) catch {
 	case supervise.GaveUp as g:
-		return SupervisionFailed{Reason: "shutdown gave up: \(g.Reason)"}
+		return SupervisionFailed{"shutdown gave up: \(g.Reason)"}
 	}
 }
 
@@ -470,13 +470,13 @@ func RecomputeHoldSchedule(sup DaemonSupervisor, nowMs int64) HoldSchedState fai
 	case option.Some[actor.Actor[HoldSchedState, HoldSchedSignal, machines.Decision[HoldSchedState, HoldSweepEmitted], ServeError]] as a:
 		a.Value
 	case option.None:
-		return SupervisionFailed{Reason: "pool-hold-scheduler unavailable"}
+		return SupervisionFailed{"pool-hold-scheduler unavailable"}
 	}
-	let _ = sched.Ask(HoldRecompute{NowMs: nowMs}) catch {
+	let _ = sched.Ask(HoldRecompute{nowMs}) catch {
 	case actor.Stopped:
-		return SupervisionFailed{Reason: "pool-hold-scheduler stopped during recompute"}
+		return SupervisionFailed{"pool-hold-scheduler stopped during recompute"}
 	case ServeError as se:
-		return SupervisionFailed{Reason: DescribeServeError(se)}
+		return SupervisionFailed{DescribeServeError(se)}
 	}
 	sched.State()
 }
@@ -487,7 +487,7 @@ func ActiveStoreOwner(sup DaemonSupervisor) actor.Agent[StoreOwnerState] fails S
 	case option.Some[actor.Agent[StoreOwnerState]] as a:
 		a.Value
 	case option.None:
-		SupervisionFailed{Reason: "store-owner unavailable"}
+		SupervisionFailed{"store-owner unavailable"}
 	}
 }
 
@@ -497,7 +497,7 @@ func ActiveTurnSupervisor(sup DaemonSupervisor) actor.DynamicSupervisor fails Se
 	case option.Some[actor.DynamicSupervisor] as d:
 		d.Value
 	case option.None:
-		SupervisionFailed{Reason: "turn-subagent-sup unavailable"}
+		SupervisionFailed{"turn-subagent-sup unavailable"}
 	}
 }
 
@@ -525,7 +525,7 @@ test RestForOneRestartsDownstreamWithoutDroppingStoreOwner {
 			assert false
 			return
 		}
-		let _ = sched.Ask(HoldCrashProbe{Reason: "boom"}) catch {
+		let _ = sched.Ask(HoldCrashProbe{"boom"}) catch {
 		case actor.Stopped | ServeError:
 			machines.Ignore
 		}
@@ -571,12 +571,12 @@ test HoldSchedulerPreservesMonotonicDeadlineAcrossCrashAndFiresOnce {
 	let cfg = DefaultDaemonConfig("srv-hold", 1)
 	let boot = try BootReconcileDaemon(store, cfg, baseMs, "hold-boot")
 	assert boot.UpcomingHoldCount == 1
-	assert boot.EarliestHoldRetryMs == option.Some[int64]{Value: retryAtMs}
+	assert boot.EarliestHoldRetryMs == option.Some[int64]{retryAtMs}
 
 	let wokeAtRef = sync.NewRef(int64(0))
 	let wokeLatch = sync.NewLatch()
 	with context { time.Scheduler: clk, time.Clock: clk } {
-		let checkpoint = sync.NewRef[option.Option[HoldSchedState]](option.Some[HoldSchedState]{Value: initialHoldSchedState(boot)})
+		let checkpoint = sync.NewRef[option.Option[HoldSchedState]](option.Some[HoldSchedState]{initialHoldSchedState(boot)})
 		let schedPolicy = supervise.Supervision{
 			Strategy:  supervise.OneForOne,
 			Intensity: supervise.Intensity{Max: 8, Period: 30s},
@@ -596,7 +596,7 @@ test HoldSchedulerPreservesMonotonicDeadlineAcrossCrashAndFiresOnce {
 		})
 		clk.Sleep(6s)
 		assert !sync.IsOpen(wokeLatch)
-		let _ = sched.Ask(HoldCrashProbe{Reason: "mid-wait-crash"}) catch {
+		let _ = sched.Ask(HoldCrashProbe{"mid-wait-crash"}) catch {
 		case actor.Stopped | ServeError:
 			machines.Ignore
 		}

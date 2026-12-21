@@ -149,18 +149,18 @@ type BoundCheckInput {
 func ShouldCutAtBound(inp BoundCheckInput) option.Option[CutReason] {
 	if inp.IsAutomation {
 		if inp.ElapsedComputeMs >= inp.ComputeBoundMs {
-			return option.Some[CutReason]{Value: CutCompute}
+			return option.Some[CutReason]{CutCompute}
 		}
 		return option.None
 	}
 	if inp.ElapsedComputeMs >= inp.ComputeBoundMs {
-		return option.Some[CutReason]{Value: CutCompute}
+		return option.Some[CutReason]{CutCompute}
 	}
 	if inp.ElapsedWaitMs >= inp.WaitBoundMs {
-		return option.Some[CutReason]{Value: CutWaiting}
+		return option.Some[CutReason]{CutWaiting}
 	}
 	if inp.AskingElapsedMs >= inp.AskBoundMs {
-		return option.Some[CutReason]{Value: CutAsking}
+		return option.Some[CutReason]{CutAsking}
 	}
 	option.None
 }
@@ -179,10 +179,10 @@ func CanRoleWaitOnSubagents(role subagent.AgentRole) bool {
 func EnforceRoleToolPolicy(role subagent.AgentRole, toolName string, action string) fails KernelError {
 	questions.RequireAsyncOnly(role, toolName) catch {
 	case questions.BlockingQuestionForbidden as b:
-		return QuestionPolicyError{Cause: b}
+		return QuestionPolicyError{b}
 	}
 	if toolName == "subagents" && action == "wait" && !CanRoleWaitOnSubagents(role) {
-		return RootWaitForbidden{Role: role}
+		return RootWaitForbidden{role}
 	}
 }
 

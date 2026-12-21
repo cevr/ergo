@@ -149,7 +149,7 @@ func NewThread(spec ThreadSpec) Thread fails ThreadRefusal {
 	let caps = adapter.CapabilitiesFor(spec.Driver, spec.AgyDirectSupported)
 	let _ = adapter.CanStartDriver(spec.Driver, caps) catch {
 	case e:
-		return ThreadAdapterRefusal{Cause: e}
+		return ThreadAdapterRefusal{e}
 	}
 	let resolvedMode = adapter.ResolvePermissionMode(caps, spec.RequestedMode)
 	let contKey = adapter.MakeContinuationKey(spec.Driver, spec.Instance, spec.ConfigDir, spec.SharedHome)
@@ -175,8 +175,8 @@ func NewThread(spec ThreadSpec) Thread fails ThreadRefusal {
 		UnauthorizedLinkObserved: false,
 		ModeSwitchCount:          0,
 		SessionSeq:               0,
-		Environment:              json.Present[Environment]{Value: Local{Root: spec.ConfigDir}},
-		WorkingDirectory:         json.Present[string]{Value: spec.ConfigDir},
+		Environment:              json.Present[Environment]{Local{spec.ConfigDir}},
+		WorkingDirectory:         json.Present[string]{spec.ConfigDir},
 	}
 }
 
@@ -229,7 +229,7 @@ func CanAccessLinkedThread(t Thread, caller AccessCaller) bool {
 // RequireLinkedAccess returns true if caller passes D63 LinkOrigin fencing or fails ThreadAccessDenied.
 func RequireLinkedAccess(t Thread, caller AccessCaller) bool fails ThreadRefusal {
 	if !CanAccessLinkedThread(t, caller) {
-		return ThreadAccessDenied{ID: t.ID}
+		return ThreadAccessDenied{t.ID}
 	}
 	true
 }
@@ -246,15 +246,15 @@ func openFreshAttachedSession(t Thread, nowMs int64) (session.SessionRecord, int
 	let seq = t.SessionSeq + 1
 	let fresh = session.NewSession(handle.SessionID("sess"), t.ID, t.Driver, t.Capabilities) catch {
 	case e:
-		return ThreadSessionRefusal{Cause: e}
+		return ThreadSessionRefusal{e}
 	}
-	let starting = session.StepSession(fresh, session.ActStartSession{NowMs: nowMs}) catch {
+	let starting = session.StepSession(fresh, session.ActStartSession{nowMs}) catch {
 	case e:
-		return ThreadSessionRefusal{Cause: e}
+		return ThreadSessionRefusal{e}
 	}
-	let attached = session.StepSession(starting, session.ActAttachSession{NowMs: nowMs}) catch {
+	let attached = session.StepSession(starting, session.ActAttachSession{nowMs}) catch {
 	case e:
-		return ThreadSessionRefusal{Cause: e}
+		return ThreadSessionRefusal{e}
 	}
 	(attached, seq)
 }
@@ -262,15 +262,15 @@ func openFreshAttachedSession(t Thread, nowMs int64) (session.SessionRecord, int
 // SwitchDriver switches a thread's driver (including Meta <-> Direct) between turns without altering ThreadID.
 func SwitchDriver(t Thread, spec DriverSwitchSpec) Thread fails ThreadRefusal {
 	if t.Archived {
-		return ThreadArchivedRefusal{ID: t.ID}
+		return ThreadArchivedRefusal{t.ID}
 	}
 	if IsThreadInTurn(t) {
-		return TurnAlreadyActiveOnThread{ID: t.ID}
+		return TurnAlreadyActiveOnThread{t.ID}
 	}
 	let nextCaps = adapter.CapabilitiesFor(spec.NextDriver, spec.AgyDirectSupported)
 	let _ = adapter.CanStartDriver(spec.NextDriver, nextCaps) catch {
 	case e:
-		return ThreadAdapterRefusal{Cause: e}
+		return ThreadAdapterRefusal{e}
 	}
 	let nextMode = adapter.ResolvePermissionMode(nextCaps, spec.RequestedMode)
 	let nextKey = adapter.MakeContinuationKey(spec.NextDriver, spec.Instance, spec.ConfigDir, spec.SharedHome)
@@ -300,7 +300,7 @@ func SwitchDriver(t Thread, spec DriverSwitchSpec) Thread fails ThreadRefusal {
 // EnqueuePrompt appends a prompt to the thread's FIFO queue.
 func EnqueuePrompt(t Thread, prompt QueuedPrompt) Thread fails ThreadRefusal {
 	if t.Archived {
-		return ThreadArchivedRefusal{ID: t.ID}
+		return ThreadArchivedRefusal{t.ID}
 	}
 	Thread{..t, PromptQueue: t.PromptQueue.Append(prompt)}
 }
@@ -308,10 +308,10 @@ func EnqueuePrompt(t Thread, prompt QueuedPrompt) Thread fails ThreadRefusal {
 // DequeueNextPrompt removes and returns the head of the thread's FIFO prompt queue when idle.
 func DequeueNextPrompt(t Thread) (Thread, option.Option[QueuedPrompt]) fails ThreadRefusal {
 	if t.Archived {
-		return ThreadArchivedRefusal{ID: t.ID}
+		return ThreadArchivedRefusal{t.ID}
 	}
 	if IsThreadInTurn(t) {
-		return TurnAlreadyActiveOnThread{ID: t.ID}
+		return TurnAlreadyActiveOnThread{t.ID}
 	}
 	if t.PromptQueue.Len() == 0 {
 		return (t, nonePrompt())
@@ -323,16 +323,16 @@ func DequeueNextPrompt(t Thread) (Thread, option.Option[QueuedPrompt]) fails Thr
 		rest = rest.Append(t.PromptQueue[idx])
 		idx = idx + 1
 	}
-	(Thread{..t, PromptQueue: rest}, option.Some[QueuedPrompt]{Value: head})
+	(Thread{..t, PromptQueue: rest}, option.Some[QueuedPrompt]{head})
 }
 
 // StartTurnOnThread attaches/reuses a live session and dispatches one active turn on the thread.
 func StartTurnOnThread(t Thread, turnID turn.TurnID, nowMs int64) Thread fails ThreadRefusal {
 	if t.Archived {
-		return ThreadArchivedRefusal{ID: t.ID}
+		return ThreadArchivedRefusal{t.ID}
 	}
 	if IsThreadInTurn(t) {
-		return TurnAlreadyActiveOnThread{ID: t.ID}
+		return TurnAlreadyActiveOnThread{t.ID}
 	}
 	let (liveSess, nextSeq) = match t.ActiveSession {
 	case option.Some[session.SessionRecord] as s:
@@ -347,20 +347,20 @@ func StartTurnOnThread(t Thread, turnID turn.TurnID, nowMs int64) Thread fails T
 
 	let inTurnSess = session.StepSession(liveSess, session.ActBeginTurn{TurnID: turnID, NowMs: nowMs}) catch {
 	case e:
-		return ThreadSessionRefusal{Cause: e}
+		return ThreadSessionRefusal{e}
 	}
 	let newTurn = turn.NewTurn(turnID, t.Driver, t.Capabilities, t.PermissionMode) catch {
 	case e:
-		return ThreadTurnRefusal{Cause: e}
+		return ThreadTurnRefusal{e}
 	}
 	let dispatchedTurn = turn.StepTurn(newTurn, turn.ActionDispatch) catch {
 	case e:
-		return ThreadTurnRefusal{Cause: e}
+		return ThreadTurnRefusal{e}
 	}
 	Thread{
 		..t,
-		ActiveSession: option.Some[session.SessionRecord]{Value: inTurnSess},
-		ActiveTurn:    option.Some[turn.TurnState]{Value: dispatchedTurn},
+		ActiveSession: option.Some[session.SessionRecord]{inTurnSess},
+		ActiveTurn:    option.Some[turn.TurnState]{dispatchedTurn},
 		TurnsStarted:  t.TurnsStarted + 1,
 		SessionSeq:    nextSeq,
 	}
@@ -372,12 +372,12 @@ func StepThreadTurn(t Thread, act turn.TurnAction) Thread fails ThreadRefusal {
 	case option.Some[turn.TurnState] as ts:
 		ts.Value
 	case option.None:
-		return ThreadNoActiveTurn{ID: t.ID}
+		return ThreadNoActiveTurn{t.ID}
 	}
 	let wasOpen = turn.IsTurnOpen(cur)
 	let nextTurn = turn.StepTurn(cur, act) catch {
 	case e:
-		return ThreadTurnRefusal{Cause: e}
+		return ThreadTurnRefusal{e}
 	}
 	let nowOpen = turn.IsTurnOpen(nextTurn)
 	let nextSess = if wasOpen && !nowOpen {
@@ -385,9 +385,9 @@ func StepThreadTurn(t Thread, act turn.TurnAction) Thread fails ThreadRefusal {
 		case option.Some[session.SessionRecord] as sr:
 			let ended = session.StepSession(sr.Value, session.ActEndTurn) catch {
 			case e:
-				return ThreadSessionRefusal{Cause: e}
+				return ThreadSessionRefusal{e}
 			}
-			option.Some[session.SessionRecord]{Value: ended}
+			option.Some[session.SessionRecord]{ended}
 		case option.None:
 			noneSession()
 		}
@@ -404,7 +404,7 @@ func StepThreadTurn(t Thread, act turn.TurnAction) Thread fails ThreadRefusal {
 	Thread{
 		..t,
 		ActiveSession:   nextSess,
-		ActiveTurn:      option.Some[turn.TurnState]{Value: nextTurn},
+		ActiveTurn:      option.Some[turn.TurnState]{nextTurn},
 		LastTurnOutcome: outcome,
 		TurnsCompleted:  t.TurnsCompleted + completedInc,
 	}
@@ -413,7 +413,7 @@ func StepThreadTurn(t Thread, act turn.TurnAction) Thread fails ThreadRefusal {
 // ArchiveThread marks a thread archived when no turn is actively running.
 func ArchiveThread(t Thread) Thread fails ThreadRefusal {
 	if IsThreadInTurn(t) {
-		return TurnAlreadyActiveOnThread{ID: t.ID}
+		return TurnAlreadyActiveOnThread{t.ID}
 	}
 	let released = match t.ActiveSession {
 	case option.None:
@@ -424,7 +424,7 @@ func ArchiveThread(t Thread) Thread fails ThreadRefusal {
 			case session.InvalidSessionTransition | session.SessionDriverBlocked | session.McpAuthDenied:
 				sr.Value
 			}
-			option.Some[session.SessionRecord]{Value: r}
+			option.Some[session.SessionRecord]{r}
 		} else {
 			t.ActiveSession
 		}
@@ -532,13 +532,13 @@ law LinkOriginFencingBlocksWrongScope(peerA string, peerB string) {
 			ConfigDir:          "/cfg",
 			SharedHome:         option.None,
 			Model:              adapter.ModelID("claude-sonnet"),
-			LinkOrigin:         OriginRemotePeer{PeerID: peerA},
+			LinkOrigin:         OriginRemotePeer{peerA},
 		},
 	) catch {
 	case ThreadArchivedRefusal | TurnAlreadyActiveOnThread | ThreadNoActiveTurn | ThreadAccessDenied | ThreadAdapterRefusal | ThreadTurnRefusal | ThreadSessionRefusal:
 		return false
 	}
-	CanAccessLinkedThread(t, CallerPeer{PeerID: peerA}) && !CanAccessLinkedThread(t, CallerPeer{PeerID: peerB}) && !CanAccessLinkedThread(t, CallerMcp{ThreadID: handle.ThreadID("th-peer")})
+	CanAccessLinkedThread(t, CallerPeer{peerA}) && !CanAccessLinkedThread(t, CallerPeer{peerB}) && !CanAccessLinkedThread(t, CallerMcp{handle.ThreadID("th-peer")})
 }
 
 type ActThStartTurn {}
@@ -585,7 +585,7 @@ func firstThreadWorld() ThreadWorld {
 			ConfigDir:          "/cfg-codex",
 			SharedHome:         option.None,
 			Model:              adapter.ModelID("gpt-5"),
-			LinkOrigin:         OriginMcpScoped{BoundThread: handle.ThreadID("th-1")},
+			LinkOrigin:         OriginMcpScoped{handle.ThreadID("th-1")},
 		},
 	) catch {
 	case ThreadArchivedRefusal | TurnAlreadyActiveOnThread | ThreadNoActiveTurn | ThreadAccessDenied | ThreadAdapterRefusal | ThreadTurnRefusal | ThreadSessionRefusal:
@@ -611,8 +611,8 @@ func firstThreadWorld() ThreadWorld {
 			UnauthorizedLinkObserved: false,
 			ModeSwitchCount:          0,
 			SessionSeq:               0,
-			Environment:              json.Present[Environment]{Value: Local{Root: "/cfg-codex"}},
-			WorkingDirectory:         json.Present[string]{Value: "/cfg-codex"},
+			Environment:              json.Present[Environment]{Local{"/cfg-codex"}},
+			WorkingDirectory:         json.Present[string]{"/cfg-codex"},
 		}
 	}
 	ThreadWorld{
@@ -658,7 +658,7 @@ func stepThreadWorld(w ThreadWorld, a ThreadAct) machines.Decision[ThreadWorld, 
 		machines.Enter[ThreadWorld]{Next: ThreadWorld{..w, Thread: next}}
 
 	case ActThRetry:
-		let next = StepThreadTurn(t, turn.ActionRetryTransient{Class: turn.FailureTransport}) catch {
+		let next = StepThreadTurn(t, turn.ActionRetryTransient{turn.FailureTransport}) catch {
 		case ThreadArchivedRefusal | TurnAlreadyActiveOnThread | ThreadNoActiveTurn | ThreadAccessDenied | ThreadAdapterRefusal | ThreadTurnRefusal | ThreadSessionRefusal:
 			return machines.Ignore
 		}
@@ -687,7 +687,7 @@ func stepThreadWorld(w ThreadWorld, a ThreadAct) machines.Decision[ThreadWorld, 
 		machines.Enter[ThreadWorld]{Next: ThreadWorld{..w, Thread: next}}
 
 	case ActThFinishTurn:
-		let next = StepThreadTurn(t, turn.ActionFinishTurn{Outcome: turn.OutcomeCompleted}) catch {
+		let next = StepThreadTurn(t, turn.ActionFinishTurn{turn.OutcomeCompleted}) catch {
 		case ThreadArchivedRefusal | TurnAlreadyActiveOnThread | ThreadNoActiveTurn | ThreadAccessDenied | ThreadAdapterRefusal | ThreadTurnRefusal | ThreadSessionRefusal:
 			return machines.Ignore
 		}
@@ -777,7 +777,7 @@ func stepThreadWorld(w ThreadWorld, a ThreadAct) machines.Decision[ThreadWorld, 
 		if w.OtherMcpDenied {
 			return machines.Ignore
 		}
-		let _ = RequireLinkedAccess(t, CallerMcp{ThreadID: handle.ThreadID("th-other")}) catch {
+		let _ = RequireLinkedAccess(t, CallerMcp{handle.ThreadID("th-other")}) catch {
 		case ThreadAccessDenied:
 			return machines.Enter[ThreadWorld]{Next: ThreadWorld{..w, OtherMcpDenied: true}}
 		case ThreadArchivedRefusal | TurnAlreadyActiveOnThread | ThreadNoActiveTurn | ThreadAdapterRefusal | ThreadTurnRefusal | ThreadSessionRefusal:
@@ -850,11 +850,11 @@ test ThreadStartsTurnsSwitchesModeEnqueuesAndFences {
 			ConfigDir:          "/cfg-a",
 			SharedHome:         option.None,
 			Model:              adapter.ModelID("gpt-5"),
-			LinkOrigin:         OriginRemotePeer{PeerID: "peer-1"},
+			LinkOrigin:         OriginRemotePeer{"peer-1"},
 		},
 	)
-	assert CanAccessLinkedThread(t0, CallerPeer{PeerID: "peer-1"})
-	assert !CanAccessLinkedThread(t0, CallerPeer{PeerID: "peer-2"})
+	assert CanAccessLinkedThread(t0, CallerPeer{"peer-1"})
+	assert !CanAccessLinkedThread(t0, CallerPeer{"peer-2"})
 
 	let t1 = try StartTurnOnThread(t0, turn.TurnID("t-1"), 100)
 	let t2 = try EnqueuePrompt(t1, QueuedPrompt{ID: "p-1", Body: "next", RequestedMode: adapter.ModeAsk})
@@ -876,7 +876,7 @@ test ThreadStartsTurnsSwitchesModeEnqueuesAndFences {
 	}
 	assert switchBlocked
 
-	let t3 = try StepThreadTurn(t2, turn.ActionFinishTurn{Outcome: turn.OutcomeCompleted})
+	let t3 = try StepThreadTurn(t2, turn.ActionFinishTurn{turn.OutcomeCompleted})
 	let t4 = try StepThreadTurn(t3, turn.ActionStartBookkeeping)
 	assert !IsThreadInTurn(t4)
 
@@ -884,7 +884,7 @@ test ThreadStartsTurnsSwitchesModeEnqueuesAndFences {
 	assert t5.ID == t0.ID
 	assert t5.Mode == adapter.MetaPath
 	let (t6, popped) = try DequeueNextPrompt(t5)
-	assert popped == option.Some[QueuedPrompt]{Value: QueuedPrompt{ID: "p-1", Body: "next", RequestedMode: adapter.ModeAsk}}
+	assert popped == option.Some[QueuedPrompt]{QueuedPrompt{ID: "p-1", Body: "next", RequestedMode: adapter.ModeAsk}}
 	let t7 = try ArchiveThread(t6)
 	assert t7.Archived
 }
@@ -920,7 +920,7 @@ func ReconcileTurn(cur Thread, byID Map[turn.TurnID, turn.TurnState]) option.Opt
 				case session.InvalidSessionTransition | session.SessionDriverBlocked | session.McpAuthDenied:
 					sr.Value
 				}
-				option.Some[session.SessionRecord]{Value: ended}
+				option.Some[session.SessionRecord]{ended}
 			} else {
 				cur.ActiveSession
 			}
@@ -936,9 +936,9 @@ func ReconcileTurn(cur Thread, byID Map[turn.TurnID, turn.TurnState]) option.Opt
 	case option.None:
 		cur.LastTurnOutcome
 	}
-	option.Some[Thread]{Value: Thread{
+	option.Some[Thread]{Thread{
 		..cur,
-		ActiveTurn:      option.Some[turn.TurnState]{Value: nextTurn},
+		ActiveTurn:      option.Some[turn.TurnState]{nextTurn},
 		ActiveSession:   nextSess,
 		LastTurnOutcome: nextOutcome,
 		TurnsCompleted:  cur.TurnsCompleted + inc,

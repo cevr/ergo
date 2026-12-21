@@ -135,6 +135,6 @@ func PmModel() explore.PathModel[PmState, PmCmd, PmState, PmReply, core.Never] {
 // PmReject is the observation of a rejected command in state s.
 func PmReject(s PmState) explore.Observed[PmState, PmReply, core.Never] {
 	explore.StepResult[PmState, PmReply, core.Never]{
-		Step: explore.StepObs[PmState, PmReply, core.Never]{Kind: explore.DisReject, State: option.Some[PmState]{Value: s}, Outputs: []PmReply{}, Error: option.None, Terminal: false},
+		explore.StepObs[PmState, PmReply, core.Never]{Kind: explore.DisReject, State: option.Some[PmState]{s}, Outputs: []PmReply{}, Error: option.None, Terminal: false},
 	}
 }

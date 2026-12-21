@@ -14,7 +14,7 @@ func Count(h restoreValueAllocHost, runs int, bs []worker.Binding) int {
 // newRestoreValueAllocHost is the provider, made under the test's ambient,
 // as testing.NewAllocCounter is.
 func newRestoreValueAllocHost() restoreValueAllocHost needs os.TestAmbient {
-	restoreValueAllocHost{allocs: testing.NewAllocCounter()}
+	restoreValueAllocHost{testing.NewAllocCounter()}
 }
 
 // onRestoreValueTextAllocs runs the law with the test's allocation counter.

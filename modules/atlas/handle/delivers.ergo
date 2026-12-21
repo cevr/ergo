@@ -49,19 +49,19 @@ func HandleKindName(k HandleKind) string {
 func ParseHandleKind(text string) option.Option[HandleKind] {
 	match text {
 	case "call":
-		option.Some[HandleKind]{Value: KindCall}
+		option.Some[HandleKind]{KindCall}
 	case "land":
-		option.Some[HandleKind]{Value: KindLand}
+		option.Some[HandleKind]{KindLand}
 	case "timer":
-		option.Some[HandleKind]{Value: KindTimer}
+		option.Some[HandleKind]{KindTimer}
 	case "job":
-		option.Some[HandleKind]{Value: KindJob}
+		option.Some[HandleKind]{KindJob}
 	case "subagent":
-		option.Some[HandleKind]{Value: KindSubagent}
+		option.Some[HandleKind]{KindSubagent}
 	case "shell":
-		option.Some[HandleKind]{Value: KindShell}
+		option.Some[HandleKind]{KindShell}
 	case "question":
-		option.Some[HandleKind]{Value: KindQuestion}
+		option.Some[HandleKind]{KindQuestion}
 	case _:
 		option.None
 	}
@@ -69,7 +69,7 @@ func ParseHandleKind(text string) option.Option[HandleKind] {
 
 // HandleKindNameRoundTrips verifies that every HandleKind survives formatting and parsing.
 law HandleKindNameRoundTrips(k HandleKind) {
-	ParseHandleKind(HandleKindName(k)) == option.Some[HandleKind]{Value: k}
+	ParseHandleKind(HandleKindName(k)) == option.Some[HandleKind]{k}
 }
 
 // Deliverer identifies the sole component responsible for waking sessions on settlement.

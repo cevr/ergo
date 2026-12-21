@@ -140,11 +140,11 @@ func BuildAnthropicRequest(policy EndpointPolicy, cache CachePolicy, model adapt
 	match policy.Driver {
 	case adapter.AnthropicDirect:
 	case _:
-		return llm.InvalidRequest{Reason: "anthropic wire builder requires AnthropicDirect driver"}
+		return llm.InvalidRequest{"anthropic wire builder requires AnthropicDirect driver"}
 	}
 	let modelText = strings.TrimSpace(string(model))
 	if modelText == "" {
-		return llm.InvalidRequest{Reason: "model id cannot be empty"}
+		return llm.InvalidRequest{"model id cannot be empty"}
 	}
 	let maxTok = if r.MaxTokens > 0 { r.MaxTokens } else { 8192 }
 	let parts = PlaceBreakpoints(cache, anthropicToolSpecsJSON(CanonicalTools(r.Tools)), r.System, anthropicMessagesJSON(r.Messages))
@@ -246,7 +246,7 @@ func mapAnthropicErrorFailure(payload json.Value) llm.Failure {
 	}
 	let combined = codeText + " " + details.Message
 	if containsAnyKeyword(combined, []string{"rate_limit_error", "rate_limit", "too_many_requests"}) {
-		return llm.RateLimited{After: option.None}
+		return llm.RateLimited{option.None}
 	}
 	if containsAnyKeyword(combined, []string{"overloaded_error", "overloaded", "api_error"}) {
 		return llm.Overloaded
@@ -255,12 +255,12 @@ func mapAnthropicErrorFailure(payload json.Value) llm.Failure {
 		return llm.Unauthorized
 	}
 	if containsAnyKeyword(combined, []string{"schema", "output_config", "output_format"}) {
-		return llm.UnsupportedSchema{Reason: details.Message}
+		return llm.UnsupportedSchema{details.Message}
 	}
 	if containsAnyKeyword(combined, []string{"invalid_request_error", "invalid_request"}) {
-		return llm.InvalidRequest{Reason: details.Message}
+		return llm.InvalidRequest{details.Message}
 	}
-	llm.Refused{Reason: details.Message}
+	llm.Refused{details.Message}
 }
 
 func failWithLLMFailure(f llm.Failure) llm.Turn fails llm.RateLimited | llm.Overloaded | llm.Unauthorized | llm.Refused | llm.Truncated | llm.Transport | llm.InvalidRequest | llm.InvalidResponse | llm.UnsupportedSchema {
@@ -433,7 +433,7 @@ func emitAnthDelta[E](st AnthropicStreamParser, d llm.Delta, put func(d llm.Delt
 func findAnthBlockSlot(blocks []anthTrackedBlock, anthIndex int) option.Option[int] {
 	for i, b in blocks {
 		if b.AnthropicIndex == anthIndex {
-			return option.Some[int]{Value: i}
+			return option.Some[int]{i}
 		}
 	}
 	option.None
@@ -468,7 +468,7 @@ func onAnthTextBlockStart[E](st AnthropicStreamParser, blkIdx int, blk json.Valu
 	match JSONStringField(blk, "text") {
 	case option.Some[string] as txt:
 		if txt.Value != "" {
-			try emitAnthDelta(recorded, llm.Text{Text: txt.Value}, put)
+			try emitAnthDelta(recorded, llm.Text{txt.Value}, put)
 		} else {
 			recorded
 		}
@@ -492,7 +492,7 @@ func onAnthThinkingBlockStart[E](st AnthropicStreamParser, blkIdx int, blk json.
 	match JSONStringField(blk, "thinking") {
 	case option.Some[string] as th:
 		if th.Value != "" {
-			try emitAnthDelta(recorded, llm.Reasoning{Text: th.Value}, put)
+			try emitAnthDelta(recorded, llm.Reasoning{th.Value}, put)
 		} else {
 			recorded
 		}
@@ -590,7 +590,7 @@ func onAnthContentBlockDelta[E](st AnthropicStreamParser, payload json.Value, pu
 	if dType == "text_delta" {
 		return match JSONStringField(delta, "text") {
 		case option.Some[string] as txt:
-			try emitAnthDelta(st, llm.Text{Text: txt.Value}, put)
+			try emitAnthDelta(st, llm.Text{txt.Value}, put)
 		case option.None:
 			st
 		}
@@ -598,7 +598,7 @@ func onAnthContentBlockDelta[E](st AnthropicStreamParser, payload json.Value, pu
 	if dType == "thinking_delta" {
 		return match JSONStringField(delta, "thinking") {
 		case option.Some[string] as th:
-			try emitAnthDelta(st, llm.Reasoning{Text: th.Value}, put)
+			try emitAnthDelta(st, llm.Reasoning{th.Value}, put)
 		case option.None:
 			st
 		}
@@ -648,7 +648,7 @@ func onAnthContentBlockStop[E](st AnthropicStreamParser, payload json.Value, put
 				cur = try emitAnthDelta(cur, llm.CallArgs{Index: prev.CallIndex, Text: fallbackArgs}, put)
 			}
 			if !prev.Closed {
-				cur = try emitAnthDelta(cur, llm.CallEnd{Index: prev.CallIndex}, put)
+				cur = try emitAnthDelta(cur, llm.CallEnd{prev.CallIndex}, put)
 			}
 			let mut updated = cur.Blocks
 			updated[slotIdx.Value] = anthTrackedBlock{
@@ -718,7 +718,7 @@ func FeedAnthropicSSEEvent[E](st AnthropicStreamParser, ev http.ServerEvent, put
 	case anthEvMsgStop:
 		AnthropicStreamParser{..st, Completed: true}
 	case anthEvErr:
-		AnthropicStreamParser{..st, Failure: option.Some[llm.Failure]{Value: mapAnthropicErrorFailure(payload)}}
+		AnthropicStreamParser{..st, Failure: option.Some[llm.Failure]{mapAnthropicErrorFailure(payload)}}
 	}
 }
 
@@ -731,7 +731,7 @@ func FinishAnthropicStream(st AnthropicStreamParser) llm.Turn fails llm.RateLimi
 	case option.None:
 	}
 	if !st.Completed || draft.Open.Len() > 0 {
-		return llm.Truncated{Text: draft.Text}
+		return llm.Truncated{draft.Text}
 	}
 	let stop = NormalizeFinishReason(st.StopReason, draft.Calls.Len() > 0)
 	try ValidateCompletedTurn(llm.Turn{
@@ -851,17 +851,17 @@ test AnthropicFramingToolResultsAndCacheUsage {
 		ChatGPTAccountID: option.None,
 		Gate:             DefaultOfficialSupportGate(),
 	})
-	let oauthHdrs = AnthropicHTTPHeaders(pol, BearerAuth{Token: config.NewRedacted("sk-ant-oat-secret")}, WireStream)
-	assert HeaderFolded(oauthHdrs, "anthropic-version") == option.Some[string]{Value: "2023-06-01"}
-	assert HeaderFolded(oauthHdrs, "anthropic-beta") == option.Some[string]{Value: "oauth-2025-04-20,interleaved-thinking-2025-05-14"}
+	let oauthHdrs = AnthropicHTTPHeaders(pol, BearerAuth{config.NewRedacted("sk-ant-oat-secret")}, WireStream)
+	assert HeaderFolded(oauthHdrs, "anthropic-version") == option.Some[string]{"2023-06-01"}
+	assert HeaderFolded(oauthHdrs, "anthropic-beta") == option.Some[string]{"oauth-2025-04-20,interleaved-thinking-2025-05-14"}
 
-	let keyHdrs = AnthropicHTTPHeaders(pol, AnthropicKeyAuth{Key: config.NewRedacted("sk-ant-api-secret")}, WireBuffered)
+	let keyHdrs = AnthropicHTTPHeaders(pol, AnthropicKeyAuth{config.NewRedacted("sk-ant-api-secret")}, WireBuffered)
 	assert hasNoStringOption(HeaderFolded(keyHdrs, "anthropic-beta"))
 
 	let reqBody = try BuildAnthropicRequest(pol, AnthropicCachePolicy(), adapter.ModelID("claude-sonnet-4-5"), llm.Request{
 		System:   "system guide",
 		Messages: []llm.Message{
-			llm.User{Text: "check"},
+			llm.User{"check"},
 			llm.Assistant{Text: "", Calls: []llm.Call{llm.Call{Id: "t1", Name: "read", Arguments: `{"path":"README.md"}`}}},
 			llm.Result{CallId: "t1", Text: "ok", Failed: false},
 			llm.Result{CallId: "t1", Text: "more", Failed: false},

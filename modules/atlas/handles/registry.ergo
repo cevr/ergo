@@ -144,14 +144,14 @@ func appendUniqueID(xs []handle.HandleID, id handle.HandleID) []handle.HandleID 
 func openInRegistry(dom handle.RegistryState, spec handle.OpenHandleSpec) handle.RegistryState fails RegistryRefusal {
 	handle.OpenRegistryHandle(dom, spec) catch {
 	case handle.HandleRefusal as r:
-		return RegistryRefusal{Cause: r}
+		return RegistryRefusal{r}
 	}
 }
 
 func openHostInRegistry(dom handle.RegistryState, spec handle.OpenHandleSpec) handle.RegistryState fails RegistryRefusal {
 	handle.OpenHostHandle(dom, spec) catch {
 	case handle.HandleRefusal as r:
-		return RegistryRefusal{Cause: r}
+		return RegistryRefusal{r}
 	}
 }
 
@@ -164,7 +164,7 @@ func OpenCallOrLand(reg Registry, spec handle.OpenHandleSpec, threadID handle.Th
 	}
 	match reg.Entries.Get(spec.ID) {
 	case option.Some[UnifiedHandle]:
-		return DuplicateHandle{ID: spec.ID}
+		return DuplicateHandle{spec.ID}
 	case option.None:
 	}
 	let dom = try openInRegistry(reg.Domain, spec)
@@ -201,7 +201,7 @@ func OpenHostHandle(reg Registry, spec handle.OpenHandleSpec, threadID handle.Th
 	}
 	match reg.Entries.Get(spec.ID) {
 	case option.Some[UnifiedHandle]:
-		return DuplicateHandle{ID: spec.ID}
+		return DuplicateHandle{spec.ID}
 	case option.None:
 	}
 	let dom = try openHostInRegistry(reg.Domain, spec)
@@ -235,16 +235,16 @@ func MarkHanded(reg Registry, callID handle.HandleID, spawnedID handle.HandleID)
 	case option.Some[UnifiedHandle] as s:
 		s.Value
 	case option.None:
-		return UnknownHandle{ID: callID}
+		return UnknownHandle{callID}
 	}
 	let dom = handle.MarkHanded(reg.Domain, callID, spawnedID) catch {
 	case handle.HandleRefusal as r:
-		return RegistryRefusal{Cause: r}
+		return RegistryRefusal{r}
 	}
 	let updated = UnifiedHandle{
 		..entry,
 		Disposition: handle.DispHanded,
-		StartedID:   option.Some[handle.HandleID]{Value: spawnedID},
+		StartedID:   option.Some[handle.HandleID]{spawnedID},
 		WakeEmitted: false,
 	}
 	Registry{
@@ -262,11 +262,11 @@ func Settle(reg Registry, id handle.HandleID, disp handle.Disposition, summary s
 	case option.Some[UnifiedHandle] as s:
 		s.Value
 	case option.None:
-		return UnknownHandle{ID: id}
+		return UnknownHandle{id}
 	}
 	let (dom, emitted) = handle.SettleHandle(reg.Domain, id, disp) catch {
 	case handle.HandleRefusal as r:
-		return RegistryRefusal{Cause: r}
+		return RegistryRefusal{r}
 	}
 	let isDeleted = match reg.DeletedSessions.Get(entry.Session) {
 	case option.Some[bool] as d:
@@ -286,7 +286,7 @@ func Settle(reg Registry, id handle.HandleID, disp handle.Disposition, summary s
 			..entry,
 			Disposition: disp,
 			Summary:     summary,
-			SettledAtMs: option.Some[int]{Value: nowMs},
+			SettledAtMs: option.Some[int]{nowMs},
 			WakeEmitted: shouldQueue,
 		}
 		reg.Entries.Put(id, updated)
@@ -327,7 +327,7 @@ func PutValue(reg Registry, id handle.HandleID, payload string) Registry fails H
 	case option.Some[UnifiedHandle] as s:
 		s.Value
 	case option.None:
-		return UnknownHandle{ID: id}
+		return UnknownHandle{id}
 	}
 	if payload.Len() > MaxCallValueBytes() {
 		return ValueUnavailable{ID: id, Reason: "payload exceeds 256 KiB cap"}
@@ -385,7 +385,7 @@ func DeliverFromHost(reg Registry, req HostDeliveryReq) (Registry, bool) fails H
 	case option.Some[UnifiedHandle] as s:
 		s.Value
 	case option.None:
-		return UnknownHandle{ID: req.ID}
+		return UnknownHandle{req.ID}
 	}
 	if entry.Deliverer != req.Deliverer || req.Deliverer == handle.DelivererRegistry {
 		return DelivererMismatch{Kind: entry.Kind, Want: entry.Deliverer, Got: req.Deliverer}
@@ -395,7 +395,7 @@ func DeliverFromHost(reg Registry, req HostDeliveryReq) (Registry, bool) fails H
 	}
 	let (dom, _) = handle.SettleHandle(reg.Domain, req.ID, req.Disp) catch {
 	case handle.HandleRefusal as r:
-		return RegistryRefusal{Cause: r}
+		return RegistryRefusal{r}
 	}
 	let isDeleted = match reg.DeletedSessions.Get(entry.Session) {
 	case option.Some[bool] as d:
@@ -414,7 +414,7 @@ func DeliverFromHost(reg Registry, req HostDeliveryReq) (Registry, bool) fails H
 		..entry,
 		Disposition: req.Disp,
 		Summary:     req.Summary,
-		SettledAtMs: option.Some[int]{Value: req.NowMs},
+		SettledAtMs: option.Some[int]{req.NowMs},
 		WakeEmitted: shouldQueue,
 	}
 	let pending = if shouldQueue {
@@ -460,7 +460,7 @@ func RetireOwnerCalls(reg Registry, deadOwner handle.OwnerID, nowMs int) (Regist
 				..e,
 				Disposition: handle.DispLost,
 				Summary:     "owner exited",
-				SettledAtMs: option.Some[int]{Value: nowMs},
+				SettledAtMs: option.Some[int]{nowMs},
 				WakeEmitted: shouldWake,
 			})
 			if shouldWake {

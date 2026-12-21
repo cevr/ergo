@@ -70,7 +70,7 @@ type kindHead {
 }
 
 // NewImage is an image of no section.
-func NewImage() Image { Image{sections: []section{}} }
+func NewImage() Image { Image{[]section{}} }
 
 // BadLayout is the failure of Add when a layout's Put wrote Wrote words for a state of Kind, where the layout says
 // Words.
@@ -87,7 +87,7 @@ type DuplicateKind { Kind string }
 func Add[S](img mut Image, l Layout[S], states []S) fails BadLayout | DuplicateKind {
 	for s in img.sections {
 		if s.head.kind == l.Kind {
-			return DuplicateKind{Kind: l.Kind}
+			return DuplicateKind{l.Kind}
 		}
 	}
 	let mut f = Fields{words: []uint64{}, heap: []byte{}}

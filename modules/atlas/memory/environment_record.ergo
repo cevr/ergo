@@ -88,7 +88,7 @@ func environmentRecordThreadEnvironment(s MemStore, id handle.ThreadID) option.O
 	case option.None:
 		option.None
 	case option.Some[ThreadView] as v:
-		option.Some[thread.Environment]{Value: thread.EnvironmentOf(v.Value.Thread)}
+		option.Some[thread.Environment]{thread.EnvironmentOf(v.Value.Thread)}
 	}
 }
 
@@ -102,13 +102,13 @@ law EnvironmentIsReattachedOrRefused() {
 	let s = New()
 	let tid = handle.ThreadID("th-env-memory")
 	let spec = environmentRecordThreadSpec(string(tid), option.None)
-	let stored = thread.Memory{Seed: "remembered"}
+	let stored = thread.Memory{"remembered"}
 	if !environmentRecordExec(s, Envelope{
 		ID:         CommandID("env-start"),
 		Actor:      "test",
 		AtMs:       int64(100),
 		LeaseFence: option.None,
-		Command:    CmdCreateThreadWithEnvironment{Spec: spec, Environment: option.Some[thread.Environment]{Value: stored}, EdgeLabel: "root"},
+		Command:    CmdCreateThreadWithEnvironment{Spec: spec, Environment: option.Some[thread.Environment]{stored}, EdgeLabel: "root"},
 	}) {
 		return false
 	}
@@ -126,8 +126,8 @@ law EnvironmentIsReattachedOrRefused() {
 	}
 	let snap = BuildBootSnapshot(restarted, query)
 	let storedInSnapshot = snap.LiveEnvironments.Len() == 1 && snap.LiveEnvironments[0].Thread == tid && snap.LiveEnvironments[0].Data == stored
-	let okPlan = reconcile.BootReconcileWithEnvironments(snap, environmentRecordProvider{Gone: []string{}})
-	let gonePlan = reconcile.BootReconcileWithEnvironments(snap, environmentRecordProvider{Gone: []string{"remembered"}})
+	let okPlan = reconcile.BootReconcileWithEnvironments(snap, environmentRecordProvider{[]string{}})
+	let gonePlan = reconcile.BootReconcileWithEnvironments(snap, environmentRecordProvider{[]string{"remembered"}})
 	let refused = reconcile.EnvironmentGone{Kind: "Memory", Name: "remembered", Reason: "gone"}
 	storedInSnapshot && okPlan.EnvironmentPlans.Len() == 1 && environmentRecordHasAttach(okPlan.EnvironmentPlans, tid, stored) && !environmentRecordAnyAttach(gonePlan.EnvironmentPlans) && gonePlan.EnvironmentPlans.Len() == 1 && environmentRecordHasRefusal(gonePlan.EnvironmentPlans, tid, refused)
 }
@@ -142,18 +142,18 @@ law ChildCopiesItsParentsEnvironment() {
 	let childID = handle.ThreadID("th-env-child")
 	let ownChildID = handle.ThreadID("th-env-own")
 	let parentEnv = thread.Box{Snapshot: "snap-1", Name: "box-parent", Root: "/repo", Secrets: []string{"instabox-create-key"}}
-	let ownEnv = thread.Memory{Seed: "child-own"}
+	let ownEnv = thread.Memory{"child-own"}
 	let parentSpec = environmentRecordThreadSpec(string(parentID), option.None)
 	if !environmentRecordExec(s, Envelope{
 		ID:         CommandID("env-parent-start"),
 		Actor:      "test",
 		AtMs:       int64(100),
 		LeaseFence: option.None,
-		Command:    CmdCreateThreadWithEnvironment{Spec: parentSpec, Environment: option.Some[thread.Environment]{Value: parentEnv}, EdgeLabel: "root"},
+		Command:    CmdCreateThreadWithEnvironment{Spec: parentSpec, Environment: option.Some[thread.Environment]{parentEnv}, EdgeLabel: "root"},
 	}) {
 		return false
 	}
-	let childSpec = environmentRecordThreadSpec(string(childID), option.Some[handle.ThreadID]{Value: parentID})
+	let childSpec = environmentRecordThreadSpec(string(childID), option.Some[handle.ThreadID]{parentID})
 	if !environmentRecordExec(s, Envelope{
 		ID:         CommandID("env-child-start"),
 		Actor:      "test",
@@ -163,13 +163,13 @@ law ChildCopiesItsParentsEnvironment() {
 	}) {
 		return false
 	}
-	let ownSpec = environmentRecordThreadSpec(string(ownChildID), option.Some[handle.ThreadID]{Value: parentID})
+	let ownSpec = environmentRecordThreadSpec(string(ownChildID), option.Some[handle.ThreadID]{parentID})
 	if !environmentRecordExec(s, Envelope{
 		ID:         CommandID("env-own-start"),
 		Actor:      "test",
 		AtMs:       int64(120),
 		LeaseFence: option.None,
-		Command:    CmdCreateThreadWithEnvironment{Spec: ownSpec, Environment: option.Some[thread.Environment]{Value: ownEnv}, EdgeLabel: "own"},
+		Command:    CmdCreateThreadWithEnvironment{Spec: ownSpec, Environment: option.Some[thread.Environment]{ownEnv}, EdgeLabel: "own"},
 	}) {
 		return false
 	}

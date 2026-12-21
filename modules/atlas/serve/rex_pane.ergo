@@ -151,7 +151,7 @@ type MemoryRexPaneHost {
 // NewMemoryRexPaneHost constructs an empty deterministic MemoryRexPaneHost.
 func NewMemoryRexPaneHost() MemoryRexPaneHost {
 	MemoryRexPaneHost{
-		book: sync.NewRef(memRexBook{
+		sync.NewRef(memRexBook{
 			nextSeq: 0,
 			panes:   Map[string, RexPaneInfo]{},
 		}),
@@ -229,11 +229,11 @@ func AttachPane(h MemoryRexPaneHost, paneID string) RexPaneInfo fails RexError {
 	let b = h.book.Get()
 	match b.panes.Get(paneID) {
 	case option.None:
-		RexNotFound{PaneID: paneID}
+		RexNotFound{paneID}
 	case option.Some[RexPaneInfo] as found:
 		let p = found.Value
 		if p.Status == RexPaneClosed {
-			return RexAlreadyClosed{PaneID: paneID}
+			return RexAlreadyClosed{paneID}
 		}
 		p
 	}
@@ -244,14 +244,14 @@ func SendKeys(h MemoryRexPaneHost, paneID string, text string) fails RexError {
 	let out = sync.Modify(h.book, func(b memRexBook) (memRexOutcome[bool], memRexBook) {
 		match b.panes.Get(paneID) {
 		case option.None:
-			(memRexErr{Err: RexNotFound{PaneID: paneID}}, b)
+			(memRexErr{RexNotFound{paneID}}, b)
 		case option.Some[RexPaneInfo] as found:
 			let p = found.Value
 			if p.Status == RexPaneClosed {
-				return (memRexErr{Err: RexAlreadyClosed{PaneID: paneID}}, b)
+				return (memRexErr{RexAlreadyClosed{paneID}}, b)
 			}
 			let updated = RexPaneInfo{..p, Transcript: p.Transcript + text}
-			(memRexOK[bool]{Val: true}, memRexBook{..b, panes: b.panes.Put(paneID, updated)})
+			(memRexOK[bool]{true}, memRexBook{..b, panes: b.panes.Put(paneID, updated)})
 		}
 	})
 	let _ = try unwrapMemRex(out)
@@ -268,14 +268,14 @@ func ClosePane(h MemoryRexPaneHost, paneID string) fails RexError {
 	let out = sync.Modify(h.book, func(b memRexBook) (memRexOutcome[bool], memRexBook) {
 		match b.panes.Get(paneID) {
 		case option.None:
-			(memRexErr{Err: RexNotFound{PaneID: paneID}}, b)
+			(memRexErr{RexNotFound{paneID}}, b)
 		case option.Some[RexPaneInfo] as found:
 			let p = found.Value
 			if p.Status == RexPaneClosed {
-				return (memRexErr{Err: RexAlreadyClosed{PaneID: paneID}}, b)
+				return (memRexErr{RexAlreadyClosed{paneID}}, b)
 			}
 			let updated = RexPaneInfo{..p, Status: RexPaneClosed}
-			(memRexOK[bool]{Val: true}, memRexBook{..b, panes: b.panes.Put(paneID, updated)})
+			(memRexOK[bool]{true}, memRexBook{..b, panes: b.panes.Put(paneID, updated)})
 		}
 	})
 	let _ = try unwrapMemRex(out)
@@ -298,11 +298,11 @@ func runRexCmd(h ExecRexPaneHost, op string, args []string) exec.Result fails Re
 	cmd = exec.WithGrace(cmd, 10s)
 	let res = h.Runner.Run(cmd) catch {
 	case exec.NotFound as e:
-		return RexUnavailable{Reason: "rex binary not found: \(e.Name)"}
+		return RexUnavailable{"rex binary not found: \(e.Name)"}
 	case exec.Denied as e:
-		return RexUnavailable{Reason: "rex denied: \(e.Name)"}
+		return RexUnavailable{"rex denied: \(e.Name)"}
 	case exec.Failed as e:
-		return RexUnavailable{Reason: "rex exec failed: \(e.Reason)"}
+		return RexUnavailable{"rex exec failed: \(e.Reason)"}
 	}
 	if res.Status != 0 {
 		return RexCommandFailed{Operation: op, Status: res.Status, Detail: strings.TrimSpace(res.Stderr)}
@@ -320,11 +320,11 @@ func SpawnPane(h ExecRexPaneHost, spec RexPaneSpec) RexPaneInfo fails RexError {
 	cmd = exec.WithGrace(cmd, 10s)
 	let res = h.Runner.Run(cmd) catch {
 	case exec.NotFound as e:
-		return RexUnavailable{Reason: "rex binary not found: \(e.Name)"}
+		return RexUnavailable{"rex binary not found: \(e.Name)"}
 	case exec.Denied as e:
-		return RexUnavailable{Reason: "rex denied: \(e.Name)"}
+		return RexUnavailable{"rex denied: \(e.Name)"}
 	case exec.Failed as e:
-		return RexUnavailable{Reason: "rex exec failed: \(e.Reason)"}
+		return RexUnavailable{"rex exec failed: \(e.Reason)"}
 	}
 	if res.Status != 0 {
 		return RexCommandFailed{Operation: "spawn_pane", Status: res.Status, Detail: strings.TrimSpace(res.Stderr)}
@@ -372,7 +372,7 @@ func ClosePane(h ExecRexPaneHost, paneID string) fails RexError {
 }
 
 test ExecRexPaneHostMapsMissingBinaryAndRunsScriptedPane {
-	let missing = NewExecRexPaneHost(exec.Script{Results: Map[string, exec.Result]{}}, "rex-missing")
+	let missing = NewExecRexPaneHost(exec.Script{Map[string, exec.Result]{}}, "rex-missing")
 	let mut unavailable = false
 	let _ = missing.SpawnPane(RexPaneSpec{
 		SessionName: "s1",
@@ -401,7 +401,7 @@ test ExecRexPaneHostMapsMissingBinaryAndRunsScriptedPane {
 	results[exec.Key(capCmd)] = exec.Result{Status: 0, Stdout: "ready\n", Stderr: ""}
 	results[exec.Key(closeCmd)] = exec.Result{Status: 0, Stdout: "", Stderr: ""}
 
-	let scripted = NewExecRexPaneHost(exec.Script{Results: results}, "")
+	let scripted = NewExecRexPaneHost(exec.Script{results}, "")
 	let spawned = try scripted.SpawnPane(RexPaneSpec{
 		SessionName: "s1",
 		PaneTitle:   "worker",

@@ -109,7 +109,7 @@ func DecodePoolAccount(p memory.PoolAccount) AccountEntry {
 			decodedModels = UpsertModelWindow(decodedModels, NormalizeScope(mw.Model), st)
 		}
 		option.Some[LimitsModel]{
-			Value: LimitsModel{
+			LimitsModel{
 				Primary5h:    p5,
 				Weekly7d:     w7,
 				ModelWindows: decodedModels,
@@ -219,13 +219,13 @@ func ClassifyDueHold(
 	if gone {
 		let noticeID = GoneNoticeDeliveryID(h.ThreadID, h.RetryAtMs)
 		let alreadyNotified = h.ParentNotified || optionIsSome(snap.Wakes.Get(noticeID))
-		return DueActionCancelGoneChild{EmitParentNotice: !alreadyNotified}
+		return DueActionCancelGoneChild{!alreadyNotified}
 	}
 	if hasOpenQuestionForThread(openQuestions, h.ThreadID) {
 		return DueActionWaitPendingQuestion
 	}
 	let alreadyRecorded = optionIsSome(snap.Wakes.Get(h.DeliveryID))
-	DueActionWakeChild{AlreadyRecorded: alreadyRecorded}
+	DueActionWakeChild{alreadyRecorded}
 }
 
 func makeAccountEnvelope(actor string, cmdID memory.CommandID, nowMs int64, entry AccountEntry, inflight int) memory.Envelope {
@@ -234,7 +234,7 @@ func makeAccountEnvelope(actor string, cmdID memory.CommandID, nowMs int64, entr
 		Actor:      actor,
 		AtMs:       nowMs,
 		LeaseFence: option.None,
-		Command:    memory.CmdUpsertPoolAccount{Pool: EncodePoolAccount(entry, inflight, nowMs)},
+		Command:    memory.CmdUpsertPoolAccount{EncodePoolAccount(entry, inflight, nowMs)},
 	}
 }
 
@@ -254,7 +254,7 @@ func makePushEnvelope(actor string, cmdID memory.CommandID, nowMs int64, push Ow
 		Actor:      actor,
 		AtMs:       nowMs,
 		LeaseFence: option.None,
-		Command:    memory.CmdSetOwnerPush{Reserve: ToMemoryOwnerPush(push, nowMs)},
+		Command:    memory.CmdSetOwnerPush{ToMemoryOwnerPush(push, nowMs)},
 	}
 }
 
@@ -296,7 +296,7 @@ func makeGoneNoticeEnvelope(actor string, cmdPrefix string, nowMs int64, h memor
 		AtMs:       nowMs,
 		LeaseFence: option.None,
 		Command:    memory.CmdRecordWake{
-			Wake: reconcile.WakeRecord{
+			reconcile.WakeRecord{
 				DeliveryID:     GoneNoticeDeliveryID(h.ThreadID, h.RetryAtMs),
 				HandleID:       handle.HandleID(h.HoldKey),
 				Delivered:      true,
@@ -416,7 +416,7 @@ func ReconcileDueHoldsInStore(
 	}
 	let openQs = store.GetQuestions(memory.QuestionFilter{
 		ThreadID: option.None,
-		Status:   option.Some[memory.QuestionStatus]{Value: memory.QuestionOpen},
+		Status:   option.Some[memory.QuestionStatus]{memory.QuestionOpen},
 	}) catch {
 	case sf:
 		return PoolStoreRejected{Operation: "get-questions", Detail: sf.Reason}
@@ -488,7 +488,7 @@ func ReconcileDueHoldsInWAL(
 	}
 	let openQs = st.GetQuestions(memory.QuestionFilter{
 		ThreadID: option.None,
-		Status:   option.Some[memory.QuestionStatus]{Value: memory.QuestionOpen},
+		Status:   option.Some[memory.QuestionStatus]{memory.QuestionOpen},
 	}) catch {
 	case sf:
 		return PoolStoreRejected{Operation: "wal-questions", Detail: sf.Reason}
@@ -556,7 +556,7 @@ func seedPoolScenarioData(nowMs int64) (AccountEntry, OwnerPushSpec, ResetCandid
 			SupportedScopes: []string{"spark"},
 		},
 		Limits: option.Some[LimitsModel]{
-			Value: LimitsModel{
+			LimitsModel{
 				Primary5h:    WinReported{UsedPpm: PctToPpm(35), ResetAtMs: nowMs + int64(1800000)},
 				Weekly7d:     WinReported{UsedPpm: PctToPpm(45), ResetAtMs: nowMs + int64(86400000)},
 				ModelWindows: []ModelQuota{ModelQuota{Scope: "spark", Status: WinReported{UsedPpm: PctToPpm(25), ResetAtMs: nowMs + int64(86400000)}}},
@@ -615,14 +615,14 @@ func RunWALPoolScenario(st sqlite.WALStore, nowMs int64) bool fails StoreHoldErr
 		Actor:      "pool-test",
 		AtMs:       nowMs,
 		LeaseFence: option.None,
-		Command:    memory.CmdCreateThread{Spec: makeLiveThreadSpec(childLive, option.Some[handle.ThreadID]{Value: parentID}), EdgeLabel: "child-live"},
+		Command:    memory.CmdCreateThread{Spec: makeLiveThreadSpec(childLive, option.Some[handle.ThreadID]{parentID}), EdgeLabel: "child-live"},
 	})
 	let _ = try execWALEnv(st, "t-gone", memory.Envelope{
 		ID:         memory.CommandID("t-gone"),
 		Actor:      "pool-test",
 		AtMs:       nowMs,
 		LeaseFence: option.None,
-		Command:    memory.CmdCreateThread{Spec: makeLiveThreadSpec(childGone, option.Some[handle.ThreadID]{Value: parentID}), EdgeLabel: "child-gone"},
+		Command:    memory.CmdCreateThread{Spec: makeLiveThreadSpec(childGone, option.Some[handle.ThreadID]{parentID}), EdgeLabel: "child-gone"},
 	})
 	let acc, push, resetCand = seedPoolScenarioData(nowMs)
 	let _ = try execWALEnv(st, "acc-save", makeAccountEnvelope("pool-test", memory.CommandID("acc-save"), nowMs, acc, 1))
@@ -636,14 +636,14 @@ func RunWALPoolScenario(st sqlite.WALStore, nowMs int64) bool fails StoreHoldErr
 	let liveHold = try OpenTurnHold(TurnHoldSpec{
 		HoldKey:        "hold-live",
 		ThreadID:       childLive,
-		ParentThreadID: option.Some[handle.ThreadID]{Value: parentID},
+		ParentThreadID: option.Some[handle.ThreadID]{parentID},
 		AccountID:      acc.Config.ID,
 		RetryAtMs:      retryAt,
 	}, nowMs)
 	let goneHold = try OpenTurnHold(TurnHoldSpec{
 		HoldKey:        "hold-gone",
 		ThreadID:       childGone,
-		ParentThreadID: option.Some[handle.ThreadID]{Value: parentID},
+		ParentThreadID: option.Some[handle.ThreadID]{parentID},
 		AccountID:      acc.Config.ID,
 		RetryAtMs:      retryAt,
 	}, nowMs)
@@ -654,7 +654,7 @@ func RunWALPoolScenario(st sqlite.WALStore, nowMs int64) bool fails StoreHoldErr
 		Actor:      "pool-test",
 		AtMs:       nowMs + int64(100),
 		LeaseFence: option.None,
-		Command:    memory.CmdArchiveThread{ID: childGone},
+		Command:    memory.CmdArchiveThread{childGone},
 	})
 	let earlyRep = try ReconcileDueHoldsInWAL(st, "pool-test", "early", retryAt-int64(1))
 	earlyRep.DueSeen == 0 && earlyRep.WakesDispatched == 0
@@ -741,14 +741,14 @@ func RunMemoryPoolEndToEnd(nowMs int64) bool fails StoreHoldError {
 		Actor:      "pool-test",
 		AtMs:       nowMs,
 		LeaseFence: option.None,
-		Command:    memory.CmdCreateThread{Spec: makeLiveThreadSpec(childLive, option.Some[handle.ThreadID]{Value: parentID}), EdgeLabel: "child-live"},
+		Command:    memory.CmdCreateThread{Spec: makeLiveThreadSpec(childLive, option.Some[handle.ThreadID]{parentID}), EdgeLabel: "child-live"},
 	})
 	let _ = try execMemEnv(store, "t-gone", memory.Envelope{
 		ID:         memory.CommandID("t-gone"),
 		Actor:      "pool-test",
 		AtMs:       nowMs,
 		LeaseFence: option.None,
-		Command:    memory.CmdCreateThread{Spec: makeLiveThreadSpec(childGone, option.Some[handle.ThreadID]{Value: parentID}), EdgeLabel: "child-gone"},
+		Command:    memory.CmdCreateThread{Spec: makeLiveThreadSpec(childGone, option.Some[handle.ThreadID]{parentID}), EdgeLabel: "child-gone"},
 	})
 	let acc, push, resetCand = seedPoolScenarioData(nowMs)
 	let _ = try SaveAccountInStore(store, StoreCmdMeta{Actor: "pool-test", CommandID: memory.CommandID("acc-save"), NowMs: nowMs}, acc, 1)
@@ -764,14 +764,14 @@ func RunMemoryPoolEndToEnd(nowMs int64) bool fails StoreHoldError {
 	let _ = try OpenHoldInStore(store, StoreCmdMeta{Actor: "pool-test", CommandID: memory.CommandID("hold-live-open"), NowMs: nowMs}, TurnHoldSpec{
 		HoldKey:        "hold-live",
 		ThreadID:       childLive,
-		ParentThreadID: option.Some[handle.ThreadID]{Value: parentID},
+		ParentThreadID: option.Some[handle.ThreadID]{parentID},
 		AccountID:      acc.Config.ID,
 		RetryAtMs:      retryAt,
 	})
 	let _ = try OpenHoldInStore(store, StoreCmdMeta{Actor: "pool-test", CommandID: memory.CommandID("hold-gone-open"), NowMs: nowMs}, TurnHoldSpec{
 		HoldKey:        "hold-gone",
 		ThreadID:       childGone,
-		ParentThreadID: option.Some[handle.ThreadID]{Value: parentID},
+		ParentThreadID: option.Some[handle.ThreadID]{parentID},
 		AccountID:      acc.Config.ID,
 		RetryAtMs:      retryAt,
 	})
@@ -780,7 +780,7 @@ func RunMemoryPoolEndToEnd(nowMs int64) bool fails StoreHoldError {
 		Actor:      "pool-test",
 		AtMs:       nowMs + int64(100),
 		LeaseFence: option.None,
-		Command:    memory.CmdArchiveThread{ID: childGone},
+		Command:    memory.CmdArchiveThread{childGone},
 	})
 
 	let earlyRep = try ReconcileDueHoldsInStore(store, "pool-test", "early", retryAt-int64(1))
@@ -829,7 +829,7 @@ func RunMemoryPoolEndToEnd(nowMs int64) bool fails StoreHoldError {
 		AtMs:       retryAt + int64(2),
 		LeaseFence: option.None,
 		Command:    memory.CmdRecordWake{
-			Wake: reconcile.WakeRecord{
+			reconcile.WakeRecord{
 				DeliveryID:     liveWakeID,
 				HandleID:       handle.HandleID("hold-live"),
 				Delivered:      true,

@@ -154,25 +154,25 @@ func Verdict(b Brief, head string, text string) memory.UnitOutcome {
 	let t = strings.ToLower(strings.TrimSpace(text))
 	if strings.HasPrefix(t, "ready") {
 		if strings.TrimRight(strings.TrimLeft(t.Slice(5, t.Len()), " \t\n:;,.-"), " \t\n:;,.-") == "" {
-			return memory.UnitBlocked{Refusal: "the verifier said ready without saying what it checked"}
+			return memory.UnitBlocked{"the verifier said ready without saying what it checked"}
 		}
 		return memory.UnitReady{Head: head, Checks: checkNames(b)}
 	}
-	memory.UnitBlocked{Refusal: "the verifier: \(strings.TrimSpace(text))"}
+	memory.UnitBlocked{"the verifier: \(strings.TrimSpace(text))"}
 }
 
 // NextStep is what run of b does next, from its recorded steps alone, so a run resumed by another process (a restart, a cutover) takes the step it was in and none it took (and counts its spend from the turns recorded): the ask, the workspace, the hand-back at the spend bound once the recorded turns spent it (or one stopped at it), the implementor's first round, each check of the round in order, a failed check sending the implementor another round (or ending the run when the rounds are spent), the verifier once every check passed, and the hand-back.
 func NextStep(b Brief, steps []memory.UnitStep) Next {
 	let done = handedBack(steps)
 	if done.Len() > 0 {
-		return Finished{Outcome: done[0]}
+		return Finished{done[0]}
 	}
 	if steps.Len() == 0 {
 		return DoAsk
 	}
 	let refusal = BriefRefusal(b)
 	if refusal != "" {
-		return DoHandBack{Outcome: memory.UnitBlocked{Refusal: refusal}}
+		return DoHandBack{memory.UnitBlocked{refusal}}
 	}
 	if !madeWorkspace(steps) {
 		return DoMakeWorkspace
@@ -180,7 +180,7 @@ func NextStep(b Brief, steps []memory.UnitStep) Next {
 	let spent = SpentOf(steps)
 	let left = LeftOf(b.Spend, spent)
 	if Exhausted(b.Spend, spent) || boundedTurn(steps) {
-		return DoHandBack{Outcome: memory.SpendBoundReached{Head: LastHead(steps), Input: spent.Input, Output: spent.Output}}
+		return DoHandBack{memory.SpendBoundReached{Head: LastHead(steps), Input: spent.Input, Output: spent.Output}}
 	}
 	let turns = implementorTurns(steps)
 	if turns.Len() == 0 {
@@ -198,7 +198,7 @@ func NextStep(b Brief, steps []memory.UnitStep) Next {
 			if round < RoundsOf(b) {
 				return DoTurn{Role: "implementor", Family: b.Implementor.Family, Model: b.Implementor.Model, Script: b.Implementor.Script, Round: round + 1, Prompt: FixPrompt(b, e), Left: left}
 			}
-			return DoHandBack{Outcome: memory.UnitCheckFailed{Name: e.Name, Exit: e.Exit, SpillPath: e.SpillPath}}
+			return DoHandBack{memory.UnitCheckFailed{Name: e.Name, Exit: e.Exit, SpillPath: e.SpillPath}}
 		}
 	}
 	for _, v in b.Verifier {
@@ -206,9 +206,9 @@ func NextStep(b Brief, steps []memory.UnitStep) Next {
 		if said.Len() == 0 {
 			return DoTurn{Role: "verifier", Family: v.Family, Model: v.Model, Script: v.Script, Round: 1, Prompt: VerifyPrompt(b), Left: left}
 		}
-		return DoHandBack{Outcome: Verdict(b, head, said[said.Len()-1].Text)}
+		return DoHandBack{Verdict(b, head, said[said.Len()-1].Text)}
 	}
-	DoHandBack{Outcome: memory.UnitReady{Head: head, Checks: checkNames(b)}}
+	DoHandBack{memory.UnitReady{Head: head, Checks: checkNames(b)}}
 }
 
 // StepWorld is the step protocol of one run of three steps (its workspace, then two checks): the steps recorded on the ledger, whether a step's effect is done and not yet recorded, whether the workspace is on disk, how many workspaces were made, how many times each check ran, whether a recorded step ran again, and the next step a process holds in memory.

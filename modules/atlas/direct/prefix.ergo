@@ -46,7 +46,7 @@ type SessionPrefixPolicy {
 		let prefix = OpenPrefix("You are a careful worker.", "\n\nworkspace: /repo\n", specs)
 		let oneTool = OpenPrefix("You are a careful worker.", "\n\nworkspace: /repo\n", []llm.ToolSpec{specs[0]})
 		let otherSystem = OpenPrefix("You are a careful worker!", "\n\nworkspace: /repo\n", specs)
-		let update = AppendContextUpdate(prefix, []llm.Message{llm.User{Text: "start"}}, "the workspace moved to /repo-2")
+		let update = AppendContextUpdate(prefix, []llm.Message{llm.User{"start"}}, "the workspace moved to /repo-2")
 		let child = SubagentRequest(prefix, "you are the implementor")
 		let samePrefix = update.Prefix.SystemText == prefix.SystemText && update.Prefix.EnvBlock == prefix.EnvBlock && sameToolSpecs(update.Prefix.ToolSpecs, prefix.ToolSpecs) && child.Prefix.SystemText == prefix.SystemText && child.Prefix.EnvBlock == prefix.EnvBlock && sameToolSpecs(child.Prefix.ToolSpecs, prefix.ToolSpecs)
 		let segmentsOk = samePrefix && FirstChangedSegment(prefix, prefix, false) == 0 && FirstChangedSegment(prefix, oneTool, false) == 1 && FirstChangedSegment(prefix, otherSystem, false) == 2 && FirstChangedSegment(prefix, update.Prefix, true) == 3 && firstUserText(update.Messages) == "start" && lastUserText(update.Messages) == "the workspace moved to /repo-2" && FirstChangedSegment(prefix, child.Prefix, false) == 0 && child.Prompt == "you are the implementor"
@@ -104,7 +104,7 @@ func SubagentRequest(_ FrozenPrefix, parent SessionPrefix, rolePrompt string) Ch
 
 // AppendContextUpdate keeps the frozen prefix and appends the update to the transcript, so no segment a provider cached changes.
 func AppendContextUpdate(_ FrozenPrefix, prefix SessionPrefix, messages []llm.Message, update string) ContextUpdate {
-	ContextUpdate{Prefix: prefix, Messages: messages.Append(llm.User{Text: update})}
+	ContextUpdate{Prefix: prefix, Messages: messages.Append(llm.User{update})}
 }
 
 // FirstChangedSegment is the first segment two requests of a session differ in: 0 none, 1 tools, 2 system, 3 messages. Tools ride before the system text in a provider's cache, so they are compared first.

@@ -155,7 +155,7 @@ type Store {
 			Actor:      "worker",
 			AtMs:       int64(2000),
 			LeaseFence: option.None,
-			Command:    CmdArchiveThread{ID: handle.ThreadID("nonexistent-\(tag)")},
+			Command:    CmdArchiveThread{handle.ThreadID("nonexistent-\(tag)")},
 		}) catch {
 		case NotFound:
 			refused = true
@@ -206,7 +206,7 @@ type Store {
 		case StoreFailed:
 			return true
 		}
-		let qf = QuestionFilter{ThreadID: option.Some[handle.ThreadID]{Value: rootID}, Status: option.None}
+		let qf = QuestionFilter{ThreadID: option.Some[handle.ThreadID]{rootID}, Status: option.None}
 		let qs = GetQuestions(qf) catch {
 		case StoreFailed:
 			return true
@@ -220,7 +220,7 @@ type Store {
 			return true
 		}
 		let bq = BootQuery{
-			RootID:                     option.Some[handle.ThreadID]{Value: rootID},
+			RootID:                     option.Some[handle.ThreadID]{rootID},
 			BootingOwner:               ownerOne(),
 			LiveForeignOwners:          []handle.OwnerID{ownerTwo()},
 			PendingRequestsSurviveBoot: true,
@@ -243,7 +243,7 @@ type Store {
 			Envelope{ID: CommandID("fl1-\(tag)"), Actor: "sys", AtMs: int64(100), LeaseFence: option.None, Command: CmdAcquireLease{LeaseID: lid, Owner: o1, ExpectedEpoch: 0}},
 			Envelope{ID: CommandID("fl2-\(tag)"), Actor: "sys", AtMs: int64(110), LeaseFence: option.None, Command: CmdStepLeaseCutover{LeaseID: lid, NewOwner: option.None, Action: cutover.ActBeginQuiesce}},
 			Envelope{ID: CommandID("fl3-\(tag)"), Actor: "sys", AtMs: int64(120), LeaseFence: option.None, Command: CmdStepLeaseCutover{LeaseID: lid, NewOwner: option.None, Action: cutover.ActStageTransfer}},
-			Envelope{ID: CommandID("fl4-\(tag)"), Actor: "sys", AtMs: int64(130), LeaseFence: option.None, Command: CmdStepLeaseCutover{LeaseID: lid, NewOwner: option.Some[handle.OwnerID]{Value: o2}, Action: cutover.ActCommitPersisted}},
+			Envelope{ID: CommandID("fl4-\(tag)"), Actor: "sys", AtMs: int64(130), LeaseFence: option.None, Command: CmdStepLeaseCutover{LeaseID: lid, NewOwner: option.Some[handle.OwnerID]{o2}, Action: cutover.ActCommitPersisted}},
 		}
 		for _, e in prep {
 			let _ = Execute(e) catch {
@@ -258,7 +258,7 @@ type Store {
 			ID:         CommandID("fl5-\(tag)"),
 			Actor:      "old-srv",
 			AtMs:       int64(140),
-			LeaseFence: option.Some[LeaseFenceCheck]{Value: LeaseFenceCheck{LeaseID: lid, ExpectedOwner: o1, ExpectedEpoch: 1, MinFencingToken: int64(1)}},
+			LeaseFence: option.Some[LeaseFenceCheck]{LeaseFenceCheck{LeaseID: lid, ExpectedOwner: o1, ExpectedEpoch: 1, MinFencingToken: int64(1)}},
 			Command:    CmdCreateThread{Spec: makeThreadSpec(string(tid), option.None, adapter.ClaudeMeta, thread.OriginLocal), EdgeLabel: ""},
 		}) catch {
 		case LeaseFenced:
@@ -273,7 +273,7 @@ type Store {
 			ID:         CommandID("fl6-\(tag)"),
 			Actor:      "new-srv",
 			AtMs:       int64(150),
-			LeaseFence: option.Some[LeaseFenceCheck]{Value: LeaseFenceCheck{LeaseID: lid, ExpectedOwner: o2, ExpectedEpoch: 2, MinFencingToken: int64(2)}},
+			LeaseFence: option.Some[LeaseFenceCheck]{LeaseFenceCheck{LeaseID: lid, ExpectedOwner: o2, ExpectedEpoch: 2, MinFencingToken: int64(2)}},
 			Command:    CmdCreateThread{Spec: makeThreadSpec(string(tid), option.None, adapter.ClaudeMeta, thread.OriginLocal), EdgeLabel: ""},
 		}) catch {
 		case StoreFailed:
@@ -297,7 +297,7 @@ type Store {
 			}
 		}
 		let bootCmd = CmdApplyBootReconcile{
-			RootID:                     option.Some[handle.ThreadID]{Value: handle.ThreadID("\(prefix)-root")},
+			RootID:                     option.Some[handle.ThreadID]{handle.ThreadID("\(prefix)-root")},
 			BootingOwner:               ownerOne(),
 			LiveForeignOwners:          []handle.OwnerID{ownerTwo()},
 			PendingRequestsSurviveBoot: true,
@@ -350,7 +350,7 @@ type MemStore {
 
 // New constructs an empty in-memory Atlas Store.
 func New() MemStore {
-	MemStore{cell: sync.NewRef(ledgerBook{state: InitialState(), log: []StoredEvent{}})}
+	MemStore{sync.NewRef(ledgerBook{state: InitialState(), log: []StoredEvent{}})}
 }
 
 // NewMemStore constructs an empty in-memory Atlas Store for Store contract law discovery.
@@ -392,10 +392,10 @@ func Execute(s MemStore, env Envelope) ExecuteResult fails NotFound | AlreadyExi
 	let outcome = sync.Modify(s.cell, func(b ledgerBook) (memExecOutcome, ledgerBook) {
 		let events = Decide(b.state, env) catch {
 		case e:
-			return (memExecRefused{Err: e}, b)
+			return (memExecRefused{e}, b)
 		}
 		if events.Len() == 0 {
-			return (memExecAccepted{Res: ExecuteResult{Seq: b.state.Seq, Events: []Event{}, Duplicate: true}}, b)
+			return (memExecAccepted{ExecuteResult{Seq: b.state.Seq, Events: []Event{}, Duplicate: true}}, b)
 		}
 		let mut stored = []StoredEvent{}
 		let mut nextSeq = b.state.Seq
@@ -409,7 +409,7 @@ func Execute(s MemStore, env Envelope) ExecuteResult fails NotFound | AlreadyExi
 		}
 		let cur = ApplyAll(b.state, stored)
 		let res = ExecuteResult{Seq: cur.Seq, Events: events, Duplicate: false}
-		(memExecAccepted{Res: res}, ledgerBook{state: cur, log: nextLog})
+		(memExecAccepted{res}, ledgerBook{state: cur, log: nextLog})
 	})
 	match outcome {
 	case memExecRefused as r:

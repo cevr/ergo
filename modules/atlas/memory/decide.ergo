@@ -11,7 +11,7 @@ func wrapThreadStep(t thread.Thread, res func() thread.Thread fails thread.Threa
 	let _ = t.ID
 	res() catch {
 	case e:
-		return ThreadDomainErr{ThreadErr: e}
+		return ThreadDomainErr{e}
 	}
 }
 
@@ -76,7 +76,7 @@ func decideEffectiveEnvironment(spec thread.ThreadSpec, parent option.Option[thr
 	case option.Some[thread.Thread] as p:
 		return thread.EnvironmentOf(p.Value)
 	case option.None:
-		thread.Local{Root: spec.ConfigDir}
+		thread.Local{spec.ConfigDir}
 	}
 }
 
@@ -98,8 +98,8 @@ func decideCreateThread(s State, env Envelope, spec thread.ThreadSpec, named opt
 			return InvalidInput{Field: "spec.parent_thread_id", Reason: "self_parent"}
 		}
 		let p = try requireThread(s, pid.Value)
-		parent = option.Some[thread.Thread]{Value: p}
-		option.Some[BranchEdge]{Value: BranchEdge{
+		parent = option.Some[thread.Thread]{p}
+		option.Some[BranchEdge]{BranchEdge{
 			ParentThreadID: pid.Value,
 			ChildThreadID:  spec.ID,
 			Kind:           inferBranchKind(spec.LinkOrigin),
@@ -109,7 +109,7 @@ func decideCreateThread(s State, env Envelope, spec thread.ThreadSpec, named opt
 	}
 	let seeded = thread.NewThread(spec) catch {
 	case e:
-		return ThreadDomainErr{ThreadErr: e}
+		return ThreadDomainErr{e}
 	}
 	let created = thread.WithEnvironment(seeded, decideEffectiveEnvironment(spec, parent, named))
 	[]Event{EvThreadUpserted{Thread: created, NewEdge: edge}}
@@ -133,7 +133,7 @@ func decideThreadCmd(s State, env Envelope) []Event fails Refusal {
 		if hasBranchEdge(s.BranchEdges, e.ParentThreadID, e.ChildThreadID) {
 			return AlreadyExists{Scope: "branch_edge", Key: "\(string(e.ParentThreadID))->\(string(e.ChildThreadID))"}
 		}
-		[]Event{EvBranchEdgeAdded{Edge: e}}
+		[]Event{EvBranchEdgeAdded{e}}
 
 	case CmdSwitchDriver as cmd:
 		let cur = try requireThread(s, cmd.ThreadID)
@@ -144,7 +144,7 @@ func decideThreadCmd(s State, env Envelope) []Event fails Refusal {
 		match cur.ActiveSession {
 		case option.Some[session.SessionRecord] as sr:
 			if session.IsSessionLive(sr.Value) {
-				out = out.Append(EvSessionHandlesCancelled{Session: sr.Value.ID})
+				out = out.Append(EvSessionHandlesCancelled{sr.Value.ID})
 			}
 		case option.None:
 		}
@@ -161,7 +161,7 @@ func decideThreadCmd(s State, env Envelope) []Event fails Refusal {
 		let cur = try requireThread(s, cmd.TargetThreadID)
 		let (next, popped) = thread.DequeueNextPrompt(cur) catch {
 		case e:
-			return ThreadDomainErr{ThreadErr: e}
+			return ThreadDomainErr{e}
 		}
 		match popped {
 		case option.None:
@@ -220,39 +220,39 @@ func decideSubagentCmd(s State, env Envelope) []Event fails Refusal {
 			return InvalidInput{Field: "bounds", Reason: "invalid subagent tree bounds"}
 		}
 		let tree = subagent.NewTree(cmd.RootID, cmd.Bounds)
-		[]Event{EvSubagentTreeSaved{Snapshot: FromSubagentTree(tree)}}
+		[]Event{EvSubagentTreeSaved{FromSubagentTree(tree)}}
 
 	case CmdSpawnSubagent as cmd:
 		let tree = try requireTree(s, cmd.RootID)
 		let next = subagent.SpawnChild(tree, cmd.ParentID, cmd.ChildID, cmd.Role) catch {
 		case e:
-			return SubagentDomainErr{SubagentErr: e}
+			return SubagentDomainErr{e}
 		}
-		[]Event{EvSubagentTreeSaved{Snapshot: FromSubagentTree(next)}}
+		[]Event{EvSubagentTreeSaved{FromSubagentTree(next)}}
 
 	case CmdSubagentControlHandle as cmd:
 		let tree = try requireTree(s, cmd.RootID)
 		let next = subagent.ControlOpenHandle(tree, cmd.CallerID, cmd.TargetID, cmd.HandleID) catch {
 		case e:
-			return SubagentDomainErr{SubagentErr: e}
+			return SubagentDomainErr{e}
 		}
-		[]Event{EvSubagentTreeSaved{Snapshot: FromSubagentTree(next)}}
+		[]Event{EvSubagentTreeSaved{FromSubagentTree(next)}}
 
 	case CmdSubagentSettleHandle as cmd:
 		let tree = try requireTree(s, cmd.RootID)
 		let next = subagent.SettleHandleOnNode(tree, cmd.NodeID, cmd.HandleID) catch {
 		case e:
-			return SubagentDomainErr{SubagentErr: e}
+			return SubagentDomainErr{e}
 		}
-		[]Event{EvSubagentTreeSaved{Snapshot: FromSubagentTree(next)}}
+		[]Event{EvSubagentTreeSaved{FromSubagentTree(next)}}
 
 	case CmdSubagentHandBack as cmd:
 		let tree = try requireTree(s, cmd.RootID)
 		let next = subagent.FinalizeHandBack(tree, cmd.NodeID) catch {
 		case e:
-			return SubagentDomainErr{SubagentErr: e}
+			return SubagentDomainErr{e}
 		}
-		[]Event{EvSubagentTreeSaved{Snapshot: FromSubagentTree(next)}}
+		[]Event{EvSubagentTreeSaved{FromSubagentTree(next)}}
 
 	case _:
 		[]Event{}
@@ -275,9 +275,9 @@ func decideSubagentHandleOpen(s State, rootOpt option.Option[handle.ThreadID], n
 	let tree = try requireTree(s, rootID)
 	let next = subagent.OpenHandleOnNode(tree, nodeID, hid) catch {
 	case e:
-		return SubagentDomainErr{SubagentErr: e}
+		return SubagentDomainErr{e}
 	}
-	[]Event{EvSubagentTreeSaved{Snapshot: FromSubagentTree(next)}}
+	[]Event{EvSubagentTreeSaved{FromSubagentTree(next)}}
 }
 
 func decideSubagentHandleSettle(s State, rootOpt option.Option[handle.ThreadID], nodeOpt option.Option[handle.ThreadID], hid handle.HandleID) []Event fails Refusal {
@@ -296,9 +296,9 @@ func decideSubagentHandleSettle(s State, rootOpt option.Option[handle.ThreadID],
 	let tree = try requireTree(s, rootID)
 	let next = subagent.SettleHandleOnNode(tree, nodeID, hid) catch {
 	case e:
-		return SubagentDomainErr{SubagentErr: e}
+		return SubagentDomainErr{e}
 	}
-	[]Event{EvSubagentTreeSaved{Snapshot: FromSubagentTree(next)}}
+	[]Event{EvSubagentTreeSaved{FromSubagentTree(next)}}
 }
 
 func decideHandleCmd(s State, env Envelope) []Event fails Refusal {
@@ -310,12 +310,12 @@ func decideHandleCmd(s State, env Envelope) []Event fails Refusal {
 		let nextReg = if handle.CanRegistryOpen(cmd.Spec.Kind) {
 			handle.OpenRegistryHandle(s.Registry, cmd.Spec) catch {
 			case e:
-				return HandleDomainErr{HandleErr: e}
+				return HandleDomainErr{e}
 			}
 		} else {
 			handle.OpenHostHandle(s.Registry, cmd.Spec) catch {
 			case e:
-				return HandleDomainErr{HandleErr: e}
+				return HandleDomainErr{e}
 			}
 		}
 		let opened = match nextReg.Handles.Get(cmd.Spec.ID) {
@@ -324,7 +324,7 @@ func decideHandleCmd(s State, env Envelope) []Event fails Refusal {
 		case option.None:
 			return InvalidTransition{From: "open_handle", Action: "missing opened handle"}
 		}
-		let mut out = []Event{EvHandleOpened{Handle: opened}}
+		let mut out = []Event{EvHandleOpened{opened}}
 		let subEvents = try decideSubagentHandleOpen(s, cmd.SubagentRoot, cmd.NodeID, cmd.Spec.ID)
 		for _, se in subEvents {
 			out = out.Append(se)
@@ -334,14 +334,14 @@ func decideHandleCmd(s State, env Envelope) []Event fails Refusal {
 	case CmdMarkHandleHanded as cmd:
 		let _ = handle.MarkHanded(s.Registry, cmd.CallID, cmd.SpawnedID) catch {
 		case e:
-			return HandleDomainErr{HandleErr: e}
+			return HandleDomainErr{e}
 		}
 		[]Event{EvHandleHanded{CallID: cmd.CallID, SpawnedID: cmd.SpawnedID}}
 
 	case CmdSettleHandle as cmd:
 		let (_, shouldEmit) = handle.SettleHandle(s.Registry, cmd.ID, cmd.Disposition) catch {
 		case e:
-			return HandleDomainErr{HandleErr: e}
+			return HandleDomainErr{e}
 		}
 		let subEvents = try decideSubagentHandleSettle(s, cmd.SubagentRoot, cmd.NodeID, cmd.ID)
 		let mut out = []Event{EvHandleSettled{ID: cmd.ID, Disposition: cmd.Disposition, EmitWake: shouldEmit}}
@@ -349,7 +349,7 @@ func decideHandleCmd(s State, env Envelope) []Event fails Refusal {
 			let delivID = handle.WakeDeliveryID(cmd.ID)
 			match s.Wakes.Get(delivID) {
 			case option.None:
-				out = out.Append(EvWakeUpserted{Record: reconcile.WakeRecord{
+				out = out.Append(EvWakeUpserted{reconcile.WakeRecord{
 					DeliveryID:     delivID,
 					HandleID:       cmd.ID,
 					Delivered:      false,
@@ -373,7 +373,7 @@ func decideHandleCmd(s State, env Envelope) []Event fails Refusal {
 			let delivID = handle.WakeDeliveryID(hid)
 			match s.Wakes.Get(delivID) {
 			case option.None:
-				out = out.Append(EvWakeUpserted{Record: reconcile.WakeRecord{
+				out = out.Append(EvWakeUpserted{reconcile.WakeRecord{
 					DeliveryID:     delivID,
 					HandleID:       hid,
 					Delivered:      false,
@@ -403,7 +403,7 @@ func decideWakeHoldCmd(s State, env Envelope) []Event fails Refusal {
 			}
 			[]Event{}
 		case option.None:
-			[]Event{EvWakeUpserted{Record: w}}
+			[]Event{EvWakeUpserted{w}}
 		}
 
 	case CmdMarkWakeDelivered as cmd:
@@ -414,7 +414,7 @@ func decideWakeHoldCmd(s State, env Envelope) []Event fails Refusal {
 			if w.Value.Delivered {
 				return []Event{}
 			}
-			[]Event{EvWakeDelivered{DeliveryID: cmd.WakeDeliveryID}}
+			[]Event{EvWakeDelivered{cmd.WakeDeliveryID}}
 		}
 
 	case CmdOpenPoolHold as cmd:
@@ -437,7 +437,7 @@ func decideWakeHoldCmd(s State, env Envelope) []Event fails Refusal {
 			CreatedAtMs:    env.AtMs,
 			UpdatedAtMs:    env.AtMs,
 		}
-		[]Event{EvHoldUpserted{Hold: hold}}
+		[]Event{EvHoldUpserted{hold}}
 
 	case CmdTransitionHold as cmd:
 		let cur = match s.Holds.Get(cmd.HoldKey) {
@@ -458,10 +458,10 @@ func decideWakeHoldCmd(s State, env Envelope) []Event fails Refusal {
 					return InvalidTransition{From: "hold_waiting_before_retry", Action: "wake_hold"}
 				}
 				let next = PoolHold{..cur, Status: HoldWoken, UpdatedAtMs: env.AtMs}
-				let mut out = []Event{EvHoldUpserted{Hold: next}}
+				let mut out = []Event{EvHoldUpserted{next}}
 				match s.Wakes.Get(cur.DeliveryID) {
 				case option.None:
-					out = out.Append(EvWakeUpserted{Record: reconcile.WakeRecord{
+					out = out.Append(EvWakeUpserted{reconcile.WakeRecord{
 						DeliveryID:     cur.DeliveryID,
 						HandleID:       handle.HandleID(cur.HoldKey),
 						Delivered:      false,
@@ -478,7 +478,7 @@ func decideWakeHoldCmd(s State, env Envelope) []Event fails Refusal {
 			case HoldWoken:
 				return InvalidTransition{From: "hold_woken", Action: "cancel_hold"}
 			case HoldWaiting:
-				[]Event{EvHoldUpserted{Hold: PoolHold{..cur, Status: HoldCancelled, UpdatedAtMs: env.AtMs}}}
+				[]Event{EvHoldUpserted{PoolHold{..cur, Status: HoldCancelled, UpdatedAtMs: env.AtMs}}}
 			}
 		}
 
@@ -507,7 +507,7 @@ func decideQuestionCmd(s State, env Envelope) []Event fails Refusal {
 		}
 		let nextReg = handle.OpenHostHandle(s.Registry, spec) catch {
 		case e:
-			return HandleDomainErr{HandleErr: e}
+			return HandleDomainErr{e}
 		}
 		let opened = match nextReg.Handles.Get(cmd.HandleID) {
 		case option.Some[handle.WakeHandle] as h:
@@ -517,11 +517,11 @@ func decideQuestionCmd(s State, env Envelope) []Event fails Refusal {
 		}
 		let queuedReq = turn.OpenRequestWithStatus(cmd.ID, turn.RequestQuestion, turn.SessionOnline) catch {
 		case e:
-			return RequestDomainErr{RequestErr: e}
+			return RequestDomainErr{e}
 		}
 		let req = turn.StepRequest(queuedReq, turn.ReqDispatch) catch {
 		case e:
-			return RequestDomainErr{RequestErr: e}
+			return RequestDomainErr{e}
 		}
 		let q = AsyncQuestion{
 			ID:          cmd.ID,
@@ -538,7 +538,7 @@ func decideQuestionCmd(s State, env Envelope) []Event fails Refusal {
 			AskedAtMs:   env.AtMs,
 			UpdatedAtMs: env.AtMs,
 		}
-		[]Event{EvHandleOpened{Handle: opened}, EvQuestionSaved{Question: q, Request: req}}
+		[]Event{EvHandleOpened{opened}, EvQuestionSaved{Question: q, Request: req}}
 
 	case CmdAnswerAsyncQuestion as cmd:
 		let q = match s.Questions.Get(cmd.ID) {
@@ -565,17 +565,17 @@ func decideQuestionCmd(s State, env Envelope) []Event fails Refusal {
 		}
 		let nextReq = turn.StepRequest(req, turn.ReqAnswer{Answer: resolvedAnswer, By: cmd.By}) catch {
 		case e:
-			return RequestDomainErr{RequestErr: e}
+			return RequestDomainErr{e}
 		}
 		let (_, shouldEmit) = handle.SettleHandle(s.Registry, q.HandleID, handle.DispSucceeded) catch {
 		case e:
-			return HandleDomainErr{HandleErr: e}
+			return HandleDomainErr{e}
 		}
 		let nextQ = AsyncQuestion{
 			..q,
 			Status:      QuestionAnswered,
-			Answer:      option.Some[string]{Value: resolvedAnswer},
-			AnsweredBy:  option.Some[turn.Responder]{Value: cmd.By},
+			Answer:      option.Some[string]{resolvedAnswer},
+			AnsweredBy:  option.Some[turn.Responder]{cmd.By},
 			UpdatedAtMs: env.AtMs,
 		}
 		let mut out = []Event{
@@ -585,7 +585,7 @@ func decideQuestionCmd(s State, env Envelope) []Event fails Refusal {
 		let delivID = handle.WakeDeliveryID(q.HandleID)
 		match s.Wakes.Get(delivID) {
 		case option.None:
-			out = out.Append(EvWakeUpserted{Record: reconcile.WakeRecord{
+			out = out.Append(EvWakeUpserted{reconcile.WakeRecord{
 				DeliveryID:     delivID,
 				HandleID:       q.HandleID,
 				Delivered:      false,
@@ -617,11 +617,11 @@ func decideQuestionCmd(s State, env Envelope) []Event fails Refusal {
 		}
 		let nextReq = turn.StepRequest(req, turn.ReqExpirePending) catch {
 		case e:
-			return RequestDomainErr{RequestErr: e}
+			return RequestDomainErr{e}
 		}
 		let (_, shouldEmit) = handle.SettleHandle(s.Registry, q.HandleID, handle.DispCancelled) catch {
 		case e:
-			return HandleDomainErr{HandleErr: e}
+			return HandleDomainErr{e}
 		}
 		let nextQ = AsyncQuestion{..q, Status: QuestionWithdrawn, UpdatedAtMs: env.AtMs}
 		[]Event{
@@ -644,7 +644,7 @@ func decidePoolCmd(s State, env Envelope) []Event fails Refusal {
 		if acc.Window5hUsedPct < 0 || acc.Window5hUsedPct > 100 || acc.Window7dUsedPct < 0 || acc.Window7dUsedPct > 100 {
 			return InvalidInput{Field: "pool_account.pct", Reason: "window percentage must be within 0..100"}
 		}
-		[]Event{EvPoolAccountSaved{Account: PoolAccount{..acc, UpdatedAtMs: env.AtMs}}}
+		[]Event{EvPoolAccountSaved{PoolAccount{..acc, UpdatedAtMs: env.AtMs}}}
 
 	case CmdAdjustPoolInflight as cmd:
 		let acc = match s.Accounts.Get(cmd.AccountID) {
@@ -657,7 +657,7 @@ func decidePoolCmd(s State, env Envelope) []Event fails Refusal {
 		if nextInflight < 0 {
 			return InvalidTransition{From: "inflight_zero", Action: "decrement_inflight"}
 		}
-		[]Event{EvPoolAccountSaved{Account: PoolAccount{..acc, InflightStarts: nextInflight, UpdatedAtMs: env.AtMs}}}
+		[]Event{EvPoolAccountSaved{PoolAccount{..acc, InflightStarts: nextInflight, UpdatedAtMs: env.AtMs}}}
 
 	case CmdClaimResetDispatch as cmd:
 		if cmd.AccountID == session.AccountID("") || cmd.PeriodKey == "" {
@@ -677,14 +677,14 @@ func decidePoolCmd(s State, env Envelope) []Event fails Refusal {
 			ClaimedBy:   cmd.ClaimedBy,
 			ClaimedAtMs: env.AtMs,
 		}
-		[]Event{EvResetClaimed{Claim: claim}}
+		[]Event{EvResetClaimed{claim}}
 
 	case CmdSetOwnerPush as cmd:
 		let p = cmd.Reserve
 		if p.PushID == "" || p.ExtraPct <= 0 || p.EndsAtMs <= p.StartsAtMs {
 			return InvalidInput{Field: "owner_push", Reason: "invalid push_id, extra_pct, or window range"}
 		}
-		[]Event{EvOwnerPushSaved{Push: OwnerPush{..p, UpdatedMs: env.AtMs}}}
+		[]Event{EvOwnerPushSaved{OwnerPush{..p, UpdatedMs: env.AtMs}}}
 
 	case CmdStepLimitRecovery as cmd:
 		let keyStr = turn.FormatLimitRecoveryKey(cmd.Key)
@@ -696,7 +696,7 @@ func decidePoolCmd(s State, env Envelope) []Event fails Refusal {
 		}
 		let next = turn.StepLimitRecovery(cur, cmd.Action) catch {
 		case e:
-			return LimitDomainErr{LimitErr: e}
+			return LimitDomainErr{e}
 		}
 		[]Event{EvLimitSaved{LimitKey: keyStr, Limit: next}}
 
@@ -733,7 +733,7 @@ func decideKernelCmd(s State, env Envelope) []Event fails Refusal {
 			UpdatedAtMs:   env.AtMs,
 			LostNotice:    cmd.LostNotice,
 		}
-		[]Event{EvKernelSnapshotSaved{Snapshot: snap}}
+		[]Event{EvKernelSnapshotSaved{snap}}
 
 	case CmdRecordKernelCut as cmd:
 		if cmd.CutID == "" || cmd.EndedAtMs < cmd.StartedAtMs {
@@ -818,14 +818,14 @@ func decideAcquireLease(s State, env Envelope, cmd CmdAcquireLease) []Event fail
 			UpdatedAtMs:         env.AtMs,
 		}
 		let fresh = PackCutoverState(emptyRec, cutover.NewCutoverState(), cmd.Owner, int64(1), env.AtMs)
-		[]Event{EvLeaseSaved{Lease: fresh}}
+		[]Event{EvLeaseSaved{fresh}}
 	case option.Some[LeaseRecord] as cur:
 		let lv = cur.Value
 		if cmd.ExpectedEpoch != lv.Epoch || cmd.Owner.Epoch <= lv.Epoch {
 			return LeaseFenced{LeaseID: cmd.LeaseID, ActiveEpoch: lv.Epoch, ActiveToken: lv.FencingToken}
 		}
 		let renewed = PackCutoverState(lv, cutover.NewCutoverState(), cmd.Owner, lv.FencingToken+int64(1), env.AtMs)
-		[]Event{EvLeaseSaved{Lease: renewed}}
+		[]Event{EvLeaseSaved{renewed}}
 	}
 }
 
@@ -838,7 +838,7 @@ func decideStepLeaseCutover(s State, env Envelope, cmd CmdStepLeaseCutover) []Ev
 	}
 	let nextCut = cutover.ApplyCutover(ToCutoverState(lv), cmd.Action) catch {
 	case e:
-		return CutoverDomainErr{CutoverErr: e}
+		return CutoverDomainErr{e}
 	}
 	let (nextOwner, nextToken) = match cmd.Action {
 	case cutover.ActCommitPersisted:
@@ -855,13 +855,13 @@ func decideStepLeaseCutover(s State, env Envelope, cmd CmdStepLeaseCutover) []Ev
 		(lv.Owner, lv.FencingToken)
 	}
 	let updated = PackCutoverState(lv, nextCut, nextOwner, nextToken, env.AtMs)
-	let mut out = []Event{EvLeaseSaved{Lease: updated}}
+	let mut out = []Event{EvLeaseSaved{updated}}
 	match cmd.Action {
 	case cutover.ActDeliverH1Wake as dl:
 		let delivID = handle.WakeDeliveryID(dl.ID)
 		match s.Wakes.Get(delivID) {
 		case option.None:
-			out = out.Append(EvWakeUpserted{Record: reconcile.WakeRecord{
+			out = out.Append(EvWakeUpserted{reconcile.WakeRecord{
 				DeliveryID:     delivID,
 				HandleID:       dl.ID,
 				Delivered:      true,
@@ -869,7 +869,7 @@ func decideStepLeaseCutover(s State, env Envelope, cmd CmdStepLeaseCutover) []Ev
 			}})
 		case option.Some[reconcile.WakeRecord] as w:
 			if !w.Value.Delivered {
-				out = out.Append(EvWakeDelivered{DeliveryID: delivID})
+				out = out.Append(EvWakeDelivered{delivID})
 			}
 		}
 	case _:
@@ -901,7 +901,7 @@ func decideBootReconcileCmd(s State, cmd CmdApplyBootReconcile) []Event fails Re
 	case option.Some[handle.ThreadID] as rid:
 		match s.Trees.Get(rid.Value) {
 		case option.Some[subagent.Tree]:
-			option.Some[SubagentTreeSnapshot]{Value: FromSubagentTree(plan.NextTree)}
+			option.Some[SubagentTreeSnapshot]{FromSubagentTree(plan.NextTree)}
 		case option.None:
 			option.None
 		}
@@ -920,7 +920,7 @@ func decideBootReconcileCmd(s State, cmd CmdApplyBootReconcile) []Event fails Re
 		let delivID = handle.WakeDeliveryID(hid)
 		match s.Wakes.Get(delivID) {
 		case option.None:
-			out = out.Append(EvWakeUpserted{Record: reconcile.WakeRecord{
+			out = out.Append(EvWakeUpserted{reconcile.WakeRecord{
 				DeliveryID:     delivID,
 				HandleID:       hid,
 				Delivered:      false,
@@ -1011,7 +1011,7 @@ func Decide(s State, env Envelope) []Event fails Refusal {
 		if rec.Value.Command == env.Command {
 			return []Event{}
 		}
-		return CommandReused{ID: env.ID}
+		return CommandReused{env.ID}
 	case option.None:
 	}
 	try decideLeaseFence(s, env)

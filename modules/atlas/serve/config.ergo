@@ -121,7 +121,7 @@ func ValidateDaemonConfig(cfg DaemonConfig) fails ServeError {
 	}
 	serve.ValidateBindAddr(cfg.ListenAddr) catch {
 	case serve.BindRefused as b:
-		return BindAddressRefused{Cause: b}
+		return BindAddressRefused{b}
 	}
 }
 

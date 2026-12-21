@@ -15,7 +15,7 @@ type ScriptedCalls {
 
 // NewScriptedCalls is a scripted call host that has answered no call.
 func NewScriptedCalls() ScriptedCalls {
-	ScriptedCalls{answered: sync.NewRef(Map[string, bool]{})}
+	ScriptedCalls{sync.NewRef(Map[string, bool]{})}
 }
 
 // Answer answers call by its tool's name, once.
@@ -28,12 +28,12 @@ func Answer(h ScriptedCalls, req kernel.EvalRequest, call string, name string, a
 	}
 	h.answered.Set(h.answered.Get().Put(key, true))
 	if name == "slow" {
-		return kernel.Held{Handle: "h-" + call}
+		return kernel.Held{"h-" + call}
 	}
 	if name == "fail" {
-		return kernel.Failed{Message: "failed " + call}
+		return kernel.Failed{"failed " + call}
 	}
-	kernel.Answered{Value: json.Str{Value: name + " " + worker.Raw(args)}}
+	kernel.Answered{json.Str{name + " " + worker.Raw(args)}}
 }
 
 // onScriptedCalls runs the call host's laws on a fresh scripted call host.

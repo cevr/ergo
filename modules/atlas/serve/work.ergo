@@ -101,7 +101,7 @@ func executeWork(sup DaemonSupervisor, id string, atMs int64, cmd memory.Command
 	let owner = try ActiveStoreOwner(sup)
 	let _ = try ExecuteThroughStoreOwner(owner, FencedWriteReq{CommandID: memory.CommandID(id), Actor: "serve-work", AtMs: atMs, Command: cmd}) catch {
 	case actor.Stopped, actor.NoReply:
-		return SupervisionFailed{Reason: "store-owner stopped during \(id)"}
+		return SupervisionFailed{"store-owner stopped during \(id)"}
 	}
 }
 

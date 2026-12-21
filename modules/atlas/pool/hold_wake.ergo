@@ -138,7 +138,7 @@ func OpenTurnHold(spec TurnHoldSpec, nowMs int64) TurnHold fails HoldError {
 func CancelTurnHold(hold TurnHold, nowMs int64) TurnHold {
 	match hold.Status {
 	case TurnHoldWaiting:
-		TurnHold{..hold, Status: TurnHoldCancelled{CancelledAtMs: nowMs}, UpdatedAtMs: nowMs}
+		TurnHold{..hold, Status: TurnHoldCancelled{nowMs}, UpdatedAtMs: nowMs}
 	case TurnHoldWoken, TurnHoldChildGone, TurnHoldCancelled:
 		hold
 	}
@@ -178,10 +178,10 @@ func EvaluateHoldWake(hold TurnHold, ledger DeliveryLedger, nowMs int64) (TurnHo
 		}
 		let nextLedger, recorded = RecordDelivery(ledger, hold.DeliveryID, nowMs)
 		if !recorded {
-			let settled = TurnHold{..hold, Status: TurnHoldWoken{WokenAtMs: nowMs}, UpdatedAtMs: nowMs}
+			let settled = TurnHold{..hold, Status: TurnHoldWoken{nowMs}, UpdatedAtMs: nowMs}
 			return (settled, nextLedger, WakeEffectNone)
 		}
-		let woken = TurnHold{..hold, Status: TurnHoldWoken{WokenAtMs: nowMs}, UpdatedAtMs: nowMs}
+		let woken = TurnHold{..hold, Status: TurnHoldWoken{nowMs}, UpdatedAtMs: nowMs}
 		let effect = WakeEffectSend{
 			HoldKey:    hold.HoldKey,
 			ThreadID:   hold.ThreadID,
@@ -203,7 +203,7 @@ func DispatchHoldWakeWithLostReply(hold TurnHold, ledger DeliveryLedger, nowMs i
 		}
 		let nextLedger, recorded = RecordDelivery(ledger, hold.DeliveryID, nowMs)
 		if !recorded {
-			let settled = TurnHold{..hold, Status: TurnHoldWoken{WokenAtMs: nowMs}, UpdatedAtMs: nowMs}
+			let settled = TurnHold{..hold, Status: TurnHoldWoken{nowMs}, UpdatedAtMs: nowMs}
 			return (settled, nextLedger, WakeEffectNone)
 		}
 		let touched = TurnHold{..hold, UpdatedAtMs: nowMs}
@@ -227,7 +227,7 @@ func ProbeChildGoneHold(hold TurnHold, ledger DeliveryLedger, nowMs int64) (Turn
 		case TurnHoldChildGone:
 			hold
 		case TurnHoldWaiting, TurnHoldWoken, TurnHoldCancelled:
-			TurnHold{..hold, Status: TurnHoldChildGone{DetectedAtMs: nowMs}, UpdatedAtMs: nowMs}
+			TurnHold{..hold, Status: TurnHoldChildGone{nowMs}, UpdatedAtMs: nowMs}
 		}
 		if marked.ParentNotified || HasDelivery(ledger, marked.GoneDeliveryID) {
 			let synced = TurnHold{..marked, ParentNotified: true, UpdatedAtMs: nowMs}
@@ -284,7 +284,7 @@ func worldReq(w PoolWorld, startID string, preferredSoon bool) PlacementRequest 
 		Model:            "gpt-5",
 		NowMs:            w.NowMs,
 		EstimatedCostPpm: PctToPpm(5),
-		PreferredAccount: if preferredSoon { option.Some[session.AccountID]{Value: session.AccountID("acc-soon")} } else { option.None },
+		PreferredAccount: if preferredSoon { option.Some[session.AccountID]{session.AccountID("acc-soon")} } else { option.None },
 		IsPriority:       false,
 		IsAuxiliary:      false,
 		StaleAfterMs:     StaleAfterMs(),
@@ -312,7 +312,7 @@ func worldRegistryAt(baseMs int64, nowMs int64, usedSoonPpm int64) Registry {
 			SupportedScopes: []string{},
 		},
 		Limits: option.Some[LimitsModel]{
-			Value: LimitsModel{
+			LimitsModel{
 				Primary5h:    WinReported{UsedPpm: PctToPpm(20), ResetAtMs: soonUsedReset},
 				Weekly7d:     WinReported{UsedPpm: usedSoonPpm, ResetAtMs: soonUsedReset},
 				ModelWindows: []ModelQuota{},
@@ -334,7 +334,7 @@ func worldRegistryAt(baseMs int64, nowMs int64, usedSoonPpm int64) Registry {
 			SupportedScopes: []string{},
 		},
 		Limits: option.Some[LimitsModel]{
-			Value: LimitsModel{
+			LimitsModel{
 				Primary5h:    WinReported{UsedPpm: PctToPpm(90), ResetAtMs: baseMs + int64(3600000)},
 				Weekly7d:     WinReported{UsedPpm: PctToPpm(99), ResetAtMs: lateReset},
 				ModelWindows: []ModelQuota{},
@@ -444,7 +444,7 @@ func stepAdmitWorld(w PoolWorld, preferredSoon bool) machines.Decision[PoolWorld
 		let opened = OpenTurnHold(TurnHoldSpec{
 			HoldKey:        "hold-child",
 			ThreadID:       handle.ThreadID("child-1"),
-			ParentThreadID: option.Some[handle.ThreadID]{Value: handle.ThreadID("parent-1")},
+			ParentThreadID: option.Some[handle.ThreadID]{handle.ThreadID("parent-1")},
 			AccountID:      session.AccountID("acc-soon"),
 			RetryAtMs:      hw.RetryAtMs,
 		}, w.NowMs) catch {
@@ -452,7 +452,7 @@ func stepAdmitWorld(w PoolWorld, preferredSoon bool) machines.Decision[PoolWorld
 			return machines.Enter[PoolWorld]{Next: PoolWorld{..w, BadRefusal: true}}
 		}
 		machines.Enter[PoolWorld]{
-			Next: PoolWorld{..w, Hold: option.Some[TurnHold]{Value: opened}},
+			Next: PoolWorld{..w, Hold: option.Some[TurnHold]{opened}},
 		}
 	}
 }
@@ -480,7 +480,7 @@ func stepWakeWorld(w PoolWorld, lostReply bool) machines.Decision[PoolWorld, str
 			return machines.Enter[PoolWorld]{
 				Next: PoolWorld{
 					..w,
-					Hold:            option.Some[TurnHold]{Value: nh},
+					Hold:            option.Some[TurnHold]{nh},
 					Delivery:        nl,
 					GoneNoticeCount: w.GoneNoticeCount + sentNotice,
 					WokeGoneChild:   w.WokeGoneChild || wokeChild,
@@ -498,7 +498,7 @@ func stepWakeWorld(w PoolWorld, lostReply bool) machines.Decision[PoolWorld, str
 				return machines.Ignore
 			}
 			machines.Enter[PoolWorld]{
-				Next: PoolWorld{..w, Hold: option.Some[TurnHold]{Value: nh}, Delivery: nl},
+				Next: PoolWorld{..w, Hold: option.Some[TurnHold]{nh}, Delivery: nl},
 			}
 		case WakeEffectSend:
 			let nextCount = w.WakeCount + 1
@@ -507,7 +507,7 @@ func stepWakeWorld(w PoolWorld, lostReply bool) machines.Decision[PoolWorld, str
 			machines.Enter[PoolWorld]{
 				Next: PoolWorld{
 					..w,
-					Hold:         option.Some[TurnHold]{Value: nh},
+					Hold:         option.Some[TurnHold]{nh},
 					Delivery:     nl,
 					WakeCount:    nextCount,
 					SawLostReply: w.SawLostReply || lostReply,
@@ -519,7 +519,7 @@ func stepWakeWorld(w PoolWorld, lostReply bool) machines.Decision[PoolWorld, str
 			machines.Enter[PoolWorld]{
 				Next: PoolWorld{
 					..w,
-					Hold:            option.Some[TurnHold]{Value: nh},
+					Hold:            option.Some[TurnHold]{nh},
 					Delivery:        nl,
 					GoneNoticeCount: w.GoneNoticeCount + 1,
 				},
@@ -662,7 +662,7 @@ test HoldWakeDeduplicatesAtOpeningBlocksEarlyAndStopsGoneChild {
 	let badOpen = OpenTurnHold(TurnHoldSpec{
 		HoldKey:        "h-bad",
 		ThreadID:       tid,
-		ParentThreadID: option.Some[handle.ThreadID]{Value: pid},
+		ParentThreadID: option.Some[handle.ThreadID]{pid},
 		AccountID:      session.AccountID("acc-1"),
 		RetryAtMs:      now,
 	}, now) catch {
@@ -701,7 +701,7 @@ test HoldWakeDeduplicatesAtOpeningBlocksEarlyAndStopsGoneChild {
 	let mut hold = try OpenTurnHold(TurnHoldSpec{
 		HoldKey:        "h-1",
 		ThreadID:       tid,
-		ParentThreadID: option.Some[handle.ThreadID]{Value: pid},
+		ParentThreadID: option.Some[handle.ThreadID]{pid},
 		AccountID:      session.AccountID("acc-1"),
 		RetryAtMs:      retryAt,
 	}, now)
@@ -729,7 +729,7 @@ test HoldWakeDeduplicatesAtOpeningBlocksEarlyAndStopsGoneChild {
 	let hold2 = try OpenTurnHold(TurnHoldSpec{
 		HoldKey:        "h-gone",
 		ThreadID:       handle.ThreadID("child-2"),
-		ParentThreadID: option.Some[handle.ThreadID]{Value: pid},
+		ParentThreadID: option.Some[handle.ThreadID]{pid},
 		AccountID:      session.AccountID("acc-1"),
 		RetryAtMs:      retryAt,
 	}, now)
@@ -738,7 +738,7 @@ test HoldWakeDeduplicatesAtOpeningBlocksEarlyAndStopsGoneChild {
 	assert eg1 == WakeEffectNotifyParentGone{
 		HoldKey:          "h-gone",
 		ThreadID:         handle.ThreadID("child-2"),
-		ParentID:         option.Some[handle.ThreadID]{Value: pid},
+		ParentID:         option.Some[handle.ThreadID]{pid},
 		NoticeDeliveryID: noticeID,
 		AtMs:             retryAt,
 	}

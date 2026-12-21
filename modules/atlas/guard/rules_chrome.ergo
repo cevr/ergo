@@ -83,7 +83,7 @@ func chromeWordSafe(words []ShellWord, chromeEnv string) option.Option[GuardErro
 	if hasMock && hasBasicStore {
 		return option.None
 	}
-	option.Some[GuardError]{Value: KeychainPrompt{
+	option.Some[GuardError]{KeychainPrompt{
 		Rule:   RuleChromeKeychain,
 		Reason: "Chrome headless/DevTools launch missing required --use-mock-keychain --password-store=basic",
 	}}
@@ -97,7 +97,7 @@ func checkScriptContentsForChrome(scriptText string, ctx GuardContext) option.Op
 	for sc in subCmds {
 		match chromeWordSafe(sc.Words, "") {
 		case option.Some[GuardError] as ge:
-			return option.Some[GuardError]{Value: ge.Value}
+			return option.Some[GuardError]{ge.Value}
 		case option.None:
 		}
 	}
@@ -109,7 +109,7 @@ func firstScriptArg(words []ShellWord) option.Option[string] {
 	for i < words.Len() {
 		let arg = words[i].Text
 		if !strings.HasPrefix(arg, "-") {
-			return option.Some[string]{Value: arg}
+			return option.Some[string]{arg}
 		}
 		i = i + 1
 	}
@@ -138,7 +138,7 @@ func CheckChromeCommand(cmd PlacedCommand, ctx GuardContext) option.Option[Guard
 	}
 	match chromeWordSafe(cmd.Words, chromeEnv) {
 	case option.Some[GuardError] as ge:
-		return option.Some[GuardError]{Value: ge.Value}
+		return option.Some[GuardError]{ge.Value}
 	case option.None:
 	}
 	if isGitCommand(cmd) && cmd.Words.Len() >= 4 && cmd.Words[1].Text == "bisect" && cmd.Words[2].Text == "run" {
@@ -165,10 +165,10 @@ func CheckChromeCommand(cmd PlacedCommand, ctx GuardContext) option.Option[Guard
 // ChromeKeychainGuardLaw verifies Chrome invocations require both --use-mock-keychain and --password-store=basic.
 law ChromeKeychainGuardLaw() {
 	let ctx = DefaultTestContext()
-	let missingBoth = Evaluate(ctx, ShellCall{Command: "google-chrome --headless --remote-debugging-port=9222 https://example.com", Cwd: "/repo", Background: false, Actor: ActorKnown{Role: ActorRoot}})
-	let missingStore = Evaluate(ctx, ShellCall{Command: "chromium --headless --use-mock-keychain", Cwd: "/repo", Background: false, Actor: ActorKnown{Role: ActorRoot}})
-	let validLaunch = Evaluate(ctx, ShellCall{Command: "google-chrome --headless --remote-debugging-port=9222 --use-mock-keychain --password-store=basic https://example.com", Cwd: "/repo", Background: false, Actor: ActorKnown{Role: ActorRoot}})
-	let validBisectShim = Evaluate(ctx, ShellCall{Command: "CHROME=/home/exedev/bin/chrome-mock-keychain git bisect run ./test-ui.sh", Cwd: "/repo", Background: false, Actor: ActorKnown{Role: ActorRoot}})
-	let unsafeScript = Evaluate(ctx, ShellCall{Command: "bash ./launch-chrome.sh", Cwd: "/repo", Background: false, Actor: ActorKnown{Role: ActorRoot}})
+	let missingBoth = Evaluate(ctx, ShellCall{Command: "google-chrome --headless --remote-debugging-port=9222 https://example.com", Cwd: "/repo", Background: false, Actor: ActorKnown{ActorRoot}})
+	let missingStore = Evaluate(ctx, ShellCall{Command: "chromium --headless --use-mock-keychain", Cwd: "/repo", Background: false, Actor: ActorKnown{ActorRoot}})
+	let validLaunch = Evaluate(ctx, ShellCall{Command: "google-chrome --headless --remote-debugging-port=9222 --use-mock-keychain --password-store=basic https://example.com", Cwd: "/repo", Background: false, Actor: ActorKnown{ActorRoot}})
+	let validBisectShim = Evaluate(ctx, ShellCall{Command: "CHROME=/home/exedev/bin/chrome-mock-keychain git bisect run ./test-ui.sh", Cwd: "/repo", Background: false, Actor: ActorKnown{ActorRoot}})
+	let unsafeScript = Evaluate(ctx, ShellCall{Command: "bash ./launch-chrome.sh", Cwd: "/repo", Background: false, Actor: ActorKnown{ActorRoot}})
 	!missingBoth.Allowed && !missingStore.Allowed && validLaunch.Allowed && validBisectShim.Allowed && !unsafeScript.Allowed
 }

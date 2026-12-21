@@ -133,7 +133,7 @@ func servedCellLife(w ServedWorker, begun sync.Latch) int fails kernel.WorkerNot
 	let _ = begun.Open()
 	let why = w.Live()
 	if why != "" {
-		return kernel.WorkerNotStarted{Reason: why}
+		return kernel.WorkerNotStarted{why}
 	}
 	0
 }
@@ -208,7 +208,7 @@ func Start(w ServedWorkers) kernel.WorkerLink fails kernel.WorkerNotStarted {
 	let why = w.cells.servedCellsAsk(one)
 	if why != "" {
 		one.Link.Close()
-		return kernel.WorkerNotStarted{Reason: why}
+		return kernel.WorkerNotStarted{why}
 	}
 	one.Link
 }
@@ -239,7 +239,7 @@ func Name(_ ServedKernelPort) string { "luau-worker" }
 // then it is refused by name (ServedCellsQuiescing).
 func RunCell(p ServedKernelPort, reg handles.Registry, req kernel.EvalRequest) (handles.Registry, kernel.EvalResult) fails kernel.KernelError {
 	if !p.cells.servedCellsEnter() {
-		return kernel.EngineFailure{Message: ServedCellsQuiescing()}
+		return kernel.EngineFailure{ServedCellsQuiescing()}
 	}
 	scope.OnExit() { p.cells.servedCellsLeave() }
 	let session = string(req.SessionID)
@@ -275,7 +275,7 @@ func servedCellSessionOf(p ServedKernelPort, cellID string) string fails kernel.
 	case option.Some[string] as s:
 		s.Value
 	case option.None:
-		kernel.EngineFailure{Message: "no served cell " + cellID}
+		kernel.EngineFailure{"no served cell " + cellID}
 	}
 }
 
@@ -286,12 +286,12 @@ func servedCellEngine(p ServedKernelPort, session string) ServedEngine {
 	p.engines.Update(func(m Map[string, ServedEngine]) Map[string, ServedEngine] {
 		match m.Get(session) {
 		case option.Some[ServedEngine] as e:
-			made.Set(option.Some[ServedEngine]{Value: e.Value})
+			made.Set(option.Some[ServedEngine]{e.Value})
 			fresh.Set(false)
 			m
 		case option.None:
 			let e = p.make(session)
-			made.Set(option.Some[ServedEngine]{Value: e})
+			made.Set(option.Some[ServedEngine]{e})
 			fresh.Set(true)
 			m.Put(session, e)
 		}
@@ -338,7 +338,7 @@ func servedCellLawEngine(c ServedCells, clk time.Manual, lives sync.Ref[[]served
 	let engine = with context { time.Scheduler: clk } {
 		host.NewWiredEngine(workers, lawWire, func() int64 { time.Milliseconds(clk.Now()) })
 	}
-	ServedEngine{Port: tools.HostedKernelPort{Engine: engine}, Wire: lawWire, Calls: host.NewScriptedCalls()}
+	ServedEngine{Port: tools.HostedKernelPort{engine}, Wire: lawWire, Calls: host.NewScriptedCalls()}
 }
 
 // servedCellLawLive runs until its task is stopped, alive meanwhile.

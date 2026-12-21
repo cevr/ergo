@@ -140,7 +140,7 @@ func Measure(s SystemHostCapacity, volumes []string) HostCapacityReport fails Ho
 
 // NewHostCapacity wraps any os/host.System as a HostCapacity provider.
 func NewHostCapacity(sys host.System) HostCapacity {
-	SystemHostCapacity{sys: sys}
+	SystemHostCapacity{sys}
 }
 
 // NewStaticHostCapacity builds a deterministic pure-memory HostCapacity provider from status.
@@ -149,7 +149,7 @@ func NewStaticHostCapacity(status host.Status) HostCapacity fails HostCapacityFa
 	case host.Malformed as m:
 		return HostCapacityFailed{Target: m.Source, Reason: m.Reason}
 	}
-	SystemHostCapacity{sys: st}
+	SystemHostCapacity{st}
 }
 
 let overDeterministicHost = context fails HostCapacityFailed {
@@ -235,7 +235,7 @@ law HostCapacityRejectsInvalidStaticStatus() {
 func tryNewStaticHostCapacity(st host.Status) option.Option[HostCapacityFailed] {
 	let _ = NewStaticHostCapacity(st) catch {
 	case HostCapacityFailed as err:
-		return option.Some[HostCapacityFailed]{Value: err}
+		return option.Some[HostCapacityFailed]{err}
 	}
 	option.None
 }

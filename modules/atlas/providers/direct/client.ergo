@@ -137,7 +137,7 @@ func BoundReached(c DirectClient) bool {
 
 func checkSpend(c DirectClient) fails llm.Refused {
 	if BoundReached(c) {
-		return llm.Refused{Reason: SpendBoundReason()}
+		return llm.Refused{SpendBoundReason()}
 	}
 }
 
@@ -201,22 +201,22 @@ type wireStreamState = wsCodex{P CodexStreamParser} | wsAnthropic{P AnthropicStr
 func newWireStreamState(driver adapter.DriverKind) wireStreamState {
 	match driver {
 	case adapter.CodexDirect:
-		wsCodex{P: NewCodexStreamParser()}
+		wsCodex{NewCodexStreamParser()}
 	case adapter.AnthropicDirect:
-		wsAnthropic{P: NewAnthropicStreamParser()}
+		wsAnthropic{NewAnthropicStreamParser()}
 	case adapter.OpenCodeConsoleDirect, adapter.OpenCodeGoDirect, adapter.AntigravityDirect, adapter.ClaudeMeta, adapter.CodexMeta, adapter.AntigravityMeta, adapter.GenericAcpMeta, adapter.PaneFallbackMeta:
-		wsOpenAI{P: NewOpenAIChatStreamParser()}
+		wsOpenAI{NewOpenAIChatStreamParser()}
 	}
 }
 
 func feedWireStreamEvent[E](st wireStreamState, ev http.ServerEvent, put func(d llm.Delta) fails E) wireStreamState fails llm.InvalidResponse | E {
 	match st {
 	case wsCodex as cs:
-		wsCodex{P: try FeedCodexSSEEvent(cs.P, ev, put)}
+		wsCodex{try FeedCodexSSEEvent(cs.P, ev, put)}
 	case wsAnthropic as ans:
-		wsAnthropic{P: try FeedAnthropicSSEEvent(ans.P, ev, put)}
+		wsAnthropic{try FeedAnthropicSSEEvent(ans.P, ev, put)}
 	case wsOpenAI as os:
-		wsOpenAI{P: try FeedOpenAIChatSSEEvent(os.P, ev, put)}
+		wsOpenAI{try FeedOpenAIChatSSEEvent(os.P, ev, put)}
 	}
 }
 
@@ -238,9 +238,9 @@ func acceptedProviderHTTPStatuses() []int {
 func encodeProviderRequestBody(c DirectClient, r llm.Request, mode WireMode) string fails llm.UnsupportedSchema | llm.InvalidRequest | llm.Refused {
 	requireOfficialGate(c.policy.Driver, c.gate) catch {
 	case AntigravityDirectGatedError as ge:
-		return llm.Refused{Reason: ge.Reason}
+		return llm.Refused{ge.Reason}
 	case NotDirectDriverError, ProxyOrSpoofRefusedError, AccountRotationRefusedError, MissingCredentialError, CapabilityUnsupportedError, TurnHeldByPoolError, AbortedAfterFirstDeltaError, ConcurrentTurnRefusedError, InvalidProviderConfigError, ProviderWireError, DirectLoopIntegrationError:
-		return llm.Refused{Reason: "direct driver disabled"}
+		return llm.Refused{"direct driver disabled"}
 	}
 	match c.policy.Driver {
 	case adapter.CodexDirect:
@@ -250,7 +250,7 @@ func encodeProviderRequestBody(c DirectClient, r llm.Request, mode WireMode) str
 	case adapter.OpenCodeConsoleDirect, adapter.OpenCodeGoDirect:
 		try BuildOpenAIChatRequest(c.policy, c.model, r, mode)
 	case adapter.AntigravityDirect, adapter.ClaudeMeta, adapter.CodexMeta, adapter.AntigravityMeta, adapter.GenericAcpMeta, adapter.PaneFallbackMeta:
-		return llm.Refused{Reason: "antigravity or meta driver gated off"}
+		return llm.Refused{"antigravity or meta driver gated off"}
 	}
 }
 
@@ -293,13 +293,13 @@ func appendErrorBuffer(prev string, part string) string {
 
 func recordAndFailHTTPStatus(c DirectClient, status int, headers []http.Field, body string) llm.Turn fails llm.RateLimited | llm.Overloaded | llm.Unauthorized | llm.Refused | llm.Truncated | llm.Transport | llm.InvalidRequest | llm.InvalidResponse | llm.UnsupportedSchema {
 	let mapped = if isOpenCodeDriver(c.policy.Driver) { ClassifyOpenCodeFailure(status, headers, body, c.nowMs) } else { ClassifyHTTPFailure(status, headers, body, c.nowMs) }
-	c.lastRate.Set(option.Some[RateLimitInfo]{Value: mapped.RateLimit})
-	c.lastFailure.Set(option.Some[llm.Failure]{Value: mapped.LLM})
+	c.lastRate.Set(option.Some[RateLimitInfo]{mapped.RateLimit})
+	c.lastFailure.Set(option.Some[llm.Failure]{mapped.LLM})
 	try failWithLLMFailure(mapped.LLM)
 }
 
 func recordAndFailLLM(c DirectClient, f llm.Failure) llm.Turn fails llm.RateLimited | llm.Overloaded | llm.Unauthorized | llm.Refused | llm.Truncated | llm.Transport | llm.InvalidRequest | llm.InvalidResponse | llm.UnsupportedSchema {
-	c.lastFailure.Set(option.Some[llm.Failure]{Value: f})
+	c.lastFailure.Set(option.Some[llm.Failure]{f})
 	try failWithLLMFailure(f)
 }
 
@@ -313,13 +313,13 @@ func sendBufferedTurn(c DirectClient, r llm.Request) llm.Turn fails llm.RateLimi
 		RawPath: c.policy.Path,
 		Query:   []http.Field{},
 		Header:  providerHeadersForMode(c, WireBuffered),
-		Body:    http.Buffered{Text: bodyText},
+		Body:    http.Buffered{bodyText},
 	}
 	let resp = c.net.Send(req) catch {
 	case http.RequestFailed as rf:
-		return try recordAndFailLLM(c, llm.Transport{Reason: formatHTTPCauseReason(rf.Cause)})
+		return try recordAndFailLLM(c, llm.Transport{formatHTTPCauseReason(rf.Cause)})
 	}
-	c.lastRate.Set(option.Some[RateLimitInfo]{Value: ParseRateLimitHeaders(resp.Header, c.nowMs)})
+	c.lastRate.Set(option.Some[RateLimitInfo]{ParseRateLimitHeaders(resp.Header, c.nowMs)})
 	if resp.Status < 200 || resp.Status >= 300 {
 		return try recordAndFailHTTPStatus(c, resp.Status, resp.Header, resp.Body)
 	}
@@ -329,7 +329,7 @@ func sendBufferedTurn(c DirectClient, r llm.Request) llm.Turn fails llm.RateLimi
 	case adapter.OpenCodeConsoleDirect, adapter.OpenCodeGoDirect:
 		try DecodeOpenAIChatResponseJSON(resp.Body)
 	case adapter.CodexDirect, adapter.AntigravityDirect, adapter.ClaudeMeta, adapter.CodexMeta, adapter.AntigravityMeta, adapter.GenericAcpMeta, adapter.PaneFallbackMeta:
-		return llm.InvalidRequest{Reason: "driver does not use buffered non-stream json endpoint"}
+		return llm.InvalidRequest{"driver does not use buffered non-stream json endpoint"}
 	}
 	noteUsage(c, t, bufferedUsageSeen(c.policy.Driver, resp.Body), bodyText)
 	t
@@ -343,7 +343,7 @@ func Generate(c DirectClient, r llm.Request) llm.Turn fails llm.RateLimited | ll
 	case adapter.AnthropicDirect, adapter.OpenCodeConsoleDirect, adapter.OpenCodeGoDirect:
 		try sendBufferedTurn(c, r)
 	case adapter.AntigravityDirect, adapter.ClaudeMeta, adapter.CodexMeta, adapter.AntigravityMeta, adapter.GenericAcpMeta, adapter.PaneFallbackMeta:
-		return llm.Refused{Reason: "antigravity or meta driver gated off"}
+		return llm.Refused{"antigravity or meta driver gated off"}
 	}
 }
 
@@ -380,13 +380,13 @@ type streamFinalInput {
 }
 
 func finalizeStreamResponse(c DirectClient, arg streamFinalInput) llm.Turn fails llm.RateLimited | llm.Overloaded | llm.Unauthorized | llm.Refused | llm.Truncated | llm.Transport | llm.InvalidRequest | llm.InvalidResponse | llm.UnsupportedSchema {
-	c.lastRate.Set(option.Some[RateLimitInfo]{Value: ParseRateLimitHeaders(arg.Resp.Header, c.nowMs)})
+	c.lastRate.Set(option.Some[RateLimitInfo]{ParseRateLimitHeaders(arg.Resp.Header, c.nowMs)})
 	if arg.Resp.Status < 200 || arg.Resp.Status >= 300 {
 		return try recordAndFailHTTPStatus(c, arg.Resp.Status, arg.Resp.Header, arg.RawErr)
 	}
 	match arg.Reader.End() {
 	case option.Some[http.Truncated]:
-		return try recordAndFailLLM(c, llm.Truncated{Text: llm.Fold(arg.Deltas).Text})
+		return try recordAndFailLLM(c, llm.Truncated{llm.Fold(arg.Deltas).Text})
 	case option.None:
 	}
 	let t = try finishOrRecordStream(c, arg.Parser)
@@ -405,7 +405,7 @@ func Stream(c DirectClient, r llm.Request, put func(d llm.Delta) fails llm.SinkF
 		RawPath: c.policy.Path,
 		Query:   []http.Field{},
 		Header:  providerHeadersForMode(c, WireStream),
-		Body:    http.Buffered{Text: bodyText},
+		Body:    http.Buffered{bodyText},
 	}
 	let readerRef = sync.NewRef(http.NewEventReader())
 	let parserRef = sync.NewRef(newWireStreamState(c.policy.Driver))
@@ -415,7 +415,7 @@ func Stream(c DirectClient, r llm.Request, put func(d llm.Delta) fails llm.SinkF
 	let wireErrRef = sync.NewRef[option.Option[llm.Failure]](option.None)
 	let sinkErrRef = sync.NewRef(false)
 
-	let resp = c.net.SendInto(req, http.Statuses{Values: acceptedProviderHTTPStatuses()}, func(part string) fails http.SinkFailed {
+	let resp = c.net.SendInto(req, http.Statuses{acceptedProviderHTTPStatuses()}, func(part string) fails http.SinkFailed {
 		if !sawEventRef.Get() {
 			rawErrRef.Update(func(prev string) string { appendErrorBuffer(prev, part) })
 		}
@@ -430,11 +430,11 @@ func Stream(c DirectClient, r llm.Request, put func(d llm.Delta) fails llm.SinkF
 				deltasRef.Update(func(ds []llm.Delta) []llm.Delta { ds.Append(d) })
 			}) catch {
 			case llm.InvalidResponse as ir:
-				wireErrRef.Set(option.Some[llm.Failure]{Value: ir})
-				return http.SinkFailed{Reason: ir.Reason}
+				wireErrRef.Set(option.Some[llm.Failure]{ir})
+				return http.SinkFailed{ir.Reason}
 			case llm.SinkFailed:
 				sinkErrRef.Set(true)
-				return http.SinkFailed{Reason: "caller delta sink failed"}
+				return http.SinkFailed{"caller delta sink failed"}
 			}
 			parserRef.Set(nextParser)
 		}
@@ -442,7 +442,7 @@ func Stream(c DirectClient, r llm.Request, put func(d llm.Delta) fails llm.SinkF
 	case http.StatusRefused as sr:
 		return try recordAndFailHTTPStatus(c, sr.Status, []http.Field{}, sr.Prefix)
 	case http.RequestFailed as rf:
-		return try recordAndFailLLM(c, llm.Transport{Reason: formatHTTPCauseReason(rf.Cause)})
+		return try recordAndFailLLM(c, llm.Transport{formatHTTPCauseReason(rf.Cause)})
 	case http.SinkFailed as sf:
 		match wireErrRef.Get() {
 		case option.Some[llm.Failure] as wf:
@@ -452,7 +452,7 @@ func Stream(c DirectClient, r llm.Request, put func(d llm.Delta) fails llm.SinkF
 		if sinkErrRef.Get() {
 			return llm.SinkFailed
 		}
-		return try recordAndFailLLM(c, llm.Transport{Reason: sf.Reason})
+		return try recordAndFailLLM(c, llm.Transport{sf.Reason})
 	}
 	try finalizeStreamResponse(c, streamFinalInput{
 		Resp:   resp,
@@ -470,7 +470,7 @@ func StreamEach(c DirectClient, r llm.Request, put func(d llm.Delta)) llm.Turn f
 		put(d)
 	}) catch {
 	case llm.SinkFailed:
-		return llm.Transport{Reason: "sink failed in StreamEach"}
+		return llm.Transport{"sink failed in StreamEach"}
 	}
 }
 
@@ -507,25 +507,25 @@ func runSingleStreamAttempt(c DirectClient, req llm.Request, put func(d llm.Delt
 	case llm.SinkFailed:
 		return (attemptSinkFailed, deltasRef.Get())
 	case llm.RateLimited as f:
-		return (attemptFailure{Failure: f}, deltasRef.Get())
+		return (attemptFailure{f}, deltasRef.Get())
 	case llm.Overloaded as f:
-		return (attemptFailure{Failure: f}, deltasRef.Get())
+		return (attemptFailure{f}, deltasRef.Get())
 	case llm.Unauthorized as f:
-		return (attemptFailure{Failure: f}, deltasRef.Get())
+		return (attemptFailure{f}, deltasRef.Get())
 	case llm.Refused as f:
-		return (attemptFailure{Failure: f}, deltasRef.Get())
+		return (attemptFailure{f}, deltasRef.Get())
 	case llm.Truncated as f:
-		return (attemptFailure{Failure: f}, deltasRef.Get())
+		return (attemptFailure{f}, deltasRef.Get())
 	case llm.Transport as f:
-		return (attemptFailure{Failure: f}, deltasRef.Get())
+		return (attemptFailure{f}, deltasRef.Get())
 	case llm.InvalidRequest as f:
-		return (attemptFailure{Failure: f}, deltasRef.Get())
+		return (attemptFailure{f}, deltasRef.Get())
 	case llm.InvalidResponse as f:
-		return (attemptFailure{Failure: f}, deltasRef.Get())
+		return (attemptFailure{f}, deltasRef.Get())
 	case llm.UnsupportedSchema as f:
-		return (attemptFailure{Failure: f}, deltasRef.Get())
+		return (attemptFailure{f}, deltasRef.Get())
 	}
-	(attemptTurn{Turn: turnRes}, deltasRef.Get())
+	(attemptTurn{turnRes}, deltasRef.Get())
 }
 
 // StreamGuarded runs c.Stream with pre-delta transient retries while enforcing NoRetryAfterFirstDelta and pinned non-concurrency.
@@ -620,7 +620,7 @@ func RunDirectAgentTurn(c DirectClient, spec DirectLoopRunSpec, initTools tools.
 				case option.Some[llm.Failure] as lf:
 					lf.Value
 				case option.None:
-					llm.Transport{Reason: ae.Reason}
+					llm.Transport{ae.Reason}
 				}
 				return AbortedAfterFirstDeltaError{
 					DeltasReceived: ae.DeltasReceived,
@@ -628,7 +628,7 @@ func RunDirectAgentTurn(c DirectClient, spec DirectLoopRunSpec, initTools tools.
 					Failure:        causeFail,
 				}
 			case direct.UnsupportedDriverError, direct.SteerCapabilityError, direct.ModelFailureBeforeDeltaError, direct.LoopThreadError, direct.LoopSubagentError, direct.LoopHandleError, direct.MaxTurnsExceededError, direct.InvalidDirectConfigError:
-				return DirectLoopIntegrationError{Cause: de}
+				return DirectLoopIntegrationError{de}
 			}
 		}
 	}
@@ -708,7 +708,7 @@ func failedTurnMetered() bool {
 		return false
 	}
 	let step = sync.NewRef(0)
-	let client = makeInMemLawClient(adapter.AnthropicDirect, "claude-sonnet-4-5", "acc-anth", BearerAuth{Token: config.NewRedacted("sk-ant-oat-1")}, func(req http.Request) http.Response needs http.Streaming {
+	let client = makeInMemLawClient(adapter.AnthropicDirect, "claude-sonnet-4-5", "acc-anth", BearerAuth{config.NewRedacted("sk-ant-oat-1")}, func(req http.Request) http.Response needs http.Streaming {
 		let n = sync.Modify(step, func(v int) (int, int) { (v + 1, v + 1) })
 		if n == 1 {
 			return http.Response{Status: 200, Header: []http.Field{}, Body: "event: message_start\ndata: {\"type\":\"message_start\",\"message\":{\"usage\":{\"input_tokens\":20}}}\n\nevent: content_block_start\ndata: {\"type\":\"content_block_start\",\"index\":0,\"content_block\":{\"type\":\"tool_use\",\"id\":\"c_read\",\"name\":\"read\",\"input\":{}}}\n\nevent: content_block_delta\ndata: {\"type\":\"content_block_delta\",\"index\":0,\"delta\":{\"type\":\"input_json_delta\",\"partial_json\":\"{\\\"path\\\":\\\"/repo/src/hello.txt\\\"}\"}}\n\nevent: content_block_stop\ndata: {\"type\":\"content_block_stop\",\"index\":0}\n\nevent: message_delta\ndata: {\"type\":\"message_delta\",\"delta\":{\"stop_reason\":\"tool_use\"},\"usage\":{\"output_tokens\":8}}\n\nevent: message_stop\ndata: {\"type\":\"message_stop\"}\n\n"}
@@ -759,7 +759,7 @@ func admittedTurnTTL() string {
 		return "no harness"
 	}
 	let asked = sync.NewRef("")
-	let client = makeInMemLawClient(adapter.AnthropicDirect, "claude-sonnet-4-5", "acc-anth", BearerAuth{Token: config.NewRedacted("sk-ant-oat-1")}, func(req http.Request) http.Response needs http.Streaming {
+	let client = makeInMemLawClient(adapter.AnthropicDirect, "claude-sonnet-4-5", "acc-anth", BearerAuth{config.NewRedacted("sk-ant-oat-1")}, func(req http.Request) http.Response needs http.Streaming {
 		let body = match req.Body {
 		case http.Buffered as b:
 			b.Text
@@ -773,7 +773,7 @@ func admittedTurnTTL() string {
 		return "no client"
 	}
 	let store = memory.NewMemStore()
-	let none = memory.MeterUnreported{Why: "an earlier run"}
+	let none = memory.MeterUnreported{"an earlier run"}
 	let mut i = 0
 	for i < 4 {
 		let _ = meter.RecordTurn(store, "earlier-\(i)", meter.TurnSample{Unit: "th-root", Session: "sess-1", AtMs: int64(1000 + i*755000), Model: "claude-sonnet-4-5", Usage: meter.ProviderUsage{Provider: "anthropic", Cached: none, CacheWrite: none, Uncached: none, Output: none, Reasoning: none, DurationMs: none, PrevGapMs: none, CacheWindowMs: none, CacheReadPermille: none, CacheWritePermille: none, SlotID: ""}}) catch {
@@ -812,19 +812,19 @@ func admittedTurnTTL() string {
 func extractUnderlyingLLMFailure(c DirectClient, err DirectProviderError) option.Option[llm.Failure] {
 	match err {
 	case AbortedAfterFirstDeltaError as ae:
-		option.Some[llm.Failure]{Value: ae.Failure}
+		option.Some[llm.Failure]{ae.Failure}
 	case ProviderWireError as pw:
-		option.Some[llm.Failure]{Value: pw.Failure}
+		option.Some[llm.Failure]{pw.Failure}
 	case DirectLoopIntegrationError as dl:
 		match c.lastFailure.Get() {
 		case option.Some[llm.Failure] as lf:
-			option.Some[llm.Failure]{Value: lf.Value}
+			option.Some[llm.Failure]{lf.Value}
 		case option.None:
 			match dl.Cause {
 			case direct.AbortedAfterFirstDeltaError as da:
-				option.Some[llm.Failure]{Value: llm.Transport{Reason: da.Reason}}
+				option.Some[llm.Failure]{llm.Transport{da.Reason}}
 			case direct.ModelFailureBeforeDeltaError as mf:
-				option.Some[llm.Failure]{Value: llm.Refused{Reason: mf.Reason}}
+				option.Some[llm.Failure]{llm.Refused{mf.Reason}}
 			case direct.UnsupportedDriverError, direct.SteerCapabilityError, direct.LoopThreadError, direct.LoopSubagentError, direct.LoopHandleError, direct.MaxTurnsExceededError, direct.InvalidDirectConfigError:
 				option.None
 			}
@@ -944,7 +944,7 @@ func makeInMemLawClient(driver adapter.DriverKind, model string, acc string, aut
 		PathOverride:     option.None,
 		ExtraHeaders:     []http.Field{},
 		EnvVars:          []EnvEntry{},
-		ChatGPTAccountID: option.Some[string]{Value: "org_law"},
+		ChatGPTAccountID: option.Some[string]{"org_law"},
 		NowMs:            int64(1700000000000),
 	}, handler)
 }
@@ -1031,21 +1031,21 @@ func lawMockResponseForOpenAI(req http.Request) http.Response needs http.Streami
 }
 
 let codexDirectLawContext = context fails DirectProviderError | http.InvalidClient {
-	DirectProvider:  try makeInMemLawClient(adapter.CodexDirect, "gpt-5.4", "acc-codex", BearerAuth{Token: config.NewRedacted("sk-codex-law")}, lawMockResponseForCodex),
-	llm.Model:       try makeInMemLawClient(adapter.CodexDirect, "gpt-5.4", "acc-codex", BearerAuth{Token: config.NewRedacted("sk-codex-law")}, lawMockResponseForCodex),
-	adapter.Adapter: try makeInMemLawClient(adapter.CodexDirect, "gpt-5.4", "acc-codex", BearerAuth{Token: config.NewRedacted("sk-codex-law")}, lawMockResponseForCodex),
+	DirectProvider:  try makeInMemLawClient(adapter.CodexDirect, "gpt-5.4", "acc-codex", BearerAuth{config.NewRedacted("sk-codex-law")}, lawMockResponseForCodex),
+	llm.Model:       try makeInMemLawClient(adapter.CodexDirect, "gpt-5.4", "acc-codex", BearerAuth{config.NewRedacted("sk-codex-law")}, lawMockResponseForCodex),
+	adapter.Adapter: try makeInMemLawClient(adapter.CodexDirect, "gpt-5.4", "acc-codex", BearerAuth{config.NewRedacted("sk-codex-law")}, lawMockResponseForCodex),
 }
 
 let anthropicDirectLawContext = context fails DirectProviderError | http.InvalidClient {
-	DirectProvider:  try makeInMemLawClient(adapter.AnthropicDirect, "claude-sonnet-4-5", "acc-anth", BearerAuth{Token: config.NewRedacted("sk-ant-oat-law")}, lawMockResponseForAnthropic),
-	llm.Model:       try makeInMemLawClient(adapter.AnthropicDirect, "claude-sonnet-4-5", "acc-anth", BearerAuth{Token: config.NewRedacted("sk-ant-oat-law")}, lawMockResponseForAnthropic),
-	adapter.Adapter: try makeInMemLawClient(adapter.AnthropicDirect, "claude-sonnet-4-5", "acc-anth", BearerAuth{Token: config.NewRedacted("sk-ant-oat-law")}, lawMockResponseForAnthropic),
+	DirectProvider:  try makeInMemLawClient(adapter.AnthropicDirect, "claude-sonnet-4-5", "acc-anth", BearerAuth{config.NewRedacted("sk-ant-oat-law")}, lawMockResponseForAnthropic),
+	llm.Model:       try makeInMemLawClient(adapter.AnthropicDirect, "claude-sonnet-4-5", "acc-anth", BearerAuth{config.NewRedacted("sk-ant-oat-law")}, lawMockResponseForAnthropic),
+	adapter.Adapter: try makeInMemLawClient(adapter.AnthropicDirect, "claude-sonnet-4-5", "acc-anth", BearerAuth{config.NewRedacted("sk-ant-oat-law")}, lawMockResponseForAnthropic),
 }
 
 let consoleDirectLawContext = context fails DirectProviderError | http.InvalidClient {
-	DirectProvider:  try makeInMemLawClient(adapter.OpenCodeConsoleDirect, "opencode/zen-pro", "acc-console", BearerAuth{Token: config.NewRedacted("sk-oc-console")}, lawMockResponseForOpenAI),
-	llm.Model:       try makeInMemLawClient(adapter.OpenCodeConsoleDirect, "opencode/zen-pro", "acc-console", BearerAuth{Token: config.NewRedacted("sk-oc-console")}, lawMockResponseForOpenAI),
-	adapter.Adapter: try makeInMemLawClient(adapter.OpenCodeConsoleDirect, "opencode/zen-pro", "acc-console", BearerAuth{Token: config.NewRedacted("sk-oc-console")}, lawMockResponseForOpenAI),
+	DirectProvider:  try makeInMemLawClient(adapter.OpenCodeConsoleDirect, "opencode/zen-pro", "acc-console", BearerAuth{config.NewRedacted("sk-oc-console")}, lawMockResponseForOpenAI),
+	llm.Model:       try makeInMemLawClient(adapter.OpenCodeConsoleDirect, "opencode/zen-pro", "acc-console", BearerAuth{config.NewRedacted("sk-oc-console")}, lawMockResponseForOpenAI),
+	adapter.Adapter: try makeInMemLawClient(adapter.OpenCodeConsoleDirect, "opencode/zen-pro", "acc-console", BearerAuth{config.NewRedacted("sk-oc-console")}, lawMockResponseForOpenAI),
 }
 
 let goDirectLawContext = context fails DirectProviderError | http.InvalidClient {
@@ -1086,7 +1086,7 @@ law NoRetryAfterFirstDeltaAcrossAllProviders(providerIdx int) {
 	let d = drivers[(if providerIdx < 0 { -providerIdx } else { providerIdx })%drivers.Len()]
 	let req = llm.Request{
 		System:    "sys",
-		Messages:  []llm.Message{llm.User{Text: "hi"}},
+		Messages:  []llm.Message{llm.User{"hi"}},
 		Tools:     []llm.ToolSpec{},
 		Choice:    llm.Auto,
 		Format:    llm.Prose,
@@ -1094,7 +1094,7 @@ law NoRetryAfterFirstDeltaAcrossAllProviders(providerIdx int) {
 	}
 
 	let preAttempts = sync.NewRef(0)
-	let preClient = makeInMemLawClient(d, "model-test", "acc-pinned", BearerAuth{Token: config.NewRedacted("sk-secret")}, func(_ http.Request) http.Response needs http.Streaming {
+	let preClient = makeInMemLawClient(d, "model-test", "acc-pinned", BearerAuth{config.NewRedacted("sk-secret")}, func(_ http.Request) http.Response needs http.Streaming {
 		let n = sync.Modify(preAttempts, func(v int) (int, int) { (v + 1, v + 1) })
 		if n == 1 {
 			return http.Response{
@@ -1121,7 +1121,7 @@ law NoRetryAfterFirstDeltaAcrossAllProviders(providerIdx int) {
 	}
 
 	let postAttempts = sync.NewRef(0)
-	let postClient = makeInMemLawClient(d, "model-test", "acc-pinned", BearerAuth{Token: config.NewRedacted("sk-secret")}, func(_ http.Request) http.Response needs http.Streaming {
+	let postClient = makeInMemLawClient(d, "model-test", "acc-pinned", BearerAuth{config.NewRedacted("sk-secret")}, func(_ http.Request) http.Response needs http.Streaming {
 		let _ = sync.Modify(postAttempts, func(v int) (int, int) { (v + 1, v + 1) })
 		http.Response{
 			Status: 200,
@@ -1149,11 +1149,11 @@ law NoRetryAfterFirstDeltaAcrossAllProviders(providerIdx int) {
 }
 
 law DirectClientWiresIntoDirectLoopWithoutEmulation() {
-	let codexClient = makeInMemLawClient(adapter.CodexDirect, "gpt-5.4", "acc-1", BearerAuth{Token: config.NewRedacted("sk-codex")}, lawMockResponseForCodex) catch {
+	let codexClient = makeInMemLawClient(adapter.CodexDirect, "gpt-5.4", "acc-1", BearerAuth{config.NewRedacted("sk-codex")}, lawMockResponseForCodex) catch {
 	case DirectProviderError, http.InvalidClient:
 		return false
 	}
-	let anthClient = makeInMemLawClient(adapter.AnthropicDirect, "claude-sonnet-4-5", "acc-2", AnthropicKeyAuth{Key: config.NewRedacted("sk-ant")}, lawMockResponseForAnthropic) catch {
+	let anthClient = makeInMemLawClient(adapter.AnthropicDirect, "claude-sonnet-4-5", "acc-2", AnthropicKeyAuth{config.NewRedacted("sk-ant")}, lawMockResponseForAnthropic) catch {
 	case DirectProviderError, http.InvalidClient:
 		return false
 	}
@@ -1182,7 +1182,7 @@ law DirectClientWiresIntoDirectLoopWithoutEmulation() {
 		ToolContext:        tools.DefaultToolContext("/repo", adapter.ModeAutoEdit, anthCaps),
 	})
 	let mut agyRefused = false
-	let _ = makeInMemLawClient(adapter.AntigravityDirect, "gemini-2.5-pro", "acc-agy", BearerAuth{Token: config.NewRedacted("sk-agy")}, lawMockResponseForOpenAI) catch {
+	let _ = makeInMemLawClient(adapter.AntigravityDirect, "gemini-2.5-pro", "acc-agy", BearerAuth{config.NewRedacted("sk-agy")}, lawMockResponseForOpenAI) catch {
 	case AntigravityDirectGatedError:
 		agyRefused = true
 		codexClient
@@ -1222,9 +1222,9 @@ func setupDirectIntegrationHarness() (fstest.Memory, exec.Script, tools.Scripted
 		Map[string, string]{"/repo/src/hello.txt": "atlas direct wire\n"},
 	)
 	let mem = fstest.MemoryOf(fix)
-	let script = exec.Script{Results: Map[string, exec.Result]{}}
+	let script = exec.Script{Map[string, exec.Result]{}}
 	let eng = kernel.NewScriptedEngine(Map[string, kernel.ScriptedOutcome]{})
-	(mem, script, tools.ScriptedKernelPort{Engine: eng})
+	(mem, script, tools.ScriptedKernelPort{eng})
 }
 
 func lawRegistry(driver adapter.DriverKind, model string, acc string) pool.Registry {
@@ -1247,7 +1247,7 @@ func lawRegistry(driver adapter.DriverKind, model string, acc string) pool.Regis
 			PaceWithheld:    false,
 			SupportedScopes: []string{},
 		},
-		Limits: option.Some[pool.LimitsModel]{Value: pool.LimitsModel{
+		Limits: option.Some[pool.LimitsModel]{pool.LimitsModel{
 			Primary5h:    pool.WinReported{UsedPpm: int64(100000), ResetAtMs: now0 + int64(3600000)},
 			Weekly7d:     pool.WinReported{UsedPpm: int64(50000), ResetAtMs: now0 + int64(86400000)},
 			ModelWindows: modelWins,
@@ -1333,8 +1333,8 @@ func runToolThenFinishCycle(driver adapter.DriverKind, model string, acc string,
 }
 
 test EndToEndDirectLoopWithCodexAnthropicConsoleGoAndPool {
-	assert runToolThenFinishCycle(adapter.CodexDirect, "gpt-5.4", "acc-codex", BearerAuth{Token: config.NewRedacted("sk-codex")})
-	assert runToolThenFinishCycle(adapter.AnthropicDirect, "claude-sonnet-4-5", "acc-anth", BearerAuth{Token: config.NewRedacted("sk-ant-oat-1")})
-	assert runToolThenFinishCycle(adapter.OpenCodeConsoleDirect, "opencode/zen-pro", "acc-console", BearerAuth{Token: config.NewRedacted("sk-console")})
-	assert runToolThenFinishCycle(adapter.OpenCodeGoDirect, "opencode/go-fast", "acc-go", BearerAuth{Token: config.NewRedacted("sk-go")})
+	assert runToolThenFinishCycle(adapter.CodexDirect, "gpt-5.4", "acc-codex", BearerAuth{config.NewRedacted("sk-codex")})
+	assert runToolThenFinishCycle(adapter.AnthropicDirect, "claude-sonnet-4-5", "acc-anth", BearerAuth{config.NewRedacted("sk-ant-oat-1")})
+	assert runToolThenFinishCycle(adapter.OpenCodeConsoleDirect, "opencode/zen-pro", "acc-console", BearerAuth{config.NewRedacted("sk-console")})
+	assert runToolThenFinishCycle(adapter.OpenCodeGoDirect, "opencode/go-fast", "acc-go", BearerAuth{config.NewRedacted("sk-go")})
 }

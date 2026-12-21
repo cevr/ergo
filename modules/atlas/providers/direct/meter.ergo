@@ -109,7 +109,7 @@ func wireStreamSeen(st wireStreamState) UsageSeen {
 }
 
 func reading(seen bool, n int, field string) memory.MeterReading {
-	if seen { memory.MeterReported{N: n} } else { memory.MeterUnreported{Why: "the reply carried no \(field)"} }
+	if seen { memory.MeterReported{n} } else { memory.MeterUnreported{"the reply carried no \(field)"} }
 }
 
 func cacheTTLs(v json.Value) []string {
@@ -149,11 +149,11 @@ func cacheTTLs(v json.Value) []string {
 func anthropicWindow(body string) memory.MeterReading {
 	let root = DecodeJSONObject(body) catch {
 	case llm.InvalidResponse:
-		return memory.MeterUnreported{Why: "the request body is not JSON"}
+		return memory.MeterUnreported{"the request body is not JSON"}
 	}
 	let ttls = cacheTTLs(root)
 	if ttls.Len() == 0 {
-		return memory.MeterUnreported{Why: "the request set no cache_control, so nothing was cached"}
+		return memory.MeterUnreported{"the request set no cache_control, so nothing was cached"}
 	}
 	let mut most = 0
 	for _, t in ttls {
@@ -164,30 +164,30 @@ func anthropicWindow(body string) memory.MeterReading {
 			}
 		}
 		if ms == 0 {
-			return memory.MeterUnreported{Why: "a cache_control ttl the adapter does not know: \(t)"}
+			return memory.MeterUnreported{"a cache_control ttl the adapter does not know: \(t)"}
 		}
 		if ms > most {
 			most = ms
 		}
 	}
-	memory.MeterReported{N: most}
+	memory.MeterReported{most}
 }
 
 func openAIWindow(body string) memory.MeterReading {
 	let root = DecodeJSONObject(body) catch {
 	case llm.InvalidResponse:
-		return memory.MeterUnreported{Why: "the request body is not JSON"}
+		return memory.MeterUnreported{"the request body is not JSON"}
 	}
 	match JSONField(root, "prompt_cache_retention") {
 	case option.Some[json.Value] as r:
 		match r.Value {
 		case json.Str as s:
-			if s.Value == "24h" { memory.MeterReported{N: 86400000} } else { memory.MeterUnreported{Why: "prompt_cache_retention \(s.Value) has no fixed window"} }
+			if s.Value == "24h" { memory.MeterReported{86400000} } else { memory.MeterUnreported{"prompt_cache_retention \(s.Value) has no fixed window"} }
 		case _:
-			memory.MeterUnreported{Why: "prompt_cache_retention is not a string"}
+			memory.MeterUnreported{"prompt_cache_retention is not a string"}
 		}
 	case option.None:
-		memory.MeterUnreported{Why: "the request set no prompt_cache_retention, and in-memory retention has no fixed window"}
+		memory.MeterUnreported{"the request set no prompt_cache_retention, and in-memory retention has no fixed window"}
 	}
 }
 
@@ -199,7 +199,7 @@ func CacheWindowOf(driver adapter.DriverKind, body string) memory.MeterReading {
 	case adapter.CodexDirect, adapter.OpenCodeConsoleDirect, adapter.OpenCodeGoDirect, adapter.AntigravityDirect:
 		openAIWindow(body)
 	case adapter.ClaudeMeta, adapter.CodexMeta, adapter.AntigravityMeta, adapter.GenericAcpMeta, adapter.PaneFallbackMeta:
-		memory.MeterUnreported{Why: "a meta driver reports no provider usage"}
+		memory.MeterUnreported{"a meta driver reports no provider usage"}
 	}
 }
 
@@ -207,11 +207,11 @@ func CacheWindowOf(driver adapter.DriverKind, body string) memory.MeterReading {
 func CacheReadPermilleOf(driver adapter.DriverKind) memory.MeterReading {
 	match driver {
 	case adapter.AnthropicDirect:
-		memory.MeterReported{N: 100}
+		memory.MeterReported{100}
 	case adapter.CodexDirect, adapter.OpenCodeConsoleDirect, adapter.OpenCodeGoDirect, adapter.AntigravityDirect:
-		memory.MeterUnreported{Why: "the provider's cached-input price varies by model"}
+		memory.MeterUnreported{"the provider's cached-input price varies by model"}
 	case adapter.ClaudeMeta, adapter.CodexMeta, adapter.AntigravityMeta, adapter.GenericAcpMeta, adapter.PaneFallbackMeta:
-		memory.MeterUnreported{Why: "a meta driver reports no provider usage"}
+		memory.MeterUnreported{"a meta driver reports no provider usage"}
 	}
 }
 
@@ -221,20 +221,20 @@ func CacheWritePermilleOf(driver adapter.DriverKind, body string) memory.MeterRe
 	case adapter.AnthropicDirect:
 		match CacheWindowOf(driver, body) {
 		case memory.MeterReported as w:
-			let mut price memory.MeterReading = memory.MeterUnreported{Why: "a cache window the adapter has no write price for"}
+			let mut price memory.MeterReading = memory.MeterUnreported{"a cache window the adapter has no write price for"}
 			for _, l in AnthropicCachePolicy().Lifetimes {
 				if l.WindowMs == int(w.N) {
-					price = memory.MeterReported{N: l.WritePermille}
+					price = memory.MeterReported{l.WritePermille}
 				}
 			}
 			price
 		case memory.MeterUnreported as u:
-			memory.MeterUnreported{Why: u.Why}
+			memory.MeterUnreported{u.Why}
 		}
 	case adapter.CodexDirect, adapter.OpenCodeConsoleDirect, adapter.OpenCodeGoDirect, adapter.AntigravityDirect:
-		memory.MeterUnreported{Why: "the provider's cache-write price varies by model"}
+		memory.MeterUnreported{"the provider's cache-write price varies by model"}
 	case adapter.ClaudeMeta, adapter.CodexMeta, adapter.AntigravityMeta, adapter.GenericAcpMeta, adapter.PaneFallbackMeta:
-		memory.MeterUnreported{Why: "a meta driver reports no provider usage"}
+		memory.MeterUnreported{"a meta driver reports no provider usage"}
 	}
 }
 
@@ -242,9 +242,9 @@ func CacheWritePermilleOf(driver adapter.DriverKind, body string) memory.MeterRe
 func ResultCapOf(driver adapter.DriverKind) direct.ResultCap {
 	match driver {
 	case adapter.AnthropicDirect, adapter.CodexDirect, adapter.OpenCodeConsoleDirect, adapter.OpenCodeGoDirect, adapter.AntigravityDirect:
-		direct.CapBytes{N: 8192}
+		direct.CapBytes{8192}
 	case adapter.ClaudeMeta, adapter.CodexMeta, adapter.AntigravityMeta, adapter.GenericAcpMeta, adapter.PaneFallbackMeta:
-		direct.Uncapped{Why: "a meta driver's agent delivers its own tool results"}
+		direct.Uncapped{"a meta driver's agent delivers its own tool results"}
 	}
 }
 
@@ -274,14 +274,14 @@ func UsageOf(driver adapter.DriverKind, u llm.Usage, seen UsageSeen, body string
 	let uncached = if driver == adapter.AnthropicDirect || seen.InputApart {
 		reading(seen.Input, u.Input, "input count")
 	} else {
-		if seen.Input && seen.CacheRead { memory.MeterReported{N: u.Input - u.CacheRead} } else { memory.MeterUnreported{Why: "the reply's input count includes cached tokens it did not count"} }
+		if seen.Input && seen.CacheRead { memory.MeterReported{u.Input - u.CacheRead} } else { memory.MeterUnreported{"the reply's input count includes cached tokens it did not count"} }
 	}
-	meter.ProviderUsage{Provider: provider, Cached: cached, CacheWrite: cacheWrite, Uncached: uncached, Output: reading(seen.Output, u.Output, "output count"), Reasoning: memory.MeterReported{N: 0}, DurationMs: memory.MeterUnreported{Why: "the adapter measures no turn duration"}, PrevGapMs: memory.MeterUnreported{Why: "the ledger computes the gap from the turn times"}, CacheWindowMs: CacheWindowOf(driver, body), CacheReadPermille: CacheReadPermilleOf(driver), CacheWritePermille: CacheWritePermilleOf(driver, body), SlotID: ""}
+	meter.ProviderUsage{Provider: provider, Cached: cached, CacheWrite: cacheWrite, Uncached: uncached, Output: reading(seen.Output, u.Output, "output count"), Reasoning: memory.MeterReported{0}, DurationMs: memory.MeterUnreported{"the adapter measures no turn duration"}, PrevGapMs: memory.MeterUnreported{"the ledger computes the gap from the turn times"}, CacheWindowMs: CacheWindowOf(driver, body), CacheReadPermille: CacheReadPermilleOf(driver), CacheWritePermille: CacheWritePermilleOf(driver, body), SlotID: ""}
 }
 
 // UnreportedUsage is one turn's usage the client holds no report for: every count unreported with why, the cache read price the adapter knows, and nothing claimed otherwise.
 func UnreportedUsage(driver adapter.DriverKind, why string) meter.ProviderUsage {
-	let none = memory.MeterUnreported{Why: why}
+	let none = memory.MeterUnreported{why}
 	meter.ProviderUsage{Provider: DriverPoolProviderName(driver), Cached: none, CacheWrite: none, Uncached: none, Output: none, Reasoning: none, DurationMs: none, PrevGapMs: none, CacheWindowMs: none, CacheReadPermille: CacheReadPermilleOf(driver), CacheWritePermille: none, SlotID: ""}
 }
 
@@ -329,7 +329,7 @@ func MeterOfUsages(unit string, session string, model string, driver adapter.Dri
 		case tools.LinesAsked as a:
 			memory.MeterLineSpan{Path: a.Path, First: a.First, Last: a.Last}
 		case tools.NoLinesAsked as n:
-			memory.MeterNoSpan{Why: n.Why}
+			memory.MeterNoSpan{n.Why}
 		}
 		let noDecl = match r.Asked {
 		case tools.LinesAsked:
@@ -337,7 +337,7 @@ func MeterOfUsages(unit string, session string, model string, driver adapter.Dri
 		case tools.NoLinesAsked as n:
 			n.Why
 		}
-		results = results.Append(meter.ToolSample{Unit: unit, Session: session, CallID: r.CallID, Tool: r.Tool, Kind: r.Kind, Bytes: r.Bytes, FullBytes: r.FullBytes, Lines: meter.LinesOf(r.Delivered), AtMs: r.AtMs, Asked: asked, Decl: memory.MeterNoSpan{Why: noDecl}, OutsideDecl: memory.MeterUnreported{Why: noDecl}})
+		results = results.Append(meter.ToolSample{Unit: unit, Session: session, CallID: r.CallID, Tool: r.Tool, Kind: r.Kind, Bytes: r.Bytes, FullBytes: r.FullBytes, Lines: meter.LinesOf(r.Delivered), AtMs: r.AtMs, Asked: asked, Decl: memory.MeterNoSpan{noDecl}, OutsideDecl: memory.MeterUnreported{noDecl}})
 		toolTurns = toolTurns.Append(r.Turn)
 	}
 	let mut cuts = []meter.CompactionSample{}
@@ -360,7 +360,7 @@ func WithDeclarations(m RunMeter, root string) RunMeter needs fs.Files | code.Ch
 }
 
 func unmeasuredDecl(r meter.ToolSample, why string) meter.ToolSample {
-	meter.ToolSample{..r, Decl: memory.MeterNoSpan{Why: why}, OutsideDecl: memory.MeterUnreported{Why: why}}
+	meter.ToolSample{..r, Decl: memory.MeterNoSpan{why}, OutsideDecl: memory.MeterUnreported{why}}
 }
 
 // lineSizes is the bytes of each line of text, newline included: lineSizes(text)[l-1] is line l's.
@@ -433,7 +433,7 @@ func declarationOf(r meter.ToolSample, root string) meter.ToolSample needs fs.Fi
 			if e.File == rel && e.Start <= at && at < e.End {
 				let first = lineAt(sizes, e.Start)
 				let last = lineAt(sizes, e.End-1)
-				return meter.ToolSample{..r, Decl: memory.MeterLineSpan{Path: a.Path, First: first, Last: last}, OutsideDecl: memory.MeterReported{N: OutsideOf(sizes, a.First, a.Last, first, last)}}
+				return meter.ToolSample{..r, Decl: memory.MeterLineSpan{Path: a.Path, First: first, Last: last}, OutsideDecl: memory.MeterReported{OutsideOf(sizes, a.First, a.Last, first, last)}}
 			}
 		}
 		unmeasuredDecl(r, "no declaration holds line \(a.First)")
@@ -467,11 +467,11 @@ type MeterNotRecorded { Reason string }
 func recordMeter(s memory.Store, m RunMeter) MeterOutcome {
 	RecordRun(s, m) catch {
 	case memory.StoreFailed as f:
-		return MeterNotRecorded{Reason: f.Reason}
+		return MeterNotRecorded{f.Reason}
 	case memory.InvalidInput as f:
-		return MeterNotRecorded{Reason: f.Reason}
+		return MeterNotRecorded{f.Reason}
 	}
-	MeterLinesRecorded{Lines: m.Turns.Len() + m.Tools.Len() + m.Cuts.Len()}
+	MeterLinesRecorded{m.Turns.Len() + m.Tools.Len() + m.Cuts.Len()}
 }
 
 // RecordRun stores m in s's ledger in the order the run made it: each turn, then the tool results its calls brought back and the compactions after it.
@@ -595,7 +595,7 @@ law AReadCountsTheBytesOutsideItsDeclaration(seed int) {
 	}
 	let mem = fstest.MemoryOf(fix)
 	let sample = func(path string) meter.ToolSample {
-		meter.ToolSample{Unit: "u", Session: "s", CallID: "c", Tool: "read", Kind: "read", Bytes: 0, FullBytes: 0, Lines: []memory.MeterLine{}, AtMs: int64(1), Asked: memory.MeterLineSpan{Path: path, First: first, Last: last}, Decl: memory.MeterNoSpan{Why: "unread"}, OutsideDecl: memory.MeterUnreported{Why: "unread"}}
+		meter.ToolSample{Unit: "u", Session: "s", CallID: "c", Tool: "read", Kind: "read", Bytes: 0, FullBytes: 0, Lines: []memory.MeterLine{}, AtMs: int64(1), Asked: memory.MeterLineSpan{Path: path, First: first, Last: last}, Decl: memory.MeterNoSpan{"unread"}, OutsideDecl: memory.MeterUnreported{"unread"}}
 	}
 	let m = RunMeter{RunID: "r", Turns: []meter.TurnSample{}, Tools: []meter.ToolSample{sample("pkg/a.ergo"), sample("/repo/pkg/a.txt")}, ToolTurns: []int{1, 1}, Cuts: []meter.CompactionSample{}, CutTurns: []int{}}
 	let got = with context { fs.Files: mem, code.Checker: code.NewModel(x) } {
@@ -627,7 +627,7 @@ law AReadCountsTheBytesOutsideItsDeclaration(seed int) {
 			false
 		}
 	} else {
-		got.Tools[0].OutsideDecl == memory.MeterReported{N: want} && got.Tools[0].Decl == memory.MeterLineSpan{Path: "pkg/a.ergo", First: wantFirst, Last: wantLast}
+		got.Tools[0].OutsideDecl == memory.MeterReported{want} && got.Tools[0].Decl == memory.MeterLineSpan{Path: "pkg/a.ergo", First: wantFirst, Last: wantLast}
 	}
 	let txtOk = match got.Tools[1].OutsideDecl {
 	case memory.MeterUnreported:

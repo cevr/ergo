@@ -39,10 +39,10 @@ func Attach(w Wire) Client fails Refused {
 	let c = Client{wire: w, env: Map[string, string]{}, next: sync.NewRef(0), answers: sync.NewRef(Map[int, Answer]{}), reading: sync.NewSemaphore(1), lost: sync.NewRef(false)}
 	let hello = c.clientCall(NewRequest(0, "Hello"))
 	if hello.Kind != "ok" {
-		return Refused{Reason: "atlas-env did not answer hello: " + hello.Kind + " " + hello.Reason}
+		return Refused{"atlas-env did not answer hello: " + hello.Kind + " " + hello.Reason}
 	}
 	if hello.Text != Version {
-		return Refused{Reason: "atlas-env version " + hello.Text + ", not " + Version}
+		return Refused{"atlas-env version " + hello.Text + ", not " + Version}
 	}
 	Client{..c, env: EnvOf(hello.Env)}
 }
@@ -139,10 +139,10 @@ func clientFs(a Answer, path string) fails fs.NotFound | fs.Denied | fs.Failed {
 		return
 	}
 	if a.Kind == "NotFound" {
-		return fs.NotFound{Path: a.Path}
+		return fs.NotFound{a.Path}
 	}
 	if a.Kind == "Denied" {
-		return fs.Denied{Path: a.Path}
+		return fs.Denied{a.Path}
 	}
 	if a.Kind == "Failed" {
 		return fs.Failed{Path: a.Path, Reason: a.Reason}
@@ -245,7 +245,7 @@ func Remove(c Client, path string) fails fs.NotFound | fs.Denied | fs.Failed {
 func Mkdir(c Client, path string, mode fs.Mode) fails fs.NotFound | fs.Denied | fs.Failed | fs.Exists {
 	let a = c.clientCall(Request{..NewRequest(0, "Mkdir"), Path: path, Perm: mode.Perm()})
 	if a.Kind == "Exists" {
-		return fs.Exists{Path: path}
+		return fs.Exists{path}
 	}
 	try clientFs(a, path)
 }
@@ -258,10 +258,10 @@ func Run(c Client, cmd exec.Command) exec.Result fails exec.NotFound | exec.Deni
 		return exec.Result{Status: a.Status, Stdout: a.Stdout, Stderr: a.Stderr}
 	}
 	if a.Kind == "NotFound" {
-		return exec.NotFound{Name: a.Name}
+		return exec.NotFound{a.Name}
 	}
 	if a.Kind == "Denied" {
-		return exec.Denied{Name: a.Name}
+		return exec.Denied{a.Name}
 	}
 	if a.Kind == "Failed" {
 		return exec.Failed{Name: a.Name, Reason: a.Reason}
@@ -332,7 +332,7 @@ func clientScript() exec.Script {
 	let mut results = Map[string, exec.Result]{}
 	results[exec.Key(exec.New("ok", []string{}))] = exec.Result{Status: 0, Stdout: "out", Stderr: ""}
 	results[exec.Key(exec.New("bad", []string{}))] = exec.Result{Status: 3, Stdout: "", Stderr: "err"}
-	exec.Script{Results: results}
+	exec.Script{results}
 }
 
 // clientOnMemory is a Client over a pipe cut at cutAt to Serve on a fresh

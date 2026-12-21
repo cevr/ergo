@@ -203,11 +203,11 @@ func runReadOnlyParsed(parsed ParsedToolCall, state ToolState, ctx ToolContext) 
 func executeReadSingle(call llm.Call, state ToolState, ctx ToolContext) ToolCallOutcome needs fs.Files {
 	let parsed = ParseToolCall(ctx.Role, call.Name, call.Arguments) catch {
 	case ToolError as e:
-		return ToolCallOutcome{CallID: call.Id, Name: call.Name, Text: FormatToolError(e), Failed: true, Error: option.Some[ToolError]{Value: e}}
+		return ToolCallOutcome{CallID: call.Id, Name: call.Name, Text: FormatToolError(e), Failed: true, Error: option.Some[ToolError]{e}}
 	}
 	let res = runReadOnlyParsed(parsed, state, ctx) catch {
 	case ToolError as e:
-		return ToolCallOutcome{CallID: call.Id, Name: call.Name, Text: FormatToolError(e), Failed: true, Error: option.Some[ToolError]{Value: e}}
+		return ToolCallOutcome{CallID: call.Id, Name: call.Name, Text: FormatToolError(e), Failed: true, Error: option.Some[ToolError]{e}}
 	}
 	ToolCallOutcome{CallID: call.Id, Name: call.Name, Text: res.Text, Failed: res.Failed, Error: option.None}
 }
@@ -245,15 +245,15 @@ type DispatchRequest {
 func ExecuteBarrierCall(call llm.Call, state ToolState, ctx ToolContext) (ToolState, ToolCallOutcome) needs fs.Files | fs.Writes | exec.Runner | Approver | KernelPort {
 	let parsed = ParseToolCall(ctx.Role, call.Name, call.Arguments) catch {
 	case ToolError as e:
-		return (state, ToolCallOutcome{CallID: call.Id, Name: call.Name, Text: FormatToolError(e), Failed: true, Error: option.Some[ToolError]{Value: e}})
+		return (state, ToolCallOutcome{CallID: call.Id, Name: call.Name, Text: FormatToolError(e), Failed: true, Error: option.Some[ToolError]{e}})
 	}
 	AuthorizeCall(parsed, ctx) catch {
 	case ToolError as e:
-		return (state, ToolCallOutcome{CallID: call.Id, Name: call.Name, Text: FormatToolError(e), Failed: true, Error: option.Some[ToolError]{Value: e}})
+		return (state, ToolCallOutcome{CallID: call.Id, Name: call.Name, Text: FormatToolError(e), Failed: true, Error: option.Some[ToolError]{e}})
 	}
 	let (nextState, res) = runMutatingParsed(parsed, state, ctx) catch {
 	case ToolError as e:
-		return (state, ToolCallOutcome{CallID: call.Id, Name: call.Name, Text: FormatToolError(e), Failed: true, Error: option.Some[ToolError]{Value: e}})
+		return (state, ToolCallOutcome{CallID: call.Id, Name: call.Name, Text: FormatToolError(e), Failed: true, Error: option.Some[ToolError]{e}})
 	}
 	(nextState, ToolCallOutcome{CallID: call.Id, Name: call.Name, Text: res.Text, Failed: res.Failed, Error: option.None})
 }
@@ -422,7 +422,7 @@ func checkToolsIntegration() bool {
 	let mem = fstest.MemoryOf(fix)
 	let cmdRun = exec.New("sh", []string{"-c", "echo ran"})
 	let cmdJob = exec.New("sh", []string{"-c", "echo job-done"})
-	let script = exec.Script{Results: Map[string, exec.Result]{
+	let script = exec.Script{Map[string, exec.Result]{
 		exec.Key(exec.WithDir(cmdRun, "/repo")): exec.Result{Stdout: "ran\n", Stderr: "", Status: 0},
 		exec.Key(exec.WithDir(cmdJob, "/repo")): exec.Result{Stdout: "job-done\n", Stderr: "", Status: 0},
 	}}
@@ -441,8 +441,8 @@ func checkToolsIntegration() bool {
 
 	let caps = adapter.CapabilitiesFor(adapter.CodexDirect, false)
 	let initState = NewToolState("th-root", subagent.TreeBounds{MaxDepth: 3, MaxFanOut: 4, MaxBudget: 8}, 1000)
-	let kport = ScriptedKernelPort{Engine: eng}
-	let deny = AlwaysDeny{Reason: "deny-in-test"}
+	let kport = ScriptedKernelPort{eng}
+	let deny = AlwaysDeny{"deny-in-test"}
 	with context { fs.Files: mem, fs.Writes: mem, exec.Runner: script, Approver: deny, KernelPort: kport } {
 		let (st1, ok1) = checkToolsAutoEditPhase(initState, caps)
 		if !ok1 {

@@ -306,24 +306,24 @@ func CarryOverAccountReading(prev option.Option[LimitsModel], next LimitsModel, 
 
 func checkPrimaryAndWeekly(r LimitsModel, requiredScopes []string, nowMs int64, staleAfterMs int64) option.Option[GapReason] {
 	if r.RateLimited {
-		return option.Some[GapReason]{Value: GapRateLimited}
+		return option.Some[GapReason]{GapRateLimited}
 	}
 	if r.ReadAtMs <= int64(0) {
-		return option.Some[GapReason]{Value: GapNoReadings}
+		return option.Some[GapReason]{GapNoReadings}
 	}
 	let age = nowMs - r.ReadAtMs
 	if age > staleAfterMs {
-		return option.Some[GapReason]{Value: GapStale{AgeMs: cmp.Max(int64(0), age)}}
+		return option.Some[GapReason]{GapStale{cmp.Max(int64(0), age)}}
 	}
 	match r.Primary5h {
 	case WinUnknown:
-		return option.Some[GapReason]{Value: GapMissingWindow{Window: "5h"}}
+		return option.Some[GapReason]{GapMissingWindow{"5h"}}
 	case WinReported, WinAbsent:
 		let _ = r.Primary5h
 	}
 	match r.Weekly7d {
 	case WinUnknown:
-		return option.Some[GapReason]{Value: GapMissingWindow{Window: "7d"}}
+		return option.Some[GapReason]{GapMissingWindow{"7d"}}
 	case WinReported, WinAbsent:
 		let _ = r.Weekly7d
 	}
@@ -332,7 +332,7 @@ func checkPrimaryAndWeekly(r LimitsModel, requiredScopes []string, nowMs int64, 
 		let mw = FindModelWindow(r.ModelWindows, ns)
 		match mw {
 		case WinUnknown:
-			return option.Some[GapReason]{Value: GapMissingWindow{Window: "7d:\(ns)"}}
+			return option.Some[GapReason]{GapMissingWindow{"7d:\(ns)"}}
 		case WinReported, WinAbsent:
 			let _ = mw
 		}
@@ -349,7 +349,7 @@ func CheckNoAccountsGap() GapReason {
 func CheckEvidenceGap(reading option.Option[LimitsModel], requiredScopes []string, nowMs int64, staleAfterMs int64) option.Option[GapReason] {
 	match reading {
 	case option.None:
-		option.Some[GapReason]{Value: GapNoReadings}
+		option.Some[GapReason]{GapNoReadings}
 	case option.Some as rWrap:
 		checkPrimaryAndWeekly(rWrap.Value, requiredScopes, nowMs, staleAfterMs)
 	}
@@ -449,7 +449,7 @@ func RecordLimits(reg Registry, id session.AccountID, next LimitsModel, nowMs in
 		let merged = CarryOverAccountReading(cur.Limits, next, nowMs)
 		let updated = AccountEntry{
 			Config: cur.Config,
-			Limits: option.Some[LimitsModel]{Value: merged},
+			Limits: option.Some[LimitsModel]{merged},
 			Pace:   cur.Pace,
 		}
 		UpsertAccount(reg, updated)
@@ -521,7 +521,7 @@ law CarryOverNeverRevivesExpiredWindow(
 		ReadAtMs:     baseNow,
 		RateLimited:  false,
 	}
-	let merged = CarryOverAccountReading(option.Some[LimitsModel]{Value: prior}, next, baseNow)
+	let merged = CarryOverAccountReading(option.Some[LimitsModel]{prior}, next, baseNow)
 	let p5Ok = match merged.Primary5h {
 	case WinUnknown:
 		true
@@ -562,7 +562,7 @@ law UnreadGapRefusesMissingOrStaleReading(
 		RateLimited:  false,
 	}
 	let staleAfter = StaleAfterMs()
-	let freshOk = match CheckEvidenceGap(option.Some[LimitsModel]{Value: fresh}, []string{"spark"}, nowMs, staleAfter) {
+	let freshOk = match CheckEvidenceGap(option.Some[LimitsModel]{fresh}, []string{"spark"}, nowMs, staleAfter) {
 	case option.None:
 		true
 	case option.Some:
@@ -575,7 +575,7 @@ law UnreadGapRefusesMissingOrStaleReading(
 		ReadAtMs:     nowMs - staleAfter - ageExtra,
 		RateLimited:  false,
 	}
-	let staleBad = match CheckEvidenceGap(option.Some[LimitsModel]{Value: stale}, []string{}, nowMs, staleAfter) {
+	let staleBad = match CheckEvidenceGap(option.Some[LimitsModel]{stale}, []string{}, nowMs, staleAfter) {
 	case option.Some as gw:
 		match gw.Value {
 		case GapStale:
@@ -593,7 +593,7 @@ law UnreadGapRefusesMissingOrStaleReading(
 		ReadAtMs:     nowMs,
 		RateLimited:  false,
 	}
-	let sparkBad = match CheckEvidenceGap(option.Some[LimitsModel]{Value: missingSpark}, []string{"spark"}, nowMs, staleAfter) {
+	let sparkBad = match CheckEvidenceGap(option.Some[LimitsModel]{missingSpark}, []string{"spark"}, nowMs, staleAfter) {
 	case option.Some as gw:
 		match gw.Value {
 		case GapMissingWindow as mw:
@@ -693,7 +693,7 @@ test AccountRegistryWindowsAndCarryOver {
 	}
 
 	assert CheckNoAccountsGap() == GapNoAccounts
-	assert CheckEvidenceGap(option.None, []string{}, now, staleAfter) == option.Some[GapReason]{Value: GapNoReadings}
+	assert CheckEvidenceGap(option.None, []string{}, now, staleAfter) == option.Some[GapReason]{GapNoReadings}
 	let limited = LimitsModel{
 		Primary5h:    WinUnknown,
 		Weekly7d:     WinUnknown,
@@ -701,10 +701,10 @@ test AccountRegistryWindowsAndCarryOver {
 		ReadAtMs:     now,
 		RateLimited:  true,
 	}
-	let gapLim = CheckEvidenceGap(option.Some[LimitsModel]{Value: limited}, []string{}, now, staleAfter)
-	assert gapLim == option.Some[GapReason]{Value: GapRateLimited}
+	let gapLim = CheckEvidenceGap(option.Some[LimitsModel]{limited}, []string{}, now, staleAfter)
+	assert gapLim == option.Some[GapReason]{GapRateLimited}
 	reg = SetAccountHealthy(reg, session.AccountID("acc-1"), false)
-	reg = SetAccountPacePlan(reg, session.AccountID("acc-1"), option.Some[PacePlan]{Value: PacePlan{RebaseAtMs: now, BasePpm: PctToPpm(50), Withheld: false}})
+	reg = SetAccountPacePlan(reg, session.AccountID("acc-1"), option.Some[PacePlan]{PacePlan{RebaseAtMs: now, BasePpm: PctToPpm(50), Withheld: false}})
 	reg = RemoveAccount(reg, session.AccountID("acc-2"))
 	assert ListAccounts(reg).Len() == 1
 }

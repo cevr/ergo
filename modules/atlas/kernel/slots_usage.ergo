@@ -131,7 +131,7 @@ func ReleaseSlot(pool SlotPool, cellID string, nowMs int) (SlotPool, option.Opti
 			}
 			if stillEmpty && nowMs < w.DeadlineMs {
 				nextWorkers = nextWorkers.Append(w.CellID)
-				promoted = option.Some[string]{Value: w.CellID}
+				promoted = option.Some[string]{w.CellID}
 			} else if stillEmpty && nowMs >= w.DeadlineMs {
 			} else {
 				afterQ = afterQ.Append(w)
@@ -178,7 +178,7 @@ type RootUsageTracker {
 
 // NewRootUsageTracker constructs an empty RootUsageTracker.
 func NewRootUsageTracker() RootUsageTracker {
-	RootUsageTracker{ByRoot: Map[handle.ThreadID, RootHourState]{}}
+	RootUsageTracker{Map[handle.ThreadID, RootHourState]{}}
 }
 
 func putRootState(m Map[handle.ThreadID, RootHourState], k handle.ThreadID, v RootHourState) Map[handle.ThreadID, RootHourState] {
@@ -254,7 +254,7 @@ func RecordCellDuration(tracker RootUsageTracker, inp CellDurationInput) (RootUs
 	if over15 && cur.LastWarnedBucket != bucket {
 		nextBucket = bucket
 		warn = option.Some[RootUsageWarning]{
-			Value: RootUsageWarning{
+			RootUsageWarning{
 				RootThreadID: inp.RootID,
 				ActiveMs:     activeTotal,
 				WindowMs:     RootUsageWindowMs(),
@@ -264,7 +264,7 @@ func RecordCellDuration(tracker RootUsageTracker, inp CellDurationInput) (RootUs
 		}
 	}
 	let nextTracker = RootUsageTracker{
-		ByRoot: putRootState(tracker.ByRoot, inp.RootID, RootHourState{Samples: kept, LastWarnedBucket: nextBucket}),
+		putRootState(tracker.ByRoot, inp.RootID, RootHourState{Samples: kept, LastWarnedBucket: nextBucket}),
 	}
 	(nextTracker, warn)
 }
@@ -327,7 +327,7 @@ law SlotPool32WorkerAndRootExemptLaw() {
 	}
 	let (pRel, promoted) = ReleaseSlot(pool, "w-0", 7000)
 	pool = pRel
-	let promOK = promoted == option.Some[string]{Value: "w-33"}
+	let promOK = promoted == option.Some[string]{"w-33"}
 	q1OK && q2OK && rootOK && autoOK && pool.WaitQueue.Len() == 0 && expOK && promOK
 }
 

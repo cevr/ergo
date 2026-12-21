@@ -21,7 +21,7 @@ func runCommand(store memory.Store, id string, atMs int64, cmd memory.Command) f
 	case memory.NotFound as n:
 		return memory.InvalidInput{Field: "run", Reason: "no ended run \(n.Target)"}
 	case memory.AlreadyExists | memory.CommandReused | memory.LeaseFenced | memory.ThreadDomainErr | memory.SubagentDomainErr | memory.HandleDomainErr | memory.LimitDomainErr | memory.RequestDomainErr | memory.CutoverDomainErr:
-		return memory.StoreFailed{Reason: "the ledger refused \(id)"}
+		return memory.StoreFailed{"the ledger refused \(id)"}
 	}
 }
 
@@ -44,13 +44,13 @@ func EndRun(store memory.Store, spec DirectLoopRunSpec, retain bool, atMs int64)
 // RemoveRun removes a retained run's spills, once: the removal is recorded before the files go and after.
 func RemoveRun(store memory.Store, session handle.SessionID, atMs int64) RunEnd fails memory.StoreFailed | memory.InvalidInput needs fs.Files | fs.Writes {
 	let s = string(session)
-	try runCommand(store, "run-remove-\(s)", atMs, memory.CmdRemoveRun{Session: s})
+	try runCommand(store, "run-remove-\(s)", atMs, memory.CmdRemoveRun{s})
 	for _, l in try store.GetRunLives() {
 		if l.Session == s {
 			return try finishRemoval(store, s, l.SpillDir, atMs)
 		}
 	}
-	RunRemovalPending{Reason: "the ledger holds no ended run \(s)"}
+	RunRemovalPending{"the ledger holds no ended run \(s)"}
 }
 
 func removeSpillFiles(dir string) option.Option[string] needs fs.Files | fs.Writes {
@@ -58,9 +58,9 @@ func removeSpillFiles(dir string) option.Option[string] needs fs.Files | fs.Writ
 	case fs.NotFound:
 		return option.None
 	case fs.Denied:
-		return option.Some[string]{Value: "the spill directory \(dir) cannot be removed: denied"}
+		return option.Some[string]{"the spill directory \(dir) cannot be removed: denied"}
 	case fs.Failed as f:
-		return option.Some[string]{Value: "the spill directory \(dir) cannot be removed: \(f.Reason)"}
+		return option.Some[string]{"the spill directory \(dir) cannot be removed: \(f.Reason)"}
 	}
 	option.None
 }
@@ -68,10 +68,10 @@ func removeSpillFiles(dir string) option.Option[string] needs fs.Files | fs.Writ
 func finishRemoval(store memory.Store, session string, dir string, atMs int64) RunEnd fails memory.StoreFailed | memory.InvalidInput needs fs.Files | fs.Writes {
 	match removeSpillFiles(dir) {
 	case option.Some[string] as why:
-		return RunRemovalPending{Reason: why.Value}
+		return RunRemovalPending{why.Value}
 	case option.None:
 	}
-	try runCommand(store, "run-removed-\(session)", atMs, memory.CmdRunRemoved{Session: session})
+	try runCommand(store, "run-removed-\(session)", atMs, memory.CmdRunRemoved{session})
 	RunSpillsRemoved
 }
 

@@ -141,7 +141,7 @@ func readHeredocDelim(bs []byte, start int) (int, option.Option[string]) {
 	if delim == "" {
 		return (i, option.None)
 	}
-	(i, option.Some[string]{Value: delim})
+	(i, option.Some[string]{delim})
 }
 
 func parseRedirAndHeredoc(bs []byte, start int) (int, option.Option[string], bool) {
@@ -209,7 +209,7 @@ func readSingleQuoted(bs []byte, start int) (string, int) fails BadShellSyntax {
 		i = i + 1
 	}
 	if i >= n {
-		return BadShellSyntax{Reason: "unterminated single quote"}
+		return BadShellSyntax{"unterminated single quote"}
 	}
 	(bs[start+1 : i].Text(), i + 1)
 }
@@ -236,7 +236,7 @@ func scanParenSubst(bs []byte, start int) (string, int) fails BadShellSyntax {
 		}
 	}
 	if depth != 0 {
-		return BadShellSyntax{Reason: "unterminated command substitution"}
+		return BadShellSyntax{"unterminated command substitution"}
 	}
 	(bs[start:i].Text(), i)
 }
@@ -249,7 +249,7 @@ func readDoubleQuoted(bs []byte, start int) (string, int) fails BadShellSyntax {
 		let b = bs[i]
 		if b == byte('\\') {
 			if i+1 >= n {
-				return BadShellSyntax{Reason: "unterminated escape in double quote"}
+				return BadShellSyntax{"unterminated escape in double quote"}
 			}
 			let next = bs[i+1]
 			if next == byte('"') || next == byte('\\') || next == byte('$') || next == byte('`') || next == byte('\n') {
@@ -270,7 +270,7 @@ func readDoubleQuoted(bs []byte, start int) (string, int) fails BadShellSyntax {
 		}
 	}
 	if i >= n {
-		return BadShellSyntax{Reason: "unterminated double quote"}
+		return BadShellSyntax{"unterminated double quote"}
 	}
 	(text, i + 1)
 }
@@ -286,7 +286,7 @@ func scanBacktickSubst(bs []byte, start int) (string, int) fails BadShellSyntax 
 		}
 	}
 	if i >= n {
-		return BadShellSyntax{Reason: "unterminated backtick command substitution"}
+		return BadShellSyntax{"unterminated backtick command substitution"}
 	}
 	(bs[start : i+1].Text(), i + 1)
 }
@@ -314,7 +314,7 @@ func readShellWord(bs []byte, start int) wordReadResult fails BadShellSyntax {
 		} else if b == byte('\\') {
 			sawOther = true
 			if i+1 >= n {
-				return BadShellSyntax{Reason: "trailing backslash"}
+				return BadShellSyntax{"trailing backslash"}
 			}
 			if bs[i+1] != byte('\n') {
 				text = text + bs[i+1:i+2].Text()
@@ -526,13 +526,13 @@ func resolveVarValue(varName string, dir string, home string, env Map[string, st
 		if home == "" {
 			return option.None
 		}
-		return option.Some[string]{Value: home}
+		return option.Some[string]{home}
 	}
 	if varName == "PWD" {
 		if dir == "" {
 			return option.None
 		}
-		return option.Some[string]{Value: dir}
+		return option.Some[string]{dir}
 	}
 	env.Get(varName)
 }
@@ -540,7 +540,7 @@ func resolveVarValue(varName string, dir string, home string, env Map[string, st
 func expandDollarAt(bs []byte, pos int, dir string, home string, env Map[string, string]) option.Option[wordReadResult] {
 	let n = bs.Len()
 	if pos+1 >= n {
-		return option.Some[wordReadResult]{Value: wordReadResult{Word: ShellWord{Text: "$", BareStart: false, SingleQuoted: false}, Next: pos + 1}}
+		return option.Some[wordReadResult]{wordReadResult{Word: ShellWord{Text: "$", BareStart: false, SingleQuoted: false}, Next: pos + 1}}
 	}
 	let mut varName = ""
 	let mut next = pos
@@ -569,7 +569,7 @@ func expandDollarAt(bs []byte, pos int, dir string, home string, env Map[string,
 	case option.None:
 		option.None
 	case option.Some[string] as val:
-		option.Some[wordReadResult]{Value: wordReadResult{Word: ShellWord{Text: val.Value, BareStart: false, SingleQuoted: false}, Next: next}}
+		option.Some[wordReadResult]{wordReadResult{Word: ShellWord{Text: val.Value, BareStart: false, SingleQuoted: false}, Next: next}}
 	}
 }
 
@@ -578,15 +578,15 @@ func expandLeadingTilde(s string, home string) option.Option[string] {
 		if home == "" {
 			return option.None
 		}
-		return option.Some[string]{Value: home}
+		return option.Some[string]{home}
 	}
 	if strings.HasPrefix(s, "~/") {
 		if home == "" {
 			return option.None
 		}
-		return option.Some[string]{Value: home + strings.Slice(s, 1, s.Len())}
+		return option.Some[string]{home + strings.Slice(s, 1, s.Len())}
 	}
-	option.Some[string]{Value: s}
+	option.Some[string]{s}
 }
 
 // ExpandWord resolves leading ~ and known $VAR/${VAR} references when statically safe.
@@ -595,7 +595,7 @@ func ExpandWord(word ShellWord, dir string, home string, env Map[string, string]
 		if dir == "" && !strings.HasPrefix(word.Text, "/") {
 			return option.None
 		}
-		return option.Some[string]{Value: ResolvePosix(dir, word.Text)}
+		return option.Some[string]{ResolvePosix(dir, word.Text)}
 	}
 	let s = match expandLeadingTilde(word.Text, home) {
 	case option.None:
@@ -627,7 +627,7 @@ func ExpandWord(word ShellWord, dir string, home string, env Map[string, string]
 	if !strings.HasPrefix(expanded, "/") && dir == "" {
 		return option.None
 	}
-	option.Some[string]{Value: ResolvePosix(dir, expanded)}
+	option.Some[string]{ResolvePosix(dir, expanded)}
 }
 
 func skipSudoWrapper(words []ShellWord, start int) int {
@@ -780,7 +780,7 @@ func scanSubstBody(bs []byte, i int) (option.Option[string], int) {
 		}
 	}
 	if depth == 0 && j > start {
-		return (option.Some[string]{Value: bs[start:j].Text()}, j + 1)
+		return (option.Some[string]{bs[start:j].Text()}, j + 1)
 	}
 	(option.None, j + 1)
 }
@@ -793,7 +793,7 @@ func scanBacktickBody(bs []byte, i int) (option.Option[string], int) {
 		j = j + 1
 	}
 	if j < n && j > start {
-		return (option.Some[string]{Value: bs[start:j].Text()}, j + 1)
+		return (option.Some[string]{bs[start:j].Text()}, j + 1)
 	}
 	(option.None, j + 1)
 }
@@ -876,7 +876,7 @@ func mergeAssignEnv(curEnv Map[string, string], cmdEnv Map[string, string], curH
 
 func placeRecursive(command string, initialDir string, initialEnv Map[string, string], fromSubshell bool, depth int) []PlacedCommand fails BadShellSyntax {
 	if depth > maxExpandDepth() {
-		return BadShellSyntax{Reason: "nested subshell expansion exceeded depth bound"}
+		return BadShellSyntax{"nested subshell expansion exceeded depth bound"}
 	}
 	let stmts = try SplitStatements(command)
 	let mut out = []PlacedCommand{}

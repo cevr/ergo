@@ -75,7 +75,7 @@ func workspaceEnsureInside(w Workspace, path string, follow bool) fails fs.Denie
 	if follow {
 		w.root.Stat(path) catch {
 		case fs.Escapes as e:
-			return fs.Denied{Path: e.Path}
+			return fs.Denied{e.Path}
 		case fs.NotFound:
 			return
 		case fs.Denied as e:
@@ -87,7 +87,7 @@ func workspaceEnsureInside(w Workspace, path string, follow bool) fails fs.Denie
 	}
 	w.root.Lstat(path) catch {
 	case fs.Escapes as e:
-		return fs.Denied{Path: e.Path}
+		return fs.Denied{e.Path}
 	case fs.NotFound:
 		return
 	case fs.Denied as e:
@@ -101,7 +101,7 @@ func workspaceEnsureInside(w Workspace, path string, follow bool) fails fs.Denie
 func ReadFile(w Workspace, path string) string fails fs.NotFound | fs.Denied | fs.Failed {
 	w.root.ReadFile(path) catch {
 	case fs.Escapes as e:
-		return fs.Denied{Path: e.Path}
+		return fs.Denied{e.Path}
 	case fs.NotFound as e:
 		return e
 	case fs.Denied as e:
@@ -115,7 +115,7 @@ func ReadFile(w Workspace, path string) string fails fs.NotFound | fs.Denied | f
 func ReadDir(w Workspace, path string) []string fails fs.NotFound | fs.Denied | fs.Failed {
 	w.root.ReadDir(path) catch {
 	case fs.Escapes as e:
-		return fs.Denied{Path: e.Path}
+		return fs.Denied{e.Path}
 	case fs.NotFound as e:
 		return e
 	case fs.Denied as e:
@@ -129,7 +129,7 @@ func ReadDir(w Workspace, path string) []string fails fs.NotFound | fs.Denied | 
 func Stat(w Workspace, path string) fs.Info fails fs.NotFound | fs.Denied | fs.Failed {
 	w.root.Stat(path) catch {
 	case fs.Escapes as e:
-		return fs.Denied{Path: e.Path}
+		return fs.Denied{e.Path}
 	case fs.NotFound as e:
 		return e
 	case fs.Denied as e:
@@ -143,7 +143,7 @@ func Stat(w Workspace, path string) fs.Info fails fs.NotFound | fs.Denied | fs.F
 func Lstat(w Workspace, path string) fs.Info fails fs.NotFound | fs.Denied | fs.Failed {
 	w.root.Lstat(path) catch {
 	case fs.Escapes as e:
-		return fs.Denied{Path: e.Path}
+		return fs.Denied{e.Path}
 	case fs.NotFound as e:
 		return e
 	case fs.Denied as e:
@@ -157,7 +157,7 @@ func Lstat(w Workspace, path string) fs.Info fails fs.NotFound | fs.Denied | fs.
 func WriteFile(w Workspace, path string, text string) fails fs.NotFound | fs.Denied | fs.Failed {
 	w.root.WriteDurable(path, text) catch {
 	case fs.Escapes as e:
-		return fs.Denied{Path: e.Path}
+		return fs.Denied{e.Path}
 	case fs.NotFound as e:
 		return e
 	case fs.Denied as e:
@@ -171,7 +171,7 @@ func WriteFile(w Workspace, path string, text string) fails fs.NotFound | fs.Den
 func WriteFileMode(w Workspace, path string, text string, mode fs.Mode) fails fs.NotFound | fs.Denied | fs.Failed {
 	w.root.WriteDurableMode(path, text, mode) catch {
 	case fs.Escapes as e:
-		return fs.Denied{Path: e.Path}
+		return fs.Denied{e.Path}
 	case fs.NotFound as e:
 		return e
 	case fs.Denied as e:
@@ -186,9 +186,9 @@ func AppendFile(w Workspace, path string, text string) fails fs.NotFound | fs.De
 	try w.workspaceEnsureInside(path, true)
 	w.host.AppendFile(w.workspaceAt(path), text) catch {
 	case fs.NotFound:
-		return fs.NotFound{Path: path}
+		return fs.NotFound{path}
 	case fs.Denied:
-		return fs.Denied{Path: path}
+		return fs.Denied{path}
 	case fs.Failed as e:
 		return fs.Failed{Path: path, Reason: e.Reason}
 	}
@@ -199,7 +199,7 @@ func MkdirAll(w Workspace, path string) fails fs.Denied | fs.Failed {
 	try w.workspaceEnsureInside(path, true)
 	w.host.MkdirAll(w.workspaceAt(path)) catch {
 	case fs.Denied:
-		return fs.Denied{Path: path}
+		return fs.Denied{path}
 	case fs.Failed as e:
 		return fs.Failed{Path: path, Reason: e.Reason}
 	}
@@ -210,7 +210,7 @@ func MkdirAllMode(w Workspace, path string, mode fs.Mode) fails fs.Denied | fs.F
 	try w.workspaceEnsureInside(path, true)
 	w.host.MkdirAllMode(w.workspaceAt(path), mode) catch {
 	case fs.Denied:
-		return fs.Denied{Path: path}
+		return fs.Denied{path}
 	case fs.Failed as e:
 		return fs.Failed{Path: path, Reason: e.Reason}
 	}
@@ -221,13 +221,13 @@ func Mkdir(w Workspace, path string, mode fs.Mode) fails fs.NotFound | fs.Denied
 	try w.workspaceEnsureInside(path, false)
 	w.host.Mkdir(w.workspaceAt(path), mode) catch {
 	case fs.NotFound:
-		return fs.NotFound{Path: path}
+		return fs.NotFound{path}
 	case fs.Denied:
-		return fs.Denied{Path: path}
+		return fs.Denied{path}
 	case fs.Failed as e:
 		return fs.Failed{Path: path, Reason: e.Reason}
 	case fs.Exists:
-		return fs.Exists{Path: path}
+		return fs.Exists{path}
 	}
 }
 
@@ -236,9 +236,9 @@ func Chmod(w Workspace, path string, mode fs.Mode) fails fs.NotFound | fs.Denied
 	try w.workspaceEnsureInside(path, true)
 	w.host.Chmod(w.workspaceAt(path), mode) catch {
 	case fs.NotFound:
-		return fs.NotFound{Path: path}
+		return fs.NotFound{path}
 	case fs.Denied:
-		return fs.Denied{Path: path}
+		return fs.Denied{path}
 	case fs.Failed as e:
 		return fs.Failed{Path: path, Reason: e.Reason}
 	}
@@ -248,7 +248,7 @@ func Chmod(w Workspace, path string, mode fs.Mode) fails fs.NotFound | fs.Denied
 func Rename(w Workspace, from string, to string) fails fs.NotFound | fs.Denied | fs.Failed | fs.CrossDevice {
 	w.root.Rename(from, to) catch {
 	case fs.Escapes as e:
-		return fs.Denied{Path: e.Path}
+		return fs.Denied{e.Path}
 	case fs.NotFound as e:
 		return e
 	case fs.Denied as e:
@@ -264,7 +264,7 @@ func Rename(w Workspace, from string, to string) fails fs.NotFound | fs.Denied |
 func Remove(w Workspace, path string) fails fs.NotFound | fs.Denied | fs.Failed {
 	w.root.Remove(path) catch {
 	case fs.Escapes as e:
-		return fs.Denied{Path: e.Path}
+		return fs.Denied{e.Path}
 	case fs.NotFound as e:
 		return e
 	case fs.Denied as e:

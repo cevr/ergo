@@ -78,13 +78,13 @@ func Lines(s memory.Store, f memory.MeterFilter) []memory.MeterEntry fails memor
 }
 
 func put(s memory.Store, id string, atMs int64, input memory.MeterInput) memory.MeterEntry fails memory.StoreFailed | memory.InvalidInput {
-	let res = s.Execute(memory.Envelope{ID: memory.CommandID(id), Actor: "meter", AtMs: atMs, LeaseFence: option.None, Command: memory.CmdRecordMeter{Input: input}}) catch {
+	let res = s.Execute(memory.Envelope{ID: memory.CommandID(id), Actor: "meter", AtMs: atMs, LeaseFence: option.None, Command: memory.CmdRecordMeter{input}}) catch {
 	case memory.StoreFailed as f:
 		return f
 	case memory.InvalidInput as i:
 		return i
 	case memory.NotFound | memory.AlreadyExists | memory.InvalidTransition | memory.CommandReused | memory.LeaseFenced | memory.ThreadDomainErr | memory.SubagentDomainErr | memory.HandleDomainErr | memory.LimitDomainErr | memory.RequestDomainErr | memory.CutoverDomainErr:
-		return memory.StoreFailed{Reason: "the ledger refused meter line \(id)"}
+		return memory.StoreFailed{"the ledger refused meter line \(id)"}
 	}
 	for _, ev in res.Events {
 		match ev {
@@ -93,7 +93,7 @@ func put(s memory.Store, id string, atMs int64, input memory.MeterInput) memory.
 		case _:
 		}
 	}
-	memory.StoreFailed{Reason: "meter line \(id) was already recorded"}
+	memory.StoreFailed{"meter line \(id) was already recorded"}
 }
 
 // RecordTurn has the ledger number t as its session's next turn (under the ledger's own lock, so two writers never share a number), with what became of the cache since the session's previous turn and the gap since it, and gives the line it stored. id names the command; it is the caller's, once per turn.
@@ -104,7 +104,7 @@ func RecordTurn(s memory.Store, id string, t TurnSample) memory.TurnMeterRecord 
 	case memory.TurnMeterRecord as r:
 		r
 	case memory.ToolMeterRecord | memory.CompactionMeterRecord:
-		memory.StoreFailed{Reason: "meter line \(id) is not a turn"}
+		memory.StoreFailed{"meter line \(id) is not a turn"}
 	}
 }
 
@@ -124,9 +124,9 @@ func lcg(x int) int { (x*1103515245 + 12345) % 2147483648 }
 
 func readingOf(x int, base int) memory.MeterReading {
 	if x%7 == 0 {
-		return memory.MeterUnreported{Why: "not in the reply"}
+		return memory.MeterUnreported{"not in the reply"}
 	}
-	memory.MeterReported{N: base + x%500}
+	memory.MeterReported{base + x%500}
 }
 
 func playLines(x int) []memory.MeterLine {
@@ -149,7 +149,7 @@ func play(s memory.Store, seed int) bool {
 		at = at + int64(x%400000)
 		let session = "s\(x % 3)"
 		let unit = if x%3 == 2 { "u2" } else { "u1" }
-		let usage = ProviderUsage{Provider: "anthropic", Cached: readingOf(x/3, 0), CacheWrite: readingOf(x/7, 0), Uncached: readingOf(x/5, 10), Output: readingOf(x/11, 1), Reasoning: readingOf(x/13, 0), DurationMs: readingOf(x/17, 0), PrevGapMs: readingOf(x/19, 0), CacheWindowMs: if x%2 == 0 { memory.MeterReported{N: 300000} } else { memory.MeterUnreported{Why: "no window"} }, CacheReadPermille: if x%9 == 0 { memory.MeterUnreported{Why: "no price"} } else { memory.MeterReported{N: 100} }, CacheWritePermille: if x%6 == 0 { memory.MeterUnreported{Why: "no write price"} } else { memory.MeterReported{N: 1250} }, SlotID: if x%2 == 0 { "end" } else { "" }}
+		let usage = ProviderUsage{Provider: "anthropic", Cached: readingOf(x/3, 0), CacheWrite: readingOf(x/7, 0), Uncached: readingOf(x/5, 10), Output: readingOf(x/11, 1), Reasoning: readingOf(x/13, 0), DurationMs: readingOf(x/17, 0), PrevGapMs: readingOf(x/19, 0), CacheWindowMs: if x%2 == 0 { memory.MeterReported{300000} } else { memory.MeterUnreported{"no window"} }, CacheReadPermille: if x%9 == 0 { memory.MeterUnreported{"no price"} } else { memory.MeterReported{100} }, CacheWritePermille: if x%6 == 0 { memory.MeterUnreported{"no write price"} } else { memory.MeterReported{1250} }, SlotID: if x%2 == 0 { "end" } else { "" }}
 		let _ = RecordTurn(s, "p-turn-\(i)", TurnSample{Unit: unit, Session: session, AtMs: at, Model: "m", Usage: usage}) catch {
 		case memory.StoreFailed | memory.InvalidInput:
 			return false
@@ -161,7 +161,7 @@ func play(s memory.Store, seed int) bool {
 			for _, l in lines {
 				bytes = bytes + l.Bytes
 			}
-			RecordTool(s, "p-tool-\(i)", ToolSample{Unit: unit, Session: session, CallID: "c\(i)", Tool: "shell", Kind: kinds[x%4], Bytes: bytes, FullBytes: bytes + x%3*100, Lines: lines, AtMs: at, Asked: memory.MeterNoSpan{Why: "not a read"}, Decl: memory.MeterNoSpan{Why: "not a read"}, OutsideDecl: memory.MeterUnreported{Why: "not a read"}}) catch {
+			RecordTool(s, "p-tool-\(i)", ToolSample{Unit: unit, Session: session, CallID: "c\(i)", Tool: "shell", Kind: kinds[x%4], Bytes: bytes, FullBytes: bytes + x%3*100, Lines: lines, AtMs: at, Asked: memory.MeterNoSpan{"not a read"}, Decl: memory.MeterNoSpan{"not a read"}, OutsideDecl: memory.MeterUnreported{"not a read"}}) catch {
 			case memory.StoreFailed | memory.InvalidInput:
 				return false
 			}
@@ -180,7 +180,7 @@ func play(s memory.Store, seed int) bool {
 func reportedOf(r memory.MeterReading) option.Option[int] {
 	match r {
 	case memory.MeterReported as n:
-		option.Some[int]{Value: n.N}
+		option.Some[int]{n.N}
 	case memory.MeterUnreported:
 		option.None
 	}
@@ -222,7 +222,7 @@ law RecordedBreaksFollowTheCache(seed int) {
 						}
 					case option.None:
 					}
-					prev = option.Some[memory.MeterReading]{Value: t.CachedInput}
+					prev = option.Some[memory.MeterReading]{t.CachedInput}
 				}
 			case memory.ToolMeterRecord | memory.CompactionMeterRecord:
 			}
@@ -235,9 +235,9 @@ law RecordedBreaksFollowTheCache(seed int) {
 func sumOf(a memory.MeterReading, b memory.MeterReading) memory.MeterReading {
 	match (a, b) {
 	case (memory.MeterReported as x, memory.MeterReported as y):
-		memory.MeterReported{N: x.N + y.N}
+		memory.MeterReported{x.N + y.N}
 	case _:
-		memory.MeterUnreported{Why: "-"}
+		memory.MeterUnreported{"-"}
 	}
 }
 
@@ -260,7 +260,7 @@ func boundHolds(seed int) bool {
 		text = text + "distinct \(seed) \(i)\n"
 		i = i + 1
 	}
-	RecordTool(s, "big", ToolSample{Unit: "u", Session: "big", CallID: "c", Tool: "read", Kind: "read", Bytes: text.Len(), FullBytes: text.Len(), Lines: LinesOf(text), AtMs: int64(1), Asked: memory.MeterNoSpan{Why: "not a read"}, Decl: memory.MeterNoSpan{Why: "not a read"}, OutsideDecl: memory.MeterUnreported{Why: "not a read"}}) catch {
+	RecordTool(s, "big", ToolSample{Unit: "u", Session: "big", CallID: "c", Tool: "read", Kind: "read", Bytes: text.Len(), FullBytes: text.Len(), Lines: LinesOf(text), AtMs: int64(1), Asked: memory.MeterNoSpan{"not a read"}, Decl: memory.MeterNoSpan{"not a read"}, OutsideDecl: memory.MeterUnreported{"not a read"}}) catch {
 	case memory.StoreFailed | memory.InvalidInput:
 		return false
 	}
@@ -307,7 +307,7 @@ law ALineIsNumberedAgainstItsSession(seed int) {
 func writerTurns(s memory.Store, writer string, n int, gap int) bool {
 	let mut i = 0
 	for i < n {
-		let usage = ProviderUsage{Provider: "anthropic", Cached: memory.MeterReported{N: i}, CacheWrite: memory.MeterReported{N: 0}, Uncached: memory.MeterReported{N: 1}, Output: memory.MeterReported{N: 1}, Reasoning: memory.MeterReported{N: 0}, DurationMs: memory.MeterReported{N: 10}, PrevGapMs: memory.MeterReported{N: 0}, CacheWindowMs: memory.MeterReported{N: 300000}, CacheReadPermille: memory.MeterReported{N: 100}, CacheWritePermille: memory.MeterReported{N: 1250}, SlotID: ""}
+		let usage = ProviderUsage{Provider: "anthropic", Cached: memory.MeterReported{i}, CacheWrite: memory.MeterReported{0}, Uncached: memory.MeterReported{1}, Output: memory.MeterReported{1}, Reasoning: memory.MeterReported{0}, DurationMs: memory.MeterReported{10}, PrevGapMs: memory.MeterReported{0}, CacheWindowMs: memory.MeterReported{300000}, CacheReadPermille: memory.MeterReported{100}, CacheWritePermille: memory.MeterReported{1250}, SlotID: ""}
 		let _ = RecordTurn(s, "\(writer)-\(i)", TurnSample{Unit: "u", Session: "shared", AtMs: int64(1000), Model: "m", Usage: usage}) catch {
 		case memory.StoreFailed | memory.InvalidInput:
 			return false

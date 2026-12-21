@@ -10,7 +10,7 @@ func RankedToRotationSlots(ranked []RankedAccount) []session.AccountSlot {
 	for _, r in ranked {
 		let status session.AccountStatus = match r.HardBlockedAtMs {
 		case option.Some as hb:
-			session.AccountLimited{ResetAtMs: hb.Value}
+			session.AccountLimited{hb.Value}
 		case option.None:
 			session.AccountHealthy
 		}
@@ -80,12 +80,12 @@ func selectFixedRotation(
 	case option.Some as fw:
 		fw.Value
 	case option.None:
-		return session.NoEligibleHealthyAccount{Requested: option.None}
+		return session.NoEligibleHealthyAccount{option.None}
 	}
 	match req.PreferredAccount {
 	case option.Some as pw:
 		if pw.Value != pinnedID {
-			return session.FixedAccountPolicyRefusal{Pinned: pinnedID}
+			return session.FixedAccountPolicyRefusal{pinnedID}
 		}
 	case option.None:
 		let _ = pinnedID
@@ -94,7 +94,7 @@ func selectFixedRotation(
 	case option.Some as ew:
 		ew.Value
 	case option.None:
-		return session.NoEligibleHealthyAccount{Requested: rot.FixedAccount}
+		return session.NoEligibleHealthyAccount{rot.FixedAccount}
 	}
 	let pinnedReg = UpsertAccount(NewRegistry(), entry)
 	let effReq = fixedAccountRequest(req, rot.FixedAccount)
@@ -105,12 +105,12 @@ func selectFixedRotation(
 		PoolRotationHeld{RetryAtMs: hold.RetryAtMs, Reason: hold.Reason}
 	case AdmitAllowed as allow:
 		if !fixedRotationAllowed(rot.FixedAccount, allow.AccountID) {
-			return session.FixedAccountPolicyRefusal{Pinned: pinnedID}
+			return session.FixedAccountPolicyRefusal{pinnedID}
 		}
 		let pickedHealthy = session.SelectHealthyAccount(slots, rot.FixedAccount)
 		match pickedHealthy {
 		case option.None:
-			session.NoEligibleHealthyAccount{Requested: rot.FixedAccount}
+			session.NoEligibleHealthyAccount{rot.FixedAccount}
 		case option.Some:
 			PoolRotationAllowed{AccountID: allow.AccountID, Start: allow.Start}
 		}
@@ -145,10 +145,10 @@ func SelectAccountWithRotation(
 		case AdmitHeld as hold:
 			PoolRotationHeld{RetryAtMs: hold.RetryAtMs, Reason: hold.Reason}
 		case AdmitAllowed as allow:
-			let pickedHealthy = session.SelectHealthyAccount(slots, option.Some[session.AccountID]{Value: allow.AccountID})
+			let pickedHealthy = session.SelectHealthyAccount(slots, option.Some[session.AccountID]{allow.AccountID})
 			match pickedHealthy {
 			case option.None:
-				session.NoEligibleHealthyAccount{Requested: option.Some[session.AccountID]{Value: allow.AccountID}}
+				session.NoEligibleHealthyAccount{option.Some[session.AccountID]{allow.AccountID}}
 			case option.Some:
 				PoolRotationAllowed{AccountID: allow.AccountID, Start: allow.Start}
 			}
@@ -196,7 +196,7 @@ func EvaluateGatedHoldWake(
 	case err:
 		return HoldWakeGateBlocked{
 			Limit:   limit,
-			Refusal: option.Some[turn.LimitRefusal]{Value: err},
+			Refusal: option.Some[turn.LimitRefusal]{err},
 		}
 	}
 	if !armedOk {
@@ -207,7 +207,7 @@ func EvaluateGatedHoldWake(
 		case err:
 			return HoldWakeGateBlocked{
 				Limit:   limit,
-				Refusal: option.Some[turn.LimitRefusal]{Value: err},
+				Refusal: option.Some[turn.LimitRefusal]{err},
 			}
 		}
 		return HoldWakeGateBlocked{Limit: limit, Refusal: option.None}
@@ -216,14 +216,14 @@ func EvaluateGatedHoldWake(
 	case err:
 		return HoldWakeGateBlocked{
 			Limit:   limit,
-			Refusal: option.Some[turn.LimitRefusal]{Value: err},
+			Refusal: option.Some[turn.LimitRefusal]{err},
 		}
 	}
 	let resumed = turn.StepLimitRecovery(reached, turn.ActFireResume) catch {
 	case err:
 		return HoldWakeGateBlocked{
 			Limit:   reached,
-			Refusal: option.Some[turn.LimitRefusal]{Value: err},
+			Refusal: option.Some[turn.LimitRefusal]{err},
 		}
 	}
 	let nh, nl, eff = EvaluateHoldWake(hold, ledger, ctx.NowMs)
@@ -246,7 +246,7 @@ law FixedRotationNeverMovesAndBlocksMidTurn(nowMs int64 where nowMs >= 10000000 
 			SupportedScopes: []string{},
 		},
 		Limits: option.Some[LimitsModel]{
-			Value: LimitsModel{
+			LimitsModel{
 				Primary5h:    WinReported{UsedPpm: FiveHourHardCapPpm(), ResetAtMs: nowMs + int64(3600000)},
 				Weekly7d:     WinReported{UsedPpm: PctToPpm(20), ResetAtMs: nowMs + int64(86400000)},
 				ModelWindows: []ModelQuota{},
@@ -269,7 +269,7 @@ law FixedRotationNeverMovesAndBlocksMidTurn(nowMs int64 where nowMs >= 10000000 
 			SupportedScopes: []string{},
 		},
 		Limits: option.Some[LimitsModel]{
-			Value: LimitsModel{
+			LimitsModel{
 				Primary5h:    WinReported{UsedPpm: p5, ResetAtMs: nowMs + int64(1800000)},
 				Weekly7d:     WinReported{UsedPpm: p5, ResetAtMs: nowMs + int64(43200000)},
 				ModelWindows: []ModelQuota{},
@@ -286,7 +286,7 @@ law FixedRotationNeverMovesAndBlocksMidTurn(nowMs int64 where nowMs >= 10000000 
 		session.AccountSlot{ID: fixedAcc, Priority: 1, Status: session.AccountHealthy},
 		session.AccountSlot{ID: otherAcc, Priority: 2, Status: session.AccountHealthy},
 	}
-	let fixedRot = session.NewRotationState(handle.ThreadID("th-fixed"), session.RotationFixed, slots, option.Some[session.AccountID]{Value: fixedAcc})
+	let fixedRot = session.NewRotationState(handle.ThreadID("th-fixed"), session.RotationFixed, slots, option.Some[session.AccountID]{fixedAcc})
 	let req = PlacementRequest{
 		Provider:         "openai",
 		Model:            "gpt-5",
@@ -402,7 +402,7 @@ test RotationAndLimitBridgeIntegration {
 	let hold = try OpenTurnHold(TurnHoldSpec{
 		HoldKey:        "hold-bridge",
 		ThreadID:       handle.ThreadID("th-1"),
-		ParentThreadID: option.Some[handle.ThreadID]{Value: handle.ThreadID("parent-root")},
+		ParentThreadID: option.Some[handle.ThreadID]{handle.ThreadID("parent-root")},
 		AccountID:      session.AccountID("acc-soon"),
 		RetryAtMs:      resetAt,
 	}, now)
@@ -452,7 +452,7 @@ test RotationAndLimitBridgeIntegration {
 		}
 		match EvaluateGatedHoldWake(key, aw.Limit, aw.Hold, aw.Ledger, ctxReady) {
 		case HoldWakeGateBlocked as bw2:
-			assert bw2.Refusal == option.Some[turn.LimitRefusal]{Value: turn.LimitAlreadySettled}
+			assert bw2.Refusal == option.Some[turn.LimitRefusal]{turn.LimitAlreadySettled}
 		case HoldWakeGateAllowed:
 			assert false
 		}
@@ -481,7 +481,7 @@ test RotationAndLimitBridgeIntegration {
 			SupportedScopes: []string{},
 		},
 		Limits: option.Some[LimitsModel]{
-			Value: LimitsModel{
+			LimitsModel{
 				Primary5h:    WinReported{UsedPpm: p10, ResetAtMs: now + int64(3600000)},
 				Weekly7d:     WinReported{UsedPpm: p10, ResetAtMs: now + int64(86400000)},
 				ModelWindows: []ModelQuota{},
@@ -503,7 +503,7 @@ test RotationAndLimitBridgeIntegration {
 			SupportedScopes: []string{},
 		},
 		Limits: option.Some[LimitsModel]{
-			Value: LimitsModel{
+			LimitsModel{
 				Primary5h:    WinReported{UsedPpm: p10, ResetAtMs: now + int64(3600000)},
 				Weekly7d:     WinReported{UsedPpm: p10, ResetAtMs: now + int64(7200000)},
 				ModelWindows: []ModelQuota{},
@@ -546,7 +546,7 @@ test RotationAndLimitBridgeIntegration {
 		assert gw.Effect == WakeEffectNotifyParentGone{
 			HoldKey:          "hold-bridge",
 			ThreadID:         handle.ThreadID("th-1"),
-			ParentID:         option.Some[handle.ThreadID]{Value: handle.ThreadID("parent-root")},
+			ParentID:         option.Some[handle.ThreadID]{handle.ThreadID("parent-root")},
 			NoticeDeliveryID: GoneNoticeDeliveryID(handle.ThreadID("th-1"), resetAt),
 			AtMs:             resetAt,
 		}

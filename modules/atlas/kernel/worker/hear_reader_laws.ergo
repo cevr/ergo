@@ -17,7 +17,7 @@ type scriptedStdin { text string } implements io.Stdin
 func ReadAll(s scriptedStdin) string fails io.ReadFailed { s.text }
 
 func Lines(s scriptedStdin) core.Seq[string] {
-	(io.Input{Text: s.text}).Lines()
+	(io.Input{s.text}).Lines()
 }
 
 func IsTerminal(_ scriptedStdin) bool { false }
@@ -90,13 +90,13 @@ law HearInterruptsCutsAndUnclosedEOFInOrder(n int where 1 <= n && n <= 4) {
 	let cell = "c" + strconv.Itoa(n)
 	let sent = []HostFrame{
 		OpenFrame{Session: "s" + strconv.Itoa(n), Clock: 0, Seed: 1, HeapBytes: 0},
-		SnapshotFrame{Since: 0},
+		SnapshotFrame{0},
 		CutFrame{Cell: cell, Reason: "r" + strconv.Itoa(n)},
 		CloseFrame,
 	}
 	let q = queue.New[HostFrame](16)
 	let vm = newCutter()
-	with context { io.Stdin: scriptedStdin{text: linesOf(sent)}, VM: vm } {
+	with context { io.Stdin: scriptedStdin{linesOf(sent)}, VM: vm } {
 		hear(q)
 	}
 	let got = taken(q)
@@ -112,11 +112,11 @@ law HearInterruptsCutsAndUnclosedEOFInOrder(n int where 1 <= n && n <= 4) {
 	let mut eofSent = []HostFrame{}
 	for i in 0..n {
 		eofSent = eofSent.Append(OpenFrame{Session: "e" + strconv.Itoa(i), Clock: 0, Seed: 1, HeapBytes: 0})
-		eofSent = eofSent.Append(SnapshotFrame{Since: i})
+		eofSent = eofSent.Append(SnapshotFrame{i})
 	}
 	let q2 = queue.New[HostFrame](16)
 	let vm2 = newCutter()
-	with context { io.Stdin: scriptedStdin{text: linesOf(eofSent)}, VM: vm2 } {
+	with context { io.Stdin: scriptedStdin{linesOf(eofSent)}, VM: vm2 } {
 		hear(q2)
 	}
 	let eofCuts = vm2.cuts.Get()

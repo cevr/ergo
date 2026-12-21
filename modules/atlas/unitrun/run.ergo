@@ -142,11 +142,11 @@ type Script { Rounds [][]ScriptReply }
 func readScript(path string) Script fails UnitFailed needs fs.Files {
 	let text = fs.Files.ReadFile(path) catch {
 	case fs.NotFound | fs.Denied | fs.Failed:
-		return UnitFailed{Reason: "cannot read the script \(path)"}
+		return UnitFailed{"cannot read the script \(path)"}
 	}
 	json.Decode(json.Codec[Script]{MaxBytes: 1048576, MaxDepth: 16}, text) catch {
 	case _:
-		return UnitFailed{Reason: "the script \(path) is not a scripted provider's replies"}
+		return UnitFailed{"the script \(path) is not a scripted provider's replies"}
 	}
 }
 
@@ -184,7 +184,7 @@ func scriptedQuotes(text string, results Map[string, string]) string fails UnitF
 		case option.Some[string] as r:
 			out = out + rest.Slice(0, at) + r.Value
 		case option.None:
-			return UnitFailed{Reason: "a scripted reply quotes the result of the call \(id), which has none in this turn"}
+			return UnitFailed{"a scripted reply quotes the result of the call \(id), which has none in this turn"}
 		}
 		rest = after.Slice(end+2, after.Len())
 	}
@@ -219,7 +219,7 @@ law AScriptedReplyQuotesItsOwnCallsResults(calls int where 0 <= calls && calls <
 func ScriptedTurn(ask TurnAsk) TurnDone fails UnitFailed needs fs.Files | fs.Writes | exec.Runner | tools.Approver | tools.KernelPort | time.Clock {
 	let script = try readScript(ask.Script)
 	if ask.Round < 1 || ask.Round > script.Rounds.Len() {
-		return UnitFailed{Reason: "the script \(ask.Script) has no round \(ask.Round)"}
+		return UnitFailed{"the script \(ask.Script) has no round \(ask.Round)"}
 	}
 	let (driver, _) = DriverOf(ask.Family)
 	let cfg = UnitThreadConfig(ask, driver)
@@ -229,7 +229,7 @@ func ScriptedTurn(ask TurnAsk) TurnDone fails UnitFailed needs fs.Files | fs.Wri
 	let res = with context { llm.Model: model } {
 		direct.RunDirectLoop(cfg, ask.Prompt, tools.NewToolState(id, subagent.TreeBounds{MaxDepth: 1, MaxFanOut: 1, MaxBudget: 1}, 0), queue.NewQueue(id)) catch {
 		case direct.DirectError:
-			return UnitFailed{Reason: "the \(ask.Role)'s round \(ask.Round) failed in the direct loop"}
+			return UnitFailed{"the \(ask.Role)'s round \(ask.Round) failed in the direct loop"}
 		}
 	}
 	let mut results = Map[string, string]{}
@@ -279,7 +279,7 @@ func LiveTurn(nets LiveNets, ask TurnAsk) TurnDone fails UnitFailed needs fs.Fil
 	case option.Some[LiveNet] as n:
 		n.Value
 	case option.None:
-		return UnitFailed{Reason: "no login for \(ask.Family): run `atlas login \(ask.Family)` and start the daemon again"}
+		return UnitFailed{"no login for \(ask.Family): run `atlas login \(ask.Family)` and start the daemon again"}
 	}
 	let (driver, _) = DriverOf(ask.Family)
 	let spec = providers.DirectClientSpec{
@@ -297,7 +297,7 @@ func LiveTurn(nets LiveNets, ask TurnAsk) TurnDone fails UnitFailed needs fs.Fil
 	}
 	let made = providers.NewDirectClientWithNet(spec, live.Net) catch {
 	case providers.DirectProviderError:
-		return UnitFailed{Reason: "the \(ask.Family) client for \(ask.Model) is refused"}
+		return UnitFailed{"the \(ask.Family) client for \(ask.Model) is refused"}
 	}
 	let client = providers.WithSpendBound(made, providers.Spend{Input: if ask.Left.Input > 0 { ask.Left.Input } else { 0 }, Output: if ask.Left.Output > 0 { ask.Left.Output } else { 0 }})
 	let cfg = direct.DirectConfig{..UnitThreadConfig(ask, driver), RetryPause: HostPause}
@@ -310,7 +310,7 @@ func LiveTurn(nets LiveNets, ask TurnAsk) TurnDone fails UnitFailed needs fs.Fil
 			if providers.BoundReached(client) {
 				return TurnDone{Text: "", Input: spent.Input, Output: spent.Output, Bounded: true, Asked: questions.NewBook(), Meter: providers.MeterOfFailedRun(client, mspec, 0, providers.SpendBoundReason())}
 			}
-			return UnitFailed{Reason: "the \(ask.Role)'s round \(ask.Round) on \(ask.Model) failed: \(liveFailure(client))"}
+			return UnitFailed{"the \(ask.Role)'s round \(ask.Round) on \(ask.Model) failed: \(liveFailure(client))"}
 		}
 	}
 	let spent = providers.Spent(client)
@@ -392,11 +392,11 @@ func perform(b Brief, run string, briefPath string, ws Workspace, hands Hands, s
 	case DoMakeWorkspace:
 		let path = ws.Make(b.Unit) catch {
 		case WorkspaceFailed as f:
-			return UnitFailed{Reason: f.Reason}
+			return UnitFailed{f.Reason}
 		}
 		let head = ws.Head(path) catch {
 		case WorkspaceFailed as f:
-			return UnitFailed{Reason: f.Reason}
+			return UnitFailed{f.Reason}
 		}
 		memory.UnitWorkspaceMade{Path: path, Head: head}
 	case DoTurn as t:
@@ -407,10 +407,10 @@ func perform(b Brief, run string, briefPath string, ws Workspace, hands Hands, s
 		let done = try hands.Turn(TurnAsk{Role: t.Role, Unit: b.Unit, Family: t.Family, Model: t.Model, Script: script, Round: t.Round, Prompt: prompt, Workspace: dir, Session: "\(run)-\(t.Role)", Left: t.Left, Rules: RulesOf(b, t.Role)})
 		let head = ws.Head(dir) catch {
 		case WorkspaceFailed as f:
-			return UnitFailed{Reason: f.Reason}
+			return UnitFailed{f.Reason}
 		}
 		kept.Set(done.Meter)
-		memory.UnitTurnDone{Role: t.Role, Family: t.Family, Model: t.Model, Round: t.Round, Head: head, Text: done.Text, Input: done.Input, Output: done.Output, Bounded: done.Bounded, Asked: json.Present[[]memory.UnitQuestion]{Value: AskedIn(done.Asked, run, t.Role, t.Round)}, Delivered: json.Present[[]string]{Value: idsOf(deliver)}}
+		memory.UnitTurnDone{Role: t.Role, Family: t.Family, Model: t.Model, Round: t.Round, Head: head, Text: done.Text, Input: done.Input, Output: done.Output, Bounded: done.Bounded, Asked: json.Present[[]memory.UnitQuestion]{AskedIn(done.Asked, run, t.Role, t.Round)}, Delivered: json.Present[[]string]{idsOf(deliver)}}
 	case DoCheck as c:
 		let dir = workspaceOf(steps)
 		let check = b.Checks[c.Index]
@@ -421,19 +421,19 @@ func perform(b Brief, run string, briefPath string, ws Workspace, hands Hands, s
 		let spill = CheckSpillPath(dir, b.Unit, check.Name, c.Round)
 		fs.Writes.MkdirAll(DirOf(spill)) catch {
 		case fs.Denied | fs.Failed:
-			return UnitFailed{Reason: "cannot make \(DirOf(spill))"}
+			return UnitFailed{"cannot make \(DirOf(spill))"}
 		}
 		fs.Writes.WriteFile(spill, out.Output) catch {
 		case fs.NotFound | fs.Denied | fs.Failed:
-			return UnitFailed{Reason: "cannot keep the output of \(check.Name) in \(spill)"}
+			return UnitFailed{"cannot keep the output of \(check.Name) in \(spill)"}
 		}
 		memory.UnitCheckExited{Name: check.Name, Round: c.Round, Exit: out.Exit, SpillPath: spill}
 	case DoHandBack as h:
-		memory.UnitHandedBack{Outcome: h.Outcome}
+		memory.UnitHandedBack{h.Outcome}
 	case Finished as f:
-		memory.UnitHandedBack{Outcome: f.Outcome}
+		memory.UnitHandedBack{f.Outcome}
 	case DoWait as w:
-		return UnitFailed{Reason: "a wait is not a step: \(w.Why)"}
+		return UnitFailed{"a wait is not a step: \(w.Why)"}
 	}
 }
 
@@ -441,11 +441,11 @@ func perform(b Brief, run string, briefPath string, ws Workspace, hands Hands, s
 func RecordStep(store memory.Store, run string, index int, step memory.UnitStep, atMs int64) fails UnitFailed {
 	let _ = store.Execute(memory.Envelope{ID: memory.CommandID("\(run)-step-\(index)"), Actor: "unitrun", AtMs: atMs, LeaseFence: option.None, Command: memory.CmdRecordUnitStep{Run: run, Index: index, Step: step}}) catch {
 	case memory.InvalidTransition as t:
-		return UnitFailed{Reason: "the ledger refused step \(index) of \(run): \(t.From)"}
+		return UnitFailed{"the ledger refused step \(index) of \(run): \(t.From)"}
 	case memory.StoreFailed as f:
-		return UnitFailed{Reason: f.Reason}
+		return UnitFailed{f.Reason}
 	case memory.NotFound | memory.AlreadyExists | memory.CommandReused | memory.InvalidInput | memory.LeaseFenced | memory.ThreadDomainErr | memory.SubagentDomainErr | memory.HandleDomainErr | memory.LimitDomainErr | memory.RequestDomainErr | memory.CutoverDomainErr:
-		return UnitFailed{Reason: "the ledger refused step \(index) of \(run)"}
+		return UnitFailed{"the ledger refused step \(index) of \(run)"}
 	}
 }
 
@@ -453,7 +453,7 @@ func RecordStep(store memory.Store, run string, index int, step memory.UnitStep,
 func Drive(store memory.Store, ws Workspace, hands Hands, briefPath string, atMs int64, budget int) RunState fails UnitFailed needs fs.Files | fs.Writes | exec.Runner | tools.Approver | tools.KernelPort {
 	let b = ReadBrief(briefPath) catch {
 	case BadBrief as e:
-		return UnitFailed{Reason: e.Reason}
+		return UnitFailed{e.Reason}
 	}
 	try DriveBrief(store, ws, hands, b, RunOf(b), briefPath, atMs, budget)
 }
@@ -468,12 +468,12 @@ func AskBound() int { 1 }
 func Ask(store memory.Store, ws Workspace, hands Hands, briefPath string, atMs int64) Asked fails UnitFailed needs fs.Files | fs.Writes | exec.Runner | tools.Approver | tools.KernelPort {
 	let b = ReadBrief(briefPath) catch {
 	case BadBrief as e:
-		return UnitFailed{Reason: e.Reason}
+		return UnitFailed{e.Reason}
 	}
 	let run = RunOf(b)
 	let before = store.GetUnitSteps(run) catch {
 	case memory.StoreFailed as f:
-		return UnitFailed{Reason: f.Reason}
+		return UnitFailed{f.Reason}
 	}
 	if before.Len() == 0 {
 		match try DriveBrief(store, ws, hands, b, run, briefPath, atMs, AskBound()) {
@@ -484,7 +484,7 @@ func Ask(store memory.Store, ws Workspace, hands Hands, briefPath string, atMs i
 	}
 	let steps = store.GetUnitSteps(run) catch {
 	case memory.StoreFailed as f:
-		return UnitFailed{Reason: f.Reason}
+		return UnitFailed{f.Reason}
 	}
 	try PostQuestions(store, b, run, steps, atMs)
 	match NextStepWith(b, steps, try AnswersOf(store, b, run, steps)) {
@@ -496,9 +496,9 @@ func Ask(store memory.Store, ws Workspace, hands Hands, briefPath string, atMs i
 	case hold.HeldDown as h:
 		return AskedHeld{Run: run, Hold: h.Hold, Next: NextName(NextStep(b, steps))}
 	case memory.StoreFailed as f:
-		return UnitFailed{Reason: f.Reason}
+		return UnitFailed{f.Reason}
 	}
-	AskedWorking{Run: run}
+	AskedWorking{run}
 }
 
 // DriveBrief is Drive of b as run, whose scripts lie beside briefPath: a plan's loop drives its units' rounds this way, one step at a time.
@@ -507,7 +507,7 @@ func DriveBrief(store memory.Store, ws Workspace, hands Hands, b Brief, run stri
 	for {
 		let steps = store.GetUnitSteps(run) catch {
 		case memory.StoreFailed as f:
-			return UnitFailed{Reason: f.Reason}
+			return UnitFailed{f.Reason}
 		}
 		if done == 0 {
 			try PostQuestions(store, b, run, steps, atMs)
@@ -525,7 +525,7 @@ func DriveBrief(store memory.Store, ws Workspace, hands Hands, b Brief, run stri
 		case hold.HeldDown as h:
 			return RunHeld{Run: run, Hold: h.Hold, Next: NextName(next)}
 		case memory.StoreFailed as f:
-			return UnitFailed{Reason: f.Reason}
+			return UnitFailed{f.Reason}
 		}
 		if done >= budget {
 			return RunStopped{Run: run, Next: NextName(next)}
@@ -553,9 +553,9 @@ func DriveBrief(store memory.Store, ws Workspace, hands Hands, b Brief, run stri
 func RecordTurnMeter(store memory.Store, run string, index int, m providers.RunMeter) fails UnitFailed {
 	providers.RecordRun(store, providers.RunMeter{..m, RunID: "\(run)-step-\(index)"}) catch {
 	case memory.StoreFailed as f:
-		return UnitFailed{Reason: "the meter of step \(index) of \(run): \(f.Reason)"}
+		return UnitFailed{"the meter of step \(index) of \(run): \(f.Reason)"}
 	case memory.InvalidInput as i:
-		return UnitFailed{Reason: "the ledger refused the meter of step \(index) of \(run): \(i.Reason)"}
+		return UnitFailed{"the ledger refused the meter of step \(index) of \(run): \(i.Reason)"}
 	}
 }
 
@@ -662,7 +662,7 @@ func lawDrive(fixRound int, verdict int, rounds int, stops []int, holdAt bool, b
 	let mem = fstest.NewMemory()
 	lawRepo(mem, fixRound, verdict, rounds, bound) catch {
 	case fs.NotFound | fs.Denied | fs.Failed:
-		return UnitFailed{Reason: "the law's repository"}
+		return UnitFailed{"the law's repository"}
 	}
 	let store = memory.NewMemStore()
 	let ws = MemoryWorkspacesOn(mem, "/repo", "/work")
@@ -674,24 +674,24 @@ func lawDrive(fixRound int, verdict int, rounds int, stops []int, holdAt bool, b
 	with context {
 		fs.Files:         mem,
 		fs.Writes:        mem,
-		exec.Runner:      exec.Script{Results: Map[string, exec.Result]{}},
+		exec.Runner:      exec.Script{Map[string, exec.Result]{}},
 		tools.Approver:   tools.AlwaysApprove,
-		tools.KernelPort: tools.ScriptedKernelPort{Engine: kernel.NewScriptedEngine(Map[string, kernel.ScriptedOutcome]{})},
+		tools.KernelPort: tools.ScriptedKernelPort{kernel.NewScriptedEngine(Map[string, kernel.ScriptedOutcome]{})},
 	} {
 		for i, k in stops {
 			if holdAt && i == 1 {
 				let before = store.GetUnitSteps("unit-greet") catch {
 				case memory.StoreFailed as f:
-					return UnitFailed{Reason: f.Reason}
+					return UnitFailed{f.Reason}
 				}
 				let _ = hold.Down(store, memory.OwnerRole(), "the law holds it", int64(5)) catch {
 				case memory.InvalidInput | memory.StoreFailed:
-					return UnitFailed{Reason: "hold"}
+					return UnitFailed{"hold"}
 				}
 				let held = try Drive(store, ws, hands, "/briefs/b.json", int64(1), 1000)
 				let after = store.GetUnitSteps("unit-greet") catch {
 				case memory.StoreFailed as f:
-					return UnitFailed{Reason: f.Reason}
+					return UnitFailed{f.Reason}
 				}
 				let wasHeld = match held {
 				case RunHeld:
@@ -706,11 +706,11 @@ func lawDrive(fixRound int, verdict int, rounds int, stops []int, holdAt bool, b
 					false
 				}
 				if !(wasHeld || ended) || before != after {
-					return UnitFailed{Reason: "the hold did not stop the run"}
+					return UnitFailed{"the hold did not stop the run"}
 				}
 				let _ = hold.Release(store, memory.OwnerRole(), int64(6)) catch {
 				case memory.InvalidInput | memory.StoreFailed:
-					return UnitFailed{Reason: "release"}
+					return UnitFailed{"release"}
 				}
 			}
 			state = try Drive(store, ws, hands, "/briefs/b.json", int64(1), k)
@@ -718,11 +718,11 @@ func lawDrive(fixRound int, verdict int, rounds int, stops []int, holdAt bool, b
 	}
 	let steps = store.GetUnitSteps("unit-greet") catch {
 	case memory.StoreFailed as f:
-		return UnitFailed{Reason: f.Reason}
+		return UnitFailed{f.Reason}
 	}
 	let metered = store.GetMeterLines(memory.MeterFilter{Unit: "greet", Session: ""}) catch {
 	case memory.StoreFailed as f:
-		return UnitFailed{Reason: f.Reason}
+		return UnitFailed{f.Reason}
 	}
 	lawRun{told: told.Get(), state: state, steps: steps, copies: Copies(ws), turns: turns.Get(), checks: checks.Get(), metered: metered}
 }
@@ -747,9 +747,9 @@ law AnAskRunsNoTurn(seed int) {
 	with context {
 		fs.Files:         mem,
 		fs.Writes:        mem,
-		exec.Runner:      exec.Script{Results: Map[string, exec.Result]{}},
+		exec.Runner:      exec.Script{Map[string, exec.Result]{}},
 		tools.Approver:   tools.AlwaysApprove,
-		tools.KernelPort: tools.ScriptedKernelPort{Engine: kernel.NewScriptedEngine(Map[string, kernel.ScriptedOutcome]{})},
+		tools.KernelPort: tools.ScriptedKernelPort{kernel.NewScriptedEngine(Map[string, kernel.ScriptedOutcome]{})},
 	} {
 		let driven = Drive(store, ws, hands, "/briefs/b.json", int64(1), k) catch {
 		case UnitFailed:
@@ -817,9 +817,9 @@ func goLawNets() LiveNets fails UnitFailed {
 	let answer = providers.GoReply{Text: "read it", Calls: []llm.Call{}, Input: 100, Output: 10, CacheRead: 0}
 	let pol = providers.ValidateEndpointPolicy(providers.EndpointSpec{Driver: adapter.OpenCodeGoDirect, OriginOverride: option.None, PathOverride: option.None, ExtraHeaders: []http.Field{}, EnvVars: []providers.EnvEntry{}, ChatGPTAccountID: option.None, Gate: providers.DefaultOfficialSupportGate()}) catch {
 	case providers.DirectProviderError:
-		return UnitFailed{Reason: "the fake's policy"}
+		return UnitFailed{"the fake's policy"}
 	}
-	let auth = providers.BearerAuth{Token: config.NewRedacted("sk-law")}
+	let auth = providers.BearerAuth{config.NewRedacted("sk-law")}
 	let net = providers.NewInMemoryProviderNet(pol, session.AccountID("opencode-go"), auth, func(req http.Request) http.Response needs http.Streaming {
 		let body = match req.Body {
 		case http.Buffered as b:
@@ -830,7 +830,7 @@ func goLawNets() LiveNets fails UnitFailed {
 		providers.GoResponse(req, if strings.Contains(body, "\"role\":\"tool\"") { answer } else { read })
 	}) catch {
 	case providers.DirectProviderError | http.InvalidClient:
-		return UnitFailed{Reason: "the fake's net"}
+		return UnitFailed{"the fake's net"}
 	}
 	LiveNets{Nets: Map[string, LiveNet]{"opencode-go": LiveNet{Net: net, Auth: auth}}, Clock: direct.NewStepClock(int64(0), int64(100))}
 }
@@ -905,27 +905,27 @@ func changeOf(ws Workspace, dir string, made string) string fails UnitFailed nee
 	case fs.NotFound | fs.Denied | fs.Failed:
 		let text = ChangeText(ws.Origin(), dir) catch {
 		case WorkspaceFailed as f:
-			return UnitFailed{Reason: f.Reason}
+			return UnitFailed{f.Reason}
 		}
 		return if text == "" { "(no change)" } else { text }
 	}
 	let _ = isGit
 	let at = exec.Runner.Run(exec.New("git", []string{"-C", ws.Origin(), "rev-parse", "HEAD"})) catch {
 	case exec.NotFound | exec.Denied | exec.Failed:
-		return UnitFailed{Reason: "git rev-parse cannot run in \(ws.Origin())"}
+		return UnitFailed{"git rev-parse cannot run in \(ws.Origin())"}
 	}
 	let base = if CommitOf(made) != "" { CommitOf(made) } else { strings.TrimSpace(at.Stdout) }
 	let log = exec.Runner.Run(exec.New("git", []string{"-C", dir, "log", "--format=commit %H %s", "\(base)..HEAD"})) catch {
 	case exec.NotFound | exec.Denied | exec.Failed:
-		return UnitFailed{Reason: "git log cannot run in \(dir)"}
+		return UnitFailed{"git log cannot run in \(dir)"}
 	}
 	let diff = exec.Runner.Run(exec.New("git", []string{"-C", dir, "diff", base})) catch {
 	case exec.NotFound | exec.Denied | exec.Failed:
-		return UnitFailed{Reason: "git diff cannot run in \(dir)"}
+		return UnitFailed{"git diff cannot run in \(dir)"}
 	}
 	let added = exec.Runner.Run(exec.New("git", []string{"-C", dir, "ls-files", "--others", "--exclude-standard"})) catch {
 	case exec.NotFound | exec.Denied | exec.Failed:
-		return UnitFailed{Reason: "git ls-files cannot run in \(dir)"}
+		return UnitFailed{"git ls-files cannot run in \(dir)"}
 	}
 	let untracked = strings.TrimSpace(added.Stdout)
 	"against \(base)\n" + log.Stdout + diff.Stdout + (if untracked == "" { "" } else { "new files git does not track yet:\n\(untracked)\n" })
@@ -1016,7 +1016,7 @@ law AGitWorkspaceIsTheTreeItself(seed int) {
 	let took = "1111111111111111111111111111111111111111"
 	let now = "2222222222222222222222222222222222222222"
 	let git = func(dir string, args []string) string { exec.Key(exec.New("git", slices.Concat([]string{"-C", dir}, args))) }
-	let run = exec.Script{Results: Map[string, exec.Result]{
+	let run = exec.Script{Map[string, exec.Result]{
 		git("/nope", []string{"rev-parse", "--show-toplevel"}):                         exec.Result{Status: 128, Stdout: "", Stderr: "fatal: not a git repository"},
 		git("/lane", []string{"rev-parse", "--show-toplevel"}):                         exec.Result{Status: 0, Stdout: "/lane\n", Stderr: ""},
 		exec.Key(exec.New("sh", []string{"-c", KeepAtlasOutOfGit(), "keep", "/lane"})): exec.Result{Status: 0, Stdout: "", Stderr: ""},

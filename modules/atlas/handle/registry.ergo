@@ -104,7 +104,7 @@ func MarkHanded(s RegistryState, callID HandleID, spawnedID HandleID) RegistrySt
 	case option.Some[WakeHandle] as cur:
 		cur.Value
 	case option.None:
-		return HandleNotFound{ID: callID}
+		return HandleNotFound{callID}
 	}
 	if h.Kind != KindCall {
 		return InvalidHandleTransition{ID: callID, From: h.Disposition, Action: "mark_handed"}
@@ -115,7 +115,7 @@ func MarkHanded(s RegistryState, callID HandleID, spawnedID HandleID) RegistrySt
 	let next = WakeHandle{
 		..h,
 		Disposition: DispHanded,
-		StartedID:   option.Some[HandleID]{Value: spawnedID},
+		StartedID:   option.Some[HandleID]{spawnedID},
 		WakeEmitted: false,
 	}
 	RegistryState{..s, Handles: s.Handles.Put(callID, next)}
@@ -127,7 +127,7 @@ func SettleHandle(s RegistryState, id HandleID, disp Disposition) (RegistryState
 	case option.Some[WakeHandle] as cur:
 		cur.Value
 	case option.None:
-		return HandleNotFound{ID: id}
+		return HandleNotFound{id}
 	}
 	if !IsOpen(h.Disposition) {
 		return (s, false)

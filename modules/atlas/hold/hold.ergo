@@ -63,7 +63,7 @@ func execHold(store memory.Store, id string, atMs int64, cmd memory.Command) fai
 	case memory.StoreFailed as f:
 		return f
 	case memory.NotFound | memory.AlreadyExists | memory.InvalidTransition | memory.CommandReused | memory.LeaseFenced | memory.ThreadDomainErr | memory.SubagentDomainErr | memory.HandleDomainErr | memory.LimitDomainErr | memory.RequestDomainErr | memory.CutoverDomainErr:
-		return memory.StoreFailed{Reason: "the ledger refused \(id)"}
+		return memory.StoreFailed{"the ledger refused \(id)"}
 	}
 }
 
@@ -74,7 +74,7 @@ func Down(store memory.Store, who string, why string, atMs int64) memory.OwnerHo
 	case option.Some[memory.OwnerHold] as h:
 		h.Value
 	case option.None:
-		memory.StoreFailed{Reason: "the hold was not kept"}
+		memory.StoreFailed{"the hold was not kept"}
 	}
 }
 
@@ -82,10 +82,10 @@ func Down(store memory.Store, who string, why string, atMs int64) memory.OwnerHo
 func Release(store memory.Store, who string, atMs int64) bool fails memory.InvalidInput | memory.StoreFailed {
 	match try store.GetOwnerHold() {
 	case option.Some[memory.OwnerHold] as h:
-		try execHold(store, "hold-release-\(h.Value.SinceMs)-\(atMs)-\(crc32.Checksum(who))", atMs, memory.CmdReleaseHold{Who: who})
+		try execHold(store, "hold-release-\(h.Value.SinceMs)-\(atMs)-\(crc32.Checksum(who))", atMs, memory.CmdReleaseHold{who})
 		true
 	case option.None:
-		try execHold(store, "hold-release-none-\(atMs)-\(crc32.Checksum(who))", atMs, memory.CmdReleaseHold{Who: who})
+		try execHold(store, "hold-release-none-\(atMs)-\(crc32.Checksum(who))", atMs, memory.CmdReleaseHold{who})
 		false
 	}
 }
@@ -107,7 +107,7 @@ func firstHold() HoldWorld {
 }
 
 func holdOf(w HoldWorld) option.Option[memory.OwnerHold] {
-	if w.Held { option.Some[memory.OwnerHold]{Value: memory.OwnerHold{Who: memory.OwnerRole(), Why: "model", SinceMs: int64(0)}} } else { option.None }
+	if w.Held { option.Some[memory.OwnerHold]{memory.OwnerHold{Who: memory.OwnerRole(), Why: "model", SinceMs: int64(0)}} } else { option.None }
 }
 
 func holdSound(s HoldWorld, a HoldAct) machines.Decision[HoldWorld, string] {
