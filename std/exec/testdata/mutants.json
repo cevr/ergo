@@ -536,6 +536,18 @@
       "killers": [
         "std/exec:law:confinedHeld.ConfineNarrowsAHeldHost"
       ]
+    },
+    {
+      "name": "exec-sandbox-helper-kept-for-a-path",
+      "origin": "wf10 NB2-GIVES-THE-GO-ROUTES-VERDICT-FOR-THE-LAWS-THAT-RUN-GIT-IN-THEIR-CASE-FOLDER r1",
+      "file": "runtime/v1/exec/exec_sandbox_linux.go",
+      "decl": "execHelperFor",
+      "from": "\tif ok && !h.holds(root) {\n",
+      "to": "\tif ok && false {\n",
+      "rule": "A sandbox belongs to a folder, not to a path: a folder removed and made again (or another renamed onto its path) at a root whose helper ran a command gets a helper of its own, so its commands write in it (law confinedHeld.ConfineSeesAFolderMadeAgain).",
+      "killers": [
+        "std/exec:law:confinedHeld.ConfineSeesAFolderMadeAgain"
+      ]
     }
   ]
 }

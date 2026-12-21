@@ -71,6 +71,7 @@ const (
 	sbSysMountSetattr      = 442
 	sbAtRecursive          = 0x8000
 	sbMountAttrReadOnly    = 0x1
+	sbOPath                = 0x200000 // O_PATH (asm-generic/fcntl.h; syscall names none)
 )
 
 // execSandboxReexecs counts the helpers started: one re-exec of this
@@ -97,6 +98,40 @@ type execHelper struct {
 	cmd   *exec.Cmd
 	mu    sync.Mutex // one command at a time on conn
 	conn  *net.UnixConn
+	// folder is the folder the helper was started for, held open
+	// (O_PATH) while the helper lives, so its inode cannot be given to
+	// another folder; nil when it could not be opened.
+	folder *os.File
+}
+
+// execHelperFolder opens the folder root as the helper's record holds it:
+// O_PATH, so it neither reads nor writes it; nil when it cannot be opened
+// (the helper's bind then fails and says why).
+func execHelperFolder(root string) *os.File {
+	fd, err := syscall.Open(root, sbOPath|syscall.O_DIRECTORY|syscall.O_CLOEXEC, 0)
+	if err != nil {
+		return nil
+	}
+	return os.NewFile(uintptr(fd), root)
+}
+
+// holds reports whether the path root still names the folder h was
+// started for: the same file, which still has a link. A sandbox belongs
+// to a folder, not to a path: a folder removed and made again (or another
+// renamed onto its path) at root is not the one h's bind holds, and the
+// kernel detached that bind when the folder went.
+func (h *execHelper) holds(root string) bool {
+	if h.folder == nil {
+		return false
+	}
+	var held, now syscall.Stat_t
+	if syscall.Fstat(int(h.folder.Fd()), &held) != nil || held.Nlink == 0 {
+		return false
+	}
+	if syscall.Stat(root, &now) != nil {
+		return false
+	}
+	return held.Dev == now.Dev && held.Ino == now.Ino
 }
 
 // execHelpers holds the helper of each folder that ran a command and has
@@ -111,11 +146,20 @@ var execHelpers = struct {
 func execHelperFor(root string) (*execHelper, error) {
 	execHelpers.Lock()
 	h, ok := execHelpers.m[root]
+	var gone *execHelper
+	if ok && !h.holds(root) {
+		// The folder at root is not the one h was started for: h ends,
+		// and the folder now there gets a helper of its own.
+		gone, ok = h, false
+	}
 	if !ok {
-		h = &execHelper{ready: make(chan struct{})}
+		h = &execHelper{ready: make(chan struct{}), folder: execHelperFolder(root)}
 		execHelpers.m[root] = h
 	}
 	execHelpers.Unlock()
+	if gone != nil {
+		gone.end()
+	}
 	if !ok {
 		h.start(root)
 		close(h.ready)
@@ -137,7 +181,16 @@ func execSandboxEnd(root string) {
 	if !ok {
 		return
 	}
+	h.end()
+}
+
+// end ends the helper h, out of execHelpers already, and lets go of its
+// folder; it returns once the helper is reaped.
+func (h *execHelper) end() {
 	<-h.ready
+	if h.folder != nil {
+		_ = h.folder.Close()
+	}
 	if h.conn == nil {
 		return
 	}

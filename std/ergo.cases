@@ -5,6 +5,7 @@ property github.com/cevr/ergo/std/datafile.TSVMapsAsCSVWithTabs tape h1:1nvkQw6t
 property github.com/cevr/ergo/std/exec.MemPTYProcsAgreeWithGo tape h1:JPnbhtCQE7SltdMSvRHE2dshAdXUQ3ZdfUHWLamG6dw= -
 property github.com/cevr/ergo/std/exec.MemTerminalsAndPipesAgreeWithGo tape h1:ky6E3LMiimgi8Gv7REA4gQDgjiUEBS4P/Rr3z009Kmw= -
 property github.com/cevr/ergo/std/exec.WaitForViaAgreesWithGoUnderVirtualClock tape h1:Zm5XQl7/cgCimoU0oYRAHcxkZTZ++6zCEUwoZ3ocsNg= -
+property github.com/cevr/ergo/std/exec.confinedHeld.ConfineSeesAFolderMadeAgain/under/confinedOnTestFolder tape h1:biZSklJ0JNM4bZs5OS3480bqU0gp+5vsu0UqmdWJgsM= 0,0,0,1
 property github.com/cevr/ergo/std/fs.LinkMakesOneFile tape h1:IJp3Rkvtn3tsz2v14JUHfqz4ougANDYLOOxjhBa7vh4= -
 property github.com/cevr/ergo/std/fs.LinkMakesOneFile tape h1:FHXscIUlW7Lazq+AIyJdhaxUSvwzPVk3oW/PgdoWED8= -
 property github.com/cevr/ergo/std/json.JSON5PrintedFormsReadBack tape h1:yDshXzHGBAV9gpCFEj+oa2X80t9AXjTI7hxnUiv0o/8= 2,1,1
