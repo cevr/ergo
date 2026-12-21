@@ -45,6 +45,7 @@ property compiler/nb2/fromcheck.BareMemberLawTrailingBlockAndGenericOpsRun tape 
 property compiler/nb2/fromcheck.ClosuresInASliceOverARowVariableRun tape h1:o98CGi/2TZWaDGbg3PGACa27MW2V0L0b2jV/flDMS5E= -
 property compiler/nb2/fromcheck.ContextLiteralWithNeedsHeaderConvertsToValue tape h1:BDL3wF4nfCJUf/TydBaD/zHf9f+xJzDzLxclQG8cH+U= -
 property compiler/nb2/fromcheck.ContextNeedingTestLoopbackRunsItsLaw tape h1:1tEBvtKfuK5rkd1Nd25SheGPJjsiSXjcxinLJgh7ONc= -
+property compiler/nb2/fromcheck.ExternFunctionArgumentTakesTheRowsHandle tape h1:QgisQsOUeh0VOeS9wvWOZsY7i87kQZDoDmrgeBlxhLQ= 0,4
 property compiler/nb2/fromcheck.FuncRangeInLawBodyPropagatesTriedFailure tape h1:pOImDEdpx7IsUMFNQbctNMA656EToS8PYiCWbQ/ypuE= 1,8000000000000000
 property compiler/nb2/fromcheck.GenericProviderBindsItsOperationsAtItsInstance tape h1:KFMiPayI38EYl6pEKs9gZMERpju0XvPmGBYB2mljFpU= -
 property compiler/nb2/fromcheck.ImportedMachineInitialValueLowersAndRuns tape h1:BlCzkMNGPToTaBCs9XNN4X5uaIa7WF6p0s6o5JEza3w= -
