@@ -1,0 +1,36 @@
+// Package b is a scratch repro.
+
+type NotFound { ID int }
+
+type Closed { ID int }
+
+type Broken { Reason string }
+
+type Store {
+	Close(id int) int fails NotFound | Closed | Broken,
+	All() int fails Broken,
+
+	law NoTask(n int) {
+		let id = (try All()) + 1
+		Close(id) catch {
+		case NotFound as f:
+			return f.ID == id
+		case Closed as c:
+			return c
+		case Broken as b:
+			return b
+		}
+		false
+	},
+}
+
+type Mem { k int } implements Store
+
+func Close(m Mem, id int) int fails NotFound | Closed | Broken {
+	if id > m.k {
+		return NotFound{ID: id}
+	}
+	Closed{ID: id}
+}
+
+func All(m Mem) int fails Broken { m.k }
