@@ -1,0 +1,35 @@
+import strings
+
+// ergo:wait none (vouched: memmem reads its two arguments and nothing else)
+extern c libc type P
+
+// ergo:wait none (vouched: memmem reads its arguments and answers NULL when n is not in h)
+extern c libc.memmem func cFind(h string, n string) Option[P] needs c.Foreign
+
+// ergo:wait none (vouched: time reads its argument and writes the clock there when not NULL)
+extern c libc.time func cTime(t Option[P]) int64 needs c.Foreign
+
+// Find is whether n is a substring of h and the library's clock. Its one
+// law: cFind answers None exactly when n is not in h, and C's time(NULL)
+// is above zero.
+type Find {
+	Of(h string, n string) Option[P],
+	Now() int64,
+
+	law ANullResultIsNone(h string, n string) {
+		(n == "" || (Of(h, n) == None) == !strings.Contains(h, n)) && Now() > 0
+	},
+}
+
+// CFind is Find answered by the C library.
+type CFind {} implements Find
+
+// Of calls the C library's memmem.
+func Of(_ CFind, h string, n string) Option[P] needs c.Foreign {
+	cFind(h, n)
+}
+
+// Now calls the C library's time with NULL.
+func Now(_ CFind) int64 needs c.Foreign {
+	cTime(None)
+}

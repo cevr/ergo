@@ -235,7 +235,7 @@ func externCTypeWord(pb mut Pb, pkg int, t dense.ID[store.TKey]) bool fails Refu
 	}
 	if k == store.KForeign || k == store.KInstance {
 		let (path, name, targs) = expr.ImportedRec(s, d.K, t)
-		if (path == "prelude" || path == "core" || path == "-") && name == "Option" && targs.Len() == 1 {
+		if (path == "prelude" || path == "core" || path == "-" || path == "option") && name == "Option" && targs.Len() == 1 {
 			let a = targs[0]
 			if store.KindOfType(s, a) == store.KNamed {
 				return try externCOpaqueTypeName(pb, pkg, store.TypeNameText(s, store.ArgOf(s, a)))
