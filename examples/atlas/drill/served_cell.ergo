@@ -1,0 +1,187 @@
+import exec
+import github.com/cevr/ergo/modules/atlas/kernel/worker
+import json
+import strings
+
+// ServedCellRig is how the served cell drill runs atlas: the executable, the store every daemon shares, the control socket the successor takes over by, the folder of the unit's brief and of the worker program, and the mark only the worker process is given.
+type ServedCellRig {
+	Exe       string,
+	StorePath string,
+	Control   string,
+	Dir       string,
+	Mark      string,
+}
+
+// ServedCellVM is the VM of the drill's kernel worker: the scripted VM, but a cell whose code is `mark` ends on the worker's mark, which its process was started with and no daemon knows, so an answer that holds it came from that process.
+type ServedCellVM {
+	vm   worker.Scripted,
+	mark string,
+} implements worker.VM
+
+// NewServedCellVM is a drill worker's VM with no cell, marked mark.
+func NewServedCellVM(mark string) ServedCellVM { ServedCellVM{vm: worker.NewScripted(), mark: mark} }
+
+func Open(v ServedCellVM, session string, clock int64, seed int64, heapBytes int64) { v.vm.Open(session, clock, seed, heapBytes) }
+
+func Start(v ServedCellVM, cell string, code string, given worker.Given) worker.Stop {
+	if code == "mark" {
+		return worker.Stop{Output: []string{}, Omitted: 0, OmittedAt: 0, How: worker.StopEnded{Values: []json.Value{json.Str{Value: v.mark}}, Bindings: []string{}, Attached: []string{}}}
+	}
+	v.vm.Start(cell, code, given)
+}
+
+func Settle(v ServedCellVM, n int, ok bool, value json.Value) { v.vm.Settle(n, ok, value) }
+
+func SettleHeld(v ServedCellVM, n int, handle string, tool string, message string) { v.vm.SettleHeld(n, handle, tool, message) }
+
+func Resume(v ServedCellVM, cell string) worker.Stop { v.vm.Resume(cell) }
+
+func Cut(v ServedCellVM, cell string) []json.Raw { v.vm.Cut(cell) }
+
+func Interrupt(v ServedCellVM, cell string) { v.vm.Interrupt(cell) }
+
+func Snapshot(v ServedCellVM, delta bool) worker.Snapshot { v.vm.Snapshot(delta) }
+
+func Restore(v ServedCellVM, bindings []worker.Binding) []string { v.vm.Restore(bindings) }
+
+func Close(v ServedCellVM) { v.vm.Close() }
+
+// servedCellFiles are the unit's repository, its brief, its two scripts and the kernel worker's program: the implementor evaluates one cell with the kernel tool and says what it answered, the one check passes, the verifier answers ready; the program is atlas as the drill's own worker (`served-cell-drill CONTROL worker MARK`).
+func servedCellFiles(r ServedCellRig) Map[string, string] {
+	let call = "{\"id\":\"k1\",\"name\":\"kernel\",\"args\":\"{\\\"action\\\":\\\"eval\\\",\\\"cell_id\\\":\\\"c1\\\",\\\"code\\\":\\\"mark\\\"}\"}"
+	let brief = "{\"unit\":\"cell\",\"repo\":\"repo\",\"workspace\":\"temp\",\"base\":\"\",\"prompt\":\"run one kernel cell\",\"implementor\":{\"family\":\"anthropic\",\"model\":\"\",\"script\":\"impl.json\"},\"checks\":[{\"name\":\"none\",\"argv\":[\"true\"]}],\"verifier\":[{\"family\":\"codex\",\"model\":\"\",\"script\":\"verify.json\"}],\"maxRounds\":1,\"spend\":{\"input\":0,\"output\":0}}"
+	Map[string, string]{
+		"\(r.Dir)/repo/readme.txt": "one cell\n",
+		"\(r.Dir)/impl.json":       "{\"rounds\":[[{\"text\":\"\",\"calls\":[\(call)]},{\"text\":\"c1 answered {{result k1}}\",\"calls\":[]}]]}",
+		"\(r.Dir)/verify.json":     "{\"rounds\":[[{\"text\":\"ready: the cell ran\",\"calls\":[]}]]}",
+		"\(r.Dir)/b.json":          brief,
+		"\(r.Dir)/worker":          "#!/bin/sh\nexec \"\(r.Exe)\" --store :memory: served-cell-drill \(r.Control) worker \(r.Mark)\n",
+	}
+}
+
+// servedCellHeard is what one line of the serving daemon says about the drill's unit run: nothing yet, that it was handed back, or that it cannot go on (the daemon's worker left it standing, or failed).
+type servedCellHeard = servedCellNothing{} | servedCellHandedBack{} | servedCellStuck{Why string}
+
+// servedCellHear reads line for run: a line of the daemon's worker ends the wait whatever it says, so a run that failed or was left standing ends the drill, never hangs it.
+func servedCellHear(run string, line string) servedCellHeard {
+	if !strings.HasPrefix(line, "work: ") {
+		return servedCellNothing
+	}
+	if strings.HasPrefix(line, "work: \(run) handed back: ") {
+		return servedCellHandedBack
+	}
+	servedCellStuck{Why: line}
+}
+
+// servedCellWait reads lines until one ends the wait for run's end, and says how: the first line of the daemon's worker decides, and lines that end before one are a daemon that ended.
+func servedCellWait(run string, lines []string) servedCellHeard {
+	for _, l in lines {
+		let heard = servedCellHear(run, l)
+		if heard != servedCellNothing {
+			return heard
+		}
+	}
+	servedCellNothing
+}
+
+// TheDrillsWaitEndsAtTheWorkersFirstLine: over a daemon's output of quiet lines and then one line of its worker, the wait goes on through every quiet line and ends at the worker's line: handed back for the drill's own run alone, stuck with the line itself for a failed pass, a held run or another run.
+law TheDrillsWaitEndsAtTheWorkersFirstLine(quiet int where 0 <= quiet && quiet <= 4, kind int where 0 <= kind && kind <= 3) {
+	let mut lines = []string{}
+	for i in 0..quiet {
+		lines = lines.Append([]string{"serving epoch=1", "kernel: worker life began", "tree started: work", "unit-cell handed back: ready"}[i])
+	}
+	let waits = servedCellWait("unit-cell", lines) == servedCellNothing
+	let last = []string{"work: unit-cell handed back: ready, checks none passed", "work: failed: the implementor's round 1 failed", "work: unit-cell held before verifier round 1", "work: unit-other handed back: ready"}[kind]
+	let want servedCellHeard = if kind == 0 { servedCellHandedBack } else { servedCellStuck{Why: last} }
+	waits && servedCellWait("unit-cell", lines.Append(last).Append("work: unit-cell handed back: late")) == want
+}
+
+// servedCellTell says a line the daemon wrote of its kernel workers, as the drill's own.
+func servedCellTell(line string, out func(line string)) {
+	if strings.HasPrefix(line, "kernel: ") {
+		out("served cell: \(strings.TrimPrefix(line, "kernel: "))")
+	}
+}
+
+// servedCellServe starts `atlas serve` with args, its standard error in its standard output, in the order the daemon wrote them.
+func servedCellServe(sessions exec.Sessions, r ServedCellRig, role string, args []string) exec.Running fails DrillFailed {
+	let c = exec.New(r.Exe, []string{"--store", r.StorePath, "serve"}.Concat(args))
+	sessions.StartInteractive(c, exec.Streams{Stdout: exec.ToCaller, Stderr: exec.ToStdout}) catch {
+	case exec.NotFound as e:
+		return startFailed(role, "not found: \(e.Name)")
+	case exec.Denied as e:
+		return startFailed(role, "denied: \(e.Name)")
+	case exec.Failed as e:
+		return startFailed(role, e.Reason)
+	}
+}
+
+// servedCellSteps is the part the drill reads of the answer of unit-run: the run's recorded steps.
+type servedCellSteps { Steps []string }
+
+// servedCellAnswer asks the daemon at url for the run the drill already asked for (a second unit-run of the same brief starts nothing: it reads the steps the ledger recorded) and gives what the implementor's turn said.
+func servedCellAnswer(runner exec.Runner, r ServedCellRig, url string) string fails DrillFailed {
+	let text = try runQuiet(runner, "owner", r.Exe, servedCellAsk(r, url))
+	let read = json.Decode(json.Codec[servedCellSteps]{MaxBytes: 1048576, MaxDepth: 16}, text) catch {
+	case _:
+		return startFailed("owner", "unit-run answered no steps: \(strings.TrimSpace(text))")
+	}
+	for _, s in read.Steps {
+		let at = strings.Index(s, "): ")
+		if strings.HasPrefix(s, "implementor round 1 ") && at >= 0 {
+			return s.Slice(at+3, s.Len())
+		}
+	}
+	startFailed("owner", "the run recorded no implementor's turn")
+}
+
+func servedCellAsk(r ServedCellRig, url string) []string {
+	[]string{"--store", ":memory:", "remote", url, "unit-run", "--brief", "\(r.Dir)/b.json"}
+}
+
+// ServedCellDrill runs one kernel cell through `serve --control` with no model gateway: the owner asks for a unit run whose implementor is scripted to call the kernel tool, the daemon runs its cell in a worker process (r's worker program), and the drill prints the lines the daemon wrote of its kernel workers, read from its supervision tree, and the cell's answer as the run's ledger recorded it. It then cuts the daemon over to a successor, so the daemon's quiesce drains its cells, and shows what the tree held then and that both daemons ended. It waits only for the run's end, the daemons' own lines that ServeDrill waits for, and their exits; a daemon it started is stopped with the drill, however the drill ends.
+func ServedCellDrill(sessions exec.Sessions, runner exec.Runner, r ServedCellRig, write func(files Map[string, string]) fails DrillFailed, out func(line string)) fails DrillFailed {
+	try write(servedCellFiles(r))
+	let program = "\(r.Dir)/worker"
+	let _ = try runQuiet(runner, "worker", "chmod", []string{"+x", program})
+	let old = try servedCellServe(sessions, r, "old", []string{"--http", "127.0.0.1:0", "--control", r.Control, "--worker", program})
+	let addr = echoUntil(old, "old", "serving epoch=1", func(_ string) {})
+	if addr == "" {
+		return startFailed("old", "no address")
+	}
+	let url = "http://\(addr)/rpc"
+	let _ = try runQuiet(runner, "owner", r.Exe, servedCellAsk(r, url))
+	let mut heard servedCellHeard = servedCellNothing
+	for line in old.Lines() {
+		servedCellTell(line.Text, out)
+		heard = servedCellWait("unit-cell", []string{line.Text})
+		if heard != servedCellNothing {
+			break
+		}
+	}
+	match heard {
+	case servedCellHandedBack:
+	case servedCellNothing:
+		return startFailed("old", "ended before the run did")
+	case servedCellStuck as s:
+		return startFailed("old", s.Why)
+	}
+	out("served cell: \(try servedCellAnswer(runner, r, url))")
+	let next = try servedCellServe(sessions, r, "new", []string{"--take-over", r.Control, "--worker", program})
+	let _ = echoUntil(next, "new", "waiting for the handover", func(_ string) {})
+	try signalDaemon(runner, "old", old, "USR1")
+	for line in old.Lines() {
+		servedCellTell(line.Text, out)
+		if strings.HasPrefix(line.Text, "rolled back: ") {
+			return startFailed("old", line.Text)
+		}
+		if line.Text == "tree stopped" {
+			out("old: tree stopped")
+		}
+	}
+	out("old: exit \(old.Wait())")
+	let _ = echoUntil(next, "new", "serving epoch=2", func(_ string) {})
+	try signalDaemon(runner, "new", next, "TERM")
+	let _ = echoUntil(next, "new", "", func(_ string) {})
+	out("new: exit \(next.Wait())")
+}
