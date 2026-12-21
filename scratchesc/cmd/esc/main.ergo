@@ -1,0 +1,21 @@
+import io
+
+type Lt {
+	L() int,
+}
+
+type IL { v int } implements Lt
+
+func L(x IL) int { x.v }
+
+func mk() func() int needs Lt {
+	func() int { Lt.L() }
+}
+
+func main() needs io.Console {
+	let f = with context { Lt: IL{v: 10} } { mk() }
+	with context { Lt: IL{v: 20} } {
+		io.Console.Println("inside a second context: \(f())")
+	}
+	io.Console.Println("outside every context: \(f())")
+}
