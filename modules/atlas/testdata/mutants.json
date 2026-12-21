@@ -8373,8 +8373,8 @@
       "name": "atlas-unitrun-scripted-reply-quotes-another-calls-result",
       "origin": "ATLAS-A-SERVED-CELL-RUNS-FROM-A-SCRIPTED-TURN-IN-A-DRILL-CASE",
       "file": "modules/atlas/unitrun/run.ergo",
-      "from": "\t\tmatch results.Get(id) {\n",
-      "to": "\t\tmatch results.Get(if results.Has(id) { \"k0\" } else { id }) {\n",
+      "from": "\t\tlet id = after.Slice(0, end)\n",
+      "to": "\t\tlet id = if after.Slice(0, end) == \"k1\" { \"k0\" } else { after.Slice(0, end) }\n",
       "rule": "A quote in a scripted reply gives the result of the call it names, never another call's.",
       "killers": [
         "modules/atlas/unitrun:law:AScriptedReplyQuotesItsOwnCallsResults"
