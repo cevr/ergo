@@ -964,6 +964,7 @@ func registerDeclsForPkg(prog mut Program, ctx mut CompileUnitCtx) ([]uint32, []
 			}
 		}
 	}
+	machineinitRegister(prog, ctx)
 	(varDeclNodes, fnDeclNodes, refinedDecls)
 }
 
@@ -1155,6 +1156,7 @@ func compileVarInitBodies(prog mut Program, ctx mut CompileUnitCtx, varNodes []u
 		prog.Fns[int(fnIdx)].CodeLen = CurrentPC(*prog) - startPC
 		prog.Fns[int(fnIdx)].SlotCount = fb.SlotCount
 	}
+	machineinitCompile(prog, ctx)
 }
 
 func compileDeclFnBodies(prog mut Program, ctx mut CompileUnitCtx, fnNodes []uint32) {
