@@ -96,6 +96,29 @@ The contract that the lowering builds (part 2):
 | `_state(h, &s)` | Gives OK, or STOPPED once the actor has ended | `s` is the caller's (dup_state) |
 | `_stop(h, &failure)`, `_drain(h, &failure)` | Give OK, or FAILED | On FAILED, `failure` is the caller's own reference to the exit's failure |
 
+**The lowering of the closure form (AR-4b part 2; the root's ruling of 2026-12-21: one form of an actor's step for both tiers).** One MIR serves the interpreter tier and the compiled tier, so the step is written once, as the turn closure, and the mailbox loop is written twice: once in C (`actor.c` with `actor_clo.c`'s hooks) and once in the interpreter's model of it (`interp/actor.ergo`). There is no runner task in the MIR.
+
+- **The turn** (`fromcheck/actorclo.ergo`, one function per start instance, over start's `step`, `kind`, `next`, `out`, `delay`, `workOf`, `hasWork`, `hasExit` and its capabilities): it takes `ErgoActorTurn` (a pair of words, both owned), reads S and E out of their boxes and drops the boxes, runs `step(s, e)`, then `kind(d)`, runs `out(d)` for an Emit, a Tell and a Done before it answers (rule 17), and answers `ErgoActorTurnOut` `{kind, next box or 0, box of d}`. A failing step answers at tag 1 with the box of its F. Whatever the turn does not lower yet it answers with kind 7 and the box of the refusal's text: actor.c ends the actor DEFECTED on a kind it does not know, and the interpreter's loop ends it refused by that text (`m_refuse`'s rule). The refusals that stay in the turn by name: an exit action on a transition or at Done (AR-7), a timer or a work on the next state (AR-6). A message word of 0 is the end probe: the interpreter's loop runs it once at a Stop or a drained queue, and the turn answers kind 7 when the last state has an exit action (AR-7), else kind 3; actor.c never sends it (G9: its end has no hook, so AR-7 adds one to `actor_clo.c`).
+- **Words in the MIR** are `int` locals, and the MIR moves each one by hand: `ergo_actor_box_new(desc, v)` makes one (the emitter duplicates `v`'s references, because an `OExt` borrows), `ergo_actor_box_value(b)` reads the value out (a new reference: the emitter copies it from byte 8 and duplicates it), and `ergo_actor_box_drop(b)` drops one. rc.Insert never sees a word.
+- **Out parameters.** `_ask`, `_state`, `_stop` and `_drain` give a pair `(word, status)` in the MIR: the emitter passes the pair's address as the out parameter and stores the status register into its second field.
+
+| Operation (the MIR at the base) | In the closure form | Interpreter tier | Compiled tier |
+|---|---|---|---|
+| start (`m_new`, the runner task, `m_bind`) | `OClosure` of the turn, `ergo_actor_clo_start(turn, box of s0, capacity)` | The cell, and a runner fiber whose body is the model's loop (take, the turn, its decision, the end's actions, the end) | `ergo_actor_clo_start` |
+| Send (`m_send`) | `ergo_actor_clo_send(h, box of e)` | the model's Send | `_send` |
+| Ask (`m_ask`) | `ergo_actor_clo_ask(h, box of e)`: (answer box, status); FAILED fails F | the model's Ask; a failing step answers FAILED | `_ask` |
+| State, live (`m_state`, `m_live`) | `ergo_actor_clo_state(h)`: (state box, status); State reads the box either way, live fails Stopped on STOPPED | the model's read envelope; after the close, the last state once ended, STOPPED | `_state` |
+| Stop, halt, Drain (`m_stop`, `m_drain`) | `ergo_actor_clo_stop`, `ergo_actor_clo_drain`: (failure box, status); FAILED fails F (halt drops it) | the model's Stop and Drain, FAILED when a Send's step failed | `_stop`, `_drain` |
+| The runner's take, signal, get, commit, answer, end, refuse | gone from the MIR: the loop | the model's loop | actor.c's mailbox and `clo_step` |
+| A step's decision and `out` | inside the turn | the turn | the turn, called by `clo_step` |
+| The end's OnEnd actions, `final_set`, `end_take`, `end_next` | the loop | the model's loop | waits on AR-5's C rows (`ergo_actor_monitor` with a closure hook): emit refuses `ergo_actor_m_onend` by name |
+| The exit readers (AR-5: `m_ended`, `m_exit_kind`, `m_final`, `m_defect_text`, `m_defect`) and OnEnd (`m_onend`) | unchanged, on the handle | the model | refused by name: no `ergo_actor_clo_*` entry reads an exit (`ergo_actor_exit_of` gives actor.c's kinds and a borrowed word); they wait on an `ergo_actor_clo_exit` row (AR-5's C half) |
+| Changes and Held (AR-8: `m_changes_open`, `m_changes_next`, `m_changes_close`, `m_held`, `m_shown`) | unchanged, on the handle | the model | refused by name: actor.c has no change stream (G8) |
+| Timers, work, Feed (AR-6) | the first state's check at start, the next state's in the turn; Feed refused | refused by name | refused by name; AR-6 adds the after and work hooks to `actor_clo.c` |
+| Exit actions (AR-7) | at a transition and at Done in the turn; at the end in the end probe | refused by name | refused by name at a transition (kind 7); the end needs G9's hook |
+
+On darwin/arm64 every `ergo_actor_clo_*` and `ergo_actor_box_*` symbol is refused by name, because `actor_clo.c` is in `nativert.DarwinAbsent()` until the darwin sitting.
+
 The laws are in `compiler/nativert/actor_clo_test.c`, which make test-actor, test-actor-asan and test-actor-tsan run; actor.h declares the entries; nativeabi/actor.ergo has their ABI rows.
 
 **Prior art.**
