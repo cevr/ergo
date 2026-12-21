@@ -175,7 +175,7 @@ type KernelEngine {
 	// ended.
 	law CancelEndsTheTaskAndItsChildren(e Self, shape TaskCellShape, n int where 0 <= n && n <= 3, need int where 0 <= need && need <= 3, hold int where 0 <= hold && hold <= 3, killAt int where 0 <= killAt && killAt <= 6) {
 		let spawns = []CellStmt{CellSpawn{Need: need, Never: false}, CellSpawn{Need: 0, Never: true}}
-		let code = e.Render(CellProgram{Stmts: spawns.Concat(taskCellProgram(shape, n, need).Stmts)})
+		let code = e.Render(CellProgram{spawns.Concat(taskCellProgram(shape, n, need).Stmts)})
 		let req = taskLawReq("cancel-cell", "sess-cancel", code, hold)
 		let _ = e.Eval(req) catch { case KernelError: return false }
 		for _ in 0..killAt {
@@ -449,7 +449,7 @@ func evalTask(e ScriptedEngine, req EvalRequest, program []taskStmt) EvalResult 
 	}
 	let rep = stepBoundCut(req)
 	e.Cuts.Set(e.Cuts.Get().Put(req.CellID, rep))
-	EvalResult{Status: EvalHanded, ValueJSON: "null", Logs: "", ErrorKind: "", ErrorMessage: "the cell runs on as task \(req.CellID)", BindingsJSON: bindings, SnapshotBytes: bindings.Len(), HeldSteps: used, Cut: option.Some[CutReport]{Value: rep}, PostCutExecuted: false}
+	EvalResult{Status: EvalHanded, ValueJSON: "null", Logs: "", ErrorKind: "", ErrorMessage: "the cell runs on as task \(req.CellID)", BindingsJSON: bindings, SnapshotBytes: bindings.Len(), HeldSteps: used, Cut: option.Some[CutReport]{rep}, PostCutExecuted: false}
 }
 
 // Render is program in the scripted cell language.
@@ -485,7 +485,7 @@ func Eval(e ScriptedEngine, req EvalRequest) EvalResult fails KernelError {
 			BindingsJSON:    "{}",
 			SnapshotBytes:   2,
 			HeldSteps:       0,
-			Cut:             option.Some[CutReport]{Value: rep},
+			Cut:             option.Some[CutReport]{rep},
 			PostCutExecuted: false,
 		}
 	}
@@ -656,7 +656,7 @@ func RunCellWithEngine[E KernelEngine](engine E, reg handles.Registry, req EvalR
 	let safeReq = try PrepareEvalRequest(req)
 	let res = try engine.Eval(safeReq)
 	if res.PostCutExecuted {
-		return EngineFailure{Message: "invariant violation: the turn ran cell code past its hold"}
+		return EngineFailure{"invariant violation: the turn ran cell code past its hold"}
 	}
 	let mut nextReg = reg
 	let handOff = match res.Status {
@@ -716,25 +716,25 @@ func taskCellProgram(shape TaskCellShape, n int, need int) CellProgram {
 	match shape {
 	case AwaitInALoop:
 		for i in 0..(n + 1) {
-			stmts = stmts.Append(CellCall{Need: need, Never: false}).Append(CellSet{Name: "v\(i)"})
+			stmts = stmts.Append(CellCall{Need: need, Never: false}).Append(CellSet{"v\(i)"})
 		}
-		stmts = stmts.Append(CellReturn{Value: n})
+		stmts = stmts.Append(CellReturn{n})
 	case SpinLoop:
-		stmts = []CellStmt{CellSpin{Count: n*need + n, Forever: false}, CellCall{Need: need, Never: false}, CellSet{Name: "v0"}, CellSpin{Count: need, Forever: false}, CellReturn{Value: 1}}
+		stmts = []CellStmt{CellSpin{Count: n*need + n, Forever: false}, CellCall{Need: need, Never: false}, CellSet{"v0"}, CellSpin{Count: need, Forever: false}, CellReturn{1}}
 	case SpinForever:
-		stmts = []CellStmt{CellCall{Need: need, Never: false}, CellSet{Name: "v0"}, CellSpin{Count: 0, Forever: true}}
+		stmts = []CellStmt{CellCall{Need: need, Never: false}, CellSet{"v0"}, CellSpin{Count: 0, Forever: true}}
 	case NeverResolves:
 		for i in 0..n {
-			stmts = stmts.Append(CellCall{Need: need, Never: false}).Append(CellSet{Name: "v\(i)"})
+			stmts = stmts.Append(CellCall{Need: need, Never: false}).Append(CellSet{"v\(i)"})
 		}
-		stmts = stmts.Append(CellCall{Need: 0, Never: true}).Append(CellSet{Name: "late"})
+		stmts = stmts.Append(CellCall{Need: 0, Never: true}).Append(CellSet{"late"})
 	case SpawnsChildren:
 		for _ in 0..(n + 1) {
 			stmts = stmts.Append(CellSpawn{Need: need, Never: false})
 		}
-		stmts = stmts.Append(CellCall{Need: need, Never: false}).Append(CellSet{Name: "v0"}).Append(CellReturn{Value: 2})
+		stmts = stmts.Append(CellCall{Need: need, Never: false}).Append(CellSet{"v0"}).Append(CellReturn{2})
 	}
-	CellProgram{Stmts: stmts}
+	CellProgram{stmts}
 }
 
 // taskCellSteps is the steps a generated cell takes to end; -1 when it never
@@ -877,7 +877,7 @@ law RunCellHandedAndFilterLaw() {
 		Calls:   []CallJournalEntry{
 			CallJournalEntry{HandleID: "c-live", Tool: "subagents", Action: "start", Status: CallStarted, Summary: "background"},
 		},
-		Maps:         option.Some[MapCutJournal]{Value: MapCutJournal{Items: 4, Finished: 1, Pending: 1, Started: 1, NotStarted: 1, Remaining: 3}},
+		Maps:         option.Some[MapCutJournal]{MapCutJournal{Items: 4, Finished: 1, Pending: 1, Started: 1, NotStarted: 1, Remaining: 3}},
 		Sleeps:       []SleepCutEntry{},
 		LostBindings: []string{},
 	})
@@ -888,7 +888,7 @@ law RunCellHandedAndFilterLaw() {
 		ErrorKind:     "unfinished",
 		ErrorMessage:  "handed to background",
 		BindingsJSON:  "{\"h\":\"c-live\"}",
-		Cut:           option.Some[CutReport]{Value: cutRep},
+		Cut:           option.Some[CutReport]{cutRep},
 		LostOnRestore: []string{},
 	})
 	let eng = NewScriptedEngine(outcomes)

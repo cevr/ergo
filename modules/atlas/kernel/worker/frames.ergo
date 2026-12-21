@@ -67,7 +67,7 @@ func storedFrame(seed int, members int) Frame {
 	for i in 0..members {
 		ms = ms.Append(json.Member{Key: "k" + strconv.Itoa(seed) + "_" + strconv.Itoa(i), Value: json.IntNumber(int64(i))})
 	}
-	let b = Binding{Name: "v", Value: json.ParseRaw(json.Object{Members: ms})}
+	let b = Binding{Name: "v", Value: json.ParseRaw(json.Object{ms})}
 	Frame{Seq: 2, Cell: "c", Event: Stored{Bindings: []Binding{b}, Omitted: []Omission{}, Same: []string{}}}
 }
 
@@ -82,7 +82,7 @@ func Count(h snapshotAllocHost, runs int, f Frame) int {
 // newSnapshotAllocHost is the provider, made under the test's ambient, as
 // testing.NewAllocCounter is.
 func newSnapshotAllocHost() snapshotAllocHost needs os.TestAmbient {
-	snapshotAllocHost{allocs: testing.NewAllocCounter()}
+	snapshotAllocHost{testing.NewAllocCounter()}
 }
 
 // onSnapshotFrameAllocs runs the law with the test's allocation counter.
@@ -97,7 +97,7 @@ func ReadHost(line string) HostFrame {
 		case _:
 			return readTree(line)
 		}
-		return RestoreFrame{Bindings: r.Bindings}
+		return RestoreFrame{r.Bindings}
 	}
 	readTree(line)
 }
@@ -157,7 +157,7 @@ func Count(h restoreAllocHost, runs int, line string) int {
 // newRestoreAllocHost is the provider, made under the test's ambient, as
 // testing.NewAllocCounter is.
 func newRestoreAllocHost() restoreAllocHost needs os.TestAmbient {
-	restoreAllocHost{allocs: testing.NewAllocCounter()}
+	restoreAllocHost{testing.NewAllocCounter()}
 }
 
 // onRestoreFrameAllocs runs the law with the test's allocation counter.
@@ -176,13 +176,13 @@ func frameType(line string) string {
 func readTree(line string) HostFrame {
 	let v = json.Decode(json.Codec[json.Value]{MaxBytes: 0, MaxDepth: 0}, line) catch {
 	case _:
-		return BadFrame{Reason: "the line is not one JSON value"}
+		return BadFrame{"the line is not one JSON value"}
 	}
 	match v {
 	case json.Object as o:
 		hostOf(o)
 	case json.Null, json.Boolean, json.Num, json.Str, json.Array:
-		BadFrame{Reason: "the line is not a JSON object"}
+		BadFrame{"the line is not a JSON object"}
 	}
 }
 
@@ -207,7 +207,7 @@ func hostOfDepth(o json.Object, allowReplay bool) HostFrame {
 	}
 	if t == "replay" {
 		if !allowReplay {
-			return BadFrame{Reason: "nested replay frame"}
+			return BadFrame{"nested replay frame"}
 		}
 		match member(o, "frames") {
 		case json.Array as a:
@@ -217,16 +217,16 @@ func hostOfDepth(o json.Object, allowReplay bool) HostFrame {
 				case json.Object as fo:
 					fs = fs.Append(hostOfDepth(fo, false))
 				case json.Null, json.Boolean, json.Num, json.Str, json.Array:
-					fs = fs.Append(BadFrame{Reason: "the line is not a JSON object"})
+					fs = fs.Append(BadFrame{"the line is not a JSON object"})
 				}
 			}
-			return ReplayFrame{Frames: fs}
+			return ReplayFrame{fs}
 		case json.Null, json.Boolean, json.Num, json.Str, json.Object:
-			return BadFrame{Reason: "replay frames must be an array"}
+			return BadFrame{"replay frames must be an array"}
 		}
 	}
 	if t == "snapshot" {
-		return SnapshotFrame{Since: int(integer(member(o, "since")))}
+		return SnapshotFrame{int(integer(member(o, "since")))}
 	}
 	if t == "restore" {
 		match member(o, "bindings") {
@@ -239,18 +239,18 @@ func hostOfDepth(o json.Object, allowReplay bool) HostFrame {
 					// written back from the tree.
 					bs = bs.Append(Binding{Name: text(member(bo, "name")), Value: json.ParseRaw(member(bo, "value"))})
 				case json.Null, json.Boolean, json.Num, json.Str, json.Array:
-					return BadFrame{Reason: "a restore binding must be an object"}
+					return BadFrame{"a restore binding must be an object"}
 				}
 			}
-			return RestoreFrame{Bindings: bs}
+			return RestoreFrame{bs}
 		case json.Null, json.Boolean, json.Num, json.Str, json.Object:
-			return BadFrame{Reason: "restore bindings must be an array"}
+			return BadFrame{"restore bindings must be an array"}
 		}
 	}
 	if t == "close" {
 		return CloseFrame
 	}
-	BadFrame{Reason: "unknown frame type: " + t}
+	BadFrame{"unknown frame type: " + t}
 }
 
 // computeLimit is the milliseconds of compute an eval's limits give its cell
@@ -406,7 +406,7 @@ func cutOf(o json.Object) option.Option[json.Raw] {
 	case json.Null:
 		option.None
 	case json.Boolean, json.Num, json.Str, json.Array, json.Object:
-		option.Some[json.Raw]{Value: json.ParseRaw(v)}
+		option.Some[json.Raw]{json.ParseRaw(v)}
 	}
 }
 
@@ -465,7 +465,7 @@ func listingOf(v json.Value) []Tool {
 		case json.Null:
 			option.None
 		case json.Boolean, json.Num, json.Str, json.Array, json.Object:
-			option.Some[json.Raw]{Value: json.ParseRaw(raw)}
+			option.Some[json.Raw]{json.ParseRaw(raw)}
 		}
 		out = out.Append(Tool{ID: text(member(o, "id")), Description: text(member(o, "description")), Input: input})
 	}
@@ -626,7 +626,7 @@ func badLine(why string) Frame { Frame{Seq: 0, Cell: "", Event: Refused{Kind: Ba
 func eventOf(o json.Object) option.Option[Event] {
 	let t = text(member(o, "type"))
 	let e Event = if t == "ready" {
-		Ready{Session: text(member(o, "session"))}
+		Ready{text(member(o, "session"))}
 	} else if t == "replayed" {
 		Replayed{Session: text(member(o, "session")), Bindings: texts(member(o, "bindings")), Open: texts(member(o, "open"))}
 	} else if t == "started" {
@@ -636,9 +636,9 @@ func eventOf(o json.Object) option.Option[Event] {
 	} else if t == "call" {
 		CallOut{ID: text(member(o, "call")), Name: text(member(o, "name")), Args: member(o, "args"), Mode: text(member(o, "mode"))}
 	} else if t == "settled" {
-		Settled{ID: text(member(o, "call"))}
+		Settled{text(member(o, "call"))}
 	} else if t == "yielded" {
-		Yielded{Open: texts(member(o, "open"))}
+		Yielded{texts(member(o, "open"))}
 	} else if t == "ended" {
 		Ended{Ok: text(member(o, "status")) == "ok", Value: member(o, "value"), Values: items(member(o, "values")), Bindings: texts(member(o, "bindings")), Lost: texts(member(o, "lost")), Attached: texts(member(o, "attached"))}
 	} else if t == "cut" {
@@ -658,13 +658,13 @@ func eventOf(o json.Object) option.Option[Event] {
 		}
 		Stored{Bindings: kept, Omitted: omitted, Same: texts(member(o, "same"))}
 	} else if t == "restored" {
-		Restored{Names: texts(member(o, "names"))}
+		Restored{texts(member(o, "names"))}
 	} else if t == "error" {
 		Refused{Kind: text(member(o, "kind")), Message: text(member(o, "message"))}
 	} else {
 		return option.None
 	}
-	option.Some[Event]{Value: e}
+	option.Some[Event]{e}
 }
 
 // items is the items of a JSON array; anything else has none.
@@ -723,11 +723,11 @@ func drawnValue(s string, n int) json.Value {
 	case 1:
 		json.IntNumber(int64(n))
 	case 2:
-		json.Str{Value: s}
+		json.Str{s}
 	case 3:
-		json.Array{Items: []json.Value{json.Boolean{Value: n%2 == 0}, json.Str{Value: s}}}
+		json.Array{[]json.Value{json.Boolean{n%2 == 0}, json.Str{s}}}
 	case _:
-		json.Object{Members: []json.Member{json.Member{Key: s, Value: json.IntNumber(int64(n))}}}
+		json.Object{[]json.Member{json.Member{Key: s, Value: json.IntNumber(int64(n))}}}
 	}
 }
 
@@ -741,8 +741,8 @@ func drawnHost(pick int, s string, n int, ok bool, nested bool) HostFrame {
 	case 0:
 		OpenFrame{Session: s, Clock: int64(n), Seed: int64(n) * 7, HeapBytes: int64(pos)}
 	case 1:
-		let input = if ok { option.Some[json.Raw]{Value: raw} } else { option.None }
-		let cut = if ok { option.None } else { option.Some[json.Raw]{Value: json.ParseRaw(json.Object{Members: []json.Member{json.Member{Key: "reason", Value: json.Str{Value: s}}}})} }
+		let input = if ok { option.Some[json.Raw]{raw} } else { option.None }
+		let cut = if ok { option.None } else { option.Some[json.Raw]{json.ParseRaw(json.Object{[]json.Member{json.Member{Key: "reason", Value: json.Str{s}}}})} }
 		let tools = []Tool{Tool{ID: s, Description: s + " d", Input: input}, Tool{ID: "t" + strconv.Itoa(pos), Description: "", Input: option.None}}
 		let given = Given{ComputeMs: pos, OutputChars: pos / 2, Tools: tools, Withheld: []Withheld{Withheld{ID: "w", Reason: s}}, Clock: int64(pos), Cut: cut}
 		EvalFrame{Cell: "c" + s, Code: s, Tools: []string{s, "t" + strconv.Itoa(pos)}, Given: given}
@@ -760,15 +760,15 @@ func drawnHost(pick int, s string, n int, ok bool, nested bool) HostFrame {
 				fs = fs.Append(drawnHost(k, s, n+k, ok, false))
 			}
 		}
-		ReplayFrame{Frames: fs}
+		ReplayFrame{fs}
 	case 5:
-		SnapshotFrame{Since: n}
+		SnapshotFrame{n}
 	case 6:
-		RestoreFrame{Bindings: []Binding{Binding{Name: s, Value: raw}, Binding{Name: "b", Value: json.ParseRaw(json.IntNumber(int64(n)))}}}
+		RestoreFrame{[]Binding{Binding{Name: s, Value: raw}, Binding{Name: "b", Value: json.ParseRaw(json.IntNumber(int64(n)))}}}
 	case 7:
 		CloseFrame
 	case _:
-		BadFrame{Reason: s}
+		BadFrame{s}
 	}
 }
 
@@ -779,7 +779,7 @@ func drawnFrame(pick int, s string, n int, ok bool) Frame {
 	let names = []string{s, "n" + strconv.Itoa(pos)}
 	let e Event = match ((pick % 12) + 12) % 12 {
 	case 0:
-		Ready{Session: s}
+		Ready{s}
 	case 1:
 		Replayed{Session: s, Bindings: names, Open: []string{"k" + strconv.Itoa(pos)}}
 	case 2:
@@ -789,9 +789,9 @@ func drawnFrame(pick int, s string, n int, ok bool) Frame {
 	case 4:
 		CallOut{ID: "k" + strconv.Itoa(pos), Name: s, Args: drawnValue(s, n), Mode: if ok { "await" } else { "start" }}
 	case 5:
-		Settled{ID: s}
+		Settled{s}
 	case 6:
-		Yielded{Open: names}
+		Yielded{names}
 	case 7:
 		Ended{Ok: ok, Value: drawnValue(s, n), Values: []json.Value{drawnValue(s, n), drawnValue(s, n+1)}, Bindings: names, Lost: []string{s}, Attached: if ok { []string{"/" + s} } else { []string{} }}
 	case 8:
@@ -799,7 +799,7 @@ func drawnFrame(pick int, s string, n int, ok bool) Frame {
 	case 9:
 		Stored{Bindings: []Binding{Binding{Name: s, Value: json.ParseRaw(drawnValue(s, n))}}, Omitted: []Omission{Omission{Name: "f", Reason: OmitFunction}, Omission{Name: "g", Reason: OmitTooLarge}}, Same: names}
 	case 10:
-		Restored{Names: names}
+		Restored{names}
 	case _:
 		Refused{Kind: s, Message: "m" + s}
 	}
