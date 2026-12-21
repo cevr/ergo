@@ -1,0 +1,3 @@
+property github.com/cevr/ergo/modules/atlas/serve.EachKernelWorkerLifeIsAChildOfHandleKernelSup tape h1:kKKmBvSpYB8TPvoZnfQsuiUrzjVs4WApsRhh1VQEzyc= 1
+property github.com/cevr/ergo/modules/atlas/serve.EachKernelWorkerLifeIsAChildOfHandleKernelSup tape h1:ghMkHL0NFKt5W6StibiL/9/RrLNRba3lJeJ+fKPBvMc= 2,0,0,1,3
+property github.com/cevr/ergo/modules/atlas/serve.EachKernelWorkerLifeIsAChildOfHandleKernelSup tape h1:g7sTXsBoCl2JqwX0JrqESjssMi2V5g45Hqkm5n2oGw8= -
