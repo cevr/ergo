@@ -11,6 +11,18 @@
       "killers": [
         "examples/atlas/settings:law:ConfigParsingAndStaticHost"
       ]
+    },
+    {
+      "name": "atlas-daemon-tree-report-prints-on-a-terminal",
+      "origin": "wf10 ATLAS-REX-TERMINAL-REPORTS-CASE-ENDS-WITH-ITS-EXPECTED-LINES r1",
+      "file": "examples/atlas/cmd/atlas/daemon.ergo",
+      "decl": "daemonTreeReport",
+      "from": "\tif !errs.IsTerminal() {\n",
+      "to": "\tif true {\n",
+      "rule": "On a terminal the daemon speaks through its board: the supervision tree's log lines go only to a standard error that is a pipe or a file.",
+      "killers": [
+        "examples/atlas:case:rex-terminal-reports"
+      ]
     }
   ]
 }

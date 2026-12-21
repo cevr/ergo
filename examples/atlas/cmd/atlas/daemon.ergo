@@ -76,8 +76,15 @@ func Now(c daemonClock) time.Time { time.UnixMilli(c.now()) }
 func Elapsed(c daemonClock, t time.Time) duration { c.Now().Sub(t) }
 
 // daemonTreeReport writes the supervision tree's start and stop on standard
-// error: the drills read a daemon's standard output.
-func daemonTreeReport(line string) needs os.Ambient | io.Console { io.NewErrors().Eprintln(line) }
+// error: the drills read a daemon's standard output. On a terminal the daemon
+// speaks through its board (rexTerm); its log lines are for a reader of a pipe
+// or a file, so a standard error that is a terminal gets none.
+func daemonTreeReport(line string) needs os.Ambient | io.Console {
+	let errs = io.NewErrors()
+	if !errs.IsTerminal() {
+		errs.Eprintln(line)
+	}
+}
 
 func probeTerminals(children []daemon.TerminalChild) fails os.Exit needs os.Ambient | io.Console {
 	let out = io.NewHost()
