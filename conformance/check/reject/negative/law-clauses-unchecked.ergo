@@ -4,11 +4,11 @@
 // refused on both routes (its laws run per provider on a tier that runs
 // neither yet); a top-level law's pin or over is checked and run on the
 // self-hosted route (types.md, Laws 16) and refused on the Go route until
-// Go is out.
+// Go is out. A top-level law's needs clause is checked on the self-hosted
+// route (compiler/check/rows, law ALawsNeedsNamesOneHarness) and refused
+// whole on the Go route, so none stands here.
 
 let rows = []int{1, 2}
-
-func double(x int) int { x + x }
 
 type Doubler {
 	Double(x int) int,
@@ -23,5 +23,3 @@ type Doubler {
 
 	law DoubleOverRows(v int) over rows source "two small rows" { Double(v) == v+v }, // want S108
 }
-
-law DoubleOfZero() needs Console { double(0) == 0 } // want S108
