@@ -163,45 +163,54 @@ func endingfactLit(s mut store.Store, k Pkg, t mut Typer, idx mcIndex, outer end
 
 // endingfactSay records the fact of x, a value that ends fr.
 func endingfactSay(s mut store.Store, k Pkg, t mut Typer, idx mcIndex, fr endingfactFrame, x dense.ID[syntax.Node]) {
-	let fact = endingfactDecide(s, k, fr, endingfactMembers(s, k, *t, idx, fr, x))
+	let v = endingfactMembers(s, k, *t, idx, fr, x)
+	// A catch arm's binding is a caught failure even where the row of the
+	// call it catches is not read here (a builtin's, decode[T]'s).
+	let fact = if v.caught && v.types.Len() == 0 { EndsFailing } else { endingfactDecide(s, k, fr, v.types) }
 	dense.SideSet(&t.Endings, pnode(k, fr.file, x), fact)
 }
+
+// endingfactValue is the types an ending value may be, and whether it is a
+// catch arm's binding.
+type endingfactValue { types []dense.ID[store.TKey], caught bool }
 
 // endingfactMembers is the types a value of x may be: its checked type (a
 // row value's members), or for a catch arm's binding, which the typer
 // types nowhere, the fails row of the call it catches (stage 0's
 // errorValueRow: "the variants for the binding of a catch arm"). None: the
 // checker has no type for x (an untyped constant), so it is no error value.
-func endingfactMembers(s mut store.Store, k Pkg, t Typer, idx mcIndex, fr endingfactFrame, x dense.ID[syntax.Node]) []dense.ID[store.TKey] {
+func endingfactMembers(s mut store.Store, k Pkg, t Typer, idx mcIndex, fr endingfactFrame, x dense.ID[syntax.Node]) endingfactValue {
+	let none = endingfactValue{types: []dense.ID[store.TKey]{}, caught: false}
 	match mcTypeAtUn(idx, k, fr.file, x) {
 	case option.Some[dense.ID[store.TKey]] as ty:
 		if store.KindOfType(*s, ty.Value) == store.KRowValue {
-			return store.OperandsOf(*s, ty.Value)
+			return endingfactValue{types: store.OperandsOf(*s, ty.Value), caught: false}
 		}
-		return []dense.ID[store.TKey]{ty.Value}
+		return endingfactValue{types: []dense.ID[store.TKey]{ty.Value}, caught: false}
 	case option.None:
 	}
 	let tr = tree(k, fr.file)
 	if syntax.KindOf(tr, x) != syntax.KIdent {
-		return []dense.ID[store.TKey]{}
+		return none
 	}
 	match bind.ResolutionOf(k.U, k.Ps, pnode(k, fr.file, x)) {
 	case bind.Declared as d:
 		match DefType(t, d.At) {
 		case option.Some[dense.ID[store.TKey]] as dt:
-			return []dense.ID[store.TKey]{dt.Value}
+			return endingfactValue{types: []dense.ID[store.TKey]{dt.Value}, caught: false}
 		case option.None:
 		}
 		endingfactCaught(s, k, t, idx, d.At)
 	case _:
-		[]dense.ID[store.TKey]{}
+		none
 	}
 }
 
 // endingfactCaught is the fails row a catch arm's binding at def holds: the
-// row of the call its catch catches, with the call's type arguments in place.
-func endingfactCaught(s mut store.Store, k Pkg, t Typer, idx mcIndex, def dense.ID[store.PNode]) []dense.ID[store.TKey] {
-	let none = []dense.ID[store.TKey]{}
+// row of the call its catch catches, with the call's type arguments in place;
+// none when def is no catch arm's binding.
+func endingfactCaught(s mut store.Store, k Pkg, t Typer, idx mcIndex, def dense.ID[store.PNode]) endingfactValue {
+	let none = endingfactValue{types: []dense.ID[store.TKey]{}, caught: false}
 	let arm = match dense.Unpack(bind.ParentOf(k.Ps, def)) {
 	case option.Some[dense.ID[store.PNode]] as a:
 		a.Value
@@ -213,26 +222,27 @@ func endingfactCaught(s mut store.Store, k Pkg, t Typer, idx mcIndex, def dense.
 	if syntax.KindOf(tr, syntax.NodeAt(tr, ar)) != syntax.KCatchArm {
 		return none
 	}
+	let unread = endingfactValue{types: []dense.ID[store.TKey]{}, caught: true}
 	let ce = match dense.Unpack(bind.ParentOf(k.Ps, arm)) {
 	case option.Some[dense.ID[store.PNode]] as c:
 		c.Value
 	case option.None:
-		return none
+		return unread
 	}
 	let (cf, cr) = bind.RowOf(k.Ps, ce)
 	let cn = syntax.NodeAt(tr, cr)
 	if cf != af || syntax.KindOf(tr, cn) != syntax.KCatchExpr {
-		return none
+		return unread
 	}
 	let call = unparen(tr, syntax.CatchExprOf(tr, cn).X)
 	if syntax.KindOf(tr, call) != syntax.KCallExpr {
-		return none
+		return unread
 	}
 	match substCallSig(s, k, idx, af, call, syntax.CallExprOf(tr, call), t) {
 	case option.Some[dense.ID[store.TKey]] as sig:
-		endingfactRow(*s, sigErrors(*s, sig.Value))
+		endingfactValue{types: endingfactRow(*s, sigErrors(*s, sig.Value)), caught: true}
 	case option.None:
-		none
+		unread
 	}
 }
 
@@ -281,6 +291,11 @@ func endingfactFails(s mut store.Store, k Pkg, fr endingfactFrame, m dense.ID[st
 	}
 	if kd == store.KParam {
 		return endingfactWithin(*s, k, []dense.ID[store.TKey]{m}, fr.errs)
+	}
+	if kd == store.KWired {
+		// wired[T]: the shape failures of decode[T] (stage 0's
+		// isErrorValue: error types T's argument decides).
+		return true
 	}
 	IsErrorType(*s, k, m)
 }
