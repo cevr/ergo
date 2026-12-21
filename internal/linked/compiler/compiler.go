@@ -1210,7 +1210,7 @@ func ergo__textcompiler_sformat__OutputLimit(v compiler_sformat__OutputLimit) st
 	return "{" + "Limit:" + ergo.TextInt(int64(v.Limit)) + " Built:" + ergo.TextInt(int64(v.Built)) + "}"
 }
 
-func ergo__EqualSlice_14(a, b []string) bool {
+func ergo__EqualSlice_15(a, b []string) bool {
 	if len(a) != len(b) {
 		return false
 	}
@@ -4522,7 +4522,7 @@ func cmp__CompareMono_i848563180(a uint32, b uint32) int {
 
 //line compiler.go:2537
 
-func ergo__EqualSlice_15(a, b []uint32) bool {
+func ergo__EqualSlice_16(a, b []uint32) bool {
 	if len(a) != len(b) {
 		return false
 	}
@@ -4535,7 +4535,7 @@ func ergo__EqualSlice_15(a, b []uint32) bool {
 }
 
 func ergo__EqualSome_3(a, b option__Some[[]uint32]) bool {
-	return ergo__EqualSlice_15(a.Value, b.Value)
+	return ergo__EqualSlice_16(a.Value, b.Value)
 }
 
 func ergo__EqualOption_3(a, b option__Option[[]uint32]) bool {
@@ -4615,7 +4615,7 @@ func slices__WithCapacityMono_i2825500542(n int) []compiler_slint__Finding {
 
 //line compiler.go:2618
 
-func ergo__EqualSlice_11(a, b []int) bool {
+func ergo__EqualSlice_12(a, b []int) bool {
 	if len(a) != len(b) {
 		return false
 	}
@@ -4628,7 +4628,7 @@ func ergo__EqualSlice_11(a, b []int) bool {
 }
 
 func ergo__EqualSome_1(a, b option__Some[[]int]) bool {
-	return ergo__EqualSlice_11(a.Value, b.Value)
+	return ergo__EqualSlice_12(a.Value, b.Value)
 }
 
 func ergo__EqualOption_1(a, b option__Option[[]int]) bool {
@@ -5245,7 +5245,7 @@ func ergo__EqualSlice(a, b []bool) bool {
 	return true
 }
 
-func ergo__EqualSlice_9(a, b []compiler_ssemhash__Spot) bool {
+func ergo__EqualSlice_10(a, b []compiler_ssemhash__Spot) bool {
 	if len(a) != len(b) {
 		return false
 	}
@@ -5258,14 +5258,14 @@ func ergo__EqualSlice_9(a, b []compiler_ssemhash__Spot) bool {
 }
 
 func ergo__EqualDecl(a, b compiler_ssemhash__Decl) bool {
-	return (a.File == b.File) && (a.Row == b.Row) && (a.Kind == b.Kind) && (a.Name == b.Name) && (a.Line == b.Line) && (a.Lines == b.Lines) && (a.Exact == b.Exact) && (a.Shape == b.Shape) && (a.Open == b.Open) && ergo__EqualSlice_14(a.Imports, b.Imports) && ergo__EqualSlice_9(a.Spots, b.Spots)
+	return (a.File == b.File) && (a.Row == b.Row) && (a.Kind == b.Kind) && (a.Name == b.Name) && (a.Line == b.Line) && (a.Lines == b.Lines) && (a.Exact == b.Exact) && (a.Shape == b.Shape) && (a.Open == b.Open) && ergo__EqualSlice_15(a.Imports, b.Imports) && ergo__EqualSlice_10(a.Spots, b.Spots)
 }
 
 func ergo__EqualcopyOf(a, b compiler_slint__copyOf) bool {
 	return (a.pkg == b.pkg) && ergo__EqualDecl(a.d, b.d) && (a.own == b.own) && (a.at == b.at)
 }
 
-func ergo__EqualSlice_3(a, b []compiler_slint__copyOf) bool {
+func ergo__EqualSlice_4(a, b []compiler_slint__copyOf) bool {
 	if len(a) != len(b) {
 		return false
 	}
@@ -5278,10 +5278,10 @@ func ergo__EqualSlice_3(a, b []compiler_slint__copyOf) bool {
 }
 
 func ergo__EqualCopies(a, b compiler_slint__Copies) bool {
-	return ergo__EqualSlice_3(a.list, b.list)
+	return ergo__EqualSlice_4(a.list, b.list)
 }
 
-func ergo__EqualSlice_6(a, b []compiler_slint__fieldShape) bool {
+func ergo__EqualSlice_7(a, b []compiler_slint__fieldShape) bool {
 	if len(a) != len(b) {
 		return false
 	}
@@ -5294,14 +5294,14 @@ func ergo__EqualSlice_6(a, b []compiler_slint__fieldShape) bool {
 }
 
 func ergo__EqualrecordShape(a, b compiler_slint__recordShape) bool {
-	return ergo__EqualSlice_14(a.params, b.params) && ergo__EqualSlice_6(a.fields, b.fields) && (a.plain == b.plain)
+	return ergo__EqualSlice_15(a.params, b.params) && ergo__EqualSlice_7(a.fields, b.fields) && (a.plain == b.plain)
 }
 
 func ergo__EqualnamedShape(a, b compiler_slint__namedShape) bool {
 	return (a.name == b.name) && ergo__EqualrecordShape(a.shape, b.shape)
 }
 
-func ergo__EqualSlice_8(a, b []compiler_slint__namedShape) bool {
+func ergo__EqualSlice_9(a, b []compiler_slint__namedShape) bool {
 	if len(a) != len(b) {
 		return false
 	}
@@ -5313,7 +5313,7 @@ func ergo__EqualSlice_8(a, b []compiler_slint__namedShape) bool {
 	return true
 }
 
-func ergo__EqualSlice_5(a, b []compiler_slint__eltFact) bool {
+func ergo__EqualSlice_6(a, b []compiler_slint__eltFact) bool {
 	if len(a) != len(b) {
 		return false
 	}
@@ -5326,10 +5326,10 @@ func ergo__EqualSlice_5(a, b []compiler_slint__eltFact) bool {
 }
 
 func ergo__EqualliteralSite(a, b compiler_slint__literalSite) bool {
-	return (a.file == b.file) && (a.pkg == b.pkg) && (a.name == b.name) && (a.one == b.one) && ergo__EqualSlice_14(a.args, b.args) && (a.brackets == b.brackets) && ergo__EqualSlice_5(a.elts, b.elts)
+	return (a.file == b.file) && (a.pkg == b.pkg) && (a.name == b.name) && (a.one == b.one) && ergo__EqualSlice_15(a.args, b.args) && (a.brackets == b.brackets) && ergo__EqualSlice_6(a.elts, b.elts)
 }
 
-func ergo__EqualSlice_7(a, b []compiler_slint__literalSite) bool {
+func ergo__EqualSlice_8(a, b []compiler_slint__literalSite) bool {
 	if len(a) != len(b) {
 		return false
 	}
@@ -5342,10 +5342,10 @@ func ergo__EqualSlice_7(a, b []compiler_slint__literalSite) bool {
 }
 
 func ergo__EqualRecordFacts(a, b compiler_slint__RecordFacts) bool {
-	return ergo__EqualSlice_14(a.types, b.types) && ergo__EqualSlice_8(a.records, b.records) && ergo__EqualSlice_7(a.sites, b.sites)
+	return ergo__EqualSlice_15(a.types, b.types) && ergo__EqualSlice_9(a.records, b.records) && ergo__EqualSlice_8(a.sites, b.sites)
 }
 
-func ergo__EqualSlice_4(a, b []compiler_slint__editSite) bool {
+func ergo__EqualSlice_5(a, b []compiler_slint__editSite) bool {
 	if len(a) != len(b) {
 		return false
 	}
@@ -5357,7 +5357,7 @@ func ergo__EqualSlice_4(a, b []compiler_slint__editSite) bool {
 	return true
 }
 
-func ergo__EqualSlice_2(a, b []compiler_slint__WorthFact) bool {
+func ergo__EqualSlice_3(a, b []compiler_slint__WorthFact) bool {
 	if len(a) != len(b) {
 		return false
 	}
@@ -5370,7 +5370,7 @@ func ergo__EqualSlice_2(a, b []compiler_slint__WorthFact) bool {
 }
 
 func ergo__EqualPackageCopies(a, b compiler_slint__PackageCopies) bool {
-	return ergo__EqualSlice_14(a.Imports, b.Imports) && ergo__EqualSlice(a.Keep, b.Keep) && ergo__EqualCopies(a.Copies, b.Copies) && ergo__EqualRecordFacts(a.Records, b.Records) && ergo__EqualSlice_4(a.Catches, b.Catches) && ergo__EqualSlice_4(a.Commas, b.Commas) && ergo__EqualSlice_2(a.Worth, b.Worth)
+	return ergo__EqualSlice_15(a.Imports, b.Imports) && ergo__EqualSlice(a.Keep, b.Keep) && ergo__EqualCopies(a.Copies, b.Copies) && ergo__EqualRecordFacts(a.Records, b.Records) && ergo__EqualSlice_5(a.Catches, b.Catches) && ergo__EqualSlice_5(a.Commas, b.Commas) && ergo__EqualSlice_3(a.Worth, b.Worth)
 }
 
 func ergo__EqualSome_4(a, b option__Some[compiler_slint__PackageCopies]) bool {
@@ -5740,7 +5740,7 @@ func (f codegraph__FileLength) LongFile(max_1 int) bool {
 //line compiler.go:3167
 
 func ergo__EqualSome_2(a, b option__Some[[]string]) bool {
-	return ergo__EqualSlice_14(a.Value, b.Value)
+	return ergo__EqualSlice_15(a.Value, b.Value)
 }
 
 func ergo__EqualOption_2(a, b option__Option[[]string]) bool {
@@ -62223,7 +62223,7 @@ func compiler_sformat__CommentsHold(env *ergo__Env, src string) bool {
 		}
 	}
 	/*line format/laws.ergo:46:1*/ after := compiler_ssyntax__Parse(out)
-	/*line format/laws.ergo:47:1*/ return !after.Failed && ergo__EqualSlice_14(compiler_sformat__Comments(compiler_ssyntax__Parse(src)), compiler_sformat__Comments(after))
+	/*line format/laws.ergo:47:1*/ return !after.Failed && ergo__EqualSlice_15(compiler_sformat__Comments(compiler_ssyntax__Parse(src)), compiler_sformat__Comments(after))
 }
 
 //line format/laws.ergo:42
