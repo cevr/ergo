@@ -181,19 +181,30 @@ func CompactTranscript(ms []llm.Message, maxChars int, keepTailGroups int) Compa
 	}
 }
 
-// CompactionPreservesValidTranscriptLaw verifies branch-preserving compaction keeps llm.Valid true and never orphans tool Results.
+// compactHolds reports whether ms holds m, whole.
+func compactHolds(ms []llm.Message, m llm.Message) bool {
+	for x in ms {
+		if x == m {
+			return true
+		}
+	}
+	false
+}
+
+// CompactionPreservesValidTranscriptLaw verifies branch-preserving compaction keeps llm.Valid true and never orphans tool Results;
+// a kept turn keeps its message whole, its reasoning included, and a turn compacted away loses its reasoning with it.
 law CompactionPreservesValidTranscriptLaw() {
 	let ms = []llm.Message{
 		llm.User{Text: "implement widget"},
 		llm.Assistant{Text: "reading", Calls: []llm.Call{
 			llm.Call{Id: "c1", Name: "read", Arguments: "{\"path\":\"a.txt\"}"},
 			llm.Call{Id: "c2", Name: "read", Arguments: "{\"path\":\"b.txt\"}"},
-		}},
+		}, Reasoning: llm.ReasoningOf([]llm.ReasoningPart{llm.ReasoningPart{Kind: llm.Plain, Text: "why read", Opaque: ""}})},
 		llm.Result{CallId: "c1", Text: strings.Repeat("alpha-", 40), Failed: false},
 		llm.Result{CallId: "c2", Text: strings.Repeat("beta-", 40), Failed: false},
 		llm.Assistant{Text: "editing", Calls: []llm.Call{
 			llm.Call{Id: "c3", Name: "edit", Arguments: "{\"path\":\"a.txt\"}"},
-		}},
+		}, Reasoning: llm.ReasoningOf([]llm.ReasoningPart{llm.ReasoningPart{Kind: llm.Signed, Text: "why edit", Opaque: "sig"}})},
 		llm.Result{CallId: "c3", Text: "edited /repo/a.txt", Failed: false},
 		llm.User{Text: "now verify tests"},
 	}
@@ -201,5 +212,5 @@ law CompactionPreservesValidTranscriptLaw() {
 		return false
 	}
 	let res = CompactTranscript(ms, 260, 2)
-	res.Compacted && res.DroppedGroups >= 1 && llm.Valid(res.Messages) && res.Messages.Len() >= 3
+	res.Compacted && res.DroppedGroups >= 1 && llm.Valid(res.Messages) && res.Messages.Len() >= 3 && compactHolds(res.Messages, ms[4]) && !compactHolds(res.Messages, ms[1])
 }
