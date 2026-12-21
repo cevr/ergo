@@ -572,8 +572,9 @@ func Render(path string, name string, stamp string, module string, decls []Decl)
 	let sortedErgo = slices.Sort(ergoKeys)
 	let sortedGo = slices.Sort(goKeys)
 	let mut local = Map[string, string]{}
+	// The bound package's own name is no name of its scope, so it is not
+	// taken: only a keyword and an earlier import's name clash (S108).
 	let mut taken = Map[string, bool]{}
-	taken = taken.Put(name, true)
 	let mut imports = strings.NewBuilder()
 	for k in sortedErgo {
 		let trimmed = strings.TrimPrefix(k, "ergo:")
@@ -716,6 +717,48 @@ func BindFiles(platforms []Platform, goVersion string, targets []BindManyTarget,
 }
 
 // AsMethodRewritesReceiver checks converting a function signature to a method signature.
+// RenderAliasesOnlyAClash: an import a binding writes carries an alias
+// exactly when the checker's rule calls it a clash (docs/spec/grammar.md,
+// Imports: "An alias is only for a name clash"): its last element is a
+// keyword, or another import of the file binds that name. The bound
+// package's own name is no name of its scope, so it clashes with nothing:
+// the binding of Go's cmp in the package cmp writes import cmp.
+law RenderAliasesOnlyAClash(own uint8, e uint8, g uint8) {
+	let pool = []string{"cmp", "fmt", "type", "sort", "context"}
+	let name = pool[int(own)%pool.Len()]
+	let ep = pool[int(e)%pool.Len()]
+	let gp = pool[int(g)%pool.Len()]
+	let d = Decl{..emptyDecl(BindFunc, "F", "func F()", ""), Ergo: "func F(a " + Placehold("ergo:"+ep, ep) + ".T, b " + Placehold(gp, gp) + ".U) needs go.Foreign"}
+	let text = Render(name, name, "go1.27 linux/amd64", "", []Decl{d}) catch { case RenderError: return false }
+	let mut defaults = []string{}
+	let mut binds = []string{}
+	let mut aliased = []bool{}
+	for line in strings.Split(text, "\n") {
+		if !strings.HasPrefix(line, "import ") {
+			continue
+		}
+		let fields = strings.Fields(line)
+		let mut words = fields[1:fields.Len()]
+		if words[0] == "go" {
+			words = words[1:words.Len()]
+		}
+		let def = lastElem(words[words.Len()-1])
+		defaults = defaults.Append(def)
+		binds = binds.Append(words[0])
+		aliased = aliased.Append(words.Len() == 2)
+	}
+	if defaults.Len() != 2 {
+		return false
+	}
+	for i, def in defaults {
+		let other = binds[1-i] == def
+		if aliased[i] != (IsKeyword(def) || other) {
+			return false
+		}
+	}
+	true
+}
+
 law AsMethodRewritesReceiver() {
 	let a = AsMethod("func FileStat(f *File) Info fails go.Error", "FileStat", "Stat")
 	let b = AsMethod("func Zero() int", "Zero", "Zero")
