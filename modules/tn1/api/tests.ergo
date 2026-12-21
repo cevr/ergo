@@ -5,6 +5,8 @@
 import fs
 import fstest
 
-let reference = context {
-	Api: with context { fs.Files: fstest.NewMemory() } { New() },
+func overMemory() Engine {
+	with context { fs.Files: fstest.NewMemory() } { New() }
 }
+
+let reference = context { Api: overMemory() }
