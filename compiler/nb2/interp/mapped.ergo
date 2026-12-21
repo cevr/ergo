@@ -7,6 +7,9 @@ import compiler/nb2/mir
 //   ergo_mapped_of(t,dev,ino,p) h     ergo_mapped_size(h) int
 //   ergo_mapped_id(h) (bool,int,int)  ergo_mapped_physical_path(h) string
 //   ergo_mapped_close(h)              ergo_mapped_clone(text) string
+// Close empties the text, once and for every copy of the handle, as Go's
+// runtime/v1 Mapped.Close does: Text is "" and Size 0 after it, while
+// the id and physical path stay.
 // A Mapped of ergo_mapped_new (MapText or MapFile) names no file: its id
 // is (false, 0, 0) and its PhysicalPath is "". A Mapped of
 // ergo_mapped_of (MapBounded) keeps the file's device, inode and physical
@@ -46,9 +49,76 @@ func mappedExtern(m mut Machine, name string, args []V) V fails Defect {
 		return V{..unit(), S: xsOf(m.cells[c])[2].S}
 	}
 	if name == "ergo_mapped_close" {
+		m.cells[c] = V{..m.cells[c], S: ""}
 		return unit()
 	}
 	Defect{Msg: "nb2 interp: no Mapped operation \(name)"}
+}
+
+// mappedCloseProgram is Main() counting seven checks on a Mapped of
+// ergo_mapped_of(text, dev, ino, phys) (slot 3) and a copy of its handle
+// (slot 18): the copy is closed twice, then the original is read. Its
+// size is 0 and its text "" (Go's Mapped.Close), while its id stays
+// (1, dev, ino) and its physical path phys, and the copy's size is 0
+// too. Every counted slot is dropped after its last use.
+func mappedCloseProgram(text string, dev int, ino int, phys string) mir.Program {
+	let mut t = mir.NewTable()
+	let idTy = mir.TupleOf(&t, []int{mir.TBool, mir.TInt, mir.TInt})
+	let handleTy = mir.Handle(&t, "mapped", mir.TInt)
+	let ins = func(op uint8, d int, a int) mir.Ins { mir.Ins{Op: op, D: d, A: a, B: -1, C: -1, K: 0, F: 0.0, Xs: []int{}, S: ""} }
+	let ext = func(d int, xs []int, s string) mir.Ins { mir.Ins{Op: mir.OExt, D: d, A: -1, B: -1, C: -1, K: 0, F: 0.0, Xs: xs, S: s} }
+	let field = func(d int, a int, b int) mir.Ins { mir.Ins{Op: mir.OField, D: d, A: a, B: b, C: -1, K: 0, F: 0.0, Xs: []int{}, S: ""} }
+	let bin = func(d int, a int, b int, c int) mir.Ins { mir.Ins{Op: mir.OBin, D: d, A: a, B: b, C: c, K: 0, F: 0.0, Xs: []int{}, S: ""} }
+	let kint = func(d int, k int) mir.Ins { mir.Ins{Op: mir.OConst, D: d, A: -1, B: -1, C: -1, K: k, F: 0.0, Xs: []int{}, S: ""} }
+	let mut code = []mir.Ins{
+		mir.Ins{Op: mir.OStr, D: 0, A: 0, B: -1, C: -1, K: 0, F: 0.0, Xs: []int{}, S: ""},
+		mir.Ins{Op: mir.OStr, D: 1, A: 1, B: -1, C: -1, K: 0, F: 0.0, Xs: []int{}, S: ""},
+		mir.Ins{Op: mir.OStr, D: 2, A: 2, B: -1, C: -1, K: 0, F: 0.0, Xs: []int{}, S: ""},
+		kint(12, 0),
+		kint(13, 0),
+		kint(14, 1),
+		kint(15, dev),
+		kint(16, ino),
+		ext(3, []int{0, 15, 16, 1}, "ergo_mapped_of"),
+		ins(mir.ODup, -1, 3),
+		ins(mir.OMove, 18, 3),
+		ext(17, []int{18}, "ergo_mapped_close"),
+		ext(17, []int{18}, "ergo_mapped_close"),
+		ext(19, []int{18}, "ergo_mapped_size"),
+		ext(4, []int{3}, "ergo_mapped_id"),
+		field(5, 4, 0),
+		field(6, 4, 1),
+		field(7, 4, 2),
+		ext(8, []int{3}, "ergo_mapped_physical_path"),
+		ext(9, []int{3}, "ergo_mapped_text"),
+		ext(10, []int{3}, "ergo_mapped_size"),
+	}
+	// checks packs the seven comparisons as slot pairs: the size and the
+	// copy's size against 0, the text against "", the id against
+	// (1, dev, ino) and the physical path against phys.
+	let checks = []int{10, 13, 19, 13, 9, 2, 5, 14, 6, 15, 7, 16, 8, 1}
+	for i in 0..7 {
+		code = code.Append(bin(11, checks[2*i], checks[2*i+1], mir.BEq))
+		code = code.Append(bin(12, 12, 11, mir.BAdd))
+	}
+	for d in []int{8, 9, 18, 3, 0, 1, 2} {
+		code = code.Append(ins(mir.ODrop, -1, d))
+	}
+	code = code.Append(ins(mir.ORet, -1, 12))
+	let locals = []int{mir.TString, mir.TString, mir.TString, handleTy, idTy, mir.TInt, mir.TInt, mir.TInt, mir.TString, mir.TString, mir.TInt, mir.TBool, mir.TInt, mir.TInt, mir.TInt, mir.TInt, mir.TInt, mir.TUnit, handleTy, mir.TInt}
+	let f = mir.NewFunc("Main", 0, locals, mir.TInt, []int{}, code, 0)
+	mir.Program{Types: t, Funcs: []mir.Func{f}, Strs: []string{text, phys, ""}, Entry: 0, Globals: []int{}, Inits: []int{}}
+}
+
+// MappedCloseEmptiesTheTextOfEveryCopy: Close on any copy of a Mapped's
+// handle, once or twice, leaves its text "" and its size 0 (Go's
+// runtime/v1 Mapped.Close) and keeps its id and physical path, in the
+// plain interpreter and in the counted one (CheckRC with no leak).
+law MappedCloseEmptiesTheTextOfEveryCopy(text string, dev int, ino int, phys string) {
+	let p = mappedCloseProgram(text, dev, ino, phys)
+	let mut m = New(p, 100000)
+	let plain = Call(&m, 0, []V{})
+	plain.Kind == RValue && plain.V.N == 7 && CheckRC(p, []V{}, plain, "") == ""
 }
 
 // mappedSize is a Mapped's Size: its text's length in bytes.
@@ -91,6 +161,7 @@ func mappedExternRC(h mut rcHeap, name string, args []rv) rv fails Defect {
 		return allocStr(h, c.str[c.capTys[3]:])
 	}
 	if name == "ergo_mapped_close" {
+		h.cells[id] = rcCell{..c, str: c.str[c.capTys[3]:], capTys: []int{c.capTys[0], c.capTys[1], c.capTys[2], 0}}
 		return rvZero()
 	}
 	Defect{Msg: "nb2 interp: no Mapped operation \(name)"}
