@@ -6,6 +6,13 @@ import exec
 import fs
 import github.com/cevr/ergo/modules/atlas/api
 import github.com/cevr/ergo/modules/atlas/api/serve
+import github.com/cevr/ergo/modules/atlas/adapter
+import github.com/cevr/ergo/modules/atlas/handle
+import github.com/cevr/ergo/modules/atlas/kernel
+import kernelhost github.com/cevr/ergo/modules/atlas/kernel/host
+import github.com/cevr/ergo/modules/atlas/kernel/workerproc
+import github.com/cevr/ergo/modules/atlas/subagent
+import github.com/cevr/ergo/modules/atlas/tools
 import github.com/cevr/ergo/modules/atlas/cutover
 import github.com/cevr/ergo/modules/atlas/memory
 import github.com/cevr/ergo/modules/atlas/providers/direct
@@ -148,9 +155,75 @@ func handOverTo(conn own net.UnixConn, offer own daemon.Handover, quiesce func()
 func serveUntilSignal(d servingDaemon, world daemon.HandoverWorld, ln own net.Listener, ctl own net.UnixListener, children own []daemon.TerminalChild) fails os.Exit needs os.Ambient | io.Console | go.Foreign | time.Clock {
 	let stops = signal.Watch([]signal.Stop{signal.Interrupt, signal.Terminate, signal.User1})
 	scope.OnExit() { signal.Unwatch(stops) }
-	with context { time.Scheduler: time.NewLiveScheduler() } {
-		try serveRound(d, world, stops, ln, ctl, children)
+	let sched = time.NewLiveScheduler()
+	with context { time.Scheduler: sched } {
+		let cells = daemon.NewServedCells(d.Tree)
+		let pumping = task.Go() {
+			with context { time.Scheduler: sched } {
+				cells.PumpWorkers()
+			}
+		}
+		let proc = os.NewHost()
+		let cwd = proc.Getwd() catch {
+		case os.NoWorkdir:
+			""
+		}
+		let exe = proc.Executable() catch {
+		case os.NoDir:
+			""
+		}
+		let on = servedHost{Sessions: exec.NewHost(), Files: fs.NewHost(), Clock: time.NewHost(), Sched: sched, Cwd: cwd, Program: parentDir(exe) + "/atlas-kernel"}
+		let served = servedKernel{Cells: cells, Port: daemon.NewServedKernelPort(cells, func(session string) daemon.ServedEngine { servedEngine(cells, on, session) })}
+		scope.OnExit() {
+			served.Port.Close()
+			cells.End()
+			pumping.Stop()
+		}
+		try serveRound(d, world, stops, ln, ctl, children, served)
 	}
+}
+
+// servedKernel is the kernel door of the threads a daemon serves: its
+// cells (drained at a cutover's quiesce, undrained at its rollback) and
+// the tools.KernelPort its worker's turns run their cells on.
+type servedKernel {
+	Cells daemon.ServedCells,
+	Port  daemon.ServedKernelPort,
+}
+
+// servedHost is what every served session's engine is made on: the
+// host's processes, files, clock and scheduler, the working directory its
+// tools read, and the worker program (the atlas-kernel beside atlas).
+type servedHost {
+	Sessions exec.Host,
+	Files    fs.Host,
+	Clock    time.Host,
+	Sched    time.LiveScheduler,
+	Cwd      string,
+	Program  string,
+}
+
+// servedEngine is the engine of one served session: each worker it starts
+// is the atlas-kernel at on.Program, its life (workerproc.Run) a child of the
+// daemon's handle-kernel-sup through cells; its cells' calls are answered
+// by Atlas's read-only tools on the files under on.Cwd, as kernel-cell's are.
+func servedEngine(cells daemon.ServedCells, on servedHost, session string) daemon.ServedEngine {
+	let sessions = on.Sessions
+	let files = on.Files
+	let clock = on.Clock
+	let cwd = on.Cwd
+	let sched = on.Sched
+	let program = on.Program
+	let calls = tools.NewToolCallHost(files, files, sessions, tools.AlwaysDeny{Reason: "a served cell approves no write"}, tools.ScriptedKernelPort{Engine: kernel.NewScriptedEngine(Map[string, kernel.ScriptedOutcome]{})}, tools.DefaultToolContext(cwd, adapter.ModeAsk, adapter.CapabilitiesFor(adapter.CodexDirect, false)), tools.NewToolState(handle.ThreadID(session), subagent.TreeBounds{MaxDepth: 1, MaxFanOut: 1, MaxBudget: 1}, 0))
+	let workers = cells.WorkersFor(func() daemon.ServedWorker {
+		let link = workerproc.To(program, "")
+		daemon.ServedWorker{Link: link, Live: func() string { kernelLifeRun(link, sessions) }}
+	})
+	let cellWire = kernelhost.NewWire()
+	let engine = with context { time.Scheduler: sched } {
+		kernelhost.NewWiredEngine(workers, cellWire, func() int64 { time.Milliseconds(clock.Now()) })
+	}
+	daemon.ServedEngine{Port: tools.HostedKernelPort{Engine: engine}, Wire: cellWire, Calls: calls}
 }
 
 // worker is the daemon's worker: a task that does the ledger's open work (resumed at its start, so a restart or a take-over goes on with it) and then waits for the bell an Api call or a hold's release rings, or for the earliest timer the ledger holds (a lease's end, a pool limit's end) to come due; Stop has it end after the act it is in, never in one, and waits for that.
@@ -162,7 +235,7 @@ type worker {
 
 func newWorker(h host.Host) worker { worker{stopping: sync.NewRef(false), ended: queue.New[int](1), units: h} }
 
-func runWorker(store memory.Store, w worker, term rexTerm, epoch int) needs io.Console | os.Ambient | time.Scheduler {
+func runWorker(store memory.Store, w worker, term rexTerm, epoch int) needs io.Console | os.Ambient | time.Scheduler | tools.KernelPort {
 	let h = w.units
 	let out = io.NewHost()
 	let shown = sync.NewRef(termstatus.NewWatch())
@@ -195,7 +268,7 @@ func stopWorker(w worker) {
 	}
 }
 
-func serveRound(d servingDaemon, world daemon.HandoverWorld, stops signal.Watched, ln own net.Listener, ctl own net.UnixListener, children own []daemon.TerminalChild) fails os.Exit needs os.Ambient | io.Console | go.Foreign | time.Scheduler | time.Clock {
+func serveRound(d servingDaemon, world daemon.HandoverWorld, stops signal.Watched, ln own net.Listener, ctl own net.UnixListener, children own []daemon.TerminalChild, served servedKernel) fails os.Exit needs os.Ambient | io.Console | go.Foreign | time.Scheduler | time.Clock {
 	let out = io.NewHost()
 	let server = task.Go() {
 		http.Serve(ln, serveLimits(), func(req http.Request) http.Response needs http.Streaming { serve.HandleHTTP(d.Srv, req) }) catch {
@@ -203,7 +276,11 @@ func serveRound(d servingDaemon, world daemon.HandoverWorld, stops signal.Watche
 		}
 	}
 	let work = newWorker(api.UnitsOf(d.Srv.Service))
-	let working = task.Go() { runWorker(d.Store, work, d.Term, d.Epoch) }
+	let working = task.Go() {
+		with context { tools.KernelPort: served.Port } {
+			runWorker(d.Store, work, d.Term, d.Epoch)
+		}
+	}
 	scope.OnExit() { working.Stop() }
 	let sig = stops.Next()
 	if sig != signal.User1 {
@@ -260,6 +337,7 @@ func serveRound(d servingDaemon, world daemon.HandoverWorld, stops signal.Watche
 		let (handed, said) = handOverTo(conn, offered, func() {
 			server.Stop()
 			stopWorker(work)
+			served.Cells.Drain()
 			d.Tree.Quiesce() catch {
 			case daemon.ServeError as e:
 				out.Println("quiesce: \(daemon.DescribeServeError(e))")
@@ -279,6 +357,7 @@ func serveRound(d servingDaemon, world daemon.HandoverWorld, stops signal.Watche
 	server.Stop()
 	stopWorker(work)
 	out.Println("rolled back: \(reason)")
+	served.Cells.Undrain()
 	d.Tree.Resume() catch {
 	case daemon.ServeError as e:
 		return daemonFailed(e)
@@ -292,7 +371,7 @@ func serveRound(d servingDaemon, world daemon.HandoverWorld, stops signal.Watche
 	tellServing(d.Term, d.Epoch, again.Addr())
 	try probeTerminals(children)
 	let back = stepWorld(written, []daemon.HandoverAct{daemon.AbortNewBeforeCommit})
-	try serveRound(d, back, stops, again, ctl, children)
+	try serveRound(d, back, stops, again, ctl, children, served)
 }
 
 func startTerminal(program string) daemon.TerminalChild fails os.Exit needs os.Ambient {
