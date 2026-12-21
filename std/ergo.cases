@@ -1,4 +1,6 @@
 property github.com/cevr/ergo/std/actor.HoldPinAndDepthAgreeWithGo tape h1:OSZxD27duA1sDXj2wJ9oyZmAKTMZABVIAhtqTxijGuQ= -
+property github.com/cevr/ergo/std/actor.ZpKindOne tape h1:pCPW28TQ/n90Fa8nY8bSw8+aCwrRvL1RaS3sOkJVp+4= -
+property github.com/cevr/ergo/std/actor.ZpKindThree tape h1:5h18b7bO2oDTLezVIPadQP2RmbBy2/dmDEFiUX1qwRs= -
 property github.com/cevr/ergo/std/csv.CommaDelimiterIsReadAll tape h1:QI2JZ+33zE/ADfNKkqOZRIAscJW+SGzAkVWUf2S5yF0= 4,0,0,0,0,0,0,2,0,4
 property github.com/cevr/ergo/std/datafile.CSVMapsAsTheJSONListOfItsRecords tape h1:GKdxehkYXdj6GxFdvFp2nkFZfnod/PjtpkkJMSoDGSM= 3,4,0,ff,1
 property github.com/cevr/ergo/std/datafile.TSVMapsAsCSVWithTabs tape h1:1nvkQw6tpH4LsblhcsRDBLTqS0eGTZvg3EwB5/TJzUA= 2,3c,a,1
