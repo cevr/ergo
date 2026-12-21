@@ -1,0 +1,24 @@
+import github.com/cevr/ergo/modules/desktop/driver
+import github.com/cevr/ergo/modules/wayland/fake
+import option
+import ui/scene
+
+test ZzScratchResize {
+	let win = try waylandTestWindow()
+	try win.Script([]fake.Scripted{fake.Configure{Width: 1, Height: 1}})
+	let mut open = true
+	for _ in 0..maxDrain {
+		if !open {
+			continue
+		}
+		match try win.Poll() {
+		case option.Some[driver.Input]:
+		case option.None:
+			open = false
+		}
+	}
+	let s = scene.New(0xFFFFFFFF)
+	try win.Present(s, noAssets(), scene.Damage{Rects: []scene.Rect{}, Whole: true})
+	let c = try win.LastCommit()
+	assert c != option.None
+}

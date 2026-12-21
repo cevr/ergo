@@ -12,9 +12,11 @@
 // so. A zone is served by number, not by interface name.
 
 import fs
+import option
 import os
 import slices
 import strings
+import sync
 
 // The system calls the bodies make, each answering the host's errno (0
 // for none); an address is the kernel's sockaddr bytes.
@@ -61,7 +63,7 @@ extern go github.com/cevr/ergo/runtime/v1/net.NetHostOpenFile func rawOpenFile(p
 
 // sockOps are the system calls the bodies run over: the host's (hostOps),
 // or the same calls a law gives them, as it holds no Ambient; adopt is
-// hostAdoptFD, DupFD's; dup, kind and openFile are an FD's (fdBody);
+// hostAdoptFD, RecvFDs' and RecvMsg's; dup, kind and openFile are an FD's (fdBody);
 // remove unlinks a Unix listener's path at its
 // Close, by std fs's removal (removeOn).
 type sockOps {
@@ -357,17 +359,17 @@ func close(l mut ListenerBody) {
 	}
 }
 
-func dupFD(l ListenerBody) FD fails Failed | Unsupported {
+func dupFD(l ListenerBody) fdBody fails Failed | Unsupported {
 	match l.arm {
 	case memorySock as m:
-		match try m.End.Ops.DupFD(m.End.H) {
-		}
+		let h = try m.End.Ops.DupFD(m.End.H)
+		return memoryFDOf(PipeEnd{H: h, Ops: m.End.Ops})
 	case liveSock:
 	}
 	if l.fd < 0 {
 		fail Failed{Reason: "file tcp " + l.local + ": use of closed network connection"}
 	}
-	try l.ops.adopt(l.fd)
+	try adoptVia(l.fd, l.ops)
 }
 
 func read(c ConnBody) string fails Failed {
@@ -401,17 +403,17 @@ func close(c mut ConnBody) {
 	}
 }
 
-func dupFD(c ConnBody) FD fails Failed | Unsupported {
+func dupFD(c ConnBody) fdBody fails Failed | Unsupported {
 	match c.arm {
 	case memorySock as m:
-		match try m.End.Ops.DupFD(m.End.H) {
-		}
+		let h = try m.End.Ops.DupFD(m.End.H)
+		return memoryFDOf(PipeEnd{H: h, Ops: m.End.Ops})
 	case liveSock:
 	}
 	if c.fd < 0 {
 		fail Failed{Reason: "file tcp " + c.local + "->" + c.remote + ": use of closed network connection"}
 	}
-	try c.ops.adopt(c.fd)
+	try adoptVia(c.fd, c.ops)
 }
 
 // closeFD closes fd when it is open and gives -1: a second Close does
@@ -452,17 +454,29 @@ type PipeEnd { H int, Ops PipeOps }
 // as Go's pipe waits: Accept the oldest connection dialed (its handle and
 // the two ends' names), Read and Write bytes, SendFrame a frame of data
 // carrying n descriptors and RecvFrame one carrying at most max, DupFD
-// (no extern makes an FD from a pipe end, so it fails), SetUnlink a Unix
-// listener's unlink-on-close and Close any handle.
+// the handle of a new FD of a listener or connection (a number from the
+// network's own table, as Go's pipe makes one: runtime/v1/net/unix.go's
+// DupFD on a pipe end), SetUnlink a Unix listener's unlink-on-close and
+// Close any handle. The Fd steps are an FD handle's: FdNum its number (-1
+// once closed or converted), FdDup a new FD of the same end, FdClose its
+// release, and the four FdInto steps consume it into the listener or
+// connection it names, with that end's names.
 type PipeOps {
-	Accept    func(int) (int, string, string) fails Failed,
-	Read      func(int) string fails Failed,
-	Write     func(int, string) fails Failed,
-	SendFrame func(int, string, int) fails Failed,
-	RecvFrame func(int, int) string fails Failed | Unsupported,
-	DupFD     func(int) Never fails Failed | Unsupported,
-	SetUnlink func(int, bool),
-	Close     func(int),
+	Accept             func(int) (int, string, string) fails Failed,
+	Read               func(int) string fails Failed,
+	Write              func(int, string) fails Failed,
+	SendFrame          func(int, string, int) fails Failed,
+	RecvFrame          func(int, int) string fails Failed | Unsupported,
+	DupFD              func(int) int fails Failed | Unsupported,
+	FdNum              func(int) int,
+	FdDup              func(int) int fails Failed,
+	FdClose            func(int),
+	FdIntoListener     func(int) (int, string) fails Failed,
+	FdIntoUnixListener func(int) (int, string) fails Failed,
+	FdIntoConn         func(int) (int, string, string) fails Failed,
+	FdIntoUnixConn     func(int) (int, string, string) fails Failed,
+	SetUnlink          func(int, bool),
+	Close              func(int),
 }
 
 // PipeListener is the Listener body of the memory end e bound at addr:
@@ -520,8 +534,317 @@ func pipeOps() sockOps {
 // file), which a failed conversion names as Go's net.FileListener does.
 // It holds the system calls its maker built (ops), which it gives the
 // listener or connection it becomes: only adoptFDBody and openFileFDBody,
-// which hold Ambient, build the host's.
-type fdBody { fd int, name string, ops sockOps }
+// which hold Ambient, build the host's. Its arm is a host descriptor
+// (liveFD) or an FD of nettest's memory network (memoryFD), whose every
+// step is its PipeEnd's and whose fd field no step reads.
+type fdBody { fd int, name string, ops sockOps, arm fdArm }
+
+// fdArm is where an FD's descriptor lives: the host (liveFD) or a memory
+// network's table (memoryFD, its FD handle in End).
+type fdArm = liveFD{} | memoryFD{End PipeEnd}
+
+// memoryFDLive counts the live memory FDs by number, in this process:
+// SendFDs and SendMsg on a host socket refuse one (memoryFDRefused), as
+// Go's does, before any descriptor reaches the kernel. An entry is made
+// where a memory FD is made (memoryFDOf) and dropped at its Close or
+// conversion (memoryFDTake), once. It is an interim: a row body gets its
+// receiver as the body but another FD only as the handle, so sendFDsVia
+// cannot read the FD's arm; when the lowering opens a handle of a row
+// type in the package that declares it, the arm is matched there and this
+// registry goes. Named limit: while a memory FD numbered N (1001 and up)
+// is live in the process, a real descriptor numbered N is refused by name
+// by SendFDs and SendMsg (never sent wrong).
+let memoryFDLive = sync.NewRef[Map[int, int]](Map[int, int]{})
+
+// memoryFDOf is the FD body of the memory FD handle e, entered live.
+func memoryFDOf(e PipeEnd) fdBody {
+	let n = e.Ops.FdNum(e.H)
+	memoryFDLive.Update(func(m Map[int, int]) Map[int, int] {
+		let mut next = m
+		next[n] = memoryFDLiveOf(m, n) + 1
+		next
+	})
+	fdBody{fd: -1, name: "fd", ops: pipeOps(), arm: memoryFD{End: e}}
+}
+
+// memoryFDTake drops the memory FD e from the live ones as its Close or a
+// conversion consumes it; a closed one fails as Go's take does.
+func memoryFDTake(e PipeEnd) fails Failed {
+	let n = e.Ops.FdNum(e.H)
+	if n < 0 {
+		fail Failed{Reason: "use of closed FD"}
+	}
+	memoryFDLive.Update(func(m Map[int, int]) Map[int, int] {
+		let left = memoryFDLiveOf(m, n) - 1
+		if left <= 0 {
+			return m.Delete(n)
+		}
+		let mut next = m
+		next[n] = left
+		next
+	})
+}
+
+// MemoryFDsLeaveTheRegistryWithTheirClose: an FD of a memory network,
+// duplicated, closed (twice), and converted into the listener or
+// connection of each kind, succeeds as Go's pipe does (a conversion only
+// into its own kind, nothing after a close) and, once every FD and end is
+// closed, leaves no live entry of its numbers and no handle open.
+law MemoryFDsLeaveTheRegistryWithTheirClose(kind uint8, steps []uint8) {
+	let k = int(kind) % 4
+	let t = memoryFDTableNew(7000)
+	let o = t.memoryFDTableOps()
+	let mut fds = []fdBody{memoryFDOf(PipeEnd{H: t.memoryFDTablePut(memoryFDEntry{kind: k, num: 0, fd: true}), Ops: o})}
+	let mut nums = []int{fd(fds[0])}
+	let mut holds = true
+	for i, s in steps {
+		if i >= 16 {
+			break
+		}
+		let mut f = fds[int(s/16) % fds.Len()]
+		let open = fd(f) >= 0
+		if s%4 == 0 {
+			let d = f.dup() catch {
+			case Failed, Unsupported:
+				holds = holds && !open
+				continue
+			}
+			holds = holds && open
+			nums = nums.Append(fd(d))
+			fds = fds.Append(d)
+		} else if s%4 == 2 {
+			let into = int(s/4) % 4
+			holds = holds && memoryFDIntoHolds(&f, into) == (open && into == k)
+		} else {
+			f.close()
+			holds = holds && fd(f) < 0
+		}
+	}
+	for f in fds {
+		let mut g = f
+		g.close()
+	}
+	let live = memoryFDLive.Get()
+	for n in nums {
+		holds = holds && memoryFDLiveOf(live, n) == 0
+	}
+	holds && t.live.Get().Len() == 0
+}
+
+// memoryFDIntoHolds converts f into the listener or connection of kind
+// into (0 TCP listener, 1 Unix listener, 2 TCP conn, 3 Unix conn),
+// closes what it made, and reports whether the conversion succeeded.
+func memoryFDIntoHolds(f mut fdBody, into int) bool {
+	if into == 0 {
+		let mut l = f.intoListener() catch {
+		case Failed, Unsupported:
+			return false
+		}
+		l.close()
+	} else if into == 1 {
+		let mut l = f.intoUnixListener() catch {
+		case Failed, Unsupported:
+			return false
+		}
+		l.close()
+	} else if into == 2 {
+		let mut c = f.intoConn() catch {
+		case Failed, Unsupported:
+			return false
+		}
+		c.close()
+	} else {
+		let mut c = f.intoUnixConn() catch {
+		case Failed, Unsupported:
+			return false
+		}
+		c.close()
+	}
+	true
+}
+
+// memoryFDEntry is a handle of a law's memory network (memoryFDTable):
+// the kind of end it names (0 TCP listener, 1 Unix listener, 2 TCP conn,
+// 3 Unix conn), its number, and whether it is an FD (else an end a
+// conversion made).
+type memoryFDEntry { kind int, num int, fd bool }
+
+// memoryFDTable is a law's memory network of FD handles, as nettest's
+// store keeps them: the open handles, and the last handle given, whose
+// number is base plus the handle.
+type memoryFDTable { live sync.Ref[Map[int, memoryFDEntry]], seq sync.Ref[int], base int }
+
+// memoryFDTableNew is an empty table numbering from base + 1.
+func memoryFDTableNew(base int) memoryFDTable {
+	memoryFDTable{live: sync.NewRef[Map[int, memoryFDEntry]](Map[int, memoryFDEntry]{}), seq: sync.NewRef(0), base: base}
+}
+
+// memoryFDTablePut opens a handle of e, numbered by its order, and gives it.
+func memoryFDTablePut(t memoryFDTable, e memoryFDEntry) int {
+	let h = sync.Modify(t.seq, func(v int) (int, int) { (v + 1, v + 1) })
+	t.live.Update(func(m Map[int, memoryFDEntry]) Map[int, memoryFDEntry] {
+		let mut next = m
+		next[h] = memoryFDEntry{..e, num: t.base + h}
+		next
+	})
+	h
+}
+
+// memoryFDTableFD is the open FD handle h, or None.
+func memoryFDTableFD(t memoryFDTable, h int) option.Option[memoryFDEntry] {
+	match t.live.Get().Get(h) {
+	case option.Some as e:
+		if e.Value.fd { e } else { option.None }
+	case option.None:
+		option.None
+	}
+}
+
+// memoryFDTableInto consumes the FD handle h into an end of kind, as Go's
+// take and conversion do: a closed one fails "use of closed FD", one of
+// another kind is released and fails why.
+func memoryFDTableInto(t memoryFDTable, h int, kind int, why string) int fails Failed {
+	match t.memoryFDTableFD(h) {
+	case option.Some as e:
+		t.live.Update(func(m Map[int, memoryFDEntry]) Map[int, memoryFDEntry] { m.Delete(h) })
+		if e.Value.kind != kind {
+			fail Failed{Reason: why}
+		}
+		t.memoryFDTablePut(memoryFDEntry{kind: kind, num: 0, fd: false})
+	case option.None:
+		fail Failed{Reason: "use of closed FD"}
+	}
+}
+
+// memoryFDTableOps are t's steps as a memory network's PipeOps: the FD
+// steps over its handles, the end steps a law does not take failing.
+func memoryFDTableOps(t memoryFDTable) PipeOps {
+	PipeOps{
+		Accept:    func(h int) (int, string, string) fails Failed { fail Failed{Reason: "not in the law"} },
+		Read:      func(h int) string fails Failed { fail Failed{Reason: "not in the law"} },
+		Write:     func(h int, d string) fails Failed { fail Failed{Reason: "not in the law"} },
+		SendFrame: func(h int, d string, n int) fails Failed { fail Failed{Reason: "not in the law"} },
+		RecvFrame: func(h int, m int) string fails Failed | Unsupported { fail Failed{Reason: "not in the law"} },
+		DupFD:     func(h int) int fails Failed | Unsupported { fail Failed{Reason: "not in the law"} },
+		FdNum: func(h int) int {
+			match t.memoryFDTableFD(h) {
+			case option.Some as e:
+				e.Value.num
+			case option.None:
+				-1
+			}
+		},
+		FdDup: func(h int) int fails Failed {
+			match t.memoryFDTableFD(h) {
+			case option.Some as e:
+				t.memoryFDTablePut(memoryFDEntry{kind: e.Value.kind, num: 0, fd: true})
+			case option.None:
+				fail Failed{Reason: "use of closed FD"}
+			}
+		},
+		FdClose: func(h int) { t.live.Update(func(m Map[int, memoryFDEntry]) Map[int, memoryFDEntry] { m.Delete(h) }) },
+		FdIntoListener: func(h int) (int, string) fails Failed {
+			(try t.memoryFDTableInto(h, 0, "FD is not an open TCP listener"), "127.0.0.1:1")
+		},
+		FdIntoUnixListener: func(h int) (int, string) fails Failed {
+			(try t.memoryFDTableInto(h, 1, "FD is not an open Unix listener"), "u.sock")
+		},
+		FdIntoConn: func(h int) (int, string, string) fails Failed {
+			(try t.memoryFDTableInto(h, 2, "FD is not an open TCP connection"), "127.0.0.1:2", "127.0.0.1:1")
+		},
+		FdIntoUnixConn: func(h int) (int, string, string) fails Failed {
+			(try t.memoryFDTableInto(h, 3, "FD is not an open Unix connection"), "", "u.sock")
+		},
+		SetUnlink: func(h int, u bool) {},
+		Close:     func(h int) { t.live.Update(func(m Map[int, memoryFDEntry]) Map[int, memoryFDEntry] { m.Delete(h) }) },
+	}
+}
+
+// memoryFDLiveOf is how many live memory FDs m holds numbered n.
+func memoryFDLiveOf(m Map[int, int], n int) int {
+	match m.Get(n) {
+	case option.Some as c:
+		c.Value
+	case option.None:
+		0
+	}
+}
+
+// memoryFDRefused reports whether the descriptor numbered n may not go to
+// the kernel: closed (n < 0) or a live memory FD's number. Go's host
+// refuses both with "use of closed FD" (runtime/v1/net/unix_unix.go:
+// a pipe FD has no file).
+func memoryFDRefused(n int) bool { n < 0 || memoryFDLiveOf(memoryFDLive.Get(), n) > 0 }
+
+// AMemoryFDNeverReachesTheKernel: SendFDs and SendMsg on a host socket
+// over a list of descriptors with any live memory FD among them fail
+// "use of closed FD", as Go's do, and call sendmsg zero times; a list of
+// real ones only is sent as before, its numbers packed in order.
+law AMemoryFDNeverReachesTheKernel(picks []bool) {
+	let t = memoryFDTableNew(5000)
+	let o = t.memoryFDTableOps()
+	let mut made = []fdBody{}
+	let mut nums = []int{}
+	let mut anyMemory = false
+	for i, p in picks {
+		if i >= 8 {
+			break
+		}
+		if p {
+			let f = memoryFDOf(PipeEnd{H: t.memoryFDTablePut(memoryFDEntry{kind: 3, num: 0, fd: true}), Ops: o})
+			nums = nums.Append(fd(f))
+			made = made.Append(f)
+			anyMemory = true
+		} else {
+			nums = nums.Append(3 + i)
+		}
+	}
+	let mut packed = []byte{}
+	for n in nums {
+		packed = packed.Append(byte(n % 256)).Append(byte(n / 256 % 256)).Append(byte(n / 65536 % 256)).Append(byte(n / 16777216 % 256))
+	}
+	let sent = sync.NewRef[[]string]([]string{})
+	let so = sockOps{
+		..pipeOps(),
+		sendFDs: func(fd int, d string, f string) (int, int) {
+			sent.Update(func(s []string) []string { s.Append(f) })
+			(d.Len(), 0)
+		},
+	}
+	let c = UnixConnBody{fd: 3, local: "l", remote: "r", unlink: false, ops: so, arm: liveSock}
+	let framed = memoryFDSendHolds(func() fails Failed { try c.sendFDNumsVia("x", nums, so) }, sent, anyMemory, packed.Text())
+	let unframed = memoryFDSendHolds(func() fails Failed {
+		let _ = c.sendMsgNumsVia("x", nums, so) catch {
+		case Failed as e:
+			fail e
+		case Unsupported as u:
+			fail Failed{Reason: "unsupported: " + u.Reason}
+		}
+	}, sent, anyMemory, packed.Text())
+	for f in made {
+		let mut g = f
+		g.close()
+	}
+	framed && unframed
+}
+
+// memoryFDSendHolds runs one send and reports whether it kept the rule: a
+// list with a memory FD fails "use of closed FD" with nothing sent, any
+// other list is sent once with the descriptors packed. It empties sent.
+func memoryFDSendHolds(send func() fails Failed, sent sync.Ref[[]string], anyMemory bool, packed string) bool {
+	sent.Set([]string{})
+	let mut refused = ""
+	send() catch {
+	case Failed as e:
+		refused = e.Reason
+	}
+	let calls = sent.Get()
+	sent.Set([]string{})
+	if anyMemory {
+		return refused == "use of closed FD" && calls.Len() == 0
+	}
+	calls.Len() == 1 && calls[0] == packed
+}
 
 // adoptFDBody is NetAdoptFD: a close-on-exec duplicate of fd.
 func adoptFDBody(fd int) fdBody fails Failed | Unsupported needs os.Ambient { try adoptVia(fd, hostOps()) }
@@ -529,18 +852,49 @@ func adoptFDBody(fd int) fdBody fails Failed | Unsupported needs os.Ambient { tr
 // openFileFDBody is NetOpenFileFD: the regular file at path, read-only.
 func openFileFDBody(path string) fdBody fails Failed | Unsupported needs os.Ambient { try openFileVia(path, hostOps()) }
 
-func fd(f fdBody) int { f.fd }
+func fd(f fdBody) int {
+	match f.arm {
+	case memoryFD as m:
+		m.End.Ops.FdNum(m.End.H)
+	case liveFD:
+		f.fd
+	}
+}
 
 func dup(f fdBody) fdBody fails Failed | Unsupported {
+	match f.arm {
+	case memoryFD as m:
+		let h = try m.End.Ops.FdDup(m.End.H)
+		return memoryFDOf(PipeEnd{H: h, Ops: m.End.Ops})
+	case liveFD:
+	}
 	if f.fd < 0 {
 		fail Failed{Reason: "use of closed FD"}
 	}
 	try adoptVia(f.fd, f.ops)
 }
 
-func close(f mut fdBody) { f.fd = closeFD(f.fd, f.ops) }
+func close(f mut fdBody) {
+	match f.arm {
+	case memoryFD as m:
+		memoryFDTake(m.End) catch {
+		case Failed:
+			return
+		}
+		m.End.Ops.FdClose(m.End.H)
+	case liveFD:
+		f.fd = closeFD(f.fd, f.ops)
+	}
+}
 
 func intoListener(f mut fdBody) ListenerBody fails Failed | Unsupported {
+	match f.arm {
+	case memoryFD as m:
+		try memoryFDTake(m.End)
+		let (h, addr) = try m.End.Ops.FdIntoListener(m.End.H)
+		return ListenerBody{fd: -1, local: addr, remote: "", ops: pipeOps(), arm: memorySock{End: PipeEnd{H: h, Ops: m.End.Ops}}}
+	case liveFD:
+	}
 	let o = f.ops
 	let (fd, k) = try f.takeFD()
 	if k == fdTCP() {
@@ -551,6 +905,13 @@ func intoListener(f mut fdBody) ListenerBody fails Failed | Unsupported {
 }
 
 func intoUnixListener(f mut fdBody) UnixListenerBody fails Failed | Unsupported {
+	match f.arm {
+	case memoryFD as m:
+		try memoryFDTake(m.End)
+		let (h, addr) = try m.End.Ops.FdIntoUnixListener(m.End.H)
+		return UnixListenerBody{fd: -1, local: addr, remote: "", unlink: false, ops: pipeOps(), arm: memorySock{End: PipeEnd{H: h, Ops: m.End.Ops}}}
+	case liveFD:
+	}
 	let o = f.ops
 	let (fd, k) = try f.takeFD()
 	if k == fdUnix() {
@@ -561,6 +922,13 @@ func intoUnixListener(f mut fdBody) UnixListenerBody fails Failed | Unsupported 
 }
 
 func intoConn(f mut fdBody) ConnBody fails Failed | Unsupported {
+	match f.arm {
+	case memoryFD as m:
+		try memoryFDTake(m.End)
+		let (h, local, remote) = try m.End.Ops.FdIntoConn(m.End.H)
+		return ConnBody{fd: -1, local: local, remote: remote, ops: pipeOps(), arm: memorySock{End: PipeEnd{H: h, Ops: m.End.Ops}}}
+	case liveFD:
+	}
 	let o = f.ops
 	let (fd, k) = try f.takeFD()
 	if k == fdTCP() {
@@ -574,6 +942,13 @@ func intoConn(f mut fdBody) ConnBody fails Failed | Unsupported {
 }
 
 func intoUnixConn(f mut fdBody) UnixConnBody fails Failed | Unsupported {
+	match f.arm {
+	case memoryFD as m:
+		try memoryFDTake(m.End)
+		let (h, local, remote) = try m.End.Ops.FdIntoUnixConn(m.End.H)
+		return UnixConnBody{fd: -1, local: local, remote: remote, unlink: false, ops: pipeOps(), arm: memorySock{End: PipeEnd{H: h, Ops: m.End.Ops}}}
+	case liveFD:
+	}
 	let o = f.ops
 	let (fd, k) = try f.takeFD()
 	if k == fdUnix() {
@@ -594,7 +969,7 @@ func adoptVia(fd int, o sockOps) fdBody fails Failed {
 	if e != 0 {
 		fail Failed{Reason: os.ErrnoText(e)}
 	}
-	fdBody{fd: n, name: "fd", ops: o}
+	fdBody{fd: n, name: "fd", ops: o, arm: liveFD}
 }
 
 // openFileVia is os.Open(path) and its Stat, refusing a file that is not
@@ -608,7 +983,7 @@ func openFileVia(path string, o sockOps) fdBody fails Failed {
 		let _ = o.close(fd)
 		fail Failed{Reason: if e != 0 { "stat " + path + ": " + os.ErrnoText(e) } else { path + " is not a regular file" }}
 	}
-	fdBody{fd: fd, name: path, ops: o}
+	fdBody{fd: fd, name: path, ops: o, arm: liveFD}
 }
 
 // takeFD consumes f, as Go's take does, and gives its descriptor and the
@@ -1625,17 +2000,17 @@ func close(l mut UnixListenerBody) {
 	}
 }
 
-func dupFD(l UnixListenerBody) FD fails Failed | Unsupported {
+func dupFD(l UnixListenerBody) fdBody fails Failed | Unsupported {
 	match l.arm {
 	case memorySock as m:
-		match try m.End.Ops.DupFD(m.End.H) {
-		}
+		let h = try m.End.Ops.DupFD(m.End.H)
+		return memoryFDOf(PipeEnd{H: h, Ops: m.End.Ops})
 	case liveSock:
 	}
 	if l.fd < 0 {
 		fail Failed{Reason: "file unix " + l.local + ": use of closed network connection"}
 	}
-	try l.ops.adopt(l.fd)
+	try adoptVia(l.fd, l.ops)
 }
 
 func read(c UnixConnBody) string fails Failed | Unsupported {
@@ -1714,17 +2089,17 @@ func close(c mut UnixConnBody) {
 	}
 }
 
-func dupFD(c UnixConnBody) FD fails Failed | Unsupported {
+func dupFD(c UnixConnBody) fdBody fails Failed | Unsupported {
 	match c.arm {
 	case memorySock as m:
-		match try m.End.Ops.DupFD(m.End.H) {
-		}
+		let h = try m.End.Ops.DupFD(m.End.H)
+		return memoryFDOf(PipeEnd{H: h, Ops: m.End.Ops})
 	case liveSock:
 	}
 	if c.fd < 0 {
 		fail Failed{Reason: "file unix " + c.local + "->" + c.remote + ": use of closed network connection"}
 	}
-	try c.ops.adopt(c.fd)
+	try adoptVia(c.fd, c.ops)
 }
 
 // closeUnixFD is closeFD: a second Close does nothing.
@@ -1856,13 +2231,27 @@ func writeUnixVia(c UnixConnBody, data string, o sockOps) fails Failed {
 // short send writes the rest without them. Go sends a duplicate of each
 // descriptor, which the kernel's copy makes the same.
 func sendMsgVia(c UnixConnBody, data string, fds []FD, o sockOps) int fails Failed | Unsupported {
-	if fds.Len() > 64 {
+	try c.sendMsgNumsVia(data, fdNums(fds), o)
+}
+
+// fdNums is the numbers of fds, in order.
+func fdNums(fds []FD) []int {
+	let mut nums = []int{}
+	for f in fds {
+		nums = nums.Append(f.Fd())
+	}
+	nums
+}
+
+// sendMsgNumsVia is sendMsgVia over the descriptors' numbers: a closed or
+// memory one (memoryFDRefused) fails before any is packed or sent.
+func sendMsgNumsVia(c UnixConnBody, data string, nums []int, o sockOps) int fails Failed | Unsupported {
+	if nums.Len() > 64 {
 		fail Failed{Reason: "too many FDs"}
 	}
 	let mut packed = []byte{}
-	for f in fds {
-		let n = f.Fd()
-		if n < 0 {
+	for n in nums {
+		if memoryFDRefused(n) {
 			fail Failed{Reason: "use of closed FD"}
 		}
 		packed = packed.Append(byte(n % 256)).Append(byte(n / 256 % 256)).Append(byte(n / 65536 % 256)).Append(byte(n / 16777216 % 256))
@@ -1930,16 +2319,21 @@ func recvMsgVia(c UnixConnBody, maxBytes int, maxFDs int, o sockOps) ReceivedFDs
 // one message; a short send writes the rest without them. Go sends a
 // duplicate of each descriptor, which the kernel's copy makes the same.
 func sendFDsVia(c UnixConnBody, data string, fds []FD, o sockOps) fails Failed {
-	if fds.Len() > 64 {
+	try c.sendFDNumsVia(data, fdNums(fds), o)
+}
+
+// sendFDNumsVia is sendFDsVia over the descriptors' numbers: a closed or
+// memory one (memoryFDRefused) fails before any is packed or sent.
+func sendFDNumsVia(c UnixConnBody, data string, nums []int, o sockOps) fails Failed {
+	if nums.Len() > 64 {
 		fail Failed{Reason: "too many FDs"}
 	}
 	if data.Len() > frameMax() {
 		fail Failed{Reason: "FD message data too large"}
 	}
 	let mut packed = []byte{}
-	for f in fds {
-		let n = f.Fd()
-		if n < 0 {
+	for n in nums {
+		if memoryFDRefused(n) {
 			fail Failed{Reason: "use of closed FD"}
 		}
 		packed = packed.Append(byte(n % 256)).Append(byte(n / 256 % 256)).Append(byte(n / 65536 % 256)).Append(byte(n / 16777216 % 256))
