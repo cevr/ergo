@@ -1,0 +1,64 @@
+import github.com/cevr/ergo/std/hex
+import io
+import strings
+
+func digitsOf(s string) string {
+	let table = "0123456789abcdef"
+	let mut out = ""
+	for i in 0..s.Len() {
+		let hi = int(s[i]) / 16
+		let lo = int(s[i]) % 16
+		out = out + table[hi:hi+1] + table[lo:lo+1]
+	}
+	if out == "" { "-" } else { out }
+}
+
+func encodeLine(s string) string { "e\t" + digitsOf(s) + "\t" + digitsOf(hex.Encode(s)) }
+
+func decodeLine(s string) string {
+	let v = hex.Decode(s) catch {
+	case hex.Malformed as m:
+		return "d\t" + digitsOf(s) + "\tbad\t\(m.Offset)"
+	}
+	"d\t" + digitsOf(s) + "\tok\t" + digitsOf(v)
+}
+
+// patterned is n bytes that differ by position.
+func patterned(n int) string {
+	let mut out = ""
+	for i in 0..n {
+		out = out + strings.FromByte(byte((i*37 + n) % 256))
+	}
+	out
+}
+
+func main() needs io.Console {
+	io.Console.Println(encodeLine(""))
+	let mut all = ""
+	for i in 0..256 {
+		let c = strings.FromByte(byte(i))
+		all = all + c
+		io.Console.Println(encodeLine(c))
+	}
+	io.Console.Println(encodeLine(all))
+	for n in 2..34 {
+		io.Console.Println(encodeLine(patterned(n)))
+	}
+	for s in []string{"", "0", "f", "F", "00", "ff", "FF", "fF", "Ff", "0123456789abcdef", "0123456789ABCDEF", "0123456789aBcDeF", "abc", "ABC", "00000", "48656c6c6f", "48656c6c6", "zz", "zz1", "z", "0g", "g0", "abg", "abgh", "abcg", "abcdg", "0x10", "+1", "-1", " 00", "00 ", "0 0", "00\n", "é0", "0é", "0123456789abcdefg", "0123456789abcdeg", "0123456g89abcdeg"} {
+		io.Console.Println(decodeLine(s))
+	}
+	for i in 0..256 {
+		let c = strings.FromByte(byte(i))
+		io.Console.Println(decodeLine(c + "5"))
+		io.Console.Println(decodeLine("a" + c))
+		io.Console.Println(decodeLine("7e" + c))
+	}
+	for n in 2..34 {
+		let e = hex.Encode(patterned(n))
+		io.Console.Println(decodeLine(e))
+		io.Console.Println(decodeLine(strings.ToUpper(e)))
+		io.Console.Println(decodeLine(e + "a"))
+		io.Console.Println(decodeLine(e[0:n] + "g" + e[n+1:e.Len()]))
+		io.Console.Println(decodeLine(e[0:n] + "g" + e[n+1:e.Len()] + "a"))
+	}
+}
