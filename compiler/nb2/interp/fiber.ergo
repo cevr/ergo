@@ -1273,7 +1273,7 @@ law FiberStopReachesItsChildren(k uint8, at uint8, grand bool, shield bool, self
 	let ran = r.V.N / 100 % 100
 	let r2 = r.V.N % 100
 	let per = if grand { 2 } else { 1 }
-	r2 == 0 && rs == 1 + ran*per && ran <= n && (!self || ran == n-1) && (self || ran >= 1)
+	r2 == 0 && rs == 1+ran*per && ran <= n && (!self || ran == n-1) && (self || ran >= 1)
 }
 
 // fiberWithdrawProg builds Main: a queue of one holding a; a task
