@@ -724,10 +724,13 @@ func registerDeclsForPkg(prog mut Program, ctx mut CompileUnitCtx) ([]uint32, []
 				let isExt = isSomeOpt(fd.Extern)
 				let mut natID = NatNone
 				if isExt {
-					natID = ResolveStdNativeID(ctx.PkgPath, fnName)
-					if natID == NatNone {
-						natID = ResolveBuiltinName(fnName)
+					let target = match externrowsTarget(p, fd.Extern) {
+					case option.Some as t:
+						t.Value
+					case option.None:
+						""
 					}
+					natID = ResolveExternNativeID(ctx.PkgPath, fnName, target)
 				}
 				prog.Fns = prog.Fns.Append(FnMeta{
 					Name:       fnName,
