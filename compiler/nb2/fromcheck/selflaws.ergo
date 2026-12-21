@@ -161,7 +161,7 @@ func paramMemberCall(pb mut Pb, fb mut Fb, n dense.ID[syntax.Node], ce syntax.Ca
 	}
 	let rt = try typeIn(pb, at, ops[np], fArgs)
 	let failset = try failsOf(pb, at, ops[np+1], fArgs)
-	let r = try funcRef(pb, at, fi, fArgs)
+	let r = try callRef(pb, at, fi, fArgs)
 	let d = newLocal(fb, rt)
 	try fallibleCall(pb, fb, n, mir.Ins{..ins(mir.OCall, d, r, -1, -1), Xs: args}, failset, mark)
 	option.Some{Value: d}
