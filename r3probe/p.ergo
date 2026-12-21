@@ -1,0 +1,104 @@
+import core
+import sync
+
+type Res {
+	..core.Closer,
+	Id() int,
+}
+
+func Id(o one) int { 1 }
+
+type tk { name string, log sync.Ref[string] } implements core.Closer
+
+func Close(t tk) { t.log.Set(t.log.Get() + "c" + t.name + ";") }
+
+type one { a tk, log sync.Ref[string] } implements Res
+
+func Close(o one) { o.log.Set(o.log.Get() + "body;") }
+
+type two { a tk, b tk, log sync.Ref[string] } implements core.Closer
+
+func Close(o two) { o.log.Set(o.log.Get() + "body;") }
+
+type early { a tk, b tk, quit bool, log sync.Ref[string] } implements core.Closer
+
+func Close(o early) {
+	if o.quit {
+		o.log.Set(o.log.Get() + "early;")
+		return
+	}
+	o.log.Set(o.log.Get() + "late;")
+}
+
+type pair { x tk, y tk }
+
+type nested { p pair, c tk, log sync.Ref[string] } implements core.Closer
+
+func Close(n nested) { n.log.Set(n.log.Get() + "body;") }
+
+type viaop { r Res, log sync.Ref[string] } implements core.Closer
+
+func Close(v viaop) { v.log.Set(v.log.Get() + "body;") }
+
+func t(n string, log sync.Ref[string]) tk { tk{name: n, log: log} }
+
+func explicitOne() string {
+	let log = sync.NewRef("")
+	let x = one{a: t("a", log), log: log}
+	x.Close()
+	log.Get()
+}
+
+func opOne() string {
+	let log = sync.NewRef("")
+	let v Res = one{a: t("a", log), log: log}
+	v.Close()
+	log.Get()
+}
+
+func scopeOne() string {
+	let log = sync.NewRef("")
+	if true {
+		let x = one{a: t("a", log), log: log}
+		let _ = x.a
+	}
+	log.Get()
+}
+
+func explicitTwo() string {
+	let log = sync.NewRef("")
+	let x = two{a: t("a", log), b: t("b", log), log: log}
+	x.Close()
+	log.Get()
+}
+
+func earlyQuit(q bool) string {
+	let log = sync.NewRef("")
+	let x = early{a: t("a", log), b: t("b", log), quit: q, log: log}
+	x.Close()
+	log.Get()
+}
+
+func nestedOne() string {
+	let log = sync.NewRef("")
+	let x = nested{p: pair{x: t("x", log), y: t("y", log)}, c: t("c", log), log: log}
+	x.Close()
+	log.Get()
+}
+
+func viaOp() string {
+	let log = sync.NewRef("")
+	let x = viaop{r: one{a: t("a", log), log: log}, log: log}
+	x.Close()
+	log.Get()
+}
+
+func thenScope() string {
+	let log = sync.NewRef("")
+	if true {
+		let x = one{a: t("a", log), log: log}
+		x.Close()
+		log.Set(log.Get() + "mark;")
+	}
+	log.Get()
+}

@@ -1,0 +1,13 @@
+import io
+
+func main() needs io.Console {
+	io.Console.Println("explicitOne " + explicitOne())
+	io.Console.Println("opOne " + opOne())
+	io.Console.Println("scopeOne " + scopeOne())
+	io.Console.Println("explicitTwo " + explicitTwo())
+	io.Console.Println("earlyQuit " + earlyQuit(true))
+	io.Console.Println("earlyLate " + earlyQuit(false))
+	io.Console.Println("nestedOne " + nestedOne())
+	io.Console.Println("viaOp " + viaOp())
+	io.Console.Println("thenScope " + thenScope())
+}

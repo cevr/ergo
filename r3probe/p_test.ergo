@@ -1,0 +1,9 @@
+test ExplicitOne { assert explicitOne() == "?" }
+test OpOne { assert opOne() == "?" }
+test ScopeOne { assert scopeOne() == "?" }
+test ExplicitTwo { assert explicitTwo() == "?" }
+test EarlyQuit { assert earlyQuit(true) == "?" }
+test EarlyLate { assert earlyQuit(false) == "?" }
+test NestedOne { assert nestedOne() == "?" }
+test ViaOp { assert viaOp() == "?" }
+test ThenScope { assert thenScope() == "?" }
