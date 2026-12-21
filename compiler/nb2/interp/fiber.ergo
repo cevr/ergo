@@ -134,7 +134,7 @@ func settle[F](s mut stack[F], base int) {
 // with its starter's chain (newFiber), as the native route's task does.
 // budget is its step budget (std/task's LimitSteps, fiberLimitSteps): 0
 // none, b > 0 b - 1 reductions left, -1 spent (its stop ends OverSteps).
-type fiber { id int, st stack[frame], r Result, done bool, sched bool, stopAt int, slots []V, slotGens []int, exits []V, exitFrames []int, cell int, set bool, ctx V, secondaries int, firstAction bool, defectSite string, siteSet bool, body V, memberID int, tf int, tfAt int, budget int }
+type fiber { id int, st stack[frame], r Result, done bool, sched bool, stopAt int, slots []V, slotGens []int, exits []V, exitFrames []int, cell int, set bool, ctx V, secondaries int, firstAction bool, defectSite string, siteSet bool, body V, memberID int, tf int, tfAt int, budget int, path string, held []string }
 
 func thenOf(k int) then { then{k: k, fn: -1, c: -1, acc: []V{}, args: []V{}, name: "", msg: "", baseSec: 0, baseFirst: false, baseSiteSet: false, baseSite: "", taskSite: "", setMember: 0, setPhase: 0} }
 
@@ -189,7 +189,8 @@ func pastBound(m mut Machine, fn int) bool {
 // newFiber is a fiber that calls fi on args.
 func newFiber(m mut Machine, fi int, args []V, sched bool) fiber {
 	m.fibers = m.fibers + 1
-	let fb = fiber{id: m.fibers, st: stack[frame]{at: []frame{}, top: 0, spill: []frame{}}, r: noResult(), done: false, sched: sched, stopAt: 0, slots: []V{}, slotGens: []int{}, exits: []V{}, exitFrames: []int{}, cell: -1, set: false, ctx: m.ctx, secondaries: 0, firstAction: false, defectSite: "", siteSet: false, body: unit(), memberID: 0, tf: -1, tfAt: 0, budget: 0}
+	let path = m.fiberNames.hosttapePathOf(sched)
+	let fb = fiber{id: m.fibers, st: stack[frame]{at: []frame{}, top: 0, spill: []frame{}}, r: noResult(), done: false, sched: sched, stopAt: 0, slots: []V{}, slotGens: []int{}, exits: []V{}, exitFrames: []int{}, cell: -1, set: false, ctx: m.ctx, secondaries: 0, firstAction: false, defectSite: "", siteSet: false, body: unit(), memberID: 0, tf: -1, tfAt: 0, budget: 0, path: path, held: []string{}}
 	if pastBound(m, fi) {
 		return fiber{..fb, r: defect(depthRefused()), done: true}
 	}
@@ -212,7 +213,10 @@ func swapIn(m mut Machine, fb fiber) fiber {
 // runSwapped runs the scheduled fiber fb on its own slots and exit stack.
 func runSwapped(m mut Machine, fb mut fiber) bool {
 	let held = swapIn(m, *fb)
+	let outer = m.fiberNames.at
+	m.fiberNames.at = fb.path
 	let ended = runFiber(m, fb)
+	m.fiberNames.at = outer
 	let back = swapIn(m, held)
 	*fb = fiber{..*fb, slots: back.slots, slotGens: back.slotGens, exits: back.exits, exitFrames: back.exitFrames, ctx: back.ctx}
 	ended
@@ -222,7 +226,10 @@ func runSwapped(m mut Machine, fb mut fiber) bool {
 func call(m mut Machine, fi int, args []V) Result {
 	let mut fb = newFiber(m, fi, args, false)
 	if !fb.done {
+		let outer = m.fiberNames.at
+		m.fiberNames.at = fb.path
 		let _ = runFiber(m, &fb)
+		m.fiberNames.at = outer
 	}
 	if m.refused.Kind != rNone {
 		return m.refused
@@ -399,8 +406,10 @@ func extStep(m mut Machine, fb mut fiber, c frame, got Result) Result {
 	if t.k == kTaskGo {
 		if got.Kind == rNone {
 			let t1 = then{..t, baseSec: fb.secondaries, baseFirst: fb.firstAction, baseSiteSet: fb.siteSet, baseSite: fb.defectSite, taskSite: tasksPosText(m.P.Funcs[c.fi].Pos)}
+			fb.path = m.fiberNames.hosttapeStart(&fb.held, "")
 			return feed(m, fb, frame{..c, k: t1}, a[0], []V{})
 		}
+		fb.path = m.fiberNames.hosttapeEnd(&fb.held)
 		let baseSec = t.baseSec
 		let baseFirst = t.baseFirst
 		let baseSiteSet = t.baseSiteSet
@@ -430,8 +439,10 @@ func extStep(m mut Machine, fb mut fiber, c frame, got Result) Result {
 			}
 			let mid = tasksPlainSetNextMember(m, cell)
 			let t1 = then{..t, c: cell, setMember: mid, baseSec: fb.secondaries, baseFirst: fb.firstAction, baseSiteSet: fb.siteSet, baseSite: fb.defectSite, taskSite: tasksPosText(m.P.Funcs[c.fi].Pos)}
+			fb.path = m.fiberNames.hosttapeStart(&fb.held, "\(cell):\(mid)")
 			return feed(m, fb, frame{..c, k: t1}, a[1], []V{})
 		}
+		fb.path = m.fiberNames.hosttapeEnd(&fb.held)
 		let baseSec = t.baseSec
 		let baseFirst = t.baseFirst
 		let baseSiteSet = t.baseSiteSet
@@ -464,6 +475,7 @@ func extStep(m mut Machine, fb mut fiber, c frame, got Result) Result {
 				if restart {
 					tasksPlainSetIncrementRestarts(m, cell)
 					let t2 = then{..t, baseSec: fb.secondaries, baseFirst: fb.firstAction, baseSiteSet: fb.siteSet, baseSite: fb.defectSite}
+					fb.path = m.fiberNames.hosttapeStart(&fb.held, "\(cell):\(t.setMember)")
 					return feed(m, fb, frame{..c, k: t2}, a[1], []V{})
 				}
 			}
@@ -490,6 +502,9 @@ func extStep(m mut Machine, fb mut fiber, c frame, got Result) Result {
 		if got.Kind == rNone && a[3].N < 1 {
 			return defect(transformLimit(a[3].N))
 		}
+		if got.Kind != rNone {
+			fb.path = m.fiberNames.hosttapeEnd(&fb.held)
+		}
 		let mut acc = t.acc
 		if got.Kind == RDefect {
 			return defect(got.Msg)
@@ -502,6 +517,7 @@ func extStep(m mut Machine, fb mut fiber, c frame, got Result) Result {
 		}
 		let xs = xsOf(a[2])
 		if acc.Len() < xs.Len() {
+			fb.path = m.fiberNames.hosttapeStart(&fb.held, "")
 			return feed(m, fb, frame{..c, k: then{..t, acc: acc}}, a[4], []V{xs[acc.Len()]})
 		}
 		return valueOf(V{..unit(), Xs: []V{IntV(0), V{..unit(), Xs: acc}, unit()}})
@@ -629,6 +645,7 @@ func startMain(m mut Machine, fi int, args []V) {
 // runQueue runs the queue's turns until the entry ends: its end (flat).
 func runQueue(m mut Machine) Result {
 	let _ = schedule(m)
+	hosttapeEnded(m)
 	flatResult(m.end)
 }
 
@@ -675,7 +692,12 @@ func fiberTurns(m mut Machine) option.Option[(string, []V)] {
 			}
 			if fb.tf >= 0 {
 				m.ended = m.ended.Append(fb)
+				// The next call it starts is a task of the transform's
+				// starter, as the first ones were.
+				let outer = m.fiberNames.at
+				m.fiberNames.at = hosttapeParent(fb.path)
 				tasksTransformEnd(m, fb)
+				m.fiberNames.at = outer
 			} else if fb.cell >= 0 {
 				let restarted = fiberFinishEnd(m, &fb)
 				if restarted {
@@ -1665,7 +1687,10 @@ func fiberExploreSchedule(m mut Machine, x mut fiberExplorer) {
 		}
 		if fb.tf >= 0 {
 			m.ended = m.ended.Append(fb)
+			let outer = m.fiberNames.at
+			m.fiberNames.at = hosttapeParent(fb.path)
 			tasksTransformEnd(m, fb)
+			m.fiberNames.at = outer
 		} else if fb.cell >= 0 {
 			if fiberFinishEnd(m, &fb) {
 				m.queue = m.queue.Append(fb)

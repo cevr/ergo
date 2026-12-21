@@ -256,17 +256,18 @@ func intsToRV(h mut rcHeap, xs []int) rv {
 	allocSlice(h, mir.TInt, ns, false)
 }
 
-// hostTake consumes and checks the next entry of m.Tape for (name, args).
+// hostTake takes the running fiber's next entry of m.Tape for (name,
+// args) (hosttapeTake).
 func hostTake(m mut Machine, name string, args []V) HostOp fails Defect {
-	let atText = hostArgsText(name, args)
-	if (*m).tapeAt >= (*m).Tape.Len() {
-		return Defect{hostMissing + name + " " + atText}
-	}
-	let idx = (*m).tapeAt
-	let entry = (*m).Tape[idx]
-	(*m).tapeAt = idx + 1
-	if entry.Op != name || entry.Args != atText {
-		return Defect{"panic: nb2 interp: host tape mismatch at \(idx): got \(name)(\(atText)), tape has \(entry.Op)(\(entry.Args))"}
+	let path = (*m).fiberNames.hosttapeRunning()
+	// A call the tape does not hold is the interpreter's disagreement,
+	// never the program's defect: no task contains it (as fiberUnmodelled).
+	let entry = m.tapeCur.hosttapeTake((*m).Tape, path, name, hostArgsText(name, args)) catch {
+	case Defect as d:
+		if (*m).refused.Kind == rNone {
+			(*m).refused = defect(d.Msg)
+		}
+		return d
 	}
 	if entry.Op == "ergo_io_eprint" {
 		(*m).Err.WriteString(entry.Str)
@@ -301,7 +302,10 @@ type hostState { clock0 option.Option[time.Time], roots []fs.HostRoot, locks Map
 func newHostState() hostState { hostState{clock0: option.None, roots: []fs.HostRoot{}, locks: Map[int, fs.FileLock]{}, nextLock: 1, folder: "", fds: Map[int, string]{}, socks: hostsockNewState(), files: hostrootNewState()} }
 
 func stepUntilHost(m mut Machine, fb mut fiber) option.Option[(string, []V)] {
+	let outer = (*m).fiberNames.at
+	(*m).fiberNames.at = (*fb).path
 	let ended = runFiber(m, fb)
+	(*m).fiberNames.at = outer
 	if ended {
 		return option.None
 	}
@@ -318,8 +322,7 @@ func resumeHost(m mut Machine, fb mut fiber, entry HostOp) {
 	if entry.Op == "ergo_io_eprint" {
 		(*m).Err.WriteString(entry.Str)
 	}
-	(*m).Tape = (*m).Tape.Append(entry)
-	(*m).tapeAt = (*m).Tape.Len()
+	(*m).Tape = m.tapeCur.hosttapeRecord((*m).Tape, (*fb).path, entry)
 	(*fb).r = if hostPanics(entry) { defect(makesliceRange) } else { valueOf(hostValueIn(m, entry)) }
 }
 
