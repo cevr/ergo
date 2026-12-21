@@ -1,0 +1,94 @@
+
+func probeBoom(n int) Actor[int, int, machines.Decision[int, int], Boom] needs time.Scheduler {
+	let a = StartMachine(boom(), 1, func(o int) {})
+	a.Send(-1) catch {
+	case Stopped:
+	}
+	a
+}
+
+law ZpKind(n int) {
+	with context { time.Scheduler: time.NewManual(0) } {
+		exitKind(probeBoom(n)) == 2
+	}
+}
+
+law ZpKindThree(n int) {
+	with context { time.Scheduler: time.NewManual(0) } {
+		exitKind(probeBoom(n)) == 3
+	}
+}
+
+law ZpKindOne(n int) {
+	with context { time.Scheduler: time.NewManual(0) } {
+		exitKind(probeBoom(n)) == 1
+	}
+}
+
+law ZpFailure(n int) {
+	with context { time.Scheduler: time.NewManual(0) } {
+		zpFailure(probeBoom(n))
+	}
+}
+
+func zpFailure(a Actor[int, int, machines.Decision[int, int], Boom]) bool {
+	let _ = exitKind(a)
+	failure(a) catch {
+	case Boom as b:
+		return b.At == 0
+	}
+	false
+}
+
+law ZpFailedArm(n int) {
+	with context { time.Scheduler: time.NewManual(0) } {
+		zpArm(ExitOf(probeBoom(n)))
+	}
+}
+
+func zpArm(x Exit[int, int, Boom | Boom]) bool {
+	match x {
+	case Failed:
+		true
+	case _:
+		false
+	}
+}
+
+law ZpAt(n int) {
+	with context { time.Scheduler: time.NewManual(0) } {
+		zpAt(ExitOf(probeBoom(n)))
+	}
+}
+
+func zpAt(x Exit[int, int, Boom | Boom]) bool {
+	match x {
+	case Failed as f:
+		match f.Error {
+		case Boom as b:
+			b.At == 0
+		}
+	case _:
+		false
+	}
+}
+
+law ZpGenericCatch(n int) {
+	match zpFailed[Boom](func() fails Boom { return Boom{At: 5} }) {
+	case option.Some as f:
+		match f.Value.Error {
+		case Boom as b:
+			b.At == 5
+		}
+	case option.None:
+		false
+	}
+}
+
+func zpFailed[F](f func() fails F) option.Option[Failed[F]] {
+	f() catch {
+	case err:
+		return option.Some{Failed[F]{Error: err}}
+	}
+	option.None
+}
