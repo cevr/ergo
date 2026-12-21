@@ -165,7 +165,7 @@ func Map(input content.ContentInput) content.MappedErgo {
 func unitBitsText() string {
 	let mut b = strings.NewBuilder()
 	for bytes in []int{1, 2, 4, 8} {
-		let w = "\(bytes*8)"
+		let w = "\(bytes * 8)"
 		let max = "0x7f" + strings.Repeat("ff", bytes-1)
 		let sign = "0x80" + strings.Repeat("00", bytes-1)
 		b.WriteString("let maxInt" + w + " int" + w + " = " + max + "\nlet lowBits" + w + " uint" + w + " = " + max + "\nlet signBit" + w + " uint" + w + " = " + sign + "\n\n")
