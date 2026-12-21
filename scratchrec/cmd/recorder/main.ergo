@@ -165,20 +165,19 @@ func hostnativeShownResult(r hostResult) string {
 // hostnativeShownFailure is f as the law compares it.
 func hostnativeShownFailure(f hostFailure) string { "fail \(f.Code) \(f.Message) \(f.Closed)" + f.Constraint }
 
-
 // The authored scripts, one byte a step: kind = b % 7 (exec, query,
 // begin, tx exec, tx query, commit, rollback), id = b / 7 % 4.
 let scripts = []string{
-	"020a0b0c0a0b0c0d", // one transaction, committed, then used
-	"020d0a0b0c0d", // rolled back, then used
-	"0226272826", // the same steps from other bytes
-	"02020a11130b0a14110d", // two transactions, each ended once
+	"020a0b0c0a0b0c0d",               // one transaction, committed, then used
+	"020d0a0b0c0d",                   // rolled back, then used
+	"0226272826",                     // the same steps from other bytes
+	"02020a11130b0a14110d",           // two transactions, each ended once
 	"0202020a11180b12190d131a0a1118", // three at once, more than the idle sessions
-	"0a0702", // the begin draws 7: refused
-	"02050c0a0d", // the commit draws 5: refused, and the transaction is over
-	"020a0c020d11", // an exec refused in a transaction, which stays open
-	"07011c1d2324", // the pool alone: rows, counts, a refusal
-	"0a0b0c0d0304050600", // no transaction was ever begun
+	"0a0702",                         // the begin draws 7: refused
+	"02050c0a0d",                     // the commit draws 5: refused, and the transaction is over
+	"020a0c020d11",                   // an exec refused in a transaction, which stays open
+	"07011c1d2324",                   // the pool alone: rows, counts, a refusal
+	"0a0b0c0d0304050600",             // no transaction was ever begun
 }
 
 func drawnScript(seed int) string {
@@ -261,7 +260,7 @@ func main() fails os.Exit needs io.Console | os.Ambient | go.Foreign {
 	}
 	for i in 0..all.Len() {
 		let ops = all[i]
-		let p = hostOpen("script", "\(i):" + ops) catch {
+		let p = hostOpen("script", "\(i):"+ops) catch {
 		case hostFailure as f:
 			return os.Exit{Code: 1, Message: hostnativeShownFailure(f)}
 		}
