@@ -97,7 +97,7 @@ func recordedLineHolds(f []string) bool fails strconv.Malformed | strconv.OutOfR
 		return f.Len() == 2 && strconv.Itoa(int(int64(noTimerBody()))) == f[1]
 	}
 	if f[0] == "k" {
-		return f.Len() == 7 && recordedKeepTrace(try strconv.Atoi(f[1]), try strconv.Atoi(f[2]), try strconv.Atoi(f[3]), f[4] == "fails") == f[5] + "\t" + f[6]
+		return f.Len() == 7 && recordedKeepTrace(try strconv.Atoi(f[1]), try strconv.Atoi(f[2]), try strconv.Atoi(f[3]), f[4] == "fails") == f[5]+"\t"+f[6]
 	}
 	if f[0] == "h" {
 		return f.Len() == 4 && recordedHoldTrace(try strconv.Atoi(f[1]), try strconv.Atoi(f[2])) == f[3]
