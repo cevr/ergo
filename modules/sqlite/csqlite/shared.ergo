@@ -1,0 +1,47 @@
+// Shared is an open SQLite connection that many values may hold, as Go's
+// database/sql DB is: plain data, not a resource, so it is never closed
+// at the end of a scope. Shutdown closes it, once, when its holders are done.
+// A holder decides who uses it when (modules/sqlite/native/sqlite keeps
+// one transaction on it at a time).
+type Shared { raw cDb }
+
+// OpenShared opens the database at path as Open does, as a Shared.
+func OpenShared(path string) Shared fails Busy | Constraint | Misuse | Other needs c.Foreign {
+	Shared{try connOpen(path)}
+}
+
+// Shutdown closes s. Its holder runs nothing on s after it: the handle is
+// freed.
+func Shutdown(s Shared) needs c.Foreign {
+	let _ = cCloseV2(s.raw)
+}
+
+// BusyTimeout makes a call on s that finds the database locked wait up to
+// ms milliseconds before it fails Busy.
+func BusyTimeout(s Shared, ms int) needs c.Foreign {
+	let _ = cBusyTimeout(s.raw, int32(ms))
+}
+
+// Exec runs sql on s as a Conn's Exec does.
+func Exec(s Shared, sql string, args []Value) int64 fails Busy | Constraint | Misuse | Other needs c.Foreign {
+	try connExec(s.raw, sql, args)
+}
+
+// Script runs every statement of sql on s, in order, with no parameters
+// (sqlite3_exec), and is the number of rows the last one changed. A
+// statement that fails stops the script with its failure.
+func Script(s Shared, sql string) int64 fails Busy | Constraint | Misuse | Other needs c.Foreign {
+	let rc = cExec(s.raw, c.CString(sql), int64(0), int64(0), int64(0)) catch {
+	case c.InteriorNul:
+		fail Misuse{Code: 21, Message: "the SQL text holds a NUL byte"}
+	}
+	if rc != int32(0) {
+		try failureOfDb(s.raw, rc)
+	}
+	int64(cChanges(s.raw))
+}
+
+// Query runs sql on s as a Conn's Query does.
+func Query(s Shared, sql string, args []Value) Rows fails Busy | Constraint | Misuse | Other needs c.Foreign {
+	try connQuery(s.raw, sql, args)
+}

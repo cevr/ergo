@@ -60,8 +60,8 @@ type Workspace {
 	// UnitsDoNotShare: two units get two workspaces, and one not made is not found.
 	law UnitsDoNotShare(a string, b string) {
 		let ua = laneName(a)
-		let ub = laneName(b) + "-other"
-		let none = Find(ub + "-never")
+		let ub = workspaceOther("w", laneName(b))
+		let none = Find(workspaceOther("n", laneName(b)))
 		let wa = Make(ua) catch {
 		case WorkspaceFailed:
 			return false
@@ -74,8 +74,18 @@ type Workspace {
 	},
 }
 
-// laneName is s as a unit name a workspace takes: lower-case letters, digits and dashes, never empty.
+// workspaceUnitMax is the most characters a unit name a workspace takes has (ValidUnit); laneName's names keep to it.
+let workspaceUnitMax = 24
+
+// laneName is s as a unit name a workspace takes (ValidUnit): "u-" and s's lower-case letters, digits and dashes, cut so the whole stays within workspaceUnitMax; "u" when s has none.
 func laneName(s string) string {
+	let out = workspaceClean(s)
+	let keep = workspaceUnitMax - 2
+	if out == "" { "u" } else { "u-" + out.Slice(0, if out.Len() > keep { keep } else { out.Len() }) }
+}
+
+// workspaceClean is s lower-cased with every character but letters, digits and dashes left out.
+func workspaceClean(s string) string {
 	let mut out = ""
 	let low = strings.ToLower(s)
 	for i in 0..low.Len() {
@@ -84,11 +94,27 @@ func laneName(s string) string {
 			out = out + c
 		}
 	}
-	if out == "" { "u" } else { "u-" + out.Slice(0, if out.Len() > 24 { 24 } else { out.Len() }) }
+	out
 }
 
-// ValidUnit reports whether unit is a name a workspace takes: lower-case letters, digits and dashes.
-func ValidUnit(unit string) bool { unit != "" && laneName(unit) == "u-"+unit }
+// workspaceOther is the unit name u (a ValidUnit) with its first character lead: a ValidUnit of the same length that differs from every name whose first character is not lead (laneName's start with "u").
+func workspaceOther(lead string, u string) string { lead + u.Slice(1, u.Len()) }
+
+// LaneNameIsAUnitNameAWorkspaceTakes: for every string, laneName's name is one a workspace takes, however long the string and whatever it holds (letters, upper case, junk, only junk). laneName(laneName(s)) is not asked to be laneName(s): it prefixes "u-" again, by design.
+law LaneNameIsAUnitNameAWorkspaceTakes(length int, mix int, seed int) {
+	let alphabets = []string{"abc-0189xyz", "ABCxyzQ09-", "a\n:._/ Z-\t\"9", ":. \n\t/\\_"}
+	let alpha = alphabets[((mix%4)+4)%4]
+	let n = ((length % 61) + 61) % 61
+	let mut s = ""
+	for i in 0..n {
+		let at = (((seed + i*7) % alpha.Len()) + alpha.Len()) % alpha.Len()
+		s = s + alpha.Slice(at, at+1)
+	}
+	ValidUnit(laneName(s))
+}
+
+// ValidUnit reports whether unit is a name a workspace takes: lower-case letters, digits and dashes, at most workspaceUnitMax of them.
+func ValidUnit(unit string) bool { unit != "" && unit.Len() <= workspaceUnitMax && workspaceClean(unit) == unit }
 
 // TreeFiles is the files under dir+rel, each as its path from dir with a leading slash, sorted, .atlas and .git left out.
 func TreeFiles(dir string, rel string) []string fails WorkspaceFailed needs fs.Files {

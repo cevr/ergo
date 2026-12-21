@@ -1,0 +1,6 @@
+// A package let's initializer reaches itself through a function: S108 at
+// the let (internal/stage0/check/initorder.go checkInitCycles). Smallest
+// repro of the bug where the self-hosted checker admitted the cycle.
+let g = f() // want S108 "initialization cycle: the initializer of g refers to itself through f, g (Go's initialization order)"
+
+func f() int { g }

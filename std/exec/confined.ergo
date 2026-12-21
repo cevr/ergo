@@ -1,4 +1,5 @@
 import filepath
+import fs
 import os
 
 // The host's commands for a test (TestAmbient; docs/spec/rows.md,
@@ -46,6 +47,9 @@ func Confine(h Host, root string) Host fails Denied {
 // confinedHeld is a Host the test holds: its folder's.
 type confinedHeld {
 	confinedHost() Host,
+	// confinedFiles is the test's file Host, in this process's own view
+	// of the folder.
+	confinedFiles() fs.Host,
 	// ConfineNarrowsAHeldHost: Confine of the test's Host to a folder in
 	// its own is that folder's sandbox: a command there gives what the
 	// test's Host gives in the same folder, and its write out of the
@@ -66,6 +70,64 @@ type confinedHeld {
 		assert confinedStatus(s, write) == confinedStatus(h, write)
 		let _ = confinedStatus(s, confinedShell(sub, "printf x > ../esc\(n)"))
 		confinedStatus(h, confinedShell("", "test -e esc\(n)")) != "0 "
+	},
+	// ConfineSeesAFolderMadeAgain: a sandbox belongs to a folder, not to
+	// a path. A folder Confine ran a command in, removed and made again
+	// at its path by this process (as a law runner removes a case's
+	// folder and makes the next one), times times (0 to 3), with a
+	// folder made between the remove and the make when between (which
+	// changes the inode the new folder gets), or replaced by a rename of
+	// another folder onto its path when renamed, is the folder Confine's
+	// command writes in then, as it wrote in the first.
+	law ConfineSeesAFolderMadeAgain(k int, times int, between bool, renamed bool) {
+		let h = confinedHost()
+		let files = confinedFiles()
+		let n = ((k % 100) + 100) % 100
+		let sub = h.root + "/again\(n)"
+		let write = confinedShell(sub, "printf x > in && cat in && rm in")
+		files.MkdirAll(sub) catch {
+		case fs.Denied, fs.Failed:
+			return false
+		}
+		let s = Confine(h, sub) catch {
+		case Denied:
+			return false
+		}
+		assert confinedStatus(s, write) == "0 x"
+		for i in 0..((times%4)+4)%4 {
+			let next = h.root + "/next\(n)-\(i)"
+			files.Remove(sub) catch {
+			case fs.NotFound, fs.Denied, fs.Failed:
+				return false
+			}
+			if between {
+				files.MkdirAll(h.root + "/fill\(n)-\(i)") catch {
+				case fs.Denied, fs.Failed:
+					return false
+				}
+			}
+			if renamed {
+				files.MkdirAll(next) catch {
+				case fs.Denied, fs.Failed:
+					return false
+				}
+				files.Rename(next, sub) catch {
+				case fs.NotFound, fs.Denied, fs.Failed, fs.CrossDevice:
+					return false
+				}
+			} else {
+				files.MkdirAll(sub) catch {
+				case fs.Denied, fs.Failed:
+					return false
+				}
+			}
+			let again = Confine(h, sub) catch {
+			case Denied:
+				return false
+			}
+			assert confinedStatus(again, write) == "0 x"
+		}
+		true
 	},
 }
 
@@ -97,14 +159,16 @@ func confinedStatus(h Host, c Command) string {
 }
 
 // confinedTestHeld is the test's Host as a confinedHeld.
-type confinedTestHeld { h Host } implements confinedHeld
+type confinedTestHeld { h Host, files fs.Host } implements confinedHeld
 
 func confinedHost(c confinedTestHeld) Host { c.h }
+
+func confinedFiles(c confinedTestHeld) fs.Host { c.files }
 
 // confinedOnTestFolder holds the test's Host.
 let confinedOnTestFolder = context needs os.TestAmbient { confinedHeld: confinedTestHeldOf() }
 
-func confinedTestHeldOf() confinedTestHeld needs os.TestAmbient { confinedTestHeld{h: NewTestHost()} }
+func confinedTestHeldOf() confinedTestHeld needs os.TestAmbient { confinedTestHeld{h: NewTestHost(), files: fs.NewTestHost()} }
 
 extern go github.com/cevr/ergo/runtime/v1/exec.ExecConfine func confine(root string, dir string, args []string) string fails Denied
 
