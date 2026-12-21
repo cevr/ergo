@@ -139,7 +139,7 @@ type testsandboxCase {
 		let held = testsandboxCase.Held()
 		let n = ((k % 1000) + 1000) % 1000
 		let status = n % 7
-		let merged = n % 2 == 0
+		let merged = n%2 == 0
 		let mut st = hostState{..newHostState(), folder: folder}
 		let first = testsandboxStep(&st, held, "ergo_exec_start", testsandboxStartArgs("", false, 3, if merged { 3 } else { 1 }, "cat; printf e >&2; exit \(status)", text))
 		if first.Xs.Len() == 5 && first.Xs[1].N == 9 && strings.HasPrefix(first.Xs[4].S, testsandboxPrefix) {
