@@ -1,0 +1,260 @@
+seed 1 step 0 affected 0
+seed 1 step 1 affected 0
+seed 1 step 2 k9: rows 1 [?=Null ?=Float(0) ?=Int(9223372036854775807) ?=Bytes("") ?=Text("1969-12-31 23:53:41.000000005 +0000 UTC") ]
+seed 1 step 3 k14: rows 0
+seed 1 step 4 k15: rows 1 [foreign_keys=Int(1) ]
+seed 1 step 5 k12: save affected 1 rel FAILS Other(1) | msg SQL logic error: no such savepoint: nope (1) bad FAILS Other() | msg invalid savepoint name "bad name"
+seed 1 step 6 k5: FAILS Other(787) | msg constraint failed: FOREIGN KEY constraint failed (787)
+seed 1 step 7 k10: FAILS Other(1) | msg SQL logic error: near "SELEC": syntax error (1)
+seed 1 step 8 k11: rows 1 [count(*)=Int(0) sum(i)=Null max(d)=Null avg(f)=Null ]
+seed 1 step 9 k8: tx FAILS Other(275) | msg constraint failed: CHECK constraint failed: c >= 0 (275) / rows 1 [count(*)=Int(0) ] / rolled back / after FAILS Closed | msg sql: transaction has already been committed or rolled back
+seed 1 step 10 k1: affected 1
+seed 1 step 11 k6: FAILS Other(1299) | msg constraint failed: NOT NULL constraint failed: v.n (1299)
+seed 1 step 12 k7: tx FAILS Other(275) | msg constraint failed: CHECK constraint failed: c >= 0 (275) / rows 1 [count(*)=Int(1) ] / committed / after FAILS Closed | msg sql: transaction has already been committed or rolled back
+seed 1 step 13 k4: affected 0
+seed 1 step 14 k13: FAILS Unique(v.t)
+seed 1 step 15 k2: rows 2 [id=Int(1) i=Int(0) f=Null t=Text("") b=Null d=Null n=Int(0) c=Null typeof(d)=Text("null") ] [id=Int(2) i=Null f=Null t=Text("dup") b=Null d=Null n=Int(0) c=Null typeof(d)=Text("null") ]
+seed 1 step 16 k3: affected 0
+seed 1 step 17 k0: affected 1
+seed 1 step 18 k9: rows 1 [?=Null ?=Float(0) ?=Int(9223372036854775807) ?=Bytes("") ?=Text("1969-12-31 23:57:57.000000005 +0000 UTC") ]
+seed 1 step 19 k14: rows 1 [d=Stamp(14239792.14239792) datetime('now') > '2000'=Int(1) ]
+seed 1 step 20 k15: rows 1 [foreign_keys=Int(1) ]
+seed 1 step 21 k12: save affected 1 rel FAILS Other(1) | msg SQL logic error: no such savepoint: nope (1) bad FAILS Other() | msg invalid savepoint name "bad name"
+seed 1 step 22 k5: FAILS Other(787) | msg constraint failed: FOREIGN KEY constraint failed (787)
+seed 1 step 23 k10: FAILS Other(1) | msg SQL logic error: near "SELEC": syntax error (1)
+seed 1 step 24 k11: rows 1 [count(*)=Int(3) sum(i)=Int(292) max(d)=Text("1970-06-14 19:29:52.014239792 +0000 UTC") avg(f)=Float(41.714285714285715) ]
+seed 1 step 25 k8: tx affected 1 / rows 1 [count(*)=Int(4) ] / rolled back / after FAILS Closed | msg sql: transaction has already been committed or rolled back
+seed 2 step 0 affected 0
+seed 2 step 1 affected 0
+seed 2 step 2 k12: save affected 1 rel FAILS Other(1) | msg SQL logic error: no such savepoint: nope (1) bad FAILS Other() | msg invalid savepoint name "bad name"
+seed 2 step 3 k5: FAILS Other(787) | msg constraint failed: FOREIGN KEY constraint failed (787)
+seed 2 step 4 k10: FAILS Other(1) | msg SQL logic error: near "SELEC": syntax error (1)
+seed 2 step 5 k11: rows 1 [count(*)=Int(0) sum(i)=Null max(d)=Null avg(f)=Null ]
+seed 2 step 6 k8: tx FAILS Other(275) | msg constraint failed: CHECK constraint failed: c >= 0 (275) / rows 1 [count(*)=Int(0) ] / rolled back / after FAILS Closed | msg sql: transaction has already been committed or rolled back
+seed 2 step 7 k1: affected 1
+seed 2 step 8 k6: FAILS Other(1299) | msg constraint failed: NOT NULL constraint failed: v.n (1299)
+seed 2 step 9 k7: tx affected 1 / rows 1 [count(*)=Int(2) ] / committed / after FAILS Closed | msg sql: transaction has already been committed or rolled back
+seed 2 step 10 k4: affected 0
+seed 2 step 11 k13: FAILS Unique(v.t)
+seed 2 step 12 k2: rows 3 [id=Int(1) i=Int(0) f=Null t=Text("") b=Null d=Null n=Int(0) c=Null typeof(d)=Text("null") ] [id=Int(2) i=Int(83) f=Null t=Null b=Null d=Null n=Int(0) c=Int(83) typeof(d)=Text("null") ] [id=Int(3) i=Null f=Null t=Text("dup") b=Null d=Null n=Int(0) c=Null typeof(d)=Text("null") ]
+seed 2 step 13 k3: affected 1
+seed 2 step 14 k0: FAILS Other(275) | msg constraint failed: CHECK constraint failed: c >= 0 (275)
+seed 2 step 15 k9: rows 1 [?=Null ?=Float(0) ?=Int(9223372036854775807) ?=Bytes("") ?=Text("1970-01-01 00:03:25.000000005 +0000 UTC") ]
+seed 2 step 16 k14: rows 0
+seed 2 step 17 k15: rows 1 [foreign_keys=Int(1) ]
+seed 2 step 18 k12: save affected 1 rel FAILS Other(1) | msg SQL logic error: no such savepoint: nope (1) bad FAILS Other() | msg invalid savepoint name "bad name"
+seed 2 step 19 k5: FAILS Other(787) | msg constraint failed: FOREIGN KEY constraint failed (787)
+seed 2 step 20 k10: FAILS Other(1) | msg SQL logic error: near "SELEC": syntax error (1)
+seed 2 step 21 k11: rows 1 [count(*)=Int(3) sum(i)=Int(84) max(d)=Null avg(f)=Null ]
+seed 2 step 22 k8: tx affected 1 / rows 1 [count(*)=Int(4) ] / rolled back / after FAILS Closed | msg sql: transaction has already been committed or rolled back
+seed 2 step 23 k1: FAILS Unique(v.t)
+seed 2 step 24 k6: FAILS Other(1299) | msg constraint failed: NOT NULL constraint failed: v.n (1299)
+seed 2 step 25 k7: tx affected 1 / rows 1 [count(*)=Int(4) ] / committed / after FAILS Closed | msg sql: transaction has already been committed or rolled back
+seed 3 step 0 affected 0
+seed 3 step 1 affected 0
+seed 3 step 2 k15: rows 1 [foreign_keys=Int(1) ]
+seed 3 step 3 k12: save affected 1 rel FAILS Other(1) | msg SQL logic error: no such savepoint: nope (1) bad FAILS Other() | msg invalid savepoint name "bad name"
+seed 3 step 4 k5: FAILS Other(787) | msg constraint failed: FOREIGN KEY constraint failed (787)
+seed 3 step 5 k10: FAILS Other(1) | msg SQL logic error: near "SELEC": syntax error (1)
+seed 3 step 6 k11: rows 1 [count(*)=Int(0) sum(i)=Null max(d)=Null avg(f)=Null ]
+seed 3 step 7 k8: tx affected 1 / rows 1 [count(*)=Int(1) ] / rolled back / after FAILS Closed | msg sql: transaction has already been committed or rolled back
+seed 3 step 8 k1: affected 1
+seed 3 step 9 k6: FAILS Other(1299) | msg constraint failed: NOT NULL constraint failed: v.n (1299)
+seed 3 step 10 k7: tx FAILS Other(275) | msg constraint failed: CHECK constraint failed: c >= 0 (275) / rows 1 [count(*)=Int(1) ] / committed / after FAILS Closed | msg sql: transaction has already been committed or rolled back
+seed 3 step 11 k4: affected 0
+seed 3 step 12 k13: FAILS Unique(v.t)
+seed 3 step 13 k2: rows 2 [id=Int(1) i=Int(0) f=Null t=Text("") b=Null d=Null n=Int(0) c=Null typeof(d)=Text("null") ] [id=Int(2) i=Null f=Null t=Text("dup") b=Null d=Null n=Int(0) c=Null typeof(d)=Text("null") ]
+seed 3 step 14 k3: affected 0
+seed 3 step 15 k0: affected 1
+seed 3 step 16 k9: rows 1 [?=Null ?=Float(0) ?=Int(9223372036854775807) ?=Bytes("") ?=Text("1969-12-31 23:52:21.000000005 +0000 UTC") ]
+seed 3 step 17 k14: rows 1 [d=Stamp(1357482128.357482128) datetime('now') > '2000'=Int(1) ]
+seed 3 step 18 k15: rows 1 [foreign_keys=Int(1) ]
+seed 3 step 19 k12: save affected 1 rel FAILS Other(1) | msg SQL logic error: no such savepoint: nope (1) bad FAILS Other() | msg invalid savepoint name "bad name"
+seed 3 step 20 k5: FAILS Other(787) | msg constraint failed: FOREIGN KEY constraint failed (787)
+seed 3 step 21 k10: FAILS Other(1) | msg SQL logic error: near "SELEC": syntax error (1)
+seed 3 step 22 k11: rows 1 [count(*)=Int(3) sum(i)=Int(-372) max(d)=Text("2013-01-06 14:22:08.357482128 +0000 UTC") avg(f)=Float(-53.142857142857146) ]
+seed 3 step 23 k8: tx affected 1 / rows 1 [count(*)=Int(4) ] / rolled back / after FAILS Closed | msg sql: transaction has already been committed or rolled back
+seed 3 step 24 k1: FAILS Unique(v.t)
+seed 3 step 25 k6: FAILS Other(1299) | msg constraint failed: NOT NULL constraint failed: v.n (1299)
+seed 4 step 0 affected 0
+seed 4 step 1 affected 0
+seed 4 step 2 k2: rows 0
+seed 4 step 3 k3: affected 0
+seed 4 step 4 k0: affected 1
+seed 4 step 5 k9: rows 1 [?=Null ?=Float(0) ?=Int(9223372036854775807) ?=Bytes("") ?=Text("1969-12-31 23:58:45.000000005 +0000 UTC") ]
+seed 4 step 6 k14: rows 1 [d=Stamp(1969175504.969175504) datetime('now') > '2000'=Int(1) ]
+seed 4 step 7 k15: rows 1 [foreign_keys=Int(1) ]
+seed 4 step 8 k12: save affected 1 rel FAILS Other(1) | msg SQL logic error: no such savepoint: nope (1) bad FAILS Other() | msg invalid savepoint name "bad name"
+seed 4 step 9 k5: FAILS Other(787) | msg constraint failed: FOREIGN KEY constraint failed (787)
+seed 4 step 10 k10: FAILS Other(1) | msg SQL logic error: near "SELEC": syntax error (1)
+seed 4 step 11 k11: rows 1 [count(*)=Int(1) sum(i)=Int(4) max(d)=Text("2032-05-26 09:11:44.969175504 +0000 UTC") avg(f)=Float(0.5714285714285714) ]
+seed 4 step 12 k8: tx FAILS Other(275) | msg constraint failed: CHECK constraint failed: c >= 0 (275) / rows 1 [count(*)=Int(1) ] / rolled back / after FAILS Closed | msg sql: transaction has already been committed or rolled back
+seed 4 step 13 k1: affected 1
+seed 4 step 14 k6: FAILS Other(1299) | msg constraint failed: NOT NULL constraint failed: v.n (1299)
+seed 4 step 15 k7: tx affected 1 / rows 1 [count(*)=Int(3) ] / committed / after FAILS Closed | msg sql: transaction has already been committed or rolled back
+seed 4 step 16 k4: affected 1
+seed 4 step 17 k13: FAILS Unique(v.t)
+seed 4 step 18 k2: rows 3 [id=Int(1) i=Int(4) f=Float(0.5714285714285714) t=Text("t4\x00é") b=Bytes("\x00b4") d=Stamp(1969175504.969175504) n=Int(0) c=Int(1) typeof(d)=Text("text") ] [id=Int(2) i=Int(1) f=Null t=Text("") b=Null d=Null n=Int(0) c=Null typeof(d)=Text("null") ] [id=Int(3) i=Null f=Null t=Text("dup") b=Null d=Null n=Int(0) c=Null typeof(d)=Text("null") ]
+seed 4 step 19 k3: affected 1
+seed 4 step 20 k0: affected 1
+seed 4 step 21 k9: rows 1 [?=Null ?=Float(0) ?=Int(9223372036854775807) ?=Bytes("") ?=Text("1970-01-01 00:03:49.000000005 +0000 UTC") ]
+seed 4 step 22 k14: rows 1 [d=Stamp(1969175504.969175504) datetime('now') > '2000'=Int(1) ]
+seed 4 step 23 k15: rows 1 [foreign_keys=Int(1) ]
+seed 4 step 24 k12: save affected 1 rel FAILS Other(1) | msg SQL logic error: no such savepoint: nope (1) bad FAILS Other() | msg invalid savepoint name "bad name"
+seed 4 step 25 k5: FAILS Other(787) | msg constraint failed: FOREIGN KEY constraint failed (787)
+seed 5 step 0 affected 0
+seed 5 step 1 affected 0
+seed 5 step 2 k5: FAILS Other(787) | msg constraint failed: FOREIGN KEY constraint failed (787)
+seed 5 step 3 k10: FAILS Other(1) | msg SQL logic error: near "SELEC": syntax error (1)
+seed 5 step 4 k11: rows 1 [count(*)=Int(0) sum(i)=Null max(d)=Null avg(f)=Null ]
+seed 5 step 5 k8: tx affected 1 / rows 1 [count(*)=Int(1) ] / rolled back / after FAILS Closed | msg sql: transaction has already been committed or rolled back
+seed 5 step 6 k1: affected 1
+seed 5 step 7 k6: FAILS Other(1299) | msg constraint failed: NOT NULL constraint failed: v.n (1299)
+seed 5 step 8 k7: tx FAILS Other(275) | msg constraint failed: CHECK constraint failed: c >= 0 (275) / rows 1 [count(*)=Int(1) ] / committed / after FAILS Closed | msg sql: transaction has already been committed or rolled back
+seed 5 step 9 k4: affected 0
+seed 5 step 10 k13: FAILS Unique(v.t)
+seed 5 step 11 k2: rows 2 [id=Int(1) i=Int(0) f=Null t=Text("") b=Null d=Null n=Int(0) c=Null typeof(d)=Text("null") ] [id=Int(2) i=Null f=Null t=Text("dup") b=Null d=Null n=Int(0) c=Null typeof(d)=Text("null") ]
+seed 5 step 12 k3: affected 0
+seed 5 step 13 k0: affected 1
+seed 5 step 14 k9: rows 1 [?=Null ?=Float(0) ?=Int(9223372036854775807) ?=Bytes("") ?=Text("1970-01-01 00:00:53.000000005 +0000 UTC") ]
+seed 5 step 15 k14: rows 1 [d=Stamp(977380032.977380032) datetime('now') > '2000'=Int(1) ]
+seed 5 step 16 k15: rows 1 [foreign_keys=Int(1) ]
+seed 5 step 17 k12: save affected 1 rel FAILS Other(1) | msg SQL logic error: no such savepoint: nope (1) bad FAILS Other() | msg invalid savepoint name "bad name"
+seed 5 step 18 k5: FAILS Other(787) | msg constraint failed: FOREIGN KEY constraint failed (787)
+seed 5 step 19 k10: FAILS Other(1) | msg SQL logic error: near "SELEC": syntax error (1)
+seed 5 step 20 k11: rows 1 [count(*)=Int(3) sum(i)=Int(-468) max(d)=Text("2000-12-21 06:27:12.977380032 +0000 UTC") avg(f)=Float(-66.85714285714286) ]
+seed 5 step 21 k8: tx affected 1 / rows 1 [count(*)=Int(4) ] / rolled back / after FAILS Closed | msg sql: transaction has already been committed or rolled back
+seed 5 step 22 k1: FAILS Unique(v.t)
+seed 5 step 23 k6: FAILS Other(1299) | msg constraint failed: NOT NULL constraint failed: v.n (1299)
+seed 5 step 24 k7: tx affected 1 / rows 1 [count(*)=Int(4) ] / committed / after FAILS Closed | msg sql: transaction has already been committed or rolled back
+seed 5 step 25 k4: affected 2
+seed 6 step 0 affected 0
+seed 6 step 1 affected 0
+seed 6 step 2 k8: tx affected 1 / rows 1 [count(*)=Int(1) ] / rolled back / after FAILS Closed | msg sql: transaction has already been committed or rolled back
+seed 6 step 3 k1: affected 1
+seed 6 step 4 k6: FAILS Other(1299) | msg constraint failed: NOT NULL constraint failed: v.n (1299)
+seed 6 step 5 k7: tx affected 1 / rows 1 [count(*)=Int(2) ] / committed / after FAILS Closed | msg sql: transaction has already been committed or rolled back
+seed 6 step 6 k4: affected 2
+seed 6 step 7 k13: FAILS Unique(v.t)
+seed 6 step 8 k2: rows 1 [id=Int(1) i=Null f=Null t=Text("dup") b=Null d=Null n=Int(0) c=Null typeof(d)=Text("null") ]
+seed 6 step 9 k3: affected 0
+seed 6 step 10 k0: affected 1
+seed 6 step 11 k9: rows 1 [?=Null ?=Float(0) ?=Int(9223372036854775807) ?=Bytes("") ?=Text("1970-01-01 00:03:33.000000005 +0000 UTC") ]
+seed 6 step 12 k14: rows 1 [d=Stamp(272834592.272834592) datetime('now') > '2000'=Int(1) ]
+seed 6 step 13 k15: rows 1 [foreign_keys=Int(1) ]
+seed 6 step 14 k12: save affected 1 rel FAILS Other(1) | msg SQL logic error: no such savepoint: nope (1) bad FAILS Other() | msg invalid savepoint name "bad name"
+seed 6 step 15 k5: FAILS Other(787) | msg constraint failed: FOREIGN KEY constraint failed (787)
+seed 6 step 16 k10: FAILS Other(1) | msg SQL logic error: near "SELEC": syntax error (1)
+seed 6 step 17 k11: rows 1 [count(*)=Int(2) sum(i)=Int(92) max(d)=Text("1978-08-24 19:23:12.272834592 +0000 UTC") avg(f)=Float(13.142857142857142) ]
+seed 6 step 18 k8: tx affected 1 / rows 1 [count(*)=Int(3) ] / rolled back / after FAILS Closed | msg sql: transaction has already been committed or rolled back
+seed 6 step 19 k1: affected 1
+seed 6 step 20 k6: FAILS Other(1299) | msg constraint failed: NOT NULL constraint failed: v.n (1299)
+seed 6 step 21 k7: tx FAILS Other(275) | msg constraint failed: CHECK constraint failed: c >= 0 (275) / rows 1 [count(*)=Int(3) ] / committed / after FAILS Closed | msg sql: transaction has already been committed or rolled back
+seed 6 step 22 k4: affected 1
+seed 6 step 23 k13: FAILS Unique(v.t)
+seed 6 step 24 k2: rows 2 [id=Int(1) i=Null f=Null t=Text("dup") b=Null d=Null n=Int(0) c=Null typeof(d)=Text("null") ] [id=Int(3) i=Int(0) f=Null t=Text("") b=Null d=Null n=Int(0) c=Null typeof(d)=Text("null") ]
+seed 6 step 25 k3: affected 0
+seed 7 step 0 affected 0
+seed 7 step 1 affected 0
+seed 7 step 2 k11: rows 1 [count(*)=Int(0) sum(i)=Null max(d)=Null avg(f)=Null ]
+seed 7 step 3 k8: tx FAILS Other(275) | msg constraint failed: CHECK constraint failed: c >= 0 (275) / rows 1 [count(*)=Int(0) ] / rolled back / after FAILS Closed | msg sql: transaction has already been committed or rolled back
+seed 7 step 4 k1: affected 1
+seed 7 step 5 k6: FAILS Other(1299) | msg constraint failed: NOT NULL constraint failed: v.n (1299)
+seed 7 step 6 k7: tx FAILS Other(275) | msg constraint failed: CHECK constraint failed: c >= 0 (275) / rows 1 [count(*)=Int(1) ] / committed / after FAILS Closed | msg sql: transaction has already been committed or rolled back
+seed 7 step 7 k4: affected 1
+seed 7 step 8 k13: FAILS Unique(v.t)
+seed 7 step 9 k2: rows 1 [id=Int(1) i=Null f=Null t=Text("dup") b=Null d=Null n=Int(0) c=Null typeof(d)=Text("null") ]
+seed 7 step 10 k3: affected 0
+seed 7 step 11 k0: FAILS Other(275) | msg constraint failed: CHECK constraint failed: c >= 0 (275)
+seed 7 step 12 k9: rows 1 [?=Null ?=Float(0) ?=Int(9223372036854775807) ?=Bytes("") ?=Text("1970-01-01 00:05:25.000000005 +0000 UTC") ]
+seed 7 step 13 k14: rows 0
+seed 7 step 14 k15: rows 1 [foreign_keys=Int(1) ]
+seed 7 step 15 k12: save affected 1 rel FAILS Other(1) | msg SQL logic error: no such savepoint: nope (1) bad FAILS Other() | msg invalid savepoint name "bad name"
+seed 7 step 16 k5: FAILS Other(787) | msg constraint failed: FOREIGN KEY constraint failed (787)
+seed 7 step 17 k10: FAILS Other(1) | msg SQL logic error: near "SELEC": syntax error (1)
+seed 7 step 18 k11: rows 1 [count(*)=Int(1) sum(i)=Null max(d)=Null avg(f)=Null ]
+seed 7 step 19 k8: tx FAILS Other(275) | msg constraint failed: CHECK constraint failed: c >= 0 (275) / rows 1 [count(*)=Int(1) ] / rolled back / after FAILS Closed | msg sql: transaction has already been committed or rolled back
+seed 7 step 20 k1: affected 1
+seed 7 step 21 k6: FAILS Other(1299) | msg constraint failed: NOT NULL constraint failed: v.n (1299)
+seed 7 step 22 k7: tx FAILS Other(275) | msg constraint failed: CHECK constraint failed: c >= 0 (275) / rows 1 [count(*)=Int(2) ] / committed / after FAILS Closed | msg sql: transaction has already been committed or rolled back
+seed 7 step 23 k4: affected 1
+seed 7 step 24 k13: FAILS Unique(v.t)
+seed 7 step 25 k2: rows 1 [id=Int(1) i=Null f=Null t=Text("dup") b=Null d=Null n=Int(0) c=Null typeof(d)=Text("null") ]
+seed 8 step 0 affected 0
+seed 8 step 1 affected 0
+seed 8 step 2 k14: rows 0
+seed 8 step 3 k15: rows 1 [foreign_keys=Int(1) ]
+seed 8 step 4 k12: save affected 1 rel FAILS Other(1) | msg SQL logic error: no such savepoint: nope (1) bad FAILS Other() | msg invalid savepoint name "bad name"
+seed 8 step 5 k5: FAILS Other(787) | msg constraint failed: FOREIGN KEY constraint failed (787)
+seed 8 step 6 k10: FAILS Other(1) | msg SQL logic error: near "SELEC": syntax error (1)
+seed 8 step 7 k11: rows 1 [count(*)=Int(0) sum(i)=Null max(d)=Null avg(f)=Null ]
+seed 8 step 8 k8: tx affected 1 / rows 1 [count(*)=Int(1) ] / rolled back / after FAILS Closed | msg sql: transaction has already been committed or rolled back
+seed 8 step 9 k1: affected 1
+seed 8 step 10 k6: FAILS Other(1299) | msg constraint failed: NOT NULL constraint failed: v.n (1299)
+seed 8 step 11 k7: tx FAILS Other(275) | msg constraint failed: CHECK constraint failed: c >= 0 (275) / rows 1 [count(*)=Int(1) ] / committed / after FAILS Closed | msg sql: transaction has already been committed or rolled back
+seed 8 step 12 k4: affected 1
+seed 8 step 13 k13: FAILS Unique(v.t)
+seed 8 step 14 k2: rows 1 [id=Int(1) i=Null f=Null t=Text("dup") b=Null d=Null n=Int(0) c=Null typeof(d)=Text("null") ]
+seed 8 step 15 k3: affected 0
+seed 8 step 16 k0: affected 1
+seed 8 step 17 k9: rows 1 [?=Null ?=Float(0) ?=Int(9223372036854775807) ?=Bytes("") ?=Text("1970-01-01 00:00:21.000000005 +0000 UTC") ]
+seed 8 step 18 k14: rows 1 [d=Stamp(387596224.387596224) datetime('now') > '2000'=Int(1) ]
+seed 8 step 19 k15: rows 1 [foreign_keys=Int(1) ]
+seed 8 step 20 k12: save affected 1 rel FAILS Other(1) | msg SQL logic error: no such savepoint: nope (1) bad FAILS Other() | msg invalid savepoint name "bad name"
+seed 8 step 21 k5: FAILS Other(787) | msg constraint failed: FOREIGN KEY constraint failed (787)
+seed 8 step 22 k10: FAILS Other(1) | msg SQL logic error: near "SELEC": syntax error (1)
+seed 8 step 23 k11: rows 1 [count(*)=Int(2) sum(i)=Int(-276) max(d)=Text("1982-04-14 01:37:04.387596224 +0000 UTC") avg(f)=Float(-39.42857142857143) ]
+seed 8 step 24 k8: tx affected 1 / rows 1 [count(*)=Int(3) ] / rolled back / after FAILS Closed | msg sql: transaction has already been committed or rolled back
+seed 8 step 25 k1: affected 1
+seed 9 step 0 affected 0
+seed 9 step 1 affected 0
+seed 9 step 2 k1: affected 1
+seed 9 step 3 k6: FAILS Other(1299) | msg constraint failed: NOT NULL constraint failed: v.n (1299)
+seed 9 step 4 k7: tx affected 1 / rows 1 [count(*)=Int(2) ] / committed / after FAILS Closed | msg sql: transaction has already been committed or rolled back
+seed 9 step 5 k4: affected 0
+seed 9 step 6 k13: FAILS Unique(v.t)
+seed 9 step 7 k2: rows 3 [id=Int(1) i=Int(0) f=Null t=Text("") b=Null d=Null n=Int(0) c=Null typeof(d)=Text("null") ] [id=Int(2) i=Int(363) f=Null t=Null b=Null d=Null n=Int(0) c=Int(363) typeof(d)=Text("null") ] [id=Int(3) i=Null f=Null t=Text("dup") b=Null d=Null n=Int(0) c=Null typeof(d)=Text("null") ]
+seed 9 step 8 k3: affected 1
+seed 9 step 9 k0: FAILS Other(275) | msg constraint failed: CHECK constraint failed: c >= 0 (275)
+seed 9 step 10 k9: rows 1 [?=Null ?=Float(0) ?=Int(9223372036854775807) ?=Bytes("") ?=Text("1970-01-01 00:02:53.000000005 +0000 UTC") ]
+seed 9 step 11 k14: rows 0
+seed 9 step 12 k15: rows 1 [foreign_keys=Int(1) ]
+seed 9 step 13 k12: save affected 1 rel FAILS Other(1) | msg SQL logic error: no such savepoint: nope (1) bad FAILS Other() | msg invalid savepoint name "bad name"
+seed 9 step 14 k5: FAILS Other(787) | msg constraint failed: FOREIGN KEY constraint failed (787)
+seed 9 step 15 k10: FAILS Other(1) | msg SQL logic error: near "SELEC": syntax error (1)
+seed 9 step 16 k11: rows 1 [count(*)=Int(3) sum(i)=Int(364) max(d)=Null avg(f)=Null ]
+seed 9 step 17 k8: tx FAILS Other(275) | msg constraint failed: CHECK constraint failed: c >= 0 (275) / rows 1 [count(*)=Int(3) ] / rolled back / after FAILS Closed | msg sql: transaction has already been committed or rolled back
+seed 9 step 18 k1: FAILS Unique(v.t)
+seed 9 step 19 k6: FAILS Other(1299) | msg constraint failed: NOT NULL constraint failed: v.n (1299)
+seed 9 step 20 k7: tx FAILS Other(275) | msg constraint failed: CHECK constraint failed: c >= 0 (275) / rows 1 [count(*)=Int(3) ] / committed / after FAILS Closed | msg sql: transaction has already been committed or rolled back
+seed 9 step 21 k4: affected 1
+seed 9 step 22 k13: FAILS Unique(v.t)
+seed 9 step 23 k2: rows 2 [id=Int(1) i=Int(0) f=Null t=Text("") b=Null d=Null n=Int(0) c=Null typeof(d)=Text("null") ] [id=Int(3) i=Null f=Null t=Text("dup") b=Null d=Null n=Int(0) c=Null typeof(d)=Text("null") ]
+seed 9 step 24 k3: affected 0
+seed 9 step 25 k0: affected 1
+seed 10 step 0 affected 0
+seed 10 step 1 affected 0
+seed 10 step 2 k4: affected 0
+seed 10 step 3 k13: FAILS Unique(v.t)
+seed 10 step 4 k2: rows 1 [id=Int(1) i=Null f=Null t=Text("dup") b=Null d=Null n=Int(0) c=Null typeof(d)=Text("null") ]
+seed 10 step 5 k3: affected 0
+seed 10 step 6 k0: affected 1
+seed 10 step 7 k9: rows 1 [?=Null ?=Float(0) ?=Int(9223372036854775807) ?=Bytes("") ?=Text("1970-01-01 00:06:37.000000005 +0000 UTC") ]
+seed 10 step 8 k14: rows 1 [d=Stamp(130041984.130041984) datetime('now') > '2000'=Int(1) ]
+seed 10 step 9 k15: rows 1 [foreign_keys=Int(1) ]
+seed 10 step 10 k12: save affected 1 rel FAILS Other(1) | msg SQL logic error: no such savepoint: nope (1) bad FAILS Other() | msg invalid savepoint name "bad name"
+seed 10 step 11 k5: FAILS Other(787) | msg constraint failed: FOREIGN KEY constraint failed (787)
+seed 10 step 12 k10: FAILS Other(1) | msg SQL logic error: near "SELEC": syntax error (1)
+seed 10 step 13 k11: rows 1 [count(*)=Int(2) sum(i)=Int(484) max(d)=Text("1974-02-14 02:46:24.130041984 +0000 UTC") avg(f)=Float(69.14285714285714) ]
+seed 10 step 14 k8: tx FAILS Other(275) | msg constraint failed: CHECK constraint failed: c >= 0 (275) / rows 1 [count(*)=Int(2) ] / rolled back / after FAILS Closed | msg sql: transaction has already been committed or rolled back
+seed 10 step 15 k1: affected 1
+seed 10 step 16 k6: FAILS Other(1299) | msg constraint failed: NOT NULL constraint failed: v.n (1299)
+seed 10 step 17 k7: tx FAILS Other(275) | msg constraint failed: CHECK constraint failed: c >= 0 (275) / rows 1 [count(*)=Int(3) ] / committed / after FAILS Closed | msg sql: transaction has already been committed or rolled back
+seed 10 step 18 k4: affected 2
+seed 10 step 19 k13: FAILS Unique(v.t)
+seed 10 step 20 k2: rows 1 [id=Int(1) i=Null f=Null t=Text("dup") b=Null d=Null n=Int(0) c=Null typeof(d)=Text("null") ]
+seed 10 step 21 k3: affected 0
+seed 10 step 22 k0: affected 1
+seed 10 step 23 k9: rows 1 [?=Null ?=Float(0) ?=Int(9223372036854775807) ?=Bytes("") ?=Text("1969-12-31 23:52:29.000000005 +0000 UTC") ]
+seed 10 step 24 k14: rows 1 [d=Stamp(1538707888.538707888) datetime('now') > '2000'=Int(1) ]
+seed 10 step 25 k15: rows 1 [foreign_keys=Int(1) ]
