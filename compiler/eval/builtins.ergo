@@ -1988,16 +1988,15 @@ func InvokePureNative(prog mut Program, id uint32, targs []uint32, args []Val) (
 		let s = ReadStr(prog.Arena, args[0])
 		let base = int(Int64FromBits(args[1].Data))
 		let bitSz = int(Int64FromBits(args[2].Data))
-		let (n, st0) = ParseSignedIntBase(s, base, bitSz)
-		// Go's invalid base or bit size is Malformed on the Go route
-		// (runtime/v1 StrconvParseInt), never OutOfRange.
-		let st = if (base != 0 && (base < 2 || base > 36)) || bitSz < 0 || bitSz > 64 { uint8(1) } else { st0 }
-		if st == uint8(1) {
-			let e = makeStdErr(prog, "strconv", "Malformed", []string{"Text"}, []uint32{TypeString}, []Val{AllocStrVal(&prog.Arena, TypeString, s)})
+		// std's ParseInt, one body with the Go route's: an overflow stops
+		// the read, the unsigned read clamps at bits bits before the sign
+		// check, and a base or bit size outside Go's is Malformed.
+		let n = strconv.ParseInt(s, base, bitSz) catch {
+		case strconv.Malformed as m:
+			let e = makeStdErr(prog, "strconv", "Malformed", []string{"Text"}, []uint32{TypeString}, []Val{AllocStrVal(&prog.Arena, TypeString, m.Text)})
 			return (UnitVal(), e, "", uint64(1))
-		}
-		if st == uint8(2) {
-			let e = makeStdErr(prog, "strconv", "OutOfRange", []string{"Text"}, []uint32{TypeString}, []Val{AllocStrVal(&prog.Arena, TypeString, s)})
+		case strconv.OutOfRange as o:
+			let e = makeStdErr(prog, "strconv", "OutOfRange", []string{"Text"}, []uint32{TypeString}, []Val{AllocStrVal(&prog.Arena, TypeString, o.Text)})
 			return (UnitVal(), e, "", uint64(1))
 		}
 		return (MakeIntVal(prog.Types, TypeInt64, bits.Unsigned64(n)), UnitVal(), "", uint64(1))
@@ -2297,6 +2296,56 @@ law BuiltinsAppendFromAgreesWithGo(a string, start int, n int) {
 	}
 	let src = "test T {\n\tlet b = []byte{" + strings.Join(lits, ", ") + "}\n\tassert b.AppendFrom(" + strconv.Itoa(from) + ", " + strconv.Itoa(count) + ").Text() == \"" + want + "\"\n}\n"
 	strings.Join(verdictLinesOf(src), "|") == "ok T"
+}
+
+// builtinsParseIntAlphabet is the bytes a drawn ParseInt text is made of:
+// digits, letters of every base up to 36, signs, the 0b/0o/0x prefixes'
+// letters, underscores and a byte no base reads.
+let builtinsParseIntAlphabet = "0123456789189bBoOxXzZaf+-__ "
+
+// EvalParseIntNativeAgreesWithStd: the native that serves strconv.ParseInt
+// under the evaluator gives the value or the failure kind std's ParseInt
+// gives, on drawn texts of digits, signs, prefixes and underscores, long
+// enough to pass the 64-bit range, every base from -1 to 37 and every bit
+// size from -1 to 65. The std laws (std/strconv ParseAgreesWithGo) hold
+// std's body to Go; this holds the native to std's body.
+law EvalParseIntNativeAgreesWithStd(s []uint8, base uint8, width uint8, pad uint8) {
+	let mut t = []byte{}
+	for c in s {
+		t = t.Append(builtinsParseIntAlphabet[int(c)%builtinsParseIntAlphabet.Len()])
+	}
+	for _ in 0..int(pad%uint8(24)) {
+		t = t.Append('9')
+	}
+	let text = t.Text()
+	let b = int(base%uint8(39)) - 1
+	let bz = int(width%uint8(67)) - 1
+	let want = (func() string {
+		let n = strconv.ParseInt(text, b, bz) catch {
+		case strconv.Malformed:
+			return "Malformed"
+		case strconv.OutOfRange:
+			return "OutOfRange"
+		}
+		"ok " + strconv.FormatInt(n, 10)
+	})()
+	let mut prog = NewProgram()
+	let sv = AllocStrVal(&prog.Arena, TypeString, text)
+	let bv = MakeIntVal(prog.Types, TypeInt, bits.Unsigned64(int64(b)))
+	let zv = MakeIntVal(prog.Types, TypeInt, bits.Unsigned64(int64(bz)))
+	let (v, e, def, _) = InvokePureNative(&prog, NatStrconvParseInt, []uint32{}, []Val{sv, bv, zv})
+	assert def == ""
+	let got = if e.Tag == TagUnit {
+		"ok " + strconv.FormatInt(Int64FromBits(v.Data), 10)
+	} else if e.Type == findPkgTypeByName(&prog, "strconv", "OutOfRange", []uint32{}) {
+		"OutOfRange"
+	} else if e.Type == findPkgTypeByName(&prog, "strconv", "Malformed", []uint32{}) {
+		"Malformed"
+	} else {
+		"unknown failure"
+	}
+	assert got == want
+	true
 }
 
 // BuiltinExternsStrconvCmpAndMakeSliceAgree: the evaluator resolves and runs

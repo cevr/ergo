@@ -161,7 +161,7 @@
       "name": "net-unix-sendmsg-prepends-frame-header",
       "origin": "STD-HOST-EXTERNS-TERM-POLL-UNIX-RAW-AND-SHM r1",
       "file": "std/net/native.ergo",
-      "decl": "sendMsgNumsVia",
+      "decl": "sendMsgVia",
       "from": "\tlet msg = data\n",
       "to": "\tlet msg = \"\\x00\\x00\\x00\\x00\" + data\n",
       "rule": "SendMsg writes the exact unframed bytes with no 4-byte length prefix (UnixSendAndRecvMsgUnframedWithFDs).",
@@ -221,9 +221,9 @@
       "name": "net-memory-fd-is-sent-to-the-kernel",
       "origin": "wf10 NB2-GIVES-THE-GO-ROUTES-VERDICT-FOR-WAYLAND-SCREENS-RESIZE-LAW r1",
       "file": "std/net/native.ergo",
-      "decl": "sendFDNumsVia",
-      "from": "\t\tif memoryFDRefused(n) {",
-      "to": "\t\tif n < 0 {",
+      "decl": "nativeSentNum",
+      "from": "\t\t-1",
+      "to": "\t\tfd(f)",
       "rule": "A live memory FD's number never reaches sendmsg: SendFDs on a host socket refuses it with \"use of closed FD\", as Go's host does (a pipe FD has no file).",
       "killers": [
         "std/net:law:AMemoryFDNeverReachesTheKernel"
@@ -233,24 +233,12 @@
       "name": "net-memory-fd-mixed-list-sends-the-real-ones",
       "origin": "wf10 NB2-GIVES-THE-GO-ROUTES-VERDICT-FOR-WAYLAND-SCREENS-RESIZE-LAW r1",
       "file": "std/net/native.ergo",
-      "decl": "sendMsgNumsVia",
+      "decl": "sendMsgVia",
       "from": "\t\t\tfail Failed{Reason: \"use of closed FD\"}",
       "to": "\t\t\tbreak",
       "rule": "A list holding a memory FD sends nothing: the real descriptors before it are not sent before the refusal.",
       "killers": [
         "std/net:law:AMemoryFDNeverReachesTheKernel"
-      ]
-    },
-    {
-      "name": "net-memory-fd-registry-outlives-its-close",
-      "origin": "wf10 NB2-GIVES-THE-GO-ROUTES-VERDICT-FOR-WAYLAND-SCREENS-RESIZE-LAW r1",
-      "file": "std/net/native.ergo",
-      "decl": "memoryFDTake",
-      "from": "\t\tlet left = memoryFDLiveOf(m, n) - 1",
-      "to": "\t\tlet left = memoryFDLiveOf(m, n)",
-      "rule": "A memory FD's registry entry goes at its Close or conversion, once.",
-      "killers": [
-        "std/net:law:MemoryFDsLeaveTheRegistryWithTheirClose"
       ]
     },
     {
@@ -261,7 +249,7 @@
       "to": "\t\tlet _ = m.End.H",
       "rule": "A memory FD's Close releases its end's reference in the memory network, as Go's FD.Close does (releaseLocked).",
       "killers": [
-        "std/net:law:MemoryFDsLeaveTheRegistryWithTheirClose"
+        "std/net:law:MemoryFDsLeaveNoHandleOpenWithTheirClose"
       ]
     },
     {
@@ -272,7 +260,7 @@
       "to": "\t\tlet (h, addr) = try m.End.Ops.FdIntoUnixListener(m.End.H)",
       "rule": "IntoListener on a memory FD converts only an FD of a TCP listener, as Go's does; another kind fails and is released.",
       "killers": [
-        "std/net:law:MemoryFDsLeaveTheRegistryWithTheirClose"
+        "std/net:law:MemoryFDsLeaveNoHandleOpenWithTheirClose"
       ]
     }
   ]

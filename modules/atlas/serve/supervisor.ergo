@@ -426,7 +426,7 @@ func StartDaemonSupervisor(
 		return SupervisionFailed{Reason: "pool-hold-scheduler gave up: \(g.Reason)"}
 	}
 	let handleSupID = actor.AddChild(core, actor.PermanentChild[time.Clock]("handle-kernel-sup", func() actor.Target needs time.Clock | time.Scheduler {
-		let hsup = actor.StartDynamicSupervisor(DefaultWorkerPolicy())
+		let hsup = NewKernelWorkerSup()
 		handles.HandleSupRef.Set(option.Some[actor.DynamicSupervisor]{Value: hsup})
 		hsup
 	})) catch {

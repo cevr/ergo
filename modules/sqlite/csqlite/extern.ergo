@@ -1,0 +1,124 @@
+// Hand-written extern c declarations of the SQLite C API that
+// modules/sqlite/driver uses (sqlite3.bind.json names the same functions).
+// SQLite 3.54.1's declarations, copied verbatim into sqlite3.h beside this
+// file, stand above each one; SQLite is in the public domain. The library is
+// the system's libsqlite3.so.0 (ergo.mod: link c sqlite3 shared).
+//
+// This file is written by hand because ergo bind c reads fixed-width headers
+// only (BC010 refuses int, char and long), and SQLite's API is written in
+// them. The written signature is the whole contract (docs/spec/interop.md,
+// C interop). The widths on our three targets (linux/amd64, linux/arm64,
+// darwin/arm64) are the same: int is 32 bits (int32), long long and
+// sqlite3_int64 are 64 bits (int64), double is float64, and a pointer is 64
+// bits. A pointer this package never reads (the VFS name, the tail of the
+// SQL text, the destructor of bound text) is passed as an int64 word: 0 is
+// NULL and -1 is SQLITE_TRANSIENT ((sqlite3_destructor_type)-1). A string or
+// []byte parameter passes (ptr, len) as two words, which meet C's
+// (const char *, int nByte) pair: the int reads the length's low 32 bits.
+
+// cDb is the opaque connection, C's sqlite3 *.
+extern c sqlite3 type cDb
+
+// cStmt is the opaque prepared statement, C's sqlite3_stmt *.
+extern c sqlite3 type cStmt
+
+// cBytes is the data of a column, C's const void * or const unsigned char *,
+// valid until the next step, reset or finalize of its statement.
+extern c sqlite3 type cBytes
+
+// SQLITE_API int sqlite3_libversion_number(void);
+extern c sqlite3.sqlite3_libversion_number func cLibversionNumber() int32 needs c.Foreign
+
+// SQLITE_API const char *sqlite3_libversion(void);
+extern c sqlite3.sqlite3_libversion func cLibversion() c.Chars needs c.Foreign
+
+// SQLITE_API int sqlite3_open_v2(
+//   const char *filename,   /* Database filename (UTF-8) */
+//   sqlite3 **ppDb,         /* OUT: SQLite db handle */
+//   int flags,              /* Flags */
+//   const char *zVfs        /* Name of VFS module to use */
+// );
+extern c sqlite3.sqlite3_open_v2 func cOpenV2(filename c.CString, ppDb mut Option[cDb], flags int32, zVfs int64) int32 fails c.InteriorNul needs c.Foreign
+
+// SQLITE_API int sqlite3_close_v2(sqlite3*);
+extern c sqlite3.sqlite3_close_v2 func cCloseV2(db cDb) int32 needs c.Foreign
+
+// SQLITE_API int sqlite3_busy_timeout(sqlite3*, int ms);
+extern c sqlite3.sqlite3_busy_timeout func cBusyTimeout(db cDb, ms int32) int32 needs c.Foreign
+
+// SQLITE_API int sqlite3_extended_errcode(sqlite3 *db);
+extern c sqlite3.sqlite3_extended_errcode func cExtendedErrcode(db cDb) int32 needs c.Foreign
+
+// SQLITE_API const char *sqlite3_errmsg(sqlite3*);
+extern c sqlite3.sqlite3_errmsg func cErrmsg(db cDb) c.Chars needs c.Foreign
+
+// SQLITE_API int sqlite3_changes(sqlite3*);
+extern c sqlite3.sqlite3_changes func cChanges(db cDb) int32 needs c.Foreign
+
+// SQLITE_API sqlite3_int64 sqlite3_last_insert_rowid(sqlite3*);
+extern c sqlite3.sqlite3_last_insert_rowid func cLastInsertRowid(db cDb) int64 needs c.Foreign
+
+// SQLITE_API int sqlite3_prepare_v2(
+//   sqlite3 *db,            /* Database handle */
+//   const char *zSql,       /* SQL statement, UTF-8 encoded */
+//   int nByte,              /* Maximum length of zSql in bytes. */
+//   sqlite3_stmt **ppStmt,  /* OUT: Statement handle */
+//   const char **pzTail     /* OUT: Pointer to unused portion of zSql */
+// );
+extern c sqlite3.sqlite3_prepare_v2 func cPrepareV2(db cDb, zSql string, ppStmt mut Option[cStmt], pzTail int64) int32 needs c.Foreign
+
+// SQLITE_API int sqlite3_bind_null(sqlite3_stmt*, int);
+extern c sqlite3.sqlite3_bind_null func cBindNull(stmt cStmt, i int32) int32 needs c.Foreign
+
+// SQLITE_API int sqlite3_bind_int64(sqlite3_stmt*, int, sqlite3_int64);
+extern c sqlite3.sqlite3_bind_int64 func cBindInt64(stmt cStmt, i int32, v int64) int32 needs c.Foreign
+
+// SQLITE_API int sqlite3_bind_double(sqlite3_stmt*, int, double);
+extern c sqlite3.sqlite3_bind_double func cBindDouble(stmt cStmt, i int32, v float64) int32 needs c.Foreign
+
+// SQLITE_API int sqlite3_bind_text(sqlite3_stmt*,int,const char*,int,void(*)(void*));
+extern c sqlite3.sqlite3_bind_text func cBindText(stmt cStmt, i int32, text string, destructor int64) int32 needs c.Foreign
+
+// SQLITE_API int sqlite3_bind_blob(sqlite3_stmt*, int, const void*, int n, void(*)(void*));
+extern c sqlite3.sqlite3_bind_blob func cBindBlob(stmt cStmt, i int32, data []byte, destructor int64) int32 needs c.Foreign
+
+// SQLITE_API int sqlite3_step(sqlite3_stmt*);
+extern c sqlite3.sqlite3_step func cStep(stmt cStmt) int32 needs c.Foreign
+
+// SQLITE_API int sqlite3_column_count(sqlite3_stmt *pStmt);
+extern c sqlite3.sqlite3_column_count func cColumnCount(stmt cStmt) int32 needs c.Foreign
+
+// SQLITE_API const char *sqlite3_column_name(sqlite3_stmt*, int N);
+extern c sqlite3.sqlite3_column_name func cColumnName(stmt cStmt, n int32) c.Chars needs c.Foreign
+
+// SQLITE_API int sqlite3_column_type(sqlite3_stmt*, int iCol);
+extern c sqlite3.sqlite3_column_type func cColumnType(stmt cStmt, iCol int32) int32 needs c.Foreign
+
+// SQLITE_API sqlite3_int64 sqlite3_column_int64(sqlite3_stmt*, int iCol);
+extern c sqlite3.sqlite3_column_int64 func cColumnInt64(stmt cStmt, iCol int32) int64 needs c.Foreign
+
+// SQLITE_API double sqlite3_column_double(sqlite3_stmt*, int iCol);
+extern c sqlite3.sqlite3_column_double func cColumnDouble(stmt cStmt, iCol int32) float64 needs c.Foreign
+
+// SQLITE_API const unsigned char *sqlite3_column_text(sqlite3_stmt*, int iCol);
+extern c sqlite3.sqlite3_column_text func cColumnText(stmt cStmt, iCol int32) Option[cBytes] needs c.Foreign
+
+// SQLITE_API const void *sqlite3_column_blob(sqlite3_stmt*, int iCol);
+extern c sqlite3.sqlite3_column_blob func cColumnBlob(stmt cStmt, iCol int32) Option[cBytes] needs c.Foreign
+
+// SQLITE_API int sqlite3_column_bytes(sqlite3_stmt*, int iCol);
+extern c sqlite3.sqlite3_column_bytes func cColumnBytes(stmt cStmt, iCol int32) int32 needs c.Foreign
+
+// SQLITE_API int sqlite3_finalize(sqlite3_stmt *pStmt);
+extern c sqlite3.sqlite3_finalize func cFinalize(stmt cStmt) int32 needs c.Foreign
+
+// SQLITE_API int sqlite3_reset(sqlite3_stmt *pStmt);
+extern c sqlite3.sqlite3_reset func cReset(stmt cStmt) int32 needs c.Foreign
+
+// cCopy copies a column's n bytes into dst: the C library's
+// void bcopy(const void *src, void *dst, size_t n), whose (dst, n) is the
+// (ptr, len) of dst. SQLite gives a column's data as a pointer and a count
+// (sqlite3_column_blob, sqlite3_column_bytes), and C's string copy stops at a
+// NUL, so a text or blob with a zero byte is read through this.
+// ergo:wait none (vouched: bcopy copies memory and touches nothing else)
+extern c libc.bcopy func cCopy(src cBytes, dst mut []byte) needs c.Foreign

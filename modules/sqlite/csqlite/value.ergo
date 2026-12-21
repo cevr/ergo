@@ -1,0 +1,5 @@
+// Value is one SQLite value as modules/sqlite/driver passes it (its
+// KindNull, KindInt, KindFloat, KindBool, KindText and KindBytes): a bound
+// parameter or a column of a row. SQLite stores a Bool as the integer 0 or
+// 1, so a column never reads back as Bool; a NaN Float is stored as NULL.
+type Value = Null{} | Int{N int64} | Float{F float64} | Bool{B bool} | Text{S string} | Blob{B []byte}
