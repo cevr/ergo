@@ -569,3 +569,11 @@ func later(a slot, b slot) bool {
 	let c = a.at.Compare(b.at)
 	c > 0 || (c == 0 && a.id > b.id)
 }
+
+func Settle[J](o Outcome[J]) fails Unknown {
+	match o {
+	case NotLeased as n:
+		return Unknown{Ticket: n.Ticket}
+	case _:
+	}
+}

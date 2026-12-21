@@ -366,15 +366,6 @@ func rank(l Level) int {
 
 func nonNeg(n int) int { if n < 0 { -(n + 1) } else { n } }
 
-func text(v option.Option[string]) string {
-	match v {
-	case option.Some[string] as s:
-		s.Value
-	case option.None:
-		""
-	}
-}
-
 func hasNoColor(v option.Option[string]) bool {
 	match v {
 	case option.Some[string] as s:
@@ -385,11 +376,11 @@ func hasNoColor(v option.Option[string]) bool {
 }
 
 func termLevel(env Env) Level {
-	let tm = strings.ToLower(text(env.Term))
+	let tm = strings.ToLower(option.Text(env.Term))
 	if tm == "" || tm == "dumb" {
 		return LevelOff
 	}
-	let ct = strings.ToLower(text(env.ColorTerm))
+	let ct = strings.ToLower(option.Text(env.ColorTerm))
 	if ct == "truecolor" || ct == "24bit" || strings.HasSuffix(tm, "-direct") || strings.Contains(tm, "truecolor") || strings.Contains(tm, "24bit") {
 		return LevelTrue
 	}

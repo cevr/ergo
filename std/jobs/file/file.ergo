@@ -145,21 +145,12 @@ func ReserveAt[J](q Queue[J], now time.Time) option.Option[jobs.Lease[J]] fails 
 
 // AckAt ends the lease of t as done.
 func AckAt[J](q Queue[J], t jobs.Ticket, now time.Time) fails jobs.Unknown | jobs.Failed {
-	settle(try applyOp(q, jobs.Ack{Ticket: t, Now: now}))
+	jobs.Settle(try applyOp(q, jobs.Ack{Ticket: t, Now: now}))
 }
 
 // FailAt ends the lease of t as a failure.
 func FailAt[J](q Queue[J], t jobs.Ticket, why string, now time.Time) fails jobs.Unknown | jobs.Failed {
-	settle(try applyOp(q, jobs.Fail{Ticket: t, Why: why, Now: now}))
-}
-
-// settle is the failure of an ack's or a fail's outcome.
-func settle[J](o jobs.Outcome[J]) fails jobs.Unknown {
-	match o {
-	case jobs.NotLeased as n:
-		return jobs.Unknown{Ticket: n.Ticket}
-	case _:
-	}
+	jobs.Settle(try applyOp(q, jobs.Fail{Ticket: t, Why: why, Now: now}))
 }
 
 // DeadLetters is the dead letters.

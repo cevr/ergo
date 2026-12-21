@@ -483,7 +483,7 @@ func callsAt(a string, direction string, depth int, step int) Outcome needs Read
 
 // apiAt is the Api answer for the package p.
 func apiAt(p option.Option[string]) Outcome needs Reader {
-	let q = "api " + text(p)
+	let q = "api " + option.Text(p)
 	let v = Reader.Api(ApiQuery{Package: p}) catch {
 	case NoPackage:
 		return Outcome{..asked(q), Failure: "NoPackage"}

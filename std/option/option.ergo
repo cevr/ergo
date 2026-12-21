@@ -158,3 +158,12 @@ func orFailBack(o Option[int]) Option[int] {
 	}
 	Some{Value: v}
 }
+
+func Text(o Option[string]) string {
+	match o {
+	case Some[string] as v:
+		v.Value
+	case None:
+		""
+	}
+}
