@@ -1,0 +1,24 @@
+// bp builds the leak's shape: a Closer local lent to a function value.
+
+import io
+import os
+import sync
+
+type Res { id int, released sync.Ref[[]int] } implements Closer
+
+func Close(r Res) {
+	r.released.Update(func(ids []int) []int { ids.Append(r.id) })
+}
+
+func withRes(id int, released sync.Ref[[]int], use func(r Res) int) int {
+	let r = Res{id: id, released: released}
+	use(r)
+}
+
+func main() fails os.Exit needs os.Ambient {
+	let released = sync.NewRef([]int{})
+	let got = withRes(7, released, func(r Res) int { r.id })
+	with context { io.Stdout: io.NewHost() } {
+		io.Stdout.Print("got \(got) released \(released.Get().Len())\n")
+	}
+}

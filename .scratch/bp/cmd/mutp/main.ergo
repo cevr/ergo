@@ -1,0 +1,33 @@
+// mutp lends a Closer local to a mut parameter, of a function value and of a function.
+
+import io
+import os
+import sync
+
+type Res { id int, released sync.Ref[[]int] } implements Closer
+
+func Close(r Res) {
+	r.released.Update(func(ids []int) []int { ids.Append(r.id) })
+}
+
+func bump(r mut Res) { r.id = r.id + 1 }
+
+func viaValue(released sync.Ref[[]int], use func(r mut Res)) {
+	let mut r = Res{id: 10, released: released}
+	use(&r)
+}
+
+func viaFunc(released sync.Ref[[]int]) {
+	let mut r = Res{id: 20, released: released}
+	bump(&r)
+}
+
+func main() fails os.Exit needs os.Ambient {
+	let a = sync.NewRef([]int{})
+	viaValue(a, func(r mut Res) { r.id = r.id + 1 })
+	let b = sync.NewRef([]int{})
+	viaFunc(b)
+	with context { io.Stdout: io.NewHost() } {
+		io.Stdout.Print("value \(a.Get().Len()) func \(b.Get().Len())\n")
+	}
+}

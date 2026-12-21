@@ -1,0 +1,10 @@
+// Package m asks the checker whether a Closer goes to a mut parameter of a function value.
+
+type Res { id int } implements Closer
+
+func Close(r Res) {}
+
+func ViaMut(f func(r mut Res)) {
+	let mut r = Res{id: 1}
+	f(&r)
+}

@@ -1,0 +1,101 @@
+import core
+import sync
+
+type Fault { Reason string }
+type Mismatch { Phase string, Got int }
+
+type Session {
+	..core.Closer,
+	Read() int fails Fault,
+}
+
+type Sessions {
+	Open(id int, released sync.Ref[[]int]) Session fails Fault,
+
+	law GenericFailRelease() {
+		let released = sync.NewRef([]int{})
+		let got = withSession(func() Session fails Fault {
+			try Open(2, released)
+		}, func(second Session) int fails Fault | Mismatch {
+			return Mismatch{Phase: "x", Got: try second.Read()}
+		}) catch {
+		case Mismatch:
+			released.Get().Len()
+		case Fault:
+			-1
+		}
+		got == 1
+	},
+
+	law PlainFailRelease() {
+		let released = sync.NewRef([]int{})
+		let got = plain(func() Session fails Fault {
+			try Open(2, released)
+		}, func(second Session) int fails Fault | Mismatch {
+			return Mismatch{Phase: "x", Got: try second.Read()}
+		}) catch {
+		case Mismatch:
+			released.Get().Len()
+		case Fault:
+			-1
+		}
+		got == 1
+	},
+
+	law NoCallRelease() {
+		let released = sync.NewRef([]int{})
+		let got = direct(func() Session fails Fault {
+			try Open(2, released)
+		}) catch {
+		case Fault:
+			-1
+		}
+		got == 0 && released.Get().Len() == 1
+	},
+
+	law FuncCallRelease() {
+		let released = sync.NewRef([]int{})
+		let got = viaFunc(func() Session fails Fault {
+			try Open(2, released)
+		}) catch {
+		case Fault:
+			-1
+		}
+		got == 0 && released.Get().Len() == 1
+	},
+
+	law GenericOkRelease() {
+		let released = sync.NewRef([]int{})
+		let got = withSession(func() Session fails Fault {
+			try Open(2, released)
+		}, func(second Session) int fails Fault {
+			try second.Read()
+		}) catch {
+		case Fault:
+			-1
+		}
+		got == 0 && released.Get().Len() == 1
+	},
+}
+
+func withSession[T, E](open own func() Session fails Fault, use func(s Session) T fails E) T fails Fault | E {
+	let s = try open()
+	try use(s)
+}
+
+func plain(open own func() Session fails Fault, use func(s Session) int fails Fault | Mismatch) int fails Fault | Mismatch {
+	let s = try open()
+	try use(s)
+}
+
+func direct(open own func() Session fails Fault) int fails Fault {
+	let s = try open()
+	try s.Read()
+}
+
+func readIt(s Session) int fails Fault { try s.Read() }
+
+func viaFunc(open own func() Session fails Fault) int fails Fault {
+	let s = try open()
+	try readIt(s)
+}

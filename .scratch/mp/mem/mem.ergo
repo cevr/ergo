@@ -1,0 +1,18 @@
+import scratchmp/session
+import sync
+
+type Mem { n int } implements session.Sessions
+
+func New() Mem { Mem{n: 0} }
+
+type opened { released sync.Ref[[]int], id int } implements session.Session
+
+func Open(m Mem, id int, released sync.Ref[[]int]) session.Session fails session.Fault {
+	opened{released: released, id: id}
+}
+
+func Read(s opened) int fails session.Fault { 0 }
+
+func Close(s opened) {
+	s.released.Update(func(ids []int) []int { ids.Append(s.id) })
+}

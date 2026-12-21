@@ -1,0 +1,6 @@
+import scratchmp/mem
+import scratchmp/session
+
+let inMem = context {
+	session.Sessions: mem.New(),
+}
