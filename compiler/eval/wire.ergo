@@ -412,7 +412,21 @@ func wireEvent(prog mut Program, vm mut VM, on Val, name string, args []Val, fil
 		match wireFn(*prog, target.Type, name) {
 		case option.Some{Value: f}:
 			// The provider's own function of that name, given the borrow
-			// the call holds, so the next event sees what this one wrote.
+			// the call holds, so the next event sees what this one wrote:
+			// an operation value's provider record is lent through a cell
+			// whose last state it keeps (vmRunReceiverMethod's rule).
+			if on.Tag == TagRecord && vmFirstParamMut(*prog, f) {
+				let cellIdx = allocVMCell(vm, on)
+				let mut held = []Val{Val{Tag: TagRef, Type: on.Type, Aux: cellIdx, Data: uint64(0)}}
+				for a in args {
+					held = held.Append(a)
+				}
+				let (rv, ok) = wireCall(prog, vm, f, held, file, node)
+				if ok {
+					vmKeepCell(prog, *vm, on, cellIdx)
+				}
+				return (rv, ok)
+			}
 			let mut all = []Val{if on.Tag == TagRef { Val{Tag: TagRef, Type: target.Type, Aux: on.Aux, Data: on.Data} } else { target }}
 			for a in args {
 				all = all.Append(a)
@@ -1403,6 +1417,28 @@ law EncodeAndDecodeAgreeWithTheEventRule(n int) {
 		Tab:   load.Tables{Ext: ext, Foreign: foreign, PkgName: "main", PkgPath: "main"},
 		Files: []bind.File{bind.File{Name: "w.ergo", Parsed: syntax.Parse(wireLawProgram + body)}},
 		Paths: []string{"w.ergo"},
+		Path:  "main",
+		Dir:   ".",
+	}
+	let (rpt, errs) = EvalAndRunLoad(load.LoadAll([]load.Unit{prelude, main}, []types.Iface{}, 1), DefaultBudget())
+	errs.Len() == 0 && rpt.Outcomes.Len() == 1 && rpt.Outcomes[0].Status == StatusPassed
+}
+
+// wirePassesWithPrelude is whether the one test of src, a main package
+// over wireLawPrelude's Writer and Reader, passes under the evaluator.
+func wirePassesWithPrelude(src string) bool {
+	let prelude = load.Unit{
+		Tab:   load.TablesOf("", "@pkg prelude prelude 1\n"),
+		Files: []bind.File{bind.File{Name: "prelude.ergo", Parsed: syntax.Parse(wireLawPrelude)}},
+		Paths: []string{"prelude.ergo"},
+		Path:  "prelude",
+		Dir:   "prelude",
+	}
+	let (ext, foreign) = load.Prelude(load.LoadAll([]load.Unit{prelude}, []types.Iface{}, 1))
+	let main = load.Unit{
+		Tab:   load.Tables{Ext: ext, Foreign: foreign, PkgName: "main", PkgPath: "main"},
+		Files: []bind.File{bind.File{Name: "t.ergo", Parsed: syntax.Parse(src)}},
+		Paths: []string{"t.ergo"},
 		Path:  "main",
 		Dir:   ".",
 	}

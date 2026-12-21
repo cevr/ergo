@@ -217,6 +217,9 @@ func frameStackClass(pick int, s int) mir.CArgClass {
 	if pick == 3 {
 		return mir.COut
 	}
+	if pick == 4 {
+		return mir.CCString
+	}
 	mir.CWord{Width: widths[s%4], Signed: s%3 != 0}
 }
 
@@ -226,11 +229,11 @@ func frameStackType(t mut mir.Table, cls mir.CArgClass) int {
 		mir.Int(t, w.Width, w.Signed)
 	case mir.CFloat as f:
 		mir.Float(t, f.Width)
-	case mir.CPtrLen:
+	case mir.CPtrLen | mir.CCString:
 		mir.TString
 	case mir.COut:
 		mir.Int(t, 4, true)
-	case mir.CCString | mir.CNone:
+	case mir.CNone:
 		mir.TInt
 	}
 }
@@ -264,7 +267,7 @@ law StackUseOfOCCallCountsItsLoweredCStack(seed int) {
 		let mut st = (s0 + n*7919) % 2147483647
 		for _ in 0..n {
 			st = (st*1103515245 + 12345) % 2147483647
-			let cls = frameStackClass((st/65536)%4, st/16)
+			let cls = frameStackClass((st/65536)%5, st/16)
 			classes = classes.Append(cls)
 			xs = xs.Append(locals.Len())
 			locals = locals.Append(frameStackType(&t, cls))

@@ -855,6 +855,42 @@
       "killers": [
         "compiler/eval:law:ADerivedParsersFailureIsThePreludes"
       ]
+    },
+    {
+      "name": "syntax-respell-columns-after-a-site-shift",
+      "origin": "wf10 CHECK-SELF-HOSTED-REWRITES-A-PROVIDER-MAPS-SITES-TO-PRELUDE-CALLS-AS-STAGE-0 r1",
+      "file": "compiler/syntax/respell.ergo",
+      "decl": "ParseRespelled",
+      "from": "\t\t\tlet u = respellUser(runs, user.Len(), s)\n",
+      "to": "\t\t\tlet u = s\n",
+      "rule": "A token of the user's text sits at its own bytes in a respelled parse: the written text's offset would shift every column after a site on its line.",
+      "killers": [
+        "compiler/syntax:law:RespelledParseSpeaksTheUsersText"
+      ]
+    },
+    {
+      "name": "syntax-respell-inserted-token-has-no-site-span",
+      "origin": "wf10 CHECK-SELF-HOSTED-REWRITES-A-PROVIDER-MAPS-SITES-TO-PRELUDE-CALLS-AS-STAGE-0 r1",
+      "file": "compiler/syntax/access.ergo",
+      "decl": "parsedToks",
+      "from": "\tif p.spanStarts.Len() == 0 { tokens{starts: p.starts, ends: p.ends, cmt0: p.cmt0} } else { tokens{starts: p.spanStarts, ends: p.spanEnds, cmt0: p.cmt0} }\n",
+      "to": "\tif true { tokens{starts: p.starts, ends: p.ends, cmt0: p.cmt0} } else { tokens{starts: p.spanStarts, ends: p.spanEnds, cmt0: p.cmt0} }\n",
+      "rule": "A node's span reads the span columns: a call written from len(m) spans exactly the user's len(m).",
+      "killers": [
+        "compiler/syntax:law:RespelledParseSpeaksTheUsersText"
+      ]
+    },
+    {
+      "name": "syntax-respell-token-starting-at-gives-an-inserted-token",
+      "origin": "wf10 CHECK-SELF-HOSTED-REWRITES-A-PROVIDER-MAPS-SITES-TO-PRELUDE-CALLS-AS-STAGE-0 r1",
+      "file": "compiler/syntax/access.ergo",
+      "decl": "TokStartingAt",
+      "from": "\t\tif uint8(p.kinds[j]) != Semicolon && !(p.spelled.Len() > 0 && p.spelled[j] != \"\") {\n",
+      "to": "\t\tif uint8(p.kinds[j]) != Semicolon {\n",
+      "rule": "TokStartingAt is the user's token at an offset an inserted one shares with it, never the inserted one.",
+      "killers": [
+        "compiler/syntax:law:RespelledParseSpeaksTheUsersText"
+      ]
     }
   ]
 }

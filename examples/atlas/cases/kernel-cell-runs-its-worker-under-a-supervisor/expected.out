@@ -1,0 +1,3 @@
+cell c1: failed null (error: WorkerFault: the VM answered refused)
+stored
+cell c2: failed null (error: WorkerFault: the VM answered refused)

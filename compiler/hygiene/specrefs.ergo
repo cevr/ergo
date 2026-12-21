@@ -1,9 +1,9 @@
 // Package hygiene holds the pure repository rules that survive Go's
 // removal (NB-7b), one file per rule: a pure function from text to
 // findings, each finding the exact text the Go rule prints, so the
-// units share no type. This file is the Ergo twin of scripts/specrefs'
-// reference finder and rewriter (scripts/specrefs/main.go:104-189): a
-// reference to a spec document's section is the doc's name (bare, or a
+// units share no type. This file holds the spec-reference finder and
+// rewriter: a reference to a spec document's section (interop.md, Lowering 9)
+// is the doc's name (bare, or a
 // Markdown link to it), a comma, the section's title and its item
 // numbers ("9", "1 and 6", "9-13", "3a"). The lines of one comment
 // block (// lines in Go or Ergo sources) and of one Markdown paragraph
@@ -643,7 +643,7 @@ func specRefsRewriteOK(text string, refs []SpecRefMatch, moves Map[string, strin
 
 // SpecRefsWrappedLaw: references to a document's section in Go-style //
 // comment blocks and wrapped Markdown paragraphs are found and moved as
-// Go's scripts/specrefs finds and moves them: wrapped references join
+// FindSpecRefs finds and moves them: wrapped references join
 // across lines, bare and linked references and multi-number lists are
 // read whole with their original byte offsets, code lines, wrong
 // sections or docs and non-boundary decoys are not references, and a

@@ -8,8 +8,11 @@
    purpose), and so does MapBounded (fs's mapBoundedHost, through
    ergo_mapped_of): its Mapped keeps the file's device, inode and physical
    path, which SameAs and PhysicalPath read. A Mapped of MapText or MapFile
-   keeps none: its PhysicalPath is "", as Go's is. Close releases nothing:
-   the text goes with the cell's last copy. */
+   keeps none: its PhysicalPath is "", as Go's is. Close of a Mapped of
+   MapBounded drops the text, once, for every copy of the handle
+   (runtime/v1's Mapped.Close unmaps): Text is "" and Size 0 after it,
+   while the identity and path stay. A Mapped of MapText keeps its text,
+   as Go's does. */
 
 #include "ergo_rt.h"
 #include "ergo_sysno.h"
@@ -101,8 +104,19 @@ ErgoStr ergo_mapped_physical_path(void *h) {
     return ergo_host_text(m->phys, m->phys_len);
 }
 
-/* Close(): nothing to release before the cell's last copy goes. */
-void ergo_mapped_close(void *h) { (void)h; }
+/* Close(): a Mapped of a file (MapBounded's, known 1) drops its text
+   now, as Go's unmap does; a second Close finds none. A Mapped of
+   MapText keeps its text, as Go's (no mapping to release). */
+void ergo_mapped_close(void *h) {
+    ErgoMapped *m = (ErgoMapped *)h;
+    if (!m->known) {
+        return;
+    }
+    const uint8_t *t = m->text;
+    m->text = NULL;
+    m->len = 0;
+    ergo_rc_drop((void *)t, NULL);
+}
 
 /* Clone(t): a copy of t as a string. */
 ErgoStr ergo_mapped_clone(const uint8_t *p, int64_t n) { return ergo_host_text(p, n); }

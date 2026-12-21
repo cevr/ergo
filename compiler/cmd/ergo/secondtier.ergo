@@ -1,6 +1,7 @@
 import compiler/check/bind
 import compiler/check/load
 import compiler/check/types
+import compiler/driver
 import compiler/nb2/backend
 import compiler/nb2/laws
 import compiler/syntax
@@ -57,9 +58,9 @@ func secondTierReasons(u testexec.Undecided) Map[string, string] {
 // secondTierPackage is the package whose obligations the evaluator left
 // undecided (u), each judged by the second tier (testCmdSecondTier, which
 // selects them by name), as secondTierOutcome prints it.
-func secondTierPackage(label string, timingKey string, u testexec.Undecided, host option.Option[laws.LawHost], prog load.Program, root string, externs string, cacheRoot string, seed uint64) testexec.PackageOutcome needs fs.Files | fs.Writes | exec.Runner {
+func secondTierPackage(label string, timingKey string, u testexec.Undecided, host option.Option[laws.LawHost], prog load.Program, root string, externs string, cacheRoot string, seed uint64, links []driver.CLink) testexec.PackageOutcome needs fs.Files | fs.Writes | exec.Runner {
 	let names = secondTierNames(u)
-	let cases = testCmdSecondTier(host, prog, root, externs, names, cacheRoot, seed) catch {
+	let cases = testCmdSecondTier(host, prog, root, externs, names, cacheRoot, seed, links) catch {
 	case backend.Refused as r:
 		return secondTierOutcome(label, timingKey, u, names, []backend.TestCase{}, option.Some[string]{Value: r.Why})
 	}
@@ -279,7 +280,7 @@ law TheSecondTierPrintsTheGoRoutesObligationLines(bits int where 0 <= bits && bi
 	let prog = load.LoadAll([]load.Unit{unit}, []types.Iface{}, 1)
 	let scratch = fstest.NewMemory()
 	let judged = with context { fs.Files: scratch, fs.Writes: scratch, exec.Runner: exec.Script{Results: Map[string, exec.Result]{}} } {
-		testCmdSecondTier(option.None, prog, "p", "", names, "", uint64(1)) catch {
+		testCmdSecondTier(option.None, prog, "p", "", names, "", uint64(1), []driver.CLink{}) catch {
 		case backend.Refused:
 			return false
 		}
@@ -378,7 +379,7 @@ law TheSecondTierKeepsEachObligationsVerdict(n int where 0 <= n && n <= 400, k i
 	let u = testexec.Undecided{Package: "p", Name: names[0], Reason: "the evaluator does not run it", Others: others, Decided: ""}
 	let scratch = fstest.NewMemory()
 	let judged = with context { fs.Files: scratch, fs.Writes: scratch, exec.Runner: exec.Script{Results: Map[string, exec.Result]{}} } {
-		testCmdSecondTier(option.None, secondTierProgram(k, failing), "p", "", names, "", uint64(1)) catch {
+		testCmdSecondTier(option.None, secondTierProgram(k, failing), "p", "", names, "", uint64(1), []driver.CLink{}) catch {
 		case backend.Refused:
 			return false
 		}

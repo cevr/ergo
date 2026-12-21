@@ -1,4 +1,3 @@
-import bits
 import math
 import option
 import rand
@@ -7,34 +6,20 @@ import strconv
 import strings
 import utf8
 
-// NativeObjJsonCursor identifies a json.Cursor native object handle.
-let NativeObjJsonCursor = uint64(1)
-
 // NativeObjFsMapped identifies an fs.Mapped native object handle.
 let NativeObjFsMapped = uint64(2)
 
-// NativeObjArena holds flat SoA backing storage for native operation objects (json.Cursor, fs.Mapped).
+// NativeObjArena holds flat SoA backing storage for native operation objects (fs.Mapped and the json nodes isNumber parses).
 type NativeObjArena {
-	FsMappedText       []string,
-	JsonNodeKind       []uint8,
-	JsonNodeText       []string,
-	JsonNodeRaw        []string,
-	JsonNodeSpan       []string,
-	JsonNodeEdgeStart  []uint32,
-	JsonNodeEdgeCount  []uint32,
-	JsonEdgeKey        []string,
-	JsonEdgeElem       []uint32,
-	JsonCursorRoot     []uint32,
-	JsonCursorRooted   []bool,
-	JsonCursorDone     []bool,
-	JsonCursorWrong    []bool,
-	JsonCursorFrameTop []uint32,
-	JsonFrameNode      []uint32,
-	JsonFrameNext      []uint32,
-	JsonFrameListN     []uint32,
-	JsonFrameKey       []string,
-	JsonFrameHas       []bool,
-	JsonFrameParent    []uint32,
+	FsMappedText      []string,
+	JsonNodeKind      []uint8,
+	JsonNodeText      []string,
+	JsonNodeRaw       []string,
+	JsonNodeSpan      []string,
+	JsonNodeEdgeStart []uint32,
+	JsonNodeEdgeCount []uint32,
+	JsonEdgeKey       []string,
+	JsonEdgeElem      []uint32,
 	// RandStreams holds the rand.Stream handles (natives_rand.ergo).
 	RandStreams []rand.PCG,
 	// RedactedVals holds the config.Redacted values (natives_config.ergo).
@@ -48,30 +33,19 @@ type NativeObjArena {
 // NewNativeObjArena constructs an initialized flat arena for native operation objects.
 func NewNativeObjArena() NativeObjArena {
 	NativeObjArena{
-		FsMappedText:       []string{},
-		JsonNodeKind:       []uint8{},
-		JsonNodeText:       []string{},
-		JsonNodeRaw:        []string{},
-		JsonNodeSpan:       []string{},
-		JsonNodeEdgeStart:  []uint32{},
-		JsonNodeEdgeCount:  []uint32{},
-		JsonEdgeKey:        []string{},
-		JsonEdgeElem:       []uint32{},
-		JsonCursorRoot:     []uint32{},
-		JsonCursorRooted:   []bool{},
-		JsonCursorDone:     []bool{},
-		JsonCursorWrong:    []bool{},
-		JsonCursorFrameTop: []uint32{},
-		JsonFrameNode:      []uint32{},
-		JsonFrameNext:      []uint32{},
-		JsonFrameListN:     []uint32{},
-		JsonFrameKey:       []string{},
-		JsonFrameHas:       []bool{},
-		JsonFrameParent:    []uint32{},
-		RandStreams:        []rand.PCG{},
-		RedactedVals:       []Val{},
-		Timelines:          []nativesTimeCell{},
-		TestLines:          []nativesTestingLine{},
+		FsMappedText:      []string{},
+		JsonNodeKind:      []uint8{},
+		JsonNodeText:      []string{},
+		JsonNodeRaw:       []string{},
+		JsonNodeSpan:      []string{},
+		JsonNodeEdgeStart: []uint32{},
+		JsonNodeEdgeCount: []uint32{},
+		JsonEdgeKey:       []string{},
+		JsonEdgeElem:      []uint32{},
+		RandStreams:       []rand.PCG{},
+		RedactedVals:      []Val{},
+		Timelines:         []nativesTimeCell{},
+		TestLines:         []nativesTestingLine{},
 	}
 }
 
@@ -472,151 +446,7 @@ func JsonParse(na mut NativeObjArena, text string, maxBytes int64, maxDepth int6
 	(root, 0, "")
 }
 
-// AllocJsonCursor allocates a json.Cursor rooted at node rootIdx and returns its Val handle.
-func AllocJsonCursor(na mut NativeObjArena, typeIdx uint32, rootIdx uint32) Val {
-	let cid = uint32(na.JsonCursorRoot.Len())
-	na.JsonCursorRoot = na.JsonCursorRoot.Append(rootIdx)
-	na.JsonCursorRooted = na.JsonCursorRooted.Append(false)
-	na.JsonCursorDone = na.JsonCursorDone.Append(false)
-	na.JsonCursorWrong = na.JsonCursorWrong.Append(false)
-	na.JsonCursorFrameTop = na.JsonCursorFrameTop.Append(uint32(0xffffffff))
-	Val{Tag: TagNativeObj, Type: typeIdx, Aux: cid, Data: NativeObjJsonCursor}
-}
-
-func cursorPeek(na NativeObjArena, cid int) (uint32, bool) {
-	let top = na.JsonCursorFrameTop[cid]
-	if top == uint32(0xffffffff) {
-		if na.JsonCursorDone[cid] {
-			return (uint32(0), false)
-		}
-		return (na.JsonCursorRoot[cid], true)
-	}
-	let nid = na.JsonFrameNode[int(top)]
-	let next = na.JsonFrameNext[int(top)]
-	if next >= na.JsonNodeEdgeCount[int(nid)] {
-		return (uint32(0), false)
-	}
-	let eStart = na.JsonNodeEdgeStart[int(nid)]
-	(na.JsonEdgeElem[int(eStart+next)], true)
-}
-
-func cursorAt(na mut NativeObjArena, cid int) {
-	let top = na.JsonCursorFrameTop[cid]
-	if top == uint32(0xffffffff) {
-		na.JsonCursorRooted[cid] = true
-		return
-	}
-	let nid = na.JsonFrameNode[int(top)]
-	if na.JsonNodeKind[int(nid)] != uint8(5) {
-		na.JsonFrameListN[int(top)] = na.JsonFrameListN[int(top)] + uint32(1)
-	}
-	na.JsonFrameHas[int(top)] = true
-}
-
-func cursorTake(na mut NativeObjArena, cid int) {
-	let top = na.JsonCursorFrameTop[cid]
-	if top == uint32(0xffffffff) {
-		na.JsonCursorDone[cid] = true
-		return
-	}
-	na.JsonFrameNext[int(top)] = na.JsonFrameNext[int(top)] + uint32(1)
-}
-
-func cursorMore(na mut NativeObjArena, cid int) bool {
-	let (_, has) = cursorPeek(*na, cid)
-	if !has {
-		return false
-	}
-	let top = na.JsonCursorFrameTop[cid]
-	if top != uint32(0xffffffff) {
-		let nid = na.JsonFrameNode[int(top)]
-		if na.JsonNodeKind[int(nid)] == uint8(5) {
-			let eIdx = na.JsonNodeEdgeStart[int(nid)] + na.JsonFrameNext[int(top)]
-			na.JsonFrameKey[int(top)] = na.JsonEdgeKey[int(eIdx)]
-			na.JsonFrameHas[int(top)] = true
-		}
-	}
-	true
-}
-
-func cursorReadKind(na mut NativeObjArena, cid int, wantKind uint8) (uint32, bool) {
-	cursorAt(na, cid)
-	let (nid, ok) = cursorPeek(*na, cid)
-	if !ok {
-		return (uint32(0), false)
-	}
-	if na.JsonNodeKind[int(nid)] == wantKind {
-		cursorTake(na, cid)
-		return (nid, true)
-	}
-	(uint32(0), false)
-}
-
-func cursorPath(na NativeObjArena, cid int) string {
-	let mut chain = []uint32{}
-	let mut cur = na.JsonCursorFrameTop[cid]
-	for cur != uint32(0xffffffff) {
-		chain = chain.Append(cur)
-		cur = na.JsonFrameParent[int(cur)]
-	}
-	let mut out = ""
-	let mut i = chain.Len() - 1
-	for i >= 0 {
-		let fi = int(chain[i])
-		if !na.JsonFrameHas[fi] {
-			break
-		}
-		let nid = na.JsonFrameNode[fi]
-		if na.JsonNodeKind[int(nid)] != uint8(5) {
-			out = out + "[" + FormatUintBase(uint64(na.JsonFrameListN[fi]-uint32(1)), 10) + "]"
-		} else {
-			if out.Len() > 0 {
-				out = out + "."
-			}
-			out = out + na.JsonFrameKey[fi]
-		}
-		i = i - 1
-	}
-	out
-}
-
-func cursorFloat(na mut NativeObjArena, cid int) (float64, bool) {
-	cursorAt(na, cid)
-	let (nid, ok) = cursorPeek(*na, cid)
-	if !ok {
-		return (0.0, true)
-	}
-	let kd = na.JsonNodeKind[int(nid)]
-	if kd == uint8(3) {
-		let raw = na.JsonNodeRaw[int(nid)]
-		if raw == "\"NaN\"" {
-			cursorTake(na, cid)
-			return (math.NaN(), false)
-		}
-		if raw == "\"Infinity\"" {
-			cursorTake(na, cid)
-			return (math.Inf(1), false)
-		}
-		if raw == "\"-Infinity\"" {
-			cursorTake(na, cid)
-			return (math.Inf(-1), false)
-		}
-		return (0.0, true)
-	}
-	if kd == uint8(2) {
-		cursorTake(na, cid)
-		let mut bad = false
-		let f = strconv.ParseFloat(na.JsonNodeText[int(nid)]) catch {
-		case _:
-			bad = true
-			0.0
-		}
-		return (f, bad)
-	}
-	(0.0, true)
-}
-
-// InvokeNativeObjMethod dispatches a method call on a NativeObjArena object handle (json.Cursor or fs.Mapped).
+// InvokeNativeObjMethod dispatches a method call on a NativeObjArena object handle (fs.Mapped or config.Redacted).
 func InvokeNativeObjMethod(prog mut Program, na mut NativeObjArena, recv Val, name string, args []Val) (Val, bool) {
 	if recv.Data == NativeObjRedacted {
 		let idx = int(recv.Aux)
@@ -649,170 +479,6 @@ func InvokeNativeObjMethod(prog mut Program, na mut NativeObjArena, recv Val, na
 			return (AllocStrVal(&prog.Arena, TypeString, ""), true)
 		}
 		return (UnitVal(), false)
-	}
-	if recv.Data != NativeObjJsonCursor {
-		return (UnitVal(), false)
-	}
-	let cid = int(recv.Aux)
-	if cid >= na.JsonCursorRoot.Len() {
-		return (UnitVal(), false)
-	}
-	if name == "TakeNull" {
-		let (nid, ok) = cursorPeek(*na, cid)
-		if ok && na.JsonNodeKind[int(nid)] == uint8(0) {
-			cursorAt(na, cid)
-			cursorTake(na, cid)
-			return (BoolVal(TypeBool, true), true)
-		}
-		return (BoolVal(TypeBool, false), true)
-	}
-	if name == "Kind" {
-		let (nid, ok) = cursorPeek(*na, cid)
-		if ok {
-			return (MakeIntVal(prog.Types, TypeInt, uint64(na.JsonNodeKind[int(nid)])), true)
-		}
-		return (MakeIntVal(prog.Types, TypeInt, uint64(6)), true)
-	}
-	if name == "Path" {
-		return (AllocStrVal(&prog.Arena, TypeString, cursorPath(*na, cid)), true)
-	}
-	if name == "Wrong" {
-		return (BoolVal(TypeBool, na.JsonCursorWrong[cid]), true)
-	}
-	if name == "Bool" {
-		let (nid, ok) = cursorReadKind(na, cid, uint8(1))
-		na.JsonCursorWrong[cid] = !ok
-		return (BoolVal(TypeBool, ok && na.JsonNodeText[int(nid)] == "true"), true)
-	}
-	if name == "Number" {
-		let (nid, ok) = cursorReadKind(na, cid, uint8(2))
-		na.JsonCursorWrong[cid] = !ok
-		let out = if ok { na.JsonNodeText[int(nid)] } else { "" }
-		return (AllocStrVal(&prog.Arena, TypeString, out), true)
-	}
-	if name == "Int" {
-		let (nid, ok) = cursorReadKind(na, cid, uint8(2))
-		na.JsonCursorWrong[cid] = !ok
-		let mut v = int64(0)
-		if ok {
-			let (pv, st) = ParseSignedIntBase(na.JsonNodeText[int(nid)], 10, 64)
-			v = pv
-			na.JsonCursorWrong[cid] = st != uint8(0)
-		}
-		return (MakeIntVal(prog.Types, TypeInt64, bits.Unsigned64(v)), true)
-	}
-	if name == "Uint" {
-		let (nid, ok) = cursorReadKind(na, cid, uint8(2))
-		na.JsonCursorWrong[cid] = !ok
-		let mut v = uint64(0)
-		if ok {
-			let (pv, okU) = ParseUint64Dec(na.JsonNodeText[int(nid)])
-			v = pv
-			na.JsonCursorWrong[cid] = !okU
-		}
-		return (MakeIntVal(prog.Types, TypeUint64, v), true)
-	}
-	if name == "Float" {
-		let (f, bad) = cursorFloat(na, cid)
-		na.JsonCursorWrong[cid] = bad
-		return (MakeFloatVal(prog.Types, TypeFloat64, f), true)
-	}
-	if name == "String" {
-		let (nid, ok) = cursorReadKind(na, cid, uint8(3))
-		na.JsonCursorWrong[cid] = !ok
-		let out = if ok { na.JsonNodeText[int(nid)] } else { "" }
-		return (AllocStrVal(&prog.Arena, TypeString, out), true)
-	}
-	if name == "StringBytes" {
-		let (nid, ok) = cursorReadKind(na, cid, uint8(3))
-		na.JsonCursorWrong[cid] = !ok
-		let s = if ok { na.JsonNodeText[int(nid)] } else { "" }
-		let mut buf = if args.Len() > 0 { args[0] } else { MakeSliceVal(&prog.Arena, TypeBytes, []Val{}, uint32(0)) }
-		for i in 0..s.Len() {
-			buf = AppendSliceValCOW(&prog.Arena, buf, MakeIntVal(prog.Types, TypeUint8, uint64(s[i])))
-		}
-		return (buf, true)
-	}
-	if name == "BeginList" || name == "BeginObject" {
-		let want = if name == "BeginObject" { uint8(5) } else { uint8(4) }
-		cursorAt(na, cid)
-		let (nid, ok) = cursorPeek(*na, cid)
-		if !ok || na.JsonNodeKind[int(nid)] != want {
-			return (BoolVal(TypeBool, false), true)
-		}
-		let fIdx = uint32(na.JsonFrameNode.Len())
-		na.JsonFrameNode = na.JsonFrameNode.Append(nid)
-		na.JsonFrameNext = na.JsonFrameNext.Append(uint32(0))
-		na.JsonFrameListN = na.JsonFrameListN.Append(uint32(0))
-		na.JsonFrameKey = na.JsonFrameKey.Append("")
-		na.JsonFrameHas = na.JsonFrameHas.Append(false)
-		na.JsonFrameParent = na.JsonFrameParent.Append(na.JsonCursorFrameTop[cid])
-		na.JsonCursorFrameTop[cid] = fIdx
-		return (BoolVal(TypeBool, true), true)
-	}
-	if name == "Tag" {
-		na.JsonCursorWrong[cid] = true
-		let mut out = ""
-		let top = na.JsonCursorFrameTop[cid]
-		if top != uint32(0xffffffff) {
-			let nid = na.JsonFrameNode[int(top)]
-			let eStart = int(na.JsonNodeEdgeStart[int(nid)])
-			let eCnt = int(na.JsonNodeEdgeCount[int(nid)])
-			let mut i = int(na.JsonFrameNext[int(top)])
-			for i < eCnt {
-				if na.JsonEdgeKey[eStart+i] == "_tag" {
-					let elem = na.JsonEdgeElem[eStart+i]
-					if na.JsonNodeKind[int(elem)] == uint8(3) {
-						out = na.JsonNodeText[int(elem)]
-						na.JsonCursorWrong[cid] = false
-						break
-					}
-				}
-				i = i + 1
-			}
-		}
-		return (AllocStrVal(&prog.Arena, TypeString, out), true)
-	}
-	if name == "More" {
-		return (BoolVal(TypeBool, cursorMore(na, cid)), true)
-	}
-	if name == "Key" {
-		let top = na.JsonCursorFrameTop[cid]
-		let out = if top != uint32(0xffffffff) { na.JsonFrameKey[int(top)] } else { "" }
-		return (AllocStrVal(&prog.Arena, TypeString, out), true)
-	}
-	if name == "Skip" {
-		cursorAt(na, cid)
-		let (_, ok) = cursorPeek(*na, cid)
-		if ok {
-			cursorTake(na, cid)
-		}
-		return (UnitVal(), true)
-	}
-	if name == "SkipText" {
-		cursorAt(na, cid)
-		let (nid, ok) = cursorPeek(*na, cid)
-		if ok {
-			cursorTake(na, cid)
-			return (AllocStrVal(&prog.Arena, TypeString, na.JsonNodeSpan[int(nid)]), true)
-		}
-		return (AllocStrVal(&prog.Arena, TypeString, ""), true)
-	}
-	if name == "End" {
-		for cursorMore(na, cid) {
-			cursorTake(na, cid)
-		}
-		let top = na.JsonCursorFrameTop[cid]
-		if top != uint32(0xffffffff) {
-			let parent = na.JsonFrameParent[int(top)]
-			na.JsonCursorFrameTop[cid] = parent
-			if parent == uint32(0xffffffff) {
-				na.JsonCursorDone[cid] = true
-			} else {
-				cursorTake(na, cid)
-			}
-		}
-		return (UnitVal(), true)
 	}
 	(UnitVal(), false)
 }
@@ -1605,20 +1271,7 @@ law JsonQuoteAlwaysWrappedInQuotes(s string, html bool) {
 	true
 }
 
-test JsonCursorAndTomlParseRoundtrip {
-	let mut na = NewNativeObjArena()
-	let (root, _, why) = JsonParse(&na, "{\"_tag\":\"ok\",\"nums\":[1,2]}", int64(0), int64(0))
-	assert why == ""
-	let cur = AllocJsonCursor(&na, TypeVoid, root)
-	let mut prog = NewProgram()
-	let (bObj, ok1) = InvokeNativeObjMethod(&prog, &na, cur, "BeginObject", []Val{})
-	assert ok1 && bObj.Data == uint64(1)
-	let (tagV, ok2) = InvokeNativeObjMethod(&prog, &na, cur, "Tag", []Val{})
-	assert ok2 && ReadStr(prog.Arena, tagV) == "ok"
-	let (more1, _) = InvokeNativeObjMethod(&prog, &na, cur, "More", []Val{})
-	assert more1.Data == uint64(1)
-	let (k1, _) = InvokeNativeObjMethod(&prog, &na, cur, "Key", []Val{})
-	assert ReadStr(prog.Arena, k1) == "_tag"
+test TomlParseWritesJSON {
 	let (j, line, _, msg) = TomlParse("[a]\nx = 42\ny = \"hi\"\n", int64(0), int64(0))
 	assert msg == "" && line == 0
 	assert j == "{\"a\":{\"x\":42,\"y\":\"hi\"}}"
