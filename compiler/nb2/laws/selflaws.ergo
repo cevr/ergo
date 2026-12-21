@@ -1848,7 +1848,8 @@ func selflawsWrapBuilt(tab mut mir.Table, b selflawsBuilds, outer []int, fnBase 
 // included: a field of an operation type with a builder is no "no
 // generator" (selflawsNoGenerator), and l1, a provider of a lower-case
 // name, is built by newL1, the constructor the Go route names
-// (selflawsCtorName), as the run's provider and as the law's Self input.
+// (selflawsCtorName), as the run's provider and as the law's Self input,
+// and so is l2, which holds no handle, as the provider of a bare law.
 // Kills mutants 'nb2-laws-field-with-a-builder-has-no-generator',
 // 'nb2-laws-lower-case-provider-constructor-unnamed' and
 // 'nb2-laws-lower-case-record-constructor-unnamed'.
@@ -1875,7 +1876,13 @@ law AProviderThatHoldsARefIsBuiltAsTheGoRouteBuildsIt(k int where 0 <= k && k <=
 	for p in []string{"D1", "D0", "N11", "N10", "N01", "N00", "l1"} {
 		ops = ops + "type Counter\(p) {\n\tValue\(p)() int,\n\n\tlaw StartsAt(c Self) { c.Value\(p)() == \(k) },\n}\n\ntype Bare\(p) {\n\tRead\(p)() int,\n\n\tlaw BareStartsAt() { Read\(p)() == \(k) },\n}\n\n"
 	}
+	// l2, a lower-case provider that holds no handle, is built by newL2
+	// only where its constructor is found by the Go route's name: a bare
+	// law (a law over Self of a provider with no handle is drawn from its
+	// fields, NewP or not: another cause, left out here).
+	ops = ops + "type Barel2 {\n\tReadl2() int,\n\n\tlaw BareStartsAt() { Readl2() == \(k) },\n}\n\n"
 	let mut src = "import refd\nimport sync\n\n"
+	src = src + "type l2 { n int } implements refd.Barel2\n\nfunc newL2() l2 { l2{n: \(k)} }\n\nfunc Readl2(d l2) int { d.n }\n\n"
 	src = src + "type D1 { n sync.Ref[int] } implements refd.CounterD1, refd.BareD1\n\nfunc NewD1() D1 { D1{n: sync.NewRef(\(k))} }\n\nfunc ValueD1(d D1) int { d.n.Get() }\n\nfunc ReadD1(d D1) int { d.n.Get() }\n\n"
 	src = src + "type l1 { n sync.Ref[int] } implements refd.Counterl1, refd.Barel1\n\nfunc newL1() l1 { l1{n: sync.NewRef(\(k))} }\n\nfunc Valuel1(d l1) int { d.n.Get() }\n\nfunc Readl1(d l1) int { d.n.Get() }\n\n"
 	src = src + "type D0 { n sync.Ref[int] } implements refd.CounterD0, refd.BareD0\n\nfunc ValueD0(d D0) int { d.n.Get() }\n\nfunc ReadD0(d D0) int { d.n.Get() }\n\n"
@@ -1927,7 +1934,15 @@ law AProviderThatHoldsARefIsBuiltAsTheGoRouteBuildsIt(k int where 0 <= k && k <=
 			}
 		}
 	}
-	seen == 14
+	for r in sum.Results {
+		if r.Label == "law refd.Barel2.BareStartsAt for l2" {
+			if !(r.InterpStatus == VHolds && r.CasesRun > 0) {
+				return false
+			}
+			seen = seen + 1
+		}
+	}
+	seen == 15
 }
 
 // MemberAndContextLawsVerifyALayoutSharedBody: a member law "for Box",
