@@ -1588,7 +1588,7 @@ law CloseReleasesItsFieldsAfterItsBodyAsTheGoRoute(leaves uint8, nested bool, in
 	let mut init = ""
 	let mut parts = []int{}
 	let mut regs = 0
-	for i in 1..n + 1 {
+	for i in 1..n+1 {
 		decl = decl + "L\(i) tk, "
 		init = init + "L\(i): tk{Id: \(i), N: log}, "
 		parts = parts.Append(10 + i)
