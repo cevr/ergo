@@ -288,6 +288,17 @@ func ActorCalls() []ActorCall {
 		ActorCall{Symbol: "ergo_sup_shutdown", Signature: "uint32_t(ErgoSup *s)", Parks: true},
 		ActorCall{Symbol: "ergo_sup_actor", Signature: "ErgoActor *(ErgoSup *s)", Parks: false},
 		ActorCall{Symbol: "ergo_sup_release", Signature: "void(ErgoSup *s)", Parks: true},
+		ActorCall{Symbol: "ergo_actor_box_new", Signature: "void *(const ErgoTypeDesc *desc, const void *v)", Parks: false},
+		ActorCall{Symbol: "ergo_actor_box_value", Signature: "void *(void *box)", Parks: false},
+		ActorCall{Symbol: "ergo_actor_box_dup", Signature: "void(void *box)", Parks: false},
+		ActorCall{Symbol: "ergo_actor_box_drop", Signature: "void(void *box)", Parks: false},
+		ActorCall{Symbol: "ergo_actor_clo_start", Signature: "void *(void *step, void *s0, uint32_t capacity)", Parks: false},
+		ActorCall{Symbol: "ergo_actor_clo_actor", Signature: "ErgoActor *(void *h)", Parks: false},
+		ActorCall{Symbol: "ergo_actor_clo_send", Signature: "uint32_t(void *h, void *msg)", Parks: true},
+		ActorCall{Symbol: "ergo_actor_clo_ask", Signature: "uint32_t(void *h, void *msg, void **answer)", Parks: true},
+		ActorCall{Symbol: "ergo_actor_clo_state", Signature: "uint32_t(void *h, void **s)", Parks: true},
+		ActorCall{Symbol: "ergo_actor_clo_stop", Signature: "uint32_t(void *h, void **failure)", Parks: true},
+		ActorCall{Symbol: "ergo_actor_clo_drain", Signature: "uint32_t(void *h, void **failure)", Parks: true},
 	}
 }
 

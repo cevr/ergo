@@ -76,6 +76,28 @@ Go lines are in `runtime/v1`. The native column names what serves the extern: a 
 
 `initial` gives the spawn's `s0` (`state[0]`), and `s1` is the env. `MachineChild` uses the same spec without `fresh` and `decide` (a child is never supervised: `Ext` shares `decide_ctx` and `up`, actor.c:116-131). Its `out(d, deliver)` gives `to_parent`: the trampoline makes the parent's message from `d`, or NULL.
 
+**The closure form, as built (AR-4b part 1; the ruling of 2026-12-21).** C enters Ergo only through a closure cell's boxed entry, word 1, which is how ergo_call_closure calls it: `int64_t fn(void *clo, const void *arg, void *out)` (ergo_rt.h). So the "trampolines the lowering writes" are closures that the lowering writes. The spec's hooks are generic C in `compiler/nativert/actor_clo.c`, and there is no per-site machine code. The parts:
+
+- **One spec per mailbox capacity.** It is made at the first start with that capacity and never freed, because a spec outlives its actors. The hooks: `step` is `clo_step`; `drop` and `drop_out` are the box's drop; `dup_out` is the box's dup; `dup_state` and `drop_state` are the box's dup and drop over `state[0]`. `after`, `work_of`, `fresh` and `decide` are NULL. A per-site static spec is a later performance row.
+- **Words.** A message, an output, a failure and a state each cross as one word, a box: an RC cell, shared, whose payload is the value's `ErgoTypeDesc *` and then the value at byte 8 (`ergo_actor_box_new`, `_value`, `_dup`, `_drop`). Every hook drops or retains a word from the box alone, whatever the site's types. There is no unboxed scalar path yet; that is a later performance row.
+- **`state[0]`** is the S box, one reference that the actor holds. **`state[1]`** is the machine environment: an RC cell, shared, that holds the step closure (one reference) and is made by `ergo_actor_clo_start`. A monitor that the start registers drops it once, when the actor has ended. `finish` drops the unstepped messages by `spec->drop` (actor.c:1906 to :1946) before it tells the monitors (:1981), so no hook reads the environment after the drop. A State read copies `state[1]` (actor.c:1553, :2332); the reader must not use that word. Supervision is not built in this form: the start spawns with `ergo_actor_spawn` only, because restarts would keep the environment across incarnations.
+- **The exit value** of a Finished or Failed end is the record's. The record's release drops it with `drop_out`. A finishing Ask's answer is the asker's own reference, because the spec has `dup_out` (actor.c's `ergo_actor_release` and the FINISHED case of the step).
+
+The contract that the lowering builds (part 2):
+
+| Piece | Layout | Ownership |
+|---|---|---|
+| The step closure's argument, `ErgoActorTurn` | `{ void *state; void *msg; }` | The closure takes both over: one reference to the state box (the hook takes it for the turn) and the message box |
+| Its value at out, `ErgoActorTurnOut` (tag 0) | `{ int64_t kind; void *next; void *out; }`. `kind` is std actor's decision kind: Enter 0, Stay 1, Emit 2, Ignore 3, Reject 4, Done 5, Tell 6 | `next` and `out` are owned, or NULL. Stay and Tell commit `next` (CONTINUE); Enter and Emit commit it (ENTERED). Ignore and Reject commit nothing (KEPT), and the hook drops `next`. Done gives FINISHED, and the hook drops `next`. A next that is the state box itself gives back the turn's reference. Any other kind, or a commit with a NULL next, is DEFECTED. `out(d)` runs inside the closure, before the commit (rule 17) |
+| Its failure at out (tag 1) | out's first word is the F box | Owned. An Ask's step gives it to the asker (FAILED) and the actor goes on; a Send's step ends the actor Failed with it as the exit value |
+| `ergo_actor_clo_start(step, s0, capacity)` | The step closure cell, the S box, the capacity (0 is a rendezvous) | Takes `step` and `s0` over. Gives a handle: a counted cell whose payload starts with its drop routine (`ergo_handle_drop`) and holds one actor reference |
+| `_send(h, msg)` | Gives OK or STOPPED | Takes `msg` over; it is dropped when STOPPED |
+| `_ask(h, msg, &answer)` | Gives OK, FAILED or STOPPED | Takes `msg` over. The answer (the output, or the failure on FAILED) is the caller's; NULL on STOPPED |
+| `_state(h, &s)` | Gives OK, or STOPPED once the actor has ended | `s` is the caller's (dup_state) |
+| `_stop(h, &failure)`, `_drain(h, &failure)` | Give OK, or FAILED | On FAILED, `failure` is the caller's own reference to the exit's failure |
+
+The laws are in `compiler/nativert/actor_clo_test.c`, which make test-actor, test-actor-asan and test-actor-tsan run; actor.h declares the entries; nativeabi/actor.ergo has their ABI rows.
+
 **Prior art.**
 
 - Gleam's `gleam_otp` actor is a record of an initial state and one `on_message` handler that returns `actor.continue(state)` or `actor.stop()`. The handler is a closure over a BEAM process; selectors and `Subject`s type the mailbox. One handler per actor, with the decision kind in its return value, is the shape the step trampoline gives to `step`+`kind`+`next`.

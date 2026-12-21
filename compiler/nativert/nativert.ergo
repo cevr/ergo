@@ -39,6 +39,7 @@ let scopeC = embed.File[[]byte]("scope.c")
 let actorH = embed.File[[]byte]("actor.h")
 let actorRtC = embed.File[[]byte]("actor.c")
 let supC = embed.File[[]byte]("sup.c")
+let actorCloC = embed.File[[]byte]("actor_clo.c")
 let framesC = embed.File[[]byte]("ergo_frames.c")
 let stdC = embed.File[[]byte]("ergo_std.c")
 let descC = embed.File[[]byte]("ergo_desc.c")
@@ -166,6 +167,7 @@ func Freestanding() []Source {
 		Source{Name: "ergo_slots.c", Bytes: slotsUnitC},
 		Source{Name: "actor.c", Bytes: actorRtC},
 		Source{Name: "sup.c", Bytes: supC},
+		Source{Name: "actor_clo.c", Bytes: actorCloC},
 	}
 }
 
@@ -287,6 +289,7 @@ func Scheduler() []Source {
 		Source{Name: "actor.h", Bytes: actorH},
 		Source{Name: "actor.c", Bytes: actorRtC},
 		Source{Name: "sup.c", Bytes: supC},
+		Source{Name: "actor_clo.c", Bytes: actorCloC},
 	}
 }
 
