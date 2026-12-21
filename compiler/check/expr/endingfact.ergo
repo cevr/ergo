@@ -16,11 +16,19 @@ import compiler/check/types
 import option
 import strings
 
-// EndingFact is the checker's answer for a node: no ending there (or no
-// fact), a failure of the function's fails row, or its result.
+// EndingFact is the checker's answer for a node: no ending there, a
+// failure of the function's fails row, or its result. Its domain is the
+// values that end a function: a return's value, a body's last expression
+// (through a tail block, if and match), a catch arm's binding returned, in
+// declared functions, laws and function literals. The two sides of an
+// equation law end no function, and neither does the last expression of a
+// function with no result and no fails row (it is discarded): both are
+// unsaid.
 type EndingFact = EndsUnsaid | EndsFailing | EndsValued
 
-// EndsUnsaid is a node that ends no function: the checker says nothing.
+// EndsUnsaid is a node that ends no function (an equation law's side, a
+// discarded last expression, any node inside a body): the checker says
+// nothing.
 type EndsUnsaid {}
 
 // EndsFailing is an ending value of an error type the function does not
@@ -55,6 +63,13 @@ func endingfactRecord(s mut store.Store, k Pkg, t mut Typer) {
 		case option.Some[dense.ID[syntax.Node]] as b:
 			let dk = syntax.KindOf(tree(k, f.File), f.Decl)
 			let fr = endingfactFrame{file: f.File, res: sigResult(*s, f.Sig), errs: endingfactRow(*s, sigErrors(*s, f.Sig)), isLaw: dk == syntax.KLawDecl}
+			if dk == syntax.KLawDecl && syntax.LawDeclOf(tree(k, f.File), f.Decl).Equation {
+				// The two sides of an equation law end no function: the
+				// law compares them (stage 0 lowers it to one comparison).
+				// Only its function literals have endings.
+				endingfactReturns(s, k, t, idx, fr, b.Value)
+				continue
+			}
 			endingfactBody(s, k, t, idx, fr, b.Value)
 		case option.None:
 		}
@@ -254,14 +269,17 @@ func endingfactCaught(s mut store.Store, k Pkg, t Typer, idx mcIndex, def dense.
 // error type that holds it while the fails row does not list it
 // (variantExit); otherwise it fails.
 func endingfactDecide(s mut store.Store, k Pkg, fr endingfactFrame, members []dense.ID[store.TKey]) EndingFact {
-	if members.Len() == 0 || !endingfactAllFail(s, k, fr, members) {
-		return EndsValued
-	}
+	let failing = members.Len() > 0 && endingfactAllFail(s, k, fr, members)
 	let r = match fr.res {
 	case option.Some[dense.ID[store.TKey]] as r:
 		r.Value
 	case option.None:
-		return EndsFailing
+		// No result: an error value fails a law or a function with a
+		// fails row; any other last expression is discarded.
+		return if failing && (fr.isLaw || fr.errs.Len() > 0) { EndsFailing } else { EndsUnsaid }
+	}
+	if !failing {
+		return EndsValued
 	}
 	if fr.isLaw {
 		return EndsFailing
@@ -331,6 +349,14 @@ func endingfactWithin(s store.Store, k Pkg, ms []dense.ID[store.TKey], set []den
 
 // endingfactSrc is the law's drawn function f: ending kind kd, relation r.
 func endingfactSrc(kd int, r int) string {
+	if kd == 7 {
+		// A method of a generic type, instantiated by a later caller.
+		return "type X {}\n\ntype Box[T] { v T }\n\nfunc mk() fails X { fail X }\n\nfunc f[T, E](b Box[T], w E, c bool) T fails E {\n\tif c {\n\t\treturn w\n\t}\n\tb.v\n}\n\nfunc use() int fails X { f(Box[int]{v: 1}, X, true) }\n"
+	}
+	if kd == 6 {
+		let tail = if r == 0 { "law f(w X, z X) { w } == { z }" } else if r == 1 { "func f(w X, z X, c bool) {\n\tlet _ = c\n\tlet _ = z\n\tw\n}" } else { "func f(w X, z X, c bool) fails X {\n\tlet _ = c\n\tlet _ = z\n\tw\n}" }
+		return "type X {}\n\nfunc mk() fails X { fail X }\n\n" + tail + "\n"
+	}
 	let head = if r == 0 { "[T, E](w T, z T, c bool) T fails E" } else if r == 1 { "[T, E](w E, z T, c bool) T fails E" } else if r == 2 { "(w X, z int, c bool) int fails X" } else if r == 3 { "(w X, z X, c bool) X fails X" } else if r == 4 { "(w X, z U, c bool) U fails Q" } else { "(w int, z int, c bool) int fails X" }
 	let wty = if r == 1 { "E" } else { "X" }
 	let lit = if r <= 1 { "func() T fails E" } else if r == 2 || r == 5 { "func() int fails X" } else if r == 3 { "func() X fails X" } else { "func() U fails Q" }
@@ -341,14 +367,17 @@ func endingfactSrc(kd int, r int) string {
 // EndingValueFactIsTheGoCheckers: each value that ends a function,
 // drawn over the endings (a return, the last expression, a tail if's
 // branches, a tail match's arms, a catch arm's binding returned, a function
-// literal's last expression) and the relations of its type to the result
+// literal's last expression, a return in a method of a generic type a later
+// caller instantiates) and the relations of its type to the result
 // and the fails row, has the fact stage 0 records (stmt.go
 // returnedErrorRow: Info.ReturnedValues, read by lower's isFailure): a value
 // of the result's type parameter or of no error type is the result; a
 // value of the fails row's type parameter or of an error type it lists,
 // with another result, fails; an error type that is also the declared
 // result (K1), or a variant of a declared union result the row does not
-// list (variantExit), is the result. A node that ends nothing is unsaid.
+// list (variantExit), is the result. A node that ends nothing is unsaid:
+// an equation law's two sides, and the last expression of a function with
+// no result and no fails row; with a fails row an error value there fails.
 // Mutant: check-ending-fact-falls-to-a-value.
 // Mutant: check-ending-fact-drops-the-tail.
 // Mutant: check-ending-fact-drops-a-return.
@@ -358,9 +387,11 @@ func endingfactSrc(kd int, r int) string {
 // Mutant: check-ending-fact-drops-the-catch-binding.
 // Mutant: check-ending-fact-ignores-the-declared-result.
 // Mutant: check-ending-fact-ignores-the-variant-exit.
+// Mutant: check-ending-fact-says-the-equation-sides.
+// Mutant: check-ending-fact-keeps-a-discarded-value.
 law EndingValueFactIsTheGoCheckers(kind uint8, rel uint8) {
-	let kd = int(kind) % 6
-	let r = if kd == 4 { 1 + int(rel)%4 } else { int(rel) % 6 }
+	let kd = int(kind) % 8
+	let r = if kd == 4 { 1 + int(rel)%4 } else if kd == 6 { int(rel) % 3 } else { int(rel) % 6 }
 	let src = endingfactSrc(kd, r)
 	let files = []bind.File{bind.File{Name: "p.ergo", Parsed: syntax.Parse(src)}}
 	let ps = bind.BuildParents(files)
@@ -369,14 +400,14 @@ law EndingValueFactIsTheGoCheckers(kind uint8, rel uint8) {
 	let k = Load(&s, files, u, ps, []types.Ext{}, []types.Foreign{}, []types.Iface{}, false)
 	let t = Check(&s, k)
 	assert t.LookupDiags.Len() == 0 && t.ExactDiags.Len() == 0
-	let failing = r == 1 || r == 2
+	let failing = if kd == 7 { true } else if kd == 6 { r == 2 } else { r == 1 || r == 2 }
 	let ending = if kd == 4 { "err" } else { "w" }
 	let p = files[0].Parsed
 	let tr = p.Tree
 	let mut said = 0
 	for i in 0..syntax.NumNodes(tr) {
 		let x = syntax.NodeAt(tr, i)
-		if syntax.KindOf(tr, x) != syntax.KIdent || syntax.NodePos(p, x) < strings.Index(src, "func f") {
+		if syntax.KindOf(tr, x) != syntax.KIdent || syntax.NodePos(p, x) < endingfactAt(src) {
 			continue
 		}
 		let name = types.NameText(p, x)
@@ -390,7 +421,7 @@ law EndingValueFactIsTheGoCheckers(kind uint8, rel uint8) {
 		}
 		let atEnd = up == syntax.KReturnStmt || up == syntax.KExprStmt
 		let ends = name == ending && atEnd
-		let want = if name == "z" && atEnd { 2 } else if !ends { 0 } else if failing { 1 } else { 2 }
+		let want = if name == "z" && atEnd && kd != 6 { 2 } else if !ends || (kd == 6 && r < 2) { 0 } else if failing { 1 } else { 2 }
 		let got = match fact {
 		case EndsUnsaid:
 			0
@@ -405,4 +436,10 @@ law EndingValueFactIsTheGoCheckers(kind uint8, rel uint8) {
 		}
 	}
 	said > 0
+}
+
+// endingfactAt is where the law's function f starts in src.
+func endingfactAt(src string) int {
+	let l = strings.Index(src, "law f(")
+	if l >= 0 { l } else { strings.Index(src, "func f") }
 }
