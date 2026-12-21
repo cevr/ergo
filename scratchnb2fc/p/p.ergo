@@ -1,0 +1,38 @@
+type Quiz = Calc{N int} | Settled
+
+type Settled = Ask{Q int} | Show{S int}
+
+func settle(q Quiz) Settled {
+	match q {
+	case Calc as c:
+		Ask{Q: c.N}
+	case Settled as a:
+		a
+	}
+}
+
+func asQuiz(s Settled) Quiz { s }
+
+func pick(q Quiz) int {
+	match q {
+	case Calc as c:
+		c.N
+	case Ask as a:
+		a.Q * 10
+	case Show as s:
+		s.S * 100
+	}
+}
+
+func isSettled(q Quiz) int {
+	match q {
+	case Settled:
+		1
+	case _:
+		0
+	}
+}
+
+law SubUnion(n int) {
+	pick(asQuiz(settle(Calc{N: n}))) == n * 10 && pick(asQuiz(settle(asQuiz(Show{S: n})))) == n * 100 && isSettled(Calc{N: n}) == 0 && isSettled(asQuiz(Ask{Q: n})) == 1
+}
