@@ -1,4 +1,5 @@
 import compiler/check/bind
+import compiler/check/expr
 import compiler/check/load
 import compiler/check/types
 import compiler/check/store
@@ -92,7 +93,17 @@ func CompileTailStmtNode(prog mut Program, ctx mut CompileUnitCtx, fb mut FnBuil
 	let kd = syntax.KindOf(tr, id)
 	noteKind(prog, ctx.PkgIdx, int(kd))
 	if kd == syntax.KExprStmt {
-		CompileExprNode(prog, ctx, fb, syntax.ExprStmtOf(tr, id).X, wantType, true)
+		let x = syntax.ExprStmtOf(tr, id).X
+		let fact = compileStmtEndingFact(*ctx, fb.File, x)
+		if fact == vmReturnFactFailure || fact == vmReturnFactValue {
+			// A value that ends the function leaves it here, as the
+			// checker's ending fact says, as "return x" does.
+			CompileExprNode(prog, ctx, fb, x, if fact == vmReturnFactFailure { fb.FailsType } else { fb.ReturnType }, true)
+			EmitOp(prog, OpReturnVal, fact, uint32(0), uint32(0), uint32(0), fb.File, id)
+			EmitOp(prog, OpUnit, uint8(0), uint32(0), uint32(0), uint32(0), fb.File, id)
+			return
+		}
+		CompileExprNode(prog, ctx, fb, x, wantType, true)
 		return
 	}
 	if kd == syntax.KIfStmt {
@@ -165,9 +176,16 @@ func CompileStmtNode(prog mut Program, ctx mut CompileUnitCtx, fb mut FnBuilder,
 				EmitOp(prog, OpReturnFail, uint8(0), uint32(0), uint32(0), uint32(0), fb.File, id)
 				return
 			}
-			// The checked type of the returned value, when it decides,
-			// rides on the instruction (vmReturnFails, vm.ergo).
-			let fact = compileStmtReturnFact(prog.Types, LookupNodeType(*ctx, fb.File, res), fb.FailsType, fb.ReturnType)
+			// The checker's ending fact for the returned value rides on
+			// the instruction (vmReturnFails, vm.ergo).
+			let fact = compileStmtEndingFact(*ctx, fb.File, res)
+			if fact == vmReturnFactNone && fb.FailsType != TypeVoid {
+				// Every return of a value has the checker's fact: one
+				// without is the checker's gap, refused by name.
+				let cIdx = AddConst(prog, AllocStrVal(&prog.Arena, TypeString, "return: the checker gave no ending fact for its value, so the evaluator does not run it"))
+				EmitOp(prog, OpSkip, uint8(0), cIdx, uint32(0), uint32(0), fb.File, id)
+				return
+			}
 			let want = if fact == vmReturnFactFailure { fb.FailsType } else { fb.ReturnType }
 			CompileExprNode(prog, ctx, fb, res, want, true)
 			EmitOp(prog, OpReturnVal, fact, uint32(0), uint32(0), uint32(0), fb.File, id)
@@ -1768,48 +1786,22 @@ func compileStmtOpCall(prog mut Program, ctx mut CompileUnitCtx, fb mut FnBuilde
 	true
 }
 
-// compileStmtReturnFact is the static fact OpReturnVal carries for a
-// return statement in a generic function: the checked type st of the
-// returned value is in the fails row and not the result type (a failure),
-// or the reverse (a value), as the Go route decides (check.returnedErrorRow,
-// lower's isFailure). A type parameter of the row matches no value at run
-// time, and at T == E both do; the fact settles "return e" of an E there.
-func compileStmtReturnFact(tp TypePool, st uint32, failsT uint32, retT uint32) uint8 {
-	if failsT == TypeVoid || st == TypeVoid || int(st) >= tp.Kind.Len() {
+// compileStmtEndingFact is the checker's ending fact for x in the file
+// (expr.EndingFactAt), as OpReturnVal's Aux: the one place the evaluator
+// reads it. A value that ends no function has none.
+func compileStmtEndingFact(ctx CompileUnitCtx, file uint32, x dense.ID[syntax.Node]) uint8 {
+	let p = ctx.K.Parsed[int(file)]
+	if p.Failed {
 		return vmReturnFactNone
 	}
-	if !compileStmtHasParam(tp, failsT) && !compileStmtHasParam(tp, retT) {
-		return vmReturnFactNone
+	match expr.EndingFactAt(ctx.Endings, bind.PNodeOf(ctx.K.Ps, int(file), unparenNode(p.Tree, x))) {
+	case expr.EndsFailing:
+		vmReturnFactFailure
+	case expr.EndsValued:
+		vmReturnFactValue
+	case expr.EndsUnsaid:
+		vmReturnFactNone
 	}
-	let inFails = MatchesType(tp, st, failsT)
-	let inRet = MatchesType(tp, st, retT)
-	if inFails && !inRet {
-		return vmReturnFactFailure
-	}
-	if inRet && !inFails {
-		return vmReturnFactValue
-	}
-	vmReturnFactNone
-}
-
-// compileStmtHasParam reports a type parameter, or a union with one among
-// its members.
-func compileStmtHasParam(tp TypePool, t uint32) bool {
-	if int(t) >= tp.Kind.Len() {
-		return false
-	}
-	if tp.Kind[int(t)] == KindParam {
-		return true
-	}
-	if tp.Kind[int(t)] == KindUnion {
-		let start = int(tp.Aux[int(t)])
-		for i in 0..int(tp.Count[int(t)]) {
-			if tp.Kind[int(tp.FieldType[start+i])] == KindParam {
-				return true
-			}
-		}
-	}
-	false
 }
 
 // compileStmtWithSrc is the operation types and providers the with laws
