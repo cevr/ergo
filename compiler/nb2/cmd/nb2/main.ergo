@@ -278,7 +278,7 @@ type ambientDisk { amb Context[os.Ambient] } implements interpDisk
 
 func LinkHost(d ambientDisk) option.Option[fs.Host] {
 	with d.amb {
-		option.Some[fs.Host]{Value: fs.NewHost()}
+		option.Some[fs.Host]{fs.NewHost()}
 	}
 }
 
@@ -305,7 +305,7 @@ func OpenDiskRoot(_ noDisk, dir string, _ func(fs.HostRoot)) fails fs.NotFound |
 // InForce of TestAmbient does not compile today (S109, the naming pass).
 type testDisk { h fs.Host } implements interpDisk
 
-func LinkHost(d testDisk) option.Option[fs.Host] { option.Some[fs.Host]{Value: d.h} }
+func LinkHost(d testDisk) option.Option[fs.Host] { option.Some[fs.Host]{d.h} }
 
 func OpenDiskRoot(_ testDisk, dir string, _ func(fs.HostRoot)) fails fs.NotFound | fs.Denied | fs.Failed {
 	return fs.Failed{Path: dir, Reason: "function not implemented"}
@@ -320,7 +320,7 @@ let onNb2Test = context needs os.TestAmbient {
 	fs.Entries:  fs.NewTestHost(),
 	fs.Owns:     fs.NewTestHost(),
 	fs.Pages:    fs.NewTestHost(),
-	interpDisk:  testDisk{h: fs.NewTestHost()},
+	interpDisk:  testDisk{fs.NewTestHost()},
 	io.Stderr:   io.NewRecorder(),
 	os.Process:  os.NewTestHost(),
 	os.Self:     os.NewTestHost(),
@@ -1589,7 +1589,7 @@ func runAsserts(args []string) fails os.Exit needs os.Process | fs.Files | fs.Wr
 }
 
 func main() fails os.Exit needs os.Ambient {
-	with context { os.Process: os.NewHost(), os.Self: os.NewHost(), fs.Files: fs.NewHost(), fs.Writes: fs.NewHost(), fs.Scans: fs.NewHost(), fs.Entries: fs.NewHost(), fs.Owns: fs.NewHost(), fs.Pages: fs.NewHost(), interpDisk: ambientDisk{amb: InForce[os.Ambient]()}, io.Stdout: io.NewHost(), io.Stderr: io.NewErrors(), time.Clock: time.NewHost(), exec.Runner: exec.NewHost().InheritEnv(exec.PathOf(os.NewHost().Environ())), rand.Random: rand.NewHost(), rand.Secure: rand.NewSecureHost(), modcheck.Expander: contentmap.Expanding } {
+	with context { os.Process: os.NewHost(), os.Self: os.NewHost(), fs.Files: fs.NewHost(), fs.Writes: fs.NewHost(), fs.Scans: fs.NewHost(), fs.Entries: fs.NewHost(), fs.Owns: fs.NewHost(), fs.Pages: fs.NewHost(), interpDisk: ambientDisk{InForce[os.Ambient]()}, io.Stdout: io.NewHost(), io.Stderr: io.NewErrors(), time.Clock: time.NewHost(), exec.Runner: exec.NewHost().InheritEnv(exec.PathOf(os.NewHost().Environ())), rand.Random: rand.NewHost(), rand.Secure: rand.NewSecureHost(), modcheck.Expander: contentmap.Expanding } {
 		let args = os.Process.Args()
 		if args.Len() == 0 {
 			return usage()

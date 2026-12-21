@@ -97,7 +97,7 @@ func newRng(seed uint64, label string) rng {
 	for i in 0..label.Len() {
 		s = s*uint64(31) + uint64(label[i])
 	}
-	rng{state: s}
+	rng{s}
 }
 
 func nextU64(r mut rng) uint64 {
@@ -212,7 +212,7 @@ func enumRefinedInts(t mir.Type, r facts.Refinement) option.Option[[]interp.V] {
 			}
 		}
 	}
-	option.Some{Value: out}
+	option.Some{out}
 }
 
 // FiniteValues returns every value of type ty when its finite domain fits
@@ -224,10 +224,10 @@ func FiniteValues(tab mir.Table, refs Map[string, RefinedType], ty int, pr Param
 	let t = tab.Types[ty]
 	let k = t.Kind
 	if k == mir.KUnit {
-		return option.Some{Value: []interp.V{unitV()}}
+		return option.Some{[]interp.V{unitV()}}
 	}
 	if k == mir.KBool {
-		return option.Some{Value: []interp.V{boolVal(false), boolVal(true)}}
+		return option.Some{[]interp.V{boolVal(false), boolVal(true)}}
 	}
 	if k == mir.KInt || k == mir.KUint {
 		match refs.Get(refKeyOf(t, pr)) {
@@ -246,7 +246,7 @@ func FiniteValues(tab mir.Table, refs Map[string, RefinedType], ty int, pr Param
 					vals = vals.Append(interp.IntV(v))
 				}
 			}
-			return option.Some{Value: vals}
+			return option.Some{vals}
 		}
 		return option.None
 	}
@@ -256,7 +256,7 @@ func FiniteValues(tab mir.Table, refs Map[string, RefinedType], ty int, pr Param
 			return option.None
 		}
 		if an == 0 {
-			return option.Some{Value: []interp.V{interp.V{..unitV(), Xs: []interp.V{}}}}
+			return option.Some{[]interp.V{interp.V{..unitV(), Xs: []interp.V{}}}}
 		}
 		let elemVals = match FiniteValues(tab, refs, t.Elem, refAt(pr, 0), depth-1) {
 		case option.Some as ev:
@@ -265,7 +265,7 @@ func FiniteValues(tab mir.Table, refs Map[string, RefinedType], ty int, pr Param
 			return option.None
 		}
 		if elemVals.Len() == 0 {
-			return option.Some{Value: []interp.V{}}
+			return option.Some{[]interp.V{}}
 		}
 		let mut prod = 1
 		for _ in 0..an {
@@ -288,11 +288,11 @@ func FiniteValues(tab mir.Table, refs Map[string, RefinedType], ty int, pr Param
 		for elems in acc {
 			out = out.Append(interp.V{..unitV(), Xs: elems})
 		}
-		return option.Some{Value: out}
+		return option.Some{out}
 	}
 	if k == mir.KRecord || k == mir.KTuple {
 		if t.Fields.Len() == 0 {
-			return option.Some{Value: []interp.V{interp.V{..unitV(), Xs: []interp.V{}}}}
+			return option.Some{[]interp.V{interp.V{..unitV(), Xs: []interp.V{}}}}
 		}
 		let mut perField = [][]interp.V{}
 		let mut prod = 1
@@ -300,7 +300,7 @@ func FiniteValues(tab mir.Table, refs Map[string, RefinedType], ty int, pr Param
 			match FiniteValues(tab, refs, f.T, refAt(pr, i), depth-1) {
 			case option.Some as fv:
 				if fv.Value.Len() == 0 {
-					return option.Some{Value: []interp.V{}}
+					return option.Some{[]interp.V{}}
 				}
 				if prod > MaxTypeSize/fv.Value.Len() {
 					return option.None
@@ -325,7 +325,7 @@ func FiniteValues(tab mir.Table, refs Map[string, RefinedType], ty int, pr Param
 		for fields in acc {
 			out = out.Append(interp.V{..unitV(), Xs: fields})
 		}
-		return option.Some{Value: out}
+		return option.Some{out}
 	}
 	if k == mir.KUnion {
 		let mut out = []interp.V{}
@@ -342,7 +342,7 @@ func FiniteValues(tab mir.Table, refs Map[string, RefinedType], ty int, pr Param
 				return option.None
 			}
 		}
-		return option.Some{Value: out}
+		return option.Some{out}
 	}
 	option.None
 }
@@ -362,7 +362,7 @@ func domainPatternGen(refs Map[string, RefinedType], key string) option.Option[l
 		case option.Some as pat:
 			let g = lawsPatternGenOf(rf.Value.Ref, pat.Value)
 			if g.lens.Len() > 0 {
-				return option.Some{Value: g}
+				return option.Some{g}
 			}
 		case option.None:
 		}
@@ -1187,7 +1187,7 @@ func domainPatInside(pat facts.Pattern, refs Map[string, RefinedType], nest int,
 // pattern reaches is refused by name. Kills mutants
 // nb2-laws-pattern-param-refused and nb2-laws-pattern-shrink-leaves-pattern.
 law APatternRefinedParameterIsDrawnAlongItsAutomatonAndShrunkInsideIt(n int) {
-	let mut d = lawsPatDraw{s: (n%2147483648 + 2147483648) % 2147483648}
+	let mut d = lawsPatDraw{(n%2147483648 + 2147483648) % 2147483648}
 	let src = d.lawsPatAlt(1)
 	let pat = match facts.CompilePattern(src) {
 	case facts.PatternBuilt as b:
@@ -1198,7 +1198,7 @@ law APatternRefinedParameterIsDrawnAlongItsAutomatonAndShrunkInsideIt(n int) {
 	let lo = d.lawsPatNext(4)
 	let spans = if d.lawsPatNext(2) == 0 { []facts.Span{spanBounds(0, 1048576)} } else { []facts.Span{spanBounds(lo, lo+d.lawsPatNext(6))} }
 	let ref = facts.Refinement{Len: true, Spans: spans}
-	let refs = Map[string, RefinedType]{}.Put("demo.P", RefinedType{Ref: ref, HasPattern: true, Pat: option.Some{Value: pat}})
+	let refs = Map[string, RefinedType]{}.Put("demo.P", RefinedType{Ref: ref, HasPattern: true, Pat: option.Some{pat}})
 	let mut tab = mir.NewTable()
 	let rec = mir.TupleOf(&tab, []int{mir.TInt, mir.TString})
 	let sl = mir.SliceOf(&tab, mir.TString)

@@ -331,7 +331,7 @@ law BudgetRunsTheCommandInTheDecidedScope(memMB uint16, width uint8) {
 		"ERGO_BUDGET=/etc/ergo/budget.conf",
 	}
 	let code = with context {
-		exec.Runner: exec.Script{Results: results},
+		exec.Runner: exec.Script{results},
 		fs.Files:    mem,
 		fs.Writes:   mem,
 		io.Stdout:   rec,

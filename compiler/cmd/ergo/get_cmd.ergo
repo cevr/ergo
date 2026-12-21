@@ -676,7 +676,7 @@ func getCmdScript(cache string, served []getCmdServed) exec.Script {
 		results = results.Put(exec.Key(exec.New("git", []string{"-C", gitDir, "ls-tree", "-r", "-z", s.Commit})), ok(strings.String(tree)))
 		results = results.Put(exec.Key(exec.New("git", []string{"-C", gitDir, "cat-file", "--batch"})), ok(strings.String(batch)))
 	}
-	exec.Script{Results: results}
+	exec.Script{results}
 }
 
 // getCmdZipSum is the h1: of the module zip of s's files, built with
@@ -691,7 +691,7 @@ func getCmdZipSum(s getCmdServed) string {
 			return ""
 		}
 	}
-	let zip = archive.Write(arc, archive.Zip{Level: 0}) catch {
+	let zip = archive.Write(arc, archive.Zip{0}) catch {
 	case archive.TooLarge | archive.Unsupported:
 		return ""
 	}
