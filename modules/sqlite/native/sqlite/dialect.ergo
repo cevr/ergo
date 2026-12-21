@@ -36,7 +36,7 @@ func Classify(_ Dialect, e sql.HostError) sql.Failure {
 	match f {
 	case sql.Unique as u:
 		if e.Constraint != "" {
-			sql.Unique{e.Constraint}
+			sql.Unique{Constraint: e.Constraint}
 		} else {
 			u
 		}
@@ -51,17 +51,17 @@ func Classify(_ Dialect, e sql.HostError) sql.Failure {
 // LOCKED codes to Serialization, and every other code to Other.
 func ClassifyCode(code int, message string, closed bool, timeout bool) sql.Failure {
 	if closed {
-		return sql.Closed{message}
+		return sql.Closed{Message: message}
 	}
 	if code == UniqueCode || code == PrimaryKeyCode {
-		return sql.Unique{constraintOf(message)}
+		return sql.Unique{Constraint: constraintOf(message)}
 	}
 	let primary = code % 256
 	if timeout || primary == InterruptCode {
-		return sql.Timeout{message}
+		return sql.Timeout{Message: message}
 	}
 	if primary == BusyCode || primary == LockedCode {
-		return sql.Serialization{message}
+		return sql.Serialization{Message: message}
 	}
 	sql.Other{Code: codeText(code), Message: message}
 }
@@ -103,7 +103,7 @@ law ClassifyUniqueCodes(col string) {
 	let u = ClassifyCode(UniqueCode, "constraint failed: UNIQUE constraint failed: "+col+" (2067)", false, false)
 	let p = ClassifyCode(PrimaryKeyCode, "constraint failed: PRIMARY KEY constraint failed: "+col+" (1555)", false, false)
 	let want = stripTrailingCode(col)
-	u == sql.Unique{want} && p == sql.Unique{want}
+	u == sql.Unique{Constraint: want} && p == sql.Unique{Constraint: want}
 }
 
 // ClassifyBusyAndLocked: SQLITE_BUSY, SQLITE_LOCKED and their extended codes
@@ -112,7 +112,7 @@ law ClassifyBusyAndLocked(message string) {
 	let codes = []int{5, 261, 517, 773, 6, 262}
 	let mut ok = true
 	for c in codes {
-		ok = ok && ClassifyCode(c, message, false, false) == sql.Serialization{message}
+		ok = ok && ClassifyCode(c, message, false, false) == sql.Serialization{Message: message}
 	}
 	ok
 }
@@ -123,7 +123,7 @@ law ClassifyTimeoutAndClosed(code int, message string) {
 	let c = ClassifyCode(code, message, true, true)
 	let i = ClassifyCode(InterruptCode, message, false, false)
 	let t = ClassifyCode(0, message, false, true)
-	c == sql.Closed{message} && i == sql.Timeout{message} && t == sql.Timeout{message}
+	c == sql.Closed{Message: message} && i == sql.Timeout{Message: message} && t == sql.Timeout{Message: message}
 }
 
 // ClassifyOtherPreservesCode: non-special SQLite codes such as
