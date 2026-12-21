@@ -277,6 +277,18 @@
       "killers": [
         "compiler/nb2/mir:law:RefFieldVerifies"
       ]
+    },
+    {
+      "name": "mir-layoutkey-ref-keys-by-name",
+      "origin": "wf10 NB2-FROMCHECK-MUT-PLACE-BY-REF r2",
+      "file": "compiler/nb2/mir/mir.ergo",
+      "decl": "layoutKey",
+      "from": "\tif k == KRef {\n\t\treturn \"&\" + layoutKey(t, ty.Elem, next)\n\t}\n",
+      "to": "",
+      "rule": "A ref's layout key is its pointee's layout behind an address, so a by-place twin shared by layout takes the ref of any instantiation of that layout.",
+      "killers": [
+        "compiler/nb2/mir:law:RefsKeyByTheirPointeesLayout"
+      ]
     }
   ]
 }

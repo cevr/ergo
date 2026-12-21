@@ -17,8 +17,13 @@ let cinteropInt64 = 7
 // cinteropCallee is the name the callee fun calls under the qualifier c,
 // Text or CString, when no local, package name or import of the file
 // binds c; else "".
-func cinteropCallee(k Pkg, t Typer, fun dense.ID[syntax.Node]) string {
-	let tr = tree(k, t.file)
+func cinteropCallee(k Pkg, t Typer, fun dense.ID[syntax.Node]) string { CinteropCallee(k, t.file, fun) }
+
+// CinteropCallee is cinteropCallee for the callee fun of file: the
+// checker's one rule for what makes a call c.Text or c.CString, which the
+// native lowering reads instead of the selector's name.
+func CinteropCallee(k Pkg, file int, fun dense.ID[syntax.Node]) string {
+	let tr = tree(k, file)
 	if syntax.KindOf(tr, fun) != syntax.KSelectorExpr {
 		return ""
 	}
@@ -26,12 +31,12 @@ func cinteropCallee(k Pkg, t Typer, fun dense.ID[syntax.Node]) string {
 	if syntax.KindOf(tr, se.X) != syntax.KIdent {
 		return ""
 	}
-	let p = k.Parsed[t.file]
+	let p = k.Parsed[file]
 	let sel = types.NameText(p, se.Sel)
 	if types.NameText(p, se.X) != "c" || sel != "Text" && sel != "CString" || types.HasImport(p, "c") {
 		return ""
 	}
-	match bind.ResolutionOf(k.U, k.Ps, pnode(k, t.file, se.X)) {
+	match bind.ResolutionOf(k.U, k.Ps, pnode(k, file, se.X)) {
 	case bind.Outside:
 		sel
 	case _:

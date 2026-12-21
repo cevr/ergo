@@ -466,6 +466,18 @@ func UnbuiltConstructor(files []syntax.Parsed, provider string) bool {
 	false
 }
 
+// OperationHasNoBuilder reports whether the type written name is an
+// operation type of the package whose files are files that has no builder
+// (builderOf, internal/stage0/check/builders.go:98), the read
+// UnbuiltConstructor makes of a constructor's parameter
+// (discoverUnbuiltOp). compiler/nb2/laws reads a drawn provider's field by
+// it (selflawsNoGenerator), so a parameter and a field are judged by one
+// rule; a type it cannot read (generic, qualified, not an operation type
+// of files: sync.Ref, whose builder is sync.NewRef) is not "no builder".
+func OperationHasNoBuilder(files []syntax.Parsed, name string) bool {
+	discoverUnbuiltOp(files, name)
+}
+
 // discoverUnbuiltOp reports whether the type written t is an operation
 // type of the package of files, with no type parameters, that has no
 // builder (UnbuiltConstructor's rule).

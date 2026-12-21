@@ -525,6 +525,8 @@ github.com/cevr/ergo/runtime/v1.AllocsPerRun	c	ergo_std_allocs_per_run	int,func(
 github.com/cevr/ergo/runtime/v1.ActorNoTimer	actor	noTimerBody
 github.com/cevr/ergo/runtime/v1.ActorHoldPin	actor	pinBody
 github.com/cevr/ergo/runtime/v1.ActorHoldDepth	actor	holdDepthBody
+github.com/cevr/ergo/runtime/v1.ActorKeep	actor	keepBody
+github.com/cevr/ergo/runtime/v1.ActorHeld	actor	gatedBody
 github.com/cevr/ergo/runtime/v1.HookAt	testing	atBody
 github.com/cevr/ergo/runtime/v1.HookPoint	testing	pointBody
 github.com/cevr/ergo/runtime/v1.RecordCaseEvidence	testing	recordBody
@@ -558,7 +560,10 @@ github.com/cevr/ergo/runtime/v1.TasksNewSupervisedSet	supervise	supervisedBody
 # cell's last drop releases the actor. start's row takes the machine
 # site's ErgoActorSpec, the first state's two words and decide's
 # environment (none when the site does not restart), which nb2's actor
-# lowering (AR-4) gives it; until then nb2 refuses each by name.
+# lowering gives it. AR-4 (compiler/nb2/fromcheck/actors.ergo) lowers
+# start, the handle's Send, Ask, State, Stop and Drain, live and halt over
+# the interpreter's model (compiler/nb2/interp/actor.ergo); the compiled
+# tier's spec and trampolines over these rows are AR-4b.
 github.com/cevr/ergo/runtime/v1.Actor	t	actor
 github.com/cevr/ergo/runtime/v1.MachineSupervise	c	ergo_actor_h_start	int,int,int,int	h
 github.com/cevr/ergo/runtime/v1.Actor.Send	c	ergo_actor_h_send	h,T	status:ok/Stopped

@@ -292,6 +292,17 @@ func casefolderStatus(s Summary, label string) (int, string) {
 	(-1, "")
 }
 
+// casefolderHandOn is the hand-on kind of the law labelled label in s
+// (lawsHandOnKind; 0 when s has none).
+func casefolderHandOn(s Summary, label string) int {
+	for r in s.Results {
+		if r.Label == label {
+			return lawsHandOnKind(r.HandOn)
+		}
+	}
+	0
+}
+
 // TestAmbientCaseStaysInItsFolderAndTheFolderIsRemoved: the member laws of
 // a fixture's operation type run under a context that needs TestAmbient,
 // by the runner, on a scripted host (Memory, whose TMPDIR is /tmp, which
@@ -342,7 +353,7 @@ law TestAmbientCaseStaysInItsFolderAndTheFolderIsRemoved(ops []int) {
 		rand.Secure: rand.NewSeededSecure(0),
 		exec.Runner: exec.Script{Results: Map[string, exec.Result]{}},
 	} {
-		let host = NewLawHost(1, option.None, func(dir string, _ func(fs.HostRoot)) fails fs.NotFound | fs.Denied | fs.Failed {
+		let host = NewLawHost(1, option.None, option.None, func(dir string, _ func(fs.HostRoot)) fails fs.NotFound | fs.Denied | fs.Failed {
 			return fs.Failed{Path: dir, Reason: "no root"}
 		})
 		let all = RunLoadedInterp(loaded, Options{..DefaultOptions(""), RunNative: false, Filter: "Stays|Refuted|Runs|Bare", Host: option.Some[LawHost]{Value: host}})
@@ -353,7 +364,7 @@ law TestAmbientCaseStaysInItsFolderAndTheFolderIsRemoved(ops []int) {
 	let (refuted, _) = casefolderStatus(sum, "law Ops.Refuted under onCase")
 	let (runs, runsWhy) = casefolderStatus(sum, "law Ops.Runs under onCase")
 	let (bare, _) = casefolderStatus(sum, "law Bare")
-	let (spends, spendsWhy) = casefolderStatus(sum, "law Ops.Spends under onCase")
+	let (spends, _) = casefolderStatus(sum, "law Ops.Spends under onCase")
 	let left = mem.ReadDir("/tmp") catch {
 	case fs.NotFound | fs.Denied | fs.Failed:
 		return false
@@ -366,5 +377,5 @@ law TestAmbientCaseStaysInItsFolderAndTheFolderIsRemoved(ops []int) {
 	case fs.NotFound | fs.Denied | fs.Failed:
 		return false
 	}
-	stays == VHolds && refuted == VDisagree && runs == VRefused && bare == VRefused && spends == VRefused && StepBudgetSpent(spendsWhy) && strings.Contains(runsWhy, "folder sandbox") && left == []string{"sentinel"} && top == []string{"tmp"} && kept == "keep"
+	stays == VHolds && refuted == VDisagree && runs == VRefused && bare == VRefused && spends == VRefused && casefolderHandOn(sum, "law Ops.Spends under onCase") == 1 && strings.Contains(runsWhy, "folder sandbox") && left == []string{"sentinel"} && top == []string{"tmp"} && kept == "keep"
 }

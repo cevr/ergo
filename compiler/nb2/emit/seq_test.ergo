@@ -1145,10 +1145,15 @@ test EmitSeqCapGrowthNative {
 			let mut m = interp.New(p, 500000)
 			let r = interp.Call(&m, 0, []interp.V{interp.IntV(1)})
 			assert r.Kind == interp.RValue
-			// below == 0, moved == 0, changes <= 16 (exact count matches mir.Grown)
-			assert r.V.N/1000000 == 0
-			assert (r.V.N/1000)%1000 == 0
-			assert r.V.N%1000 <= 16
+			// An element with a size: below == 0, moved == 0, changes <= 16
+			// (exact count matches mir.Grown). An element of no size grows to
+			// exactly the length it needs (interp's AppendGrowsAsGrowslice),
+			// so only the native run's agreement is asked of it.
+			if name != "flat" {
+				assert r.V.N/1000000 == 0
+				assert (r.V.N/1000)%1000 == 0
+				assert r.V.N%1000 <= 16
+			}
 			let (code, out, err) = try runNativeRt("seq_capgrowth_"+name, p, rt)
 			assert nativeObs(code, out, err, false) == "int:\(r.V.N)"
 		}

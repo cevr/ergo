@@ -1,3 +1,4 @@
+import compiler/check/load
 import compiler/check/modcheck
 import compiler/lawcache
 import compiler/syntax
@@ -166,7 +167,10 @@ func evaluateDeriveOutcome(req ExpandInlineRequest, pt pendingDeriveTable, pid d
 				case EvalError as e:
 					return (emptyState, option.Some[ContentDiagnostic]{Value: diagAtSpan(site, int(exprPos), int(exprEnd), e.Message)})
 				}
-				ValidateMapperPurity(graph, pm.MapperPkg, pm.MapperFn) catch {
+				// The inline derive's graph holds no std package (expandImported
+				// builds it empty), so it walks with no rows: an empty table fails
+				// closed, refusing a row-only extern it would reach.
+				ValidateMapperPurity(graph, Map[string, load.ExternBody]{}, pm.MapperPkg, pm.MapperFn) catch {
 				case EvalError as e:
 					return (emptyState, option.Some[ContentDiagnostic]{Value: diagAtSpan(site, int(exprPos), int(exprEnd), e.Message)})
 				}

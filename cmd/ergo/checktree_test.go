@@ -549,3 +549,50 @@ func funcSpan(src, name string) (int, int) {
 	end := start + strings.Index(src[start:], "\n}\n") + 3
 	return start, end
 }
+
+// TestWalkLeavesOutNativeOnlyPackagesAndTheirImporters holds a walk of
+// the Go route (ergo check DIR/..., in this process) over a module of four
+// packages: a declares extern c, b imports a, c imports b, and d is plain.
+// The walk prints one line each for a, b and c, checks d alone, and exits
+// 0, the exit of the packages it ran (docs/spec/interop.md, The Go route).
+// The walk's list and its exit are the CLI's; no Ergo test reaches stage
+// 0's walk. It kills stage0-walk-keeps-importers and
+// stage0-walk-keeps-extern-c.
+func TestWalkLeavesOutNativeOnlyPackagesAndTheirImporters(t *testing.T) {
+	root := t.TempDir()
+	smokeWrite(t, root, "ergo.mod", "module tree\n")
+	smokeWrite(t, root, "a/a.ergo", "func A() int32 { int32(1) }\n\nextern c libc.abs func cAbs(x int32) int32 needs c.Foreign\n")
+	smokeWrite(t, root, "b/b.ergo", "import tree/a\n\nfunc B() int32 { a.A() }\n")
+	smokeWrite(t, root, "c/c.ergo", "import tree/b\n\nfunc C() int32 { b.B() }\n")
+	smokeWrite(t, root, "d/d.ergo", "func D() int32 { int32(4) }\n")
+	f, err := os.CreateTemp(t.TempDir(), "stdout")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer f.Close()
+	saved := os.Stdout
+	os.Stdout = f
+	err = checkCommand([]string{filepath.Join(root, "...")})
+	os.Stdout = saved
+	out, rerr := os.ReadFile(f.Name())
+	if rerr != nil {
+		t.Fatal(rerr)
+	}
+	var lines []string
+	for _, l := range strings.Split(string(out), "\n") {
+		if strings.HasPrefix(l, "native only: ") {
+			lines = append(lines, l)
+		}
+	}
+	want := []string{
+		"native only: tree/a (extern c at a/a.ergo:3)",
+		"native only: tree/b (imports tree/a)",
+		"native only: tree/c (imports tree/b)",
+	}
+	if err != nil || !slices.Equal(lines, want) {
+		t.Fatalf("walk: exit %d, lines %q; want exit 0 and %q\n%s", exitCode(err), lines, want, out)
+	}
+	if strings.Count(string(out), "{\"checked\":true,") != 1 || strings.Count(string(out), "\"checked\":") != 1 {
+		t.Fatalf("the plain package did not run alone:\n%s", out)
+	}
+}

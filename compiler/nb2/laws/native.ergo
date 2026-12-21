@@ -1,3 +1,5 @@
+import compiler/nativert
+import compiler/nb2/backend
 import compiler/nb2/emit
 import compiler/nb2/interp
 import compiler/nb2/mir
@@ -5,6 +7,7 @@ import compiler/nb2/rc
 import exec
 import fs
 import option
+import os
 import strconv
 import strings
 
@@ -301,7 +304,36 @@ func ClassifyEmitRefusal(op string, why string) string {
 	"emit: \(op): \(why)"
 }
 
-// RunNative compiles p's law lawFi over cases with compiler/nb2/emit.Linked
+// RunNativeLinked is RunNativeWithSometimes whose image is linked by
+// plan, the hosted plan of the law's program and root module
+// (lawsImagePlan): hosted by backend.HostedLink, the link ergo build gives
+// the program, when the plan's extern c declarations make it hosted (a case
+// that calls C), refused by name when one of them has no link c line, and
+// the freestanding image of emit.Native when the plan is not hosted.
+func RunNativeLinked(p mir.Program, lawFi int, cases [][]interp.V, sites []SometimesSite, plan backend.HostedPlan, rt [][]byte, tmpDir string, binTag string) NativeResult needs fs.Writes | exec.Runner {
+	let plain = sites.Len() == 0 && !hasSometimesExt(p)
+	let (wrapped, wrapErr) = if plain { WrapForNative(p, lawFi, cases) } else { WrapForNativeWithSometimes(p, lawFi, cases, sites.Len()) }
+	if wrapErr != "" {
+		return NativeResult{Status: NativeRefused, Why: wrapErr, FailCase: -1}
+	}
+	let runSites = if plain { []SometimesSite{} } else { sites }
+	let hosted = backend.HostedLink(emit.LinuxAmd64, wrapped, plan, p.Funcs[lawFi].Name) catch {
+	case backend.Refused as r:
+		return NativeResult{Status: NativeRefused, Why: r.Why, FailCase: -1}
+	}
+	match hosted {
+	case option.Some as img:
+		return runImage(img.Value.Text(), cases.Len(), runSites, false, tmpDir, binTag)
+	case option.None:
+	}
+	let image = emit.Native(wrapped, rt) catch {
+	case emit.NotEmitted as ne:
+		return NativeResult{Status: NativeRefused, Why: ClassifyEmitRefusal(ne.Op, ne.Why), FailCase: -1}
+	}
+	runImage(image.Text(), cases.Len(), runSites, false, tmpDir, binTag)
+}
+
+// RunNative compiles p's law lawFi over cases with compiler/nb2/emit.Native
 // (using rt for freestanding runtime objects, or empty for unlinked) and runs
 // the resulting ELF64 binary under a 256 MiB / 10s prlimit bound (judgeNodes).
 func RunNative(p mir.Program, lawFi int, cases [][]interp.V, rt [][]byte, tmpDir string, binTag string) NativeResult needs fs.Writes | exec.Runner {
@@ -309,11 +341,161 @@ func RunNative(p mir.Program, lawFi int, cases [][]interp.V, rt [][]byte, tmpDir
 	if wrapErr != "" {
 		return NativeResult{Status: NativeRefused, Why: wrapErr, FailCase: -1}
 	}
-	let image = emit.Linked(wrapped, rt) catch {
+	let image = emit.Native(wrapped, rt) catch {
 	case emit.NotEmitted as ne:
 		return NativeResult{Status: NativeRefused, Why: ClassifyEmitRefusal(ne.Op, ne.Why), FailCase: -1}
 	}
 	runImage(image.Text(), cases.Len(), []SometimesSite{}, false, tmpDir, binTag)
+}
+
+func nativeBoolBin(wb mut wrapBuilder, op int, a int, b int) int {
+	let l = wbLocal(wb, mir.TBool)
+	wb.code = wb.code.Append(wbIns(mir.OBin, l, a, b, op))
+	l
+}
+
+func nativeAllocStats(wb mut wrapBuilder, statsTy int) (int, int) {
+	let st = wbLocal(wb, statsTy)
+	wb.code = wb.code.Append(mir.Ins{..wbIns(mir.OExt, st, -1, -1, -1), S: "ergo_alloc_stats"})
+	let live = wbLocal(wb, mir.TInt)
+	wb.code = wb.code.Append(wbIns(mir.OField, live, st, 0, -1))
+	let allocs = wbLocal(wb, mir.TInt)
+	wb.code = wb.code.Append(wbIns(mir.OField, allocs, st, 2, -1))
+	(live, allocs)
+}
+
+// nativeAllocLawProg builds a two-function MIR program whose entry law
+// appends n1, n2 and n3 ints onto a fresh slice in a helper and checks
+// ergo_alloc_stats after each size: allocations are positive, fewer than n1
+// at the first size, grow by at most 8 across each doubling, and leave zero
+// live blocks after every call.
+func nativeAllocLawProg(withSometimes bool) mir.Program {
+	let mut tab = mir.NewTable()
+	let ints = mir.SliceOf(&tab, mir.TInt)
+	let statsTy = mir.TupleOf(&tab, []int{mir.TInt, mir.TInt, mir.TInt, mir.TInt, mir.TInt})
+	let appendCode = []mir.Ins{
+		mir.Ins{..wbIns(mir.OSlice, 1, -1, -1, -1), Xs: []int{}},
+		mir.Ins{..wbIns(mir.OConst, 2, -1, -1, -1), K: 0},
+		mir.Ins{..wbIns(mir.OConst, 3, -1, -1, -1), K: 1},
+		wbIns(mir.OLabel, -1, 0, -1, -1),
+		wbIns(mir.OBin, 4, 2, 0, mir.BLt),
+		wbIns(mir.OBranch, -1, 4, 1, 2),
+		wbIns(mir.OLabel, -1, 1, -1, -1),
+		wbIns(mir.OAppend, 1, 1, 2, -1),
+		wbIns(mir.OBin, 2, 2, 3, mir.BAdd),
+		wbIns(mir.OJump, -1, 0, -1, -1),
+		wbIns(mir.OLabel, -1, 2, -1, -1),
+		wbIns(mir.OLen, 5, 1, -1, -1),
+		wbIns(mir.ORet, -1, 5, -1, -1),
+	}
+	let appendFn = mir.Func{
+		..mir.NewFunc("native.AppendSlice", 1, []int{mir.TInt, ints, mir.TInt, mir.TInt, mir.TBool, mir.TInt}, mir.TInt, []int{}, appendCode, 3),
+		MutArgs: []bool{false},
+	}
+	let mut wb = wrapBuilder{
+		tab:    tab,
+		strs:   []string{},
+		strAt:  Map[string, int]{},
+		locals: []int{mir.TInt, mir.TInt, mir.TInt},
+		code:   []mir.Ins{},
+		labels: 0,
+	}
+	let (_, a0) = wb.nativeAllocStats(statsTy)
+	let r1 = wbLocal(&wb, mir.TInt)
+	wb.code = wb.code.Append(mir.Ins{..wbIns(mir.OCall, r1, 0, -1, -1), Xs: []int{0}})
+	let (l1, a1Raw) = wb.nativeAllocStats(statsTy)
+	let a1 = wbBin(&wb, mir.BSub, a1Raw, a0)
+	let r2 = wbLocal(&wb, mir.TInt)
+	wb.code = wb.code.Append(mir.Ins{..wbIns(mir.OCall, r2, 0, -1, -1), Xs: []int{1}})
+	let (l2, a2Raw) = wb.nativeAllocStats(statsTy)
+	let a2 = wbBin(&wb, mir.BSub, a2Raw, a1Raw)
+	let r3 = wbLocal(&wb, mir.TInt)
+	wb.code = wb.code.Append(mir.Ins{..wbIns(mir.OCall, r3, 0, -1, -1), Xs: []int{2}})
+	let (l3, a3Raw) = wb.nativeAllocStats(statsTy)
+	let a3 = wbBin(&wb, mir.BSub, a3Raw, a2Raw)
+	if withSometimes {
+		let sIdx = wbConst(&wb, 0)
+		let sTrue = wbLocal(&wb, mir.TBool)
+		wb.code = wb.code.Append(mir.Ins{..wbIns(mir.OConst, sTrue, -1, -1, -1), K: 1})
+		wb.code = wb.code.Append(mir.Ins{..wbIns(mir.OExt, -1, -1, -1, -1), Xs: []int{sIdx, sTrue}, S: "ergo_law_sometimes"})
+	}
+	let zero = wbConst(&wb, 0)
+	let stepBound = wbConst(&wb, 8)
+	let d12 = wbBin(&wb, mir.BSub, a2, a1)
+	let d23 = wbBin(&wb, mir.BSub, a3, a2)
+	let mut ok = wb.nativeBoolBin(mir.BEq, r1, 0)
+	ok = wb.nativeBoolBin(mir.BAnd, ok, wb.nativeBoolBin(mir.BEq, r2, 1))
+	ok = wb.nativeBoolBin(mir.BAnd, ok, wb.nativeBoolBin(mir.BEq, r3, 2))
+	ok = wb.nativeBoolBin(mir.BAnd, ok, wb.nativeBoolBin(mir.BGt, a1, zero))
+	ok = wb.nativeBoolBin(mir.BAnd, ok, wb.nativeBoolBin(mir.BGt, a2, zero))
+	ok = wb.nativeBoolBin(mir.BAnd, ok, wb.nativeBoolBin(mir.BGt, a3, zero))
+	ok = wb.nativeBoolBin(mir.BAnd, ok, wb.nativeBoolBin(mir.BLt, a1, 0))
+	ok = wb.nativeBoolBin(mir.BAnd, ok, wb.nativeBoolBin(mir.BLe, d12, stepBound))
+	ok = wb.nativeBoolBin(mir.BAnd, ok, wb.nativeBoolBin(mir.BLe, d23, stepBound))
+	ok = wb.nativeBoolBin(mir.BAnd, ok, wb.nativeBoolBin(mir.BEq, l1, zero))
+	ok = wb.nativeBoolBin(mir.BAnd, ok, wb.nativeBoolBin(mir.BEq, l2, zero))
+	ok = wb.nativeBoolBin(mir.BAnd, ok, wb.nativeBoolBin(mir.BEq, l3, zero))
+	wb.code = wb.code.Append(wbIns(mir.ORet, -1, ok, -1, -1))
+	let lawFn = mir.Func{
+		..mir.NewFunc("native.CountedLaw", 3, wb.locals, mir.TBool, []int{}, wb.code, wb.labels),
+		MutArgs: []bool{false, false, false},
+	}
+	mir.Program{Types: wb.tab, Funcs: []mir.Func{appendFn, lawFn}, Strs: wb.strs, Entry: 1, Globals: []int{}, Inits: []int{}}
+}
+
+// nativeCountedHost runs RunNative and RunNativeWithSometimes in a test case's
+// folder against the prebuilt freestanding runtime.
+type nativeCountedHost {
+	nativeCountedRun(withSometimes bool) NativeResult,
+
+	// NativeRunUsesCountedLinearAllocations: RunNative and
+	// RunNativeWithSometimes emit the counted native tier (emit.Native), so
+	// repeated slice appends grow ergo_alloc_stats().allocs sublinearly across
+	// three small sizes (128, 256, 512) and leave zero live blocks at the end.
+	law NativeRunUsesCountedLinearAllocations() {
+		let plat = os.Current()
+		if plat.OS != "linux" || plat.Arch != "amd64" {
+			return true
+		}
+		let r1 = nativeCountedHost.nativeCountedRun(false)
+		let r2 = nativeCountedHost.nativeCountedRun(true)
+		r1.Status == NativeHolds && r2.Status == NativeHolds
+	},
+}
+
+type nativeHostRunner {
+	writes fs.Writes,
+	runner exec.Runner,
+	self   os.Self,
+} implements nativeCountedHost
+
+func nativeCountedRun(h nativeHostRunner, withSometimes bool) NativeResult {
+	with context { fs.Writes: h.writes, exec.Runner: h.runner, os.Self: h.self } {
+		let dir = os.Self.HomeDir() catch {
+		case os.NoDir:
+			""
+		}
+		let rt = nativert.PrebuiltLinuxAmd64()
+		let prog = nativeAllocLawProg(withSometimes)
+		let cases = [][]interp.V{[]interp.V{interp.IntV(128), interp.IntV(256), interp.IntV(512)}}
+		if withSometimes {
+			let sites = []SometimesSite{SometimesSite{Site: "native.ergo:1:1", Expr: "true"}}
+			return RunNativeWithSometimes(prog, 1, cases, sites, rt, dir, "nb2_laws_counted_sometimes")
+		}
+		RunNative(prog, 1, cases, rt, dir, "nb2_laws_counted")
+	}
+}
+
+func nativeNewHostRunner() nativeHostRunner needs os.TestAmbient {
+	nativeHostRunner{
+		writes: fs.NewTestHost(),
+		runner: exec.NewTestHost(),
+		self:   os.NewTestHost(),
+	}
+}
+
+let nativeOnCountedHost = context needs os.TestAmbient {
+	nativeCountedHost: nativeNewHostRunner(),
 }
 
 func execAndJudgeRC(wrapped mir.Program, casesLen int, sites []SometimesSite, rt [][]byte, tmpDir string, binTag string) NativeResult needs fs.Writes | exec.Runner {

@@ -13,6 +13,7 @@ import compiler/nb2/fromcheck
 import compiler/nb2/mir
 import compiler/objfmt
 import compiler/syntax
+import compiler/testexec
 import compiler/testplan
 import option
 import os
@@ -67,13 +68,16 @@ func Build(d Direct, prog load.Program, root string, externs string) string fail
 	case option.None:
 		emit.LinuxAmd64
 	}
-	buildDirect(t, prog, root, externs)
+	// The Backend contract carries no module, so no link c line.
+	buildDirect(t, prog, root, externs, []driver.CLink{})
 }
 
 // BuildFor is Build for target t: emit.NativeFor t, linked with t's
-// prebuilt runtime.
-func BuildFor(t emit.Target, prog load.Program, root string, externs string) string fails Refused {
-	buildDirect(t, prog, root, externs)
+// prebuilt runtime and links, the link c lines of the root module of
+// root's entry (driver.PackageRootCLinks): an extern c's library is linked
+// by its line, and a line no extern c of prog names is not linked.
+func BuildFor(t emit.Target, prog load.Program, root string, externs string, links []driver.CLink) string fails Refused {
+	buildDirect(t, prog, root, externs, links)
 }
 
 // prebuiltFor is compiler/nativert's prebuilt runtime for t, refused by
@@ -89,7 +93,64 @@ func prebuiltFor(t emit.Target) [][]byte fails Refused {
 	}
 }
 
-func buildDirect(t emit.Target, prog load.Program, root string, externs string) string fails Refused {
+// backendHostedDarwinWhy is why a darwin target has no hosted runtime.
+let backendHostedDarwinWhy = "hosted is Linux's form: a darwin image binds libSystem through dyld already"
+
+// HostedRuntimeFor is compiler/nativert's prebuilt hosted runtime for t
+// (HostedLinux()'s objects built for t's machine by prebuilt.sh), and
+// Refused by its fixed words for a target with none: hosted is Linux's
+// form.
+func HostedRuntimeFor(t emit.Target) [][]byte fails Refused {
+	match t {
+	case emit.LinuxAmd64:
+		nativert.PrebuiltLinuxAmd64Hosted()
+	case emit.LinuxArm64:
+		nativert.PrebuiltLinuxArm64Hosted()
+	case emit.DarwinArm64:
+		fail Refused{backendHostedDarwinWhy}
+	}
+}
+
+// HostedRuntimePickNamesItsPlatformsTable: for every platform ergo build
+// accepts that the native route builds (emit.TargetOf), HostedRuntimeFor
+// gives a table of ELF objects of that platform's machine when it is a
+// Linux platform, and the refusal with its fixed words when it is not:
+// never another platform's table.
+law HostedRuntimePickNamesItsPlatformsTable() {
+	let mut ok = true
+	for p in testexec.KnownPlatforms() {
+		match emit.TargetOf(p) {
+		case option.Some as named:
+			ok = ok && backendHostedPickHolds(p, named.Value)
+		case option.None:
+		}
+	}
+	ok
+}
+
+// backendHostedPickHolds is HostedRuntimePickNamesItsPlatformsTable for
+// the one platform p, whose Target is t.
+func backendHostedPickHolds(p string, t emit.Target) bool {
+	let linux = strings.HasPrefix(p, "linux/")
+	let want = if strings.HasSuffix(p, "/arm64") { objfmt.ElfMachineAArch64 } else { objfmt.ElfMachineX86_64 }
+	let objs = HostedRuntimeFor(t) catch {
+	case Refused as r:
+		return !linux && r.Why == backendHostedDarwinWhy
+	}
+	let mut ok = linux && objs.Len() > 0
+	for o in objs {
+		ok = ok && o.Len() >= 20 && o[0] == byte(0x7f) && o[1] == byte('E') && o[2] == byte('L') && o[3] == byte('F') && (uint32(o[18])|uint32(o[19])<<uint32(8)) == want
+	}
+	ok
+}
+
+// PrebuiltFor is prebuiltFor for nb2 build: the freestanding runtime a
+// program with no C link is linked with on t.
+func PrebuiltFor(t emit.Target) [][]byte fails Refused {
+	try prebuiltFor(t)
+}
+
+func buildDirect(t emit.Target, prog load.Program, root string, externs string, links []driver.CLink) string fails Refused {
 	let at = loadedIndex(prog, root)
 	if at < 0 {
 		return Refused{FormatRefusal(Refusal{Func: root, Stage: "lower", Node: "package", Lane: "CORE", Why: "package \(root) is not loaded"})}
@@ -121,42 +182,11 @@ func buildDirect(t emit.Target, prog load.Program, root string, externs string) 
 		fail Refused{why.Value}
 	case option.None:
 	}
-	let plan = HostedPlanFor(prog, root, []driver.CLink{})
-	if plan.Hosted {
-		let hostedObj = EmitHosted(t, mp, plan) catch {
-		case emit.NotEmitted as n:
-			let refs = collectEmitRefusals(mp, n)
-			let mut lines = []string{}
-			for rf in refs {
-				lines = lines.Append(FormatRefusal(rf))
-			}
-			lines = lines.Append("nb2 refused \(refs.Len()) construct(s)")
-			return Refused{strings.Join(lines, "\n")}
-		}
-		match t {
-		case emit.LinuxArm64:
-			return Refused{FormatRefusal(Refusal{Func: root + "." + entry, Stage: "link", Node: "hosted", Lane: "MIR", Why: "hosted linux/arm64 waits on EXTERNC-EMIT-AAPCS64-LINUX: no hosted runtime table"})}
-		case emit.DarwinArm64:
-			return Refused{FormatRefusal(Refusal{Func: root + "." + entry, Stage: "link", Node: "hosted", Lane: "MIR", Why: "hosted is Linux's form: a darwin image binds libSystem through dyld already"})}
-		case emit.LinuxAmd64:
-		}
-		let obj = match hostedObj {
-		case option.Some as o:
-			o.Value
-		case option.None:
-			return Refused{FormatRefusal(Refusal{Func: root + "." + entry, Stage: "emit", Node: "hosted", Lane: "MIR", Why: "hosted emit produced no object"})}
-		}
-		let rtObjs = nativert.PrebuiltLinuxAmd64Hosted()
-		let imageOpt = HostedImage([][]byte{obj}.Concat(rtObjs), "main", plan, [][]byte{}) catch {
-		case objfmt.NotLinked as n:
-			return Refused{FormatRefusal(Refusal{Func: root + "." + entry, Stage: "link", Node: "link", Lane: "MIR", Why: "link: " + n.Op + ": " + n.Reason})}
-		}
-		match imageOpt {
-		case option.Some as img:
-			return img.Value.Text()
-		case option.None:
-			return Refused{FormatRefusal(Refusal{Func: root + "." + entry, Stage: "link", Node: "hosted", Lane: "MIR", Why: "hosted link produced no image"})}
-		}
+	let plan = HostedPlanFor(prog, root, links)
+	match try HostedLink(t, mp, plan, root+"."+entry) {
+	case option.Some as img:
+		return img.Value.Text()
+	case option.None:
 	}
 	let image = emit.NativeFor(t, mp, try prebuiltFor(t)) catch {
 	case emit.NotEmitted as n:
@@ -169,6 +199,162 @@ func buildDirect(t emit.Target, prog load.Program, root string, externs string) 
 		return Refused{strings.Join(lines, "\n")}
 	}
 	image.Text()
+}
+
+// HostedLink is mp linked as a hosted executable for t under plan
+// (HostedPlanFor): the one hosted link of a program's build (buildDirect)
+// and of a law's image (compiler/nb2/laws), so both link the same
+// libraries for the same closure and root module. An extern c whose
+// library has no link c line is refused by name before any emit
+// (UnlinkedWhy); a plan that is not hosted is None, and the caller emits
+// its freestanding image. at is the function a refusal names.
+func HostedLink(t emit.Target, mp mir.Program, plan HostedPlan, at string) option.Option[[]byte] fails Refused {
+	match plan.UnlinkedWhy() {
+	case option.Some as why:
+		fail Refused{FormatRefusal(Refusal{Func: at, Stage: "link", Node: "extern c", Lane: "MIR", Why: why.Value})}
+	case option.None:
+	}
+	if !plan.Hosted {
+		return option.None
+	}
+	let hostedObj = EmitHosted(t, mp, plan) catch {
+	case emit.NotEmitted as n:
+		let refs = collectEmitRefusals(mp, n)
+		let mut lines = []string{}
+		for rf in refs {
+			lines = lines.Append(FormatRefusal(rf))
+		}
+		lines = lines.Append("nb2 refused \(refs.Len()) construct(s)")
+		return Refused{strings.Join(lines, "\n")}
+	}
+	let rtObjs = HostedRuntimeFor(t) catch {
+	case Refused as r:
+		return Refused{FormatRefusal(Refusal{Func: at, Stage: "link", Node: "hosted", Lane: "MIR", Why: r.Why})}
+	}
+	let obj = match hostedObj {
+	case option.Some as o:
+		o.Value
+	case option.None:
+		return Refused{FormatRefusal(Refusal{Func: at, Stage: "emit", Node: "hosted", Lane: "MIR", Why: "hosted emit produced no object"})}
+	}
+	let imageOpt = HostedImage([][]byte{obj}.Concat(rtObjs), "main", plan, [][]byte{}) catch {
+	case objfmt.NotLinked as n:
+		return Refused{FormatRefusal(Refusal{Func: at, Stage: "link", Node: "link", Lane: "MIR", Why: "link: " + n.Op + ": " + n.Reason})}
+	}
+	match imageOpt {
+	case option.Some:
+		imageOpt
+	case option.None:
+		fail Refused{FormatRefusal(Refusal{Func: at, Stage: "link", Node: "hosted", Lane: "MIR", Why: "hosted link produced no image"})}
+	}
+}
+
+func backendLinkProgram(src string) load.Program {
+	let u = load.UnitOf(load.TablesOf("", "@pkg p p 1\n"), []bind.File{bind.File{Name: "p.ergo", Parsed: syntax.Parse(src)}}, []string{"p/p.ergo"})
+	load.LoadAll([]load.Unit{u}, []types.Iface{}, 1)
+}
+
+// backendLinkState is library i's drawn line in code (0..27): 0 none,
+// 1 shared, 2 static.
+func backendLinkState(code int, i int) int {
+	let mut c = code
+	for _ in 0..i {
+		c = c / 3
+	}
+	c % 3
+}
+
+func backendLinkSame(a []string, b []string) bool {
+	if a.Len() != b.Len() {
+		return false
+	}
+	for i, x in a {
+		if x != b[i] {
+			return false
+		}
+	}
+	true
+}
+
+// ARootModulesLinkLinesReachTheHostedPlan: for every list of the root
+// module's link c lines drawn over three libraries (each without a line,
+// with a shared line or with a static one, in a rotated module order) and
+// every set of extern c declarations (each library named or not, libc
+// named or not), the hosted plan links exactly the shared lines an extern c
+// names, in the module's order, its archives are exactly the static lines
+// an extern c names, it is hosted exactly when libc is named or a shared
+// line is linked, and an extern c whose library has no line makes it a
+// refusal by name. And buildDirect hands the plan the lines its caller
+// gave: with "link c m shared libm.so.6" a program calling m.hypot is
+// linked naming libm.so.6; with no line it is refused by name.
+law ARootModulesLinkLinesReachTheHostedPlan() {
+	let names = []string{"za", "zb", "zc"}
+	for externs in 0..16 {
+		let libcNamed = externs%2 == 1
+		let mut src = strings.NewBuilder()
+		if libcNamed {
+			src.WriteString("extern c libc.abs func cAbs(x int32) int32 needs c.Foreign\n")
+		}
+		for i, n in names {
+			if (externs>>(i+1))%2 == 1 {
+				src.WriteString("extern c \(n).f\(n) func f\(n)(x int32) int32 needs c.Foreign\n")
+			}
+		}
+		src.WriteString("func main() {}\n")
+		let prog = backendLinkProgram(src.String())
+		for lines in 0..81 {
+			let rot = lines / 27
+			let mut links = []driver.CLink{}
+			let mut shared = []string{}
+			let mut archives = []string{}
+			for k in 0..3 {
+				let i = (k + rot) % 3
+				let state = backendLinkState(lines%27, i)
+				let named = (externs>>(i+1))%2 == 1
+				if state == 1 {
+					links = links.Append(driver.CLink{Name: names[i], Kind: "shared", Target: "lib" + names[i] + ".so.1", Darwin: "", Line: k + 2})
+					if named {
+						shared = shared.Append("lib" + names[i] + ".so.1")
+					}
+				} else if state == 2 {
+					links = links.Append(driver.CLink{Name: names[i], Kind: "static", Target: "lib" + names[i] + ".a", Darwin: "", Line: k + 2})
+					if named {
+						archives = archives.Append("lib" + names[i] + ".a")
+					}
+				}
+			}
+			let mut unlinked = []string{}
+			for i, n in names {
+				if (externs>>(i+1))%2 == 1 && backendLinkState(lines%27, i) == 0 {
+					unlinked = unlinked.Append(n + ".f" + n)
+				}
+			}
+			let plan = HostedPlanFor(prog, "p", links)
+			if !backendLinkSame(plan.Shared, shared) || !backendLinkSame(plan.Static, archives) || !backendLinkSame(plan.Unlinked, unlinked) || plan.Hosted != (libcNamed || shared.Len() > 0) {
+				return false
+			}
+			let refusedByName = match plan.UnlinkedWhy() {
+			case option.Some as why:
+				unlinked.Len() > 0 && strings.Contains(why.Value, "extern c "+unlinked[0]+": no link c line for ")
+			case option.None:
+				unlinked.Len() == 0
+			}
+			if !refusedByName {
+				return false
+			}
+		}
+	}
+	let hypot = backendLinkProgram("extern c m.hypot func cHypot(x float64, y float64) float64\n\nfunc main() {\n\tlet _ = cHypot(3.0, 4.0)\n}\n")
+	let libm = driver.CLink{Name: "m", Kind: "shared", Target: "libm.so.6", Darwin: "", Line: 2}
+	let img = buildDirect(emit.LinuxAmd64, hypot, "p", "", []driver.CLink{libm}) catch {
+	case Refused:
+		return false
+	}
+	let _ = buildDirect(emit.LinuxAmd64, hypot, "p", "", []driver.CLink{}) catch {
+	case Refused as r:
+		return strings.Contains(img, "libm.so.6") && strings.Contains(r.Why, "extern c m.hypot: no link c line for m")
+	}
+	false
 }
 
 // Test runs the tests and laws of the package root of prog through
@@ -198,18 +384,24 @@ func testDirect(prog load.Program, root string, externs string, filter string, r
 		if filter != "" && !testplan.MatchRegex(keep, c.Name) && !testplan.MatchRegex(keep, c.Label) {
 			continue
 		}
-		total = total + 1
 		match c.Outcome {
+		case CaseUnlisted:
+			// The Go route lists no such obligation: no line, no count.
+			continue
 		case CasePass as p:
+			total = total + 1
 			passed = passed + 1
 			lines = lines.Append(if p.Note == "" { "ok \(c.Label)" } else { "ok \(c.Label) (\(p.Note))" })
 		case CaseFail as f:
+			total = total + 1
 			failed = failed + 1
 			lines = lines.Append(if f.At == "" { "FAIL \(c.Label): \(f.Why)" } else { "FAIL \(c.Label) \(f.At): \(f.Why)" })
 		case CaseRefused as r:
+			total = total + 1
 			refused = refused + 1
 			lines = lines.Append("REFUSED \(c.Label): \(r.Why)")
 		case CaseDisagree as g:
+			total = total + 1
 			failed = failed + 1
 			lines = lines.Append("DISAGREE \(c.Label): \(g.Why)")
 		}
@@ -297,7 +489,7 @@ type TestRunner {
 type TestCase { Name string, Label string, Outcome CaseOutcome }
 
 // CaseOutcome is how a test or law ended.
-type CaseOutcome = CasePass | CaseFail | CaseRefused | CaseDisagree
+type CaseOutcome = CasePass | CaseFail | CaseRefused | CaseDisagree | CaseUnlisted
 
 // CasePass is a test that ended without a failing assert or a law that
 // held; Note is what the report prints after it ("100 cases"), or "".
@@ -312,6 +504,29 @@ type CaseRefused { Why string }
 
 // CaseDisagree is a run whose SSA and pre-SSA verdicts differ, and how.
 type CaseDisagree { Why string }
+
+// CaseUnlisted is a run the Go route lists no obligation for, and why
+// (Why): it prints no line and counts in no total, and the package's
+// verdict follows the lines of the runs that did run.
+type CaseUnlisted { Why UnlistedWhy }
+
+// UnlistedWhy is why the Go route lists no obligation for a run; another
+// reason the Go route drops a binding for is one more variant here.
+type UnlistedWhy = UnlistedUnderContext | UnlistedUnfed
+
+// UnlistedUnderContext is a run "for P" whose provider P the run cannot
+// build, where a named context's entry builds a P: the run By, under that
+// context, judged and not refused, is P's run, as stage 0 drops the
+// binding (internal/stage0/check/lawcontexts.go:235, builtByContext).
+type UnlistedUnderContext { By string }
+
+// UnlistedUnfed is a run "for P" no case can feed: an input of it (P drawn
+// from its fields, or a value P holds at any depth) has no generator, Why
+// the reason. Stage 0 marks such a binding noGenerator and, in a package of
+// a module, drops it from the package's runs with no line, leaving the
+// error to the module (internal/stage0/check/laws.go:937,
+// reportUnfedProviders; LAW-UNFED).
+type UnlistedUnfed { Why string }
 
 // runnerProgram is the checked package p of ReportsEachCaseOnceWithItsOutcome:
 // a passing test, then a law false for every input.
@@ -547,7 +762,7 @@ law BuildForDarwinArm64WritesSignedMachO(seed uint8) {
 	let prog = load.LoadAll([]load.Unit{u}, []types.Iface{}, 1)
 	let mut ok = true
 	for t in []emit.Target{emit.LinuxAmd64, emit.LinuxArm64, emit.DarwinArm64} {
-		let img = BuildFor(t, prog, "p", "") catch {
+		let img = BuildFor(t, prog, "p", "", []driver.CLink{}) catch {
 		case Refused:
 			return false
 		}

@@ -283,7 +283,7 @@ func RunTestExecHost(args []string, workDir string, environ []string, tooling To
 		rand.Random: rand.NewHost(),
 		rand.Secure: rand.NewSecureHost(),
 	} {
-		laws.NewLawHost(tooling.Workers, option.Some[fs.Host]{Value: files}, func(dir string, use func(fs.HostRoot)) fails fs.NotFound | fs.Denied | fs.Failed {
+		laws.NewLawHost(tooling.Workers, option.Some[fs.Host]{Value: files}, option.Some[exec.Host]{Value: exec.NewHost()}, func(dir string, use func(fs.HostRoot)) fails fs.NotFound | fs.Denied | fs.Failed {
 			with amb {
 				let r = try fs.OpenRoot(dir)
 				use(r)
@@ -435,6 +435,14 @@ func testCmdRun(args []string, workDir string, environ []string, exe string, hos
 		return 2
 	}
 
+	// A std native.externs that does not parse refuses the run with its
+	// line (the check's finding of it, modcheck's checkStdRows).
+	for d in checkRep.Diagnostics {
+		if d.Code == stdroot.Code && strings.HasSuffix(d.File, "native.externs") {
+			emitTestError(opts.Json, 2, d.Message)
+			return 2
+		}
+	}
 	if !checkRep.Checked {
 		if stdDir == "" {
 			emitTestError(opts.Json, 2, workDir+": refused: the check failed with "+stdroot.Missing(exe))
@@ -549,12 +557,7 @@ func testCmdRun(args []string, workDir string, environ []string, exe string, hos
 			loaded = healthyProg
 		}
 	}
-	let externRows = testCmdExternBodies(nativeExterns(stdDir)) catch {
-	case nativert.MalformedRow as m:
-		emitTestError(opts.Json, 2, "native.externs line \(m.Line): \(m.Why)")
-		return 2
-	}
-	let (evalProg0, compileErrs) = eval.CompileProgramRows(loaded, externRows)
+	let (evalProg0, compileErrs) = eval.CompileProgram(loaded)
 	let mut evalProg = evalProg0
 	let evalSel = testexec.EvalSelection{Law: opts.Law, Run: opts.Run}
 	let evalPats = testexec.EvalPatterns{Filter: opts.Filter, Skip: opts.Skip, SkipLaw: opts.SkipLaw}
@@ -604,7 +607,7 @@ func testCmdRun(args []string, workDir string, environ []string, exe string, hos
 			return exploreCmdSearch(opts, source, pkgPath, loaded, stdDir, want)
 		}
 		if opts.Emitted {
-			let emittedOutcome = testCmdEmittedPackage(opts, label, tKey, pkgPath, source, imageCacheRoot, loaded, stdDir, want, effSeed, checkRep.Revision, receiptPath, host) catch {
+			let emittedOutcome = testCmdEmittedPackage(opts, label, tKey, pkgPath, source, imageCacheRoot, loaded, stdDir, want, effSeed, checkRep.Revision, receiptPath, host, driver.PackageRootCLinks(pkgStore, targetTbl.PkgIndices[int(tid)])) catch {
 			case testCmdEmitError as e:
 				emitTestError(opts.Json, 2, e.Message)
 				return 2
@@ -634,7 +637,7 @@ func testCmdRun(args []string, workDir string, environ []string, exe string, hos
 				continue
 			}
 			let (nativeProg, nativeRoot) = nativeTestProgram(loaded, pkgPath, driver.PackageDir(pkgStore, targetTbl.PkgIndices[int(tid)]), stdDir)
-			let tiered = secondTierPackage(label, tKey, u, host, nativeProg, nativeRoot, nativeExterns(stdDir), testCmdCacheRoot(environ), effSeed)
+			let tiered = secondTierPackage(label, tKey, u, host, nativeProg, nativeRoot, nativeExterns(stdDir), testCmdCacheRoot(environ), effSeed, driver.PackageRootCLinks(pkgStore, targetTbl.PkgIndices[int(tid)]))
 			if receiptPath != "" && tiered.ExitCode != 2 {
 				let text = testexec.FormatLawReceiptJSON(source, checkRep.Revision, effSeed, testReceiptTarget, receiptEntriesOf(tiered.Stdout))
 				let writeFailed = writeReceipt(receiptPath, text)
@@ -691,34 +694,27 @@ type testCmdEmitError { Message string }
 // the host route, the same judge whose laws ask host for the host
 // operations their cases reach (laws.JudgeOnHost). It selects the obligations
 // by names, each matched as a whole string (laws.JudgeNames), never by one -k
-// pattern, which the pattern's size can refuse. A law the interpreter refuses
-// for its step budget is judged next by its native run (testCmdPastTheBudget).
-func testCmdSecondTier(host option.Option[laws.LawHost], prog load.Program, root string, externs string, names []string, cacheRoot string, seed uint64) []backend.TestCase fails backend.Refused needs fs.Files | fs.Writes | exec.Runner {
-	let cases = match host {
+// pattern, which the pattern's size can refuse. A law the interpreter hands
+// on (a spent step budget, a C call) is judged next by its native run
+// (testCmdPastTheBudget).
+func testCmdSecondTier(host option.Option[laws.LawHost], prog load.Program, root string, externs string, names []string, cacheRoot string, seed uint64, links []driver.CLink) []backend.TestCase fails backend.Refused needs fs.Files | fs.Writes | exec.Runner {
+	let (cases, handOn) = match host {
 	case option.Some as h:
 		try laws.JudgeOnHost(h.Value, prog, root, externs, names)
 	case option.None:
 		try laws.JudgeNames(prog, root, externs, names)
 	}
-	testCmdPastTheBudget(cases, host, prog, root, externs, cacheRoot, seed)
+	testCmdPastTheBudget(cases, handOn, host, prog, root, externs, cacheRoot, seed, links)
 }
 
-// testCmdPastTheBudget is cases whose laws the interpreter refused for its
-// step budget judged again on the native route (laws.JudgeNative, in a work
-// folder under cacheRoot): the budget is a tier boundary, not a verdict. With
-// no such law, no cache root, or a native route that refuses the package,
-// cases stay as they are.
-func testCmdPastTheBudget(cases []backend.TestCase, host option.Option[laws.LawHost], prog load.Program, root string, externs string, cacheRoot string, seed uint64) []backend.TestCase needs fs.Files | fs.Writes | exec.Runner {
-	let mut spent = []string{}
-	for c in cases {
-		match c.Outcome {
-		case backend.CaseRefused as r:
-			if laws.StepBudgetSpent(r.Why) {
-				spent = spent.Append(c.Name)
-			}
-		case backend.CasePass | backend.CaseFail | backend.CaseDisagree:
-		}
-	}
+// testCmdPastTheBudget is cases whose laws the interpreter handed on, spent
+// (laws.JudgeNames' names: a spent step budget, a C call), judged again on
+// the native route (laws.JudgeNative, in a work folder under cacheRoot): a
+// hand-on is a tier boundary, not a verdict. With no such law, no cache
+// root, or a native route that refuses the package, cases stay as they are.
+// links is the root module's link c lines, which link the image of a law
+// whose case calls C as ergo build links the program.
+func testCmdPastTheBudget(cases []backend.TestCase, spent []string, host option.Option[laws.LawHost], prog load.Program, root string, externs string, cacheRoot string, seed uint64, links []driver.CLink) []backend.TestCase needs fs.Files | fs.Writes | exec.Runner {
 	if spent.Len() == 0 || cacheRoot == "" {
 		return cases
 	}
@@ -730,7 +726,7 @@ func testCmdPastTheBudget(cases []backend.TestCase, host option.Option[laws.LawH
 	case fs.NotFound | fs.Denied | fs.Failed:
 		return cases
 	}
-	let runner = laws.NativeImageRunner{NativeDir: dir, RuntimeObjs: testCmdRuntime(), Seed: seed, Host: host}
+	let runner = laws.NativeImageRunner{NativeDir: dir, RuntimeObjs: testCmdRuntime(), Seed: seed, Host: host, Links: links}
 	let native = laws.JudgeNative(runner, prog, root, externs, spent) catch {
 	case backend.Refused:
 		testCmdRemoveWork(dir, false)
@@ -765,18 +761,24 @@ func testCmdCasesOutput(cases []backend.TestCase) backend.Tested fails backend.R
 	let mut failed = 0
 	let mut refused = 0
 	for c in cases {
-		total = total + 1
 		match c.Outcome {
+		case backend.CaseUnlisted:
+			// The Go route lists no such obligation: no line, no count.
+			continue
 		case backend.CasePass as p:
+			total = total + 1
 			passed = passed + 1
 			lines = lines.Append(if p.Note == "" { "ok \(c.Label)" } else { "ok \(c.Label) (\(p.Note))" })
 		case backend.CaseFail as f:
+			total = total + 1
 			failed = failed + 1
 			lines = lines.Append(if f.At == "" { "FAIL \(c.Label): \(f.Why)" } else { "FAIL \(c.Label) \(f.At): \(f.Why)" })
 		case backend.CaseRefused as r:
+			total = total + 1
 			refused = refused + 1
 			lines = lines.Append("REFUSED \(c.Label): \(r.Why)")
 		case backend.CaseDisagree as g:
+			total = total + 1
 			failed = failed + 1
 			lines = lines.Append("DISAGREE \(c.Label): \(g.Why)")
 		}
@@ -845,7 +847,7 @@ func testCmdImageRefused(label string, timingKey string, why string) testexec.Pa
 // RunAssertsNative for tests and RunLoaded's native law path for laws, the
 // verdict lines backend.Direct.Test prints, -work printing and keeping
 // the folder.
-func testCmdEmittedPackage(opts TestOptions, label string, timingKey string, pkgPath string, source string, cacheRoot string, loaded load.Program, stdDir string, want []string, seed uint64, revision string, receiptPath string, host option.Option[laws.LawHost]) testexec.PackageOutcome fails testCmdEmitError needs fs.Files | fs.Writes | exec.Runner | io.Stderr {
+func testCmdEmittedPackage(opts TestOptions, label string, timingKey string, pkgPath string, source string, cacheRoot string, loaded load.Program, stdDir string, want []string, seed uint64, revision string, receiptPath string, host option.Option[laws.LawHost], links []driver.CLink) testexec.PackageOutcome fails testCmdEmitError needs fs.Files | fs.Writes | exec.Runner | io.Stderr {
 	fs.Writes.MkdirAll(cacheRoot) catch {
 	case fs.Denied | fs.Failed:
 		fail testCmdEmitError{Message: "--emitted: cannot make cache directory " + cacheRoot}
@@ -858,7 +860,7 @@ func testCmdEmittedPackage(opts TestOptions, label string, timingKey string, pkg
 		io.Stderr.Eprintln("WORK=" + imageDir)
 	}
 	let externs = nativeExterns(stdDir)
-	let runner = laws.NativeImageRunner{NativeDir: imageDir, RuntimeObjs: testCmdRuntime(), Seed: seed, Host: host}
+	let runner = laws.NativeImageRunner{NativeDir: imageDir, RuntimeObjs: testCmdRuntime(), Seed: seed, Host: host, Links: links}
 	let cases = laws.JudgeNative(runner, loaded, pkgPath, externs, want) catch {
 	case backend.Refused as r:
 		testCmdRemoveWork(imageDir, opts.Work)
@@ -1900,39 +1902,4 @@ law SkipLawReportsItsSkip(testFail bool, failFirst bool, pick uint8) {
 	}
 	let fullFail = (if testFail { 1 } else { 0 }) + 1
 	strings.Contains(outFull, "\nFAIL ("+strconv.Itoa(fullFail)+" of 4 tests)\n")
-}
-
-// testCmdExternBodies is the Ergo rows of a native.externs text (the
-// table the native route lowers std's Go-bound calls by, nativert.ParseRows)
-// as the evaluator runs them: each extern's PATH.NAME to its row's package
-// and function. A c row, a t row and an acquire row are not Ergo bodies the
-// evaluator can call, so none of them is kept.
-func testCmdExternBodies(text string) Map[string, eval.ExternBody] fails nativert.MalformedRow {
-	let mut out = Map[string, eval.ExternBody]{}
-	for r in try nativert.ParseRows(text) {
-		if r.Package != "" && r.Kind == "" && r.Acquire == "" && r.Extern.Symbol == "" {
-			out[r.Extern.Path+"."+r.Extern.Name] = eval.ExternBody{Package: r.Package, Function: r.Function}
-		}
-	}
-	out
-}
-
-// Of a table's rows, only the Ergo rows reach the evaluator: a c row, a t
-// row and an acquire row are dropped, and the Ergo row keeps its package
-// and function.
-// Mutant: cmd-ergo-test-extern-bodies-keep-every-row.
-test TestCmdExternBodiesKeepOnlyErgoRows {
-	let text = "# c\na/b.F\tpkg\tfBody\na/b.G\tc\tergo_std_g\tint\tint\na/b.T\tt\th\na/b.H\tpkg\thBody\tacquire ergo_std_close\n"
-	let rows = testCmdExternBodies(text) catch {
-	case nativert.MalformedRow:
-		assert false
-		return
-	}
-	assert rows.Len() == 1
-	match rows.Get("a/b.F") {
-	case option.Some as b:
-		assert b.Value.Package == "pkg" && b.Value.Function == "fBody"
-	case option.None:
-		assert false
-	}
 }

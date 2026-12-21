@@ -1,6 +1,6 @@
 // CSV and TSV are content mappers of comma- and tab-separated tables: the
-// first row names the fields, each later row is a record of Text values,
-// and the whole file is a List of Objects emitted by Emit as a slice of
+// first row names the fields, each later row is a record of datafileText values,
+// and the whole file is a datafileList of Objects emitted by datafileEmit as a slice of
 // one record type (content-mappers.md, Data files). The rows are read by
 // std csv's ReadAllWith, the header's field names keep their order, and a
 // row whose field count differs from the header's is one Error at the
@@ -13,7 +13,7 @@ import strings
 
 // CSV is the content mapper of a .csv file, for an ergo.mod line
 // "map *.csv datafile.CSV": the file read with csv.ReadAllWith and a
-// comma into a Tree, then emitted by Emit. A syntax error is one Error
+// comma into a datafileTree, then emitted by datafileEmit. A syntax error is one Error
 // at the reader's line and column, a row of another field count than the
 // header's one Error at its first byte, and a file with no header row or
 // an empty header name one Error too (content-mappers.md, Data files 6).
@@ -52,17 +52,17 @@ func csvMap(input content.ContentInput, delim byte, format string) content.Mappe
 			return csvFailed(input.Bytes, headerAt, "Column "+strconv.Itoa(i+1)+" of the header has no name.")
 		}
 	}
-	let mut items = []Tree{}
+	let mut items = []datafileTree{}
 	for r in 1..rows.Len() {
 		let row = rows[r]
-		let mut members = []Member{}
+		let mut members = []datafileMember{}
 		for i, key in header {
 			let cell = if i < row.Len() { row[i] } else { "" }
-			members = members.Append(Member{Key: key, Value: Text{Value: cell}})
+			members = members.Append(datafileMember{Key: key, Value: datafileText{Value: cell}})
 		}
-		items = items.Append(Object{Members: members})
+		items = items.Append(datafileObject{Members: members})
 	}
-	let mapped = emitTree(input.Target, List{Items: items}, func(key string) content.SourceSpan {
+	let mapped = emitTree(input.Target, datafileList{Items: items}, func(key string) content.SourceSpan {
 		let at = strings.Index(text, key)
 		if at < 0 {
 			return content.NewSpan(uint32(0), uint32(0))

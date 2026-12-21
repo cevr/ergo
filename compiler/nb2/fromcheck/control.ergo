@@ -667,10 +667,58 @@ func parentOf(pb mut Pb, fb mut Fb, n dense.ID[syntax.Node]) option.Option[dense
 	option.Some{Value: syntax.NodeAt(d.K.Parsed[file].Tree, row)}
 }
 
-// localReadOnly is whether every use of the binding whose declaration
-// name has row pn reads it: the name is the X of a field selector and
-// that selector is no call. A use the walk cannot prove a read is a no.
+// localReadOnly is whether the frame that binds the Closer pn closes
+// it: every use reads it (controlUsesRead) and no task's moving body
+// captures it by a move (controlMoved), which hands it to that task.
 func localReadOnly(pb mut Pb, fb mut Fb, pn dense.ID[store.PNode]) bool fails Refused {
+	if try controlCloseOperand(pb, fb, pn) {
+		return false
+	}
+	(try controlUsesRead(pb, fb, pn)) && !(try controlMoved(pb, fb, pn))
+}
+
+// controlCloseOperand is whether pn is a parameter of a Close function:
+// that Close is its release, so its frame never releases it again (std/fs
+// hostFile's Close(f own hostFile) lends f to its helper).
+func controlCloseOperand(pb mut Pb, fb mut Fb, pn dense.ID[store.PNode]) bool fails Refused {
+	let tr = (try parsedOf(pb, fb)).Tree
+	let mut at = try controlNodeOf(pb, fb, pn)
+	for syntax.KindOf(tr, at) != syntax.KField {
+		at = match try parentOf(pb, fb, at) {
+		case option.Some as p:
+			p.Value
+		case option.None:
+			return false
+		}
+		if syntax.KindOf(tr, at) == syntax.KBlockStmt || syntax.KindOf(tr, at) == syntax.KFuncLit {
+			return false
+		}
+	}
+	let mut up = at
+	for syntax.KindOf(tr, up) != syntax.KFuncDecl {
+		up = match try parentOf(pb, fb, up) {
+		case option.Some as p:
+			p.Value
+		case option.None:
+			return false
+		}
+		if syntax.KindOf(tr, up) == syntax.KFuncLit {
+			return false
+		}
+	}
+	for f in (try typedOf(pb, fb)).K.Fns {
+		if f.File == fb.file && f.Decl == up {
+			return f.Close
+		}
+	}
+	false
+}
+
+// controlUsesRead is whether every use of the binding whose declaration
+// name has row pn reads it: the name is the X of a field selector and
+// that selector is no call, or an argument a call lends. A use the walk
+// cannot prove a read is a no.
+func controlUsesRead(pb mut Pb, fb mut Fb, pn dense.ID[store.PNode]) bool fails Refused {
 	let d = try typedOf(pb, fb)
 	let tr = (try parsedOf(pb, fb)).Tree
 	let mut stack = []dense.ID[syntax.Node]{syntax.Root(tr)}
@@ -761,7 +809,8 @@ func receiverUse(pb mut Pb, fb mut Fb, x dense.ID[syntax.Node]) bool fails Refus
 }
 
 // readOnlyUse is whether the name x is read: the X of a field selector
-// that is no call's function.
+// that is no call's function, or an argument the call lends
+// (controlLentArg).
 func readOnlyUse(pb mut Pb, fb mut Fb, x dense.ID[syntax.Node]) bool fails Refused {
 	let tr = (try parsedOf(pb, fb)).Tree
 	let par = match try parentOf(pb, fb, x) {
@@ -773,6 +822,8 @@ func readOnlyUse(pb mut Pb, fb mut Fb, x dense.ID[syntax.Node]) bool fails Refus
 	let se = match syntax.ViewOf(tr, par) {
 	case syntax.SelectorExpr as s:
 		s
+	case syntax.CallExpr as ce:
+		return try controlLentArg(pb, fb, par, ce, x)
 	case _:
 		return false
 	}
@@ -893,6 +944,377 @@ func controlOpOwn(pb mut Pb, c capRef, op string) bool fails Refused {
 	false
 }
 
+// controlLentArg is whether the name x, an argument of the call n, is
+// lent to it (resources R17: an argument to a parameter not marked own
+// stays its caller's): the callee the checker resolved takes it for a
+// parameter of a named type that its declaration marks neither own nor
+// mut, and is no Close.
+func controlLentArg(pb mut Pb, fb mut Fb, n dense.ID[syntax.Node], ce syntax.CallExpr, x dense.ID[syntax.Node]) bool fails Refused {
+	if ce.Fun == x {
+		return false
+	}
+	let tr = (try parsedOf(pb, fb)).Tree
+	let mut at = -1
+	for i in 0..syntax.Len(ce.Args) {
+		if syntax.Item(tr, ce.Args, i) == x {
+			at = i
+		}
+	}
+	if at < 0 {
+		return false
+	}
+	let ix = dense.SideOf((try sidesFb(pb, fb)).callAt, try pnode(pb, fb, n))
+	if ix == 0 {
+		return false
+	}
+	let to = (try typedOf(pb, fb)).T.Calls[ix-1]
+	if to.Callee.Builtin != "" {
+		return false
+	}
+	let s = (try typedOf(pb, fb)).S
+	if store.KindOfType(s, to.Callee.Sig) != store.KSig {
+		return false
+	}
+	let ops = store.OperandsOf(s, to.Callee.Sig)
+	let i = if to.Recv { at + 1 } else { at }
+	if i >= ops.Len()-3 || store.KindOfType(s, ops[i]) != store.KNamed {
+		return false
+	}
+	let (pkg, fi) = calleeOf(pb, fb, to.Callee) catch {
+	case Refused:
+		return false
+	}
+	let cd = try typedAt(pb, pkg)
+	let f = cd.K.Fns[fi]
+	if f.Close {
+		return false
+	}
+	let ct = cd.K.Parsed[f.File].Tree
+	let ft = match syntax.ViewOf(ct, f.Decl) {
+	case syntax.FuncDecl as fd:
+		syntax.FuncTypeOf(ct, fd.Type)
+	case _:
+		return false
+	}
+	let fields = syntax.FieldListOf(ct, ft.Params).List
+	let mut k = 0
+	for j in 0..syntax.Len(fields) {
+		let fd = syntax.FieldOf(ct, syntax.Item(ct, fields, j))
+		let names = if syntax.Len(fd.Names) == 0 { 1 } else { syntax.Len(fd.Names) }
+		if i < k+names {
+			return fd.Own < 0 && fd.Mut < 0
+		}
+		k = k + names
+	}
+	false
+}
+
+// controlNodeOf is the node of fb's file the binding pn declares.
+func controlNodeOf(pb mut Pb, fb mut Fb, pn dense.ID[store.PNode]) dense.ID[syntax.Node] fails Refused {
+	let d = try typedOf(pb, fb)
+	let (file, row) = bind.RowOf(d.K.Ps, pn)
+	syntax.NodeAt(d.K.Parsed[file].Tree, row)
+}
+
+// controlWithin is whether outer is n or one of its ancestors.
+func controlWithin(pb mut Pb, fb mut Fb, n dense.ID[syntax.Node], outer dense.ID[syntax.Node]) bool fails Refused {
+	let mut at = n
+	for {
+		if at == outer {
+			return true
+		}
+		at = match try parentOf(pb, fb, at) {
+		case option.Some as p:
+			p.Value
+		case option.None:
+			return false
+		}
+	}
+}
+
+// controlTaskTarget is the extern target of the function the call n
+// calls, "" for a call of anything else.
+func controlTaskTarget(pb mut Pb, fb mut Fb, n dense.ID[syntax.Node]) string fails Refused {
+	let ix = dense.SideOf((try sidesFb(pb, fb)).callAt, try pnode(pb, fb, n))
+	if ix == 0 {
+		return ""
+	}
+	let to = (try typedOf(pb, fb)).T.Calls[ix-1]
+	if to.Callee.Builtin != "" {
+		return ""
+	}
+	let (pkg, fi) = calleeOf(pb, fb, to.Callee) catch {
+	case Refused:
+		return ""
+	}
+	let cd = try typedAt(pb, pkg)
+	externTarget(cd, cd.K.Fns[fi])
+}
+
+// controlMovingCall is the task.Go or tasks.Go call whose moving body is
+// body (resources R12): a function literal's body passed to it, or its
+// trailing block; none for any other block.
+func controlMovingCall(pb mut Pb, fb mut Fb, body dense.ID[syntax.Node]) option.Option[dense.ID[syntax.Node]] fails Refused {
+	let tr = (try parsedOf(pb, fb)).Tree
+	let par = match try parentOf(pb, fb, body) {
+	case option.Some as p:
+		p.Value
+	case option.None:
+		return option.None
+	}
+	let mut kid = body
+	let mut up = par
+	if syntax.KindOf(tr, par) == syntax.KFuncLit {
+		kid = par
+		up = match try parentOf(pb, fb, par) {
+		case option.Some as p:
+			p.Value
+		case option.None:
+			return option.None
+		}
+		for syntax.KindOf(tr, up) == syntax.KParenExpr {
+			kid = up
+			up = match try parentOf(pb, fb, up) {
+			case option.Some as p:
+				p.Value
+			case option.None:
+				return option.None
+			}
+		}
+	}
+	match syntax.ViewOf(tr, up) {
+	case syntax.CallExpr as ce:
+		if ce.Fun == kid {
+			return option.None
+		}
+		if kid == body && dense.Unpack(ce.Trailing) != (option.Some{Value: body}) {
+			return option.None
+		}
+		let target = try controlTaskTarget(pb, fb, up)
+		if target == taskV1+"Go" || target == taskV1+"TasksGo" {
+			return option.Some{Value: up}
+		}
+		option.None
+	case _:
+		option.None
+	}
+}
+
+// controlScopeOf is the block, case or catch arm the declaration node n
+// is in, none for a parameter (its owner is outside the frame's blocks).
+func controlScopeOf(pb mut Pb, fb mut Fb, n dense.ID[syntax.Node]) option.Option[dense.ID[syntax.Node]] fails Refused {
+	let tr = (try parsedOf(pb, fb)).Tree
+	let mut at = n
+	for {
+		at = match try parentOf(pb, fb, at) {
+		case option.Some as p:
+			p.Value
+		case option.None:
+			return option.None
+		}
+		let k = syntax.KindOf(tr, at)
+		if k == syntax.KField {
+			return option.None
+		}
+		if k == syntax.KBlockStmt || k == syntax.KCaseClause || k == syntax.KCatchArm {
+			return option.Some{Value: at}
+		}
+	}
+}
+
+// controlKeeper is the declaration node of the keeper of the task call
+// n (resources R27): a tasks.Go's Set, named by its first argument, or
+// the let a task.Go's Task is bound to; none when it has no such name.
+func controlKeeper(pb mut Pb, fb mut Fb, n dense.ID[syntax.Node]) option.Option[dense.ID[syntax.Node]] fails Refused {
+	let tr = (try parsedOf(pb, fb)).Tree
+	let ce = match syntax.ViewOf(tr, n) {
+	case syntax.CallExpr as c:
+		c
+	case _:
+		return option.None
+	}
+	if try controlTaskTarget(pb, fb, n) == taskV1+"TasksGo" {
+		if syntax.Len(ce.Args) == 0 {
+			return option.None
+		}
+		let mut a = syntax.Item(tr, ce.Args, 0)
+		for syntax.KindOf(tr, a) == syntax.KParenExpr {
+			a = match syntax.ViewOf(tr, a) {
+			case syntax.ParenExpr as pe:
+				pe.X
+			case _:
+				a
+			}
+		}
+		if syntax.KindOf(tr, a) != syntax.KIdent {
+			return option.None
+		}
+		return match bind.ResolutionOf((try typedOf(pb, fb)).K.U, (try typedOf(pb, fb)).K.Ps, try pnode(pb, fb, a)) {
+		case bind.Declared as dc:
+			option.Some{Value: try controlNodeOf(pb, fb, dc.At)}
+		case _:
+			option.None
+		}
+	}
+	let mut kid = n
+	for {
+		let up = match try parentOf(pb, fb, kid) {
+		case option.Some as p:
+			p.Value
+		case option.None:
+			return option.None
+		}
+		match syntax.ViewOf(tr, up) {
+		case syntax.ParenExpr:
+			kid = up
+		case syntax.TryExpr:
+			kid = up
+		case syntax.CatchExpr as c:
+			if c.X != kid {
+				return option.None
+			}
+			kid = up
+		case syntax.VarSpec as vs:
+			if dense.Unpack(vs.Value) != (option.Some{Value: kid}) || dense.Unpack(vs.Pattern) != option.None || syntax.Len(vs.Names) != 1 {
+				return option.None
+			}
+			return option.Some{Value: syntax.Item(tr, vs.Names, 0)}
+		case _:
+			return option.None
+		}
+	}
+}
+
+// controlLends is whether the task call n lends the resource the node
+// root declares instead of moving it (resources R27, structured lend):
+// its keeper is released first, a let of root's own block after root, or
+// of a block inside it.
+func controlLends(pb mut Pb, fb mut Fb, n dense.ID[syntax.Node], root dense.ID[syntax.Node]) bool fails Refused {
+	let keeper = match try controlKeeper(pb, fb, n) {
+	case option.Some as k:
+		k.Value
+	case option.None:
+		return false
+	}
+	let ks = match try controlScopeOf(pb, fb, keeper) {
+	case option.Some as s:
+		s.Value
+	case option.None:
+		return false
+	}
+	let rs = match try controlScopeOf(pb, fb, root) {
+	case option.Some as s:
+		s.Value
+	case option.None:
+		return false
+	}
+	if ks == rs {
+		let p = try parsedOf(pb, fb)
+		return syntax.NodePos(p, keeper) > syntax.NodePos(p, root)
+	}
+	try controlWithin(pb, fb, ks, rs)
+}
+
+// controlMovedBy is whether the task call n whose moving body is body
+// moves the binding pn into its task: pn is declared outside body, and
+// the call does not lend it (controlLends).
+func controlMovedBy(pb mut Pb, fb mut Fb, n dense.ID[syntax.Node], body dense.ID[syntax.Node], pn dense.ID[store.PNode]) bool fails Refused {
+	let root = try controlNodeOf(pb, fb, pn)
+	!(try controlWithin(pb, fb, root, body)) && !(try controlLends(pb, fb, n, root))
+}
+
+// controlMoved is whether a task's moving body captures the binding pn
+// by a move (resources R12): its task owns it, and the frame that bound
+// it leaves it.
+func controlMoved(pb mut Pb, fb mut Fb, pn dense.ID[store.PNode]) bool fails Refused {
+	let d = try typedOf(pb, fb)
+	let tr = (try parsedOf(pb, fb)).Tree
+	let mut stack = []dense.ID[syntax.Node]{syntax.Root(tr)}
+	for stack.Len() > 0 {
+		let x = stack[stack.Len()-1]
+		stack = stack[0 : stack.Len()-1]
+		match syntax.ViewOf(tr, x) {
+		case syntax.Name:
+			match bind.ResolutionOf(d.K.U, d.K.Ps, try pnode(pb, fb, x)) {
+			case bind.Declared as dc:
+				if dense.Index(dc.At) == dense.Index(pn) {
+					let mut up = try parentOf(pb, fb, x)
+					for up != option.None {
+						let at = match up {
+						case option.Some as p:
+							p.Value
+						case option.None:
+							x
+						}
+						up = try parentOf(pb, fb, at)
+						if syntax.KindOf(tr, at) == syntax.KBlockStmt {
+							match try controlMovingCall(pb, fb, at) {
+							case option.Some as c:
+								if try controlMovedBy(pb, fb, c.Value, at, pn) {
+									return true
+								}
+							case option.None:
+							}
+						}
+					}
+				}
+			case _:
+			}
+		case _:
+		}
+		for kid in syntax.Children(tr, x, []uint32{}) {
+			stack = stack.Append(syntax.NodeAt(tr, int(kid)))
+		}
+	}
+	false
+}
+
+// controlMovedCaptures is the locals of the Closers the task's moving
+// body block captures by a move (controlMovedBy) and only reads: the
+// task owns each, so its frame closes each once at its end, a stop's and
+// a defect's unwind included (resources R12); none when block is no
+// moving body.
+func controlMovedCaptures(pb mut Pb, fb mut Fb, block dense.ID[syntax.Node]) []int fails Refused {
+	let call = match try controlMovingCall(pb, fb, block) {
+	case option.Some as c:
+		c.Value
+	case option.None:
+		return []int{}
+	}
+	let d = try typedOf(pb, fb)
+	let tr = (try parsedOf(pb, fb)).Tree
+	let mut seen = []int{}
+	let mut out = []int{}
+	let mut stack = []dense.ID[syntax.Node]{block}
+	for stack.Len() > 0 {
+		let x = stack[stack.Len()-1]
+		stack = stack[0 : stack.Len()-1]
+		match syntax.ViewOf(tr, x) {
+		case syntax.Name:
+			match bind.ResolutionOf(d.K.U, d.K.Ps, try pnode(pb, fb, x)) {
+			case bind.Declared as dc:
+				let k = dense.Index(dc.At)
+				if !slices.Contains(seen, k) {
+					seen = seen.Append(k)
+					match fb.vars.Get(k) {
+					case option.Some as l:
+						if l.Value >= 0 && (try closerClose(pb, fb.locals[l.Value])) != option.None && (try controlMovedBy(pb, fb, call, block, dc.At)) && (try controlUsesRead(pb, fb, dc.At)) {
+							out = out.Append(l.Value)
+						}
+					case option.None:
+					}
+				}
+			case _:
+			}
+		case _:
+		}
+		for kid in syntax.Children(tr, x, []uint32{}) {
+			stack = stack.Append(syntax.NodeAt(tr, int(kid)))
+		}
+	}
+	out
+}
+
 // closeOwned emits the Close of each Closer local block still owns, last
 // declared first: the block's normal end runs its exits (R5). The Closer
 // records its lets bound are on the exit stack (closerExit): leaving the
@@ -978,7 +1400,9 @@ func exitCloserOf(pb mut Pb, fb mut Fb, n dense.ID[syntax.Node]) option.Option[i
 // block is the body of that the body only reads: the frame lends each
 // (to a Set member's block, say: R31), so it closes each once on every
 // exit (R27), a defect's unwind included. One the body consumes or hands
-// on is not its to close.
+// on is not its to close. When block is a task's moving body, the
+// Closers it captures by a move (controlMovedCaptures) follow: the task
+// owns them from its entry and closes each once at its end (R12).
 func paramClosers(pb mut Pb, fb mut Fb, block dense.ID[syntax.Node]) []int fails Refused {
 	let mut out = []int{}
 	for pn0 in try controlFrameOwnedParams(pb, fb, block) {
@@ -993,7 +1417,12 @@ func paramClosers(pb mut Pb, fb mut Fb, block dense.ID[syntax.Node]) []int fails
 			out = out.Append(l)
 		}
 	}
-	out
+	match try controlCloseRecv(pb, fb, block) {
+	case option.Some as r:
+		out = out.Append(r.Value)
+	case option.None:
+	}
+	out.Concat(try controlMovedCaptures(pb, fb, block))
 }
 
 // paramExits puts on the exit stack, at the body's entry, the Close of
@@ -1011,7 +1440,22 @@ func paramExits(pb mut Pb, fb mut Fb, body dense.ID[syntax.Node]) fails Refused 
 		return
 	}
 	let ls = try paramClosers(pb, fb, body)
+	let recv = match try controlCloseRecv(pb, fb, body) {
+	case option.Some as r:
+		r.Value
+	case option.None:
+		-1
+	}
 	for i, l in ls {
+		if l == recv {
+			// A written Close's receiver: its body is its own, and its
+			// resource fields release after it (R3).
+			if i == 0 {
+				emit(fb, mir.Ins{..ins(mir.OExt, -1, -1, -1, -1), S: "ergo_exit_enter"})
+			}
+			try controlCloseParts(pb, fb, l)
+			continue
+		}
 		let c = match try closerClose(pb, fb.locals[l]) {
 		case option.Some as x:
 			x.Value
@@ -1024,6 +1468,179 @@ func paramExits(pb mut Pb, fb mut Fb, body dense.ID[syntax.Node]) fails Refused 
 		let a = try closeAction(pb, fb, c, l)
 		emit(fb, mir.Ins{..ins(mir.OExt, -1, -1, -1, -1), Xs: []int{a}, S: "ergo_on_exit", K: 1})
 	}
+}
+
+// controlCloseRecv is the receiver's local of the written Close whose body
+// is block, when the receiver is a record whose fields hold a resource
+// (controlHoldsParts): every caller of that Close (an explicit x.Close(),
+// an operation type's Close, a frame's release) releases those fields
+// after the body, on every way out of it (resources R3; stage 0's
+// Info.CloseParts, lower/ir_own.go closeMasked). None for any other block.
+func controlCloseRecv(pb mut Pb, fb mut Fb, block dense.ID[syntax.Node]) option.Option[int] fails Refused {
+	let tr = (try parsedOf(pb, fb)).Tree
+	let par = match try parentOf(pb, fb, block) {
+	case option.Some as x:
+		x.Value
+	case option.None:
+		return option.None
+	}
+	let fd = match syntax.ViewOf(tr, par) {
+	case syntax.FuncDecl as d:
+		d
+	case _:
+		return option.None
+	}
+	let mut close = false
+	for f in (try typedOf(pb, fb)).K.Fns {
+		if f.File == fb.file && f.Decl == par {
+			close = f.Close
+		}
+	}
+	if !close {
+		return option.None
+	}
+	let fields = syntax.FieldListOf(tr, syntax.FuncTypeOf(tr, fd.Type).Params).List
+	if syntax.Len(fields) != 1 {
+		return option.None
+	}
+	let pf = syntax.FieldOf(tr, syntax.Item(tr, fields, 0))
+	if syntax.Len(pf.Names) != 1 {
+		return option.None
+	}
+	let pn = try pnode(pb, fb, syntax.Item(tr, pf.Names, 0))
+	let l = match fb.vars.Get(dense.Index(pn)) {
+	case option.Some as x:
+		x.Value
+	case option.None:
+		return option.None
+	}
+	if l < 0 || pb.tab.Types[fb.locals[l]].Kind != mir.KRecord || !(try controlHoldsParts(pb, fb.locals[l], 0)) {
+		return option.None
+	}
+	option.Some{Value: l}
+}
+
+// controlHoldsParts is whether a field of the record t holds a resource
+// this lowering releases: a Closer (closerClose), or a record with no
+// Close of its own whose fields hold one.
+func controlHoldsParts(pb mut Pb, t int, depth int) bool fails Refused {
+	if depth > 16 {
+		return false
+	}
+	let fs = pb.tab.Types[t].Fields
+	for f in fs {
+		if (try closerClose(pb, f.T)) != option.None {
+			return true
+		}
+		if pb.tab.Types[f.T].Kind == mir.KRecord && (try controlHoldsParts(pb, f.T, depth+1)) {
+			return true
+		}
+	}
+	false
+}
+
+// controlCloseParts puts on the exit stack, at the Close's entry, the
+// release of each field of the record l that holds a resource, first
+// declared first, a record field with no Close of its own by its fields
+// in turn: the stack runs them after the body, last declared first, as
+// the Go route's generated release does (R3, R5), on the body's end, a
+// return and a defect's unwind alike. A Close's receiver is read only, so
+// each field read at entry is the one the body leaves.
+func controlCloseParts(pb mut Pb, fb mut Fb, l int) fails Refused {
+	let fs = pb.tab.Types[fb.locals[l]].Fields
+	for i, f in fs {
+		match try closerClose(pb, f.T) {
+		case option.Some as c:
+			let x = newLocal(fb, f.T)
+			emit(fb, ins(mir.OField, x, l, i, -1))
+			let a = try closeAction(pb, fb, c.Value, x)
+			emit(fb, mir.Ins{..ins(mir.OExt, -1, -1, -1, -1), Xs: []int{a}, S: "ergo_on_exit", K: 1})
+		case option.None:
+			if pb.tab.Types[f.T].Kind == mir.KRecord && (try controlHoldsParts(pb, f.T, 0)) {
+				let x = newLocal(fb, f.T)
+				emit(fb, ins(mir.OField, x, l, i, -1))
+				try controlCloseParts(pb, fb, x)
+			}
+		}
+	}
+}
+
+// CloseReleasesItsFieldsAfterItsBodyAsTheGoRoute: a written Close of a
+// record whose fields hold a resource releases them after its body, last
+// declared first, a field record with no Close of its own by its fields
+// in turn and a field with a written Close by that Close (which releases
+// its own fields after its body), for every caller of that Close (an
+// explicit x.Close(), an operation type's Close, the frame's release at
+// its scope's end) and on every way out of the body (its end, an early
+// return; a defect's unwind runs the same exit stack, whose segment the
+// Close's entry opens with one registration per leaf release). The
+// release log equals the Go route's (stage 0's Info.CloseParts, R3),
+// folded here from the drawn shape. A Close has no failure row, so no
+// failure leaves it.
+//
+// Kills 'fromcheck-close-parts-never-released',
+// 'fromcheck-close-parts-released-before-body' and
+// 'fromcheck-close-parts-nested-record-skipped'.
+law CloseReleasesItsFieldsAfterItsBodyAsTheGoRoute(leaves uint8, nested bool, inner bool, early bool, caller uint8) {
+	let n = int(leaves) % 4
+	let how = int(caller) % 3
+	let mut decl = ""
+	let mut init = ""
+	let mut parts = []int{}
+	let mut regs = 0
+	for i in 1..n+1 {
+		decl = decl + "L\(i) tk, "
+		init = init + "L\(i): tk{Id: \(i), N: log}, "
+		parts = parts.Append(10 + i)
+		regs = regs + 1
+	}
+	if nested {
+		decl = decl + "P pair, "
+		init = init + "P: pair{X: tk{Id: 4, N: log}, Y: tk{Id: 5, N: log}}, "
+		parts = parts.Append(14).Append(15)
+		regs = regs + 2
+	}
+	if inner {
+		decl = decl + "I own2, "
+		init = init + "I: own2{T: tk{Id: 6, N: log}, N: log}, "
+		parts = parts.Append(16).Append(97)
+		regs = regs + 1
+	}
+	let use = if how == 0 { "let x = mk(log, q)\n\tx.Close()" } else if how == 1 { "let s Sess = mk(log, q)\n\ts.Close()" } else { "let x = mk(log, q)\n\tlet _ = x.Q" }
+	// An operation type's value runs over core's alias of the prelude's
+	// Closer (controlRunMain); the others over controlFrameStd, whose
+	// program the exit-stack check reads.
+	let closer = (if how == 1 { "core." } else { "" }) + "Closer"
+	let sess = if how == 1 { "type Sess {\n\t..core.Closer,\n\tPeek() int,\n}\n\nfunc Peek(o Rec) int { 1 }\n\n" } else { "" }
+	let src = (if how == 1 { "import core\n" } else { "" }) + "import sync\n\n" + sess + "type tk { Id int, N sync.Ref[int] } implements \(closer)\n\nfunc Close(t tk) {\n\tt.N.Update(func(v int) int { v*100 + 10 + t.Id })\n}\n\ntype pair { X tk, Y tk }\n\ntype own2 { T tk, N sync.Ref[int] } implements \(closer)\n\nfunc Close(o own2) {\n\to.N.Update(func(v int) int { v*100 + 97 })\n}\n\ntype Rec { \(decl)Q bool, N sync.Ref[int] } implements \(if how == 1 { "Sess" } else { closer })\n\nfunc Close(o Rec) {\n\tif o.Q {\n\t\to.N.Update(func(v int) int { v*100 + 98 })\n\t\treturn\n\t}\n\to.N.Update(func(v int) int { v*100 + 99 })\n}\n\nfunc mk(log sync.Ref[int], q bool) Rec {\n\tRec{\(init)Q: q, N: log}\n}\n\nfunc run(log sync.Ref[int], q bool) {\n\t\(use)\n}\n\nfunc Main(argc int) int {\n\tlet log = sync.NewRef[int](0)\n\trun(log, argc > \(if early { 0 } else { 5 }))\n\tlog.Get()\n}\n"
+	// The Go route's sequence: the body's own mark, then the parts, last
+	// declared first.
+	let mut want = if early { 98 } else { 99 }
+	let mut k = parts.Len()
+	for k > 0 {
+		k = k - 1
+		want = want*100 + parts[k]
+	}
+	if how == 1 {
+		let (got, st) = controlRunMain(src)
+		return st == "ok" && got == want
+	}
+	assert controlFrameRun(src) == "\(want)"
+	let (prog, why) = controlDefectProg(src)
+	assert why == ""
+	// The parts are on the exit stack from the Close's entry, one
+	// registration per leaf release, in a segment every way out leaves.
+	let mut marks = "?"
+	for f in prog.Funcs {
+		if strings.Contains(f.Name, "Close") && f.Params == 1 && f.Locals.Len() > 0 && prog.Types.Types[f.Locals[0]].Key == "m.Rec" {
+			marks = controlExitMarks(f)
+		}
+	}
+	if regs == 0 {
+		return marks == ""
+	}
+	let head = "e" + strings.Repeat("o", regs)
+	strings.HasPrefix(marks, head) && marks.Len() > head.Len() && strings.TrimLeft(marks[head.Len():marks.Len()], "l") == ""
 }
 
 // closerExit puts on the exit stack the Close of the Closer record the let
@@ -2000,19 +2617,58 @@ func assign(pb mut Pb, fb mut Fb, a syntax.AssignStmt) fails Refused {
 			return
 		}
 		let mark = fb.backs.Len()
-		try assignLocal(pb, fb, try varOf(pb, fb, lhs), a.Rhs, op)
+		let l = try varOf(pb, fb, lhs)
+		try assignPlace(pb, fb, l, lhs, a.Rhs, op, mark)
 		storeBacks(fb, mark)
 	case syntax.StarExpr:
 		let mark = fb.backs.Len()
-		try assignLocal(pb, fb, try placeRead(pb, fb, lhs), a.Rhs, op)
+		let l = try placeRead(pb, fb, lhs)
+		try assignPlace(pb, fb, l, lhs, a.Rhs, op, mark)
 		storeBacks(fb, mark)
 	case syntax.SelectorExpr as se:
+		let upd = if op == 0 { try selfUpdate(pb, fb, lhs, a.Rhs) } else { -1 }
+		if upd >= 0 && (try nameUnder(pb, fb, se.X)) >= 0 && (try addressable(pb, fb, lhs, true)) {
+			// A self-update of a field of a ref itself (r.f, r a mut
+			// parameter or a shared slot) goes through the field's own
+			// ref: the receiver is read out of it, and the field alone is
+			// emptied right before the update (takeOut). Reading the root
+			// whole would store back, after the update, a copy of the root
+			// taken before the operands: a write an operand makes to
+			// another field of the root would be lost. A deeper place
+			// (r.a.b) reads its chain r.a through r.a's own ref below and
+			// stores it back after the update (selffamily.want).
+			let mark = fb.backs.Len()
+			let r = try placeRef(pb, fb, lhs)
+			fb.take = take{node: upd, base: r, field: refTake, cur: -1}
+			let v = try exprTo(pb, fb, a.Rhs, pb.tab.Types[fb.locals[r]].Elem)
+			takeOut(fb, mark, v)
+			emit(fb, ins(mir.ORefStore, -1, r, v, -1))
+			return
+		}
+		if upd < 0 && (try addressable(pb, fb, lhs, true)) {
+			// A field of a place rooted in a ref is written through its
+			// own ref after the value is evaluated, as Go's p.l.v = e is:
+			// a write the value's evaluation makes to another field of
+			// the root is kept.
+			let r = try placeRef(pb, fb, lhs)
+			let ft = pb.tab.Types[fb.locals[r]].Elem
+			let mut v = try exprTo(pb, fb, a.Rhs, ft)
+			if op != 0 {
+				let cur = newLocal(fb, ft)
+				emit(fb, ins(mir.ORefLoad, cur, r, -1, -1))
+				let d = newLocal(fb, ft)
+				emit(fb, ins(mir.OBin, d, cur, v, op))
+				v = d
+			}
+			emit(fb, ins(mir.ORefStore, -1, r, v, -1))
+			return
+		}
 		let mark = fb.backs.Len()
 		let base = try placeRead(pb, fb, se.X)
 		let fi = try fieldIndex(pb, fb, fb.locals[base], try text(pb, fb, se.Sel))
 		let ft = pb.tab.Types[fb.locals[base]].Fields[fi].T
 		if op == 0 {
-			fb.take = take{node: (try selfUpdate(pb, fb, lhs, a.Rhs)), base: base, field: fi, cur: -1}
+			fb.take = take{node: upd, base: base, field: fi, cur: -1}
 		}
 		let mut v = try exprTo(pb, fb, a.Rhs, ft)
 		takeOut(fb, mark, v)
@@ -2066,20 +2722,206 @@ func argTo(pb mut Pb, fb mut Fb, an dense.ID[syntax.Node], pk dense.ID[store.TKe
 	try exprTo(pb, fb, an, pt)
 }
 
-// mutPlace is the local a mut argument (&p, or a receiver p) names: the
-// place p read by placeRead, its write-backs left on fb.backs for the
-// call to store at both exits (afterCall).
+// mutPlace is the ref a mut argument (&p, or a receiver p) passes: the
+// place p itself, as Go's &p is (placeRef): a local's slot (pinned), a
+// mut parameter's or a shared slot's own ref, and a ref to a field inside
+// it per inline field. A place with an element (xs[i]) or a boxed field
+// in its path has no address that outlives a callback's write to its
+// container: its value is copied into a pinned slot, whose ref is passed,
+// and read back and stored into the place at both exits of the call
+// (afterCall; the place's backs, pushed in argument order, are stored
+// last argument first, so of two arguments of one place the first's
+// write is the place's).
 func mutPlace(pb mut Pb, fb mut Fb, n dense.ID[syntax.Node]) int fails Refused {
-	match syntax.ViewOf((try parsedOf(pb, fb)).Tree, n) {
+	let tr = (try parsedOf(pb, fb)).Tree
+	match syntax.ViewOf(tr, n) {
 	case syntax.ParenExpr as pe:
-		try mutPlace(pb, fb, pe.X)
+		return try mutPlace(pb, fb, pe.X)
 	case syntax.UnaryExpr as u:
 		if syntax.TokKind(try parsedOf(pb, fb), u.Op) != syntax.And {
 			return refuse("mut: an argument that is no place")
 		}
-		try placeRead(pb, fb, u.X)
+		return try mutPlace(pb, fb, u.X)
 	case _:
-		try placeRead(pb, fb, n)
+	}
+	if try addressable(pb, fb, n, false) {
+		return try placeRef(pb, fb, n)
+	}
+	lendSlot(pb, fb, try placeRead(pb, fb, n))
+}
+
+// lendSlot is the ref of a pinned slot that holds the local l's value
+// while a call runs: the slot is the place the call's mut arguments
+// address (a plain local is pinned by no other op, mir.OLocalRef). l is
+// emptied right before the call (releaseFields) and gets the slot's
+// value back, the slot emptied, at both exits of the call (lendBack), so
+// the value has one holder at each step. A second mut argument of one
+// call rooted in l shares the slot (its lendBack pushed already).
+func lendSlot(pb mut Pb, fb mut Fb, l int) int {
+	for b in fb.backs {
+		if b.index == lendBack && b.into == l {
+			return b.from
+		}
+	}
+	let r = pinnedSlot(pb, fb, fb.locals[l])
+	emit(fb, ins(mir.ORefStore, -1, r, l, -1))
+	fb.backs = fb.backs.Append(back{into: l, from: r, field: -1, index: lendBack})
+	r
+}
+
+// MutArgumentIsItsPlace: a mut argument is its place, as Go's &p is.
+// For drawn field values a and b, a drawn k and a drawn index i, one
+// program runs on the interpreter: two fields of a plain local lent to
+// one call (c0), the same after an earlier literal captured the record
+// (c2: a copy per argument would store the record twice, the second
+// store losing the first argument's write), a mut parameter relent to a
+// callee by its field, an element place (copied into a slot and stored
+// back), and a provider's mut receiver reached through an interface
+// value (the copy-out entry over the by-place twin, copyOutEntry), and a
+// field self-update through a mut parameter whose operand writes another
+// field of the record (g.c = g.c.Plus(tick(g)): tick's write is kept).
+// Each equals Go's arithmetic on the drawn values, and each by-place twin
+// of the lowered program lends no argument to copy back. Kills
+// fromcheck-place-twin-placeholder-lends-its-mut-arguments,
+// fromcheck-mutplace-field-ref-of-a-copy,
+// fromcheck-mutplace-index-copy-not-written-back,
+// fromcheck-mutplace-shim-does-not-copy-back and
+// fromcheck-mutplace-field-self-update-reads-the-root-whole.
+law MutArgumentIsItsPlace(x int, y int, z int, w int) {
+	let a = (x%50 + 50) % 50
+	let b = (y%50 + 50) % 50
+	let k = 1 + (z%9+9)%9
+	let i = (w%3 + 3) % 3
+	assert closureLoopRun(mutPlaceSrc(a, b, k, i)) == mutPlaceWant(a, b, k, i)
+	// Every by-place twin takes its mut parameters as refs and lends
+	// nothing to copy back (MutArgs all false).
+	let (lowered, why) = closuresLowered(mutPlaceSrc(a, b, k, i), "")
+	assert why == ""
+	match lowered {
+	case option.Some as p:
+		let mut twins = 0
+		for f in p.Value.Funcs {
+			if isPlaceTwin(f.Name) {
+				twins = twins + 1
+				for m in f.MutArgs {
+					assert !m
+				}
+			}
+		}
+		assert twins > 0
+	case option.None:
+	}
+	true
+}
+
+// mutPlaceSrc is MutArgumentIsItsPlace's program.
+func mutPlaceSrc(a int, b int, k int, i int) string {
+	let decls = "type Box { v int }\n\ntype Pair { l Box, r Box }\n\ntype Tally {\n\tmut Add(n int),\n\tTotal() int,\n\tsealed(),\n}\n\ntype Acc { sum int } implements Tally\n\nfunc Add(a mut Acc, n int) { a.sum = a.sum*2 + n }\n\nfunc Total(a Acc) int { a.sum }\n\nfunc sealed(a Acc) { let _ = a }\n\nfunc each(body func()) { body() }\n\nfunc two(x mut Box, y mut Box) {\n\tx.v = x.v + 1\n\ty.v = y.v * 2\n\tx.v = x.v + y.v\n}\n\nfunc bump(x mut Box, k int) { x.v = x.v*3 + k }\n\nfunc relend(q mut Pair, k int) {\n\tbump(&q.r, k)\n\tq.l.v = q.l.v + q.r.v\n\tbump(&q.l, 1)\n}\n\ntype Cnt { v int }\n\nfunc Plus(c Cnt, x int) Cnt { Cnt{v: c.v*10 + x} }\n\ntype Grid { c Cnt, n int }\n\nfunc tick(g mut Grid) int {\n\tg.n = g.n + 1\n\tg.n\n}\n\nfunc grow(g mut Grid) { g.c = g.c.Plus(tick(g)) }\n\n"
+	let pair = "Pair{l: Box{v: \(a)}, r: Box{v: \(b)}}"
+	let main = "func Main(argc int) string {\n\tlet _ = argc\n\tlet mut p0 = \(pair)\n\ttwo(&p0.l, &p0.r)\n\tlet mut p2 = \(pair)\n\teach(func() { p2.l.v = p2.l.v + 10 })\n\ttwo(&p2.l, &p2.r)\n\tlet mut p3 = \(pair)\n\trelend(&p3, \(k))\n\tlet mut xs = []Box{Box{v: \(a)}, Box{v: \(b)}, Box{v: \(k)}}\n\tbump(&xs[\(i)], \(k))\n\tlet t Tally = Acc{sum: \(a)}\n\tt.Add(\(k))\n\tlet mut g = Grid{c: Cnt{v: 0}, n: \(k)}\n\tgrow(&g)\n\tgrow(&g)\n\t\"\\(p0.l.v) \\(p0.r.v)|\\(p2.l.v) \\(p2.r.v)|\\(p3.l.v) \\(p3.r.v)|\\(xs[0].v) \\(xs[1].v) \\(xs[2].v)|\\(t.Total())|\\(g.n) \\(g.c.v)\"\n}\n"
+	decls + main
+}
+
+// mutPlaceWant is what Go prints for mutPlaceSrc(a, b, k, i).
+func mutPlaceWant(a int, b int, k int, i int) string {
+	let r3 = b*3 + k
+	let mut xs = []int{a, b, k}
+	xs[i] = xs[i]*3 + k
+	"\(a + 1 + 2*b) \(2 * b)|\(a + 11 + 2*b) \(2 * b)|\(3*(a+r3) + 1) \(r3)|\(xs[0]) \(xs[1]) \(xs[2])|\(2*a + k)|\(k + 2) \((k+1)*10 + k + 2)"
+}
+
+// addressable is whether the place n has an address placeRef takes:
+// names, parentheses, dereferences and inline fields of a record, rooted
+// in a local, a mut parameter or a shared slot (viaRef: rooted in a ref,
+// a mut parameter or a shared slot, only).
+func addressable(pb mut Pb, fb mut Fb, n dense.ID[syntax.Node], viaRef bool) bool fails Refused {
+	let tr = (try parsedOf(pb, fb)).Tree
+	match syntax.ViewOf(tr, n) {
+	case syntax.ParenExpr as pe:
+		try addressable(pb, fb, pe.X, viaRef)
+	case syntax.StarExpr as st:
+		try addressable(pb, fb, st.X, viaRef)
+	case syntax.SelectorExpr as se:
+		if !(try addressable(pb, fb, se.X, viaRef)) {
+			return false
+		}
+		let bt = try placeType(pb, fb, se.X)
+		if pb.tab.Types[bt].Kind != mir.KRecord {
+			return false
+		}
+		!mir.Boxed(pb.tab, bt, try fieldIndex(pb, fb, bt, try text(pb, fb, se.Sel)))
+	case syntax.Name:
+		match bind.ResolutionOf((try typedOf(pb, fb)).K.U, (try typedOf(pb, fb)).K.Ps, try pnode(pb, fb, n)) {
+		case bind.Declared as dc:
+			match fb.vars.Get(dense.Index(dc.At)) {
+			case option.Some as l:
+				if l.Value < 0 {
+					return try addressable(pb, fb, syntax.NodeAt(tr, -1-l.Value), viaRef)
+				}
+				!viaRef || fb.refs.Get(dense.Index(dc.At)) != option.None
+			case option.None:
+				false
+			}
+		case _:
+			false
+		}
+	case _:
+		false
+	}
+}
+
+// placeType is the mir type of the value at the addressable place n.
+func placeType(pb mut Pb, fb mut Fb, n dense.ID[syntax.Node]) int fails Refused {
+	let tr = (try parsedOf(pb, fb)).Tree
+	match syntax.ViewOf(tr, n) {
+	case syntax.ParenExpr as pe:
+		try placeType(pb, fb, pe.X)
+	case syntax.StarExpr as st:
+		try placeType(pb, fb, st.X)
+	case syntax.SelectorExpr as se:
+		let bt = try placeType(pb, fb, se.X)
+		pb.tab.Types[bt].Fields[try fieldIndex(pb, fb, bt, try text(pb, fb, se.Sel))].T
+	case _:
+		try placePath(pb, fb, n)
+	}
+}
+
+// placeRef is the ref of the addressable place n (addressable): a
+// shared slot's or a mut parameter's own ref, or a plain local's lent
+// slot (lendSlot), then one ORefField per field, Go's &p.l.v.
+func placeRef(pb mut Pb, fb mut Fb, n dense.ID[syntax.Node]) int fails Refused {
+	let tr = (try parsedOf(pb, fb)).Tree
+	match syntax.ViewOf(tr, n) {
+	case syntax.ParenExpr as pe:
+		try placeRef(pb, fb, pe.X)
+	case syntax.StarExpr as st:
+		try placeRef(pb, fb, st.X)
+	case syntax.SelectorExpr as se:
+		let base = try placeRef(pb, fb, se.X)
+		let bt = pb.tab.Types[fb.locals[base]].Elem
+		let fi = try fieldIndex(pb, fb, bt, try text(pb, fb, se.Sel))
+		let r = newLocal(fb, mir.RefOf(&pb.tab, pb.tab.Types[bt].Fields[fi].T))
+		emit(fb, ins(mir.ORefField, r, base, fi, -1))
+		r
+	case syntax.Name:
+		match bind.ResolutionOf((try typedOf(pb, fb)).K.U, (try typedOf(pb, fb)).K.Ps, try pnode(pb, fb, n)) {
+		case bind.Declared as dc:
+			match fb.vars.Get(dense.Index(dc.At)) {
+			case option.Some as l:
+				if l.Value < 0 {
+					return try placeRef(pb, fb, syntax.NodeAt(tr, -1-l.Value))
+				}
+				if fb.refs.Get(dense.Index(dc.At)) != option.None {
+					return l.Value
+				}
+				return lendSlot(pb, fb, l.Value)
+			case option.None:
+			}
+		case _:
+		}
+		refuse("mut: &(try text(pb, fb, n)) is no local or mut parameter")
+	case _:
+		refuse("place: kind (syntax.KindOf(tr, n))")
 	}
 }
 
@@ -2260,13 +3102,14 @@ func localPlace(pb mut Pb, fb mut Fb, n dense.ID[syntax.Node]) int fails Refused
 
 // back stores a place's local into its container after the local
 // changed: into.field := from, or into[index] := from when field < 0, or
-// through the ref into when index is refBack; when index is loadBack, it
-// reads the ref from back into the local into (refArg).
+// through the ref into when index is refBack; when index is lendBack, it
+// reads the slot whose ref is from back into the local into and empties
+// the slot (lendSlot), and releaseFields empties into before the call.
 type back { into int, from int, field int, index int }
 
 let refBack = -2
 
-let loadBack = -3
+let lendBack = -3
 
 // isRef is whether the name n is bound in a slot (fb.refs).
 func isRef(pb mut Pb, fb mut Fb, n dense.ID[syntax.Node]) bool fails Refused {
@@ -2292,6 +3135,17 @@ func placeRead(pb mut Pb, fb mut Fb, n dense.ID[syntax.Node]) int fails Refused 
 	case syntax.StarExpr as st:
 		try placeRead(pb, fb, st.X)
 	case syntax.SelectorExpr as se:
+		// A field of a place rooted in a ref is read and written through
+		// its own ref (Go's p.l.v through a pointer): a callback's write
+		// to another field of the root, between this read and the write
+		// back, is kept.
+		if try addressable(pb, fb, n, true) {
+			let r = try placeRef(pb, fb, n)
+			let t = newLocal(fb, pb.tab.Types[fb.locals[r]].Elem)
+			emit(fb, ins(mir.ORefLoad, t, r, -1, -1))
+			fb.backs = fb.backs.Append(back{into: r, from: t, field: -1, index: refBack})
+			return t
+		}
 		let base = try placeRead(pb, fb, se.X)
 		let bt = pb.tab.Types[fb.locals[base]]
 		if bt.Kind != mir.KRecord && bt.Kind != mir.KTuple {
@@ -2354,6 +3208,16 @@ func releasable(fb mut Fb, mark int) bool {
 // copied whole each time; the backs store it back at each exit. A place
 // one of keep (the write's other operands) is or holds is left as it is.
 func releaseFields(fb mut Fb, mark int, keep []int) {
+	// A local lent through a slot (lendSlot) is emptied: the slot holds
+	// its value's one count while the call runs, unless the call also
+	// passes the local itself.
+	for b in fb.backs[mark:fb.backs.Len()] {
+		if b.index == lendBack && !slices.Contains(keep, b.into) {
+			let z = newLocal(fb, fb.locals[b.into])
+			emit(fb, ins(mir.OZero, z, -1, -1, -1))
+			emit(fb, ins(mir.OMove, b.into, z, -1, -1))
+		}
+	}
 	if !releasable(fb, mark) {
 		return
 	}
@@ -2380,6 +3244,10 @@ func releaseFields(fb mut Fb, mark int, keep []int) {
 type take { node int, base int, field int, cur int }
 
 let noTake = take{node: -1, base: -1, field: -1, cur: -1}
+
+// refTake is a take's field when base is the ref of the place the
+// self-update writes (a field rooted in a ref), not a record local.
+let refTake = -2
 
 // selfUpdate is the receiver of rhs, as a node index, when the assignment
 // lhs = rhs is a self-update p = p.M(args), p a chain of fields from a
@@ -2470,6 +3338,18 @@ func samePlace(pb mut Pb, fb mut Fb, x dense.ID[syntax.Node], y dense.ID[syntax.
 // readTaken reads a self-update's receiver out of the place the
 // assignment writes (fb.take), the base local placeRead left.
 func readTaken(pb mut Pb, fb mut Fb) int {
+	if fb.take.field == refTake {
+		let r = newLocal(fb, pb.tab.Types[fb.locals[fb.take.base]].Elem)
+		emit(fb, ins(mir.ORefLoad, r, fb.take.base, -1, -1))
+		fb.take = take{..fb.take, node: -1, cur: r}
+		return r
+	}
+	if fb.take.field < 0 {
+		// A whole place (assignPlace): its local is the receiver.
+		let w = fb.take.base
+		fb.take = take{..fb.take, node: -1, cur: w}
+		return w
+	}
 	let t = newLocal(fb, pb.tab.Types[fb.locals[fb.take.base]].Fields[fb.take.field].T)
 	emit(fb, ins(mir.OField, t, fb.take.base, fb.take.field, -1))
 	fb.take = take{..fb.take, node: -1, cur: t}
@@ -2496,9 +3376,16 @@ func takeOut(fb mut Fb, mark int, v int) {
 	}
 	fb.code = fb.code[0 : fb.code.Len()-1]
 	releaseFields(fb, mark, []int{})
-	let z = newLocal(fb, fb.locals[t.cur])
-	emit(fb, ins(mir.OZero, z, -1, -1, -1))
-	emit(fb, ins(mir.OSetField, t.base, z, t.field, -1))
+	if t.field == refTake {
+		let z = newLocal(fb, fb.locals[t.cur])
+		emit(fb, ins(mir.OZero, z, -1, -1, -1))
+		emit(fb, ins(mir.ORefStore, -1, t.base, z, -1))
+	}
+	if t.field >= 0 {
+		let z = newLocal(fb, fb.locals[t.cur])
+		emit(fb, ins(mir.OZero, z, -1, -1, -1))
+		emit(fb, ins(mir.OSetField, t.base, z, t.field, -1))
+	}
 	emit(fb, last)
 }
 
@@ -2527,12 +3414,34 @@ func emitBacks(fb mut Fb, bs []back) {
 			emit(fb, ins(mir.OSetField, b.into, b.from, b.field, -1))
 		} else if b.index == refBack {
 			emit(fb, ins(mir.ORefStore, -1, b.into, b.from, -1))
-		} else if b.index == loadBack {
+		} else if b.index == lendBack {
 			emit(fb, ins(mir.ORefLoad, b.into, b.from, -1, -1))
+			let z = newLocal(fb, fb.locals[b.into])
+			emit(fb, ins(mir.OZero, z, -1, -1, -1))
+			emit(fb, ins(mir.ORefStore, -1, b.from, z, -1))
 		} else {
 			emit(fb, ins(mir.OSetIndex, b.into, b.from, b.index, -1))
 		}
 	}
+}
+
+// entryCall emits the call i of a function the lowering makes (a
+// copy-out entry or a by-place twin over an extern, fromcheck.ergo),
+// whose callee fails with failset, as fallibleCall does a call of the
+// source: the mut arguments' places stored at both exits (afterCall,
+// from mark), each failure passed on as the function's own. It names no
+// source node: no try or catch of the source is around it.
+func entryCall(pb mut Pb, fb mut Fb, i mir.Ins, failset []int, mark int) fails Refused {
+	releaseFields(fb, mark, i.Xs)
+	if failset.Len() == 0 {
+		emit(fb, i)
+		afterCall(fb, mark)
+		return
+	}
+	let h = handler{node: -1, label: newLabel(fb), local: newLocal(fb, failUnion(pb, failset)), failset: failset, viaWith: false}
+	emit(fb, mir.Ins{..i, B: h.label, C: h.local})
+	afterCall(fb, mark)
+	try passOn(pb, fb, h, option.None)
 }
 
 // afterCall stores the places of the mut arguments of the call just
@@ -2562,6 +3471,70 @@ func afterCall(fb mut Fb, mark int) {
 }
 
 // assignLocal stores rhs (op it with the old value unless op is 0) in l.
+// assignPlace is assignLocal for the local l a whole place lhs was read
+// into (varOf, placeRead). When the place was read through a ref (a mut
+// parameter of a by-place twin, a shared slot: backs pushed since mark)
+// and the assignment is a self-update of it, *b = (*b).Append(x), the
+// receiver is l itself, and the ref's slot is emptied after every operand
+// is evaluated, right before the update (takeOut): l then holds the
+// value's only count and the update writes it in place where the slot's
+// count would copy it whole on every call.
+func assignPlace(pb mut Pb, fb mut Fb, l int, lhs dense.ID[syntax.Node], rhs dense.ID[syntax.Node], op int, mark int) fails Refused {
+	if op != 0 || fb.backs.Len() == mark {
+		try assignLocal(pb, fb, l, rhs, op)
+		return
+	}
+	let upd = try wholeSelfUpdate(pb, fb, lhs, rhs)
+	if upd < 0 {
+		try assignLocal(pb, fb, l, rhs, op)
+		return
+	}
+	fb.take = take{node: upd, base: l, field: -1, cur: -1}
+	let v = try exprTo(pb, fb, rhs, fb.locals[l])
+	takeOut(fb, mark, v)
+	emit(fb, ins(mir.OMove, l, v, -1, -1))
+}
+
+// wholeSelfUpdate is the receiver of rhs, as a node index, when lhs = rhs
+// is a self-update p = p.M(args) of a whole place, p a name under
+// parentheses and dereferences (*b, b), else -1.
+func wholeSelfUpdate(pb mut Pb, fb mut Fb, lhs dense.ID[syntax.Node], rhs dense.ID[syntax.Node]) int fails Refused {
+	let tr = (try parsedOf(pb, fb)).Tree
+	let ce = match syntax.ViewOf(tr, rhs) {
+	case syntax.CallExpr as c:
+		c
+	case _:
+		return -1
+	}
+	let recv = match syntax.ViewOf(tr, ce.Fun) {
+	case syntax.SelectorExpr as se:
+		se.X
+	case _:
+		return -1
+	}
+	let k = try nameUnder(pb, fb, lhs)
+	if k < 0 || k != (try nameUnder(pb, fb, recv)) {
+		return -1
+	}
+	dense.Index(recv)
+}
+
+// nameUnder is the binding of the name n is under parentheses and
+// dereferences, or -1.
+func nameUnder(pb mut Pb, fb mut Fb, n dense.ID[syntax.Node]) int fails Refused {
+	let tr = (try parsedOf(pb, fb)).Tree
+	match syntax.ViewOf(tr, n) {
+	case syntax.ParenExpr as pe:
+		try nameUnder(pb, fb, pe.X)
+	case syntax.StarExpr as st:
+		try nameUnder(pb, fb, st.X)
+	case syntax.Name:
+		try bindingOf(pb, fb, n)
+	case _:
+		-1
+	}
+}
+
 func assignLocal(pb mut Pb, fb mut Fb, l int, rhs dense.ID[syntax.Node], op int) fails Refused {
 	let t = fb.locals[l]
 	let v = try exprTo(pb, fb, rhs, if op == mir.BShl || op == mir.BShr { -1 } else { t })
@@ -2909,6 +3882,56 @@ let controlFrameCloserSrc = "import sync\n\ntype Capture { closes sync.Ref[int] 
 law FrameEndClosesItsCapturedCloser() {
 	let got = controlFrameRun(controlFrameCloserSrc)
 	assert got == "1"
+	true
+}
+
+// controlLendSrc lends a Closer let to touch, whose parameter is not
+// own, and reads the Ref its Close counts on after the frame ended: the
+// frame that bound it closes it once (resources R5, R17). Owned's Close
+// lends its own operand to bump: that Close is its release, run once.
+let controlLendSrc = "import sync\n\ntype Capture { closes sync.Ref[int] } implements Closer\n\nfunc Close(c Capture) {\n\tc.closes.Update(func(v int) int { v + 1 })\n}\n\nfunc touch(c Capture, n int) int { c.closes.Get() + n }\n\nfunc held(closes sync.Ref[int], n int) int {\n\tlet c = Capture{closes: closes}\n\ttouch(c, n)\n}\n\ntype Owned { closes sync.Ref[int] } implements Closer\n\nfunc Close(o own Owned) {\n\tbump(o)\n}\n\nfunc bump(o Owned) {\n\to.closes.Update(func(v int) int { v + 1 })\n}\n\nfunc owned(closes sync.Ref[int]) {\n\tlet o = Owned{closes: closes}\n\tlet _ = o.closes\n}\n\nfunc Main(argc int) int {\n\tlet closes = sync.NewRef[int](0)\n\tlet got = held(closes, argc)\n\towned(closes)\n\tgot*10 + closes.Get()\n}\n"
+
+// LentCloserIsClosedByItsFrame: a Closer let whose only use besides a
+// field read is a lend to a parameter that is not own is closed once at
+// its block's end, as the Go lowering closes it (resources R5, R17):
+// held lends c to touch, which reads 0 closes; owned's o is closed
+// once, its Close lending it on without closing it again; Main reads 2.
+//
+// Kills 'fromcheck-lent-closer-argument-leaks' and
+// 'fromcheck-close-releases-its-own-operand'.
+law LentCloserIsClosedByItsFrame() {
+	assert controlFrameRun(controlLendSrc) == "12"
+	true
+}
+
+// controlMovedSrc spawns a Set member whose trailing block captures a
+// Closer let of spawn, a frame whose Set is its parameter, so the
+// capture moves into the task (resources R12, R27). The member reads
+// the closes before its lend to touch; mode 0 ends it, mode 1 parks it
+// on a queue its Set's Stop ends, mode 2 dies. Main reads what the member
+// saw times 10 plus the closes once the Set ended.
+func controlMovedSrc(mode int) string {
+	"import queue\nimport sync\n\ntype Closed {}\n\ntype Fail {}\n\ntype Fault { N int }\n\nextern go github.com/cevr/ergo/runtime/v1.Set type Set[E] {\n\truntimeOnly(),\n\t..Closer,\n\tWait() fails E,\n\tStop(),\n\tLen() int,\n}\n\nextern go github.com/cevr/ergo/runtime/v1.TasksNewSetPolicy func newSetPolicy[E](kind int, limit int, decide own func(id int) duration) Set[E]\n\nextern go github.com/cevr/ergo/runtime/v1.TasksGo func Go[E](set Set[E], body own func() fails E defects) fails Closed\n\ntype Capture { closes sync.Ref[int] } implements Closer\n\nfunc Close(c Capture) {\n\tc.closes.Update(func(v int) int { v + 1 })\n}\n\nfunc touch(c Capture) int { 1 }\n\nfunc spawn(set Set[Fail], closes sync.Ref[int], seen sync.Ref[int], q queue.Queue[int]) fails Closed {\n\tlet c = Capture{closes: closes}\n\ttry Go(set) {\n\t\tseen.Set(closes.Get() + touch(c))\n\t\tif \(mode) == 1 {\n\t\t\tlet _ = q.Pop() catch {\n\t\t\tcase queue.Closed:\n\t\t\t\t0\n\t\t\t}\n\t\t}\n\t\tif \(mode) == 2 {\n\t\t\tdie Fault{N: 1}\n\t\t}\n\t}\n}\n\nfunc Main(argc int) int {\n\tlet closes = sync.NewRef[int](0)\n\tlet seen = sync.NewRef[int](0)\n\tlet q = queue.New[int](1)\n\tlet set = newSetPolicy[Fail](1, 0, func(id int) duration { 0ns })\n\tspawn(set, closes, seen, q) catch {\n\tcase Closed:\n\t\treturn -1\n\t}\n\tif \(mode) == 1 {\n\t\tset.Stop()\n\t} else {\n\t\tset.Wait() catch {\n\t\tcase Fail:\n\t\t\treturn -2\n\t\t}\n\t}\n\tseen.Get()*10 + closes.Get()\n}\n"
+}
+
+// CaptureMovedIntoATaskClosesAtItsEnd: a Closer a task.Go or tasks.Go
+// block captures, whose keeper outlives the block that bound it, moves
+// into the task (resources R12, R27): the binding frame leaves it, and
+// the task's frame closes it exactly once at its end, a stop's and a
+// defect's unwind included. The member reads 0 closes after spawn
+// returned (seen 1), and Main reads 1 close after the Set ended, so 11;
+// a stop may reach the member before it begins, which still closes it
+// once.
+//
+// Kills 'fromcheck-task-capture-closed-by-its-binding-frame'.
+law CaptureMovedIntoATaskClosesAtItsEnd(mode uint8) {
+	let m = int(mode % 3)
+	let got = controlFrameRun(controlMovedSrc(m))
+	if m == 1 {
+		assert got == "1" || got == "11"
+	} else {
+		assert got == "11"
+	}
 	true
 }
 

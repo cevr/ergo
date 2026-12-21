@@ -6,7 +6,7 @@ import strings
 
 // JSON is the content mapper of a .json file, for an ergo.mod line
 // "map *.json datafile.JSON": the file read with std json's Reader into a
-// Tree (TreeOf) and emitted (Emit), its package's Value the whole file. A
+// datafileTree (datafileTreeOf) and emitted (datafileEmit), its package's Value the whole file. A
 // UTF-8 byte order mark before the text is passed over. A text that is
 // not one JSON value is one Error at the byte where the reader failed,
 // its line and column in the message, and no source; a collision's Error
@@ -20,7 +20,7 @@ func JSON(input content.ContentInput) content.MappedErgo {
 	case json.Malformed as m:
 		return jsonFailed(input.Bytes, skip+m.Offset, m.Reason)
 	}
-	let t = TreeOf(r) catch {
+	let t = datafileTreeOf(r) catch {
 	case codec.WireWrongKind as w:
 		return jsonFailed(input.Bytes, skip, w.Path+": "+w.Want)
 	}

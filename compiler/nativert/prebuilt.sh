@@ -3,9 +3,10 @@
 # deterministic objects and writes them as generated hex byte tables, one
 # per target: compiler/nativert/prebuilt_linux_amd64.ergo and
 # compiler/nativert/prebuilt_linux_arm64.ergo (ELF64), the hosted
-# compiler/nativert/prebuilt_linux_amd64_hosted.ergo (HostedLinux()'s units
+# compiler/nativert/prebuilt_linux_amd64_hosted.ergo and
+# compiler/nativert/prebuilt_linux_arm64_hosted.ergo (HostedLinux()'s units
 # with HostedLinuxFlags(), from hosted.ergo: position independent, against
-# libc's headers, for a dynamic executable), and
+# libc's headers, for a dynamic executable; set_hosted_target), and
 # compiler/nativert/prebuilt_darwin_arm64.ergo (Mach-O64 arm64, on a
 # darwin/arm64 Mac only). It mirrors scripts/nativert-prebuilt/main.go: the
 # header list, freestanding unit list, compiler flags and darwin/arm64's
@@ -18,6 +19,7 @@
 #   sh compiler/nativert/prebuilt.sh                      # write every table this host can build
 #   sh compiler/nativert/prebuilt.sh --target linux/arm64 # write one table
 #   sh compiler/nativert/prebuilt.sh --target linux/amd64-hosted
+#   sh compiler/nativert/prebuilt.sh --target linux/arm64-hosted
 #   sh compiler/nativert/prebuilt.sh --check              # exit 1 if stale
 #   sh compiler/nativert/prebuilt.sh --self-test          # generator self test
 #
@@ -125,20 +127,10 @@ set_target() {
       TARGET_COMPILER_LET=prebuiltLinuxAmd64Compiler
       ;;
     linux/amd64-hosted)
-      TARGET_NAME=linux/amd64-hosted
-      TARGET_DIR=amd64-hosted
-      TARGET_CC=cc
-      TARGET_OUT=compiler/nativert/prebuilt_linux_amd64_hosted.ergo
-      TARGET_MACHINE=62
-      TARGET_OBJS_FUNC=PrebuiltLinuxAmd64Hosted
-      TARGET_NAMES_FUNC=PrebuiltLinuxAmd64HostedNames
-      TARGET_OBJ_PREFIX=prebuiltLinuxAmd64HostedObj
-      TARGET_FLAGS=
-      TARGET_SHARED=0
-      TARGET_HOSTED=1
-      TARGET_PIN_NAME=linux/amd64
-      TARGET_COMPILER_LET=prebuiltLinuxAmd64HostedCompiler
-      TARGET_FLAGS_LET=prebuiltLinuxAmd64HostedFlags
+      set_hosted_target amd64
+      ;;
+    linux/arm64-hosted)
+      set_hosted_target arm64
       ;;
     linux/arm64)
       TARGET_NAME=linux/arm64
@@ -176,6 +168,27 @@ set_target() {
       die "no target $1"
       ;;
   esac
+}
+
+# set_hosted_target configures the hosted Linux table of machine $1 (amd64
+# or arm64): the freestanding linux/$1 target's compiler, machine and
+# target flags, built from HostedLinux()'s units with HostedLinuxFlags(),
+# pinned to linux/$1's compiler.
+set_hosted_target() {
+  set_target "linux/$1"
+  sht_first=$(printf '%s' "$1" | cut -c1 | tr 'abcdefghijklmnopqrstuvwxyz' 'ABCDEFGHIJKLMNOPQRSTUVWXYZ')
+  sht_arch="$sht_first$(printf '%s' "$1" | cut -c2-)"
+  TARGET_NAME=linux/$1-hosted
+  TARGET_DIR=$1-hosted
+  TARGET_OUT=compiler/nativert/prebuilt_linux_$1_hosted.ergo
+  TARGET_OBJS_FUNC=PrebuiltLinux"$sht_arch"Hosted
+  TARGET_NAMES_FUNC=PrebuiltLinux"$sht_arch"HostedNames
+  TARGET_OBJ_PREFIX=prebuiltLinux"$sht_arch"HostedObj
+  TARGET_SHARED=0
+  TARGET_HOSTED=1
+  TARGET_PIN_NAME=linux/$1
+  TARGET_COMPILER_LET=prebuiltLinux"$sht_arch"HostedCompiler
+  TARGET_FLAGS_LET=prebuiltLinux"$sht_arch"HostedFlags
 }
 
 look_tool() {
@@ -1072,20 +1085,17 @@ main() {
     elif [ "$check" = 1 ]; then
       # The Mac-only table cannot be rebuilt here: its drift is reported
       # before the Linux tables a Linux host can rebuild.
-      TARGET_LIST="darwin/arm64 linux/amd64 linux/amd64-hosted linux/arm64"
+      TARGET_LIST="darwin/arm64 linux/amd64 linux/amd64-hosted linux/arm64 linux/arm64-hosted"
     else
-      TARGET_LIST="linux/amd64 linux/amd64-hosted linux/arm64 darwin/arm64"
+      TARGET_LIST="linux/amd64 linux/amd64-hosted linux/arm64 linux/arm64-hosted darwin/arm64"
     fi
   else
     case "$sel" in
-      linux/amd64|linux/amd64-hosted|linux/arm64|darwin/arm64)
+      linux/amd64|linux/amd64-hosted|linux/arm64|linux/arm64-hosted|darwin/arm64)
         TARGET_LIST=$sel
         ;;
-      linux/arm64-hosted)
-        die "linux/arm64-hosted waits on EXTERNC-EMIT-AAPCS64-LINUX (the AAPCS64 Linux emitter): no hosted arm64 table yet"
-        ;;
       *)
-        die "unknown -target \"$sel\" (want linux/amd64, linux/amd64-hosted, linux/arm64, darwin/arm64, or none for every table)"
+        die "unknown -target \"$sel\" (want linux/amd64, linux/amd64-hosted, linux/arm64, linux/arm64-hosted, darwin/arm64, or none for every table)"
         ;;
     esac
   fi

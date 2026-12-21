@@ -1,21 +1,120 @@
+import compiler/check/bind
+import compiler/check/infer
 import compiler/check/store
+import compiler/check/types
+import compiler/syntax
 import dense
+import option
 import strings
 
-// noTextForm is whether an interpolated part of type ty is data with no
-// text form in v1 (the Go checker's textForm, D-E6): a record of the
-// package with fields, a slice or a Map. A union, a tuple, an imported
-// type and a type parameter are not read here.
-func noTextForm(s store.Store, k Pkg, ty dense.ID[store.TKey]) bool {
-	let kd = store.KindOfType(s, ty)
-	if kd == store.KSlice || kd == store.KMap {
-		return true
+// textFormLine is which of the Go checker's three lines an interpolated
+// part gets, read as its textForm (internal/stage0/check/expr.go:402,
+// D-E6) reads the part's underlying type, every level of definition
+// unwrapped:
+//
+//   - a basic type has a text form (textFormHas);
+//   - a record, a union or a variant, a tuple, a slice, an array or a Map
+//     is data whose text form is not derived yet: S109 "has no text form
+//     yet" (textFormData);
+//   - a type parameter has none in v1, whatever its constraint: S109 with
+//     its own text (textFormParam);
+//   - any other type (a function, an operation type, a machine, a
+//     pointer, an extern handle) never has one: S108 (textFormNever).
+//
+// A type of the package, of an import the program holds or of a foreign
+// entry is read alike, from its declaring package's facts. A type the
+// checker cannot read (a declaration with no declared type, such as a
+// derive, or a package held only as its interface) is textFormHas: no
+// finding where the facts are missing.
+type textFormLine = textFormHas | textFormData | textFormParam | textFormNever
+
+// textFormHas is a part with a text form: no finding.
+type textFormHas {}
+
+// textFormData is a part of data with no text form yet: S109.
+type textFormData {}
+
+// textFormParam is a part of a type parameter's type: S109, its own text.
+type textFormParam {}
+
+// textFormNever is a part of a type that never has a text form: S108.
+type textFormNever {}
+
+// textFormOf is the line an interpolated part of type ty gets.
+func textFormOf(s store.Store, k Pkg, ty dense.ID[store.TKey]) textFormLine {
+	textFormNone(s, k, ty, 0)
+}
+
+// textFormNone is textFormOf at depth, the levels of definition already
+// unwrapped (bounded, so a cycle the binder let through ends).
+func textFormNone(s store.Store, k Pkg, ty dense.ID[store.TKey], depth int) textFormLine {
+	let u = infer.Unmarked(s, ty)
+	let kd = store.KindOfType(s, u)
+	if kd == store.KSlice || kd == store.KMap || kd == store.KTuple || kd == store.KArray {
+		return textFormData
 	}
-	if kd != store.KNamed {
-		return false
+	if kd == store.KParam {
+		return textFormParam
 	}
-	let r = recOf(s, k, store.TypeNameText(s, store.ArgOf(s, ty)))
-	r >= 0 && !k.Recs[r].Op && !k.Recs[r].Derived && k.Recs[r].Fields.Len() > 0
+	if kd == store.KSig || kd == store.KPointer {
+		return textFormNever
+	}
+	if depth > 16 || (kd != store.KNamed && kd != store.KInstance && kd != store.KForeign) {
+		return textFormHas
+	}
+	match lookupTypeDeclRef(s, k, u) {
+	case option.Some{Value: ref}:
+		if ref.Import == uint32(0) {
+			let di = int(ref.Decl)
+			return if di >= 0 && di < k.facts.decls.Len() { textFormDecl(s, k, k.facts.decls[di], depth) } else { textFormHas }
+		}
+		let imp = int(ref.Import)
+		if imp > k.Ifaces.Len() || int(ref.Decl) >= k.Ifaces[imp-1].Decls.Len() {
+			return textFormHas
+		}
+		textFormDep(k, k.Ifaces[imp-1].Path, k.Ifaces[imp-1].Decls[int(ref.Decl)].Name, depth)
+	case option.None:
+		let f = foreignIdxOf(s, u)
+		if f >= 0 && f < k.Foreign.Len() { textFormDep(k, k.Foreign[f].Path, k.Foreign[f].Name, depth) } else { textFormHas }
+	}
+}
+
+// textFormDep is textFormOf of the type the package path declares as
+// name: read from that package's facts when the program holds it, and
+// textFormHas when it holds only its interface.
+func textFormDep(k Pkg, path string, name string, depth int) textFormLine {
+	let di = depIdxForPath(k, path)
+	if di < 0 {
+		return textFormHas
+	}
+	let d = k.Deps[di]
+	match store.Lookup(d.S, name) {
+	case option.Some{Value: dd}:
+		let ddi = dense.Index(dd)
+		if ddi >= 0 && ddi < d.K.facts.decls.Len() { textFormDecl(d.S, d.K, d.K.facts.decls[ddi], depth) } else { textFormHas }
+	case option.None:
+		textFormHas
+	}
+}
+
+// textFormDecl is textFormOf of a type of the declaration fact f (in ds
+// and dk): an operation type and a machine never have a text form; a
+// record or a variant and a union are data; a declared type is read in
+// turn, in the declaring package (a defined type is never over a type
+// parameter, S108, so an instance's operands are not read).
+func textFormDecl(ds store.Store, dk Pkg, f declFact, depth int) textFormLine {
+	if f.isOp || f.isMachine {
+		return textFormNever
+	}
+	if f.isStruct || f.isUnion {
+		return textFormData
+	}
+	match dense.Unpack(f.underT) {
+	case option.Some{Value: ut}:
+		textFormNone(ds, dk, ut, depth+1)
+	case option.None:
+		textFormHas
+	}
 }
 
 // SliceHasNoTextForm: a slice has no text form in v1, so interpolating
@@ -30,4 +129,153 @@ test SliceHasNoTextForm {
 test RecordHasNoTextForm {
 	let src = "type Rec { V int }\nfunc f(r Rec) string { \"\\(r)\" }\n"
 	assert typerDiags(src) == "\(strings.Index(src, "\\(r)") + 2) S109 a value of type Rec has no text form yet; interpolate one of its fields, or wait for derived text forms"
+}
+
+// AnInterpolatedPartHasNoTextFormExactlyWhereStageZeroSaysSo: an
+// interpolated part is S109 at the part exactly where the Go checker's
+// textForm (internal/stage0/check/expr.go:402, D-E6) gives it, for a type
+// of the package and the same type of an import alike. Its rule reads the
+// part's underlying type, every level of definition unwrapped: a basic
+// type has a text form; a record (empty or not, generic or not), a union,
+// a tuple, a slice or a Map is data, S109 "a value of type T has no text
+// form yet"; an operation type is S108, not S109. The rows are the ones
+// measured on both checkers (bin/ergo check, a two-package module).
+law AnInterpolatedPartHasNoTextFormExactlyWhereStageZeroSaysSo(pick uint8, imported bool) {
+	let rows = []textFormRow{
+		textFormRow{decl: "type Rec { V int }\n", typ: "Rec", refused: true},
+		textFormRow{decl: "type Empty {}\n", typ: "Empty", refused: true},
+		textFormRow{decl: "type Rec { V int }\ntype Def Rec\n", typ: "Def", refused: true},
+		textFormRow{decl: "type Rec { V int }\ntype Def Rec\ntype Def2 Def\n", typ: "Def2", refused: true},
+		textFormRow{decl: "type Ints []int\n", typ: "Ints", refused: true},
+		textFormRow{decl: "type Gen[T] { V T }\n", typ: "Gen[int]", refused: true},
+		textFormRow{decl: "type A { V int }\ntype B { W int }\ntype U = A | B\n", typ: "U", refused: true},
+		textFormRow{decl: "type Cel float64\n", typ: "Cel", refused: false},
+		textFormRow{decl: "type Op { Get() int }\n", typ: "Op", refused: false},
+		textFormRow{decl: "", typ: "(int, string)", refused: true},
+		textFormRow{decl: "", typ: "[]int", refused: true},
+		textFormRow{decl: "", typ: "int", refused: false},
+	}
+	let r = rows[int(pick)%rows.Len()]
+	let lib = imported && r.decl != ""
+	let typ = if lib { textFormQualify(r.typ) } else { r.typ }
+	let main = if lib { "import lib\n" } else { r.decl }
+	let src = main + "func f(x \(typ)) string { \"\\(x)\" }\n"
+	let got = textFormS109(textFormDiags(if lib { r.decl } else { "" }, src))
+	let want = if r.refused { "\(strings.Index(src, "\\(x)") + 2) S109 a value of type \(typ) has no text form yet; interpolate one of its fields, or wait for derived text forms" } else { "" }
+	got == want
+}
+
+// AnInterpolatedOperationTypeOrTypeParameterGetsStageZerosLine: an
+// interpolated part gets the one finding the Go checker's textForm
+// (internal/stage0/check/expr.go:402, D-E6) gives it, its code, text and
+// offset, for a type of the package and the same type of an import
+// alike, read by textFormLine: none for a basic type or a type defined
+// over one; S109 "has no text form yet" for data; S109 with its own text
+// for a type parameter; S108 "has no text form" for an operation type, a
+// function type, a type defined over a function type and an extern
+// handle (std's atomic.Int64 is one; stage 0 refuses an extern outside
+// std at its declaration, so the row's extern in lib stands for std's).
+// A type defined over an operation type is refused at its declaration
+// (S108, types.md, Defined types) and is not drawn. The rows are the ones
+// measured on both checkers (bin/ergo check, a two-package module).
+law AnInterpolatedOperationTypeOrTypeParameterGetsStageZerosLine(pick uint8, imported bool) {
+	let yet = "has no text form yet; interpolate one of its fields, or wait for derived text forms"
+	let never = "has no text form; interpolate a value of a basic type or of a type defined over one (grammar.md, Literals 5)"
+	let param = "has no text form yet: a type parameter has no text form in v1; interpolate a value of a basic type, or wait for derived text forms"
+	let rows = []textFormLineRow{
+		textFormLineRow{decl: "type Op { Get() int }\n", typ: "Op", code: "S108", text: never},
+		textFormLineRow{decl: "type Fn func(int) int\n", typ: "Fn", code: "S108", text: never},
+		textFormLineRow{decl: "extern go example.com/h.Handle type Handle {\n\tLoad() int64,\n}\n", typ: "Handle", code: "S108", text: never},
+		textFormLineRow{decl: "", typ: "func(int) int", code: "S108", text: never},
+		textFormLineRow{decl: "", typ: "T", code: "S109", text: param},
+		textFormLineRow{decl: "type Rec { V int }\n", typ: "Rec", code: "S109", text: yet},
+		textFormLineRow{decl: "", typ: "[]int", code: "S109", text: yet},
+		textFormLineRow{decl: "type Cel float64\n", typ: "Cel", code: "", text: ""},
+		textFormLineRow{decl: "", typ: "int", code: "", text: ""},
+	}
+	let r = rows[int(pick)%rows.Len()]
+	let lib = imported && r.decl != ""
+	let typ = if lib { "lib." + r.typ } else { r.typ }
+	let main = if lib { "import lib\n" } else { r.decl }
+	let tparams = if r.typ == "T" { "[T]" } else { "" }
+	let src = main + "func f\(tparams)(x \(typ)) string { \"\\(x)\" }\n"
+	let got = textFormFindings(textFormDiags(if lib { r.decl } else { "" }, src))
+	let want = if r.code == "" { "" } else { "\(strings.Index(src, "\\(x)") + 2) \(r.code) a value of type \(typ) \(r.text)" }
+	got == want
+}
+
+// textFormLineRow is a row of the law above: the declarations a part's
+// type needs, the type as the package writes it, and the Go checker's
+// code and text after "a value of type T ", both empty where it gives
+// none.
+type textFormLineRow { decl string, typ string, code string, text string }
+
+// textFormFindings is the lines of the diagnostics text d whose code is
+// textForm's, S108 or S109.
+func textFormFindings(d string) string {
+	let mut out = []string{}
+	for l in strings.Split(d, "\n") {
+		if strings.Contains(l, " S108 ") || strings.Contains(l, " S109 ") {
+			out = out.Append(l)
+		}
+	}
+	strings.Join(out, "\n")
+}
+
+// textFormRow is a row of the law above: the declarations a part's type
+// needs, the type as the package writes it, and whether the Go checker
+// gives S109.
+type textFormRow { decl string, typ string, refused bool }
+
+// textFormQualify is the type text t, a declared name with its type
+// arguments, as the importer of the package lib writes it.
+func textFormQualify(t string) string {
+	let i = strings.Index(t, "[")
+	if i < 0 {
+		return "lib." + t
+	}
+	let head = t[0:i]
+	let arg = t[i+1 : t.Len()-1]
+	let q = if arg == "Rec" { "lib.Rec" } else { arg }
+	"lib." + head + "[" + q + "]"
+}
+
+// textFormS109 is the S109 lines of the diagnostics text d.
+func textFormS109(d string) string {
+	let mut out = []string{}
+	for l in strings.Split(d, "\n") {
+		if strings.Contains(l, " S109 ") {
+			out = out.Append(l)
+		}
+	}
+	strings.Join(out, "\n")
+}
+
+// textFormDiags is the typer's diagnostics on the package main of
+// mainSrc, each "OFFSET CODE MESSAGE", one per line; lib, when not empty,
+// is the package lib it imports, loaded in its own store as a program's
+// import is.
+func textFormDiags(lib string, mainSrc string) string {
+	let libParsed = syntax.Parse(lib)
+	let libFiles = []bind.File{bind.File{Name: "lib.ergo", Parsed: libParsed}}
+	let libPs = bind.BuildParents(libFiles)
+	let (libBound, libU) = bind.Bind(bind.Collect("lib", libFiles), []store.Frozen{}, libPs, libFiles, 1)
+	let mut ls = libBound
+	let libK = Load(&ls, libFiles, libU, libPs, []types.Ext{}, []types.Foreign{}, []types.Iface{}, false)
+	let libIface = types.Interface(ls, []syntax.Parsed{libParsed}, libK.Kinds, libK.Ext, libK.Foreign, []types.Iface{})
+	let files = []bind.File{bind.File{Name: "main.ergo", Parsed: syntax.Parse(mainSrc)}}
+	let ps = bind.BuildParents(files)
+	let (bound, u) = bind.Bind(bind.Collect("main", files), []store.Frozen{store.Freeze(ls)}, ps, files, 1)
+	let mut s = bound
+	let k0 = Load(&s, files, u, ps, types.ExtOf(s, []types.Iface{libIface}), []types.Foreign{}, []types.Iface{libIface}, false)
+	let k = WithDeps(k0, []Dep{Dep{Path: "lib", S: ls, K: libK}})
+	let t = Check(&s, k)
+	let mut out = []string{}
+	for d in t.LookupDiags {
+		out = out.Append("\(syntax.NodePos(files[0].Parsed, d.At)) \(d.Code) \(d.Message)")
+	}
+	for d in t.ExactDiags {
+		out = out.Append("\(d.Offset) \(d.Code) \(d.Message)")
+	}
+	strings.Join(out, "\n")
 }

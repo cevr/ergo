@@ -172,6 +172,9 @@ func check(path string, files []*syntax.File, imp Importer, under *Package, opts
 	// order of the list is a function of the sources (canon.go), and only
 	// then map File to the caller's index.
 	ds := c.sorted()
+	if d, ok := externCNativeOnly(met); ok {
+		ds = []Diagnostic{d} // extern.go: stage 0 is not the route of extern c
+	}
 	for i := range ds {
 		ds[i].File = order[ds[i].File]
 		if ds[i].Fix != nil {

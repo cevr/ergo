@@ -36,7 +36,9 @@ property compiler/hygiene.GoLeftShardFindingsLaw tape h1:lfFyprVApKeDScG+sSe4BAE
 property compiler/hygiene.RowResidueLaw tape h1:t9vNHBq0pjm68ZcJTTGKRfkuIPzerhHxlt1SrOSNysw= -
 property compiler/hygiene.SpecItemsCitedLaw tape h1:Ll+oavlhuCUyXS7k+V4WcuTKI4odmZ7Sr+Dtil0AnO0= 5
 property compiler/hygiene.SpecStatusIsGeneratedLaw tape h1:MaKwW0MTPYtZF7nSWvHUfs9/k23dN29ijuedlKP9LAk= -
+property compiler/nb2/backend.CauseKeyKeepsAnExternNameWhole tape h1:1ZAxGiBLkui39QGeCOrW31ejsL0B+AUg7JTe7oXRmcc= -
 property compiler/nb2/emit.NativeForLinuxArm64IsAWellFormedImage tape h1:qKHr1asg6kwQH0esEVCHCQh8G9EMYGOf99letattsRs= -
+property compiler/nb2/fromcheck.AMatchOnASubUnionRunsAsTheGoRoute tape h1:lCaF2OY+x1XfgvCz1Jv9YYzJZ7VyatOQ4EU4JwOrNUY= -
 property compiler/nb2/fromcheck.BareMemberLawTrailingBlockAndGenericOpsRun tape h1:Y3m0YKuqkYIbF3vzJrjIheQGoa6oqhu4fGQU5uLSkAw= -
 property compiler/nb2/fromcheck.BareMemberLawTrailingBlockAndGenericOpsRun tape h1:pn3N3qUi8ELi8YdShRymk5t+3DiYqOGCS+HI34EDgNE= -
 property compiler/nb2/fromcheck.BareMemberLawTrailingBlockAndGenericOpsRun tape h1:8iecQbJZ8uSglTJHWu9mrvHhCfLPrWZSJHBhvrJlzfQ= -
@@ -54,6 +56,7 @@ property compiler/nb2/fromcheck.ThreeIndexSliceAgreesAndChecksMaxBound tape h1:l
 property compiler/nb2/fromcheck.ThreeIndexSliceAgreesAndChecksMaxBound tape h1:MlUPPFzr0J/uF8ukvzFSDimuc80uUldOh3B/LfwgKZw= -
 property compiler/nb2/interp.SlotsInterpBalancesRCAndReusesLIFO tape h1:nd3tau8e9ymGLFUrXtVy8HAJUsu1NAFZ9NlGrdrG4F8= -
 property compiler/nb2/interp.SlotsInterpBalancesRCAndReusesLIFO tape h1:Fd6pFwRqpxyV/p6ZE4UZ1jS+Qc2ZIoThSujvVbG8mG4= -
+property compiler/nb2/laws.APatternRefinementsLawRunsAsTheGoRoute tape h1:03alEMzoNotXeA18w9dqQI+CPYa3suM9VmJ+GPyj0Q8= 0,215cf5d05bb31dd8
 property compiler/nb2/laws.LawRunnerFailsOnUnansweredScriptAndIncompleteEvidence tape h1:+uAcAe28tSyvsbRiNueSKakwkTnS9WmUnwcacqofFrM= 1
 property compiler/nb2/laws.LawRunnerFailsOnUnansweredScriptAndIncompleteEvidence tape h1:uqzFN8KHzx0ZD5GuiAnHhxMkUtBEEJwBqOUJRfSlYBU= 1
 property compiler/objfmt.PrebuiltArm64RuntimeLinks tape h1:2Dh2PsdkJc86+wJdIfzWz+W1iBIbJ9o4IHlKXcq2Qq8= -

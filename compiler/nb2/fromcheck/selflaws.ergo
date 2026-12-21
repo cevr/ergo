@@ -80,6 +80,7 @@ func selfOpCall(pb mut Pb, fb mut Fb, n dense.ID[syntax.Node], ce syntax.CallExp
 			return option.Some{Value: try seqExtern(pb, fb, pkgPath, extName, args, rt)}
 		}
 	}
+	args = args.Concat(try barelawsHarnessCaps(pb, fb, op.Pkg, cd.S, ops[np+2], targs, name))
 	let failset = try failsOf(pb, op.Pkg, ops[np+1], targs)
 	let r = try funcRef(pb, op.Pkg, op.Fn, targs)
 	let d = newLocal(fb, rt)
@@ -161,7 +162,7 @@ func paramMemberCall(pb mut Pb, fb mut Fb, n dense.ID[syntax.Node], ce syntax.Ca
 	}
 	let rt = try typeIn(pb, at, ops[np], fArgs)
 	let failset = try failsOf(pb, at, ops[np+1], fArgs)
-	let r = try funcRef(pb, at, fi, fArgs)
+	let r = try callRef(pb, at, fi, fArgs)
 	let d = newLocal(fb, rt)
 	try fallibleCall(pb, fb, n, mir.Ins{..ins(mir.OCall, d, r, -1, -1), Xs: args}, failset, mark)
 	option.Some{Value: d}
@@ -397,20 +398,9 @@ func ClearSelfRole(pb mut Pb, at int, lawFn int) bool {
 // selfLawEval lowers every pending callee, appends the lowered law to the
 // snapshot's functions and runs it on args; it returns the result's int.
 func selfLawEval(pb mut Pb, lf mir.Func, args []interp.V) (int, string) fails Refused {
-	let lowered = try LowerAllPending(pb)
-	let snap = Snapshot(pb)
-	let mut funcs = snap.Funcs
-	for fi in 0..funcs.Len() {
-		match lowered.Get(fi) {
-		case option.Some as cf:
-			funcs[fi] = cf.Value
-		case option.None:
-		}
-	}
-	let entry = funcs.Len()
-	funcs = funcs.Append(lf)
-	let prog = mir.Program{..snap, Funcs: funcs, Entry: entry}
-	let mut m = interp.New(prog, 100000)
+	let mut a = try Assemble(pb)
+	let entry = a.Append(lf)
+	let mut m = interp.New(a.Finish(entry), 100000)
 	let res = interp.Call(&m, entry, args)
 	if res.Kind != interp.RValue {
 		return (0, "interp kind \(res.Kind): \(res.Msg)")

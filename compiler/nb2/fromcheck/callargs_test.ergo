@@ -98,7 +98,7 @@ test PlaceholderLendsItsMutArguments {
 		}
 		let mut found = false
 		for f in Snapshot(&pb).Funcs {
-			if f.Code.Len() == 0 {
+			if f.Code.Len() == 0 && !isPlaceTwin(f.Name) {
 				found = true
 				assert f.MutArgs.Len() == 2 && f.MutArgs[0] && !f.MutArgs[1]
 			}

@@ -6,6 +6,7 @@ import compiler/check/types
 import compiler/syntax
 import dense
 import option
+import strings
 
 // LoopPatch records pending break or continue instruction indices within an active loop.
 type LoopPatch {
@@ -39,6 +40,7 @@ type FnBuilder {
 	CodeStart    uint32,
 	IsLaw        bool,
 	Writebacks   []Writeback,
+	Aliases      Map[string, compileExprAlias],
 	IsSeqYield   bool,
 	SeqStateCap  uint32,
 	SeqRetCap    uint32,
@@ -418,6 +420,7 @@ func newBuilder(pkgIdx uint32, file uint32, fnIdx uint32, failsType uint32, retT
 		CodeStart:    uint32(0),
 		IsLaw:        isLaw,
 		Writebacks:   []Writeback{},
+		Aliases:      Map[string, compileExprAlias]{},
 		IsSeqYield:   false,
 		SeqStateCap:  uint32(0),
 		SeqRetCap:    uint32(0),
@@ -723,10 +726,13 @@ func registerDeclsForPkg(prog mut Program, ctx mut CompileUnitCtx) ([]uint32, []
 				let isExt = isSomeOpt(fd.Extern)
 				let mut natID = NatNone
 				if isExt {
-					natID = ResolveStdNativeID(ctx.PkgPath, fnName)
-					if natID == NatNone {
-						natID = ResolveBuiltinName(fnName)
+					let target = match externrowsTarget(p, fd.Extern) {
+					case option.Some as t:
+						t.Value
+					case option.None:
+						""
 					}
+					natID = ResolveExternNativeID(ctx.PkgPath, fnName, target)
 				}
 				prog.Fns = prog.Fns.Append(FnMeta{
 					Name:       fnName,
@@ -824,57 +830,7 @@ func registerDeclsForPkg(prog mut Program, ctx mut CompileUnitCtx) ([]uint32, []
 				fnDeclNodes = fnDeclNodes.Append(fnIdx)
 			} else if kd == syntax.KLawDecl {
 				let ld = syntax.LawDeclOf(p.Tree, dc)
-				let lname = textOfNameNode(p, ld.Name)
-				let fnIdx = uint32(prog.Fns.Len())
-				let (fname, ln, cl) = resolveDeclSite(*prog, ctx.PkgIdx, uint32(f), p, ld.Name)
-				prog.DeclStart[fnIdx] = siteAtOffset(*prog, ctx.PkgIdx, uint32(f), syntax.TokPos(p, ld.Law))
-				prog.ResultSite[fnIdx] = siteAtOffset(*prog, ctx.PkgIdx, uint32(f), resultOffset(p, ld.Body, syntax.TokPos(p, ld.Law)))
-				let (tpNames, tpIDs) = extractTypeParamNames(prog, p, ld.TypeParams)
-				let mut ptypes = []uint32{}
-				let mut pmut = []bool{}
-				let mut pnames = []string{}
-				match dense.Unpack(ld.Params) {
-				case option.Some{Value: flNode}:
-					let (ps, pns, pms) = resolveFieldListParamTypes(prog, ctx, p, flNode, tpNames, tpIDs)
-					ptypes = ps
-					pnames = pns
-					pmut = pms
-				case option.None:
-				}
-				let pStart = uint32(prog.ParamTypes.Len())
-				for pt in ptypes { prog.ParamTypes = prog.ParamTypes.Append(pt) }
-				for pm in pmut { prog.ParamMut = prog.ParamMut.Append(pm) }
-				for pn in pnames { prog.ParamNames = prog.ParamNames.Append(pn) }
-				prog.Fns = prog.Fns.Append(FnMeta{
-					Name:       lname,
-					Pkg:        ctx.PkgIdx,
-					Kind:       FnKindLaw,
-					TypeIdx:    InternFunc(&prog.Types, ptypes, TypeBool, TypeVoid),
-					ParamCount: uint32(ptypes.Len()),
-					ParamStart: pStart,
-					CapCount:   uint32(0),
-					SlotCount:  uint32(ptypes.Len()),
-					CodeStart:  uint32(0),
-					CodeLen:    uint32(0),
-					FailsType:  TypeVoid,
-					ReturnType: TypeBool,
-					File:       uint32(f),
-					Node:       uint32(dense.Index(dc)),
-					Line:       ln,
-					Col:        cl,
-					FileName:   fname,
-					IsNative:   false,
-					NativeID:   NatNone,
-					IsMethod:   false,
-					RecvName:   "",
-					IsEqLaw:    ld.Equation,
-					GuardNode:  uint32(0),
-					HasGuard:   false,
-					HasParams:  ptypes.Len() > 0,
-				})
-				fnDeclNodes = fnDeclNodes.Append(uint32(f))
-				fnDeclNodes = fnDeclNodes.Append(uint32(dense.Index(dc)))
-				fnDeclNodes = fnDeclNodes.Append(fnIdx)
+				fnDeclNodes = compileLawFn(prog, ctx, f, p, dc, textOfNameNode(p, ld.Name), fnDeclNodes)
 			} else if kd == syntax.KTypeDecl {
 				let td = syntax.TypeDeclOf(p.Tree, dc)
 				if isSomeOpt(td.Where) && !isSomeOpt(td.TypeParams) {
@@ -960,10 +916,136 @@ func registerDeclsForPkg(prog mut Program, ctx mut CompileUnitCtx) ([]uint32, []
 					refinedDecls = refinedDecls.Append(parseFnIdx)
 					refinedDecls = refinedDecls.Append(whereFnIdx)
 				}
+				// A machine's member law with a body and no reach clause is a
+				// law over its parameters titled M.L, as stage 0 runs it
+				// (check collectMachineLaws, Law.Title; lower lawRuns); a law
+				// with a reach clause is decided on the machine's graph
+				// (compiler/testexec machinelaws.ergo). A dot is in no
+				// declared name, so M.L meets no top-level law or function.
+				match dense.Unpack(td.Spec) {
+				case option.Some{Value: spec}:
+					if syntax.KindOf(p.Tree, spec) == syntax.KMachineType {
+						let members = syntax.MachineTypeOf(p.Tree, spec).Members
+						for j in 0..syntax.Len(members) {
+							let m = syntax.Item(p.Tree, members, j)
+							if syntax.KindOf(p.Tree, m) == syntax.KLawDecl {
+								let ld = syntax.LawDeclOf(p.Tree, m)
+								if isSomeOpt(ld.Body) && !isSomeOpt(ld.Reach) {
+									fnDeclNodes = compileLawFn(prog, ctx, f, p, m, textOfNameNode(p, td.Name)+"."+textOfNameNode(p, ld.Name), fnDeclNodes)
+								}
+							}
+						}
+					}
+				case option.None:
+				}
 			}
 		}
 	}
+	machineinitRegister(prog, ctx)
 	(varDeclNodes, fnDeclNodes, refinedDecls)
+}
+
+// MachineBodyLawsRunAsLaws: each member law of a machine that has a body
+// and no reach clause runs as a law over its parameters titled M.L, in
+// declaration order, and is refuted when its body is false, as stage 0
+// runs it (check collectMachineLaws, lower lawRuns); the machine's reach
+// law is not one of them (compiler/testexec decides it on the graph).
+// Mutants: eval-machine-body-law-drops-the-last,
+// eval-machine-reach-law-runs-as-a-body-law.
+law MachineBodyLawsRunAsLaws(oks []bool) {
+	let mut laws = ""
+	let mut want = []string{}
+	for i, ok in oks {
+		if i >= 4 {
+			break
+		}
+		laws = laws + "\tlaw L\(i)(x int) { " + (if ok { "x == x" } else { "x != x" }) + " },\n"
+		want = want.Append((if ok { "ok law M.L" } else { "FAIL law M.L" }) + "\(i)")
+	}
+	let prelude = load.Unit{
+		Tab:   load.TablesOf("", "@pkg prelude prelude 1\n"),
+		Files: []bind.File{bind.File{Name: "prelude.ergo", Parsed: syntax.Parse(machineLawPrelude)}},
+		Paths: []string{"prelude.ergo"},
+		Path:  "prelude",
+		Dir:   "prelude",
+	}
+	let (ext, foreign) = load.Prelude(load.LoadAll([]load.Unit{prelude}, []types.Iface{}, 1))
+	let body = "\ntype M machine[St, Ev] {\n\tinitial: A,\n\tstep:    step,\n\n\tlaw R reaches B,\n" + laws + "}\n"
+	let main = load.Unit{
+		Tab:   load.Tables{Ext: ext, Foreign: foreign, PkgName: "main", PkgPath: "main"},
+		Files: []bind.File{bind.File{Name: "m.ergo", Parsed: syntax.Parse(machineLawProgram + body)}},
+		Paths: []string{"m.ergo"},
+		Path:  "main",
+		Dir:   ".",
+	}
+	let (prog0, errs) = CompileProgram(load.LoadAll([]load.Unit{prelude, main}, []types.Iface{}, 1))
+	let mut prog = prog0
+	let (vs, _) = EvalPackageLaws(&prog, prog.RootPkg, DefaultLawRunConfig(DefaultBudget(), uint64(1)))
+	if errs.Len() > 0 || vs.Len() != want.Len() {
+		return false
+	}
+	for i, v in vs {
+		if v.VerdictLine != want[i] && !strings.HasPrefix(v.VerdictLine, want[i]+" ") {
+			return false
+		}
+	}
+	true
+}
+
+// compileLawFn registers the law declaration dc of the file f as a law
+// function titled title, and gives back fnDeclNodes with the function's
+// (file, node, function) triple, from which compileDeclFnBodies compiles
+// its body.
+func compileLawFn(prog mut Program, ctx mut CompileUnitCtx, f int, p syntax.Parsed, dc dense.ID[syntax.Node], title string, fnDeclNodes []uint32) []uint32 {
+	let ld = syntax.LawDeclOf(p.Tree, dc)
+	let fnIdx = uint32(prog.Fns.Len())
+	let (fname, ln, cl) = resolveDeclSite(*prog, ctx.PkgIdx, uint32(f), p, ld.Name)
+	prog.DeclStart[fnIdx] = siteAtOffset(*prog, ctx.PkgIdx, uint32(f), syntax.TokPos(p, ld.Law))
+	prog.ResultSite[fnIdx] = siteAtOffset(*prog, ctx.PkgIdx, uint32(f), resultOffset(p, ld.Body, syntax.TokPos(p, ld.Law)))
+	let (tpNames, tpIDs) = extractTypeParamNames(prog, p, ld.TypeParams)
+	let mut ptypes = []uint32{}
+	let mut pmut = []bool{}
+	let mut pnames = []string{}
+	match dense.Unpack(ld.Params) {
+	case option.Some{Value: flNode}:
+		let (ps, pns, pms) = resolveFieldListParamTypes(prog, ctx, p, flNode, tpNames, tpIDs)
+		ptypes = ps
+		pnames = pns
+		pmut = pms
+	case option.None:
+	}
+	let pStart = uint32(prog.ParamTypes.Len())
+	for pt in ptypes { prog.ParamTypes = prog.ParamTypes.Append(pt) }
+	for pm in pmut { prog.ParamMut = prog.ParamMut.Append(pm) }
+	for pn in pnames { prog.ParamNames = prog.ParamNames.Append(pn) }
+	prog.Fns = prog.Fns.Append(FnMeta{
+		Name:       title,
+		Pkg:        ctx.PkgIdx,
+		Kind:       FnKindLaw,
+		TypeIdx:    InternFunc(&prog.Types, ptypes, TypeBool, TypeVoid),
+		ParamCount: uint32(ptypes.Len()),
+		ParamStart: pStart,
+		CapCount:   uint32(0),
+		SlotCount:  uint32(ptypes.Len()),
+		CodeStart:  uint32(0),
+		CodeLen:    uint32(0),
+		FailsType:  TypeVoid,
+		ReturnType: TypeBool,
+		File:       uint32(f),
+		Node:       uint32(dense.Index(dc)),
+		Line:       ln,
+		Col:        cl,
+		FileName:   fname,
+		IsNative:   false,
+		NativeID:   NatNone,
+		IsMethod:   false,
+		RecvName:   "",
+		IsEqLaw:    ld.Equation,
+		GuardNode:  uint32(0),
+		HasGuard:   false,
+		HasParams:  ptypes.Len() > 0,
+	})
+	fnDeclNodes.Append(uint32(f)).Append(uint32(dense.Index(dc))).Append(fnIdx)
 }
 
 func appendFrontStr(head string, xs []string) []string {
@@ -1083,14 +1165,25 @@ func compileRefinedCheck(prog mut Program, ctx mut CompileUnitCtx, fb mut FnBuil
 	let okJump = EmitJumpOp(prog, OpJumpIfTrue, fb.File, whNode)
 	let tStrIdx = AddConst(prog, AllocStrVal(&prog.Arena, TypeString, tname))
 	EmitOp(prog, OpConst, uint8(0), tStrIdx, uint32(0), uint32(0), fb.File, nameNode)
-	EmitOp(prog, OpLoadLocal, uint8(0), itSlot, uint32(0), uint32(0), fb.File, nameNode)
-	EmitOp(prog, OpToString, uint8(0), uint32(0), uint32(0), uint32(0), fb.File, nameNode)
+	let wStrIdx = AddConst(prog, AllocStrVal(&prog.Arena, TypeString, compileWhereText(parsedAt(ctx, fb.File), whNode, tname)))
+	EmitOp(prog, OpConst, uint8(0), wStrIdx, uint32(0), uint32(0), fb.File, whNode)
 	EmitOp(prog, OpMakeRecord, uint8(0), unsatT, uint32(2), uint32(0), fb.File, nameNode)
 	EmitOp(prog, OpReturnFail, uint8(0), uint32(0), uint32(0), uint32(0), fb.File, nameNode)
 	PatchJumpTarget(prog, okJump, CurrentPC(*prog))
 	EmitOp(prog, OpLoadLocal, uint8(0), itSlot, uint32(0), uint32(0), fb.File, nameNode)
 	EmitOp(prog, OpConvert, uint8(0), targetT, uint32(0), uint32(0), fb.File, nameNode)
 	EmitOp(prog, OpReturnVal, uint8(0), uint32(0), uint32(0), uint32(0), fb.File, nameNode)
+}
+
+// compileWhereText is the Where a refined type tname's derived parse
+// function fails with: its where clause wh as one line, by stage 0's rule
+// (internal/stage0/syntax/refine.go deriveRefinement, WhereText): the
+// clause's tokens (syntax.WhereText), or "the where of tname" when that
+// text holds a backslash or a quote (deriveRefinement :124).
+func compileWhereText(p syntax.Parsed, wh dense.ID[syntax.Node], tname string) string {
+	let src = syntax.SourceOf(p)
+	let text = syntax.WhereText(src[syntax.NodePos(p, wh):syntax.NodeEnd(p, wh)])
+	if strings.IndexAny(text, "\\\"") >= 0 { "the where of " + tname } else { text }
 }
 
 func compileVarInitBodies(prog mut Program, ctx mut CompileUnitCtx, varNodes []uint32) {
@@ -1143,6 +1236,7 @@ func compileVarInitBodies(prog mut Program, ctx mut CompileUnitCtx, varNodes []u
 		prog.Fns[int(fnIdx)].CodeLen = CurrentPC(*prog) - startPC
 		prog.Fns[int(fnIdx)].SlotCount = fb.SlotCount
 	}
+	machineinitCompile(prog, ctx)
 }
 
 func compileDeclFnBodies(prog mut Program, ctx mut CompileUnitCtx, fnNodes []uint32) {

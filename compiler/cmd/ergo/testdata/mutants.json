@@ -255,8 +255,8 @@
       "origin": "wf10 SELFHOST-BUILD-REAL",
       "file": "compiler/cmd/ergo/build_cmd.ergo",
       "decl": "runBuildCore",
-      "from": "\tnativeExecutable(loaded, pkgPath, stdDir, plan.Platform, absOut) catch {\n\tcase NotBuilt as n:\n\t\temitBuildError(cmdName, opts.Json, 1, refusalText(n))\n\t\treturn 1\n\t}\n",
-      "to": "\tnativeExecutable(loaded, pkgPath, stdDir, plan.Platform, absOut) catch {\n\tcase NotBuilt:\n\t\tfs.Writes.WriteFile(absOut, \"ergo: banner\\n\") catch {\n\t\tcase fs.NotFound, fs.Denied, fs.Failed:\n\t\t}\n\t}\n",
+      "from": "\tnativeExecutable(loaded, pkgPath, stdDir, plan.Platform, absOut, links) catch {\n\tcase NotBuilt as n:\n\t\temitBuildError(cmdName, opts.Json, 1, refusalText(n))\n\t\treturn 1\n\t}\n",
+      "to": "\tnativeExecutable(loaded, pkgPath, stdDir, plan.Platform, absOut, links) catch {\n\tcase NotBuilt:\n\t\tfs.Writes.WriteFile(absOut, \"ergo: banner\\n\") catch {\n\t\tcase fs.NotFound, fs.Denied, fs.Failed:\n\t\t}\n\t}\n",
       "rule": "ergo build exits 0 only when the direct backend built this program; a refusal prints its text, exits 1 and writes no file (the stub of 700243e3d wrote a banner program and exited 0).",
       "killers": ["compiler/cmd/ergo:law:BuildWritesOnlyTheDirectBackendsImage"],
       "gap": "not-run-crunch"
@@ -266,8 +266,8 @@
       "origin": "wf10 SELFHOST-BUILD-REAL",
       "file": "compiler/cmd/ergo/build_cmd.ergo",
       "decl": "RunRunExec",
-      "from": "\tnativeExecutable(loaded, pkgPath, stdDir, plan.Platform, runBin) catch {\n\tcase NotBuilt as n:\n\t\temitBuildError(\"run\", opts.Json, 1, refusalText(n))\n\t\treturn 1\n\t}\n",
-      "to": "\tnativeExecutable(loaded, pkgPath, stdDir, plan.Platform, runBin) catch {\n\tcase NotBuilt:\n\t\tio.Stdout.Println(\"ergo: banner\")\n\t\treturn 0\n\t}\n",
+      "from": "\tnativeExecutable(loaded, pkgPath, stdDir, plan.Platform, runBin, links) catch {\n\tcase NotBuilt as n:\n\t\temitBuildError(\"run\", opts.Json, 1, refusalText(n))\n\t\treturn 1\n\t}\n",
+      "to": "\tnativeExecutable(loaded, pkgPath, stdDir, plan.Platform, runBin, links) catch {\n\tcase NotBuilt:\n\t\tio.Stdout.Println(\"ergo: banner\")\n\t\treturn 0\n\t}\n",
       "rule": "ergo run runs only a program the direct backend built; a refusal prints its text and exits 1.",
       "killers": ["compiler/cmd/ergo:law:BuildWritesOnlyTheDirectBackendsImage"],
       "gap": "not-run-crunch"
@@ -726,7 +726,7 @@
       "origin": "wf10 SELFHOST-BUILD-ON-NB2",
       "file": "compiler/cmd/ergo/native.ergo",
       "decl": "nativeImage",
-      "from": "\tbackend.BuildFor(target, loaded, root, nativeExterns(stdDir)) catch {\n\tcase backend.Refused as r:\n\t\treturn NotBuilt{Why: r.Why}\n\t}\n",
+      "from": "\tbackend.BuildFor(target, loaded, root, nativeExterns(stdDir), links) catch {\n\tcase backend.Refused as r:\n\t\treturn NotBuilt{Why: r.Why}\n\t}\n",
       "to": "\t_ = target\n\tbackend.Unlinked.Build(loaded, root, nativeExterns(stdDir)) catch {\n\tcase backend.Refused as r:\n\t\treturn NotBuilt{Why: r.Why}\n\t}\n",
       "rule": "ergo build and run write exactly the image the direct backend (compiler/nb2/backend Direct) makes of the program the check loaded, never another road's output (here the unlinked object).",
       "killers": ["compiler/cmd/ergo:law:BuildWritesOnlyTheDirectBackendsImage"]
@@ -736,8 +736,8 @@
       "origin": "wf10 SELFHOST-BUILD-ON-NB2",
       "file": "compiler/cmd/ergo/native.ergo",
       "decl": "nativeImage",
-      "from": "\tbackend.BuildFor(target, loaded, root, nativeExterns(stdDir)) catch {\n\tcase backend.Refused as r:\n\t\treturn NotBuilt{Why: r.Why}\n\t}\n",
-      "to": "\tbackend.BuildFor(target, loaded, root, nativeExterns(stdDir)) catch {\n\tcase backend.Refused:\n\t\treturn \"\"\n\t}\n",
+      "from": "\tbackend.BuildFor(target, loaded, root, nativeExterns(stdDir), links) catch {\n\tcase backend.Refused as r:\n\t\treturn NotBuilt{Why: r.Why}\n\t}\n",
+      "to": "\tbackend.BuildFor(target, loaded, root, nativeExterns(stdDir), links) catch {\n\tcase backend.Refused:\n\t\treturn \"\"\n\t}\n",
       "rule": "A program the direct backend refuses is refused by build and run with its text and exit 1, and no file is written; the refusal is never dropped into an exit 0.",
       "killers": ["compiler/cmd/ergo:law:BuildWritesOnlyTheDirectBackendsImage"]
     },
@@ -1465,8 +1465,8 @@
       "origin": "wf10 ERGO-TEST-EMITTED-RUNS-ONE-NATIVE-TEST-IMAGE",
       "file": "compiler/cmd/ergo/test_cmd.ergo",
       "decl": "testCmdEmittedPackage",
-      "from": "\tlet runner = laws.NativeImageRunner{NativeDir: imageDir, RuntimeObjs: testCmdRuntime(), Seed: seed, Host: host}\n",
-      "to": "\tlet runner = laws.NativeImageRunner{NativeDir: \"\", RuntimeObjs: [][]byte{}, Seed: seed, Host: host}\n",
+      "from": "\tlet runner = laws.NativeImageRunner{NativeDir: imageDir, RuntimeObjs: testCmdRuntime(), Seed: seed, Host: host, Links: links}\n",
+      "to": "\tlet runner = laws.NativeImageRunner{NativeDir: \"\", RuntimeObjs: [][]byte{}, Seed: seed, Host: host, Links: links}\n",
       "rule": "--emitted hands the native judge a work folder and the prebuilt runtime so the package's tests and laws link and run native images, never reading the interpreter's verdict without running an image.",
       "killers": ["compiler/cmd/ergo:EmittedRunsOneNativeTestImage"]
     },
@@ -1911,9 +1911,8 @@
     },
     {"name":"cmd-ergo-test-tapes-refused","origin":"ERGO-TEST-STATES-TRACE-AND-TAPES-ARE-ANSWERED r1","file":"compiler/cmd/ergo/test_cmd.ergo","decl":"compiledTierFlag","from":"\tif opts.Trace {\n\t\treturn \"--trace\"\n\t}\n\t\"\"\n","to":"\tif opts.Tapes {\n\t\treturn \"--tapes\"\n\t}\n\tif opts.Trace {\n\t\treturn \"--trace\"\n\t}\n\t\"\"\n","rule":"compiledTierFlag refuses only --trace: --tapes FILE is the compiled runner's internal flag and the self-hosted runner accepts and ignores it, so a run with and without --tapes has the same output and exit.","killers":["compiler/cmd/ergo:law:StatesTraceAndTapesReachTheirRun"]},
     {"name":"cmd-ergo-check-want-reads-a-module-case-file-by-file","origin":"CHECK-WANT-CHECKS-A-MODULE-CASE-AS-ITS-PACKAGES r1","file":"compiler/cmd/ergo/want.ergo","decl":"RunCheckWant","from":"\t\tif wantHolds(abs, \"ergo.mod\") {\n","to":"\t\tif false {\n","rule":"ergo check --want PATH, PATH a folder holding an ergo.mod, checks it as a module (its packages as packages, imports between them resolved) and judges each .ergo file's markers by its own lines; read file by file, a case's folder holds no fixture of its own","killers":["compiler/cmd/ergo:law:CheckWantJudgesAModuleCaseByItsPackages"]},
-    {"name":"cmd-ergo-test-extern-bodies-keep-every-row","origin":"EVAL-RUNS-AN-EXTERNS-ERGO-BODY-BY-ITS-NATIVE-EXTERNS-ROW r1","file":"compiler/cmd/ergo/test_cmd.ergo","decl":"testCmdExternBodies","from":"\t\tif r.Package != \"\" && r.Kind == \"\" && r.Acquire == \"\" && r.Extern.Symbol == \"\" {\n","to":"\t\tif true {\n","rule":"Only a three-field Ergo row reaches the evaluator: a c row, a t row and an acquire row name no Ergo body it can call, so they stay the refusal.","killers":["compiler/cmd/ergo:TestCmdExternBodiesKeepOnlyErgoRows"]},
-    {"name":"cmd-ergo-test-rows-not-passed","origin":"EVAL-RUNS-AN-EXTERNS-ERGO-BODY-BY-ITS-NATIVE-EXTERNS-ROW r1","file":"compiler/cmd/ergo/test_cmd.ergo","decl":"testCmdRun","from":"\tlet (evalProg0, compileErrs) = eval.CompileProgramRows(loaded, externRows)\n","to":"\tlet (evalProg0, compileErrs) = eval.CompileProgramRows(loaded, if externRows.Len() < 0 { externRows } else { Map[string, eval.ExternBody]{} })\n","rule":"ergo test compiles the program with std's native.externs rows (the native route's table, nativeExterns), so a std extern with an Ergo body and no evaluator native runs its body instead of refusing.","killers":["command:test-extern-rows"]},
     {"name":"cmd-ergo-second-tier-names-joined-into-one-pattern","origin":"ERGO-TEST-SECOND-TIER-SELECTS-BY-NAME-AND-KEEPS-EACH-OBLIGATIONS-VERDICT r1","file":"compiler/cmd/ergo/test_cmd.ergo","decl":"testCmdSecondTier","from":"\t\ttry laws.JudgeNames(prog, root, externs, names)\n","to":"\t\ttry laws.Judge(laws.NativeRunner, prog, root, externs, \"^(?:\"+strings.Join(names, \"|\")+\")$\")\n","rule":"The second tier hands the evaluator's undecided obligations to the nb2 judge as a set of names, never joined into one -k pattern: with 80 or more names the pattern exceeds the regex node limit and the whole package's verdicts are thrown away as \"bad -k pattern\".","killers":["compiler/cmd/ergo:law:TheSecondTierKeepsEachObligationsVerdict"]},
-    {"name":"cmd-ergo-second-tier-one-refused-case-hides-the-passed-ones","origin":"ERGO-TEST-SECOND-TIER-SELECTS-BY-NAME-AND-KEEPS-EACH-OBLIGATIONS-VERDICT r1","file":"compiler/cmd/ergo/secondtier.ergo","decl":"secondTierOutcome","from":"\tlet body = u.Decided + strings.Join(lines, \"\")\n","to":"\tlet body = u.Decided + strings.Join(if strings.Contains(strings.Join(lines, \"\"), \"REFUSED \") { []string{} } else { lines }, \"\")\n","rule":"Each obligation the second tier is handed prints the runner's own verdict line: one refused case never turns the package into a refusal that hides the ok and FAIL lines of the others.","killers":["compiler/cmd/ergo:law:TheSecondTierKeepsEachObligationsVerdict"]}
+    {"name":"cmd-ergo-second-tier-one-refused-case-hides-the-passed-ones","origin":"ERGO-TEST-SECOND-TIER-SELECTS-BY-NAME-AND-KEEPS-EACH-OBLIGATIONS-VERDICT r1","file":"compiler/cmd/ergo/secondtier.ergo","decl":"secondTierOutcome","from":"\tlet body = u.Decided + strings.Join(lines, \"\")\n","to":"\tlet body = u.Decided + strings.Join(if strings.Contains(strings.Join(lines, \"\"), \"REFUSED \") { []string{} } else { lines }, \"\")\n","rule":"Each obligation the second tier is handed prints the runner's own verdict line: one refused case never turns the package into a refusal that hides the ok and FAIL lines of the others.","killers":["compiler/cmd/ergo:law:TheSecondTierKeepsEachObligationsVerdict"]},
+    {"name":"cmd-ergo-second-tier-instance-not-answered","origin":"wf10 NB2-LAWS-GIVE-A-VERDICT-FOR-A-MEMBER-LAW-FOR-A-GENERIC-TYPE-A-HOST-AND-A-STUB-PROVIDER r1","file":"compiler/cmd/ergo/secondtier.ergo","decl":"secondTierOutcome","from":"\t\t\t\tif c.Name == n || laws.MemberLabelAnswers(c.Label, n) {\n","to":"\t\t\t\tif c.Name == n || c.Label == n {\n","rule":"The handed name \"law X for []T\" is answered by every instance's line (\"law X for []T at []int\"), as the Go route prints them; matched as a whole string only, it reports no verdict.","killers":["compiler/cmd/ergo:law:TheSecondTierPrintsTheGoRoutesObligationLines"]}
   ]
 }

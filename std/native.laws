@@ -501,6 +501,8 @@ github.com/cevr/ergo/runtime/v1.AllocsPerRun	testing/allocs.EmptyCallIsZero	ergo
 github.com/cevr/ergo/runtime/v1.ActorNoTimer	actor.HoldPinAndDepthAgreeWithGo
 github.com/cevr/ergo/runtime/v1.ActorHoldPin	actor.HoldPinAndDepthAgreeWithGo
 github.com/cevr/ergo/runtime/v1.ActorHoldDepth	actor.HoldPinAndDepthAgreeWithGo
+github.com/cevr/ergo/runtime/v1.ActorKeep	actor.KeepAgreesWithGo
+github.com/cevr/ergo/runtime/v1.ActorHeld	actor.HoldPinAndDepthAgreeWithGo
 github.com/cevr/ergo/runtime/v1.HookAt	testing.PointRunsWhatWasArmedOnceInOrder
 github.com/cevr/ergo/runtime/v1.HookPoint	testing.PointRunsWhatWasArmedOnceInOrder
 github.com/cevr/ergo/runtime/v1.RecordCaseEvidence	testing.EvidenceAccumulatesAsGo

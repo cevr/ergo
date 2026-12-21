@@ -1,0 +1,4 @@
+import ../data/word.txt
+
+// Word is the asset's word.
+func Word() string { word.Word() }

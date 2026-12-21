@@ -1,0 +1,18 @@
+// A generic function's error row holds its row parameter F, which the
+// call's argument gives through a type argument (rows.md, Error rows 3):
+// the call fails F's elements and the row's own elements alike, so the
+// call that run neither tries nor catches is S105 for Bad and Oops.
+type Bad {}
+
+type Oops {}
+
+type Job[F] { Run func() int fails F }
+
+func exec[F](j Job[F]) int fails Bad | F { 1 }
+
+func work() int fails Oops { 1 }
+
+func run() {
+	let a = exec(Job[Oops]{Run: work}) // want S105
+	_ = a
+}

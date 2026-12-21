@@ -119,18 +119,8 @@ func lawcontextRun(p load.Program, name string, k int) interp.Result fails Refus
 	let lawFn = try selfLawFn(&pb, at, "Above")
 	let lf = try Func(&pb, at, lawFn, []int{})
 	let cf = try ContextLawFunc(&pb, at, name, at, lawFn, lf.Fails)
-	let lowered = try LowerAllPending(&pb)
-	let snap = try SnapshotWithInits(&pb)
-	let mut funcs = snap.Funcs
-	for fi in 0..funcs.Len() {
-		match lowered.Get(fi) {
-		case option.Some as lw:
-			funcs[fi] = lw.Value
-		case option.None:
-		}
-	}
-	let entry = funcs.Len()
-	funcs = funcs.Append(cf)
-	let mut m = interp.New(mir.Program{..snap, Funcs: funcs, Entry: entry}, 100000)
+	let mut a = try Assemble(&pb)
+	let entry = a.Append(cf)
+	let mut m = interp.New(a.Finish(entry), 100000)
 	interp.Call(&m, entry, []interp.V{interp.IntV(k)})
 }

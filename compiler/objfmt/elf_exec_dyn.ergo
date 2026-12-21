@@ -59,6 +59,9 @@ let elfExecDynUnplaced uint64 = ^uint64(0)
 let elfExecDynArm64TlsIeAdrGotTpRelPage21 uint32 = uint32(541)
 let elfExecDynArm64TlsIeLd64GotTpRelLo12Nc uint32 = uint32(542)
 let elfExecDynArm64TlsTprel64 uint32 = uint32(1030)
+let elfExecDynArm64TlsLeAddTprelHi12 uint32 = uint32(549)
+let elfExecDynArm64TlsLeAddTprelLo12 uint32 = uint32(550)
+let elfExecDynArm64TlsLeAddTprelLo12Nc uint32 = uint32(551)
 let elfExecDynArm64GlobDat uint64 = uint64(1025)
 
 // elfExecDynInterp is the PT_INTERP path of a hosted Linux image on mach.
@@ -180,7 +183,7 @@ func elfExecDynDecodeRelas(raw []byte, d mut DecodedELF, symCount uint32) fails 
 			if d.Machine == ElfMachineAArch64 {
 				if rType == RAArch64Abs64 || rType == elfExecDynArm64TlsTprel64 {
 					width = uint64(8)
-				} else if rType == RAArch64Abs32 || rType == RAArch64Prel32 || rType == RAArch64AdrPrelPgHi21 || rType == RAArch64AddAbsLo12Nc || rType == RAArch64Ldst8AbsLo12Nc || rType == RAArch64Ldst16AbsLo12Nc || rType == RAArch64Ldst32AbsLo12Nc || rType == RAArch64Ldst64AbsLo12Nc || rType == RAArch64Ldst128AbsLo12Nc || rType == RAArch64AdrGotPage || rType == RAArch64Ld64GotLo12Nc || rType == RAArch64Jump26 || rType == RAArch64Call26 || rType == elfExecDynArm64TlsIeAdrGotTpRelPage21 || rType == elfExecDynArm64TlsIeLd64GotTpRelLo12Nc {
+				} else if rType == RAArch64Abs32 || rType == RAArch64Prel32 || rType == RAArch64AdrPrelPgHi21 || rType == RAArch64AddAbsLo12Nc || rType == RAArch64Ldst8AbsLo12Nc || rType == RAArch64Ldst16AbsLo12Nc || rType == RAArch64Ldst32AbsLo12Nc || rType == RAArch64Ldst64AbsLo12Nc || rType == RAArch64Ldst128AbsLo12Nc || rType == RAArch64AdrGotPage || rType == RAArch64Ld64GotLo12Nc || rType == RAArch64Jump26 || rType == RAArch64Call26 || rType == elfExecDynArm64TlsIeAdrGotTpRelPage21 || rType == elfExecDynArm64TlsIeLd64GotTpRelLo12Nc || rType == elfExecDynArm64TlsLeAddTprelHi12 || rType == elfExecDynArm64TlsLeAddTprelLo12 || rType == elfExecDynArm64TlsLeAddTprelLo12Nc {
 					width = uint64(4)
 				}
 				if width == uint64(0) {
@@ -964,6 +967,98 @@ func elfExecDynPatchBranch(w mut Buf, at int, target uint64, pAddr uint64, kind 
 	w.Put32(at, patched)
 }
 
+// elfExecDynPatchTprelAdd writes the TLS local-exec offset tpOff (the
+// ABI's TPREL(S+A)) into the ADD immediate at at, by the AArch64 ELF ABI:
+// TLSLE_ADD_TPREL_HI12 puts bits 23:12 in an ADD shifted by 12 and
+// refuses an offset at or past 2^24; TLSLE_ADD_TPREL_LO12 puts bits 11:0
+// in an unshifted ADD and refuses one at or past 2^12; _LO12_NC puts bits
+// 11:0 unchecked. A field that does not fit is refused, never truncated.
+func elfExecDynPatchTprelAdd(w mut Buf, at int, tpOff uint64, t uint32, input int, r int, name string) fails NotLinked {
+	let word = ReadU32At(w.b, at) catch {
+	case Short:
+		return linkRefuse("reloc", "input \(input): relocation \(r) is past its section")
+	}
+	let top = word & uint32(0xff800000)
+	if top != uint32(0x91000000) && top != uint32(0x11000000) {
+		return linkRefuse("reloc", "input \(input): TLSLE relocation \(r) does not patch an ADD immediate instruction")
+	}
+	let hi = t == elfExecDynArm64TlsLeAddTprelHi12
+	let shifted = ((word >> uint32(22)) & uint32(1)) == uint32(1)
+	if shifted != hi {
+		return linkRefuse("reloc", "input \(input): TLSLE relocation \(r) patches an ADD whose shift is not its field's")
+	}
+	let limit = if hi { uint64(1) << uint64(24) } else { uint64(1) << uint64(12) }
+	if t != elfExecDynArm64TlsLeAddTprelLo12Nc && tpOff >= limit {
+		return linkRefuse("reloc", "input \(input): TLSLE relocation \(r) to \(name): TP offset \(tpOff) does not fit its field")
+	}
+	let field = if hi { (tpOff >> uint64(12)) & uint64(0xfff) } else { tpOff & uint64(0xfff) }
+	w.Put32(at, (word & ^(uint32(0xfff)<<uint32(10)))|(uint32(field)<<uint32(10)))
+}
+
+// HostedArm64TlsLocalExecAddsItsTpOffset: over drawn registers and TP
+// offsets, the TLSLE_ADD_TPREL_HI12 and _LO12_NC (or _LO12) patches of an
+// "add rd, rn, #0, lsl #12; add rd, rd, #0" pair decode to ADDs that keep
+// their registers and shifts and together add the offset (the ABI's
+// reference: hi*4096 + lo = TPREL), and an offset past a checked field's
+// range (2^24 for HI12, 2^12 for LO12) is refused while _LO12_NC takes
+// its low 12 bits.
+law HostedArm64TlsLocalExecAddsItsTpOffset(seed int) {
+	let mut g = a64Rng{s: bits.Unsigned64(int64(seed)) | uint64(1)}
+	let mut ok = true
+	for k in 0..8 {
+		let rd = uint8(g.a64Draw(0, 30))
+		let rn = uint8(g.a64Draw(0, 31))
+		let band = g.a64Draw(0, 2)
+		let tpOff = if band == 0 {
+			uint64(g.a64Draw(0, 4095))
+		} else if band == 1 {
+			uint64(g.a64Draw(4096, (1<<24)-1))
+		} else {
+			uint64(g.a64Draw(1<<24, 1<<40))
+		}
+		let loType = if g.a64Draw(0, 1) == 0 { elfExecDynArm64TlsLeAddTprelLo12Nc } else { elfExecDynArm64TlsLeAddTprelLo12 }
+		let hiWord = A64Encode(A64Inst{Form: A64AddImm, Rd: rd, Rn: rn, Rm: uint8(0), Ra: uint8(0), Imm: 0, Imm2: 1, Cond: uint8(0)}) catch {
+		case Unencodable:
+			return false
+		}
+		let loWord = A64Encode(A64Inst{Form: A64AddImm, Rd: rd, Rn: rd, Rm: uint8(0), Ra: uint8(0), Imm: 0, Imm2: 0, Cond: uint8(0)}) catch {
+		case Unencodable:
+			return false
+		}
+		let mut w = NewBuf()
+		w.U32(hiWord)
+		w.U32(loWord)
+		let mut hiOk = true
+		elfExecDynPatchTprelAdd(&w, 0, tpOff, elfExecDynArm64TlsLeAddTprelHi12, 0, k, "tlsVar") catch {
+		case NotLinked:
+			hiOk = false
+		}
+		let mut loOk = true
+		elfExecDynPatchTprelAdd(&w, 4, tpOff, loType, 0, k, "tlsVar") catch {
+		case NotLinked:
+			loOk = false
+		}
+		let wantHi = tpOff < (uint64(1) << uint64(24))
+		let wantLo = loType == elfExecDynArm64TlsLeAddTprelLo12Nc || tpOff < uint64(4096)
+		ok = ok && hiOk == wantHi && loOk == wantLo
+		let hiI = DecodeA64(uint32(elfExecDynU32(w.b, 0))) catch {
+		case NotA64:
+			return false
+		}
+		let loI = DecodeA64(uint32(elfExecDynU32(w.b, 4))) catch {
+		case NotA64:
+			return false
+		}
+		ok = ok && hiI.Form == A64AddImm && hiI.Rd == rd && hiI.Rn == rn && hiI.Imm2 == 1 && loI.Form == A64AddImm && loI.Rd == rd && loI.Rn == rd && loI.Imm2 == 0
+		if wantHi && wantLo {
+			ok = ok && uint64(hiI.Imm)*uint64(4096)+uint64(loI.Imm) == tpOff
+		} else if wantLo {
+			ok = ok && uint64(loI.Imm) == tpOff%uint64(4096)
+		}
+	}
+	ok
+}
+
 // LinkHostedExecutable links the relocatable objects objs hosted on
 // linux/amd64 or linux/arm64: a dynamic ET_EXEC image whose loader is
 // PT_INTERP, whose DT_NEEDED names libc.so.6 and each shared link c
@@ -1395,6 +1490,11 @@ func LinkHostedExecutable(objs [][]byte, entry string, shared []string, statics 
 						return linkRefuse("reloc", "input \(i): TPREL64 relocation \(r) to \(name) is not a defined TLS symbol")
 					}
 					w.Put64(at, elfExecDynArm64TpOff(sv, lay)+add)
+				} else if t == elfExecDynArm64TlsLeAddTprelHi12 || t == elfExecDynArm64TlsLeAddTprelLo12 || t == elfExecDynArm64TlsLeAddTprelLo12Nc {
+					if isImport || !set0.ins[i].symTls[sym] {
+						return linkRefuse("reloc", "input \(i): TLSLE relocation \(r) to \(name) is not a defined TLS symbol")
+					}
+					try elfExecDynPatchTprelAdd(&w, at, elfExecDynArm64TpOff(sv, lay)+add, t, i, r, name)
 				} else {
 					return linkRefuse("reloc", "input \(i): AArch64 relocation type \(t) is not linked hosted")
 				}

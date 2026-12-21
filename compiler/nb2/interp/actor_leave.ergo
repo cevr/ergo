@@ -1,0 +1,70 @@
+import compiler/nb2/mir
+import strings
+
+// An actor's exit action on the interpreter tier
+// (docs/specs/native-backend/actor-rows.md, AR-7, gap G9): the runner
+// (fromcheck/actors_leave.ergo) runs a state's exit action itself, as MIR,
+// where the Go route's runner runs leaveEntry (runtime/v1/actor.go): when
+// an Enter or an Emit leaves the entry, and at the end after a Done, a
+// Stop or a drained queue. The cell only keeps whether the open entry
+// owes one:
+//
+//   ergo_actor_m_owe(h, b)   b: the open entry's state has an exit action
+//                            that has not run (set before each step,
+//                            cleared before the action runs)
+//
+// A step's defect crashes the actor, and the Go route then runs the open
+// entry's exit action on the runner (crash, actor.go:778); a dead runner
+// here cannot run it, so an actor whose runner died owing one is refused
+// by name, as AR-5 refuses the OnEnd actions it holds then.
+
+let actorLeaveKOwed = 7500
+
+// actorLeaveOwns is whether actor_leave.ergo runs the actor call name.
+func actorLeaveOwns(name string) bool { name == "ergo_actor_m_owe" }
+
+// actorLeaveExtern runs AR-7's call name on the cell c.
+func actorLeaveExtern(m mut Machine, c int, name string, args []V) V fails Defect {
+	actorPut(m, c, actorLeaveKOwed, IntV(args[1].N))
+	unit()
+}
+
+// actorLeaveDied refuses, by AR-5's name, the cell c whose runner t died
+// while its open entry owed an exit action.
+func actorLeaveDied(m mut Machine, c int, t int) fails Defect {
+	if actorN(m, c, actorLeaveKOwed) != 0 {
+		return Defect{Msg: tasksPlainRecordGet(m.cells[t]).reason + " (in an actor's runner: its entry's exit action after a defect waits on AR-5's runner recovery)"}
+	}
+}
+
+// ActorLeaveOwedIsTheLastMark: over drawn marks of the open entry
+// (ergo_actor_m_owe) and then the runner's death by a defect, against a
+// list model whose answer is the last mark: an actor whose runner died
+// owing an exit action is refused by name, with the runner's defect, at
+// every call; one that owed none ends Defected.
+law ActorLeaveOwedIsTheLastMark(marks []bool) {
+	let p = mir.Program{Types: mir.NewTable(), Funcs: []mir.Func{}, Strs: []string{}, Entry: 0, Globals: []int{}, Inits: []int{}}
+	let mut m = New(p, 1000)
+	let h = actorExtern(&m, "ergo_actor_m_new", []V{IntV(mir.TInt), IntV(mir.TInt), IntV(0), IntV(1)}) catch { case Defect: return false }
+	let mut owed = false
+	for b in marks {
+		let _ = actorExtern(&m, "ergo_actor_m_owe", []V{h, boolV(b)}) catch { case Defect: return false }
+		owed = b
+	}
+	let rec = tasksPlainRecordFrom(&m, "panic: drawn", "", "", false, 0, 0)
+	let t = newCell(&m, mir.TInt, tasksTaskPlainCell(tasksStatusDefect, unit(), rec))
+	let _ = actorExtern(&m, "ergo_actor_m_bind", []V{h, t}) catch { case Defect: return false }
+	let mut ok = true
+	for _ in 0..2 {
+		let ended = actorExtern(&m, "ergo_actor_m_ended", []V{h}) catch {
+		case Defect as d:
+			V{..unit(), N: -1, S: d.Msg}
+		}
+		if ended.N == -1 {
+			ok = ok && owed && strings.HasPrefix(ended.S, "panic: drawn") && strings.Contains(ended.S, "waits on AR-5's runner recovery")
+		} else {
+			ok = ok && !owed && ended.N == 1
+		}
+	}
+	ok
+}
