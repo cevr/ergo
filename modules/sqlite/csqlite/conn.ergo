@@ -1,0 +1,114 @@
+// Conn is an open SQLite connection: a resource whose Close closes it
+// (sqlite3_close_v2, which waits for no statement: a statement still open
+// keeps the connection's memory until its own Close).
+type Conn { raw cDb } implements Closer
+
+// Rows is what a query gives: its columns' names and its rows' values, one
+// slice per row, in column order.
+type Rows { Columns []string, Values [][]Value }
+
+// connFlags is SQLITE_OPEN_READWRITE | SQLITE_OPEN_CREATE | SQLITE_OPEN_URI.
+let connFlags int32 = 70
+
+// Open opens the database at path (":memory:" for a private database in
+// memory), creating it when it does not exist.
+func Open(path string) Conn fails Busy | Constraint | Misuse | Other needs c.Foreign {
+	let mut db Option[cDb] = None
+	let rc = cOpenV2(c.CString(path), &db, connFlags, int64(0)) catch {
+	case c.InteriorNul:
+		fail Misuse{Code: 21, Message: "a database path holds a NUL byte"}
+	}
+	match db {
+	case Some as h:
+		if rc != int32(0) {
+			let err = h.Value
+			let code = int(cExtendedErrcode(err))
+			let message = c.Text(cErrmsg(err))
+			let _ = cCloseV2(err)
+			try failureOf(if code == 0 { int(rc) } else { code }, message)
+		}
+		Conn{h.Value}
+	case None:
+		fail Other{Code: 7, Message: "out of memory"}
+	}
+}
+
+// Version is the version of the SQLite library the program runs with
+// (sqlite3_libversion).
+func Version() string needs c.Foreign { c.Text(cLibversion()) }
+
+// Close closes conn.
+func Close(conn own Conn) needs c.Foreign {
+	let _ = cCloseV2(conn.raw)
+}
+
+// BusyTimeout makes a call that finds the database locked wait up to ms
+// milliseconds before it fails Busy.
+func BusyTimeout(conn Conn, ms int) needs c.Foreign {
+	let _ = cBusyTimeout(conn.raw, int32(ms))
+}
+
+// Changes is the number of rows the last INSERT, UPDATE or DELETE changed.
+func Changes(conn Conn) int64 needs c.Foreign { int64(cChanges(conn.raw)) }
+
+// LastInsertRowid is the rowid of the last row an INSERT made.
+func LastInsertRowid(conn Conn) int64 needs c.Foreign { cLastInsertRowid(conn.raw) }
+
+// Prepare compiles the first statement of sql.
+func Prepare(conn Conn, sql string) Stmt fails Busy | Constraint | Misuse | Other needs c.Foreign {
+	let mut st Option[cStmt] = None
+	let rc = cPrepareV2(conn.raw, sql, &st, int64(0))
+	if rc != int32(0) {
+		try failureOfDb(conn.raw, rc)
+	}
+	match st {
+	case Some as h:
+		Stmt{raw: h.Value, db: conn.raw}
+	case None:
+		fail Misuse{Code: 21, Message: "no statement in the SQL text"}
+	}
+}
+
+// Exec runs sql with args bound to its parameters, to its end, and is the
+// number of rows it changed.
+func Exec(conn Conn, sql string, args []Value) int64 fails Busy | Constraint | Misuse | Other needs c.Foreign {
+	let s = try conn.Prepare(sql)
+	try s.connBindAll(args)
+	for try s.Step() {
+	}
+	conn.Changes()
+}
+
+// Query runs sql with args bound to its parameters and is every row it
+// gives.
+func Query(conn Conn, sql string, args []Value) Rows fails Busy | Constraint | Misuse | Other needs c.Foreign {
+	let s = try conn.Prepare(sql)
+	try s.connBindAll(args)
+	let n = s.ColumnCount()
+	let mut cols = []string{}
+	let mut i = 0
+	for i < n {
+		cols = cols.Append(s.ColumnName(i))
+		i = i + 1
+	}
+	let mut rows = [][]Value{}
+	for try s.Step() {
+		let mut row = []Value{}
+		let mut j = 0
+		for j < n {
+			row = row.Append(s.Column(j))
+			j = j + 1
+		}
+		rows = rows.Append(row)
+	}
+	Rows{Columns: cols, Values: rows}
+}
+
+// connBindAll binds args to s's parameters 1 to len(args).
+func connBindAll(s Stmt, args []Value) fails Busy | Constraint | Misuse | Other needs c.Foreign {
+	let mut i = 0
+	for i < args.Len() {
+		try s.Bind(i+1, args[i])
+		i = i + 1
+	}
+}
