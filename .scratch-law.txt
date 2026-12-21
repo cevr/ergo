@@ -1,0 +1,55 @@
+
+// ALetBoundBorrowIsItsPlace: a borrow a let binds (let s = &place) is
+// its place, as the Go route's pointer is: every write through it reaches
+// the place written out, every read sees the place's current value, and
+// the place's index operand is the one the let read. Drawn: the place (a
+// field, an element whose index the loop then moves, a field of an alias's
+// place), the write (s.n = s.n + x, s.n += x, a call and a method call
+// that write through a mut parameter, *s = In{...}), a write made to the
+// place written out between two through the alias, a second alias of a
+// disjoint field, the loop's count, and the body run in the test or
+// through a mut parameter. The root's final value is the reference's (the
+// same writes added by hand). Before the fix the let copied the place into
+// a slot whose writes never came back (examples/jsonparse json.StatsOf
+// counted no value: FlatEqualsTree refuted at seed 0).
+// Mutants: eval-let-bound-borrow-is-a-copy,
+// eval-alias-index-evaluated-at-each-use,
+// eval-alias-write-flushed-only-after-a-call,
+// eval-alias-of-an-alias-names-the-outer-place.
+law ALetBoundBorrowIsItsPlace(shape uint8, op uint8, between bool, via bool, n uint8, x int8, y int8) {
+	let sh = int(shape) % 3
+	let o = int(op) % 5
+	let k = 1 + int(n)%3
+	let x0 = int(x)
+	let y0 = int(y)
+	let r = if via { "w" } else { "o" }
+	let place = if sh == 0 { r + ".s" } else if sh == 1 { r + ".ins[i]" } else { "s0.m" }
+	let outer = if sh == 2 { "\t\tlet s0 = &" + r + ".u\n" } else { "" }
+	let written = if sh == 0 { r + ".s" } else if sh == 1 { r + ".ins[j]" } else { r + ".u.m" }
+	let write = if o == 0 {
+		"s.n = s.n + \(x0)"
+	} else if o == 1 {
+		"s.n += \(x0)"
+	} else if o == 2 {
+		"bump(s, \(x0))"
+	} else if o == 3 {
+		"s.bump(\(x0))"
+	} else {
+		"*s = In{n: s.n + \(x0), pad: s.pad}"
+	}
+	let mut body = "\t\tlet j = i\n" + outer + "\t\tlet s = &" + place + "\n\t\tlet kk = &" + r + ".k\n\t\ti = 1\n\t\t" + write + "\n"
+	if between {
+		body = body + "\t\t" + written + ".n += \(y0)\n"
+	}
+	body = body + "\t\ts.n += 1\n\t\t*kk += 1\n\t\tlet _ = j\n"
+	let types = "type In { n int, pad int }\n\ntype Mid { m In }\n\ntype Out { s In, u Mid, k int, ins []In }\n\nfunc bump(p mut In, d int) {\n\tp.n += d\n}\n\n"
+	let run = if via { "func run(w mut Out, i0 int) int {\n\tlet mut i = i0\n" + body + "\ti\n}\n\n" } else { "" }
+	let each = if via { "\t\ti = run(&o, i)\n" } else { body }
+	let src = types + run + "test Borrows {\n\tlet mut o = Out{s: In{n: 0, pad: 7}, u: Mid{m: In{n: 0, pad: 7}}, k: 0, ins: []In{In{n: 0, pad: 7}, In{n: 0, pad: 7}}}\n\tlet mut i = 0\n\tfor _ in 0..\(k) {\n" + each + "\t}\n\tassert o.s.n == S && o.u.m.n == U && o.ins[0].n == A && o.ins[1].n == B && o.k == \(k) && o.s.pad == 7 && o.u.m.pad == 7\n}\n"
+	// The reference: each pass adds x, then y when between, then 1 to its
+	// place; the element's index is 0 in the first pass and 1 after.
+	let per = x0 + (if between { y0 } else { 0 }) + 1
+	let (s, u, a, b) = if sh == 0 { (k * per, 0, 0, 0) } else if sh == 1 { (0, 0, per, (k - 1) * per) } else { (0, k * per, 0, 0) }
+	let filled = strings.ReplaceAll(strings.ReplaceAll(strings.ReplaceAll(strings.ReplaceAll(src, "== S ", "== \(s) "), "== U ", "== \(u) "), "== A ", "== \(a) "), "== B ", "== \(b) ")
+	verdictLinesOf(filled) == []string{"ok Borrows"}
+}
