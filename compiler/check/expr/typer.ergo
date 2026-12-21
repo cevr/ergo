@@ -596,6 +596,7 @@ func checkAll(s mut store.Store, k Pkg, record bool) Typer {
 		packageLet(s, k, &t, i)
 	}
 	packageContexts(s, k, &t)
+	machineValuesType(s, k, &t)
 	for i, f in k.Fns {
 		// A builtin wrapper's body is no function's: embedded[T] and
 		// decode[T] in it are the builtins the wrapper stands for, which
