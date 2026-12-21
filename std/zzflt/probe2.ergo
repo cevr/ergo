@@ -1,0 +1,41 @@
+import sync
+import testing
+
+test FuncProviderProbe {
+	let p = testing.FuncProvider[pStore]{}
+	let hits = sync.NewRef[int](0)
+	testing.Set(p.Count, func() int { 41 })
+	testing.Set(p.Put, func(k string) fails pFull {
+		hits.Update(func(n int) int { n + 1 })
+		if k == "bad" {
+			fail pFull
+		}
+	})
+	let mut failed = false
+	let mut c = 0
+	with context { pStore: p } {
+		pStore.Put("a") catch {
+		case pFull:
+			failed = true
+		}
+		pStore.Put("bad") catch {
+		case pFull:
+			failed = true
+		}
+		c = pStore.Count()
+	}
+	assert c == 41
+	assert hits.Get() == 2
+	assert failed
+}
+
+test ScriptProbe {
+	let s = testing.Script[pStore]{}
+	s.Count.Answer(func() int { 7 })
+	let mut c = 0
+	with context { pStore: s } {
+		c = pStore.Count()
+	}
+	assert c == 7
+	assert s.Count.Calls().Len() == 1
+}

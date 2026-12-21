@@ -1,0 +1,42 @@
+import gen
+import sync
+import testing
+
+type pFull {}
+
+type pStore {
+	Count() int,
+	Put(k string) fails pFull,
+}
+
+type pMem { n sync.Ref[int] } implements pStore
+
+func Count(s pMem) int { s.n.Get() }
+
+func Put(s pMem, k string) fails pFull {
+	s.n.Update(func(n int) int { n + 1 })
+}
+
+test FaultyProbe {
+	let inner = pMem{n: sync.NewRef[int](0)}
+	let failed = sync.NewRef[bool](false)
+	let faults = sync.NewRef[int](-1)
+	let count = sync.NewRef[int](-1)
+	let ran = gen.Replay(gen.Tape{Size: 0, Draws: []uint64{1}}, func() bool fails gen.Rejected needs gen.Draws {
+		let f = testing.Faulty[pStore](inner)
+		with context { pStore: f } {
+			pStore.Put("a") catch {
+			case pFull:
+				failed.Set(true)
+			}
+			count.Set(pStore.Count())
+		}
+		faults.Set(f.Put.Faults().Len())
+		true
+	})
+	assert !ran.Fails
+	assert count.Get() == inner.n.Get()
+	assert faults.Get() == 1
+	assert inner.n.Get() == 0
+	assert failed.Get()
+}
