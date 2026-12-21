@@ -1,0 +1,92 @@
+import catalog/catalog
+import catalog/xmlfeed
+import xml
+import strings
+
+func cat(sku string, title string) catalog.Catalog {
+	catalog.Catalog{Shop: "", Products: []catalog.Product{catalog.Product{Sku: xml.Attribute{Value: sku}, Title: title, Cents: -6, Status: catalog.Draft, Stock: -7, Tags: []string{}}}}
+}
+
+let textNL = "<catalog><shop></shop><products><item sku=\"&#xA;\"><title>\\</title><cents>-6</cents><status><_tag>Draft</_tag></status><stock>-7</stock><tags></tags></item></products></catalog>"
+
+let textA = "<catalog><shop></shop><products><item sku=\"a\"><title>b</title><cents>-6</cents><status><_tag>Draft</_tag></status><stock>-7</stock><tags></tags></item></products></catalog>"
+
+type one { Sku xml.Attribute, Title string }
+
+type two { Title string }
+
+type F {
+	law HasCat(b bool) { strings.HasPrefix(Publish(cat("a", "b")), "<catalog><shop></shop><products>") },
+	law HasItem(b bool) { strings.Contains(Publish(cat("a", "b")), "<item sku=\"a\">") },
+	law HasItemOpen(b bool) { strings.Contains(Publish(cat("a", "b")), "<item") },
+	law HasTitle(b bool) { strings.Contains(Publish(cat("a", "b")), "<title>b</title>") },
+	law HasCents(b bool) { strings.Contains(Publish(cat("a", "b")), "<cents>-6</cents>") },
+	law HasStatus(b bool) { strings.Contains(Publish(cat("a", "b")), "<status><_tag>Draft</_tag></status>") },
+	law HasStock(b bool) { strings.Contains(Publish(cat("a", "b")), "<stock>-7</stock>") },
+	law HasTags(b bool) { strings.Contains(Publish(cat("a", "b")), "<tags></tags></item></products></catalog>") },
+	law LenEq(b bool) { Publish(cat("a", "b")).Len() == textA.Len() },
+	law LenGe(b bool) { Publish(cat("a", "b")).Len() >= textA.Len() },
+	law NoProducts(b bool) { Publish(catalog.Catalog{Shop: "s", Products: []catalog.Product{}}) == "<catalog><shop>s</shop><products></products></catalog>" },
+	law EncNoAttr(b bool) { xml.Encode(xml.Codec[two]{Root: "r", MaxBytes: 0, MaxDepth: 0}, two{Title: "b"}) == "<r><title>b</title></r>" },
+	law EncAttr(b bool) { xml.Encode(xml.Codec[one]{Root: "r", MaxBytes: 0, MaxDepth: 0}, one{Sku: xml.Attribute{Value: "a"}, Title: "b"}) == "<r sku=\"a\"><title>b</title></r>" },
+	law EncAttrLen(b bool) { xml.Encode(xml.Codec[one]{Root: "r", MaxBytes: 0, MaxDepth: 0}, one{Sku: xml.Attribute{Value: "a"}, Title: "b"}).Len() == 31 },
+	law EncAttrPre(b bool) { strings.HasPrefix(xml.Encode(xml.Codec[one]{Root: "r", MaxBytes: 0, MaxDepth: 0}, one{Sku: xml.Attribute{Value: "a"}, Title: "b"}), "<r sku=") },
+	law EncAttrPre2(b bool) { strings.HasPrefix(xml.Encode(xml.Codec[one]{Root: "r", MaxBytes: 0, MaxDepth: 0}, one{Sku: xml.Attribute{Value: "a"}, Title: "b"}), "<r><sku>") },
+	Publish(c catalog.Catalog) string,
+	Read(text string) catalog.Catalog fails catalog.Unreadable,
+
+	law RB(c catalog.Catalog) {
+		let back = Read(Publish(c)) catch {
+		case catalog.Unreadable:
+			return false
+		}
+		let again = Read(Publish(back)) catch {
+		case catalog.Unreadable:
+			return false
+		}
+		again == back
+	},
+	law PubNL(b bool) { Publish(cat("\n", "\\")) == textNL },
+	law PubA(b bool) { Publish(cat("a", "b")) == textA },
+	law ReadNL(b bool) {
+		let back = Read(textNL) catch {
+		case catalog.Unreadable:
+			return false
+		}
+		back == cat("\n", "\\")
+	},
+	law ReadA(b bool) {
+		let back = Read(textA) catch {
+		case catalog.Unreadable:
+			return false
+		}
+		back == cat("a", "b")
+	},
+	law ReadNLSku(b bool) {
+		let back = Read(textNL) catch {
+		case catalog.Unreadable:
+			return false
+		}
+		back.Products[0].Sku.Value == "\n"
+	},
+	law ReadNLTitle(b bool) {
+		let back = Read(textNL) catch {
+		case catalog.Unreadable:
+			return false
+		}
+		back.Products[0].Title == "\\"
+	},
+	law ReadNLOk(b bool) {
+		let back = Read(textNL) catch {
+		case catalog.Unreadable:
+			return false
+		}
+		back.Shop == ""
+	},
+}
+
+type P {} implements F
+
+func Publish(_ P, c catalog.Catalog) string { xmlfeed.Publish(xmlfeed.NewFeed(), c) }
+
+func Read(_ P, text string) catalog.Catalog fails catalog.Unreadable { xmlfeed.Read(xmlfeed.NewFeed(), text) }
