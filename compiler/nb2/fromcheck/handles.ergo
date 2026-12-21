@@ -864,8 +864,7 @@ func handleFunc(pb mut Pb, row nativert.Row, ps []int, result int, targs []int) 
 // actors.ergo does not lower: the unit of
 // docs/specs/native-backend/actor-rows.md that lowers it.
 func actorWaits(op string) string {
-	let ar = if op == "LatestChanges" || op == "Held" { "AR-8: Changes" } else { "AR-4b: the spec emission" }
-	"handle: actor.\(op) waits on nb2's actor lowering (actor-rows.md \(ar))"
+	"handle: actor.\(op) waits on nb2's actor lowering (actor-rows.md AR-4b: the spec emission)"
 }
 
 // isHandleFunc is whether the c row of an extern function spells a handle

@@ -6,6 +6,7 @@ import compiler/check/types
 import compiler/syntax
 import dense
 import option
+import strings
 
 // LoopPatch records pending break or continue instruction indices within an active loop.
 type LoopPatch {
@@ -1083,14 +1084,25 @@ func compileRefinedCheck(prog mut Program, ctx mut CompileUnitCtx, fb mut FnBuil
 	let okJump = EmitJumpOp(prog, OpJumpIfTrue, fb.File, whNode)
 	let tStrIdx = AddConst(prog, AllocStrVal(&prog.Arena, TypeString, tname))
 	EmitOp(prog, OpConst, uint8(0), tStrIdx, uint32(0), uint32(0), fb.File, nameNode)
-	EmitOp(prog, OpLoadLocal, uint8(0), itSlot, uint32(0), uint32(0), fb.File, nameNode)
-	EmitOp(prog, OpToString, uint8(0), uint32(0), uint32(0), uint32(0), fb.File, nameNode)
+	let wStrIdx = AddConst(prog, AllocStrVal(&prog.Arena, TypeString, compileWhereText(parsedAt(ctx, fb.File), whNode, tname)))
+	EmitOp(prog, OpConst, uint8(0), wStrIdx, uint32(0), uint32(0), fb.File, whNode)
 	EmitOp(prog, OpMakeRecord, uint8(0), unsatT, uint32(2), uint32(0), fb.File, nameNode)
 	EmitOp(prog, OpReturnFail, uint8(0), uint32(0), uint32(0), uint32(0), fb.File, nameNode)
 	PatchJumpTarget(prog, okJump, CurrentPC(*prog))
 	EmitOp(prog, OpLoadLocal, uint8(0), itSlot, uint32(0), uint32(0), fb.File, nameNode)
 	EmitOp(prog, OpConvert, uint8(0), targetT, uint32(0), uint32(0), fb.File, nameNode)
 	EmitOp(prog, OpReturnVal, uint8(0), uint32(0), uint32(0), uint32(0), fb.File, nameNode)
+}
+
+// compileWhereText is the Where a refined type tname's derived parse
+// function fails with: its where clause wh as one line, by stage 0's rule
+// (internal/stage0/syntax/refine.go deriveRefinement, WhereText): the
+// clause's tokens (syntax.WhereText), or "the where of tname" when that
+// text holds a backslash or a quote (deriveRefinement :124).
+func compileWhereText(p syntax.Parsed, wh dense.ID[syntax.Node], tname string) string {
+	let src = syntax.SourceOf(p)
+	let text = syntax.WhereText(src[syntax.NodePos(p, wh):syntax.NodeEnd(p, wh)])
+	if strings.IndexAny(text, "\\\"") >= 0 { "the where of " + tname } else { text }
 }
 
 func compileVarInitBodies(prog mut Program, ctx mut CompileUnitCtx, varNodes []uint32) {

@@ -7,7 +7,6 @@ import compiler/check/types
 import compiler/cmd/ergo/stdroot
 import compiler/contentmap
 import compiler/driver
-import compiler/nb2/fromcheck
 import compiler/stage0front
 import compiler/syntax
 import dense
@@ -572,7 +571,7 @@ func inspectHasMain(dep expr.Dep) bool {
 }
 
 // inspectRefined is a refined type of the root package that bounds its
-// subject: its name, its where as stage 0 shows it (fromcheck.WhereText),
+// subject: its name, its where as stage 0 shows it (syntax.WhereText),
 // the hull's ends inside its base's domain ("" for none) and whether the
 // subject is len(it).
 type inspectRefined {
@@ -766,7 +765,7 @@ func inspectParams(p syntax.Parsed, ft dense.ID[syntax.Node]) []inspectParam {
 }
 
 // inspectWhereText is the where of the type declared with the name node
-// name, on one line as stage 0 shows it (fromcheck.WhereText).
+// name, on one line as stage 0 shows it (syntax.WhereText).
 func inspectWhereText(p syntax.Parsed, name dense.ID[syntax.Node]) string {
 	let decls = syntax.FileOf(p.Tree, syntax.Root(p.Tree)).Decls
 	for i in 0..syntax.Len(decls) {
@@ -781,7 +780,7 @@ func inspectWhereText(p syntax.Parsed, name dense.ID[syntax.Node]) string {
 		match dense.Unpack(td.Where) {
 		case option.Some[dense.ID[syntax.Node]] as w:
 			let src = syntax.SourceOf(p)
-			return fromcheck.WhereText(src[syntax.NodePos(p, w.Value):syntax.NodeEnd(p, w.Value)])
+			return syntax.WhereText(src[syntax.NodePos(p, w.Value):syntax.NodeEnd(p, w.Value)])
 		case option.None:
 		}
 	}

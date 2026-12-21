@@ -1,5 +1,6 @@
 import compiler/check/bind
 import compiler/check/load
+import compiler/check/task
 import compiler/check/types
 import compiler/eval
 import compiler/syntax
@@ -234,10 +235,12 @@ func clampU32(n uint64) uint32 {
 // ContentInput the expander gives its Runner. tab is the deriving
 // package's tables. Only a derive whose expression is a content.Plan
 // (the form std's derives have) evaluates; any other fails to compile.
-func Evaluator(std []load.Unit, outside []types.Iface, tab load.Tables) DeriveEvaluator {
+// The program holds rows, the extern rows a call of an extern with no
+// native runs by (its row's Ergo body).
+func Evaluator(std []load.Unit, outside []types.Iface, tab load.Tables, rows Map[string, load.ExternBody]) DeriveEvaluator {
 	DeriveEvaluator{
 		Call: func(req Phase1DeriveRequest) DerivePlanResult {
-			evaluatePhase1(std, outside, tab, req)
+			evaluatePhase1(std, outside, tab, rows, req)
 		},
 	}
 }
@@ -246,7 +249,7 @@ func evalFailed(kind EvalErrorKind, msg string) DerivePlanResult {
 	DeriveEvalFailed{Err: makeEvalErr(kind, msg)}
 }
 
-func evaluatePhase1(std []load.Unit, outside []types.Iface, tab load.Tables, req Phase1DeriveRequest) DerivePlanResult {
+func evaluatePhase1(std []load.Unit, outside []types.Iface, tab load.Tables, rows Map[string, load.ExternBody], req Phase1DeriveRequest) DerivePlanResult {
 	let mut files = []bind.File{}
 	let mut names = []string{}
 	for sf in req.Phase1Files {
@@ -262,7 +265,7 @@ func evaluatePhase1(std []load.Unit, outside []types.Iface, tab load.Tables, req
 	let mut units = std
 	units = units.Append(load.Unit{Tab: tab, Files: files, Paths: names, Path: req.PkgPath, Dir: "."})
 	let lp = load.LoadAll(units, outside, 1)
-	let (prog, errs) = eval.CompileProgram(lp)
+	let (prog, errs) = eval.CompileProgram(load.Program{..lp, ExternRows: rows})
 	if errs.Len() > 0 {
 		return evalFailed(ContractViolation, "derive \(req.Target) does not compile for evaluation: \(errs[0].Reason)")
 	}
@@ -321,8 +324,9 @@ func runMapper(prog0 eval.Program, b MapperBudget, input content.ContentInput) M
 // assetRunner runs the mapper fn of the package mapper, one of units
 // (the packages the mapper reaches, the rest, outside, as interfaces),
 // on compiler/eval: the package compiles with assetEvalFile, once a
-// ContentInput comes to run on.
-func assetRunner(units []load.Unit, outside []types.Iface, mapper string, fn string) MapperRunner {
+// ContentInput comes to run on, in a program holding rows, the extern
+// rows a call of an extern with no native runs by.
+func assetRunner(units []load.Unit, outside []types.Iface, mapper string, fn string, rows Map[string, load.ExternBody]) MapperRunner {
 	MapperRunner{
 		Call: func(b MapperBudget, input content.ContentInput) MapperInvokeOutcome {
 			let held = slices.Filter(units, func(v load.Unit) bool { v.Path != mapper })
@@ -334,7 +338,7 @@ func assetRunner(units []load.Unit, outside []types.Iface, mapper string, fn str
 			}
 			u.Files = u.Files.Append(bind.File{Name: assetEvalFile, Parsed: syntax.Parse(strings.ReplaceAll(assetEvalSource, "MAPPER(", fn+"("))})
 			u.Paths = u.Paths.Append(assetEvalFile)
-			let (prog0, errs) = eval.CompileProgram(load.LoadAll(held.Append(u), outside, 1))
+			let (prog0, errs) = eval.CompileProgram(load.Program{..load.LoadAll(held.Append(u), outside, 1), ExternRows: rows})
 			if errs.Len() > 0 {
 				return InvokeFailed{Err: makeEvalErr(ContractViolation, "content mapper for \(input.Target) does not compile for evaluation: \(errs[0].Reason)")}
 			}
@@ -358,6 +362,52 @@ func assetRunner(units []load.Unit, outside []types.Iface, mapper string, fn str
 			let args = slices.Transform([]string{input.Target, pkg, path, input.MediaKind, input.Bytes.Text(), comps.String()}, func(s string) eval.Val { eval.AllocStrVal(&prog.Arena, eval.TypeString, s) })
 			mappedOf(runEntry(prog, "__ergoAssetRun", args, vmBudget(b)), input.Target)
 		},
+	}
+}
+
+// evaluateStringsText is a std strings that declares only Contains, the
+// extern the evaluator has a native for.
+let evaluateStringsText = "extern go strings.Contains func Contains(s string, sub string) bool\n"
+
+// evaluateMapperText is the mapper package xr: Rec's plan maps with
+// mapRec, which calls Twice (an extern with no native, whose row body is
+// twiceBody, 2k+1 of k) on k and strings.Contains (an extern with a
+// native) and writes V "row" when Twice answered its row body's value and
+// C "native" when Contains answered its native's.
+func evaluateMapperText(k int) string {
+	"import content\nimport strings\n\nextern go example.com/x.Twice func Twice(n int) int\n\nfunc twiceBody(n int) int { n + n + 1 }\n\nfunc containsFalse(s string, sub string) bool { false }\n\nfunc Rec(field string) content.Plan {\n\tcontent.Plan{Mapper: mapRec, MediaKind: \"rec\", Bytes: field.Bytes(), Companions: []content.CompanionAsset{}}\n}\n\nfunc mapRec(input content.ContentInput) content.MappedErgo {\n\tlet v = if Twice(\(k)) == \(2*k + 1) { \"row\" } else { \"other\" }\n\tlet c = if strings.Contains(\"ab\", \"b\") { \"native\" } else { \"body\" }\n\tlet src = \"type \" + input.Target + \" { f string }\\n\\nlet V = \\\"\" + v + \"\\\"\\n\\nlet C = \\\"\" + c + \"\\\"\\n\"\n\tcontent.MappedErgo{Source: src, Spans: content.SourceSpanMap{Entries: []content.SpanMapping{}}, Diags: []content.MapperDiag{}, Digest: []byte{}}\n}\n"
+}
+
+// evaluatePackage is the std package path whose one file has the text
+// src.
+func evaluatePackage(path string, src string) task.Package {
+	task.Package{Path: path, Files: []bind.File{bind.File{Name: path + ".ergo", Parsed: syntax.Parse(src)}}}
+}
+
+// MapperRunsARowOnlyExtern: an inline derive's mapper evaluated at check
+// time (Expand) that calls an extern with no native runs the row's Ergo
+// body when the program's rows hold one, and is refused naming the
+// extern when they do not; an extern with a native answers its native's
+// value whether or not a row names it.
+// Mutant: contentmap-mapper-compile-rows-dropped.
+law MapperRunsARowOnlyExtern(n int, rowTwice bool, rowContains bool) {
+	let k = n % 1000
+	let mut rows = Map[string, load.ExternBody]{}
+	if rowTwice {
+		rows["example.com/x.Twice"] = load.ExternBody{Package: "xr", Function: "twiceBody"}
+	}
+	if rowContains {
+		rows["strings.Contains"] = load.ExternBody{Package: "xr", Function: "containsFalse"}
+	}
+	let imported = []task.Package{evaluatePackage("content", contentText), evaluatePackage("xr", evaluateMapperText(k)), evaluatePackage("strings", evaluateStringsText)}
+	let src = "import xr\n\ntype User derive xr.Rec(\"f\")\n\nfunc main() {}\n"
+	let x = Expanding.Expand(patternUnit(src), []string{src}, imported, []load.Unit{}, rows)
+	let refusal = "the evaluator has no native for extern xr.Twice"
+	if rowTwice {
+		let ran = func(s string) bool { strings.Contains(s, "let V = \"row\"") && strings.Contains(s, "let C = \"native\"") }
+		x.Diags.Len() == 0 && x.Gen.Len() == 1 && ran(x.Gen[0].Source)
+	} else {
+		x.Diags.Len() == 1 && strings.Contains(x.Diags[0].Message, refusal)
 	}
 }
 

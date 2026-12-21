@@ -22,9 +22,10 @@ import strings
 type Expanding {} implements modcheck.Expander
 
 // Expand is u after its inline derives, evaluated on compiler/eval with
-// the std packages imported and the mapped packages mapped.
-func Expand(x Expanding, u load.Unit, srcs []string, imported []task.Package, mapped []load.Unit) modcheck.Expanded {
-	expandImported(u, srcs, imported, mapped)
+// the std packages imported, the mapped packages mapped and the
+// program's extern rows.
+func Expand(x Expanding, u load.Unit, srcs []string, imported []task.Package, mapped []load.Unit, rows Map[string, load.ExternBody]) modcheck.Expanded {
+	expandImported(u, srcs, imported, mapped, rows)
 }
 
 // MapAsset is the package the file asset a generates (RunFileAsset), its
@@ -56,7 +57,7 @@ func MapAsset(x Expanding, a modcheck.Asset, imported []task.Package) modcheck.M
 		ImportLine:      uint32(a.Line),
 		ImportCol:       uint32(a.Column),
 	}
-	let res = RunFileAsset(req, assetRunner(units, outside, f.Rule.MapperPkg, f.Rule.MapperFunc))
+	let res = RunFileAsset(req, assetRunner(units, outside, f.Rule.MapperPkg, f.Rule.MapperFunc, a.Rows))
 	modcheck.MappedAsset{
 		Ok:       !res.Broken,
 		Source:   res.Source,
@@ -78,7 +79,7 @@ let assetMapperText = "import content\n\nfunc Map(input content.ContentInput) co
 func assetOf(text string) modcheck.Asset {
 	let rule = driver.MapRule{Pattern: "*.txt", MapperPkg: "app/m", MapperFunc: "Map", Companions: []string{"schema/*.sch"}, Line: uint32(3), Col: uint32(1)}
 	let found = driver.DiscoveredAsset{Rule: rule, RelPath: "data/q.txt", AbsPath: "/ws/data/q.txt", CanonPath: "app/data/q.txt", Bytes: text.Bytes(), Companions: []content.CompanionAsset{content.CompanionAsset{Path: "schema/b.sch", Bytes: "CREATE".Bytes()}}}
-	modcheck.Asset{Found: found, Path: "app/data/q.txt", Import: "use/use.ergo", Offset: 7, Length: 17, Line: 1, Column: 8, Tab: load.TablesOf("", "")}
+	modcheck.Asset{Found: found, Path: "app/data/q.txt", Import: "use/use.ergo", Offset: 7, Length: 17, Line: 1, Column: 8, Tab: load.TablesOf("", ""), Rows: Map[string, load.ExternBody]{}}
 }
 
 // findingOf is the content diagnostic d as the checker reports it.
@@ -215,8 +216,9 @@ law MappedPackagesReachTheEvaluator(name string) {
 // expandImported expands the unit's inline derives (ExpandInlineDerives
 // with the Evaluator on compiler/eval), with imported the std packages
 // its imports reach and mapped the packages mapped from its file assets,
-// compiled after them under the names the check gave them.
-func expandImported(u load.Unit, srcs []string, imported []task.Package, mapped []load.Unit) modcheck.Expanded {
+// compiled after them under the names the check gave them, and rows the
+// program's extern rows.
+func expandImported(u load.Unit, srcs []string, imported []task.Package, mapped []load.Unit, rows Map[string, load.ExternBody]) modcheck.Expanded {
 	let mut files = []SourceFile{}
 	for i, f in u.Files {
 		files = files.Append(SourceFile{Name: f.Name, Src: srcs[i]})
@@ -234,7 +236,7 @@ func expandImported(u load.Unit, srcs []string, imported []task.Package, mapped 
 	// The evaluator finds an imported package by the path its tables
 	// give, so a mapped package stands at its import's path.
 	let atImport = slices.Transform(mapped, func(m load.Unit) load.Unit { load.Unit{..m, Tab: load.Tables{..m.Tab, PkgPath: m.Path}} })
-	let res = ExpandInlineDerives(req, Evaluator(units.Concat(atImport), outside, u.Tab))
+	let res = ExpandInlineDerives(req, Evaluator(units.Concat(atImport), outside, u.Tab, rows))
 	// DeclNodeIdx is a node of the file as written; shellOut keeps every
 	// offset, so each replacement reads the positions of that parse.
 	let mut out = srcs

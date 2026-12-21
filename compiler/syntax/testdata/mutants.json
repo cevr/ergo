@@ -831,6 +831,30 @@
       "killers": [
         "compiler/syntax:law:LawClauseRefusalsAreS001"
       ]
+    },
+    {
+      "name": "fromcheck-wheretext-spaces-before-rparen",
+      "origin": "wf10 SELFHOST-INSPECT-FACTS-COPIES-FORMS-REWRITES; moved by EVAL-HOLDS-BOUNDSARETHECATALOG-AND-SUBMITONLYWHENALLVALID-THE-GO-ROUTE-PASSES r1 (WhereText's home is compiler/syntax)",
+      "file": "compiler/syntax/where.ergo",
+      "decl": "WhereText",
+      "from": "let tight = prev == LParen || k == RParen || prev == Not || unary",
+      "to": "let tight = prev == LParen || prev == Not || unary",
+      "rule": "WhereText is stage 0's tokenText rule: no space before ), so type Name string where 1 <= len(it) reads 1 <= len (it), as ergo inspect facts on the Go route prints it.",
+      "killers": [
+        "compiler/cmd/ergo:InspectPrintsFactsCopiesFormsAndRewrites"
+      ]
+    },
+    {
+      "name": "syntax-wheretext-spaces-after-a-sign",
+      "origin": "EVAL-HOLDS-BOUNDSARETHECATALOG-AND-SUBMITONLYWHENALLVALID-THE-GO-ROUTE-PASSES r1",
+      "file": "compiler/syntax/where.ergo",
+      "decl": "WhereText",
+      "from": "let unary = (prev == Sub || prev == Add) && whereUnaryAt(kinds)",
+      "to": "let unary = false",
+      "rule": "WhereText is stage 0's tokenText rule: a sign takes no space after it (a - or + that starts the predicate or follows an operator or a parenthesis), so where !(it < -3) reads !(it < -3), not !(it < - 3), as the Go route's derived ParseX states its Where.",
+      "killers": [
+        "compiler/eval:law:ADerivedParsersFailureIsThePreludes"
+      ]
     }
   ]
 }
