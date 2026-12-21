@@ -566,7 +566,7 @@ func nativesTasksSameText(reason string) bool {
 	if !strings.HasPrefix(reason, sl) || !strings.HasSuffix(reason, "]") {
 		return false
 	}
-	let (lo, hi) = strings.CutOrAll(reason[sl.Len() : reason.Len()-1], ":")
+	let (lo, hi) = strings.CutOrAll(reason[sl.Len():reason.Len()-1], ":")
 	let a = strconv.Atoi(lo) catch {
 	case _:
 		return false
