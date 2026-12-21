@@ -289,14 +289,25 @@ func encodePair(pb mut Pb, fb mut Fb, v int, t int, w int, at int, name string, 
 	if wps.Len() != 2 || wfs.Len() != 0 {
 		fail refuse("encode: the WireWrite of \(name) is no two-parameter write")
 	}
-	let (ok, prov) = try codecOwnWireMatch(pb, fb, w, wps[1])
+	if !(try codecOwnWireHasCell(pb, at, wi, fb.locals[w])) {
+		fail refuse("encode: the WireWrite of \(name) takes a writer whose provider no operation of \(pb.tab.Types[fb.locals[w]].Name) takes mut: it has no cell to write")
+	}
+	let (ok, _, holder) = try codecOwnWireMatch(pb, fb, w, wps[1], false)
 	let own = newLabel(fb)
 	let pair = newLabel(fb)
 	let end = newLabel(fb)
 	emit(fb, ins(mir.OBranch, -1, ok, own, pair))
 	label(fb, own)
+	// The write is given the provider's place, the cell the writer holds
+	// it in (OIfaceRef), so the text it writes is the writer's at once;
+	// the holder is read after the call, so it stays live while its cell
+	// is lent.
+	let place = newLocal(fb, mir.RefOf(&pb.tab, wps[1]))
+	emit(fb, ins(mir.OIfaceRef, place, holder, -1, -1))
 	let wr = newLocal(fb, wrt)
-	emit(fb, mir.Ins{..ins(mir.OCall, wr, try funcRef(pb, at, wi, []int{}), -1, -1), Xs: []int{convertTo(pb, fb, v, wps[0]), prov}})
+	emit(fb, mir.Ins{..ins(mir.OCall, wr, try callRef(pb, at, wi, []int{}), -1, -1), Xs: []int{convertTo(pb, fb, v, wps[0]), place}})
+	let kept = newLocal(fb, mir.TBool)
+	emit(fb, mir.Ins{..ins(mir.OIfaceIs, kept, holder, -1, -1), K: wps[1]})
 	jump(fb, end)
 	label(fb, pair)
 	let wv = newLocal(fb, rt)
@@ -1114,8 +1125,10 @@ func codecOwnWireCandidates(pb mut Pb, ct int) []int {
 // codecOwnWireMatch emits the runtime type test for a format writer or
 // reader value cap: it unwraps narrowing capability wrappers until the
 // held value is ptype (the WireWrite provider or WireRead reader), giving
-// (true, provider); on any other value it gives (false, zero).
-func codecOwnWireMatch(pb mut Pb, fb mut Fb, cap int, ptype int) (int, int) fails Refused {
+// (true, provider, holder), holder the interface that holds it (a copy of
+// the provider only when data: a write takes the holder's place instead);
+// on any other value it gives (false, zero, the last interface tested).
+func codecOwnWireMatch(pb mut Pb, fb mut Fb, cap int, ptype int, data bool) (int, int, int) fails Refused {
 	let ct = fb.locals[cap]
 	if pb.tab.Types[ct].Kind != mir.KCap {
 		fail refuse("own wire: a capability value expected")
@@ -1135,7 +1148,9 @@ func codecOwnWireMatch(pb mut Pb, fb mut Fb, cap int, ptype int) (int, int) fail
 	let more = newLabel(fb)
 	emit(fb, ins(mir.OBranch, -1, isP, got, more))
 	label(fb, got)
-	emit(fb, ins(mir.OIfaceData, prov, cur, -1, -1))
+	if data {
+		emit(fb, ins(mir.OIfaceData, prov, cur, -1, -1))
+	}
 	emit(fb, ins(mir.OMove, ok, constInt(fb, mir.TBool, 1), -1, -1))
 	jump(fb, end)
 	label(fb, more)
@@ -1153,7 +1168,54 @@ func codecOwnWireMatch(pb mut Pb, fb mut Fb, cap int, ptype int) (int, int) fail
 		label(fb, next)
 	}
 	label(fb, end)
-	(ok, prov)
+	(ok, prov, cur)
+}
+
+// codecOwnWireHasCell is whether a writer of capability type ct whose
+// provider is the type of WireWrite wi's second parameter (package at)
+// holds that provider in a cell: the provider implements one of ct's
+// operations with a mut receiver (docs/spec/types.md, Interface
+// assignability 6), and every capability that holds it has ct's
+// operations. Without a cell the provider has no place for the write.
+func codecOwnWireHasCell(pb mut Pb, at int, wi int, ct int) bool fails Refused {
+	let d = try typedAt(pb, at)
+	let wf = d.K.Fns[wi]
+	let wp = d.K.Parsed[wf.File]
+	let wparams = syntax.FieldListOf(wp.Tree, syntax.FuncTypeOf(wp.Tree, syntax.FuncDeclOf(wp.Tree, wf.Decl).Type).Params).List
+	if syntax.Len(wparams) < 2 {
+		return false
+	}
+	let prov = match dense.Unpack(syntax.FieldOf(wp.Tree, syntax.Item(wp.Tree, wparams, 1)).Type) {
+	case option.Some as x:
+		typeBaseName(wp, unborrowed(wp, x.Value))
+	case option.None:
+		return false
+	}
+	let mut ops = []string{}
+	for o in pb.tab.Types[ct].Fields {
+		ops = ops.Append(o.Name)
+	}
+	for i, f in d.K.Fns {
+		let p = d.K.Parsed[f.File]
+		if !expr.IsOwn(f) || !slices.Contains(ops, syntax.NameText(p, f.Name)) {
+			continue
+		}
+		let params = syntax.FieldListOf(p.Tree, syntax.FuncTypeOf(p.Tree, syntax.FuncDeclOf(p.Tree, f.Decl).Type).Params).List
+		if syntax.Len(params) == 0 {
+			continue
+		}
+		match dense.Unpack(syntax.FieldOf(p.Tree, syntax.Item(p.Tree, params, 0)).Type) {
+		case option.Some as x:
+			if typeBaseName(p, unborrowed(p, x.Value)) == prov {
+				let muts = try sigMuts(pb, at, i)
+				if muts.Len() > 0 && muts[0] {
+					return true
+				}
+			}
+		case option.None:
+		}
+	}
+	false
 }
 
 // codecOwnWireCall emits call (a WireRead) and passes its failures
@@ -1804,7 +1866,7 @@ func decodePair(pb mut Pb, fb mut Fb, t int, r int, at int, name string, seen []
 		if rps.Len() != 2 || rps[0] != t || rrt != mir.TUnit {
 			fail refuse("decode: the WireRead of \(name) is no reader read")
 		}
-		let (ok, prov) = try codecOwnWireMatch(pb, fb, r, rps[1])
+		let (ok, prov, _) = try codecOwnWireMatch(pb, fb, r, rps[1], true)
 		let res = newLocal(fb, t)
 		let own = newLabel(fb)
 		let pair = newLabel(fb)
