@@ -570,7 +570,7 @@ func Holds(d testfolderOutDisk, draw uint8) bool {
 // odd one), reads back what was written, as on the Go route.
 func testfolderOutReadsBack(folder string, h fs.Host, draw uint8) bool needs fs.Files | fs.Writes | fs.Entries {
 	let name = "back\(draw)"
-	let path = if int(draw) % 2 == 0 { name } else { folder + "/" + name }
+	let path = if int(draw)%2 == 0 { name } else { folder + "/" + name }
 	let w = testfolderOutAsk(folder, "ergo_fs_write_file", []V{hostfdS(path), hostfdS(name), IntV(420), IntV(0)}, h)
 	let r = testfolderOutAsk(folder, "ergo_fs_read_file", []V{hostfdS(path)}, h)
 	w.Ints == []int{0} && r.Str == name
