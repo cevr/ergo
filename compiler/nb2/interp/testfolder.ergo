@@ -1,21 +1,26 @@
 // A law case's test folder (rows.md, Test's ambient 4 and 5): every host
 // operation of a case that runs in one that may change the disk
-// (testfolderWrites) is confined to it. A path out of the folder (by ..,
-// by an absolute path elsewhere, through a link below it) is the
-// operation's Denied (EACCES, in its own layout), and nothing is written
-// or run there; a path in it is performed as the absolute path the
-// folder confines it to, a relative one under the folder. A read
-// (testfolderReads) in the folder is performed there too; out of it, as
-// the Go route performs it (as written). The rule is confineHost, the interpreter's answer to std fs's
-// ergo_fs_confine and ergo_fs_confine_last (runtime/v1's FSConfine and
-// FSConfineLast), which the folder's own providers (fs.NewTestHost) ask
-// before each operation: one rule, asked again by the host itself, so an
-// operation that never asked it (a generated provider, an extern called
-// bare) is held to it too.
+// (testfolderWrites) is confined to it. A Host-mediated path out of the
+// folder (by .., by an absolute path elsewhere, through a link below it)
+// is the operation's Denied (EACCES, in its own layout), as Confine
+// answers before the raw operation; a bare raw write, create, remove,
+// rename, link, chmod, truncate or run on such a path ends the run
+// refused by name (testfolderGate), never with a fabricated value, and
+// nothing is written or run there. A path in it is performed as the
+// absolute path the folder confines it to, a relative one under the
+// folder. A read (testfolderReads) in the folder is performed there too;
+// out of it, as the Go route performs it (as written). The rule is
+// confineHost, the interpreter's answer to std fs's ergo_fs_confine and
+// ergo_fs_confine_last (runtime/v1's FSConfine and FSConfineLast), which
+// the folder's own providers (fs.NewTestHost) ask before each operation:
+// one rule, asked again by the host itself, so an operation that never
+// asked it (a generated provider, an extern called bare) is held to it
+// too.
 
 import exec
 import filepath
 import fs
+import fstest
 import io
 import option
 import os
@@ -58,10 +63,10 @@ func testfolderGate(folder string, op string, args []V, at string, cwd string) t
 	}
 	if op == "ergo_exec_run_in" {
 		// The sandbox's root is a path of the folder (testsandboxRun runs
-		// the command in it); one out of it is the command's Denied.
+		// the command in it); one out of it is refused by name.
 		let (root, inFolder) = confineHost(folder, args[0].S, false, cwd)
 		if !inFolder {
-			return testfolderAnswered{Answer: HostOp{Op: op, Args: at, Ints: []int{0, 2, 0}, Str: "", Strs: []string{"", ""}}}
+			return testfolderAnswered{Answer: HostOp{Op: testfolderRefusedOp, Args: at, Ints: []int{0, 2, 0}, Str: "nb2 interp: the test folder does not perform \(op) of \(args[0].S), a path out of it", Strs: []string{"", ""}}}
 		}
 		let mut confined = args
 		confined[0] = V{..args[0], S: root}
@@ -75,11 +80,104 @@ func testfolderGate(folder string, op string, args []V, at string, cwd string) t
 			continue
 		}
 		if !ok {
-			return testfolderAnswered{Answer: fsFailedHost(op, at, 13)}
+			let denied = fsFailedHost(op, at, 13)
+			if testfolderWrites(op) {
+				return testfolderAnswered{Answer: HostOp{Op: testfolderRefusedOp, Args: at, Ints: denied.Ints, Str: "nb2 interp: the test folder does not perform \(op) of \(path), a path out of it", Strs: denied.Strs}}
+			}
+			return testfolderAnswered{Answer: denied}
 		}
 		out[a.at] = V{..args[a.at], S: p}
 	}
 	testfolderPaths{Args: out}
+}
+
+// testfolderBareTree is the file system a memory law answers from: mem,
+// where a file whose text starts with "link:" is a symbolic link (so the
+// law makes one with a write; Memory has none), seen by ReadEntry.
+type testfolderBareTree { mem fstest.Memory } implements fs.Entries
+
+func ReadFile(t testfolderBareTree, path string) string fails fs.NotFound | fs.Denied | fs.Failed { try t.mem.ReadFile(path) }
+
+func ReadDir(t testfolderBareTree, path string) []string fails fs.NotFound | fs.Denied | fs.Failed { try t.mem.ReadDir(path) }
+
+func Stat(t testfolderBareTree, path string) fs.Info fails fs.NotFound | fs.Denied | fs.Failed { try t.mem.Stat(path) }
+
+func Lstat(t testfolderBareTree, path string) fs.Info fails fs.NotFound | fs.Denied | fs.Failed { try t.mem.Lstat(path) }
+
+func ReadEntry(t testfolderBareTree, path string) fs.Entry fails fs.NotFound | fs.Denied | fs.Failed {
+	let e = try t.mem.ReadEntry(path)
+	let text = t.mem.ReadFile(path) catch {
+	case fs.NotFound, fs.Denied, fs.Failed:
+		return e
+	}
+	if strings.HasPrefix(text, "link:") { fs.Entry{..e, Kind: fs.SymlinkEntry} } else { e }
+}
+
+// testfolderBareFeet is the test folder /case and the folder /beside
+// its side, with f in each and a link out in the case folder.
+func testfolderBareFeet(t testfolderBareTree) bool {
+	let made = func() fails fs.NotFound | fs.Denied | fs.Failed {
+		try t.mem.MkdirAll("/case")
+		try t.mem.MkdirAll("/beside")
+		try t.mem.WriteFile("/case/f", "in")
+		try t.mem.WriteFile("/beside/f", "b")
+		try t.mem.WriteFile("/case/out", "link:../beside")
+	}
+	made() catch {
+	case fs.NotFound, fs.Denied, fs.Failed:
+		return false
+	}
+	true
+}
+
+// testfolderBareBesideKept is whether /beside still holds f with "b" and
+// nothing else.
+func testfolderBareBesideKept(mem fstest.Memory) bool {
+	let text = mem.ReadFile("/beside/f") catch {
+	case fs.NotFound, fs.Denied, fs.Failed:
+		return false
+	}
+	let names = mem.ReadDir("/beside") catch {
+	case fs.NotFound, fs.Denied, fs.Failed:
+		return false
+	}
+	text == "b" && names == []string{"f"}
+}
+
+// ABareWriteOutOfTheCaseFolderIsRefusedByName: on a tree holding a case
+// folder /case beside /beside, each drawn write-class operation (write,
+// create, remove, rename, link, symlink, chmod, exchange, clone, lock,
+// open, or a run with its root there) on each drawn path out of the
+// folder (beside it; above it by ..; absolute elsewhere; through the link
+// out), asked bare, is answered by the folder's refusal naming the
+// operation and the path, never the value Denied, and /beside keeps its
+// file (read back); asked through a test's Host (Confine's own answer in
+// the folder), a path out of the folder is Denied (not ok) and nothing
+// beside it changes. The same law as a member of testfolderOutProbe runs
+// on the case folder's real tree.
+law ABareWriteOutOfTheCaseFolderIsRefusedByName(draw uint8) {
+	let tree = testfolderBareTree{mem: fstest.NewMemory()}
+	assert testfolderBareFeet(tree)
+	let paths = []string{"/beside/f", "/case/../beside/f", "/nonexistent/loop-probe-x", "/case/out/f"}
+	let op = testfolderBareOps[int(draw)%testfolderBareOps.Len()]
+	let pi = (int(draw) / testfolderBareOps.Len()) % paths.Len()
+	let path = paths[pi]
+	let viaHost = (int(draw)/(testfolderBareOps.Len()*paths.Len()))%2 == 1
+	let raw = testfolderBareRaw(op, path)
+	with context { fs.Entries: tree } {
+		if viaHost {
+			let (_, ok) = testfolderConfine("/case", path, false, "/", option.None)
+			!ok && testfolderBareBesideKept(tree.mem)
+		} else {
+			let got = match testfolderGate("/case", op, raw, hostArgsText(op, raw), "/") {
+			case testfolderAnswered as a:
+				a.Answer
+			case testfolderPaths:
+				HostOp{Op: "", Args: "", Ints: []int{}, Str: "", Strs: []string{}}
+			}
+			got.Op == testfolderRefusedOp && strings.Contains(got.Str, op) && strings.Contains(got.Str, path) && testfolderBareBesideKept(tree.mem)
+		}
+	}
 }
 
 // testfolderReads reports whether op only reads the file system. In the
@@ -342,10 +440,10 @@ type testfolderProbe {
 	// runtime/v1's Confine resolves it to (FSConfineLast for lstat and
 	// symlink) when Confine keeps it in the folder; out of it, a read
 	// (stat, read, lstat: testfolderReads) is performed as written, as the
-	// Go route's bare operation is, and a write (write, symlink) is Denied
-	// (testfolderWant, the reference model). A path through a link to a
-	// missing name (gone/x), which Confine keeps as written, is performed
-	// where the host's walk reaches (missing/x).
+	// Go route's bare operation is, and a write (write, symlink) is refused
+	// by name (testfolderWant, the reference model). A path through a link
+	// to a missing name (gone/x), which Confine keeps as written, is
+	// performed where the host's walk reaches (missing/x).
 	law GateAnswersAsConfine(draws []uint8) {
 		let n = if draws.Len() > 16 { 16 } else { draws.Len() }
 		assert testfolderProbe.Verdicts(draws[0:n]) == testfolderWant(draws[0:n])
@@ -435,7 +533,7 @@ func testfolderWant(draws []uint8) []string {
 		case 8:
 			if last { "in" } else { "d" }
 		case _:
-			if op == 2 || op == 4 { "denied" } else { "as written" }
+			if op == 2 || op == 4 { "refused" } else { "as written" }
 		})
 	}
 	out
@@ -445,6 +543,7 @@ func testfolderWant(draws []uint8) []string {
 // a case folder and a folder beside it on the disk.
 type testfolderOutProbe {
 	Holds(draw uint8) bool,
+	Refused(draw uint8) bool,
 	// OutOfTheFolderReadsAsGoAndNeverWrites: in a case folder (case,
 	// holding f, a link out to the folder beside it and a dangling link
 	// into it) next to a folder beside it holding f, each drawn operation
@@ -463,6 +562,22 @@ type testfolderOutProbe {
 	// system's root, which the case's own Host may not read.
 	law OutOfTheFolderReadsAsGoAndNeverWrites(draw uint8) {
 		testfolderOutProbe.Holds(draw)
+	},
+
+	// ABareWriteOutOfTheCaseFolderIsRefusedByName: in a case folder
+	// (case, holding f, a link out to the folder beside it) next to a
+	// folder beside it holding f, each drawn write-class operation (write,
+	// create, remove, rename, link, symlink, chmod, exchange, clone, lock,
+	// open, or a run with its root there) on each drawn path out of the
+	// folder (beside it; above it by ..; absolute elsewhere; through the
+	// link out), asked bare, ends the run refused by name: the answer is
+	// the folder's refusal with the operation and the path in its text,
+	// never the value Denied, and the file beside keeps its text and no
+	// file appears beside it (read back); asked through a test's Host (its
+	// ergo_fs_confine in the folder), a path out of the folder is Denied
+	// (not ok) and nothing beside it changes.
+	law ABareWriteOutOfTheCaseFolderIsRefusedByName(draw uint8) {
+		testfolderOutProbe.Refused(draw)
 	},
 }
 
@@ -562,6 +677,56 @@ func Holds(d testfolderOutDisk, draw uint8) bool {
 			return got.Op == want.Op && got.Ints == want.Ints && got.Str == want.Str && got.Strs == want.Strs
 		}
 		pi == 0 || testfolderOutBesideKept(d.host, beside)
+	}
+}
+
+// testfolderBareOps is the drawn write-class operations: every write in
+// testfolderWrites and a run rooted out of the folder.
+let testfolderBareOps = []string{"ergo_fs_write_file", "ergo_fs_mkdir", "ergo_fs_remove", "ergo_fs_rename", "ergo_fs_link", "ergo_fs_symlink", "ergo_fs_chmod", "ergo_fs_exchange", "ergo_fs_clone", "ergo_fs_lock", "ergo_net_open_file", "ergo_exec_run_in"}
+
+// testfolderBareRaw is the arguments of the write-class operation op on
+// path.
+func testfolderBareRaw(op string, path string) []V {
+	match op {
+	case "ergo_fs_write_file":
+		[]V{hostfdS(path), hostfdS("w"), IntV(420), IntV(0)}
+	case "ergo_fs_mkdir":
+		[]V{hostfdS(path), IntV(493)}
+	case "ergo_fs_chmod":
+		[]V{hostfdS(path), IntV(420)}
+	case "ergo_fs_lock":
+		[]V{hostfdS(path), IntV(0)}
+	case "ergo_fs_rename" | "ergo_fs_exchange" | "ergo_fs_link" | "ergo_fs_clone":
+		[]V{hostfdS(path), hostfdS(path + ".to")}
+	case "ergo_fs_symlink":
+		[]V{hostfdS("t"), hostfdS(path)}
+	case "ergo_exec_run_in":
+		[]V{hostfdS(path), hostfdS("4:true0:0:0:1:0")}
+	case _:
+		[]V{hostfdS(path)}
+	}
+}
+
+func Refused(d testfolderOutDisk, draw uint8) bool {
+	if d.setup != "" {
+		return false
+	}
+	let folder = d.root + "/case"
+	let beside = d.root + "/beside"
+	let paths = []string{beside + "/f", folder + "/../beside/f", "/nonexistent/loop-probe-x", folder + "/out/f"}
+	let op = testfolderBareOps[int(draw)%testfolderBareOps.Len()]
+	let pi = (int(draw) / testfolderBareOps.Len()) % paths.Len()
+	let path = paths[pi]
+	let viaHost = (int(draw)/(testfolderBareOps.Len()*paths.Len()))%2 == 1
+	let raw = testfolderBareRaw(op, path)
+	with context { fs.Files: d.host, fs.Writes: d.host, fs.Entries: d.host } {
+		if viaHost {
+			let c = testfolderOutAsk(folder, "ergo_fs_confine", []V{hostfdS(folder), hostfdS(path)}, d.host)
+			let kept = c.Ints.Len() > 0 && c.Ints[0] == 1
+			return !kept && testfolderOutBesideKept(d.host, beside)
+		}
+		let got = testfolderOutAsk(folder, op, raw, d.host)
+		got.Op == testfolderRefusedOp && strings.Contains(got.Str, op) && strings.Contains(got.Str, path) && testfolderOutBesideKept(d.host, beside)
 	}
 }
 

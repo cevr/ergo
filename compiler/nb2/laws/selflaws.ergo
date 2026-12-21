@@ -1539,7 +1539,7 @@ func lowerMemberProgram(trimmed load.Program, rows []nativert.Row, mb memberBind
 	let mut anyBuilt = false
 	let holdTab = fromcheck.TableOf(pb)
 	for t in outer {
-		if selflawsHoldsHandle(holdTab, t, 8) {
+		if selflawsHoldsHandle(holdTab, t, 8) || selflawsHoldsNoop(holdTab, t, 8) {
 			let n = try selflawsPlanBuild(trimmed, trimByPath, &pb, &builds, t, 6)
 			outerBuilds = outerBuilds.Append(n)
 			if builds.nodes[n].kind != 0 {
@@ -1619,7 +1619,9 @@ func lowerMemberProgram(trimmed load.Program, rows []nativert.Row, mb memberBind
 // ty's order (an operation type's builder of rule 2 returns its provider);
 // 4: as 1, a builder with no parameters, which builds the case's world
 // (builders.go rule 4): it is called once in a case, and each capability
-// it builds holds that value. subs are those builds, ty the type built.
+// it builds holds that value; 5: the function ty, func() with no rows,
+// as fns[fn], the one function that returns (LAW-GEN-FUNC). subs are those
+// builds, ty the type built.
 type selflawsBuild { kind int, fn int, subs []int, ty int }
 
 // selflawsBuilds is the builds of one program and the functions they call.
@@ -1651,6 +1653,76 @@ func selflawsHoldsHandle(tab mir.Table, ty int, depth int) bool {
 // result and no failure, which has one behaviour, to return: the Go route
 // generates it (NoopFunc, internal/stage0/check/types.go:242).
 func selflawsNoopFunc(t mir.Type) bool { t.Kind == mir.KFunc && t.Params.Len() == 0 && t.Elem == mir.TUnit && t.Variants.Len() == 0 }
+
+// selflawsHoldsNoop is whether a value of type ty holds a func() with no
+// result and no failure (selflawsNoopFunc) as itself or as a record's or
+// a tuple's field at any depth: the inputs selflawsPlanBuild builds, the
+// function as the one that returns (build kind 5). A func() inside a
+// slice, a Map or a union is drawn, and refused by name.
+func selflawsHoldsNoop(tab mir.Table, ty int, depth int) bool {
+	if depth <= 0 || ty < 0 || ty >= tab.Types.Len() {
+		return false
+	}
+	let t = tab.Types[ty]
+	if selflawsNoopFunc(t) {
+		return true
+	}
+	if t.Kind == mir.KRecord || t.Kind == mir.KTuple {
+		for f in t.Fields {
+			if selflawsHoldsNoop(tab, f.T, depth-1) {
+				return true
+			}
+		}
+	}
+	false
+}
+
+// selflawsNoopSig is whether field i of the record t is, as its package
+// declares it, the Go route's NoopFunc (internal/stage0/check/types.go:242):
+// no parameter, no result, an empty fails row, an empty capability row, no
+// defects mark and no entry. The lowered type keeps none of the last
+// three, so a record this cannot find (a generic one) answers by the
+// lowered type alone.
+func selflawsNoopSig(trimmed load.Program, trimByPath Map[string, int], t mir.Type, i int) bool {
+	let path = domainRecordPkg(t)
+	if path == "" || strings.Contains(t.Key, "[") {
+		return true
+	}
+	let dep = match trimByPath.Get(path) {
+	case option.Some as at:
+		trimmed.Loaded[at.Value]
+	case option.None:
+		return true
+	}
+	for r in dep.K.Recs {
+		if r.Name != t.Name || r.Op || i >= r.Fields.Len() {
+			continue
+		}
+		let ft = r.Fields[i].T
+		if store.KindOfType(dep.S, ft) != store.KSig || store.SigDefects(dep.S, ft) {
+			return false
+		}
+		let ops = store.OperandsOf(dep.S, ft)
+		return ops.Len() == 3 && store.KindOfType(dep.S, ops[0]) == store.KTuple && store.OperandsOf(dep.S, ops[0]).Len() == 0 && emptyRow(dep.S, ops[1]) && emptyRow(dep.S, ops[2])
+	}
+	true
+}
+
+// selflawsNoopFn is the index in b's functions of the one function of type
+// func() that returns, appended at its first use.
+func selflawsNoopFn(b mut selflawsBuilds) int {
+	for nd in b.nodes {
+		if nd.kind == 5 {
+			return nd.fn
+		}
+	}
+	let code = []mir.Ins{
+		mir.Ins{Op: mir.OZero, D: 0, A: -1, B: -1, C: -1, K: 0, F: 0.0, Xs: []int{}, S: ""},
+		mir.Ins{Op: mir.ORet, D: -1, A: 0, B: -1, C: -1, K: 0, F: 0.0, Xs: []int{}, S: ""},
+	}
+	b.fns = b.fns.Append(mir.NewFunc("nb2laws.noop", 0, []int{mir.TUnit}, mir.TUnit, []int{}, code, 0))
+	b.fns.Len() - 1
+}
 
 // selflawsPartsOf is the types a value of t holds by value: a record's or
 // a tuple's fields, a slice's element, a Map's key and value, a union's
@@ -1740,7 +1812,12 @@ func selflawsUndrawnWhy(trimmed load.Program, trimByPath Map[string, int], pb mu
 func selflawsPlanBuild(trimmed load.Program, trimByPath Map[string, int], pb mut fromcheck.Pb, b mut selflawsBuilds, ty int, depth int) int fails fromcheck.Refused {
 	let tab = fromcheck.TableOf(*pb)
 	let mut node = selflawsBuild{kind: 0, fn: -1, subs: []int{}, ty: ty}
-	if depth > 0 && tab.Types[ty].Kind == mir.KCap {
+	if depth > 0 && selflawsNoopFunc(tab.Types[ty]) {
+		// func() with no rows: the one function that returns, as the Go
+		// route generates it (LAW-GEN-FUNC; NoopFunc,
+		// internal/stage0/check/types.go:242).
+		node = selflawsBuild{kind: 5, fn: b.selflawsNoopFn(), subs: []int{}, ty: ty}
+	} else if depth > 0 && tab.Types[ty].Kind == mir.KCap {
 		// An operation type is built by its builder, as the Go route's
 		// generator builds it (ungeneratableFrom, builders.go); with none
 		// it is drawn, and the generator's refusal stays.
@@ -1755,7 +1832,7 @@ func selflawsPlanBuild(trimmed load.Program, trimByPath Map[string, int], pb mut
 			node = selflawsBuild{kind: 3, fn: fi, subs: []int{x}, ty: ty}
 		case option.None:
 		}
-	} else if depth > 0 && selflawsHoldsHandle(tab, ty, 8) {
+	} else if depth > 0 && (selflawsHoldsHandle(tab, ty, 8) || selflawsHoldsNoop(tab, ty, 8)) {
 		let t = tab.Types[ty]
 		let fnOpt = if t.Kind == mir.KHandle { selflawsHandleBuilder(trimmed, pb, ty) } else if t.Kind == mir.KRecord { selflawsRecordCtor(trimmed, trimByPath, pb, ty) } else { option.None }
 		match fnOpt {
@@ -1770,7 +1847,13 @@ func selflawsPlanBuild(trimmed load.Program, trimByPath Map[string, int], pb mut
 		case option.None:
 			if t.Kind == mir.KRecord || t.Kind == mir.KTuple {
 				let mut subs = []int{}
-				for fl in t.Fields {
+				for fi, fl in t.Fields {
+					if selflawsNoopFunc(tab.Types[fl.T]) && !selflawsNoopSig(trimmed, trimByPath, t, fi) {
+						// The lowered type drops the capability row and the
+						// defects mark: the field's own type has one, and
+						// the Go route generates no such function.
+						fail fromcheck.Refused{Why: selflawsNoGeneratorHead + "\(fl.Name)'s func() has a row, which is a function type"}
+					}
 					subs = subs.Append(try selflawsPlanBuild(trimmed, trimByPath, pb, b, fl.T, depth-1))
 				}
 				node = selflawsBuild{kind: 2, fn: -1, subs: subs, ty: ty}
@@ -2032,7 +2115,7 @@ func selflawsRecordCtor(trimmed load.Program, trimByPath Map[string, int], pb mu
 		let after = fromcheck.TableOf(*pb)
 		for i in 0..lf.Params {
 			let p = lf.Locals[i]
-			if !selflawsHoldsHandle(after, p, 8) && unsupportedParamCause(after, Map[string, RefinedType]{}, p, emptyParamRef(), 8) != "" {
+			if !selflawsHoldsHandle(after, p, 8) && !selflawsHoldsNoop(after, p, 8) && unsupportedParamCause(after, Map[string, RefinedType]{}, p, emptyParamRef(), 8) != "" {
 				return option.None
 			}
 		}
@@ -2082,6 +2165,8 @@ func selflawsEmitBuild(tab mut mir.Table, b selflawsBuilds, fnBase int, n int, s
 		if node.kind == 4 {
 			*world = (*world).Put(n, d)
 		}
+	} else if node.kind == 5 {
+		*code = (*code).Append(mir.Ins{Op: mir.OFuncRef, D: d, A: fnBase + node.fn, B: -1, C: -1, K: 0, F: 0.0, Xs: []int{}, S: ""})
 	} else if node.kind == 3 {
 		let mut refs = []int{}
 		for k, op in (*tab).Types[node.ty].Fields {
@@ -3324,6 +3409,12 @@ func selflawsUnfedSource(s int, built bool, ctx bool) string {
 // selflawsUnfedRuns is the summary of the runs of unfp (selflawsUnfedSource)
 // on the fixture std, by the runner on a memory host.
 func selflawsUnfedRuns(s int, built bool, ctx bool) option.Option[Summary] {
+	selflawsUnfedRunsOf(selflawsUnfedSource(s, built, ctx))
+}
+
+// selflawsUnfedRunsOf is the summary of the runs of the package unfp of
+// source src on the fixture std, by the runner on a memory host.
+func selflawsUnfedRunsOf(src string) option.Option[Summary] {
 	let mem = fstest.NewMemory()
 	if !MountFixtureStd(mem) {
 		return option.None
@@ -3332,7 +3423,7 @@ func selflawsUnfedRuns(s int, built bool, ctx bool) option.Option[Summary] {
 	case fs.Denied | fs.Failed:
 		return option.None
 	}
-	mem.WriteFile("/std/unfp/unfp.ergo", selflawsUnfedSource(s, built, ctx)) catch {
+	mem.WriteFile("/std/unfp/unfp.ergo", src) catch {
 	case fs.NotFound | fs.Denied | fs.Failed:
 		return option.None
 	}
@@ -3423,6 +3514,89 @@ law AProviderWithNoGeneratorIsUnlistedAsTheGoRoute() {
 				if generated && sum.Unlisted.Len() != 0 {
 					return false
 				}
+			}
+		}
+	}
+	true
+}
+
+// selflawsNoopShape is the field P holds in shape s of
+// ANoopFunctionFieldIsBuiltAsTheGoRoute and the statement of P's Get that
+// calls it: func() (0), a record W of one (1), and the function types the
+// Go route generates none of (ungeneratableFrom, NoopFunc,
+// internal/stage0/check/types.go:242): func() fails E (2), func(int) (3),
+// func() int (4), func() needs Q (5), func() defects (6); an int (7).
+func selflawsNoopShape(s int) (string, string) {
+	if s == 0 {
+		("f func()", "p.f()")
+	} else if s == 1 {
+		("w W", "p.w.f()")
+	} else if s == 2 {
+		("f func() fails E", "")
+	} else if s == 3 {
+		("f func(n int)", "")
+	} else if s == 4 {
+		("f func() int", "")
+	} else if s == 5 {
+		("f func() needs Q", "")
+	} else if s == 6 {
+		("f func() defects", "")
+	} else {
+		("n int", "")
+	}
+}
+
+// selflawsNoopSource is the package unfp of shape s: the operation type
+// Ops with its law Holds, and its provider P whose Get calls the shape's
+// function and answers good.
+func selflawsNoopSource(s int, good bool) string {
+	let (field, call) = selflawsNoopShape(s)
+	let mut b = strings.NewBuilder()
+	b.WriteString("type Ops {\n\tGet() bool,\n\n\tlaw Holds() { Get() },\n}\n\ntype Q {\n\tAsk() bool,\n}\n\ntype E {}\n\ntype W { f func() }\n\n")
+	b.WriteString("type P { \(field) } implements Ops\n\nfunc Get(p P) bool {\n\t\(call)\n\t\(good)\n}\n")
+	b.String()
+}
+
+// ANoopFunctionFieldIsBuiltAsTheGoRoute: over a provider P whose field is
+// func() (directly or in a record W), another function type, or an int,
+// the runs of Ops.Holds the runner lists are the Go route's: "for P"
+// where the Go route generates P (NoopFunc: func() with no parameter, no
+// result and no row, built as the one function that returns; an int),
+// and unlisted with no line for every other function type, whose lowered
+// type may be func()'s (a capability row, a defects mark). A listed run calls
+// the function, which returns: the law holds where Get answers true and
+// disagrees where it answers false.
+//
+// Kills mutants 'nb2-laws-noop-func-drawn' (a func() field drawn, refused
+// "input: function parameter"), 'nb2-laws-noop-func-built-for-any-function'
+// (func(int), func() int built as the noop), 'nb2-laws-noop-func-needs-built'
+// and 'nb2-laws-noop-func-defects-built' (a func() with a capability row or a
+// defects mark built, a run the Go route does not list) and
+// 'nb2-laws-noop-func-record-depth-missed' (the predicate says no for W's
+// func(), which the builder builds).
+law ANoopFunctionFieldIsBuiltAsTheGoRoute() {
+	for s in 0..8 {
+		for good in []bool{true, false} {
+			let sum = match selflawsUnfedRunsOf(selflawsNoopSource(s, good)) {
+			case option.Some as got:
+				got.Value
+			case option.None:
+				return false
+			}
+			let generated = s == 0 || s == 1 || s == 7
+			let mut got = []string{}
+			for r in sum.Results {
+				got = got.Append(r.Label)
+				if r.InterpStatus != (if good { VHolds } else { VDisagree }) {
+					return false
+				}
+			}
+			let want = if generated { []string{"law Ops.Holds for P"} } else { []string{} }
+			if !slices.Equal(got, want) {
+				return false
+			}
+			if !generated && !selflawsUnlistedAs(sum, "law Ops.Holds for P", false, "") {
+				return false
 			}
 		}
 	}
