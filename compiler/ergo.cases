@@ -48,6 +48,8 @@ property compiler/nb2/fromcheck.ContextLiteralWithNeedsHeaderConvertsToValue tap
 property compiler/nb2/fromcheck.ContextNeedingTestLoopbackRunsItsLaw tape h1:1tEBvtKfuK5rkd1Nd25SheGPJjsiSXjcxinLJgh7ONc= -
 property compiler/nb2/fromcheck.FuncRangeInLawBodyPropagatesTriedFailure tape h1:pOImDEdpx7IsUMFNQbctNMA656EToS8PYiCWbQ/ypuE= 1,8000000000000000
 property compiler/nb2/fromcheck.GenericProviderBindsItsOperationsAtItsInstance tape h1:KFMiPayI38EYl6pEKs9gZMERpju0XvPmGBYB2mljFpU= -
+property compiler/nb2/fromcheck.HandleOfItsOwnRowTypeOpensToItsBody tape h1:Ib45Db0HbOu3ZORxTScqPT/PZJAgPXRu5+A5m9foggU= -
+property compiler/nb2/fromcheck.HandleOfItsOwnRowTypeOpensToItsBody tape h1:N6kBaJ2173u/XYL1yfUugayO0BwOtbqV3tNU1JoyfAQ= -
 property compiler/nb2/fromcheck.ImportedMachineInitialValueLowersAndRuns tape h1:BlCzkMNGPToTaBCs9XNN4X5uaIa7WF6p0s6o5JEza3w= -
 property compiler/nb2/fromcheck.NestedPartialCatchHandlesRemainingFailures tape h1:HiDzLGuKLc/vE1Lm3ejkdsbhU2zMh4VB/5MzlXlcy6Q= -
 property compiler/nb2/fromcheck.TaskAlarmCancelsAndFiresAfterSettled tape h1:VW77dYsFHjJahSRN7+6jnbKPvMQTh88n9mwcBLKD/ek= -
