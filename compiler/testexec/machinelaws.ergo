@@ -1302,6 +1302,67 @@ law MachineLawVerdictsAgreeWithSearch(n uint8) {
 		strings.Contains(a.Stdout, "ok law Ring.Hits (proved by the run "+run+")\n")
 }
 
+// ExploredStatesAreValues: a machine whose state holds a slice of m flags
+// and whose step copies the state and writes one flag (let mut w = s;
+// w.Up[k] = false, a crash of the drawn flags in mask) or starts over with
+// a new slice (Reset) reaches the states a breadth-first search over plain
+// values reaches, so an always law that holds there is proved on that many
+// states: a step's write changes no state the search already holds (wf10
+// boardtree: Design.WriterBeforeReaders refuted on states no run reaches).
+// Mutant: eval-pack-copy-retains-nothing.
+law ExploredStatesAreValues(size uint8, mask uint8) {
+	let m = int(size)%4 + 1
+	let mut sigs = []string{"Reset{}"}
+	let mut cases = ""
+	let mut kept = "true"
+	let mut all = []string{}
+	for k in 0..m {
+		all = all.Append("true")
+		if (int(mask)>>k)&1 == 1 {
+			sigs = sigs.Append("C\(k){}")
+			cases = cases + "\tcase C\(k):\n\t\tif !w.Up[\(k)] {\n\t\t\treturn Ignore{}\n\t\t}\n\t\tw.Up[\(k)] = false\n"
+		} else {
+			kept = kept + " && s.Up[\(k)]"
+		}
+	}
+	let fresh = "S{Up: []bool{" + strings.Join(all, ", ") + "}}"
+	let src = "type Sig = " + strings.Join(sigs, " | ") + "\n\ntype S { Up []bool }\n\ntype Decision = Enter{Next S} | Ignore{}\n\n" +
+		"func step(s S, e Sig) Decision {\n\tlet mut w = s\n\tmatch e {\n\tcase Reset:\n\t\treturn Enter{Next: " + fresh + "}\n" + cases + "\t}\n\tEnter{Next: w}\n}\n\n" +
+		"func kept(s S) bool { " + kept + " }\n\n" +
+		"type M machine[S, Sig] {\n\tinitial: " + fresh + ",\n\tstep:    step,\n\n\tlaw Kept always kept,\n}\n"
+	let a = evaluateSource(src, []string{"law M.Kept"}, EvalSelection{Law: "", Run: ""}) catch {
+	case Undecided:
+		return false
+	}
+	// The reference: the search over the flags as the bits of an int, all
+	// set at the start; a crash of k clears bit k, Reset sets them all.
+	let full = (1 << m) - 1
+	let mut seen = []bool{}
+	for _ in 0..full+1 {
+		seen = seen.Append(false)
+	}
+	seen[full] = true
+	let mut queue = []int{full}
+	let mut at = 0
+	for at < queue.Len() {
+		let s = queue[at]
+		at = at + 1
+		let mut next = []int{full}
+		for k in 0..m {
+			if (int(mask)>>k)&1 == 1 {
+				next = next.Append(s - (s & (1 << k)))
+			}
+		}
+		for t in next {
+			if !seen[t] {
+				seen[t] = true
+				queue = queue.Append(t)
+			}
+		}
+	}
+	strings.Contains(a.Stdout, "ok law M.Kept (proved: "+strconv.Itoa(queue.Len())+" states, ")
+}
+
 // LivenessVerdictsAgreeWithLeadsto: on a ring of n+1 states where a
 // weakly fair signal Inc moves on and wraps, atStart leads to atTarget is
 // proved on the whole graph with the fairness; the same law on a machine
