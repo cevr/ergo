@@ -330,7 +330,7 @@ func hosttapeLeft(r mut hosttapeReplay, tape []HostOp) string {
 			0
 		}
 		if i-1 >= at && (*r).ended.Get(who) != option.None {
-			return "panic: nb2 interp: host tape mismatch at \(i-1): fiber \(who) ended its host calls, tape has \(e.Op)(\(e.Args))" + hosttapeOwnFrom(tape, i-1, who)
+			return "panic: nb2 interp: host tape mismatch at \(i - 1): fiber \(who) ended its host calls, tape has \(e.Op)(\(e.Args))" + hosttapeOwnFrom(tape, i-1, who)
 		}
 	}
 	(*r).checked = tape.Len()
@@ -352,7 +352,7 @@ law HosttapeEndCheckReadsOnlyItsOwnCase() {
 		let mut tape = []HostOp{}
 		for i in 0..k {
 			for j in 0..4 {
-				let who = if j % 2 == 0 { hosttapeEntry } else { hosttapeEntry + ".0" }
+				let who = if j%2 == 0 { hosttapeEntry } else { hosttapeEntry + ".0" }
 				tape = rec.hosttapeRecord(tape, who, HostOp{Op: "ergo_os_getenv", Args: "\(i):\(j)", Ints: []int{}, Str: "v", Strs: []string{}})
 			}
 			rep.hosttapeNewRun()
@@ -362,7 +362,7 @@ law HosttapeEndCheckReadsOnlyItsOwnCase() {
 			}
 			rep.hosttapeBorn(hosttapeEntry+".0", hosttapeEntry)
 			for j in 1..4 {
-				let who = if j % 2 == 0 { hosttapeEntry } else { hosttapeEntry + ".0" }
+				let who = if j%2 == 0 { hosttapeEntry } else { hosttapeEntry + ".0" }
 				let _ = rep.hosttapeTake(tape, who, "ergo_os_getenv", "\(i):\(j)") catch {
 				case Defect:
 					return false
