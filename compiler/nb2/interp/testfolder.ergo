@@ -340,7 +340,7 @@ func Verdicts(d testfolderDisk, draws []uint8) []string {
 			if a.Answer.Op == testfolderRefusedOp { "refused" } else { "denied" }
 		case testfolderPaths as p:
 			let s = p.Args[if op == "ergo_fs_symlink" { 1 } else { 0 }].S
-			if s == filepath.Dir(d.folder) { "up" } else if strings.HasPrefix(s, d.folder+"/") { s[d.folder.Len()+1:s.Len()] } else { "out " + s }
+			if s == filepath.Dir(d.folder) { "up" } else if strings.HasPrefix(s, d.folder+"/") { s[d.folder.Len()+1 : s.Len()] } else { "out " + s }
 		})
 	}
 	out
