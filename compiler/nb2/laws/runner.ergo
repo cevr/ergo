@@ -58,9 +58,12 @@ func JudgeNames(prog load.Program, root string, externs string, names []string) 
 // TMPDIR of the providers in force (runtime/v1's TestFolderOpen), and
 // removeFolder removes it with all it holds (TestFolderRemove); run
 // confines each host operation of a case to the folder it is given
-// (interp.CallHostIn).
+// (interp.CallHostIn). runIn is run with the arguments the case reads
+// (caseArgs); run gives it the list of the source the host was made for
+// (ForSource), none until then.
 type LawHost {
 	run          func(m mut interp.Machine, fi int, args []interp.V, inits bool, folder string) interp.Result,
+	runIn        func(m mut interp.Machine, fi int, args []interp.V, inits bool, folder string, caseArgs []string) interp.Result,
 	openFolder   func() string fails fs.NotFound | fs.Denied | fs.Failed,
 	removeFolder func(string) fails fs.Denied | fs.Failed,
 }
@@ -70,12 +73,16 @@ type LawHost {
 // (interp.CallHostIn), and are refused with none.
 func NewLawHost(cores int, links option.Option[fs.Host], sandbox option.Option[exec.Host], open own func(string, func(fs.HostRoot)) fails fs.NotFound | fs.Denied | fs.Failed) LawHost needs fs.Files | fs.Writes | fs.Scans | fs.Entries | fs.Owns | fs.Pages | io.Stderr | os.Process | os.Self | time.Clock | rand.Random | rand.Secure | exec.Runner {
 	let ctx = InForce[fs.Files | fs.Writes | fs.Scans | fs.Entries | fs.Owns | fs.Pages | io.Stderr | os.Process | os.Self | time.Clock | rand.Random | rand.Secure | exec.Runner]()
+	let runIn = func(m mut interp.Machine, fi int, args []interp.V, inits bool, folder string, caseArgs []string) interp.Result {
+		with ctx {
+			interp.CallHostIn(m, fi, args, inits, cores, folder, caseArgs, sandbox, links, open)
+		}
+	}
 	LawHost{
 		run: func(m mut interp.Machine, fi int, args []interp.V, inits bool, folder string) interp.Result {
-			with ctx {
-				interp.CallHostIn(m, fi, args, inits, cores, folder, sandbox, links, open)
-			}
+			runIn(m, fi, args, inits, folder, []string{})
 		},
+		runIn:      runIn,
 		openFolder: func() string fails fs.NotFound | fs.Denied | fs.Failed {
 			with ctx {
 				try casefolderOpen(links)
@@ -87,6 +94,60 @@ func NewLawHost(cores int, links option.Option[fs.Host], sandbox option.Option[e
 			}
 		},
 	}
+}
+
+// ForSource is h for the cases of the package the runner was given as
+// source: each case in a test folder reads runnerCaseArgs(source) as its
+// arguments, so os.TestSource() is source, as the Go route's runner names
+// it to its test binary (cmd/ergo/test.go's testChildArgs). A host made
+// once for a run over several packages is given to each by its own
+// source.
+func ForSource(h LawHost, source string) LawHost {
+	let runIn = h.runIn
+	let caseArgs = runnerCaseArgs(source)
+	LawHost{
+		..h,
+		run: func(m mut interp.Machine, fi int, args []interp.V, inits bool, folder string) interp.Result {
+			runIn(m, fi, args, inits, folder, caseArgs)
+		},
+	}
+}
+
+// runnerCaseArgs is the argument list a law case of the package source
+// reads (ergo_os_args): the Go route's test binary's "--source <source>",
+// the one entry a case can observe (std os's TestSource; a test's
+// os.Process.Args() is empty: std/os/os.ergo's Args of a test Host).
+func runnerCaseArgs(source string) []string { []string{"--source", source} }
+
+// ForSourceNamesEachPackageItsOwn: one host given to two packages by
+// ForSource hands each case the list of its own package's source, in the
+// order the cases run, and the host itself (no source) hands none.
+law ForSourceNamesEachPackageItsOwn(a string, b string) {
+	let h = LawHost{
+		run:          func(_ mut interp.Machine, _ int, _ []interp.V, _ bool, _ string) interp.Result { runnerSaid([]string{"run"}) },
+		runIn:        func(_ mut interp.Machine, _ int, _ []interp.V, _ bool, _ string, caseArgs []string) interp.Result { runnerSaid(caseArgs) },
+		openFolder:   func() string fails fs.NotFound | fs.Denied | fs.Failed { "" },
+		removeFolder: func(_ string) fails fs.Denied | fs.Failed {},
+	}
+	let ha = h.ForSource(a)
+	let hb = h.ForSource(b)
+	let mut m = interp.New(ambientBody(), 1)
+	let mut seen = []string{}
+	seen = seen.Append(ha.run(&m, 0, []interp.V{}, true, "/t").Msg)
+	seen = seen.Append(hb.run(&m, 0, []interp.V{}, true, "/t").Msg)
+	seen = seen.Append(ha.run(&m, 0, []interp.V{}, false, "/t").Msg)
+	seen = seen.Append(h.run(&m, 0, []interp.V{}, false, "/t").Msg)
+	seen == []string{runnerSaid([]string{"--source", a}).Msg, runnerSaid([]string{"--source", b}).Msg, runnerSaid([]string{"--source", a}).Msg, runnerSaid([]string{"run"}).Msg}
+}
+
+// runnerSaid is a case's value whose Msg is the arguments it was handed,
+// each ended by a NUL (ForSourceNamesEachPackageItsOwn).
+func runnerSaid(caseArgs []string) interp.Result {
+	let mut msg = strings.NewBuilder()
+	for x in caseArgs {
+		msg.WriteString(x + "\x00")
+	}
+	interp.Result{Kind: interp.RValue, V: interp.IntV(0), Fail: -1, Msg: msg.String(), Muts: []interp.V{}}
 }
 
 // runnerCase is one law case as the host gate sees it: Folder is the test
