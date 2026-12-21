@@ -709,13 +709,13 @@ func checkNormalPasses(units mut []load.Unit, expanded mut []Expanded, first loa
 // StepPackage is x checked through load.Step as Check checks it through
 // load.LoadAll: a call derive's two passes (CallsFirst, CallsSecond;
 // derives as CallsFirst reads them) and, when x's unit may hold a Hashing
-// provider that writes no NormalForm (expr.NormalCandidate), the
+// provider that writes no NormalForm (NormalCandidate), the
 // normal-form derive's (NormalSecond), both over one first step, then x's
 // own step (keep as load.Step reads it). arts hold what it reads.
 // checkdump's corpus takes it for every package it steps.
 func StepPackage(x Expanded, arts Map[string, option.Option[load.Art]], derives []string, threads int, keep bool) (Expanded, load.Stepped) {
 	let calls = CallsFirst(x.Unit, derives)
-	let normal = expr.NormalCandidate(x.Unit.Files)
+	let normal = NormalCandidate(x.Unit.Files)
 	let mut y = x
 	if isSome(calls) || normal {
 		let firstUnit = match calls {
@@ -739,7 +739,8 @@ func StepPackage(x Expanded, arts Map[string, option.Option[load.Art]], derives 
 
 // StepRouteAgreesWithLoadAll: over drawn small modules (a Hashing
 // provider whose NormalForm and NormalKey the checker derives, one that
-// writes its own, a package with no claim; with an importer that derives
+// writes its own, a package with no claim, a derived claim in a package
+// with as many NormalForms as claims; with an importer that derives
 // one too or without),
 // each package's findings by the Step route (StepPackage) equal its
 // findings by Check's LoadAll route (checkNormalPasses), as (code, file,
@@ -748,16 +749,25 @@ law StepRouteAgreesWithLoadAll(kind uint8, importer bool) {
 	let preSrc = "type Hashing[K] {\n\tHash(k K) uint64,\n\tEqual(a K, b K) bool,\n\tNormalForm() bool,\n\tNormalKey(k K) K,\n}\n"
 	let row = "- Hashing 1 prelude Hashing prelude.Hashing\n"
 	let claim = "type H {} implements Hashing[string]\n\nfunc Hash(_ H, k string) uint64 { 0 }\n\nfunc Equal(_ H, a string, b string) bool { a == b }\n"
-	let appSrc = "func F() int { 1 }\n" + match int(kind) % 3 {
+	let appSrc = "func F() int { 1 }\n" + match int(kind) % 4 {
 	case 0:
 		"\n" + claim
 	case 1:
 		"\n" + claim + "\nfunc NormalForm(_ H) bool { false }\n\nfunc NormalKey(_ H, k string) string { k }\n"
-	case _:
+	case 2:
 		""
+	case _:
+		"\n" + claim
 	}
 	let pre = load.UnitOf(load.TablesOf("", "@pkg prelude prelude 1\n"), []bind.File{bind.File{Name: "prelude.ergo", Parsed: syntax.Parse(preSrc)}}, []string{"std/prelude/prelude.ergo"})
-	let mut users = []Expanded{Unexpanded(load.UnitOf(load.TablesOf("Hashing type", "@pkg app m/app 1\n"+row), []bind.File{bind.File{Name: "app.ergo", Parsed: syntax.Parse(appSrc)}}, []string{"m/app/app.ergo"}), []string{appSrc})}
+	// kind 3: a second file writes a NormalForm of a type with no claim,
+	// so the package counts as many NormalForms as claims.
+	let zSrc = "type Z {}\n\nfunc NormalForm(_ Z) bool { true }\n"
+	let two = int(kind)%4 == 3
+	let appFiles = if two { []bind.File{bind.File{Name: "app.ergo", Parsed: syntax.Parse(appSrc)}, bind.File{Name: "z.ergo", Parsed: syntax.Parse(zSrc)}} } else { []bind.File{bind.File{Name: "app.ergo", Parsed: syntax.Parse(appSrc)}} }
+	let appPaths = if two { []string{"m/app/app.ergo", "m/app/z.ergo"} } else { []string{"m/app/app.ergo"} }
+	let appSrcs = if two { []string{appSrc, zSrc} } else { []string{appSrc} }
+	let mut users = []Expanded{Unexpanded(load.UnitOf(load.TablesOf("Hashing type", "@pkg app m/app 1\n"+row), appFiles, appPaths), appSrcs)}
 	if importer {
 		let impSrc = "import m/app\n\nfunc G() int { app.F() }\n\ntype J {} implements Hashing[int]\n\nfunc Hash(_ J, k int) uint64 { 0 }\n\nfunc Equal(_ J, a int, b int) bool { a == b }\n"
 		users = users.Append(Unexpanded(load.UnitOf(load.TablesOf("Hashing type", "@pkg imp m/imp 1\n"+row), []bind.File{bind.File{Name: "imp.ergo", Parsed: syntax.Parse(impSrc)}}, []string{"m/imp/imp.ergo"}), []string{impSrc}))
@@ -767,7 +777,7 @@ law StepRouteAgreesWithLoadAll(kind uint8, importer bool) {
 	let mut xs = users
 	let mut normalAt = []int{}
 	for ui in 1..units.Len() {
-		if expr.NormalCandidate(units[ui].Files) {
+		if NormalCandidate(units[ui].Files) {
 			normalAt = normalAt.Append(ui)
 		}
 	}
@@ -798,14 +808,25 @@ func stepRouteFindings(ds []diag.Diag) string {
 	strings.Join(slices.Sort(slices.Transform(ds, func(d diag.Diag) string { "\(d.Code) \(d.File) \(d.Offset)" })), "\n")
 }
 
+// NormalCandidate is whether some file of files may declare a Hashing
+// provider that writes no NormalForm (expr.NormalCandidate of the file
+// alone). It reads each file by itself, so a package's answer holds
+// whatever other files a run checks with it: a package whose NormalForm
+// functions outnumber its claims (examples/ checked as one package) still
+// takes the pass for a file whose claims do not. NormalPlanOf decides on
+// the types.
+func NormalCandidate(files []bind.File) bool {
+	slices.Any(files, func(f bind.File) bool { expr.NormalCandidate([]bind.File{f}) })
+}
+
 // checkNormalAt is the index of each unit after the bootstrap ones that
-// may hold a Hashing provider writing no NormalForm (expr.NormalCandidate):
+// may hold a Hashing provider writing no NormalForm (NormalCandidate):
 // the units the normal-form derive gives a second pass; a unit with none
 // takes none.
 func checkNormalAt(units []load.Unit, bootstrapCount int) []int {
 	let mut out = []int{}
 	for ui in bootstrapCount..units.Len() {
-		if expr.NormalCandidate(units[ui].Files) {
+		if NormalCandidate(units[ui].Files) {
 			out = out.Append(ui)
 		}
 	}
