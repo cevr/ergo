@@ -1446,6 +1446,9 @@ func firingExtern(m mut Machine, name string) V fails Defect {
 
 // external runs the extern or builtin name on args.
 func external(m mut Machine, name string, args []V) V fails Defect {
+	if name == "ergo_hash" {
+		return try hashExtern(m.P.Types, args)
+	}
 	if strings.HasPrefix(name, "ergo_ref_") {
 		return try refExtern(m, name, args)
 	}
