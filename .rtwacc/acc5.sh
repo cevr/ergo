@@ -1,0 +1,1 @@
+systemd-run --user --scope -q -p MemoryMax=14G -p MemorySwapMax=0 -E GOMAXPROCS=6 -- nice -n 19 timeout 3000s go test -count=1 -timeout 0 -run '^(TestSealingIsTheVisibilityRule|TestStdOperationTypesHaveLaws|TestExternArgumentClauses|TestStdExternCallersHoldAuthority|TestStdHostProvidersHaveAuthority)$' ./internal/stage0/check ./internal/stage0/stdlib
