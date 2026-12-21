@@ -123,7 +123,8 @@ func timeoutFunc(pb mut Pb, pkg int, file int, decl dense.ID[syntax.Node], name 
 		// AlarmClock, holding t (param 0) for d (param 1).
 		let tok = try schedAlarms(pb, &fb, pkg, capsRow, "StopAfter")
 		let a = newLocal(&fb, result)
-		emit(&fb, mir.Ins{..ins(mir.OExt, a, -1, -1, -1), Xs: []int{tok, 0, 1}, S: "ergo_task_alarm_arm"})
+		let span = timeoutAlarmSpan(&fb, 1, true)
+		emit(&fb, mir.Ins{..ins(mir.OExt, a, -1, -1, -1), Xs: []int{tok, 0, span}, S: "ergo_task_alarm_arm"})
 		emit(&fb, ins(mir.ORet, -1, a, -1, -1))
 	} else if target == taskV1+"PopWithin" || target == taskV1+"PopBefore" {
 		try timeoutPop(pb, &fb, pkg, capsRow, decl, target == taskV1+"PopWithin", ps, result, failset)
@@ -135,6 +136,32 @@ func timeoutFunc(pb mut Pb, pkg int, file int, decl dense.ID[syntax.Node], name 
 		muts = muts.Append(false)
 	}
 	mir.Func{..mir.NewFunc(name, fb.params, fb.locals, result, failset, fb.code, fb.labels), MutArgs: muts, Pos: fb.pos}
+}
+
+// timeoutAlarmNever is ergo_task_alarm_arm's d of an alarm that never
+// arms (the arm's contract, nb2/interp/tokens.ergo: negative, never
+// armed; zero, due now; positive, due after d).
+let timeoutAlarmNever = -1
+
+// timeoutAlarmSpan is the arm's d for the duration in local d, by that
+// contract: StopAfter's (stop) never arms for a d of zero or less, as Go's
+// TaskStopAfter returns the zero TaskAlarm (runtime/v1/task.go:682-684);
+// After's is due at once for one of zero or less, as the timer of
+// rt.AfterSpan fires at once (runtime/rt/clock.go:134-141).
+func timeoutAlarmSpan(fb mut Fb, d int, stop bool) int {
+	let out = newLocal(fb, fb.locals[d])
+	emit(fb, ins(mir.OMove, out, d, -1, -1))
+	let zero = constInt(fb, fb.locals[d], 0)
+	let c = newLocal(fb, mir.TBool)
+	emit(fb, ins(mir.OBin, c, d, zero, if stop { mir.BLe } else { mir.BLt }))
+	let yes = newLabel(fb)
+	let done = newLabel(fb)
+	emit(fb, ins(mir.OBranch, -1, c, yes, done))
+	label(fb, yes)
+	emit(fb, mir.Ins{..ins(mir.OConst, out, -1, -1, -1), K: if stop { timeoutAlarmNever } else { 0 }})
+	jump(fb, done)
+	label(fb, done)
+	out
 }
 
 // timeoutAfterTask emits After(d) { body } in fb (params: d, the body;
@@ -166,7 +193,8 @@ func timeoutAfterTask(pb mut Pb, fb mut Fb, pkg int, capsRow dense.ID[store.TKey
 	let th = newLocal(fb, taskType(pb, result, rowArg(pb, bodyFails)))
 	emit(fb, mir.Ins{..ins(mir.OExt, th, -1, -1, -1), Xs: []int{b, dt, de}, S: "ergo_task_spawn"})
 	let al = newLocal(fb, alarmT)
-	emit(fb, mir.Ins{..ins(mir.OExt, al, -1, -1, -1), Xs: []int{tok, th, 0}, S: "ergo_task_alarm_arm"})
+	let span = timeoutAlarmSpan(fb, 0, false)
+	emit(fb, mir.Ins{..ins(mir.OExt, al, -1, -1, -1), Xs: []int{tok, th, span}, S: "ergo_task_alarm_arm"})
 	joinOf(fb, false, th)
 	let armed = newLocal(fb, mir.TBool)
 	emit(fb, mir.Ins{..ins(mir.OExt, armed, -1, -1, -1), Xs: []int{al}, S: "ergo_task_alarm_cancel"})
@@ -530,4 +558,41 @@ law AfterLowersAsATaskItsAlarmStops(kind uint8, d uint8, g uint8) {
 	}
 	assert r.Msg == ""
 	r.Kind == interp.RValue && r.V.N == timeoutAfterWant(kk, dd, gg)
+}
+
+// timeoutNoTimeMain is Main(k, d) over a time.Manual: After(d ns) of a
+// body that pops a queue nothing pushes to (k 0, -2 for Expired) or
+// gives 9 at once (k 1); or (k 2) StopAfter(t, d ns) on a task parked on
+// that pop, then Advance(1ns) and Push(5): the Cancel as a digit and
+// t's value.
+let timeoutNoTimeMain = "import queue\nimport task\nimport time\nimport timeout\n\nfunc parked(q queue.Queue[int]) int {\n\tq.Pop() catch {\n\tcase queue.Closed:\n\t\t-1\n\t}\n}\n\nfunc digit(b bool) int { if b { 1 } else { 0 } }\n\nfunc Main(k int, d int) int {\n\tlet m = time.NewManual(0)\n\twith context { time.Scheduler: m } {\n\t\tlet q = queue.New[int](1)\n\t\tif k == 0 {\n\t\t\ttimeout.After(duration(int64(d))) { parked(q) } catch {\n\t\t\tcase timeout.Expired:\n\t\t\t\t-2\n\t\t\t}\n\t\t} else if k == 1 {\n\t\t\ttimeout.After(duration(int64(d))) { 9 } catch {\n\t\t\tcase timeout.Expired:\n\t\t\t\t-2\n\t\t\t}\n\t\t} else {\n\t\t\tlet t = task.Go() { parked(q) }\n\t\t\tlet a = task.StopAfter(t, duration(int64(d)))\n\t\t\tm.Advance(duration(int64(1)))\n\t\t\tq.Push(5) catch {\n\t\t\tcase queue.Closed:\n\t\t\t}\n\t\t\tdigit(a.Cancel())*1000 + t.Wait()\n\t\t}\n\t}\n}\n"
+
+// NoTimeLeftLowersAsTheRuntime: a d of zero or less lowers as Go's two
+// rules for it (timeoutAlarmSpan): After's timer is due at once, so a
+// body that waits is stopped at its first wait (Expired) and one that
+// never waits gives its value; StopAfter arms nothing, so its parked
+// task is never stopped (it takes the 5) and its Cancel is false.
+//
+// Kills 'fromcheck-stopafter-with-no-time-left-arms' (StopAfter passes
+// its d as is: a zero d is due at once and stops the parked task, a
+// defect at its Wait) and 'fromcheck-after-with-no-time-left-is-unarmed'
+// (After passes a negative d as is, which never arms: the pop waits for
+// ever).
+law NoTimeLeftLowersAsTheRuntime(neg bool) {
+	let d = if neg { -1 } else { 0 }
+	let (mp, err) = timeoutProgOver(timeoutAfterStd(), timeoutAfterRows, timeoutNoTimeMain)
+	assert err == ""
+	let prog = match mp {
+	case option.Some as p:
+		p.Value
+	case option.None:
+		return false
+	}
+	let mut ok = true
+	for k, want in []int{-2, 9, 5} {
+		let mut m = interp.New(prog, 1000000)
+		let r = interp.Run(&m, []interp.V{interp.IntV(k), interp.IntV(d)})
+		ok = ok && r.Kind == interp.RValue && r.V.N == want
+	}
+	ok
 }

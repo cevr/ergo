@@ -3,15 +3,15 @@ import strconv
 import strings
 
 // CollisionCode is the code of the Error a data file's mapper reports for
-// two keys of one object shape that give one field name (FieldName), a
+// two keys of one object shape that give one field name (datafileFieldName), a
 // key repeated in one object among them.
 let CollisionCode = "datafile-field"
 
-// emitField is one field of a record Emit declares: the key, its field
+// emitField is one field of a record datafileEmit declares: the key, its field
 // name and the plan of its values.
 type emitField { key string, name string, plan emitPlan }
 
-// emitPlan is how Emit writes a value of one shape: typ, its type (Option
+// emitPlan is how datafileEmit writes a value of one shape: typ, its type (Option
 // included when wrap); a union's variant for each kind it has (empty when
 // the shape has one kind); elem and item, the element type and plan of the
 // list kind; record and fields, the record of the object kind.
@@ -30,42 +30,42 @@ type emitPlan {
 }
 
 // emitState is the declarations written so far, the value's text, the
-// type names taken, the diagnostics with the key each is about, and
-// whether Nothing is used.
+// type names taken, the diagnostics with the key each is about, and the
+// name of the no-kind record when datafileEmit declares one.
 type emitState {
 	decls   strings.Builder,
 	value   strings.Builder,
 	used    Map[string, bool],
 	diags   []content.MapperDiag,
 	keys    []string,
-	nothing bool,
+	nothing string,
 }
 
-// Emit is the Ergo source of t for the data file target names (its stem):
+// datafileEmit is the Ergo source of t for the data file target names (its stem):
 // a record type per object shape, named from the stem and the path of
 // keys (Config, ConfigServer; a list's elements Item, a kind of a value of
 // several kinds its own variant of a union), and Value, a package-level
 // let of the whole file. A key's text stays in its field's doc comment.
 // Two keys of one object shape that give one field name are one Error
-// each (CollisionCode), and then Source is empty. Emit sees no bytes, so
+// each (CollisionCode), and then Source is empty. datafileEmit sees no bytes, so
 // its spans and diagnostics start at 0; a format's mapper places them.
 // Value is (content-mappers.md, Data files 1); the names are
 // (content-mappers.md, Data files 3); lists, joins and unions are
 // (content-mappers.md, Data files 4); the one span is
 // (content-mappers.md, Data files 7).
-func Emit(target string, t Tree) content.MappedErgo {
+func datafileEmit(target string, t datafileTree) content.MappedErgo {
 	emitTree(target, t, emitNowhere)
 }
 
 // emitNowhere places every key at the file's start.
 func emitNowhere(key string) content.SourceSpan { content.NewSpan(uint32(0), uint32(0)) }
 
-// emitTree is Emit with locate placing a key in the file.
-func emitTree(target string, t Tree, locate func(key string) content.SourceSpan) content.MappedErgo {
-	let mut st = emitState{decls: strings.NewBuilder(), value: strings.NewBuilder(), used: Map[string, bool]{}, diags: []content.MapperDiag{}, keys: []string{}, nothing: false}
+// emitTree is datafileEmit with locate placing a key in the file.
+func emitTree(target string, t datafileTree, locate func(key string) content.SourceSpan) content.MappedErgo {
+	let mut st = emitState{decls: strings.NewBuilder(), value: strings.NewBuilder(), used: Map[string, bool]{}, diags: []content.MapperDiag{}, keys: []string{}, nothing: ""}
 	st.used["Value"] = true
 	st.emitRepeats(t)
-	let p = st.emitPlanOf(t.ShapeOf(), FieldName(target), "the top", false)
+	let p = st.emitPlanOf(t.datafileShapeOf(), datafileFieldName(target), "the top", false)
 	if st.diags.Len() > 0 {
 		let mut placed = []content.MapperDiag{}
 		for i, d in st.diags {
@@ -75,8 +75,8 @@ func emitTree(target string, t Tree, locate func(key string) content.SourceSpan)
 	}
 	st.emitValue(t, p)
 	let mut out = strings.NewBuilder()
-	if st.nothing {
-		out.WriteString("import datafile\n\n")
+	if st.nothing != "" {
+		out.WriteString("// " + st.nothing + " is the type of a value with no kind.\ntype " + st.nothing + " {}\n\n")
 	}
 	out.WriteString(st.decls.String())
 	out.WriteString("// Value is the whole data file, typed.\nlet Value " + p.typ + " = " + st.value.String() + "\n")
@@ -86,13 +86,13 @@ func emitTree(target string, t Tree, locate func(key string) content.SourceSpan)
 }
 
 // emitRepeats reports each key repeated in one object of t.
-func emitRepeats(st mut emitState, t Tree) {
+func emitRepeats(st mut emitState, t datafileTree) {
 	match t {
-	case List as l:
+	case datafileList as l:
 		for item in l.Items {
 			st.emitRepeats(item)
 		}
-	case Object as o:
+	case datafileObject as o:
 		for i, m in o.Members {
 			for j in 0..i {
 				if o.Members[j].Key == m.Key {
@@ -101,13 +101,13 @@ func emitRepeats(st mut emitState, t Tree) {
 			}
 			st.emitRepeats(m.Value)
 		}
-	case Null, Bool, Int, Float, Text:
+	case datafileNull, datafileBool, datafileInt, datafileFloat, datafileText:
 	}
 }
 
 // emitCollision reports keys a and b, which give one field name.
 func emitCollision(st mut emitState, a string, b string) {
-	let name = FieldName(b)
+	let name = datafileFieldName(b)
 	let message = if a == b {
 		"key " + strconv.Quote(b) + " is repeated in one object; field " + name + " holds one value"
 	} else {
@@ -188,9 +188,9 @@ func emitPlanOf(st mut emitState, s Shape, name string, at string, optional bool
 	}
 	if s.Objects {
 		for i, f in s.Fields {
-			let fname = FieldName(f.Key)
+			let fname = datafileFieldName(f.Key)
 			for j in 0..i {
-				if FieldName(s.Fields[j].Key) == fname {
+				if datafileFieldName(s.Fields[j].Key) == fname {
 					st.emitCollision(s.Fields[j].Key, f.Key)
 				}
 			}
@@ -204,8 +204,10 @@ func emitPlanOf(st mut emitState, s Shape, name string, at string, optional bool
 		st.decls.WriteString("}\n\n")
 	}
 	let base = if kinds == 0 {
-		st.nothing = true
-		"datafile.Nothing"
+		if st.nothing == "" {
+			st.nothing = st.emitName("Nothing")
+		}
+		st.nothing
 	} else if kinds > 1 {
 		name
 	} else if s.Bools {
@@ -232,15 +234,15 @@ func emitScalarVariant(st mut emitState, sum string, kind string, typ string, at
 }
 
 // emitValue writes t, a value of p's shape, as an expression of p's type.
-func emitValue(st mut emitState, t Tree, p emitPlan) {
+func emitValue(st mut emitState, t datafileTree, p emitPlan) {
 	if !p.wrap {
 		st.emitInner(t, p)
 		return
 	}
 	match t {
-	case Null:
+	case datafileNull:
 		st.value.WriteString("None")
-	case Bool, Int, Float, Text, List, Object:
+	case datafileBool, datafileInt, datafileFloat, datafileText, datafileList, datafileObject:
 		st.value.WriteString("Some{Value: ")
 		st.emitInner(t, p)
 		st.value.WriteString("}")
@@ -248,19 +250,19 @@ func emitValue(st mut emitState, t Tree, p emitPlan) {
 }
 
 // emitInner writes t as an expression of p's type without its Option.
-func emitInner(st mut emitState, t Tree, p emitPlan) {
+func emitInner(st mut emitState, t datafileTree, p emitPlan) {
 	match t {
-	case Null:
+	case datafileNull:
 		st.value.WriteString("None")
-	case Bool as b:
+	case datafileBool as b:
 		st.emitScalar(p.vbool, if b.Value { "true" } else { "false" })
-	case Int as n:
+	case datafileInt as n:
 		st.emitScalar(p.vnum, if p.shape.Floats { emitFloat(float64(n.Value)) } else { strconv.Itoa(n.Value) })
-	case Float as f:
+	case datafileFloat as f:
 		st.emitScalar(p.vnum, emitFloat(f.Value))
-	case Text as s:
+	case datafileText as s:
 		st.emitScalar(p.vtext, strconv.Quote(s.Value))
-	case List as l:
+	case datafileList as l:
 		if p.vlist != "" {
 			st.value.WriteString(p.vlist + "{Items: ")
 		}
@@ -275,7 +277,7 @@ func emitInner(st mut emitState, t Tree, p emitPlan) {
 		if p.vlist != "" {
 			st.value.WriteString("}")
 		}
-	case Object as o:
+	case datafileObject as o:
 		st.value.WriteString(p.record + "{")
 		for i, f in p.fields {
 			if i > 0 {
@@ -304,7 +306,7 @@ func emitScalar(st mut emitState, variant string, text string) {
 }
 
 // emitMemberAt is the index of the member of key, or -1.
-func emitMemberAt(members []Member, key string) int {
+func emitMemberAt(members []datafileMember, key string) int {
 	for i, m in members {
 		if m.Key == key {
 			return i

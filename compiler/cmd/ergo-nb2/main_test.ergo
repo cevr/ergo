@@ -83,6 +83,25 @@ func nb2TestRunIn(m fstest.Memory, b nb2TestFakeBackend, args []string, workDir 
 	(code, outRec.Text(), errRec.Text())
 }
 
+func nb2TestRunDirectHome(m fstest.Memory, args []string, workDir string, home Home, out string) (int, string, string, string) {
+	let outRec = io.NewRecorder()
+	let errRec = io.NewRecorder()
+	let code = with context {
+		fs.Files:          m,
+		fs.Writes:         m,
+		fs.Entries:        m,
+		fs.Scans:          m,
+		io.Stdout:         outRec,
+		io.Stderr:         errRec,
+		backend.Backend:   backend.Direct,
+		modcheck.Expander: modcheck.NoDerives,
+	} {
+		Run(args, workDir, home)
+	}
+	let img = m.ReadFile(out) catch { case fs.NotFound | fs.Denied | fs.Failed: "" }
+	(code, outRec.Text(), errRec.Text(), img)
+}
+
 func nb2TestCheckMeta(m fstest.Memory, targets []string, workDir string) (bool, string, string) {
 	with context { fs.Files: m, modcheck.Expander: modcheck.NoDerives } {
 		let chk = checkOf(targets, workDir, nb2TestHome()) catch { case Unchecked: return (false, "", "") }
@@ -272,7 +291,7 @@ test TestCheckOfAndRunCheckReportDiagnosticsAndCodes {
 
 test TestBuildAndTestSubcommandsInMemory {
 	let m = nb2TestBaseFS()
-	assert nb2TestWrite(m, "/std/native.externs", "rows\n")
+	assert nb2TestWrite(m, "/std/native.externs", "# ok\n")
 	let okB = nb2TestFakeBackend{failBuild: false, failTest: false, testPassed: true, testOutput: "PASS\n"}
 
 	let (cCustom, _, eCustom) = nb2TestRunIn(m, okB, []string{"build", "-o", "/ws/custom.bin", "./app"}, "/ws")
@@ -302,6 +321,30 @@ test TestBuildAndTestSubcommandsInMemory {
 
 	let (cTR, _, eTR) = nb2TestRunIn(m, badB, []string{"test", "./app"}, "/ws")
 	assert cTR == 1 && strings.Contains(eTR, "ergo-nb2 test: fake-test-refused")
+}
+
+// BuildMatchesAcrossCacheStates: ergo-nb2 build over one in-memory tree
+// with ERGO_CACHE unset, set to a writable folder and set to a path that
+// cannot be made exits 0 with nothing on stderr and writes the same image
+// bytes in all three. Kills nb2-pkgcache-unwritable-cache-fails-build.
+law BuildMatchesAcrossCacheStates() {
+	let bump = 2
+	let m = nb2TestBaseFS()
+	if !nb2TestWrite(m, "/std/native.externs", "# ok\n") || !nb2TestMkdir(m, "/bin") || !nb2TestMkdir(m, "/cache") {
+		return false
+	}
+	if !nb2TestWrite(m, "/bin/plain", "compiler-binary") || !nb2TestWrite(m, "/blocker", "not a directory") {
+		return false
+	}
+	if !nb2TestWrite(m, "/ws/app/app.ergo", "func Main(argc int) int {\n\targc + \(bump)\n}\n") {
+		return false
+	}
+	let (c0, o0, e0, i0) = nb2TestRunDirectHome(m, []string{"build", "-o", "/ws/out.bin", "./app"}, "/ws", Home{Env: Map[string, string]{}, Exe: "", StdFlag: ""}, "/ws/out.bin")
+	let (c1, o1, e1, i1) = nb2TestRunDirectHome(m, []string{"build", "-o", "/ws/out.bin", "./app"}, "/ws", Home{Env: Map[string, string]{"ERGO_CACHE": "/cache"}, Exe: "/bin/plain", StdFlag: ""}, "/ws/out.bin")
+	let (c2, o2, e2, i2) = nb2TestRunDirectHome(m, []string{"build", "-o", "/ws/out.bin", "./app"}, "/ws", Home{Env: Map[string, string]{"ERGO_CACHE": "/blocker/cache"}, Exe: "/bin/plain", StdFlag: ""}, "/ws/out.bin")
+		c0 == 0 && o0 == "" && e0 == "" && i0 != "" &&
+		c1 == 0 && o1 == "" && e1 == "" && i1 == i0 &&
+		c2 == 0 && o2 == "" && e2 == "" && i2 == i0
 }
 
 test TestRunSelfRejectsMissingClosureAndBadTargets {

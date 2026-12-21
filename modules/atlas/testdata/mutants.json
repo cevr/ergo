@@ -7742,7 +7742,7 @@
       "to": "\tlet spec = actor.PermanentChild(name, func() actor.Target needs time.Scheduler { actor.FromTask(start) })\n",
       "rule": "A kernel worker task runs as a Temporary child of handle-kernel-sup: a crashed worker drops for host.Engine to restart on the next cell, and shutting down the daemon stops a still-running worker.",
       "killers": [
-        "modules/atlas/serve:law:KernelWorkerTaskStopsOnHandleSupShutdownAndDropsOnCrash"
+        "modules/atlas/serve:law:EachKernelWorkerLifeIsAChildOfHandleKernelSup"
       ]
     },
     {
@@ -8245,6 +8245,28 @@
       },
       "killers": [
         "modules/atlas/pool:law:StreamedStartIsMeteredOnce"
+      ]
+    },
+    {
+      "name": "atlas-serve-kernel-worker-life-not-under-handle-kernel-sup",
+      "origin": "ATLAS-SERVE-RUNS-ITS-KERNEL-WORKERS-UNDER-HANDLE-KERNEL-SUP",
+      "file": "modules/atlas/serve/kernel_worker.ergo",
+      "from": "\tmatch sup.Handles.HandleSupRef.Get() {\n\tcase option.Some[actor.DynamicSupervisor] as d:\n\t\td.Value\n",
+      "to": "\tmatch sup.Handles.TurnSupRef.Get() {\n\tcase option.Some[actor.DynamicSupervisor] as d:\n\t\td.Value\n",
+      "rule": "Every kernel worker life the daemon starts is a child of handle-kernel-sup while it runs, never of another supervisor or a plain task (a worker's life starts on a plain task, not under handle-kernel-sup).",
+      "killers": [
+        "modules/atlas/serve:law:EachKernelWorkerLifeIsAChildOfHandleKernelSup"
+      ]
+    },
+    {
+      "name": "atlas-serve-daemon-stop-leaves-a-kernel-worker-running",
+      "origin": "ATLAS-SERVE-RUNS-ITS-KERNEL-WORKERS-UNDER-HANDLE-KERNEL-SUP",
+      "file": "modules/atlas/serve/supervisor.ergo",
+      "from": "\tactor.Shutdown(sup.Core) catch {\n\tcase supervise.GaveUp as g:\n\t\treturn SupervisionFailed{Reason: \"shutdown gave up: \\(g.Reason)\"}\n\t}\n",
+      "to": "\tactor.StopChild(sup.Core, sup.TurnSupID) catch {\n\tcase actor.Stopped:\n\t\treturn SupervisionFailed{Reason: \"shutdown stopped\"}\n\t}\n",
+      "rule": "A daemon stop stops every kernel worker life still running under handle-kernel-sup, and a start after it is refused (a daemon stop leaves a worker running).",
+      "killers": [
+        "modules/atlas/serve:law:EachKernelWorkerLifeIsAChildOfHandleKernelSup"
       ]
     }
   ]

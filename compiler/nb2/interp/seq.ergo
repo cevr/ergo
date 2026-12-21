@@ -515,6 +515,15 @@ func dupCell(h mut rcHeap, id int, ctx string) {
 // rcPartAt is the part of v (of type ty) the field path names from hop
 // at on, borrowed: a record held as its zero (no parts yet) gives its
 // field's zero.
+// seqCellRef is the slen of a ref that names an interface's cell
+// (OIfaceRef): its n is the cell, never a slot (a slot's generation
+// starts at 1).
+let seqCellRef = -1
+
+// seqRefCell is the cell ref r names, or -1 when it names a slot: the one
+// place the counted tier reads a ref's kind.
+func seqRefCell(r rv) int { if r.slen == seqCellRef { r.n } else { -1 } }
+
 func rcPartAt(t mir.Table, ty int, v rv, path []rv, at int) rv {
 	if at == path.Len() {
 		return v
@@ -1455,6 +1464,9 @@ func firingExternRC(h mut rcHeap, name string) rv fails Defect {
 }
 
 func externalRC(h mut rcHeap, name string, args []rv, argTys []int, resTy int) rv fails Defect {
+	if name == "ergo_hash" && args.Len() == 2 {
+		return rvInt((try hashExtern(h.p.Types, []V{IntV(args[0].n), fromRV(h, args[0].n, args[1])})).N)
+	}
 	if strings.HasPrefix(name, "ergo_ref_") {
 		return try refExternRC(h, name, args, argTys, resTy)
 	}
@@ -2129,14 +2141,21 @@ func callRCFrame(h mut rcHeap, fb mut rcFiber, fi int, locals []rv, refs []int, 
 		}
 		if op == mir.ORefLoad || op == mir.ORefStore {
 			let r = ls[ins.A]
-			if r.n < 0 || r.n >= h.slots.Len() || h.slotGens[r.n] != r.slen {
+			let rc = seqRefCell(r)
+			if rc >= 0 {
+				if rc >= h.cells.Len() || h.cells[rc].freed || h.cells[rc].rc <= 0 {
+					return rcDefect(refOutlived)
+				}
+			} else if r.n < 0 || r.n >= h.slots.Len() || h.slotGens[r.n] != r.slen {
 				return rcDefect(refOutlived)
 			}
+			let rty = if rc >= 0 { h.cells[rc].elemTy } else { h.slotTys[r.n] }
+			let rheld = if rc >= 0 { h.cells[rc].elems[0] } else { h.slots[r.n] }
 			if op == mir.ORefLoad {
 				if counted[ins.D] && lrefs[ins.D] > 0 {
 					rcErr(h, "overwrite live local \(ins.D) in \(ctx)")
 				}
-				ls[ins.D] = dupVal(h, f.Locals[ins.D], rcPartAt(h.p.Types, h.slotTys[r.n], h.slots[r.n], r.xs, 0), ctx)
+				ls[ins.D] = dupVal(h, f.Locals[ins.D], rcPartAt(h.p.Types, rty, rheld, r.xs, 0), ctx)
 				if counted[ins.D] {
 					lrefs[ins.D] = 1
 				}
@@ -2153,9 +2172,25 @@ func callRCFrame(h mut rcHeap, fb mut rcFiber, fi int, locals []rv, refs []int, 
 					}
 				}
 			}
-			let ty = h.slotTys[r.n]
-			let held = h.slots[r.n]
-			h.slots[r.n] = rcPartPut(h, ty, held, r.xs, 0, ls[ins.B], ctx)
+			let put = rcPartPut(h, rty, rheld, r.xs, 0, ls[ins.B], ctx)
+			if rc >= 0 {
+				h.cells[rc].elems[0] = put
+			} else {
+				h.slots[r.n] = put
+			}
+			continue
+		}
+		// OIfaceRef's ref names the cell interface A holds its provider in
+		// (seqRefCell decides which a ref names); it borrows A.
+		if op == mir.OIfaceRef {
+			if counted[ins.A] {
+				if lrefs[ins.A] < 0 { rcErr(h, "ifaceref-after-drop local \(ins.A) in \(ctx)") } else { checkValLive(h, f.Locals[ins.A], ls[ins.A], ctx) }
+			}
+			let v = ls[ins.A]
+			if v.cell == 0 {
+				return rcDefect(polyRefNoCell)
+			}
+			ls[ins.D] = rv{..rvInt(v.cell), slen: seqCellRef}
 			continue
 		}
 		if op == mir.OGlobal {
@@ -3458,6 +3493,7 @@ func seqRunCheckedWithin(p mir.Program, fi int, args []V, steps int, tape []Host
 	tasksDropDiesRC(&h)
 	// The replay ends as the plain tier's does (hosttapeEnded).
 	if res.Kind != RDefect && h.tape.Len() > 0 {
+		h.tapeCur.hosttapeDone(hosttapeEntry)
 		let left = h.tapeCur.hosttapeLeft(h.tape)
 		if left != "" {
 			res = Result{Kind: RDefect, V: unit(), Fail: -1, Msg: left, Muts: []V{}}
