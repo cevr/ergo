@@ -2677,6 +2677,10 @@ func execNativeCall(prog mut Program, vm mut VM, id uint32, targs []uint32, args
 		nativesTasksExec(prog, vm, id, targs, args, file, node)
 		return
 	}
+	if id == NatMachinesFiringOn || id == NatMachinesFiringOff {
+		nativesMachinesExec(prog, vm, args)
+		return
+	}
 	// A builder reached through a borrow (strings.WriteByte(&b, c) on a
 	// mut strings.Builder parameter) is the builder, not the borrow's cell.
 	let nargs = builtinsBuilderThroughBorrow(prog, *vm, args)
