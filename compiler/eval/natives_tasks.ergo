@@ -43,7 +43,8 @@ let NatTasksRace = uint32(385)
 // the value or the failure; Defected, the first defect's Reason and site
 // and the count of Defects, -1 when its unwinding raised more) and a Set its first
 // failure (Failed and Val) and whether it admits members (Closed).
-// Observed is whether a Wait, Stop or exitOf took a Task's exit.
+// Observed is whether a Wait, Stop or exitOf took a Task's exit. Sleeps
+// are the deadlines the body armed on a time.Timeline.
 type nativesTasksCell {
 	Failed    bool,
 	Closed    bool,
@@ -54,11 +55,63 @@ type nativesTasksCell {
 	FaultNode uint32,
 	Defects   int,
 	Observed  bool,
+	Sleeps    []nativesTasksSleep,
+}
+
+// nativesTasksSleep is one deadline At a task.Go body armed on the
+// time.Timeline at index Timeline of VM.NativeObjs.Timelines.
+type nativesTasksSleep {
+	Timeline int,
+	At       int,
+}
+
+// nativesTasksDeadlines is every timeline's armed deadlines.
+func nativesTasksDeadlines(vm VM) [][]int {
+	let mut out = [][]int{}
+	for c in vm.NativeObjs.Timelines {
+		out = out.Append(c.Deadlines)
+	}
+	out
+}
+
+// nativesTasksArmed is the deadlines armed in vm that before, the armed
+// deadlines of an earlier moment, does not hold: what a body armed
+// between the two.
+func nativesTasksArmed(vm VM, before [][]int) []nativesTasksSleep {
+	let mut out = []nativesTasksSleep{}
+	for i, c in vm.NativeObjs.Timelines {
+		let mut left = if i < before.Len() { before[i] } else { []int{} }
+		for at in c.Deadlines {
+			let mut found = -1
+			for j, b in left {
+				if found < 0 && b == at {
+					found = j
+				}
+			}
+			if found >= 0 {
+				left = left[0:found].Concat(left[found+1 : left.Len()])
+			} else {
+				out = out.Append(nativesTasksSleep{Timeline: i, At: at})
+			}
+		}
+	}
+	out
+}
+
+// nativesTasksAsleep is whether a deadline c's body armed is one its
+// timeline has not reached: on the Go route the body still sleeps there.
+func nativesTasksAsleep(vm VM, c nativesTasksCell) bool {
+	for s in c.Sleeps {
+		if s.Timeline < vm.NativeObjs.Timelines.Len() && vm.NativeObjs.Timelines[s.Timeline].Now < s.At {
+			return true
+		}
+	}
+	false
 }
 
 // nativesTasksPlain is a cell with no defect.
 func nativesTasksPlain(failed bool, closed bool, v Val) nativesTasksCell {
-	nativesTasksCell{Failed: failed, Closed: closed, Val: v, Defected: false, Reason: "", FaultFile: uint32(0), FaultNode: uint32(0), Defects: 0, Observed: false}
+	nativesTasksCell{Failed: failed, Closed: closed, Val: v, Defected: false, Reason: "", FaultFile: uint32(0), FaultNode: uint32(0), Defects: 0, Observed: false, Sleeps: []nativesTasksSleep{}}
 }
 
 // nativesTasksExit is one exit action scope.OnExit registered: Fn runs
@@ -149,8 +202,10 @@ func nativesTasksExec(prog mut Program, vm mut VM, id uint32, targs []uint32, ar
 	if id == NatTaskGo {
 		let body = if args.Len() > 0 { args[0] } else { UnitVal() }
 		let depth = vm.Frames.Len()
+		let armedBefore = nativesTasksDeadlines(*vm)
 		let (v, failed, ok) = nativesTasksRun(prog, vm, "task.Go", body, []Val{}, file, node)
 		let mut cell = nativesTasksPlain(failed, true, v)
+		cell.Sleeps = nativesTasksArmed(*vm, armedBefore)
 		if !ok {
 			// A defect ends this task alone (std/task: Defected is
 			// contained): its frames unwind, their releases and exit
@@ -521,6 +576,12 @@ func nativesTasksExitNative(prog mut Program, vm mut VM, id uint32, args []Val, 
 	nativesTasksRelease(prog, args)
 	let c = vm.TaskCells[idx]
 	if id == NatTaskExitOf {
+		if nativesTasksAsleep(*vm, c) {
+			// The evaluator ran the body to its end at its start; on the
+			// Go route it still sleeps, and ExitOf waits for it.
+			setVMFault(vm, CtlSkip, "the evaluator runs one task at a time: the body of task.Go sleeps until a time its clock has not reached, and ExitOf waits for it", file, node)
+			return
+		}
 		vm.TaskCells[idx].Observed = true
 		if c.Failed {
 			RetainVal(&prog.Arena, c.Val)
