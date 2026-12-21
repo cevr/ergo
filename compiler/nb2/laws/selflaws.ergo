@@ -1518,8 +1518,10 @@ func lowerMemberProgram(trimmed load.Program, rows []nativert.Row, mb memberBind
 
 	// The case's inputs (the constructor's parameters and the law's, or
 	// the law's with the provider first): one that holds a handle through
-	// records is built as the Go route builds it (selflawsPlanBuild), never
-	// drawn as a handle of no cell; the others are drawn as they are.
+	// records, or a record with a constructor the Go route names, is built
+	// as the Go route builds it (selflawsPlanBuild), never drawn as a
+	// handle of no cell or over its constructor; the others are drawn as
+	// they are.
 	let mut outer = []int{}
 	match ctorFnOpt {
 	case option.Some as cfn:
@@ -1539,7 +1541,7 @@ func lowerMemberProgram(trimmed load.Program, rows []nativert.Row, mb memberBind
 	let mut anyBuilt = false
 	let holdTab = fromcheck.TableOf(pb)
 	for t in outer {
-		if selflawsHoldsHandle(holdTab, t, 8) || selflawsHoldsNoop(holdTab, t, 8) {
+		if selflawsHoldsHandle(holdTab, t, 8) || selflawsHoldsNoop(holdTab, t, 8) || holdTab.Types[t].Kind == mir.KRecord {
 			let n = try selflawsPlanBuild(trimmed, trimByPath, &pb, &builds, t, 6)
 			outerBuilds = outerBuilds.Append(n)
 			if builds.nodes[n].kind != 0 {
@@ -1804,11 +1806,12 @@ func selflawsUndrawnWhy(trimmed load.Program, trimByPath Map[string, int], pb mu
 }
 
 // selflawsPlanBuild adds to b the build of an input of type ty and returns
-// its index: a handle by its builder, a record by its New<T>, else a record
-// or tuple from its fields, each part planned in turn; an input that holds
-// no handle, or a handle with no builder, is drawn (its refusal stays the
-// generator's). The functions it calls are lowered here, in pb, so their
-// own calls drain with the law's.
+// its index: a handle by its builder, a record by its New<T> whether or not
+// it holds a handle, else a record or tuple from its fields, each part
+// planned in turn; an input that holds no handle and has no constructor, or
+// a handle with no builder, is drawn (its refusal stays the generator's).
+// The functions it calls are lowered here, in pb, so their own calls drain
+// with the law's.
 func selflawsPlanBuild(trimmed load.Program, trimByPath Map[string, int], pb mut fromcheck.Pb, b mut selflawsBuilds, ty int, depth int) int fails fromcheck.Refused {
 	let tab = fromcheck.TableOf(*pb)
 	let mut node = selflawsBuild{kind: 0, fn: -1, subs: []int{}, ty: ty}
@@ -1832,8 +1835,9 @@ func selflawsPlanBuild(trimmed load.Program, trimByPath Map[string, int], pb mut
 			node = selflawsBuild{kind: 3, fn: fi, subs: []int{x}, ty: ty}
 		case option.None:
 		}
-	} else if depth > 0 && (selflawsHoldsHandle(tab, ty, 8) || selflawsHoldsNoop(tab, ty, 8)) {
+	} else if depth > 0 && (selflawsHoldsHandle(tab, ty, 8) || selflawsHoldsNoop(tab, ty, 8) || tab.Types[ty].Kind == mir.KRecord) {
 		let t = tab.Types[ty]
+		let held = selflawsHoldsHandle(tab, ty, 8) || selflawsHoldsNoop(tab, ty, 8)
 		let fnOpt = if t.Kind == mir.KHandle { selflawsHandleBuilder(trimmed, pb, ty) } else if t.Kind == mir.KRecord { selflawsRecordCtor(trimmed, trimByPath, pb, ty) } else { option.None }
 		match fnOpt {
 		case option.Some as f:
@@ -1845,7 +1849,7 @@ func selflawsPlanBuild(trimmed load.Program, trimByPath Map[string, int], pb mut
 			b.fns = b.fns.Append(f.Value)
 			node = selflawsBuild{kind: 1, fn: fi, subs: subs, ty: ty}
 		case option.None:
-			if t.Kind == mir.KRecord || t.Kind == mir.KTuple {
+			if held && (t.Kind == mir.KRecord || t.Kind == mir.KTuple) {
 				let mut subs = []int{}
 				for fi, fl in t.Fields {
 					if selflawsNoopFunc(tab.Types[fl.T]) && !selflawsNoopSig(trimmed, trimByPath, t, fi) {
@@ -2264,11 +2268,14 @@ func selflawsWrapBuilt(tab mut mir.Table, b selflawsBuilds, outer []int, fnBase 
 // included: a field of an operation type with a builder is no "no
 // generator" (selflawsNoGenerator), and l1, a provider of a lower-case
 // name, is built by newL1, the constructor the Go route names
-// (selflawsCtorName), as the run's provider and as the law's Self input,
-// and so is l2, which holds no handle, as the provider of a bare law.
+// (selflawsCtorName), as the run's provider and as the law's Self input.
+// A provider that holds no handle and has a constructor is built by it
+// too: D2 and l2 over Self and l2 as a bare law's provider hold, while D3,
+// which has none, is drawn and disagrees with a case's input.
 // Kills mutants 'nb2-laws-field-with-a-builder-has-no-generator',
-// 'nb2-laws-lower-case-provider-constructor-unnamed' and
-// 'nb2-laws-lower-case-record-constructor-unnamed'.
+// 'nb2-laws-lower-case-provider-constructor-unnamed',
+// 'nb2-laws-lower-case-record-constructor-unnamed' and
+// 'nb2-laws-no-handle-provider-with-ctor-self-drawn'.
 law AProviderThatHoldsARefIsBuiltAsTheGoRouteBuildsIt(k int where 0 <= k && k <= 3) {
 	let mem = fstest.NewMemory()
 	if !MountFixtureStd(mem) {
@@ -2292,13 +2299,18 @@ law AProviderThatHoldsARefIsBuiltAsTheGoRouteBuildsIt(k int where 0 <= k && k <=
 	for p in []string{"D1", "D0", "N11", "N10", "N01", "N00", "l1"} {
 		ops = ops + "type Counter\(p) {\n\tValue\(p)() int,\n\n\tlaw StartsAt(c Self) { c.Value\(p)() == \(k) },\n}\n\ntype Bare\(p) {\n\tRead\(p)() int,\n\n\tlaw BareStartsAt() { Read\(p)() == \(k) },\n}\n\n"
 	}
-	// l2, a lower-case provider that holds no handle, is built by newL2
-	// only where its constructor is found by the Go route's name: a bare
-	// law (a law over Self of a provider with no handle is drawn from its
-	// fields, NewP or not: another cause, left out here).
+	// D2 and l2 hold no handle and have a constructor (NewD2, newL2): the
+	// law's Self input and a bare law's provider are built by it, handle or
+	// not, as the Go route builds them (syntax.ConstructorName). D3 holds no
+	// handle and has no constructor: drawn on both routes.
 	ops = ops + "type Barel2 {\n\tReadl2() int,\n\n\tlaw BareStartsAt() { Readl2() == \(k) },\n}\n\n"
+	ops = ops + "type CounterD2 {\n\tValueD2() int,\n\n\tlaw StartsAt(c Self) { c.ValueD2() == \(k) },\n}\n\n"
+	ops = ops + "type CounterD3 {\n\tValueD3() int,\n\n\tlaw StartsAt(c Self) { c.ValueD3() == \(k) },\n}\n\n"
+	ops = ops + "type Counterl2 {\n\tValuel2() int,\n\n\tlaw StartsAt(c Self) { c.Valuel2() == \(k) },\n}\n\n"
 	let mut src = "import refd\nimport sync\n\n"
-	src = src + "type l2 { n int } implements refd.Barel2\n\nfunc newL2() l2 { l2{n: \(k)} }\n\nfunc Readl2(d l2) int { d.n }\n\n"
+	src = src + "type l2 { n int } implements refd.Barel2, refd.Counterl2\n\nfunc newL2() l2 { l2{n: \(k)} }\n\nfunc Readl2(d l2) int { d.n }\n\nfunc Valuel2(d l2) int { d.n }\n\n"
+	src = src + "type D2 { n int } implements refd.CounterD2\n\nfunc NewD2() D2 { D2{n: \(k)} }\n\nfunc ValueD2(d D2) int { d.n }\n\n"
+	src = src + "type D3 { n int } implements refd.CounterD3\n\nfunc ValueD3(d D3) int { d.n }\n\n"
 	src = src + "type D1 { n sync.Ref[int] } implements refd.CounterD1, refd.BareD1\n\nfunc NewD1() D1 { D1{n: sync.NewRef(\(k))} }\n\nfunc ValueD1(d D1) int { d.n.Get() }\n\nfunc ReadD1(d D1) int { d.n.Get() }\n\n"
 	src = src + "type l1 { n sync.Ref[int] } implements refd.Counterl1, refd.Barel1\n\nfunc newL1() l1 { l1{n: sync.NewRef(\(k))} }\n\nfunc Valuel1(d l1) int { d.n.Get() }\n\nfunc Readl1(d l1) int { d.n.Get() }\n\n"
 	src = src + "type D0 { n sync.Ref[int] } implements refd.CounterD0, refd.BareD0\n\nfunc ValueD0(d D0) int { d.n.Get() }\n\nfunc ReadD0(d D0) int { d.n.Get() }\n\n"
@@ -2351,14 +2363,22 @@ law AProviderThatHoldsARefIsBuiltAsTheGoRouteBuildsIt(k int where 0 <= k && k <=
 		}
 	}
 	for r in sum.Results {
-		if r.Label == "law refd.Barel2.BareStartsAt for l2" {
-			if !(r.InterpStatus == VHolds && r.CasesRun > 0) {
+		for lbl in []string{"Barel2.BareStartsAt for l2", "CounterD2.StartsAt for D2", "Counterl2.StartsAt for l2"} {
+			if r.Label == "law refd.\(lbl)" {
+				if !(r.InterpStatus == VHolds && r.CasesRun > 0) {
+					return false
+				}
+				seen = seen + 1
+			}
+		}
+		if r.Label == "law refd.CounterD3.StartsAt for D3" {
+			if !(r.InterpStatus == VDisagree && r.Input != "") {
 				return false
 			}
 			seen = seen + 1
 		}
 	}
-	seen == 15
+	seen == 18
 }
 
 // MemberAndContextLawsVerifyALayoutSharedBody: a member law "for Box",
