@@ -1,0 +1,22 @@
+import io
+
+type Rec { a int, b int }
+
+type Big { xs []int, s string }
+
+type Op {
+	Get(x int),
+}
+
+type P { n int } implements Op
+
+func Get(p P, x int) needs Ambient {  }
+
+
+func main() needs Ambient | c.Foreign | go.Foreign {
+	let p = P{n: 7}
+	with context { io.Stdout: io.NewHost(), Op: p } {
+		Op.Get(3)
+		io.Stdout.Print("ok" + "\n")
+	}
+}
