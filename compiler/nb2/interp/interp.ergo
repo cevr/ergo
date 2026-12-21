@@ -1484,3 +1484,327 @@ law DeadlineAndVirtualTimelineMatchPlainAndRC(start int32, step1 int32, step2 in
 	let plain = Call(&m, 0, []V{})
 	plain.Kind == RValue && plain.V.N == 14 && CheckRC(p, []V{}, plain, "") == ""
 }
+
+func interpAppendIns(op uint8, d int, a int, b int, c int, k int, xs []int) mir.Ins {
+	mir.Ins{Op: op, D: d, A: a, B: b, C: c, K: k, F: 0.0, Xs: xs, S: ""}
+}
+
+func interpAppendTypes(kind int) (mir.Table, int, int) {
+	let mut t = mir.NewTable()
+	let u8 = mir.Int(&t, 1, false)
+	let rec = mir.Intern(&t, mir.Type{Kind: mir.KRecord, Name: "ARec", Size: 0, Align: 1, Width: 0, Fields: []mir.Field{mir.Field{Name: "A", T: mir.TInt, Off: 0}, mir.Field{Name: "B", T: mir.TString, Off: 0}}, Variants: []int{}, PayloadOff: 0, Elem: -1, Value: -1, Params: []int{}, Desc: mir.Desc{Drop: false, Share: false, Hash: uint64(0)}, Key: "interp.ARec"})
+	let elemTy = if kind == 0 {
+		mir.TInt
+	} else if kind == 1 {
+		rec
+	} else if kind == 2 {
+		mir.TString
+	} else {
+		u8
+	}
+	let sl = mir.SliceOf(&t, elemTy)
+	(t, elemTy, sl)
+}
+
+// interpAppendLoopProg builds Main() that appends n elements in a loop:
+// kind 0: []int (OAppend), kind 1: []ARec (OAppend), kind 2: []string (OAppend),
+// kind 3: []byte (OBytesAppendStr, 1-byte string per iteration).
+func interpAppendLoopProg(kind int, n int, seed int, prealloc bool) mir.Program {
+	let (t, elemTy, sl) = interpAppendTypes(kind)
+	let ins = interpAppendIns
+	let mut code = []mir.Ins{
+		ins(mir.OConst, 1, -1, -1, -1, 0, []int{}),
+		ins(mir.OConst, 2, -1, -1, -1, n, []int{}),
+		ins(mir.OConst, 4, -1, -1, -1, 1, []int{}),
+		ins(mir.OConst, 5, -1, -1, -1, seed, []int{}),
+		ins(mir.OConst, 8, -1, -1, -1, 0, []int{}),
+	}
+	if prealloc {
+		code = code.Append(ins(mir.OSliceMake, 0, 2, -1, -1, 0, []int{}))
+	} else {
+		code = code.Append(ins(mir.OSlice, 0, -1, -1, -1, 0, []int{}))
+	}
+	if kind == 3 {
+		code = code.Append(ins(mir.OStr, 10, 0, -1, -1, 0, []int{}))
+		code = code.Append(ins(mir.OStr, 11, 1, -1, -1, 0, []int{}))
+	}
+	code = code.Append(ins(mir.OLabel, -1, 0, -1, -1, 0, []int{}))
+	code = code.Append(ins(mir.OBin, 3, 1, 2, mir.BLt, 0, []int{}))
+	code = code.Append(ins(mir.OBranch, -1, 3, 1, 2, 0, []int{}))
+	code = code.Append(ins(mir.OLabel, -1, 1, -1, -1, 0, []int{}))
+	code = code.Append(ins(mir.OBin, 6, 5, 1, mir.BAdd, 0, []int{}))
+	if kind == 0 {
+		code = code.Append(ins(mir.OAppend, 0, 0, 6, -1, 0, []int{}))
+	} else if kind == 1 {
+		code = code.Append(ins(mir.OBin, 7, 6, 4, mir.BAnd, 0, []int{}))
+		code = code.Append(ins(mir.OBin, 9, 7, 8, mir.BEq, 0, []int{}))
+		code = code.Append(ins(mir.OBranch, -1, 9, 3, 4, 0, []int{}))
+		code = code.Append(ins(mir.OLabel, -1, 3, -1, -1, 0, []int{}))
+		code = code.Append(ins(mir.OStr, 10, 0, -1, -1, 0, []int{}))
+		code = code.Append(ins(mir.OJump, -1, 5, -1, -1, 0, []int{}))
+		code = code.Append(ins(mir.OLabel, -1, 4, -1, -1, 0, []int{}))
+		code = code.Append(ins(mir.OStr, 10, 1, -1, -1, 0, []int{}))
+		code = code.Append(ins(mir.OJump, -1, 5, -1, -1, 0, []int{}))
+		code = code.Append(ins(mir.OLabel, -1, 5, -1, -1, 0, []int{}))
+		code = code.Append(ins(mir.ORec, 12, -1, -1, -1, 0, []int{6, 10}))
+		code = code.Append(ins(mir.OAppend, 0, 0, 12, -1, 0, []int{}))
+	} else if kind == 2 {
+		code = code.Append(ins(mir.OBin, 7, 6, 4, mir.BAnd, 0, []int{}))
+		code = code.Append(ins(mir.OBin, 9, 7, 8, mir.BEq, 0, []int{}))
+		code = code.Append(ins(mir.OBranch, -1, 9, 3, 4, 0, []int{}))
+		code = code.Append(ins(mir.OLabel, -1, 3, -1, -1, 0, []int{}))
+		code = code.Append(ins(mir.OStr, 10, 0, -1, -1, 0, []int{}))
+		code = code.Append(ins(mir.OJump, -1, 5, -1, -1, 0, []int{}))
+		code = code.Append(ins(mir.OLabel, -1, 4, -1, -1, 0, []int{}))
+		code = code.Append(ins(mir.OStr, 10, 1, -1, -1, 0, []int{}))
+		code = code.Append(ins(mir.OJump, -1, 5, -1, -1, 0, []int{}))
+		code = code.Append(ins(mir.OLabel, -1, 5, -1, -1, 0, []int{}))
+		code = code.Append(ins(mir.OAppend, 0, 0, 10, -1, 0, []int{}))
+	} else {
+		code = code.Append(ins(mir.OBin, 7, 6, 4, mir.BAnd, 0, []int{}))
+		code = code.Append(ins(mir.OBin, 9, 7, 8, mir.BEq, 0, []int{}))
+		code = code.Append(ins(mir.OBranch, -1, 9, 3, 4, 0, []int{}))
+		code = code.Append(ins(mir.OLabel, -1, 3, -1, -1, 0, []int{}))
+		code = code.Append(ins(mir.OBytesAppendStr, 0, 0, 10, -1, 0, []int{}))
+		code = code.Append(ins(mir.OJump, -1, 5, -1, -1, 0, []int{}))
+		code = code.Append(ins(mir.OLabel, -1, 4, -1, -1, 0, []int{}))
+		code = code.Append(ins(mir.OBytesAppendStr, 0, 0, 11, -1, 0, []int{}))
+		code = code.Append(ins(mir.OJump, -1, 5, -1, -1, 0, []int{}))
+		code = code.Append(ins(mir.OLabel, -1, 5, -1, -1, 0, []int{}))
+	}
+	code = code.Append(ins(mir.OBin, 1, 1, 4, mir.BAdd, 0, []int{}))
+	code = code.Append(ins(mir.OJump, -1, 0, -1, -1, 0, []int{}))
+	code = code.Append(ins(mir.OLabel, -1, 2, -1, -1, 0, []int{}))
+	if kind == 3 {
+		code = code.Append(ins(mir.ODrop, -1, 10, -1, -1, 0, []int{}))
+		code = code.Append(ins(mir.ODrop, -1, 11, -1, -1, 0, []int{}))
+	}
+	code = code.Append(ins(mir.ORet, -1, 0, -1, -1, 0, []int{}))
+	let locals = []int{sl, mir.TInt, mir.TInt, mir.TBool, mir.TInt, mir.TInt, mir.TInt, mir.TInt, mir.TInt, mir.TBool, mir.TString, mir.TString, elemTy}
+	let f = mir.NewFunc("Main", 0, locals, sl, []int{}, code, 6)
+	mir.Program{Types: t, Funcs: []mir.Func{f}, Strs: []string{"x", "y"}, Entry: 0, Globals: []int{}, Inits: []int{}}
+}
+
+func interpAppendLoopMatches(kind int, n int, seed int, v V) bool {
+	if v.Xs.Len() != n {
+		return false
+	}
+	for i in 0..n {
+		let wantInt = seed + i
+		let wantStr = if (wantInt & 1) == 0 { "x" } else { "y" }
+		if kind == 0 {
+			if v.Xs[i].N != wantInt {
+				return false
+			}
+		} else if kind == 1 {
+			if v.Xs[i].Xs.Len() != 2 || v.Xs[i].Xs[0].N != wantInt || v.Xs[i].Xs[1].S != wantStr {
+				return false
+			}
+		} else if kind == 2 {
+			if v.Xs[i].S != wantStr {
+				return false
+			}
+		} else {
+			let wantByte = if (wantInt & 1) == 0 { int(byte('x')) } else { int(byte('y')) }
+			if v.Xs[i].N != wantByte {
+				return false
+			}
+		}
+	}
+	true
+}
+
+// interpAppendAliasProg builds Main() that creates a slice s of cap 8 with k
+// prefix elements, aliases t = s, appends distinct tail values x to s -> s1,
+// y to t -> t1, and slices p = s1[0:k] and appends z -> p1, returning (s1, t1, p1).
+func interpAppendAliasProg(kind int, k int, seed int) mir.Program {
+	let (t0, elemTy, sl) = interpAppendTypes(kind)
+	let mut t = t0
+	let retTy = mir.TupleOf(&t, []int{sl, sl, sl})
+	let ins = interpAppendIns
+	// Locals: 0 s, 1 t, 2 s1, 3 t1, 4 p, 5 p1, 6 cap8, 7 zero, 8 kVal,
+	// 9 strA, 10 strB, 11 strC, 12 strP, 13 tmpInt, 14 tmpElem, 15 ret
+	let mut code = []mir.Ins{
+		ins(mir.OConst, 6, -1, -1, -1, 8, []int{}),
+		ins(mir.OConst, 7, -1, -1, -1, 0, []int{}),
+		ins(mir.OConst, 8, -1, -1, -1, k, []int{}),
+		ins(mir.OSliceMake, 0, 6, -1, -1, 0, []int{}),
+	}
+	if kind == 3 {
+		code = code.Append(ins(mir.OStr, 9, 0, -1, -1, 0, []int{}))
+		code = code.Append(ins(mir.OStr, 10, 1, -1, -1, 0, []int{}))
+		code = code.Append(ins(mir.OStr, 11, 2, -1, -1, 0, []int{}))
+		code = code.Append(ins(mir.OStr, 12, 3, -1, -1, 0, []int{}))
+	}
+	for i in 0..k {
+		if kind == 0 {
+			code = code.Append(ins(mir.OConst, 13, -1, -1, -1, seed+i, []int{}))
+			code = code.Append(ins(mir.OAppend, 0, 0, 13, -1, 0, []int{}))
+		} else if kind == 1 {
+			code = code.Append(ins(mir.OConst, 13, -1, -1, -1, seed+i, []int{}))
+			code = code.Append(ins(mir.OStr, 12, 3, -1, -1, 0, []int{}))
+			code = code.Append(ins(mir.ORec, 14, -1, -1, -1, 0, []int{13, 12}))
+			code = code.Append(ins(mir.OAppend, 0, 0, 14, -1, 0, []int{}))
+		} else if kind == 2 {
+			code = code.Append(ins(mir.OStr, 12, 3, -1, -1, 0, []int{}))
+			code = code.Append(ins(mir.OAppend, 0, 0, 12, -1, 0, []int{}))
+		} else {
+			code = code.Append(ins(mir.OBytesAppendStr, 0, 0, 12, -1, 0, []int{}))
+		}
+	}
+	// Alias t = s (rc == 2), then append x to s -> s1, y to t -> t1, z to s1[0:k] -> p1.
+	code = code.Append(ins(mir.ODup, -1, 0, -1, -1, 0, []int{}))
+	code = code.Append(ins(mir.OMove, 1, 0, -1, -1, 0, []int{}))
+	if kind == 0 {
+		code = code.Append(ins(mir.OConst, 13, -1, -1, -1, seed+100, []int{}))
+		code = code.Append(ins(mir.OAppend, 2, 0, 13, -1, 0, []int{}))
+		code = code.Append(ins(mir.OConst, 13, -1, -1, -1, seed+200, []int{}))
+		code = code.Append(ins(mir.OAppend, 3, 1, 13, -1, 0, []int{}))
+		code = code.Append(ins(mir.OSub, 4, 2, 7, 8, 0, []int{}))
+		code = code.Append(ins(mir.OConst, 13, -1, -1, -1, seed+300, []int{}))
+		code = code.Append(ins(mir.OAppend, 5, 4, 13, -1, 0, []int{}))
+	} else if kind == 1 {
+		code = code.Append(ins(mir.OConst, 13, -1, -1, -1, seed+100, []int{}))
+		code = code.Append(ins(mir.OStr, 9, 0, -1, -1, 0, []int{}))
+		code = code.Append(ins(mir.ORec, 14, -1, -1, -1, 0, []int{13, 9}))
+		code = code.Append(ins(mir.OAppend, 2, 0, 14, -1, 0, []int{}))
+		code = code.Append(ins(mir.OConst, 13, -1, -1, -1, seed+200, []int{}))
+		code = code.Append(ins(mir.OStr, 10, 1, -1, -1, 0, []int{}))
+		code = code.Append(ins(mir.ORec, 14, -1, -1, -1, 0, []int{13, 10}))
+		code = code.Append(ins(mir.OAppend, 3, 1, 14, -1, 0, []int{}))
+		code = code.Append(ins(mir.OSub, 4, 2, 7, 8, 0, []int{}))
+		code = code.Append(ins(mir.OConst, 13, -1, -1, -1, seed+300, []int{}))
+		code = code.Append(ins(mir.OStr, 11, 2, -1, -1, 0, []int{}))
+		code = code.Append(ins(mir.ORec, 14, -1, -1, -1, 0, []int{13, 11}))
+		code = code.Append(ins(mir.OAppend, 5, 4, 14, -1, 0, []int{}))
+	} else if kind == 2 {
+		code = code.Append(ins(mir.OStr, 9, 0, -1, -1, 0, []int{}))
+		code = code.Append(ins(mir.OAppend, 2, 0, 9, -1, 0, []int{}))
+		code = code.Append(ins(mir.OStr, 10, 1, -1, -1, 0, []int{}))
+		code = code.Append(ins(mir.OAppend, 3, 1, 10, -1, 0, []int{}))
+		code = code.Append(ins(mir.OSub, 4, 2, 7, 8, 0, []int{}))
+		code = code.Append(ins(mir.OStr, 11, 2, -1, -1, 0, []int{}))
+		code = code.Append(ins(mir.OAppend, 5, 4, 11, -1, 0, []int{}))
+	} else {
+		code = code.Append(ins(mir.OBytesAppendStr, 2, 0, 9, -1, 0, []int{}))
+		code = code.Append(ins(mir.OBytesAppendStr, 3, 1, 10, -1, 0, []int{}))
+		code = code.Append(ins(mir.OSub, 4, 2, 7, 8, 0, []int{}))
+		code = code.Append(ins(mir.OBytesAppendStr, 5, 4, 11, -1, 0, []int{}))
+		code = code.Append(ins(mir.ODrop, -1, 9, -1, -1, 0, []int{}))
+		code = code.Append(ins(mir.ODrop, -1, 10, -1, -1, 0, []int{}))
+		code = code.Append(ins(mir.ODrop, -1, 11, -1, -1, 0, []int{}))
+		code = code.Append(ins(mir.ODrop, -1, 12, -1, -1, 0, []int{}))
+	}
+	code = code.Append(ins(mir.ORec, 15, -1, -1, -1, 0, []int{2, 3, 5}))
+	code = code.Append(ins(mir.ORet, -1, 15, -1, -1, 0, []int{}))
+	let locals = []int{sl, sl, sl, sl, sl, sl, mir.TInt, mir.TInt, mir.TInt, mir.TString, mir.TString, mir.TString, mir.TString, mir.TInt, elemTy, retTy}
+	let f = mir.NewFunc("Main", 0, locals, retTy, []int{}, code, 0)
+	mir.Program{Types: t, Funcs: []mir.Func{f}, Strs: []string{"a", "b", "c", "p"}, Entry: 0, Globals: []int{}, Inits: []int{}}
+}
+
+func interpAppendAliasElemOk(kind int, elem V, wantInt int, wantStr string) bool {
+	if kind == 0 {
+		return elem.N == wantInt
+	}
+	if kind == 1 {
+		return elem.Xs.Len() == 2 && elem.Xs[0].N == wantInt && elem.Xs[1].S == wantStr
+	}
+	if kind == 2 {
+		return elem.S == wantStr
+	}
+	elem.N == int(wantStr[0])
+}
+
+func interpAppendAliasMatches(kind int, k int, seed int, v V) bool {
+	if v.Xs.Len() != 3 {
+		return false
+	}
+	let tails = []string{"a", "b", "c"}
+	let offs = []int{100, 200, 300}
+	for j in 0..3 {
+		let sl = v.Xs[j]
+		if sl.Xs.Len() != k+1 {
+			return false
+		}
+		for i in 0..k {
+			if !interpAppendAliasElemOk(kind, sl.Xs[i], seed+i, "p") {
+				return false
+			}
+		}
+		if !interpAppendAliasElemOk(kind, sl.Xs[k], seed+offs[j], tails[j]) {
+			return false
+		}
+	}
+	true
+}
+
+// AppendInALoopCopiesWorkLinearInItsLength: appending one element (OAppend
+// over int, record or string) or one byte string (OBytesAppendStr) n times
+// in a loop copies work linear in n (Machine.Copied at 2n is at most a
+// small multiple of n, and 0 when MakeSlice preallocates n), computes the
+// exact reference slice on both plain and SSA MIR, keeps aliased and
+// sub-sliced values isolated from each other's appends, and agrees with
+// the RC-counting interpreter with in-place reuse and zero leaks.
+law AppendInALoopCopiesWorkLinearInItsLength(kind uint8, size uint8, seed int8, prealloc bool) {
+	let k = int(kind) % 4
+	let n = 24 + int(size)%41
+	let s = int(seed)
+	let p1 = interpAppendLoopProg(k, n, s, prealloc)
+	let p2 = interpAppendLoopProg(k, 2*n, s, prealloc)
+	let mut m1 = New(p1, 2000000)
+	let r1 = Call(&m1, 0, []V{})
+	let mut m2 = New(p2, 2000000)
+	let r2 = Call(&m2, 0, []V{})
+	assert r1.Kind == RValue && r2.Kind == RValue
+	assert interpAppendLoopMatches(k, n, s, r1.V)
+	assert interpAppendLoopMatches(k, 2*n, s, r2.V)
+	let c1 = m1.Copied
+	let c2 = m2.Copied
+	let linear = if prealloc { c1 == 0 && c2 == 0 } else { c1 > 0 && c2 > 0 && c2 <= 3*c1+4 && c2 <= 2*(2*n) }
+	if !linear {
+		assert "kind=\(k) prealloc=\(prealloc) n=\(n) copied(n)=\(c1) copied(2n)=\(c2)" == ""
+	}
+	// SSA loop agrees on value and stays linear.
+	let mut ms1 = New(mir.ProgramToSSA(p1), 2000000)
+	let rs1 = Call(&ms1, 0, []V{})
+	let mut ms2 = New(mir.ProgramToSSA(p2), 2000000)
+	let rs2 = Call(&ms2, 0, []V{})
+	assert rs1.Kind == RValue && rs2.Kind == RValue
+	assert interpAppendLoopMatches(k, n, s, rs1.V) && interpAppendLoopMatches(k, 2*n, s, rs2.V)
+	if !(ms2.Copied <= 3*ms1.Copied+16) {
+		assert "ssa kind=\(k) prealloc=\(prealloc) n=\(n) copied(n)=\(ms1.Copied) copied(2n)=\(ms2.Copied)" == ""
+	}
+	// Aliasing and sub-slice isolation on both plain and RC tiers.
+	let ak = 2 + int(size)%3
+	let pa = interpAppendAliasProg(k, ak, s)
+	let mut ma = New(pa, 200000)
+	let ra = Call(&ma, 0, []V{})
+	assert ra.Kind == RValue && interpAppendAliasMatches(k, ak, s, ra.V)
+	let (rcA, _, stA) = CallChecked(pa, 0, []V{}, 200000)
+	assert rcA.Kind == RValue && stA.Errors.Len() == 0 && stA.LiveCells == 0 && interpAppendAliasMatches(k, ak, s, rcA.V)
+	// Counted RC tier reuses unique slice cells in place for the loop too.
+	let (rc1, _, st1) = CallChecked(p1, 0, []V{}, 2000000)
+	assert rc1.Kind == RValue && st1.Errors.Len() == 0 && st1.LiveCells == 0 && interpAppendLoopMatches(k, n, s, rc1.V)
+	assert st1.InPlace >= n-1
+	true
+}
+
+test interpMeasureGrowthTmp {
+	let sizes = []int{1024, 4096, 16384}
+	let kinds = []int{0, 3, 1}
+	let names = []string{"int-OAppend", "byte-OBytesAppendStr", "rec-OAppend"}
+	let mut out = ""
+	for ki, k in kinds {
+		for pre in []bool{false, true} {
+			for n in sizes {
+				let p = interpAppendLoopProg(k, n, 7, pre)
+				let budget = 20000000
+				let mut m = New(p, budget)
+				let r = Call(&m, 0, []V{})
+				let steps = budget - m.Steps
+				out = out + "\(names[ki]) pre=\(pre) n=\(n) kind=\(r.Kind) copied=\(m.Copied) steps=\(steps); "
+			}
+		}
+	}
+	assert out == ""
+}
