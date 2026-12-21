@@ -1929,7 +1929,7 @@ func compileStmtBindPick(g mut compileStmtBindGen, m int) int {
 // for-in's value over a slice and over a range.
 let compileStmtBindForms = []string{
 	"let N = W\nfs = fs.Append(func() int { N })\n",
-	"let (N, y) = (W, 0)\nfs = fs.Append(func() int { N + y })\n",
+	"let (N, Ny) = (W, 0)\nfs = fs.Append(func() int { N + Ny })\n",
 	"let P{a: N, b: _} = P{a: W, b: 0}\nfs = fs.Append(func() int { N })\n",
 	"match mk(W) {\ncase A as N:\nfs = fs.Append(func() int { N.n })\ncase B as N:\nfs = fs.Append(func() int { N.n })\n}\n",
 	"match (W, 0) {\ncase (N, _):\nfs = fs.Append(func() int { N })\n}\n",
@@ -1962,7 +1962,7 @@ func compileStmtBindProgram(seed uint64) string {
 	for i in 0..outer {
 		for j in 0..inner {
 			for _ in forms {
-				want = want.Append("\(i*10 + j)")
+				want = want.Append(if nested { "\(i*10 + j)" } else { "\(i)" })
 			}
 		}
 	}
