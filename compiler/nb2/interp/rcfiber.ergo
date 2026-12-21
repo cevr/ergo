@@ -57,7 +57,8 @@ func callRC(h mut rcHeap, fi int, args []rv) rcResult {
 		return rcDefect(depthRefused())
 	}
 	let mut fb = rcFiber{st: stack[rcFrame]{at: []rcFrame{newFrameRC(h, fi, args)}, top: 1, spill: []rcFrame{}}, secondaries: 0, firstAction: false, defectSite: "", siteSet: false, direct: false}
-	runRCFiber(h, &fb)
+	let r = runRCFiber(h, &fb)
+	r
 }
 
 // runRCFiber runs fb until its last frame ends: its end.

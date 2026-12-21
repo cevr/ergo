@@ -986,7 +986,7 @@ func rootExtern(m mut Machine, name string, args []V) V fails Defect {
 		m.cells[c] = V{..m.cells[c], F: 1.0}
 		return unit()
 	}
-	Defect{Msg: "nb2 interp: the runtime's \(name) is not modelled"}
+	fail fiberUnmodelled(m, name)
 }
 
 func rootExternRC(h mut rcHeap, name string, args []rv) rv fails Defect {
@@ -1005,7 +1005,7 @@ func rootExternRC(h mut rcHeap, name string, args []rv) rv fails Defect {
 		h.cells[id] = rcCell{..c, capTys: []int{c.capTys[0], 1}}
 		return rvZero()
 	}
-	Defect{Msg: "nb2 interp: the runtime's \(name) is not modelled"}
+	fail fiberUnmodelledRC(h, name)
 }
 
 // rootKeyRC is rootKey of the counted HostRoot v: "-1" for no root cell.
