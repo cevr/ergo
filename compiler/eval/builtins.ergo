@@ -491,6 +491,10 @@ let NatAtomicNewInt64 = uint32(345)
 // NatAtomicNewBool implements atomic.NewBool.
 let NatAtomicNewBool = uint32(346)
 
+// NatHash implements the predeclared hash(k) that maps.Hash wraps
+// (types.md, Maps 4): builtinsHash.
+let NatHash = uint32(430)
+
 // builtinsSliceBound is the most elements a native makes room for in one
 // slice: a slice's room is held in the arena at once (MakeSliceVal pads it),
 // and the VM charges the bytes only after the native returns, so a drawn
@@ -504,9 +508,75 @@ let builtinsSliceBound = int64(1048576)
 // builtinsSliceBound.
 let builtinsSliceBoundText = "the evaluator holds no slice of more than 1048576 elements"
 
+// builtinsHashSeed is the evaluator's seed of hash(k). The spec seeds hash
+// per process (types.md, Maps 4) and no Program carries a run's seed, so
+// this tier hashes under this fixed one: its numbers are this tier's and
+// differ from the Go route's and the compiled tier's.
+let builtinsHashSeed uint64 = 0x9e3779b97f4a7c15
+
+// builtinsHash is hash(v): an FNV-1a fold of what EqualVals compares, so
+// a == b implies equal hashes: the tag and type, a scalar's bits (a float
+// 0 as +0, since -0.0 == 0.0), a string's bytes, and each element of a
+// tuple, record, slice or array in order; any other value its Aux.
+func builtinsHash(arena ValArena, v Val) uint64 {
+	let mut h = builtinsHashSeed
+	let mut work = []Val{v}
+	for work.Len() > 0 {
+		let x = work[work.Len()-1]
+		work = work.Slice(0, work.Len()-1)
+		h = builtinsHashMix(builtinsHashMix(h, uint64(x.Tag)), uint64(x.Type))
+		if x.Tag == TagUnit {
+			continue
+		}
+		if x.Tag == TagBool || x.Tag == TagInt || x.Tag == TagUint {
+			h = builtinsHashMix(h, x.Data)
+		} else if x.Tag == TagFloat {
+			h = builtinsHashMix(h, if math.Float64frombits(x.Data) == 0.0 { uint64(0) } else { x.Data })
+		} else if x.Tag == TagStr {
+			let s = ReadStr(arena, x)
+			h = builtinsHashMix(h, uint64(s.Len()))
+			for i in 0..s.Len() {
+				h = builtinsHashMix(h, uint64(s[i]))
+			}
+		} else if x.Tag == TagTuple || x.Tag == TagRecord {
+			let n = PackLen(arena, x)
+			h = builtinsHashMix(h, uint64(n))
+			for i in 0..int(n) {
+				work = work.Append(ReadPackElem(arena, x, uint32(int(n)-1-i)))
+			}
+		} else if x.Tag == TagSlice || x.Tag == TagArray {
+			let n = ReadSliceLen(arena, x)
+			h = builtinsHashMix(h, uint64(n))
+			for i in 0..int(n) {
+				work = work.Append(ReadSliceElem(arena, x, uint32(int(n)-1-i)))
+			}
+		} else {
+			h = builtinsHashMix(h, uint64(x.Aux))
+		}
+	}
+	h
+}
+
+// builtinsHashMix folds the word w into h, FNV-1a's step on a word.
+func builtinsHashMix(h uint64, w uint64) uint64 { (h ^ w) * uint64(0x100000001b3) }
+
+// builtinsHashLaws is a program whose laws hold hash(k) to the evaluator's
+// ==: over drawn values of each comparable kind (scalars, both float
+// widths with -0 and NaN, strings, records, unions and their payloads
+// (an option is one), arrays, tuples), a == b implies hash(a) == hash(b), and sixteen
+// distinct ints give more than one hash.
+let builtinsHashLaws = "type P { A int, B string, C float64 }\n\ntype U = Num{N int} | Txt{S string} | Nil{} | Non{}\n\nfunc u(n int, s string) U {\n\tif n%3 == 0 {\n\t\treturn Nil\n\t}\n\tif n%3 == 1 {\n\t\treturn Num{N: n % 4}\n\t}\n\tTxt{S: s}\n}\n\nfunc same[K comparable](a K, b K) bool { a != b || hash(a) == hash(b) }\n\nlaw HashFollowsEquality(x int, y int, s string, t string, f float64) {\n\tlet a = (x%3 + 3) % 3\n\tlet b = (y%3 + 3) % 3\n\tlet sa = if a == 0 { s } else { t }\n\tlet sb = if b == 0 { s } else { t }\n\tlet fa = if a == 0 { 0.0 } else if a == 1 { f } else { -0.0 }\n\tlet fb = if b == 0 { 0.0 } else if b == 1 { f } else { -0.0 }\n\tsame(a, b) && same(uint8(a), uint8(b)) && same(a == 0, b == 0) && same(sa, sb) && same(s+t, s+t) && same(fa, fb) && same(float32(fa), float32(fb)) && same(P{A: a, B: sa, C: fa}, P{A: b, B: sb, C: fb}) && same(u(x, sa), u(y, sb)) && same([2]int{a, b}, [2]int{b, a}) && same((a, sa), (b, sb)) && same(-0.0, 0.0) && hash(-0.0) == hash(0.0)\n}\n\nlaw HashSpreads(x int) {\n\tlet mut seen = Map[uint64, bool]{}\n\tfor i in 0..16 {\n\t\tseen[hash(x + i)] = true\n\t}\n\tlet mut rs = Map[uint64, bool]{}\n\tfor i in 0..16 {\n\t\trs[hash(P{A: x + i, B: \"\", C: 0.0})] = true\n\t}\n\tlet p U = Nil\n\tlet q U = Non\n\tlen(seen) > 1 && len(rs) > 1 && hash(p) != hash(q)\n}\n"
+
+// HashHoldsEquality: the evaluator runs builtinsHashLaws' laws to ok.
+law HashHoldsEquality() {
+	let lines = verdictLinesOf(builtinsHashLaws)
+	lines.Len() == 2 && strings.HasPrefix(lines[0], "ok law HashFollowsEquality ") && strings.HasPrefix(lines[1], "ok law HashSpreads ")
+}
+
 // ResolveBuiltinName maps a predeclared or core function name to its NativeID.
 func ResolveBuiltinName(name string) uint32 {
 	if name == "len" || name == "Len" { return NatLen }
+	if name == "hash" { return NatHash }
 	if name == "append" || name == "Append" { return NatAppend }
 	if name == "delete" || name == "Delete" { return NatDelete }
 	if name == "min" { return NatMin }
@@ -1140,6 +1210,9 @@ func InvokePureNativeWithEnv(prog mut Program, na mut NativeObjArena, inFold boo
 	}
 	if id == NatTestingNewLine {
 		return nativesTestingNewLine(prog, na, args)
+	}
+	if id == NatHash {
+		return (MakeIntVal(prog.Types, TypeUint64, builtinsHash(prog.Arena, args[0])), UnitVal(), "", uint64(1))
 	}
 	if id >= uint32(240) {
 		return InvokeRound2PureNative(prog, na, inFold, id, targs, args)
