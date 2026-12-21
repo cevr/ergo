@@ -1,0 +1,96 @@
+// Package tasks is the domain of the tasks CLI: a task, its priority and
+// its state, Board, the contract of the store of tasks, with its laws,
+// and the views a listing shows. It knows nothing of flags, files or
+// JSON.
+
+import option
+
+// Priority is how soon a task matters, from Low to Urgent.
+type Priority = Low{} | Medium{} | High{} | Urgent{}
+
+// State is whether a task is still to do.
+type State = Open{} | Closed{}
+
+// Task is one task of a Board. ID is its number, from 1, in the order the
+// tasks were created.
+type Task { ID int, Title string, Priority Priority, State State }
+
+// Rank orders the priorities: a higher rank is more urgent.
+func Rank(p Priority) int {
+	match p {
+	case Low:
+		0
+	case Medium:
+		1
+	case High:
+		2
+	case Urgent:
+		3
+	}
+}
+
+// PriorityName is the name of p on the command line and in JSON.
+func PriorityName(p Priority) string {
+	match p {
+	case Low:
+		"low"
+	case Medium:
+		"medium"
+	case High:
+		"high"
+	case Urgent:
+		"urgent"
+	}
+}
+
+// PriorityNamed is the priority of a name, or None.
+func PriorityNamed(name string) option.Option[Priority] {
+	match name {
+	case "low":
+		option.Some[Priority]{Value: Low}
+	case "medium":
+		option.Some[Priority]{Value: Medium}
+	case "high":
+		option.Some[Priority]{Value: High}
+	case "urgent":
+		option.Some[Priority]{Value: Urgent}
+	case _:
+		option.None
+	}
+}
+
+// PriorityNamesRoundTrip: the name of a priority reads back as it, and a
+// name reads as a priority only when it is that priority's name, so an
+// unknown name is None.
+law PriorityNamesRoundTrip(p Priority, name string) {
+	let read = match PriorityNamed(name) {
+	case option.Some[Priority] as q:
+		PriorityName(q.Value) == name
+	case option.None:
+		true
+	}
+	read && PriorityNamed(PriorityName(p)) == option.Some[Priority]{Value: p}
+}
+
+// Priorities is every priority, least urgent first.
+let Priorities = []Priority{Low, Medium, High, Urgent}
+
+// StateName is the name of s.
+func StateName(s State) string {
+	match s {
+	case Open:
+		"open"
+	case Closed:
+		"closed"
+	}
+}
+
+// IsOpen reports whether t is still to do.
+func IsOpen(t Task) bool {
+	match t.State {
+	case Open:
+		true
+	case Closed:
+		false
+	}
+}

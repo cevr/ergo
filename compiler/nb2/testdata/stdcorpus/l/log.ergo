@@ -1,0 +1,69 @@
+// log: std/log ranks its four levels and keeps the entries a sink admits.
+// This program ranks every level, prints the admission matrix, writes
+// entries through a Recorder at two least levels, and reads them back in
+// order with their attributes.
+import log
+
+func levelAt(n int) log.Level {
+	let k = ((n % 4) + 4) % 4
+	if k == 0 {
+		log.LevelDebug
+	} else if k == 1 {
+		log.LevelInfo
+	} else if k == 2 {
+		log.LevelWarn
+	} else {
+		log.LevelError
+	}
+}
+
+func attrs(e log.Entry) string {
+	let mut out = ""
+	for a in e.Attrs {
+		out = out + "/" + a.Key + "=" + a.Text
+	}
+	out
+}
+
+func entryText(e log.Entry) string {
+	log.Name(e.Level) + ":" + e.Message + attrs(e)
+}
+
+func write(r log.Recorder, level log.Level, msg string, attrs []log.Attr) string {
+	if r.Enabled(level) {
+		r.Write(log.Entry{Level: level, Message: msg, Attrs: attrs})
+		return "1"
+	}
+	"0"
+}
+
+func Main(argc int) string {
+	let mut out = ""
+	for n in 0..4 {
+		let l = levelAt(n)
+		out = out + "r:\(log.Name(l)):\(log.Rank(l)):"
+		for m in 0..4 {
+			out = out + if log.Admits(l, levelAt(m)) { "1" } else { "0" }
+		}
+		out = out + "\n"
+	}
+	let info = log.NewRecorder(log.LevelInfo)
+	let mut wrote = ""
+	for n in 0..4 {
+		wrote = wrote + write(info, levelAt(n), "m\(n)", []log.Attr{log.Attr{Key: "k", Text: "v\(n)"}})
+	}
+	let mut kept = ""
+	for e in info.Entries() {
+		kept = kept + entryText(e) + "|"
+	}
+	out = out + "info:\(wrote):\(kept.Len()):" + kept + "\n"
+	let warn = log.NewRecorder(log.LevelWarn)
+	let mut wroteWarn = ""
+	for n in 0..4 {
+		wroteWarn = wroteWarn + write(warn, levelAt(n), "w\(n)", []log.Attr{})
+	}
+	out = out + "warn:\(wroteWarn):\(warn.Entries().Len()):\(entryText(warn.Entries()[0])):\(entryText(warn.Entries()[1]))\n"
+	let least = log.NewRecorder(log.LevelError)
+	out = out + "err:\(least.Enabled(log.LevelWarn)):\(least.Enabled(log.LevelError)):\(log.Rank(log.LevelDebug)):\(log.Rank(log.LevelError))\n"
+	"\(argc):" + out
+}

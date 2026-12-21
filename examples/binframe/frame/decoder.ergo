@@ -1,0 +1,146 @@
+import machines
+import option
+
+// State is the incremental stream decoder's state: buffering bytes while
+// Open, or Closed after a Close frame.
+type State = Open{Buf string} | Closed{}
+
+// Chunk is one input step to Decoder: incoming wire bytes or stream end.
+type Chunk = Bytes{Data string} | End{}
+
+// Step advances the incremental frame decoder on one Chunk.
+func Step(s State, c Chunk) machines.Decision[State, []Frame] fails BadMagic | Truncated | ChecksumMismatch | FrameTooLarge | BadKind {
+	match (s, c) {
+	case (Closed, Bytes):
+		machines.Reject
+	case (Closed, End):
+		machines.Done{[]Frame{}}
+	case (Open as st, End):
+		if st.Buf.Len() > 0 {
+			fail Truncated{Need: HeaderSize + TrailerSize, Have: st.Buf.Len()}
+		}
+		machines.Done{[]Frame{}}
+	case (Open as st, Bytes as b):
+		let mut buf = st.Buf + b.Data
+		let mut out = []Frame{}
+		let mut closed = false
+		let mut more = true
+		for more && buf.Len() > 0 {
+			match try StepPrefix(buf) {
+			case option.Some as pair:
+				let (f, used) = pair.Value
+				out = out.Append(f)
+				buf = buf[used:buf.Len()]
+				match f.Kind {
+				case Close:
+					closed = true
+					more = false
+				case Data | Ping | Ack:
+				}
+			case option.None:
+				more = false
+			}
+		}
+		if closed {
+			if buf.Len() > 0 {
+				return machines.Reject
+			}
+			return machines.Emit{Next: Closed, Output: out}
+		}
+		if out.Len() == 0 {
+			return machines.Stay{Open{buf}}
+		}
+		machines.Emit{Next: Open{buf}, Output: out}
+	}
+}
+
+// DecodeChunks runs Decoder over chunks and returns all decoded frames in order.
+func DecodeChunks(chunks []Chunk) ([]Frame, State) fails machines.Rejected | BadMagic | Truncated | ChecksumMismatch | FrameTooLarge | BadKind {
+	let outcome = try machines.Run(Decoder, chunks)
+	let mut frames = []Frame{}
+	let emitted = match outcome {
+	case machines.Finished as fin:
+		fin.Emitted
+	case machines.Running as run:
+		run.Emitted
+	}
+	for batch in emitted {
+		for f in batch {
+			frames = frames.Append(f)
+		}
+	}
+	(frames, machines.LastState(outcome))
+}
+
+func splitChunks(pkt string, step int) []Chunk {
+	let n = if step < 1 { 1 } else { step }
+	let mut chunks = []Chunk{}
+	let mut i = 0
+	for i < pkt.Len() {
+		let end = if i+n > pkt.Len() { pkt.Len() } else { i + n }
+		chunks = chunks.Append(Bytes{pkt[i:end]})
+		i = end
+	}
+	chunks = chunks.Append(End)
+	chunks
+}
+
+// Decoder is the incremental stream decoder machine.
+type Decoder machine[State, Chunk] {
+	initial: Open{""},
+	step:    Step,
+
+	// ChunkSplitInvariance: splitting a multi-frame stream at arbitrary chunk
+	// boundaries yields the exact same frames as decoding in one chunk.
+	law ChunkSplitInvariance(a string, b string, cut int) {
+		let f1 = Frame{Kind: Data, Payload: boundPayload(a)}
+		let f2 = Frame{Kind: Ping, Payload: boundPayload(b)}
+		let f3 = Frame{Kind: Ack, Payload: ""}
+		let f4 = Frame{Kind: Close, Payload: ""}
+		let pkt = (Encode(f1) catch { case FrameTooLarge: return false }) +
+			(Encode(f2) catch { case FrameTooLarge: return false }) +
+			(Encode(f3) catch { case FrameTooLarge: return false }) +
+			(Encode(f4) catch { case FrameTooLarge: return false })
+		let step = 1 + (((cut % 13) + 13) % 13)
+		let (whole, wholeState) = DecodeChunks([]Chunk{Bytes{pkt}, End}) catch {
+		case machines.Rejected | BadMagic | Truncated | ChecksumMismatch | FrameTooLarge | BadKind:
+			return false
+		}
+		let (split, splitState) = DecodeChunks(splitChunks(pkt, step)) catch {
+		case machines.Rejected | BadMagic | Truncated | ChecksumMismatch | FrameTooLarge | BadKind:
+			return false
+		}
+		whole == []Frame{f1, f2, f3, f4} && split == whole && wholeState == Closed && splitState == Closed
+	},
+
+	// CloseTransitionsToClosed: decoding a Close frame moves Decoder to
+	// Closed, and any Bytes chunk after Close is rejected.
+	law CloseTransitionsToClosed(payload string, extra string) {
+		let cf = Frame{Kind: Close, Payload: boundPayload(payload)}
+		let pkt = Encode(cf) catch { case FrameTooLarge: return false }
+		let df = Frame{Kind: Data, Payload: boundPayload(extra)}
+		let more = Encode(df) catch { case FrameTooLarge: return false }
+		let _ = DecodeChunks([]Chunk{Bytes{pkt}, Bytes{more}, End}) catch {
+		case machines.Rejected as r:
+			return r.At == 1
+		case BadMagic | Truncated | ChecksumMismatch | FrameTooLarge | BadKind:
+			return false
+		}
+		false
+	},
+
+	// TruncatedStreamFailsOnEnd: ending the stream while a partial frame
+	// remains buffered in Open fails Truncated.
+	law TruncatedStreamFailsOnEnd(payload string) {
+		let f = Frame{Kind: Data, Payload: boundPayload(payload)}
+		let pkt = Encode(f) catch { case FrameTooLarge: return false }
+		let cut = pkt[0 : pkt.Len()-1]
+		let _ = DecodeChunks([]Chunk{Bytes{cut}, End}) catch {
+		case Truncated:
+			return true
+		case machines.Rejected | BadMagic | ChecksumMismatch | FrameTooLarge | BadKind:
+			return false
+		}
+		false
+	},
+}

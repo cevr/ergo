@@ -1,0 +1,95 @@
+// The rolling trial: Admit takes heads into it under trial.lock, one
+// intake at a time, and Rebuild makes it again from its base without the
+// held heads and every head that may stack on one.
+
+import landqueue/queue
+import option
+
+// TrialLock is the key of the trial's lock.
+let TrialLock = "trial"
+
+// Admit classifies heads in order under the trial's lock, waiting at most
+// wait for it: each IN merges into the trial before the next head is
+// judged. A lock it cannot take leaves every head for later.
+func Admit(c Config, heads []Head, wait duration) []Outcome needs queue.Git | queue.Lock | queue.Ancestry | queue.MergeCheck {
+	let got = queue.Lock.Acquire(TrialLock, wait) catch {
+	case queue.GitFailed as f:
+		return allLater(heads, f.Reason)
+	}
+	let token = match got {
+	case option.Some[queue.LockToken] as t:
+		t.Value
+	case option.None:
+		return allLater(heads, "trial.lock is held")
+	}
+	let mut out = []Outcome{}
+	for h in heads {
+		out = out.Append(Classify(c, h))
+	}
+	queue.Lock.Release(token)
+	out
+}
+
+func allLater(heads []Head, why string) []Outcome {
+	let mut out = []Outcome{}
+	for h in heads {
+		out = out.Append(Later{Head: h, Why: why})
+	}
+	out
+}
+
+// Rebuilt is a trial made again: its workspace, its tip, the heads it
+// holds and the heads it withheld.
+type Rebuilt { Lane string, Tip string, Kept []Head, Withheld []Head }
+
+// Rebuild makes the trial again in a new workspace name at base, under
+// the trial's lock: it merges each head of heads in order but a head x
+// some held commit may stand under, an ancestor of x or one git cannot
+// place (queue.PruneOnDrop: only a known no keeps x), and a head whose
+// merge into the new trial fails.
+func Rebuild(c Config, name string, base string, heads []Head, held []string, wait duration) Rebuilt fails queue.GitFailed needs queue.Git | queue.Lanes | queue.Lock {
+	let token = match try queue.Lock.Acquire(TrialLock, wait) {
+	case option.Some[queue.LockToken] as t:
+		t.Value
+	case option.None:
+		return queue.GitFailed{Reason: "trial.lock is held"}
+	}
+	let ws = queue.Lanes.Create(name, base) catch {
+	case queue.GitFailed as f:
+		queue.Lock.Release(token)
+		return f
+	}
+	let mut kept = []Head{}
+	let mut withheld = []Head{}
+	for x in heads {
+		if !keeps(c.Repo, held, x) {
+			withheld = withheld.Append(x)
+			continue
+		}
+		queue.Git.MergeHead(ws.Dir, x.Commit) catch {
+		case queue.GitFailed | queue.DirtyWorkspace | queue.WrongBase:
+			withheld = withheld.Append(x)
+			continue
+		}
+		kept = kept.Append(x)
+	}
+	let tip = queue.Git.Head(ws.Dir) catch {
+	case queue.GitFailed as f:
+		queue.Lock.Release(token)
+		return f
+	}
+	queue.Lock.Release(token)
+	Rebuilt{Lane: ws.Dir, Tip: tip, Kept: kept, Withheld: withheld}
+}
+
+// keeps is whether every held commit is known not to be an ancestor of x.
+func keeps(repo string, held []string, x Head) bool needs queue.Git {
+	for h in held {
+		match queue.PruneOnDrop(queue.Git.IsAncestor(repo, h, x.Commit)) {
+		case queue.PruneKeep:
+		case queue.PruneWithhold:
+			return false
+		}
+	}
+	true
+}

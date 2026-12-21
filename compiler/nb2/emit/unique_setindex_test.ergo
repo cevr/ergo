@@ -1,0 +1,153 @@
+import compiler/nb2/mir
+import compiler/nb2/rc
+import compiler/objfmt
+import strings
+
+// uniqueSetIndexProg builds a two-function program whose entry writes to a
+// slice writes times via OSetIndex, with sharing case plant planted (0: fresh
+// unique slice; 1: copied from parameter; 2: read via alias so ODup'd; 3:
+// pinned via OLocalRef; 4: taken by OSub; 5: passed to callee's mut slot).
+func uniqueSetIndexProg(plant int, writes int) mir.Program {
+	let mut t = mir.NewTable()
+	let st = mir.SliceOf(&t, mir.TInt)
+	// Locals: 0 n, 1 param slice, 2 s, 3 val, 4 idx, 5 alias/sub, 6 ref, 7 unit, 8 len, 9 alias len.
+	let locals = []int{mir.TInt, st, st, mir.TInt, mir.TInt, st, mir.RefOf(&t, st), mir.TUnit, mir.TInt, mir.TInt}
+	let mut code = []mir.Ins{
+		mir.Ins{..mkIns(mir.OConst, 3, -1, -1, -1), K: 42},
+		mir.Ins{..mkIns(mir.OConst, 4, -1, -1, -1), K: 0},
+	}
+	code = code.Append(if plant == 1 {
+		mkIns(mir.OMove, 2, 1, -1, -1)
+	} else {
+		mir.Ins{..mkIns(mir.OSlice, 2, -1, -1, -1), Xs: []int{3, 3}}
+	})
+	if plant == 2 {
+		code = code.Append(mkIns(mir.OMove, 5, 2, -1, -1))
+	}
+	if plant == 3 {
+		code = code.Append(mkIns(mir.OLocalRef, 6, 2, -1, -1))
+	}
+	if plant == 4 {
+		code = code.Append(mkIns(mir.OSub, 5, 2, 4, 4))
+	}
+	if plant == 5 {
+		code = code.Append(mir.Ins{..mkIns(mir.OCall, 7, 1, -1, -1), Xs: []int{2}})
+	}
+	for _ in 0..writes {
+		code = code.Append(mkIns(mir.OSetIndex, 2, 3, 4, -1))
+	}
+	code = code.Append(mkIns(mir.OLen, 8, 2, -1, -1))
+	if plant == 2 {
+		code = code.Append(mkIns(mir.OLen, 9, 5, -1, -1))
+		code = code.Append(mkIns(mir.OBin, 8, 8, 9, mir.BAdd))
+	}
+	code = code.Append(mkIns(mir.ORet, -1, 8, -1, -1))
+	let f = mir.Func{..mir.NewFunc("write_slice", 2, locals, mir.TInt, []int{}, code, 0), MutArgs: []bool{false, false}}
+	let callee = mir.Func{..mir.NewFunc("touch", 1, []int{st}, mir.TUnit, []int{}, []mir.Ins{mkIns(mir.ORet, -1, -1, -1, -1)}, 0), MutArgs: []bool{true}}
+	mir.Program{Types: t, Funcs: []mir.Func{f, callee}, Strs: []string{}, Entry: 0, Globals: []int{}, Inits: []int{}}
+}
+
+// mixedSetIndexProg builds a function that writes uWrites times to a fresh
+// unique slice and sWrites times to a shared parameter slice in the same body.
+func mixedSetIndexProg(uWrites int, sWrites int) mir.Program {
+	let mut t = mir.NewTable()
+	let st = mir.SliceOf(&t, mir.TInt)
+	// Locals: 0 n, 1 param shared, 2 fresh unique, 3 val, 4 idx, 5 len1, 6 len2, 7 sum.
+	let locals = []int{mir.TInt, st, st, mir.TInt, mir.TInt, mir.TInt, mir.TInt, mir.TInt}
+	let mut code = []mir.Ins{
+		mir.Ins{..mkIns(mir.OConst, 3, -1, -1, -1), K: 7},
+		mir.Ins{..mkIns(mir.OConst, 4, -1, -1, -1), K: 0},
+		mir.Ins{..mkIns(mir.OSlice, 2, -1, -1, -1), Xs: []int{3, 3}},
+	}
+	for _ in 0..uWrites {
+		code = code.Append(mkIns(mir.OSetIndex, 2, 3, 4, -1))
+	}
+	for _ in 0..sWrites {
+		code = code.Append(mkIns(mir.OSetIndex, 1, 3, 4, -1))
+	}
+	code = code.Append(mkIns(mir.OLen, 5, 2, -1, -1))
+	code = code.Append(mkIns(mir.OLen, 6, 1, -1, -1))
+	code = code.Append(mkIns(mir.OBin, 7, 5, 6, mir.BAdd))
+	code = code.Append(mkIns(mir.ORet, -1, 7, -1, -1))
+	let f = mir.Func{..mir.NewFunc("write_mixed", 2, locals, mir.TInt, []int{}, code, 0), MutArgs: []bool{false, false}}
+	mir.Program{Types: t, Funcs: []mir.Func{f}, Strs: []string{}, Entry: 0, Globals: []int{}, Inits: []int{}}
+}
+
+// ssaSharedSetIndexProg builds an OSetIndex whose source C is a shared
+// parameter (local 1) and whose destination D (local 4) is defined only by
+// that OSetIndex: checking D instead of receiverOf(ins) would wrongly mark
+// the site unique.
+func ssaSharedSetIndexProg() mir.Program {
+	let mut t = mir.NewTable()
+	let st = mir.SliceOf(&t, mir.TInt)
+	let locals = []int{mir.TInt, st, mir.TInt, mir.TInt, st, mir.TInt}
+	let code = []mir.Ins{
+		mir.Ins{..mkIns(mir.OConst, 2, -1, -1, -1), K: 9},
+		mir.Ins{..mkIns(mir.OConst, 3, -1, -1, -1), K: 0},
+		mkIns(mir.OSetIndex, 4, 2, 3, 1),
+		mkIns(mir.OLen, 5, 4, -1, -1),
+		mkIns(mir.ORet, -1, 5, -1, -1),
+	}
+	let f = mir.Func{..mir.NewFunc("write_ssa_shared", 2, locals, mir.TInt, []int{}, code, 0), MutArgs: []bool{false, false}}
+	mir.Program{Types: t, Funcs: []mir.Func{f}, Strs: []string{}, Entry: 0, Globals: []int{}, Inits: []int{}}
+}
+
+// emittedIsUniqueCalls counts ergo_rc_is_unique call relocations emitted for
+// function fi of p in rcMode (with checkUnique as given) and reports whether
+// the emitted rodata holds a static-unique trap message, reading the
+// assembler's output in process with no binary built.
+func emittedIsUniqueCalls(p mir.Program, fi int, checkUnique bool) (int, bool) fails NotEmitted {
+	let (c0, _) = try initEmitCtx(p, true, true)
+	let mut c = c0
+	c.checkUnique = checkUnique
+	let mut a = objfmt.NewAmd64Asm()
+	try emitFunc(&c, &a, fi)
+	let mut calls = 0
+	for rel in a.Relocs {
+		if rel.Kind == objfmt.RelocCall && objfmt.SymName(c.Obj, rel.Sym) == "ergo_rc_is_unique" {
+			calls = calls + 1
+		}
+	}
+	(calls, strings.Contains(c.Obj.Rodata.Text(), "static-unique"))
+}
+
+// UniqueSetIndexEmitsNoIsUnique: across the five sharing cases, a mixed
+// unique+shared function, and a C!=D update from a shared parameter, every
+// OSetIndex site rc.UniqueSites counts unique emits no ergo_rc_is_unique call
+// (and in checked mode emits ergo_rc_is_unique plus a static-unique trap),
+// while every site it counts shared emits the runtime call as before.
+law UniqueSetIndexEmitsNoIsUnique(extra uint8) {
+	let writes = 1 + int(extra%5)
+	let mut ok = true
+	for plant in 0..6 {
+		let rcp = rc.Insert(uniqueSetIndexProg(plant, writes))
+		let (sites, uniq) = rc.UniqueSites(rcp.Funcs, rcp.Funcs[0])
+		let (calls, hasTrap) = emittedIsUniqueCalls(rcp, 0, false) catch {
+		case NotEmitted:
+			return false
+		}
+		let wantUniq = if plant == 0 { writes } else { 0 }
+		ok = ok && sites == writes && uniq == wantUniq && calls == sites-uniq && !hasTrap
+		let (chkCalls, chkTrap) = emittedIsUniqueCalls(rcp, 0, true) catch {
+		case NotEmitted:
+			return false
+		}
+		ok = ok && chkCalls == sites && chkTrap == (wantUniq > 0)
+	}
+	let sWrites = writes + 1
+	let mixed = rc.Insert(mixedSetIndexProg(writes, sWrites))
+	let (mSites, mUniq) = rc.UniqueSites(mixed.Funcs, mixed.Funcs[0])
+	let (mCalls, mTrap) = emittedIsUniqueCalls(mixed, 0, false) catch {
+	case NotEmitted:
+		return false
+	}
+	ok = ok && mSites == writes+sWrites && mUniq == writes && mCalls == sWrites && !mTrap
+
+	let ssaShared = rc.Insert(ssaSharedSetIndexProg())
+	let (sSites, sUniq) = rc.UniqueSites(ssaShared.Funcs, ssaShared.Funcs[0])
+	let (sCalls, sTrap) = emittedIsUniqueCalls(ssaShared, 0, false) catch {
+	case NotEmitted:
+		return false
+	}
+	ok && sSites == 1 && sUniq == 0 && sCalls == 1 && !sTrap
+}

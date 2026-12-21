@@ -1,0 +1,3 @@
+// want S108
+type Node { Next Node }
+func main() needs Console { Console.Println("\(Node{})") }

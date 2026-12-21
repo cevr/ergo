@@ -1,0 +1,10 @@
+type Fault {}
+
+func fail() fails Fault { return Fault }
+func run(f func())      { f() }
+
+func Run() {
+	run(func() { try fail() }) // want S101
+}
+
+func main() {}

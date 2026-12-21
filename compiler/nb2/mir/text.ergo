@@ -1,0 +1,101 @@
+import option
+import strconv
+import strings
+
+// opNames names each op for Text (an op with no entry prints its number).
+let opNames = Map[uint8, string]{
+	OConst:   "const", OMove: "move", OBin: "bin", OUn: "un", OConv: "conv", OZero: "zero",
+	OJump:    "jump", OBranch: "branch", OLabel: "label", ORet: "ret", OFail: "fail", ODefect: "defect",
+	ORec:     "rec", OField: "field", OSetField: "setfield", OVariant: "variant", OTag: "tag", OPayload: "payload", OIsFail: "isfail",
+	OStr:     "str", OSlice: "slice", OIndex: "index", OSetIndex: "setindex", OLen: "len", OAppend: "append", OSub: "sub", OCap: "cap",
+	OCall:    "call", OExt: "ext", OFuncRef: "funcref", OCallValue: "callvalue", OTypeDesc: "typedesc", OCCall: "ccall",
+	OGlobal:  "global", OSetGlobal: "setglobal",
+	OClosure: "closure", OCallClo: "callclo",
+	// touched for MIR (POLY, captured frame slots).
+	OLocalRef:    "localref", ORefLoad: "refload", ORefStore: "refstore", ORefField: "reffield",
+	ODup:         "dup", ODrop: "drop", OShare: "share", OIsUnique: "isunique",
+	OIfaceMake:   "ifacemake", OIfaceIs: "ifaceis", OIfaceData: "ifacedata", OIfaceCall: "ifacecall", OIfaceRef: "ifaceref",
+	OMapLit:      "maplit", OMapHas: "maphas", OMapGet: "mapget", OMapPut: "mapput", OMapDelete: "mapdelete", OMapNext: "mapnext", OMapKeyAt: "mapkeyat", OMapValAt: "mapvalat",
+	OSliceRepeat: "slicerepeat", OSliceClone: "sliceclone", OSliceMake: "slicemake", OSliceTakeAt: "slicetakeat", OStringBytes: "stringbytes", OBytesText: "bytestext", OBytesAppendStr: "bytesappendstr", OBytesAppendFrom: "bytesappendfrom", OSliceGrow: "slicegrow",
+}
+
+// Named is whether op has a name in Text: Verify refuses an instruction
+// whose op has none, so a new op cannot run unnamed.
+func Named(op uint8) bool {
+	match opNames.Get(op) {
+	case option.Some:
+		true
+	case option.None:
+		false
+	}
+}
+
+func opName(op uint8) string {
+	match opNames.Get(op) {
+	case option.Some as n:
+		n.Value
+	case option.None:
+		"op\(op)"
+	}
+}
+
+func ints(xs []int) string {
+	let mut parts = []string{}
+	for x in xs {
+		parts = parts.Append("\(x)")
+	}
+	"[" + strings.Join(parts, " ") + "]"
+}
+
+// FuncText is f as text, one line per instruction: "D = op A B C K F Xs
+// S", with its edge arguments in SSA form; a label line lists its block
+// parameters. Meant for reading and for a fuzzer's report, not parsing.
+func FuncText(t Table, f Func) string {
+	let mut b = strings.NewBuilder()
+	let mut ps = []string{}
+	for i in 0..f.Params {
+		ps = ps.Append("l\(i) \(t.Types[f.Locals[i]].Name)")
+	}
+	b.WriteString("func \(f.Name)(" + strings.Join(ps, ", ") + ") \(t.Types[f.Result].Name) fails \(ints(f.Fails)) locals \(ints(f.Locals))\(if f.SSA { " ssa" } else { "" })\n")
+	for at, x in f.Code {
+		if x.Op == OLabel {
+			let params = if f.SSA && x.A >= 0 && x.A < f.LabelParams.Len() { " " + ints(f.LabelParams[x.A]) } else { "" }
+			b.WriteString("L\(x.A):" + params + "\n")
+			continue
+		}
+		let mut line = "\t" + (if x.D >= 0 { "l\(x.D) = " } else { "" }) + opName(x.Op) + " \(x.A) \(x.B) \(x.C) k\(x.K)"
+		if x.F != 0.0 {
+			line = line + " f\(x.F)"
+		}
+		if x.Xs.Len() > 0 {
+			line = line + " " + ints(x.Xs)
+		}
+		if x.S != "" {
+			line = line + " " + strconv.Quote(x.S)
+		}
+		if f.SSA && at < f.EdgeA.Len() && (f.EdgeA[at].Len() > 0 || f.EdgeB[at].Len() > 0) {
+			line = line + " edges " + ints(f.EdgeA[at]) + " " + ints(f.EdgeB[at])
+		}
+		b.WriteString(line + "\n")
+	}
+	b.String()
+}
+
+// Text is p as text: its functions, the entry marked.
+func Text(p Program) string {
+	let mut b = strings.NewBuilder()
+	for i, f in p.Funcs {
+		b.WriteString("// \(i)\(if i == p.Entry { " entry" } else { "" })\n" + FuncText(p.Types, f))
+	}
+	b.String()
+}
+
+// UnnamedOpsAreRefused: Verify refuses an instruction whose op has no
+// name, and the ops added after the first table print by name.
+law UnnamedOpsAreRefused() {
+	let bad = plain(uint8(250), -1, -1)
+	let f = Func{..NewFunc("p.f", 0, []int{}, TUnit, []int{}, []Ins{bad, plain(ORet, -1, -1)}, 0), SSA: true, EdgeA: [][]int{[]int{}, []int{}}, EdgeB: [][]int{[]int{}, []int{}}, Outs: [][]int{[]int{}, []int{}}}
+	let p = Program{Types: NewTable(), Funcs: []Func{f}, Strs: []string{}, Entry: 0, Globals: []int{}, Inits: []int{}}
+	let refused = strings.Contains(strings.Join(Verify(p, 0), "\n"), "has no name")
+	refused && opName(OGlobal) == "global" && opName(OSliceGrow) == "slicegrow" && opName(OIfaceCall) == "ifacecall"
+}

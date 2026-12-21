@@ -1,0 +1,228 @@
+{
+  "about": "kvstore's application mutants; each is judged by the example's tests, laws and cases (scripts/examples), not by a compiler test.",
+  "mutants": [
+    {
+      "name": "kv-session-skips-the-edge",
+      "origin": "wf10 RT-SPIKE GC-EDGE",
+      "file": "examples/kvstore/kv/session.ergo",
+      "from": "\t\tpace.Pacing.Edge()\n",
+      "to": "",
+      "rule": "A session marks one pacing edge for each request it answers (law SessionPacesEachRequest).",
+      "anchor": {
+        "tests": [
+          "examples:kvstore"
+        ]
+      },
+      "killers": [
+        "examples/kvstore/memory:law:SessionPacesEachRequest"
+      ]
+    },
+    {
+      "name": "kv-session-paces-each-answer-line",
+      "origin": "wf10 RT-SPIKE GC-EDGE",
+      "file": "examples/kvstore/kv/session.ergo",
+      "from": "\t\t\tio.Stdout.Println(out)\n\t\t}\n\t\tpace.Pacing.Edge()\n",
+      "to": "\t\t\tio.Stdout.Println(out)\n\t\t\tpace.Pacing.Edge()\n\t\t}\n",
+      "rule": "An edge ends a request, not an answer line: a request of several lines or none is one edge (law SessionPacesEachRequest).",
+      "anchor": {
+        "tests": [
+          "examples:kvstore"
+        ]
+      },
+      "killers": [
+        "examples/kvstore/memory:law:SessionPacesEachRequest"
+      ]
+    },
+    {
+      "name": "kvstore-concurrent-lost-update",
+      "origin": "wf10 PROPERTY-TESTING P9",
+      "file": "examples/kvstore/memory/table.ergo",
+      "from": "\tt.entries.Update() func(entries Map[string, string]) Map[string, string] { entries.Put(key, value) }\n",
+      "to": "\tlet entries = t.entries.Get()\n\tt.entries.Set(entries.Put(key, value))\n",
+      "rule": "Table.Put updates entries atomically so concurrent puts to disjoint keys never lose an update (law TableConcurrentLinearizableLaw under --explore pct).",
+      "anchor": {
+        "tests": [
+          "examples:kvstore"
+        ]
+      },
+      "killers": [
+        "examples:kvstore"
+      ]
+    },
+    {
+      "name": "cmd-file-store-keeps-entries",
+      "origin": "wf10 TESTS-EXAMPLES-KVSTORE-EACH-KILL-A-ROW-OR-GO",
+      "file": "examples/kvstore/cmd/kvstore/main.ergo",
+      "from": "let storeFlag = flag.Choice(\"store\", \"file\", []string{\"file\", \"memory\"}, \"where the entries live\")\n",
+      "to": "let storeFlag = flag.Choice(\"store\", \"memory\", []string{\"file\", \"memory\"}, \"where the entries live\")\n",
+      "rule": "The default -store is file, so entries put by one run are found by the next (test TheFileStoreKeepsItsEntries).",
+      "killers": [
+        "examples/kvstore/cmd/kvstore:TheFileStoreKeepsItsEntries"
+      ]
+    },
+    {
+      "name": "cmd-memory-store-uses-file",
+      "origin": "wf10 TESTS-EXAMPLES-KVSTORE-EACH-KILL-A-ROW-OR-GO",
+      "file": "examples/kvstore/cmd/kvstore/main.ergo",
+      "from": "\tcase \"memory\":\n",
+      "to": "\tcase \"never\":\n",
+      "rule": "A memory store lasts one run and leaves the disk empty (test TheMemoryStoreLastsOneRun).",
+      "killers": [
+        "examples/kvstore/cmd/kvstore:TheMemoryStoreLastsOneRun"
+      ]
+    },
+    {
+      "name": "cmd-full-disk-ends-the-run",
+      "origin": "wf10 TESTS-EXAMPLES-KVSTORE-EACH-KILL-A-ROW-OR-GO",
+      "file": "examples/kvstore/file/log.ergo",
+      "from": "\twrites.MkdirAll(dir) catch {\n\tcase fs.Denied as d:\n\t\treturn kv.Broken{Reason: \"permission denied: \" + d.Path}\n\tcase fs.Failed as f:\n\t\treturn kv.Broken{Reason: f.Path + \": \" + f.Reason}\n\t}\n",
+      "to": "\twrites.MkdirAll(dir) catch {\n\tcase fs.Denied as d:\n\t\treturn kv.Broken{Reason: \"permission denied: \" + d.Path}\n\tcase fs.Failed as f:\n\t\treturn kv.Broken{Reason: f.Path}\n\t}\n",
+      "rule": "A failed directory on a full disk names the path and the host's reason, and the run ends with status 1 (test AFullDiskEndsTheRun).",
+      "killers": [
+        "examples/kvstore/cmd/kvstore:AFullDiskEndsTheRun"
+      ]
+    },
+    {
+      "name": "file-log-one-line-per-change",
+      "origin": "wf10 TESTS-EXAMPLES-KVSTORE-EACH-KILL-A-ROW-OR-GO",
+      "file": "examples/kvstore/file/log.ergo",
+      "from": "\tl.writes.AppendFile(l.path, Encode(r)+\"\\n\") catch {\n",
+      "to": "\tl.writes.AppendFile(l.path, Encode(r)+\"\\n\"+Encode(r)+\"\\n\") catch {\n",
+      "rule": "Each put or delete is one line at the end of the log (test TheLogIsOneLinePerChange).",
+      "killers": [
+        "examples/kvstore/file:TheLogIsOneLinePerChange"
+      ]
+    },
+    {
+      "name": "file-open-removes-stale-temp-files",
+      "origin": "wf10 TESTS-EXAMPLES-KVSTORE-EACH-KILL-A-ROW-OR-GO",
+      "file": "examples/kvstore/file/log.ergo",
+      "from": "\t\tif !strings.HasPrefix(name, Name+\".tmp\") {\n",
+      "to": "\t\tif !strings.HasPrefix(name, Name+\".gone\") {\n",
+      "rule": "Open removes each kv.log.tmp file left by a compaction crash, and nothing else (test OpenRemovesStaleTempFiles).",
+      "killers": [
+        "examples/kvstore/file:OpenRemovesStaleTempFiles"
+      ]
+    },
+    {
+      "name": "file-log-is-on-the-disk",
+      "origin": "wf10 TESTS-EXAMPLES-KVSTORE-EACH-KILL-A-ROW-OR-GO",
+      "file": "examples/kvstore/file/log.ergo",
+      "from": "func Compact(l Log) fails kv.Broken { try l.write(Compacted(try l.entries())) }\n",
+      "to": "func Compact(l Log) fails kv.Broken { try l.write(try l.text()) }\n",
+      "rule": "Compact rewrites the log as one put per key, so the disk holds only that canonical log (test TheLogIsOnTheDisk).",
+      "killers": [
+        "examples/kvstore/file:TheLogIsOnTheDisk"
+      ]
+    },
+    {
+      "name": "memory-full-makes-no-directory",
+      "origin": "wf10 TESTS-EXAMPLES-KVSTORE-EACH-KILL-A-ROW-OR-GO",
+      "file": "examples/kvstore/memory/full.ergo",
+      "from": "\t\treturn fs.Failed{Path: path, Reason: \"not a directory\"}\n",
+      "to": "\t\treturn fs.Failed{Path: path, Reason: \"no space left on device\"}\n",
+      "rule": "A path that is a file is not a directory, not a full disk (test FullMakesNoDirectory).",
+      "killers": [
+        "examples/kvstore/memory:FullMakesNoDirectory"
+      ]
+    },
+    {
+      "name": "memory-full-still-renames-and-removes",
+      "origin": "wf10 TESTS-EXAMPLES-KVSTORE-EACH-KILL-A-ROW-OR-GO",
+      "file": "examples/kvstore/memory/full.ergo",
+      "from": "func Remove(f Full, path string) fails fs.NotFound | fs.Denied | fs.Failed { try f.disk.Remove(path) }\n",
+      "to": "func Remove(f Full, path string) fails fs.NotFound | fs.Denied | fs.Failed {\n\tlet _ = f\n\tlet _ = path\n}\n",
+      "rule": "Remove changes the memory: a removal frees room (test FullStillRenamesAndRemoves).",
+      "killers": [
+        "examples/kvstore/memory:FullStillRenamesAndRemoves"
+      ]
+    },
+    {
+      "name": "kv-parse-reads-each-command",
+      "origin": "wf10 TESTS-EXAMPLES-KVSTORE-EACH-KILL-A-ROW-OR-GO",
+      "file": "examples/kvstore/kv/command.ergo",
+      "from": "\tcase \"compact\":\n\t\ttry none(word, rest)\n\t\tCompact\n",
+      "to": "\tcase \"compact\":\n\t\ttry none(word, rest)\n\t\tKeys\n",
+      "rule": "compact reads as the Compact command (law ParseReadsEachCommand).",
+      "killers": [
+        "examples/kvstore/kv:law:ParseReadsEachCommand"
+      ]
+    },
+    {
+      "name": "kv-parse-refuses-bad-lines",
+      "origin": "wf10 TESTS-EXAMPLES-KVSTORE-EACH-KILL-A-ROW-OR-GO",
+      "file": "examples/kvstore/kv/command.ergo",
+      "from": "\tcase _:\n\t\tUnknown{Word: word}\n",
+      "to": "\tcase _:\n\t\tBlank\n",
+      "rule": "An unknown first word fails Unknown naming that word (law ParseRefusesBadLines).",
+      "killers": [
+        "examples/kvstore/kv:law:ParseRefusesBadLines"
+      ]
+    },
+    {
+      "name": "file-log-agrees-with-table",
+      "origin": "wf10 TESTS-EXAMPLES-KVSTORE-EACH-KILL-A-ROW-OR-GO",
+      "file": "examples/kvstore/file/log.ergo",
+      "from": "func Delete(l Log, key string) fails kv.Missing | kv.Broken {\n\tlet _ = try l.Get(key)\n\ttry l.add(Unset{Key: key})\n}\n",
+      "to": "func Delete(l Log, key string) fails kv.Missing | kv.Broken {\n\ttry l.add(Unset{Key: key})\n}\n",
+      "rule": "Delete of a key that holds no value fails Missing, so a Log answers a script as memory.Table does (law LogAgreesWithTable).",
+      "killers": [
+        "examples/kvstore/file:law:LogAgreesWithTable"
+      ]
+    },
+    {
+      "name": "file-log-is-the-file",
+      "origin": "wf10 TESTS-EXAMPLES-KVSTORE-EACH-KILL-A-ROW-OR-GO",
+      "file": "examples/kvstore/file/log.ergo",
+      "from": "\tfor name in names {\n\t\tif !strings.HasPrefix(name, Name+\".tmp\") {\n",
+      "to": "\tfor name in names {\n\t\tif strings.HasPrefix(name, Name+\".tmp\") {\n",
+      "rule": "A Log opens the log file its directory holds: a second Open reads what the first wrote (law TheLogIsTheFile).",
+      "killers": [
+        "examples/kvstore/file:law:TheLogIsTheFile"
+      ]
+    },
+    {
+      "name": "memory-copy-shares-the-entries",
+      "origin": "wf10 TESTS-EXAMPLES-KVSTORE-EACH-KILL-A-ROW-OR-GO",
+      "file": "examples/kvstore/memory/table.ergo",
+      "from": "func Put(t Table, key string, value string) fails kv.Broken {\n\tt.entries.Update() func(entries Map[string, string]) Map[string, string] { entries.Put(key, value) }\n}\n",
+      "to": "func Put(t Table, key string, value string) fails kv.Broken {\n\tlet other = NewTable()\n\tlet _ = t\n\tother.entries.Update() func(entries Map[string, string]) Map[string, string] { entries.Put(key, value) }\n}\n",
+      "rule": "A copy of a Table shares its entries: a put through the copy is a get from the original (law ACopySharesTheEntries).",
+      "killers": [
+        "examples/kvstore/memory:law:ACopySharesTheEntries"
+      ]
+    },
+    {
+      "name": "memory-full-keeps-the-old-text",
+      "origin": "wf10 TESTS-EXAMPLES-KVSTORE-EACH-KILL-A-ROW-OR-GO",
+      "file": "examples/kvstore/memory/full.ergo",
+      "from": "func WriteFile(_ Full, path string, _ string) fails fs.NotFound | fs.Denied | fs.Failed { noSpace(path) }\n",
+      "to": "func WriteFile(_ Full, path string, _ string) fails fs.NotFound | fs.Denied | fs.Failed { fs.Failed{Path: path, Reason: \"disk full\"} }\n",
+      "rule": "A write to a full disk fails with the host's reason, no space left on device (law FullKeepsTheOldText).",
+      "killers": [
+        "examples/kvstore/memory:law:FullKeepsTheOldText"
+      ]
+    },
+    {
+      "name": "memory-concurrent-put-delete-linearizable",
+      "origin": "wf10 TESTS-EXAMPLES-KVSTORE-EACH-KILL-A-ROW-OR-GO",
+      "file": "examples/kvstore/memory/table.ergo",
+      "from": "\t\t(true, entries.Delete(key))\n",
+      "to": "\t\t(false, entries.Delete(key))\n",
+      "rule": "Delete of a key that holds a value succeeds, and concurrent put, delete and get histories are linearizable (law TableConcurrentPutDeleteLinearizable).",
+      "killers": [
+        "examples/kvstore/memory:law:TableConcurrentPutDeleteLinearizable"
+      ]
+    },
+    {
+      "name": "kvstore-log-loses-last-put",
+      "origin": "wf10 OPERATION-TYPE-DERIVES-ITS-ACTS-P4",
+      "file": "examples/kvstore/file/log.ergo",
+      "decl": "Put",
+      "from": "func Put(l Log, key string, value string) fails kv.Broken { try l.add(Set{Key: key, Value: value}) }",
+      "to": "func Put(l Log, key string, value string) fails kv.Broken { try l.add(Set{Key: key, Value: \"\"}) }",
+      "rule": "A Log keeps the value a Put wrote: writing an empty value for each put makes a Get disagree with memory.Table (law LogAgreesWithTable).",
+      "killers": ["examples/kvstore/file:law:LogAgreesWithTable"]
+    }
+  ]
+}

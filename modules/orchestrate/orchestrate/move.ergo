@@ -1,0 +1,222 @@
+import hex
+import json
+import option
+import sha256
+
+// MoveKind is the kind of the operational log entries that carry a LedgerMove: a move is recorded in a form every schema-11 reader decodes, a RecordLedgerEvent command and a LedgerEventAppended event, so a binary built before the move existed still reads a store that has seen it.
+let MoveKind = "orchestrate.move"
+
+// LedgerMove is a state change recorded as an operational log entry of kind MoveKind, its JSON in the entry's summary; Apply folds it as it folds an event.
+type LedgerMove = QueueWasReplaced | CommitmentWasSet | CommitmentWasReleased | CommitmentWasReopened
+
+func encodeMove(m LedgerMove) string {
+	json.Encode(json.Codec[LedgerMove]{MaxBytes: 0, MaxDepth: 0}, m)
+}
+
+// MoveOf is the move a log entry carries: one of kind MoveKind whose summary decodes, else none.
+func MoveOf(entry LedgerEvent) option.Option[LedgerMove] {
+	if entry.Kind != MoveKind {
+		return option.None
+	}
+	DecodeMove(entry.Summary)
+}
+
+// DecodeMove is the move a MoveKind entry's summary holds, if it decodes.
+func DecodeMove(summary string) option.Option[LedgerMove] {
+	let m = json.Decode(json.Codec[LedgerMove]{MaxBytes: 0, MaxDepth: 0}, summary) catch { case _: return option.None }
+	option.Some{m}
+}
+
+// EventMove is the move an event carries, if it is a log entry that carries one.
+func EventMove(ev Event) option.Option[LedgerMove] {
+	match ev {
+	case LedgerEventAppended as e:
+		MoveOf(e.Event)
+	case _:
+		option.None
+	}
+}
+
+// moveEvent is the log entry that records m in repo and run, appended at the state's next event id.
+func moveEvent(state State, env Envelope, repo string, run string, m LedgerMove) Event {
+	LedgerEventAppended{LedgerEvent{ID: state.NextEventID, Repo: repo, Run: run, Kind: MoveKind, UnitID: option.None, Summary: encodeMove(m), Actor: env.Actor, CreatedAt: env.At, SourceKey: option.None}}
+}
+
+// moveCommand is the command a move's entry is recorded as: the RecordLedgerEvent that appends it.
+func moveCommand(entry LedgerEvent) Command {
+	RecordLedgerEvent{Repo: entry.Repo, Run: entry.Run, Kind: MoveKind, UnitID: option.None, Summary: entry.Summary, SourceKey: option.None, CreatedAt: option.None}
+}
+
+// commandMove is the move a command makes, as its recorded summary names it; none for a command recorded as itself.
+func commandMove(cmd Command) option.Option[LedgerMove] {
+	match cmd {
+	case ReplaceQueue as c:
+		option.Some[LedgerMove]{QueueWasReplaced{Session: c.Session, Revision: c.Revision, Digest: replaceDigest(c)}}
+	case SetCommitment as c:
+		option.Some[LedgerMove]{CommitmentWasSet{ID: c.ID, Title: c.Title, Meta: c.Meta}}
+	case ReleaseCommitment as c:
+		option.Some[LedgerMove]{CommitmentWasReleased{ID: c.ID, Why: c.Why}}
+	case ReopenCommitment as c:
+		option.Some[LedgerMove]{CommitmentWasReopened{ID: c.ID, Why: c.Why}}
+	case _:
+		option.None
+	}
+}
+
+func replaceDigest(c ReplaceQueue) string {
+	hex.Encode(sha256.Sum(json.Encode(json.Codec[ReplaceQueue]{MaxBytes: 0, MaxDepth: 0}, c)))
+}
+
+// recordedCommand is what the log keeps of cmd once decided into events: a move as the RecordLedgerEvent of its entry, a landing without a number with the number it took, any other command as itself.
+func recordedCommand(cmd Command, events []Event) Command {
+	match cmd {
+	case RecordLanding as c:
+		match c.LandingNumber {
+		case json.Absent:
+			for ev in events {
+				match ev {
+				case LandingRecorded as e:
+					return RecordLanding{..c, LandingNumber: json.Present{e.Landing.LandingNumber}}
+				case _:
+				}
+			}
+			cmd
+		case json.Present[int]:
+			cmd
+		}
+	case SetCommitment | ReleaseCommitment | ReopenCommitment:
+		for ev in events {
+			match ev {
+			case LedgerEventAppended as e:
+				return moveCommand(e.Event)
+			case _:
+			}
+		}
+		cmd
+	case _:
+		cmd
+	}
+}
+
+// Replays reports whether cmd, sent again under the ID that recorded prev, is the same command: equal, or recorded as the move or the landing number it made.
+func Replays(prev Command, cmd Command) bool {
+	if prev == cmd {
+		return true
+	}
+	match commandMove(cmd) {
+	case option.Some[LedgerMove] as m:
+		match prev {
+		case RecordLedgerEvent as r:
+			return r.Kind == MoveKind && r.Summary == encodeMove(m.Value)
+		case _:
+			return false
+		}
+	case option.None:
+	}
+	match prev {
+	case RecordLanding as p:
+		match cmd {
+		case RecordLanding as c:
+			c.LandingNumber == json.Absent && RecordLanding{..c, LandingNumber: p.LandingNumber} == p
+		case _:
+			false
+		}
+	case _:
+		false
+	}
+}
+
+// applyMove folds a move recorded at at.
+func applyMove(state State, m LedgerMove, at string) State {
+	match m {
+	case QueueWasReplaced as e:
+		State{..state, QueueRevisions: state.QueueRevisions.Put(e.Session, e.Revision)}
+	case CommitmentWasSet as e:
+		applyCommitmentSet(state, e, at)
+	case CommitmentWasReleased as e:
+		moveCommitment(state, e.ID, at, false)
+	case CommitmentWasReopened as e:
+		moveCommitment(state, e.ID, at, true)
+	}
+}
+
+// schema11Command reports whether a binary built at schema 11, before the moves, decodes cmd: every command but the four recorded as moves, and a landing only with its number.
+func schema11Command(cmd Command) bool {
+	match cmd {
+	case ReplaceQueue | SetCommitment | ReleaseCommitment | ReopenCommitment:
+		false
+	case RecordLanding as c:
+		c.LandingNumber != json.Absent
+	case _:
+		true
+	}
+}
+
+// RecordsOnlySchema11Forms verifies over generated command sequences that everything Decide records is in a form a schema-11 binary decodes: each accepted command is a schema-11 command, each move is a log entry of kind MoveKind that Apply folds, and a replace's revision is what the session's queue reads after it. A command sent again under its ID replays to nothing, another command under that ID is refused CommandReused, and a caller's entry of kind MoveKind is refused.
+law RecordsOnlySchema11Forms(steps []int) { recordsOnlySchema11Forms(steps) }
+
+// MovesRecordOnlySchema11Forms is RecordsOnlySchema11Forms over the sequence its draws seldom reach: a commitment added, assigned, released, assigned, decided, reopened and set, then a queue replaced.
+law MovesRecordOnlySchema11Forms() { recordsOnlySchema11Forms([]int{6, 7, 177, 7, 9, 178, 176, 40}) }
+
+func recordsOnlySchema11Forms(steps []int) bool {
+	let mut state = EmptyState()
+	for i, code in steps {
+		let env = generatedEnvelope(i, code)
+		let out = Decide(state, env) catch { case NotFound | AlreadyExists | InvalidTransition | CommandReused | InvalidInput | Unverified | NotAcceptedHead | LaneHeld | NotOwner | LandingBusy | StaleHead | NoLease: []Event{} }
+		for ev in out {
+			match ev {
+			case CommandAccepted as a:
+				if !schema11Command(a.Command) {
+					return false
+				}
+			case _:
+			}
+		}
+		let before = state
+		state = ApplyAll(state, out)
+		if out.Len() > 0 {
+			let again = Decide(state, env) catch { case NotFound | AlreadyExists | InvalidTransition | CommandReused | InvalidInput | Unverified | NotAcceptedHead | LaneHeld | NotOwner | LandingBusy | StaleHead | NoLease: return false }
+			if again.Len() > 0 {
+				return false
+			}
+			let other = generatedEnvelope(i, code+1).Command
+			if other != env.Command {
+				let mut reused = false
+				let _ = Decide(state, Envelope{..env, Command: other}) catch {
+				case CommandReused:
+					reused = true
+					[]Event{}
+				case NotFound | AlreadyExists | InvalidTransition | InvalidInput | Unverified | NotAcceptedHead | LaneHeld | NotOwner | LandingBusy | StaleHead | NoLease:
+					[]Event{}
+				}
+				if !reused {
+					return false
+				}
+			}
+		}
+		match env.Command {
+		case RecordLedgerEvent as c:
+			let forged = RecordLedgerEvent{..c, Kind: MoveKind, Summary: encodeMove(CommitmentWasReleased{ID: "c-forged", Why: "law"})}
+			let mut refused = false
+			let _ = Decide(before, Envelope{..env, ID: CommandID(string(env.ID) + "-forged"), Command: forged}) catch {
+			case InvalidInput:
+				refused = true
+				[]Event{}
+			case NotFound | AlreadyExists | InvalidTransition | CommandReused | Unverified | NotAcceptedHead | LaneHeld | NotOwner | LandingBusy | StaleHead | NoLease:
+				[]Event{}
+			}
+			if !refused {
+				return false
+			}
+		case _:
+		}
+		match env.Command {
+		case ReplaceQueue as c:
+			if out.Len() > 0 && SessionQueueOf(state, c.Session).Revision != c.Revision {
+				return false
+			}
+		case _:
+		}
+	}
+	true
+}

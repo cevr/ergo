@@ -1,0 +1,626 @@
+// The package overbytes is the design model of the native runtime's memory
+// limit of process.Run (Limits.Bytes, the catchable OverBytes), written
+// before the runtime (wf10 OB-MODEL; the design is the OVERBYTES plan,
+// A.1 clauses 3 and 4, B.2 and D.3), checked by `ergo test models/overbytes`.
+// The rule it holds:
+//
+//   - A task under process.Run charges each heap cell it allocates to every
+//     byte budget on its chain (an inner Run's budget, then the outer's),
+//     checked before the cell exists; a free credits the budgets the cell
+//     was charged to, whichever task frees it.
+//   - An allocation that would pass a budget, unmasked, is not made: the
+//     budget trips and the task that owns it unwinds like one that passed
+//     its step budget: its children are stopped and drained, its exit
+//     actions run masked, under a cleanup reserve R above the bound, and
+//     its end is OverBytes with that budget's bound. A masked allocation
+//     beyond the reserve is a crash of that exit action, never a loop.
+//   - A stop from the caller wins over the overrun: the child's end is the
+//     stop, and its exit actions still run once.
+//   - The queue's ring grows by allocating the new ring before the lock is
+//     taken, so no allocation happens under the lock and an overrun never
+//     unwinds the lock holder.
+//
+// Scope: the parent P shares a queue (one lock) with its child C, run under
+// the budget B (bound 3, reserve 1). C forks the grandchild G (unshielded:
+// charged to B) and may grow the queue's ring; the ring then belongs to the
+// queue and P frees it (a free by another task than the allocator). In the
+// nested machines C runs an inner process.Run I under its own budget B2
+// (2, 4, or none) and waits for it. C has two exit actions; each allocates
+// one unit while it runs. Sizes are one or two units; C and G allocate at
+// most twice, I three times.
+//
+// Laws:
+//   - NoAllocUnderLock (leadsto): a parent waiting on the queue is served.
+//   - CleanupCompletesOnce (always): each exit action runs at most once,
+//     each exactly once by C's end, and C ends Crashed only after an action
+//     overran the reserve.
+//   - ParentStopWins (always): a stopped C ends Stopped, its exit actions
+//     run.
+//   - SmallerNestedWins (always): the bytes C's tree holds stay within B
+//     plus the reserve and I's within B2; I ends OverBytes only with B2's
+//     bound and C only with B's.
+//   - ZeroLiveAtRest (always): when C, G and I have ended and every cell
+//     they allocated is freed, every budget's live count is zero.
+//   - Unwinds (leadsto): an overrun of B leads to C's end.
+// The faults (each a law that must break):
+//   - LockHeldAcrossOverBytes: the grow allocates under the lock; the
+//     overrun unwinds C holding it and P waits for good (Starves).
+//   - CleanupAbortedWithoutReserve: R = 0; an exit action's own allocation
+//     after an overrun crashes it (Breaks).
+//   - RemoteFreeSkipsCredit: a free by another task credits nothing
+//     (Breaks).
+//   - NestedUnlimitedClearsParent: an inner Unlimited Run detaches from
+//     the outer budget (Breaks).
+//   - ParentStopMaskedAsOverBytes: the overrun's OverBytes replaces the
+//     caller's stop (Breaks).
+
+import machines
+import option
+
+// Tasks.
+let TP = 0
+let TC = 1
+let TG = 2
+let TI = 3
+
+// Task states.
+let NotStarted = 0
+let Running = 1
+let Ended = 2
+
+// Outcomes.
+let NoOut = 0
+let DoneOut = 1
+let OverBytesOut = 2
+let StoppedOut = 3
+let CrashedOut = 4
+
+// Faults.
+let NoFault = 0
+let LockHeldFault = 1
+let NoReserveFault = 2
+let RemoteFreeFault = 3
+let DetachFault = 4
+let StopMaskedFault = 5
+
+type Tid = P{} | C{} | G{} | I{}
+type Size = One{} | Two{}
+type Sig = Alloc{T Tid, N Size} | Free{T Tid} | Step{T Tid} | QueueGrow{} | EnterMask{} | LeaveMask{} | Hog{} | StopParent{} | PLock{}
+
+// Cell is a live heap cell: its size, the task that allocated it, the task
+// that holds it, the budgets it was charged to, and whether it is the
+// queue's new ring.
+type Cell { Size int, By int, Holder int, Chain []int, Ring bool }
+
+type World {
+	St      []int,
+	Stop    []bool,
+	Out     []int,
+	OutLim  []int,
+	Allocs  []int,
+	Cells   []Cell,
+	Live    []int,
+	Lim     []int,
+	Res     int,
+	Trip    []bool,
+	PC      int,
+	Nested  bool,
+	Exit    bool,
+	Cause   int,
+	K       int,
+	InMask  bool,
+	Ran     bool,
+	Runs    []int,
+	Crashed bool,
+	Hogged  bool,
+	Lock    int,
+	Grow    int,
+	PWant   int,
+}
+
+func start(nested bool, lim2 int) World {
+	World{
+		St:      []int{Running, Running, NotStarted, NotStarted}, Stop: []bool{false, false, false, false},
+		Out:     []int{NoOut, NoOut, NoOut, NoOut}, OutLim: []int{0, 0, 0, 0}, Allocs: []int{0, 0, 0, 0},
+		Cells:   []Cell{}, Live: []int{0, 0}, Lim: []int{3, lim2}, Res: 1, Trip: []bool{false, false},
+		PC:      0, Nested: nested, Exit: false, Cause: NoOut, K: 0, InMask: false, Ran: false, Runs: []int{0, 0},
+		Crashed: false, Hogged: false, Lock: -1, Grow: if nested { 3 } else { 0 }, PWant: if nested { 2 } else { 0 },
+	}
+}
+
+func first() World     { start(false, 0) }
+func smaller() World   { start(true, 2) }
+func larger() World    { start(true, 4) }
+func unlimited() World { start(true, 0) }
+
+func tix(t Tid) int {
+	match t {
+	case P:
+		TP
+	case C:
+		TC
+	case G:
+		TG
+	case I:
+		TI
+	}
+}
+
+func units(n Size) int {
+	match n {
+	case One:
+		1
+	case Two:
+		2
+	}
+}
+
+func setI(xs []int, i int, v int) []int {
+	let mut out = []int{}
+	for j, x in xs {
+		out = out.Append(if j == i { v } else { x })
+	}
+	out
+}
+
+func setB(xs []bool, i int, v bool) []bool {
+	let mut out = []bool{}
+	for j, x in xs {
+		out = out.Append(if j == i { v } else { x })
+	}
+	out
+}
+
+// chain is the budgets an allocation by t is charged to, innermost first.
+func chain(fault int, w World, t int) []int {
+	if t == TI {
+		if fault == DetachFault && w.Lim[1] <= 0 {
+			return []int{}
+		}
+		return []int{1, 0}
+	}
+	if t == TC || t == TG {
+		return []int{0}
+	}
+	[]int{}
+}
+
+// firstOver is the first budget on t's chain that n more units would pass
+// (extra above its bound allowed), or -1.
+func firstOver(fault int, w World, t int, n int, extra int) int {
+	for b in chain(fault, w, t) {
+		if w.Lim[b] > 0 && w.Live[b]+n > w.Lim[b]+extra {
+			return b
+		}
+	}
+	-1
+}
+
+func charge(fault int, w World, t int, n int, ring bool) World {
+	let ch = chain(fault, w, t)
+	let mut live = w.Live
+	for b in ch {
+		live = setI(live, b, live[b]+n)
+	}
+	World{..w, Live: live, Cells: w.Cells.Append(Cell{Size: n, By: t, Holder: t, Chain: ch, Ring: ring})}
+}
+
+// freeCell frees cell i by the task freer: the credit goes to the budgets
+// the cell was charged to.
+func freeCell(fault int, w World, i int, freer int) World {
+	let c = w.Cells[i]
+	let mut live = w.Live
+	if !(fault == RemoteFreeFault && freer != c.By) {
+		for b in c.Chain {
+			live = setI(live, b, live[b]-c.Size)
+		}
+	}
+	let mut cells = []Cell{}
+	for j, x in w.Cells {
+		if j != i {
+			cells = cells.Append(x)
+		}
+	}
+	World{..w, Live: live, Cells: cells}
+}
+
+func heldBy(w World, t int, ring bool) int {
+	for j, c in w.Cells {
+		if c.Holder == t && (ring || !c.Ring) {
+			return j
+		}
+	}
+	-1
+}
+
+// dropHeld frees every cell t holds: its locals at its end.
+func dropHeld(fault int, w World, t int) World {
+	let mut v = w
+	for _ in w.Cells {
+		let j = heldBy(v, t, true)
+		if j >= 0 {
+			v = freeCell(fault, v, j, t)
+		}
+	}
+	v
+}
+
+func endTask(fault int, w World, t int, out int, lim int) World {
+	let v = dropHeld(fault, w, t)
+	World{..v, St: setI(v.St, t, Ended), Out: setI(v.Out, t, out), OutLim: setI(v.OutLim, t, lim)}
+}
+
+// allocBy is an unmasked allocation of n units by t: charged, or refused
+// with the budget it would pass tripped and its owner unwinding.
+func allocBy(fault int, w World, t int, n int, ring bool) World {
+	let w1 = World{..w, Allocs: setI(w.Allocs, t, w.Allocs[t]+1)}
+	let b = firstOver(fault, w1, t, n, 0)
+	if b < 0 {
+		return charge(fault, w1, t, n, ring)
+	}
+	let w2 = World{..w1, Trip: setB(w1.Trip, b, true)}
+	if t == TC {
+		return World{..w2, Exit: true, Cause: OverBytesOut}
+	}
+	if t == TI && b == 1 {
+		return endTask(fault, w2, t, OverBytesOut, w2.Lim[1])
+	}
+	endTask(fault, w2, t, StoppedOut, 0)
+}
+
+func reserve(fault int, w World) int {
+	if fault == NoReserveFault {
+		return 0
+	}
+	w.Res
+}
+
+func finalOut(fault int, w World) int {
+	if fault == StopMaskedFault && w.Cause == OverBytesOut {
+		return OverBytesOut
+	}
+	if w.Stop[TC] {
+		return StoppedOut
+	}
+	if w.Crashed {
+		return CrashedOut
+	}
+	w.Cause
+}
+
+func bodyPC(w World) int { if w.Nested { 2 } else { 1 } }
+
+func cBody(w World) bool {
+	w.St[TC] == Running && !w.Exit && w.PC == bodyPC(w) && w.Lock != TC
+}
+
+// stepC is one step of C: its body, or one step of its unwind.
+func stepC(fault int, w World) option.Option[World] {
+	if w.St[TC] != Running {
+		return option.None
+	}
+	if !w.Exit {
+		if w.Lock == TC {
+			return option.None
+		}
+		if w.Stop[TC] || w.Trip[0] {
+			return option.Some{World{..w, Exit: true, Cause: if w.Trip[0] { OverBytesOut } else { StoppedOut }}}
+		}
+		if w.PC == 0 {
+			let c = if w.Nested { TI } else { TG }
+			return option.Some{World{..w, PC: 1, St: setI(w.St, c, Running)}}
+		}
+		if w.PC == 1 && w.Nested {
+			if w.St[TI] != Ended {
+				return option.None
+			}
+			return option.Some{World{..w, PC: 2}}
+		}
+		return option.Some{World{..w, Exit: true, Cause: DoneOut}}
+	}
+	let mut stop = w.Stop
+	let mut busy = false
+	for c in []int{TG, TI} {
+		if w.St[c] == Running {
+			busy = true
+			stop = setB(stop, c, true)
+		}
+	}
+	if busy {
+		if stop == w.Stop {
+			return option.None
+		}
+		return option.Some{World{..w, Stop: stop}}
+	}
+	if w.K < 2 {
+		if !w.InMask || w.Ran {
+			return option.None
+		}
+		let crash = firstOver(fault, w, TC, 1, reserve(fault, w)) >= 0
+		return option.Some{World{..w, Ran: true, Runs: setI(w.Runs, w.K, w.Runs[w.K]+1), Crashed: w.Crashed || crash}}
+	}
+	let out = finalOut(fault, w)
+	option.Some{endTask(fault, w, TC, out, if out == OverBytesOut { w.Lim[0] } else { 0 })}
+}
+
+// grow is one step of C's ring growth: allocate the new ring, take the
+// lock, swap the ring in and release.
+func grow(fault int, w World) option.Option[World] {
+	if w.St[TC] != Running || w.Exit || w.PC != 1 || w.Grow >= 3 {
+		return option.None
+	}
+	if fault == LockHeldFault {
+		if w.Grow == 0 {
+			if w.Lock != -1 {
+				return option.None
+			}
+			return option.Some{World{..w, Lock: TC, Grow: 1}}
+		}
+		if w.Grow == 1 {
+			let v = allocBy(fault, w, TC, 1, true)
+			return option.Some{World{..v, Grow: if v.Exit { 3 } else { 2 }}}
+		}
+	} else {
+		if w.Grow == 0 {
+			let v = allocBy(fault, w, TC, 1, true)
+			return option.Some{World{..v, Grow: if v.Exit { 3 } else { 1 }}}
+		}
+		if w.Grow == 1 {
+			if w.Lock != -1 {
+				return option.None
+			}
+			return option.Some{World{..w, Lock: TC, Grow: 2}}
+		}
+	}
+	let mut cells = []Cell{}
+	for c in w.Cells {
+		cells = cells.Append(if c.Ring && c.Holder == TC { Cell{..c, Holder: TP} } else { c })
+	}
+	option.Some{World{..w, Cells: cells, Lock: -1, Grow: 3}}
+}
+
+func next(fault int, w World, e Sig) option.Option[World] {
+	match e {
+	case Alloc as x:
+		let t = tix(x.T)
+		let n = units(x.N)
+		if t == TC {
+			if !cBody(w) || w.Allocs[TC] >= 2 {
+				return option.None
+			}
+			return option.Some{allocBy(fault, w, t, n, false)}
+		}
+		let cap = if t == TI { 3 } else { 2 }
+		if t == TP || w.St[t] != Running || w.Stop[t] || w.Allocs[t] >= cap {
+			return option.None
+		}
+		option.Some{allocBy(fault, w, t, n, false)}
+	case Free as x:
+		let t = tix(x.T)
+		if t == TC && !cBody(w) || t != TC && w.St[t] != Running {
+			return option.None
+		}
+		let j = heldBy(w, t, t == TP)
+		if j < 0 {
+			return option.None
+		}
+		option.Some{freeCell(fault, w, j, t)}
+	case Step as x:
+		let t = tix(x.T)
+		if t == TC {
+			return stepC(fault, w)
+		}
+		if t == TP || w.St[t] != Running {
+			return option.None
+		}
+		option.Some{endTask(fault, w, t, if w.Stop[t] { StoppedOut } else { DoneOut }, 0)}
+	case QueueGrow:
+		grow(fault, w)
+	case EnterMask:
+		if w.St[TC] != Running || !w.Exit || w.K >= 2 || w.InMask || w.St[TG] == Running || w.St[TI] == Running {
+			return option.None
+		}
+		option.Some{World{..w, InMask: true, Ran: false}}
+	case LeaveMask:
+		if !w.InMask || !w.Ran {
+			return option.None
+		}
+		option.Some{World{..w, InMask: false, K: w.K + 1}}
+	case Hog:
+		if !w.InMask || w.Ran || w.Hogged {
+			return option.None
+		}
+		if firstOver(fault, w, TC, 2, reserve(fault, w)) >= 0 {
+			return option.Some{World{..w, Hogged: true, Crashed: true, Ran: true, Runs: setI(w.Runs, w.K, w.Runs[w.K]+1)}}
+		}
+		option.Some{World{..charge(fault, w, TC, 2, false), Hogged: true}}
+	case StopParent:
+		if w.St[TC] == Ended || w.Stop[TC] {
+			return option.None
+		}
+		option.Some{World{..w, Stop: setB(w.Stop, TC, true)}}
+	case PLock:
+		if w.PWant == 0 {
+			return option.Some{World{..w, PWant: 1}}
+		}
+		if w.PWant != 1 || w.Lock != -1 {
+			return option.None
+		}
+		option.Some{World{..w, PWant: 2}}
+	}
+}
+
+func stepWith(fault int, w World, e Sig) machines.Decision[World, string] {
+	match next(fault, w, e) {
+	case option.Some as s:
+		machines.Enter{s.Value}
+	case option.None:
+		machines.Ignore
+	}
+}
+
+func design(w World, e Sig) machines.Decision[World, string]     { stepWith(NoFault, w, e) }
+func lockHeld(w World, e Sig) machines.Decision[World, string]   { stepWith(LockHeldFault, w, e) }
+func noReserve(w World, e Sig) machines.Decision[World, string]  { stepWith(NoReserveFault, w, e) }
+func remoteFree(w World, e Sig) machines.Decision[World, string] { stepWith(RemoteFreeFault, w, e) }
+func detach(w World, e Sig) machines.Decision[World, string]     { stepWith(DetachFault, w, e) }
+func stopMasked(w World, e Sig) machines.Decision[World, string] { stepWith(StopMaskedFault, w, e) }
+
+func pWaiting(w World) bool { w.PWant == 1 }
+func pServed(w World) bool  { w.PWant == 2 }
+
+func cEnded(w World) bool    { w.St[TC] == Ended }
+func outerTrip(w World) bool { w.Trip[0] }
+
+func cleanupOnce(w World) bool {
+	w.Runs[0] <= 1 && w.Runs[1] <= 1 && (!cEnded(w) || w.Runs[0] == 1 && w.Runs[1] == 1) && (w.Out[TC] != CrashedOut || w.Hogged) && (!w.Crashed || w.Hogged)
+}
+
+func parentStopWins(w World) bool {
+	!cEnded(w) || !w.Stop[TC] || w.Out[TC] == StoppedOut && w.Runs[0] == 1 && w.Runs[1] == 1
+}
+
+func treeBytes(w World, inner bool) int {
+	let mut n = 0
+	for c in w.Cells {
+		if c.By == TI || !inner && (c.By == TC || c.By == TG) {
+			n = n + c.Size
+		}
+	}
+	n
+}
+
+func smallerNestedWins(w World) bool {
+	treeBytes(w, false) <= w.Lim[0]+w.Res && (w.Lim[1] <= 0 || treeBytes(w, true) <= w.Lim[1]) && (w.Out[TI] != OverBytesOut || w.OutLim[TI] == w.Lim[1]) && (w.Out[TC] != OverBytesOut || w.OutLim[TC] == w.Lim[0])
+}
+
+func atRest(w World) bool {
+	if w.St[TC] != Ended || w.St[TG] == Running || w.St[TI] == Running {
+		return false
+	}
+	for c in w.Cells {
+		if c.By != TP {
+			return false
+		}
+	}
+	true
+}
+
+func zeroLive(w World) bool { !atRest(w) || w.Live[0] == 0 && w.Live[1] == 0 }
+
+func overBytesEnd(w World) bool    { cEnded(w) && w.Out[TC] == OverBytesOut }
+func stopOverOverrun(w World) bool { cEnded(w) && w.Trip[0] && w.Out[TC] == StoppedOut }
+func remoteRest(w World) bool      { atRest(w) && w.Grow == 3 && w.Live[0] == 0 && w.Out[TC] == DoneOut }
+func innerOverOuterOn(w World) bool {
+	w.Out[TI] == OverBytesOut && cEnded(w) && w.Out[TC] == DoneOut
+}
+func outerEndsBoth(w World) bool {
+	w.Out[TI] == StoppedOut && w.Trip[0] && !w.Trip[1] && overBytesEnd(w)
+}
+
+func cleanupBroken(w World) bool { !cleanupOnce(w) }
+func stopLost(w World) bool      { !parentStopWins(w) }
+func outerPassed(w World) bool   { !smallerNestedWins(w) }
+func liveForgotten(w World) bool { !zeroLive(w) }
+
+type Design machine[World, Sig] {
+	initial: first(),
+	step:    design,
+	fair weak Step,
+	fair weak EnterMask,
+	fair weak LeaveMask,
+	fair weak QueueGrow,
+	fair weak PLock,
+
+	law NoAllocUnderLock leadsto pWaiting pServed,
+	law CleanupCompletesOnce always cleanupOnce,
+	law ParentStopWins always parentStopWins,
+	law ZeroLiveAtRest always zeroLive,
+	law Unwinds leadsto outerTrip cEnded,
+	law ReachedOverBytes sometimes overBytesEnd,
+	law ReachedStopOverOverrun sometimes stopOverOverrun,
+	law ReachedRemoteFree sometimes remoteRest,
+}
+
+type NestedSmaller machine[World, Sig] {
+	initial: smaller(),
+	step:    design,
+	fair weak Step,
+	fair weak EnterMask,
+	fair weak LeaveMask,
+
+	law SmallerNestedWins always smallerNestedWins,
+	law CleanupCompletesOnce always cleanupOnce,
+	law ParentStopWins always parentStopWins,
+	law ZeroLiveAtRest always zeroLive,
+	law Unwinds leadsto outerTrip cEnded,
+	law ReachedOuterContinues sometimes innerOverOuterOn,
+}
+
+type NestedLarger machine[World, Sig] {
+	initial: larger(),
+	step:    design,
+	fair weak Step,
+	fair weak EnterMask,
+	fair weak LeaveMask,
+
+	law SmallerNestedWins always smallerNestedWins,
+	law ZeroLiveAtRest always zeroLive,
+	law ReachedOuterEndsBoth sometimes outerEndsBoth,
+}
+
+type NestedUnlimited machine[World, Sig] {
+	initial: unlimited(),
+	step:    design,
+	fair weak Step,
+	fair weak EnterMask,
+	fair weak LeaveMask,
+
+	law SmallerNestedWins always smallerNestedWins,
+	law ZeroLiveAtRest always zeroLive,
+	law ReachedOuterEndsBoth sometimes outerEndsBoth,
+}
+
+type LockHeldAcrossOverBytes machine[World, Sig] {
+	initial: first(),
+	step:    lockHeld,
+	fair weak Step,
+	fair weak EnterMask,
+	fair weak LeaveMask,
+	fair weak QueueGrow,
+	fair weak PLock,
+
+	law Starves never leadsto pWaiting pServed,
+}
+
+type CleanupAbortedWithoutReserve machine[World, Sig] {
+	initial: first(),
+	step:    noReserve,
+	fair weak Step,
+
+	law Breaks sometimes cleanupBroken,
+}
+
+type RemoteFreeSkipsCredit machine[World, Sig] {
+	initial: first(),
+	step:    remoteFree,
+	fair weak Step,
+
+	law Breaks sometimes liveForgotten,
+}
+
+type NestedUnlimitedClearsParent machine[World, Sig] {
+	initial: unlimited(),
+	step:    detach,
+	fair weak Step,
+
+	law Breaks sometimes outerPassed,
+}
+
+type ParentStopMaskedAsOverBytes machine[World, Sig] {
+	initial: first(),
+	step:    stopMasked,
+	fair weak Step,
+
+	law Breaks sometimes stopLost,
+}

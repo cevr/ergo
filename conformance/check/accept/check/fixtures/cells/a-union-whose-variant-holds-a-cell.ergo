@@ -1,0 +1,33 @@
+type Bag {
+	..Open,
+	// seal seals Bag to this package.
+	seal(),
+}
+
+type Open {
+	mut Add(n int),
+	Total() int,
+}
+
+type Box { n int } implements Bag, Open
+
+func NewBox() Box { Box{0} }
+
+func Add(b mut Box, n int) { b.n = b.n + n }
+
+func Total(b Box) int { b.n }
+
+func seal(b Box) {}
+
+type Round { c Bag }
+
+type Square { n int }
+
+type Shape = Round | Square
+
+func id[T](x T) T { x }
+
+func main() {
+	let s Shape = Round{NewBox()}
+	let _ = id(s) // want S108 "Shape holds the provider cell Bag"
+}

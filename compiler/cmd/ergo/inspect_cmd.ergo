@@ -1,0 +1,1100 @@
+import code
+import compiler/check/expr
+import compiler/check/facts
+import compiler/check/load
+import compiler/check/modcheck
+import compiler/check/types
+import compiler/cmd/ergo/stdroot
+import compiler/contentmap
+import compiler/driver
+import compiler/stage0front
+import compiler/syntax
+import dense
+import fs
+import fstest
+import io
+import json
+import option
+import slices
+import strconv
+import strings
+
+// RunInspect is `ergo inspect`: api, machine, deps and facts over the
+// program the check of the target reads, in the shape stage 0 prints them
+// (cmd/ergo's inspect.go and deps.go). facts answers the entry facts the
+// checker proves and names what it does not answer yet
+// (inspectFactsNotAnswered). Every other subcommand (copies, forms and
+// rewrites, whose reports are passes of the Go lowering with no Ergo twin
+// yet) keeps stage 0's refusal (runStubHook) until its own unit wires it;
+// the DispatchExec route is SELFHOST-GRAPH-EXPORT-CYCLES-WAVES-P2's.
+func RunInspect(args []string, workDir string, environ []string, tooling Tooling) int needs fs.Files | io.Stdout | io.Stderr {
+	if args.Len() > 0 {
+		let first = args[0]
+		if first == "api" || first == "machine" || first == "deps" || first == "facts" {
+			return runInspectSub(first, args[1:args.Len()], workDir, environ, tooling)
+		}
+	}
+	match LookupCommand([]string{"inspect"}) {
+	case option.Some[CommandDesc] as found:
+		runStubHook(found.Value, args, workDir)
+	case option.None:
+		let name = if args.Len() > 0 { args[0] } else { "" }
+		io.Stderr.Eprintln("ergo inspect: unknown subcommand " + name)
+		2
+	}
+}
+
+// inspectOptions is one inspect subcommand's parsed flags and paths.
+type inspectOptions {
+	Paths []string,
+	Json  bool,
+	Diff  bool,
+	Help  bool,
+}
+
+func parseInspectOptions(sub string, args []string) inspectOptions fails FlagError {
+	let mut opts = inspectOptions{Paths: []string{}, Json: false, Diff: false, Help: false}
+	for arg in args {
+		if arg == "--json" {
+			opts.Json = true
+		} else if arg == "--help" || arg == "-h" || arg == "--help-all" {
+			opts.Help = true
+		} else if arg == "--diff" && sub == "api" {
+			opts.Diff = true
+		} else if strings.HasPrefix(arg, "-") && arg != "-" {
+			return FlagError{Code: 2, Message: "ergo inspect " + sub + ": unknown option " + arg}
+		} else {
+			opts.Paths = opts.Paths.Append(arg)
+		}
+	}
+	opts
+}
+
+func runInspectSub(sub string, args []string, workDir string, environ []string, tooling Tooling) int needs fs.Files | io.Stdout | io.Stderr {
+	let opts = parseInspectOptions(sub, args) catch {
+	case FlagError as fe:
+		io.Stderr.Eprintln(fe.Message)
+		return fe.Code
+	}
+	if opts.Help {
+		io.Stdout.Print(InspectHelp())
+		return 0
+	}
+	let mut paths = opts.Paths
+	if paths.Len() == 0 {
+		paths = paths.Append(".")
+	}
+	if sub == "api" && opts.Diff {
+		if paths.Len() != 2 {
+			io.Stderr.Eprintln("ergo inspect api: supply --diff OLD NEW")
+			return 2
+		}
+	} else if paths.Len() != 1 {
+		if sub == "deps" {
+			io.Stderr.Eprintln("ergo inspect deps: supply one package folder, DIR")
+		} else {
+			io.Stderr.Eprintln("ergo inspect " + sub + ": supply one FILE|DIR")
+		}
+		return 2
+	}
+	if sub == "api" && opts.Diff {
+		return runInspectApiDiff(paths[0], paths[1], workDir, environ, tooling, opts.Json)
+	}
+	let (rep, prog, store, stdDir) = inspectChecked(paths, workDir, environ, tooling.Self.Exe) catch {
+	case driver.DiscoverError as de:
+		io.Stderr.Eprintln(de.Path + ": " + de.Reason)
+		return 2
+	case driver.ParseError as pe:
+		io.Stderr.Eprintln(driver.FormatParseError(pe))
+		return 1
+	case driver.CycleError as ce:
+		io.Stderr.Eprintln(driver.FormatCycle(ce))
+		return 1
+	case fs.NotFound as nf:
+		io.Stderr.Eprintln(nf.Path + ": not found")
+		return 1
+	case fs.Denied as dn:
+		io.Stderr.Eprintln(dn.Path + ": permission denied")
+		return 1
+	case fs.Failed as ff:
+		io.Stderr.Eprintln(ff.Path + ": " + ff.Reason)
+		return 1
+	}
+	if !rep.Checked || rep.Diagnostics.Len() > 0 {
+		inspectEmitDiagnostics(rep)
+		return 1
+	}
+	if driver.PackageCount(store) == 0 {
+		io.Stderr.Eprintln(paths[0] + ": the folder holds no .ergo file")
+		return 1
+	}
+	let rootPath = driver.PackagePath(store, uint32(0))
+	let dep = match inspectDepByPath(prog, rootPath) {
+	case option.Some[expr.Dep] as d:
+		d.Value
+	case option.None:
+		io.Stderr.Eprintln("ergo inspect " + sub + ": the check did not load " + rootPath)
+		return 1
+	}
+	if sub == "facts" {
+		if !inspectHasMain(dep) {
+			io.Stderr.Eprintln("1:1: this program has no main function, so ergo build and ergo run have no entry point")
+			return 1
+		}
+		let facts = inspectFacts(dep)
+		if opts.Json {
+			io.Stdout.Println(json.Encode(json.Codec[inspectFactsReport]{MaxBytes: 0, MaxDepth: 0}, inspectFactsReport{Facts: facts, NotAnswered: inspectFactsNotAnswered}))
+		} else {
+			io.Stdout.Print(stage0front.FactsText(facts) + inspectFactsNotAnswered + "\n")
+		}
+		return 0
+	}
+	if sub == "api" {
+		let contracts = inspectContracts(dep)
+		if opts.Json {
+			io.Stdout.Println(json.Encode(json.Codec[[]code.Contract]{MaxBytes: 0, MaxDepth: 0}, contracts))
+		} else {
+			io.Stdout.Print(code.ApiText(contracts))
+		}
+		return 0
+	}
+	if sub == "machine" {
+		let machines = inspectMachines(dep)
+		if opts.Json {
+			io.Stdout.Println(json.Encode(json.Codec[[]inspectMachine]{MaxBytes: 0, MaxDepth: 0}, machines))
+		} else {
+			io.Stdout.Print(inspectMachineText(machines))
+		}
+		return 0
+	}
+	let modules = inspectDeps(prog, store, workDir, stdDir)
+	if opts.Json {
+		io.Stdout.Println(json.Encode(json.Codec[[]inspectDepModule]{MaxBytes: 0, MaxDepth: 0}, modules))
+	} else {
+		io.Stdout.Print(inspectDepsText(modules))
+	}
+	0
+}
+
+func runInspectApiDiff(oldPath string, newPath string, workDir string, environ []string, tooling Tooling, asJSON bool) int needs fs.Files | io.Stdout | io.Stderr {
+	let (oldContracts, oldMsg, oldCode) = inspectContractList(oldPath, workDir, environ, tooling.Self.Exe)
+	if oldCode != 0 {
+		io.Stderr.Eprintln(oldMsg)
+		return oldCode
+	}
+	let (newContracts, newMsg, newCode) = inspectContractList(newPath, workDir, environ, tooling.Self.Exe)
+	if newCode != 0 {
+		io.Stderr.Eprintln(newMsg)
+		return newCode
+	}
+	let changes = code.ApiDiff(oldContracts, newContracts)
+	if asJSON {
+		io.Stdout.Println(json.Encode(json.Codec[[]code.ApiChange]{MaxBytes: 0, MaxDepth: 0}, changes))
+	} else {
+		io.Stdout.Print(code.ApiDiffText(changes))
+	}
+	0
+}
+
+// inspectContractList is one --diff side's contracts, or the message and
+// status of the side that did not check.
+func inspectContractList(path string, workDir string, environ []string, selfExe string) ([]code.Contract, string, int) needs fs.Files {
+	let (rep, prog, store, _) = inspectChecked([]string{path}, workDir, environ, selfExe) catch {
+	case driver.DiscoverError as de:
+		return ([]code.Contract{}, de.Path + ": " + de.Reason, 2)
+	case driver.ParseError as pe:
+		return ([]code.Contract{}, driver.FormatParseError(pe), 1)
+	case driver.CycleError as ce:
+		return ([]code.Contract{}, driver.FormatCycle(ce), 1)
+	case fs.NotFound as nf:
+		return ([]code.Contract{}, nf.Path + ": not found", 1)
+	case fs.Denied as dn:
+		return ([]code.Contract{}, dn.Path + ": permission denied", 1)
+	case fs.Failed as ff:
+		return ([]code.Contract{}, ff.Path + ": " + ff.Reason, 1)
+	}
+	if !rep.Checked || rep.Diagnostics.Len() > 0 {
+		return ([]code.Contract{}, inspectDiagnosticsText(rep), 1)
+	}
+	if driver.PackageCount(store) == 0 {
+		return ([]code.Contract{}, path + ": the folder holds no .ergo file", 1)
+	}
+	let rootPath = driver.PackagePath(store, uint32(0))
+	match inspectDepByPath(prog, rootPath) {
+	case option.Some[expr.Dep] as d:
+		return (inspectContracts(d.Value), "", 0)
+	case option.None:
+		return ([]code.Contract{}, "ergo inspect api: the check did not load " + rootPath, 1)
+	}
+}
+
+// inspectChecked is the type check of paths with the program it loaded and
+// the std folder it found (modcheck.CheckLoaded, as test's
+// executeCheckLoaded does): a target is checked once, and api, machine and
+// deps read that program.
+func inspectChecked(paths []string, workDir string, environ []string, selfExe string) (CheckReport, load.Program, driver.PkgStore, string) fails driver.DiscoverError | driver.ParseError | driver.CycleError | fs.NotFound | fs.Denied | fs.Failed needs fs.Files {
+	let opts = CheckOptions{Paths: paths, Strict: false, Json: false, Fresh: false, Jobs: 0, JobsSet: false, Seed: 0, StdDir: "", SelfExe: selfExe, EvalSteps: 0, EvalBytes: 0, Help: false, HelpAll: false}
+	let store = try driver.Discover(workDir, opts.Paths)
+	let stdDir = stdDirOf(opts, environ, store.Root, workDir)
+	let (r, prog) = with context { modcheck.Expander: contentmap.Expanding } {
+		try modcheck.CheckLoaded(store, workDir, stdDir, opts.Strict, environ, 1)
+	}
+	(stdMissing(checkReportOf(r), stdDir, opts.SelfExe), prog, store, stdDir)
+}
+
+func inspectDepByPath(prog load.Program, path string) option.Option[expr.Dep] {
+	for d in prog.Loaded {
+		if d.Path == path {
+			return option.Some[expr.Dep]{Value: d}
+		}
+	}
+	option.None
+}
+
+// inspectDiagnosticsText is the check's findings, one per line as ergo
+// check prints them.
+func inspectDiagnosticsText(rep CheckReport) string {
+	if rep.Diagnostics.Len() == 0 {
+		return "inspect: check failed\n"
+	}
+	let mut b = strings.NewBuilder()
+	for d in rep.Diagnostics {
+		b.WriteString(d.File + ":" + strconv.Itoa(d.Line) + ":" + strconv.Itoa(d.Column) + ": " + d.Code + ": " + d.Message + "\n")
+	}
+	b.String()
+}
+
+func inspectEmitDiagnostics(rep CheckReport) needs io.Stderr {
+	io.Stderr.Eprint(inspectDiagnosticsText(rep))
+}
+
+// inspectContracts is a loaded package's exported functions and methods as
+// stage 0's api view prints them (stage0/api Functions): the name, the
+// signature's text, its type parameters, the parameters it takes, the ones
+// marked own, and the failure and capability rows split out of the
+// signature text. A method's name is qualified by its receiver type.
+func inspectContracts(dep expr.Dep) []code.Contract {
+	let names = types.Names{Params: []string{}, Foreign: dep.K.Foreign, Pkg: "", Deps: dep.K.Ifaces}
+	let mut out = []code.Contract{}
+	for fn in dep.K.Fns {
+		if fn.File < 0 || fn.File >= dep.K.Parsed.Len() {
+			continue
+		}
+		let p = dep.K.Parsed[fn.File]
+		let mut name = syntax.NodeText(p, fn.Name)
+		if !inspectExported(name) {
+			continue
+		}
+		match syntax.ViewOf(p.Tree, fn.Decl) {
+		case syntax.FuncDecl as fd:
+			match dense.Unpack(fd.Recv) {
+			case option.Some[dense.ID[syntax.Node]] as r:
+				let recv = inspectReceiverName(p, r.Value)
+				if recv != "" {
+					name = recv + "." + name
+				}
+			case option.None:
+			}
+		case _:
+		}
+		let (signature, failRow, needRow) = inspectSignatureParts(types.Text(dep.S, names, fn.Sig))
+		let mut takes = []string{}
+		let mut takesParameters = []int{}
+		for i in 0..fn.Takes.Len() {
+			if fn.Takes[i] {
+				takes = takes.Append(if i < fn.Pnames.Len() { fn.Pnames[i] } else { "" })
+				takesParameters = takesParameters.Append(i)
+			}
+		}
+		slices.SortFunc(takes, func(a string, b string) int { strings.Compare(a, b) })
+		slices.SortFunc(takesParameters, func(a int, b int) int {
+			if a < b {
+				-1
+			} else if a > b {
+				1
+			} else {
+				0
+			}
+		})
+		let mut own = []string{}
+		for i in 0..fn.Own.Len() {
+			if fn.Own[i] && i < fn.Params.Len() {
+				own = own.Append(fn.Params[i])
+			}
+		}
+		out = out.Append(code.Contract{Name: name, Signature: signature, TypeParameters: fn.Params, Fails: failRow, Needs: needRow, Takes: takes, TakesParameters: takesParameters, TakesSelf: false, TakesInferred: false, Own: own})
+	}
+	slices.SortFunc(out, func(a code.Contract, b code.Contract) int { strings.Compare(a.Name, b.Name) })
+	out
+}
+
+func inspectExported(name string) bool {
+	if name.Len() == 0 {
+		return false
+	}
+	let c = name[0]
+	c >= byte('A') && c <= byte('Z')
+}
+
+// inspectReceiverName is the declared type a method's receiver names, with
+// its type arguments dropped, or "" for a receiver that is no name.
+func inspectReceiverName(p syntax.Parsed, recv dense.ID[syntax.Node]) string {
+	match syntax.ViewOf(p.Tree, recv) {
+	case syntax.FieldList as fl:
+		if syntax.Len(fl.List) == 0 {
+			return ""
+		}
+		match syntax.ViewOf(p.Tree, syntax.Item(p.Tree, fl.List, 0)) {
+		case syntax.Field as fd:
+			let text = match dense.Unpack(fd.Type) {
+			case option.Some[dense.ID[syntax.Node]] as t:
+				syntax.NodeText(p, t.Value)
+			case option.None:
+				""
+			}
+			let clean = strings.TrimPrefix(text, "*")
+			let at = strings.Index(clean, "[")
+			if at >= 0 {
+				clean[0:at]
+			} else {
+				clean
+			}
+		case _:
+			""
+		}
+	case _:
+		""
+	}
+}
+
+// inspectSignatureParts splits types.Text's signature into the signature,
+// the failure row and the capability row: Text appends " fails F" then
+// " needs N" after the result.
+func inspectSignatureParts(text string) (string, string, string) {
+	let mut sig = text
+	let mut failRow = ""
+	let mut needRow = ""
+	let at = strings.Index(sig, " needs ")
+	if at >= 0 {
+		needRow = sig[at+7 : sig.Len()]
+		sig = sig[0:at]
+	}
+	let fi = strings.Index(sig, " fails ")
+	if fi >= 0 {
+		failRow = sig[fi+7 : sig.Len()]
+		sig = sig[0:fi]
+	}
+	(sig, failRow, needRow)
+}
+
+// inspectMachine is one machine declaration as the self-hosted inspect
+// prints it: its name, the variants of its state and signal types, and the
+// source of each entry.
+type inspectMachine {
+	Name    string,
+	States  []string,
+	Signals []string,
+	Initial string,
+	Step    string,
+	After   string,
+	Work    string,
+	Exit    string,
+}
+
+func inspectMachines(dep expr.Dep) []inspectMachine {
+	let mut out = []inspectMachine{}
+	for p in dep.K.Parsed {
+		if p.Failed {
+			continue
+		}
+		for d in syntax.TopDecls(p) {
+			match syntax.ViewOf(p.Tree, d) {
+			case syntax.TypeDecl as td:
+				match dense.Unpack(td.Spec) {
+				case option.Some[dense.ID[syntax.Node]] as sp:
+					match syntax.ViewOf(p.Tree, sp.Value) {
+					case syntax.MachineType as mt:
+						let mut m = inspectMachine{
+							Name:    syntax.NodeText(p, td.Name),
+							States:  inspectVariants(dep.K.Parsed, syntax.NodeText(p, mt.State)),
+							Signals: inspectVariants(dep.K.Parsed, syntax.NodeText(p, mt.Signal)),
+							Initial: "",
+							Step:    "",
+							After:   "",
+							Work:    "",
+							Exit:    "",
+						}
+						for i in 0..syntax.Len(mt.Members) {
+							match inspectMachineEntry(p, syntax.Item(p.Tree, mt.Members, i)) {
+							case option.Some[(string, string)] as e:
+								let (key, text) = e.Value
+								if key == "initial" {
+									m.Initial = text
+								} else if key == "step" {
+									m.Step = text
+								} else if key == "after" {
+									m.After = text
+								} else if key == "work" {
+									m.Work = text
+								} else if key == "exit" {
+									m.Exit = text
+								}
+							case option.None:
+							}
+						}
+						out = out.Append(m)
+					case _:
+					}
+				case option.None:
+				}
+			case _:
+			}
+		}
+	}
+	out
+}
+
+func inspectMachineEntry(p syntax.Parsed, id dense.ID[syntax.Node]) option.Option[(string, string)] {
+	match syntax.ViewOf(p.Tree, id) {
+	case syntax.MachineEntry as me:
+		let src = syntax.SourceOf(p)
+		option.Some{(syntax.TokText(p, me.Name), strings.Slice(src, syntax.NodePos(p, me.Value), syntax.NodeEnd(p, me.Value)))}
+	case _:
+		option.None
+	}
+}
+
+// inspectVariants is the variants of the type text names, as the source
+// declares them: a union's members, else the type's own name (one state or
+// signal, as machinegraph's variants reads a record).
+func inspectVariants(parsed []syntax.Parsed, text string) []string {
+	let mut name = text
+	let at = strings.Index(name, "[")
+	if at >= 0 {
+		name = name[0:at]
+	}
+	for p in parsed {
+		if p.Failed {
+			continue
+		}
+		for d in syntax.TopDecls(p) {
+			match syntax.ViewOf(p.Tree, d) {
+			case syntax.TypeDecl as td:
+				if syntax.NodeText(p, td.Name) != name {
+					continue
+				}
+				match dense.Unpack(td.Spec) {
+				case option.Some[dense.ID[syntax.Node]] as sp:
+					match syntax.ViewOf(p.Tree, sp.Value) {
+					case syntax.InterfaceType as it:
+						let mut out = []string{}
+						let mut field = false
+						for i in 0..syntax.Len(it.Members) {
+							let member = syntax.Item(p.Tree, it.Members, i)
+							match syntax.ViewOf(p.Tree, member) {
+							case syntax.VariantSpec as vs:
+								out = out.Append(syntax.NodeText(p, vs.Name))
+							case syntax.Field:
+								field = true
+							case _:
+								let memberText = syntax.NodeText(p, member)
+								if memberText != "" {
+									out = out.Append(memberText)
+								}
+							}
+						}
+						if !field && out.Len() > 0 {
+							return out
+						}
+					case _:
+					}
+				case option.None:
+				}
+				return []string{name}
+			case _:
+			}
+		}
+	}
+	[]string{name}
+}
+
+func inspectMachineText(machines []inspectMachine) string {
+	if machines.Len() == 0 {
+		return "no machine\n"
+	}
+	let mut b = strings.NewBuilder()
+	for m in machines {
+		b.WriteString("machine " + m.Name + "\n")
+		b.WriteString("  states " + strings.Join(m.States, "|") + "\n")
+		b.WriteString("  signals " + strings.Join(m.Signals, "|") + "\n")
+		if m.Initial != "" {
+			b.WriteString("  initial " + m.Initial + "\n")
+		}
+		if m.Step != "" {
+			b.WriteString("  step " + m.Step + "\n")
+		}
+		if m.After != "" {
+			b.WriteString("  after " + m.After + "\n")
+		}
+		if m.Work != "" {
+			b.WriteString("  work " + m.Work + "\n")
+		}
+		if m.Exit != "" {
+			b.WriteString("  exit " + m.Exit + "\n")
+		}
+	}
+	b.String()
+}
+
+// inspectFactsNotAnswered names what `ergo inspect facts` prints on the
+// Go route and this route does not derive yet: the closing line of its
+// text and the NotAnswered field of its JSON. The unit that derives one
+// of them takes its name out of this one place.
+let inspectFactsNotAnswered = "fact-pure, fact-index, fact-cut, a fact-range over another package's refined type, and the rewrite and unsafe evidence rows: not answered by this route"
+
+// inspectFactsReport is `ergo inspect facts --json`: the facts this route
+// derives and what it does not answer yet.
+type inspectFactsReport {
+	Facts       []stage0front.FactSpec,
+	NotAnswered string,
+}
+
+// inspectHasMain is whether the root package declares func main: stage 0
+// lowers the run build, which has it, before it reads the facts.
+func inspectHasMain(dep expr.Dep) bool {
+	for fn in dep.K.Fns {
+		if expr.IsOwn(fn) && fn.File >= 0 && fn.File < dep.K.Parsed.Len() && syntax.NodeText(dep.K.Parsed[fn.File], fn.Name) == "main" {
+			return true
+		}
+	}
+	false
+}
+
+// inspectRefined is a refined type of the root package that bounds its
+// subject: its name, its where as stage 0 shows it (syntax.WhereText),
+// the hull's ends inside its base's domain ("" for none) and whether the
+// subject is len(it).
+type inspectRefined {
+	Name  string,
+	Where string,
+	Lo    string,
+	Hi    string,
+	Len   bool,
+}
+
+// inspectParam is one named parameter of a function: its name node, the
+// type name it is written with ("" unless a bare name) and whether it is
+// a borrow (mut).
+type inspectParam {
+	Name   string,
+	Node   dense.ID[syntax.Node],
+	Type   string,
+	Borrow bool,
+}
+
+// inspectFacts is the entry facts of each function of the root package
+// with a body, as stage 0's lowering exports them (internal/stage0/lower
+// facts.go, entryFacts): a fact-range at each parameter of a refined type
+// of the package that bounds it, a fact-disjoint at the later of each two
+// borrow parameters, sorted as stage 0 sorts them. Each holds by the
+// checker alone, so it is read from the checked program.
+func inspectFacts(dep expr.Dep) []stage0front.FactSpec {
+	let mut s = dep.S
+	let k = dep.K
+	let mut refined = []inspectRefined{}
+	let mut records = []string{}
+	for f in 0..k.Parsed.Len() {
+		let p = k.Parsed[f]
+		if p.Failed {
+			continue
+		}
+		let decls = syntax.FileOf(p.Tree, syntax.Root(p.Tree)).Decls
+		for i in 0..syntax.Len(decls) {
+			let d = syntax.Item(p.Tree, decls, i)
+			if syntax.KindOf(p.Tree, d) != syntax.KTypeDecl {
+				continue
+			}
+			let td = syntax.TypeDeclOf(p.Tree, d)
+			match dense.Unpack(td.TypeParams) {
+			case option.Some:
+				continue
+			case option.None:
+			}
+			match dense.Unpack(td.Spec) {
+			case option.Some[dense.ID[syntax.Node]] as sp:
+				if syntax.KindOf(p.Tree, sp.Value) == syntax.KStructType {
+					records = records.Append(syntax.NodeText(p, td.Name))
+				}
+			case option.None:
+			}
+		}
+	}
+	for r in facts.Refinements(&s, k) {
+		match r.R {
+		case option.Some[facts.Refinement] as rv:
+			let (lo, hi) = facts.Bounds(&s, k, r.File, r.Name, rv.Value)
+			let loText = inspectNumText(lo)
+			let hiText = inspectNumText(hi)
+			if loText == "" && hiText == "" {
+				continue
+			}
+			let p = k.Parsed[r.File]
+			refined = refined.Append(inspectRefined{Name: syntax.NodeText(p, r.Name), Where: inspectWhereText(p, r.Name), Lo: loText, Hi: hiText, Len: rv.Value.Len})
+		case option.None:
+		}
+	}
+	let mut lines = []syntax.Lines{}
+	for p in k.Parsed {
+		lines = lines.Append(syntax.LinesOf(syntax.SourceOf(p)))
+	}
+	let mut out = []stage0front.FactSpec{}
+	for fn in k.Fns {
+		if !expr.IsOwn(fn) || fn.File < 0 || fn.File >= k.Parsed.Len() {
+			continue
+		}
+		let p = k.Parsed[fn.File]
+		let fd = match syntax.ViewOf(p.Tree, fn.Decl) {
+		case syntax.FuncDecl as v:
+			v
+		case _:
+			continue
+		}
+		match dense.Unpack(fd.Body) {
+		case option.Some:
+		case option.None:
+			continue
+		}
+		let params = inspectParams(p, fd.Type)
+		let mut owner = syntax.NodeText(p, fn.Name)
+		let generic = match dense.Unpack(fd.TypeParams) {
+		case option.Some:
+			true
+		case option.None:
+			false
+		}
+		match dense.Unpack(fd.Recv) {
+		case option.Some[dense.ID[syntax.Node]] as rc:
+			let recv = inspectReceiverName(p, rc.Value)
+			if recv != "" {
+				owner = recv + "." + owner
+			}
+		case option.None:
+			if owner != "main" && !generic && params.Len() > 0 && params[0].Type != "" && slices.Contains(records, params[0].Type) {
+				owner = params[0].Type + "." + owner
+			}
+		}
+		let file = inspectBaseName(k.Files[fn.File].Name)
+		for prm in params {
+			if prm.Borrow || prm.Type == "" {
+				continue
+			}
+			for rf in refined {
+				if rf.Name != prm.Type {
+					continue
+				}
+				let subject = if rf.Len { "len(" + prm.Name + ")" } else { prm.Name }
+				out = out.Append(inspectFactAt(p, lines[fn.File], file, prm.Node, owner, stage0front.FactSpec{Kind: "fact-range", Func: "", At: "", File: "", Line: uint32(0), Column: uint32(0), Subjects: []string{prm.Name}, Holds: inspectBoundsText(subject, rf.Lo, rf.Hi), Lo: rf.Lo, Hi: rf.Hi, Evidence: "proved", Reason: "type main." + rf.Name + " where " + rf.Where, Law: "", Use: ""}))
+			}
+		}
+		for i in 0..params.Len() {
+			if !params[i].Borrow {
+				continue
+			}
+			for j in (i + 1)..params.Len() {
+				if !params[j].Borrow {
+					continue
+				}
+				let a = params[i].Name
+				let b = params[j].Name
+				out = out.Append(inspectFactAt(p, lines[fn.File], file, params[j].Node, owner, stage0front.FactSpec{Kind: "fact-disjoint", Func: "", At: "", File: "", Line: uint32(0), Column: uint32(0), Subjects: []string{a, b}, Holds: a + " and " + b + " do not overlap", Lo: "", Hi: "", Evidence: "proved", Reason: "every call passes two borrows that do not overlap (types.md, Borrows 2)", Law: "", Use: ""}))
+			}
+		}
+	}
+	stage0front.SortFacts(out)
+}
+
+// inspectFactAt is f placed at the node at of file in the function owner.
+func inspectFactAt(p syntax.Parsed, lines syntax.Lines, file string, at dense.ID[syntax.Node], owner string, f stage0front.FactSpec) stage0front.FactSpec {
+	let pos = syntax.PositionOf(lines, syntax.NodePos(p, at))
+	stage0front.FactSpec{..f, Func: owner, At: file + ":" + strconv.Itoa(pos.Line) + ":" + strconv.Itoa(pos.Column), File: file, Line: uint32(pos.Line), Column: uint32(pos.Column)}
+}
+
+// inspectParams is each named parameter of the function type ft, in order.
+func inspectParams(p syntax.Parsed, ft dense.ID[syntax.Node]) []inspectParam {
+	let mut out = []inspectParam{}
+	let list = match syntax.ViewOf(p.Tree, ft) {
+	case syntax.FuncType as t:
+		t.Params
+	case _:
+		return out
+	}
+	match syntax.ViewOf(p.Tree, list) {
+	case syntax.FieldList as fl:
+		for i in 0..syntax.Len(fl.List) {
+			match syntax.ViewOf(p.Tree, syntax.Item(p.Tree, fl.List, i)) {
+			case syntax.Field as fd:
+				let mut borrow = fd.Mut >= 0
+				let mut typeName = ""
+				match dense.Unpack(fd.Type) {
+				case option.Some[dense.ID[syntax.Node]] as t:
+					let mut tn = t.Value
+					match syntax.ViewOf(p.Tree, tn) {
+					case syntax.StarExpr as st:
+						borrow = true
+						tn = st.X
+					case _:
+					}
+					if syntax.KindOf(p.Tree, tn) == syntax.KIdent {
+						typeName = syntax.NodeText(p, tn)
+					}
+				case option.None:
+				}
+				for j in 0..syntax.Len(fd.Names) {
+					let n = syntax.Item(p.Tree, fd.Names, j)
+					let name = syntax.NodeText(p, n)
+					if name != "_" {
+						out = out.Append(inspectParam{Name: name, Node: n, Type: typeName, Borrow: borrow})
+					}
+				}
+			case _:
+			}
+		}
+	case _:
+	}
+	out
+}
+
+// inspectWhereText is the where of the type declared with the name node
+// name, on one line as stage 0 shows it (syntax.WhereText).
+func inspectWhereText(p syntax.Parsed, name dense.ID[syntax.Node]) string {
+	let decls = syntax.FileOf(p.Tree, syntax.Root(p.Tree)).Decls
+	for i in 0..syntax.Len(decls) {
+		let d = syntax.Item(p.Tree, decls, i)
+		if syntax.KindOf(p.Tree, d) != syntax.KTypeDecl {
+			continue
+		}
+		let td = syntax.TypeDeclOf(p.Tree, d)
+		if td.Name != name {
+			continue
+		}
+		match dense.Unpack(td.Where) {
+		case option.Some[dense.ID[syntax.Node]] as w:
+			let src = syntax.SourceOf(p)
+			return syntax.WhereText(src[syntax.NodePos(p, w.Value):syntax.NodeEnd(p, w.Value)])
+		case option.None:
+		}
+	}
+	""
+}
+
+func inspectNumText(n option.Option[facts.Num]) string {
+	match n {
+	case option.Some[facts.Num] as v:
+		facts.NumText(v.Value)
+	case option.None:
+		""
+	}
+}
+
+// inspectBoundsText is lo <= x && x <= hi, without an empty bound (stage
+// 0's boundsText).
+func inspectBoundsText(x string, lo string, hi string) string {
+	let mut parts = []string{}
+	if lo != "" {
+		parts = parts.Append(lo + " <= " + x)
+	}
+	if hi != "" {
+		parts = parts.Append(x + " <= " + hi)
+	}
+	strings.Join(parts, " && ")
+}
+
+// inspectBaseName is the last element of a slash path.
+func inspectBaseName(path string) string {
+	let i = strings.LastIndex(path, "/")
+	if i < 0 { path } else { path[i+1 : path.Len()] }
+}
+
+// inspectDepPackage is one package of a module the program reads.
+type inspectDepPackage {
+	Path    string,
+	Checked bool,
+	Needs   []string,
+	Go      []string,
+}
+
+// inspectDepModule is one module the loaded program reads, in the order
+// its first package was loaded.
+type inspectDepModule {
+	Module   string,
+	Trusted  bool,
+	Packages []inspectDepPackage,
+}
+
+// inspectDeps is every module the loaded program reads, the root module
+// included, with each package of it the program loaded. Stage 0 lists only
+// the modules the root's ergo.mod requires and not the root's own packages;
+// this view names every package the program reads, so an import inside the
+// root module is visible too (the unit's law).
+func inspectDeps(prog load.Program, store driver.PkgStore, workDir string, stdDir string) []inspectDepModule needs fs.Files {
+	let root = load.ModuleOf(workDir)
+	let trusted = match root {
+	case option.Some[load.Module] as m:
+		inspectTrustedModules(m.Value.Dir)
+	case option.None:
+		[]string{}
+	}
+	let mut modules = []inspectDepModule{}
+	for dep in prog.Loaded {
+		let module = inspectModuleOf(dep.Path, store, root, stdDir)
+		if module == "" || module == stdroot.Module {
+			continue
+		}
+		let mut at = -1
+		for i, m in modules {
+			if m.Module == module {
+				at = i
+			}
+		}
+		if at < 0 {
+			modules = modules.Append(inspectDepModule{Module: module, Trusted: slices.Contains(trusted, module), Packages: []inspectDepPackage{}})
+			at = modules.Len() - 1
+		}
+		let pkg = inspectDepPackage{Path: dep.Path, Checked: true, Needs: []string{}, Go: []string{}}
+		modules[at] = inspectDepModule{..modules[at], Packages: modules[at].Packages.Append(pkg)}
+	}
+	modules
+}
+
+// inspectModuleOf is the module path of the loaded package path: the
+// discovered package's module, else the module its folder is in.
+func inspectModuleOf(path string, store driver.PkgStore, root option.Option[load.Module], stdDir string) string needs fs.Files {
+	match driver.FindPackageByPath(store, path) {
+	case option.Some[uint32] as found:
+		let id = store.PkgModID[int(found.Value)]
+		if int(id) < store.ModNames.Len() {
+			return store.ModNames[int(id)]
+		}
+	case option.None:
+	}
+	let dir = load.FolderOf(path, root, stdDir)
+	match load.ModuleOf(dir) {
+	case option.Some[load.Module] as m:
+		return m.Value.Path
+	case option.None:
+		return ""
+	}
+}
+
+// inspectTrustedModules is the modules the ergo.mod in dir trusts for Go
+// ("trust go MODULE").
+func inspectTrustedModules(dir string) []string needs fs.Files {
+	let text = fs.Files.ReadFile(dir + "/ergo.mod") catch {
+	case fs.NotFound | fs.Denied | fs.Failed:
+		return []string{}
+	}
+	let m = driver.ParseModFile(text, dir+"/ergo.mod") catch {
+	case driver.ParseError:
+		return []string{}
+	}
+	m.Trust
+}
+
+func inspectDepsText(modules []inspectDepModule) string {
+	if modules.Len() == 0 {
+		return "no required module\n"
+	}
+	let mut b = strings.NewBuilder()
+	for m in modules {
+		let trust = if m.Trusted { " (Go trusted)\n" } else { " (Go not trusted)\n" }
+		b.WriteString(m.Module + trust)
+		for p in m.Packages {
+			let needsText = if !p.Checked { "not checked" } else if p.Needs.Len() > 0 { "needs " + strings.Join(p.Needs, " | ") } else { "needs nothing" }
+			b.WriteString("  " + p.Path + ": " + needsText + "\n")
+			for use in p.Go {
+				b.WriteString("    " + use + "\n")
+			}
+		}
+	}
+	b.String()
+}
+
+// InspectPrintsApiMachineAndDeps: over a module of one exported function,
+// one machine and one import, `ergo inspect api`, `inspect machine` and
+// `inspect deps` each name it, text and JSON agree, --json parses, and a
+// subcommand the self-hosted CLI does not run yet keeps stage 0's refusal.
+test InspectPrintsApiMachineAndDeps {
+	let mem = fstest.NewMemory()
+	mem.MkdirAll("/ws/app") catch { case fs.Denied | fs.Failed: assert false }
+	mem.MkdirAll("/ws/other") catch { case fs.Denied | fs.Failed: assert false }
+	mem.MkdirAll("/ws/std") catch { case fs.Denied | fs.Failed: assert false }
+	mem.WriteFile("/ws/ergo.mod", "module sample\n") catch { case fs.NotFound | fs.Denied | fs.Failed: assert false }
+	mem.WriteFile("/ws/std/ergo.mod", "module github.com/cevr/ergo/std\n") catch { case fs.NotFound | fs.Denied | fs.Failed: assert false }
+	mem.WriteFile("/ws/other/other.ergo", "func Other(n int) int {\n\tn + 1\n}\n") catch { case fs.NotFound | fs.Denied | fs.Failed: assert false }
+	mem.WriteFile("/ws/app/app.ergo", inspectTestSource) catch { case fs.NotFound | fs.Denied | fs.Failed: assert false }
+	let tooling = MemoryTooling("process:inspect")
+	let recApi = io.NewRecorder()
+	let apiCode = with context { fs.Files: mem, io.Stdout: recApi, io.Stderr: recApi } {
+		RunInspect([]string{"api", "."}, "/ws/app", []string{}, tooling)
+	}
+	assert apiCode == 0
+	assert strings.Contains(recApi.Text(), "Double func(int) int")
+	assert strings.Contains(recApi.Text(), "takes nothing (written)")
+	let recMachine = io.NewRecorder()
+	let machineCode = with context { fs.Files: mem, io.Stdout: recMachine, io.Stderr: recMachine } {
+		RunInspect([]string{"machine", "."}, "/ws/app", []string{}, tooling)
+	}
+	assert machineCode == 0
+	assert strings.Contains(recMachine.Text(), "machine Clock")
+	assert strings.Contains(recMachine.Text(), "states Count")
+	assert strings.Contains(recMachine.Text(), "signals Tick|Stop")
+	let recDeps = io.NewRecorder()
+	let depsCode = with context { fs.Files: mem, io.Stdout: recDeps, io.Stderr: recDeps } {
+		RunInspect([]string{"deps", "."}, "/ws/app", []string{}, tooling)
+	}
+	assert depsCode == 0
+	assert strings.Contains(recDeps.Text(), "sample/other")
+	let recApiJson = io.NewRecorder()
+	let apiJsonCode = with context { fs.Files: mem, io.Stdout: recApiJson, io.Stderr: recApiJson } {
+		RunInspect([]string{"api", ".", "--json"}, "/ws/app", []string{}, tooling)
+	}
+	assert apiJsonCode == 0
+	let contracts = json.Decode(json.Codec[[]code.Contract]{MaxBytes: 0, MaxDepth: 0}, recApiJson.Text()) catch {
+	case _:
+		assert false
+		return
+	}
+	assert contracts.Len() == 1 && contracts[0].Name == "Double" && contracts[0].Signature == "func(int) int"
+	let recMachineJson = io.NewRecorder()
+	let machineJsonCode = with context { fs.Files: mem, io.Stdout: recMachineJson, io.Stderr: recMachineJson } {
+		RunInspect([]string{"machine", ".", "--json"}, "/ws/app", []string{}, tooling)
+	}
+	assert machineJsonCode == 0
+	let machines = json.Decode(json.Codec[[]inspectMachine]{MaxBytes: 0, MaxDepth: 0}, recMachineJson.Text()) catch {
+	case _:
+		assert false
+		return
+	}
+	assert machines.Len() == 1 && machines[0].Name == "Clock" && slices.Equal(machines[0].Signals, []string{"Tick", "Stop"})
+	let recDepsJson = io.NewRecorder()
+	let depsJsonCode = with context { fs.Files: mem, io.Stdout: recDepsJson, io.Stderr: recDepsJson } {
+		RunInspect([]string{"deps", ".", "--json"}, "/ws/app", []string{}, tooling)
+	}
+	assert depsJsonCode == 0
+	let modules = json.Decode(json.Codec[[]inspectDepModule]{MaxBytes: 0, MaxDepth: 0}, recDepsJson.Text()) catch {
+	case _:
+		assert false
+		return
+	}
+	assert modules.Len() == 1 && modules[0].Module == "sample"
+	assert slices.Contains(slices.Transform(modules[0].Packages, func(p inspectDepPackage) string { p.Path }), "sample/other")
+	let recStub = io.NewRecorder()
+	let stubCode = with context { fs.Files: mem, io.Stdout: recStub, io.Stderr: recStub } {
+		RunInspect([]string{"nosuch"}, "/ws/app", []string{}, tooling)
+	}
+	assert stubCode == 2
+	assert strings.Contains(recStub.Text(), "pending backend cutover (target=nosuch)")
+}
+
+// InspectPrintsFactsCopiesFormsAndRewrites: over a module with refined,
+// borrow and record parameters, `ergo inspect facts` prints, from the
+// checked program, each entry fact line as stage 0 prints it for the same
+// program (a bound at its base's domain edge shown as none), then the line
+// naming what this route does not answer, and --json carries both;
+// copies, forms and rewrites, Go lowering passes with no Ergo twin yet,
+// keep stage 0's refusal.
+test InspectPrintsFactsCopiesFormsAndRewrites {
+	let mem = fstest.NewMemory()
+	mem.MkdirAll("/ws/app") catch { case fs.Denied | fs.Failed: assert false }
+	mem.MkdirAll("/ws/std") catch { case fs.Denied | fs.Failed: assert false }
+	mem.WriteFile("/ws/ergo.mod", "module sample\n") catch { case fs.NotFound | fs.Denied | fs.Failed: assert false }
+	mem.WriteFile("/ws/std/ergo.mod", "module github.com/cevr/ergo/std\n") catch { case fs.NotFound | fs.Denied | fs.Failed: assert false }
+	mem.WriteFile("/ws/app/app.ergo", inspectFactsTestSource) catch { case fs.NotFound | fs.Denied | fs.Failed: assert false }
+	let tooling = MemoryTooling("process:inspect")
+	let rec = io.NewRecorder()
+	let code = with context { fs.Files: mem, io.Stdout: rec, io.Stderr: rec } {
+		RunInspect([]string{"facts", "."}, "/ws/app", []string{}, tooling)
+	}
+	assert code == 0
+	let want = "app.ergo:9:11  fact-range  Next  1 <= p && p <= 65535  (proved: type main.Port where 1 <= it && it <= 65535)\n" + "app.ergo:11:11  fact-range  Show  d <= 9  (proved: type main.Digit where it <= 9)\n" + "app.ergo:11:20  fact-range  Show  1 <= len(n)  (proved: type main.Name where 1 <= len (it))\n" + "app.ergo:13:23  fact-disjoint  Cell.Move  a and b do not overlap  (proved: every call passes two borrows that do not overlap (types.md, Borrows 2))\n" + "app.ergo:17:13  fact-range  Unused  1 <= q && q <= 65535  (proved: type main.Port where 1 <= it && it <= 65535)\n" + inspectFactsNotAnswered + "\n"
+	assert rec.Text() == want
+	let recJson = io.NewRecorder()
+	let jsonCode = with context { fs.Files: mem, io.Stdout: recJson, io.Stderr: recJson } {
+		RunInspect([]string{"facts", ".", "--json"}, "/ws/app", []string{}, tooling)
+	}
+	assert jsonCode == 0
+	let report = json.Decode(json.Codec[inspectFactsReport]{MaxBytes: 0, MaxDepth: 0}, recJson.Text()) catch {
+	case _:
+		assert false
+		return
+	}
+	assert report.NotAnswered == inspectFactsNotAnswered
+	assert stage0front.FactsText(report.Facts)+inspectFactsNotAnswered+"\n" == want
+	for sub in []string{"copies", "forms", "rewrites"} {
+		let recSub = io.NewRecorder()
+		let subCode = with context { fs.Files: mem, io.Stdout: recSub, io.Stderr: recSub } {
+			RunInspect([]string{sub, "."}, "/ws/app", []string{}, tooling)
+		}
+		assert subCode == 2
+		assert strings.Contains(recSub.Text(), "pending backend cutover")
+	}
+}
+
+// inspectFactsTestSource is the facts law's module: the program stage 0's
+// `ergo inspect facts` prints the law's lines for.
+let inspectFactsTestSource = `type Port int where 1 <= it && it <= 65535
+
+type Digit uint8 where it <= 9
+
+type Name string where 1 <= len(it)
+
+type Cell { V int }
+
+func Next(p Port) int { int(p) + 1 }
+
+func Show(d Digit, n Name) int { int(uint8(d)) + len(n) }
+
+func Move(a mut Cell, b mut Cell) {
+	a.V = b.V
+}
+
+func Unused(q Port) int { int(q) }
+
+func main() {
+	let mut a = Cell{V: 1}
+	let mut b = Cell{V: 2}
+	Move(&a, &b)
+	let d = ParseDigit(uint8(3)) catch { case Unsatisfied: return }
+	let n = ParseName("ab") catch { case Unsatisfied: return }
+	let _ = Next(80) + Show(d, n) + a.V
+}
+`
+
+// inspectTestSource is the law's module: one exported function that reads
+// an import, and one machine over declared state and signal unions.
+let inspectTestSource = `import sample/other
+
+type Count { Value int }
+
+type Tick {}
+type Stop {}
+type Opd = Tick | Stop
+
+type Enter[S] { Next S }
+type Stay[S] { Next S }
+type Emit[S, O] { Next S, Output O }
+type Decision[S, O] = Enter[S] | Stay[S] | Emit[S, O]
+
+func stepClock(c Count, s Opd) Decision[Count, int] {
+	Enter[Count]{Next: Count{Value: c.Value + 1}}
+}
+
+type Clock machine[Count, Opd] {
+	initial: Count{Value: 0},
+	step: stepClock,
+}
+
+func Double(n int) int {
+	other.Other(n) * 2
+}
+`

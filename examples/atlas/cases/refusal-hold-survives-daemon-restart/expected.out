@@ -1,0 +1,29 @@
+daemon: s1: claude-opus-4-1 on login L1
+daemon: s1: not run (rate limited); held: true
+daemon: notice to impl-1: start s1 held: asked claude-opus-4-1, given claude-opus-4-1, reason: usage limit; cause: kind=turn status=429 error=rate_limited headers=[retry-after,unified-status]; holds model claude-opus-4-1 on login L1 until 1764145260000
+daemon: notice to root-1: start s1 held: asked claude-opus-4-1, given claude-opus-4-1, reason: usage limit; cause: kind=turn status=429 error=rate_limited headers=[retry-after,unified-status]; holds model claude-opus-4-1 on login L1 until 1764145260000
+daemon: s2: claude-sonnet-4-5 on login L1
+daemon: s2: ran on claude-sonnet-4-5: ok
+daemon: s3: gpt-5.4 on login L2
+daemon: s3: ran on gpt-5.4: ok
+daemon: s4: claude-opus-4-1 on login L1
+daemon: s4: not run (a start runs on the model it names: claude-sonnet-4-5 is not claude-opus-4-1); held: false
+daemon: notice to impl-1: start s4 refused: asked claude-opus-4-1, given claude-sonnet-4-5, reason: the client runs another model; cause: kind=start status=0 error=model-mismatch headers=[]; a start runs on the model it names: claude-sonnet-4-5 is not claude-opus-4-1
+daemon: notice to root-1: start s4 refused: asked claude-opus-4-1, given claude-sonnet-4-5, reason: the client runs another model; cause: kind=start status=0 error=model-mismatch headers=[]; a start runs on the model it names: claude-sonnet-4-5 is not claude-opus-4-1
+daemon: holds: 1
+daemon: hold: model claude-opus-4-1 on login L1 until 1764145260000
+daemon: waiting for a steer of s1
+daemon: kill -9
+restart: holds: 1
+restart: hold: model claude-opus-4-1 on login L1 until 1764145260000
+restart: held: s1
+restart: exit 0
+after the hold: holds: 0
+after the hold: held: s1
+after the hold: admit event at 1764145800000: s1
+after the hold: s1 resumed on claude-opus-4-1
+after the hold: held: none
+after the hold: exit 0
+again: holds: 0
+again: held: none
+again: exit 0

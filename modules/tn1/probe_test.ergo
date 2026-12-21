@@ -1,0 +1,60 @@
+// The narration probe's fixture (testdata/narration-refutation-probe.md),
+// checked against the network fitted from it: the hold-out shares no file
+// with the rows the fit read, the weights fit Budget, and no code line of
+// the hold-out is flagged.
+
+import embed
+import maps
+import strings
+
+let trainRows = embed.File[string]("testdata/narration-train.jsonl")
+let calibrationRows = embed.File[string]("testdata/narration-calibration.jsonl")
+let holdoutRows = embed.File[string]("testdata/narration-holdout.jsonl")
+
+func fileOf(r Row) string { strings.Split(r.Source, ":")[0] }
+
+test NarrationProbeHoldout {
+	let train = ParseRows(trainRows) catch {
+	case BadRow:
+		[]Row{}
+	}
+	let calibration = ParseRows(calibrationRows) catch {
+	case BadRow:
+		[]Row{}
+	}
+	let holdout = ParseRows(holdoutRows) catch {
+	case BadRow:
+		[]Row{}
+	}
+	assert holdout.Len() >= 150 && train.Len() > 0 && calibration.Len() > 0
+	let mut fitFiles = Map[string, bool]{}
+	for r in train {
+		fitFiles[fileOf(r)] = true
+	}
+	for r in calibration {
+		fitFiles[fileOf(r)] = true
+	}
+	let mut codeRows = 0
+	for r in holdout {
+		assert !maps.GetOr(fitFiles, fileOf(r), false)
+		if r.Label == "code_line" {
+			codeRows += 1
+		}
+	}
+	let weights = Fit(train, calibration) catch {
+	case BadRow:
+		""
+	}
+	let n = ParseNet(weights) catch {
+	case Malformed as m:
+		assert m.Reason == ""
+		return
+	}
+	assert Packed(n).Len() <= Budget
+	let c = Probe(n, holdout) catch {
+	case BadRow:
+		Confusion{TP: 0, FP: 0, TN: 0, FN: 0, OnCode: -1, CodeRows: 0}
+	}
+	assert c.OnCode == 0 && c.CodeRows == codeRows && codeRows > 0
+	assert c.TP+c.FP+c.TN+c.FN == holdout.Len()-codeRows
+}

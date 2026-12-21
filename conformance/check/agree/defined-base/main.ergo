@@ -1,0 +1,11 @@
+// Nearest accepted: a defined type over a variant record, record, or slice.
+type Mem { N int }
+type Mem2 Mem
+type S2 Some[int]
+type Ints []int
+func val(s S2) int { s.Value }
+func main() needs Console {
+	let m = Mem2{1}
+	let xs = Ints{3}
+	Console.Println("\(m.N + xs[0])")
+}

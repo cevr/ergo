@@ -1,0 +1,154 @@
+// kvstore is a key-value store on the command line. It answers one
+// command from its arguments, or a session of commands from standard
+// input, one per line: put KEY VALUE, get KEY, del KEY, keys, dump and
+// compact. -store chooses the store: file (the default) keeps the entries
+// in DIR/kv.log, and memory keeps them for one run. -pace chooses when
+// Go's collector runs: default (Go's own pace) or edges (between
+// requests). This binary is the only place that chooses
+// the providers: the store, the pacing, the host's file system and its
+// standard streams.
+
+import flag
+import fstest
+import fs
+import io
+import kvstore/file
+import kvstore/kv
+import kvstore/memory
+import os
+import pace
+
+let storeFlag = flag.Choice("store", "file", []string{"file", "memory"}, "where the entries live")
+let dirFlag = flag.String("dir", "data", "the `directory` of the file store")
+let paceFlag = flag.Choice("pace", "default", []string{"default", "edges"}, "when the collector runs: at Go's own pace or between requests")
+let commandArgs = flag.Remaining("command", "one command; none reads commands from standard input")
+
+let set = flag.Set{Name: "kvstore", Usage: "", Flags: []flag.Flag{storeFlag, dirFlag, paceFlag}, Args: []flag.ArgSpec{commandArgs}}
+
+// Usage is the text of a usage failure.
+let Usage = "usage: kvstore [-store file|memory] [-dir DIR] [-pace default|edges] [COMMAND...]"
+
+// PaceLimit is the memory limit of the edges pacing. A session's live heap
+// is its entries; an edge collects once the heap has grown by a quarter of
+// the limit since the last collection, and Go collects by itself as the
+// heap nears the limit, inside a request too: the memory bound holds
+// whatever a request allocates.
+let PaceLimit = int64(256 << 20)
+
+// pacing is the provider the -pace flag of args names; an args that does
+// not parse gets Go's own pace, and run reports the error.
+func pacing(args []string) pace.Pacing needs os.Ambient {
+	let v = flag.Parse(set, args) catch {
+	case flag.Help | flag.Unknown | flag.NeedsValue | flag.Invalid | flag.Missing | flag.Extra:
+		return pace.Default
+	}
+	match paceFlag.Get(v) {
+	case "edges":
+		pace.NewAtEdges(PaceLimit)
+	case _:
+		pace.Default
+	}
+}
+
+// Memory binds the memory store.
+let Memory = context { kv.Store: memory.NewTable() }
+
+// run is kvstore on args, with the file system files and writes for the
+// file store. A broken store ends it with status 1.
+func run(args []string, files fs.Files, writes fs.Writes) fails os.Exit needs io.Stdout | io.Stdin | pace.Pacing {
+	let v = flag.Parse(set, args) catch {
+	case err:
+		try flag.Exit(err, Usage)
+		return
+	}
+	let command = flag.Rest(v)
+	// A Choice is read as a string, so the match needs a case _ although
+	// the set has two choices (Limits found: a choice is not a union).
+	match storeFlag.Get(v) {
+	case "memory":
+		with Memory {
+			try serve(command)
+		}
+	case _:
+		let log = file.Open(dirFlag.Get(v), files, writes) catch {
+		case kv.Broken as b:
+			return broken(b)
+		}
+		with context { kv.Store: log } {
+			try serve(command)
+		}
+	}
+}
+
+// serve answers command, or each line of standard input when command is
+// empty, from the Store in the context.
+func serve(command []string) fails os.Exit needs kv.Store | io.Stdout | io.Stdin | pace.Pacing {
+	if command.Len() == 0 {
+		kv.Session() catch {
+		case kv.Broken as b:
+			return broken(b)
+		}
+		return
+	}
+	kv.One(command) catch {
+	case kv.Broken as b:
+		return broken(b)
+	}
+}
+
+// broken is the end of a run on a broken store: status 1. A caller fails
+// with it: return broken(b).
+func broken(b kv.Broken) os.Exit { os.Exit{Code: 1, Message: "kvstore: the store is broken: " + b.Reason} }
+
+func main() fails os.Exit needs os.Ambient {
+	let host = fs.NewHost()
+	with context { os.Process: os.NewHost(), io.Stdout: io.NewHost(), io.Stdin: io.NewStdin() } {
+		let args = os.Process.Args()
+		with context { pace.Pacing: pacing(args) } {
+			try run(args, host, host)
+		}
+	}
+}
+
+// The tests run over a fstest.Memory and an io.Recorder, with no host.
+
+// ran is run on args with input as standard input, over disk, with a
+// failure printed as "exit CODE: MESSAGE".
+func ran(out io.Recorder, disk fstest.Memory, input string, args []string) {
+	with context { io.Stdout: out, io.Stdin: io.Input{Text: input}, pace.Pacing: pace.Default } {
+		run(args, disk, disk) catch {
+		case os.Exit as e:
+			io.Stdout.Println("exit \(e.Code): \(e.Message)")
+		}
+	}
+}
+
+test TheFileStoreKeepsItsEntries {
+	let out = io.NewRecorder()
+	let disk = fstest.NewMemory()
+	ran(out, disk, "", []string{"-dir", "db", "put", "greeting", "hello, world"})
+	ran(out, disk, "", []string{"-dir", "db", "get", "greeting"})
+	ran(out, disk, "", []string{"get", "-dir", "db", "nosuch"})
+	assert out.Text() == "ok\nhello, world\nmissing nosuch\n"
+}
+
+test TheMemoryStoreLastsOneRun {
+	let out = io.NewRecorder()
+	let disk = fstest.NewMemory()
+	ran(out, disk, "put a 1\nget a\n", []string{"-store", "memory"})
+	ran(out, disk, "get a\n", []string{"-store", "memory"})
+	assert out.Text() == "ok\n1\nmissing a\n"
+	assert try disk.ReadDir(".") == []string{}
+}
+
+test AFullDiskEndsTheRun {
+	let out = io.NewRecorder()
+	let disk = fstest.NewMemory()
+	with context { io.Stdout: out, io.Stdin: io.Input{Text: ""}, pace.Pacing: pace.Default } {
+		run([]string{"put", "a", "1"}, disk, memory.FullOf(disk)) catch {
+		case os.Exit as e:
+			io.Stdout.Println("exit \(e.Code): \(e.Message)")
+		}
+	}
+	assert out.Text() == "exit 1: kvstore: the store is broken: data: no space left on device\n"
+}

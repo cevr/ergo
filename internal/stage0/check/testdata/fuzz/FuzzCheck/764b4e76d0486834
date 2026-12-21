@@ -1,0 +1,2 @@
+go test fuzz v1
+string("type Invoice {A()}\nlet Invoices = context{Invoice:0, e }\nlet App = context{Invoices}\nlet e = context{App}\nfunc A() {}")

@@ -1,0 +1,27 @@
+import github.com/cevr/ergo/modules/orchestrate/orchestrate
+import json
+import sql
+
+let landingSelect = "SELECT repo, run, landing_number, group_id, head, tips_json, summary, log_path, landed_at, base_head, coverage_json FROM landings"
+
+// scopeLandingTx is out with what a landing record reads, as orchestrate's own scope does: the landing of its number, or the run's highest landing and its project's queued heads.
+func scopeLandingTx(out orchestrate.State, c orchestrate.RecordLanding) orchestrate.State fails orchestrate.StoreFailed needs sql.Tx {
+	let rows = match c.LandingNumber {
+	case json.Present[int] as n:
+		try queryTx(landingSelect+" WHERE repo = ? AND run = ? AND landing_number = ?", []sql.Value{sql.Text{c.Repo}, sql.Text{c.Run}, sql.Int{int64(n.Value)}})
+	case json.Absent:
+		try queryTx(landingSelect+" WHERE repo = ? AND run = ? ORDER BY landing_number DESC LIMIT 1", []sql.Value{sql.Text{c.Repo}, sql.Text{c.Run}})
+	}
+	let mut landings = out.Landings
+	for row in rows {
+		let l = try scanLanding(row)
+		landings = landings.Put(orchestrate.LandingKey{Repo: l.Repo, Run: l.Run, LandingNumber: l.LandingNumber}, l)
+	}
+	let s = orchestrate.State{..out, Landings: landings}
+	match c.LandingNumber {
+	case json.Present[int]:
+		s
+	case json.Absent:
+		orchestrate.State{..s, LandQueue: try landQueueWhereTx(" WHERE repo = ?", []sql.Value{sql.Text{c.Repo}})}
+	}
+}

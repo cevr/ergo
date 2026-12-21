@@ -1,0 +1,69 @@
+{
+  "about": "events' application mutants (wf10 SJ2); each is judged by the example's laws and cases (scripts/examples), not by a compiler test.",
+  "mutants": [
+    {
+      "name": "events-bytes-keeps-last", "origin": "wf10 SJ2",
+      "file": "examples/events/conn/tally.ergo",
+      "from": "Bytes: t.Bytes + s.Bytes}",
+      "to": "Bytes: s.Bytes}",
+      "rule": "A tally adds the bytes of every send, whatever their order (law AddIsOrderFree).",
+      "anchor": {"tests": ["examples:events"]}, "killers": ["examples:events"]
+    },
+    {
+      "name": "events-closed-uncounted", "origin": "wf10 SJ2",
+      "file": "examples/events/conn/tally.ergo",
+      "from": "\tcase Closed:\n\t\tTally{..t, Closed: t.Closed + 1}\n",
+      "to": "\tcase Closed:\n\t\tt\n",
+      "rule": "Every event counts once, in its own kind (law AddCountsEach).",
+      "anchor": {"tests": ["examples:events"]}, "killers": ["examples:events"]
+    },
+    {
+      "name": "events-open-ignores-failed", "origin": "wf10 SJ2",
+      "file": "examples/events/conn/tally.ergo",
+      "from": "t.Opened - t.Closed - t.Failed",
+      "to": "t.Opened - t.Closed",
+      "rule": "A connection that failed has ended: a generated log of whole connections leaves none open (law GeneratedIsBalanced).",
+      "anchor": {"tests": ["examples:events"]}, "killers": ["examples:events"]
+    },
+    {
+      "name": "events-lines-read-as-one-value", "origin": "wf10 SJ2",
+      "file": "examples/events/cmd/events/main.ergo",
+      "from": "json.NewSequenceStream(stdin, 0, 0)",
+      "to": "json.NewStream(stdin, 0, 0)",
+      "rule": "events lines reads newline-delimited JSON, a sequence of values (case lines).",
+      "anchor": {"tests": ["examples:events"]}, "killers": ["examples:events"]
+    },
+    {
+      "name": "events-generate-open-bracket", "origin": "wf10 V-EX-EVENTS-GENERATE-READS-BACK",
+      "file": "examples/events/conn/gen.ergo",
+      "from": "\tb.WriteString(\"[\")\n",
+      "to": "",
+      "rule": "Generate writes the opening '[' of the JSON array so Generate(n) reads back as []Event (law GenerateReadsBack).",
+      "killers": ["examples/events/conn:law:GenerateReadsBack"]
+    },
+    {
+      "name": "events-generate-comma-sep", "origin": "wf10 V-EX-EVENTS-GENERATE-READS-BACK",
+      "file": "examples/events/conn/gen.ergo",
+      "from": "\t\t\tb.WriteString(\",\\n\")\n",
+      "to": "",
+      "rule": "Generate writes the ',\\n' separator between elements of the JSON array so Generate(n) reads back as []Event (law GenerateReadsBack).",
+      "killers": ["examples/events/conn:law:GenerateReadsBack"]
+    },
+    {
+      "name": "events-generate-close-bracket", "origin": "wf10 V-EX-EVENTS-GENERATE-READS-BACK",
+      "file": "examples/events/conn/gen.ergo",
+      "from": "\tb.WriteString(\"]\\n\")\n",
+      "to": "",
+      "rule": "Generate writes the closing ']\\n' of the JSON array so Generate(n) reads back as []Event (law GenerateReadsBack).",
+      "killers": ["examples/events/conn:law:GenerateReadsBack"]
+    },
+    {
+      "name": "events-main-parse-accepts-negative-gen", "origin": "SWARM-STDX",
+      "file": "examples/events/cmd/events/main.ergo",
+      "from": "\t\tif n >= 0 {\n",
+      "to": "\t\tif n >= -1 {\n",
+      "rule": "Parse rejects a negative gen count with exit 2, so gen -1 fails os.Exit Code 2 (law ParseModesAndStreamingTalliesAgree).",
+      "killers": ["examples/events/cmd/events:law:ParseModesAndStreamingTalliesAgree"]
+    }
+  ]
+}

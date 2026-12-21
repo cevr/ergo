@@ -1,0 +1,191 @@
+import fs
+import github.com/cevr/ergo/modules/atlas/adapter
+import github.com/cevr/ergo/modules/atlas/providers/direct
+import json
+import option
+import strings
+
+// ThreadBrief is one thread of a unit: the provider family it runs on (anthropic, codex or opencode-go), its model, and the script of its scripted provider (one list of replies per round), or no script for the family's live provider.
+type ThreadBrief {
+	Family string,
+	Model  string,
+	Script string,
+}
+
+// SpendBound is the most tokens a unit run spends, input and output, over all its turns (0: no bound; a live thread needs both).
+type SpendBound {
+	Input  int,
+	Output int,
+}
+
+// CheckBrief is one of a unit's checks: its name and the program and arguments it runs in the workspace.
+type CheckBrief {
+	Name string,
+	Argv []string,
+}
+
+// RoleRules are the standing rules a brief gives each role, which its thread's system prompt carries word for word.
+type RoleRules {
+	Implementor string,
+	Verifier    string,
+}
+
+// Brief is one unit to run: its name, the repository (relative to the brief's folder unless absolute) and how its workspace is made from it (temp: a copy; lanework: a lane made from Base; git: none, the repository is an existing git work tree the unit works in, in place), its implementor's prompt and thread, its checks, at most one verifier (a model of another maker), how many implementor rounds it gets before a failing check ends it (0: three), its spend bound, and the rules each role's system prompt carries (none when absent).
+type Brief {
+	Unit        string,
+	Repo        string,
+	Workspace   string,
+	Base        string,
+	Prompt      string,
+	Implementor ThreadBrief,
+	Checks      []CheckBrief,
+	Verifier    []ThreadBrief,
+	MaxRounds   int,
+	Spend       SpendBound,
+	Rules       json.Optional[RoleRules],
+}
+
+// RulesOf is the rules b gives role, "" when it gives none.
+func RulesOf(b Brief, role string) string {
+	match b.Rules {
+	case json.Present[RoleRules] as r:
+		if role == "verifier" { r.Value.Verifier } else { r.Value.Implementor }
+	case json.Absent:
+		""
+	}
+}
+
+// BadBrief is a brief that cannot be read or decoded, and why.
+type BadBrief { Reason string }
+
+// ParseBrief decodes a brief's JSON.
+func ParseBrief(text string) Brief fails BadBrief {
+	json.Decode(json.Codec[Brief]{MaxBytes: 1048576, MaxDepth: 16}, text) catch {
+	case json.Malformed as e:
+		return BadBrief{Reason: "the brief is not JSON: \(e.Reason)"}
+	case _:
+		return BadBrief{Reason: "the brief is not a unit brief"}
+	}
+}
+
+// DirOf is the folder of path.
+func DirOf(path string) string {
+	let cut = strings.LastIndex(path, "/")
+	if cut < 0 { "." } else if cut == 0 { "/" } else { path.Slice(0, cut) }
+}
+
+// Beside is rel read from the folder of the file at path, or rel itself when absolute.
+func Beside(path string, rel string) string {
+	if strings.HasPrefix(rel, "/") { rel } else { DirOf(path) + "/" + rel }
+}
+
+// ReadBrief reads and decodes the brief at path.
+func ReadBrief(path string) Brief fails BadBrief needs fs.Files {
+	let text = fs.Files.ReadFile(path) catch {
+	case fs.NotFound, fs.Denied, fs.Failed:
+		return BadBrief{Reason: "cannot read the brief \(path)"}
+	}
+	try ParseBrief(text)
+}
+
+// RunOf is the run a brief names: one per unit.
+func RunOf(b Brief) string { "unit-" + b.Unit }
+
+// RoundsOf is how many implementor rounds b allows.
+func RoundsOf(b Brief) int { if b.MaxRounds > 0 { b.MaxRounds } else { 3 } }
+
+// DriverOf is the direct driver a thread brief names, and its provider family.
+func DriverOf(name string) (adapter.DriverKind, string) {
+	match name {
+	case "anthropic":
+		(adapter.AnthropicDirect, "anthropic")
+	case "codex":
+		(adapter.CodexDirect, "openai")
+	case "opencode-go":
+		(adapter.OpenCodeGoDirect, "opencode")
+	case _:
+		(adapter.ClaudeMeta, "")
+	}
+}
+
+// MakerOf is who makes t's model, as declared data: a direct family's own maker (anthropic makes anthropic's models, openai codex's), and for a gateway (opencode-go) the maker its model list names for the model (providers/direct GoModels, from canonical_id); "" when atlas does not know.
+func MakerOf(t ThreadBrief) string {
+	match t.Family {
+	case "anthropic":
+		"anthropic"
+	case "codex":
+		"openai"
+	case "opencode-go":
+		match direct.GoModelOf(t.Model) {
+		case option.Some[direct.GoModel] as m:
+			m.Value.Maker
+		case option.None:
+			""
+		}
+	case _:
+		""
+	}
+}
+
+func threadRefusal(role string, t ThreadBrief, bound SpendBound) string {
+	let (_, family) = DriverOf(t.Family)
+	if family == "" {
+		return "the \(role)'s family \(t.Family) is not a direct family atlas knows"
+	}
+	if MakerOf(t) == "" {
+		return "atlas does not know who makes the \(role)'s model \(t.Model) on \(t.Family)"
+	}
+	if t.Script == "" && (bound.Input <= 0 || bound.Output <= 0) {
+		return "the \(role) runs live on \(t.Family): the brief needs a spend bound on input and output tokens"
+	}
+	""
+}
+
+// BriefRefusal is why b cannot run, or "": a unit name a workspace takes, known families and models (a live thread only under a spend bound), at least one check, at most one verifier, and the verifier's model made by another maker than the implementor's, so a gateway serving both is checked on the models, not on the gateway.
+func BriefRefusal(b Brief) string {
+	if !ValidUnit(b.Unit) {
+		return "unit \(b.Unit) is not a workspace name (lower-case letters, digits and dashes)"
+	}
+	let impl = threadRefusal("implementor", b.Implementor, b.Spend)
+	if impl != "" {
+		return impl
+	}
+	if b.Checks.Len() == 0 {
+		return "the brief declares no check"
+	}
+	if b.Verifier.Len() > 1 {
+		return "a unit has at most one verifier"
+	}
+	for _, v in b.Verifier {
+		let ver = threadRefusal("verifier", v, b.Spend)
+		if ver != "" {
+			return ver
+		}
+		if MakerOf(v) == MakerOf(b.Implementor) {
+			return "the verifier's model is made by \(MakerOf(v)), as the implementor's is; it must be another maker's"
+		}
+	}
+	""
+}
+
+// ABriefRunsOnTwoMakers: a brief runs with a check, at most one verifier whose model another maker makes (on two families, or on two models of one gateway), and live threads only under a spend bound on both input and output; changing any of these makes it a refusal.
+law ABriefRunsOnTwoMakers(unit string) {
+	let name = laneName(unit)
+	let ok = Brief{Unit: name, Repo: "repo", Workspace: "temp", Base: "", Prompt: "p", Implementor: ThreadBrief{Family: "anthropic", Model: "", Script: "i.json"}, Checks: []CheckBrief{CheckBrief{Name: "c", Argv: []string{"true"}}}, Verifier: []ThreadBrief{ThreadBrief{Family: "codex", Model: "", Script: "v.json"}}, MaxRounds: 0, Spend: SpendBound{Input: 0, Output: 0}, Rules: json.Absent}
+	let bound = SpendBound{Input: 2000000, Output: 200000}
+	let live = Brief{..ok, Implementor: ThreadBrief{Family: "opencode-go", Model: "kimi-k3.1-pro", Script: ""}, Verifier: []ThreadBrief{ThreadBrief{Family: "opencode-go", Model: "qwen4-max", Script: ""}}, Spend: bound}
+	let sameFamily = Brief{..ok, Verifier: []ThreadBrief{ThreadBrief{Family: "anthropic", Model: "", Script: "v.json"}}}
+	let sameMaker = Brief{..live, Verifier: []ThreadBrief{ThreadBrief{Family: "opencode-go", Model: "kimi-k3", Script: ""}}}
+	let makerAcross = Brief{..live, Verifier: []ThreadBrief{ThreadBrief{Family: "opencode-go", Model: "claude-haiku-5-5", Script: ""}}, Implementor: ThreadBrief{Family: "anthropic", Model: "", Script: "i.json"}}
+	let unknownModel = Brief{..live, Verifier: []ThreadBrief{ThreadBrief{Family: "opencode-go", Model: "no-such-model", Script: ""}}}
+	let unbounded = Brief{..live, Spend: SpendBound{Input: 2000000, Output: 0}}
+	let twoVerifiers = Brief{..ok, Verifier: []ThreadBrief{ThreadBrief{Family: "codex", Model: "", Script: "v.json"}, ThreadBrief{Family: "opencode-go", Model: "qwen4-max", Script: "w.json"}}}
+	let noCheck = Brief{..ok, Checks: []CheckBrief{}}
+	let mut refused = 0
+	for _, b in []Brief{sameFamily, sameMaker, makerAcross, unknownModel, unbounded, twoVerifiers, noCheck} {
+		if BriefRefusal(b) != "" {
+			refused = refused + 1
+		}
+	}
+	BriefRefusal(ok) == "" && BriefRefusal(live) == "" && refused == 7 && RoundsOf(ok) == 3
+}

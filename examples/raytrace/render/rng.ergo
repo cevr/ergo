@@ -1,0 +1,26 @@
+// Package render traces paths of light through a scene: materials, the
+// camera, a seeded stream per pixel, the path as a machine, and the image
+// in tiles rendered in parallel.
+
+import rand
+import raytrace/geom
+
+// PixelStream is the stream of pixel i of an image seeded with seed.
+func PixelStream(seed uint64, i int) rand.SplitMix64 {
+	rand.SplitMix(seed ^ (uint64(i) * 0xD1B54A32D192ED03))
+}
+
+// InBall is a point drawn uniformly from the ball of radius 1: the first
+// point of the cube [-1, 1)³ drawn that lies inside it.
+func InBall(s mut rand.SplitMix64) geom.Vec {
+	for {
+		let p = geom.V(2.0*s.Float64()-1.0, 2.0*s.Float64()-1.0, 2.0*s.Float64()-1.0)
+		let d = geom.Dot(p, p)
+		if d < 1.0 && d > 1e-12 {
+			return p
+		}
+	}
+}
+
+// OnSphere is a direction drawn uniformly: InBall scaled to length 1.
+func OnSphere(s mut rand.SplitMix64) geom.Vec { geom.Unit(InBall(s)) }

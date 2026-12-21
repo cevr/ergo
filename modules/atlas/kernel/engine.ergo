@@ -1,0 +1,969 @@
+import github.com/cevr/ergo/modules/atlas/handle
+import github.com/cevr/ergo/modules/atlas/handles
+import github.com/cevr/ergo/modules/atlas/questions
+import github.com/cevr/ergo/modules/atlas/subagent
+import option
+import strings
+import sync
+
+// EvalRequest describes one kernel cell evaluation with role, bounds, and live handle context.
+type EvalRequest {
+	CellID        string,
+	SessionID     handle.SessionID,
+	ThreadID      handle.ThreadID,
+	RootThreadID  handle.ThreadID,
+	Owner         handle.OwnerID,
+	Role          subagent.AgentRole,
+	Code          string,
+	ComputeMs     int,
+	WaitMs        int,
+	AskMs         int,
+	IsAutomation  bool,
+	ToolNames     []string,
+	ActiveHandles []handle.HandleID,
+	// MaxCallWaitSteps bounds the wait steps an open call may hold this cell; zero means the engine maximum.
+	MaxCallWaitSteps int,
+	// CallWaitSteps is how many wait steps this cell's open call needs to end; past the bound it is handed off.
+	CallWaitSteps int,
+}
+
+// EvalResult reports the completed, cut, handed, unfinished, killed, or failed cell outcome.
+// A cell is a task from its first step, named by its CellID: EvalCompleted
+// means it ended inside the turn's hold and the turn took its value; EvalHanded
+// means the hold ran out and the turn took a handle to the whole cell
+// (TaskHandleID), which keeps running as the task.
+type EvalResult {
+	Status        EvalStatus,
+	ValueJSON     string,
+	Logs          string,
+	ErrorKind     string,
+	ErrorMessage  string,
+	BindingsJSON  string,
+	SnapshotBytes int,
+	HeldSteps     int,
+	Cut           option.Option[CutReport],
+	// PostCutExecuted reports that the turn itself ran cell code past its hold
+	// instead of leaving the rest to the task: an invariant violation.
+	PostCutExecuted bool,
+}
+
+// SnapshotBlob carries the serialized binding snapshot and lost-binding metadata of a kernel session.
+type SnapshotBlob {
+	Format            int,
+	Engine            string,
+	BuildID           string,
+	BindingsJSON      string,
+	LostBindings      []string,
+	EngineBytesBase64 string,
+	// Tasks are the records (the log) of the session's tasks; a restore
+	// rebuilds each by replay.
+	Tasks []TaskRecord,
+}
+
+// RestoreResult summarizes restoring a kernel session from a SnapshotBlob.
+type RestoreResult {
+	Restored     bool,
+	LostBindings []string,
+	Notice       string,
+}
+
+// KernelEngine is the swappable execution engine capability (Phase-1 Luau, Fake/Scripted for laws & tests).
+type KernelEngine {
+	EngineName() string,
+	Eval(req EvalRequest) EvalResult fails KernelError,
+	Snapshot(sessionID handle.SessionID) SnapshotBlob fails KernelError,
+	Restore(sessionID handle.SessionID, blob SnapshotBlob) RestoreResult fails KernelError,
+	Cut(cellID string, reason CutReason) CutReport fails KernelError,
+	// Kill cancels the cell's task and every task it started.
+	Kill(cellID string) fails KernelError,
+	Close() fails KernelError,
+	// Advance runs a task for at most steps steps: wait steps on its open host
+	// call and compute steps count, nothing else does.
+	Advance(taskID string, steps int) TaskReport fails KernelError,
+	// Deliveries returns the ends of the session's tasks it has not had yet,
+	// each end once.
+	Deliveries(sessionID handle.SessionID) []TaskDelivery fails KernelError,
+	// Render is program as the code this engine's VM runs.
+	Render(program CellProgram) string,
+
+	// TurnNeverWaitsPastTheHold proves the turn returns within the hold
+	// whatever the cell does (an await in a loop, a spin loop, a spin that
+	// never ends, a host call that never resolves, children it starts): a
+	// cell that ends inside the hold gives its value, any other gives a
+	// handle at exactly the hold. A cell past the hold is never cancelled by
+	// it: the rest, a spin with no host call included, runs on as the task,
+	// and a cell that ends does end when the task is advanced.
+	law TurnNeverWaitsPastTheHold(e Self, shape TaskCellShape, n int where 0 <= n && n <= 3, need int where 0 <= need && need <= 3, hold int where 0 <= hold && hold <= 3) {
+		let bound = ClampCallWaitSteps(hold)
+		let req = taskLawReq("turn-cell", "sess-turn", e.Render(taskCellProgram(shape, n, need)), hold)
+		let res = e.Eval(req) catch { case KernelError: return false }
+		let total = taskCellSteps(shape, n, need)
+		let ends = total >= 0 && total <= bound
+		let statusRight = match res.Status {
+		case EvalCompleted:
+			ends
+		case EvalHanded:
+			!ends && res.HeldSteps == bound
+		case EvalUnfinished, EvalCut, EvalKilled, EvalFailed:
+			false
+		}
+		if !statusRight || res.HeldSteps > bound || res.PostCutExecuted {
+			return false
+		}
+		if ends {
+			return true
+		}
+		let live = e.Advance(req.CellID, 0) catch { case KernelError: return false }
+		if TaskIsDone(live.State) {
+			return false
+		}
+		if total < 0 {
+			return true
+		}
+		let rest = e.Advance(req.CellID, total) catch { case KernelError: return false }
+		rest.State == TaskEnded
+	},
+
+	// TaskEndIsDeliveredOnce proves a cell's end reaches the session exactly
+	// once: through the turn's value when it ends inside the hold, else as one
+	// end the engine tells, however often it is asked, whether the task ends or
+	// is cancelled; an end settles the task's handle and wakes the session
+	// once, a cancel (the session's own act) wakes it never.
+	law TaskEndIsDeliveredOnce(e Self, shape TaskCellShape, n int where 0 <= n && n <= 3, need int where 0 <= need && need <= 3, hold int where 0 <= hold && hold <= 3) {
+		let req = taskLawReq("end-cell", "sess-end", e.Render(taskCellProgram(shape, n, need)), hold)
+		let (reg0, res) = RunCellWithEngine(e, handles.NewRegistry(), req) catch { case KernelError: return false }
+		let total = taskCellSteps(shape, n, need)
+		let rounds = if total < 0 { 4 } else { total + 2 }
+		let mut reg = reg0
+		let mut told = 0
+		let mut wakes = 0
+		let mut cancelled = false
+		for i in 0..(rounds + 3) {
+			if i == rounds {
+				e.Kill(req.CellID) catch { case KernelError: return false }
+			}
+			let _ = e.Advance(req.CellID, 1) catch { case KernelError: return false }
+			let at = (i + 1) * 100000
+			let (settled, ds) = DeliverTaskEnds(e, reg, req.Owner, req.ThreadID, req.SessionID, at) catch { case KernelError: return false }
+			for d in ds {
+				if d.TaskID == req.CellID {
+					told = told + 1
+					cancelled = d.State == TaskCancelled
+				}
+			}
+			let (flushed, out) = handles.FlushSessionBurst(settled, req.SessionID, at+handles.BurstWindowMs(), handles.TurnBusyState{TurnActive: false, Compacting: false, PoolHolding: false, QueuedPrompts: 0})
+			for id in out.DeliveryIDs {
+				if id == handle.WakeDeliveryID(TaskHandleID(req.CellID)) {
+					wakes = wakes + 1
+				}
+			}
+			reg = flushed
+		}
+		match res.Status {
+		case EvalCompleted:
+			told == 0 && wakes == 0
+		case EvalHanded:
+			told == 1 && wakes == (if cancelled { 0 } else { 1 })
+		case EvalUnfinished, EvalCut, EvalKilled, EvalFailed:
+			false
+		}
+	},
+
+	// CancelEndsTheTaskAndItsChildren proves Kill ends the cell's task and
+	// every task it started, at any step: after it no task of the cell runs a
+	// step or makes a host call, and a task that had already ended stays as it
+	// ended.
+	law CancelEndsTheTaskAndItsChildren(e Self, shape TaskCellShape, n int where 0 <= n && n <= 3, need int where 0 <= need && need <= 3, hold int where 0 <= hold && hold <= 3, killAt int where 0 <= killAt && killAt <= 6) {
+		let spawns = []CellStmt{CellSpawn{Need: need, Never: false}, CellSpawn{Need: 0, Never: true}}
+		let code = e.Render(CellProgram{Stmts: spawns.Concat(taskCellProgram(shape, n, need).Stmts)})
+		let req = taskLawReq("cancel-cell", "sess-cancel", code, hold)
+		let _ = e.Eval(req) catch { case KernelError: return false }
+		for _ in 0..killAt {
+			let step = e.Advance(req.CellID, 1) catch { case KernelError: return false }
+			for child in step.Children {
+				let _ = e.Advance(child, 1) catch { case KernelError: return false }
+			}
+		}
+		let before = e.Advance(req.CellID, 0) catch { case KernelError: return false }
+		e.Kill(req.CellID) catch { case KernelError: return false }
+		let after = e.Advance(req.CellID, 4) catch { case KernelError: return false }
+		let parentRight = if before.State == TaskEnded { after.State == TaskEnded } else { after.State == TaskCancelled }
+		if !parentRight || after.Steps != 0 || after.HostCalls != before.HostCalls || before.Children.Len() < 2 {
+			return false
+		}
+		for child in before.Children {
+			let c = e.Advance(child, 4) catch { case KernelError: return false }
+			if !TaskIsDone(c.State) || c.Steps != 0 {
+				return false
+			}
+		}
+		true
+	},
+
+	// RestartedTaskReplaysItsRecordedCalls proves a task's state is the fold of
+	// its recorded calls: restarted (Snapshot, then Restore) once at any step
+	// it reaches the end and the log an unbroken run reaches, and restarted at
+	// every step its log stays a prefix of that run's; either way the host
+	// receives each call once.
+	law RestartedTaskReplaysItsRecordedCalls(e Self, shape TaskCellShape, n int where 0 <= n && n <= 3, need int where 0 <= need && need <= 3, hold int where 0 <= hold && hold <= 3, at int where 0 <= at && at <= 8) {
+		let code = e.Render(taskCellProgram(shape, n, need))
+		let total = taskCellSteps(shape, n, need)
+		let rounds = if total < 0 { at + 8 } else { 2*total + at + 2 }
+		let a = runTaskRounds(e, taskLawReq("replay-a", "sess-replay-a", code, hold), rounds, -1, false) catch { case KernelError: return false }
+		let b = runTaskRounds(e, taskLawReq("replay-b", "sess-replay-b", code, hold), rounds, at, false) catch { case KernelError: return false }
+		let c = runTaskRounds(e, taskLawReq("replay-c", "sess-replay-c", code, hold), rounds, 0, true) catch { case KernelError: return false }
+		let onceEach = a.HostCalls == a.Calls.Len() && b.HostCalls == b.Calls.Len() && c.HostCalls == c.Calls.Len()
+		let bSame = sameTaskLog(b.Calls, a.Calls, false) && b.State == a.State && b.ValueJSON == a.ValueJSON
+		let cPrefix = sameTaskLog(c.Calls, a.Calls, true) && (!TaskIsDone(c.State) || c.ValueJSON == a.ValueJSON)
+		onceEach && bSame && cPrefix
+	},
+
+	// TaskBindingsAppearOnlyAtDefinedPoints proves a cell's bindings become
+	// visible to later cells at one point only, the end of its task: a cell
+	// that ends in its turn shows them at once, a task shows none while it
+	// runs and all at its end, and a cancelled task shows none.
+	law TaskBindingsAppearOnlyAtDefinedPoints(e Self, shape TaskCellShape, n int where 0 <= n && n <= 3, need int where 0 <= need && need <= 3, hold int where 0 <= hold && hold <= 3) {
+		let req = taskLawReq("bind-cell", "sess-bind", e.Render(taskCellProgram(shape, n, need)), hold)
+		let before = e.Snapshot(req.SessionID) catch { case KernelError: return false }
+		let res = e.Eval(req) catch { case KernelError: return false }
+		let names = taskCellNames(shape, n)
+		let total = taskCellSteps(shape, n, need)
+		let rounds = if total < 0 { 4 } else { total + 1 }
+		let mut state = if res.Status == EvalCompleted { TaskEnded } else { TaskRunning }
+		for i in 0..(rounds + 2) {
+			let seen = e.Snapshot(req.SessionID) catch { case KernelError: return false }
+			let right = if state == TaskEnded { bindingsShown(seen.BindingsJSON, names) } else { seen.BindingsJSON == before.BindingsJSON }
+			if !right {
+				return false
+			}
+			if i == rounds {
+				e.Kill(req.CellID) catch { case KernelError: return false }
+			}
+			let step = e.Advance(req.CellID, 1) catch { case KernelError: return false }
+			state = step.State
+		}
+		true
+	},
+
+	// RolePolicyRefusesBlockingQuestion proves any KernelEngine refuses the removed blocking question tool across roles.
+	law RolePolicyRefusesBlockingQuestion(e Self) {
+		let req = EvalRequest{
+			CellID:           "contract-q",
+			SessionID:        "sess-contract",
+			ThreadID:         "th-contract",
+			RootThreadID:     "th-contract",
+			Owner:            handle.OwnerID{ServerID: "srv", Location: "c", Epoch: 1},
+			Role:             subagent.RoleImplementor,
+			Code:             "x = 1",
+			ComputeMs:        DefaultComputeMs(),
+			WaitMs:           DefaultWaitMs(),
+			AskMs:            DefaultAskMs(),
+			IsAutomation:     false,
+			ToolNames:        []string{"question"},
+			ActiveHandles:    []handle.HandleID{},
+			MaxCallWaitSteps: 0,
+			CallWaitSteps:    0,
+		}
+		let mut refused = false
+		let _ = e.Eval(req) catch {
+		case KernelError as err:
+			match err {
+			case QuestionPolicyError:
+				refused = true
+			case KernelBoundExceeded, RootWaitForbidden, UnfinishedCellError, SlotWaitExpired, SnapshotTooLarge, EngineFailure, HandleBridgeFailure, StoreFailure:
+				refused = false
+			}
+			EvalResult{Status: EvalFailed, ValueJSON: "", Logs: "", ErrorKind: "", ErrorMessage: "", BindingsJSON: "{}", SnapshotBytes: 2, HeldSteps: 0, Cut: option.None, PostCutExecuted: false}
+		}
+		refused
+	},
+
+	// OpenCallYieldsHandleAtStepBound proves any KernelEngine hands an open call
+	// off at the request's wait-step bound, returning it pending with its handle
+	// instead of holding the cell.
+	law OpenCallYieldsHandleAtStepBound(e Self) {
+		let req = EvalRequest{
+			CellID:           "contract-bound",
+			SessionID:        "sess-contract",
+			ThreadID:         "th-contract",
+			RootThreadID:     "th-contract",
+			Owner:            handle.OwnerID{ServerID: "srv", Location: "c", Epoch: 1},
+			Role:             subagent.RoleWorker,
+			Code:             "slow()",
+			ComputeMs:        DefaultComputeMs(),
+			WaitMs:           DefaultWaitMs(),
+			AskMs:            DefaultAskMs(),
+			IsAutomation:     false,
+			ToolNames:        []string{"shell"},
+			ActiveHandles:    []handle.HandleID{"c-bound"},
+			MaxCallWaitSteps: 1,
+			CallWaitSteps:    2,
+		}
+		let res = e.Eval(req) catch {
+		case KernelError:
+			return false
+		}
+		let mut carriesPending = false
+		match res.Cut {
+		case option.Some[CutReport] as c:
+			for call in c.Value.Calls {
+				match call.Status {
+				case CallPending:
+					carriesPending = carriesPending || call.HandleID == "c-bound"
+				case CallStarted | CallFinished | CallInterrupted:
+				}
+			}
+		case option.None:
+		}
+		res.Status == EvalHanded && res.HeldSteps == 1 && carriesPending
+	},
+
+	// OversizedSnapshotRestoreRefused proves any KernelEngine refuses restoring bindings exceeding 128 KiB.
+	law OversizedSnapshotRestoreRefused(e Self) {
+		let oversized = SnapshotBlob{
+			Format:            2,
+			Engine:            e.EngineName(),
+			BuildID:           "contract-v1",
+			BindingsJSON:      strings.Repeat("x", MaxSnapshotBytes()+1),
+			LostBindings:      []string{},
+			EngineBytesBase64: "",
+			Tasks:             []TaskRecord{},
+		}
+		let mut refused = false
+		let _ = e.Restore("sess-contract", oversized) catch {
+		case KernelError as err:
+			match err {
+			case SnapshotTooLarge:
+				refused = true
+			case KernelBoundExceeded, RootWaitForbidden, QuestionPolicyError, UnfinishedCellError, SlotWaitExpired, EngineFailure, HandleBridgeFailure, StoreFailure:
+				refused = false
+			}
+			RestoreResult{Restored: false, LostBindings: []string{}, Notice: ""}
+		}
+		refused
+	},
+}
+
+// ScriptedOutcome configures one deterministic ScriptedEngine response for a code string or cell ID.
+type ScriptedOutcome {
+	Status        EvalStatus,
+	ValueJSON     string,
+	Logs          string,
+	ErrorKind     string,
+	ErrorMessage  string,
+	BindingsJSON  string,
+	Cut           option.Option[CutReport],
+	LostOnRestore []string,
+}
+
+// ScriptedEngine is a pure deterministic in-memory KernelEngine provider for ERGO_FALLBACK=off tests.
+type ScriptedEngine {
+	ByCode   sync.Ref[Map[string, ScriptedOutcome]],
+	Bindings sync.Ref[Map[handle.SessionID, string]],
+	LostMap  sync.Ref[Map[handle.SessionID, []string]],
+	Cuts     sync.Ref[Map[string, CutReport]],
+	Killed   sync.Ref[Map[string, bool]],
+	// CallSteps maps a cell's code to the wait steps its tool call needs to end.
+	CallSteps sync.Ref[Map[string, int]],
+	// HeldSteps maps a cell ID to the wait steps its call held the kernel.
+	HeldSteps sync.Ref[Map[string, int]],
+	// Tasks maps a task ID to the live task: every cell becomes one.
+	Tasks sync.Ref[Map[string, scriptedTask]],
+	// Host is the scripted outside world each host call reaches: a restart of
+	// the tasks leaves it as it is.
+	Host sync.Ref[Map[string, hostCall]],
+} implements KernelEngine
+
+// NewScriptedEngine creates a deterministic ScriptedEngine preloaded with outcomes keyed by code.
+func NewScriptedEngine(outcomes Map[string, ScriptedOutcome]) ScriptedEngine {
+	ScriptedEngine{
+		ByCode:    sync.NewRef(outcomes),
+		Bindings:  sync.NewRef(Map[handle.SessionID, string]{}),
+		LostMap:   sync.NewRef(Map[handle.SessionID, []string]{}),
+		Cuts:      sync.NewRef(Map[string, CutReport]{}),
+		Killed:    sync.NewRef(Map[string, bool]{}),
+		CallSteps: sync.NewRef(Map[string, int]{}),
+		HeldSteps: sync.NewRef(Map[string, int]{}),
+		Tasks:     sync.NewRef(Map[string, scriptedTask]{}),
+		Host:      sync.NewRef(Map[string, hostCall]{}),
+	}
+}
+
+// SlowCall makes the tool call of the cell whose code is code need steps wait
+// steps to end; past MaxCallWaitSteps() the kernel hands it off.
+func SlowCall(e ScriptedEngine, code string, steps int) {
+	e.CallSteps.Set(e.CallSteps.Get().Put(code, steps))
+}
+
+// HeldStepsOf returns the wait steps the call of cellID held the kernel.
+func HeldStepsOf(e ScriptedEngine, cellID string) int {
+	match e.HeldSteps.Get().Get(cellID) {
+	case option.Some[int] as n:
+		n.Value
+	case option.None:
+		0
+	}
+}
+
+// stepBoundCut journals each active call of a cell cut at the step bound as
+// pending, so the call's handle carries its end.
+func stepBoundCut(req EvalRequest) CutReport {
+	let mut calls = []CallJournalEntry{}
+	for hid in req.ActiveHandles {
+		calls = calls.Append(CallJournalEntry{HandleID: hid, Tool: "", Action: "", Status: CallPending, Summary: "handed at the step bound"})
+	}
+	BuildCutReport(CutJournalInput{Started: true, Reason: CutWaiting, Calls: calls, Maps: option.None, Sleeps: []SleepCutEntry{}, LostBindings: []string{}})
+}
+
+// handedAtStepBound is the result of a cell whose call was still open at the
+// step bound: the cell returns at once, handed, with its cut journal and the
+// steps the call held.
+func handedAtStepBound(rep CutReport, bound int) EvalResult {
+	EvalResult{
+		Status:          EvalHanded,
+		ValueJSON:       "null",
+		Logs:            "",
+		ErrorKind:       "unfinished",
+		ErrorMessage:    "handed at the step bound",
+		BindingsJSON:    "{}",
+		SnapshotBytes:   2,
+		HeldSteps:       bound,
+		Cut:             option.Some[CutReport]{rep},
+		PostCutExecuted: false,
+	}
+}
+
+// evalTask runs a cell of the scripted cell language as a task for the turn's
+// hold: ended inside it, the turn takes its value (the end's one delivery);
+// else the turn takes a handle to the whole cell, which runs on as the task.
+func evalTask(e ScriptedEngine, req EvalRequest, program []taskStmt) EvalResult fails KernelError {
+	let hold = ClampCallWaitSteps(req.MaxCallWaitSteps)
+	let (t, used) = startTask(e, req, req.Code, program, hold)
+	let bindings = sessionBindings(e, req.SessionID)
+	if bindings.Len() > MaxSnapshotBytes() {
+		return SnapshotTooLarge{Bytes: bindings.Len(), Limit: MaxSnapshotBytes()}
+	}
+	if TaskIsDone(t.State) {
+		putTask(e, scriptedTask{..t, Record: TaskRecord{..t.Record, Delivered: true}})
+		return EvalResult{Status: EvalCompleted, ValueJSON: t.Value, Logs: "", ErrorKind: "", ErrorMessage: "", BindingsJSON: bindings, SnapshotBytes: bindings.Len(), HeldSteps: used, Cut: option.None, PostCutExecuted: false}
+	}
+	let rep = stepBoundCut(req)
+	e.Cuts.Set(e.Cuts.Get().Put(req.CellID, rep))
+	EvalResult{Status: EvalHanded, ValueJSON: "null", Logs: "", ErrorKind: "", ErrorMessage: "the cell runs on as task \(req.CellID)", BindingsJSON: bindings, SnapshotBytes: bindings.Len(), HeldSteps: used, Cut: option.Some[CutReport]{Value: rep}, PostCutExecuted: false}
+}
+
+// Render is program in the scripted cell language.
+func Render(_ ScriptedEngine, program CellProgram) string { ScriptedText(program) }
+
+// EngineName returns "scripted".
+func EngineName(_ ScriptedEngine) string { "scripted" }
+
+// Eval executes a scripted cell outcome deterministically while enforcing role and cut boundaries.
+func Eval(e ScriptedEngine, req EvalRequest) EvalResult fails KernelError {
+	for t in req.ToolNames {
+		if t == questions.RemovedToolID() {
+			try EnforceRoleToolPolicy(req.Role, t, "")
+		}
+	}
+	if strings.Contains(req.Code, "subagents.wait") {
+		try EnforceRoleToolPolicy(req.Role, "subagents", "wait")
+	}
+	let isKilled = match e.Killed.Get().Get(req.CellID) {
+	case option.Some[bool] as k:
+		k.Value
+	case option.None:
+		false
+	}
+	if isKilled {
+		let rep = BuildCutReport(CutJournalInput{Started: false, Reason: CutKilled, Calls: []CallJournalEntry{}, Maps: option.None, Sleeps: []SleepCutEntry{}, LostBindings: []string{}})
+		return EvalResult{
+			Status:          EvalKilled,
+			ValueJSON:       "null",
+			Logs:            "",
+			ErrorKind:       "killed",
+			ErrorMessage:    "cell killed before running",
+			BindingsJSON:    "{}",
+			SnapshotBytes:   2,
+			HeldSteps:       0,
+			Cut:             option.Some[CutReport]{Value: rep},
+			PostCutExecuted: false,
+		}
+	}
+	match parseTaskCode(req.Code) {
+	case option.Some[[]taskStmt] as program:
+		return try evalTask(e, req, program.Value)
+	case option.None:
+	}
+	let fromCode = match e.CallSteps.Get().Get(req.Code) {
+	case option.Some[int] as need:
+		need.Value
+	case option.None:
+		0
+	}
+	let callNeed = if fromCode > req.CallWaitSteps { fromCode } else { req.CallWaitSteps }
+	let bound = ClampCallWaitSteps(req.MaxCallWaitSteps)
+	let held = CallStepsHeld(callNeed, bound)
+	if callNeed > 0 {
+		e.HeldSteps.Set(e.HeldSteps.Get().Put(req.CellID, held))
+	}
+	if HandsOffCall(callNeed, bound) {
+		let _ = startTask(e, req, "call \(callNeed)", []taskStmt{callStmt{Need: callNeed, Never: false}}, bound)
+		let rep = stepBoundCut(req)
+		e.Cuts.Set(e.Cuts.Get().Put(req.CellID, rep))
+		return handedAtStepBound(rep, bound)
+	}
+	let scripted = match e.ByCode.Get().Get(req.Code) {
+	case option.Some[ScriptedOutcome] as s:
+		s.Value
+	case option.None:
+		ScriptedOutcome{
+			Status:        EvalCompleted,
+			ValueJSON:     "{\"ok\":true}",
+			Logs:          "",
+			ErrorKind:     "",
+			ErrorMessage:  "",
+			BindingsJSON:  "{\"ok\":true}",
+			Cut:           option.None,
+			LostOnRestore: []string{},
+		}
+	}
+	let snap = if scripted.BindingsJSON == "" { "{}" } else { scripted.BindingsJSON }
+	if snap.Len() > MaxSnapshotBytes() {
+		return SnapshotTooLarge{Bytes: snap.Len(), Limit: MaxSnapshotBytes()}
+	}
+	e.Bindings.Set(e.Bindings.Get().Put(req.SessionID, snap))
+	e.LostMap.Set(e.LostMap.Get().Put(req.SessionID, scripted.LostOnRestore))
+	match scripted.Cut {
+	case option.Some[CutReport] as cr:
+		e.Cuts.Set(e.Cuts.Get().Put(req.CellID, cr.Value))
+	case option.None:
+	}
+	EvalResult{
+		Status:          scripted.Status,
+		ValueJSON:       scripted.ValueJSON,
+		Logs:            scripted.Logs,
+		ErrorKind:       scripted.ErrorKind,
+		ErrorMessage:    scripted.ErrorMessage,
+		BindingsJSON:    snap,
+		SnapshotBytes:   snap.Len(),
+		HeldSteps:       held,
+		Cut:             scripted.Cut,
+		PostCutExecuted: false,
+	}
+}
+
+// Snapshot returns the current session's bindings blob.
+func Snapshot(e ScriptedEngine, sessionID handle.SessionID) SnapshotBlob fails KernelError {
+	let b = match e.Bindings.Get().Get(sessionID) {
+	case option.Some[string] as s:
+		s.Value
+	case option.None:
+		"{}"
+	}
+	let lost = match e.LostMap.Get().Get(sessionID) {
+	case option.Some[[]string] as l:
+		l.Value
+	case option.None:
+		[]string{}
+	}
+	if b.Len() > MaxSnapshotBytes() {
+		return SnapshotTooLarge{Bytes: b.Len(), Limit: MaxSnapshotBytes()}
+	}
+	SnapshotBlob{
+		Format:            2,
+		Engine:            "scripted",
+		BuildID:           "scripted-v1",
+		BindingsJSON:      b,
+		LostBindings:      lost,
+		EngineBytesBase64: "",
+		Tasks:             sessionTaskRecords(e, sessionID),
+	}
+}
+
+// Restore restores bindings and emits a bounded notice strictly when bindings were lost.
+func Restore(e ScriptedEngine, sessionID handle.SessionID, blob SnapshotBlob) RestoreResult fails KernelError {
+	if blob.BindingsJSON.Len() > MaxSnapshotBytes() {
+		return SnapshotTooLarge{Bytes: blob.BindingsJSON.Len(), Limit: MaxSnapshotBytes()}
+	}
+	e.Bindings.Set(e.Bindings.Get().Put(sessionID, blob.BindingsJSON))
+	e.LostMap.Set(e.LostMap.Get().Put(sessionID, blob.LostBindings))
+	restoreTasks(e, sessionID, blob.Tasks)
+	let notice = FormatLostBindingsNotice(blob.LostBindings)
+	RestoreResult{
+		Restored:     true,
+		LostBindings: blob.LostBindings,
+		Notice:       notice,
+	}
+}
+
+// Cut returns or records the CutReport for cellID.
+func Cut(e ScriptedEngine, cellID string, reason CutReason) CutReport fails KernelError {
+	match e.Cuts.Get().Get(cellID) {
+	case option.Some[CutReport] as c:
+		c.Value
+	case option.None:
+		let rep = BuildCutReport(CutJournalInput{Started: false, Reason: reason, Calls: []CallJournalEntry{}, Maps: option.None, Sleeps: []SleepCutEntry{}, LostBindings: []string{}})
+		e.Cuts.Set(e.Cuts.Get().Put(cellID, rep))
+		rep
+	}
+}
+
+// Kill marks cellID killed so future executions immediately terminate
+// cleanly, and cancels its task and every task it started.
+func Kill(e ScriptedEngine, cellID string) fails KernelError {
+	e.Killed.Set(e.Killed.Get().Put(cellID, true))
+	cancelTask(e, cellID)
+}
+
+// Close releases ScriptedEngine resources.
+func Close(_ ScriptedEngine) fails KernelError {}
+
+// PrepareEvalRequest validates bounds and strips removed blocking question tools for any KernelEngine call.
+func PrepareEvalRequest(req EvalRequest) EvalRequest fails KernelError {
+	let boundedWait = if req.WaitMs <= 0 { DefaultWaitMs() } else { ClampWaitMs(req.WaitMs, DefaultWaitMs()) }
+	let boundedComp = if req.ComputeMs <= 0 { DefaultComputeMs() } else if req.ComputeMs > DefaultComputeMs() { DefaultComputeMs() } else { req.ComputeMs }
+	let boundedAsk = if req.AskMs <= 0 { DefaultAskMs() } else if req.AskMs > DefaultAskMs() { DefaultAskMs() } else { req.AskMs }
+	let filteredTools = questions.FilterVisibleTools(req.Role, req.ToolNames)
+	EvalRequest{
+		..req,
+		WaitMs:           boundedWait,
+		ComputeMs:        boundedComp,
+		AskMs:            boundedAsk,
+		ToolNames:        filteredTools,
+		MaxCallWaitSteps: ClampCallWaitSteps(req.MaxCallWaitSteps),
+	}
+}
+
+// handOffCall marks an open call of a handed cell handed to the cell's task:
+// its end resumes the task and never wakes the session itself, so the task's
+// handle (land) wakes the caller exactly once.
+func handOffCall(reg handles.Registry, call handles.UnifiedHandle, land handle.HandleID) handles.Registry fails KernelError {
+	let handed = handles.MarkHanded(reg, call.ID, land) catch { case handles.HandleServiceError as hs: return HandleBridgeFailure{hs} }
+	handed
+}
+
+// openTaskHandle opens the handle that carries the end of the task a handed
+// cell became.
+func openTaskHandle(reg handles.Registry, req EvalRequest) handles.Registry fails KernelError {
+	let spec = handle.OpenHandleSpec{ID: TaskHandleID(req.CellID), Kind: handle.KindLand, Owner: req.Owner, Session: req.SessionID, Summary: "task \(req.CellID)"}
+	handles.OpenCallOrLand(reg, spec, req.ThreadID, "") catch { case handles.HandleServiceError as hs: return HandleBridgeFailure{hs} }
+}
+
+// RunCellWithEngine executes a cell via any KernelEngine. When the turn hands
+// the cell back (EvalHanded) it opens the handle of the cell's task and hands
+// each open KindCall handle of the cell to that task.
+func RunCellWithEngine[E KernelEngine](engine E, reg handles.Registry, req EvalRequest) (handles.Registry, EvalResult) fails KernelError {
+	let safeReq = try PrepareEvalRequest(req)
+	let res = try engine.Eval(safeReq)
+	if res.PostCutExecuted {
+		return EngineFailure{Message: "invariant violation: the turn ran cell code past its hold"}
+	}
+	let mut nextReg = reg
+	let handOff = match res.Status {
+	case EvalHanded:
+		true
+	case EvalCompleted, EvalUnfinished, EvalCut, EvalKilled, EvalFailed:
+		false
+	}
+	if handOff {
+		let land = TaskHandleID(safeReq.CellID)
+		nextReg = try openTaskHandle(nextReg, safeReq)
+		for hid in safeReq.ActiveHandles {
+			match handles.GetUnified(nextReg, hid) {
+			case option.Some[handles.UnifiedHandle] as uh:
+				if uh.Value.Kind == handle.KindCall && handle.IsOpen(uh.Value.Disposition) {
+					nextReg = try handOffCall(nextReg, uh.Value, land)
+				}
+			case option.None:
+			}
+		}
+	}
+	(nextReg, res)
+}
+
+// DeliverTaskEnds takes the task ends the engine has not told the session yet
+// and settles each task's handle (opening it first for a task the turn never
+// handed, such as a child), so the registry wakes the session once per end.
+func DeliverTaskEnds[E KernelEngine](engine E, reg handles.Registry, owner handle.OwnerID, thread handle.ThreadID, sessionID handle.SessionID, nowMs int) (handles.Registry, []TaskDelivery) fails KernelError {
+	let ds = try engine.Deliveries(sessionID)
+	let mut next = reg
+	for d in ds {
+		let hid = TaskHandleID(d.TaskID)
+		match handles.GetUnified(next, hid) {
+		case option.Some[handles.UnifiedHandle]:
+		case option.None:
+			let spec = handle.OpenHandleSpec{ID: hid, Kind: handle.KindLand, Owner: owner, Session: sessionID, Summary: "task \(d.TaskID)"}
+			next = handles.OpenCallOrLand(next, spec, thread, "") catch { case handles.HandleServiceError as hs: return HandleBridgeFailure{hs} }
+		}
+		let disp = match d.State {
+		case TaskCancelled:
+			handle.DispCancelled
+		case TaskEnded, TaskRunning, TaskAwaiting:
+			handle.DispSucceeded
+		}
+		let (settled, _) = handles.Settle(next, hid, disp, "task \(d.TaskID) ended", nowMs) catch { case handles.HandleServiceError as hs: return HandleBridgeFailure{hs} }
+		next = settled
+	}
+	(next, ds)
+}
+
+// TaskCellShape is the kind of a generated cell of the task laws.
+type TaskCellShape = AwaitInALoop{} | SpinLoop{} | SpinForever{} | NeverResolves{} | SpawnsChildren{}
+
+// taskCellProgram is a generated cell of the task laws.
+func taskCellProgram(shape TaskCellShape, n int, need int) CellProgram {
+	let mut stmts = []CellStmt{}
+	match shape {
+	case AwaitInALoop:
+		for i in 0..(n + 1) {
+			stmts = stmts.Append(CellCall{Need: need, Never: false}).Append(CellSet{Name: "v\(i)"})
+		}
+		stmts = stmts.Append(CellReturn{Value: n})
+	case SpinLoop:
+		stmts = []CellStmt{CellSpin{Count: n*need + n, Forever: false}, CellCall{Need: need, Never: false}, CellSet{Name: "v0"}, CellSpin{Count: need, Forever: false}, CellReturn{Value: 1}}
+	case SpinForever:
+		stmts = []CellStmt{CellCall{Need: need, Never: false}, CellSet{Name: "v0"}, CellSpin{Count: 0, Forever: true}}
+	case NeverResolves:
+		for i in 0..n {
+			stmts = stmts.Append(CellCall{Need: need, Never: false}).Append(CellSet{Name: "v\(i)"})
+		}
+		stmts = stmts.Append(CellCall{Need: 0, Never: true}).Append(CellSet{Name: "late"})
+	case SpawnsChildren:
+		for _ in 0..(n + 1) {
+			stmts = stmts.Append(CellSpawn{Need: need, Never: false})
+		}
+		stmts = stmts.Append(CellCall{Need: need, Never: false}).Append(CellSet{Name: "v0"}).Append(CellReturn{Value: 2})
+	}
+	CellProgram{Stmts: stmts}
+}
+
+// taskCellSteps is the steps a generated cell takes to end; -1 when it never
+// ends.
+func taskCellSteps(shape TaskCellShape, n int, need int) int {
+	match shape {
+	case AwaitInALoop:
+		(n + 1) * need
+	case SpinLoop:
+		n*need + n + 2*need
+	case SpinForever, NeverResolves:
+		-1
+	case SpawnsChildren:
+		need
+	}
+}
+
+// taskCellNames is the names a generated cell binds before it ends.
+func taskCellNames(shape TaskCellShape, n int) []string {
+	let mut names = []string{}
+	match shape {
+	case AwaitInALoop:
+		for i in 0..(n + 1) {
+			names = names.Append("v\(i)")
+		}
+	case SpinLoop, SpinForever, SpawnsChildren:
+		names = names.Append("v0")
+	case NeverResolves:
+		for i in 0..n {
+			names = names.Append("v\(i)")
+		}
+	}
+	names
+}
+
+func bindingsShown(bindingsJSON string, names []string) bool {
+	for name in names {
+		if !strings.Contains(bindingsJSON, "\"\(name)\":") {
+			return false
+		}
+	}
+	true
+}
+
+func taskLawReq(cellID string, sessionID handle.SessionID, code string, hold int) EvalRequest {
+	EvalRequest{..makeTestEvalReq(subagent.RoleWorker, code, []string{"shell"}, []handle.HandleID{}), CellID: cellID, SessionID: sessionID, MaxCallWaitSteps: hold}
+}
+
+// runTaskRounds evaluates a cell and advances its task one step a round,
+// restarting the engine's tasks (Snapshot, then Restore) before round at, or
+// before every round when every is set.
+func runTaskRounds[E KernelEngine](e E, req EvalRequest, rounds int, at int, every bool) TaskReport fails KernelError {
+	let _ = try e.Eval(req)
+	let mut last = try e.Advance(req.CellID, 0)
+	for i in 0..rounds {
+		if every || i == at {
+			let blob = try e.Snapshot(req.SessionID)
+			let _ = try e.Restore(req.SessionID, blob)
+		}
+		last = try e.Advance(req.CellID, 1)
+	}
+	last
+}
+
+// sameTaskLog reports whether got is want, or with prefix a prefix of it
+// whose last call may still be open.
+func sameTaskLog(got []TaskCall, want []TaskCall, prefix bool) bool {
+	if got.Len() > want.Len() || (!prefix && got.Len() != want.Len()) {
+		return false
+	}
+	for i in 0..got.Len() {
+		let g = got[i]
+		let w = want[i]
+		let sameResult = if prefix && !g.Settled { true } else { g.Settled == w.Settled && g.ResultJSON == w.ResultJSON }
+		if g.Seq != w.Seq || g.Tool != w.Tool || !sameResult {
+			return false
+		}
+	}
+	true
+}
+
+func makeTestEvalReq(role subagent.AgentRole, code string, tools []string, active []handle.HandleID) EvalRequest {
+	EvalRequest{
+		CellID:           "cell-1",
+		SessionID:        "sess-k1",
+		ThreadID:         "th-k1",
+		RootThreadID:     "th-root",
+		Owner:            handle.OwnerID{ServerID: "srv", Location: "worker-1", Epoch: 1},
+		Role:             role,
+		Code:             code,
+		ComputeMs:        DefaultComputeMs(),
+		WaitMs:           DefaultWaitMs(),
+		AskMs:            DefaultAskMs(),
+		IsAutomation:     false,
+		ToolNames:        tools,
+		ActiveHandles:    active,
+		MaxCallWaitSteps: MaxCallWaitSteps(),
+		CallWaitSteps:    0,
+	}
+}
+
+// CleanVsLostRestoreNoticeLaw verifies empty notice on clean restore and <=160 char notice ONLY when lost.
+law CleanVsLostRestoreNoticeLaw() {
+	let eng = NewScriptedEngine(Map[string, ScriptedOutcome]{})
+	let cleanBlob = SnapshotBlob{
+		Format:            2,
+		Engine:            "scripted",
+		BuildID:           "scripted-v1",
+		BindingsJSON:      "{\"x\":42}",
+		LostBindings:      []string{},
+		EngineBytesBase64: "",
+		Tasks:             []TaskRecord{},
+	}
+	let cleanRes = eng.Restore("sess-k1", cleanBlob) catch {
+	case KernelError:
+		return false
+	}
+	let lostBlob = SnapshotBlob{
+		..cleanBlob,
+		LostBindings: []string{"fn_cb", "opaque_coro"},
+	}
+	let lostRes = eng.Restore("sess-k1", lostBlob) catch {
+	case KernelError:
+		return false
+	}
+	cleanRes.Restored && cleanRes.Notice == "" && lostRes.Restored && lostRes.Notice != "" && lostRes.Notice.Len() <= MaxLostBindingsNoticeChars()
+}
+
+// RunCellHandedAndFilterLaw proves RunCellWithEngine strips blocking question and marks KindCall handed without waking.
+law RunCellHandedAndFilterLaw() {
+	let owner = handle.OwnerID{ServerID: "srv", Location: "worker-1", Epoch: 1}
+	let mut reg = handles.NewRegistry()
+	reg = handles.OpenCallOrLand(reg, handle.OpenHandleSpec{ID: "c-live", Kind: handle.KindCall, Owner: owner, Session: "sess-k1", Summary: ""}, "th-k1", "") catch {
+	case handles.HandleServiceError:
+		return false
+	}
+	let cutRep = BuildCutReport(CutJournalInput{
+		Started: true,
+		Reason:  CutWaiting,
+		Calls:   []CallJournalEntry{
+			CallJournalEntry{HandleID: "c-live", Tool: "subagents", Action: "start", Status: CallStarted, Summary: "background"},
+		},
+		Maps:         option.Some[MapCutJournal]{Value: MapCutJournal{Items: 4, Finished: 1, Pending: 1, Started: 1, NotStarted: 1, Remaining: 3}},
+		Sleeps:       []SleepCutEntry{},
+		LostBindings: []string{},
+	})
+	let outcomes = Map[string, ScriptedOutcome]{}.Put("start_bg()", ScriptedOutcome{
+		Status:        EvalHanded,
+		ValueJSON:     "null",
+		Logs:          "",
+		ErrorKind:     "unfinished",
+		ErrorMessage:  "handed to background",
+		BindingsJSON:  "{\"h\":\"c-live\"}",
+		Cut:           option.Some[CutReport]{Value: cutRep},
+		LostOnRestore: []string{},
+	})
+	let eng = NewScriptedEngine(outcomes)
+	let req = makeTestEvalReq(subagent.RoleRoot, "start_bg()", []string{"question", "subagents", "shell"}, []handle.HandleID{"c-live"})
+	let (nextReg, res) = RunCellWithEngine(eng, reg, req) catch {
+	case KernelError:
+		return false
+	}
+	let isHanded = match handles.GetUnified(nextReg, "c-live") {
+	case option.Some[handles.UnifiedHandle] as u:
+		u.Value.Disposition == handle.DispHanded && !u.Value.WakeEmitted
+	case option.None:
+		false
+	}
+	let (_, flushed) = handles.FlushSessionBurst(nextReg, "sess-k1", 5000, handles.TurnBusyState{TurnActive: false, Compacting: false, PoolHolding: false, QueuedPrompts: 0})
+	res.Status == EvalHanded && isHanded && !flushed.Delivered
+}
+
+// SlowToolReturnsHandleAndWakesOnce proves a cell whose tool call never ends
+// inside the step bound returns at the bound, handed, with the call in its cut
+// journal, and that the call's end wakes the caller exactly once: settling the
+// land handle twice and the call's owner exiting add no second wake.
+law SlowToolReturnsHandleAndWakesOnce() {
+	let owner = handle.OwnerID{ServerID: "srv", Location: "worker-1", Epoch: 1}
+	let reg = handles.OpenCallOrLand(handles.NewRegistry(), handle.OpenHandleSpec{ID: "c-slow", Kind: handle.KindCall, Owner: owner, Session: "sess-k1", Summary: "slow tool"}, "th-k1", "") catch { case handles.HandleServiceError: return false }
+	let eng = NewScriptedEngine(Map[string, ScriptedOutcome]{})
+	eng.SlowCall("slow()", MaxCallWaitSteps()*1000)
+	let req = makeTestEvalReq(subagent.RoleWorker, "slow()", []string{"shell"}, []handle.HandleID{"c-slow"})
+	let (handedReg, res) = RunCellWithEngine(eng, reg, req) catch { case KernelError: return false }
+	let mut carriesCall = false
+	match res.Cut {
+	case option.Some[CutReport] as c:
+		for call in c.Value.Calls {
+			carriesCall = carriesCall || call.HandleID == "c-slow"
+		}
+	case option.None:
+	}
+	let land = TaskHandleID(req.CellID)
+	let (settled, first) = handles.Settle(handedReg, land, handle.DispSucceeded, "slow tool ended", 1000) catch { case handles.HandleServiceError: return false }
+	let (again, second) = handles.Settle(settled, land, handle.DispSucceeded, "slow tool ended", 1500) catch { case handles.HandleServiceError: return false }
+	let (retired, _) = handles.RetireOwnerCalls(again, owner, 1500)
+	let idle = handles.TurnBusyState{TurnActive: false, Compacting: false, PoolHolding: false, QueuedPrompts: 0}
+	let (flushedReg, flush) = handles.FlushSessionBurst(retired, "sess-k1", 1500+handles.BurstWindowMs(), idle)
+	let (_, flushAgain) = handles.FlushSessionBurst(flushedReg, "sess-k1", 1000000, idle)
+	res.Status == EvalHanded && eng.HeldStepsOf(req.CellID) == MaxCallWaitSteps() && carriesCall && first && !second && flush.Delivered && flush.DeliveryIDs.Len() == 1 && !flushAgain.Delivered
+}
+
+// OpenCallYieldsHandleAtStepBound proves a cell whose open call reaches the
+// request's wait-step bound returns handed with a pending handle in its cut
+// journal and its land handle opened, so the call never holds the cell past the
+// bound.
+law OpenCallYieldsHandleAtStepBound() {
+	let owner = handle.OwnerID{ServerID: "srv", Location: "worker-1", Epoch: 1}
+	let reg = handles.OpenCallOrLand(handles.NewRegistry(), handle.OpenHandleSpec{ID: "c-bound", Kind: handle.KindCall, Owner: owner, Session: "sess-k1", Summary: "slow tool"}, "th-k1", "") catch { case handles.HandleServiceError: return false }
+	let eng = NewScriptedEngine(Map[string, ScriptedOutcome]{})
+	let baseReq = makeTestEvalReq(subagent.RoleWorker, "slow()", []string{"shell"}, []handle.HandleID{"c-bound"})
+	let req = EvalRequest{..baseReq, MaxCallWaitSteps: 1, CallWaitSteps: 2}
+	let (handedReg, res) = RunCellWithEngine(eng, reg, req) catch { case KernelError: return false }
+	let mut carriesPending = false
+	match res.Cut {
+	case option.Some[CutReport] as c:
+		for call in c.Value.Calls {
+			match call.Status {
+			case CallPending:
+				carriesPending = carriesPending || call.HandleID == "c-bound"
+			case CallStarted | CallFinished | CallInterrupted:
+			}
+		}
+	case option.None:
+	}
+	let landed = match handles.GetUnified(handedReg, TaskHandleID(req.CellID)) {
+	case option.Some[handles.UnifiedHandle] as u:
+		u.Value.Disposition == handle.DispOpen
+	case option.None:
+		false
+	}
+	res.Status == EvalHanded && res.HeldSteps == 1 && carriesPending && landed
+}

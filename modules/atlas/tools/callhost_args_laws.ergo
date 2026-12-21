@@ -1,0 +1,43 @@
+import exec
+import fs
+import fstest
+import github.com/cevr/ergo/modules/atlas/adapter
+import github.com/cevr/ergo/modules/atlas/handle
+import github.com/cevr/ergo/modules/atlas/kernel
+import github.com/cevr/ergo/modules/atlas/subagent
+import json
+import strconv
+import strings
+
+// ToolCallHostPassesJSONObjectArguments: a tool call's arguments reach the
+// tool as their JSON object text, so a read of the file they name reads
+// that file.
+law ToolCallHostPassesJSONObjectArguments(k int where 0 <= k && k <= 9) {
+	let mem = fstest.NewMemory()
+	let text = "line-" + strconv.Itoa(k)
+	with context { fs.Files: mem, fs.Writes: mem } {
+		fs.Writes.MkdirAll("/repo") catch {
+		case fs.Denied | fs.Failed:
+			return false
+		}
+		fs.Writes.WriteFile("/repo/note.txt", text) catch {
+		case fs.NotFound, fs.Denied, fs.Failed:
+			return false
+		}
+	}
+	let h = NewToolCallHost(mem, mem, exec.Script{Results: Map[string, exec.Result]{}}, AlwaysDeny{Reason: "law"}, ScriptedKernelPort{Engine: kernel.NewScriptedEngine(Map[string, kernel.ScriptedOutcome]{})}, DefaultToolContext("/repo", adapter.ModeAutoEdit, adapter.CapabilitiesFor(adapter.CodexDirect, false)), NewToolState("t", subagent.TreeBounds{MaxDepth: 1, MaxFanOut: 1, MaxBudget: 1}, 0))
+	let req = kernel.EvalRequest{CellID: "c" + strconv.Itoa(k), SessionID: "s", ThreadID: "t", RootThreadID: "t", Owner: handle.OwnerID{ServerID: "srv", Location: "host", Epoch: 1}, Role: subagent.RoleWorker, Code: "call read", ComputeMs: 0, WaitMs: 0, AskMs: 0, IsAutomation: false, ToolNames: []string{"read"}, ActiveHandles: []handle.HandleID{}, MaxCallWaitSteps: 0, CallWaitSteps: 0}
+	let args = json.Object{Members: []json.Member{json.Member{Key: "path", Value: json.Str{Value: "/repo/note.txt"}}}}
+	let res = h.Answer(req, "c"+strconv.Itoa(k), "read", args)
+	match res {
+	case kernel.Answered as a:
+		match a.Value {
+		case json.Str as s:
+			strings.Contains(s.Value, text)
+		case json.Null, json.Boolean, json.Num, json.Array, json.Object:
+			false
+		}
+	case kernel.Failed, kernel.Held:
+		false
+	}
+}

@@ -1,0 +1,214 @@
+// tui is a list picker in plain ANSI: the arguments are the
+// items (none picks from a list of languages), the keys come from
+// standard input, and the picked item is printed. Arrows (or j and k)
+// move, / filters as you type, Enter picks, q, Esc or Ctrl-C cancel.
+// On a terminal, term.Enter(term.RawMode) steps the picker live, one
+// term.Terminal.ReadKey() at a time, restoring the mode with the owned
+// Guard's Close on a pick, a cancel or the end of the input. On piped
+// input (term.NotTerminal) the keys are read to the end and played:
+// `printf '/el\r\x1b[B\r' | tui`. Package keys reads the key bytes,
+// picker is the machine, screen draws it; this binary chooses the host's
+// streams and is the only place that touches them.
+
+import flag
+import io
+import machines
+import option
+import os
+import strings
+import term
+import tui/keys
+import tui/picker
+import tui/screen
+
+let framesFlag = flag.Bool("frames", false, "draw each frame even when standard output is not a terminal")
+let itemArgs = flag.Remaining("item", "the items to pick from; none picks from a list of languages")
+let set = flag.Set{Name: "tui", Usage: "", Flags: []flag.Flag{framesFlag}, Args: []flag.ArgSpec{itemArgs}}
+
+// run is tui on args. A pick prints the item; a cancel exits 1; keys that
+// end before a pick exit 2. Ctrl-C exits 1, not 130: os.Exit takes
+// 1..125 only, which the checker does not see (G-ex-c-17).
+func run(args []string) fails os.Exit needs io.Stdout | io.Stdin | term.Terminal {
+	let v = flag.Parse(set, args) catch {
+	case err:
+		try flag.Exit(err, "usage: tui [-frames] [ITEM...] < keys")
+		return
+	}
+	let items = if flag.Rest(v).Len() == 0 { picker.Languages } else { flag.Rest(v) }
+	let (choice, wasLive) = try live(items)
+	if wasLive {
+		match choice {
+		case option.Some[picker.Choice] as c:
+			match c.Value {
+			case picker.Picked as p:
+				io.Stdout.Println(p.Item)
+			case picker.Cancelled:
+				return os.Exit{Code: 1, Message: "tui: cancelled"}
+			}
+		case option.None:
+			return os.Exit{Code: 2, Message: "tui: the keys ended before a pick"}
+		}
+		return
+	}
+	let text = io.Stdin.ReadAll() catch {
+	case io.ReadFailed as f:
+		return os.Exit{Code: 1, Message: "tui: cannot read the keys: " + f.Reason}
+	}
+	let o = picker.Run(machines.Initial(machines.Start(picker.Picker, items)), keys.Decode(text))
+	if framesFlag.Get(v) || io.Stdout.IsTerminal() {
+		for m in o.Frames {
+			io.Stdout.Print(screen.Frame(m))
+		}
+	}
+	match o.Choice {
+	case option.Some[picker.Choice] as c:
+		match c.Value {
+		case picker.Picked as p:
+			io.Stdout.Println(p.Item)
+		case picker.Cancelled:
+			return os.Exit{Code: 1, Message: "tui: cancelled"}
+		}
+	case option.None:
+		return os.Exit{Code: 2, Message: "tui: the keys ended before a pick"}
+	}
+}
+
+// live steps the picker on a terminal in raw mode, drawing each frame
+// as it comes. It gives the picker's choice (or None when the keys end)
+// and whether the terminal was live: false only when term.Enter fails
+// NotTerminal, so a piped run falls back to reading all the keys. The
+// owned Guard is closed on a pick, a cancel, the end of the input and a
+// read failure, so raw mode never leaks past live.
+func live(items []string) (option.Option[picker.Choice], bool) fails os.Exit needs io.Stdout | term.Terminal {
+	let guard = term.Enter(term.RawMode) catch {
+	case term.NotTerminal:
+		return (option.None, false)
+	}
+	let mut now = machines.Initial(machines.Start(picker.Picker, items))
+	io.Stdout.Print(screen.Frame(now))
+	for {
+		let k = term.Terminal.ReadKey() catch {
+		case io.ReadFailed as f:
+			guard.Close()
+			return os.Exit{Code: 1, Message: "tui: cannot read the keys: " + f.Reason}
+		}
+		if k == term.EndOfInput {
+			guard.Close()
+			return (option.None, true)
+		}
+		match pickerKey(k) {
+		case option.Some[keys.Key] as chosen:
+			let d = picker.Step(now, chosen.Value)
+			match d {
+			case machines.Enter[picker.Mode], machines.Stay[picker.Mode], machines.Emit[picker.Mode, picker.Choice], machines.Tell[picker.Mode, picker.Choice]:
+				now = machines.Next(now, d)
+				io.Stdout.Print(screen.Frame(now))
+			case machines.Ignore, machines.Reject:
+			case machines.Done[picker.Choice] as e:
+				match e.Output {
+				case picker.Picked:
+					guard.Close()
+					return (option.Some[picker.Choice]{Value: e.Output}, true)
+				case picker.Cancelled:
+					guard.Close()
+					return (option.Some[picker.Choice]{Value: e.Output}, true)
+				}
+			}
+		case option.None:
+		}
+	}
+}
+
+// pickerKey maps a terminal key to the picker's key: the keys the picker
+// acts on keep their meaning here, and every other key (arrows left and
+// right, function keys, a resize, a paste) is None, so live ignores it.
+func pickerKey(k term.Key) option.Option[keys.Key] {
+	match k {
+	case term.Char as c:
+		option.Some{Value: keys.Char{Text: c.Text}}
+	case term.Up:
+		option.Some{Value: keys.Up}
+	case term.Down:
+		option.Some{Value: keys.Down}
+	case term.Return:
+		option.Some{Value: keys.Return}
+	case term.Backspace:
+		option.Some{Value: keys.Backspace}
+	case term.Escape:
+		option.Some{Value: keys.Escape}
+	case term.Interrupt:
+		option.Some{Value: keys.Interrupt}
+	case _:
+		option.None
+	}
+}
+
+func main() fails os.Exit needs os.Ambient {
+	with context { os.Process: os.NewHost(), io.Stdout: io.NewHost(), io.Stdin: io.NewStdin(), term.Terminal: term.NewHost() } {
+		try run(os.Process.Args())
+	}
+}
+
+// detached is a terminal that is not one: SetMode and Size fail
+// NotTerminal, as the host's do on a pipe, so run falls back to the
+// piped keys on standard input.
+type detached {} implements term.Terminal
+
+func SetMode(_ detached, _ term.Mode) fails term.NotTerminal { return term.NotTerminal }
+func Restore(_ detached)                                 {}
+func ReadKey(_ detached) term.Key fails io.ReadFailed    { term.EndOfInput }
+func Size(_ detached) term.Window fails term.NotTerminal { return term.NotTerminal }
+
+// ran is the output of run on args with keys on standard input, and
+// "exit CODE: MESSAGE" when it fails.
+func ran(args []string, keys string) string {
+	let out = io.NewRecorder()
+	with context { io.Stdout: out, io.Stdin: io.Input{Text: keys}, term.Terminal: detached } {
+		run(args) catch {
+		case os.Exit as e:
+			out.Print("exit \(e.Code): " + e.Message + "\n")
+		}
+	}
+	out.Text()
+}
+
+// ranLive is the output of run on args with s as its terminal, and
+// "exit CODE: MESSAGE" when it fails.
+func ranLive(args []string, s term.Script) string {
+	let out = io.NewRecorder()
+	with context { io.Stdout: out, io.Stdin: io.Input{Text: ""}, term.Terminal: s } {
+		run(args) catch {
+		case os.Exit as e:
+			out.Print("exit \(e.Code): " + e.Message + "\n")
+		}
+	}
+	out.Text()
+}
+
+// LiveTerminalStepsPerKeyAndRestores: on a scripted terminal the picker
+// draws the first frame and the frame after Down before Return picks,
+// and the raw mode the Guard entered is restored (Modes empty) after a
+// pick, a cancel and the end of the input alike.
+test LiveTerminalStepsPerKeyAndRestores {
+	let w = term.Window{Cols: 80, Rows: 24}
+	let pick = term.NewScript([]term.Key{term.Down, term.Return}, w)
+	let picked = ranLive([]string{"a", "b", "c"}, pick)
+	assert pick.Modes().Len() == 0
+	assert strings.Contains(picked, "> a") && strings.Contains(picked, "> b") && strings.HasSuffix(picked, "b\n")
+	let cancel = term.NewScript([]term.Key{term.Char{Text: "q"}}, w)
+	let cancelled = ranLive([]string{"a", "b", "c"}, cancel)
+	assert cancel.Modes().Len() == 0
+	assert strings.HasSuffix(cancelled, "exit 1: tui: cancelled\n")
+	let ended = term.NewScript([]term.Key{term.Down}, w)
+	let ending = ranLive([]string{"a", "b", "c"}, ended)
+	assert ended.Modes().Len() == 0
+	assert strings.HasSuffix(ending, "exit 2: tui: the keys ended before a pick\n")
+}
+
+test AScriptedSession {
+	assert ran([]string{}, "/el\r\x1b[B\r") == "Elm\n"
+	assert ran([]string{"a", "b", "c"}, "jj\x1b[A\r") == "b\n"
+	assert ran([]string{"a"}, "q") == "exit 1: tui: cancelled\n"
+	assert ran([]string{"a"}, "\x1b[B") == "exit 2: tui: the keys ended before a pick\n"
+	assert ran([]string{"-frames", "a", "b"}, "j\r") == "\x1b[H\x1b[2J/ filter  up/down move  enter pick  q quit\r\n\x1b[7m> a\x1b[0m\r\n  b\r\n\x1b[H\x1b[2J/ filter  up/down move  enter pick  q quit\r\n  a\r\n\x1b[7m> b\x1b[0m\r\nb\n"
+}

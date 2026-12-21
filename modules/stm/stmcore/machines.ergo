@@ -1,0 +1,229 @@
+import machines
+
+// Refused is the failure raised by Accept when the target machine step
+// answers Ignore or Reject for the current state and signal.
+type Refused {}
+
+// Deliver steps the machine whose state is held in at by signal e inside
+// the active transaction, storing the next state and returning the decision.
+func Deliver[S, E, O](step func(s S, e E) machines.Decision[S, O], at TxRef[S], e E) machines.Decision[S, O] needs Tx {
+	let s = at.Load()
+	let d = step(s, e)
+	at.Store(machines.Next(s, d))
+	d
+}
+
+// Outputs returns the outputs emitted or produced by decision d.
+func Outputs[S, O](d machines.Decision[S, O]) []O {
+	match d {
+	case machines.Emit[S, O] as em:
+		[]O{em.Output}
+	case machines.Tell[S, O] as tl:
+		[]O{tl.Output}
+	case machines.Done[O] as dn:
+		[]O{dn.Output}
+	case machines.Enter[S] | machines.Stay[S] | machines.Ignore | machines.Reject:
+		[]O{}
+	}
+}
+
+// Await waits until step accepts signal e in at's current state, then
+// delivers e inside the active transaction.
+func Await[S, E, O](step func(s S, e E) machines.Decision[S, O], at TxRef[S], e E) machines.Decision[S, O] fails Retrying needs Tx {
+	try Check(machines.Can(step, at.Load(), e))
+	Deliver(step, at, e)
+}
+
+// Accept delivers e when step takes e in at's current state, and fails
+// with Refused without storing otherwise.
+func Accept[S, E, O](step func(s S, e E) machines.Decision[S, O], at TxRef[S], e E) machines.Decision[S, O] fails Refused needs Tx {
+	if !machines.Can(step, at.Load(), e) {
+		return Refused
+	}
+	Deliver(step, at, e)
+}
+
+type machState { N int }
+
+type machSig = MSigEnter{D int} | MSigStay{D int} | MSigEmit{D int} | MSigTell{D int} | MSigIgnore{} | MSigReject{} | MSigDone{}
+
+func machStep(s machState, sig machSig) machines.Decision[machState, int] {
+	match sig {
+	case MSigEnter as x:
+		machines.Enter[machState]{machState{s.N + x.D}}
+	case MSigStay as x:
+		machines.Stay[machState]{machState{s.N + x.D}}
+	case MSigEmit as x:
+		machines.Emit[machState, int]{Next: machState{s.N + x.D}, Output: s.N}
+	case MSigTell as x:
+		machines.Tell[machState, int]{Next: machState{s.N + x.D}, Output: -s.N}
+	case MSigIgnore:
+		machines.Ignore
+	case MSigReject:
+		machines.Reject
+	case MSigDone:
+		machines.Done[int]{s.N}
+	}
+}
+
+func machStepU64(x uint64) uint64 {
+	let c0 uint64 = 0x9e3779b97f4a7c15
+	let c1 uint64 = 0xbf58476d1ce4e5b9
+	let c2 uint64 = 0x94d049bb133111eb
+	let mut z = x + c0
+	z = (z ^ (z >> uint64(30))) * c1
+	z = (z ^ (z >> uint64(27))) * c2
+	z ^ (z >> uint64(31))
+}
+
+func sigFromU64(v uint64) machSig {
+	let d = 1 + int(v%uint64(5))
+	match int((v >> uint64(4)) % uint64(7)) {
+	case 0:
+		MSigEnter{d}
+	case 1:
+		MSigStay{d}
+	case 2:
+		MSigEmit{d}
+	case 3:
+		MSigTell{d}
+	case 4:
+		MSigIgnore
+	case 5:
+		MSigReject
+	case _:
+		MSigDone
+	}
+}
+
+func runMachTx(sigs []machSig) (machState, []int, int) {
+	let cell = NewTxRef(machState{0})
+	let mut outs = []int{}
+	for i, sig in sigs {
+		let d = Atomically(func() machines.Decision[machState, int] fails Retrying needs Tx {
+			Deliver(machStep, cell, sig)
+		})
+		for o in Outputs(d) {
+			outs = outs.Append(o)
+		}
+		match d {
+		case machines.Reject:
+			return (Atomically(func() machState fails Retrying needs Tx { cell.Load() }), outs, i)
+		case machines.Done[int]:
+			return (Atomically(func() machState fails Retrying needs Tx { cell.Load() }), outs, -2)
+		case machines.Enter[machState] | machines.Stay[machState] | machines.Emit[machState, int] | machines.Tell[machState, int] | machines.Ignore:
+		}
+	}
+	(Atomically(func() machState fails Retrying needs Tx { cell.Load() }), outs, -1)
+}
+
+func runMachFold(sigs []machSig) (machState, []int, int) {
+	let mut s = machState{0}
+	let mut outs = []int{}
+	for i, sig in sigs {
+		let d = machStep(s, sig)
+		s = machines.Next(s, d)
+		match d {
+		case machines.Emit[machState, int] as em:
+			outs = outs.Append(em.Output)
+		case machines.Tell[machState, int] as tl:
+			outs = outs.Append(tl.Output)
+		case machines.Done[int] as dn:
+			outs = outs.Append(dn.Output)
+			return (s, outs, -2)
+		case machines.Reject:
+			return (s, outs, i)
+		case machines.Enter[machState] | machines.Stay[machState] | machines.Ignore:
+		}
+	}
+	(s, outs, -1)
+}
+
+// DeliverIsRun: delivering a sequence of signals one transaction at a
+// time produces the same state, outputs, and rejection/completion index
+// as stepping the machine purely.
+law DeliverIsRun(seed uint64) {
+	let mut st = machStepU64(seed)
+	let n = 1 + int(st%uint64(3))
+	let mut sigs = []machSig{}
+	for _ in 0..n {
+		st = machStepU64(st)
+		sigs = sigs.Append(sigFromU64(st))
+	}
+	runMachTx(sigs) == runMachFold(sigs)
+}
+
+type oneShot = osDraft{N int} | osPlaced{N int}
+
+type oneShotSig = osPlace{}
+
+func oneShotStep(s oneShot, sig oneShotSig) machines.Decision[oneShot, int] {
+	match s {
+	case osDraft as d:
+		machines.Emit[oneShot, int]{Next: osPlaced{d.N}, Output: d.N}
+	case osPlaced:
+		machines.Reject
+	}
+}
+
+// AcceptRefusesAndUndoes: Accept commits a valid one-shot transition and
+// fails Refused while undoing prior stores when the step rejects or ignores.
+law AcceptRefusesAndUndoes(n int) {
+	let c = NewTxRef[oneShot](osDraft{n})
+	let side = NewTxRef(0)
+	let ok = Atomically(func() int fails Refused | Retrying needs Tx {
+		side.Store(1)
+		let d = try Accept(oneShotStep, c, osPlace)
+		Outputs(d)[0]
+	}) catch { case Refused: -1 }
+	let refused = Atomically(func() int fails Refused | Retrying needs Tx {
+		side.Store(99)
+		let d = try Accept(oneShotStep, c, osPlace)
+		Outputs(d)[0]
+	}) catch { case Refused: -2 }
+	let (finalShot, finalSide) = Atomically(func() (oneShot, int) fails Retrying needs Tx {
+		(c.Load(), side.Load())
+	})
+	ok == n && refused == -2 && finalShot == osPlaced{n} && finalSide == 1
+}
+
+type jointOp {
+	aSig machSig,
+	bSig oneShotSig,
+	cSig machSig,
+}
+
+// JointIsAllOrNone: a joint transaction over three machine cells commits
+// all three transitions together or undoes all of them when any fails Refused.
+law JointIsAllOrNone(seed uint64) {
+	let st1 = machStepU64(seed)
+	let st2 = machStepU64(st1)
+	let a1 = if st1%uint64(2) == uint64(0) { MSigEnter{1 + int(st1%uint64(4))} } else { MSigReject }
+	let c1 = if st2%uint64(2) == uint64(0) { MSigEmit{1 + int(st2%uint64(4))} } else { MSigIgnore }
+	let op = jointOp{aSig: a1, bSig: osPlace, cSig: c1}
+	let ca = NewTxRef(machState{0})
+	let cb = NewTxRef[oneShot](osDraft{1})
+	let cc = NewTxRef(machState{10})
+	let mut ma = machState{0}
+	let mut mb oneShot = osDraft{1}
+	let mut mc = machState{10}
+	let txRes = Atomically(func() int fails Refused | Retrying needs Tx {
+		let _ = try Accept(machStep, ca, op.aSig)
+		let _ = try Accept(oneShotStep, cb, op.bSig)
+		let _ = try Accept(machStep, cc, op.cSig)
+		1
+	}) catch { case Refused: 0 }
+	let canAll = machines.Can(machStep, ma, op.aSig) && machines.Can(oneShotStep, mb, op.bSig) && machines.Can(machStep, mc, op.cSig)
+	let refRes = if canAll {
+		ma = machines.Next(ma, machStep(ma, op.aSig))
+		mb = machines.Next(mb, oneShotStep(mb, op.bSig))
+		mc = machines.Next(mc, machStep(mc, op.cSig))
+		1
+	} else {
+		0
+	}
+	let gotA, gotB, gotC = Atomically(func() (machState, oneShot, machState) fails Retrying needs Tx {
+		(ca.Load(), cb.Load(), cc.Load())
+	})
+	txRes == refRes && gotA == ma && gotB == mb && gotC == mc
+}

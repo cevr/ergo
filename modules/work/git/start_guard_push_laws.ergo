@@ -1,0 +1,50 @@
+// Laws on the refs and push commands git.Vcs runs.
+
+import github.com/cevr/ergo/modules/work/work
+import strconv
+import sync
+
+// GitStartAtHeadGuardAndPushTargetLaws holds Start at the checkout's
+// head to update-ref and symbolic-ref with no switch, GuardPushes to set
+// Guard as the push URL of every remote, and Push to hand refs to the
+// parent it is given rather than origin.
+law GitStartAtHeadGuardAndPushTargetLaws(k int where 1 <= k && k <= 3) {
+	let root = "/repo"
+	let commit = "0123456789abcdef0123456789abcdef01234567"
+	let names = []string{"origin", "fork", "upstream"}
+	let mut remotes = []string{}
+	for i in 0..k {
+		remotes = remotes.Append(names[i])
+	}
+	let branch = "b" + strconv.Itoa(k)
+	let r = scriptedGit{value: "", head: commit, remotes: remotes, seen: sync.NewRef([]string{})}
+	let v = New(r)
+	v.Start(root, branch, commit) catch {
+	case work.VcsFailed:
+		return false
+	}
+	if !ranGit(r, []string{"-C", root, "update-ref", "refs/heads/" + branch, commit}) {
+		return false
+	}
+	if !ranGit(r, []string{"-C", root, "symbolic-ref", "HEAD", "refs/heads/" + branch}) {
+		return false
+	}
+	if ranGit(r, []string{"-C", root, "switch", "--quiet", "--no-track", "-C", branch, commit}) {
+		return false
+	}
+	v.GuardPushes(root) catch {
+	case work.VcsFailed:
+		return false
+	}
+	for name in remotes {
+		if !ranGit(r, []string{"-C", root, "config", "remote." + name + ".pushurl", Guard}) {
+			return false
+		}
+	}
+	let ref = "refs/heads/" + branch
+	v.Push(root, "/abs/parent", []work.Pushed{work.Pushed{From: ref, To: ref, Force: false}}) catch {
+	case work.NotFastForward | work.VcsFailed:
+		return false
+	}
+	ranGit(r, []string{"-C", root, "push", "--atomic", "--porcelain", "/abs/parent", ref + ":" + ref}) && !ranGit(r, []string{"-C", root, "push", "--atomic", "--porcelain", "origin", ref + ":" + ref})
+}

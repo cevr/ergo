@@ -1,0 +1,12 @@
+type Order {
+	ID    string,
+	Total int64,
+}
+
+type Id { Text string }
+
+func main() needs Console {
+	let order = Order{ID: "42", Total: 1999}
+	let id = Id{"42"}
+	Console.Println("\(order.ID) \(id.Text)")
+}

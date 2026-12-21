@@ -1,0 +1,279 @@
+{
+  "about": "module cloudflare's mutants (V-DISTILLED-CF-ENVELOPE): behavioural edits of envelope decoding, error dispatch, empty-errors fallback, cursor extraction, bearer header formatting, and in-memory auth checking, each killed by a law of modules/cloudflare.",
+  "mutants": [
+    {
+      "name": "cf-success-false-ignored",
+      "origin": "V-DISTILLED-CF-ENVELOPE",
+      "file": "modules/cloudflare/cf/envelope.ergo",
+      "decl": "DecodeEnvelope",
+      "from": "if status < 200 || status >= 300 || !env.Success {",
+      "to": "if status < 200 || status >= 300 {",
+      "rule": "DecodeEnvelope must reject HTTP 200 envelopes whose success field is false rather than decoding result.",
+      "anchor": {
+        "tests": [
+          "modules/cloudflare/cf:law:DecodeEnvelopeSuccessFalseFails"
+        ]
+      },
+      "killers": [
+        "modules/cloudflare/cf:law:DecodeEnvelopeSuccessFalseFails"
+      ]
+    },
+    {
+      "name": "cf-401-maps-to-validation",
+      "origin": "V-DISTILLED-CF-ENVELOPE",
+      "file": "modules/cloudflare/cf/envelope.ergo",
+      "decl": "DispatchError",
+      "from": "if status == 401 || status == 403 || code == 10000 || code == 9109 || code == 6003 {\n\t\treturn AuthError{Status: status, Code: code, Message: msg, Errors: errors}\n\t}",
+      "to": "if status == 403 || code == 9109 || code == 6003 {\n\t\treturn AuthError{Status: status, Code: code, Message: msg, Errors: errors}\n\t}",
+      "rule": "HTTP 401 and Cloudflare error code 10000 dispatch to AuthError rather than falling through to ValidationError.",
+      "anchor": {
+        "tests": [
+          "modules/cloudflare/cf:law:DecodeEnvelopeErrorDispatch"
+        ]
+      },
+      "killers": [
+        "modules/cloudflare/cf:law:DecodeEnvelopeErrorDispatch"
+      ]
+    },
+    {
+      "name": "cf-429-maps-to-validation",
+      "origin": "V-DISTILLED-CF-ENVELOPE",
+      "file": "modules/cloudflare/cf/envelope.ergo",
+      "decl": "DispatchError",
+      "from": "if status == 429 || code == 10013 {\n\t\treturn RateLimited{Status: status, Code: code, Message: msg, Errors: errors}\n\t}",
+      "to": "if code == 10013 {\n\t\treturn RateLimited{Status: status, Code: code, Message: msg, Errors: errors}\n\t}",
+      "rule": "HTTP 429 dispatches to RateLimited even when errors is empty or carries no rate-limit code.",
+      "anchor": {
+        "tests": [
+          "modules/cloudflare/cf:law:DecodeEnvelopeEmptyErrorsFallback"
+        ]
+      },
+      "killers": [
+        "modules/cloudflare/cf:law:DecodeEnvelopeEmptyErrorsFallback"
+      ]
+    },
+    {
+      "name": "cf-empty-errors-empty-message",
+      "origin": "V-DISTILLED-CF-ENVELOPE",
+      "file": "modules/cloudflare/cf/envelope.ergo",
+      "decl": "primaryMessage",
+      "from": "\tfallbackMessage(status)\n}",
+      "to": "\t\"\"\n}",
+      "rule": "When errors is empty or has a blank message, primaryMessage produces a non-empty fallback message for the HTTP status.",
+      "anchor": {
+        "tests": [
+          "modules/cloudflare/cf:law:DecodeEnvelopeEmptyErrorsFallback"
+        ]
+      },
+      "killers": [
+        "modules/cloudflare/cf:law:DecodeEnvelopeEmptyErrorsFallback"
+      ]
+    },
+    {
+      "name": "cf-next-cursor-returns-none",
+      "origin": "V-DISTILLED-CF-ENVELOPE",
+      "file": "modules/cloudflare/cf/envelope.ergo",
+      "decl": "NextCursor",
+      "from": "\t\tcase json.Present{c}:\n\t\t\tif c == \"\" { option.None } else { option.Some{c} }",
+      "to": "\t\tcase json.Present:\n\t\t\toption.None",
+      "rule": "NextCursor returns Some{cursor} when result_info.cursor is present and non-empty.",
+      "anchor": {
+        "tests": [
+          "modules/cloudflare/cf:law:NextCursorExtractsNonEmpty"
+        ]
+      },
+      "killers": [
+        "modules/cloudflare/cf:law:NextCursorExtractsNonEmpty"
+      ]
+    },
+    {
+      "name": "cf-bearer-prefix-omitted",
+      "origin": "V-DISTILLED-CF-ENVELOPE",
+      "file": "modules/cloudflare/cf/envelope.ergo",
+      "decl": "BearerHeader",
+      "from": "http.Field{Name: \"Authorization\", Value: \"Bearer \" + token.Reveal()}",
+      "to": "http.Field{Name: \"Authorization\", Value: token.Reveal()}",
+      "rule": "BearerHeader formats the Authorization header value with the 'Bearer ' scheme prefix.",
+      "anchor": {
+        "tests": [
+          "modules/cloudflare/cf:law:Transport.BearerHeaderAndEnvelopeRoundTrip"
+        ]
+      },
+      "killers": [
+        "modules/cloudflare/cf:law:Transport.BearerHeaderAndEnvelopeRoundTrip"
+      ]
+    },
+    {
+      "name": "memory-handler-skips-auth-check",
+      "origin": "V-DISTILLED-CF-ENVELOPE",
+      "file": "modules/cloudflare/memory/memory.ergo",
+      "decl": "Handler",
+      "from": "\t\tif http.Header(r.Header, \"Authorization\") != wantHeader {\n\t\t\treturn http.JSON(401, cf.EncodeErrorEnvelope([]cf.ApiError{cf.ApiError{Code: 10000, Message: \"Authentication error\"}}))\n\t\t}",
+      "to": "\t\tlet _ = wantHeader",
+      "rule": "memory.Handler rejects requests without the expected Authorization: Bearer header with 401 AuthError.",
+      "anchor": {
+        "tests": [
+          "modules/cloudflare/memory:law:MemoryRecordsAuthorizedRequests"
+        ]
+      },
+      "killers": [
+        "modules/cloudflare/memory:law:MemoryRecordsAuthorizedRequests"
+      ]
+    },
+    {
+      "name": "cf-absent-result-info-becomes-some",
+      "origin": "V-DISTILLED-CF-ENVELOPE",
+      "file": "modules/cloudflare/cf/envelope.ergo",
+      "decl": "resultInfoOf",
+      "from": "case json.Absent:\n\t\toption.None",
+      "to": "case json.Absent:\n\t\toption.Some{NewResultInfo(\"\")}",
+      "rule": "An envelope without result_info decodes to ResultInfo None, not an empty ResultInfo; NextCursor cannot see the difference, only the full round trip does.",
+      "anchor": {
+        "tests": [
+          "modules/cloudflare/cf:law:DecodeEnvelopeSuccessRoundTrips"
+        ]
+      },
+      "killers": [
+        "modules/cloudflare/cf:law:DecodeEnvelopeSuccessRoundTrips"
+      ]
+    },
+    {
+      "name": "cf-stale-authorization-kept",
+      "origin": "V-DISTILLED-CF-ENVELOPE",
+      "file": "modules/cloudflare/cf/envelope.ergo",
+      "decl": "setHeader",
+      "from": "if strings.EqualFold(f.Name, name) {",
+      "to": "if false {",
+      "rule": "BearerTransport replaces a caller's stale Authorization header instead of appending a second one behind it.",
+      "anchor": {
+        "tests": [
+          "modules/cloudflare/cf:law:BearerTransportAttachesAuthAndForwards"
+        ]
+      },
+      "killers": [
+        "modules/cloudflare/cf:law:BearerTransportAttachesAuthAndForwards"
+      ]
+    },
+    {
+      "name": "cloudflare-r2-create-name-key",
+      "origin": "V-DISTILLED-CF-R2-EMIT",
+      "file": "modules/cloudflare/r2/r2.ergo",
+      "decl": "writeCreateBucketRequest",
+      "from": "\tps = cf.Field(ps, \"name\", v.Name, cf.Text)",
+      "to": "\tps = cf.Field(ps, \"bucket_name\", v.Name, cf.Text)",
+      "rule": "A request body member is written under the model's member name: a bucket's name goes in the body's name key, or the account's answer refuses the request. R2BucketLives.",
+      "anchor": {"tests": ["modules/cloudflare/memory:law:R2BucketLives"]},
+      "killers": ["modules/cloudflare/memory:law:R2BucketLives"]
+    },
+    {
+      "name": "cloudflare-r2-create-jurisdiction-header",
+      "origin": "V-DISTILLED-CF-R2-EMIT",
+      "file": "modules/cloudflare/r2/r2.ergo",
+      "decl": "CreateBucket",
+      "from": "\th = cf.PutBy(h, \"cf-r2-jurisdiction\", r.Jurisdiction, bucketsCreateRequestCfR2JurisdictionWire)",
+      "to": "\th = cf.PutBy(h, \"cf-r2-jurisdiction-x\", r.Jurisdiction, bucketsCreateRequestCfR2JurisdictionWire)",
+      "rule": "A create sends the cf-r2-jurisdiction header, which the answer's jurisdiction is: R2BucketLives reads the jurisdiction back.",
+      "anchor": {"tests": ["modules/cloudflare/memory:law:R2BucketLives"]},
+      "killers": ["modules/cloudflare/memory:law:R2BucketLives"]
+    },
+    {
+      "name": "cloudflare-r2-get-name-read",
+      "origin": "V-DISTILLED-CF-R2-EMIT",
+      "file": "modules/cloudflare/r2/r2.ergo",
+      "decl": "readGetBucketResponse",
+      "from": "\t\tName:         try b.MemberOf(\"name\", cf.TextOf),",
+      "to": "\t\tName:         try b.MemberOf(\"location\", cf.TextOf),",
+      "rule": "An output member is read from the model's member key: a bucket's name from name, not location. R2BucketLives compares the name read.",
+      "anchor": {"tests": ["modules/cloudflare/memory:law:R2BucketLives"]},
+      "killers": ["modules/cloudflare/memory:law:R2BucketLives"]
+    },
+    {
+      "name": "cloudflare-r2-list-cursor-dropped",
+      "origin": "V-DISTILLED-CF-R2-EMIT",
+      "file": "modules/cloudflare/r2/r2.ergo",
+      "decl": "ListBuckets",
+      "from": "\tq = cf.PutText(q, \"cursor\", r.Cursor)",
+      "to": "\tq = cf.PutText(q, \"cursor_x\", r.Cursor)",
+      "rule": "A listing sends the cursor it is given, so a second page is the page after it: R2PagesFollowTheCursor.",
+      "anchor": {"tests": ["modules/cloudflare/memory:law:R2PagesFollowTheCursor"]},
+      "killers": ["modules/cloudflare/memory:law:R2PagesFollowTheCursor"]
+    },
+    {
+      "name": "cloudflare-r2-list-filter-dropped",
+      "origin": "V-DISTILLED-CF-R2-EMIT",
+      "file": "modules/cloudflare/r2/r2.ergo",
+      "decl": "ListBuckets",
+      "from": "\tq = cf.PutText(q, \"name_contains\", r.NameContains)",
+      "to": "\tq = cf.PutText(q, \"name\", r.NameContains)",
+      "rule": "A listing sends its name filter under the model's query name: R2PagesFollowTheCursor's filtered page.",
+      "anchor": {"tests": ["modules/cloudflare/memory:law:R2PagesFollowTheCursor"]},
+      "killers": ["modules/cloudflare/memory:law:R2PagesFollowTheCursor"]
+    },
+    {
+      "name": "cloudflare-r2-delete-method-get",
+      "origin": "V-DISTILLED-CF-R2-EMIT",
+      "file": "modules/cloudflare/r2/r2.ergo",
+      "decl": "DeleteBucket",
+      "from": "let req = http.Request{Method: \"DELETE\", Path: \"/accounts/\" + r.AccountId + \"/r2/buckets/\" + r.BucketName,",
+      "to": "let req = http.Request{Method: \"GET\", Path: \"/accounts/\" + r.AccountId + \"/r2/buckets/\" + r.BucketName,",
+      "rule": "A delete sends DELETE, which removes the bucket; a GET leaves it, so the get after the delete still finds it: R2BucketLives.",
+      "anchor": {"tests": ["modules/cloudflare/memory:law:R2BucketLives"]},
+      "killers": ["modules/cloudflare/memory:law:R2BucketLives"]
+    },
+    {
+      "name": "cloudflare-dns-create-body-dropped",
+      "origin": "V-DISTILLED-CF-R2-EMIT",
+      "file": "modules/cloudflare/dns/dns.ergo",
+      "decl": "CreateRecord",
+      "from": "Body: http.Buffered{writeCreateRecordRequest(r)}",
+      "to": "Body: http.Buffered{\"\"}",
+      "rule": "A create sends its body; the account refuses a record with no name, type or ttl: DnsRecordLives.",
+      "anchor": {"tests": ["modules/cloudflare/memory:law:DnsRecordLives"]},
+      "killers": ["modules/cloudflare/memory:law:DnsRecordLives"]
+    },
+    {
+      "name": "cloudflare-dns-delete-id-dropped",
+      "origin": "V-DISTILLED-CF-R2-EMIT",
+      "file": "modules/cloudflare/dns/dns.ergo",
+      "decl": "DeleteRecord",
+      "from": "Path: \"/zones/\" + r.ZoneId + \"/dns_records/\" + r.DnsRecordId,",
+      "to": "Path: \"/zones/\" + r.ZoneId + \"/dns_records\",",
+      "rule": "A delete names the record in its path; without the id the route is a missing route: DnsRecordLives.",
+      "anchor": {"tests": ["modules/cloudflare/memory:law:DnsRecordLives"]},
+      "killers": ["modules/cloudflare/memory:law:DnsRecordLives"]
+    },
+    {
+      "name": "cloudflare-dns-list-per-page-key",
+      "origin": "V-DISTILLED-CF-R2-EMIT",
+      "file": "modules/cloudflare/dns/dns.ergo",
+      "decl": "ListRecords",
+      "from": "\tq = cf.PutFloat(q, \"per_page\", r.PerPage)",
+      "to": "\tq = cf.PutFloat(q, \"page_size\", r.PerPage)",
+      "rule": "A listing sends per_page under the model's query name; without it the account's page is its default: DnsListPages.",
+      "anchor": {"tests": ["modules/cloudflare/memory:law:DnsListPages"]},
+      "killers": ["modules/cloudflare/memory:law:DnsListPages"]
+    },
+    {
+      "name": "cloudflare-dns-list-type-key",
+      "origin": "V-DISTILLED-CF-R2-EMIT",
+      "file": "modules/cloudflare/dns/dns.ergo",
+      "decl": "ListRecords",
+      "from": "\tq = cf.PutBy(q, \"type\", r.Type, recordsListRequestTypeWire)",
+      "to": "\tq = cf.PutBy(q, \"rtype\", r.Type, recordsListRequestTypeWire)",
+      "rule": "A listing sends its type filter under the model's query name; without it every record type comes back: DnsListPages.",
+      "anchor": {"tests": ["modules/cloudflare/memory:law:DnsListPages"]},
+      "killers": ["modules/cloudflare/memory:law:DnsListPages"]
+    },
+    {
+      "name": "cloudflare-dns-union-key",
+      "origin": "V-DISTILLED-CF-R2-EMIT",
+      "file": "modules/cloudflare/memory/cloud.ergo",
+      "decl": "recordText",
+      "from": "cf.Pair{Key: x.Type + \"Record\", Value: cf.Object(ps)}",
+      "to": "cf.Pair{Key: x.Type, Value: cf.Object(ps)}",
+      "rule": "A DNS record answers in its type's union arm (ARecord, TXTRecord), which the client reads as that arm: DnsRecordLives matches the A arm.",
+      "anchor": {"tests": ["modules/cloudflare/memory:law:DnsRecordLives"]},
+      "killers": ["modules/cloudflare/memory:law:DnsRecordLives"]
+    }
+  ]
+}

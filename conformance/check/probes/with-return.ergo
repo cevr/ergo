@@ -1,0 +1,8 @@
+// want S109
+type Fault {}
+func f() string {
+	with context {} { return "ok" }
+	return "after"
+}
+func row() fails Fault    { return Fault{} }
+func main() needs Console { Console.Println("\(f())") }

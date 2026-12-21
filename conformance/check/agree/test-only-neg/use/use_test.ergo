@@ -1,0 +1,10 @@
+type Fact { n int }
+
+func helper(n int) int { n + 1 }
+
+func Twice(b Box) int { b.n * 2 }
+
+test UseReadsTheTestFile {
+	assert helper(1) == 2
+	assert Fact{n: 1}.n == 1
+}

@@ -1,0 +1,7 @@
+// ergo test runs the display.Policies laws here twice: against Fixed, made
+// by its generator, and under tables, so the laws also hold for the
+// provider as a with builds it.
+
+import idletimer/display
+
+let tables = context { display.Policies: Fixed }

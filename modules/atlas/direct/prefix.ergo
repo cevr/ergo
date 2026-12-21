@@ -1,0 +1,209 @@
+import exec
+import fs
+import fstest
+import github.com/cevr/ergo/modules/atlas/adapter
+import github.com/cevr/ergo/modules/atlas/queue
+import github.com/cevr/ergo/modules/atlas/subagent
+import github.com/cevr/ergo/modules/atlas/tools
+import jsonschema
+import llm
+import llm/memory
+import sync
+import time
+
+// SessionPrefix is the byte-invariant head of every request a direct session sends: the harness system text, the environment block and the tool declarations, in the order a provider caches them. A session opens it once and every later change appends a message, so every request of the session and of its subagents reuses one cached prefix.
+type SessionPrefix {
+	SystemText string,
+	EnvBlock   string,
+	ToolSpecs  []llm.ToolSpec,
+}
+
+// ContextUpdate is a mid-session context change as a provider sees it: the unchanged frozen prefix and the transcript with the change appended as its last message.
+type ContextUpdate {
+	Prefix   SessionPrefix,
+	Messages []llm.Message,
+}
+
+// ChildRequest is the opening of a subagent's session: the parent's exact frozen prefix and the role prompt that becomes its first message.
+type ChildRequest {
+	Prefix SessionPrefix,
+	Prompt string,
+}
+
+// SessionPrefixPolicy is the frozen-prefix contract of a direct session: the prefix is opened once, every turn and every subagent reuses its exact system text, environment block and tool declarations, and a mid-session update appends a message. FirstChangedSegment names where two requests first differ: 0 none, 1 tools, 2 system, 3 messages.
+type SessionPrefixPolicy {
+	OpenPrefix(systemText string, envBlock string, toolSpecs []llm.ToolSpec) SessionPrefix,
+	SubagentRequest(parent SessionPrefix, rolePrompt string) ChildRequest,
+	AppendContextUpdate(prefix SessionPrefix, messages []llm.Message, update string) ContextUpdate,
+	FirstChangedSegment(a SessionPrefix, b SessionPrefix, messagesChanged bool) int,
+
+	// SessionPrefixStaysFrozenAcrossTurnsAndSubagents: a session opens one prefix and every later request of it and of its subagents carries the same system text, environment block and tool declarations byte for byte; a mid-session update appends a message (segment 3), never a segment of the prefix; a subagent's role prompt is its first message over the parent's prefix; and each turn's stamp is one read of the session's clock, so TurnAtMs records the real elapsed time of a live session and the fixed readings of a scripted one.
+	law SessionPrefixStaysFrozenAcrossTurnsAndSubagents() {
+		let specs = []llm.ToolSpec{
+			llm.ToolSpec{Name: "read", Description: "Read lines of a workspace file", Input: jsonschema.NewEncoded([]string{"path"})},
+			llm.ToolSpec{Name: "shell", Description: "Run a command", Input: jsonschema.NewEncoded([]string{"command"})},
+		}
+		let prefix = OpenPrefix("You are a careful worker.", "\n\nworkspace: /repo\n", specs)
+		let oneTool = OpenPrefix("You are a careful worker.", "\n\nworkspace: /repo\n", []llm.ToolSpec{specs[0]})
+		let otherSystem = OpenPrefix("You are a careful worker!", "\n\nworkspace: /repo\n", specs)
+		let update = AppendContextUpdate(prefix, []llm.Message{llm.User{Text: "start"}}, "the workspace moved to /repo-2")
+		let child = SubagentRequest(prefix, "you are the implementor")
+		let samePrefix = update.Prefix.SystemText == prefix.SystemText && update.Prefix.EnvBlock == prefix.EnvBlock && sameToolSpecs(update.Prefix.ToolSpecs, prefix.ToolSpecs) && child.Prefix.SystemText == prefix.SystemText && child.Prefix.EnvBlock == prefix.EnvBlock && sameToolSpecs(child.Prefix.ToolSpecs, prefix.ToolSpecs)
+		let segmentsOk = samePrefix && FirstChangedSegment(prefix, prefix, false) == 0 && FirstChangedSegment(prefix, oneTool, false) == 1 && FirstChangedSegment(prefix, otherSystem, false) == 2 && FirstChangedSegment(prefix, update.Prefix, true) == 3 && firstUserText(update.Messages) == "start" && lastUserText(update.Messages) == "the workspace moved to /repo-2" && FirstChangedSegment(prefix, child.Prefix, false) == 0 && child.Prompt == "you are the implementor"
+		if !segmentsOk {
+			return false
+		}
+		let (mem, script, kport) = setupDirectTestEnv() catch { case fstest.BadFixture: return false }
+		let u = makeTestUsage()
+		let baseMs = int64(1700000000000)
+		let stepMs = int64(7000)
+		let clock = NewStepClock(baseMs, stepMs)
+		let parentModel = memory.NewScriptedModel([]memory.ScriptStep{
+			memory.ScriptReply{Text: "", Reasoning: "", ToolCalls: []llm.Call{llm.Call{Id: "r1", Name: "read", Arguments: "{\"path\":\"src/a.txt\"}"}}, Stop: llm.ToolUse, Usage: u},
+			memory.ScriptReply{Text: "parent done", Reasoning: "", ToolCalls: []llm.Call{}, Stop: llm.Ended, Usage: u},
+		})
+		let cfg = DirectConfig{..DefaultDirectConfig("/repo", adapter.CodexDirect, false, adapter.ModeYolo), SystemPrompt: "You are a careful worker.", EnvBlock: "\n\nworkspace: /repo\n"}
+		let initState = tools.NewToolState("th-root", subagent.TreeBounds{MaxDepth: 3, MaxFanOut: 4, MaxBudget: 8}, 1000)
+		let mut parentOk = false
+		let mut parentReqs []llm.Request = []llm.Request{}
+		with context { fs.Files: mem, fs.Writes: mem, exec.Runner: script, tools.Approver: tools.AlwaysApprove, tools.KernelPort: kport, llm.Model: parentModel, time.Clock: clock } {
+			let res = RunDirectLoop(cfg, "go", initState, queue.NewQueue("th-root")) catch { case DirectError: return false }
+			parentReqs = memory.RecordedRequests(parentModel)
+			parentOk = res.FinalText == "parent done" && sameStamps(res.TurnAtMs, []int64{baseMs, baseMs + stepMs}) && parentReqs.Len() == 2 && parentReqs[0].System == "You are a careful worker.\n\nworkspace: /repo\n" && parentReqs[1].System == parentReqs[0].System && sameToolSpecs(parentReqs[1].Tools, parentReqs[0].Tools) && firstUserText(parentReqs[0].Messages) == "go" && firstUserText(parentReqs[1].Messages) == "go"
+		}
+		if !parentOk {
+			return false
+		}
+		let childModel = memory.NewScriptedModel([]memory.ScriptStep{
+			memory.ScriptReply{Text: "child done", Reasoning: "", ToolCalls: []llm.Call{}, Stop: llm.Ended, Usage: u},
+		})
+		let mut childOk = false
+		let mut childReqs []llm.Request = []llm.Request{}
+		with context { fs.Files: mem, fs.Writes: mem, exec.Runner: script, tools.Approver: tools.AlwaysApprove, tools.KernelPort: kport, llm.Model: childModel, time.Clock: clock } {
+			let spec = SubagentRunSpec{ChildID: "child-1", Role: subagent.RoleImplementor, Prompt: "implement it", MaxTurns: 2}
+			let (stOk, childRes) = SpawnAndRunSubagent(cfg, initState, spec) catch { case DirectError: return false }
+			childReqs = memory.RecordedRequests(childModel)
+			childOk = childRes.FinalText == "child done" && subagent.ThreadMatchesParent(stOk.Tree, childRes.Thread) && sameStamps(childRes.TurnAtMs, []int64{baseMs + stepMs + stepMs}) && childReqs.Len() == 1 && childReqs[0].System == parentReqs[0].System && sameToolSpecs(childReqs[0].Tools, parentReqs[0].Tools) && firstUserText(childReqs[0].Messages) == "implement it"
+		}
+		parentOk && childOk
+	},
+}
+
+// FrozenPrefix is the one provider of the session prefix policy: the loop opens the prefix once and every request reuses it.
+type FrozenPrefix {} implements SessionPrefixPolicy
+
+// OpenPrefix freezes the harness system text, the environment block and the tool declarations of a session.
+func OpenPrefix(_ FrozenPrefix, systemText string, envBlock string, toolSpecs []llm.ToolSpec) SessionPrefix {
+	SessionPrefix{SystemText: systemText, EnvBlock: envBlock, ToolSpecs: toolSpecs}
+}
+
+// SubagentRequest opens a child session over the parent's exact prefix, the role prompt being its first message.
+func SubagentRequest(_ FrozenPrefix, parent SessionPrefix, rolePrompt string) ChildRequest {
+	ChildRequest{Prefix: parent, Prompt: rolePrompt}
+}
+
+// AppendContextUpdate keeps the frozen prefix and appends the update to the transcript, so no segment a provider cached changes.
+func AppendContextUpdate(_ FrozenPrefix, prefix SessionPrefix, messages []llm.Message, update string) ContextUpdate {
+	ContextUpdate{Prefix: prefix, Messages: messages.Append(llm.User{Text: update})}
+}
+
+// FirstChangedSegment is the first segment two requests of a session differ in: 0 none, 1 tools, 2 system, 3 messages. Tools ride before the system text in a provider's cache, so they are compared first.
+func FirstChangedSegment(_ FrozenPrefix, a SessionPrefix, b SessionPrefix, messagesChanged bool) int {
+	if !sameToolSpecs(a.ToolSpecs, b.ToolSpecs) {
+		return 1
+	}
+	if a.SystemText != b.SystemText || a.EnvBlock != b.EnvBlock {
+		return 2
+	}
+	if messagesChanged {
+		3
+	} else {
+		0
+	}
+}
+
+// RequestSystem is the system text every request of the session sends: the frozen system text followed by the frozen environment block, byte for byte.
+func RequestSystem(prefix SessionPrefix) string { prefix.SystemText + prefix.EnvBlock }
+
+// TurnNowMs is one read of the session clock in Unix milliseconds, the stamp of the turn that is starting.
+func TurnNowMs() int64 needs time.Clock { time.Milliseconds(time.Clock.Now()) }
+
+// StepClock is a deterministic time.Clock: its Nth read is baseMs + N*stepMs milliseconds, or the reading before it when that would fall, so no step makes it fall. A scripted run binds one so every turn's stamp is fixed; a process with no live gateway binds one too.
+type StepClock {
+	baseMs int64,
+	stepMs int64,
+	reads  sync.Ref[int64],
+	last   sync.Ref[int64],
+} implements time.Clock
+
+// NewStepClock is a StepClock whose first read is baseMs and whose reads are stepMs apart.
+func NewStepClock(baseMs int64, stepMs int64) StepClock {
+	StepClock{baseMs: baseMs, stepMs: stepMs, reads: sync.NewRef(int64(0)), last: sync.NewRef(baseMs)}
+}
+
+// Now is the StepClock's next reading, never before the one it gave before.
+func Now(c StepClock) time.Time {
+	let n = c.reads.Get()
+	c.reads.Set(n + int64(1))
+	let raw = c.baseMs + n*c.stepMs
+	let prev = c.last.Get()
+	let shown = if raw < prev { prev } else { raw }
+	c.last.Set(shown)
+	time.UnixMilli(shown)
+}
+
+// Elapsed is the time passed since t on the StepClock: Now().Sub(t), read as its own step.
+func Elapsed(c StepClock, t time.Time) duration { Now(c).Sub(t) }
+
+func sameToolSpecs(a []llm.ToolSpec, b []llm.ToolSpec) bool {
+	if a.Len() != b.Len() {
+		return false
+	}
+	let mut same = true
+	for i, s in a {
+		let t = b[i]
+		if s.Name != t.Name || s.Description != t.Description || jsonschema.TextOf(s.Input) != jsonschema.TextOf(t.Input) {
+			same = false
+		}
+	}
+	same
+}
+
+func sameStamps(a []int64, b []int64) bool {
+	if a.Len() != b.Len() {
+		return false
+	}
+	let mut same = true
+	for i, v in a {
+		if v != b[i] {
+			same = false
+		}
+	}
+	same
+}
+
+func lastUserText(messages []llm.Message) string {
+	if messages.Len() == 0 {
+		return ""
+	}
+	let last = messages[messages.Len()-1]
+	match last {
+	case llm.User as u:
+		u.Text
+	case llm.Assistant | llm.Result:
+		""
+	}
+}
+
+func firstUserText(messages []llm.Message) string {
+	if messages.Len() == 0 {
+		return ""
+	}
+	let first = messages[0]
+	match first {
+	case llm.User as u:
+		u.Text
+	case llm.Assistant | llm.Result:
+		""
+	}
+}

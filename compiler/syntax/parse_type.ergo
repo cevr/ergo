@@ -1,0 +1,1039 @@
+import strings
+
+// ---------------------------------------------------------------- names
+
+// parseIdent parses a name. A keyword is never a name.
+func parseIdent(p mut parser) uint32 {
+	if p.tk != Ident {
+		expected(p, "expected a name, found ")
+		return noNode
+	}
+	let id = identRow(p, p.i)
+	next(p)
+	id
+}
+
+// startsTypeName reports whether the current token starts a type name:
+// `name`, `pkg.name` or `go.name`.
+func startsTypeName(p mut parser) bool { p.tk == Ident || (p.tk == Go && peek(p, 1) == Period) }
+
+// parseQualifiedName parses `name`, `pkg.name` or `go.name`.
+func parseQualifiedName(p mut parser) uint32 {
+	let mut x = noNode
+	if p.tk == Go && peek(p, 1) == Period {
+		x = identRow(p, p.i)
+		next(p)
+	} else {
+		x = parseIdent(p)
+	}
+	if got(p, Period) {
+		let sel = parseIdent(p)
+		x = row(&p.t, KSelectorExpr, uint32(0), x, sel)
+	}
+	x
+}
+
+// ---------------------------------------------------------------- signatures and parameters
+
+// Where a type stands, which decides what a comma after the needs row of a
+// function type means.
+let ctxDecl = 0
+let ctxList = 1
+let ctxMember = 2
+
+// parseSignature parses `Params [Type] [fails …] [needs …] [takes …]`. lit
+// marks the parameters of a function literal (funcLitParams).
+func parseSignature(p mut parser, funcPos uint32, ctx int, lit bool) uint32 {
+	parseSignatureWith(p, funcPos, ctx, lit, none)
+}
+
+func factWordKind(p mut parser, j int) int {
+	if wordAt(p, j, "given") {
+		return FactGiven
+	}
+	if wordAt(p, j, "gives") {
+		return FactGives
+	}
+	if wordAt(p, j, "keeps") {
+		return FactKeeps
+	}
+	0
+}
+
+func tokKindAt(p mut parser, j int) uint8 {
+	if j < p.ntok {
+		return uint8(p.toks.kind[j])
+	}
+	EOF
+}
+
+func atDefectsAt(p mut parser, j int) bool {
+	if !wordAt(p, j, "defects") {
+		return false
+	}
+	let n = tokKindAt(p, j+1)
+	n == LBrace || n == Semicolon || n == Comma || n == RParen || n == RBrace || n == RBrack || n == Assign || n == Or || n == EOF || atFactClauseAt(p, j+1) || wordAt(p, j+1, "implements")
+}
+
+func atDefects(p mut parser) bool {
+	atDefectsAt(p, p.i)
+}
+
+func startsFactExpr(p mut parser, j int) bool {
+	let k = tokKindAt(p, j)
+	if k == Ident {
+		if atDefectsAt(p, j) {
+			return false
+		}
+		if wordAt(p, j, "implements") {
+			let after = tokKindAt(p, j+1)
+			if after == Ident || after == Go {
+				return false
+			}
+		}
+		if factWordKind(p, j) != 0 && startsFactExpr(p, j+1) {
+			return false
+		}
+		return true
+	}
+	if k == Go {
+		return tokKindAt(p, j+1) == Period
+	}
+	if k == LBrack {
+		let nextK = tokKindAt(p, j+1)
+		return nextK == RBrack || (nextK == Int && tokKindAt(p, j+2) == RBrack)
+	}
+	k == Int || k == Float || k == Duration || k == String || k == Rune || k == StringHead || k == LParen || k == Func || k == If || k == Match || k == With || k == Try || k == Add || k == Sub || k == Not || k == Xor || k == And || k == Mul
+}
+
+func atFactClauseAt(p mut parser, j int) bool {
+	factWordKind(p, j) != 0 && startsFactExpr(p, j+1)
+}
+
+func atFactClause(p mut parser) bool {
+	atFactClauseAt(p, p.i)
+}
+
+func parseFactExpr(p mut parser) uint32 {
+	let saved = p.exprLev
+	p.exprLev = -1
+	let x = parseExpr(p)
+	p.exprLev = saved
+	x
+}
+
+func parseFactClause(p mut parser) uint32 {
+	let fk = factWordKind(p, p.i)
+	let word = p.i
+	next(p)
+	let cond = parseFactExpr(p)
+	let mut whenPos = none
+	let mut wh = none
+	if fk == FactKeeps && isWord(p, "when") {
+		whenPos = someTok(p.i)
+		next(p)
+		wh = some(parseFactExpr(p))
+	}
+	mkFactClause(&p.t, mark(p.t), fk, word, cond, whenPos, wh)
+}
+
+// firstRowOf is the row index of the first row of kind k in p, or -1.
+func firstRowOf(p Parsed, k uint8) int {
+	for i in 0..p.Tree.n {
+		if p.Tree.kind[i] == k {
+			return i
+		}
+	}
+	-1
+}
+
+// KeepsClauseKeepsItsWhen: a keeps clause preserves its optional when guard.
+test KeepsClauseKeepsItsWhen {
+	let src = "func f(a int) int keeps Live(a) when a > 0 { a }\n"
+	let p = Parse(src)
+	let i = firstRowOf(p, KFactClause)
+	assert !p.Failed && i >= 0
+	let id = NodeAt(p.Tree, i)
+	assert fixed(p.Tree, uint32(i), 4, 3) != uint32(0)
+	assert src[NodePos(p, id):NodeEnd(p, id)] == "keeps Live(a) when a > 0"
+}
+
+// parseSignatureWith is parseSignature with tps, an operation's own type
+// parameters already parsed (some of a KFieldList), or none; they become
+// word 8 of the signature's row (GENERIC-OP).
+func parseSignatureWith(p mut parser, funcPos uint32, ctx int, lit bool, tps uint32) uint32 {
+	let params = parseParameters(p, ctx == ctxDecl, lit)
+	let rm = mark(p.t)
+	// In a declaration `implements Contract` can start immediately
+	// after the parameters. A result type named `implements` still works.
+	let claim = ctx == ctxDecl && atImplements(p) && (peek(p, 1) == Ident || peek(p, 1) == Go)
+	if atOldTakes(p, ctx) {
+		errorAt(p, pos(p), 5, oldTakesText)
+		return noNode
+	}
+	if startsType(p) && !claim && !atDefects(p) && !atFactClause(p) {
+		let ty = parseResultType(p, ctx)
+		pushW(&p.t, mkField(&p.t, mark(p.t), none, some(ty), none, none, none, none, none, none, none, none, none))
+	}
+	if p.tk == Fails {
+		let er = parseFails(p)
+		pushW(&p.t, mkField(&p.t, mark(p.t), none, some(er), none, none, none, none, none, none, none, none, none))
+	}
+	let mut results = none
+	if mark(p.t) > rm {
+		results = some(mkFieldList(&p.t, rm, none, none))
+	}
+	let mut nd = none
+	if p.tk == Needs {
+		nd = some(parseNeeds(p, ctx))
+	}
+	if isWord(p, "takes") {
+		errorAt(p, pos(p), 5, oldTakesText)
+		return noNode
+	}
+	let mut def = none
+	if atDefects(p) {
+		def = someTok(p.i)
+		next(p)
+	}
+	let m = mark(p.t)
+	for factWordKind(p, p.i) != 0 {
+		pushW(&p.t, parseFactClause(p))
+	}
+	mkFuncType(&p.t, m, none, funcPos, params, results, nd, def, tps)
+}
+
+// FactClausesParseInSignature: given, gives and keeps are parsed in a signature.
+test FactClausesParseInSignature {
+	let p = Parse("func f(a int) int given a > 0 gives a >= 0 keeps a != 0 { a }\n")
+	let i = firstRowOf(p, KFuncType)
+	assert !p.Failed && i >= 0 && items(p.Tree, uint32(i), 9) == 3
+	let ft = FuncTypeOf(p.Tree, NodeAt(p.Tree, i))
+	assert FactClauseOf(p.Tree, Item(p.Tree, ft.Facts, 0)).Kind == FactGiven
+	assert FactClauseOf(p.Tree, Item(p.Tree, ft.Facts, 1)).Kind == FactGives
+	assert FactClauseOf(p.Tree, Item(p.Tree, ft.Facts, 2)).Kind == FactKeeps
+}
+
+// FactWordsAreResultTypes: given, gives and keeps stay legal result type
+// names unless followed by a fact clause expression.
+test FactWordsAreResultTypes {
+	for w in []string{"given", "gives", "keeps"} {
+		let p = Parse("func f() " + w + " { " + w + "{} }\n")
+		let i = firstRowOf(p, KFuncType)
+		assert !p.Failed && i >= 0 && rowsOf(p, KFactClause) == 0
+		let res = fixed(p.Tree, uint32(i), 9, 4)
+		assert res != uint32(0)
+		let field = int(item(p.Tree, res-uint32(1), 0))
+		let ty = fixed(p.Tree, uint32(field), 11, 1)
+		assert ty != uint32(0) && NameText(p, NodeAt(p.Tree, int(ty)-1)) == w
+	}
+}
+
+func atOldTakes(p mut parser, ctx int) bool {
+	if !isWord(p, "takes") {
+		return false
+	}
+	let k = peek(p, 1)
+	if k == Ident {
+		return !wordAt(p, p.i+1, "implements") && !atDefectsAt(p, p.i+1) && factWordKind(p, p.i+1) == 0
+	}
+	ctx == ctxMember && (k == Comma || k == Semicolon || k == RBrace)
+}
+
+// parseResultType parses the one result type. A tuple ending in `error` is
+// Go's `(T, error)`.
+func parseResultType(p mut parser, ctx int) uint32 {
+	let t = parseType(p, ctx)
+	if kindAt(p, t) == KTupleExpr {
+		let last = lastItem(p.t, t, 2)
+		if identIs(p, last, "error") {
+			habit(p, nodePos(p, last), 5, habitErrorResult)
+		}
+	}
+	t
+}
+
+// parseFails parses `fails A | B[T]`.
+func parseFails(p mut parser) uint32 {
+	let e = want(p, Fails)
+	let m = mark(p.t)
+	pushW(&p.t, parseTypeName(p, "fails"))
+	for got(p, Or) {
+		pushW(&p.t, parseTypeName(p, "fails"))
+	}
+	rec(&p.t, KErrorRow, uint32(e), m)
+}
+
+// startsType reports whether the current token can start a type.
+func startsType(p mut parser) bool {
+	let k = p.tk
+	if k == Ident || k == LBrack || k == Mul || k == Mut || k == Func || k == LParen {
+		return true
+	}
+	if k == Go {
+		return peek(p, 1) == Period
+	}
+	k == KwMap || k == Chan || k == Struct || k == Interface || k == Arrow || k == Ellipsis
+}
+
+// parseNeeds parses `needs A | B`.
+func parseNeeds(p mut parser, ctx int) uint32 {
+	let n = want(p, Needs)
+	let m = mark(p.t)
+	parseRow(p, "needs")
+	if p.tk == Comma && (ctx == ctxDecl || (ctx == ctxMember && commaContinuesRow(p))) {
+		rowComma(p, pos(p), "needs")
+	}
+	rec(&p.t, KNeedsClause, uint32(n), m)
+}
+
+// parseRow pushes the names of a capability row, `A | B`.
+func parseRow(p mut parser, what string) {
+	if p.tk == LParen {
+		errorAt(p, pos(p), 1, "a capability row takes no parentheses: write "+what+" A | B")
+	}
+	pushW(&p.t, parseCapabilityName(p, what))
+	for got(p, Or) {
+		pushW(&p.t, parseCapabilityName(p, what))
+	}
+}
+
+func rowComma(p mut parser, at int, what string) {
+	errorAt(p, at, 1, "a capability row separates its names with |: write "+what+" A | B")
+}
+
+// commaContinuesRow reports whether the comma at the current token would
+// continue a member's row.
+func commaContinuesRow(p mut parser) bool {
+	let mut i = 1
+	let k = peek(p, i)
+	if k != Ident && !(k == Go && peek(p, i+1) == Period) {
+		return false
+	}
+	i = i + 1
+	if peek(p, i) == Period {
+		i = i + 2
+	}
+	let n = peek(p, i)
+	if n == Comma || n == RBrace || n == Semicolon {
+		return true
+	}
+	if n == LBrack {
+		return !opensCollection(p, i)
+	}
+	false
+}
+
+// entry is one parameter as read, before the list decides whether its
+// entries are named.
+type entry {
+	hasName   bool,
+	name      uint32,
+	nameTok   int,
+	typ       uint32,
+	comma     int,
+	own       uint32,
+	ambiguous bool,
+	wherePos  uint32,
+	where     uint32,
+	purePos   uint32,
+}
+
+func newEntry(typ uint32) entry {
+	entry{hasName: false, name: noNode, nameTok: -1, typ: typ, comma: -1, own: none, ambiguous: false, wherePos: none, where: none, purePos: none}
+}
+
+func named(name uint32, typ uint32) entry {
+	entry{hasName: true, name: name, nameTok: -1, typ: typ, comma: -1, own: none, ambiguous: false, wherePos: none, where: none, purePos: none}
+}
+
+func pushEnt(p mut parser, e entry) {
+	if p.entTop < p.ents.Len() {
+		p.ents[p.entTop] = e
+	} else {
+		p.ents = p.ents.Append(e)
+	}
+	p.entTop = p.entTop + 1
+}
+
+// entName is the name row of a named entry: an ambiguous `own`'s Ident row
+// is made when the list names it.
+func entName(p mut parser, e entry) uint32 {
+	if e.ambiguous {
+		return identRow(p, e.nameTok)
+	}
+	e.name
+}
+
+// parseParameters parses a parameter list with Go's grouping: either every
+// entry has a name (`a, b T` groups a and b) or none does. lit reads an
+// unnamed list as the untyped names of a function literal.
+func parseParameters(p mut parser, decl bool, lit bool) uint32 {
+	let open = want(p, LParen)
+	let saved = p.exprLev
+	p.exprLev = 1
+	let base = p.entTop
+	let mut comma = -1
+	for p.tk != RParen {
+		let mut e = parseParamEntry(p)
+		e.comma = comma
+		if e.hasName && atWhere(p) {
+			e.wherePos = someTok(p.i)
+			next(p)
+			e.where = some(parseExpr(p))
+		}
+		pushEnt(p, e)
+		if p.tk != Comma {
+			break
+		}
+		comma = p.i
+		next(p)
+	}
+	p.exprLev = saved
+	if p.tk != RParen {
+		expected(p, "expected \")\" or \",\", found ")
+	}
+	let closing = p.i
+	next(p)
+	let top = p.entTop
+	let mut isNamed = false
+	let mut ambiguous = false
+	for k in base..top {
+		let e = p.ents[k]
+		isNamed = isNamed || (e.hasName && !e.ambiguous)
+		ambiguous = ambiguous || e.ambiguous
+	}
+	isNamed = isNamed || (decl && ambiguous)
+	let lm = mark(p.t)
+	if !isNamed {
+		for k in base..top {
+			let e = p.ents[k]
+			let own = if e.ambiguous { someTok(e.nameTok) } else { e.own }
+			if lit && kindAt(p, e.typ) == KIdent {
+				let fm = mark(p.t)
+				pushW(&p.t, e.typ)
+				pushW(&p.t, mkField(&p.t, fm, none, none, none, none, none, none, none, none, none, own, none))
+			} else {
+				if lit && !p.litErr {
+					p.litErr = true
+					p.litPos = nodePos(p, e.typ)
+					p.litLen = nodeEnd(p, e.typ) - p.litPos
+				}
+				pushW(&p.t, mkField(&p.t, mark(p.t), none, some(e.typ), none, none, none, none, none, none, none, own, none))
+			}
+		}
+		p.entTop = base
+		return mkFieldList(&p.t, lm, someTok(open), someTok(closing))
+	}
+	let mut pm = lm
+	let mut npend = 0
+	for k in base..top {
+		let e = p.ents[k]
+		if !e.hasName {
+			if kindAt(p, e.typ) != KIdent {
+				needsComma(p, base, k-npend)
+				errorNode(p, e.typ, "mixed named and unnamed parameters")
+				break
+			}
+			pushW(&p.t, e.typ)
+			npend = npend + 1
+			continue
+		}
+		if e.where != none && npend > 0 {
+			errorAt(p, tpos(p, int(e.wherePos)-1), 5, "a where follows a parameter of one name: give "+identText(p, p.t.stack[pm])+" its own type")
+		}
+		pushW(&p.t, entName(p, e))
+		let own = if e.ambiguous { none } else { e.own }
+		let f = mkField(&p.t, pm, none, some(e.typ), none, none, none, none, e.where, e.wherePos, e.purePos, own, none)
+		pushW(&p.t, f)
+		pm = mark(p.t)
+		npend = 0
+	}
+	if npend > 0 && !p.failed {
+		needsComma(p, base, top-npend)
+		let last = p.t.stack[mark(p.t)-1]
+		let name = identText(p, last)
+		errorAt(p, nodePos(p, last), name.Len(), "mixed named and unnamed parameters: "+name+" has no type")
+	}
+	p.entTop = base
+	mkFieldList(&p.t, lm, someTok(open), someTok(closing))
+}
+
+// needsComma reports the comma spelling of a needs row in a named
+// parameter list, `f func() needs A, B`: the entries from at on (of the
+// list's entries from base) have no type, and the one before them is a
+// named parameter whose type ends in a needs row.
+// OwnAsParameterName: in a named list, own T is a parameter named own (q168).
+test OwnAsParameterName {
+	let p = Parse("func f(own Holder, x int) int { x }\n")
+	let i = firstRowOf(p, KField)
+	assert !p.Failed && i >= 0 && otok(fixed(p.Tree, uint32(i), 11, 9)) == -1
+	let fd = FieldOf(p.Tree, NodeAt(p.Tree, i))
+	assert Len(fd.Names) == 1 && NameText(p, Item(p.Tree, fd.Names, 0)) == "own"
+}
+
+func needsComma(p mut parser, base int, at int) {
+	if at == base {
+		return
+	}
+	let prev = p.ents[at-1]
+	let e = p.ents[at]
+	if !prev.hasName || !endsInNeeds(p, prev.typ) || !isCapabilityName(p, e.typ) {
+		return
+	}
+	rowComma(p, tpos(p, e.comma), "needs")
+}
+
+// endsInNeeds reports whether the type t ends in a needs row.
+func endsInNeeds(p mut parser, t uint32) bool {
+	let k = kindAt(p, t)
+	if k == KFuncType {
+		if fixed(p.t, t, 9, 6) != none || fixed(p.t, t, 9, 7) != none || items(p.t, t, 9) > 0 {
+			return false
+		}
+		if fixed(p.t, t, 9, 5) != none {
+			return true
+		}
+		let res = fixed(p.t, t, 9, 4)
+		if res != none && items(p.t, res-uint32(1), 2) > 0 {
+			let last = lastItem(p.t, res-uint32(1), 2)
+			let ty = fixed(p.t, last, 11, 1)
+			return ty != none && endsInNeeds(p, ty-uint32(1))
+		}
+		return false
+	}
+	if k == KStarExpr || k == KArrayType {
+		return endsInNeeds(p, p.t.a[int(t)])
+	}
+	false
+}
+
+// isCapabilityName reports whether x has the shape of a capability name:
+// `Name`, `pkg.Name` or `go.Name`.
+func isCapabilityName(p mut parser, x uint32) bool {
+	let k = kindAt(p, x)
+	k == KIdent || (k == KSelectorExpr && kindAt(p, p.t.a[int(x)]) == KIdent)
+}
+
+// atOwn reports the mode word `own` before a token that starts a type.
+func atOwn(p mut parser) bool {
+	if !isWord(p, "own") {
+		return false
+	}
+	let k = peek(p, 1)
+	if k == Ident || k == LBrack || k == Mul || k == Mut || k == Func || k == LParen {
+		return true
+	}
+	k == Go && peek(p, 2) == Period
+}
+
+func parseParamEntry(p mut parser) entry {
+	if atOwn(p) {
+		// `own T`: the mode before an unnamed parameter's type, or a
+		// parameter named own; parseParameters decides by the list.
+		let w = p.i
+		next(p)
+		let ty = parseType(p, ctxList)
+		return entry{hasName: true, name: noNode, nameTok: w, typ: ty, comma: -1, own: someTok(w), ambiguous: true, wherePos: none, where: none, purePos: none}
+	}
+	if p.tk != Ident {
+		return newEntry(parseType(p, ctxList))
+	}
+	let start = save(p)
+	let id = parseIdent(p)
+	if atOwn(p) {
+		let own = someTok(p.i)
+		next(p)
+		let mut e = named(id, parseType(p, ctxList))
+		e.own = own
+		return e
+	}
+	if p.tk == Comma || p.tk == RParen {
+		return newEntry(id)
+	}
+	if p.tk == Period {
+		restore(p, start)
+		return newEntry(parseType(p, ctxList))
+	}
+	if p.tk == LBrack {
+		let k1 = peek(p, 1)
+		if k1 == RBrack || k1 == Int || opensCollection(p, 0) {
+			return named(id, parseType(p, ctxList))
+		}
+		restore(p, start)
+		let t = parseType(p, ctxList)
+		if startsType(p) {
+			restore(p, start)
+			let id2 = parseIdent(p)
+			return named(id2, parseType(p, ctxList))
+		}
+		return newEntry(t)
+	}
+	let pp = pureClause(p)
+	if pp >= 0 {
+		let mut own = none
+		if atOwn(p) {
+			own = someTok(p.i)
+			next(p)
+		}
+		let mut e = named(id, parseType(p, ctxList))
+		e.purePos = someTok(pp)
+		e.own = own
+		return e
+	}
+	named(id, parseType(p, ctxList))
+}
+
+// pureClause reads the word `pure` after a parameter's name when a type
+// follows it, and returns its token, or -1.
+func pureClause(p mut parser) int {
+	if !isWord(p, "pure") {
+		return -1
+	}
+	let k = peek(p, 1)
+	if !(k == Ident || k == Func || k == LParen || (k == Go && peek(p, 2) == Period)) {
+		return -1
+	}
+	let at = p.i
+	next(p)
+	at
+}
+
+// PureClauseBeforeParameterType: pure between a name and its type is the clause.
+test PureClauseBeforeParameterType {
+	let p = Parse("func Apply(f pure func(x int) int, h int) int { h }\n")
+	let mut pureFields = 0
+	for i in 0..p.Tree.n {
+		if p.Tree.kind[i] == KField && fixed(p.Tree, uint32(i), 11, 8) != uint32(0) {
+			pureFields = pureFields + 1
+		}
+	}
+	assert !p.Failed && pureFields == 1
+}
+
+// ---------------------------------------------------------------- types
+
+// parseType parses a type.
+func parseType(p mut parser, ctx int) uint32 {
+	enter(p)
+	let t = parseType1(p, ctx)
+	leave(p)
+	t
+}
+
+func parseType1(p mut parser, ctx int) uint32 {
+	if isWord(p, "escaping") && peek(p, 1) == Func {
+		errorAt(p, pos(p), 8, oldEscapingText)
+		return noNode
+	}
+	if isWord(p, "entry") && peek(p, 1) == Func {
+		// `entry func(…)`: the contextual word marks the type of an
+		// entry's send.
+		let at = p.i
+		next(p)
+		let t = parseFuncType(p, ctx)
+		if !p.failed {
+			setFixed(&p.t, t, 9, 1, someTok(at))
+		}
+		return t
+	}
+	let k = p.tk
+	if k == Ident || k == Go {
+		if k == Go && peek(p, 1) != Period {
+			expected(p, "expected a type, found ")
+			return noNode
+		}
+		if isWord(p, "error") && peek(p, 1) == LBrack {
+			errorAt(p, tpos(p, p.i+1), 1, "unexpected \"[\" after error")
+			return noNode
+		}
+		let mut x = parseQualifiedName(p)
+		if p.tk == LBrack {
+			x = parseTypeArgs(p, x)
+		}
+		return mapType(p, x)
+	}
+	if k == LBrack {
+		let lb = p.i
+		next(p)
+		// `[N]T` is a fixed array of a decimal length; `[]T` a slice.
+		let mut n = none
+		if p.tk == Int {
+			n = someTok(p.i)
+			next(p)
+		} else if p.tk == Ellipsis {
+			habit(p, tpos(p, lb), 1, habitArray)
+			next(p)
+		} else if p.tk == RBrack || p.tk == Illegal {
+		} else {
+			expected(p, "expected \"]\" or an integer length, found ")
+			next(p)
+		}
+		if p.tk == RBrack || p.tk == Illegal {
+			next(p)
+		} else if n != none {
+			expected(p, "expected \"]\", found ")
+		}
+		let elt = parseType(p, ctx)
+		return row(&p.t, KArrayType, uint32(lb), elt, n)
+	}
+	// `mut T` is the borrow spelled as the write-in-place mode (q169;
+	// MODES-1): one KStarExpr row, whose token is `mut` instead of `*`.
+	if k == Mul || k == Mut {
+		let star = p.i
+		next(p)
+		let x = parseType(p, ctx)
+		return row(&p.t, KStarExpr, uint32(star), x, none)
+	}
+	if k == Func {
+		return parseFuncType(p, ctx)
+	}
+	if k == LParen {
+		let lp = p.i
+		next(p)
+		let saved = p.exprLev
+		p.exprLev = 1
+		let m = mark(p.t)
+		let first = parseType(p, ctxList)
+		if p.tk == Or {
+			errorAt(p, pos(p), 1, "a row takes no parentheses: write it bare, T[A | B]")
+		}
+		if p.tk != Comma {
+			p.exprLev = saved
+			let rp = want(p, RParen)
+			return row(&p.t, KParenExpr, uint32(lp), first, uint32(rp))
+		}
+		refuseSingleton(p)
+		pushW(&p.t, first)
+		for got(p, Comma) && p.tk != RParen {
+			pushW(&p.t, parseType(p, ctxList))
+		}
+		p.exprLev = saved
+		let rp = want(p, RParen)
+		return mkTuple(&p.t, m, someTok(lp), someTok(rp))
+	}
+	if k == Needs {
+		errorf(p, "expected a type, found \"needs\": "+needsKeywordText)
+		return noNode
+	}
+	if isKeyword(k) && typeStarts(peek(p, 1)) {
+		// A keyword followed by a type was meant as a parameter's or a
+		// field's name (`in []int`; PKG G5): say that it is a keyword.
+		let kw = tokenName(k)
+		errorf(p, "expected a type, found "+quote(kw)+": "+kw+" is a keyword and is not a name; choose another name")
+		return noNode
+	}
+	expected(p, "expected a type, found ")
+	noNode
+}
+
+// EntryPrefixBeforeFunc: entry before func is the entry type's prefix.
+test EntryPrefixBeforeFunc {
+	let p = Parse("func f(g func(send entry func(int))) {}\n")
+	let mut entries = 0
+	for i in 0..p.Tree.n {
+		if p.Tree.kind[i] == KFuncType && fixed(p.Tree, uint32(i), 9, 1) != uint32(0) {
+			entries = entries + 1
+		}
+	}
+	assert !p.Failed && entries == 1
+}
+
+// MutTypeKeepsItsToken: mut T is the borrow spelled mut, kept as written (q169).
+test MutTypeKeepsItsToken {
+	let p = Parse("func f(x mut Holder) int { 0 }\n")
+	let i = firstRowOf(p, KStarExpr)
+	assert !p.Failed && i >= 0 && TokText(p, int(p.Tree.tok[i])) == "mut"
+}
+
+// typeStarts reports whether a type may start with k: a name, a slice or
+// array, a pointer, or a function type (the Go parser's startsType).
+func typeStarts(k uint8) bool { k == Ident || k == LBrack || k == Mul || k == Mut || k == Func }
+
+// KeywordParameterSaysKeyword: a keyword where a parameter names itself is
+// reported as a keyword, not only as a missing type (PKG G5).
+test KeywordParameterSaysKeyword {
+	let out = lexOutcome("func count(in []int) int { 0 }\n", true)
+	assert strings.Contains(out, "\"in\"") && strings.Contains(out, "in is a keyword and is not a name; choose another name")
+}
+
+// KeywordBeforeMutSaysKeyword: a keyword before a mut type is still reported
+// as a keyword: mut starts a type, so own reads as the mode before mut T.
+test KeywordBeforeMutSaysKeyword {
+	let out = lexOutcome("func count(in mut Holder) int { 0 }\n", true)
+	assert strings.Contains(out, "\"in\"") && strings.Contains(out, "in is a keyword and is not a name; choose another name")
+}
+
+func parseFuncType(p mut parser, ctx int) uint32 {
+	let fn = want(p, Func)
+	if p.tk != LParen {
+		expected(p, "expected \"(\", found ")
+	}
+	parseSignature(p, someTok(fn), ctx, false)
+}
+
+// isMapForm reports `Map[K, V]` or `Map[K, V, H]`: an IndexExpr of two
+// or three indices on the name Map. The third is the Hashing provider by
+// which the Map finds its keys (CONSTRAINTS C5).
+func isMapForm(p mut parser, x uint32) bool {
+	kindAt(p, x) == KIndexExpr && (items(p.t, x, 2) == 2 || items(p.t, x, 2) == 3) && identIs(p, fixed(p.t, x, 2, 0), "Map")
+}
+
+// mapType turns `Map[K, V]` and `Map[K, V, H]` into a MapType, in place:
+// the two kinds share their record.
+func mapType(p mut parser, x uint32) uint32 {
+	if isMapForm(p, x) {
+		p.t.kind[int(x)] = KMapType
+	}
+	x
+}
+
+// parseTypeName parses `name`, `pkg.name` or `go.name` with optional type
+// arguments.
+func parseTypeName(p mut parser, what string) uint32 {
+	enter(p)
+	if !startsTypeName(p) {
+		if loud(p) {
+			expected(p, what+" names a type; expected a type name, found ")
+		} else {
+			errorf(p, "")
+		}
+		leave(p)
+		return noNode
+	}
+	if isWord(p, "error") && peek(p, 1) == LBrack {
+		errorAt(p, tpos(p, p.i+1), 1, "unexpected \"[\" after error")
+		leave(p)
+		return noNode
+	}
+	let mut x = parseQualifiedName(p)
+	if p.tk == LBrack {
+		x = parseTypeArgs(p, x)
+	}
+	leave(p)
+	mapType(p, x)
+}
+
+// parseCapabilityName parses the TypeName of a needs or context
+// key position.
+func parseCapabilityName(p mut parser, what string) uint32 {
+	enter(p)
+	if !startsTypeName(p) {
+		if loud(p) {
+			expected(p, what+" names a type; expected a type name, found ")
+		} else {
+			errorf(p, "")
+		}
+		leave(p)
+		return noNode
+	}
+	let mut x = parseQualifiedName(p)
+	if p.tk == LBrack {
+		x = parseTypeArgs(p, x)
+	}
+	leave(p)
+	x
+}
+
+func parseTypeArgs(p mut parser, x uint32) uint32 {
+	let lb = want(p, LBrack)
+	if p.tk == RBrack {
+		expected(p, "expected a type argument, found ")
+	}
+	let saved = p.exprLev
+	p.exprLev = 1
+	let m = mark(p.t)
+	for p.tk != RBrack {
+		pushW(&p.t, parseTypeArg(p))
+		if !got(p, Comma) {
+			break
+		}
+	}
+	p.exprLev = saved
+	let rb = want(p, RBrack)
+	mkIndex(&p.t, m, KIndexExpr, x, lb, rb)
+}
+
+// parseTypeArg parses one type argument: a type, or a row `A | B`.
+func parseTypeArg(p mut parser) uint32 {
+	let mut x = parseType(p, ctxList)
+	for p.tk == Or {
+		let op = p.i
+		next(p)
+		let y = parseTypeName(p, "a row")
+		x = row(&p.t, KBinaryExpr, uint32(op), x, y)
+	}
+	x
+}
+
+// RowInTypeKeepsEveryElement: a row type argument `A | B | ...` keeps
+// every element: each `|` is read as one binary type row.
+law RowInTypeKeepsEveryElement(n int) {
+	let rows = []string{"A | B", "A | B | C", "A | B | C | D"}
+	let k = ((n % 3) + 3) % 3
+	let p = Parse("func f(j Job[" + rows[k] + "]) {}\n")
+	if p.Failed {
+		return false
+	}
+	let mut bars = 0
+	for i in 0..p.Tree.n {
+		if p.Tree.kind[i] == KBinaryExpr && TokText(p, int(p.Tree.tok[i])) == "|" {
+			bars = bars + 1
+		}
+	}
+	bars == k+1
+}
+
+// RowInParenthesesSaysBare: a row argument in parentheses is a parse
+// failure whose message says to write it bare, `T[A | B]`.
+test RowInParenthesesSaysBare {
+	let p = Parse("func f(j Job[(A | B)]) {}\n")
+	assert p.Failed && p.Message == "a row takes no parentheses: write it bare, T[A | B]"
+}
+
+// ---------------------------------------------------------------- contexts
+
+// parseContextLit parses `context [fails …] [needs …] { entries }`:
+// the header's rows in a signature's order (parseSignature), fails before
+// needs (CTX-ROWS-1b).
+func parseContextLit(p mut parser) uint32 {
+	let c = want(p, KwContext)
+	if isWord(p, "provides") && (peek(p, 1) == Ident || peek(p, 1) == Go) {
+		errorAt(p, pos(p), 8, oldProvidesText)
+		return noNode
+	}
+	let mut fl = none
+	if p.tk == Fails {
+		fl = some(parseFails(p))
+	}
+	let mut nd = none
+	if p.tk == Needs {
+		nd = some(parseNeeds(p, ctxDecl))
+	}
+	if p.tk != LBrace {
+		expected(p, "expected \"{\" after context, found ")
+	}
+	let body = parseContextBody(p)
+	mkContextLit(&p.t, mark(p.t), c, fl, nd, body)
+}
+
+// ContextLiteralParsesFails: a context literal's fails row parses, before needs.
+test ContextLiteralParsesFails {
+	let p = Parse("func f() {\n\tlet c = context fails Missing needs Clock { Clock: Fixed{} }\n\t_ = c\n}\n")
+	let i = firstRowOf(p, KContextLit)
+	assert !p.Failed && i >= 0
+	assert fixed(p.Tree, uint32(i), 4, 1) != uint32(0) && fixed(p.Tree, uint32(i), 4, 2) != uint32(0)
+}
+
+// parseContextBody parses `{ entry, … }`.
+func parseContextBody(p mut parser) uint32 {
+	let lb = want(p, LBrace)
+	let saved = p.exprLev
+	p.exprLev = 0
+	let m = mark(p.t)
+	for p.tk != RBrace {
+		let doc = leadComment(p)
+		let mut replace = none
+		if isWord(p, "replace") && (peek(p, 1) == Ident || peek(p, 1) == Go) {
+			replace = someTok(p.i)
+			next(p)
+		}
+		let km = mark(p.t)
+		let key = parseCapabilityName(p, "a context entry")
+		if keysContinue(p) {
+			for got(p, Comma) {
+				pushW(&p.t, parseCapabilityName(p, "a context entry"))
+				if p.tk == Colon {
+					break
+				}
+			}
+		}
+		let mut assign = none
+		let mut value = none
+		if p.tk == Colon {
+			assign = someTok(p.i)
+			next(p)
+			value = some(parseExpr(p))
+		} else if replace != none {
+			expected(p, "expected \":\", found ")
+		}
+		pushW(&p.t, mkContextEntry(&p.t, km, doc, replace, key, assign, value))
+		if !got(p, Comma) {
+			break
+		}
+	}
+	p.exprLev = saved
+	if p.tk != RBrace {
+		expected(p, "expected \",\" or \"}\" in a context, found ")
+	}
+	let rb = p.i
+	next(p)
+	mkContextBody(&p.t, m, lb, rb)
+}
+
+// keysContinue reports whether the comma at the current token joins more
+// capability names to the entry: `, Name {, Name} :`.
+func keysContinue(p mut parser) bool {
+	let mut i = 0
+	for peek(p, i) == Comma {
+		i = i + 1
+		let k = peek(p, i)
+		if k != Ident && !(k == Go && peek(p, i+1) == Period) {
+			return false
+		}
+		i = i + 1
+		if peek(p, i) == Period {
+			i = i + 2
+		}
+		if peek(p, i) == LBrack {
+			let mut depth = 0
+			for {
+				let b = peek(p, i)
+				if b == LBrack {
+					depth = depth + 1
+				} else if b == RBrack {
+					depth = depth - 1
+				} else if b == EOF {
+					return false
+				}
+				if depth == 0 {
+					i = i + 1
+					break
+				}
+				i = i + 1
+			}
+		}
+		if peek(p, i) == Colon {
+			return true
+		}
+	}
+	false
+}
+
+test RetiredWordsAreNames {
+	for w in []string{"takes", "escaping", "provides"} {
+		assert lexOutcome("let "+w+" = 1\n", true) == "parsed"
+		assert lexOutcome("func f("+w+" int64) int64 { "+w+" }\n", true) == "parsed"
+		assert lexOutcome("type T { "+w+" int64 }\n", true) == "parsed"
+		assert lexOutcome("type "+w+" {}\n\nfunc f(x "+w+", g func("+w+") "+w+") "+w+" { g(x) }\n", true) == "parsed"
+		assert lexOutcome("func f() {\n\tlet "+w+" = 1\n\tuse("+w+")\n}\n", true) == "parsed"
+	}
+}
+
+test OldTakesNamesOwn {
+	assert lexOutcome("func keep(r R) Holder takes r {}\n", true) == "S001 22 "+oldTakesText
+	assert lexOutcome("func Close(r R) takes r {}\n", true) == "S001 16 "+oldTakesText
+	assert lexOutcome("type Ops {\n\tM() takes,\n}\n", true) == "S001 16 "+oldTakesText
+}
+
+test OldProvidesIsGone {
+	assert lexOutcome("let App = context provides A | B needs C { A: a }\n", true) == "S001 18 "+oldProvidesText
+	assert lexOutcome("func f() {\n\twith context provides A { A: a } { run() }\n}\n", true) == "S001 25 "+oldProvidesText
+	assert lexOutcome("let App = context needs C { provides: a }\n", true) == "parsed"
+}
+
+test OldEscapingNamesOwn {
+	assert lexOutcome("func f(g escaping func() int) {}\n", true) == "S001 9 "+oldEscapingText
+	assert lexOutcome("type T { run escaping func() int }\n", true) == "S001 13 "+oldEscapingText
+	assert lexOutcome("func give() escaping func() {\n\tfunc() {}\n}\n", true) == "S001 12 "+oldEscapingText
+}

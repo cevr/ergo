@@ -1,0 +1,395 @@
+// readerbench holds the counted probe of the decoders on the prelude's
+// Reader interface (PORT-WIRE-READERS R1), with a hand Go twin in
+// ../../testdata/control; the workloads are ../../record and ../../list
+// (ergo record of the native-route binary on benchmarks/wirereaders/record).
+//
+//	readerbench bench KIND N
+//
+// KIND record: a record's JSON read N times; KIND list: a list of four
+// records read N times. Each read opens the text with json.Open and
+// decodes it by take, whose reader is the Reader interface, so the
+// decoder that runs is the interface one (ergoDecode*), not the direct
+// one json.Decode takes. One unit is one read. KIND map, mapstream and
+// mapreplay read a Map of four keys N times (JSON-CURSOR-ALLOC), from a
+// json.Reader, a json.Stream and a codec.Replay; the workloads are
+// ../../map, ../../mapstream and ../../mapreplay. KIND omittable reads
+// a record with a missing or present optional field. KIND tagged reads
+// a union with the tag first or last in the object. KIND parsed reads a
+// by-name pair and a refinement. KIND nullable reads a tuple containing
+// null or its integer payload.
+
+import codec
+import io
+import json
+import os
+import strconv
+import strings
+import time
+
+type box { Label string, Count int, Tags []string, Weight float64 }
+
+type crate { Count int, Extra json.Optional[int] }
+
+type parcel[T] { Count int, Extra T }
+
+func takeParcel[T wire](r codec.Reader) parcel[T] fails wired[parcel[T]] needs wired[T] {
+	codec.Decode[parcel[T]](r)
+}
+
+type reading { At time.Time, Data json.Raw }
+
+let readingText = "{\"at\":\"2026-11-23T00:12:00Z\",\"data\":{ \"x\": [1, 2] }}"
+
+func wireLeafSum(n int) int64 {
+	let mut total int64 = 0
+	for _ in 0..n {
+		let r = json.Open(readingText, 0, 0) catch {
+		case _:
+			return -1
+		}
+		let v = codec.Decode[reading](r) catch {
+		case _:
+			return -1
+		}
+		total = total + v.At.UnixSeconds()%1000 + int64(v.Data.String().Len())
+	}
+	total
+}
+
+type Entry = Labelled | Unlabelled
+
+type Labelled { Count int, Label string }
+
+type Unlabelled { Count int }
+
+type PlainEntry { Count int }
+type NoteItem { Count int, Label string }
+
+func markRow(plain bool) int fails PlainEntry | NoteItem {
+	if plain {
+		return PlainEntry{Count: 0}
+	}
+	return NoteItem{Count: 0, Label: ""}
+}
+
+type Mode = Low | High
+type Low {}
+type High {}
+type BadMode { Value string }
+type Limit int where 0 <= it && it <= 99
+type Parsed { Mode Mode, Limit Limit }
+
+func takeDuo(r codec.Reader) (json.Nullable[int], int) fails wired[(json.Nullable[int], int)] {
+	codec.Decode[(json.Nullable[int], int)](r)
+}
+
+func nullableSum(n int) int {
+	let mut sum = 0
+	for i in 0..n {
+		let text = if i%2 == 0 { "[null,12]" } else { "[3,12]" }
+		let r = json.Open(text, 0, 0) catch {
+		case _:
+			return -1
+		}
+		let (first, second) = takeDuo(r) catch {
+		case _:
+			return -1
+		}
+		sum = sum + second
+		match first {
+		case json.Null:
+		case json.NonNull[int] as x:
+			sum = sum + x.Value
+		}
+	}
+	sum
+}
+
+func ParseMode(s string) Mode fails BadMode {
+	match s {
+	case "low":
+		Low
+	case "high":
+		High
+	case _:
+		BadMode{Value: s}
+	}
+}
+
+func Wire(m Mode) string {
+	match m {
+	case Low:
+		"low"
+	case High:
+		"high"
+	}
+}
+
+func takeParsed(r codec.Reader) Parsed fails wired[Parsed] {
+	codec.Decode[Parsed](r)
+}
+
+func parsedSum(n int) int {
+	let mut sum = 0
+	for i in 0..n {
+		let text = if i%2 == 0 { "{\"mode\":\"low\",\"limit\":12}" } else { "{\"limit\":3,\"mode\":\"high\"}" }
+		let r = json.Open(text, 0, 0) catch {
+		case _:
+			return -1
+		}
+		let p = takeParsed(r) catch {
+		case _:
+			return -1
+		}
+		sum = sum + int(p.Limit)
+		match p.Mode {
+		case Low:
+		case High:
+			sum = sum + 1
+		}
+	}
+	sum
+}
+
+func takeEntry(r codec.Reader) Entry fails wired[Entry] {
+	codec.Decode[Entry](r)
+}
+
+func taggedSum(n int) int {
+	let mut sum = 0
+	for i in 0..n {
+		let text = if i%2 == 0 {
+			"{\"count\":12,\"_tag\":\"Unlabelled\"}"
+		} else {
+			"{\"_tag\":\"Labelled\",\"label\":\"wood\",\"count\":3}"
+		}
+		let r = json.Open(text, 0, 0) catch {
+		case _:
+			return -1
+		}
+		let e = takeEntry(r) catch {
+		case _:
+			return -1
+		}
+		match e {
+		case Unlabelled as x:
+			sum = sum + x.Count
+		case Labelled as x:
+			sum = sum + x.Count + x.Label.Len()
+		}
+	}
+	sum
+}
+
+func readRow[T wire](_ json.Codec[T], r json.Reader) (T, bool) fails wired[T] needs wired[T] {
+	let member = try codec.Decode[T](r)
+	(member, true)
+}
+
+func rowSum(n int) int {
+	let mut sum = 0
+	for i in 0..n {
+		let text = if i%2 == 0 {
+			"{\"count\":12,\"_tag\":\"PlainEntry\"}"
+		} else {
+			"{\"_tag\":\"NoteItem\",\"label\":\"wood\",\"count\":3}"
+		}
+		let r = json.Open(text, 0, 0) catch {
+		case _:
+			return -1
+		}
+		let (e, _) = readRow(json.Codec[PlainEntry | NoteItem]{MaxBytes: 0, MaxDepth: 0}, r) catch {
+		case _:
+			return -1
+		}
+		match e {
+		case PlainEntry as x:
+			sum = sum + x.Count
+		case NoteItem as x:
+			sum = sum + x.Count + x.Label.Len()
+		}
+	}
+	sum
+}
+
+func takeCrate(r codec.Reader) crate fails wired[crate] {
+	codec.Decode[crate](r)
+}
+
+func omittableSum(n int, generic bool) int {
+	let mut sum = 0
+	for i in 0..n {
+		let text = if i%2 == 0 { "{\"count\":12}" } else { "{\"count\":12,\"extra\":3}" }
+		let r = json.Open(text, 0, 0) catch {
+		case _:
+			return -1
+		}
+		let c = if generic {
+			let p = takeParcel[json.Optional[int]](r) catch {
+			case _:
+				return -1
+			}
+			crate{Count: p.Count, Extra: p.Extra}
+		} else {
+			takeCrate(r) catch {
+			case _:
+				return -1
+			}
+		}
+		sum = sum + c.Count
+		match c.Extra {
+		case json.Absent:
+		case json.Present[int] as x:
+			sum = sum + x.Value
+		}
+	}
+	sum
+}
+
+let one = "{\"label\":\"crate\",\"count\":12,\"tags\":[\"wood\",\"heavy\"],\"weight\":30.5}"
+
+let four = "[" + one + "," + one + "," + one + "," + one + "]"
+
+func takeBox(r codec.Reader) box fails wired[box] {
+	codec.Decode[box](r)
+}
+
+func takeList(r codec.Reader) []box fails wired[[]box] {
+	codec.Decode[[]box](r)
+}
+
+// A Map of four keys (JSON-CURSOR-ALLOC): its decode keeps each key, so
+// each is a copy (stdlib.md json 2).
+let counts = "{\"crate\":12,\"barrel\":3,\"sack\":40,\"chest\":1}"
+
+func takeMap(r codec.Reader) Map[string, int] fails wired[Map[string, int]] {
+	codec.Decode[Map[string, int]](r)
+}
+
+// mapSum is the sum of the values of N reads of counts from the reader
+// mode names (json a json.Reader, stream a json.Stream over the text in
+// memory, replay a codec.Replay of its events), or -1 when one fails.
+func mapSum(mode string, n int) int {
+	let e = codec.NewEvents()
+	let first = json.Decode(json.Codec[Map[string, int]]{MaxBytes: 0, MaxDepth: 0}, counts) catch {
+	case _:
+		return -1
+	}
+	codec.Encode(first, e)
+	let events = codec.Recorded(e)
+	let mut sum = 0
+	for _ in 0..n {
+		let m = if mode == "stream" {
+			takeMap(json.NewStream(io.CutAt(counts, []int{}), 0, 0)) catch {
+			case _:
+				return -1
+			}
+		} else if mode == "replay" {
+			takeMap(codec.NewReplay(events)) catch {
+			case _:
+				return -1
+			}
+		} else {
+			let r = json.Open(counts, 0, 0) catch {
+			case _:
+				return -1
+			}
+			takeMap(r) catch {
+			case _:
+				return -1
+			}
+		}
+		for _, v in m {
+			sum = sum + v
+		}
+	}
+	sum
+}
+
+// valueSum is the count of members of N json.Decode reads of counts as a
+// json.Value: each Num keeps its own digits (stdlib.md json 2), or -1
+// when one fails.
+func valueSum(n int) int {
+	let mut sum = 0
+	for _ in 0..n {
+		let v = json.Decode(json.Codec[json.Value]{MaxBytes: 0, MaxDepth: 0}, counts) catch {
+		case _:
+			return -1
+		}
+		match v {
+		case json.Object as o:
+			sum = sum + o.Members.Len()
+		case _:
+		}
+	}
+	sum
+}
+
+// bench is the sum of the counts of N reads, or -1 when a read fails.
+func bench(kind string, n int) int {
+	if kind == "wire-leaves" {
+		return int(wireLeafSum(n))
+	}
+	if kind == "generic" {
+		return omittableSum(n, true)
+	}
+	if kind == "nullable" {
+		return nullableSum(n)
+	}
+	if kind == "parsed" {
+		return parsedSum(n)
+	}
+	if kind == "tagged" {
+		return taggedSum(n)
+	}
+	if kind == "row" {
+		return rowSum(n)
+	}
+	if kind == "omittable" {
+		return omittableSum(n, false)
+	}
+	if kind == "value" {
+		return valueSum(n)
+	}
+	if kind == "map" || kind == "mapstream" || kind == "mapreplay" {
+		return mapSum(strings.TrimPrefix(kind, "map"), n)
+	}
+	let mut sum = 0
+	for _ in 0..n {
+		let text = if kind == "list" { four } else { one }
+		let r = json.Open(text, 0, 0) catch {
+		case _:
+			return -1
+		}
+		if kind == "list" {
+			let bs = takeList(r) catch {
+			case _:
+				return -1
+			}
+			for b in bs {
+				sum = sum + b.Count
+			}
+		} else {
+			let b = takeBox(r) catch {
+			case _:
+				return -1
+			}
+			sum = sum + b.Count
+		}
+	}
+	sum
+}
+
+func main() fails os.Exit needs io.Console | os.Ambient {
+	with context { os.Process: os.NewHost() } {
+		let args = os.Process.Args()
+		if args.Len() != 3 {
+			return os.Exit{Code: 2, Message: "usage: readerbench bench KIND N"}
+		}
+		let n = strconv.Atoi(args[2]) catch {
+		case strconv.Malformed, strconv.OutOfRange:
+			return os.Exit{Code: 2, Message: "readerbench: N is not a count"}
+		}
+		io.Console.Println("\(bench(args[1], n))")
+	}
+}

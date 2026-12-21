@@ -1,0 +1,272 @@
+import base64
+import slices
+import strconv
+import strings
+
+// Kind is what a blocked record waits on the user for (OSC 7501's kind): an approval, an answer the user types, or a login, token or credential.
+type Kind = Permission{} | Question{} | Auth{}
+
+// Progress is how far a working or blocked record is: unknown (the page's indeterminate, no progress key), or a percentage (clamped to 0..100).
+type Progress = Unknown{} | Percent{N int}
+
+// State is a record's state on the terminal (OSC 7501's state key, Program Status revision 0.4): at rest, running, finished and not yet seen, waiting on the user, or failed and stopped.
+type State = Idle{} | Working{Progress Progress} | Done{} | Blocked{Kind Kind, Progress Progress} | Failed{}
+
+// Record is one record of the terminal's set: its id ("" for the root record; "/" makes a child), the program's app name, a short label, its state and its one-line message. Each report replaces its record whole.
+type Record {
+	ID    string,
+	App   string,
+	Title string,
+	State State,
+	Msg   string,
+}
+
+// Report is one OSC 7501 report: a record set, or the record ID cleared with every record beneath it ("" clears every record of the terminal).
+type Report = Set{Record Record} | Clear{ID string}
+
+// MaxMsg and MaxTitle are the page's limits on the decoded msg and title, in bytes.
+func MaxMsg() int { 2048 }
+
+// MaxTitle is the page's limit on a decoded title, in bytes.
+func MaxTitle() int { 192 }
+
+// Status is the OSC 7501 sequence of r: ESC ] 7501 ; pairs ESC \. Free text goes out as one line of valid UTF-8 (Line) in standard base64, so no byte of it reaches the terminal raw; an id, an app outside the page's sets are written into them (IDOf, AppOf); keys appear only where the page gives them meaning.
+func Status(r Report) string { "\x1b]7501;" + statusBody(r) + "\x1b\\" }
+
+func statusBody(r Report) string {
+	match r {
+	case Clear as c:
+		withID("state=clear", IDOf(c.ID))
+	case Set as s:
+		recordBody(s.Record)
+	}
+}
+
+func withID(body string, id string) string { if id == "" { body } else { body + ":id=" + id } }
+
+func recordBody(rec Record) string {
+	let mut body = withID("state="+StateName(rec.State), IDOf(rec.ID))
+	match rec.State {
+	case Blocked as b:
+		body = body + ":kind=" + KindName(b.Kind) + progressPair(b.Progress)
+	case Working as w:
+		body = body + progressPair(w.Progress)
+	case Idle, Done, Failed:
+	}
+	let app = AppOf(rec.App)
+	if app != "" {
+		body = body + ":app=" + app
+	}
+	let title = Line(rec.Title, MaxTitle())
+	if title != "" {
+		body = body + ":title=" + base64.Encode(base64.StdEncoding, title)
+	}
+	let msg = Line(rec.Msg, MaxMsg())
+	if msg != "" {
+		body = body + ":msg=" + base64.Encode(base64.StdEncoding, msg)
+	}
+	body
+}
+
+func progressPair(p Progress) string {
+	match p {
+	case Unknown:
+		""
+	case Percent as n:
+		":progress=" + strconv.Itoa(clampPercent(n.N))
+	}
+}
+
+func clampPercent(n int) int { if n < 0 { 0 } else if n > 100 { 100 } else { n } }
+
+// StateName is s as the page spells it.
+func StateName(s State) string {
+	match s {
+	case Idle:
+		"idle"
+	case Working:
+		"working"
+	case Done:
+		"done"
+	case Blocked:
+		"blocked"
+	case Failed:
+		"error"
+	}
+}
+
+// KindName is k as the page spells it.
+func KindName(k Kind) string {
+	match k {
+	case Permission:
+		"permission"
+	case Question:
+		"question"
+	case Auth:
+		"auth"
+	}
+}
+
+// Line is s as one line the page admits, at most max bytes: invalid UTF-8 becomes U+FFFD, and each control character (U+0000-U+001F, U+007F, U+0080-U+009F; newline and tab included) becomes a space; it is cut at a character's start.
+func Line(s string, max int) string {
+	let mut b = strings.NewBuilder()
+	for _, r in strings.ToValidUTF8(s, "\ufffd") {
+		let t = if isControl(r) { " " } else { r.RuneText() }
+		if b.Len()+t.Len() > max {
+			break
+		}
+		b.WriteString(t)
+	}
+	b.String()
+}
+
+func isControl(r rune) bool { r < rune(0x20) || r == rune(0x7f) || (r >= rune(0x80) && r <= rune(0x9f)) }
+
+func isNameByte(c byte) bool {
+	(c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || (c >= '0' && c <= '9') || c == '_' || c == '.' || c == '+' || c == '-'
+}
+
+// segmentOf is s in the page's segment set [A-Za-z0-9_.+-]{1,32}: each other byte becomes _, and it is cut at 32 bytes; "" stays "".
+func segmentOf(s string) string {
+	let mut b = strings.NewBuilder()
+	for i in 0..s.Len() {
+		if b.Len() == 32 {
+			break
+		}
+		if isNameByte(s[i]) {
+			b.WriteByte(s[i])
+		} else {
+			b.WriteByte('_')
+		}
+	}
+	b.String()
+}
+
+// AppOf is app in the page's app set, or "" (no app key) for an empty one.
+func AppOf(app string) string { segmentOf(app) }
+
+// IDOf is id in the page's id grammar: each "/"-separated segment in the segment set (an empty one is _), at most 8 levels and 128 bytes, dropping the deepest levels past either; "" stays "" (the root record).
+func IDOf(id string) string {
+	if id == "" {
+		return ""
+	}
+	let mut out = ""
+	let mut levels = 0
+	for _, part in strings.Split(id, "/") {
+		let seg = if part == "" { "_" } else { segmentOf(part) }
+		let next = if levels == 0 { seg } else { out + "/" + seg }
+		if levels == 8 || next.Len() > 128 {
+			break
+		}
+		out = next
+		levels = levels + 1
+	}
+	out
+}
+
+func statusKeys() []string { []string{"state", "id", "kind", "progress", "app", "title", "msg"} }
+
+func isID(id string) bool {
+	if id.Len() == 0 || id.Len() > 128 {
+		return false
+	}
+	let segs = strings.Split(id, "/")
+	if segs.Len() > 8 {
+		return false
+	}
+	for _, s in segs {
+		if s.Len() == 0 || s.Len() > 32 || segmentOf(s) != s {
+			return false
+		}
+	}
+	true
+}
+
+func progressOf(s State) Progress {
+	match s {
+	case Working as w:
+		w.Progress
+	case Blocked as b:
+		b.Progress
+	case Idle, Done, Failed:
+		Unknown
+	}
+}
+
+func textIs(sent Sent, key string, want string) bool {
+	let (v, has) = ValueOf(sent, key)
+	if !has {
+		return want == ""
+	}
+	let text = DecodeText(v) catch {
+	case Unreadable:
+		return false
+	}
+	text == want && want != ""
+}
+
+// StatusFollowsTheGrammar: every report of every record reads back by the page's grammar (ReadSent, the reference model) as OSC 7501 within its 4096-byte limit, with no key the page does not name and none twice; its state is the record's; kind is there exactly when it is blocked, progress exactly when a working or blocked record has a percentage (0..100); the id, app, title and message read back as IDOf, AppOf and Line make them.
+law StatusFollowsTheGrammar(r Record) {
+	let seq = Status(Set{r})
+	let sent = ReadSent(seq) catch {
+	case Unreadable:
+		return false
+	}
+	let mut keys = []string{}
+	for _, p in sent.Pairs {
+		if !slices.Contains(statusKeys(), p.Key) || slices.Contains(keys, p.Key) {
+			return false
+		}
+		keys = keys.Append(p.Key)
+	}
+	let (state, _) = ValueOf(sent, "state")
+	let (kind, hasKind) = ValueOf(sent, "kind")
+	let (progress, hasProgress) = ValueOf(sent, "progress")
+	let (id, hasID) = ValueOf(sent, "id")
+	let (app, hasApp) = ValueOf(sent, "app")
+	let kindOK = match r.State {
+	case Blocked as b:
+		hasKind && kind == KindName(b.Kind)
+	case Idle, Working, Done, Failed:
+		!hasKind
+	}
+	let progressOK = match progressOf(r.State) {
+	case Unknown:
+		!hasProgress
+	case Percent as n:
+		hasProgress && progress == strconv.Itoa(clampPercent(n.N))
+	}
+	let idOK = if IDOf(r.ID) == "" { !hasID } else { hasID && id == IDOf(r.ID) && isID(id) }
+	let appOK = if AppOf(r.App) == "" { !hasApp } else { hasApp && app == AppOf(r.App) }
+	sent.Number == "7501" && seq.Len() <= 4096 && state == StateName(r.State) && kindOK && progressOK && idOK && appOK && textIs(sent, "title", Line(r.Title, MaxTitle())) && textIs(sent, "msg", Line(r.Msg, MaxMsg()))
+}
+
+// FreeTextCannotInject: a message holding the bytes that end a pair, a value or the sequence (";", ":", "=", ESC, BEL, a newline) still reads back as one msg pair, Line of the text, and the sequence holds exactly the two ESCs of its opener and terminator; text with no control character and within the limit reads back exactly, and each control character as one space.
+law FreeTextCannotInject(a string, b string) {
+	let msg = a + ";:=\x1b\\\x07\n" + b
+	let seq = Status(Set{Record{ID: "", App: "atlas", Title: "", State: Idle, Msg: msg}})
+	let sent = ReadSent(seq) catch {
+	case Unreadable:
+		return false
+	}
+	let clean = Line(a, a.Len()) + ";:=" + Line(b, b.Len())
+	let exact = Status(Set{Record{ID: "", App: "atlas", Title: "", State: Idle, Msg: clean}})
+	let exactSent = ReadSent(exact) catch {
+	case Unreadable:
+		return false
+	}
+	let spaced = Line(a, MaxMsg()) + ";:= \\  " + Line(b, MaxMsg())
+	strings.Count(seq, "\x1b") == 2 && textIs(sent, "msg", Line(msg, MaxMsg())) && (clean.Len() > MaxMsg() || textIs(exactSent, "msg", clean)) && (spaced.Len() > MaxMsg() || textIs(sent, "msg", spaced))
+}
+
+// ClearNamesOnlyItsRecord: a clear reads back as state=clear with the record's id, or with no id (every record) for the root.
+law ClearNamesOnlyItsRecord(id string) {
+	let sent = ReadSent(Status(Clear{id})) catch {
+	case Unreadable:
+		return false
+	}
+	let (state, _) = ValueOf(sent, "state")
+	let (got, has) = ValueOf(sent, "id")
+	let idOK = if IDOf(id) == "" { !has } else { has && got == IDOf(id) }
+	state == "clear" && idOK && sent.Pairs.Len() == (if has { 2 } else { 1 })
+}

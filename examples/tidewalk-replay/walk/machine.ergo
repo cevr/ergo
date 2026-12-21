@@ -1,0 +1,72 @@
+import core
+import machines
+
+// Step is the machine's transition: a finished game ignores every move, a
+// blocked move is rejected and passes no turn, and any other move enters the
+// state that Evolve reaches from the events Decide records.
+func Step(g Game, m Move) machines.Decision[Game, core.Never] {
+	match g {
+	case Playing as p:
+		if Blocked(target(p.W.At, m)) {
+			return machines.Reject
+		}
+		let mut next = g
+		for e in Decide(g, m) {
+			next = Evolve(next, e)
+		}
+		return machines.Enter[Game]{Next: next}
+	case Won:
+		return machines.Ignore
+	case Drowned:
+		return machines.Ignore
+	}
+}
+
+// Tidewalk is the game as a machine: it starts at Start() and moves by Step.
+type Tidewalk machine[Game, Move] {
+	initial: Start(),
+	step:    Step,
+}
+
+// Word names a decision.
+func Word(d machines.Decision[Game, core.Never]) string {
+	match d {
+	case machines.Enter[Game]:
+		return "enter"
+	case machines.Stay[Game]:
+		return "stay"
+	case machines.Ignore:
+		return "ignore"
+	case machines.Reject:
+		return "reject"
+	}
+}
+
+// Word gives each of the four decisions its own name, whatever game an enter
+// or a stay carries.
+law WordNamesEachDecisionApart(pick uint8) {
+	let g = drawnGame(pick)
+	Word(machines.Enter[Game]{Next: g}) == "enter" && Word(machines.Stay[Game]{Next: g}) == "stay" && Word(machines.Ignore) == "ignore" && Word(machines.Reject) == "reject"
+}
+
+// drawnGame draws a game in play, won or drowned from pick.
+func drawnGame(pick uint8) Game {
+	let w = WalkOf(Start())
+	match pick % 3 {
+	case 0:
+		return Start()
+	case 1:
+		return Won{W: w}
+	case _:
+		return Drowned{W: w}
+	}
+}
+
+// Play plays a parsed move list from Start() and returns the last state.
+func Play(ms Moves) Game {
+	let mut g = Start()
+	for m in ms.All() {
+		g = machines.Next(g, Step(g, m))
+	}
+	return g
+}

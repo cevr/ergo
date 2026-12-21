@@ -1,0 +1,121 @@
+{
+  "about": "jobq's application mutants; each is judged by the example's tests, laws and explore leg (scripts/examples), not by a compiler test.",
+  "mutants": [
+    {
+      "name": "x8-jobq-len-then-pop",
+      "origin": "wf10/explorer/x8 (explored schedules)",
+      "file": "examples/jobq/pool/pool.ergo",
+      "from": "\tfor j in js.Values() {\n",
+      "to": "\tfor {\n\t\tif js.Len() == 0 {\n\t\t\treturn\n\t\t}\n\t\tlet j = try js.Pop()\n",
+      "rule": "A worker takes the next job in one step: a check of Len and a later Pop race with the other worker, which may take the last job between them.",
+      "anchor": {
+        "tests": [
+          "examples:jobq"
+        ]
+      },
+      "killers": [
+        "examples:jobq"
+      ]
+    },
+    {
+      "name": "jobq-backoff-adds-base",
+      "origin": "wf10 TESTS-EXAMPLES-JOBQ-EACH-KILL-A-ROW-OR-GO",
+      "file": "examples/jobq/jobs/job.ergo",
+      "from": "\t\td = d + d\n",
+      "to": "\t\td = d + p.Base\n",
+      "rule": "Each backoff wait is the one before it doubled, capped at Max (law BackoffDoublesToItsCap); BackoffGrows and BackoffIsCapped hold for a linear backoff too.",
+      "killers": [
+        "examples/jobq/jobs:law:BackoffDoublesToItsCap"
+      ]
+    },
+    {
+      "name": "jobq-retry-waits-next-backoff",
+      "origin": "wf10 TESTS-EXAMPLES-JOBQ-EACH-KILL-A-ROW-OR-GO",
+      "file": "examples/jobq/jobs/life.ergo",
+      "from": "Ready: at + Backoff(p, r.N)}}",
+      "to": "Ready: at + Backoff(p, r.N+1)}}",
+      "rule": "The retry after failed try n is ready its backoff Backoff(p, n) after the failure, so a job that recovers succeeds at the sum of its tries and waits (law AFlakyJobSucceeds); RetryWaitsItsBackoff only bounds the wait from below.",
+      "killers": [
+        "examples/jobq/jobs:law:AFlakyJobSucceeds"
+      ]
+    },
+    {
+      "name": "jobq-finish-while-queued-ignored",
+      "origin": "wf10 TESTS-EXAMPLES-JOBQ-EACH-KILL-A-ROW-OR-GO",
+      "file": "examples/jobq/jobs/life.ergo",
+      "from": "\tcase (Queued, Finish):\n\t\tmachines.Reject\n",
+      "to": "\tcase (Queued, Finish):\n\t\tmachines.Ignore\n",
+      "rule": "A finish that reaches a job still waiting in the queue is refused, not ignored (law StepRefusesAWrongQueue).",
+      "killers": [
+        "examples/jobq/jobs:law:StepRefusesAWrongQueue"
+      ]
+    },
+    {
+      "name": "jobq-bucket-starts-a-token-short",
+      "origin": "wf10 TESTS-EXAMPLES-JOBQ-EACH-KILL-A-ROW-OR-GO",
+      "file": "examples/jobq/limit/bucket.ergo",
+      "from": "\tBucket{Burst: b, Every: every, tokens: b, since: at}\n",
+      "to": "\tBucket{Burst: b, Every: every, tokens: b - 1, since: at}\n",
+      "rule": "A full bucket lets a whole burst start at once (law ABurstThenOneEach); RateHolds and NeverOverBurst are upper bounds and hold for a bucket a token short.",
+      "killers": [
+        "examples/jobq/limit:law:ABurstThenOneEach"
+      ]
+    },
+    {
+      "name": "jobq-nextat-a-tick-late",
+      "origin": "wf10 TESTS-EXAMPLES-JOBQ-EACH-KILL-A-ROW-OR-GO",
+      "file": "examples/jobq/limit/bucket.ergo",
+      "from": "\tr.since + r.Every\n",
+      "to": "\tr.since + r.Every + 1ns\n",
+      "rule": "NextAt names the first time a token is there, not a later one (law NextAtWaitsForTheToken); NextAtHasAToken holds for any later time.",
+      "killers": [
+        "examples/jobq/limit:law:NextAtWaitsForTheToken"
+      ]
+    },
+    {
+      "name": "jobq-pool-one-worker-too-many",
+      "origin": "wf10 TESTS-EXAMPLES-JOBQ-EACH-KILL-A-ROW-OR-GO",
+      "file": "examples/jobq/pool/pool.ergo",
+      "from": "let workers = if c.Workers < 1 { 1 } else { c.Workers }",
+      "to": "let workers = if c.Workers < 1 { 1 } else { c.Workers + 1 }",
+      "rule": "A pool runs exactly Workers workers: each report is on a worker numbered 1 to Workers (law NoJobLostHolds).",
+      "killers": [
+        "examples/jobq/pool:law:NoJobLostHolds"
+      ]
+    },
+    {
+      "name": "jobq-pool-backoff-not-on-its-clock",
+      "origin": "wf10 TESTS-EXAMPLES-JOBQ-EACH-KILL-A-ROW-OR-GO",
+      "file": "examples/jobq/pool/pool.ergo",
+      "from": "\t\t\t\ttime.Scheduler.Sleep(wait)\n\t\t\t\tnow = now + wait\n",
+      "to": "\t\t\t\ttime.Scheduler.Sleep(wait)\n",
+      "rule": "A pool worker's clock moves by the backoff it slept, so the retry starts when the Life machine allows and the job ends as in sched's run (law AgreesWithTheVirtualRun); without it the retry is refused as too early and the job gives up.",
+      "killers": [
+        "examples/jobq/pool:law:AgreesWithTheVirtualRun"
+      ]
+    },
+    {
+      "name": "jobq-fourth-word-any",
+      "origin": "wf10 TESTS-EXAMPLES-JOBQ-EACH-KILL-A-ROW-OR-GO",
+      "file": "examples/jobq/cmd/jobq/main.ergo",
+      "from": "if cost < 0 || flaky < 0 || (fatal && w[3] != \"fatal\") {",
+      "to": "if cost < 0 || flaky < 0 {",
+      "rule": "A job line's fourth word is fatal or the line is refused: a typo such as fatall is not read as fatal (test RefusalsExit; no recorded case has a bad fourth word).",
+      "killers": [
+        "examples/jobq/cmd/jobq:RefusalsExit"
+      ]
+    },
+    {
+      "name": "jobq-pool-reports-out-of-order",
+      "origin": "wf10 TESTS-EXAMPLES-JOBQ-EACH-KILL-A-ROW-OR-GO",
+      "file": "examples/jobq/pool/pool.ergo",
+      "from": "int { a.ID - b.ID })",
+      "to": "int { b.ID - a.ID })",
+      "rule": "A pool run's reports are in the order of the jobs' IDs, whichever worker ends first (TwoWorkersDrainTheQueue, the test the explore leg searches; NoJobLostHolds holds it over shapes).",
+      "killers": [
+        "examples/jobq/pool:TwoWorkersDrainTheQueue",
+        "examples/jobq/pool:law:NoJobLostHolds"
+      ]
+    }
+  ]
+}

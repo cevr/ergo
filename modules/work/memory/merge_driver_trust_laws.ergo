@@ -1,0 +1,87 @@
+// MergeDriverFailureAndUntrustedDeriveRefuse: merge-file of a conflicting
+// class and a driver that ends with a non-zero status both answer
+// MergeConflict, and derive runs no command of work.toml before work trust
+// allows it. Each [[class]] line of work.toml says how a path merges
+// (merge.ergo).
+
+import exec
+import fs
+import fstest
+import github.com/cevr/ergo/modules/work/work
+import option
+import sync
+
+// ShellCalls is an exec.Runner that records the derived command it is
+// asked to run, answering status 0 without running a process; any other
+// command is NotFound.
+type ShellCalls { calls sync.Ref[[]string] } implements exec.Runner
+
+func NewShellCalls() ShellCalls { ShellCalls{calls: sync.NewRef([]string{})} }
+
+func Env(_ ShellCalls) Map[string, string] { Map[string, string]{} }
+
+func Run(s ShellCalls, c exec.Command) exec.Result fails exec.NotFound | exec.Denied | exec.Failed {
+	if shellScript(c) != "bun install --lockfile-only" {
+		return exec.NotFound{Name: c.Name}
+	}
+	s.calls.Set(s.calls.Get().Append(exec.Key(c)))
+	exec.Result{Status: 0, Stdout: "", Stderr: ""}
+}
+
+func Start(s ShellCalls, c exec.Command, streams exec.Streams) exec.Running fails exec.NotFound | exec.Denied | exec.Failed {
+	let r = try s.Run(c)
+	try exec.Script{Results: Map[string, exec.Result]{exec.Key(c): r}}.Start(c, streams)
+}
+
+func ShellCallCount(s ShellCalls) int { s.calls.Get().Len() }
+
+law MergeDriverFailureAndUntrustedDeriveRefuse(status int where 1 <= status && status <= 125) {
+	let conflictFiles = Map[string, string]{"m/b": "{\"a\": 1}\n", "m/o": "{\"a\": 2}\n", "m/t": "{\"a\": 3}\n"}
+	let conflictDisk = fstest.MemoryOf(try configuredFixture(conflictFiles, "", false))
+	let quiet = NewShellCalls()
+	let conflictTool = configuredTool(quiet, conflictDisk, conflictFiles)
+	let mut clash = false
+	let mut named = true
+	let _ = conflictTool.MergeFile("rows", theBase+"/m/b", theBase+"/m/o", theBase+"/m/t", work.MergeFileOptions{Path: option.Some[string]{Value: "f"}}) catch {
+	case work.MergeConflict as m:
+		clash = true
+		named = m.Path == "f"
+		work.FileMerged{Path: "", Class: "", Regenerate: false}
+	case work.BadClass, work.BadConfig, fs.NotFound, fs.Denied, fs.Failed:
+		return false
+	}
+	let driverConfig = "[[class]]\nmatch = \"*.txt\"\nkind = \"driver\"\ndriver = \"drv %A\"\n"
+	let driverFiles = Map[string, string]{"m/b.txt": "base\n", "m/o.txt": "ours\n", "m/t.txt": "theirs\n"}
+	let driverDisk = fstest.MemoryOf(try configuredFixture(driverFiles, driverConfig, true))
+	let d = NewDriver(driverDisk, "merged\n", status, "")
+	let driverTool = configuredTool(d, driverDisk, driverFiles)
+	let mut driverFailed = false
+	let _ = driverTool.MergeFile("auto", theBase+"/m/b.txt", theBase+"/m/o.txt", theBase+"/m/t.txt", work.MergeFileOptions{Path: option.Some[string]{Value: "f.txt"}}) catch {
+	case work.MergeConflict as m:
+		driverFailed = m.Path == "f.txt"
+		work.FileMerged{Path: "", Class: "", Regenerate: false}
+	case work.BadClass, work.BadConfig, fs.NotFound, fs.Denied, fs.Failed:
+		return false
+	}
+	let deriveConfig = "[[class]]\nmatch = \"bun.lock\"\nkind = \"derived\"\nby = \"bun install --lockfile-only\"\n"
+	let deriveFiles = Map[string, string]{"m/a.txt": "same\n"}
+	let deriveDisk = fstest.MemoryOf(try configuredFixture(deriveFiles, deriveConfig, false))
+	let probe = NewShellCalls()
+	let deriveTool = configuredTool(probe, deriveDisk, deriveFiles)
+	let c = work.ParseConfig(deriveConfig) catch {
+	case work.BadConfig:
+		return false
+	}
+	let tree = Map[string, string]{"a.txt": "same\n"}
+	let mut refused = false
+	let mut digest = ""
+	let _ = work.MergeTree(deriveTool, c, "/m/out", tree, tree, tree) catch {
+	case work.Untrusted as u:
+		refused = true
+		digest = u.Digest
+		work.TreeMerged{Conflicts: []string{}, Ran: []string{}}
+	case work.DeriveFailed, fs.Denied, fs.Failed:
+		return false
+	}
+	clash && named && ShellCallCount(quiet) == 0 && driverFailed && d.Ran() == []string{"driver"} && refused && digest == work.Digest(c) && ShellCallCount(probe) == 0
+}

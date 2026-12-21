@@ -1,0 +1,323 @@
+// Package wire is the Wayland wire format
+// (NATIVE-HOSTS; stdlib.md, UI window host 4): a message is an 8-byte header, the object id and then
+// the size in bytes (header included) in the high 16 bits over the opcode
+// in the low 16, both in the host's byte order (little-endian on every
+// Linux target Ergo builds for), and its arguments, each a multiple of 4
+// bytes. A string is its length with the trailing NUL, its bytes, the NUL
+// and zero padding to 4; an array is its length, its bytes and padding;
+// an fd travels beside the bytes (SCM_RIGHTS) and takes no byte. Client
+// object ids run from 1 to 0xFEFFFFFF and the compositor's from
+// 0xFF000000; a client id comes back only after wl_display.delete_id.
+//
+// This file is the contract alone; the codec and the id allocator live in
+// sibling files, and each binds its type's laws.
+
+import bits
+import strings
+
+// Fixed is Wayland's signed 24.8 fixed-point number: Raw / 256.
+type Fixed { Raw int32 }
+
+// ArgKind is the type of one argument in a message's signature.
+type ArgKind =
+	| IntKind{}
+	| UintKind{}
+	| FixedKind{}
+	| StringKind{}
+	| ArrayKind{}
+	| ObjectKind{}
+	| NewIdKind{}
+	| UntypedNewIdKind{}
+	| FdKind{}
+
+// Arg is one argument's value. An UntypedNewIdArg is wl_registry.bind's
+// new id, which carries its interface and version on the wire. An FdArg
+// takes the next descriptor beside the bytes.
+type Arg =
+	| IntArg{V int32}
+	| UintArg{V uint32}
+	| FixedArg{V Fixed}
+	| StrArg{V string}
+	| ArrayArg{V []byte}
+	| ObjArg{Id uint32}
+	| NewIdArg{Id uint32}
+	| UntypedNewIdArg{Iface string, Version uint32, Id uint32}
+	| FdArg{}
+
+// Message is one wire message: the object it is sent to or from, the
+// opcode, and its encoded arguments.
+type Message { Object uint32, Opcode uint16, Payload []byte }
+
+// Decoded is the first whole message of a buffer and the bytes after it.
+type Decoded { Message Message, Rest []byte }
+
+// Stream is the whole messages at the front of a buffer, in order, and
+// the bytes of the message not yet whole.
+type Stream { Messages []Message, Rest []byte }
+
+// Encoded is a signature's arguments as bytes and the descriptors they
+// send beside them.
+type Encoded { Bytes []byte, FDs int }
+
+// DecodedArgs is the arguments read from a payload and the descriptors
+// they took.
+type DecodedArgs { Args []Arg, FDs int }
+
+// ShortHeader is fewer than 8 bytes where a header must be.
+type ShortHeader {}
+
+// BadSize is a message size below 8, not a multiple of 4, or above 0xFFFF.
+type BadSize { Size int }
+
+// Truncated is a message or argument that runs past the bytes given.
+type Truncated {}
+
+// BadString is a string with no trailing NUL, or one with a NUL inside.
+type BadString {}
+
+// MissingFD is an fd argument with no descriptor left beside the bytes.
+type MissingFD {}
+
+// TrailingBytes is a payload with bytes after its signature's last
+// argument.
+type TrailingBytes {}
+
+// ArgMismatch is an argument whose value is not of its signature's kind,
+// or a signature and values of different lengths.
+type ArgMismatch { At int }
+
+// Exhausted is an allocator with no client id left.
+type Exhausted {}
+
+// headerSize is the bytes of a message header.
+let headerSize = 8
+
+// Codec reads and writes wire messages and their arguments.
+type Codec {
+	// Encode is m's header and payload; BadSize when the payload is not a
+	// multiple of 4 or the message passes 0xFFFF bytes.
+	Encode(m Message) []byte fails BadSize,
+	// DecodeOne reads the first message of buf.
+	DecodeOne(buf []byte) Decoded fails ShortHeader | BadSize | Truncated,
+	// Split reads every whole message at the front of buffered, as a
+	// socket reader does with bytes that end anywhere.
+	Split(buffered []byte) Stream fails BadSize,
+	// EncodeArgs writes args under kinds.
+	EncodeArgs(kinds []ArgKind, args []Arg) Encoded fails BadString | ArgMismatch,
+	// DecodeArgs reads kinds from payload, taking descriptors from the
+	// fds received beside it.
+	DecodeArgs(kinds []ArgKind, payload []byte, fds int) DecodedArgs fails Truncated | BadString | MissingFD | TrailingBytes,
+
+	// WireRoundTrips: a message decodes to itself, with nothing left.
+	law WireRoundTrips(object uint32, opcode uint16, words []uint32) {
+		let m = message(object, opcode, words)
+		let d = try DecodeOne(try Encode(m))
+		d.Message == m && d.Rest.Len() == 0
+	},
+
+	// ArgsRoundTrip: every argument kind, strings of every padding
+	// included, decodes to the values written and takes the descriptors
+	// they sent.
+	law ArgsRoundTrip(kinds []int, values []uint32, texts []string) {
+		let mut ks = []ArgKind{}
+		let mut args = []Arg{}
+		for i in 0..kinds.Len() {
+			let v = if i < values.Len() { values[i] } else { uint32(i) }
+			let t = if i < texts.Len() { texts[i] } else { "" }
+			let k = ((kinds[i] % 9) + 9) % 9
+			ks = ks.Append(kindOf(k))
+			args = args.Append(argOf(k, v, noNul(t)))
+		}
+		let e = try EncodeArgs(ks, args)
+		let d = try DecodeArgs(ks, e.Bytes, e.FDs)
+		d.Args == args && d.FDs == e.FDs && e.Bytes.Len()%4 == 0
+	},
+
+	// ConcatenatedMessagesStream: messages sent back to back and read in
+	// chunks cut anywhere come out whole, in order, with nothing left.
+	law ConcatenatedMessagesStream(objects []uint32, words []uint32, cuts []int) {
+		let mut sent = []Message{}
+		let mut all = []byte{}
+		for i in 0..objects.Len() {
+			let m = message(objects[i], uint16(i), words[0:i%(words.Len()+1)])
+			sent = sent.Append(m)
+			all = all.Concat(try Encode(m))
+		}
+		let mut got = []Message{}
+		let mut pending = []byte{}
+		let mut at = 0
+		for c in cuts.Append(all.Len()) {
+			let end = imin(all.Len(), at+((c%17)+17)%17)
+			pending = pending.Concat(all[at:end])
+			at = end
+			let s = try Split(pending)
+			got = got.Concat(s.Messages)
+			pending = s.Rest
+		}
+		let s = try Split(pending.Concat(all[at:all.Len()]))
+		got.Concat(s.Messages) == sent && s.Rest.Len() == 0
+	},
+
+	// EveryCutFails: every proper prefix of a message is refused, short of
+	// a header or truncated, and never read as a message.
+	law EveryCutFails(object uint32, opcode uint16, words []uint32) {
+		let e = try Encode(message(object, opcode, words))
+		for n in 0..e.Len() {
+			let _ = DecodeOne(e[0:n]) catch {
+			case ShortHeader:
+				if n >= headerSize {
+					return false
+				}
+				continue
+			case Truncated:
+				if n < headerSize {
+					return false
+				}
+				continue
+			case BadSize:
+				return false
+			}
+			return false
+		}
+		true
+	},
+
+	// BadHeaderSizeRejected: a header whose size is below 8 or not a
+	// multiple of 4 is BadSize, one larger than the bytes given is
+	// Truncated, and any other is read.
+	law BadHeaderSizeRejected(object uint32, size int, extra int) {
+		let s = ((size % 0x10000) + 0x10000) % 0x10000
+		let buf = header(object, s, 0).Concat([]byte{0}.Repeat(((extra % 64) + 64) % 64))
+		let _ = DecodeOne(buf) catch {
+		case BadSize:
+			return s < headerSize || s%4 != 0
+		case Truncated:
+			return s >= headerSize && s%4 == 0 && s > buf.Len()
+		case ShortHeader:
+			return false
+		}
+		s >= headerSize && s%4 == 0 && s <= buf.Len()
+	},
+}
+
+// message is a message whose payload is words, at most 64 of them.
+func message(object uint32, opcode uint16, words []uint32) Message {
+	let mut p = []byte{}
+	for i, w in words {
+		if i < 64 {
+			p = p.Concat(le32(w))
+		}
+	}
+	Message{Object: object, Opcode: opcode, Payload: p}
+}
+
+// header is a message header of object, size and opcode.
+func header(object uint32, size int, opcode int) []byte {
+	le32(object).Concat(le32(uint32(size)<<16 | uint32(opcode)&0xFFFF))
+}
+
+// le32 is v in little-endian bytes.
+func le32(v uint32) []byte {
+	[]byte{byte(v & 0xFF), byte((v >> 8) & 0xFF), byte((v >> 16) & 0xFF), byte((v >> 24) & 0xFF)}
+}
+
+func imin(a int, b int) int { if a < b { a } else { b } }
+
+// noNul is t without its NUL bytes: a wire string holds none.
+func noNul(t string) string { strings.ReplaceAll(t, "\x00", "") }
+
+// kindOf is the k-th argument kind.
+func kindOf(k int) ArgKind {
+	match k {
+	case 0:
+		IntKind
+	case 1:
+		UintKind
+	case 2:
+		FixedKind
+	case 3:
+		StringKind
+	case 4:
+		ArrayKind
+	case 5:
+		ObjectKind
+	case 6:
+		NewIdKind
+	case 7:
+		UntypedNewIdKind
+	case _:
+		FdKind
+	}
+}
+
+// argOf is a value of the k-th kind drawn from v and t.
+func argOf(k int, v uint32, t string) Arg {
+	match k {
+	case 0:
+		IntArg{V: bits.Signed32(v)}
+	case 1:
+		UintArg{V: v}
+	case 2:
+		FixedArg{V: Fixed{Raw: bits.Signed32(v)}}
+	case 3:
+		StrArg{V: t}
+	case 4:
+		ArrayArg{V: t.Bytes()}
+	case 5:
+		ObjArg{Id: v}
+	case 6:
+		NewIdArg{Id: v}
+	case 7:
+		UntypedNewIdArg{Iface: t, Version: v, Id: v}
+	case _:
+		FdArg
+	}
+}
+
+// IdAlloc hands out client object ids.
+type IdAlloc {
+	// Alloc is a client id no live object holds.
+	Alloc() uint32 fails Exhausted,
+	// Retire marks id destroyed by the client; it is not free yet.
+	Retire(id uint32),
+	// DeleteId is wl_display.delete_id: the compositor is done with id,
+	// which is free again.
+	DeleteId(id uint32),
+
+	// IdDeletedOnlyAfterAck: ids are client ids, live ids differ, and a
+	// retired id is not handed out again before its delete_id.
+	law IdDeletedOnlyAfterAck(n int, pick int) {
+		let k = ((n%16)+16)%16 + 1
+		let mut ids = []uint32{}
+		for _ in 0..k {
+			ids = ids.Append(try Alloc())
+		}
+		let gone = ids[((pick%k)+k)%k]
+		Retire(gone)
+		let mut fresh = []uint32{}
+		for _ in 0..k {
+			fresh = fresh.Append(try Alloc())
+		}
+		let all = ids.Concat(fresh)
+		for i, a in all {
+			if !clientId(a) {
+				return false
+			}
+			for j in 0..i {
+				if all[j] == a && a != gone {
+					return false
+				}
+			}
+		}
+		for f in fresh {
+			if f == gone {
+				return false
+			}
+		}
+		DeleteId(gone)
+		clientId(try Alloc())
+	},
+}
+
+// clientId is whether id is in the client's range.
+func clientId(id uint32) bool { id >= 1 && id <= 0xFEFFFFFF }

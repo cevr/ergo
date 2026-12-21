@@ -1,0 +1,151 @@
+import atlas/drill
+import exec
+import github.com/cevr/ergo/modules/atlas/land
+import fs
+import io
+import option
+import os
+import strings
+
+func writeUnitFiles(host fs.Host, files Map[string, string]) fails drill.DrillFailed {
+	with context { fs.Writes: host } {
+		for path, text in files {
+			let cut = strings.LastIndex(path, "/")
+			fs.Writes.MkdirAll(path.Slice(0, cut)) catch {
+			case fs.Denied, fs.Failed:
+				return drill.DrillFailed{Stage: "files", Reason: "cannot make the folder of \(path)"}
+			}
+			fs.Writes.WriteFile(path, text) catch {
+			case fs.NotFound, fs.Denied, fs.Failed:
+				return drill.DrillFailed{Stage: "files", Reason: "cannot write \(path)"}
+			}
+		}
+	}
+}
+
+func runUnitDrill(e Env) fails os.Exit needs os.Ambient | io.Console | go.Foreign {
+	if e.Parsed.Rest.Len() < 1 || e.Parsed.Rest.Len() > 2 || !e.Parsed.HasStoreFlag || e.Parsed.StorePath == ":memory:" || (e.Parsed.Rest.Len() == 2 && e.Parsed.Rest[1] != "heads" && e.Parsed.Rest[1] != "questions" && e.Parsed.Rest[1] != "rex") {
+		return failExit(2, "usage: atlas --store PATH unit-drill CONTROL [heads|questions|rex]")
+	}
+	let which = if e.Parsed.Rest.Len() == 2 { e.Parsed.Rest[1] } else { "" }
+	let exe = e.Process.Executable() catch {
+	case os.NoDir:
+		return failExit(1, "atlas unit-drill: cannot find its own executable")
+	}
+	let cwd = e.Process.Getwd() catch {
+	case os.NoWorkdir:
+		return failExit(1, "atlas unit-drill: no working directory")
+	}
+	let out = io.NewHost()
+	let rig = drill.UnitRig{Exe: exe, StorePath: e.Parsed.StorePath, Control: e.Parsed.Rest[0], Dir: "\(cwd)/unit"}
+	let host = fs.NewHost()
+	let env = e.Process.Environ()
+	let mut pass = exec.PathOf(env)
+	match env.Get("ATLAS_NOW") {
+	case option.Some[string] as now:
+		pass["ATLAS_NOW"] = now.Value
+	case option.None:
+	}
+	let run = exec.NewHost().InheritEnv(pass)
+	let token = match env.Get("OSC7577_TOKEN") {
+	case option.Some[string] as t:
+		t.Value
+	case option.None:
+		""
+	}
+	let write = func(files Map[string, string]) fails drill.DrillFailed { try writeUnitFiles(host, files) }
+	let drilled = func() fails drill.DrillFailed needs os.Ambient | io.Console | go.Foreign {
+		match which {
+		case "rex":
+			try drill.RexDrill(run, run, rig, token, write, out.Println)
+		case "heads":
+			try drill.HeadsDrill(run, rig, write, out.Println)
+		case "questions":
+			try drill.QuestionsDrill(run, run, rig, write, out.Println)
+		case _:
+			try drill.UnitDrill(run, run, rig, write, out.Println)
+		}
+	}
+	drilled() catch {
+	case drill.DrillFailed as f:
+		return failExit(1, "atlas unit-drill: \(f.Stage): \(f.Reason)")
+	}
+}
+
+func runPlanDrill(e Env) fails os.Exit needs os.Ambient | io.Console | go.Foreign {
+	if e.Parsed.Rest.Len() < 1 || e.Parsed.Rest.Len() > 2 || !e.Parsed.HasStoreFlag || e.Parsed.StorePath == ":memory:" {
+		return failExit(2, "usage: atlas --store PATH plan-drill CONTROL [cutover|parallel|pool|lanes|from]")
+	}
+	let which = if e.Parsed.Rest.Len() == 2 { e.Parsed.Rest[1] } else { "cutover" }
+	let exe = e.Process.Executable() catch {
+	case os.NoDir:
+		return failExit(1, "atlas plan-drill: cannot find its own executable")
+	}
+	let cwd = e.Process.Getwd() catch {
+	case os.NoWorkdir:
+		return failExit(1, "atlas plan-drill: no working directory")
+	}
+	let out = io.NewHost()
+	let rig = drill.UnitRig{Exe: exe, StorePath: e.Parsed.StorePath, Control: e.Parsed.Rest[0], Dir: "\(cwd)/plan"}
+	let host = fs.NewHost()
+	let env = e.Process.Environ()
+	let mut pass = exec.PathOf(env)
+	match env.Get("ATLAS_NOW") {
+	case option.Some[string] as now:
+		pass["ATLAS_NOW"] = now.Value
+	case option.None:
+	}
+	let run = exec.NewHost().InheritEnv(pass)
+	let date = "@\(e.Now() / int64(1000)) +0000"
+	let write = func(files Map[string, string]) fails drill.DrillFailed { try writeUnitFiles(host, files) }
+	let initRepo = func(origin string, tree Map[string, string]) fails drill.DrillFailed {
+		land.InitBase(run, host, origin, date, tree) catch {
+		case land.LandFailed as f:
+			return drill.DrillFailed{Stage: "repo", Reason: f.Reason}
+		}
+	}
+	let now = e.Now()
+	let drilled = func() fails drill.DrillFailed needs os.Ambient | io.Console | go.Foreign {
+		match which {
+		case "parallel":
+			try drill.ParallelDrill(run, run, rig, write, initRepo, out.Println)
+		case "pool":
+			try drill.PoolDrill(run, run, rig, now, write, initRepo, out.Println)
+		case "lanes":
+			try drill.LaneDrill(run, rig, write, initRepo, out.Println)
+		case "from":
+			try drill.FromDrill(run, rig, write, out.Println)
+		case _:
+			try drill.PlanDrill(run, run, rig, write, initRepo, out.Println)
+		}
+	}
+	if which != "cutover" && which != "parallel" && which != "pool" && which != "lanes" && which != "from" {
+		return failExit(2, "atlas plan-drill: no drill \(which): cutover, parallel, pool, lanes or from")
+	}
+	drilled() catch {
+	case drill.DrillFailed as f:
+		return failExit(1, "atlas plan-drill: \(f.Stage): \(f.Reason)")
+	}
+}
+
+func planDrillCommand() Command {
+	Command{
+		Name:  "plan-drill",
+		Usage: "atlas --store PATH plan-drill CONTROL [cutover|parallel|pool|lanes|from]",
+		Help:  "runs `serve --control` (passing on PATH and ATLAS_NOW), has the owner ask for plan p over RPC (four units on scripted providers: a, then b which requires it, c on its own, and d whose check always fails), and lets the daemon's worker run the orchestrator loop: two at once, a hold-down set by c's check and released by the owner, a cutover to `serve --take-over` in the middle of a's land, b landed after a, d stuck after its two rounds; it prints the plan's event list and the base's history. parallel: two units at once, one whose turn waits on a pipe while the other goes into a batch (a worker per running unit). pool: a plan waiting on the pool's limited account until its timer rings. lanes: three lanes of a scratch git repository landed by plan-run in process (one conflicting, one turning the gate red, one clean; the full tier owed). from: an orchestrate run's files read by `atlas plan-from`, as a process, into a plan file.",
+		Run:   func(e Env) fails os.Exit needs os.Ambient | io.Console | go.Foreign {
+			try runPlanDrill(e)
+		},
+	}
+}
+
+func unitDrillCommand() Command {
+	Command{
+		Name:  "unit-drill",
+		Usage: "atlas --store PATH unit-drill CONTROL [heads|questions|rex]",
+		Help:  "runs `serve --control` (passing on PATH, for the checks, and ATLAS_NOW), has the owner ask for unit greet over RPC (the call returns at once with its handle) and the daemon's worker run it on scripted providers (its implementor edits a file with a tool; a check fails once and passes after a second round; a check holds atlas down), shows a take-over refused while held, releases the hold (the worker goes on at its verifier on the other provider family, to ready), cuts over to `serve --take-over`, and reads the run there, handed back. heads: three briefs run by `unit-run` in process, two with the same edit and one a word apart, show that a ready head names the tree's bytes. questions: an implementor asks the orchestrator and the owner and goes on; the orchestrator's differing answer reaches round 2 as a revision, its answer to the owner's question is refused, the hand-back waits for the owner across a cutover, and the owner's answer ends the run. rex: the daemon runs on a terminal the drill opens (a stand-in for a Rex pane, OSC7577_TOKEN passed on) and the drill prints its Program Status and Program Resume reports as a unit goes working, blocked on the owner's question, working and done, and as the daemon is ended (SIGTERM) and restarted, then ended by the owner (SIGINT).",
+		Run:   func(e Env) fails os.Exit needs os.Ambient | io.Console | go.Foreign {
+			try runUnitDrill(e)
+		},
+	}
+}

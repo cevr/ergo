@@ -1,0 +1,25 @@
+// A member law's bare call sees an operation its type embeds from an
+// imported operation type, ahead of a package function of that name
+// (types.md, Laws 3).
+import core
+
+type View {
+	..core.Closer,
+	Reads() int,
+
+	law StaysOpenBeforeClose() {
+		let before = Reads()
+		Close()
+		Reads() == before
+	},
+}
+
+type a {} implements core.Closer
+
+func Close(_ a) {}
+
+type w {} implements View
+
+func Close(_ w) {}
+
+func Reads(_ w) int { 0 }

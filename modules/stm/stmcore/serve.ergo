@@ -1,0 +1,74 @@
+import machines
+import queue
+import sync
+import task
+
+// Server is a running transactional mailbox over a cell machine.
+type Server[E] {
+	inbox  queue.Queue[E],
+	worker task.Task[int],
+}
+
+func serveLoop[S, E, O](
+	at TxRef[S],
+	step func(s S, e E) machines.Decision[S, O],
+	inbox queue.Queue[E],
+	sink func(o O),
+) int {
+	for {
+		let e = inbox.Pop() catch { case queue.Closed: return 0 }
+		let d = Atomically(func() machines.Decision[S, O] fails Retrying needs Tx {
+			Deliver(step, at, e)
+		})
+		for o in Outputs(d) {
+			sink(o)
+		}
+	}
+	0
+}
+
+// Serve starts a task that pops signals from an inbox of capacity and
+// delivers each in its own transaction, forwarding outputs to sink after
+// each transaction commits.
+func Serve[S, E, O](
+	at TxRef[S],
+	step own func(s S, e E) machines.Decision[S, O],
+	capacity int,
+	sink own func(o O),
+) Server[E] {
+	let inbox = queue.New[E](capacity)
+	let worker = task.Go() { serveLoop(at, step, inbox, sink) }
+	Server[E]{inbox: inbox, worker: worker}
+}
+
+// Send enqueues signal e to s's inbox, failing queue.Closed after Stop.
+func Send[E](s Server[E], e E) fails queue.Closed { try s.inbox.Push(e) }
+
+// Stop ends s's inbox, processes queued signals, and waits for the worker.
+func Stop[E](s own Server[E]) {
+	s.inbox.End()
+	let _ = s.worker.Wait()
+}
+
+// ServeSinksAfterCommit: Serve delivers queued signals in order, forwards
+// emitted outputs only after the transaction has committed and released its
+// serial lock, and matches the pure machine state and outputs.
+law ServeSinksAfterCommit() {
+	let cell = NewTxRef(machState{0})
+	let outs = sync.NewRef([]int{})
+	let sawLockHeld = sync.NewRef(false)
+	let srv = Serve(cell, machStep, 8, func(o int) {
+		if txLocked() {
+			sawLockHeld.Set(true)
+		}
+		outs.Update(func(xs []int) []int { xs.Append(o) })
+	})
+	let sigs = []machSig{MSigEnter{2}, MSigEmit{3}, MSigTell{4}, MSigIgnore, MSigEmit{1}}
+	for sig in sigs {
+		Send(srv, sig) catch { case queue.Closed: return false }
+	}
+	Stop(srv)
+	let gotState = Atomically(func() machState fails Retrying needs Tx { cell.Load() })
+	let wantState, wantOuts, _ = runMachFold(sigs)
+	!sawLockHeld.Get() && gotState == wantState && outs.Get() == wantOuts
+}

@@ -1,0 +1,17 @@
+// The witness of AlwaysStmt and SometimesStmt (TestAcceptedNodesLower):
+// a law body's always and sometimes statements, which the test build runs
+// and the run build skips with the law.
+
+func double(n int) int {
+	n * 2
+}
+
+law DoubleIsEven(n int) {
+	always double(n) % 2 == 0
+	sometimes n > 0
+	double(n) == n + n
+}
+
+func main() needs Console {
+	Console.Println("\(double(21))")
+}

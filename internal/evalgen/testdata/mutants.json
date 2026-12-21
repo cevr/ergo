@@ -1,0 +1,81 @@
+{
+  "about": "Generated nested-range early-exit corpus mutants (wf10 RIFF-EVAL-AGREE-NESTED-RANGE-EXIT). Each is killed by the package's TestNestedRangeEarlyExitGeneratorChecksAndRunsOnStage0, which holds the generator to non-last return/fail/try exits and to its reference model.",
+  "mutants": [
+    {
+      "name": "evalgen-return-exits-last",
+      "origin": "wf10 RIFF-EVAL-AGREE-NESTED-RANGE-EXIT",
+      "file": "internal/evalgen/gen.go",
+      "from": "retIdx := int(seed % 2)",
+      "to": "retIdx := 3",
+      "rule": "A generated return exit lands on a non-last element.",
+      "killers": [
+        "internal/evalgen:TestNestedRangeEarlyExitGeneratorChecksAndRunsOnStage0"
+      ]
+    },
+    {
+      "name": "evalgen-fail-exits-last",
+      "origin": "wf10 RIFF-EVAL-AGREE-NESTED-RANGE-EXIT",
+      "file": "internal/evalgen/gen.go",
+      "from": "failIdx := int((seed / 2) % 2)",
+      "to": "failIdx := 2",
+      "rule": "A generated typed-failure exit lands on a non-last element.",
+      "killers": [
+        "internal/evalgen:TestNestedRangeEarlyExitGeneratorChecksAndRunsOnStage0"
+      ]
+    },
+    {
+      "name": "evalgen-try-inner-exits-last",
+      "origin": "wf10 RIFF-EVAL-AGREE-NESTED-RANGE-EXIT",
+      "file": "internal/evalgen/gen.go",
+      "from": "deepIdx, innerIdx := strategy/2, strategy%2",
+      "to": "deepIdx, innerIdx := strategy/2, 2",
+      "rule": "The try-propagated failure leaves the inner loop on a non-last element.",
+      "killers": [
+        "internal/evalgen:TestNestedRangeEarlyExitGeneratorChecksAndRunsOnStage0"
+      ]
+    },
+    {
+      "name": "evalgen-return-code-drift",
+      "origin": "wf10 RIFF-EVAL-AGREE-NESTED-RANGE-EXIT",
+      "file": "internal/evalgen/gen.go",
+      "from": "return acc*10 + 1",
+      "to": "return acc*10 + 9",
+      "rule": "The return helper's value is its accumulator after the matching element, as the reference model reads it.",
+      "killers": [
+        "internal/evalgen:TestNestedRangeEarlyExitGeneratorChecksAndRunsOnStage0"
+      ],
+      "anchor": {
+        "tests": [
+          "internal/evalgen:TestNestedRangeEarlyExitGeneratorChecksAndRunsOnStage0"
+        ]
+      }
+    },
+    {
+      "name": "evalgen-deep-code-drift",
+      "origin": "wf10 RIFF-EVAL-AGREE-NESTED-RANGE-EXIT",
+      "file": "internal/evalgen/gen.go",
+      "from": "return Exit{At: y, Code: acc*10 + 3}",
+      "to": "return Exit{At: y, Code: acc*10 + 30}",
+      "rule": "The two-deep helper's propagated failure carries the value the reference model computes.",
+      "killers": [
+        "internal/evalgen:TestNestedRangeEarlyExitGeneratorChecksAndRunsOnStage0"
+      ],
+      "anchor": {
+        "tests": [
+          "internal/evalgen:TestNestedRangeEarlyExitGeneratorChecksAndRunsOnStage0"
+        ]
+      }
+    },
+    {
+      "name": "evalgen-model-drift",
+      "origin": "wf10 RIFF-EVAL-AGREE-NESTED-RANGE-EXIT",
+      "file": "internal/evalgen/gen.go",
+      "from": "return (acc * 10) + 1",
+      "to": "return (acc * 10) + 11",
+      "rule": "The reference model computes the same value the generated Ergo program prints.",
+      "killers": [
+        "internal/evalgen:TestNestedRangeEarlyExitGeneratorChecksAndRunsOnStage0"
+      ]
+    }
+  ]
+}

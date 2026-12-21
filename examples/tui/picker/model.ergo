@@ -1,0 +1,244 @@
+// Package picker is the domain of the list picker: its modes, the machine
+// that moves it by keys, and the laws of each move. It knows nothing of
+// ANSI or the terminal.
+
+import machines
+import option
+import slices
+import strings
+import tui/keys
+
+// View is what both modes show: the items, the filter, and the cursor,
+// an index into the visible items.
+type View { Items []string, Filter string, Cursor int }
+
+// InterruptCancels: Ctrl-C ends the picker with no item, in every mode.
+law InterruptCancels(v View) {
+	for m in []Mode{Browsing{View: v}, Filtering{View: v}} {
+		match Step(m, keys.Interrupt) {
+		case machines.Done[Choice] as d:
+			if d.Output != Cancelled {
+				return false
+			}
+		case machines.Enter[Mode], machines.Stay[Mode], machines.Emit[Mode, Choice], machines.Tell[Mode, Choice], machines.Ignore, machines.Reject:
+			return false
+		}
+	}
+	true
+}
+
+// Mode is the picker's state: in Browsing the keys move and pick, in
+// Filtering they edit the filter. A machine's state is a union, and a
+// machine has no context apart from it, so each mode carries the View
+// (gap G-ex-c-16).
+type Mode = Browsing{View View} | Filtering{View View}
+
+// TypeThenDeleteIsNoChange: in Filtering, a typed character and then a
+// Backspace leave the filter as it was.
+law TypeThenDeleteIsNoChange(items []string, filter string, c string) {
+	let letter = if c.Len() == 0 || c[0] < 32 || c[0] >= 127 { "a" } else { strings.Slice(c, 0, 1) }
+	let start = Filtering{View: View{Items: items, Filter: filter, Cursor: 0}}
+	let o = Run(start, []keys.Key{keys.Char{Text: letter}, keys.Backspace})
+	ViewOf(Last(o)).Filter == filter
+}
+
+// Choice is how the picker ends: an item picked, or no item.
+type Choice = Picked{Item string} | Cancelled{}
+
+// Languages are the items when none are given: languages that compile to
+// another language.
+let Languages = []string{"Gleam", "ReScript", "Elixir", "Elm", "PureScript", "Fable", "Kotlin/JS", "Scala.js", "ClojureScript", "Haxe", "Nim", "Ergo"}
+
+// Start is the picker of items, browsing, with no filter.
+func Start(items []string) Mode { Browsing{View: View{Items: items, Filter: "", Cursor: 0}} }
+
+// ViewOf is the View of m, in either mode.
+func ViewOf(m Mode) View {
+	match m {
+	case Browsing as b:
+		b.View
+	case Filtering as f:
+		f.View
+	}
+}
+
+// Visible is the items whose text holds the filter, in any case, in order.
+func Visible(v View) []string {
+	let want = strings.ToLower(v.Filter)
+	let mut out = []string{}
+	for item in v.Items {
+		if strings.Contains(strings.ToLower(item), want) {
+			out = out.Append(item)
+		}
+	}
+	out
+}
+
+// VisibleIsTheMatches: the visible items are the items that hold the
+// filter, in any case, in their order. The filter is the one given, and a
+// half of an item in upper case, so the list is not empty.
+law VisibleIsTheMatches(items []string, filter string, n int) {
+	if !matches(items, filter) {
+		return false
+	}
+	if items.Len() == 0 {
+		return true
+	}
+	let item = items[(if n < 0 { -(n + 1) } else { n })%items.Len()]
+	matches(items, strings.ToUpper(strings.Slice(item, 0, item.Len()/2)))
+}
+
+// matches checks VisibleIsTheMatches for one filter, apart from Visible:
+// it walks the items and the visible list side by side.
+func matches(items []string, filter string) bool {
+	let shown = Visible(View{Items: items, Filter: filter, Cursor: 0})
+	let mut at = 0
+	for item in items {
+		if strings.Contains(strings.ToLower(item), strings.ToLower(filter)) {
+			if at >= shown.Len() || shown[at] != item {
+				return false
+			}
+			at = at + 1
+		}
+	}
+	at == shown.Len()
+}
+
+// APickIsVisible: what a run picks is an item visible in its last mode.
+law APickIsVisible(items []string, ks []keys.Key) { pickIsVisible(items, ks) && pickIsVisible(langs, ks) }
+
+// pickIsVisible checks APickIsVisible for one run.
+func pickIsVisible(items []string, ks []keys.Key) bool {
+	let o = Run(Start(items), ks)
+	match o.Choice {
+	case option.Some[Choice] as c:
+		match c.Value {
+		case Picked as p:
+			let v = ViewOf(Last(o))
+			let shown = Visible(v)
+			v.Cursor < shown.Len() && shown[v.Cursor] == p.Item
+		case Cancelled:
+			true
+		}
+	case option.None:
+		true
+	}
+}
+
+// Step is the move of m by k: Stay when the mode stays and its View
+// changes, Enter when the mode changes, Ignore when nothing changes,
+// Reject for a key that cannot act (Return on an empty list), and Done
+// when the picker ends. The match names every key in every mode.
+func Step(m Mode, k keys.Key) machines.Decision[Mode, Choice] {
+	match (m, k) {
+	case (Browsing as b, keys.Up):
+		browse(b.View, -1)
+	case (Browsing as b, keys.Down):
+		browse(b.View, 1)
+	case (Filtering as f, keys.Up):
+		filter(f.View, -1)
+	case (Filtering as f, keys.Down):
+		filter(f.View, 1)
+	case (Browsing as b, keys.Return):
+		let shown = Visible(b.View)
+		if shown.Len() == 0 {
+			return machines.Reject
+		}
+		machines.Done[Choice]{Output: Picked{Item: shown[b.View.Cursor]}}
+	case (Filtering as f, keys.Return):
+		machines.Enter[Mode]{Next: Browsing{View: f.View}}
+	case (Browsing, keys.Escape), (Browsing, keys.Interrupt), (Filtering, keys.Interrupt):
+		machines.Done[Choice]{Output: Cancelled}
+	case (Filtering as f, keys.Escape):
+		machines.Enter[Mode]{Next: Browsing{View: View{..f.View, Filter: "", Cursor: 0}}}
+	case (Browsing as b, keys.Char as c):
+		match c.Text {
+		case "/":
+			machines.Enter[Mode]{Next: Filtering{View: b.View}}
+		case "q":
+			machines.Done[Choice]{Output: Cancelled}
+		case "k":
+			browse(b.View, -1)
+		case "j":
+			browse(b.View, 1)
+		case _:
+			machines.Ignore
+		}
+	case (Filtering as f, keys.Char as c):
+		machines.Stay[Mode]{Next: Filtering{View: View{..f.View, Filter: f.View.Filter + c.Text, Cursor: 0}}}
+	case (Browsing, keys.Backspace):
+		machines.Ignore
+	case (Filtering as f, keys.Backspace):
+		if f.View.Filter == "" {
+			return machines.Ignore
+		}
+		machines.Stay[Mode]{Next: Filtering{View: View{..f.View, Filter: dropLast(f.View.Filter), Cursor: 0}}}
+	}
+}
+
+// FilterAsYouType: in Filtering each typed character joins the filter;
+// Return goes back to Browsing with the filter kept, Escape with the filter
+// and the cursor cleared.
+law FilterAsYouType(items []string, text string) {
+	let mut typed = ""
+	for i in 0..text.Len() {
+		if text[i] >= 32 && text[i] < 127 {
+			typed = typed + strings.Slice(text, i, i+1)
+		}
+	}
+	let filtering = Run(Start(items), slices.Concat([]keys.Key{keys.Char{Text: "/"}}, keys.Typed(typed)))
+	let v = ViewOf(Last(filtering))
+	if v.Filter != typed {
+		return false
+	}
+	let kept = ViewOf(Last(Run(Last(filtering), []keys.Key{keys.Return})))
+	let cleared = ViewOf(Last(Run(Last(filtering), []keys.Key{keys.Escape})))
+	kept.Filter == typed && cleared.Filter == "" && cleared.Cursor == 0
+}
+
+// Picker is the list picker as a machine. Its input is the items: it
+// starts browsing them and moves by Step, one key at a time, until a pick
+// or a cancel is Done.
+type Picker machine[Mode, keys.Key] {
+	initial: Start,
+	step:    Step,
+}
+
+// browse is Browsing with the cursor moved by, or Ignore.
+func browse(v View, by int) machines.Decision[Mode, Choice] {
+	match moved(v, by) {
+	case option.Some[View] as to:
+		machines.Stay[Mode]{Next: Browsing{View: to.Value}}
+	case option.None:
+		machines.Ignore
+	}
+}
+
+// filter is Filtering with the cursor moved by, or Ignore.
+func filter(v View, by int) machines.Decision[Mode, Choice] {
+	match moved(v, by) {
+	case option.Some[View] as to:
+		machines.Stay[Mode]{Next: Filtering{View: to.Value}}
+	case option.None:
+		machines.Ignore
+	}
+}
+
+// moved is v with the cursor by from where it is, when the visible items
+// reach there.
+func moved(v View, by int) option.Option[View] {
+	let to = v.Cursor + by
+	if to < 0 || to >= Visible(v).Len() {
+		return option.None
+	}
+	option.Some[View]{Value: View{..v, Cursor: to}}
+}
+
+// dropLast is text without its last character.
+func dropLast(text string) string {
+	let mut last = 0
+	for i, _ in text {
+		last = i
+	}
+	strings.Slice(text, 0, last)
+}

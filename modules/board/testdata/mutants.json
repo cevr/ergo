@@ -1,0 +1,1293 @@
+{
+  "about": "module board's domain, memory-store, sqlite-store, and import-boundary mutants; each is killed by a canonical law or test of modules/board.",
+  "mutants": [
+    {
+      "name": "board-grant-allows-denied-channel",
+      "origin": "BOARD-2",
+      "file": "modules/board/board/grants.ergo",
+      "from": "\t\t\t\tout = if isDenyRule(r) { []Permission{} } else { RuleAllows(r) }\n",
+      "to": "\t\t\t\tout = if isDenyRule(r) { AllPermissions() } else { RuleAllows(r) }\n",
+      "rule": "An explicit deny grant rule closes access to the matched channel pattern rather than granting permissions.",
+      "anchor": {
+        "tests": [
+          "modules/board/board:law:GrantRuleMatchesReference"
+        ]
+      },
+      "killers": [
+        "modules/board/board:law:GrantRuleMatchesReference"
+      ]
+    },
+    {
+      "name": "board-secret-scanner-skips-aws",
+      "origin": "BOARD-2",
+      "file": "modules/board/board/secrets.ergo",
+      "from": "\t\tmatchAwsKey(bs, pos),\n",
+      "to": "\t\tNone,\n",
+      "rule": "ScanSecret detects every supported credential shape including AWS access keys.",
+      "anchor": {
+        "tests": [
+          "modules/board/board:law:ScannerCatchesEverySeededSecret"
+        ]
+      },
+      "killers": [
+        "modules/board/board:law:ScannerCatchesEverySeededSecret"
+      ]
+    },
+    {
+      "name": "board-mentions-reads-code-span",
+      "origin": "BOARD-2",
+      "file": "modules/board/board/mentions.ergo",
+      "from": "\t\tif !inFence && !inInline && bs[i] == 64 {\n",
+      "to": "\t\tif bs[i] == 64 {\n",
+      "rule": "SettleMentions ignores @handles inside inline and fenced code spans.",
+      "anchor": {
+        "tests": [
+          "modules/board/board:law:MentionsInsideCodeIgnored"
+        ]
+      },
+      "killers": [
+        "modules/board/board:law:MentionsInsideCodeIgnored"
+      ]
+    },
+    {
+      "name": "board-idempotency-ignores-digest",
+      "origin": "BOARD-2",
+      "file": "modules/board/board/decide.ergo",
+      "from": "\t\tif e.Value.Digest != digest {\n\t\t\treturn IdempotencyConflict\n\t\t}\n",
+      "to": "\t\tif false && e.Value.Digest != digest {\n\t\t\treturn IdempotencyConflict\n\t\t}\n",
+      "rule": "Reusing an idempotency key within 24 hours with a different payload fails IdempotencyConflict.",
+      "anchor": {
+        "tests": [
+          "modules/board/board:law:IdempotencyConflictOnDifferentPayload"
+        ]
+      },
+      "killers": [
+        "modules/board/board:law:IdempotencyConflictOnDifferentPayload"
+      ]
+    },
+    {
+      "name": "board-apply-drops-reaction",
+      "origin": "BOARD-2",
+      "file": "modules/board/board/decide.ergo",
+      "from": "\tcase ReactionChanged as p:\n\t\tmatch next.Messages.Get(p.ID) {\n\t\tcase option.Some[Message] as m:\n\t\t\tlet updated = Message{..m.Value, Reactions: updateReaction(m.Value.Reactions, p.Emoji, p.Actor, p.Added)}\n\t\t\tState{..next, Messages: next.Messages.Put(p.ID, updated)}\n\t\tcase option.None:\n\t\t\tnext\n\t\t}\n",
+      "to": "\tcase ReactionChanged as p:\n\t\tlet _ = p\n\t\tnext\n",
+      "rule": "Apply folds ReactionChanged events into the message's projected Reactions map.",
+      "anchor": {
+        "tests": [
+          "modules/board/memory:TestBoardAgreesWithFold"
+        ]
+      },
+      "killers": [
+        "modules/board/memory:TestBoardAgreesWithFold"
+      ]
+    },
+    {
+      "name": "board-memory-skips-expected-check",
+      "origin": "BOARD-2",
+      "file": "modules/board/memory/store.ergo",
+      "from": "\t\tif expected != b.State.Version {\n",
+      "to": "\t\tif false && expected != b.State.Version {\n",
+      "rule": "Store.Commit fails StalePosition and changes nothing when expected is not the workspace version.",
+      "anchor": {
+        "tests": [
+          "modules/board/memory:law:board.Store.StalePositionChangesNothing"
+        ]
+      },
+      "killers": [
+        "modules/board/memory:law:board.Store.StalePositionChangesNothing"
+      ]
+    },
+    {
+      "name": "board-search-leaks-private-channel",
+      "origin": "BOARD-2",
+      "file": "modules/board/board/store.ergo",
+      "from": "\tif !Can(grants, q.Caller, m.Channel, PermRead) {\n\t\treturn false\n\t}\n",
+      "to": "\tif false && !Can(grants, q.Caller, m.Channel, PermRead) {\n\t\treturn false\n\t}\n",
+      "rule": "Store.Search never returns messages from a channel the caller cannot read.",
+      "anchor": {
+        "tests": [
+          "modules/board/memory:law:board.Store.SearchRespectsVisibilityAndMatches"
+        ]
+      },
+      "killers": [
+        "modules/board/memory:law:board.Store.SearchRespectsVisibilityAndMatches"
+      ]
+    },
+    {
+      "name": "board-task-skips-fence-check",
+      "origin": "BOARD-3",
+      "file": "modules/board/board/task.ergo",
+      "from": "\t\ttoken > 0 && token == t.Epoch && now < c.Claim.LeaseUntil\n",
+      "to": "\t\ttoken > 0 && now < c.Claim.LeaseUntil\n",
+      "rule": "Holder task operations require the current claim epoch token so a stalled worker cannot settle another worker's claim.",
+      "anchor": {
+        "tests": [
+          "modules/board/board:law:Task.ClaimLostChangesNothing"
+        ]
+      },
+      "killers": [
+        "modules/board/board:law:Task.ClaimLostChangesNothing"
+      ]
+    },
+    {
+      "name": "board-task-claim-ignores-ready",
+      "origin": "BOARD-3",
+      "file": "modules/board/board/task.ergo",
+      "from": "\t\tcase TaskReady:\n\t\tcase TaskClaimed:\n\t\t\treturn TaskClaimedRefusal\n",
+      "to": "\t\tcase TaskReady, TaskClaimed:\n",
+      "rule": "ClaimTask succeeds only while the task is ready, ensuring at most one winner in a claim race.",
+      "anchor": {
+        "tests": [
+          "modules/board/board:law:Task.OneWinner"
+        ]
+      },
+      "killers": [
+        "modules/board/board:law:Task.OneWinner"
+      ]
+    },
+    {
+      "name": "board-task-reopen-completed",
+      "origin": "BOARD-3",
+      "file": "modules/board/board/task.ergo",
+      "from": "\t\tmatch task.State {\n\t\tcase TaskFailed:\n\t\tcase _:\n\t\t\treturn NotFailed\n\t\t}\n",
+      "to": "\t\tmatch task.State {\n\t\tcase TaskFailed, TaskCompleted:\n\t\tcase _:\n\t\t\treturn NotFailed\n\t\t}\n",
+      "rule": "Completed tasks are final and cannot be reopened to complete a second time.",
+      "anchor": {
+        "tests": [
+          "modules/board/board:law:Task.CompletedOnce"
+        ]
+      },
+      "killers": [
+        "modules/board/board:law:Task.CompletedOnce"
+      ]
+    },
+    {
+      "name": "board-task-skips-trust-set",
+      "origin": "BOARD-3",
+      "file": "modules/board/board/task.ergo",
+      "from": "\t\tif !TrustedOwner(s, c.Caller, task.Owner) {\n\t\t\treturn TaskOwnerUntrusted{Owner: task.Owner}\n\t\t}\n",
+      "to": "\t\tif false && !TrustedOwner(s, c.Caller, task.Owner) {\n\t\t\treturn TaskOwnerUntrusted{Owner: task.Owner}\n\t\t}\n",
+      "rule": "ClaimTask refuses with TaskOwnerUntrusted whenever the task owner is outside the claimer's trust set.",
+      "anchor": {
+        "tests": [
+          "modules/board/board:law:TrustSetEnforcedAtClaim"
+        ]
+      },
+      "killers": [
+        "modules/board/board:law:TrustSetEnforcedAtClaim"
+      ]
+    },
+    {
+      "name": "board-task-plan-allows-cycle",
+      "origin": "BOARD-3",
+      "file": "modules/board/board/task.ergo",
+      "from": "\t\tif HasCycle(graph) {\n\t\t\treturn InvalidNeeds{Why: \"prerequisite cycle\"}\n\t\t}\n",
+      "to": "\t\tif false && HasCycle(graph) {\n\t\t\treturn InvalidNeeds{Why: \"prerequisite cycle\"}\n\t\t}\n",
+      "rule": "CreatePlan refuses any prerequisite graph containing a cycle with InvalidNeeds.",
+      "anchor": {
+        "tests": [
+          "modules/board/board:law:CyclicPlanRefused"
+        ]
+      },
+      "killers": [
+        "modules/board/board:law:CyclicPlanRefused"
+      ]
+    },
+    {
+      "name": "board-task-plan-allows-oversized",
+      "origin": "BOARD-3",
+      "file": "modules/board/board/task.ergo",
+      "from": "\t\tif c.Tasks.Len() > MaxPlanTasks {\n\t\t\treturn PlanTooLarge{Limit: MaxPlanTasks}\n\t\t}\n",
+      "to": "\t\tif false && c.Tasks.Len() > MaxPlanTasks {\n\t\t\treturn PlanTooLarge{Limit: MaxPlanTasks}\n\t\t}\n",
+      "rule": "CreatePlan refuses plans exceeding 15 tasks with PlanTooLarge.",
+      "anchor": {
+        "tests": [
+          "modules/board/board:law:OversizedPlanRefused"
+        ]
+      },
+      "killers": [
+        "modules/board/board:law:OversizedPlanRefused"
+      ]
+    },
+    {
+      "name": "board-task-prereq-readies-on-incomplete",
+      "origin": "BOARD-3",
+      "file": "modules/board/board/task.ergo",
+      "from": "\t\t\t\t\tif !IsTaskCompleted(d.Value.State) {\n\t\t\t\t\t\tallDone = false\n\t\t\t\t\t}\n",
+      "to": "\t\t\t\t\tif false && !IsTaskCompleted(d.Value.State) {\n\t\t\t\t\t\tallDone = false\n\t\t\t\t\t}\n",
+      "rule": "Completing one prerequisite readies a waiting dependent only when every other prerequisite is also completed.",
+      "anchor": {
+        "tests": [
+          "modules/board/board:law:PrerequisiteGraphMatchesReference"
+        ]
+      },
+      "killers": [
+        "modules/board/board:law:PrerequisiteGraphMatchesReference"
+      ]
+    },
+    {
+      "name": "board-sqlite-skips-expected-check",
+      "origin": "BOARD-4",
+      "file": "modules/board/sqlite/store.ergo",
+      "from": "\t\t\tif expected != actual {\n",
+      "to": "\t\t\tif false && expected != actual {\n",
+      "rule": "sqlite.Store.Commit checks the workspace version against expected inside BEGIN IMMEDIATE and fails StalePosition without mutating state.",
+      "anchor": {
+        "tests": [
+          "modules/board/sqlite:law:board.Store.StalePositionChangesNothing"
+        ]
+      },
+      "killers": [
+        "modules/board/sqlite:law:board.Store.StalePositionChangesNothing"
+      ]
+    },
+    {
+      "name": "board-sqlite-drops-projection-update",
+      "origin": "BOARD-4",
+      "file": "modules/board/sqlite/store.ergo",
+      "from": "\t\t\t\ttry applyProjectionTx(stamped)\n",
+      "to": "\t\t\t\tlet _ = stamped\n",
+      "rule": "sqlite.Store.Commit updates projection tables inside the same transaction as event append so Snapshot agrees with Fold.",
+      "anchor": {
+        "tests": [
+          "modules/board/sqlite:law:board.Store.SnapshotAgreesWithFold"
+        ]
+      },
+      "killers": [
+        "modules/board/sqlite:law:board.Store.SnapshotAgreesWithFold"
+      ]
+    },
+    {
+      "name": "board-sqlite-bypasses-schema-fence",
+      "origin": "BOARD-4",
+      "file": "modules/board/sqlite/schema.ergo",
+      "from": "\tif v != SchemaVersion {\n",
+      "to": "\tif false && v != SchemaVersion {\n",
+      "rule": "sqlite.Open refuses databases carrying an unknown or newer schema_version cleanly with StoreFailed.",
+      "anchor": {
+        "tests": [
+          "modules/board/sqlite:law:SqliteSuite.TestSqliteSchemaVersionFence"
+        ]
+      },
+      "killers": [
+        "modules/board/sqlite:law:SqliteSuite.TestSqliteSchemaVersionFence"
+      ]
+    },
+    {
+      "name": "board-sqlite-fts-skips-index",
+      "origin": "BOARD-4",
+      "file": "modules/board/sqlite/projection.ergo",
+      "from": "\t\tif !m.Deleted {\n",
+      "to": "\t\tif false && !m.Deleted {\n",
+      "rule": "Posting a non-deleted message populates messages_fts inside the same transaction so FTS5 Search returns matching hits.",
+      "anchor": {
+        "tests": [
+          "modules/board/sqlite:law:SqliteSuite.TestSqliteAgreesWithMemory"
+        ]
+      },
+      "killers": [
+        "modules/board/sqlite:law:SqliteSuite.TestSqliteAgreesWithMemory"
+      ]
+    },
+    {
+      "name": "board-sqlite-disables-import-guard",
+      "origin": "BOARD-4",
+      "file": "modules/board/boundary.ergo",
+      "from": "\t\t\t\tif isForbiddenStorageImportLine(line) {\n",
+      "to": "\t\t\t\tif false && isForbiddenStorageImportLine(line) {\n",
+      "rule": "CheckStorageImportBoundary catches forbidden sql or modules/sqlite imports outside sqlite/ and cmd/board/.",
+      "anchor": {
+        "tests": [
+          "modules/board:TestStorageImportBoundary"
+        ]
+      },
+      "killers": [
+        "modules/board:TestStorageImportBoundary"
+      ]
+    },
+    {
+      "name": "board-api-skips-data-sentence-check",
+      "origin": "BOARD-5",
+      "file": "modules/board/surfaces/surfaces.ergo",
+      "from": "\t\tif !strings.HasSuffix(d, board.DataNotice) {\n",
+      "to": "\t\tif false && !strings.HasSuffix(d, board.DataNotice) {\n",
+      "rule": "CheckToolDescriptions requires every generated MCP tool description to end with the mandatory spec section 5.1 data sentence.",
+      "anchor": {
+        "tests": [
+          "modules/board/surfaces:TestMcpToolDescriptionsEndWithDataSentence"
+        ]
+      },
+      "killers": [
+        "modules/board/surfaces:TestMcpToolDescriptionsEndWithDataSentence"
+      ]
+    },
+    {
+      "name": "board-api-skips-profile-input-guard",
+      "origin": "BOARD-5",
+      "file": "modules/board/surfaces/surfaces.ergo",
+      "from": "\t\t\t\t\t\tif keyLower == \"as\" || keyLower == \"profile\" {\n",
+      "to": "\t\t\t\t\t\tif false && (keyLower == \"as\" || keyLower == \"profile\") {\n",
+      "rule": "CheckSchemaForbidsAsAndProfile catches any MCP tool schema exposing an input named as or profile.",
+      "anchor": {
+        "tests": [
+          "modules/board/surfaces:TestMcpToolsNeverAcceptAsOrProfile"
+        ]
+      },
+      "killers": [
+        "modules/board/surfaces:TestMcpToolsNeverAcceptAsOrProfile"
+      ]
+    },
+    {
+      "name": "board-api-claim-untrusted-flag",
+      "origin": "BOARD-5",
+      "file": "modules/board/board/api.ergo",
+      "from": "\t\t\tTask:       taskViewOf(after, tr.Value, true),\n",
+      "to": "\t\t\tTask:       taskViewOf(after, tr.Value, false),\n",
+      "rule": "TasksClaim marks the claimed task view trusted: true after trust-set verification while read/list views remain trusted: false.",
+      "anchor": {
+        "tests": [
+          "modules/board/surfaces:TestClaimResultTrustedBoundary"
+        ]
+      },
+      "killers": [
+        "modules/board/surfaces:TestClaimResultTrustedBoundary"
+      ]
+    },
+    {
+      "name": "board-api-unauth-wrong-exit-code",
+      "origin": "BOARD-5",
+      "file": "modules/board/surfaces/surfaces.ergo",
+      "from": "\t\t\tcase boardapi.Unauthenticated:\n\t\t\t\t3\n",
+      "to": "\t\t\tcase boardapi.Unauthenticated:\n\t\t\t\t1\n",
+      "rule": "CliPolicy maps Unauthenticated to exit status 3 per spec section 6.",
+      "anchor": {
+        "tests": [
+          "modules/board/surfaces:TestCliPolicyCodes"
+        ]
+      },
+      "killers": [
+        "modules/board/surfaces:TestCliPolicyCodes"
+      ]
+    },
+    {
+      "name": "board-api-read-leaks-private-channel",
+      "origin": "BOARD-5",
+      "file": "modules/board/board/api.ergo",
+      "from": "\tif !Can(gs, s.caller, strings.TrimSuffix(chArg, \"/\"), PermRead) {\n\t\treturn NotFound{What: chArg}\n\t}\n",
+      "to": "\tif false && !Can(gs, s.caller, strings.TrimSuffix(chArg, \"/\"), PermRead) {\n\t\treturn NotFound{What: chArg}\n\t}\n",
+      "rule": "Read refuses private channels the caller cannot read with NotFound.",
+      "anchor": {
+        "tests": [
+          "modules/board/surfaces:TestReadRefusesPrivateChannel"
+        ]
+      },
+      "killers": [
+        "modules/board/surfaces:TestReadRefusesPrivateChannel"
+      ]
+    },
+    {
+      "name": "board-serve-bind-allows-wildcard",
+      "origin": "BOARD-6",
+      "file": "modules/board/serve/bind.ergo",
+      "decl": "ValidateBindAddr",
+      "from": "\tif !isAllowedHost(host) {\n",
+      "to": "\tif false && !isAllowedHost(host) {\n",
+      "rule": "ValidateBindAddr refuses wildcard and external bind addresses, admitting only loopback and tailnet hosts.",
+      "anchor": {
+        "tests": [
+          "modules/board/serve:TestBindGuardRefusesNonTailnet"
+        ]
+      },
+      "killers": [
+        "modules/board/serve:TestBindGuardRefusesNonTailnet"
+      ]
+    },
+    {
+      "name": "board-serve-wait-subscribes-at-head",
+      "origin": "BOARD-6",
+      "file": "modules/board/serve/waithub.ergo",
+      "decl": "WaitFor",
+      "from": "\tlet mut from = scanHead\n",
+      "to": "\tlet mut from = hubHead\n",
+      "rule": "WaitFor subscribes from the scanned head so events arriving between scan and registration are never missed.",
+      "anchor": {
+        "tests": [
+          "modules/board/serve:TestWaitHubScanRegisterRace"
+        ]
+      },
+      "killers": [
+        "modules/board/serve:TestWaitHubScanRegisterRace"
+      ]
+    },
+    {
+      "name": "board-serve-writer-skips-invariant-die",
+      "origin": "BOARD-6",
+      "file": "modules/board/serve/writer.ergo",
+      "decl": "verifyWriterInvariant",
+      "from": "\tif inject {\n\t\tdie WriterInvariantBroken{Board: firstBoard, ExpectedHead: firstHead, ActualHead: headOfBoard(snap, firstBoard), Reason: \"injected writer invariant breach\"}\n\t}\n",
+      "to": "\tif false && inject {\n\t\tdie WriterInvariantBroken{Board: firstBoard, ExpectedHead: firstHead, ActualHead: headOfBoard(snap, firstBoard), Reason: \"injected writer invariant breach\"}\n\t}\n",
+      "rule": "RunWriter terminates with die on an invariant violation so supervision restarts the writer cleanly.",
+      "anchor": {
+        "tests": [
+          "modules/board/serve:law:WriterDieAndRestForOneRecovery"
+        ]
+      },
+      "killers": [
+        "modules/board/serve:law:WriterDieAndRestForOneRecovery"
+      ]
+    },
+    {
+      "name": "board-serve-tree-one-for-one-writer",
+      "origin": "BOARD-6",
+      "file": "modules/board/serve/server.ergo",
+      "decl": "SupervisionPolicy",
+      "from": "\t\tStrategy:  supervise.RestForOne,\n",
+      "to": "\t\tStrategy:  supervise.OneForOne,\n",
+      "rule": "SupervisionPolicy uses RestForOne so a writer crash restarts the wait hub and HTTP workers after it.",
+      "anchor": {
+        "tests": [
+          "modules/board/serve:law:WriterDieAndRestForOneRecovery"
+        ]
+      },
+      "killers": [
+        "modules/board/serve:law:WriterDieAndRestForOneRecovery"
+      ]
+    },
+    {
+      "name": "board-serve-skips-step-budget",
+      "origin": "BOARD-6",
+      "file": "modules/board/serve/server.ergo",
+      "decl": "HandleHTTP",
+      "from": "\t\tSteps: s.cfg.RequestStepLimit,\n",
+      "to": "\t\tSteps: 0,\n",
+      "rule": "HandleHTTP enforces per-request process.Limits.Steps and stops runaway requests with HTTP 429.",
+      "anchor": {
+        "tests": [
+          "modules/board/serve:law:StepBudgetStopsRunawayRequest"
+        ]
+      },
+      "killers": [
+        "modules/board/serve:law:StepBudgetStopsRunawayRequest"
+      ]
+    },
+    {
+      "name": "board-serve-listener-skips-writer-await",
+      "origin": "BOARD-SERVE-CONFORMANCE-SCENARIO-HOLDS-UNDER-LOAD",
+      "file": "modules/board/serve/server.ergo",
+      "decl": "Serve",
+      "from": "\t\tawaitUp(s, false)\n\t\tawaitUp(s, true)\n",
+      "to": "\t\tawaitUp(s, true)\n",
+      "rule": "The HTTP listener opens only once the current writer incarnation runs.",
+      "anchor": {
+        "tests": [
+          "modules/board/serve:law:ListenerOpensOnlyAfterAHeldStart"
+        ]
+      },
+      "killers": [
+        "modules/board/serve:law:ListenerOpensOnlyAfterAHeldStart"
+      ]
+    },
+    {
+      "name": "board-serve-listener-skips-hub-await",
+      "origin": "BOARD-SERVE-CONFORMANCE-SCENARIO-HOLDS-UNDER-LOAD",
+      "file": "modules/board/serve/server.ergo",
+      "decl": "Serve",
+      "from": "\t\tawaitUp(s, true)\n\t\tlet l = ListenAllowed(netw, addr) catch {\n",
+      "to": "\t\tlet l = ListenAllowed(netw, addr) catch {\n",
+      "rule": "The HTTP listener opens only once the current wait hub incarnation runs.",
+      "anchor": {
+        "tests": [
+          "modules/board/serve:law:ListenerOpensOnlyAfterAHeldStart"
+        ]
+      },
+      "killers": [
+        "modules/board/serve:law:ListenerOpensOnlyAfterAHeldStart"
+      ]
+    },
+    {
+      "name": "board-serve-writer-keeps-open-latch-at-exit",
+      "origin": "BOARD-SERVE-CONFORMANCE-SCENARIO-HOLDS-UNDER-LOAD",
+      "file": "modules/board/serve/writer.ergo",
+      "decl": "RunWriter",
+      "from": "\t\t})\n\t\tw.state.Update(func(st writerState) writerState { writerState{..st, up: sync.NewLatch()} })\n",
+      "to": "\t\t})\n",
+      "rule": "An ending writer incarnation puts a fresh readiness latch in, so a restarted listener waits for the next writer instead of finding the old one open.",
+      "anchor": {
+        "tests": [
+          "modules/board/serve:law:ListenerOpensOnlyAfterAHeldStart"
+        ]
+      },
+      "killers": [
+        "modules/board/serve:law:ListenerOpensOnlyAfterAHeldStart"
+      ]
+    },
+    {
+      "name": "board-serve-hub-keeps-open-latch-at-exit",
+      "origin": "BOARD-SERVE-CONFORMANCE-SCENARIO-HOLDS-UNDER-LOAD",
+      "file": "modules/board/serve/waithub.ergo",
+      "decl": "RunWaitHub",
+      "from": "\t\tstopAllWaiters(h)\n\t\th.state.Update(func(st hubState) hubState { hubState{..st, up: sync.NewLatch()} })\n",
+      "to": "\t\tstopAllWaiters(h)\n",
+      "rule": "An ending wait hub incarnation puts a fresh readiness latch in, so a restarted listener waits for the next hub instead of finding the old one open.",
+      "anchor": {
+        "tests": [
+          "modules/board/serve:law:ListenerOpensOnlyAfterAHeldStart"
+        ]
+      },
+      "killers": [
+        "modules/board/serve:law:ListenerOpensOnlyAfterAHeldStart"
+      ]
+    },
+    {
+      "name": "board-serve-mcp-dispatch-404",
+      "origin": "BOARD-6",
+      "file": "modules/board/serve/server.ergo",
+      "decl": "dispatchRequest",
+      "from": "\tif req.Path == \"/mcp\" {\n",
+      "to": "\tif false && req.Path == \"/mcp\" {\n",
+      "rule": "dispatchRequest routes /mcp to std/mcp/httpmcp backed by boardmcp.Tools.",
+      "anchor": {
+        "tests": [
+          "modules/board/serve:law:HttpMcpAndRpcOverPipe"
+        ]
+      },
+      "killers": [
+        "modules/board/serve:law:HttpMcpAndRpcOverPipe"
+      ]
+    },
+    {
+      "name": "board-memory-fence-admits-far-stale",
+      "origin": "BOARD-PILOT-BLOCKERS",
+      "file": "modules/board/memory/store.ergo",
+      "from": "\t\tif expected != b.State.Version {\n",
+      "to": "\t\tif expected != b.State.Version && b.State.Version-expected < 2 {\n",
+      "rule": "The fence is the whole workspace's version: a decision made before another commit of several events (on any board) cannot commit.",
+      "anchor": {
+        "tests": [
+          "modules/board/memory:law:board.Store.OneWinnerAcrossBoards"
+        ]
+      },
+      "killers": [
+        "modules/board/memory:law:board.Store.OneWinnerAcrossBoards"
+      ]
+    },
+    {
+      "name": "board-sqlite-fence-admits-far-stale",
+      "origin": "BOARD-PILOT-BLOCKERS",
+      "file": "modules/board/sqlite/store.ergo",
+      "from": "\t\t\tif expected != actual {\n",
+      "to": "\t\t\tif expected != actual && actual-expected < 2 {\n",
+      "rule": "sqlite.Store.Commit fences on the workspace version (the greatest event pos): a decision made before another commit of several events (on any board) cannot commit.",
+      "anchor": {
+        "tests": [
+          "modules/board/sqlite:law:board.Store.OneWinnerAcrossBoards"
+        ]
+      },
+      "killers": [
+        "modules/board/sqlite:law:board.Store.OneWinnerAcrossBoards"
+      ]
+    },
+    {
+      "name": "board-initial-version-not-zero",
+      "origin": "BOARD-PILOT-BLOCKERS",
+      "file": "modules/board/board/types.ergo",
+      "from": "\t\tVersion:        0,\n",
+      "to": "\t\tVersion:        1,\n",
+      "rule": "A fresh workspace is at version 0 with empty logs, as every provider answers it.",
+      "anchor": {
+        "tests": [
+          "modules/board/memory:law:board.Store.FreshStoreAnswers"
+        ]
+      },
+      "killers": [
+        "modules/board/memory:law:board.Store.FreshStoreAnswers"
+      ]
+    },
+    {
+      "name": "board-serve-unidentified-runs-as-admin",
+      "origin": "BOARD-PILOT-BLOCKERS",
+      "file": "modules/board/serve/server.ergo",
+      "from": "\t\treturn unauthenticated(s)\n",
+      "to": "\t\tboard.SampleAdmin()\n",
+      "rule": "A request its identity provider cannot identify is 401 Unauthenticated and runs nothing.",
+      "anchor": {
+        "tests": [
+          "modules/board/serve:law:UnidentifiedRequestIsUnauthorized",
+          "modules/board/serve:law:UnknownLoginIsUnauthorized"
+        ]
+      },
+      "killers": [
+        "modules/board/serve:law:UnidentifiedRequestIsUnauthorized",
+        "modules/board/serve:law:UnknownLoginIsUnauthorized"
+      ]
+    },
+    {
+      "name": "board-serve-profile-dropped",
+      "origin": "BOARD-PILOT-BLOCKERS",
+      "file": "modules/board/serve/server.ergo",
+      "from": "\t\tProfile:   profile,\n",
+      "to": "\t\tProfile:   profile[:0],\n",
+      "rule": "A Board-Profile header narrows the identified person to that agent profile; it never leaves the person's full rights.",
+      "anchor": {
+        "tests": [
+          "modules/board/serve:law:ProfileOnlyNarrows"
+        ]
+      },
+      "killers": [
+        "modules/board/serve:law:ProfileOnlyNarrows"
+      ]
+    },
+    {
+      "name": "board-whoami-drops-auth",
+      "origin": "BOARD-PILOT-BLOCKERS",
+      "file": "modules/board/board/api.ergo",
+      "from": "\t\tAuth:      s.caller.Auth,\n",
+      "to": "\t\tAuth:      \"\",\n",
+      "rule": "whoami reports the identity provider that verified the caller.",
+      "anchor": {
+        "tests": [
+          "modules/board/serve:law:ForgedBoardUserIsIgnored"
+        ]
+      },
+      "killers": [
+        "modules/board/serve:law:ForgedBoardUserIsIgnored"
+      ]
+    },
+    {
+      "name": "board-tailnet-admits-any-listener",
+      "origin": "BOARD-PILOT-BLOCKERS",
+      "file": "modules/board/tailnet/tailnet.ergo",
+      "from": "\tif !loopbackHost(host) {\n",
+      "to": "\tif false && !loopbackHost(host) {\n",
+      "rule": "The tailnet identity provider refuses every listener that is not loopback.",
+      "anchor": {
+        "tests": [
+          "modules/board/tailnet:TestAdmitsOnlyLoopback",
+          "modules/board/serve:TestTailnetIdentityServesOnlyOnLoopback"
+        ]
+      },
+      "killers": [
+        "modules/board/tailnet:TestAdmitsOnlyLoopback",
+        "modules/board/serve:TestTailnetIdentityServesOnlyOnLoopback"
+      ]
+    },
+    {
+      "name": "board-tailnet-trusts-board-user",
+      "origin": "BOARD-PILOT-BLOCKERS",
+      "file": "modules/board/tailnet/tailnet.ergo",
+      "from": "\t\tif strings.ToLower(f.Name) == strings.ToLower(LoginHeader) {\n",
+      "to": "\t\tif strings.ToLower(f.Name) == strings.ToLower(LoginHeader) || strings.EqualFold(f.Name, \"Board-User\") {\n",
+      "rule": "Only the tailnet login header identifies; a client's Board-User header never does.",
+      "anchor": {
+        "tests": [
+          "modules/board/tailnet:law:UnlistedOrRepeatedLoginIsRefused",
+          "modules/board/tailnet:law:identity.Identity.BoardHeadersNeverIdentify"
+        ]
+      },
+      "killers": [
+        "modules/board/tailnet:law:UnlistedOrRepeatedLoginIsRefused",
+        "modules/board/tailnet:law:identity.Identity.BoardHeadersNeverIdentify"
+      ]
+    },
+    {
+      "name": "board-sqlite-decode-admits-illegal-task",
+      "origin": "BOARD-PILOT-BLOCKERS",
+      "file": "modules/board/sqlite/projection.ergo",
+      "from": "\tif !board.LegalTask(t) {\n\t\treturn board.StoreFailed",
+      "to": "\tif false {\n\t\treturn board.StoreFailed",
+      "rule": "A stored task row decodes to a legal task (a claim whose epoch is the task's, with a holder) or fails StoreFailed.",
+      "anchor": {
+        "tests": [
+          "modules/board/sqlite:law:StoredRowsDecodeLegalOrFail"
+        ]
+      },
+      "killers": [
+        "modules/board/sqlite:law:StoredRowsDecodeLegalOrFail"
+      ]
+    },
+    {
+      "name": "board-sqlite-decode-admits-illegal-ask",
+      "origin": "BOARD-PILOT-BLOCKERS",
+      "file": "modules/board/sqlite/projection.ergo",
+      "from": "\tif !board.LegalAsk(a) {\n\t\treturn board.StoreFailed",
+      "to": "\tif false {\n\t\treturn board.StoreFailed",
+      "rule": "A stored ask row decodes to a legal ask (an answered question names its answer) or fails StoreFailed.",
+      "anchor": {
+        "tests": [
+          "modules/board/sqlite:law:StoredRowsDecodeLegalOrFail"
+        ]
+      },
+      "killers": [
+        "modules/board/sqlite:law:StoredRowsDecodeLegalOrFail"
+      ]
+    },
+    {
+      "name": "board-serve-wait-timeout-trace-ahead",
+      "origin": "BOARD-PILOT-BLOCKERS",
+      "file": "modules/board/serve/waithub.ergo",
+      "from": "\t\trecordWaitLine(rec, FormatEventLogTimeout(from))\n\t\treturn WaitTimeout{Cursor: from}\n",
+      "to": "\t\trecordWaitLine(rec, FormatEventLogTimeout(from+1))\n\t\treturn WaitTimeout{Cursor: from}\n",
+      "rule": "The wait trace the server records is a behaviour of models/eventlog.Design: a timeout is observed at the cursor the wait returns.",
+      "anchor": {
+        "tests": [
+          "modules/board/serve:TestServeWaitConformsToTheEventLogModel"
+        ]
+      },
+      "killers": [
+        "modules/board/serve:TestServeWaitConformsToTheEventLogModel"
+      ]
+    },
+    {
+      "name": "board-decide-drops-origin",
+      "origin": "BOARD-PILOT-BLOCKERS",
+      "file": "modules/board/board/types.ergo",
+      "from": "\tif IsAgent(c) {\n\t\treturn c.Origin\n\t}\n",
+      "to": "\tif IsAgent(c) {\n\t\treturn NoOrigin\n\t}\n",
+      "rule": "Every message an agent writes records the caller's origin.",
+      "anchor": {
+        "tests": [
+          "modules/board/board:law:MessageRecordsItsOrigin"
+        ]
+      },
+      "killers": [
+        "modules/board/board:law:MessageRecordsItsOrigin"
+      ]
+    },
+    {
+      "name": "board-decide-person-gets-origin",
+      "origin": "BOARD-PILOT-BLOCKERS",
+      "file": "modules/board/board/types.ergo",
+      "from": "func IsAgent(c Caller) bool { c.Profile != \"\" || c.Kind == Service }",
+      "to": "func IsAgent(c Caller) bool { true }",
+      "rule": "A person's message records no origin.",
+      "anchor": {
+        "tests": [
+          "modules/board/board:law:MessageRecordsItsOrigin"
+        ]
+      },
+      "killers": [
+        "modules/board/board:law:MessageRecordsItsOrigin"
+      ]
+    },
+    {
+      "name": "board-sqlite-drops-origin",
+      "origin": "BOARD-PILOT-BLOCKERS",
+      "file": "modules/board/sqlite/projection.ergo",
+      "from": "\t\t\tOrigin:     try decodeOrigin(try rowText(r, 17)),\n",
+      "to": "\t\t\tOrigin:     board.NoOrigin,\n",
+      "rule": "A stored message's origin reads back as written.",
+      "anchor": {
+        "tests": [
+          "modules/board/sqlite:law:board.Store.SnapshotAgreesWithFold"
+        ]
+      },
+      "killers": [
+        "modules/board/sqlite:law:board.Store.SnapshotAgreesWithFold"
+      ]
+    },
+    {
+      "name": "board-query-grant-check-skipped",
+      "origin": "BOARD-QUERY-AND-EVENTS",
+      "file": "modules/board/board/api.ergo",
+      "from": "\t\tif ch == \"\" || !Can(gs, s.caller, ch, PermRead) {\n",
+      "to": "\t\tif ch == \"\" || (false && !Can(gs, s.caller, ch, PermRead)) {\n",
+      "rule": "Events returns a row only if the caller may read its channel by the grants at the call.",
+      "anchor": {
+        "tests": [
+          "modules/board/surfaces:law:board.Api.EventsMatchesReferenceFilter"
+        ]
+      },
+      "killers": [
+        "modules/board/surfaces:law:board.Api.EventsMatchesReferenceFilter"
+      ]
+    },
+    {
+      "name": "board-query-phrase-dropped",
+      "origin": "BOARD-QUERY-AND-EVENTS",
+      "file": "modules/board/board/query.ergo",
+      "from": "\t\tstrings.Contains(lower, strings.ToLower(p.Text))\n",
+      "to": "\t\tstrings.Contains(lower, strings.ToLower(p.Text)) || true\n",
+      "rule": "A quoted phrase holds only on an event whose text contains it.",
+      "anchor": {
+        "tests": [
+          "modules/board/surfaces:law:board.Api.EventsMatchesReferenceFilter"
+        ]
+      },
+      "killers": [
+        "modules/board/surfaces:law:board.Api.EventsMatchesReferenceFilter"
+      ]
+    },
+    {
+      "name": "board-query-thread-judged-on-whole-log",
+      "origin": "BOARD-QUERY-AND-EVENTS",
+      "file": "modules/board/board/api.ergo",
+      "from": "\tlet mut log = NewQueryLog()\n",
+      "to": "\tlet mut log = NewQueryLog()\n\tfor e0 in evts {\n\t\tlog = Observe(log, redactGone(snap, e0))\n\t}\n",
+      "rule": "thread:me is judged on the log up to the event: a later reply does not make earlier messages of the thread match.",
+      "anchor": {
+        "tests": [
+          "modules/board/surfaces:law:board.Api.EventsMatchesReferenceFilter"
+        ]
+      },
+      "killers": [
+        "modules/board/surfaces:law:board.Api.EventsMatchesReferenceFilter"
+      ]
+    },
+    {
+      "name": "board-query-cursor-not-advanced",
+      "origin": "BOARD-QUERY-AND-EVENTS",
+      "file": "modules/board/board/api.ergo",
+      "from": "\t\tnext = e.Seq\n",
+      "to": "\t\tnext = after\n",
+      "rule": "Events' reply cursor advances past what it scanned, so pages concatenated equal the one answer.",
+      "anchor": {
+        "tests": [
+          "modules/board/surfaces:law:board.Api.EventsMatchesReferenceFilter"
+        ]
+      },
+      "killers": [
+        "modules/board/surfaces:law:board.Api.EventsMatchesReferenceFilter"
+      ]
+    },
+    {
+      "name": "board-query-label-kind-ignored",
+      "origin": "BOARD-QUERY-AND-EVENTS",
+      "file": "modules/board/board/query.ergo",
+      "from": "\t\t\tv.Value == k\n",
+      "to": "\t\t\tv.Value == k && false\n",
+      "rule": "kind:V for a name outside the event table holds on a post, reply or label change whose message carries board.kind=V (question).",
+      "anchor": {
+        "tests": [
+          "modules/board/surfaces:law:board.Api.EventsMatchesReferenceFilter"
+        ]
+      },
+      "killers": [
+        "modules/board/surfaces:law:board.Api.EventsMatchesReferenceFilter"
+      ]
+    },
+    {
+      "name": "board-query-task-kind-not-grouped",
+      "origin": "BOARD-QUERY-AND-EVENTS",
+      "file": "modules/board/board/query.ergo",
+      "from": "\tif name == k || (k == \"task\" && isTaskKind(name)) {\n",
+      "to": "\tif name == k {\n",
+      "rule": "kind:task holds on every task state change.",
+      "anchor": {
+        "tests": [
+          "modules/board/surfaces:law:board.Api.EventsMatchesReferenceFilter"
+        ]
+      },
+      "killers": [
+        "modules/board/surfaces:law:board.Api.EventsMatchesReferenceFilter"
+      ]
+    },
+    {
+      "name": "board-query-reply-named-post",
+      "origin": "BOARD-QUERY-AND-EVENTS",
+      "file": "modules/board/board/query.ergo",
+      "from": "\t\tif p.Message.Re == \"\" { \"post\" } else { \"reply\" }\n",
+      "to": "\t\tif p.Message.Re == \"\" { \"post\" } else { \"post\" }\n",
+      "rule": "A reply in a thread is kind reply, a root message kind post.",
+      "anchor": {
+        "tests": [
+          "modules/board/surfaces:law:board.Api.EventsMatchesReferenceFilter"
+        ]
+      },
+      "killers": [
+        "modules/board/surfaces:law:board.Api.EventsMatchesReferenceFilter"
+      ]
+    },
+    {
+      "name": "board-query-completed-named-claimed",
+      "origin": "BOARD-QUERY-AND-EVENTS",
+      "file": "modules/board/board/query.ergo",
+      "from": "\t\t\"task-completed\"\n",
+      "to": "\t\t\"task-claimed\"\n",
+      "rule": "A task's completion is kind task-completed.",
+      "anchor": {
+        "tests": [
+          "modules/board/surfaces:law:board.Api.EventsMatchesReferenceFilter"
+        ]
+      },
+      "killers": [
+        "modules/board/surfaces:law:board.Api.EventsMatchesReferenceFilter"
+      ]
+    },
+    {
+      "name": "board-query-answer-misnamed",
+      "origin": "BOARD-QUERY-AND-EVENTS",
+      "file": "modules/board/board/query.ergo",
+      "from": "\t\t\"answer\"\n",
+      "to": "\t\t\"ask-answered\"\n",
+      "rule": "A question's answer is kind answer.",
+      "anchor": {
+        "tests": [
+          "modules/board/surfaces:law:board.Api.EventsMatchesReferenceFilter"
+        ]
+      },
+      "killers": [
+        "modules/board/surfaces:law:board.Api.EventsMatchesReferenceFilter"
+      ]
+    },
+    {
+      "name": "board-query-format-drops-alternative",
+      "origin": "BOARD-QUERY-AND-EVENTS",
+      "file": "modules/board/board/query.ergo",
+      "from": "\t\t\"kind:\\(strings.Join(k.Kinds, \",\"))\"\n",
+      "to": "\t\t\"kind:\\(k.Kinds[0])\"\n",
+      "rule": "FormatQuery writes every alternative of a clause.",
+      "anchor": {
+        "tests": [
+          "modules/board/board:law:QueryParseRoundTrips"
+        ]
+      },
+      "killers": [
+        "modules/board/board:law:QueryParseRoundTrips"
+      ]
+    },
+    {
+      "name": "board-query-split-ignores-quotes",
+      "origin": "BOARD-QUERY-AND-EVENTS",
+      "file": "modules/board/board/query.ergo",
+      "from": "\t\t} else if bs[i] == 44 && !quoted {\n",
+      "to": "\t\t} else if bs[i] == 44 {\n",
+      "rule": "A comma inside a quoted phrase does not split a clause's alternatives.",
+      "anchor": {
+        "tests": [
+          "modules/board/board:law:QueryParseRoundTrips"
+        ]
+      },
+      "killers": [
+        "modules/board/board:law:QueryParseRoundTrips"
+      ]
+    },
+    {
+      "name": "board-wait-timeout-cursor-is-head",
+      "origin": "BOARD-WAIT-ON-THE-API",
+      "file": "modules/board/board/api.ergo",
+      "from": "\t\t\treturn WaitReply{Board: page.Board, Cursor: cur, TimedOut: true, Rows: []EventRow{}}\n",
+      "to": "\t\t\treturn WaitReply{Board: page.Board, Cursor: boardHead(try s.store.Snapshot(), page.Board), TimedOut: true, Rows: []EventRow{}}\n",
+      "rule": "Wait times out at the last event it judged, never the board's head: an event committed after its last scan is answered by the next Wait.",
+      "anchor": {
+        "tests": [
+          "modules/board/surfaces:law:board.Api.WaitCursorStreamMatchesEvents"
+        ]
+      },
+      "killers": [
+        "modules/board/surfaces:law:board.Api.WaitCursorStreamMatchesEvents"
+      ]
+    },
+    {
+      "name": "board-wait-row-twice",
+      "origin": "BOARD-WAIT-ON-THE-API",
+      "file": "modules/board/board/api.ergo",
+      "from": "After: option.Some[int]{Value: cur}, Since: option.None, Until: option.None, WithinMs: option.None, Limit: option.None})\n",
+      "to": "After: option.Some[int]{Value: cur - 1}, Since: option.None, Until: option.None, WithinMs: option.None, Limit: option.None})\n",
+      "rule": "Wait continues strictly after the cursor it is given: the cursor's own event is never answered twice.",
+      "anchor": {
+        "tests": [
+          "modules/board/surfaces:law:board.Api.WaitCursorStreamMatchesEvents"
+        ]
+      },
+      "killers": [
+        "modules/board/surfaces:law:board.Api.WaitCursorStreamMatchesEvents"
+      ]
+    },
+    {
+      "name": "board-wait-answers-on-any-wake",
+      "origin": "BOARD-WAIT-ON-THE-API",
+      "file": "modules/board/board/api.ergo",
+      "from": "\t\tif reached <= cur {\n",
+      "to": "\t\tif reached > cur {\n\t\t\treturn WaitReply{Board: page.Board, Cursor: reached, TimedOut: false, Rows: []EventRow{}}\n\t\t}\n\t\tif reached <= cur {\n",
+      "rule": "Wait answers only once a row matches: a wake for an event that does not match scans again and waits on.",
+      "anchor": {
+        "tests": [
+          "modules/board/serve:ApiWaitWakesOnAMatchingPost"
+        ]
+      },
+      "killers": [
+        "modules/board/serve:ApiWaitWakesOnAMatchingPost"
+      ]
+    },
+    {
+      "name": "board-wait-server-never-blocks",
+      "origin": "BOARD-WAIT-ON-THE-API",
+      "file": "modules/board/serve/server.ergo",
+      "from": "newHubWaiter(s.hub, s.store, s.trace))\n",
+      "to": "board.NewScanWaiter(s.store))\n",
+      "rule": "The server's Handler waits on the wait hub, so Wait over /rpc and /mcp blocks until a matching post.",
+      "anchor": {
+        "tests": [
+          "modules/board/serve:ApiWaitWakesOnAMatchingPost"
+        ]
+      },
+      "killers": [
+        "modules/board/serve:ApiWaitWakesOnAMatchingPost"
+      ]
+    },
+    {
+      "name": "board-wait-scan-waiter-never-moves",
+      "origin": "BOARD-WAIT-ON-THE-API",
+      "file": "modules/board/board/api.ergo",
+      "decl": "Await",
+      "from": "\t\t\treturn e.Seq\n",
+      "to": "\t\t\treturn after\n",
+      "rule": "ScanWaiter answers past the cursor when the log holds an event past it.",
+      "anchor": {
+        "tests": [
+          "modules/board/surfaces:law:board.Waiter.AnswersPastTheCursorAtOnce"
+        ]
+      },
+      "killers": [
+        "modules/board/surfaces:law:board.Waiter.AnswersPastTheCursorAtOnce"
+      ]
+    },
+    {
+      "name": "board-serve-gate-offer-blocks",
+      "origin": "BOARD-SERVE-STARTHOLD-OFFER-NEVER-WAITS-HAS-A-ROW",
+      "file": "modules/board/serve/server.ergo",
+      "from": "\th.events.Offer(ev) catch {\n\tcase queue.Full, queue.Closed:\n\t}",
+      "to": "\th.events.Push(ev) catch {\n\tcase queue.Closed:\n\t}",
+      "rule": "gateAwaiting never waits: offerGateEvent offers a gate event to the startHold's bounded queue non-blockingly, dropping it when the queue is full, so a matching armed hold leaves the listener's latch wait to the listener alone.",
+      "hangs": "Push blocks on the ninth gateAwaiting call: the queue (capacity 8) is full and nothing pops it or opens the hold's release, so GateAwaitingNeverWaits never returns and the runner's deadline kills the row.",
+      "anchor": {
+        "tests": [
+          "modules/board/serve:law:GateAwaitingNeverWaits"
+        ]
+      },
+      "killers": [
+        "modules/board/serve:law:GateAwaitingNeverWaits"
+      ]
+    },
+    {
+      "name": "board-mcp-omitted-required",
+      "origin": "wf10 BOARD-MCP-OPTIONAL-FIELDS-MAY-BE-LEFT-OUT",
+      "file": "modules/board/board/boardmcp/mcp.ergo",
+      "decl": "Input",
+      "from": "\t\tmcp.OptionalSchema(boardapi.Schema(boardapi.WhoamiOp), []string{\"board\"})\n",
+      "to": "\t\tboardapi.Schema(boardapi.WhoamiOp)\n",
+      "rule": "An option.Option argument of a board MCP tool is not in its input schema's required list and is described by its value's plain schema, so a call that leaves it out is not refused -32602.",
+      "anchor": {
+        "tests": [
+          "modules/board/surfaces:law:OmittedOptionIsNone"
+        ]
+      },
+      "killers": [
+        "modules/board/surfaces:law:OmittedOptionIsNone"
+      ]
+    },
+    {
+      "name": "board-mcp-omitted-absent-fails",
+      "origin": "wf10 BOARD-MCP-OPTIONAL-FIELDS-MAY-BE-LEFT-OUT",
+      "file": "modules/board/board/boardmcp/mcp.ergo",
+      "decl": "Call",
+      "from": "\t\trpc.Tagged(\"WhoamiRequest\", \"{\\\"input\\\":\"+textOf(mcp.TagOptions(arguments, []string{\"board\"}))+\"}\")\n",
+      "to": "\t\trpc.Tagged(\"WhoamiRequest\", \"{\\\"input\\\":\"+textOf(arguments)+\"}\")\n",
+      "rule": "A board MCP call that leaves an option.Option argument out decodes it as None, not as a failure.",
+      "anchor": {
+        "tests": [
+          "modules/board/surfaces:law:OmittedOptionIsNone"
+        ]
+      },
+      "killers": [
+        "modules/board/surfaces:law:OmittedOptionIsNone"
+      ]
+    },
+    {
+      "name": "board-steps-sqlite-snapshot-reloads",
+      "origin": "BOARD-STEPS-DO-NOT-GROW-WITH-THE-LOG",
+      "file": "modules/board/sqlite/store.ergo",
+      "from": "\t\tif c.Value.Version == version {\n",
+      "to": "\t\tif c.Value.Version == version && version < 0 {\n",
+      "rule": "Snapshot answers from the store's cached State while the file's workspace version is the cache's, reading one row, not every projection row: a request's steps do not grow with the log on SQLite.",
+      "anchor": {
+        "tests": [
+          "modules/board/sqlite:law:serve.StepsFixture.StepsPerRequestDoNotGrowWithTheLog under OnSqlite"
+        ]
+      },
+      "killers": [
+        "modules/board/sqlite:law:serve.StepsFixture.StepsPerRequestDoNotGrowWithTheLog under OnSqlite"
+      ]
+    },
+    {
+      "name": "board-steps-memory-search-scans-messages",
+      "origin": "BOARD-STEPS-DO-NOT-GROW-WITH-THE-LOG",
+      "file": "modules/board/memory/store.ergo",
+      "from": "\tlet ids = match candidates(book.Grams, strings.Fields(strings.ToLower(q.Query))) {\n\tcase option.Some[[]board.MessageID] as xs:\n\t\txs.Value\n",
+      "to": "\tlet ids = match candidates(book.Grams, strings.Fields(strings.ToLower(q.Query))) {\n\tcase option.Some[[]board.MessageID]:\n\t\tslices.Sorted(maps.Keys(st.Messages))\n",
+      "rule": "The memory store's Search visits only the messages its three-byte piece index lists for the query, never every message of the log.",
+      "anchor": {
+        "tests": [
+          "modules/board/serve:law:StepsFixture.StepsPerRequestDoNotGrowWithTheLog under OnMemory"
+        ]
+      },
+      "killers": [
+        "modules/board/serve:law:StepsFixture.StepsPerRequestDoNotGrowWithTheLog under OnMemory"
+      ]
+    },
+    {
+      "name": "board-steps-read-thread-scans-messages",
+      "origin": "BOARD-STEPS-DO-NOT-GROW-WITH-THE-LOG",
+      "file": "modules/board/board/api.ergo",
+      "from": "\t\tfor mid in repliesOf(snap.ThreadReplies, rootID) {\n",
+      "to": "\t\tfor mid in slices.Sorted(maps.Keys(snap.Messages)) {\n",
+      "rule": "Read of one thread lists the root's replies from the thread index, not by visiting every message of the log.",
+      "anchor": {
+        "tests": [
+          "modules/board/serve:law:StepsFixture.StepsPerRequestDoNotGrowWithTheLog under OnMemory",
+          "modules/board/sqlite:law:serve.StepsFixture.StepsPerRequestDoNotGrowWithTheLog under OnSqlite"
+        ]
+      },
+      "killers": [
+        "modules/board/serve:law:StepsFixture.StepsPerRequestDoNotGrowWithTheLog under OnMemory",
+        "modules/board/sqlite:law:serve.StepsFixture.StepsPerRequestDoNotGrowWithTheLog under OnSqlite"
+      ]
+    },
+    {
+      "name": "board-steps-read-channel-counts-by-scan",
+      "origin": "BOARD-STEPS-DO-NOT-GROW-WITH-THE-LOG",
+      "file": "modules/board/board/api.ergo",
+      "from": "\t\t\t\t\tReplies: repliesOf(snap.ThreadReplies, id).Len(),\n",
+      "to": "\t\t\t\t\tReplies: repliesOf(snap.ThreadReplies, id).Len() + slices.Sorted(maps.Keys(snap.Messages)).Len() - snap.Messages.Len(),\n",
+      "rule": "Read of a channel takes each listed thread's reply count from the thread index, not from a pass over every message of the log.",
+      "anchor": {
+        "tests": [
+          "modules/board/serve:law:StepsFixture.StepsPerRequestDoNotGrowWithTheLog under OnMemory",
+          "modules/board/sqlite:law:serve.StepsFixture.StepsPerRequestDoNotGrowWithTheLog under OnSqlite"
+        ]
+      },
+      "killers": [
+        "modules/board/serve:law:StepsFixture.StepsPerRequestDoNotGrowWithTheLog under OnMemory",
+        "modules/board/sqlite:law:serve.StepsFixture.StepsPerRequestDoNotGrowWithTheLog under OnSqlite"
+      ]
+    },
+    {
+      "name": "board-steps-index-reply-keeps-root-place",
+      "origin": "BOARD-STEPS-DO-NOT-GROW-WITH-THE-LOG",
+      "file": "modules/board/board/decide.ergo",
+      "from": "\tif m.CreatedAt <= old {\n",
+      "to": "\tif true {\n",
+      "rule": "A reply later than its thread's last activity moves the root's last activity and its place in its channel's threads, so the thread index Apply keeps equals the one IndexThreads builds from the messages.",
+      "anchor": {
+        "tests": [
+          "modules/board/board:law:ThreadIndexIsItsMessages"
+        ]
+      },
+      "killers": [
+        "modules/board/board:law:ThreadIndexIsItsMessages"
+      ]
+    },
+    {
+      "name": "board-serve-429-after-writer-commit",
+      "origin": "BOARD-REFUSAL-NEVER-AFTER-COMMIT",
+      "file": "modules/board/serve/server.ergo",
+      "from": "\t\tstate.serverExceededResponse(429, \"{\\\"_tag\\\":\\\"RateLimited\\\",\\\"reason\\\":\\\"step_budget_exceeded\\\"}\")",
+      "to": "\t\thttp.JSON(429, \"{\\\"_tag\\\":\\\"RateLimited\\\",\\\"reason\\\":\\\"step_budget_exceeded\\\"}\")",
+      "rule": "Once the serialized writer committed an over-budget request, HandleHTTP answers the committed response cell instead of 429: an over-budget write commits and answers its committed outcome, or commits nothing and answers 429.",
+      "anchor": {
+        "tests": [
+          "modules/board/serve:law:OverBudgetWriteIsAnsweredOrUnwritten"
+        ]
+      },
+      "killers": [
+        "modules/board/serve:law:OverBudgetWriteIsAnsweredOrUnwritten"
+      ]
+    },
+    {
+      "name": "board-tailnet-name-first-word",
+      "origin": "TESTS-MODULES-BOARD-EACH-KILL-A-ROW-OR-GO",
+      "file": "modules/board/tailnet/tailnet.ergo",
+      "from": "\tlet name = if fields.Len() > 5 { strings.Join(fields[5:], \" \") } else { fields[2] }\n",
+      "to": "\tlet name = if fields.Len() > 5 { fields[5] } else { fields[2] }\n",
+      "rule": "A login list entry's name is every NAME word after ROLE joined by one space, else its handle.",
+      "anchor": {
+        "tests": [
+          "modules/board/tailnet:law:TestParseLoginList"
+        ]
+      },
+      "killers": [
+        "modules/board/tailnet:law:TestParseLoginList"
+      ]
+    },
+    {
+      "name": "board-serve-tree-all-for-one",
+      "origin": "TESTS-MODULES-BOARD-EACH-KILL-A-ROW-OR-GO",
+      "file": "modules/board/serve/server.ergo",
+      "from": "\t\tStrategy:  supervise.RestForOne,\n",
+      "to": "\t\tStrategy:  supervise.AllForOne,\n",
+      "rule": "A crashed HTTP worker restarts alone: the writer and the wait hub started before it keep their generation and their parked waits.",
+      "anchor": {
+        "tests": [
+          "modules/board/serve:TestServeWaitConformsToTheEventLogModel"
+        ]
+      },
+      "killers": [
+        "modules/board/serve:TestServeWaitConformsToTheEventLogModel"
+      ]
+    },
+    {
+      "name": "board-r2-memory-commit-checks-a-stale-read",
+      "origin": "TESTS-MODULES-BOARD-EACH-KILL-A-ROW-OR-GO",
+      "file": "modules/board/memory/store.ergo",
+      "from": "\ttesting.Point(\"memory.Commit\")\n\tlet res = sync.Modify(s.ref, func(b memBook) (commitResult, memBook) {\n",
+      "to": "\tlet checked = s.ref.Get()\n\ttesting.Point(\"memory.Commit\")\n\tlet res = sync.Modify(s.ref, func(_ memBook) (commitResult, memBook) {\n\t\tlet b = checked\n",
+      "rule": "Commit checks the version and writes in one atomic step: a commit that read a version another commit has since moved past is StalePosition, never a write over the other's answered commit.",
+      "anchor": {
+        "tests": [
+          "modules/board/memory:law:CommitLandsNoUpdateOverAnother"
+        ]
+      },
+      "killers": [
+        "modules/board/memory:law:CommitLandsNoUpdateOverAnother"
+      ]
+    },
+    {
+      "name": "board-r2-waitloop-drops-the-rest-of-a-coalesced-wake",
+      "origin": "TESTS-MODULES-BOARD-EACH-KILL-A-ROW-OR-GO",
+      "file": "modules/board/serve/waithub.ergo",
+      "from": "\t\t\tfrom = ev.Seq\n\t\t\trecordWaitLine(rec, FormatEventLogNotify(after, 2))\n\t\t}\n\t\tif timedOut.Get() {\n",
+      "to": "\t\t\tfrom = ev.Seq\n\t\t\trecordWaitLine(rec, FormatEventLogNotify(after, 2))\n\t\t\tbreak\n\t\t}\n\t\tif timedOut.Get() {\n",
+      "rule": "A parked wait judges every event its one wake covers: when a post that matches none of it and one that matches land before it wakes (their wakes coalesce), it answers the matching one at once, never parks past it.",
+      "anchor": {
+        "tests": [
+          "modules/board/serve:law:TestWaitHubExploreNothingMissedNothingTwice"
+        ]
+      },
+      "killers": [
+        "modules/board/serve:law:TestWaitHubExploreNothingMissedNothingTwice"
+      ]
+    },
+    {
+      "name": "board-r2-writer-stale-told-won",
+      "origin": "TESTS-MODULES-BOARD-EACH-KILL-A-ROW-OR-GO",
+      "file": "modules/board/serve/writer.ergo",
+      "from": "\tcase board.StalePosition as sp:\n\t\treturn WriterStale{sp}\n",
+      "to": "\tcase board.StalePosition:\n\t\treturn WriterCommitted{Head: otherwise, Events: []board.Event{}}\n",
+      "rule": "A commit through the writer at a version another commit has moved past is answered stale, so of two claimers that read one version only the first to write is told it won.",
+      "anchor": {
+        "tests": [
+          "modules/board/serve:law:TestClaimRaceExploreOneWinner"
+        ]
+      },
+      "killers": [
+        "modules/board/serve:law:TestClaimRaceExploreOneWinner"
+      ]
+    },
+    {
+      "name": "board-r2-waitloop-timeout-at-cursor",
+      "origin": "TESTS-MODULES-BOARD-EACH-KILL-A-ROW-OR-GO",
+      "file": "modules/board/serve/waithub.ergo",
+      "from": "\t\t\trecordWaitLine(rec, FormatEventLogTimeout(from))\n\t\t\treturn WaitTimeout{Cursor: from}\n",
+      "to": "\t\t\trecordWaitLine(rec, FormatEventLogTimeout(after))\n\t\t\treturn WaitTimeout{Cursor: after}\n",
+      "rule": "A blocking wait that times out ends at the position its subscription reached past the non-matching events, never back at the client's cursor (models/eventlog.Design, Timeout).",
+      "anchor": {
+        "tests": [
+          "modules/board/serve:law:TestServeAgreesWithModel"
+        ]
+      },
+      "killers": [
+        "modules/board/serve:law:TestServeAgreesWithModel"
+      ]
+    }
+  ]
+}

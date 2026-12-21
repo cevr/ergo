@@ -1,0 +1,64 @@
+// Package scene is a frame as data an agent writes and reads: nodes in
+// paint order, each a filled rectangle or a group of nodes clipped to a
+// rectangle, over a clear colour, with one canonical JSON text (Encode,
+// Decode). Coordinates are whole device pixels and colours 8-bit straight
+// alpha, so what reaches a pixel is integer arithmetic on every host.
+
+import codec
+import color
+import json
+import ui/scene
+
+// Primitive is what a node draws: Fill paints Bounds in Color; Clip paints
+// Children shown only inside Bounds. A rectangle holds the pixels x, y
+// with X0 <= x < X1 and Y0 <= y < Y1.
+type Primitive = Fill{Bounds scene.Rect, Color color.RGBA} | Clip{Bounds scene.Rect, Children []Node}
+
+// Node is one item of a scene, named by Id to queries.
+type Node { Id string, Prim Primitive }
+
+// Scene is Nodes over Clear, each node painted over those before it.
+type Scene { Clear color.RGBA, Nodes []Node }
+
+// BadScene is a text that is no scene: Reason says what to write instead.
+type BadScene { Reason string }
+
+// A scene's text nests at most 64 deep: some fifteen clip groups.
+let wire = json.Codec[Scene]{MaxBytes: 0, MaxDepth: 64}
+
+// shape is what a scene's text looks like, for an agent that wrote another.
+let shape = "write {\"clear\":\"#000000\",\"nodes\":[{\"id\":\"a\",\"prim\":{\"_tag\":\"Fill\",\"bounds\":{\"x0\":0,\"y0\":0,\"x1\":4,\"y1\":4},\"color\":\"#ff0000\"}}]}; a prim is a Fill or a Clip with bounds and children"
+
+// Encode is the canonical JSON text of s: fields in declaration order, a
+// primitive's case in its "_tag".
+func Encode(s Scene) string { json.Encode(wire, s) }
+
+// Decode is the scene a JSON text writes.
+func Decode(text string) Scene fails BadScene {
+	json.Decode(wire, text) catch {
+	case json.Malformed as m:
+		return BadScene{Reason: "not JSON at byte \(m.Offset): \(m.Reason)"}
+	case codec.WireMissingField as m:
+		return BadScene{Reason: "\(m.Path).\(m.Field) is missing; " + shape}
+	case codec.WireWrongKind as w:
+		return BadScene{Reason: "\(w.Path) is not \(w.Want); " + shape}
+	case _:
+		return BadScene{Reason: shape}
+	}
+}
+
+// RoundTrip: the text Encode writes decodes to the scene it was written
+// from.
+law RoundTrip(s Scene) {
+	let back = Decode(Encode(s)) catch {
+	case BadScene:
+		return false
+	}
+	back == s
+}
+
+// Cut is the part of a inside b: empty (X1 <= X0 or Y1 <= Y0) when they
+// do not meet.
+func Cut(a scene.Rect, b scene.Rect) scene.Rect {
+	scene.Rect{X0: if a.X0 > b.X0 { a.X0 } else { b.X0 }, Y0: if a.Y0 > b.Y0 { a.Y0 } else { b.Y0 }, X1: if a.X1 < b.X1 { a.X1 } else { b.X1 }, Y1: if a.Y1 < b.Y1 { a.Y1 } else { b.Y1 }}
+}

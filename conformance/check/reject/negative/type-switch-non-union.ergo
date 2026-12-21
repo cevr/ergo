@@ -1,0 +1,12 @@
+type Order { ID string }
+
+type Other {}
+
+func kind(o Order) string {
+	match o {
+	case Other: // want S108
+		return "x"
+	}
+}
+
+func main() {}

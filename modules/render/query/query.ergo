@@ -1,0 +1,95 @@
+// Package query answers an agent's spatial questions about a scene from
+// its geometry alone, and proves the answers agree with the pixels the
+// reference renderer paints.
+
+import color
+import github.com/cevr/ergo/modules/render/raster
+import github.com/cevr/ergo/modules/render/scene
+import option
+import uiscene ui/scene
+
+// Hit is the topmost node painting a pixel, and the part of it its clips
+// and the frame show.
+type Hit { Id string, Shown uiscene.Rect }
+
+// HitTest is the node that paints pixel x, y of a w by h frame of s last:
+// the last fill in paint order whose bounds, cut by its clips and the
+// frame, hold the pixel and whose colour is not fully transparent.
+func HitTest(s scene.Scene, w int, h int, x int, y int) option.Option[Hit] {
+	hit(s.Nodes, uiscene.Rect{X0: 0, Y0: 0, X1: w, Y1: h}, x, y, option.None)
+}
+
+func hit(nodes []scene.Node, clip uiscene.Rect, x int, y int, top option.Option[Hit]) option.Option[Hit] {
+	let mut t = top
+	for n in nodes {
+		match n.Prim {
+		case scene.Fill as f:
+			let r = scene.Cut(f.Bounds, clip)
+			if f.Color.A > 0 && x >= r.X0 && x < r.X1 && y >= r.Y0 && y < r.Y1 {
+				t = option.Some[Hit]{Hit{Id: n.Id, Shown: r}}
+			}
+		case scene.Clip as c:
+			t = hit(c.Children, scene.Cut(c.Bounds, clip), x, y, t)
+		}
+	}
+	t
+}
+
+// HitAgreesWithPaint: at every pixel, the node HitTest names is the node
+// whose colour CpuRef paints there. The drawn scene is folded onto a 24 by 16
+// frame and each fill recoloured to an opaque colour that spells its
+// number (1, 2, … in paint order), or to transparent for a quarter of
+// them, over a black clear, so the painted pixel names the owner, or 0
+// for none.
+law HitAgreesWithPaint(s scene.Scene, clip uiscene.Rect) {
+	let w = 24
+	let h = 16
+	let (under, n) = owners(s.Nodes, 0)
+	let (over, _) = owners(s.Nodes, n)
+	let o = scene.Scene{Clear: color.RGBA{R: 0, G: 0, B: 0, A: 255}, Nodes: under.Append(scene.Node{Id: "clip", Prim: scene.Clip{Bounds: fold(clip), Children: over}})}
+	let f = raster.Render(raster.CpuRef, o, w, h) catch {
+	case raster.InvalidSize:
+		return false
+	}
+	for y in 0..h {
+		for x in 0..w {
+			let at = 4 * (y*w + x)
+			let k = int(f.Pix[at])<<16 | int(f.Pix[at+1])<<8 | int(f.Pix[at+2])
+			let id = match HitTest(o, w, h, x, y) {
+			case option.Some as top:
+				top.Value.Id
+			case option.None:
+				"0"
+			}
+			if id != "\(k)" {
+				return false
+			}
+		}
+	}
+	true
+}
+
+// owners is nodes folded and recoloured as HitAgreesWithPaint says,
+// numbered from last + 1, and the last number given.
+func owners(nodes []scene.Node, last int) ([]scene.Node, int) {
+	let mut out = []scene.Node{}
+	let mut next = last
+	for n in nodes {
+		match n.Prim {
+		case scene.Fill as f:
+			next = next + 1
+			let c = if f.Color.A%4 == 0 { color.RGBA{R: 0, G: 0, B: 0, A: 0} } else { color.RGBA{R: uint8(next >> 16 & 255), G: uint8(next >> 8 & 255), B: uint8(next & 255), A: 255} }
+			out = out.Append(scene.Node{Id: "\(next)", Prim: scene.Fill{Bounds: fold(f.Bounds), Color: c}})
+		case scene.Clip as c:
+			let (kids, n2) = owners(c.Children, next)
+			next = n2
+			out = out.Append(scene.Node{Id: n.Id, Prim: scene.Clip{Bounds: fold(c.Bounds), Children: kids}})
+		}
+	}
+	(out, next)
+}
+
+// fold is r with each side moved into -4..27, around the law's frame.
+func fold(r uiscene.Rect) uiscene.Rect {
+	uiscene.Rect{X0: (r.X0%32+32)%32 - 4, Y0: (r.Y0%32+32)%32 - 4, X1: (r.X1%32+32)%32 - 4, Y1: (r.Y1%32+32)%32 - 4}
+}

@@ -1,0 +1,108 @@
+// Package layout places the nodes of a tree in one pass, as a UI pass
+// does: each node reads its parent's sibling index out of a Map of Maps
+// and its parent's path out of a Map of slices, then writes its own. A
+// lookup reads one entry and copies nothing (the entry rule,
+// docs/spec/types.md, Bindings), so a pass costs in proportion to its
+// nodes, not to their square.
+
+import option
+
+// Pass is the state of one pass: the sibling index of each parent (child
+// to slot) and the path of slots from the root to each node.
+type Pass { siblings Map[int, Map[int, int]], paths Map[int, []int] }
+
+// New is a pass with only the root, node 0, placed.
+func New() Pass {
+	Pass{siblings: Map[int, Map[int, int]]{}, paths: Map[int, []int]{0: []int{}}}
+}
+
+// SlotsInOrder: the k children of one parent take slots 0 to k-1, in the
+// order they are placed, one level below it.
+law SlotsInOrder(n int) {
+	let k = 1 + (if n < 0 { -(n + 1) } else { n })%9
+	let mut p = New()
+	for i in 0..k {
+		match Place(&p, 0, i+1) {
+		case At as a:
+			if a.Slot != i || a.Depth != 1 {
+				return false
+			}
+		case NoParent:
+			return false
+		}
+	}
+	Children(p, 0) == k
+}
+
+// UnplacedParent: a node under a parent never placed is refused, and the
+// pass does not change.
+law UnplacedParent(n int) {
+	let mut p = New()
+	let parent = 1 + (if n < 0 { -(n + 1) } else { n })%50
+	match Place(&p, parent, parent+1) {
+	case At:
+		false
+	case NoParent:
+		Children(p, parent) == 0 && Path(p, parent+1).Len() == 0
+	}
+}
+
+// Placed is the outcome of placing a node.
+type Placed = At{Slot int, Depth int} | NoParent{}
+
+// Place puts node id under parent: its slot is the number of siblings
+// placed before it, and its path is its parent's path and that slot.
+func Place(p mut Pass, parent int, id int) Placed {
+	let mut path = []int{}
+	match p.paths.Get(parent) {
+	case option.Some[[]int] as q:
+		path = q.Value
+	case option.None:
+		return NoParent
+	}
+	let mut sib = Map[int, int]{}
+	match p.siblings.Get(parent) {
+	case option.Some[Map[int, int]] as m:
+		sib = m.Value
+	case option.None:
+	}
+	let slot = sib.Len()
+	sib[id] = slot
+	p.siblings[parent] = sib
+	path = path.Append(slot)
+	p.paths[id] = path
+	At{Slot: slot, Depth: path.Len()}
+}
+
+// Path is the slots from the root to node id, empty when it is not placed.
+func Path(p Pass, id int) []int {
+	match p.paths.Get(id) {
+	case option.Some[[]int] as q:
+		q.Value
+	case option.None:
+		[]int{}
+	}
+}
+
+// PathExtends: a child's path is its parent's path and its slot.
+law PathExtends(n int) {
+	let mut p = New()
+	let _ = Place(&p, 0, 1)
+	let _ = Place(&p, 0, 2)
+	let slot = (if n < 0 { -(n + 1) } else { n }) % 5
+	for i in 0..slot+1 {
+		let _ = Place(&p, 2, 10+i)
+	}
+	let path = Path(p, 10+slot)
+	path.Len() == 2 && path[0] == 1 && path[1] == slot
+}
+
+// Children is the number of nodes placed under parent.
+func Children(p Pass, parent int) int {
+	match p.siblings.Get(parent) {
+	case option.Some[Map[int, int]] as m:
+		m.Value.Len()
+	case option.None:
+		0
+	}
+}

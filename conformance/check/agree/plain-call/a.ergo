@@ -1,0 +1,5 @@
+// parser is a reader of a count.
+type parser { n int }
+
+// counted is a member of parser: p.counted() calls it.
+func counted(p parser) int { p.n }

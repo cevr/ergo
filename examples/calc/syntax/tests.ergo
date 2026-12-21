@@ -1,0 +1,30 @@
+// The syntax tests: each failure with its column. The laws run under
+// ergo test.
+
+import calc/ast
+
+// text is src parsed and printed again, or the failure as a line.
+func text(src string) string {
+	let e = Parse(src) catch {
+	case BadChar as b:
+		return "bad char \(b.Char) at \(b.At)"
+	case Unexpected as u:
+		return "want \(u.Want), got \(u.Got) at \(u.At)"
+	case TooBig as t:
+		return "too big \(t.Text) at \(t.At)"
+	}
+	ast.Print(e)
+}
+
+test FailuresNameTheColumn {
+	assert text("1 + ") == "want an operand, got the end at 5"
+	assert text("(1 + 2") == "want \")\", got the end at 7"
+	assert text("1 2") == "want an operator or the end, got \"2\" at 3"
+	assert text("let 3 = 1 in 2") == "want a variable name, got \"3\" at 5"
+	assert text("let if = 1 in 2") == "want a variable name, got \"if\" at 5"
+	assert text("if a else b") == "want \"then\", got \"else\" at 6"
+	assert text("2 $ 3") == "bad char $ at 3"
+	assert text("x + é") == "bad char é at 5"
+	assert text("99999999999999999999") == "too big 99999999999999999999 at 1"
+	assert text("then") == "want an operand, got \"then\" at 1"
+}

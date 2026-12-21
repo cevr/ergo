@@ -1,0 +1,17 @@
+// catch_field_pat: a catch arm with a record field pattern.
+type Low { N int, M int }
+type High { N int }
+
+func pick(n int) int fails Low | High {
+	fail Low{N: n, M: n + 1}
+}
+
+func Main(argc int) string {
+	let a = pick(argc) catch {
+	case Low{N: n, M: m}:
+		m*100 + n
+	case High as h:
+		-h.N
+	}
+	"\(a)"
+}

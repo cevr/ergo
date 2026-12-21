@@ -1,0 +1,123 @@
+// prompt: std/prompt's pure prompt machines and frames over term keys: the
+// text, secret, select, multi-select and confirm machines run by
+// machines.Run, their frames, KeyOf's key sweep over 40 codes, Redraw, every
+// cancel key, the empty select's Reject and a masked frame's independence
+// from the secret, each folded into one line.
+import machines
+import option
+import prompt
+import strconv
+import term
+
+func openText() prompt.Text { prompt.Text{Message: "name", Default: "dflt", Masked: false} }
+
+func secretText() prompt.Text { prompt.Text{Message: "secret", Default: "", Masked: true} }
+
+func choice(options []string) prompt.Choice { prompt.Choice{Message: "pick", Options: options} }
+
+func optLine[T](o option.Option[T], show func(T) string) string {
+	match o {
+	case option.Some{v}:
+		show(v)
+	case option.None:
+		"none"
+	}
+}
+
+func typist(t prompt.Text, keys []term.Key) string {
+	let o = machines.Run(machines.Start(prompt.Typer, t), keys) catch {
+	case machines.Rejected:
+		return "rejected"
+	}
+	match o {
+	case machines.Finished[prompt.Typing, option.Option[string]] as f:
+		"done:" + optLine(f.Output, func(v string) string { strconv.Quote(v) }) + ":" + prompt.TypingFrame(f.State)
+	case machines.Running[prompt.Typing, option.Option[string]] as r:
+		"open:" + prompt.TypingFrame(r.State)
+	}
+}
+
+func pickLine(c prompt.Choice, keys []term.Key) string {
+	let o = machines.Run(machines.Start(prompt.Picker, c), keys) catch {
+	case machines.Rejected as r:
+		return "rejected@" + strconv.Itoa(r.At)
+	}
+	match o {
+	case machines.Finished[prompt.Picking, option.Option[int]] as f:
+		optLine(f.Output, func(v int) string { strconv.Itoa(v) }) + ":" + prompt.PickingFrame(f.State)
+	case machines.Running[prompt.Picking, option.Option[int]] as r:
+		"open:" + prompt.PickingFrame(r.State)
+	}
+}
+
+func markLine(c prompt.Choice, keys []term.Key) string {
+	let o = machines.Run(machines.Start(prompt.Marker, c), keys) catch {
+	case machines.Rejected as r:
+		return "rejected@" + strconv.Itoa(r.At)
+	}
+	let shown = func(v []int) string {
+		let mut out = ""
+		for i in v {
+			out = out + strconv.Itoa(i) + "."
+		}
+		out
+	}
+	match o {
+	case machines.Finished[prompt.Marking, option.Option[[]int]] as f:
+		optLine(f.Output, shown) + ":" + prompt.MarkingFrame(f.State)
+	case machines.Running[prompt.Marking, option.Option[[]int]] as r:
+		"open:" + prompt.MarkingFrame(r.State)
+	}
+}
+
+func askLine(def bool, keys []term.Key) string {
+	let o = machines.Run(machines.Start(prompt.Asker, prompt.Question{Message: "ok", Default: def}), keys) catch {
+	case machines.Rejected:
+		return "rejected"
+	}
+	match o {
+	case machines.Finished[prompt.Asking, option.Option[bool]] as f:
+		optLine(f.Output, func(v bool) string { strconv.FormatBool(v) }) + ":" + prompt.AskingFrame(f.State)
+	case machines.Running[prompt.Asking, option.Option[bool]] as r:
+		"open:" + prompt.AskingFrame(r.State)
+	}
+}
+
+// sweep steps a text prompt through KeyOf(code) for each code and records
+// what each key did: a stay a dot, a done its answer, a reject a bang.
+func sweep(n int) string {
+	let m = machines.Start(prompt.Typer, openText())
+	let mut st = machines.Initial(m)
+	let mut out = ""
+	for code in 0..n {
+		let o = machines.From(m, st, []term.Key{prompt.KeyOf(code)}) catch {
+		case machines.Rejected:
+			out = out + "!"
+			continue
+		}
+		match o {
+		case machines.Finished[prompt.Typing, option.Option[string]] as f:
+			match f.Output {
+			case option.Some as v:
+				out = out + "<" + v.Value + ">"
+			case option.None:
+				out = out + "<cancel>"
+			}
+			st = machines.Initial(m)
+		case machines.Running[prompt.Typing, option.Option[string]] as r:
+			out = out + "."
+			st = r.State
+		}
+	}
+	out
+}
+
+func Main(argc int) string {
+	let selText = pickLine(choice([]string{"red", "green", "blue"}), []term.Key{term.Down, term.Down, term.Down, term.Tab, term.Up, term.Return})
+	let markText = markLine(choice([]string{"a", "b", "c"}), []term.Key{term.Char{" "}, term.Down, term.Char{" "}, term.Down, term.Down, term.Char{" "}, term.Up, term.Return})
+	let backspaced = typist(openText(), []term.Key{term.Char{"h"}, term.Char{"i"}, term.Backspace, term.Paste{"!"}, term.Char{"é"}, term.Return})
+	let secret = typist(secretText(), []term.Key{term.Char{"p"}, term.Char{"w"}, term.Char{"界"}, term.Return})
+	let cancels = typist(openText(), []term.Key{term.Char{"x"}, term.Escape}) + typist(openText(), []term.Key{term.Interrupt}) + typist(openText(), []term.Key{term.EndOfInput})
+	let hidden = strconv.FormatBool(prompt.TypingFrame(prompt.Typing{Ask: secretText(), Typed: "ab"}) == prompt.TypingFrame(prompt.Typing{Ask: secretText(), Typed: "cd"}))
+	"\(selText)|\(pickLine(choice([]string{}), []term.Key{term.Return}))|\(markText)|\(backspaced)|\(typist(openText(), []term.Key{term.Return}))|\(secret)|\(cancels)|\(typist(openText(), []term.Key{term.Char{"q"}, term.Up, term.Tab}))|\(askLine(true, []term.Key{term.Char{"y"}, term.Return}))|\(askLine(false, []term.Key{term.Char{"Y"}, term.Return}))|\(askLine(true, []term.Key{term.Char{"n"}, term.Return}))|\(askLine(true, []term.Key{term.Return}))|\(askLine(false, []term.Key{term.Return}))|\(hidden)|\(prompt.Redraw("a\nb\nc", "x\ny"))|\(sweep(40))\n"
+}

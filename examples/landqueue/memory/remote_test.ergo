@@ -1,0 +1,12 @@
+// The memory remote's and check's test wiring: queue.Remote's and
+// queue.MergeCheck's laws run on them.
+
+import landqueue/queue
+
+// overRemote is a remote of a chain whose every remote's main is c0:
+// queue.Remote's law runs on it.
+let overRemote = context { queue.Remote: NewRemote(NewGit(chain(2), Map[string, string]{}), "hub", "c0") }
+
+// overCheck is a check of a chain's workspaces whose every line passes:
+// queue.MergeCheck's law runs on it.
+let overCheck = context { queue.MergeCheck: NewCheck(NewGit(chain(2), Map[string, string]{}), Map[string, []string]{}, []string{}) }

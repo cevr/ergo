@@ -1,0 +1,74 @@
+import option
+
+// DefaultHandoffTokens is the default portable context handoff budget (16,000 tokens).
+let DefaultHandoffTokens = 16000
+
+// MinHandoffTokens is the lower clamp bound for portable context handoffs (1,024 tokens).
+let MinHandoffTokens = 1024
+
+// MaxHandoffTokens is the upper clamp bound for portable context handoffs (64,000 tokens).
+let MaxHandoffTokens = 64000
+
+// ContinuationKey identifies the native conversation-continuation equivalence group for an adapter instance.
+type ContinuationKey string
+
+// MakeContinuationKey builds the continuation key for driver, instance, configDir, and optional sharedHome.
+func MakeContinuationKey(driver DriverKind, instance InstanceID, configDir string, sharedHome option.Option[string]) ContinuationKey {
+	match driver {
+	case ClaudeMeta:
+		ContinuationKey("claude:home:\(configDir)")
+	case CodexMeta, CodexDirect:
+		let root = match sharedHome {
+		case option.Some[string] as h:
+			h.Value
+		case option.None:
+			configDir
+		}
+		ContinuationKey("codex:home:\(root)")
+	case AntigravityMeta, AntigravityDirect, GenericAcpMeta, PaneFallbackMeta, OpenCodeConsoleDirect, OpenCodeGoDirect, AnthropicDirect:
+		ContinuationKey("\(DriverName(driver)):instance:\(string(instance))")
+	}
+}
+
+// CanContinueNatively reports whether two continuation keys can resume natively without a portable handoff.
+func CanContinueNatively(from ContinuationKey, to ContinuationKey) bool {
+	string(from) != "" && from == to
+}
+
+// ClampHandoffBudget clamps a requested handoff token budget into [1024, 64000] with default 16000 for <= 0.
+func ClampHandoffBudget(requestedTokens int) int {
+	if requestedTokens <= 0 {
+		return DefaultHandoffTokens
+	}
+	if requestedTokens < MinHandoffTokens {
+		return MinHandoffTokens
+	}
+	if requestedTokens > MaxHandoffTokens {
+		return MaxHandoffTokens
+	}
+	requestedTokens
+}
+
+// ClampHandoffBudgetStaysBounded verifies handoff budgets always lie within [MinHandoffTokens, MaxHandoffTokens].
+law ClampHandoffBudgetStaysBounded(n int) {
+	let b = ClampHandoffBudget(n)
+	b >= MinHandoffTokens && b <= MaxHandoffTokens && (n > 0 || b == DefaultHandoffTokens)
+}
+
+// ClaudeConfigDirsStayIsolated verifies distinct Claude config dirs never share a native continuation key.
+law ClaudeConfigDirsStayIsolated(a string, b string) {
+	let ka = MakeContinuationKey(ClaudeMeta, InstanceID("inst-a"), a, option.None)
+	let kb = MakeContinuationKey(ClaudeMeta, InstanceID("inst-b"), b, option.None)
+	CanContinueNatively(ka, kb) == (a == b)
+}
+
+// CodexShadowHomesShareContinuation verifies Codex instances on one shared home continue natively whatever their own config dirs, a Codex instance without a shared home continues there only when its config dir is that home, and two Antigravity instances continue natively only when they are the same instance.
+law CodexShadowHomesShareContinuation(a string, b string, home string, ia string, ib string) {
+	let shared = option.Some[string]{Value: home}
+	let k1 = MakeContinuationKey(CodexMeta, InstanceID(ia), a, shared)
+	let k2 = MakeContinuationKey(CodexDirect, InstanceID(ib), b, shared)
+	let k3 = MakeContinuationKey(CodexMeta, InstanceID(ib), b, option.None)
+	let g1 = MakeContinuationKey(AntigravityMeta, InstanceID(ia), a, option.None)
+	let g2 = MakeContinuationKey(AntigravityMeta, InstanceID(ib), a, option.None)
+	CanContinueNatively(k1, k2) && CanContinueNatively(k1, k3) == (b == home) && CanContinueNatively(g1, g2) == (ia == ib)
+}

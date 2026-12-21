@@ -1,0 +1,1002 @@
+import config
+import exec
+import fs
+import fstest
+import http
+import github.com/cevr/ergo/modules/atlas/adapter
+import github.com/cevr/ergo/modules/atlas/direct
+import github.com/cevr/ergo/modules/atlas/handle
+import github.com/cevr/ergo/modules/atlas/hold
+import github.com/cevr/ergo/modules/atlas/kernel
+import github.com/cevr/ergo/modules/atlas/memory
+import providers github.com/cevr/ergo/modules/atlas/providers/direct
+import github.com/cevr/ergo/modules/atlas/queue
+import github.com/cevr/ergo/modules/atlas/questions
+import github.com/cevr/ergo/modules/atlas/session
+import github.com/cevr/ergo/modules/atlas/subagent
+import github.com/cevr/ergo/modules/atlas/tools
+import json
+import llm
+import github.com/cevr/ergo/modules/atlas/meter
+import scripted llm/memory
+import option
+import slices
+import strings
+import sync
+import time
+
+// UnitFailed is a step that could not be done (a workspace, a script, a turn, the ledger), and why; the run stays at that step.
+type UnitFailed { Reason string }
+
+// RunState is where a drive left a run: handed back with its outcome, held down by the owner before its next step, or still running when the drive's step budget ran out (as a process stopped between steps leaves it).
+type RunState = RunEnded{Run string, Outcome memory.UnitOutcome} | RunHeld{Run string, Hold memory.OwnerHold, Next string} | RunStopped{Run string, Next string} | RunWaiting{Run string, Why string}
+
+// TurnAsk is one thread turn a run asks for: its role, family, model and script, its round, its prompt, the workspace it works in, its session (one per thread, the same each turn), what is left of the run's spend bound, and the rules the brief gives its role.
+type TurnAsk {
+	Role      string,
+	Unit      string,
+	Family    string,
+	Model     string,
+	Script    string,
+	Round     int,
+	Prompt    string,
+	Workspace string,
+	Session   string,
+	Left      SpendBound,
+	Rules     string,
+}
+
+// TurnDone is a thread turn's end: its final text, the input and output tokens its provider reported, whether it stopped at the spend bound (its text then is whatever it had), and its context meter's lines (each model turn as its provider reported it, each tool result and compaction), which the run records under the unit.
+type TurnDone {
+	Text    string,
+	Input   int,
+	Output  int,
+	Bounded bool,
+	Asked   questions.QuestionBook,
+	Meter   providers.RunMeter,
+}
+
+// NoTurnMeter is the meter of a turn that kept no lines.
+func NoTurnMeter() providers.RunMeter {
+	providers.RunMeter{RunID: "", Turns: []meter.TurnSample{}, Tools: []meter.ToolSample{}, ToolTurns: []int{}, Cuts: []meter.CompactionSample{}, CutTurns: []int{}}
+}
+
+// UnitSystemPrompt is the system prompt of ask's thread: who it is (the implementor or the verifier of the unit), the workspace its tools work in, what its last answer must say, and the rules its brief gives its role, word for word.
+func UnitSystemPrompt(ask TurnAsk) string {
+	let job = if ask.Role == "verifier" {
+		"You are the verifier of unit \(ask.Unit), run by Atlas. Another model made a change in the workspace; judge it by running and reading it, and change nothing. Your last answer begins `ready: ` and says in one line what you ran and read, or begins `blocked: ` and says why."
+	} else {
+		"You are the implementor of unit \(ask.Unit), run by Atlas. Make the change the brief asks for in the workspace, run what it asks you to run, and end with a short answer saying what you changed and what you ran."
+	}
+	let place = "Your workspace is \(ask.Workspace): a relative path names a file there and the shell starts there; the read, search and edit tools reach only the workspace, so read or write a file the brief names outside it with the shell. A shell call runs to its end and its output past 8192 bytes is kept in a file under .atlas/spill that the result names; read that file in parts."
+	let rules = if strings.TrimSpace(ask.Rules) == "" { "" } else { "\n\nThe rules of this unit:\n\(ask.Rules)" }
+	"\(job)\n\n\(place)\(rules)"
+}
+
+// HostPause waits ms milliseconds (rounded up to whole seconds) with the host's sleep program, under the exec.Runner a live turn already runs its tools with: how a live turn waits before it retries a request its gateway refused for now.
+func HostPause(ms int) needs exec.Runner {
+	let secs = (ms + 999) / 1000
+	if secs <= 0 {
+		return
+	}
+	let _ = exec.Runner.Run(exec.New("sleep", []string{"\(secs)"})) catch {
+	case exec.NotFound | exec.Denied | exec.Failed:
+		return
+	}
+}
+
+// UnitMaxTurns is the most model turns one round of a unit thread takes: its spend bound, not a turn count, is what stops a long round.
+func UnitMaxTurns() int { 400 }
+
+// UnitThreadConfig is the direct loop's config of ask's thread on driver: its system prompt (UnitSystemPrompt), its session, its model's output limit and context window (an OpenCode Go model's row in GoModels; the loop's defaults for a model with no row), the direct path's result cap with its spills under the workspace, the turns a unit round takes, and six retries of a request refused before its first delta (a live turn waits before each: the rate limit's own wait, else a growing backoff).
+func UnitThreadConfig(ask TurnAsk, driver adapter.DriverKind) direct.DirectConfig {
+	let base = direct.DefaultDirectConfig(ask.Workspace, driver, false, adapter.ModeAutoEdit)
+	let (output, window) = match providers.GoModelOf(ask.Model) {
+	case option.Some[providers.GoModel] as m:
+		if ask.Family == "opencode-go" { (m.Value.MaxOutput, m.Value.Context * 2) } else { (base.MaxOutputTokens, base.CompactionThresholdChars) }
+	case option.None:
+		(base.MaxOutputTokens, base.CompactionThresholdChars)
+	}
+	direct.DirectConfig{..base, SessionID: handle.SessionID(ask.Session), ModelID: adapter.ModelID(ask.Model), SystemPrompt: UnitSystemPrompt(ask), MaxOutputTokens: output, CompactionThresholdChars: window, MaxTurns: UnitMaxTurns(), MaxPreDeltaRetries: 6, ResultCap: providers.ResultCapOf(driver), SpillDir: "\(ask.Workspace)/.atlas/spill/\(ask.Session)"}
+}
+
+// AUnitThreadIsToldItsBrief: a unit thread's system prompt names its role, its workspace and its brief's rules for that role (no placeholder), and its output limit and context window are its OpenCode Go model's row, never a constant.
+law AUnitThreadIsToldItsBrief(seed int) {
+	let x = ((seed % 1000) + 1000) % 1000
+	let models = providers.GoModels()
+	let m = models[x%models.Len()]
+	let role = if x%2 == 0 { "implementor" } else { "verifier" }
+	let ask = TurnAsk{Role: role, Unit: "u-\(x)", Family: "opencode-go", Model: m.ID, Script: "", Round: 1, Prompt: "p", Workspace: "/lanes/u-\(x)", Session: "s", Left: SpendBound{Input: 1, Output: 1}, Rules: "rule \(x): commit by exact path"}
+	let cfg = UnitThreadConfig(ask, adapter.OpenCodeGoDirect)
+	strings.Contains(cfg.SystemPrompt, "the \(role) of unit u-\(x)") && strings.Contains(cfg.SystemPrompt, "/lanes/u-\(x)") && strings.Contains(cfg.SystemPrompt, "rule \(x): commit by exact path") && !strings.Contains(cfg.SystemPrompt, "DirectPath") && cfg.MaxOutputTokens == m.MaxOutput && cfg.CompactionThresholdChars == m.Context*2 && cfg.MaxTurns == UnitMaxTurns()
+}
+
+// CheckExit is a check's exit status and its output.
+type CheckExit {
+	Exit   int,
+	Output string,
+}
+
+// Hands are how a run does its thread turns and its checks: a law counts them, a process runs scripted providers and execs the checks.
+type Hands {
+	Turn  func(TurnAsk) TurnDone fails UnitFailed needs fs.Files | fs.Writes | exec.Runner | tools.Approver | tools.KernelPort,
+	Check func(CheckBrief, string) CheckExit needs exec.Runner,
+}
+
+// ScriptReply is one reply of a scripted provider: its text and its tool calls.
+type ScriptReply {
+	Text  string,
+	Calls []ScriptCall,
+}
+
+// ScriptCall is one tool call of a scripted reply.
+type ScriptCall {
+	Id   string,
+	Name string,
+	Args string,
+}
+
+// Script is a scripted provider's replies, one list per round.
+type Script { Rounds [][]ScriptReply }
+
+func readScript(path string) Script fails UnitFailed needs fs.Files {
+	let text = fs.Files.ReadFile(path) catch {
+	case fs.NotFound | fs.Denied | fs.Failed:
+		return UnitFailed{Reason: "cannot read the script \(path)"}
+	}
+	json.Decode(json.Codec[Script]{MaxBytes: 1048576, MaxDepth: 16}, text) catch {
+	case _:
+		return UnitFailed{Reason: "the script \(path) is not a scripted provider's replies"}
+	}
+}
+
+func stepsOf(replies []ScriptReply) []scripted.ScriptStep {
+	let u = llm.Usage{Input: 10, Output: 5, CacheRead: 0, CacheWrite: 0}
+	let mut out = []scripted.ScriptStep{}
+	for _, r in replies {
+		let mut calls = []llm.Call{}
+		for _, c in r.Calls {
+			calls = calls.Append(llm.Call{Id: c.Id, Name: c.Name, Arguments: c.Args})
+		}
+		let stop = if calls.Len() > 0 { llm.ToolUse } else { llm.Ended }
+		out = out.Append(scripted.ScriptReply{Text: r.Text, Reasoning: "", ToolCalls: calls, Stop: stop, Usage: u})
+	}
+	out
+}
+
+// ScriptedTurn runs one thread turn on a scripted provider: the round's replies of its script, through the direct loop with its tools in the workspace, each reply spending 10 input and 5 output tokens. It never calls a live provider.
+func ScriptedTurn(ask TurnAsk) TurnDone fails UnitFailed needs fs.Files | fs.Writes | exec.Runner | tools.Approver | tools.KernelPort | time.Clock {
+	let script = try readScript(ask.Script)
+	if ask.Round < 1 || ask.Round > script.Rounds.Len() {
+		return UnitFailed{Reason: "the script \(ask.Script) has no round \(ask.Round)"}
+	}
+	let (driver, _) = DriverOf(ask.Family)
+	let cfg = UnitThreadConfig(ask, driver)
+	let id = handle.ThreadID("\(ask.Unit)-\(ask.Role)")
+	let replies = script.Rounds[ask.Round-1]
+	let model = scripted.NewScriptedModel(stepsOf(replies))
+	let res = with context { llm.Model: model } {
+		direct.RunDirectLoop(cfg, ask.Prompt, tools.NewToolState(id, subagent.TreeBounds{MaxDepth: 1, MaxFanOut: 1, MaxBudget: 1}, 0), queue.NewQueue(id)) catch {
+		case direct.DirectError:
+			return UnitFailed{Reason: "the \(ask.Role)'s round \(ask.Round) failed in the direct loop"}
+		}
+	}
+	let seen = providers.UsageSeen{Input: true, Output: true, CacheRead: true, CacheWrite: true, InputApart: true}
+	let mut reports = []meter.ProviderUsage{}
+	for _, _ in replies {
+		reports = reports.Append(providers.UsageOf(driver, llm.Usage{Input: 10, Output: 5, CacheRead: 0, CacheWrite: 0}, seen, ""))
+	}
+	TurnDone{Text: res.FinalText, Input: 10 * replies.Len(), Output: 5 * replies.Len(), Bounded: false, Asked: res.ToolState.Questions, Meter: providers.MeterOfUsages(ask.Unit, ask.Session, ask.Model, driver, reports, 0, res)}
+}
+
+// LiveNet is one family's live gateway: a Net that already holds the family's key (made where the process may dial, from atlas's credential store) and the key's redacted form the client validates; a turn never reads the key.
+type LiveNet {
+	Net  http.Net,
+	Auth providers.ProviderAuth,
+}
+
+// LiveNets are the live gateways of a process, by family, the clock its turns stamp with; a process with no live gateway has none.
+type LiveNets { Nets Map[string, LiveNet], Clock time.Clock }
+
+// NoLiveNets is a scripted process with no live gateway and a fixed clock: every live thread is refused and every turn stamps the same way twice.
+func NoLiveNets() LiveNets { LiveNets{Nets: Map[string, LiveNet]{}, Clock: direct.NewStepClock(int64(0), int64(100))} }
+
+func liveFailure(c providers.DirectClient) string {
+	match providers.LastFailure(c) {
+	case option.Some[llm.Failure] as f:
+		match f.Value {
+		case llm.Refused as r:
+			r.Reason
+		case llm.Unauthorized:
+			"the key was refused (unauthorized); log in again"
+		case llm.RateLimited | llm.Overloaded | llm.Truncated | llm.Transport | llm.InvalidRequest | llm.InvalidResponse | llm.UnsupportedSchema:
+			"the provider failed"
+		}
+	case option.None:
+		"the direct loop failed"
+	}
+}
+
+// LiveTurn runs one thread turn on its family's live gateway in nets: a direct client of the ask's model over the gateway's Net, its turns on the thread's session, bounded by what is left of the run's spend bound, through the direct loop with its tools in the workspace. A turn stopped by the bound ends with what it had; a family with no gateway is refused.
+func LiveTurn(nets LiveNets, ask TurnAsk) TurnDone fails UnitFailed needs fs.Files | fs.Writes | exec.Runner | tools.Approver | tools.KernelPort | time.Clock {
+	let live = match nets.Nets.Get(ask.Family) {
+	case option.Some[LiveNet] as n:
+		n.Value
+	case option.None:
+		return UnitFailed{Reason: "no login for \(ask.Family): run `atlas login \(ask.Family)` and start the daemon again"}
+	}
+	let (driver, _) = DriverOf(ask.Family)
+	let spec = providers.DirectClientSpec{
+		Driver:           driver,
+		Model:            adapter.ModelID(ask.Model),
+		AccountID:        session.AccountID(ask.Family),
+		Auth:             live.Auth,
+		Gate:             providers.DefaultOfficialSupportGate(),
+		OriginOverride:   option.None,
+		PathOverride:     option.None,
+		ExtraHeaders:     providers.SessionHeaders(ask.Session),
+		EnvVars:          []providers.EnvEntry{},
+		ChatGPTAccountID: option.None,
+		NowMs:            int64(0),
+	}
+	let made = providers.NewDirectClientWithNet(spec, live.Net) catch {
+	case providers.DirectProviderError:
+		return UnitFailed{Reason: "the \(ask.Family) client for \(ask.Model) is refused"}
+	}
+	let client = providers.WithSpendBound(made, providers.Spend{Input: if ask.Left.Input > 0 { ask.Left.Input } else { 0 }, Output: if ask.Left.Output > 0 { ask.Left.Output } else { 0 }})
+	let cfg = direct.DirectConfig{..UnitThreadConfig(ask, driver), RetryPause: HostPause}
+	let id = handle.ThreadID("\(ask.Unit)-\(ask.Role)")
+	let mspec = providers.DirectLoopRunSpec{ThreadID: handle.ThreadID(ask.Unit), SessionID: handle.SessionID(ask.Session), WorkspaceRoot: ask.Workspace, SystemPrompt: cfg.SystemPrompt, Prompt: ask.Prompt, PermissionMode: cfg.PermissionMode, MaxTurns: cfg.MaxTurns, MaxPreDeltaRetries: cfg.MaxPreDeltaRetries, ToolContext: cfg.ToolContext}
+	let res = with context { llm.Model: client } {
+		direct.RunDirectLoop(cfg, ask.Prompt, tools.NewToolState(id, subagent.TreeBounds{MaxDepth: 1, MaxFanOut: 1, MaxBudget: 1}, 0), queue.NewQueue(id)) catch {
+		case direct.DirectError:
+			let spent = providers.Spent(client)
+			if providers.BoundReached(client) {
+				return TurnDone{Text: "", Input: spent.Input, Output: spent.Output, Bounded: true, Asked: questions.NewBook(), Meter: providers.MeterOfFailedRun(client, mspec, 0, providers.SpendBoundReason())}
+			}
+			return UnitFailed{Reason: "the \(ask.Role)'s round \(ask.Round) on \(ask.Model) failed: \(liveFailure(client))"}
+		}
+	}
+	let spent = providers.Spent(client)
+	TurnDone{Text: res.FinalText, Input: spent.Input, Output: spent.Output, Bounded: false, Asked: res.ToolState.Questions, Meter: providers.MeterOfRun(client, mspec, 0, res)}
+}
+
+// TurnOn is the turn of ask on its scripted provider when it names a script, else on its family's live gateway in nets.
+func TurnOn(nets LiveNets, ask TurnAsk) TurnDone fails UnitFailed needs fs.Files | fs.Writes | exec.Runner | tools.Approver | tools.KernelPort | time.Clock {
+	if ask.Script != "" { try ScriptedTurn(ask) } else { try LiveTurn(nets, ask) }
+}
+
+// ExecCheck runs a check's program in the workspace and gives its exit status and output; a program that cannot start exits 127.
+func ExecCheck(c CheckBrief, dir string) CheckExit needs exec.Runner {
+	if c.Argv.Len() == 0 {
+		return CheckExit{Exit: 127, Output: "the check \(c.Name) names no program"}
+	}
+	let cmd = exec.Command{..exec.New(c.Argv[0], c.Argv.Slice(1, c.Argv.Len())), Dir: dir}
+	let r = exec.Runner.Run(cmd) catch {
+	case exec.NotFound:
+		return CheckExit{Exit: 127, Output: "\(c.Argv[0]): not found"}
+	case exec.Denied:
+		return CheckExit{Exit: 126, Output: "\(c.Argv[0]): denied"}
+	case exec.Failed as f:
+		return CheckExit{Exit: 1, Output: f.Reason}
+	}
+	CheckExit{Exit: r.Status, Output: r.Stdout + r.Stderr}
+}
+
+// ProcessHands are a process's hands: scripted providers, the live gateways of nets, and exec'd checks.
+func ProcessHands(nets LiveNets) Hands {
+	Hands{Turn: func(ask TurnAsk) TurnDone fails UnitFailed needs fs.Files | fs.Writes | exec.Runner | tools.Approver | tools.KernelPort {
+		with context { time.Clock: nets.Clock } {
+			try TurnOn(nets, ask)
+		}
+	}, Check: ExecCheck}
+}
+
+// CheckSpillPath is where a failed check's output is kept in the workspace.
+func CheckSpillPath(ws string, unit string, name string, round int) string {
+	let n = laneName(name)
+	"\(ws)/.atlas/spill/\(unit)/check-\(n.Slice(2, n.Len()))-\(round).txt"
+}
+
+func workspaceOf(steps []memory.UnitStep) string {
+	for _, s in steps {
+		match s {
+		case memory.UnitWorkspaceMade as m:
+			return m.Path
+		case memory.UnitAsked | memory.UnitTurnDone | memory.UnitCheckExited | memory.UnitHandedBack:
+		}
+	}
+	""
+}
+
+// NextName is how a run's next step is named.
+func NextName(n Next) string {
+	match n {
+	case DoAsk:
+		"ask"
+	case DoMakeWorkspace:
+		"workspace"
+	case DoTurn as t:
+		"\(t.Role) round \(t.Round)"
+	case DoCheck as c:
+		"check \(c.Index + 1) of round \(c.Round)"
+	case DoHandBack:
+		"hand-back"
+	case Finished:
+		"none"
+	case DoWait as w:
+		w.Why
+	}
+}
+
+func perform(b Brief, run string, briefPath string, ws Workspace, hands Hands, steps []memory.UnitStep, n Next, deliver []Answer, kept sync.Ref[providers.RunMeter]) memory.UnitStep fails UnitFailed needs fs.Files | fs.Writes | exec.Runner | tools.Approver | tools.KernelPort {
+	match n {
+	case DoAsk:
+		memory.UnitAsked{Unit: b.Unit, BriefPath: briefPath}
+	case DoMakeWorkspace:
+		let path = ws.Make(b.Unit) catch {
+		case WorkspaceFailed as f:
+			return UnitFailed{Reason: f.Reason}
+		}
+		let head = ws.Head(path) catch {
+		case WorkspaceFailed as f:
+			return UnitFailed{Reason: f.Reason}
+		}
+		memory.UnitWorkspaceMade{Path: path, Head: head}
+	case DoTurn as t:
+		let dir = workspaceOf(steps)
+		let script = if t.Script == "" { "" } else { Beside(briefPath, t.Script) }
+		let asked = if t.Role == "verifier" { "\(t.Prompt)\n\nThe implementor's change, in its workspace \(dir), against its origin:\n\(try changeOf(ws, dir, madeHead(steps)))" } else { t.Prompt }
+		let prompt = if deliver.Len() == 0 { asked } else { "\(asked)\n\nAnswers to the questions you asked:\n\(linesOf(deliver))" }
+		let done = try hands.Turn(TurnAsk{Role: t.Role, Unit: b.Unit, Family: t.Family, Model: t.Model, Script: script, Round: t.Round, Prompt: prompt, Workspace: dir, Session: "\(run)-\(t.Role)", Left: t.Left, Rules: RulesOf(b, t.Role)})
+		let head = ws.Head(dir) catch {
+		case WorkspaceFailed as f:
+			return UnitFailed{Reason: f.Reason}
+		}
+		kept.Set(done.Meter)
+		memory.UnitTurnDone{Role: t.Role, Family: t.Family, Model: t.Model, Round: t.Round, Head: head, Text: done.Text, Input: done.Input, Output: done.Output, Bounded: done.Bounded, Asked: json.Present[[]memory.UnitQuestion]{Value: AskedIn(done.Asked, run, t.Role, t.Round)}, Delivered: json.Present[[]string]{Value: idsOf(deliver)}}
+	case DoCheck as c:
+		let dir = workspaceOf(steps)
+		let check = b.Checks[c.Index]
+		let out = hands.Check(check, dir)
+		if out.Exit == 0 {
+			return memory.UnitCheckExited{Name: check.Name, Round: c.Round, Exit: 0, SpillPath: ""}
+		}
+		let spill = CheckSpillPath(dir, b.Unit, check.Name, c.Round)
+		fs.Writes.MkdirAll(DirOf(spill)) catch {
+		case fs.Denied | fs.Failed:
+			return UnitFailed{Reason: "cannot make \(DirOf(spill))"}
+		}
+		fs.Writes.WriteFile(spill, out.Output) catch {
+		case fs.NotFound | fs.Denied | fs.Failed:
+			return UnitFailed{Reason: "cannot keep the output of \(check.Name) in \(spill)"}
+		}
+		memory.UnitCheckExited{Name: check.Name, Round: c.Round, Exit: out.Exit, SpillPath: spill}
+	case DoHandBack as h:
+		memory.UnitHandedBack{Outcome: h.Outcome}
+	case Finished as f:
+		memory.UnitHandedBack{Outcome: f.Outcome}
+	case DoWait as w:
+		return UnitFailed{Reason: "a wait is not a step: \(w.Why)"}
+	}
+}
+
+// RecordStep records step as step index of run on the one event path; the ledger refuses an index it already has.
+func RecordStep(store memory.Store, run string, index int, step memory.UnitStep, atMs int64) fails UnitFailed {
+	let _ = store.Execute(memory.Envelope{ID: memory.CommandID("\(run)-step-\(index)"), Actor: "unitrun", AtMs: atMs, LeaseFence: option.None, Command: memory.CmdRecordUnitStep{Run: run, Index: index, Step: step}}) catch {
+	case memory.InvalidTransition as t:
+		return UnitFailed{Reason: "the ledger refused step \(index) of \(run): \(t.From)"}
+	case memory.StoreFailed as f:
+		return UnitFailed{Reason: f.Reason}
+	case memory.NotFound | memory.AlreadyExists | memory.CommandReused | memory.InvalidInput | memory.LeaseFenced | memory.ThreadDomainErr | memory.SubagentDomainErr | memory.HandleDomainErr | memory.LimitDomainErr | memory.RequestDomainErr | memory.CutoverDomainErr:
+		return UnitFailed{Reason: "the ledger refused step \(index) of \(run)"}
+	}
+}
+
+// Drive runs the unit of the brief at briefPath from the step its ledger records: each step asks the owner's hold first (a unit step is a starter), is done once, and is recorded on the one event path before the next; it stops after budget steps, as a process stopped between steps would.
+func Drive(store memory.Store, ws Workspace, hands Hands, briefPath string, atMs int64, budget int) RunState fails UnitFailed needs fs.Files | fs.Writes | exec.Runner | tools.Approver | tools.KernelPort {
+	let b = ReadBrief(briefPath) catch {
+	case BadBrief as e:
+		return UnitFailed{Reason: e.Reason}
+	}
+	try DriveBrief(store, ws, hands, b, RunOf(b), briefPath, atMs, budget)
+}
+
+// Asked is where a unit run stands when it is asked for: working (a worker drives it and settles its handle, the caller's wake, at its end), held down by the owner before its next step, or handed back.
+type Asked = AskedWorking{Run string} | AskedHeld{Run string, Hold memory.OwnerHold, Next string} | AskedEnded{Run string, Outcome memory.UnitOutcome}
+
+// AskBound is the most steps an ask records: the ask itself, never a turn or a check, so no Api call waits on a turn.
+func AskBound() int { 1 }
+
+// Ask is an Api call's part of the unit run of the brief at briefPath: it records the ask when the run has none (a later ask records nothing) and says where the run stands; a worker does the rest.
+func Ask(store memory.Store, ws Workspace, hands Hands, briefPath string, atMs int64) Asked fails UnitFailed needs fs.Files | fs.Writes | exec.Runner | tools.Approver | tools.KernelPort {
+	let b = ReadBrief(briefPath) catch {
+	case BadBrief as e:
+		return UnitFailed{Reason: e.Reason}
+	}
+	let run = RunOf(b)
+	let before = store.GetUnitSteps(run) catch {
+	case memory.StoreFailed as f:
+		return UnitFailed{Reason: f.Reason}
+	}
+	if before.Len() == 0 {
+		match try DriveBrief(store, ws, hands, b, run, briefPath, atMs, AskBound()) {
+		case RunHeld as h:
+			return AskedHeld{Run: run, Hold: h.Hold, Next: h.Next}
+		case RunEnded | RunStopped | RunWaiting:
+		}
+	}
+	let steps = store.GetUnitSteps(run) catch {
+	case memory.StoreFailed as f:
+		return UnitFailed{Reason: f.Reason}
+	}
+	try PostQuestions(store, b, run, steps, atMs)
+	match NextStepWith(b, steps, try AnswersOf(store, b, run, steps)) {
+	case Finished as f:
+		return AskedEnded{Run: run, Outcome: f.Outcome}
+	case DoAsk | DoMakeWorkspace | DoTurn | DoCheck | DoHandBack | DoWait:
+	}
+	hold.MayStart(store, hold.StartUnitStep) catch {
+	case hold.HeldDown as h:
+		return AskedHeld{Run: run, Hold: h.Hold, Next: NextName(NextStep(b, steps))}
+	case memory.StoreFailed as f:
+		return UnitFailed{Reason: f.Reason}
+	}
+	AskedWorking{Run: run}
+}
+
+// DriveBrief is Drive of b as run, whose scripts lie beside briefPath: a plan's loop drives its units' rounds this way, one step at a time.
+func DriveBrief(store memory.Store, ws Workspace, hands Hands, b Brief, run string, briefPath string, atMs int64, budget int) RunState fails UnitFailed needs fs.Files | fs.Writes | exec.Runner | tools.Approver | tools.KernelPort {
+	let mut done = 0
+	for {
+		let steps = store.GetUnitSteps(run) catch {
+		case memory.StoreFailed as f:
+			return UnitFailed{Reason: f.Reason}
+		}
+		if done == 0 {
+			try PostQuestions(store, b, run, steps, atMs)
+		}
+		let answers = try AnswersOf(store, b, run, steps)
+		let next = NextStepWith(b, steps, answers)
+		match next {
+		case Finished as f:
+			return RunEnded{Run: run, Outcome: f.Outcome}
+		case DoWait as w:
+			return RunWaiting{Run: run, Why: w.Why}
+		case DoAsk | DoMakeWorkspace | DoTurn | DoCheck | DoHandBack:
+		}
+		hold.MayStart(store, hold.StartUnitStep) catch {
+		case hold.HeldDown as h:
+			return RunHeld{Run: run, Hold: h.Hold, Next: NextName(next)}
+		case memory.StoreFailed as f:
+			return UnitFailed{Reason: f.Reason}
+		}
+		if done >= budget {
+			return RunStopped{Run: run, Next: NextName(next)}
+		}
+		let deliver = match next {
+		case DoTurn as t:
+			Pending(answers, steps, t.Role)
+		case DoAsk | DoMakeWorkspace | DoCheck | DoHandBack | Finished | DoWait:
+			[]Answer{}
+		}
+		let kept = sync.NewRef(NoTurnMeter())
+		let step = try perform(b, run, briefPath, ws, hands, steps, next, deliver, kept)
+		try RecordStep(store, run, steps.Len(), step, atMs)
+		match step {
+		case memory.UnitTurnDone:
+			try RecordTurnMeter(store, run, steps.Len(), kept.Get())
+			try PostQuestions(store, b, run, steps.Append(step), atMs)
+		case memory.UnitAsked | memory.UnitWorkspaceMade | memory.UnitCheckExited | memory.UnitHandedBack:
+		}
+		done = done + 1
+	}
+}
+
+// RecordTurnMeter records the meter lines of the turn recorded as step index of run in the ledger, under the unit's own name (atlas context-meter --scope unit:<unit> reads them), named by the step so a resumed run never records them twice; it runs after the step is recorded, so a refusal leaves the run at its next step.
+func RecordTurnMeter(store memory.Store, run string, index int, m providers.RunMeter) fails UnitFailed {
+	providers.RecordRun(store, providers.RunMeter{..m, RunID: "\(run)-step-\(index)"}) catch {
+	case memory.StoreFailed as f:
+		return UnitFailed{Reason: "the meter of step \(index) of \(run): \(f.Reason)"}
+	case memory.InvalidInput as i:
+		return UnitFailed{Reason: "the ledger refused the meter of step \(index) of \(run): \(i.Reason)"}
+	}
+}
+
+// StepLine is one recorded step as a line.
+func StepLine(s memory.UnitStep) string {
+	match s {
+	case memory.UnitAsked as a:
+		"asked: unit \(a.Unit)"
+	case memory.UnitWorkspaceMade as m:
+		"workspace \(m.Path) made at its origin's head"
+	case memory.UnitTurnDone as t:
+		let on = if t.Model == "" { t.Family } else { "\(t.Family) \(t.Model)" }
+		let stop = if t.Bounded { ", stopped at the spend bound" } else { "" }
+		let mut asked = []string{}
+		for _, q in optList(t.Asked) {
+			asked = asked.Append("\(q.Id)\(if q.ToOwner { " (to the owner)" } else { "" }), going on with \"\(q.Assume)\"")
+		}
+		let given = optList(t.Delivered)
+		let told = if given.Len() == 0 { "" } else { " [given the answer to \(strings.Join(given, ", "))]" }
+		let ask = if asked.Len() == 0 { "" } else { " [asked \(strings.Join(asked, "; "))]" }
+		"\(t.Role) round \(t.Round) on \(on) (\(t.Input) in, \(t.Output) out\(stop))\(told): \(t.Text)\(ask)"
+	case memory.UnitCheckExited as c:
+		if c.Exit == 0 { "check \(c.Name) round \(c.Round): exit 0" } else { "check \(c.Name) round \(c.Round): exit \(c.Exit), output kept" }
+	case memory.UnitHandedBack as h:
+		"handed back: \(OutcomeLine(h.Outcome))"
+	}
+}
+
+// OutcomeLine is an outcome as a line.
+func OutcomeLine(o memory.UnitOutcome) string {
+	match o {
+	case memory.UnitReady as r:
+		"ready, checks \(strings.Join(r.Checks, ", ")) passed"
+	case memory.UnitBlocked as b:
+		"blocked: \(b.Refusal)"
+	case memory.UnitCheckFailed as c:
+		"check \(c.Name) failed with exit \(c.Exit)"
+	case memory.SpendBoundReached as s:
+		"spend bound reached at \(s.Input) input and \(s.Output) output tokens"
+	}
+}
+
+func lawRepo(mem fstest.Memory, fixRound int, verdict int, rounds int, bound int) fails fs.NotFound | fs.Denied | fs.Failed {
+	with context { fs.Files: mem, fs.Writes: mem } {
+		try fs.Writes.MkdirAll("/repo/src")
+		try fs.Writes.MkdirAll("/briefs")
+		try fs.Writes.WriteFile("/repo/src/greet.txt", "hello\n")
+		let mut impl = []string{}
+		let mut r = 1
+		for r <= rounds {
+			let to = if r >= fixRound { "hello, world" } else { "hello world \(r)" }
+			let from = if r == 1 { "hello" } else if r-1 >= fixRound { "hello, world" } else { "hello world \(r - 1)" }
+			impl = impl.Append("[{\"text\":\"\",\"calls\":[{\"id\":\"e\(r)\",\"name\":\"edit\",\"args\":\"{\\\"path\\\":\\\"src/greet.txt\\\",\\\"old_string\\\":\\\"\(from)\\\",\\\"new_string\\\":\\\"\(to)\\\"}\"}]},{\"text\":\"round \(r) edited\",\"calls\":[]}]")
+			r = r + 1
+		}
+		try fs.Writes.WriteFile("/briefs/impl.json", "{\"rounds\":[\(strings.Join(impl, ","))]}")
+		let say = if verdict == 1 { "ready: read the diff of src/greet.txt" } else if verdict == 2 { "ready" } else { "blocked: the greeting is wrong" }
+		try fs.Writes.WriteFile("/briefs/verify.json", "{\"rounds\":[[{\"text\":\"\(say)\",\"calls\":[]}]]}")
+		let verifier = if verdict == 0 { "[]" } else { "[{\"family\":\"codex\",\"model\":\"\",\"script\":\"verify.json\"}]" }
+		let implementor = if bound > 0 { "{\"family\":\"opencode-go\",\"model\":\"kimi-k3.1-pro\",\"script\":\"\"}" } else { "{\"family\":\"anthropic\",\"model\":\"\",\"script\":\"impl.json\"}" }
+		try fs.Writes.WriteFile("/briefs/b.json", "{\"unit\":\"greet\",\"repo\":\"/repo\",\"workspace\":\"temp\",\"base\":\"\",\"prompt\":\"make the greeting say hello, world\",\"implementor\":\(implementor),\"checks\":[{\"name\":\"greeting\",\"argv\":[\"grep\",\"-q\",\"hello, world\",\"src/greet.txt\"]},{\"name\":\"readme\",\"argv\":[\"true\"]}],\"verifier\":\(verifier),\"maxRounds\":\(rounds),\"spend\":{\"input\":\(bound),\"output\":\(if bound > 0 { 1000000 } else { 0 })}}")
+	}
+}
+
+type lawRun {
+	told    string,
+	state   RunState,
+	steps   []memory.UnitStep,
+	copies  int,
+	turns   int,
+	checks  int,
+	metered []memory.MeterEntry,
+}
+
+func countedHands(mem fstest.Memory, turns sync.Ref[int], checks sync.Ref[int], told sync.Ref[string], nets LiveNets) Hands {
+	Hands{
+		Turn: func(a TurnAsk) TurnDone fails UnitFailed needs fs.Files | fs.Writes | exec.Runner | tools.Approver | tools.KernelPort {
+			turns.Update(func(n int) int { n + 1 })
+			if a.Role == "verifier" {
+				told.Set(a.Prompt)
+			}
+			with context { time.Clock: nets.Clock } {
+				try TurnOn(nets, a)
+			}
+		},
+		Check: func(c CheckBrief, dir string) CheckExit needs exec.Runner {
+			checks.Update(func(n int) int { n + 1 })
+			if c.Name != "greeting" {
+				return CheckExit{Exit: 0, Output: ""}
+			}
+			let text = with context { fs.Files: mem } {
+				fs.Files.ReadFile(dir + "/src/greet.txt") catch {
+				case fs.NotFound | fs.Denied | fs.Failed:
+					""
+				}
+			}
+			if strings.Contains(text, "hello, world") { CheckExit{Exit: 0, Output: ""} } else { CheckExit{Exit: 1, Output: "greet.txt says: \(text)"} }
+		},
+	}
+}
+
+// lawDrive runs the law's unit on a fresh store and file system, stopping after each of stops steps in turn (a process stopped and resumed by the next), with the owner's hold set and released around the second resumption when holdAt says so.
+func lawDrive(fixRound int, verdict int, rounds int, stops []int, holdAt bool, bound int) lawRun fails UnitFailed {
+	let mem = fstest.NewMemory()
+	lawRepo(mem, fixRound, verdict, rounds, bound) catch {
+	case fs.NotFound | fs.Denied | fs.Failed:
+		return UnitFailed{Reason: "the law's repository"}
+	}
+	let store = memory.NewMemStore()
+	let ws = MemoryWorkspacesOn(mem, "/repo", "/work")
+	let turns = sync.NewRef(0)
+	let checks = sync.NewRef(0)
+	let told = sync.NewRef("")
+	let hands = countedHands(mem, turns, checks, told, try goLawNets())
+	let mut state RunState = RunStopped{Run: "", Next: ""}
+	with context {
+		fs.Files:         mem,
+		fs.Writes:        mem,
+		exec.Runner:      exec.Script{Results: Map[string, exec.Result]{}},
+		tools.Approver:   tools.AlwaysApprove,
+		tools.KernelPort: tools.ScriptedKernelPort{Engine: kernel.NewScriptedEngine(Map[string, kernel.ScriptedOutcome]{})},
+	} {
+		for i, k in stops {
+			if holdAt && i == 1 {
+				let before = store.GetUnitSteps("unit-greet") catch {
+				case memory.StoreFailed as f:
+					return UnitFailed{Reason: f.Reason}
+				}
+				let _ = hold.Down(store, memory.OwnerRole(), "the law holds it", int64(5)) catch {
+				case memory.InvalidInput | memory.StoreFailed:
+					return UnitFailed{Reason: "hold"}
+				}
+				let held = try Drive(store, ws, hands, "/briefs/b.json", int64(1), 1000)
+				let after = store.GetUnitSteps("unit-greet") catch {
+				case memory.StoreFailed as f:
+					return UnitFailed{Reason: f.Reason}
+				}
+				let wasHeld = match held {
+				case RunHeld:
+					true
+				case RunEnded | RunStopped | RunWaiting:
+					false
+				}
+				let ended = match state {
+				case RunEnded:
+					true
+				case RunHeld | RunStopped | RunWaiting:
+					false
+				}
+				if !(wasHeld || ended) || before != after {
+					return UnitFailed{Reason: "the hold did not stop the run"}
+				}
+				let _ = hold.Release(store, memory.OwnerRole(), int64(6)) catch {
+				case memory.InvalidInput | memory.StoreFailed:
+					return UnitFailed{Reason: "release"}
+				}
+			}
+			state = try Drive(store, ws, hands, "/briefs/b.json", int64(1), k)
+		}
+	}
+	let steps = store.GetUnitSteps("unit-greet") catch {
+	case memory.StoreFailed as f:
+		return UnitFailed{Reason: f.Reason}
+	}
+	let metered = store.GetMeterLines(memory.MeterFilter{Unit: "greet", Session: ""}) catch {
+	case memory.StoreFailed as f:
+		return UnitFailed{Reason: f.Reason}
+	}
+	lawRun{told: told.Get(), state: state, steps: steps, copies: Copies(ws), turns: turns.Get(), checks: checks.Get(), metered: metered}
+}
+
+// AnAskRunsNoTurn: asking for a unit run, fresh or after any seeded steps of it, records at most the ask (only when the run has none), runs no thread turn and no check, and says the run ended exactly when it did.
+law AnAskRunsNoTurn(seed int) {
+	let k = posMod(seed, 14)
+	let mem = fstest.NewMemory()
+	lawRepo(mem, 2, 1, 3, 0) catch {
+	case fs.NotFound | fs.Denied | fs.Failed:
+		return false
+	}
+	let store = memory.NewMemStore()
+	let ws = MemoryWorkspacesOn(mem, "/repo", "/work")
+	let turns = sync.NewRef(0)
+	let checks = sync.NewRef(0)
+	let nets = goLawNets() catch {
+	case UnitFailed:
+		return false
+	}
+	let hands = countedHands(mem, turns, checks, sync.NewRef(""), nets)
+	with context {
+		fs.Files:         mem,
+		fs.Writes:        mem,
+		exec.Runner:      exec.Script{Results: Map[string, exec.Result]{}},
+		tools.Approver:   tools.AlwaysApprove,
+		tools.KernelPort: tools.ScriptedKernelPort{Engine: kernel.NewScriptedEngine(Map[string, kernel.ScriptedOutcome]{})},
+	} {
+		let driven = Drive(store, ws, hands, "/briefs/b.json", int64(1), k) catch {
+		case UnitFailed:
+			return false
+		}
+		let before = store.GetUnitSteps("unit-greet") catch {
+		case memory.StoreFailed:
+			return false
+		}
+		let (t, c) = (turns.Get(), checks.Get())
+		let asked = Ask(store, ws, hands, "/briefs/b.json", int64(2)) catch {
+		case UnitFailed:
+			return false
+		}
+		let after = store.GetUnitSteps("unit-greet") catch {
+		case memory.StoreFailed:
+			return false
+		}
+		let ended = match driven {
+		case RunEnded:
+			true
+		case RunHeld | RunStopped | RunWaiting:
+			false
+		}
+		let saysEnded = match asked {
+		case AskedEnded:
+			true
+		case AskedWorking | AskedHeld:
+			false
+		}
+		turns.Get() == t && checks.Get() == c && after.Len() == before.Len()+(if before.Len() == 0 { AskBound() } else { 0 }) && ended == saysEnded
+	}
+}
+
+func posMod(n int, m int) int { ((n % m) + m) % m }
+
+// AResumedRunIsTheUninterruptedOne: a unit run stopped after any seeded steps and resumed (twice, by fresh drives, as a restart and a cutover would) ends in the uninterrupted run's outcome with its steps exactly, its workspace made once, no thread turn replayed and no finished check run again; the owner's hold, set between two drives, stops the run before its next step and records nothing, and its release lets the run go on. The seeds draw the round a check first passes (or none, so the rounds run out), a verifier that answers ready or blocked, or none.
+law AResumedRunIsTheUninterruptedOne(seed int) {
+	let x = ((seed % 100000) + 100000) % 100000
+	let fixRound = 1 + x%4
+	let verdict = (x / 4) % 3
+	let rounds = 3
+	let whole = lawDrive(fixRound, verdict, rounds, []int{1000}, false, 0) catch {
+	case UnitFailed:
+		return false
+	}
+	let first = (x / 12) % 12
+	let second = (x / 144) % 6
+	let resumed = lawDrive(fixRound, verdict, rounds, []int{first, second, 1000}, x%2 == 0, 0) catch {
+	case UnitFailed:
+		return false
+	}
+	let ended = match whole.state {
+	case RunEnded:
+		true
+	case RunHeld | RunStopped | RunWaiting:
+		false
+	}
+	ended && resumed.state == whole.state && resumed.steps == whole.steps && resumed.copies == 1 && whole.copies == 1 && resumed.turns == whole.turns && resumed.checks == whole.checks
+}
+
+// goLawNets is a live gateway that is the scripted OpenCode Go fake: each turn reads the greeting (a tool call), then answers; each answer spends 100 input and 10 output tokens.
+func goLawNets() LiveNets fails UnitFailed {
+	let read = providers.GoReply{Text: "", Calls: []llm.Call{llm.Call{Id: "r1", Name: "read", Arguments: "{\"path\":\"src/greet.txt\"}"}}, Input: 100, Output: 10, CacheRead: 0}
+	let answer = providers.GoReply{Text: "read it", Calls: []llm.Call{}, Input: 100, Output: 10, CacheRead: 0}
+	let pol = providers.ValidateEndpointPolicy(providers.EndpointSpec{Driver: adapter.OpenCodeGoDirect, OriginOverride: option.None, PathOverride: option.None, ExtraHeaders: []http.Field{}, EnvVars: []providers.EnvEntry{}, ChatGPTAccountID: option.None, Gate: providers.DefaultOfficialSupportGate()}) catch {
+	case providers.DirectProviderError:
+		return UnitFailed{Reason: "the fake's policy"}
+	}
+	let auth = providers.BearerAuth{Token: config.NewRedacted("sk-law")}
+	let net = providers.NewInMemoryProviderNet(pol, session.AccountID("opencode-go"), auth, func(req http.Request) http.Response needs http.Streaming {
+		let body = match req.Body {
+		case http.Buffered as b:
+			b.Text
+		case http.BodyTooLarge | http.BodyReadFailed:
+			""
+		}
+		providers.GoResponse(req, if strings.Contains(body, "\"role\":\"tool\"") { answer } else { read })
+	}) catch {
+	case providers.DirectProviderError | http.InvalidClient:
+		return UnitFailed{Reason: "the fake's net"}
+	}
+	LiveNets{Nets: Map[string, LiveNet]{"opencode-go": LiveNet{Net: net, Auth: auth}}, Clock: direct.NewStepClock(int64(0), int64(100))}
+}
+
+// spendModel is the reference of a bounded run on goLawNets: each round's turn makes its two calls while what the turn spent is under what the bound left it, and the run stops once the recorded turns spent the bound (or a turn stopped at it); else the rounds run out on the failing check. It gives the input tokens spent and whether the bound stopped the run.
+func spendModel(bound int, rounds int) (int, bool) {
+	let mut total = 0
+	for r in 0..rounds {
+		let _ = r
+		if total >= bound {
+			return (total, true)
+		}
+		let left = bound - total
+		let mut turn = 0
+		for c in 0..2 {
+			let _ = c
+			if turn >= left {
+				return (total + turn, true)
+			}
+			turn = turn + 100
+		}
+		total = total + turn
+	}
+	(total, total >= bound)
+}
+
+// ASpendBoundHoldsAcrossRestarts: a live unit run on the scripted OpenCode Go gateway, stopped after any seeded steps and resumed by fresh drives (a restart, a cutover), spends exactly what the reference spends under its bound: a turn stops at the bound mid-way and hands back SpendBoundReached with what it has, and a resumed run counts on from the recorded total, never from zero; it ends as the uninterrupted run does, step for step.
+law ASpendBoundHoldsAcrossRestarts(seed int) {
+	let x = ((seed % 100000) + 100000) % 100000
+	let bound = 100 + (x%9)*75
+	let whole = lawDrive(9, 0, 3, []int{1000}, false, bound) catch {
+	case UnitFailed:
+		return false
+	}
+	let first = (x / 9) % 9
+	let second = (x / 81) % 5
+	let resumed = lawDrive(9, 0, 3, []int{first, second, 1000}, x%2 == 0, bound) catch {
+	case UnitFailed:
+		return false
+	}
+	let (input, stopped) = spendModel(bound, 3)
+	let outcomeOk = match whole.state {
+	case RunEnded as e:
+		match e.Outcome {
+		case memory.SpendBoundReached as s:
+			stopped && s.Input == input && s.Output == input/10
+		case memory.UnitCheckFailed:
+			!stopped && SpentOf(whole.steps).Input == input
+		case memory.UnitReady | memory.UnitBlocked:
+			false
+		}
+	case RunHeld | RunStopped | RunWaiting:
+		false
+	}
+	outcomeOk && resumed.state == whole.state && resumed.steps == whole.steps && resumed.turns == whole.turns
+}
+
+func madeHead(steps []memory.UnitStep) string {
+	for _, s in steps {
+		match s {
+		case memory.UnitWorkspaceMade as m:
+			return m.Head
+		case memory.UnitAsked | memory.UnitTurnDone | memory.UnitCheckExited | memory.UnitHandedBack:
+		}
+	}
+	""
+}
+
+// changeOf is what the workspace at dir changes: a git work tree's commits and edits against the commit it was at when the run took it (made names it) or else its origin's head (git log and git diff, and the files git does not track yet), or a copy's files against its origin.
+func changeOf(ws Workspace, dir string, made string) string fails UnitFailed needs fs.Files | exec.Runner {
+	let isGit = fs.Files.Stat(dir + "/.git") catch {
+	case fs.NotFound | fs.Denied | fs.Failed:
+		let text = ChangeText(ws.Origin(), dir) catch {
+		case WorkspaceFailed as f:
+			return UnitFailed{Reason: f.Reason}
+		}
+		return if text == "" { "(no change)" } else { text }
+	}
+	let _ = isGit
+	let at = exec.Runner.Run(exec.New("git", []string{"-C", ws.Origin(), "rev-parse", "HEAD"})) catch {
+	case exec.NotFound | exec.Denied | exec.Failed:
+		return UnitFailed{Reason: "git rev-parse cannot run in \(ws.Origin())"}
+	}
+	let base = if CommitOf(made) != "" { CommitOf(made) } else { strings.TrimSpace(at.Stdout) }
+	let log = exec.Runner.Run(exec.New("git", []string{"-C", dir, "log", "--format=commit %H %s", "\(base)..HEAD"})) catch {
+	case exec.NotFound | exec.Denied | exec.Failed:
+		return UnitFailed{Reason: "git log cannot run in \(dir)"}
+	}
+	let diff = exec.Runner.Run(exec.New("git", []string{"-C", dir, "diff", base})) catch {
+	case exec.NotFound | exec.Denied | exec.Failed:
+		return UnitFailed{Reason: "git diff cannot run in \(dir)"}
+	}
+	let added = exec.Runner.Run(exec.New("git", []string{"-C", dir, "ls-files", "--others", "--exclude-standard"})) catch {
+	case exec.NotFound | exec.Denied | exec.Failed:
+		return UnitFailed{Reason: "git ls-files cannot run in \(dir)"}
+	}
+	let untracked = strings.TrimSpace(added.Stdout)
+	"against \(base)\n" + log.Stdout + diff.Stdout + (if untracked == "" { "" } else { "new files git does not track yet:\n\(untracked)\n" })
+}
+
+// AVerifierIsToldTheChange: the verifier of a run is told the implementor's change (its workspace's path, and each changed line against the origin), so it judges what was done, not a file it takes for unchanged.
+law AVerifierIsToldTheChange(seed int) {
+	let fix = 1 + ((seed%2)+2)%2
+	let r = lawDrive(fix, 1, 2, []int{1000}, false, 0) catch {
+	case UnitFailed:
+		return false
+	}
+	strings.Contains(r.told, "/work/greet") && strings.Contains(r.told, "--- src/greet.txt\n-hello\n+hello, world\n")
+}
+
+// StepLines are a run's steps as lines, its hand-back saying where a ready change is: the workspace it was made in (read it there, or diff it against the origin at the head it was made at).
+func StepLines(steps []memory.UnitStep) []string {
+	let mut where = ""
+	let mut out = []string{}
+	for _, s in steps {
+		match s {
+		case memory.UnitWorkspaceMade as m:
+			where = m.Path
+		case memory.UnitHandedBack as h:
+			match h.Outcome {
+			case memory.UnitReady:
+				if where != "" {
+					out = out.Append("\(StepLine(s)); the change is in \(where)")
+					continue
+				}
+			case memory.UnitBlocked | memory.UnitCheckFailed | memory.SpendBoundReached:
+			}
+		case memory.UnitAsked | memory.UnitTurnDone | memory.UnitCheckExited:
+		}
+		out = out.Append(StepLine(s))
+	}
+	out
+}
+
+// AUnitTurnIsMetered: every model turn of a unit's threads, scripted or on a gateway, run whole or stopped and resumed between steps, has one turn line in the context meter under the unit's name and its thread's session (two model turns in each implementor round, scripted or on the gateway fake, one in the verifier's), as a direct thread's turn has.
+law AUnitTurnIsMetered(seed int) {
+	let s = posMod(seed, 4)
+	let stops = if s%2 == 0 { []int{1000} } else { []int{2, 1, 3, 1000} }
+	let r = lawDrive(1, 1, 2, stops, false, if s >= 2 { 1000000 } else { 0 }) catch {
+	case UnitFailed:
+		return false
+	}
+	let mut implTurns = 0
+	let mut verTurns = 0
+	for _, st in r.steps {
+		match st {
+		case memory.UnitTurnDone as t:
+			if t.Role == "verifier" {
+				verTurns = verTurns + 1
+			} else {
+				implTurns = implTurns + 1
+			}
+		case memory.UnitAsked | memory.UnitWorkspaceMade | memory.UnitCheckExited | memory.UnitHandedBack:
+		}
+	}
+	let mut impl = 0
+	let mut ver = 0
+	for _, e in r.metered {
+		match e {
+		case memory.TurnMeterRecord as t:
+			if t.Session == "unit-greet-implementor" {
+				impl = impl + 1
+			} else if t.Session == "unit-greet-verifier" {
+				ver = ver + 1
+			}
+		case memory.ToolMeterRecord | memory.CompactionMeterRecord:
+		}
+	}
+	implTurns > 0 && impl == 2*implTurns && ver == verTurns
+}
+
+func refusedAsNoWorkTree(run exec.Script, path string) bool {
+	let _ = GitWorkTreeAt(run, path).Make("u") catch {
+	case WorkspaceFailed as f:
+		return strings.Contains(f.Reason, "is not a git work tree")
+	}
+	false
+}
+
+// AGitWorkspaceIsTheTreeItself: a "git" workspace is the work tree it names, refused with NotAWorkTree when git says the path is no work tree's top; the verifier is told the change as git says it against the commit the run took the tree at, so a change the implementor committed is in it (the tree's own head would show nothing).
+law AGitWorkspaceIsTheTreeItself(seed int) {
+	let x = posMod(seed, 1000)
+	let took = "1111111111111111111111111111111111111111"
+	let now = "2222222222222222222222222222222222222222"
+	let git = func(dir string, args []string) string { exec.Key(exec.New("git", slices.Concat([]string{"-C", dir}, args))) }
+	let run = exec.Script{Results: Map[string, exec.Result]{
+		git("/nope", []string{"rev-parse", "--show-toplevel"}):                         exec.Result{Status: 128, Stdout: "", Stderr: "fatal: not a git repository"},
+		git("/lane", []string{"rev-parse", "--show-toplevel"}):                         exec.Result{Status: 0, Stdout: "/lane\n", Stderr: ""},
+		exec.Key(exec.New("sh", []string{"-c", KeepAtlasOutOfGit(), "keep", "/lane"})): exec.Result{Status: 0, Stdout: "", Stderr: ""},
+		git("/lane", []string{"rev-parse", "HEAD"}):                                    exec.Result{Status: 0, Stdout: "\(now)\n", Stderr: ""},
+		git("/lane", []string{"log", "--format=commit %H %s", "\(took)..HEAD"}):        exec.Result{Status: 0, Stdout: "commit \(now) test: row \(x)\n", Stderr: ""},
+		git("/lane", []string{"log", "--format=commit %H %s", "\(now)..HEAD"}):         exec.Result{Status: 0, Stdout: "", Stderr: ""},
+		git("/lane", []string{"diff", took}):                                           exec.Result{Status: 0, Stdout: "+row \(x)\n", Stderr: ""},
+		git("/lane", []string{"diff", now}):                                            exec.Result{Status: 0, Stdout: "", Stderr: ""},
+		git("/lane", []string{"ls-files", "--others", "--exclude-standard"}):           exec.Result{Status: 0, Stdout: "", Stderr: ""},
+	}}
+	let refused = refusedAsNoWorkTree(run, "/nope")
+	let ws = GitWorkTreeAt(run, "/lane/")
+	let made = ws.Make("u") catch {
+	case WorkspaceFailed:
+		return false
+	}
+	let fix = fstest.NewFixture([]string{"/lane", "/lane/.git"}, Map[string, string]{}) catch {
+	case fstest.BadFixture:
+		return false
+	}
+	let told = with context { fs.Files: fstest.MemoryOf(fix), exec.Runner: run } {
+		changeOf(ws, made, took) catch {
+		case UnitFailed:
+			return false
+		}
+	}
+	refused && made == "/lane" && strings.Contains(told, "+row \(x)") && strings.Contains(told, "test: row \(x)")
+}
+
+// AReadyRunSaysWhereItsChangeIs: a run that hands back ready says, in its last line, the workspace that holds its change, so the asker can read and diff it.
+law AReadyRunSaysWhereItsChangeIs(seed int) {
+	let fix = 1 + ((seed%2)+2)%2
+	let r = lawDrive(fix, 1, 2, []int{1000}, false, 0) catch {
+	case UnitFailed:
+		return false
+	}
+	let lines = StepLines(r.steps)
+	lines.Len() > 0 && strings.HasSuffix(lines[lines.Len()-1], "passed; the change is in /work/greet")
+}

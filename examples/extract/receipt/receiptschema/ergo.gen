@@ -1,0 +1,4 @@
+kind schema
+generator ergo gen schema
+subject extract/receipt.Receipt
+digest sha256:1d17061e5d3470208cfc1f3b96ac5e5c7e2075262afa1eb25031283e2d91422a

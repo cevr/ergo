@@ -1,0 +1,258 @@
+// Classify sorts one pushed head as mac-intake.sh did, in its order: the
+// root's hold list, a commit the hub cannot fetch, the floor every head
+// stands on, the empty diff, ruling 23's oracle rows, the unit's
+// paths.txt, a head the trial already holds, and the trial merge.
+
+import landqueue/memory
+import landqueue/queue
+import slices
+import strings
+
+// Head is a pushed head: its branch, its commit, and the path prefixes of
+// its unit's paths.txt (none: not checked).
+type Head { Branch string, Commit string, Paths []string }
+
+// Config is where intake reads and merges: the hub heads are fetched
+// into (from Remote; "" never fetches), the ref an empty diff is judged
+// against (Main), the commit every head must hold (Floor; "" none), the
+// base of ruling 23's judgement (OracleBase), the trial workspace, the
+// branches the root holds, the red lines the trial check subtracts,
+// whether the trial check runs on a candidate before it is published,
+// the path patterns of derived files (Derived), and the commands that
+// rewrite them after a trial merge (Commands).
+type Config { Repo string, Remote string, Main string, Floor string, OracleBase string, Trial string, Hold []string, BaselineReds []string, Derived []string, Commands []string, CheckTrial bool }
+
+// Classified is a head intake settled: its class, why, and the trial's
+// tip when it merged (IntakeIn).
+type Classified { Head Head, Class queue.IntakeClass, Why string, Tip string }
+
+// AlreadyIn is a head the trial already holds: handled, merged by no one.
+type AlreadyIn { Head Head }
+
+// Later is a head intake leaves for its next run: a commit it cannot
+// fetch, an ancestry git cannot answer, a dirty trial, a busy trial lock.
+type Later { Head Head, Why string }
+
+// Outcome is what intake did with a head.
+type Outcome = Classified | AlreadyIn | Later
+
+// PathsOf is the prefixes of a paths.txt: its non-empty lines.
+func PathsOf(text string) []string {
+	let mut out = []string{}
+	for l in strings.Split(text, "\n") {
+		let p = strings.TrimSpace(l)
+		if p != "" {
+			out = out.Append(p)
+		}
+	}
+	out
+}
+
+// Outside is the files of names under no prefix of paths (pathcheck.sh).
+func Outside(names []string, paths []string) []string {
+	let mut out = []string{}
+	for f in names {
+		let mut ok = false
+		for p in paths {
+			if strings.HasPrefix(f, p) {
+				ok = true
+			}
+		}
+		if !ok {
+			out = out.Append(f)
+		}
+	}
+	out
+}
+
+func held(h Head, class queue.IntakeClass, why string) Outcome { Classified{Head: h, Class: class, Why: why, Tip: ""} }
+
+// Classify is intake's outcome for h. Only a known answer moves a head:
+// an ancestry question git cannot answer leaves it for later, never
+// reads as no.
+func Classify(c Config, h Head) Outcome needs queue.Git | queue.Ancestry | queue.MergeCheck {
+	for b in c.Hold {
+		if b == h.Branch {
+			return held(h, queue.IntakeHold, "held by the root: take it by hand")
+		}
+	}
+	if !has(c.Repo, h.Commit) {
+		if c.Remote == "" {
+			return Later{Head: h, Why: "\(c.Repo) has no commit \(h.Commit)"}
+		}
+		queue.Git.Fetch(c.Repo, c.Remote) catch {
+		case queue.GitFailed as f:
+			return Later{Head: h, Why: "cannot fetch: \(f.Reason)"}
+		}
+		if !has(c.Repo, h.Commit) {
+			return Later{Head: h, Why: "cannot fetch \(h.Commit) from \(c.Remote)"}
+		}
+	}
+	if c.Floor != "" {
+		match queue.Git.IsAncestor(c.Repo, c.Floor, h.Commit) {
+		case queue.MemberYes:
+		case queue.MemberNo:
+			return held(h, queue.IntakeHold, "not on the floor \(c.Floor)")
+		case queue.MemberUnknown as u:
+			return Later{Head: h, Why: u.Reason}
+		}
+	}
+	let names = queue.Git.DiffNames(c.Repo, c.Main, h.Commit) catch {
+	case queue.GitFailed as f:
+		return Later{Head: h, Why: f.Reason}
+	}
+	if names.Len() == 0 {
+		return held(h, queue.IntakeEmpty, "changes no file against \(c.Main)")
+	}
+	let losses = OracleLosses(c.Repo, c.OracleBase, h.Commit) catch {
+	case queue.GitFailed as f:
+		return Later{Head: h, Why: f.Reason}
+	}
+	if losses.Len() > 0 {
+		return held(h, queue.IntakeHold, "an oracle row lost its judge (ruling 23): \(strings.Join(losses, "; "))")
+	}
+	if h.Paths.Len() > 0 {
+		let out = Outside(names, h.Paths)
+		if out.Len() > 0 {
+			return held(h, queue.IntakeOutsidePaths, "outside paths.txt: \(strings.Join(out, " "))")
+		}
+	}
+	match queue.IntakeOnMembership(queue.Git.IsAncestor(c.Trial, h.Commit, "HEAD")) {
+	case queue.IntakeHandled:
+		return AlreadyIn{Head: h}
+	case queue.IntakeRetry:
+		return Later{Head: h, Why: "the trial cannot answer whether it holds \(h.Commit)"}
+	case queue.IntakeMerge:
+	}
+	let before = queue.Git.Head(c.Trial) catch {
+	case queue.GitFailed as f:
+		return Later{Head: h, Why: "the trial cannot be read: \(f.Reason)"}
+	}
+	let candidate = queue.Git.MergeCandidate(c.Trial, h.Commit, c.Derived, c.Commands) catch {
+	case queue.GitFailed as f:
+		return held(h, queue.IntakeConflict, f.Reason)
+	case queue.DirtyWorkspace:
+		return Later{Head: h, Why: "the trial is dirty"}
+	case queue.WrongBase as w:
+		return Later{Head: h, Why: "the trial is at \(w.Got), not \(w.Want)"}
+	}
+	if !c.CheckTrial {
+		queue.Git.UpdateRef(c.Trial, "HEAD", before, candidate) catch {
+		case queue.GitFailed as f:
+			queue.Git.DropCandidate(c.Trial) catch {
+			case queue.GitFailed as d:
+				return Later{Head: h, Why: "cannot drop the unpublishable trial merge: \(d.Reason)"}
+			}
+			return Later{Head: h, Why: "cannot publish the trial merge: \(f.Reason)"}
+		}
+		return Classified{Head: h, Class: queue.IntakeIn, Why: "", Tip: candidate}
+	}
+	let checked = queue.MergeCheck.Check(c.Trial, candidate)
+	let mut newReds = []string{}
+	for f in checked.Failed {
+		if !slices.Contains(c.BaselineReds, f) {
+			newReds = newReds.Append(f)
+		}
+	}
+	if newReds.Len() > 0 {
+		queue.Git.DropCandidate(c.Trial) catch {
+		case queue.GitFailed as f:
+			return Later{Head: h, Why: "cannot drop the refused trial merge: \(f.Reason)"}
+		}
+		return held(h, queue.IntakeHold, "TRIAL CHECK REFUSED: \(strings.Join(newReds, "; "))")
+	}
+	queue.Git.UpdateRef(c.Trial, "HEAD", before, candidate) catch {
+	case queue.GitFailed as f:
+		queue.Git.DropCandidate(c.Trial) catch {
+		case queue.GitFailed as d:
+			return Later{Head: h, Why: "cannot drop the unpublishable trial merge: \(d.Reason)"}
+		}
+		return Later{Head: h, Why: "cannot publish the trial merge: \(f.Reason)"}
+	}
+	Classified{Head: h, Class: queue.IntakeIn, Why: "", Tip: candidate}
+}
+
+// has is whether repo holds commit: a commit is its own ancestor.
+func has(repo string, commit string) bool needs queue.Git {
+	match queue.Git.IsAncestor(repo, commit, commit) {
+	case queue.MemberYes:
+		true
+	case queue.MemberNo | queue.MemberUnknown:
+		false
+	}
+}
+
+// intakeAncestry is queue.Ancestry at a fixed base for the trial-check law.
+type intakeAncestry { base string } implements queue.Ancestry
+
+// MergeBase is the fixed base.
+func MergeBase(f intakeAncestry, repo string, a string, b string) string fails queue.GitFailed { f.base }
+
+// IntakeRefusesHeadThatAddsATrialRedAndKeepsTrialTip: with a trial check,
+// a head whose check fails only in the baseline reds merges, and a head
+// that adds a red line is refused with the trial clean at its old tip.
+law IntakeRefusesHeadThatAddsATrialRedAndKeepsTrialTip(baseRed bool, addedRed bool) {
+	let commits = Map[string, memory.Commit]{
+		"b":    memory.Commit{Parents: []string{}, Files: Map[string, string]{"a.txt": "b"}},
+		"h":    memory.Commit{Parents: []string{"b"}, Files: Map[string, string]{"a.txt": "b", "h.txt": "h"}},
+		"HEAD": memory.Commit{Parents: []string{}, Files: Map[string, string]{}},
+	}
+	let g = memory.NewGit(commits, Map[string, string]{"refs/heads/main": "b"})
+	let lanes = memory.LanesOf(g)
+	let lock = memory.NewLock("lq")
+	let ws = lanes.Create("trial", "b") catch {
+	case queue.GitFailed:
+		return true
+	}
+	let mut baseline = []string{}
+	let mut failed = []string{}
+	if baseRed {
+		baseline = baseline.Append("check-a")
+		failed = failed.Append("check-a")
+	}
+	if addedRed {
+		failed = failed.Append("check-b")
+	}
+	let check = memory.NewCheck(g, Map[string, []string]{}, failed)
+	let before = g.Head(ws.Dir) catch {
+	case queue.GitFailed:
+		return false
+	}
+	let c = Config{Repo: "/hub", Remote: "", Main: "b", Floor: "", OracleBase: "b", Trial: ws.Dir, Hold: []string{}, BaselineReds: baseline, Derived: []string{}, Commands: []string{}, CheckTrial: true}
+	let heads = []Head{Head{Branch: "h", Commit: "h", Paths: []string{}}}
+	let outs = with context { queue.Git: g, queue.Ancestry: intakeAncestry{base: "b"}, queue.Lock: lock, queue.MergeCheck: check } {
+		Admit(c, heads, 0s)
+	}
+	let tip = g.Head(ws.Dir) catch {
+	case queue.GitFailed:
+		return false
+	}
+	let clean = g.IsClean(ws.Dir) catch {
+	case queue.GitFailed:
+		return false
+	}
+	if outs.Len() != 1 {
+		return false
+	}
+	if addedRed {
+		let refused = match outs[0] {
+		case Classified as k:
+			k.Class == queue.IntakeHold && strings.HasPrefix(k.Why, "TRIAL CHECK REFUSED:")
+		case AlreadyIn:
+			false
+		case Later:
+			false
+		}
+		refused && tip == before && clean
+	} else {
+		let merged = match outs[0] {
+		case Classified as k:
+			k.Class == queue.IntakeIn && k.Tip == tip
+		case AlreadyIn:
+			false
+		case Later:
+			false
+		}
+		merged && tip != before && clean
+	}
+}

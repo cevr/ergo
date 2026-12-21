@@ -1,0 +1,169 @@
+// The lockfile: canonical JSON for a LockGraph over std json. Entries
+// are sorted by key and deps by name then key, so the text is a fixed
+// point: ParseLock reads back exactly the graph FormatLock wrote.
+
+import json
+import slices
+import strings
+
+// BadLock is a text that is not a lockfile in this form.
+type BadLock { Text string, Reason string }
+
+func sortedEntries(g LockGraph) []LockEntry {
+	let mut entries = []LockEntry{}
+	for e in g.Entries {
+		let mut deps = []LockDep{}
+		for d in e.Deps {
+			deps = deps.Append(d)
+		}
+		entries = entries.Append(LockEntry{..e, Deps: slices.SortFunc(deps, depLess)})
+	}
+	slices.SortFunc(entries, func(a LockEntry, b LockEntry) int { strings.Compare(a.Key, b.Key) })
+}
+
+// FormatLock is g as canonical lock JSON: one object whose packages
+// member lists every entry by its key, in key order.
+func FormatLock(g LockGraph) string {
+	let entries = sortedEntries(g)
+	let t = json.NewText()
+	t.BeginObject(2)
+	t.Key("lockfileVersion")
+	t.Int(1)
+	t.Key("packages")
+	t.BeginObject(entries.Len())
+	for e in entries {
+		t.Key(e.Key)
+		t.BeginObject(3)
+		t.Key("version")
+		t.String(FormatVersion(e.Version))
+		t.Key("integrity")
+		t.String(e.Integrity)
+		t.Key("dependencies")
+		t.BeginList(e.Deps.Len())
+		for d in e.Deps {
+			t.BeginObject(4)
+			t.Key("name")
+			t.String(d.Name)
+			t.Key("range")
+			t.String(d.Range)
+			t.Key("key")
+			t.String(d.Key)
+			t.Key("version")
+			t.String(FormatVersion(d.Version))
+			t.EndObject()
+		}
+		t.EndList()
+		t.EndObject()
+	}
+	t.EndObject()
+	t.EndObject()
+	t.Written()
+}
+
+func member(o json.Object, key string) json.Value {
+	for m in o.Members {
+		if m.Key == key {
+			return m.Value
+		}
+	}
+	json.Null
+}
+
+func asObject(v json.Value, whole string) json.Object fails BadLock {
+	match v {
+	case json.Object as o:
+		o
+	case json.Null, json.Boolean, json.Num, json.Str, json.Array:
+		return BadLock{Text: whole, Reason: "expected a JSON object"}
+	}
+}
+
+func asList(v json.Value, whole string) []json.Value fails BadLock {
+	match v {
+	case json.Array as a:
+		a.Items
+	case json.Null, json.Boolean, json.Num, json.Str, json.Object:
+		return BadLock{Text: whole, Reason: "expected a JSON array"}
+	}
+}
+
+func asText(v json.Value, whole string) string fails BadLock {
+	match v {
+	case json.Str as s:
+		s.Value
+	case json.Null, json.Boolean, json.Num, json.Array, json.Object:
+		return BadLock{Text: whole, Reason: "expected a JSON string"}
+	}
+}
+
+// ParseLock reads canonical lock JSON back to a LockGraph, entries in
+// the order the text lists them.
+func ParseLock(text string) LockGraph fails BadLock {
+	let root = json.Decode(json.Codec[json.Value]{MaxBytes: 0, MaxDepth: 0}, text) catch {
+	case json.Malformed as m:
+		return BadLock{Text: text, Reason: m.Reason}
+	case _:
+		return BadLock{Text: text, Reason: "not a lockfile"}
+	}
+	let top = try asObject(root, text)
+	let packages = try asObject(member(top, "packages"), text)
+	let mut entries = []LockEntry{}
+	for m in packages.Members {
+		let body = try asObject(m.Value, text)
+		let verText = try asText(member(body, "version"), text)
+		let integrity = try asText(member(body, "integrity"), text)
+		let version = ParseVersion(verText) catch {
+		case BadSemver as b:
+			return BadLock{Text: text, Reason: b.Reason}
+		}
+		let mut deps = []LockDep{}
+		for item in try asList(member(body, "dependencies"), text) {
+			let dobj = try asObject(item, text)
+			let dverText = try asText(member(dobj, "version"), text)
+			let dver = ParseVersion(dverText) catch {
+			case BadSemver as b:
+				return BadLock{Text: text, Reason: b.Reason}
+			}
+			deps = deps.Append(LockDep{
+				Name:    try asText(member(dobj, "name"), text),
+				Range:   try asText(member(dobj, "range"), text),
+				Key:     try asText(member(dobj, "key"), text),
+				Version: dver,
+			})
+		}
+		entries = entries.Append(LockEntry{Key: m.Key, Name: nameOfKey(m.Key), Version: version, Integrity: integrity, Deps: deps})
+	}
+	LockGraph{Entries: entries}
+}
+
+// genLock is a seeded canonical graph: entries in key order, deps
+// sorted, integrity always present.
+func genLock(seed int) LockGraph {
+	let va = Version{Major: 1, Minor: posMod(seed, 3), Patch: 0, Pre: ""}
+	let vb = Version{Major: 1, Minor: 2, Patch: posMod(seed+1, 4), Pre: ""}
+	let vg = Version{Major: 2, Minor: 0, Patch: 0, Pre: ""}
+	let mut entries = []LockEntry{
+		LockEntry{Key: "node_modules/alpha", Name: "alpha", Version: va, Integrity: "sha512-alpha-\(seed)", Deps: []LockDep{
+			LockDep{Name: "beta", Range: "^1.0.0", Key: "node_modules/beta", Version: vb},
+		}},
+	}
+	if posMod(seed, 2) == 0 {
+		entries = entries.Append(LockEntry{Key: "node_modules/alpha/node_modules/beta", Name: "beta", Version: vb, Integrity: "sha512-beta-nested-\(seed)", Deps: []LockDep{}})
+	}
+	entries = entries.Append(LockEntry{Key: "node_modules/beta", Name: "beta", Version: vb, Integrity: "sha512-beta-\(seed)", Deps: []LockDep{
+		LockDep{Name: "gamma", Range: "^2.0.0", Key: "node_modules/gamma", Version: vg},
+	}})
+	entries = entries.Append(LockEntry{Key: "node_modules/gamma", Name: "gamma", Version: vg, Integrity: "sha512-gamma-\(seed)", Deps: []LockDep{}})
+	LockGraph{Entries: entries}
+}
+
+// LockIsAFixedPoint: a graph reads back as itself and writes back as
+// the same text.
+law LockIsAFixedPoint(seed int) {
+	let g = genLock(seed)
+	let back = ParseLock(FormatLock(g)) catch {
+	case BadLock:
+		return false
+	}
+	back == g && FormatLock(back) == FormatLock(g)
+}

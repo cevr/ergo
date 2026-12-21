@@ -1,0 +1,279 @@
+// Package dsp is integer audio synthesis: Q32 phase oscillators, an
+// integer ADSR envelope, a Q16.16 biquad and a saturating stereo mixer,
+// with a canonical RIFF WAVE PCM16 codec in wav.ergo. No float anywhere:
+// a block renders the same samples on every host, and block k is a pure
+// function of the score, so blocks may be evaluated in any order.
+
+// DefaultSampleRate is the rate a Score with SampleRate below 1 sounds at.
+let DefaultSampleRate = 48000
+
+// WarmupSamples is how far before a block a note's biquad history is
+// replayed from zero state: history is rebuilt from
+// max(note start, block start - WarmupSamples), never carried between
+// blocks, so block order cannot change the samples.
+let WarmupSamples = 32
+
+// Waveform is the oscillator a Patch sounds.
+type Waveform = Sine{} | Saw{} | Square{} | Triangle{} | Noise{}
+
+// Patch is how a Note sounds: waveform, ADSR lengths in samples (sustain
+// and gains in permille), Q16.16 biquad coefficients (65536 is 1.0),
+// gain and pan in permille, and the Noise seed.
+type Patch { Wave Waveform, Attack int, Decay int, SustainPermille int, Release int, B0 int, B1 int, B2 int, A1 int, A2 int, GainPermille int, PanPermille int, Seed uint64 }
+
+// Note is one Patch sounded from StartSample for Duration samples at
+// FreqHz.
+type Note { StartSample int, Duration int, FreqHz int, Patch Patch }
+
+// Score is Notes over a sample rate; SampleRate below 1 is
+// DefaultSampleRate.
+type Score { SampleRate int, Notes []Note }
+
+// Stereo is one frame of 16-bit stereo audio, L and R in -32768..32767.
+type Stereo { L int, R int }
+
+// Synthesizer renders one block of a Score.
+type Synthesizer {
+	// RenderBlock renders block k: samples [k*size, (k+1)*size) of s.
+	RenderBlock(s Score, block int, size int) []Stereo,
+
+	// BlockOrderIndependent: block 1 rendered on its own after block 0
+	// equals rendering [0, 2*size) in one call, sample for sample.
+	law BlockOrderIndependent(s Score, size int) {
+		let b = modPos(size, 6) + 1
+		let sc = foldScore(s)
+		let both = concatStereo(RenderBlock(sc, 0, b), RenderBlock(sc, 1, b))
+		equalStereo(both, RenderBlock(sc, 0, 2*b))
+	},
+
+	// MixCommutativeAndZeroIdentity: the saturating mixer does not care
+	// which side a sample came from, and silence changes nothing.
+	law MixCommutativeAndZeroIdentity(a Stereo, b Stereo) {
+		let x = foldStereo(a)
+		let y = foldStereo(b)
+		Mix(x, y) == Mix(y, x) && Mix(x, Stereo{L: 0, R: 0}) == x
+	},
+}
+
+// CpuSynth is the reference Synthesizer on the CPU.
+type CpuSynth {} implements Synthesizer
+
+// RenderBlock implements Synthesizer.RenderBlock on CpuSynth.
+func RenderBlock(_ CpuSynth, s Score, block int, size int) []Stereo { renderBlock(s, block, size) }
+
+// Mix is a+b saturated to 16 bits per channel.
+func Mix(a Stereo, b Stereo) Stereo { Stereo{L: clamp16(a.L + b.L), R: clamp16(a.R + b.R)} }
+
+func clamp16(v int) int {
+	if v > 32767 { 32767 } else if v < -32768 { -32768 } else { v }
+}
+
+func modPos(x int, k int) int { ((x % k) + k) % k }
+
+func foldStereo(s Stereo) Stereo { Stereo{L: clamp16(s.L), R: clamp16(s.R)} }
+
+func foldScore(s Score) Score {
+	let mut notes = []Note{}
+	for n in s.Notes {
+		if notes.Len() < 2 {
+			notes = notes.Append(foldNote(n))
+		}
+	}
+	Score{SampleRate: 8000 + modPos(s.SampleRate, 40000), Notes: notes}
+}
+
+func foldNote(n Note) Note {
+	let p = n.Patch
+	Note{StartSample: modPos(n.StartSample, 3), Duration: 10 + modPos(n.Duration, 6), FreqHz: 40 + modPos(n.FreqHz, 400), Patch: Patch{Wave: p.Wave, Attack: modPos(p.Attack, 3), Decay: 1 + modPos(p.Decay, 3), SustainPermille: modPos(p.SustainPermille, 1001), Release: modPos(p.Release, 3), B0: 65536, B1: 32768, B2: 8192, A1: -8192, A2: 4096, GainPermille: 500 + modPos(p.GainPermille, 1000), PanPermille: modPos(p.PanPermille, 2001) - 1000, Seed: p.Seed}}
+}
+
+func concatStereo(a []Stereo, b []Stereo) []Stereo {
+	let mut out = a
+	for s in b {
+		out = out.Append(s)
+	}
+	out
+}
+
+func equalStereo(a []Stereo, b []Stereo) bool {
+	if a.Len() != b.Len() {
+		return false
+	}
+	for i in 0..a.Len() {
+		if a[i] != b[i] {
+			return false
+		}
+	}
+	true
+}
+
+func renderBlock(s Score, block int, size int) []Stereo {
+	if size < 1 {
+		return []Stereo{}
+	}
+	let mut blk = block
+	if blk < 0 {
+		blk = 0
+	}
+	let mut sr = s.SampleRate
+	if sr < 1 {
+		sr = DefaultSampleRate
+	}
+	let mut out = []Stereo{}
+	for _ in 0..size {
+		out = out.Append(Stereo{L: 0, R: 0})
+	}
+	let blockStart = blk * size
+	let blockEnd = blockStart + size
+	for n in s.Notes {
+		let p = n.Patch
+		if n.Duration >= 1 && n.StartSample+n.Duration > blockStart && n.StartSample < blockEnd {
+			let warmStart = if n.StartSample > blockStart-WarmupSamples { n.StartSample } else { blockStart - WarmupSamples }
+			let mut freq = n.FreqHz
+			if freq < 1 {
+				freq = 1
+			}
+			let step = uint32(uint64(freq) * 4294967296 / uint64(sr))
+			let mut x1 = 0
+			let mut x2 = 0
+			let mut y1 = 0
+			let mut y2 = 0
+			for t in warmStart..blockEnd {
+				let o = t - n.StartSample
+				if o >= 0 && o < n.Duration {
+					let phase = uint32((uint64(o) * uint64(step)) & 0xffffffff)
+					let raw = osc(p.Wave, phase, o, p.Seed)
+					let xin = raw * envelope(p, o, n.Duration) / 1000
+					let y = (p.B0*xin + p.B1*x1 + p.B2*x2 - p.A1*y1 - p.A2*y2) >> 16
+					x2 = x1
+					x1 = xin
+					y2 = y1
+					y1 = y
+					if t >= blockStart {
+						let i = t - blockStart
+						let panL = if p.PanPermille > 0 { 1000 - p.PanPermille } else { 1000 }
+						let panR = if p.PanPermille < 0 { 1000 + p.PanPermille } else { 1000 }
+						out[i] = Mix(out[i], Stereo{L: y * p.GainPermille * panL / 1000000, R: y * p.GainPermille * panR / 1000000})
+					}
+				}
+			}
+		}
+	}
+	out
+}
+
+// envelope is the ADSR level in permille at offset o of a note of length
+// dur: attack rises to 1000, decay falls to sustain, sustain holds, and
+// the last Release samples fall to 0.
+func envelope(p Patch, o int, dur int) int {
+	let mut sus = p.SustainPermille
+	if sus < 0 {
+		sus = 0
+	}
+	if sus > 1000 {
+		sus = 1000
+	}
+	if o < 0 || o >= dur {
+		0
+	} else if p.Attack > 0 && o < p.Attack {
+		1000 * o / p.Attack
+	} else if p.Decay > 0 && o < p.Attack+p.Decay {
+		1000 - (1000-sus)*(o-p.Attack)/p.Decay
+	} else if p.Release > 0 && o >= dur-p.Release {
+		sus * (dur - o) / p.Release
+	} else {
+		sus
+	}
+}
+
+// osc is the waveform at Q32 phase (and, for Noise, at sample offset o
+// from the note's own start, so no iteration state crosses a block).
+func osc(w Waveform, phase uint32, o int, seed uint64) int {
+	match w {
+	case Sine:
+		sineQ15(phase)
+	case Saw:
+		int(phase>>16) - 32768
+	case Square:
+		if phase < 2147483648 { 32767 } else { -32767 }
+	case Triangle:
+		triangleQ15(phase)
+	case Noise:
+		noiseSample(o, seed)
+	}
+}
+
+func triangleQ15(phase uint32) int {
+	let p = int(phase >> 16)
+	if p < 32768 { p*2 - 32768 } else { 98302 - p*2 }
+}
+
+func sineQ15(phase uint32) int {
+	let q = int(phase >> 30)
+	let idx = int((phase>>22)&255) / 16
+	if q == 0 {
+		sineQuarter(idx)
+	} else if q == 1 {
+		sineQuarter(16 - idx)
+	} else if q == 2 {
+		0 - sineQuarter(idx)
+	} else {
+		0 - sineQuarter(16-idx)
+	}
+}
+
+// sineQuarter is sin(k * 90/16 degrees) in Q15, k in 0..16.
+func sineQuarter(k int) int {
+	if k <= 0 {
+		0
+	} else if k == 1 {
+		3212
+	} else if k == 2 {
+		6393
+	} else if k == 3 {
+		9513
+	} else if k == 4 {
+		12539
+	} else if k == 5 {
+		15446
+	} else if k == 6 {
+		18204
+	} else if k == 7 {
+		20787
+	} else if k == 8 {
+		23170
+	} else if k == 9 {
+		25285
+	} else if k == 10 {
+		27244
+	} else if k == 11 {
+		28983
+	} else if k == 12 {
+		30273
+	} else if k == 13 {
+		31308
+	} else if k == 14 {
+		32137
+	} else if k == 15 {
+		32611
+	} else {
+		32767
+	}
+}
+
+// noiseSample is sample o of xorshift64 seeded by seed: the state is a
+// pure function of (seed, o), mixed by four xorshift rounds.
+func noiseSample(o int, seed uint64) int {
+	let golden uint64 = 0x9E3779B97F4A7C15
+	let mut base = seed
+	if base == uint64(0) {
+		base = golden
+	}
+	let mut x = base ^ (uint64(o+1) * golden)
+	for _ in 0..4 {
+		x = x ^ (x << 13)
+		x = x ^ (x >> 7)
+		x = x ^ (x << 17)
+	}
+	int(x>>48) - 32768
+}

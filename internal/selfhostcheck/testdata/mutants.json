@@ -1,0 +1,198 @@
+{
+  "about": "The mutant ledger of internal/selfhostcheck and the self-hosting pilot it tests (testdata/selfhost): edits of the Go adapter and of the Ergo tree decoder that TestSelfhostBridgeAgrees, or the adapter's TestFamiliesCoverSyntax, must kill. scripts/mutants judges only check and lower today, and the pilot is a nested Go module; until it has a suite, a unit that changes these files applies each edit by hand and runs the killer (wf10 SH0).",
+  "mutants": [
+    {"name":"r10-deadline-kill-unnamed","origin":"wf10 CHECK-SELFHOST-CUTOVER-R3 round 12 Landing 401 kill at 540 s","file":"internal/selfhostcheck/types_test.go","from":"\tif err != nil && ctx.Err() != nil {\n","to":"\tif false {\n","rule":"A child run the test's own deadline kills fails naming the deadline (go test -timeout, ERGO_AGREE_ONLY), not as a bare signal: killed.","killers":[],"anchor":{"tests":[]},"gap":"not-run-crunch"},
+    {"name":"r10-prelude-reexports-listed","origin":"wf10 CHECK-SELFHOST-CUTOVER-R3 round 10 printer","file":"internal/selfhostcheck/types_test.go","from":"(tn.Pkg.Path == \"prelude\" || pkg.Path == \"prelude\")","to":"(tn.Pkg.Path == \"prelude\" || pkg.Path == \"-\")","rule":"The prelude's FOREIGN table lists the types it re-exports (Option, Seq), so its Get returns a typed Option on the Ergo side.","killers":["internal/selfhostcheck:TestCompilerExprAgreesWithChecker"],"gap":"not-run-crunch"},
+    {
+      "name": "pool-case-silently-dropped",
+      "origin": "wf10 LAW-UNFED (878 r5)",
+      "file": "internal/selfhostcheck/agree_test.go",
+      "from": "\tfor _, d := range unusedDraws(unusedPool(t)) {\n\t\tout = append(out, singleDraw{",
+      "to": "\tfor _, d := range unusedDraws(unusedPool(t))[1:] {\n\t\tout = append(out, singleDraw{",
+      "rule": "The agreement ratchet refuses to lose an existing unused-draw case by name, even when it has no disagreement site.",
+      "killers": [
+        "internal/selfhostcheck:TestCompilerCheckAgrees"
+      ]
+    },
+    {
+      "name": "rsi-case-bar-printed-as-comma",
+      "origin": "wf10 RSI-MUT-SLICE-AND-PATTERNS",
+      "file": "compiler/format/nodes.ergo",
+      "from": "\t\t\tif int(syntax.TokKind(p.P, sep)) == int(syntax.Or) {\n",
+      "to": "\t\t\tif false {\n",
+      "rule": "A case's alternatives print with the separator the source writes; | is not turned into a comma.",
+      "killers": [
+        "compiler/format:law:CaseBarRoundTrips"
+      ],
+      "gap": "not-run-crunch"
+    },
+    {
+      "name": "rsi-compact-catch-two-arms",
+      "origin": "wf10 RSI-MUT-SLICE-AND-PATTERNS",
+      "file": "compiler/format/nodes.ergo",
+      "from": "if syntax.Len(c.Arms) != 1 || p.ln(lbrace)",
+      "to": "if syntax.Len(c.Arms) > 2 || p.ln(lbrace)",
+      "rule": "Only a catch of one arm stays on one line; two arms print as the block.",
+      "killers": [
+        "compiler/format:law:CompactCatchRoundTrips"
+      ],
+      "gap": "not-run-crunch"
+    },
+    {
+      "name": "rsi-compact-catch-never",
+      "origin": "wf10 RSI-MUT-SLICE-AND-PATTERNS",
+      "file": "compiler/format/nodes.ergo",
+      "from": "\t\tif p.catchOneLine(c) {",
+      "to": "\t\tif false {",
+      "rule": "A one-arm catch written on one line stays on that line.",
+      "killers": [
+        "compiler/format:law:CompactCatchRoundTrips"
+      ],
+      "gap": "not-run-crunch"
+    },
+    {
+      "name": "hostsyntax-format-limit-dropped",
+      "origin": "wf10/selfhost/S1a",
+      "file": "internal/hostsyntax/format.go",
+      "from": "format.FormatSource(context.Background(), src, maxBytes)",
+      "to": "format.FormatSource(context.Background(), src, 0)",
+      "rule": "The facade passes the limit: an output above a positive limit is refused, as format.FileBounded refuses it.",
+      "killers": [
+        "internal/selfhostcheck:TestSelfhostFormatLaws"
+      ]
+    },
+    {
+      "name": "hostsyntax-format-partial-text",
+      "origin": "wf10/selfhost/S1a",
+      "file": "internal/hostsyntax/format.go",
+      "from": "\t\treturn \"\", &LimitError{Limit: limit}",
+      "to": "\t\treturn out, &LimitError{Limit: limit}",
+      "rule": "A failure returns no text, as format.FileBounded's does.",
+      "killers": [
+        "internal/selfhostcheck:TestSelfhostFormatLaws"
+      ]
+    },
+    {
+      "name": "fmt-seed-oracle-is-self",
+      "origin": "wf10/selfhost/S1c",
+      "file": "internal/selfhostcheck/seed_test.go",
+      "from": "func seedFormat(bin, src string) (string, error) {\n",
+      "to": "func seedFormat(bin, src string) (string, error) {\n\treturn treeOutcome(hostsyntax.Source(src)), nil\n",
+      "rule": "The oracle is the seed binary, not the tree's formatter: the planted source the seed refuses tells them apart.",
+      "killers": [
+        "internal/selfhostcheck:TestFormatAgreesWithSeed"
+      ]
+    },
+    {
+      "name": "hostsyntax-syntax-failure-swallowed",
+      "origin": "wf10/selfhost/S1c",
+      "file": "internal/hostsyntax/format.go",
+      "from": "\t\tif e := syntaxError(strings.TrimSuffix(s, \"\\n\")); e != nil {\n\t\t\treturn \"\", e\n",
+      "to": "\t\tif e := syntaxError(strings.TrimSuffix(s, \"\\n\")); e != nil {\n\t\t\treturn \"\", nil\n",
+      "rule": "A source that does not parse is a located *syntax.Error, never an empty text.",
+      "killers": [
+        "internal/selfhostcheck:TestSelfhostFormatLaws"
+      ]
+    },
+    {
+      "name": "snap-decode-skips-segment",
+      "origin": "wf10/selfhost/S3-SNAP",
+      "file": "internal/stage0/check/snapshot/packages.go",
+      "from": "for i := 1; i < len(s.segs); i++ {",
+      "to": "for i := 2; i < len(s.segs); i++ {",
+      "rule": "The snapshot agreement compares every std package of the export: a package the decode leaves out is a listed package that no longer agrees.",
+      "killers": [
+        "internal/selfhostcheck:TestStdSnapshotAgrees"
+      ]
+    },
+    {
+      "name": "unused-draw-by-position",
+      "origin": "wf10/selfhost/AGREEMENT-CASES-STABLE",
+      "file": "internal/selfhostcheck/diag_test.go",
+      "from": "\t\tseed := h.Sum32()\n",
+      "to": "\t\tseed := uint32(len(out))\n",
+      "rule": "An unused case is keyed by its own file: a pool that loses or gains other files leaves its perturbation unchanged.",
+      "killers": [
+        "internal/selfhostcheck:TestUnusedDrawsAreKeyedByFile"
+      ]
+    },
+    {
+      "name": "source-edit-by-position",
+      "origin": "wf10/selfhost/AGREEMENT-CASES-STABLE",
+      "file": "internal/selfhostcheck/inputs_test.go",
+      "from": "edit(rand.New(rand.NewPCG(seed, key)), in.Src)",
+      "to": "edit(rand.New(rand.NewPCG(seed, uint64(len(inputs)))), in.Src)",
+      "rule": "A source's edit is keyed by its name: sources that lose or gain other members leave it unchanged.",
+      "killers": [
+        "internal/selfhostcheck:TestSourceInputsAreKeyedByName"
+      ]
+    },
+    {
+      "name": "dod-floor-syntax-shape-scratch-alloc",
+      "origin": "wf10 DOD-COMPILER-FLOOR",
+      "file": "compiler/syntax/shape.ergo",
+      "decl": "shapeOf",
+      "from": "\t*kids = children(t, x, *kids)\n",
+      "to": "\t*kids = children(t, x, []uint32{})\n",
+      "rule": "shapeOf reuses a flat kids scratch stack across AST recursion.",
+      "regenerate": {"dir": ".", "argv": ["go", "run", "./scripts/linked"]},
+      "killers": ["internal/selfhostcheck:TestCompilerDoDFloor"]
+    },
+    {
+      "name": "dod-floor-syntax-scan-presize-dropped",
+      "origin": "wf10 DOD-COMPILER-FLOOR",
+      "file": "compiler/syntax/scan.ergo",
+      "decl": "scanAll",
+      "from": "\tlet room = src.Len()/4 + 32\n",
+      "to": "\tlet room = 0\n",
+      "rule": "scanAll pre-sizes token columns from source length to keep syntax below its alloc and bytes/B floor.",
+      "regenerate": {"dir": ".", "argv": ["go", "run", "./scripts/linked"]},
+      "killers": ["internal/selfhostcheck:TestCompilerDoDFloor"]
+    },
+    {
+      "name": "dod-floor-align-repeats-grid",
+      "origin": "wf10 DOD-COMPILER-FLOOR",
+      "file": "compiler/format/align.ergo",
+      "decl": "Finish",
+      "from": "\tlet mut c = Grid{Text: text, Width: allocZero32(n), Pad: allocZero32(n)}\n",
+      "to": "\tlet mut c = Grid{Text: text, Width: slices.Repeat([]uint32{uint32(0)}, n), Pad: allocZero32(n)}\n",
+      "rule": "Layout.Finish must not call slices.Repeat for grid columns.",
+      "killers": ["internal/selfhostcheck:TestCompilerDoDFloor"]
+    },
+    {
+      "name": "dod-floor-format-presize-dropped",
+      "origin": "wf10 DOD-COMPILER-FLOOR",
+      "file": "compiler/format/format.ergo",
+      "decl": "PrintParsed",
+      "from": "\t\tL:            NewLayoutFor(src.Len()),\n",
+      "to": "\t\tL:            NewLayout(),\n",
+      "rule": "Print pre-sizes Layout from source length to enforce the format allocation and memory floor.",
+      "regenerate": {"dir": ".", "argv": ["go", "run", "./scripts/linked"]},
+      "killers": ["internal/selfhostcheck:TestCompilerDoDFloor"]
+    },
+    {"name":"bind-agree-reexport-is-a-def","origin":"wf10 MAIN-REDS-2 r3","file":"internal/selfhostcheck/bind_test.go","from":"\treturn ok && tn.Pkg != nil && tn.Pkg != pkg\n","to":"\treturn false && ok && tn.Pkg != nil && tn.Pkg != pkg\n","rule":"A type re-export (// ergo:alias) names the prelude's object: the Go side's reading of bind declares it in no package, so its uses are outside and an importer's selector of it (machines.Emit) is no XRef, as bind has it.","killers":["internal/selfhostcheck:TestCompilerBindAgreesWithChecker"]},
+    {"name":"r9-table-alias-directive","origin":"wf10 CHECK-SELFHOST-CUTOVER-R3 r9","file":"internal/selfhostcheck/types_test.go","from":"ok && tn.Pkg != nil && tn.Pkg != pkg && (tn.Pkg.Path == \"prelude\" || pkg.Path == \"prelude\") {\n\t\t\tf(\"-\", name, tn)","to":"ok && tn.Pkg != nil && tn.Pkg != pkg && (tn.Pkg.Path == \"-\" || pkg.Path == \"prelude\") {\n\t\t\tf(\"-\", name, tn)","rule":"A name a package's alias directive declares (time's Scheduler) is the prelude's: the Go side's FOREIGN table lists it as \"-\", as an importer's does, else the held package's claim implements Scheduler reads as no type and its importers reject time.Manual as Scheduler (testdata/agree/reexport-claim, std/process).","killers":["internal/selfhostcheck:TestCompilerCheckAgrees"],"gap":"not-run-crunch"},
+    {"name":"r9-ratchet-source-removed","origin":"wf10 CHECK-SELFHOST-CUTOVER-R3 r9","file":"internal/selfhostcheck/agree_test.go","from":"\t\treturn os.IsNotExist(err)\n","to":"\t\treturn false\n","rule":"A ratchet case whose source left the tree (a landing removed the program) is dropped by the tool, not a failure of the draw: the list shrinks with the tree.","killers":["internal/selfhostcheck:TestRatchetSourceRemoved"],"gap":"not-run-crunch"},
+    {"name":"r9-ratchet-source-kept","origin":"wf10 CHECK-SELFHOST-CUTOVER-R3 r9","file":"internal/selfhostcheck/agree_test.go","from":"\treturn !found\n}","to":"\treturn !found || true\n}","rule":"A ratchet case whose source still holds .ergo files, or that names no path (a seed), is not dropped: its loss is a fault of the draw and fails the agreement.","killers":["internal/selfhostcheck:TestRatchetSourceRemoved"],"gap":"not-run-crunch"},
+    {"name":"native-ratchet-oracle-unchecked","origin":"wf10 ORACLE-FULL-WIDTH r2","file":"internal/selfhostcheck/native_ratchet_test.go","decl":"nativeOracleMismatch","from":"\t\t\tif got == oracle {\n","to":"\t\t\tif true {\n","rule":"The native ratchet names the Go its oracle ran on (GOVERSION and GOEXPERIMENT); a run on another Go fails plainly until the ratchet is re-baselined on purpose.","killers":["internal/selfhostcheck:TestNativeRatchetNamesItsOracle"],"gap":"not-run-crunch"},
+    {"name":"lint-ceiling-killed-run-is-zero","origin":"wf10 V-LINT-LAYOUT-CEILINGS","file":"internal/selfhostcheck/lint_ceiling_test.go","decl":"ceilingCount","from":"\treturn 0, \"\", false\n","to":"\treturn 0, \"\", true\n","rule":"A lint run that printed no count line (a killed or out-of-memory run) states no count; reading it as 0 sites turns a dead run into a false green.","killers":["internal/selfhostcheck:TestCeilingCountNeedsItsLine"]},
+    {"name":"harvest-cannot-run-as-same","origin":"wf10 CHECK-STAGE0-NEG-HARVEST r1 (m1)","file":"internal/selfhostcheck/stage0_neg_harvest_test.go","decl":"classifyNeg","from":"\tif !ran {\n\t\treturn negCannotRun\n\t}\n","to":"\tif !ran {\n\t\treturn negSame\n\t}\n","rule":"A Stage 0 negative the harness could not show to the Ergo-written checker is cannot-run, never counted as agreeing (same-code).","killers":["internal/selfhostcheck:TestNegHarvestLaws"]},
+    {"name":"harvest-ratchet-accepts-new","origin":"wf10 CHECK-STAGE0-NEG-HARVEST r1 (m2)","file":"internal/selfhostcheck/stage0_neg_harvest_test.go","decl":"negRatchetDiff","from":"\t\tif !have[l] {\n\t\t\tadded = append(added, l)\n","to":"\t\tif false {\n\t\t\tadded = append(added, l)\n","rule":"A Stage 0 negative that is silent (or cannot run, or disagrees) and that stage0_neg_harvest.txt does not list fails TestStage0NegHarvest: a new hole is never accepted.","killers":["internal/selfhostcheck:TestNegHarvestLaws"]},
+    {"name":"harvest-ratchet-keeps-stale","origin":"wf10 CHECK-STAGE0-NEG-HARVEST r1 (m3)","file":"internal/selfhostcheck/stage0_neg_harvest_test.go","decl":"negRatchetDiff","from":"\t\tif !got[l] {\n\t\t\tstale = append(stale, l)\n","to":"\t\tif false {\n\t\t\tstale = append(stale, l)\n","rule":"A line of stage0_neg_harvest.txt the run no longer gives (the program is no longer silent) fails until it is deleted: the list only shrinks.","killers":["internal/selfhostcheck:TestNegHarvestLaws"]},
+    {"name":"negcover-drops-const-format","origin":"wf10 CHECK-STAGE0-NEG-HARVEST r1 (m4)","file":"internal/selfhostcheck/negcover_test.go","decl":"foldString","from":"\tcase *ast.Ident:\n\t\treturn ident(x.Name)\n","to":"\tcase *ast.Ident:\n\t\treturn \"\", false\n","rule":"An errorf of the Go checker whose format is a constant or a package-level string is a template TestNegativeTemplatesReached counts (or a site it lists by file:line), never dropped.","killers":["internal/selfhostcheck:TestNegativeTemplatesReached"]},
+    {"name":"selfhostcheck-nb2-copies-one-hop","origin":"wf10 V-NB2-COPIES-TEST-DEEP r1","file":"internal/selfhostcheck/nb2_copies_test.go","decl":"cloneReach","from":"\t\tfrontier = next\n","to":"\t\tfrontier = nil\n","rule":"The copy guard walks the ergo__Clone call graph to any depth: a heavy copy (Store, Typed, Pkg, the AST) behind a wrapper struct or slice clone is found at hop 2 and beyond, not only a direct call.","killers":["internal/selfhostcheck:TestNb2FbTransitiveCloneReach"]},
+    {"name":"selfhostcheck-nb2-copies-once-unchecked","origin":"wf10 V-NB2-COPIES-TEST-DEEP r1","file":"internal/selfhostcheck/nb2_copies_test.go","decl":"copyFindings","from":"\t\t\tif strings.Join(got, \"\\n\") != strings.Join(want, \"\\n\") {\n","to":"\t\t\tif false {\n","rule":"A known per-program copy (nb2CopiesOnce) is held only while its function reaches the typing by exactly its recorded chains: once fixed, the stale entry fails until it is deleted.","killers":["internal/selfhostcheck:TestNb2FbTransitiveCloneReach"]},
+    {"name":"selfhostcheck-nb2-copies-store-writers","origin":"wf10 V-NB2-PROGRAMFLAT-DEEP-COPY r3","file":"internal/selfhostcheck/nb2_copies_test.go","decl":"nb2StoreWriters","from":", \"genericOps\": true, \"namedUnion\": true","to":"","rule":"Store-writing fromcheck helpers (genericOps, namedUnion) that intern types and write pb.typed once per write are admitted by nb2StoreWriters; dropping them causes TestNb2FbSharesItsPackage to fail.","killers":["internal/selfhostcheck:TestNb2FbSharesItsPackage"]},
+    {"name":"law-cells-obligation-dropped","origin":"wf10 RIFF-CORPUSCELLS-TRUE-SHAPES-AND-LAW-ORACLE r1","file":"internal/selfhostcheck/law_cells_agree_test.go","decl":"lawCellObligations","from":"\t{\"CellLawNested\", \"law\"},\n","to":"","rule":"The agreement test names every obligation of its embedded program, so an edit that loses the law under two loops (the oracle for the depth-2 loop-exit cell) fails here instead of silently un-covering the cell.","killers":["internal/selfhostcheck:TestLawAndTestCellsAgree"]},
+    {"name":"nb2-fromcheck-program-copies-typing","origin":"wf10 V-NB2-PROGRAMFLAT-DEEP-COPY r1","file":"compiler/nb2/fromcheck/fromcheck.ergo","decl":"Program","from":"\tlet mut paths = []string{}\n\tlet mut index = Map[string, int]{}\n\tlet mut ls = []option.Option[Map[string, letDecl]]{}\n\tlet mut dp = [][]string{}\n\tfor i, d in p.Loaded {\n\t\tpaths = paths.Append(d.Path)\n\t\tif index.Get(d.Path) == option.None {\n\t\t\tindex = index.Put(d.Path, i)\n\t\t}\n\t\tls = ls.Append(option.None)\n\t\tdp = dp.Append([]string{})\n\t}\n\tlet mut pb = Pb{prog: p, paths: paths, index: index, typed: Map[int, load.Typed]{}, tab: mir.NewTable(), funcs: []mir.Func{}, keys: []string{}, byKey: Map[string, int]{}, pending: []want{}, strs: []string{}, strAt: Map[string, int]{}, follow: true, bad: Map[string, string]{}, sides: Map[int, sides]{}, lets: ls, gslot: Map[string, int]{}, gtypes: []int{}, gdecls: []letDecl{}, rows: Map[string, nativert.Row]{}, owed: 0, self: -1, ops: Map[string, OpImpl]{}, handles: Map[string, handleDecl]{}, targets: Map[string, string]{}, lazy: true, called: Map[string, bool]{}, slots: []slot{}, unheld: Map[string, string]{}, depPaths: dp, opsOf: Map[string, []capOp]{}, wired: Map[string, []int]{}, lines: Map[string, syntax.Lines]{}, instArgs: Map[int, []int]{}}","to":"\tlet mut pb = NewPb(p, true)\n\tpb.lazy = true","rule":"fromcheck.Program builds Pb directly with p in place so OWN1 shares the loaded Program instead of deep-copying every dependency's store and syntax tree via NewPb.","killers":["internal/selfhostcheck:TestNb2FbSharesItsPackage"]},
+    {"name":"expr-agree-skips-contextdecl","origin":"wf10 SELFHOSTCHECK-EXPR-TYPES-AGREE-WITH-THE-GO-CHECKER (G1)","file":"internal/selfhostcheck/expr_test.go","decl":"goExprTypes","from":"\t\t\tcase *syntax.ContextDecl:\n\t\t\t\tbody = d.Body\n","to":"","rule":"goExprTypes walks package context declarations' bodies so Go Info.Types agrees on context entry expressions.","killers":["internal/selfhostcheck:TestCompilerExprAgreesWithChecker"]},
+    {"name":"batch-attribution-shortest-root","origin":"wf10 SELFHOSTCHECK-BATCH-GO-PROGRAM-CHECKS","file":"internal/selfhostcheck/programs_test.go","decl":"owner","from":"\t\tif !ok || len(r) > len(root) {","to":"\t\tif !ok || len(r) < len(root) {","rule":"A package's document is attributed to the innermost target whose folder holds it, so a target nested in another target's folder owns its own diagnostics.","killers":["internal/selfhostcheck:TestGoProgramLinesBatchAgreesWithPerTarget"]},
+    {"name":"batch-drops-per-target-load-fallback","origin":"wf10 SELFHOSTCHECK-BATCH-GO-PROGRAM-CHECKS","file":"internal/selfhostcheck/programs_test.go","decl":"goProgramLinesChunk","from":"\t\t\tgot[tg] = goProgramLines(t, ctx, ergo, tg)","to":"\t\t\tgot[tg] = nil","rule":"A target of a batch that printed no document (a load failure) is re-run alone, so its E_LOAD diagnostic is the per-target one.","killers":["internal/selfhostcheck:TestGoProgramLinesBatchAgreesWithPerTarget"]},
+    {"name":"selfhostcheck-program-check-limit","origin":"wf10 SELFHOSTCHECK-CHECKDUMP-RUNS-UNDER-CORPUS-MEMORY-BOUND r1","file":"internal/selfhostcheck/types_test.go","decl":"programCheckLimit","from":"const programCheckLimit uint64 = 8 << 30\n","to":"const programCheckLimit uint64 = 2 << 30\n","rule":"A corpus or whole-program checkdump run gets programCheckLimit's 8 GiB (such a run holds 3.2-4.9 GiB), never the 2 GiB single-snippet fixture bound that stops it as an out-of-memory death of checkdump.","killers":["internal/selfhostcheck:TestProgramCheckLimit"],"anchor":{"tests":["internal/selfhostcheck:TestProgramCheckLimit"]}},
+    {"name":"selfhostcheck-cancelled-check-is-e-load","origin":"wf10 SELFHOSTCHECK-AGREE-NAMES-ITS-DEADLINE-NOT-E-LOAD r1","file":"internal/selfhostcheck/programs_test.go","decl":"stoppedByDeadline","from":"\tif ctx.Err() != nil {\n","to":"\tif false {\n","rule":"A Go check cut by the test's deadline (ctx done) reports the cut by name (the Go check of TARGET was stopped by the test's deadline), never an E_LOAD diagnostic of every program a run that wrote nothing never reached.","killers":["internal/selfhostcheck:TestCancelledGoCheckIsNotALoadFailure"]},
+    {"name":"selfhost-testexec-column-any-column-agrees","origin":"wf10 SELFHOST-TEST-AGREEMENT-READS-THE-COMPILED-TIERS-COLUMN-ZERO-AS-UNKNOWN r1","file":"internal/selfhostcheck/testexec_agree_test.go","decl":"testexecLineAgrees","from":"\t\tif sc != rc {\n","to":"\t\tif sc != rc && false {\n","rule":"A defect position's column must match the reference's, so a self-hosted column 0 against an exact reference column, and two different non-zero columns, disagree rather than agree unseen.","killers":["internal/selfhostcheck:TestTestexecPositionColumnZeroIsUnknown"],"anchor":{"tests":["internal/selfhostcheck:TestTestexecPositionColumnZeroIsUnknown"]}},
+    {"name":"selfhost-testexec-column-zero-agrees-when-evaluated","origin":"wf10 SELFHOST-TEST-AGREEMENT-READS-THE-COMPILED-TIERS-COLUMN-ZERO-AS-UNKNOWN r1","file":"internal/selfhostcheck/testexec_agree_test.go","decl":"testexecLineAgrees","from":"\t\t\tif rc != \"0\" || refEvaluated {\n","to":"\t\t\tif rc != \"0\" || refEvaluated && false {\n","rule":"A reference column 0 is unknown only on a line bin/ergo did not decide by evaluation; dropping the evaluated mark lets a column-0 reference agree with the self-hosted exact column.","killers":["internal/selfhostcheck:TestTestexecPositionColumnZeroIsUnknown"],"anchor":{"tests":["internal/selfhostcheck:TestTestexecPositionColumnZeroIsUnknown"]}},
+    {"name":"tree-check-diagnostic-falls-back-to-each-package-alone","origin":"wf10 SELFHOSTCHECK-TREE-TEST-PRINTS-ITS-DIAGNOSTIC-ON-A-TREE-THAT-DOES-NOT-CHECK r1","file":"internal/stage0front/graph.go","decl":"CheckTree","from":"checkPackagesFS(hostFS{}, dirs, gobind.Platform{}, true)","to":"checkPackagesFS(hostFS{}, dirs, gobind.Platform{}, false)","rule":"A checker diagnostic in a module keeps CheckTree's one shared load: a load of each package alone rechecks every package below the broken one per program and held each loader (the compiler tree with one S103 grew past 24 GB, OOM kill, scope stopped by SIGTERM: exit 143, no output, 2026-12-15).","killers":["internal/selfhostcheck:TestTreeCheckReportsADiagnosticAndDoesNotDie"],"anchor":{"tests":["internal/selfhostcheck:TestTreeCheckReportsADiagnosticAndDoesNotDie"]}},
+    {"name":"selfhostcheck-nb2-copies-clearselfrole-writer","origin":"wf10 NB2-FROMCHECK-CLEARSELFROLE-AND-EXTERNC-CLASSES-READ-THEIR-PACKAGE-WITHOUT-COPYING-IT r3","file":"internal/selfhostcheck/nb2_copies_test.go","decl":"nb2StoreWriters","from":"\"resolveTypeArg\": true, \"ClearSelfRole\": true,","to":"\"resolveTypeArg\": true,","rule":"ClearSelfRole writes pb.typed (takes the entry, changes one Fn's SelfRole, puts it back), so it is a store writer whose one copy of the typing per call is admitted; dropped from nb2StoreWriters, TestNb2FbSharesItsPackage reports its ergo__CloneTyped copy.","killers":["internal/selfhostcheck:TestNb2FbSharesItsPackage"]}
+  ]
+}

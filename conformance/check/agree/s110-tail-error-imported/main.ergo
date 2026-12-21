@@ -1,0 +1,8 @@
+import agrees110tailerrorimported/lib
+
+// ref answers the failure it is given: a name of an error type is a
+// failure at a body's tail, not a value nobody reads (rows.md, Error rows
+// 4; Totality 3).
+func ref(b lib.Bad) fails lib.Bad {
+	b
+}

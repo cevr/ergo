@@ -1,0 +1,10 @@
+// PlainBox is a type a function of a shared name takes first.
+type PlainBox {}
+
+// plainCount on PlainBox is a member of the group plainCount.
+func plainCount(_ PlainBox, n int) int { n }
+
+// plainCount is the group's one plain function: a bare call names it.
+func plainCount(n int) int { n + 1 }
+
+func plainUse() int { plainCount(2) }

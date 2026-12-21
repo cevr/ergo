@@ -1,0 +1,54 @@
+// Spin is the program's hot function: n steps of a linear congruential
+// generator from seed, so its loop retires most of the program's
+// instructions.
+func Spin(seed int, n int) int {
+	let mut x = seed
+	let mut i = 0
+	for i < n {
+		x = (x*1103515245 + 12345) % 2147483648
+		i = i + 1
+	}
+	x
+}
+
+// Settle is a cold function: a short sum, so a profile has a second
+// function to rank below Spin.
+func Settle(n int) int {
+	let mut s = 0
+	let mut i = 0
+	for i < n {
+		s = s + i
+		i = i + 1
+	}
+	s
+}
+
+// Line is what the program prints for the generator's last value x and
+// the sum s: whether their sum is even.
+func Line(x int, s int) string {
+	if (x+s)%2 == 0 {
+		return "hot: even\n"
+	}
+	"hot: odd\n"
+}
+
+// Main is the program's pure entry, as native-hello's: what it writes to
+// stdout given argc. Spin runs a hundred times as many steps as Settle.
+func Main(argc int) string {
+	let n = argc * 20000000
+	let x = Spin(argc, n)
+	let s = Settle(n / 100)
+	Line(x, s)
+}
+
+// SpinStaysInRange: every value of the generator is below its modulus
+// and not negative.
+law SpinStaysInRange(seed uint16, n uint8) {
+	let x = Spin(int(seed), int(n))
+	x >= 0 && x < 2147483648
+}
+
+// SettleSums: Settle(n) is the sum of 0..n-1.
+law SettleSums(n uint8) {
+	Settle(int(n)) == int(n)*(int(n)-1)/2
+}

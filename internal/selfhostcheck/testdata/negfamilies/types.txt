@@ -1,0 +1,54 @@
+type $J[E, R] { f func() fails E, h func() fails R, k func() needs E }
+---
+type $M = Option[int] | $N
+type $N {}
+---
+type $W[T] { value T }
+type $S { h int }
+let $v = $W[$S]{value: {h: 1}}
+---
+func $f[A, B](a A, b B) B { b }
+func $g() string { ($f[int])(1, "a") }
+---
+type $S { $G() string }
+type $M { V string } implements $S
+func $G(m $M) string { m.V }
+func $f(s $S, m $M) bool {
+	s == m
+}
+---
+type $C { mut $B() int }
+type $T { n int } implements $C
+func $B(t mut $T) int { t.n }
+func $r[T $C](x T) int { x.$B() }
+---
+func $f(m Map[int, int]) int {
+	let x = Take(m, 1)
+	0
+}
+---
+type $A = $A1{} | $A2{}
+type $C = $A1 | $B1{}
+func $f(x $C) int {
+	match x {
+	case $A:
+		1
+	case _:
+		2
+	}
+}
+---
+type $C[T] { ~T }
+---
+type $C { ~int }
+type $S { $G() int }
+type $M { n int } implements $C
+---
+type $C { ~int }
+func $f(x $C) int { 0 }
+---
+import os
+func main() needs os.Args {}
+---
+type $A { x int }
+func $f() needs $A.x {}

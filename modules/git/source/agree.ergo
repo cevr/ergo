@@ -1,0 +1,331 @@
+import math
+import option
+import github.com/cevr/ergo/modules/git/oid
+
+// ProviderAgreement is the seam that ties two providers of Source together:
+// a provider of it names the memory reference provider and the provider under
+// test, and holds the law that one generated history gives both the same
+// answers.
+type ProviderAgreement {
+	Memory() Source,
+	Local() Source,
+
+	// ProvidersAgreeMemoryAndLocal: one generated sequence of appends, gets,
+	// roots, wants, diffs, history queries and ref moves driven into both
+	// providers gives every answer and every id equal.
+	law ProvidersAgreeMemoryAndLocal(codes []int) {
+		let plan = agreementPlan(codes)
+		let left = agreementAnswers(Memory(), plan)
+		let right = agreementAnswers(Local(), plan)
+		if left.Len() != right.Len() {
+			return false
+		}
+		for i in 0..left.Len() {
+			if left[i] != right[i] {
+				return false
+			}
+		}
+		true
+	},
+}
+
+type plannedChange = plannedPut{Path string, Blob int, Mode Mode} | plannedDelete{Path string}
+
+type agreementStep =
+	| agreementPut{Data []byte}
+	| agreementAppend{Parents []int, Changes []plannedChange, Meta Meta}
+	| agreementSet{Name string, To int, Expected int}
+	| agreementRead{Name string}
+	| agreementGet{ID int}
+	| agreementRoot{ID int}
+	| agreementDiff{From int, To int}
+	| agreementMergeBase{A int, B int}
+	| agreementAncestor{A int, B int}
+	| agreementWant{Blob int, Root int, MaxBytes int}
+	| agreementReads{Blob int}
+
+func agreementAnswers(p Source, plan []agreementStep) []string {
+	runAgreement(p, plan) catch {
+	case TooLarge:
+		[]string{"too-large"}
+	case StoreFailed:
+		[]string{"store-failed"}
+	case UnknownParent:
+		[]string{"unknown-parent"}
+	case MissingBlob:
+		[]string{"missing-blob"}
+	case PathClash:
+		[]string{"path-clash"}
+	case Invalid:
+		[]string{"invalid"}
+	case Denied:
+		[]string{"denied"}
+	case Unknown:
+		[]string{"unknown"}
+	case Missing:
+		[]string{"missing"}
+	case Corrupt:
+		[]string{"corrupt"}
+	case LimitExceeded:
+		[]string{"limit-exceeded"}
+	case InvalidName:
+		[]string{"invalid-name"}
+	case Stale:
+		[]string{"stale"}
+	case Protected:
+		[]string{"protected"}
+	}
+}
+
+func runAgreement(p Source, plan []agreementStep) []string fails Error {
+	let mut blobs = []oid.OID{}
+	let mut ids = []ChangeID{}
+	let mut log = []string{}
+	for step in plan {
+		match step {
+		case agreementPut as s:
+			let id = try p.PutBlob(s.Data)
+			blobs = blobs.Append(id)
+			log = log.Append("put " + oid.Hex(id))
+		case agreementAppend as s:
+			let mut changes = []FileChange{}
+			for c in s.Changes {
+				changes = changes.Append(planned(c, blobs))
+			}
+			let mut parents = []ChangeID{}
+			for i in s.Parents {
+				parents = parents.Append(ids[i])
+			}
+			let id = try p.Append(parents, changes, s.Meta)
+			ids = ids.Append(id)
+			log = log.Append("append " + string(id))
+		case agreementSet as s:
+			log = log.Append(try agreementSetAnswer(p, s, ids))
+		case agreementRead as s:
+			log = log.Append("read " + encodeOption(try p.Read(s.Name)))
+		case agreementGet as s:
+			log = log.Append("get " + encodeSet(try p.Get(ids[s.ID])))
+		case agreementRoot as s:
+			log = log.Append("root " + oid.Hex(try p.Root(ids[s.ID])))
+		case agreementDiff as s:
+			log = log.Append("diff " + encodeChanges(try p.Diff(ids[s.From], ids[s.To])))
+		case agreementMergeBase as s:
+			let mut text = "base"
+			for b in (try p.MergeBase(ids[s.A], ids[s.B])) {
+				text = text + " " + string(b)
+			}
+			log = log.Append(text)
+		case agreementAncestor as s:
+			let yes = try p.IsAncestor(ids[s.A], ids[s.B])
+			log = log.Append("ancestor " + if yes { "yes" } else { "no" })
+		case agreementWant as s:
+			let mut ask = []oid.OID{}
+			if s.Blob >= 0 {
+				ask = ask.Append(blobs[s.Blob])
+			}
+			if s.Root >= 0 {
+				ask = ask.Append(try p.Root(ids[s.Root]))
+			}
+			let mut text = "want"
+			for o in (try p.Want(ask, s.MaxBytes)) {
+				text = text + " " + oid.Hex(o.ID) + ":" + oid.KindName(o.Kind) + ":" + "\(o.Data.Len())"
+			}
+			log = log.Append(text)
+		case agreementReads as s:
+			log = log.Append("reads " + "\(p.Reads(blobs[s.Blob]))")
+		}
+	}
+	log
+}
+
+func agreementSetAnswer(p Source, s agreementSet, ids []ChangeID) string fails Error {
+	let to = ids[s.To]
+	let expected option.Option[ChangeID] = if s.Expected < 0 {
+		option.None
+	} else {
+		option.Some{Value: ids[s.Expected]}
+	}
+	let mut answer = "set ok"
+	p.Set(s.Name, to, expected) catch {
+	case Stale:
+		answer = "set stale"
+	case Protected:
+		answer = "set protected"
+	case InvalidName as e:
+		return e
+	case Unknown as e:
+		return e
+	case Denied as e:
+		return e
+	case StoreFailed as e:
+		return e
+	}
+	answer
+}
+
+func planned(c plannedChange, blobs []oid.OID) FileChange {
+	match c {
+	case plannedPut as p:
+		Put{Path: p.Path, Blob: blobs[p.Blob], Mode: p.Mode}
+	case plannedDelete as d:
+		Delete{Path: d.Path}
+	}
+}
+
+func plannedPath(c plannedChange) string {
+	match c {
+	case plannedPut as p:
+		p.Path
+	case plannedDelete as d:
+		d.Path
+	}
+}
+
+func encodeOption(v option.Option[ChangeID]) string {
+	match v {
+	case option.Some[ChangeID] as s:
+		"some " + string(s.Value)
+	case option.None:
+		"none"
+	}
+}
+
+func encodeSet(set Changeset) string {
+		"set " + string(set.ID) +
+		" parents " + encodeIDs(set.Parents) +
+		" author " + encodeIdentity(set.Author) +
+		" committer " + encodeIdentity(set.Committer) +
+		" msg " + set.Message +
+		" changes " + encodeChanges(set.Changes)
+}
+
+func encodeIDs(ids []ChangeID) string {
+	let mut text = ""
+	for i, id in ids {
+		if i > 0 {
+			text = text + ","
+		}
+		text = text + string(id)
+	}
+	text
+}
+
+func encodeIdentity(who Identity) string {
+	who.Name + "|" + who.Email + "|" + "\(who.When)" + "|" + who.Zone
+}
+
+func encodeChange(c FileChange) string {
+	match c {
+	case Put as p:
+		"put " + p.Path + " " + oid.Hex(p.Blob) + " " + encodeMode(p.Mode)
+	case Delete as d:
+		"delete " + d.Path
+	}
+}
+
+func encodeMode(m Mode) string {
+	match m {
+	case Regular:
+		"100644"
+	case Executable:
+		"100755"
+	case Symlink:
+		"120000"
+	}
+}
+
+func encodeChanges(changes []FileChange) string {
+	let mut text = "["
+	for i, c in changes {
+		if i > 0 {
+			text = text + ","
+		}
+		text = text + encodeChange(c)
+	}
+	text + "]"
+}
+
+// agreementPlan draws the history both providers run: the operations drive
+// draws, then reads of the log, pairs of history queries, compare-and-set ref
+// moves including a stale write and a protected one, and a want.
+func agreementPlan(codes []int) []agreementStep {
+	let steps = if codes.Len() == 0 { []int{1} } else { codes }
+	let mut plan = []agreementStep{}
+	for k in 0..4 {
+		plan = plan.Append(agreementPut{Data: "content \(k)\n".Bytes()})
+	}
+	let mut tips = []int{}
+	let mut count = 0
+	for i, code in steps {
+		if i >= 12 {
+			break
+		}
+		let mut r = nextDraw(math.FloorMod(code, 2147483648))
+		let kind = r % 4
+		r = nextDraw(r)
+		let mut parents = []int{}
+		let mut lane = -1
+		if count > 0 {
+			if kind == 2 {
+				parents = []int{math.FloorMod(r, count)}
+			} else {
+				lane = math.FloorMod(r, tips.Len())
+				parents = []int{tips[lane]}
+				let other = tips[math.FloorMod(r+1, tips.Len())]
+				if kind == 3 && other != parents[0] {
+					parents = parents.Append(other)
+				}
+			}
+		}
+		let mut changes = []plannedChange{}
+		r = nextDraw(r)
+		let n = r % 4
+		for _ in 0..n {
+			r = nextDraw(r)
+			let path = lawPaths()[r%7]
+			let mut free = true
+			for c in changes {
+				if clashes(plannedPath(c), path) {
+					free = false
+				}
+			}
+			if free {
+				if (r/7)%4 == 0 {
+					changes = changes.Append(plannedDelete{Path: path})
+				} else {
+					changes = changes.Append(plannedPut{Path: path, Blob: (r / 28) % 4, Mode: lawMode(r / 112)})
+				}
+			}
+		}
+		plan = plan.Append(agreementAppend{Parents: parents, Changes: changes, Meta: lawMeta(i)})
+		if lane < 0 {
+			tips = tips.Append(count)
+		} else {
+			tips[lane] = count
+		}
+		count = count + 1
+	}
+	let n = if count > 6 { 6 } else { count }
+	for i in 0..n {
+		plan = plan.Append(agreementGet{ID: i})
+		plan = plan.Append(agreementRoot{ID: i})
+		for j in 0..n {
+			plan = plan.Append(agreementDiff{From: i, To: j})
+			plan = plan.Append(agreementMergeBase{A: i, B: j})
+			plan = plan.Append(agreementAncestor{A: i, B: j})
+		}
+	}
+	if count > 1 {
+		plan = plan.Append(agreementSet{Name: "refs/heads/lane-a", To: 0, Expected: -1})
+		plan = plan.Append(agreementSet{Name: "refs/heads/lane-a", To: 1, Expected: 0})
+		plan = plan.Append(agreementSet{Name: "refs/heads/lane-a", To: 0, Expected: -1})
+		plan = plan.Append(agreementRead{Name: "refs/heads/lane-a"})
+	}
+	plan = plan.Append(agreementSet{Name: "refs/heads/main", To: 0, Expected: -1})
+	plan = plan.Append(agreementRead{Name: "refs/heads/main"})
+	if count > 0 {
+		plan = plan.Append(agreementWant{Blob: 0, Root: count - 1, MaxBytes: 1 << 30})
+		plan = plan.Append(agreementReads{Blob: 0})
+	}
+	plan
+}

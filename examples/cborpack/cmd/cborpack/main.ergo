@@ -1,0 +1,82 @@
+// cborpack writes a package registry's index as CBOR with its own codec
+// (package cbor) and as JSON with std json, and counts what an encode
+// allocates.
+//
+//	cborpack hex N       the CBOR of an index of N packages, in hex
+//	cborpack receipt N   the sizes of both encodings of N packages
+//	                     (the heap allocations of one encode done again
+//	                     are checked as a law under TestAmbient)
+//
+// A module's codec takes the path std json takes: the same direct writer
+// and the same borrowed buffer, so both allocate the same: the result,
+// and nothing else.
+
+import cborpack/cbor
+import cborpack/registry
+import hex
+import io
+import json
+import os
+import strconv
+import testing
+
+// Usage is the text of a usage failure.
+let Usage = "usage: cborpack hex N | cborpack receipt N"
+
+// Command is what the arguments ask for.
+type Command = Hex{N int} | Receipt{N int}
+
+// Parse is the command of args.
+func Parse(args []string) Command fails os.Exit {
+	if args.Len() != 2 {
+		return os.Exit{Code: 2, Message: Usage}
+	}
+	let n = strconv.Atoi(args[1]) catch {
+	case strconv.Malformed, strconv.OutOfRange:
+		return os.Exit{Code: 2, Message: "cborpack: N must be a count\n\(Usage)"}
+	}
+	match args[0] {
+	case "hex":
+		Hex{N: n}
+	case "receipt":
+		Receipt{N: n}
+	case _:
+		os.Exit{Code: 2, Message: Usage}
+	}
+}
+
+func jsonText(idx registry.Index) string { json.Encode(json.Codec[registry.Index]{MaxBytes: 0, MaxDepth: 0}, idx) }
+
+func cborText(idx registry.Index) string { cbor.Encode(idx) }
+
+func main() fails os.Exit needs io.Console | os.Ambient {
+	match try Parse(os.NewHost().Args()) {
+	case Hex as h:
+		io.Console.Println(hex.Encode(cbor.Encode(registry.Sample(h.N))))
+	case Receipt as r:
+		let idx = registry.Sample(r.N)
+		io.Console.Println("cbor \(cborText(idx).Len()) bytes")
+		io.Console.Println("json \(jsonText(idx).Len()) bytes")
+	}
+}
+
+let allocCounts = context needs TestAmbient {
+	testing.Allocs: testing.NewAllocCounter(),
+}
+
+// ReceiptAllocations: encoding 2 or 200 packages allocates 1 heap object per
+// encode for both cborText and jsonText.
+test ReceiptAllocations {
+	let idx2 = registry.Sample(2)
+	let idx200 = registry.Sample(200)
+	with allocCounts {
+		let c2 = testing.Allocs.PerRun(50, func() { let _ = cborText(idx2) })
+		let j2 = testing.Allocs.PerRun(50, func() { let _ = jsonText(idx2) })
+		let c200 = testing.Allocs.PerRun(50, func() { let _ = cborText(idx200) })
+		let j200 = testing.Allocs.PerRun(50, func() { let _ = jsonText(idx200) })
+		assert c2 == 1
+		assert j2 == 1
+		assert c200 == 1
+		assert j200 == 1
+	}
+}

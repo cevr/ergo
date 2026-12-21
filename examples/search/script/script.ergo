@@ -1,0 +1,233 @@
+// Package script plays a script of timed lines against the search, run
+// as an actor on a manual clock, and shows what it does, millisecond by
+// millisecond.
+
+import actor
+import io
+import machines
+import option
+import queue
+import search/search
+import strings
+import task
+import testing
+import time
+
+// Script is a read script: the signals at their times, and the time the
+// run ends.
+type Script { Trace []machines.Timed[search.Signal], End duration }
+
+// Read reads the lines of a script. Each line is `@MS WORD …`: MS is the
+// time in milliseconds from the start, never earlier than the line
+// before, and WORD is key TEXT, clear, pin N, back or open. The
+// line `@MS end` ends the run at MS, and must be the last. A blank line
+// or a line that starts with # is skipped.
+func Read(lines []string) Script fails testing.BadLine {
+	let mut trace = []machines.Timed[search.Signal]{}
+	let mut last = 0s
+	for i, line in lines {
+		let n = i + 1
+		let text = strings.TrimSpace(line)
+		let words = strings.Fields(text)
+		if words.Len() == 0 || strings.HasPrefix(text, "#") {
+			continue
+		}
+		if words.Len() < 2 || !strings.HasPrefix(words[0], "@") {
+			return testing.BadLine{Line: n, Why: "a line is @MS WORD"}
+		}
+		let t = try millis(n, strings.TrimPrefix(words[0], "@"))
+		if t < last {
+			return testing.BadLine{Line: n, Why: "the time goes back"}
+		}
+		last = t
+		if words[1] == "end" {
+			return Script{Trace: trace, End: t}
+		}
+		let s = try signalOf(n, words)
+		trace = trace.Append(machines.Timed[search.Signal]{At: t, Signal: s})
+	}
+	testing.BadLine{Line: lines.Len() + 1, Why: "the script has no @MS end line"}
+}
+
+func millis(n int, word string) duration fails testing.BadLine {
+	let v = try testing.LineInt(n, word)
+	if v < 0 || v > 86400000 {
+		return testing.BadLine{Line: n, Why: "a time is 0 to 86400000 milliseconds"}
+	}
+	duration(int64(v) * 1000000)
+}
+
+func signalOf(n int, words []string) search.Signal fails testing.BadLine {
+	let arg = if words.Len() > 2 { words[2] } else { "" }
+	match words[1] {
+	case "key":
+		if arg == "" {
+			return testing.BadLine{Line: n, Why: "key takes the text it types"}
+		}
+		search.Key{Text: arg}
+	case "clear":
+		search.Clear
+	case "pin":
+		search.Pin{Hit: try testing.LineInt(n, arg)}
+	case "back":
+		search.Back
+	case "open":
+		search.Open
+	case _:
+		testing.BadLine{Line: n, Why: "unknown word \(words[1])"}
+	}
+}
+
+// Run reads the script from io.Stdin, plays it against the search with an
+// no pins (the machine's input) on clock, and shows its timeline. It
+// returns the exit status: 0, or 1 when the script is refused.
+func Run(clock time.Manual) Status needs io.Console | io.Stdin | time.Scheduler | search.Index {
+	let mut lines = []string{}
+	for line in io.Stdin.Lines() {
+		lines = lines.Append(line)
+	}
+	let s = Read(lines) catch {
+	case testing.BadLine as b:
+		io.Console.Println("? line \(b.Line): \(b.Why)")
+		return 1
+	}
+	for l in Play(s, clock) {
+		io.Console.Println(l)
+	}
+	0
+}
+
+// Status is 0 for a completed replay or 1 if the script could not run.
+type Status int where 0 <= it && it <= 1
+
+// Play runs the search as an actor on clock, which only Play moves, and
+// is its timeline: each state the actor commits and then each output it
+// tells, at the millisecond of the clock. At one instant the timer that is
+// due goes first, then the script's signal. The search's work waits
+// search.Latency on clock, then asks the index.
+//
+// The actor keeps its own timers on clock, and Advance returns only when
+// every task of the clock's domain waits again (time.Advance), so Play
+// reads no timer: a watcher task records each state the actor commits at
+// the instant it commits it, and the actor's outputs are stamped as it
+// tells them. clock must be made by the task that runs Play or an
+// ancestor, so the actor and the watcher are in its domain.
+func Play(s Script, clock time.Manual) []string needs time.Scheduler | search.Index {
+	let start = clock.Now()
+	let since = func() duration { clock.Now().Sub(start) }
+	let states = queue.New[Event](64)
+	let told = queue.New[Event](64)
+	let a = actor.StartMachine(machines.Start(search.Finder, []search.Entry{}), 8, func(o search.Output) {
+		told.Push(Event{At: since(), Line: "! " + search.Said(o)}) catch {
+		case queue.Closed:
+		}
+	})
+	// Changes gives the state when the loop begins first, which line @0
+	// shows, then each state the actor commits; it holds 64 at most, and
+	// says how many it dropped if the watcher fell further behind.
+	let watch = task.Go() {
+		let mut first = true
+		for c in actor.Changes(a, 64) {
+			if first {
+				first = false
+				continue
+			}
+			let line = match c {
+			case actor.Changed[search.Search] as x:
+				search.Name(x.State)
+			case actor.Overflowed as o:
+				"?? \(o.Missed) states dropped"
+			}
+			states.Push(Event{At: since(), Line: line}) catch {
+			case queue.Closed:
+			}
+		}
+	}
+	// Settle once, so the watcher's loop has begun before the first signal.
+	clock.Advance(0s)
+	let mut lines = []string{"@0 \(search.Name(a.State()))"}
+	// flush shows what happened since the last flush, instant by instant:
+	// at each instant the states, then the outputs.
+	let flush = func() {
+		for l in merge(drain(states), drain(told)) {
+			lines = lines.Append(l)
+		}
+	}
+	let mut over = false
+	for t in s.Trace {
+		if over {
+			break
+		}
+		if t.At > since() {
+			clock.Advance(t.At - since())
+		}
+		flush()
+		let d = a.Ask(t.Signal) catch {
+		case search.NoSuchHit as h:
+			lines = lines.Append("\(ms(since())) ? no hit \(h.Hit): \(h.Count) shown")
+			continue
+		case actor.Stopped:
+			over = true
+			break
+		}
+		match d {
+		case machines.Done[search.Output]:
+			over = true
+		case _:
+		}
+		clock.Advance(0s)
+		flush()
+	}
+	if !over && s.End > since() {
+		clock.Advance(s.End - since())
+	}
+	// Only an Ask meets NoSuchHit, and the asker gets it: no failure ends
+	// the search.
+	a.Stop() catch {
+	case search.NoSuchHit:
+	}
+	watch.Wait()
+	flush()
+	states.End()
+	told.End()
+	lines
+}
+
+// Event is a line of the timeline at the time it happened.
+type Event { At duration, Line string }
+
+// drain takes every event q holds now.
+func drain(q queue.Queue[Event]) []Event {
+	let mut out = []Event{}
+	let mut more = true
+	for more {
+		match q.Poll() {
+		case option.Some[Event] as e:
+			out = out.Append(e.Value)
+		case option.None:
+			more = false
+		}
+	}
+	out
+}
+
+// merge is the lines of states and outputs in time order, each list in
+// its own order, and at one instant the states first.
+func merge(states []Event, outputs []Event) []string {
+	let mut out = []string{}
+	let mut i = 0
+	let mut j = 0
+	for i < states.Len() || j < outputs.Len() {
+		if j == outputs.Len() || i < states.Len() && states[i].At <= outputs[j].At {
+			out = out.Append("\(ms(states[i].At)) \(states[i].Line)")
+			i = i + 1
+		} else {
+			out = out.Append("\(ms(outputs[j].At)) \(outputs[j].Line)")
+			j = j + 1
+		}
+	}
+	out
+}
+
+// ms is the word of a time on the clock: @ and its milliseconds.
+func ms(d duration) string { "@\(int64(d) / 1000000)" }

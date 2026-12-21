@@ -1,0 +1,149 @@
+// Package shell is the todo shell's line protocol: its modes, the commands
+// each mode reads, the machine that moves between modes, and Run, which
+// reads lines from io.Stdin and answers on Console. Everything but Run is
+// pure.
+
+import todoshell/todo
+import strings
+import machines
+
+// Mode is what the shell is doing. Listing reads commands. Composing
+// reads the lines of a note until a line ".". Confirming waits for the
+// answer to "clear?". Each mode holds the list, so no mode loses it.
+type Mode = Listing{L todo.List} | Composing{L todo.List, Title string, Lines []string} | Confirming{L todo.List}
+
+// BlankIsIgnored: a line of spaces does nothing in Listing.
+law BlankIsIgnored(texts []string, n int) {
+	let blank = strings.Repeat(" ", if n < 0 { 0 } else { n % 8 })
+	word(Tried(Listing{L: todo.Of(texts)}, Typed{Line: blank})) == "ignore"
+}
+
+// Tried is Step(m, s), or Reject when the line fails: what the shell does
+// with a line, as Run's turn decides it.
+func Tried(m Mode, s Signal) machines.Decision[Mode, todo.List] {
+	Step(m, s) catch {
+	case Unknown:
+		machines.Reject
+	case BadNumber:
+		machines.Reject
+	case MissingText:
+		machines.Reject
+	case todo.NoSuchItem:
+		machines.Reject
+	}
+}
+
+// word names a decision.
+func word(d machines.Decision[Mode, todo.List]) string {
+	match d {
+	case machines.Enter[Mode]:
+		"enter"
+	case machines.Stay[Mode]:
+		"stay"
+	case machines.Emit[Mode, todo.List], machines.Tell[Mode, todo.List]:
+		"emit"
+	case machines.Ignore:
+		"ignore"
+	case machines.Reject:
+		"reject"
+	case machines.Done[todo.List]:
+		"done"
+	}
+}
+
+// QuitIsDone: quit is Done with the list as it is.
+law QuitIsDone(texts []string) {
+	let l = todo.Of(texts)
+	match Tried(Listing{L: l}, Typed{Line: "quit"}) {
+	case machines.Done[todo.List] as d:
+		d.Output == l
+	case machines.Enter[Mode]:
+		false
+	case machines.Stay[Mode]:
+		false
+	case machines.Emit[Mode, todo.List], machines.Tell[Mode, todo.List]:
+		false
+	case machines.Ignore:
+		false
+	case machines.Reject:
+		false
+	}
+}
+
+// EndIsDone: the end of the input is Done with the list, in every mode.
+law EndIsDone(texts []string, title string) {
+	let l = todo.Of(texts)
+	for m in []Mode{Listing{L: l}, Composing{L: l, Title: title, Lines: []string{}}, Confirming{L: l}} {
+		match Tried(m, Ended) {
+		case machines.Done[todo.List] as d:
+			if d.Output != l {
+				return false
+			}
+		case machines.Enter[Mode]:
+			return false
+		case machines.Stay[Mode]:
+			return false
+		case machines.Emit[Mode, todo.List], machines.Tell[Mode, todo.List]:
+			return false
+		case machines.Ignore:
+			return false
+		case machines.Reject:
+			return false
+		}
+	}
+	true
+}
+
+// ClearAsksFirst: clear changes no item; it waits in Confirming, and any
+// answer but yes gives the list back.
+law ClearAsksFirst(texts []string, answer string) {
+	let l = todo.Of(texts)
+	let asked = machines.Next(Listing{L: l}, Tried(Listing{L: l}, Typed{Line: "clear"}))
+	let after = ListOf(machines.Next(asked, Tried(asked, Typed{Line: answer})))
+	match ParseAnswer(answer) {
+	case Yes:
+		after.Count() == 0
+	case No:
+		Prompt(asked) == "y/n> " && after == l
+	}
+}
+
+// NoteLinesKeepTheList: while composing, a line is kept for the note and
+// changes no item, until the line "." adds one item.
+law NoteLinesKeepTheList(texts []string, title string, line string) {
+	let l = todo.Of(texts)
+	let composing = Composing{L: l, Title: title, Lines: []string{}}
+	let next = machines.Next(composing, Tried(composing, Typed{Line: line}))
+	if strings.TrimSpace(line) == "." {
+		return ListOf(next).Count() == l.Count()+1 && Prompt(next) == "todo> "
+	}
+	Prompt(next) == "note| " && ListOf(next) == l
+}
+
+// Start is the first mode: listing, with an empty list.
+func Start() Mode { Listing{L: todo.Empty()} }
+
+// ListOf is the list that m holds.
+func ListOf(m Mode) todo.List {
+	match m {
+	case Listing as s:
+		s.L
+	case Composing as c:
+		c.L
+	case Confirming as c:
+		c.L
+	}
+}
+
+// Prompt is the text the shell shows before it reads a line in m, on a
+// terminal.
+func Prompt(m Mode) string {
+	match m {
+	case Listing:
+		"todo> "
+	case Composing:
+		"note| "
+	case Confirming:
+		"y/n> "
+	}
+}

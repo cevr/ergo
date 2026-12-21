@@ -1,0 +1,9 @@
+// Spec is a child's start function, its rows open.
+//
+// ergo:was OldSpec
+type Spec[R] { start func() needs R }
+
+// Keep is s.
+//
+// ergo:was OldKeep
+func Keep[R](s Spec[R]) Spec[R] { s }

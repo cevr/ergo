@@ -1,0 +1,1067 @@
+// A frame: what the host writes to a terminal to turn the grid it showed
+// into the next one. It writes only the cells that changed, a run of
+// changed cells in a row after one cursor move, each pen change once, and
+// it is one synchronized update: the terminal shows none of it until all
+// of it has come (the synchronized-output mode, DEC private mode 2026,
+// which most current terminals keep; a terminal without
+// it ignores the marks and draws as the bytes come).
+
+import bits
+import color
+import option
+import rand
+import strconv
+import strings
+import term
+import text
+
+// Begin and End are the marks of a synchronized update: CSI ? 2026 h and
+// CSI ? 2026 l.
+let Begin = "\x1b[?2026h"
+
+let End = "\x1b[?2026l"
+
+// Written is one frame: its text, and how many cells it writes.
+type Written { Text string, Cells int }
+
+// sgr is the select-graphic-rendition sequence of a pen, from the default
+// rendition.
+func sgr(p Pen) string { term.Reset + term.SGR(p.Style) }
+
+// moveTo is the cursor move to column c, row r (CUP counts from 1).
+func moveTo(c int, r int) string { term.MoveTo(r+1, c+1) }
+
+func writeByteAt(out mut []byte, pos int, b byte) int {
+	if pos < (*out).Len() {
+		(*out)[pos] = b
+	} else {
+		*out = (*out).Append(b)
+	}
+	pos + 1
+}
+
+func writeStrAt(out mut []byte, pos int, s string) int {
+	let mut at = pos
+	for i in 0..s.Len() {
+		at = writeByteAt(out, at, s[i])
+	}
+	at
+}
+
+func writeIntAt(out mut []byte, pos int, n int) int {
+	let mut at = pos
+	if n >= 10 {
+		at = writeIntAt(out, at, n/10)
+	}
+	writeByteAt(out, at, byte('0'+n%10))
+}
+
+func writeMoveAt(out mut []byte, pos int, c int, r int) int {
+	let mut at = writeStrAt(out, pos, "\x1b[")
+	at = writeIntAt(out, at, if r < 0 { 1 } else { r + 1 })
+	at = writeByteAt(out, at, ';')
+	at = writeIntAt(out, at, if c < 0 { 1 } else { c + 1 })
+	writeByteAt(out, at, 'H')
+}
+
+func clampSGR(n int, most int) int { if n < 0 { 0 } else if n > most { most } else { n } }
+
+func writeColorAt(out mut []byte, pos int, c term.Color, base int, first bool) (int, bool) {
+	let mut at = pos
+	match c {
+	case term.DefaultColor:
+		(at, first)
+	case term.Basic as x:
+		let n = clampSGR(x.N, 15)
+		if !first {
+			at = writeByteAt(out, at, ';')
+		}
+		at = writeIntAt(out, at, if n < 8 { base + n } else { base + 60 + n - 8 })
+		(at, false)
+	case term.Indexed as x:
+		if !first {
+			at = writeByteAt(out, at, ';')
+		}
+		at = writeIntAt(out, at, base+8)
+		at = writeStrAt(out, at, ";5;")
+		at = writeIntAt(out, at, clampSGR(x.N, 255))
+		(at, false)
+	case term.RGB as x:
+		if !first {
+			at = writeByteAt(out, at, ';')
+		}
+		at = writeIntAt(out, at, base+8)
+		at = writeStrAt(out, at, ";2;")
+		at = writeIntAt(out, at, clampSGR(x.R, 255))
+		at = writeByteAt(out, at, ';')
+		at = writeIntAt(out, at, clampSGR(x.G, 255))
+		at = writeByteAt(out, at, ';')
+		at = writeIntAt(out, at, clampSGR(x.B, 255))
+		(at, false)
+	}
+}
+
+func writeSGRAt(out mut []byte, pos int, p Pen) int {
+	let mut at = writeStrAt(out, pos, term.Reset)
+	let s = p.Style
+	if s == term.Plain {
+		return at
+	}
+	at = writeStrAt(out, at, "\x1b[")
+	let mut first = true
+	if s.Bold {
+		if !first { at = writeByteAt(out, at, ';') }
+		first = false
+		at = writeIntAt(out, at, 1)
+	}
+	if s.Dim {
+		if !first { at = writeByteAt(out, at, ';') }
+		first = false
+		at = writeIntAt(out, at, 2)
+	}
+	if s.Italic {
+		if !first { at = writeByteAt(out, at, ';') }
+		first = false
+		at = writeIntAt(out, at, 3)
+	}
+	if s.Underline {
+		if !first { at = writeByteAt(out, at, ';') }
+		first = false
+		at = writeIntAt(out, at, 4)
+	}
+	if s.Reverse {
+		if !first { at = writeByteAt(out, at, ';') }
+		first = false
+		at = writeIntAt(out, at, 7)
+	}
+	if s.Strike {
+		if !first { at = writeByteAt(out, at, ';') }
+		first = false
+		at = writeIntAt(out, at, 9)
+	}
+	let (a1, f1) = writeColorAt(out, at, s.Fg, 30, first)
+	let (a2, _) = writeColorAt(out, a1, s.Bg, 40, f1)
+	writeByteAt(out, a2, 'm')
+}
+
+// Frame is the frame that turns old into next on a terminal that shows
+// old: the cells of next that differ from old, row by row. When the sizes
+// differ, the frame erases the screen first and old counts as blank. It
+// writes at term.TrueColor, the depth that shows every colour as written.
+func Frame(old Grid, next Grid) Written { FrameForDepth(old, next, term.TrueColor) }
+
+// FrameForDepth is Frame on a terminal of colour depth depth: each pen's
+// colours are written as depth quantizes them (quantizedPen). A wide
+// cluster is written once, at its lead cell; its continuation cell
+// writes nothing (the terminal paints both columns for it), and the
+// cursor stands after both columns.
+func FrameForDepth(old Grid, next Grid, depth term.Depth) Written {
+	let mut out = strings.NewBuilder()
+	strings.WriteString(&out, Begin)
+	strings.WriteString(&out, term.Reset)
+	let mut was = old
+	if old.Cols != next.Cols || old.Rows != next.Rows {
+		strings.WriteString(&out, term.ClearScreen)
+		was = New(next.Cols, next.Rows)
+	}
+	let form = depthForm(depth)
+	let mut pen Pen = Normal
+	let mut cells = 0
+	let nextCells = next.Cells
+	let wasCells = was.Cells
+	for r in 0..next.Rows {
+		// at is the column the cursor is at in this row, -1 before the
+		// row's first run.
+		let mut at = -1
+		let rowOff = r * next.Cols
+		for c in 0..next.Cols {
+			let cell = nextCells[rowOff+c]
+			if cell.Text == "" {
+				continue
+			}
+			if cell == wasCells[rowOff+c] {
+				continue
+			}
+			let width = if cell.Text.Len() == 1 && cell.Text[0] >= 32 && cell.Text[0] < 127 { 1 } else { text.Cells(cell.Text) }
+			if at != c {
+				strings.WriteString(&out, moveTo(c, r))
+			}
+			let qpen = quantizedPen(cell.Pen, depth, form)
+			if qpen != pen {
+				strings.WriteString(&out, sgr(qpen))
+				pen = qpen
+			}
+			strings.WriteString(&out, cell.Text)
+			cells = cells + width
+			at = c + width
+		}
+	}
+	strings.WriteString(&out, sgr(Normal))
+	strings.WriteString(&out, End)
+	Written{Text: strings.String(out), Cells: cells}
+}
+
+// FrameInto appends FrameForDepth(old, next, depth) to out and returns
+// how many cells it writes, so a host keeps one builder across frames.
+func FrameInto(out mut strings.Builder, old Grid, next Grid, depth term.Depth) int {
+	let f = FrameForDepth(old, next, depth)
+	strings.WriteString(out, f.Text)
+	f.Cells
+}
+
+// FrameBytes writes FrameForDepth(old, next, depth) into out from index 0,
+// overwriting in place and appending only past out.Len(), and returns
+// (cellsWritten, bytesWritten), so a host keeps one byte buffer across frames.
+func FrameBytes(out mut []byte, old Grid, next Grid, depth term.Depth) (int, int) {
+	let mut pos = 0
+	pos = writeStrAt(out, pos, Begin)
+	pos = writeStrAt(out, pos, term.Reset)
+	let resized = old.Cols != next.Cols || old.Rows != next.Rows
+	if resized {
+		pos = writeStrAt(out, pos, term.ClearScreen)
+	}
+	let form = depthForm(depth)
+	let mut pen Pen = Normal
+	let mut lastPen Pen = Normal
+	let mut cells = 0
+	let blank = Blank()
+	let cols = next.Cols
+	let rows = next.Rows
+	let nextCells = next.Cells
+	let oldCells = old.Cells
+	for row in 0..rows {
+		let mut cursor = -1
+		let rowOff = row * cols
+		for col in 0..cols {
+			let idx = rowOff + col
+			if !resized {
+				let a = nextCells[idx].Text
+				let b = oldCells[idx].Text
+				let n = a.Len()
+				let mut same = n == b.Len()
+				if same {
+					if n == 1 {
+						same = a[0] == b[0]
+					} else {
+						same = a == b
+					}
+				}
+				if same {
+					match nextCells[idx].Pen.Style.Fg {
+					case term.DefaultColor:
+						match oldCells[idx].Pen.Style.Fg {
+						case term.DefaultColor:
+						case _:
+							same = false
+						}
+					case _:
+						if nextCells[idx].Pen.Style.Fg != oldCells[idx].Pen.Style.Fg {
+							same = false
+						}
+					}
+				}
+				if same {
+					match nextCells[idx].Pen.Style.Bg {
+					case term.DefaultColor:
+						match oldCells[idx].Pen.Style.Bg {
+						case term.DefaultColor:
+						case _:
+							same = false
+						}
+					case _:
+						if nextCells[idx].Pen.Style.Bg != oldCells[idx].Pen.Style.Bg {
+							same = false
+						}
+					}
+				}
+				if same && nextCells[idx].Pen.Style.Bold == oldCells[idx].Pen.Style.Bold && nextCells[idx].Pen.Style.Dim == oldCells[idx].Pen.Style.Dim && nextCells[idx].Pen.Style.Italic == oldCells[idx].Pen.Style.Italic && nextCells[idx].Pen.Style.Underline == oldCells[idx].Pen.Style.Underline && nextCells[idx].Pen.Style.Reverse == oldCells[idx].Pen.Style.Reverse && nextCells[idx].Pen.Style.Strike == oldCells[idx].Pen.Style.Strike {
+					continue
+				}
+			}
+			let cell = nextCells[idx]
+			if cell.Text == "" || (resized && cell == blank) {
+				continue
+			}
+			let w = if cell.Text.Len() == 1 && cell.Text[0] >= 32 && cell.Text[0] < 127 { 1 } else { text.Cells(cell.Text) }
+			if cursor != col {
+				pos = writeMoveAt(out, pos, col, row)
+			}
+			if cell.Pen != lastPen {
+				lastPen = cell.Pen
+				let qpen = quantizedPen(cell.Pen, depth, form)
+				if qpen != pen {
+					pos = writeSGRAt(out, pos, qpen)
+					pen = qpen
+				}
+			}
+			pos = writeStrAt(out, pos, cell.Text)
+			cells = cells + w
+			cursor = col + w
+		}
+	}
+	pos = writeStrAt(out, pos, term.Reset)
+	pos = writeStrAt(out, pos, End)
+	(cells, pos)
+}
+
+// depthForm is the form depth.Quantize writes: 0 as the default colour
+// (no colour), 1 as a basic colour, 2 as a palette index, 3 as RGB. A
+// colour no lower form holds one way (255, 128, 0) tells the forms apart
+// for every Depth (TrueColor, Palette256, a Palette16, Uncolored, a
+// Detected level).
+func depthForm(depth term.Depth) int {
+	match depth.Quantize(color.RGB(255, 128, 0)) {
+	case term.DefaultColor:
+		0
+	case term.Basic:
+		1
+	case term.Indexed:
+		2
+	case term.RGB:
+		3
+	}
+}
+
+// quantizedColor is c as a terminal of depth (form depthForm(depth))
+// shows it. The default colour shows everywhere. A basic colour shows
+// on every colour depth as written, and an indexed one on the 256 and
+// true-colour depths; at the 16-colour depth an indexed colour is its
+// nearest basic one. An RGB colour always goes through the depth: its
+// nearest form there, clamped as the depth writes it. At no colour,
+// every colour is the default.
+func quantizedColor(c term.Color, depth term.Depth, form int) term.Color {
+	match c {
+	case term.DefaultColor:
+		term.DefaultColor
+	case term.Basic:
+		if form == 0 { term.DefaultColor } else { c }
+	case term.Indexed:
+		if form <= 1 { throughDepth(c, depth) } else { c }
+	case term.RGB:
+		throughDepth(c, depth)
+	}
+}
+
+// throughDepth is c expanded to the colour a terminal shows for it and
+// quantized by depth again; the default where depth shows none.
+func throughDepth(c term.Color, depth term.Depth) term.Color {
+	match depth.Expand(c) {
+	case option.Some[color.RGBA] as e:
+		depth.Quantize(e.Value)
+	case option.None:
+		term.DefaultColor
+	}
+}
+
+// quantizedPen is p with its foreground and background colours quantized
+// through depth, its attributes kept.
+func quantizedPen(p Pen, depth term.Depth, form int) Pen {
+	Pen{Style: term.Style{..p.Style, Fg: quantizedColor(p.Style.Fg, depth, form), Bg: quantizedColor(p.Style.Bg, depth, form)}}
+}
+
+// Replay is g after a terminal that shows g reads text: the reference
+// reader of the sequences a frame writes (cursor moves, pens, the erase
+// of the screen, the update marks), and of printed clusters, each taking
+// its columns (a wide cluster marks its continuation cell). A sequence
+// it does not know does nothing. Package vt's parser is the independent
+// reader (examples/vt).
+func Replay(g Grid, s string) Grid {
+	let mut out = g
+	let mut col = 0
+	let mut row = 0
+	let mut pen Pen = Normal
+	let rs = Runes(s)
+	let mut i = 0
+	for i < rs.Len() {
+		if rs[i] != "\x1b" {
+			let mut run = ""
+			for i < rs.Len() && rs[i] != "\x1b" {
+				run = run + rs[i]
+				i = i + 1
+			}
+			for one in clusters(run) {
+				Put(&out, col, row, Cell{Text: one, Pen: pen})
+				col = col + text.Cells(one)
+			}
+			continue
+		}
+		if i+1 >= rs.Len() || rs[i+1] != "[" {
+			i = i + 1
+			continue
+		}
+		// a CSI: parameters up to the final byte
+		let mut j = i + 2
+		let mut params = ""
+		for j < rs.Len() && !final(rs[j]) {
+			params = params + rs[j]
+			j = j + 1
+		}
+		if j >= rs.Len() {
+			return out
+		}
+		let f = rs[j]
+		if f == "H" {
+			let ps = numbers(params)
+			row = (if ps.Len() > 0 && ps[0] > 0 { ps[0] } else { 1 }) - 1
+			col = (if ps.Len() > 1 && ps[1] > 0 { ps[1] } else { 1 }) - 1
+		} else if f == "m" {
+			pen = Pen{Style: rendition(pen.Style, numbers(params))}
+		} else if f == "J" && params == "2" {
+			out = New(out.Cols, out.Rows)
+		}
+		i = j + 1
+	}
+	out
+}
+
+// rendition is s after the SGR parameters ps: the attributes 0 (reset),
+// 1, 2, 3, 4, 7 and 9; the foreground 30 to 37, 90 to 97, 38;5;n,
+// 38;2;r;g;b and 39 (default); the background 40 to 47, 100 to 107,
+// 48;5;n, 48;2;r;g;b and 49. A parameter it does not know does nothing.
+func rendition(s term.Style, ps []int) term.Style {
+	let mut out = s
+	let mut i = 0
+	for i < ps.Len() {
+		let p = ps[i]
+		i = i + 1
+		if p == 0 {
+			out = term.Plain
+		} else if p == 1 {
+			out.Bold = true
+		} else if p == 2 {
+			out.Dim = true
+		} else if p == 3 {
+			out.Italic = true
+		} else if p == 4 {
+			out.Underline = true
+		} else if p == 7 {
+			out.Reverse = true
+		} else if p == 9 {
+			out.Strike = true
+		} else if p >= 30 && p <= 37 {
+			out.Fg = term.Basic{N: p - 30}
+		} else if p >= 90 && p <= 97 {
+			out.Fg = term.Basic{N: p - 90 + 8}
+		} else if p == 39 {
+			out.Fg = term.DefaultColor
+		} else if p >= 40 && p <= 47 {
+			out.Bg = term.Basic{N: p - 40}
+		} else if p >= 100 && p <= 107 {
+			out.Bg = term.Basic{N: p - 100 + 8}
+		} else if p == 49 {
+			out.Bg = term.DefaultColor
+		} else if p == 38 || p == 48 {
+			let (c, used) = extended(ps, i)
+			i = i + used
+			if p == 38 {
+				out.Fg = c
+			} else {
+				out.Bg = c
+			}
+		}
+	}
+	out
+}
+
+// extended is the colour of a 38 or 48 whose arguments begin at ps[i]
+// (5;n or 2;r;g;b) and how many parameters it took; one it cannot read is
+// the default colour.
+func extended(ps []int, i int) (term.Color, int) {
+	if i < ps.Len() && ps[i] == 5 && i+1 < ps.Len() {
+		return (term.Indexed{N: ps[i+1]}, 2)
+	}
+	if i < ps.Len() && ps[i] == 2 && i+3 < ps.Len() {
+		return (term.RGB{R: ps[i+1], G: ps[i+2], B: ps[i+3]}, 4)
+	}
+	(term.DefaultColor, 0)
+}
+
+// final is whether s ends a CSI sequence: a byte from @ to ~.
+func final(s string) bool { s >= "@" && s <= "~" && s.Len() == 1 }
+
+// numbers are a CSI's parameters; an empty one is 0, and a "?" before
+// them is dropped.
+func numbers(params string) []int {
+	let mut out = []int{}
+	for p in strings.Split(strings.TrimPrefix(params, "?"), ";") {
+		let n = strconv.Atoi(p) catch {
+		case strconv.Malformed | strconv.OutOfRange:
+			0
+		}
+		out = out.Append(n)
+	}
+	out
+}
+
+// texts are the runes a drawn cell holds.
+let texts = []string{" ", "a", "b", "z", "[", "]", "▾", "·", "é", "x"}
+
+// drawn is a grid of cols by rows whose cells change with odds of one in
+// odds from base (a blank grid, or one drawn the same way).
+func drawn(r mut rand.SplitMix64, base Grid, odds int) Grid {
+	let mut g = base
+	for i in 0..g.Cells.Len() {
+		if r.IntN(odds) == 0 {
+			g.Cells[i] = Cell{Text: texts[r.IntN(texts.Len())], Pen: drawnPen(r)}
+		}
+	}
+	g
+}
+
+// drawnPen is one of the four monochrome pens, or a pen of drawn colours
+// (each of the four forms, in range) and attributes.
+func drawnPen(r mut rand.SplitMix64) Pen {
+	let k = r.IntN(6)
+	if k < 4 {
+		return []Pen{Normal, Faint, Strong, Inverse}[k]
+	}
+	Pen{Style: term.Style{Fg: drawnColor(r), Bg: drawnColor(r), Bold: r.IntN(2) == 0, Dim: r.IntN(2) == 0, Italic: r.IntN(2) == 0, Underline: r.IntN(2) == 0, Reverse: r.IntN(2) == 0, Strike: r.IntN(2) == 0}}
+}
+
+// drawnColor is the default colour, a basic one of 16, a palette index or
+// an RGB.
+func drawnColor(r mut rand.SplitMix64) term.Color {
+	match r.IntN(4) {
+	case 0:
+		term.DefaultColor
+	case 1:
+		term.Basic{N: r.IntN(16)}
+	case 2:
+		term.Indexed{N: r.IntN(256)}
+	case _:
+		term.RGB{R: r.IntN(256), G: r.IntN(256), B: r.IntN(256)}
+	}
+}
+
+// pair is two grids of one size of seed, of 1 to 12 columns and 1 to 6
+// rows, the second a change of the first; every sixth seed the second is
+// of another size.
+func pair(seed int) (Grid, Grid) {
+	let mut r = rand.SplitMix(bits.Unsigned64(int64(seed)))
+	let cols = r.IntN(12) + 1
+	let rows = r.IntN(6) + 1
+	let a = drawn(&r, New(cols, rows), 2)
+	if r.IntN(6) == 0 {
+		return (a, drawn(&r, New(r.IntN(12)+1, r.IntN(6)+1), 2))
+	}
+	(a, drawn(&r, a, r.IntN(4)+1))
+}
+
+// DiffReplaysToGrid: a terminal that shows a grid and reads the frame to
+// the next shows the next; one resized to the next's size first, too.
+law DiffReplaysToGrid(seed int) {
+	let (a, b) = pair(seed)
+	Replay(Resized(a, b.Cols, b.Rows), Frame(a, b).Text) == b
+}
+
+// FrameWritesTheChanges: a frame writes each cell that changed once, and
+// no other (the counted guard of a patch's cost in cells written).
+law FrameWritesTheChanges(seed int) {
+	let (a, b) = pair(seed)
+	Frame(a, b).Cells == Changed(a, b)
+}
+
+// FrameIsOneUpdate: a frame is one synchronized update, its marks at its
+// two ends and nowhere else.
+law FrameIsOneUpdate(seed int) {
+	let (a, b) = pair(seed)
+	let t = Frame(a, b).Text
+	strings.HasPrefix(t, Begin) && strings.HasSuffix(t, End) && strings.Count(t, Begin) == 1 && strings.Count(t, End) == 1
+}
+
+// WideClusterClearsOrphanedHalf: a wide cluster marks its next cell its
+// continuation; writing over its lead cell blanks the tail, writing over
+// the tail blanks the lead, and a wide cluster at the right edge shows
+// as a space. Its frame writes the cluster once and stands after both
+// its columns, so the next cell needs no cursor move and the frame
+// replays to its grid.
+law WideClusterClearsOrphanedHalf(seed int) {
+	let wides = []string{"\u65e5", "\U0001F600", "\uac00"}
+	let wide = wides[(seed%wides.Len()+wides.Len())%wides.Len()]
+	let c = (seed%3+3)%3 + 1
+	let mut g = New(6, 2)
+	Put(&g, c, 0, Cell{Text: wide, Pen: Strong})
+	let placed = At(g, c, 0).Text == wide && At(g, c+1, 0).Text == ""
+	Put(&g, c, 0, Cell{Text: "x", Pen: Normal})
+	let tailCleared = At(g, c, 0).Text == "x" && At(g, c+1, 0).Text == " "
+	let mut h = New(6, 2)
+	Put(&h, c, 0, Cell{Text: wide, Pen: Strong})
+	Put(&h, c+1, 0, Cell{Text: "y", Pen: Normal})
+	let leadCleared = At(h, c+1, 0).Text == "y" && At(h, c, 0).Text == " "
+	let mut e = New(6, 2)
+	Put(&e, 5, 0, Cell{Text: wide, Pen: Normal})
+	let edge = At(e, 5, 0).Text == " "
+	let mut f = New(5, 1)
+	Put(&f, 1, 0, Cell{Text: wide, Pen: Normal})
+	Put(&f, 3, 0, Cell{Text: "x", Pen: Normal})
+	let want = Begin + sgr(Normal) + moveTo(1, 0) + wide + "x" + sgr(Normal) + End
+	let framed = Frame(New(5, 1), f)
+	let replayed = Replay(New(5, 1), framed.Text) == f
+	placed && tailCleared && leadCleared && edge && framed.Text == want && framed.Cells == Changed(New(5, 1), f) && replayed
+}
+
+// quantized is g with every pen quantized through depth.
+func quantized(g Grid, depth term.Depth) Grid {
+	let form = depthForm(depth)
+	let mut out = g
+	for i, cell in g.Cells {
+		out.Cells[i] = Cell{Text: cell.Text, Pen: quantizedPen(cell.Pen, depth, form)}
+	}
+	out
+}
+
+// QuantizedFrameReplaysCleanly: a frame at a drawn depth (TrueColor,
+// Palette256, Palette16, Uncolored) replayed on the quantized grid
+// before it shows the quantized grid after it.
+law QuantizedFrameReplaysCleanly(seed int) {
+	let (a, b) = pair(seed)
+	let k = (seed%4 + 4) % 4
+	let depth term.Depth = if k == 0 { term.TrueColor } else if k == 1 { term.Palette256 } else if k == 2 { term.Xterm16() } else { term.Uncolored }
+	let replayed = Replay(quantized(Resized(a, b.Cols, b.Rows), depth), FrameForDepth(a, b, depth).Text) == quantized(b, depth)
+	// Anchors the depth itself, not only the consistency above: an RGB
+	// pen at Palette256 replays as the palette index depth.Quantize
+	// names, and at Uncolored as the plain pen.
+	let mut q = New(2, 1)
+	Put(&q, 0, 0, Cell{Text: "a", Pen: Pen{Style: term.Style{..term.Plain, Fg: term.RGB{R: 255, G: 128, B: 0}}}})
+	let d256 term.Depth = term.Palette256
+	let mut e256 = New(2, 1)
+	Put(&e256, 0, 0, Cell{Text: "a", Pen: Pen{Style: term.Style{..term.Plain, Fg: d256.Quantize(color.RGB(255, 128, 0))}}})
+	let at256 = Replay(New(2, 1), FrameForDepth(New(2, 1), q, d256).Text) == e256
+	let mut e0 = New(2, 1)
+	Put(&e0, 0, 0, Cell{Text: "a", Pen: Normal})
+	let atNone = Replay(New(2, 1), FrameForDepth(New(2, 1), q, term.Uncolored).Text) == e0
+	replayed && at256 && atNone
+}
+
+// Rect is a box of cells on a grid: columns C to C+W and rows R to R+H,
+// the ends excluded.
+type Rect { C int, R int, W int, H int }
+
+// frameSpanRect is a clipped, non-empty rectangle in inclusive-start,
+// exclusive-end row and column coordinates.
+type frameSpanRect { r0 int, r1 int, c0 int, c1 int }
+
+// Damage holds a frame's dirty rectangles, reusable scratch buffers so
+// steady frames allocate nothing once warmed, and how many cells the last
+// FrameDamagedBytes compared (Work).
+type Damage {
+	rects   []Rect,
+	n       int,
+	clipped []frameSpanRect,
+	active  []frameSpanRect,
+	spanC0  []int,
+	spanC1  []int,
+	work    int,
+}
+
+// NoDamage is an empty Damage.
+func NoDamage() Damage {
+	Damage{
+		rects:   []Rect{},
+		n:       0,
+		clipped: []frameSpanRect{},
+		active:  []frameSpanRect{},
+		spanC0:  []int{},
+		spanC1:  []int{},
+		work:    0,
+	}
+}
+
+// Clear empties d's rectangles while keeping its backing slices.
+func Clear(d mut Damage) { d.n = 0 }
+
+// Add appends rect to d; empty, overlapping, unsorted and out-of-range
+// rectangles are legal input.
+func Add(d mut Damage, rect Rect) {
+	if d.n < d.rects.Len() {
+		d.rects[d.n] = rect
+	} else {
+		d.rects = d.rects.Append(rect)
+	}
+	d.n = d.n + 1
+}
+
+// Work is how many cells the last FrameDamagedBytes on d compared.
+func Work(d Damage) int { d.work }
+
+func frameSortRects(rs mut []frameSpanRect, n int) {
+	for i in 1..n {
+		let key = (*rs)[i]
+		let mut j = i - 1
+		for j >= 0 && ((*rs)[j].r0 > key.r0 || ((*rs)[j].r0 == key.r0 && (*rs)[j].c0 > key.c0)) {
+			(*rs)[j+1] = (*rs)[j]
+			j = j - 1
+		}
+		(*rs)[j+1] = key
+	}
+}
+
+// FrameDamagedBytes writes FrameForDepth(old, next, depth) into out from
+// index 0 by visiting only the cells inside d in row order, returning
+// (cellsWritten, bytesWritten) and recording the compared-cell count in d.
+func FrameDamagedBytes(out mut []byte, old Grid, next Grid, depth term.Depth, d mut Damage) (int, int) {
+	let mut pos = 0
+	pos = writeStrAt(out, pos, Begin)
+	pos = writeStrAt(out, pos, term.Reset)
+	let resized = old.Cols != next.Cols || old.Rows != next.Rows
+	if resized {
+		pos = writeStrAt(out, pos, term.ClearScreen)
+	}
+	let cols = next.Cols
+	let rows = next.Rows
+	let mut m = 0
+	for i in 0..d.n {
+		let rect = d.rects[i]
+		if rect.W <= 0 || rect.H <= 0 {
+			continue
+		}
+		let c0 = if rect.C < 0 { 0 } else { rect.C }
+		let r0 = if rect.R < 0 { 0 } else { rect.R }
+		let c1 = if rect.C+rect.W > cols { cols } else { rect.C + rect.W }
+		let r1 = if rect.R+rect.H > rows { rows } else { rect.R + rect.H }
+		if c0 >= c1 || r0 >= r1 {
+			continue
+		}
+		let sr = frameSpanRect{r0: r0, r1: r1, c0: c0, c1: c1}
+		if m < d.clipped.Len() {
+			d.clipped[m] = sr
+		} else {
+			d.clipped = d.clipped.Append(sr)
+		}
+		m = m + 1
+	}
+	if m == 0 {
+		d.work = 0
+		pos = writeStrAt(out, pos, term.Reset)
+		pos = writeStrAt(out, pos, End)
+		return (0, pos)
+	}
+	if m > 1 {
+		frameSortRects(&d.clipped, m)
+	}
+	let form = depthForm(depth)
+	let mut pen Pen = Normal
+	let mut lastPen Pen = Normal
+	let mut cells = 0
+	let mut compared = 0
+	let blank = Blank()
+	let nextCells = next.Cells
+	let oldCells = old.Cells
+	let mut activeLen = 0
+	let mut nextIdx = 0
+	let mut curRow = d.clipped[0].r0
+	for activeLen > 0 || nextIdx < m {
+		if activeLen == 0 {
+			curRow = d.clipped[nextIdx].r0
+		}
+		for nextIdx < m && d.clipped[nextIdx].r0 == curRow {
+			let sr = d.clipped[nextIdx]
+			nextIdx = nextIdx + 1
+			if activeLen >= d.active.Len() {
+				d.active = d.active.Append(sr)
+			}
+			let mut k = activeLen - 1
+			for k >= 0 && d.active[k].c0 > sr.c0 {
+				d.active[k+1] = d.active[k]
+				k = k - 1
+			}
+			d.active[k+1] = sr
+			activeLen = activeLen + 1
+		}
+		let mut nextEventRow = d.active[0].r1
+		for k in 1..activeLen {
+			if d.active[k].r1 < nextEventRow {
+				nextEventRow = d.active[k].r1
+			}
+		}
+		if nextIdx < m && d.clipped[nextIdx].r0 > curRow && d.clipped[nextIdx].r0 < nextEventRow {
+			nextEventRow = d.clipped[nextIdx].r0
+		}
+		let mut nspans = 0
+		let mut runC0 = d.active[0].c0
+		let mut runC1 = d.active[0].c1
+		for k in 1..activeLen {
+			let ac0 = d.active[k].c0
+			let ac1 = d.active[k].c1
+			if ac0 <= runC1 {
+				if ac1 > runC1 {
+					runC1 = ac1
+				}
+			} else {
+				if nspans < d.spanC0.Len() {
+					d.spanC0[nspans] = runC0
+					d.spanC1[nspans] = runC1
+				} else {
+					d.spanC0 = d.spanC0.Append(runC0)
+					d.spanC1 = d.spanC1.Append(runC1)
+				}
+				nspans = nspans + 1
+				runC0 = ac0
+				runC1 = ac1
+			}
+		}
+		if nspans < d.spanC0.Len() {
+			d.spanC0[nspans] = runC0
+			d.spanC1[nspans] = runC1
+		} else {
+			d.spanC0 = d.spanC0.Append(runC0)
+			d.spanC1 = d.spanC1.Append(runC1)
+		}
+		nspans = nspans + 1
+		for row in curRow..nextEventRow {
+			let mut cursor = -1
+			let rowOff = row * cols
+			for s in 0..nspans {
+				let sc0 = d.spanC0[s]
+				let sc1 = d.spanC1[s]
+				compared = compared + (sc1 - sc0)
+				for col in sc0..sc1 {
+					let idx = rowOff + col
+					if !resized {
+						let a = nextCells[idx].Text
+						let b = oldCells[idx].Text
+						let n = a.Len()
+						let mut same = n == b.Len()
+						if same {
+							if n == 1 {
+								same = a[0] == b[0]
+							} else {
+								same = a == b
+							}
+						}
+						if same {
+							match nextCells[idx].Pen.Style.Fg {
+							case term.DefaultColor:
+								match oldCells[idx].Pen.Style.Fg {
+								case term.DefaultColor:
+								case _:
+									same = false
+								}
+							case _:
+								if nextCells[idx].Pen.Style.Fg != oldCells[idx].Pen.Style.Fg {
+									same = false
+								}
+							}
+						}
+						if same {
+							match nextCells[idx].Pen.Style.Bg {
+							case term.DefaultColor:
+								match oldCells[idx].Pen.Style.Bg {
+								case term.DefaultColor:
+								case _:
+									same = false
+								}
+							case _:
+								if nextCells[idx].Pen.Style.Bg != oldCells[idx].Pen.Style.Bg {
+									same = false
+								}
+							}
+						}
+						if same && nextCells[idx].Pen.Style.Bold == oldCells[idx].Pen.Style.Bold && nextCells[idx].Pen.Style.Dim == oldCells[idx].Pen.Style.Dim && nextCells[idx].Pen.Style.Italic == oldCells[idx].Pen.Style.Italic && nextCells[idx].Pen.Style.Underline == oldCells[idx].Pen.Style.Underline && nextCells[idx].Pen.Style.Reverse == oldCells[idx].Pen.Style.Reverse && nextCells[idx].Pen.Style.Strike == oldCells[idx].Pen.Style.Strike {
+							continue
+						}
+					}
+					let cell = nextCells[idx]
+					if cell.Text == "" || (resized && cell == blank) {
+						continue
+					}
+					let w = if cell.Text.Len() == 1 && cell.Text[0] >= 32 && cell.Text[0] < 127 { 1 } else { text.Cells(cell.Text) }
+					if cursor != col {
+						pos = writeMoveAt(out, pos, col, row)
+					}
+					if cell.Pen != lastPen {
+						lastPen = cell.Pen
+						let qpen = quantizedPen(cell.Pen, depth, form)
+						if qpen != pen {
+							pos = writeSGRAt(out, pos, qpen)
+							pen = qpen
+						}
+					}
+					pos = writeStrAt(out, pos, cell.Text)
+					cells = cells + w
+					cursor = col + w
+				}
+			}
+		}
+		curRow = nextEventRow
+		let mut keep = 0
+		for k in 0..activeLen {
+			if d.active[k].r1 > curRow {
+				d.active[keep] = d.active[k]
+				keep = keep + 1
+			}
+		}
+		activeLen = keep
+	}
+	d.work = compared
+	pos = writeStrAt(out, pos, term.Reset)
+	pos = writeStrAt(out, pos, End)
+	(cells, pos)
+}
+
+func frameClipArea(rect Rect, cols int, rows int) int {
+	if rect.W <= 0 || rect.H <= 0 {
+		return 0
+	}
+	let c0 = if rect.C < 0 { 0 } else { rect.C }
+	let r0 = if rect.R < 0 { 0 } else { rect.R }
+	let c1 = if rect.C+rect.W > cols { cols } else { rect.C + rect.W }
+	let r1 = if rect.R+rect.H > rows { rows } else { rect.R + rect.H }
+	if c0 >= c1 || r0 >= r1 {
+		return 0
+	}
+	(c1 - c0) * (r1 - r0)
+}
+
+func frameDrawDepth(k int) term.Depth {
+	if k == 0 {
+		term.TrueColor
+	} else if k == 1 {
+		term.Palette256
+	} else if k == 2 {
+		term.Xterm16()
+	} else {
+		term.Uncolored
+	}
+}
+
+func frameDifferentCell(c Cell) Cell {
+	let t = if c.Text == "a" { "b" } else { "a" }
+	let p = if c.Pen == Normal { Strong } else { Normal }
+	Cell{Text: t, Pen: p}
+}
+
+// DamagedFrameIsTheWholeFrame: for drawn grids old and next of one size
+// and a drawn damage that covers every cell where they differ (with extra,
+// overlapping, empty and clipped rectangles), FrameDamagedBytes writes the
+// same bytes and returns the same two counts as FrameBytes(old, next), and
+// the count of cells it compared (Work) is no more than the damage's area
+// and is the same on a 40x12 and on a 160x48 grid for the same damage.
+law DamagedFrameIsTheWholeFrame(seed int) {
+	let mut r = rand.SplitMix(bits.Unsigned64(int64(seed)))
+	let cols = r.IntN(16) + 3
+	let rows = r.IntN(8) + 3
+	let old = drawn(&r, New(cols, rows), 3)
+	let mut next = old
+	let edits = r.IntN(cols*rows/3+2) + 2
+	let extraTexts = []string{" ", "a", "z", "é", "\u65e5", "\U0001F600", "["}
+	for _ in 0..edits {
+		let c = r.IntN(cols)
+		let row = r.IntN(rows)
+		let t = extraTexts[r.IntN(extraTexts.Len())]
+		Put(&next, c, row, Cell{Text: t, Pen: drawnPen(&r)})
+	}
+	// Guarantee differing cells on at least two distinct rows (0 and rows-1).
+	let cTop = r.IntN(cols)
+	let cBot = r.IntN(cols)
+	Put(&next, cTop, 0, frameDifferentCell(At(old, cTop, 0)))
+	Put(&next, cBot, rows-1, frameDifferentCell(At(old, cBot, rows-1)))
+
+	let depth = frameDrawDepth(r.IntN(4))
+	let mut d = NoDamage()
+	let mut area = 0
+
+	// Add tight rectangles covering every differing cell in reverse row order
+	// (bottom row before top row) so out-of-row-order traversal and skipped
+	// last columns are always exercised.
+	for ri in 0..rows {
+		let row = rows - 1 - ri
+		for col in 0..cols {
+			let idx = row*cols + col
+			if old.Cells[idx] != next.Cells[idx] {
+				let left = if col > 0 && r.IntN(2) == 0 { col - 1 } else { col }
+				let rect = Rect{C: left, R: row, W: col - left + 1, H: 1}
+				d.Add(rect)
+				area = area + frameClipArea(rect, cols, rows)
+			}
+		}
+	}
+
+	// Overlapping, extra, empty, and clipped/out-of-range rectangles.
+	let ov1 = Rect{C: r.IntN(cols), R: r.IntN(rows), W: r.IntN(4) + 1, H: r.IntN(3) + 1}
+	let ov2 = Rect{C: ov1.C, R: ov1.R, W: r.IntN(4) + 1, H: r.IntN(3) + 1}
+	let extras = []Rect{
+		ov1,
+		ov2,
+		Rect{C: 0, R: 0, W: 0, H: 2},
+		Rect{C: 1, R: 1, W: 2, H: 0},
+		Rect{C: 2, R: 1, W: -2, H: 2},
+		Rect{C: -2, R: 0, W: 4, H: 2},
+		Rect{C: cols - 1, R: -1, W: 4, H: 3},
+		Rect{C: 0, R: rows - 1, W: 3, H: 4},
+		Rect{C: cols + 3, R: rows + 2, W: 3, H: 3},
+		Rect{C: -6, R: -3, W: 2, H: 2},
+	}
+	for rect in extras {
+		d.Add(rect)
+		area = area + frameClipArea(rect, cols, rows)
+	}
+
+	let mut refBuf = []byte{}
+	let (refCells, refN) = FrameBytes(&refBuf, old, next, depth)
+	let mut gotBuf = []byte{}
+	let (gotCells, gotN) = FrameDamagedBytes(&gotBuf, old, next, depth, &d)
+	if gotCells != refCells || gotN != refN || gotBuf[0:gotN].Text() != refBuf[0:refN].Text() {
+		return false
+	}
+	if d.Work() > area {
+		return false
+	}
+
+	// Reuse d with empty damage on identical grids.
+	d.Clear()
+	d.Add(Rect{C: 0, R: 0, W: 0, H: 1})
+	let mut zRef = []byte{}
+	let (zcRef, znRef) = FrameBytes(&zRef, old, old, depth)
+	let mut zGot = []byte{}
+	let (zcGot, znGot) = FrameDamagedBytes(&zGot, old, old, depth, &d)
+	if zcGot != zcRef || znGot != znRef || zGot[0:znGot].Text() != zRef[0:znRef].Text() || d.Work() != 0 {
+		return false
+	}
+
+	// Scale check: identical damage on 40x12 and 160x48 grids compares the
+	// exact same number of cells, no more than the damage's area.
+	let rA = r.IntN(6) + 1
+	let cA = r.IntN(20) + 2
+	let rB = rA + 2
+	let cB = cA + 3
+	let scaleRects = []Rect{
+		Rect{C: cB, R: rB, W: 5, H: 2},
+		Rect{C: cA, R: rA, W: 6, H: 3},
+		Rect{C: cA + 2, R: rA + 1, W: 4, H: 2},
+		Rect{C: -1, R: rA, W: 3, H: 2},
+		Rect{C: 10, R: 3, W: 0, H: 2},
+	}
+	let oldSmall = New(40, 12)
+	let mut nextSmall = oldSmall
+	let oldBig = New(160, 48)
+	let mut nextBig = oldBig
+	let p1 = drawnPen(&r)
+	let p2 = drawnPen(&r)
+	Put(&nextSmall, cA, rA, Cell{Text: "x", Pen: p1})
+	Put(&nextBig, cA, rA, Cell{Text: "x", Pen: p1})
+	Put(&nextSmall, cB+4, rB+1, Cell{Text: "y", Pen: p2})
+	Put(&nextBig, cB+4, rB+1, Cell{Text: "y", Pen: p2})
+	Put(&nextSmall, 0, rA, Cell{Text: "z", Pen: Strong})
+	Put(&nextBig, 0, rA, Cell{Text: "z", Pen: Strong})
+
+	let mut dSmall = NoDamage()
+	let mut dBig = NoDamage()
+	let mut scaleArea = 0
+	for rect in scaleRects {
+		dSmall.Add(rect)
+		dBig.Add(rect)
+		scaleArea = scaleArea + frameClipArea(rect, 40, 12)
+	}
+	let mut sRef = []byte{}
+	let (scRef, snRef) = FrameBytes(&sRef, oldSmall, nextSmall, depth)
+	let mut sGot = []byte{}
+	let (scGot, snGot) = FrameDamagedBytes(&sGot, oldSmall, nextSmall, depth, &dSmall)
+	let mut bRef = []byte{}
+	let (bcRef, bnRef) = FrameBytes(&bRef, oldBig, nextBig, depth)
+	let mut bGot = []byte{}
+	let (bcGot, bnGot) = FrameDamagedBytes(&bGot, oldBig, nextBig, depth, &dBig)
+		scGot == scRef && snGot == snRef && sGot[0:snGot].Text() == sRef[0:snRef].Text() &&
+		bcGot == bcRef && bnGot == bnRef && bGot[0:bnGot].Text() == bRef[0:bnRef].Text() &&
+		dSmall.Work() == dBig.Work() && dSmall.Work() <= scaleArea && dSmall.Work() < 40*12
+}

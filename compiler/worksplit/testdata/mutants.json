@@ -1,0 +1,45 @@
+{
+  "about": "compiler/worksplit: the Ergo Splitter (level 1) over compiler/syntax.Parse and its JSON-lines wire for work's plugin protocol. Its laws (UnitsAreTheFile, KeysAreUnique, CommentEditIsNoChange, TwoDisjointErgoDeclsMergeClean) and its tests run under ergo test compiler/worksplit; each row names the law or test that kills it. Paths are from the repository root.",
+  "mutants": [
+    {
+      "name": "worksplit-drops-trailing-bytes",
+      "origin": "work-ergo-structural-merge",
+      "file": "compiler/worksplit/split.ergo",
+      "decl": "Split",
+      "from": "\tunits[units.Len()-1] = Unit{..lastU, Text: lastU.Text + text[from:text.Len()]}\n",
+      "to": "\tunits[units.Len()-1] = Unit{..lastU, Text: lastU.Text}\n",
+      "rule": "The last unit runs to the file's end: bytes after the last declaration (a trailing comment, blank lines) are its text, so the unit texts join to the file.",
+      "killers": ["compiler/worksplit:law:UnitsAreTheFile"]
+    },
+    {
+      "name": "worksplit-imports-not-member-split",
+      "origin": "work-ergo-structural-merge",
+      "file": "compiler/worksplit/split.ergo",
+      "decl": "importUnit",
+      "from": "\tUnit{Key: \"import\", Kind: \"import\", Text: spanText(text, start, end), Exported: false, Members: buildMembers(text, start, infos)}\n",
+      "to": "\tUnit{Key: \"import\", Kind: \"import\", Text: spanText(text, start, end), Exported: false, Members: buildMembers(text, start, infos[0:0])}\n",
+      "rule": "A run of imports is one unit whose members are its paths, keyed by path, so concurrent import additions merge as a set member by member.",
+      "killers": ["compiler/worksplit:ImportsAreOneUnitWithPathMembers"]
+    },
+    {
+      "name": "worksplit-method-drops-receiver-key",
+      "origin": "work-ergo-structural-merge",
+      "file": "compiler/worksplit/split.ergo",
+      "decl": "declUnit",
+      "from": "\t\t\tkey = receiverName(p, text, recv) + \".\" + name\n",
+      "to": "\t\t\tkey = name + receiverName(p, text, recv)[0:0]\n",
+      "rule": "A method is keyed by its receiver and its name (Type.Name): two methods of one name on two receivers are two units, never one key later disambiguated.",
+      "killers": ["compiler/worksplit:MethodKeyKeepsItsReceiver"]
+    },
+    {
+      "name": "worksplit-comment-included-in-hash",
+      "origin": "work-ergo-structural-merge",
+      "file": "compiler/worksplit/split.ergo",
+      "decl": "Comment",
+      "from": "\treturn \"// \" + oneLine(text) + \"\\n\"\n",
+      "to": "\treturn oneLine(text) + \"\\n\"\n",
+      "rule": "Comment(text) is a comment of the language: the text after // on its own line. Appended at a file's end it changes no declaration, so the file's unit keys are unchanged.",
+      "killers": ["compiler/worksplit:law:CommentEditIsNoChange"]
+    }
+  ]
+}

@@ -1,0 +1,55 @@
+// sha256: std sha256's Sum on the native route (its Ergo body of Go's
+// crypto/sha256 Sum256, std/native.externs): FIPS 180-4's published vectors,
+// the empty input, one byte either side of every 64-byte block boundary, and
+// longer inputs, each as hex text.
+import hex
+import sha256
+import strings
+
+func digest(seed int, n int) string {
+	let mut b = MakeSlice[byte](n)
+	let mut x = seed
+	for i in 0..n {
+		x = (x*1103515245 + 12345 + i) & 0x7fffffff
+		b = b.Append(byte((x >> 8) & 0xff))
+	}
+	b.Text()
+}
+
+func fnv(h int, s string) int {
+	let mut x = h
+	for i in 0..s.Len() {
+		x = ((x ^ int(s[i])) * 16777619) & 0xffffffff
+	}
+	x
+}
+
+func Main(argc int) string {
+	let vectors = []string{
+		"",
+		"abc",
+		"abcdbcdecdefdefgefghfghighijhijkijkljklmklmnlmnomnopnopq",
+		"abcdefghbcdefghicdefghijdefghijkefghijklfghijklmghijklmnhijklmnoijklmnopjklmnopqklmnopqrlmnopqrsmnopqrstnopqrstu",
+		strings.Repeat("a", 55),
+		strings.Repeat("a", 56),
+		strings.Repeat("a", 63),
+		strings.Repeat("a", 64),
+		strings.Repeat("a", 65),
+		strings.Repeat("a", 119),
+		strings.Repeat("a", 120),
+		strings.Repeat("a", 1000),
+	}
+	let mut out = []string{}
+	let mut h = 2166136261
+	for v in vectors {
+		let d = hex.Encode(sha256.Sum(v))
+		out = out.Append(d)
+		h = fnv(h, d)
+	}
+	for n in []int{0, 1, 2, 3, 55, 56, 57, 63, 64, 65, 127, 128, 129, 1000, 4096} {
+		let d = hex.Encode(sha256.Sum(digest(argc, n)))
+		h = fnv(h, d)
+	}
+	let text = strings.Join(out, "\n") + "\nhash \(h)\n"
+	text
+}

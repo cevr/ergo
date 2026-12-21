@@ -1,0 +1,14 @@
+type A {}
+type B {}
+type Choice = A | B
+
+func name(c Choice) string {
+	match c {
+	case A as v: // want S110
+		return "a"
+	case B:
+		return "b"
+	}
+}
+
+func main() {}

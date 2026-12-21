@@ -1,0 +1,87 @@
+// ssg is a static site generator: it reads the pages under SITE/content
+// and the templates under SITE/templates, renders each page through its
+// layout, and writes the pages under -out, or prints them with -print.
+// Package site is the domain; package files reads and writes folders.
+// This binary is the only place that chooses the providers: the host's
+// file system, standard output and arguments.
+
+import flag
+import fs
+import io
+import option
+import os
+import ssg/files
+import ssg/site
+import strings
+
+let outFlag = flag.String("out", "public", "the `folder` to write the pages to")
+let printFlag = flag.Bool("print", false, "print each page instead of writing it")
+let siteArg = flag.Arg("site", "the folder that holds content/ and templates/")
+let set = flag.Set{Name: "ssg", Usage: "", Flags: []flag.Flag{outFlag, printFlag}, Args: []flag.ArgSpec{siteArg}}
+
+// run is ssg on args. Every failure of the build is caught by name, with
+// no case _, and ends the program with status 1 and one line that names
+// the file and the line.
+func run(args []string) fails os.Exit needs io.Stdout | fs.Files | fs.Writes {
+	let v = flag.Parse(set, args) catch {
+	case err:
+		try flag.Exit(err, flag.UsageText(set))
+		return
+	}
+	let root = match siteArg.Get(v) {
+	case option.Some[string] as s:
+		s.Value
+	case option.None:
+		"."
+	}
+	let src = files.Read(root) catch {
+	case site.Unreadable as u:
+		return failed("cannot read \(u.Path): \(u.Reason)")
+	}
+	let outputs = with context { site.Source: src } { site.Build() } catch {
+	case site.Unreadable as u:
+		return failed("cannot read \(u.Path): \(u.Reason)")
+	case site.BadFrontMatter as b:
+		return failed("content/\(b.Path):\(b.Line): bad front matter: \(b.Text)")
+	case site.Unclosed as u:
+		return failed("templates/\(u.Template).html:\(u.Line): unclosed \(u.Tag)")
+	case site.Stray as s:
+		return failed("templates/\(s.Template).html:\(s.Line): end with no for or if")
+	case site.BadTag as b:
+		return failed("templates/\(b.Template).html:\(b.Line): bad tag {{ \(b.Text) }}")
+	case site.Unbound as u:
+		return failed("templates/\(u.Template).html:\(u.Line): no variable \(u.Name)")
+	case site.NotAList as n:
+		return failed("templates/\(n.Template).html:\(n.Line): \(n.Name) is not a list")
+	case site.NotText as n:
+		return failed("templates/\(n.Template).html:\(n.Line): \(n.Name) is not text")
+	case site.MissingTemplate as m:
+		return failed("\(m.Template):\(m.Line): no template \(m.Name)")
+	case site.IncludeCycle as c:
+		return failed("include cycle: " + strings.Join(c.Chain, " > "))
+	}
+	if printFlag.Get(v) {
+		for o in outputs {
+			io.Stdout.Println("== " + o.Path)
+			io.Stdout.Println(o.Text)
+		}
+		return
+	}
+	let wrote = files.Write(outFlag.Get(v), outputs) catch {
+	case files.Unwritable as u:
+		return failed("cannot write \(u.Path): \(u.Reason)")
+	}
+	for path in wrote {
+		io.Stdout.Println("wrote " + path)
+	}
+	io.Stdout.Println("\(wrote.Len()) pages")
+}
+
+// failed is the end of a failed build: status 1 and message after "ssg: ".
+func failed(message string) os.Exit { os.Exit{Code: 1, Message: "ssg: " + message} }
+
+func main() fails os.Exit needs os.Ambient {
+	with context { os.Process: os.NewHost(), fs.Files: fs.NewHost(), fs.Writes: fs.NewHost(), io.Stdout: io.NewHost() } {
+		try run(os.Process.Args())
+	}
+}

@@ -1,0 +1,506 @@
+import json
+import jsonschema
+import option
+import rpc
+import scope
+import sync
+import jobsweb/jobs
+
+// Request is one call of jobs.Jobs: a variant per operation, whose fields
+// are the operation's parameters. It is the request every transport carries.
+type Request = SubmitRequest{Spec jobs.Spec} | CancelRequest{Id int} | StatusRequest{Id int} | ListRequest{} | WorkRequest{Ticks int}
+
+// Op is an operation of jobs.Jobs: what a policy matches on.
+type Op = SubmitOp{} | CancelOp{} | StatusOp{} | ListOp{} | WorkOp{}
+
+// Reply is the value of an operation: a variant per operation.
+type Reply = SubmitReply{Value int} | CancelReply{} | StatusReply{Value option.Option[jobs.Job]} | ListReply{Value []jobs.Job} | WorkReply{}
+
+// Failure is a failure of an operation: a variant per failure type of
+// any row, named like the type (its JSON tag).
+type Failure = RejectedFailure{E jobs.Rejected} | NoSuchJob{E jobs.NoSuchJob} | AlreadyDone{E jobs.AlreadyDone}
+
+// Outcome is what one call ends in: its operation's value or one of
+// its failures.
+type Outcome = Done{Reply Reply} | Rejected{Failure Failure}
+
+// OpOf is the operation r calls.
+func OpOf(r Request) Op {
+	match r {
+	case SubmitRequest:
+		SubmitOp
+	case CancelRequest:
+		CancelOp
+	case StatusRequest:
+		StatusOp
+	case ListRequest:
+		ListOp
+	case WorkRequest:
+		WorkOp
+	}
+}
+
+// Name is op's name on every transport: the operation's, in kebab case.
+func Name(op Op) string {
+	match op {
+	case SubmitOp:
+		"submit"
+	case CancelOp:
+		"cancel"
+	case StatusOp:
+		"status"
+	case ListOp:
+		"list"
+	case WorkOp:
+		"work"
+	}
+}
+
+// Doc is what op does: its doc comment, or its signature.
+func Doc(op Op) string {
+	match op {
+	case SubmitOp:
+		"Submit(spec jobs.Spec) int fails jobs.Rejected"
+	case CancelOp:
+		"Cancel(id int) fails jobs.NoSuchJob | jobs.AlreadyDone"
+	case StatusOp:
+		"Status(id int) option.Option[jobs.Job]"
+	case ListOp:
+		"List() []jobs.Job"
+	case WorkOp:
+		"Work(ticks int)"
+	}
+}
+
+// Schema is the JSON schema of op's arguments: an object whose keys are
+// its parameters' JSON keys, or the fields of its one record parameter.
+func Schema(op Op) json.Value {
+	match op {
+	case SubmitOp:
+		json.Literal("{\"type\":\"object\",\"properties\":{\"name\":{\"type\":\"string\"},\"steps\":{\"type\":\"integer\"},\"failAt\":{\"type\":\"integer\"}},\"required\":[\"name\",\"steps\",\"failAt\"],\"description\":\"Spec is a job to run: Steps of work, and the step at which it fails, FailAt, or 0 when no step fails.\"}")
+	case CancelOp:
+		json.Literal("{\"type\":\"object\",\"properties\":{\"id\":{\"type\":\"integer\"}},\"required\":[\"id\"]}")
+	case StatusOp:
+		json.Literal("{\"type\":\"object\",\"properties\":{\"id\":{\"type\":\"integer\"}},\"required\":[\"id\"]}")
+	case ListOp:
+		json.Literal("{\"type\":\"object\",\"properties\":{}}")
+	case WorkOp:
+		json.Literal("{\"type\":\"object\",\"properties\":{\"ticks\":{\"type\":\"integer\"}},\"required\":[\"ticks\"]}")
+	}
+}
+
+// ReplySchema is the JSON schema of op's reply: the value of its done
+// Outcome, null for an operation with no value.
+func ReplySchema(op Op) json.Value {
+	match op {
+	case SubmitOp:
+		json.Literal("{\"type\":\"integer\"}")
+	case CancelOp:
+		json.Literal("{\"type\":\"null\"}")
+	case StatusOp:
+		json.Literal("{\"anyOf\":[{\"type\":\"object\",\"properties\":{\"_tag\":{\"const\":\"Some\"},\"value\":{\"type\":\"object\",\"properties\":{\"id\":{\"type\":\"integer\"},\"name\":{\"type\":\"string\"},\"state\":{\"anyOf\":[{\"type\":\"object\",\"properties\":{\"_tag\":{\"const\":\"Queued\"}},\"required\":[\"_tag\"]},{\"type\":\"object\",\"properties\":{\"_tag\":{\"const\":\"Running\"},\"step\":{\"type\":\"integer\"},\"of\":{\"type\":\"integer\"}},\"required\":[\"_tag\",\"step\",\"of\"]},{\"type\":\"object\",\"properties\":{\"_tag\":{\"const\":\"Finished\"}},\"required\":[\"_tag\"]},{\"type\":\"object\",\"properties\":{\"_tag\":{\"const\":\"Failed\"},\"why\":{\"type\":\"string\"}},\"required\":[\"_tag\",\"why\"]},{\"type\":\"object\",\"properties\":{\"_tag\":{\"const\":\"Cancelled\"}},\"required\":[\"_tag\"]}],\"description\":\"State is where a job is in its life. Finished, Failed and Cancelled are terminal: a job leaves none of them.\"}},\"required\":[\"id\",\"name\",\"state\"],\"description\":\"Job is one job as a client sees it.\"}},\"required\":[\"_tag\",\"value\"],\"description\":\"Some holds the present value of an Option.\"},{\"type\":\"object\",\"properties\":{\"_tag\":{\"const\":\"None\"}},\"required\":[\"_tag\"],\"description\":\"None represents the absence of a value in an Option.\"}],\"description\":\"Option is a value that may be absent.\"}")
+	case ListOp:
+		json.Literal("{\"type\":\"array\",\"items\":{\"type\":\"object\",\"properties\":{\"id\":{\"type\":\"integer\"},\"name\":{\"type\":\"string\"},\"state\":{\"anyOf\":[{\"type\":\"object\",\"properties\":{\"_tag\":{\"const\":\"Queued\"}},\"required\":[\"_tag\"]},{\"type\":\"object\",\"properties\":{\"_tag\":{\"const\":\"Running\"},\"step\":{\"type\":\"integer\"},\"of\":{\"type\":\"integer\"}},\"required\":[\"_tag\",\"step\",\"of\"]},{\"type\":\"object\",\"properties\":{\"_tag\":{\"const\":\"Finished\"}},\"required\":[\"_tag\"]},{\"type\":\"object\",\"properties\":{\"_tag\":{\"const\":\"Failed\"},\"why\":{\"type\":\"string\"}},\"required\":[\"_tag\",\"why\"]},{\"type\":\"object\",\"properties\":{\"_tag\":{\"const\":\"Cancelled\"}},\"required\":[\"_tag\"]}],\"description\":\"State is where a job is in its life. Finished, Failed and Cancelled are terminal: a job leaves none of them.\"}},\"required\":[\"id\",\"name\",\"state\"],\"description\":\"Job is one job as a client sees it.\"}}")
+	case WorkOp:
+		json.Literal("{\"type\":\"null\"}")
+	}
+}
+
+// FailureSchema is the JSON schema of f's wire JSON form: the tagged
+// object every transport writes a record failure as, or the union value
+// its variants write. NoFailure conforms to nothing.
+func FailureSchema(f Failure) json.Value {
+	match f {
+	case AlreadyDone:
+		json.Literal("{\"type\":\"object\",\"properties\":{\"_tag\":{\"const\":\"AlreadyDone\"},\"id\":{\"type\":\"integer\"},\"state\":{\"anyOf\":[{\"type\":\"object\",\"properties\":{\"_tag\":{\"const\":\"Queued\"}},\"required\":[\"_tag\"]},{\"type\":\"object\",\"properties\":{\"_tag\":{\"const\":\"Running\"},\"step\":{\"type\":\"integer\"},\"of\":{\"type\":\"integer\"}},\"required\":[\"_tag\",\"step\",\"of\"]},{\"type\":\"object\",\"properties\":{\"_tag\":{\"const\":\"Finished\"}},\"required\":[\"_tag\"]},{\"type\":\"object\",\"properties\":{\"_tag\":{\"const\":\"Failed\"},\"why\":{\"type\":\"string\"}},\"required\":[\"_tag\",\"why\"]},{\"type\":\"object\",\"properties\":{\"_tag\":{\"const\":\"Cancelled\"}},\"required\":[\"_tag\"]}],\"description\":\"State is where a job is in its life. Finished, Failed and Cancelled are terminal: a job leaves none of them.\"}},\"required\":[\"_tag\",\"id\",\"state\"],\"description\":\"AlreadyDone: the job is in the terminal State, so a cancel has nothing to stop.\"}")
+	case NoSuchJob:
+		json.Literal("{\"type\":\"object\",\"properties\":{\"_tag\":{\"const\":\"NoSuchJob\"},\"id\":{\"type\":\"integer\"}},\"required\":[\"_tag\",\"id\"],\"description\":\"NoSuchJob: no job has the number.\"}")
+	case RejectedFailure:
+		json.Literal("{\"type\":\"object\",\"properties\":{\"_tag\":{\"const\":\"Rejected\"},\"reason\":{\"type\":\"string\"}},\"required\":[\"_tag\",\"reason\"],\"description\":\"Rejected: the spec cannot run; Reason says why.\"}")
+	}
+}
+
+// Call answers r on the bound jobs.Jobs: the operation's value as its
+// Reply, or its typed failure as its Failure. It fails nothing.
+func Call(r Request) Outcome needs jobs.Jobs {
+	match r {
+	case SubmitRequest as x:
+		let v = jobs.Jobs.Submit(x.Spec) catch {
+		case jobs.Rejected as e:
+			return Rejected{Failure: RejectedFailure{E: e}}
+		}
+		Done{Reply: SubmitReply{Value: v}}
+	case CancelRequest as x:
+		jobs.Jobs.Cancel(x.Id) catch {
+		case jobs.NoSuchJob as e:
+			return Rejected{Failure: NoSuchJob{E: e}}
+		case jobs.AlreadyDone as e:
+			return Rejected{Failure: AlreadyDone{E: e}}
+		}
+		Done{Reply: CancelReply}
+	case StatusRequest as x:
+		let v = jobs.Jobs.Status(x.Id)
+		Done{Reply: StatusReply{Value: v}}
+	case ListRequest:
+		let v = jobs.Jobs.List()
+		Done{Reply: ListReply{Value: v}}
+	case WorkRequest as x:
+		jobs.Jobs.Work(x.Ticks)
+		Done{Reply: WorkReply}
+	}
+}
+
+// Client provides jobs.Jobs by invoking typed per-operation handlers directly:
+// a direct call returns its exact value or declared failure row with no Outcome boxing.
+type Client { opSubmit func(jobs.Spec) int fails jobs.Rejected, opCancel func(int) fails jobs.NoSuchJob | jobs.AlreadyDone, opStatus func(int) option.Option[jobs.Job], opList func() []jobs.Job, opWork func(int) } implements jobs.Jobs
+
+// NewClient is the jobs.Jobs that invokes inner directly per operation.
+func NewClient(inner jobs.Jobs) Client {
+	Client{
+		opSubmit: func(spec jobs.Spec) int fails jobs.Rejected { try inner.Submit(spec) },
+		opCancel: func(id int) fails jobs.NoSuchJob | jobs.AlreadyDone { try inner.Cancel(id) },
+		opStatus: func(id int) option.Option[jobs.Job] { inner.Status(id) },
+		opList:   func() []jobs.Job { inner.List() },
+		opWork:   func(ticks int) { inner.Work(ticks) },
+	}
+}
+
+// ClientInForce is the jobs.Jobs that invokes the provider currently in force.
+func ClientInForce() Client needs jobs.Jobs {
+	let held = scope.InForce[jobs.Jobs]()
+	Client{
+		opSubmit: func(spec jobs.Spec) int fails jobs.Rejected { with held { try jobs.Jobs.Submit(spec) } },
+		opCancel: func(id int) fails jobs.NoSuchJob | jobs.AlreadyDone { with held { try jobs.Jobs.Cancel(id) } },
+		opStatus: func(id int) option.Option[jobs.Job] { with held { jobs.Jobs.Status(id) } },
+		opList:   func() []jobs.Job { with held { jobs.Jobs.List() } },
+		opWork:   func(ticks int) { with held { jobs.Jobs.Work(ticks) } },
+	}
+}
+
+// Submit invokes jobs.Jobs's Submit directly.
+func Submit(client Client, spec jobs.Spec) int fails jobs.Rejected {
+	try client.opSubmit(spec)
+}
+
+// Cancel invokes jobs.Jobs's Cancel directly.
+func Cancel(client Client, id int) fails jobs.NoSuchJob | jobs.AlreadyDone {
+	try client.opCancel(id)
+}
+
+// Status invokes jobs.Jobs's Status directly.
+func Status(client Client, id int) option.Option[jobs.Job] {
+	client.opStatus(id)
+}
+
+// List invokes jobs.Jobs's List directly.
+func List(client Client) []jobs.Job {
+	client.opList()
+}
+
+// Work invokes jobs.Jobs's Work directly.
+func Work(client Client, ticks int) {
+	client.opWork(ticks)
+}
+
+// CheckedClient carries erased jobs.Jobs requests over send and validates each
+// Outcome against the requested operation, failing rpc.Transport on a
+// sibling reply or a failure outside the operation's row.
+type CheckedClient { send func(r Request) Outcome fails rpc.Transport }
+
+// NewCheckedClient is the CheckedClient that send answers.
+func NewCheckedClient(send own func(r Request) Outcome fails rpc.Transport) CheckedClient { CheckedClient{send: send} }
+
+// SubmitChecked sends jobs.Jobs's Submit over send and validates its Outcome.
+func SubmitChecked(client CheckedClient, spec jobs.Spec) int fails jobs.Rejected | rpc.Transport {
+	match try client.send(SubmitRequest{Spec: spec}) {
+	case Done as done:
+		match done.Reply {
+		case SubmitReply as reply:
+			reply.Value
+		case _:
+			return rpc.Transport{Reason: "jobsapi: Submit was answered with the value of another operation"}
+		}
+	case Rejected as rejected:
+		match rejected.Failure {
+		case RejectedFailure as failure:
+			return failure.E
+		case _:
+			return rpc.Transport{Reason: "jobsapi: Submit was answered with a failure outside its row"}
+		}
+	}
+}
+
+// CancelChecked sends jobs.Jobs's Cancel over send and validates its Outcome.
+func CancelChecked(client CheckedClient, id int) fails jobs.NoSuchJob | jobs.AlreadyDone | rpc.Transport {
+	match try client.send(CancelRequest{Id: id}) {
+	case Done as done:
+		match done.Reply {
+		case CancelReply:
+		case _:
+			return rpc.Transport{Reason: "jobsapi: Cancel was answered with the value of another operation"}
+		}
+	case Rejected as rejected:
+		match rejected.Failure {
+		case NoSuchJob as failure:
+			return failure.E
+		case AlreadyDone as failure:
+			return failure.E
+		case _:
+			return rpc.Transport{Reason: "jobsapi: Cancel was answered with a failure outside its row"}
+		}
+	}
+}
+
+// StatusChecked sends jobs.Jobs's Status over send and validates its Outcome.
+func StatusChecked(client CheckedClient, id int) option.Option[jobs.Job] fails rpc.Transport {
+	match try client.send(StatusRequest{Id: id}) {
+	case Done as done:
+		match done.Reply {
+		case StatusReply as reply:
+			reply.Value
+		case _:
+			return rpc.Transport{Reason: "jobsapi: Status was answered with the value of another operation"}
+		}
+	case Rejected:
+		return rpc.Transport{Reason: "jobsapi: Status was answered with a failure outside its row"}
+	}
+}
+
+// ListChecked sends jobs.Jobs's List over send and validates its Outcome.
+func ListChecked(client CheckedClient) []jobs.Job fails rpc.Transport {
+	match try client.send(ListRequest) {
+	case Done as done:
+		match done.Reply {
+		case ListReply as reply:
+			reply.Value
+		case _:
+			return rpc.Transport{Reason: "jobsapi: List was answered with the value of another operation"}
+		}
+	case Rejected:
+		return rpc.Transport{Reason: "jobsapi: List was answered with a failure outside its row"}
+	}
+}
+
+// WorkChecked sends jobs.Jobs's Work over send and validates its Outcome.
+func WorkChecked(client CheckedClient, ticks int) fails rpc.Transport {
+	match try client.send(WorkRequest{Ticks: ticks}) {
+	case Done as done:
+		match done.Reply {
+		case WorkReply:
+		case _:
+			return rpc.Transport{Reason: "jobsapi: Work was answered with the value of another operation"}
+		}
+	case Rejected:
+		return rpc.Transport{Reason: "jobsapi: Work was answered with a failure outside its row"}
+	}
+}
+
+// Values holds a value of each operation's value type, so a law can
+// answer any operation.
+type Values { Submit int, Status option.Option[jobs.Job], List []jobs.Job }
+
+func inRow(op Op, f Failure) bool {
+	match op {
+	case SubmitOp:
+		match f {
+		case RejectedFailure:
+			true
+		case _:
+			false
+		}
+	case CancelOp:
+		match f {
+		case NoSuchJob, AlreadyDone:
+			true
+		case _:
+			false
+		}
+	case StatusOp, ListOp, WorkOp:
+		false
+	}
+}
+
+// Given is what a law gives a call: a value of each operation's value
+// type, a failure, and whether the call fails with it.
+type Given { Values Values, Failure Failure, Failing bool }
+
+// OutcomeOf is the Outcome g gives r: its failure when g fails and the
+// failure is in the row of r's operation, else the operation's value
+// from g. It is always an Outcome r's operation can have.
+func OutcomeOf(r Request, g Given) Outcome {
+	if g.Failing && inRow(OpOf(r), g.Failure) {
+		return Rejected{Failure: g.Failure}
+	}
+	match r {
+	case SubmitRequest:
+		Done{Reply: SubmitReply{Value: g.Values.Submit}}
+	case CancelRequest:
+		Done{Reply: CancelReply}
+	case StatusRequest:
+		Done{Reply: StatusReply{Value: g.Values.Status}}
+	case ListRequest:
+		Done{Reply: ListReply{Value: g.Values.List}}
+	case WorkRequest:
+		Done{Reply: WorkReply}
+	}
+}
+
+func scripted(g Given, sent sync.Ref[[]Request]) Client {
+	Client{
+		opSubmit: func(spec jobs.Spec) int fails jobs.Rejected {
+			sent.Update(func(rs []Request) []Request { rs.Append(SubmitRequest{Spec: spec}) })
+			if g.Failing {
+				match g.Failure {
+				case RejectedFailure as err:
+					return err.E
+				case _:
+				}
+			}
+			g.Values.Submit
+		},
+		opCancel: func(id int) fails jobs.NoSuchJob | jobs.AlreadyDone {
+			sent.Update(func(rs []Request) []Request { rs.Append(CancelRequest{Id: id}) })
+			if g.Failing {
+				match g.Failure {
+				case NoSuchJob as err:
+					return err.E
+				case AlreadyDone as err:
+					return err.E
+				case _:
+				}
+			}
+		},
+		opStatus: func(id int) option.Option[jobs.Job] {
+			sent.Update(func(rs []Request) []Request { rs.Append(StatusRequest{Id: id}) })
+			g.Values.Status
+		},
+		opList: func() []jobs.Job {
+			sent.Update(func(rs []Request) []Request { rs.Append(ListRequest) })
+			g.Values.List
+		},
+		opWork: func(ticks int) {
+			sent.Update(func(rs []Request) []Request { rs.Append(WorkRequest{Ticks: ticks}) })
+		},
+	}
+}
+
+func callChecked(client CheckedClient, r Request) Outcome fails rpc.Transport {
+	match r {
+	case SubmitRequest as x:
+		let v = SubmitChecked(client, x.Spec) catch {
+		case jobs.Rejected as e:
+			return Rejected{Failure: RejectedFailure{E: e}}
+		case rpc.Transport as t:
+			return t
+		}
+		Done{Reply: SubmitReply{Value: v}}
+	case CancelRequest as x:
+		CancelChecked(client, x.Id) catch {
+		case jobs.NoSuchJob as e:
+			return Rejected{Failure: NoSuchJob{E: e}}
+		case jobs.AlreadyDone as e:
+			return Rejected{Failure: AlreadyDone{E: e}}
+		case rpc.Transport as t:
+			return t
+		}
+		Done{Reply: CancelReply}
+	case StatusRequest as x:
+		let v = StatusChecked(client, x.Id) catch {
+		case rpc.Transport as t:
+			return t
+		}
+		Done{Reply: StatusReply{Value: v}}
+	case ListRequest:
+		let v = ListChecked(client) catch {
+		case rpc.Transport as t:
+			return t
+		}
+		Done{Reply: ListReply{Value: v}}
+	case WorkRequest as x:
+		WorkChecked(client, x.Ticks) catch {
+		case rpc.Transport as t:
+			return t
+		}
+		Done{Reply: WorkReply}
+	}
+}
+
+// CallIsTheOperation: Call(r) calls r's operation once, with r's
+// arguments, and answers its value or failure as r's own Outcome.
+law CallIsTheOperation(r Request, g Given) {
+	let want = OutcomeOf(r, g)
+	let sent = sync.NewRef[[]Request]([]Request{})
+	let got = with context { jobs.Jobs: scripted(g, sent) } { Call(r) }
+	got == want && sent.Get() == []Request{r}
+}
+
+// ClientIsCall: a direct Client and a CheckedClient over Call both
+// answer each call as the provider Call is bound to does.
+law ClientIsCall(r Request, g Given) {
+	let want = OutcomeOf(r, g)
+	let sent = sync.NewRef[[]Request]([]Request{})
+	let inner = scripted(g, sent)
+	let outer = NewClient(inner)
+	let got = with context { jobs.Jobs: outer } { Call(r) }
+	let sentChecked = sync.NewRef[[]Request]([]Request{})
+	let innerChecked = scripted(g, sentChecked)
+	let checked = NewCheckedClient(func(q Request) Outcome fails rpc.Transport {
+		with context { jobs.Jobs: innerChecked } { Call(q) }
+	})
+	let gotChecked = callChecked(checked, r) catch {
+	case rpc.Transport:
+		return false
+	}
+	got == want && sent.Get() == []Request{r} && gotChecked == want && sentChecked.Get() == []Request{r}
+}
+func tagObject(tag string, v json.Value) json.Value {
+	match v {
+	case json.Object as o:
+		let mut members = []json.Member{json.Member{Key: "_tag", Value: json.Str{Value: tag}}}
+		for m in o.Members {
+			members = members.Append(m)
+		}
+		json.Object{Members: members}
+	case json.Null, json.Boolean, json.Num, json.Str, json.Array:
+		v
+	}
+}
+
+func fitsJSON(raw json.Value, v json.Value) bool {
+	let s = jsonschema.Of(raw) catch {
+	case _:
+		return false
+	}
+	jsonschema.Conforms(s, v)
+}
+
+// ReplyFitsItsSchema: the outcome of r under g conforms to the JSON
+// schema of its operation's reply when done, and to that of its failure
+// when rejected.
+law ReplyFitsItsSchema(r Request, g Given) {
+	let o = OutcomeOf(r, g)
+	match o {
+	case Done as done:
+		match done.Reply {
+		case SubmitReply as reply:
+			fitsJSON(ReplySchema(SubmitOp), json.Literal(rpc.Encode(reply.Value)))
+		case CancelReply:
+			fitsJSON(ReplySchema(CancelOp), json.Null)
+		case StatusReply as reply:
+			fitsJSON(ReplySchema(StatusOp), json.Literal(rpc.Encode(reply.Value)))
+		case ListReply as reply:
+			fitsJSON(ReplySchema(ListOp), json.Literal(rpc.Encode(reply.Value)))
+		case WorkReply:
+			fitsJSON(ReplySchema(WorkOp), json.Null)
+		}
+	case Rejected as rejected:
+		match rejected.Failure {
+		case AlreadyDone as failure:
+			fitsJSON(FailureSchema(rejected.Failure), tagObject("AlreadyDone", json.Literal(rpc.Encode(failure.E))))
+		case NoSuchJob as failure:
+			fitsJSON(FailureSchema(rejected.Failure), tagObject("NoSuchJob", json.Literal(rpc.Encode(failure.E))))
+		case RejectedFailure as failure:
+			fitsJSON(FailureSchema(rejected.Failure), tagObject("Rejected", json.Literal(rpc.Encode(failure.E))))
+		}
+	}
+}

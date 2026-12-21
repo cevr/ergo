@@ -1,0 +1,635 @@
+import bits
+import compiler/nativeabi
+import compiler/nb2/mir
+import compiler/objfmt
+
+// frameOf lays out function f's locals below the frame register, each at
+// its type's alignment, packed by bytes, and gives the frame's bytes (a
+// multiple of 16). A local that is not a parameter, is a scalar of at
+// most 8 bytes, and whose one write is an OConst is an Imm: that
+// instruction stores nothing.
+func frameOf(t mir.Table, f mir.Func) ([]Home, int) {
+	let mut writes = []int{}
+	let mut konst = []int{}
+	for _ in f.Locals {
+		writes = writes.Append(0)
+		konst = konst.Append(-1)
+	}
+	for i, ins in f.Code {
+		if ins.D >= 0 {
+			writes[ins.D] = writes[ins.D] + 1
+			if ins.Op == mir.OConst {
+				konst[ins.D] = i
+			}
+		}
+		if ins.Op == mir.OCall && ins.B >= 0 && ins.C >= 0 {
+			writes[ins.C] = writes[ins.C] + 1
+		}
+	}
+	let mut homes = []Home{}
+	let mut off = 0
+	for v, ty in f.Locals {
+		let lt = t.Types[ty]
+		off = roundTo(off+lt.Size, lt.Align)
+		let k = lt.Kind
+		let scalar = k == mir.KInt || k == mir.KUint || k == mir.KBool
+		if v >= f.Params && scalar && writes[v] == 1 && konst[v] >= 0 {
+			homes = homes.Append(Imm{K: f.Code[konst[v]].K, Off: off})
+		} else {
+			homes = homes.Append(Stack{Off: off})
+		}
+	}
+	(homes, roundTo(off, 16))
+}
+
+// FrameKeepsValuesApart: for a drawn function (locals of every scalar
+// width, floats, bools, strings and units; some parameters; constants
+// written once or twice), every local's bytes lie inside the frame at its
+// alignment, no two locals share a byte, the frame is a multiple of 16,
+// a local is Imm only when it is no parameter and its one write is the
+// OConst of its constant, and no local is in a register (only regHomes
+// gives one, after the frame is laid out, so a register home always has
+// a slot of its own and never shares another local's bytes).
+law FrameKeepsValuesApart(codes []int) {
+	let mut t = mir.NewTable()
+	let kinds = []int{mir.TBool, mir.TInt, mir.TString, mir.TUnit, mir.Int(&t, 1, true), mir.Int(&t, 2, false), mir.Int(&t, 4, true), mir.Int(&t, 8, false), mir.Float(&t, 4), mir.Float(&t, 8)}
+	let mut locals = []int{}
+	let mut code = []mir.Ins{}
+	for i, k in codes {
+		let v = locals.Len()
+		let n = (k%40 + 40) % 40
+		locals = locals.Append(kinds[n%kinds.Len()])
+		let w = n / kinds.Len()
+		for j in 0..w {
+			code = code.Append(mir.Ins{Op: if j == 0 { mir.OConst } else { mir.OMove }, D: v, A: if j == 0 { -1 } else { v }, B: -1, C: -1, K: i + j, F: 0.0, Xs: []int{}, S: ""})
+		}
+	}
+	let params = if codes.Len() == 0 { 0 } else { (codes[0]%(codes.Len()+1) + codes.Len() + 1) % (codes.Len() + 1) }
+	let f = mir.NewFunc("drawn", params, locals, mir.TUnit, []int{}, code, 0)
+	let (homes, bytes) = frameOf(t, f)
+	let mut owner = []int{-1}.Repeat(bytes)
+	let mut ok = bytes%16 == 0 && homes.Len() == locals.Len()
+	for v, h in homes {
+		let lt = t.Types[locals[v]]
+		let off = slotOff(h)
+		ok = ok && off <= bytes && off-lt.Size >= 0 && (lt.Align <= 1 || off%lt.Align == 0)
+		for b in off-lt.Size..off {
+			if ok {
+				ok = owner[b] < 0
+				owner[b] = v
+			}
+		}
+		match h {
+		case Imm as k:
+			let mut writes = 0
+			let mut konst = false
+			for ins in code {
+				if ins.D == v {
+					writes = writes + 1
+					konst = ins.Op == mir.OConst && ins.K == k.K
+				}
+			}
+			ok = ok && v >= params && writes == 1 && konst
+		case Reg:
+			ok = false
+		case Stack:
+		}
+	}
+	ok
+}
+
+func roundTo(n int, a int) int { if a <= 1 { n } else { (n + a - 1) / a * a } }
+
+// words is how a value of size bytes travels in integer registers: one
+// register for 1, 2, 4 or 8 bytes, two 8-byte words for 16, none for 0;
+// -1 for any other size (the call ABI for those is E3's).
+func words(size int) int {
+	if size == 0 {
+		return 0
+	}
+	if size == 1 || size == 2 || size == 4 || size == 8 {
+		return 1
+	}
+	if size == 16 { 2 } else { -1 }
+}
+
+// widthOf is the bytes of word w of a value of size bytes.
+func widthOf(size int, w int) int { if size == 16 { 8 } else { size } }
+
+// arrive stores the function's parameters, which arrive by the internal
+// call convention (call.ergo), into their homes.
+func arrive[E objfmt.Emitter](c mut Ctx, e mut E, f mir.Func) fails NotEmitted {
+	try arriveParams(c, e, f)
+}
+
+// StackUse is the stack a function's code takes below its caller's sp
+// on x86-64: its frame's bytes, and the most its code moves sp below the
+// frame (a call's area of arguments, mut write-back and result buffer; a
+// C call's stack words; the words a runtime call's code spills).
+type StackUse { Frame int, Area int }
+
+// spillBytes is the most the code of one instruction moves sp below the frame
+// besides a call's area: the 16 to 48 bytes a runtime call's code spills
+// (seq.ergo, extern.ergo), nested under a C call's stack words.
+let spillBytes = 64
+
+// fewestArgRegs is the fewest integer argument registers of any target's
+// assembler: an area planned with fewer registers passes more on the
+// stack, so StackUseOf's bound holds on every target (amd64 has the
+// fewest, so its bound is exact there).
+func fewestArgRegs() int {
+	let x = archRegs(objfmt.ArchX86_64).args.Len()
+	let y = archRegs(objfmt.ArchARM64).args.Len()
+	if x < y { x } else { y }
+}
+
+// StackUseOf is f's StackUse in p, as emitFunc lays it out: an internal,
+// closure or interface call's area exactly (callInternal,
+// emitIfaceCallWithFail), an OCCall's C stack area from externCPlanOf
+// plus the constants and result area (extern.ergo, externCCall and
+// callC), and for any other instruction a bound on the C call it makes
+// (every argument and the result on the stack, and 128 bytes of constants
+// and addresses), each with spillBytes added.
+func StackUseOf(p mir.Program, f mir.Func) StackUse {
+	let (_, frame) = frameOf(p.Types, f)
+	let nregs = fewestArgRegs()
+	let mut area = 0
+	for ins in f.Code {
+		let mut a = 0
+		if ins.Op == mir.OCCall {
+			let regsX86 = archRegs(objfmt.ArchX86_64)
+			let regsArm = archRegs(objfmt.ArchARM64)
+			let cc = mir.CCallOf(ins)
+			let cargs = externCArgsOf(cc, mir.CCallArgLocals(ins), uint32(0))
+			let px = externCPlanOf(objfmt.ArchX86_64, externCCallRegs{regs: regsX86}, cargs, false)
+			let pa = externCPlanOf(objfmt.ArchARM64, externCCallRegs{regs: regsArm}, cargs, false)
+			let cstack = if px.area > pa.area { px.area } else { pa.area }
+			let mut bytes = cstack + 128
+			if ins.D >= 0 {
+				bytes = bytes + roundTo(p.Types.Types[f.Locals[ins.D]].Size, 8)
+			}
+			a = roundTo(bytes, 16)
+		} else {
+			let mut ps = []int{}
+			for x in ins.Xs {
+				ps = ps.Append(f.Locals[x])
+			}
+			if ins.Op == mir.OCall && ins.A >= 0 && ins.A < p.Funcs.Len() {
+				let g = p.Funcs[ins.A]
+				let (_, args) = planOf(p.Types, paramTypes(g), 0, nregs)
+				let (_, wb) = mutPlan(p.Types, g)
+				a = args + bufBytes(shapeOf(p.Types, g.Result, g.Fails)) + wb
+			} else if ins.Op == mir.OCallClo {
+				let failset = if ins.C >= 0 { p.Types.Types[f.Locals[ins.C]].Variants } else { []int{} }
+				let (_, args) = planOf(p.Types, ps, 1, nregs)
+				a = args + bufBytes(shapeOf(p.Types, p.Types.Types[f.Locals[ins.A]].Elem, failset))
+			} else if ins.Op == mir.OIfaceCall {
+				let res = if ins.D >= 0 { f.Locals[ins.D] } else { mir.TUnit }
+				let failset = if ins.B >= 0 && ins.C >= 0 { p.Types.Types[f.Locals[ins.C]].Variants } else { []int{} }
+				let (_, args) = planOf(p.Types, ps, 1, nregs)
+				a = args + bufBytes(shapeOf(p.Types, res, failset))
+			} else {
+				let mut words = 128
+				for t in ps {
+					words = words + roundTo(p.Types.Types[t].Size, 8)
+				}
+				if ins.D >= 0 {
+					words = words + roundTo(p.Types.Types[f.Locals[ins.D]].Size, 8)
+				}
+				a = roundTo(words, 16)
+			}
+		}
+		if a+spillBytes > area {
+			area = a + spillBytes
+		}
+	}
+	StackUse{Frame: frame, Area: area}
+}
+
+func frameStackClass(pick int, s int) mir.CArgClass {
+	let widths = []int{1, 2, 4, 8}
+	if pick == 1 {
+		return mir.CFloat{Width: if s%2 == 0 { 4 } else { 8 }}
+	}
+	if pick == 2 {
+		return mir.CPtrLen
+	}
+	if pick == 3 {
+		return mir.COut
+	}
+	mir.CWord{Width: widths[s%4], Signed: s%3 != 0}
+}
+
+func frameStackType(t mut mir.Table, cls mir.CArgClass) int {
+	match cls {
+	case mir.CWord as w:
+		mir.Int(t, w.Width, w.Signed)
+	case mir.CFloat as f:
+		mir.Float(t, f.Width)
+	case mir.CPtrLen:
+		mir.TString
+	case mir.COut:
+		mir.Int(t, 4, true)
+	case mir.CCString | mir.CNone:
+		mir.TInt
+	}
+}
+
+func frameStackRes(kind int, s int) mir.CArgClass {
+	let widths = []int{1, 2, 4, 8}
+	if kind == 1 || kind == 3 {
+		return mir.CWord{Width: widths[s%4], Signed: s%3 != 0}
+	}
+	if kind == 2 {
+		return mir.CFloat{Width: if s%2 == 0 { 4 } else { 8 }}
+	}
+	mir.CNone
+}
+
+// StackUseOfOCCallCountsItsLoweredCStack: for a generated function whose
+// only locals are one OCCall's 0 to 6 generated arguments and optional
+// result, StackUseOf returns and its Area is at least the stack area
+// externCPlanOf (the plan callC emits from) gives the call on amd64 and
+// arm64.
+law StackUseOfOCCallCountsItsLoweredCStack(seed int) {
+	let s0 = ((seed % 2147483647) + 2147483647) % 2147483647
+	let regsX86 = archRegs(objfmt.ArchX86_64)
+	let regsArm = archRegs(objfmt.ArchARM64)
+	let mut ok = true
+	for n in 0..7 {
+		let mut t = mir.NewTable()
+		let mut locals = []int{}
+		let mut xs = []int{}
+		let mut classes = []mir.CArgClass{}
+		let mut st = (s0 + n*7919) % 2147483647
+		for _ in 0..n {
+			st = (st*1103515245 + 12345) % 2147483647
+			let cls = frameStackClass((st/65536)%4, st/16)
+			classes = classes.Append(cls)
+			xs = xs.Append(locals.Len())
+			locals = locals.Append(frameStackType(&t, cls))
+		}
+		st = (st*1103515245 + 12345) % 2147483647
+		let kind = (st / 65536) % 4
+		let res = frameStackRes(kind, st/16)
+		let mut d = -1
+		if kind != 0 {
+			locals = locals.Append(frameStackType(&t, res))
+			d = locals.Len() - 1
+		}
+		let ins = mir.CCallIns(d, "abs", classes, xs, res)
+		let f = mir.Func{..mir.NewFunc("probe", 0, locals, mir.TUnit, []int{}, []mir.Ins{ins}, 0), MutArgs: []bool{}}
+		let p = mir.Program{Types: t, Funcs: []mir.Func{f}, Strs: []string{}, Entry: 0, Globals: []int{}, Inits: []int{}}
+		let u = StackUseOf(p, f)
+		let cc = mir.CCallOf(ins)
+		let cargs = externCArgsOf(cc, xs, uint32(0))
+		let px = externCPlanOf(objfmt.ArchX86_64, externCCallRegs{regs: regsX86}, cargs, false)
+		let pa = externCPlanOf(objfmt.ArchARM64, externCCallRegs{regs: regsArm}, cargs, false)
+		let want = if px.area > pa.area { px.area } else { pa.area }
+		ok = ok && px.bad == "" && pa.bad == "" && u.Area >= want
+	}
+	ok
+}
+
+// helperArea bounds what an emitted runtime routine (an equality, hash,
+// drop or bounds report) moves sp below its frame: the stack words of the
+// C calls it makes.
+let helperArea = 256
+
+// leafOps are the instructions whose code calls nothing (no function, no
+// closure, no runtime routine, no defect): a function of only these, on
+// integers and booleans, with a small frame, need not compare.
+func leafOp(t mir.Table, f mir.Func, ins mir.Ins) bool {
+	let op = ins.Op
+	if op == mir.OJump || op == mir.OBranch || op == mir.OLabel {
+		return true
+	}
+	if op == mir.OMove {
+		// a counted value's move counts it (a runtime call); a wide one may copy through one
+		let mt = if ins.D >= 0 { t.Types[f.Locals[ins.D]] } else { t.Types[mir.TUnit] }
+		return !mt.Desc.Drop && mt.Size <= 16
+	}
+	if op == mir.OConst || op == mir.OUn || op == mir.OBin {
+		if ins.D < 0 {
+			return false
+		}
+		let k = t.Types[f.Locals[ins.D]].Kind
+		let scalar = k == mir.KInt || k == mir.KUint || k == mir.KBool
+		if op != mir.OBin {
+			return scalar
+		}
+		let ak = if ins.A >= 0 { t.Types[f.Locals[ins.A]].Kind } else { k }
+		return scalar && (ak == mir.KInt || ak == mir.KUint || ak == mir.KBool) && ins.C != mir.BDiv && ins.C != mir.BRem && ins.C != mir.BShl && ins.C != mir.BShr
+	}
+	op == mir.ORet
+}
+
+// leafLimit is the most stack a function that need not compare may take
+// (NB2-MAIN-STACK ruling 2); the margin below the limit holds it.
+let leafLimit = 1024
+
+// exempt is whether f need not compare: it calls nothing (each of its
+// instructions is a leafOp, it returns in registers and pins no
+// captured slot) and its frame and return address fit leafLimit.
+func exempt(p mir.Program, f mir.Func) bool {
+	let s = shapeOf(p.Types, f.Result, f.Fails)
+	let (_, wb) = mutPlan(p.Types, f)
+	if s.Fails || !s.Regs || wb > 0 {
+		return false
+	}
+	for ins in f.Code {
+		if !leafOp(p.Types, f, ins) {
+			return false
+		}
+	}
+	let (_, frame) = frameOf(p.Types, f)
+	16+frame <= leafLimit
+}
+
+// stackGuard is the limit compare at the head of a routine that takes
+// use bytes below the sp it was called with: when sp - use is below
+// the running thread's stack limit (limitInto) the run ends with the stack-overflow
+// defect (ergo_stack_overflow), before any byte of the frame is written.
+// In a program that spawns (Ctx.steps) a task's stack grows in place, as
+// a goroutine's does: the slow path calls ergo_stack_grow_trap, which
+// keeps every register, doubles the fiber's writable stack and lowers
+// the limit (or ends the run with Go's stack overflow at its slot's low
+// end), and the compare runs again.
+// The limit's operand comes from limitInto alone. Scratch 0 and 1 hold
+// nothing at a routine's head.
+func stackGuard[E objfmt.Emitter](c mut Ctx, e mut E, use int) {
+	if !c.guard {
+		return
+	}
+	let ok = e.Label()
+	let again = if c.steps { e.Label() } else { ok }
+	if c.steps {
+		e.Place(again)
+	}
+	let t0 = scratch(*c, 0)
+	let t1 = scratch(*c, 1)
+	if c.hosted {
+		frameHostedLimitInto(c, e, t1, t0)
+	}
+	e.AddrOf(t0, stackOf(*e), -use)
+	if !c.hosted {
+		limitInto(c, e, t1)
+	}
+	e.Compare(t0, t1)
+	e.JumpIf(objfmt.CondHs, ok)
+	if c.steps {
+		e.Call(rtSym(c, "ergo_stack_grow_trap"))
+		e.Jump(again)
+	} else {
+		e.ArithImm(objfmt.ArithSub, stackOf(*e), 8)
+		e.Call(rtSym(c, "ergo_stack_overflow"))
+		e.Trap()
+	}
+	e.Place(ok)
+}
+
+// limitInto loads the stack limit into dst: the running thread block's
+// ErgoSchedTLS.stack_limit (compiler/nativeabi/thread.ergo; %fs:16 on
+// amd64), in one thread-pointer load. ergo_stack_start sets Main's, the
+// scheduler a fiber's at each switch (sched.c run_fiber), so a routine
+// compares against the limit of the stack it runs on.
+func limitInto[E objfmt.Emitter](c mut Ctx, e mut E, dst uint8) {
+	if c.target == DarwinArm64 {
+		e.LoadThreadTSD(dst, int(nativeabi.ThreadBlockSchedOff+nativeabi.SchedTLSStackLimitOff), rtSym(c, nativeabi.DarwinThreadBlockSymbol))
+		return
+	}
+	e.LoadThread(dst, int(nativeabi.ThreadBlockSchedOff+nativeabi.SchedTLSStackLimitOff))
+}
+
+// frameHostedSchedInto loads into dst the address of the running
+// thread's scheduler words in a hosted Linux image (Ctx.hosted;
+// compiler/nativeabi/thread.ergo, the hosted Linux form), with tmp
+// clobbered: the thread pointer's value (objfmt.ThreadPointer: %fs:0 on amd64,
+// mrs tpidr_el0 on arm64, where [tp+0] is the dtv) plus the offset the
+// hosted main published (nativeabi.HostedLinuxSchedSlotSymbol) is the
+// runtime's initial-exec ergo_sched_tls (nativeabi.HostedLinuxSlotOf).
+// sched.h's %fs:ergo_sched_tls@tpoff with the offset loaded in place of
+// the relocation.
+func frameHostedSchedInto[E objfmt.Emitter](c mut Ctx, e mut E, dst uint8, tmp uint8) {
+	objfmt.ThreadPointer(e, dst)
+	e.AddrSym(tmp, rtSym(c, nativeabi.HostedLinuxSchedSlotSymbol), uint64(0))
+	e.Load(tmp, tmp, 0, 8, false)
+	e.Arith(objfmt.ArithAdd, dst, tmp)
+}
+
+// frameHostedLimitInto is limitInto in a hosted Linux image: the
+// stack_limit word frameHostedSchedInto reaches, with tmp clobbered.
+// Three loads (%fs:0, the offset word, the limit) where the freestanding
+// form makes one (%fs:16).
+func frameHostedLimitInto[E objfmt.Emitter](c mut Ctx, e mut E, dst uint8, tmp uint8) {
+	frameHostedSchedInto(c, e, dst, tmp)
+	e.Load(dst, dst, int(nativeabi.HostedLinuxSchedStackLimitOff), 8, false)
+}
+
+// frameHostedCountStep is countStep in a hosted Linux image: the
+// steps_remaining word, reached in scratch 1, loses 1 in scratch 0, and
+// below zero the trap runs as in CountStep. Scratch 0 and 1 hold nothing
+// where a count stands (a prologue after its guard, a back-edge after its
+// compare), and the flags are clobbered as there.
+func frameHostedCountStep[E objfmt.Emitter](c mut Ctx, e mut E) {
+	let t0 = scratch(*c, 0)
+	let t1 = scratch(*c, 1)
+	let off = int(nativeabi.HostedLinuxSchedStepsOff)
+	frameHostedSchedInto(c, e, t1, t0)
+	e.Load(t0, t1, off, 8, true)
+	e.ArithImm(objfmt.ArithSub, t0, 1)
+	e.Store(t0, t1, off, 8)
+	let skip = e.Label()
+	e.CompareImm(t0, 0)
+	e.JumpIf(objfmt.CondGe, skip)
+	e.Call(rtSym(c, nativeabi.StepsTrapSymbol))
+	e.Place(skip)
+}
+
+// backEdge is whether a jump to label l goes back: l is placed already
+// in the function being emitted (Ctx.placed), so the jump closes a loop.
+func backEdge(c Ctx, l int) bool { c.placed[l] }
+
+// countStep counts one reduction in a program that spawns (Ctx.steps):
+// the running thread block's steps_remaining (nativeabi.SchedTLSStepsOff,
+// %fs:8) loses 1, and below zero ergo_steps_trap (nativeabi.
+// StepsTrapSymbol) keeps every register and calls ergo_steps_slow, which
+// yields when the fiber's grant (nativeabi.SchedQuantum) is spent. A
+// loop's back-edge and a non-leaf prologue count (docs/decisions.md,
+// q12), so a fiber that neither parks nor returns still lets the others
+// run. A program that spawns nothing emits no count and names no trap.
+func countStep[E objfmt.Emitter](c mut Ctx, e mut E) {
+	if !c.steps {
+		return
+	}
+	if c.hosted {
+		frameHostedCountStep(c, e)
+		return
+	}
+	if c.target == DarwinArm64 {
+		e.CountStepTSD(int(nativeabi.ThreadBlockSchedOff+nativeabi.SchedTLSStepsOff), rtSym(c, nativeabi.DarwinThreadBlockSymbol), rtSym(c, nativeabi.StepsTrapSymbol))
+		return
+	}
+	e.CountStep(int(nativeabi.ThreadBlockSchedOff+nativeabi.SchedTLSStepsOff), rtSym(c, nativeabi.StepsTrapSymbol))
+}
+
+// funcUse is the bytes function f's code takes below the sp it is
+// called with: the return address's word, the saved frame pointer, the
+// frame and the most its code moves sp below the frame.
+func funcUse(p mir.Program, f mir.Func) int {
+	let u = StackUseOf(p, f)
+	16 + u.Frame + u.Area
+}
+
+// subArea moves the stack pointer down by n bytes, a call's area of
+// arguments, write-back and result buffer; the routine's prologue
+// compare counted it.
+func subArea[E objfmt.Emitter](c Ctx, e mut E, n int) {
+	if n <= 0 {
+		return
+	}
+	e.ArithImm(objfmt.ArithSub, stackOf(*e), n)
+}
+
+// spDepth reads x86-64 code as the routine's prologue left it and
+// answers the most bytes below the sp it was called with that its code
+// moves sp to on any straight-line run: the return address's word, push
+// rbp (0x55 at the head), and each sub rsp, imm32 (48 81 ec) and add rsp,
+// imm32 (48 81 c4), never above the frame once opened. The emitter moves
+// sp by these forms only. 0 when the code does not open with them.
+func spDepth(code []byte) int {
+	let mut i = 0
+	let mut d = 8
+	let mut most = 8
+	let mut floor = 8
+	for i < code.Len() {
+		if code[i] == byte(0x55) && floor == 8 && i+4 <= code.Len() && code[i+1] == byte(0x48) && code[i+2] == byte(0x89) && code[i+3] == byte(0xe5) {
+			d = 16
+			floor = 16
+			i = i + 4
+			if i+7 <= code.Len() && code[i] == byte(0x48) && code[i+1] == byte(0x81) && code[i+2] == byte(0xec) {
+				d = d + int(bits.Signed32(le32(code, i+3)))
+				floor = d
+				i = i + 7
+			}
+		} else if i+7 <= code.Len() && code[i] == byte(0x48) && code[i+1] == byte(0x81) && (code[i+2] == byte(0xec) || code[i+2] == byte(0xc4)) {
+			let n = int(bits.Signed32(le32(code, i+3)))
+			d = if code[i+2] == byte(0xec) { d + n } else { if d-n < floor { floor } else { d - n } }
+			i = i + 7
+		} else {
+			i = i + 1
+		}
+		if d > most {
+			most = d
+		}
+	}
+	most
+}
+
+// guardUse is the use a routine's prologue compares: the displacement of
+// its first lea r10, [rsp+disp32] (4c 8d 94 24), negated; -1 when it has
+// none.
+func guardUse(code []byte) int {
+	let mut i = 0
+	for i+8 <= code.Len() {
+		if code[i] == byte(0x4c) && code[i+1] == byte(0x8d) && code[i+2] == byte(0x94) && code[i+3] == byte(0x24) {
+			return -int(bits.Signed32(le32(code, i+4)))
+		}
+		i = i + 1
+	}
+	-1
+}
+
+func le32(b []byte, at int) uint32 {
+	uint32(b[at]) | uint32(b[at+1])<<8 | uint32(b[at+2])<<16 | uint32(b[at+3])<<24
+}
+
+// frameTpRun runs code, the hosted limit read frameHostedLimitInto emitted
+// for arm64 with its relocations rels, on a thread whose tpidr_el0 is tp,
+// with the published offset word pub at address sym (the symbol want that
+// rels name): it is the address the last load read, and false when an
+// instruction is outside the forms such a read encodes to, or when a load
+// before the last read anything but the published word (the dtv at
+// [tp+0] among them).
+func frameTpRun(code []byte, rels []objfmt.AsmReloc, want uint32, tp uint64, pub uint64, sym uint64) (uint64, bool) {
+	let mut x = []uint64{}
+	for k in 0..32 {
+		x = x.Append(uint64(0x5eed0000) + uint64(k))
+	}
+	let mut last = uint64(0)
+	let mut loads = 0
+	let mut pc = 0
+	for pc+4 <= code.Len() {
+		let w = objfmt.ReadU32At(code, pc) catch {
+		case objfmt.Short:
+			return (uint64(0), false)
+		}
+		let mut rel = -1
+		for k, r in rels {
+			if int(r.Off) == pc && r.Sym == want {
+				rel = k
+			}
+		}
+		if (w & ^uint32(31)) == uint32(0xD53BD040) {
+			x[int(w&uint32(31))] = tp
+		} else {
+			let i = objfmt.DecodeA64(w) catch {
+			case objfmt.NotA64:
+				return (uint64(0), false)
+			}
+			if i.Rd == uint8(31) || i.Rn == uint8(31) {
+				return (uint64(0), false)
+			}
+			if i.Form == objfmt.A64Adrp && rel >= 0 && rels[rel].Kind == objfmt.RelocArm64Page21 {
+				x[int(i.Rd)] = sym & ^uint64(0xfff)
+			} else if i.Form == objfmt.A64AddImm && rel >= 0 && rels[rel].Kind == objfmt.RelocArm64PageOff12 {
+				x[int(i.Rd)] = x[int(i.Rn)] + (sym & uint64(0xfff))
+			} else if i.Form == objfmt.A64AddImm && rel < 0 && i.Imm2 == 0 {
+				x[int(i.Rd)] = x[int(i.Rn)] + uint64(i.Imm)
+			} else if i.Form == objfmt.A64AddReg && rel < 0 {
+				x[int(i.Rd)] = x[int(i.Rn)] + x[int(i.Rm)]
+			} else if i.Form == objfmt.A64LdrOff && rel < 0 && i.Imm2 == 3 {
+				if loads > 0 && last != sym {
+					return (uint64(0), false)
+				}
+				last = x[int(i.Rn)] + uint64(i.Imm)
+				loads = loads + 1
+				x[int(i.Rd)] = if last == sym { pub } else { uint64(0xd7) << uint64(40) }
+			} else {
+				return (uint64(0), false)
+			}
+		}
+		pc = pc + 4
+	}
+	(last, loads > 0)
+}
+
+// FrameHostedArm64ReadsTheSchedWordsThroughTls: a linux/arm64 hosted
+// prologue's stack-limit read, run on a thread of any tpidr_el0 value
+// with any published slot offset (ergo_linux_sched_offset), loads the
+// limit from tp + that offset + the hosted sched block's stack_limit
+// offset, and reads nothing else but the published word on the way:
+// not [tp+0], which glibc's aarch64 TLS keeps as the dtv.
+law FrameHostedArm64ReadsTheSchedWordsThroughTls(seed int) {
+	let p = mir.Program{Types: mir.NewTable(), Funcs: []mir.Func{}, Strs: []string{}, Entry: 0, Globals: []int{}, Inits: []int{}}
+	let mut c = newCtx(p)
+	c.arch = objfmt.ArchARM64
+	c.regs = archRegs(objfmt.ArchARM64)
+	c.target = LinuxArm64
+	c.hosted = true
+	let want = rtSym(&c, nativeabi.HostedLinuxSchedSlotSymbol)
+	let mut a = objfmt.NewArm64Asm()
+	frameHostedLimitInto(&c, &a, objfmt.A64X0, objfmt.A64X9)
+	let (code, rels) = a.Finish() catch {
+	case objfmt.UndefinedLabel:
+		return false
+	case objfmt.Unencodable:
+		return false
+	}
+	let s = uint64(bits.Unsigned64(int64(seed)))
+	let tp = (uint64(0x7f00) << uint64(32)) | ((s * uint64(2654435761)) & uint64(0xfffffff0))
+	let pub = ((s>>uint64(7))&uint64(0xfff))*uint64(16) + uint64(16)
+	let sym = uint64(0x4a0000) + ((s >> uint64(3)) & uint64(0xff8))
+	let (last, ok) = frameTpRun(code, rels, want, tp, pub, sym)
+	ok && last == tp+pub+uint64(nativeabi.HostedLinuxSchedStackLimitOff)
+}

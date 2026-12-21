@@ -1,0 +1,11 @@
+// A conversion to a generic function type (collections.Seq[int]) is an
+// IndexExpr the checker records no instance for, so fromcheck has no type
+// to lower (checker ask 21; fromcheck/seqs.ergo:287).
+import collections
+
+func Main(argc int) int {
+	let s = collections.Seq[int](func(yield func(v int) bool) {
+		yield(7)
+	})
+	collections.Collect(s)[0]
+}

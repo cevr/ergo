@@ -1,0 +1,5 @@
+import strings
+import strings // want S108 "is imported twice"
+import strconv // want S110 "is imported and not used"
+
+func Upper(x string) string { strings.ToUpper(x) }

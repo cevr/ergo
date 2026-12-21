@@ -1,0 +1,110 @@
+import fs
+import option
+
+// FSLockOps implements LockOps purely over fs.Durable without requiring go.Foreign.
+type FSLockOps {
+	host fs.Durable,
+} implements LockOps
+
+// NewFSLockOps wraps host as a pure-Ergo LockOps provider.
+func NewFSLockOps(host fs.Durable) FSLockOps {
+	FSLockOps{host: host}
+}
+
+// CreateExclusive creates lockPath if absent, failing LockHeld if already present.
+func CreateExclusive(l FSLockOps, lockPath string) fails LockHeld | PathInvalid {
+	let f = l.host.CreateNew(lockPath, fs.Shared()) catch {
+	case fs.Exists:
+		return LockHeld{Path: lockPath}
+	case fs.NotFound as e:
+		return PathInvalid{Path: lockPath, Reason: e.Path}
+	case fs.Denied as e:
+		return PathInvalid{Path: lockPath, Reason: e.Path}
+	case fs.Failed as e:
+		return PathInvalid{Path: lockPath, Reason: e.Reason}
+	}
+	f.Close()
+}
+
+// WriteLock writes staged payload bytes into lockPath.
+func WriteLock(l FSLockOps, lockPath string, data string) fails NotHeld | PathInvalid {
+	let f = l.host.OpenExisting(lockPath) catch {
+	case fs.NotFound:
+		return NotHeld{Path: lockPath}
+	case fs.Denied as e:
+		return PathInvalid{Path: lockPath, Reason: e.Path}
+	case fs.Failed as e:
+		return PathInvalid{Path: lockPath, Reason: e.Reason}
+	}
+	f.Write(data) catch {
+	case fs.Denied as e:
+		return PathInvalid{Path: lockPath, Reason: e.Path}
+	case fs.Failed as e:
+		return PathInvalid{Path: lockPath, Reason: e.Reason}
+	}
+	f.Close()
+}
+
+// SyncFile flushes lockPath's data and metadata through fs.Durable.
+func SyncFile(l FSLockOps, lockPath string) fails SyncFailed {
+	l.host.SyncFile(lockPath) catch {
+	case fs.NotFound as e:
+		return SyncFailed{Path: lockPath, Reason: e.Path}
+	case fs.Denied as e:
+		return SyncFailed{Path: lockPath, Reason: e.Path}
+	case fs.Failed as e:
+		return SyncFailed{Path: lockPath, Reason: e.Reason}
+	}
+}
+
+// RenamePublish atomically renames lockPath onto targetPath via fs.Rename.
+func RenamePublish(l FSLockOps, lockPath string, targetPath string) fails PublishFailed {
+	l.host.Rename(lockPath, targetPath) catch {
+	case fs.NotFound as e:
+		return PublishFailed{Path: targetPath, Reason: e.Path}
+	case fs.Denied as e:
+		return PublishFailed{Path: targetPath, Reason: e.Path}
+	case fs.Failed as e:
+		return PublishFailed{Path: targetPath, Reason: e.Reason}
+	case fs.CrossDevice as e:
+		return PublishFailed{Path: targetPath, Reason: e.To}
+	}
+}
+
+// RemoveLock unlinks lockPath via fs.Remove.
+func RemoveLock(l FSLockOps, lockPath string) fails NotHeld {
+	l.host.Remove(lockPath) catch {
+	case fs.NotFound, fs.Denied, fs.Failed:
+		return NotHeld{Path: lockPath}
+	}
+}
+
+// SyncDir flushes dirPath's directory entries through fs.Durable.
+func SyncDir(l FSLockOps, dirPath string) fails DirSyncUncertain {
+	l.host.SyncDir(dirPath) catch {
+	case fs.NotFound as e:
+		return DirSyncUncertain{Path: dirPath, Reason: e.Path}
+	case fs.Denied as e:
+		return DirSyncUncertain{Path: dirPath, Reason: e.Path}
+	case fs.Failed as e:
+		return DirSyncUncertain{Path: dirPath, Reason: e.Reason}
+	}
+}
+
+// ReadTarget reads targetPath if present.
+func ReadTarget(l FSLockOps, targetPath string) option.Option[string] {
+	let data = l.host.ReadFile(targetPath) catch {
+	case fs.NotFound, fs.Denied, fs.Failed:
+		return option.None
+	}
+	option.Some[string]{Value: data}
+}
+
+// LockExists reports whether lockPath exists on disk.
+func LockExists(l FSLockOps, lockPath string) bool {
+	let _ = l.host.Lstat(lockPath) catch {
+	case fs.NotFound, fs.Denied, fs.Failed:
+		return false
+	}
+	true
+}

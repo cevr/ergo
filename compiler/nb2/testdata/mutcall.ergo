@@ -1,0 +1,64 @@
+// mutcall is an oracle program for mut parameters: writes through mut
+// arguments (nested places, slice elements, a call that fails after it
+// writes) reach the caller on both exits, in the plain and the SSA form
+// (mir.Func.Outs). nb2agree runs it with -pkg mutcall=….
+// Acc is a counter.
+type Acc { n int, k int }
+
+// Box holds counters.
+type Box { a Acc, xs []Acc, tag string }
+
+// Bad is a failure.
+type Bad { at int }
+
+func bump(a mut Acc, by int) {
+	a.n = a.n + by
+	a.k = a.k + 1
+}
+
+func twice(a mut Acc) {
+	bump(&a, 2)
+	bump(a, 3)
+}
+
+func inc(x mut int) { *x = *x + 1 }
+
+func partial(a mut Acc) int fails Bad {
+	a.n = a.n + 100
+	if a.n > 50 {
+		return Bad{at: a.n}
+	}
+	a.n
+}
+
+func tryIt(a mut Acc) int {
+	partial(&a) catch {
+	case Bad as b:
+		b.at + 1
+	}
+}
+
+func nested(b mut Box) int {
+	bump(&b.a, 10)
+	bump(&b.xs[1], 20)
+	inc(&b.xs[0].k)
+	b.xs[1].n = b.xs[1].n * 2
+	let r = partial(&b.xs[0]) catch {
+	case Bad as e:
+		e.at
+	}
+	r + tryIt(&b.a)
+}
+
+// Main writes the counts.
+func Main(argc int) string {
+	let mut a = Acc{n: argc, k: 0}
+	twice(&a)
+	let mut x = 5
+	inc(&x)
+	inc(&x)
+	let r = tryIt(&a)
+	let mut b = Box{a: Acc{n: 1, k: 1}, xs: []Acc{Acc{n: 2, k: 2}, Acc{n: 3, k: 3}}, tag: "t"}
+	let s = nested(&b)
+	"\(a.n) \(a.k) \(x) \(r) \(b.a.n) \(b.a.k) \(b.xs[0].n) \(b.xs[0].k) \(b.xs[1].n) \(b.xs[1].k) \(s)\n"
+}

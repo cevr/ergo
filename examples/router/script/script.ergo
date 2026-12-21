@@ -1,0 +1,386 @@
+// Package script plays a script of clients, the operator, messages and
+// faults against the router, and shows what it does, line by line. The
+// router runs as one supervised durable actor over a journal: it keeps
+// the route table, and while it is idle it carries messages by the table
+// with a courier child per route, each in a host of its state.
+
+import actor
+import journal
+import machines
+import option
+import queue
+import router/route
+import strings
+import sync
+import tasks
+import testing
+import time
+
+// Command is a line of the script: a signal to the router; a message to
+// carry; Drop, which makes the registry drop its next check (a defect
+// that restarts the router); or Restart, which stops the router and opens
+// a new one from the journal, as a new process would.
+type Command = Send{Signal route.Signal} | Post{Topic string, Body string} | Drop{} | Restart{}
+
+// Budget is how many restarts the supervisor makes after a defect: a
+// dropped check's or a crashed courier's.
+let Budget = 3
+
+// Read reads the lines of a script. Each line is one of
+//
+//	route ID TOPIC DEST   a client asks to route TOPIC to DEST
+//	remove ID TOPIC       a client asks to remove the route of TOPIC
+//	abort ID              the client of ID aborts it
+//	yes, no               the operator answers the question
+//	send TOPIC BODY       a message of TOPIC to carry ("crash" crashes
+//	                      its courier)
+//	drop                  the registry drops its next check
+//	restart               the router stops and opens again
+//
+// A blank line or a line that starts with # is skipped.
+func Read(lines []string) []Command fails testing.BadLine {
+	let mut out = []Command{}
+	for i, line in lines {
+		let n = i + 1
+		let text = strings.TrimSpace(line)
+		let w = strings.Fields(text)
+		if w.Len() == 0 || strings.HasPrefix(text, "#") {
+			continue
+		}
+		out = out.Append(try commandOf(n, w))
+	}
+	out
+}
+
+func commandOf(n int, w []string) Command fails testing.BadLine {
+	match w[0] {
+	case "route":
+		if w.Len() != 4 {
+			return testing.BadLine{Line: n, Why: "route is route ID TOPIC DEST"}
+		}
+		Send{Signal: route.Submit{Request: route.Request{ID: try testing.LineInt(n, w[1]), Change: route.Add{Topic: w[2], Dest: w[3]}}}}
+	case "remove":
+		if w.Len() != 3 {
+			return testing.BadLine{Line: n, Why: "remove is remove ID TOPIC"}
+		}
+		Send{Signal: route.Submit{Request: route.Request{ID: try testing.LineInt(n, w[1]), Change: route.Remove{Topic: w[2]}}}}
+	case "abort":
+		if w.Len() != 2 {
+			return testing.BadLine{Line: n, Why: "abort takes the ID"}
+		}
+		Send{Signal: route.Abort{ID: try testing.LineInt(n, w[1])}}
+	case "yes":
+		Send{Signal: route.Reply{Yes: true}}
+	case "no":
+		Send{Signal: route.Reply{Yes: false}}
+	case "send":
+		if w.Len() != 3 {
+			return testing.BadLine{Line: n, Why: "send is send TOPIC BODY"}
+		}
+		Post{Topic: w[1], Body: w[2]}
+	case "drop":
+		Drop
+	case "restart":
+		Restart
+	case _:
+		testing.BadLine{Line: n, Why: "unknown word \(w[0])"}
+	}
+}
+
+// Recover is the router's state from the journal j: its snapshot, or the
+// router's initial state, with the signals after it replayed by the pure
+// step (machines.From), which needs the step's row only, none here
+// (fumb-e; it was the work's Registry too, finding G5). A signal that does
+// not commit is a journal of another router.
+func Recover(j journal.Journal[route.Router, route.Signal]) route.Router fails journal.Failed {
+	let log = try j.Load()
+	let from = match log.Snapshot {
+	case option.Some[route.Router] as s:
+		s.Value
+	case option.None:
+		route.Initial
+	}
+	let o = machines.From(route.Routing, from, log.Signals) catch {
+	case machines.Rejected as r:
+		return journal.Failed{Reason: "signal \(r.At) of the journal is rejected"}
+	}
+	match o {
+	case machines.Running[route.Router, route.Output] as r:
+		r.State
+	case machines.Finished[route.Router, route.Output]:
+		journal.Failed{Reason: "the journal ends the router"}
+	}
+}
+
+// Open runs the router as an actor under supervision over j: it starts
+// in the state j recovers, keeps each committed signal in j before anyone
+// sees it, and after a defect restarts (Budget times) in the state j
+// recovers then, never in the crashed one's memory. sink gets the
+// questions.
+func Open(j journal.Journal[route.Router, route.Signal], sink own func(o route.Output)) actor.Actor[route.Router, route.Signal, machines.Decision[route.Router, route.Output]] fails journal.Failed needs route.Registry | time.Scheduler {
+	try OpenLive(j, sink, func() defects {})
+}
+
+// OpenLive is Open with a live work hook run before each Registry.Check so a
+// fault-injection script can trigger a deliberate defect independently of
+// route.Unknown.
+func OpenLive(j journal.Journal[route.Router, route.Signal], sink own func(o route.Output), beforeCheck own func() defects) actor.Actor[route.Router, route.Signal, machines.Decision[route.Router, route.Output]] fails journal.Failed needs route.Registry | time.Scheduler {
+	let kept = sync.NewRef(0)
+	let live = actor.LiveWithWork(route.Routing, route.LiveWork(beforeCheck))
+	try actor.SuperviseDurableLive(live, 8, sink, tasks.Restart{Limit: Budget}, func() option.Option[route.Router] fails journal.Failed {
+		kept.Set((try j.Load()).Signals.Len())
+		option.Some[route.Router]{Value: try Recover(j)}
+	}, func(prev route.Router, next route.Router, sig route.Signal) fails journal.Failed {
+		j.Append(sig, kept.Get()) catch {
+		case journal.Stale as s:
+			return journal.Failed{Reason: "another router kept signals: \(s.Expected) expected, \(s.Actual) kept"}
+		case journal.Failed as f:
+			return f
+		}
+		kept.Update(func(n int) int { n + 1 })
+	})
+}
+
+// Play runs the commands against a router over j, and is what it shows:
+// each command; each state the router commits after it until one that
+// checks nothing; the questions it tells (!), the answers it gives (=)
+// and what it refuses (?); the table of each idle entry once its
+// couriers run, and each message a courier carries (->). drop runs the
+// registry's arm.
+func Play(cmds []Command, j journal.Journal[route.Router, route.Signal], drop func()) []string fails journal.Failed needs route.Registry | time.Scheduler {
+	try PlayWith(cmds, j, drop, func() defects {})
+}
+
+// PlayWith is Play with a live fault-injection hook run before each
+// Registry.Check.
+func PlayWith(cmds []Command, j journal.Journal[route.Router, route.Signal], drop func(), beforeCheck own func() defects) []string fails journal.Failed needs route.Registry | time.Scheduler {
+	let said = queue.New[route.Output](8)
+	let sink = func(o route.Output) {
+		said.Push(o) catch {
+		case queue.Closed:
+		}
+	}
+	let mut a = try OpenLive(j, sink, beforeCheck)
+	let mut lines = []string{"  \(route.Name(a.State()))"}
+	let mut told = 0
+	let mut restarts = 0
+	let mut used = "?"
+	// use shows the table of an idle router whose table changed since the
+	// last one shown, once each route's courier runs: the router shows an
+	// entry only after its work filled the entry's hosts, so each Get
+	// gives a running courier.
+	let use = func() {
+		let s = a.State()
+		let lanes = match s {
+		case route.Idle as i:
+			i.Lanes
+		case _:
+			return
+		}
+		let t = route.BoardOf(s).Table
+		if route.TableText(t) == used {
+			return
+		}
+		used = route.TableText(t)
+		for l in lanes {
+			let _ = l.Courier.Get() catch {
+			case actor.Stopped:
+				lines = lines.Append("  ?? the courier of \(l.Route.Topic) is stopped")
+				return
+			}
+		}
+		lines = lines.Append("  couriers: \(used)")
+	}
+	// follow runs act, which says whether a state commits, and shows each
+	// state the router commits after it until one that runs no work, then
+	// the questions and the new answers. Changes begins before act, so no
+	// state is missed; it holds 64 at most, and says how many it dropped
+	// if the script fell further behind. Changes goes on across a restart:
+	// the recovered incarnation's first state is one more change, after
+	// the restart line.
+	let follow = func(act func() bool) {
+		let mut first = true
+		for c in actor.Changes(a, 64) {
+			if first {
+				first = false
+				if !act() {
+					break
+				}
+				continue
+			}
+			let st = match c {
+			case actor.Changed[route.Router] as x:
+				x.State
+			case actor.Overflowed as o:
+				lines = lines.Append("  ?? \(o.Missed) states dropped")
+				continue
+			}
+			if actor.Restarts(a) > restarts {
+				restarts = actor.Restarts(a)
+				lines = lines.Append("  restarted (\(restarts) of \(Budget)) from the journal")
+			}
+			lines = lines.Append("  \(route.Name(st))")
+			if !route.Busy(st) {
+				break
+			}
+		}
+		let s = a.State()
+		let mut more = true
+		for more {
+			match said.Poll() {
+			case option.Some[route.Output] as o:
+				lines = lines.Append(OutputText(o.Value))
+			case option.None:
+				more = false
+			}
+		}
+		let all = route.BoardOf(s).Answers
+		for i in told..all.Len() {
+			lines = lines.Append("  = #\(all[i].ID) \(route.AnswerText(all[i].Answer))")
+		}
+		told = all.Len()
+		use()
+	}
+	// post carries body on the courier of topic, which the client names
+	// by its lane's host, and waits until the router tells it. A
+	// courier's crash ends the router's incarnation: the supervisor
+	// restarts it from the journal, and the recovered idle entry starts
+	// new couriers in the hosts the replay made.
+	let post = func(topic string, body string) {
+		let lane = match route.LaneOf(a.State(), topic) {
+		case option.Some[route.Lane] as l:
+			l.Value
+		case option.None:
+			lines = lines.Append("  ? no route for \(topic)")
+			return
+		}
+		let courier = lane.Courier.Get() catch {
+		case actor.Stopped:
+			lines = lines.Append("  ? the courier of \(topic) is stopped")
+			return
+		}
+		let before = actor.Restarts(a)
+		courier.Ask(route.Message{Body: body}) catch {
+		case actor.Stopped:
+			let _ = actor.WaitFor(a, func(s route.Router) bool { actor.Restarts(a) > before }) catch {
+			case actor.Stopped:
+				lines = lines.Append("  ?? the router is stopped")
+				return
+			}
+			restarts = actor.Restarts(a)
+			lines = lines.Append("  the courier of \(topic) crashed; restarted (\(restarts) of \(Budget)) from the journal")
+			used = "?"
+			use()
+			return
+		}
+		for {
+			let o = said.Pop() catch {
+			case queue.Closed:
+				lines = lines.Append("  ?? the router is stopped")
+				return
+			}
+			lines = lines.Append(OutputText(o))
+			match o {
+			case route.Delivered:
+				return
+			case route.Question:
+			}
+		}
+	}
+	use()
+	for c in cmds {
+		match c {
+		case Send as e:
+			lines = lines.Append("> \(SignalText(e.Signal))")
+			follow(func() bool {
+				let r = a.Ask(e.Signal) catch {
+				case actor.Stopped:
+					lines = lines.Append("  ? the router is stopped")
+					return false
+				}
+				match r {
+				case machines.Reject:
+					lines = lines.Append("  ? \(Refusal(e.Signal))")
+					false
+				case machines.Ignore:
+					false
+				case _:
+					true
+				}
+			})
+		case Post as p:
+			lines = lines.Append("> send \(p.Topic) \(p.Body)")
+			post(p.Topic, p.Body)
+		case Drop:
+			lines = lines.Append("> drop")
+			drop()
+		case Restart:
+			lines = lines.Append("> restart")
+			let before = route.Name(a.State())
+			a.Stop()
+			let log = try j.Load()
+			a = try OpenLive(j, sink, beforeCheck)
+			restarts = 0
+			let after = route.Name(a.State())
+			lines = lines.Append("  replayed \(log.Signals.Len()) signals: \(after)")
+			if after != before {
+				lines = lines.Append("  ?? the replay is not the router that stopped: \(before)")
+			}
+			// The replay made the idle entry's hosts again, empty; the
+			// recovered entry's work started new couriers in them.
+			used = "?"
+			use()
+		}
+	}
+	lines = lines.Append("end: \(route.TableText(route.BoardOf(a.State()).Table)), \(told) answers")
+	a.Stop()
+	said.End()
+	lines
+}
+
+// OutputText is the line of what the router tells: a question (!) or a
+// message a courier carried (->).
+func OutputText(o route.Output) string {
+	match o {
+	case route.Question as q:
+		"  ! #\(q.ID): \(q.Text)"
+	case route.Delivered as m:
+		"  \(m.Topic) -> \(m.Dest): \(m.Body)"
+	}
+}
+
+// SignalText is the words of a script's signal.
+func SignalText(s route.Signal) string {
+	match s {
+	case route.Submit as r:
+		"#\(r.Request.ID) \(route.ChangeText(r.Request.Change))"
+	case route.Abort as a:
+		"abort #\(a.ID)"
+	case route.Reply as y:
+		if y.Yes { "yes" } else { "no" }
+	case route.Checked:
+		"checked"
+	case route.Unknown:
+		"unknown"
+	case route.Told:
+		"told"
+	}
+}
+
+// Refusal is why the router rejects s.
+func Refusal(s route.Signal) string {
+	match s {
+	case route.Submit as r:
+		"#\(r.Request.ID) is taken"
+	case route.Abort as a:
+		"#\(a.ID) is not open"
+	case route.Reply:
+		"no question is open"
+	case route.Checked:
+		"no check runs"
+	case route.Unknown:
+		"no check runs"
+	case route.Told:
+		"no courier runs"
+	}
+}

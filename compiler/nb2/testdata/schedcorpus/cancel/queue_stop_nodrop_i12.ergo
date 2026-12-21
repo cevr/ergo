@@ -1,0 +1,40 @@
+// queue_stop_nodrop_i12: docs/spec/runtime.md, I1 rule 2 (delivered values): a stop never separates a
+// hand-off from the operation that receives its value, and a stop before the hand-off delivers nothing.
+// The item is delivered once or not at all, never dropped after delivery and never duplicated.
+import queue
+import sync
+import task
+
+// relay hands one value from q to out in one statement, so a stop falls before the take or after the
+// hand-off, never between them; it then waits, so the stop ends this task while it still runs.
+func relay(q queue.Queue[int], out queue.Queue[int], gate sync.Latch) {
+	out.Push(q.Pop() catch { case queue.Closed: -1 }) catch { case queue.Closed: }
+	sync.Await(gate)
+}
+
+func first(q queue.Queue[int]) string {
+	match q.Poll() {
+	case Some as s:
+		"\(s.Value)"
+	case None:
+		"none"
+	}
+}
+
+func Main(argc int) string {
+	let q = queue.New[int](0)
+	let out = queue.New[int](1)
+	let gate = sync.NewLatch()
+	let consumer = task.Go() { relay(q, out, gate) }
+	q.Push(7) catch { case queue.Closed: }
+	consumer.Stop()
+	let got = first(out)
+	let again = first(out)
+	let lost = queue.New[int](0)
+	let producer = task.Go() {
+		lost.Push(8) catch { case queue.Closed: }
+		0
+	}
+	producer.Stop()
+	"\(got) \(again) \(first(lost))\n"
+}

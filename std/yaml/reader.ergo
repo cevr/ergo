@@ -1,0 +1,264 @@
+import codec
+import strconv
+import sync
+
+// law-exempt: only readerAt makes a reader, from a parsed table, so a law cannot draw one; the package laws (AgreesWithJSON, SpecFormsRead) hold its reads through Decode.
+type readerState { t table, pos int, rootEnd int, colls []int, ends []int, resumes []int, froms []int }
+
+// reader walks a parsed table for the prelude's Reader. Its place is in a
+// Ref, so every copy is one reader and the record is a codec.Reader that
+// can be returned, stored and walked.
+type reader { st sync.Ref[readerState] } implements codec.Reader
+
+func readerAt(t table, root int) reader {
+	reader{st: sync.NewRef[readerState](readerState{t: t, pos: root, rootEnd: t.next[root], colls: []int{}, ends: []int{}, resumes: []int{}, froms: []int{}})}
+}
+
+func deref(t table, i int) int { if t.kind[i] == kindAlias { t.target[i] } else { i } }
+
+func curEnd(s readerState) int { if s.ends.Len() > 0 { s.ends[s.ends.Len()-1] } else { s.rootEnd } }
+
+func nodeOf(s readerState) int { if s.pos >= curEnd(s) { -1 } else { deref(s.t, s.pos) } }
+
+func segment(t table, coll int, child int) string {
+	let end = t.next[coll]
+	if child >= end {
+		return ""
+	}
+	let mut i = coll + 1
+	if t.kind[coll] == kindSeq {
+		let mut k = 0
+		for i < child {
+			i = t.next[i]
+			k += 1
+		}
+		return "[" + strconv.Itoa(k) + "]"
+	}
+	for i < end {
+		let v = t.next[i]
+		let after = t.next[v]
+		if child < after {
+			return "." + t.text[deref(t, i)]
+		}
+		i = after
+	}
+	""
+}
+
+func pathOf(s readerState) string {
+	let mut out = "$"
+	for i in 0..s.colls.Len() {
+		let child = if i+1 < s.colls.Len() { s.froms[i+1] } else { s.pos }
+		out = out + segment(s.t, s.colls[i], child)
+	}
+	out
+}
+
+func Path(r reader) string { pathOf(r.st.Get()) }
+
+func wrongOf(s readerState, want string) codec.WireWrongKind { codec.WireWrongKind{Path: pathOf(s), Want: want} }
+
+func TakeNull(r reader) bool {
+	let mut s = r.st.Get()
+	let n = nodeOf(s)
+	if n >= 0 && s.t.kind[n] == kindNull {
+		s.pos = s.t.next[s.pos]
+		r.st.Set(s)
+		return true
+	}
+	false
+}
+
+func Peek(r reader) codec.WireKind {
+	let s = r.st.Get()
+	let n = nodeOf(s)
+	if n < 0 {
+		return codec.WireEnd
+	}
+	let k = s.t.kind[n]
+	if k == kindNull { return codec.WireNull }
+	if k == kindBool { return codec.WireBool }
+	if k == kindInt || k == kindFloat { return codec.WireNumber }
+	if k == kindSeq { return codec.WireList }
+	if k == kindMap { return codec.WireObject }
+	codec.WireString
+}
+
+func Number(r reader) string fails codec.WireWrongKind {
+	let mut s = r.st.Get()
+	let n = nodeOf(s)
+	if n >= 0 && s.t.kind[n] == kindInt {
+		let text = s.t.text[n]
+		let t = readInt(text)
+		if t.Fits || t.Decimal {
+			s.pos = s.t.next[s.pos]
+			r.st.Set(s)
+			return intSpelling(text)
+		}
+	}
+	if n >= 0 && s.t.kind[n] == kindFloat && !isSpecialFloat(s.t.text[n]) {
+		s.pos = s.t.next[s.pos]
+		r.st.Set(s)
+		return floatSpelling(s.t.text[n])
+	}
+	wrongOf(s, "a number")
+}
+
+func Bool(r reader) bool fails codec.WireWrongKind {
+	let mut s = r.st.Get()
+	let n = nodeOf(s)
+	if n >= 0 && s.t.kind[n] == kindBool {
+		s.pos = s.t.next[s.pos]
+		r.st.Set(s)
+		return boolText(s.t.text[n])
+	}
+	wrongOf(s, "a boolean")
+}
+
+func Int(r reader) int64 fails codec.WireWrongKind {
+	let mut s = r.st.Get()
+	let n = nodeOf(s)
+	if n >= 0 && s.t.kind[n] == kindInt {
+		let (v, ok) = intOf(s.t.text[n])
+		if ok {
+			s.pos = s.t.next[s.pos]
+			r.st.Set(s)
+			return v
+		}
+	}
+	wrongOf(s, "an integer")
+}
+
+func Uint(r reader) uint64 fails codec.WireWrongKind {
+	let mut s = r.st.Get()
+	let n = nodeOf(s)
+	if n >= 0 && s.t.kind[n] == kindInt {
+		let (v, ok) = uintOf(s.t.text[n])
+		if ok {
+			s.pos = s.t.next[s.pos]
+			r.st.Set(s)
+			return v
+		}
+	}
+	wrongOf(s, "an unsigned integer")
+}
+
+func Float(r reader) float64 fails codec.WireWrongKind {
+	let mut s = r.st.Get()
+	let n = nodeOf(s)
+	if n >= 0 && (s.t.kind[n] == kindInt || s.t.kind[n] == kindFloat) {
+		let (v, ok) = floatOf(s.t.text[n])
+		if ok {
+			s.pos = s.t.next[s.pos]
+			r.st.Set(s)
+			return v
+		}
+	}
+	if n >= 0 && s.t.kind[n] == kindString {
+		let text = s.t.text[n]
+		if text == "NaN" || text == "Infinity" || text == "-Infinity" {
+			let (v, ok) = floatOf(if text == "NaN" { ".nan" } else if text == "Infinity" { ".inf" } else { "-.inf" })
+			if ok {
+				s.pos = s.t.next[s.pos]
+				r.st.Set(s)
+				return v
+			}
+		}
+	}
+	wrongOf(s, "a number")
+}
+
+func String(r reader) string fails codec.WireWrongKind {
+	let mut s = r.st.Get()
+	let n = nodeOf(s)
+	if n >= 0 {
+		let k = s.t.kind[n]
+		if k == kindString || k == kindInt || k == kindFloat || k == kindBool {
+			let out = s.t.text[n]
+			s.pos = s.t.next[s.pos]
+			r.st.Set(s)
+			return out
+		}
+	}
+	wrongOf(s, "a string")
+}
+
+func StringBytes(r reader, into []byte) []byte fails codec.WireWrongKind { into.AppendString(try r.String()) }
+
+func open(r reader, k uint8, want string) fails codec.WireWrongKind {
+	let mut s = r.st.Get()
+	let n = nodeOf(s)
+	if n < 0 || s.t.kind[n] != k {
+		return wrongOf(s, want)
+	}
+	s.colls = s.colls.Append(n)
+	s.ends = s.ends.Append(s.t.next[n])
+	s.resumes = s.resumes.Append(s.t.next[s.pos])
+	s.froms = s.froms.Append(s.pos)
+	s.pos = n + 1
+	r.st.Set(s)
+}
+
+func BeginList(r reader) fails codec.WireWrongKind { try open(r, kindSeq, "a sequence") }
+
+func BeginObject(r reader) fails codec.WireWrongKind { try open(r, kindMap, "a mapping") }
+
+func Tag(x reader) string fails codec.WireMissingField {
+	let r = x.st.Get()
+	let top = r.colls.Len() - 1
+	if top >= 0 && r.t.kind[r.colls[top]] == kindMap {
+		let coll = r.colls[top]
+		let end = r.t.next[coll]
+		let mut i = coll + 1
+		for i < end {
+			let v = r.t.next[i]
+			if r.t.text[deref(r.t, i)] == "_tag" {
+				let d = deref(r.t, v)
+				if r.t.kind[d] != kindSeq && r.t.kind[d] != kindMap && r.t.kind[d] != kindNull {
+					return r.t.text[d]
+				}
+			}
+			i = r.t.next[v]
+		}
+	}
+	codec.WireMissingField{Path: pathOf(r), Field: "_tag"}
+}
+
+func More(r reader) bool {
+	let s = r.st.Get()
+	s.pos < curEnd(s)
+}
+
+func Key(r reader) string {
+	let mut s = r.st.Get()
+	let n = nodeOf(s)
+	if n < 0 {
+		return ""
+	}
+	let out = s.t.text[n]
+	s.pos = s.t.next[s.pos]
+	r.st.Set(s)
+	out
+}
+
+func Skip(r reader) {
+	let mut s = r.st.Get()
+	if s.pos < curEnd(s) {
+		s.pos = s.t.next[s.pos]
+		r.st.Set(s)
+	}
+}
+
+func End(r reader) {
+	let mut s = r.st.Get()
+	let top = s.colls.Len() - 1
+	if top < 0 {
+		return
+	}
+	s.pos = s.resumes[top]
+	s.colls = s.colls[:top]
+	s.ends = s.ends[:top]
+	s.resumes = s.resumes[:top]
+	s.froms = s.froms[:top]
+	r.st.Set(s)
+}

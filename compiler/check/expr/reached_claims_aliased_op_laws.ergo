@@ -1,0 +1,60 @@
+// Reached package claims and aliased operation receivers, through a
+// three-package fixture: package a declares operation type Clock and
+// Counter implementing it; package b imports a and re-exports Clock as an
+// alias beside Make() a.Counter; package c imports only b, so it reaches
+// a through b's interface (WithReach / WithReachDeps) and names a.Counter
+// only by its non-prelude foreign row.
+
+import compiler/check/bind
+import compiler/check/store
+import compiler/check/types
+import compiler/syntax
+
+// reachedClaimsCheck loads a, b and c and types src as package c. Package
+// c imports only b; a is reached into c's Deps and foreign table.
+func reachedClaimsCheck(src string) (store.Store, Pkg, Typer) {
+	let aParsed = syntax.Parse("type Clock {\n\tNow() int,\n}\n\ntype Counter {\n\tN int,\n} implements Clock\n\nfunc Now(c Counter) int {\n\tc.N\n}\n")
+	let aFiles = []bind.File{bind.File{Name: "a.ergo", Parsed: aParsed}}
+	let aPs = bind.BuildParents(aFiles)
+	let (aBound, aU) = bind.Bind(bind.Collect("a", aFiles), []store.Frozen{}, aPs, aFiles, 1)
+	let mut sa = aBound
+	let ka = Load(&sa, aFiles, aU, aPs, []types.Ext{}, []types.Foreign{}, []types.Iface{}, false)
+	let ia = types.Interface(sa, []syntax.Parsed{aParsed}, ka.Kinds, ka.Ext, []types.Foreign{}, []types.Iface{})
+
+	let bParsed = syntax.Parse("import a\n\ntype Clock = a.Clock\n\nfunc Make() a.Counter {\n\ta.Counter{N: 1}\n}\n")
+	let bFiles = []bind.File{bind.File{Name: "b.ergo", Parsed: bParsed}}
+	let bPs = bind.BuildParents(bFiles)
+	let (bBound, bU) = bind.Bind(bind.Collect("b", bFiles), []store.Frozen{store.Freeze(sa)}, bPs, bFiles, 1)
+	let mut sb = bBound
+	let kb = Load(&sb, bFiles, bU, bPs, types.ExtOf(sb, []types.Iface{ia}), []types.Foreign{}, []types.Iface{ia}, false)
+	let ib = types.Interface(sb, []syntax.Parsed{bParsed}, kb.Kinds, kb.Ext, []types.Foreign{}, []types.Iface{ia})
+
+	let cFiles = []bind.File{bind.File{Name: "c.ergo", Parsed: syntax.Parse(src)}}
+	let cPs = bind.BuildParents(cFiles)
+	let (cBound, cU) = bind.Bind(bind.Collect("c", cFiles), []store.Frozen{store.Freeze(sb)}, cPs, cFiles, 1)
+	let mut sc = cBound
+	let k0 = Load(&sc, cFiles, cU, cPs, types.ExtOf(sc, []types.Iface{ib}), []types.Foreign{}, []types.Iface{ib}, false)
+	let k = WithReachDeps(WithDeps(k0, []Dep{Dep{Path: "b", S: sb, K: kb}}), []Dep{Dep{Path: "a", S: sa, K: ka}})
+	let t = Check(&sc, k)
+	(sc, k, t)
+}
+
+// ReachedForeignTypeImplementsItsPackageRole: a value of a reached
+// package's type assigned where its package's re-exported operation type
+// is wanted is accepted from that package's implements clause, not only
+// the prelude's (reach-claims-prelude-only).
+law ReachedForeignTypeImplementsItsPackageRole(seed int) {
+	let src = "import b\n\nfunc use() int {\n\tlet x b.Clock = b.Make()\n\tlet _ = x\n\t\(seed % 7)\n}\n"
+	let (_, k, t) = reachedClaimsCheck(src)
+	!k.Parsed[0].Failed && t.LookupDiags.Len() == 0 && t.ExactDiags.Len() == 0 && t.Diags.Len() == 0
+}
+
+// AliasedOperationReceiverResolvesAndChargesCapability: a call of an
+// operation on an imported alias of an operation type (b.Clock.Now)
+// resolves to that operation and charges the capability
+// (reach-aliased-op-receiver-none).
+law AliasedOperationReceiverResolvesAndChargesCapability(seed int) {
+	let src = "import b\n\nfunc use() int needs b.Clock {\n\tb.Clock.Now() + \(seed % 7)\n}\n"
+	let (_, k, t) = reachedClaimsCheck(src)
+	!k.Parsed[0].Failed && t.Caps.Len() == 1 && t.LookupDiags.Len() == 0 && t.ExactDiags.Len() == 0 && t.Diags.Len() == 0
+}

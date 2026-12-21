@@ -1,0 +1,13 @@
+// checks.ergo holds Pick, the helper of the Store laws and the log's
+// compaction law that names a key for any generated number.
+
+// Pick is the key of keys that the number n names, for any n, so a
+// generated number names a put key in every case; with no keys, it is a
+// key that was never put.
+func Pick(keys []string, n int) string {
+	if keys.Len() == 0 {
+		return "never put"
+	}
+	let m = if n < 0 { -(n + 1) } else { n }
+	keys[m%keys.Len()]
+}

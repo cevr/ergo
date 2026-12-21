@@ -1,0 +1,94 @@
+// Refused is a text sqlmap does not type: the bytes [Offset,
+// Offset+Length) of the query, or of the migration step Step, and why.
+type Refused { Step Option[uint32], Offset uint32, Length uint32, Code string, Message string }
+
+// Card is how many rows a statement gives: at most one (every column of
+// the primary key is compared with a parameter), any number, or none (a
+// write).
+type Card = Single{} | Many{} | Exec{}
+
+// Field is one value that crosses a statement, a parameter or a result
+// column: its SQL name, its Ergo field name, its type and whether it can
+// be NULL.
+type Field { SQL string, Name string, Type Affinity, Nullable bool }
+
+// Typed is a statement typed against the tables: its text with ?N
+// placeholders, its parameters in order of first appearance (?N is the
+// N-th), its result columns and its Card.
+type Typed { SQL string, Params []Field, Columns []Field, Card Card }
+
+// TypeQuery is the one statement of src typed against tables.
+func TypeQuery(tables []Table, src string) Typed fails Refused {
+	let ts = try tokens(src)
+	let first = ts[0]
+	if is(src, first, "SELECT") {
+		return try typeSelect(tables, src, ts)
+	}
+	if is(src, first, "INSERT") {
+		return try typeInsert(tables, src, ts)
+	}
+	if is(src, first, "UPDATE") {
+		return try typeUpdate(tables, src, ts)
+	}
+	if is(src, first, "DELETE") {
+		return try typeDelete(tables, src, ts)
+	}
+	if ts.Len() == 1 {
+		return refuse(first, "SQ001", "sqlmap types one statement; the text has none")
+	}
+	refuse(first, "SQ001", "sqlmap types SELECT, INSERT, UPDATE and DELETE statements, not "+text(src, first))
+}
+
+// tokens is the tokens of src and, last, a token for its end that spans
+// its last token (or all of src when it has none). A token SQLite
+// refuses, or a parameter other than :name, is Refused.
+func tokens(src string) []token fails Refused {
+	let ts = lex(src)
+	for t in ts {
+		match t.kind {
+		case Unreadable:
+			return refuse(t, "SQ007", "sqlmap cannot read "+text(src, t))
+		case OtherParam:
+			return refuse(t, "SQ005", "write :name; sqlmap takes no "+text(src, t)+" parameter")
+		case _:
+		}
+	}
+	if ts.Len() == 0 {
+		return ts.Append(token{kind: End, start: 0, end: src.Len()})
+	}
+	ts.Append(token{kind: End, start: ts[ts.Len()-1].start, end: ts[ts.Len()-1].end})
+}
+
+// refuse is a Refused at the bytes of t.
+func refuse(t token, code string, message string) Refused {
+	Refused{Step: None, Offset: uint32(t.start), Length: uint32(t.end - t.start), Code: code, Message: message}
+}
+
+// inStep is r in the migration step step.
+func inStep(r Refused, step uint32) Refused {
+	Refused{Step: Some{step}, Offset: r.Offset, Length: r.Length, Code: r.Code, Message: r.Message}
+}
+
+// unexpected is a Refused at t where sqlmap expects what want says.
+func unexpected(src string, t token, want string) Refused {
+	if t.kind == End {
+		return refuse(t, "SQ004", "the statement ends here; sqlmap expects "+want)
+	}
+	refuse(t, "SQ004", "sqlmap does not type "+text(src, t)+" here; it expects "+want)
+}
+
+// finish is the index of the end of the statement whose last typed token
+// is before i: i, after which only a ; and the end may follow.
+func finish(src string, ts []token, i int, want string) int fails Refused {
+	let last = ts.Len() - 1
+	if i == last {
+		return i
+	}
+	if punct(src, ts[i], byte(';')) {
+		if i+1 == last {
+			return i
+		}
+		return refuse(ts[i+1], "SQ001", "sqlmap types one statement; a second starts here")
+	}
+	unexpected(src, ts[i], want)
+}

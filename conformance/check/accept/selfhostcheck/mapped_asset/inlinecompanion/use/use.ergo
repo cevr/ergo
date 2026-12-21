@@ -1,0 +1,6 @@
+import mappedinlinecompanion/m
+
+let steps = []m.Step{m.Step{Name: "001", Stmts: []string{"CREATE fine", "also WRONG here"}}}
+
+// W is the query's row.
+type W derive m.Q(steps, "SELECT a FROM t")

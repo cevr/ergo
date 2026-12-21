@@ -1,0 +1,15 @@
+import s104authority/lib
+
+let onDisk = context needs TestAmbient {}
+
+func main() needs Console {
+	let q = lib.ParseQ(1)
+	let o = lib.MakeOps()
+	let v = lib.Impl
+	Console.Println("\(q.N) \(o.Outer()) \(v.Outer())")
+}
+
+test InTest {
+	with onDisk {}
+	assert true
+}

@@ -1,0 +1,49 @@
+// Rule: docs/spec/runtime.md, Machines and actors 11 rule 7 and item 9: an opening state's After arms its timer on the caller's Scheduler, and an Advance by In fires it, because the timer is armed before the entry is published.
+//
+// actor_timer_after gives its initial state a timer of 5s through a manual
+// clock. Two asks and an Advance to 4s leave the state at 0; the next
+// Advance reaches the timer, whose signal enters the actor, and the ask
+// after it is ordered behind that signal, so the state it reads is 100 on
+// every schedule.
+import actor
+import machines
+import option
+import time
+
+func timerStep(s int, e int) machines.Decision[int, int] {
+	if e == 42 {
+		return machines.Enter{100}
+	}
+	machines.Stay{s}
+}
+
+func arm(s int) option.Option[machines.Timeout[int]] {
+	if s == 0 {
+		return option.Some{machines.Timeout{In: 5s, Signal: 42}}
+	}
+	option.None
+}
+
+func unworked(s int) option.Option[func(send func(e int))] { option.None }
+
+func unexited(s int) option.Option[func()] { option.None }
+
+func timed() machines.Machine[int, int, int] {
+	machines.Machine[int, int, int]{Initial: 0, Step: timerStep, After: arm, Work: unworked, Exit: unexited}
+}
+
+func Main(argc int) string {
+	let m = time.NewManual(0)
+	with context { time.Scheduler: m } {
+		let a = actor.StartMachine(timed(), 1, func(o int) {})
+		let _ = a.Ask(1) catch { case actor.Stopped: machines.Ignore }
+		m.Advance(4s)
+		let _ = a.Ask(2) catch { case actor.Stopped: machines.Ignore }
+		let before = a.State()
+		m.Advance(1s)
+		let _ = a.Ask(3) catch { case actor.Stopped: machines.Ignore }
+		let after = a.State()
+		a.Stop()
+		"at 4s \(before) at 5s \(after)\n"
+	}
+}

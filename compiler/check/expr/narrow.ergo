@@ -1,0 +1,740 @@
+// The integer conversions the backends check (types.md, Conversions 5):
+// each T(x) between integer types where T does not hold every value of
+// x's type, with why the checker holds it in range, or ProofNone when it
+// does not. fromcheck reads them (compiler/nb2/fromcheck) and decides
+// none itself.
+
+import compiler/check/bind
+import compiler/check/infer
+import compiler/check/store
+import compiler/check/types
+import compiler/syntax
+import dense
+import option
+import strings
+
+// Narrow is an integer conversion at At whose target does not hold every
+// value of its operand's type, or one of a type parameter (decided at
+// each instance by the types alone). Proof is ProofNone when the
+// conversion faults on a value outside its target, else why the value is
+// in range.
+type Narrow { At dense.ID[store.PNode], Proof uint8 }
+
+// ProofNone is a conversion that the backends check: it faults when its
+// value is outside the target type.
+let ProofNone = uint8(0)
+
+// ProofConstant is a conversion of a constant: S108 refuses one that does
+// not fit.
+let ProofConstant = uint8(1)
+
+// ProofExpression is a conversion whose operand's own expression bounds it
+// inside the target: a mask x & K, a shift x >> K, a remainder x % K, a sum
+// or product that cannot wrap, or the result of an earlier conversion,
+// which holds a value of both its types (the interval of an expression,
+// P2).
+let ProofExpression = uint8(2)
+
+// ProofBits is a call of a function declared "// ergo:builtin intbits":
+// every route lowers it to the unchecked conversion of its argument, the
+// same bits read with the other sign (the function's body is its meaning
+// in checked Ergo; std/bits).
+let ProofBits = uint8(3)
+
+// hasIntBitsDirective is whether the line "// ergo:builtin intbits"
+// stands above declaration d (DirectiveBuiltin).
+func hasIntBitsDirective(p syntax.Parsed, d dense.ID[syntax.Node]) bool { DirectiveBuiltin(p, d) == "intbits" }
+
+// checkIntBits refuses the directive "// ergo:builtin intbits" on f unless
+// f takes one integer and gives one of the same width and the other sign,
+// with no type parameters (S108), whatever f's body is.
+func checkIntBits(s mut store.Store, k Pkg, t mut Typer, f Fn) {
+	let ops = store.OperandsOf(*s, f.Sig)
+	let ok = f.Params.Len() == 0 && ops.Len() == 4 && intBitsPair(s, k, ops[0], ops[1])
+	if !ok {
+		t.LookupDiags = t.LookupDiags.Append(LookupDiag{File: f.File, At: f.Name, Code: "S108", Message: "ergo:builtin intbits declares a same-width sign change: the function takes one integer and gives the integer of the same width and the other sign, such as func Unsigned32(x int32) uint32 (types.md, Conversions 6)"})
+	}
+}
+
+// intBitsPair is whether from and to are integer types of one width and
+// opposite signs.
+func intBitsPair(s mut store.Store, k Pkg, from dense.ID[store.TKey], to dense.ID[store.TKey]) bool {
+	let fo = basic(s, underType(s, k, k.facts, from))
+	let to2 = basic(s, underType(s, k, k.facts, to))
+	isIntOrd(fo) && isIntOrd(to2) && isSignedOrd(fo) != isSignedOrd(to2) && intWidth(fo) == intWidth(to2)
+}
+
+// noteConversion records the integer conversion at callNode of argNode,
+// of type got, to target: when it narrows, with its proof (Narrows); when
+// it gives no value below zero, the largest value it can give (convHi): its
+// value is argNode's, which faults otherwise, so it lies in both types and
+// in argNode's own interval. Each type and argNode's interval are read once.
+func noteConversion(s mut store.Store, k Pkg, t mut Typer, callNode dense.ID[syntax.Node], target dense.ID[store.TKey], argNode dense.ID[syntax.Node], got dense.ID[store.TKey]) {
+	if !t.record {
+		return
+	}
+	let generic = store.KindOfType(*s, infer.Unmarked(*s, got)) == store.KParam || store.KindOfType(*s, infer.Unmarked(*s, target)) == store.KParam
+	if generic {
+		let proof = if constIn(k.Parsed[t.file], argNode) { ProofConstant } else { ProofNone }
+		t.Narrows = t.Narrows.Append(Narrow{At: pnode(k, t.file, callNode), Proof: proof})
+		return
+	}
+	let fo = basic(s, underType(s, k, k.facts, got))
+	let to = basic(s, underType(s, k, k.facts, target))
+	if !isIntOrd(fo) || !isIntOrd(to) {
+		return
+	}
+	let own = nonnegHi(s, k, t, argNode, fo)
+	if !holdsAll(to, fo) {
+		let proof = if constIn(k.Parsed[t.file], argNode) { ProofConstant } else if fitsHi(own, to) { ProofExpression } else { ProofNone }
+		t.Narrows = t.Narrows.Append(Narrow{At: pnode(k, t.file, callNode), Proof: proof})
+	}
+	let hi = if !isSignedOrd(to) { minHi(minHi(own, option.Some[uint64]{Value: maxOf(to)}), option.Some[uint64]{Value: maxOf(fo)}) } else { minHi(own, option.Some[uint64]{Value: maxOf(to)}) }
+	match hi {
+	case option.Some as h:
+		if isSome(own) || !isSignedOrd(to) {
+			t.convHi = t.convHi.Append(convBound{At: pnode(k, t.file, callNode), Hi: h.Value})
+		}
+	case option.None:
+	}
+}
+
+// maxOf is the largest value of the integer type of ordinal o.
+func maxOf(o int) uint64 {
+	let w = intWidth(o)
+	if isSignedOrd(o) {
+		(uint64(1) << uint64(w-1)) - uint64(1)
+	} else if w == 64 {
+		^uint64(0)
+	} else {
+		(uint64(1) << uint64(w)) - uint64(1)
+	}
+}
+
+// fitsHi is whether a value in 0..hi is one of the integer type of
+// ordinal to.
+func fitsHi(hi option.Option[uint64], to int) bool {
+	match hi {
+	case option.Some as h:
+		isIntOrd(to) && h.Value <= maxOf(to)
+	case option.None:
+		false
+	}
+}
+
+// minHi is the smaller of two bounds, either when one is none.
+func minHi(a option.Option[uint64], b option.Option[uint64]) option.Option[uint64] {
+	match a {
+	case option.Some as x:
+		match b {
+		case option.Some as y:
+			option.Some[uint64]{Value: if x.Value < y.Value { x.Value } else { y.Value }}
+		case option.None:
+			a
+		}
+	case option.None:
+		b
+	}
+}
+
+// nonnegHi is, when the integer expression x (of basic ordinal ord, or -1
+// when not known) is never below zero, the largest value it can have
+// (P2, the interval of an expression); none when it can be negative or
+// no bound is known.
+func nonnegHi(s mut store.Store, k Pkg, t mut Typer, x dense.ID[syntax.Node], ord int) option.Option[uint64] {
+	let p = k.Parsed[t.file]
+	let u = unparenExpr(p.Tree, x)
+	let byType = if isIntOrd(ord) && !isSignedOrd(ord) { option.Some[uint64]{Value: maxOf(ord)} } else { option.None }
+	match constNonneg(s, k, t, u) {
+	case option.Some as c:
+		return c
+	case option.None:
+	}
+	let kd = syntax.KindOf(p.Tree, u)
+	if kd == syntax.KCallExpr {
+		return minHi(byType, convHiAt(t.convHi, pnode(k, t.file, u)))
+	}
+	if kd != syntax.KBinaryExpr {
+		return byType
+	}
+	let be = syntax.BinaryExprOf(p.Tree, u)
+	let op = syntax.TokKind(p, be.Op)
+	let a = nonnegHi(s, k, t, be.X, ord)
+	if op == syntax.AndNot {
+		return minHi(a, byType)
+	}
+	if op == syntax.Shl {
+		match a {
+		case option.Some as h:
+			match constNonneg(s, k, t, unparenExpr(p.Tree, be.Y)) {
+			case option.Some as n:
+				if isIntOrd(ord) {
+					if h.Value == uint64(0) {
+						return option.Some[uint64]{Value: uint64(0)}
+					}
+					if n.Value < uint64(intWidth(ord)) && h.Value <= maxOf(ord)>>n.Value {
+						return option.Some[uint64]{Value: h.Value << n.Value}
+					}
+				}
+			case option.None:
+			}
+		case option.None:
+		}
+		return byType
+	}
+	if op == syntax.And {
+		return minHi(minHi(a, nonnegHi(s, k, t, be.Y, ord)), byType)
+	}
+	if op == syntax.Shr {
+		match a {
+		case option.Some as h:
+			match constNonneg(s, k, t, unparenExpr(p.Tree, be.Y)) {
+			case option.Some as n:
+				return option.Some[uint64]{Value: if n.Value >= uint64(64) { uint64(0) } else { h.Value >> n.Value }}
+			case option.None:
+				return a
+			}
+		case option.None:
+			return byType
+		}
+	}
+	let b = nonnegHi(s, k, t, be.Y, ord)
+	if op == syntax.Rem || op == syntax.Quo {
+		match a {
+		case option.Some as h:
+			match constNonneg(s, k, t, unparenExpr(p.Tree, be.Y)) {
+			case option.Some as n:
+				if n.Value > uint64(0) {
+					return option.Some[uint64]{Value: if op == syntax.Rem { if h.Value < n.Value-uint64(1) { h.Value } else { n.Value - uint64(1) } } else { h.Value / n.Value }}
+				}
+			case option.None:
+			}
+			return if op == syntax.Quo && isSome(b) { a } else { byType }
+		case option.None:
+			return byType
+		}
+	}
+	match a {
+	case option.Some as ha:
+		match b {
+		case option.Some as hb:
+			if op == syntax.Or || op == syntax.Xor {
+				return option.Some[uint64]{Value: spread(if ha.Value > hb.Value { ha.Value } else { hb.Value })}
+			}
+			if isIntOrd(ord) && op == syntax.Add && ha.Value <= maxOf(ord) && hb.Value <= maxOf(ord)-ha.Value {
+				return option.Some[uint64]{Value: ha.Value + hb.Value}
+			}
+			if isIntOrd(ord) && op == syntax.Mul && (ha.Value == uint64(0) || hb.Value <= maxOf(ord)/ha.Value) {
+				return option.Some[uint64]{Value: ha.Value * hb.Value}
+			}
+		case option.None:
+		}
+	case option.None:
+	}
+	byType
+}
+
+// spread is the least 2^n - 1 at least h: the bound of x | y and x ^ y for
+// x and y in 0..h.
+func spread(h uint64) uint64 {
+	let mut m = h
+	for i in 0..6 {
+		m = m | (m >> (uint64(1) << uint64(i)))
+	}
+	m
+}
+
+// NonnegHiHoldsEveryValue: the interval of an integer expression holds
+// every value the expression can take. A program is drawn from shape (the
+// operators nonnegHi reads, & >> % / | ^ + *, and - << a conversion, a
+// constant, a parameter of the type) and typed from its source text; at
+// each subexpression where nonnegHi gives Some{h}, the value the reference
+// evaluator ivEval gives for the parameters' values leaves (wrapping, as
+// types.md, Basic types 2) is not negative and at most h, unless it faults.
+law NonnegHiHoldsEveryValue(shape []uint8, leaves []uint64, ord uint8) {
+	ivHolds(shape, leaves, 3+int(ord)%11, -1)
+}
+
+// ExpressionProofNeverLies: a conversion the checker marks ProofExpression,
+// which every backend lowers with no range check, has a value that fits its
+// target whenever its operand has one (types.md, Conversions 5).
+law ExpressionProofNeverLies(shape []uint8, leaves []uint64, from uint8, to uint8) {
+	ivHolds(shape, leaves, 3+int(from)%11, 3+int(to)%11)
+}
+
+// NonnegHiRemainderBoundIsReached: the interval of x % n, for a positive
+// constant divisor n and a non-negative x, tops at exactly n - 1. No
+// larger value is sound to assume the bound is: n - 1 is reached at
+// x = n - 1, so a looser bound (n, or the type's largest value) proves
+// less than the expression allows. The bound is what makes
+// uint8(x % 256) a ProofExpression conversion; it must not admit
+// uint8(x % 257), whose value 256 does not fit.
+law NonnegHiRemainderBoundIsReached(raw int) {
+	let n = remDivisor(raw)
+	remHiIs(n) && remHiIs(uint64(1)) && remHiIs(uint64(256)) && remHiIs(uint64(65536)) && remProof(uint64(256)) == int(ProofExpression) && remProof(uint64(257)) != int(ProofExpression)
+}
+
+// remDivisor is a positive divisor drawn from raw: 1 to 65536, so 1, 256
+// and 65536 (the byte, the page and the two-byte boundaries) and every
+// divisor between are drawn.
+func remDivisor(raw int) uint64 {
+	uint64((raw%65536+65536)%65536) + uint64(1)
+}
+
+// remHiIs is whether the checker's interval of x % n, for a uint64
+// parameter x, is exactly n - 1, the supremum x = n - 1 reaches. It types
+// the program x % n; its one binary expression is the remainder.
+func remHiIs(n uint64) bool {
+	let src = "func f(x uint64) uint64 {\n\tx % \(n)\n}\n"
+	let files = []bind.File{bind.File{Name: "p.ergo", Parsed: syntax.Parse(src)}}
+	let ps = bind.BuildParents(files)
+	let (bound, u) = bind.Bind(bind.Collect("p", files), []store.Frozen{}, ps, files, 1)
+	let mut s = bound
+	let k = Load(&s, files, u, ps, []types.Ext{}, []types.Foreign{}, []types.Iface{}, false)
+	let mut t = Check(&s, k)
+	if t.Diags.Len() != 0 || t.LookupDiags.Len() != 0 || t.ExactDiags.Len() != 0 {
+		return false
+	}
+	let p = files[0].Parsed
+	let mut seen = false
+	let mut ok = true
+	for i in 0..syntax.NumNodes(p.Tree) {
+		let x = syntax.NodeAt(p.Tree, i)
+		if syntax.KindOf(p.Tree, x) == syntax.KBinaryExpr {
+			seen = true
+			match nonnegHi(&s, k, &t, x, 12) {
+			case option.Some as h:
+				if h.Value != n-uint64(1) {
+					ok = false
+				}
+			case option.None:
+				ok = false
+			}
+		}
+	}
+	seen && ok && (n-uint64(1))%n == n-uint64(1)
+}
+
+// remProof is the proof of the conversion uint8(x % n), for a uint64
+// parameter x: -1 when the checker refuses the program or records no
+// conversion.
+func remProof(n uint64) int {
+	let src = "func f(x uint64) uint8 {\n\tuint8(x % \(n))\n}\n"
+	let files = []bind.File{bind.File{Name: "p.ergo", Parsed: syntax.Parse(src)}}
+	let ps = bind.BuildParents(files)
+	let (bound, u) = bind.Bind(bind.Collect("p", files), []store.Frozen{}, ps, files, 1)
+	let mut s = bound
+	let k = Load(&s, files, u, ps, []types.Ext{}, []types.Foreign{}, []types.Iface{}, false)
+	let t = Check(&s, k)
+	if t.Diags.Len() != 0 || t.LookupDiags.Len() != 0 || t.ExactDiags.Len() != 0 || t.Narrows.Len() != 1 {
+		return -1
+	}
+	int(t.Narrows[0].Proof)
+}
+
+// NonnegHiProvesBitClearAndNonWrappingLeftShift: clearing bits of a
+// non-negative x (x &^ y) stays in 0..hi(x), and a left shift x << K of
+// one whose hi(x) << K fits the type without wrapping or setting the sign
+// bit stays in 0..hi(x) << K. Both make a narrowing conversion of the
+// packed result a ProofExpression, while a shift whose bound exceeds the
+// target's largest value (16 << 4 = 256, 8 << 4 = 128) does not.
+law NonnegHiProvesBitClearAndNonWrappingLeftShift(raw int) {
+	let k = uint64(1 + (raw%4+4)%4)
+	let m = uint64(255) >> k
+	narrowProof("func f(hi int, lo int) uint8 {\n\tuint8(((hi & 15) << 4) | (lo & 15))\n}\n") == int(ProofExpression) && narrowProof("func f(x int, mask int) uint8 {\n\tuint8((x & 255) &^ mask)\n}\n") == int(ProofExpression) && narrowProof("func f(hi int) uint8 {\n\tuint8((hi & 16) << 4)\n}\n") != int(ProofExpression) && narrowProof("func f(hi int) int8 {\n\tint8((hi & 8) << 4)\n}\n") != int(ProofExpression) && narrowProof("func f(x int) uint8 {\n\tuint8((x & \(m)) << \(k))\n}\n") == int(ProofExpression)
+}
+
+// narrowProof is the proof of the one conversion in the program src: -1
+// when the checker refuses the program or records no conversion (or more
+// than one).
+func narrowProof(src string) int {
+	let files = []bind.File{bind.File{Name: "p.ergo", Parsed: syntax.Parse(src)}}
+	let ps = bind.BuildParents(files)
+	let (bound, u) = bind.Bind(bind.Collect("p", files), []store.Frozen{}, ps, files, 1)
+	let mut s = bound
+	let k = Load(&s, files, u, ps, []types.Ext{}, []types.Foreign{}, []types.Iface{}, false)
+	let t = Check(&s, k)
+	if t.Diags.Len() != 0 || t.LookupDiags.Len() != 0 || t.ExactDiags.Len() != 0 || t.Narrows.Len() != 1 {
+		return -1
+	}
+	int(t.Narrows[0].Proof)
+}
+
+// ivHolds types the program a draw of shape and leaves gives, up to 8
+// functions until ivBudget bytes are read, each of an expression of an integer
+// ordinal (ord, then 5 ordinals on each time, so one draw meets signed and
+// unsigned types), converted to the ordinal to when to is not -1, and
+// holds both laws on it: each interval holds its
+// subexpression's value, and each ProofExpression conversion fits.
+func ivHolds(shape []uint8, leaves []uint64, ord int, to int) bool {
+	let mut g = ivGen{shape: shape, at: 0, leaves: leaves, params: []string{}, vars: 0, entries: []ivEntry{}}
+	let mut src = ""
+	let mut j = 0
+	for j == 0 || g.at < ivBudget && j < 8 {
+		g.params = []string{}
+		let o = 3 + (ord-3+5*j)%11
+		let res = if to < 0 { ivName(o) } else { ivName(to) }
+		let e = ivDraw(&g, o, 0)
+		let body = if to < 0 { e.Text } else { ivConvert(&g, e, to).Text }
+		src = src + "func f\(j)(\(strings.Join(g.params, ", "))) \(res) {\n\t\(body)\n}\n"
+		j += 1
+	}
+	let files = []bind.File{bind.File{Name: "p.ergo", Parsed: syntax.Parse(src)}}
+	let ps = bind.BuildParents(files)
+	let (bound, u) = bind.Bind(bind.Collect("p", files), []store.Frozen{}, ps, files, 1)
+	let mut s = bound
+	let k = Load(&s, files, u, ps, []types.Ext{}, []types.Foreign{}, []types.Iface{}, false)
+	let mut t = Check(&s, k)
+	if t.Diags.Len() != 0 || t.LookupDiags.Len() != 0 || t.ExactDiags.Len() != 0 {
+		return false
+	}
+	let p = files[0].Parsed
+	for i in 0..syntax.NumNodes(p.Tree) {
+		let x = syntax.NodeAt(p.Tree, i)
+		// A binary expression's parentheses may be its own or a paren node's.
+		let text = nodeSrcText(p, x)
+		let found = if syntax.KindOf(p.Tree, x) == syntax.KBinaryExpr { ivFind(g.entries, "("+text+")") } else { ivFind(g.entries, text) }
+		match found {
+		case option.Some as f:
+			let en = f.Value
+			if to < 0 && !en.Fault {
+				match nonnegHi(&s, k, &t, x, en.Ord) {
+				case option.Some as h:
+					if ivNeg(en.Bits, en.Ord) || en.Bits > h.Value {
+						return false
+					}
+				case option.None:
+				}
+			}
+			if to >= 0 && en.Conv && !en.OperandFault {
+				for n in t.Narrows {
+					if n.At == bind.PNodeOf(ps, 0, x) && n.Proof == ProofExpression && en.Fault {
+						return false
+					}
+				}
+			}
+		case option.None:
+		}
+	}
+	true
+}
+
+// ivEntry is one drawn subexpression: its source text, its type's
+// ordinal, its value's bits (sign-extended to 64), whether evaluating it
+// faults, and for a conversion whether its operand faults.
+type ivEntry { Text string, Ord int, Bits uint64, Fault bool, Const bool, Conv bool, OperandFault bool }
+
+// ivGen is the draw's state: the shape read so far, the parameters'
+// declarations of the function drawn, the parameters named so far, and
+// every subexpression drawn.
+type ivGen { shape []uint8, at int, leaves []uint64, params []string, vars int, entries []ivEntry }
+
+// ivFind is the entry of text, none when no entry has it or two entries
+// with it differ in value (a constant of two types).
+func ivFind(es []ivEntry, text string) option.Option[ivEntry] {
+	let mut found option.Option[ivEntry] = option.None
+	for e in es {
+		if e.Text == text {
+			match found {
+			case option.Some as f:
+				if f.Value.Bits != e.Bits || f.Value.Fault != e.Fault || f.Value.Conv != e.Conv {
+					return option.None
+				}
+			case option.None:
+				found = option.Some[ivEntry]{Value: e}
+			}
+		}
+	}
+	found
+}
+
+// ivNext is the next byte of the shape, and past its end a byte mixed
+// from the shape's length, the first leaf and the position, so a short shape still draws
+// ivBudget bytes of structure.
+func ivNext(g mut ivGen) int {
+	g.at += 1
+	if g.at <= g.shape.Len() {
+		return int(g.shape[g.at-1])
+	}
+	let salt = if g.leaves.Len() == 0 { uint64(0) } else { g.leaves[0] }
+	int(ivMix(uint64(g.at)*uint64(131)+uint64(g.shape.Len())+salt) & uint64(255))
+}
+
+// ivBudget is the bytes of structure a draw reads before its functions
+// stop.
+let ivBudget = 96
+
+// ivNote records e and gives it back.
+func ivNote(g mut ivGen, e ivEntry) ivEntry {
+	g.entries = g.entries.Append(e)
+	e
+}
+
+// ivDraw draws an expression of the integer ordinal ord at depth d.
+func ivDraw(g mut ivGen, ord int, d int) ivEntry {
+	let pick = if g.at >= ivBudget || d >= 6 { 0 } else { ivNext(g) % 13 }
+	if pick == 0 {
+		return ivVar(g, ord)
+	}
+	if pick == 12 {
+		return ivNote(g, ivBinary(ivVar(g, ord), "&", ivConst(g, ord, false), ord))
+	}
+	if pick == 1 {
+		return ivConst(g, ord, false)
+	}
+	if pick == 10 {
+		let from = 3 + ivNext(g)%11
+		let inner = if ivNext(g)%4 == 0 { ivConst(g, 3, true) } else { ivDraw(g, from, d+1) }
+		return ivConvert(g, inner, ord)
+	}
+	let op = if pick == 11 { if ivNext(g)%2 == 0 { "-" } else { "<<" } } else { ivOps[pick] }
+	if op == ">>" || op == "<<" {
+		let x = ivDraw(g, ord, d+1)
+		let left = if x.Const { ivVar(g, ord) } else { x }
+		let c = ivNext(g)
+		let count = if c%3 == 0 { ivVar(g, 3+ivNext(g)%11) } else { ivNote(g, ivEntry{Text: "\(c % (ivWidth(ord) + 4))", Ord: 3, Bits: uint64(c % (ivWidth(ord) + 4)), Fault: false, Const: true, Conv: false, OperandFault: false}) }
+		return ivNote(g, ivBinary(left, op, count, ord))
+	}
+	let x = ivDraw(g, ord, d+1)
+	let y = if (op == "%" || op == "/" || op == "&") && ivNext(g)%2 == 0 { ivConst(g, ord, true) } else { ivDraw(g, ord, d+1) }
+	let left = if x.Const && y.Const { ivVar(g, ord) } else { x }
+	ivNote(g, ivBinary(left, op, y, ord))
+}
+
+// ivVar is a new parameter of the integer ordinal ord, its value drawn
+// from leaves: small, near the type's top, as given, or as given mixed
+// over all 64 bits.
+func ivVar(g mut ivGen, ord int) ivEntry {
+	let n = g.vars
+	g.vars += 1
+	let raw = if g.leaves.Len() == 0 { uint64(0) } else { g.leaves[n%g.leaves.Len()] }
+	let m = ivNext(g) % 4
+	let v = if m == 0 { raw % uint64(24) } else if m == 1 { ivMask(ord) - raw%uint64(4) } else if m == 2 { raw } else { ivMix(raw + uint64(n)) }
+	g.params = g.params.Append("a\(n) \(ivName(ord))")
+	ivNote(g, ivEntry{Text: "a\(n)", Ord: ord, Bits: ivNorm(v, ord), Fault: false, Const: false, Conv: false, OperandFault: false})
+}
+
+// ivMix spreads the bits of z over all 64 (SplitMix64's finalizer), so a
+// small drawn leaf gives a value of any size.
+func ivMix(z uint64) uint64 {
+	let k1 uint64 = 0xBF58476D1CE4E5B9
+	let k2 uint64 = 0x94D049BB133111EB
+	let a = (z ^ (z >> uint64(30))) * k1
+	let b = (a ^ (a >> uint64(27))) * k2
+	b ^ (b >> uint64(31))
+}
+
+// ivConst is a literal of the integer ordinal ord: small, the type's
+// largest value or a high mask below it, or (for a signed type) negative;
+// never 0 when nonzero.
+func ivConst(g mut ivGen, ord int, nonzero bool) ivEntry {
+	let c = ivNext(g)
+	let small = uint64(c%23) + if nonzero { uint64(1) } else { uint64(0) }
+	let high = ivMax(ord) >> uint64(c/8%4)
+	let e = if c%8 == 5 { ivEntry{Text: "\(high)", Ord: ord, Bits: high, Fault: false, Const: true, Conv: false, OperandFault: false} } else if c%8 == 7 { ivEntry{Text: "\(ivMax(ord))", Ord: ord, Bits: ivMax(ord), Fault: false, Const: true, Conv: false, OperandFault: false} } else if c%8 == 6 && ivSigned(ord) && !nonzero { ivEntry{Text: "(-\(small))", Ord: ord, Bits: ^small + uint64(1), Fault: false, Const: true, Conv: false, OperandFault: false} } else { ivEntry{Text: "\(small)", Ord: ord, Bits: small, Fault: false, Const: true, Conv: false, OperandFault: false} }
+	ivNote(g, e)
+}
+
+// ivConvert is the conversion of x to the integer ordinal to: it keeps
+// x's value or faults (types.md, Conversions 5). A constant that does not
+// fit (S108), or is not an int (a conversion's literal is one), is
+// replaced by a parameter.
+func ivConvert(g mut ivGen, x ivEntry, to int) ivEntry {
+	let fits = ivFits(x.Bits, x.Ord, to)
+	let y = if x.Const && (!fits || x.Ord != 3) { ivVar(g, x.Ord) } else { x }
+	let ok = ivFits(y.Bits, y.Ord, to)
+	ivNote(g, ivEntry{Text: "\(ivName(to))(\(y.Text))", Ord: to, Bits: ivNorm(y.Bits, to), Fault: y.Fault || !ok, Const: false, Conv: true, OperandFault: y.Fault})
+}
+
+// ivBinary is x op y of the integer ordinal ord by the reference
+// semantics: + - * << wrap, >> is arithmetic on a signed type, / and %
+// truncate toward zero and fault on a zero divisor, and a shift faults on
+// a negative count.
+func ivBinary(x ivEntry, op string, y ivEntry, ord int) ivEntry {
+	let a = x.Bits
+	let b = y.Bits
+	let mut fault = x.Fault || y.Fault
+	let mut v = uint64(0)
+	if op == "&" {
+		v = a & b
+	} else if op == "|" {
+		v = a | b
+	} else if op == "^" {
+		v = a ^ b
+	} else if op == "+" {
+		v = a + b
+	} else if op == "-" {
+		v = a - b
+	} else if op == "*" {
+		v = a * b
+	} else if op == ">>" || op == "<<" {
+		if ivNeg(b, y.Ord) {
+			fault = true
+		} else if op == "<<" {
+			v = if b >= uint64(64) { uint64(0) } else { a << b }
+		} else if ivNeg(a, ord) {
+			v = if b >= uint64(64) { ^uint64(0) } else { ^((^a) >> b) }
+		} else {
+			v = if b >= uint64(64) { uint64(0) } else { a >> b }
+		}
+	} else if b == uint64(0) {
+		fault = true
+	} else {
+		let na = ivNeg(a, ord)
+		let nb = ivNeg(b, ord)
+		let ma = if na { ^a + uint64(1) } else { a }
+		let mb = if nb { ^b + uint64(1) } else { b }
+		let m = if op == "/" { ma / mb } else { ma % mb }
+		let neg = if op == "/" { na != nb } else { na }
+		v = if neg { ^m + uint64(1) } else { m }
+	}
+	ivEntry{Text: "(\(x.Text) \(op) \(y.Text))", Ord: ord, Bits: ivNorm(v, ord), Fault: fault, Const: false, Conv: false, OperandFault: false}
+}
+
+// ivName is the name of the integer type of ordinal o, 3 (int) to 13
+// (uintptr).
+func ivName(o int) string { ivNames[o-3] }
+
+// ivNames are the integer types by ordinal, from 3 (int).
+let ivNames = []string{"int", "int8", "int16", "int32", "int64", "uint", "uint8", "uint16", "uint32", "uint64", "uintptr"}
+
+// ivOps are the binary operators a draw's pick names, 2 to 9.
+let ivOps = []string{"", "", "&", ">>", "%", "/", "|", "^", "+", "*"}
+
+// ivWidth is the bits of the integer type of ordinal o (Go's sizes on a
+// 64-bit target).
+func ivWidth(o int) int { ivWidths[o-3] }
+
+// ivWidths are the bits of the integer types by ordinal, from 3 (int).
+let ivWidths = []int{64, 8, 16, 32, 64, 64, 8, 16, 32, 64, 64}
+
+// ivSigned is whether the integer type of ordinal o is signed.
+func ivSigned(o int) bool { o <= 7 }
+
+// ivMask is the low ivWidth(o) bits set.
+func ivMask(o int) uint64 { if ivWidth(o) == 64 { ^uint64(0) } else { (uint64(1) << uint64(ivWidth(o))) - uint64(1) } }
+
+// ivMax is the largest value of the integer type of ordinal o.
+func ivMax(o int) uint64 { if ivSigned(o) { ivMask(o) >> uint64(1) } else { ivMask(o) } }
+
+// ivNorm is v cut to the width of o and, for a signed type, sign-extended
+// to 64 bits.
+func ivNorm(v uint64, o int) uint64 {
+	let m = v & ivMask(o)
+	if ivSigned(o) && ivWidth(o) < 64 && (m>>uint64(ivWidth(o)-1))&uint64(1) == uint64(1) { m | ^ivMask(o) } else { m }
+}
+
+// ivNeg is whether the bits v of a value of the type of ordinal o are a
+// negative value.
+func ivNeg(v uint64, o int) bool { ivSigned(o) && v>>uint64(63) == uint64(1) }
+
+// ivFits is whether the value with bits v of type from is one of type to.
+func ivFits(v uint64, from int, to int) bool {
+	if ivNeg(v, from) {
+		ivSigned(to) && ^v+uint64(1) <= ivMax(to)+uint64(1)
+	} else {
+		v <= ivMax(to)
+	}
+}
+
+// constNonneg is the value of the constant integer expression u (a
+// literal, its arithmetic, a conversion of one, or a package let whose
+// value is one) when it is not negative.
+func constNonneg(s mut store.Store, k Pkg, t mut Typer, u dense.ID[syntax.Node]) option.Option[uint64] {
+	let p = k.Parsed[t.file]
+	let c = evalIntConst(p, u)
+	if c.ok {
+		return if c.neg || c.huge { option.None } else { option.Some[uint64]{Value: c.mag} }
+	}
+	let kd = syntax.KindOf(p.Tree, u)
+	if kd == syntax.KCallExpr {
+		let ce = syntax.CallExprOf(p.Tree, u)
+		if syntax.Len(ce.Args) == 1 && syntax.KindOf(p.Tree, ce.Fun) == syntax.KIdent && isSome(convHiAt(t.convHi, pnode(k, t.file, u))) {
+			let a = evalIntConst(p, syntax.Item(p.Tree, ce.Args, 0))
+			if a.ok && !a.neg && !a.huge {
+				return option.Some[uint64]{Value: a.mag}
+			}
+		}
+		return option.None
+	}
+	if kd != syntax.KIdent {
+		return option.None
+	}
+	match bind.ResolutionOf(k.U, k.Ps, pnode(k, t.file, u)) {
+	case bind.Declared as d:
+		match t.letAt.Get(dense.Index(d.At)) {
+		case option.Some as l:
+			let pl = t.lets[l.Value]
+			let lp = k.Parsed[pl.file]
+			let vs = syntax.VarSpecOf(lp.Tree, pl.spec)
+			if syntax.Len(vs.Names) != 1 {
+				return option.None
+			}
+			match dense.Unpack(vs.Value) {
+			case option.Some as v:
+				let lc = evalIntConst(lp, v.Value)
+				if lc.ok && !lc.neg && !lc.huge {
+					return option.Some[uint64]{Value: lc.mag}
+				}
+			case option.None:
+			}
+		case option.None:
+		}
+	case _:
+	}
+	option.None
+}
+
+// intWidth is the bits of the integer ordinal o: int, uint and uintptr
+// are 64 bits on every target Ergo builds for.
+func intWidth(o int) int {
+	if o == 4 || o == 9 {
+		8
+	} else if o == 5 || o == 10 {
+		16
+	} else if o == 6 || o == 11 {
+		32
+	} else {
+		64
+	}
+}
+
+// holdsAll is whether the integer type of ordinal to holds every value of
+// the integer type of ordinal from.
+func holdsAll(to int, from int) bool {
+	let sf = isSignedOrd(from)
+	let st = isSignedOrd(to)
+	if sf == st {
+		intWidth(to) >= intWidth(from)
+	} else if !sf {
+		intWidth(to) > intWidth(from)
+	} else {
+		false
+	}
+}
+
+// HoldsAllLaw: a type holds itself, a wider type of its sign, and an
+// unsigned type is held by a wider signed one only; a signed type is held
+// by no unsigned type.
+law HoldsAllLaw(a int, b int) {
+	let x = 3 + (a%11+11)%11
+	let y = 3 + (b%11+11)%11
+	let expected = if isSignedOrd(x) == isSignedOrd(y) { intWidth(y) >= intWidth(x) } else { !isSignedOrd(x) && intWidth(y) > intWidth(x) }
+	holdsAll(x, x) && holdsAll(y, x) == expected
+}
+
+// convBound is the largest value Hi of the integer conversion at At.
+type convBound { At dense.ID[store.PNode], Hi uint64 }
+
+// convHiAt is the largest value of the integer conversion at at, when
+// noteConversion knows it: the latest bound of at in bs.
+func convHiAt(bs []convBound, at dense.ID[store.PNode]) option.Option[uint64] {
+	let mut i = bs.Len() - 1
+	for i >= 0 {
+		if bs[i].At == at {
+			return option.Some[uint64]{Value: bs[i].Hi}
+		}
+		i -= 1
+	}
+	option.None
+}

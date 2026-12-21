@@ -1,0 +1,88 @@
+// Package record keeps what a test double was asked: an Op is one
+// operation's answer and the calls it got. It is the field type of sim's
+// recorder (patterns.md, Provider plans 3), written in Ergo with no runtime
+// Go type: NewOp makes one, Call records a call and gives the answer, and
+// the checker derives a provider of any capability from it, as std's
+// testing.Op does for testing.Script.
+
+import option
+import sync
+
+// Op is one operation of a recorder. A is the operation's arguments: the
+// one parameter's type, a tuple of several, or NoArgs. G is its signature
+// as a function type. Every copy of an Op is the same operation: both
+// fields are shared cells.
+type Op[A, G] {
+	calls  sync.Ref[[]A],
+	answer sync.Ref[option.Option[G]],
+}
+
+// NoArgs is the arguments of a call of an operation that takes none.
+type NoArgs {}
+
+// NewOp is an Op with no answer and no calls; the recorder's literal makes
+// one per operation.
+func NewOp[A, G]() Op[A, G] {
+	Op[A, G]{calls: sync.NewRef[[]A]([]A{}), answer: sync.NewRef[option.Option[G]](option.None)}
+}
+
+// Answer makes f the operation's answer from now on.
+func Answer[A, G](o Op[A, G], f G) {
+	o.answer.Set(option.Some{f})
+}
+
+// Calls is the arguments of each call so far, oldest first.
+func Calls[A, G](o Op[A, G]) []A {
+	o.calls.Get()
+}
+
+// Call records the arguments a of one call and returns the answer, if the
+// test set one; the recorder raises the defect of an unanswered operation.
+func Call[A, G](o Op[A, G], a A) option.Option[G] {
+	o.calls.Update(func(v []A) []A { v.Append(a) })
+	o.answer.Get()
+}
+
+// CallsRecordOldestFirstAndCopiesShareLatestAnswer: every call is recorded
+// oldest first even before an answer is set, copies of an Op share its
+// calls and answer, and each answered call gets the answer set at that
+// step.
+law CallsRecordOldestFirstAndCopiesShareLatestAnswer(args []int, first int, second int) {
+	let o = NewOp[int, func(int) int]()
+	let alias = o
+	match Call(o, first) {
+	case option.None:
+	case option.Some[func(int) int]:
+		return false
+	}
+	assert Calls(alias) == []int{first}
+	Answer(alias, func(x int) int { x + first })
+	let mut answered = true
+	for a in args {
+		match Call(o, a) {
+		case option.Some[func(int) int] as f:
+			if f.Value(a) != a+first {
+				answered = false
+			}
+		case option.None:
+			answered = false
+		}
+	}
+	Answer(o, func(x int) int { x + second })
+	match Call(o, second) {
+	case option.Some[func(int) int] as f:
+		if f.Value(second) != second+second {
+			answered = false
+		}
+	case option.None:
+		answered = false
+	}
+	let mut want = []int{first}
+	for a in args {
+		want = want.Append(a)
+	}
+	want = want.Append(second)
+	assert answered
+	assert Calls(alias) == want
+	true
+}

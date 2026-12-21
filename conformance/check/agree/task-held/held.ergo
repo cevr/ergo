@@ -1,0 +1,26 @@
+import task
+
+// serve calls h once.
+func serve[R](h own func(n int) int needs R) needs R {
+	let _ = h(1)
+}
+
+// plain calls h once.
+func plain(h own func(n int) int) {
+	let _ = h(1)
+}
+
+// Generic holds a task that runs serve with a literal handler.
+func Generic() {
+	let server = task.Go() { serve(func(n int) int { n }) }
+}
+
+// Plain holds a task that runs plain with a literal handler.
+func Plain() {
+	let server = task.Go() { plain(func(n int) int { n }) }
+}
+
+// Valued holds a task whose block has a value.
+func Valued() {
+	let server = task.Go() { 1 }
+}

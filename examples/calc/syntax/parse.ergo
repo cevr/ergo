@@ -1,0 +1,386 @@
+import calc/ast
+import option
+import strconv
+
+// Failure is a text that is not an expression: the row of Parse.
+type Failure = BadChar | Unexpected | TooBig
+
+// Unexpected is a token where the grammar wants another.
+type Unexpected { At int, Want string, Got string }
+
+// TooBig is a number that does not fit an int.
+type TooBig { At int, Text string }
+
+// parser is the tokens and the position of the next one. Parse owns it,
+// and each rule takes it by borrow and moves it on.
+type parser { toks []Token, pos int }
+
+// Parse is the expression of src. The whole text must be one
+// expression.
+func Parse(src string) ast.Expr fails Failure {
+	let mut p = parser{toks: try Lex(src), pos: 0}
+	let e = try parseExpr(&p)
+	match peek(&p) {
+	case EndTok:
+		e
+	case IntTok, NameTok, SymTok:
+		Unexpected{At: At(peek(&p)), Want: "an operator or the end", Got: Describe(peek(&p))}
+	}
+}
+
+// RoundTrip: the text of an expression reads back as the expression,
+// when its names are variable names: for e and the samples of seed,
+// whose names are.
+law RoundTrip(e ast.Expr, seed int) {
+	for x in ast.Samples(e, seed) {
+		if !ast.Valid(x) {
+			continue
+		}
+		let back = Parse(ast.Print(x)) catch {
+		case Failure:
+			return false
+		}
+		if back != x {
+			return false
+		}
+	}
+	true
+}
+
+// PrecedenceAndAssociativity: the parser binds each operator as written,
+// left to right at one precedence, and accepts parentheses where they are
+// redundant.
+law PrecedenceAndAssociativity(e ast.Expr, seed int) {
+	let cases = []string{"1 + 2 * 3", "(1 + 2) * 3", "1 - (2 - 3)", "a < b == c && d || e", "!(a && b)"}
+	for src in cases {
+		let x = Parse(src) catch {
+		case Failure:
+			return false
+		}
+		if ast.Print(x) != src {
+			return false
+		}
+	}
+	let left = Parse("(1 - 2) - 3") catch {
+	case Failure:
+		return false
+	}
+	let wantLeft = ast.Bin{Op: ast.Sub, L: ast.Bin{Op: ast.Sub, L: ast.Num{V: 1}, R: ast.Num{V: 2}}, R: ast.Num{V: 3}}
+	if left != wantLeft || ast.Print(left) != "1 - 2 - 3" {
+		return false
+	}
+	let nested = Parse("((((x))))") catch {
+	case Failure:
+		return false
+	}
+	if nested != (ast.Var{Name: "x"}) {
+		return false
+	}
+	for x in ast.Samples(e, seed) {
+		if !ast.Valid(x) {
+			continue
+		}
+		let back = Parse(ast.Print(x)) catch {
+		case Failure:
+			return false
+		}
+		if back != x {
+			return false
+		}
+	}
+	true
+}
+
+// MinusBeforeANumber: a minus right before a number with no space is part
+// of the number, a spaced minus is negation, and the smallest int is a
+// literal.
+law MinusBeforeANumber(n int where 0 <= n && n <= 1000000) {
+	let num = "\(n)"
+	let literal = Parse("-" + num) catch {
+	case Failure:
+		return false
+	}
+	let minusN = -n
+	if literal != (ast.Num{V: minusN}) {
+		return false
+	}
+	let spaced = Parse("- " + num) catch {
+	case Failure:
+		return false
+	}
+	if spaced != (ast.Neg{X: ast.Num{V: n}}) {
+		return false
+	}
+	let after = Parse("1 -" + num) catch {
+	case Failure:
+		return false
+	}
+	let wantAfter = ast.Bin{Op: ast.Sub, L: ast.Num{V: 1}, R: ast.Num{V: n}}
+	if after != wantAfter {
+		return false
+	}
+	let afterDouble = Parse("1 - -" + num) catch {
+	case Failure:
+		return false
+	}
+	let wantAfterDouble = ast.Bin{Op: ast.Sub, L: ast.Num{V: 1}, R: ast.Num{V: minusN}}
+	if afterDouble != wantAfterDouble {
+		return false
+	}
+	let doubleMinus = Parse("--" + num) catch {
+	case Failure:
+		return false
+	}
+	if doubleMinus != (ast.Neg{X: ast.Num{V: minusN}}) {
+		return false
+	}
+	if ast.Print(doubleMinus) != "- "+"\(minusN)" {
+		return false
+	}
+	let min = Parse("-9223372036854775808") catch {
+	case Failure:
+		return false
+	}
+	if min != (ast.Num{V: -9223372036854775807 - 1}) {
+		return false
+	}
+	if ast.Print(ast.Neg{X: ast.Neg{X: ast.Var{Name: "x"}}}) != "--x" {
+		return false
+	}
+	true
+}
+
+// IfAndLetReachRight: an if and a let read the rest of the expression to
+// the right, unparenthesized in an operand, and print back with the
+// parentheses that read as the same tree.
+law IfAndLetReachRight(n int where 0 <= n && n <= 1000000) {
+	let num = "\(n)"
+	let ifRight = Parse("1 + if c then 2 else " + num + " * 4") catch {
+	case Failure:
+		return false
+	}
+	let wantIf = ast.Bin{Op: ast.Add, L: ast.Num{V: 1}, R: ast.If{Cond: ast.Var{Name: "c"}, Then: ast.Num{V: 2}, Else: ast.Bin{Op: ast.Mul, L: ast.Num{V: n}, R: ast.Num{V: 4}}}}
+	if ifRight != wantIf {
+		return false
+	}
+	if ast.Print(ifRight) != "1 + (if c then 2 else "+num+" * 4)" {
+		return false
+	}
+	let letRight = Parse("let x = " + num + " in x + 1") catch {
+	case Failure:
+		return false
+	}
+	let wantLet = ast.Let{Name: "x", Val: ast.Num{V: n}, Body: ast.Bin{Op: ast.Add, L: ast.Var{Name: "x"}, R: ast.Num{V: 1}}}
+	if letRight != wantLet {
+		return false
+	}
+	let ifLet = Parse("if a then let y = " + num + " in y else 0") catch {
+	case Failure:
+		return false
+	}
+	let wantIfLet = ast.If{Cond: ast.Var{Name: "a"}, Then: ast.Let{Name: "y", Val: ast.Num{V: n}, Body: ast.Var{Name: "y"}}, Else: ast.Num{V: 0}}
+	if ifLet != wantIfLet {
+		return false
+	}
+	if ast.Print(ifLet) != "if a then let y = "+num+" in y else 0" {
+		return false
+	}
+	let parenthesized = Parse("1 + (if c then 2 else 3)") catch {
+	case Failure:
+		return false
+	}
+	if ast.Print(parenthesized) != "1 + (if c then 2 else 3)" {
+		return false
+	}
+	true
+}
+
+func peek(p mut parser) Token { p.toks[p.pos] }
+
+// next is the token at the position, and moves past it. EndTok is never
+// passed, so the position stays inside the tokens.
+func next(p mut parser) Token {
+	let t = p.toks[p.pos]
+	match t {
+	case EndTok:
+	case IntTok, NameTok, SymTok:
+		p.pos += 1
+	}
+	t
+}
+
+// isSym reports whether t is the symbol s.
+func isSym(t Token, s string) bool {
+	match t {
+	case SymTok as y:
+		y.Sym == s
+	case IntTok, NameTok, EndTok:
+		false
+	}
+}
+
+// isWord reports whether t is the name w.
+func isWord(t Token, w string) bool {
+	match t {
+	case NameTok as n:
+		n.Name == w
+	case IntTok, SymTok, EndTok:
+		false
+	}
+}
+
+// expect moves past the symbol or keyword want, or fails.
+func expect(p mut parser, want string) fails Unexpected {
+	let t = peek(p)
+	if isSym(t, want) || isWord(t, want) {
+		let _ = next(p)
+		return
+	}
+	Unexpected{At: At(t), Want: "\"\(want)\"", Got: Describe(t)}
+}
+
+// parseExpr reads an expression: binary operators of any precedence.
+func parseExpr(p mut parser) ast.Expr fails Unexpected | TooBig { try parseBinary(p, 1) }
+
+// opOf is the binary operator that t spells.
+func opOf(t Token) option.Option[ast.Op] {
+	match t {
+	case SymTok as s:
+		match s.Sym {
+		case "+":
+			option.Some{Value: ast.Add}
+		case "-":
+			option.Some{Value: ast.Sub}
+		case "*":
+			option.Some{Value: ast.Mul}
+		case "/":
+			option.Some{Value: ast.Div}
+		case "%":
+			option.Some{Value: ast.Mod}
+		case "<":
+			option.Some{Value: ast.Lt}
+		case "==":
+			option.Some{Value: ast.Eq}
+		case "&&":
+			option.Some{Value: ast.And}
+		case "||":
+			option.Some{Value: ast.Or}
+		case _:
+			option.None
+		}
+	case IntTok, NameTok, EndTok:
+		option.None
+	}
+}
+
+// parseBinary reads operands joined by operators that bind at least min,
+// left to right: precedence climbing.
+func parseBinary(p mut parser, min int) ast.Expr fails Unexpected | TooBig {
+	let mut left = try parseUnary(p)
+	for {
+		match opOf(peek(p)) {
+		case option.None:
+			return left
+		case option.Some as o:
+			let prec = ast.Prec(o.Value)
+			if prec < min {
+				return left
+			}
+			let _ = next(p)
+			let right = try parseBinary(p, prec+1)
+			left = ast.Bin{Op: o.Value, L: left, R: right}
+		}
+	}
+}
+
+// parseUnary reads - and ! before an operand. A minus right before a
+// number, with no space, is part of the number: -5 is a literal, - 5 the
+// negation of 5.
+func parseUnary(p mut parser) ast.Expr fails Unexpected | TooBig {
+	let t = peek(p)
+	if isSym(t, "-") {
+		let _ = next(p)
+		match peek(p) {
+		case IntTok as n:
+			if n.At == At(t)+1 {
+				let _ = next(p)
+				return ast.Num{V: try intOf("-"+n.Text, At(t))}
+			}
+		case NameTok, SymTok, EndTok:
+		}
+		return ast.Neg{X: try parseUnary(p)}
+	}
+	if isSym(t, "!") {
+		let _ = next(p)
+		return ast.Not{X: try parseUnary(p)}
+	}
+	try parseAtom(p)
+}
+
+// intOf is the int that text spells.
+func intOf(text string, at int) int fails TooBig {
+	strconv.Atoi(text) catch {
+	case strconv.OutOfRange:
+		return TooBig{At: at, Text: text}
+	case strconv.Malformed:
+		// Lex makes a number of digits only, so Atoi cannot find it
+		// malformed; the row has it, so the catch names it.
+		return TooBig{At: at, Text: text}
+	}
+}
+
+// parseAtom reads a number, a name, true or false, an if, a let, or an
+// expression in parentheses.
+func parseAtom(p mut parser) ast.Expr fails Unexpected | TooBig {
+	let t = next(p)
+	match t {
+	case IntTok as n:
+		ast.Num{V: try intOf(n.Text, n.At)}
+	case NameTok as n:
+		match n.Name {
+		case "true":
+			ast.BoolLit{V: true}
+		case "false":
+			ast.BoolLit{V: false}
+		case "if":
+			let c = try parseExpr(p)
+			try expect(p, "then")
+			let th = try parseExpr(p)
+			try expect(p, "else")
+			ast.If{Cond: c, Then: th, Else: try parseExpr(p)}
+		case "let":
+			let name = next(p)
+			let v = try nameOf(name)
+			try expect(p, "=")
+			let val = try parseExpr(p)
+			try expect(p, "in")
+			ast.Let{Name: v, Val: val, Body: try parseExpr(p)}
+		case "then", "else", "in":
+			Unexpected{At: n.At, Want: "an operand", Got: Describe(t)}
+		case _:
+			ast.Var{Name: n.Name}
+		}
+	case SymTok as s:
+		if s.Sym != "(" {
+			return Unexpected{At: s.At, Want: "an operand", Got: Describe(t)}
+		}
+		let inner = try parseExpr(p)
+		try expect(p, ")")
+		inner
+	case EndTok as e:
+		Unexpected{At: e.At, Want: "an operand", Got: Describe(t)}
+	}
+}
+
+// nameOf is the variable name that t spells.
+func nameOf(t Token) string fails Unexpected {
+	match t {
+	case NameTok as n:
+		if !ast.IsName(n.Name) {
+			return Unexpected{At: n.At, Want: "a variable name", Got: Describe(t)}
+		}
+		n.Name
+	case IntTok, SymTok, EndTok:
+		Unexpected{At: At(t), Want: "a variable name", Got: Describe(t)}
+	}
+}

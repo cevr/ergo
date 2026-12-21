@@ -1,0 +1,8 @@
+type Store { Get() string }
+
+func run() string needs Store {
+	let _ as Store = "local" // want S104
+	return Store
+}
+
+func main() {}

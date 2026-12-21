@@ -1,0 +1,43 @@
+// limit_steps_over: docs/spec/runtime.md, I1 rule 2: a point ends each loop iteration, and std task's
+// LimitSteps counts a task's unmasked points. A task that runs past its budget ends with OverSteps;
+// one that stays under it gives its value, and the parent's OutcomeOf tells the two apart.
+import task
+
+// Budget is the worker's failure row, so OutcomeOf's Failed arm names a written row.
+type Budget { At int }
+
+// counted counts to n under a budget of limit points. A quiet loop charges one point per 1,024 back
+// edges (I1 rule 2), so a small n stays under a large budget and a large n runs past a small one.
+func counted(n int, limit int) int fails Budget {
+	task.LimitSteps(limit)
+	let mut i = 0
+	for i < n {
+		i = i + 1
+		if i < 0 {
+			fail Budget{i}
+		}
+	}
+	i
+}
+
+// describe gives how the task t ended, in the terms the program reports.
+func describe(t own task.Task[int, Budget]) string {
+	match task.OutcomeOf(t) {
+	case task.OverSteps:
+		"over"
+	case task.Stopped:
+		"stopped"
+	case task.Defected:
+		"defected"
+	case task.Done[int] as d:
+		"done \(d.Value)"
+	case task.Failed[Budget]:
+		"failed"
+	}
+}
+
+func Main(argc int) string {
+	let over = task.Go() { try counted(1000000, 4) }
+	let under = task.Go() { try counted(100, 1000000) }
+	"\(describe(over)) \(describe(under))\n"
+}

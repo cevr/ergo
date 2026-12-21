@@ -1,0 +1,22 @@
+{
+  "about": "Mutants of std zlib, each killed by a law or test beside the code it changes.",
+  "mutants": [
+    {
+      "name": "zlib-inflate-table-by-value",
+      "origin": "wf10 IMAGE-MODULE r2",
+      "file": "std/zlib/inflate.ergo",
+      "decl": "decodeHuffmanBlock",
+      "from": "\t\t\tsym = try decodeSymbol(br, litTable)",
+      "to": "\t\t\tlet mut litCopy = *litTable\n\t\t\tsym = try decodeSymbol(br, &litCopy)",
+      "rule": "inflate's per-symbol loop passes its bit reader and Huffman tables by borrow, so no symbol copies the input or a table (ergo inspect copies: no copy site in decodeHuffmanBlock).",
+      "killers": [
+        "std/zlib:InflateBorrowsItsTables"
+      ],
+      "anchor": {
+        "tests": [
+          "std/zlib:InflateBorrowsItsTables"
+        ]
+      }
+    }
+  ]
+}

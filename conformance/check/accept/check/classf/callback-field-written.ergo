@@ -1,0 +1,7 @@
+type Bang {}
+func mark() fails Bang { return Bang }
+type Runner { Run func(func() fails Bang) fails Bang }
+func a(r Runner) fails Bang {
+ try r.Run(func() { try a(r) })
+ try mark()
+}

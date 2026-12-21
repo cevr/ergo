@@ -1,0 +1,21 @@
+// config.Redacted is sealed by its private operation runtimeOnly: no
+// program value is a secret, even one that declares the operation and
+// says it implements the type, so passing one where a config.Redacted is
+// wanted is refused (internal/stage0/check extern_test.go, sealedPrograms
+// "config.Redacted" with withForgedSeal). Ledger rows
+// s-config-redacted-has-text and s-config-redacted-has-wire name this
+// fixture as their killer.
+
+import config
+
+type Mine {} implements config.Redacted[string] // want S106 "unexported operation"
+
+func runtimeOnly(_ Mine) {}
+
+func Reveal(_ Mine) string { "value" }
+
+func use(r config.Redacted[string]) { _ = r.Reveal() }
+
+func main() {
+	use(Mine)
+}

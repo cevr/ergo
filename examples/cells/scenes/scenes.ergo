@@ -1,0 +1,248 @@
+// Package scenes plays the scene scripts of the two GUI examples
+// (counter-gui and todo-gui), unchanged, on the cell host and on
+// ui.TestHost, and holds them to each other: the same steps fail, the
+// same tree shows, and a terminal that reads the host's frames shows the
+// host's grid. The scripts are each example's own seeded workload
+// (script.Gen).
+
+import actor
+import bits
+import github.com/cevr/ergo/modules/cells/grid
+import github.com/cevr/ergo/modules/cells/host
+import github.com/cevr/ergo/examples/countergui/counter
+import github.com/cevr/ergo/examples/countergui/view
+import github.com/cevr/ergo/examples/countergui/script
+import github.com/cevr/ergo/examples/dashgui/feed
+import github.com/cevr/ergo/examples/dashgui/screen
+import github.com/cevr/ergo/examples/dashgui/synth
+import github.com/cevr/ergo/examples/starsgui/catalog
+import starsscreen github.com/cevr/ergo/examples/starsgui/screen
+import github.com/cevr/ergo/examples/todogui/todo
+import todoview github.com/cevr/ergo/examples/todogui/view
+import todoscript github.com/cevr/ergo/examples/todogui/script
+import machines
+import rand
+import time
+import ui
+
+// Cols and Rows are the terminal the scenes play on.
+let Cols = 100
+
+let Rows = 40
+
+// Outcome is how one step of a script ended on a host.
+type Outcome = Done{} | Missing{Label string} | Unclear{Count int} | Refused{} | Broken{}
+
+// onTest is how a step ended on the test host.
+func onTest[E comparable, S, D, F](h mut ui.TestHost[S, E, D, F], act ui.Act) Outcome {
+	ui.Play(h, []ui.Act{act}) catch {
+	case ui.NoNode as n:
+		return Missing{Label: n.Label}
+	case ui.Ambiguous as x:
+		return Unclear{Count: x.Count}
+	case ui.Mismatch:
+		return Refused
+	case ui.BadPatch | actor.Stopped:
+		return Broken
+	}
+	Done
+}
+
+// onCells is how a step ended on the cell host.
+func onCells[E comparable, S, D, F](h mut host.Host[S, E, D, F], act ui.Act) Outcome {
+	host.Play(h, []ui.Act{act}) catch {
+	case ui.NoNode as n:
+		return Missing{Label: n.Label}
+	case ui.Ambiguous as x:
+		return Unclear{Count: x.Count}
+	case ui.Mismatch:
+		return Refused
+	case ui.BadPatch | actor.Stopped | ui.Closed:
+		return Broken
+	}
+	Done
+}
+
+// Agree plays acts on both hosts and is whether, after every step, both
+// ended it alike, both show the same tree, and the terminal that read
+// every frame shows the cell host's grid.
+func Agree[E comparable, S, D, F, D2, F2](t mut ui.TestHost[S, E, D, F], c mut host.Host[S, E, D2, F2], acts []ui.Act) bool {
+	let mut screen = grid.New(Cols, Rows)
+	for f in host.Take(c) {
+		screen = grid.Replay(screen, f)
+	}
+	for act in acts {
+		let a = onTest(t, act)
+		let b = onCells(c, act)
+		if a != b || a == Broken {
+			return false
+		}
+		for f in host.Take(c) {
+			screen = grid.Replay(screen, f)
+		}
+		if !ui.SameShapes(ui.Screen(t), host.Screen(c)) || screen != host.Grid(c) {
+			return false
+		}
+	}
+	true
+}
+
+// CounterAgrees: a seeded counter-gui script shows the same on the cell
+// host as on the test host, with the same count.
+law CounterAgrees(seed int) {
+	let m = time.NewManual(0)
+	with context { time.Scheduler: m } {
+		counterAgrees(bits.Unsigned64(int64(seed)), m)
+	}
+}
+
+func counterAgrees(seed uint64, m time.Manual) bool needs time.Scheduler {
+	let acts = script.Parse(script.Gen(seed, 16)) catch {
+	case script.BadLine:
+		return false
+	}
+	let a = actor.StartMachine(counter.Counter, 8, func(c counter.Count) {})
+	let b = actor.StartMachine(counter.Counter, 8, func(c counter.Count) {})
+	let mut t = ui.NewTestHost(a, view.View, m, 8) catch {
+	case ui.BadPatch:
+		return false
+	}
+	let mut c = host.New(b, Cols, Rows, 8, view.View) catch {
+	case ui.BadPatch:
+		return false
+	}
+	Agree(&t, &c, acts) && ui.StateOf(&t) == host.StateOf(&c)
+}
+
+// TodoAgrees: a seeded todo-gui script (typing into the field, marks,
+// removals, filters) shows the same on the cell host as on the test host.
+law TodoAgrees(seed int) {
+	let m = time.NewManual(0)
+	with context { time.Scheduler: m } {
+		todoAgrees(bits.Unsigned64(int64(seed)), m)
+	}
+}
+
+func todoAgrees(seed uint64, m time.Manual) bool needs time.Scheduler {
+	let acts = todoscript.Parse(todoscript.Gen(seed, 16)) catch {
+	case todoscript.BadLine:
+		return false
+	}
+	let a = actor.StartMachine(todo.Todo, 8, func(l todo.List) {})
+	let b = actor.StartMachine(todo.Todo, 8, func(l todo.List) {})
+	let mut t = ui.NewTestHost(a, todoview.View, m, 8) catch {
+	case ui.BadPatch:
+		return false
+	}
+	let mut c = host.New(b, Cols, Rows, 8, todoview.View) catch {
+	case ui.BadPatch:
+		return false
+	}
+	Agree(&t, &c, acts)
+}
+
+// AllFourTuiAppsAgreeWithTestHost: seeded scene scripts of all four GUI
+// examples (counter, todo, dash's taps and stars' table) show the same on
+// the cell host as on ui.TestHost: every step ends alike, the two trees
+// are the same and a terminal that read every frame shows the cell host's
+// grid.
+law AllFourTuiAppsAgreeWithTestHost(seed int) {
+	let m = time.NewManual(0)
+	with context { time.Scheduler: m, feed.Sensors: synth.Bank{Seed: seed} } {
+			counterAgrees(bits.Unsigned64(int64(seed)), m) &&
+			todoAgrees(bits.Unsigned64(int64(seed))+1, m) &&
+			dashAgrees(seed, m) &&
+			starsAgrees(seed, m)
+	}
+}
+
+// dashAgrees compares the dashboard's initial view and its pause and
+// policy taps on both hosts (a frame needs the host's clock, which the
+// view's Animate drives on a window).
+func dashAgrees(seed int, m time.Manual) bool needs time.Scheduler | feed.Sensors {
+	let acts = dashActs(seed)
+	let a = actor.StartMachine(machines.Start(screen.App, feed.NewBoard()), 8, func(o []feed.Notice) {})
+	let b = actor.StartMachine(machines.Start(screen.App, feed.NewBoard()), 8, func(o []feed.Notice) {})
+	let mut t = ui.NewTestHost(a, screen.View, m, 8) catch {
+	case ui.BadPatch:
+		return false
+	}
+	let mut c = host.New(b, Cols, Rows, 8, screen.View) catch {
+	case ui.BadPatch:
+		return false
+	}
+	Agree(&t, &c, acts) && ui.StateOf(&t).Board.Frame == host.StateOf(&c).Board.Frame
+}
+
+// dashActs is a seed's script of taps on the dashboard's pause and
+// policy buttons that show at the top of the scene (and a label on no
+// button).
+func dashActs(seed int) []ui.Act {
+	let mut r = rand.SplitMix(bits.Unsigned64(int64(seed)))
+	let mut acts = []ui.Act{}
+	for _ in 0..8 {
+		let i = r.IntN(3)
+		let label = if r.IntN(2) == 0 { "toggle \(i)" } else { "policy \(i)" }
+		acts = acts.Append(ui.TapOn{Label: label})
+	}
+	acts.Append(ui.TapOn{Label: "nothing"})
+}
+
+// starsAgrees compares the star table's view on both hosts for a seeded
+// catalogue and a script of moves, sorts, an edit, a filter and a mark.
+func starsAgrees(seed int, m time.Manual) bool needs time.Scheduler {
+	let rows = starsRows(seed)
+	let height = 1 + ((seed%4)+4)%4
+	let acts = starsActs(seed)
+	let a = actor.StartMachine(machines.Start(starsscreen.App, starsscreen.Opening{Rows: rows, Height: height}), 8, func(r catalog.Refused) {})
+	let b = actor.StartMachine(machines.Start(starsscreen.App, starsscreen.Opening{Rows: rows, Height: height}), 8, func(r catalog.Refused) {})
+	let mut t = ui.NewTestHost(a, starsscreen.View, m, 8) catch {
+	case ui.BadPatch:
+		return false
+	}
+	let mut c = host.New(b, Cols, Rows, 8, starsscreen.View) catch {
+	case ui.BadPatch:
+		return false
+	}
+	Agree(&t, &c, acts)
+}
+
+// starsRows is a seeded catalogue of one to seven stars.
+func starsRows(seed int) []catalog.Star {
+	let n = 1 + ((seed%7)+7)%7
+	with context { rand.Random: rand.Seeded(bits.Unsigned64(int64(seed))) } {
+		catalog.Generate(n)
+	}
+}
+
+// starsActs is a seed's script of table keys, buttons, typing and an
+// edit, with a label on no button.
+func starsActs(seed int) []ui.Act {
+	let mut r = rand.SplitMix(bits.Unsigned64(int64(seed)) + 7)
+	let columns = []string{"name", "constellation", "magnitude", "distance", "class", "ascension", "declination", "planets"}
+	let c = columns[r.IntN(columns.Len())]
+	// ui.Rows writes only the rows its viewport shows: a terminal host
+	// reports its drawn list height at once, while ui.TestHost keeps a
+	// viewport of zero height until a scroll is reported, so the scene
+	// scrolls the list to a viewport that shows every table row.
+	let mut acts = []ui.Act{}
+	acts = acts.Append(ui.ScrollOn{Label: "stars", Offset: 0.0, Height: starsscreen.RowHeight * ui.Length(float64(Rows))})
+	acts = acts.Append(starKey("ArrowDown"))
+	acts = acts.Append(ui.TapOn{Label: "sort name"})
+	acts = acts.Append(ui.TapOn{Label: "sort " + columns[r.IntN(columns.Len())]})
+	acts = acts.Append(starKey("PageDown"))
+	acts = acts.Append(starKey("Home"))
+	acts = acts.Append(ui.TapOn{Label: "edit " + c})
+	acts = acts.Append(ui.TypeInto{Label: "text", Text: "1.5"})
+	acts = acts.Append(starKey("Enter"))
+	acts = acts.Append(ui.TapOn{Label: "filter"})
+	acts = acts.Append(ui.TypeInto{Label: "text", Text: "a"})
+	acts = acts.Append(ui.TapOn{Label: "mark"})
+	acts = acts.Append(ui.TapOn{Label: "extend"})
+	acts.Append(ui.TapOn{Label: "nothing"})
+}
+
+// starKey is a named key with no modifiers, as a terminal sends it.
+func starKey(name string) ui.Act {
+	ui.KeyIn{Press: ui.KeyPress{Name: name, Mods: ui.Mods{Shift: false, Ctrl: false, Alt: false, Meta: false}}}
+}

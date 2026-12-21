@@ -1,0 +1,22 @@
+import github.com/cevr/ergo/modules/sqlite/sqlite
+import scope
+import sql
+
+// Host runs Typed on an in-memory SQLite.
+type Host {} implements Typed
+
+func CheckRoundTrip(_ Host, seed int) bool needs go.Foreign {
+	let db = sqlite.OpenMemory() catch { case sql.Unique | sql.Serialization | sql.Deadlock | sql.Timeout | sql.Closed | sql.Other: return false }
+	scope.OnExit() { sqlite.CloseQuietly(db) }
+	with context { sql.DB: db } {
+		roundTrip(seed) catch { case sql.Mismatch | sql.Unique | sql.Serialization | sql.Deadlock | sql.Timeout | sql.Closed | sql.Other: false }
+	}
+}
+
+func CheckFileRoundTrip(_ Host, seed int) bool needs go.Foreign {
+	let db = sqlite.OpenMemory() catch { case sql.Unique | sql.Serialization | sql.Deadlock | sql.Timeout | sql.Closed | sql.Other: return false }
+	scope.OnExit() { sqlite.CloseQuietly(db) }
+	with context { sql.DB: db } {
+		fileRoundTrip(seed) catch { case sql.Mismatch | sql.Unique | sql.Serialization | sql.Deadlock | sql.Timeout | sql.Closed | sql.Other: false }
+	}
+}

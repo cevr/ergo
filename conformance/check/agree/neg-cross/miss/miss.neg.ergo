@@ -1,0 +1,3 @@
+import agreenegcross/nowhere
+
+func f() int { 1 }

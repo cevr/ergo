@@ -1,0 +1,575 @@
+// Sparse-strips rasterization of path2d paths into ui/raster frames:
+// each 4-pixel-high strip (and in fact each pixel) is accumulated
+// independently from the exact signed trapezoidal areas of the
+// flattened edges clipped to it, for both fill rules, then composited
+// as integer premultiplied source-over. Coverage of a pixel is a
+// function of the path and the pixel alone, so painting in tiles of
+// any size gives the frame painted whole, byte for byte.
+
+import color
+import ui/raster
+import ui/scene
+
+// NonZero is the nonzero winding fill rule.
+type NonZero {}
+
+// EvenOdd is the even-odd fill rule.
+type EvenOdd {}
+
+// FillRule is how nested or overlapping subpaths fill.
+type FillRule = NonZero | EvenOdd
+
+// PathRasterizer paints a Path2D into a raster.Frame inside a clip,
+// compositing premultiplied source-over.
+type PathRasterizer {
+	// Fill composites p, filled by rule in straight-alpha col, into
+	// f over its current pixels, writing only pixels inside clip
+	// (cut by the frame).
+	Fill(f mut raster.Frame, p Path2D, rule FillRule, col color.RGBA, clip scene.Rect),
+
+	// AxisAlignedRectPathMatchesFillExact: an axis-aligned rectangle
+	// path at whole pixels fills exactly the pixels inside it, fully
+	// or not at all, matching the rectangle pixel for pixel.
+	law AxisAlignedRectPathMatchesFillExact(x int, y int, w int, h int) {
+		let rx = (x%8+8)%8 - 1
+		let ry = (y%7+7)%7 - 1
+		let rw = (w%6+6)%6 + 1
+		let rh = (h%5+5)%5 + 1
+		let mut f = raster.NewFrame(10, 8)
+		Fill(&f, Rect(rx, ry, rw, rh), NonZero, color.RGBA{R: 255, G: 0, B: 0, A: 255}, scene.Rect{X0: 0, Y0: 0, X1: 10, Y1: 8})
+		for py in 0..8 {
+			for px in 0..10 {
+				let inside = px >= rx && px < rx+rw && py >= ry && py < ry+rh
+				let at = 4 * (py*10 + px)
+				for c in 0..4 {
+					let mut want = 0
+					if inside && (c == 0 || c == 3) {
+						want = 255
+					}
+					if int(f.Pix[at+c]) != want {
+						return false
+					}
+				}
+			}
+		}
+		true
+	},
+
+	// TilesEqualWhole: painting sample paths in tiles of any size,
+	// each tile clipped to its square, gives the frame painted whole,
+	// byte for byte, under either fill rule.
+	law TilesEqualWhole(seed int, tile int) {
+		let p = samplePath(seed)
+		let rule = if (seed%2+2)%2 == 0 { NonZero } else { EvenOdd }
+		let t = (tile%7+7)%7 + 1
+		let col = color.RGBA{R: 200, G: 40, B: 90, A: 180}
+		let mut whole = raster.NewFrame(14, 10)
+		Fill(&whole, p, rule, col, scene.Rect{X0: 0, Y0: 0, X1: 14, Y1: 10})
+		let mut tiled = raster.NewFrame(14, 10)
+		let mut ty = 0
+		for ty < 10 {
+			let mut tx = 0
+			for tx < 14 {
+				Fill(&tiled, p, rule, col, scene.Rect{X0: tx, Y0: ty, X1: tx + t, Y1: ty + t})
+				tx = tx + t
+			}
+			ty = ty + t
+		}
+		tiled.Pix == whole.Pix
+	},
+
+	// PathHitAgreesWithSolidFill: a pixel is painted solid (alpha
+	// 255) exactly when Contains its centre, under each rule, for a
+	// rectangle with a smaller rectangle laid over it.
+	law PathHitAgreesWithSolidFill(x int, y int, w int, h int) {
+		let rx = (x%8+8)%8 - 1
+		let ry = (y%7+7)%7 - 1
+		let rw = (w%7+7)%7 + 1
+		let rh = (h%6+6)%6 + 1
+		let mut p = Rect(rx, ry, rw, rh)
+		if rw >= 5 && rh >= 5 {
+			p = AppendVerbs(p, Rect(rx+2, ry+2, rw-4, rh-4))
+		}
+		let col = color.RGBA{R: 0, G: 255, B: 0, A: 255}
+		let mut fnz = raster.NewFrame(10, 8)
+		Fill(&fnz, p, NonZero, col, scene.Rect{X0: 0, Y0: 0, X1: 10, Y1: 8})
+		let mut feo = raster.NewFrame(10, 8)
+		Fill(&feo, p, EvenOdd, col, scene.Rect{X0: 0, Y0: 0, X1: 10, Y1: 8})
+		for py in 0..8 {
+			for px in 0..10 {
+				let centre = Point{X: px*Scale + Scale/2, Y: py*Scale + Scale/2}
+				let at = 4 * (py*10 + px)
+				if (int(fnz.Pix[at+3]) == 255) != Contains(p, NonZero, centre) {
+					return false
+				}
+				if (int(feo.Pix[at+3]) == 255) != Contains(p, EvenOdd, centre) {
+					return false
+				}
+			}
+		}
+		true
+	},
+}
+
+// CpuSparseStrips is the CPU PathRasterizer: exact signed-area strip
+// accumulation over the flattened path, the provider every other
+// rasterizer agrees with.
+type CpuSparseStrips {} implements PathRasterizer
+
+// Fill implements PathRasterizer.Fill on CpuSparseStrips.
+func Fill(_ CpuSparseStrips, f mut raster.Frame, p Path2D, rule FillRule, col color.RGBA, clip scene.Rect) {
+	let x0 = imax2(clip.X0, 0)
+	let y0 = imax2(clip.Y0, 0)
+	let x1 = imin2(clip.X1, f.W)
+	let y1 = imin2(clip.Y1, f.H)
+	if x0 >= x1 || y0 >= y1 {
+		return
+	}
+	let segs = fillSegs(p)
+	if segs.Len() == 0 {
+		return
+	}
+	let pa = int(col.A)
+	let pr = (int(col.R)*pa + 127) / 255
+	let pg = (int(col.G)*pa + 127) / 255
+	let pb = (int(col.B)*pa + 127) / 255
+	let (bx0, by0px, bx1, by1px) = segBoundsPx(segs)
+	let lx0 = imax2(x0, bx0)
+	let ly0 = imax2(y0, by0px)
+	let lx1 = imin2(x1, bx1)
+	let ly1 = imin2(y1, by1px)
+	for py in ly0..ly1 {
+		let mut rowSegs = []Seg{}
+		for s in segs {
+			let lo = if s.A.Y < s.B.Y { s.A.Y } else { s.B.Y }
+			let hi = if s.A.Y < s.B.Y { s.B.Y } else { s.A.Y }
+			if lo < (py+1)*Scale && hi > py*Scale {
+				rowSegs = rowSegs.Append(s)
+			}
+		}
+		if rowSegs.Len() == 0 {
+			continue
+		}
+		for px in lx0..lx1 {
+			let cov = coverage255(rowSegs, rule, px, py)
+			if cov == 0 || pa == 0 {
+				continue
+			}
+			let sa = (pa*cov + 127) / 255
+			if sa == 0 {
+				continue
+			}
+			let inv = 255 - sa
+			let at = 4 * (py*f.W + px)
+			f.Pix[at] = to8i((pr*cov+127)/255 + (int(f.Pix[at])*inv+127)/255)
+			f.Pix[at+1] = to8i((pg*cov+127)/255 + (int(f.Pix[at+1])*inv+127)/255)
+			f.Pix[at+2] = to8i((pb*cov+127)/255 + (int(f.Pix[at+2])*inv+127)/255)
+			f.Pix[at+3] = to8i(sa + (int(f.Pix[at+3])*inv+127)/255)
+		}
+	}
+}
+
+func imin2(a int, b int) int { if a < b { a } else { b } }
+
+func imax2(a int, b int) int { if a > b { a } else { b } }
+
+func to8i(v int) byte {
+	if v <= 0 {
+		return 0
+	}
+	if v >= 255 {
+		return 255
+	}
+	byte(v)
+}
+
+// fillSegs is every subpath of p flattened and joined back to its
+// start, as fill treats it.
+func fillSegs(p Path2D) []Seg {
+	let mut segs = []Seg{}
+	for c in Flatten(p) {
+		let n = c.Pts.Len()
+		if n < 2 {
+			continue
+		}
+		for i in 0..n {
+			let a = c.Pts[i]
+			let b = c.Pts[(i+1)%n]
+			if a != b {
+				segs = segs.Append(Seg{A: a, B: b})
+			}
+		}
+	}
+	segs
+}
+
+// Contains is whether the ray from at to plus infinity in x crosses
+// p's filled region oddly (EvenOdd) or with nonzero winding
+// (NonZero), computed exactly on the flattened edges in integers.
+func Contains(p Path2D, rule FillRule, at Point) bool {
+	let segs = fillSegs(p)
+	match rule {
+	case NonZero:
+		let mut wn = 0
+		for s in segs {
+			if s.A.Y <= at.Y && s.B.Y > at.Y {
+				let cross = (s.B.X-s.A.X)*(at.Y-s.A.Y) - (at.X-s.A.X)*(s.B.Y-s.A.Y)
+				if cross > 0 {
+					wn = wn + 1
+				}
+			} else if s.B.Y <= at.Y && s.A.Y > at.Y {
+				let cross = (s.B.X-s.A.X)*(at.Y-s.A.Y) - (at.X-s.A.X)*(s.B.Y-s.A.Y)
+				if cross < 0 {
+					wn = wn - 1
+				}
+			}
+		}
+		wn != 0
+	case EvenOdd:
+		let mut inside = false
+		for s in segs {
+			if (s.A.Y > at.Y) != (s.B.Y > at.Y) {
+				let dy = s.B.Y - s.A.Y
+				let lhs = (at.X - s.A.X) * dy
+				let rhs = (at.Y - s.A.Y) * (s.B.X - s.A.X)
+				let crosses = if dy > 0 { lhs < rhs } else { lhs > rhs }
+				if crosses {
+					inside = !inside
+				}
+			}
+		}
+		inside
+	}
+}
+
+func xAt(s Seg, y int) int {
+	let dy = s.B.Y - s.A.Y
+	if dy == 0 {
+		return s.A.X
+	}
+	s.A.X + roundDiv((y-s.A.Y)*(s.B.X-s.A.X), dy)
+}
+
+func crossX(s Seg, bound int) Point {
+	Point{X: bound, Y: s.A.Y + roundDiv((bound-s.A.X)*(s.B.Y-s.A.Y), s.B.X-s.A.X)}
+}
+
+func crossY(s Seg, bound int) Point {
+	Point{X: s.A.X + roundDiv((bound-s.A.Y)*(s.B.X-s.A.X), s.B.Y-s.A.Y), Y: bound}
+}
+
+func clipX(s Seg, bound int, isMin bool) (Seg, bool) {
+	let inA = if isMin { s.A.X >= bound } else { s.A.X <= bound }
+	let inB = if isMin { s.B.X >= bound } else { s.B.X <= bound }
+	if inA && inB {
+		return (s, true)
+	}
+	if !inA && !inB {
+		return (s, false)
+	}
+	let hit = crossX(s, bound)
+	if inA {
+		return (Seg{A: s.A, B: hit}, true)
+	}
+	(Seg{A: hit, B: s.B}, true)
+}
+
+func clipY(s Seg, bound int, isMin bool) (Seg, bool) {
+	let inA = if isMin { s.A.Y >= bound } else { s.A.Y <= bound }
+	let inB = if isMin { s.B.Y >= bound } else { s.B.Y <= bound }
+	if inA && inB {
+		return (s, true)
+	}
+	if !inA && !inB {
+		return (s, false)
+	}
+	let hit = crossY(s, bound)
+	if inA {
+		return (Seg{A: s.A, B: hit}, true)
+	}
+	(Seg{A: hit, B: s.B}, true)
+}
+
+// clipCell is s clipped to the pixel square [x0,x1] by [y0,y1].
+func clipCell(s Seg, x0 int, y0 int, x1 int, y1 int) (Seg, bool) {
+	let (s1, ok1) = clipX(s, x0, true)
+	if !ok1 {
+		return (s, false)
+	}
+	let (s2, ok2) = clipX(s1, x1, false)
+	if !ok2 {
+		return (s, false)
+	}
+	let (s3, ok3) = clipY(s2, y0, true)
+	if !ok3 {
+		return (s, false)
+	}
+	clipY(s3, y1, false)
+}
+
+// xCross is one edge crossing a horizontal band: its x at the band
+// middle, top and bottom, and its winding delta.
+type xCross { Xm int, Xt int, Xb int, D int }
+
+// windAt is the winding number and the crossing parity of segs about
+// at, by the same integer tests as Contains.
+func windAt(segs []Seg, at Point) (int, bool) {
+	let mut wn = 0
+	let mut par = false
+	for s in segs {
+		if s.A.Y <= at.Y && s.B.Y > at.Y {
+			let cross = (s.B.X-s.A.X)*(at.Y-s.A.Y) - (at.X-s.A.X)*(s.B.Y-s.A.Y)
+			if cross > 0 {
+				wn = wn + 1
+			}
+		} else if s.B.Y <= at.Y && s.A.Y > at.Y {
+			let cross = (s.B.X-s.A.X)*(at.Y-s.A.Y) - (at.X-s.A.X)*(s.B.Y-s.A.Y)
+			if cross < 0 {
+				wn = wn - 1
+			}
+		}
+		if (s.A.Y > at.Y) != (s.B.Y > at.Y) {
+			let dy = s.B.Y - s.A.Y
+			let lhs = (at.X - s.A.X) * dy
+			let rhs = (at.Y - s.A.Y) * (s.B.X - s.A.X)
+			let crosses = if dy > 0 { lhs < rhs } else { lhs > rhs }
+			if crosses {
+				par = !par
+			}
+		}
+	}
+	(wn, par)
+}
+
+// segBoundsPx is the pixel rectangle holding every seg endpoint.
+func segBoundsPx(segs []Seg) (int, int, int, int) {
+	let mut minX = segs[0].A.X
+	let mut minY = segs[0].A.Y
+	let mut maxX = segs[0].A.X
+	let mut maxY = segs[0].A.Y
+	for s in segs {
+		if s.A.X < minX {
+			minX = s.A.X
+		}
+		if s.B.X < minX {
+			minX = s.B.X
+		}
+		if s.A.X > maxX {
+			maxX = s.A.X
+		}
+		if s.B.X > maxX {
+			maxX = s.B.X
+		}
+		if s.A.Y < minY {
+			minY = s.A.Y
+		}
+		if s.B.Y < minY {
+			minY = s.B.Y
+		}
+		if s.A.Y > maxY {
+			maxY = s.A.Y
+		}
+		if s.B.Y > maxY {
+			maxY = s.B.Y
+		}
+	}
+	(floorPx(minX), floorPx(minY), floorPx(maxX) + 1, floorPx(maxY) + 1)
+}
+
+// floorPx is the pixel holding fixed-point coordinate v.
+func floorPx(v int) int {
+	if v >= 0 {
+		v / Scale
+	} else {
+		0 - ((0 - v + Scale - 1) / Scale)
+	}
+}
+
+// coverage255 is 0..255 times the exact area of pixel x, y inside the
+// fill of segs under rule: the pixel is cut into horizontal bands at
+// every clipped edge endpoint height, crossings are swept in x, and
+// each band's inside intervals contribute their trapezoidal area.
+func coverage255(segs []Seg, rule FillRule, x int, y int) int {
+	let cx0 = x * Scale
+	let cy0 = y * Scale
+	let cx1 = cx0 + Scale
+	let cy1 = cy0 + Scale
+	let mut touches = false
+	for s in segs {
+		let sminx = if s.A.X < s.B.X { s.A.X } else { s.B.X }
+		let smaxx = if s.A.X < s.B.X { s.B.X } else { s.A.X }
+		let sminy = if s.A.Y < s.B.Y { s.A.Y } else { s.B.Y }
+		let smaxy = if s.A.Y < s.B.Y { s.B.Y } else { s.A.Y }
+		if sminx < cx1 && smaxx > cx0 && sminy < cy1 && smaxy > cy0 {
+			touches = true
+		}
+	}
+	if !touches {
+		let (wnc, parc) = windAt(segs, Point{X: cx0 + Scale/2, Y: cy0 + Scale/2})
+		let insideC = match rule {
+		case NonZero:
+			wnc != 0
+		case EvenOdd:
+			parc
+		}
+		if insideC {
+			return 255
+		}
+		return 0
+	}
+	let mut clipped = []Seg{}
+	for s in segs {
+		let (cs, ok) = clipCell(s, cx0, cy0, cx1, cy1)
+		if ok && cs.A != cs.B {
+			clipped = clipped.Append(cs)
+		}
+	}
+	if clipped.Len() == 0 {
+		// No edge meets this pixel: it is wholly in or out, by the
+		// winding at its centre.
+		let (wnc, parc) = windAt(segs, Point{X: cx0 + Scale/2, Y: cy0 + Scale/2})
+		let insideC = match rule {
+		case NonZero:
+			wnc != 0
+		case EvenOdd:
+			parc
+		}
+		if insideC {
+			return 255
+		}
+		return 0
+	}
+	let mut ys = []int{cy0, cy1}
+	for s in clipped {
+		ys = ys.Append(s.A.Y).Append(s.B.Y)
+	}
+	ys = sortUnique(ys)
+	let fullArea = Scale * Scale
+	let mut area = 0
+	for bi in 0..ys.Len()-1 {
+		let by0 = ys[bi]
+		let by1 = ys[bi+1]
+		if by1 <= by0 {
+			continue
+		}
+		let bym = (by0 + by1) / 2
+		let mut crosses = []xCross{}
+		for s in clipped {
+			if s.A.Y == s.B.Y {
+				continue
+			}
+			let lo = if s.A.Y < s.B.Y { s.A.Y } else { s.B.Y }
+			let hi = if s.A.Y < s.B.Y { s.B.Y } else { s.A.Y }
+			if lo <= by0 && hi >= by1 {
+				let d = if s.B.Y > s.A.Y { 0 - 1 } else { 1 }
+				crosses = crosses.Append(xCross{Xm: xAt(s, bym), Xt: xAt(s, by0), Xb: xAt(s, by1), D: d})
+			}
+		}
+		crosses = sortCross(crosses)
+		// Winding and parity where the band enters the pixel from
+		// the left, from crossings to the left of the pixel.
+		let mut wn = 0
+		let mut par = false
+		for s in segs {
+			if s.A.Y == s.B.Y {
+				continue
+			}
+			let lo2 = if s.A.Y < s.B.Y { s.A.Y } else { s.B.Y }
+			let hi2 = if s.A.Y < s.B.Y { s.B.Y } else { s.A.Y }
+			if lo2 <= by0 && hi2 >= by1 && xAt(s, bym) < cx0 {
+				wn = wn + (if s.B.Y > s.A.Y { 0 - 1 } else { 1 })
+				par = !par
+			}
+		}
+		let mut prevT = cx0
+		let mut prevB = cx0
+		for j in 0..crosses.Len()+1 {
+			let inside = match rule {
+			case NonZero:
+				wn != 0
+			case EvenOdd:
+				par
+			}
+			let nextT = if j < crosses.Len() { crosses[j].Xt } else { cx1 }
+			let nextB = if j < crosses.Len() { crosses[j].Xb } else { cx1 }
+			if inside {
+				let wt = nextT - prevT
+				let wb = nextB - prevB
+				if wt > 0 && wb > 0 {
+					area = area + (by1-by0)*(wt+wb)/2
+				}
+			}
+			if j < crosses.Len() {
+				wn = wn + crosses[j].D
+				par = !par
+				prevT = crosses[j].Xt
+				prevB = crosses[j].Xb
+			}
+		}
+	}
+	if area <= 0 {
+		return 0
+	}
+	let cov = (area*255 + fullArea/2) / fullArea
+	if cov >= 255 {
+		255
+	} else {
+		cov
+	}
+}
+
+func sortUnique(xs []int) []int {
+	let mut sorted = xs
+	for i in 1..sorted.Len() {
+		let mut j = i
+		for j > 0 && sorted[j] < sorted[j-1] {
+			let tmp = sorted[j]
+			sorted[j] = sorted[j-1]
+			sorted[j-1] = tmp
+			j = j - 1
+		}
+	}
+	let mut out = []int{}
+	for v in sorted {
+		if out.Len() == 0 || out[out.Len()-1] != v {
+			out = out.Append(v)
+		}
+	}
+	out
+}
+
+func sortCross(xs []xCross) []xCross {
+	let mut sorted = xs
+	for i in 1..sorted.Len() {
+		let mut j = i
+		for j > 0 && sorted[j].Xm < sorted[j-1].Xm {
+			let tmp = sorted[j]
+			sorted[j] = sorted[j-1]
+			sorted[j-1] = tmp
+			j = j - 1
+		}
+	}
+	sorted
+}
+
+// samplePath is a deterministic varied path for TilesEqualWhole, by
+// seed: rectangles, a circle, a rounded rectangle, nested rectangles
+// and a quadratic arc section.
+func samplePath(seed int) Path2D {
+	let choice = (seed%5 + 5) % 5
+	if choice == 0 {
+		return Rect(1, 1, 9, 6)
+	}
+	if choice == 1 {
+		return Circle(7, 5, 3)
+	}
+	if choice == 2 {
+		return RoundedRect(1, 1, 11, 8, 2)
+	}
+	if choice == 3 {
+		return AppendVerbs(Rect(1, 1, 12, 8), Rect(4, 3, 6, 4))
+	}
+	let mut q = MoveTo(New(), Pt(1, 9))
+	q = QuadTo(q, Pt(7, 0), Pt(13, 9))
+	Close(q)
+}

@@ -1,0 +1,145 @@
+// Layout style, box lookup, and rune conversion helpers shared by ui hosts.
+
+import arena
+import ui/layout
+import utf8
+
+// BoxStyle converts a ui Style into a layout.Style with main axis dir.
+func BoxStyle(s Style, dir layout.Direction) layout.Style {
+	let mut out = layout.Default()
+	out.Direction = dir
+	out.Width = sizeLength(s.Width)
+	out.Height = sizeLength(s.Height)
+	out.Grow = float32(s.Grow)
+	out.Shrink = float32(s.Shrink)
+	out.Padding = boxEdges(s.Padding)
+	out.Margin = boxEdges(s.Margin)
+	out.Gap = dips(s.Gap)
+	out.Items = boxAlign(s.Align)
+	out.Justify = boxJustify(s.Justify)
+	out
+}
+
+func dips(n Length) float32 { float32(float64(n)) }
+
+func boxEdges(e Edges) [4]float32 { [4]float32{dips(e.Top), dips(e.Right), dips(e.Bottom), dips(e.Left)} }
+
+func sizeLength(s Size) layout.Length {
+	match s {
+	case Auto:
+		layout.Auto
+	case Fixed as f:
+		layout.Px{dips(f.Value)}
+	}
+}
+
+func boxAlign(a Align) layout.Align {
+	match a {
+	case AlignStart:
+		layout.Start
+	case AlignCenter:
+		layout.Center
+	case AlignEnd:
+		layout.End
+	case AlignStretch:
+		layout.Stretch
+	}
+}
+
+func boxJustify(j Justify) layout.Justify {
+	match j {
+	case JustifyStart:
+		layout.Start
+	case JustifyCenter:
+		layout.Center
+	case JustifyEnd:
+		layout.End
+	case JustifyBetween:
+		layout.SpaceBetween
+	}
+}
+
+// BoxOf is id's border box after the last Layout of its root, or a zero
+// box when id is stale.
+func BoxOf(t mut layout.Tree, id layout.Id) layout.Box {
+	layout.BoxOf(t, id) catch { case arena.Stale: layout.Box{X: 0, Y: 0, W: 0, H: 0} }
+}
+
+// Runes decodes text into its Unicode code points in order.
+func Runes(text string) []rune {
+	let mut out = []rune{}
+	let mut at = 0
+	for at < text.Len() {
+		let d = utf8.DecodeRuneInString(text[at:])
+		out = out.Append(d.Rune)
+		at = at + d.Size
+	}
+	out
+}
+
+// BoxStyleAndRunesAgree: BoxStyle carries every Style field into its
+// layout.Style, BoxOf gives a laid-out box and a zero one for a stale id,
+// and Runes decodes UTF-8 text to its code points in order.
+law BoxStyleAndRunesAgree() {
+	let plain = BoxStyle(Plain(), layout.Column)
+	assert plain.Direction == layout.Column
+	assert plain.Width == layout.Auto
+	assert plain.Height == layout.Auto
+	assert plain.Grow == float32(0)
+	assert plain.Shrink == float32(1)
+	assert plain.Gap == float32(0)
+	assert plain.Items == layout.Start
+	assert plain.Justify == layout.Start
+
+	let styled = Style{
+		Gap:     6,
+		Padding: Edges{Top: 1, Right: 2, Bottom: 3, Left: 4},
+		Margin:  Edges{Top: 5, Right: 6, Bottom: 7, Left: 8},
+		Grow:    2.5,
+		Shrink:  0.5,
+		Width:   Fixed{120},
+		Height:  Fixed{40},
+		Align:   AlignCenter,
+		Justify: JustifyCenter,
+		Look:    BareId(),
+	}
+	let ls = BoxStyle(styled, layout.Row)
+	assert ls.Direction == layout.Row
+	assert ls.Width == layout.Px{float32(120)}
+	assert ls.Height == layout.Px{float32(40)}
+	assert ls.Grow == float32(2.5)
+	assert ls.Shrink == float32(0.5)
+	assert ls.Padding == [4]float32{float32(1), float32(2), float32(3), float32(4)}
+	assert ls.Margin == [4]float32{float32(5), float32(6), float32(7), float32(8)}
+	assert ls.Gap == float32(6)
+	assert ls.Items == layout.Center
+	assert ls.Justify == layout.Center
+
+	let mut endStyle = Plain()
+	endStyle.Align = AlignEnd
+	endStyle.Justify = JustifyEnd
+	let le = BoxStyle(endStyle, layout.Column)
+	assert le.Items == layout.End && le.Justify == layout.End
+
+	let mut betweenStyle = Plain()
+	betweenStyle.Align = AlignStretch
+	betweenStyle.Justify = JustifyBetween
+	let lb = BoxStyle(betweenStyle, layout.Row)
+	assert lb.Items == layout.Stretch && lb.Justify == layout.SpaceBetween
+
+	let mut t = layout.New()
+	let root = layout.Add(&t, BoxStyle(Style{Gap: 0, Padding: All(0), Margin: All(0), Grow: 0, Shrink: 1, Width: Fixed{200}, Height: Fixed{100}, Align: AlignStart, Justify: JustifyStart, Look: BareId()}, layout.Column))
+	let child = layout.Add(&t, BoxStyle(Style{Gap: 0, Padding: All(0), Margin: All(4), Grow: 0, Shrink: 1, Width: Fixed{80}, Height: Fixed{30}, Align: AlignStart, Justify: JustifyStart, Look: BareId()}, layout.Row))
+	layout.Append(&t, root, child) catch { case arena.Stale: assert false }
+	with context { layout.Measure: layout.Monospace } {
+		layout.Layout(&t, root, float32(200), float32(100)) catch { case arena.Stale: assert false }
+	}
+	assert BoxOf(&t, child) == layout.Box{X: float32(4), Y: float32(4), W: float32(80), H: float32(30)}
+	layout.Remove(&t, child) catch { case arena.Stale: assert false }
+	assert BoxOf(&t, child) == layout.Box{X: 0, Y: 0, W: 0, H: 0}
+
+	assert Runes("") == []rune{}
+	assert Runes("abc") == []rune{'a', 'b', 'c'}
+	assert Runes("aé中🚀") == []rune{'a', 'é', '中', '🚀'}
+	true
+}

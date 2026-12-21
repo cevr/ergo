@@ -1,0 +1,642 @@
+import compiler/check/modcheck
+import compiler/check/store
+import compiler/driver
+import compiler/nb2/interp
+import compiler/nb2/mir
+import compiler/syntax
+import dense
+import fs
+import fstest
+import option
+import strings
+
+// A top-level rewrite law may have type parameters of its own (types.md,
+// Laws 14: law TransformFuses[T, U, V comparable](xs []T, f func(x T) U,
+// g func(x U) V) { lhs } == { rhs }). No call instantiates it, so it is
+// instantiated where Go's licence run instantiates it: every type
+// parameter at int (internal/stage0/eval/licence.go, atInt).
+
+// IntTargs is the type arguments of function fn of package pkg at int:
+// one mir.TInt for each of its own type parameters.
+func IntTargs(pb mut Pb, pkg int, fn int) []int fails Refused {
+	let d = try typedAt(pb, pkg)
+	let mut out = []int{}
+	for _ in d.K.Fns[fn].Params {
+		out = out.Append(mir.TInt)
+	}
+	out
+}
+
+// lawFamily is how many pure functions a function parameter of an
+// equation law ranges over (familyFunc).
+let lawFamily = 4
+
+// EquationProgramOn lowers the top-level rewrite law entry of package root
+// at int (IntTargs) as a program whose entry answers whether the law's two
+// sides are equal, lhs == rhs. A function parameter of the law is an int
+// parameter of the entry instead, which picks one pure function of a
+// fixed family (familyFunc) by its value modulo the family's size, so a
+// law over functions is drawn, run and shrunk as ints on every tier, as
+// the licence run draws a law's function parameters from families of pure
+// functions (internal/stage0/eval/licencefuncs.go). It reuses pb's cached
+// package typings as ProgramOn does.
+func EquationProgramOn(pb mut Pb, root string, entry string) mir.Program fails Refused {
+	let savedFollow = pb.follow
+	let savedLazy = pb.lazy
+	let prog = equationProgram(pb, root, entry) catch {
+	case Refused as rf:
+		pb.follow = savedFollow
+		pb.lazy = savedLazy
+		fail rf
+	}
+	pb.follow = savedFollow
+	pb.lazy = savedLazy
+	prog
+}
+
+func equationProgram(pb mut Pb, root string, entry string) mir.Program fails Refused {
+	pb.follow = true
+	pb.lazy = true
+	pb.tab = mir.NewTable()
+	pb.opsOf = Map[string, []capOp]{}
+	pb.wired = Map[string, []int]{}
+	pb.instArgs = Map[int, []int]{}
+	pb.funcs = []mir.Func{}
+	pb.keys = []string{}
+	pb.byKey = Map[string, int]{}
+	pb.pending = []want{}
+	pb.strs = []string{}
+	pb.strAt = Map[string, int]{}
+	pb.bad = Map[string, string]{}
+	pb.gslot = Map[string, int]{}
+	pb.gtypes = []int{}
+	pb.gdecls = []letDecl{}
+	pb.owed = 0
+	pb.self = -1
+	pb.ops = Map[string, OpImpl]{}
+	pb.handles = Map[string, handleDecl]{}
+	pb.called = Map[string, bool]{}
+	pb.slots = []slot{}
+	pb.unheld = Map[string, string]{}
+	let at = try pkgIndex(pb, root)
+	let d = try typedAt(pb, at)
+	let mut fi = -1
+	for i, f in d.K.Fns {
+		if syntax.NameText(d.K.Parsed[f.File], f.Name) == entry {
+			fi = i
+		}
+	}
+	if fi < 0 {
+		return refuse("no func \(entry) in \(root)")
+	}
+	let f = d.K.Fns[fi]
+	let tr = d.K.Parsed[f.File].Tree
+	if syntax.KindOf(tr, f.Decl) != syntax.KLawDecl || !syntax.LawDeclOf(tr, f.Decl).Equation {
+		return refuse("law: \(entry) is no top-level rewrite law")
+	}
+	let ef = try equationFunc(pb, at, fi, try IntTargs(pb, at, fi))
+	let e = pb.funcs.Len()
+	pb.funcs = pb.funcs.Append(ef)
+	pb.keys = pb.keys.Append(ef.Name)
+	try drain(pb)
+	let inits = try initFuncs(pb)
+	try dropUncalled(pb)
+	finishProgram(pb, e, inits)
+}
+
+// equationFunc lowers the rewrite law fn of package pkg at targs as a
+// function of the law's parameters (a function parameter taken as its
+// family's int selector) whose result is lhs == rhs.
+func equationFunc(pb mut Pb, pkg int, fn int, targs []int) mir.Func fails Refused {
+	let d = try typedAt(pb, pkg)
+	let f = d.K.Fns[fn]
+	let p = d.K.Parsed[f.File]
+	let s = d.S
+	let ops = store.OperandsOf(s, f.Sig)
+	if store.KindOfType(s, f.Sig) != store.KSig || ops.Len() < 3 {
+		return refuse("signature: none")
+	}
+	let n = ops.Len() - 3
+	let body = match dense.Unpack(f.Body) {
+	case option.Some as b:
+		b.Value
+	case option.None:
+		return refuse("law: rewrite law without sides")
+	}
+	let (lhs, rhs) = match syntax.ViewOf(p.Tree, body) {
+	case syntax.BlockStmt as b:
+		if syntax.Len(b.List) != 2 {
+			return refuse("law: rewrite law without two sides")
+		}
+		(syntax.Item(p.Tree, b.List, 0), syntax.Item(p.Tree, b.List, 1))
+	case _:
+		return refuse("law: rewrite law without two sides")
+	}
+	let name = pb.paths[pkg] + "." + syntax.NameText(p, f.Name)
+	let names = lawParamNames(p, f.Decl)
+	let mut fb = try newFb(pb, pkg, f.File, targs, n)
+	fb.pos = try declPos(pb, pkg, f.File, f.Decl, name)
+	let mut fnParams = []int{}
+	let mut fnTypes = []int{}
+	for i in 0..n {
+		let t = try typeIn(pb, pkg, ops[i], targs)
+		let isFunc = pb.tab.Types[t].Kind == mir.KFunc
+		let l = newLocal(&fb, if isFunc { mir.TInt } else { t })
+		if isFunc {
+			fnParams = fnParams.Append(i)
+			fnTypes = fnTypes.Append(t)
+		} else {
+			try bindParamName(pb, &fb, names, i, l)
+		}
+	}
+	try capParams(pb, &fb, ops[n+2])
+	for k, i in fnParams {
+		let fl = try familyValue(pb, &fb, i, fnTypes[k], name)
+		try bindParamName(pb, &fb, names, i, fl)
+	}
+	fb.result = mir.TBool
+	fb.failset = try failsOf(pb, pkg, ops[n+1], targs)
+	fb.open = true
+	let x = try valueOf(pb, &fb, lhs, -1)
+	let y = try valueOf(pb, &fb, rhs, fb.locals[x])
+	let c = newLocal(&fb, mir.TBool)
+	emit(&fb, ins(mir.OBin, c, x, y, mir.BEq))
+	try retValue(pb, &fb, c)
+	mutsBack(&fb)
+	let mut muts = []bool{}
+	for _ in 0..fb.params {
+		muts = muts.Append(false)
+	}
+	mir.Func{..mir.NewFunc(name, fb.params, fb.locals, fb.result, fb.failset, fb.code, fb.labels), MutArgs: muts, Pos: fb.pos, CodePos: fb.codePos}
+}
+
+// lawParamNames is the declaration's parameter name nodes, including
+// function-typed ones that the checker leaves out of Fn.Names.
+func lawParamNames(p syntax.Parsed, decl dense.ID[syntax.Node]) []dense.Opt[syntax.Node] {
+	let mut out = []dense.Opt[syntax.Node]{}
+	match dense.Unpack(syntax.LawDeclOf(p.Tree, decl).Params) {
+	case option.Some as l:
+		match syntax.ViewOf(p.Tree, l.Value) {
+		case syntax.FieldList as fl:
+			for i in 0..syntax.Len(fl.List) {
+				match syntax.ViewOf(p.Tree, syntax.Item(p.Tree, fl.List, i)) {
+				case syntax.Field as fd:
+					let n = syntax.Len(fd.Names)
+					if n == 0 {
+						out = out.Append(dense.NoID[syntax.Node]())
+					}
+					for j in 0..n {
+						out = out.Append(dense.OptOf(syntax.Item(p.Tree, fd.Names, j)))
+					}
+				case _:
+				}
+			}
+		case _:
+		}
+	case option.None:
+	}
+	out
+}
+
+// bindParamName names local l by the law's i-th parameter name, if any.
+func bindParamName(pb mut Pb, fb mut Fb, names []dense.Opt[syntax.Node], i int, l int) fails Refused {
+	if i >= names.Len() {
+		return
+	}
+	match dense.Unpack(names[i]) {
+	case option.Some as nm:
+		fb.vars = fb.vars.Put(try pnodeIx(pb, fb, nm.Value), l)
+	case option.None:
+	}
+}
+
+// familyValue is a local of function type ft holding the family's
+// function the int parameter sel picks, by sel modulo lawFamily.
+func familyValue(pb mut Pb, fb mut Fb, sel int, ft int, owner string) int fails Refused {
+	let mut fams = []int{}
+	for k in 0..lawFamily {
+		fams = fams.Append(try familyFunc(pb, ft, k, owner))
+	}
+	let kk = constInt(fb, mir.TInt, lawFamily)
+	let r1 = newLocal(fb, mir.TInt)
+	emit(fb, ins(mir.OBin, r1, sel, kk, mir.BRem))
+	let r2 = newLocal(fb, mir.TInt)
+	emit(fb, ins(mir.OBin, r2, r1, kk, mir.BAdd))
+	let idx = newLocal(fb, mir.TInt)
+	emit(fb, ins(mir.OBin, idx, r2, kk, mir.BRem))
+	let out = newLocal(fb, ft)
+	let end = newLabel(fb)
+	for k in 0..lawFamily-1 {
+		let c = constInt(fb, mir.TInt, k)
+		let b = newLocal(fb, mir.TBool)
+		emit(fb, ins(mir.OBin, b, idx, c, mir.BEq))
+		let yes = newLabel(fb)
+		let no = newLabel(fb)
+		emit(fb, ins(mir.OBranch, -1, b, yes, no))
+		label(fb, yes)
+		emit(fb, ins(mir.OFuncRef, out, fams[k], -1, -1))
+		jump(fb, end)
+		label(fb, no)
+	}
+	emit(fb, ins(mir.OFuncRef, out, fams[lawFamily-1], -1, -1))
+	label(fb, end)
+	out
+}
+
+// familyFunc is the index of the k-th pure function of type ft, made
+// once a program. Its parameters are ints, bools (0 or 1), strings or
+// slices (their length), folded into the integer seed sum s and first
+// parameter value a. An int result is a, s + 1, 3a - s or 0; a bool
+// result is true, false, s even or s > 0; a string result is itoa of the
+// first three or ""; a slice of int, bool or string is [], [e0], [e1] or
+// [e0, e1] from the same formulas -- the identity, a shift, a mix and a
+// constant, and both constants and two splits of a predicate, the classes
+// the licence run's families reach.
+func familyFunc(pb mut Pb, ft int, k int, owner string) int fails Refused {
+	let t = pb.tab.Types[ft]
+	for q in t.Params {
+		let pk = pb.tab.Types[q].Kind
+		if pk != mir.KInt && pk != mir.KBool && pk != mir.KString && pk != mir.KSlice {
+			return refuse("input: function parameter")
+		}
+	}
+	let rt = pb.tab.Types[t.Elem]
+	let rk = rt.Kind
+	if rk != mir.KInt && rk != mir.KBool && rk != mir.KString && rk != mir.KSlice {
+		return refuse("input: function parameter")
+	}
+	if rk == mir.KSlice {
+		let ek = pb.tab.Types[rt.Elem].Kind
+		if ek != mir.KInt && ek != mir.KBool && ek != mir.KString {
+			return refuse("input: function parameter")
+		}
+	}
+	let key = "lawfn:" + t.Key + "#\(k)"
+	match pb.byKey.Get(key) {
+	case option.Some as i:
+		return i.Value
+	case option.None:
+	}
+	let np = t.Params.Len()
+	let mut locals = []int{}
+	for q in t.Params {
+		locals = locals.Append(q)
+	}
+	let mut code = []mir.Ins{}
+	let mut labels = 0
+	let mut pvals = []int{}
+	for i, q in t.Params {
+		let pk = pb.tab.Types[q].Kind
+		if pk == mir.KInt {
+			pvals = pvals.Append(i)
+		} else if pk == mir.KBool {
+			let d = locals.Len()
+			locals = locals.Append(mir.TInt)
+			code = code.Append(mir.Ins{..ins(mir.OConst, d, -1, -1, -1), K: 0})
+			let yes = labels
+			labels = labels + 1
+			let end = labels
+			labels = labels + 1
+			code = code.Append(ins(mir.OBranch, -1, i, yes, end))
+			code = code.Append(ins(mir.OLabel, -1, yes, -1, -1))
+			code = code.Append(mir.Ins{..ins(mir.OConst, d, -1, -1, -1), K: 1})
+			code = code.Append(ins(mir.OLabel, -1, end, -1, -1))
+			pvals = pvals.Append(d)
+		} else {
+			let d = locals.Len()
+			locals = locals.Append(mir.TInt)
+			code = code.Append(ins(mir.OLen, d, i, -1, -1))
+			pvals = pvals.Append(d)
+		}
+	}
+	// sum: the parameters' folded values' sum (0 with none).
+	let sum = locals.Len()
+	locals = locals.Append(mir.TInt)
+	code = code.Append(mir.Ins{..ins(mir.OConst, sum, -1, -1, -1), K: 0})
+	for q in pvals {
+		code = code.Append(ins(mir.OBin, sum, sum, q, mir.BAdd))
+	}
+	let first = if np > 0 { pvals[0] } else { sum }
+	let r = locals.Len()
+	locals = locals.Append(t.Elem)
+	if rk == mir.KInt {
+		if k == 0 {
+			code = code.Append(ins(mir.OMove, r, first, -1, -1))
+		} else if k == 1 {
+			let one = locals.Len()
+			locals = locals.Append(mir.TInt)
+			code = code.Append(mir.Ins{..ins(mir.OConst, one, -1, -1, -1), K: 1})
+			code = code.Append(ins(mir.OBin, r, sum, one, mir.BAdd))
+		} else if k == 2 {
+			let three = locals.Len()
+			locals = locals.Append(mir.TInt)
+			let a3 = locals.Len()
+			locals = locals.Append(mir.TInt)
+			code = code.Append(mir.Ins{..ins(mir.OConst, three, -1, -1, -1), K: 3})
+			code = code.Append(ins(mir.OBin, a3, first, three, mir.BMul))
+			code = code.Append(ins(mir.OBin, r, a3, sum, mir.BSub))
+		} else {
+			code = code.Append(mir.Ins{..ins(mir.OConst, r, -1, -1, -1), K: 0})
+		}
+	} else if rk == mir.KBool {
+		if k == 0 || k == 1 {
+			code = code.Append(mir.Ins{..ins(mir.OConst, r, -1, -1, -1), K: if k == 0 { 1 } else { 0 }})
+		} else {
+			let two = locals.Len()
+			locals = locals.Append(mir.TInt)
+			let zero = locals.Len()
+			locals = locals.Append(mir.TInt)
+			code = code.Append(mir.Ins{..ins(mir.OConst, zero, -1, -1, -1), K: 0})
+			if k == 2 {
+				let m = locals.Len()
+				locals = locals.Append(mir.TInt)
+				code = code.Append(mir.Ins{..ins(mir.OConst, two, -1, -1, -1), K: 2})
+				code = code.Append(ins(mir.OBin, m, sum, two, mir.BRem))
+				code = code.Append(ins(mir.OBin, r, m, zero, mir.BEq))
+			} else {
+				code = code.Append(ins(mir.OBin, r, sum, zero, mir.BGt))
+			}
+		}
+	} else if rk == mir.KString {
+		if k == 3 {
+			code = code.Append(ins(mir.OStr, r, strIndex(pb, ""), -1, -1))
+		} else {
+			let v = locals.Len()
+			locals = locals.Append(mir.TInt)
+			if k == 0 {
+				code = code.Append(ins(mir.OMove, v, first, -1, -1))
+			} else if k == 1 {
+				let one = locals.Len()
+				locals = locals.Append(mir.TInt)
+				code = code.Append(mir.Ins{..ins(mir.OConst, one, -1, -1, -1), K: 1})
+				code = code.Append(ins(mir.OBin, v, sum, one, mir.BAdd))
+			} else {
+				let three = locals.Len()
+				locals = locals.Append(mir.TInt)
+				let a3 = locals.Len()
+				locals = locals.Append(mir.TInt)
+				code = code.Append(mir.Ins{..ins(mir.OConst, three, -1, -1, -1), K: 3})
+				code = code.Append(ins(mir.OBin, a3, first, three, mir.BMul))
+				code = code.Append(ins(mir.OBin, v, a3, sum, mir.BSub))
+			}
+			code = code.Append(mir.Ins{..ins(mir.OExt, r, -1, -1, -1), Xs: []int{v}, S: "itoa"})
+		}
+	} else {
+		let et = rt.Elem
+		let ek = pb.tab.Types[et].Kind
+		let mut xs = []int{}
+		if k == 0 || k == 2 {
+			let v = locals.Len()
+			locals = locals.Append(mir.TInt)
+			code = code.Append(ins(mir.OMove, v, first, -1, -1))
+			if ek == mir.KInt {
+				xs = xs.Append(v)
+			} else if ek == mir.KBool {
+				let d = locals.Len()
+				locals = locals.Append(et)
+				let z = locals.Len()
+				locals = locals.Append(mir.TInt)
+				code = code.Append(mir.Ins{..ins(mir.OConst, z, -1, -1, -1), K: 0})
+				code = code.Append(ins(mir.OBin, d, v, z, mir.BNe))
+				xs = xs.Append(d)
+			} else {
+				let d = locals.Len()
+				locals = locals.Append(et)
+				code = code.Append(mir.Ins{..ins(mir.OExt, d, -1, -1, -1), Xs: []int{v}, S: "itoa"})
+				xs = xs.Append(d)
+			}
+		}
+		if k == 1 || k == 2 {
+			let v = locals.Len()
+			locals = locals.Append(mir.TInt)
+			if k == 1 {
+				let one = locals.Len()
+				locals = locals.Append(mir.TInt)
+				code = code.Append(mir.Ins{..ins(mir.OConst, one, -1, -1, -1), K: 1})
+				code = code.Append(ins(mir.OBin, v, sum, one, mir.BAdd))
+			} else {
+				let three = locals.Len()
+				locals = locals.Append(mir.TInt)
+				let a3 = locals.Len()
+				locals = locals.Append(mir.TInt)
+				code = code.Append(mir.Ins{..ins(mir.OConst, three, -1, -1, -1), K: 3})
+				code = code.Append(ins(mir.OBin, a3, first, three, mir.BMul))
+				code = code.Append(ins(mir.OBin, v, a3, sum, mir.BSub))
+			}
+			if ek == mir.KInt {
+				xs = xs.Append(v)
+			} else if ek == mir.KBool {
+				let d = locals.Len()
+				locals = locals.Append(et)
+				let z = locals.Len()
+				locals = locals.Append(mir.TInt)
+				code = code.Append(mir.Ins{..ins(mir.OConst, z, -1, -1, -1), K: 0})
+				code = code.Append(ins(mir.OBin, d, v, z, mir.BNe))
+				xs = xs.Append(d)
+			} else {
+				let d = locals.Len()
+				locals = locals.Append(et)
+				code = code.Append(mir.Ins{..ins(mir.OExt, d, -1, -1, -1), Xs: []int{v}, S: "itoa"})
+				xs = xs.Append(d)
+			}
+		}
+		code = code.Append(mir.Ins{..ins(mir.OSlice, r, -1, -1, -1), Xs: xs})
+	}
+	code = code.Append(ins(mir.ORet, -1, r, -1, -1))
+	let mut muts = []bool{}
+	for _ in 0..np {
+		muts = muts.Append(false)
+	}
+	let at = pb.funcs.Len()
+	let fname = owner + ".fn\(ft)_\(k)"
+	pb.funcs = pb.funcs.Append(mir.Func{..mir.NewFunc(fname, np, locals, t.Elem, []int{}, code, labels), MutArgs: muts})
+	pb.keys = pb.keys.Append(key)
+	pb.byKey = pb.byKey.Put(key, at)
+	at
+}
+
+// lawFuncParamsSrc is the package whose rewrite laws exercise function
+// parameters whose signatures use string and slice types.
+func lawFuncParamsSrc() string {
+	strings.Join([]string{
+		"func flatMap(xs []int, f func(int) []int) []int {",
+		"\tlet mut out = []int{}",
+		"\tfor x in xs {",
+		"\t\tfor y in f(x) {",
+		"\t\t\tout = out.Append(y)",
+		"\t\t}",
+		"\t}",
+		"\tout",
+		"}",
+		"",
+		"func composeFlat(f func(int) []int, g func(int) []int) func(int) []int {",
+		"\tfunc(x int) []int { flatMap(f(x), g) }",
+		"}",
+		"",
+		"func strMap(s string, f func(string) string) string {",
+		"\tf(s)",
+		"}",
+		"",
+		"func composeStr(f func(string) string) func(string) string {",
+		"\tfunc(x string) string { f(f(x)) }",
+		"}",
+		"",
+		"func sliceApply(xs []int, h func([]int) int) int {",
+		"\th(xs)",
+		"}",
+		"",
+		"func boolApply(b bool, p func(bool) bool) bool {",
+		"\tp(b)",
+		"}",
+		"",
+		"law FlatMapAssoc(xs []int, f func(int) []int, g func(int) []int) {",
+		"\tflatMap(flatMap(xs, f), g)",
+		"} == {",
+		"\tflatMap(xs, composeFlat(f, g))",
+		"}",
+		"",
+		"law FlatMapDrops(xs []int, f func(int) []int, g func(int) []int) {",
+		"\tflatMap(flatMap(xs, f), g)",
+		"} == {",
+		"\tflatMap(xs, f)",
+		"}",
+		"",
+		"law StrMapFuses(s string, f func(string) string) {",
+		"\tstrMap(strMap(s, f), f)",
+		"} == {",
+		"\tstrMap(s, composeStr(f))",
+		"}",
+		"",
+		"law SliceParamSelf(xs []int, h func([]int) int) {",
+		"\tsliceApply(xs, h)",
+		"} == {",
+		"\tsliceApply(xs, h)",
+		"}",
+		"",
+		"law BoolParamSelf(b bool, p func(bool) bool) {",
+		"\tboolApply(b, p)",
+		"} == {",
+		"\tboolApply(b, p)",
+		"}",
+	}, "\n") + "\n"
+}
+
+// lowerEquationLaw checks src as module m's one file against an empty std
+// and lowers its top-level rewrite law entry at int.
+func lowerEquationLaw(src string, entry string) (option.Option[mir.Program], string) {
+	let mem = fstest.NewMemory()
+	mem.MkdirAll("/m") catch { case fs.Denied | fs.Failed: return (option.None, "mkdir") }
+	mem.MkdirAll("/std") catch { case fs.Denied | fs.Failed: return (option.None, "mkdir std") }
+	mem.WriteFile("/m/ergo.mod", "module m\n") catch { case fs.NotFound | fs.Denied | fs.Failed: return (option.None, "mod") }
+	mem.WriteFile("/m/p.ergo", src) catch { case fs.NotFound | fs.Denied | fs.Failed: return (option.None, "src") }
+	mem.WriteFile("/std/builtin.ergo", "extern go github.com/cevr/ergo/runtime/v1.Append func Append[T own](xs own []T, x own T) []T\n") catch { case fs.NotFound | fs.Denied | fs.Failed: return (option.None, "builtin") }
+	mem.WriteFile("/std/prelude.ergo", "") catch { case fs.NotFound | fs.Denied | fs.Failed: return (option.None, "prelude") }
+	with context { fs.Files: mem, modcheck.Expander: modcheck.NoDerives } {
+		let st = driver.Discover("/m", []string{"."}) catch {
+		case driver.DiscoverError | driver.ParseError | fs.NotFound | fs.Denied | fs.Failed:
+			return (option.None, "discover")
+		}
+		let (r, p) = modcheck.CheckLoaded(st, "/m", "/std", false, []string{}, 1) catch {
+		case driver.CycleError | fs.NotFound | fs.Denied | fs.Failed:
+			return (option.None, "check")
+		}
+		if !r.Checked {
+			return (option.None, "diag: " + r.Diagnostics[0].Message)
+		}
+		let mut pb = NewPb(p, true)
+		let prog = EquationProgramOn(&pb, "m", entry) catch {
+		case Refused as rf:
+			return (option.None, "refused: " + rf.Why)
+		}
+		(option.Some{prog}, "")
+	}
+}
+
+// intSliceV is the interpreter's value for a slice of ints.
+func intSliceV(xs []int) interp.V {
+	let mut vs = []interp.V{}
+	for x in xs {
+		vs = vs.Append(interp.IntV(x))
+	}
+	interp.V{..interp.IntV(0), Xs: vs, Cap: vs.Len()}
+}
+
+// runLawBool runs prog's entry on args: 1 true, 0 false, -1 not a value.
+func runLawBool(prog mir.Program, args []interp.V) int {
+	let mut m = interp.New(prog, 100000)
+	let r = interp.Call(&m, prog.Entry, args)
+	if r.Kind != interp.RValue {
+		return -1
+	}
+	if r.V.N != 0 { 1 } else { 0 }
+}
+
+// EquationLawSliceAndStringFuncParamsHold: rewrite laws whose function
+// parameters take or return strings and slices lower and run: the valid
+// flatMap associativity, string map composition, slice-parameter and
+// bool-parameter laws hold across every selector of the family, and a
+// false flatMap rewrite law (dropping elements) is refuted by a selector.
+// Kills fromcheck-genericlaws-slice-family-always-empty (which makes every
+// slice family return [] and leaves the false law unrefuted).
+law EquationLawSliceAndStringFuncParamsHold(xs []int, s string) {
+	let src = lawFuncParamsSrc()
+	let (mFlat, eFlat) = lowerEquationLaw(src, "FlatMapAssoc")
+	assert eFlat == ""
+	let pFlat = match mFlat {
+	case option.Some as p:
+		p.Value
+	case option.None:
+		return false
+	}
+	let (mBad, eBad) = lowerEquationLaw(src, "FlatMapDrops")
+	assert eBad == ""
+	let pBad = match mBad {
+	case option.Some as p:
+		p.Value
+	case option.None:
+		return false
+	}
+	let (mStr, eStr) = lowerEquationLaw(src, "StrMapFuses")
+	assert eStr == ""
+	let pStr = match mStr {
+	case option.Some as p:
+		p.Value
+	case option.None:
+		return false
+	}
+	let (mSlice, eSlice) = lowerEquationLaw(src, "SliceParamSelf")
+	assert eSlice == ""
+	let pSlice = match mSlice {
+	case option.Some as p:
+		p.Value
+	case option.None:
+		return false
+	}
+	let (mBool, eBool) = lowerEquationLaw(src, "BoolParamSelf")
+	assert eBool == ""
+	let pBool = match mBool {
+	case option.Some as p:
+		p.Value
+	case option.None:
+		return false
+	}
+	let xsV = intSliceV(xs)
+	let badV = intSliceV([]int{1, 2})
+	let sV = interp.V{..interp.IntV(0), S: s}
+	let mut refuted = false
+	for sel in 0..lawFamily {
+		for sel2 in 0..lawFamily {
+			assert runLawBool(pFlat, []interp.V{xsV, interp.IntV(sel), interp.IntV(sel2)}) == 1
+			let bad = runLawBool(pBad, []interp.V{badV, interp.IntV(sel), interp.IntV(sel2)})
+			assert bad >= 0
+			if bad == 0 {
+				refuted = true
+			}
+			assert runLawBool(pStr, []interp.V{sV, interp.IntV(sel)}) == 1
+			assert runLawBool(pSlice, []interp.V{xsV, interp.IntV(sel)}) == 1
+			assert runLawBool(pBool, []interp.V{interp.IntV(sel % 2), interp.IntV(sel2)}) == 1
+		}
+	}
+	assert refuted
+	true
+}

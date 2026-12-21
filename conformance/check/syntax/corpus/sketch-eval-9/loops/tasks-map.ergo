@@ -1,0 +1,33 @@
+import options
+import queue
+import scope
+import task
+
+// Map is library code, not a construct. It keeps input order and runs at
+// most limit calls at once (limit must be at least 1). After the first window
+// fills, it waits for whichever task finishes first, so a failure is seen
+// when that task ends. Map then exits, and the exit stops and drains every
+// task still running.
+func Map[A, B, E, R](xs []A, limit int, f func(A) B fails E needs R) []B fails E needs R {
+	let mut slots = []Option[B]{} // one slot per input: B may have no zero value
+	for _ in xs {
+		slots = slots.Append(None{})
+	}
+	let mut running = Map[int, Task[B, E]]{}
+	let done = queue.New[int](len(xs))
+	for i, x in xs {
+		if len(running) == limit {
+			let j = done.Pop()
+			slots[j] = Some{try running.Take(j).Wait()}
+		}
+		running[i] = task.Go() {
+			scope.OnExit() { done.Push(i) }
+			f(x)
+		}
+	}
+	for len(running) > 0 {
+		let j2 = done.Pop()
+		slots[j2] = Some{try running.Take(j2).Wait()}
+	}
+	return options.Values(slots) // every slot is Some here
+}

@@ -1,0 +1,193 @@
+// events tallies a log of connection events read from standard input.
+//
+//	events stream   a JSON array of events, read one event at a time
+//	events lines    one JSON event per line (newline-delimited JSON)
+//	events whole    a JSON array of events, read whole, then decoded
+//	events gen N    print a generated log of N events, as a JSON array
+//
+// stream and lines hold one event and one chunk of input at a time;
+// whole holds the text and every event (json.Decode), as the reference.
+// This binary is the only place that chooses the providers: the host's
+// standard input.
+
+import codec
+import events/conn
+import io
+import json
+import os
+import strconv
+
+// Usage is the text of a usage failure.
+let Usage = "usage: events stream|lines|whole < LOG, or events gen N"
+
+// Mode is how the log is read.
+type Mode = Stream | Lines | Whole | Gen
+
+type Stream {}
+type Lines {}
+type Whole {}
+
+// Gen prints a generated log of N events.
+type Gen { N int }
+
+// Parse is the mode args ask for.
+func Parse(args []string) Mode fails os.Exit {
+	if args.Len() == 1 && args[0] == "stream" {
+		return Stream
+	}
+	if args.Len() == 1 && args[0] == "lines" {
+		return Lines
+	}
+	if args.Len() == 1 && args[0] == "whole" {
+		return Whole
+	}
+	if args.Len() == 2 && args[0] == "gen" {
+		let n = strconv.Atoi(args[1]) catch {
+		case strconv.Malformed, strconv.OutOfRange:
+			return os.Exit{Code: 2, Message: "events: N must be a count\n\(Usage)"}
+		}
+		if n >= 0 {
+			return Gen{N: n}
+		}
+	}
+	os.Exit{Code: 2, Message: Usage}
+}
+
+// Tally reads the log from stdin as a Source (streaming modes) or as a
+// Stdin (whole) as m says: the host's one standard input is both, a test's
+// are one text made a Source and a Stdin.
+func Tally(m Mode, stdin io.Source, input io.Stdin) conn.Tally fails os.Exit {
+	let read = func() conn.Tally fails json.Malformed | io.ReadFailed | codec.WireWrongKind | codec.WireMissingField | codec.WireUnknownTag {
+		match m {
+		case Stream:
+			conn.Count(json.NewElements[conn.Event](json.NewStream(stdin, 0, 0)))
+		case Lines:
+			conn.Count(json.NewElements[conn.Event](json.NewSequenceStream(stdin, 0, 0)))
+		case Whole, Gen:
+			let text = try input.ReadAll()
+			conn.Of(try json.Decode(json.Codec[[]conn.Event]{MaxBytes: 0, MaxDepth: 0}, text))
+		}
+	}
+	read() catch {
+	case json.Malformed as b:
+		return os.Exit{Code: 1, Message: "events: not JSON at byte \(b.Offset): \(b.Reason)"}
+	case io.ReadFailed as f:
+		return os.Exit{Code: 1, Message: "events: reading standard input: \(f.Reason)"}
+	case codec.WireWrongKind as w:
+		return os.Exit{Code: 1, Message: "events: \(place(w.Path)): want \(w.Want)"}
+	case codec.WireMissingField as w:
+		return os.Exit{Code: 1, Message: "events: \(place(w.Path)): no \(w.Field)"}
+	case codec.WireUnknownTag as w:
+		return os.Exit{Code: 1, Message: "events: \(place(w.Path)): no event kind \(w.Tag)"}
+	}
+}
+
+// ParseModesAndStreamingTalliesAgree: Parse reads each mode name and a
+// drawn count as that gen count, a negative gen count and any other single
+// word fail with exit 2, and streaming and whole tallies of a generated log
+// agree.
+law ParseModesAndStreamingTalliesAgree(count uint8, bad string) {
+	let stream = Parse([]string{"stream"}) catch {
+	case os.Exit:
+		return false
+	}
+	if stream != Stream {
+		return false
+	}
+	let lines = Parse([]string{"lines"}) catch {
+	case os.Exit:
+		return false
+	}
+	if lines != Lines {
+		return false
+	}
+	let whole = Parse([]string{"whole"}) catch {
+	case os.Exit:
+		return false
+	}
+	if whole != Whole {
+		return false
+	}
+	let gen = Parse([]string{"gen", "\(int(count))"}) catch {
+	case os.Exit:
+		return false
+	}
+	let wantGen = Gen{N: int(count)}
+	if gen != wantGen {
+		return false
+	}
+	if exitOf([]string{"gen", "-1"}) != 2 {
+		return false
+	}
+	if bad == "stream" {
+		let m = Parse([]string{bad}) catch {
+		case os.Exit:
+			return false
+		}
+		if m != Stream {
+			return false
+		}
+	} else if bad == "lines" {
+		let m = Parse([]string{bad}) catch {
+		case os.Exit:
+			return false
+		}
+		if m != Lines {
+			return false
+		}
+	} else if bad == "whole" {
+		let m = Parse([]string{bad}) catch {
+		case os.Exit:
+			return false
+		}
+		if m != Whole {
+			return false
+		}
+	} else if exitOf([]string{bad}) != 2 {
+		return false
+	}
+	let log = conn.Generate(int(count % 12))
+	let streamed = Tally(Stream, io.CutAt(log, []int{}), io.Input{Text: log}) catch {
+	case os.Exit:
+		return false
+	}
+	let wholeTally = Tally(Whole, io.CutAt(log, []int{}), io.Input{Text: log}) catch {
+	case os.Exit:
+		return false
+	}
+	streamed == wholeTally
+}
+
+// exitOf is the exit code Parse(args) fails with, or 0.
+func exitOf(args []string) int {
+	Parse(args) catch {
+	case os.Exit as e:
+		return int(e.Code)
+	}
+	0
+}
+
+// place names a path in the log for a person: an element of the array
+// ("[3].id"), the log itself, or a field of a line's event ("id"), a path
+// in its own value.
+func place(path string) string {
+	if path == "" {
+		return "the log"
+	}
+	if path[0] == '[' {
+		return "event " + path
+	}
+	"an event's " + path
+}
+
+func main() fails os.Exit needs os.Ambient {
+	let host = os.NewHost()
+	let m = try Parse(host.Args())
+	let stdin = io.NewStdin()
+	match m {
+	case Gen as g:
+		io.NewHost().Print(conn.Generate(g.N))
+	case Stream, Lines, Whole:
+		io.NewHost().Print(conn.Report(try Tally(m, stdin, stdin)))
+	}
+}

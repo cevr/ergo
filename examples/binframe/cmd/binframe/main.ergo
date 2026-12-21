@@ -1,0 +1,175 @@
+// binframe encodes, decodes, corrupts, and replays binary protocol frames.
+//
+//	binframe encode KIND PAYLOAD          encode one frame as lowercase hex
+//	binframe decode HEX [CHUNK_SIZE]      decode hex frames through Decoder
+//	binframe corrupt HEX OFFSET           flip one bit at OFFSET and decode
+//	binframe replay NAME [CHUNK_SIZE]     decode a named stream from memory
+//
+// This binary is the only place that binds frame.Source to memory.Default().
+
+import binframe/frame
+import binframe/memory
+import hex
+import io
+import machines
+import option
+import os
+import strconv
+import strings
+
+let Usage = "usage: binframe encode KIND PAYLOAD | binframe decode HEX [CHUNK_SIZE] | binframe corrupt HEX OFFSET | binframe replay NAME [CHUNK_SIZE]"
+
+let Live = context { frame.Source: memory.Default() }
+
+type Command =
+	| EncodeCmd{Kind frame.Kind, Payload string}
+	| DecodeCmd{WireHex string, ChunkSize int}
+	| CorruptCmd{WireHex string, Offset int}
+	| ReplayCmd{Name string, ChunkSize int}
+
+func usage(why string) os.Exit {
+	if why == "" {
+		return os.Exit{Code: 2, Message: Usage}
+	}
+	os.Exit{Code: 2, Message: "binframe: \(why)\n\(Usage)"}
+}
+
+func parseChunkSize(s string) int fails os.Exit {
+	let n = strconv.Atoi(s) catch {
+	case strconv.Malformed | strconv.OutOfRange:
+		fail usage("CHUNK_SIZE must be a positive integer")
+	}
+	if n < 1 {
+		fail usage("CHUNK_SIZE must be a positive integer")
+	}
+	n
+}
+
+// Parse turns CLI arguments into a typed Command.
+func Parse(args []string) Command fails os.Exit {
+	if args.Len() < 1 {
+		fail usage("")
+	}
+	match args[0] {
+	case "encode":
+		if args.Len() != 3 {
+			fail usage("encode takes KIND and PAYLOAD")
+		}
+		let kind = match frame.ParseKind(args[1]) {
+		case option.Some as k:
+			k.Value
+		case option.None:
+			fail usage("KIND must be data, ping, ack, or close")
+		}
+		EncodeCmd{Kind: kind, Payload: args[2]}
+	case "decode":
+		if args.Len() != 2 && args.Len() != 3 {
+			fail usage("decode takes HEX and optional CHUNK_SIZE")
+		}
+		let step = if args.Len() == 3 { try parseChunkSize(args[2]) } else { 7 }
+		DecodeCmd{WireHex: args[1], ChunkSize: step}
+	case "corrupt":
+		if args.Len() != 3 {
+			fail usage("corrupt takes HEX and OFFSET")
+		}
+		let off = strconv.Atoi(args[2]) catch {
+		case strconv.Malformed | strconv.OutOfRange:
+			fail usage("OFFSET must be a non-negative integer")
+		}
+		if off < 0 {
+			fail usage("OFFSET must be a non-negative integer")
+		}
+		CorruptCmd{WireHex: args[1], Offset: off}
+	case "replay":
+		if args.Len() != 2 && args.Len() != 3 {
+			fail usage("replay takes NAME and optional CHUNK_SIZE")
+		}
+		let step = if args.Len() == 3 { try parseChunkSize(args[2]) } else { 5 }
+		ReplayCmd{Name: args[1], ChunkSize: step}
+	case _:
+		fail usage("")
+	}
+}
+
+func chunkStream(pkt string, step int) []frame.Chunk {
+	let mut chunks = []frame.Chunk{}
+	let mut i = 0
+	for i < pkt.Len() {
+		let end = if i+step > pkt.Len() { pkt.Len() } else { i + step }
+		chunks = chunks.Append(frame.Bytes{pkt[i:end]})
+		i = end
+	}
+	chunks.Append(frame.End)
+}
+
+func decodeAndFormat(pkt string, step int) []string fails os.Exit {
+	let (frames, finalState) = frame.DecodeChunks(chunkStream(pkt, step)) catch {
+	case machines.Rejected as r:
+		fail os.Exit{Code: 1, Message: "binframe: unexpected bytes after close at chunk \(r.At)"}
+	case frame.BadMagic as e:
+		fail os.Exit{Code: 1, Message: "binframe: \(frame.Explain(e))"}
+	case frame.Truncated as e:
+		fail os.Exit{Code: 1, Message: "binframe: \(frame.Explain(e))"}
+	case frame.ChecksumMismatch as e:
+		fail os.Exit{Code: 1, Message: "binframe: \(frame.Explain(e))"}
+	case frame.FrameTooLarge as e:
+		fail os.Exit{Code: 1, Message: "binframe: \(frame.Explain(e))"}
+	case frame.BadKind as e:
+		fail os.Exit{Code: 1, Message: "binframe: \(frame.Explain(e))"}
+	}
+	let mut lines = []string{}
+	for f in frames {
+		lines = lines.Append("\(frame.KindName(f.Kind)) \(f.Payload)")
+	}
+	let stateWord = match finalState {
+	case frame.Open:
+		"open"
+	case frame.Closed:
+		"closed"
+	}
+	lines.Append("state: \(stateWord)")
+}
+
+func decodeHex(text string) string fails os.Exit {
+	hex.Decode(text) catch {
+	case hex.Malformed as m:
+		fail os.Exit{Code: 1, Message: "binframe: invalid hex at byte \(m.Offset)"}
+	}
+}
+
+// Run executes c against frame.Source and returns output lines.
+func Run(c Command) []string fails os.Exit needs frame.Source {
+	match c {
+	case EncodeCmd as e:
+		let pkt = frame.Encode(frame.Frame{Kind: e.Kind, Payload: e.Payload}) catch {
+		case frame.FrameTooLarge as err:
+			fail os.Exit{Code: 1, Message: "binframe: \(frame.Explain(err))"}
+		}
+		[]string{hex.Encode(pkt)}
+	case DecodeCmd as d:
+		let pkt = try decodeHex(d.WireHex)
+		try decodeAndFormat(pkt, d.ChunkSize)
+	case CorruptCmd as cr:
+		let pkt = try decodeHex(cr.WireHex)
+		if cr.Offset >= pkt.Len() {
+			fail os.Exit{Code: 2, Message: "binframe: offset \(cr.Offset) out of range for \(pkt.Len())-byte frame"}
+		}
+		let flipped = strings.FromByte(pkt[cr.Offset] ^ byte(1))
+		let bent = pkt[0:cr.Offset] + flipped + pkt[cr.Offset+1:pkt.Len()]
+		try decodeAndFormat(bent, 7)
+	case ReplayCmd as rp:
+		let pkt = frame.Source.Read(rp.Name) catch {
+		case frame.Missing as m:
+			fail os.Exit{Code: 1, Message: "binframe: unknown stream \(m.Name)"}
+		}
+		try decodeAndFormat(pkt, rp.ChunkSize)
+	}
+}
+
+func main() fails os.Exit needs io.Console | os.Ambient {
+	let c = try Parse(os.NewHost().Args())
+	let lines = try with Live { Run(c) }
+	for line in lines {
+		io.Console.Println(line)
+	}
+}

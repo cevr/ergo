@@ -1,0 +1,470 @@
+import machines
+import option
+import time
+
+// Slot is one column of the machine: its name on the keypad, what it
+// holds, its cost in units and how many are left.
+type Slot { Name string, Item string, Cost int, Count int }
+
+// OreIsKept: every unit an ore brought in is in a forged item, in leftover,
+// in a return, or still in the credit. No signal makes or loses ore.
+law OreIsKept(slots []Slot, sigs []Signal, ns []int) { kept(slots, sigs) && kept(rack(), Ores(ns)) }
+
+// Tally is the ore of a run: what the ores brought in, what the forged
+// items took, the leftover given back and the returns.
+type Tally { In int, Spent int, Leftover int, Returned int }
+
+// Kept is tally with the ore of the events es.
+func Kept(tally Tally, es []Event) Tally {
+	let mut b = tally
+	for e in es {
+		match e {
+		case Accepted as a:
+			b = Tally{..b, In: b.In + a.Worth}
+		case Forged as s:
+			b = Tally{..b, Spent: b.Spent + s.Cost, Leftover: b.Leftover + s.Leftover}
+		case Returned as r:
+			b = Tally{..b, Returned: b.Returned + r.Worth}
+		case Dropped:
+		case WentCold:
+		case CameBack:
+		}
+	}
+	b
+}
+
+// Run is the state after the signals sigs from s, and its tally. A signal
+// the machine refuses changes nothing, as Tried says.
+func Run(s State, sigs []Signal) (State, Tally) {
+	let mut now = s
+	let mut tally = Tally{In: 0, Spent: 0, Leftover: 0, Returned: 0}
+	for sig in sigs {
+		let es = Decide(now, sig) catch {
+		case Refusal:
+			[]Event{}
+		}
+		tally = Kept(tally, es)
+		now = machines.Next(now, Apply(now, AtOf(sig), es))
+	}
+	(now, tally)
+}
+
+// rack is two slots: A1 sword at 125 with 2 left, B2 arrows at 75 with
+// none left.
+func rack() []Slot {
+	[]Slot{Slot{Name: "A1", Item: "sword", Cost: 125, Count: 2}, Slot{Name: "B2", Item: "arrows", Cost: 75, Count: 0}}
+}
+
+// Ores is a run of mostly valid signals over Rack: each n picks a
+// signal, 7 seconds apart.
+func Ores(ns []int) []Signal {
+	let mut out = []Signal{}
+	for i, n in ns {
+		let at = time.Times(7s, i)
+		let k = if n < 0 { -(n % 6) } else { n % 6 }
+		out = out.Append(match k {
+		case 0:
+			Ore{At: at, Worth: 25}
+		case 1:
+			Ore{At: at, Worth: 100}
+		case 2:
+			Select{At: at, Slot: "A1"}
+		case 3:
+			Tick{At: at}
+		case 4:
+			Cancel{At: at}
+		case _:
+			Ore{At: at, Worth: 10}
+		})
+	}
+	out
+}
+
+// kept checks OreIsKept for one run.
+func kept(slots []Slot, sigs []Signal) bool {
+	let end, b = Run(Start(slots), sigs)
+	b.In == b.Spent+b.Leftover+b.Returned+CreditOf(end)
+}
+
+// LeftoverIsNeverNegative: a forge never asks for more than the credit.
+law LeftoverIsNeverNegative(slots []Slot, sigs []Signal, ns []int) {
+	leftovers(slots, sigs) && leftovers(rack(), Ores(ns))
+}
+
+// leftovers checks LeftoverIsNeverNegative for one run.
+func leftovers(slots []Slot, sigs []Signal) bool {
+	let mut s = Start(slots)
+	for sig in sigs {
+		let es = Decide(s, sig) catch {
+		case Refusal:
+			continue
+		}
+		for e in es {
+			match e {
+			case Forged as d:
+				if d.Leftover < 0 {
+					return false
+				}
+			case Accepted, Returned, Dropped, WentCold, CameBack:
+			}
+		}
+		s = machines.Next(s, Apply(s, AtOf(sig), es))
+	}
+	true
+}
+
+// ForgeTakesOne: a forge leaves one fewer in its slot, and only a slot
+// with something in it is forged. On Rack, a key of A1 or B2 (by n) is
+// refused only for B2, which is empty, or for a credit under 125.
+law ForgeTakesOne(slots []Slot, credit int, name string, n int) {
+	let rackName = if n%2 == 0 { "A1" } else { "B2" }
+	let rackRefused = rackName == "B2" || credit < 125
+	forged(slots, credit, name, true) && forged(rack(), credit, rackName, rackRefused)
+}
+
+// forged checks ForgeTakesOne for one key; refused is whether a Reject is
+// right.
+func forged(slots []Slot, credit int, name string, refused bool) bool {
+	let s = Heating{Slots: slots, Credit: credit, Until: 30s}
+	match Tried(s, Select{At: 1s, Slot: name}) {
+	case machines.Enter[State] as e:
+		let before = find(slots, name) catch {
+		case NoSuchSlot:
+			return false
+		}
+		let after = find(SlotsOf(e.Next), name) catch {
+		case NoSuchSlot:
+			return false
+		}
+		before.Count > 0 && after.Count == before.Count-1 && before.Cost <= credit
+	case machines.Reject:
+		refused
+	case machines.Stay[State], machines.Emit[State, []Slot], machines.Tell[State, []Slot], machines.Ignore, machines.Done[[]Slot]:
+		false
+	}
+}
+
+// TimeoutReturns: a credit with no ore or key for Wait is returned in
+// full and the machine is idle; a tick before then changes nothing.
+law TimeoutReturns(slots []Slot, credit int, until duration, at duration) {
+	let s State = Heating{Slots: slots, Credit: credit, Until: until}
+	let es = Decide(s, Tick{At: at}) catch {
+	case Refusal:
+		return false
+	}
+	if at < until {
+		return es.Len() == 0
+	}
+	Kept(Tally{In: 0, Spent: 0, Leftover: 0, Returned: 0}, es).Returned == credit && Name(machines.Next(s, Apply(s, at, es))) == "idle"
+}
+
+// State is what the machine is doing. Each state holds the slots, so no
+// state loses the stock. Heating and Forging end at Until, a time since
+// the machine was switched on; a Tick at or after it moves them on.
+type State = Idle{Slots []Slot} | Heating{Slots []Slot, Credit int, Until duration} | Forging{Slots []Slot, Slot string, Until duration} | Cold{Slots []Slot}
+
+// ColdTakesNoOre: a machine that is cold refuses every ore and key.
+law ColdTakesNoOre(slots []Slot, sig Signal) {
+	let s = Cold{Slots: slots}
+	let es = Decide(s, sig) catch {
+	case Unlit:
+		return true
+	case NotEnough, NoStock, NoSuchSlot, Busy, BadOre:
+		return false
+	}
+	Kept(Tally{In: 0, Spent: 0, Leftover: 0, Returned: 0}, es).In == 0
+}
+
+// Signal is what reaches the machine, each at a time since it was
+// switched on: an ore the assayer took, a key, the cancel button, the
+// clock, and the douse switch.
+type Signal = Ore{At duration, Worth int} | Select{At duration, Slot string} | Cancel{At duration} | Tick{At duration} | Douse{At duration} | Kindle{At duration}
+
+// Wait is how long the machine keeps a credit with no ore or key.
+let Wait = 30s
+
+// Drop is how long a forged item takes to fall into the tray.
+let Drop = 2s
+
+// The failures of a signal the machine refuses: the state stays as it was.
+
+// NotEnough is a key pressed with less credit than the cost.
+type NotEnough { Slot string, Cost int, Credit int }
+
+// NoStock is a key of an empty slot.
+type NoStock { Slot string }
+
+// NoSuchSlot is a key that names no slot.
+type NoSuchSlot { Slot string }
+
+// Busy is an ore or a key while a forged item drops.
+type Busy {}
+
+// Unlit is an ore or a key while the forge is cold.
+type Unlit {}
+
+// BadOre is an ore of a value the machine does not take.
+type BadOre { Worth int }
+
+// Refusal is the row of every refusal.
+type Refusal = NotEnough | NoStock | NoSuchSlot | Busy | Unlit | BadOre
+
+// Start is a machine switched on with slots.
+func Start(slots []Slot) State { Idle{Slots: slots} }
+
+// SlotsOf is the slots that s holds.
+func SlotsOf(s State) []Slot {
+	match s {
+	case Idle as i:
+		i.Slots
+	case Heating as c:
+		c.Slots
+	case Forging as v:
+		v.Slots
+	case Cold as o:
+		o.Slots
+	}
+}
+
+// CreditOf is the credit that s holds: only Heating holds one.
+func CreditOf(s State) int {
+	match s {
+	case Heating as c:
+		c.Credit
+	case Idle:
+		0
+	case Forging:
+		0
+	case Cold:
+		0
+	}
+}
+
+// Deadline is the time at which s moves on by itself, or None.
+func Deadline(s State) option.Option[duration] {
+	match s {
+	case Heating as c:
+		option.Some[duration]{Value: c.Until}
+	case Forging as v:
+		option.Some[duration]{Value: v.Until}
+	case Idle:
+		option.None
+	case Cold:
+		option.None
+	}
+}
+
+// Name is the word for s.
+func Name(s State) string {
+	match s {
+	case Idle:
+		"idle"
+	case Heating:
+		"heating"
+	case Forging:
+		"forging"
+	case Cold:
+		"cold"
+	}
+}
+
+// find is the slot named name in slots.
+func find(slots []Slot, name string) Slot fails NoSuchSlot {
+	for s in slots {
+		if s.Name == name {
+			return s
+		}
+	}
+	NoSuchSlot{Slot: name}
+}
+
+// take is slots with one fewer in the slot named name, in a new slice.
+func take(slots []Slot, name string) []Slot {
+	let mut out = []Slot{}
+	for s in slots {
+		out = out.Append(if s.Name == name { Slot{..s, Count: s.Count - 1} } else { s })
+	}
+	out
+}
+
+// craft is the events of a key for name with credit: the guards are the
+// slot, its stock and the cost, in that order.
+func craft(slots []Slot, name string, credit int) []Event fails NoSuchSlot | NoStock | NotEnough {
+	let s = try find(slots, name)
+	if s.Count <= 0 {
+		return NoStock{Slot: name}
+	}
+	if credit < s.Cost {
+		return NotEnough{Slot: name, Cost: s.Cost, Credit: credit}
+	}
+	[]Event{Forged{Slot: name, Item: s.Item, Cost: s.Cost, Leftover: credit - s.Cost}}
+}
+
+// GuardsRefuse: a key is refused for the first guard it fails, in the
+// order slot, stock, cost; an ore of a value that is not a grade is
+// refused as bad ore; while an item drops, every ore and key is busy.
+// On Rack, n picks A1, the empty B2 or the missing Z9.
+law GuardsRefuse(slots []Slot, credit int, name string, n int, worth int) {
+	let k = if n < 0 { -(n % 3) } else { n % 3 }
+	let rackName = if k == 0 { "A1" } else { if k == 1 { "B2" } else { "Z9" } }
+	let heating State = Heating{Slots: slots, Credit: credit, Until: 30s}
+	let dropping State = Forging{Slots: slots, Slot: name, Until: 3s}
+	let oreWant = if IsGrade(worth) { "taken" } else { "bad ore" }
+	machineGuarded(slots, credit, name) && machineGuarded(rack(), credit, rackName) && machineRefusal(heating, Ore{At: 1s, Worth: worth}) == oreWant && machineRefusal(dropping, Select{At: 1s, Slot: name}) == "busy" && machineRefusal(dropping, Ore{At: 1s, Worth: worth}) == "busy"
+}
+
+// machineGuarded checks GuardsRefuse for one key in Heating: the
+// refusal is the one the guards' order names, read off slots by hand.
+func machineGuarded(slots []Slot, credit int, name string) bool {
+	let mut want = "no slot"
+	for s in slots {
+		if want == "no slot" && s.Name == name {
+			want = if s.Count <= 0 { "no stock" } else { if credit < s.Cost { "not enough" } else { "taken" } }
+		}
+	}
+	machineRefusal(Heating{Slots: slots, Credit: credit, Until: 30s}, Select{At: 1s, Slot: name}) == want
+}
+
+// machineRefusal is the kind of refusal of sig in s, or "taken".
+func machineRefusal(s State, sig Signal) string {
+	let _ = Decide(s, sig) catch {
+	case NotEnough:
+		return "not enough"
+	case NoStock:
+		return "no stock"
+	case NoSuchSlot:
+		return "no slot"
+	case Busy:
+		return "busy"
+	case Unlit:
+		return "cold"
+	case BadOre:
+		return "bad ore"
+	}
+	"taken"
+}
+
+// Decide is the events of sig in s. It decides; Evolve only folds. A
+// signal the machine refuses is a failure, and a signal that changes
+// nothing has no events.
+func Decide(s State, sig Signal) []Event fails Refusal {
+	match (s, sig) {
+	case (Cold, Kindle as r):
+		[]Event{CameBack{At: r.At}}
+	case (Cold, Tick):
+		[]Event{}
+	case (Cold, Douse):
+		[]Event{}
+	case (Cold, _):
+		Unlit
+	case (Forging, Ore):
+		Busy
+	case (Forging, Select):
+		Busy
+	case (Forging, Cancel):
+		Busy
+	case (Forging as v, Tick as t):
+		if t.At >= v.Until { []Event{Dropped{Slot: v.Slot}} } else { []Event{} }
+	case (_, Ore as c):
+		if !IsGrade(c.Worth) {
+			return BadOre{Worth: c.Worth}
+		}
+		[]Event{Accepted{At: c.At, Worth: c.Worth, Credit: CreditOf(s) + c.Worth}}
+	case (_, Select as k):
+		try craft(SlotsOf(s), k.Slot, CreditOf(s))
+	case (Heating as c, Cancel):
+		[]Event{Returned{Worth: c.Credit, Why: "cancel"}}
+	case (Idle, Cancel):
+		[]Event{}
+	case (Heating as c, Tick as t):
+		if t.At >= c.Until { []Event{Returned{Worth: c.Credit, Why: "timeout"}} } else { []Event{} }
+	case (Idle, Tick):
+		[]Event{}
+	case (Heating as c, Douse):
+		[]Event{Returned{Worth: c.Credit, Why: "douse"}, WentCold}
+	case (_, Douse):
+		[]Event{WentCold}
+	case (_, Kindle):
+		[]Event{}
+	}
+}
+
+// Event is what a signal did, in the past tense.
+type Event = Accepted{At duration, Worth int, Credit int} | Forged{Slot string, Item string, Cost int, Leftover int} | Returned{Worth int, Why string} | Dropped{Slot string} | WentCold{} | CameBack{At duration}
+
+// Evolve is s after the event e. A forge starts its drop at the time of
+// the ore or key that made it, so Evolve takes that time.
+func Evolve(s State, at duration, e Event) State {
+	let slots = SlotsOf(s)
+	match e {
+	case Accepted as a:
+		Heating{Slots: slots, Credit: a.Credit, Until: a.At + Wait}
+	case Forged as d:
+		Forging{Slots: take(slots, d.Slot), Slot: d.Slot, Until: at + Drop}
+	case Returned:
+		Idle{Slots: slots}
+	case Dropped:
+		Idle{Slots: slots}
+	case WentCold:
+		Cold{Slots: slots}
+	case CameBack:
+		Idle{Slots: slots}
+	}
+}
+
+// AtOf is the time of sig.
+func AtOf(sig Signal) duration {
+	match sig {
+	case Ore as c:
+		c.At
+	case Select as k:
+		k.At
+	case Cancel as c:
+		c.At
+	case Tick as t:
+		t.At
+	case Douse as v:
+		v.At
+	case Kindle as r:
+		r.At
+	}
+}
+
+// Apply is the decision of the events es in s at the time at: no event
+// is Ignore; events that keep the state's kind Stay; others Enter.
+func Apply(s State, at duration, es []Event) machines.Decision[State, []Slot] {
+	if es.Len() == 0 {
+		return machines.Ignore
+	}
+	let mut next = s
+	for e in es {
+		next = Evolve(next, at, e)
+	}
+	if Name(next) == Name(s) {
+		machines.Stay[State]{Next: next}
+	} else {
+		machines.Enter[State]{Next: next}
+	}
+}
+
+// Step is the machine's transition: the events Decide records, folded by
+// Apply. The machine never ends, so it is never Done: its output type is
+// the stock it would hand over.
+func Step(s State, sig Signal) machines.Decision[State, []Slot] fails Refusal {
+	Apply(s, AtOf(sig), try Decide(s, sig))
+}
+
+// Forge is the forge as a machine. Its input is the slots it is
+// switched on with.
+type Forge machine[State, Signal] {
+	initial: Start,
+	step:    Step,
+}
+
+// Tried is Step(s, sig), or Reject when the machine refuses sig.
+func Tried(s State, sig Signal) machines.Decision[State, []Slot] {
+	Step(s, sig) catch {
+	case Refusal:
+		machines.Reject
+	}
+}

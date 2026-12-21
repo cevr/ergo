@@ -1,0 +1,106 @@
+import fs
+import fstest
+import github.com/cevr/ergo/modules/atlas/unitrun
+import option
+import slices
+
+// keptDir is where a workspace keeps the tree of its kept run: under its own .atlas folder, which a tree's files and head leave out.
+func keptDir(ws string, run int) string { ws + "/.atlas/experiment/kept-\(run)" }
+
+func removeFiles(dir string) fails unitrun.WorkspaceFailed needs fs.Files | fs.Writes {
+	if !fs.IsDir(dir) {
+		return
+	}
+	for _, p in try unitrun.TreeFiles(dir, "") {
+		fs.Writes.Remove(dir + p) catch {
+		case fs.NotFound:
+		case fs.Denied, fs.Failed:
+			return unitrun.WorkspaceFailed{"cannot remove \(dir + p)"}
+		}
+	}
+}
+
+// Snapshot keeps ws's tree as run's kept tree and drops the kept tree of the run before (prev; 0: none).
+func Snapshot(ws string, run int, prev int) fails unitrun.WorkspaceFailed needs fs.Files | fs.Writes {
+	let dir = keptDir(ws, run)
+	try removeFiles(dir)
+	try unitrun.CopyTree(ws, dir)
+	if prev > 0 && prev != run {
+		try removeFiles(keptDir(ws, prev))
+	}
+}
+
+// Restore makes ws's tree (its .atlas and .git left out) hold exactly the kept tree of run: files the kept tree lacks are removed and every kept file is written back. A workspace with no kept run (0) is left as it is. It touches only ws, the experiment's own workspace.
+func Restore(ws string, run int) fails unitrun.WorkspaceFailed needs fs.Files | fs.Writes {
+	if run == 0 {
+		return
+	}
+	let dir = keptDir(ws, run)
+	let kept = try unitrun.TreeFiles(dir, "")
+	for _, p in try unitrun.TreeFiles(ws, "") {
+		if !slices.Contains(kept, p) {
+			fs.Writes.Remove(ws + p) catch {
+			case fs.NotFound:
+			case fs.Denied, fs.Failed:
+				return unitrun.WorkspaceFailed{"cannot remove \(ws + p)"}
+			}
+		}
+	}
+	try unitrun.CopyTree(dir, ws)
+}
+
+// ADiscardRestoresTheKeptTree: after a keep and any edit (a changed file, a new one, a removed one), restoring gives the workspace the head it had at the keep, and keeping again moves the kept tree to the new run.
+law ADiscardRestoresTheKeptTree(seed int) {
+	let k = ((seed % 1000) + 1000) % 1000
+	let mem = fstest.NewMemory()
+	with context { fs.Files: mem, fs.Writes: mem } {
+		let ok = func() bool fails unitrun.WorkspaceFailed {
+			fs.Writes.MkdirAll("/ws/src") catch {
+			case fs.Denied, fs.Failed:
+				return false
+			}
+			fs.Writes.WriteFile("/ws/src/a.txt", "a \(k)\n") catch {
+			case fs.NotFound, fs.Denied, fs.Failed:
+				return false
+			}
+			fs.Writes.WriteFile("/ws/src/b.txt", "b\n") catch {
+			case fs.NotFound, fs.Denied, fs.Failed:
+				return false
+			}
+			try Snapshot("/ws", 1, 0)
+			let kept = try unitrun.TreeHead("/ws")
+			fs.Writes.WriteFile("/ws/src/a.txt", "a \(k + 1)\n") catch {
+			case fs.NotFound, fs.Denied, fs.Failed:
+				return false
+			}
+			fs.Writes.WriteFile("/ws/src/new.txt", "new\n") catch {
+			case fs.NotFound, fs.Denied, fs.Failed:
+				return false
+			}
+			fs.Writes.Remove("/ws/src/b.txt") catch {
+			case fs.NotFound, fs.Denied, fs.Failed:
+				return false
+			}
+			let edited = try unitrun.TreeHead("/ws")
+			try Restore("/ws", 1)
+			let back = try unitrun.TreeHead("/ws")
+			try Snapshot("/ws", 2, 1)
+			let moved = !fs.IsDir(keptDir("/ws", 1)) || (try unitrun.TreeFiles(keptDir("/ws", 1), "")).Len() == 0
+			edited != kept && back == kept && moved && (try unitrun.TreeHead(keptDir("/ws", 2))) == kept
+		}
+		ok() catch {
+		case unitrun.WorkspaceFailed:
+			false
+		}
+	}
+}
+
+// workspaceOf is the unit's own workspace (as unitrun's Workspace made it), never the origin it copies.
+func workspaceOf(unit string) option.Option[string] needs unitrun.Workspace {
+	match unitrun.Workspace.Find(unit) {
+	case option.Some[string] as p:
+		if p.Value == unitrun.Workspace.Origin() { option.None } else { p }
+	case option.None:
+		option.None
+	}
+}

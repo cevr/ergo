@@ -1,0 +1,77 @@
+// base64rt: std/base64 encode and decode in both standard and URL alphabets,
+// including all 256 byte values, every length mod 3, CR/LF skipping,
+// non-zero trailing padding bits, and Malformed failures with offsets.
+import base64
+
+func showDecode(e base64.Encoding, s string) string {
+	let d = base64.Decode(e, s) catch {
+	case base64.Malformed as m:
+		return "Malformed(\(m.Offset))"
+	}
+	"ok:\(d.Len()):\(base64.Encode(e, d))"
+}
+
+func Main(argc int) string {
+	let mut allBytes = MakeSlice[byte](256)
+	for i in 0..256 {
+		allBytes = allBytes.Append(byte((i + argc) & 0xff))
+	}
+	let all = allBytes.Text()
+	let aStd = base64.Encode(base64.StdEncoding, all)
+	let aUrl = base64.Encode(base64.URLEncoding, all)
+	let dStd = base64.Decode(base64.StdEncoding, aStd) catch {
+	case base64.Malformed as m:
+		return "all-std-fail:\(m.Offset)"
+	}
+	let dUrl = base64.Decode(base64.URLEncoding, aUrl) catch {
+	case base64.Malformed as m:
+		return "all-url-fail:\(m.Offset)"
+	}
+	let samples = []string{
+		"",
+		"f",
+		"fo",
+		"foo",
+		"foob",
+		"fooba",
+		"foobar",
+		[]byte{byte(0xfb), byte(0xff), byte(0xfe)}.Text(),
+		[]byte{byte(0x00), byte(0x01), byte(0x02), byte(0xfe), byte(0xff)}.Text(),
+	}
+	let mut out = "all:\(dStd == all):\(dUrl == all):\(aStd.Len()):\(aUrl.Len())\n"
+	for s in samples {
+		let es = base64.Encode(base64.StdEncoding, s)
+		let eu = base64.Encode(base64.URLEncoding, s)
+		out = out + "enc:\(es)|\(eu)\n"
+		out = out + "rt:\(showDecode(base64.StdEncoding, es))|\(showDecode(base64.URLEncoding, eu))\n"
+	}
+	let inputs = []string{
+		"",
+		"\r\n",
+		"TW\r\nFu",
+		"AA\n==",
+		"AA==\r\n",
+		"AB==",
+		"ABC=",
+		"+/==",
+		"-_==",
+		"A",
+		"AA",
+		"AAA",
+		"A\nB",
+		"=AAA",
+		"A=AA",
+		"AA=",
+		"AA=x",
+		"AA=\nx",
+		"AA==X",
+		"AAA=X",
+		"AAA===",
+		"AAAA=",
+		"TW!u",
+	}
+	for s in inputs {
+		out = out + "dec:\(showDecode(base64.StdEncoding, s))|\(showDecode(base64.URLEncoding, s))\n"
+	}
+	out
+}

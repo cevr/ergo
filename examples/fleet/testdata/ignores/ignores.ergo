@@ -1,0 +1,13 @@
+// A caller that ignores the remote call's failures: it handles the
+// account's own failure and states a row without remote.PeerUnreachable
+// and remote.OutcomeUnknown, as if the call were local. A remote call adds
+// exactly those two to the row, so this package must not check:
+// testdata/gate.sh holds the diagnostic.
+
+import fleet/account
+import fleet/account/accountfleet
+
+// Pay deposits n through c.
+func Pay(c accountfleet.Client, n int) int fails account.Negative {
+	try c.Deposit(n)
+}

@@ -1,0 +1,1448 @@
+// The terminal's input: keys from std term, SGR mouse reports and taps
+// at a cell (a script's, or a terminal's mouse report when one is read).
+// The host keeps the keyboard focus: Tab and Shift+Tab move it in paint
+// order (Cycle), Enter and space press the focused control, a focused
+// Input edits its text at its rune caret (EditOf), and every other key
+// goes to the view's OnKey.
+
+import actor
+import machines
+import github.com/cevr/ergo/modules/cells/grid
+import option
+import queue
+import term
+import text
+import time
+import ui
+import ui/layout
+import utf8
+
+// InputEdit is the edit a key makes in a focused field, as OpenTUI's
+// editing keys do.
+type InputEdit = InputInsert{} | InputBackspace{} | InputDelete{} | InputLeft{} | InputRight{} | InputHome{} | InputEnd{} | InputWordLeft{} | InputWordRight{} | InputWordBack{} | InputKillEnd{} | InputKillStart{} | InputAt{}
+
+// inputPrintable is whether name is a character a field takes: one rune,
+// not a functional key's name.
+func inputPrintable(name string) bool {
+	grid.Runes(name).Len() == 1 && name != "\t" && name != "\r"
+}
+
+// inputOneLine is text with its line breaks as spaces, as a paste gives
+// a field.
+func inputOneLine(text string) string {
+	let mut out = ""
+	for r in runesOf(text) {
+		out = out + (if r == "\n" || r == "\r" { " " } else { r })
+	}
+	out
+}
+
+// EditOf is the edit a key makes in a focused field: None for a key the
+// field does not take (Enter, Escape, ArrowUp, ArrowDown, a function key:
+// they go on to the view's OnKey). A character typed with no Ctrl, Alt or
+// Meta inserts itself.
+func EditOf(name string, mods ui.Mods) option.Option[InputEdit] {
+	let chord = mods.Ctrl || mods.Alt || mods.Meta
+	if !chord {
+		if inputPrintable(name) {
+			return option.Some{Value: InputInsert}
+		}
+		return match name {
+		case "Backspace":
+			option.Some{Value: InputBackspace}
+		case "Delete":
+			option.Some{Value: InputDelete}
+		case "ArrowLeft":
+			option.Some{Value: InputLeft}
+		case "ArrowRight":
+			option.Some{Value: InputRight}
+		case "Home":
+			option.Some{Value: InputHome}
+		case "End":
+			option.Some{Value: InputEnd}
+		case _:
+			option.None
+		}
+	}
+	if mods.Ctrl && !mods.Alt && !mods.Meta {
+		return match name {
+		case "a":
+			option.Some{Value: InputHome}
+		case "e":
+			option.Some{Value: InputEnd}
+		case "w":
+			option.Some{Value: InputWordBack}
+		case "k":
+			option.Some{Value: InputKillEnd}
+		case "u":
+			option.Some{Value: InputKillStart}
+		case _:
+			option.None
+		}
+	}
+	if mods.Alt && !mods.Ctrl && !mods.Meta {
+		return match name {
+		case "ArrowLeft":
+			option.Some{Value: InputWordLeft}
+		case "ArrowRight":
+			option.Some{Value: InputWordRight}
+		case _:
+			option.None
+		}
+	}
+	option.None
+}
+
+// EditOfIsTheTable: the keys rule 3 names edit the field and the keys it
+// passes on do not: Enter, Escape, ArrowUp and ArrowDown, with any
+// modifiers, and a character under Ctrl that is no editing chord.
+law EditOfIsTheTable(shift bool, ctrl bool, alt bool, meta bool) {
+	let plain = ui.Mods{Shift: shift, Ctrl: false, Alt: false, Meta: false}
+	let every = ui.Mods{Shift: shift, Ctrl: ctrl, Alt: alt, Meta: meta}
+	let control = ui.Mods{Shift: shift, Ctrl: true, Alt: false, Meta: false}
+	let choice = ui.Mods{Shift: shift, Ctrl: false, Alt: true, Meta: false}
+		EditOf("x", plain) == (option.Some{Value: InputInsert}) &&
+		EditOf("日", plain) == (option.Some{Value: InputInsert}) &&
+		EditOf("Backspace", plain) == (option.Some{Value: InputBackspace}) &&
+		EditOf("Delete", plain) == (option.Some{Value: InputDelete}) &&
+		EditOf("ArrowLeft", plain) == (option.Some{Value: InputLeft}) &&
+		EditOf("ArrowRight", plain) == (option.Some{Value: InputRight}) &&
+		EditOf("Home", plain) == (option.Some{Value: InputHome}) &&
+		EditOf("End", plain) == (option.Some{Value: InputEnd}) &&
+		EditOf("a", control) == (option.Some{Value: InputHome}) &&
+		EditOf("e", control) == (option.Some{Value: InputEnd}) &&
+		EditOf("w", control) == (option.Some{Value: InputWordBack}) &&
+		EditOf("k", control) == (option.Some{Value: InputKillEnd}) &&
+		EditOf("u", control) == (option.Some{Value: InputKillStart}) &&
+		EditOf("ArrowLeft", choice) == (option.Some{Value: InputWordLeft}) &&
+		EditOf("ArrowRight", choice) == (option.Some{Value: InputWordRight}) &&
+		EditOf("x", control) == option.None &&
+		EditOf("Enter", every) == option.None &&
+		EditOf("Escape", every) == option.None &&
+		EditOf("ArrowUp", every) == option.None &&
+		EditOf("ArrowDown", every) == option.None &&
+		EditOf("F5", every) == option.None
+}
+
+// Cycle is the index the focus moves to among n focusable nodes from at
+// (an index, or less than 0 for none): the next with Tab, the one before
+// with Shift+Tab (back). From none, Tab takes the first and Shift+Tab the
+// last; with none focusable it is -1.
+func Cycle(n int, at int, back bool) int {
+	if n <= 0 {
+		return -1
+	}
+	if at < 0 || at >= n {
+		return if back { n - 1 } else { 0 }
+	}
+	if back { (at + n - 1) % n } else { (at + 1) % n }
+}
+
+// TabCyclesAll: n Tabs over n focusable nodes visit each once and come
+// back to where they started; Shift+Tab undoes Tab.
+law TabCyclesAll(count int, start int) {
+	let n = (count%40+40)%40 + 1
+	let s = (start%n + n) % n
+	let mut seen = []bool{}
+	for _ in 0..n {
+		seen = seen.Append(false)
+	}
+	let mut at = s
+	for _ in 0..n {
+		at = Cycle(n, at, false)
+		if seen[at] {
+			return false
+		}
+		seen[at] = true
+		if Cycle(n, at, true) != (at+n-1)%n || Cycle(n, Cycle(n, at, true), false) != at {
+			return false
+		}
+	}
+	at == s && Cycle(n, -1, false) == 0 && Cycle(n, -1, true) == n-1
+}
+
+// Feed takes one key. It fails ui.Closed at the end of the input and on
+// Ctrl-C (Interrupt), which a raw terminal passes as a key.
+func Feed[E comparable, S, D, F](h mut Host[S, E, D, F], k term.Key) fails ui.Closed | actor.Stopped | ui.BadPatch {
+	let plain = ui.Mods{Shift: false, Ctrl: false, Alt: false, Meta: false}
+	match k {
+	case term.Interrupt, term.EndOfInput:
+		return ui.Closed
+	case term.Tab:
+		moveFocus(h, false)
+	case term.Return:
+		// a field of more lines than one takes a new line
+		match focusedInput(h) {
+		case option.Some[ui.Id[E]] as id:
+			if linesOf(h, id.Value) > 1 {
+				try inputApplyKey(h, id.Value, InputInsert, "\n", 0)
+				return
+			}
+		case option.None:
+		}
+		try press(h, "Enter")
+	case term.Backspace:
+		try inputKey(h, "Backspace", plain)
+	case term.Escape:
+		try inputKey(h, "Escape", plain)
+	case term.Up:
+		try inputKey(h, "ArrowUp", plain)
+	case term.Down:
+		try inputKey(h, "ArrowDown", plain)
+	case term.Left:
+		try inputKey(h, "ArrowLeft", plain)
+	case term.Right:
+		try inputKey(h, "ArrowRight", plain)
+	case term.Home:
+		try inputKey(h, "Home", plain)
+	case term.End:
+		try inputKey(h, "End", plain)
+	case term.Delete:
+		try inputKey(h, "Delete", plain)
+	case term.PageUp:
+		try inputKey(h, "PageUp", plain)
+	case term.PageDown:
+		try inputKey(h, "PageDown", plain)
+	case term.Insert:
+		try inputKey(h, "Insert", plain)
+	case term.F as f:
+		try inputKey(h, "F\(f.N)", plain)
+	case term.Chord as c:
+		if c.Name == "Tab" {
+			moveFocus(h, c.Mods.Shift)
+		} else {
+			try inputKey(h, c.Name, c.Mods)
+		}
+	case term.Char as c:
+		try typed(h, c.Text)
+	case term.Paste as p:
+		try typed(h, inputOneLine(p.Text))
+	case term.Wheel as w:
+		let action term.MouseAction = if w.Up { term.MouseWheelUp } else { term.MouseWheelDown }
+		try inputMouse(h, term.Mouse{Action: action, Button: term.NoButton, Mods: plain, Col: w.Col, Row: w.Row})
+	case term.Resized as x:
+		try Resize(h, x.Window.Cols, x.Window.Rows)
+	case term.Other as o:
+		match term.ParseMouse(o.Bytes) {
+		case option.Some[term.Mouse] as m:
+			try inputMouse(h, m.Value)
+		case option.None:
+		}
+	}
+}
+
+// inputKey routes a named key: a focused Input takes the editing keys of
+// EditOf, and any other key is a KeyDown for the view.
+func inputKey[E comparable, S, D, F](h mut Host[S, E, D, F], name string, mods ui.Mods) fails actor.Stopped | ui.BadPatch {
+	match focusedInput(h) {
+	case option.Some[ui.Id[E]] as id:
+		match EditOf(name, mods) {
+		case option.Some[InputEdit] as op:
+			let text = match op.Value {
+			case InputInsert:
+				name
+			case _:
+				""
+			}
+			try inputApplyKey(h, id.Value, op.Value, text, 0)
+			return
+		case option.None:
+		}
+	case option.None:
+	}
+	let chord = mods.Ctrl || mods.Alt || mods.Meta
+	if !chord && (name == "Enter" || name == " ") {
+		match h.focus {
+		case option.Some[ui.Id[E]] as f:
+			match spotOf(h, f.Value) {
+			case option.Some[spot[E]] as s:
+				if pressable(s.Value.node) {
+					try step(h, ui.Press[E]{Id: f.Value})
+					return
+				}
+			case option.None:
+			}
+		case option.None:
+		}
+	}
+	try inputKeyWithMods(h, name, mods)
+}
+
+// key sends a key with no modifiers to the view's OnKey.
+func key[E comparable, S, D, F](h mut Host[S, E, D, F], name string) fails actor.Stopped | ui.BadPatch {
+	try inputKeyWithMods(h, name, ui.Mods{Shift: false, Ctrl: false, Alt: false, Meta: false})
+}
+
+// inputKeyWithMods sends a named key and its modifiers to the view's OnKey.
+func inputKeyWithMods[E comparable, S, D, F](h mut Host[S, E, D, F], name string, mods ui.Mods) fails actor.Stopped | ui.BadPatch {
+	try step(h, ui.KeyDown{Press: ui.KeyPress{Name: name, Mods: mods}})
+}
+
+// press presses the focused control, or sends name to OnKey.
+func press[E comparable, S, D, F](h mut Host[S, E, D, F], name string) fails actor.Stopped | ui.BadPatch {
+	match h.focus {
+	case option.Some[ui.Id[E]] as f:
+		match spotOf(h, f.Value) {
+		case option.Some[spot[E]] as s:
+			if pressable(s.Value.node) {
+				try step(h, ui.Press[E]{Id: f.Value})
+				return
+			}
+		case option.None:
+		}
+	case option.None:
+	}
+	try key(h, name)
+}
+
+// typed types text into the focused Input at its caret; with none
+// focused, a space presses the focused control and other text goes to
+// OnKey rune by rune.
+func typed[E comparable, S, D, F](h mut Host[S, E, D, F], text string) fails actor.Stopped | ui.BadPatch {
+	match focusedInput(h) {
+	case option.Some[ui.Id[E]] as id:
+		try inputApplyKey(h, id.Value, InputInsert, text, 0)
+		return
+	case option.None:
+	}
+	for r in runesOf(text) {
+		if r == " " {
+			try press(h, " ")
+		} else {
+			try key(h, r)
+		}
+	}
+}
+
+// focusedInput is the focused node when it is an Input.
+func focusedInput[S, E, D, F](h mut Host[S, E, D, F]) option.Option[ui.Id[E]] {
+	match h.focus {
+	case option.Some[ui.Id[E]] as f:
+		match h.nodes.Get(f.Value) {
+		case option.Some[ui.Node[E]] as n:
+			match n.Value {
+			case ui.InputNode:
+				option.Some{Value: f.Value}
+			case _:
+				option.None
+			}
+		case option.None:
+			option.None
+		}
+	case option.None:
+		option.None
+	}
+}
+
+// valueOf is the text of the Input id.
+func valueOf[S, E, D, F](h mut Host[S, E, D, F], id ui.Id[E]) string {
+	match h.nodes.Get(id) {
+	case option.Some[ui.Node[E]] as n:
+		match n.Value {
+		case ui.InputNode as x:
+			x.Value
+		case _:
+			""
+		}
+	case option.None:
+		""
+	}
+}
+
+// linesOf is how many lines the Input id shows.
+func linesOf[S, E, D, F](h mut Host[S, E, D, F], id ui.Id[E]) int {
+	match h.nodes.Get(id) {
+	case option.Some[ui.Node[E]] as n:
+		match n.Value {
+		case ui.InputNode as x:
+			x.Lines
+		case _:
+			1
+		}
+	case option.None:
+		1
+	}
+}
+
+// inputNodeOf is id's node, None when the tree has no id.
+func inputNodeOf[E comparable, S, D, F](h mut Host[S, E, D, F], id ui.Id[E]) option.Option[ui.Node[E]] {
+	match h.nodes.Get(id) {
+	case option.Some[ui.Node[E]] as n:
+		option.Some{Value: n.Value}
+	case option.None:
+		option.None
+	}
+}
+
+// inputRuneStart is i inside [0, len(s)], moved back to the start of its
+// rune.
+func inputRuneStart(s string, i int) int {
+	let mut at = if i < 0 { 0 } else if i > s.Len() { s.Len() } else { i }
+	for at > 0 && at < s.Len() && s[at] >= 0x80 && s[at] < 0xC0 {
+		at = at - 1
+	}
+	at
+}
+
+// inputRuneEnd is the offset after the rune at i, len(s) at the end.
+func inputRuneEnd(s string, i int) int {
+	if i >= s.Len() {
+		return s.Len()
+	}
+	let mut at = i + 1
+	for at < s.Len() && s[at] >= 0x80 && s[at] < 0xC0 {
+		at = at + 1
+	}
+	at
+}
+
+// inputPrevStart is the start of the rune before i.
+func inputPrevStart(s string, i int) int {
+	if i <= 0 {
+		return 0
+	}
+	let mut j = i - 1
+	for j > 0 && s[j] >= 0x80 && s[j] < 0xC0 {
+		j = j - 1
+	}
+	j
+}
+
+// inputClamp keeps a caret and anchor inside the text, at rune starts.
+func inputClamp(e ui.Editing) ui.Editing {
+	let mut out = e
+	if out.Caret < 0 {
+		out.Caret = 0
+	}
+	if out.Caret > out.Text.Len() {
+		out.Caret = out.Text.Len()
+	}
+	if out.Anchor < 0 {
+		out.Anchor = 0
+	}
+	if out.Anchor > out.Text.Len() {
+		out.Anchor = out.Text.Len()
+	}
+	ui.FitCaret(out)
+}
+
+// inputCaretAtCell is the byte offset of the grapheme boundary at or
+// before cell col of s, the end past it.
+func inputCaretAtCell(s string, col int) int {
+	let mut off = 0
+	let mut width = 0
+	let mut out = 0
+	for r in runesOf(s) {
+		if width > col {
+			return out
+		}
+		out = off
+		off = off + r.Len()
+		width = width + text.Cells(r)
+	}
+	if width <= col {
+		return s.Len()
+	}
+	out
+}
+
+// inputWordAt is the byte offset a word motion from at reaches: over
+// spaces, then over the runes that are not spaces, back or forward.
+func inputWordAt(s string, at int, back bool) int {
+	if back {
+		let mut i = inputRuneStart(s, at)
+		for i > 0 {
+			let j = inputPrevStart(s, i)
+			let d = utf8.DecodeRuneInString(s[j:s.Len()])
+			if !utf8.IsSpace(d.Rune) {
+				break
+			}
+			i = j
+		}
+		for i > 0 {
+			let j = inputPrevStart(s, i)
+			let d = utf8.DecodeRuneInString(s[j:s.Len()])
+			if utf8.IsSpace(d.Rune) {
+				break
+			}
+			i = j
+		}
+		return i
+	}
+	let mut i = inputRuneStart(s, at)
+	for i < s.Len() && utf8.IsSpace(utf8.DecodeRuneInString(s[i:s.Len()]).Rune) {
+		i = inputRuneEnd(s, i)
+	}
+	for i < s.Len() && !utf8.IsSpace(utf8.DecodeRuneInString(s[i:s.Len()]).Rune) {
+		i = inputRuneEnd(s, i)
+	}
+	i
+}
+
+// inputApplyEdit makes edit op in e with inserted text and click column
+// col.
+func inputApplyEdit(e ui.Editing, op InputEdit, inserted string, col int) ui.Editing {
+	let cur = inputClamp(e)
+	match op {
+	case InputInsert:
+		inputClamp(ui.InsertText(cur, inserted))
+	case InputBackspace:
+		inputClamp(ui.DeleteBack(cur))
+	case InputDelete:
+		let (lo, hi) = ui.Selected(cur)
+		if lo != hi {
+			inputClamp(ui.InsertText(cur, ""))
+		} else if cur.Caret >= cur.Text.Len() {
+			cur
+		} else {
+			let at2 = inputRuneEnd(cur.Text, cur.Caret)
+			inputClamp(ui.Editing{Text: cur.Text[0:cur.Caret] + cur.Text[at2:cur.Text.Len()], Caret: cur.Caret, Anchor: cur.Caret})
+		}
+	case InputLeft:
+		inputClamp(ui.Left(cur, false))
+	case InputRight:
+		inputClamp(ui.Right(cur, false))
+	case InputHome:
+		inputClamp(ui.CaretTo(cur, 0, false))
+	case InputEnd:
+		inputClamp(ui.CaretTo(cur, cur.Text.Len(), false))
+	case InputWordLeft:
+		inputClamp(ui.CaretTo(cur, inputWordAt(cur.Text, cur.Caret, true), false))
+	case InputWordRight:
+		inputClamp(ui.CaretTo(cur, inputWordAt(cur.Text, cur.Caret, false), false))
+	case InputWordBack:
+		let to = inputWordAt(cur.Text, cur.Caret, true)
+		inputClamp(ui.Editing{Text: cur.Text[0:to] + cur.Text[cur.Caret:cur.Text.Len()], Caret: to, Anchor: to})
+	case InputKillEnd:
+		inputClamp(ui.Editing{Text: cur.Text[0:cur.Caret], Caret: cur.Caret, Anchor: cur.Caret})
+	case InputKillStart:
+		inputClamp(ui.Editing{Text: cur.Text[cur.Caret:cur.Text.Len()], Caret: 0, Anchor: 0})
+	case InputAt:
+		let to = inputCaretAtCell(cur.Text, col)
+		inputClamp(ui.Editing{Text: cur.Text, Caret: to, Anchor: to})
+	}
+}
+
+// inputReplace is e with its text replaced by s, the caret keeping its
+// cell while s reaches it and going to the end past it.
+func inputReplace(e ui.Editing, s string) ui.Editing {
+	let col = text.Cells(e.Text[0:inputRuneStart(e.Text, e.Caret)])
+	let at = inputCaretAtCell(s, col)
+	inputClamp(ui.Editing{Text: s, Caret: at, Anchor: at})
+}
+
+// inputCurrent is the editing state of the Input id, made from the node
+// the first time it is edited and following a program Set of its text.
+func inputCurrent[E comparable, S, D, F](h mut Host[S, E, D, F], id ui.Id[E]) ui.Editing {
+	match h.editing.Get(id) {
+	case option.Some[ui.Editing] as stored:
+		let val = valueOf(h, id)
+		if stored.Value.Text != val {
+			let next = inputReplace(stored.Value, val)
+			h.editing[id] = next
+			return next
+		}
+		stored.Value
+	case option.None:
+		let val = valueOf(h, id)
+		let mut caret = val.Len()
+		let mut anchor = val.Len()
+		match h.nodes.Get(id) {
+		case option.Some[ui.Node[E]] as n:
+			match n.Value {
+			case ui.InputNode as x:
+				caret = x.Caret
+				anchor = x.Anchor
+			case _:
+			}
+		case option.None:
+		}
+		let made = inputClamp(ui.Editing{Text: val, Caret: caret, Anchor: anchor})
+		h.editing[id] = made
+		made
+	}
+}
+
+// inputSyncSet follows a program's Set of the Input id's node: a changed
+// text replaces the buffer's text keeping the caret's cell.
+func inputSyncSet[E comparable, S, D, F](h mut Host[S, E, D, F], id ui.Id[E]) {
+	match h.nodes.Get(id) {
+	case option.Some[ui.Node[E]] as n:
+		match n.Value {
+		case ui.InputNode as x:
+			match h.editing.Get(id) {
+			case option.Some[ui.Editing] as stored:
+				if stored.Value.Text != x.Value {
+					h.editing[id] = inputReplace(stored.Value, x.Value)
+				}
+			case option.None:
+			}
+		case _:
+		}
+	case option.None:
+	}
+}
+
+// inputApplyKey applies one edit to the Input id and emits ui.Type with
+// the full text when it changed; a caret move alone keeps the buffer.
+func inputApplyKey[E comparable, S, D, F](h mut Host[S, E, D, F], id ui.Id[E], op InputEdit, inserted string, col int) fails actor.Stopped | ui.BadPatch {
+	let cur = inputCurrent(h, id)
+	let mut next = inputApplyEdit(cur, op, inserted, col)
+	let lines = linesOf(h, id)
+	if lines <= 1 {
+		next = inputClamp(ui.OneLine(next, lines))
+	}
+	h.editing[id] = next
+	if next.Text != valueOf(h, id) {
+		try step(h, ui.Type[E]{Id: id, Text: next.Text})
+	}
+}
+
+// inputCaretEnd puts the Input id's caret at the end of its text, as a
+// Tab that reaches a field does.
+func inputCaretEnd[E comparable, S, D, F](h mut Host[S, E, D, F], id ui.Id[E]) {
+	match h.nodes.Get(id) {
+	case option.Some[ui.Node[E]] as n:
+		match n.Value {
+		case ui.InputNode as x:
+			let end = x.Value.Len()
+			h.editing[id] = inputClamp(ui.Editing{Text: x.Value, Caret: end, Anchor: end})
+		case _:
+		}
+	case option.None:
+	}
+}
+
+// inputLineBounds is the byte range [start, end) of line want of s.
+func inputLineBounds(s string, want int) (int, int) {
+	let mut line = 0
+	let mut start = 0
+	let mut end = s.Len()
+	for i in 0..s.Len() {
+		if s[i] == 10 {
+			if line == want {
+				end = i
+			}
+			if line+1 == want {
+				start = i + 1
+			}
+			line = line + 1
+		}
+	}
+	(start, end)
+}
+
+// inputSetCaretAt puts the Input id's caret at the click cell c, r.
+func inputSetCaretAt[E comparable, S, D, F](h mut Host[S, E, D, F], id ui.Id[E], c int, r int) {
+	match h.nodes.Get(id) {
+	case option.Some[ui.Node[E]] as n:
+		match n.Value {
+		case ui.InputNode as x:
+			let spot = match spotOf(h, id) {
+			case option.Some[spot[E]] as s:
+				s.Value
+			case option.None:
+				return
+			}
+			let at = Span(spot.box)
+			let mut col = c - (at.C + 1)
+			if col < 0 {
+				col = 0
+			}
+			if x.Lines <= 1 {
+				let caret = inputCaretAtCell(x.Value, col)
+				h.editing[id] = inputClamp(ui.Editing{Text: x.Value, Caret: caret, Anchor: caret})
+			} else {
+				let mut line = r - at.R
+				if line < 0 {
+					line = 0
+				}
+				if line >= x.Lines {
+					line = x.Lines - 1
+				}
+				let (start, end) = inputLineBounds(x.Value, line)
+				let caret = start + inputCaretAtCell(x.Value[start:end], col)
+				h.editing[id] = inputClamp(ui.Editing{Text: x.Value, Caret: caret, Anchor: caret})
+			}
+		case _:
+		}
+	case option.None:
+	}
+}
+
+// keptText is an app that keeps the last text its field sent.
+func keptText() machines.Machine[string, string, int] {
+	machines.Machine[string, string, int]{Initial: "", Step: func(s string, e string) machines.Decision[string, int] { machines.Enter[string]{Next: e} }, After: func(s string) option.Option[machines.Timeout[string]] { option.None }, Work: func(s string) option.Option[func(send func(e string))] { option.None }, Exit: func(s string) option.Option[func()] { option.None }}
+}
+
+// MultilineReturnInsertsALine: in a field of any number of lines, typed
+// any run of letters and Returns, a Return takes a new line when the
+// field shows more lines than one and none in a one-line field; the field
+// is as many rows tall as it shows lines.
+law MultilineReturnInsertsALine(lines int where 1 <= lines && lines <= 4, returns []bool) {
+	let m = time.NewManual(0)
+	with context { time.Scheduler: m } {
+		returnsInsertLines(lines, returns)
+	}
+}
+
+func returnsInsertLines(lines int, returns []bool) bool needs time.Scheduler {
+	let a = actor.StartMachine(keptText(), 4, func(o int) {})
+	let mut h = New(a, 140, 40, 4, func(f mut ui.Frame[string], s string) {
+		ui.InputLines(f, s, "type", lines, func(t string) string { t })
+	}) catch {
+	case ui.BadPatch:
+		return false
+	}
+	let mut want = ""
+	Feed(&h, term.Tab) catch {
+	case ui.Closed | actor.Stopped | ui.BadPatch:
+		return false
+	}
+	for ret in returns {
+		let k term.Key = if ret { term.Return } else { term.Char{Text: "a"} }
+		Feed(&h, k) catch {
+		case ui.Closed | actor.Stopped | ui.BadPatch:
+			return false
+		}
+		if !ret {
+			want = want + "a"
+		} else if lines > 1 {
+			want = want + "\n"
+		}
+	}
+	for i in 0..h.nspots {
+		let s = h.spots[i]
+		match s.node {
+		case ui.InputNode:
+			match hostDrawnGet(&h, s.id) {
+			case option.Some[drawnAt] as d:
+				if d.Value.at.H != lines {
+					return false
+				}
+			case option.None:
+				return false
+			}
+		case _:
+		}
+	}
+	StateOf(&h) == want
+}
+
+// inputFed feeds k and is whether Feed accepted it.
+func inputFed[E comparable, S, D, F](h mut Host[S, E, D, F], k term.Key) bool {
+	Feed(h, k) catch {
+	case ui.Closed | actor.Stopped | ui.BadPatch:
+		return false
+	}
+	true
+}
+
+// InputCaretEditsAtCaret: a focused field edits at its rune caret: keys
+// move the caret, insert and delete there, a program text replacement
+// keeps the caret's cell, and a click past the end clamps to the end.
+law InputCaretEditsAtCaret(seed int) {
+	let m = time.NewManual(0)
+	with context { time.Scheduler: m } {
+		inputEditsAtCaret(seed)
+	}
+}
+
+func inputEditsAtCaret(seed int) bool needs time.Scheduler {
+	let a = actor.StartMachine(keptText(), 4, func(o int) {})
+	let mut h = New(a, 140, 40, 4, func(f mut ui.Frame[string], s string) {
+		ui.InputLines(f, s, "type", 1, func(t string) string { t })
+	}) catch {
+	case ui.BadPatch:
+		return false
+	}
+	if !inputFed(&h, term.Tab) {
+		return false
+	}
+	let keys = []term.Key{term.Char{Text: "a"}, term.Char{Text: "b"}, term.Left, term.Char{Text: "X"}, term.Backspace, term.Home, term.Delete, term.End, term.Char{Text: "c"}}
+	for k in keys {
+		if !inputFed(&h, k) {
+			return false
+		}
+	}
+	if StateOf(&h) != "bc" {
+		return false
+	}
+	let id = match Find(&h, "type") {
+	case option.Some[ui.Id[string]] as found:
+		found.Value
+	case option.None:
+		return false
+	}
+	let spot = match spotOf(&h, id) {
+	case option.Some[spot[string]] as s:
+		s.Value
+	case option.None:
+		return false
+	}
+	let box = Span(spot.box)
+	Tap(&h, box.C+box.W-1, box.R) catch {
+	case actor.Stopped | ui.BadPatch:
+		return false
+	}
+	if !inputFed(&h, term.Char{Text: "Z"}) {
+		return false
+	}
+	if StateOf(&h) != "bcZ" {
+		return false
+	}
+	// Ctrl+W deletes the word before the caret; Ctrl+A goes to the start.
+	if !inputFed(&h, term.Chord{Mods: ui.Mods{Shift: false, Ctrl: true, Alt: false, Meta: false}, Name: "w"}) {
+		return false
+	}
+	if StateOf(&h) != "" {
+		return false
+	}
+	for k in []term.Key{term.Char{Text: "o"}, term.Char{Text: "k"}, term.Chord{Mods: ui.Mods{Shift: false, Ctrl: true, Alt: false, Meta: false}, Name: "a"}, term.Char{Text: "X"}} {
+		if !inputFed(&h, k) {
+			return false
+		}
+	}
+	// seed is unused: the script is the same for every seed
+	let _ = seed
+	StateOf(&h) == "Xok"
+}
+
+// moveFocus moves the focus to the next focusable spot in paint order,
+// or the one before with back, from the first (or the last), scrolls it
+// into view and draws again.
+func moveFocus[E comparable, S, D, F](h mut Host[S, E, D, F], back bool) {
+	let mut order = []ui.Id[E]{}
+	for i in 0..h.nspots {
+		let s = h.spots[i]
+		if focusable(s.node) && !inputDisabled(h, s.id) {
+			order = order.Append(s.id)
+		}
+	}
+	let n = order.Len()
+	let mut at = -1
+	for i, id in order {
+		if h.focus == (option.Some{Value: id}) {
+			at = i
+		}
+	}
+	let next = Cycle(n, at, back)
+	if next < 0 {
+		if h.focus != option.None {
+			h.focus = option.None
+			redraw(h)
+		}
+		return
+	}
+	h.focus = option.Some{Value: order[next]}
+	inputCaretEnd(h, order[next])
+	reveal(h, order[next])
+	redraw(h)
+}
+
+// Tap is a press and release at column c, row r: the node the hit test
+// finds there takes the focus when it takes one, and is pressed when it is
+// a control; an Area gets the pointer's Down and Up at the cell's centre.
+func Tap[E comparable, S, D, F](h mut Host[S, E, D, F], c int, r int) fails actor.Stopped | ui.BadPatch {
+	match HitAt(h, c, r) {
+	case option.Some[ui.Id[E]] as id:
+		match spotOf(h, id.Value) {
+		case option.Some[spot[E]] as s:
+			if focusable(s.Value.node) && h.focus != (option.Some{Value: id.Value}) {
+				h.focus = option.Some{Value: id.Value}
+				redraw(h)
+			}
+			match s.Value.node {
+			case ui.AreaNode:
+				let x = float64((float32(c)+0.5)*CellW - s.Value.box.X)
+				let y = float64((float32(r)+0.5)*CellH - s.Value.box.Y)
+				let over = zoneAt(h, s.Value, c, r)
+				try step(h, ui.Point[E]{Id: id.Value, Pointer: ui.PointerEvent{Pointer: ui.MousePointer, Phase: ui.Down, X: x, Y: y, Zone: option.None}, Over: over})
+				try step(h, ui.Point[E]{Id: id.Value, Pointer: ui.PointerEvent{Pointer: ui.MousePointer, Phase: ui.Up, X: x, Y: y, Zone: option.None}, Over: over})
+			case ui.InputNode:
+				inputSetCaretAt(h, id.Value, c, r)
+			case ui.BoxNode, ui.RowNode, ui.ColumnNode, ui.ScrollNode, ui.TextNode, ui.PressableNode[E], ui.CheckNode[E], ui.ToggleNode, ui.CanvasNode, ui.RowsNode, ui.FieldsetNode, ui.ZoneNode, ui.LiveNode, ui.TransitionNode, ui.SemanticNode[E], ui.ReadoutNode, ui.LayerNode[E], ui.TrackNode:
+				if pressable(s.Value.node) {
+					try step(h, ui.Press[E]{Id: id.Value})
+				}
+			}
+		case option.None:
+		}
+	case option.None:
+		if h.focus != option.None {
+			h.focus = option.None
+			redraw(h)
+		}
+	}
+}
+
+// inputParentOf is id's parent in the host's tree, the root when it has
+// none.
+func inputParentOf[E comparable, S, D, F](h mut Host[S, E, D, F], id ui.Id[E]) ui.Id[E] {
+	match hostParentOf(h, id) {
+	case option.Some[ui.Id[E]] as p:
+		p.Value
+	case option.None:
+		h.root
+	}
+}
+
+// inputTakesInput is whether n takes the mouse: an Area, or a focusable
+// node.
+func inputTakesInput[E](n ui.Node[E]) bool {
+	match n {
+	case ui.AreaNode:
+		true
+	case _:
+		focusable(n)
+	}
+}
+
+// inputTargetAt is the node that takes the mouse at column c, row r: the
+// hit test's node, or the first ancestor that takes input.
+func inputTargetAt[E comparable, S, D, F](h mut Host[S, E, D, F], c int, r int) option.Option[ui.Id[E]] {
+	match HitAt(h, c, r) {
+	case option.Some[ui.Id[E]] as hit:
+		let mut at = hit.Value
+		for at != h.root {
+			match inputNodeOf(h, at) {
+			case option.Some[ui.Node[E]] as n:
+				if inputTakesInput(n.Value) {
+					return option.Some{Value: at}
+				}
+			case option.None:
+			}
+			at = inputParentOf(h, at)
+		}
+		option.None
+	case option.None:
+		option.None
+	}
+}
+
+// inputUnder is the node a pointer event goes to: the target hit, or the
+// root where no node takes input.
+func inputUnder[E comparable, S, D, F](h mut Host[S, E, D, F], hit option.Option[ui.Id[E]]) ui.Id[E] {
+	match hit {
+	case option.Some[ui.Id[E]] as id:
+		id.Value
+	case option.None:
+		h.root
+	}
+}
+
+// inputBoxOf is id's laid box in points, the whole screen for the root.
+func inputBoxOf[E comparable, S, D, F](h mut Host[S, E, D, F], id ui.Id[E]) layout.Box {
+	if id == h.root {
+		return layout.Box{X: 0, Y: 0, W: float32(h.cols) * CellW, H: float32(h.rows) * CellH}
+	}
+	match spotOf(h, id) {
+	case option.Some[spot[E]] as s:
+		s.Value.box
+	case option.None:
+		layout.Box{X: 0, Y: 0, W: 0, H: 0}
+	}
+}
+
+// inputPointer sends a pointer event to id at cell c, r: coordinates in
+// DIPs from its box, and the topmost zone under an Area.
+func inputPointer[E comparable, S, D, F](h mut Host[S, E, D, F], id ui.Id[E], c int, r int, phase ui.Phase) fails actor.Stopped | ui.BadPatch {
+	let b = inputBoxOf(h, id)
+	let x = float64(float32(c)*CellW - b.X)
+	let y = float64(float32(r)*CellH - b.Y)
+	let mut over option.Option[ui.ZoneBox[E]] = option.None
+	match spotOf(h, id) {
+	case option.Some[spot[E]] as s:
+		match s.Value.node {
+		case ui.AreaNode:
+			over = zoneAt(h, s.Value, c, r)
+		case _:
+		}
+	case option.None:
+	}
+	try step(h, ui.Point[E]{Id: id, Pointer: ui.PointerEvent{Pointer: ui.MousePointer, Phase: phase, X: x, Y: y, Zone: option.None}, Over: over})
+}
+
+// inputIsArea is whether id is an Area node.
+func inputIsArea[E comparable, S, D, F](h mut Host[S, E, D, F], id ui.Id[E]) bool {
+	match inputNodeOf(h, id) {
+	case option.Some[ui.Node[E]] as n:
+		match n.Value {
+		case ui.AreaNode:
+			true
+		case _:
+			false
+		}
+	case option.None:
+		false
+	}
+}
+
+// inputDisabled is whether id's node is disabled (AccessOf includes a
+// disabled Fieldset).
+func inputDisabled[E comparable, S, D, F](h mut Host[S, E, D, F], id ui.Id[E]) bool {
+	ui.AccessOf(&h.mirror, id).Disabled
+}
+
+// inputDown handles a mouse press at cell c, r: the hit target takes the
+// focus (an Input's caret goes to the cell), every Down goes to the node
+// under it, and an Area that got it holds the pointer until an Up.
+func inputDown[E comparable, S, D, F](h mut Host[S, E, D, F], c int, r int) fails actor.Stopped | ui.BadPatch {
+	let hit = inputTargetAt(h, c, r)
+	h.pressed = hit
+	match hit {
+	case option.Some[ui.Id[E]] as id:
+		let node = inputNodeOf(h, id.Value)
+		let usable = match node {
+		case option.Some[ui.Node[E]] as n:
+			focusable(n.Value) && !inputDisabled(h, id.Value)
+		case option.None:
+			false
+		}
+		if usable && h.focus != (option.Some{Value: id.Value}) {
+			h.focus = option.Some{Value: id.Value}
+			redraw(h)
+		}
+		match node {
+		case option.Some[ui.Node[E]] as n:
+			match n.Value {
+			case ui.InputNode:
+				if usable {
+					inputSetCaretAt(h, id.Value, c, r)
+				}
+			case _:
+			}
+		case option.None:
+		}
+	case option.None:
+		if h.focus != option.None {
+			h.focus = option.None
+			redraw(h)
+		}
+	}
+	match h.captured {
+	case option.Some[ui.Id[E]] as a:
+		try inputPointer(h, a.Value, c, r, ui.Down)
+	case option.None:
+		let to = inputUnder(h, hit)
+		if inputIsArea(h, to) {
+			h.captured = option.Some{Value: to}
+		}
+		try inputPointer(h, to, c, r, ui.Down)
+	}
+}
+
+// inputUp handles a mouse release at cell c, r: the Area holding the
+// pointer takes the Up, and the control the press went down on is pressed
+// when the release is on it.
+func inputUp[E comparable, S, D, F](h mut Host[S, E, D, F], c int, r int) fails actor.Stopped | ui.BadPatch {
+	match h.captured {
+	case option.Some[ui.Id[E]] as a:
+		h.captured = option.None
+		try inputPointer(h, a.Value, c, r, ui.Up)
+	case option.None:
+		let to = inputUnder(h, inputTargetAt(h, c, r))
+		try inputPointer(h, to, c, r, ui.Up)
+	}
+	let was = h.pressed
+	h.pressed = option.None
+	match was {
+	case option.Some[ui.Id[E]] as id:
+		let at = inputTargetAt(h, c, r)
+		if at == (option.Some{Value: id.Value}) {
+			match inputNodeOf(h, id.Value) {
+			case option.Some[ui.Node[E]] as n:
+				if pressable(n.Value) && !inputDisabled(h, id.Value) {
+					try step(h, ui.Press[E]{Id: id.Value})
+				}
+			case option.None:
+			}
+		}
+	case option.None:
+	}
+}
+
+// inputMoved sends pointer motion to the capturing Area, or else to the
+// node under the pointer.
+func inputMoved[E comparable, S, D, F](h mut Host[S, E, D, F], c int, r int) fails actor.Stopped | ui.BadPatch {
+	match h.captured {
+	case option.Some[ui.Id[E]] as a:
+		try inputPointer(h, a.Value, c, r, ui.Moved)
+	case option.None:
+		let to = inputUnder(h, inputTargetAt(h, c, r))
+		try inputPointer(h, to, c, r, ui.Moved)
+	}
+}
+
+// inputHitForWheel is the node at column c, row r for a wheel turn: the
+// hit test's node, or the last painted spot holding the cell.
+func inputHitForWheel[E comparable, S, D, F](h mut Host[S, E, D, F], c int, r int) option.Option[ui.Id[E]] {
+	match HitAt(h, c, r) {
+	case option.Some[ui.Id[E]] as id:
+		option.Some{Value: id.Value}
+	case option.None:
+		let mut out option.Option[ui.Id[E]] = option.None
+		for i in 0..h.nspots {
+			let s = h.spots[i]
+			if holds(Span(s.box), c, r) && holds(s.clip, c, r) {
+				out = option.Some{Value: s.id}
+			}
+		}
+		out
+	}
+}
+
+// inputScrollList scrolls list id by dy rows, inside its extent, and is
+// whether the offset moved.
+func inputScrollList[E comparable, S, D, F](h mut Host[S, E, D, F], id ui.Id[E], dy int) bool {
+	let at = scrolledBy(h, id)
+	let mut next = at + dy
+	let boxH = match spotOf(h, id) {
+	case option.Some[spot[E]] as s:
+		Span(s.Value.box).H
+	case option.None:
+		0
+	}
+	let extent = match h.extents.Get(id) {
+	case option.Some[int] as e:
+		e.Value
+	case option.None:
+		0
+	}
+	let most = if extent > boxH { extent - boxH } else { 0 }
+	if next < 0 {
+		next = 0
+	}
+	if next > most {
+		next = most
+	}
+	if next == at {
+		return false
+	}
+	h.scrolled[id] = next
+	true
+}
+
+// inputWheelAt handles a wheel turn at cell c, r: the Area under it takes
+// a ui.Wheel of three rows, and the innermost Scroll or Rows under it
+// scrolls three rows.
+func inputWheelAt[E comparable, S, D, F](h mut Host[S, E, D, F], c int, r int, up bool) fails actor.Stopped | ui.BadPatch {
+	let dy = if up { -3 } else { 3 }
+	let mut area option.Option[ui.Id[E]] = option.None
+	let mut list option.Option[ui.Id[E]] = option.None
+	match inputHitForWheel(h, c, r) {
+	case option.Some[ui.Id[E]] as hit:
+		let mut at = hit.Value
+		for at != h.root {
+			match inputNodeOf(h, at) {
+			case option.Some[ui.Node[E]] as n:
+				match n.Value {
+				case ui.AreaNode:
+					if area == option.None {
+						area = option.Some{Value: at}
+					}
+				case ui.ScrollNode, ui.RowsNode:
+					if list == option.None {
+						list = option.Some{Value: at}
+					}
+				case _:
+				}
+			case option.None:
+			}
+			at = inputParentOf(h, at)
+		}
+	case option.None:
+	}
+	match area {
+	case option.Some[ui.Id[E]] as a:
+		try inputPointer(h, a.Value, c, r, ui.Wheel{DX: 0.0, DY: float64(float32(dy) * CellH)})
+	case option.None:
+	}
+	match list {
+	case option.Some[ui.Id[E]] as l:
+		if inputScrollList(h, l.Value, dy) {
+			let before = h.patches
+			try report(h)
+			if h.patches == before {
+				redraw(h)
+			}
+		}
+	case option.None:
+	}
+}
+
+// inputMouse handles one SGR mouse report: its cell is the report's,
+// 1-based converted to a 0-based column and row.
+func inputMouse[E comparable, S, D, F](h mut Host[S, E, D, F], m term.Mouse) fails actor.Stopped | ui.BadPatch {
+	let c = m.Col - 1
+	let r = m.Row - 1
+	match m.Action {
+	case term.MouseWheelUp:
+		try inputWheelAt(h, c, r, true)
+	case term.MouseWheelDown:
+		try inputWheelAt(h, c, r, false)
+	case term.MouseDown:
+		try inputDown(h, c, r)
+	case term.MouseUp:
+		try inputUp(h, c, r)
+	case term.MouseMove, term.MouseDrag:
+		try inputMoved(h, c, r)
+	}
+}
+
+// MouseDragScrollsVirtualRows: SGR mouse reports hit-test a press and its
+// release (a click presses the control), a Drag reaches the Area holding
+// the pointer, and a wheel turn scrolls the virtual Rows list under it by
+// three rows.
+law MouseDragScrollsVirtualRows(seed int) {
+	let m = time.NewManual(0)
+	with context { time.Scheduler: m } {
+		inputDragScrollsRows(seed)
+	}
+}
+
+func inputDragScrollsRows(seed int) bool needs time.Scheduler {
+	let a = actor.StartMachine(SampleMachine(seed), 4, func(o int) {})
+	let mut h = New(a, 40, 20, 4, func(f mut ui.Frame[int], s Sample) {
+		ui.Column(f, ui.Plain()) {
+			ui.Pressable(f, "hit", 2) {
+				ui.Text(f, "+")
+			}
+			let mut ast = ui.Plain()
+			ast.Height = ui.Fixed{Value: ui.Length(float64(CellH))}
+			ui.Area(f, "pan", ast, func(ev ui.PointerEvent) option.Option[int] {
+				match ev.Phase {
+				case ui.Drag:
+					option.Some{Value: 2}
+				case _:
+					option.None
+				}
+			}) {
+				ui.Text(f, "drag")
+			}
+			ui.Rows(f, "list", 30, ui.Length(float64(CellH)), func(i int) ui.Key { ui.ByInt(i) }) func(i int) {
+				ui.Text(f, "row\(i)")
+			}
+		}
+	}) catch {
+	case ui.BadPatch:
+		return false
+	}
+	// a click on the control presses it on release
+	let hit = match Find(&h, "hit") {
+	case option.Some[ui.Id[int]] as id:
+		id.Value
+	case option.None:
+		return false
+	}
+	let hitBox = match spotOf(&h, hit) {
+	case option.Some[spot[int]] as s:
+		Span(s.Value.box)
+	case option.None:
+		return false
+	}
+	let before = StateOf(&h).Taps
+	let hitC = hitBox.C
+	let hitR = hitBox.R
+	let down = term.Mouse{Action: term.MouseDown, Button: term.LeftButton, Mods: ui.Mods{Shift: false, Ctrl: false, Alt: false, Meta: false}, Col: hitC + 1, Row: hitR + 1}
+	let up = term.Mouse{Action: term.MouseUp, Button: term.LeftButton, Mods: ui.Mods{Shift: false, Ctrl: false, Alt: false, Meta: false}, Col: hitC + 1, Row: hitR + 1}
+	if !inputFed(&h, term.Other{Bytes: term.EncodeMouse(down)}) || !inputFed(&h, term.Other{Bytes: term.EncodeMouse(up)}) {
+		return false
+	}
+	if StateOf(&h).Taps != before+1 {
+		return false
+	}
+	// a drag reaches the Area holding the pointer
+	let pan = match Find(&h, "pan") {
+	case option.Some[ui.Id[int]] as id:
+		id.Value
+	case option.None:
+		return false
+	}
+	let panBox = match spotOf(&h, pan) {
+	case option.Some[spot[int]] as s:
+		Span(s.Value.box)
+	case option.None:
+		return false
+	}
+	let pc = panBox.C
+	let pr = panBox.R
+	let taps = StateOf(&h).Taps
+	let areaDown = term.Mouse{Action: term.MouseDown, Button: term.LeftButton, Mods: ui.Mods{Shift: false, Ctrl: false, Alt: false, Meta: false}, Col: pc + 1, Row: pr + 1}
+	let areaDrag = term.Mouse{Action: term.MouseDrag, Button: term.LeftButton, Mods: ui.Mods{Shift: false, Ctrl: false, Alt: false, Meta: false}, Col: pc + 1, Row: pr + 1}
+	let areaUp = term.Mouse{Action: term.MouseUp, Button: term.LeftButton, Mods: ui.Mods{Shift: false, Ctrl: false, Alt: false, Meta: false}, Col: pc + 1, Row: pr + 1}
+	if !inputFed(&h, term.Other{Bytes: term.EncodeMouse(areaDown)}) || !inputFed(&h, term.Other{Bytes: term.EncodeMouse(areaDrag)}) || !inputFed(&h, term.Other{Bytes: term.EncodeMouse(areaUp)}) {
+		return false
+	}
+	if StateOf(&h).Taps != taps+1 {
+		return false
+	}
+	// the wheel scrolls the virtual rows list under it
+	let list = match Find(&h, "list") {
+	case option.Some[ui.Id[int]] as id:
+		id.Value
+	case option.None:
+		return false
+	}
+	let listBox = match spotOf(&h, list) {
+	case option.Some[spot[int]] as s:
+		Span(s.Value.box)
+	case option.None:
+		return false
+	}
+	let off = scrolledBy(&h, list)
+	let lc = listBox.C
+	let lr = listBox.R
+	let wheel = term.Mouse{Action: term.MouseWheelDown, Button: term.NoButton, Mods: ui.Mods{Shift: false, Ctrl: false, Alt: false, Meta: false}, Col: lc + 1, Row: lr + 1}
+	if !inputFed(&h, term.Other{Bytes: term.EncodeMouse(wheel)}) {
+		return false
+	}
+	scrolledBy(&h, list) == off+3
+}
+
+// ResizedReflowsTheTree: a Resized key relayouts the host at the new
+// window size: a text that wrapped at the old width lays out on one line
+// at the wider size, and the grid is the new size.
+law ResizedReflowsTheTree(seed int) {
+	let m = time.NewManual(0)
+	with context { time.Scheduler: m } {
+		inputResizedReflows(seed)
+	}
+}
+
+func inputResizedReflows(seed int) bool needs time.Scheduler {
+	let a = actor.StartMachine(SampleMachine(seed), 4, func(o int) {})
+	let mut h = New(a, 10, 5, 4, func(f mut ui.Frame[int], s Sample) {
+		ui.Text(f, "alpha beta gamma delta")
+	}) catch {
+	case ui.BadPatch:
+		return false
+	}
+	if grid.At(Grid(&h), 0, 1).Text != "g" {
+		return false
+	}
+	Feed(&h, term.Resized{Window: term.Window{Cols: 30, Rows: 5}}) catch {
+	case ui.Closed | actor.Stopped | ui.BadPatch:
+		return false
+	}
+	let g = Grid(&h)
+	g.Cols == 30 && g.Rows == 5 && grid.At(g, 0, 0).Text == "a" && grid.At(g, 11, 0).Text == "g"
+}
+
+// zoneOver is the host's hit test of a pointer at x, y in the Area area's
+// box (H5g): the topmost zone below the Area whose box holds the point,
+// and that box in the Area's box; None when no zone does. The composer
+// turns it into the event's ZoneHit.
+func zoneOver[S, E, D, F](h mut Host[S, E, D, F], area spot[E], x float64, y float64) option.Option[ui.ZoneBox[E]] {
+	let px = area.box.X + float32(x)
+	let py = area.box.Y + float32(y)
+	topZone(h, area, func(b layout.Box) bool { px >= b.X && px < b.X+b.W && py >= b.Y && py < b.Y+b.H })
+}
+
+// zoneAt is zoneOver for a tap at column c, row r: a zone holds the cell
+// when it is drawn there, by the rounding rule (Span), as HitAt is.
+func zoneAt[S, E, D, F](h mut Host[S, E, D, F], area spot[E], c int, r int) option.Option[ui.ZoneBox[E]] {
+	topZone(h, area, func(b layout.Box) bool { holds(Span(b), c, r) })
+}
+
+// topZone is the last zone below area, in paint order, whose box hit
+// holds, with that box in the Area's box.
+func topZone[S, E, D, F](h mut Host[S, E, D, F], area spot[E], hit func(b layout.Box) bool) option.Option[ui.ZoneBox[E]] {
+	let mut over option.Option[ui.ZoneBox[E]] = option.None
+	for i in 0..h.nspots {
+		let z = h.spots[i]
+		match z.node {
+		case ui.ZoneNode:
+			let b = z.box
+			if under(h, area.id, z.id) && hit(b) {
+				over = option.Some{Value: ui.ZoneBox[E]{Id: z.id, Box: ui.Rect{X: points(b.X - area.box.X), Y: points(b.Y - area.box.Y), W: points(b.W), H: points(b.H)}}}
+			}
+		case ui.BoxNode, ui.RowNode, ui.ColumnNode, ui.ScrollNode, ui.TextNode, ui.PressableNode[E], ui.CheckNode[E], ui.InputNode, ui.ToggleNode, ui.AreaNode, ui.CanvasNode, ui.RowsNode, ui.FieldsetNode, ui.LiveNode, ui.TransitionNode, ui.SemanticNode[E], ui.ReadoutNode, ui.LayerNode[E], ui.TrackNode:
+		}
+	}
+	over
+}
+
+func points(v float32) ui.Length { ui.Length(float64(v)) }
+
+// reveal scrolls each Scroll that holds id, outermost first, by whole
+// rows until id's first row shows in it.
+func reveal[S, E, D, F](h mut Host[S, E, D, F], id ui.Id[E]) {
+	for i in 0..h.nspots {
+		let sc = h.spots[i]
+		match sc.node {
+		case ui.ScrollNode, ui.RowsNode:
+			if sc.id != id && under(h, sc.id, id) {
+				match hostDrawnGet(h, id) {
+				case option.Some[drawnAt] as d:
+					let box = Span(sc.box)
+					let top = d.Value.at.R
+					let mut by = 0
+					if top >= box.R+box.H {
+						by = top - (box.R + box.H) + 1
+					} else if top < box.R {
+						by = top - box.R
+					}
+					if by != 0 {
+						let most = match h.extents.Get(sc.id) {
+						case option.Some[int] as e:
+							if e.Value > box.H { e.Value - box.H } else { 0 }
+						case option.None:
+							0
+						}
+						let mut next = scrolledBy(h, sc.id) + by
+						if next > most {
+							next = most
+						}
+						if next < 0 {
+							next = 0
+						}
+						h.scrolled[sc.id] = next
+						redraw(h)
+					}
+				case option.None:
+				}
+			}
+		case _:
+		}
+	}
+}
+
+// under is whether id is below top in the host's tree.
+func under[S, E, D, F](h mut Host[S, E, D, F], top ui.Id[E], id ui.Id[E]) bool {
+	let nkids = hostKidCount(h, top)
+	for i in 0..nkids {
+		let k = hostKidAt(h, top, i)
+		if k == id || under[S, E, D, F](h, k, id) {
+			return true
+		}
+	}
+	false
+}
+
+// Pump takes every fetch result posted so far, without waiting.
+func Pump[E comparable, S, D, F](h mut Host[S, E, D, F]) fails actor.Stopped | ui.BadPatch {
+	for {
+		match h.posted.Poll() {
+		case option.Some[ui.Event[E]] as ev:
+			try step(h, ev.Value)
+		case option.None:
+			return
+		}
+	}
+}
+
+// Settle waits until no fetch is in flight and every posted result is
+// taken, as ui.Settle does.
+func Settle[E comparable, S, D, F](h mut Host[S, E, D, F]) fails actor.Stopped | ui.BadPatch {
+	for ui.InFlight(&h.session) > 0 || h.posted.Len() > 0 {
+		let ev = h.posted.Pop() catch {
+		case queue.Closed:
+			return
+		}
+		try step(h, ev)
+	}
+}
+
+// runesOf is the text of each rune of s.
+func runesOf(s string) []string { grid.Runes(s) }

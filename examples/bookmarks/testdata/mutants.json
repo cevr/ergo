@@ -1,0 +1,220 @@
+{
+  "about": "bookmarks' mutant ledger: shelf uniqueness, query filtering and order, storage round-trip, disk path and fault closure, layered settings, and CLI signing.",
+  "mutants": [
+    {
+      "name": "shelf-add-allows-duplicate",
+      "origin": "wf10 T-H-LEDGER-EX-BOOKMARKS",
+      "file": "examples/bookmarks/shelf/shelf.ergo",
+      "decl": "Add",
+      "from": "\t\tif m.URL == b.URL {",
+      "to": "\t\tif m.URL == \"\" {",
+      "rule": "Add refuses a bookmark whose URL is already on the shelf with Duplicate (law AddressesAreUnique).",
+      "killers": [
+        "examples/bookmarks/shelf:law:AddressesAreUnique"
+      ]
+    },
+    {
+      "name": "shelf-add-keeps-tag-case",
+      "origin": "wf10 T-H-LEDGER-EX-BOOKMARKS",
+      "file": "examples/bookmarks/shelf/shelf.ergo",
+      "decl": "Add",
+      "from": "tags = tags.Append(strings.ToLower(fields[0]))",
+      "to": "tags = tags.Append(fields[0])",
+      "rule": "Add normalizes tags to lower case so case-insensitive tag queries match stored bookmarks (law BookmarksDiskPaths.PathsAgree).",
+      "killers": [
+        "examples/bookmarks/disk:law:BookmarksDiskPaths.PathsAgree"
+      ]
+    },
+    {
+      "name": "shelf-add-keeps-raw-title-spaces",
+      "origin": "wf10 T-H-LEDGER-EX-BOOKMARKS",
+      "file": "examples/bookmarks/shelf/shelf.ergo",
+      "decl": "Add",
+      "from": "let title = strings.Join(strings.Fields(b.Title), \" \")",
+      "to": "let title = b.Title",
+      "rule": "Add collapses white space in a bookmark title so stored titles remain single-line TSV fields (law StoredReadsBack).",
+      "killers": [
+        "examples/bookmarks/shelf:law:StoredReadsBack"
+      ]
+    },
+    {
+      "name": "shelf-list-exceeds-limit",
+      "origin": "wf10 T-H-LEDGER-EX-BOOKMARKS",
+      "file": "examples/bookmarks/shelf/shelf.ergo",
+      "decl": "List",
+      "from": "for i >= 0 && out.Len() < q.Limit {",
+      "to": "for i >= 0 && out.Len() <= q.Limit {",
+      "rule": "List returns at most q.Limit bookmarks (law ListKeepsTheQuery).",
+      "killers": [
+        "examples/bookmarks/shelf:law:ListKeepsTheQuery"
+      ]
+    },
+    {
+      "name": "shelf-list-oldest-first",
+      "origin": "wf10 T-H-LEDGER-EX-BOOKMARKS",
+      "file": "examples/bookmarks/shelf/shelf.ergo",
+      "decl": "List",
+      "from": "let m = marks[i]",
+      "to": "let m = marks[marks.Len()-1-i]",
+      "rule": "List returns matching bookmarks newest first rather than oldest first (law ListKeepsTheQuery).",
+      "killers": [
+        "examples/bookmarks/shelf:law:ListKeepsTheQuery"
+      ]
+    },
+    {
+      "name": "shelf-list-inverts-tag-filter",
+      "origin": "wf10 T-H-LEDGER-EX-BOOKMARKS",
+      "file": "examples/bookmarks/shelf/shelf.ergo",
+      "decl": "List",
+      "from": "if each == t.Value {",
+      "to": "if each != t.Value {",
+      "rule": "When q.Tag is Some, List selects bookmarks carrying that tag rather than other tags (law BookmarksDiskPaths.PathsAgree).",
+      "killers": [
+        "examples/bookmarks/disk:law:BookmarksDiskPaths.PathsAgree"
+      ]
+    },
+    {
+      "name": "shelf-parse-keeps-empty-tag",
+      "origin": "wf10 T-H-LEDGER-EX-BOOKMARKS",
+      "file": "examples/bookmarks/shelf/shelf.ergo",
+      "decl": "Parse",
+      "from": "if t != \"\" {\n\t\t\t\ttags = tags.Append(t)\n\t\t\t}",
+      "to": "if true {\n\t\t\t\ttags = tags.Append(t)\n\t\t\t}",
+      "rule": "Parse skips empty tag tokens so a bookmark without tags reads back with an empty tag slice (law StoredReadsBack).",
+      "killers": [
+        "examples/bookmarks/shelf:law:StoredReadsBack"
+      ]
+    },
+    {
+      "name": "shelf-format-drops-second-tab",
+      "origin": "wf10 T-H-LEDGER-EX-BOOKMARKS",
+      "file": "examples/bookmarks/shelf/shelf.ergo",
+      "decl": "Format",
+      "from": "m.URL + \"\\t\" + m.Title + \"\\t\" + strings.Join(m.Tags, \",\")",
+      "to": "m.URL + \"\\t\" + m.Title + \" \" + strings.Join(m.Tags, \",\")",
+      "rule": "Format separates URL, title and tags with tabs so Parse recovers the three fields (law StoredReadsBack).",
+      "killers": [
+        "examples/bookmarks/shelf:law:StoredReadsBack"
+      ]
+    },
+    {
+      "name": "disk-read-missing-is-broken",
+      "origin": "wf10 T-H-LEDGER-EX-BOOKMARKS",
+      "file": "examples/bookmarks/disk/disk.ergo",
+      "decl": "Read",
+      "from": "case fs.NotFound:\n\t\treturn []shelf.Bookmark{}",
+      "to": "case fs.NotFound:\n\t\treturn Broken{Path: path, Reason: \"not found\"}",
+      "rule": "Read treats a missing shelf file as an empty shelf rather than Broken (law BookmarksDiskPaths.PathsAgree).",
+      "killers": [
+        "examples/bookmarks/disk:law:BookmarksDiskPaths.PathsAgree"
+      ]
+    },
+    {
+      "name": "disk-write-swallows-mkdir-fault",
+      "origin": "wf10 T-H-LEDGER-EX-BOOKMARKS",
+      "file": "examples/bookmarks/disk/disk.ergo",
+      "decl": "Write",
+      "from": "case fs.Failed as f:\n\t\treturn Broken{Path: dir, Reason: f.Reason}",
+      "to": "case fs.Failed as f:\n\t\tlet _ = f\n\t\treturn",
+      "rule": "Write fails closed as Broken when MkdirAll returns fs.Failed instead of returning success (law BookmarksDiskWriteFaultsFailClosed).",
+      "killers": [
+        "examples/bookmarks/disk:law:BookmarksDiskWriteFaultsFailClosed"
+      ]
+    },
+    {
+      "name": "disk-write-swallows-writefile-fault",
+      "origin": "wf10 T-H-LEDGER-EX-BOOKMARKS",
+      "file": "examples/bookmarks/disk/disk.ergo",
+      "decl": "Write",
+      "from": "case fs.Failed as f:\n\t\treturn Broken{Path: path, Reason: f.Reason}",
+      "to": "case fs.Failed as f:\n\t\tlet _ = f\n\t\treturn",
+      "rule": "Write fails closed as Broken when WriteFile returns fs.Failed instead of returning success (law BookmarksDiskWriteFaultsFailClosed).",
+      "killers": [
+        "examples/bookmarks/disk:law:BookmarksDiskWriteFaultsFailClosed"
+      ]
+    },
+    {
+      "name": "settings-spec-drops-flags",
+      "origin": "wf10 T-H-LEDGER-EX-BOOKMARKS",
+      "file": "examples/bookmarks/settings/settings.ergo",
+      "decl": "Spec",
+      "from": "config.Spec{Prefix: Prefix, Flags: flags, Files: files(dirs), Defaults: config.DefaultsOf(Defaults)}",
+      "to": "config.Spec{Prefix: Prefix, Flags: config.NoFlags(), Files: files(dirs), Defaults: config.DefaultsOf(Defaults)}",
+      "rule": "Spec places command-line flags as the top configuration layer above environment variables and config files (cases config, list-layers).",
+      "killers": [
+        "examples:bookmarks"
+      ]
+    },
+    {
+      "name": "main-signature-omits-newline",
+      "origin": "wf10 T-H-LEDGER-EX-BOOKMARKS",
+      "file": "examples/bookmarks/cmd/bookmarks/main.ergo",
+      "decl": "signature",
+      "from": "sha256.Sum(secret.Reveal().Token+\"\\n\"+text)",
+      "to": "sha256.Sum(secret.Reveal().Token+text)",
+      "rule": "signature separates the revealed token and formatted shelf with a newline before hashing (case sync).",
+      "killers": [
+        "examples:bookmarks"
+      ]
+    },
+    {
+      "name": "bookmarks-add-allows-http-dropped",
+      "origin": "wf10 U-H-EX-KILLERS-BOOKMARKS",
+      "file": "examples/bookmarks/shelf/shelf.ergo",
+      "decl": "Add",
+      "from": " || strings.HasPrefix(b.URL, \"http://\")",
+      "to": "",
+      "rule": "Add keeps an http address as well as an https one (law AddTakesWebAddresses).",
+      "killers": [
+        "examples/bookmarks/shelf:law:AddTakesWebAddresses"
+      ]
+    },
+    {
+      "name": "bookmarks-add-allows-non-http-url",
+      "origin": "wf10 U-H-EX-KILLERS-BOOKMARKS",
+      "file": "examples/bookmarks/shelf/shelf.ergo",
+      "decl": "Add",
+      "from": " || !(strings.HasPrefix(b.URL, \"https://\") || strings.HasPrefix(b.URL, \"http://\"))",
+      "to": "",
+      "rule": "Add refuses an address of any scheme but http and https with NotAWebAddress (law AddTakesWebAddresses).",
+      "killers": [
+        "examples/bookmarks/shelf:law:AddTakesWebAddresses"
+      ]
+    },
+    {
+      "name": "bookmarks-add-allows-comma-in-tag",
+      "origin": "wf10 U-H-EX-KILLERS-BOOKMARKS",
+      "file": "examples/bookmarks/shelf/shelf.ergo",
+      "decl": "Add",
+      "from": "if fields.Len() != 1 || strings.Contains(t, \",\") {",
+      "to": "if fields.Len() != 1 {",
+      "rule": "Add refuses a tag holding a comma with BadTag, for the store splits tags at commas (law TagsHoldNoComma).",
+      "killers": [
+        "examples/bookmarks/shelf:law:TagsHoldNoComma"
+      ]
+    },
+    {
+      "name": "bookmarks-list-none-drops-all",
+      "origin": "wf10 U-H-EX-KILLERS-BOOKMARKS",
+      "file": "examples/bookmarks/shelf/shelf.ergo",
+      "decl": "List",
+      "from": "\t\tcase option.None:\n\t\t\tout = out.Append(m)",
+      "to": "\t\tcase option.None:\n\t\t\tout = out",
+      "rule": "List with no tag shows every bookmark the limit allows (law UntaggedListShowsAll).",
+      "killers": [
+        "examples/bookmarks/shelf:law:UntaggedListShowsAll"
+      ]
+    },
+    {
+      "name": "bookmarks-settings-defaults-wrong",
+      "origin": "wf10 U-H-EX-KILLERS-BOOKMARKS",
+      "file": "examples/bookmarks/settings/settings.ergo",
+      "from": "Settings{Limit: 10, Tag: \"\", Remote: \"https://bookmarks.example/api\"}",
+      "to": "Settings{Limit: 99, Tag: \"\", Remote: \"https://wrong.example\"}",
+      "rule": "Defaults gives limit 10 and the bookmarks.example remote when no layer sets them (case defaults).",
+      "killers": [
+        "examples:bookmarks"
+      ]
+    }
+  ]
+}

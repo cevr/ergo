@@ -1,0 +1,3 @@
+func main[T]() {}
+---
+func main() defects {}

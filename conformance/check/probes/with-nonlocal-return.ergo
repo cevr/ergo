@@ -1,0 +1,14 @@
+// want S109
+type Fault {}
+func unused() fails Fault { return Fault{} }
+type Store { Get() string }
+type Mem {} implements Store
+func Get(_ Mem) string { return "value" }
+func f() string needs Console {
+	with context { Store: Mem{} } {
+		Console.Println("\(Store.Get())")
+		return "inner"
+	}
+	return "after"
+}
+func main() needs Console { Console.Println("\(f())") }

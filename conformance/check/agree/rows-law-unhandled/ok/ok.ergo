@@ -1,0 +1,18 @@
+// The neighbours of neg: a law tries the failure, or catches it, and a
+// function literal's tail in a law fails through the literal's own row.
+type Malformed {}
+
+type Codec {
+	Check(v int) bool fails Malformed,
+
+	law Tried(v int) { try Check(v) },
+
+	law Caught(v int) {
+		Check(v) catch { case Malformed: false }
+	},
+
+	law Lifted(v int) {
+		let f = func() bool fails Malformed { Check(v) }
+		try f()
+	},
+}

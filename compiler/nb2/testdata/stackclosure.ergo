@@ -1,0 +1,14 @@
+// stackclosure: unbounded recursion through a closure call: down
+// passes itself as a function value and apply calls it (NB2-MAIN-STACK).
+
+func apply(f func(int) int, n int) int {
+	f(n+1) + 1
+}
+
+func down(n int) int {
+	apply(down, n)
+}
+
+func Main(argc int) int {
+	down(argc)
+}

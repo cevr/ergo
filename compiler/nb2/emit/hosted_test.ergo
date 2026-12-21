@@ -1,0 +1,88 @@
+import compiler/nativeabi
+import compiler/nb2/mir
+import compiler/objfmt
+import strings
+
+// hostedHas is whether hay holds needle's bytes as one run.
+func hostedHas(hay []byte, needle []byte) bool { needle.Len() > 0 && strings.Contains(hay.Text(), needle.Text()) }
+
+// hostedRun is the bytes the x86-64 assembler gives for the hosted read
+// of the scheduler words' address into r11 through r10 (the offset word's
+// lea carries a relocation, so its displacement is 0 here), followed by
+// the stack limit's load when limit, else the steps word's count down to
+// its compare.
+func hostedRun(limit bool) []byte {
+	let mut a = objfmt.NewAmd64Asm()
+	let t0 = objfmt.X64R10
+	let t1 = objfmt.X64R11
+	a.LoadThread(t1, 0)
+	a.AddrSym(t0, uint32(1), uint64(0))
+	a.Load(t0, t0, 0, 8, false)
+	a.Arith(objfmt.ArithAdd, t1, t0)
+	if limit {
+		a.Load(t1, t1, int(nativeabi.HostedLinuxSchedStackLimitOff), 8, false)
+	} else {
+		let off = int(nativeabi.HostedLinuxSchedStepsOff)
+		a.Load(t0, t1, off, 8, true)
+		a.ArithImm(objfmt.ArithSub, t0, 1)
+		a.Store(t0, t1, off, 8)
+		a.CompareImm(t0, 0)
+	}
+	let (code, _) = a.Finish() catch {
+	case objfmt.UndefinedLabel | objfmt.Unencodable:
+		return []byte{}
+	}
+	code
+}
+
+// HostedLinuxPrologueReadsTheSchedWordsThroughTls: a spawning program's
+// linux/amd64 object with Ctx.hosted off is the object the existing path
+// emits, reading its stack limit at %fs:16 and counting steps at %fs:8;
+// with it on (HostedObjectFor's form) no routine reads %fs:8 or %fs:16:
+// each guard and count reads the thread pointer at %fs:0, adds the
+// published offset (an undefined ergo_linux_sched_offset) and reads the
+// word at its ErgoSchedTLS offset there, and the entry is ergo_main, not
+// main. linux/arm64 emits one; darwin/arm64 refuses by name.
+law HostedLinuxPrologueReadsTheSchedWordsThroughTls() {
+	let p = darwinStepProgram()
+	let free = objectWithUnique(LinuxAmd64, p, objfmt.NewAmd64Asm, true, false, false, false) catch {
+	case NotEmitted:
+		return false
+	}
+	let off = entryObject(LinuxAmd64, p, objfmt.NewAmd64Asm, true, false, false, false, false) catch {
+	case NotEmitted:
+		return false
+	}
+	let on = entryObject(LinuxAmd64, p, objfmt.NewAmd64Asm, true, false, false, false, true) catch {
+	case NotEmitted:
+		return false
+	}
+	let fsSteps = []byte{0x64, 0x48, 0x83, 0x2C, 0x25, 0x08, 0x00, 0x00, 0x00, 0x01}
+	let fsLimit = []byte{0x25, 0x10, 0x00, 0x00, 0x00}
+	let names = on.Text()
+	let nul = []byte{0}.Text()
+		off.Text() == free.Text() && hostedHas(free, fsSteps) && !hostedHas(free, hostedRun(true)) &&
+		hostedHas(on, hostedRun(true)) && hostedHas(on, hostedRun(false)) && !hostedHas(on, fsSteps) && !hostedFsLimit(on, fsLimit) && hostedFsLimit(free, fsLimit) &&
+		strings.Contains(names, nul+nativeabi.HostedLinuxSchedSlotSymbol+nul) && strings.Contains(names, nul+nativeabi.HostedEntrySymbol+nul) && !strings.Contains(names, nul+"main"+nul) &&
+		hostedRefusal(LinuxArm64, p) == "" && strings.Contains(hostedRefusal(DarwinArm64, p), "hosted is Linux's")
+}
+
+// hostedFsLimit is whether code holds a %fs-prefixed load (64, a REX.W
+// byte, 8B, a ModRM of an absolute SIB disp32) of tail's displacement.
+func hostedFsLimit(code []byte, tail []byte) bool {
+	for i in 0..code.Len()-8 {
+		if code[i] == 0x64 && (code[i+1]&0xF8) == 0x48 && code[i+2] == 0x8B && (code[i+3]&0xC7) == 0x04 && code[i+4] == tail[0] && code[i+5] == tail[1] && code[i+6] == tail[2] && code[i+7] == tail[3] && code[i+8] == tail[4] {
+			return true
+		}
+	}
+	false
+}
+
+// hostedRefusal is why HostedObjectFor refuses p for t, or "".
+func hostedRefusal(t Target, p mir.Program) string {
+	let _ = HostedObjectFor(t, p) catch {
+	case NotEmitted as n:
+		return n.Why
+	}
+	""
+}

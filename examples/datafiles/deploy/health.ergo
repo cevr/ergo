@@ -1,0 +1,29 @@
+import ../testdata/health.jsonc
+
+// Probe is the health check a stage waits on before it moves traffic:
+// the path it asks, every how many seconds, and how many misses in a row
+// fail the stage (testdata/health.jsonc, a JSON file with comments).
+type Probe { Path string, EveryS int, Misses int }
+
+// Health is the file's probe.
+func Health() Probe {
+	let h = health.Value
+	Probe{Path: h.Path, EveryS: h.IntervalS, Misses: h.Misses}
+}
+
+// DownAfter is how many seconds of misses fail a stage under p: a probe
+// asks every EveryS seconds and Misses misses in a row fail it, so the
+// last miss lands (Misses - 1) intervals after the first.
+func DownAfter(p Probe) int {
+	if p.Misses < 1 {
+		return 0
+	}
+	(p.Misses - 1) * p.EveryS
+}
+
+// DownAfterCountsTheGaps: one miss fails at once, and each further miss
+// adds one interval.
+law DownAfterCountsTheGaps(every uint8, misses uint8) {
+	let p = Probe{Path: "/", EveryS: int(every), Misses: int(misses) + 1}
+	DownAfter(Probe{..p, Misses: 1}) == 0 && DownAfter(Probe{..p, Misses: p.Misses + 1}) == DownAfter(p)+p.EveryS
+}

@@ -1,0 +1,167 @@
+// The real-hub tests of intake: a hub repository in the case's own
+// folder, the queue's host git over it, and a stand-in lanework.sh.
+
+import exec
+import landqueue/git
+import landqueue/memory
+import landqueue/queue
+import option
+import os
+import strings
+
+// hostRun is the case folder's runner, with the host's PATH.
+func hostRun() exec.Host needs os.TestAmbient { exec.NewTestHost().InheritEnv(exec.PathOf(os.NewTestHost().Environ())) }
+
+func hubGit() git.Git needs os.TestAmbient { git.New(hostRun(), "work", "lq", "lq@example.invalid") }
+
+// onHub is the queue's git on a real repository in a folder of the
+// case's own, its lanes made by a stand-in lanework.sh (standIn) and its
+// locks in memory.
+let onHub = context needs os.TestAmbient {
+	exec.Runner:      hostRun(),
+	queue.Git:        hubGit(),
+	queue.Lanes:      git.NewLanes(hubGit(), hostRun(), "lanework.sh", "lanes"),
+	queue.Lock:       memory.NewLock("lq"),
+	queue.Ancestry:   hubGit(),
+	queue.MergeCheck: memory.NewCheck(memory.NewGit(Map[string, memory.Commit]{}, Map[string, string]{}), Map[string, []string]{}, []string{}),
+}
+
+// standIn is the stand-in for lanework.sh the tests run: create NAME BASE
+// clones the hub r into lanes/NAME at BASE and prints its path.
+let standIn = "set -e\n[ \"$1\" = create ] || exit 2\nmkdir -p lanes\ngit clone -q r \"lanes/$2\"\ngit -C \"lanes/$2\" checkout -q --detach \"$3\"\nprintf '%s\\n' \"lanes/$2\"\n"
+
+// setup runs a sh script in the case's folder and is its output.
+func setup(script string) string fails exec.NotFound | exec.Denied | exec.Failed needs exec.Runner {
+	let r = try exec.Runner.Run(exec.WithStdin(exec.New("sh", []string{"-s"}), "set -e\nC='git -c user.name=t -c user.email=t@example.invalid'\n"+script))
+	if r.Status != 0 {
+		return exec.Failed{Name: "sh", Reason: r.Stderr}
+	}
+	strings.TrimSpace(r.Stdout)
+}
+
+// ledger is a mutant ledger of two rows: m1 in the oracle with killers,
+// m2 outside it.
+func ledger(m1 string, m2 string) string {
+	"{\"mutants\":[" + m1 + m2 + "]}"
+}
+
+let oracleRow = "{\"name\":\"m1\",\"file\":\"internal/stage0/lower/x.go\",\"killers\":[\"k1\",\"k2\"]}"
+
+let plainRow = "{\"name\":\"m2\",\"file\":\"compiler/y.ergo\",\"killers\":[\"k3\"]}"
+
+// hubScript makes the hub r with a ledger and one branch per case of
+// intake, and prints their commits in order: lost, gone, empty, out, in,
+// held; the trial t is its clone.
+func hubScript() string {
+	let p = "internal/stage0/lower/testdata/mutants.json"
+	let put = func(text string) string { "printf '%s\\n' '" + text + "' > " + p + "\n" }
+		"git init -q -b main r\ncd r\nmkdir -p internal/stage0/lower/testdata src\n" + put(ledger(oracleRow+",", plainRow)) +
+		"echo base > src/a.txt\ngit add -A\n$C commit -qm base\n" +
+		"git checkout -q -b lost main\n" + put(ledger("{\"name\":\"m1\",\"file\":\"internal/stage0/lower/x.go\",\"killers\":[\"k1\"]},", plainRow)) + "$C commit -qam lost\nlost=$(git rev-parse HEAD)\n" +
+		"git checkout -q -b gone main\n" + put(ledger("", plainRow)) + "$C commit -qam gone\ngone=$(git rev-parse HEAD)\n" +
+		"git checkout -q -b empty main\n$C commit -q --allow-empty -m empty\nempty=$(git rev-parse HEAD)\n" +
+		"git checkout -q -b out main\nmkdir -p other\necho x > other/f.txt\ngit add -A\n$C commit -qm out\nout=$(git rev-parse HEAD)\n" +
+		"git checkout -q -b in main\necho in > src/in.txt\n" + put(ledger(oracleRow+",", "{\"name\":\"m2\",\"file\":\"compiler/y.ergo\",\"killers\":[]}")) + "git add -A\n$C commit -qm in\nin=$(git rev-parse HEAD)\n" +
+		"git checkout -q -b held main\necho h > src/h.txt\ngit add -A\n$C commit -qm held\nheld=$(git rev-parse HEAD)\n" +
+		"git checkout -q main\ncd ..\ngit clone -q r t\necho $lost $gone $empty $out $in $held\n"
+}
+
+func classOf(o Outcome) string {
+	match o {
+	case Classified as c:
+		match c.Class {
+		case queue.IntakeIn:
+			"in"
+		case queue.IntakeHold:
+			"hold"
+		case queue.IntakeEmpty:
+			"empty"
+		case queue.IntakeConflict:
+			"conflict"
+		case queue.IntakeOutsidePaths:
+			"outside"
+		}
+	case AlreadyIn:
+		"already"
+	case Later:
+		"later"
+	}
+}
+
+// IntakeHoldsOracleRowLossAndEmptyDiff: on a real hub, a head that drops
+// an oracle row's killer or the row is held, an empty head is EMPTY, a
+// head outside its paths.txt refused, a branch on the hold list held, and
+// a head that changes only a row outside the oracle merges into the
+// trial; taken again it is already in. Intake while the trial's lock is
+// held merges nothing.
+test IntakeHoldsOracleRowLossAndEmptyDiff {
+	with onHub {
+		let ids = strings.Fields(try setup(hubScript()))
+		let c = Config{Repo: "r", Remote: "", Main: "main", Floor: "", OracleBase: "main", Trial: "t", Hold: []string{"held"}, BaselineReds: []string{}, Derived: []string{}, Commands: []string{}, CheckTrial: false}
+		let heads = []Head{
+			Head{Branch: "lost", Commit: ids[0], Paths: []string{}},
+			Head{Branch: "gone", Commit: ids[1], Paths: []string{}},
+			Head{Branch: "empty", Commit: ids[2], Paths: []string{}},
+			Head{Branch: "out", Commit: ids[3], Paths: []string{"src/"}},
+			Head{Branch: "in", Commit: ids[4], Paths: []string{"src/", "internal/stage0/lower/testdata/"}},
+			Head{Branch: "held", Commit: ids[5], Paths: []string{}},
+		}
+		let before = try queue.Git.Head("t")
+		match try queue.Lock.Acquire(TrialLock, 0s) {
+		case option.Some[queue.LockToken] as t:
+			assert classOf(Admit(c, heads, 0s)[4]) == "later"
+			assert try queue.Git.Head("t") == before
+			queue.Lock.Release(t.Value)
+		case option.None:
+			assert false
+		}
+		let mut got = []string{}
+		for o in Admit(c, heads, 0s) {
+			got = got.Append(classOf(o))
+		}
+		assert got == []string{"hold", "hold", "empty", "outside", "in", "hold"}
+		assert queue.Git.IsAncestor("t", ids[4], "HEAD") == queue.MemberYes{Commit: ids[4]}
+		assert classOf(Classify(c, heads[4])) == "already"
+	}
+}
+
+func branches(hs []Head) string {
+	let mut out = []string{}
+	for h in hs {
+		out = out.Append(h.Branch)
+	}
+	strings.Join(out, " ")
+}
+
+// rebuildScript makes the hub r: a stacks on base, b on a, c on base
+// apart; it writes the stand-in lanework.sh and prints base a b c.
+func rebuildScript() string {
+		"printf '%s' '" + strings.ReplaceAll(standIn, "'", "'\\''") + "' > lanework.sh\n" +
+		"git init -q -b main r\ncd r\nmkdir -p src\necho base > src/base.txt\ngit add -A\n$C commit -qm base\nbase=$(git rev-parse HEAD)\n" +
+		"git checkout -q -b a\necho a > src/a.txt\ngit add -A\n$C commit -qm a\na=$(git rev-parse HEAD)\n" +
+		"git checkout -q -b b\necho b > src/b.txt\ngit add -A\n$C commit -qm b\nb=$(git rev-parse HEAD)\n" +
+		"git checkout -q -b c main\necho c > src/c.txt\ngit add -A\n$C commit -qm c\nc=$(git rev-parse HEAD)\n" +
+		"git checkout -q main\necho $base $a $b $c\n"
+}
+
+// TrialRebuildDropsHeldAndItsDescendants: on a real hub, a rebuild with a
+// held drops it and the head stacked on it and keeps the head beside it,
+// merged at the new trial's tip; a held commit git cannot place withholds
+// every head.
+test TrialRebuildDropsHeldAndItsDescendants {
+	with onHub {
+		let ids = strings.Fields(try setup(rebuildScript()))
+		let c = Config{Repo: "r", Remote: "", Main: "main", Floor: "", OracleBase: "main", Trial: "lanes/t1", Hold: []string{}, BaselineReds: []string{}, Derived: []string{}, Commands: []string{}, CheckTrial: false}
+		let heads = []Head{
+			Head{Branch: "a", Commit: ids[1], Paths: []string{}},
+			Head{Branch: "b", Commit: ids[2], Paths: []string{}},
+			Head{Branch: "c", Commit: ids[3], Paths: []string{}},
+		}
+		let r = try Rebuild(c, "t1", ids[0], heads, []string{ids[1]}, 0s)
+		assert branches(r.Kept) == "c" && branches(r.Withheld) == "a b"
+		assert r.Lane == "lanes/t1"
+		assert queue.Git.IsAncestor(r.Lane, ids[3], r.Tip) == queue.MemberYes{Commit: ids[3]}
+		let u = try Rebuild(c, "t2", ids[0], heads, []string{"0123456789abcdef0123456789abcdef01234567"}, 0s)
+		assert branches(u.Kept) == "" && branches(u.Withheld) == "a b c" && u.Tip == ids[0]
+	}
+}

@@ -1,0 +1,4 @@
+// want: S001 2 []T
+func f(xs [...]int64) {
+	use(xs)
+}

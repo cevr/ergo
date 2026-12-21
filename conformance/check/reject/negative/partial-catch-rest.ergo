@@ -1,0 +1,14 @@
+type A {}
+type B {}
+
+func fail() string fails A | B { return A }
+
+func Run() string fails B {
+	let v = try fail() catch { // want S101
+	case B:
+		"b"
+	}
+	return v
+}
+
+func main() {}

@@ -1,0 +1,38 @@
+# Dec 18: boxes, the pool endpoint, and what two verifiers proved (for Atlas)
+
+## A box reaches models through its home's pool (landed in mods)
+- Form: a loopback listener at home per box grant; the box sees an ordinary provider at 127.0.0.1 through a reverse forward on ssh to the box's own sshd; port and a per-box token are checked; the forward dies with the home process; no login ever enters the box.
+- The served providers are a list on the grant. Only the Go provider was served first; nothing in the design ties it to one provider. Serving another needs its wire format in the box-side config and, for subscription logins, the request shaping the home applies to a local request, applied at home to the forwarded one.
+- LESSON (verifier, by a real run): "same pool path" was false in one place. The pool counts a request when a session step ends; the box path placed and paced the request but never started or ended a step, so spend was not counted. The unit's own test used a fake pool path and counted the fake's sends. Rule for Atlas: a "counted by the pool" law is tested through the real composition and the real spend store, with a fake provider only.
+- Left: a box's run is not released when its last step ends; there is no status field that shows a run's release, so no test could prove a fix. Add the observable first.
+
+## Two patterns for an agent in a box
+1. Loop in the box, model proxied through the endpoint (what DeepSeek box rows do).
+2. Loop at home, tools in the box (needed for agents that are not a plain provider: ACP agents). Built as: a box per subagent under a TLA+ model (record written before create; cap in ticket order; never reused; removed only after the branch and request file are home and the list confirms it; survives a home restart from the record), then the shell, job and file tools routed through one call, with NO home fallback (a mutant that falls back turns seven tests red).
+- The kernel (code cells) is REFUSED for a boxed subagent: a cell's own code can reach the home disk, network and processes. Atlas should design the cell runtime so it can itself run in the environment (this is the environments-as-layers point: the cell's host services are a layer).
+- An ACP agent's built-in tools run where its process runs: either the process runs in the box (its login goes with it) or its tools are replaced by ours.
+
+## A migrating start is not a dead start (fork)
+- A start that is migrating writes a status file with a heartbeat; the client waits while it beats and fails 120 s after the last beat.
+- LESSON (verifier): the "stopped reporting progress" message was chosen only for a server the caller had not started; the caller that spawned it fell to a generic timeout. Both stall tests had used a server the test started. Rule: test the stall from every caller kind.
+- A status file is trusted only while its pid is registered and alive; only the server removes it.
+
+## A service must start with the user's session environment
+- A wake backstop run from cron started a missing server with cron's environment (no runtime directory, no session bus); every later install inherited it, and every job of that server failed to reach the user service manager. Fix at the cause (start inside the user manager), heal at the hand-off and in the job runner, and print "session environment: ok | missing ..." after each restart.
+
+## The merge check in a fresh Linux box (probe)
+- It runs: 4 min 15 s on 8 vCPU against 6 to 8 min on the loaded Mac. 204 reds: most from the box command's environment (an empty home-derived variable, no git identity), 21 simulated files 0.5 to 4% over a per-file CPU budget because box cores are slower. A CPU budget in absolute milliseconds does not travel between hosts.
+
+## What boxes are good for (hel's measures, Dec 18)
+- Verification batches: 12 units in 14 to 17 min in 20 boxes against 3 h 29 min on one host. Fan-out judging with no model: 30 rows in 10 boxes in 25 min.
+- A box that forks the snapshot of its own base builds in 3 s; one main behind, 190 to 250 s. Make one snapshot per batch or chunk tip.
+- Single-package rows of 35 to 50 minutes suit a small-model box worker; a merge round against a long tip and a checker row over six folders did not.
+- Row supply and the merge queue, not box count, bound the width.
+- Day's use, measured from the per-box record (24 h to 11:00Z Dec 18): 293 boxes, 93 box-hours (row workers 52 / 54.7 h, batch lines 177 / 35.7 h, trial checks 64 / 2.7 h), peak 38 at once, all 8 vCPU / 16 GB.
+- What failed: 32 of 52 row workers built for more than 150 s (median 200 s), because the snapshot was refreshed 3 times against 7 lands. Batch lines "setup exit 11" 16 times, "create" failed 6 times; trial checks "setup exit 10" 12 times. The 429 column reads about 4290 on 15 rows, a recording bug.
+- Still open: sizing by purpose. Batch lines used a median 17% CPU and 1.8 GB (peak 8.6 GB), trial checks 11% and 1.3 GB, compiling rows 48% with load1 up to 53 on 8 vCPU; disk used was at most 6 GB against 16–90 GB given.
+
+## Dec 19: box unit prices, ancestor snapshot misses, and the pair-1218e verifier catch
+- **What we measured:** month-to-date VM spend reached $55.14 against a $45.87 prorated allowance ($9.27 overage). Unit rates from the billing endpoint: Linux costs $0.004/vCPU-h plus $0.00225/GiB-h ($0.068/h at 8c/16G, $0.034/h at 4c/8G) plus $0.00011/GiB-h disk above 1,024 GiB included ($28.78 compute + $2.75 disk across 1,513 Linux VMs, all 8c/16G); macOS costs $0.50/h ($23.61 for 47.22 h on `mac-ergo`, including ~27 idle Sabbath hours because macOS VMs are non-suspendable with `autoSuspend: 0`, stopped manually at 21:44Z). On the Ergo box, landing `g588` folded 16 heads in 35 minutes across 6 parallel check boxes (`nb2fixpoint` critical path 883 s; lines 2–6 took 23–96 s). Per-landing snapshot refresh now keeps up across every land (`g581..g588`, 5.8–10.4 min each, `KEEP=6`), yet `row-worker` still missed `own_base` 52/53 times on Friday (median 217 s rebuild) and 1/1 after the Sabbath (237 s) because the selector checked exact `$base` then fell back to newest `main` instead of the newest *ancestor* snapshot in `KEEP=6`. `bin/ergo-nb2` is still built per box (96 s in `land-g588-2`). Yesterday's `r429 ~ 4291` column was confirmed a `tr -dc 0-9` parse bug gluing `"429"` onto `1` (fixed Dec 19; real 429s = 0).
+- **What failed:** the runtime verifier `pair-1218e` caught a multi-location box-plugin supervisor loop before install — another location's supervisor reaped a live child's box and recreated it 4 times in 82 s so every tool call failed `box-not-ready` (fixed in `fca79050`, now running `pair-1219a`). Platform failures seen on Dec 18: `instabox resize --disk` returned HTTP 502 (leaving a judge row on 16 GB until disk filled), `create` from an older ready snapshot failed `operation_conflict` while a different snapshot was saving, and 63-char/no-dot box names fail with HTTP 400 only at create.
+- **Still open:** size VMs by category (`4c/8G/20G` at $0.034/h for `trial-check` [15–19% CPU, 1.8–2.8 GiB], `batch-line` [12% CPU, 1.6 GiB], `mods` merge checks, and model-waiting `row-*`/`w-*`; `16c/32G` for `nb2fixpoint` and judge-heavy `std/ui` rows; remove unowned suspended `ergo-linux`; require `maxRunMinutes` on non-suspendable macOS VMs), select the newest ancestor snapshot via `git merge-base --is-ancestor`, warm `bin/ergo-nb2` and CLI helpers in snapshot refresh, and record `lane-vm`, `land-check`, `first_cmd_s`, and in-box OpenCode Go token spend.

@@ -1,0 +1,28 @@
+// manualadvance: time.Manual's Wait, Advance and Sleepers on every tier
+// (wf10 NB2-FRONT-POLY r4), the parts a single task can run: a Sleep of
+// zero or less returns at once and arms nothing; Advance moves the time,
+// step by step, as their sum; Sleepers is 0 before and after; a copy of
+// a Manual shares its timeline, so an Advance through the copy moves both.
+import time
+
+func ns(n int64) duration { duration(n) }
+
+func Main(argc int) string {
+	let m = time.NewManual(int64(argc) * int64(1700000000))
+	let t = m.Now()
+	m.Sleep(ns(0))
+	m.Sleep(ns(int64(-argc) * int64(5000)))
+	let s0 = m.Sleepers()
+	let e0 = int64(m.Elapsed(t))
+	m.Advance(ns(int64(argc) * int64(1500000000)))
+	m.Advance(ns(int64(0)))
+	m.Advance(ns(int64(250)))
+	let e1 = int64(m.Elapsed(t))
+	let c = m
+	c.Advance(ns(int64(argc) * int64(3000000000)))
+	let e2 = int64(m.Elapsed(t))
+	let e3 = int64(c.Elapsed(t))
+	let u = m.Now()
+	let s1 = m.Sleepers()
+	"\(s0) \(e0) | \(e1) | \(e2) \(e3) | \(u.UnixSeconds()) \(u.Nanosecond()) | \(s1)\n"
+}

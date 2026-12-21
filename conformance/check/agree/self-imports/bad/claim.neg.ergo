@@ -1,0 +1,5 @@
+import selfsupport/role
+
+type Bytes []byte implements role.Mappable[byte] // want S106 "Bytes cannot claim role.Mappable[byte]"
+
+type NoSize {} implements role.Sized // want S106 "NoSize does not implement role.Sized"

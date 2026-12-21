@@ -1,0 +1,14 @@
+INTAKE lq-a 50b0018e6f1bbb194c3b38ec7406be998b9a624b IN
+INTAKE lq-b 9136232bf630b23ec27d33041e7b5f9208c7a171 IN
+00:16Z BATCH q1 STARTED
+IN lq-a 50b0018e6f
+IN lq-b 9136232bf6
+build exit 0
+DONE lq-a exit 0
+DONE lq-b exit 0
+accept 1 exit 0 [lq-a lq-b]
+UNIT lq-a 50b0018e6f1bbb194c3b38ec7406be998b9a624b GREEN
+UNIT lq-b 9136232bf630b23ec27d33041e7b5f9208c7a171 GREEN
+BATCH q1 merged ea80597a8dbb4fea94e5fe0ee0d1c515ec511490: 2 green, 0 red, 0 held, 0 left out (logs store/logs)
+00:16Z LANDING 1 STARTED
+00:16Z LANDED 1: main ea80597a8dbb4fea94e5fe0ee0d1c515ec511490

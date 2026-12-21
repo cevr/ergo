@@ -1,0 +1,3 @@
+// want: S108 3 cannot write a composite literal of wire
+let x = 1
+let W = wire { A: x }

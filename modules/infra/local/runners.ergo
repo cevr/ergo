@@ -1,0 +1,168 @@
+// Package local holds infra's providers for the machine a program runs
+// on. Runners is the infra.Runner of child processes: each runner is a
+// copy of one image started detached (std exec's Spawner, in a session
+// and process group of its own), and Stop signals only a process it
+// started, known by its pid and its start time, so a reused pid is never
+// signalled.
+
+import exec
+import github.com/cevr/ergo/modules/infra
+import option
+import slices
+import sync
+
+type child { Name string, D exec.Detached }
+
+type pooled { Next int, Live []child, Ended []infra.End }
+
+// Runners is the local Runner: copies of image started by spawner, each
+// one's standard output and error in logs/<pool>-<name>.log when logs is
+// not "" (else discarded), ended by Stop with grace (SIGTERM, then
+// SIGKILL grace later). Its values are copies of one table.
+type Runners { image string, logs string, spawner exec.Spawner, grace duration, pools sync.Ref[Map[infra.Pool, pooled]] } implements infra.Runner
+
+// On is the Runner of copies of image that spawner starts.
+func On(spawner exec.Spawner, image string, logs string, grace duration) Runners {
+	Runners{image: image, logs: logs, spawner: spawner, grace: grace, pools: sync.NewRef(Map[infra.Pool, pooled]{})}
+}
+
+// NewRunners is the Runner over a new exec.Processes that knows the image
+// "runner". The Runner laws run on it.
+func NewRunners() Runners { On(exec.NewProcesses([]string{"runner"}), "runner", "", 0s) }
+
+func poolOf(r Runners, pool infra.Pool) pooled {
+	match r.pools.Get().Get(pool) {
+	case option.Some{p}:
+		p
+	case option.None:
+		pooled{Next: 0, Live: []child{}, Ended: []infra.End{}}
+	}
+}
+
+func setPool(r Runners, pool infra.Pool, p pooled) { r.pools.Update(func(m Map[infra.Pool, pooled]) Map[infra.Pool, pooled] { m.Put(pool, p) }) }
+
+func without(xs []child, name string) []child {
+	let mut out = []child{}
+	for c in xs {
+		if c.Name != name {
+			out = out.Append(c)
+		}
+	}
+	out
+}
+
+func sink(r Runners, pool infra.Pool, name string) exec.Sink {
+	if r.logs == "" {
+		return exec.Discard
+	}
+	exec.ToFile{Path: r.logs + "/" + string(pool) + "-" + name + ".log", Append: true}
+}
+
+func Start(r Runners, pool infra.Pool, l infra.Launch) string fails infra.Failed {
+	let p = poolOf(r, pool)
+	let name = "r\(p.Next + 1)"
+	let c = exec.Command{Name: r.image, Args: l.Args, Env: l.Env, Dir: "", Stdin: "", Grace: r.grace}
+	let d = r.spawner.Spawn(c, exec.Streams{Stdout: sink(r, pool, name), Stderr: sink(r, pool, name)}) catch {
+	case exec.NotFound as e:
+		return infra.Failed{ID: name, Reason: "no program \(e.Name)"}
+	case exec.Denied as e:
+		return infra.Failed{ID: name, Reason: "cannot run \(e.Name)"}
+	case exec.Failed as e:
+		return infra.Failed{ID: name, Reason: e.Reason}
+	}
+	setPool(r, pool, pooled{..p, Next: p.Next + 1, Live: p.Live.Append(child{Name: name, D: d})})
+	name
+}
+
+func Stop(r Runners, pool infra.Pool, name string) fails infra.Failed {
+	let p = poolOf(r, pool)
+	for c in p.Live {
+		if c.Name == name {
+			r.spawner.Kill(c.D, r.grace)
+			setPool(r, pool, pooled{..p, Live: without(p.Live, name), Ended: p.Ended.Append(infra.End{Name: name, Stopped: true})})
+			return
+		}
+	}
+}
+
+// reap moves the runners of pool that exited by themselves to its ends.
+func reap(r Runners, pool infra.Pool) pooled {
+	let p = poolOf(r, pool)
+	let mut live = []child{}
+	let mut ended = p.Ended
+	for c in p.Live {
+		if r.spawner.Alive(c.D) {
+			live = live.Append(c)
+		} else {
+			ended = ended.Append(infra.End{Name: c.Name, Stopped: false})
+		}
+	}
+	let next = pooled{..p, Live: live, Ended: ended}
+	setPool(r, pool, next)
+	next
+}
+
+func List(r Runners, pool infra.Pool) []string fails infra.Failed {
+	let mut out = []string{}
+	for c in reap(r, pool).Live {
+		out = out.Append(c.Name)
+	}
+	out
+}
+
+func Ended(r Runners, pool infra.Pool) []infra.End fails infra.Failed {
+	let p = reap(r, pool)
+	setPool(r, pool, pooled{..p, Ended: []infra.End{}})
+	p.Ended
+}
+
+// ExitIsReportedOnce: a runner whose process ends by itself (here the
+// spawner ends it, as a crash does) is not listed, and Ended reports it
+// once, as not stopped.
+law ExitIsReportedOnce(pool infra.Pool) {
+	let spawner = exec.NewProcesses([]string{"runner"})
+	let r = On(spawner, "runner", "", 0s)
+	let n = r.Start(pool, infra.Launch{Args: []string{}, Env: Map[string, string]{}}) catch {
+	case infra.Failed:
+		return false
+	}
+	for c in poolOf(r, pool).Live {
+		spawner.Kill(c.D, 0s)
+	}
+	let live = r.List(pool) catch {
+	case infra.Failed:
+		return false
+	}
+	let first = r.Ended(pool) catch {
+	case infra.Failed:
+		return false
+	}
+	let again = r.Ended(pool) catch {
+	case infra.Failed:
+		return false
+	}
+	!slices.Contains(live, n) && infra.Reported(first, n) == option.Some[infra.End]{Value: infra.End{Name: n, Stopped: false}} && infra.Reported(again, n) == option.None
+}
+
+// StopSignalsOnlyItsOwn: a Stop in pool ends only the process this
+// Runner started for that name; a process another Runner on the same
+// spawner started, under the same name in the same pool, keeps running.
+law StopSignalsOnlyItsOwn(pool infra.Pool) {
+	let spawner = exec.NewProcesses([]string{"runner"})
+	let mine = On(spawner, "runner", "", 0s)
+	let theirs = On(spawner, "runner", "", 0s)
+	let l = infra.Launch{Args: []string{}, Env: Map[string, string]{}}
+	let n = theirs.Start(pool, l) catch {
+	case infra.Failed:
+		return false
+	}
+	mine.Stop(pool, n) catch {
+	case infra.Failed:
+		return false
+	}
+	let still = theirs.List(pool) catch {
+	case infra.Failed:
+		return false
+	}
+	slices.Contains(still, n)
+}

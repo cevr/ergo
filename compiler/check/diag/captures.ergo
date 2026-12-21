@@ -1,0 +1,601 @@
+import compiler/check/bind
+import compiler/check/expr
+import compiler/check/store
+import compiler/check/types
+import compiler/syntax
+import dense
+import option
+import strings
+
+type capEvent { id dense.ID[syntax.Node], write bool, esc option.Option[dense.ID[syntax.Node]], regions []dense.ID[syntax.Node] }
+
+type capFile { c overlapCtx, uses Map[int, []dense.ID[syntax.Node]] }
+
+// capturesWalk is the capture rule's walk of one file: own maps a call
+// (its node's index) to whether each operand position, a trailing block's
+// after the written ones, is a parameter marked own, which may outlive the
+// call (types.md, Function values 2 and 3).
+type capturesWalk { cf capFile, own Map[int, []bool] }
+
+// Captures is S108 at a capture by an escaping frame that the Go checker's
+// escaping.go refuses (types.md, Function values 3, Borrows 1): a write to
+// a let mut local inside an escaping frame that captures it, a write that
+// follows the capture outside it (later in the source, or in a loop or
+// frame inside the local's scope that holds both), and a use of a borrow
+// parameter in an escaping frame. A function literal or a trailing block
+// passed to a parameter marked own is an escaping frame: the callee may
+// keep it (calls, the typer's calls, give each callee's signature in s). A
+// function literal is an escaping frame too unless it is the callee or an
+// operand of a call, or a let binds it to an immutable local that only
+// runs in place (each use a call's callee or operand, a let's value, an
+// assignment or a text part, under no escaping frame). An operand of a
+// parameter not marked own (a generic one too) counts as a non-escaping
+// frame here, so the rule reports a subset of the Go checker's.
+func Captures(files []bind.File, u bind.Uses, ps bind.Parents, s store.Store, calls []expr.CallTo) []Diag {
+	let own = capturesOwnOperands(s, calls)
+	let mut out = []Diag{}
+	for f, file in files {
+		let p = file.Parsed
+		if p.Failed {
+			continue
+		}
+		let w = capturesWalkOf(files, u, ps, f, own)
+		let c = w.cf.c
+		for i in 0..syntax.NumNodes(p.Tree) {
+			let x = syntax.NodeAt(p.Tree, i)
+			match syntax.ViewOf(p.Tree, x) {
+			case syntax.VarDecl as vd:
+				if vd.Mut < 0 {
+					continue
+				}
+				let sp = syntax.VarSpecOf(p.Tree, vd.Spec)
+				for j in 0..syntax.Len(sp.Names) {
+					out = w.capturesMut(syntax.Item(p.Tree, sp.Names, j), out)
+				}
+			case syntax.Field as fd:
+				match dense.Unpack(fd.Type) {
+				case option.Some{t}:
+					if fd.Mut < 0 && syntax.KindOf(p.Tree, t) != syntax.KStarExpr {
+						continue
+					}
+				case option.None:
+					continue
+				}
+				if !inParams(c, x) {
+					continue
+				}
+				for j in 0..syntax.Len(fd.Names) {
+					let n = syntax.Item(p.Tree, fd.Names, j)
+					let fr = w.capturesFrameOf(n)
+					for use in usesOf(w.cf, n) {
+						match w.capturesEscFrom(use, fr) {
+						case option.Some{_}:
+							let name = syntax.NodeText(p, use)
+							let at = syntax.NodePos(p, use)
+							out = out.Append(Diag{File: f, Offset: at, Length: syntax.NodeEnd(p, use) - at, Code: CodeType, Message: "\(name) is a borrow (mut T), and this function literal or block may outlive the call that lent it or run on another task; an escaping frame never captures a borrow: copy what it needs into a let before it (types.md, Borrows 1)"})
+						case option.None:
+						}
+					}
+				}
+			case _:
+			}
+		}
+	}
+	out
+}
+
+// capturesWalkOf is the capture rule's walk of file f, own the own
+// operands of the package's calls (capturesOwnOperands); the cell rule
+// (cells.ergo) walks the same frames.
+func capturesWalkOf(files []bind.File, u bind.Uses, ps bind.Parents, f int, own Map[int, []bool]) capturesWalk {
+	let c = overlapCtx{p: files[f].Parsed, f: f, u: u, ps: ps, files: files}
+	capturesWalk{cf: capFile{c: c, uses: usesMap(c)}, own: own}
+}
+
+// capDiagsOf is the Captures lines of the one-file package src, typed.
+func capDiagsOf(src string) []Diag {
+	let files = []bind.File{bind.File{Name: "main.ergo", Parsed: syntax.Parse(src)}}
+	let ps = bind.BuildParents(files)
+	let (bound, u) = bind.Bind(bind.Collect("p", files), []store.Frozen{}, ps, files, 1)
+	let mut s = bound
+	let k = expr.Load(&s, files, u, ps, []types.Ext{}, []types.Foreign{}, []types.Iface{}, false)
+	let t = expr.Check(&s, k)
+	Captures(files, u, ps, s, t.Calls)
+}
+
+// capturesOwnOperands is, for each call of calls whose callee's
+// signature marks a parameter own, whether each operand position is one:
+// the receiver of a method call is the signature's first parameter, and a
+// trailing block is the operand after the written ones.
+func capturesOwnOperands(s store.Store, calls []expr.CallTo) Map[int, []bool] {
+	let mut out = Map[int, []bool]{}
+	for c in calls {
+		let sig = c.Callee.Sig
+		if store.KindOfType(s, sig) != store.KSig {
+			continue
+		}
+		let ops = store.OperandsOf(s, sig)
+		let from = if c.Recv { 1 } else { 0 }
+		let mut marks = []bool{}
+		let mut any = false
+		for i in from..ops.Len()-3 {
+			let o = store.KindOfType(s, ops[i]) == store.KOwn
+			marks = marks.Append(o)
+			any = any || o
+		}
+		if any {
+			out[dense.Index(c.Call)] = marks
+		}
+	}
+	out
+}
+
+// capturesOwnOperand is whether child, an operand or the trailing block
+// of the call at call, goes to a parameter marked own.
+func capturesOwnOperand(w capturesWalk, call dense.ID[syntax.Node], child dense.ID[syntax.Node]) bool {
+	let c = w.cf.c
+	let marks = match w.own.Get(dense.Index(bind.PNodeOf(c.ps, c.f, call))) {
+	case option.Some{l}:
+		l
+	case option.None:
+		return false
+	}
+	match syntax.ViewOf(c.p.Tree, call) {
+	case syntax.CallExpr as ce:
+		let n = syntax.Len(ce.Args)
+		let mut at = if optIs(ce.Trailing, child) { n } else { -1 }
+		for j in 0..n {
+			if syntax.Item(c.p.Tree, ce.Args, j) == child {
+				at = j
+			}
+		}
+		at >= 0 && at < marks.Len() && marks[at]
+	case _:
+		false
+	}
+}
+
+// capturesOwnBlock is whether x is a trailing block passed to a
+// parameter marked own: a frame, and an escaping one.
+func capturesOwnBlock(w capturesWalk, x dense.ID[syntax.Node]) bool {
+	if syntax.KindOf(w.cf.c.p.Tree, x) != syntax.KBlockStmt {
+		return false
+	}
+	match upNode(w.cf.c, x) {
+	case option.Some{up}:
+		syntax.KindOf(w.cf.c.p.Tree, up) == syntax.KCallExpr && w.capturesOwnOperand(up, x)
+	case option.None:
+		false
+	}
+}
+
+func capHas(ds []Diag, sub string) bool {
+	for d in ds {
+		if strings.Contains(d.Message, sub) {
+			return true
+		}
+	}
+	false
+}
+
+// BorrowCaptureRefused: a borrow parameter (mut C) read by a returned
+// literal is refused at the use, as a borrow an escaping frame captures
+// (Borrows 1).
+test BorrowCaptureRefused {
+	let src = "type C { n int }\n\nfunc keep(p mut C) func() int {\n\tfunc() int { p.n }\n}\n"
+	assert capHas(capDiagsOf(src), "is a borrow (mut T)")
+}
+
+func inParams(c overlapCtx, field dense.ID[syntax.Node]) bool {
+	match upNode(c, field) {
+	case option.Some{l}:
+		match upNode(c, l) {
+		case option.Some{ft}:
+			match syntax.ViewOf(c.p.Tree, ft) {
+			case syntax.FuncType as t:
+				t.Params == l
+			case _:
+				false
+			}
+		case option.None:
+			false
+		}
+	case option.None:
+		false
+	}
+}
+
+func usesOf(cf capFile, n dense.ID[syntax.Node]) []dense.ID[syntax.Node] {
+	match cf.uses.Get(dense.Index(bind.PNodeOf(cf.c.ps, cf.c.f, n))) {
+	case option.Some{l}:
+		l
+	case option.None:
+		[]dense.ID[syntax.Node]{}
+	}
+}
+
+func upNode(c overlapCtx, x dense.ID[syntax.Node]) option.Option[dense.ID[syntax.Node]] {
+	match parentNode(c, bind.PNodeOf(c.ps, c.f, x)) {
+	case option.Some{up}:
+		let (_, ux) = nodeOf(c, up)
+		option.Some{ux}
+	case option.None:
+		option.None
+	}
+}
+
+func upSkip(c overlapCtx, x dense.ID[syntax.Node]) (option.Option[dense.ID[syntax.Node]], dense.ID[syntax.Node]) {
+	let mut child = x
+	for {
+		match upNode(c, child) {
+		case option.Some{up}:
+			if syntax.KindOf(c.p.Tree, up) != syntax.KParenExpr {
+				return (option.Some{up}, child)
+			}
+			child = up
+		case option.None:
+			return (option.None, child)
+		}
+	}
+}
+
+func isFrameKind(k uint8) bool { k == syntax.KFuncLit || k == syntax.KFuncDecl || k == syntax.KTestDecl || k == syntax.KLawDecl }
+
+func frameOf(c overlapCtx, x dense.ID[syntax.Node]) option.Option[dense.ID[syntax.Node]] {
+	let mut cur = x
+	for {
+		match upNode(c, cur) {
+		case option.Some{up}:
+			if isFrameKind(syntax.KindOf(c.p.Tree, up)) {
+				return option.Some{up}
+			}
+			cur = up
+		case option.None:
+			return option.None
+		}
+	}
+}
+
+// capturesFrameOf is frameOf with a trailing block passed to an own
+// parameter a frame too.
+func capturesFrameOf(w capturesWalk, x dense.ID[syntax.Node]) option.Option[dense.ID[syntax.Node]] {
+	let mut cur = x
+	for {
+		match upNode(w.cf.c, cur) {
+		case option.Some{up}:
+			if isFrameKind(syntax.KindOf(w.cf.c.p.Tree, up)) || w.capturesOwnBlock(up) {
+				return option.Some{up}
+			}
+			cur = up
+		case option.None:
+			return option.None
+		}
+	}
+}
+
+// capturesEscFrom is the outermost escaping frame between use and its
+// local's frame fr.
+func capturesEscFrom(w capturesWalk, use dense.ID[syntax.Node], fr option.Option[dense.ID[syntax.Node]]) option.Option[dense.ID[syntax.Node]] {
+	let stop = match fr {
+	case option.Some{n}:
+		n
+	case option.None:
+		return option.None
+	}
+	let mut found = stop
+	let mut cur = use
+	for {
+		match upNode(w.cf.c, cur) {
+		case option.Some{up}:
+			if up == stop {
+				return if found == stop { option.None } else { option.Some{found} }
+			}
+			if (syntax.KindOf(w.cf.c.p.Tree, up) == syntax.KFuncLit && w.capturesLitEscapes(up)) || w.capturesOwnBlock(up) {
+				found = up
+			}
+			cur = up
+		case option.None:
+			return option.None
+		}
+	}
+}
+
+// CallOperandLiteralStaysLocal: a literal passed to a parameter not
+// marked own is no escaping frame here, so the borrow it reads is not refused.
+test CallOperandLiteralStaysLocal {
+	let src = "type C { n int }\n\nfunc pass(f func() int) int { f() }\n\nfunc u(p mut C) int {\n\tpass(func() int { p.n })\n}\n"
+	assert capDiagsOf(src).Len() == 0
+}
+
+func capturesLitEscapes(w capturesWalk, lit dense.ID[syntax.Node]) bool {
+	let (par, child) = upSkip(w.cf.c, lit)
+	match par {
+	case option.Some{up}:
+		if syntax.KindOf(w.cf.c.p.Tree, up) == syntax.KCallExpr { w.capturesOwnOperand(up, child) } else { !w.capturesLocalFrame(lit) }
+	case option.None:
+		true
+	}
+}
+
+func litName(c overlapCtx, lit dense.ID[syntax.Node]) option.Option[dense.ID[syntax.Node]] {
+	let (par, child) = upSkip(c, lit)
+	let sx = match par {
+	case option.Some{n}:
+		n
+	case option.None:
+		return option.None
+	}
+	match syntax.ViewOf(c.p.Tree, sx) {
+	case syntax.VarSpec as sp:
+		if syntax.Len(sp.Names) != 1 || has(sp.Pattern) || !optIs(sp.Value, child) {
+			return option.None
+		}
+		match upNode(c, sx) {
+		case option.Some{dx}:
+			match syntax.ViewOf(c.p.Tree, dx) {
+			case syntax.VarDecl as vd:
+				if vd.Mut >= 0 {
+					return option.None
+				}
+				option.Some{syntax.Item(c.p.Tree, sp.Names, 0)}
+			case _:
+				option.None
+			}
+		case option.None:
+			option.None
+		}
+	case _:
+		option.None
+	}
+}
+
+// LocalFrameWritesInPlace: a let-bound literal only called in place may
+// write the let mut it captures; no capture is refused.
+test LocalFrameWritesInPlace {
+	let src = "func local() int {\n\tlet mut n = 0\n\tlet add = func(k int) { n = n + k }\n\tadd(1)\n\tadd(2)\n\tn\n}\n"
+	assert capDiagsOf(src).Len() == 0
+}
+
+func capturesLocalFrame(w capturesWalk, lit dense.ID[syntax.Node]) bool {
+	let n = match litName(w.cf.c, lit) {
+	case option.Some{x}:
+		x
+	case option.None:
+		return false
+	}
+	let fr = w.capturesFrameOf(n)
+	for x in usesOf(w.cf, n) {
+		if !runsHere(w.cf.c, x) || capSome(w.capturesEscFrom(x, fr)) {
+			return false
+		}
+	}
+	true
+}
+
+func capSome(o option.Option[dense.ID[syntax.Node]]) bool {
+	match o {
+	case option.Some{_}:
+		true
+	case option.None:
+		false
+	}
+}
+
+func runsHere(c overlapCtx, use dense.ID[syntax.Node]) bool {
+	let (par, _) = upSkip(c, use)
+	match par {
+	case option.Some{up}:
+		let k = syntax.KindOf(c.p.Tree, up)
+		k == syntax.KCallExpr || k == syntax.KVarSpec || k == syntax.KAssignStmt || k == syntax.KInterpolatedString
+	case option.None:
+		false
+	}
+}
+
+// AssignmentRootWrites: an assignment rooted at the let mut inside an
+// escaping literal is the write that literal cannot make.
+test AssignmentRootWrites {
+	let src = "func counter() func() int {\n\tlet mut n = 0\n\tfunc() int {\n\t\tn = n + 1\n\t\tn\n\t}\n}\n"
+	assert capHas(capDiagsOf(src), "holds a copy of n and cannot write it")
+}
+
+// LiteralPassedToAnOwnParameterIsAnEscapingFrame: over seed n's forms
+// (the parameter own or not; a literal operand or a trailing block; a
+// write or only a read of the enclosing let mut), the frame is escaping
+// exactly when its parameter is own, so the let mut is refused exactly
+// when the parameter is own and the frame writes it (types.md, Function
+// values 2 and 3).
+law LiteralPassedToAnOwnParameterIsAnEscapingFrame(n int) {
+	let own = n%2 != 0
+	let block = (n/2)%2 != 0
+	let write = (n/4)%2 != 0
+	let body = if write { "n = n + 1\n\t\tn" } else { "n + 1" }
+	let mark = if own { "own " } else { "" }
+	let call = if block { "run() {\n\t\t" + body + "\n\t}" } else { "run(func() int {\n\t\t" + body + "\n\t})" }
+	let src = "func run(f " + mark + "func() int) int { f() }\n\nfunc use() int {\n\tlet mut n = 0\n\tlet got = " + call + "\n\tgot + n\n}\n"
+	let ds = capDiagsOf(src)
+	if own && write { ds.Len() == 1 && capHas(ds, "is a let mut of an enclosing frame") } else { ds.Len() == 0 }
+}
+
+func isWrite(c overlapCtx, id dense.ID[syntax.Node]) bool {
+	let mut child = id
+	for {
+		let up = match upNode(c, child) {
+		case option.Some{n}:
+			n
+		case option.None:
+			return false
+		}
+		match syntax.ViewOf(c.p.Tree, up) {
+		case syntax.ParenExpr:
+			child = up
+		case syntax.SelectorExpr as s:
+			if s.X != child {
+				return false
+			}
+			child = up
+		case syntax.IndexExpr as ix:
+			if ix.X != child {
+				return false
+			}
+			child = up
+		case syntax.UnaryExpr as un:
+			return syntax.TokText(c.p, un.Op) == "&"
+		case syntax.AssignStmt as a:
+			return a.Lhs == child
+		case syntax.TupleExpr:
+			match upNode(c, up) {
+			case option.Some{g}:
+				match syntax.ViewOf(c.p.Tree, g) {
+				case syntax.AssignStmt as a:
+					return a.Lhs == up
+				case _:
+					return false
+				}
+			case option.None:
+				return false
+			}
+		case _:
+			return false
+		}
+	}
+}
+
+func capturesRegionsOf(w capturesWalk, x dense.ID[syntax.Node]) []dense.ID[syntax.Node] {
+	let mut inner = []dense.ID[syntax.Node]{}
+	let mut cur = x
+	for {
+		match upNode(w.cf.c, cur) {
+		case option.Some{up}:
+			let k = syntax.KindOf(w.cf.c.p.Tree, up)
+			if isFrameKind(k) || k == syntax.KForStmt || k == syntax.KRangeStmt || w.capturesOwnBlock(up) {
+				inner = inner.Append(up)
+			}
+			cur = up
+		case option.None:
+			break
+		}
+	}
+	let mut out = []dense.ID[syntax.Node]{}
+	for i in 0..inner.Len() {
+		out = out.Append(inner[inner.Len()-1-i])
+	}
+	out
+}
+
+func capturesEventOf(w capturesWalk, use dense.ID[syntax.Node], fr option.Option[dense.ID[syntax.Node]]) capEvent {
+	capEvent{id: use, write: isWrite(w.cf.c, use), esc: w.capturesEscFrom(use, fr), regions: w.capturesRegionsOf(use)}
+}
+
+func indexIn(xs []dense.ID[syntax.Node], n dense.ID[syntax.Node]) int {
+	for i, x in xs {
+		if x == n {
+			return i
+		}
+	}
+	-1
+}
+
+// WriteInsideEscapingRefused: a write inside the escaping literal that
+// captures the let mut is refused at the write.
+test WriteInsideEscapingRefused {
+	let src = "func counter() func() int {\n\tlet mut n = 0\n\tfunc() int {\n\t\tn = n + 1\n\t\tn\n\t}\n}\n"
+	assert capHas(capDiagsOf(src), "is a let mut of an enclosing frame")
+}
+
+func capturesMut(w capturesWalk, n dense.ID[syntax.Node], out []Diag) []Diag {
+	let c = w.cf.c
+	let fr = w.capturesFrameOf(n)
+	let depth = w.capturesRegionsOf(n).Len()
+	let mut evs = []capEvent{}
+	for use in usesOf(w.cf, n) {
+		evs = evs.Append(w.capturesEventOf(use, fr))
+	}
+	let mut res = out
+	let mut reported = []dense.ID[syntax.Node]{}
+	let mut seen = []dense.ID[syntax.Node]{}
+	let name = syntax.NodeText(c.p, n)
+	for ce in evs {
+		let e = match ce.esc {
+		case option.Some{x}:
+			x
+		case option.None:
+			continue
+		}
+		if indexIn(seen, e) >= 0 {
+			continue
+		}
+		seen = seen.Append(e)
+		let at = indexIn(ce.regions, e)
+		let before = ce.regions[0:at]
+		for wr in evs {
+			if !wr.write || indexIn(reported, wr.id) >= 0 {
+				continue
+			}
+			let pos = syntax.NodePos(c.p, wr.id)
+			let len = syntax.NodeEnd(c.p, wr.id) - pos
+			if indexIn(wr.regions, e) >= 0 {
+				reported = reported.Append(wr.id)
+				res = res.Append(Diag{File: c.f, Offset: pos, Length: len, Code: CodeType, Message: "\(name) is a let mut of an enclosing frame, and this function literal or block may outlive the call that made it or run on another task, so it holds a copy of \(name) and cannot write it; declare a let mut inside it, or pass it to a non-escaping parameter (types.md, Function values 3)"})
+			} else if w.capturesFollows(wr, e, before, depth) {
+				reported = reported.Append(wr.id)
+				res = res.Append(Diag{File: c.f, Offset: pos, Length: len, Code: CodeType, Message: "\(name) is written here after a function literal or block captured it, and that literal may outlive the call that made it or run on another task, so it would not see the write; write \(name) before the literal, or capture a copy that is not written: let \(name)2 = \(name) before it (types.md, Function values 3)"})
+			}
+		}
+	}
+	res
+}
+
+// WriteAfterCaptureFollows: a write later in the source than the
+// escaping capture follows it and is refused at the write.
+test WriteAfterCaptureFollows {
+	let src = "func later() func() int {\n\tlet mut n = 0\n\tlet f = func() int { n }\n\tn = 1\n\tf\n}\n"
+	assert capHas(capDiagsOf(src), "is written here after a function literal")
+}
+
+// LoopWriteBeforeCaptureStays: a write in a loop before the capture,
+// the loop holding no capture, does not follow it; nothing is refused.
+test LoopWriteBeforeCaptureStays {
+	let src = "func later() func() int {\n\tlet mut n = 0\n\tfor _ in 0..3 {\n\t\tn = n + 1\n\t}\n\tlet f = func() int { n }\n\tf\n}\n"
+	assert capDiagsOf(src).Len() == 0
+}
+
+func capturesFollows(w capturesWalk, ev capEvent, e dense.ID[syntax.Node], before []dense.ID[syntax.Node], depth int) bool {
+	let c = w.cf.c
+	let mut k = ev.regions.Len() - 1
+	for k >= depth {
+		let r = ev.regions[k]
+		if syntax.KindOf(c.p.Tree, r) == syntax.KFuncLit && w.capturesLocalFrame(r) {
+			match litName(c, r) {
+			case option.Some{n}:
+				let fr = w.capturesFrameOf(n)
+				for u in usesOf(w.cf, n) {
+					if w.capturesFollows(w.capturesEventOf(u, fr), e, before, depth) {
+						return true
+					}
+				}
+			case option.None:
+			}
+			return false
+		}
+		k = k - 1
+	}
+	syntax.NodePos(c.p, ev.id) >= syntax.NodeEnd(c.p, e) || commonPrefix(before, ev.regions) > depth
+}
+
+func commonPrefix(a []dense.ID[syntax.Node], b []dense.ID[syntax.Node]) int {
+	let mut n = 0
+	for n < a.Len() && n < b.Len() && a[n] == b[n] {
+		n = n + 1
+	}
+	n
+}
+
+func optIs(o dense.Opt[syntax.Node], x dense.ID[syntax.Node]) bool {
+	match dense.Unpack(o) {
+	case option.Some{v}:
+		v == x
+	case option.None:
+		false
+	}
+}

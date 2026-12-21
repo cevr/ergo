@@ -1,0 +1,197 @@
+import json
+import jsonschema
+import llm
+import option
+import rpc
+import llmtools/tools
+import llmtools/tools/toolsapi
+
+// Request is one call of tools.Search: the hub's Request.
+type Request = toolsapi.Request
+
+let specs = toolSpecs()
+
+func toolSpecs() []llm.ToolSpec {
+	[]llm.ToolSpec{
+		llm.ToolSpec{Name: "find", Description: toolsapi.Doc(toolsapi.FindOp), Input: jsonschema.Encode(jsonschema.Parse("{\"type\":\"object\",\"properties\":{\"text\":{\"type\":\"string\"},\"limit\":{\"type\":\"integer\"},\"tags\":{\"type\":\"array\",\"items\":{\"type\":\"string\"}}},\"required\":[\"text\",\"limit\",\"tags\"],\"description\":\"Query is what a search asks for: the text, the most hits, and the tags a hit must have.\"}") catch {
+		case _:
+			jsonschema.Null()
+		})},
+		llm.ToolSpec{Name: "count", Description: toolsapi.Doc(toolsapi.CountOp), Input: jsonschema.Encode(jsonschema.Object([]jsonschema.Prop{jsonschema.Prop{Key: "word", Schema: jsonschema.String()}}, []string{"word"}))},
+	}
+}
+
+func Specs() []llm.ToolSpec { specs }
+
+func argumentsOf(c llm.Call) string {
+	if c.Arguments == "" {
+		return "{}"
+	}
+	c.Arguments
+}
+
+// Parse is the Request the call c asks for: its arguments read straight
+// into the record of the tool it names (the fields of a tool whose only
+// parameter is a record are that record's), with no other value between.
+// A name that is no tool's fails UnknownTool; arguments that are not the
+// tool's parameters fail BadArguments.
+func Parse(c llm.Call) Request fails llm.UnknownTool | llm.BadArguments {
+	match c.Name {
+	case "find":
+		let v = rpc.Decode[tools.Query]("arguments of find", argumentsOf(c)) catch {
+		case rpc.Transport as e:
+			return llm.BadArguments{Name: c.Name, Reason: e.Reason}
+		}
+		toolsapi.FindRequest{Q: v}
+	case "count":
+		let v = rpc.Decode[toolsapi.CountRequest]("arguments of count", argumentsOf(c)) catch {
+		case rpc.Transport as e:
+			return llm.BadArguments{Name: c.Name, Reason: e.Reason}
+		}
+		v
+	case _:
+		return llm.UnknownTool{Name: c.Name}
+	}
+}
+
+func untagged(v json.Value) string { json.Encode(json.Codec[json.Value]{MaxBytes: 0, MaxDepth: 0}, json.Omit(v, "_tag")) }
+
+// CallOf is the call id that asks for r, as a model writes it by the
+// specs: Parse reads it as r again.
+func CallOf(id string, r Request) llm.Call {
+	match r {
+	case toolsapi.FindRequest as x:
+		llm.Call{Id: id, Name: "find", Arguments: untagged(json.Literal(rpc.Encode(x.Q)))}
+	case toolsapi.CountRequest as x:
+		llm.Call{Id: id, Name: "count", Arguments: untagged(json.Literal(rpc.Encode(x)))}
+	}
+}
+
+// Result is the message that answers the call c with o: the value's
+// JSON (null for none), or the failure's tagged JSON, Failed.
+func Result(c llm.Call, o toolsapi.Outcome) llm.Message {
+	match o {
+	case toolsapi.Done as done:
+		let text = match done.Reply {
+		case toolsapi.FindReply as reply:
+			rpc.Encode(reply.Value)
+		case toolsapi.CountReply as reply:
+			rpc.Encode(reply.Value)
+		}
+		llm.Result{CallId: c.Id, Text: text, Failed: false}
+	case toolsapi.Rejected as rejected:
+		let text = match rejected.Failure {
+		case toolsapi.NoFailure:
+			"the hub answered NoFailure, which no operation fails"
+		}
+		llm.Result{CallId: c.Id, Text: text, Failed: true}
+	}
+}
+
+// Answer answers the call c on the bound tools.Search: Parse, the hub's Call,
+// then Result. A call Parse refuses is a failed Result that says why, so
+// the model can call again.
+func Answer(c llm.Call) llm.Message needs tools.Search {
+	let r = Parse(c) catch {
+	case llm.UnknownTool as e:
+		return llm.Result{CallId: c.Id, Text: "no tool is named " + e.Name, Failed: true}
+	case llm.BadArguments as e:
+		return llm.Result{CallId: c.Id, Text: "the arguments of " + e.Name + " are not its parameters: " + e.Reason, Failed: true}
+	}
+	Result(c, toolsapi.Call(r))
+}
+
+func specOf(name string) option.Option[llm.ToolSpec] {
+	for s in specs {
+		if s.Name == name {
+			return option.Some[llm.ToolSpec]{Value: s}
+		}
+	}
+	option.None
+}
+
+// RoundTrips reports whether Parse reads the call CallOf writes of r
+// as r.
+func RoundTrips(r Request) bool {
+	let back = Parse(CallOf("call-1", r)) catch {
+	case llm.UnknownTool, llm.BadArguments:
+		return false
+	}
+	back == r
+}
+
+// FitsSpec reports whether the arguments of the call that asks for r
+// fit the input schema of the spec its name names.
+func FitsSpec(r Request) bool {
+	let c = CallOf("call-1", r)
+	match specOf(c.Name) {
+	case option.Some[llm.ToolSpec] as s:
+		jsonschema.Conforms(jsonschema.SchemaOf(s.Value.Input), json.Literal(c.Arguments))
+	case option.None:
+		false
+	}
+}
+
+// NamesOperation reports whether a spec names r's operation by the
+// hub's Name, with the hub's Doc and Schema.
+func NamesOperation(r Request) bool {
+	let op = toolsapi.OpOf(r)
+	match specOf(toolsapi.Name(op)) {
+	case option.Some[llm.ToolSpec] as s:
+		s.Value.Description == toolsapi.Doc(op) && jsonschema.Value(jsonschema.SchemaOf(s.Value.Input)) == toolsapi.Schema(op) && specs.Len() == 2
+	case option.None:
+		false
+	}
+}
+
+// UnknownIsTyped reports whether a call of name, when no tool has it,
+// fails UnknownTool with that name.
+func UnknownIsTyped(name string) bool {
+	if specOf(name) != option.None {
+		return true
+	}
+	let _ = Parse(llm.Call{Id: "call-1", Name: name, Arguments: "{}"}) catch {
+	case llm.UnknownTool as e:
+		return e.Name == name
+	case llm.BadArguments:
+		return false
+	}
+	false
+}
+
+// ResultNames reports whether the message that answers c with o is a
+// Result of c's id that failed exactly when o is Rejected.
+func ResultNames(c llm.Call, o toolsapi.Outcome) bool {
+	let failed = match o {
+	case toolsapi.Done:
+		false
+	case toolsapi.Rejected:
+		true
+	}
+	match Result(c, o) {
+	case llm.Result as m:
+		m.CallId == c.Id && m.Failed == failed
+	case llm.User, llm.Assistant:
+		false
+	}
+}
+
+// CallRoundTrips: Parse reads the call a model writes of r by the specs
+// as r.
+law CallRoundTrips(r Request) { RoundTrips(r) }
+
+// CallsFitTheirSpec: the arguments of every Request fit the schema of
+// their tool's spec.
+law CallsFitTheirSpec(r Request) { FitsSpec(r) }
+
+// SpecsNameEveryOperation: each operation has one spec, with the hub's
+// Name, Doc and Schema.
+law SpecsNameEveryOperation(r Request) { NamesOperation(r) }
+
+// UnknownNameIsTyped: a call of a name that is no tool's fails
+// UnknownTool, never another tool's Request.
+law UnknownNameIsTyped(name string) { UnknownIsTyped(name) }
+
+// ResultNamesItsCall: the message that answers a call is a Result of its
+// id, failed exactly when the call was rejected.
+law ResultNamesItsCall(c llm.Call, o toolsapi.Outcome) { ResultNames(c, o) }

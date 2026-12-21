@@ -1,0 +1,149 @@
+import machines
+
+// LoopWorld is the loop's protocol over a plan of two units, b requiring a: how often the ledger records each unit started, what the loop's process holds in memory, whether each unit handed back ready, whether each landed, whether the base is red, and the two faults it may show: a dependant started before its requirement landed, and a land forwarded onto a red base.
+type LoopWorld {
+	StartedA  int,
+	StartedB  int,
+	MemA      bool,
+	MemB      bool,
+	ReadyA    bool,
+	ReadyB    bool,
+	LandedA   bool,
+	LandedB   bool,
+	Red       bool,
+	EarlyB    bool,
+	LandOnRed bool,
+}
+
+// LoopAct is one thing that happens to a plan's loop: it starts a unit, a unit hands back ready, it lands a unit, the base goes red or green, or its process stops and a new one resumes (a crash, a restart, a cutover).
+type LoopAct = StartA{} | StartB{} | HandA{} | HandB{} | LandA{} | LandB{} | BaseBreaks{} | BaseMended{} | Restart{}
+
+func firstLoop() LoopWorld {
+	LoopWorld{StartedA: 0, StartedB: 0, MemA: false, MemB: false, ReadyA: false, ReadyB: false, LandedA: false, LandedB: false, Red: false, EarlyB: false, LandOnRed: false}
+}
+
+func upTo2(n int) int { if n >= 2 { 2 } else { n + 1 } }
+
+// loopFaults are the ways a loop can go wrong: it reads what it started from its memory (lost at a restart) instead of the ledger, it starts a dependant once its requirement handed back instead of once it landed, or it forwards a land without checking the base.
+type loopFaults {
+	FromMemory  bool,
+	OnHandBack  bool,
+	SkipBaseRed bool,
+}
+
+func loopStep(w LoopWorld, a LoopAct, f loopFaults) machines.Decision[LoopWorld, string] {
+	let mut n = w
+	match a {
+	case StartA:
+		let started = if f.FromMemory { w.MemA } else { w.StartedA > 0 }
+		if started {
+			return machines.Ignore
+		}
+		n.StartedA = upTo2(w.StartedA)
+		n.MemA = true
+	case StartB:
+		let started = if f.FromMemory { w.MemB } else { w.StartedB > 0 }
+		let required = if f.OnHandBack { w.ReadyA } else { w.LandedA }
+		if started || !required {
+			return machines.Ignore
+		}
+		n.StartedB = upTo2(w.StartedB)
+		n.MemB = true
+		n.EarlyB = w.EarlyB || !w.LandedA
+	case HandA:
+		if w.StartedA == 0 || w.ReadyA {
+			return machines.Ignore
+		}
+		n.ReadyA = true
+	case HandB:
+		if w.StartedB == 0 || w.ReadyB {
+			return machines.Ignore
+		}
+		n.ReadyB = true
+	case LandA:
+		if !w.ReadyA || w.LandedA || (w.Red && !f.SkipBaseRed) {
+			return machines.Ignore
+		}
+		n.LandedA = true
+		n.LandOnRed = w.LandOnRed || w.Red
+	case LandB:
+		if !w.ReadyB || w.LandedB || (w.Red && !f.SkipBaseRed) {
+			return machines.Ignore
+		}
+		n.LandedB = true
+		n.LandOnRed = w.LandOnRed || w.Red
+	case BaseBreaks:
+		if w.Red {
+			return machines.Ignore
+		}
+		n.Red = true
+	case BaseMended:
+		if !w.Red {
+			return machines.Ignore
+		}
+		n.Red = false
+	case Restart:
+		if !w.MemA && !w.MemB {
+			return machines.Ignore
+		}
+		n.MemA = false
+		n.MemB = false
+	}
+	machines.Enter[LoopWorld]{Next: n}
+}
+
+func loopSound(w LoopWorld, a LoopAct) machines.Decision[LoopWorld, string] {
+	loopStep(w, a, loopFaults{FromMemory: false, OnHandBack: false, SkipBaseRed: false})
+}
+
+func loopFromMemory(w LoopWorld, a LoopAct) machines.Decision[LoopWorld, string] {
+	loopStep(w, a, loopFaults{FromMemory: true, OnHandBack: false, SkipBaseRed: false})
+}
+
+func loopOnHandBack(w LoopWorld, a LoopAct) machines.Decision[LoopWorld, string] {
+	loopStep(w, a, loopFaults{FromMemory: false, OnHandBack: true, SkipBaseRed: false})
+}
+
+func loopSkipsRed(w LoopWorld, a LoopAct) machines.Decision[LoopWorld, string] {
+	loopStep(w, a, loopFaults{FromMemory: false, OnHandBack: false, SkipBaseRed: true})
+}
+
+func startedOnce(w LoopWorld) bool    { w.StartedA <= 1 && w.StartedB <= 1 }
+func dependantWaits(w LoopWorld) bool { !w.EarlyB }
+func neverOnRed(w LoopWorld) bool     { !w.LandOnRed }
+func bothLanded(w LoopWorld) bool     { w.LandedA && w.LandedB }
+func startedTwice(w LoopWorld) bool   { w.StartedA >= 2 || w.StartedB >= 2 }
+func startedEarly(w LoopWorld) bool   { w.EarlyB }
+func landedOnRed(w LoopWorld) bool    { w.LandOnRed }
+
+// PlanLoop is the orchestrator loop's protocol: what it started is read from the ledger, so a restart starts no unit twice; a dependant starts only once its requirement landed; a land forwards only onto a green base; and the plan can land every unit.
+type PlanLoop machine[LoopWorld, LoopAct] {
+	initial: firstLoop(),
+	step:    loopSound,
+
+	law NoUnitStartsTwice always startedOnce,
+	law NoDependantBeforeItsRequirementLanded always dependantWaits,
+	law NoLandOnARedBase always neverOnRed,
+	law EveryUnitCanLand sometimes bothLanded,
+}
+
+// UnitStartedTwiceAfterRestart is the fault of a loop that keeps what it started in memory: after a restart it starts a unit the ledger records as started.
+type UnitStartedTwiceAfterRestart machine[LoopWorld, LoopAct] {
+	initial: firstLoop(),
+	step:    loopFromMemory,
+	law Breaks sometimes startedTwice,
+}
+
+// DependantStartedBeforeLand is the fault of a loop that starts a dependant once its requirement handed back, before it landed.
+type DependantStartedBeforeLand machine[LoopWorld, LoopAct] {
+	initial: firstLoop(),
+	step:    loopOnHandBack,
+	law Breaks sometimes startedEarly,
+}
+
+// LandOnRedBase is the fault of a lander that forwards without checking the base.
+type LandOnRedBase machine[LoopWorld, LoopAct] {
+	initial: firstLoop(),
+	step:    loopSkipsRed,
+	law Breaks sometimes landedOnRed,
+}

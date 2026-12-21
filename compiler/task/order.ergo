@@ -1,0 +1,381 @@
+// Package task is the generator graph of a workspace: a Node reads
+// files and folders and writes files, and A runs before B when a file
+// A writes is a file B reads or lies in a folder B reads (the graph
+// internal/task/task.go states for its Go runner). Order places every
+// writer before each reader of its files or folders; nodes on a cycle
+// are a typed Cycle failure, never a partial order. The caller that
+// runs the nodes is a later unit; this package only orders them.
+
+import filepath
+import strings
+
+// Node is one generator of the workspace.
+type Node {
+	// Name is the node's name: the gen's, or MEMBER:gen.
+	Name string,
+	// Argv is the node's command and arguments.
+	Argv []string,
+	// Reads are the paths the node reads, slash-separated and relative
+	// to the root: a file, or a folder when the path ends in "/".
+	Reads []string,
+	// Writes are the file paths the node writes.
+	Writes []string,
+	// Vouched says the reads are declared by hand (ergo.work's reads
+	// lines), so its key rests on the declaration, not on observation.
+	Vouched bool,
+}
+
+// Cycle names the nodes that lie on a cycle, in declaration order.
+type Cycle { Names []string }
+
+// matchesRead reports whether the written file writePath is the file
+// readPath names, or lies in the folder readPath names. A folder read
+// (a path ending in "/") matches by a path-prefix test on the cleaned
+// paths, so "gen/" holds "gen/x.txt" but not "genx/x.txt" and not the
+// file "gen" itself.
+func matchesRead(writePath string, readPath string) bool {
+	let w = filepath.Clean(writePath)
+	if strings.HasSuffix(readPath, "/") {
+		let dir = filepath.Clean(readPath)
+		if dir == "." {
+			return !filepath.IsAbs(w) && w != ".." && !strings.HasPrefix(w, "../")
+		}
+		if dir == "/" {
+			return strings.HasPrefix(w, "/")
+		}
+		return strings.HasPrefix(w, dir+"/")
+	}
+	w == filepath.Clean(readPath)
+}
+
+// writerBefore reports whether some file a writes is a file b reads or
+// lies in a folder b reads.
+func writerBefore(a Node, b Node) bool {
+	for w in a.Writes {
+		for r in b.Reads {
+			if matchesRead(w, r) {
+				return true
+			}
+		}
+	}
+	false
+}
+
+// onCycle reports whether start reaches itself by a path of one or
+// more edges of the flat adjacency adj (adj[i*n+j] is the edge i to j).
+func onCycle(adj []bool, n int, start int) bool {
+	let mut seen = []bool{}
+	for _ in 0..n {
+		seen = seen.Append(false)
+	}
+	let mut queue = []int{}
+	for j in 0..n {
+		if adj[start*n+j] {
+			queue = queue.Append(j)
+		}
+	}
+	let mut head = 0
+	for head < queue.Len() {
+		let v = queue[head]
+		if v == start {
+			return true
+		}
+		if !seen[v] {
+			seen[v] = true
+			for j in 0..n {
+				if adj[v*n+j] && !seen[j] {
+					queue = queue.Append(j)
+				}
+			}
+		}
+		head = head + 1
+	}
+	false
+}
+
+// cycleNames are the names of the nodes on a cycle of adj, in
+// declaration order.
+func cycleNames(nodes []Node, adj []bool) []string {
+	let n = nodes.Len()
+	let mut names = []string{}
+	for i in 0..n {
+		if onCycle(adj, n, i) {
+			names = names.Append(nodes[i].Name)
+		}
+	}
+	names
+}
+
+// Order returns the node names in an order where every writer of a
+// path precedes every reader of the path or of a folder holding it,
+// ties by declaration order. A node that reads a file it also writes
+// is no edge (as in internal/task's edgesOf, no self edge). When the
+// graph has a cycle, Order fails Cycle naming exactly the nodes on a
+// cycle, in declaration order, and returns no partial order.
+func Order(nodes []Node) []string fails Cycle {
+	let n = nodes.Len()
+	let total = n * n
+	let mut adj = []bool{}
+	for _ in 0..total {
+		adj = adj.Append(false)
+	}
+	let mut indeg = []int{}
+	for _ in 0..n {
+		indeg = indeg.Append(0)
+	}
+	for i in 0..n {
+		for j in 0..n {
+			if i != j && writerBefore(nodes[i], nodes[j]) {
+				adj[i*n+j] = true
+				indeg[j] = indeg[j] + 1
+			}
+		}
+	}
+	let mut emitted = []bool{}
+	for _ in 0..n {
+		emitted = emitted.Append(false)
+	}
+	let mut out = []string{}
+	for out.Len() < n {
+		let mut pick = -1
+		for i in 0..n {
+			if !emitted[i] && indeg[i] == 0 {
+				pick = i
+				break
+			}
+		}
+		if pick < 0 {
+			return Cycle{Names: cycleNames(nodes, adj)}
+		}
+		emitted[pick] = true
+		out = out.Append(nodes[pick].Name)
+		for j in 0..n {
+			if adj[pick*n+j] {
+				indeg[j] = indeg[j] - 1
+			}
+		}
+	}
+	out
+}
+
+// refMatches is the law's own folder rule, written independently of
+// matchesRead: the reference a writer-before-reader check is judged
+// against, so an edge dropped in matchesRead is a disagreement here.
+func refMatches(writePath string, readPath string) bool {
+	let w = filepath.Clean(writePath)
+	if strings.HasSuffix(readPath, "/") {
+		let folder = filepath.Clean(readPath)
+		if folder == "." {
+			return !filepath.IsAbs(w) && w != ".." && !strings.HasPrefix(w, "../")
+		}
+		if folder == "/" {
+			return strings.HasPrefix(w, "/")
+		}
+		return strings.HasPrefix(w, folder+"/")
+	}
+	w == filepath.Clean(readPath)
+}
+
+// refBefore is the naive all-pairs edge: a writer before a reader.
+func refBefore(a Node, b Node) bool {
+	for w in a.Writes {
+		for r in b.Reads {
+			if refMatches(w, r) {
+				return true
+			}
+		}
+	}
+	false
+}
+
+// refOnCycle is the naive reachability behind refCycleNames.
+func refOnCycle(adj []bool, n int, start int) bool {
+	let mut seen = []bool{}
+	for _ in 0..n {
+		seen = seen.Append(false)
+	}
+	let mut todo = []int{}
+	for j in 0..n {
+		if adj[start*n+j] {
+			todo = todo.Append(j)
+		}
+	}
+	let mut head = 0
+	for head < todo.Len() {
+		let v = todo[head]
+		if v == start {
+			return true
+		}
+		if !seen[v] {
+			seen[v] = true
+			for j in 0..n {
+				if adj[v*n+j] && !seen[j] {
+					todo = todo.Append(j)
+				}
+			}
+		}
+		head = head + 1
+	}
+	false
+}
+
+// refCycleNames are the nodes on a cycle of the naive edges, in
+// declaration order.
+func refCycleNames(nodes []Node, adj []bool) []string {
+	let n = nodes.Len()
+	let mut names = []string{}
+	for i in 0..n {
+		if refOnCycle(adj, n, i) {
+			names = names.Append(nodes[i].Name)
+		}
+	}
+	names
+}
+
+// refIndex is the position of name in names, or -1.
+func refIndex(names []string, name string) int {
+	for i, nm in names {
+		if nm == name {
+			return i
+		}
+	}
+	-1
+}
+
+// checkGraph judges Order on one drawn graph against the naive
+// reference: a successful order is a permutation in which every
+// writer precedes every reader of its files and folders, and a cyclic
+// graph fails Cycle naming exactly the nodes on a cycle.
+func checkGraph(nodes []Node) bool {
+	let n = nodes.Len()
+	let total = n * n
+	let mut adj = []bool{}
+	for _ in 0..total {
+		adj = adj.Append(false)
+	}
+	for i in 0..n {
+		for j in 0..n {
+			if i != j && refBefore(nodes[i], nodes[j]) {
+				adj[i*n+j] = true
+			}
+		}
+	}
+	let cyclic = refCycleNames(nodes, adj)
+	let got = Order(nodes) catch {
+	case Cycle as c:
+		return c.Names == cyclic
+	}
+	if cyclic.Len() > 0 || got.Len() != n {
+		return false
+	}
+	for nd in nodes {
+		let mut count = 0
+		for nm in got {
+			if nm == nd.Name {
+				count = count + 1
+			}
+		}
+		if count != 1 {
+			return false
+		}
+	}
+	for i in 0..n {
+		for j in 0..n {
+			if adj[i*n+j] {
+				let pa = refIndex(got, nodes[i].Name)
+				let pb = refIndex(got, nodes[j].Name)
+				if pa < 0 || pb < 0 || pa >= pb {
+					return false
+				}
+			}
+		}
+	}
+	true
+}
+
+// nextState advances the draw generator of the law below.
+func nextState(state uint32) uint32 {
+	state*1664525 + 1013904223
+}
+
+// TaskOrderRunsAWriterBeforeItsReader: on drawn graphs (and the
+// folder, cycle and self cases spelled out first), Order runs a
+// writer before each reader of its files or folders, and a cycle
+// fails naming exactly its members, judged by the naive all-pairs
+// reference in checkGraph. It catches
+// task-order-folder-prefix-edge-dropped (a reader of "gen/" declared
+// before the writer of "gen/x.txt" would run first) and
+// task-order-cycle-returns-the-partial-order (a cyclic graph would
+// return the order built so far instead of failing Cycle).
+law TaskOrderRunsAWriterBeforeItsReader(seed uint8) {
+	let mut graphs = [][]Node{}
+	graphs = graphs.Append([]Node{
+		Node{Name: "reader", Argv: []string{}, Reads: []string{"gen/"}, Writes: []string{}, Vouched: false},
+		Node{Name: "writer", Argv: []string{}, Reads: []string{}, Writes: []string{"gen/out.txt"}, Vouched: false},
+	})
+	graphs = graphs.Append([]Node{
+		Node{Name: "reader", Argv: []string{}, Reads: []string{"./a.txt"}, Writes: []string{}, Vouched: true},
+		Node{Name: "writer", Argv: []string{}, Reads: []string{}, Writes: []string{"a.txt"}, Vouched: false},
+	})
+	graphs = graphs.Append([]Node{
+		Node{Name: "reader", Argv: []string{}, Reads: []string{"gen/"}, Writes: []string{}, Vouched: false},
+		Node{Name: "writer", Argv: []string{}, Reads: []string{}, Writes: []string{"genx/out.txt"}, Vouched: false},
+	})
+	graphs = graphs.Append([]Node{
+		Node{Name: "a", Argv: []string{}, Reads: []string{"b.txt"}, Writes: []string{"a.txt"}, Vouched: false},
+		Node{Name: "b", Argv: []string{}, Reads: []string{"a.txt"}, Writes: []string{"b.txt"}, Vouched: false},
+	})
+	graphs = graphs.Append([]Node{
+		Node{Name: "up", Argv: []string{}, Reads: []string{}, Writes: []string{"up.txt"}, Vouched: false},
+		Node{Name: "c1", Argv: []string{}, Reads: []string{"up.txt", "c3.txt"}, Writes: []string{"c1.txt"}, Vouched: false},
+		Node{Name: "c2", Argv: []string{}, Reads: []string{"c1.txt"}, Writes: []string{"c2.txt"}, Vouched: false},
+		Node{Name: "c3", Argv: []string{}, Reads: []string{"c2.txt"}, Writes: []string{"c3.txt"}, Vouched: false},
+		Node{Name: "down", Argv: []string{}, Reads: []string{"c1.txt"}, Writes: []string{"down.txt"}, Vouched: false},
+	})
+	graphs = graphs.Append([]Node{
+		Node{Name: "self", Argv: []string{}, Reads: []string{"self.txt"}, Writes: []string{"self.txt"}, Vouched: false},
+		Node{Name: "other", Argv: []string{}, Reads: []string{}, Writes: []string{"t.txt"}, Vouched: false},
+	})
+	graphs = graphs.Append([]Node{})
+	graphs = graphs.Append([]Node{
+		Node{Name: "only", Argv: []string{}, Reads: []string{"gen/"}, Writes: []string{"gen/x.txt"}, Vouched: false},
+	})
+	let mut ok = true
+	for g in graphs {
+		if !checkGraph(g) {
+			ok = false
+		}
+	}
+	let readPool = []string{"a.txt", "b.txt", "gen/", "gen/x.txt", "gen/y.txt", "src/", "src/main.txt", "./gen/"}
+	let writePool = []string{"a.txt", "b.txt", "gen/x.txt", "gen/y.txt", "genx/out.txt", "src/main.txt", "other.txt"}
+	let mut state = uint32(seed) + 1
+	for _ in 0..48 {
+		state = nextState(state)
+		let n = 2 + int(state%4)
+		let mut nodes = []Node{}
+		for i in 0..n {
+			state = nextState(state)
+			let nr = int(state % 3)
+			let mut reads = []string{}
+			for _ in 0..nr {
+				state = nextState(state)
+				reads = reads.Append(readPool[int(state%uint32(readPool.Len()))])
+			}
+			state = nextState(state)
+			let nw = int(state % 3)
+			let mut writes = []string{}
+			for _ in 0..nw {
+				state = nextState(state)
+				writes = writes.Append(writePool[int(state%uint32(writePool.Len()))])
+			}
+			state = nextState(state)
+			let vouched = int(state%2) == 0
+			let name = "n\(i)"
+			nodes = nodes.Append(Node{Name: name, Argv: []string{"run", name}, Reads: reads, Writes: writes, Vouched: vouched})
+		}
+		if !checkGraph(nodes) {
+			ok = false
+		}
+	}
+	ok
+}

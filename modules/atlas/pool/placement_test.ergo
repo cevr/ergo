@@ -1,0 +1,10 @@
+import github.com/cevr/ergo/modules/atlas/credential
+
+// placementForLaws is the placer the PoolPlacer laws run against: one empty pool over an in-memory store and a send that answers sent, since a placer's state is a ref and a provider needs a named context to be built.
+let placementForLaws = context {
+	PoolPlacer: lawPlacer(),
+}
+
+func lawPlacer() LivePlacer {
+	NewLivePlacer(credential.NewMemoryKeys(), func(attempt ProviderAttempt) ProviderReply { ProviderSent{"ok"} }, PlacerState{Registry: NewRegistry(), Ledger: NewInflightLedger(), Pushes: []OwnerPushSpec{}})
+}

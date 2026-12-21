@@ -1,0 +1,640 @@
+// A run of several packages, typed together: the tables a Go host writes
+// for each (EXT and FOREIGN, typedump's), their files, then binding in
+// import waves, loading each once and typing each with its imports'
+// loaded packages as its deps. exprdump and irdump read a corpus this way.
+
+import compiler/check/bind
+import compiler/check/expr
+import compiler/check/store
+import compiler/check/task
+import compiler/check/types
+import compiler/syntax
+import fs
+import option
+import slices
+import strconv
+import strings
+
+// Tables is what EXT and FOREIGN hold: the external kinds, the foreign
+// types, and the package's name and import path from FOREIGN's @pkg line
+// (a checked root's are main; a name of "" is a package whose name the
+// importer does not print).
+type Tables { Ext []types.Ext, Foreign []types.Foreign, PkgName string, PkgPath string }
+
+func bit(w string) int {
+	if w == "type" { 1 } else if w == "errors" { 2 } else if w == "uses" { 4 } else { 8 }
+}
+
+// TablesOf reads EXT's and FOREIGN's texts.
+func TablesOf(extText string, foreignText string) Tables {
+	let mut ext = []types.Ext{}
+	for line in strings.Split(extText, "\n") {
+		let parts = strings.Fields(line)
+		if parts.Len() != 2 {
+			continue
+		}
+		let mut ks = []int{}
+		for w in strings.Split(parts[1], ",") {
+			ks = ks.Append(bit(w))
+		}
+		ext = ext.Append(types.Ext{Head: parts[0], Kinds: ks})
+	}
+	let mut foreign = []types.Foreign{}
+	let mut pkgName = "main"
+	let mut pkgPath = "main"
+	for line in strings.Split(foreignText, "\n") {
+		let parts = strings.Fields(line)
+		if parts.Len() == 4 && parts[0] == "@pkg" {
+			pkgName = if parts[3] == "1" { parts[1] } else { "" }
+			pkgPath = parts[2]
+			continue
+		}
+		if parts.Len() != 6 {
+			continue
+		}
+		let n = strconv.Atoi(parts[2]) catch {
+		case _:
+			0
+		}
+		foreign = foreign.Append(types.Foreign{Qual: parts[0], Name: parts[1], Arity: n, Path: parts[3], Print: strings.ReplaceAll(parts[4], "^", " "), Key: parts[5], Variants: []int{}, VarArgs: [][]int{}})
+	}
+	Tables{Ext: ext, Foreign: types.WithUnions(foreign, foreignText), PkgName: pkgName, PkgPath: pkgPath}
+}
+
+// Unit is one package of a run: its tables, its files (Paths their
+// paths, in order), its import path and its folder.
+type Unit { Tab Tables, Files []bind.File, Paths []string, Path string, Dir string }
+
+// UnitOf is a package of the files at paths, parsed (files), with tables
+// tab; its import path is the tables' until the caller sets it.
+func UnitOf(tab Tables, files []bind.File, paths []string) Unit {
+	Unit{Tab: tab, Files: files, Paths: paths, Path: tab.PkgPath, Dir: if paths.Len() > 0 { Dir(paths[0]) } else { "." }}
+}
+
+// Outside is the interfaces of the packages the units import and do not
+// hold, loaded from std, transitively: each unit's, against its tables.
+func Outside(units []Unit, std string) []types.Iface needs fs.Files {
+	let mut held = []string{}
+	for u in units {
+		held = held.Append(u.Path)
+	}
+	let mut have = []types.Iface{}
+	for u in units {
+		let (h, o) = OutsideOne(bind.Imports(u.Files), u.Dir, u.Tab, held, have, std)
+		held = h
+		have = o
+	}
+	have
+}
+
+// OutsideOne is Outside's step for one unit, of imports, in folder dir,
+// with tables tab: held and have with the packages its imports reach that
+// held does not name, loaded from std, and their interfaces after have.
+func OutsideOne(imports []string, dir string, tab Tables, held []string, have []types.Iface, std string) ([]string, []types.Iface) needs fs.Files {
+	let (pkgs, _) = outsidePkgs(imports, dir, held, std)
+	if pkgs.Len() == 0 {
+		return (held, have)
+	}
+	let mut h = held
+	for p in pkgs {
+		h = h.Append(p.Path)
+	}
+	(h, Interfaces(pkgs, tab.Ext, tab.Foreign, have))
+}
+
+// OutsideUnitsOne is the packages imports (read in folder dir) reach that
+// held does not name, loaded from std as units with tables tab and not
+// yet prepared, and held with their paths: a caller prepares each
+// (Prepare) after the packages it imports, those of the run included, so
+// a type of a run's package it names (an alias's target) is that
+// package's, not an empty one.
+func OutsideUnitsOne(imports []string, dir string, tab Tables, held []string, std string) ([]string, []Unit) needs fs.Files {
+	let (pkgs, m) = outsidePkgs(imports, dir, held, std)
+	let mut h = held
+	let mut us = []Unit{}
+	for p in pkgs {
+		h = h.Append(p.Path)
+		us = us.Append(outsideUnit(p, FolderOf(p.Path, m, std), tab))
+	}
+	(h, us)
+}
+
+// OutsideUnits is the packages the units read (TypingPaths: the prelude,
+// the bases and their imports) reach that no unit is,
+// loaded from std (Imported), as units of the run: each with the tables of
+// the unit that first reaches it and its own path. A run holding them
+// binds and loads them with its own (LoadAll), so an importer types its
+// members against them (TypeAt); they are not typed or checked themselves.
+// Each is rooted at the folder it was loaded from (FolderOf), where its
+// single-file assets are read (FillAssets).
+func OutsideUnits(units []Unit, std string) []Unit needs fs.Files {
+	let mut held = []string{}
+	for u in units {
+		held = held.Append(u.Path)
+	}
+	let mut out = []Unit{}
+	for u in units {
+		let (pkgs, m) = outsidePkgs(typingPaths(u.Path, bind.Imports(u.Files)), u.Dir, held, std)
+		for p in pkgs {
+			held = held.Append(p.Path)
+			out = out.Append(outsideUnit(p, FolderOf(p.Path, m, std), u.Tab))
+		}
+	}
+	out
+}
+
+// outsideUnit is the package p, loaded from the folder dir, as a unit read
+// with the importer's tables tab.
+func outsideUnit(p task.Package, dir string, tab Tables) Unit {
+	let t = Tables{Ext: tab.Ext, Foreign: tab.Foreign, PkgName: p.Path[strings.LastIndex(p.Path, "/")+1 : p.Path.Len()], PkgPath: p.Path}
+	Unit{Tab: t, Files: p.Files, Paths: []string{}, Path: p.Path, Dir: dir}
+}
+
+// outsidePkgs is the packages imports reach that held does not (Imported),
+// with the module of dir they were found against.
+func outsidePkgs(imports []string, dir string, held []string, std string) ([]task.Package, option.Option[Module]) needs fs.Files {
+	if std == "" {
+		return ([]task.Package{}, option.None)
+	}
+	let mut need = false
+	for q in imports {
+		if !slices.Contains(held, q) {
+			need = true
+			break
+		}
+	}
+	if !need {
+		return ([]task.Package{}, option.None)
+	}
+	let m = ModuleOf(dir)
+	(Imported(imports, held, m, std), m)
+}
+
+// WithOutside is arts with the Arts of outside whose paths the package at
+// at reads (TypingPaths: the prelude and the bases, then its files'
+// imports) reach, transitively: a package reads only the outside
+// packages it reads, whichever unit loaded them first.
+func WithOutside(at string, files []bind.File, arts Map[string, option.Option[Art]], outside Map[string, option.Option[Art]]) Map[string, option.Option[Art]] {
+	let mut out = arts
+	let mut queue = typingPaths(at, bind.Imports(files))
+	let mut i = 0
+	for i < queue.Len() {
+		let path = queue[i]
+		i = i + 1
+		if isSome(out.Get(path)) {
+			continue
+		}
+		match outside.Get(path) {
+		case option.Some{Value: o}:
+			match o {
+			case option.Some{Value: a}:
+				out[path] = o
+				for q in store.ImportPaths(a.Dep.S) {
+					queue = queue.Append(q)
+				}
+			case option.None:
+			}
+		case option.None:
+		}
+	}
+	out
+}
+
+// WithOutsideBindsOutsideArts: the outside package a package reads
+// (here its import m/lib) is bound from outside into its arts, with
+// its Art, not an empty slot.
+law WithOutsideBindsOutsideArts() {
+	let units = streamUnits([]int{0, 0})
+	let stepped = Step(units[1], Map[string, option.Option[Art]]{}, []types.Iface{}, 1, true)
+	let mut outside = Map[string, option.Option[Art]]{}
+	outside["m/lib"] = stepped.A
+	let got = WithOutside("m/app", units[3].Files, Map[string, option.Option[Art]]{}, outside)
+	match got.Get("m/lib") {
+	case option.Some{Value: inner}:
+		isSome(inner)
+	case option.None:
+		false
+	}
+}
+
+// Program is a run's units bound and loaded: each loaded package (Loaded),
+// the unit it is (Units), any single-file embed.File assets resolved
+// for those units (Assets), and the rows of std's native.externs an
+// evaluator runs an extern with no native by (ExternRows, FillExternRows).
+type Program { Loaded []expr.Dep, Units []int, Assets []EmbeddedAsset, ExternRows Map[string, ExternBody] }
+
+// EmptyProgram is a run with no loaded package, unit or asset.
+func EmptyProgram() Program { Program{Loaded: []expr.Dep{}, Units: []int{}, Assets: []EmbeddedAsset{}, ExternRows: Map[string, ExternBody]{}} }
+
+// EmptyProgramIsEmpty: the empty program stays empty.
+law EmptyProgramIsEmpty() {
+	let p = EmptyProgram()
+	p.Loaded.Len() == 0 && p.Units.Len() == 0 && p.Assets.Len() == 0
+}
+
+// Typed is one package typed: its store, what Load made of it and the
+// typer's result.
+type Typed { S store.Store, K expr.Pkg, T expr.Typer }
+
+func isSome[T](o option.Option[T]) bool {
+	match o {
+	case option.Some[T]:
+		true
+	case option.None:
+		false
+	}
+}
+
+// LoadAll binds the units as package tasks (check/task: each binds
+// against its imports' frozen stores) and loads each once, its imports'
+// interfaces (types.Iface) done first (those of have0, the imports outside
+// the run) (S3d3, S3d12). Both run as jobs of task.Ready, up to threads at
+// once: a unit loads as soon as every unit of its import paths has
+// loaded; on an import cycle the lowest unit left loads against what is
+// done (OneAtATime). The result does not depend on threads; it is
+// loadAllSerial's (LoadAllAgreesWithSerial), except that of two units of
+// one path that a unit imports it reads the lower one where the serial
+// loop read the one loaded first.
+func LoadAll(units []Unit, have0 []types.Iface, threads int) Program {
+	let mut pkgs = []task.Package{}
+	let mut weights = []int{}
+	for u in units {
+		let p = task.Package{Path: u.Path, Files: u.Files}
+		pkgs = pkgs.Append(p)
+		weights = weights.Append(task.WeightOf(p))
+	}
+	let checked = task.Check(pkgs, threads)
+	let mut stores = []store.Store{}
+	let mut inputs = [][]int{}
+	for i, c in checked {
+		// Its importers reach it by its path; its own types are named
+		// by the path its tables give (main for a checked root).
+		let mut s = store.Of(c.Store)
+		store.SetPath(&s, units[i].Tab.PkgPath)
+		let mut own = []int{}
+		for path in store.ImportPaths(s) {
+			for j, u in units {
+				if u.Path == path && j != i && !slices.Contains(own, j) {
+					own = own.Append(j)
+				}
+			}
+		}
+		own = slices.Sort(own)
+		stores = stores.Append(s)
+		inputs = inputs.Append(own)
+	}
+	let out = task.Ready(inputs, weights, threads, task.OneAtATime, func(i int, ins []option.Option[unitLoad]) unitLoad {
+		let deps = loadDeps(stores[i], have0, ins)
+		let mut s = stores[i]
+		let k = expr.Load(&s, units[i].Files, checked[i].Uses, checked[i].Parents, units[i].Tab.Ext, units[i].Tab.Foreign, deps, units[i].Tab.PkgName == "")
+		// Its importers read it by its import path, which its types
+		// print with (a checked root's own path is main). Freeze from
+		// the bound declarations, not the separately loaded checker
+		// facts, so one package publishes each function provider at its
+		// import path exactly once.
+		let mut at = stores[i]
+		store.SetPath(&at, units[i].Path)
+		unitLoad{s: s, k: k, iface: types.Interface(at, k.Parsed, k.Kinds, k.Ext, units[i].Tab.Foreign, deps)}
+	})
+	let mut of = []int{}
+	for i in 0..checked.Len() {
+		of = of.Append(i)
+	}
+	// A Transform, not appends to a let mut, so each package's Pkg (its
+	// Ifaces shared with its importers' by loadDeps) is not copied.
+	let loaded = slices.Transform(of, func(i int) expr.Dep { expr.Dep{Path: checked[i].Path, S: out[i].s, K: out[i].k} })
+	Program{Loaded: loaded, Units: of, Assets: []EmbeddedAsset{}, ExternRows: Map[string, ExternBody]{}}
+}
+
+// LoadAllNamesOwnPathAndReadsImportersIface: a unit whose tables
+// name it main (a checked root) keeps that path on its own loaded
+// store, while its interface is named by its import path, which is
+// what an importer reads its declarations from, in LoadAll and in
+// loadAllSerial alike.
+law LoadAllNamesOwnPathAndReadsImportersIface() {
+	let lib0 = UnitOf(TablesOf("", "@pkg lib main 1\n"), []bind.File{parseBindFile("lib.ergo", "type Box { V int }\n\nfunc Make(x int) Box { Box{V: x} }\n")}, []string{"m/lib/lib.ergo"})
+	let lib = Unit{..lib0, Path: "m/lib"}
+	let app = UnitOf(TablesOf("", "@pkg app m/app 1\n"), []bind.File{parseBindFile("app.ergo", "import m/lib\n\nfunc App(x int) int { lib.Make(x).V }\n")}, []string{"m/app/app.ergo"})
+	let got = LoadAll([]Unit{app, lib}, []types.Iface{}, 1)
+	let serial = loadAllSerial([]Unit{app, lib}, []types.Iface{})
+	store.PathOf(got.Loaded[1].S) == "main" && ifaceHasDecl(got.Loaded[0].K.Ifaces, "m/lib", "Make") && ifaceHasDecl(serial.Loaded[0].K.Ifaces, "m/lib", "Make")
+}
+
+func ifaceHasDecl(ifaces []types.Iface, path string, name string) bool {
+	for ifc in ifaces {
+		if ifc.Path != path {
+			continue
+		}
+		for d in ifc.Decls {
+			if d.Name == name {
+				return true
+			}
+		}
+	}
+	false
+}
+
+// LoadAllAgreesWithSerial: on seeded programs, LoadAll on 1, 2 and 4
+// tasks loads every unit as loadAllSerial does: the same packages in the
+// same order, each typing (TypeAt) to the same types and diagnostics.
+law LoadAllAgreesWithSerial(picks []int, cyclic bool) {
+	let mut units = streamUnits(picks)
+	if cyclic {
+		// An import cycle, and a unit that imports it: they load one at
+		// a time, each against what is done.
+		units = units.Append(UnitOf(TablesOf("", "@pkg c1 m/c1 1\n"), []bind.File{parseBindFile("c1.ergo", "import m/c2\nimport m/lib\n\nfunc One() int { c2.Two() + lib.Make(1).V }\n")}, []string{"m/c1/c1.ergo"}))
+		units = units.Append(UnitOf(TablesOf("", "@pkg c2 m/c2 1\n"), []bind.File{parseBindFile("c2.ergo", "import m/c1\n\nfunc Two() int { c1.One() }\n")}, []string{"m/c2/c2.ergo"}))
+		units = units.Append(UnitOf(TablesOf("", "@pkg top m/top 1\n"), []bind.File{parseBindFile("top.ergo", "import m/c2\n\nfunc Top() int { c2.Two() }\n")}, []string{"m/top/top.ergo"}))
+	}
+	let want = loadAllSerial(units, []types.Iface{})
+	let mut ok = true
+	for threads in []int{1, 2, 4} {
+		let got = LoadAll(units, []types.Iface{}, threads)
+		ok = ok && got.Units == want.Units && got.Loaded.Len() == want.Loaded.Len()
+		for pos in 0..want.Loaded.Len() {
+			if !ok {
+				break
+			}
+			ok = got.Loaded[pos].Path == want.Loaded[pos].Path && typedEqual(TypeAt(got, pos), TypeAt(want, pos), want.Loaded[pos].Path)
+		}
+	}
+	ok
+}
+
+// loadDeps is Deps(s, have) where have is have0 and then the interfaces of
+// the loaded units of ins, in their order, without building have. The
+// list is a slices.Transform, not appends to a let mut: an element
+// entering a mut root is copied (types.md, Bindings 2), and an
+// interface is read by every importer, so a copy per import held each
+// package's interface once per importer (330 MB of the Expr corpus's
+// 822 MB live; FOUND-exprdump-memory (i)). Each importer shares it.
+func loadDeps(s store.Store, have0 []types.Iface, ins []option.Option[unitLoad]) []types.Iface {
+	slices.Transform(store.ImportPaths(s), func(path string) types.Iface { ifaceAt(path, have0, ins) })
+}
+
+// ifaceAt is the first interface of path in have0 and then in ins, or
+// an empty one.
+func ifaceAt(path string, have0 []types.Iface, ins []option.Option[unitLoad]) types.Iface {
+	for d in have0 {
+		if d.Path == path {
+			return d
+		}
+	}
+	for x in ins {
+		match x {
+		case option.Some[unitLoad] as l:
+			if l.Value.iface.Path == path {
+				return l.Value.iface
+			}
+		case option.None:
+		}
+	}
+	types.EmptyIface(path)
+}
+
+// unitLoad is a unit loaded: its store, what Load made of it and the
+// interface its importers read.
+type unitLoad { s store.Store, k expr.Pkg, iface types.Iface }
+
+// loadAllSerial is LoadAll as one loop on one task, the reference of
+// LoadAllAgreesWithSerial: passes in the units' order, each loading every
+// unit whose imports have loaded, against the interfaces of have0 and of
+// the units loaded before it; a pass that loads none loads the first unit
+// left.
+func loadAllSerial(units []Unit, have0 []types.Iface) Program {
+	let mut pkgs = []task.Package{}
+	for u in units {
+		pkgs = pkgs.Append(task.Package{Path: u.Path, Files: u.Files})
+	}
+	let checked = task.Check(pkgs, 1)
+	let mut stores = []store.Store{}
+	let mut have = have0
+	let mut done = []bool{}
+	let mut ks = []option.Option[expr.Pkg]{}
+	for i, c in checked {
+		// Its importers reach it by its path; its own types are named
+		// by the path its tables give (main for a checked root).
+		let mut s = store.Of(c.Store)
+		store.SetPath(&s, units[i].Tab.PkgPath)
+		stores = stores.Append(s)
+		done = done.Append(false)
+		ks = ks.Append(option.None)
+	}
+	// A pass loads the units whose imports in the program are all
+	// loaded; when none is ready (an import cycle), the first one left
+	// loads against what is done.
+	let mut left = units.Len()
+	for left > 0 {
+		let mut progress = false
+		for pass in 0..2 {
+			if progress {
+				break
+			}
+			for i, c in checked {
+				if isSome(ks[i]) || (pass == 1 && progress) {
+					continue
+				}
+				let mut ready = true
+				for path in store.ImportPaths(stores[i]) {
+					for j, u in units {
+						if u.Path == path && j != i && !done[j] {
+							ready = false
+						}
+					}
+				}
+				if pass == 0 && !ready {
+					continue
+				}
+				let deps = Deps(stores[i], have)
+				let mut s = stores[i]
+				let k = expr.Load(&s, units[i].Files, c.Uses, c.Parents, units[i].Tab.Ext, units[i].Tab.Foreign, deps, units[i].Tab.PkgName == "")
+				// Its importers read it by its import path, which its
+				// types print with (a checked root's own path is main).
+				// Freeze from the bound declarations, not the separately
+				// loaded checker facts, so one package publishes each
+				// function provider at its import path exactly once.
+				let mut at = stores[i]
+				store.SetPath(&at, units[i].Path)
+				have = have.Append(types.Interface(at, k.Parsed, k.Kinds, k.Ext, units[i].Tab.Foreign, deps))
+				done[i] = true
+				stores[i] = s
+				ks[i] = option.Some[expr.Pkg]{Value: k}
+				left = left - 1
+				progress = true
+			}
+		}
+	}
+	let mut loaded = []expr.Dep{}
+	let mut of = []int{}
+	for i, c in checked {
+		match ks[i] {
+		case option.Some[expr.Pkg] as k:
+			loaded = loaded.Append(expr.Dep{Path: c.Path, S: stores[i], K: k.Value})
+			of = of.Append(i)
+		case option.None:
+		}
+	}
+	Program{Loaded: loaded, Units: of, Assets: []EmbeddedAsset{}, ExternRows: Map[string, ExternBody]{}}
+}
+
+func hasDep(deps []expr.Dep, path string) bool {
+	for e in deps {
+		if e.Path == path {
+			return true
+		}
+	}
+	false
+}
+
+func isBootstrapStd(path string) bool {
+	path == "collections" || path == "option" || path == "core"
+}
+
+// TypeAt types the program's i-th loaded package with its imports'
+// loaded packages as its deps (and the prelude's, every package's: its
+// Append, Get, Put and Delete are functions on slices and Maps; types.md,
+// Methods 7). A caller that writes each package as it is typed holds one
+// typing at a time.
+func TypeAt(p Program, i int) Typed { typeAt(p, i, false) }
+
+// TypeWholeAt is TypeAt with each package below its imports whole, as
+// LoadAll loaded it (with its uses, bound files and syntax), where TypeAt
+// holds it as expr.Reached: for a caller that walks a dep's function
+// bodies. Its deps are TypeAt's, path for path in the same positions.
+func TypeWholeAt(p Program, i int) Typed { typeAt(p, i, true) }
+
+// TypeWholeAtHoldsWholeDeps: on seeded programs, every dep of
+// TypeWholeAt has the path and position of TypeAt's and is whole (its
+// files hold their syntax), a package below the imports among them, and
+// the package types the same.
+law TypeWholeAtHoldsWholeDeps(picks []int) {
+	let p = LoadAll(streamUnits(picks), []types.Iface{}, 1)
+	let mut replaced = 0
+	for i in 0..p.Loaded.Len() {
+		let t = TypeAt(p, i)
+		let w = TypeWholeAt(p, i)
+		if w.K.Deps.Len() != t.K.Deps.Len() || !typedEqual(t, w, p.Loaded[i].Path) {
+			return false
+		}
+		for pos, d in w.K.Deps {
+			if d.Path != t.K.Deps[pos].Path || !holdsSyntax(d) {
+				return false
+			}
+			if !holdsSyntax(t.K.Deps[pos]) {
+				replaced = replaced + 1
+			}
+		}
+	}
+	replaced > 0
+}
+
+// TypeAtDepsCarryImportsAndPrelude: typing a package gives it the
+// prelude and each of its imports' loaded packages as its deps, so
+// their members are typed with it.
+law TypeAtDepsCarryImportsAndPrelude() {
+	let p = LoadAll(streamUnits([]int{0, 0}), []types.Iface{}, 1)
+	let t = TypeAt(p, 3)
+	depHasPath(t.K.Deps, "prelude") && depHasPath(t.K.Deps, "m/lib") && depHasPath(t.K.Deps, "m/mid")
+}
+
+func depHasPath(deps []expr.Dep, path string) bool {
+	for e in deps {
+		if e.Path == path {
+			return true
+		}
+	}
+	false
+}
+
+func holdsSyntax(d expr.Dep) bool {
+	if d.K.Files.Len() == 0 {
+		return false
+	}
+	for f in d.K.Files {
+		if syntax.NumNodes(f.Parsed.Tree) == 0 {
+			return false
+		}
+	}
+	true
+}
+
+func typeAt(p Program, i int, whole bool) Typed {
+	let d = p.Loaded[i]
+	// The deps and the reached packages by their index in p.Loaded, then
+	// a Transform each: a Dep appended to a let mut is copied (types.md,
+	// Bindings 2), its whole Pkg and store, once per package typed
+	// (checkdump -program reached its memory bound in CloneDep here).
+	let mut at = []int{}
+	for j, e in p.Loaded {
+		if e.Path == "prelude" && d.Path != "prelude" {
+			if !isBootstrapStd(d.Path) {
+				at = at.Append(j)
+			}
+			break
+		}
+	}
+	if !isBootstrapStd(d.Path) {
+		for base in []string{"option", "collections", "core"} {
+			if base == d.Path {
+				continue
+			}
+			for j, e in p.Loaded {
+				if e.Path == base && !hasAt(p, at, base) {
+					at = at.Append(j)
+					break
+				}
+			}
+		}
+	}
+	for path in store.ImportPaths(d.S) {
+		if hasAt(p, at, path) {
+			continue
+		}
+		for j, e in p.Loaded {
+			if e.Path == path {
+				at = at.Append(j)
+				break
+			}
+		}
+	}
+	// And the packages below its imports that it does not import (their
+	// closure): the types it meets through them (types.WithReach).
+	let mut below = []int{}
+	let mut n = 0
+	for n < at.Len()+below.Len() {
+		let e = if n < at.Len() { at[n] } else { below[n-at.Len()] }
+		n = n + 1
+		for path in store.ImportPaths(p.Loaded[e].S) {
+			if path == d.Path || hasAt(p, at, path) || hasAt(p, below, path) {
+				continue
+			}
+			for j, f in p.Loaded {
+				if f.Path == path {
+					below = below.Append(j)
+					break
+				}
+			}
+		}
+	}
+	let deps = slices.Transform(at, func(j int) expr.Dep { p.Loaded[j] })
+	// What k reads of a reached package (facts, functions, roles), not
+	// its uses, bound files or deps: every package's typing holds its
+	// whole closure, each with its own. Whole (TypeWholeAt) for a caller
+	// that walks its bodies.
+	let reach = slices.Transform(below, func(j int) expr.Dep { if whole { p.Loaded[j] } else { expr.Dep{..p.Loaded[j], K: expr.Reached(p.Loaded[j].K)} } })
+	let mut s = d.S
+	let k = expr.WithReachDeps(expr.WithDeps(d.K, deps), reach)
+	let t = expr.Check(&s, k)
+	Typed{S: s, K: k, T: t}
+}
+
+// hasAt is whether one of the loaded packages p.Loaded[j], j in at, is
+// the package at path.
+func hasAt(p Program, at []int, path string) bool {
+	for j in at {
+		if p.Loaded[j].Path == path {
+			return true
+		}
+	}
+	false
+}

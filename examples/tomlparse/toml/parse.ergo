@@ -1,0 +1,525 @@
+import text
+import option
+import slices
+import strconv
+import strings
+import utf8
+
+// Duplicate is a key the text defines twice: where the second definition
+// names it, and the key as a dotted path from the root.
+type Duplicate { Offset int, Line int, Col int, Key string }
+
+// Clash is a key the text uses as what it is not: a table as an array of
+// tables, a value as a table, a header's table extended by dotted keys.
+type Clash { Offset int, Line int, Col int, Key string, Why string }
+
+// Form is what a node of the builder holds.
+type Form = Leaf | Items | Keys | Elements
+
+// Leaf: a scalar, in the node's val.
+type Leaf {}
+
+// Items: an array; its elements are the nodes below it, in order.
+type Items {}
+
+// Keys: a table; its members are the nodes below it, in order.
+type Keys {}
+
+// Elements: an array of tables; its tables are the nodes below it.
+type Elements {}
+
+// node is a key, an array element or a table of an array of tables, as
+// the builder holds it: its parent's id, its name, its definition so far,
+// what it holds, and for an array of tables the id of its last table.
+type node { parent int, name string, shape Shape, form Form, val Value, last int }
+
+// slot is the key name in the table node parent.
+type slot { parent int, name string }
+
+// Seg is one key of a dotted key and the offset of its first byte.
+type Seg { Name string, At int }
+
+// builder is the text, the offset of the next byte, how deep arrays and
+// inline tables nest there, the nodes so far (the root table is node 0),
+// the index of the keys of each table, and the table and its dotted path
+// that the last header opened.
+type builder {
+	src   string,
+	pos   int,
+	depth int,
+	nodes []node,
+	index Map[slot, int],
+	table int,
+	path  string,
+}
+
+// Parse is the root table of the TOML text src.
+func Parse(src string) Value fails text.Malformed | Duplicate | Clash {
+	let mut b = builder{src: src, pos: 0, depth: 0, nodes: []node{}, index: Map[slot, int]{}, table: 0, path: ""}
+	try checkUTF8(&b)
+	if strings.HasPrefix(src, "\uFEFF") {
+		b.pos = 3
+	}
+	b.nodes = b.nodes.Append(node{parent: -1, name: "", shape: Header, form: Keys, val: Bool{B: false}, last: 0})
+	for {
+		blank(&b)
+		if b.pos >= b.src.Len() {
+			break
+		}
+		let c = b.src[b.pos]
+		if c == '[' {
+			try header(&b)
+		} else if c != '#' && c != '\n' && c != '\r' {
+			try keyval(&b, b.table, b.path)
+		}
+		try endLine(&b)
+	}
+	tree(&b)
+}
+
+// parseRefused says whether Parse refuses src, as a test reads it.
+func parseRefused(src string) bool {
+	let _ = Parse(src) catch {
+	case text.Malformed, Duplicate, Clash:
+		return true
+	}
+	false
+}
+
+func fail(b mut builder, at int, reason string) text.Malformed { text.Locate(b.src, at, reason) }
+
+// found is how a failure names the byte at offset at.
+func found(b mut builder, at int) string {
+	if at >= b.src.Len() {
+		return "the end"
+	}
+	strconv.Quote(strings.Slice(b.src, at, at+1))
+}
+
+// checkUTF8 fails at the first byte of src that is not UTF-8.
+func checkUTF8(b mut builder) fails text.Malformed {
+	let mut i = 0
+	for i < b.src.Len() {
+		if b.src[i] < 0x80 {
+			i += 1
+			continue
+		}
+		let d = utf8.DecodeRuneInString(strings.Slice(b.src, i, b.src.Len()))
+		if d.Size == 1 {
+			return fail(b, i, "a byte that is not UTF-8")
+		}
+		i += d.Size
+	}
+}
+
+// NonUTF8TextIsRefused: a byte that is not UTF-8, even inside a string
+// the rest of the grammar would read, is refused.
+test NonUTF8TextIsRefused {
+	let mut b = strings.NewBuilder()
+	b.WriteString("a = \"")
+	b.WriteByte(0xC3)
+	b.WriteString("\"\n")
+	assert parseRefused(b.String())
+}
+
+// blank moves past spaces and tabs.
+func blank(b mut builder) {
+	for b.pos < b.src.Len() && (b.src[b.pos] == ' ' || b.src[b.pos] == '\t') {
+		b.pos += 1
+	}
+}
+
+// control says whether c may not stand in a comment or a string: a
+// control character other than tab, or DEL.
+func control(c byte) bool { (c < 0x20 && c != '\t') || c == 0x7f }
+
+// comment moves past a comment that starts at the next byte, up to the
+// end of its line.
+func comment(b mut builder) fails text.Malformed {
+	b.pos += 1
+	for b.pos < b.src.Len() {
+		let c = b.src[b.pos]
+		if c == '\n' || (c == '\r' && b.pos+1 < b.src.Len() && b.src[b.pos+1] == '\n') {
+			return
+		}
+		if control(c) {
+			return fail(b, b.pos, "a control character in a comment")
+		}
+		b.pos += 1
+	}
+}
+
+// newline moves past a newline at the next byte, and says whether there
+// was one.
+func newline(b mut builder) bool {
+	if b.pos < b.src.Len() && b.src[b.pos] == '\n' {
+		b.pos += 1
+		return true
+	}
+	if b.pos+1 < b.src.Len() && b.src[b.pos] == '\r' && b.src[b.pos+1] == '\n' {
+		b.pos += 2
+		return true
+	}
+	false
+}
+
+// endLine moves past the rest of a line: blanks, a comment, and the
+// newline or the end of the text.
+func endLine(b mut builder) fails text.Malformed {
+	blank(b)
+	if b.pos < b.src.Len() && b.src[b.pos] == '#' {
+		try comment(b)
+	}
+	if b.pos >= b.src.Len() || newline(b) {
+		return
+	}
+	fail(b, b.pos, "expected the end of the line, found "+found(b, b.pos))
+}
+
+// bare says whether c may stand in a bare key.
+func bare(c byte) bool {
+	(c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || (c >= '0' && c <= '9') || c == '_' || c == '-'
+}
+
+// key reads a dotted key: one key or more, joined by dots.
+func key(b mut builder) []Seg fails text.Malformed {
+	let mut segs = []Seg{}
+	for {
+		let at = b.pos
+		if b.pos >= b.src.Len() {
+			return fail(b, b.pos, "expected a key, found the end")
+		}
+		let c = b.src[b.pos]
+		if c == '"' {
+			if strings.HasPrefix(strings.Slice(b.src, b.pos, b.src.Len()), "\"\"\"") {
+				return fail(b, b.pos, "a key cannot be a multi-line string")
+			}
+			segs = segs.Append(Seg{Name: try basic(b), At: at})
+		} else if c == '\'' {
+			if strings.HasPrefix(strings.Slice(b.src, b.pos, b.src.Len()), "'''") {
+				return fail(b, b.pos, "a key cannot be a multi-line string")
+			}
+			segs = segs.Append(Seg{Name: try literal(b), At: at})
+		} else if bare(c) {
+			let mut i = b.pos
+			for i < b.src.Len() && bare(b.src[i]) {
+				i += 1
+			}
+			segs = segs.Append(Seg{Name: strings.Slice(b.src, b.pos, i), At: at})
+			b.pos = i
+		} else {
+			return fail(b, b.pos, "expected a key, found "+found(b, b.pos))
+		}
+		blank(b)
+		if b.pos >= b.src.Len() || b.src[b.pos] != '.' {
+			return segs
+		}
+		b.pos += 1
+		blank(b)
+	}
+}
+
+// Shown is a key as a failure names it: bare when it can be, else quoted.
+func Shown(name string) string {
+	if name.Len() == 0 {
+		return "\"\""
+	}
+	for i in 0..name.Len() {
+		if !bare(name[i]) {
+			return Quoted(name)
+		}
+	}
+	name
+}
+
+func joined(path string, name string) string {
+	if path.Len() == 0 {
+		return Shown(name)
+	}
+	path + "." + Shown(name)
+}
+
+// add puts a node below parent and is its id.
+func add(b mut builder, parent int, name string, shape Shape, form Form) int {
+	b.nodes = b.nodes.Append(node{parent: parent, name: name, shape: shape, form: form, val: Bool{B: false}, last: 0})
+	b.nodes.Len() - 1
+}
+
+// touch is the use u of the key seg in the table node parent, by the
+// machine Definition: the node of the key, made when it is new, or the
+// table it leads into (the last table of an array of tables, or the table
+// that Append adds). shown is the key's dotted path.
+func touch(b mut builder, parent int, seg Seg, u Use, shown string) int fails Duplicate | Clash {
+	let at = slot{parent: parent, name: seg.Name}
+	let mut id = -1
+	let mut s Shape = Absent
+	match b.index.Get(at) {
+	case option.Some[int] as f:
+		id = f.Value
+		s = b.nodes[id].shape
+	case option.None:
+	}
+	let next = Define(s, u) catch {
+	case Twice:
+		let where = text.Locate(b.src, seg.At, "")
+		return Duplicate{Offset: seg.At, Line: where.Line, Col: where.Col, Key: shown}
+	case Conflict as c:
+		let where = text.Locate(b.src, seg.At, "")
+		return Clash{Offset: seg.At, Line: where.Line, Col: where.Col, Key: shown, Why: c.Why}
+	}
+	if id < 0 {
+		let form = match u {
+		case Append:
+			Elements
+		case Set:
+			Leaf
+		case Pass, Open, Dot:
+			Keys
+		}
+		id = add(b, parent, seg.Name, next, form)
+		b.index = b.index.Put(at, id)
+	} else if next != s {
+		let mut n = b.nodes[id]
+		n.shape = next
+		b.nodes[id] = n
+	}
+	match u {
+	case Append:
+		let t = add(b, id, "", Header, Keys)
+		let mut n = b.nodes[id]
+		n.last = t
+		b.nodes[id] = n
+		t
+	case Pass:
+		if b.nodes[id].form == Elements { b.nodes[id].last } else { id }
+	case Open, Dot, Set:
+		id
+	}
+}
+
+// header reads a [table] or [[array of tables]] header and makes its
+// table the one that key/value pairs go to.
+func header(b mut builder) fails text.Malformed | Duplicate | Clash {
+	let tables = b.pos+1 < b.src.Len() && b.src[b.pos+1] == '['
+	b.pos += if tables { 2 } else { 1 }
+	blank(b)
+	let segs = try key(b)
+	let close = if tables { "]]" } else { "]" }
+	if !strings.HasPrefix(strings.Slice(b.src, b.pos, b.src.Len()), close) {
+		return fail(b, b.pos, "expected '"+close+"', found "+found(b, b.pos))
+	}
+	b.pos += close.Len()
+	let mut at = 0
+	let mut shown = ""
+	for i, seg in segs {
+		shown = joined(shown, seg.Name)
+		let u Use = if i < segs.Len()-1 { Pass } else if tables { Append } else { Open }
+		at = try touch(b, at, seg, u, shown)
+	}
+	b.table = at
+	b.path = shown
+}
+
+// keyval reads a key/value pair into the table node table, whose dotted
+// path is path.
+func keyval(b mut builder, table int, path string) fails text.Malformed | Duplicate | Clash {
+	let segs = try key(b)
+	if b.pos >= b.src.Len() || b.src[b.pos] != '=' {
+		return fail(b, b.pos, "expected '=' after a key, found "+found(b, b.pos))
+	}
+	b.pos += 1
+	blank(b)
+	let mut at = table
+	let mut shown = path
+	for i, seg in segs {
+		shown = joined(shown, seg.Name)
+		let u Use = if i < segs.Len()-1 { Dot } else { Set }
+		at = try touch(b, at, seg, u, shown)
+	}
+	try value(b, at, shown)
+}
+
+// value reads the value at the next byte into the node id, whose dotted
+// path is shown.
+func value(b mut builder, id int, shown string) fails text.Malformed | Duplicate | Clash {
+	if b.pos >= b.src.Len() {
+		return fail(b, b.pos, "expected a value, found the end")
+	}
+	let c = b.src[b.pos]
+	match c {
+	case '"':
+		leaf(b, id, Str{S: try basic(b)})
+	case '\'':
+		leaf(b, id, Str{S: try literal(b)})
+	case '[':
+		try array(b, id, shown)
+	case '{':
+		try inline(b, id, shown)
+	case 't':
+		try word(b, "true")
+		leaf(b, id, Bool{B: true})
+	case 'f':
+		try word(b, "false")
+		leaf(b, id, Bool{B: false})
+	case _:
+		if c == '+' || c == '-' || c == 'i' || c == 'n' || (c >= '0' && c <= '9') {
+			leaf(b, id, try scalar(b))
+		} else {
+			return fail(b, b.pos, "expected a value, found "+found(b, b.pos))
+		}
+	}
+}
+
+func leaf(b mut builder, id int, v Value) {
+	let mut n = b.nodes[id]
+	n.val = v
+	b.nodes[id] = n
+}
+
+func reform(b mut builder, id int, f Form) {
+	let mut n = b.nodes[id]
+	n.form = f
+	b.nodes[id] = n
+}
+
+// word moves past the literal w, which must end there.
+func word(b mut builder, w string) fails text.Malformed {
+	if !strings.HasPrefix(strings.Slice(b.src, b.pos, b.src.Len()), w) {
+		return fail(b, b.pos, "expected a value, found "+found(b, b.pos))
+	}
+	b.pos += w.Len()
+	try ended(b, b.pos)
+}
+
+// ended fails unless a value may end at offset at: at the end of the
+// text, a blank, a newline, a comma, a closing bracket or a comment.
+func ended(b mut builder, at int) fails text.Malformed {
+	if at >= b.src.Len() {
+		return
+	}
+	match b.src[at] {
+	case ' ', '\t', '\n', '\r', ',', ']', '}', '#':
+	case _:
+		return fail(b, at, "expected the end of a value, found "+found(b, at))
+	}
+}
+
+// enter opens an array or an inline table: one level deeper, at most
+// MaxDepth.
+func enter(b mut builder) fails text.Malformed {
+	b.depth += 1
+	if b.depth > MaxDepth {
+		return fail(b, b.pos, "nesting deeper than \(MaxDepth)")
+	}
+	b.pos += 1
+}
+
+// fill moves past what may stand between the values of an array: blanks,
+// newlines and comments.
+func fill(b mut builder) fails text.Malformed {
+	for {
+		blank(b)
+		if b.pos < b.src.Len() && b.src[b.pos] == '#' {
+			try comment(b)
+		}
+		if !newline(b) {
+			return
+		}
+	}
+}
+
+// array reads an array after its [ into the node id.
+func array(b mut builder, id int, shown string) fails text.Malformed | Duplicate | Clash {
+	try enter(b)
+	reform(b, id, Items)
+	for {
+		try fill(b)
+		if b.pos < b.src.Len() && b.src[b.pos] == ']' {
+			b.pos += 1
+			b.depth -= 1
+			return
+		}
+		let item = add(b, id, "", Closed, Leaf)
+		try value(b, item, shown)
+		try fill(b)
+		if b.pos < b.src.Len() && b.src[b.pos] == ',' {
+			b.pos += 1
+			continue
+		}
+		if b.pos < b.src.Len() && b.src[b.pos] == ']' {
+			b.pos += 1
+			b.depth -= 1
+			return
+		}
+		return fail(b, b.pos, "expected ',' or ']', found "+found(b, b.pos))
+	}
+}
+
+// inline reads an inline table after its { into the node id. Its keys
+// need no closing when it ends: the node id is Closed (Set made it), and
+// every later use reaches them only through it.
+func inline(b mut builder, id int, shown string) fails text.Malformed | Duplicate | Clash {
+	try enter(b)
+	reform(b, id, Keys)
+	blank(b)
+	if b.pos < b.src.Len() && b.src[b.pos] == '}' {
+		b.pos += 1
+		b.depth -= 1
+		return
+	}
+	for {
+		try keyval(b, id, shown)
+		blank(b)
+		if b.pos < b.src.Len() && b.src[b.pos] == ',' {
+			b.pos += 1
+			blank(b)
+			continue
+		}
+		if b.pos < b.src.Len() && b.src[b.pos] == '}' {
+			b.pos += 1
+			b.depth -= 1
+			return
+		}
+		return fail(b, b.pos, "expected ',' or '}', found "+found(b, b.pos))
+	}
+}
+
+// tree is the root table the builder's nodes make.
+func tree(b mut builder) Value {
+	let n = b.nodes.Len()
+	let mut first = slices.Repeat([]int{0}, n+1)
+	for id in 1..n {
+		first[b.nodes[id].parent+1] += 1
+	}
+	for k in 0..n {
+		first[k+1] += first[k]
+	}
+	let mut next = slices.Clone(first)
+	let mut kids = slices.Repeat([]int{0}, n)
+	for id in 1..n {
+		let p = b.nodes[id].parent
+		kids[next[p]] = id
+		next[p] += 1
+	}
+	build(b, first, kids, 0)
+}
+
+func build(b mut builder, first []int, kids []int, id int) Value {
+	let n = b.nodes[id]
+	match n.form {
+	case Leaf:
+		n.val
+	case Items, Elements:
+		let mut items = []Value{}
+		for k in first[id]..first[id+1] {
+			items = items.Append(build(b, first, kids, kids[k]))
+		}
+		Array{Items: items}
+	case Keys:
+		let mut members = []Member{}
+		for k in first[id]..first[id+1] {
+			members = members.Append(Member{Key: b.nodes[kids[k]].name, Val: build(b, first, kids, kids[k])})
+		}
+		Table{Members: members}
+	}
+}

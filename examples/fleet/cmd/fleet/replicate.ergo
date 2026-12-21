@@ -1,0 +1,59 @@
+import fs
+import io
+import os
+import strings
+
+// replicate is the case of a node's death after its last
+// acknowledgement, on the file store in dir:
+//   - A serves c at epoch 1 and acknowledges n writes, w1 to wn, each a
+//     row committed to its SQLite database and shipped as the pages of
+//     that commit, read from the write-ahead log's tail;
+//   - A is killed with SIGKILL after the acknowledgement of wn, while it
+//     holds c. The signal goes to the group of the one process this
+//     started;
+//   - B waits out A's lease, takes c over at epoch 2, installs the base it
+//     restored from the epoch chain as its database, and finds all n rows
+//     there, the database whole by SQLite's integrity check;
+//   - the chain of epoch 2, installed as a database of its own, reads them
+//     back too.
+// With n past nine, the segments' order in the bucket is the order of
+// their zero-padded slots, not of their names unpadded.
+// It waits only on events: a line on a node's standard output, or its
+// exit.
+//
+// Why real processes and not tasks: the claim is that what a node
+// acknowledged survives the node, and the node's death is SIGKILL, which
+// gives it no moment to flush, close or checkpoint its database. Only a
+// killed process leaves its database and log as a crash leaves them, and
+// only a second process restores from the files of the store as another
+// machine would, through the kernel and not a shared memory. The harness
+// runs the case under its memory limit, which the node processes inherit.
+func replicate(files fs.Host, dir string, n int) fails os.Exit needs os.Ambient | io.Console | go.Foreign {
+	let mut ids = []string{}
+	let mut args = []string{"serve", dir, "a", "a", "hold"}
+	for i in 1..n+1 {
+		ids = ids.Append("w\(i)")
+		args = args.Append("w\(i)")
+	}
+	if n < 1 {
+		return fail("replicate takes a count of 1 or more")
+	}
+	let last = "acked " + ids[n-1] + " "
+	let a = try node(args)
+	for l in a.Lines() {
+		io.Console.Println("a: " + l.Text)
+		if strings.HasPrefix(l.Text, last) {
+			break
+		}
+	}
+	io.Console.Println("a: killed with SIGKILL (status \(a.Stop()))")
+
+	let b = try node([]string{"serve", dir, "b", "b", "exit"})
+	for l in b.Lines() {
+		io.Console.Println("b: " + l.Text)
+	}
+	io.Console.Println("b: exited \(b.Wait())")
+
+	let rows = try readBack(files, dir)
+	io.Console.Println("acknowledged writes read back: \(if strings.Join(rows, " ") == strings.Join(ids, " ") { n } else { 0 }) of \(n), in order")
+}

@@ -1,0 +1,5 @@
+// want S101
+type Fault {}
+func fallible() fails Fault      { return Fault{} }
+func identity(value Fault) Fault { return value }
+func main() needs Console        { Console.Println("\(identity(Fault{}))") }

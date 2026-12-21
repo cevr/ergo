@@ -1,0 +1,332 @@
+// The laws of the generated R2 and DNS clients over the in-memory account
+// (cloud.ergo): the contexts the clients' own repeatable and idempotent
+// laws run under, and one law per operation family that drives the whole
+// wire path (path, method, query, header, body, envelope, decode).
+
+import github.com/cevr/ergo/modules/cloudflare/cf
+import github.com/cevr/ergo/modules/cloudflare/dns
+import github.com/cevr/ergo/modules/cloudflare/r2
+import config
+import json
+import http
+import option
+import strconv
+
+let clientToken = "cf-memory-token"
+
+// onClients is the context the generated clients' own laws run under:
+// each client over the default fake, which answers GET and DELETE with
+// Cloudflare's 404 for a name it never stored, so two calls give one
+// outcome.
+let onClients = context {
+	r2.R2:   r2.New(New(config.NewRedacted(clientToken))),
+	dns.DNS: dns.New(New(config.NewRedacted(clientToken))),
+}
+
+// fake is a client of the account c.
+func fake(c Cloud) Memory {
+	NewWithHandler(config.NewRedacted(clientToken), func(r http.Request) http.Response needs http.Streaming { Handle(c, r) })
+}
+
+func createBucket(on r2.Api, req r2.CreateBucketRequest) option.Option[r2.CreateBucketResponse] {
+	let out = r2.CreateBucket(on, req) catch {
+	case cf.AuthError | cf.RateLimited | cf.NotFound | cf.Conflict | cf.ValidationError | cf.ServerError | cf.MalformedEnvelope | http.RequestFailed:
+		return option.None
+	}
+	option.Some{out}
+}
+
+func getBucket(on r2.Api, name string) option.Option[r2.GetBucketResponse] {
+	let out = r2.GetBucket(on, r2.NewGetBucketRequest("acc", name)) catch {
+	case cf.AuthError | cf.RateLimited | cf.NotFound | cf.Conflict | cf.ValidationError | cf.ServerError | cf.MalformedEnvelope | http.RequestFailed:
+		return option.None
+	}
+	option.Some{out}
+}
+
+func deleteBucket(on r2.Api, name string) option.Option[r2.DeleteBucketResponse] {
+	let out = r2.DeleteBucket(on, r2.NewDeleteBucketRequest("acc", name)) catch {
+	case cf.AuthError | cf.RateLimited | cf.NotFound | cf.Conflict | cf.ValidationError | cf.ServerError | cf.MalformedEnvelope | http.RequestFailed:
+		return option.None
+	}
+	option.Some{out}
+}
+
+func listBuckets(on r2.Api, req r2.ListBucketsRequest) option.Option[r2.ListBucketsResponse] {
+	let out = r2.ListBuckets(on, req) catch {
+	case cf.AuthError | cf.RateLimited | cf.NotFound | cf.Conflict | cf.ValidationError | cf.ServerError | cf.MalformedEnvelope | http.RequestFailed:
+		return option.None
+	}
+	option.Some{out}
+}
+
+// getBucketCode is the Cloudflare error code a get of a bucket fails
+// with: None when it does not fail NotFound.
+func getBucketCode(on r2.Api, name string) option.Option[int] {
+	let _ = r2.GetBucket(on, r2.NewGetBucketRequest("acc", name)) catch {
+	case cf.NotFound as e:
+		return option.Some{e.Code}
+	case cf.AuthError | cf.RateLimited | cf.Conflict | cf.ValidationError | cf.ServerError | cf.MalformedEnvelope | http.RequestFailed:
+		return option.None
+	}
+	option.None
+}
+
+// R2BucketLives: a bucket created with a location hint and a jurisdiction
+// is read back with them, is the one bucket a filtered listing finds, and
+// is gone (404 NotFound, code 10006) after it is deleted.
+law R2BucketLives(n int) {
+	let name = "bk-" + strconv.Itoa(n)
+	let on = r2.New(fake(NewCloud()))
+	let hint = r2.BucketsCreateRequestLocationHintEeur
+	let jur = r2.BucketsCreateRequestCfR2JurisdictionEu
+	let req = r2.CreateBucketRequest{..r2.NewCreateBucketRequest("acc", name), LocationHint: option.Some{hint}, Jurisdiction: option.Some{jur}}
+	let made = createBucket(on, req)
+	let createdOk = match made {
+	case option.Some{out}:
+		out.Name == option.Some{name} && out.Location == option.Some{r2.BucketsCreateResponseLocationEeur}
+	case option.None:
+		false
+	}
+	let read = getBucket(on, name)
+	let readOk = match read {
+	case option.Some{b}:
+		b.Name == option.Some{name} && b.Jurisdiction == option.Some{r2.BucketsGetResponseJurisdictionEu} && b.CreationDate == option.Some{created}
+	case option.None:
+		false
+	}
+	let found = listBuckets(on, r2.ListBucketsRequest{..r2.NewListBucketsRequest("acc"), NameContains: option.Some{name}})
+	let listedOk = match found {
+	case option.Some{out}:
+		out.Buckets.Len() == 1 && out.Buckets[0].Name == option.Some{name}
+	case option.None:
+		false
+	}
+	let deleted = match deleteBucket(on, name) {
+	case option.Some:
+		true
+	case option.None:
+		false
+	}
+	createdOk && readOk && listedOk && deleted && getBucketCode(on, name) == option.Some{10006}
+}
+
+// pad3 is n in three digits, so the names a law makes sort in the order
+// it makes them.
+func pad3(n int) string {
+	let s = strconv.Itoa(n)
+	if s.Len() == 1 {
+		return "00" + s
+	}
+	if s.Len() == 2 {
+		return "0" + s
+	}
+	s
+}
+
+// R2PagesFollowTheCursor: three buckets listed one at a time give three
+// pages, each page's next cursor the previous page's last name, and the
+// last page no cursor; a name filter finds one of the three.
+law R2PagesFollowTheCursor(n int) {
+	let on = r2.New(fake(NewCloud()))
+	let base = (n%900 + 900) % 900
+	let first = "bp-" + pad3(base)
+	let second = "bp-" + pad3(base+1)
+	let third = "bp-" + pad3(base+2)
+	let mut all = true
+	for name in []string{first, second, third} {
+		match createBucket(on, r2.NewCreateBucketRequest("acc", name)) {
+		case option.Some:
+		case option.None:
+			all = false
+		}
+	}
+	let one = r2.ListBucketsRequest{..r2.NewListBucketsRequest("acc"), PerPage: option.Some{1.0}}
+	let p1Ok = match listBuckets(on, one) {
+	case option.Some{out}:
+		out.Buckets.Len() == 1 && out.Buckets[0].Name == option.Some{first} && cf.NextCursorOf(out.Info) == option.Some{first}
+	case option.None:
+		false
+	}
+	let p2Ok = match listBuckets(on, r2.ListBucketsRequest{..one, Cursor: option.Some{first}}) {
+	case option.Some{out}:
+		out.Buckets.Len() == 1 && out.Buckets[0].Name == option.Some{second} && cf.NextCursorOf(out.Info) == option.Some{second}
+	case option.None:
+		false
+	}
+	let p3Ok = match listBuckets(on, r2.ListBucketsRequest{..one, Cursor: option.Some{second}}) {
+	case option.Some{out}:
+		out.Buckets.Len() == 1 && out.Buckets[0].Name == option.Some{third} && cf.NextCursorOf(out.Info) == option.None
+	case option.None:
+		false
+	}
+	let filterOk = match listBuckets(on, r2.ListBucketsRequest{..r2.NewListBucketsRequest("acc"), NameContains: option.Some{pad3(base + 1)}}) {
+	case option.Some{out}:
+		out.Buckets.Len() == 1 && out.Buckets[0].Name == option.Some{second}
+	case option.None:
+		false
+	}
+	all && p1Ok && p2Ok && p3Ok && filterOk
+}
+
+func createRecord(on dns.Api, req dns.CreateRecordRequest) option.Option[dns.CreateRecordResponse] {
+	let out = dns.CreateRecord(on, req) catch {
+	case cf.AuthError | cf.RateLimited | cf.NotFound | cf.Conflict | cf.ValidationError | cf.ServerError | cf.MalformedEnvelope | http.RequestFailed:
+		return option.None
+	}
+	option.Some{out}
+}
+
+func listRecords(on dns.Api, req dns.ListRecordsRequest) option.Option[dns.ListRecordsResponse] {
+	let out = dns.ListRecords(on, req) catch {
+	case cf.AuthError | cf.RateLimited | cf.NotFound | cf.Conflict | cf.ValidationError | cf.ServerError | cf.MalformedEnvelope | http.RequestFailed:
+		return option.None
+	}
+	option.Some{out}
+}
+
+func deleteRecord(on dns.Api, req dns.DeleteRecordRequest) option.Option[dns.DeleteRecordResponse] {
+	let out = dns.DeleteRecord(on, req) catch {
+	case cf.AuthError | cf.RateLimited | cf.NotFound | cf.Conflict | cf.ValidationError | cf.ServerError | cf.MalformedEnvelope | http.RequestFailed:
+		return option.None
+	}
+	option.Some{out}
+}
+
+// pageNumber is result_info.page, or None.
+func pageNumber(info option.Option[cf.ResultInfo]) option.Option[int] {
+	match info {
+	case option.Some{ri}:
+		match ri.Page {
+		case json.Present{p}:
+			option.Some{p}
+		case json.Absent:
+			option.None
+		}
+	case option.None:
+		option.None
+	}
+}
+
+// totalPages is result_info.total_pages, or None.
+func totalPages(info option.Option[cf.ResultInfo]) option.Option[int] {
+	match info {
+	case option.Some{ri}:
+		match ri.TotalPages {
+		case json.Present{p}:
+			option.Some{p}
+		case json.Absent:
+			option.None
+		}
+	case option.None:
+		option.None
+	}
+}
+
+// aRecordIs: item is the A record named name whose content is content.
+func aRecordIs(item dns.RecordsListResultItem, name string, content string) bool {
+	match item {
+	case dns.RecordsListResultItemARecordCase as c:
+		c.Value.Name == name && c.Value.Content == option.Some{content} && c.Value.Type == dns.RecordsListResultItemARecordTypeA
+	case dns.RecordsListResultItemAAAARecordCase | dns.RecordsListResultItemCNAMERecordCase | dns.RecordsListResultItemMXRecordCase | dns.RecordsListResultItemNSRecordCase | dns.RecordsListResultItemOpenpgpkeyRecordCase | dns.RecordsListResultItemPTRRecordCase | dns.RecordsListResultItemTXTRecordCase | dns.RecordsListResultItemCAARecordCase | dns.RecordsListResultItemCERTRecordCase | dns.RecordsListResultItemDNSKEYRecordCase | dns.RecordsListResultItemDSRecordCase | dns.RecordsListResultItemHTTPSRecordCase | dns.RecordsListResultItemLOCRecordCase | dns.RecordsListResultItemNAPTRRecordCase | dns.RecordsListResultItemSMIMEARecordCase | dns.RecordsListResultItemSRVRecordCase | dns.RecordsListResultItemSSHFPRecordCase | dns.RecordsListResultItemSVCBRecordCase | dns.RecordsListResultItemTLSARecordCase | dns.RecordsListResultItemURIRecordCase | dns.RecordsListResultItemOther:
+		false
+	}
+}
+
+// DnsRecordLives: an A record created in a zone is the record the create
+// answer carries (its own union arm, its name, content, type and ttl), is
+// the one record a listing of the zone finds, and is gone after delete.
+law DnsRecordLives(n int, content string) {
+	let base = (n%900 + 900) % 900
+	let name = "r" + pad3(base) + ".example.com"
+	let on = dns.New(fake(NewCloud()))
+	let req = dns.CreateRecordRequest{..dns.NewCreateRecordRequest("zone", name, 300.0, dns.RecordsCreateRequestTypeA), Content: option.Some{content}}
+	let made = createRecord(on, req)
+	let createdOk = match made {
+	case option.Some{out}:
+		match out.Result {
+		case dns.RecordsCreateResultARecordCase as c:
+			c.Value.Name == name && c.Value.Content == option.Some{content} && c.Value.Ttl == 300.0 && c.Value.Id != ""
+		case dns.RecordsCreateResultAAAARecordCase | dns.RecordsCreateResultCNAMERecordCase | dns.RecordsCreateResultMXRecordCase | dns.RecordsCreateResultNSRecordCase | dns.RecordsCreateResultOpenpgpkeyRecordCase | dns.RecordsCreateResultPTRRecordCase | dns.RecordsCreateResultTXTRecordCase | dns.RecordsCreateResultCAARecordCase | dns.RecordsCreateResultCERTRecordCase | dns.RecordsCreateResultDNSKEYRecordCase | dns.RecordsCreateResultDSRecordCase | dns.RecordsCreateResultHTTPSRecordCase | dns.RecordsCreateResultLOCRecordCase | dns.RecordsCreateResultNAPTRRecordCase | dns.RecordsCreateResultSMIMEARecordCase | dns.RecordsCreateResultSRVRecordCase | dns.RecordsCreateResultSSHFPRecordCase | dns.RecordsCreateResultSVCBRecordCase | dns.RecordsCreateResultTLSARecordCase | dns.RecordsCreateResultURIRecordCase | dns.RecordsCreateResultOther:
+			false
+		}
+	case option.None:
+		false
+	}
+	let listed = listRecords(on, dns.NewListRecordsRequest("zone"))
+	let listedOk = match listed {
+	case option.Some{out}:
+		out.Result.Len() == 1 && aRecordIs(out.Result[0], name, content)
+	case option.None:
+		false
+	}
+	let gone = match listed {
+	case option.Some{out}:
+		match out.Result.Len() {
+		case 1:
+			match out.Result[0] {
+			case dns.RecordsListResultItemARecordCase as c:
+				match deleteRecord(on, dns.NewDeleteRecordRequest("zone", c.Value.Id)) {
+				case option.Some{out2}:
+					out2.Id == option.Some{c.Value.Id}
+				case option.None:
+					false
+				}
+			case dns.RecordsListResultItemAAAARecordCase | dns.RecordsListResultItemCNAMERecordCase | dns.RecordsListResultItemMXRecordCase | dns.RecordsListResultItemNSRecordCase | dns.RecordsListResultItemOpenpgpkeyRecordCase | dns.RecordsListResultItemPTRRecordCase | dns.RecordsListResultItemTXTRecordCase | dns.RecordsListResultItemCAARecordCase | dns.RecordsListResultItemCERTRecordCase | dns.RecordsListResultItemDNSKEYRecordCase | dns.RecordsListResultItemDSRecordCase | dns.RecordsListResultItemHTTPSRecordCase | dns.RecordsListResultItemLOCRecordCase | dns.RecordsListResultItemNAPTRRecordCase | dns.RecordsListResultItemSMIMEARecordCase | dns.RecordsListResultItemSRVRecordCase | dns.RecordsListResultItemSSHFPRecordCase | dns.RecordsListResultItemSVCBRecordCase | dns.RecordsListResultItemTLSARecordCase | dns.RecordsListResultItemURIRecordCase | dns.RecordsListResultItemOther:
+				false
+			}
+		case _:
+			false
+		}
+	case option.None:
+		false
+	}
+	let empty = match listRecords(on, dns.NewListRecordsRequest("zone")) {
+	case option.Some{out}:
+		out.Result.Len() == 0
+	case option.None:
+		false
+	}
+	createdOk && listedOk && gone && empty
+}
+
+// DnsListPages: three records list two a page, the result_info page and
+// total pages of the answer, and a type filter finds only its type.
+law DnsListPages(n int) {
+	let base = (n%900 + 900) % 900
+	let on = dns.New(fake(NewCloud()))
+	let mut all = true
+	for i in 1..4 {
+		let name = "q" + pad3(base+i) + ".example.com"
+		match createRecord(on, dns.NewCreateRecordRequest("zone", name, 60.0, dns.RecordsCreateRequestTypeA)) {
+		case option.Some:
+		case option.None:
+			all = false
+		}
+	}
+	let text = match createRecord(on, dns.NewCreateRecordRequest("zone", "t"+pad3(base)+".example.com", 60.0, dns.RecordsCreateRequestTypeTxt)) {
+	case option.Some:
+		true
+	case option.None:
+		false
+	}
+	let first = match listRecords(on, dns.ListRecordsRequest{..dns.NewListRecordsRequest("zone"), PerPage: option.Some{2.0}}) {
+	case option.Some{out}:
+		out.Result.Len() == 2 && pageNumber(out.Info) == option.Some{1} && totalPages(out.Info) == option.Some{2}
+	case option.None:
+		false
+	}
+	let second = match listRecords(on, dns.ListRecordsRequest{..dns.NewListRecordsRequest("zone"), Page: option.Some{2.0}, PerPage: option.Some{2.0}}) {
+	case option.Some{out}:
+		out.Result.Len() == 2 && pageNumber(out.Info) == option.Some{2}
+	case option.None:
+		false
+	}
+	let filtered = match listRecords(on, dns.ListRecordsRequest{..dns.NewListRecordsRequest("zone"), Type: option.Some{dns.RecordsListRequestTypeA}}) {
+	case option.Some{out}:
+		out.Result.Len() == 3
+	case option.None:
+		false
+	}
+	all && text && first && second && filtered
+}

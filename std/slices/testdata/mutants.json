@@ -1,0 +1,132 @@
+{
+  "about": "Mutants of std slices, each killed by a law beside the code it changes.",
+  "mutants": [
+    {
+      "name": "sh2-strictly-sorted-allows-ties",
+      "origin": "wf10 STD-HOIST-DUPLICATES-R2 (moved from examples/kvstore test SortedMeansStrictlyAscending)",
+      "file": "std/slices/slices.ergo",
+      "decl": "IsStrictlySorted",
+      "from": "\t\tif xs[i-1] >= xs[i] {\n\t\t\treturn false\n\t\t}\n\t}\n\ttrue\n}",
+      "to": "\t\tif xs[i-1] > xs[i] {\n\t\t\treturn false\n\t\t}\n\t}\n\ttrue\n}",
+      "rule": "A slice with an element twice is not strictly sorted.",
+      "killers": [
+        "std/slices:law:IsStrictlySortedIsSortedDeduped"
+      ],
+      "gap": "not-run-crunch"
+    },
+    {
+      "name": "sh2-appendunique-always-appends",
+      "origin": "wf10 STD-HOIST-DUPLICATES-R2",
+      "file": "std/slices/slices.ergo",
+      "decl": "AppendUnique",
+      "from": "\tif Contains(xs, x) {\n\t\treturn xs\n\t}\n\txs.Append(x)",
+      "to": "\txs.Append(x)",
+      "rule": "AppendUnique adds x only when xs lacks it.",
+      "killers": [
+        "std/slices:law:AppendUniqueKeepsOnce"
+      ],
+      "gap": "not-run-crunch"
+    },
+    {
+      "name": "sh2-with-next-index",
+      "origin": "wf10 STD-HOIST-DUPLICATES-R2",
+      "file": "std/slices/slices.ergo",
+      "decl": "With",
+      "from": "out = out.Append(if j == i { x } else { y })",
+      "to": "out = out.Append(if j == i+1 { x } else { y })",
+      "rule": "With replaces the element at i, and no other.",
+      "killers": [
+        "std/slices:law:WithReplacesOne"
+      ],
+      "gap": "not-run-crunch"
+    },
+    {
+      "name": "ldf-drop-shares-array",
+      "origin": "wf10 LINT-DUPLICATE-FUNCS r2",
+      "file": "std/slices/slices.ergo",
+      "decl": "Drop",
+      "from": "\txs.Slice(n, xs.Len()).Clone()",
+      "to": "\txs.Slice(n, xs.Len())",
+      "rule": "Drop's result has its own array: a write to it never reaches xs.",
+      "killers": [
+        "std/slices:law:DropKeepsTheRest"
+      ],
+      "gap": "not-run-crunch"
+    },
+    {
+      "name": "ldf-drop-off-by-one",
+      "origin": "wf10 LINT-DUPLICATE-FUNCS r2",
+      "file": "std/slices/slices.ergo",
+      "decl": "Drop",
+      "from": "\tif n >= xs.Len() {",
+      "to": "\tif n >= xs.Len()-1 {",
+      "rule": "Drop keeps every element from n on; only an n of len(xs) or more leaves none.",
+      "killers": [
+        "std/slices:law:DropKeepsTheRest"
+      ],
+      "gap": "not-run-crunch"
+    },
+    {
+      "name": "call-reverse-body-drops-first",
+      "origin": "wf10 NB2-EMIT-CALL (SlicesReverse native body)",
+      "file": "std/slices/native.ergo",
+      "decl": "reverseBody",
+      "from": "\tfor k > 0 {\n\t\tk = k - 1",
+      "to": "\tfor k > 1 {\n\t\tk = k - 1",
+      "rule": "reverseBody keeps every element of xs, the first one last.",
+      "killers": [
+        "std/slices:law:ReverseAgreesWithGo"
+      ]
+    },
+    {
+      "name": "ext-insert-body-drops-tail",
+      "origin": "wf10 X-EXT-PURE-AND-FS-STD-ROWS",
+      "file": "std/slices/native.ergo",
+      "decl": "insertBody",
+      "from": "\tfor k in i..xs.Len() {\n\t\tout = out.Append(xs[k])\n\t}",
+      "to": "\tfor k in i+1..xs.Len() {\n\t\tout = out.Append(xs[k])\n\t}",
+      "rule": "insertBody keeps the tail elements from index i onward after inserting ys.",
+      "killers": [
+        "std/slices:law:InsertBodyAgrees"
+      ]
+    },
+    {
+      "name": "sb4-sorted-copies",
+      "origin": "wf10 SB4",
+      "file": "std/slices/slices.ergo",
+      "from": "\tSort(Collect(s))\n",
+      "to": "\tSort(Clone(Collect(s)))\n",
+      "rule": "stdlib.md Slices and Maps 1: Sorted sorts the slice it collects in place, with no copy.",
+      "anchor": {
+        "tests": [
+          "std/slices:law:counted.SortedMakesOneSlice"
+        ]
+      },
+      "killers": [
+        "std/slices:law:counted.SortedMakesOneSlice"
+      ]
+    },
+    {"name":"d1-zip-one-short","origin":"wf10 std-spike D1","file":"std/slices/combine.ergo","from":"\tfor i in 0..n {\n\t\tout = out.Append((a[i], b[i]))","to":"\tfor i in 1..n {\n\t\tout = out.Append((a[i], b[i]))","rule":"stdlib.md Slices, maps and cmp 11: Zip holds as many pairs as the shorter slice, from index 0.","killers":["std/slices:law:ZipLen"]},
+    {"name":"d1-any-never","origin":"wf10 std-spike D1","file":"std/slices/select.ergo","from":"\t\tif try accept(x) {\n\t\t\treturn true","to":"\t\tif try accept(x) {\n\t\t\treturn false","rule":"stdlib.md Slices, maps and cmp 11: Any reports whether accept takes some element.","killers":["std/slices:law:FindAnyAllAgree"]},
+    {"name":"d1-dedupe-keeps-all","origin":"wf10 std-spike D1","file":"std/slices/select.ergo","from":"\t\tif seen.Get(x) == option.None {","to":"\t\tif true {","rule":"stdlib.md Slices, maps and cmp 11: Dedupe keeps each element once, at its first occurrence.","killers":["std/slices:law:DedupeKeepsFirst"]},
+    {"name":"d1-filtermap-keeps-last","origin":"wf10 std-spike D1","file":"std/slices/select.ergo","from":"\t\tcase option.Some[U] as s:\n\t\t\tout = out.Append(s.Value)","to":"\t\tcase option.Some[U] as s:\n\t\t\tout = []U{s.Value}","rule":"stdlib.md Slices, maps and cmp 11: FilterMap keeps the value of every Some, in order.","killers":["std/slices:law:FilterMapIsFilterThenMap"]},
+    {"name":"d1-partition-swapped","origin":"wf10 std-spike D1","file":"std/slices/select.ergo","from":"\t(yes, no)\n}","to":"\t(no, yes)\n}","rule":"stdlib.md Slices, maps and cmp 11: Partition puts the kept first.","killers":["std/slices:law:PartitionIsFilterTwice"]},
+    {"name":"c3-partition-swap-dup","origin":"wf10 CONSTRAINTS C3","file":"std/slices/slices.ergo","from":"\t\t\t\t\tlet t = out[i]\n\t\t\t\t\tout[i] = out[j]\n\t\t\t\t\tout[j] = t\n\t\t\t\t\ti = i + 1","to":"\t\t\t\t\tout[i] = out[j]\n\t\t\t\t\tout[j] = out[i]\n\t\t\t\t\ti = i + 1","rule":"SortBy's result holds the elements of xs, each as often: the partition swaps, never copies over.","killers":["std/slices:law:SortByIsAPermutation"]},
+    {"name":"c3-sortby-last-unsorted","origin":"wf10 CONSTRAINTS C3","file":"std/slices/slices.ergo","from":"\t\tfor i in lo+1..hi {","to":"\t\tfor i in lo+1..hi-1 {","rule":"SortBy's result is sorted by its order, the last element too.","killers":["std/slices:law:SortByIsSorted"]},
+    {"name":"c3-sortby-short-len","origin":"wf10 CONSTRAINTS C3","file":"std/slices/slices.ergo","from":"\tif out.Len() < 2 {\n\t\treturn out","to":"\tif out.Len() < 3 {\n\t\treturn out","rule":"SortBy sorts a slice of two elements.","killers":["std/slices:law:SortByIsSorted"]},
+    {"name":"c3-sortby-unguarded","origin":"wf10 CONSTRAINTS C3","file":"std/slices/slices.ergo","from":"\t\t\t\tfor i < last && by.Compare(out[i], p) < 0 {","to":"\t\t\t\tfor by.Compare(out[i], p) < 0 {","rule":"SortBy under an order that breaks cmp.Order's laws never reads outside xs.","killers":["std/slices:law:SortByEndsUnderAnUnlawfulOrder"]},
+    {"name":"np4f3-contains-nan","origin":"wf10 NP4f-3","file":"std/slices/slices.ergo","from":"\tfor y in xs {\n\t\tif y == x {\n\t\t\treturn true","to":"\tfor y in xs {\n\t\tif y == x || y != y && x != x {\n\t\t\treturn true","rule":"slices.Contains compares by ==, so a NaN is never found, as Go's slices.Contains.","anchor":{"tests":["std/slices:law:ContainsNaNIsNotFound"]},"killers":["std/slices:law:ContainsNaNIsNotFound"]},
+    {"name":"np4f3-equal-skips-first","origin":"wf10 NP4f-3","file":"std/slices/slices.ergo","from":"\t\tif x != b[i] {","to":"\t\tif x != b[i] && i > 0 {","rule":"slices.Equal compares every element.","anchor":{"tests":["std/slices:law:CloneCopies"]},"killers":["std/slices:law:CloneCopies"]},
+    {"name":"np4f3-index-last","origin":"wf10 NP4f-3","file":"std/slices/slices.ergo","from":"\tfor i, y in xs {\n\t\tif y == x {\n\t\t\treturn i\n","to":"\tfor i, y in xs {\n\t\tif y == x && i > 0 {\n\t\t\treturn i\n","rule":"slices.Index is the first index of x.","anchor":{"tests":["std/slices:law:DedupeKeepsFirst"]},"killers":["std/slices:law:DedupeKeepsFirst"]},
+    {"name":"np4f3-largest-no-nan","origin":"wf10 NP4f-3","file":"std/slices/slices.ergo","from":"\t\tm = cmp.Max(m, xs[i])\n","to":"\t\tif xs[i] > m {\n\t\t\tm = xs[i]\n\t\t}\n","rule":"slices.Max is Go's max over the slice: a NaN gives NaN and +0 beats -0.","anchor":{"tests":["std/slices:law:MaxMinFollowGoNaN"]},"killers":["std/slices:law:MaxMinFollowGoNaN"]},
+    {"name":"np4f3-search-by-lt","origin":"wf10 NP4f-3","file":"std/slices/slices.ergo","from":"\t\tif cmp.Less(xs[h], x) {","to":"\t\tif xs[h] < x {","rule":"slices.BinarySearch searches in cmp.Less's order, which sorts a NaN first.","anchor":{"tests":["std/slices:law:BinarySearchFindsNaN"]},"killers":["std/slices:law:BinarySearchFindsNaN"]},
+    {"name":"np4f3-search-nan-misses","origin":"wf10 NP4f-3","file":"std/slices/slices.ergo","from":"(xs[i] == x || xs[i] != xs[i] && x != x)","to":"xs[i] == x","rule":"slices.BinarySearch finds a NaN in a slice that holds one, as Go's slices.BinarySearch.","anchor":{"tests":["std/slices:law:BinarySearchFindsNaN"]},"killers":["std/slices:law:BinarySearchFindsNaN"]},
+    {"name":"np4f3-smallest-no-nan","origin":"wf10 NP4f-3","file":"std/slices/slices.ergo","from":"\t\tm = cmp.Min(m, xs[i])\n","to":"\t\tif xs[i] < m {\n\t\t\tm = xs[i]\n\t\t}\n","rule":"slices.Min is Go's min over the slice: a NaN gives NaN and -0 beats +0.","anchor":{"tests":["std/slices:law:MaxMinFollowGoNaN"]},"killers":["std/slices:law:MaxMinFollowGoNaN"]},
+    {"name":"rc4b-last-returns-first","origin":"wf10 RC4b","file":"std/slices/slices.ergo","from":"Some[T]{Value: xs[xs.Len()-1]}","to":"Some[T]{Value: xs[0]}","rule":"slices.Last is the final element (law LastIsFinalElement).","killers":["std/slices:law:LastIsFinalElement"]},
+    {"name":"d1-chunks-one-long","origin":"wf10 std-spike D1","file":"std/slices/split.ergo","from":"let size = if n < 1 { 1 } else { n }","to":"let size = if n < 1 { 1 } else { n + 1 }","rule":"stdlib.md Slices, maps and cmp 11: Chunks holds n elements in each chunk but the last.","killers":["std/slices:law:ChunksConcat"]},
+    {"name":"d1-groupby-overwrites","origin":"wf10 std-spike D1","file":"std/slices/split.ergo","from":"\t\tnext[j] = next[j] + 1\n","to":"\t\tnext[j] = next[j]\n","rule":"stdlib.md Slices, maps and cmp 11: GroupBy keeps every element of a group, in the order of xs.","killers":["std/slices:law:GroupByPartitions"]},
+    {"name":"d1-windows-one-short","origin":"wf10 std-spike D1","file":"std/slices/split.ergo","from":"\tfor i in 0..xs.Len()-n+1 {","to":"\tfor i in 0..xs.Len()-n {","rule":"stdlib.md Slices, maps and cmp 11: Windows is len(xs) - n + 1 runs.","killers":["std/slices:law:WindowsSlide"]},
+    {"name":"slices-searchints-strict-less-flipped","origin":"JOIN-SPLIT 2026-12-18 part A STD-SLICES-SEARCHINTS-LAW-RUNS-WITHOUT-IMPORT-GO r1","file":"std/slices/native.ergo","decl":"searchInts","from":"\t\tif a[m] < x {","to":"\t\tif a[m] <= x {","rule":"slices.searchInts finds the least index whose element is at least x, so duplicates keep the lower bound.","killers":["std/slices:law:SortsAgreeWithGo"]},
+    {"name":"slices-recorded-searchints-lo-start","origin":"STD-BINDING-PAIRS-HOLD-RECORDED-GO-ANSWERS r1","file":"std/slices/native.ergo","decl":"searchInts","from":"\tlet mut lo = 0\n\tlet mut hi = a.Len()","to":"\tlet mut lo = 1\n\tlet mut hi = a.Len()","rule":"searchInts starts its lower-bound window at index 0, so an empty list or an element at index 0 answers as Go's sort.SearchInts does","killers":["std/slices:law:AgreesWithRecordedGo"]}
+  ]
+}

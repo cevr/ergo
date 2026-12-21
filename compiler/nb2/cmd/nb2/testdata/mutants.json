@@ -1,0 +1,324 @@
+{
+  "about": "compiler/nb2/cmd/nb2: the nb2 driver. Rows for the corpus harness (a -pkg-dir spec's split, a checker refusal is a refusal row and no route lowers it, a reused OUT's stale sources cleared) and for the agreement run's split (shard, nb2 corpus -shard I/K) and compiler/nb2/nb2agree.sh's fold, killed by the laws PkgDirSpecSplitsOrNamesTheFlag and ShardsSplitTheList, by compiler/nb2:law:CheckErrorsEndTheRoute and by testdata/agreefold.sh CASE on a three-program list. Also the corpus driver's Go route module and the interpreter's entry rule (wf10 V-NB2-CORPUS-ENTRY-NAMES-AND-STAGE), each row applied once by hand and killed.",
+  "commands": {
+    "agreefold-split": [
+      "env",
+      "NB2AGREE_ERGO={bin:ergo}",
+      "sh",
+      "{root}/compiler/nb2/cmd/nb2/testdata/agreefold.sh",
+      "split"
+    ],
+    "agreefold-missing": [
+      "env",
+      "NB2AGREE_ERGO={bin:ergo}",
+      "sh",
+      "{root}/compiler/nb2/cmd/nb2/testdata/agreefold.sh",
+      "missing"
+    ],
+    "agreefold-truncated": [
+      "env",
+      "NB2AGREE_ERGO={bin:ergo}",
+      "sh",
+      "{root}/compiler/nb2/cmd/nb2/testdata/agreefold.sh",
+      "truncated"
+    ],
+    "agreefold-listed": [
+      "env",
+      "NB2AGREE_ERGO={bin:ergo}",
+      "sh",
+      "{root}/compiler/nb2/cmd/nb2/testdata/agreefold.sh",
+      "listed"
+    ],
+    "agreefold-once": [
+      "env",
+      "NB2AGREE_ERGO={bin:ergo}",
+      "sh",
+      "{root}/compiler/nb2/cmd/nb2/testdata/agreefold.sh",
+      "once"
+    ],
+    "agreefold-died": [
+      "env",
+      "NB2AGREE_ERGO={bin:ergo}",
+      "sh",
+      "{root}/compiler/nb2/cmd/nb2/testdata/agreefold.sh",
+      "died"
+    ],
+    "agreefold-jobs": [
+      "env",
+      "NB2AGREE_ERGO={bin:ergo}",
+      "sh",
+      "{root}/compiler/nb2/cmd/nb2/testdata/agreefold.sh",
+      "jobs"
+    ]
+  },
+  "mutants": [
+    {
+      "name": "nb2-corpus-pkgdir-split",
+      "origin": "wf10 S-DS-CORPUS-MULTIPKG",
+      "file": "compiler/nb2/cmd/nb2/main.ergo",
+      "decl": "parsePkgDir",
+      "from": "\tif eq <= 0 || eq == spec.Len()-1 {\n",
+      "to": "\tif eq < 0 || eq == spec.Len()-1 {\n",
+      "rule": "A -pkg-dir spec with an empty name (\"=dir\") is refused with a message naming the flag.",
+      "killers": [
+        "compiler/nb2/cmd/nb2:law:PkgDirSpecSplitsOrNamesTheFlag"
+      ]
+    },
+    {
+      "name": "nb2-check-error-is-a-refusal-row",
+      "origin": "wf10 NB2-LINK r27",
+      "file": "compiler/nb2/nb2.ergo",
+      "decl": "Check",
+      "from": "\t\treturn CheckFailed{r.Diagnostics}\n",
+      "to": "\t\treturn fromcheck.Refused{Why: \"check: \" + FindingLine(r.Diagnostics[0])}\n",
+      "rule": "A checker error fails Check with CheckFailed (the program is invalid), never with Refused (nb2 cannot lower it yet), which the corpus records as a row.",
+      "killers": [
+        "compiler/nb2:law:CheckErrorsEndTheRoute"
+      ]
+    },
+    {
+      "name": "nb2-route-ignores-check-errors",
+      "origin": "wf10 NB2-LINK r27",
+      "file": "compiler/nb2/nb2.ergo",
+      "decl": "Check",
+      "from": "\tif !r.Checked && r.Diagnostics.Len() > 0 {\n\t\treturn CheckFailed{r.Diagnostics}\n\t}\n\tif !r.Checked {\n\t\treturn fromcheck.Refused{Why: \"check: not checked, with no finding\"}\n\t}\n",
+      "to": "\tlet _ = r\n",
+      "rule": "A program the checker refuses is never returned by Check, so no route lowers it.",
+      "killers": [
+        "compiler/nb2:law:CheckErrorsEndTheRoute"
+      ]
+    },
+    {
+      "name": "nb2-corpus-cleans-dest",
+      "origin": "wf10 U-STORE-NB2-SCRATCH-CAP",
+      "file": "compiler/nb2/cmd/nb2/corpus.ergo",
+      "decl": "dropCorpusSources",
+      "from": "\tfs.RemoveAll(src) catch {\n",
+      "to": "\tfs.RemoveAll(src + \".kept\") catch {\n",
+      "rule": "A corpus run clears OUT/src/<name> before writing, so a reused OUT never keeps an earlier run's source and the checker reads one declaration.",
+      "killers": [
+        "compiler/nb2/cmd/nb2:CorpusReusedOutReplacesStaleSource"
+      ]
+    },
+    {
+      "name": "nb2-shard-last-dropped",
+      "origin": "wf10 NB2AGREE-SHARDS",
+      "file": "compiler/nb2/cmd/nb2/shard.ergo",
+      "decl": "shard",
+      "from": "\t\tif j%k == i {\n",
+      "to": "\t\tif j%k == i && i != k-1 {\n",
+      "rule": "Shards 0 to k-1 hold every entry: the last shard is not dropped.",
+      "killers": [
+        "compiler/nb2/cmd/nb2:law:ShardsSplitTheList"
+      ]
+    },
+    {
+      "name": "nb2-shard-entry-in-two",
+      "origin": "wf10 NB2AGREE-SHARDS",
+      "file": "compiler/nb2/cmd/nb2/shard.ergo",
+      "decl": "shard",
+      "from": "\t\tif j%k == i {\n",
+      "to": "\t\tif j%k == i || j%k == (i+1)%k {\n",
+      "rule": "Each entry falls in exactly one shard.",
+      "killers": [
+        "compiler/nb2/cmd/nb2:law:ShardsSplitTheList"
+      ]
+    },
+    {
+      "name": "nb2-shard-index-off-by-one",
+      "origin": "wf10 NB2AGREE-SHARDS",
+      "file": "compiler/nb2/cmd/nb2/shard.ergo",
+      "decl": "shard",
+      "from": "\t\tif j%k == i {\n",
+      "to": "\t\tif j%k == i+1 {\n",
+      "rule": "Shard i takes the entries whose index is i modulo k, not i+1.",
+      "killers": [
+        "compiler/nb2/cmd/nb2:law:ShardsSplitTheList"
+      ]
+    },
+    {
+      "name": "nb2agree-job-off-by-one",
+      "origin": "wf10 NB2AGREE-SHARDS",
+      "file": "compiler/nb2/nb2agree.sh",
+      "from": "-shard \"$i/$k\"",
+      "to": "-shard \"$((i+1))/$k\"",
+      "rule": "The run starts shards 0 to 4J-1, each once.",
+      "killers": [
+        "command:agreefold-split"
+      ]
+    },
+    {
+      "name": "nb2agree-echo-observation",
+      "origin": "wf10 NB2AGREE-SHARDS",
+      "file": "compiler/nb2/nb2agree.sh",
+      "from": "\t\tprintf '%s\\n' \"exit $2 $first|$stdout\"\n",
+      "to": "\t\techo \"exit $2 $first|$stdout\"\n",
+      "rule": "An observation is compared byte for byte: printf, never echo (dash's echo reads backslash escapes).",
+      "killers": [
+        "command:agreefold-split"
+      ]
+    },
+    {
+      "name": "nb2agree-fold-skips-missing",
+      "origin": "wf10 NB2AGREE-SHARDS",
+      "file": "compiler/nb2/nb2agree.sh",
+      "from": "[ -f \"$r\" ] || die \"no result for $name\"",
+      "to": "[ -f \"$r\" ] || continue",
+      "rule": "A program without a result fails the run; it is never counted or skipped.",
+      "killers": [
+        "command:agreefold-missing"
+      ]
+    },
+    {
+      "name": "nb2agree-fold-reads-truncated",
+      "origin": "wf10 NB2AGREE-SHARDS",
+      "file": "compiler/nb2/nb2agree.sh",
+      "from": "grep -Eq '^= [0-9]+$' || die",
+      "to": "grep -Eq '' || die",
+      "rule": "A result without its line count as its last line fails the run.",
+      "killers": [
+        "command:agreefold-truncated"
+      ]
+    },
+    {
+      "name": "nb2agree-fold-skips-list-check",
+      "origin": "wf10 NB2AGREE-SHARDS",
+      "file": "compiler/nb2/nb2agree.sh",
+      "from": "cmp -s \"$out/fold.listed\" \"$out/list.txt\" || die",
+      "to": "cmp -s \"$out/fold.listed\" \"$out/list.txt\" || true || die",
+      "rule": "The manifest's listed programs are the list's, in its order.",
+      "killers": [
+        "command:agreefold-listed"
+      ]
+    },
+    {
+      "name": "nb2agree-fold-skips-split-check",
+      "origin": "wf10 NB2AGREE-SHARDS",
+      "file": "compiler/nb2/nb2agree.sh",
+      "from": "[ -z \"$miss\" ] && cmp -s \"$out/fold.a\" \"$out/fold.b\" || die",
+      "to": "true || die",
+      "rule": "The shards' manifests hold the manifest's lines once each.",
+      "killers": [
+        "command:agreefold-once"
+      ]
+    },
+    {
+      "name": "nb2agree-dead-shard-ignored",
+      "origin": "wf10 NB2AGREE-SHARDS",
+      "file": "compiler/nb2/nb2agree.sh",
+      "from": "[ \"$s\" = 0 ] || die \"shard $i of $shards died (exit $s)\"",
+      "to": "[ \"$s\" = 0 ] || true",
+      "rule": "A shard that does not exit 0 fails the run with a line naming it.",
+      "killers": [
+        "command:agreefold-died"
+      ]
+    },
+    {
+      "name": "nb2agree-jobs-zero-accepted",
+      "origin": "wf10 NB2AGREE-SHARDS",
+      "file": "compiler/nb2/nb2agree.sh",
+      "from": "case $jobs in '' | *[!0-9]* | 0*) die",
+      "to": "case $jobs in '' | *[!0-9]*) die",
+      "rule": "NB2AGREE_JOBS is a count from 1.",
+      "killers": [
+        "command:agreefold-jobs"
+      ]
+    },
+    {
+      "name": "nb2-cmd-entry-io-os",
+      "origin": "wf10 V-NB2-CORPUS-ENTRY-NAMES-AND-STAGE r1",
+      "file": "compiler/nb2/cmd/nb2/main.ergo",
+      "decl": "goRoute",
+      "from": "\t\tlet alias = if bound == e.name { \"\" } else { bound + \" \" }\n\t\timports.WriteString(\"import \\(alias)agree/\\(e.name)\\n\")\n",
+      "to": "\t\tlet alias = \"\"\n\t\timports.WriteString(\"import \\(alias)agree/\\(e.name)\\n\")\n",
+      "rule": "An entry whose name another import of the goroute main binds (io, os, a failure's package) is imported under nb2_<name>, so no two imports of the one file bind one name (S108).",
+      "killers": [
+        "compiler/nb2/cmd/nb2:GoRouteHandlesIOAndOSEntryNames"
+      ]
+    },
+    {
+      "name": "nb2-cmd-stage-args",
+      "origin": "wf10 V-NB2-CORPUS-ENTRY-NAMES-AND-STAGE r1",
+      "file": "compiler/nb2/cmd/nb2/main.ergo",
+      "decl": "entryRefused",
+      "from": "\t\tlet bad = ty.Kind != mir.KCap || ty.Fields.Len() > 0 && ty.Key != \"cap:prelude.Ambient\"\n",
+      "to": "\t\tlet bad = ty.Kind != mir.KCap\n",
+      "rule": "A func main's capability with an operation the program calls is refused by name, as emit's entry refuses it, never run as the zero value the entry passes (the panic it replaces).",
+      "killers": [
+        "compiler/nb2/cmd/nb2:StageRefusesAMainWhoseCapabilitiesItCalls"
+      ]
+    },
+    {
+      "name": "native-externs-ergo-row-accepted",
+      "origin": "wf10 LAND-NATIVE-EXTERNS-LINE-RUNS-IN-ERGO r1",
+      "file": "compiler/nb2/cmd/nb2/externs.ergo",
+      "decl": "externDeclares",
+      "from": "\tfalse\n",
+      "to": "\ttrue\n",
+      "rule": "An Ergo row of std/native.externs names a function or type its package declares, and one whose package declares neither is reported, never resolved.",
+      "killers": [
+        "compiler/nb2/cmd/nb2:law:NativeExternGapsReportOnlyMissingTargets"
+      ]
+    },
+    {
+      "name": "nb2-unique-shared-pb-resets-lowering-state",
+      "origin": "wf10 NB2-UNIQUE-COUNT-BUILDS-ITS-PROGRAM-VIEW-ONCE r1",
+      "file": "compiler/nb2/cmd/nb2/unique.ergo",
+      "decl": "countPkgUnique",
+      "from": "\tresetLoweringState(pb)\n",
+      "to": "",
+      "rule": "countPkgUnique resets pb's per-lowering tables before counting each package on a shared Pb so calls from an earlier-counted package into a later-counted package do not pre-populate pb.byKey and drop that package's generic instantiations or alter its counts.",
+      "killers": [
+        "compiler/nb2/cmd/nb2:law:CountPkgUniqueSharedPbMatchesFresh"
+      ]
+    },
+    {
+      "name": "corpus-shard-swallows-a-checker-refusal",
+      "origin": "wf10 NB2-CORPUS-SHARD-FAILS-WHEN-THE-CHECKER-REFUSES-A-PROGRAM r1",
+      "file": "compiler/nb2/cmd/nb2/main.ergo",
+      "decl": "corpusOn",
+      "from": "\t\ttry write(dir+\"/manifest-\\(at).txt\", manifest.String())\n",
+      "to": "\t\ttry write(dir+\"/manifest-\\(at).txt\", manifest.String())\n\t\treturn\n",
+      "rule": "nb2 corpus -shard I/K reports each program the checker refuses and fails after writing manifest-I.txt, as the unsharded command does; it never exits 0 with the program dropped from its manifest.",
+      "killers": [
+        "compiler/nb2/cmd/nb2:CorpusShardFailsOnACheckerRefusal"
+      ]
+    },
+    {
+      "name": "nb2-test-host-fs-writes-real",
+      "origin": "wf10 NB2-INTERP-MODELS-HOST-FS-WRITES-STAT-CLONE-AND-BOUNDED-MAP-P3 r1",
+      "file": "compiler/nb2/cmd/nb2/main.ergo",
+      "decl": "onNb2Test",
+      "from": "\tfs.Writes:   fs.NewTestHost(),\n",
+      "to": "\tfs.Writes:   fstest.NewMemory(),\n",
+      "rule": "onNb2Test's fs.Writes is the case folder's TestHost (fs.NewTestHost), the same store as fs.Files, fs.Scans and fs.Entries, so the interpreter's FS write, stat and bounded map see one file: on fstest Memory the write goes to another store and the stat and bounded read are NotFound.",
+      "killers": [
+        "compiler/nb2/cmd/nb2:FsWritesStatAndBoundedMapObservedOnTestHost"
+      ]
+    },
+    {
+      "name": "nb2-judge-command-fail-exits-zero",
+      "origin": "wf10 NB2-ORACLE-SCRIPTS-JUDGE-WITH-NB2-NOT-GO r1",
+      "file": "compiler/nb2/cmd/nb2/judge_cmd.ergo",
+      "decl": "judgeCommand",
+      "from": "\tjudgecmd.Run(args[1:args.Len()])\n",
+      "to": "\tlet _ = judgecmd.Run(args[1:args.Len()])\n\t0\n",
+      "rule": "nb2 judge exits 1 when judgecmd.Run fails the run, never 0: nb2laws.sh and nb2agree.sh exec it, so a failing oracle run must fail the script.",
+      "killers": [
+        "compiler/nb2/cmd/nb2:law:JudgeCommandExitsAsTheGoJudge"
+      ]
+    },
+    {
+      "name": "nb2-judge-command-wrong-list-polarity",
+      "origin": "wf10 NB2-ORACLE-SCRIPTS-JUDGE-WITH-NB2-NOT-GO r1",
+      "file": "compiler/nb2/judgecmd/run.ergo",
+      "decl": "Run",
+      "from": "\t\tlet wrong = true\n",
+      "to": "\t\tlet wrong = false\n",
+      "rule": "nb2 judge passes the -wrong list to judge.ParseRows with wrong = true: a matching oracle-wrong row excuses as ORACLE WRONG, never as a KNOWN FOUND row the false polarity writes.",
+      "killers": [
+        "compiler/nb2/cmd/nb2:law:JudgeCommandExitsAsTheGoJudge"
+      ]
+    }
+  ]
+}

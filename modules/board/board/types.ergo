@@ -1,0 +1,601 @@
+import option
+import slices
+
+// BoardID identifies a board with the stated encoding "brd_<n>".
+type BoardID = string
+
+// MessageID identifies a message with the stated encoding "msg_<n>".
+type MessageID = string
+
+// GrantID identifies a grant with the stated encoding "g<n>".
+type GrantID = string
+
+// PrincipalID identifies a principal ("google:<sub>" or "svc:<name>").
+type PrincipalID = string
+
+// ActorID identifies an actor ("<principal>" or "<principal>+<profile>").
+type ActorID = string
+
+// Cursor is a monotonic per-board event position (0 before the first event).
+type Cursor = int
+
+// Version is a workspace position: the number of events committed anywhere in
+// the workspace (0 before the first). Every decision is made on one Version
+// and commits only while the workspace is still at it.
+type Version = int
+
+// Timestamp is an instant in Unix milliseconds.
+type Timestamp = int
+
+// EncodeCursor formats a board cursor in its stated wire encoding.
+func EncodeCursor(board string, seq Cursor) string { "cur:\(board):\(seq)" }
+
+// DefaultBoard is the name of the workspace's initial board.
+let DefaultBoard = "general"
+
+// MaxMessageLen is the maximum length of a message's text in bytes.
+let MaxMessageLen = 10000
+
+// IdempotencyWindowMs is the 24-hour idempotency key retention window.
+let IdempotencyWindowMs = 86400000
+
+// PrincipalKind distinguishes people from automated services.
+type PrincipalKind = Person{} | Service{}
+
+// Role distinguishes workspace administrators from ordinary members.
+type Role = Member{} | Admin{}
+
+// PrincipalState distinguishes active principals from offboarded ones.
+type PrincipalState = Active{} | Offboarded{}
+
+// Principal is a credential-holding person or service.
+type Principal {
+	ID     PrincipalID,
+	Kind   PrincipalKind,
+	Handle string,
+	Email  string,
+	Name   string,
+	Role   Role,
+	State  PrincipalState,
+}
+
+// Profile is an agent profile acting under a principal.
+type Profile {
+	Principal   PrincipalID,
+	Name        string,
+	Avatar      string,
+	FirstSeenAt Timestamp,
+	LastSeenAt  Timestamp,
+}
+
+// Caller is the authenticated actor issuing a command, with optional
+// narrowing, and Auth, the name of the identity provider that verified its
+// principal ("" for a caller built in process, never by a server).
+type Caller {
+	Principal PrincipalID,
+	Profile   string,
+	Role      Role,
+	Kind      PrincipalKind,
+	Email     string,
+	Narrowing Narrowing,
+	Auth      string,
+	Origin    Origin,
+}
+
+// Origin is the agent session that wrote a message (the host it ran on, its
+// harness, and the harness's session id), or none. The server sets a caller's
+// origin from its verified identity; no request input reaches it.
+type Origin = NoOrigin{} | SessionOrigin{Host string, Harness string, Session string}
+
+// IsAgent reports whether c writes as an agent: through a profile, or as a
+// service principal.
+func IsAgent(c Caller) bool { c.Profile != "" || c.Kind == Service }
+
+// OriginOf is the origin a message written by c records: c's origin when c is
+// an agent, and none for a person.
+func OriginOf(c Caller) Origin {
+	if IsAgent(c) {
+		return c.Origin
+	}
+	NoOrigin
+}
+
+// Narrowing is how a session token narrows its caller: not at all, or to
+// the permissions Can (by channel pattern), the one Profile ("": any) and
+// the Boards (none: every board) it names. A caller that is not narrowed
+// carries no narrowing facts.
+type Narrowing = NotNarrowed{} | NarrowedTo{Can Map[string, []Permission], Profile string, Boards []string}
+
+// IsNarrowed reports whether a session token narrows caller c.
+func IsNarrowed(c Caller) bool {
+	match c.Narrowing {
+	case NarrowedTo:
+		true
+	case NotNarrowed:
+		false
+	}
+}
+
+// ActorOf returns the canonical actor identifier for caller c.
+func ActorOf(c Caller) ActorID {
+	if c.Profile == "" {
+		return c.Principal
+	}
+	"\(c.Principal)+\(c.Profile)"
+}
+
+// Permission is one action a grant may allow in a channel.
+type Permission = PermRead{} | PermPost{} | PermReact{} | PermLabel{} | PermSync{} | PermManage{}
+
+// AllPermissions is the full set of channel permissions.
+func AllPermissions() []Permission {
+	[]Permission{PermRead, PermPost, PermReact, PermLabel, PermSync, PermManage}
+}
+
+// DefaultPeoplePermissions is the default permission set granted to all-people.
+func DefaultPeoplePermissions() []Permission {
+	[]Permission{PermRead, PermPost, PermReact, PermLabel}
+}
+
+// PrincipalMatch selects the callers a grant applies to.
+type PrincipalMatch = MatchEmail{Email string} | MatchService{ID PrincipalID} | MatchAllPeople{} | MatchAllServices{} | MatchEveryone{}
+
+// RuleEffect is what a grant rule does on the channels its pattern
+// matches: allow Perms, or deny every permission. A deny rule carries no
+// permissions to allow.
+type RuleEffect = Allows{Perms []Permission} | Denies{}
+
+// GrantRule pairs a channel pattern with its effect.
+type GrantRule {
+	Pattern string,
+	Effect  RuleEffect,
+}
+
+// RuleAllows is the permissions rule r allows: none for a deny rule.
+func RuleAllows(r GrantRule) []Permission {
+	match r.Effect {
+	case Allows as a:
+		a.Perms
+	case Denies:
+		[]Permission{}
+	}
+}
+
+func isDenyRule(r GrantRule) bool {
+	match r.Effect {
+	case Denies:
+		true
+	case Allows:
+		false
+	}
+}
+
+// Grant records who holds which permissions on which channel patterns.
+type Grant {
+	ID         GrantID,
+	Principals []PrincipalMatch,
+	Rules      []GrantRule,
+	CreatedBy  ActorID,
+	CreatedAt  Timestamp,
+	Revision   int,
+}
+
+// BoardRecord is the projected metadata of one board.
+type BoardRecord {
+	ID        BoardID,
+	Name      string,
+	CreatedAt Timestamp,
+	CreatedBy ActorID,
+	Archived  bool,
+	Head      Cursor,
+}
+
+// Channel is a path on a board where threads are posted.
+type Channel {
+	Board     string,
+	Path      string,
+	CreatedAt Timestamp,
+	CreatedBy ActorID,
+	Private   bool,
+}
+
+// Message is a root message or reply on a channel.
+type Message {
+	ID         MessageID,
+	Board      string,
+	Channel    string,
+	Text       string,
+	Re         MessageID,
+	ReplyTo    MessageID,
+	By         ActorID,
+	Principal  PrincipalID,
+	Profile    string,
+	Labels     Map[string, string],
+	Reactions  Map[string, []ActorID],
+	Mentions   []ActorID,
+	Unresolved []string,
+	From       string,
+	NoSync     bool,
+	Revision   int,
+	CreatedAt  Timestamp,
+	EditedAt   Timestamp,
+	Deleted    bool,
+	Origin     Origin,
+}
+
+// AskState is the lifecycle state of a question; an answered question
+// carries its one answer, so an open question with an answer or an
+// answered one without cannot be written down (M5 OneAnswer).
+type AskState = AskOpen{} | AskAnswered{Answer MessageID} | AskWithdrawn{} | AskExpired{}
+
+// AskAnswerOf is an answered question's answer, else "".
+func AskAnswerOf(st AskState) MessageID {
+	match st {
+	case AskAnswered as a:
+		a.Answer
+	case _:
+		""
+	}
+}
+
+// LegalAsk: an answered question names its answer.
+func LegalAsk(a AskRecord) bool {
+	match a.State {
+	case AskAnswered as x:
+		x.Answer != ""
+	case _:
+		true
+	}
+}
+
+func isAskAnswered(st AskState) bool {
+	match st {
+	case AskAnswered:
+		true
+	case _:
+		false
+	}
+}
+
+// AskRecord tracks a question message and its single answer.
+type AskRecord {
+	ID             MessageID,
+	Board          string,
+	Channel        string,
+	Root           MessageID,
+	Asker          ActorID,
+	AskerPrincipal PrincipalID,
+	To             []ActorID,
+	OnlyFromAsked  bool,
+	State          AskState,
+	ExpiresAt      Timestamp,
+	CreatedAt      Timestamp,
+}
+
+// TrustSet lists the actors whose task instructions a subject trusts.
+type TrustSet {
+	Subject   ActorID,
+	TakesFrom []ActorID,
+}
+
+// IdempotencyKey scopes an idempotency key to one actor.
+type IdempotencyKey {
+	Actor ActorID,
+	Key   string,
+}
+
+// IdempotencyEntry records the payload digest and first result for a key.
+type IdempotencyEntry {
+	Digest          string,
+	ResultMessageID MessageID,
+	ResultCursor    Cursor,
+	RecordedAt      Timestamp,
+}
+
+// Refusal is a typed domain rejection produced by Decide.
+type Refusal =
+	| Unauthenticated{}
+	| Forbidden{Permission string, Channel string}
+	| NotFound{What string}
+	| Invalid{Field string, Why string}
+	| Gone{}
+	| TooLarge{Limit int}
+	| SecretDetected{Kind string, At int}
+	| IdempotencyConflict{}
+	| NewerMessage{}
+	| RevisionConflict{}
+	| LabelConflict{}
+	| NotAuthor{}
+	| NotAsker{}
+	| ReservedLabel{Use string}
+	| AskClosed{}
+	| ChannelExists{}
+	| ChannelGranted{}
+	| BoardNameTaken{}
+	| BoardNotFound{}
+	| BoardArchived{}
+	| TaskClaimedRefusal{}
+	| TaskAssignedRefusal{}
+	| TaskWaitingRefusal{}
+	| TaskBlockedRefusal{}
+	| TaskFinished{}
+	| AlreadyTask{}
+	| NotBlocked{}
+	| NotFailed{}
+	| TaskNotOwned{}
+	| TaskOwnerUntrusted{Owner ActorID}
+	| ClaimLost{}
+	| InvalidNeeds{Why string}
+	| PlanTooLarge{Limit int}
+	| NothingReady{}
+
+// EventPayload is the domain fact recorded by one event in a board's log.
+type EventPayload =
+	| BoardCreated{Board BoardRecord}
+	| BoardRenamed{Board string, NewName string}
+	| BoardArchivedEvent{Board string}
+	| ChannelCreated{Channel Channel}
+	| MessagePosted{Message Message, IdemKey string, IdemDigest string}
+	| MessageEdited{Board string, ID MessageID, Text string, Mentions []ActorID, Unresolved []string, Revision int}
+	| MessageDeleted{Board string, ID MessageID, Revision int}
+	| ReactionChanged{Board string, ID MessageID, Emoji string, Actor ActorID, Added bool}
+	| LabelsChanged{Board string, ID MessageID, Set Map[string, string], Unset []string}
+	| PrincipalRegistered{Principal Principal}
+	| PrincipalGone{ID PrincipalID}
+	| ProfileSeen{Profile Profile}
+	| GrantCreated{Board string, Grant Grant}
+	| GrantUpdated{Board string, Grant Grant}
+	| GrantRevoked{Board string, ID GrantID}
+	| AskOpened{Ask AskRecord}
+	| AskAnsweredEvent{Board string, ID MessageID, Answer MessageID}
+	| AskWithdrawnEvent{Board string, ID MessageID}
+	| AskExpiredEvent{Board string, ID MessageID}
+	| TrustUpdated{Trust TrustSet}
+	| TaskCreated{Task TaskRecord}
+	| TaskReadied{Board string, ID MessageID, ReadyAt Timestamp}
+	| TaskClaimedEvent{Board string, ID MessageID, Claim TaskClaim}
+	| TaskRenewed{Board string, ID MessageID, LeaseUntil Timestamp}
+	| TaskReleased{Board string, ID MessageID, Ready bool, ReadyAt Timestamp}
+	| TaskExpired{Board string, ID MessageID, Ready bool, ReadyAt Timestamp}
+	| TaskCompletedEvent{Board string, ID MessageID, Result string}
+	| TaskFailedEvent{Board string, ID MessageID, Reason string}
+	| TaskBlockedEvent{Board string, ID MessageID, Kind string, Reason string}
+	| TaskUnblocked{Board string, ID MessageID, Ready bool, ReadyAt Timestamp}
+	| TaskReopened{Board string, ID MessageID, Ready bool, ReadyAt Timestamp}
+	| TaskAssignedEvent{Board string, ID MessageID, For ActorID}
+	| TaskNeedsChanged{Board string, ID MessageID, Needs []MessageID, Ready bool, ReadyAt Timestamp}
+	| TaskCanceledEvent{Board string, ID MessageID, Reason string}
+
+// Event is one ordered entry in a board's event log. Seq is its position in
+// its board's log; Pos is its position in the workspace's one total order.
+type Event {
+	Seq     Cursor,
+	Pos     Version,
+	Board   string,
+	At      Timestamp,
+	Actor   ActorID,
+	Payload EventPayload,
+}
+
+// Command is one requested domain change passed to Decide.
+type Command =
+	| CreateBoard{Caller Caller, Name string}
+	| RenameBoard{Caller Caller, Board string, NewName string}
+	| ArchiveBoard{Caller Caller, Board string}
+	| CreateChannel{Caller Caller, Board string, Path string, Private bool}
+	| PostMessage{Caller Caller, Board string, Channel string, Text string, Labels Map[string, string], NoSync bool, From string, IdempotencyKey string}
+	| ReplyMessage{Caller Caller, Board string, Re MessageID, Text string, After MessageID, Labels Map[string, string], NoSync bool, From string, IdempotencyKey string}
+	| EditMessage{Caller Caller, Board string, ID MessageID, Text string, IfRevision int}
+	| DeleteMessage{Caller Caller, Board string, ID MessageID, IfRevision int}
+	| ReactMessage{Caller Caller, Board string, ID MessageID, Emoji string, Remove bool}
+	| LabelMessage{Caller Caller, Board string, ID MessageID, Set Map[string, string], Unset []string, If Map[string, string], IfUnset []string}
+	| RegisterPrincipal{Caller Caller, Principal Principal}
+	| MarkPrincipalGone{Caller Caller, Principal PrincipalID}
+	| CreateGrant{Caller Caller, Board string, Grant Grant}
+	| UpdateGrant{Caller Caller, Board string, Grant Grant}
+	| RevokeGrant{Caller Caller, Board string, ID GrantID}
+	| OpenAsk{Caller Caller, Board string, Channel string, Thread MessageID, Text string, To []ActorID, OnlyFromAsked bool, ExpiresAt Timestamp, IdempotencyKey string}
+	| WithdrawAsk{Caller Caller, Board string, ID MessageID}
+	| ExpireAsk{Board string, ID MessageID}
+	| UpdateTrust{Caller Caller, Subject ActorID, TakesFrom []ActorID}
+	| CreateTask{Caller Caller, Board string, Channel string, Thread MessageID, Text string, Labels Map[string, string], Needs []MessageID, For ActorID, Claim bool, LeaseMs int, NoSync bool, IdempotencyKey string}
+	| CreatePlan{Caller Caller, Board string, Channel string, Tasks []PlanTaskSpec, IdempotencyKey string}
+	| ClaimTask{Caller Caller, Board string, ID MessageID, LeaseMs int}
+	| RenewTask{Caller Caller, Board string, ID MessageID, Token int, LeaseMs int}
+	| ReleaseTask{Caller Caller, Board string, ID MessageID, Token int}
+	| CompleteTask{Caller Caller, Board string, ID MessageID, Token int, Result string}
+	| FailTask{Caller Caller, Board string, ID MessageID, Token int, Reason string}
+	| BlockTask{Caller Caller, Board string, ID MessageID, Kind string, Reason string, Token int}
+	| UnblockTask{Caller Caller, Board string, ID MessageID}
+	| ReopenTask{Caller Caller, Board string, ID MessageID}
+	| AssignTask{Caller Caller, Board string, ID MessageID, For ActorID}
+	| UpdateTaskNeeds{Caller Caller, Board string, ID MessageID, Needs []MessageID}
+	| CancelTask{Caller Caller, Board string, ID MessageID, Reason string}
+	| ExpireTask{Board string, ID MessageID}
+
+// State is the pure projected state folded from the event log.
+// ChannelThreads, ThreadReplies and ThreadLastAt are an index of Messages
+// (IndexThreads builds it from them alone; Apply keeps it as messages are
+// posted), so a request lists a channel's threads or a thread's replies
+// without visiting every message the log holds.
+type State {
+	Boards         Map[string, BoardRecord],
+	Channels       Map[string, Channel],
+	Messages       Map[MessageID, Message],
+	ThreadLast     Map[MessageID, MessageID],
+	ChannelThreads Map[string, []MessageID],
+	ThreadReplies  Map[MessageID, []MessageID],
+	ThreadLastAt   Map[MessageID, Timestamp],
+	Principals     Map[PrincipalID, Principal],
+	Profiles       Map[ActorID, Profile],
+	Grants         Map[string, []Grant],
+	Asks           Map[MessageID, AskRecord],
+	Tasks          Map[MessageID, TaskRecord],
+	Trusts         Map[ActorID, TrustSet],
+	Idempotency    Map[IdempotencyKey, IdempotencyEntry],
+	NextBoardNum   int,
+	NextMessageNum int,
+	NextGrantNum   int,
+	Head           Map[string, Cursor],
+	Version        Version,
+}
+
+// InitialState constructs a fresh workspace with the default general board and
+// its two starter grants (all-people default access and named admin access).
+func InitialState(admins []Principal, now Timestamp) State {
+	let mut principals = Map[PrincipalID, Principal]{}
+	let mut adminMatches = []PrincipalMatch{}
+	for a in admins {
+		principals = principals.Put(a.ID, a)
+		if a.Kind == Person && a.Email != "" {
+			adminMatches = adminMatches.Append(MatchEmail{Email: a.Email})
+		}
+	}
+	let g1 = Grant{
+		ID:         "g1",
+		Principals: []PrincipalMatch{MatchAllPeople},
+		Rules:      []GrantRule{GrantRule{Pattern: "*", Effect: Allows{DefaultPeoplePermissions()}}},
+		CreatedBy:  "system",
+		CreatedAt:  now,
+		Revision:   1,
+	}
+	let mut initGrants = []Grant{g1}
+	let mut nextGrant = 2
+	if adminMatches.Len() > 0 {
+		let g2 = Grant{
+			ID:         "g2",
+			Principals: adminMatches,
+			Rules:      []GrantRule{GrantRule{Pattern: "*", Effect: Allows{AllPermissions()}}},
+			CreatedBy:  "system",
+			CreatedAt:  now,
+			Revision:   1,
+		}
+		initGrants = initGrants.Append(g2)
+		nextGrant = 3
+	}
+	let gen = BoardRecord{
+		ID:        "brd_1",
+		Name:      DefaultBoard,
+		CreatedAt: now,
+		CreatedBy: "system",
+		Archived:  false,
+		Head:      0,
+	}
+	State{
+		Boards:         Map[string, BoardRecord]{}.Put(DefaultBoard, gen),
+		Channels:       Map[string, Channel]{},
+		Messages:       Map[MessageID, Message]{},
+		ThreadLast:     Map[MessageID, MessageID]{},
+		ChannelThreads: Map[string, []MessageID]{},
+		ThreadReplies:  Map[MessageID, []MessageID]{},
+		ThreadLastAt:   Map[MessageID, Timestamp]{},
+		Principals:     principals,
+		Profiles:       Map[ActorID, Profile]{},
+		Grants:         Map[string, []Grant]{}.Put(DefaultBoard, initGrants),
+		Asks:           Map[MessageID, AskRecord]{},
+		Tasks:          Map[MessageID, TaskRecord]{},
+		Trusts:         Map[ActorID, TrustSet]{},
+		Idempotency:    Map[IdempotencyKey, IdempotencyEntry]{},
+		NextBoardNum:   2,
+		NextMessageNum: 1,
+		NextGrantNum:   nextGrant,
+		Head:           Map[string, Cursor]{}.Put(DefaultBoard, 0),
+		Version:        0,
+	}
+}
+
+// IndexThreads is s with its thread index (ChannelThreads, ThreadReplies,
+// ThreadLastAt) built from s.Messages alone, as Apply keeps it: a store
+// that reads its projection back (SQLite on open) rebuilds the index here.
+// Each channel's roots (key ChannelKey of the root's board and channel)
+// run newest last activity first, then by ID descending; each root's
+// replies run by ID ascending; a root's last activity is the latest
+// CreatedAt of it and its replies.
+func IndexThreads(s State) State {
+	let mut last = Map[MessageID, Timestamp]{}
+	let mut replies = Map[MessageID, []MessageID]{}
+	for id, m in s.Messages {
+		if m.Re == "" {
+			last = last.Put(id, m.CreatedAt)
+		} else {
+			replies = replies.Put(m.Re, repliesOf(replies, m.Re).Append(id))
+		}
+	}
+	let mut sortedReplies = Map[MessageID, []MessageID]{}
+	for root, ids in replies {
+		let sorted = slices.Sort(ids)
+		sortedReplies = sortedReplies.Put(root, sorted)
+		match last.Get(root) {
+		case option.Some[Timestamp] as at:
+			let mut latest = at.Value
+			for rid in sorted {
+				match s.Messages.Get(rid) {
+				case option.Some[Message] as r:
+					if r.Value.CreatedAt > latest {
+						latest = r.Value.CreatedAt
+					}
+				case option.None:
+				}
+			}
+			last = last.Put(root, latest)
+		case option.None:
+		}
+	}
+	let mut channels = Map[string, []MessageID]{}
+	for id, m in s.Messages {
+		if m.Re == "" {
+			let key = ChannelKey(m.Board, m.Channel)
+			channels = channels.Put(key, threadsOf(channels, key).Append(id))
+		}
+	}
+	let mut sortedChannels = Map[string, []MessageID]{}
+	for key, ids in channels {
+		sortedChannels = sortedChannels.Put(key, slices.SortFunc(ids, func(a MessageID, b MessageID) int {
+			if threadBefore(last, a, b) {
+				-1
+			} else if threadBefore(last, b, a) {
+				1
+			} else {
+				0
+			}
+		}))
+	}
+	State{..s, ChannelThreads: sortedChannels, ThreadReplies: sortedReplies, ThreadLastAt: last}
+}
+
+// ThreadIndexIsItsMessages: after any run of posts, replies, edits and
+// deletes, the thread index Apply kept equals the one IndexThreads builds
+// from the messages alone.
+law ThreadIndexIsItsMessages(steps []int) {
+	let s0 = InitialState(SamplePrincipals(), 0)
+	let mut s = s0
+	let mut posted = []MessageID{}
+	for i, k in steps {
+		let pick = ((k % 1000) + 1000) % 1000
+		let at = Timestamp(if pick%7 == 0 { 500 - i } else { 10 + i })
+		let caller = SampleAdminCaller()
+		let target = if posted.Len() == 0 { "" } else { posted[pick%posted.Len()] }
+		let cmd = if target != "" && pick%3 == 1 {
+			ReplyMessage{Caller: caller, Board: DefaultBoard, Re: target, Text: "reply \(i)", After: "", Labels: Map[string, string]{}, NoSync: false, From: "", IdempotencyKey: ""}
+		} else if target != "" && pick%11 == 2 {
+			EditMessage{Caller: caller, Board: DefaultBoard, ID: target, Text: "edit \(i)", IfRevision: 0}
+		} else if target != "" && pick%13 == 3 {
+			DeleteMessage{Caller: caller, Board: DefaultBoard, ID: target, IfRevision: 0}
+		} else {
+			PostMessage{Caller: caller, Board: DefaultBoard, Channel: if pick%2 == 0 { "dev" } else { "dev/ops" }, Text: "post \(i)", Labels: Map[string, string]{}, NoSync: false, From: "", IdempotencyKey: ""}
+		}
+		let evts = Decide(s, cmd, at) catch {
+		case Refusal:
+			[]Event{}
+		}
+		s = Fold(s, Stamp(s, evts))
+		for e in evts {
+			match e.Payload {
+			case MessagePosted as p:
+				posted = posted.Append(p.Message.ID)
+			case _:
+			}
+		}
+	}
+	s == IndexThreads(s)
+}

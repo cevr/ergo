@@ -1,0 +1,8 @@
+type Bang {}
+type Cap { M() }
+type Impl {} implements Cap
+func M(_ Impl) {}
+func mark() fails Bang { return Bang }
+func a() { with (context{ Cap: Impl }) { try b() } }
+func b() { try mark(); try a() }
+func F() fails Bang { try a() }

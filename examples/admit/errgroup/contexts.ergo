@@ -1,0 +1,7 @@
+// The context jobs.Checker's law runs under in this package. Checker is
+// built only by New, whose limit a law case cannot draw, so a named context
+// binds one: the law samples payloads, and a checker of any limit holds it.
+
+import admit/jobs
+
+let lawChecked = context { jobs.Checker: New(4) }

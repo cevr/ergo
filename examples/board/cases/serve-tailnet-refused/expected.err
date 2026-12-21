@@ -1,0 +1,1 @@
+board serve: refused bind 100.64.0.1:8080: the tailnet identity provider serves only on a loopback listener behind tailscale serve

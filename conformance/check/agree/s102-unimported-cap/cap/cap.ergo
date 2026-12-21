@@ -1,0 +1,5 @@
+// Cap is the capability mid's Work requires: a caller that meets it
+// through mid names this package without importing it.
+type Cap {
+	M() int,
+}

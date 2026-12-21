@@ -1,0 +1,318 @@
+import exec
+import filepath
+import fs
+import option
+import os
+import slices
+import strings
+import github.com/cevr/ergo/modules/git/locks
+import github.com/cevr/ergo/modules/git/oid
+import github.com/cevr/ergo/modules/git/oracle
+import github.com/cevr/ergo/modules/git/pack
+import github.com/cevr/ergo/modules/git/repo
+import github.com/cevr/ergo/modules/git/source
+import github.com/cevr/ergo/modules/git/tree
+
+let onOracle = context needs os.TestAmbient {
+	exec.Runner:     exec.NewTestHost().InheritEnv(exec.PathOf(os.NewTestHost().Environ())),
+	fs.Files:        fs.NewTestHost(),
+	fs.Writes:       fs.NewTestHost(),
+	os.Process:      os.NewTestHost(),
+	oracle.Symlinks: oracle.NewHostSymlinks(fs.NewTestHost()),
+}
+
+// cgitRepo is the bare repository the oracle test writes through the local
+// provider and reads with C Git.
+type cgitRepo {
+	dir  string,
+	prov Store,
+} implements LawRepo
+
+func Dir(r cgitRepo) string {
+	r.dir
+}
+
+func Provider(r cgitRepo) source.Source {
+	r.prov
+}
+
+// LawRepo is the capability a test context builds: a bare repository and the
+// local provider over it.
+type LawRepo {
+	Dir() string,
+	Provider() source.Source,
+
+	// RepoIsFresh: the fixture is a bare repository whose provider protects
+	// main, has no ref there yet, and names its folder.
+	law RepoIsFresh() {
+		let p = Provider()
+		let mut protected = false
+		for name in p.ProtectedNames() {
+			if name == "refs/heads/main" {
+				protected = true
+			}
+		}
+		let unset option.Option[source.ChangeID] = option.None
+		let fresh = p.Read("refs/heads/main") catch {
+		case source.InvalidName:
+			return false
+		case source.StoreFailed:
+			return false
+		}
+		protected && fresh == unset && Dir() != ""
+	},
+}
+
+func makeOracleRepo(label string) cgitRepo fails repo.NotARepository | repo.RefError | repo.ObjectError | repo.IOFailed | pack.Corrupt | pack.MismatchedPair | pack.IOFailed needs TestAmbient {
+	let host = fs.NewTestHost()
+	let dir = filepath.Join([]string{os.TestFolder(), label})
+	let r = with context { fs.Files: host, fs.Writes: host, locks.LockOps: locks.NewFSLockOps(host) } {
+		try repo.Init(dir, repo.InitOptions{HashAlg: oid.Sha1, Bare: true, DefaultBranch: "main", RefFormat: repo.RefFiles}, host)
+	}
+	cgitRepo{dir: dir, prov: try New(Policy{Format: oid.Sha1, Protected: []string{"refs/heads/main"}, MaxBlobBytes: 0}, r.Layout, host)}
+}
+
+let onCGit = context fails repo.NotARepository | repo.RefError | repo.ObjectError | repo.IOFailed | pack.Corrupt | pack.MismatchedPair | pack.IOFailed needs os.TestAmbient {
+	exec.Runner:     exec.NewTestHost().InheritEnv(exec.PathOf(os.NewTestHost().Environ())),
+	fs.Files:        fs.NewTestHost(),
+	fs.Writes:       fs.NewTestHost(),
+	os.Process:      os.NewTestHost(),
+	oracle.Symlinks: oracle.NewHostSymlinks(fs.NewTestHost()),
+	LawRepo:         try makeOracleRepo("written.git"),
+}
+
+func oracleMeta(step int, message string) source.Meta {
+	let who = source.Identity{
+		Name:  "Local Law",
+		Email: "local@example.com",
+		When:  int64(1700000000 + step),
+		Zone:  "+0000",
+	}
+	source.Meta{Author: who, Committer: who, Message: message}
+}
+
+func localMode(m source.Mode) string {
+	match m {
+	case source.Regular:
+		"100644"
+	case source.Executable:
+		"100755"
+	case source.Symlink:
+		"120000"
+	}
+}
+
+func localChangeLine(c source.FileChange) string {
+	match c {
+	case source.Put as p:
+		"put " + p.Path + " " + oid.Hex(p.Blob) + " " + localMode(p.Mode)
+	case source.Delete as d:
+		"delete " + d.Path
+	}
+}
+
+func localDiffLines(changes []source.FileChange) []string {
+	let mut out = []string{}
+	for c in changes {
+		out = out.Append(localChangeLine(c))
+	}
+	out
+}
+
+// localTreeLines walks the tree root through Want alone and lists every file
+// as "path oid mode", sorted by path.
+func localTreeLines(p source.Source, root oid.OID) []string fails source.Error {
+	let mut out = []string{}
+	let mut pending = [](string, oid.OID){("", root)}
+	let mut next = 0
+	for next < pending.Len() {
+		let (prefix, id) = pending[next]
+		next = next + 1
+		let got = try p.Want([]oid.OID{id}, 1<<30)
+		if got.Len() != 1 {
+			return source.Missing{ID: id}
+		}
+		let entries = tree.ParseTree(id.Format, got[0].Data) catch {
+		case tree.CorruptTree as e:
+			return source.Corrupt{ID: id, Why: e.Reason}
+		case tree.InvalidEntryName as e:
+			return source.Corrupt{ID: id, Why: e.Reason}
+		case tree.UnsortedTree:
+			return source.Corrupt{ID: id, Why: "unsorted tree"}
+		case tree.DuplicateEntry as e:
+			return source.Corrupt{ID: id, Why: "duplicate entry " + e.Name}
+		}
+		for e in entries {
+			let path = prefix + e.Name
+			match e.Mode {
+			case tree.ModeTree:
+				pending = pending.Append((path + "/", e.OID))
+			case tree.ModeRegular:
+				out = out.Append(path + " " + oid.Hex(e.OID) + " 100644")
+			case tree.ModeExecutable:
+				out = out.Append(path + " " + oid.Hex(e.OID) + " 100755")
+			case tree.ModeSymlink:
+				out = out.Append(path + " " + oid.Hex(e.OID) + " 120000")
+			case tree.ModeGitlink:
+				out = out.Append(path + " " + oid.Hex(e.OID) + " 160000")
+			}
+		}
+	}
+	let sorted = slices.Sort(out)
+	sorted
+}
+
+func gitLSTreeLines(raw string) []string {
+	let mut out = []string{}
+	for record in strings.Split(raw, "\x00") {
+		if record != "" {
+			let tab = strings.Index(record, "\t")
+			if tab >= 0 {
+				let meta = strings.Split(record[0:tab], " ")
+				if meta.Len() == 3 {
+					out = out.Append(record[tab+1:record.Len()] + " " + meta[2] + " " + meta[0])
+				}
+			}
+		}
+	}
+	let sorted = slices.Sort(out)
+	sorted
+}
+
+func gitDiffTreeLines(raw string) []string {
+	let mut out = []string{}
+	for line in strings.Split(raw, "\n") {
+		if line != "" {
+			let tab = strings.Index(line, "\t")
+			if tab >= 0 {
+				let path = line[tab+1 : line.Len()]
+				let fields = strings.Split(line[0:tab], " ")
+				if fields.Len() == 5 {
+					let status = fields[4]
+					if status == "A" || status == "M" || status == "T" {
+						out = out.Append("put " + path + " " + fields[3] + " " + fields[1])
+					} else if status == "D" {
+						out = out.Append("delete " + path)
+					}
+				}
+			}
+		}
+	}
+	out
+}
+
+func gitHas(dir string, args []string, pathEnv Map[string, string]) bool fails exec.NotFound | exec.Denied | exec.Failed needs exec.Runner {
+	let (status, _) = try oracle.RunGitStatus(dir, args, pathEnv)
+	status == 0
+}
+
+// LocalProviderMatchesCGit: a history written through the local provider on a
+// bare repository is read by C Git (ls-tree, diff-tree, merge-base, fsck), and
+// a change C Git writes into that repository is read by the provider. It
+// starts C Git because only the oracle shows the repository is the Git format.
+test LocalProviderMatchesCGit {
+	with try onCGit {
+		let pathEnv = exec.PathOf(os.Process.Environ())
+		let repoDir = LawRepo.Dir()
+		let s = LawRepo.Provider()
+
+		let one = try s.PutBlob("one\n".Bytes())
+		let two = try s.PutBlob("two\n".Bytes())
+		let three = try s.PutBlob("three\n".Bytes())
+		let merged = try s.PutBlob("merged\n".Bytes())
+		let c1 = try s.Append([]source.ChangeID{}, []source.FileChange{
+			source.Put{Path: "a.txt", Blob: one, Mode: source.Regular},
+			source.Put{Path: "dir/b.txt", Blob: two, Mode: source.Regular},
+		}, oracleMeta(1, "first\n"))
+		let c2 = try s.Append([]source.ChangeID{c1}, []source.FileChange{
+			source.Put{Path: "a.txt", Blob: one, Mode: source.Executable},
+			source.Put{Path: "c.txt", Blob: three, Mode: source.Regular},
+		}, oracleMeta(2, "mode and add\n"))
+		let c3 = try s.Append([]source.ChangeID{c2}, []source.FileChange{
+			source.Put{Path: "dir", Blob: three, Mode: source.Regular},
+		}, oracleMeta(3, "file over folder\n"))
+		let c4 = try s.Append([]source.ChangeID{c1, c3}, []source.FileChange{
+			source.Put{Path: "a.txt", Blob: merged, Mode: source.Regular},
+		}, oracleMeta(4, "merge\n"))
+		let ids = []source.ChangeID{c1, c2, c3, c4}
+
+		let clean = try gitHas(repoDir, []string{"fsck", "--strict"}, pathEnv)
+		assert clean
+		for i, id in ids {
+			let hex = string(id)
+			let kind = strings.TrimSpace(try oracle.RunGitOk(repoDir, []string{"cat-file", "-t", hex}, pathEnv, 10+i))
+			assert kind == "commit"
+			let treeHex = strings.TrimSpace(try oracle.RunGitOk(repoDir, []string{"rev-parse", hex + "^{tree}"}, pathEnv, 20+i))
+			assert treeHex == oid.Hex(try s.Root(id))
+			let listed = gitLSTreeLines(try oracle.RunGitOk(repoDir, []string{"ls-tree", "-r", "-z", hex}, pathEnv, 30+i))
+			assert listed == (try localTreeLines(s, try s.Root(id)))
+		}
+
+		for i, from in ids {
+			for j, to in ids {
+				let raw = try oracle.RunGitOk(repoDir, []string{"diff-tree", "-r", "--no-renames", string(from), string(to)}, pathEnv, 40+i*4+j)
+				assert gitDiffTreeLines(raw) == localDiffLines(try s.Diff(from, to))
+				let bases = strings.TrimSpace(try oracle.RunGitOk(repoDir, []string{"merge-base", "--all", string(from), string(to)}, pathEnv, 60+i*4+j))
+				let mut wantBases = []string{}
+				for base in strings.Split(bases, "\n") {
+					if base != "" {
+						wantBases = wantBases.Append(base)
+					}
+				}
+				let sortedWants = slices.Sort(wantBases)
+				let mut gotBases = []string{}
+				for base in (try s.MergeBase(from, to)) {
+					gotBases = gotBases.Append(string(base))
+				}
+				assert gotBases == sortedWants
+			}
+		}
+
+		let unset option.Option[source.ChangeID] = option.None
+		let before = try s.Read("refs/heads/main")
+		assert before == unset
+		let _ = try oracle.RunGitOk(repoDir, []string{"update-ref", "refs/heads/main", string(c4)}, pathEnv, 90)
+		let after = try s.Read("refs/heads/main")
+		assert after == option.Some[source.ChangeID]{Value: c4}
+		let mainHex = strings.TrimSpace(try oracle.RunGitOk(repoDir, []string{"rev-parse", "main"}, pathEnv, 91))
+		assert mainHex == string(c4)
+
+		let blob = strings.TrimSpace(try oracle.RunGitOkWith(repoDir, []string{"hash-object", "-w", "--stdin"}, "made\n", pathEnv, 100))
+		let gitTree = strings.TrimSpace(try oracle.RunGitOkWith(repoDir, []string{"mktree"}, "100644 blob "+blob+"\tmade.txt\n", pathEnv, 101))
+		let made = strings.TrimSpace(try oracle.RunGitOk(repoDir, []string{"commit-tree", gitTree, "-p", string(c4), "-m", "git-made"}, pathEnv, 102))
+		let madeID = source.ChangeID(made)
+		let set = try s.Get(madeID)
+		assert set.Parents == []source.ChangeID{c4}
+		assert oid.Hex(try s.Root(madeID)) == gitTree
+		let madeRaw = try oracle.RunGitOk(repoDir, []string{"diff-tree", "-r", "--no-renames", string(c4), made}, pathEnv, 103)
+		assert set.Changes == localChangesFromGit(madeRaw)
+	}
+}
+
+// localChangesFromGit maps a git diff-tree --raw transcript back to the
+// changes the provider must answer for it.
+func localChangesFromGit(raw string) []source.FileChange {
+	let mut out = []source.FileChange{}
+	for line in strings.Split(raw, "\n") {
+		if line != "" {
+			let tab = strings.Index(line, "\t")
+			if tab >= 0 {
+				let path = line[tab+1 : line.Len()]
+				let fields = strings.Split(line[0:tab], " ")
+				if fields.Len() == 5 {
+					if fields[4] == "D" {
+						out = out.Append(source.Delete{Path: path})
+					} else {
+						let mode source.Mode = if fields[1] == "100755" { source.Executable } else if fields[1] == "120000" { source.Symlink } else { source.Regular }
+						let blob = oid.ParseHex(oid.Sha1, fields[3]) catch {
+						case oid.BadHex, oid.WrongLength:
+							oid.Zero(oid.Sha1)
+						}
+						out = out.Append(source.Put{Path: path, Blob: blob, Mode: mode})
+					}
+				}
+			}
+		}
+	}
+	out
+}

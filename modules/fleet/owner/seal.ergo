@@ -1,0 +1,52 @@
+import option
+import github.com/cevr/ergo/modules/objstore/objstore
+
+// SealedInc is the incarnation a sealed record names. No lease has it,
+// so a sealed cell is claimable at once, at the record's next epoch, by
+// the claimable rule every claim already follows.
+let SealedInc = -1
+
+// Seal hands cell off (models/fleet PoolDesign, PSeal): h's record of
+// cell is rewritten, by a compare-and-swap on the record h reads, to
+// name SealedInc at h's epoch, and h drops the cell, so h never writes it
+// again: a later write of h on cell is NotServing, and a reread would
+// fence it. A cell h does not hold changes nothing; a cell whose record
+// is no longer h's (h was deposed) is dropped with no write. A write in
+// flight on cell fails Seal with NotServing: the node seals between
+// requests (its lock), and its put would land in an epoch it gave up.
+// The next owner claims at the epoch after h's and restores its chain,
+// every write h acknowledged in it.
+func Seal(h Holder, cell Cell) Holder fails NotServing | objstore.Unavailable needs Ownership {
+	match h.Cells.Get(cell) {
+	case option.None:
+		h
+	case option.Some{held}:
+		if inFlight(held.Phase) != option.None {
+			return NotServing{Cell: cell}
+		}
+		let s = try Ownership.Record(cell)
+		let dropped = Holder{..h, Seen: h.Seen.Delete(cell), Cells: h.Cells.Delete(cell)}
+		if mine(h, cell, s) {
+			let _ = try Ownership.Claim(cell, Record{Owner: h.Name, Inc: SealedInc, Epoch: held.Epoch}, s)
+		}
+		dropped
+	}
+}
+
+// SealAll seals every cell h holds and gives the cells sealed. A write
+// in flight on any of them fails it with NotServing before any seal, so
+// a node seals all its cells or none.
+func SealAll(h Holder) (Holder, []Cell) fails NotServing | objstore.Unavailable needs Ownership {
+	for cell, held in h.Cells {
+		if inFlight(held.Phase) != option.None {
+			return NotServing{Cell: cell}
+		}
+	}
+	let mut out = h
+	let mut cells = []Cell{}
+	for cell, _ in h.Cells {
+		out = try Seal(out, cell)
+		cells = cells.Append(cell)
+	}
+	(out, cells)
+}

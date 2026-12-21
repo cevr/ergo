@@ -1,0 +1,10 @@
+# The steps of a deploy, in order: a bare word runs the step of that
+# name, a mapping runs a command with a timeout in seconds.
+steps:
+  - build
+  - test
+  - run: migrate --to latest
+    timeout: 120
+  - push
+  - run: smoke /health
+    timeout: 30

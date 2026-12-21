@@ -1,0 +1,128 @@
+import gen
+import quota/memory
+import quota/quota
+import strings
+import testing
+
+func innerSnapshot(inner memory.Store) ([]string, []int64, bool) {
+	let vols = inner.Volumes() catch {
+	case quota.Unavailable:
+		return ([]string{}, []int64{}, false)
+	}
+	let mut sizes = []int64{}
+	for v in vols {
+		let sz = inner.SizeOf(v) catch {
+		case quota.UnknownVolume, quota.Unavailable:
+			return ([]string{}, []int64{}, false)
+		}
+		sizes = sizes.Append(sz)
+	}
+	(vols, sizes, true)
+}
+
+func sameSnapshot(inner memory.Store, wantVols []string, wantSizes []int64) bool {
+	let (vols, sizes, ok) = innerSnapshot(inner)
+	ok && vols == wantVols && sizes == wantSizes
+}
+
+// ConsoleHandlesFaultyStore verifies via testing.Faulty[quota.Store] that
+// console.Do propagates Unavailable, formats every injected domain refusal
+// cleanly, and leaves the inner store untouched whenever Open or Post faults.
+law ConsoleHandlesFaultyStore() {
+	let cfg = gen.Config{Seed: uint64(1), Cases: 50, Shrinks: 100, MaxDraws: 2048, MaxRejected: 50}
+	let outcome = gen.Check(cfg, func() bool fails gen.Rejected needs gen.Draws {
+		let inner = memory.NewStore()
+		let faulty = testing.Faulty[quota.Store](inner)
+		with context { quota.Store: faulty } {
+			let mut unavailable = false
+			let mut domainFault = false
+			let (vols0, sizes0, ok0) = innerSnapshot(inner)
+			if !ok0 {
+				return false
+			}
+			let openFaults0 = faulty.Open.Faults().Len()
+			let mut openUnavail = false
+			let openAns = Do(OpenCmd{ID: "app", Floor: 0}) catch {
+			case quota.Unavailable:
+				openUnavail = true
+				""
+			}
+			let openFaults1 = faulty.Open.Faults()
+			if openFaults1.Len() > openFaults0 {
+				if !sameSnapshot(inner, vols0, sizes0) {
+					gen.Draws.Show("open-fault", "Open fault mutated inner store")
+					return false
+				}
+				let injected = openFaults1[openFaults1.Len()-1].Failure
+				if injected == "Unavailable" {
+					unavailable = true
+					if !openUnavail {
+						return false
+					}
+				} else {
+					domainFault = true
+					if openUnavail || !strings.HasPrefix(openAns, "refused:") {
+						return false
+					}
+				}
+			} else {
+				if openUnavail || openAns != "opened app" {
+					return false
+				}
+				sometimes openAns == "opened app"
+			}
+
+			let (vols1, sizes1, ok1) = innerSnapshot(inner)
+			if !ok1 {
+				return false
+			}
+			let postFaults0 = faulty.Post.Faults().Len()
+			let mut postUnavail = false
+			let postAns = Do(Grant{Key: "g1", ID: "app", Size: 10}) catch {
+			case quota.Unavailable:
+				postUnavail = true
+				""
+			}
+			let postFaults1 = faulty.Post.Faults()
+			if postFaults1.Len() > postFaults0 {
+				if !sameSnapshot(inner, vols1, sizes1) {
+					gen.Draws.Show("post-fault", "Post fault mutated inner store")
+					return false
+				}
+				let injected = postFaults1[postFaults1.Len()-1].Failure
+				if injected == "Unavailable" {
+					unavailable = true
+					if !postUnavail {
+						return false
+					}
+				} else {
+					domainFault = true
+					if postUnavail || !strings.HasPrefix(postAns, "refused g1:") {
+						return false
+					}
+				}
+			} else if postUnavail {
+				return false
+			}
+
+			let listFaults0 = faulty.Volumes.Faults().Len()
+			let mut listUnavail = false
+			let _ = Do(List) catch {
+			case quota.Unavailable:
+				listUnavail = true
+				""
+			}
+			if faulty.Volumes.Faults().Len() > listFaults0 {
+				unavailable = true
+				if !listUnavail {
+					return false
+				}
+			}
+			sometimes unavailable
+			sometimes domainFault
+			true
+		}
+	})
+	assert gen.Report(outcome) == ""
+	true
+}

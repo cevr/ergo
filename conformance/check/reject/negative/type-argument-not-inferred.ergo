@@ -1,0 +1,7 @@
+
+func zero[A]() A { zero[A]() }
+
+func main() needs Console {
+	let x = zero() // want S108
+	Console.Println("\(x)")
+}

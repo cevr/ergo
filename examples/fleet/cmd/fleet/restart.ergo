@@ -1,0 +1,83 @@
+import fs
+import io
+import os
+import strings
+
+// restart is the case of a log that restarts many times under its node,
+// on the file store in dir, with the node checkpointing past every
+// frames (examples/fleet/local, the restart rule of modules/fleet/wal):
+//   - first, in this process, n commits whose tails are folded and the
+//     log checkpointed as the node does: the fold is the database file
+//     byte for byte, after the log restarted many times. That is SQLite's
+//     own log read by wal.Tail, the check of the reference log the wal
+//     laws read;
+//   - A serves c at epoch 1 and writes w1 to wk-1, k a third of n, each
+//     shipped and acknowledged, checkpointing as it goes; it commits wk
+//     and is killed with SIGKILL before wk's put: wk is never
+//     acknowledged;
+//   - A resumes from its session, whose cursor is the end of wk-1's tail,
+//     and writes wk+1 to wm-1, m two thirds of n: wk+1's tail holds wk's
+//     pages too, so wk survives in the bucket, unacknowledged. Then it
+//     commits wm and checkpoints before wm's put, the fault of the
+//     restart rule: the log restarted past the shipped cursor, the tail
+//     is refused (wal.Restarted), and A fails wm, never shipped or
+//     acknowledged, rather than ship a tail without it;
+//   - B waits out A's lease, takes c over at epoch 2, and finds every
+//     acknowledged write and wk, and not wm, the database whole.
+// An unacknowledged write may survive or not: wk survives because the
+// tail is taken from the shipped cursor, wm does not because its node
+// refused to ship past the restart. Neither was acknowledged, so neither
+// result breaks AckedWriteSurvives.
+//
+// Why real processes: the claim is about SQLite's own log on disk, a
+// SIGKILL between a commit and its put, and a resumed process reading
+// the log its dead predecessor left, which no in-process run gives; the
+// laws of modules/fleet/wal read a reference log instead. The harness
+// runs the case under its memory limit, which the node processes
+// inherit. It waits only on events: a line on a node's standard output,
+// or its exit.
+func restart(files fs.Host, dir string, n int, every int) fails os.Exit needs os.Ambient | io.Console | go.Foreign {
+	if n < 9 {
+		return fail("restart takes a count of 9 or more")
+	}
+	try commits(files, dir+"/reference", n, "check", every)
+	let k = n / 3
+	let m = 2 * n / 3
+	let mut first = []string{"serve", "--every", "\(every)", dir, "a", "a", "hold"}
+	for i in 1..k {
+		first = first.Append("w\(i)")
+	}
+	first = first.Append("w\(k)!")
+	let a = try node(first)
+	for l in a.Lines() {
+		io.Console.Println("a: " + l.Text)
+		if strings.HasPrefix(l.Text, "committed ") {
+			break
+		}
+	}
+	io.Console.Println("a: killed with SIGKILL (status \(a.Stop()))")
+
+	let mut second = []string{"resume", dir, "a.session"}
+	for i in k+1..m {
+		second = second.Append("w\(i)")
+	}
+	second = second.Append("w\(m)~")
+	let a2 = try node(second)
+	for l in a2.Lines() {
+		io.Console.Println("a: " + l.Text)
+	}
+	io.Console.Println("a: exited \(a2.Wait())")
+
+	let b = try node([]string{"serve", dir, "b", "b", "exit"})
+	for l in b.Lines() {
+		io.Console.Println("b: " + l.Text)
+	}
+	io.Console.Println("b: exited \(b.Wait())")
+
+	let rows = try readBack(files, dir)
+	let mut want = []string{}
+	for i in 1..m {
+		want = want.Append("w\(i)")
+	}
+	io.Console.Println("read back: every acknowledged write and w\(k), not w\(m): \(if strings.Join(rows, " ") == strings.Join(want, " ") { "yes" } else { "no" })")
+}

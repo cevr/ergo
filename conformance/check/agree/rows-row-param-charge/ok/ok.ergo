@@ -1,0 +1,14 @@
+// The neighbours of neg: the row lists R, a call of pass binds R to what
+// its argument needs, and a function's own R is not pass's.
+type Cap { M() }
+
+func work() needs Cap { Cap.M() }
+
+func pass[R](f func() needs R) needs R { f() }
+
+func F() needs Cap { pass(work) }
+
+func H[R](f func() needs R) needs Cap {
+	pass(work)
+	_ = f
+}

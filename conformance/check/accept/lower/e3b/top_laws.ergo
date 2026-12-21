@@ -1,0 +1,50 @@
+// law-top sweep program: top-level laws beside tests and main. One law
+// alone uses an error type, a generic instance and a std package: the run
+// build declares none of them (spec Risk 2), and the test build does. It
+// runs the tests, then the laws; the run build runs main only.
+import slices
+
+type Gone {}
+
+type Box[T] { V T }
+
+func wrap[T](v T) Box[T] {
+	Box{V: v}
+}
+
+func double(n int) int {
+	n + n
+}
+
+// DoubleIsSum: doubling is adding a number to itself.
+law DoubleIsSum(n int) { double(n) == n + n }
+
+law Alone(n int, s string) {
+	let f = func() int fails Gone { return Gone }
+	let v = f() catch {
+	case Gone:
+		n
+	}
+	let xs = slices.WithCapacity[int](len(s))
+	v == n && wrap(s).V == s && len(xs) == 0
+}
+
+test Doubles {
+	assert double(21) == 42
+}
+
+test DoubleEven(n int) {
+	assert double(n) % 2 == 0
+}
+
+func main() needs Console {
+	Console.Println("\(double(21))")
+}
+
+// run> 42
+// test> ok Doubles
+// test> ok DoubleEven (100 cases)
+// test> ok law DoubleIsSum (100 cases)
+// test> ok law Alone (100 cases)
+// test> PASS (4 tests)
+// test exit 0

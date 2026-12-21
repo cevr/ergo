@@ -1,0 +1,514 @@
+// Track: integer keyframe animation of a scene's nodes.
+//
+// A track names one node and one channel — a side of its bounds, or a
+// colour channel — and moves it through keyframes in time. Values are
+// plain integers; curves shape the progress between two keyframes in
+// Q16.16 fixed point, and a spring is a fixed-step integer recurrence.
+// A track's value at a keyframe's own time is exactly that key's value,
+// whatever the curve.
+
+import color
+import github.com/cevr/ergo/modules/render/scene
+import option
+import uiscene ui/scene
+
+// Q16One is 1 in Q16.16 fixed point.
+let Q16One = int64(1) << 16
+
+// Q16Mul is a*b in Q16.16, truncated toward zero.
+func Q16Mul(a int64, b int64) int64 { a * b / Q16One }
+
+// Q16Div is num/den in Q16.16, truncated toward zero.
+func Q16Div(num int64, den int64) int64 {
+	if den == 0 {
+		return 0
+	}
+	(num << 16) / den
+}
+
+// SpringRate is how many steps the spring recurrence takes a second.
+let SpringRate = int64(120)
+
+// SpringSteps caps the recurrence, so a spring holds its target after 2048
+// steps (about 17 s) and evaluation costs the same at every later time.
+let SpringSteps = 2048
+
+// Left, Top, Right and Bottom are the sides of a node's bounds; Red,
+// Green, Blue and Alpha are its colour channels.
+type Left {}
+type Top {}
+type Right {}
+type Bottom {}
+type Red {}
+type Green {}
+type Blue {}
+type Alpha {}
+
+// Channel is the node field a track moves. A Clip has no colour, so a
+// colour track leaves it unchanged.
+type Channel = Left | Top | Right | Bottom | Red | Green | Blue | Alpha
+
+// Step holds a key's value until the next key's time.
+type Step {}
+
+// Linear moves straight from one key to the next.
+type Linear {}
+
+// CubicBezier is a cubic Bézier ease with control points (X1, Y1) and
+// (X2, Y2) in Q16.16; X1 and X2 are inside [0, 1], so x is monotone.
+type CubicBezier { X1 int64, Y1 int64, X2 int64, Y2 int64 }
+
+// Spring is a damped spring from a key's value to the next key's:
+// stiffness in Q16.16 per second squared and damping in Q16.16 a second.
+type Spring { Stiffness int64, Damping int64 }
+
+// Curve is how a track moves between two keyframes.
+type Curve = Step | Linear | CubicBezier | Spring
+
+// Key is a track's value at a time.
+type Key { At Rat, Value int64 }
+
+// Track moves one channel of the node named Node through Keys, which are
+// in time order.
+type Track { Node string, Channel Channel, Curve Curve, Keys []Key }
+
+// Pose is one node channel's value: what a track sets.
+type Pose { Node string, Channel Channel, Value int64 }
+
+// At is the track's value at time t: exactly the first key's value at or
+// before it, exactly the last key's after it, and the curve's value
+// between two keys.
+func At(tr Track, t Rat) int64 {
+	let n = tr.Keys.Len()
+	if n == 0 {
+		return 0
+	}
+	if Cmp(t, tr.Keys[0].At) <= 0 {
+		return tr.Keys[0].Value
+	}
+	if Cmp(t, tr.Keys[n-1].At) >= 0 {
+		return tr.Keys[n-1].Value
+	}
+	let mut i = 0
+	for k in 0..n-1 {
+		if Cmp(t, tr.Keys[k].At) >= 0 {
+			i = k
+		}
+	}
+	evaluate(tr.Curve, tr.Keys[i], tr.Keys[i+1], t)
+}
+
+// evaluate is the curve's value between keys a and b at t, exactly a's at
+// a's time and exactly b's at b's.
+func evaluate(c Curve, a Key, b Key, t Rat) int64 {
+	match c {
+	case Step:
+		a.Value
+	case Linear:
+		mixValue(a.Value, b.Value, progress(a.At, b.At, t))
+	case CubicBezier as e:
+		mixValue(a.Value, b.Value, bezierY(e, bezierT(e, progress(a.At, b.At, t))))
+	case Spring as s:
+		spring(s, a, b, t)
+	}
+}
+
+// progress is t between a and b in Q16.16: 0 at a, below Q16One at b.
+func progress(a Rat, b Rat, t Rat) int64 {
+	let d = Sub(t, a)
+	let span = Sub(b, a)
+	if span.Num == 0 {
+		return 0
+	}
+	Q16Div(d.Num*span.Den, d.Den*span.Num)
+}
+
+// mixValue is a + (b-a)*u, truncated toward zero.
+func mixValue(a int64, b int64, u int64) int64 { a + Q16Mul(b-a, u) }
+
+// bezierT is the parameter whose x is u in Q16.16: a binary search of 24
+// steps, since x is monotone when X1 and X2 are inside [0, 1].
+func bezierT(e CubicBezier, u int64) int64 {
+	if u <= 0 {
+		return 0
+	}
+	if u >= Q16One {
+		return Q16One
+	}
+	let mut lo = int64(0)
+	let mut hi = Q16One
+	for _ in 0..24 {
+		let mid = (lo + hi) / 2
+		if bezierX(e, mid) < u {
+			lo = mid
+		} else {
+			hi = mid
+		}
+	}
+	(lo + hi) / 2
+}
+
+// bezierX is the cubic Bézier's x at parameter s, from 0 to 1.
+func bezierX(e CubicBezier, s int64) int64 { bezierPoint(s, e.X1, e.X2) }
+
+// bezierY is the cubic Bézier's y at parameter s, from 0 to 1.
+func bezierY(e CubicBezier, s int64) int64 { bezierPoint(s, e.Y1, e.Y2) }
+
+// bezierPoint is the cubic Bézier from 0 to 1 with controls p and q at
+// parameter s, in Q16.16.
+func bezierPoint(s int64, p int64, q int64) int64 {
+	let c = Q16One - s
+	Q16Mul(Q16Mul(Q16Mul(3*Q16One, Q16Mul(c, c)), s), p) + Q16Mul(Q16Mul(Q16Mul(3*Q16One, Q16Mul(c, s)), s), q) + Q16Mul(Q16Mul(s, s), s)
+}
+
+// spring is the spring's value at t, started at a's value and pulled
+// toward b's: the recurrence runs at SpringRate a second from a's time, at
+// most SpringSteps steps, and its result rounds to a whole value.
+func spring(s Spring, a Key, b Key, t Rat) int64 {
+	let elapsed = Sub(t, a.At)
+	let taken = elapsed.Num * SpringRate / elapsed.Den
+	let mut steps = 0
+	if taken > 0 {
+		steps = int(taken)
+	}
+	if steps > int(SpringSteps) {
+		steps = int(SpringSteps)
+	}
+	let dt = Q16One / SpringRate
+	let target = b.Value * Q16One
+	let mut x = a.Value * Q16One
+	let mut v = int64(0)
+	for _ in 0..steps {
+		let accel = Q16Mul(s.Stiffness, target-x) - Q16Mul(s.Damping, v)
+		v = v + Q16Mul(accel, dt)
+		x = x + Q16Mul(v, dt)
+	}
+	roundFixed(x)
+}
+
+// roundFixed is x in Q16.16 as a whole value, rounded to the nearest
+// (halves away from zero), so a key's own value comes back unchanged.
+func roundFixed(x int64) int64 {
+	if x < 0 {
+		return -((-x + Q16One/2) / Q16One)
+	}
+	(x + Q16One/2) / Q16One
+}
+
+// Poses is every track's value at time t.
+func Poses(tracks []Track, t Rat) []Pose {
+	let mut out = []Pose{}
+	for tr in tracks {
+		out = out.Append(Pose{Node: tr.Node, Channel: tr.Channel, Value: At(tr, t)})
+	}
+	out
+}
+
+// Apply is s with every track's pose at time t set on its node channel, in
+// track order.
+func Apply(s scene.Scene, tracks []Track, t Rat) scene.Scene { PoseScene(s, Poses(tracks, t)) }
+
+// PoseScene is s with each pose's value set on its node channel, in order:
+// a colour is clamped to 0..255, and a pose of a Clip's colour does
+// nothing.
+func PoseScene(s scene.Scene, ps []Pose) scene.Scene {
+	scene.Scene{Clear: s.Clear, Nodes: posedNodes(s.Nodes, ps)}
+}
+
+func posedNodes(nodes []scene.Node, ps []Pose) []scene.Node {
+	let mut out = []scene.Node{}
+	for n in nodes {
+		out = out.Append(scene.Node{Id: n.Id, Prim: posedNode(n, ps)})
+	}
+	out
+}
+
+func posedNode(n scene.Node, ps []Pose) scene.Primitive {
+	match n.Prim {
+	case scene.Fill as f:
+		let mut r = f.Bounds
+		let mut c = f.Color
+		for p in ps {
+			if p.Node != n.Id {
+				continue
+			}
+			r = posedRect(r, p.Channel, p.Value)
+			c = posedColor(c, p.Channel, p.Value)
+		}
+		scene.Fill{Bounds: r, Color: c}
+	case scene.Clip as cl:
+		let mut r = cl.Bounds
+		for p in ps {
+			if p.Node != n.Id {
+				continue
+			}
+			r = posedRect(r, p.Channel, p.Value)
+		}
+		scene.Clip{Bounds: r, Children: posedNodes(cl.Children, ps)}
+	}
+}
+
+// posedRect is r with channel ch set to v.
+func posedRect(r uiscene.Rect, ch Channel, v int64) uiscene.Rect {
+	match ch {
+	case Left:
+		uiscene.Rect{X0: int(v), Y0: r.Y0, X1: r.X1, Y1: r.Y1}
+	case Top:
+		uiscene.Rect{X0: r.X0, Y0: int(v), X1: r.X1, Y1: r.Y1}
+	case Right:
+		uiscene.Rect{X0: r.X0, Y0: r.Y0, X1: int(v), Y1: r.Y1}
+	case Bottom:
+		uiscene.Rect{X0: r.X0, Y0: r.Y0, X1: r.X1, Y1: int(v)}
+	case Red | Green | Blue | Alpha:
+		r
+	}
+}
+
+// posedColor is c with colour channel ch set to v, clamped to 0..255.
+func posedColor(c color.RGBA, ch Channel, v int64) color.RGBA {
+	match ch {
+	case Left | Top | Right | Bottom:
+		c
+	case Red:
+		color.RGBA{R: channel(v), G: c.G, B: c.B, A: c.A}
+	case Green:
+		color.RGBA{R: c.R, G: channel(v), B: c.B, A: c.A}
+	case Blue:
+		color.RGBA{R: c.R, G: c.G, B: channel(v), A: c.A}
+	case Alpha:
+		color.RGBA{R: c.R, G: c.G, B: c.B, A: channel(v)}
+	}
+}
+
+// channel is v as an 8-bit channel: clamped to 0..255.
+func channel(v int64) uint8 { uint8(clampOf(v)) }
+
+// clampOf is v inside 0..255.
+func clampOf(v int64) int64 {
+	if v < 0 {
+		0
+	} else if v > 255 {
+		255
+	} else {
+		v
+	}
+}
+
+// TrackEndpointsExact: at each keyframe's own time a track's value is the
+// key's value, its pose sets exactly that channel of exactly that node and
+// changes no other channel of the scene, and the value holds outside the
+// keys' times. It holds for a colour track and for a clip's bounds track.
+law TrackEndpointsExact(kind int, a int, b int, c int) {
+	exact(trackScene, if pick(a, 2) == 0 { fillTrack(kind, a, b, c) } else { clipTrack(kind, a, b, c) })
+}
+
+// exact is TrackEndpointsExact for one track of base.
+func exact(base scene.Scene, tr Track) bool {
+	let mut ok = true
+	for key in tr.Keys {
+		ok = ok && At(tr, key.At) == key.Value
+	}
+	let mid = tr.Keys[1]
+	let posed = Apply(base, []Track{tr}, mid.At)
+	ok = ok && channelAt(posed, tr.Node, tr.Channel) == settled(tr.Channel, mid.Value)
+	ok = ok && onlyChannelChanged(base, posed, tr)
+	let first = tr.Keys[0]
+	let last = tr.Keys[tr.Keys.Len()-1]
+	ok && At(tr, Sub(first.At, oneFrame)) == first.Value && At(tr, Add(last.At, oneFrame)) == last.Value
+}
+
+// settled is the value a pose of channel ch sets: a colour is clamped to
+// 0..255, a side of the bounds is taken as it is.
+func settled(ch Channel, v int64) option.Option[int64] {
+	match ch {
+	case Left | Top | Right | Bottom:
+		option.Some[int64]{v}
+	case Red | Green | Blue | Alpha:
+		option.Some[int64]{clampOf(v)}
+	}
+}
+
+// onlyChannelChanged: b is a with exactly tr's node channel set to another
+// value, in a scene of the same shape.
+func onlyChannelChanged(a scene.Scene, b scene.Scene, tr Track) bool {
+	if a.Clear != b.Clear || idsOf(a.Nodes) != idsOf(b.Nodes) {
+		return false
+	}
+	for ch in []Channel{Left, Top, Right, Bottom, Red, Green, Blue, Alpha} {
+		if ch != tr.Channel && channelAt(a, tr.Node, ch) != channelAt(b, tr.Node, ch) {
+			return false
+		}
+	}
+	true
+}
+
+// idsOf is every node id of nodes, in paint order, children of a clip
+// included.
+func idsOf(nodes []scene.Node) []string {
+	let mut ids = []string{}
+	for n in nodes {
+		ids = ids.Append(n.Id)
+		match n.Prim {
+		case scene.Fill:
+		case scene.Clip as c:
+			for id in idsOf(c.Children) {
+				ids = ids.Append(id)
+			}
+		}
+	}
+	ids
+}
+
+// channelAt is the value of node id's channel ch in s, or none when no
+// node has that id.
+func channelAt(s scene.Scene, id string, ch Channel) option.Option[int64] { channelIn(s.Nodes, id, ch) }
+
+func channelIn(nodes []scene.Node, id string, ch Channel) option.Option[int64] {
+	for n in nodes {
+		if n.Id == id {
+			match n.Prim {
+			case scene.Fill as f:
+				return option.Some[int64]{channelValue(f.Bounds, f.Color, ch)}
+			case scene.Clip as c:
+				return option.Some[int64]{channelValue(c.Bounds, color.RGBA{R: 0, G: 0, B: 0, A: 0}, ch)}
+			}
+		}
+		match n.Prim {
+		case scene.Fill:
+		case scene.Clip as c:
+			match channelIn(c.Children, id, ch) {
+			case option.Some as v:
+				return option.Some[int64]{v.Value}
+			case option.None:
+			}
+		}
+	}
+	option.None
+}
+
+// channelValue is r's or c's channel ch.
+func channelValue(r uiscene.Rect, c color.RGBA, ch Channel) int64 {
+	match ch {
+	case Left:
+		int64(r.X0)
+	case Top:
+		int64(r.Y0)
+	case Right:
+		int64(r.X1)
+	case Bottom:
+		int64(r.Y1)
+	case Red:
+		int64(c.R)
+	case Green:
+		int64(c.G)
+	case Blue:
+		int64(c.B)
+	case Alpha:
+		int64(c.A)
+	}
+}
+
+// trackScene is the scene the law poses, and the law keys' times: frames 0,
+// 6 and 17, and one frame.
+let trackScene = scene.Scene{Clear: color.RGB(0, 0, 0), Nodes: []scene.Node{
+	scene.Node{Id: "a", Prim: scene.Fill{Bounds: uiscene.Rect{X0: 0, Y0: 0, X1: 32, Y1: 32}, Color: color.RGBA{R: 10, G: 20, B: 30, A: 200}}},
+	scene.Node{Id: "c", Prim: scene.Clip{Bounds: uiscene.Rect{X0: 2, Y0: 2, X1: 30, Y1: 30}, Children: []scene.Node{
+		scene.Node{Id: "k", Prim: scene.Fill{Bounds: uiscene.Rect{X0: 4, Y0: 4, X1: 20, Y1: 20}, Color: color.RGBA{R: 40, G: 50, B: 60, A: 255}}},
+	}}},
+}}
+
+let keyStart = frames(0)
+let keyMid = frames(6)
+let keyEnd = frames(17)
+let oneFrame = frames(1)
+
+// fillTrack draws a track of the fill "a" on any channel.
+func fillTrack(kind int, a int, b int, c int) Track {
+	let ch = channelOf(pick(a, 8))
+	Track{Node: "a", Channel: ch, Curve: curveOf(kind, a, b), Keys: keysOf(ch, c)}
+}
+
+// clipTrack draws a bounds track of the clip "c".
+func clipTrack(kind int, a int, b int, c int) Track {
+	let ch = boundsOf(pick(a, 4))
+	Track{Node: "c", Channel: ch, Curve: curveOf(kind, a, b), Keys: keysOf(ch, c)}
+}
+
+// keysOf draws three keys at frames 0, 6 and 17, valued for ch.
+func keysOf(ch Channel, n int) []Key {
+	[]Key{Key{At: keyStart, Value: valueOf(ch, n)}, Key{At: keyMid, Value: valueOf(ch, n+1)}, Key{At: keyEnd, Value: valueOf(ch, n+2)}}
+}
+
+// valueOf draws a value of ch's range.
+func valueOf(ch Channel, n int) int64 {
+	match ch {
+	case Left | Top | Right | Bottom:
+		int64(pick(n, 201)) - 100
+	case Red | Green | Blue | Alpha:
+		int64(pick(n, 256))
+	}
+}
+
+// curveOf draws a curve of one of the four kinds.
+func curveOf(kind int, a int, b int) Curve {
+	let k = pick(kind, 4)
+	if k == 0 {
+		return Step
+	}
+	if k == 1 {
+		return Linear
+	}
+	if k == 2 {
+		return CubicBezier{X1: easePoint(a), Y1: easePoint(b), X2: easePoint(b), Y2: easePoint(a)}
+	}
+	Spring{Stiffness: 40*Q16One + int64(pick(a, 5))*Q16One, Damping: 4*Q16One + int64(pick(b, 20))*Q16One}
+}
+
+// easePoint is n as a Q16.16 point inside [0, 1].
+func easePoint(n int) int64 { int64(pick(n, 101)) * Q16One / 100 }
+
+// channelOf maps 0..7 to a channel of the fill.
+func channelOf(k int) Channel {
+	if k == 0 {
+		return Left
+	}
+	if k == 1 {
+		return Top
+	}
+	if k == 2 {
+		return Right
+	}
+	if k == 3 {
+		return Bottom
+	}
+	if k == 4 {
+		return Red
+	}
+	if k == 5 {
+		return Green
+	}
+	if k == 6 {
+		return Blue
+	}
+	Alpha
+}
+
+// boundsOf maps 0..3 to a side of the bounds.
+func boundsOf(k int) Channel {
+	if k == 0 {
+		return Left
+	}
+	if k == 1 {
+		return Top
+	}
+	if k == 2 {
+		return Right
+	}
+	Bottom
+}
+
+// pick is n inside [0, count).
+func pick(n int, count int) int { ((n % count) + count) % count }
+
+// frames is the time of frame k at 60 frames a second.
+func frames(k int64) Rat { reduce(k, 60) }

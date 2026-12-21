@@ -1,0 +1,113 @@
+import filepath
+import github.com/cevr/ergo/modules/git/wildmatch
+import strings
+
+func stripUnescapedTrailingSpaces(line string) string {
+	let bs = line.Bytes()
+	let mut end = bs.Len()
+	for end > 0 && bs[end-1] == byte(' ') {
+		if end >= 2 && bs[end-2] == byte('\\') {
+			break
+		}
+		end = end - 1
+	}
+	let mut out = []byte{}
+	let mut i = 0
+	for i < end {
+		if bs[i] == byte('\\') && i+1 < end && bs[i+1] == byte(' ') {
+			out = out.Append(byte(' '))
+			i = i + 2
+			continue
+		}
+		out = out.Append(bs[i])
+		i = i + 1
+	}
+	out.Text()
+}
+
+// ParseGitignore parses lines of a `.gitignore` or `.git/info/exclude` file
+// rooted at baseDir (empty string for repository root) into ordered IgnoreRules.
+func ParseGitignore(baseDir string, content string) []IgnoreRule {
+	let mut rules = []IgnoreRule{}
+	let cleanBase = if baseDir == "" || baseDir == "." { "" } else { strings.TrimSuffix(baseDir, "/") }
+	for rawLine in strings.Split(content, "\n") {
+		let noCr = strings.TrimSuffix(rawLine, "\r")
+		if noCr == "" {
+			continue
+		}
+		let trimmed = stripUnescapedTrailingSpaces(noCr)
+		if trimmed == "" || strings.HasPrefix(trimmed, "#") {
+			continue
+		}
+		let mut pat = trimmed
+		let mut negated = false
+		if strings.HasPrefix(pat, "!") {
+			negated = true
+			pat = pat[1:]
+		}
+		if strings.HasPrefix(pat, "\\#") || strings.HasPrefix(pat, "\\!") {
+			pat = pat[1:]
+		}
+		let mut dirOnly = false
+		if strings.HasSuffix(pat, "/") {
+			dirOnly = true
+			pat = strings.TrimSuffix(pat, "/")
+		}
+		if pat == "" {
+			continue
+		}
+		let mut anchored = false
+		if strings.HasPrefix(pat, "/") {
+			anchored = true
+			pat = pat[1:]
+		} else if strings.Contains(pat, "/") {
+			anchored = true
+		}
+		if pat == "" {
+			continue
+		}
+		rules = rules.Append(IgnoreRule{
+			BaseDir:  cleanBase,
+			Pattern:  pat,
+			Negated:  negated,
+			DirOnly:  dirOnly,
+			Anchored: anchored,
+		})
+	}
+	rules
+}
+
+func ruleMatchesPath(rule IgnoreRule, relPath string, isDir bool) bool {
+	if rule.DirOnly && !isDir {
+		return false
+	}
+	let mut sub = relPath
+	if rule.BaseDir != "" {
+		let prefix = rule.BaseDir + "/"
+		if !strings.HasPrefix(relPath, prefix) {
+			return false
+		}
+		sub = strings.TrimPrefix(relPath, prefix)
+	}
+	if rule.Anchored {
+		wildmatch.Match(rule.Pattern, sub)
+	} else {
+		wildmatch.Match(rule.Pattern, filepath.Base(sub))
+	}
+}
+
+// MatchIgnored evaluates ordered IgnoreRules (lowest to highest precedence)
+// against relPath and reports whether relPath is ignored (last match wins).
+func MatchIgnored(rules []IgnoreRule, relPath string, isDir bool) bool {
+	let mut ignored = false
+	for rule in rules {
+		if ruleMatchesPath(rule, relPath, isDir) {
+			if rule.Negated {
+				ignored = false
+			} else {
+				ignored = true
+			}
+		}
+	}
+	ignored
+}

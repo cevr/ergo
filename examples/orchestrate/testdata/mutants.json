@@ -1,0 +1,117 @@
+{
+  "about": "The orchestrate binary's own mutants: its pinned surface and the query tool's schema. Killers are the examples suite (examples:orchestrate); each rule names the law that kills it. The domain's and the stores' rows are in modules/orchestrate/testdata/mutants.json.",
+  "mutants": [
+    {
+      "name": "one-ledger-surface-drop-field",
+      "origin": "wf10/ORCH-ONE-LEDGER r1",
+      "file": "modules/orchestrate/orchestrate/orchestrateapi/api.ergo",
+      "from": "\t\tjson.Literal(\"{\\\"type\\\":\\\"object\\\",\\\"properties\\\":{\\\"sql\\\":{\\\"type\\\":\\\"string\\\"},\\\"limit\\\":{\\\"type\\\":\\\"integer\\\"}},\\\"required\\\":[\\\"sql\\\"],\\\"description\\\":\\\"QueryInput is one read-only SQL statement over the ledger's tables and the most rows to return (default 50, at most 500).\\\"}\")\n",
+      "to": "\t\tjson.Literal(\"{\\\"type\\\":\\\"object\\\",\\\"properties\\\":{\\\"sql\\\":{\\\"type\\\":\\\"string\\\"}},\\\"required\\\":[\\\"sql\\\"],\\\"description\\\":\\\"QueryInput is one read-only SQL statement over the ledger's tables and the most rows to return (default 50, at most 500).\\\"}\")\n",
+      "rule": "A pinned MCP input property stays: Surface.KeepsEveryPinnedLine.",
+      "anchor": {
+        "tests": [
+          "examples:orchestrate"
+        ]
+      },
+      "killers": [
+        "examples/orchestrate/surface:law:Surface.KeepsEveryPinnedLine"
+      ]
+    },
+    {
+      "name": "one-ledger-surface-rename-flag",
+      "origin": "wf10/ORCH-ONE-LEDGER r1",
+      "file": "modules/orchestrate/orchestrate/orchestratecli/cli.ergo",
+      "from": "\tlet f0 = flag.RequiredString(\"sql\", \"input.SQL (string)\")\n\tlet f1 = flag.OptionalInt(\"limit\", \"input.Limit (json.Optional[int])\")\n",
+      "to": "\tlet f0 = flag.RequiredString(\"sql\", \"input.SQL (string)\")\n\tlet f1 = flag.OptionalInt(\"max\", \"input.Limit (json.Optional[int])\")\n",
+      "rule": "A pinned CLI flag keeps its name: Surface.KeepsEveryPinnedLine.",
+      "anchor": {
+        "tests": [
+          "examples:orchestrate"
+        ]
+      },
+      "killers": [
+        "examples/orchestrate/surface:law:Surface.KeepsEveryPinnedLine"
+      ]
+    },
+    {
+      "name": "one-ledger-query-tool-without-ddl",
+      "origin": "wf10/ORCH-ONE-LEDGER r1",
+      "file": "examples/orchestrate/server/hub.ergo",
+      "from": "Description: tool.Description + \"\\n\\nThe ledger's tables:\" + ddl}",
+      "to": "Description: tool.Description}",
+      "rule": "The query tool's description carries the store's CREATE TABLE text: HubChecks.QueryToolCarriesTheLedgerSchema.",
+      "anchor": {
+        "tests": [
+          "examples:orchestrate"
+        ]
+      },
+      "killers": [
+        "examples/orchestrate/server:law:HubChecks.QueryToolCarriesTheLedgerSchema"
+      ]
+    },
+    {
+      "name": "orchestrate-hub-takecwd-keeps-cwd-in-rest",
+      "origin": "wf10/EXAMPLES-ORCHESTRATE-HUB-EXHAUSTIVE-JSON-VALUE-SCHEMA-LAW r1",
+      "file": "examples/orchestrate/server/hub.ergo",
+      "from": "\t\t\t\tcase json.Str as s:\n\t\t\t\t\tcwd = option.Some[string]{s.Value}\n\t\t\t\tcase json.Null",
+      "to": "\t\t\t\tcase json.Str as s:\n\t\t\t\t\tcwd = option.Some[string]{s.Value}\n\t\t\t\t\trest = rest.Append(m)\n\t\t\t\tcase json.Null",
+      "rule": "takeCwd takes cwd and allProjects out of an object's arguments and keeps every other member: WithCwdPropertyAndTakeCwdStripControlFields.",
+      "anchor": {
+        "tests": [
+          "examples:orchestrate"
+        ]
+      },
+      "killers": [
+        "examples/orchestrate/server:law:WithCwdPropertyAndTakeCwdStripControlFields"
+      ]
+    },
+    {
+      "name": "orch-ex-wait-drops-edges",
+      "origin": "wf10 TESTS-SMALL-TREES-1-EACH-KILL-A-ROW-OR-GO",
+      "file": "examples/orchestrate/server/loops.ergo",
+      "decl": "RunWaitAt",
+      "from": "\t\t\tedges = edges.Append(e.Value)\n",
+      "to": "\t\t\tedges = []orchestrate.ReadinessChanged{e.Value}\n",
+      "rule": "A readiness wait reports every hysteresis edge it crossed, Ready to Backpressure and back, not only the last.",
+      "killers": [
+        "examples/orchestrate/server:SteppedHostWaitHysteresisAndTimeout"
+      ]
+    },
+    {
+      "name": "orch-ex-follow-edge-ignores-json",
+      "origin": "wf10 TESTS-SMALL-TREES-1-EACH-KILL-A-ROW-OR-GO",
+      "file": "examples/orchestrate/server/loops.ergo",
+      "decl": "RunEventsFollow",
+      "from": "io.Stdout.Println(FormatReadinessEdgeLine(r.Edge, jsonMode))",
+      "to": "io.Stdout.Println(FormatReadinessEdgeLine(r.Edge, false))",
+      "rule": "Events follow interleaves ledger events and readiness edges in one stream, in the mode asked: NDJSON edges in JSON mode.",
+      "killers": [
+        "examples/orchestrate/server:EventsFollowStreamsAndDeduplicates"
+      ]
+    },
+    {
+      "name": "orch-ex-stdio-pushes-unsubscribed",
+      "origin": "wf10 TESTS-SMALL-TREES-1-EACH-KILL-A-ROW-OR-GO",
+      "file": "examples/orchestrate/server/loops.ergo",
+      "decl": "RunStdioMCP",
+      "from": "if mcp.MatchesNotification(subs, notif) {",
+      "to": "if true {",
+      "rule": "Over MCP stdio a resource update is pushed only for a URI the client subscribed to, and not after it unsubscribed.",
+      "killers": [
+        "examples/orchestrate/server:MCPStdioResourcesSubscribeAndPush"
+      ]
+    },
+    {
+      "name": "orch-ex-healthz-unrouted",
+      "origin": "wf10 TESTS-SMALL-TREES-1-EACH-KILL-A-ROW-OR-GO",
+      "file": "examples/orchestrate/server/routes.ergo",
+      "decl": "DispatchHTTP",
+      "from": "if req.Path == \"/healthz\" {",
+      "to": "if req.Path == \"/health\" {",
+      "rule": "The HTTP surface answers /healthz with 200 beside /readiness, /events and /mcp.",
+      "killers": [
+        "examples/orchestrate/server:MCPHTTPInMemorySSEPushAndEndpoints"
+      ]
+    }
+  ]
+}

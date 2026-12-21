@@ -1,0 +1,17 @@
+// stage0opt OPT6b (scalar replacement): a union local that stays in its
+// frame lives as a tag and one slot per variant, not as an interface box
+// (lower/scalar.go); the match switches on the tag.
+func Main(argc int) string {
+	let mut total = 0
+	for i in 0..10 {
+		let mut cur Option[int] = None
+		if i%2 == 0 { cur = Some{i} }
+		total = total + (match cur {
+		case Some as s:
+			s.Value
+		case None:
+			0
+		})
+	}
+	if total == 20 { "ok\n" } else { "FAIL \(total)\n" }
+}

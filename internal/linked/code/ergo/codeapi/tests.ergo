@@ -1,0 +1,6 @@
+// Exercise the generated Client over an index: the generator sees only
+// the contract, so this file picks the Reader the Client wraps (types.md,
+// Laws: an adapter's test file picks one).
+import code
+
+let overIndex = context { code.Reader: NewClient(code.IndexOf(code.Tables{Revision: "r", Root: "m", Packages: []code.Package{}})) }

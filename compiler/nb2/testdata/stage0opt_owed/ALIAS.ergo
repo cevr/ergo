@@ -1,0 +1,23 @@
+// stage0opt_owed ALIAS: a pure call whose result can share a slice with
+// its parameter has a result-alias summary; the caller copies the result,
+// not the whole argument, when a write through the root follows the read
+// (lower/alias.go, l.resultDeps).
+type Store[T] { Items []T, Total []T }
+
+func pick[T](s Store[T]) []T { s.Total }
+
+func add[T](s mut Store[T], x T) {
+	s.Items = s.Items.Append(x)
+	s.Total = s.Total.Append(x)
+}
+
+func Main(argc int) string {
+	let mut st = Store[int]{Items: []int{1}, Total: []int{10}}
+	let v = pick(st)
+	add(&st, 2)
+	if v.Len() == 1 && v[0] == 10 && st.Items.Len() == 2 && st.Total.Len() == 2 && st.Total[1] == 2 {
+		"ok\n"
+	} else {
+		"FAIL \(v.Len()) \(v[0]) \(st.Items.Len()) \(st.Total.Len())\n"
+	}
+}

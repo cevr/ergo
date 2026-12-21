@@ -1,0 +1,16 @@
+// stage0opt FUSION: a law over function parameters fuses two slice Maps
+// into one at the call, by the law's own functions, not by name
+// (lower/ir_fusion.go; std collections SliceMapFuses).
+import collections
+
+func inc(x int) int { x + 1 }
+
+func dbl(x int) int { x * 2 }
+
+func Main(argc int) string {
+	let xs = []int{1, 2, 3, 4}
+	let ys = xs.Map(inc).Map(dbl)
+	let mut total = 0
+	for y in ys { total = total + y }
+	if total == 28 { "ok\n" } else { "FAIL \(total)\n" }
+}

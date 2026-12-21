@@ -1,0 +1,38 @@
+import particles/sim
+import particles/world
+import sync
+
+// Tape is a sim.Screen that keeps every frame it is shown, in order. Its
+// frames are in a sync.Ref, so every copy of a Tape is the same tape.
+type Tape { frames sync.Ref[[]sim.Frame] } implements sim.Screen
+
+// NewTape is an empty Tape.
+func NewTape() Tape { Tape{frames: sync.NewRef[[]sim.Frame]([]sim.Frame{})} }
+
+// Show adds f at the end of t.
+func Show(t Tape, f sim.Frame) {
+	t.frames.Update(func(fs []sim.Frame) []sim.Frame { fs.Append(f) })
+}
+
+// Shown is the number of frames t has shown.
+func Shown(t Tape) int { t.frames.Get().Len() }
+
+// Frames is the frames of t, in the order they were shown.
+func Frames(t Tape) []sim.Frame { t.frames.Get() }
+
+// TapeKeepsFramesInOrder: a Tape keeps every frame it is shown, in the
+// order shown, whichever copy of it was shown them, and Shown counts
+// them all.
+law TapeKeepsFramesInOrder(ns []int, phase string) {
+	let t = NewTape()
+	let copy = t
+	for i, n in ns {
+		let s = if i%2 == 0 { t } else { copy }
+		s.Show(sim.Frame{N: n, Phase: phase, G: sim.Fresh(world.Blank())})
+	}
+	let mut got = []int{}
+	for f in copy.Frames() {
+		got = got.Append(f.N)
+	}
+	got == ns && t.Shown() == ns.Len()
+}

@@ -1,0 +1,45 @@
+package concurrency
+
+import "timeout"
+
+type Bad struct{}
+
+func immediate() string {
+	return "child joined"
+}
+
+func pending() string needs Clock {
+	Clock.Sleep(10s)
+	return "late"
+}
+
+func bad() (string, error[Bad]) {
+	return Bad{}
+}
+
+// The function body is the owner block: every child is consumed or awaited before it returns.
+func program() error[Bad] needs Clock, Console, Scheduler {
+	child := go immediate()
+	Console.Log(await child)
+
+	stopped := go pending()
+	stopped.Interrupt() // waits for its cleanup
+
+	deadline := timeout.After(1ms, pending) catch {
+	case timeout.Expired:
+		"timed out"
+	}
+	Console.Log(deadline)
+
+	failed := go bad() // fallible: must be consumed exactly once
+	recovered := await failed catch {
+	case Bad:
+		"recovered"
+	}
+	Console.Log(recovered)
+	return
+}
+
+func main() error[Bad] needs Clock, Console, Scheduler {
+	return program()
+}

@@ -1,0 +1,6 @@
+daemon: serving epoch=1
+owner: the pool's anthropic account is limited for 1.5 s
+owner: plan-run: exit 0 {"plan":"p","status":{"_tag":"PlanRunWorking","handle":"job-plan-p"},"steps":["asked: plan by owner"]}
+daemon: work: plan p waits: the pool's anthropic accounts are limited
+daemon: work: plan p: plan ended: landed a; stuck ; waiting 
+daemon: exit 143

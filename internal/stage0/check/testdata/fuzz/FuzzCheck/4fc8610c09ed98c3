@@ -1,0 +1,2 @@
+go test fuzz v1
+string("import a\nimport a\nimport a\nimport a\nimport a\ntype A00000000 {\n\tA000 A00000,\n\tA    A00,\n}\nfunc s(a, *AA) { s(0, func(A) {}) }\n")

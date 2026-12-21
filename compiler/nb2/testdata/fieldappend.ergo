@@ -1,0 +1,16 @@
+// package prog
+
+// fieldappend: s.xs = s.xs.Append(h(&s)) reads s.xs before h runs: Go 271.
+type S { xs []int, n int }
+
+func h(s mut S) int {
+	s.xs = s.xs.Append(9)
+	s.n = s.n + 1
+	7
+}
+
+func Main(argc int) int {
+	let mut s = S{xs: []int{1}, n: 0}
+	s.xs = s.xs.Append(h(&s))
+	s.xs.Len()*100 + s.xs[s.xs.Len()-1]*10 + s.n
+}

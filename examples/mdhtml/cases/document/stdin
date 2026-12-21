@@ -1,0 +1,57 @@
+# mdhtml *notes*
+
+A paragraph with **strong**, _em_, `a < b` and a
+[link](https://go.dev/doc?a=1&b=2) on two lines.
+
+Escaped: \*not em\*, \[not a link\], and a lone * star.
+
+- first
+- second, *with* `code`
+  and a lazy line
+* a new list, another marker
+
+3. three
+4. four
+- a bullet ends the numbered list
+
+```go
+func main() {
+	if x < 1 {
+		return
+	}
+}
+```
+
+***
+
+## [bad](javascript:alert(1)) link
+###### six
+####### seven is text
+
+Setext heading
+--------------
+
+> A quote with a list:
+> - one
+>   - nested *deeper*
+>
+> and a [reference][Go] link,
+lazily continued.
+
+    indented code
+      keeps its spaces
+
+<div class="note">
+*raw* HTML is left out
+</div>
+
+An ![image *alt*](/pic.png "a title"), an autolink <https://example.com/a b>,
+<me@example.com>, &copy; &#9731; &amp;, a hard\
+break and another  
+one, *a **nested** run* and **strong *em***.
+
+[go]: https://go.dev "The Go site"
+
+```
+an unclosed fence
+runs to the end

@@ -1,0 +1,6 @@
+// Exercise the generated Client over the toy qualifier: the generator
+// sees only the contract, so this file picks the provider the Client
+// wraps (types.md, Laws: an adapter's test file picks one).
+import github.com/cevr/ergo/modules/qualify/qualify
+
+let overToy = context { qualify.Qualifier: NewClient(qualify.New(qualify.Toy, 20)) }

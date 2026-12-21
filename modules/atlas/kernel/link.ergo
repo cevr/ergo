@@ -1,0 +1,107 @@
+import github.com/cevr/ergo/modules/atlas/kernel/worker
+import option
+import strconv
+
+// WorkerLink is the host's line to one kernel worker (package worker): the
+// contract the host needs, which a package named after its dependency
+// provides (kernel/workerproc: a worker process) and a binary binds; the
+// host's own in-process link (kernel/host) is the reference its laws run
+// on. A link carries frames, nothing else: the host's decisions about them
+// are host.OnWorker's.
+type WorkerLink {
+	// Send writes one host frame to the worker. A worker that is gone
+	// takes it and answers nothing: Next then gives none.
+	Send(f worker.HostFrame),
+	// Next is the next frame the worker wrote, in the order it wrote them,
+	// waiting for it; none when the worker has ended or the link is closed.
+	// A line that is not a frame is a frame of seq 0 that refuses it
+	// (worker.ReadFrame), never skipped.
+	Next() option.Option[worker.Frame],
+	// Close ends the link and the worker with it; Next gives none after it.
+	Close(),
+
+	// AnOpenIsAnsweredReadyAndCloseEndsTheLink: a fresh link's worker
+	// answers an open with its first frame, seq 1, ready for that session;
+	// after Close the link gives no frame, not even one the worker wrote
+	// before it (here its refusal of a second open).
+	law AnOpenIsAnsweredReadyAndCloseEndsTheLink(k int where 0 <= k && k <= 3) {
+		let session = "s" + strconv.Itoa(k)
+		let open = worker.OpenFrame{Session: session, Clock: 0, Seed: int64(k), HeapBytes: 0}
+		Send(open)
+		let first = Next()
+		Send(open)
+		Close()
+		let after = Next()
+		let ready = match first {
+		case option.Some[worker.Frame] as f:
+			f.Value.Seq == 1 && readyFor(f.Value.Event, session)
+		case option.None:
+			false
+		}
+		let ended = match after {
+		case option.Some[worker.Frame]:
+			false
+		case option.None:
+			true
+		}
+		ready && ended
+	},
+}
+
+// WorkerStarter starts kernel workers for the host: the contract the host
+// needs to bring a session back after its worker died, which a binary binds
+// (cmd/atlas starts a worker process; kernel/host's ScriptedWorkers start
+// in-process ones for the laws). The host starts a worker only when a cell
+// asks for one, never on its own when one dies.
+type WorkerStarter {
+	// Start is a fresh worker's link: one no frame has crossed yet. A worker
+	// that could not start fails WorkerNotStarted with why.
+	Start() WorkerLink fails WorkerNotStarted,
+
+	// AStartAfterADeathIsFresh: a started worker answers an open with its
+	// first frame, seq 1, ready for that session; after its link is closed
+	// (the worker gone), the next start is another worker, which answers the
+	// same open the same way, not the closed link, which gives none.
+	law AStartAfterADeathIsFresh(k int where 0 <= k && k <= 3) {
+		let session = "s" + strconv.Itoa(k)
+		let open = worker.OpenFrame{Session: session, Clock: 0, Seed: int64(k), HeapBytes: 0}
+		let a = Start() catch {
+		case WorkerNotStarted:
+			return false
+		}
+		a.Send(open)
+		let first = a.Next()
+		a.Close()
+		let b = Start() catch {
+		case WorkerNotStarted:
+			return false
+		}
+		b.Send(open)
+		let second = b.Next()
+		b.Close()
+		readyFirst(first, session) && readyFirst(second, session)
+	},
+}
+
+// WorkerNotStarted is a worker that could not start, and why.
+type WorkerNotStarted { Reason string }
+
+// readyFirst is whether f is a worker's first frame, ready for session.
+func readyFirst(f option.Option[worker.Frame], session string) bool {
+	match f {
+	case option.Some[worker.Frame] as fr:
+		fr.Value.Seq == 1 && readyFor(fr.Value.Event, session)
+	case option.None:
+		false
+	}
+}
+
+// readyFor is whether e says the worker is ready to serve session.
+func readyFor(e worker.Event, session string) bool {
+	match e {
+	case worker.Ready as r:
+		r.Session == session
+	case worker.Replayed, worker.Started, worker.Output, worker.CallOut, worker.Settled, worker.Yielded, worker.Ended, worker.CutOut, worker.Stored, worker.Restored, worker.Refused:
+		false
+	}
+}

@@ -1,0 +1,2013 @@
+import compiler/check/types
+import compiler/driver
+import compiler/syntax
+import dense
+import fs
+import option
+import slices
+import strings
+
+// NoObligation returns the unsigned uint32 sentinel representing an absent obligation or slot.
+func NoObligation() uint32 {
+	uint32(4294967295)
+}
+
+// ObligationKind classifies a discovered test or law execution obligation.
+type ObligationKind =
+	| KindTest{}
+	| KindLaw{}
+	| KindMemberLaw{}
+	| KindContextLaw{}
+	| KindMachineLaw{}
+
+// ObligationFlagUnrun marks obligations whose parameters cannot be auto-generated.
+func ObligationFlagUnrun() uint32 {
+	uint32(1)
+}
+
+// ObligationFlagReach marks machine reachability or path obligations.
+func ObligationFlagReach() uint32 {
+	uint32(2)
+}
+
+// ObligationFlagRewrite marks rewrite laws.
+func ObligationFlagRewrite() uint32 {
+	uint32(4)
+}
+
+// ObligationFlagEquation marks equational or claim-equation laws.
+func ObligationFlagEquation() uint32 {
+	uint32(8)
+}
+
+// ObligationFlagHasParams marks parameterized obligations.
+func ObligationFlagHasParams() uint32 {
+	uint32(16)
+}
+
+// ObligationFlagGeneric marks type-parameterized generic laws.
+func ObligationFlagGeneric() uint32 {
+	uint32(32)
+}
+
+// ObligationFlagClaimed marks a member law of an operation type that
+// mentions Self (discoverClaimedFlag): a generic provider binds it.
+func ObligationFlagClaimed() uint32 {
+	uint32(64)
+}
+
+// SourceFile pairs an Ergo source path with its raw file contents.
+type SourceFile {
+	Path    string,
+	Content string,
+}
+
+// SourcePackage describes one package's labels, directory, and source files for discovery.
+type SourcePackage {
+	Label string,
+	Path  string,
+	Dir   string,
+	Files []SourceFile,
+}
+
+// ParseFailure reports a syntax parse failure encountered during obligation discovery.
+type ParseFailure {
+	File    string,
+	Code    string,
+	Line    int,
+	Column  int,
+	Message string,
+}
+
+// ObligationStore stores discovered package tests and laws in pointer-free uint32 SoA columns.
+type ObligationStore {
+	Strings     []string,
+	StrIndex    Map[string, uint32],
+	PkgCount    uint32,
+	PkgLabels   []string,
+	PkgPaths    []string,
+	PkgDirs     []string,
+	PkgObStart  []uint32,
+	PkgObLen    []uint32,
+	Count       uint32,
+	PkgID       []uint32,
+	Kind        []uint8,
+	Flags       []uint32,
+	NameStr     []uint32,
+	TitleStr    []uint32,
+	LabelStr    []uint32,
+	FullStr     []uint32,
+	SubjectStr  []uint32,
+	ProviderStr []uint32,
+	HarnessStr  []uint32,
+	FileStr     []uint32,
+	Line        []uint32,
+	Col         []uint32,
+}
+
+// NewObligationStore allocates an empty SoA ObligationStore.
+func NewObligationStore() ObligationStore {
+	let strs = []string{""}
+	let mut idx = Map[string, uint32]{}
+	idx = idx.Put("", uint32(0))
+	ObligationStore{
+		Strings:     strs,
+		StrIndex:    idx,
+		PkgCount:    uint32(0),
+		PkgLabels:   []string{},
+		PkgPaths:    []string{},
+		PkgDirs:     []string{},
+		PkgObStart:  []uint32{},
+		PkgObLen:    []uint32{},
+		Count:       uint32(0),
+		PkgID:       []uint32{},
+		Kind:        []uint8{},
+		Flags:       []uint32{},
+		NameStr:     []uint32{},
+		TitleStr:    []uint32{},
+		LabelStr:    []uint32{},
+		FullStr:     []uint32{},
+		SubjectStr:  []uint32{},
+		ProviderStr: []uint32{},
+		HarnessStr:  []uint32{},
+		FileStr:     []uint32{},
+		Line:        []uint32{},
+		Col:         []uint32{},
+	}
+}
+
+func internText(st mut ObligationStore, text string) uint32 {
+	match (*st).StrIndex.Get(text) {
+	case option.Some[uint32] as hit:
+		return hit.Value
+	case option.None:
+	}
+	let id = uint32((*st).Strings.Len())
+	(*st).Strings = (*st).Strings.Append(text)
+	(*st).StrIndex = (*st).StrIndex.Put(text, id)
+	id
+}
+
+func kindToTag(k ObligationKind) uint8 {
+	match k {
+	case KindTest:
+		uint8(0)
+	case KindLaw:
+		uint8(1)
+	case KindMemberLaw:
+		uint8(2)
+	case KindContextLaw:
+		uint8(3)
+	case KindMachineLaw:
+		uint8(4)
+	}
+}
+
+func tagToKind(t uint8) ObligationKind {
+	if t == uint8(0) {
+		return KindTest
+	}
+	if t == uint8(1) {
+		return KindLaw
+	}
+	if t == uint8(2) {
+		return KindMemberLaw
+	}
+	if t == uint8(3) {
+		return KindContextLaw
+	}
+	KindMachineLaw
+}
+
+func appendObligation(st mut ObligationStore, pkgID uint32, kind ObligationKind, flags uint32, name string, title string, label string, full string, subject string, provider string, harness string, file string, line int, col int) uint32 {
+	let id = (*st).Count
+	let nameID = internText(st, name)
+	let titleID = internText(st, title)
+	let labelID = internText(st, label)
+	let fullID = internText(st, full)
+	let subjID = internText(st, subject)
+	let provID = internText(st, provider)
+	let harnID = internText(st, harness)
+	let fileID = internText(st, file)
+	(*st).Count = id + uint32(1)
+	(*st).PkgID = (*st).PkgID.Append(pkgID)
+	(*st).Kind = (*st).Kind.Append(kindToTag(kind))
+	(*st).Flags = (*st).Flags.Append(flags)
+	(*st).NameStr = (*st).NameStr.Append(nameID)
+	(*st).TitleStr = (*st).TitleStr.Append(titleID)
+	(*st).LabelStr = (*st).LabelStr.Append(labelID)
+	(*st).FullStr = (*st).FullStr.Append(fullID)
+	(*st).SubjectStr = (*st).SubjectStr.Append(subjID)
+	(*st).ProviderStr = (*st).ProviderStr.Append(provID)
+	(*st).HarnessStr = (*st).HarnessStr.Append(harnID)
+	(*st).FileStr = (*st).FileStr.Append(fileID)
+	(*st).Line = (*st).Line.Append(uint32(if line < 0 { 0 } else { line }))
+	(*st).Col = (*st).Col.Append(uint32(if col < 0 { 0 } else { col }))
+	id
+}
+
+// KindAt returns the ObligationKind of dense obligation id.
+func KindAt(st ObligationStore, id uint32) ObligationKind {
+	tagToKind(st.Kind[int(id)])
+}
+
+// IsLawAt reports whether dense obligation id is any law variant rather than a unit test.
+func IsLawAt(st ObligationStore, id uint32) bool {
+	st.Kind[int(id)] != uint8(0)
+}
+
+// FlagsAt returns the packed flag bits of dense obligation id.
+func FlagsAt(st ObligationStore, id uint32) uint32 {
+	st.Flags[int(id)]
+}
+
+// IsUnrunAt reports whether dense obligation id has ungenerable function parameters.
+func IsUnrunAt(st ObligationStore, id uint32) bool {
+	(st.Flags[int(id)] & ObligationFlagUnrun()) != uint32(0)
+}
+
+// IsReachAt reports whether dense obligation id is a reachability law.
+func IsReachAt(st ObligationStore, id uint32) bool {
+	(st.Flags[int(id)] & ObligationFlagReach()) != uint32(0)
+}
+
+// PkgIDAt returns the owning package index of dense obligation id.
+func PkgIDAt(st ObligationStore, id uint32) uint32 {
+	st.PkgID[int(id)]
+}
+
+// NameAt returns the declared test or law identifier of dense obligation id.
+func NameAt(st ObligationStore, id uint32) string {
+	st.Strings[int(st.NameStr[int(id)])]
+}
+
+// TitleAt returns the qualified title (Name, Type.Law, or Machine.Law) of dense obligation id.
+func TitleAt(st ObligationStore, id uint32) string {
+	st.Strings[int(st.TitleStr[int(id)])]
+}
+
+// LabelAt returns the canonical verdict report label of dense obligation id.
+func LabelAt(st ObligationStore, id uint32) string {
+	st.Strings[int(st.LabelStr[int(id)])]
+}
+
+// FullAt returns the selection string ("test Name" or "law Title") of dense obligation id.
+func FullAt(st ObligationStore, id uint32) string {
+	st.Strings[int(st.FullStr[int(id)])]
+}
+
+// SubjectAt returns the owning interface or machine name of dense obligation id.
+func SubjectAt(st ObligationStore, id uint32) string {
+	st.Strings[int(st.SubjectStr[int(id)])]
+}
+
+// ProviderAt returns the bound provider type name of dense obligation id, if any.
+func ProviderAt(st ObligationStore, id uint32) string {
+	st.Strings[int(st.ProviderStr[int(id)])]
+}
+
+// HarnessAt returns the context harness name of dense obligation id, if any.
+func HarnessAt(st ObligationStore, id uint32) string {
+	st.Strings[int(st.HarnessStr[int(id)])]
+}
+
+// FileAt returns the source filename where dense obligation id is declared.
+func FileAt(st ObligationStore, id uint32) string {
+	st.Strings[int(st.FileStr[int(id)])]
+}
+
+// LineAt returns the 1-indexed declaration line of dense obligation id.
+func LineAt(st ObligationStore, id uint32) int {
+	int(st.Line[int(id)])
+}
+
+// ColAt returns the 1-indexed declaration column of dense obligation id.
+func ColAt(st ObligationStore, id uint32) int {
+	int(st.Col[int(id)])
+}
+
+// PackageObligationCount returns the number of obligations recorded for pkgID.
+func PackageObligationCount(st ObligationStore, pkgID uint32) uint32 {
+	if int(pkgID) >= st.PkgObLen.Len() {
+		return uint32(0)
+	}
+	st.PkgObLen[int(pkgID)]
+}
+
+// PackageObligationStart returns the first dense obligation ID belonging to pkgID.
+func PackageObligationStart(st ObligationStore, pkgID uint32) uint32 {
+	if int(pkgID) >= st.PkgObStart.Len() {
+		return uint32(0)
+	}
+	st.PkgObStart[int(pkgID)]
+}
+
+// PackageObligationIDs returns the ordered dense obligation IDs owned by pkgID.
+func PackageObligationIDs(st ObligationStore, pkgID uint32) []uint32 {
+	let start = int(PackageObligationStart(st, pkgID))
+	let n = int(PackageObligationCount(st, pkgID))
+	let mut out = []uint32{}
+	for i in 0..n {
+		out = out.Append(uint32(start + i))
+	}
+	out
+}
+
+type rawTestItem {
+	Name string,
+	File string,
+	Line int,
+	Col  int,
+}
+
+type rawLawItem {
+	Kind       uint8,
+	Flags      uint32,
+	Name       string,
+	Title      string,
+	Subject    string,
+	ParamCaps  []string,
+	ParamNames []string,
+	File       string,
+	Line       int,
+	Col        int,
+}
+
+// rawImplClaim is a provider's implements clause: Iface the operation
+// type's name, Qual the import path of the package that declares it ("" for
+// the package's own type).
+type rawImplClaim {
+	Provider string,
+	Iface    string,
+	Qual     string,
+	Generic  bool,
+}
+
+// discoverProviderBinds reports whether the implements claim im makes its
+// type a provider of the member law l, as stage 0 binds one: a provider
+// binds a law iff it has no type parameters (lawProvider,
+// internal/stage0/check/laws.go:735) or the law's operation type is
+// claimed, its laws or operations mentioning Self (ConstraintOnly,
+// internal/stage0/check/decl.go:1369), whose laws bind every claim, a
+// generic one included (claimBindings,
+// internal/stage0/check/claimlaws.go:182).
+func discoverProviderBinds(im rawImplClaim, l rawLawItem) bool {
+	!im.Generic || (l.Flags&ObligationFlagClaimed()) != uint32(0)
+}
+
+// discoverCarried reports whether a context claim of ctxs for the
+// operation type subject (of the package qual, "" for the package's own)
+// carries provider's run (ContextCarries): its "for provider" run is then
+// not listed, as stage 0 drops the binding (builtByContext).
+func discoverCarried(files []syntax.Parsed, ctxs []rawContextClaim, qual string, subject string, provider string) bool {
+	for cx in ctxs {
+		if cx.Qual == qual && cx.Iface == subject && ContextCarries(files, provider, cx.Entry) {
+			return true
+		}
+	}
+	false
+}
+
+// ContextCarries reports whether a named context's entry of type
+// entryType (ContextEntryType) carries the run of a member law for the
+// provider type provider of the package whose files are files, so that no
+// run "for provider" is listed, as stage 0 decides it
+// (internal/stage0/check/lawcontexts.go:235, builtByContext, over
+// laws.go:850, builtOnlyBy): the entry is a value of provider; provider is
+// a record with a field private to its package; no New<provider> is a
+// constructor a case calls (planConstructor, tests.go:541: one result, no
+// type parameters, no fails or needs row); and some function of the
+// package, of any name, builds one: its one result is provider, with no
+// type parameters and no parameter of type provider. Read from syntax for
+// both tiers: discovery and compiler/nb2/laws (selflawsUnderContexts) call
+// it alike. A New<provider> whose parameters no case draws is a
+// constructor here (stage 0's ungeneratableFrom is a typed fact).
+func ContextCarries(files []syntax.Parsed, provider string, entryType string) bool {
+	if provider == "" || entryType != provider || !discoverHasPrivateField(files, provider) {
+		return false
+	}
+	let mut builder = false
+	for p in files {
+		if p.Failed {
+			continue
+		}
+		for dn in syntax.TopDecls(p) {
+			match syntax.ViewOf(p.Tree, dn) {
+			case syntax.FuncDecl as fd:
+				let sh = discoverFuncShapeOf(p, fd)
+				if sh.result != provider || sh.generic {
+					continue
+				}
+				if sh.name == "New"+provider && !sh.failing && !sh.needing {
+					return false
+				}
+				if !slices.Contains(sh.params, provider) {
+					builder = true
+				}
+			case _:
+			}
+		}
+	}
+	builder
+}
+
+// UnbuiltConstructor reports whether the member-law run "for provider" of
+// the package whose files are files leaves the package's runs, as stage 0
+// decides it for a package of a module: provider is a record with a field
+// private to its package (discoverHasPrivateField), and its New<provider>,
+// with no type parameters and no error or capability row, takes a parameter
+// whose type is an operation type of the package that has no builder. Such
+// a parameter has no generator (ungeneratableFrom, a typed fact of
+// internal/stage0/check/tests.go:569), so New<provider> is no constructor
+// (planConstructor, tests.go:542) and provider is built only by it
+// (builtOnlyBy, internal/stage0/check/laws.go:850; noGenerator): in a
+// package of a module the binding leaves the package's runs
+// (reportUnfedProviders, laws.go:1012), a context's run beside it
+// included. An operation type I has no builder (builderOf,
+// internal/stage0/check/builders.go:98, rules 1 and 2) when the package
+// declares no New<I> with no type parameters and no row that returns I,
+// and no New<X> with no type parameters and no row that returns an X
+// whose implements clause names I and that takes no I (wrapsOwn,
+// builders.go:136). Read from syntax for both tiers: discovery and
+// compiler/nb2/laws (findProviderCtor) call it alike. Where the read is
+// narrower than stage 0's typed answer it keeps the run listed: a
+// parameter of an operation type of another package (time.Clock), of a
+// generic or qualified type, or of a name that is not an operation type
+// declaration of the package; an X that provides I by a role that embeds
+// I, or two candidate New<X> (stage 0: no builder). Stage 0 also reads I's
+// test package (builders.go rule 2), which these files do not hold. A
+// parameter written QA, where type QA = Q (it parses as an operation
+// type), has Q's builder, as stage 0 resolves the alias.
+func UnbuiltConstructor(files []syntax.Parsed, provider string) bool {
+	if provider == "" || !discoverHasPrivateField(files, provider) {
+		return false
+	}
+	for p in files {
+		if p.Failed {
+			continue
+		}
+		for dn in syntax.TopDecls(p) {
+			match syntax.ViewOf(p.Tree, dn) {
+			case syntax.FuncDecl as fd:
+				let sh = discoverFuncShapeOf(p, fd)
+				if sh.name != "New"+provider || sh.result != provider || sh.generic || sh.failing || sh.needing {
+					continue
+				}
+				for t in sh.params {
+					if discoverUnbuiltOp(files, t) {
+						return true
+					}
+				}
+				return false
+			case _:
+			}
+		}
+	}
+	false
+}
+
+// OperationHasNoBuilder reports whether the type written name is an
+// operation type of the package whose files are files that has no builder
+// (builderOf, internal/stage0/check/builders.go:98), the read
+// UnbuiltConstructor makes of a constructor's parameter
+// (discoverUnbuiltOp). compiler/nb2/laws reads a drawn provider's field by
+// it (selflawsNoGenerator), so a parameter and a field are judged by one
+// rule; a type it cannot read (generic, qualified, not an operation type
+// of files: sync.Ref, whose builder is sync.NewRef) is not "no builder".
+func OperationHasNoBuilder(files []syntax.Parsed, name string) bool {
+	discoverUnbuiltOp(files, name)
+}
+
+// discoverUnbuiltOp reports whether the type written t is an operation
+// type of the package of files, with no type parameters, that has no
+// builder (UnbuiltConstructor's rule).
+func discoverUnbuiltOp(files []syntax.Parsed, t string) bool {
+	discoverUnbuiltOpAt(files, t, 8)
+}
+
+// discoverUnbuiltOpAt is discoverUnbuiltOp, following at most depth
+// aliases (type QA = Q: QA has Q's builder, as stage 0 resolves it).
+func discoverUnbuiltOpAt(files []syntax.Parsed, t string, depth int) bool {
+	if depth <= 0 || t == "" || strings.Contains(t, ".") || strings.Contains(t, "[") {
+		return false
+	}
+	if !discoverIsOpDecl(files, t) {
+		return false
+	}
+	let to = discoverAliasOf(files, t)
+	if to != "" {
+		return discoverUnbuiltOpAt(files, to, depth-1)
+	}
+	for p in files {
+		if p.Failed {
+			continue
+		}
+		for dn in syntax.TopDecls(p) {
+			match syntax.ViewOf(p.Tree, dn) {
+			case syntax.FuncDecl as fd:
+				let sh = discoverFuncShapeOf(p, fd)
+				if sh.generic || sh.failing || sh.needing || sh.result == "" || sh.name != "New"+sh.result {
+					continue
+				}
+				if sh.result == t || (!slices.Contains(sh.params, t) && discoverNamesInClaim(files, sh.result, t)) {
+					return false
+				}
+			case _:
+			}
+		}
+	}
+	true
+}
+
+// discoverIsOpDecl reports whether files declare name as an operation
+// type with no type parameters (type QA = Q is one: it parses as one).
+func discoverIsOpDecl(files []syntax.Parsed, name string) bool {
+	for p in files {
+		if p.Failed {
+			continue
+		}
+		for dn in syntax.TopDecls(p) {
+			match syntax.ViewOf(p.Tree, dn) {
+			case syntax.TypeDecl as td:
+				if syntax.NameText(p, td.Name) != name || dense.Unpack(td.TypeParams) != option.None {
+					continue
+				}
+				match dense.Unpack(td.Spec) {
+				case option.Some[dense.ID[syntax.Node]] as s:
+					match syntax.ViewOf(p.Tree, s.Value) {
+					case syntax.InterfaceType:
+						return true
+					case _:
+						return false
+					}
+				case option.None:
+					return false
+				}
+			case _:
+			}
+		}
+	}
+	false
+}
+
+// discoverAliasOf is the type name the declaration of name in files is
+// written as (type QA = Q gives Q), "" when it is written otherwise.
+func discoverAliasOf(files []syntax.Parsed, name string) string {
+	for p in files {
+		if p.Failed {
+			continue
+		}
+		for dn in syntax.TopDecls(p) {
+			match syntax.ViewOf(p.Tree, dn) {
+			case syntax.TypeDecl as td:
+				if syntax.NameText(p, td.Name) != name {
+					continue
+				}
+				match dense.Unpack(td.Spec) {
+				case option.Some[dense.ID[syntax.Node]] as s:
+					let text = strings.TrimSpace(strings.TrimPrefix(strings.TrimSpace(syntax.SourceOf(p)[syntax.NodePos(p, s.Value):syntax.NodeEnd(p, s.Value)]), "="))
+					if text == "" || text == name {
+						return ""
+					}
+					for i in 0..text.Len() {
+						let c = text[i]
+						if !(c == '_' || (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || (c >= '0' && c <= '9')) {
+							return ""
+						}
+					}
+					return text
+				case option.None:
+					return ""
+				}
+			case _:
+			}
+		}
+	}
+	""
+}
+
+// discoverNamesInClaim reports whether the type x of files names iface in
+// its implements clause.
+func discoverNamesInClaim(files []syntax.Parsed, x string, iface string) bool {
+	for p in files {
+		if p.Failed {
+			continue
+		}
+		for dn in syntax.TopDecls(p) {
+			match syntax.ViewOf(p.Tree, dn) {
+			case syntax.TypeDecl as td:
+				if syntax.NameText(p, td.Name) != x {
+					continue
+				}
+				for j in 0..syntax.Len(td.Implements) {
+					if syntax.NameText(p, syntax.Item(p.Tree, td.Implements, j)) == iface {
+						return true
+					}
+				}
+			case _:
+			}
+		}
+	}
+	false
+}
+
+// UnbuiltConstructorListsAsStageZero: over a provider P, with a private
+// field or an exported one, whose NewP takes a Q, an operation type of the
+// package, with and without a context that builds P, discovery lists
+// "for P" exactly where stage 0 does (the Go route's lines, run on these
+// packages in std, are quoted in
+// NB2-LAWS-RUN-A-PROVIDER-WHOSE-CONSTRUCTOR-TAKES-AN-OPERATION-PARAMETER-AS-THE-GO-ROUTE
+// round 2): where Q has its builder NewR (NewP taking Q, or QA where type
+// QA = Q), where NewP takes a record S instead, or where P's fields are
+// exported, and nowhere else: not where Q has no New<X>, only NewW that wraps a Q, only
+// a NewR that needs a capability, or where NewP takes QA (type QA = Q)
+// and neither has a builder.
+//
+// Kills mutants 'testexec-unbuilt-constructor-never-holds',
+// 'testexec-unbuilt-wrapper-counts-as-builder',
+// 'testexec-unbuilt-ignores-the-private-field',
+// 'testexec-unbuilt-builder-needing-counts',
+// 'testexec-unbuilt-struct-is-no-operation' and
+// 'testexec-unbuilt-alias-has-its-own-builder'.
+law UnbuiltConstructorListsAsStageZero() {
+	for q in 0..7 {
+		for private in []bool{false, true} {
+			for ctx in []bool{false, true} {
+				if discoverUnbuiltListed(q, private, ctx) != (option.Some{Value: !private || q == 1 || q == 5 || q == 6}) {
+					return false
+				}
+			}
+		}
+	}
+	true
+}
+
+// discoverUnbuiltListed is whether discovery lists "for P" in the package
+// of UnbuiltConstructorListsAsStageZero's shape: Q with no New<X> (q 0),
+// its builder NewR (1), only NewW(q Q) (2), only a NewR that needs
+// os.TestAmbient (3), NewP taking QA with no builder (4, type QA = Q),
+// NewP taking S, a record (5), or NewP taking QA where Q has its builder
+// NewR (6); P's field private or exported; a context onP that builds P or
+// none.
+// None when the package does not parse.
+func discoverUnbuiltListed(q int, private bool, ctx bool) option.Option[bool] {
+	let field = if private { "ok" } else { "Ok" }
+	let lit = "P{" + field + ": true}"
+	let mut src = "import os\n\ntype Ops {\n\tPut() bool,\n\n\tlaw Holds() { Put() },\n}\n\ntype Q {\n\tGet() bool,\n}\n\ntype P { " + field + " bool } implements Ops\n\nfunc Put(p P) bool { true }\n\n"
+	if q == 4 || q == 6 {
+		src = src + "type QA = Q\n\nfunc NewP(q QA) P { " + lit + " }\n\n"
+	} else if q == 5 {
+		src = src + "type S { n int }\n\nfunc NewP(s S) P { " + lit + " }\n\n"
+	} else {
+		src = src + "func NewP(q Q) P { " + lit + " }\n\n"
+	}
+	if q == 1 || q == 6 {
+		src = src + "type R { n int } implements Q\n\nfunc Get(r R) bool { true }\n\nfunc NewR() R { R{n: 0} }\n\n"
+	} else if q == 2 {
+		src = src + "type W { q Q } implements Q\n\nfunc Get(w W) bool { true }\n\nfunc NewW(q Q) W { W{q: q} }\n\n"
+	} else if q == 3 {
+		src = src + "type R { n int } implements Q\n\nfunc Get(r R) bool { true }\n\nfunc NewR() R needs os.TestAmbient { R{n: 0} }\n\n"
+	}
+	if ctx {
+		src = src + "let onP = context { Ops: " + lit + " }\n"
+	}
+	let pkgs = []SourcePackage{
+		SourcePackage{Label: "app/dep", Path: "app/dep", Dir: "/dep", Files: []SourceFile{SourceFile{Path: "dep/dep.ergo", Content: "type Unused {}\n"}}},
+		SourcePackage{Label: "app/main", Path: "app/main", Dir: "/main", Files: []SourceFile{SourceFile{Path: "main/main.ergo", Content: src}}},
+	}
+	let st = DiscoverObligations(pkgs) catch {
+	case ParseFailure:
+		return option.None
+	}
+	let mut labels = []string{}
+	for id in PackageObligationIDs(st, uint32(1)) {
+		labels = labels.Append(LabelAt(st, id))
+	}
+	option.Some{Value: slices.Contains(labels, "law Ops.Holds for P")}
+}
+
+// ContextEntryType is the name of the type the context entry value of
+// files[file] builds, read from syntax: a record literal P{…}, a call f(…)
+// of a function the files declare whose one result is written as a type
+// name, and try of either; "" for any other entry (a name, a qualified or
+// method call), whose type only the checker knows.
+func ContextEntryType(files []syntax.Parsed, file int, value dense.ID[syntax.Node]) string {
+	if file < 0 || file >= files.Len() {
+		return ""
+	}
+	let p = files[file]
+	match syntax.ViewOf(p.Tree, syntax.Unparen(p, value)) {
+	case syntax.TryExpr as t:
+		ContextEntryType(files, file, t.X)
+	case syntax.CompositeLit as cl:
+		match dense.Unpack(cl.Type) {
+		case option.Some[dense.ID[syntax.Node]] as ty:
+			syntax.NameText(p, ty.Value)
+		case option.None:
+			""
+		}
+	case syntax.CallExpr as ce:
+		let callee = syntax.NameText(p, syntax.Unparen(p, ce.Fun))
+		if callee == "" {
+			return ""
+		}
+		for q in files {
+			if q.Failed {
+				continue
+			}
+			for dn in syntax.TopDecls(q) {
+				match syntax.ViewOf(q.Tree, dn) {
+				case syntax.FuncDecl as fd:
+					let sh = discoverFuncShapeOf(q, fd)
+					if sh.name == callee && !sh.generic {
+						return sh.result
+					}
+				case _:
+				}
+			}
+		}
+		""
+	case _:
+		""
+	}
+}
+
+// discoverFuncShape is what ContextCarries reads of a function: its name,
+// its one result type's name ("" for none, several, or one that is not a
+// plain name), whether it has a fails or a needs row or type parameters,
+// and its parameters' type names (written as they are, "mut " and "own "
+// aside).
+type discoverFuncShape {
+	name    string,
+	result  string,
+	failing bool,
+	needing bool,
+	generic bool,
+	params  []string,
+}
+
+func discoverFuncShapeOf(p syntax.Parsed, fd syntax.FuncDecl) discoverFuncShape {
+	let mut sh = discoverFuncShape{name: syntax.NameText(p, fd.Name), result: "", failing: false, needing: false, generic: dense.Unpack(fd.TypeParams) != option.None || dense.Unpack(fd.Recv) != option.None, params: []string{}}
+	for t in syntax.ParamTypeNodes(p, fd.Type) {
+		let text = syntax.SourceOf(p)[syntax.NodePos(p, t):syntax.NodeEnd(p, t)]
+		sh.params = sh.params.Append(strings.TrimPrefix(strings.TrimPrefix(text, "mut "), "own "))
+	}
+	match syntax.ViewOf(p.Tree, fd.Type) {
+	case syntax.FuncType as ft:
+		sh.needing = dense.Unpack(ft.Needs) != option.None
+		sh.generic = sh.generic || dense.Unpack(ft.TypeParams) != option.None
+		match dense.Unpack(ft.Results) {
+		case option.Some[dense.ID[syntax.Node]] as rs:
+			let mut types = []dense.ID[syntax.Node]{}
+			match syntax.ViewOf(p.Tree, rs.Value) {
+			case syntax.FieldList as fl:
+				for i in 0..syntax.Len(fl.List) {
+					match syntax.ViewOf(p.Tree, syntax.Item(p.Tree, fl.List, i)) {
+					case syntax.Field as f:
+						match dense.Unpack(f.Type) {
+						case option.Some[dense.ID[syntax.Node]] as ty:
+							types = types.Append(ty.Value)
+						case option.None:
+						}
+					case _:
+					}
+				}
+			case _:
+				types = types.Append(rs.Value)
+			}
+			let mut kept = []dense.ID[syntax.Node]{}
+			for ty in types {
+				match syntax.ViewOf(p.Tree, ty) {
+				case syntax.ErrorRow:
+					sh.failing = true
+				case _:
+					kept = kept.Append(ty)
+				}
+			}
+			if kept.Len() == 1 {
+				sh.result = syntax.NameText(p, syntax.Unparen(p, kept[0]))
+			}
+		case option.None:
+		}
+	case _:
+	}
+	sh
+}
+
+// discoverHasPrivateField reports whether the files declare the record
+// type name, with no type parameters, holding a field whose name starts
+// with a lower-case letter or an underscore.
+func discoverHasPrivateField(files []syntax.Parsed, name string) bool {
+	for p in files {
+		if p.Failed {
+			continue
+		}
+		for dn in syntax.TopDecls(p) {
+			match syntax.ViewOf(p.Tree, dn) {
+			case syntax.TypeDecl as td:
+				if syntax.NameText(p, td.Name) != name || dense.Unpack(td.TypeParams) != option.None {
+					continue
+				}
+				let spec = match dense.Unpack(td.Spec) {
+				case option.Some[dense.ID[syntax.Node]] as s:
+					s.Value
+				case option.None:
+					return false
+				}
+				let fields = match syntax.ViewOf(p.Tree, spec) {
+				case syntax.StructType as stt:
+					stt.Fields
+				case _:
+					return false
+				}
+				match syntax.ViewOf(p.Tree, fields) {
+				case syntax.FieldList as fl:
+					for i in 0..syntax.Len(fl.List) {
+						match syntax.ViewOf(p.Tree, syntax.Item(p.Tree, fl.List, i)) {
+						case syntax.Field as f:
+							for k in 0..syntax.Len(f.Names) {
+								let n = syntax.NameText(p, syntax.Item(p.Tree, f.Names, k))
+								if n.Len() > 0 && (n[0] == '_' || (n[0] >= 'a' && n[0] <= 'z')) {
+									return true
+								}
+							}
+						case _:
+						}
+					}
+				case _:
+				}
+				return false
+			case _:
+			}
+		}
+	}
+	false
+}
+
+// ContextCarriesListsAsStageZero: over the cells of stage 0's rule (the
+// Go route's listing of each, run on the cell's package, is quoted in
+// NB2-LAWS-RUN-A-PROVIDER-WHOSE-CONSTRUCTOR-NEEDS-A-CAPABILITY-AS-THE-GO-ROUTE
+// round 2), with the operation type in the package or imported, discovery
+// lists "for P" exactly where the table says:
+//
+//	cell  P's field  functions that return P       context entry   for P
+//	0     private    NewP() needs                  P{…}            no
+//	1     private    NewP() needs                  none            yes (**)
+//	2     private    NewP() fails                  P{…}            no
+//	3     private    NewP[T]()                     P{…}            yes
+//	4     private    NewP()                        P{…}            yes
+//	5     exported   NewP() needs                  P{…}            yes
+//	6     private    mkP() needs                   P{…}            no
+//	7     private    mkP(q P)                      P{…}            yes
+//	8     private    mkP[T]()                      P{…}            yes
+//	9     private    NewP() needs, testP() needs   testP()         no
+//	10    private    NewP() needs, madeP() fails   try madeP()     no
+//	11    private    NewP() needs                  a let's name    yes (*)
+//	12    private    none                          P{…}            yes
+//
+// (*) stage 0 types the entry and lists no "for P"; syntax reads no type
+// from a name, so the run stays listed on both tiers and compiler/nb2/laws
+// refuses it naming the entry (selflawsUnreadEntry).
+// (**) no context carries P: the run stays listed and is refused by name.
+// In std, a module, stage 0 leaves such a binding out of the package's runs
+// by another rule (lawmodule.go: an unfed binding is judged over its
+// module), which this decision does not take.
+//
+// Kills mutant 'testexec-context-carries-whatever-new-needs'.
+law ContextCarriesListsAsStageZero() {
+	for c in 0..13 {
+		for imported in []bool{false, true} {
+			let carried = c == 0 || c == 2 || c == 6 || c == 9 || c == 10
+			if discoverCellListed(c, imported) != (option.Some{Value: !carried}) {
+				return false
+			}
+		}
+	}
+	true
+}
+
+// discoverCellListed is whether discovery lists "for P" in the package of
+// ContextCarriesListsAsStageZero's cell c, its operation type imported or
+// its own; None when the package does not parse.
+func discoverCellListed(c int, imported bool) option.Option[bool] {
+	let field = if c == 5 { "Ok" } else { "ok" }
+	let lit = "P{" + field + ": true}"
+	let mut fns = ""
+	if c == 0 || c == 1 || c == 5 || c == 9 || c == 10 || c == 11 {
+		fns = "func NewP() P needs os.Ambient { " + lit + " }\n\n"
+	} else if c == 2 {
+		fns = "type Bad {}\n\nfunc NewP() P fails Bad { " + lit + " }\n\n"
+	} else if c == 3 {
+		fns = "func NewP[T]() P { " + lit + " }\n\n"
+	} else if c == 4 {
+		fns = "func NewP() P { " + lit + " }\n\n"
+	} else if c == 6 {
+		fns = "func mkP() P needs os.Ambient { " + lit + " }\n\n"
+	} else if c == 7 {
+		fns = "func mkP(q P) P { q }\n\n"
+	} else if c == 8 {
+		fns = "func mkP[T]() P { " + lit + " }\n\n"
+	}
+	let key = if imported { "dep.Ops" } else { "Ops" }
+	let mut ctx = "let onP = context { " + key + ": " + lit + " }\n"
+	if c == 1 {
+		ctx = ""
+	} else if c == 9 {
+		ctx = "func testP() P needs os.TestAmbient { " + lit + " }\n\nlet onP = context needs os.TestAmbient { " + key + ": testP() }\n"
+	} else if c == 10 {
+		ctx = "type Gone {}\n\nfunc madeP() P fails Gone { " + lit + " }\n\nlet onP = context fails Gone { " + key + ": try madeP() }\n"
+	} else if c == 11 {
+		ctx = "let made = " + lit + "\n\nlet onP = context { " + key + ": made }\n"
+	}
+	let opSrc = "type Ops {\n\tPut() bool,\n\n\tlaw Holds() { Put() },\n}\n"
+	let prov = "type P { " + field + " bool } implements " + key + "\n\nfunc Put(p P) bool { true }\n\n" + fns + ctx
+	let (pkgs, title) = if imported {
+		(
+			[]SourcePackage{
+				SourcePackage{Label: "app/dep", Path: "app/dep", Dir: "/dep", Files: []SourceFile{SourceFile{Path: "dep/dep.ergo", Content: opSrc}}},
+				SourcePackage{Label: "app/main", Path: "app/main", Dir: "/main", Files: []SourceFile{SourceFile{Path: "main/main.ergo", Content: "import app/dep\nimport os\n\n" + prov}}},
+			},
+			"law dep.Ops.Holds for P",
+		)
+	} else {
+		(
+			[]SourcePackage{
+				SourcePackage{Label: "app/dep", Path: "app/dep", Dir: "/dep", Files: []SourceFile{SourceFile{Path: "dep/dep.ergo", Content: "type Unused {}\n"}}},
+				SourcePackage{Label: "app/main", Path: "app/main", Dir: "/main", Files: []SourceFile{SourceFile{Path: "main/main.ergo", Content: "import os\n\n" + opSrc + "\n" + prov}}},
+			},
+			"law Ops.Holds for P",
+		)
+	}
+	let st = DiscoverObligations(pkgs) catch {
+	case ParseFailure:
+		return option.None
+	}
+	let mut labels = []string{}
+	for id in PackageObligationIDs(st, uint32(1)) {
+		labels = labels.Append(LabelAt(st, id))
+	}
+	option.Some{Value: slices.Contains(labels, title)}
+}
+
+// discoverClaimedFlag is ObligationFlagClaimed for the member laws of the
+// operation type iface when it mentions Self, by the checker's count
+// (types.SelfSites), else 0.
+func discoverClaimedFlag(p syntax.Parsed, iface dense.ID[syntax.Node]) uint32 {
+	if types.SelfSites(p, iface) != 0 { ObligationFlagClaimed() } else { uint32(0) }
+}
+
+// GenericProvidersBindOnlyClaimedLaws: discovery lists a member law for a
+// provider, local or imported, exactly when the provider has no type
+// parameters or the operation type mentions Self, in a law or in an
+// operation (stage 0's lawProvider and claimBindings).
+// Mutants: testexec-generic-providers-always-bind,
+// testexec-generic-providers-never-bind.
+law GenericProvidersBindOnlyClaimedLaws(generic bool, selfLaw bool, selfOp bool, imported bool) {
+	let op = if selfOp { "\tSame(o Self) bool,\n" } else { "\tGet() int,\n" }
+	let lawSrc = if selfLaw { "\tlaw L(x Self) { true },\n" } else { "\tlaw L() { true },\n" }
+	let opSrc = "type Op {\n" + op + "\n" + lawSrc + "}\n"
+	let prov = if generic { "type P[T] {}" } else { "type P {}" }
+	let (pkgs, title) = if imported {
+		(
+			[]SourcePackage{
+				SourcePackage{Label: "app/dep", Path: "app/dep", Dir: "/dep", Files: []SourceFile{SourceFile{Path: "dep/dep.ergo", Content: opSrc}}},
+				SourcePackage{Label: "app/main", Path: "app/main", Dir: "/main", Files: []SourceFile{SourceFile{Path: "main/main.ergo", Content: "import app/dep\n\n" + prov + " implements dep.Op\n"}}},
+			},
+			"law dep.Op.L for P",
+		)
+	} else {
+		(
+			[]SourcePackage{
+				SourcePackage{Label: "app/dep", Path: "app/dep", Dir: "/dep", Files: []SourceFile{SourceFile{Path: "dep/dep.ergo", Content: "type Unused {}\n"}}},
+				SourcePackage{Label: "app/main", Path: "app/main", Dir: "/main", Files: []SourceFile{SourceFile{Path: "main/main.ergo", Content: opSrc + "\n" + prov + " implements Op\n"}}},
+			},
+			"law Op.L for P",
+		)
+	}
+	let st = DiscoverObligations(pkgs) catch {
+	case ParseFailure:
+		return false
+	}
+	let mut labels = []string{}
+	for id in PackageObligationIDs(st, uint32(1)) {
+		labels = labels.Append(LabelAt(st, id))
+	}
+	slices.Contains(labels, title) == (!generic || selfLaw || selfOp)
+}
+
+type rawContextClaim {
+	Harness string,
+	Iface   string,
+	Qual    string,
+	// Entry is the type the claim's entry builds as ContextEntryType reads
+	// it, "" when it reads none.
+	Entry string,
+}
+
+func nodeTextName(p syntax.Parsed, id dense.ID[syntax.Node]) string {
+	match syntax.ViewOf(p.Tree, id) {
+	case syntax.Name as nm:
+		syntax.TokText(p, nm.Tok)
+	case syntax.SelectorExpr as se:
+		nodeTextName(p, se.X) + "." + nodeTextName(p, se.Sel)
+	case syntax.IndexExpr as ie:
+		nodeTextName(p, ie.X)
+	case _:
+		""
+	}
+}
+
+func scanLawParams(p syntax.Parsed, params dense.Opt[syntax.Node]) (bool, bool, []string, []string) {
+	let fl = match dense.Unpack(params) {
+	case option.Some[dense.ID[syntax.Node]] as node:
+		match syntax.ViewOf(p.Tree, node.Value) {
+		case syntax.FieldList as list:
+			list
+		case _:
+			return (false, false, []string{}, []string{})
+		}
+	case option.None:
+		return (false, false, []string{}, []string{})
+	}
+	let n = syntax.Len(fl.List)
+	let hasParams = n > 0
+	let mut hasFunc = false
+	let mut paramCaps = []string{}
+	let mut paramNames = []string{}
+	for i in 0..n {
+		match syntax.ViewOf(p.Tree, syntax.Item(p.Tree, fl.List, i)) {
+		case syntax.Field as fld:
+			let typeName = match dense.Unpack(fld.Type) {
+			case option.Some[dense.ID[syntax.Node]] as tn:
+				match syntax.ViewOf(p.Tree, tn.Value) {
+				case syntax.FuncType:
+					hasFunc = true
+					""
+				case _:
+					strings.AfterLast(nodeTextName(p, tn.Value), ".")
+				}
+			case option.None:
+				""
+			}
+			let nNames = syntax.Len(fld.Names)
+			if nNames == 0 {
+				paramCaps = paramCaps.Append(typeName)
+				paramNames = paramNames.Append("_")
+			} else {
+				for j in 0..nNames {
+					paramCaps = paramCaps.Append(typeName)
+					paramNames = paramNames.Append(nodeTextName(p, syntax.Item(p.Tree, fld.Names, j)))
+				}
+			}
+		case _:
+		}
+	}
+	(hasParams, hasFunc, paramCaps, paramNames)
+}
+
+func lawFlagsFromDecl(p syntax.Parsed, ld syntax.LawDecl) (uint32, []string, []string) {
+	let mut flags = uint32(0)
+	if ld.Rewrite {
+		flags = flags | ObligationFlagRewrite()
+	}
+	if ld.Equation {
+		flags = flags | ObligationFlagEquation()
+	}
+	if dense.Unpack(ld.Reach) != option.None {
+		flags = flags | ObligationFlagReach()
+	}
+	if dense.Unpack(ld.TypeParams) != option.None {
+		flags = flags | ObligationFlagGeneric()
+	}
+	let (hasParams, hasFunc, paramCaps, paramNames) = scanLawParams(p, ld.Params)
+	if hasParams {
+		flags = flags | ObligationFlagHasParams()
+	}
+	if hasFunc && !ld.Rewrite {
+		flags = flags | ObligationFlagUnrun()
+	}
+	(flags, paramCaps, paramNames)
+}
+
+func compareTestItems(a rawTestItem, b rawTestItem) int {
+	if a.Name < b.Name {
+		return -1
+	}
+	if a.Name > b.Name {
+		return 1
+	}
+	if a.File < b.File {
+		return -1
+	}
+	if a.File > b.File {
+		return 1
+	}
+	a.Line - b.Line
+}
+
+func compareLawItems(a rawLawItem, b rawLawItem) int {
+	if a.Kind != b.Kind {
+		return int(a.Kind) - int(b.Kind)
+	}
+	if a.Title < b.Title {
+		return -1
+	}
+	if a.Title > b.Title {
+		return 1
+	}
+	if a.File < b.File {
+		return -1
+	}
+	if a.File > b.File {
+		return 1
+	}
+	a.Line - b.Line
+}
+
+func compareImplClaims(a rawImplClaim, b rawImplClaim) int {
+	if a.Iface < b.Iface {
+		return -1
+	}
+	if a.Iface > b.Iface {
+		return 1
+	}
+	if a.Provider < b.Provider {
+		return -1
+	}
+	if a.Provider > b.Provider {
+		return 1
+	}
+	0
+}
+
+func compareContextClaims(a rawContextClaim, b rawContextClaim) int {
+	if a.Iface < b.Iface {
+		return -1
+	}
+	if a.Iface > b.Iface {
+		return 1
+	}
+	if a.Harness < b.Harness {
+		return -1
+	}
+	if a.Harness > b.Harness {
+		return 1
+	}
+	0
+}
+
+func sortSourceFiles(files []SourceFile) []SourceFile {
+	let mut copy = []SourceFile{}
+	for f in files {
+		copy = copy.Append(f)
+	}
+	slices.SortFunc(copy, func(a SourceFile, b SourceFile) int {
+		if a.Path < b.Path {
+			return -1
+		}
+		if a.Path > b.Path {
+			return 1
+		}
+		0
+	})
+}
+
+func discoverOnePackage(st mut ObligationStore, pkg SourcePackage, deps Map[string, []rawLawItem], depEmbeds Map[string, Map[string, []string]]) fails ParseFailure {
+	let pkgID = (*st).PkgCount
+	(*st).PkgCount = pkgID + uint32(1)
+	(*st).PkgLabels = (*st).PkgLabels.Append(pkg.Label)
+	(*st).PkgPaths = (*st).PkgPaths.Append(pkg.Path)
+	(*st).PkgDirs = (*st).PkgDirs.Append(pkg.Dir)
+	let start = (*st).Count
+	(*st).PkgObStart = (*st).PkgObStart.Append(start)
+
+	let sortedFiles = sortSourceFiles(pkg.Files)
+	let mut tests = []rawTestItem{}
+	let mut laws = []rawLawItem{}
+	let mut ifaces Map[string, bool] = Map[string, bool]{}
+	let mut embeds = Map[string, []string]{}
+	let mut impls = []rawImplClaim{}
+	let mut ctxs = []rawContextClaim{}
+	let mut parsedAll = []syntax.Parsed{}
+	let mut ctxValues = []dense.Opt[syntax.Node]{}
+	let mut ctxFiles = []int{}
+
+	for f in sortedFiles {
+		let parsed = syntax.Parse(f.Content)
+		if parsed.Failed {
+			return ParseFailure{
+				File:    f.Path,
+				Code:    parsed.Code,
+				Line:    parsed.Line,
+				Column:  parsed.Column,
+				Message: parsed.Message,
+			}
+		}
+		let lines = syntax.LinesOf(f.Content)
+		let decls = match syntax.ViewOf(parsed.Tree, syntax.Root(parsed.Tree)) {
+		case syntax.File as pf:
+			pf.Decls
+		case _:
+			continue
+		}
+		let mut imports = Map[string, string]{}
+		for i in 0..syntax.Len(decls) {
+			let dNode = syntax.Item(parsed.Tree, decls, i)
+			match syntax.ViewOf(parsed.Tree, dNode) {
+			case syntax.ImportDecl as idecl:
+				imports = addImport(parsed, idecl, imports)
+			case syntax.TestDecl as td:
+				let name = nodeTextName(parsed, td.Name)
+				let pos = syntax.PositionOf(lines, syntax.TokPos(parsed, td.Test))
+				tests = tests.Append(rawTestItem{Name: name, File: f.Path, Line: pos.Line, Col: pos.Column})
+			case syntax.LawDecl as ld:
+				let name = nodeTextName(parsed, ld.Name)
+				let pos = syntax.PositionOf(lines, syntax.TokPos(parsed, ld.Law))
+				let (flags, pCaps, pNames) = lawFlagsFromDecl(parsed, ld)
+				laws = laws.Append(rawLawItem{
+					Kind:       uint8(1),
+					Flags:      flags,
+					Name:       name,
+					Title:      name,
+					Subject:    "",
+					ParamCaps:  pCaps,
+					ParamNames: pNames,
+					File:       f.Path,
+					Line:       pos.Line,
+					Col:        pos.Column,
+				})
+			case syntax.TypeDecl as td:
+				let tName = nodeTextName(parsed, td.Name)
+				// A refinement `type T B where P` declares the law TWhere: P holds
+				// for each T, the obligation the evaluator runs under that name.
+				if dense.Unpack(td.Where) != option.None && dense.Unpack(td.TypeParams) == option.None {
+					let wPos = syntax.PositionOf(lines, syntax.NodePos(parsed, td.Name))
+					laws = laws.Append(rawLawItem{
+						Kind:       uint8(1),
+						Flags:      ObligationFlagHasParams(),
+						Name:       tName + "Where",
+						Title:      tName + "Where",
+						Subject:    "",
+						ParamCaps:  []string{},
+						ParamNames: []string{},
+						File:       f.Path,
+						Line:       wPos.Line,
+						Col:        wPos.Column,
+					})
+				}
+				for k in 0..syntax.Len(td.Implements) {
+					let full = nodeTextName(parsed, syntax.Item(parsed.Tree, td.Implements, k))
+					let capName = strings.AfterLast(full, ".")
+					if capName != "" {
+						impls = impls.Append(rawImplClaim{Provider: tName, Iface: capName, Qual: claimQualifier(imports, full), Generic: dense.Unpack(td.TypeParams) != option.None})
+					}
+				}
+				match dense.Unpack(td.Spec) {
+				case option.Some[dense.ID[syntax.Node]] as sp:
+					match syntax.ViewOf(parsed.Tree, sp.Value) {
+					case syntax.InterfaceType as iface:
+						ifaces = ifaces.Put(tName, true)
+						embeds = embeds.Put(tName, discoverEmbedsOf(parsed, iface))
+						let claimed = discoverClaimedFlag(parsed, sp.Value)
+						for m in 0..syntax.Len(iface.Members) {
+							match syntax.ViewOf(parsed.Tree, syntax.Item(parsed.Tree, iface.Members, m)) {
+							case syntax.LawDecl as ml:
+								let mName = nodeTextName(parsed, ml.Name)
+								let mPos = syntax.PositionOf(lines, syntax.TokPos(parsed, ml.Law))
+								let (flags, pCaps, pNames) = lawFlagsFromDecl(parsed, ml)
+								laws = laws.Append(rawLawItem{
+									Kind:       uint8(2),
+									Flags:      flags | claimed,
+									Name:       mName,
+									Title:      tName + "." + mName,
+									Subject:    tName,
+									ParamCaps:  pCaps,
+									ParamNames: pNames,
+									File:       f.Path,
+									Line:       mPos.Line,
+									Col:        mPos.Column,
+								})
+							case _:
+							}
+						}
+					case syntax.MachineType as mach:
+						for m in 0..syntax.Len(mach.Members) {
+							match syntax.ViewOf(parsed.Tree, syntax.Item(parsed.Tree, mach.Members, m)) {
+							case syntax.LawDecl as ml:
+								let mName = nodeTextName(parsed, ml.Name)
+								let mPos = syntax.PositionOf(lines, syntax.TokPos(parsed, ml.Law))
+								let (flags, pCaps, pNames) = lawFlagsFromDecl(parsed, ml)
+								laws = laws.Append(rawLawItem{
+									Kind:       uint8(4),
+									Flags:      flags,
+									Name:       mName,
+									Title:      tName + "." + mName,
+									Subject:    tName,
+									ParamCaps:  pCaps,
+									ParamNames: pNames,
+									File:       f.Path,
+									Line:       mPos.Line,
+									Col:        mPos.Column,
+								})
+							case _:
+							}
+						}
+					case _:
+					}
+				case option.None:
+				}
+			case syntax.FuncDecl as fd:
+				// A function's implements clause makes its receiver (its
+				// first parameter's type) a provider of an operation type
+				// the package declares (stage 0's claimBindings,
+				// functionClaims: one imported binds nothing here).
+				match dense.Unpack(fd.Implements) {
+				case option.Some[dense.ID[syntax.Node]] as im:
+					let full = nodeTextName(parsed, im.Value)
+					let recvs = syntax.ParamTypeNodes(parsed, fd.Type)
+					if !strings.Contains(full, ".") && full != "" && recvs.Len() > 0 {
+						let recv = f.Content[syntax.NodePos(parsed, recvs[0]):syntax.NodeEnd(parsed, recvs[0])]
+						impls = impls.Append(rawImplClaim{Provider: recv, Iface: full, Qual: "", Generic: false})
+					}
+				case option.None:
+				}
+			case _:
+			}
+		}
+		for cl in ContextClaimsOf(parsed) {
+			ctxs = ctxs.Append(rawContextClaim{Harness: cl.Harness, Iface: cl.Type, Qual: cl.Path, Entry: ""})
+			ctxValues = ctxValues.Append(cl.Value)
+			ctxFiles = ctxFiles.Append(parsedAll.Len())
+		}
+		parsedAll = parsedAll.Append(parsed)
+	}
+	for i in 0..ctxs.Len() {
+		match dense.Unpack(ctxValues[i]) {
+		case option.Some[dense.ID[syntax.Node]] as v:
+			ctxs[i] = rawContextClaim{..ctxs[i], Entry: ContextEntryType(parsedAll, ctxFiles[i], v.Value)}
+		case option.None:
+		}
+	}
+
+	tests = slices.SortFunc(tests, compareTestItems)
+	laws = slices.SortFunc(laws, compareLawItems)
+	impls = slices.SortFunc(impls, compareImplClaims)
+	ctxs = slices.SortFunc(ctxs, compareContextClaims)
+
+	for t in tests {
+		appendObligation(st, pkgID, KindTest, uint32(0), t.Name, t.Name, t.Name, "test "+t.Name, "", "", "", t.File, t.Line, t.Col)
+	}
+
+	for l in laws {
+		if l.Kind == uint8(4) {
+			appendObligation(st, pkgID, KindMachineLaw, l.Flags, l.Name, l.Title, "law "+l.Title, "law "+l.Title, l.Subject, "", "", l.File, l.Line, l.Col)
+			continue
+		}
+		if l.Kind == uint8(2) {
+			let mut matched = false
+			let mut bound = []string{}
+			for im in impls {
+				if im.Qual == "" && !slices.Contains(bound, im.Provider) && slices.Contains(discoverRolesOf(embeds, im.Iface), l.Subject) && discoverProviderBinds(im, l) && !discoverCarried(parsedAll, ctxs, "", l.Subject, im.Provider) && !UnbuiltConstructor(parsedAll, im.Provider) {
+					matched = true
+					bound = bound.Append(im.Provider)
+					let lbl = "law " + l.Title + " for " + im.Provider
+					appendObligation(st, pkgID, KindMemberLaw, l.Flags, l.Name, l.Title, lbl, "law "+l.Title, l.Subject, im.Provider, "", l.File, l.Line, l.Col)
+				}
+			}
+			for cx in ctxs {
+				if cx.Qual == "" && cx.Iface == l.Subject {
+					matched = true
+					let lbl = "law " + l.Title + " under " + cx.Harness
+					appendObligation(st, pkgID, KindContextLaw, l.Flags, l.Name, l.Title, lbl, "law "+l.Title, l.Subject, "", cx.Harness, l.File, l.Line, l.Col)
+				}
+			}
+			if !matched {
+				appendObligation(st, pkgID, KindMemberLaw, l.Flags, l.Name, l.Title, "law "+l.Title, "law "+l.Title, l.Subject, "", "", l.File, l.Line, l.Col)
+			}
+			continue
+		}
+		let mut capIdx = -1
+		for k in 0..l.ParamCaps.Len() {
+			if ifaces.Get(l.ParamCaps[k]) != option.None {
+				capIdx = k
+				break
+			}
+		}
+		if capIdx >= 0 {
+			let capType = l.ParamCaps[capIdx]
+			let pName = l.ParamNames[capIdx]
+			let mut bound = false
+			for im in impls {
+				if im.Qual == "" && im.Iface == capType {
+					bound = true
+					let lbl = "law " + l.Title + " with " + pName + " = " + im.Provider
+					appendObligation(st, pkgID, KindMemberLaw, l.Flags, l.Name, l.Title, lbl, "law "+l.Title, capType, im.Provider, "", l.File, l.Line, l.Col)
+				}
+			}
+			for cx in ctxs {
+				if cx.Qual == "" && cx.Iface == capType {
+					bound = true
+					let lbl = "law " + l.Title + " under " + cx.Harness
+					appendObligation(st, pkgID, KindContextLaw, l.Flags, l.Name, l.Title, lbl, "law "+l.Title, capType, "", cx.Harness, l.File, l.Line, l.Col)
+				}
+			}
+			if !bound {
+				appendObligation(st, pkgID, KindLaw, l.Flags, l.Name, l.Title, "law "+l.Title, "law "+l.Title, capType, "", "", l.File, l.Line, l.Col)
+			}
+			continue
+		}
+		appendObligation(st, pkgID, KindLaw, l.Flags, l.Name, l.Title, "law "+l.Title, "law "+l.Title, "", "", "", l.File, l.Line, l.Col)
+	}
+
+	// The member laws of an operation type another package declares run
+	// over each provider this package declares for it, then under each named
+	// context of this package that binds that type (the key resolved through
+	// the file's imports: stage 0's planLawContexts), after the package's
+	// own laws, the declaring packages in path order, as stage 0 orders its
+	// law runs: "law PKG.Type.Law for Provider", "law PKG.Type.Law under C".
+	let mut depPaths = []string{}
+	for im in impls {
+		if im.Qual != "" && !slices.Contains(depPaths, im.Qual) {
+			depPaths = depPaths.Append(im.Qual)
+		}
+	}
+	for cx in ctxs {
+		if cx.Qual != "" && !slices.Contains(depPaths, cx.Qual) {
+			depPaths = depPaths.Append(cx.Qual)
+		}
+	}
+	for dp in slices.Sort(depPaths) {
+		let dl = match deps.Get(dp) {
+		case option.Some[[]rawLawItem] as hit:
+			hit.Value
+		case option.None:
+			continue
+		}
+		let pkgName = strings.AfterLast(dp, "/")
+		let dEmbeds = match depEmbeds.Get(dp) {
+		case option.Some[Map[string, []string]] as hit:
+			hit.Value
+		case option.None:
+			Map[string, []string]{}
+		}
+		for l in dl {
+			let title = pkgName + "." + l.Title
+			let mut bound = []string{}
+			for im in impls {
+				if im.Qual == dp && !slices.Contains(bound, im.Provider) && slices.Contains(discoverRolesOf(dEmbeds, im.Iface), l.Subject) && discoverProviderBinds(im, l) && !discoverCarried(parsedAll, ctxs, dp, l.Subject, im.Provider) && !UnbuiltConstructor(parsedAll, im.Provider) {
+					bound = bound.Append(im.Provider)
+					appendObligation(st, pkgID, KindMemberLaw, l.Flags, l.Name, title, "law "+title+" for "+im.Provider, "law "+title, pkgName+"."+l.Subject, im.Provider, "", l.File, l.Line, l.Col)
+				}
+			}
+			let mut under = []string{}
+			for cx in ctxs {
+				if cx.Qual == dp && cx.Iface == l.Subject && !slices.Contains(under, cx.Harness) {
+					under = under.Append(cx.Harness)
+					appendObligation(st, pkgID, KindContextLaw, l.Flags, l.Name, title, "law "+title+" under "+cx.Harness, "law "+title, pkgName+"."+l.Subject, "", cx.Harness, l.File, l.Line, l.Col)
+				}
+			}
+		}
+	}
+
+	(*st).PkgObLen = (*st).PkgObLen.Append((*st).Count - start)
+}
+
+// DiscoverObligations scans in-memory SourcePackages into a canonical SoA ObligationStore.
+func DiscoverObligations(pkgs []SourcePackage) ObligationStore fails ParseFailure {
+	try DiscoverObligationsWith(pkgs, []SourcePackage{})
+}
+
+// DiscoverObligationsWith is DiscoverObligations, where a provider of an
+// operation type another package declares binds that type's member laws:
+// the declaring package is found by its import path among pkgs, then deps
+// (packages read only for their operation types, std's or a dependency's).
+func DiscoverObligationsWith(pkgs []SourcePackage, deps []SourcePackage) ObligationStore fails ParseFailure {
+	let mut needed = []string{}
+	for pkg in pkgs {
+		for p in try claimImports(pkg) {
+			if !slices.Contains(needed, p) {
+				needed = needed.Append(p)
+			}
+		}
+	}
+	let mut depLaws = Map[string, []rawLawItem]{}
+	let mut depEmbeds = Map[string, Map[string, []string]]{}
+	for group in [][]SourcePackage{pkgs, deps} {
+		for pkg in group {
+			if slices.Contains(needed, pkg.Path) && depLaws.Get(pkg.Path) == option.None {
+				depLaws = depLaws.Put(pkg.Path, try opMemberLaws(pkg))
+				depEmbeds = depEmbeds.Put(pkg.Path, try opEmbeds(pkg))
+			}
+		}
+	}
+	let mut st = NewObligationStore()
+	for pkg in pkgs {
+		try discoverOnePackage(&st, pkg, depLaws, depEmbeds)
+	}
+	st
+}
+
+// addImport adds the import idecl declares to imports, by the name the file
+// spells it with (its alias, else its path's last element) to its path.
+func addImport(parsed syntax.Parsed, idecl syntax.ImportDecl, imports Map[string, string]) Map[string, string] {
+	match syntax.ViewOf(parsed.Tree, idecl.Spec) {
+	case syntax.ImportSpec as spec:
+		let path = machinelawsUnquote(syntax.NodeText(parsed, spec.Path))
+		let name = match dense.Unpack(spec.Name) {
+		case option.Some[dense.ID[syntax.Node]] as nm:
+			syntax.NameText(parsed, nm.Value)
+		case option.None:
+			strings.AfterLast(path, "/")
+		}
+		imports.Put(name, path)
+	case _:
+		imports
+	}
+}
+
+// claimQualifier is the import path of the package the qualified operation
+// type name full ("fs.Entries") is declared in: "" for an unqualified name,
+// the qualifier itself when no import of the file spells it.
+func claimQualifier(imports Map[string, string], full string) string {
+	let dot = strings.LastIndex(full, ".")
+	if dot < 0 {
+		return ""
+	}
+	let q = full[0:dot]
+	match imports.Get(q) {
+	case option.Some[string] as hit:
+		hit.Value
+	case option.None:
+		q
+	}
+}
+
+// claimImports is the import paths of the operation types pkg's providers
+// implement, or its named contexts bind, from another package.
+func claimImports(pkg SourcePackage) []string fails ParseFailure {
+	let mut out = []string{}
+	for f in pkg.Files {
+		if !strings.Contains(f.Content, "implements") && !strings.Contains(f.Content, "context") {
+			continue
+		}
+		let parsed = try parseSource(f)
+		for cl in ContextClaimsOf(parsed) {
+			if cl.Path != "" && !slices.Contains(out, cl.Path) {
+				out = out.Append(cl.Path)
+			}
+		}
+		let decls = match syntax.ViewOf(parsed.Tree, syntax.Root(parsed.Tree)) {
+		case syntax.File as pf:
+			pf.Decls
+		case _:
+			continue
+		}
+		let mut imports = Map[string, string]{}
+		for i in 0..syntax.Len(decls) {
+			match syntax.ViewOf(parsed.Tree, syntax.Item(parsed.Tree, decls, i)) {
+			case syntax.ImportDecl as idecl:
+				imports = addImport(parsed, idecl, imports)
+			case syntax.TypeDecl as td:
+				for k in 0..syntax.Len(td.Implements) {
+					let q = claimQualifier(imports, nodeTextName(parsed, syntax.Item(parsed.Tree, td.Implements, k)))
+					if q != "" && !slices.Contains(out, q) {
+						out = out.Append(q)
+					}
+				}
+			case _:
+			}
+		}
+	}
+	out
+}
+
+// opMemberLaws is the member laws of the operation types pkg declares, as an
+// importer sees them (its test files left out), in discovery order.
+func opMemberLaws(pkg SourcePackage) []rawLawItem fails ParseFailure {
+	let mut laws = []rawLawItem{}
+	for f in sortSourceFiles(pkg.Files) {
+		if strings.HasSuffix(f.Path, "_test.ergo") || !strings.Contains(f.Content, "law") {
+			continue
+		}
+		let parsed = try parseSource(f)
+		let lines = syntax.LinesOf(f.Content)
+		let decls = match syntax.ViewOf(parsed.Tree, syntax.Root(parsed.Tree)) {
+		case syntax.File as pf:
+			pf.Decls
+		case _:
+			continue
+		}
+		for i in 0..syntax.Len(decls) {
+			match syntax.ViewOf(parsed.Tree, syntax.Item(parsed.Tree, decls, i)) {
+			case syntax.TypeDecl as td:
+				let tName = nodeTextName(parsed, td.Name)
+				match dense.Unpack(td.Spec) {
+				case option.Some[dense.ID[syntax.Node]] as sp:
+					match syntax.ViewOf(parsed.Tree, sp.Value) {
+					case syntax.InterfaceType as iface:
+						let claimed = discoverClaimedFlag(parsed, sp.Value)
+						for m in 0..syntax.Len(iface.Members) {
+							match syntax.ViewOf(parsed.Tree, syntax.Item(parsed.Tree, iface.Members, m)) {
+							case syntax.LawDecl as ml:
+								let mName = nodeTextName(parsed, ml.Name)
+								let mPos = syntax.PositionOf(lines, syntax.TokPos(parsed, ml.Law))
+								let (flags, pCaps, pNames) = lawFlagsFromDecl(parsed, ml)
+								laws = laws.Append(rawLawItem{
+									Kind:       uint8(2),
+									Flags:      flags | claimed,
+									Name:       mName,
+									Title:      tName + "." + mName,
+									Subject:    tName,
+									ParamCaps:  pCaps,
+									ParamNames: pNames,
+									File:       f.Path,
+									Line:       mPos.Line,
+									Col:        mPos.Column,
+								})
+							case _:
+							}
+						}
+					case _:
+					}
+				case option.None:
+				}
+			case _:
+			}
+		}
+	}
+	slices.SortFunc(laws, compareLawItems)
+}
+
+// discoverEmbedsOf is the operation types the operation type iface embeds
+// (its ..Op[T] members), by name.
+func discoverEmbedsOf(parsed syntax.Parsed, iface syntax.InterfaceType) []string {
+	let mut out = []string{}
+	for m in 0..syntax.Len(iface.Members) {
+		match syntax.ViewOf(parsed.Tree, syntax.Item(parsed.Tree, iface.Members, m)) {
+		case syntax.Field as fld:
+			if fld.Dots >= 0 {
+				match dense.Unpack(fld.Type) {
+				case option.Some[dense.ID[syntax.Node]] as ty:
+					let name = strings.AfterLast(nodeTextName(parsed, ty.Value), ".")
+					if name != "" {
+						out = out.Append(name)
+					}
+				case option.None:
+				}
+			}
+		case _:
+		}
+	}
+	out
+}
+
+// discoverRolesOf is iface and every operation type it embeds, through
+// embeds, transitively: a provider of iface provides each (stage 0's
+// declaredOps), so each one's member laws bind at it.
+func discoverRolesOf(embeds Map[string, []string], iface string) []string {
+	let mut out = []string{iface}
+	let mut at = 0
+	for at < out.Len() {
+		let cur = out[at]
+		at = at + 1
+		match embeds.Get(cur) {
+		case option.Some[[]string] as hit:
+			for e in hit.Value {
+				if !slices.Contains(out, e) {
+					out = out.Append(e)
+				}
+			}
+		case option.None:
+		}
+	}
+	out
+}
+
+// opEmbeds is the operation types each operation type of pkg embeds, by name.
+func opEmbeds(pkg SourcePackage) Map[string, []string] fails ParseFailure {
+	let mut out = Map[string, []string]{}
+	for f in pkg.Files {
+		if strings.HasSuffix(f.Path, "_test.ergo") || !strings.Contains(f.Content, "..") {
+			continue
+		}
+		let parsed = try parseSource(f)
+		let decls = match syntax.ViewOf(parsed.Tree, syntax.Root(parsed.Tree)) {
+		case syntax.File as pf:
+			pf.Decls
+		case _:
+			continue
+		}
+		for i in 0..syntax.Len(decls) {
+			match syntax.ViewOf(parsed.Tree, syntax.Item(parsed.Tree, decls, i)) {
+			case syntax.TypeDecl as td:
+				match dense.Unpack(td.Spec) {
+				case option.Some[dense.ID[syntax.Node]] as sp:
+					match syntax.ViewOf(parsed.Tree, sp.Value) {
+					case syntax.InterfaceType as iface:
+						out = out.Put(nodeTextName(parsed, td.Name), discoverEmbedsOf(parsed, iface))
+					case _:
+					}
+				case option.None:
+				}
+			case _:
+			}
+		}
+	}
+	out
+}
+
+func parseSource(f SourceFile) syntax.Parsed fails ParseFailure {
+	let parsed = syntax.Parse(f.Content)
+	if parsed.Failed {
+		return ParseFailure{
+			File:    f.Path,
+			Code:    parsed.Code,
+			Line:    parsed.Line,
+			Column:  parsed.Column,
+			Message: parsed.Message,
+		}
+	}
+	parsed
+}
+
+// DiscoverFromDisk reads all package source files from driver.PkgStore via fs.Files and extracts obligations.
+func DiscoverFromDisk(pkgs driver.PkgStore) ObligationStore fails ParseFailure | fs.NotFound | fs.Denied | fs.Failed needs fs.Files {
+	let n = int(driver.PackageCount(pkgs))
+	let mut list = []SourcePackage{}
+	for i in 0..n {
+		let uid = uint32(i)
+		let files = driver.PackageFiles(pkgs, uid)
+		let mut sFiles = []SourceFile{}
+		for fp in files {
+			let txt = try fs.Files.ReadFile(fp)
+			sFiles = sFiles.Append(SourceFile{Path: fp, Content: txt})
+		}
+		let path = driver.PackagePath(pkgs, uid)
+		list = list.Append(SourcePackage{
+			Label: path,
+			Path:  path,
+			Dir:   driver.PackageDir(pkgs, uid),
+			Files: sFiles,
+		})
+	}
+	try DiscoverObligations(list)
+}
+
+// DiscoverFromDiskStd is DiscoverFromDisk, where a provider of an operation
+// type another package declares binds its member laws: that package is read
+// from its module's folder (a module of pkgs) or from the std tree stdDir.
+func DiscoverFromDiskStd(pkgs driver.PkgStore, stdDir string) ObligationStore fails ParseFailure | fs.NotFound | fs.Denied | fs.Failed needs fs.Files {
+	let n = int(driver.PackageCount(pkgs))
+	let mut list = []SourcePackage{}
+	for i in 0..n {
+		let uid = uint32(i)
+		let mut sFiles = []SourceFile{}
+		for fp in driver.PackageFiles(pkgs, uid) {
+			sFiles = sFiles.Append(SourceFile{Path: fp, Content: try fs.Files.ReadFile(fp)})
+		}
+		let path = driver.PackagePath(pkgs, uid)
+		list = list.Append(SourcePackage{Label: path, Path: path, Dir: driver.PackageDir(pkgs, uid), Files: sFiles})
+	}
+	let mut have = []string{}
+	for p in list {
+		have = have.Append(p.Path)
+	}
+	let mut deps = []SourcePackage{}
+	for pkg in list {
+		for imp in try claimImports(pkg) {
+			if slices.Contains(have, imp) {
+				continue
+			}
+			have = have.Append(imp)
+			let dir = importDir(pkgs, stdDir, imp)
+			if dir == "" {
+				continue
+			}
+			let names = fs.Files.ReadDir(dir) catch {
+			case fs.NotFound, fs.Denied, fs.Failed:
+				continue
+			}
+			let mut dFiles = []SourceFile{}
+			for nm in names {
+				if strings.HasSuffix(nm, ".ergo") && !strings.HasSuffix(nm, "_test.ergo") {
+					let fp = dir + "/" + nm
+					dFiles = dFiles.Append(SourceFile{Path: fp, Content: try fs.Files.ReadFile(fp)})
+				}
+			}
+			deps = deps.Append(SourcePackage{Label: imp, Path: imp, Dir: dir, Files: dFiles})
+		}
+	}
+	try DiscoverObligationsWith(list, deps)
+}
+
+// importDir is the folder of the package imp: under the folder of the module
+// of pkgs whose name prefixes it, else under stdDir ("" when neither holds).
+func importDir(pkgs driver.PkgStore, stdDir string, imp string) string {
+	for m in 0..pkgs.ModNames.Len() {
+		let name = pkgs.ModNames[m]
+		if name != "" && imp == name {
+			return pkgs.ModDirs[m]
+		}
+		if name != "" && strings.HasPrefix(imp, name+"/") {
+			return pkgs.ModDirs[m] + "/" + imp[name.Len()+1:imp.Len()]
+		}
+	}
+	if stdDir == "" {
+		return ""
+	}
+	stdDir + "/" + imp
+}
+
+// DiscoveryOrderDeterministic: permuting input files within a package yields identical SoA obligation labels and titles.
+law DiscoveryOrderDeterministic(flip bool) {
+	let srcA = "type Store {\n\tGet(k string) int,\n\tlaw NonEmpty(k string) { Get(k) >= 0 },\n}\ntype Mem {} implements Store\nfunc Get(_ Mem, k string) int { k.Len() }\ntest ZetaCheck {\n\tassert 1 == 1\n}\n"
+	let srcB = "let Harness = context { Store: Mem }\nlaw TopAlways(x int) { x == x }\ntest AlphaCheck {\n\tassert 2 == 2\n}\n"
+	let f1 = SourceFile{Path: "a.ergo", Content: srcA}
+	let f2 = SourceFile{Path: "b.ergo", Content: srcB}
+	let files1 = if flip { []SourceFile{f2, f1} } else { []SourceFile{f1, f2} }
+	let files2 = []SourceFile{f1, f2}
+	let s1 = DiscoverObligations([]SourcePackage{SourcePackage{Label: "app/pkg", Path: "app/pkg", Dir: "/pkg", Files: files1}}) catch {
+	case ParseFailure:
+		return false
+	}
+	let s2 = DiscoverObligations([]SourcePackage{SourcePackage{Label: "app/pkg", Path: "app/pkg", Dir: "/pkg", Files: files2}}) catch {
+	case ParseFailure:
+		return false
+	}
+	if s1.Count != s2.Count || s1.Count < uint32(2) {
+		return false
+	}
+	if LabelAt(s1, uint32(0)) != "AlphaCheck" || LabelAt(s1, uint32(1)) != "ZetaCheck" {
+		return false
+	}
+	for i in 0..int(s1.Count) {
+		let id = uint32(i)
+		if LabelAt(s1, id) != LabelAt(s2, id) || TitleAt(s1, id) != TitleAt(s2, id) || FullAt(s1, id) != FullAt(s2, id) {
+			return false
+		}
+	}
+	true
+}
+
+// MemberAndContextObligationsExtracted: member laws bind providers, context harnesses produce under-clauses, and machines report reachability laws.
+law MemberAndContextObligationsExtracted() {
+	let src = "type KV {\n\tGet(k string) int,\n\tlaw RoundTrip(k string) { Get(k) >= 0 },\n}\ntype MemKV {} implements KV\nfunc Get(_ MemKV, k string) int { k.Len() }\nlet MemHarness = context { KV: MemKV }\ntype DoorState = Closed{} | Open{}\ntype DoorSignal = Toggle{}\nfunc beginDoor() DoorState { Closed }\nfunc stepDoor(s DoorState, sig DoorSignal) DoorState { Open }\ntype Door machine[DoorState, DoorSignal] {\n\tinitial: beginDoor,\n\tstep:    stepDoor,\n\tlaw ReachOpen never reaches Open,\n}\ntest SmokeTest {\n\tassert true\n}\n"
+	let st = DiscoverObligations([]SourcePackage{SourcePackage{Label: "app/mod", Path: "app/mod", Dir: "/mod", Files: []SourceFile{SourceFile{Path: "kv.ergo", Content: src}}}}) catch {
+	case ParseFailure:
+		return false
+	}
+	let mut sawTest = false
+	let mut sawMember = false
+	let mut sawCtx = false
+	let mut sawMach = false
+	for i in 0..int(st.Count) {
+		let id = uint32(i)
+		match KindAt(st, id) {
+		case KindTest:
+			sawTest = NameAt(st, id) == "SmokeTest"
+		case KindMemberLaw:
+			if TitleAt(st, id) == "KV.RoundTrip" && ProviderAt(st, id) == "MemKV" && LabelAt(st, id) == "law KV.RoundTrip for MemKV" {
+				sawMember = true
+			}
+		case KindContextLaw:
+			if TitleAt(st, id) == "KV.RoundTrip" && HarnessAt(st, id) == "MemHarness" && LabelAt(st, id) == "law KV.RoundTrip under MemHarness" {
+				sawCtx = true
+			}
+		case KindMachineLaw:
+			if TitleAt(st, id) == "Door.ReachOpen" && IsReachAt(st, id) {
+				sawMach = true
+			}
+		case KindLaw:
+		}
+	}
+	sawTest && sawMember && sawCtx && sawMach
+}
+
+// ImportedOperationTypeLawsRunOverALocalProvider: a provider of an operation
+// type another package declares binds that type's member laws, by the names
+// the Go-built runner prints, and --law and -k select them by those names.
+// Mutant:
+// testexec-member-laws-bind-only-own-operation-types.
+law ImportedOperationTypeLawsRunOverALocalProvider() {
+	let dep = "type Store {\n\tHas(k string) bool,\n\tlaw Holds(k string) { Has(k) },\n}\n"
+	let app = "import app/dep\n\ntype Bad {} implements dep.Store\n\nfunc Has(_ Bad, _ string) bool { false }\n\ntype Good {} implements dep.Store\n\nfunc Has(_ Good, _ string) bool { true }\n"
+	let st = DiscoverObligations([]SourcePackage{
+		SourcePackage{Label: "app/dep", Path: "app/dep", Dir: "/dep", Files: []SourceFile{SourceFile{Path: "dep/store.ergo", Content: dep}}},
+		SourcePackage{Label: "app/main", Path: "app/main", Dir: "/main", Files: []SourceFile{SourceFile{Path: "main/main.ergo", Content: app}}},
+	}) catch {
+	case ParseFailure:
+		return false
+	}
+	let mut labels = []string{}
+	for id in PackageObligationIDs(st, uint32(1)) {
+		labels = labels.Append(LabelAt(st, id))
+	}
+	let want = []string{"law dep.Store.Holds for Bad", "law dep.Store.Holds for Good"}
+	let byLaw = EvalSelection{Law: "dep.Store.Holds", Run: ""}
+	let byK = EvalPatterns{Filter: "^dep[.]Store[.]Holds$", Skip: "", SkipLaw: ""}
+	let all = EvalSelection{Law: "", Run: ""}
+	slices.Equal(labels, want) && SelectsLine(byLaw, NoEvalPatterns(), want[0]) && SelectsLine(byLaw, NoEvalPatterns(), want[1]) && SelectsLine(all, byK, want[0]) && SelectsLine(all, byK, want[1])
+}
+
+// FunctionClaimsAndEmbeddingsBindMemberLaws: as stage 0's claimBindings
+// binds them, a function's implements clause makes its receiver a provider
+// of an operation type its package declares, and a provider of an operation
+// type provides each one it embeds, here and across an import, so their
+// member laws are obligations at it, by the names the Go-built runner
+// prints. Mutants: testexec-function-claims-bind-member-laws,
+// testexec-embedded-operation-types-bind-member-laws.
+law FunctionClaimsAndEmbeddingsBindMemberLaws() {
+	let dep = "type Mappable[T own] {\n\tMap[U](f func(x T) U) Self[U],\n\tlaw MapIdentity(x Self) { x.Map(func(v T) T { v }) == x },\n}\n\ntype Outer[T own] {\n\t..Mappable[T],\n\tSize() int,\n}\n\nfunc Map[T, U](xs []T, f func(x T) U) []U implements Mappable[T] { []U{} }\n\ntype Box[T own] { V T } implements Outer[T]\n"
+	let app = "import app/dep\n\ntype Opt[T own] { V T } implements dep.Outer[T]\n"
+	let st = DiscoverObligations([]SourcePackage{
+		SourcePackage{Label: "app/dep", Path: "app/dep", Dir: "/dep", Files: []SourceFile{SourceFile{Path: "dep/dep.ergo", Content: dep}}},
+		SourcePackage{Label: "app/main", Path: "app/main", Dir: "/main", Files: []SourceFile{SourceFile{Path: "main/main.ergo", Content: app}}},
+	}) catch {
+	case ParseFailure:
+		return false
+	}
+	let mut own = []string{}
+	for id in PackageObligationIDs(st, uint32(0)) {
+		own = own.Append(LabelAt(st, id))
+	}
+	let mut imported = []string{}
+	for id in PackageObligationIDs(st, uint32(1)) {
+		imported = imported.Append(LabelAt(st, id))
+	}
+	slices.Contains(own, "law Mappable.MapIdentity for Box") && slices.Contains(own, "law Mappable.MapIdentity for []T") && slices.Equal(imported, []string{"law dep.Mappable.MapIdentity for Opt"})
+}
+
+test DiscoverExtractsTestsLawsMembersHarnessesAndMachines {
+	let src = "type Store {\n\tHas(k string) bool,\n\tlaw Preserved(k string) { Has(k) || !Has(k) },\n}\ntype FakeStore {} implements Store\nfunc Has(_ FakeStore, k string) bool { k != \"\" }\nlet FakeCtx = context { Store: FakeStore }\nfunc checkUnrun(op func(int) bool, x int) bool { op(x) }\nlaw FnLaw(f func(int) bool, x int) { checkUnrun(f, x) }\nlaw PureLaw(x int) { x + 0 == x }\ntest UnitAlpha {\n\tassert 2 + 2 == 4\n}\n"
+	let st = DiscoverObligations([]SourcePackage{SourcePackage{Label: "app/s", Path: "app/s", Dir: "/s", Files: []SourceFile{SourceFile{Path: "store.ergo", Content: src}}}}) catch {
+	case ParseFailure:
+		assert false
+		return
+	}
+	assert st.Count == uint32(5)
+	assert NameAt(st, uint32(0)) == "UnitAlpha"
+	assert LabelAt(st, uint32(1)) == "law FnLaw"
+	assert IsUnrunAt(st, uint32(1))
+	assert LabelAt(st, uint32(2)) == "law PureLaw"
+	assert LabelAt(st, uint32(3)) == "law Store.Preserved for FakeStore"
+	assert LabelAt(st, uint32(4)) == "law Store.Preserved under FakeCtx"
+}
+
+// DiscoveryListsAnImportedOperationTypesLawsUnderAContext: as stage 0's
+// planLawContexts plans them, a member law of an operation type runs for
+// each provider the package declares and under each named context of the
+// package that binds that type, whether the type is the package's own or
+// an import's (plain or renamed), the context key resolved through the
+// file's imports: a context binding another package's type of the same
+// name binds that package's laws, never these. Mutants:
+// testexec-imported-laws-get-no-context-obligation,
+// testexec-context-key-matched-by-its-last-name.
+law DiscoveryListsAnImportedOperationTypesLawsUnderAContext(imported bool, renamed bool, prov bool, other bool, n uint8) {
+	let ops = "type Ops {\n\tGet() int,\n\n\tlaw Pos(k int) { Get() >= 0 },\n}\n"
+	let ctxCount = int(n % uint8(3))
+	let q = if !imported { "" } else if renamed { "o." } else { "ops." }
+	let title = if imported { "ops.Ops.Pos" } else { "Ops.Pos" }
+	let mut src = ""
+	if imported && renamed {
+		src = src + "import o m/ops\n"
+	} else if imported {
+		src = src + "import m/ops\n"
+	}
+	if other {
+		src = src + "import m/other\n"
+	}
+	src = src + "\n"
+	if !imported {
+		src = src + ops
+	}
+	src = if prov { src + "type box { n int } implements " + q + "Ops\n\nfunc Get(b box) int { b.n }\n" } else { src + "type box { n int }\n" }
+	let mut want = []string{}
+	if prov {
+		want = want.Append("law " + title + " for box")
+	}
+	for i in 0..ctxCount {
+		let name = "onBox" + strings.Repeat("x", i)
+		src = src + "let " + name + " = context { " + q + "Ops: box{n: 1} }\n"
+		want = want.Append("law " + title + " under " + name)
+	}
+	if !imported && !prov && ctxCount == 0 {
+		want = want.Append("law Ops.Pos")
+	}
+	if other {
+		src = src + "let onOther = context { other.Ops: box{n: 1} }\n"
+		want = want.Append("law other.Ops.Pos under onOther")
+	}
+	let st = DiscoverObligations([]SourcePackage{
+		SourcePackage{Label: "m/ops", Path: "m/ops", Dir: "/ops", Files: []SourceFile{SourceFile{Path: "ops/ops.ergo", Content: ops}}},
+		SourcePackage{Label: "m/other", Path: "m/other", Dir: "/other", Files: []SourceFile{SourceFile{Path: "other/other.ergo", Content: ops}}},
+		SourcePackage{Label: "m/use", Path: "m/use", Dir: "/use", Files: []SourceFile{SourceFile{Path: "use/use.ergo", Content: src}}},
+	}) catch {
+	case ParseFailure:
+		return false
+	}
+	let mut got = []string{}
+	for id in PackageObligationIDs(st, uint32(2)) {
+		got = got.Append(LabelAt(st, id))
+	}
+	slices.Equal(slices.Sort(got), slices.Sort(want))
+}

@@ -1,0 +1,117 @@
+{
+  "about": "Manifest line and finish contracts. A malformed ordinary line remains a typed BadLine; finishing returns all data accumulated by line steps.",
+  "mutants": [
+    {
+      "name": "nou-end-loses-result",
+      "origin": "wf10 NOU-MACHINE-STEP; not-run-crunch",
+      "file": "examples/deps/manifest/manifest.ergo",
+      "from": "\tm\n}\n\n// decide",
+      "to": "\tManifest{..m, Root: []resolve.Requirement{}}\n}\n\n// decide",
+      "rule": "Finish returns the accumulated manifest, including the project's requirements, through the narrow callable contract.",
+      "anchor": {
+        "tests": [
+          "examples/deps/manifest:LineAndFinishHaveSeparateContracts"
+        ]
+      },
+      "killers": [
+        "examples/deps/manifest:LineAndFinishHaveSeparateContracts"
+      ]
+    },
+    {
+      "name": "nou-step-suppresses-reject",
+      "origin": "wf10 NOU-MACHINE-STEP; not-run-crunch",
+      "file": "examples/deps/manifest/manifest.ergo",
+      "from": "BadLine{No: l.No, Text: l.Text, Reason: \"a needs line belongs under a project or package line\"}",
+      "to": "(b, Skipped)",
+      "rule": "A needs line before the first project/package is a typed BadLine with the original line number, not an ignored line.",
+      "anchor": {
+        "tests": [
+          "examples/deps/manifest:BadLinesNameTheirNumber"
+        ]
+      },
+      "killers": [
+        "examples/deps/manifest:BadLinesNameTheirNumber"
+      ]
+    },
+    {
+      "name": "deps-path-one-step",
+      "origin": "wf10 TESTS-EXAMPLES-DEPS-EACH-KILL-A-ROW-OR-GO",
+      "file": "examples/deps/graph/graph.ergo",
+      "from": "\t\tfrontier = next\n",
+      "to": "\t\tfrontier = []N{}\n",
+      "rule": "Path finds b whenever b can be reached from a, by the fewest edges (law PathIsShortest; PathFollowsEdges lets a None pass).",
+      "anchor": {
+        "tests": [
+          "examples/deps/graph:law:PathIsShortest"
+        ]
+      },
+      "killers": [
+        "examples/deps/graph:law:PathIsShortest"
+      ]
+    },
+    {
+      "name": "deps-order-hides-cycle",
+      "origin": "wf10 TESTS-EXAMPLES-DEPS-EACH-KILL-A-ROW-OR-GO",
+      "file": "examples/deps/graph/graph.ergo",
+      "from": "\tif order.Len() < g.nodes.Len() {",
+      "to": "\tif order.Len() < 0 {",
+      "rule": "A graph with an edge both ways between two nodes has no order: Order fails Cycle (law BackEdgeIsACycle; CycleIsAClosedWalk only judges a cycle that is reported).",
+      "anchor": {
+        "tests": [
+          "examples/deps/graph:law:BackEdgeIsACycle"
+        ]
+      },
+      "killers": [
+        "examples/deps/graph:law:BackEdgeIsACycle"
+      ]
+    },
+    {
+      "name": "deps-registry-oldest-first",
+      "origin": "wf10 TESTS-EXAMPLES-DEPS-EACH-KILL-A-ROW-OR-GO",
+      "file": "examples/deps/memory/registry.ergo",
+      "from": "semver.Compare(b.V, a.V)",
+      "to": "semver.Compare(a.V, b.V)",
+      "rule": "A Registry resolves as resolve.Table does over the same releases: its versions are newest first (law ResolvesAsTable).",
+      "anchor": {
+        "tests": [
+          "examples/deps/memory:law:ResolvesAsTable"
+        ]
+      },
+      "killers": [
+        "examples/deps/memory:law:ResolvesAsTable"
+      ]
+    },
+    {
+      "name": "deps-pin-text-not-the-pin",
+      "origin": "wf10 TESTS-EXAMPLES-DEPS-EACH-KILL-A-ROW-OR-GO",
+      "file": "examples/deps/cmd/deps/main.ergo",
+      "from": "func pinText(p resolve.Pin) string { p.Name + \" \" + semver.Format(p.V) }",
+      "to": "func pinText(p resolve.Pin) string { p.Name + \" \" + semver.Format(semver.Version{..p.V, Patch: p.V.Patch + 1}) }",
+      "rule": "Each pin deps resolve prints is the version it chose, so wanting exactly those versions resolves to the same plan (law EveryPlanResolvesAgain).",
+      "anchor": {
+        "tests": [
+          "examples/deps/cmd/deps:law:EveryPlanResolvesAgain"
+        ]
+      },
+      "killers": [
+        "examples/deps/cmd/deps:law:EveryPlanResolvesAgain"
+      ]
+    },
+    {
+      "name": "deps-tab-is-not-indent",
+      "origin": "wf10 TESTS-EXAMPLES-DEPS-EACH-KILL-A-ROW-OR-GO",
+      "file": "examples/deps/manifest/manifest.ergo",
+      "from": "strings.HasPrefix(l.Text, \" \") || strings.HasPrefix(l.Text, \"\\t\")",
+      "to": "strings.HasPrefix(l.Text, \" \")",
+      "rule": "A needs line indented by a tab belongs to the block above it, as one indented by spaces (test ReadsBlocks: the manifest of the README with a tab-indented needs line).",
+      "anchor": {
+        "tests": [
+          "examples/deps/manifest:ReadsBlocks"
+        ]
+      },
+      "killers": [
+        "examples/deps/manifest:ReadsBlocks"
+      ]
+    }
+  ]
+}

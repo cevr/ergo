@@ -1,0 +1,34 @@
+import strings
+
+// CellStmt is one statement of a CellProgram: a host call that ends after
+// Need of the host's wait steps (never, when Never); the binding of Name to
+// the last call's result; Count compute steps with no host call (forever,
+// when Forever); a child task whose one host call ends after Need wait steps
+// (never, when Never); and the cell's end on Value.
+type CellStmt = CellCall{Need int, Never bool} | CellSet{Name string} | CellSpin{Count int, Forever bool} | CellSpawn{Need int, Never bool} | CellReturn{Value int}
+
+// CellProgram is a cell as data, its statements in order: an engine renders
+// it to the code its VM runs (KernelEngine.Render), so one program runs on
+// every engine.
+type CellProgram { Stmts []CellStmt }
+
+// ScriptedText is program in the scripted cell language (parseTaskCode):
+// its statements joined by "; ".
+func ScriptedText(program CellProgram) string {
+	let mut parts = []string{}
+	for s in program.Stmts {
+		match s {
+		case CellCall as c:
+			parts = parts.Append(if c.Never { "call never" } else { "call \(c.Need)" })
+		case CellSet as b:
+			parts = parts.Append("set \(b.Name)")
+		case CellSpin as p:
+			parts = parts.Append(if p.Forever { "spin forever" } else { "spin \(p.Count)" })
+		case CellSpawn as c:
+			parts = parts.Append(if c.Never { "spawn never" } else { "spawn \(c.Need)" })
+		case CellReturn as r:
+			parts = parts.Append("return \(r.Value)")
+		}
+	}
+	strings.Join(parts, "; ")
+}

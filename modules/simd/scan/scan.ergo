@@ -1,0 +1,74 @@
+// Package scan finds bytes: the first of one byte, of either of two, the
+// first outside a range, the count of one byte (U1 SIMD-SCAN), and the
+// first byte a JSON string must escape. Each operation is a plain byte
+// loop written here in Ergo, which is its body and its specification.
+
+// IndexByte is the first index of c in s, or -1.
+func IndexByte(s []byte, c byte) int {
+	let mut i = 0
+	for i < s.Len() {
+		if s[i] == c {
+			return i
+		}
+		i = i + 1
+	}
+	-1
+}
+
+// IndexAny2 is the first index of a or b in s, or -1.
+func IndexAny2(s []byte, a byte, b byte) int {
+	let mut i = 0
+	for i < s.Len() {
+		if s[i] == a || s[i] == b {
+			return i
+		}
+		i = i + 1
+	}
+	-1
+}
+
+// IndexOutside is the first index of a byte below lo or above hi, or -1.
+func IndexOutside(s []byte, lo byte, hi byte) int {
+	let mut i = 0
+	for i < s.Len() {
+		if s[i] < lo || s[i] > hi {
+			return i
+		}
+		i = i + 1
+	}
+	-1
+}
+
+// CountByte is the number of bytes of s equal to c.
+func CountByte(s []byte, c byte) int {
+	let mut n = 0
+	let mut i = 0
+	for i < s.Len() {
+		if s[i] == c {
+			n = n + 1
+		}
+		i = i + 1
+	}
+	n
+}
+
+// IndexNeedsEscape is the first index of a byte a JSON string cannot
+// write as itself, or -1: a control byte (below 0x20), '"', '\\', a byte
+// of a multi-byte UTF-8 sequence (0x80 and above, which a quoter reads as
+// a rune), and, when html, '<', '>' and '&'. A quoter copies the bytes
+// before it as one run (SIMD-JSON-QUOTE).
+func IndexNeedsEscape(s []byte, html bool) int {
+	let mut i = 0
+	for i < s.Len() {
+		if needsEscape(s[i], html) {
+			return i
+		}
+		i = i + 1
+	}
+	-1
+}
+
+// needsEscape reports whether a JSON string writes c other than as itself.
+func needsEscape(c byte, html bool) bool {
+	c < 0x20 || c >= 0x80 || c == '"' || c == '\\' || html && (c == '<' || c == '>' || c == '&')
+}

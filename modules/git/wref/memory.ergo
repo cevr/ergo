@@ -1,0 +1,120 @@
+import fs
+import option
+import sync
+import github.com/cevr/ergo/modules/git/locks
+import github.com/cevr/ergo/modules/git/oid
+import github.com/cevr/ergo/modules/git/pack
+import github.com/cevr/ergo/modules/git/refs
+
+// MemoryRefWriter implements RefWriter purely in memory over locks.MemoryLockOps
+// and pack.MemoryODB, exercising the exact compare-and-set, D/F conflict, and
+// object-existence checks.
+type MemoryRefWriter {
+	format  oid.Format,
+	odb     pack.MemoryODB,
+	lockOps locks.MemoryLockOps,
+	entries sync.Ref[Map[string, oid.OID]],
+} implements RefWriter
+
+// NewMemoryRefWriter creates an empty MemoryRefWriter for format.
+func NewMemoryRefWriter(format oid.Format) MemoryRefWriter {
+	MemoryRefWriter{
+		format:  format,
+		odb:     pack.NewMemoryODB(format),
+		lockOps: locks.NewMemory(Map[string, string]{}),
+		entries: sync.NewRef(Map[string, oid.OID]{}),
+	}
+}
+
+// ReadDirect implements RefWriter.ReadDirect on MemoryRefWriter.
+func ReadDirect(m MemoryRefWriter, refName string) option.Option[oid.OID] fails InvalidRefName | PathEscape | IOFailed {
+	try validateTargetRefName(refName, true)
+	m.entries.Get().Get(refName)
+}
+
+// UpdateDirect implements RefWriter.UpdateDirect on MemoryRefWriter.
+func UpdateDirect(m MemoryRefWriter, refName string, newOID oid.OID, expected option.Option[oid.OID]) fails InvalidRefName | PathEscape | StaleExpected | ObjectMissing | DirectoryFileConflict | LockHeld | LockFailed | IOFailed {
+	try validateTargetRefName(refName, false)
+	with context { pack.ObjectStore: m.odb } {
+		try verifyTargetExists(newOID)
+	}
+	let curMap = m.entries.Get()
+	for existingName, _ in curMap {
+		if refsConflictDF(refName, existingName) {
+			return DirectoryFileConflict{Ref: refName, Conflicting: existingName}
+		}
+	}
+	with context { locks.LockOps: m.lockOps } {
+		let mut lf = locks.Acquire(refName, locks.Durable) catch {
+		case locks.LockHeld as e:
+			return LockHeld{Path: e.Path}
+		case locks.PathInvalid as e:
+			return LockFailed{Detail: e.Reason}
+		}
+		let current = m.entries.Get().Get(refName)
+		checkExpectedOID(m.format, refName, current, expected) catch {
+		case StaleExpected as e:
+			lf.Abort()
+			return e
+		}
+		lf.Write(oid.Hex(newOID) + "\n") catch {
+		case locks.NotHeld, locks.AlreadyPublished, locks.PathInvalid:
+			lf.Abort()
+			return LockFailed{Detail: "memory lock write failed"}
+		}
+		lf.Commit() catch {
+		case locks.NotHeld, locks.AlreadyPublished, locks.SyncFailed, locks.PublishFailed, locks.DirSyncUncertain:
+			lf.Abort()
+			return LockFailed{Detail: "memory lock commit failed"}
+		}
+		m.entries.Set(m.entries.Get().Put(refName, newOID))
+	}
+}
+
+// SeedObject implements RefWriter.SeedObject on MemoryRefWriter.
+func SeedObject(m MemoryRefWriter, data []byte) oid.OID fails IOFailed {
+	m.odb.Install(oid.Blob, data) catch {
+	case pack.Collision as c:
+		return IOFailed{Op: "seed-object", Detail: c.Digest}
+	case pack.IOFailed as e:
+		return IOFailed{Op: "seed-object", Detail: e.Detail}
+	}
+}
+
+// DiskRefWriter implements RefWriter over real files-backend refs, FSLockOps,
+// and pack.DiskODB.
+type DiskRefWriter {
+	store   refs.Store,
+	odb     pack.DiskODB,
+	lockOps locks.FSLockOps,
+	host    fs.Host,
+} implements RefWriter
+
+// NewDiskRefWriter wraps store, odb, and host as a RefWriter provider.
+func NewDiskRefWriter(store refs.Store, odb pack.DiskODB, host fs.Host) DiskRefWriter {
+	DiskRefWriter{store: store, odb: odb, lockOps: locks.NewFSLockOps(host), host: host}
+}
+
+// ReadDirect implements RefWriter.ReadDirect on DiskRefWriter.
+func ReadDirect(d DiskRefWriter, refName string) option.Option[oid.OID] fails InvalidRefName | PathEscape | IOFailed {
+	with context { fs.Files: d.host } {
+		try readCurrentDirectOID(d.store, refName)
+	}
+}
+
+// UpdateDirect implements RefWriter.UpdateDirect on DiskRefWriter.
+func UpdateDirect(d DiskRefWriter, refName string, newOID oid.OID, expected option.Option[oid.OID]) fails InvalidRefName | PathEscape | StaleExpected | ObjectMissing | DirectoryFileConflict | LockHeld | LockFailed | IOFailed {
+	with context { locks.LockOps: d.lockOps, pack.ObjectStore: d.odb, fs.Files: d.host, fs.Writes: d.host } {
+		try UpdateRef(d.store, refName, newOID, expected, option.None, locks.Durable)
+	}
+}
+
+// SeedObject implements RefWriter.SeedObject on DiskRefWriter.
+func SeedObject(d DiskRefWriter, data []byte) oid.OID fails IOFailed {
+	d.odb.Install(oid.Blob, data) catch {
+	case pack.Collision as c:
+		return IOFailed{Op: "seed-object", Detail: c.Digest}
+	case pack.IOFailed as e:
+		return IOFailed{Op: "seed-object", Detail: e.Detail}
+	}
+}

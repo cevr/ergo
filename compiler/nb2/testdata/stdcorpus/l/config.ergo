@@ -1,0 +1,59 @@
+// config: std/config loads a typed record from its layers (the variables
+// under a prefix, then JSON and TOML files) over a Memory provider, names
+// the failure of a missing key, a wrong kind and a malformed file, and
+// gives a program's XDG directories from the Config provider.
+import codec
+import config
+
+type settings { N int, Name string }
+
+func load(env Map[string, string], files Map[string, string]) string {
+	let spec = config.Spec{Prefix: "T", Flags: config.NoFlags(), Files: []config.File{config.File{Path: "c.json", Format: config.JSON}, config.File{Path: "c.toml", Format: config.TOML}}, Defaults: config.NoDefaults()}
+	let v = with context { config.Config: config.NewMemory(env, files) } {
+		config.Load[settings](spec) catch {
+		case config.Unreadable as u:
+			return "unreadable:" + u.Path + ":" + u.Reason
+		case config.Malformed as m:
+			return "malformed:" + m.Path + ":\(m.Line):" + m.Key + ":" + m.Reason
+		case codec.WireMissingField as w:
+			return "missing:" + config.MissingKey(w)
+		case codec.WireWrongKind as w:
+			return "wrong:" + w.Path + ":" + w.Want
+		}
+	}
+	"\(v.N)/" + v.Name
+}
+
+func dirs(env Map[string, string]) string {
+	let d = with context { config.Config: config.NewMemory(env, Map[string, string]{}) } {
+		config.UserDirs("app") catch {
+		case config.NoHome:
+			return "nohome"
+		}
+	}
+	"\(d.Config)|\(d.Cache)|\(d.State)"
+}
+
+func Main(argc int) string {
+	let empty = Map[string, string]{}
+	let fromEnv = Map[string, string]{"T_N": "7", "T_NAME": "x"}
+	let fromFile = Map[string, string]{"c.json": "{\"n\": 3, \"name\": \"f\"}"}
+	let override = Map[string, string]{"T_N": "9"}
+	let toml = Map[string, string]{"c.toml": "n = 4\nname = \"toml\"\n"}
+	let mut out = "a:" + load(fromEnv, empty) + "\n"
+	out = out + "b:" + load(empty, fromFile) + "\n"
+	out = out + "c:" + load(override, fromFile) + "\n"
+	out = out + "d:" + load(empty, toml) + "\n"
+	out = out + "e:" + load(empty, Map[string, string]{"c.json": "{\"N\": 5, \"name\": \"big\", \"extra\": 1}"}) + "\n"
+	out = out + "f:" + load(empty, empty) + "\n"
+	out = out + "g:" + load(Map[string, string]{"T_N": "zz", "T_NAME": "x"}, empty) + "\n"
+	out = out + "h:" + load(Map[string, string]{"T_N": "1", "T_NAME": "x"}, Map[string, string]{"c.json": "{\"n\": "}) + "\n"
+	out = out + "i:" + load(empty, Map[string, string]{"c.toml": "n = "}) + "\n"
+	out = out + "j:" + load(empty, Map[string, string]{"c.json": "{\"n\": \"seven\", \"name\": \"x\"}"}) + "\n"
+	out = out + "k:" + dirs(Map[string, string]{"XDG_CONFIG_HOME": "/x", "XDG_CACHE_HOME": "/c", "XDG_STATE_HOME": "/s", "HOME": "/h"}) + "\n"
+	out = out + "l:" + dirs(Map[string, string]{"HOME": "/h"}) + "\n"
+	out = out + "m:" + dirs(Map[string, string]{"XDG_CONFIG_HOME": "rel", "HOME": "/h/"}) + "\n"
+	out = out + "n:" + dirs(empty) + "\n"
+	out = out + "o:" + dirs(Map[string, string]{"XDG_CACHE_HOME": "", "HOME": "rel"}) + "\n"
+	"\(argc):" + out
+}

@@ -1,0 +1,21 @@
+import github.com/cevr/ergo/modules/atlas/kernel/worker
+import os
+import testing
+
+// restoreValueAllocHost is restoreValueTextAllocs' provider: the test's
+// counter.
+type restoreValueAllocHost { allocs testing.AllocCounter } implements restoreValueTextAllocs
+
+// Count is the mean heap allocations of one restoreBindingsText of bs.
+func Count(h restoreValueAllocHost, runs int, bs []worker.Binding) int {
+	h.allocs.PerRun(runs, func() { let _ = restoreBindingsText(bs) })
+}
+
+// newRestoreValueAllocHost is the provider, made under the test's ambient,
+// as testing.NewAllocCounter is.
+func newRestoreValueAllocHost() restoreValueAllocHost needs os.TestAmbient {
+	restoreValueAllocHost{allocs: testing.NewAllocCounter()}
+}
+
+// onRestoreValueTextAllocs runs the law with the test's allocation counter.
+let onRestoreValueTextAllocs = context needs os.TestAmbient { restoreValueTextAllocs: newRestoreValueAllocHost() }

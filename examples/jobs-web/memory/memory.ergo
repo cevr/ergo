@@ -1,0 +1,123 @@
+// Package memory holds Memory, a jobs.Jobs whose jobs live in a map in
+// memory. Every copy of a Memory is the same server: its jobs are in a
+// sync.Ref, so the tasks that serve calls at once see one state, and
+// each change is one atomic step.
+
+import jobsweb/job
+import jobsweb/jobs
+import machines
+import maps
+import option
+import slices
+import sync
+
+type shelf {
+	runs Map[int, job.Run],
+	last int,
+}
+
+// Memory is a jobs.Jobs in memory. Its fields are unexported: New makes
+// one. Job numbers count from 1.
+type Memory {
+	cell sync.Ref[shelf],
+} implements jobs.Jobs
+
+// New is a Memory with no jobs. ergo test runs the jobs.Jobs laws
+// against it.
+func New() Memory {
+	Memory{cell: sync.NewRef[shelf](shelf{runs: Map[int, job.Run]{}, last: 0})}
+}
+
+// Submit queues a job of spec and is its number. A spec with no name, with
+// fewer than 1 or more than 100 steps, or failing at a step it never
+// reaches is Rejected.
+func Submit(m Memory, spec jobs.Spec) int fails jobs.Rejected {
+	if spec.Name == "" {
+		return jobs.Rejected{Reason: "a job needs a name"}
+	}
+	if spec.Steps < 1 || spec.Steps > 100 {
+		return jobs.Rejected{Reason: "a job runs 1 to 100 steps, not \(spec.Steps)"}
+	}
+	if spec.FailAt < 0 || spec.FailAt > spec.Steps {
+		return jobs.Rejected{Reason: "step \(spec.FailAt) is not one of the job's \(spec.Steps)"}
+	}
+	sync.Modify(m.cell, func(s shelf) (int, shelf) {
+		let id = s.last + 1
+		let mut next = s.runs
+		next[id] = job.Open(spec)
+		(id, shelf{runs: next, last: id})
+	})
+}
+
+// cancelled is what one atomic cancel found.
+type cancelled = Stopped{} | Missing{} | Ended{State jobs.State}
+
+// Cancel ends job id, unless it has ended already (AlreadyDone, with its
+// state) or there is no such job.
+func Cancel(m Memory, id int) fails jobs.NoSuchJob | jobs.AlreadyDone {
+	let found = sync.Modify(m.cell, func(s shelf) (cancelled, shelf) {
+		let r = match s.runs.Get(id) {
+		case option.Some[job.Run] as x:
+			x.Value
+		case option.None:
+			return (Missing, s)
+		}
+		let d = job.Step(r, job.Cancel)
+		match d {
+		case machines.Reject:
+			(Ended{State: r.State}, s)
+		case machines.Emit[job.Run, jobs.State], machines.Tell[job.Run, jobs.State], machines.Enter[job.Run], machines.Stay[job.Run], machines.Ignore, machines.Done[jobs.State]:
+			let mut next = s.runs
+			next[id] = machines.Next(r, d)
+			(Stopped, shelf{runs: next, last: s.last})
+		}
+	})
+	match found {
+	case Stopped:
+	case Missing:
+		return jobs.NoSuchJob{ID: id}
+	case Ended as e:
+		return jobs.AlreadyDone{ID: id, State: e.State}
+	}
+}
+
+// Status is job id, or None.
+func Status(m Memory, id int) option.Option[jobs.Job] {
+	match m.cell.Get().runs.Get(id) {
+	case option.Some[job.Run] as s:
+		option.Some[jobs.Job]{Value: job.View(id, s.Value)}
+	case option.None:
+		option.None
+	}
+}
+
+// List is every job, by number.
+func List(m Memory) []jobs.Job {
+	let rs = m.cell.Get().runs
+	let mut out = []jobs.Job{}
+	for id in slices.Sorted(maps.Keys(rs)) {
+		match rs.Get(id) {
+		case option.Some[job.Run] as s:
+			out = out.Append(job.View(id, s.Value))
+		case option.None:
+		}
+	}
+	out
+}
+
+// Work ticks every job ticks times, each tick one atomic step of all.
+func Work(m Memory, ticks int) {
+	for _ in 0..ticks {
+		m.cell.Update(func(s shelf) shelf {
+			let mut next = s.runs
+			for id in maps.Keys(s.runs) {
+				match s.runs.Get(id) {
+				case option.Some[job.Run] as x:
+					next[id] = machines.Next(x.Value, job.Step(x.Value, job.Tick))
+				case option.None:
+				}
+			}
+			shelf{runs: next, last: s.last}
+		})
+	}
+}

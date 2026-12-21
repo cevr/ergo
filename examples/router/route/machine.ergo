@@ -1,0 +1,594 @@
+import actor
+import machines
+import option
+import slices
+import strings
+import time
+
+// Board is what every state of the router holds: the table, the requests
+// that wait, in the order they came, and the answers given so far.
+type Board { Table Table, Queue []Request, Answers []Answered }
+
+// Router is the router's state. It serves one request at a time,
+// Current:
+//
+//	Idle        no request is served; the queue is empty. Its lanes
+//	            carry messages: a courier per route of the table, each
+//	            named by a host before it runs (its work); what they
+//	            carry is told (a Tell), so the entry and its couriers
+//	            go on
+//	Confirming  the operator is asked about Current (it replaces a route)
+//	Applying    the registry checks Current (its work)
+type Router = Idle{Board Board, Lanes []Lane} | Confirming{Board Board, Current Request} | Applying{Board Board, Current Request}
+
+// FifoCommit: requests are served in the order the router took them.
+law FifoCommit(moves []int) {
+	let run = fold(moves)
+	let mut last = -1
+	for id in run.Served {
+		let at = slices.Index(run.Taken, id)
+		if at <= last {
+			return false
+		}
+		last = at
+	}
+	true
+}
+
+// ReplaceIsConfirmed: a change that replaces a route is checked only after
+// the operator said yes to its question.
+law ReplaceIsConfirmed(moves []int) { !fold(moves).Unasked }
+
+// Signal is what the router reads. Submit and Abort come from clients,
+// Reply from the operator; Checked and Unknown are the results of
+// Applying's work, and Told is a message a courier of Idle's work
+// carried. The runner sends a work's and a child's signal only to the
+// entry that started it.
+type Signal = Submit{Request Request} | Reply{Yes bool} | Abort{ID int} | Checked{Table Table} | Unknown | Told{Delivered Delivered}
+
+// AbortNeverCommits: a request the router took an abort of is answered
+// Cancelled, never Applied.
+law AbortNeverCommits(moves []int) {
+	let run = fold(moves)
+	for id in run.Aborted {
+		match AnswerOf(run.Final, id) {
+		case option.Some[Answer] as a:
+			match a.Value {
+			case Cancelled:
+			case Applied:
+				return false
+			case Refused:
+				return false
+			}
+		case option.None:
+			return false
+		}
+	}
+	true
+}
+
+// AbortIsTaken: an abort of a request that waits or is served is taken.
+law AbortIsTaken(moves []int) { !fold(moves).Missed }
+
+// Output is what the router tells: a Question about a request, to the
+// operator, and each message a courier Delivered. Answers are not
+// outputs: they are in the state, where a client waits for its own
+// (actor.WaitFor).
+type Output = Question{ID int, Text string} | Delivered
+
+// Initial is the router with no routes.
+let Initial = Idle{Board: Board{Table: Table{Routes: []Route{}}, Queue: []Request{}, Answers: []Answered{}}, Lanes: []Lane{}}
+
+// idle is the router idle with the board b: a lane with a new host for
+// each route of b's table, and an empty log. The step that enters it
+// makes the hosts, so the entry owns them; in a recovery, the replay
+// makes them, and the recovered first entry binds them.
+func idle(b Board) Router { Idle{Board: b, Lanes: lanes(b.Table)} }
+
+// work is the work of each state. Applying checks its request with the
+// registry: the runner interrupts it when the entry ends, so an abort
+// during the check drops its result; Unknown is a failure of Registry
+// and a signal, so the work needs no failure map. Idle starts the
+// courier of each lane in the lane's host, a child of the entry: they
+// stop when the entry ends, and a courier's crash (a defect) ends the
+// router's incarnation.
+func work(s Router) option.Option[machines.Work[Signal, Registry | time.Scheduler]] {
+	match s {
+	case Applying as c:
+		option.Some{machines.Attempt(func() Table fails Unknown needs Registry | time.Scheduler { try Registry.Check(c.Board.Table, c.Current.Change) }, func(o Table) Signal { Checked{Table: o} }, func(failure) {
+			let unknown Signal = failure
+			unknown
+		})}
+	case Idle as i:
+		option.Some{machines.Work{Start: func(send entry func(e Signal)) needs time.Scheduler {
+			for l in i.Lanes {
+				let _ = actor.ChildIn(send, l.Courier, machines.Start(Couriers, l.Route), 4, told)
+			}
+		}}}
+	case Confirming:
+		option.None
+	}
+}
+
+func told(d Delivered) Signal { Told{Delivered: d} }
+
+// BoardOf is the book of s.
+func BoardOf(s Router) Board {
+	match s {
+	case Idle as i:
+		i.Board
+	case Confirming as a:
+		a.Board
+	case Applying as c:
+		c.Board
+	}
+}
+
+// AnsweredOnce: each request the router took is in one place, once: it
+// has an answer, or it is served, or it waits; no id has two answers.
+law AnsweredOnce(moves []int) {
+	let run = fold(moves)
+	let b = BoardOf(run.Final)
+	for id in run.Taken {
+		let mut answers = 0
+		for a in b.Answers {
+			if a.ID == id {
+				answers = answers + 1
+			}
+		}
+		let served = match current(run.Final) {
+		case option.Some[Request] as r:
+			if r.Value.ID == id { 1 } else { 0 }
+		case option.None:
+			0
+		}
+		let mut waits = 0
+		for r in b.Queue {
+			if r.ID == id {
+				waits = waits + 1
+			}
+		}
+		if answers+served+waits != 1 {
+			return false
+		}
+	}
+	b.Answers.Len() <= run.Taken.Len()
+}
+
+// Run is what a fold saw: the last state; the ids of the Submits the router
+// took and the Aborts it took, in order; the id of each request when it
+// became the current one; and whether a replacing change was checked with no
+// yes for it; and whether an abort of an open request was rejected.
+type Run {
+	Final   Router,
+	Taken   []int,
+	Aborted []int,
+	Served  []int,
+	Unasked bool,
+	Missed  bool,
+}
+
+// move is the signal of a generated number m in s: a submit (a line or
+// a mode) or an abort of one of four ids, a reply, or a check's result
+// (the check's table when s checks, else Sample).
+func move(s Router, m int) Signal {
+	let id = pick(m/6, 4) + 1
+	let k = pick(m, 6)
+	if k == 0 {
+		Submit{Request: Request{ID: id, Change: Add{Topic: Topics[pick(m/24, Topics.Len())], Dest: Dests[pick(m/96, Dests.Len())]}}}
+	} else if k == 1 {
+		Submit{Request: Request{ID: id, Change: Remove{Topic: Topics[pick(m/24, Topics.Len())]}}}
+	} else if k == 2 {
+		Abort{ID: id}
+	} else if k == 3 {
+		Reply{Yes: pick(m/6, 2) == 0}
+	} else if k == 4 {
+		match s {
+		case Applying as c:
+			Checked{Table: applied(c.Board.Table, c.Current.Change)}
+		case Idle, Confirming:
+			Checked{Table: Sample}
+		}
+	} else {
+		let out Signal = Unknown{Why: "out"}
+		out
+	}
+}
+
+// applied is t after change, as a registry that knows every destination
+// gives it.
+func applied(t Table, change Change) Table {
+	match change {
+	case Add as a:
+		Routed(t, a.Topic, a.Dest)
+	case Remove as r:
+		Unrouted(t, r.Topic)
+	}
+}
+
+// current is the request s serves, if any.
+func current(s Router) option.Option[Request] {
+	match s {
+	case Confirming as a:
+		option.Some[Request]{Value: a.Current}
+	case Applying as c:
+		option.Some[Request]{Value: c.Current}
+	case Idle:
+		option.None
+	}
+}
+
+// fold steps the router from Initial over the moves and is what it saw.
+func fold(moves []int) Run {
+	let mut s Router = Initial
+	let mut run = Run{Final: Initial, Taken: []int{}, Aborted: []int{}, Served: []int{}, Unasked: false, Missed: false}
+	for m in moves {
+		let sig = move(s, m)
+		let d = Step(s, sig)
+		let next = match d {
+		case machines.Enter[Router] as e:
+			e.Next
+		case machines.Stay[Router] as st:
+			st.Next
+		case machines.Emit[Router, Output] as em:
+			em.Next
+		case machines.Tell[Router, Output] as tl:
+			tl.Next
+		case machines.Ignore, machines.Reject, machines.Done[Output]:
+			s
+		}
+		let took = match d {
+		case machines.Reject:
+			false
+		case machines.Ignore:
+			false
+		case machines.Enter[Router], machines.Stay[Router], machines.Emit[Router, Output], machines.Tell[Router, Output], machines.Done[Output]:
+			true
+		}
+		match sig {
+		case Abort as a:
+			if !took && Known(s, a.ID) && AnswerOf(s, a.ID) == option.None {
+				run = Run{..run, Missed: true}
+			}
+		case Submit, Reply, Checked, Unknown, Told:
+		}
+		if took {
+			match sig {
+			case Submit as r:
+				run = Run{..run, Taken: run.Taken.Append(r.Request.ID)}
+			case Abort as a:
+				run = Run{..run, Aborted: run.Aborted.Append(a.ID)}
+			case Reply, Checked, Unknown, Told:
+			}
+		}
+		match (current(s), current(next)) {
+		case (option.Some[Request] as was, option.Some[Request] as now):
+			if was.Value.ID != now.Value.ID {
+				run = Run{..run, Served: run.Served.Append(now.Value.ID)}
+			}
+		case (option.None, option.Some[Request] as now):
+			run = Run{..run, Served: run.Served.Append(now.Value.ID)}
+		case (_, _):
+		}
+		match next {
+		case Applying as c:
+			if Replaces(c.Board.Table, c.Current) && !Busy(s) {
+				let yes = match (s, sig) {
+				case (Confirming as a, Reply as y):
+					y.Yes && a.Current.ID == c.Current.ID
+				case (_, _):
+					false
+				}
+				if !yes {
+					run = Run{..run, Unasked: true}
+				}
+			}
+		case Idle, Confirming:
+		}
+		s = next
+	}
+	Run{..run, Final: s}
+}
+
+// Busy reports whether s runs work: a reader that waits for a state that
+// is not busy sees the work's answer.
+func Busy(s Router) bool {
+	match s {
+	case Applying:
+		true
+	case Idle:
+		false
+	case Confirming:
+		false
+	}
+}
+
+// AnswerOf is the answer of the request id in s, if it has one.
+func AnswerOf(s Router, id int) option.Option[Answer] {
+	for a in BoardOf(s).Answers {
+		if a.ID == id {
+			return option.Some[Answer]{Value: a.Answer}
+		}
+	}
+	option.None
+}
+
+// Known is whether id names a request of s: answered, served or waiting.
+func Known(s Router, id int) bool {
+	if AnswerOf(s, id) != option.None || waiting(BoardOf(s), id) {
+		return true
+	}
+	match s {
+	case Confirming as a:
+		a.Current.ID == id
+	case Applying as c:
+		c.Current.ID == id
+	case Idle:
+		false
+	}
+}
+
+func waiting(b Board, id int) bool {
+	for r in b.Queue {
+		if r.ID == id {
+			return true
+		}
+	}
+	false
+}
+
+// Replaces is whether r would send a routed topic of t elsewhere.
+func Replaces(t Table, r Request) bool {
+	match r.Change {
+	case Add as a:
+		match DestOf(t, a.Topic) {
+		case option.Some[string] as d:
+			d.Value != a.Dest
+		case option.None:
+			false
+		}
+	case Remove:
+		false
+	}
+}
+
+// question is the question the router asks the operator about r first,
+// in the table t: one for a change that replaces a route, none for the
+// rest.
+func question(t Table, r Request) option.Option[Output] {
+	match r.Change {
+	case Add as a:
+		match DestOf(t, a.Topic) {
+		case option.Some[string] as d:
+			if d.Value != a.Dest {
+				option.Some[Output]{Value: Question{ID: r.ID, Text: "\(a.Topic) goes to \(d.Value): send it to \(a.Dest)?"}}
+			} else {
+				option.None
+			}
+		case option.None:
+			option.None
+		}
+	case Remove:
+		option.None
+	}
+}
+
+// answered is b with the answer of id added.
+func answered(b Board, id int, a Answer) Board {
+	Board{..b, Answers: b.Answers.Append(Answered{ID: id, Answer: a})}
+}
+
+// Settle is the router's eventless step (M48's pattern): the state after b's
+// current request is served. It takes the first waiting request, asks
+// about it or checks it; with none it is Idle. No signal is needed for
+// it, so every arm that ends a request ends in Settle.
+func Settle(b Board) machines.Decision[Router, Output] {
+	if b.Queue.Len() == 0 {
+		return machines.Enter[Router]{Next: idle(b)}
+	}
+	let next = b.Queue[0]
+	let rest = Board{..b, Queue: b.Queue[1:]}
+	match question(b.Table, next) {
+	case option.Some[Output] as q:
+		machines.Emit[Router, Output]{Next: Confirming{Board: rest, Current: next}, Output: q.Value}
+	case option.None:
+		machines.Enter[Router]{Next: Applying{Board: rest, Current: next}}
+	}
+}
+
+// kept is s holding the book b, in the same entry: a Stay.
+func kept(s Router, b Board) machines.Decision[Router, Output] {
+	match s {
+	case Idle as i:
+		machines.Stay[Router]{Next: Idle{..i, Board: b}}
+	case Confirming as a:
+		machines.Stay[Router]{Next: Confirming{Board: b, Current: a.Current}}
+	case Applying as c:
+		machines.Stay[Router]{Next: Applying{Board: b, Current: c.Current}}
+	}
+}
+
+// submitted is the decision of a new request r in s: it joins the queue,
+// and an Idle router serves it at once. An id the router knows is Reject:
+// each request is answered once.
+func submitted(s Router, r Request) machines.Decision[Router, Output] {
+	if Known(s, r.ID) {
+		return machines.Reject
+	}
+	let b = BoardOf(s)
+	let more = Board{..b, Queue: b.Queue.Append(r)}
+	match s {
+	case Idle:
+		Settle(more)
+	case Confirming:
+		kept(s, more)
+	case Applying:
+		kept(s, more)
+	}
+}
+
+// aborted is the decision of Abort a in s: a waiting request leaves the
+// queue, the current one ends (its check is interrupted); each is
+// answered Cancelled. An id that is answered or unknown is Reject.
+func aborted(s Router, a Abort) machines.Decision[Router, Output] {
+	let b = BoardOf(s)
+	if waiting(b, a.ID) {
+		return kept(s, answered(Board{..b, Queue: slices.Filter(b.Queue, func(r Request) bool { r.ID != a.ID })}, a.ID, Cancelled))
+	}
+	match s {
+	case Confirming as k:
+		if k.Current.ID == a.ID { Settle(answered(b, a.ID, Cancelled)) } else { machines.Reject }
+	case Applying as c:
+		if c.Current.ID == a.ID { Settle(answered(b, a.ID, Cancelled)) } else { machines.Reject }
+	case Idle:
+		machines.Reject
+	}
+}
+
+// Step is the router's transition. It is pure but for its hosts
+// (actor.NewHost, which acts on nothing outside), so the journal replays
+// it: a replay makes the hosts again, empty, for the recovered entry.
+func Step(s Router, sig Signal) machines.Decision[Router, Output] {
+	match sig {
+	case Submit as r:
+		submitted(s, r.Request)
+	case Abort as a:
+		aborted(s, a)
+	case Reply as y:
+		match s {
+		case Confirming as k:
+			if y.Yes {
+				machines.Enter[Router]{Next: Applying{Board: k.Board, Current: k.Current}}
+			} else {
+				Settle(answered(k.Board, k.Current.ID, Cancelled))
+			}
+		case Idle:
+			machines.Reject
+		case Applying:
+			machines.Reject
+		}
+	case Checked as ok:
+		match s {
+		case Applying as c:
+			Settle(answered(Board{..c.Board, Table: ok.Table}, c.Current.ID, Applied{Table: ok.Table}))
+		case Idle:
+			machines.Ignore
+		case Confirming:
+			machines.Ignore
+		}
+	case Unknown as u:
+		match s {
+		case Applying as c:
+			Settle(answered(c.Board, c.Current.ID, Refused{Why: u.Why}))
+		case Idle:
+			machines.Ignore
+		case Confirming:
+			machines.Ignore
+		}
+	case Told as t:
+		// A message a courier of this Idle entry carried: told, in the
+		// same entry, so its couriers and its hosts go on (an Emit would
+		// end the entry and stop them). A courier's signal of an ended
+		// entry never gets here (the runner drops it).
+		match s {
+		case Idle:
+			machines.Tell[Router, Output]{Next: s, Output: t.Delivered}
+		case Confirming:
+			machines.Ignore
+		case Applying:
+			machines.Ignore
+		}
+	}
+}
+
+// Routing is the router as a machine: no timer; its work is the
+// registry's check, and the couriers of an Idle entry.
+type Routing machine[Router, Signal] {
+	initial: Initial,
+	step:    Step,
+	work:    work,
+}
+
+// LiveWork is the router's work entry with a live hook before Registry.Check
+// so fault-injection scripts can raise a deliberate defect without marking
+// route.Registry.Check.
+func LiveWork(beforeCheck own func() defects) func(s Router) option.Option[func(send entry func(e Signal)) needs Registry | time.Scheduler defects] {
+	func(s Router) option.Option[func(send entry func(e Signal)) needs Registry | time.Scheduler defects] {
+		match s {
+		case Applying as c:
+			option.Some{Value: func(send entry func(e Signal)) needs Registry | time.Scheduler defects {
+				beforeCheck()
+				let table = Registry.Check(c.Board.Table, c.Current.Change) catch {
+				case Unknown as u:
+					send(u)
+					return
+				}
+				send(Checked{Table: table})
+			}}
+		case Idle as i:
+			option.Some{Value: func(send entry func(e Signal)) needs Registry | time.Scheduler defects {
+				for l in i.Lanes {
+					let _ = actor.ChildIn(send, l.Courier, machines.Start(Couriers, l.Route), 4, told)
+				}
+			}}
+		case Confirming:
+			option.None
+		}
+	}
+}
+
+// Name is the line of a state.
+func Name(s Router) string {
+	let b = BoardOf(s)
+	let wait = if b.Queue.Len() == 0 { "" } else { " (waiting: \(ids(b.Queue)))" }
+	match s {
+	case Idle:
+		"idle: \(TableText(b.Table))"
+	case Confirming as a:
+		"confirming #\(a.Current.ID)\(wait)"
+	case Applying as c:
+		"checking #\(c.Current.ID) \(ChangeText(c.Current.Change))\(wait)"
+	}
+}
+
+func ids(q []Request) string {
+	let mut words = []string{}
+	for r in q {
+		words = words.Append("#\(r.ID)")
+	}
+	strings.Join(words, " ")
+}
+
+// TableText is the words of a table: its routes, in order.
+func TableText(t Table) string {
+	if t.Routes.Len() == 0 {
+		return "no routes"
+	}
+	let mut words = []string{}
+	for r in t.Routes {
+		words = words.Append("\(r.Topic) -> \(r.Dest)")
+	}
+	strings.Join(words, ", ")
+}
+
+// ChangeText is the words of a change.
+func ChangeText(c Change) string {
+	match c {
+	case Add as a:
+		"route \(a.Topic) to \(a.Dest)"
+	case Remove as r:
+		"remove \(r.Topic)"
+	}
+}
+
+// AnswerText is the words of an answer.
+func AnswerText(a Answer) string {
+	match a {
+	case Applied as m:
+		"applied: \(TableText(m.Table))"
+	case Cancelled:
+		"cancelled"
+	case Refused as r:
+		"refused: \(r.Why)"
+	}
+}

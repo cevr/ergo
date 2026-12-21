@@ -1,0 +1,35 @@
+type Celsius float64
+
+type Handler { Run func(Request) Response fails Fatal }
+
+type Counts { Totals Map[string, int64], Names []string }
+
+type Ordered[T ordered] { Items []T }
+
+type Pool[T Resource] { Items []T, Size int }
+
+type Span (int64, int64)
+
+type Empty {}
+
+type Store {
+	Find(id string) Order fails NotFound | Unavailable needs Clock,
+	Put(id string, o Order),
+}
+
+// A mut operation writes its receiver (types.md, Generics 2; MODES-4).
+// expect: "	mut Bump() int,"
+type Counter {
+	mut   Bump() int,
+	Get() int,
+}
+
+// Included records (types.md, Structs 7).
+type Visit { ..Owned, S Session }
+
+type Listing[T] {
+	..Page[T],
+	Title string, // the heading
+}
+
+type Kiosk = Suspended{..Owned} | Prompt{..Visit, Left int}

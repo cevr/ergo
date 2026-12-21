@@ -1,0 +1,53 @@
+{
+  "about": "sorted-insert's planted mutant: the property drawn with std gen finds it, shrinks it and reports the seed, the named draws and a replay call. std gen's own rows are in internal/stage0/stdlib/testdata/mutants.json.",
+  "mutants": [
+    {
+      "name": "insert-before-equal-or-one-less",
+      "origin": "wf10 PROPERTY-TESTING P1",
+      "file": "examples/sorted-insert/ordered/ordered.ergo",
+      "from": "if !placed && x < y {",
+      "to": "if !placed && x < y-1 {",
+      "rule": "ordered.Insert puts x before the first larger element (property InsertKeepsOrder, which shrinks the failure to xs = []int{0}, x = -1).",
+      "anchor": {
+        "tests": [
+          "examples/sorted-insert/ordered:InsertKeepsOrder"
+        ]
+      },
+      "killers": [
+        "examples/sorted-insert/ordered:InsertKeepsOrder"
+      ]
+    },
+    {
+      "name": "insert-overwrites-existing-elements",
+      "origin": "wf10 H-EX-SORTED-INSERT",
+      "file": "examples/sorted-insert/ordered/ordered.ergo",
+      "from": "out = out.Append(y)",
+      "to": "out = out.Append(x)",
+      "rule": "ordered.Insert keeps every original element of xs instead of replacing elements with x.",
+      "anchor": {
+        "tests": [
+          "examples/sorted-insert/ordered:law:InsertKeepsElements"
+        ]
+      },
+      "killers": [
+        "examples/sorted-insert/ordered:law:InsertKeepsElements"
+      ]
+    },
+    {
+      "name": "is-sorted-skips-first-pair",
+      "origin": "wf10 H-EX-SORTED-INSERT",
+      "file": "examples/sorted-insert/ordered/ordered.ergo",
+      "from": "for i in 1..xs.Len() {",
+      "to": "for i in 2..xs.Len() {",
+      "rule": "ordered.IsSorted checks the first pair of elements as well as every later pair.",
+      "anchor": {
+        "tests": [
+          "examples/sorted-insert/ordered:law:IsSortedAgreesWithPairs"
+        ]
+      },
+      "killers": [
+        "examples/sorted-insert/ordered:law:IsSortedAgreesWithPairs"
+      ]
+    }
+  ]
+}

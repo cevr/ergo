@@ -1,0 +1,131 @@
+import fs
+import github.com/cevr/ergo/modules/atlas/loop
+import github.com/cevr/ergo/modules/atlas/planfrom
+import github.com/cevr/ergo/modules/atlas/unitrun
+import io
+import json
+import os
+import strconv
+import strings
+
+func planFromCommand() Command {
+	Command{
+		Name:  "plan-from",
+		Usage: "atlas --store :memory: plan-from RUN-DIR OUT [plan=NAME] [repo=PATH] [as-of=TIME] [implementor=FAMILY/MODEL] [verifier=FAMILY/MODEL] [spend=INPUT/OUTPUT] [max=N] UNIT...",
+		Help:  "reads an orchestrate run's files (RUN-DIR/plan.md, RUN-DIR/common.md, and for each UNIT RUN-DIR/units/UNIT/spec.md, state.md and round-N-request.md), only reading them, into the plan file OUT; prints each planned unit, each unit skipped and why (landed, at rest, waiting on a unit outside the plan), what it could not read or the files did not say, and the conventions it relied on. Defaults: plan=run, repo=., implementor=anthropic/, verifier=codex/, spend=2000000/200000 a round, max=1.",
+		Run:   func(e Env) fails os.Exit needs os.Ambient | io.Console | go.Foreign {
+			try runPlanFrom(e.Parsed.Rest)
+		},
+	}
+}
+
+func familyModel(v string) (string, string) {
+	let i = strings.Index(v, "/")
+	if i < 0 { (v, "") } else { (v.Slice(0, i), v.Slice(i+1, v.Len())) }
+}
+
+func intOr(v string, or int) int {
+	strconv.Atoi(v) catch {
+	case strconv.Malformed, strconv.OutOfRange:
+		or
+	}
+}
+
+// readOr is the file's text, or "" with a note of why it could not be read (a file that is absent and may be is noted only when must is set).
+func readOr(host fs.Host, path string, must bool, notes func(line string)) string {
+	host.ReadFile(path) catch {
+	case fs.NotFound:
+		if must {
+			notes("could not read \(path): it does not exist")
+		}
+		""
+	case fs.Denied:
+		notes("could not read \(path): permission denied")
+		""
+	case fs.Failed as f:
+		notes("could not read \(path): \(f.Reason)")
+		""
+	}
+}
+
+func runPlanFrom(rest []string) fails os.Exit needs os.Ambient | io.Console | go.Foreign {
+	if rest.Len() < 3 {
+		return failExit(2, "usage: atlas plan-from RUN-DIR OUT [key=value ...] UNIT...")
+	}
+	let dir = rest[0]
+	let outPath = rest[1]
+	let mut o = planfrom.Options{Plan: "run", Repo: ".", Units: []string{}, AsOf: "", Family: "anthropic", Model: "", VerifierFam: "codex", VerifierMod: "", Spend: unitrun.SpendBound{Input: 2000000, Output: 200000}, Max: 1}
+	for _, a in rest.Slice(2, rest.Len()) {
+		let i = strings.Index(a, "=")
+		if i < 0 {
+			o = planfrom.Options{..o, Units: o.Units.Append(a)}
+			continue
+		}
+		let k = a.Slice(0, i)
+		let v = a.Slice(i+1, a.Len())
+		match k {
+		case "plan":
+			o = planfrom.Options{..o, Plan: v}
+		case "repo":
+			o = planfrom.Options{..o, Repo: v}
+		case "as-of":
+			o = planfrom.Options{..o, AsOf: v}
+		case "implementor":
+			let (f, m) = familyModel(v)
+			o = planfrom.Options{..o, Family: f, Model: m}
+		case "verifier":
+			let (f, m) = familyModel(v)
+			o = planfrom.Options{..o, VerifierFam: f, VerifierMod: m}
+		case "spend":
+			let (i2, o2) = familyModel(v)
+			o = planfrom.Options{..o, Spend: unitrun.SpendBound{Input: intOr(i2, 0), Output: intOr(o2, 0)}}
+		case "max":
+			o = planfrom.Options{..o, Max: intOr(v, 1)}
+		case _:
+			return failExit(2, "atlas plan-from: no option \(k)")
+		}
+	}
+	if o.Units.Len() == 0 {
+		return failExit(2, "atlas plan-from: name at least one unit")
+	}
+	let out = io.NewHost()
+	let host = fs.NewHost()
+	let mut unread = []string{}
+	let note = func(line string) { unread = unread.Append(line) }
+	let ledger = readOr(host, "\(dir)/plan.md", true, note)
+	let rules = readOr(host, "\(dir)/common.md", true, note)
+	let mut units = Map[string, planfrom.UnitFiles]{}
+	for _, u in o.Units {
+		let ud = "\(dir)/units/\(u)"
+		let spec = readOr(host, "\(ud)/spec.md", true, note)
+		let state = readOr(host, "\(ud)/state.md", false, note)
+		let mut reqs = Map[int, string]{}
+		for n in 1..41 {
+			let r = readOr(host, "\(ud)/round-\(n)-request.md", false, note)
+			if r != "" {
+				reqs[n] = r
+			}
+		}
+		if spec != "" || state != "" || reqs.Len() > 0 {
+			units[u] = planfrom.UnitFiles{Spec: spec, State: state, Requests: reqs}
+		}
+	}
+	let res = planfrom.From(planfrom.RunFiles{Ledger: ledger, Rules: rules, Units: units}, o)
+	let text = json.EncodeIndent(json.Codec[loop.Plan]{MaxBytes: 0, MaxDepth: 0}, res.Plan, "", "  ")
+	host.WriteFile(outPath, text+"\n") catch {
+	case fs.NotFound, fs.Denied, fs.Failed:
+		return failExit(1, "atlas plan-from: cannot write \(outPath)")
+	}
+	for _, line in planfrom.Summary(res) {
+		out.Println(line)
+	}
+	for _, line in unread {
+		out.Println(line)
+	}
+	let why = loop.PlanRefusal(res.Plan)
+	out.Println(if why == "" { "the plan reads back as a plan atlas runs" } else { "the plan is refused: \(why)" })
+	out.Println("conventions relied on:")
+	for _, c in planfrom.Conventions() {
+		out.Println("- \(c)")
+	}
+}

@@ -1,0 +1,50 @@
+// Function values whose failure sets differ, widened to one wider type,
+// stored in a slice and a record, called and their outcomes compared.
+type Miss { Key string }
+
+type Busy { N int }
+
+type Slot { f func(int) int fails Miss | Busy, name string }
+
+func onlyMiss(k int) int fails Miss {
+	if k < 0 {
+		return Miss{Key: "neg"}
+	}
+	k + 1
+}
+
+func onlyBusy(k int) int fails Busy {
+	if k > 50 {
+		return Busy{N: k}
+	}
+	k * 2
+}
+
+func neither(k int) int { k - 3 }
+
+func outcome(f func(int) int fails Miss | Busy, k int) string {
+	let v = f(k) catch {
+	case Miss as m:
+		return "miss:" + m.Key
+	case Busy as b:
+		return "busy:\(b.N)"
+	}
+	"ok:\(v)"
+}
+
+func Main(argc int) string {
+	let fs = []func(int) int fails Miss | Busy{onlyMiss, onlyBusy, neither}
+	let s = Slot{f: onlyBusy, name: "b"}
+	let mut out = ""
+	let mut same = 0
+	for f in fs {
+		for k in []int{-1, argc, 60} {
+			let o = outcome(f, k)
+			if o == outcome(s.f, k) {
+				same = same + 1
+			}
+			out = out + " " + o
+		}
+	}
+	"\(same)" + out + "\n"
+}

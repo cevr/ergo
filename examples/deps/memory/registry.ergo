@@ -1,0 +1,84 @@
+// Package memory holds the program's provider of resolve.Index: the
+// releases of a manifest, indexed by name once.
+
+import deps/resolve
+import option
+import semver
+import slices
+
+// Registry is a resolve.Index over releases held in memory, each name's
+// releases sorted newest first when it is built. Its field is unexported,
+// so only NewRegistry builds one, and ergo test builds each provider of
+// the resolve.Index laws with it.
+type Registry { byName Map[string, []resolve.Release] } implements resolve.Index
+
+// NewRegistry is the registry of releases. Of two releases of one
+// version, the first counts.
+func NewRegistry(releases []resolve.Release) Registry {
+	let mut byName = Map[string, []resolve.Release]{}
+	for r in releases {
+		let have = match byName.Get(r.Name) {
+		case option.Some[[]resolve.Release] as rs:
+			rs.Value
+		case option.None:
+			[]resolve.Release{}
+		}
+		if slices.IndexFunc(have, func(x resolve.Release) bool { x.V == r.V }) < 0 {
+			let mut grown = []resolve.Release{}
+			for x in have {
+				grown = grown.Append(x)
+			}
+			byName[r.Name] = grown.Append(r)
+		}
+	}
+	let mut sorted = Map[string, []resolve.Release]{}
+	for name, rs in byName {
+		sorted[name] = slices.SortFunc(rs, func(a resolve.Release, b resolve.Release) int { semver.Compare(b.V, a.V) })
+	}
+	Registry{byName: sorted}
+}
+
+// ResolvesAsTable: a Registry resolves every generated root as
+// resolve.Table does over the same releases. resolve.Index's laws run
+// over generated names, which seldom meet a package with versions; this
+// law runs over names that meet, so a version out of order or a need lost
+// changes the plan.
+law ResolvesAsTable(entries []resolve.Entry, root []resolve.Need) {
+	let t = resolve.TableOf(entries)
+	let rq = resolve.RootOf(root)
+	let a = with context { resolve.Index: t } {
+		resolve.Outcome(rq)
+	}
+	let b = with context { resolve.Index: NewRegistry(t.Releases) } {
+		resolve.Outcome(rq)
+	}
+	a == b
+}
+
+func releases(r Registry, name string) []resolve.Release fails resolve.UnknownPackage {
+	match r.byName.Get(name) {
+	case option.Some[[]resolve.Release] as rs:
+		rs.Value
+	case option.None:
+		resolve.UnknownPackage{Name: name}
+	}
+}
+
+// Versions is every version of name, newest first.
+func Versions(r Registry, name string) []semver.Version fails resolve.UnknownPackage {
+	let mut out = []semver.Version{}
+	for x in try r.releases(name) {
+		out = out.Append(x.V)
+	}
+	out
+}
+
+// Needs is what the release name v needs.
+func Needs(r Registry, name string, v semver.Version) []resolve.Requirement fails resolve.UnknownPackage | resolve.UnknownVersion {
+	for x in try r.releases(name) {
+		if x.V == v {
+			return x.Needs
+		}
+	}
+	resolve.UnknownVersion{Name: name, V: v}
+}

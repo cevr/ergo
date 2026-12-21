@@ -1,0 +1,4 @@
+import ../data/query.txt
+
+// Count is the query's size.
+func Count() int { query.Size() }

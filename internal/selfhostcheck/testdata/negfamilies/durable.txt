@@ -1,0 +1,20 @@
+func $g(f pure func(int) int) int { f(1) }
+func $f(h func(int) int) int {
+	$g(h)
+}
+---
+import time
+func $g(f pure func(int) int) int { f(1) }
+func $k(n int) int needs time.Clock {
+	time.Clock.Now()
+	n
+}
+func $f() int needs time.Clock {
+	$g($k)
+}
+---
+func $g(f pure func(int) int) int { f(1) }
+func $f() int {
+	let h = $g
+	0
+}

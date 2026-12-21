@@ -1,0 +1,150 @@
+// Package gallery is the docs gallery of ergo.dev/fluid: a page per component, each page a set
+// of stages (specimens), each stage a bordered box with the docs' header (a Preview and Code
+// tab list and an Inspect switch) over the demo. The pages are drawn with the library's
+// looks, so the gallery's sheet is built the way a site's is.
+
+import ergo.dev/fluid/look
+import ergo.dev/fluid/token
+import ergo.dev/fluid/web
+import html
+
+// Kit is the classes of the gallery's own boxes, resolved once when the program starts.
+type Kit {
+	Html        string,
+	Shell       string,
+	SideStart   string,
+	Main        string,
+	SideEnd     string,
+	Column      string,
+	Stage       string,
+	Header      string,
+	Tabs        string,
+	Tab         string,
+	TabOn       string,
+	TabText     string,
+	Sizer       string,
+	TabLabelOn  string,
+	TabLabel    string,
+	Inspect     string,
+	InspectBox  string,
+	Switch      string,
+	Knob        string,
+	InspectText string,
+	Body        string,
+	Demo        string,
+	DemoTall    string,
+	Tail        string,
+}
+
+// chrome is the gallery's own looks, in Kit's field order.
+func chrome() []look.Look {
+	[]look.Look{
+		look.Plain([]look.Decl{look.Gutter, look.Fill{V: token.Page}}),
+		look.Plain([]look.Decl{look.Display{V: look.Flex}}),
+		look.Look{..look.Plain([]look.Decl{look.Display{V: look.Gone}, look.Width{V: look.Px{N: 264}}, look.Shrink{V: 0}}), Wide: []look.Above{look.Above{Min: 1024, Style: look.Of([]look.Decl{look.Display{V: look.Block}})}}},
+		look.Plain([]look.Decl{look.Grow{V: 1}, look.Shrink{V: 1}, look.MinWidth{V: look.Px{N: 0}}, look.Fill{V: token.Page}}),
+		look.Look{..look.Plain([]look.Decl{look.Display{V: look.Gone}, look.Width{V: look.Px{N: 272}}, look.Shrink{V: 0}}), Wide: []look.Above{look.Above{Min: 1280, Style: look.Of([]look.Decl{look.Display{V: look.Block}})}}},
+		look.Look{..look.Plain(join([][]look.Decl{[]look.Decl{look.Display{V: look.Flex}, look.Direction{V: look.Down}, look.MaxWidth{V: look.Px{N: 680}}, look.MarLeft{V: look.Free}, look.MarRight{V: look.Free}, look.MarTop{V: look.At{S: token.P48}}, look.PadTop{V: token.P80}, look.PadBottom{V: token.P80}, look.PadLeft{V: token.P24}, look.PadRight{V: token.P24}}, look.Gap(token.P32)})), Wide: []look.Above{look.Above{Min: 640, Style: look.Of([]look.Decl{look.PadTop{V: token.P112}, look.PadBottom{V: token.P112}})}, look.Above{Min: 1024, Style: look.Of([]look.Decl{look.MarTop{V: look.At{S: token.P0}}})}}},
+		look.Look{
+			..look.Plain(join([][]look.Decl{[]look.Decl{look.Display{V: look.Flex}, look.Direction{V: look.Down}, look.Isolate, look.Position{V: look.Relative}}, look.Edge(1, token.Edge), look.Round(look.Outer{R: token.Large})})),
+			Within: look.Of([]look.Decl{look.EdgeColor{V: token.EdgeFocus}}),
+		},
+		look.Plain(join([][]look.Decl{[]look.Decl{look.Display{V: look.Flex}, look.Items{V: look.Center}, look.MinHeight{V: look.Px{N: 52}}, look.Fill{V: token.Page}, look.EdgeBottom{Px: 1}, look.EdgeColor{V: token.Edge}, look.RoundTL{V: look.Outer{R: token.Large}}, look.RoundTR{V: look.Outer{R: token.Large}}, look.Position{V: look.Relative}, look.Z{V: 70}}, look.Pad(token.P12, token.P12)})),
+		look.Plain(join([][]look.Decl{[]look.Decl{look.Display{V: look.Flex}, look.Items{V: look.Center}, look.MarTop{V: look.Pull{S: token.P4}}, look.MarRight{V: look.Pull{S: token.P4}}, look.MarBottom{V: look.Pull{S: token.P4}}, look.MarLeft{V: look.Pull{S: token.P4}}, look.MaxWidth{V: look.PctPlus{Pct: 100, Px: 8}}, look.OverflowX{V: look.Scroll}, look.OverflowY{V: look.Scroll}, look.NoScrollbar, look.Position{V: look.Relative}}, look.Pad(token.P4, token.P4)})),
+		tab(false),
+		tab(true),
+		look.Plain([]look.Decl{look.Display{V: look.Grid}, look.FontPx{V: 13}, look.LinePx{V: 20}, look.Nowrap}),
+		look.Plain([]look.Decl{look.RowStart{V: 1}, look.ColStart{V: 1}, look.Trim, look.Axes{Opsz: 18, Wght: token.Emphasis}, look.Invisible}),
+		look.Plain([]look.Decl{look.RowStart{V: 1}, look.ColStart{V: 1}, look.Trim, look.Axes{Opsz: 18, Wght: token.Emphasis}}),
+		look.Plain([]look.Decl{look.RowStart{V: 1}, look.ColStart{V: 1}, look.Trim, look.Axes{Opsz: 14, Wght: token.Regular}, look.Ink{V: token.Muted}}),
+		look.Plain(join([][]look.Decl{[]look.Decl{look.Display{V: look.Flex}, look.Items{V: look.Center}, look.MarLeft{V: look.Free}}, look.Gap(token.P4)})),
+		look.Plain(join([][]look.Decl{[]look.Decl{look.Display{V: look.Flex}, look.Items{V: look.Center}, look.Height{V: look.Px{N: 32}}, look.Position{V: look.Relative}, look.Z{V: 10}}, look.Gap(token.P8), look.Pad(token.P8, token.P8), look.Round(look.Outer{R: token.Small})})),
+		look.Plain(join([][]look.Decl{[]look.Decl{look.Display{V: look.Block}, look.Position{V: look.Relative}, look.Width{V: look.Px{N: 34}}, look.Height{V: look.Px{N: 20}}, look.Fill{V: token.Track}, look.Shrink{V: 0}, look.NoOutline}, look.Round(look.Outer{R: token.Round})})),
+		look.Plain(join([][]look.Decl{[]look.Decl{look.Display{V: look.Block}, look.Position{V: look.Absolute}, look.Top{Px: 0}, look.Left{Px: 0}, look.Width{V: look.Px{N: 16}}, look.Height{V: look.Px{N: 16}}, look.Fill{V: token.Knob}, look.Shadow{V: look.Surface{L: token.Raised}}, look.Translate{X: 2, Y: 2}}, look.Round(look.Outer{R: token.Round})})),
+		look.Plain([]look.Decl{look.FontPx{V: 13}, look.LinePx{V: 20}, look.Ink{V: token.Muted}, look.Trim}),
+		look.Plain(join([][]look.Decl{[]look.Decl{look.OverflowX{V: look.Hidden}, look.OverflowY{V: look.Hidden}}, []look.Decl{look.RoundBL{V: look.Outer{R: token.Large}}, look.RoundBR{V: look.Outer{R: token.Large}}}})),
+		demo(120),
+		demo(280),
+		look.Plain([]look.Decl{look.Height{V: look.Vh{N: 100}}}),
+	}
+}
+
+// tab is a tab of the stage's header: selected or not.
+func tab(on bool) look.Look {
+	let mut ds = join([][]look.Decl{[]look.Decl{look.Display{V: look.Flex}, look.Items{V: look.Center}, look.Height{V: look.Px{N: 36}}, look.PadLeft{V: token.P12}, look.PadRight{V: token.P12}, look.Position{V: look.Relative}, look.Z{V: 10}, look.NoOutline}, look.Gap(token.P8), look.Round(look.Outer{R: token.Medium})})
+	if on {
+		ds = ds.Append(look.Fill{V: token.Selected})
+	}
+	look.Plain(ds)
+}
+
+// demo is a stage's demo area at least minimum pixels tall.
+func demo(minimum int) look.Look {
+	let l = look.Plain([]look.Decl{look.Display{V: look.Flex}, look.Items{V: look.Center}, look.Content{V: look.Center}, look.MinHeight{V: look.Px{N: minimum}}, look.PadTop{V: token.P48}, look.PadBottom{V: token.P48}, look.PadLeft{V: token.P16}, look.PadRight{V: token.P16}, look.Fill{V: token.Page}, look.Position{V: look.Relative}, look.NoOutline})
+	look.Look{..l, Wide: []look.Above{look.Above{Min: 640, Style: look.Of([]look.Decl{look.PadLeft{V: token.P32}, look.PadRight{V: token.P32}})}}}
+}
+
+// join is the declarations of parts, in order.
+func join(parts [][]look.Decl) []look.Decl {
+	let mut out = []look.Decl{}
+	for p in parts {
+		for d in p {
+			out = out.Append(d)
+		}
+	}
+	out
+}
+
+// kitOf resolves the gallery's looks to classes.
+func kitOf() Kit {
+	let ls = chrome()
+	let c = func(i int) string { web.Named(names, ls[i]) }
+	Kit{
+		Html:    c(0), Shell: c(1), SideStart: c(2), Main: c(3), SideEnd: c(4), Column: c(5),
+		Stage:   c(6), Header: c(7), Tabs: c(8), Tab: c(9), TabOn: c(10), TabText: c(11), Sizer: c(12), TabLabelOn: c(13), TabLabel: c(14),
+		Inspect: c(15), InspectBox: c(16), Switch: c(17), Knob: c(18), InspectText: c(19),
+		Body:    c(20), Demo: c(21), DemoTall: c(22), Tail: c(23),
+	}
+}
+
+// kit is the gallery's classes, resolved once.
+let kit = kitOf()
+
+// node is an element: tag's builder with a class and other children.
+func classed(class string, kids []html.Child) []html.Child {
+	let mut out = []html.Child{html.Class(class)}
+	for k in kids {
+		out = out.Append(k)
+	}
+	out
+}
+
+// tabOf is one tab of the header.
+func tabOf(label string, on bool) html.Node {
+	html.Button(classed(if on { kit.TabOn } else { kit.Tab }, []html.Child{
+		html.Attribute("type", "button"),
+		html.Attribute("role", "tab"),
+		html.Aria("selected", if on { "true" } else { "false" }),
+		html.Span(classed(kit.TabText, []html.Child{
+			html.Span(classed(kit.Sizer, []html.Child{html.Aria("hidden", "true"), html.Text(label)})),
+			html.Span(classed(if on { kit.TabLabelOn } else { kit.TabLabel }, []html.Child{html.Text(label)})),
+		})),
+	}))
+}
+
+// Stage is specimen id: the header, then demo in the demo area (tall: the playground's).
+func Stage(id string, tall bool, demo html.Node) html.Node {
+	html.Div(classed(kit.Stage, []html.Child{
+		html.Data("ff-specimen", id),
+		html.Div(classed(kit.Header, []html.Child{
+			html.Div(classed(kit.Tabs, []html.Child{html.Attribute("role", "tablist"), tabOf("Preview", true), tabOf("Code", false)})),
+			html.Div(classed(kit.Inspect, []html.Child{
+				html.Label(classed(kit.InspectBox, []html.Child{
+					html.Button(classed(kit.Switch, []html.Child{html.Attribute("type", "button"), html.Attribute("role", "switch"), html.Aria("checked", "false"), html.Span(classed(kit.Knob, []html.Child{}))})),
+					html.Span(classed(kit.InspectText, []html.Child{html.Text("Inspect")})),
+				})),
+			})),
+		})),
+		html.Div(classed(kit.Body, []html.Child{html.Div(classed(if tall { kit.DemoTall } else { kit.Demo }, []html.Child{demo}))})),
+	}))
+}

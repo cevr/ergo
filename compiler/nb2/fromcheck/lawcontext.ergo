@@ -1,0 +1,126 @@
+// Member laws under a named context (types.md, Laws 10, Under a
+// context): the law runner's case of a member law under a context of the
+// package under test is the block a user writes, with C { law(inputs) },
+// lowered by the with-lowering itself.
+
+import compiler/check/load
+import compiler/check/modcheck
+import compiler/check/store
+import compiler/nativert
+import compiler/nb2/interp
+import compiler/nb2/mir
+import compiler/syntax
+import dense
+import fs
+import fstest
+import option
+import slices
+
+// ContextLawFunc is the law runner's entry to the with-lowering: the
+// function of one case of the member law lawFn of package lawPkg under
+// the named context name of package pkg. It takes the law's drawn inputs
+// and, last, the runner's TestAmbient when the context's header needs it
+// (the case's folder: the runner binds it), and its body is with name { law(inputs…) }: the context's providers are
+// built in the case's own frame as a with of it builds them (provideAll),
+// so a Ref or a manual clock an entry makes has its cell in the Machine
+// that runs the case, and the law reads its owner from the context in
+// force (bindOwnerCap's parameter). lawFails is the lowered law's fails
+// row, which the case passes on; a failure of the build (a context with
+// a fails header) is the case's failure too, never a refusal. The law's
+// own function is queued (funcRef) for the caller's DrainPending.
+func ContextLawFunc(pb mut Pb, pkg int, name string, lawPkg int, lawFn int, lawFails []int) mir.Func fails Refused {
+	let ld = try typedAt(pb, lawPkg)
+	let f = ld.K.Fns[lawFn]
+	let ops = store.OperandsOf(ld.S, f.Sig)
+	if store.KindOfType(ld.S, f.Sig) != store.KSig || ops.Len() < 3 {
+		return refuse("signature: none")
+	}
+	let role = match dense.Unpack(f.SelfRole) {
+	case option.Some as sr:
+		sr.Value
+	case option.None:
+		return refuse("law: a law under context \(name) has no owner")
+	}
+	let n = ops.Len() - 3
+	let mut fb = try newFb(pb, pkg, 0, []int{}, n)
+	let (file, cd) = try namedContext(pb, &fb, name)
+	fb.file = file
+	let mut args = []int{}
+	for i in 0..n {
+		args = args.Append(newLocal(&fb, try typeIn(pb, lawPkg, ops[i], []int{})))
+	}
+	// A context whose header needs TestAmbient builds its providers from
+	// the runner's: the case takes it as one more parameter, last, bound to
+	// its folder (rows.md, Test's ambient 3 and 4), as a test body does.
+	if try contextNeedsTestAmbient(pb, &fb, file, cd) {
+		try bindTestAmbient(pb, &fb)
+	}
+	fb.result = try typeIn(pb, lawPkg, ops[n], []int{})
+	fb.failset = lawFails
+	fb.open = true
+	try provideAll(pb, &fb, cd.Body, true)
+	let c = try capOf(pb, lawPkg, role)
+	if try lawTakesItsOwner(pb, lawPkg, lawFn, f, c) {
+		match fb.caps.Get(c.key) {
+		case option.Some as l:
+			args = args.Append(l.Value)
+		case option.None:
+			return refuse("with: context \(name) binds no \(c.key)")
+		}
+	}
+	let r = try funcRef(pb, lawPkg, lawFn, []int{})
+	let d = newLocal(&fb, fb.result)
+	let call = mir.Ins{..ins(mir.OCall, d, r, -1, -1), Xs: args}
+	if lawFails.Len() == 0 {
+		emit(&fb, call)
+	} else {
+		let h = handler{node: -1, label: newLabel(&fb), local: newLocal(&fb, failUnion(pb, lawFails)), failset: lawFails, viaWith: false}
+		emit(&fb, mir.Ins{..call, B: h.label, C: h.local})
+		try passOn(pb, &fb, h, option.None)
+	}
+	emit(&fb, ins(mir.ORet, -1, d, -1, -1))
+	mir.Func{..mir.NewFunc(pb.paths[pkg]+"."+name+"$law", fb.params, fb.locals, fb.result, fb.failset, fb.code, fb.labels), MutArgs: slices.Repeat([]bool{false}, fb.params), Pos: fb.pos, CodePos: fb.codePos}
+}
+
+// LawUnderANamedContextBuildsItsProvider: a member law's case under a
+// named context builds the context in its own frame and calls the law,
+// which reads its owner from it: under onFixed (Fixed{base: 9}) the law
+// Above(k) is Next() > k, so 10 > k; under onOpened, whose build fails
+// with Missing, the case fails with Missing, as a with of it does, and is
+// no refusal.
+//
+// Kills mutant 'fromcheck-law-context-build-failure-refused' (the case's
+// function is closed to failures it did not declare, so a build's
+// Missing is "not in the function's fails row" and the case is refused).
+law LawUnderANamedContextBuildsItsProvider(k int) {
+	let src = "type Missing { At int }\n\ntype Counter {\n\tNext() int,\n\n\tlaw Above(k int) { Next() > k },\n}\n\ntype Fixed { base int } implements Counter\n\nfunc Next(f Fixed) int { f.base + 1 }\n\nfunc open(b int) Fixed fails Missing {\n\tif b < 0 {\n\t\tfail Missing{At: b}\n\t}\n\tFixed{base: b}\n}\n\nlet onFixed = context { Counter: Fixed{base: 9} }\n\nlet onOpened = context fails Missing { Counter: try open(-1) }\n\nfunc Main(argc int) int { argc }\n"
+	let mem = fstest.NewMemory()
+	mem.MkdirAll("/std") catch { case fs.Denied | fs.Failed: return false }
+	mem.WriteFile("/std/builtin.ergo", "") catch { case fs.NotFound | fs.Denied | fs.Failed: return false }
+	mem.WriteFile("/std/prelude.ergo", "") catch { case fs.NotFound | fs.Denied | fs.Failed: return false }
+	let parsed = syntax.Parse(src)
+	if parsed.Failed {
+		return false
+	}
+	let pkgs = []modcheck.Pkg{modcheck.Pkg{Path: "m", Dir: "/m", Files: []modcheck.Source{modcheck.Source{Path: "/m/p.ergo", Text: src, Parsed: parsed}}}}
+	with context { fs.Files: mem, modcheck.Expander: modcheck.NoDerives } {
+		let res = modcheck.Diagnose(pkgs, []bool{true}, "/m", "/std", 1, false)
+		let fixed = lawcontextRun(res.Prog, "onFixed", k) catch { case Refused: return false }
+		let opened = lawcontextRun(res.Prog, "onOpened", k) catch { case Refused: return false }
+		fixed.Kind == interp.RValue && (fixed.V.N != 0) == (10 > k) && opened.Kind == interp.RFail
+	}
+}
+
+// lawcontextRun runs law Above of package m under its context name on k.
+func lawcontextRun(p load.Program, name string, k int) interp.Result fails Refused {
+	let mut pb = NewPb(p, true)
+	SetRows(&pb, []nativert.Row{})
+	let at = try pkgIndex(&pb, "m")
+	let lawFn = try selfLawFn(&pb, at, "Above")
+	let lf = try Func(&pb, at, lawFn, []int{})
+	let cf = try ContextLawFunc(&pb, at, name, at, lawFn, lf.Fails)
+	let mut a = try Assemble(&pb)
+	let entry = a.Append(cf)
+	let mut m = interp.New(a.Finish(entry), 100000)
+	interp.Call(&m, entry, []interp.V{interp.IntV(k)})
+}

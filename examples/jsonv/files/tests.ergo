@@ -1,0 +1,51 @@
+// Disk's tests, over an fstest.Memory and a standard input held in
+// memory that drains as the host's does. The Documents law runs over a
+// new Disk for every case.
+
+import core
+import fs
+import fstest
+import io
+import jsonv/app
+import sync
+
+// drained is a standard input that gives its text to the first ReadAll
+// and nothing after, as the host's does.
+type drained { text string, reads sync.Ref[int] } implements io.Stdin
+
+func ReadAll(d drained) string fails io.ReadFailed {
+	let n = sync.Modify(d.reads, func(n int) (int, int) { (n, n + 1) })
+	if n == 0 { d.text } else { "" }
+}
+
+func Lines(d drained) core.Seq[string] { (io.Input{Text: d.text}).Lines() }
+
+func IsTerminal(_ drained) bool { false }
+
+// disk is a Disk over a.json, a directory dir and the standard input
+// text.
+func disk(text string) Disk fails fs.NotFound | fs.Denied | fs.Failed {
+	let files = fstest.NewMemory()
+	try files.WriteFile("a.json", "[1]")
+	try files.MkdirAll("dir")
+	New(files, drained{text: text, reads: sync.NewRef[int](0)})
+}
+
+let onFixture = context fails fs.NotFound | fs.Denied | fs.Failed { app.Documents: try disk("{}") }
+
+// outcome is the text of Read(name), or the failure's name.
+func outcome(d Disk, name string) string {
+	d.Read(name) catch {
+	case app.NoDocument as n:
+		"no document " + n.Name
+	case app.Unreadable as u:
+		"unreadable " + u.Name + ": " + u.Reason
+	}
+}
+
+test ReadsFilesAndStdin {
+	let d = try disk("{}")
+	assert outcome(d, "a.json") == "[1]" && outcome(d, "-") == "{}"
+	assert outcome(d, "b.json") == "no document b.json"
+	assert outcome(d, "dir") == "unreadable dir: is a directory"
+}

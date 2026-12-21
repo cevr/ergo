@@ -1,0 +1,139 @@
+// Who is one of two experiment units that measure on the same host.
+type Who = UnitX{} | UnitY{}
+
+// MeasureAct is one thing that happens to a host's measuring slot: a unit takes it to measure, a unit finishes measuring (its result is recorded only if it still held the slot), a unit's engine stops mid-measure without giving it back, or time passes.
+type MeasureAct = TakeSlot{P Who} | FinishMeasure{P Who} | StopMidMeasure{P Who} | TimePasses{}
+
+// MeasureWorld is one host's measuring slot over two units: the time, who holds the slot (0 none, 1 X, 2 Y) and until when, which unit is measuring, which lost the slot mid-measure, which stopped without giving it back, whether a take ever overrode another holder's slot whose end had passed, and what was recorded: a result measured while another unit measured too, and a result recorded after the other unit stopped and its slot lapsed.
+type MeasureWorld {
+	Now       int,
+	Holder    int,
+	Until     int,
+	MeasX     bool,
+	MeasY     bool,
+	LostX     bool,
+	LostY     bool,
+	StoppedX  bool,
+	StoppedY  bool,
+	Overlap   bool,
+	AfterStop bool,
+	ByLapse   bool,
+}
+
+let SlotTtl = 2
+let SoundSlot = 0
+let UnfencedFinishMutant = 1
+let NeverLapsesMutant = 2
+
+func firstMeasure() MeasureWorld {
+	MeasureWorld{Now: 0, Holder: 0, Until: 0, MeasX: false, MeasY: false, LostX: false, LostY: false, StoppedX: false, StoppedY: false, Overlap: false, AfterStop: false, ByLapse: false}
+}
+
+func idOf(p Who) int {
+	match p {
+	case UnitX:
+		1
+	case UnitY:
+		2
+	}
+}
+
+func measuring(w MeasureWorld, id int) bool { if id == 1 { w.MeasX } else { w.MeasY } }
+
+func setMeasuring(w MeasureWorld, id int, on bool) MeasureWorld {
+	if id == 1 { MeasureWorld{..w, MeasX: on} } else { MeasureWorld{..w, MeasY: on} }
+}
+
+func setLost(w MeasureWorld, id int, on bool) MeasureWorld {
+	if id == 1 { MeasureWorld{..w, LostX: on} } else { MeasureWorld{..w, LostY: on} }
+}
+
+func lost(w MeasureWorld, id int) bool { if id == 1 { w.LostX } else { w.LostY } }
+
+func otherStopped(w MeasureWorld, id int) bool { if id == 1 { w.StoppedY } else { w.StoppedX } }
+
+func measureStep(s MeasureWorld, act MeasureAct, mutant int) Decision[MeasureWorld, string] {
+	let mut w = s
+	match act {
+	case TimePasses:
+		if w.Now >= 4 {
+			return Ignore
+		}
+		w.Now = w.Now + 1
+		return Enter{w}
+	case TakeSlot as t:
+		let id = idOf(t.P)
+		if measuring(w, id) {
+			return Ignore
+		}
+		let held = w.Holder != 0 && w.Holder != id && (w.Now < w.Until || mutant == NeverLapsesMutant)
+		if held {
+			return Ignore
+		}
+		let other = 3 - id
+		if measuring(w, other) {
+			w = setLost(w, other, true)
+		}
+		w.ByLapse = w.ByLapse || (w.Holder != 0 && w.Holder != id)
+		w.Holder = id
+		w.Until = w.Now + SlotTtl
+		return Enter{setMeasuring(w, id, true)}
+	case FinishMeasure as f:
+		let id = idOf(f.P)
+		if !measuring(w, id) {
+			return Ignore
+		}
+		let fenced = w.Holder == id && w.Now < w.Until
+		let recorded = fenced || mutant == UnfencedFinishMutant
+		if recorded && lost(w, id) {
+			w.Overlap = true
+		}
+		if recorded && w.ByLapse && otherStopped(w, id) {
+			w.AfterStop = true
+		}
+		if w.Holder == id {
+			w.Holder = 0
+		}
+		return Enter{setLost(setMeasuring(w, id, false), id, false)}
+	case StopMidMeasure as st:
+		let id = idOf(st.P)
+		if !measuring(w, id) {
+			return Ignore
+		}
+		let n = setLost(setMeasuring(w, id, false), id, false)
+		if id == 1 {
+			return Enter{MeasureWorld{..n, StoppedX: true}}
+		}
+		return Enter{MeasureWorld{..n, StoppedY: true}}
+	}
+}
+
+func noOverlap(w MeasureWorld) bool          { !w.Overlap }
+func overlapped(w MeasureWorld) bool         { w.Overlap }
+func measuredAfterAStop(w MeasureWorld) bool { w.AfterStop }
+
+func measureDesign(s MeasureWorld, a MeasureAct) Decision[MeasureWorld, string] {
+	return measureStep(s, a, SoundSlot)
+}
+func mutUnfencedFinish(s MeasureWorld, a MeasureAct) Decision[MeasureWorld, string] {
+	return measureStep(s, a, UnfencedFinishMutant)
+}
+func mutNeverLapses(s MeasureWorld, a MeasureAct) Decision[MeasureWorld, string] {
+	return measureStep(s, a, NeverLapsesMutant)
+}
+
+// MeasuringSlot is a host's one measuring slot (modules/atlas/pool/measure_slot.ergo): a lease with a holder and an end. A unit takes it to measure; no result is recorded unless its unit still held the slot when the measure ended, so no two recorded results of one host were measured at once; a unit whose engine stopped mid-measure without giving the slot back frees it when its end passes, read at the next taker's call (or by retaking it under its name after a restart), and the other unit then measures and records.
+type MeasuringSlot machine[MeasureWorld, MeasureAct] {
+	initial: firstMeasure(),
+	step:    measureDesign,
+
+	law OneMeasuringRunPerHost always noOverlap,
+	law AStoppedHolderFreesTheSlot sometimes measuredAfterAStop,
+}
+
+// UnfencedFinish is the fault of an engine that records a result without asking whether it still held the slot: a measure that outlasted its slot is recorded while another unit measured.
+type UnfencedFinish machine[MeasureWorld, MeasureAct] {
+	initial: firstMeasure(),
+	step:    mutUnfencedFinish,
+	law Breaks sometimes overlapped,
+}

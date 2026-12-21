@@ -1,0 +1,109 @@
+// Package session is the terminal host's owned screen session (NATIVE-HOSTS;
+// stdlib.md, UI cell host 7): a resource that enters raw termios and
+// pushes the screen modes a program asked for, and that restores both on
+// every exit of its owner's scope. This file is the contract alone; the
+// providers (over std term and io, and over faketerm.FakeTerminal) live in
+// sibling files, and each binds ScreenSession's laws.
+//
+// The modes go on in one order, after raw termios: Kitty keyboard
+// disambiguation, bracketed paste, SGR mouse, focus reports, the hidden
+// cursor, the alternate screen. Close takes them off last-pushed first,
+// then restores termios, once.
+
+import core
+import strings
+
+// MouseLevel is how much of the mouse the terminal reports, always in SGR
+// encoding (?1006): none, presses and releases (?1000), those and drags
+// (?1002), or every motion (?1003).
+type MouseLevel = MouseOff{} | MousePress{} | MouseDrag{} | MouseMotion{}
+
+// ScreenOptions is what a program asks of its screen session.
+type ScreenOptions {
+	AltScreen  bool,
+	HideCursor bool,
+	Mouse      MouseLevel,
+	Focus      bool,
+	Paste      bool,
+	KittyKeys  bool,
+}
+
+// ScreenMode is one pushed screen mode.
+type ScreenMode =
+	| KittyKeys{}
+	| BracketedPaste{}
+	| SgrMouse{Level MouseLevel}
+	| FocusReports{}
+	| HiddenCursor{}
+	| AltScreen{}
+
+// ScreenSession is an open screen session: raw termios and the modes its
+// options asked for, held until Close.
+type ScreenSession {
+	..core.Closer,
+	// Options is what the session was opened with.
+	Options() ScreenOptions,
+	// Active is the modes pushed and not yet popped, in push order.
+	Active() []ScreenMode,
+	// RawDepth is the raw termios entries the session made and has not
+	// restored: 1 while open, 0 after Close.
+	RawDepth() int,
+	// Control is every control sequence the session wrote to the terminal,
+	// in order: its enter sequences and its teardown, never a frame.
+	Control() string,
+
+	// CloseRestoresModesInReverseOrder: Close writes the pop of each active
+	// mode, last-pushed first, and leaves no mode and no raw termios.
+	law CloseRestoresModesInReverseOrder() {
+		let before = Active()
+		let written = Control()
+		Close()
+		Control() == written+teardown(before) && Active().Len() == 0 && RawDepth() == 0
+	},
+
+	// CloseIsIdempotent: a second Close writes nothing and changes nothing.
+	law CloseIsIdempotent() {
+		Close()
+		let written = Control()
+		Close()
+		Control() == written && Active().Len() == 0 && RawDepth() == 0
+	},
+}
+
+// pop is the sequence that takes one mode off.
+func pop(m ScreenMode) string {
+	match m {
+	case KittyKeys:
+		"\x1b[<u"
+	case BracketedPaste:
+		"\x1b[?2004l"
+	case SgrMouse as s:
+		match s.Level {
+		case MouseOff:
+			""
+		case MousePress:
+			"\x1b[?1006l\x1b[?1000l"
+		case MouseDrag:
+			"\x1b[?1006l\x1b[?1002l\x1b[?1000l"
+		case MouseMotion:
+			"\x1b[?1006l\x1b[?1003l\x1b[?1002l\x1b[?1000l"
+		}
+	case FocusReports:
+		"\x1b[?1004l"
+	case HiddenCursor:
+		"\x1b[?25h"
+	case AltScreen:
+		"\x1b[?1049l"
+	}
+}
+
+// teardown is the pops of modes, last-pushed first.
+func teardown(modes []ScreenMode) string {
+	let mut out = strings.NewBuilder()
+	let mut i = modes.Len()
+	for i > 0 {
+		i = i - 1
+		strings.WriteString(&out, pop(modes[i]))
+	}
+	strings.String(out)
+}

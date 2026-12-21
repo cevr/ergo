@@ -1,0 +1,139 @@
+import machines
+type $S = $A{} | $B{}
+type $E = $X{} | $Y{}
+func $step(s $S, e $E) machines.Decision[$S, $S] { machines.Ignore }
+func $st(n int) int { n }
+type $M machine[$S, $E] {
+	step:    $step,
+	initial: $st,
+}
+---
+import machines
+type $S = $A{} | $B{}
+type $E = $X{} | $Y{}
+func $step(s $S, e $E) machines.Decision[$S, $S] { machines.Ignore }
+func $t(s $S) int { 1 }
+type $M machine[$S, $E] {
+	initial: $A,
+	step:    $step,
+	after:   $t,
+}
+---
+import machines
+type $S = $A{} | $B{}
+type $E = $X{} | $Y{}
+func $step(s $S, e $E) machines.Decision[$S, $S] { machines.Ignore }
+func $t(s $S) int { 1 }
+type $M machine[$S, $E] {
+	initial: $A,
+	step:    $step,
+	work:    $t,
+}
+---
+import machines
+type $S = $A{} | $B{}
+type $E = $X{} | $Y{}
+func $step(s $S, e $E) machines.Decision[$S, $S] { machines.Ignore }
+func $t(s $S) int { 1 }
+type $M machine[$S, $E] {
+	initial: $A,
+	step:    $step,
+	exit:    $t,
+}
+---
+import machines
+type $S = $A{} | $B{}
+type $E = $X{} | $Y{}
+type $M machine[$S, $E] {
+	initial: $A,
+	step:    3,
+}
+---
+import machines
+type $S = $A{} | $B{}
+type $E = $X{} | $Y{}
+func $step(s $S, e $E) machines.Decision[$S, $S] defects { machines.Ignore }
+type $M machine[$S, $E] {
+	initial: $A,
+	step:    $step,
+}
+---
+import machines
+type $S = $A{} | $B{}
+type $E = $X{} | $Y{}
+func $step(s $S, e $E) machines.Decision[$S, $S] { machines.Ignore }
+type $M machine[$S, $E] {
+	initial: $A,
+	step:    $step,
+	law $L always nope,
+}
+---
+import machines
+type $S = $A{} | $B{}
+type $E = $X{} | $Y{}
+func $step(s $S, e $E) machines.Decision[$S, $S] { machines.Ignore }
+let $v = 1
+type $M machine[$S, $E] {
+	initial: $A,
+	step:    $step,
+	law $L always $v,
+}
+---
+import machines
+import strings
+type $S = $A{} | $B{}
+type $E = $X{} | $Y{}
+func $step(s $S, e $E) machines.Decision[$S, $S] { machines.Ignore }
+extern go strings.HasPrefix func $hp(s $S) bool
+type $M machine[$S, $E] {
+	initial: $A,
+	step:    $step,
+	law $L always $hp,
+}
+---
+import machines
+type $S = $A{} | $B{}
+type $E = $X{} | $Y{}
+func $step(s $S, e $E) machines.Decision[$S, $S] { machines.Ignore }
+func $p(n int) bool { true }
+type $M machine[$S, $E] {
+	initial: $A,
+	step:    $step,
+	law $L always $p,
+}
+---
+import machines
+type $S = $A{} | $B{}
+type $E = $X{} | $Y{}
+func $step(s $S, e $E) machines.Decision[$S, $S] { machines.Ignore }
+func $p(s $S) bool { true }
+type $M machine[$S, $E] {
+	initial: $A,
+	step:    $step,
+	fair weak $A,
+	law $L always $p,
+}
+---
+import machines
+type $S = $A{} | $B{}
+type $E = $X{} | $Y{}
+func $step(s $S, e $E) machines.Decision[$S, $S] { machines.Ignore }
+func $p(s $S) bool { true }
+type $M machine[$S, $E] {
+	initial: $A,
+	step:    $step,
+	fair weak $X,
+	fair weak $X,
+	law $L always $p,
+}
+---
+import machines
+type $S = $A{} | $B{}
+type $E = $X{} | $Y{}
+func $step(s $S, e $E) machines.Decision[$S, $S] { machines.Ignore }
+type $M machine[$S, $E] {
+	initial: $A,
+	step:    $step,
+	law $L reaches $X,
+}
+

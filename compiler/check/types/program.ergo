@@ -1,0 +1,516 @@
+// This file is S3t's half of a package's frozen interface (capstone
+// S3c2's import references): what an importer reads of the types of the
+// package an XRef names. A package task computes it once its imports'
+// are done, as S3c2's waves freeze stores.
+
+import compiler/check/store
+import compiler/syntax
+import dense
+import option
+import slices
+import strings
+
+// IfaceDecl is one declaration of a package, by its index in the store:
+// its name, whether it is a type, the solved kinds of its bracket
+// parameters (none for a non-generic one), a union's variants (decl
+// indices; none for any other type), a generic union's VariantParams
+// (the parameter indexes each variant takes), and, for an alias (types.md, Unions
+// 7), its target's text and sort key as its package resolves it. An
+// importer reads an alias as that text: its target may name a package
+// the importer does not import, which no XRef of the importer names.
+// Harness is the H of an operation type's harness member `test H` of
+// the shape (harness.ergo), else "": an importer's test body may need it.
+// Extern is whether the declaration is a function whose body the host
+// gives (an extern, on any host route): an importer reads whether a
+// reference to it may be a value (grammar.md, Extern); for a type, whether
+// it is an `extern c` opaque type, a handle an extern c signature admits
+// (interop.md, C interop: extern c, Types). Generic is whether
+// the declaration is a function with bracket parameters.
+type IfaceDecl { Name string, Type bool, Kinds []int, Variants []int, VarArgs [][]int, Alias bool, Print string, Key string, Harness string, Extern bool, Generic bool }
+
+// Iface is a package's types as its importers read them: its path, the
+// name its types print with (its path's last element), and its
+// declarations in the store's order. Reexports is its type names that an
+// `// ergo:alias T` directive makes the prelude's T, which its store does
+// not declare (decl.go aliasDirective): io.Console is Console.
+type Iface { Path string, Name string, Decls []IfaceDecl, Types store.Store, Roles []Role, Claims [][]store.ClaimLayout, Foreign []Foreign, Refs []RoleRef, Reexports []Reexport, Reach []Foreign, ReachRoles []string }
+
+// Reexport is a type name Name of a package that is the prelude's Target,
+// and Target's parameter kinds (none for a non-generic one): an importer
+// writes q.Name[…] with them (ExtOf), as the Go checker reads the alias.
+type Reexport { Name string, Target string, Kinds []int }
+
+// Reexports is the type names of files that an alias directive re-exports,
+// exported for the evaluator's type registration (eval registerDepTypeNames).
+func Reexports(files []syntax.Parsed) []Reexport {
+	let mut out = []Reexport{}
+	for p in files {
+		if p.Failed {
+			continue
+		}
+		for d in topDecls(p) {
+			if syntax.KindOf(p.Tree, d) != syntax.KTypeDecl {
+				continue
+			}
+			let td = syntax.TypeDeclOf(p.Tree, d)
+			// Read by position, so that the `//` and the `///` form answer
+			// alike (DirectiveAbove).
+			match syntax.DirectiveAbove(p, syntax.NodePos(p, d), "ergo:alias") {
+			case option.Some{target}:
+				if target != "" {
+					out = out.Append(Reexport{Name: nameText(p, td.Name), Target: target, Kinds: []int{}})
+				}
+			case option.None:
+			}
+		}
+	}
+	out
+}
+
+// DirectivesReadAlikeInBothForms: a type or a function T under seed n's
+// directive lines (`// ergo:alias Al`, `// ergo:was Old` and a lint line,
+// each by n, in either order), in the `//` form and the `///` form
+// (directiveForms): reexports and Replacement read each the same in both,
+// and as written.
+law DirectivesReadAlikeInBothForms(n int) {
+	let m = (n%1000 + 1000) % 1000
+	let all = []string{"// ergo:alias Al", "// ergo:was Old", "// ergo-lint-disable-next-line no-comments"}
+	let mut dirs = []string{}
+	for i in 0..3 {
+		let j = if m/16%2 == 1 { 2 - i } else { i }
+		if m/pow2(j)%2 == 1 {
+			dirs = dirs.Append(all[j])
+		}
+	}
+	let isType = m/8%2 == 1
+	let decl = if isType { "type T {}\n" } else { "func T() int { 1 }\n" }
+	let alias = isType && m%2 == 1
+	let mut ok = true
+	for p in directiveForms(m, dirs, decl) {
+		let re = Reexports([]syntax.Parsed{p})
+		ok = ok && !p.Failed && re.Len() == (if alias { 1 } else { 0 }) && (!alias || re[0].Name == "T" && re[0].Target == "Al")
+		ok = ok && Replacement([]syntax.Parsed{p}, "Old") == (if m/2%2 == 1 { "T" } else { "" })
+	}
+	ok
+}
+
+func pow2(j int) int { if j == 0 { 1 } else { 2 * pow2(j-1) } }
+
+// directiveForms is declaration decl under the directive lines dirs in
+// the two forms of seed m: the `//` form (prose, a bare `//` line by m
+// and the directives, one group) and the `///` form (a doc string, then
+// the directive lines), after an earlier declaration by m.
+func directiveForms(m int, dirs []string, decl string) []syntax.Parsed {
+	let lead = if m/64%2 == 1 { "let Z = 1\n\n" } else { "" }
+	let below = strings.Join(dirs, "\n") + (if dirs.Len() > 0 { "\n" } else { "" }) + decl
+	[]syntax.Parsed{syntax.Parse(lead + "// Prose.\n" + (if m/128%2 == 1 { "//\n" } else { "" }) + below), syntax.Parse(lead + "/// Prose.\n" + below)}
+}
+
+// EmptyIface is the interface of an import the program does not hold.
+func EmptyIface(path string) Iface {
+	Iface{Path: path, Name: lastOf(path), Decls: []IfaceDecl{}, Types: store.New(path, []string{}), Roles: []Role{}, Claims: [][]store.ClaimLayout{}, Foreign: []Foreign{}, Refs: []RoleRef{}, Reexports: []Reexport{}, Reach: []Foreign{}, ReachRoles: []string{}}
+}
+
+// IdentityIfaces is ifaces keeping only Path, Name and each declaration's
+// Name for DepIdentity.
+func IdentityIfaces(ifaces []Iface) []Iface {
+	let empty = store.New("", []string{})
+	let mut out = []Iface{}
+	for ifc in ifaces {
+		let mut ds = []IfaceDecl{}
+		for d in ifc.Decls {
+			ds = ds.Append(IfaceDecl{Name: d.Name, Type: false, Kinds: []int{}, Variants: []int{}, VarArgs: [][]int{}, Alias: false, Print: "", Key: "", Harness: "", Extern: false, Generic: false})
+		}
+		out = out.Append(Iface{Path: ifc.Path, Name: ifc.Name, Decls: ds, Types: empty, Roles: []Role{}, Claims: [][]store.ClaimLayout{}, Foreign: []Foreign{}, Refs: []RoleRef{}, Reexports: []Reexport{}, Reach: []Foreign{}, ReachRoles: []string{}})
+	}
+	out
+}
+
+// reexportKinds is rs, each with its target's kinds in ext.
+func reexportKinds(rs []Reexport, ext []Ext) []Reexport {
+	slices.Transform(rs, func(r Reexport) Reexport {
+		let mut ks = []int{}
+		for e in ext {
+			if e.Head == r.Target {
+				ks = e.Kinds
+				break
+			}
+		}
+		Reexport{..r, Kinds: ks}
+	})
+}
+
+func lastOf(path string) string { path[strings.LastIndex(path, "/")+1 : path.Len()] }
+
+// Interface is the interface of the package whose store bind.Collect
+// built from files, its kinds solved; ext, foreign and deps are what its
+// declarations resolve against (Env).
+func Interface(s store.Store, files []syntax.Parsed, kinds Kinds, ext []Ext, foreign []Foreign, deps []Iface) Iface {
+	let mut pool = s
+	let table = WithAliases(foreign, s, deps)
+	let names = Names{Params: []string{}, Foreign: table, Pkg: lastOf(store.PathOf(s)), Deps: deps}
+	let mut ds = []IfaceDecl{}
+	for i in 0..store.NumDecls(s) {
+		let d = store.DeclAt(s, i)
+		let name = store.DeclText(s, i)
+		let isType = store.KindName(int(store.DeclOf(s, d).Kind)) == "type"
+		let mut ks = []int{}
+		let mut vs = []int{}
+		let mut vps = [][]int{}
+		let mut alias = false
+		let mut print = ""
+		let mut key = ""
+		let mut harness = ""
+		if isType {
+			for j, n in kinds.Names {
+				if n == name {
+					ks = kinds.Of[j]
+				}
+			}
+			match aliasTarget(s, d, files) {
+			case option.Some[AliasOf] as a:
+				alias = true
+				let env = NewEnv(s, files, a.Value.p, []string{}, kinds, ext, table, deps)
+				let t = named(&pool, env, HLocal{Decl: d, Name: name})
+				print = Text(pool, names, t)
+				key = sortKey(pool, names, t)
+			case option.None:
+			}
+			vs = variantDecls(s, files, d)
+			vps = if vs.Len() > 0 { VariantParams(s, files, d) } else { [][]int{} }
+			harness = Harness(files, name)
+		}
+		let (hostBody, generic) = funcShape(s, d, files)
+		ds = ds.Append(IfaceDecl{Name: name, Type: isType, Kinds: ks, Variants: vs, VarArgs: vps, Alias: alias, Print: print, Key: key, Harness: harness, Extern: hostBody, Generic: generic})
+	}
+	let mut roles = []Role{}
+	let mut claims = [][]store.ClaimLayout{}
+	if files.Len() > 0 {
+		let env = NewEnv(s, files, files[0], []string{}, kinds, ext, table, deps)
+		roles = Roles(&pool, env)
+		claims = LocalClaimLayouts(&pool, env, roles)
+		ImportFunctionClaims(&pool, deps, table)
+		if HasFunctionClaims(files) {
+			FunctionClaimFacts(&pool, env, roles, SolveFuncKinds(s, files, ext, kinds))
+		}
+	}
+	Iface{Path: store.PathOf(s), Name: lastOf(store.PathOf(s)), Decls: ds, Types: pool, Roles: roles, Claims: claims, Foreign: table, Refs: RoleRefs(pool, deps, roles, claims), Reexports: reexportKinds(Reexports(files), ext), Reach: reachOf(deps), ReachRoles: reachRolesOf(deps)}
+}
+
+// variantDecls is the variants of the non-generic union d as decl
+// indices: an inline variant's, or a member written as a local type's
+// name. A member of any other form leaves the union unexpanded (none).
+func variantDecls(s store.Store, files []syntax.Parsed, d dense.ID[store.Decl]) []int {
+	let mut out = []int{}
+	match unionSpec(s, files, d) {
+	case option.Some[UnionSpec] as u:
+		for m in u.Value.members {
+			let name = match syntax.ViewOf(u.Value.p.Tree, m) {
+			case syntax.VariantSpec as vs:
+				nameText(u.Value.p, vs.Name)
+			case syntax.Name:
+				nameText(u.Value.p, m)
+			case syntax.IndexExpr as ix:
+				nameText(u.Value.p, ix.X)
+			case _:
+				return []int{}
+			}
+			match store.Lookup(s, name) {
+			case option.Some[dense.ID[store.Decl]] as v:
+				out = out.Append(dense.Index(v.Value))
+			case option.None:
+				return []int{}
+			}
+		}
+	case option.None:
+	}
+	out
+}
+
+// importDep is the interface the import q of s names in file p, and its
+// place in s's import list plus one; none when q is no Ergo import of s.
+// Imports are a file's (the Go checker's file scope): two files may bind
+// one name to two packages (import daemon …/atlas/serve beside import
+// …/api/serve in one file, import …/atlas/serve in another), so the file's
+// own import decides; the package scope's binding is the fallback.
+func importDep(s store.Store, p syntax.Parsed, deps []Iface, q string) option.Option[int] {
+	if !p.Failed {
+		let path = ImportPath(p, q)
+		if path != "" {
+			let at = store.ImportIndex(s, path)
+			if at >= 0 && at < deps.Len() {
+				return option.Some[int]{Value: at + 1}
+			}
+		}
+	}
+	match store.Lookup(s, q) {
+	case option.Some[dense.ID[store.Decl]] as d:
+		if store.KindName(int(store.DeclOf(s, d.Value).Kind)) != "pkg" {
+			return option.None
+		}
+		let imp = store.ImportOf(s, d.Value)
+		if imp == 0 || imp > deps.Len() { option.None } else { option.Some[int]{Value: imp} }
+	case option.None:
+		option.None
+	}
+}
+
+// declOf is the index of the exported type declaration name of dep, or
+// -1 (an XRef names no other; C0/plan.md §4).
+func declOf(dep Iface, name string) int {
+	if name.Len() == 0 || name[0] < 65 || name[0] > 90 {
+		return -1
+	}
+	for i, d in dep.Decls {
+		if d.Name == name && d.Type {
+			return i
+		}
+	}
+	-1
+}
+
+// ImportRef is the reference s makes to the exported type name of its
+// import at path: the import's place in s's import list plus one, and
+// the type's index in its interface (deps, in that list's order). None
+// when path is no import of s, or name no exported type of it that is no
+// alias (an alias reads as its target's text, AliasEntries).
+func ImportRef(s store.Store, deps []Iface, path string, name string) option.Option[store.XRef] {
+	for j, p in store.ImportPaths(s) {
+		if p != path || j >= deps.Len() {
+			continue
+		}
+		let i = declOf(deps[j], name)
+		if i < 0 || deps[j].Decls[i].Alias {
+			return option.None
+		}
+		return option.Some[store.XRef]{Value: store.XRef{Import: uint32(j + 1), Decl: uint32(i)}}
+	}
+	option.None
+}
+
+// AliasEntries is the foreign table's rows for the exported aliases of
+// s's Ergo imports, by the import's local name: each reads as its
+// target's text (IfaceDecl).
+func AliasEntries(s store.Store, deps []Iface) []Foreign {
+	let mut out = []Foreign{}
+	for i in 0..store.NumDecls(s) {
+		let d = store.DeclAt(s, i)
+		if store.KindName(int(store.DeclOf(s, d).Kind)) != "pkg" {
+			continue
+		}
+		let imp = store.ImportOf(s, d)
+		if imp == 0 || imp > deps.Len() {
+			continue
+		}
+		let dep = deps[imp-1]
+		for x in dep.Decls {
+			if x.Alias && declOf(dep, x.Name) >= 0 {
+				out = out.Append(Foreign{Qual: store.DeclText(s, i), Name: x.Name, Arity: 0, Path: dep.Path, Print: x.Print, Key: x.Key, Variants: []int{}, VarArgs: [][]int{}})
+			}
+		}
+	}
+	out
+}
+
+// WithAliases is foreign followed by AliasEntries(s, deps).
+func WithAliases(foreign []Foreign, s store.Store, deps []Iface) []Foreign {
+	let mut out = foreign
+	for x in AliasEntries(s, deps) {
+		out = out.Append(x)
+	}
+	out
+}
+
+// reachOf is the foreign rows of the types deps declare and of the
+// types they reach in turn (each dep's Reach): the closure of the
+// packages below this one, each block of one package's rows with its
+// unions' variants by their index in the block. An importer of this
+// package that does not import those packages names their types by
+// these rows (WithReach), as the Go checker types b.F() of type a.A in a
+// package that imports b and not a, at any depth.
+// reachRolesOf is the keys (path.Name) of the operation types in the
+// closure below this package: a reached row (reachOf) names no role, and
+// an importer that meets one only through its imports' imports reads it
+// as an operation type by its key (expr isRoleType).
+func reachRolesOf(deps []Iface) []string {
+	let mut out = []string{}
+	for d in deps {
+		if d.Path == "prelude" {
+			continue
+		}
+		for r in d.Roles {
+			let key = d.Path + "." + r.Name
+			if !slices.Contains(out, key) {
+				out = out.Append(key)
+			}
+		}
+		for key in d.ReachRoles {
+			if !slices.Contains(out, key) {
+				out = out.Append(key)
+			}
+		}
+	}
+	out
+}
+
+func reachOf(deps []Iface) []Foreign {
+	let mut out = []Foreign{}
+	for d in deps {
+		if d.Path == "prelude" || hasPath(out, d.Path) {
+			continue
+		}
+		let mut at = slices.Repeat([]int{-1}, d.Decls.Len())
+		let mut n = 0
+		for j, x in d.Decls {
+			if x.Type && !x.Alias {
+				at[j] = n
+				n = n + 1
+			}
+		}
+		for x in d.Decls {
+			if !x.Type || x.Alias {
+				continue
+			}
+			let mut vs = []int{}
+			for v in x.Variants {
+				if v >= 0 && v < at.Len() && at[v] >= 0 {
+					vs = vs.Append(at[v])
+				}
+			}
+			out = out.Append(Foreign{Qual: "@" + d.Path, Name: x.Name, Arity: x.Kinds.Len(), Path: d.Path, Print: d.Name + "." + x.Name, Key: d.Path + "." + x.Name, Variants: vs, VarArgs: KeptParams(x, at)})
+		}
+	}
+	// And what each dep reaches, block by block (its variants stay
+	// block-local).
+	for d in deps {
+		let mut i = 0
+		for i < d.Reach.Len() {
+			let path = d.Reach[i].Path
+			let mut end = i
+			for end < d.Reach.Len() && d.Reach[end].Path == path {
+				end = end + 1
+			}
+			if !hasPath(out, path) {
+				for f in d.Reach[i:end] {
+					out = out.Append(f)
+				}
+			}
+			i = end
+		}
+	}
+	out
+}
+
+// WithReach is foreign with the rows of the packages its imports read
+// and s does not (Iface Reach): one block for each such package, its
+// variants moved to their place in the table.
+func WithReach(foreign []Foreign, s store.Store, deps []Iface) []Foreign {
+	let mut out = foreign
+	let own = store.ImportPaths(s)
+	for d in deps {
+		let mut i = 0
+		for i < d.Reach.Len() {
+			let path = d.Reach[i].Path
+			let mut end = i
+			for end < d.Reach.Len() && d.Reach[end].Path == path {
+				end = end + 1
+			}
+			if path != store.PathOf(s) && !slices.Contains(own, path) && !hasPath(out, path) {
+				let base = out.Len()
+				for f in d.Reach[i:end] {
+					let mut vs = []int{}
+					for v in f.Variants {
+						vs = vs.Append(base + v)
+					}
+					out = out.Append(Foreign{..f, Variants: vs})
+				}
+			}
+			i = end
+		}
+	}
+	out
+}
+
+func hasPath(foreign []Foreign, path string) bool {
+	for f in foreign {
+		if f.Path == path {
+			return true
+		}
+	}
+	false
+}
+
+// ExtOf is the kinds of the generic types s's Ergo imports declare, by
+// head as written (q.Name), for the kinds solve.
+func ExtOf(s store.Store, deps []Iface) []Ext {
+	let mut out = []Ext{}
+	for i in 0..store.NumDecls(s) {
+		let d = store.DeclAt(s, i)
+		if store.KindName(int(store.DeclOf(s, d).Kind)) != "pkg" {
+			continue
+		}
+		let imp = store.ImportOf(s, d)
+		if imp == 0 || imp > deps.Len() {
+			continue
+		}
+		for x in deps[imp-1].Decls {
+			if x.Type && x.Kinds.Len() > 0 && declOf(deps[imp-1], x.Name) >= 0 {
+				out = out.Append(Ext{Head: store.DeclText(s, i) + "." + x.Name, Kinds: x.Kinds})
+			}
+		}
+		// A name an alias directive re-exports is generic with its
+		// target's kinds (machines.Machine[S, E, O, F, R, W]).
+		for r in deps[imp-1].Reexports {
+			if r.Kinds.Len() > 0 {
+				out = out.Append(Ext{Head: store.DeclText(s, i) + "." + r.Name, Kinds: r.Kinds})
+			}
+		}
+	}
+	out
+}
+
+func funcShape(s store.Store, d dense.ID[store.Decl], files []syntax.Parsed) (bool, bool) {
+	let row = store.DeclOf(s, d)
+	if int(row.File) >= files.Len() {
+		return (false, false)
+	}
+	let p = files[int(row.File)]
+	let root = syntax.Root(p.Tree)
+	if syntax.KindOf(p.Tree, root) != syntax.KFile {
+		return (false, false)
+	}
+	let decls = syntax.FileOf(p.Tree, root).Decls
+	let n = syntax.Len(decls)
+	let mut lo = 0
+	let mut hi = n
+	for lo < hi {
+		let mid = (lo + hi) / 2
+		if dense.Index(syntax.Item(p.Tree, decls, mid)) < int(row.Node) {
+			lo = mid + 1
+		} else {
+			hi = mid
+		}
+	}
+	if lo == n {
+		return (false, false)
+	}
+	match syntax.ViewOf(p.Tree, syntax.Item(p.Tree, decls, lo)) {
+	case syntax.FuncDecl as fd:
+		if dense.Index(fd.Name) != int(row.Node) {
+			return (false, false)
+		}
+		(isSome(dense.Unpack(fd.Extern)), isSome(dense.Unpack(fd.TypeParams)))
+	case syntax.TypeDecl as td:
+		if dense.Index(td.Name) != int(row.Node) {
+			return (false, false)
+		}
+		match dense.Unpack(td.Extern) {
+		case option.Some{Value: x}:
+			(syntax.ExternIsC(p.Tree, x), false)
+		case option.None:
+			(false, false)
+		}
+	case _:
+		(false, false)
+	}
+}

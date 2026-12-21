@@ -1,0 +1,25 @@
+import json
+import strconv
+import strings
+
+// OpenEvalLimitsAndEmptyAttachRoundTrip: an open line's limits.heapBytes
+// reaches OpenFrame.HeapBytes, an eval line's limits.outputChars reaches
+// EvalFrame.Given.OutputChars, and Line writes "attached" only when the ended
+// frame attached a path.
+law OpenEvalLimitsAndEmptyAttachRoundTrip(heap int where 1 <= heap && heap <= 1048576, outChars int where 1 <= outChars && outChars <= 65536) {
+	let openOk = match ReadHost("{\"type\":\"open\",\"session\":\"s\",\"clock\":1,\"seed\":2,\"limits\":{\"heapBytes\":" + strconv.Itoa(heap) + "}}") {
+	case OpenFrame as f:
+		f.HeapBytes == int64(heap)
+	case EvalFrame, ResultFrame, CutFrame, ReplayFrame, SnapshotFrame, RestoreFrame, CloseFrame, BadFrame:
+		false
+	}
+	let evalOk = match ReadHost("{\"type\":\"eval\",\"cell\":\"c\",\"code\":\"return 1\",\"limits\":{\"outputChars\":" + strconv.Itoa(outChars) + "}}") {
+	case EvalFrame as e:
+		e.Given.OutputChars == outChars
+	case OpenFrame, ResultFrame, CutFrame, ReplayFrame, SnapshotFrame, RestoreFrame, CloseFrame, BadFrame:
+		false
+	}
+	let empty = Line(Frame{Seq: 1, Cell: "c", Event: Ended{Ok: true, Value: json.Null, Values: []json.Value{}, Bindings: []string{}, Lost: []string{}, Attached: []string{}}})
+	let attached = Line(Frame{Seq: 1, Cell: "c", Event: Ended{Ok: true, Value: json.Null, Values: []json.Value{}, Bindings: []string{}, Lost: []string{}, Attached: []string{"/w/a.png"}}})
+	openOk && evalOk && !strings.Contains(empty, "\"attached\"") && strings.Contains(attached, "\"attached\":[\"/w/a.png\"]")
+}

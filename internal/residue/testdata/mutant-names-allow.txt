@@ -1,0 +1,94 @@
+# Names after "mutant" in a test comment that are no ledger row
+# (TestCommentsNameLedgerRows; batch 18 verify M4). A row is `path<TAB>name`.
+# The test fails on a name no row covers and on a row that covers nothing,
+# so the list only shrinks: repair a stale name by naming the ledger row,
+# adding the row, or dropping the claim, then remove its row here.
+# At the rule's start (wf10 FK, 2026-11-13) these 70 were listed unsorted:
+# most are stale or never-added mutant names (the test claims a mutant no
+# ledger holds); some are hyphenated prose in a sentence that says mutant.
+
+internal/proclimit/bound_linux_test.go	batch-12
+internal/residue/runtime_waits_test.go	mk1-residue-skips-literals
+internal/stage0/check/arrays_test.go	array-const-index-off-by-one
+internal/stage0/check/arrays_test.go	array-empty-literal-invents
+internal/stage0/check/arrays_test.go	array-len-ignored-in-identity
+internal/stage0/check/arrays_test.go	array-literal-count-unchecked
+internal/stage0/check/arrays_test.go	array-slice-bound-unchecked
+internal/stage0/check/callsite_test.go	site-any-final-type
+internal/stage0/check/contextvalues_test.go	context-literal-admitted
+internal/stage0/check/contextvalues_test.go	missing-capability
+internal/stage0/check/contextvalues_test.go	row-parameter
+internal/stage0/check/contextvalues_test.go	value-missing-cap-unchecked
+internal/stage0/check/contextvalues_test.go	value-owns-close
+internal/stage0/check/contextvalues_test.go	value-row-param-built
+internal/stage0/check/durable_test.go	dh1-checker-newhost-refused
+internal/stage0/check/extern_test.go	own-check-15
+internal/stage0/check/extern_test.go	standard-library
+internal/stage0/check/pattern_ownership_model_test.go	po1-plan
+internal/stage0/check/script_test.go	script-func-param-admitted
+internal/stage0/check/script_test.go	script-implements-any
+internal/stage0/check/script_test.go	script-literal-fields-admitted
+internal/stage0/check/script_test.go	script-noncap-admitted
+internal/stage0/check/script_test.go	script-task-admitted
+internal/stage0/check/script_test.go	script-typeparam-admitted
+internal/stage0/lower/eval_agreement_test.go	eval-model-shared-drift
+internal/stage0/lower/eval_agreement_test.go	paired-mutant
+internal/stage0/lower/json_fields_test.go	g3-wrap
+internal/stage0/lower/json_value_test.go	g4-peek
+internal/stage0/lower/json_value_test.go	g4-replay-tag
+internal/stage0/lower/law_run_test.go	same-kind
+internal/stage0/lower/pure_protocol_test.go	own-lower-2
+internal/stage0/lower/refine_test.go	error-type
+internal/stage0/lower/script_test.go	script-defect-text
+internal/stage0/lower/script_test.go	script-fallible-noresult-unanswered
+internal/stage0/lower/stage4_refusals_test.go	existing-52
+internal/stage0/lower/stage4_refusals_test.go	existing-53
+internal/stage0/lower/std_lets_test.go	user-file
+internal/stage0front/evaluate_test.go	eval-bypassed
+runtime/rt/idle_test.go	idle-tie-fix-removed
+runtime/v1/actor_trace_child_test.go	child-started
+runtime/v1/http/http_network_test.go	fixed-origin
+runtime/v1/http/http_sink_test.go	eager-file
+runtime/v1/http/http_sink_test.go	empty-file
+runtime/v1/http/http_sink_test.go	fixed-origin
+runtime/v1/http/http_sink_test.go	open-failure
+runtime/v1/http/http_test.go	keep-alive
+runtime/v1/moves_test.go	non-generic
+runtime/v1/redacted/redacted_test.go	bad-verb
+runtime/v1/rpc/rpc_test.go	rchk-m1
+runtime/v1/rpc/rpc_test.go	re-typed
+runtime/v1/rpc/rpc_test.go	rpc-m1
+runtime/v1/rpc/rpc_test.go	rpc-m2
+runtime/v1/rpc/rpc_test.go	rpc-m3
+runtime/v1/rpc/rpc_test.go	rpc-m5
+runtime/v1/stopwins_test.go	stop-wins
+runtime/v1/sync_test.go	non-atomic
+scripts/gate/main_tier_test.go	gate-shard
+scripts/mutants/memory_test.go	span-queue
+scripts/mutants/runner_test.go	string-literal
+# Added by the batch-21 integration (I21, 2026-11-15): names in comments of
+# units developed beside the rule; their owners repair them.
+cmd/ergo/own_growth_linux_test.go	hand-over
+cmd/ergo/own_growth_linux_test.go	own-consume
+cmd/ergo/own_growth_linux_test.go	own-lineage
+internal/stage0/check/work_test.go	row-value
+internal/stage0/lower/copy_growth_test.go	move-out
+internal/stage0/lower/json_fields_test.go	g3-comma
+internal/stage0/lower/values_probe_test.go	t5-25
+internal/stage0/lower/wireform_test.go	user-owned
+internal/stage0/lower/wiretext_property_test.go	non-constant
+internal/stage0/stdlib/copy_test.go	keeps-drain-read-by-name
+internal/stage0front/load_test.go	door-names-no-line
+internal/toolchain/inert_test.go	irt-patch-active-without-ergoir
+scripts/mutants/runner_test.go	fu-mutants-xpkg
+internal/residue/ergo_cache_test.go	cache-bound-tests-share-user-cache
+internal/stage0/check/conflicted_slots_test.go	t6-6
+internal/stage0/check/explicit_test.go	two-site
+internal/stage0/check/round15_test.go	t6-2
+internal/stage0/check/widen_unknown_test.go	in-process
+internal/stage0/check/widen_unknown_test.go	t6-8-negate-if-typeops
+internal/stage0/lower/free_func_test.go	method-on-runtime-record
+internal/stage0/lower/law_run_test.go	relneeds-drop-as-close
+internal/stage0/lower/law_run_test.go	relneeds-parts-ignored
+internal/stage0front/lawverdicts_test.go	check-time
+runtime/v1/stdout_test.go	sb8-no-flush-run

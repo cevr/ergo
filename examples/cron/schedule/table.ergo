@@ -1,0 +1,63 @@
+import cron
+import slices
+import strings
+
+// BadLine is a line of a table that is not a job: its number, from 1, its
+// text, and why.
+type BadLine { Line int, Text string, Reason string }
+
+// ParseTable reads a table of jobs, one per line: an expression (five
+// fields or a macro), then the job's name, the rest of the line. A blank
+// line, and a line that starts with #, is no job.
+func ParseTable(text string) []Job fails BadLine {
+	let mut jobs = []Job{}
+	for i, raw in strings.Split(text, "\n") {
+		let line = strings.TrimSpace(raw)
+		if line == "" || strings.HasPrefix(line, "#") {
+			continue
+		}
+		let words = strings.Fields(line)
+		let n = if strings.HasPrefix(line, "@") { 1 } else { 5 }
+		if words.Len() <= n {
+			return BadLine{Line: i + 1, Text: line, Reason: "no job name after the expression"}
+		}
+		let expr = strings.Join(slices.Slice(words, 0, n), " ")
+		let e = cron.Parse(expr) catch {
+		case cron.FieldCount as f:
+			return BadLine{Line: i + 1, Text: line, Reason: "\(f.Got) fields, not 5"}
+		case cron.BadValue as b:
+			return BadLine{Line: i + 1, Text: line, Reason: "\(b.Field): no value \(b.Text)"}
+		case cron.OutOfRange as o:
+			return BadLine{Line: i + 1, Text: line, Reason: "\(o.Field): \(o.Value) is not in \(o.Min)-\(o.Max)"}
+		case cron.BadStep as s:
+			return BadLine{Line: i + 1, Text: line, Reason: "\(s.Field): bad step \(s.Text)"}
+		case cron.BadRange as r:
+			return BadLine{Line: i + 1, Text: line, Reason: "\(r.Field): range \(r.From)-\(r.To) ends before it starts"}
+		}
+		jobs = jobs.Append(Job{Name: strings.Join(slices.Slice(words, n, words.Len()), " "), When: e})
+	}
+	jobs
+}
+
+// ABadLineNamesItsNumber: a line ParseTable refuses is named by its number,
+// from 1, whatever comment, blank and job lines come before it, with its
+// own text and the reason of its failure.
+law ABadLineNamesItsNumber(pad uint8, pick uint8) {
+	let lines = []string{"0 3 * *", "61 3 * * * a", "@weekly", "@often job", "* 5-1 * * * a"}
+	let reasons = []string{"no job name after the expression", "minute: 61 is not in 0-59", "no job name after the expression", "1 fields, not 5", "hour: range 5-1 ends before it starts"}
+	let fillers = []string{"# a comment", "", "0 3 * * * a good job"}
+	let k = int(pick % 5)
+	let n = int(pad % 8)
+	let mut text = ""
+	let mut i = 0
+	for i < n {
+		text = text + fillers[i%3] + "\n"
+		i = i + 1
+	}
+	text = text + lines[k] + "\n0 4 * * * after\n"
+	let _ = ParseTable(text) catch {
+	case BadLine as b:
+		return b.Line == n+1 && b.Text == lines[k] && b.Reason == reasons[k]
+	}
+	false
+}

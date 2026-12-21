@@ -1,0 +1,23 @@
+// Rift's registry that is not there (the ledger's wg6-rift-unread-runs),
+// on the memory providers: a missing registry file is work.RiftUnread
+// naming it, decided before sqlite3 is asked to read it.
+
+import option
+import github.com/cevr/ergo/modules/work/work
+
+// MissingRiftRegistryFailsRiftUnread: adopt-rift over a registry that is
+// not there fails with work.RiftUnread naming the file it looked for and
+// why, rather than asking sqlite3 to read a file that is not there (its
+// answer would be RiftUnread too, for another reason). The disk is an
+// fstest.Memory holding no such file.
+law MissingRiftRegistryFailsRiftUnread(k int where 0 <= k && k <= 3) {
+	let w = try world(true)
+	let file = "/missing/r\(k).json"
+	let _ = w.tool.AdoptRift(work.RiftOptions{Registry: option.Some[string]{Value: file}}) catch {
+	case work.RiftUnread as u:
+		return u.Registry == file && u.Why == "no such file"
+	case work.Unkept | work.VcsFailed | work.NoBase | work.Locked:
+		return false
+	}
+	false
+}

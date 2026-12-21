@@ -1,0 +1,7 @@
+let $a int = $b
+let $b int = $a
+---
+type $Box[T] { V T }
+func $g[T](n int, x T) int {
+	if n == 0 { 0 } else { $g(n - 1, $Box[T]{V: x}) }
+}

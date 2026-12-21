@@ -1,0 +1,2 @@
+go test fuzz v1
+string("type A {}\ntype B {}\ntype Choice = A00\nfunc A(c Choice) A {\n\tmatch c {\n\t}\n}\n")

@@ -1,0 +1,6 @@
+// N is a number.
+
+type N { v int }
+
+// Read answers n.
+func Read(n N) int { n.v }

@@ -1,0 +1,5 @@
+unit a: exit 0, ready head t3c8bbb81fbeaaff3
+unit same: exit 0, ready head t3c8bbb81fbeaaff3
+unit other: exit 0, ready head t89a8b5784d95064e
+two different edits, two heads: true
+the same edit, one head: true

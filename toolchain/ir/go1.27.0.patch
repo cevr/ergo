@@ -1,0 +1,6012 @@
+diff --git a/src/cmd/compile/internal/ergoir/ergoir.go b/src/cmd/compile/internal/ergoir/ergoir.go
+new file mode 100644
+index 0000000..6f08056
+--- /dev/null
++++ b/src/cmd/compile/internal/ergoir/ergoir.go
+@@ -0,0 +1,319 @@
++// Copyright 2026 The Go Authors. All rights reserved.
++// Use of this source code is governed by a BSD-style
++// license that can be found in the LICENSE file.
++
++// Experimental (Ergo IR1 spike): typed function bodies from Ergo IR.
++//
++// With -ergoir=FILE, every function FILE names must be declared in the Go
++// source without a body. ergoAttach decodes each IR body, checks every node
++// against the package's types2 objects, and builds the typed syntax body
++// (with the type records types2 would have made) that the unified writer
++// then encodes like any other. Go never parses or type-checks an IR body,
++// and a node that does not check is a compile error at its own position.
++//
++// The decoder is one file per construct family: ergoir.go (format, entry,
++// functions), ergoir_types.go, ergoir_stmt.go, ergoir_expr.go and
++// ergoir_call.go.
++
++package ergoir
++
++import (
++	"encoding/json"
++	"internal/types/errors"
++	"os"
++
++	"cmd/compile/internal/base"
++	"cmd/compile/internal/syntax"
++	"cmd/compile/internal/types2"
++)
++
++// ergoFile is the IR file: the source files positions refer to, and the
++// bodies.
++type ergoFile struct {
++	V     int        `json:"v"`
++	Files []string   `json:"files"`
++	Funcs []ergoFunc `json:"funcs"`
++}
++
++// ergoFunc is one body: Name is F, or T.M for a method of T. Locals
++// declares the body's own variables; index i < number of receiver and
++// parameters names those, the rest names Locals in order.
++type ergoFunc struct {
++	Name   string      `json:"name"`
++	Pos    ergoPos     `json:"pos"`
++	End    ergoPos     `json:"end"`
++	Locals []ergoLocal `json:"locals"`
++	Body   []*ergoStmt `json:"body"`
++	// Results binds the signature's results, which the Go declaration
++	// names, as locals after the parameters (IR2-RESULTS): a frame's
++	// deferred end reads the named error result, as the emitter's
++	// `defer fs.End(&err)` does.
++	Results bool `json:"results,omitempty"`
++}
++
++type ergoLocal struct {
++	Name string  `json:"name"`
++	Type string  `json:"type"`
++	Pos  ergoPos `json:"pos"`
++}
++
++// ergoPos is file index, line, column.
++type ergoPos [3]int
++
++type ergoStmt struct {
++	K     string      `json:"k"` // def set ret if range while expr var discard break continue panic
++	Pos   ergoPos     `json:"pos"`
++	Local int         `json:"local,omitempty"`
++	Key   *int        `json:"key,omitempty"`
++	Val   *int        `json:"val,omitempty"`
++	X     *ergoExpr   `json:"x,omitempty"`
++	Then  []*ergoStmt `json:"then,omitempty"`
++	Else  []*ergoStmt `json:"else,omitempty"`
++	Body  []*ergoStmt `json:"body,omitempty"`
++	End   ergoPos     `json:"end"`
++	// ElsePos and ElseEnd bound an if's else block.
++	ElsePos ergoPos `json:"epos"`
++	ElseEnd ergoPos `json:"eend"`
++	// Op is an op-assignment's operator (set: x op= X).
++	Op string `json:"op,omitempty"`
++	// Cases are a "tswitch"'s clauses (ergoir_fail.go); Else is its
++	// default clause, at ElsePos.
++	Cases []*ergoCase `json:"cases,omitempty"`
++	// Label is a loop's or a block's label, or the label a break,
++	// continue or goto names (ergoir_label.go).
++	Label string `json:"label,omitempty"`
++	// Y is a store's value (store: X = Y, X a field; IRG6), or a "count"
++	// loop's bound (ergoir_stmt.go).
++	Y *ergoExpr `json:"y,omitempty"`
++	// Ls are a "tdef"'s locals, one per result, -1 for Go's blank
++	// (ergoir_tuple.go).
++	Ls []int `json:"ls,omitempty"`
++}
++
++type ergoExpr struct {
++	K     string      `json:"k"` // local const bin un call mcall field index lit len pcall conv global
++	Pos   ergoPos     `json:"pos"`
++	I     int         `json:"i,omitempty"`
++	T     string      `json:"t,omitempty"`
++	V     string      `json:"v,omitempty"`
++	Op    string      `json:"op,omitempty"`
++	X     *ergoExpr   `json:"x,omitempty"`
++	Y     *ergoExpr   `json:"y,omitempty"`
++	Name  string      `json:"name,omitempty"`
++	Args  []*ergoExpr `json:"args,omitempty"`
++	Elems []*ergoExpr `json:"elems,omitempty"`
++	Keys  []string    `json:"keys,omitempty"` // a record literal's field names
++	// Params, Body and End are a function literal's (func; IRG6): its
++	// parameters' locals, its statements and its closing brace.
++	Params []int       `json:"params,omitempty"`
++	Body   []*ergoStmt `json:"body,omitempty"`
++	End    ergoPos     `json:"end"`
++}
++
++var ergoBinOps = map[string]syntax.Operator{
++	"+": syntax.Add, "-": syntax.Sub, "*": syntax.Mul, "/": syntax.Div, "%": syntax.Rem,
++	"==": syntax.Eql, "!=": syntax.Neq, "<": syntax.Lss, "<=": syntax.Leq, ">": syntax.Gtr, ">=": syntax.Geq,
++	"&&": syntax.AndAnd, "||": syntax.OrOr,
++	"&": syntax.And, "|": syntax.Or, "^": syntax.Xor, "&^": syntax.AndNot, "<<": syntax.Shl, ">>": syntax.Shr,
++}
++
++type ergoChecker struct {
++	m      *posMap
++	pkg    *types2.Package
++	info   *types2.Info
++	bases  []*syntax.PosBase
++	sig    *types2.Signature
++	locals []*types2.Var
++	// defined are the locals a body defines (name with def, a function
++	// literal's parameter or result); reads the first read of each body
++	// local, by index: a body local read and never defined is the IR
++	// builder's bug, reported as such (ergoReadBeforeDef), not left to
++	// gc's writer.
++	defined map[*types2.Var]bool
++	reads   map[int]ergoPos
++	nerr    int
++	loops   []*syntax.ForStmt // the loops around the statement being decoded
++	// loopLabels are the loops' labels ("" for none); labels the
++	// function's declared labels; gotos its gotos (ergoir_label.go).
++	loopLabels []string
++	labels     map[string]bool
++	gotos      []*ergoStmt
++	ctxt       *types2.Context // shares the instances of generic types (ergoir_types.go)
++	// tparams are the type parameters of the function being decoded, its
++	// receiver's then its own (F1): a type spelling names them first.
++	tparams []*types2.TypeParam
++	// rangeFunc reports a range over a func in the body being decoded,
++	// outside its function literals: rangefunc.Rewrite names a literal's
++	// results then (ergoir_closure.go).
++	rangeFunc bool
++	// tdef is the call a "tdef" binds, whose several results call
++	// admits (ergoir_tuple.go).
++	tdef *ergoExpr
++}
++
++// ergoAttach gives every function the IR file names its checked body.
++func ergoAttach(m posMap, pkg *types2.Package, info *types2.Info, noders []*noder) {
++	data, err := os.ReadFile(ergoFlag.IR)
++	if err != nil {
++		base.Fatalf("ergoir: %v", err)
++	}
++	var f ergoFile
++	if err := json.Unmarshal(data, &f); err != nil {
++		base.Fatalf("ergoir: %s: %v", ergoFlag.IR, err)
++	}
++	if f.V != 1 {
++		base.Fatalf("ergoir: %s: version %d, want 1", ergoFlag.IR, f.V)
++	}
++	c := &ergoChecker{m: &m, pkg: pkg, info: info}
++	for _, name := range f.Files {
++		c.bases = append(c.bases, syntax.NewFileBase(name))
++	}
++	decls := map[string]*syntax.FuncDecl{}
++	for _, p := range noders {
++		for _, d := range p.file.DeclList {
++			fd, ok := d.(*syntax.FuncDecl)
++			if !ok {
++				continue
++			}
++			obj, ok := info.Defs[fd.Name].(*types2.Func)
++			if !ok {
++				continue
++			}
++			decls[ergoKey(obj)] = fd
++		}
++	}
++	for i := range f.Funcs {
++		fn := &f.Funcs[i]
++		fd := decls[fn.Name]
++		switch {
++		case fd == nil:
++			c.errorf(fn.Pos, "ergoir: %s is not declared in the Go source", fn.Name)
++			continue
++		case ergoPlaceholder(info, fd.Body):
++			fd.Body = nil // a generic declaration's (ergoir_placeholder.go)
++		case fd.Body != nil:
++			c.errorf(fn.Pos, "ergoir: %s has a Go body as well as an IR body", fn.Name)
++			continue
++		}
++		c.function(fd, fn)
++		delete(decls, fn.Name) // a second IR body for the same name finds it gone
++	}
++	// A placeholder the IR gave no body is an error, never a panic at run
++	// time (ergoir_placeholder.go).
++	for _, p := range noders {
++		for _, d := range p.file.DeclList {
++			if fd, ok := d.(*syntax.FuncDecl); ok && ergoPlaceholder(info, fd.Body) {
++				base.ErrorfAt(m.makeXPos(fd.Pos()), errors.BadDecl, "ergoir: %s has the placeholder body and no IR body", fd.Name.Value)
++			}
++		}
++	}
++	base.ExitIfErrors()
++}
++
++// ergoKey is F or T.M.
++func ergoKey(obj *types2.Func) string {
++	sig := obj.Type().(*types2.Signature)
++	if sig.Recv() == nil {
++		return obj.Name()
++	}
++	t := sig.Recv().Type()
++	if p, ok := t.(*types2.Pointer); ok {
++		t = p.Elem()
++	}
++	if n, ok := types2.Unalias(t).(*types2.Named); ok {
++		return n.Obj().Name() + "." + obj.Name()
++	}
++	return "?." + obj.Name()
++}
++
++func (c *ergoChecker) pos(p ergoPos) syntax.Pos {
++	if p[0] < 0 || p[0] >= len(c.bases) {
++		return syntax.Pos{}
++	}
++	return syntax.MakePos(c.bases[p[0]], uint(p[1]), uint(p[2]))
++}
++
++func (c *ergoChecker) errorf(p ergoPos, format string, args ...any) {
++	c.nerr++
++	pos := c.pos(p)
++	if !pos.IsKnown() {
++		base.Errorf(format, args...)
++		return
++	}
++	base.ErrorfAt(c.m.makeXPos(pos), 0, format, args...)
++}
++
++// ergoReadBeforeDef reports each body local (index first and up) that the
++// body reads and never defines: gc's writer would otherwise assert on the
++// undeclared name with a dump that names no IR local.
++func (c *ergoChecker) ergoReadBeforeDef(fn string, first int) {
++	for i := first; i < len(c.locals); i++ {
++		p, read := c.reads[i]
++		if read && !c.defined[c.locals[i]] {
++			c.errorf(p, "ergoir: local %d (%s) read before any def in %s", i, c.locals[i].Name(), fn)
++		}
++	}
++}
++
++func (c *ergoChecker) function(fd *syntax.FuncDecl, fn *ergoFunc) {
++	obj := c.info.Defs[fd.Name].(*types2.Func)
++	c.sig = obj.Type().(*types2.Signature)
++	c.locals, c.labels, c.gotos = nil, nil, nil
++	if r := c.sig.Recv(); r != nil {
++		c.locals = append(c.locals, r)
++	}
++	for i := 0; i < c.sig.Params().Len(); i++ {
++		c.locals = append(c.locals, c.sig.Params().At(i))
++	}
++	if fn.Results {
++		for i := 0; i < c.sig.Results().Len(); i++ {
++			r := c.sig.Results().At(i)
++			if r.Name() == "" || r.Name() == "_" {
++				c.errorf(fn.Pos, "ergoir: %s: a result bound as a local needs a name in the Go declaration", fn.Name)
++				return
++			}
++			c.locals = append(c.locals, r)
++		}
++	}
++	if !ergoSigOK(c.sig) || c.sig.Variadic() {
++		c.errorf(fn.Pos, "ergoir: %s: only plain signatures with at most one result take an IR body", fn.Name)
++		return
++	}
++	// A generic function's body names its type parameters (F1): the
++	// receiver's, then its own, as the Go declaration lists them.
++	c.tparams = nil
++	for _, l := range []*types2.TypeParamList{c.sig.RecvTypeParams(), c.sig.TypeParams()} {
++		for i := 0; i < l.Len(); i++ {
++			c.tparams = append(c.tparams, l.At(i))
++		}
++	}
++	for _, l := range fn.Locals {
++		t := c.typ(l.Pos, l.Type)
++		if t == nil {
++			return
++		}
++		c.locals = append(c.locals, types2.NewVar(c.pos(l.Pos), c.pkg, l.Name, t))
++	}
++	before := c.nerr
++	first := len(c.locals) - len(fn.Locals)
++	c.defined, c.reads = map[*types2.Var]bool{}, map[int]ergoPos{}
++	body := &syntax.BlockStmt{List: c.stmts(fn.Body), Rbrace: c.pos(fn.End)}
++	body.SetPos(c.pos(fn.Pos))
++	c.ergoLabelsDone() // ergoir_label.go
++	c.ergoReadBeforeDef(fn.Name, first)
++	if c.nerr != before {
++		return
++	}
++	if c.sig.Results().Len() == 1 && ergoFallible(c.sig) {
++		// A fallible body with no value ends in its success (ergoir_fail.go).
++		if last := lastNonEmptyStmt(body.List); last == nil || !ergoTerminates(last) {
++			body.List = append(body.List, c.ret(&ergoStmt{K: "ret", Pos: fn.End}))
++		}
++	} else if c.sig.Results().Len() >= 1 {
++		if last := lastNonEmptyStmt(body.List); last == nil || !ergoTerminates(last) {
++			c.errorf(fn.End, "ergoir: %s: missing return", fn.Name)
++			return
++		}
++	}
++	fd.Body = body
++}
+diff --git a/src/cmd/compile/internal/ergoir/ergoir_builtin.go b/src/cmd/compile/internal/ergoir/ergoir_builtin.go
+new file mode 100644
+index 0000000..9dbb397
+--- /dev/null
++++ b/src/cmd/compile/internal/ergoir/ergoir_builtin.go
+@@ -0,0 +1,174 @@
++// Copyright 2026 The Go Authors. All rights reserved.
++// Use of this source code is governed by a BSD-style
++// license that can be found in the LICENSE file.
++
++// Ergo IR decoder: calls of Go's builtins. See ergoir.go.
++
++package ergoir
++
++import (
++	"go/constant"
++
++	"cmd/compile/internal/syntax"
++	"cmd/compile/internal/types2"
++)
++
++// builtinExpr checks the IR kind "builtin", a call of Go's builtin
++// x.Name, and writes it as Go's own call of the builtin, with the
++// signature types2 records for it (types2/builtins.go): the reader then
++// gives Go's ODELETE, OCOPY, OCLEAR, OMIN, OMAX, OCAP and OMAKESLICE, as
++// Go source does. append here is append(xs, ys...) of a slice or of a
++// string's bytes; append of one element is the kind "append". make is a
++// slice's, its type in x.T and its sizes in x.Args. A call with no
++// result (delete, clear) is void, and only an expression statement takes
++// it.
++func (c *ergoChecker) builtinExpr(x *ergoExpr) (syntax.Expr, types2.Type) {
++	pos := c.pos(x.Pos)
++	var args []syntax.Expr
++	var ts []types2.Type
++	for _, a := range x.Args {
++		e, t := c.expr(a)
++		if e == nil {
++			return nil, nil
++		}
++		if t == nil {
++			c.errorf(a.Pos, "ergoir: %s of a call with no result", x.Name)
++			return nil, nil
++		}
++		args, ts = append(args, e), append(ts, t)
++	}
++	arity := map[string]int{"append": 2, "cap": 1, "clear": 1, "copy": 2, "delete": 2}
++	if n, ok := arity[x.Name]; ok && len(args) != n || !ok && len(args) == 0 {
++		c.errorf(x.Pos, "ergoir: %s of %d operands", x.Name, len(args))
++		return nil, nil
++	}
++	var res types2.Type
++	params := ts
++	variadic, dots := false, false
++	switch x.Name {
++	case "append":
++		// append(xs, ys...) of a slice of xs's element type (APPEND-SPREAD),
++		// with the signature types2 records, (S, []E), or of a string's
++		// bytes, (S, string).
++		sl, ok := types2.CoreType(ts[0]).(*types2.Slice)
++		ys, spread := types2.CoreType(ts[1]).(*types2.Slice)
++		switch {
++		case ok && spread && types2.Identical(sl.Elem(), ys.Elem()):
++			params = []types2.Type{ts[0], types2.NewSlice(sl.Elem())}
++		case ok && types2.Identical(sl.Elem(), types2.Typ[types2.Byte]) && ergoIsString(ts[1]):
++		default:
++			c.errorf(x.Pos, "ergoir: append of %v to %v", ts[1], ts[0])
++			return nil, nil
++		}
++		res, variadic, dots = ts[0], true, true
++	case "make":
++		// make([]T, n) and make([]T, n, c) (IR-MAKE), checked as types2
++		// checks a slice's make: x.T the slice type, the sizes of any
++		// integer type, a constant one not negative and a constant n not
++		// above a constant c. Go's escape analysis keeps a small make of a
++		// constant size on the stack, as it keeps hand Go's.
++		t := c.typ(x.Pos, x.T)
++		if t == nil {
++			return nil, nil
++		}
++		if _, ok := types2.CoreType(t).(*types2.Slice); !ok || len(args) > 2 {
++			c.errorf(x.Pos, "ergoir: make of %v with %d sizes", t, len(args))
++			return nil, nil
++		}
++		var sizes []int64
++		for i, a := range x.Args {
++			if !ergoIsInteger(ts[i]) {
++				c.errorf(a.Pos, "ergoir: make size of type %v", ts[i])
++				return nil, nil
++			}
++			if v := args[i].GetTypeInfo().Value; v != nil {
++				n, exact := constant.Int64Val(constant.ToInt(v))
++				if !exact || n < 0 {
++					c.errorf(a.Pos, "ergoir: make size %v", v)
++					return nil, nil
++				}
++				sizes = append(sizes, n)
++			}
++		}
++		if len(sizes) == 2 && sizes[0] > sizes[1] {
++			c.errorf(x.Pos, "ergoir: make length %d above capacity %d", sizes[0], sizes[1])
++			return nil, nil
++		}
++		tn := syntax.NewName(pos, types2.TypeString(t, nil))
++		ttv := syntax.TypeAndValue{Type: t}
++		ttv.SetIsType()
++		tn.SetTypeInfo(ttv)
++		args = append([]syntax.Expr{tn}, args...)
++		params = append([]types2.Type{t}, ts...)
++		res = t
++	case "cap":
++		if _, ok := types2.CoreType(ts[0]).(*types2.Slice); !ok {
++			c.errorf(x.Pos, "ergoir: cap of %v", ts[0])
++			return nil, nil
++		}
++		res = types2.Typ[types2.Int]
++	case "clear":
++		switch types2.CoreType(ts[0]).(type) {
++		case *types2.Slice, *types2.Map:
++		default:
++			c.errorf(x.Pos, "ergoir: clear of %v", ts[0])
++			return nil, nil
++		}
++	case "copy":
++		dst, ok := types2.CoreType(ts[0]).(*types2.Slice)
++		src, ok2 := types2.CoreType(ts[1]).(*types2.Slice)
++		if !ok || !ok2 || !types2.Identical(dst.Elem(), src.Elem()) {
++			c.errorf(x.Pos, "ergoir: copy of %v to %v", ts[1], ts[0])
++			return nil, nil
++		}
++		res = types2.Typ[types2.Int]
++	case "delete":
++		m, ok := types2.CoreType(ts[0]).(*types2.Map)
++		if !ok || !c.assignable(x.Args[1].Pos, "delete key", ts[1], m.Key()) {
++			if !ok {
++				c.errorf(x.Pos, "ergoir: delete from %v", ts[0])
++			}
++			return nil, nil
++		}
++		params = []types2.Type{ts[0], m.Key()}
++	case "min", "max":
++		b, ok := types2.CoreType(ts[0]).(*types2.Basic)
++		if !ok || b.Info()&types2.IsOrdered == 0 {
++			c.errorf(x.Pos, "ergoir: %s of %v", x.Name, ts[0])
++			return nil, nil
++		}
++		for i, t := range ts[1:] {
++			if !types2.Identical(t, ts[0]) {
++				c.errorf(x.Args[i+1].Pos, "ergoir: %s of %v and %v", x.Name, ts[0], t)
++				return nil, nil
++			}
++		}
++		res = ts[0]
++	default:
++		c.errorf(x.Pos, "ergoir: the builtin %q", x.Name)
++		return nil, nil
++	}
++	var in []*types2.Var
++	for _, t := range params {
++		in = append(in, types2.NewParam(pos, nil, "", t))
++	}
++	var out *types2.Tuple
++	if res != nil {
++		out = types2.NewTuple(types2.NewParam(pos, nil, "", res))
++	}
++	fun := syntax.NewName(pos, x.Name)
++	c.info.Uses[fun] = types2.Universe.Lookup(x.Name)
++	tv := syntax.TypeAndValue{Type: types2.NewSignatureType(nil, nil, nil, types2.NewTuple(in...), out, variadic)}
++	tv.SetIsBuiltin()
++	fun.SetTypeInfo(tv)
++	call := &syntax.CallExpr{Fun: fun, ArgList: args, HasDots: dots}
++	call.SetPos(pos)
++	if res == nil {
++		void := syntax.TypeAndValue{}
++		void.SetIsVoid()
++		call.SetTypeInfo(void)
++		return call, nil
++	}
++	ergoValue(call, res, nil)
++	return call, res
++}
+diff --git a/src/cmd/compile/internal/ergoir/ergoir_call.go b/src/cmd/compile/internal/ergoir/ergoir_call.go
+new file mode 100644
+index 0000000..64dc1e4
+--- /dev/null
++++ b/src/cmd/compile/internal/ergoir/ergoir_call.go
+@@ -0,0 +1,80 @@
++// Copyright 2026 The Go Authors. All rights reserved.
++// Use of this source code is governed by a BSD-style
++// license that can be found in the LICENSE file.
++
++// Ergo IR decoder: calls. See ergoir.go.
++
++package ergoir
++
++import (
++	"cmd/compile/internal/syntax"
++	"cmd/compile/internal/types2"
++)
++
++// ergoRangeTypes is the key and the element type of Go's range over a
++// value of type t: a slice's index and element, a map's key and value, a
++// string's byte offset and rune; one integer of the bound's type for
++// an integer range; nil and nil for an unsupported type.
++func ergoRangeTypes(t types2.Type) (key, elem types2.Type) {
++	if ergoIsInteger(t) {
++		return t, nil
++	}
++	switch u := types2.CoreType(t).(type) {
++	case *types2.Slice:
++		return types2.Typ[types2.Int], u.Elem()
++	case *types2.Array:
++		return types2.Typ[types2.Int], u.Elem() // FLIP F7: Go's range over an array
++	case *types2.Map:
++		return u.Key(), u.Elem()
++	case *types2.Signature:
++		// for v := range seq, seq a func(yield func(T) bool) (an Ergo Seq
++		// loop): one variable; Stub's rangefunc.Rewrite rewrites the loop.
++		if u.Params().Len() == 1 && u.Results().Len() == 0 {
++			if y, ok := types2.CoreType(u.Params().At(0).Type()).(*types2.Signature); ok && y.Params().Len() == 1 {
++				return y.Params().At(0).Type(), nil
++			}
++		}
++	}
++	if ergoIsString(t) {
++		return types2.Typ[types2.Int], types2.Universe.Lookup("rune").Type()
++	}
++	return nil, nil
++}
++
++// call checks the arguments of a call of fun, whose signature is sig.
++func (c *ergoChecker) call(x *ergoExpr, fun syntax.Expr, sig *types2.Signature) (syntax.Expr, types2.Type) {
++	// A function may return several values, which only a tdef binds
++	// (ergoir_tuple.go): a package call, or the call a tdef holds.
++	// A variadic Go function takes its last argument spread, f(xs...),
++	// when the IR's Op says "..." (FLIP F7 FORK-GOLIB): types2's last
++	// parameter is then the slice.
++	dots := x.Op == "..." && sig.Variadic()
++	if sig.Variadic() != dots || sig.Params().Len() != len(x.Args) || !ergoSigOK(sig) && x.K != "pcall" && x != c.tdef {
++		c.errorf(x.Pos, "ergoir: call of %s with %d arguments", x.Name, len(x.Args))
++		return nil, nil
++	}
++	call := &syntax.CallExpr{Fun: fun, HasDots: dots}
++	call.SetPos(c.pos(x.Pos))
++	for i, a := range x.Args {
++		e, t := c.expr(a)
++		if e == nil || !c.assignable(a.Pos, "argument", t, sig.Params().At(i).Type()) {
++			return nil, nil
++		}
++		call.ArgList = append(call.ArgList, e)
++	}
++	if sig.Results().Len() == 0 {
++		tv := syntax.TypeAndValue{}
++		tv.SetIsVoid()
++		call.SetTypeInfo(tv)
++		return call, nil
++	}
++	var t types2.Type = sig.Results()
++	if sig.Results().Len() == 1 {
++		t = sig.Results().At(0).Type()
++	}
++	// A fallible call's type is its (value, error) tuple, which only a
++	// def2 or a return of the whole result list takes (ergoir_fail.go); a
++	// package call's several results, which only a tdef takes.
++	ergoValue(call, t, nil)
++	return call, t
++}
+diff --git a/src/cmd/compile/internal/ergoir/ergoir_closure.go b/src/cmd/compile/internal/ergoir/ergoir_closure.go
+new file mode 100644
+index 0000000..4c49b33
+--- /dev/null
++++ b/src/cmd/compile/internal/ergoir/ergoir_closure.go
+@@ -0,0 +1,246 @@
++// Copyright 2026 The Go Authors. All rights reserved.
++// Use of this source code is governed by a BSD-style
++// license that can be found in the LICENSE file.
++
++// Ergo IR decoder: function values (IRG6). See ergoir.go.
++//
++// A function value's type is spelled as Go spells it, "func(A, B) (R,
++// error)", and the empty struct a function with no value returns as
++// "struct{}". "func" is a function literal: its parameters are locals of
++// the enclosing body's table, and its body is a function of its own (its
++// returns, its labels, its loops). "vcall" calls a value of a function
++// type.
++
++package ergoir
++
++import (
++	"fmt"
++	"go/token"
++	"strings"
++
++	"cmd/compile/internal/syntax"
++	"cmd/compile/internal/types2"
++)
++
++// literalType is the type s spells when it is a function type or the
++// empty struct; ok is false for any other spelling.
++func (c *ergoChecker) literalType(p ergoPos, s string) (t types2.Type, ok bool) {
++	switch {
++	case s == "struct{}":
++		return types2.NewStruct(nil, nil), true
++	case strings.HasPrefix(s, "struct{"):
++		return c.structType(p, s), true // ergoir_tuple.go
++	case !strings.HasPrefix(s, "func("):
++		return nil, false
++	}
++	params, rest, ok := ergoSplitList(s[len("func"):])
++	if !ok {
++		c.errorf(p, "ergoir: function type %q", s)
++		return nil, true
++	}
++	var results []string
++	switch rest = strings.TrimSpace(rest); {
++	case rest == "":
++	case strings.HasPrefix(rest, "("):
++		var tail string
++		results, tail, ok = ergoSplitList(rest)
++		if !ok || strings.TrimSpace(tail) != "" {
++			c.errorf(p, "ergoir: function type %q", s)
++			return nil, true
++		}
++	default:
++		results = []string{rest}
++	}
++	tuple := func(list []string, named bool) (*types2.Tuple, bool) {
++		var vars []*types2.Var
++		for _, e := range list {
++			name := ""
++			if named {
++				name, e = ergoResultName(e)
++			}
++			et := c.typ(p, e)
++			if et == nil {
++				return nil, false
++			}
++			vars = append(vars, types2.NewParam(c.pos(p), c.pkg, name, et))
++		}
++		return types2.NewTuple(vars...), true
++	}
++	pt, ok1 := tuple(params, false)
++	rt, ok2 := tuple(results, true)
++	if !ok1 || !ok2 {
++		return nil, true
++	}
++	return types2.NewSignatureType(nil, nil, nil, pt, rt, false), true
++}
++
++// ergoResultName splits a result's spelling "name T" (a frame literal's
++// "(_ R, err error)", whose deferred End sets err: the "result" form a
++// function has) into its name and type; a spelling with no name is all
++// type.
++func ergoResultName(s string) (name, t string) {
++	s = strings.TrimSpace(s)
++	first, rest, ok := strings.Cut(s, " ")
++	if !ok || !token.IsIdentifier(first) && first != "_" {
++		return "", s
++	}
++	return first, strings.TrimSpace(rest)
++}
++
++// ergoSplitList splits "(A, B) rest" at the commas outside any bracket:
++// the list's elements and what follows its closing parenthesis.
++func ergoSplitList(s string) (list []string, rest string, ok bool) {
++	if !strings.HasPrefix(s, "(") {
++		return nil, "", false
++	}
++	depth, start := 0, 1
++	for i := 0; i < len(s); i++ {
++		switch s[i] {
++		case '(', '[', '{':
++			depth++
++		case ')', ']', '}':
++			depth--
++			if depth == 0 {
++				if part := strings.TrimSpace(s[start:i]); part != "" {
++					list = append(list, part)
++				}
++				return list, s[i+1:], true
++			}
++		case ',':
++			if depth == 1 {
++				list = append(list, strings.TrimSpace(s[start:i]))
++				start = i + 1
++			}
++		}
++	}
++	return nil, "", false
++}
++
++// closureExpr decodes a function literal and a call of a function value;
++// ok is false for any other kind.
++func (c *ergoChecker) closureExpr(x *ergoExpr) (e syntax.Expr, t types2.Type, ok bool) {
++	switch x.K {
++	case "vcall":
++		fun, ft := c.expr(x.X)
++		if fun == nil {
++			return nil, nil, true
++		}
++		sig, isSig := types2.CoreType(ft).(*types2.Signature)
++		if !isSig || sig.TypeParams().Len() > 0 {
++			c.errorf(x.Pos, "ergoir: call of a value of %v", ft)
++			return nil, nil, true
++		}
++		e, t = c.call(x, fun, sig)
++		return e, t, true
++	case "func":
++		e, t = c.funcLit(x)
++		return e, t, true
++	}
++	return nil, nil, false
++}
++
++// funcLit is func(params) results { body }: its parameters are the locals
++// x.Params names, which become the literal's parameters, and its body is
++// decoded as a function's, against the literal's signature.
++func (c *ergoChecker) funcLit(x *ergoExpr) (syntax.Expr, types2.Type) {
++	pos := c.pos(x.Pos)
++	t := c.typ(x.Pos, x.T)
++	if t == nil {
++		return nil, nil
++	}
++	sig0, ok := t.(*types2.Signature)
++	if !ok || sig0.Params().Len() != len(x.Params) || !ergoSigOK(sig0) {
++		c.errorf(x.Pos, "ergoir: function literal of %v with %d parameters", t, len(x.Params))
++		return nil, nil
++	}
++	ft := &syntax.FuncType{}
++	ft.SetPos(pos)
++	field := func(name *syntax.Name, t types2.Type) *syntax.Field {
++		// The type's syntax is only a typed name: the writer encodes the
++		// literal from its signature, and the text prints its types.
++		ts := syntax.NewName(pos, types2.TypeString(t, nil))
++		tv := syntax.TypeAndValue{Type: t}
++		tv.SetIsType()
++		ts.SetTypeInfo(tv)
++		f := &syntax.Field{Name: name, Type: ts}
++		f.SetPos(pos)
++		return f
++	}
++	var params []*types2.Var
++	for i, li := range x.Params {
++		v := c.local(x.Pos, li)
++		if v == nil {
++			return nil, nil
++		}
++		if !types2.Identical(v.Type(), sig0.Params().At(i).Type()) {
++			c.errorf(x.Pos, "ergoir: function literal parameter %s of %v, not %v", v.Name(), v.Type(), sig0.Params().At(i).Type())
++			return nil, nil
++		}
++		pv := types2.NewParam(v.Pos(), c.pkg, v.Name(), v.Type())
++		c.locals[li] = pv
++		params = append(params, pv)
++		name := syntax.NewName(pos, pv.Name())
++		c.info.Defs[name] = pv
++		c.defined[pv] = true // ergoReadBeforeDef
++		ft.ParamList = append(ft.ParamList, field(name, pv.Type()))
++	}
++	sig := types2.NewSignatureType(nil, nil, nil, types2.NewTuple(params...), sig0.Results(), false)
++	// The body is a function of its own: its returns are the literal's,
++	// and no loop or label of the enclosing body is in its scope.
++	sigS, loopsS, loopLabelsS, labelsS, gotosS, rangeFuncS := c.sig, c.loops, c.loopLabels, c.labels, c.gotos, c.rangeFunc
++	c.sig, c.loops, c.loopLabels, c.labels, c.gotos, c.rangeFunc = sig, nil, nil, nil, nil, false
++	defer func() { c.rangeFunc = rangeFuncS }()
++	before := c.nerr
++	body := &syntax.BlockStmt{List: c.stmts(x.Body), Rbrace: c.pos(x.End)}
++	body.SetPos(pos)
++	c.ergoLabelsDone()
++	if c.nerr == before && sig.Results().Len() > 0 {
++		if last := lastNonEmptyStmt(body.List); last == nil || !ergoTerminates(last) {
++			c.errorf(x.End, "ergoir: function literal: missing return")
++		}
++	}
++	failed := c.nerr != before
++	c.sig, c.loops, c.loopLabels, c.labels, c.gotos = sigS, loopsS, loopLabelsS, labelsS, gotosS
++	if failed {
++		return nil, nil
++	}
++	// The literal's results, named in one place for both uses:
++	//   - a result its type names (a frame literal's "(_ R, err error)",
++	//     G6) is declared, so "result" I names it in the body (resultExpr)
++	//     as in a function's;
++	//   - a return in a range over a func becomes, in rangefunc.Rewrite,
++	//     an assignment to the literal's results, which it names through
++	//     the signature's scope (types2.Signature.RenameResult) when they
++	//     have no name or the name _. A decoded signature has no scope, so
++	//     such a result is named here as RenameResult would: #rv1, #rv2, …
++	//     (REGEX-ICE).
++	// Other literals keep their results as their type spells them.
++	var results []*types2.Var
++	renamed := false
++	for i := 0; i < sig0.Results().Len(); i++ {
++		r := sig0.Results().At(i)
++		fresh := c.rangeFunc && (r.Name() == "" || r.Name() == "_")
++		if fresh {
++			r = types2.NewParam(pos, c.pkg, fmt.Sprintf("#rv%d", i+1), r.Type())
++			renamed = true
++		}
++		var name *syntax.Name
++		if r.Name() != "" {
++			name = syntax.NewName(pos, r.Name())
++			if fresh {
++				ergoValue(name, r.Type(), nil) // as RenameResult types its name
++			}
++			c.info.Defs[name] = r
++			c.defined[r] = true // ergoReadBeforeDef
++		}
++		results = append(results, r)
++		ft.ResultList = append(ft.ResultList, field(name, r.Type()))
++	}
++	if renamed {
++		sig = types2.NewSignatureType(nil, nil, nil, sig.Params(), types2.NewTuple(results...), false)
++	}
++	lit := &syntax.FuncLit{Type: ft, Body: body}
++	lit.SetPos(pos)
++	ergoValue(lit, sig, nil)
++	return lit, sig
++}
+diff --git a/src/cmd/compile/internal/ergoir/ergoir_expr.go b/src/cmd/compile/internal/ergoir/ergoir_expr.go
+new file mode 100644
+index 0000000..c454b6e
+--- /dev/null
++++ b/src/cmd/compile/internal/ergoir/ergoir_expr.go
+@@ -0,0 +1,593 @@
++// Copyright 2026 The Go Authors. All rights reserved.
++// Use of this source code is governed by a BSD-style
++// license that can be found in the LICENSE file.
++
++// Ergo IR decoder: expressions, literals and constants. See ergoir.go.
++
++package ergoir
++
++import (
++	"go/constant"
++	"go/token"
++	"strconv"
++	"strings"
++	"sync"
++
++	"cmd/compile/internal/syntax"
++	"cmd/compile/internal/types2"
++)
++
++// expr checks x and returns its typed syntax and its type (nil: a call
++// with no result).
++func (c *ergoChecker) expr(x *ergoExpr) (syntax.Expr, types2.Type) {
++	if x == nil {
++		c.errorf(ergoPos{-1}, "ergoir: missing expression")
++		return nil, nil
++	}
++	pos := c.pos(x.Pos)
++	switch x.K {
++	case "result":
++		return c.resultExpr(x) // ergoir_f7f.go
++	case "recover":
++		return c.recoverExpr(x) // ergoir_f7f.go
++	case "builtin":
++		return c.builtinExpr(x) // ergoir_builtin.go
++	case "local":
++		v := c.local(x.Pos, x.I)
++		if v == nil {
++			return nil, nil
++		}
++		if _, seen := c.reads[x.I]; !seen && c.reads != nil {
++			c.reads[x.I] = x.Pos // ergoReadBeforeDef
++		}
++		return c.name(x.Pos, v, false), v.Type()
++	case "const":
++		t := c.typ(x.Pos, x.T)
++		if t == nil {
++			return nil, nil
++		}
++		val := x.V
++		if x.Op == "quoted" {
++			// A string constant that is not UTF-8, which the JSON file
++			// cannot carry: its Go quoted form (CW-IR, CBOR's bytes).
++			s, err := strconv.Unquote(x.V)
++			if err != nil || !ergoIsString(t) {
++				c.errorf(x.Pos, "ergoir: quoted constant %s of type %v", x.V, t)
++				return nil, nil
++			}
++			val = s
++		}
++		v := ergoConstant(t, val)
++		if v == nil {
++			c.errorf(x.Pos, "ergoir: constant %q of type %v", x.V, t)
++			return nil, nil
++		}
++		if digits, neg := strings.CutPrefix(x.V, "-"); neg && t == types2.Typ[types2.Float64] {
++			// -1e-12: Go has no negative literal, so the same constant in
++			// Go is the negation of an untyped literal, exact until it is
++			// converted (types2 keeps -1/10^12 on the negation, the rounded
++			// float64 only where it is converted). Keep Go's exact value:
++			// the compiled float64 is the same, and the text view's
++			// (-1e-12) compiles to this tree (IRFIX-FLOAT). Only float64,
++			// the literal's default type: a constant of any other type is
++			// spelled as a conversion, whose value Go rounds.
++			if exact := constant.MakeFromLiteral(digits, token.FLOAT, 0); exact.Kind() != constant.Unknown {
++				v = constant.UnaryOp(token.SUB, exact, 0)
++			}
++		}
++		lit := &syntax.BasicLit{Value: x.V}
++		lit.SetPos(pos)
++		ergoValue(lit, t, v)
++		return lit, t
++	case "bin":
++		op, ok := ergoBinOps[x.Op]
++		if !ok {
++			c.errorf(x.Pos, "ergoir: operator %q", x.Op)
++			return nil, nil
++		}
++		l, lt := c.expr(x.X)
++		r, rt := c.expr(x.Y)
++		if l == nil || r == nil {
++			return nil, nil
++		}
++		t := c.binType(x.Pos, op, x.Op, lt, rt)
++		if t == nil {
++			return nil, nil
++		}
++		e := &syntax.Operation{Op: op, X: l, Y: r}
++		e.SetPos(pos)
++		ergoValue(e, t, nil)
++		return e, t
++	case "un":
++		e0, t := c.expr(x.X)
++		if e0 == nil {
++			return nil, nil
++		}
++		var op syntax.Operator
++		switch {
++		case x.Op == "!" && ergoIsBool(t):
++			op = syntax.Not
++		case x.Op == "-" && ergoIsNumeric(t):
++			op = syntax.Sub
++		case x.Op == "+" && ergoIsNumeric(t):
++			op = syntax.Add
++		case x.Op == "^" && ergoIsInteger(t):
++			op = syntax.Xor
++		default:
++			c.errorf(x.Pos, "ergoir: unary %s on %v", x.Op, t)
++			return nil, nil
++		}
++		if b, ok := e0.(*syntax.Operation); ok && b.Y != nil || op == syntax.Not {
++			// A binary operand, and every operand of a !, stands in
++			// parentheses: the writer's staticBool reads Not(x) as x's own
++			// value. Go reaches it with neither a constant x (types2 folds
++			// !c) nor an AndAnd (its parser keeps the parentheses); the
++			// decoder folds nothing, so !false read false and inverted an
++			// assert, and !(p && false) would drop its branch (#42).
++			p := &syntax.ParenExpr{X: e0}
++			p.SetPos(e0.Pos())
++			ergoValue(p, t, nil)
++			e0 = p
++		}
++		e := &syntax.Operation{Op: op, X: e0}
++		e.SetPos(pos)
++		ergoValue(e, t, nil)
++		return e, t
++	case "deref":
++		// *p: the value a pointer points at (IRG6: a with copies the
++		// environment, env2 := *env).
++		e0, t := c.expr(x.X)
++		if e0 == nil {
++			return nil, nil
++		}
++		pt, ok := types2.CoreType(t).(*types2.Pointer)
++		if !ok {
++			c.errorf(x.Pos, "ergoir: deref of %v", t)
++			return nil, nil
++		}
++		e := &syntax.Operation{Op: syntax.Mul, X: e0}
++		e.SetPos(pos)
++		ergoValue(e, pt.Elem(), nil)
++		return e, pt.Elem()
++	case "addr":
++		// &x of a local (IRG6: the copy a with's block runs against), or
++		// &T{…} of a literal (an operations conversion's adapter), or &p
++		// of a place: a field of an addressable record or through a
++		// pointer, a slice's element, *p (FLIP F2).
++		if x.X == nil {
++			c.errorf(x.Pos, "ergoir: address of nothing")
++			return nil, nil
++		}
++		e0, t := c.expr(x.X)
++		if e0 == nil {
++			return nil, nil
++		}
++		if x.X.K != "lit" && !ergoPlace(e0) {
++			c.errorf(x.Pos, "ergoir: address of a non-place")
++			return nil, nil
++		}
++		pt := types2.NewPointer(t)
++		e := &syntax.Operation{Op: syntax.And, X: e0}
++		e.SetPos(pos)
++		ergoValue(e, pt, nil)
++		return e, pt
++	case "call":
++		fn, ok := c.pkg.Scope().Lookup(x.Name).(*types2.Func)
++		if !ok {
++			c.errorf(x.Pos, "ergoir: %s is not a function of the package", x.Name)
++			return nil, nil
++		}
++		sig := fn.Type().(*types2.Signature)
++		fun := syntax.NewName(pos, x.Name)
++		c.info.Uses[fun] = fn
++		if sig.TypeParams().Len() > 0 || x.T != "" {
++			// A generic function's instance: T lists its type arguments
++			// (Go's spelling), recorded as Go records an inferred one.
++			sig = c.funcInstance(x.Pos, fun, sig, x.T)
++			if sig == nil {
++				return nil, nil
++			}
++		}
++		ergoValue(fun, sig, nil)
++		return c.call(x, fun, sig)
++	case "mcall":
++		recv, rt := c.expr(x.X)
++		if recv == nil {
++			return nil, nil
++		}
++		sel, ok := types2.LookupSelection(rt, false, c.pkg, x.Name)
++		if !ok || sel.Kind() != types2.MethodVal {
++			c.errorf(x.Pos, "ergoir: %v has no method %s", rt, x.Name)
++			return nil, nil
++		}
++		// No implicit &x and no embedded path: a pointer method is called
++		// on a pointer only.
++		mrecv := sel.Obj().(*types2.Func).Type().(*types2.Signature).Recv().Type()
++		if isPtrTo(mrecv, rt) || len(sel.Index()) != 1 {
++			c.errorf(x.Pos, "ergoir: %s needs an implicit address or an embedded path", x.Name)
++			return nil, nil
++		}
++		se := &syntax.SelectorExpr{X: recv, Sel: syntax.NewName(pos, x.Name)}
++		se.SetPos(pos)
++		c.info.Selections[se] = &sel
++		c.info.Uses[se.Sel] = sel.Obj()
++		sig := sel.Type().(*types2.Signature)
++		ergoValue(se, sig, nil)
++		return c.call(x, se, sig)
++	case "pcall":
++		// PATH.NAME(args): an exported function of an imported package.
++		pkg := c.imported(x.Pos, x.T)
++		if pkg == nil {
++			return nil, nil
++		}
++		fn, ok := pkg.Scope().Lookup(x.Name).(*types2.Func)
++		if !ok || !fn.Exported() {
++			c.errorf(x.Pos, "ergoir: %s is not a function of %q", x.Name, x.T)
++			return nil, nil
++		}
++		sig := fn.Type().(*types2.Signature)
++		sel := syntax.NewName(pos, x.Name)
++		c.info.Uses[sel] = fn
++		if sig.TypeParams().Len() > 0 || x.V != "" {
++			// A generic function's instance: V lists its type arguments.
++			sig = c.funcInstance(x.Pos, sel, sig, x.V)
++			if sig == nil {
++				return nil, nil
++			}
++		}
++		tv := syntax.TypeAndValue{Type: sig}
++		tv.SetIsValue()
++		sel.SetTypeInfo(tv)
++		return c.call(x, c.qualified(x.Pos, pkg, sel, tv), sig)
++	case "conv":
++		// T(x) between basic types: numeric to numeric, string to
++		// string, bool to bool.
++		// Or between a function type and a type defined over it
++		// (Seq[T] of a function literal; ergoFuncConv).
++		t := c.typ(x.Pos, x.T)
++		e0, et := c.expr(x.X)
++		if t == nil || e0 == nil {
++			return nil, nil
++		}
++		if !(ergoIsNumeric(t) && ergoIsNumeric(et) || ergoIsString(t) && ergoIsString(et) || ergoIsBool(t) && ergoIsBool(et) || ergoFuncConv(t, et)) {
++			c.errorf(x.Pos, "ergoir: conversion of %v to %v", et, t)
++			return nil, nil
++		}
++		fun := c.typeExpr(x.Pos, t)
++		if fun == nil {
++			return nil, nil
++		}
++		call := &syntax.CallExpr{Fun: fun, ArgList: []syntax.Expr{e0}}
++		call.SetPos(pos)
++		ergoValue(call, t, ergoConstConv(e0.GetTypeInfo().Value, et, t))
++		return call, t
++	case "global":
++		v, ok := c.pkg.Scope().Lookup(x.Name).(*types2.Var)
++		if !ok {
++			c.errorf(x.Pos, "ergoir: %s is not a variable of the package", x.Name)
++			return nil, nil
++		}
++		return c.name(x.Pos, v, false), v.Type()
++	case "field":
++		recv, rt := c.expr(x.X)
++		if recv == nil {
++			return nil, nil
++		}
++		sel, ok := types2.LookupSelection(rt, false, c.pkg, x.Name)
++		if !ok || sel.Kind() != types2.FieldVal || len(sel.Index()) != 1 {
++			c.errorf(x.Pos, "ergoir: %v has no direct field %s", rt, x.Name)
++			return nil, nil
++		}
++		se := &syntax.SelectorExpr{X: recv, Sel: syntax.NewName(pos, x.Name)}
++		se.SetPos(pos)
++		c.info.Selections[se] = &sel
++		c.info.Uses[se.Sel] = sel.Obj()
++		ergoValue(se, sel.Type(), nil)
++		return se, sel.Type()
++	case "index":
++		xs, xt := c.expr(x.X)
++		i, it := c.expr(x.Y)
++		if xs == nil || i == nil {
++			return nil, nil
++		}
++		if m, ok := types2.CoreType(xt).(*types2.Map); ok {
++			// A Map's value by its key, read only (CW-IR: a codec
++			// writer reads each entry by a key of WireKeys).
++			if !types2.Identical(it, m.Key()) {
++				c.errorf(x.Pos, "ergoir: index of %v by %v", xt, it)
++				return nil, nil
++			}
++			e := &syntax.IndexExpr{X: xs, Index: i}
++			e.SetPos(pos)
++			ergoValue(e, m.Elem(), nil)
++			return e, m.Elem()
++		}
++		// Go indexes by a value of any integer type (red #31: a string
++		// by a byte).
++		elem := ergoIndexElem(xt) // ergoir_f7.go
++		if elem == nil || !ergoIsInteger(it) {
++			c.errorf(x.Pos, "ergoir: index of %v by %v", xt, it)
++			return nil, nil
++		}
++		e := &syntax.IndexExpr{X: xs, Index: i}
++		e.SetPos(pos)
++		ergoValue(e, elem, nil)
++		return e, elem
++	case "len":
++		xs, xt := c.expr(x.X)
++		if xs == nil {
++			return nil, nil
++		}
++		switch types2.CoreType(xt).(type) {
++		case *types2.Slice, *types2.Map:
++		default:
++			if ergoIsString(xt) {
++				break
++			}
++			c.errorf(x.Pos, "ergoir: len of %v", xt)
++			return nil, nil
++		}
++		b := types2.Universe.Lookup("len")
++		fun := syntax.NewName(pos, "len")
++		c.info.Uses[fun] = b
++		tv := syntax.TypeAndValue{Type: types2.NewSignatureType(nil, nil, nil,
++			types2.NewTuple(types2.NewParam(pos, nil, "", xt)),
++			types2.NewTuple(types2.NewParam(pos, nil, "", types2.Typ[types2.Int])), false)}
++		tv.SetIsBuiltin()
++		fun.SetTypeInfo(tv)
++		call := &syntax.CallExpr{Fun: fun, ArgList: []syntax.Expr{xs}}
++		call.SetPos(pos)
++		ergoValue(call, types2.Typ[types2.Int], nil)
++		return call, types2.Typ[types2.Int]
++	case "append":
++		// append(xs, v): Go's builtin append of one element, as types2
++		// records it (builtins.go _Append: func(S, ...E) S, variadic).
++		if len(x.Args) != 2 {
++			c.errorf(x.Pos, "ergoir: append of %d operands", len(x.Args))
++			return nil, nil
++		}
++		xs, xt := c.expr(x.Args[0])
++		v, vt := c.expr(x.Args[1])
++		if xs == nil || v == nil {
++			return nil, nil
++		}
++		sl, ok := types2.CoreType(xt).(*types2.Slice)
++		if !ok {
++			c.errorf(x.Pos, "ergoir: append to %v, not a slice", xt)
++			return nil, nil
++		}
++		if !c.assignable(x.Pos, "append", vt, sl.Elem()) {
++			return nil, nil
++		}
++		b := types2.Universe.Lookup("append")
++		fun := syntax.NewName(pos, "append")
++		c.info.Uses[fun] = b
++		tv := syntax.TypeAndValue{Type: types2.NewSignatureType(nil, nil, nil,
++			types2.NewTuple(types2.NewParam(pos, nil, "", xt), types2.NewParam(pos, nil, "", types2.NewSlice(sl.Elem()))),
++			types2.NewTuple(types2.NewParam(pos, nil, "", xt)), true)}
++		tv.SetIsBuiltin()
++		fun.SetTypeInfo(tv)
++		call := &syntax.CallExpr{Fun: fun, ArgList: []syntax.Expr{xs, v}}
++		call.SetPos(pos)
++		ergoValue(call, xt, nil)
++		return call, xt
++	case "slice":
++		return c.slice(x) // ergoir_slice.go
++	case "lit":
++		t := c.typ(x.Pos, x.T)
++		if t == nil {
++			return nil, nil
++		}
++		lit := &syntax.CompositeLit{}
++		lit.SetPos(pos)
++		switch u := types2.CoreType(t).(type) {
++		case *types2.Struct:
++			// Keyed, in the IR's (source) order, every field once.
++			if len(x.Keys) != len(x.Elems) || len(x.Elems) != u.NumFields() {
++				c.errorf(x.Pos, "ergoir: %v literal with %d of %d fields", t, len(x.Elems), u.NumFields())
++				return nil, nil
++			}
++			seen := map[string]bool{}
++			for i, ex := range x.Elems {
++				sel, ok := types2.LookupSelection(t, false, c.pkg, x.Keys[i])
++				if !ok || sel.Kind() != types2.FieldVal || len(sel.Index()) != 1 || seen[x.Keys[i]] {
++					c.errorf(ex.Pos, "ergoir: %v has no field %s, or it is given twice", t, x.Keys[i])
++					return nil, nil
++				}
++				seen[x.Keys[i]] = true
++				e, et := c.expr(ex)
++				if e == nil || !c.assignable(ex.Pos, "field", et, sel.Type()) {
++					return nil, nil
++				}
++				key := syntax.NewName(c.pos(ex.Pos), x.Keys[i])
++				c.info.Uses[key] = sel.Obj()
++				kv := &syntax.KeyValueExpr{Key: key, Value: e}
++				kv.SetPos(c.pos(ex.Pos))
++				lit.ElemList = append(lit.ElemList, kv)
++			}
++			lit.NKeys = len(x.Keys)
++		case *types2.Slice:
++			for _, ex := range x.Elems {
++				e, et := c.expr(ex)
++				if e == nil || !c.assignable(ex.Pos, "element", et, u.Elem()) {
++					return nil, nil
++				}
++				lit.ElemList = append(lit.ElemList, e)
++			}
++		case *types2.Array:
++			// Every element in order (Ergo's Arrays 2; the empty literal is a "zero").
++			if int64(len(x.Elems)) != u.Len() {
++				c.errorf(x.Pos, "ergoir: %v literal with %d of %d elements", t, len(x.Elems), u.Len())
++				return nil, nil
++			}
++			for _, ex := range x.Elems {
++				e, et := c.expr(ex)
++				if e == nil || !c.assignable(ex.Pos, "element", et, u.Elem()) {
++					return nil, nil
++				}
++				lit.ElemList = append(lit.ElemList, e)
++			}
++		case *types2.Map:
++			// Each entry's key, then its value (IRG4b).
++			if len(x.Keys) != 0 || len(x.Elems)%2 != 0 {
++				c.errorf(x.Pos, "ergoir: map literal with %d elements", len(x.Elems))
++				return nil, nil
++			}
++			for i := 0; i < len(x.Elems); i += 2 {
++				k, kt := c.expr(x.Elems[i])
++				v, vt := c.expr(x.Elems[i+1])
++				if k == nil || v == nil || !c.assignable(x.Elems[i].Pos, "key", kt, u.Key()) || !c.assignable(x.Elems[i+1].Pos, "value", vt, u.Elem()) {
++					return nil, nil
++				}
++				kv := &syntax.KeyValueExpr{Key: k, Value: v}
++				kv.SetPos(c.pos(x.Elems[i].Pos))
++				lit.ElemList = append(lit.ElemList, kv)
++			}
++			lit.NKeys = len(lit.ElemList)
++		default:
++			c.errorf(x.Pos, "ergoir: literal of %v", t)
++			return nil, nil
++		}
++		lit.Rbrace = pos
++		ergoValue(lit, t, nil)
++		return lit, t
++	}
++	if e, t, ok := c.failExpr(x); ok { // ergoir_fail.go
++		return e, t
++	}
++	if e, t, ok := c.unionExpr(x); ok { // ergoir_union.go
++		return e, t
++	}
++	if e, t, ok := c.closureExpr(x); ok { // ergoir_closure.go
++		return e, t
++	}
++	c.errorf(x.Pos, "ergoir: unknown expression %q", x.K)
++	return nil, nil
++}
++
++// binType is the type of lt op rt (spelled name), or nil (an error): Go's
++// rules for the basic types. Both operands have one type, except a
++// shift's count, which is any integer.
++func (c *ergoChecker) binType(p ergoPos, op syntax.Operator, name string, lt, rt types2.Type) types2.Type {
++	bad := func() types2.Type {
++		c.errorf(p, "ergoir: %s on %v and %v", name, lt, rt)
++		return nil
++	}
++	if op == syntax.Shl || op == syntax.Shr {
++		if !ergoIsInteger(lt) || !ergoIsInteger(rt) {
++			return bad()
++		}
++		return lt
++	}
++	if !c.assignable(p, name, rt, lt) {
++		return nil
++	}
++	switch op {
++	case syntax.Add:
++		if !ergoIsNumeric(lt) && !ergoIsString(lt) {
++			return bad()
++		}
++		return lt
++	case syntax.Sub, syntax.Mul, syntax.Div:
++		if !ergoIsNumeric(lt) {
++			return bad()
++		}
++		return lt
++	case syntax.Rem, syntax.And, syntax.Or, syntax.Xor, syntax.AndNot:
++		if !ergoIsInteger(lt) {
++			return bad()
++		}
++		return lt
++	case syntax.Eql, syntax.Neq:
++		if !types2.Comparable(lt) {
++			return bad()
++		}
++		return types2.Typ[types2.Bool]
++	case syntax.Lss, syntax.Leq, syntax.Gtr, syntax.Geq:
++		if !ergoOrdered(lt) {
++			return bad()
++		}
++		return types2.Typ[types2.Bool]
++	case syntax.AndAnd, syntax.OrOr:
++		if !ergoIsBool(lt) {
++			return bad()
++		}
++		return lt
++	}
++	return bad()
++}
++
++// ergoOrdered reports whether Go's < applies to t: a basic number or
++// string, or a type parameter whose type set holds only those (an Ergo
++// ordered parameter, GP-ORDER). types2 judges the type parameter: it
++// satisfies cmp.Ordered's type set, so a constraint with no type terms
++// is not ordered.
++func ergoOrdered(t types2.Type) bool {
++	if _, ok := t.(*types2.TypeParam); !ok {
++		return ergoIsNumeric(t) || ergoIsString(t)
++	}
++	return types2.Satisfies(t, ergoOrderedSet())
++}
++
++// ergoOrderedSet is cmp.Ordered: ~int | … | ~float64 | ~string.
++var ergoOrderedSet = sync.OnceValue(func() *types2.Interface {
++	var terms []*types2.Term
++	for _, k := range []types2.BasicKind{types2.Int, types2.Int8, types2.Int16, types2.Int32, types2.Int64, types2.Uint, types2.Uint8, types2.Uint16, types2.Uint32, types2.Uint64, types2.Uintptr, types2.Float32, types2.Float64, types2.String} {
++		terms = append(terms, types2.NewTerm(true, types2.Typ[k]))
++	}
++	it := types2.NewInterfaceType(nil, []types2.Type{types2.NewUnion(terms)})
++	// Its type set is computed here, once (types2 has no Complete): computed
++	// lazily, two decoder goroutines would both write the one shared value.
++	it.IsMethodSet()
++	return it
++})
++
++// ergoFuncConv reports a conversion between a function type and a type
++// defined over it (Seq[T] of a function literal): identical signatures,
++// which Go converts as identical underlying types (GP-DEFINED).
++func ergoFuncConv(t, from types2.Type) bool {
++	ts, ok := types2.CoreType(t).(*types2.Signature)
++	if !ok {
++		return false
++	}
++	fs, ok := types2.CoreType(from).(*types2.Signature)
++	return ok && types2.Identical(ts, fs)
++}
++
++// ergoConstConv is T(v) of a constant v of type from, a constant of type
++// to, as Go's checker folds a constant conversion: the conversion's tree
++// is then the literal the text's T(v) compiles to, not a conversion of
++// one. nil (no fold) when v is not a constant, or the kinds differ in a
++// way the fold would round: an integer to any integer type that holds
++// it, a float to a float of its size, a string or a bool to its kind.
++//
++// A constant the target cannot hold is never folded. Ergo's checker
++// refuses it in source, where gc refuses int8(300): "the constant N
++// overflows T", and for a float that is not whole, "the constant X
++// truncates to an integer" (check/operators.go, conversion; rows in
++// check's TestLiteralRules). A named target takes such a constant only
++// through its base, so the base's conversion is the one refused. A read
++// of a package let is a value, not a constant (TestConstLetsStayValues),
++// so int8(Big + 100) wraps at run time as Ergo means; left unfolded here,
++// it does the same.
++func ergoConstConv(v constant.Value, from, to types2.Type) constant.Value {
++	switch {
++	case v == nil:
++		return nil
++	case ergoIsInteger(from) && ergoIsInteger(to) && v.Kind() == constant.Int:
++		return ergoConstant(to, v.ExactString())
++	case ergoIsFloat(from) && ergoIsFloat(to):
++		if ergoFloat32(from) == ergoFloat32(to) {
++			return v
++		}
++	case ergoIsString(from) && ergoIsString(to) && v.Kind() == constant.String,
++		ergoIsBool(from) && ergoIsBool(to) && v.Kind() == constant.Bool:
++		return v
++	}
++	return nil
++}
++
++func ergoFloat32(t types2.Type) bool {
++	b, _ := types2.CoreType(t).(*types2.Basic)
++	return b != nil && b.Kind() == types2.Float32
++}
+diff --git a/src/cmd/compile/internal/ergoir/ergoir_f7.go b/src/cmd/compile/internal/ergoir/ergoir_f7.go
+new file mode 100644
+index 0000000..5fa594c
+--- /dev/null
++++ b/src/cmd/compile/internal/ergoir/ergoir_f7.go
+@@ -0,0 +1,50 @@
++// Copyright 2026 The Go Authors. All rights reserved.
++// Use of this source code is governed by a BSD-style
++// license that can be found in the LICENSE file.
++
++package ergoir
++
++import (
++	"strconv"
++	"strings"
++
++	"cmd/compile/internal/types2"
++)
++
++// arrayType resolves the spelling [N]T of an array type (FLIP F7): ok is
++// false for any other spelling, and the type is nil when T is no type.
++func (c *ergoChecker) arrayType(p ergoPos, s string) (types2.Type, bool) {
++	rest, ok := strings.CutPrefix(s, "[")
++	if !ok {
++		return nil, false
++	}
++	i := strings.IndexByte(rest, ']')
++	if i <= 0 {
++		return nil, false
++	}
++	n, err := strconv.ParseInt(rest[:i], 10, 64)
++	if err != nil || n < 0 {
++		return nil, false
++	}
++	e := c.typ(p, rest[i+1:])
++	if e == nil {
++		return nil, true
++	}
++	return types2.NewArray(e, n), true
++}
++
++// ergoIndexElem is the element type of an "index" of a value of type t
++// (FLIP F7): a slice's or an array's element, or a byte of a string; nil
++// for any other type.
++func ergoIndexElem(t types2.Type) types2.Type {
++	switch u := types2.CoreType(t).(type) {
++	case *types2.Slice:
++		return u.Elem()
++	case *types2.Array:
++		return u.Elem()
++	}
++	if ergoIsString(t) {
++		return types2.Typ[types2.Byte]
++	}
++	return nil
++}
+diff --git a/src/cmd/compile/internal/ergoir/ergoir_f7b.go b/src/cmd/compile/internal/ergoir/ergoir_f7b.go
+new file mode 100644
+index 0000000..4937be9
+--- /dev/null
++++ b/src/cmd/compile/internal/ergoir/ergoir_f7b.go
+@@ -0,0 +1,52 @@
++// Copyright 2026 The Go Authors. All rights reserved.
++// Use of this source code is governed by a BSD-style
++// license that can be found in the LICENSE file.
++
++// Ergo IR decoder: F7 lane B's statements. See ergoir.go.
++//
++// "mapget" is Go's comma-ok read of a map, v, ok := m[k] (Local v, Val
++// ok, X the map, Y the key): the index expression's type is the tuple
++// (V, bool), as types2 records a comma-ok form (recordCommaOkTypes), so
++// the unified writer writes an N:1 assignment, which the reader types as
++// OAS2MAPR.
++
++package ergoir
++
++import (
++	"cmd/compile/internal/syntax"
++	"cmd/compile/internal/types2"
++)
++
++// f7bStmt decodes s when it is one of lane B's forms.
++func (c *ergoChecker) f7bStmt(s *ergoStmt) (syntax.Stmt, bool) {
++	if s.K != "mapget" {
++		return nil, false
++	}
++	pos := c.pos(s.Pos)
++	if s.Val == nil || s.X == nil || s.Y == nil {
++		c.errorf(s.Pos, "ergoir: mapget without its ok local, map or key")
++		return nil, true
++	}
++	v, ok := c.local(s.Pos, s.Local), c.local(s.Pos, *s.Val)
++	m, mt := c.expr(s.X)
++	k, kt := c.expr(s.Y)
++	if v == nil || ok == nil || m == nil || k == nil {
++		return nil, true
++	}
++	mp, isMap := types2.CoreType(mt).(*types2.Map)
++	if !isMap {
++		c.errorf(s.Pos, "ergoir: mapget of %v", mt)
++		return nil, true
++	}
++	if !c.assignable(s.Pos, "mapget key", kt, mp.Key()) || !c.assignable(s.Pos, "mapget value", mp.Elem(), v.Type()) || !c.assignable(s.Pos, "mapget ok", types2.Typ[types2.Bool], ok.Type()) {
++		return nil, true
++	}
++	ix := &syntax.IndexExpr{X: m, Index: k}
++	ix.SetPos(pos)
++	ergoValue(ix, types2.NewTuple(types2.NewParam(pos, nil, "", mp.Elem()), types2.NewParam(pos, nil, "", types2.Typ[types2.Bool])), nil)
++	lhs := &syntax.ListExpr{ElemList: []syntax.Expr{c.name(s.Pos, v, true), c.name(s.Pos, ok, true)}}
++	lhs.SetPos(pos)
++	a := &syntax.AssignStmt{Op: syntax.Def, Lhs: lhs, Rhs: ix}
++	a.SetPos(pos)
++	return a, true
++}
+diff --git a/src/cmd/compile/internal/ergoir/ergoir_f7f.go b/src/cmd/compile/internal/ergoir/ergoir_f7f.go
+new file mode 100644
+index 0000000..482f09f
+--- /dev/null
++++ b/src/cmd/compile/internal/ergoir/ergoir_f7f.go
+@@ -0,0 +1,113 @@
++// Copyright 2026 The Go Authors. All rights reserved.
++// Use of this source code is governed by a BSD-style
++// license that can be found in the LICENSE file.
++
++// Ergo IR decoder: deferred calls (FLIP F7, owned values). See ergoir.go.
++
++package ergoir
++
++import (
++	"cmd/compile/internal/syntax"
++	"cmd/compile/internal/types2"
++)
++
++// ergoNewZero is *new(T), the zero value of the type parameter T as Go
++// source spells it. A nil the writer encodes as T's zero (exprZero) would
++// reach the reader as ir.NewZero of T's shape, which for a struct or an
++// array is a composite literal that misses typecheck (a fallible generic
++// body's failure: arena's Free on lru's node).
++func ergoNewZero(pos syntax.Pos, tp *types2.TypeParam, info *types2.Info) syntax.Expr {
++	tn := syntax.NewName(pos, tp.Obj().Name())
++	info.Uses[tn] = tp.Obj()
++	ttv := syntax.TypeAndValue{Type: tp}
++	ttv.SetIsType()
++	tn.SetTypeInfo(ttv)
++	ptr := types2.NewPointer(tp)
++	fn := syntax.NewName(pos, "new")
++	info.Uses[fn] = types2.Universe.Lookup("new")
++	ftv := syntax.TypeAndValue{Type: types2.NewSignatureType(nil, nil, nil,
++		types2.NewTuple(types2.NewParam(pos, nil, "", tp)),
++		types2.NewTuple(types2.NewParam(pos, nil, "", ptr)), false)}
++	ftv.SetIsBuiltin()
++	fn.SetTypeInfo(ftv)
++	call := &syntax.CallExpr{Fun: fn, ArgList: []syntax.Expr{tn}}
++	call.SetPos(pos)
++	ergoValue(call, ptr, nil)
++	x := &syntax.Operation{Op: syntax.Mul, X: call}
++	x.SetPos(pos)
++	ergoValue(x, tp, nil)
++	return x
++}
++
++// deferStmt is defer X, X a call of a function of the package with no
++// result: a frame's release (the Ergo lowering's static frame, whose
++// deferred function releases the values the frame still owns and reads
++// the frame's panic with recover). Go runs it on every exit of the
++// function, a panic's included.
++//
++// X may also be an "mcall" with no result: a frame scope's End, deferred
++// directly so that its recover sees the frame's panic (runtime/v1
++// Scope.End).
++func (c *ergoChecker) deferStmt(s *ergoStmt, pos syntax.Pos) syntax.Stmt {
++	if s.X == nil || s.X.K != "call" && s.X.K != "mcall" {
++		c.errorf(s.Pos, "ergoir: a deferred statement is a call of a function of the package or a method")
++		return nil
++	}
++	if len(c.loops) > 0 {
++		// Go defers a call in a loop once per iteration; the lowering
++		// defers a frame's release once, at the frame's start.
++		c.errorf(s.Pos, "ergoir: defer inside a loop")
++		return nil
++	}
++	x, t := c.expr(s.X)
++	if x == nil {
++		return nil
++	}
++	if t != nil {
++		// A call with no result has no type (call).
++		c.errorf(s.Pos, "ergoir: a deferred call has a result of type %v", t)
++		return nil
++	}
++	call, ok := x.(*syntax.CallExpr)
++	if !ok {
++		c.errorf(s.Pos, "ergoir: a deferred statement is a call")
++		return nil
++	}
++	st := &syntax.CallStmt{Tok: syntax.Defer, Call: call}
++	st.SetPos(pos)
++	return st
++}
++
++// recoverExpr is "recover": Go's builtin recover(), of type any. Only a
++// function a frame defers directly reads its frame's panic with it (a
++// static frame's release, FLIP F7 RELEASE-IR).
++func (c *ergoChecker) recoverExpr(x *ergoExpr) (syntax.Expr, types2.Type) {
++	pos := c.pos(x.Pos)
++	any := types2.Universe.Lookup("any").Type()
++	fun := syntax.NewName(pos, "recover")
++	c.info.Uses[fun] = types2.Universe.Lookup("recover")
++	tv := syntax.TypeAndValue{Type: types2.NewSignatureType(nil, nil, nil, nil,
++		types2.NewTuple(types2.NewParam(pos, nil, "", any)), false)}
++	tv.SetIsBuiltin()
++	fun.SetTypeInfo(tv)
++	call := &syntax.CallExpr{Fun: fun}
++	call.SetPos(pos)
++	ergoValue(call, any, nil)
++	return call, any
++}
++
++// resultExpr is "result" I: the function's named result I, which a
++// frame's deferred End settles (End(&err): the frame's named error
++// result, a Go function's only way to set its result after return).
++func (c *ergoChecker) resultExpr(x *ergoExpr) (syntax.Expr, types2.Type) {
++	if x.I < 0 || x.I >= c.sig.Results().Len() {
++		c.errorf(x.Pos, "ergoir: result %d out of range", x.I)
++		return nil, nil
++	}
++	v := c.sig.Results().At(x.I)
++	if v.Name() == "" || v.Name() == "_" {
++		c.errorf(x.Pos, "ergoir: result %d has no name", x.I)
++		return nil, nil
++	}
++	return c.name(x.Pos, v, false), v.Type()
++}
+diff --git a/src/cmd/compile/internal/ergoir/ergoir_fail.go b/src/cmd/compile/internal/ergoir/ergoir_fail.go
+new file mode 100644
+index 0000000..9f94f09
+--- /dev/null
++++ b/src/cmd/compile/internal/ergoir/ergoir_fail.go
+@@ -0,0 +1,308 @@
++// Copyright 2026 The Go Authors. All rights reserved.
++// Use of this source code is governed by a BSD-style
++// license that can be found in the LICENSE file.
++
++// Ergo IR decoder: the failure ABI. See ergoir.go.
++//
++// A fallible Ergo function returns (T, error), or error when it has no
++// value. "ret" is its success return (the error slot is nil); "fail"
++// leaves with the zero value and an error; "def2" binds a fallible call's
++// value and error; "tswitch" is a catch's type switch on an error, and
++// "assert" reads the case's type out of it; "panic" (ergoir_stmt.go) is a
++// total catch's default.
++
++package ergoir
++
++import (
++	"cmd/compile/internal/syntax"
++	"cmd/compile/internal/types2"
++)
++
++// ergoCase is one clause of a "tswitch": its types, or none for the
++// default clause.
++type ergoCase struct {
++	Pos   ergoPos     `json:"pos"`
++	Types []string    `json:"types"`
++	Body  []*ergoStmt `json:"body,omitempty"`
++	// Vals are a "switch" case's constants (ergoir_union.go); Def marks
++	// the default clause in its source place.
++	Vals []*ergoExpr `json:"vals,omitempty"`
++	Def  bool        `json:"def,omitempty"`
++}
++
++// ergoFallible reports a signature of the failure ABI: its last result is
++// the universe's error, after at most one value.
++func ergoFallible(sig *types2.Signature) bool {
++	n := sig.Results().Len()
++	return (n == 1 || n == 2) && types2.Identical(sig.Results().At(n-1).Type(), ergoError())
++}
++
++func ergoError() types2.Type { return types2.Universe.Lookup("error").Type() }
++
++// ergoSigOK admits a signature: at most one result, or the failure ABI.
++func ergoSigOK(sig *types2.Signature) bool {
++	return sig.Results().Len() <= 1 || sig.Results().Len() == 2 && ergoFallible(sig)
++}
++
++// nilOf is the zero value of t, spelled as the untyped nil the writer
++// encodes as a typed zero (exprZero).
++func (c *ergoChecker) nilOf(p ergoPos, t types2.Type) syntax.Expr {
++	switch t.Underlying().(type) {
++	case *types2.Struct, *types2.Array:
++		// The reader's zero of a struct or an array (ir.NewZero) is a
++		// composite literal that was never typechecked, which later
++		// passes reject; spell T{} instead.
++		l := &syntax.CompositeLit{}
++		l.SetPos(c.pos(p))
++		tv := syntax.TypeAndValue{Type: t}
++		tv.SetIsValue()
++		l.SetTypeInfo(tv)
++		return l
++	}
++	if tp, ok := t.(*types2.TypeParam); ok {
++		return ergoNewZero(c.pos(p), tp, c.info) // ergoir_f7f.go
++	}
++	n := syntax.NewName(c.pos(p), "nil")
++	c.info.Uses[n] = types2.Universe.Lookup("nil")
++	tv := syntax.TypeAndValue{Type: t}
++	tv.SetIsValue()
++	tv.SetIsNil()
++	n.SetTypeInfo(tv)
++	return n
++}
++
++// typeNameExpr is the type spelled s used as an expression (a case or an
++// assertion): a name of the universe or of the package, or a qualified
++// name (typeExpr).
++func (c *ergoChecker) typeNameExpr(p ergoPos, s string) (syntax.Expr, types2.Type) {
++	t := c.typ(p, s)
++	if t == nil {
++		return nil, nil
++	}
++	x := c.typeExpr(p, t)
++	if x == nil {
++		return nil, nil
++	}
++	return x, t
++}
++
++// ret is a return under the signature: a fallible function's success
++// value gets a nil error; a value of the whole result list (a call's
++// tuple, or a unit function's error) passes as it is.
++func (c *ergoChecker) ret(s *ergoStmt) syntax.Stmt {
++	r := &syntax.ReturnStmt{}
++	r.SetPos(c.pos(s.Pos))
++	res := c.sig.Results()
++	fallible := ergoFallible(c.sig)
++	if s.X == nil {
++		switch {
++		case res.Len() == 0:
++		case fallible && res.Len() == 1:
++			r.Results = c.nilOf(s.Pos, ergoError())
++		default:
++			c.errorf(s.Pos, "ergoir: return without its result")
++		}
++		return r
++	}
++	x, t := c.expr(s.X)
++	if x == nil {
++		return nil
++	}
++	if fallible {
++		switch {
++		case res.Len() == 2 && types2.Identical(t, res):
++			r.Results = x // return f(…): a fallible call's tuple
++		case res.Len() == 1 && types2.Identical(t, ergoError()):
++			r.Results = x // a unit function returns a fallible call's error
++		case res.Len() == 2 && c.assignable(s.Pos, "return", t, res.At(0).Type()):
++			l := &syntax.ListExpr{ElemList: []syntax.Expr{x, c.nilOf(s.Pos, ergoError())}}
++			l.SetPos(c.pos(s.Pos))
++			r.Results = l
++		default:
++			if res.Len() == 1 {
++				c.errorf(s.Pos, "ergoir: return of %v from a function with no value", t)
++			}
++			return nil
++		}
++		return r
++	}
++	if res.Len() != 1 || !c.assignable(s.Pos, "return", t, res.At(0).Type()) {
++		return nil
++	}
++	r.Results = x
++	return r
++}
++
++// failStmt decodes the failure ABI's statements; ok is false for a kind
++// it does not know.
++func (c *ergoChecker) failStmt(s *ergoStmt) (st syntax.Stmt, ok bool) {
++	pos := c.pos(s.Pos)
++	switch s.K {
++	case "fail":
++		if !ergoFallible(c.sig) {
++			c.errorf(s.Pos, "ergoir: fail in a function that cannot fail")
++			return nil, true
++		}
++		x, t := c.expr(s.X)
++		if x == nil {
++			return nil, true
++		}
++		if !ergoIsErrorValue(t) {
++			c.errorf(s.Pos, "ergoir: fail: %v is not an error", t)
++			return nil, true
++		}
++		r := &syntax.ReturnStmt{}
++		r.SetPos(pos)
++		if res := c.sig.Results(); res.Len() == 2 {
++			l := &syntax.ListExpr{ElemList: []syntax.Expr{c.nilOf(s.Pos, res.At(0).Type()), x}}
++			l.SetPos(pos)
++			r.Results = l
++		} else {
++			r.Results = x
++		}
++		return r, true
++	case "def2":
++		if s.Val == nil {
++			c.errorf(s.Pos, "ergoir: def2 without its error local")
++			return nil, true
++		}
++		v, e := c.local(s.Pos, s.Local), c.local(s.Pos, *s.Val)
++		if s.X == nil || (s.X.K != "call" && s.X.K != "mcall" && s.X.K != "pcall" && s.X.K != "vcall") {
++			c.errorf(s.Pos, "ergoir: def2 of a value that is not a call")
++			return nil, true
++		}
++		x, t := c.expr(s.X)
++		if v == nil || e == nil || x == nil {
++			return nil, true
++		}
++		tup, isTuple := t.(*types2.Tuple)
++		if !isTuple || tup.Len() != 2 || !types2.Identical(tup.At(0).Type(), v.Type()) || !types2.Identical(tup.At(1).Type(), ergoError()) || !types2.Identical(e.Type(), ergoError()) {
++			c.errorf(s.Pos, "ergoir: def2: %v does not bind %v and error", t, v.Type())
++			return nil, true
++		}
++		lhs := &syntax.ListExpr{ElemList: []syntax.Expr{c.name(s.Pos, v, true), c.name(s.Pos, e, true)}}
++		lhs.SetPos(pos)
++		a := &syntax.AssignStmt{Op: syntax.Def, Lhs: lhs, Rhs: x}
++		a.SetPos(pos)
++		return a, true
++	case "tswitch":
++		x, t := c.expr(s.X)
++		if x == nil {
++			return nil, true
++		}
++		iface, isIface := types2.CoreType(t).(*types2.Interface)
++		if !isIface {
++			c.errorf(s.Pos, "ergoir: type switch on %v, not an interface", t)
++			return nil, true
++		}
++		guard := &syntax.TypeSwitchGuard{X: x}
++		guard.SetPos(pos)
++		sw := &syntax.SwitchStmt{Tag: guard, Rbrace: c.pos(s.End)}
++		sw.SetPos(pos)
++		seen := map[types2.Type]bool{}
++		hasDef := false
++		for _, k := range s.Cases {
++			if k != nil && k.Def {
++				// The default clause in its source place (ergoir_union.go).
++				cl := c.defClause(k, hasDef || s.Else != nil)
++				if cl == nil {
++					return nil, true
++				}
++				hasDef = true
++				sw.Body = append(sw.Body, cl)
++				continue
++			}
++			if k == nil || len(k.Types) == 0 {
++				c.errorf(s.Pos, "ergoir: a type switch case without a type")
++				return nil, true
++			}
++			cl := &syntax.CaseClause{Body: c.stmts(k.Body)}
++			cl.SetPos(c.pos(k.Pos))
++			var types []syntax.Expr
++			for _, ts := range k.Types {
++				te, tt := c.typeNameExpr(k.Pos, ts)
++				if te == nil {
++					return nil, true
++				}
++				// Go's rule, as an assertion's: a concrete case implements
++				// the error interface; an interface case (a union) is any.
++				if !types2.IsInterface(tt) && !types2.Implements(tt, iface) || seen[tt] {
++					c.errorf(k.Pos, "ergoir: case %v of a switch on %v", tt, t)
++					return nil, true
++				}
++				seen[tt] = true
++				types = append(types, te)
++			}
++			if len(types) == 1 {
++				cl.Cases = types[0]
++			} else {
++				l := &syntax.ListExpr{ElemList: types}
++				l.SetPos(c.pos(k.Pos))
++				cl.Cases = l
++			}
++			sw.Body = append(sw.Body, cl)
++		}
++		if !hasDef {
++			def := &syntax.CaseClause{Body: c.stmts(s.Else)}
++			def.SetPos(c.pos(s.ElsePos))
++			sw.Body = append(sw.Body, def)
++		}
++		return sw, true
++	}
++	return nil, false
++}
++
++// failExpr decodes the failure ABI's expressions; ok is false for a kind
++// it does not know.
++func (c *ergoChecker) failExpr(x *ergoExpr) (e syntax.Expr, t types2.Type, ok bool) {
++	pos := c.pos(x.Pos)
++	switch x.K {
++	case "nil":
++		t := c.typ(x.Pos, x.T)
++		if t == nil {
++			return nil, nil, true
++		}
++		if !types2.IsInterface(t) {
++			c.errorf(x.Pos, "ergoir: nil of %v", t)
++			return nil, nil, true
++		}
++		return c.nilOf(x.Pos, t), t, true
++	case "zero":
++		// The zero value of any type: a catch's result before its arms.
++		t := c.typ(x.Pos, x.T)
++		if t == nil {
++			return nil, nil, true
++		}
++		return c.nilOf(x.Pos, t), t, true
++	case "assert":
++		v, vt := c.expr(x.X)
++		if v == nil {
++			return nil, nil, true
++		}
++		te, tt := c.typeNameExpr(x.Pos, x.T)
++		if te == nil {
++			return nil, nil, true
++		}
++		iface, isIface := types2.CoreType(vt).(*types2.Interface)
++		// Go's rule: a concrete type implements the operand's interface;
++		// an interface (a row's error into its union, IRG3b; a union of
++		// another package, IRG4) is checked at run time, as Go's x.(I).
++		if !isIface || !types2.IsInterface(tt) && !types2.Implements(tt, iface) {
++			c.errorf(x.Pos, "ergoir: assertion of %v to %v", vt, tt)
++			return nil, nil, true
++		}
++		a := &syntax.AssertExpr{X: v, Type: te}
++		a.SetPos(pos)
++		ergoValue(a, tt, nil)
++		return a, tt, true
++	}
++	return nil, nil, false
++}
++
++// ergoIsErrorValue reports a type that implements error.
++func ergoIsErrorValue(t types2.Type) bool {
++	if _, isTuple := t.(*types2.Tuple); isTuple || t == nil {
++		return false
++	}
++	return types2.Implements(t, ergoError().Underlying().(*types2.Interface))
++}
+diff --git a/src/cmd/compile/internal/ergoir/ergoir_flags.go b/src/cmd/compile/internal/ergoir/ergoir_flags.go
+new file mode 100644
+index 0000000..afaf395
+--- /dev/null
++++ b/src/cmd/compile/internal/ergoir/ergoir_flags.go
+@@ -0,0 +1,20 @@
++// Copyright 2026 The Go Authors. All rights reserved.
++// Use of this source code is governed by a BSD-style
++// license that can be found in the LICENSE file.
++
++package ergoir
++
++import "flag"
++
++// ergoFlag holds the -ergoir flag. It is registered on the command line
++// flag set from this file, so Go's own base.CmdFlags is not edited
++// (PATCH-MIN M1): base.ParseFlags parses flag.CommandLine, and cmd/go keys
++// its build cache on the -gcflags that carry it.
++var ergoFlag struct{ IR string }
++
++// Flag is ergoFlag for noder's hooks (noder/ergoir_hook.go).
++var Flag = &ergoFlag
++
++func init() {
++	flag.StringVar(&ergoFlag.IR, "ergoir", "", "experimental: read typed function bodies from Ergo IR `file`")
++}
+diff --git a/src/cmd/compile/internal/ergoir/ergoir_hook.go b/src/cmd/compile/internal/ergoir/ergoir_hook.go
+new file mode 100644
+index 0000000..fb4a106
+--- /dev/null
++++ b/src/cmd/compile/internal/ergoir/ergoir_hook.go
+@@ -0,0 +1,54 @@
++// Copyright 2026 The Go Authors. All rights reserved.
++// Use of this source code is governed by a BSD-style
++// license that can be found in the LICENSE file.
++
++// Package ergoir reads Ergo IR (-ergoir): typed function bodies that
++// replace the Go source's, attached as typed syntax after types2 checked
++// the package and before the unified writer encodes it (PATCH-MIN M4: our
++// code in our own package; noder calls it from one line of unified.go).
++package ergoir
++
++import (
++	"cmd/compile/internal/syntax"
++	"cmd/compile/internal/types2"
++	"cmd/internal/src"
++)
++
++// Stub is the reader's one entry (noder's ergoStub): with -ergoir it
++// attaches the IR bodies. Their Go text is ergo's to print
++// (lower.IRGoText).
++func Stub(makeXPos func(syntax.Pos) src.XPos, pkg *types2.Package, info *types2.Info, files []*syntax.File) {
++	if ergoFlag.IR == "" {
++		return
++	}
++	noders := make([]*noder, len(files))
++	for i, f := range files {
++		noders[i] = &noder{file: f}
++	}
++	ergoAttach(posMap{makeXPos}, pkg, info, noders)
++}
++
++// noder is the part of noder's noder the reader reads: a file's syntax.
++type noder struct{ file *syntax.File }
++
++// posMap is the part of noder's posMap the reader calls.
++type posMap struct{ xpos func(syntax.Pos) src.XPos }
++
++func (m *posMap) makeXPos(p syntax.Pos) src.XPos { return m.xpos(p) }
++
++// lastNonEmptyStmt and isPtrTo are copies of noder's (writer.go).
++
++func lastNonEmptyStmt(stmts []syntax.Stmt) syntax.Stmt {
++	for i := len(stmts) - 1; i >= 0; i-- {
++		stmt := stmts[i]
++		if _, ok := stmt.(*syntax.EmptyStmt); !ok {
++			return stmt
++		}
++	}
++	return nil
++}
++
++func isPtrTo(from, to types2.Type) bool {
++	ptr, ok := types2.Unalias(from).(*types2.Pointer)
++	return ok && types2.Identical(ptr.Elem(), to)
++}
+diff --git a/src/cmd/compile/internal/ergoir/ergoir_label.go b/src/cmd/compile/internal/ergoir/ergoir_label.go
+new file mode 100644
+index 0000000..5727829
+--- /dev/null
++++ b/src/cmd/compile/internal/ergoir/ergoir_label.go
+@@ -0,0 +1,115 @@
++// Copyright 2026 The Go Authors. All rights reserved.
++// Use of this source code is governed by a BSD-style
++// license that can be found in the LICENSE file.
++
++package ergoir
++
++// Ergo IR labels (IRG3b): a loop that a break inside a switch leaves
++// carries a label, and the break names it, since Go's unlabeled break
++// leaves the innermost switch; a match tree's shared arm is a labeled
++// block that its leaves reach by goto, as the Ergo emitter writes it
++// (matchtree.go).
++//
++//	{"k": "while"|"range", "label": "loop1", ...}  loop1: for ... { ... }
++//	{"k": "break"|"continue", "label": "loop1"}   break loop1
++//	{"k": "block", "label": "arm1", "body": [...]} arm1: { ... }
++//	{"k": "block", "body": [...]}                 { ... }
++//	{"k": "goto", "label": "arm1"}                goto arm1
++//
++// A label is a Go identifier, declared once per function; a break or
++// continue names a loop around it; a goto names a block of the function
++// (checked when the function's body is done, ergoLabelsDone).
++
++import (
++	"go/token"
++
++	"cmd/compile/internal/syntax"
++)
++
++// labeled is st, labeled with s.Label when it has one.
++func (c *ergoChecker) labeled(s *ergoStmt, st syntax.Stmt) syntax.Stmt {
++	if s.Label == "" || st == nil {
++		return st
++	}
++	if !c.declareLabel(s) {
++		return nil
++	}
++	l := &syntax.LabeledStmt{Label: syntax.NewName(c.pos(s.Pos), s.Label), Stmt: st}
++	l.SetPos(c.pos(s.Pos))
++	return l
++}
++
++func (c *ergoChecker) declareLabel(s *ergoStmt) bool {
++	if !token.IsIdentifier(s.Label) || s.Label == "_" {
++		c.errorf(s.Pos, "ergoir: label %q", s.Label)
++		return false
++	}
++	if c.labels == nil {
++		c.labels = map[string]bool{}
++	}
++	if c.labels[s.Label] {
++		c.errorf(s.Pos, "ergoir: label %s declared twice", s.Label)
++		return false
++	}
++	c.labels[s.Label] = true
++	return true
++}
++
++// labelStmt decodes a block or a goto, and a labeled break or continue.
++func (c *ergoChecker) labelStmt(s *ergoStmt) (syntax.Stmt, bool) {
++	pos := c.pos(s.Pos)
++	switch s.K {
++	case "block":
++		return c.labeled(s, c.block(s.Pos, s.End, s.Body)), true
++	case "goto":
++		if !token.IsIdentifier(s.Label) {
++			c.errorf(s.Pos, "ergoir: goto %q", s.Label)
++			return nil, true
++		}
++		c.gotos = append(c.gotos, s)
++		st := &syntax.BranchStmt{Tok: syntax.Goto, Label: syntax.NewName(pos, s.Label)}
++		st.SetPos(pos)
++		return st, true
++	}
++	return nil, false
++}
++
++// branch is a break or continue of the loop labeled s.Label, or of the
++// innermost loop.
++func (c *ergoChecker) branch(s *ergoStmt) syntax.Stmt {
++	pos := c.pos(s.Pos)
++	if len(c.loops) == 0 {
++		c.errorf(s.Pos, "ergoir: %s outside a loop", s.K)
++		return nil
++	}
++	st := &syntax.BranchStmt{Tok: syntax.Break, Target: c.loops[len(c.loops)-1]}
++	if s.K == "continue" {
++		st.Tok = syntax.Continue
++	}
++	if s.Label != "" {
++		target := -1
++		for i, l := range c.loopLabels {
++			if l == s.Label {
++				target = i
++			}
++		}
++		if target < 0 {
++			c.errorf(s.Pos, "ergoir: %s %s names no loop around it", s.K, s.Label)
++			return nil
++		}
++		st.Target, st.Label = c.loops[target], syntax.NewName(pos, s.Label)
++	}
++	st.SetPos(pos)
++	return st
++}
++
++// ergoLabelsDone checks that every goto of the function names one of its
++// blocks, and forgets the function's labels.
++func (c *ergoChecker) ergoLabelsDone() {
++	for _, g := range c.gotos {
++		if !c.labels[g.Label] {
++			c.errorf(g.Pos, "ergoir: goto %s names no block", g.Label)
++		}
++	}
++	c.labels, c.gotos = nil, nil
++}
+diff --git a/src/cmd/compile/internal/ergoir/ergoir_mapstore.go b/src/cmd/compile/internal/ergoir/ergoir_mapstore.go
+new file mode 100644
+index 0000000..7f5ed0d
+--- /dev/null
++++ b/src/cmd/compile/internal/ergoir/ergoir_mapstore.go
+@@ -0,0 +1,50 @@
++// Copyright 2026 The Go Authors. All rights reserved.
++// Use of this source code is governed by a BSD-style
++// license that can be found in the LICENSE file.
++
++package ergoir
++
++import (
++	"cmd/compile/internal/syntax"
++	"cmd/compile/internal/types2"
++)
++
++// storeTo is the target of a "store": a Map's entry ("mapAt", FLIP F7
++// LY-PLACE), or any other expression (c.expr), which the store then
++// requires to be a place (ergoPlace). A "mapAt" is a store's target only:
++// Go cannot take an entry's address, and no other IR reads it.
++func (c *ergoChecker) storeTo(x *ergoExpr) (syntax.Expr, types2.Type) {
++	if x.K != "mapAt" {
++		return c.expr(x)
++	}
++	m, mt := c.expr(x.X)
++	k, kt := c.expr(x.Y)
++	if m == nil || k == nil {
++		return nil, nil
++	}
++	u, ok := types2.CoreType(mt).(*types2.Map)
++	if !ok {
++		c.errorf(x.Pos, "ergoir: mapAt of %v, not a map", mt)
++		return nil, nil
++	}
++	if !c.assignable(x.Pos, "mapAt key", kt, u.Key()) {
++		return nil, nil
++	}
++	e := &syntax.IndexExpr{X: m, Index: k}
++	e.SetPos(c.pos(x.Pos))
++	tv := syntax.TypeAndValue{Type: u.Elem()}
++	tv.SetIsValue()
++	tv.SetAssignable() // a map index: assignable, never addressable
++	e.SetTypeInfo(tv)
++	return e, u.Elem()
++}
++
++// ergoMapEntry reports whether x is a Map's entry that storeTo built.
++func ergoMapEntry(x syntax.Expr) bool {
++	e, ok := x.(*syntax.IndexExpr)
++	if !ok {
++		return false
++	}
++	_, isMap := types2.CoreType(e.X.GetTypeInfo().Type).(*types2.Map)
++	return isMap && e.GetTypeInfo().Assignable()
++}
+diff --git a/src/cmd/compile/internal/ergoir/ergoir_opc.go b/src/cmd/compile/internal/ergoir/ergoir_opc.go
+new file mode 100644
+index 0000000..b8fba2f
+--- /dev/null
++++ b/src/cmd/compile/internal/ergoir/ergoir_opc.go
+@@ -0,0 +1,32 @@
++// Copyright 2026 The Go Authors. All rights reserved.
++// Use of this source code is governed by a BSD-style
++// license that can be found in the LICENSE file.
++
++package ergoir
++
++import (
++	"cmd/compile/internal/syntax"
++	"cmd/compile/internal/types2"
++)
++
++// ergoBareRange is the clause of a range with neither a key nor a value
++// bound (a std body's `for _ in xs`): `for range x`, with no left-hand
++// side, as hand-written Go spells it.
++func ergoBareRange(x syntax.Expr) *syntax.RangeClause {
++	return &syntax.RangeClause{X: x}
++}
++
++// ergoIsDefect reports a panic value of a pointer to a struct: the defect
++// the prelude's Unreachable raises (runtime/v1 UnreachableAt), which a
++// hand-written Go program panics with as it is.
++func ergoIsDefect(t types2.Type) bool {
++	if t == nil {
++		return false
++	}
++	p, ok := t.Underlying().(*types2.Pointer)
++	if !ok {
++		return false
++	}
++	_, ok = p.Elem().Underlying().(*types2.Struct)
++	return ok
++}
+diff --git a/src/cmd/compile/internal/ergoir/ergoir_placeholder.go b/src/cmd/compile/internal/ergoir/ergoir_placeholder.go
+new file mode 100644
+index 0000000..c4434f6
+--- /dev/null
++++ b/src/cmd/compile/internal/ergoir/ergoir_placeholder.go
+@@ -0,0 +1,55 @@
++// Copyright 2026 The Go Authors. All rights reserved.
++// Use of this source code is governed by a BSD-style
++// license that can be found in the LICENSE file.
++
++// Ergo IR decoder: the placeholder body of a generic declaration. See
++// ergoir.go.
++//
++// types2 refuses a generic function without a body, so the lowering gives
++// a generic declaration whose body the IR holds the body
++//
++//	{ panic("ergoir: no IR body") }
++//
++// on its signature's line, and ergoAttach replaces exactly that body. A
++// declaration that keeps it after the IR is attached is an error, never a
++// panic at run time. No hook in Go's own files is needed (PATCH-MIN M3).
++
++package ergoir
++
++import (
++	"strconv"
++
++	"cmd/compile/internal/syntax"
++	"cmd/compile/internal/types2"
++)
++
++// ergoPlaceholder reports a body that is exactly the placeholder: one call
++// of the universe's panic with the placeholder's string.
++func ergoPlaceholder(info *types2.Info, body *syntax.BlockStmt) bool {
++	if body == nil || len(body.List) != 1 {
++		return false
++	}
++	st, ok := body.List[0].(*syntax.ExprStmt)
++	if !ok {
++		return false
++	}
++	call, ok := st.X.(*syntax.CallExpr)
++	if !ok || len(call.ArgList) != 1 || call.HasDots {
++		return false
++	}
++	fun, ok := call.Fun.(*syntax.Name)
++	if !ok || fun.Value != "panic" {
++		return false
++	}
++	if info != nil {
++		if _, builtin := info.Uses[fun].(*types2.Builtin); !builtin {
++			return false
++		}
++	}
++	lit, ok := call.ArgList[0].(*syntax.BasicLit)
++	if !ok || lit.Kind != syntax.StringLit {
++		return false
++	}
++	s, err := strconv.Unquote(lit.Value)
++	return err == nil && s == "ergoir: no IR body"
++}
+diff --git a/src/cmd/compile/internal/ergoir/ergoir_slice.go b/src/cmd/compile/internal/ergoir/ergoir_slice.go
+new file mode 100644
+index 0000000..e699f98
+--- /dev/null
++++ b/src/cmd/compile/internal/ergoir/ergoir_slice.go
+@@ -0,0 +1,66 @@
++// Copyright 2026 The Go Authors. All rights reserved.
++// Use of this source code is governed by a BSD-style
++// license that can be found in the LICENSE file.
++
++// Ergo IR decoder: slice expressions (FLIP F7, kind "slice"). See ergoir.go.
++//
++// x[lo:hi] and x[lo:hi:max] of a slice, and x[lo:hi] of a string (or a
++// named type over one): X is the operand, Args the indices, two or three,
++// a missing low or high index null. Go's own slice expression, so gc
++// lowers it to OSLICE or OSLICESTR and checks its bounds at the
++// expression's position. An array place (ergoPlace) is an operand too,
++// and the result is a slice of its element (OSLICEARR); Go slices an
++// addressable array only, so an array value that is no place is refused.
++
++package ergoir
++
++import (
++	"cmd/compile/internal/syntax"
++	"cmd/compile/internal/types2"
++)
++
++// slice checks the slice expression x.
++func (c *ergoChecker) slice(x *ergoExpr) (syntax.Expr, types2.Type) {
++	xs, xt := c.expr(x.X)
++	if xs == nil {
++		return nil, nil
++	}
++	n := len(x.Args)
++	if n != 2 && n != 3 || n == 3 && (x.Args[1] == nil || x.Args[2] == nil) {
++		c.errorf(x.Pos, "ergoir: slice with %d indices", n)
++		return nil, nil
++	}
++	rt := xt
++	switch ct := types2.CoreType(xt).(type) {
++	case *types2.Slice:
++	case *types2.Array:
++		if !ergoPlace(xs) {
++			c.errorf(x.Pos, "ergoir: slice of an array that is no place")
++			return nil, nil
++		}
++		rt = types2.NewSlice(ct.Elem())
++	default:
++		if !ergoIsString(xt) || n == 3 {
++			c.errorf(x.Pos, "ergoir: slice of %v", xt)
++			return nil, nil
++		}
++	}
++	e := &syntax.SliceExpr{X: xs, Full: n == 3}
++	for i, a := range x.Args {
++		if a == nil {
++			continue
++		}
++		v, vt := c.expr(a)
++		if v == nil {
++			return nil, nil
++		}
++		if !ergoIsInteger(vt) { // any integer type, as an index (red #31)
++			c.errorf(a.Pos, "ergoir: slice index of type %v", vt)
++			return nil, nil
++		}
++		e.Index[i] = v
++	}
++	e.SetPos(c.pos(x.Pos))
++	ergoValue(e, rt, nil)
++	return e, rt
++}
+diff --git a/src/cmd/compile/internal/ergoir/ergoir_stmt.go b/src/cmd/compile/internal/ergoir/ergoir_stmt.go
+new file mode 100644
+index 0000000..83a7e64
+--- /dev/null
++++ b/src/cmd/compile/internal/ergoir/ergoir_stmt.go
+@@ -0,0 +1,373 @@
++// Copyright 2026 The Go Authors. All rights reserved.
++// Use of this source code is governed by a BSD-style
++// license that can be found in the LICENSE file.
++
++// Ergo IR decoder: statements and blocks. See ergoir.go.
++
++package ergoir
++
++import (
++	"cmd/compile/internal/syntax"
++	"cmd/compile/internal/types2"
++)
++
++// ergoTerminates is the Go spec's terminating statement for the IR's
++// statement forms: a return, a call of panic, a goto, an if whose both
++// branches terminate, a block whose last statement terminates, a labeled
++// statement that terminates and that no break leaves, a for without a
++// condition that no break leaves, a switch with a default whose clauses
++// all terminate and that no break leaves (the builder's irTerminates,
++// ir_end.go, is the same list).
++func ergoTerminates(s syntax.Stmt) bool {
++	switch s := s.(type) {
++	case *syntax.ReturnStmt:
++		return true
++	case *syntax.BlockStmt:
++		last := lastNonEmptyStmt(s.List)
++		return last != nil && ergoTerminates(last)
++	case *syntax.IfStmt:
++		return s.Else != nil && ergoTerminates(s.Then) && ergoTerminates(s.Else)
++	case *syntax.BranchStmt:
++		return s.Tok == syntax.Goto
++	case *syntax.LabeledStmt:
++		// A block the IR labels (ergoir_label.go); a break naming it
++		// leaves it.
++		return ergoTerminates(s.Stmt) && !ergoBreaks(s.Stmt, s.Label.Value)
++	case *syntax.ForStmt:
++		return s.Cond == nil && s.Init == nil && s.Post == nil && !ergoBreaks(s.Body, "")
++	case *syntax.SwitchStmt:
++		def := false
++		for _, c := range s.Body {
++			def = def || c.Cases == nil
++			last := lastNonEmptyStmt(c.Body)
++			if last == nil || !ergoTerminates(last) {
++				return false
++			}
++			for _, b := range c.Body {
++				if ergoBreaks(b, "") {
++					return false
++				}
++			}
++		}
++		return def
++	case *syntax.ExprStmt:
++		call, ok := s.X.(*syntax.CallExpr)
++		if !ok {
++			return false
++		}
++		name, ok := call.Fun.(*syntax.Name)
++		return ok && name.Value == "panic"
++	}
++	return false
++}
++
++// ergoBreaks reports a break in s that leaves the statement s is in: one
++// naming label, or with label "" an unlabeled one outside any for or
++// switch nested in s.
++func ergoBreaks(s syntax.Stmt, label string) bool {
++	found := false
++	syntax.Inspect(s, func(n syntax.Node) bool {
++		switch n := n.(type) {
++		case *syntax.BranchStmt:
++			if n.Tok == syntax.Break && (label == "" && n.Label == nil || n.Label != nil && n.Label.Value == label) {
++				found = true
++			}
++		case *syntax.ForStmt, *syntax.SwitchStmt:
++			return label != ""
++		case syntax.Expr:
++			return false
++		}
++		return !found
++	})
++	return found
++}
++
++func (c *ergoChecker) stmts(list []*ergoStmt) []syntax.Stmt {
++	var out []syntax.Stmt
++	for _, s := range list {
++		if st := c.stmt(s); st != nil {
++			out = append(out, st)
++		}
++	}
++	return out
++}
++
++func (c *ergoChecker) block(p, end ergoPos, list []*ergoStmt) *syntax.BlockStmt {
++	b := &syntax.BlockStmt{List: c.stmts(list), Rbrace: c.pos(end)}
++	b.SetPos(c.pos(p))
++	return b
++}
++
++// loopBlock is a loop's body, where break and continue name loop.
++// label is the loop's label, or "" (ergoir_label.go).
++func (c *ergoChecker) loopBlock(loop *syntax.ForStmt, label string, p, end ergoPos, list []*ergoStmt) *syntax.BlockStmt {
++	c.loops, c.loopLabels = append(c.loops, loop), append(c.loopLabels, label)
++	defer func() { c.loops, c.loopLabels = c.loops[:len(c.loops)-1], c.loopLabels[:len(c.loopLabels)-1] }()
++	return c.block(p, end, list)
++}
++
++func (c *ergoChecker) stmt(s *ergoStmt) syntax.Stmt {
++	if s == nil {
++		c.errorf(ergoPos{-1}, "ergoir: missing statement")
++		return nil
++	}
++	pos := c.pos(s.Pos)
++	switch s.K {
++	case "defer":
++		return c.deferStmt(s, pos) // ergoir_f7f.go
++	case "def", "set":
++		v := c.local(s.Pos, s.Local)
++		x, t := c.expr(s.X)
++		if v == nil || x == nil {
++			return nil
++		}
++		a := &syntax.AssignStmt{Lhs: c.name(s.Pos, v, s.K == "def"), Rhs: x}
++		switch {
++		case s.Op != "":
++			// x op= y: the operator's rule, its result x's type.
++			op, ok := ergoBinOps[s.Op]
++			if !ok || s.K != "set" || op == syntax.AndAnd || op == syntax.OrOr {
++				c.errorf(s.Pos, "ergoir: assignment operator %q", s.Op)
++				return nil
++			}
++			if rt := c.binType(s.Pos, op, s.Op, v.Type(), t); rt == nil || !c.assignable(s.Pos, s.Op+"=", rt, v.Type()) {
++				return nil
++			}
++			a.Op = op
++		case !c.assignable(s.Pos, s.K, t, v.Type()):
++			return nil
++		case s.K == "def":
++			a.Op = syntax.Def
++		}
++		a.SetPos(pos)
++		return a
++	case "store":
++		// p = y, p op= y: p a place (ergoPlace), a field of a record a
++		// local points at (IRG6: a with publishes its providers into the
++		// environment's copy), a field of a local record, a slice's
++		// element, *q, and any chain of them (FLIP F2).
++		if s.X == nil {
++			c.errorf(s.Pos, "ergoir: store to nothing")
++			return nil
++		}
++		lhs, lt := c.storeTo(s.X) // ergoir_mapstore.go: a Map's entry (LY-PLACE), else expr
++		rhs, rt := c.expr(s.Y)
++		if lhs == nil || rhs == nil {
++			return nil
++		}
++		if !ergoPlace(lhs) && !ergoMapEntry(lhs) {
++			c.errorf(s.Pos, "ergoir: store to a non-place")
++			return nil
++		}
++		a := &syntax.AssignStmt{Lhs: lhs, Rhs: rhs}
++		if s.Op != "" {
++			op, ok := ergoBinOps[s.Op]
++			if !ok || op == syntax.AndAnd || op == syntax.OrOr {
++				c.errorf(s.Pos, "ergoir: assignment operator %q", s.Op)
++				return nil
++			}
++			if t := c.binType(s.Pos, op, s.Op, lt, rt); t == nil || !c.assignable(s.Pos, s.Op+"=", t, lt) {
++				return nil
++			}
++			a.Op = op
++		} else if !c.assignable(s.Pos, "store", rt, lt) {
++			return nil
++		}
++		a.SetPos(pos)
++		return a
++	case "var":
++		// var x T: the local's zero value.
++		v := c.local(s.Pos, s.Local)
++		if v == nil {
++			return nil
++		}
++		d := &syntax.VarDecl{NameList: []*syntax.Name{c.name(s.Pos, v, true)}}
++		d.SetPos(pos)
++		st := &syntax.DeclStmt{DeclList: []syntax.Decl{d}}
++		st.SetPos(pos)
++		return st
++	case "discard":
++		// _ = x: x evaluated, its value dropped.
++		x, t := c.expr(s.X)
++		if x == nil || t == nil {
++			c.errorf(s.Pos, "ergoir: discard of no value")
++			return nil
++		}
++		a := &syntax.AssignStmt{Lhs: syntax.NewName(pos, "_"), Rhs: x}
++		a.SetPos(pos)
++		return a
++	case "ret":
++		return c.ret(s) // under the failure ABI (ergoir_fail.go)
++	case "if":
++		cond := c.cond(s.X)
++		if cond == nil {
++			return nil
++		}
++		// Scope positions must increase (DWARF scopes): the then block is
++		// Pos..End, the else block ElsePos..ElseEnd, after it.
++		st := &syntax.IfStmt{Cond: cond, Then: c.block(s.Pos, s.End, s.Then)}
++		st.SetPos(pos)
++		if s.Else != nil {
++			st.Else = c.block(s.ElsePos, s.ElseEnd, s.Else)
++		}
++		return st
++	case "while":
++		// for cond { body }, or for { body } with no condition.
++		st := &syntax.ForStmt{}
++		st.SetPos(pos)
++		if s.X != nil {
++			if st.Cond = c.cond(s.X); st.Cond == nil {
++				return nil
++			}
++		}
++		st.Body = c.loopBlock(st, s.Label, s.Pos, s.End, s.Body)
++		return c.labeled(s, st) // ergoir_label.go
++	case "count":
++		// for i := X; i < Y; i++ { body }: a for-in over an integer Range
++		// (IRG4b), i the loop's integer local; Y is read each iteration.
++		v := c.local(s.Pos, s.Local)
++		lo, lt := c.expr(s.X)
++		if v == nil || lo == nil || s.Y == nil {
++			return nil
++		}
++		if !ergoIsInteger(v.Type()) || !c.assignable(s.Pos, "count", lt, v.Type()) {
++			c.errorf(s.Pos, "ergoir: count of %v", v.Type())
++			return nil
++		}
++		init := &syntax.AssignStmt{Op: syntax.Def, Lhs: c.name(s.Pos, v, true), Rhs: lo}
++		init.SetPos(pos)
++		cond := c.cond(&ergoExpr{K: "bin", Pos: s.Pos, Op: "<", X: &ergoExpr{K: "local", Pos: s.Pos, I: s.Local}, Y: s.Y})
++		if cond == nil {
++			return nil
++		}
++		post := &syntax.AssignStmt{Op: syntax.Add, Lhs: c.name(s.Pos, v, false)}
++		post.SetPos(pos)
++		st := &syntax.ForStmt{Init: init, Cond: cond, Post: post}
++		st.SetPos(pos)
++		st.Body = c.loopBlock(st, s.Label, s.Pos, s.End, s.Body)
++		return c.labeled(s, st) // ergoir_label.go
++	case "break", "continue":
++		return c.branch(s) // ergoir_label.go
++	case "panic":
++		// panic(x), x a string: a path a checked program never takes; or
++		// x an error: a failure in a frame that cannot fail, or a total
++		// catch's default (ergoir_fail.go); or x a pointer to a struct: a
++		// defect value, the prelude's Unreachable (ergoir_opc.go).
++		x, t := c.expr(s.X)
++		if x == nil || !ergoIsString(t) && !ergoIsErrorValue(t) && !ergoIsDefect(t) {
++			c.errorf(s.Pos, "ergoir: panic of %v", t)
++			return nil
++		}
++		obj := types2.Universe.Lookup("panic")
++		fun := syntax.NewName(pos, "panic")
++		c.info.Uses[fun] = obj
++		any := types2.Universe.Lookup("any").Type()
++		tv := syntax.TypeAndValue{Type: types2.NewSignatureType(nil, nil, nil,
++			types2.NewTuple(types2.NewParam(pos, nil, "", any)), nil, false)}
++		tv.SetIsBuiltin()
++		fun.SetTypeInfo(tv)
++		call := &syntax.CallExpr{Fun: fun, ArgList: []syntax.Expr{x}}
++		call.SetPos(pos)
++		void := syntax.TypeAndValue{}
++		void.SetIsVoid()
++		call.SetTypeInfo(void)
++		st := &syntax.ExprStmt{X: call}
++		st.SetPos(pos)
++		return st
++	case "range":
++		x, t := c.expr(s.X)
++		if x == nil {
++			return nil
++		}
++		key, elem := ergoRangeTypes(t) // ergoir_call.go
++		if key == nil {
++			c.errorf(s.Pos, "ergoir: range over unsupported type %v", t)
++			return nil
++		}
++		if elem == nil && s.Val != nil {
++			c.errorf(s.Pos, "ergoir: range over %v has only one binding", t)
++			return nil
++		}
++		lhs := &syntax.ListExpr{}
++		lhs.SetPos(pos)
++		for i, want := range []types2.Type{key, elem} {
++			idx := s.Key
++			if i == 1 {
++				idx = s.Val
++			}
++			if want == nil {
++				continue // a range over a func or integer has one variable
++			}
++			if idx == nil {
++				lhs.ElemList = append(lhs.ElemList, syntax.NewName(pos, "_"))
++				continue
++			}
++			v := c.local(s.Pos, *idx)
++			if v == nil || !c.assignable(s.Pos, "range", want, v.Type()) {
++				return nil
++			}
++			lhs.ElemList = append(lhs.ElemList, c.name(s.Pos, v, true))
++		}
++		if _, isFunc := types2.CoreType(t).(*types2.Signature); isFunc {
++			c.rangeFunc = true // ergoir_closure.go
++		}
++		rc := &syntax.RangeClause{Lhs: lhs, Def: true, X: x}
++		if elem == nil {
++			rc.Lhs = lhs.ElemList[0]
++		}
++		if s.Key == nil && s.Val == nil {
++			// for range x, as the text view prints it (ergoir_opc.go).
++			rc = ergoBareRange(x)
++		}
++		rc.SetPos(pos)
++		st := &syntax.ForStmt{Init: rc}
++		st.SetPos(pos)
++		st.Body = c.loopBlock(st, s.Label, s.Pos, s.End, s.Body)
++		return c.labeled(s, st) // ergoir_label.go
++	case "expr":
++		if s.X == nil || (s.X.K != "call" && s.X.K != "mcall" && s.X.K != "pcall" && s.X.K != "vcall" && s.X.K != "builtin") {
++			c.errorf(s.Pos, "ergoir: an expression statement is a call")
++			return nil
++		}
++		x, t := c.expr(s.X)
++		if x == nil {
++			return nil
++		}
++		if _, isTuple := t.(*types2.Tuple); isTuple {
++			c.errorf(s.Pos, "ergoir: a fallible call's error is dropped")
++			return nil
++		}
++		st := &syntax.ExprStmt{X: x}
++		st.SetPos(pos)
++		return st
++	}
++	if st, ok := c.f7bStmt(s); ok { // ergoir_f7b.go
++		return st
++	}
++	if st, ok := c.failStmt(s); ok { // ergoir_fail.go
++		return st
++	}
++	if st, ok := c.unionStmt(s); ok { // ergoir_union.go
++		return st
++	}
++	if st, ok := c.labelStmt(s); ok { // ergoir_label.go
++		return st
++	}
++	if st, ok := c.tupleStmt(s); ok { // ergoir_tuple.go
++		return st
++	}
++	c.errorf(s.Pos, "ergoir: unknown statement %q", s.K)
++	return nil
++}
++
++func (c *ergoChecker) cond(x *ergoExpr) syntax.Expr {
++	e, t := c.expr(x)
++	if e == nil {
++		return nil
++	}
++	if !ergoIsBool(t) {
++		c.errorf(x.Pos, "ergoir: condition of type %v", t)
++		return nil
++	}
++	return e
++}
+diff --git a/src/cmd/compile/internal/ergoir/ergoir_tuple.go b/src/cmd/compile/internal/ergoir/ergoir_tuple.go
+new file mode 100644
+index 0000000..4d8201c
+--- /dev/null
++++ b/src/cmd/compile/internal/ergoir/ergoir_tuple.go
+@@ -0,0 +1,117 @@
++// Copyright 2026 The Go Authors. All rights reserved.
++// Use of this source code is governed by a BSD-style
++// license that can be found in the LICENSE file.
++
++// Ergo IR decoder: tuples and multi-result calls (FLIP F4b). See ergoir.go.
++//
++// An Ergo tuple is an unnamed struct, spelled as Go spells it,
++// "struct{F0 T0; F1 T1}": "lit" builds one and "field" reads one, as for
++// a named record. "tdef" binds the results of a call with several
++// results (of a function of a package or of this one, a Go method or a
++// function value) to locals, in order: l0, l1, … := f(…); a local of -1
++// is Go's blank.
++
++package ergoir
++
++import (
++	"strings"
++
++	"cmd/compile/internal/syntax"
++	"cmd/compile/internal/types2"
++)
++
++// structType is the unnamed struct s spells, "struct{F0 T0; F1 T1}", or
++// nil (an error).
++func (c *ergoChecker) structType(p ergoPos, s string) types2.Type {
++	body := strings.TrimSuffix(strings.TrimPrefix(s, "struct{"), "}")
++	if len(body) != len(s)-len("struct{}") {
++		c.errorf(p, "ergoir: struct type %q", s)
++		return nil
++	}
++	var fields []*types2.Var
++	seen := map[string]bool{}
++	depth, start := 0, 0
++	for i := 0; i <= len(body); i++ {
++		if i < len(body) {
++			switch body[i] {
++			case '(', '[', '{':
++				depth++
++				continue
++			case ')', ']', '}':
++				depth--
++				continue
++			case ';':
++				if depth != 0 {
++					continue
++				}
++			default:
++				continue
++			}
++		}
++		part := strings.TrimSpace(body[start:i])
++		start = i + 1
++		name, typ, ok := strings.Cut(part, " ")
++		if !ok || name == "" || name[0] < 'A' || name[0] > 'Z' || seen[name] {
++			c.errorf(p, "ergoir: struct type %q", s)
++			return nil
++		}
++		seen[name] = true
++		ft := c.typ(p, strings.TrimSpace(typ))
++		if ft == nil {
++			return nil
++		}
++		fields = append(fields, types2.NewField(c.pos(p), c.pkg, name, ft, false))
++	}
++	return types2.NewStruct(fields, nil)
++}
++
++// ergoTdefCall are the call kinds a tdef binds.
++var ergoTdefCall = map[string]bool{"pcall": true, "call": true, "mcall": true, "vcall": true}
++
++// tupleStmt decodes a "tdef"; ok is false for any other kind.
++func (c *ergoChecker) tupleStmt(s *ergoStmt) (st syntax.Stmt, ok bool) {
++	if s.K != "tdef" {
++		return nil, false
++	}
++	if s.X == nil || !ergoTdefCall[s.X.K] || len(s.Ls) < 2 {
++		c.errorf(s.Pos, "ergoir: tdef of a value that is not a call")
++		return nil, true
++	}
++	c.tdef = s.X
++	x, t := c.expr(s.X)
++	c.tdef = nil
++	if x == nil {
++		return nil, true
++	}
++	tup, isTuple := t.(*types2.Tuple)
++	if !isTuple || tup.Len() != len(s.Ls) {
++		c.errorf(s.Pos, "ergoir: tdef: %v does not bind %d locals", t, len(s.Ls))
++		return nil, true
++	}
++	pos := c.pos(s.Pos)
++	lhs := &syntax.ListExpr{}
++	lhs.SetPos(pos)
++	def := false
++	for i, l := range s.Ls {
++		if l == -1 {
++			lhs.ElemList = append(lhs.ElemList, syntax.NewName(pos, "_"))
++			continue
++		}
++		v := c.local(s.Pos, l)
++		if v == nil {
++			return nil, true
++		}
++		if !types2.Identical(tup.At(i).Type(), v.Type()) {
++			c.errorf(s.Pos, "ergoir: tdef: result %d is %v, not %v", i, tup.At(i).Type(), v.Type())
++			return nil, true
++		}
++		lhs.ElemList = append(lhs.ElemList, c.name(s.Pos, v, true))
++		def = true
++	}
++	a := &syntax.AssignStmt{Lhs: lhs, Rhs: x}
++	if def {
++		a.Op = syntax.Def
++	}
++	a.SetPos(pos)
++	return a, true
++}
+diff --git a/src/cmd/compile/internal/ergoir/ergoir_types.go b/src/cmd/compile/internal/ergoir/ergoir_types.go
+new file mode 100644
+index 0000000..83e4030
+--- /dev/null
++++ b/src/cmd/compile/internal/ergoir/ergoir_types.go
+@@ -0,0 +1,412 @@
++// Copyright 2026 The Go Authors. All rights reserved.
++// Use of this source code is governed by a BSD-style
++// license that can be found in the LICENSE file.
++
++// Ergo IR decoder: types, locals, names and constants. See ergoir.go.
++
++package ergoir
++
++import (
++	"go/constant"
++	"go/token"
++	"internal/buildcfg"
++	"strconv"
++	"strings"
++
++	"cmd/compile/internal/base"
++	"cmd/compile/internal/syntax"
++	"cmd/compile/internal/types2"
++)
++
++// typ resolves a type spelling: NAME (a type parameter of the function,
++// then package scope or universe),
++// PATH.NAME (an exported type of the imported package PATH), []T, *T,
++// map[K]V, a generic type's instance NAME[T1, T2] and a function
++// literal's type (ergoir_closure.go).
++func (c *ergoChecker) typ(p ergoPos, s string) types2.Type {
++	if t, ok := c.literalType(p, s); ok { // ergoir_closure.go
++		return t
++	}
++	switch {
++	case strings.HasPrefix(s, "[]"):
++		if e := c.typ(p, s[2:]); e != nil {
++			return types2.NewSlice(e)
++		}
++		return nil
++	case strings.HasPrefix(s, "*"):
++		if e := c.typ(p, s[1:]); e != nil {
++			return types2.NewPointer(e)
++		}
++		return nil
++	}
++	if t, ok := c.arrayType(p, s); ok { // ergoir_f7.go
++		return t
++	}
++	if rest, ok := strings.CutPrefix(s, "map["); ok {
++		// map[K]V: K ends at the bracket that closes map's.
++		depth := 1
++		for i := 0; i < len(rest); i++ {
++			switch rest[i] {
++			case '[':
++				depth++
++			case ']':
++				depth--
++			}
++			if depth == 0 {
++				k, v := c.typ(p, rest[:i]), c.typ(p, rest[i+1:])
++				if k == nil || v == nil {
++					return nil
++				}
++				if !types2.Comparable(k) {
++					c.errorf(p, "ergoir: map key %v is not comparable", k)
++					return nil
++				}
++				return types2.NewMap(k, v)
++			}
++		}
++		c.errorf(p, "ergoir: %q is not a type", s)
++		return nil
++	}
++	if i := strings.IndexByte(s, '['); i > 0 && strings.HasSuffix(s, "]") {
++		return c.instance(p, s[:i], s[i+1:len(s)-1])
++	}
++	var obj types2.Object
++	if i := strings.LastIndex(s, "."); i >= 0 {
++		if pkg := c.imported(p, s[:i]); pkg != nil {
++			obj = pkg.Scope().Lookup(s[i+1:])
++			if obj != nil && !obj.Exported() {
++				obj = nil
++			}
++		}
++	} else {
++		for _, tp := range c.tparams {
++			if tp.Obj().Name() == s {
++				return tp
++			}
++		}
++		obj = c.pkg.Scope().Lookup(s)
++		if obj == nil {
++			obj = types2.Universe.Lookup(s)
++		}
++	}
++	tn, ok := obj.(*types2.TypeName)
++	if !ok {
++		c.errorf(p, "ergoir: %q is not a type", s)
++		return nil
++	}
++	return tn.Type()
++}
++
++// instance is the generic type name instantiated with the type arguments
++// args, written as Go writes them (comma and space between top-level
++// arguments): Option[int], Pair[[]string, Option[int]]. Instantiate
++// checks the arguments against the type parameters' constraints.
++func (c *ergoChecker) instance(p ergoPos, name, args string) types2.Type {
++	gen := c.typ(p, name)
++	if gen == nil {
++		return nil
++	}
++	named, ok := gen.(*types2.Named)
++	if !ok || named.TypeParams().Len() == 0 {
++		c.errorf(p, "ergoir: %s is not a generic type", name)
++		return nil
++	}
++	targs := c.typeList(p, args)
++	if targs == nil {
++		return nil
++	}
++	t, err := types2.Instantiate(c.context(), named.Origin(), targs, true)
++	if err != nil {
++		c.errorf(p, "ergoir: %s[%s]: %v", name, args, err)
++		return nil
++	}
++	return t
++}
++
++// typeList resolves a list of type spellings, comma and space between
++// top-level ones; nil when one is not a type (an error).
++func (c *ergoChecker) typeList(p ergoPos, args string) []types2.Type {
++	var out []types2.Type
++	depth, start := 0, 0
++	for i := 0; i <= len(args); i++ {
++		if i < len(args) {
++			switch args[i] {
++			case '[', '(', '{':
++				// A function type argument's lists hold commas too
++				// (FLIP F7 LY: Option[func(*Env, E) (struct{}, error)]).
++				depth++
++				continue
++			case ']', ')', '}':
++				depth--
++				continue
++			case ',':
++				if depth > 0 {
++					continue
++				}
++			default:
++				continue
++			}
++		}
++		t := c.typ(p, strings.TrimSpace(args[start:i]))
++		if t == nil {
++			return nil
++		}
++		out = append(out, t)
++		start = i + 1
++	}
++	return out
++}
++
++// funcInstance is the signature of the generic function fun's instance
++// with the type arguments args, recorded in Instances at fun; nil (an
++// error) when args do not instantiate sig.
++func (c *ergoChecker) funcInstance(p ergoPos, fun *syntax.Name, sig *types2.Signature, args string) *types2.Signature {
++	if sig.TypeParams().Len() == 0 || args == "" {
++		c.errorf(p, "ergoir: type arguments [%s] for %v", args, sig)
++		return nil
++	}
++	targs := c.typeList(p, args)
++	if targs == nil {
++		return nil
++	}
++	t, err := types2.Instantiate(c.context(), sig, targs, true)
++	if err != nil {
++		c.errorf(p, "ergoir: %s[%s]: %v", fun.Value, args, err)
++		return nil
++	}
++	inst := t.(*types2.Signature)
++	c.info.Instances[fun] = types2.Instance{TypeArgs: ergoTypeList(targs), Type: inst}
++	return inst
++}
++
++// ergoTypeList is targs as a *types2.TypeList, which types2 makes only
++// for an instance: the type arguments of a throwaway generic type's
++// instance (types2 exports no TypeList constructor; the writer reads an
++// instance's arguments from the list).
++func ergoTypeList(targs []types2.Type) *types2.TypeList {
++	var nopos syntax.Pos
++	any := types2.Universe.Lookup("any").Type()
++	tparams := make([]*types2.TypeParam, len(targs))
++	for i := range targs {
++		tparams[i] = types2.NewTypeParam(types2.NewTypeName(nopos, nil, "T", nil), any)
++	}
++	gen := types2.NewNamed(types2.NewTypeName(nopos, nil, "ergoTypeList", nil), types2.NewStruct(nil, nil), nil)
++	gen.SetTypeParams(tparams)
++	t, err := types2.Instantiate(nil, gen, targs, false)
++	if err != nil {
++		base.Fatalf("ergoir: type list: %v", err)
++	}
++	return t.(*types2.Named).TypeArgs()
++}
++
++func (c *ergoChecker) context() *types2.Context {
++	if c.ctxt == nil {
++		c.ctxt = types2.NewContext()
++	}
++	return c.ctxt
++}
++
++// imported is the package of import path the package imports, or nil
++// (an error).
++func (c *ergoChecker) imported(p ergoPos, path string) *types2.Package {
++	for _, pkg := range c.pkg.Imports() {
++		if pkg.Path() == path {
++			return pkg
++		}
++	}
++	c.errorf(p, "ergoir: the package does not import %q", path)
++	return nil
++}
++
++// typeExpr spells a type for a conversion, assertion, or type-switch case.
++func (c *ergoChecker) typeExpr(p ergoPos, t types2.Type) syntax.Expr {
++	pos := c.pos(p)
++	var obj *types2.TypeName
++	switch t := t.(type) {
++	case *types2.Pointer:
++		elem := c.typeExpr(p, t.Elem())
++		if elem == nil {
++			return nil
++		}
++		x := &syntax.Operation{Op: syntax.Mul, X: elem}
++		x.SetPos(pos)
++		tv := syntax.TypeAndValue{Type: t}
++		tv.SetIsType()
++		x.SetTypeInfo(tv)
++		return x
++	case *types2.Basic:
++		obj, _ = types2.Universe.Lookup(t.Name()).(*types2.TypeName)
++	case *types2.Named:
++		obj = t.Obj()
++	case *types2.TypeParam:
++		obj = t.Obj() // a Slot row's parameter (F error), asserted to (OPC-ADAPT2)
++	case *types2.Alias:
++		if t.TypeArgs().Len() == 0 {
++			obj = t.Obj() // a shared type's alias (ergo_ergoshared)
++		}
++	}
++	if obj == nil {
++		c.errorf(p, "ergoir: conversion to %v", t)
++		return nil
++	}
++	tv := syntax.TypeAndValue{Type: t}
++	tv.SetIsType()
++	name := syntax.NewName(pos, obj.Name())
++	c.info.Uses[name] = obj
++	name.SetTypeInfo(tv)
++	if obj.Pkg() == nil || obj.Pkg() == c.pkg {
++		return name
++	}
++	return c.qualified(p, obj.Pkg(), name, tv)
++}
++
++// qualified is pkg.sel, sel the name of an object of the imported pkg,
++// with its type record tv.
++func (c *ergoChecker) qualified(p ergoPos, pkg *types2.Package, sel *syntax.Name, tv syntax.TypeAndValue) syntax.Expr {
++	pos := c.pos(p)
++	q := syntax.NewName(pos, pkg.Name())
++	c.info.Uses[q] = types2.NewPkgName(pos, c.pkg, pkg.Name(), pkg)
++	se := &syntax.SelectorExpr{X: q, Sel: sel}
++	se.SetPos(pos)
++	se.SetTypeInfo(tv)
++	return se
++}
++
++func (c *ergoChecker) local(p ergoPos, i int) *types2.Var {
++	if i < 0 || i >= len(c.locals) {
++		c.errorf(p, "ergoir: local %d out of range", i)
++		return nil
++	}
++	return c.locals[i]
++}
++
++// name is a use (def false) or the definition of v.
++func (c *ergoChecker) name(p ergoPos, v *types2.Var, def bool) *syntax.Name {
++	n := syntax.NewName(c.pos(p), v.Name())
++	if def {
++		c.info.Defs[n] = v
++		if c.defined != nil {
++			c.defined[v] = true // ergoReadBeforeDef
++		}
++		return n
++	}
++	c.info.Uses[n] = v
++	tv := syntax.TypeAndValue{Type: v.Type()}
++	tv.SetIsValue()
++	tv.SetAddressable()
++	tv.SetAssignable()
++	n.SetTypeInfo(tv)
++	return n
++}
++
++func (c *ergoChecker) assignable(p ergoPos, what string, src, dst types2.Type) bool {
++	if src == nil || dst == nil || !types2.Identical(src, dst) {
++		c.errorf(p, "ergoir: %s: %v is not %v", what, src, dst)
++		return false
++	}
++	return true
++}
++
++func ergoBasicInfo(t types2.Type) types2.BasicInfo {
++	if b, ok := types2.CoreType(t).(*types2.Basic); ok {
++		return b.Info()
++	}
++	return 0
++}
++
++func ergoIsBool(t types2.Type) bool     { return ergoBasicInfo(t)&types2.IsBoolean != 0 }
++func ergoIsInteger(t types2.Type) bool  { return ergoBasicInfo(t)&types2.IsInteger != 0 }
++func ergoIsUnsigned(t types2.Type) bool { return ergoBasicInfo(t)&types2.IsUnsigned != 0 }
++func ergoIsFloat(t types2.Type) bool    { return ergoBasicInfo(t)&types2.IsFloat != 0 }
++func ergoIsNumeric(t types2.Type) bool  { return ergoIsInteger(t) || ergoIsFloat(t) }
++func ergoIsString(t types2.Type) bool   { return ergoBasicInfo(t)&types2.IsString != 0 }
++
++// ergoConstant is the constant of type t that the IR spells v, or nil when
++// v does not spell one or t cannot hold it: an integer in decimal (an
++// optional minus sign), a float as strconv.FormatFloat writes it, true or
++// false, any string.
++func ergoConstant(t types2.Type, v string) constant.Value {
++	switch {
++	case ergoIsInteger(t):
++		digits, neg := strings.CutPrefix(v, "-")
++		if digits == "" || strings.TrimLeft(digits, "0123456789") != "" {
++			return nil
++		}
++		x := constant.MakeFromLiteral(digits, token.INT, 0)
++		if neg {
++			x = constant.UnaryOp(token.SUB, x, 0)
++		}
++		bits := uint(8 * types2.SizesFor("gc", buildcfg.GOARCH).Sizeof(t))
++		lo, hi := constant.MakeInt64(0), constant.Shift(constant.MakeInt64(1), token.SHL, bits)
++		if !ergoIsUnsigned(t) {
++			hi = constant.Shift(constant.MakeInt64(1), token.SHL, bits-1)
++			lo = constant.UnaryOp(token.SUB, hi, 0)
++		}
++		if constant.Compare(x, token.LSS, lo) || constant.Compare(x, token.GEQ, hi) {
++			return nil
++		}
++		return x
++	case ergoIsFloat(t):
++		bits := 64
++		if types2.SizesFor("gc", buildcfg.GOARCH).Sizeof(t) == 4 {
++			bits = 32
++		}
++		f, err := strconv.ParseFloat(v, bits)
++		if err != nil || strconv.FormatFloat(f, 'g', -1, bits) != v {
++			return nil
++		}
++		return constant.MakeFloat64(f)
++	case ergoIsBool(t):
++		if v != "true" && v != "false" {
++			return nil
++		}
++		return constant.MakeBool(v == "true")
++	case ergoIsString(t):
++		return constant.MakeString(v)
++	}
++	return nil
++}
++
++// value records t (and v, a constant) as x's type.
++// ergoPlace reports whether x is a place, as Go's addressability has it,
++// and marks it and every place inside it addressable and assignable: a
++// variable, *p, a slice's element, a field through a pointer, a field of
++// a place (FLIP F2: a store's target and &p).
++func ergoPlace(x syntax.Expr) bool {
++	ok := false
++	switch e := x.(type) {
++	case *syntax.Name:
++		return e.GetTypeInfo().Addressable()
++	case *syntax.ParenExpr:
++		ok = ergoPlace(e.X)
++	case *syntax.Operation:
++		ok = e.Op == syntax.Mul && e.Y == nil
++	case *syntax.IndexExpr:
++		// A slice's element, an element of an array place or of the
++		// array a pointer points at (FLIP F7 arrays x F2 places).
++		switch t := types2.CoreType(e.X.GetTypeInfo().Type).(type) {
++		case *types2.Slice:
++			ok = true
++		case *types2.Array:
++			ok = ergoPlace(e.X)
++		case *types2.Pointer:
++			_, ok = types2.CoreType(t.Elem()).(*types2.Array)
++		}
++	case *syntax.SelectorExpr:
++		_, ok = types2.CoreType(e.X.GetTypeInfo().Type).(*types2.Pointer)
++		ok = ok || ergoPlace(e.X)
++	}
++	if ok {
++		tv := x.GetTypeInfo()
++		tv.SetAddressable()
++		tv.SetAssignable()
++		x.SetTypeInfo(tv)
++	}
++	return ok
++}
++
++func ergoValue(x syntax.Expr, t types2.Type, v constant.Value) {
++	tv := syntax.TypeAndValue{Type: t, Value: v}
++	tv.SetIsValue()
++	x.SetTypeInfo(tv)
++}
+diff --git a/src/cmd/compile/internal/ergoir/ergoir_union.go b/src/cmd/compile/internal/ergoir/ergoir_union.go
+new file mode 100644
+index 0000000..c486108
+--- /dev/null
++++ b/src/cmd/compile/internal/ergoir/ergoir_union.go
+@@ -0,0 +1,144 @@
++// Copyright 2026 The Go Authors. All rights reserved.
++// Use of this source code is governed by a BSD-style
++// license that can be found in the LICENSE file.
++
++// Ergo IR decoder: unions and match. See ergoir.go.
++//
++// An Ergo union is a sealed Go interface or a flat struct of a tag and
++// slots; the Ergo lowering decides which, and the IR spells it. "toiface"
++// converts a variant to the sealed interface, as Go assigns it; "switch"
++// is an expression switch over constants (a flat union's tag, or a
++// match on a literal subject); a type switch is "tswitch"
++// (ergoir_fail.go). A case marked Def is the default clause in its
++// source place.
++
++package ergoir
++
++import (
++	"go/constant"
++	"go/token"
++
++	"cmd/compile/internal/syntax"
++	"cmd/compile/internal/types2"
++)
++
++// defClause is the default clause k; dup reports an earlier default.
++func (c *ergoChecker) defClause(k *ergoCase, dup bool) *syntax.CaseClause {
++	if dup || len(k.Types) > 0 || len(k.Vals) > 0 {
++		c.errorf(k.Pos, "ergoir: a second default clause, or a default with cases")
++		return nil
++	}
++	cl := &syntax.CaseClause{Body: c.stmts(k.Body)}
++	cl.SetPos(c.pos(k.Pos))
++	return cl
++}
++
++// unionStmt decodes the statements of unions and match; ok is false for a
++// kind it does not know.
++func (c *ergoChecker) unionStmt(s *ergoStmt) (st syntax.Stmt, ok bool) {
++	pos := c.pos(s.Pos)
++	switch s.K {
++	case "switch":
++		x, t := c.expr(s.X)
++		if x == nil {
++			return nil, true
++		}
++		if ergoBasicInfo(t) == 0 {
++			c.errorf(s.Pos, "ergoir: switch on %v, not a basic type", t)
++			return nil, true
++		}
++		sw := &syntax.SwitchStmt{Tag: x, Rbrace: c.pos(s.End)}
++		sw.SetPos(pos)
++		var seen []constant.Value
++		hasDef := false
++		for _, k := range s.Cases {
++			if k == nil {
++				c.errorf(s.Pos, "ergoir: a missing case")
++				return nil, true
++			}
++			if k.Def {
++				cl := c.defClause(k, hasDef || s.Else != nil)
++				if cl == nil {
++					return nil, true
++				}
++				hasDef = true
++				sw.Body = append(sw.Body, cl)
++				continue
++			}
++			if len(k.Vals) == 0 || len(k.Types) > 0 {
++				c.errorf(k.Pos, "ergoir: a switch case without its constants")
++				return nil, true
++			}
++			var vals []syntax.Expr
++			for _, v := range k.Vals {
++				if v == nil || v.K != "const" {
++					c.errorf(k.Pos, "ergoir: a switch case that is not a constant")
++					return nil, true
++				}
++				e, et := c.expr(v)
++				if e == nil || !c.assignable(v.Pos, "case", et, t) {
++					return nil, true
++				}
++				cv := ergoConstant(et, v.V)
++				for _, o := range seen {
++					if constant.Compare(o, token.EQL, cv) {
++						c.errorf(v.Pos, "ergoir: duplicate case %s", v.V)
++						return nil, true
++					}
++				}
++				seen = append(seen, cv)
++				vals = append(vals, e)
++			}
++			cl := &syntax.CaseClause{Body: c.stmts(k.Body)}
++			cl.SetPos(c.pos(k.Pos))
++			if len(vals) == 1 {
++				cl.Cases = vals[0]
++			} else {
++				l := &syntax.ListExpr{ElemList: vals}
++				l.SetPos(c.pos(k.Pos))
++				cl.Cases = l
++			}
++			sw.Body = append(sw.Body, cl)
++		}
++		if s.Else != nil {
++			def := &syntax.CaseClause{Body: c.stmts(s.Else)}
++			def.SetPos(c.pos(s.ElsePos))
++			sw.Body = append(sw.Body, def)
++		}
++		return sw, true
++	}
++	return nil, false
++}
++
++// unionExpr decodes the expressions of unions; ok is false for a kind it
++// does not know.
++func (c *ergoChecker) unionExpr(x *ergoExpr) (e syntax.Expr, t types2.Type, ok bool) {
++	pos := c.pos(x.Pos)
++	switch x.K {
++	case "toiface":
++		// T(x): a variant x to the sealed interface T it implements, or
++		// an interface value x to an interface T its method set
++		// implements (an Ergo operation type lent as the prelude's
++		// Reader or Writer, IFACE-CONV): Go's conversion, which the
++		// compiler lowers to an itab lookup.
++		t := c.typ(x.Pos, x.T)
++		v, vt := c.expr(x.X)
++		if t == nil || v == nil {
++			return nil, nil, true
++		}
++		iface, isIface := t.Underlying().(*types2.Interface)
++		if !isIface || vt == nil || !types2.Implements(vt, iface) {
++			c.errorf(x.Pos, "ergoir: conversion of %v to %v", vt, t)
++			return nil, nil, true
++		}
++		fun := c.typeExpr(x.Pos, t)
++		if fun == nil {
++			return nil, nil, true
++		}
++		call := &syntax.CallExpr{Fun: fun, ArgList: []syntax.Expr{v}}
++		call.SetPos(pos)
++		ergoValue(call, t, nil)
++		return call, t, true
++	}
++	return nil, nil, false
++}
+diff --git a/src/cmd/compile/internal/ergoir/ergopkg_decode.go b/src/cmd/compile/internal/ergoir/ergopkg_decode.go
+new file mode 100644
+index 0000000..a2cf572
+--- /dev/null
++++ b/src/cmd/compile/internal/ergoir/ergopkg_decode.go
+@@ -0,0 +1,1075 @@
++package ergoir
++
++import (
++	"encoding/binary"
++	"fmt"
++	"strings"
++)
++
++const (
++	EIRMagic    = "ERGOEIR\n"
++	EIRVersion  = uint32(1)
++	EIRMaxBytes = 256 * 1024 * 1024
++	EIRSections = 16
++)
++
++const (
++	HPackage   = 0
++	HNames     = 1
++	HImports   = 2
++	HFiles     = 3
++	HLines     = 4
++	HSpans     = 5
++	HTypes     = 6
++	HSymbols   = 7
++	HBodies    = 8
++	HSlots     = 9
++	HOps       = 10
++	HInstances = 11
++	HFacts     = 12
++	HInit      = 13
++	HOperands  = 14
++	HText      = 15
++)
++
++const (
++	HTBasic     = uint32(1)
++	HTPointer   = uint32(2)
++	HTSignature = uint32(3)
++	HTRecord    = uint32(4)
++	HTNamed     = uint32(5)
++	HTParameter = uint32(6)
++	HTGeneric   = uint32(7)
++	HTApplied   = uint32(8)
++	HTSlice     = uint32(9)
++	HTArray     = uint32(10)
++	HTMap       = uint32(11)
++	HTInterface = uint32(12)
++
++	HBasicBool       = uint32(1)
++	HBasicInt        = uint32(2)
++	HBasicInt8       = uint32(3)
++	HBasicInt16      = uint32(4)
++	HBasicInt32      = uint32(5)
++	HBasicInt64      = uint32(6)
++	HBasicUint       = uint32(7)
++	HBasicUint8      = uint32(8)
++	HBasicUint16     = uint32(9)
++	HBasicUint32     = uint32(10)
++	HBasicUint64     = uint32(11)
++	HBasicUintptr    = uint32(12)
++	HBasicFloat32    = uint32(13)
++	HBasicFloat64    = uint32(14)
++	HBasicComplex64  = uint32(15)
++	HBasicComplex128 = uint32(16)
++	HBasicString     = uint32(17)
++	HBasicAny        = uint32(18)
++
++	HSFunc       = uint32(1)
++	HSVar        = uint32(2)
++	HSType       = uint32(3)
++	HSField      = uint32(4)
++	HSDictionary = uint32(5)
++	HSMethod     = uint32(6)
++
++	HOConst        = uint32(1)
++	HOAdd          = uint32(2)
++	HOSub          = uint32(3)
++	HOMul          = uint32(4)
++	HOXor          = uint32(5)
++	HOLoad         = uint32(6)
++	HOStore        = uint32(7)
++	HOAddrOf       = uint32(8)
++	HOGetGlobal    = uint32(9)
++	HOSetGlobal    = uint32(10)
++	HOCall         = uint32(11)
++	HOCallClosure  = uint32(12)
++	HOJump         = uint32(13)
++	HOBranch       = uint32(14)
++	HOReturn       = uint32(15)
++	HOCallInstance = uint32(16)
++	HOConvert      = uint32(17)
++
++	HCLess     = uint32(1)
++	HCNotEqual = uint32(2)
++	HCEqual    = uint32(3)
++	HCAtLeast  = uint32(4)
++
++	HFBounds = uint32(1)
++)
++
++var eirWidths = [EIRSections]int{
++	HPackage:   6,
++	HNames:     1,
++	HImports:   5,
++	HFiles:     12,
++	HLines:     1,
++	HSpans:     3,
++	HTypes:     4,
++	HSymbols:   5,
++	HBodies:    5,
++	HSlots:     1,
++	HOps:       4,
++	HInstances: 5,
++	HFacts:     5,
++	HInit:      1,
++	HOperands:  1,
++	HText:      1,
++}
++
++type EIRTarget struct {
++	Path    string
++	GOOS    string
++	GOARCH  string
++	Pin     string
++	Profile string
++}
++
++type EIRImport struct {
++	Path        string
++	Name        string
++	HasInit     bool
++	Fingerprint [8]byte
++}
++
++type EIRFile struct {
++	Path      string
++	ByteSize  uint32
++	FirstLine uint32
++	LineCount uint32
++	Rev       [8]uint32
++}
++
++type EIRSpan struct {
++	File  uint32 // 1-based file index
++	Start uint32
++	End   uint32
++}
++
++type EIRType struct {
++	Kind    uint32
++	Aux     uint32
++	FirstOp uint32
++	OpCount uint32
++}
++
++type EIRSymbol struct {
++	Import uint32 // 0 = local, 1.. = HImports index
++	Name   string
++	Kind   uint32
++	Type   uint32 // 1-based HTypes index
++	Span   uint32 // 1-based HSpans index (0 for foreign)
++}
++
++type EIRBody struct {
++	FuncSym   uint32 // 1-based HSymbols index
++	FirstSlot uint32
++	SlotCount uint32
++	FirstOp   uint32
++	OpCount   uint32
++}
++
++type EIROp struct {
++	Opcode  uint32
++	Span    uint32
++	FirstOp uint32
++	OpCount uint32
++}
++
++type EIRInstance struct {
++	GenericSym     uint32
++	SpecializedSig uint32
++	DictSym        uint32
++	FirstOp        uint32
++	OpCount        uint32
++}
++
++type EIRFact struct {
++	Op          uint32
++	Kind        uint32
++	SubjectSlot uint32
++	LimitSlot   uint32
++	ProofOp     uint32
++}
++
++type EIRPackage struct {
++	Target    EIRTarget
++	PkgName   string
++	Names     []string
++	Imports   []EIRImport
++	Files     []EIRFile
++	Lines     []uint32
++	Spans     []EIRSpan
++	Types     []EIRType
++	Symbols   []EIRSymbol
++	Bodies    []EIRBody
++	Slots     []uint32
++	Ops       []EIROp
++	Instances []EIRInstance
++	Facts     []EIRFact
++	Inits     []uint32 // 1-based HSymbols indices in semantic order
++	Operands  []uint32
++
++	raw   []byte
++	dir   [EIRSections]eirSection
++	names []uint32
++}
++
++type eirSection struct {
++	start int
++	count uint32
++}
++
++func (p *EIRPackage) rows(s int) int { return int(p.dir[s].count) }
++
++func (p *EIRPackage) word(s, row, col int) uint32 {
++	at := p.dir[s].start + (p.rows(s)*col+row)*4
++	return binary.LittleEndian.Uint32(p.raw[at : at+4])
++}
++
++func (p *EIRPackage) ref(s int, id uint32) bool {
++	return id > 0 && id <= p.dir[s].count
++}
++
++func (p *EIRPackage) run(s int, at, first, n uint32) bool {
++	return first == at && n <= p.dir[s].count-at
++}
++
++func (p *EIRPackage) operand(lo, off uint32) uint32 {
++	return p.word(HOperands, int(lo+off), 0)
++}
++
++func (p *EIRPackage) nameOf(id uint32) string {
++	return p.Names[id-1]
++}
++
++// SpanPos resolves a 1-based span ID to a 0-based file index and 1-based (line, col).
++func (p *EIRPackage) SpanPos(spanID uint32) (fileIdx int, line, col uint) {
++	sp := p.Spans[spanID-1]
++	fileIdx = int(sp.File) - 1
++	f := p.Files[fileIdx]
++	base := int(f.FirstLine)
++	lo, hi := base, base+int(f.LineCount)
++	for lo+1 < hi {
++		mid := lo + (hi-lo)/2
++		if p.Lines[mid] <= sp.Start {
++			lo = mid
++		} else {
++			hi = mid
++		}
++	}
++	line = uint(lo-base) + 1
++	col = uint(sp.Start-p.Lines[lo]) + 1
++	return fileIdx, line, col
++}
++
++// DecodeEIR decodes and structurally validates a frozen EIR v1 image fail-closed.
++func DecodeEIR(wire []byte) (*EIRPackage, error) {
++	const headerBytes = 8 + 4 + EIRSections*4
++	if len(wire) > EIRMaxBytes {
++		return nil, fmt.Errorf("ergopkg: image size %d exceeds limit %d", len(wire), EIRMaxBytes)
++	}
++	if len(wire) < headerBytes || string(wire[:8]) != EIRMagic {
++		return nil, fmt.Errorf("ergopkg: missing or invalid EIR magic")
++	}
++	ver := binary.LittleEndian.Uint32(wire[8:12])
++	if ver != EIRVersion {
++		return nil, fmt.Errorf("ergopkg: unsupported EIR schema version %d (want %d)", ver, EIRVersion)
++	}
++
++	p := &EIRPackage{raw: wire}
++	at := headerBytes
++	for i := 0; i < EIRSections; i++ {
++		n := binary.LittleEndian.Uint32(wire[12+i*4 : 16+i*4])
++		width := eirWidths[i]
++		if i != HText {
++			width *= 4
++		}
++		if n > uint32((len(wire)-at)/width) {
++			return nil, fmt.Errorf("ergopkg: section %d count %d exceeds image bounds", i, n)
++		}
++		p.dir[i] = eirSection{start: at, count: n}
++		at += int(n) * width
++	}
++	if at != len(wire) {
++		return nil, fmt.Errorf("ergopkg: trailing bytes after HText (%d != %d)", at, len(wire))
++	}
++	if p.dir[HPackage].count != 1 {
++		return nil, fmt.Errorf("ergopkg: HPackage must have exactly 1 row (got %d)", p.dir[HPackage].count)
++	}
++
++	if err := p.validateNamesAndImports(); err != nil {
++		return nil, err
++	}
++	if err := p.validateSources(); err != nil {
++		return nil, err
++	}
++	if err := p.validateSymbols(); err != nil {
++		return nil, err
++	}
++	opStart, err := p.validateTypes()
++	if err != nil {
++		return nil, err
++	}
++	if err := p.validateDeclarations(); err != nil {
++		return nil, err
++	}
++	if err := p.validateStorageGraph(); err != nil {
++		return nil, err
++	}
++	instStart, err := p.validateBodies(opStart)
++	if err != nil {
++		return nil, err
++	}
++	if err := p.validateInstances(instStart); err != nil {
++		return nil, err
++	}
++	if err := p.validateInitOrder(); err != nil {
++		return nil, err
++	}
++
++	p.materialize()
++	return p, nil
++}
++
++func (p *EIRPackage) validateNamesAndImports() error {
++	textStart := p.dir[HText].start
++	textLen := p.dir[HText].count
++	nNames := p.rows(HNames)
++	p.Names = make([]string, nNames)
++	p.names = make([]uint32, nNames)
++	var end uint32
++	prev := ""
++	for i := 0; i < nNames; i++ {
++		next := p.word(HNames, i, 0)
++		if next <= end || next > textLen {
++			return fmt.Errorf("ergopkg: HNames[%d] bounds invalid (%d..%d, text=%d)", i, end, next, textLen)
++		}
++		s := string(p.raw[textStart+int(end) : textStart+int(next)])
++		if s <= prev || strings.ContainsRune(s, 0) {
++			return fmt.Errorf("ergopkg: HNames[%d] not strictly sorted non-NUL string", i)
++		}
++		p.Names[i] = s
++		p.names[i] = next
++		prev = s
++		end = next
++	}
++	if end != textLen {
++		return fmt.Errorf("ergopkg: HText has unowned trailing bytes (%d != %d)", end, textLen)
++	}
++	for c := 0; c < eirWidths[HPackage]; c++ {
++		if !p.ref(HNames, p.word(HPackage, 0, c)) {
++			return fmt.Errorf("ergopkg: HPackage column %d invalid name ref", c)
++		}
++	}
++	pkgPathID := p.word(HPackage, 0, 0)
++	var lastPath uint32
++	for i := 0; i < p.rows(HImports); i++ {
++		next := p.word(HImports, i, 0)
++		pkgName := p.word(HImports, i, 1)
++		hasInit := p.word(HImports, i, 2)
++		if next <= lastPath || !p.ref(HNames, next) || next == pkgPathID || !p.ref(HNames, pkgName) || hasInit > 1 {
++			return fmt.Errorf("ergopkg: HImports[%d] invalid identity or order", i)
++		}
++		lastPath = next
++	}
++	return nil
++}
++
++func (p *EIRPackage) validateSources() error {
++	var lastPath, at uint32
++	for i := 0; i < p.rows(HFiles); i++ {
++		next := p.word(HFiles, i, 0)
++		size := p.word(HFiles, i, 1)
++		lo := p.word(HFiles, i, 2)
++		n := p.word(HFiles, i, 3)
++		if next <= lastPath || !p.ref(HNames, next) || !strings.HasSuffix(p.nameOf(next), ".ergo") {
++			return fmt.Errorf("ergopkg: HFiles[%d] invalid .ergo path or order", i)
++		}
++		if size == 0xffffffff || n == 0 || !p.run(HLines, at, lo, n) || p.word(HLines, int(lo), 0) != 0 {
++			return fmt.Errorf("ergopkg: HFiles[%d] invalid line run", i)
++		}
++		var last uint32
++		for j := int(lo) + 1; j < int(lo+n); j++ {
++			x := p.word(HLines, j, 0)
++			if x <= last || x > size {
++				return fmt.Errorf("ergopkg: HLines[%d] outside file or out of order", j)
++			}
++			last = x
++		}
++		lastPath = next
++		at = lo + n
++	}
++	if at != p.dir[HLines].count {
++		return fmt.Errorf("ergopkg: HLines has unowned rows")
++	}
++	for i := 0; i < p.rows(HSpans); i++ {
++		f := p.word(HSpans, i, 0)
++		start := p.word(HSpans, i, 1)
++		end := p.word(HSpans, i, 2)
++		if !p.ref(HFiles, f) || start > end || end > p.word(HFiles, int(f)-1, 1) {
++			return fmt.Errorf("ergopkg: HSpans[%d] outside source file", i)
++		}
++	}
++	return nil
++}
++
++func (p *EIRPackage) symKind(id, k uint32) bool {
++	return p.ref(HSymbols, id) && p.word(HSymbols, int(id)-1, 2) == k
++}
++
++func (p *EIRPackage) typeKind(t uint32) uint32 {
++	return p.word(HTypes, int(t)-1, 0)
++}
++
++func (p *EIRPackage) validateSymbols() error {
++	var imp, name uint32
++	for i := 0; i < p.rows(HSymbols); i++ {
++		x := p.word(HSymbols, i, 0)
++		n := p.word(HSymbols, i, 1)
++		k := p.word(HSymbols, i, 2)
++		t := p.word(HSymbols, i, 3)
++		span := p.word(HSymbols, i, 4)
++		if x < imp || (x == imp && n <= name) || (x != 0 && !p.ref(HImports, x)) || !p.ref(HNames, n) ||
++			k < HSFunc || k > HSMethod || !p.ref(HTypes, t) {
++			return fmt.Errorf("ergopkg: HSymbols[%d] invalid identity, kind, type, or order", i)
++		}
++		if (x == 0 && !p.ref(HSpans, span)) || (x != 0 && span != 0) {
++			return fmt.Errorf("ergopkg: HSymbols[%d] invalid local/foreign span", i)
++		}
++		imp = x
++		name = n
++	}
++	return nil
++}
++
++func (p *EIRPackage) typeShape(k, x, n, t uint32) bool {
++	switch k {
++	case HTBasic:
++		return n == 0 && x > 0 && x <= HBasicAny
++	case HTPointer, HTSlice:
++		return x == 0 && n == 1
++	case HTArray:
++		return n == 1
++	case HTMap:
++		return x == 0 && n == 2
++	case HTSignature:
++		return x <= n
++	case HTRecord, HTInterface:
++		return x == 0
++	case HTNamed:
++		return n == 1 && p.symKind(x, HSType) && p.word(HSymbols, int(x)-1, 3) == t
++	case HTParameter:
++		return n == 1 && (p.symKind(x, HSFunc) || p.symKind(x, HSType))
++	case HTGeneric:
++		return n > 0 && p.ref(HTypes, x) && x != t
++	case HTApplied:
++		return n > 0 && p.symKind(x, HSType)
++	default:
++		return false
++	}
++}
++
++func (p *EIRPackage) typeOperand(k, t, x uint32) bool {
++	switch k {
++	case HTRecord:
++		return p.symKind(x, HSField)
++	case HTInterface:
++		return p.symKind(x, HSMethod)
++	case HTGeneric:
++		return p.ref(HTypes, x) && p.typeKind(x) == HTParameter
++	default:
++		return p.ref(HTypes, x) && x != t
++	}
++}
++
++func (p *EIRPackage) validateTypes() (uint32, error) {
++	var at uint32
++	for i := 0; i < p.rows(HTypes); i++ {
++		k := p.word(HTypes, i, 0)
++		x := p.word(HTypes, i, 1)
++		lo := p.word(HTypes, i, 2)
++		n := p.word(HTypes, i, 3)
++		t := uint32(i + 1)
++		if !p.typeShape(k, x, n, t) || !p.run(HOperands, at, lo, n) {
++			return 0, fmt.Errorf("ergopkg: HTypes[%d] invalid kind, arity, or operand run", i)
++		}
++		for j := uint32(0); j < n; j++ {
++			if !p.typeOperand(k, t, p.operand(lo, j)) {
++				return 0, fmt.Errorf("ergopkg: HTypes[%d] invalid operand %d", i, j)
++			}
++		}
++		at = lo + n
++	}
++	return at, nil
++}
++
++func (p *EIRPackage) genericType(sym uint32) uint32 {
++	t := p.word(HSymbols, int(sym)-1, 3)
++	if p.typeKind(t) == HTNamed {
++		return p.operand(p.word(HTypes, int(t)-1, 2), 0)
++	}
++	return t
++}
++
++func (p *EIRPackage) signature(t uint32) uint32 {
++	k := p.typeKind(t)
++	sig := t
++	if k == HTGeneric {
++		sig = p.word(HTypes, int(t)-1, 1)
++	} else if k == HTNamed {
++		sig = p.operand(p.word(HTypes, int(t)-1, 2), 0)
++	}
++	if p.typeKind(sig) == HTSignature {
++		return sig
++	}
++	return 0
++}
++
++func (p *EIRPackage) signatureSize(sig uint32) (uint32, uint32) {
++	i := int(sig) - 1
++	n := p.word(HTypes, i, 1)
++	return n, p.word(HTypes, i, 3) - n
++}
++
++func (p *EIRPackage) signatureType(sig, j uint32) uint32 {
++	return p.operand(p.word(HTypes, int(sig)-1, 2), j)
++}
++
++func (p *EIRPackage) validateDeclarations() error {
++	n := p.rows(HTypes)
++	owned := make([]bool, n)
++	for i := 0; i < p.rows(HSymbols); i++ {
++		k := p.word(HSymbols, i, 2)
++		s := uint32(i + 1)
++		base := p.word(HSymbols, i, 3)
++		if k == HSType && (p.typeKind(base) != HTNamed || p.word(HTypes, int(base)-1, 1) != s) {
++			return fmt.Errorf("ergopkg: HSymbols[%d] invalid named type identity", i)
++		}
++		if k != HSType && k != HSFunc && k != HSMethod {
++			continue
++		}
++		t := p.genericType(s)
++		if (k == HSFunc || k == HSMethod) && p.signature(t) == 0 {
++			return fmt.Errorf("ergopkg: HSymbols[%d] callable declaration missing signature", i)
++		}
++		if p.typeKind(t) != HTGeneric {
++			continue
++		}
++		row := int(t) - 1
++		lo := p.word(HTypes, row, 2)
++		cnt := p.word(HTypes, row, 3)
++		for j := uint32(0); j < cnt; j++ {
++			pidx := int(p.operand(lo, j)) - 1
++			if owned[pidx] || p.word(HTypes, pidx, 1) != s {
++				return fmt.Errorf("ergopkg: HTypes[%d] duplicate or foreign type parameter", pidx)
++			}
++			owned[pidx] = true
++		}
++	}
++	for i := 0; i < n; i++ {
++		k := p.word(HTypes, i, 0)
++		if k == HTParameter && !owned[i] {
++			return fmt.Errorf("ergopkg: HTypes[%d] unowned type parameter", i)
++		}
++		if k == HTApplied {
++			g := p.genericType(p.word(HTypes, i, 1))
++			if p.typeKind(g) != HTGeneric || p.word(HTypes, i, 3) != p.word(HTypes, int(g)-1, 3) {
++				return fmt.Errorf("ergopkg: HTypes[%d] type application arity mismatch", i)
++			}
++		}
++	}
++	return nil
++}
++
++func (p *EIRPackage) embeds(i int) uint32 {
++	k := p.word(HTypes, i, 0)
++	if k == HTRecord {
++		return p.word(HTypes, i, 3)
++	}
++	if k == HTNamed || k == HTArray || k == HTGeneric || k == HTApplied {
++		return 1
++	}
++	return 0
++}
++
++func (p *EIRPackage) embeddedType(i int, j uint32) int {
++	k := p.word(HTypes, i, 0)
++	if k == HTGeneric {
++		return int(p.word(HTypes, i, 1)) - 1
++	}
++	if k == HTApplied {
++		return int(p.genericType(p.word(HTypes, i, 1))) - 1
++	}
++	x := p.operand(p.word(HTypes, i, 2), j)
++	if k == HTRecord {
++		return int(p.word(HSymbols, int(x)-1, 3)) - 1
++	}
++	return int(x) - 1
++}
++
++func (p *EIRPackage) validateStorageGraph() error {
++	type frame struct {
++		row  int
++		next uint32
++		n    uint32
++	}
++	n := p.rows(HTypes)
++	state := make([]uint8, n)
++	var todo []frame
++	for i := 0; i < n; i++ {
++		if state[i] != 0 {
++			continue
++		}
++		state[i] = 1
++		todo = append(todo, frame{row: i, next: 0, n: p.embeds(i)})
++		for len(todo) > 0 {
++			top := len(todo) - 1
++			f := todo[top]
++			if f.next == f.n {
++				state[f.row] = 2
++				todo = todo[:top]
++				continue
++			}
++			x := p.embeddedType(f.row, f.next)
++			todo[top].next++
++			if state[x] == 1 {
++				return fmt.Errorf("ergopkg: HTypes[%d] embeds itself by value", x)
++			}
++			if state[x] == 0 {
++				state[x] = 1
++				todo = append(todo, frame{row: x, next: 0, n: p.embeds(x)})
++			}
++		}
++	}
++	return nil
++}
++
++type bodyCtx struct {
++	slots  uint32
++	nslots uint32
++	ops    uint32
++	nops   uint32
++	sig    uint32
++}
++
++func (p *EIRPackage) slotValid(b bodyCtx, s uint32) bool {
++	return s > 0 && s <= b.nslots
++}
++
++func (p *EIRPackage) slotType(b bodyCtx, s uint32) uint32 {
++	return p.word(HSlots, int(b.slots+s)-1, 0)
++}
++
++func (p *EIRPackage) matchesSlot(b bodyCtx, s, t uint32) bool {
++	return p.slotValid(b, s) && p.slotType(b, s) == t
++}
++
++func (p *EIRPackage) callValid(b bodyCtx, k, lo, n uint32) bool {
++	if n < 2 {
++		return false
++	}
++	target := p.operand(lo, 0)
++	var t uint32
++	switch k {
++	case HOCall:
++		if !p.symKind(target, HSFunc) {
++			return false
++		}
++		t = p.word(HSymbols, int(target)-1, 3)
++		if p.typeKind(t) == HTGeneric {
++			return false
++		}
++	case HOCallClosure:
++		if !p.slotValid(b, target) {
++			return false
++		}
++		t = p.slotType(b, target)
++	default:
++		if !p.ref(HInstances, target) {
++			return false
++		}
++		t = p.word(HInstances, int(target)-1, 1)
++		if !p.ref(HTypes, t) {
++			return false
++		}
++	}
++	sig := p.signature(t)
++	if sig == 0 {
++		return false
++	}
++	nparam, nresult := p.signatureSize(sig)
++	if p.operand(lo, 1) != nresult || n-2 != nparam+nresult {
++		return false
++	}
++	for j := uint32(0); j < nparam; j++ {
++		if !p.matchesSlot(b, p.operand(lo, 2+nresult+j), p.signatureType(sig, j)) {
++			return false
++		}
++	}
++	for j := uint32(0); j < nresult; j++ {
++		if !p.matchesSlot(b, p.operand(lo, 2+j), p.signatureType(sig, nparam+j)) {
++			return false
++		}
++	}
++	return true
++}
++
++func (p *EIRPackage) opValid(b bodyCtx, k, lo, n uint32) bool {
++	switch k {
++	case HOConst:
++		return n == 3 && p.slotValid(b, p.operand(lo, 0))
++	case HOAdd, HOSub, HOMul, HOXor:
++		if n != 3 || !p.slotValid(b, p.operand(lo, 0)) {
++			return false
++		}
++		t := p.slotType(b, p.operand(lo, 0))
++		return p.matchesSlot(b, p.operand(lo, 1), t) && p.matchesSlot(b, p.operand(lo, 2), t)
++	case HOLoad, HOStore, HOAddrOf, HOConvert:
++		return n == 2 && p.slotValid(b, p.operand(lo, 0)) && p.slotValid(b, p.operand(lo, 1))
++	case HOGetGlobal, HOSetGlobal:
++		if n != 2 {
++			return false
++		}
++		var sym, s uint32
++		if k == HOGetGlobal {
++			s, sym = p.operand(lo, 0), p.operand(lo, 1)
++		} else {
++			sym, s = p.operand(lo, 0), p.operand(lo, 1)
++		}
++		return p.symKind(sym, HSVar) && p.matchesSlot(b, s, p.word(HSymbols, int(sym)-1, 3))
++	case HOCall, HOCallClosure, HOCallInstance:
++		return p.callValid(b, k, lo, n)
++	case HOJump:
++		return n == 1 && p.operand(lo, 0) > 0 && p.operand(lo, 0) <= b.nops
++	case HOBranch:
++		return n == 5 &&
++			p.operand(lo, 0) >= HCLess && p.operand(lo, 0) <= HCAtLeast &&
++			p.slotValid(b, p.operand(lo, 1)) &&
++			p.matchesSlot(b, p.operand(lo, 2), p.slotType(b, p.operand(lo, 1))) &&
++			p.operand(lo, 3) > 0 && p.operand(lo, 3) <= b.nops &&
++			p.operand(lo, 4) > 0 && p.operand(lo, 4) <= b.nops
++	case HOReturn:
++		nparam, nresult := p.signatureSize(b.sig)
++		if n != nresult {
++			return false
++		}
++		for j := uint32(0); j < nresult; j++ {
++			if !p.matchesSlot(b, p.operand(lo, j), p.signatureType(b.sig, nparam+j)) {
++				return false
++			}
++		}
++		return true
++	default:
++		return false
++	}
++}
++
++func (p *EIRPackage) validateFacts(b bodyCtx, first int) (int, error) {
++	i := first
++	var last, kind uint32
++	for i < p.rows(HFacts) {
++		x := p.word(HFacts, i, 0)
++		k := p.word(HFacts, i, 1)
++		if x > b.ops+b.nops {
++			return i, nil
++		}
++		proof := p.word(HFacts, i, 4)
++		if x <= b.ops || x < last || (x == last && k <= kind) || k != HFBounds ||
++			!p.slotValid(b, p.word(HFacts, i, 2)) || !p.slotValid(b, p.word(HFacts, i, 3)) ||
++			proof <= b.ops || proof >= x {
++			return 0, fmt.Errorf("ergopkg: HFacts[%d] invalid identity, scope, or proof reference", i)
++		}
++		last = x
++		kind = k
++		i++
++	}
++	return i, nil
++}
++
++func (p *EIRPackage) validateBodies(start uint32) (uint32, error) {
++	var sl, row uint32
++	w := start
++	bi := 0
++	f := 0
++	for si := 0; si < p.rows(HSymbols); si++ {
++		if p.word(HSymbols, si, 0) != 0 || p.word(HSymbols, si, 2) != HSFunc {
++			continue
++		}
++		if bi >= p.rows(HBodies) || p.word(HBodies, bi, 0) != uint32(si+1) {
++			return 0, fmt.Errorf("ergopkg: HBodies[%d] missing or mismatched body for local func %d", bi, si+1)
++		}
++		sig := p.signature(p.word(HSymbols, si, 3))
++		b := bodyCtx{
++			sig:    sig,
++			slots:  p.word(HBodies, bi, 1),
++			nslots: p.word(HBodies, bi, 2),
++			ops:    p.word(HBodies, bi, 3),
++			nops:   p.word(HBodies, bi, 4),
++		}
++		if b.sig == 0 || b.nops == 0 || !p.run(HSlots, sl, b.slots, b.nslots) || !p.run(HOps, row, b.ops, b.nops) {
++			return 0, fmt.Errorf("ergopkg: HBodies[%d] invalid signature or slot/op run", bi)
++		}
++		nparam, _ := p.signatureSize(sig)
++		if nparam > b.nslots {
++			return 0, fmt.Errorf("ergopkg: HBodies[%d] missing parameter slots", bi)
++		}
++		for j := uint32(0); j < b.nslots; j++ {
++			t := p.slotType(b, j+1)
++			if !p.ref(HTypes, t) || (j < nparam && t != p.signatureType(sig, j)) {
++				return 0, fmt.Errorf("ergopkg: HSlots[%d] invalid slot type", sl+j)
++			}
++		}
++		for j := int(row); j < int(row+b.nops); j++ {
++			k := p.word(HOps, j, 0)
++			sp := p.word(HOps, j, 1)
++			lo := p.word(HOps, j, 2)
++			n := p.word(HOps, j, 3)
++			if !p.ref(HSpans, sp) || !p.run(HOperands, w, lo, n) || !p.opValid(b, k, lo, n) {
++				return 0, fmt.Errorf("ergopkg: HOps[%d] invalid opcode, span, or operands", j)
++			}
++			w = lo + n
++		}
++		var err error
++		f, err = p.validateFacts(b, f)
++		if err != nil {
++			return 0, err
++		}
++		sl += b.nslots
++		row += b.nops
++		bi++
++	}
++	if bi != p.rows(HBodies) || f != p.rows(HFacts) || sl != p.dir[HSlots].count || row != p.dir[HOps].count {
++		return 0, fmt.Errorf("ergopkg: unowned body, slot, op, or fact")
++	}
++	return w, nil
++}
++
++func (p *EIRPackage) orderedArgs(a, an, b, bn uint32) bool {
++	for j := uint32(0); j < an; j++ {
++		if j >= bn {
++			return false
++		}
++		left := p.operand(a, j)
++		right := p.operand(b, j)
++		if left != right {
++			return left < right
++		}
++	}
++	return an < bn
++}
++
++func (p *EIRPackage) dictionaryValid(d, s uint32) bool {
++	return p.symKind(d, HSDictionary) && p.word(HSymbols, int(d)-1, 0) == 0 && p.word(HSymbols, int(d)-1, 3) == s
++}
++
++func (p *EIRPackage) validateInstances(start uint32) error {
++	at := start
++	var last, lastLo, lastN uint32
++	for i := 0; i < p.rows(HInstances); i++ {
++		g := p.word(HInstances, i, 0)
++		s := p.word(HInstances, i, 1)
++		d := p.word(HInstances, i, 2)
++		lo := p.word(HInstances, i, 3)
++		n := p.word(HInstances, i, 4)
++		if !p.symKind(g, HSFunc) || !p.ref(HTypes, s) || p.typeKind(s) != HTSignature {
++			return fmt.Errorf("ergopkg: HInstances[%d] invalid generic or specialization signature", i)
++		}
++		if !p.dictionaryValid(d, s) {
++			return fmt.Errorf("ergopkg: HInstances[%d] missing or inconsistent dictionary", i)
++		}
++		t := p.genericType(g)
++		if p.typeKind(t) != HTGeneric || n != p.word(HTypes, int(t)-1, 3) || !p.run(HOperands, at, lo, n) {
++			return fmt.Errorf("ergopkg: HInstances[%d] invalid argument arity or operand run", i)
++		}
++		if g < last || (g == last && !p.orderedArgs(lastLo, lastN, lo, n)) {
++			return fmt.Errorf("ergopkg: HInstances[%d] out of order", i)
++		}
++		for j := uint32(0); j < n; j++ {
++			if !p.ref(HTypes, p.operand(lo, j)) {
++				return fmt.Errorf("ergopkg: HInstances[%d] invalid argument type", i)
++			}
++		}
++		at = lo + n
++		last, lastLo, lastN = g, lo, n
++	}
++	if at != p.dir[HOperands].count {
++		return fmt.Errorf("ergopkg: HOperands has unowned trailing words")
++	}
++	return nil
++}
++
++func (p *EIRPackage) validateInitOrder() error {
++	seen := make([]bool, p.rows(HSymbols))
++	for i := 0; i < p.rows(HInit); i++ {
++		s := p.word(HInit, i, 0)
++		j := int(s) - 1
++		if !p.symKind(s, HSFunc) || seen[j] || p.word(HSymbols, j, 0) != 0 ||
++			!strings.HasPrefix(p.nameOf(p.word(HSymbols, j, 1)), "init.") {
++			return fmt.Errorf("ergopkg: HInit[%d] incomplete, duplicate, or foreign initializer", i)
++		}
++		sig := p.signature(p.word(HSymbols, j, 3))
++		if sig == 0 || p.word(HTypes, int(sig)-1, 3) != 0 {
++			return fmt.Errorf("ergopkg: HInit[%d] invalid initializer signature", i)
++		}
++		seen[j] = true
++	}
++	for i := 0; i < p.rows(HSymbols); i++ {
++		if p.word(HSymbols, i, 0) == 0 && p.word(HSymbols, i, 2) == HSFunc &&
++			strings.HasPrefix(p.nameOf(p.word(HSymbols, i, 1)), "init.") && !seen[i] {
++			return fmt.Errorf("ergopkg: HSymbols[%d] initializer missing from HInit", i)
++		}
++	}
++	return nil
++}
++
++func (p *EIRPackage) materialize() {
++	p.Target = EIRTarget{
++		Path:    p.nameOf(p.word(HPackage, 0, 0)),
++		GOOS:    p.nameOf(p.word(HPackage, 0, 2)),
++		GOARCH:  p.nameOf(p.word(HPackage, 0, 3)),
++		Pin:     p.nameOf(p.word(HPackage, 0, 4)),
++		Profile: p.nameOf(p.word(HPackage, 0, 5)),
++	}
++	p.PkgName = p.nameOf(p.word(HPackage, 0, 1))
++
++	p.Imports = make([]EIRImport, p.rows(HImports))
++	for i := range p.Imports {
++		var fp [8]byte
++		binary.LittleEndian.PutUint32(fp[0:4], p.word(HImports, i, 3))
++		binary.LittleEndian.PutUint32(fp[4:8], p.word(HImports, i, 4))
++		p.Imports[i] = EIRImport{
++			Path:        p.nameOf(p.word(HImports, i, 0)),
++			Name:        p.nameOf(p.word(HImports, i, 1)),
++			HasInit:     p.word(HImports, i, 2) == 1,
++			Fingerprint: fp,
++		}
++	}
++
++	p.Files = make([]EIRFile, p.rows(HFiles))
++	for i := range p.Files {
++		f := EIRFile{
++			Path:      p.nameOf(p.word(HFiles, i, 0)),
++			ByteSize:  p.word(HFiles, i, 1),
++			FirstLine: p.word(HFiles, i, 2),
++			LineCount: p.word(HFiles, i, 3),
++		}
++		for r := 0; r < 8; r++ {
++			f.Rev[r] = p.word(HFiles, i, 4+r)
++		}
++		p.Files[i] = f
++	}
++
++	p.Lines = make([]uint32, p.rows(HLines))
++	for i := range p.Lines {
++		p.Lines[i] = p.word(HLines, i, 0)
++	}
++
++	p.Spans = make([]EIRSpan, p.rows(HSpans))
++	for i := range p.Spans {
++		p.Spans[i] = EIRSpan{
++			File:  p.word(HSpans, i, 0),
++			Start: p.word(HSpans, i, 1),
++			End:   p.word(HSpans, i, 2),
++		}
++	}
++
++	p.Types = make([]EIRType, p.rows(HTypes))
++	for i := range p.Types {
++		p.Types[i] = EIRType{
++			Kind:    p.word(HTypes, i, 0),
++			Aux:     p.word(HTypes, i, 1),
++			FirstOp: p.word(HTypes, i, 2),
++			OpCount: p.word(HTypes, i, 3),
++		}
++	}
++
++	p.Symbols = make([]EIRSymbol, p.rows(HSymbols))
++	for i := range p.Symbols {
++		p.Symbols[i] = EIRSymbol{
++			Import: p.word(HSymbols, i, 0),
++			Name:   p.nameOf(p.word(HSymbols, i, 1)),
++			Kind:   p.word(HSymbols, i, 2),
++			Type:   p.word(HSymbols, i, 3),
++			Span:   p.word(HSymbols, i, 4),
++		}
++	}
++
++	p.Bodies = make([]EIRBody, p.rows(HBodies))
++	for i := range p.Bodies {
++		p.Bodies[i] = EIRBody{
++			FuncSym:   p.word(HBodies, i, 0),
++			FirstSlot: p.word(HBodies, i, 1),
++			SlotCount: p.word(HBodies, i, 2),
++			FirstOp:   p.word(HBodies, i, 3),
++			OpCount:   p.word(HBodies, i, 4),
++		}
++	}
++
++	p.Slots = make([]uint32, p.rows(HSlots))
++	for i := range p.Slots {
++		p.Slots[i] = p.word(HSlots, i, 0)
++	}
++
++	p.Ops = make([]EIROp, p.rows(HOps))
++	for i := range p.Ops {
++		p.Ops[i] = EIROp{
++			Opcode:  p.word(HOps, i, 0),
++			Span:    p.word(HOps, i, 1),
++			FirstOp: p.word(HOps, i, 2),
++			OpCount: p.word(HOps, i, 3),
++		}
++	}
++
++	p.Instances = make([]EIRInstance, p.rows(HInstances))
++	for i := range p.Instances {
++		p.Instances[i] = EIRInstance{
++			GenericSym:     p.word(HInstances, i, 0),
++			SpecializedSig: p.word(HInstances, i, 1),
++			DictSym:        p.word(HInstances, i, 2),
++			FirstOp:        p.word(HInstances, i, 3),
++			OpCount:        p.word(HInstances, i, 4),
++		}
++	}
++
++	p.Facts = make([]EIRFact, p.rows(HFacts))
++	for i := range p.Facts {
++		p.Facts[i] = EIRFact{
++			Op:          p.word(HFacts, i, 0),
++			Kind:        p.word(HFacts, i, 1),
++			SubjectSlot: p.word(HFacts, i, 2),
++			LimitSlot:   p.word(HFacts, i, 3),
++			ProofOp:     p.word(HFacts, i, 4),
++		}
++	}
++
++	p.Inits = make([]uint32, p.rows(HInit))
++	for i := range p.Inits {
++		p.Inits[i] = p.word(HInit, i, 0)
++	}
++
++	p.Operands = make([]uint32, p.rows(HOperands))
++	for i := range p.Operands {
++		p.Operands[i] = p.word(HOperands, i, 0)
++	}
++}
++
++// AdmitEIR checks the target tuple and every peer import against observed Go archives.
++func AdmitEIR(p *EIRPackage, wantTarget EIRTarget, observed []EIRImport) error {
++	if p.Target != wantTarget {
++		return fmt.Errorf("ergopkg: target mismatch: image has (%s %s/%s %s %s), compiler has (%s %s/%s %s %s)",
++			p.Target.Path, p.Target.GOOS, p.Target.GOARCH, p.Target.Pin, p.Target.Profile,
++			wantTarget.Path, wantTarget.GOOS, wantTarget.GOARCH, wantTarget.Pin, wantTarget.Profile)
++	}
++	if len(observed) != len(p.Imports) {
++		return fmt.Errorf("ergopkg: import count mismatch: image has %d, observed %d", len(p.Imports), len(observed))
++	}
++	for i, want := range p.Imports {
++		got := observed[i]
++		if got.Path != want.Path || got.Name != want.Name || got.HasInit != want.HasInit || got.Fingerprint != want.Fingerprint {
++			return fmt.Errorf("ergopkg: import %q mismatch (want name=%q hasInit=%v fp=%x; got name=%q hasInit=%v fp=%x)",
++				want.Path, want.Name, want.HasInit, want.Fingerprint, got.Name, got.HasInit, got.Fingerprint)
++		}
++	}
++	return nil
++}
+diff --git a/src/cmd/compile/internal/ergoir/ergopkg_flags.go b/src/cmd/compile/internal/ergoir/ergopkg_flags.go
+new file mode 100644
+index 0000000..8bc828e
+--- /dev/null
++++ b/src/cmd/compile/internal/ergoir/ergopkg_flags.go
+@@ -0,0 +1,11 @@
++package ergoir
++
++import "flag"
++
++// PkgFlag enables the checked-package EIR v1 ingress (-ergopkg).
++// Registered on flag.CommandLine here so base/flag.go needs no hook hunk.
++var PkgFlag bool
++
++func init() {
++	flag.CommandLine.BoolVar(&PkgFlag, "ergopkg", false, "compile a checked EIR v1 package without Go parsing or types2")
++}
+diff --git a/src/cmd/compile/internal/ergoir/ergopkg_test.go b/src/cmd/compile/internal/ergoir/ergopkg_test.go
+new file mode 100644
+index 0000000..56267a7
+--- /dev/null
++++ b/src/cmd/compile/internal/ergoir/ergopkg_test.go
+@@ -0,0 +1,191 @@
++package ergoir
++
++import (
++	"encoding/binary"
++	"strings"
++	"testing"
++)
++
++func buildTestSpecimen(seed uint32) []byte {
++	names := []string{
++		"Apply", "Generic", "a/dep", "amd64", "d.Gen", "dep", "go1.27.4",
++		"init.0", "init.1", "linux", "main.ergo", "plain", "tiny", "z/tiny",
++	}
++	ends := make([]uint32, len(names))
++	var off uint32
++	for i, n := range names {
++		off += uint32(len(n))
++		ends[i] = off
++	}
++	colPack := func(width int, rows [][]uint32) []uint32 {
++		out := make([]uint32, 0, width*len(rows))
++		for c := 0; c < width; c++ {
++			for _, row := range rows {
++				out = append(out, row[c])
++			}
++		}
++		return out
++	}
++	ty := colPack(4, [][]uint32{
++		{HTBasic, HBasicInt, 0, 0},
++		{HTBasic, HBasicAny, 0, 0},
++		{HTSignature, 0, 0, 0},
++		{HTSignature, 0, 0, 1},
++		{HTParameter, 5, 1, 1},
++		{HTSignature, 1, 2, 2},
++		{HTGeneric, 6, 4, 1},
++		{HTSignature, 1, 5, 2},
++	})
++	sy := colPack(5, [][]uint32{
++		{0, 1, HSFunc, 4, 1},
++		{0, 5, HSDictionary, 8, 1},
++		{0, 8, HSFunc, 3, 2},
++		{0, 9, HSFunc, 3, 2},
++		{1, 2, HSFunc, 7, 0},
++	})
++	bs := colPack(5, [][]uint32{
++		{1, 0, 2, 0, 3},
++		{3, 2, 0, 3, 1},
++		{4, 2, 0, 4, 1},
++	})
++	os := colPack(4, [][]uint32{
++		{HOConst, 1, 7, 3},
++		{HOCallInstance, 1, 10, 4},
++		{HOReturn, 1, 14, 1},
++		{HOReturn, 2, 15, 0},
++		{HOReturn, 2, 15, 0},
++	})
++	cols := [][]uint32{
++		{14, 13, 10, 4, 7, 12},
++		ends,
++		{3, 6, 1, 0x04030201, 0x08070605},
++		{11, 100, 0, 2, 0x12345678, 0, 0, 0, 0, 0, 0, 0},
++		{0, 30},
++		colPack(3, [][]uint32{{1, 2, 4}, {1, 40, 43}}),
++		ty,
++		sy,
++		bs,
++		{1, 1},
++		os,
++		{5, 8, 2, 15, 1},
++		{},
++		{4, 3},
++		{1, 2, 5, 5, 5, 1, 1, 1, seed, 0, 1, 1, 2, 1, 2, 1},
++	}
++	text := strings.Join(names, "")
++	var out []byte
++	out = append(out, EIRMagic...)
++	out = binary.LittleEndian.AppendUint32(out, EIRVersion)
++	for i := 0; i < EIRSections-1; i++ {
++		out = binary.LittleEndian.AppendUint32(out, uint32(len(cols[i])/eirWidths[i]))
++	}
++	out = binary.LittleEndian.AppendUint32(out, uint32(len(text)))
++	for _, col := range cols {
++		for _, v := range col {
++			out = binary.LittleEndian.AppendUint32(out, v)
++		}
++	}
++	out = append(out, text...)
++	return out
++}
++
++func editSpecimenWord(wire []byte, section, row, col int, val uint32) []byte {
++	p, err := DecodeEIR(wire)
++	if err != nil {
++		panic(err)
++	}
++	cp := append([]byte(nil), wire...)
++	at := p.dir[section].start + (p.rows(section)*col+row)*4
++	binary.LittleEndian.PutUint32(cp[at:at+4], val)
++	return cp
++}
++
++func TestDecodeEIRSpecimenAndPositions(t *testing.T) {
++	wire := buildTestSpecimen(17)
++	p, err := DecodeEIR(wire)
++	if err != nil {
++		t.Fatalf("DecodeEIR failed: %v", err)
++	}
++	if p.Target.Path != "z/tiny" || p.PkgName != "tiny" || p.Target.Profile != "plain" {
++		t.Fatalf("unexpected target/pkg: %+v %q", p.Target, p.PkgName)
++	}
++	if len(p.Inits) != 2 || p.Inits[0] != 4 || p.Inits[1] != 3 {
++		t.Fatalf("expected non-symbol init order [4, 3], got %v", p.Inits)
++	}
++	f0, l0, c0 := p.SpanPos(1)
++	if f0 != 0 || l0 != 1 || c0 != 3 {
++		t.Fatalf("span 1 pos = (%d,%d,%d), want (0,1,3)", f0, l0, c0)
++	}
++	f1, l1, c1 := p.SpanPos(2)
++	if f1 != 0 || l1 != 2 || c1 != 11 {
++		t.Fatalf("span 2 pos = (%d,%d,%d), want (0,2,11)", f1, l1, c1)
++	}
++}
++
++func TestDecodeEIRFailClosed(t *testing.T) {
++	wire := buildTestSpecimen(17)
++
++	// Unknown version
++	badVer := append([]byte(nil), wire...)
++	binary.LittleEndian.PutUint32(badVer[8:12], 99)
++	if _, err := DecodeEIR(badVer); err == nil {
++		t.Fatal("accepted unknown schema version 99")
++	}
++
++	// Bad span end > file size
++	badSpan := editSpecimenWord(wire, HSpans, 0, 2, 101)
++	if _, err := DecodeEIR(badSpan); err == nil {
++		t.Fatal("accepted span past file size")
++	}
++
++	// Missing dictionary on instance
++	badDict := editSpecimenWord(wire, HInstances, 0, 2, 0)
++	if _, err := DecodeEIR(badDict); err == nil {
++		t.Fatal("accepted instance without dictionary")
++	}
++
++	// Bad slot type in call
++	badSlot := editSpecimenWord(wire, HSlots, 0, 0, 2)
++	if _, err := DecodeEIR(badSlot); err == nil {
++		t.Fatal("accepted mismatched slot type")
++	}
++
++	// Duplicate/incomplete init order
++	badInit := editSpecimenWord(wire, HInit, 0, 0, 3)
++	if _, err := DecodeEIR(badInit); err == nil {
++		t.Fatal("accepted duplicate init entry")
++	}
++
++	// Truncated file
++	if _, err := DecodeEIR(wire[:len(wire)-1]); err == nil {
++		t.Fatal("accepted truncated image")
++	}
++}
++
++func TestAdmitEIRChecksFingerprintAndProfile(t *testing.T) {
++	p, err := DecodeEIR(buildTestSpecimen(17))
++	if err != nil {
++		t.Fatal(err)
++	}
++	obs := []EIRImport{{
++		Path:        "a/dep",
++		Name:        "dep",
++		HasInit:     true,
++		Fingerprint: [8]byte{1, 2, 3, 4, 5, 6, 7, 8},
++	}}
++	if err := AdmitEIR(p, p.Target, obs); err != nil {
++		t.Fatalf("valid admission rejected: %v", err)
++	}
++
++	stale := obs
++	stale[0].Fingerprint[7] ^= 1
++	if err := AdmitEIR(p, p.Target, stale); err == nil {
++		t.Fatal("accepted stale import fingerprint")
++	}
++
++	wrongProfile := p.Target
++	wrongProfile.Profile = "race"
++	if err := AdmitEIR(p, wrongProfile, obs); err == nil {
++		t.Fatal("accepted mismatched flag profile")
++	}
++}
+diff --git a/src/cmd/compile/internal/noder/ergo_package.go b/src/cmd/compile/internal/noder/ergo_package.go
+new file mode 100644
+index 0000000..21f987c
+--- /dev/null
++++ b/src/cmd/compile/internal/noder/ergo_package.go
+@@ -0,0 +1,220 @@
++package noder
++
++import (
++	"flag"
++	"fmt"
++	"internal/buildcfg"
++	"internal/pkgbits"
++	"os"
++	"strings"
++
++	"cmd/compile/internal/base"
++	"cmd/compile/internal/ergoir"
++	"cmd/compile/internal/inline"
++	"cmd/compile/internal/ir"
++	"cmd/compile/internal/pgoir"
++	"cmd/compile/internal/typecheck"
++	"cmd/compile/internal/types"
++	"cmd/internal/obj"
++)
++
++// ergoLoadPackage is the single guarded ingress for -ergopkg.
++// When -ergopkg is off, it returns false immediately so stock Go compilation
++// runs without any behavioral or output difference.
++func ergoLoadPackage(filenames []string) bool {
++	if !ergoir.PkgFlag {
++		return false
++	}
++
++	if err := loadErgoPackage(filenames); err != nil {
++		base.Errorf("%v", err)
++		base.ErrorExit()
++	}
++	return true
++}
++
++func loadErgoPackage(filenames []string) error {
++	if ergoir.Flag.IR != "" {
++		return fmt.Errorf("ergopkg: -ergopkg cannot be combined with -ergoir")
++	}
++	if len(filenames) != 1 {
++		return fmt.Errorf("ergopkg: expected exactly one checked EIR package file, got %d", len(filenames))
++	}
++	if strings.HasSuffix(filenames[0], ".go") {
++		return fmt.Errorf("ergopkg: -ergopkg cannot be combined with .go source file %q", filenames[0])
++	}
++
++	var sawP, sawO, sawCov bool
++	flag.CommandLine.Visit(func(f *flag.Flag) {
++		switch f.Name {
++		case "p":
++			sawP = true
++		case "o":
++			sawO = true
++		case "coveragecfg":
++			sawCov = true
++		}
++	})
++	if !sawP || base.Ctxt.Pkgpath == "" || base.Ctxt.Pkgpath == obj.UnlinkablePkg {
++		return fmt.Errorf("ergopkg: explicit -p package path is required")
++	}
++	if !sawO || base.Flag.LowerO == "" {
++		return fmt.Errorf("ergopkg: explicit -o output path is required")
++	}
++
++	wire, err := os.ReadFile(filenames[0])
++	if err != nil {
++		return fmt.Errorf("ergopkg: reading %q: %w", filenames[0], err)
++	}
++	eir, err := ergoir.DecodeEIR(wire)
++	if err != nil {
++		return err
++	}
++
++	profile := ergoActiveProfile(sawCov)
++	pin := buildcfg.Version
++	if fields := strings.Fields(pin); len(fields) > 0 {
++		pin = fields[0]
++	}
++	wantTarget := ergoir.EIRTarget{
++		Path:    base.Ctxt.Pkgpath,
++		GOOS:    buildcfg.GOOS,
++		GOARCH:  buildcfg.GOARCH,
++		Pin:     pin,
++		Profile: profile,
++	}
++
++	type openedImport struct {
++		resolved string
++		data     string
++		pr       pkgbits.PkgDecoder
++	}
++	opened := make([]openedImport, len(eir.Imports))
++	observed := make([]ergoir.EIRImport, len(eir.Imports))
++
++	for i, imp := range eir.Imports {
++		resolved, err := resolveImportPath(imp.Path)
++		if err != nil {
++			return fmt.Errorf("ergopkg: import %q: %w", imp.Path, err)
++		}
++		if resolved == "unsafe" {
++			return fmt.Errorf("ergopkg: import %q is not a Go archive import", imp.Path)
++		}
++		f, err := openPackage(resolved)
++		if err != nil {
++			return fmt.Errorf("ergopkg: opening import %q: %w", imp.Path, err)
++		}
++		data, err := readExportData(f)
++		f.Close()
++		if err != nil {
++			return fmt.Errorf("ergopkg: reading export data of %q: %w", imp.Path, err)
++		}
++		pr := pkgbits.NewPkgDecoder(resolved, data)
++		obsName, obsHasInit := inspectImportedArchive(&pr)
++		opened[i] = openedImport{resolved: resolved, data: data, pr: pr}
++		observed[i] = ergoir.EIRImport{
++			Path:        imp.Path,
++			Name:        obsName,
++			HasInit:     obsHasInit,
++			Fingerprint: pr.Fingerprint(),
++		}
++	}
++
++	if err := ergoir.AdmitEIR(eir, wantTarget, observed); err != nil {
++		return err
++	}
++
++	// Build unified stub before mutating compiler state so unsupported EIR
++	// constructs fail closed before producing any output.
++	stubData, err := writeErgoPkgStub(eir)
++	if err != nil {
++		return err
++	}
++
++	target := typecheck.Target
++	types.LocalPkg.Name = eir.PkgName
++
++	for _, imp := range opened {
++		pkg1 := types.NewPkg(imp.resolved, "")
++		if !pkg1.Direct {
++			pkg1.Direct = true
++			target.Imports = append(target.Imports, pkg1)
++			readPackage(newPkgReader(imp.pr), pkg1, false)
++			if err := addFingerprint(imp.resolved, imp.data); err != nil {
++				return fmt.Errorf("ergopkg: fingerprint for %q: %w", imp.resolved, err)
++			}
++		}
++	}
++
++	inline.InlineCall = unifiedInlineCall
++	typecheck.HaveInlineBody = unifiedHaveInlineBody
++	pgoir.LookupFunc = LookupFunc
++	pgoir.PostLookupCleanup = PostLookupCleanup
++
++	localPkgReader = newPkgReader(pkgbits.NewPkgDecoder(types.LocalPkg.Path, stubData))
++	readPackage(localPkgReader, types.LocalPkg, true)
++
++	r := localPkgReader.newReader(pkgbits.SectionMeta, pkgbits.PrivateRootIdx, pkgbits.SyncPrivate)
++	r.pkgInit(types.LocalPkg, target)
++
++	readBodies(target, false, nil)
++
++	for _, fn := range target.Funcs {
++		if fn.Typecheck() == 0 {
++			base.FatalfAt(fn.Pos(), "missed typecheck: %v", fn)
++		}
++		if len(fn.Body) != 0 {
++			if stmt := fn.Body[0]; stmt.Typecheck() == 0 {
++				base.FatalfAt(stmt.Pos(), "missed typecheck: %v", stmt)
++			}
++		}
++	}
++	for _, fn := range target.Funcs {
++		if !base.Flag.CompilingRuntime && types.RuntimeSymName(fn.Sym()) != "" {
++			fn.Pragma |= ir.Norace
++		}
++	}
++
++	base.ExitIfErrors()
++	return nil
++}
++
++func ergoActiveProfile(sawCov bool) string {
++	var flags []string
++	if base.Flag.Race {
++		flags = append(flags, "race")
++	}
++	if base.Flag.MSan {
++		flags = append(flags, "msan")
++	}
++	if base.Flag.ASan {
++		flags = append(flags, "asan")
++	}
++	if base.Flag.Dynlink != nil && *base.Flag.Dynlink {
++		flags = append(flags, "dynlink")
++	}
++	if base.Flag.Shared != nil && *base.Flag.Shared {
++		flags = append(flags, "shared")
++	}
++	if sawCov {
++		flags = append(flags, "cover")
++	}
++	if len(flags) == 0 {
++		return "plain"
++	}
++	return strings.Join(flags, "+")
++}
++
++func inspectImportedArchive(pr *pkgbits.PkgDecoder) (pkgName string, hasInit bool) {
++	pub := pr.NewDecoder(pkgbits.SectionMeta, pkgbits.PublicRootIdx, pkgbits.SyncPublic)
++	pub.Sync(pkgbits.SyncPkg)
++	pkgIdx := pub.Reloc(pkgbits.SectionPkg)
++
++	pdec := pr.NewDecoder(pkgbits.SectionPkg, pkgIdx, pkgbits.SyncPkgDef)
++	_ = pdec.String() // path
++	pkgName = pdec.String()
++
++	priv := pr.NewDecoder(pkgbits.SectionMeta, pkgbits.PrivateRootIdx, pkgbits.SyncPrivate)
++	hasInit = priv.Bool()
++	return pkgName, hasInit
++}
+diff --git a/src/cmd/compile/internal/noder/ergoir_hook.go b/src/cmd/compile/internal/noder/ergoir_hook.go
+new file mode 100644
+index 0000000..4953d06
+--- /dev/null
++++ b/src/cmd/compile/internal/noder/ergoir_hook.go
+@@ -0,0 +1,39 @@
++// Copyright 2026 The Go Authors. All rights reserved.
++// Use of this source code is governed by a BSD-style
++// license that can be found in the LICENSE file.
++
++package noder
++
++import (
++	"cmd/compile/internal/ergoir"
++	"cmd/compile/internal/rangefunc"
++	"cmd/compile/internal/syntax"
++	"cmd/compile/internal/types2"
++)
++
++// The -ergoir reader lives in package ergoir (PATCH-MIN M4). This adapter
++// is noder's side: ergoFlag for irgen.go's hooks, and ergoStub, which
++// unified.go's writePkgStub calls once (M2), and which returns the
++// writer's range-over-func literals with the IR bodies' added.
++
++var ergoFlag = ergoir.Flag
++
++func ergoStub(m posMap, pkg *types2.Package, info *types2.Info, noders []*noder, other map[*syntax.FuncLit]bool) map[*syntax.FuncLit]bool {
++	files := make([]*syntax.File, len(noders))
++	for i, p := range noders {
++		files[i] = p.file
++	}
++	ergoir.Stub(m.makeXPos, pkg, info, files)
++	if ergoFlag.IR == "" {
++		return other
++	}
++	// checkFiles rewrote the source's range-over-func loops before the
++	// IR bodies were attached: Go's rewrite runs once more for theirs.
++	for lit, v := range rangefunc.Rewrite(pkg, info, files) {
++		if other == nil {
++			other = map[*syntax.FuncLit]bool{}
++		}
++		other[lit] = v
++	}
++	return other
++}
+diff --git a/src/cmd/compile/internal/noder/ergopkg_writer.go b/src/cmd/compile/internal/noder/ergopkg_writer.go
+new file mode 100644
+index 0000000..58818eb
+--- /dev/null
++++ b/src/cmd/compile/internal/noder/ergopkg_writer.go
+@@ -0,0 +1,920 @@
++package noder
++
++import (
++	"fmt"
++	"go/constant"
++	"internal/buildcfg"
++	"internal/pkgbits"
++	"math"
++	"strings"
++
++	"cmd/compile/internal/base"
++	"cmd/compile/internal/ergoir"
++	"cmd/compile/internal/ir"
++)
++
++type ergoStubEncoder struct {
++	pkgbits.PkgEncoder
++	eir *ergoir.EIRPackage
++
++	posBaseIdx []index // per HFiles index
++	pkgIdxs    []index // 0 = local, 1.. = HImports index
++	typIdxs    []index // per HTypes 0-based index (idx+1 stored so 0 means unset)
++	objIdxs    []index // per HSymbols 0-based index (idx+1 stored so 0 means unset)
++	bodyOfSym  map[uint32]int
++
++	err error
++}
++
++func writeErgoPkgStub(eir *ergoir.EIRPackage) (string, error) {
++	enc := &ergoStubEncoder{
++		PkgEncoder: pkgbits.NewPkgEncoder(uirVersion, base.Debug.SyncFrames),
++		eir:        eir,
++		posBaseIdx: make([]index, len(eir.Files)),
++		pkgIdxs:    make([]index, len(eir.Imports)+1),
++		typIdxs:    make([]index, len(eir.Types)),
++		objIdxs:    make([]index, len(eir.Symbols)),
++		bodyOfSym:  make(map[uint32]int, len(eir.Bodies)),
++	}
++	for i, b := range eir.Bodies {
++		enc.bodyOfSym[b.FuncSym] = i
++	}
++	for i := range enc.posBaseIdx {
++		enc.posBaseIdx[i] = enc.encodePosBase(eir.Files[i].Path)
++	}
++	for i := 0; i < len(eir.Imports); i++ {
++		enc.pkgIdxs[i+1] = enc.encodePkg(eir.Imports[i].Path, eir.Imports[i].Name, nil)
++	}
++	impRefs := make([]index, len(eir.Imports))
++	for i := range eir.Imports {
++		impRefs[i] = enc.pkgIdxs[i+1]
++	}
++	enc.pkgIdxs[0] = enc.encodePkg("", eir.PkgName, impRefs)
++
++	// PublicRootIdx (0) and PrivateRootIdx (1) must be allocated first in SectionMeta.
++	pub := enc.NewEncoder(pkgbits.SectionMeta, pkgbits.SyncPublic)
++	priv := enc.NewEncoder(pkgbits.SectionMeta, pkgbits.SyncPrivate)
++	assert(pub.Idx == pkgbits.PublicRootIdx)
++	assert(priv.Idx == pkgbits.PrivateRootIdx)
++
++	// Collect package-scope local declarations.
++	var pubSyms []uint32
++	var typeSyms, varSyms, funcSyms []uint32
++	for i, sym := range eir.Symbols {
++		if sym.Import != 0 {
++			continue
++		}
++		id := uint32(i + 1)
++		switch sym.Kind {
++		case ergoir.HSType:
++			pubSyms = append(pubSyms, id)
++			typeSyms = append(typeSyms, id)
++		case ergoir.HSVar:
++			pubSyms = append(pubSyms, id)
++			varSyms = append(varSyms, id)
++		case ergoir.HSFunc:
++			if strings.HasPrefix(sym.Name, "init.") {
++				continue
++			}
++			pubSyms = append(pubSyms, id)
++			funcSyms = append(funcSyms, id)
++		}
++	}
++
++	// Write PublicRoot.
++	{
++		enc.writePkgRef(pub, enc.pkgIdxs[0])
++		if pub.Version().Has(pkgbits.HasInit) {
++			pub.Bool(false)
++		}
++		pub.Len(len(pubSyms))
++		for _, sid := range pubSyms {
++			enc.writeObjRef(pub, enc.encodeObj(sid), nil)
++		}
++		pub.Sync(pkgbits.SyncEOF)
++		pub.Flush()
++	}
++
++	// Write PrivateRoot (pkgInit).
++	{
++		priv.Len(0) // cgoPragmas
++		priv.Len(0) // pkgInitOrder
++		priv.Sync(pkgbits.SyncDecls)
++
++		for _, sid := range typeSyms {
++			priv.Code(declOther)
++			enc.writePkgObjs(priv, sid)
++		}
++		for _, sid := range varSyms {
++			priv.Code(declVar)
++			enc.writePkgObjs(priv, sid)
++			priv.Len(0) // embeds
++		}
++		for _, sid := range funcSyms {
++			priv.Code(declFunc)
++			enc.writePkgObjs(priv, sid)
++		}
++		// Emit package initializers in EXACT HInit semantic order.
++		for _, sid := range eir.Inits {
++			priv.Code(declFunc)
++			enc.writePkgObjs(priv, sid)
++		}
++
++		priv.Code(declEnd)
++		priv.Sync(pkgbits.SyncEOF)
++		priv.Flush()
++	}
++
++	if enc.err != nil {
++		return "", enc.err
++	}
++
++	var sb strings.Builder
++	enc.DumpTo(&sb)
++	return sb.String(), nil
++}
++
++func (e *ergoStubEncoder) failf(format string, args ...any) {
++	if e.err == nil {
++		e.err = fmt.Errorf("ergopkg: "+format, args...)
++	}
++}
++
++func (e *ergoStubEncoder) encodePosBase(filename string) index {
++	w := e.NewEncoder(pkgbits.SectionPosBase, pkgbits.SyncPosBase)
++	w.String(filename)
++	w.Bool(true) // file base
++	return w.Flush()
++}
++
++func (e *ergoStubEncoder) writePos(w *pkgbits.Encoder, spanID uint32) {
++	w.Sync(pkgbits.SyncPos)
++	if spanID == 0 {
++		w.Bool(false)
++		return
++	}
++	w.Bool(true)
++	fileIdx, line, col := e.eir.SpanPos(spanID)
++	w.Reloc(pkgbits.SectionPosBase, e.posBaseIdx[fileIdx])
++	w.Uint(line)
++	w.Uint(col)
++}
++
++func (e *ergoStubEncoder) encodePkg(path, name string, imports []index) index {
++	w := e.NewEncoder(pkgbits.SectionPkg, pkgbits.SyncPkgDef)
++	w.String(path)
++	w.String(name)
++	w.Len(len(imports))
++	for _, imp := range imports {
++		e.writePkgRef(w, imp)
++	}
++	return w.Flush()
++}
++
++func (e *ergoStubEncoder) writePkgRef(w *pkgbits.Encoder, idx index) {
++	w.Sync(pkgbits.SyncPkg)
++	w.Reloc(pkgbits.SectionPkg, idx)
++}
++
++func (e *ergoStubEncoder) writeQualifiedIdent(w *pkgbits.Encoder, pkgIdx index, name string) {
++	w.Sync(pkgbits.SyncSym)
++	e.writePkgRef(w, pkgIdx)
++	w.String(name)
++}
++
++func (e *ergoStubEncoder) writeLocalIdent(w *pkgbits.Encoder, pkgIdx index, name string) {
++	w.Sync(pkgbits.SyncLocalIdent)
++	e.writePkgRef(w, pkgIdx)
++	w.String(name)
++}
++
++func (e *ergoStubEncoder) writeSelector(w *pkgbits.Encoder, pkgIdx index, name string) {
++	w.Sync(pkgbits.SyncSelector)
++	e.writePkgRef(w, pkgIdx)
++	w.String(name)
++}
++
++func memberShortName(name string) string {
++	if i := strings.LastIndexByte(name, '.'); i >= 0 && i+1 < len(name) {
++		return name[i+1:]
++	}
++	return name
++}
++
++func (e *ergoStubEncoder) writeTypRef(w *pkgbits.Encoder, typeID uint32) {
++	w.Sync(pkgbits.SyncType)
++	w.Bool(false) // not derived
++	w.Reloc(pkgbits.SectionType, e.encodeType(typeID))
++}
++
++func (e *ergoStubEncoder) encodeType(typeID uint32) index {
++	if existing := e.typIdxs[typeID-1]; existing != 0 {
++		return existing - 1
++	}
++
++	t := e.eir.Types[typeID-1]
++	w := e.NewEncoder(pkgbits.SectionType, pkgbits.SyncTypeIdx)
++	e.typIdxs[typeID-1] = w.Idx + 1
++
++	switch t.Kind {
++	case ergoir.HTBasic:
++		if t.Aux == ergoir.HBasicAny {
++			w.Code(pkgbits.TypeInterface)
++			w.Len(0) // methods
++			w.Len(0) // embeddeds
++		} else {
++			w.Code(pkgbits.TypeBasic)
++			w.Len(int(t.Aux)) // 1..17 match types2.Bool..types2.String 1:1
++		}
++	case ergoir.HTPointer:
++		w.Code(pkgbits.TypePointer)
++		e.writeTypRef(w, e.eir.Operands[t.FirstOp])
++	case ergoir.HTSlice:
++		w.Code(pkgbits.TypeSlice)
++		e.writeTypRef(w, e.eir.Operands[t.FirstOp])
++	case ergoir.HTArray:
++		w.Code(pkgbits.TypeArray)
++		w.Uint64(uint64(t.Aux))
++		e.writeTypRef(w, e.eir.Operands[t.FirstOp])
++	case ergoir.HTMap:
++		w.Code(pkgbits.TypeMap)
++		e.writeTypRef(w, e.eir.Operands[t.FirstOp])
++		e.writeTypRef(w, e.eir.Operands[t.FirstOp+1])
++	case ergoir.HTSignature:
++		w.Code(pkgbits.TypeSignature)
++		e.writeSignature(w, typeID, 0)
++	case ergoir.HTRecord:
++		w.Code(pkgbits.TypeStruct)
++		w.Len(int(t.OpCount))
++		for j := uint32(0); j < t.OpCount; j++ {
++			fsymID := e.eir.Operands[t.FirstOp+j]
++			fsym := e.eir.Symbols[fsymID-1]
++			e.writePos(w, fsym.Span)
++			e.writeSelector(w, e.pkgIdxs[fsym.Import], memberShortName(fsym.Name))
++			e.writeTypRef(w, fsym.Type)
++			w.String("")  // tag
++			w.Bool(false) // embedded
++		}
++	case ergoir.HTInterface:
++		w.Code(pkgbits.TypeInterface)
++		w.Len(int(t.OpCount))
++		w.Len(0) // embeddeds
++		for j := uint32(0); j < t.OpCount; j++ {
++			msymID := e.eir.Operands[t.FirstOp+j]
++			msym := e.eir.Symbols[msymID-1]
++			e.writePos(w, msym.Span)
++			e.writeSelector(w, e.pkgIdxs[msym.Import], memberShortName(msym.Name))
++			e.writeSignature(w, msym.Type, msym.Span)
++		}
++	case ergoir.HTNamed:
++		w.Code(pkgbits.TypeNamed)
++		e.writeObjRef(w, e.encodeObj(t.Aux), nil)
++	case ergoir.HTApplied:
++		w.Code(pkgbits.TypeNamed)
++		targs := make([]uint32, t.OpCount)
++		for j := uint32(0); j < t.OpCount; j++ {
++			targs[j] = e.eir.Operands[t.FirstOp+j]
++		}
++		e.writeObjRef(w, e.encodeObj(t.Aux), targs)
++	default:
++		e.failf("unsupported type kind %d in type %d", t.Kind, typeID)
++	}
++
++	return w.Flush()
++}
++
++func (e *ergoStubEncoder) writeSignature(w *pkgbits.Encoder, sigID uint32, spanID uint32) {
++	sig := e.eir.Types[sigID-1]
++	nparam := sig.Aux
++	nresult := sig.OpCount - nparam
++
++	w.Sync(pkgbits.SyncSignature)
++
++	w.Sync(pkgbits.SyncParams)
++	w.Len(int(nparam))
++	for j := uint32(0); j < nparam; j++ {
++		w.Sync(pkgbits.SyncParam)
++		e.writePos(w, spanID)
++		e.writeLocalIdent(w, e.pkgIdxs[0], fmt.Sprintf("p%d", j))
++		e.writeTypRef(w, e.eir.Operands[sig.FirstOp+j])
++	}
++
++	w.Sync(pkgbits.SyncParams)
++	w.Len(int(nresult))
++	for j := uint32(0); j < nresult; j++ {
++		w.Sync(pkgbits.SyncParam)
++		e.writePos(w, spanID)
++		e.writeLocalIdent(w, e.pkgIdxs[0], "")
++		e.writeTypRef(w, e.eir.Operands[sig.FirstOp+nparam+j])
++	}
++
++	w.Bool(false) // variadic
++}
++
++func (e *ergoStubEncoder) writeObjRef(w *pkgbits.Encoder, objIdx index, explicitTypes []uint32) {
++	w.Sync(pkgbits.SyncObject)
++	if w.Version().Has(pkgbits.DerivedFuncInstance) {
++		w.Bool(false)
++	}
++	w.Reloc(pkgbits.SectionObj, objIdx)
++	w.Len(len(explicitTypes))
++	for _, tid := range explicitTypes {
++		e.writeTypRef(w, tid)
++	}
++}
++
++func (e *ergoStubEncoder) writePkgObjs(w *pkgbits.Encoder, symID uint32) {
++	w.Sync(pkgbits.SyncDeclNames)
++	w.Len(1)
++	w.Sync(pkgbits.SyncDeclName)
++	e.writeObjRef(w, e.encodeObj(symID), nil)
++}
++
++func (e *ergoStubEncoder) writeEmptyObjDict(w *pkgbits.Encoder) {
++	w.Len(0) // implicits
++	if w.Version().Has(pkgbits.GenericMethods) {
++		w.Len(0) // receivers
++	}
++	w.Len(0) // explicits
++	w.Len(0) // derived
++	w.Len(0) // typeParamMethodExprs
++	w.Len(0) // subdicts
++	w.Len(0) // rtypes
++	w.Len(0) // itabs
++}
++
++func (e *ergoStubEncoder) writeLinkname(w *pkgbits.Encoder) {
++	w.Sync(pkgbits.SyncLinkname)
++	w.Int64(-1)
++	w.String("")
++	w.Bool(false)
++}
++
++func (e *ergoStubEncoder) writePragma(w *pkgbits.Encoder, p ir.PragmaFlag) {
++	w.Sync(pkgbits.SyncPragma)
++	w.Int(int(p))
++}
++
++func (e *ergoStubEncoder) encodeObj(symID uint32) index {
++	if existing := e.objIdxs[symID-1]; existing != 0 {
++		return existing - 1
++	}
++
++	sym := e.eir.Symbols[symID-1]
++
++	w := e.NewEncoder(pkgbits.SectionObj, pkgbits.SyncObject1)
++	wext := e.NewEncoder(pkgbits.SectionObjExt, pkgbits.SyncObject1)
++	wname := e.NewEncoder(pkgbits.SectionName, pkgbits.SyncObject1)
++	wdict := e.NewEncoder(pkgbits.SectionObjDict, pkgbits.SyncObject1)
++
++	assert(wext.Idx == w.Idx)
++	assert(wname.Idx == w.Idx)
++	assert(wdict.Idx == w.Idx)
++	e.objIdxs[symID-1] = w.Idx + 1
++
++	var code pkgbits.CodeObj
++	if sym.Import != 0 {
++		code = pkgbits.ObjStub
++	} else {
++		switch sym.Kind {
++		case ergoir.HSType:
++			code = pkgbits.ObjType
++			named := e.eir.Types[sym.Type-1]
++			underlyingID := e.eir.Operands[named.FirstOp]
++			if e.eir.Types[underlyingID-1].Kind == ergoir.HTGeneric {
++				e.failf("local generic type %q not supported in v1 ingress", sym.Name)
++			}
++			e.writePos(w, sym.Span)
++			w.Sync(pkgbits.SyncTypeParamNames)
++			e.writeTypRef(w, underlyingID)
++			w.Len(0) // methods
++			if w.Version().Has(pkgbits.GenericMethods) {
++				w.Len(0) // gmethods
++			}
++
++			wext.Sync(pkgbits.SyncTypeExt)
++			e.writePragma(wext, 0)
++			wext.Int64(-1)
++			wext.Int64(-1)
++
++		case ergoir.HSVar:
++			code = pkgbits.ObjVar
++			e.writePos(w, sym.Span)
++			e.writeTypRef(w, sym.Type)
++
++			wext.Sync(pkgbits.SyncVarExt)
++			e.writeLinkname(wext)
++
++		case ergoir.HSFunc:
++			code = pkgbits.ObjFunc
++			if e.eir.Types[sym.Type-1].Kind == ergoir.HTGeneric {
++				e.failf("local generic function %q not supported in v1 ingress", sym.Name)
++			}
++			bodyIdx, ok := e.bodyOfSym[symID]
++			if !ok {
++				e.failf("missing body for local function %q", sym.Name)
++			}
++			e.writePos(w, sym.Span)
++			if w.Version().Has(pkgbits.GenericMethods) {
++				w.Bool(false) // not generic method
++			}
++			w.Sync(pkgbits.SyncTypeParamNames)
++			e.writeSignature(w, sym.Type, sym.Span)
++			e.writePos(w, sym.Span)
++
++			bReloc := e.encodeBody(symID, bodyIdx)
++
++			wext.Sync(pkgbits.SyncFuncExt)
++			e.writePragma(wext, 0)
++			e.writeLinkname(wext)
++			if buildcfg.GOARCH == "wasm" {
++				wext.String("")
++				wext.String("")
++				wext.String("")
++			}
++			wext.Bool(false) // local body
++			wext.Reloc(pkgbits.SectionBody, bReloc)
++			wext.Sync(pkgbits.SyncEOF)
++
++		default:
++			e.failf("unsupported local symbol kind %d for %q", sym.Kind, sym.Name)
++		}
++	}
++
++	w.Flush()
++	wext.Flush()
++
++	e.writeQualifiedIdent(wname, e.pkgIdxs[sym.Import], sym.Name)
++	wname.Code(code)
++	wname.Flush()
++
++	e.writeEmptyObjDict(wdict)
++	wdict.Flush()
++
++	return w.Idx
++}
++
++func (e *ergoStubEncoder) addLocal(w *pkgbits.Encoder, idx int) {
++	w.Sync(pkgbits.SyncAddLocal)
++	if e.SyncMarkers() {
++		w.Int(idx)
++	}
++	w.Bool(false) // not derived dictIndex
++}
++
++func (e *ergoStubEncoder) useLocal(w *pkgbits.Encoder, localIdx int) {
++	w.Sync(pkgbits.SyncUseObjLocal)
++	w.Bool(true) // local (not closure var)
++	w.Len(localIdx)
++}
++
++func (e *ergoStubEncoder) writeLocalExpr(w *pkgbits.Encoder, localIdx int) {
++	w.Code(exprLocal)
++	e.useLocal(w, localIdx)
++}
++
++func (e *ergoStubEncoder) writeOp(w *pkgbits.Encoder, op ir.Op) {
++	w.Sync(pkgbits.SyncOp)
++	w.Len(int(op))
++}
++
++func (e *ergoStubEncoder) writeLabel(w *pkgbits.Encoder, name string) {
++	w.Sync(pkgbits.SyncLabel)
++	w.String(name)
++}
++
++func (e *ergoStubEncoder) writeOptLabel(w *pkgbits.Encoder, name string) {
++	w.Sync(pkgbits.SyncOptLabel)
++	w.Bool(true)
++	e.writeLabel(w, name)
++}
++
++func (e *ergoStubEncoder) writeRType(w *pkgbits.Encoder, typeID uint32) {
++	w.Sync(pkgbits.SyncRType)
++	w.Bool(false) // not derived
++	e.writeTypRef(w, typeID)
++}
++
++func (e *ergoStubEncoder) writeConvRTTI(w *pkgbits.Encoder, srcTypeID, dstTypeID uint32) {
++	w.Sync(pkgbits.SyncConvRTTI)
++	e.writeRType(w, srcTypeID)
++	e.writeRType(w, dstTypeID)
++	w.Bool(false) // not derived itab
++}
++
++func (e *ergoStubEncoder) encodeBody(symID uint32, bodyIdx int) index {
++	sym := e.eir.Symbols[symID-1]
++	sig := e.eir.Types[sym.Type-1]
++	nparam := sig.Aux
++	nresult := sig.OpCount - nparam
++	b := e.eir.Bodies[bodyIdx]
++
++	w := e.NewEncoder(pkgbits.SectionBody, pkgbits.SyncFuncBody)
++
++	// Match reader.declareParams(): params then unnamed results.
++	nextLocal := 0
++	for j := uint32(0); j < nparam; j++ {
++		e.addLocal(w, nextLocal)
++		nextLocal++
++	}
++	for j := uint32(0); j < nresult; j++ {
++		e.addLocal(w, nextLocal)
++		nextLocal++
++	}
++
++	slotLocal := func(slot uint32) int {
++		if slot <= nparam {
++			return int(slot - 1)
++		}
++		return int(nresult) + int(slot-1)
++	}
++	slotTypeID := func(slot uint32) uint32 {
++		return e.eir.Slots[b.FirstSlot+slot-1]
++	}
++
++	w.Bool(true) // has body
++	w.Sync(pkgbits.SyncStmts)
++
++	// Declare every non-parameter local slot up front so goto never jumps over declarations.
++	for s := nparam + 1; s <= b.SlotCount; s++ {
++		w.Code(stmtAssign)
++		e.writePos(w, sym.Span)
++		w.Len(1)
++		w.Code(assignDef)
++		e.writePos(w, sym.Span)
++		e.writeLocalIdent(w, e.pkgIdxs[0], fmt.Sprintf("s%d", s))
++		e.writeTypRef(w, slotTypeID(s))
++		e.addLocal(w, nextLocal)
++		nextLocal++
++		// Empty rhs -> zero-initialized declaration.
++		w.Sync(pkgbits.SyncMultiExpr)
++		w.Bool(false)
++		w.Len(0)
++	}
++
++	// Mark jump targets within this body (1-based op index -> 0-based).
++	isTarget := make([]bool, b.OpCount)
++	for i := uint32(0); i < b.OpCount; i++ {
++		op := e.eir.Ops[b.FirstOp+i]
++		switch op.Opcode {
++		case ergoir.HOJump:
++			t := e.eir.Operands[op.FirstOp]
++			isTarget[t-1] = true
++		case ergoir.HOBranch:
++			yesT := e.eir.Operands[op.FirstOp+3]
++			noT := e.eir.Operands[op.FirstOp+4]
++			isTarget[yesT-1] = true
++			isTarget[noT-1] = true
++		}
++	}
++
++	var lastSpan uint32 = sym.Span
++	for i := uint32(0); i < b.OpCount; i++ {
++		op := e.eir.Ops[b.FirstOp+i]
++		lastSpan = op.Span
++		if isTarget[i] {
++			w.Code(stmtLabel)
++			e.writePos(w, op.Span)
++			e.writeLabel(w, fmt.Sprintf("L%d", i+1))
++		}
++		e.encodeOp(w, op, slotLocal, slotTypeID)
++	}
++
++	w.Code(stmtEnd)
++	w.Sync(pkgbits.SyncStmtsEnd)
++	e.writePos(w, lastSpan)
++
++	return w.Flush()
++}
++
++func (e *ergoStubEncoder) encodeOp(
++	w *pkgbits.Encoder,
++	op ergoir.EIROp,
++	slotLocal func(uint32) int,
++	slotTypeID func(uint32) uint32,
++) {
++	arg := func(j uint32) uint32 { return e.eir.Operands[op.FirstOp+j] }
++
++	writeAssign1 := func(lhs func(), rhs func()) {
++		w.Code(stmtAssign)
++		e.writePos(w, op.Span)
++		w.Len(1)
++		w.Code(assignExpr)
++		lhs()
++		w.Sync(pkgbits.SyncMultiExpr)
++		w.Bool(false)
++		w.Len(1)
++		rhs()
++	}
++
++	switch op.Opcode {
++	case ergoir.HOConst:
++		dst := arg(0)
++		lo := arg(1)
++		hi := arg(2)
++		tid := slotTypeID(dst)
++		writeAssign1(
++			func() { e.writeLocalExpr(w, slotLocal(dst)) },
++			func() { e.writeConstExpr(w, op.Span, tid, lo, hi) },
++		)
++
++	case ergoir.HOAdd, ergoir.HOSub, ergoir.HOMul, ergoir.HOXor:
++		dst, lhs, rhs := arg(0), arg(1), arg(2)
++		var binOp ir.Op
++		switch op.Opcode {
++		case ergoir.HOAdd:
++			binOp = ir.OADD
++		case ergoir.HOSub:
++			binOp = ir.OSUB
++		case ergoir.HOMul:
++			binOp = ir.OMUL
++		case ergoir.HOXor:
++			binOp = ir.OXOR
++		}
++		writeAssign1(
++			func() { e.writeLocalExpr(w, slotLocal(dst)) },
++			func() {
++				w.Code(exprBinaryOp)
++				e.writeOp(w, binOp)
++				e.writeLocalExpr(w, slotLocal(lhs))
++				e.writePos(w, op.Span)
++				e.writeLocalExpr(w, slotLocal(rhs))
++			},
++		)
++
++	case ergoir.HOLoad:
++		dst, ptr := arg(0), arg(1)
++		writeAssign1(
++			func() { e.writeLocalExpr(w, slotLocal(dst)) },
++			func() {
++				w.Code(exprUnaryOp)
++				e.writeOp(w, ir.ODEREF)
++				e.writePos(w, op.Span)
++				e.writeLocalExpr(w, slotLocal(ptr))
++			},
++		)
++
++	case ergoir.HOStore:
++		ptr, val := arg(0), arg(1)
++		writeAssign1(
++			func() {
++				w.Code(exprUnaryOp)
++				e.writeOp(w, ir.ODEREF)
++				e.writePos(w, op.Span)
++				e.writeLocalExpr(w, slotLocal(ptr))
++			},
++			func() { e.writeLocalExpr(w, slotLocal(val)) },
++		)
++
++	case ergoir.HOAddrOf:
++		dst, src := arg(0), arg(1)
++		writeAssign1(
++			func() { e.writeLocalExpr(w, slotLocal(dst)) },
++			func() {
++				w.Code(exprUnaryOp)
++				e.writeOp(w, ir.OADDR)
++				e.writePos(w, op.Span)
++				e.writeLocalExpr(w, slotLocal(src))
++			},
++		)
++
++	case ergoir.HOGetGlobal:
++		dst, symID := arg(0), arg(1)
++		writeAssign1(
++			func() { e.writeLocalExpr(w, slotLocal(dst)) },
++			func() {
++				w.Code(exprGlobal)
++				e.writeObjRef(w, e.encodeObj(symID), nil)
++			},
++		)
++
++	case ergoir.HOSetGlobal:
++		symID, src := arg(0), arg(1)
++		writeAssign1(
++			func() {
++				w.Code(exprGlobal)
++				e.writeObjRef(w, e.encodeObj(symID), nil)
++			},
++			func() { e.writeLocalExpr(w, slotLocal(src)) },
++		)
++
++	case ergoir.HOCall, ergoir.HOCallClosure, ergoir.HOCallInstance:
++		target := arg(0)
++		nresult := arg(1)
++		narg := op.OpCount - 2 - nresult
++
++		writeCallExpr := func() {
++			w.Code(exprCall)
++			w.Bool(false) // not method call
++			switch op.Opcode {
++			case ergoir.HOCallInstance:
++				inst := e.eir.Instances[target-1]
++				targs := make([]uint32, inst.OpCount)
++				for j := uint32(0); j < inst.OpCount; j++ {
++					targs[j] = e.eir.Operands[inst.FirstOp+j]
++				}
++				w.Bool(true) // call to instanced function
++				e.writePos(w, op.Span)
++				w.Bool(false) // static dictionary
++				e.writeObjRef(w, e.encodeObj(inst.GenericSym), targs)
++			case ergoir.HOCall:
++				w.Bool(false)
++				w.Code(exprGlobal)
++				e.writeObjRef(w, e.encodeObj(target), nil)
++			case ergoir.HOCallClosure:
++				w.Bool(false)
++				e.writeLocalExpr(w, slotLocal(target))
++			}
++			e.writePos(w, op.Span)
++			w.Sync(pkgbits.SyncMultiExpr)
++			w.Bool(false) // N:N args
++			w.Len(int(narg))
++			for j := uint32(0); j < narg; j++ {
++				e.writeLocalExpr(w, slotLocal(arg(2+nresult+j)))
++			}
++			w.Bool(false) // dots
++		}
++
++		if nresult == 0 {
++			w.Code(stmtExpr)
++			writeCallExpr()
++		} else if nresult == 1 {
++			writeAssign1(
++				func() { e.writeLocalExpr(w, slotLocal(arg(2))) },
++				writeCallExpr,
++			)
++		} else {
++			w.Code(stmtAssign)
++			e.writePos(w, op.Span)
++			w.Len(int(nresult))
++			for j := uint32(0); j < nresult; j++ {
++				w.Code(assignExpr)
++				e.writeLocalExpr(w, slotLocal(arg(2+j)))
++			}
++			w.Sync(pkgbits.SyncMultiExpr)
++			w.Bool(true) // N:1
++			e.writePos(w, op.Span)
++			writeCallExpr()
++			w.Len(int(nresult))
++			for j := uint32(0); j < nresult; j++ {
++				e.writeTypRef(w, slotTypeID(arg(2+j)))
++				w.Bool(false) // no implicit conversion
++			}
++		}
++
++	case ergoir.HOJump:
++		target := arg(0)
++		w.Code(stmtBranch)
++		e.writePos(w, op.Span)
++		e.writeOp(w, ir.OGOTO)
++		e.writeOptLabel(w, fmt.Sprintf("L%d", target))
++
++	case ergoir.HOBranch:
++		cond, lhs, rhs, yesT, noT := arg(0), arg(1), arg(2), arg(3), arg(4)
++		var cmpOp ir.Op
++		switch cond {
++		case ergoir.HCLess:
++			cmpOp = ir.OLT
++		case ergoir.HCNotEqual:
++			cmpOp = ir.ONE
++		case ergoir.HCEqual:
++			cmpOp = ir.OEQ
++		case ergoir.HCAtLeast:
++			cmpOp = ir.OGE
++		}
++		w.Code(stmtIf)
++		w.Sync(pkgbits.SyncIfStmt)
++		w.Sync(pkgbits.SyncOpenScope)
++		e.writePos(w, op.Span)
++		e.writePos(w, op.Span)
++		// Empty init stmts.
++		w.Sync(pkgbits.SyncStmts)
++		w.Code(stmtEnd)
++		w.Sync(pkgbits.SyncStmtsEnd)
++		// Cond expr.
++		w.Code(exprBinaryOp)
++		e.writeOp(w, cmpOp)
++		e.writeLocalExpr(w, slotLocal(lhs))
++		e.writePos(w, op.Span)
++		e.writeLocalExpr(w, slotLocal(rhs))
++		// Dynamic branch.
++		w.Int(0)
++		// Then block: goto L<yesT>.
++		w.Sync(pkgbits.SyncBlockStmt)
++		w.Sync(pkgbits.SyncOpenScope)
++		e.writePos(w, op.Span)
++		w.Sync(pkgbits.SyncStmts)
++		w.Code(stmtBranch)
++		e.writePos(w, op.Span)
++		e.writeOp(w, ir.OGOTO)
++		e.writeOptLabel(w, fmt.Sprintf("L%d", yesT))
++		w.Code(stmtEnd)
++		w.Sync(pkgbits.SyncStmtsEnd)
++		w.Sync(pkgbits.SyncCloseScope)
++		e.writePos(w, op.Span)
++		w.Sync(pkgbits.SyncCloseAnotherScope)
++		// Else stmts: goto L<noT>.
++		w.Sync(pkgbits.SyncStmts)
++		w.Code(stmtBranch)
++		e.writePos(w, op.Span)
++		e.writeOp(w, ir.OGOTO)
++		e.writeOptLabel(w, fmt.Sprintf("L%d", noT))
++		w.Code(stmtEnd)
++		w.Sync(pkgbits.SyncStmtsEnd)
++		// Close if scope.
++		w.Sync(pkgbits.SyncCloseAnotherScope)
++
++	case ergoir.HOReturn:
++		w.Code(stmtReturn)
++		e.writePos(w, op.Span)
++		w.Sync(pkgbits.SyncMultiExpr)
++		w.Bool(false) // N:N
++		w.Len(int(op.OpCount))
++		for j := uint32(0); j < op.OpCount; j++ {
++			e.writeLocalExpr(w, slotLocal(arg(j)))
++		}
++
++	case ergoir.HOConvert:
++		dst, src := arg(0), arg(1)
++		dstTID := slotTypeID(dst)
++		srcTID := slotTypeID(src)
++		writeAssign1(
++			func() { e.writeLocalExpr(w, slotLocal(dst)) },
++			func() {
++				w.Code(exprConvert)
++				w.Bool(false) // explicit
++				e.writeTypRef(w, dstTID)
++				e.writePos(w, op.Span)
++				e.writeConvRTTI(w, srcTID, dstTID)
++				w.Bool(false) // dstTypeParam
++				w.Bool(dstTID == srcTID)
++				e.writeLocalExpr(w, slotLocal(src))
++			},
++		)
++
++	default:
++		e.failf("unsupported opcode %d", op.Opcode)
++	}
++}
++
++func (e *ergoStubEncoder) writeConstExpr(w *pkgbits.Encoder, spanID, typeID, lo, hi uint32) {
++	t := e.eir.Types[typeID-1]
++	raw := uint64(lo) | uint64(hi)<<32
++	if t.Kind != ergoir.HTBasic {
++		if raw == 0 {
++			w.Code(exprZero)
++			e.writePos(w, spanID)
++			e.writeTypRef(w, typeID)
++			return
++		}
++		e.failf("non-zero HOConst on non-basic type %d", typeID)
++		return
++	}
++	if t.Aux == ergoir.HBasicAny {
++		if raw == 0 {
++			w.Code(exprZero)
++			e.writePos(w, spanID)
++			e.writeTypRef(w, typeID)
++			return
++		}
++		e.failf("non-zero HOConst on any type %d", typeID)
++		return
++	}
++
++	var val constant.Value
++	switch t.Aux {
++	case ergoir.HBasicBool:
++		val = constant.MakeBool(raw != 0)
++	case ergoir.HBasicInt, ergoir.HBasicInt8, ergoir.HBasicInt16, ergoir.HBasicInt32, ergoir.HBasicInt64:
++		val = constant.MakeInt64(int64(raw))
++	case ergoir.HBasicUint, ergoir.HBasicUint8, ergoir.HBasicUint16, ergoir.HBasicUint32, ergoir.HBasicUint64, ergoir.HBasicUintptr:
++		val = constant.MakeUint64(raw)
++	case ergoir.HBasicFloat32:
++		val = constant.MakeFloat64(float64(math.Float32frombits(lo)))
++	case ergoir.HBasicFloat64:
++		val = constant.MakeFloat64(math.Float64frombits(raw))
++	case ergoir.HBasicString:
++		if lo == 0 && hi == 0 {
++			val = constant.MakeString("")
++		} else if hi == 0 && lo <= uint32(len(e.eir.Names)) {
++			val = constant.MakeString(e.eir.Names[lo-1])
++		} else {
++			e.failf("invalid string HOConst (%d, %d)", lo, hi)
++			return
++		}
++	default:
++		if raw == 0 {
++			w.Code(exprZero)
++			e.writePos(w, spanID)
++			e.writeTypRef(w, typeID)
++			return
++		}
++		e.failf("unsupported scalar HOConst %d", t.Aux)
++		return
++	}
++
++	w.Code(exprConst)
++	e.writePos(w, spanID)
++	e.writeTypRef(w, typeID)
++	w.Value(val)
++}
+diff --git a/src/cmd/compile/internal/noder/noder.go b/src/cmd/compile/internal/noder/noder.go
+index 0000000..1111111
+--- a/src/cmd/compile/internal/noder/noder.go
++++ b/src/cmd/compile/internal/noder/noder.go
+@@ -25,6 +25,9 @@ import (
+ )
+ 
+ func LoadPackage(filenames []string) {
++	if ergoLoadPackage(filenames) {
++		return
++	}
+ 	base.Timer.Start("fe", "parse")
+ 
+ 	// Limit the number of simultaneously open files.
+diff --git a/src/cmd/compile/internal/noder/unified.go b/src/cmd/compile/internal/noder/unified.go
+index 9ec2e40..f02b73d 100644
+--- a/src/cmd/compile/internal/noder/unified.go
++++ b/src/cmd/compile/internal/noder/unified.go
+@@ -320,6 +320,7 @@ func readBodies(target *ir.Package, duringInlining bool, profile *pgoir.Profile)
+ // and returns the result.
+ func writePkgStub(m posMap, noders []*noder) string {
+ 	pkg, info, otherInfo := checkFiles(m, noders)
++	otherInfo = ergoStub(m, pkg, info, noders, otherInfo) // -ergoir (ergoir_flags.go)
+ 
+ 	pw := newPkgWriter(m, pkg, info, otherInfo)
+ 
+

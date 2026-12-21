@@ -1,0 +1,163 @@
+// Package screen is the dashboard's view: the app machine that holds the
+// board, and the frame a window shows of it, written once for every ui
+// host (ui.TestHost here; the desktop host at stage c). Each frame of the
+// host's clock is a signal that moves the board a frame; each panel has a
+// pause button and a policy button, and a canvas that draws its samples.
+
+import github.com/cevr/ergo/examples/dashgui/feed
+import github.com/cevr/ergo/examples/dashgui/panel
+import machines
+import queue
+
+// Signal is what the view sends the app: a frame of the clock, or a press
+// of panel Panel's pause button or policy button.
+type Signal = Next{} | Toggle{Panel int} | Swap{Panel int}
+
+// Dash is the app's state: the board.
+type Dash { Board feed.Board }
+
+// Begin is the app on board b: the machine's input.
+func Begin(b feed.Board) Dash { Dash{Board: b} }
+
+// Step is the app's transition. A frame runs the board's frame (feed.Frame:
+// the sources' samples through their queues, then the panels) and emits
+// the notes of the frame, if any; a press pauses or resumes a panel, or
+// swaps its queue's policy.
+func Step(d Dash, e Signal) machines.Decision[Dash, []feed.Notice] fails queue.Closed needs feed.Sensors {
+	match e {
+	case Next:
+		let s = try feed.NextFrame(d.Board)
+		if s.Notes.Len() == 0 {
+			return machines.Stay[Dash]{Next: Dash{Board: s.Board}}
+		}
+		machines.Emit[Dash, []feed.Notice]{Next: Dash{Board: s.Board}, Output: s.Notes}
+	case Toggle as t:
+		machines.Stay[Dash]{Next: Dash{Board: feed.Toggle(d.Board, t.Panel)}}
+	case Swap as w:
+		machines.Stay[Dash]{Next: Dash{Board: feed.Swap(d.Board, w.Panel)}}
+	}
+}
+
+// after is d after signal e, for this file's laws: a step's next state,
+// or d when it takes no move.
+func after(d Dash, e Signal) Dash fails queue.Closed needs feed.Sensors {
+	match try Step(d, e) {
+	case machines.Enter[Dash] as n:
+		n.Next
+	case machines.Stay[Dash] as t:
+		t.Next
+	case machines.Emit[Dash, []feed.Notice] as m:
+		m.Next
+	case machines.Ignore, machines.Tell[Dash, []feed.Notice], machines.Reject, machines.Done[[]feed.Notice]:
+		d
+	}
+}
+
+// noteText is a notice as the script's driver writes it, for laws
+// comparing frames' notes.
+func noteText(n feed.Notice) string {
+	match n.Note {
+	case panel.WentStale as s:
+		"\(s.Frame): \(n.Panel) stale"
+	case panel.CameBack as c:
+		"\(c.Frame): \(n.Panel) live"
+	}
+}
+
+// quietBank is a Sensors provider for this package's laws: every source
+// has one sample at frame 1 and none after, so every live panel goes
+// quiet and the frame past the stale bound emits its note.
+type quietBank { Seed int } implements feed.Sensors
+
+func Count(_ quietBank, _ int, frame int) int {
+	if frame == 1 {
+		return 1
+	}
+	0
+}
+
+func Read(b quietBank, source int, frame int, k int) int {
+	let n = panel.Top + 1
+	((b.Seed*31+source*137+frame*17+k*7)%n + n) % n
+}
+
+// App is the dashboard as a machine: an actor runs it under the view.
+type App machine[Dash, Signal] {
+	initial: Begin,
+	step:    Step,
+
+	// PauseKeepsThePolicy: a pause button pauses its panel, and a press
+	// of it again resumes the panel, every source's queue dropping by
+	// the policy the script set: a press never changes what a queue
+	// drops (dash-pause-button-swaps-the-policy).
+	law PauseKeepsThePolicy(chosen int) {
+		let b = feed.NewBoard()
+		let n = b.Panels.Len()
+		let i = ((chosen % n) + n) % n
+		with context { feed.Sensors: quietBank{Seed: chosen} } {
+			let paused = after(Begin(b), Toggle{Panel: i}) catch {
+			case queue.Closed:
+				return false
+			}
+			let resumed = after(paused, Toggle{Panel: i}) catch {
+			case queue.Closed:
+				return false
+			}
+			let kept = paused.Board.Policies == b.Policies && paused.Board.Frame == b.Frame
+			let wasPaused = match paused.Board.Panels[i] {
+			case panel.Paused:
+				true
+			case panel.Live, panel.Stale:
+				false
+			}
+			let isLive = match resumed.Board.Panels[i] {
+			case panel.Live:
+				true
+			case panel.Paused, panel.Stale:
+				false
+			}
+			kept && wasPaused && isLive && resumed.Board.Policies == b.Policies
+		}
+	},
+
+	// NotesReachTheOutput: a frame whose panels emit notes comes out of
+	// the app as those notes, in order, and a frame with none makes no
+	// output. The board's frame is the reference for what a frame's
+	// notes are (dash-app-drops-the-notes).
+	law NotesReachTheOutput(seed int) {
+		with context { feed.Sensors: quietBank{Seed: seed} } {
+			let mut d = Begin(feed.NewBoard())
+			let mut wrote = 0
+			for _ in 0..panel.StaleAfter+3 {
+				let want = feed.NextFrame(d.Board) catch {
+				case queue.Closed:
+					return false
+				}
+				match Step(d, Next) catch {
+				case queue.Closed:
+					return false
+				} {
+				case machines.Emit[Dash, []feed.Notice] as m:
+					if want.Notes.Len() == 0 || m.Output.Len() != want.Notes.Len() {
+						return false
+					}
+					for k in 0..m.Output.Len() {
+						if m.Output[k].Panel != want.Notes[k].Panel || noteText(m.Output[k]) != noteText(want.Notes[k]) {
+							return false
+						}
+					}
+					wrote = wrote + want.Notes.Len()
+					d = m.Next
+				case machines.Stay[Dash] as t:
+					if want.Notes.Len() != 0 {
+						return false
+					}
+					d = t.Next
+				case machines.Enter[Dash], machines.Tell[Dash, []feed.Notice], machines.Reject, machines.Done[[]feed.Notice], machines.Ignore:
+					return false
+				}
+			}
+			wrote > 0
+		}
+	},
+}

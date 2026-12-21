@@ -1,0 +1,95 @@
+// jsonparse reads JSON (RFC 8259) with a parser written in Ergo and
+// prints it again, or reports on it, or prints a part of it.
+//
+//	jsonparse fmt [-flat] FILE              FILE indented
+//	jsonparse min [-flat] FILE              FILE on one line
+//	jsonparse get [-flat] POINTER FILE      the value at POINTER (RFC 6901), indented
+//	jsonparse check [-flat] FILE            how many values FILE holds and how deep they nest
+//	jsonparse stats FILE                    values of each kind, depth, distinct keys
+//	jsonparse gen -seed S -n N              write the workload of N records for seed S
+//
+// fmt, min, get and check read into package json by default and take
+// -flat for the dense flat tree of package flat; stats reads into package
+// flat. The two sides print the same bytes.
+//
+// A text that is not JSON fails with its line and column. This binary is
+// the only place that chooses the providers: the host's files.
+
+import fs
+import io
+import jsonparse/app
+import jsonparse/files
+import jsonparse/workload
+import os
+import strconv
+
+// Usage is the text of a usage failure.
+let Usage = "usage: jsonparse fmt [-flat] FILE | min [-flat] FILE | get [-flat] POINTER FILE | check [-flat] FILE | stats FILE | gen -seed S -n N"
+
+func usage() os.Exit { os.Exit{Code: 2, Message: Usage} }
+
+// amount is the count that text spells.
+func amount(text string) int fails os.Exit {
+	let n = strconv.Atoi(text) catch { case strconv.Malformed | strconv.OutOfRange: return usage() }
+	if n < 0 {
+		return usage()
+	}
+	n
+}
+
+// finish writes o and ends with its status.
+func finish(o app.Outcome) fails os.Exit needs io.Stdout {
+	io.Stdout.Print(o.Out)
+	if o.Status != 0 {
+		return os.Exit{Code: 1, Message: o.Err}
+	}
+}
+
+// command is one unified command table over both representations.
+func command(side app.Side, words []string) fails os.Exit needs io.Stdout | app.Documents {
+	match (words[0], words.Len()) {
+	case ("fmt", 2):
+		try finish(app.Fmt(side, words[1]))
+	case ("min", 2):
+		try finish(app.Min(side, words[1]))
+	case ("get", 3):
+		try finish(app.Get(side, words[1], words[2]))
+	case ("check", 2):
+		try finish(app.Check(side, words[1]))
+	case ("stats", 2):
+		try finish(app.Stats(side, words[1]))
+	case _:
+		return usage()
+	}
+}
+
+// run is jsonparse on args.
+func run(args []string) fails os.Exit needs io.Stdout | app.Documents {
+	if args.Len() == 0 {
+		return usage()
+	}
+	if args[0] == "gen" {
+		if args.Len() != 5 || args[1] != "-seed" || args[3] != "-n" {
+			return usage()
+		}
+		let seed = try amount(args[2])
+		io.Stdout.Print(workload.Document(seed, try amount(args[4])))
+		return
+	}
+	if args.Len() >= 2 && args[1] == "-flat" {
+		let mut words = []string{args[0]}
+		for i in 2..args.Len() {
+			words = words.Append(args[i])
+		}
+		return command(app.Flat, words)
+	}
+	let side = if args[0] == "stats" { app.Flat } else { app.Plain }
+	command(side, args)
+}
+
+func main() fails os.Exit needs os.Ambient {
+	let host = os.NewHost()
+	with context { io.Stdout: io.NewHost(), app.Documents: files.New(fs.NewHost()) } {
+		try run(host.Args())
+	}
+}

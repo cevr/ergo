@@ -1,0 +1,17 @@
+import embed
+let $r = embed.File[string]("a.txt", "b.txt")
+---
+import embed
+func $f() string {
+	embed.File[string]("a.txt")
+}
+---
+import embed
+let $r = embed.File[int]("a.txt")
+---
+import embed
+let $p = "a.txt"
+let $r = embed.File[string]($p)
+---
+import embed
+let $r = embed.File[string]("a.txt")

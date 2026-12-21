@@ -1,0 +1,4 @@
+import ../data/note.txt
+
+// Tag is the note's tag.
+func Tag() string { note.Tag() }

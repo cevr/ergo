@@ -1,0 +1,278 @@
+// Package stdroot finds the standard library a self-hosted ergo reads
+// (check, test, build, run, lint, fix, mutants and ergo-nb2 alike): std is
+// never inside the compiler's executable, so each run says where it is.
+//
+// The order is Find's: the --std flag, else ERGO_STD, else the std
+// installed beside the running executable (<exe dir>/../share/ergo/std,
+// then <exe dir>/std), else the nearest folder named std at or above the
+// work directory, then at or above the module root. A folder found by
+// looking (installed or above) is std only when its ergo.mod names
+// Module, so a user's own folder named std is never taken for it. A
+// folder GIVEN by --std or ERGO_STD must be std for the same reason: one
+// that is not is refused (GivenRefusal names the code, the absolute
+// folder, the variable that named it and why), never taken and never
+// replaced by a folder found by looking. With none, Find is "" and a run
+// that needed std reports Missing once.
+import filepath
+import fs
+import fstest
+import maps
+import strings
+
+// Module is the module path std's ergo.mod names.
+let Module = "github.com/cevr/ergo/std"
+
+// Variable is the environment variable that names std's folder.
+let Variable = "ERGO_STD"
+
+// Code is the code of the one diagnostic a run that needed std and found
+// none reports (Missing).
+let Code = "E_STD"
+
+// Find is the std folder of a run: flag when given and IsStd, else the
+// environment's ERGO_STD when not empty and IsStd (each made absolute
+// against workDir; one given but not std answers ""), else the first std
+// installed beside exe, else the nearest std at or above workDir, then at
+// or above root; "" when there is none or a given folder is not std.
+func Find(flag string, env Map[string, string], exe string, root string, workDir string) string needs fs.Files {
+	let given = stdrootGivenOf(flag, env, workDir)
+	if given.Given {
+		return if given.Valid { given.Path } else { "" }
+	}
+	for cand in Installed(exe) {
+		if IsStd(cand) {
+			return cand
+		}
+	}
+	for base in []string{workDir, root} {
+		if base == "" {
+			continue
+		}
+		let mut cur = filepath.Clean(base)
+		for true {
+			let cand = filepath.Join([]string{cur, "std"})
+			if IsStd(cand) {
+				return cand
+			}
+			let parent = filepath.Dir(cur)
+			if parent == cur {
+				break
+			}
+			cur = parent
+		}
+	}
+	""
+}
+
+// stdrootGiven is a folder named by --std or ERGO_STD, or none.
+type stdrootGiven {
+	Given  bool,
+	Valid  bool,
+	Raw    string,
+	Path   string,
+	Source string,
+	Why    string,
+}
+
+// stdrootGivenOf reads the folder a run was given by --std or ERGO_STD (the
+// flag first), made absolute against workDir, and whether IsStd holds for
+// it; Why says no such folder or a folder whose ergo.mod is not std's.
+func stdrootGivenOf(flag string, env Map[string, string], workDir string) stdrootGiven needs fs.Files {
+	let mut source = ""
+	let mut raw = ""
+	if flag != "" {
+		source = "--std"
+		raw = flag
+	} else {
+		let fromEnv = maps.GetOr(env, Variable, "")
+		if fromEnv != "" {
+			source = Variable
+			raw = fromEnv
+		}
+	}
+	if source == "" {
+		return stdrootGiven{Given: false, Valid: false, Raw: "", Path: "", Source: "", Why: ""}
+	}
+	let path = filepath.AbsFrom(workDir, raw)
+	if IsStd(path) {
+		return stdrootGiven{Given: true, Valid: true, Raw: raw, Path: path, Source: source, Why: ""}
+	}
+	stdrootGiven{Given: true, Valid: false, Raw: raw, Path: path, Source: source, Why: stdrootNotStdWhy(path)}
+}
+
+// stdrootNotStdWhy says why path is not std: no such folder when it is
+// missing or not a folder, else a folder whose ergo.mod is not std's.
+func stdrootNotStdWhy(path string) string needs fs.Files {
+	let st = fs.Files.Stat(path) catch {
+	case fs.NotFound | fs.Denied | fs.Failed:
+		return "no such folder"
+	}
+	if !st.Dir {
+		return "no such folder"
+	}
+	"a folder whose ergo.mod is not std's"
+}
+
+// GivenRefusal is the one E_STD finding when the --std flag or ERGO_STD
+// names a folder that is not std: the code, the path as given and made
+// absolute, which of --std or ERGO_STD named it and why; "" when neither
+// named one or the given folder is std.
+func GivenRefusal(flag string, env Map[string, string], workDir string) string needs fs.Files {
+	let given = stdrootGivenOf(flag, env, workDir)
+	if !given.Given || given.Valid {
+		return ""
+	}
+	let shown = if given.Raw == given.Path { given.Path } else { given.Raw + " (absolute " + given.Path + ")" }
+	Code + ": " + given.Source + "=" + shown + " is not std: " + given.Why
+}
+
+// Installed is where a distribution puts std beside exe, in the order Find
+// tries them: <exe dir>/../share/ergo/std (an installed prefix, as bin/
+// and share/ sit under /usr/local), then <exe dir>/std (an unpacked
+// archive); none when exe is unknown.
+func Installed(exe string) []string {
+	if exe == "" {
+		return []string{}
+	}
+	let dir = filepath.Dir(filepath.Clean(exe))
+	[]string{filepath.Join([]string{filepath.Dir(dir), "share", "ergo", "std"}), filepath.Join([]string{dir, "std"})}
+}
+
+// IsStd reports whether dir is std: a folder whose ergo.mod's module line
+// names Module.
+func IsStd(dir string) bool needs fs.Files {
+	let text = fs.Files.ReadFile(filepath.Join([]string{dir, "ergo.mod"})) catch {
+	case fs.NotFound | fs.Denied | fs.Failed:
+		return false
+	}
+	for line in strings.Split(text, "\n") {
+		let fields = strings.Fields(line)
+		if fields.Len() == 2 && fields[0] == "module" {
+			return fields[1] == Module
+		}
+	}
+	false
+}
+
+// Missing is the one diagnostic's text when no std was found: the three
+// ways to say where it is, with the installed folders for exe.
+func Missing(exe string) string {
+	let ins = Installed(exe)
+	let beside = if ins.Len() > 0 { ins[0] } else { "<ergo's folder>/../share/ergo/std" }
+	"no standard library found: set \(Variable)=DIR, pass --std DIR, or install std at \(beside) (\(Code))"
+}
+
+// stdrootLawTree writes at dir a folder with an ergo.mod naming module,
+// marked as std when module is Module, and one empty builtin.ergo.
+func stdrootLawTree(mem fstest.Memory, dir string, module string) bool {
+	mem.MkdirAll(dir) catch { case fs.Denied | fs.Failed: return false }
+	mem.WriteFile(dir+"/ergo.mod", "module \(module)\n") catch { case fs.NotFound | fs.Denied | fs.Failed: return false }
+	mem.WriteFile(dir+"/builtin.ergo", "") catch { case fs.NotFound | fs.Denied | fs.Failed: return false }
+	true
+}
+
+// AGivenStdThatIsNotStdIsRefusedByName: over a drawn tree, a given --std
+// or ERGO_STD folder is answered as std exactly when IsStd holds for it,
+// never replaced by a std found by looking, and its refusal names the
+// code E_STD, the absolute path, --std or ERGO_STD and why.
+law AGivenStdThatIsNotStdIsRefusedByName(mode uint8) {
+	let m = int(mode) % 10
+	let work = "/home/u/proj"
+	let exe = "/opt/ergo/bin/ergo"
+	let mem = fstest.NewMemory()
+	if !stdrootLawTree(mem, "/home/std", Module) {
+		return false
+	}
+	let mut flag = ""
+	let mut env = Map[string, string]{}
+	let mut wantDir = ""
+	let mut refused = false
+	let mut wantSource = ""
+	let mut wantPath = ""
+	let mut wantWhy = ""
+	if m == 0 {
+		if !stdrootLawTree(mem, "/given/std", Module) {
+			return false
+		}
+		flag = "/given/std"
+		wantDir = "/given/std"
+	} else if m == 1 {
+		if !stdrootLawTree(mem, work+"/custom", Module) {
+			return false
+		}
+		flag = "custom"
+		wantDir = work + "/custom"
+	} else if m == 2 {
+		flag = "/missing/std"
+		refused = true
+		wantSource = "--std"
+		wantPath = "/missing/std"
+		wantWhy = "no such folder"
+	} else if m == 3 {
+		if !stdrootLawTree(mem, "/other/std", "example.com/other") {
+			return false
+		}
+		flag = "/other/std"
+		refused = true
+		wantSource = "--std"
+		wantPath = "/other/std"
+		wantWhy = "ergo.mod"
+	} else if m == 4 {
+		if !stdrootLawTree(mem, "/env/std", Module) {
+			return false
+		}
+		env[Variable] = "/env/std"
+		wantDir = "/env/std"
+	} else if m == 5 {
+		env[Variable] = "/env/std"
+		refused = true
+		wantSource = "ERGO_STD"
+		wantPath = "/env/std"
+		wantWhy = "no such folder"
+	} else if m == 6 {
+		if !stdrootLawTree(mem, "/env/std", "example.com/other") {
+			return false
+		}
+		env[Variable] = "/env/std"
+		refused = true
+		wantSource = "ERGO_STD"
+		wantPath = "/env/std"
+		wantWhy = "ergo.mod"
+	} else if m == 7 {
+		if !stdrootLawTree(mem, "/env/std", Module) {
+			return false
+		}
+		env[Variable] = "/env/std"
+		flag = "/missing/std"
+		refused = true
+		wantSource = "--std"
+		wantPath = "/missing/std"
+		wantWhy = "no such folder"
+	} else if m == 8 {
+		if !stdrootLawTree(mem, "/flag/std", Module) {
+			return false
+		}
+		flag = "/flag/std"
+		env[Variable] = "/missing/env"
+		wantDir = "/flag/std"
+	} else {
+		env[Variable] = "relstd"
+		refused = true
+		wantSource = "ERGO_STD"
+		wantPath = work + "/relstd"
+		wantWhy = "no such folder"
+	}
+	let found = with context { fs.Files: mem } { Find(flag, env, exe, work, work) }
+	let message = with context { fs.Files: mem } { GivenRefusal(flag, env, work) }
+	if refused {
+		let named = if wantSource == "--std" {
+			strings.Contains(message, "--std=") && !strings.Contains(message, "ERGO_STD=")
+		} else {
+			strings.Contains(message, "ERGO_STD=")
+		}
+			found == "" && named && strings.HasPrefix(message, Code+": ") &&
+			strings.Contains(message, wantPath) && strings.Contains(message, wantWhy)
+	} else {
+		found == wantDir && message == ""
+	}
+}

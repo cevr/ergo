@@ -1,0 +1,4 @@
+type Bang {}
+func fail() fails Bang {return Bang}
+func pass[E](f func() fails E) {return f()}
+func F() fails Bang {return pass[Bang](fail)}

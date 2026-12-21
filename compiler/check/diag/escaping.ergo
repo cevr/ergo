@@ -1,0 +1,323 @@
+import compiler/check/bind
+import compiler/check/expr
+import compiler/check/store
+import compiler/check/types
+import compiler/syntax
+import dense
+import option
+import slices
+import strings
+
+// EscapingParams is S108 at a use of a function's or a law's non-escaping parameter
+// (a function type written without own) that keeps it past the call: a
+// record literal's field or element, a returned value, or the value that
+// ends the function's body, or an argument of a parameter its callee
+// marks own (calls, the typer's calls, give each callee's signature in s;
+// capturesOwnOperands reads the marks). A local a let binds to such a
+// value, with no type written, is one too, as the Go checker types it
+// (the Go checker's escape rule, internal/stage0/check/escaping.go,
+// allowed; types.md, Function values 2). This part reads the uses in the
+// function's own frame and the arguments in any frame; a use inside a
+// function literal that only captures it is the capture rule, which it
+// does not decide.
+func EscapingParams(files []bind.File, u bind.Uses, ps bind.Parents, s store.Store, calls []expr.CallTo) []Diag {
+	let own = capturesOwnOperands(s, calls)
+	let mut out = []Diag{}
+	for f, file in files {
+		let p = file.Parsed
+		if p.Failed {
+			continue
+		}
+		// capturesOwnOperand reads only the file's context and the marks.
+		let w = capturesWalk{cf: capFile{c: overlapCtx{p: p, f: f, u: u, ps: ps, files: files}, uses: Map[int, []dense.ID[syntax.Node]]{}}, own: own}
+		for d in syntax.TopDecls(p) {
+			// A law's parameters are drawn for each run as a function's
+			// are passed (laws.md); its body's value is its verdict, never
+			// a kept value.
+			let (written, declared, valued) = match syntax.ViewOf(p.Tree, d) {
+			case syntax.FuncDecl as fd:
+				let ft = syntax.FuncTypeOf(p.Tree, fd.Type)
+				(fd.Body, nonEscapingParams(p, ps, f, ft.Params), has(ft.Results))
+			case syntax.LawDecl as ld:
+				let lp = match dense.Unpack(ld.Params) {
+				case option.Some{Value: l}:
+					nonEscapingParams(p, ps, f, l)
+				case option.None:
+					[]dense.ID[store.PNode]{}
+				}
+				(ld.Body, lp, false)
+			case _:
+				continue
+			}
+			let body = match dense.Unpack(written) {
+			case option.Some{Value: b}:
+				b
+			case option.None:
+				continue
+			}
+			let params = escapingAliases(p, u, ps, f, body, declared)
+			if params.Len() == 0 {
+				continue
+			}
+			let tail = bodyTail(p, body)
+			for i in 0..syntax.NumNodes(p.Tree) {
+				let x = syntax.NodeAt(p.Tree, i)
+				let at = syntax.NodePos(p, x)
+				if at < syntax.NodePos(p, body) || at >= syntax.NodeEnd(p, body) || syntax.KindOf(p.Tree, x) != syntax.KIdent {
+					continue
+				}
+				match bind.ResolutionOf(u, ps, bind.PNodeOf(ps, f, x)) {
+				case bind.Declared as dc:
+					if !slices.Contains(params, dc.At) || !keeps(p, ps, f, x, tail, valued, w) {
+						continue
+					}
+					let name = syntax.NodeText(p, x)
+					out = out.Append(Diag{File: f, Offset: at, Length: syntax.NodeEnd(p, x) - at, Code: CodeType, Message: "\(name) is a non-escaping function value: it may be called or passed to a non-escaping parameter, never stored, returned or passed where it may be kept; write own before its parameter's type to keep it (types.md, Function values 2)"})
+				case _:
+				}
+			}
+		}
+	}
+	out
+}
+
+// escDiagsOf is the EscapingParams lines of the one-file package src, typed.
+func escDiagsOf(src string) []Diag {
+	let files = []bind.File{bind.File{Name: "main.ergo", Parsed: syntax.Parse(src)}}
+	let ps = bind.BuildParents(files)
+	let (bound, u) = bind.Bind(bind.Collect("p", files), []store.Frozen{}, ps, files, 1)
+	let mut s = bound
+	let k = expr.Load(&s, files, u, ps, []types.Ext{}, []types.Foreign{}, []types.Iface{}, false)
+	let t = expr.Check(&s, k)
+	EscapingParams(files, u, ps, s, t.Calls)
+}
+
+func escHas(ds []Diag, sub string) bool {
+	for d in ds {
+		if strings.Contains(d.Message, sub) {
+			return true
+		}
+	}
+	false
+}
+
+// NonEscapingReturnRefused: returning a non-escaping function parameter
+// keeps it past the call and is refused.
+test NonEscapingReturnRefused {
+	let src = "func u(f func(int) int) func(int) int {\n\treturn f\n}\n"
+	assert escHas(escDiagsOf(src), "is a non-escaping function value")
+}
+
+// OwnParamReturnStays: an own function parameter may be kept, so
+// returning it is not refused.
+test OwnParamReturnStays {
+	let src = "func u(f own func(int) int) func(int) int {\n\treturn f\n}\n"
+	assert escDiagsOf(src).Len() == 0
+}
+
+// NonEscapingToAnOwnParameterRefused: over seed n's forms (the callee a
+// function or a dot call of a function on the receiver's type; the
+// argument the parameter, in parentheses, a local a let binds to it, or
+// the parameter inside a function literal; the parameter a function's or
+// a law's; the enclosing parameter own or not; the callee's parameter own
+// or not), the pass refuses at the argument exactly where the Go checker does: a
+// non-escaping value passed to a parameter marked own (escaping.go,
+// allowed: an argument whose parameter is non-escaping).
+law NonEscapingToAnOwnParameterRefused(n int) {
+	let dot = n%2 != 0
+	let shape = (n / 2) % 4
+	let outerOwn = (n/8)%2 != 0
+	let calleeOwn = (n/16)%2 != 0
+	let inLaw = (n/32)%2 != 0
+	let mark = if calleeOwn { "own " } else { "" }
+	let outer = if outerOwn { "own " } else { "" }
+	let pre = if dot { "b.keep(" } else { "keep(b, " }
+	let arg = if shape == 1 { "(f)" } else if shape == 2 { "g" } else { "f" }
+	let call = pre + arg + ")"
+	let stmts = if shape == 2 { "let g = f\n\t" + call } else if shape == 3 { "let h = func() bool { " + call + " }\n\th()" } else { call }
+	let head = if inLaw { "law Use(" } else { "func use(" }
+	let src = "type Box { n int }\n\nfunc keep(b Box, g " + mark + "func()) bool { true }\n\n" + head + "b Box, f " + outer + "func())" + (if inLaw { "" } else { " bool" }) + " {\n\t" + stmts + "\n}\n"
+	let ds = escDiagsOf(src)
+	let at = strings.Index(src, call) + pre.Len() + (if shape == 1 { 1 } else { 0 })
+	let name = if shape == 2 { "g" } else { "f" }
+	if calleeOwn && !outerOwn {
+		ds.Len() == 1 && ds[0].Offset == at && ds[0].Length == 1 && ds[0].Code == CodeType && strings.HasPrefix(ds[0].Message, name+" is a non-escaping function value: it may be called")
+	} else {
+		ds.Len() == 0
+	}
+}
+
+// NonEscapingAliasReturnRefused: a local a let binds to a non-escaping
+// parameter is non-escaping too, so returning it is refused at it.
+test NonEscapingAliasReturnRefused {
+	let src = "func u(f func(int) int) func(int) int {\n\tlet g = (f)\n\treturn g\n}\n"
+	let ds = escDiagsOf(src)
+	assert ds.Len() == 1 && ds[0].Offset == strings.Index(src, "return g")+7
+}
+
+func nonEscapingParams(p syntax.Parsed, ps bind.Parents, f int, l dense.ID[syntax.Node]) []dense.ID[store.PNode] {
+	let mut out = []dense.ID[store.PNode]{}
+	match syntax.ViewOf(p.Tree, l) {
+	case syntax.FieldList as fl:
+		for i in 0..syntax.Len(fl.List) {
+			match syntax.ViewOf(p.Tree, syntax.Item(p.Tree, fl.List, i)) {
+			case syntax.Field as fd:
+				match dense.Unpack(fd.Type) {
+				case option.Some{Value: t}:
+					if fd.Own < 0 && syntax.KindOf(p.Tree, t) == syntax.KFuncType {
+						for j in 0..syntax.Len(fd.Names) {
+							out = out.Append(bind.PNodeOf(ps, f, syntax.Item(p.Tree, fd.Names, j)))
+						}
+					}
+				case option.None:
+				}
+			case _:
+			}
+		}
+	case _:
+	}
+	out
+}
+
+// escapingAliases is params with every local of body that a let binds,
+// with no type written, to one of them (through parentheses, and through
+// another such local): the Go checker gives the local the value's
+// non-escaping type (escaping.go, allowed: a local let).
+func escapingAliases(p syntax.Parsed, u bind.Uses, ps bind.Parents, f int, body dense.ID[syntax.Node], params []dense.ID[store.PNode]) []dense.ID[store.PNode] {
+	let mut out = params
+	if params.Len() == 0 {
+		return out
+	}
+	let mut grew = true
+	for grew {
+		grew = false
+		for i in 0..syntax.NumNodes(p.Tree) {
+			let x = syntax.NodeAt(p.Tree, i)
+			let at = syntax.NodePos(p, x)
+			if at < syntax.NodePos(p, body) || at >= syntax.NodeEnd(p, body) || syntax.KindOf(p.Tree, x) != syntax.KVarSpec {
+				continue
+			}
+			let vs = syntax.VarSpecOf(p.Tree, x)
+			if has(vs.Pattern) || has(vs.Type) || syntax.Len(vs.Names) != 1 {
+				continue
+			}
+			let name = syntax.Item(p.Tree, vs.Names, 0)
+			let n = bind.PNodeOf(ps, f, name)
+			if syntax.NodeText(p, name) == "_" || slices.Contains(out, n) {
+				continue
+			}
+			match dense.Unpack(vs.Value) {
+			case option.Some{Value: v}:
+				let val = syntax.Unparen(p, v)
+				if syntax.KindOf(p.Tree, val) != syntax.KIdent {
+					continue
+				}
+				match bind.ResolutionOf(u, ps, bind.PNodeOf(ps, f, val)) {
+				case bind.Declared as dc:
+					if slices.Contains(out, dc.At) {
+						out = out.Append(n)
+						grew = true
+					}
+				case _:
+				}
+			case option.None:
+			}
+		}
+	}
+	out
+}
+
+func bodyTail(p syntax.Parsed, body dense.ID[syntax.Node]) option.Option[dense.ID[syntax.Node]] {
+	let l = syntax.BlockStmtOf(p.Tree, body).List
+	let n = syntax.Len(l)
+	if n == 0 {
+		return option.None
+	}
+	match syntax.ViewOf(p.Tree, syntax.Item(p.Tree, l, n-1)) {
+	case syntax.ExprStmt as es:
+		option.Some{Value: es.X}
+	case _:
+		option.None
+	}
+}
+
+// NonEscapingTailRefused: a non-escaping parameter as the valued
+// body's tail value is returned and refused.
+test NonEscapingTailRefused {
+	let src = "func u(f func(int) int) func(int) int {\n\tf\n}\n"
+	assert escHas(escDiagsOf(src), "is a non-escaping function value")
+}
+
+func keeps(p syntax.Parsed, ps bind.Parents, f int, x dense.ID[syntax.Node], tail option.Option[dense.ID[syntax.Node]], valued bool, w capturesWalk) bool {
+	match tail {
+	case option.Some{Value: t}:
+		if valued && t == x {
+			return true
+		}
+	case option.None:
+	}
+	let mut cur = bind.PNodeOf(ps, f, x)
+	let mut child = x
+	let mut first = true
+	for {
+		match dense.Unpack(bind.ParentOf(ps, cur)) {
+		case option.Some{Value: up}:
+			let (_, row) = bind.RowOf(ps, up)
+			let y = syntax.NodeAt(p.Tree, row)
+			let k = syntax.KindOf(p.Tree, y)
+			if k == syntax.KFuncLit || k == syntax.KFuncDecl {
+				return false
+			}
+			if first {
+				if k == syntax.KParenExpr {
+					child = y
+					cur = up
+					continue
+				}
+				first = false
+				if k == syntax.KCallExpr {
+					// An argument of a parameter marked own: the callee may
+					// keep it, in any frame.
+					return w.capturesOwnOperand(y, child)
+				}
+				if k == syntax.KReturnStmt || k == syntax.KCompositeLit {
+					return enclosedByDecl(p, ps, f, up)
+				}
+				if k == syntax.KKeyValueExpr && syntax.KeyValueExprOf(p.Tree, y).Value == child {
+					match dense.Unpack(bind.ParentOf(ps, up)) {
+					case option.Some{Value: gp}:
+						let (_, grow) = bind.RowOf(ps, gp)
+						if syntax.KindOf(p.Tree, syntax.NodeAt(p.Tree, grow)) == syntax.KCompositeLit {
+							return enclosedByDecl(p, ps, f, gp)
+						}
+					case option.None:
+					}
+				}
+				return false
+			}
+			cur = up
+		case option.None:
+			return false
+		}
+	}
+}
+
+func enclosedByDecl(p syntax.Parsed, ps bind.Parents, f int, n dense.ID[store.PNode]) bool {
+	let mut cur = n
+	for {
+		match dense.Unpack(bind.ParentOf(ps, cur)) {
+		case option.Some{Value: up}:
+			let (_, row) = bind.RowOf(ps, up)
+			let k = syntax.KindOf(p.Tree, syntax.NodeAt(p.Tree, row))
+			if k == syntax.KFuncLit {
+				return false
+			}
+			if k == syntax.KFuncDecl {
+				return true
+			}
+			cur = up
+		case option.None:
+			return false
+		}
+	}
+}

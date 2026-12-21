@@ -1,0 +1,114 @@
+type A { Get() int }
+type B { Get() int }
+type Box { n int }
+func Get(b Box) int { b.n }
+func f() {
+	let v Context[A | B] = context { A: Box{n: 1} }
+	_ = v
+}
+---
+import fs
+
+let onDisk = context needs TestAmbient { fs.Files: fs.NewTestHost() }
+
+func outside() {
+	with onDisk {}
+}
+---
+type A { Use() }
+type Quiet {} implements A
+func Use(_ Quiet) {}
+let W = context { A: Quiet }
+type Tag { Text string }
+func contextKey(_ Tag) string { "k" }
+func contextText(t Tag) string { t.Text }
+type Boom { Tag Tag }
+type Box { W Tag }
+func mk() Tag fails Boom { Tag{Text: "x"} }
+func two[T](a T, b T) []T { []T{a, b} }
+func f[W](x W) { with W { A.Use() } }
+---
+type A { Get() int }
+type B { Get() int }
+type Box { n int }
+func Get(b Box) int { b.n }
+func f[R]() Context[R] {
+	context { A: Box{n: 1} }
+}
+---
+import fs
+
+let onDisk = context needs TestAmbient { fs.Files: fs.NewTestHost() }
+
+test Value {
+	let v Context[fs.Files] = onDisk
+	with v {}
+}
+---
+type A { Get() int }
+type B { Get() int }
+type Box { n int }
+func Get(b Box) int { b.n }
+func f() {
+	let v = Context[A]{}
+	_ = v
+}
+---
+import fs
+
+let onDisk = context needs TestAmbient { fs.Files: fs.NewTestHost() }
+
+let embeds = context { onDisk }
+---
+import task
+
+type Fault {}
+type A { Use() }
+type First {} implements A, Closer
+func Use(_ First) {}
+func Close(_ First) {}
+type Holder { t Task[int, Fault] }
+
+func f() {
+let t = with context { A: First } { task.Go() { A.Use()
+1 } }
+t.Stop()
+}
+---
+type A { Get() int }
+type B { Get() int }
+type Box { n int }
+func Get(b Box) int { b.n }
+type Conn { n int } implements Closer
+func Get(c Conn) int { c.n }
+func Close(c Conn) {}
+func open() Conn { Conn{n: 1} }
+func f() {
+	let v Context[A] = context { A: open() }
+	_ = v
+}
+---
+type Missing { Name string }
+type Store { Get() int }
+type Disk { n int } implements Store
+func Open(name string) Disk fails Missing {
+	if name == "" {
+		return Missing{Name: name}
+	}
+	Disk{n: 1}
+}
+func Get(d Disk) int { d.n }
+let Live = context fails Missing { Store: try Open("db") }
+func read() int {
+	let v Context[Store] = Live
+	with v { Store.Get() }
+}
+---
+type $G { $Greet(name string) string }
+type $P {} implements $G
+func $Greet(p $P, name string) string { name }
+func $f() string {
+	let w = context { $G: $P }
+	let w = context { $G: $P }
+	with w { $G.$Greet("b") }
+}

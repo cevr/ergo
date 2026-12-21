@@ -1,0 +1,65 @@
+# What the lean command's build closure (compiler/cmd/ergo-nb2, the native
+# compiler) may hold: go run ./scripts/nb2closure compiler/cmd/ergo-nb2.
+# TestLeanClosureIsAllowed enforces this policy:
+#
+# - compiler/* packages: only foreign-free ones on the native pipeline
+#   (check, nb2 lowering, emit, link, nativert, testplan) and the native
+#   runner of tests and laws, compiler/nb2/laws, which ergo-nb2's Judge
+#   injects into the backend's Test so "ergo test" runs on the native route.
+#   No compiler package may carry an "import go" site: this file lists no
+#   "go" line, so any site fails.
+# - "deny P" names a package ergo-nb2 must never reach, nor one below it:
+#   the bytecode evaluator (compiler/eval) and its test runner
+#   (compiler/testexec, which pulls compiler/eval and std crc32), the
+#   linter, the mutant runner, and every module package ("deny modules").
+#   The -k filter's regex is std regex's run-time door for that reason
+#   (compiler/testplan adapts it; std regex holds no "import go").
+# - std packages: only those a "std P" line lists. std rand is held by
+#   compiler/nb2/interp's host tape (ergo_rand_u64, ergo_rand_bytes;
+#   host.ergo RunHost), as fs, exec, os and time are.
+#
+# "std P" allows std package P; "go SITE" would allow one compiler import go
+# site. A std or go line the closure no longer holds fails too: remove it.
+
+deny compiler/eval
+deny compiler/testexec
+deny compiler/lint
+deny compiler/mutants
+deny modules
+
+std base64
+std bits
+std cmp
+std codec
+std collections
+std content
+std core
+std dense
+std embed
+std exec
+std filepath
+std fs
+std fstest
+std hex
+std io
+std json
+std log
+std maps
+std math
+std option
+std os
+std queue
+std rand
+std regex
+std scope
+std sha256
+std slices
+std strconv
+std strings
+std sync
+std task
+std tasks
+std time
+std timeout
+std trace
+std utf8

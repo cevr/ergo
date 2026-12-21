@@ -1,0 +1,62 @@
+// Package envserve is what atlas-env, the box's side of a Box or MacBox
+// environment (docs/specs/atlas/environments.md, section 9), does with its
+// arguments and its input; examples/atlas's cmd/atlas-env binds its
+// providers.
+import core
+import exec
+import fs
+import fstest
+import github.com/cevr/ergo/modules/atlas/envwire
+import io
+import strconv
+import strings
+
+// Mode is what the arguments ask: serve at Root, print the version, or
+// the usage when they are neither.
+type Mode = Serving{Root string} | Versioning{} | Usage{Message string}
+
+// ArgsOf is the Mode of args, the arguments after the program's name.
+func ArgsOf(args []string) Mode {
+	if args.Len() == 2 && args[0] == "serve" && args[1] != "" {
+		return Serving{Root: args[1]}
+	}
+	if args.Len() == 1 && args[0] == "version" {
+		return Versioning
+	}
+	Usage{Message: "usage: atlas-env serve ROOT | atlas-env version"}
+}
+
+// ServeLines answers each request frame of lines on standard output, one
+// answer a line, each written before the next line is read, so a home side
+// that waits for an answer before it sends more is never stalled.
+func ServeLines(root string, lines core.Seq[string]) needs io.Stdout | fs.Files | fs.Writes | exec.Runner {
+	for line in lines {
+		io.Stdout.Println(envwire.Serve(root, line))
+	}
+}
+
+// EveryLineIsAnsweredOnItsOwnLine: for the request lines of a burst,
+// atlas-env writes one line per request, the answer to it, in order, and
+// nothing else, so the home side reads each frame whole.
+law EveryLineIsAnsweredOnItsOwnLine(texts []string) {
+	let mut lines = []string{}
+	for i, t in texts {
+		lines = lines.Append(envwire.RequestLine(envwire.Request{..envwire.NewRequest(i, "WriteFile"), Path: "f" + strconv.Itoa(t.Len()), Text: t}))
+	}
+	let out = io.NewRecorder()
+	let files = fstest.NewMemory()
+	with context { io.Stdout: out, fs.Files: files, fs.Writes: files, exec.Runner: exec.Script{Results: Map[string, exec.Result]{}} } {
+		ServeLines(".", io.NewInput(strings.Join(lines, "\n")).Lines())
+	}
+	let written = strings.Split(out.Text(), "\n")
+	if written.Len() != lines.Len()+1 || written[lines.Len()] != "" {
+		return false
+	}
+	for i in 0..lines.Len() {
+		let a = envwire.ReadAnswer(written[i])
+		if a.Id != i || a.Kind != "ok" {
+			return false
+		}
+	}
+	true
+}

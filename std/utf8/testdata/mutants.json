@@ -1,0 +1,113 @@
+{
+  "about": "Mutants of std utf8, each killed by a law beside the code it changes.",
+  "mutants": [
+    {
+      "name": "utf8-is-punct-symbol-punct-calls-symbol",
+      "origin": "wf10 STD-UTF8-EXPORTS-IS-PUNCT-AND-IS-SYMBOL",
+      "file": "std/utf8/utf8.ergo",
+      "decl": "IsPunct",
+      "from": "func IsPunct(r rune) bool { isPunct(r) }",
+      "to": "func IsPunct(r rune) bool { isSymbol(r) }",
+      "rule": "IsPunct is Go's unicode.IsPunct (category P), not IsSymbol.",
+      "killers": [
+        "std/utf8:law:IsPunctAndIsSymbolAreGos"
+      ]
+    },
+    {
+      "name": "utf8-is-punct-symbol-symbol-calls-punct",
+      "origin": "wf10 STD-UTF8-EXPORTS-IS-PUNCT-AND-IS-SYMBOL",
+      "file": "std/utf8/utf8.ergo",
+      "decl": "IsSymbol",
+      "from": "func IsSymbol(r rune) bool { isSymbol(r) }",
+      "to": "func IsSymbol(r rune) bool { isPunct(r) }",
+      "rule": "IsSymbol is Go's unicode.IsSymbol (category S), not IsPunct.",
+      "killers": [
+        "std/utf8:law:IsPunctAndIsSymbolAreGos"
+      ]
+    },
+    {
+      "name": "np4f1-runecount-bytes",
+      "origin": "wf10 NP4f-1",
+      "file": "std/utf8/utf8.ergo",
+      "decl": "RuneCount",
+      "from": "{ runeCount(s) }",
+      "to": "{ len(s) }",
+      "rule": "utf8.RuneCount counts runes, an invalid byte as one.",
+      "killers": [
+        "std/utf8:law:RuneCountAddsRune"
+      ]
+    },
+    {
+      "name": "np4f3-runelen-text",
+      "origin": "wf10 NP4f-3",
+      "file": "std/utf8/utf8.ergo",
+      "decl": "RuneLen",
+      "from": "func RuneLen(r rune) int { runeLen(r) }",
+      "to": "func RuneLen(r rune) int { len(RuneText(r)) }",
+      "rule": "utf8.RuneLen is -1 for a rune that is not valid, as Go's utf8.RuneLen.",
+      "killers": [
+        "std/utf8:law:RuneLenIsTextLenOrMinusOne"
+      ]
+    },
+    {
+      "name": "sq5-isdigit-is-number",
+      "origin": "wf10 SQ5 (NS lane)",
+      "file": "std/utf8/utf8.ergo",
+      "decl": "IsDigit",
+      "from": "{ isDigit(r) }",
+      "to": "{ isDigit(r) || r == rune(0xB2) }",
+      "rule": "stdlib.md strings 8: IsDigit is class Nd, not every number.",
+      "killers": [
+        "std/utf8:law:IsDigitLetterUpperSpaceAreGos"
+      ]
+    },
+    {
+      "name": "sq5-isletter-is-upper",
+      "origin": "wf10 SQ5 (NS lane)",
+      "file": "std/utf8/utf8.ergo",
+      "decl": "IsLetter",
+      "from": "{ isLetter(r) }",
+      "to": "{ isUpper(r) }",
+      "rule": "stdlib.md strings 8: IsLetter is category L.",
+      "killers": [
+        "std/utf8:law:IsDigitLetterUpperSpaceAreGos"
+      ]
+    },
+    {
+      "name": "sq5-isspace-ascii",
+      "origin": "wf10 SQ5 (NS lane)",
+      "file": "std/utf8/utf8.ergo",
+      "decl": "IsSpace",
+      "from": "{ isSpace(r) }",
+      "to": "{ r == ' ' || r == '\\t' || r == '\\n' || r == '\\v' || r == '\\f' || r == '\\r' }",
+      "rule": "stdlib.md strings 8: IsSpace is Go's unicode.IsSpace, U+0085, U+00A0 and class Z included.",
+      "killers": [
+        "std/utf8:law:IsDigitLetterUpperSpaceAreGos"
+      ]
+    },
+    {
+      "name": "utf8-validstring-admits-overlong-two-byte",
+      "origin": "wf10 STD-UTF8-AND-UNICODE-CLASSES-RUN-IN-ERGO-WITHOUT-IMPORT-GO",
+      "file": "std/utf8/native.ergo",
+      "decl": "seqLen",
+      "from": "\tif c < byte(0xC2) {\n",
+      "to": "\tif c < byte(0xC0) {\n",
+      "rule": "A lead byte below 0xC2 begins no sequence: 0xC0 and 0xC1 are overlong and invalid.",
+      "killers": [
+        "std/utf8:law:DecodeAgreesWithGo"
+      ]
+    },
+    {
+      "name": "utf8-recorded-class-symbol-range-end-moved",
+      "origin": "wf10 STD-UTF8-CLASSES-AND-STRCONV-HOLD-RECORDED-GO-ANSWERS",
+      "file": "std/utf8/tables.ergo",
+      "decl": "symbolRanges",
+      "from": "1421, 1423, ",
+      "to": "1421, 1424, ",
+      "rule": "IsSymbol is Go's unicode.IsSymbol: U+0590 is unassigned, not a symbol; a class table is held to Go's recorded ranges, not to itself.",
+      "killers": [
+        "std/utf8:law:ClassesAgreeWithRecordedGo"
+      ]
+    }
+  ]
+}

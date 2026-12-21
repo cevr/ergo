@@ -1,0 +1,262 @@
+// Package display is a shared screen that ends a session nobody uses any
+// more, as a machine whose timers the runner owns: a wait that depends on
+// the state, a prompt with its own deadline, and a window for a hidden
+// admin gesture. It is pure: no function needs a capability.
+
+import actor
+import gen
+import machines
+import option
+import testing
+import time
+
+// Policy is how long a display waits: the input of its machine.
+type Policy {
+	// StartWait is the wait on the home screen, ScreenWait on any other.
+	StartWait  duration,
+	ScreenWait duration,
+	// AssistFactor multiplies the wait while the assist mode is on.
+	AssistFactor int,
+	// PromptFor is how long the "are you still there?" prompt shows.
+	PromptFor duration,
+	// TapWindow is how soon a corner tap must follow the last one to count
+	// toward the admin gesture, and AdminFor how long an unused admin
+	// screen stays.
+	TapWindow duration,
+	AdminFor  duration,
+}
+
+// AdminTaps is how many quick corner taps open the admin screen.
+let AdminTaps = 5
+
+// Standard is the policy of the machine in the laws and the sample display.
+func Standard() Policy {
+	Policy{StartWait: 30s, ScreenWait: 60s, AssistFactor: 2, PromptFor: 10s, TapWindow: 600ms, AdminFor: 120s}
+}
+
+// BadPolicy is a policy a display cannot run: every wait is positive, since
+// a timer that is not positive fires at once, and a state whose timer
+// re-enters it at once never lets time pass (runtime.md, Machines 9.1);
+// the factor is at least 1 and the prompt shows at least one second.
+type BadPolicy { Why string }
+
+// Check is p, or BadPolicy. A machine's start function has no failure row
+// (V4), so a program checks the policy before it starts the machine.
+func Check(p Policy) Policy fails BadPolicy {
+	if p.StartWait <= 0s || p.ScreenWait <= 0s || p.TapWindow <= 0s || p.AdminFor <= 0s {
+		return BadPolicy{Why: "every wait is positive"}
+	}
+	if p.PromptFor < 1s {
+		return BadPolicy{Why: "the prompt shows at least 1s"}
+	}
+	if p.AssistFactor < 1 {
+		return BadPolicy{Why: "the assist factor is at least 1"}
+	}
+	p
+}
+
+// idleState is the pure reference model of a display driven with the
+// Standard policy: its Display, the clock now, the deadline of its current
+// state's timer (computed from the documented Standard waits, not from
+// Standard() or Timer), and a step count that varies the offered actions.
+type idleState {
+	display  Display,
+	now      duration,
+	deadline option.Option[duration],
+	acted    int,
+}
+
+func idleWaitFor(s Session) duration {
+	let base = match s.Screen {
+	case Home:
+		30s
+	case Menu, Form:
+		60s
+	}
+	if s.Assist {
+		base + base
+	} else {
+		base
+	}
+}
+
+func idleWait(d Display, now duration) option.Option[duration] {
+	match d {
+	case Suspended:
+		option.None
+	case Waiting as w:
+		option.Some[duration]{Value: now + idleWaitFor(w.S)}
+	case Prompt:
+		option.Some[duration]{Value: now + 10s}
+	case Tapping:
+		option.Some[duration]{Value: now + 600ms}
+	case Admin:
+		option.Some[duration]{Value: now + 120s}
+	}
+}
+
+func idleTimerSignal(d Display) Signal {
+	match d {
+	case Suspended:
+		Touch
+	case Waiting:
+		Idle
+	case Prompt:
+		Expired
+	case Tapping:
+		WindowClosed
+	case Admin:
+		AdminIdle
+	}
+}
+
+func idleApply(s idleState, sig Signal) idleState {
+	let d = Step(s.display, sig)
+	let next = machines.Next(s.display, d)
+	let deadline = match d {
+	case machines.Enter[Display], machines.Emit[Display, Event]:
+		idleWait(next, s.now)
+	case machines.Stay[Display], machines.Tell[Display, Event], machines.Ignore, machines.Reject, machines.Done[Event]:
+		s.deadline
+	}
+	idleState{display: next, now: s.now, deadline: deadline, acted: s.acted + 1}
+}
+
+func idleAdvanceTo(s idleState, target duration) idleState {
+	match s.deadline {
+	case option.Some[duration] as dl:
+		if dl.Value > target {
+			idleState{..s, now: target}
+		} else {
+			let fired = idleApply(idleState{..s, now: dl.Value}, idleTimerSignal(s.display))
+			idleAdvanceTo(fired, target)
+		}
+	case option.None:
+		idleState{..s, now: target}
+	}
+}
+
+func idleAdvance(s idleState, by duration) idleState {
+	idleAdvanceTo(idleState{..s, acted: s.acted + 1}, s.now+by)
+}
+
+func idleProbe(s idleState) testing.Step[Signal] {
+	match s.deadline {
+	case option.Some[duration] as dl:
+		let left = dl.Value - s.now
+		if left > 1ms {
+			testing.Advance{By: left - 1ms}
+		} else if left > 0s {
+			testing.Advance{By: left}
+		} else {
+			testing.Settle
+		}
+	case option.None:
+		testing.Settle
+	}
+}
+
+func idleNearDeadline(s idleState) bool {
+	match s.deadline {
+	case option.Some[duration] as dl:
+		let left = dl.Value - s.now
+		left > 0s && left <= 1ms
+	case option.None:
+		false
+	}
+}
+
+func idleOffer(s idleState) testing.Step[Signal] needs gen.Draws {
+	if idleNearDeadline(s) {
+		return idleProbe(s)
+	}
+	match s.display {
+	case Suspended:
+		testing.Do[Signal]{Act: gen.OneOf([]Signal{
+			Touch,
+			Open{Screen: Home},
+			Open{Screen: Menu},
+			Open{Screen: Form},
+			Assist{On: true},
+			Assist{On: false},
+		})}
+	case Tapping:
+		testing.Do[Signal]{Act: CornerTap}
+	case Admin:
+		idleProbe(s)
+	case Prompt:
+		if s.acted%2 == 0 {
+			idleProbe(s)
+		} else if s.acted%3 == 0 {
+			testing.Do[Signal]{Act: gen.OneOf([]Signal{Touch, Open{Screen: Menu}, Assist{On: true}, Finish})}
+		} else {
+			testing.Do[Signal]{Act: Tick}
+		}
+	case Waiting:
+		match s.acted % 4 {
+		case 0:
+			testing.Do[Signal]{Act: CornerTap}
+		case 1:
+			idleProbe(s)
+		case 2:
+			testing.Do[Signal]{Act: gen.OneOf([]Signal{Touch, Open{Screen: Home}, Open{Screen: Menu}, Open{Screen: Form}, Assist{On: true}, Assist{On: false}, Tick, Finish, Leave})}
+		case _:
+			testing.Settle
+		}
+	}
+}
+
+func idleTimedStep(s idleState, stp testing.Step[Signal]) (idleState, Display) {
+	let next = match stp {
+	case testing.Do as d:
+		idleApply(s, d.Act)
+	case testing.Advance as a:
+		idleAdvance(s, a.By)
+	case testing.Settle:
+		idleState{..s, acted: s.acted + 1}
+	}
+	(next, next.display)
+}
+
+func idleTimedModel() testing.TimedModel[idleState, Signal, Display] {
+	testing.TimedModel[idleState, Signal, Display]{
+		Start: idleState{display: Begin(Standard()), now: 0s, deadline: option.None, acted: 0},
+		Offer: idleOffer,
+		Step:  idleTimedStep,
+	}
+}
+
+func idlePolicyAgreesOnce() bool needs gen.Draws {
+	let clock = time.NewManual(0)
+	with context { time.Scheduler: clock } {
+		let a = actor.StartMachine(machines.Start(Idler, Standard()), 16, func(_ Event) {})
+		let st = actor.NewStage(a, clock)
+		testing.AgreesTimed(idleTimedModel(), st, 24) catch {
+		case testing.Diverged[testing.Step[Signal], Display]:
+			a.Stop()
+			return false
+		case testing.Refused:
+			a.Stop()
+			return false
+		}
+		a.Stop()
+		true
+	}
+}
+
+// IdlePolicyAgreesWithTimedModel: the display running live on a
+// time.Manual clock agrees at every drawn key press, clock move and settle
+// with the pure idle model of the Standard policy, including the deadline
+// of each state's timer (checked one tick before and at the deadline).
+law IdlePolicyAgreesWithTimedModel(seed int) {
+	let cfg = gen.Config{Seed: uint64(pick(seed, 50) + 1), Cases: 4, Shrinks: 0, MaxDraws: 4096, MaxRejected: 10}
+	let ok = gen.Check(cfg, func() bool fails gen.Rejected needs gen.Draws {
+		idlePolicyAgreesOnce()
+	})
+	match ok {
+	case gen.Held:
+		true
+	case gen.Refuted, gen.GaveUp:
+		false
+	}
+}

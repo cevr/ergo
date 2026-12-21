@@ -1,0 +1,159 @@
+import exec
+import fs
+import github.com/cevr/ergo/modules/atlas/credential
+import github.com/cevr/ergo/modules/atlas/experiment
+import github.com/cevr/ergo/modules/atlas/kernel
+import github.com/cevr/ergo/modules/atlas/memory
+import github.com/cevr/ergo/modules/atlas/pool
+import github.com/cevr/ergo/modules/atlas/tools
+import github.com/cevr/ergo/modules/atlas/unitrun
+import github.com/cevr/ergo/modules/atlas/unitrun/lanework
+import option
+import queue
+import slices
+import strings
+
+// Host is where a service runs units: nowhere, or on this machine's files and programs with its clock, its live gateways (made at its start from the credential store's keys), its credential store, OpenCode's key, which the owner may import, and the bell its worker waits on.
+type Host = NoUnits{} | OnHost{Files fs.Host, Run exec.Host, Now func() int64, Lanework string, Lanes string, Nets unitrun.LiveNets, Keys credential.Keys, OpenCode credential.Source, Bell queue.Queue[int]}
+
+// NowOf is h's clock read now, 0 for no host.
+func NowOf(h Host) int64 {
+	match h {
+	case OnHost as o:
+		o.Now()
+	case NoUnits:
+		int64(0)
+	}
+}
+
+// WorkspacesFor is the Workspace a brief asks for: lanes of its repository made by lanework (from its base), its repository itself when it is an existing git work tree the unit works in (git), or copies in a work folder beside the brief.
+func WorkspacesFor(o OnHost, b unitrun.Brief, briefPath string) unitrun.Workspace {
+	let origin = unitrun.Beside(briefPath, b.Repo)
+	if b.Workspace == "lanework" {
+		return lanework.OverIn(o.Run, o.Files, o.Lanework, origin, b.Base, o.Lanes)
+	}
+	if b.Workspace == "git" {
+		return unitrun.GitWorkTreeAt(o.Run, origin)
+	}
+	unitrun.TempWorkspacesIn(o.Files, origin, unitrun.Beside(briefPath, "work"))
+}
+
+// RunBrief drives the unit of the brief at briefPath on h, from the step its ledger records, until it hands back or the owner's hold stops it; a thread runs on its scripted provider, or live on its family's gateway when it names no script.
+func RunBrief(store memory.Store, h Host, briefPath string) unitrun.RunState fails unitrun.UnitFailed {
+	match h {
+	case NoUnits:
+		return unitrun.UnitFailed{Reason: "this service runs no units"}
+	case OnHost as o:
+		with context {
+			fs.Files:         o.Files,
+			fs.Writes:        o.Files,
+			exec.Runner:      o.Run,
+			tools.Approver:   tools.AlwaysApprove,
+			tools.KernelPort: tools.ScriptedKernelPort{Engine: kernel.NewScriptedEngine(Map[string, kernel.ScriptedOutcome]{})},
+		} {
+			let b = unitrun.ReadBrief(briefPath) catch {
+			case unitrun.BadBrief as e:
+				return unitrun.UnitFailed{Reason: e.Reason}
+			}
+			try unitrun.Drive(store, WorkspacesFor(o, b, briefPath), unitrun.ProcessHands(o.Nets), briefPath, o.Now(), 1000000)
+		}
+	}
+}
+
+// LoginSource is where a login's key comes from: a file the owner names (standard input reaches it through a private file of the CLI), or OpenCode's own credential for the family.
+type LoginSource = FromFile{Path string} | FromOpenCode{}
+
+// LoginFailed is a login that did not store a key, and why; the why never holds the key.
+type LoginFailed { Reason string }
+
+// Login stores family's key from source in h's credential store and gives the families that have a key; the key is read once, never printed, and reaches a live gateway at the next start of the process that serves it.
+func Login(h Host, family string, source LoginSource) []string fails LoginFailed {
+	let o = match h {
+	case OnHost as o:
+		o
+	case NoUnits:
+		return LoginFailed{Reason: "this service keeps no credentials"}
+	}
+	if !slices.Contains(credential.KeyFamilies(), family) {
+		return LoginFailed{Reason: "atlas logs in to \(strings.Join(credential.KeyFamilies(), ", ")) with a key, not to \(family)"}
+	}
+	let key = match source {
+	case FromFile as f:
+		let text = with context { fs.Files: o.Files } {
+			fs.Files.ReadFile(f.Path) catch {
+			case fs.NotFound, fs.Denied, fs.Failed:
+				return LoginFailed{Reason: "cannot read the key file \(f.Path)"}
+			}
+		}
+		credential.KeyText(text) catch {
+		case credential.KeysFailed as e:
+			return LoginFailed{Reason: e.Reason}
+		}
+	case FromOpenCode:
+		o.OpenCode.Read() catch {
+		case credential.KeysFailed as e:
+			return LoginFailed{Reason: e.Reason}
+		}
+	}
+	o.Keys.Put(family, key) catch {
+	case credential.KeysFailed as e:
+		return LoginFailed{Reason: e.Reason}
+	}
+	o.Keys.Families() catch {
+	case credential.KeysFailed as e:
+		return LoginFailed{Reason: e.Reason}
+	}
+}
+
+// ExperimentLedger is the experiment engine's ledger on a service's store: a unit's log is the store's experiment log, appended once per record, and a host's measuring slot is the pool's.
+type ExperimentLedger { store memory.Store } implements experiment.Ledger
+
+// ExperimentLedgerOf is the experiment ledger kept in store.
+func ExperimentLedgerOf(store memory.Store) ExperimentLedger { ExperimentLedger{store: store} }
+
+// NewExperimentLedger is an experiment ledger in a memory store of its own.
+func NewExperimentLedger() ExperimentLedger { ExperimentLedgerOf(memory.NewMemStore()) }
+
+func ReadLog(l ExperimentLedger, unit string) []memory.ExpRecord fails experiment.LedgerFailed {
+	l.store.GetExperimentLog(unit) catch {
+	case memory.StoreFailed as f:
+		return experiment.LedgerFailed{f.Reason}
+	}
+}
+
+func AppendRecord(l ExperimentLedger, unit string, index int, r memory.ExpRecord, atMs int64) fails experiment.LedgerFailed {
+	let env = memory.Envelope{ID: memory.CommandID("exp-\(unit)-\(index)"), Actor: "experiment", AtMs: atMs, LeaseFence: option.None, Command: memory.CmdRecordExperiment{Unit: unit, Index: index, Record: r}}
+	let _ = l.store.Execute(env) catch {
+	case memory.StoreFailed as f:
+		return experiment.LedgerFailed{f.Reason}
+	case memory.InvalidInput as i:
+		return experiment.LedgerFailed{"\(i.Field): \(i.Reason)"}
+	case memory.InvalidTransition as t:
+		return experiment.LedgerFailed{"\(t.From): \(t.Action)"}
+	case memory.NotFound | memory.AlreadyExists | memory.CommandReused | memory.LeaseFenced | memory.ThreadDomainErr | memory.SubagentDomainErr | memory.HandleDomainErr | memory.LimitDomainErr | memory.RequestDomainErr | memory.CutoverDomainErr:
+		return experiment.LedgerFailed{"the ledger refused record \(index) of \(unit)"}
+	}
+}
+
+func TakeSlot(l ExperimentLedger, host string, holder string, ref string, atMs int64, ttlMs int64) fails experiment.HostBusy | experiment.LedgerFailed {
+	pool.TakeMeasuring(l.store, host, holder, ref, atMs, ttlMs) catch {
+	case pool.SlotHeld as h:
+		return experiment.HostBusy{h}
+	case memory.StoreFailed as f:
+		return experiment.LedgerFailed{f.Reason}
+	}
+}
+
+func GiveSlot(l ExperimentLedger, host string, holder string, ref string, atMs int64) fails experiment.LedgerFailed {
+	pool.GiveMeasuring(l.store, host, holder, ref, atMs) catch {
+	case memory.StoreFailed as f:
+		return experiment.LedgerFailed{f.Reason}
+	}
+}
+
+func HoldsSlot(l ExperimentLedger, host string, holder string, atMs int64) bool fails experiment.LedgerFailed {
+	pool.Holds(l.store, host, holder, atMs) catch {
+	case memory.StoreFailed as f:
+		return experiment.LedgerFailed{f.Reason}
+	}
+}

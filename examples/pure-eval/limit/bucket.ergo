@@ -1,0 +1,265 @@
+// Package limit is a token-bucket rate limiter, written as pure functions
+// over values. A bucket holds tokens up to its capacity; each request costs
+// tokens; time refills the bucket at its rate. No function here has a
+// capability, so `ergo check` runs this package's tests and laws itself,
+// with no Go build.
+
+import machines
+
+// Bucket is a token bucket: it holds Tokens, at most Capacity, and gains
+// Rate tokens each tick.
+type Bucket { Capacity int, Tokens int, Rate int }
+
+// Cost is what one request costs.
+type Cost = Light{} | Heavy{} | Bulk{}
+
+// VerdictIsExact: a request is allowed exactly when the bucket holds its
+// tokens, and then leaves the rest; it is refused exactly when it costs
+// more than the capacity; else it is delayed.
+law VerdictIsExact(c int, t int, r int, cost Cost) {
+	let b = bucket(c, t, r)
+	let n = TokensOf(cost)
+	match Decide(b, cost) {
+	case Allowed as a:
+		n <= b.Tokens && a.Left == b.Tokens-n
+	case Delayed:
+		n > b.Tokens && n <= b.Capacity
+	case Refused:
+		n > b.Capacity
+	}
+}
+
+// DelayIsLeast: a delayed request is allowed after its ticks, and not one
+// tick earlier.
+law DelayIsLeast(c int, t int, r int, cost Cost) {
+	let b = bucket(c, t, r)
+	match Decide(b, cost) {
+	case Delayed as d:
+		allowed(Decide(Refill(b, d.Ticks), cost)) && !allowed(Decide(Refill(b, d.Ticks-1), cost))
+	case Allowed:
+		true
+	case Refused:
+		true
+	}
+}
+
+func allowed(v Verdict) bool {
+	match v {
+	case Allowed:
+		true
+	case Delayed:
+		false
+	case Refused:
+		false
+	}
+}
+
+// CostsAreOrdered: a cost of a higher rank takes more tokens.
+law CostsAreOrdered(a Cost, b Cost) {
+	(rank(a) < rank(b)) == (TokensOf(a) < TokensOf(b))
+}
+
+func rank(c Cost) int {
+	match c {
+	case Light:
+		0
+	case Heavy:
+		1
+	case Bulk:
+		2
+	}
+}
+
+// Verdict is what the limiter says to one request: Allowed takes its
+// tokens and leaves Left; Delayed must wait Ticks before it is allowed;
+// Refused costs more than the bucket can ever hold.
+type Verdict = Allowed{Left int} | Delayed{Ticks int} | Refused{}
+
+// TokensOf is the price of a cost in tokens.
+func TokensOf(c Cost) int {
+	match c {
+	case Light:
+		1
+	case Heavy:
+		3
+	case Bulk:
+		10
+	}
+}
+
+// New is a full bucket of capacity tokens that gains rate tokens a tick.
+func New(capacity int, rate int) Bucket {
+	Bucket{Capacity: capacity, Tokens: capacity, Rate: rate}
+}
+
+// Refill is b after ticks ticks: it gains Rate tokens a tick and never holds
+// more than its capacity. It never multiplies past the capacity, so a long
+// wait cannot overflow.
+func Refill(b Bucket, ticks int) Bucket {
+	if ticks <= 0 || b.Rate <= 0 {
+		return b
+	}
+	let room = b.Capacity - b.Tokens
+	if ticks > room/b.Rate {
+		return Bucket{Capacity: b.Capacity, Tokens: b.Capacity, Rate: b.Rate}
+	}
+	Bucket{Capacity: b.Capacity, Tokens: b.Tokens + ticks*b.Rate, Rate: b.Rate}
+}
+
+// RefillNeverOverfills: time never takes tokens away, and never fills a
+// bucket past its capacity.
+law RefillNeverOverfills(c int, t int, r int, ticks int) {
+	let b = bucket(c, t, r)
+	let after = Refill(b, pick(ticks, 0, 50))
+	after.Tokens <= after.Capacity && after.Tokens >= b.Tokens
+}
+
+// pick maps a drawn integer n onto lo..hi.
+func pick(n int, lo int, hi int) int {
+	let span = hi - lo + 1
+	let m = n % span
+	if m < 0 {
+		lo + m + span
+	} else {
+		lo + m
+	}
+}
+
+// bucket is a valid bucket made of three drawn integers: a capacity of 1 to
+// 20, some tokens up to it, and a rate of 1 to 5.
+func bucket(c int, t int, r int) Bucket {
+	let capacity = pick(c, 1, 20)
+	Bucket{Capacity: capacity, Tokens: pick(t, 0, capacity), Rate: pick(r, 1, 5)}
+}
+
+// Decide is the verdict on a request of cost c to b. A request that the
+// bucket holds tokens for is allowed; one that waits is told the least
+// number of ticks after which it is allowed.
+func Decide(b Bucket, c Cost) Verdict {
+	let n = TokensOf(c)
+	if n > b.Capacity || b.Rate <= 0 {
+		return Refused
+	}
+	if n <= b.Tokens {
+		return Allowed{Left: b.Tokens - n}
+	}
+	Delayed{Ticks: (n - b.Tokens + b.Rate - 1) / b.Rate}
+}
+
+// Apply is b after the verdict v: an allowed request takes its tokens; a
+// delayed or refused one takes none.
+func Apply(b Bucket, v Verdict) Bucket {
+	match v {
+	case Allowed as a:
+		Bucket{Capacity: b.Capacity, Tokens: a.Left, Rate: b.Rate}
+	case Delayed:
+		b
+	case Refused:
+		b
+	}
+}
+
+// Signal is one input to the limiter: a Request of a cost, or Ticks of
+// elapsed time.
+type Signal = Request{Cost Cost} | Elapsed{Ticks int}
+
+// Start is a full bucket made of its capacity and its rate.
+func Start(cfg (int, int)) Bucket {
+	let (capacity, rate) = cfg
+	New(capacity, rate)
+}
+
+// Step is the limiter's transition: a request tells its verdict and takes
+// its tokens only when it is allowed; elapsed time refills the bucket.
+func Step(b Bucket, s Signal) machines.Decision[Bucket, Verdict] {
+	match s {
+	case Request as q:
+		let v = b.Decide(q.Cost)
+		match v {
+		case Allowed as a:
+			machines.Tell[Bucket, Verdict]{Next: Bucket{..b, Tokens: a.Left}, Output: v}
+		case Delayed:
+			machines.Tell[Bucket, Verdict]{Next: b, Output: v}
+		case Refused:
+			machines.Tell[Bucket, Verdict]{Next: b, Output: v}
+		}
+	case Elapsed as e:
+		machines.Stay[Bucket]{Next: b.Refill(e.Ticks)}
+	}
+}
+
+// Limiter is the rate limiter as a machine over its bucket, started from
+// its capacity and rate.
+type Limiter machine[Bucket, Signal] {
+	initial: Start,
+	step:    Step,
+}
+
+// MachineDebitsOnlyAllowedAndCapsRefills: over any run of requests and
+// elapsed time, the bucket never holds fewer than zero tokens or more than
+// its capacity; only an allowed request takes tokens, exactly its cost; a
+// delayed or refused one leaves the bucket as it was; time refills it as
+// Refill does.
+law MachineDebitsOnlyAllowedAndCapsRefills(c int, t int, r int, moves []int) {
+	let mut at = bucket(c, t, r)
+	let mut ok = true
+	for m in moves {
+		let prev = at
+		let s = bucketSignal(m)
+		let d = prev.Step(s)
+		at = machines.Next(prev, d)
+		ok = ok && 0 <= at.Tokens && at.Tokens <= at.Capacity && s.bucketMoveKept(prev, d, at)
+	}
+	ok
+}
+
+// bucketSignal maps a drawn integer onto a request of some cost or zero to
+// four ticks of elapsed time.
+func bucketSignal(m int) Signal {
+	let k = pick(m, 0, 7)
+	if k == 0 {
+		return Request{Cost: Light}
+	}
+	if k == 1 {
+		return Request{Cost: Heavy}
+	}
+	if k == 2 {
+		return Request{Cost: Bulk}
+	}
+	Elapsed{Ticks: k - 3}
+}
+
+// bucketMoveKept is whether the step from prev on s, deciding d and
+// reaching at, debits only an allowed request and refills as Refill does.
+func bucketMoveKept(s Signal, prev Bucket, d machines.Decision[Bucket, Verdict], at Bucket) bool {
+	match s {
+	case Request as q:
+		match d {
+		case machines.Tell[Bucket, Verdict] as tl:
+			match tl.Output {
+			case Allowed as a:
+				at.Tokens == a.Left && a.Left == prev.Tokens-TokensOf(q.Cost) && at.Capacity == prev.Capacity && at.Rate == prev.Rate
+			case Delayed:
+				at == prev
+			case Refused:
+				at == prev
+			}
+		case machines.Enter[Bucket], machines.Stay[Bucket], machines.Emit[Bucket, Verdict], machines.Done[Verdict], machines.Ignore, machines.Reject:
+			false
+		}
+	case Elapsed as e:
+		at == prev.Refill(e.Ticks)
+	}
+}
+
+// Text is the verdict as the program prints it.
+func Text(v Verdict) string {
+	match v {
+	case Allowed as a:
+		"allowed, \(a.Left) left"
+	case Delayed as d:
+		"delayed \(d.Ticks) ticks"
+	case Refused:
+		"refused"
+	}
+}

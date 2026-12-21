@@ -1,0 +1,36 @@
+// Value semantics through a box: A holds B, and B holds A through an
+// Option, so A.b and the Option's Value are boxed. y shares x's boxes;
+// writing through x (a nested field, a field of the boxed part, the boxed
+// part itself) never changes y.
+import option
+
+type A { v int, b B }
+
+type B { w int, a option.Option[A] }
+
+func total(x A) int {
+	let rest = match x.b.a {
+	case option.Some as s:
+		total(s.Value)
+	case option.None:
+		0
+	}
+	x.v + x.b.w + rest
+}
+
+func bump(x mut A) {
+	x.b.w = x.b.w + 100
+}
+
+func Main(argc int) string {
+	let inner = A{v: 1, b: B{w: 2, a: option.None}}
+	let mut x = A{v: argc, b: B{w: 3, a: option.Some[A]{Value: inner}}}
+	let y = x
+	x.b.w = 5
+	x.v = 7
+	let z = x
+	bump(&x)
+	let mut w = y
+	w.b = B{w: 40, a: option.Some[A]{Value: y}}
+	"\(total(x)) \(total(y)) \(total(z)) \(total(w)) \(x == y) \(y == y)\n"
+}

@@ -1,0 +1,113 @@
+// Replay runs a scripted session: one memory connection and one client
+// task per client of the script, a server over them, and a driver that
+// takes one step at a time and waits for the room's answer to it, so a
+// session's log is the same on every run.
+
+import chat/server
+import queue
+import slices
+import task
+import time
+
+// Step is a step of a script: a client sends a line (its first line is
+// its name), the clock moves on, or a client hangs up.
+type Step = Speak{Client string, Line string} | Tick{By duration} | HangUp{Client string}
+
+// Session is what a replay saw: the room's log, one line per signal,
+// and the lines each client was sent, by client, in the order the
+// clients first spoke.
+type Session { Log []string, Clients []string, Received [][]string }
+
+// Replay runs steps on a server whose clock is clock, then hangs up every
+// client still connected, in order. The server's end of each connection
+// moves into the server's accept queue; the client's ends stay here, and
+// Replay's end releases them.
+func Replay(steps []Step, clock time.Manual) Session fails queue.Closed {
+	let mut names = []string{}
+	let mut conns = []Client{}
+	let accept = queue.New[(server.Conn, server.Peer)](steps.Len() + 1)
+	for s in steps {
+		match s {
+		case Speak as sp:
+			if slices.Index(names, sp.Client) < 0 {
+				names = names.Append(sp.Client)
+				let end, peer, c = Pipe(256)
+				try accept.Push((end, peer))
+				conns = conns.Append(c)
+			}
+		case Tick:
+		case HangUp:
+		}
+	}
+	accept.End()
+	let log = queue.New[string](256)
+	let mut seen = []string{}
+	let mut hung = []bool{}
+	let mut named = []bool{}
+	for _ in names {
+		hung = hung.Append(false)
+		named = named.Append(false)
+	}
+	with context { time.Clock: clock } {
+		let t = task.Go() { try server.Serve(accept, log) }
+		for s in steps {
+			match s {
+			case Speak as sp:
+				let k = slices.Index(names, sp.Client)
+				conns[k].Send(sp.Line) catch {
+				case server.Hangup:
+					seen = seen.Append("(\(sp.Client) has hung up)")
+					continue
+				}
+				seen = seen.Append(try log.Pop())
+				// After its name, a "/quit" ends the client's task.
+				if sp.Line == "/quit" && named[k] {
+					hung[k] = true
+				}
+				named[k] = true
+			case Tick as tk:
+				clock.Advance(tk.By)
+			case HangUp as h:
+				let k = slices.Index(names, h.Client)
+				if k >= 0 && !hung[k] {
+					conns[k].Hang()
+					hung[k] = true
+					seen = seen.Append(try log.Pop())
+				}
+			}
+		}
+		for k, c in conns {
+			if !hung[k] {
+				c.Hang()
+				seen = seen.Append(try log.Pop())
+			}
+		}
+		let _ = try t.Wait()
+	}
+	let mut received = [][]string{}
+	for c in conns {
+		received = received.Append(c.Received())
+	}
+	Session{Log: seen, Clients: names, Received: received}
+}
+
+// ManyClients: whatever the number of clients, each joining, saying one
+// line and hanging up, the log has every line, in the order of the script.
+law ManyClients(n int) {
+	let count = ((n % 12) + 12) % 12
+	let mut steps = []Step{}
+	let mut want = []string{}
+	for i in 0..count {
+		steps = steps.Append(Speak{Client: "c\(i)", Line: "user\(i)"})
+		want = want.Append("* user\(i) joined")
+	}
+	for i in 0..count {
+		steps = steps.Append(Speak{Client: "c\(i)", Line: "line \(i)"})
+		want = want.Append("[00:00:00] user\(i): line \(i)")
+	}
+	for i in 0..count {
+		want = want.Append("* user\(i) left")
+	}
+	let s = try Replay(steps, time.NewManual(0))
+	slices.Equal(s.Log, want)
+}

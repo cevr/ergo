@@ -1,0 +1,1159 @@
+import github.com/cevr/ergo/modules/board/board
+import github.com/cevr/ergo/modules/board/memory
+import http
+import net
+import nettest
+import option
+import slices
+import strconv
+import strings
+import sync
+import task
+import time
+
+func testAlice() board.Caller {
+	board.Caller{Principal: "google:alice", Profile: "", Role: board.Member, Kind: board.Person, Email: "alice@example.com", Narrowing: board.NotNarrowed, Origin: board.NoOrigin, Auth: ""}
+}
+
+func testBob() board.Caller {
+	board.Caller{Principal: "google:bob", Profile: "", Role: board.Member, Kind: board.Person, Email: "bob@example.com", Narrowing: board.NotNarrowed, Origin: board.NoOrigin, Auth: ""}
+}
+
+func testWorker(profile string) board.Caller {
+	board.Caller{Principal: "google:alice", Profile: profile, Role: board.Admin, Kind: board.Person, Email: "alice@example.com", Narrowing: board.NotNarrowed, Origin: board.NoOrigin, Auth: ""}
+}
+
+func isMatchText(ev board.Event, needle string) bool {
+	match ev.Payload {
+	case board.MessagePosted as mp:
+		strings.Contains(mp.Message.Text, needle)
+	case _:
+		false
+	}
+}
+
+func parseHTTPResponse(raw string) (int, string) {
+	let (head, body) = match strings.Cut(raw, "\r\n\r\n") {
+	case option.Some[strings.Halves] as h:
+		(h.Value.Before, h.Value.After)
+	case option.None:
+		(raw, "")
+	}
+	let statusLine = match strings.Cut(head, "\r\n") {
+	case option.Some[strings.Halves] as h:
+		h.Value.Before
+	case option.None:
+		head
+	}
+	let parts = strings.Split(statusLine, " ")
+	let code = if parts.Len() >= 2 {
+		int(strconv.ParseInt(parts[1], 10, 64) catch {
+		case strconv.Malformed | strconv.OutOfRange:
+			int64(0)
+		})
+	} else {
+		0
+	}
+	(code, body)
+}
+
+func sendPipeHTTP(pipe nettest.Pipe, addr string, method string, path string, extraHeaders string, body string) (int, string) fails net.DialFailed | net.Failed {
+	let conn = try pipe.Dial(addr)
+	let raw = "\(method) \(path) HTTP/1.1\r\nHost: \(addr)\r\nConnection: close\r\nContent-Length: \(strings.Bytes(body).Len())\r\n\(extraHeaders)\r\n\(body)"
+	try conn.Write(raw)
+	let resp = try net.ReadAll(conn)
+	conn.Close()
+	parseHTTPResponse(resp)
+}
+
+type manualClock {
+	base   time.Time,
+	offset sync.Ref[duration],
+} implements time.Clock
+
+func newManualClock(sec int64) manualClock {
+	let m = time.NewManual(sec)
+	manualClock{base: m.Now(), offset: sync.NewRef(0ns)}
+}
+
+func Now(c manualClock) time.Time { c.base.Add(c.offset.Get()) }
+
+func Elapsed(c manualClock, t time.Time) duration { c.base.Add(c.offset.Get()).Sub(t) }
+
+func advanceManualClock(c manualClock, d duration) {
+	c.offset.Update(func(cur duration) duration { cur + d })
+}
+
+let onManualClock = context { time.Clock: newManualClock(1000) }
+
+func mcpPostBody(id string, channel string, text string) string {
+	"{\"jsonrpc\":\"2.0\",\"id\":\"" + id + "\",\"method\":\"tools/call\",\"params\":{\"name\":\"post\",\"arguments\":{\"channel\":\"" + channel + "\",\"text\":\"" + text + "\",\"labels\":[],\"noSync\":false}}}"
+}
+
+func mcpReadBody(id string, channel string) string {
+	"{\"jsonrpc\":\"2.0\",\"id\":\"" + id + "\",\"method\":\"tools/call\",\"params\":{\"name\":\"read\",\"arguments\":{\"channel\":\"" + channel + "\",\"label\":[]}}}"
+}
+
+func rpcPostBody(id string, channel string, text string) string {
+	"{\"_tag\":\"Request\",\"id\":\"" + id + "\",\"tag\":\"Post\",\"payload\":{\"input\":{\"board\":{\"_tag\":\"None\"},\"channel\":\"" + channel + "\",\"text\":\"" + text + "\",\"labels\":[],\"noSync\":false,\"idempotencyKey\":{\"_tag\":\"None\"}}}}"
+}
+
+func rpcReadBody(id string, channel string) string {
+	"{\"_tag\":\"Request\",\"id\":\"" + id + "\",\"tag\":\"Read\",\"payload\":{\"input\":{\"board\":{\"_tag\":\"None\"},\"channel\":{\"_tag\":\"Some\",\"value\":\"" + channel + "\"},\"id\":{\"_tag\":\"None\"},\"by\":{\"_tag\":\"None\"},\"mentions\":{\"_tag\":\"None\"},\"label\":[],\"text\":{\"_tag\":\"None\"},\"after\":{\"_tag\":\"None\"},\"limit\":{\"_tag\":\"None\"}}}}"
+}
+
+func rpcWaitBody(id string, query string) string {
+	"{\"_tag\":\"Request\",\"id\":\"" + id + "\",\"tag\":\"Wait\",\"payload\":{\"input\":{\"board\":{\"_tag\":\"None\"},\"query\":\"" + query + "\",\"after\":{\"_tag\":\"None\"},\"timeoutMs\":{\"_tag\":\"Some\",\"value\":60000}}}}"
+}
+
+func mcpWaitBody(id string, query string) string {
+	"{\"jsonrpc\":\"2.0\",\"id\":\"" + id + "\",\"method\":\"tools/call\",\"params\":{\"name\":\"wait\",\"arguments\":{\"query\":\"" + query + "\",\"timeoutMs\":60000}}}"
+}
+
+type workerBoom { Reason string }
+
+func crashWorker(reason string) defects {
+	die workerBoom{Reason: reason}
+}
+
+type raceHookStore {
+	inner   memory.Store,
+	hub     WaitHub,
+	armed   sync.Ref[bool],
+	trigger func(memory.Store, WaitHub),
+} implements board.Store
+
+func Commit(s raceHookStore, expected board.Version, events []board.Event) []board.Event fails board.StalePosition | board.StoreFailed {
+	try s.inner.Commit(expected, events)
+}
+
+func ReadEvents(s raceHookStore, boardName string, after board.Cursor) []board.Event fails board.StoreFailed {
+	let evts = try s.inner.ReadEvents(boardName, after)
+	let shouldFire = sync.Modify(s.armed, func(a bool) (bool, bool) { (a, false) })
+	if shouldFire {
+		s.trigger(s.inner, s.hub)
+	}
+	evts
+}
+
+func Snapshot(s raceHookStore) board.State fails board.StoreFailed {
+	try s.inner.Snapshot()
+}
+
+func Search(s raceHookStore, q board.SearchQuery) []board.SearchHit fails board.StoreFailed {
+	try s.inner.Search(q)
+}
+
+test TestBindGuardRefusesNonTailnet {
+	let refused = []string{
+		"0.0.0.0:8080",
+		"[::]:8080",
+		":8080",
+		"8.8.8.8:8080",
+		"192.168.1.10:8080",
+		"10.0.0.1:8080",
+		"100.63.255.254:8080",
+		"100.128.0.1:8080",
+		"[fe80::1]:8080",
+		"example.com:8080",
+		"badaddr",
+	}
+	for addr in refused {
+		let ok = ValidateBindAddr(addr) catch {
+		case BindRefused:
+			""
+		}
+		assert ok == ""
+	}
+	let allowed = []string{
+		"127.0.0.1:0",
+		"127.0.0.1:8080",
+		"127.42.0.1:9000",
+		"[::1]:8080",
+		"localhost:8080",
+		"100.64.0.1:8080",
+		"100.100.100.100:8080",
+		"100.127.255.254:8080",
+		"[fd7a:115c:a1e0::1]:8080",
+	}
+	for addr in allowed {
+		let got = ValidateBindAddr(addr) catch {
+		case BindRefused:
+			""
+		}
+		assert got != ""
+	}
+}
+
+test TestWaitHubScanRegisterRace {
+	let clock = time.NewManual(1000)
+	let raceStoreMem = memory.NewWithAdmins(board.SamplePrincipals(), 100)
+	let raceHub = NewWaitHub()
+	let raceHubReady = sync.NewLatch()
+
+	with context { time.Scheduler: clock, time.Clock: clock } {
+		let rht = task.Go() {
+			RunWaitHub(raceHub, raceHubReady)
+			0
+		}
+		sync.Await(raceHubReady)
+		let hook = raceHookStore{
+			inner:   raceStoreMem,
+			hub:     raceHub,
+			armed:   sync.NewRef(true),
+			trigger: func(st memory.Store, h WaitHub) {
+				let _ = board.Execute(st, board.PostMessage{
+					Caller:         testAlice(),
+					Board:          board.DefaultBoard,
+					Channel:        "dev",
+					Text:           "match-between-scan-and-register",
+					Labels:         Map[string, string]{},
+					NoSync:         false,
+					From:           "",
+					IdempotencyKey: "",
+				}, 500) catch {
+				case board.StoreFailed | board.StalePosition | board.Unauthenticated | board.Forbidden | board.NotFound | board.Invalid | board.Gone | board.TooLarge | board.SecretDetected | board.IdempotencyConflict | board.NewerMessage | board.RevisionConflict | board.LabelConflict | board.NotAuthor | board.NotAsker | board.ReservedLabel | board.AskClosed | board.ChannelExists | board.ChannelGranted | board.BoardNameTaken | board.BoardNotFound | board.BoardArchived | board.TaskClaimedRefusal | board.TaskAssignedRefusal | board.TaskWaitingRefusal | board.TaskBlockedRefusal | board.TaskFinished | board.AlreadyTask | board.NotBlocked | board.NotFailed | board.TaskNotOwned | board.TaskOwnerUntrusted | board.ClaimLost | board.InvalidNeeds | board.PlanTooLarge | board.NothingReady:
+					([]board.Event{}, 0)
+				}
+				let evs = st.ReadEvents(board.DefaultBoard, 0) catch {
+				case board.StoreFailed:
+					[]board.Event{}
+				}
+				if evs.Len() > 0 {
+					Publish(h, board.DefaultBoard, evs[evs.Len()-1].Seq)
+				}
+			},
+		}
+		let raceRes = WaitFor(raceHub, hook, board.DefaultBoard, 0, 0ns, func(_ board.State, ev board.Event) bool {
+			isMatchText(ev, "match")
+		}, option.None) catch {
+		case board.StoreFailed:
+			WaitStopped{Cursor: 0}
+		}
+		let gotRaceMatch = match raceRes {
+		case WaitEvent as we:
+			we.Cursor > 0
+		case WaitTimeout | WaitStopped:
+			false
+		}
+		assert gotRaceMatch
+		rht.Stop()
+	}
+}
+
+law WriterDieAndRestForOneRecovery() {
+	let clock = time.NewManual(1000)
+	let store = memory.NewWithAdmins(board.SamplePrincipals(), 100)
+	let pipe = nettest.NewPipe()
+	let srv = NewServer(DefaultConfig("127.0.0.1:0"), store, testIdentity(), clock, option.None)
+	let ready = sync.NewLatch()
+
+	with context { time.Scheduler: clock, time.Clock: clock } {
+		let st = task.Go() {
+			Serve(srv, pipe, ready, []func() needs time.Scheduler{}) catch {
+			case ServeBindRefused | ServeListenFailed | ServeInvalidLimits | ServeGaveUp:
+			}
+			0
+		}
+		if !WaitServerGeneration(srv, 1) {
+			st.Stop()
+			return false
+		}
+		let addr1 = ServerBoundAddr(srv)
+		if WriterGeneration(ServerWriter(srv)) != 1 || HubGeneration(ServerWaitHub(srv)) != 1 {
+			st.Stop()
+			return false
+		}
+
+		let body1 = mcpPostBody("p1", "dev", "durable before crash")
+		let (code1, resp1) = sendPipeHTTP(pipe, addr1, "POST", "/mcp", "Content-Type: application/json\r\nAccept: application/json\r\nTailscale-User-Login: alice@example.com\r\n", body1) catch {
+		case net.DialFailed | net.Failed:
+			(0, "")
+		}
+		if code1 != 200 || !strings.Contains(resp1, "msg_1") {
+			st.Stop()
+			return false
+		}
+
+		InjectInvariantFault(ServerWriter(srv))
+		let crashOut = WriterExecute(ServerWriter(srv), board.PostMessage{
+			Caller:         testAlice(),
+			Board:          board.DefaultBoard,
+			Channel:        "dev",
+			Text:           "triggers invariant die",
+			Labels:         Map[string, string]{},
+			NoSync:         false,
+			From:           "",
+			IdempotencyKey: "",
+		}, 300)
+		let gotClosed = match crashOut {
+		case WriterClosed:
+			true
+		case _:
+			false
+		}
+		if !gotClosed {
+			st.Stop()
+			return false
+		}
+
+		if !WaitServerGeneration(srv, 2) {
+			st.Stop()
+			return false
+		}
+		if WriterGeneration(ServerWriter(srv)) < 2 || HubGeneration(ServerWaitHub(srv)) < 2 || ServerHTTPGeneration(srv) < 2 {
+			st.Stop()
+			return false
+		}
+
+		let snap = store.Snapshot() catch {
+		case board.StoreFailed:
+			st.Stop()
+			return false
+		}
+		let durable = match snap.Messages.Get("msg_1") {
+		case option.Some[board.Message] as m:
+			m.Value.Text == "durable before crash"
+		case option.None:
+			false
+		}
+		if !durable {
+			st.Stop()
+			return false
+		}
+
+		let addr2 = ServerBoundAddr(srv)
+		let body2 = mcpPostBody("p2", "dev", "after restart")
+		let (code2, resp2) = sendPipeHTTP(pipe, addr2, "POST", "/mcp", "Content-Type: application/json\r\nAccept: application/json\r\nTailscale-User-Login: alice@example.com\r\n", body2) catch {
+		case net.DialFailed | net.Failed:
+			(0, "")
+		}
+		st.Stop()
+		code2 == 200 && strings.Contains(resp2, "msg_3")
+	}
+}
+
+// ApiWaitWakesOnAMatchingPost: a Wait over /rpc and one over /mcp, started
+// with nothing matching, park on the server's wait hub (read from its own
+// counters, WaiterCount and the registrations, not from a sleep); a post
+// that does not match wakes them, and they register again without
+// answering; a matching post answers both with its row. Every wait for a
+// counter also ends once a Wait answers, so no mutant hangs it.
+test ApiWaitWakesOnAMatchingPost {
+	let clock = time.NewManual(1000)
+	let store = memory.NewWithAdmins(board.SamplePrincipals(), 100)
+	let pipe = nettest.NewPipe()
+	let srv = NewServer(DefaultConfig("127.0.0.1:0"), store, testIdentity(), clock, option.None)
+	let ready = sync.NewLatch()
+	with context { time.Scheduler: clock, time.Clock: clock } {
+		let st = task.Go() {
+			Serve(srv, pipe, ready, []func() needs time.Scheduler{}) catch {
+			case ServeBindRefused | ServeListenFailed | ServeInvalidLimits | ServeGaveUp:
+			}
+			0
+		}
+		assert WaitServerGeneration(srv, 1)
+		let addr = ServerBoundAddr(srv)
+		let hub = ServerWaitHub(srv)
+		let rpcHdr = "Content-Type: application/json\r\nTailscale-User-Login: alice@example.com\r\n"
+		let mcpHdr = "Content-Type: application/json\r\nAccept: application/json\r\nTailscale-User-Login: alice@example.com\r\n"
+		let answered = sync.NewRef(0)
+		let viaRpc = task.Go() {
+			let (code, body) = sendPipeHTTP(pipe, addr, "POST", "/rpc", rpcHdr, rpcWaitBody("w1", "in:ops")) catch {
+			case net.DialFailed | net.Failed:
+				(0, "")
+			}
+			answered.Update(func(n int) int { n + 1 })
+			"\(code) \(body)"
+		}
+		let viaMcp = task.Go() {
+			let (code, body) = sendPipeHTTP(pipe, addr, "POST", "/mcp", mcpHdr, mcpWaitBody("w2", "in:ops")) catch {
+			case net.DialFailed | net.Failed:
+				(0, "")
+			}
+			answered.Update(func(n int) int { n + 1 })
+			"\(code) \(body)"
+		}
+		for WaiterCount(hub) < 2 && answered.Get() == 0 {
+		}
+		assert WaiterCount(hub) == 2
+		assert answered.Get() == 0
+		let parked = waiterRegistrations(hub)
+
+		let (pc, pb) = sendPipeHTTP(pipe, addr, "POST", "/rpc", rpcHdr, rpcPostBody("p1", "dev", "not for the waits")) catch {
+		case net.DialFailed | net.Failed:
+			(0, "")
+		}
+		assert pc == 200 && strings.Contains(pb, "msg_1")
+		for (waiterRegistrations(hub) < parked+2 || WaiterCount(hub) < 2) && answered.Get() == 0 {
+		}
+		assert WaiterCount(hub) == 2
+		assert answered.Get() == 0
+
+		let (mc, mb) = sendPipeHTTP(pipe, addr, "POST", "/rpc", rpcHdr, rpcPostBody("p2", "ops", "wakes the waits")) catch {
+		case net.DialFailed | net.Failed:
+			(0, "")
+		}
+		assert mc == 200 && strings.Contains(mb, "msg_2")
+		let rb = viaRpc.Wait()
+		let mcb = viaMcp.Wait()
+		st.Stop()
+		assert strings.HasPrefix(rb, "200 ") && strings.Contains(rb, "wakes the waits") && !strings.Contains(rb, "not for the waits")
+		assert strings.HasPrefix(mcb, "200 ") && strings.Contains(mcb, "wakes the waits") && !strings.Contains(mcb, "not for the waits")
+	}
+}
+
+law StepBudgetStopsRunawayRequest() {
+	let clock = time.NewManual(1000)
+	let store = memory.NewWithAdmins(board.SamplePrincipals(), 100)
+	let cfgTight = Config{..DefaultConfig("127.0.0.1:0"), RequestStepLimit: 1}
+	let srvTight = NewServer(cfgTight, store, testIdentity(), clock, option.None)
+	let writerReady = sync.NewLatch()
+	let hubReady = sync.NewLatch()
+
+	with context { time.Scheduler: clock, time.Clock: clock } {
+		let wt = task.Go() {
+			RunWriter(ServerWriter(srvTight), writerReady)
+			0
+		}
+		let ht = task.Go() {
+			RunWaitHub(ServerWaitHub(srvTight), hubReady)
+			0
+		}
+		sync.Await(writerReady)
+		sync.Await(hubReady)
+
+		let req = http.Request{
+			Method:  "POST",
+			Path:    "/mcp",
+			RawPath: "/mcp",
+			Query:   []http.Field{},
+			Header:  []http.Field{
+				http.Field{Name: "Content-Type", Value: "application/json"},
+				http.Field{Name: "Accept", Value: "application/json"},
+				loginHeader("alice@example.com"),
+			},
+			Body: http.Buffered{Text: mcpPostBody("s1", "dev", "bounded")},
+		}
+		let respTight = HandleHTTP(srvTight, req)
+		let srvNormal = Server{..srvTight, cfg: DefaultConfig("127.0.0.1:0")}
+		let respNormal = HandleHTTP(srvNormal, req)
+
+		ht.Stop()
+		wt.Stop()
+		respTight.Status == 429 && strings.Contains(respTight.Body, "step_budget_exceeded") && respNormal.Status == 200 && strings.Contains(respNormal.Body, "msg_1")
+	}
+}
+
+law HttpMcpAndRpcOverPipe() {
+	let clock = time.NewManual(1000)
+	let store = memory.NewWithAdmins(board.SamplePrincipals(), 100)
+	let pipe = nettest.NewPipe()
+	let badSrv = NewServer(DefaultConfig("0.0.0.0:8080"), store, testIdentity(), clock, option.None)
+	let badReady = sync.NewLatch()
+	let mut wasRefused = false
+	with context { time.Scheduler: clock, time.Clock: clock } {
+		Serve(badSrv, pipe, badReady, []func() needs time.Scheduler{}) catch {
+		case ServeBindRefused:
+			wasRefused = true
+		case ServeListenFailed | ServeInvalidLimits | ServeGaveUp:
+		}
+	}
+	if !wasRefused {
+		return false
+	}
+
+	let srv = NewServer(DefaultConfig("127.0.0.1:0"), store, testIdentity(), clock, option.None)
+	let ready = sync.NewLatch()
+
+	with context { time.Scheduler: clock, time.Clock: clock } {
+		let st = task.Go() {
+			Serve(srv, pipe, ready, []func() needs time.Scheduler{}) catch {
+			case ServeBindRefused | ServeListenFailed | ServeInvalidLimits | ServeGaveUp:
+			}
+			0
+		}
+		if !WaitServerGeneration(srv, 1) {
+			st.Stop()
+			return false
+		}
+		let addr = ServerBoundAddr(srv)
+
+		let (hc, hb) = sendPipeHTTP(pipe, addr, "GET", "/healthz", "", "") catch {
+		case net.DialFailed | net.Failed:
+			(0, "")
+		}
+		let mcpHdr = "Content-Type: application/json\r\nAccept: application/json\r\nTailscale-User-Login: alice@example.com\r\n"
+		let initBody = "{\"jsonrpc\":\"2.0\",\"id\":\"i1\",\"method\":\"initialize\",\"params\":{\"protocolVersion\":\"2025-06-18\",\"capabilities\":{},\"clientInfo\":{\"name\":\"t\",\"version\":\"1\"}}}"
+		let (ic, ib) = sendPipeHTTP(pipe, addr, "POST", "/mcp", mcpHdr, initBody) catch {
+		case net.DialFailed | net.Failed:
+			(0, "")
+		}
+		let listBody = "{\"jsonrpc\":\"2.0\",\"id\":\"l1\",\"method\":\"tools/list\"}"
+		let (lc, lb) = sendPipeHTTP(pipe, addr, "POST", "/mcp", mcpHdr, listBody) catch {
+		case net.DialFailed | net.Failed:
+			(0, "")
+		}
+		let postMcp = mcpPostBody("m1", "dev", "hello via mcp")
+		let (pc, pb) = sendPipeHTTP(pipe, addr, "POST", "/mcp", mcpHdr, postMcp) catch {
+		case net.DialFailed | net.Failed:
+			(0, "")
+		}
+		let rpcHdr = "Content-Type: application/json\r\nTailscale-User-Login: alice@example.com\r\n"
+		let readRpc = rpcReadBody("r1", "dev")
+		let (rc, rb) = sendPipeHTTP(pipe, addr, "POST", "/rpc", rpcHdr, readRpc) catch {
+		case net.DialFailed | net.Failed:
+			(0, "")
+		}
+		let postRpc = rpcPostBody("r2", "dev", "hello via rpc")
+		let (pc2, pb2) = sendPipeHTTP(pipe, addr, "POST", "/rpc", rpcHdr, postRpc) catch {
+		case net.DialFailed | net.Failed:
+			(0, "")
+		}
+		let readMcp = mcpReadBody("m2", "dev")
+		let (rc2, rb2) = sendPipeHTTP(pipe, addr, "POST", "/mcp", mcpHdr, readMcp) catch {
+		case net.DialFailed | net.Failed:
+			(0, "")
+		}
+		st.Stop()
+			hc == 200 && strings.Contains(hb, "\"ok\":true") &&
+			ic == 200 && strings.Contains(ib, "protocolVersion") &&
+			lc == 200 && strings.Contains(lb, "\"post\"") && strings.Contains(lb, "\"tasks-claim\"") &&
+			pc == 200 && strings.Contains(pb, "msg_1") &&
+			rc == 200 && strings.Contains(rb, "hello via mcp") &&
+			pc2 == 200 && strings.Contains(pb2, "msg_2") &&
+			rc2 == 200 && strings.Contains(rb2, "hello via mcp") && strings.Contains(rb2, "hello via rpc")
+	}
+}
+
+// outcomeText names a writer outcome for a scenario step's failure line.
+func outcomeText(o WriterOutcome) string {
+	match o {
+	case WriterCommitted as c:
+		"committed at head \(c.Head)"
+	case WriterRefused:
+		"refused"
+	case WriterStale:
+		"stale position"
+	case WriterStoreErr as e:
+		"store failed: \(e.Err.Reason)"
+	case WriterClosed as c:
+		"writer closed: \(c.Reason)"
+	}
+}
+
+// RunServeConformanceScenario drives a supervised Server through task, ask,
+// wait, and crash-recovery operations while recording conformance traces.
+// It answers "" when every step holds, else the step that refused and
+// what it saw.
+func RunServeConformanceScenario(trace TraceRecorder) string {
+	let boardClock = newManualClock(1000)
+	let sched = time.NewManual(1000)
+	let admins = board.SamplePrincipals()
+	let initial = board.InitialState(admins, 100)
+	let store = memory.NewWithAdmins(admins, 100)
+	let pipe = nettest.NewPipe()
+	let srv = NewServer(DefaultConfig("127.0.0.1:0"), store, testIdentity(), boardClock, option.Some[TraceRecorder]{trace})
+	let ready = sync.NewLatch()
+	let workerCrash = sync.NewLatch()
+	let workerRuns = sync.NewRef(0)
+	let workerBack = sync.NewLatch()
+
+	let extra = func() needs time.Scheduler {
+		let run = sync.Modify(workerRuns, func(n int) (int, int) { (n + 1, n + 1) })
+		if run == 1 {
+			sync.Await(workerCrash)
+			let t = task.Go() {
+				crashWorker("model scenario worker crash")
+				0
+			}
+			let _ = t.Wait()
+			return
+		}
+		let _ = sync.Open(workerBack)
+		let park = sync.NewLatch()
+		sync.Await(park)
+	}
+
+	let ok = with context { time.Scheduler: sched, time.Clock: boardClock } {
+		let st = task.Go() {
+			Serve(srv, pipe, ready, []func() needs time.Scheduler{extra}) catch {
+			case ServeBindRefused | ServeListenFailed | ServeInvalidLimits | ServeGaveUp:
+			}
+			0
+		}
+		if !WaitServerGeneration(srv, 1) {
+			st.Stop()
+			return "serve gen 1: listener closed"
+		}
+		let mut ackedCursors = []board.Cursor{}
+		let w = ServerWriter(srv)
+		let h = ServerWaitHub(srv)
+		let planOut = WriterExecute(w, board.CreatePlan{
+			Caller:  testAlice(),
+			Board:   board.DefaultBoard,
+			Channel: "dev",
+			Tasks:   []board.PlanTaskSpec{
+				board.PlanTaskSpec{Key: "t0", Text: "step 0", Labels: Map[string, string]{}, Needs: []string{}, For: "", NoSync: false},
+				board.PlanTaskSpec{Key: "t1", Text: "step 1", Labels: Map[string, string]{}, Needs: []string{"t0"}, For: "", NoSync: false},
+			},
+			IdempotencyKey: "",
+		}, 100)
+		match planOut {
+		case WriterCommitted as c:
+			ackedCursors = ackedCursors.Append(c.Head)
+		case _:
+			st.Stop()
+			return "planOut: " + outcomeText(planOut)
+		}
+		let claimA = WriterExecute(w, board.ClaimTask{Caller: testWorker("a"), Board: board.DefaultBoard, ID: "msg_1", LeaseMs: board.MaxLeaseMs}, 100)
+		match claimA {
+		case WriterCommitted as c:
+			ackedCursors = ackedCursors.Append(c.Head)
+		case _:
+			st.Stop()
+			return "claimA: " + outcomeText(claimA)
+		}
+		let claimB = WriterExecute(w, board.ClaimTask{Caller: testWorker("b"), Board: board.DefaultBoard, ID: "msg_1", LeaseMs: board.MaxLeaseMs}, 100)
+		match claimB {
+		case WriterRefused as r:
+			if r.Err != board.TaskClaimedRefusal {
+				st.Stop()
+				return "claimB: refused, not TaskClaimedRefusal"
+			}
+		case _:
+			st.Stop()
+			return "claimB: " + outcomeText(claimB)
+		}
+
+		let _ = sync.Open(workerCrash)
+		sync.Await(workerBack)
+		if WriterGeneration(w) != 1 || HubGeneration(h) != 1 {
+			st.Stop()
+			return "after worker crash: writer gen \(WriterGeneration(w)), hub gen \(HubGeneration(h))"
+		}
+
+		InjectInvariantFault(w)
+		let _ = WriterExecute(w, board.PostMessage{
+			Caller:         testAlice(),
+			Board:          board.DefaultBoard,
+			Channel:        "dev",
+			Text:           "crash trigger",
+			Labels:         Map[string, string]{},
+			NoSync:         false,
+			From:           "",
+			IdempotencyKey: "",
+		}, 120)
+		if !WaitServerGeneration(srv, 2) {
+			st.Stop()
+			return "serve gen 2: listener closed"
+		}
+
+		advanceManualClock(boardClock, 3601s)
+		let expOut = WriterExecute(w, board.ExpireTask{Board: board.DefaultBoard, ID: "msg_1"}, int(boardClock.Now().UnixSeconds()*1000))
+		match expOut {
+		case WriterCommitted as c:
+			ackedCursors = ackedCursors.Append(c.Head)
+		case _:
+			st.Stop()
+			return "expOut: " + outcomeText(expOut)
+		}
+
+		let staleOut = WriterExecute(w, board.CompleteTask{Caller: testWorker("a"), Board: board.DefaultBoard, ID: "msg_1", Token: 1, Result: "stale"}, 100+board.MaxLeaseMs+2)
+		match staleOut {
+		case WriterRefused as r:
+			if r.Err != board.ClaimLost {
+				st.Stop()
+				return "staleOut: refused, not ClaimLost"
+			}
+		case _:
+			st.Stop()
+			return "staleOut: " + outcomeText(staleOut)
+		}
+		let claimB2 = WriterExecute(w, board.ClaimTask{Caller: testWorker("b"), Board: board.DefaultBoard, ID: "msg_1", LeaseMs: board.MaxLeaseMs}, 100+board.MaxLeaseMs+3)
+		match claimB2 {
+		case WriterCommitted as c:
+			ackedCursors = ackedCursors.Append(c.Head)
+		case _:
+			st.Stop()
+			return "claimB2: " + outcomeText(claimB2)
+		}
+		let comp0 = WriterExecute(w, board.CompleteTask{Caller: testWorker("b"), Board: board.DefaultBoard, ID: "msg_1", Token: 2, Result: "ok"}, 100+board.MaxLeaseMs+4)
+		match comp0 {
+		case WriterCommitted as c:
+			ackedCursors = ackedCursors.Append(c.Head)
+		case _:
+			st.Stop()
+			return "comp0: " + outcomeText(comp0)
+		}
+		let claim1 = WriterExecute(w, board.ClaimTask{Caller: testWorker("a"), Board: board.DefaultBoard, ID: "msg_2", LeaseMs: board.MaxLeaseMs}, 100+board.MaxLeaseMs+5)
+		match claim1 {
+		case WriterCommitted as c:
+			ackedCursors = ackedCursors.Append(c.Head)
+		case _:
+			st.Stop()
+			return "claim1: " + outcomeText(claim1)
+		}
+		let comp1 = WriterExecute(w, board.CompleteTask{Caller: testWorker("a"), Board: board.DefaultBoard, ID: "msg_2", Token: 1, Result: "ok"}, 100+board.MaxLeaseMs+6)
+		match comp1 {
+		case WriterCommitted as c:
+			ackedCursors = ackedCursors.Append(c.Head)
+		case _:
+			st.Stop()
+			return "comp1: " + outcomeText(comp1)
+		}
+
+		let writerBeforeHubCrash = WriterGeneration(w)
+		CrashWaitHub(h)
+		if !WaitServerGeneration(srv, 3) {
+			st.Stop()
+			return "serve gen 3: listener closed"
+		}
+		if WriterGeneration(w) != writerBeforeHubCrash || HubGeneration(h) < 3 {
+			st.Stop()
+			return "after hub crash: writer gen \(WriterGeneration(w)) (was \(writerBeforeHubCrash)), hub gen \(HubGeneration(h))"
+		}
+
+		let openAsk = WriterExecute(w, board.OpenAsk{
+			Caller:         testAlice(),
+			Board:          board.DefaultBoard,
+			Channel:        "dev",
+			Thread:         "",
+			Text:           "Ship release?",
+			To:             []board.ActorID{"google:bob", "google:admin"},
+			OnlyFromAsked:  true,
+			ExpiresAt:      0,
+			IdempotencyKey: "",
+		}, 100+board.MaxLeaseMs+10)
+		let askID = match openAsk {
+		case WriterCommitted as c:
+			ackedCursors = ackedCursors.Append(c.Head)
+			let mut found = ""
+			for ev in c.Events {
+				match ev.Payload {
+				case board.AskOpened as ao:
+					found = ao.Ask.ID
+				case _:
+				}
+			}
+			found
+		case _:
+			st.Stop()
+			return "openAsk: " + outcomeText(openAsk)
+		}
+		if askID == "" {
+			st.Stop()
+			return "openAsk: no AskOpened event"
+		}
+		let rep1 = WriterExecute(w, board.ReplyMessage{
+			Caller:         testBob(),
+			Board:          board.DefaultBoard,
+			Re:             askID,
+			Text:           "yes",
+			After:          "",
+			Labels:         Map[string, string]{},
+			NoSync:         false,
+			From:           "",
+			IdempotencyKey: "",
+		}, 100+board.MaxLeaseMs+11)
+		match rep1 {
+		case WriterCommitted as c:
+			ackedCursors = ackedCursors.Append(c.Head)
+		case _:
+			st.Stop()
+			return "rep1: " + outcomeText(rep1)
+		}
+		let adminCaller = board.Caller{Principal: "google:admin", Profile: "", Role: board.Admin, Kind: board.Person, Email: "admin@example.com", Narrowing: board.NotNarrowed, Origin: board.NoOrigin, Auth: ""}
+		let rep2 = WriterExecute(w, board.ReplyMessage{
+			Caller:         adminCaller,
+			Board:          board.DefaultBoard,
+			Re:             askID,
+			Text:           "second reply",
+			After:          "",
+			Labels:         Map[string, string]{},
+			NoSync:         false,
+			From:           "",
+			IdempotencyKey: "",
+		}, 100+board.MaxLeaseMs+12)
+		match rep2 {
+		case WriterCommitted as c:
+			ackedCursors = ackedCursors.Append(c.Head)
+		case _:
+			st.Stop()
+			return "rep2: " + outcomeText(rep2)
+		}
+		let addr3 = ServerBoundAddr(srv)
+		let (rc, rb) = sendPipeHTTP(pipe, addr3, "POST", "/mcp", "Content-Type: application/json\r\nAccept: application/json\r\nTailscale-User-Login: alice@example.com\r\n", mcpReadBody("rask", "dev")) catch {
+		case net.DialFailed | net.Failed:
+			(0, "")
+		}
+		if rc != 200 || !strings.Contains(rb, "Ship release?") {
+			st.Stop()
+			return "read over http: status \(rc)"
+		}
+
+		let mkBoard = WriterExecute(w, board.CreateBoard{Caller: adminCaller, Name: "waitlog"}, 100+board.MaxLeaseMs+20)
+		match mkBoard {
+		case WriterCommitted as c:
+			if c.Events.Len() > 0 && c.Events[0].Board == "waitlog" {
+				for _ in c.Events {
+					RecordEventLogLine(trace, FormatEventLogAppend(false))
+				}
+			}
+		case _:
+			st.Stop()
+			return "mkBoard: " + outcomeText(mkBoard)
+		}
+		let firstWaitPost = WriterExecute(w, board.PostMessage{
+			Caller:         adminCaller,
+			Board:          "waitlog",
+			Channel:        "dev",
+			Text:           "skip-1",
+			Labels:         Map[string, string]{},
+			NoSync:         false,
+			From:           "",
+			IdempotencyKey: "",
+		}, 100+board.MaxLeaseMs+21)
+		let initialWaitHead = match firstWaitPost {
+		case WriterCommitted as c:
+			for _ in c.Events {
+				RecordEventLogLine(trace, FormatEventLogAppend(false))
+			}
+			c.Head
+		case _:
+			st.Stop()
+			return "firstWaitPost: " + outcomeText(firstWaitPost)
+		}
+		let beforeWaitLen = EventLogLineCount(trace)
+		let waitStep = task.Go() {
+			WaitFor(h, store, "waitlog", 0, -1ns, func(_ board.State, ev board.Event) bool {
+				isMatchText(ev, "hit")
+			}, option.Some[TraceRecorder]{Value: trace}) catch {
+			case board.StoreFailed:
+				WaitStopped{Cursor: 0}
+			}
+		}
+		AwaitEventLogLines(trace, beforeWaitLen+2)
+		let mut wantCursor = initialWaitHead + 1
+		if initialWaitHead <= 2 {
+			RecordEventLogLine(trace, FormatEventLogAppend(false))
+			let beforeNotify1 = EventLogLineCount(trace)
+			let _ = WriterExecute(w, board.PostMessage{
+				Caller:         adminCaller,
+				Board:          "waitlog",
+				Channel:        "dev",
+				Text:           "skip-2",
+				Labels:         Map[string, string]{},
+				NoSync:         false,
+				From:           "",
+				IdempotencyKey: "",
+			}, 100+board.MaxLeaseMs+22)
+			AwaitEventLogLines(trace, beforeNotify1+1)
+			wantCursor = initialWaitHead + 2
+		}
+		RecordEventLogLine(trace, FormatEventLogAppend(true))
+		let _ = WriterExecute(w, board.PostMessage{
+			Caller:         adminCaller,
+			Board:          "waitlog",
+			Channel:        "dev",
+			Text:           "hit-4",
+			Labels:         Map[string, string]{},
+			NoSync:         false,
+			From:           "",
+			IdempotencyKey: "",
+		}, 100+board.MaxLeaseMs+23)
+		let wres = waitStep.Wait()
+		let hitCursor = match wres {
+		case WaitEvent as we:
+			we.Cursor
+		case WaitTimeout | WaitStopped:
+			0
+		}
+		if hitCursor != wantCursor {
+			st.Stop()
+			return "wait hit at cursor \(hitCursor), want \(wantCursor)"
+		}
+
+		let toRes = WaitFor(h, store, "waitlog", hitCursor, 0ns, func(_ board.State, ev board.Event) bool {
+			isMatchText(ev, "hit")
+		}, option.Some[TraceRecorder]{Value: trace}) catch {
+		case board.StoreFailed:
+			WaitStopped{Cursor: 0}
+		}
+		let toOK = match toRes {
+		case WaitTimeout as wt:
+			wt.Cursor == hitCursor
+		case WaitEvent | WaitStopped:
+			false
+		}
+		if !toOK {
+			st.Stop()
+			return "zero-timeout wait did not time out at \(hitCursor)"
+		}
+
+		let snap = store.Snapshot() catch {
+		case board.StoreFailed:
+			st.Stop()
+			return "snapshot: store failed"
+		}
+		let genEvts = store.ReadEvents(board.DefaultBoard, 0) catch {
+		case board.StoreFailed:
+			st.Stop()
+			return "read default board: store failed"
+		}
+		let waitEvts = store.ReadEvents("waitlog", 0) catch {
+		case board.StoreFailed:
+			st.Stop()
+			return "read waitlog: store failed"
+		}
+		for cur in ackedCursors {
+			if cur > genEvts.Len() {
+				st.Stop()
+				return "acked cursor \(cur) past the log (\(genEvts.Len()))"
+			}
+		}
+		let mut all = []board.Event{}
+		for e in genEvts {
+			all = all.Append(e)
+		}
+		for e in waitEvts {
+			all = all.Append(e)
+		}
+		let folded = board.Fold(initial, all)
+		st.Stop()
+		if snap == folded { "" } else { "fold of the logs differs from the snapshot" }
+	}
+	ok
+}
+
+// serveClaimOf is the claim of msg_1 that the worker with profile decides
+// on snap, with a lease drawn into 1..board.MaxLeaseMs.
+func serveClaimOf(snap board.State, profile string, lease int) []board.Event {
+	let ms = 1 + ((lease%board.MaxLeaseMs)+board.MaxLeaseMs)%board.MaxLeaseMs
+	board.Decide(snap, board.ClaimTask{Caller: testWorker(profile), Board: board.DefaultBoard, ID: "msg_1", LeaseMs: ms}, 210) catch {
+	case _:
+		[]board.Event{}
+	}
+}
+
+// TestClaimRaceExploreOneWinner: two claimers read one version of the
+// board through the server's store (WriterStore) and each decides a claim
+// of the same task; the first to write wins, and the second, which
+// arrived between the first's read and its write, is told StalePosition,
+// never that it won, whatever leases they ask.
+law TestClaimRaceExploreOneWinner(leaseA int, leaseB int) {
+	let store = memory.NewWithAdmins(board.SamplePrincipals(), 100)
+	let writer = NewWriter(store, NewWaitHub(), option.None)
+	let writerReady = sync.NewLatch()
+	let wt = task.Go() {
+		RunWriter(writer, writerReady)
+		0
+	}
+	sync.Await(writerReady)
+	let created = match WriterExecute(writer, board.CreateTask{
+		Caller:         testAlice(),
+		Board:          board.DefaultBoard,
+		Channel:        "dev",
+		Thread:         "",
+		Text:           "race task",
+		Labels:         Map[string, string]{},
+		Needs:          []board.MessageID{},
+		For:            "",
+		Claim:          false,
+		LeaseMs:        0,
+		NoSync:         false,
+		IdempotencyKey: "",
+	}, 200) {
+	case WriterCommitted:
+		true
+	case _:
+		false
+	}
+	let ws = NewWriterStore(writer)
+	let snap = ws.Snapshot() catch {
+	case board.StoreFailed:
+		wt.Stop()
+		return false
+	}
+	let claimA = serveClaimOf(snap, "a", leaseA)
+	let claimB = serveClaimOf(snap, "b", leaseB)
+	let mut aWon = true
+	let _ = ws.Commit(snap.Version, claimA) catch {
+	case board.StalePosition | board.StoreFailed:
+		aWon = false
+		[]board.Event{}
+	}
+	let mut bStale = false
+	let _ = ws.Commit(snap.Version, claimB) catch {
+	case board.StalePosition:
+		bStale = true
+		[]board.Event{}
+	case board.StoreFailed:
+		[]board.Event{}
+	}
+	wt.Stop()
+	created && claimA.Len() > 0 && claimB.Len() > 0 && aWon && bStale
+}
+
+// servePostOther posts a message that matches no wait of
+// TestServeAgreesWithModel and publishes its head on hub; it answers the
+// head.
+func servePostOther(store memory.Store, hub WaitHub, i int) board.Cursor {
+	let (_, head) = board.Execute(store, board.PostMessage{
+		Caller:         testAlice(),
+		Board:          board.DefaultBoard,
+		Channel:        "dev",
+		Text:           "other \(i)",
+		Labels:         Map[string, string]{},
+		NoSync:         false,
+		From:           "",
+		IdempotencyKey: "",
+	}, 300) catch {
+	case _:
+		([]board.Event{}, 0)
+	}
+	Publish(hub, board.DefaultBoard, head)
+	head
+}
+
+// TestServeAgreesWithModel: a wait on the hub with a timeout, over a log
+// whose events match none of it (some there before it scanned, some
+// appended while it waits), times out at the position it reached, the
+// last of those events, never back at its cursor: the Timeout step of
+// models/eventlog.Design, on the blocking path the recorded scenario of
+// TestServeWaitConformsToTheEventLogModel never times out on.
+law TestServeAgreesWithModel(before int, during int) {
+	let nBefore = ((before % 3) + 3) % 3
+	let nDuring = ((during % 3) + 3) % 3
+	let store = memory.NewWithAdmins(board.SamplePrincipals(), 100)
+	let hub = NewWaitHub()
+	let hubReady = sync.NewLatch()
+	let ht = task.Go() {
+		RunWaitHub(hub, hubReady)
+		0
+	}
+	sync.Await(hubReady)
+	let mut last = 0
+	for i in 0..nBefore {
+		last = servePostOther(store, hub, i)
+	}
+	let clock = time.NewManual(1000)
+	let trace = NewTraceRecorder()
+	let got = with context { time.Scheduler: clock, time.Clock: clock } {
+		let waiter = task.Go() {
+			WaitFor(hub, store, board.DefaultBoard, 0, 5s, func(_ board.State, ev board.Event) bool {
+				isMatchText(ev, "needle")
+			}, option.Some[TraceRecorder]{Value: trace}) catch {
+			case board.StoreFailed:
+				WaitStopped{Cursor: -1}
+			}
+		}
+		AwaitEventLogLines(trace, 2)
+		for i in 0..nDuring {
+			last = servePostOther(store, hub, nBefore+i)
+		}
+		clock.Advance(5s)
+		match waiter.Wait() {
+		case WaitTimeout as t:
+			t.Cursor
+		case WaitEvent | WaitStopped:
+			-1
+		}
+	}
+	ht.Stop()
+	got == last
+}
+
+// servePostText posts text on the default board and publishes its head on
+// hub; it answers the head.
+func servePostText(store memory.Store, hub WaitHub, text string) board.Cursor {
+	let (_, head) = board.Execute(store, board.PostMessage{
+		Caller:         testAlice(),
+		Board:          board.DefaultBoard,
+		Channel:        "dev",
+		Text:           text,
+		Labels:         Map[string, string]{},
+		NoSync:         false,
+		From:           "",
+		IdempotencyKey: "",
+	}, 300) catch {
+	case _:
+		([]board.Event{}, 0)
+	}
+	Publish(hub, board.DefaultBoard, head)
+	head
+}
+
+// TestWaitHubExploreNothingMissedNothingTwice: two to four waits parked on
+// the hub at one cursor (each settled on its wake before anything is
+// appended), then k posts that match none of them and one that matches:
+// every wait answers that post as soon as it is published (no time
+// passes), none times out, and a wait from the cursor
+// it answered finds nothing more. So no parked waiter misses the post and
+// none gets it twice (models/eventlog.Design, NothingMissedNothingTwice).
+law TestWaitHubExploreNothingMissedNothingTwice(waiters int, others int) {
+	let n = 2 + ((waiters%3)+3)%3
+	let k = ((others % 3) + 3) % 3
+	let store = memory.NewWithAdmins(board.SamplePrincipals(), 100)
+	let hub = NewWaitHub()
+	let hubReady = sync.NewLatch()
+	let ht = task.Go() {
+		RunWaitHub(hub, hubReady)
+		0
+	}
+	sync.Await(hubReady)
+	let clock = time.NewManual(1000)
+	let trace = NewTraceRecorder()
+	let answers = sync.NewRef([]board.Cursor{})
+	let needle = func(_ board.State, ev board.Event) bool { isMatchText(ev, "needle") }
+	let ok = with context { time.Scheduler: clock, time.Clock: clock } {
+		let mut parked = []task.Task[int]{}
+		for _ in 0..n {
+			let w = task.Go() {
+				let c = match WaitFor(hub, store, board.DefaultBoard, 0, 5s, needle, option.Some[TraceRecorder]{Value: trace}) catch {
+				case board.StoreFailed:
+					WaitStopped{Cursor: -1}
+				} {
+				case WaitEvent as e:
+					e.Cursor
+				case WaitTimeout | WaitStopped:
+					-1
+				}
+				answers.Update(func(xs []board.Cursor) []board.Cursor { xs.Append(c) })
+				0
+			}
+			parked = parked.Append(w)
+		}
+		AwaitEventLogLines(trace, 2*n)
+		clock.Advance(0s)
+		for i in 0..k {
+			let _ = servePostText(store, hub, "other \(i)")
+		}
+		let head = servePostText(store, hub, "needle")
+		clock.Advance(0s)
+		let answeredAtOnce = answers.Get().Len()
+		clock.Advance(5s)
+		for parked.Len() > 0 {
+			let last = parked.Len() - 1
+			let w, rest = slices.Take(parked, last)
+			parked = rest
+			let _ = w.Wait()
+		}
+		let mut all = answeredAtOnce == n && answers.Get().Len() == n
+		for c in answers.Get() {
+			all = all && c == head
+		}
+		let again = WaitFor(hub, store, board.DefaultBoard, head, 0ns, needle, option.None) catch {
+		case board.StoreFailed:
+			WaitStopped{Cursor: -1}
+		}
+		match again {
+		case WaitTimeout as t:
+			all && t.Cursor == head
+		case WaitEvent | WaitStopped:
+			false
+		}
+	}
+	ht.Stop()
+	ok
+}

@@ -1,0 +1,552 @@
+// Package sigv4 implements pure-Ergo AWS Signature Version 4 canonical request
+// construction, header/query/URI normalization, SHA-256 payload hashing,
+// 4-step HMAC-SHA256 signing key derivation, and request signing.
+
+import github.com/cevr/ergo/modules/aws/aws
+import hex
+import hmac
+import http
+import option
+import sha256
+import slices
+import strings
+import time
+
+let upperHexDigits = "0123456789ABCDEF"
+let amzDateLayout = time.Custom{"20060102T150405Z"}
+let dateStampLayout = time.Custom{"20060102"}
+
+// Credentials holds AWS access credentials and an optional temporary session token.
+type Credentials {
+	AccessKeyID     string,
+	SecretAccessKey string,
+	SessionToken    option.Option[string],
+}
+
+// Signer is an aws.Signer provider that signs HTTP requests with AWS SigV4.
+type Signer {
+	Creds   Credentials,
+	Region  string,
+	Service string,
+	Host    string,
+	Now     time.Time,
+} implements aws.Signer
+
+// Sign implements aws.Signer by adding Host (when configured and absent) and
+// signing the request with AWS SigV4.
+func Sign(s Signer, r http.Request) http.Request {
+	let req = if s.Host != "" && http.Header(r.Header, "host") == option.None {
+		http.Request{..r, Header: r.Header.Append(http.Field{Name: "Host", Value: s.Host})}
+	} else {
+		r
+	}
+	SignRequest(req, s.Creds, s.Region, s.Service, s.Now)
+}
+
+func isUnreserved(c byte) bool {
+		(c >= 'A' && c <= 'Z') ||
+		(c >= 'a' && c <= 'z') ||
+		(c >= '0' && c <= '9') ||
+		c == '-' || c == '_' || c == '.' || c == '~'
+}
+
+func isHeaderSpace(c byte) bool {
+	c == ' ' || c == '\t' || c == '\r' || c == '\n'
+}
+
+func compareBytes(a string, b string) int {
+	if a < b {
+		-1
+	} else if a > b {
+		1
+	} else {
+		0
+	}
+}
+
+// UriEncode encodes s per AWS SigV4 RFC 3986 rules: unreserved bytes
+// (A-Za-z0-9-_.~) stay literal, '/' stays literal when !encodeSlash, and all
+// other bytes are encoded as uppercase %XX.
+func UriEncode(s string, encodeSlash bool) string {
+	let mut out = MakeSlice[byte](s.Len())
+	for i in 0..s.Len() {
+		let c = s[i]
+		if isUnreserved(c) || (c == '/' && !encodeSlash) {
+			out = out.Append(c)
+		} else {
+			out = out.Append('%')
+			out = out.Append(upperHexDigits[int(c>>4)])
+			out = out.Append(upperHexDigits[int(c&15)])
+		}
+	}
+	out.Text()
+}
+
+func normalizePercentEncoding(path string) string {
+	let mut out = MakeSlice[byte](path.Len())
+	let mut i = 0
+	for i < path.Len() {
+		let c = path[i]
+		if c == '%' && i+2 < path.Len() {
+			let d1 = hex.Digit(path[i+1])
+			let d2 = hex.Digit(path[i+2])
+			if d1 >= 0 && d2 >= 0 {
+				let decoded = byte(d1*16 + d2)
+				if isUnreserved(decoded) {
+					out = out.Append(decoded)
+				} else {
+					out = out.Append('%')
+					out = out.Append(upperHexDigits[int(decoded>>4)])
+					out = out.Append(upperHexDigits[int(decoded&15)])
+				}
+				i = i + 3
+				continue
+			}
+		}
+		if isUnreserved(c) || c == '/' {
+			out = out.Append(c)
+		} else {
+			out = out.Append('%')
+			out = out.Append(upperHexDigits[int(c>>4)])
+			out = out.Append(upperHexDigits[int(c&15)])
+		}
+		i = i + 1
+	}
+	out.Text()
+}
+
+// CanonicalURI normalizes dot segments and redundant slashes in path and applies
+// idempotent RFC 3986 percent-encoding while preserving '/' separators.
+func CanonicalURI(path string) string {
+	if path == "" {
+		return "/"
+	}
+	let encoded = normalizePercentEncoding(path)
+	let trailingSlash = strings.HasSuffix(encoded, "/") ||
+		strings.HasSuffix(encoded, "/.") ||
+		strings.HasSuffix(encoded, "/..") ||
+		encoded == "." ||
+		encoded == ".."
+	let mut stack = []string{}
+	for seg in strings.Split(encoded, "/") {
+		match seg {
+		case "" | ".":
+		case "..":
+			if stack.Len() > 0 {
+				stack = stack[0 : stack.Len()-1]
+			}
+		case _:
+			stack = stack.Append(seg)
+		}
+	}
+	if stack.Len() == 0 {
+		return "/"
+	}
+	let joined = "/" + strings.Join(stack, "/")
+	if trailingSlash {
+		joined + "/"
+	} else {
+		joined
+	}
+}
+
+// URIPathEncodingIdempotent: normalizing and encoding a URI path a second time
+// changes nothing.
+law URIPathEncodingIdempotent(path string) {
+	let once = CanonicalURI(path)
+	CanonicalURI(once) == once
+}
+
+type queryPair { name string, value string }
+
+func compareQueryPair(a queryPair, b queryPair) int {
+	let c = compareBytes(a.name, b.name)
+	if c != 0 {
+		return c
+	}
+	compareBytes(a.value, b.value)
+}
+
+// CanonicalQueryString URI-encodes query keys and values, sorts pairs by
+// encoded name then encoded value, and formats them as key=value joined by '&'.
+func CanonicalQueryString(query []http.Field) string {
+	if query.Len() == 0 {
+		return ""
+	}
+	let mut pairs = []queryPair{}
+	for f in query {
+		pairs = pairs.Append(queryPair{
+			name:  UriEncode(f.Name, true),
+			value: UriEncode(f.Value, true),
+		})
+	}
+	let sorted = slices.SortStableFunc(pairs, compareQueryPair)
+	let mut parts = []string{}
+	for p in sorted {
+		parts = parts.Append(p.name + "=" + p.value)
+	}
+	strings.Join(parts, "&")
+}
+
+func normalizeHeaderValue(s string) string {
+	let mut start = 0
+	for start < s.Len() && isHeaderSpace(s[start]) {
+		start = start + 1
+	}
+	let mut end = s.Len()
+	for end > start && isHeaderSpace(s[end-1]) {
+		end = end - 1
+	}
+	let mut out = MakeSlice[byte](end - start)
+	let mut inQuotes = false
+	let mut prevSpace = false
+	let mut escaped = false
+	for i in start..end {
+		let c = s[i]
+		if inQuotes {
+			out = out.Append(c)
+			if escaped {
+				escaped = false
+			} else if c == '\\' {
+				escaped = true
+			} else if c == '"' {
+				inQuotes = false
+			}
+			prevSpace = false
+		} else if isHeaderSpace(c) {
+			if !prevSpace {
+				out = out.Append(' ')
+				prevSpace = true
+			}
+		} else {
+			if c == '"' {
+				inQuotes = true
+			}
+			out = out.Append(c)
+			prevSpace = false
+		}
+	}
+	out.Text()
+}
+
+func compareFieldName(a http.Field, b http.Field) int {
+	compareBytes(a.Name, b.Name)
+}
+
+func canonicalHeadersAndSigned(headers []http.Field) (string, string) {
+	let mut normalized = []http.Field{}
+	for f in headers {
+		let name = strings.ToLower(strings.TrimSpace(f.Name))
+		if name != "" {
+			normalized = normalized.Append(http.Field{
+				Name:  name,
+				Value: normalizeHeaderValue(f.Value),
+			})
+		}
+	}
+	if normalized.Len() == 0 {
+		return ("", "")
+	}
+	let sorted = slices.SortStableFunc(normalized, compareFieldName)
+	let mut names = []string{}
+	let mut values = []string{}
+	for f in sorted {
+		let n = names.Len()
+		if n > 0 && names[n-1] == f.Name {
+			values[n-1] = values[n-1] + "," + f.Value
+		} else {
+			names = names.Append(f.Name)
+			values = values.Append(f.Value)
+		}
+	}
+	let mut canon = ""
+	for i in 0..names.Len() {
+		canon = canon + names[i] + ":" + values[i] + "\n"
+	}
+	(canon, strings.Join(names, ";"))
+}
+
+// CanonicalHeaders formats normalized, sorted, comma-merged HTTP headers.
+func CanonicalHeaders(headers []http.Field) string {
+	let canon, _ = canonicalHeadersAndSigned(headers)
+	canon
+}
+
+// SignedHeaders returns the semicolon-delimited sorted lowercase header names.
+func SignedHeaders(headers []http.Field) string {
+	let _, signed = canonicalHeadersAndSigned(headers)
+	signed
+}
+
+// HashSHA256Hex returns the lowercase hexadecimal SHA-256 digest of s.
+func HashSHA256Hex(s string) string { hex.Encode(sha256.Sum(s)) }
+
+// PayloadHash returns the lowercase hexadecimal SHA-256 digest of body.
+func PayloadHash(body http.Body) string {
+	let payload = match body {
+	case http.Buffered as b:
+		b.Text
+	case http.BodyTooLarge | http.BodyReadFailed:
+		""
+	}
+	HashSHA256Hex(payload)
+}
+
+// CanonicalRequestParts builds the AWS SigV4 canonical request from its parts.
+func CanonicalRequestParts(method string, rawPath string, query []http.Field, headers []http.Field, payloadHash string) string {
+	let canonHeaders, signedHeaders = canonicalHeadersAndSigned(headers)
+		method + "\n" +
+		CanonicalURI(rawPath) + "\n" +
+		CanonicalQueryString(query) + "\n" +
+		canonHeaders + "\n" +
+		signedHeaders + "\n" +
+		payloadHash
+}
+
+// CanonicalRequest builds the AWS SigV4 canonical request for req.
+func CanonicalRequest(req http.Request) string {
+	let path = if req.RawPath != "" { req.RawPath } else { req.Path }
+	CanonicalRequestParts(req.Method, path, req.Query, req.Header, PayloadHash(req.Body))
+}
+
+// HeaderOrderInvariance: permuting distinct headers and varying header name
+// casing or surrounding whitespace leaves CanonicalRequest and the
+// Authorization signature invariant.
+law HeaderOrderInvariance(method string, path string, host string, ct string, meta string, body string, rawSec int64) {
+	let sec = (rawSec%2000000000 + 2000000000) % 2000000000
+	let now = time.Unix(sec, 0)
+	let amzDate = time.Format(now, amzDateLayout)
+	let h1 = http.Field{Name: "Host", Value: host}
+	let h2 = http.Field{Name: "X-Amz-Date", Value: amzDate}
+	let h3 = http.Field{Name: "Content-Type", Value: ct}
+	let h4 = http.Field{Name: "X-Amz-Meta-Note", Value: meta}
+	let h1Upper = http.Field{Name: "HOST", Value: "  " + host + "  "}
+	let h3Lower = http.Field{Name: "content-type", Value: ct}
+	let creds = Credentials{AccessKeyID: "AKIDEXAMPLE", SecretAccessKey: "secret", SessionToken: option.None}
+	let r1 = http.Request{Method: method, Path: path, RawPath: path, Query: []http.Field{}, Header: []http.Field{h1, h2, h3, h4}, Body: http.Buffered{body}}
+	let r2 = http.Request{Method: method, Path: path, RawPath: path, Query: []http.Field{}, Header: []http.Field{h4, h2, h3Lower, h1Upper}, Body: http.Buffered{body}}
+	let s1 = SignRequest(r1, creds, "us-east-1", "s3", now)
+	let s2 = SignRequest(r2, creds, "us-east-1", "s3", now)
+		CanonicalRequest(r1) == CanonicalRequest(r2) &&
+		http.Header(s1.Header, "Authorization") == http.Header(s2.Header, "Authorization")
+}
+
+// CredentialScope returns the AWS SigV4 credential scope string.
+func CredentialScope(date string, region string, service string) string {
+	date + "/" + region + "/" + service + "/aws4_request"
+}
+
+// StringToSign constructs the AWS SigV4 string to sign.
+func StringToSign(amzDate string, scope string, canonicalReq string) string {
+	"AWS4-HMAC-SHA256\n" + amzDate + "\n" + scope + "\n" + HashSHA256Hex(canonicalReq)
+}
+
+// SigningKey derives the 32-byte AWS SigV4 signing key via the 4-step
+// HMAC-SHA256 chain: AWS4+secret -> date -> region -> service -> aws4_request.
+func SigningKey(secret string, date string, region string, service string) string {
+	let kDate = hmac.Sum(hmac.SHA256, "AWS4"+secret, date)
+	let kRegion = hmac.Sum(hmac.SHA256, kDate, region)
+	let kService = hmac.Sum(hmac.SHA256, kRegion, service)
+	hmac.Sum(hmac.SHA256, kService, "aws4_request")
+}
+
+// Signature computes the lowercase hexadecimal AWS SigV4 signature.
+func Signature(signingKey string, stringToSign string) string {
+	hex.Encode(hmac.Sum(hmac.SHA256, signingKey, stringToSign))
+}
+
+// SignRequest ensures X-Amz-Date (and X-Amz-Security-Token when present) are
+// set and appends the AWS SigV4 Authorization header to req.
+func SignRequest(req http.Request, creds Credentials, region string, service string, now time.Time) http.Request {
+	let amzDate = match http.Header(req.Header, "x-amz-date") {
+	case option.Some{v}:
+		v
+	case option.None:
+		time.Format(now, amzDateLayout)
+	}
+	let dateStamp = if amzDate.Len() >= 8 { amzDate[0:8] } else { time.Format(now, dateStampLayout) }
+	let mut headers = req.Header
+	if http.Header(headers, "x-amz-date") == option.None {
+		headers = headers.Append(http.Field{Name: "X-Amz-Date", Value: amzDate})
+	}
+	match creds.SessionToken {
+	case option.Some{tok}:
+		if http.Header(headers, "x-amz-security-token") == option.None {
+			headers = headers.Append(http.Field{Name: "X-Amz-Security-Token", Value: tok})
+		}
+	case option.None:
+	}
+	let mut headersToSign = []http.Field{}
+	for f in headers {
+		if !strings.EqualFold(f.Name, "authorization") {
+			headersToSign = headersToSign.Append(f)
+		}
+	}
+	let path = if req.RawPath != "" { req.RawPath } else { req.Path }
+	let canonReq = CanonicalRequestParts(req.Method, path, req.Query, headersToSign, PayloadHash(req.Body))
+	let scope = CredentialScope(dateStamp, region, service)
+	let sts = StringToSign(amzDate, scope, canonReq)
+	let key = SigningKey(creds.SecretAccessKey, dateStamp, region, service)
+	let sig = Signature(key, sts)
+	let _, signedHeaders = canonicalHeadersAndSigned(headersToSign)
+	let auth = "AWS4-HMAC-SHA256 Credential=" +
+		creds.AccessKeyID + "/" + scope +
+		", SignedHeaders=" + signedHeaders +
+		", Signature=" + sig
+	http.Request{..req, Header: headers.Append(http.Field{Name: "Authorization", Value: auth})}
+}
+
+// SignatureDeterministicAndTamperSensitive: signing the same request twice
+// produces the same Authorization header, and changing method, path, query,
+// headers, body, secret, region, service, or timestamp changes it.
+law SignatureDeterministicAndTamperSensitive(method string, path string, qVal string, hVal string, body string, secret string, region string, service string, rawSec int64) {
+	let sec = (rawSec%2000000000 + 2000000000) % 2000000000
+	let now = time.Unix(sec, 0)
+	let creds = Credentials{AccessKeyID: "AKIDEXAMPLE", SecretAccessKey: secret, SessionToken: option.None}
+	let m = if method == "" { "GET" } else { method }
+	let req = http.Request{
+		Method:  m,
+		Path:    path,
+		RawPath: path,
+		Query:   []http.Field{http.Field{Name: "k", Value: qVal}},
+		Header:  []http.Field{
+			http.Field{Name: "Host", Value: "example.amazonaws.com"},
+			http.Field{Name: "X-Custom", Value: hVal},
+		},
+		Body: http.Buffered{body},
+	}
+	let s1 = SignRequest(req, creds, region, service, now)
+	let s2 = SignRequest(req, creds, region, service, now)
+	let auth1 = http.Header(s1.Header, "Authorization")
+	let auth2 = http.Header(s2.Header, "Authorization")
+	let diffMethod = SignRequest(http.Request{..req, Method: m + "X"}, creds, region, service, now)
+	let diffPath = SignRequest(http.Request{..req, RawPath: CanonicalURI(path) + "x"}, creds, region, service, now)
+	let diffQuery = SignRequest(http.Request{..req, Query: []http.Field{http.Field{Name: "k", Value: qVal + "x"}}}, creds, region, service, now)
+	let diffHeader = SignRequest(http.Request{..req, Header: []http.Field{
+		http.Field{Name: "Host", Value: "example.amazonaws.com"},
+		http.Field{Name: "X-Custom", Value: hVal + "x"},
+	}}, creds, region, service, now)
+	let diffBody = SignRequest(http.Request{..req, Body: http.Buffered{body + "x"}}, creds, region, service, now)
+	let diffSecret = SignRequest(req, Credentials{..creds, SecretAccessKey: secret + "x"}, region, service, now)
+	let diffRegion = SignRequest(req, creds, region+"x", service, now)
+	let diffService = SignRequest(req, creds, region, service+"x", now)
+	let diffTime = SignRequest(req, creds, region, service, now.Add(1s))
+		auth1 != option.None &&
+		auth1 == auth2 &&
+		http.Header(diffMethod.Header, "Authorization") != auth1 &&
+		http.Header(diffPath.Header, "Authorization") != auth1 &&
+		http.Header(diffQuery.Header, "Authorization") != auth1 &&
+		http.Header(diffHeader.Header, "Authorization") != auth1 &&
+		http.Header(diffBody.Header, "Authorization") != auth1 &&
+		http.Header(diffSecret.Header, "Authorization") != auth1 &&
+		http.Header(diffRegion.Header, "Authorization") != auth1 &&
+		http.Header(diffService.Header, "Authorization") != auth1 &&
+		http.Header(diffTime.Header, "Authorization") != auth1
+}
+
+// OfficialSigV4TestVectors verifies SignRequest, CanonicalRequest,
+// StringToSign, and SigningKey against official AWS SigV4 test-suite vectors.
+test OfficialSigV4TestVectors {
+	let creds = Credentials{
+		AccessKeyID:     "AKIDEXAMPLE",
+		SecretAccessKey: "wJalrXUtnFEMI/K7MDENG+bPxRfiCYEXAMPLEKEY",
+		SessionToken:    option.None,
+	}
+	let t = time.Unix(1440938160, 0) // 2015-08-30T12:36:00Z
+
+	// 1. Official AWS SigV4 test suite: get-vanilla
+	let getVanilla = http.Request{
+		Method:  "GET",
+		Path:    "/",
+		RawPath: "/",
+		Query:   []http.Field{},
+		Header:  []http.Field{
+			http.Field{Name: "Host", Value: "example.amazonaws.com"},
+			http.Field{Name: "X-Amz-Date", Value: "20150830T123600Z"},
+		},
+		Body: http.Buffered{""},
+	}
+	let signedVanilla = SignRequest(getVanilla, creds, "us-east-1", "service", t)
+	assert http.Header(signedVanilla.Header, "Authorization") == option.Some{
+		"AWS4-HMAC-SHA256 Credential=AKIDEXAMPLE/20150830/us-east-1/service/aws4_request, SignedHeaders=host;x-amz-date, Signature=5fa00fa31553b73ebf1942676e86291e8372ff2a2260956d9b8aae1d763fbf31",
+	}
+
+	// 2. Official AWS SigV4 docs example: IAM ListUsers (SigningKey + Signature)
+	let iamKey = SigningKey(creds.SecretAccessKey, "20150830", "us-east-1", "iam")
+	assert hex.Encode(iamKey) == "c4afb1cc5771d871763a393e44b703571b55cc28424d1a5e86da6ed3c154a4b9"
+	let iamReq = http.Request{
+		Method:  "GET",
+		Path:    "/",
+		RawPath: "/",
+		Query:   []http.Field{
+			http.Field{Name: "Version", Value: "2010-05-08"},
+			http.Field{Name: "Action", Value: "ListUsers"},
+		},
+		Header: []http.Field{
+			http.Field{Name: "X-Amz-Date", Value: "20150830T123600Z"},
+			http.Field{Name: "Host", Value: "iam.amazonaws.com"},
+			http.Field{Name: "Content-Type", Value: "application/x-www-form-urlencoded; charset=utf-8"},
+		},
+		Body: http.Buffered{""},
+	}
+	let signedIam = SignRequest(iamReq, creds, "us-east-1", "iam", t)
+	assert http.Header(signedIam.Header, "Authorization") == option.Some{
+		"AWS4-HMAC-SHA256 Credential=AKIDEXAMPLE/20150830/us-east-1/iam/aws4_request, SignedHeaders=content-type;host;x-amz-date, Signature=5d672d79c15b13162d9279b0855cfba6789a8edb4c82c400e06b5924a6f2b5d7",
+	}
+
+	// 3. Official AWS SigV4 test suite: header trim, quoted spaces, and duplicate keys
+	let hdrs = []http.Field{
+		http.Field{Name: "My-Header1", Value: "    a   b   c "},
+		http.Field{Name: "My-Header2", Value: "  \"a   b   c\"  "},
+		http.Field{Name: "My-Header1", Value: "d"},
+		http.Field{Name: "Host", Value: "example.amazonaws.com"},
+	}
+	assert CanonicalHeaders(hdrs) == "host:example.amazonaws.com\nmy-header1:a b c,d\nmy-header2:\"a   b   c\"\n"
+	assert SignedHeaders(hdrs) == "host;my-header1;my-header2"
+
+	// 4. Official AWS SigV4 test suite: query sorting by encoded name then value
+	let q = []http.Field{
+		http.Field{Name: "Param2", Value: "value2"},
+		http.Field{Name: "Param1", Value: "value2"},
+		http.Field{Name: "Param1", Value: "value1"},
+		http.Field{Name: "a/b", Value: "c d"},
+	}
+	assert CanonicalQueryString(q) == "Param1=value1&Param1=value2&Param2=value2&a%2Fb=c%20d"
+
+	// 5. Official AWS SigV4 test suite: URI path normalization and uppercase hex encoding
+	assert CanonicalURI("") == "/"
+	assert CanonicalURI("//foo//bar") == "/foo/bar"
+	assert CanonicalURI("/./foo/.") == "/foo/"
+	assert CanonicalURI("/foo/bar/../../baz") == "/baz"
+	assert CanonicalURI("/example space/") == "/example%20space/"
+	assert UriEncode("/a b", true) == "%2Fa%20b"
+
+	// 6. Non-empty POST payload hashing and Signer with SessionToken
+	let postBody = "Action=ListUsers&Version=2010-05-08"
+	assert PayloadHash(http.Buffered{postBody}) == "b6359072c78d70ebee1e81adcbab4f01bf2c23245fa365ef83fe8f1f955085e2"
+	let tempCreds = Credentials{
+		AccessKeyID:     creds.AccessKeyID,
+		SecretAccessKey: creds.SecretAccessKey,
+		SessionToken:    option.Some{"session-tok"},
+	}
+	let signer = Signer{
+		Creds:   tempCreds,
+		Region:  "us-east-1",
+		Service: "iam",
+		Host:    "iam.amazonaws.com",
+		Now:     t,
+	}
+	let rawPost = http.Request{
+		Method:  "POST",
+		Path:    "/",
+		RawPath: "/",
+		Query:   []http.Field{},
+		Header:  []http.Field{},
+		Body:    http.Buffered{postBody},
+	}
+	let signedPost = signer.Sign(rawPost)
+	assert http.Header(signedPost.Header, "Host") == option.Some{"iam.amazonaws.com"}
+	assert http.Header(signedPost.Header, "X-Amz-Date") == option.Some{"20150830T123600Z"}
+	assert http.Header(signedPost.Header, "X-Amz-Security-Token") == option.Some{"session-tok"}
+	assert http.Header(signedPost.Header, "Authorization") != option.None
+}

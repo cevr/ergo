@@ -1,0 +1,4009 @@
+{
+  "issues": [
+    {
+      "assignees": [],
+      "blockedBy": [],
+      "bodySha256": "9b7264f2466cc28d00c7d13f253e76ccddf93a47c861bd4902077aedab977a68",
+      "labels": [
+        "wayfinder:map"
+      ],
+      "number": 1,
+      "parent": null,
+      "state": "open",
+      "stateReason": null,
+      "title": "Ergo: Effect's guarantees, checked by the compiler, in plain Go",
+      "updatedAt": "2026-10-28T16:44:38Z",
+      "url": "https://github.com/cevr/ergo/issues/1"
+    },
+    {
+      "assignees": [],
+      "blockedBy": [
+        3,
+        57,
+        162
+      ],
+      "bodySha256": "b0955cc67422902c8795bfa35372303d74846f7263a56e3f38656d23767c771a",
+      "labels": [
+        "implementation:spec",
+        "wayfinder:task"
+      ],
+      "number": 2,
+      "parent": 1,
+      "state": "closed",
+      "stateReason": "not_planned",
+      "title": "Machine runtime and statecharts: virtual runtime, regions, lifetimes, law fixtures, guide",
+      "updatedAt": "2026-10-28T16:42:03Z",
+      "url": "https://github.com/cevr/ergo/issues/2"
+    },
+    {
+      "assignees": [],
+      "blockedBy": [
+        46,
+        196
+      ],
+      "bodySha256": "f3991f61f45eb15031b8699ac1adfcebc86e515032c9ae129519738ae2835401",
+      "labels": [
+        "implementation:task",
+        "wayfinder:task"
+      ],
+      "number": 3,
+      "parent": 2,
+      "state": "closed",
+      "stateReason": "not_planned",
+      "title": "Sketch `machine`: checker, plan value, direct step lowering",
+      "updatedAt": "2026-10-28T16:41:23Z",
+      "url": "https://github.com/cevr/ergo/issues/3"
+    },
+    {
+      "assignees": [],
+      "blockedBy": [
+        47,
+        198
+      ],
+      "bodySha256": "09d8c1c2a76ed3d1a22ad2c8be797ed0ea79a259e5a43b4812ea9c78838c1814",
+      "labels": [
+        "implementation:task",
+        "wayfinder:task"
+      ],
+      "number": 4,
+      "parent": 2,
+      "state": "closed",
+      "stateReason": "not_planned",
+      "title": "Second machine provider: the virtual test runtime runs the same plans",
+      "updatedAt": "2026-10-27T17:19:38Z",
+      "url": "https://github.com/cevr/ergo/issues/4"
+    },
+    {
+      "assignees": [],
+      "blockedBy": [],
+      "bodySha256": "25760cf1ed41725e2d9de32467631ac21fc505e7a13f2e3e0d442cd42091c020",
+      "labels": [
+        "wayfinder:prototype"
+      ],
+      "number": 5,
+      "parent": 1,
+      "state": "closed",
+      "stateReason": "completed",
+      "title": "Does explicit run and contract inspection make the tiny language useful?",
+      "updatedAt": "2026-10-08T18:45:47Z",
+      "url": "https://github.com/cevr/ergo/issues/5"
+    },
+    {
+      "assignees": [],
+      "blockedBy": [
+        5
+      ],
+      "bodySha256": "4b1652e598e35873431ddf31fa21661b5edf4775e5f2d753a5ffdcafc28a8db9",
+      "labels": [
+        "wayfinder:grilling"
+      ],
+      "number": 6,
+      "parent": 1,
+      "state": "closed",
+      "stateReason": "completed",
+      "title": "What cancellation and resource ownership contract must both targets preserve?",
+      "updatedAt": "2026-10-26T21:15:03Z",
+      "url": "https://github.com/cevr/ergo/issues/6"
+    },
+    {
+      "assignees": [],
+      "blockedBy": [
+        5
+      ],
+      "bodySha256": "c226ee81d88f2d5c66538bf48bb6012479ae653a2b8a3983914c411787be32d1",
+      "labels": [
+        "wayfinder:prototype"
+      ],
+      "number": 7,
+      "parent": 1,
+      "state": "open",
+      "stateReason": null,
+      "title": "Package boundary and interface summary for sketch packages lowered to Go",
+      "updatedAt": "2026-10-27T17:19:28Z",
+      "url": "https://github.com/cevr/ergo/issues/7"
+    },
+    {
+      "assignees": [],
+      "blockedBy": [],
+      "bodySha256": "93307c0f9ae8f477381ef2307997dac74ce16cd5e8500c91d370d5c81c123bd0",
+      "labels": [
+        "wayfinder:prototype"
+      ],
+      "number": 8,
+      "parent": 1,
+      "state": "closed",
+      "stateReason": "completed",
+      "title": "What shared semantics make a Go backend credible?",
+      "updatedAt": "2026-10-26T21:14:45Z",
+      "url": "https://github.com/cevr/ergo/issues/8"
+    },
+    {
+      "assignees": [],
+      "blockedBy": [],
+      "bodySha256": "2d31725b6c73ea0e115bc9aae24bedcd7b4f0c5a720ea08c6fb9d9d352ee9ae2",
+      "labels": [
+        "wayfinder:grilling"
+      ],
+      "number": 9,
+      "parent": 1,
+      "state": "closed",
+      "stateReason": "completed",
+      "title": "How can Go and TypeScript imports avoid binding boilerplate while exposing trust?",
+      "updatedAt": "2026-10-26T21:15:06Z",
+      "url": "https://github.com/cevr/ergo/issues/9"
+    },
+    {
+      "assignees": [],
+      "blockedBy": [
+        13,
+        32,
+        61
+      ],
+      "bodySha256": "c93f6d0771fe43955f995d92fdc6b3619c67f7c611b5ea4f7bf11874c23b6324",
+      "labels": [
+        "implementation:task",
+        "wayfinder:task"
+      ],
+      "number": 10,
+      "parent": 57,
+      "state": "closed",
+      "stateReason": "not_planned",
+      "title": "Actor inspection and adoption examples (Go)",
+      "updatedAt": "2026-10-27T17:19:32Z",
+      "url": "https://github.com/cevr/ergo/issues/10"
+    },
+    {
+      "assignees": [],
+      "blockedBy": [
+        30,
+        52,
+        101
+      ],
+      "bodySha256": "1640542baceec04bd26bf91428accb315234eecb1874c2098f788952ef57dd74",
+      "labels": [
+        "implementation:task",
+        "wayfinder:task"
+      ],
+      "number": 11,
+      "parent": 57,
+      "state": "closed",
+      "stateReason": "not_planned",
+      "title": "Actor protocol: typed Send/Ask from a machine or interface",
+      "updatedAt": "2026-10-27T17:19:34Z",
+      "url": "https://github.com/cevr/ergo/issues/11"
+    },
+    {
+      "assignees": [],
+      "blockedBy": [],
+      "bodySha256": "f3b4a21b718ee3ee01fda99cdeca7705d13a730f3efb919fb787dccbb520507d",
+      "labels": [
+        "implementation:task",
+        "wayfinder:task"
+      ],
+      "number": 12,
+      "parent": 57,
+      "state": "closed",
+      "stateReason": "not_planned",
+      "title": "Restricted ordinary actor receive loops",
+      "updatedAt": "2026-10-26T23:21:45Z",
+      "url": "https://github.com/cevr/ergo/issues/12"
+    },
+    {
+      "assignees": [],
+      "blockedBy": [
+        11,
+        24,
+        27
+      ],
+      "bodySha256": "822557e925a9f5c0bb4c4f7a9789cd1a396b9eeace24beb84461c6338f69d359",
+      "labels": [
+        "implementation:task",
+        "wayfinder:task"
+      ],
+      "number": 13,
+      "parent": 57,
+      "state": "closed",
+      "stateReason": "not_planned",
+      "title": "actor runtime: bounded mailbox, FIFO, cleanup before reply (Go)",
+      "updatedAt": "2026-10-27T17:19:36Z",
+      "url": "https://github.com/cevr/ergo/issues/13"
+    },
+    {
+      "assignees": [],
+      "blockedBy": [
+        52
+      ],
+      "bodySha256": "400688bfcee39030111a0dc58f7ce058215b55874f139c68a0421863ba92e249",
+      "labels": [
+        "implementation:task",
+        "wayfinder:task"
+      ],
+      "number": 14,
+      "parent": 192,
+      "state": "closed",
+      "stateReason": "not_planned",
+      "title": "Small executables from direct-Go lowering (rollup)",
+      "updatedAt": "2026-10-27T17:21:40Z",
+      "url": "https://github.com/cevr/ergo/issues/14"
+    },
+    {
+      "assignees": [],
+      "blockedBy": [
+        61
+      ],
+      "bodySha256": "dbae4cafcb6d2c9962965ad36620d77c8dc2345ebd1a5e7abe353fee73d90a11",
+      "labels": [
+        "implementation:spec",
+        "wayfinder:task"
+      ],
+      "number": 15,
+      "parent": 1,
+      "state": "closed",
+      "stateReason": "not_planned",
+      "title": "Implement the accepted capability and lawful-runtime synthesis",
+      "updatedAt": "2026-10-26T23:21:48Z",
+      "url": "https://github.com/cevr/ergo/issues/15"
+    },
+    {
+      "assignees": [],
+      "blockedBy": [
+        71
+      ],
+      "bodySha256": "77ca1508597f1c213194a8d53902dd38927aa642f40192a4a43347c3c5ba22ab",
+      "labels": [
+        "implementation:task",
+        "wayfinder:task"
+      ],
+      "number": 16,
+      "parent": 1,
+      "state": "closed",
+      "stateReason": "not_planned",
+      "title": "Owned client lifetime bridge for view and foreign components (VW4)",
+      "updatedAt": "2026-10-26T23:21:51Z",
+      "url": "https://github.com/cevr/ergo/issues/16"
+    },
+    {
+      "assignees": [],
+      "blockedBy": [],
+      "bodySha256": "0d476e3f7f092752957368d594089de9d3897c1467d891b453a6244b7c7f9a69",
+      "labels": [
+        "implementation:task",
+        "wayfinder:task"
+      ],
+      "number": 17,
+      "parent": 1,
+      "state": "closed",
+      "stateReason": "completed",
+      "title": "Versioned custom lint rules and shared rule packs",
+      "updatedAt": "2026-10-09T15:10:54Z",
+      "url": "https://github.com/cevr/ergo/issues/17"
+    },
+    {
+      "assignees": [],
+      "blockedBy": [
+        20
+      ],
+      "bodySha256": "5f0e9bfb3657169da45eb20893698c14722dea51f560018fa2a9ed7db105cc1e",
+      "labels": [
+        "implementation:task",
+        "wayfinder:task"
+      ],
+      "number": 18,
+      "parent": 1,
+      "state": "closed",
+      "stateReason": "completed",
+      "title": "Shared formatter through versioned LSP documents",
+      "updatedAt": "2026-10-09T15:06:49Z",
+      "url": "https://github.com/cevr/ergo/issues/18"
+    },
+    {
+      "assignees": [],
+      "blockedBy": [
+        30,
+        52
+      ],
+      "bodySha256": "d4f9a5fcd9ce185fc5b7fb9365ad5f0d2a7dcc0993d3d4bacddf9706dfd18718",
+      "labels": [
+        "implementation:task",
+        "wayfinder:task"
+      ],
+      "number": 19,
+      "parent": 55,
+      "state": "closed",
+      "stateReason": "completed",
+      "title": "Payload-aware typed recovery and outcomes",
+      "updatedAt": "2026-10-09T19:21:28Z",
+      "url": "https://github.com/cevr/ergo/issues/19"
+    },
+    {
+      "assignees": [],
+      "blockedBy": [],
+      "bodySha256": "87279c68198b7e1a8fb5de967724ccb5a494a5bc539d7c3ae6edd5df5f71e58c",
+      "labels": [
+        "implementation:task",
+        "wayfinder:task"
+      ],
+      "number": 20,
+      "parent": 1,
+      "state": "closed",
+      "stateReason": "completed",
+      "title": "Canonical comment-preserving formatter with CLI and MCP",
+      "updatedAt": "2026-10-08T18:45:51Z",
+      "url": "https://github.com/cevr/ergo/issues/20"
+    },
+    {
+      "assignees": [],
+      "blockedBy": [
+        22,
+        23,
+        24,
+        25,
+        27
+      ],
+      "bodySha256": "2b288df79b49639789d3fa0d9fab79b15f2e0720b029d9b8296d07a0bff4575a",
+      "labels": [
+        "implementation:task",
+        "wayfinder:task"
+      ],
+      "number": 21,
+      "parent": 26,
+      "state": "closed",
+      "stateReason": "completed",
+      "title": "Production fixture and tool conformance",
+      "updatedAt": "2026-10-08T18:45:56Z",
+      "url": "https://github.com/cevr/ergo/issues/21"
+    },
+    {
+      "assignees": [],
+      "blockedBy": [],
+      "bodySha256": "fc830e0e77ffbb4e0b113a7b4f5a7297a44b9701a78e3baa37f9d9e08023d701",
+      "labels": [
+        "implementation:task",
+        "wayfinder:task"
+      ],
+      "number": 22,
+      "parent": 26,
+      "state": "closed",
+      "stateReason": "completed",
+      "title": "Closed application data and exhaustive interpretation",
+      "updatedAt": "2026-10-08T18:46:00Z",
+      "url": "https://github.com/cevr/ergo/issues/22"
+    },
+    {
+      "assignees": [],
+      "blockedBy": [],
+      "bodySha256": "2236512193678cb5d2b8777513916dd4399f582b00870f482a3c65893d89817a",
+      "labels": [
+        "implementation:task",
+        "wayfinder:task"
+      ],
+      "number": 23,
+      "parent": 26,
+      "state": "closed",
+      "stateReason": "completed",
+      "title": "Reasoned semantic lint suppression",
+      "updatedAt": "2026-10-08T18:46:03Z",
+      "url": "https://github.com/cevr/ergo/issues/23"
+    },
+    {
+      "assignees": [],
+      "blockedBy": [
+        22,
+        25
+      ],
+      "bodySha256": "1acfee38c087587f295c65edd8f220bfd14c7ddc95807866bb4a632c81fd8c84",
+      "labels": [
+        "implementation:task",
+        "wayfinder:task"
+      ],
+      "number": 24,
+      "parent": 26,
+      "state": "closed",
+      "stateReason": "completed",
+      "title": "Reject proven closed-owner handle escape",
+      "updatedAt": "2026-10-08T18:46:07Z",
+      "url": "https://github.com/cevr/ergo/issues/24"
+    },
+    {
+      "assignees": [],
+      "blockedBy": [
+        22
+      ],
+      "bodySha256": "6ce5f529bf59417229e65fdde2092af4e4a5f1cf8c28850c81cdefbeca0183f0",
+      "labels": [
+        "implementation:task",
+        "wayfinder:task"
+      ],
+      "number": 25,
+      "parent": 26,
+      "state": "closed",
+      "stateReason": "completed",
+      "title": "Dependency-capturing provider composition",
+      "updatedAt": "2026-10-08T18:46:11Z",
+      "url": "https://github.com/cevr/ergo/issues/25"
+    },
+    {
+      "assignees": [],
+      "blockedBy": [],
+      "bodySha256": "da802b64db717df592cb6ff9d9a31c9c7863738da08b692ca18a1a7a5bfc86d7",
+      "labels": [
+        "implementation:spec",
+        "wayfinder:task"
+      ],
+      "number": 26,
+      "parent": 1,
+      "state": "closed",
+      "stateReason": "completed",
+      "title": "Production foundation implementation",
+      "updatedAt": "2026-10-08T18:46:15Z",
+      "url": "https://github.com/cevr/ergo/issues/26"
+    },
+    {
+      "assignees": [],
+      "blockedBy": [],
+      "bodySha256": "abdf5a19f2d43e58d3e0565e9a006ad99d9376617b244b255d908af7e7d5a960",
+      "labels": [
+        "implementation:task",
+        "wayfinder:task"
+      ],
+      "number": 27,
+      "parent": 26,
+      "state": "closed",
+      "stateReason": "completed",
+      "title": "Causal synchronization and scheduler-backed tests",
+      "updatedAt": "2026-10-08T18:46:19Z",
+      "url": "https://github.com/cevr/ergo/issues/27"
+    },
+    {
+      "assignees": [],
+      "blockedBy": [
+        16,
+        36,
+        56,
+        71
+      ],
+      "bodySha256": "8c43581286a5e3c0069bf23294e2688c8dc3ee95adab280a1eb8ecf38eacfc85",
+      "labels": [
+        "implementation:task",
+        "wayfinder:task"
+      ],
+      "number": 28,
+      "parent": 54,
+      "state": "closed",
+      "stateReason": "not_planned",
+      "title": "Complete 34-directory framework adoption corpus",
+      "updatedAt": "2026-10-26T23:21:53Z",
+      "url": "https://github.com/cevr/ergo/issues/28"
+    },
+    {
+      "assignees": [],
+      "blockedBy": [
+        26
+      ],
+      "bodySha256": "6c5c90529392614247b4382e8c1fa02eaeea6153ce7a87c5c57153cffb6c7a7b",
+      "labels": [
+        "implementation:task",
+        "wayfinder:task"
+      ],
+      "number": 29,
+      "parent": 14,
+      "state": "closed",
+      "stateReason": "completed",
+      "title": "Isolated owned native generated modules",
+      "updatedAt": "2026-10-08T18:46:23Z",
+      "url": "https://github.com/cevr/ergo/issues/29"
+    },
+    {
+      "assignees": [],
+      "blockedBy": [
+        52
+      ],
+      "bodySha256": "e7ea73b689bbb8baf35e1e4c5490a0c796a28febe8de5449883243fe0a27f4ac",
+      "labels": [
+        "implementation:task",
+        "wayfinder:task"
+      ],
+      "number": 30,
+      "parent": 55,
+      "state": "closed",
+      "stateReason": "completed",
+      "title": "Reusable generic data and product matching",
+      "updatedAt": "2026-10-09T15:10:50Z",
+      "url": "https://github.com/cevr/ergo/issues/30"
+    },
+    {
+      "assignees": [],
+      "blockedBy": [
+        34
+      ],
+      "bodySha256": "fbd4c607a3a587c10b9a0ec1e8f7e81e18efef6be99da6d7e5a01c4413705740",
+      "labels": [
+        "implementation:task",
+        "wayfinder:task"
+      ],
+      "number": 31,
+      "parent": 32,
+      "state": "closed",
+      "stateReason": "not_planned",
+      "title": "Call sketch code from Go; Go callbacks into sketch",
+      "updatedAt": "2026-10-27T17:20:38Z",
+      "url": "https://github.com/cevr/ergo/issues/31"
+    },
+    {
+      "assignees": [],
+      "blockedBy": [
+        52
+      ],
+      "bodySha256": "b35b93e36074b5d00938a864708f6476d94ac30ba5f3ceeb793d57e7324ef9c7",
+      "labels": [
+        "implementation:spec",
+        "wayfinder:task"
+      ],
+      "number": 32,
+      "parent": 192,
+      "state": "closed",
+      "stateReason": "not_planned",
+      "title": "Go interop: `import go`, `go.Foreign`, typed bindings (rollup)",
+      "updatedAt": "2026-10-27T17:21:42Z",
+      "url": "https://github.com/cevr/ergo/issues/32"
+    },
+    {
+      "assignees": [],
+      "blockedBy": [
+        35
+      ],
+      "bodySha256": "222aea9c0b624a708cf63c3d77cd0c957d38535dc347becf24888339ab056b1d",
+      "labels": [
+        "implementation:task",
+        "wayfinder:task"
+      ],
+      "number": 33,
+      "parent": 32,
+      "state": "closed",
+      "stateReason": "completed",
+      "title": "Native Go receiver methods and interface assignment",
+      "updatedAt": "2026-10-09T15:06:46Z",
+      "url": "https://github.com/cevr/ergo/issues/33"
+    },
+    {
+      "assignees": [],
+      "blockedBy": [
+        33
+      ],
+      "bodySha256": "42254627d6acbf2882ad05b8f65beb652ef4cfd390f21a29bca20b08f10bf21d",
+      "labels": [
+        "implementation:task",
+        "wayfinder:task"
+      ],
+      "number": 34,
+      "parent": 32,
+      "state": "closed",
+      "stateReason": "not_planned",
+      "title": "Go host calls: context cancellation, uninterruptible host waits, resource borrowing (G8)",
+      "updatedAt": "2026-10-27T17:20:41Z",
+      "url": "https://github.com/cevr/ergo/issues/34"
+    },
+    {
+      "assignees": [],
+      "blockedBy": [
+        30,
+        52
+      ],
+      "bodySha256": "791451155fa4ac3d25b7c8c1f66af37b53726dd03580f0b26abb6985b47baeb6",
+      "labels": [
+        "implementation:task",
+        "wayfinder:task"
+      ],
+      "number": 35,
+      "parent": 32,
+      "state": "closed",
+      "stateReason": "completed",
+      "title": "Canonical Go host types and complete return tuples",
+      "updatedAt": "2026-10-09T15:06:42Z",
+      "url": "https://github.com/cevr/ergo/issues/35"
+    },
+    {
+      "assignees": [],
+      "blockedBy": [
+        71
+      ],
+      "bodySha256": "9251afd81251517b2e4382189f7b36e6b6125e8460b351a4d621cef363076afa",
+      "labels": [
+        "implementation:task",
+        "wayfinder:task"
+      ],
+      "number": 36,
+      "parent": 1,
+      "state": "closed",
+      "stateReason": "not_planned",
+      "title": "One-to-one JSX view notation (VW6)",
+      "updatedAt": "2026-10-26T23:21:55Z",
+      "url": "https://github.com/cevr/ergo/issues/36"
+    },
+    {
+      "assignees": [],
+      "blockedBy": [
+        65,
+        196,
+        197,
+        198
+      ],
+      "bodySha256": "f767ab9b0fa7ed8d5c435d104121d49618d7f3ad25e5f50c93ec583b224f88ea",
+      "labels": [
+        "implementation:task",
+        "wayfinder:task"
+      ],
+      "number": 37,
+      "parent": 192,
+      "state": "closed",
+      "stateReason": "not_planned",
+      "title": "`wire` and `with`: graph, effectful constructors, parameters, concurrent build and rollback",
+      "updatedAt": "2026-10-28T16:41:26Z",
+      "url": "https://github.com/cevr/ergo/issues/37"
+    },
+    {
+      "assignees": [],
+      "blockedBy": [
+        44,
+        60,
+        61
+      ],
+      "bodySha256": "4771a14343face6a570a7cf54deecae43a0b5add74c210987d053a28092a6b4c",
+      "labels": [
+        "implementation:task",
+        "wayfinder:task"
+      ],
+      "number": 38,
+      "parent": 192,
+      "state": "closed",
+      "stateReason": "not_planned",
+      "title": "LSP for the sketch: rows, footprints, consume points",
+      "updatedAt": "2026-10-27T17:20:06Z",
+      "url": "https://github.com/cevr/ergo/issues/38"
+    },
+    {
+      "assignees": [],
+      "blockedBy": [
+        41,
+        42,
+        52
+      ],
+      "bodySha256": "75edf08e63503667366422062db9c37bd1c487224daacaf50af918d53b1505a5",
+      "labels": [
+        "implementation:task",
+        "wayfinder:task"
+      ],
+      "number": 39,
+      "parent": 37,
+      "state": "closed",
+      "stateReason": "not_planned",
+      "title": "Effectful wire constructors and typed startup errors",
+      "updatedAt": "2026-10-27T17:20:00Z",
+      "url": "https://github.com/cevr/ergo/issues/39"
+    },
+    {
+      "assignees": [],
+      "blockedBy": [
+        39
+      ],
+      "bodySha256": "7bd60bc293384d1cfdfec05f0da66e4720d89d3f381192c64505538fdcf0c14f",
+      "labels": [
+        "implementation:task",
+        "wayfinder:task"
+      ],
+      "number": 40,
+      "parent": 37,
+      "state": "closed",
+      "stateReason": "not_planned",
+      "title": "Parameterized wires, `fresh`, nested `with`",
+      "updatedAt": "2026-10-27T17:20:02Z",
+      "url": "https://github.com/cevr/ergo/issues/40"
+    },
+    {
+      "assignees": [],
+      "blockedBy": [
+        25
+      ],
+      "bodySha256": "3f06d81971367c60af79ffb6f4d0f2dea517e27cf3a4f2f183f36b2fef79326c",
+      "labels": [
+        "implementation:task",
+        "wayfinder:task"
+      ],
+      "number": 41,
+      "parent": 37,
+      "state": "closed",
+      "stateReason": "completed",
+      "title": "Checked static layer plans and construction graphs",
+      "updatedAt": "2026-10-09T15:06:40Z",
+      "url": "https://github.com/cevr/ergo/issues/41"
+    },
+    {
+      "assignees": [],
+      "blockedBy": [
+        27
+      ],
+      "bodySha256": "7fc3811a3de24cd17df127d24036a2cba05d15aa728d41f6e405e9d3cc9351a9",
+      "labels": [
+        "implementation:task",
+        "wayfinder:task"
+      ],
+      "number": 42,
+      "parent": 37,
+      "state": "closed",
+      "stateReason": "not_planned",
+      "title": "Concurrent wire build and reverse-order rollback on `build.Scope`",
+      "updatedAt": "2026-10-27T17:20:04Z",
+      "url": "https://github.com/cevr/ergo/issues/42"
+    },
+    {
+      "assignees": [],
+      "blockedBy": [
+        40
+      ],
+      "bodySha256": "fbabd412c1d4093327adea68ff8d717a9d4ff0ee8eaa4b675ec7d004564d7574",
+      "labels": [
+        "implementation:task",
+        "wayfinder:task"
+      ],
+      "number": 43,
+      "parent": 37,
+      "state": "closed",
+      "stateReason": "not_planned",
+      "title": "`ef inspect` for wire graphs",
+      "updatedAt": "2026-10-27T17:20:08Z",
+      "url": "https://github.com/cevr/ergo/issues/43"
+    },
+    {
+      "assignees": [],
+      "blockedBy": [
+        60
+      ],
+      "bodySha256": "bf55159758cbfbca408a7fb40fcf184cdcca517fafca02f38166f7990d4268e1",
+      "labels": [
+        "implementation:task",
+        "wayfinder:task"
+      ],
+      "number": 44,
+      "parent": 38,
+      "state": "closed",
+      "stateReason": "completed",
+      "title": "Versioned LSP documents and shared diagnostics",
+      "updatedAt": "2026-10-08T18:46:33Z",
+      "url": "https://github.com/cevr/ergo/issues/44"
+    },
+    {
+      "assignees": [],
+      "blockedBy": [
+        47
+      ],
+      "bodySha256": "2c55190fb3e6135f1e1411996a949916fdaea238b95e9b6efd1c9e169b49aca7",
+      "labels": [
+        "implementation:task",
+        "wayfinder:task"
+      ],
+      "number": 45,
+      "parent": 2,
+      "state": "closed",
+      "stateReason": "not_planned",
+      "title": "Machine inspection in `ef inspect` and MCP",
+      "updatedAt": "2026-10-27T17:20:10Z",
+      "url": "https://github.com/cevr/ergo/issues/45"
+    },
+    {
+      "assignees": [],
+      "blockedBy": [
+        19,
+        30,
+        52
+      ],
+      "bodySha256": "a95303910af94e7010ef712c2006963e15ff7077c443f3cfe9daaebc54eb22ea",
+      "labels": [
+        "implementation:task",
+        "wayfinder:task"
+      ],
+      "number": 46,
+      "parent": 2,
+      "state": "closed",
+      "stateReason": "completed",
+      "title": "Canonical machine plans and transition checks",
+      "updatedAt": "2026-10-12T07:10:10Z",
+      "url": "https://github.com/cevr/ergo/issues/46"
+    },
+    {
+      "assignees": [],
+      "blockedBy": [
+        24,
+        27,
+        46
+      ],
+      "bodySha256": "30d3f9a15e7901ab7c1f9760de6fe017ddc3112490a653c4e312a5394e2d273a",
+      "labels": [
+        "implementation:task",
+        "wayfinder:task"
+      ],
+      "number": 47,
+      "parent": 2,
+      "state": "closed",
+      "stateReason": "not_planned",
+      "title": "Machine behavior on the shared owned actor runtime",
+      "updatedAt": "2026-10-26T23:18:56Z",
+      "url": "https://github.com/cevr/ergo/issues/47"
+    },
+    {
+      "assignees": [],
+      "blockedBy": [
+        28,
+        50,
+        54
+      ],
+      "bodySha256": "f2b1bea78025d85b1d8b54bc16c08c50b1f348f4f037f93d50342f2cddad2365",
+      "labels": [
+        "implementation:task",
+        "wayfinder:task"
+      ],
+      "number": 48,
+      "parent": 62,
+      "state": "closed",
+      "stateReason": "not_planned",
+      "title": "Measurement ledger against hand-written Go",
+      "updatedAt": "2026-10-28T16:42:17Z",
+      "url": "https://github.com/cevr/ergo/issues/48"
+    },
+    {
+      "assignees": [
+        "cevr"
+      ],
+      "blockedBy": [
+        52
+      ],
+      "bodySha256": "915aa15c8b057e5fb0170c97378e9544b7b7a6bfc30fbcc0f95e7d48ab57135d",
+      "labels": [
+        "implementation:task",
+        "tier:library",
+        "track:stdlib",
+        "wayfinder:task"
+      ],
+      "number": 49,
+      "parent": 206,
+      "state": "open",
+      "stateReason": null,
+      "title": "std: codecs and I/O (`json`, `http`, `rpc`, host `os`/`fs`/`net`/`sql`, `html`)",
+      "updatedAt": "2026-10-28T16:43:22Z",
+      "url": "https://github.com/cevr/ergo/issues/49"
+    },
+    {
+      "assignees": [],
+      "blockedBy": [
+        52,
+        196,
+        198
+      ],
+      "bodySha256": "6eaff1844aa8db88e5270580702b5c65177b06d3360dcf80ec5a11d00f4a7025",
+      "labels": [
+        "implementation:task",
+        "wayfinder:task"
+      ],
+      "number": 50,
+      "parent": 192,
+      "state": "closed",
+      "stateReason": "not_planned",
+      "title": "Direct-Go lowering of the sketch in the main compiler",
+      "updatedAt": "2026-10-28T16:41:34Z",
+      "url": "https://github.com/cevr/ergo/issues/50"
+    },
+    {
+      "assignees": [],
+      "blockedBy": [
+        49,
+        212
+      ],
+      "bodySha256": "6407dcca178c0085b68f1684e6059b1eee8d0fa6f4e791be6d5e37ba28fa5765",
+      "labels": [
+        "implementation:task",
+        "tier:host",
+        "tier:library",
+        "track:stdlib",
+        "wayfinder:task"
+      ],
+      "number": 51,
+      "parent": 206,
+      "state": "closed",
+      "stateReason": "not_planned",
+      "title": "std: `http` and `rpc` (handlers, routes, client, limits, typed unary RPC)",
+      "updatedAt": "2026-10-28T16:43:12Z",
+      "url": "https://github.com/cevr/ergo/issues/51"
+    },
+    {
+      "assignees": [],
+      "blockedBy": [
+        24,
+        27
+      ],
+      "bodySha256": "76b81567d29b873c5a2f0e4245a4bc8dde0ea2643b8df176fb71aeaa5352a143",
+      "labels": [
+        "implementation:task",
+        "wayfinder:task"
+      ],
+      "number": 52,
+      "parent": 55,
+      "state": "closed",
+      "stateReason": "completed",
+      "title": "Bundled interfaces and typed function values",
+      "updatedAt": "2026-10-09T15:06:37Z",
+      "url": "https://github.com/cevr/ergo/issues/52"
+    },
+    {
+      "assignees": [],
+      "blockedBy": [],
+      "bodySha256": "fbbdd97d61b8229f9cad5bc661ec8ee1e71531f792a3e61e1550f828ab1aee30",
+      "labels": [
+        "implementation:task",
+        "tier:library",
+        "track:stdlib",
+        "wayfinder:task"
+      ],
+      "number": 53,
+      "parent": 206,
+      "state": "closed",
+      "stateReason": "not_planned",
+      "title": "std: `rpc` (typed unary RPC over `http` and `json`)",
+      "updatedAt": "2026-10-27T17:20:28Z",
+      "url": "https://github.com/cevr/ergo/issues/53"
+    },
+    {
+      "assignees": [],
+      "blockedBy": [
+        21,
+        72
+      ],
+      "bodySha256": "1f83d1c24b77ad5b6722171d0c3819f31571f7b02619a5ac877d73f04d506747",
+      "labels": [
+        "implementation:task",
+        "wayfinder:task"
+      ],
+      "number": 54,
+      "parent": 55,
+      "state": "closed",
+      "stateReason": "not_planned",
+      "title": "Framework and server tool conformance",
+      "updatedAt": "2026-10-26T23:19:00Z",
+      "url": "https://github.com/cevr/ergo/issues/54"
+    },
+    {
+      "assignees": [],
+      "blockedBy": [
+        26
+      ],
+      "bodySha256": "34525ca4536ea890e0f348d8715d8e91318b6aaf0fd45e797f2b6347b99f392a",
+      "labels": [
+        "implementation:spec",
+        "wayfinder:task"
+      ],
+      "number": 55,
+      "parent": 1,
+      "state": "closed",
+      "stateReason": "not_planned",
+      "title": "Native codecs and typed server contracts",
+      "updatedAt": "2026-10-26T23:21:58Z",
+      "url": "https://github.com/cevr/ergo/issues/55"
+    },
+    {
+      "assignees": [
+        "cevr"
+      ],
+      "blockedBy": [],
+      "bodySha256": "170fe985e4c84d011d74ec66448838ea7f76dcdf390a5bc57315432ff33c3637",
+      "labels": [
+        "implementation:task",
+        "wayfinder:task"
+      ],
+      "number": 56,
+      "parent": 30,
+      "state": "closed",
+      "stateReason": "completed",
+      "title": "General numeric arithmetic and cross-target integer policy",
+      "updatedAt": "2026-10-09T15:10:52Z",
+      "url": "https://github.com/cevr/ergo/issues/56"
+    },
+    {
+      "assignees": [],
+      "blockedBy": [
+        65,
+        207
+      ],
+      "bodySha256": "3f121c3dbc476b9abd6766b202e1852f478eab24c06a442181683eab66e941aa",
+      "labels": [
+        "implementation:task",
+        "tier:library",
+        "track:stdlib",
+        "wayfinder:task"
+      ],
+      "number": 57,
+      "parent": 206,
+      "state": "closed",
+      "stateReason": "not_planned",
+      "title": "std: `actor` package (protocol, mailbox runtime, inspection and examples)",
+      "updatedAt": "2026-10-28T16:43:00Z",
+      "url": "https://github.com/cevr/ergo/issues/57"
+    },
+    {
+      "assignees": [],
+      "blockedBy": [],
+      "bodySha256": "9c2651b6911ff9eac283bdca95e394bd75c7b79b20f049ca126e200fc110c1aa",
+      "labels": [
+        "wayfinder:research"
+      ],
+      "number": 58,
+      "parent": 1,
+      "state": "closed",
+      "stateReason": "completed",
+      "title": "Which production patterns constrain the next foundation contracts?",
+      "updatedAt": "2026-10-08T18:46:38Z",
+      "url": "https://github.com/cevr/ergo/issues/58"
+    },
+    {
+      "assignees": [],
+      "blockedBy": [
+        26,
+        29
+      ],
+      "bodySha256": "88a8d571b38f59ea47c6cb8b7209a69a50f7ca58824c480c9c671b9df5c58af2",
+      "labels": [
+        "implementation:task",
+        "wayfinder:task"
+      ],
+      "number": 59,
+      "parent": 14,
+      "state": "closed",
+      "stateReason": "completed",
+      "title": "Selectable native runtime source modules",
+      "updatedAt": "2026-10-08T18:46:42Z",
+      "url": "https://github.com/cevr/ergo/issues/59"
+    },
+    {
+      "assignees": [],
+      "blockedBy": [],
+      "bodySha256": "969fcfd39e530a87e36e16f173bb771cb621cdd45d2f4c9ed0bc9eb24ee64772",
+      "labels": [
+        "implementation:task",
+        "wayfinder:task"
+      ],
+      "number": 60,
+      "parent": 1,
+      "state": "closed",
+      "stateReason": "completed",
+      "title": "Shared editor-grade diagnostics through CLI and MCP",
+      "updatedAt": "2026-10-08T18:46:46Z",
+      "url": "https://github.com/cevr/ergo/issues/60"
+    },
+    {
+      "assignees": [],
+      "blockedBy": [
+        52,
+        60
+      ],
+      "bodySha256": "3c38479f871aec0c849149ad981d303f4408305c10183e349fc7f452732a62d0",
+      "labels": [
+        "implementation:task",
+        "wayfinder:task"
+      ],
+      "number": 61,
+      "parent": 1,
+      "state": "closed",
+      "stateReason": "completed",
+      "title": "Complete canonical type and binding inspection",
+      "updatedAt": "2026-10-09T17:13:06Z",
+      "url": "https://github.com/cevr/ergo/issues/61"
+    },
+    {
+      "assignees": [],
+      "blockedBy": [
+        17,
+        18,
+        45,
+        50,
+        54,
+        69,
+        78,
+        203
+      ],
+      "bodySha256": "1c7ce756b8052fabfc656372f95a1d1d72649e66957bfe1085bd81b4565cb75d",
+      "labels": [
+        "implementation:spec",
+        "wayfinder:task"
+      ],
+      "number": 62,
+      "parent": 1,
+      "state": "closed",
+      "stateReason": "not_planned",
+      "title": "Matched server performance against optimized Go",
+      "updatedAt": "2026-10-28T16:42:20Z",
+      "url": "https://github.com/cevr/ergo/issues/62"
+    },
+    {
+      "assignees": [],
+      "blockedBy": [
+        65
+      ],
+      "bodySha256": "7071a7c3fd32e48859917686932a2cdffc5c63c610108868dbd05b96f8f6192d",
+      "labels": [
+        "implementation:task",
+        "tier:kernel",
+        "tier:library",
+        "track:stdlib",
+        "wayfinder:task"
+      ],
+      "number": 64,
+      "parent": 206,
+      "state": "closed",
+      "stateReason": "not_planned",
+      "title": "std: channels, queues, pubsub and streams",
+      "updatedAt": "2026-10-28T16:42:57Z",
+      "url": "https://github.com/cevr/ergo/issues/64"
+    },
+    {
+      "assignees": [],
+      "blockedBy": [
+        19,
+        30,
+        52,
+        72,
+        196,
+        197,
+        198
+      ],
+      "bodySha256": "e971e641087f9ef98eb4e5e3529bb70ed0bd5c37e1925cd0c1fd3e5ab1f1b32e",
+      "labels": [
+        "implementation:task",
+        "tier:kernel",
+        "track:stdlib",
+        "wayfinder:task"
+      ],
+      "number": 65,
+      "parent": 206,
+      "state": "closed",
+      "stateReason": "not_planned",
+      "title": "std: scope and resources (`build.Scope`, linear resources, finalizer causes)",
+      "updatedAt": "2026-10-28T16:41:40Z",
+      "url": "https://github.com/cevr/ergo/issues/65"
+    },
+    {
+      "assignees": [],
+      "blockedBy": [
+        26
+      ],
+      "bodySha256": "afc58f15bd071ff38c4c06b3715bc115d8e669b790e4f7a878357444ab1d659d",
+      "labels": [
+        "research:needed",
+        "wayfinder:research"
+      ],
+      "number": 66,
+      "parent": 1,
+      "state": "closed",
+      "stateReason": "completed",
+      "title": "Bundled standard library capability and language contracts",
+      "updatedAt": "2026-10-08T18:46:50Z",
+      "url": "https://github.com/cevr/ergo/issues/66"
+    },
+    {
+      "assignees": [],
+      "blockedBy": [
+        37,
+        39,
+        65
+      ],
+      "bodySha256": "9645f6b6a47b0722585911603f400e15c6ead9f94e0892581c2f1aa16ed9266c",
+      "labels": [
+        "implementation:task",
+        "tier:library",
+        "track:stdlib",
+        "wayfinder:task"
+      ],
+      "number": 67,
+      "parent": 206,
+      "state": "closed",
+      "stateReason": "not_planned",
+      "title": "std: `config` and `Redacted`",
+      "updatedAt": "2026-10-28T16:42:48Z",
+      "url": "https://github.com/cevr/ergo/issues/67"
+    },
+    {
+      "assignees": [],
+      "blockedBy": [
+        64,
+        67
+      ],
+      "bodySha256": "3da833380b07680b580f44be6eff1d2b844ba95e4213382889760c36e69b2395",
+      "labels": [
+        "implementation:task",
+        "tier:library",
+        "track:stdlib",
+        "wayfinder:task"
+      ],
+      "number": 68,
+      "parent": 206,
+      "state": "closed",
+      "stateReason": "not_planned",
+      "title": "std: `batch`, cache and pool",
+      "updatedAt": "2026-10-28T16:43:07Z",
+      "url": "https://github.com/cevr/ergo/issues/68"
+    },
+    {
+      "assignees": [],
+      "blockedBy": [
+        199,
+        207,
+        211
+      ],
+      "bodySha256": "a0e3a6396a66dd0ade9f530910f7d6db37fa940aa3f443d297e097dd0c133100",
+      "labels": [
+        "implementation:task",
+        "tier:library",
+        "track:stdlib",
+        "wayfinder:task"
+      ],
+      "number": 69,
+      "parent": 206,
+      "state": "open",
+      "stateReason": null,
+      "title": "std: `trace`, `log` and `metric`",
+      "updatedAt": "2026-10-26T23:13:06Z",
+      "url": "https://github.com/cevr/ergo/issues/69"
+    },
+    {
+      "assignees": [],
+      "blockedBy": [],
+      "bodySha256": "2d49a346c3d49d1b2850fdc729211d21dd7afc5ead311800c49a2ef5d2edb363",
+      "labels": [
+        "implementation:task",
+        "wayfinder:task"
+      ],
+      "number": 70,
+      "parent": 1,
+      "state": "closed",
+      "stateReason": "completed",
+      "title": "Bound shared syntax traversal across developer tools",
+      "updatedAt": "2026-10-08T18:46:54Z",
+      "url": "https://github.com/cevr/ergo/issues/70"
+    },
+    {
+      "assignees": [],
+      "blockedBy": [
+        52,
+        61
+      ],
+      "bodySha256": "c93f5b68523544903c0a18fe2e06edbf2099f539a334ebed2932061b1921e692",
+      "labels": [
+        "implementation:task",
+        "wayfinder:task"
+      ],
+      "number": 71,
+      "parent": 32,
+      "state": "closed",
+      "stateReason": "not_planned",
+      "title": "TypeScript declaration projection and reverse imports (VW3)",
+      "updatedAt": "2026-10-26T23:22:01Z",
+      "url": "https://github.com/cevr/ergo/issues/71"
+    },
+    {
+      "assignees": [],
+      "blockedBy": [],
+      "bodySha256": "93ece1a7800ac9b7fcef44086a85caf8c5829d6fd15edac7f02b3af5a6f8ceb1",
+      "labels": [
+        "implementation:task",
+        "wayfinder:task"
+      ],
+      "number": 72,
+      "parent": 55,
+      "state": "closed",
+      "stateReason": "completed",
+      "title": "Pinned upstream tests and executable conformance mapping",
+      "updatedAt": "2026-10-08T18:46:58Z",
+      "url": "https://github.com/cevr/ergo/issues/72"
+    },
+    {
+      "assignees": [
+        "cevr"
+      ],
+      "blockedBy": [],
+      "bodySha256": "4c5b6b7637d3e4e135aa946cfaff0f25bdd8483a94840d065794a608262c4043",
+      "labels": [
+        "wayfinder:research"
+      ],
+      "number": 73,
+      "parent": 1,
+      "state": "closed",
+      "stateReason": "not_planned",
+      "title": "Generalized run sequencing and checked userland binding",
+      "updatedAt": "2026-10-26T21:14:47Z",
+      "url": "https://github.com/cevr/ergo/issues/73"
+    },
+    {
+      "assignees": [
+        "cevr"
+      ],
+      "blockedBy": [
+        20,
+        70
+      ],
+      "bodySha256": "742ee88a1603a177b637e6d8027868965da04334117d64d8abfd6054fe21f7e0",
+      "labels": [
+        "implementation:task",
+        "wayfinder:task"
+      ],
+      "number": 74,
+      "parent": 1,
+      "state": "closed",
+      "stateReason": "completed",
+      "title": "Constant-only parameter defaults and explicit call contracts",
+      "updatedAt": "2026-10-09T18:01:52Z",
+      "url": "https://github.com/cevr/ergo/issues/74"
+    },
+    {
+      "assignees": [
+        "cevr"
+      ],
+      "blockedBy": [
+        22,
+        70
+      ],
+      "bodySha256": "c50f4af295e0daf9d15901d59a08964f14bab60be9dbd0f63c9b6837a635f71a",
+      "labels": [
+        "implementation:task",
+        "wayfinder:task"
+      ],
+      "number": 75,
+      "parent": 50,
+      "state": "closed",
+      "stateReason": "completed",
+      "title": "Direct JavaScript control-flow lowering with preserved effects",
+      "updatedAt": "2026-10-09T18:01:50Z",
+      "url": "https://github.com/cevr/ergo/issues/75"
+    },
+    {
+      "assignees": [],
+      "blockedBy": [
+        19
+      ],
+      "bodySha256": "7231accc64285f5cb656418a85636bdb3c46135c8b003884e362450d1874b3ac",
+      "labels": [
+        "implementation:task",
+        "wayfinder:task"
+      ],
+      "number": 76,
+      "parent": 55,
+      "state": "closed",
+      "stateReason": "completed",
+      "title": "Typed recipe values in generic containers",
+      "updatedAt": "2026-10-09T19:22:06Z",
+      "url": "https://github.com/cevr/ergo/issues/76"
+    },
+    {
+      "assignees": [],
+      "blockedBy": [],
+      "bodySha256": "22633940442d674e79c31ab026436c5531c83e79b75d55d4b40d0fe1e2610822",
+      "labels": [
+        "implementation:task",
+        "wayfinder:task"
+      ],
+      "number": 77,
+      "parent": 55,
+      "state": "closed",
+      "stateReason": "completed",
+      "title": "Signed-64 multiplication, division, remainder and conversions",
+      "updatedAt": "2026-10-09T18:01:32Z",
+      "url": "https://github.com/cevr/ergo/issues/77"
+    },
+    {
+      "assignees": [],
+      "blockedBy": [],
+      "bodySha256": "8e5585463f103b2def4b4414566ea01cf5945b32bd3ce46cb9486279ed06472f",
+      "labels": [
+        "implementation:task",
+        "wayfinder:task"
+      ],
+      "number": 78,
+      "parent": 1,
+      "state": "closed",
+      "stateReason": "completed",
+      "title": "Custom-lint suppression states and cost receipts",
+      "updatedAt": "2026-10-09T18:47:15Z",
+      "url": "https://github.com/cevr/ergo/issues/78"
+    },
+    {
+      "assignees": [],
+      "blockedBy": [],
+      "bodySha256": "0c09866b4e08edbd441be87e6cb2fd4f1e5d6b231cce74fb90c0000a3c62ac6e",
+      "labels": [
+        "implementation:task",
+        "wayfinder:task"
+      ],
+      "number": 79,
+      "parent": 192,
+      "state": "closed",
+      "stateReason": "not_planned",
+      "title": "Diagnostic-code registry covering EF and sketch codes",
+      "updatedAt": "2026-10-27T17:20:45Z",
+      "url": "https://github.com/cevr/ergo/issues/79"
+    },
+    {
+      "assignees": [],
+      "blockedBy": [],
+      "bodySha256": "5b4b99dc5d31ca98fab291f36552238ac43b1c5de4e3373a114c117456f3058c",
+      "labels": [
+        "implementation:task",
+        "wayfinder:task"
+      ],
+      "number": 80,
+      "parent": 1,
+      "state": "closed",
+      "stateReason": "completed",
+      "title": "JavaScript Scheduler.awaitRegistration hangs after an immediately completed fork",
+      "updatedAt": "2026-10-12T07:01:10Z",
+      "url": "https://github.com/cevr/ergo/issues/80"
+    },
+    {
+      "assignees": [],
+      "blockedBy": [
+        108
+      ],
+      "bodySha256": "61661fd33d7260cba957d031d00940d13cf56d3e715a7dd316b554c25037d9ed",
+      "labels": [
+        "implementation:task",
+        "wayfinder:task"
+      ],
+      "number": 81,
+      "parent": 192,
+      "state": "closed",
+      "stateReason": "not_planned",
+      "title": "Go numeric types in the sketch checker, including `time.Duration` literals",
+      "updatedAt": "2026-10-28T16:41:17Z",
+      "url": "https://github.com/cevr/ergo/issues/81"
+    },
+    {
+      "assignees": [],
+      "blockedBy": [],
+      "bodySha256": "9540b3b16cff694925dd3ff8dcc030a8b0769e8a97008eed85f4074f35b2f7b0",
+      "labels": [
+        "implementation:task",
+        "wayfinder:task"
+      ],
+      "number": 82,
+      "parent": 1,
+      "state": "open",
+      "stateReason": null,
+      "title": "Gate: compiler edit to green in under 10 s, and gate-tool reliability",
+      "updatedAt": "2026-10-27T19:07:14Z",
+      "url": "https://github.com/cevr/ergo/issues/82"
+    },
+    {
+      "assignees": [],
+      "blockedBy": [],
+      "bodySha256": "6b24697d8659e70802fc0334e9d78851a6759dfda8d01ff6d75400c4e925bdaa",
+      "labels": [
+        "implementation:task",
+        "wayfinder:task"
+      ],
+      "number": 83,
+      "parent": 55,
+      "state": "closed",
+      "stateReason": "not_planned",
+      "title": "Execute or retire the 154 unexecuted ownership-matrix entries",
+      "updatedAt": "2026-10-26T23:19:05Z",
+      "url": "https://github.com/cevr/ergo/issues/83"
+    },
+    {
+      "assignees": [],
+      "blockedBy": [],
+      "bodySha256": "30e39160dac5fdde23507fae0fdfad2d7ec669f356a0defca1b497475fa2d910",
+      "labels": [
+        "implementation:task",
+        "wayfinder:task"
+      ],
+      "number": 84,
+      "parent": 14,
+      "state": "closed",
+      "stateReason": "not_planned",
+      "title": "Hand-written Go size controls for the codec and HTTP rows",
+      "updatedAt": "2026-10-27T17:20:25Z",
+      "url": "https://github.com/cevr/ergo/issues/84"
+    },
+    {
+      "assignees": [],
+      "blockedBy": [
+        84
+      ],
+      "bodySha256": "1176e083dd4b1e16dde8ab64e6d84cf5795e8aa82e06cda997ee0817d6b0d709",
+      "labels": [
+        "implementation:task",
+        "wayfinder:task"
+      ],
+      "number": 85,
+      "parent": 14,
+      "state": "closed",
+      "stateReason": "not_planned",
+      "title": "Per-fixture size budgets against Go baselines",
+      "updatedAt": "2026-10-27T17:20:27Z",
+      "url": "https://github.com/cevr/ergo/issues/85"
+    },
+    {
+      "assignees": [],
+      "blockedBy": [],
+      "bodySha256": "ce8a7d484dddee91543fb958ffa981b528f88fe1dc8efb78a8ebf859202366ff",
+      "labels": [
+        "implementation:task",
+        "wayfinder:task"
+      ],
+      "number": 86,
+      "parent": 14,
+      "state": "closed",
+      "stateReason": "not_planned",
+      "title": "Ordinary-handler and machine-backed actor size rows",
+      "updatedAt": "2026-10-26T23:19:11Z",
+      "url": "https://github.com/cevr/ergo/issues/86"
+    },
+    {
+      "assignees": [],
+      "blockedBy": [
+        198
+      ],
+      "bodySha256": "4ee89831a715ef57be8aa8abd1589d2c30aeefe02cd05c50d6af80014034fcde",
+      "labels": [
+        "implementation:task",
+        "wayfinder:task"
+      ],
+      "number": 87,
+      "parent": 192,
+      "state": "closed",
+      "stateReason": "not_planned",
+      "title": "`rt` split: programs without tasks or timers do not link the scheduler",
+      "updatedAt": "2026-10-28T16:41:56Z",
+      "url": "https://github.com/cevr/ergo/issues/87"
+    },
+    {
+      "assignees": [],
+      "blockedBy": [],
+      "bodySha256": "76175136794157200102580035a30aba8c15ac8e4dcbed7967b005985f5bafce",
+      "labels": [
+        "wayfinder:grilling"
+      ],
+      "number": 88,
+      "parent": 192,
+      "state": "open",
+      "stateReason": null,
+      "title": "Should MCP build executables and return build receipts?",
+      "updatedAt": "2026-10-09T19:44:23Z",
+      "url": "https://github.com/cevr/ergo/issues/88"
+    },
+    {
+      "assignees": [],
+      "blockedBy": [],
+      "bodySha256": "59b2033799fbdc8b31909b7ebfa8b74249261a92f9c6255dee7a5747cea92f1d",
+      "labels": [
+        "implementation:task",
+        "wayfinder:task"
+      ],
+      "number": 89,
+      "parent": 1,
+      "state": "closed",
+      "stateReason": "not_planned",
+      "title": "Constants as value expressions",
+      "updatedAt": "2026-10-26T23:22:04Z",
+      "url": "https://github.com/cevr/ergo/issues/89"
+    },
+    {
+      "assignees": [],
+      "blockedBy": [],
+      "bodySha256": "9464095458ebae9f41f1b9a65b223d6b4f3a718be72ed9d544a793ab6a62073f",
+      "labels": [
+        "wayfinder:research"
+      ],
+      "number": 90,
+      "parent": 1,
+      "state": "closed",
+      "stateReason": "completed",
+      "title": "Should public data default to the readonly tier?",
+      "updatedAt": "2026-10-26T21:14:50Z",
+      "url": "https://github.com/cevr/ergo/issues/90"
+    },
+    {
+      "assignees": [],
+      "blockedBy": [],
+      "bodySha256": "9fa7b4353e8703985719e9b8b829a5c47a23ec43e12d52e6414d04aab8f22147",
+      "labels": [
+        "wayfinder:research"
+      ],
+      "number": 91,
+      "parent": 1,
+      "state": "closed",
+      "stateReason": "completed",
+      "title": "Record-update authority on types with private fields",
+      "updatedAt": "2026-10-26T21:14:53Z",
+      "url": "https://github.com/cevr/ergo/issues/91"
+    },
+    {
+      "assignees": [],
+      "blockedBy": [],
+      "bodySha256": "05d120f13902cbf9bbc0286688511bc2f1b727b4b2f49e59e7a3538a2cdc23b4",
+      "labels": [
+        "wayfinder:research"
+      ],
+      "number": 92,
+      "parent": 1,
+      "state": "closed",
+      "stateReason": "not_planned",
+      "title": "Should contification extend to tail-called local join points?",
+      "updatedAt": "2026-10-27T17:20:50Z",
+      "url": "https://github.com/cevr/ergo/issues/92"
+    },
+    {
+      "assignees": [],
+      "blockedBy": [],
+      "bodySha256": "74056a959cdd88efc353ca0c1caca2cabffe59888459546470f8794e5449cfcf",
+      "labels": [
+        "wayfinder:research"
+      ],
+      "number": 93,
+      "parent": 1,
+      "state": "closed",
+      "stateReason": "not_planned",
+      "title": "Would a textual package interface help agents with sketch packages?",
+      "updatedAt": "2026-10-27T17:20:52Z",
+      "url": "https://github.com/cevr/ergo/issues/93"
+    },
+    {
+      "assignees": [],
+      "blockedBy": [],
+      "bodySha256": "b7c7bbe35c353f5892c9d71b36bcc479b19fefae96709af08e8a3e786fd8935b",
+      "labels": [
+        "wayfinder:research"
+      ],
+      "number": 94,
+      "parent": 1,
+      "state": "closed",
+      "stateReason": "not_planned",
+      "title": "How does Effra's JS output size compare with MoonBit's?",
+      "updatedAt": "2026-10-26T21:14:56Z",
+      "url": "https://github.com/cevr/ergo/issues/94"
+    },
+    {
+      "assignees": [],
+      "blockedBy": [
+        115
+      ],
+      "bodySha256": "0040640b09c1791dc59df9dc8c772b379bef0bde22c84b74a0549c8911c78849",
+      "labels": [
+        "implementation:task",
+        "wayfinder:task"
+      ],
+      "number": 95,
+      "parent": 1,
+      "state": "closed",
+      "stateReason": "not_planned",
+      "title": "Reserve the postfix construct words catch, provide, timeout, orFail and recover",
+      "updatedAt": "2026-10-13T23:08:58Z",
+      "url": "https://github.com/cevr/ergo/issues/95"
+    },
+    {
+      "assignees": [],
+      "blockedBy": [],
+      "bodySha256": "8f5f7c185a665e82cc587705bd3477b39ae5ff86e6e3f34730e5d647c0efc7ab",
+      "labels": [
+        "implementation:task",
+        "wayfinder:task"
+      ],
+      "number": 96,
+      "parent": 1,
+      "state": "closed",
+      "stateReason": "not_planned",
+      "title": "File and Latch ownership and admission without capability names",
+      "updatedAt": "2026-10-26T23:19:15Z",
+      "url": "https://github.com/cevr/ergo/issues/96"
+    },
+    {
+      "assignees": [],
+      "blockedBy": [
+        15
+      ],
+      "bodySha256": "febd160f31464cb2eedd530f074afacfdd8bc39c0a80aa1ae5395a7ba3e7469a",
+      "labels": [
+        "implementation:task",
+        "wayfinder:task"
+      ],
+      "number": 97,
+      "parent": 1,
+      "state": "closed",
+      "stateReason": "not_planned",
+      "title": "Http as an ordinary bundled service without emitter identity knowledge",
+      "updatedAt": "2026-10-26T23:19:19Z",
+      "url": "https://github.com/cevr/ergo/issues/97"
+    },
+    {
+      "assignees": [],
+      "blockedBy": [
+        15
+      ],
+      "bodySha256": "ac48b32cfca176c1af86f208fbd23eb703fb27b7aa7fe8e0c7d4523c000d4769",
+      "labels": [
+        "implementation:task",
+        "wayfinder:task"
+      ],
+      "number": 98,
+      "parent": 1,
+      "state": "closed",
+      "stateReason": "not_planned",
+      "title": "Declared target capability and the test harness as an ordinary layer",
+      "updatedAt": "2026-10-26T23:19:23Z",
+      "url": "https://github.com/cevr/ergo/issues/98"
+    },
+    {
+      "assignees": [],
+      "blockedBy": [
+        32
+      ],
+      "bodySha256": "ff600c92d1457748350de23f0429f6bc75df18d08cf4e27e624c325819848a3e",
+      "labels": [
+        "implementation:task",
+        "wayfinder:task"
+      ],
+      "number": 99,
+      "parent": 192,
+      "state": "closed",
+      "stateReason": "not_planned",
+      "title": "Prelude `Option` and Option-returning lookups",
+      "updatedAt": "2026-10-27T17:20:35Z",
+      "url": "https://github.com/cevr/ergo/issues/99"
+    },
+    {
+      "assignees": [],
+      "blockedBy": [
+        55
+      ],
+      "bodySha256": "fb78a12e6005c167bd037c5ba59d42932a6ba2f1f0288a965cf30635a133573c",
+      "labels": [
+        "implementation:task",
+        "wayfinder:task"
+      ],
+      "number": 100,
+      "parent": 1,
+      "state": "closed",
+      "stateReason": "not_planned",
+      "title": "Derive profiles owned by the derive construct",
+      "updatedAt": "2026-10-26T23:19:28Z",
+      "url": "https://github.com/cevr/ergo/issues/100"
+    },
+    {
+      "assignees": [],
+      "blockedBy": [],
+      "bodySha256": "4dbd812616df9a37f82cb9c7fa744f838a7622d1d635aab425cbf3c9379183b8",
+      "labels": [
+        "wayfinder:grilling"
+      ],
+      "number": 101,
+      "parent": 1,
+      "state": "closed",
+      "stateReason": "completed",
+      "title": "Actor<P> projection: general library mechanism or syntax?",
+      "updatedAt": "2026-10-27T17:14:43Z",
+      "url": "https://github.com/cevr/ergo/issues/101"
+    },
+    {
+      "assignees": [],
+      "blockedBy": [],
+      "bodySha256": "8327b75fc2af22a40ac9aa5c9edc5db63bd5b49c95a0a4e28f8b860a9b9a2980",
+      "labels": [
+        "wayfinder:research"
+      ],
+      "number": 102,
+      "parent": 1,
+      "state": "closed",
+      "stateReason": "completed",
+      "title": "Specify the predeclared Foreign protocol and reserved names; decide Scheduler with row 15",
+      "updatedAt": "2026-10-26T21:15:00Z",
+      "url": "https://github.com/cevr/ergo/issues/102"
+    },
+    {
+      "assignees": [],
+      "blockedBy": [],
+      "bodySha256": "3b37ef633e28f2c91d7657f180925e87683cfe23bfe797cc7b26567eca83b0bf",
+      "labels": [
+        "wayfinder:task"
+      ],
+      "number": 103,
+      "parent": 1,
+      "state": "closed",
+      "stateReason": "not_planned",
+      "title": "Zoned IPv6 listen binding: Go and Node resolve interface zones differently",
+      "updatedAt": "2026-10-26T23:22:06Z",
+      "url": "https://github.com/cevr/ergo/issues/103"
+    },
+    {
+      "assignees": [],
+      "blockedBy": [],
+      "bodySha256": "82e5fdb802df3388902fa864de3490619f22017e20553d1cc65c57cebb98abbf",
+      "labels": [
+        "wayfinder:task"
+      ],
+      "number": 104,
+      "parent": 50,
+      "state": "closed",
+      "stateReason": "completed",
+      "title": "Spike: //line source attribution in emitted Go (record)",
+      "updatedAt": "2026-10-11T16:07:59Z",
+      "url": "https://github.com/cevr/ergo/issues/104"
+    },
+    {
+      "assignees": [],
+      "blockedBy": [],
+      "bodySha256": "9823cc7846091e337cf060cba701cca8f149de3af28f15dc4e3315a03496d0f3",
+      "labels": [
+        "implementation:task",
+        "wayfinder:task"
+      ],
+      "number": 105,
+      "parent": 55,
+      "state": "closed",
+      "stateReason": "not_planned",
+      "title": "Position-carrying Go printing and a residualChecks receipt",
+      "updatedAt": "2026-10-26T23:19:32Z",
+      "url": "https://github.com/cevr/ergo/issues/105"
+    },
+    {
+      "assignees": [],
+      "blockedBy": [],
+      "bodySha256": "a23d8126cc07d357b5b0190a17569549e20c8a37478b11db50bece598cb48a1b",
+      "labels": [
+        "wayfinder:task"
+      ],
+      "number": 106,
+      "parent": 1,
+      "state": "closed",
+      "stateReason": "not_planned",
+      "title": "Spike: non-escaping block closures as the first closure profile",
+      "updatedAt": "2026-10-26T23:19:37Z",
+      "url": "https://github.com/cevr/ergo/issues/106"
+    },
+    {
+      "assignees": [],
+      "blockedBy": [],
+      "bodySha256": "dda6a40b4c7e52e7d9e643de8134598e745e8b13bc14c230f67f5e560cd88db3",
+      "labels": [
+        "wayfinder:task"
+      ],
+      "number": 107,
+      "parent": 1,
+      "state": "closed",
+      "stateReason": "not_planned",
+      "title": "Spike: classified repair applicability and a safe-fix closure test",
+      "updatedAt": "2026-10-27T19:53:31Z",
+      "url": "https://github.com/cevr/ergo/issues/107"
+    },
+    {
+      "assignees": [],
+      "blockedBy": [],
+      "bodySha256": "13780d852132df72b32783d6335d436d5d280839c94cb7cf24832580e3249f5d",
+      "labels": [
+        "wayfinder:task"
+      ],
+      "number": 108,
+      "parent": 192,
+      "state": "closed",
+      "stateReason": "completed",
+      "title": "Spike: cost of checked integer overflow in emitted Go",
+      "updatedAt": "2026-10-27T16:15:03Z",
+      "url": "https://github.com/cevr/ergo/issues/108"
+    },
+    {
+      "assignees": [],
+      "blockedBy": [],
+      "bodySha256": "1f65826f5d1a26d3dde2906537901914388f7fba6f1763710191c3d9756ab726",
+      "labels": [
+        "implementation:task",
+        "wayfinder:task"
+      ],
+      "number": 109,
+      "parent": 1,
+      "state": "closed",
+      "stateReason": "completed",
+      "title": "Checker time is quadratic in record fields (8.6 s to check a 787 KB program)",
+      "updatedAt": "2026-10-11T22:16:33Z",
+      "url": "https://github.com/cevr/ergo/issues/109"
+    },
+    {
+      "assignees": [],
+      "blockedBy": [],
+      "bodySha256": "b41dec47c9dee379da2b51dabbc8b29a8fcbbe718ffd4dd4352379f726df3d7a",
+      "labels": [
+        "implementation:task",
+        "wayfinder:task"
+      ],
+      "number": 110,
+      "parent": 1,
+      "state": "closed",
+      "stateReason": "not_planned",
+      "title": "Gate tool questions: orphan wording, early-exit keys and fixture hardening",
+      "updatedAt": "2026-10-27T17:20:17Z",
+      "url": "https://github.com/cevr/ergo/issues/110"
+    },
+    {
+      "assignees": [],
+      "blockedBy": [],
+      "bodySha256": "8b586180f48945d0aa992966d160b30997dab6ae8ab664c76a72f48b690cdfd1",
+      "labels": [
+        "implementation:task",
+        "wayfinder:task"
+      ],
+      "number": 111,
+      "parent": 1,
+      "state": "closed",
+      "stateReason": "not_planned",
+      "title": "Lint pack memory limit atomic at spawn and covering descendants",
+      "updatedAt": "2026-10-27T17:20:19Z",
+      "url": "https://github.com/cevr/ergo/issues/111"
+    },
+    {
+      "assignees": [],
+      "blockedBy": [],
+      "bodySha256": "6bcd305fdf950ababb3b1107d5cbf531e190aee27f71576e37a3a19b2ef4a1e0",
+      "labels": [
+        "implementation:task",
+        "wayfinder:task"
+      ],
+      "number": 112,
+      "parent": 55,
+      "state": "closed",
+      "stateReason": "completed",
+      "title": "Port race in the codec finalizer tests (encode-latched flake)",
+      "updatedAt": "2026-10-13T20:25:09Z",
+      "url": "https://github.com/cevr/ergo/issues/112"
+    },
+    {
+      "assignees": [],
+      "blockedBy": [],
+      "bodySha256": "aa9d6ec488d3f8561ec2dfbc266400d14e03ac39a2604938c7bb1f9e95377484",
+      "labels": [
+        "implementation:task",
+        "wayfinder:task"
+      ],
+      "number": 113,
+      "parent": 14,
+      "state": "closed",
+      "stateReason": "not_planned",
+      "title": "Shared source and output location for the test runner and the LSP/MCP loaders; executed case-alias refusal",
+      "updatedAt": "2026-10-27T17:20:13Z",
+      "url": "https://github.com/cevr/ergo/issues/113"
+    },
+    {
+      "assignees": [],
+      "blockedBy": [],
+      "bodySha256": "d054d0274aa6f90a4dce238a60236e7597440feda72f236be3b7666b9558453c",
+      "labels": [
+        "wayfinder:task"
+      ],
+      "number": 114,
+      "parent": 62,
+      "state": "closed",
+      "stateReason": "not_planned",
+      "title": "Spike: scope-tied memory reclamation on the Go target",
+      "updatedAt": "2026-10-28T16:41:44Z",
+      "url": "https://github.com/cevr/ergo/issues/114"
+    },
+    {
+      "assignees": [],
+      "blockedBy": [],
+      "bodySha256": "fece68ab86fe3a4b9a1522b47ab5f6cb2d138bec1d4e5246d5c107ff5b10db4a",
+      "labels": [
+        "wayfinder:task"
+      ],
+      "number": 115,
+      "parent": 1,
+      "state": "closed",
+      "stateReason": "completed",
+      "title": "Spike: row polymorphism so catch, provide and timeout become ordinary library functions",
+      "updatedAt": "2026-10-12T02:00:09Z",
+      "url": "https://github.com/cevr/ergo/issues/115"
+    },
+    {
+      "assignees": [],
+      "blockedBy": [],
+      "bodySha256": "292e5448aad49c87f6e0d719328c40f7678eb2f7087cfbf2c3ccb0fa77261edc",
+      "labels": [
+        "wayfinder:task"
+      ],
+      "number": 116,
+      "parent": 1,
+      "state": "closed",
+      "stateReason": "completed",
+      "title": "Spike: Roc-style where-clause dispatch for equality, ordering, hashing and derive",
+      "updatedAt": "2026-10-12T03:51:44Z",
+      "url": "https://github.com/cevr/ergo/issues/116"
+    },
+    {
+      "assignees": [],
+      "blockedBy": [],
+      "bodySha256": "c98c42d60b3722d6e60a00fb48856388f8a554f29cc400a4935c6c446f2f381f",
+      "labels": [
+        "wayfinder:task"
+      ],
+      "number": 117,
+      "parent": 1,
+      "state": "closed",
+      "stateReason": "not_planned",
+      "title": "Application language: front-end and real-time rendering on JS",
+      "updatedAt": "2026-10-26T23:22:08Z",
+      "url": "https://github.com/cevr/ergo/issues/117"
+    },
+    {
+      "assignees": [],
+      "blockedBy": [],
+      "bodySha256": "7ee3a364873019714b0e0c256c0f9d2a94ede2c5b721a770f149bce2f2e5c09d",
+      "labels": [
+        "wayfinder:task"
+      ],
+      "number": 118,
+      "parent": 117,
+      "state": "closed",
+      "stateReason": "not_planned",
+      "title": "Floating-point numbers (f64) for application code",
+      "updatedAt": "2026-10-26T23:19:41Z",
+      "url": "https://github.com/cevr/ergo/issues/118"
+    },
+    {
+      "assignees": [],
+      "blockedBy": [],
+      "bodySha256": "dc3762c7f1ed90022d356d0c897a43feb1271b23d230179fa18827a0bbd65449",
+      "labels": [
+        "wayfinder:task"
+      ],
+      "number": 119,
+      "parent": 117,
+      "state": "closed",
+      "stateReason": "not_planned",
+      "title": "Loops and local mutation (construct row 39)",
+      "updatedAt": "2026-10-26T23:22:11Z",
+      "url": "https://github.com/cevr/ergo/issues/119"
+    },
+    {
+      "assignees": [],
+      "blockedBy": [],
+      "bodySha256": "1d1b4522862637e209cc980ebf82d2f97019d200740806d4edf00687e0d77108",
+      "labels": [
+        "wayfinder:task"
+      ],
+      "number": 120,
+      "parent": 117,
+      "state": "closed",
+      "stateReason": "not_planned",
+      "title": "Typed numeric buffers for WebGL, canvas and binary data",
+      "updatedAt": "2026-10-26T23:19:44Z",
+      "url": "https://github.com/cevr/ergo/issues/120"
+    },
+    {
+      "assignees": [],
+      "blockedBy": [],
+      "bodySha256": "a48ce7f2e26af91232a6f153eb7b8f3f5f26e759aba8c193e80114f9405dde78",
+      "labels": [
+        "wayfinder:task"
+      ],
+      "number": 121,
+      "parent": 117,
+      "state": "closed",
+      "stateReason": "not_planned",
+      "title": "Spike: real-time three.js/canvas render loop with effects per frame",
+      "updatedAt": "2026-10-26T23:22:14Z",
+      "url": "https://github.com/cevr/ergo/issues/121"
+    },
+    {
+      "assignees": [],
+      "blockedBy": [],
+      "bodySha256": "4a10fe6ae4f2dafb5d13cd96f930ac49acf827e28fefbb43b1e867f057975372",
+      "labels": [
+        "implementation:task",
+        "wayfinder:task"
+      ],
+      "number": 122,
+      "parent": 1,
+      "state": "closed",
+      "stateReason": "not_planned",
+      "title": "Interface satisfaction is linear in method count (both checkers)",
+      "updatedAt": "2026-10-28T16:41:20Z",
+      "url": "https://github.com/cevr/ergo/issues/122"
+    },
+    {
+      "assignees": [],
+      "blockedBy": [],
+      "bodySha256": "2582305cb603aaca84263865bdfac3a01f841c1af21d9a1657fa0892a65d2082",
+      "labels": [
+        "implementation:task",
+        "wayfinder:task"
+      ],
+      "number": 123,
+      "parent": 15,
+      "state": "closed",
+      "stateReason": "not_planned",
+      "title": "Secondary evidence: run the pinned Effect test suite against providers that claim Effect API compatibility",
+      "updatedAt": "2026-10-26T23:22:17Z",
+      "url": "https://github.com/cevr/ergo/issues/123"
+    },
+    {
+      "assignees": [],
+      "blockedBy": [
+        164,
+        179,
+        197,
+        199
+      ],
+      "bodySha256": "d189b3bc54a8c4be29245fdd8d0201bebf7104a5ca4f77d059616fa00423d1a4",
+      "labels": [
+        "implementation:task",
+        "wayfinder:task"
+      ],
+      "number": 124,
+      "parent": 192,
+      "state": "closed",
+      "stateReason": "not_planned",
+      "title": "Runtime laws R1-R15 for the sketch runtime and the virtual test runtime",
+      "updatedAt": "2026-10-28T16:41:59Z",
+      "url": "https://github.com/cevr/ergo/issues/124"
+    },
+    {
+      "assignees": [],
+      "blockedBy": [],
+      "bodySha256": "5c1127c007fec6a6aeed534f795dfda21695ee9566aa72f4b64f317e4750708a",
+      "labels": [
+        "implementation:task",
+        "wayfinder:task"
+      ],
+      "number": 125,
+      "parent": 1,
+      "state": "closed",
+      "stateReason": "completed",
+      "title": "Spike: laws as a language construct (behavioural obligations beyond types, GDP evidence, Bend)",
+      "updatedAt": "2026-10-13T22:33:07Z",
+      "url": "https://github.com/cevr/ergo/issues/125"
+    },
+    {
+      "assignees": [],
+      "blockedBy": [],
+      "bodySha256": "37394f4b1b2c475f246a801e243a38087465334b12b00fa051cafca31e96971a",
+      "labels": [
+        "implementation:task",
+        "wayfinder:task"
+      ],
+      "number": 126,
+      "parent": 1,
+      "state": "closed",
+      "stateReason": "not_planned",
+      "title": "Rows unit 2: presence in inferRows (F3)",
+      "updatedAt": "2026-10-26T23:19:49Z",
+      "url": "https://github.com/cevr/ergo/issues/126"
+    },
+    {
+      "assignees": [],
+      "blockedBy": [
+        126
+      ],
+      "bodySha256": "f7e504efe2f6a877a7ebbda7e887c2bd80c1117d81494ada9c07da3d748d4268",
+      "labels": [
+        "implementation:task",
+        "wayfinder:task"
+      ],
+      "number": 127,
+      "parent": 1,
+      "state": "closed",
+      "stateReason": "not_planned",
+      "title": "Rows unit 3: explicit type arguments and receiver methods (F1)",
+      "updatedAt": "2026-10-26T23:22:20Z",
+      "url": "https://github.com/cevr/ergo/issues/127"
+    },
+    {
+      "assignees": [],
+      "blockedBy": [
+        127
+      ],
+      "bodySha256": "94ec0e06493bc598eaab44c7aace169e08c66d0fa9f1fb8a889af74b2f07c0eb",
+      "labels": [
+        "implementation:task",
+        "wayfinder:task"
+      ],
+      "number": 128,
+      "parent": 1,
+      "state": "closed",
+      "stateReason": "not_planned",
+      "title": "Rows unit 4a: recipe-parameter edge contract (gate 1, go/no-go)",
+      "updatedAt": "2026-10-26T23:19:54Z",
+      "url": "https://github.com/cevr/ergo/issues/128"
+    },
+    {
+      "assignees": [],
+      "blockedBy": [
+        128
+      ],
+      "bodySha256": "96566f61266c31d898a3c44252718aa2d5388de3485543ee4b3f81a3d57ca619",
+      "labels": [
+        "implementation:task",
+        "wayfinder:task"
+      ],
+      "number": 129,
+      "parent": 1,
+      "state": "closed",
+      "stateReason": "not_planned",
+      "title": "Rows unit 4b: callback clauses and F6 (gate 2)",
+      "updatedAt": "2026-10-26T23:22:22Z",
+      "url": "https://github.com/cevr/ergo/issues/129"
+    },
+    {
+      "assignees": [],
+      "blockedBy": [
+        128
+      ],
+      "bodySha256": "692cb20ea7fbeddeb8781996a65acd0e711b89b1395115d81dcbdf16c32e096a",
+      "labels": [
+        "implementation:task",
+        "wayfinder:task"
+      ],
+      "number": 130,
+      "parent": 1,
+      "state": "closed",
+      "stateReason": "not_planned",
+      "title": "Rows unit 4c: D4 and GLOSSARY amendment for declared contracts",
+      "updatedAt": "2026-10-26T23:22:26Z",
+      "url": "https://github.com/cevr/ergo/issues/130"
+    },
+    {
+      "assignees": [],
+      "blockedBy": [
+        129,
+        130
+      ],
+      "bodySha256": "5ef99a178b86104f67e6e1bc37d94ef0c31f9995e83c7c350e8858aebca8cd8d",
+      "labels": [
+        "implementation:task",
+        "wayfinder:task"
+      ],
+      "number": 131,
+      "parent": 1,
+      "state": "closed",
+      "stateReason": "not_planned",
+      "title": "Rows unit 5: catch as library (label parameters F2)",
+      "updatedAt": "2026-10-26T23:22:29Z",
+      "url": "https://github.com/cevr/ergo/issues/131"
+    },
+    {
+      "assignees": [],
+      "blockedBy": [
+        131,
+        134
+      ],
+      "bodySha256": "d40ab12b8356b22de0f9363ebbaee1ec223a665d7dfb240e3f89d7627a6374b9",
+      "labels": [
+        "implementation:task",
+        "wayfinder:task"
+      ],
+      "number": 132,
+      "parent": 1,
+      "state": "closed",
+      "stateReason": "not_planned",
+      "title": "Rows unit 6: provide as library (row difference F3b, Provider<S>)",
+      "updatedAt": "2026-10-26T23:22:32Z",
+      "url": "https://github.com/cevr/ergo/issues/132"
+    },
+    {
+      "assignees": [],
+      "blockedBy": [
+        132
+      ],
+      "bodySha256": "770f542b0d4fb3e8e83589be1a756f5e0e31a6ecc399c96273ff7c92c1919f45",
+      "labels": [
+        "implementation:task",
+        "wayfinder:task"
+      ],
+      "number": 133,
+      "parent": 1,
+      "state": "closed",
+      "stateReason": "not_planned",
+      "title": "Rows unit 7: recover as library (conditional on gate 2)",
+      "updatedAt": "2026-10-26T23:22:34Z",
+      "url": "https://github.com/cevr/ergo/issues/133"
+    },
+    {
+      "assignees": [],
+      "blockedBy": [],
+      "bodySha256": "949a04c3012bfe59e7a82ce3b026e4deb6500fd01ffe158025e6337982840c8f",
+      "labels": [
+        "implementation:task",
+        "wayfinder:task"
+      ],
+      "number": 134,
+      "parent": 1,
+      "state": "closed",
+      "stateReason": "completed",
+      "title": "Spike: visually distinct construct syntax (provide block, timeout/deadline, orFail); supersedes postfix reservation",
+      "updatedAt": "2026-10-13T23:09:00Z",
+      "url": "https://github.com/cevr/ergo/issues/134"
+    },
+    {
+      "assignees": [],
+      "blockedBy": [],
+      "bodySha256": "67cc130bf687d76f53867c037e04d4eb4b2756ddcc73e588a0466ed035862966",
+      "labels": [
+        "implementation:task",
+        "wayfinder:task"
+      ],
+      "number": 135,
+      "parent": 192,
+      "state": "closed",
+      "stateReason": "completed",
+      "title": "Spike: row elision and named constraints in sketch signatures",
+      "updatedAt": "2026-10-27T06:23:06Z",
+      "url": "https://github.com/cevr/ergo/issues/135"
+    },
+    {
+      "assignees": [],
+      "blockedBy": [
+        127,
+        128
+      ],
+      "bodySha256": "9939a57ff8fa44f57544387145ca7370e75c74a24b8b3f19effdd91d9e464510",
+      "labels": [
+        "implementation:task",
+        "wayfinder:task"
+      ],
+      "number": 136,
+      "parent": 1,
+      "state": "closed",
+      "stateReason": "not_planned",
+      "title": "Where unit W1: where clauses, resolution and conditional methods",
+      "updatedAt": "2026-10-26T23:19:58Z",
+      "url": "https://github.com/cevr/ergo/issues/136"
+    },
+    {
+      "assignees": [],
+      "blockedBy": [
+        127,
+        128
+      ],
+      "bodySha256": "4ab3ff6ab7f2b359169321d46088437f38de69525b4e565dc59797c678311b96",
+      "labels": [
+        "implementation:task",
+        "wayfinder:task"
+      ],
+      "number": 137,
+      "parent": 1,
+      "state": "closed",
+      "stateReason": "not_planned",
+      "title": "Where unit W2: predeclared owner modules for i64, string and bool",
+      "updatedAt": "2026-10-26T23:20:01Z",
+      "url": "https://github.com/cevr/ergo/issues/137"
+    },
+    {
+      "assignees": [],
+      "blockedBy": [
+        136
+      ],
+      "bodySha256": "b47fb1fa14163953659bdff0b4baab4323b02ef580e27e22432a5fdf5b301abb",
+      "labels": [
+        "implementation:task",
+        "wayfinder:task"
+      ],
+      "number": 138,
+      "parent": 1,
+      "state": "closed",
+      "stateReason": "not_planned",
+      "title": "Where unit W3: TypeScript projection of method parameters and companions",
+      "updatedAt": "2026-10-26T23:22:36Z",
+      "url": "https://github.com/cevr/ergo/issues/138"
+    },
+    {
+      "assignees": [],
+      "blockedBy": [
+        100,
+        136
+      ],
+      "bodySha256": "7d0760fdcda4e636f6a0991bd11742c02e05bc6ca1cf1e5da25cf642860347a4",
+      "labels": [
+        "implementation:task",
+        "wayfinder:task"
+      ],
+      "number": 139,
+      "parent": 1,
+      "state": "closed",
+      "stateReason": "not_planned",
+      "title": "Where unit W4: derive by field fold",
+      "updatedAt": "2026-10-26T23:20:06Z",
+      "url": "https://github.com/cevr/ergo/issues/139"
+    },
+    {
+      "assignees": [],
+      "blockedBy": [
+        136
+      ],
+      "bodySha256": "a0ab5345742278477022750aa65ed8ee1468e9d13265232c5d19065293cd3a35",
+      "labels": [
+        "implementation:task",
+        "wayfinder:task"
+      ],
+      "number": 140,
+      "parent": 1,
+      "state": "closed",
+      "stateReason": "not_planned",
+      "title": "Where unit W5: collections capture methods and pin iteration order",
+      "updatedAt": "2026-10-26T23:20:10Z",
+      "url": "https://github.com/cevr/ergo/issues/140"
+    },
+    {
+      "assignees": [],
+      "blockedBy": [
+        127,
+        128
+      ],
+      "bodySha256": "e3b91e60c6ae7e92381c3e2c5961bbd3f6dc1878e37762f77389f67055add64f",
+      "labels": [
+        "implementation:task",
+        "wayfinder:task"
+      ],
+      "number": 141,
+      "parent": 1,
+      "state": "closed",
+      "stateReason": "not_planned",
+      "title": "Where unit W6: docs for owner-module dispatch",
+      "updatedAt": "2026-10-26T23:22:39Z",
+      "url": "https://github.com/cevr/ergo/issues/141"
+    },
+    {
+      "assignees": [],
+      "blockedBy": [],
+      "bodySha256": "3cf7d4fe86e10e3556a679fe7d400c0519487db4ecb049b5fa957a7a0d702ce9",
+      "labels": [
+        "implementation:task",
+        "wayfinder:task"
+      ],
+      "number": 142,
+      "parent": 1,
+      "state": "closed",
+      "stateReason": "completed",
+      "title": "Latch handoff order differs between Go and JS",
+      "updatedAt": "2026-10-12T09:20:35Z",
+      "url": "https://github.com/cevr/ergo/issues/142"
+    },
+    {
+      "assignees": [],
+      "blockedBy": [],
+      "bodySha256": "024ffddca55212205c2ca22410ed1cbc36c3cdb2f985fef84c0a432ce3be469a",
+      "labels": [
+        "implementation:task",
+        "wayfinder:task"
+      ],
+      "number": 143,
+      "parent": 1,
+      "state": "closed",
+      "stateReason": "not_planned",
+      "title": "Statecharts M2: regions in sketch `machine` (new spelling for `<-` updates)",
+      "updatedAt": "2026-10-27T17:19:40Z",
+      "url": "https://github.com/cevr/ergo/issues/143"
+    },
+    {
+      "assignees": [],
+      "blockedBy": [
+        11,
+        47,
+        143
+      ],
+      "bodySha256": "43d643daafce54644fcb620d7703547c1a119dbf76fc7867576e1a15fffc440b",
+      "labels": [
+        "implementation:task",
+        "wayfinder:task"
+      ],
+      "number": 144,
+      "parent": 1,
+      "state": "closed",
+      "stateReason": "not_planned",
+      "title": "Statecharts M3: region entry lifetimes on sketch tasks",
+      "updatedAt": "2026-10-27T17:19:42Z",
+      "url": "https://github.com/cevr/ergo/issues/144"
+    },
+    {
+      "assignees": [],
+      "blockedBy": [],
+      "bodySha256": "2d7a3a7f619f5e87c3787616db4cdedb5c9f49e197eb3e140e63d7923b494a66",
+      "labels": [
+        "implementation:task",
+        "wayfinder:task"
+      ],
+      "number": 145,
+      "parent": 1,
+      "state": "closed",
+      "stateReason": "not_planned",
+      "title": "Statecharts M4a: machine law rows and fixtures in the provider contract",
+      "updatedAt": "2026-10-26T23:20:16Z",
+      "url": "https://github.com/cevr/ergo/issues/145"
+    },
+    {
+      "assignees": [],
+      "blockedBy": [
+        47,
+        144,
+        145,
+        168
+      ],
+      "bodySha256": "701556517b26599ada075ee6786b259cc3fbbe5b12d4e7c575bcca5b051d3bc8",
+      "labels": [
+        "implementation:task",
+        "wayfinder:task"
+      ],
+      "number": 146,
+      "parent": 1,
+      "state": "closed",
+      "stateReason": "not_planned",
+      "title": "Statecharts M4b: the sketch machine runtime passes the law fixtures",
+      "updatedAt": "2026-10-27T17:19:44Z",
+      "url": "https://github.com/cevr/ergo/issues/146"
+    },
+    {
+      "assignees": [],
+      "blockedBy": [
+        15
+      ],
+      "bodySha256": "628e4d105ab76b9ea2eaa47e1c7db67f98db35b2214a07683ee94cdda222b084",
+      "labels": [
+        "implementation:task",
+        "wayfinder:task"
+      ],
+      "number": 147,
+      "parent": 1,
+      "state": "closed",
+      "stateReason": "not_planned",
+      "title": "Statecharts M5: machine evidence and Running identity",
+      "updatedAt": "2026-10-26T23:20:20Z",
+      "url": "https://github.com/cevr/ergo/issues/147"
+    },
+    {
+      "assignees": [],
+      "blockedBy": [],
+      "bodySha256": "df51216f44e08e4cc6ec3c7ac01e7a9a32844946e37cc2f801a53055e3c8403a",
+      "labels": [
+        "implementation:task",
+        "wayfinder:task"
+      ],
+      "number": 148,
+      "parent": 1,
+      "state": "closed",
+      "stateReason": "not_planned",
+      "title": "Statecharts M6: composition lowering measurements",
+      "updatedAt": "2026-10-26T23:20:25Z",
+      "url": "https://github.com/cevr/ergo/issues/148"
+    },
+    {
+      "assignees": [],
+      "blockedBy": [
+        143
+      ],
+      "bodySha256": "21fbcc3562121890745c924435a526186435a8e581ef94807d575f61c925e6fd",
+      "labels": [
+        "implementation:task",
+        "wayfinder:task"
+      ],
+      "number": 149,
+      "parent": 1,
+      "state": "closed",
+      "stateReason": "not_planned",
+      "title": "Statecharts M7: guide and examples in sketch syntax",
+      "updatedAt": "2026-10-27T17:19:46Z",
+      "url": "https://github.com/cevr/ergo/issues/149"
+    },
+    {
+      "assignees": [],
+      "blockedBy": [],
+      "bodySha256": "6ba94cc9ef9ca11b43a3ce37dce0b8c852d44ce56ce71bca88bca32e451854ca",
+      "labels": [
+        "implementation:task",
+        "wayfinder:task"
+      ],
+      "number": 150,
+      "parent": 1,
+      "state": "closed",
+      "stateReason": "not_planned",
+      "title": "Cross-target ordering contract for timer, interruption and completion observer resumes",
+      "updatedAt": "2026-10-26T23:20:31Z",
+      "url": "https://github.com/cevr/ergo/issues/150"
+    },
+    {
+      "assignees": [],
+      "blockedBy": [],
+      "bodySha256": "b5a13b2016d24ec9ab2ab4e66567bea3b9e240b30d4c4c137b0b4136bb941c3d",
+      "labels": [
+        "implementation:task",
+        "wayfinder:task"
+      ],
+      "number": 151,
+      "parent": 1,
+      "state": "closed",
+      "stateReason": "not_planned",
+      "title": "JS entry exits 0 while the root fiber is suspended with no host handle; Go blocks",
+      "updatedAt": "2026-10-26T23:22:42Z",
+      "url": "https://github.com/cevr/ergo/issues/151"
+    },
+    {
+      "assignees": [],
+      "blockedBy": [],
+      "bodySha256": "435effef540c79db0ab282276fd2196113856411939b5cf81200424f4e1459e6",
+      "labels": [
+        "implementation:task",
+        "wayfinder:task"
+      ],
+      "number": 152,
+      "parent": 1,
+      "state": "closed",
+      "stateReason": "not_planned",
+      "title": "receipt.physical races a concurrent dist creation (\"dist exists but cannot be resolved\")",
+      "updatedAt": "2026-10-27T17:20:21Z",
+      "url": "https://github.com/cevr/ergo/issues/152"
+    },
+    {
+      "assignees": [],
+      "blockedBy": [],
+      "bodySha256": "7a9f1a0c7f50a067c006623cba3f0c9e223e7ed2954f861fb7a8ce88b394d586",
+      "labels": [
+        "implementation:task",
+        "wayfinder:task"
+      ],
+      "number": 153,
+      "parent": 51,
+      "state": "closed",
+      "stateReason": "not_planned",
+      "title": "`http.Listen` returns a listener with `Addr()`",
+      "updatedAt": "2026-10-27T17:20:31Z",
+      "url": "https://github.com/cevr/ergo/issues/153"
+    },
+    {
+      "assignees": [],
+      "blockedBy": [],
+      "bodySha256": "5d8e0aa1384c786174d5742582daa1dc024c75d86febfda2af13fba27dae3640",
+      "labels": [
+        "wayfinder:research"
+      ],
+      "number": 154,
+      "parent": 1,
+      "state": "closed",
+      "stateReason": "completed",
+      "title": "Design: supervision of unjoined fork failures",
+      "updatedAt": "2026-10-26T21:14:58Z",
+      "url": "https://github.com/cevr/ergo/issues/154"
+    },
+    {
+      "assignees": [],
+      "blockedBy": [
+        198
+      ],
+      "bodySha256": "d676970699e11c54b3bc5bfa7c0e0ff5ca5aab4bd08ee904efd0ed221bb54cb0",
+      "labels": [
+        "implementation:task",
+        "wayfinder:task"
+      ],
+      "number": 155,
+      "parent": 209,
+      "state": "closed",
+      "stateReason": "not_planned",
+      "title": "Deterministic same-instant order in `testing.VirtualClock`",
+      "updatedAt": "2026-10-27T17:20:33Z",
+      "url": "https://github.com/cevr/ergo/issues/155"
+    },
+    {
+      "assignees": [],
+      "blockedBy": [],
+      "bodySha256": "d58e236fa20ed9d3d6876ad64c195bc5a602b65b5678fa9b9b70e2a730178067",
+      "labels": [
+        "implementation:task",
+        "wayfinder:task"
+      ],
+      "number": 156,
+      "parent": 1,
+      "state": "closed",
+      "stateReason": "not_planned",
+      "title": "Spike: classifier-ready review evidence from the checker (ef evidence / code.evidence)",
+      "updatedAt": "2026-10-28T16:42:38Z",
+      "url": "https://github.com/cevr/ergo/issues/156"
+    },
+    {
+      "assignees": [],
+      "blockedBy": [],
+      "bodySha256": "a66fe5737fa51a7928067e1d677f152422f9601383e229836d2732d9db374e31",
+      "labels": [
+        "implementation:task",
+        "wayfinder:task"
+      ],
+      "number": 157,
+      "parent": 2,
+      "state": "closed",
+      "stateReason": "not_planned",
+      "title": "Lower a checked machine declaration to a plan value (JS and Go)",
+      "updatedAt": "2026-10-26T23:20:35Z",
+      "url": "https://github.com/cevr/ergo/issues/157"
+    },
+    {
+      "assignees": [],
+      "blockedBy": [
+        145,
+        157
+      ],
+      "bodySha256": "5f2c9a76def650a8602cff945e54fcc928da474a922c054fc496083edbf0d22a",
+      "labels": [
+        "implementation:task",
+        "wayfinder:task"
+      ],
+      "number": 158,
+      "parent": 2,
+      "state": "closed",
+      "stateReason": "not_planned",
+      "title": "Reducer provider: synchronous runtime for pure machine plans",
+      "updatedAt": "2026-10-26T23:20:39Z",
+      "url": "https://github.com/cevr/ergo/issues/158"
+    },
+    {
+      "assignees": [],
+      "blockedBy": [
+        145,
+        157,
+        158
+      ],
+      "bodySha256": "b32208d26c6b5e1e98d83e10d577fb2c1ac8e3b8ee012640d194245f620ca5aa",
+      "labels": [
+        "implementation:task",
+        "wayfinder:task"
+      ],
+      "number": 159,
+      "parent": 2,
+      "state": "closed",
+      "stateReason": "not_planned",
+      "title": "Effectful-step provider without a mailbox",
+      "updatedAt": "2026-10-13T22:43:15Z",
+      "url": "https://github.com/cevr/ergo/issues/159"
+    },
+    {
+      "assignees": [],
+      "blockedBy": [
+        71,
+        158
+      ],
+      "bodySha256": "f783b846f0367fc5817a9009a1e66501e1a99a5d3d198008e1e561717f3a693a",
+      "labels": [
+        "implementation:task",
+        "wayfinder:task"
+      ],
+      "number": 160,
+      "parent": 2,
+      "state": "closed",
+      "stateReason": "not_planned",
+      "title": "Consume machines from TypeScript UIs",
+      "updatedAt": "2026-10-26T23:22:44Z",
+      "url": "https://github.com/cevr/ergo/issues/160"
+    },
+    {
+      "assignees": [],
+      "blockedBy": [
+        148,
+        158
+      ],
+      "bodySha256": "b6b2a74c45a9ce36d3bf67d1b3cc470d6a64c76649723de4065e0f6ee7c4fc09",
+      "labels": [
+        "implementation:task",
+        "wayfinder:task"
+      ],
+      "number": 161,
+      "parent": 2,
+      "state": "closed",
+      "stateReason": "not_planned",
+      "title": "Measure tier-0 emission cost and decision representation",
+      "updatedAt": "2026-10-26T23:20:44Z",
+      "url": "https://github.com/cevr/ergo/issues/161"
+    },
+    {
+      "assignees": [],
+      "blockedBy": [
+        127,
+        135,
+        136,
+        196
+      ],
+      "bodySha256": "1eb82dcb1cc2c28e605b4ae3ae3d1d8022422948fa8035346f7775bc7496d834",
+      "labels": [
+        "implementation:task",
+        "wayfinder:task"
+      ],
+      "number": 162,
+      "parent": 1,
+      "state": "open",
+      "stateReason": null,
+      "title": "Laws and proofs: discovery, runner, provider laws, evidence types, proof tier",
+      "updatedAt": "2026-10-28T16:42:41Z",
+      "url": "https://github.com/cevr/ergo/issues/162"
+    },
+    {
+      "assignees": [],
+      "blockedBy": [
+        128
+      ],
+      "bodySha256": "2f7cd3c437c0e669d05c81d04bdca8f4f58ff0555036b01a0a226a6864b79e61",
+      "labels": [
+        "implementation:task",
+        "wayfinder:task"
+      ],
+      "number": 163,
+      "parent": 167,
+      "state": "closed",
+      "stateReason": "not_planned",
+      "title": "Laws L2: Go runner, type-derived generators, shrinker, receipts",
+      "updatedAt": "2026-10-27T17:19:51Z",
+      "url": "https://github.com/cevr/ergo/issues/163"
+    },
+    {
+      "assignees": [],
+      "blockedBy": [
+        37,
+        65,
+        128,
+        162,
+        163
+      ],
+      "bodySha256": "1c3ada211144f2bf566de3571b31a42f50de3fd1ee19c0e4446637d083faa4d4",
+      "labels": [
+        "implementation:task",
+        "wayfinder:task"
+      ],
+      "number": 164,
+      "parent": 1,
+      "state": "closed",
+      "stateReason": "not_planned",
+      "title": "Laws L3+L7: provider laws through `needs` and wire, satisfaction per instantiation, construct composition laws",
+      "updatedAt": "2026-10-28T16:42:26Z",
+      "url": "https://github.com/cevr/ergo/issues/164"
+    },
+    {
+      "assignees": [],
+      "blockedBy": [
+        128,
+        136,
+        162
+      ],
+      "bodySha256": "216406b092f9535ce7cfba5fc3f0f47e11228350adb8a3f37852f033f122b211",
+      "labels": [
+        "implementation:task",
+        "wayfinder:task"
+      ],
+      "number": 165,
+      "parent": 1,
+      "state": "closed",
+      "stateReason": "not_planned",
+      "title": "Laws L4: evidence as named types with private construction",
+      "updatedAt": "2026-10-28T16:42:29Z",
+      "url": "https://github.com/cevr/ergo/issues/165"
+    },
+    {
+      "assignees": [],
+      "blockedBy": [
+        138
+      ],
+      "bodySha256": "6ef21ca0299eece2f030a864ac32410a06e54fd67ba42345d7cd6f912e804a27",
+      "labels": [
+        "implementation:task",
+        "wayfinder:task"
+      ],
+      "number": 166,
+      "parent": 167,
+      "state": "closed",
+      "stateReason": "not_planned",
+      "title": "Laws unit L5: Host evidence boundary",
+      "updatedAt": "2026-10-26T23:22:47Z",
+      "url": "https://github.com/cevr/ergo/issues/166"
+    },
+    {
+      "assignees": [],
+      "blockedBy": [],
+      "bodySha256": "4b09e2ceee45ba1fe5b3bcc27584fc8a20bb6a279330a3b9c2ca084dcde3dcd3",
+      "labels": [
+        "implementation:task",
+        "wayfinder:task"
+      ],
+      "number": 167,
+      "parent": 1,
+      "state": "closed",
+      "stateReason": "not_planned",
+      "title": "Laws by name: units L1-L8 (rollup)",
+      "updatedAt": "2026-10-27T17:21:44Z",
+      "url": "https://github.com/cevr/ergo/issues/167"
+    },
+    {
+      "assignees": [],
+      "blockedBy": [
+        163
+      ],
+      "bodySha256": "0bb75b5139c2a702730678735e4923825a3ae2232576a769ba894683ec443f84",
+      "labels": [
+        "implementation:task",
+        "wayfinder:task"
+      ],
+      "number": 168,
+      "parent": 167,
+      "state": "closed",
+      "stateReason": "not_planned",
+      "title": "Laws L6: machine laws on sketch machines",
+      "updatedAt": "2026-10-27T17:19:48Z",
+      "url": "https://github.com/cevr/ergo/issues/168"
+    },
+    {
+      "assignees": [],
+      "blockedBy": [
+        135,
+        136,
+        163
+      ],
+      "bodySha256": "ade7a76a221e626f3251403be2d4926779f5a5eb5157ae9c7ce48aae8a604d3a",
+      "labels": [
+        "implementation:task",
+        "wayfinder:task"
+      ],
+      "number": 169,
+      "parent": 167,
+      "state": "closed",
+      "stateReason": "not_planned",
+      "title": "Laws L7: satisfaction per generic instantiation",
+      "updatedAt": "2026-10-27T17:19:55Z",
+      "url": "https://github.com/cevr/ergo/issues/169"
+    },
+    {
+      "assignees": [],
+      "blockedBy": [
+        193
+      ],
+      "bodySha256": "7f044fa1c2b2b0df961c31f899a27c82ce001cf1a2cfe43d62612438a66b663c",
+      "labels": [
+        "implementation:task",
+        "wayfinder:task"
+      ],
+      "number": 170,
+      "parent": 167,
+      "state": "closed",
+      "stateReason": "not_planned",
+      "title": "Laws L8: docs in sketch spelling",
+      "updatedAt": "2026-10-27T17:19:53Z",
+      "url": "https://github.com/cevr/ergo/issues/170"
+    },
+    {
+      "assignees": [],
+      "blockedBy": [],
+      "bodySha256": "788b3a38207bd8ef2829c54d5a6e3719a72a5cc1f141fdede6c27c8870c73ff6",
+      "labels": [
+        "implementation:task",
+        "wayfinder:task"
+      ],
+      "number": 171,
+      "parent": 1,
+      "state": "closed",
+      "stateReason": "not_planned",
+      "title": "Rename Scheduler.awaitRegistration to awaitIdle, keeping a deprecated alias",
+      "updatedAt": "2026-10-26T23:20:48Z",
+      "url": "https://github.com/cevr/ergo/issues/171"
+    },
+    {
+      "assignees": [],
+      "blockedBy": [],
+      "bodySha256": "17f859db9199eb7cd60aa4b2d3867b3ce845bc536d8a112be9c9bc88e1be2072",
+      "labels": [
+        "implementation:task",
+        "wayfinder:task"
+      ],
+      "number": 172,
+      "parent": 1,
+      "state": "closed",
+      "stateReason": "not_planned",
+      "title": "Effect primitives (option H): units from spike #134",
+      "updatedAt": "2026-10-26T23:22:50Z",
+      "url": "https://github.com/cevr/ergo/issues/172"
+    },
+    {
+      "assignees": [],
+      "blockedBy": [],
+      "bodySha256": "b7f97e3988cda98788694b8041ff434aba1f3d279532d61e3b1446029e209811",
+      "labels": [
+        "implementation:task",
+        "wayfinder:grilling"
+      ],
+      "number": 173,
+      "parent": 172,
+      "state": "closed",
+      "stateReason": "completed",
+      "title": "Owner decisions for option H (spike #134 O1-O13)",
+      "updatedAt": "2026-10-13T23:25:47Z",
+      "url": "https://github.com/cevr/ergo/issues/173"
+    },
+    {
+      "assignees": [],
+      "blockedBy": [
+        173
+      ],
+      "bodySha256": "800d824636641a56425799a89827e72a34923165b34f7792347bd817a4e83af9",
+      "labels": [
+        "implementation:task",
+        "wayfinder:task"
+      ],
+      "number": 174,
+      "parent": 172,
+      "state": "closed",
+      "stateReason": "not_planned",
+      "title": "Primitives U1: P13 race kernel",
+      "updatedAt": "2026-10-26T23:20:52Z",
+      "url": "https://github.com/cevr/ergo/issues/174"
+    },
+    {
+      "assignees": [],
+      "blockedBy": [
+        173,
+        195
+      ],
+      "bodySha256": "73cbec28fd1cec829b763499fc826d09bdccc6a804e7d16b37325eab89a68ec2",
+      "labels": [
+        "implementation:task",
+        "wayfinder:task"
+      ],
+      "number": 175,
+      "parent": 192,
+      "state": "closed",
+      "stateReason": "not_planned",
+      "title": "Duration literals typed `time.Duration` in the sketch",
+      "updatedAt": "2026-10-27T17:20:54Z",
+      "url": "https://github.com/cevr/ergo/issues/175"
+    },
+    {
+      "assignees": [],
+      "blockedBy": [
+        173
+      ],
+      "bodySha256": "552af5b170438c4e4f9f7362c2160a1dc52130dfb40f128ea589fd7feac40597",
+      "labels": [
+        "implementation:task",
+        "wayfinder:task"
+      ],
+      "number": 176,
+      "parent": 172,
+      "state": "closed",
+      "stateReason": "not_planned",
+      "title": "Primitives U3: Provide block",
+      "updatedAt": "2026-10-26T23:22:52Z",
+      "url": "https://github.com/cevr/ergo/issues/176"
+    },
+    {
+      "assignees": [],
+      "blockedBy": [
+        173,
+        176
+      ],
+      "bodySha256": "12f71de3d3af434d5f547872372787ffcc0c77e30cf7a65d07522c61c2d52e6d",
+      "labels": [
+        "implementation:task",
+        "wayfinder:task"
+      ],
+      "number": 177,
+      "parent": 172,
+      "state": "closed",
+      "stateReason": "not_planned",
+      "title": "Primitives U4: Owned fork migration",
+      "updatedAt": "2026-10-26T23:20:56Z",
+      "url": "https://github.com/cevr/ergo/issues/177"
+    },
+    {
+      "assignees": [],
+      "blockedBy": [
+        176,
+        177
+      ],
+      "bodySha256": "f1245c460e331e193859fd4869de67a7900b62fbfa8733a7257f8a77d9a444fb",
+      "labels": [
+        "implementation:task",
+        "wayfinder:task"
+      ],
+      "number": 178,
+      "parent": 172,
+      "state": "closed",
+      "stateReason": "not_planned",
+      "title": "Primitives U5: Formatter and LSP for the blocks",
+      "updatedAt": "2026-10-26T23:21:01Z",
+      "url": "https://github.com/cevr/ergo/issues/178"
+    },
+    {
+      "assignees": [],
+      "blockedBy": [
+        81,
+        127,
+        128,
+        175,
+        199,
+        209
+      ],
+      "bodySha256": "086ec3ea09fa6b1d61b1e37fcb4f9f383f0267e3a5294c13d16af5d9023716c6",
+      "labels": [
+        "implementation:task",
+        "tier:library",
+        "track:stdlib",
+        "wayfinder:task"
+      ],
+      "number": 179,
+      "parent": 206,
+      "state": "closed",
+      "stateReason": "not_planned",
+      "title": "std: `schedule`, `retry` and `timeout`",
+      "updatedAt": "2026-10-28T16:43:04Z",
+      "url": "https://github.com/cevr/ergo/issues/179"
+    },
+    {
+      "assignees": [],
+      "blockedBy": [
+        126,
+        132
+      ],
+      "bodySha256": "d97d44eafadc362a0a851352949389863498702dd95f3c2be3190597a100aa82",
+      "labels": [
+        "implementation:task",
+        "wayfinder:task"
+      ],
+      "number": 180,
+      "parent": 172,
+      "state": "closed",
+      "stateReason": "not_planned",
+      "title": "Primitives U7: `.provideService<S>` as library",
+      "updatedAt": "2026-10-26T23:22:55Z",
+      "url": "https://github.com/cevr/ergo/issues/180"
+    },
+    {
+      "assignees": [],
+      "blockedBy": [
+        128
+      ],
+      "bodySha256": "8b5f38de0c941bd026ddcaa9e051a6a2ccb39cfe973ece23ce60e06bd762ffbf",
+      "labels": [
+        "implementation:task",
+        "wayfinder:task"
+      ],
+      "number": 181,
+      "parent": 172,
+      "state": "closed",
+      "stateReason": "not_planned",
+      "title": "Primitives U8: Q11 closed-at-the-edge contract",
+      "updatedAt": "2026-10-26T23:22:58Z",
+      "url": "https://github.com/cevr/ergo/issues/181"
+    },
+    {
+      "assignees": [],
+      "blockedBy": [],
+      "bodySha256": "4cc5bf679c80d230d84ee5e41d84dfe7a3fa381894049eb1cb025bc66159cca5",
+      "labels": [
+        "implementation:task",
+        "wayfinder:task"
+      ],
+      "number": 182,
+      "parent": 172,
+      "state": "closed",
+      "stateReason": "not_planned",
+      "title": "Primitives U9: Retire keyed `.timeout`",
+      "updatedAt": "2026-10-26T23:23:02Z",
+      "url": "https://github.com/cevr/ergo/issues/182"
+    },
+    {
+      "assignees": [],
+      "blockedBy": [
+        173
+      ],
+      "bodySha256": "b4e6cf54bc695fcf8939764798f5ecb11f7949ed6ba0942f89d531163ef1de1f",
+      "labels": [
+        "implementation:task",
+        "wayfinder:task"
+      ],
+      "number": 183,
+      "parent": 172,
+      "state": "closed",
+      "stateReason": "not_planned",
+      "title": "Primitives U10: The `all { }` block (P14)",
+      "updatedAt": "2026-10-26T23:21:05Z",
+      "url": "https://github.com/cevr/ergo/issues/183"
+    },
+    {
+      "assignees": [],
+      "blockedBy": [
+        174
+      ],
+      "bodySha256": "196eb916807cbce02a40c965c22b7ba3361f26c275ef315e018eb3b93c9c8198",
+      "labels": [
+        "implementation:task",
+        "wayfinder:task"
+      ],
+      "number": 184,
+      "parent": 172,
+      "state": "closed",
+      "stateReason": "not_planned",
+      "title": "Primitives U11: Constructs as a provider protocol",
+      "updatedAt": "2026-10-26T23:21:09Z",
+      "url": "https://github.com/cevr/ergo/issues/184"
+    },
+    {
+      "assignees": [],
+      "blockedBy": [
+        176
+      ],
+      "bodySha256": "8812b4665ecb6a6b5b87809d3dac7787811b1392a18e087ad58f0ec9239dadea",
+      "labels": [
+        "implementation:task",
+        "wayfinder:task"
+      ],
+      "number": 185,
+      "parent": 172,
+      "state": "closed",
+      "stateReason": "not_planned",
+      "title": "Primitives U-workers: provision-lifetime workers for layers (split from #134)",
+      "updatedAt": "2026-10-26T23:21:13Z",
+      "url": "https://github.com/cevr/ergo/issues/185"
+    },
+    {
+      "assignees": [],
+      "blockedBy": [],
+      "bodySha256": "79c2662f2b3c2a0fb63238bb5d5126592e641a7eb67092c3f4104c3c53cab494",
+      "labels": [
+        "implementation:task",
+        "wayfinder:task"
+      ],
+      "number": 186,
+      "parent": 192,
+      "state": "closed",
+      "stateReason": "not_planned",
+      "title": "Composition laws for sketch constructs (K-laws restated)",
+      "updatedAt": "2026-10-27T17:19:58Z",
+      "url": "https://github.com/cevr/ergo/issues/186"
+    },
+    {
+      "assignees": [],
+      "blockedBy": [],
+      "bodySha256": "2eed9fda0894bb6621f61e8449a2fd08493301b1ad6a5e608bfe656bd7036b48",
+      "labels": [
+        "implementation:task",
+        "wayfinder:task"
+      ],
+      "number": 187,
+      "parent": 172,
+      "state": "closed",
+      "stateReason": "not_planned",
+      "title": "Primitives U-AST: in-place AST rewrite contract",
+      "updatedAt": "2026-10-26T23:21:17Z",
+      "url": "https://github.com/cevr/ergo/issues/187"
+    },
+    {
+      "assignees": [],
+      "blockedBy": [],
+      "bodySha256": "bec7a6c2ef82f568e51444ac99f1fb8b6fbafe91c4863de7e813862dc0124ab0",
+      "labels": [
+        "implementation:task",
+        "wayfinder:task"
+      ],
+      "number": 188,
+      "parent": 192,
+      "state": "closed",
+      "stateReason": "completed",
+      "title": "Spike: traceability by construction for the sketch",
+      "updatedAt": "2026-10-27T12:20:18Z",
+      "url": "https://github.com/cevr/ergo/issues/188"
+    },
+    {
+      "assignees": [],
+      "blockedBy": [],
+      "bodySha256": "91373f4ff323ee3c9153143385382a87d5983024ac1b900f4c69da705f2bfacf",
+      "labels": [
+        "implementation:task",
+        "wayfinder:task"
+      ],
+      "number": 189,
+      "parent": 1,
+      "state": "closed",
+      "stateReason": "not_planned",
+      "title": "Spike: proof tier on the capture-checking basis",
+      "updatedAt": "2026-10-28T16:42:32Z",
+      "url": "https://github.com/cevr/ergo/issues/189"
+    },
+    {
+      "assignees": [],
+      "blockedBy": [],
+      "bodySha256": "9ae69f5f32123cbc9f76c1d9a33abe02c55087b9c05ace44647797c390c34faf",
+      "labels": [
+        "implementation:task",
+        "wayfinder:task"
+      ],
+      "number": 190,
+      "parent": 1,
+      "state": "open",
+      "stateReason": null,
+      "title": "Performance: lowering levers, PGO, value semantics and measured parity with hand-written Go",
+      "updatedAt": "2026-10-28T16:42:23Z",
+      "url": "https://github.com/cevr/ergo/issues/190"
+    },
+    {
+      "assignees": [],
+      "blockedBy": [],
+      "bodySha256": "af406e957daeb13c9566c491bfccc7d75c5ee3c134a4a65cb5d02d4294d93675",
+      "labels": [
+        "implementation:task",
+        "track:compiler",
+        "wayfinder:task"
+      ],
+      "number": 191,
+      "parent": 192,
+      "state": "closed",
+      "stateReason": "completed",
+      "title": "Sketch prototype: check rows and emit direct Go for checkout",
+      "updatedAt": "2026-10-26T23:27:38Z",
+      "url": "https://github.com/cevr/ergo/issues/191"
+    },
+    {
+      "assignees": [],
+      "blockedBy": [],
+      "bodySha256": "82e7899a26414f872cbd225a6f5f8fa74cd0b1dbc106613f9f6de100f8bde7ca",
+      "labels": [
+        "track:compiler",
+        "wayfinder:task"
+      ],
+      "number": 192,
+      "parent": 1,
+      "state": "open",
+      "stateReason": null,
+      "title": "Sketch compiler: prototype to main compiler (epic)",
+      "updatedAt": "2026-10-26T23:06:05Z",
+      "url": "https://github.com/cevr/ergo/issues/192"
+    },
+    {
+      "assignees": [],
+      "blockedBy": [
+        191
+      ],
+      "bodySha256": "2c2d47e10049b3c070af41e5fc66d7eba50aed554ec18ccd175665b974ed983d",
+      "labels": [
+        "implementation:spec",
+        "track:compiler",
+        "wayfinder:task"
+      ],
+      "number": 193,
+      "parent": 192,
+      "state": "closed",
+      "stateReason": "completed",
+      "title": "Sketch language specification v0",
+      "updatedAt": "2026-10-27T02:39:46Z",
+      "url": "https://github.com/cevr/ergo/issues/193"
+    },
+    {
+      "assignees": [],
+      "blockedBy": [
+        193
+      ],
+      "bodySha256": "2d3e3a9b3673ac777f3468150516f82bb4fce4b9b58e1c972a4c771d137a3129",
+      "labels": [
+        "implementation:spec",
+        "track:compiler",
+        "wayfinder:task"
+      ],
+      "number": 194,
+      "parent": 192,
+      "state": "closed",
+      "stateReason": "completed",
+      "title": "Front-end transition: sketch edition, routing and `.ef` deprecation plan",
+      "updatedAt": "2026-10-27T10:15:42Z",
+      "url": "https://github.com/cevr/ergo/issues/194"
+    },
+    {
+      "assignees": [],
+      "blockedBy": [
+        193,
+        194
+      ],
+      "bodySha256": "5576b0888c7e82db7dfda0948376a40bc17be8d1de317ebcbb2909071c1aa104",
+      "labels": [
+        "implementation:task",
+        "track:compiler",
+        "wayfinder:task"
+      ],
+      "number": 195,
+      "parent": 192,
+      "state": "closed",
+      "stateReason": "completed",
+      "title": "Sketch parser and formatter in the main compiler",
+      "updatedAt": "2026-10-27T14:43:59Z",
+      "url": "https://github.com/cevr/ergo/issues/195"
+    },
+    {
+      "assignees": [],
+      "blockedBy": [
+        135,
+        195
+      ],
+      "bodySha256": "4ec28707c164f99146b9dedf12d1984848eaf29f6c631eacb845d2c0674e2c08",
+      "labels": [
+        "implementation:task",
+        "track:compiler",
+        "wayfinder:task"
+      ],
+      "number": 196,
+      "parent": 192,
+      "state": "open",
+      "stateReason": null,
+      "title": "The Ergo language v1: decided syntax, checker and lowering (this week)",
+      "updatedAt": "2026-10-28T16:43:31Z",
+      "url": "https://github.com/cevr/ergo/issues/196"
+    },
+    {
+      "assignees": [],
+      "blockedBy": [
+        196
+      ],
+      "bodySha256": "1c0d01e18eef248a8be68956ee1e1a93f36b31fb2e74a2058d7fab0718933ef1",
+      "labels": [
+        "implementation:task",
+        "track:compiler",
+        "wayfinder:task"
+      ],
+      "number": 197,
+      "parent": 192,
+      "state": "open",
+      "stateReason": null,
+      "title": "Resources, linearity, borrows and captures",
+      "updatedAt": "2026-10-28T16:41:46Z",
+      "url": "https://github.com/cevr/ergo/issues/197"
+    },
+    {
+      "assignees": [],
+      "blockedBy": [
+        193
+      ],
+      "bodySha256": "0d3420e1c334b73cfb325aa8ebcdbe8da2cf2bb8c25eb4a3fb56b5b7ef35273b",
+      "labels": [
+        "implementation:task",
+        "track:compiler",
+        "wayfinder:task"
+      ],
+      "number": 198,
+      "parent": 192,
+      "state": "closed",
+      "stateReason": "completed",
+      "title": "Sketch runtime package `rt`",
+      "updatedAt": "2026-10-27T05:54:15Z",
+      "url": "https://github.com/cevr/ergo/issues/198"
+    },
+    {
+      "assignees": [],
+      "blockedBy": [
+        196,
+        198
+      ],
+      "bodySha256": "05aef84e472c97c89b5b90063bfc33d535dcebaaace126b8b5be3dc019f2fb64",
+      "labels": [
+        "implementation:task",
+        "track:compiler",
+        "wayfinder:task"
+      ],
+      "number": 199,
+      "parent": 192,
+      "state": "open",
+      "stateReason": null,
+      "title": "Runtime semantics in lowering: interruption, masks, task context, defects, task tree, runtime laws",
+      "updatedAt": "2026-10-28T16:42:06Z",
+      "url": "https://github.com/cevr/ergo/issues/199"
+    },
+    {
+      "assignees": [],
+      "blockedBy": [
+        37,
+        198
+      ],
+      "bodySha256": "d800ebee0724176fa9be160693abb8a27cc817762d11c1e5a4ab5039b27b426c",
+      "labels": [
+        "implementation:task",
+        "track:compiler",
+        "wayfinder:task"
+      ],
+      "number": 200,
+      "parent": 192,
+      "state": "closed",
+      "stateReason": "not_planned",
+      "title": "G1 task-local context through `with`, and G2 fork-tree defects",
+      "updatedAt": "2026-10-28T16:41:49Z",
+      "url": "https://github.com/cevr/ergo/issues/200"
+    },
+    {
+      "assignees": [],
+      "blockedBy": [
+        200,
+        207
+      ],
+      "bodySha256": "3357c62658ff987dfe177d34018df8492ef1e6f061afb79ca0a053168b118f51",
+      "labels": [
+        "implementation:task",
+        "track:compiler",
+        "wayfinder:task"
+      ],
+      "number": 201,
+      "parent": 192,
+      "state": "closed",
+      "stateReason": "not_planned",
+      "title": "G3 `ef ps`: live task tree over a debug endpoint",
+      "updatedAt": "2026-10-28T16:41:53Z",
+      "url": "https://github.com/cevr/ergo/issues/201"
+    },
+    {
+      "assignees": [],
+      "blockedBy": [
+        196
+      ],
+      "bodySha256": "80dac911a35a027e368543a8c2002ae20b2b8add806e06b7945dc7d942849e8e",
+      "labels": [
+        "implementation:task",
+        "track:compiler",
+        "wayfinder:task"
+      ],
+      "number": 202,
+      "parent": 192,
+      "state": "open",
+      "stateReason": null,
+      "title": "Go interop: Level 1 and 2, host calls (G8), Go callbacks into sketch code",
+      "updatedAt": "2026-10-27T17:19:24Z",
+      "url": "https://github.com/cevr/ergo/issues/202"
+    },
+    {
+      "assignees": [],
+      "blockedBy": [
+        196,
+        197
+      ],
+      "bodySha256": "2b846e9a14e6845d866f36b4e34b3b5342e9d09cd9f37297e33d1608ee7b7493",
+      "labels": [
+        "implementation:task",
+        "track:compiler",
+        "wayfinder:task"
+      ],
+      "number": 203,
+      "parent": 192,
+      "state": "open",
+      "stateReason": null,
+      "title": "Semantic tooling for the sketch: `inspect`, MCP and LSP (rows, footprints, wires, machines)",
+      "updatedAt": "2026-10-27T17:19:15Z",
+      "url": "https://github.com/cevr/ergo/issues/203"
+    },
+    {
+      "assignees": [],
+      "blockedBy": [],
+      "bodySha256": "c447b8a17ac95d7bef6c3ec4d3fddc045ff3f4ac2798ddc8b630f095515521c1",
+      "labels": [
+        "implementation:task",
+        "track:compiler",
+        "wayfinder:task"
+      ],
+      "number": 204,
+      "parent": 192,
+      "state": "closed",
+      "stateReason": "not_planned",
+      "title": "Migrate examples, the conformance corpus and the docs to the sketch",
+      "updatedAt": "2026-10-27T17:20:43Z",
+      "url": "https://github.com/cevr/ergo/issues/204"
+    },
+    {
+      "assignees": [],
+      "blockedBy": [
+        37,
+        50,
+        65,
+        197,
+        204
+      ],
+      "bodySha256": "fb74e5283f52370f9fda9813ae18d400f6f2b33211277a3bfe2a77c5b357762c",
+      "labels": [
+        "implementation:task",
+        "track:compiler",
+        "wayfinder:task"
+      ],
+      "number": 205,
+      "parent": 192,
+      "state": "closed",
+      "stateReason": "not_planned",
+      "title": "Migrate examples, corpus and docs to the sketch, then retire the `.ef` front-end",
+      "updatedAt": "2026-10-28T16:41:29Z",
+      "url": "https://github.com/cevr/ergo/issues/205"
+    },
+    {
+      "assignees": [],
+      "blockedBy": [],
+      "bodySha256": "53c7f72d8afb05ef6524172fe3254a44a87986f8274cfee35cdbdc68cb8bb2e7",
+      "labels": [
+        "track:stdlib",
+        "wayfinder:task"
+      ],
+      "number": 206,
+      "parent": 1,
+      "state": "open",
+      "stateReason": null,
+      "title": "Standard library: Effect for Go (epic)",
+      "updatedAt": "2026-10-28T16:32:27Z",
+      "url": "https://github.com/cevr/ergo/issues/206"
+    },
+    {
+      "assignees": [],
+      "blockedBy": [
+        197,
+        198,
+        199
+      ],
+      "bodySha256": "22e7b81bb2a9a404419fc9cf949a90bd2994b241c0f63aae8a72b5fe4a92afd4",
+      "labels": [
+        "implementation:task",
+        "tier:kernel",
+        "tier:library",
+        "track:stdlib",
+        "wayfinder:task"
+      ],
+      "number": 207,
+      "parent": 206,
+      "state": "open",
+      "stateReason": null,
+      "title": "std: concurrency (`tasks`, supervision, `sync`, STM, channels, queues, streams, `actor`, `schedule`, `retry`, `timeout`, batch, cache, pool)",
+      "updatedAt": "2026-10-28T16:43:09Z",
+      "url": "https://github.com/cevr/ergo/issues/207"
+    },
+    {
+      "assignees": [],
+      "blockedBy": [
+        197,
+        198
+      ],
+      "bodySha256": "b0dea8cdceb62c71e6293a25d0560588ef6db5c1a5b1e3094cb85e4bd2cf7e8b",
+      "labels": [
+        "implementation:task",
+        "tier:kernel",
+        "tier:library",
+        "track:stdlib",
+        "wayfinder:task"
+      ],
+      "number": 208,
+      "parent": 206,
+      "state": "closed",
+      "stateReason": "not_planned",
+      "title": "std: `sync` and STM",
+      "updatedAt": "2026-10-28T16:42:54Z",
+      "url": "https://github.com/cevr/ergo/issues/208"
+    },
+    {
+      "assignees": [],
+      "blockedBy": [
+        37,
+        198
+      ],
+      "bodySha256": "5c8af654d6dc4100726f887918b64b8166bc6a87cbaef1cc16946e9d0e07213a",
+      "labels": [
+        "implementation:task",
+        "tier:kernel",
+        "tier:library",
+        "track:stdlib",
+        "wayfinder:task"
+      ],
+      "number": 209,
+      "parent": 206,
+      "state": "closed",
+      "stateReason": "not_planned",
+      "title": "Prelude `Clock`, `Random`, `Console`, and the `testing` package",
+      "updatedAt": "2026-10-28T16:42:44Z",
+      "url": "https://github.com/cevr/ergo/issues/209"
+    },
+    {
+      "assignees": [],
+      "blockedBy": [
+        65,
+        199,
+        202
+      ],
+      "bodySha256": "2c0454230ffdec0924843d017ac049ebd796229adb4470295c95244db6fef791",
+      "labels": [
+        "implementation:task",
+        "tier:host",
+        "track:stdlib",
+        "wayfinder:task"
+      ],
+      "number": 210,
+      "parent": 206,
+      "state": "closed",
+      "stateReason": "not_planned",
+      "title": "std: host packages `os`, `fs`, `net` and `sql`",
+      "updatedAt": "2026-10-28T16:43:16Z",
+      "url": "https://github.com/cevr/ergo/issues/210"
+    },
+    {
+      "assignees": [],
+      "blockedBy": [
+        99,
+        135,
+        196
+      ],
+      "bodySha256": "ff276bbb449353364b12b2491277d59b8e4de44e206353e36b8331b2fed131ed",
+      "labels": [
+        "implementation:task",
+        "tier:library",
+        "track:stdlib",
+        "wayfinder:task"
+      ],
+      "number": 211,
+      "parent": 206,
+      "state": "open",
+      "stateReason": null,
+      "title": "std: core data and prelude (`Option`, `slices`, `maps`, `strings`, `Clock`, `Random`, `Console`, `testing`, `config`, `Redacted`)",
+      "updatedAt": "2026-10-28T16:42:51Z",
+      "url": "https://github.com/cevr/ergo/issues/211"
+    },
+    {
+      "assignees": [],
+      "blockedBy": [
+        211
+      ],
+      "bodySha256": "04980b013dd3777d01d7a67416dfd6ef8fa289e982a402b35f7afbfa4b1eb15e",
+      "labels": [
+        "implementation:task",
+        "tier:library",
+        "track:stdlib",
+        "wayfinder:task"
+      ],
+      "number": 212,
+      "parent": 206,
+      "state": "closed",
+      "stateReason": "not_planned",
+      "title": "std: `html` rendering functions",
+      "updatedAt": "2026-10-28T16:43:20Z",
+      "url": "https://github.com/cevr/ergo/issues/212"
+    },
+    {
+      "assignees": [],
+      "blockedBy": [],
+      "bodySha256": "a67dc6a9255832f2f8e7c3ab5266fa29698467289a8bc9a8942fa77dd1be4708",
+      "labels": [
+        "implementation:task",
+        "wayfinder:task"
+      ],
+      "number": 213,
+      "parent": 1,
+      "state": "closed",
+      "stateReason": "not_planned",
+      "title": "Gate: test-input observer handshake can hang test init for minutes",
+      "updatedAt": "2026-10-27T17:20:23Z",
+      "url": "https://github.com/cevr/ergo/issues/213"
+    },
+    {
+      "assignees": [],
+      "blockedBy": [
+        196
+      ],
+      "bodySha256": "ab6cbdb5a46fd739f0554e220ced6d75c688268c97b33bec6a7e9ad08fbc4fc0",
+      "labels": [
+        "implementation:task",
+        "track:compiler",
+        "wayfinder:task"
+      ],
+      "number": 214,
+      "parent": 192,
+      "state": "closed",
+      "stateReason": "not_planned",
+      "title": "Sketch checker: infer function-literal parameter types from the expected type",
+      "updatedAt": "2026-10-28T16:41:10Z",
+      "url": "https://github.com/cevr/ergo/issues/214"
+    },
+    {
+      "assignees": [],
+      "blockedBy": [],
+      "bodySha256": "e17268338bdd5751662f6bc9ed86d858c265908a2fc22d6c0ba14c8f3440c2ad",
+      "labels": [
+        "implementation:task",
+        "track:compiler",
+        "wayfinder:task"
+      ],
+      "number": 215,
+      "parent": 192,
+      "state": "closed",
+      "stateReason": "not_planned",
+      "title": "Sketch parser and formatter limits: early-error scan, deep indentation, corpus fences",
+      "updatedAt": "2026-10-28T16:41:13Z",
+      "url": "https://github.com/cevr/ergo/issues/215"
+    },
+    {
+      "assignees": [],
+      "blockedBy": [
+        31,
+        196,
+        202
+      ],
+      "bodySha256": "a2fcae2ce6b3777c603b28e8e4664852b6250599c844c78842bd4fe6c86b3b41",
+      "labels": [
+        "implementation:task",
+        "wayfinder:task"
+      ],
+      "number": 216,
+      "parent": 192,
+      "state": "open",
+      "stateReason": null,
+      "title": "Showcase: a MyGo desktop app written in the sketch",
+      "updatedAt": "2026-10-27T15:18:39Z",
+      "url": "https://github.com/cevr/ergo/issues/216"
+    },
+    {
+      "assignees": [],
+      "blockedBy": [],
+      "bodySha256": "8b23b42656a8f45cd9d2f9d69f0a44d30bd91385c38299f3269b5136f3c2e166",
+      "labels": [
+        "implementation:task",
+        "track:compiler",
+        "wayfinder:task"
+      ],
+      "number": 217,
+      "parent": 192,
+      "state": "closed",
+      "stateReason": "completed",
+      "title": "Rename `uses` to `needs`; add `provides` on wires",
+      "updatedAt": "2026-10-27T17:46:11Z",
+      "url": "https://github.com/cevr/ergo/issues/217"
+    },
+    {
+      "assignees": [],
+      "blockedBy": [],
+      "bodySha256": "fd62289d881fa2c1bc16364321b37f7cb5c66f788f2de753cb7690464f3175ff",
+      "labels": [
+        "implementation:task",
+        "track:compiler",
+        "wayfinder:task"
+      ],
+      "number": 218,
+      "parent": 192,
+      "state": "closed",
+      "stateReason": "completed",
+      "title": "Rename the language from Effra to Ergo",
+      "updatedAt": "2026-10-27T19:37:42Z",
+      "url": "https://github.com/cevr/ergo/issues/218"
+    },
+    {
+      "assignees": [],
+      "blockedBy": [],
+      "bodySha256": "66f557d20e35d98dd818869a83f125b41aae8e6f432dd26ecac40680c95f2491",
+      "labels": [
+        "wayfinder:research"
+      ],
+      "number": 219,
+      "parent": 192,
+      "state": "closed",
+      "stateReason": "not_planned",
+      "title": "Research: a hot-path profile for renderers, TUIs and games",
+      "updatedAt": "2026-10-27T17:20:47Z",
+      "url": "https://github.com/cevr/ergo/issues/219"
+    },
+    {
+      "assignees": [],
+      "blockedBy": [],
+      "bodySha256": "7d2037a57100d09b8b603088997d623f52d8f4551565ad3bd09b8135e79a8e8a",
+      "labels": [
+        "implementation:task",
+        "track:compiler",
+        "wayfinder:task"
+      ],
+      "number": 220,
+      "parent": 192,
+      "state": "open",
+      "stateReason": null,
+      "title": "Agent mistakes: corpus and eval, recognising diagnostics with safe fixes, the Ergo skill, a Go cheatsheet",
+      "updatedAt": "2026-10-28T04:20:30Z",
+      "url": "https://github.com/cevr/ergo/issues/220"
+    },
+    {
+      "assignees": [],
+      "blockedBy": [],
+      "bodySha256": "8e8ad705a458255bc9a956cacf13bc446c9c9d3fe6f0419223ae559b40c5ebb0",
+      "labels": [
+        "implementation:task",
+        "track:compiler",
+        "wayfinder:task"
+      ],
+      "number": 221,
+      "parent": 192,
+      "state": "closed",
+      "stateReason": "not_planned",
+      "title": "Rename the source extension from .ef to .ergo",
+      "updatedAt": "2026-10-28T16:41:06Z",
+      "url": "https://github.com/cevr/ergo/issues/221"
+    },
+    {
+      "assignees": [],
+      "blockedBy": [],
+      "bodySha256": "ebf51a0b8944aa311342bbacc805b76b76e470531163321b1e6d2653ca3acd97",
+      "labels": [
+        "track:compiler",
+        "wayfinder:task"
+      ],
+      "number": 222,
+      "parent": 192,
+      "state": "closed",
+      "stateReason": "not_planned",
+      "title": "Spike: a surface language without pointers (measure value-semantics lowering)",
+      "updatedAt": "2026-10-28T16:42:14Z",
+      "url": "https://github.com/cevr/ergo/issues/222"
+    },
+    {
+      "assignees": [],
+      "blockedBy": [],
+      "bodySha256": "38212ff43e35c2c1d5167c5026f58752938e223f4d1144ba7f36940bd5b6ae9d",
+      "labels": [
+        "track:compiler",
+        "wayfinder:task"
+      ],
+      "number": 223,
+      "parent": 1,
+      "state": "closed",
+      "stateReason": "not_planned",
+      "title": "PGO: build with profiles from Ergo traces",
+      "updatedAt": "2026-10-28T16:42:10Z",
+      "url": "https://github.com/cevr/ergo/issues/223"
+    },
+    {
+      "assignees": [],
+      "blockedBy": [],
+      "bodySha256": "5fdcccc0e2568f97dc936400933819385ca58e3f70ad28a397055587302e55ae",
+      "labels": [
+        "track:compiler",
+        "wayfinder:task"
+      ],
+      "number": 224,
+      "parent": 1,
+      "state": "open",
+      "stateReason": null,
+      "title": "ergo build: emitted Go as an internal cached step",
+      "updatedAt": "2026-10-28T16:32:08Z",
+      "url": "https://github.com/cevr/ergo/issues/224"
+    }
+  ],
+  "map": 1,
+  "mapReferences": [
+    2,
+    12,
+    14,
+    31,
+    32,
+    40,
+    73,
+    76,
+    77,
+    78,
+    79,
+    82,
+    83,
+    84,
+    88,
+    89,
+    90,
+    94,
+    192,
+    196,
+    206
+  ],
+  "repository": "cevr/ergo",
+  "schema": "ergo-wayfinder-snapshot/1"
+}

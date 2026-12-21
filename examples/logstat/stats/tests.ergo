@@ -1,0 +1,41 @@
+// The arithmetic's tests. The laws run under ergo test.
+
+import option
+import slices
+
+func at(xs []int, p int) int {
+	match Percentile(slices.Ascend(xs), p) {
+	case option.Some as v:
+		v.Value
+	case option.None:
+		-1
+	}
+}
+
+test NearestRank {
+	let xs = []int{15, 20, 35, 40, 50}
+	assert at(xs, 0) == 15
+	assert at(xs, 5) == 15
+	assert at(xs, 30) == 20
+	assert at(xs, 40) == 20
+	assert at(xs, 50) == 35
+	assert at(xs, 100) == 50
+	assert at(xs, 250) == 50
+	assert at([]int{}, 50) == -1
+	assert at([]int{7}, 99) == 7
+}
+
+test MeanRoundsDown {
+	assert Mean([]int{1, 2}) == option.Some[int]{Value: 1}
+	assert Mean([]int{}) == option.None
+}
+
+test RankBreaksTiesByKey {
+	let ranked = Rank(Tally([]string{"b", "a", "c", "b", "a", "d", "b"}), 3)
+	assert ranked.Len() == 3
+	assert ranked[0] == Count{Key: "b", N: 3}
+	assert ranked[1] == Count{Key: "a", N: 2}
+	assert ranked[2] == Count{Key: "c", N: 1}
+	assert Rank(Tally([]string{}), 5).Len() == 0
+	assert Rank(Tally([]string{"x"}), 0).Len() == 0
+}

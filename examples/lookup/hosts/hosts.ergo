@@ -1,0 +1,77 @@
+import testing
+import time
+import timeout
+
+type NotFound { Name string }
+type Answer { Name string, Addr string }
+
+// An operation type: the service a caller must supply, with its contract.
+type Resolver {
+	Resolve(name string) Answer fails NotFound,
+
+	// A lookup that succeeds answers the name asked, with an address.
+	law Answered(name string) {
+		let answer = Resolve(name) catch {
+		case NotFound:
+			return true
+		}
+		Answered(answer, name)
+	},
+}
+
+// Answered reports whether answer is for name and has an address: the
+// law's check, which a provider's test calls.
+func Answered(answer Answer, name string) bool {
+	answer.Name == name && answer.Addr != ""
+}
+
+// A signature lists every expected failure and every service the caller must supply.
+func Lookup(name string) Answer fails NotFound | timeout.Expired needs Resolver | time.Scheduler {
+	timeout.After(2s) { Resolver.Resolve(name) } // the block runs as a child task; at 2s it is stopped
+}
+
+// hostsLawResolver is a test Resolver: it sleeps delay on its virtual clock,
+// then answers name with addr when hit, or fails NotFound.
+type hostsLawResolver { addr string, hit bool, delay duration, clock testing.VirtualClock } implements Resolver
+
+func Resolve(r hostsLawResolver, name string) Answer fails NotFound {
+	if r.delay > 0s {
+		testing.Sleep(r.clock, r.delay)
+	}
+	if r.hit {
+		return Answer{Name: name, Addr: r.addr}
+	}
+	NotFound{Name: name}
+}
+
+func Address(name string) string needs Resolver | time.Scheduler {
+	let answer = Lookup(name) catch {
+	case NotFound:
+		Answer{Name: name, Addr: "unknown"}
+	case timeout.Expired:
+		Answer{Name: name, Addr: "timed-out"}
+	}
+	answer.Addr
+}
+
+// AddressMapsResolvedNotFoundAndExpiredOnVirtualClock: on a virtual clock,
+// Address gives the address of a resolver that answers within the 2s
+// deadline, maps NotFound to "unknown", and maps an expired deadline to
+// "timed-out".
+law AddressMapsResolvedNotFoundAndExpiredOnVirtualClock(hostPick uint8, slow bool, hit bool) {
+	let names = []string{"a", "example.org", "example.net"}
+	let name = names[int(hostPick)%names.Len()]
+	let addr = "192.0.2.1"
+	let delay = if slow { 3s } else { 100ms }
+	let clock = testing.NewVirtualClock(0)
+	let got = with context { time.Scheduler: clock, Resolver: hostsLawResolver{addr: addr, hit: hit, delay: delay, clock: clock} } {
+		Address(name)
+	}
+	if slow {
+		got == "timed-out"
+	} else if hit {
+		got == addr && addr != ""
+	} else {
+		got == "unknown"
+	}
+}

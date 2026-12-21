@@ -1,0 +1,134 @@
+import json
+import lint
+import option
+import slices
+import strconv
+
+// failureOptions are forbidden-failure's options: the failure type and the
+// functions it must not escape, each as PKG.Name.
+type failureOptions { Failure string, Functions []string }
+
+// ForbiddenFailure forbids a configured failure from escaping the selected
+// functions. It reads each function's checked failure row: a failure a
+// helper passes on escapes, one the body recovers does not, and the rows
+// of timeout and Go interop count as declared. Each call whose row holds
+// the failure is a related place: where it enters the body. A local, a
+// field, a string or a comment spelled like the failure is in no row.
+let ForbiddenFailure = lint.Rule{
+	Name:            "forbidden-failure",
+	Version:         "2",
+	Description:     "The configured failure must not escape the selected functions.",
+	DefaultSeverity: lint.Error,
+	Requires:        []lint.Family{lint.CallablesFamily, lint.CallsFamily},
+	Options:         []lint.OptionSpec{
+		lint.OptionSpec{Name: "failure", Type: lint.StringOption, Description: "The failure type, as PKG.Name.", Required: true, Enum: []string{}, Default: option.None},
+		lint.OptionSpec{Name: "functions", Type: lint.StringListOption, Description: "The functions, as PKG.Name, it must not escape.", Required: true, Enum: []string{}, Default: option.None},
+	},
+	Check: forbiddenFailure,
+}
+
+func forbiddenFailure(s lint.Snapshot, options json.Value) []lint.Finding fails lint.RuleFailed {
+	let o = try lint.OptionsOf[failureOptions](options)
+	let failure = lint.TypeIdentity(o.Failure)
+	let chosen = functions(s, o.Functions) catch {
+	case Unselected as u:
+		return configured("function", u.Name)
+	}
+	let mut out = []lint.Finding{}
+	for c in s.Callables {
+		if !slices.Contains(chosen, c.Identity) || !slices.Contains(c.Fails, failure) {
+			continue
+		}
+		let mut related = []lint.Related{}
+		for call in s.Calls {
+			if call.Caller == c.Identity && slices.Contains(call.Fails, failure) && related.Len() < lint.MaxRelatedLocations {
+				related = related.Append(lint.Related{Message: o.Failure + " enters the body here", Span: call.Span})
+			}
+		}
+		out = out.Append(lint.Finding{
+			Message:     "failure \(o.Failure) can escape \(c.Package).\(c.Name)",
+			Span:        c.Span,
+			Related:     related,
+			Suggestions: []lint.Suggestion{},
+		})
+	}
+	out
+}
+
+type callableSpec {
+	Chosen       bool,
+	Escapes      bool,
+	NeedsOnly    bool,
+	FailingCalls int,
+	CleanCalls   int,
+}
+
+// ForbiddenFailureChecksEscapingRowAndCapsRelated: ForbiddenFailure reports a
+// finding iff a callable is chosen and carries the configured failure in its
+// checked Fails row (never Needs alone), attaches only that caller's calls
+// carrying the failure as related places up to lint.MaxRelatedLocations, and
+// fails lint.RuleFailed on an undeclared configured function.
+law ForbiddenFailureChecksEscapingRowAndCapsRelated(specs []callableSpec, overflowFirst bool, missingFunc bool) {
+	forbiddenFailureHolds(specs, overflowFirst, missingFunc)
+}
+
+func forbiddenFailureHolds(specs []callableSpec, overflowFirst bool, missingFunc bool) bool {
+	let mut callables = []lint.Callable{}
+	let mut calls = []lint.Call{
+		lint.Call{
+			Caller: "func:main.distractor",
+			Callee: option.None,
+			Kind:   lint.FunctionCall,
+			Span:   spanAt("other.ergo", 1, 2, 1),
+			Fails:  []string{"type:main.Secret"},
+		},
+	}
+	let mut chosenNames = []string{}
+	let mut want = []lint.Finding{}
+	for i, sp in specs {
+		let name = "f" + strconv.Itoa(i)
+		let id = "func:main." + name
+		let cSpan = spanAt("app.ergo", i*20, 10, i+1)
+		let cFails = if sp.Escapes { []string{"type:main.OtherErr", "type:main.Secret"} } else { []string{"type:main.OtherErr"} }
+		let cNeeds = if sp.NeedsOnly { []string{"type:main.Secret"} } else { []string{} }
+		callables = callables.Append(lint.Callable{..fnCallable(name, id, cSpan), Fails: cFails, Needs: cNeeds})
+		let failCount = if overflowFirst && i == 0 { lint.MaxRelatedLocations + 3 } else { modRange(sp.FailingCalls, 4) }
+		let cleanCount = modRange(sp.CleanCalls, 3)
+		let mut related = []lint.Related{}
+		for k in 0..failCount {
+			let callSpan = spanAt("app.ergo", i*100+k*2, 2, i+1)
+			calls = calls.Append(lint.Call{Caller: id, Callee: option.None, Kind: lint.FunctionCall, Span: callSpan, Fails: []string{"type:main.Secret"}})
+			if related.Len() < lint.MaxRelatedLocations {
+				related = related.Append(lint.Related{Message: "main.Secret enters the body here", Span: callSpan})
+			}
+		}
+		for k in 0..cleanCount {
+			let cleanSpan = spanAt("app.ergo", i*100+50+k*2, 2, i+1)
+			calls = calls.Append(lint.Call{Caller: id, Callee: option.None, Kind: lint.FunctionCall, Span: cleanSpan, Fails: []string{"type:main.OtherErr"}})
+		}
+		if sp.Chosen {
+			chosenNames = chosenNames.Append("main." + name)
+			if sp.Escapes {
+				want = want.Append(lint.Finding{
+					Message:     "failure main.Secret can escape main." + name,
+					Span:        cSpan,
+					Related:     related,
+					Suggestions: []lint.Suggestion{},
+				})
+			}
+		}
+	}
+	let s = lint.Snapshot{..emptySnapshot(), Callables: callables, Calls: calls}
+	let fnList = if missingFunc { chosenNames.Append("main.nonesuch") } else { chosenNames }
+	let opts = json.Object{
+		[]json.Member{
+			json.Member{Key: "failure", Value: json.Str{"main.Secret"}},
+			json.Member{Key: "functions", Value: jsonStrList(fnList)},
+		},
+	}
+	if missingFunc {
+		return ruleFailureReason(ForbiddenFailure, s, opts) == option.Some{configured("function", "main.nonesuch").Reason}
+	}
+	let got = ForbiddenFailure.Check(s, opts) catch { case lint.RuleFailed: return false }
+	got == want
+}

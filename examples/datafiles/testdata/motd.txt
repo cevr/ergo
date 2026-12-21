@@ -1,0 +1,2 @@
+Deploys freeze on Fridays after 15:00.
+Ask #platform before you skip the canary.

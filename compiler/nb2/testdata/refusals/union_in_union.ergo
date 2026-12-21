@@ -1,0 +1,23 @@
+// union_in_union: a union variant that is itself a union, matched and widened.
+type X { N int }
+type Z { S int }
+type A = X | Z
+type All = A | Z
+
+func wide(a A) All { a }
+
+func slot(v All) int {
+	match v {
+	case X as x:
+		x.N
+	case Z as z:
+		z.S * 1000
+	}
+}
+
+func Main(argc int) string {
+	let a = wide(X{argc})
+	let b = wide(Z{argc + 3})
+	let c All = X{7}
+	"\(slot(a)) \(slot(b)) \(slot(c))"
+}

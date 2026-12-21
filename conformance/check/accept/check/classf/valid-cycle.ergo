@@ -1,0 +1,7 @@
+type Bang {}
+type Box[T] { M(T) }
+func BoxOf[T](x T) Box[T] { BoxOf(x) }
+func Choose[T](x T,y T) fails Bang { return Bang }
+func a() {return Choose(BoxOf(b),BoxOf(a))} // want S108
+func b() {return Choose(BoxOf(a),BoxOf(b))} // want S108
+

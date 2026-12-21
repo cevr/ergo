@@ -1,0 +1,172 @@
+import github.com/cevr/ergo/modules/atlas/handle
+import github.com/cevr/ergo/modules/atlas/memory
+import github.com/cevr/ergo/modules/atlas/unitrun
+import option
+import queue
+import strconv
+import strings
+import sync
+import task
+import time
+import timeout
+
+// TimerOf is the timer handle that wakes the worker at dueMs for what (a plan waiting for the land lease or the pool): its due time is in its name, so the ledger alone re-arms it after a restart.
+func TimerOf(what string, dueMs int64) string { "timer-\(what)-at-\(dueMs)" }
+
+// dueOfTimer is the due time a timer handle's name holds, if it is one.
+func dueOfTimer(id string) option.Option[int64] {
+	if !strings.HasPrefix(id, "timer-") {
+		return option.None
+	}
+	let cut = strings.LastIndex(id, "-at-")
+	if cut < 0 {
+		return option.None
+	}
+	let n = strconv.ParseInt(id.Slice(cut+4, id.Len()), 10, 64) catch {
+	case strconv.Malformed, strconv.OutOfRange:
+		return option.None
+	}
+	option.Some[int64]{Value: n}
+}
+
+// ArmTimer records a timer handle in store that wakes the worker at dueMs for what; arming one twice records it once.
+func ArmTimer(store memory.Store, what string, dueMs int64, atMs int64) fails unitrun.UnitFailed {
+	let id = TimerOf(what, dueMs)
+	try execute(store, "open-\(id)", atMs, memory.CmdOpenHandle{Spec: handle.OpenHandleSpec{ID: handle.HandleID(id), Kind: handle.KindTimer, Owner: worker(), Session: handle.SessionID("atlas-worker"), Summary: "wakes the worker at \(dueMs) for \(what)"}, SubagentRoot: option.None, NodeID: option.None})
+}
+
+// openTimers are the worker's open timer handles in store, each with its due time.
+func openTimers(store memory.Store) [](string, int64) fails unitrun.UnitFailed {
+	let view = store.GetHandleView(memory.HandleFilter{Session: option.None, Owner: option.Some[handle.OwnerID]{Value: worker()}, OpenOnly: true}) catch {
+	case memory.StoreFailed as f:
+		return unitrun.UnitFailed{Reason: f.Reason}
+	}
+	let mut out = [](string, int64){}
+	for _, h in view.Handles {
+		match h.Kind {
+		case handle.KindTimer:
+			match dueOfTimer(string(h.ID)) {
+			case option.Some[int64] as d:
+				out = out.Append((string(h.ID), d.Value))
+			case option.None:
+			}
+		case handle.KindCall, handle.KindLand, handle.KindJob, handle.KindSubagent, handle.KindShell, handle.KindQuestion:
+		}
+	}
+	out
+}
+
+// NextDue is the earliest due time of the worker's open timers in store, if it has one.
+func NextDue(store memory.Store) option.Option[int64] fails unitrun.UnitFailed {
+	let mut first option.Option[int64] = option.None
+	for _, t in try openTimers(store) {
+		let (_, due) = t
+		first = match first {
+		case option.Some[int64] as f:
+			if due < f.Value { option.Some[int64]{Value: due} } else { first }
+		case option.None:
+			option.Some[int64]{Value: due}
+		}
+	}
+	first
+}
+
+// settleDue settles each of the worker's timers due by nowMs: it rang.
+func settleDue(store memory.Store, nowMs int64) fails unitrun.UnitFailed {
+	for _, t in try openTimers(store) {
+		let (id, due) = t
+		if due <= nowMs {
+			try execute(store, "settle-\(id)", nowMs, memory.CmdSettleHandle{ID: handle.HandleID(id), Disposition: handle.DispSucceeded, Summary: "rang at \(nowMs)", SubagentRoot: option.None, NodeID: option.None})
+		}
+	}
+}
+
+// WaitWake waits for the worker's next wake: its bell (an Api call, a hold's release), or the earliest of its timers in store coming due, which it then settles. It reads the timers from the ledger each time, so a process that starts (a restart, a take-over) re-arms what its predecessor armed; with no timer it waits for the bell alone. No poll, no fixed sleep: one wait on the bell with the Scheduler's deadline.
+func WaitWake(bell queue.Queue[int], store memory.Store, now func() int64) fails unitrun.UnitFailed needs time.Scheduler {
+	let next = try NextDue(store)
+	match next {
+	case option.None:
+		let _ = bell.Pop() catch {
+		case queue.Closed:
+			0
+		}
+	case option.Some[int64] as due:
+		let left = due.Value - now()
+		if left > 0 {
+			let rang = sync.NewRef(false)
+			let _ = timeout.PopWithin(bell, time.Times(1ms, int(left))) catch {
+			case timeout.Expired:
+				rang.Set(true)
+				0
+			case queue.Closed:
+				0
+			}
+			if rang.Get() {
+				let at = now()
+				try settleDue(store, at)
+			}
+		} else {
+			try settleDue(store, now())
+		}
+	}
+}
+
+// ATimerRingsAtItsDue: a timer armed in the ledger by one process wakes a waiter of another (a restart: it shares only the ledger) exactly at its due time on the Scheduler's clock, not a millisecond before, and is settled then; a bell rung first wakes the waiter early and leaves the timer armed for the next wait.
+law ATimerRingsAtItsDue(seed int) {
+	let store = memory.NewMemStore()
+	let m = time.NewManual(1764145200)
+	let now = func() int64 { time.Milliseconds(m.Now()) }
+	let start = now()
+	let d = 2 + ((seed%5000)+5000)%5000
+	let early = seed%2 == 0
+	ArmTimer(store, "plan-p", start+int64(d), start) catch {
+	case unitrun.UnitFailed:
+		return false
+	}
+	let bell = Bell()
+	let woke = queue.New[int](2)
+	let mut before = false
+	let mut rangEarly = true
+	let mut armedAfterRing = true
+	with context { time.Scheduler: m } {
+		if early {
+			let first = task.Go() {
+				WaitWake(bell, store, now) catch {
+				case unitrun.UnitFailed:
+				}
+				woke.Offer(1) catch {
+				case queue.Full, queue.Closed:
+				}
+			}
+			m.Advance(0ms)
+			bell.Offer(1) catch {
+			case queue.Full, queue.Closed:
+			}
+			first.Wait()
+			rangEarly = woke.Poll() != option.None
+			armedAfterRing = (NextDue(store) catch {
+			case unitrun.UnitFailed:
+				option.None
+			}) == option.Some[int64]{Value: start + int64(d)}
+		}
+		let t = task.Go() {
+			WaitWake(bell, store, now) catch {
+			case unitrun.UnitFailed:
+			}
+			woke.Offer(2) catch {
+			case queue.Full, queue.Closed:
+			}
+		}
+		m.Advance(0ms)
+		m.Advance(time.Times(1ms, d-1))
+		before = woke.Poll() != option.None
+		m.Advance(1ms)
+		t.Wait()
+	}
+	let rang = woke.Poll() == option.Some[int]{Value: 2}
+	let left = NextDue(store) catch {
+	case unitrun.UnitFailed:
+		return false
+	}
+	!before && rang && rangEarly && armedAfterRing && left == option.None
+}

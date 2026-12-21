@@ -1,0 +1,5 @@
+// `~N` needs N to be its own underlying type; a defined type is refused at
+// the term, not a checker panic (types.md, Generics 2).
+type N int
+
+type C { ~N } // want S108 "needs N to be its own underlying type"

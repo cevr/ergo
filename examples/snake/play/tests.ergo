@@ -1,0 +1,24 @@
+// The drivers' tests run over an io.Input and an io.Recorder, with a
+// seeded Random: no host.
+
+import bits
+import io
+import rand
+import snake/game
+
+// scripted is the last mode of Script over the input on a board of 6 by
+// 4 with the seed.
+func scripted(input string, seed int) game.Mode {
+	let out = io.NewRecorder()
+	with context { io.Stdin: io.Input{Text: input}, io.Stdout: out, rand.Random: rand.Seeded(bits.Unsigned64(int64(seed))) } {
+		Script(game.Title{Width: 6, Height: 4})
+	}
+}
+
+test EndOfInputLeavesTheGame {
+	match scripted("b\n", 2) {
+	case game.Playing:
+	case game.Title, game.Paused, game.Over:
+		assert false
+	}
+}

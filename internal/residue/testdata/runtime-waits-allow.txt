@@ -1,0 +1,81 @@
+# The blocking waits in runtime/v1 that RuntimeWaitsPark admits
+# unparked. A row is `path<TAB>function<TAB>reason`; a row that admits no
+# unparked wait fails the test. Every other blocking wait parks its task, so
+# a clock's domain sees it (runtime.md, Machines and actors 11.16).
+
+# a handshake: the wait ends when a task that runs reaches its next wait, so
+# neither the clock nor the Advance's caller holds it; a Settle meanwhile
+# only waits for the waiter to run on
+runtime/v1/actor.go	machineStart	handshake: the caller waits until the new runner armed its first entry's timer and started its work (each a handshake below)
+runtime/v1/actor.go	Actor.open	handshake: the runner waits until the entry's work filled its hosts, reached its first wait (rt.WhenWaiting) or ended
+runtime/v1/actor.go	Actor.openFirst	handshake: the runner waits until the first entry's work filled its recovered hosts, reached its first wait (rt.WhenWaiting) or ended, as Actor.open does
+runtime/v1/gocall.go	Call	handshake: a Go caller's Call waits for the cancel watcher it started (context.AfterFunc), which only interrupts the task and returns; Call runs on a Go goroutine, not a task
+runtime/v1/actor.go	Actor.arm	handshake: the runner waits until the timer child armed its sleep (rt.WhenWaiting) or ended
+runtime/v1/net/net.go	deadline.set	handshake: a deadline's timer fired, and its function only closes cancel, which the wait receives
+runtime/v1/net/net.go	waitOn	follow-up NET-PARK: a task's wait on an in-memory pipe (nettest.Pipe) does not park yet, so a manual clock's Advance waits for it; the pipe's write and close are to wake it (rt.Wake)
+runtime/v1/profile/profile_linux.go	sampler.drainLoop	no task: the sampler's own goroutine drains the perf rings on a ticker while the sampled program runs; rt.Park takes a task and this loop is none, and the one task that waits on the sampler, ProfileSample's caller, parks on the program's end (rt.Park) and closes stop before this loop exits
+
+# a send that never waits
+runtime/v1/http/http.go	httpServer.timeouts	no task: a connection's timer goroutine waits for its next phase outside every task; only its sleeps are tasks, and they sleep on the Scheduler
+runtime/v1/http/http_client.go	httpDoVia	no wait: got has room for the exchange's one result; the receive is host: the response of a host exchange, or of a local one, whose in-memory server goroutines answer with no clock
+runtime/v1/http/http_local.go	httpLocal.answer	no wait: out has room for the handler's one answer
+runtime/v1/http/http.go	httpServe	no wait: served has room for Serve's one result
+runtime/v1/rpc/rpc.go	RPCCall	no wait: got has room for the post's one result
+
+# a goroutine of no task: no clock's domain holds it (batch 16d: the host
+# waits of CU4, E4, CU6 and the RPC chain, which MK1's inventory predates)
+runtime/v1/exec/exec_pty.go	Running.Detach	handshake: waits for ended after setting past ReadDeadlines on local pipe readers so no bytes or goroutines leak into transferred pipes
+runtime/v1/exec/exec_start.go	Running.initReaders	no task: waits for pipe readers to finish, closes chunks, and closes ended
+runtime/v1/exec/exec_pty_mem.go	memRunning.finishStreams	no task: sends simulated stream EOF chunks or drops once detach/finish begins
+runtime/v1/exec/exec_pty_mem.go	memRunning.detachRunning	handshake: waits for ended after closing drop before collecting remaining buffered chunks
+runtime/v1/exec/exec_pty_unix.go	execSpawnWithPTYOS	no task: reaper goroutine of a PTY-spawned detached program waits for exit status collection
+runtime/v1/exec/exec_pty_unix.go	execOnStop	no task: stop and close watcher goroutine interrupts pollable FD read with past deadline
+runtime/v1/exec/exec_pty_unix.go	execWaitDetachedOS	host: waits for tracked detached child exit or task stop
+runtime/v1/exec/exec_pty_unix.go	execPollDetachedOS	host: an ended tracked child's exit record, closed by its reap goroutine when cmd.Wait returns, at the kernel's reap (execHostStart feeds stdin through its own pipe, so os/exec waits for no copy)
+runtime/v1/exec/exec_pty_linux.go	awaitFDReadableOS	no task: stop and close watcher goroutine writes one byte to self-pipe to wake EpollWait
+runtime/v1/exec/exec_pty_linux.go	awaitPidfdLinux	no task: stop watcher goroutine writes one byte to self-pipe to wake EpollWait on pidfd
+runtime/v1/exec/exec_pty_linux.go	awaitDetachedPollFallback	host: bounded adaptive poll fallback when pidfd_open is unavailable
+runtime/v1/exec/exec_pty_kqueue.go	awaitFDReadableOS	no task: stop and close watcher goroutine writes one byte to self-pipe to wake Kevent
+runtime/v1/exec/exec_pty_kqueue.go	awaitDetachedNonChildOS	no task: stop watcher goroutine writes one byte to self-pipe to wake EVFILT_PROC Kevent
+runtime/v1/exec/exec.go	execChild.reapState	no task: hostProc.reap/reapState reaper goroutine, and execRun's reap once the program has ended
+runtime/v1/exec/exec_start.go	Running.send	no task: a pipe reader goroutine hands a chunk to the reading task, or drops it once finish begins
+runtime/v1/exec/exec_start.go	ExecReplay	no task: the replay goroutine feeds the recorded chunks
+runtime/v1/http/http_client.go	httpStreamRead	no task: the response reader goroutine hands an event to the reading task
+runtime/v1/gocall.go	Call	no task: the Go caller waits, after the root task's run, for the context watcher that interrupted it to end (batch 16b's IG11 fix meets MK1)
+runtime/v1/http/http_local.go	httpLocalServe	no task: net/http's connection goroutine of the local server hands its request to the exchange's caller and waits for the answer
+runtime/v1/http/http_local.go	httpPipeListener.Accept	no task: the local server's accept goroutine waits for the next pipe
+runtime/v1/http/http_local.go	httpLocalTransportFor	no task: the transport's dial goroutine hands the server end of a pipe to the accept goroutine
+runtime/v1/http/http_engine.go	engineListener.Accept	no task: net/http's accept goroutine waits for a connection the engine hands over, or the listener's error
+runtime/v1/http/http_engine.go	engineListener.accept	no task: the engine's accept goroutine hands an accept error to net/http's accept goroutine
+runtime/v1/http/http_engine.go	engineListener.handOver	no task: a connection goroutine hands its connection to net/http's accept goroutine
+runtime/v1/http/http_engine.go	engineConn.startBackgroundRead	no task: the background read goroutine hands its count to the connection goroutine
+runtime/v1/http/http_engine.go	engineConn.abortBackgroundRead	no task: the connection goroutine, between requests, waits for its background read, which a past read deadline ends
+
+# the host: the clock cannot see a process or an input (rt idle.go), so a
+# wait on one keeps an Advance waiting until the host answers
+runtime/v1/exec/exec.go	execRunCmd	host: the program's exit and output, and a reader's end
+runtime/v1/host.go	lineReader.take	host: a line of standard input, or the reader's stop
+runtime/v1/exec/exec_start.go	Running.next	host: the next chunk of the program's output
+runtime/v1/exec/exec_start.go	Running.Wait	host: the program's exit
+runtime/v1/exec/exec_start.go	Running.end	host: the program's exit within its grace
+runtime/v1/exec/exec_start.go	Running.finish	host: the pipe readers' end within the wait delay
+runtime/v1/http/http_client.go	httpRefusedStatus	host: the next event of a refused response's body
+runtime/v1/rpc/rpc.go	rpcRun.end	host: the handle of a call that ended; it has ended, so the wait returns
+runtime/v1/rpc/rpc.go	rpcRun.start	handshake: a call task waits until its spawner set its handle, then hands its end to the serve loop
+runtime/v1/host.go	lineReader.readAll	host: the next read of standard input, or the reader's stop
+runtime/v1/term.go	lineReader.peek	host: the next read of standard input, a resize signal, or the task's stop (UC1: a key read in raw mode)
+runtime/v1/exec/exec_spawn.go	ExecKill	host: the detached group's end within the grace, which no event reports
+runtime/v1/http/http_client.go	httpStreamVia	host: the next event of a streamed response (a local one's comes from the in-memory server's goroutines, which need no clock)
+runtime/v1/exec/exec_sandbox_linux.go	execHelperFor	host: another command of the same case waits for its helper's start (TH1c)
+runtime/v1/exec/exec_sandbox_linux.go	execSandboxEnd	host: the case's end waits for its helper's start, then for its exit (TH1c)
+runtime/v1/exec/exec_sandbox_linux.go	execHelper.start	host: the exit of a helper that could not build the test folder's sandbox (TH1c)
+# wf10 MAIN-REDS-2 r3: the child process runner's waits are on the OS child (host), and a begun alarm fire's handshake
+runtime/v1/process/process.go	ChildProc.readStdout	host: hands the OS child's next stdout line to its reader, or stops when the reader stops (process runner, c9b034f4c)
+runtime/v1/process/process.go	ChildProc.reap	host: the OS child's exit (cmd.Wait), on the reaper goroutine
+runtime/v1/process/process.go	ChildProc.ReadLine	host: the OS child's next stdout line or its end
+runtime/v1/process/process.go	ChildProc.ReadLineWithin	host: the OS child's next stdout line, its end, or the read's own host timer
+runtime/v1/process/process.go	ChildProc.Wait	host: the OS child's exit
+runtime/v1/process/process.go	ChildProc.stopAndReap	host: the OS child's exit after its stop signal
+runtime/v1/process/process.go	ChildProc.drainStreams	host: the end of the OS child's stdout and stderr copies
+runtime/v1/task.go	alarmDeadline.Stop	handshake: a fire that has begun closes done when its function returns, so none runs after After returns
+runtime/v1/host.go	takeTurn	host: a file lock's turn among this process's callers, within the lock's own host wait budget: the lock is shared with other processes, outside any clock's domain (b9aee908a)

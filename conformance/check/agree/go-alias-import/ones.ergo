@@ -1,0 +1,5 @@
+import bits
+import go gobits math/bits
+
+// Ones is the count of set bits of x, through std's bits and Go's.
+func Ones(x uint64) int { bits.OnesCount64(x) + gobits.OnesCount64(x) }

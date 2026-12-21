@@ -1,0 +1,68 @@
+// The generators build documents from Random; Samples binds Random to
+// rand.Seeded(seed), so the laws that take a seed replay from it: a
+// generated Doc is seldom Printable.
+
+import bits
+import rand
+
+let keys = []string{"a", "b", "name", "port", "x-y", "k_1", "9"}
+let names = []string{"server", "log", "a.b", "db-1"}
+let texts = []string{"", "plain", "with \"quotes\"", "back\\slash", "line\nfeed", "tab\there", "# not a comment", "[not] = a table", "héllo", "cr\r"}
+let ints = []int{0, 1, -1, 42, 1000000, 9223372036854775807, -9223372036854775808}
+
+func at0() Pos { Pos{Line: 0, Column: 0} }
+
+// GenValue is a value, with arrays nested at most depth deep.
+func GenValue(depth int) Value needs rand.Random {
+	match rand.Random.IntN(if depth > 0 { 4 } else { 3 }) {
+	case 0:
+		Str{S: texts[rand.Random.IntN(texts.Len())]}
+	case 1:
+		Int{N: ints[rand.Random.IntN(ints.Len())]}
+	case 2:
+		Bool{B: rand.Random.IntN(2) == 0}
+	case _:
+		let mut items = []Item{}
+		for _ in 0..rand.Random.IntN(4) {
+			items = items.Append(Item{Value: GenValue(depth - 1), At: at0()})
+		}
+		Arr{Items: items}
+	}
+}
+
+// GenTable is a table named name with distinct keys.
+func GenTable(name string, many bool) Table needs rand.Random {
+	let mut entries = []Entry{}
+	for k in keys {
+		if rand.Random.IntN(2) == 0 {
+			entries = entries.Append(Entry{Key: k, KeyAt: at0(), Value: GenValue(2), At: at0()})
+		}
+	}
+	Table{Name: name, Many: many, At: at0(), Entries: entries}
+}
+
+// Gen is a document: a root, at most one [name] of each name, and some
+// [[upstream]] elements.
+func Gen() Doc needs rand.Random {
+	let mut tables = []Table{}
+	for n in names {
+		if rand.Random.IntN(2) == 0 {
+			tables = tables.Append(GenTable(n, false))
+		}
+	}
+	for _ in 0..rand.Random.IntN(3) {
+		tables = tables.Append(GenTable("upstream", true))
+	}
+	Doc{Root: GenTable("", false), Tables: tables}
+}
+
+// Sample is the document Gen builds from seed.
+func Sample(seed int) Doc {
+	with context { rand.Random: rand.Seeded(bits.Unsigned64(int64(seed))) } {
+		Gen()
+	}
+}
+
+// SamplesArePrintable: Sample builds only documents Print writes and
+// Parse reads back, so PrintParses checks the round trip on every sample.
+law SamplesArePrintable(seed int) { Printable(Sample(seed)) }

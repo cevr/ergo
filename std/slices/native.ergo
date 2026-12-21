@@ -1,0 +1,338 @@
+// The native bodies of slices' Go-bound functions
+// (docs/specs/native-backend/std-externs.md): a stable merge sort, Delete
+// and a linear reference for Go's sort.SearchInts, in Ergo over the
+// prelude's slice operations.
+// Each law holds a body equal to its Go binding on the Go route; an
+// unstable sort agrees up to the order of equal elements, which SortFunc
+// leaves open.
+
+import cmp
+
+// mergeSort is a copy of xs sorted by compare, equal elements in their
+// order in xs: a bottom-up merge of runs that double each pass.
+func mergeSort[T](xs []T, compare func(a T, b T) int) []T {
+	let n = xs.Len()
+	let mut src = xs.Clone()
+	let mut width = 1
+	for width < n {
+		let mut dst = MakeSlice[T](n)
+		let mut lo = 0
+		for lo < n {
+			let mid = if lo+width < n { lo + width } else { n }
+			let hi = if lo+2*width < n { lo + 2*width } else { n }
+			let mut i = lo
+			let mut j = mid
+			for i < mid && j < hi {
+				if compare(src[j], src[i]) < 0 {
+					dst = dst.Append(src[j])
+					j = j + 1
+				} else {
+					dst = dst.Append(src[i])
+					i = i + 1
+				}
+			}
+			for i < mid {
+				dst = dst.Append(src[i])
+				i = i + 1
+			}
+			for j < hi {
+				dst = dst.Append(src[j])
+				j = j + 1
+			}
+			lo = hi
+		}
+		src = dst
+		width = 2 * width
+	}
+	src
+}
+
+func sortFuncBody[T](xs []T, compare func(a T, b T) int) []T { mergeSort(xs, compare) }
+
+func sortStableFuncBody[T](xs []T, compare func(a T, b T) int) []T { mergeSort(xs, compare) }
+
+// sortBody is Sort: ascending by cmp.Less, a float NaN first.
+func sortBody[T cmp.Ordered](xs []T) []T {
+	mergeSort(xs, func(a T, b T) int {
+		if cmp.Less(a, b) {
+			return -1
+		}
+		if cmp.Less(b, a) {
+			return 1
+		}
+		0
+	})
+}
+
+// deleteBody is Delete: xs without i up to j, in a new array; a bound
+// outside 0..len(xs), or an i after j, is the bounds fault of the deleted
+// window xs.Slice(i, j), as Go's own s[i:j] check is.
+func deleteBody[T](xs []T, i int, j int) []T {
+	let gone = xs.Slice(i, j)
+	let mut out = MakeSlice[T](xs.Len() - gone.Len())
+	for k in 0..i {
+		out = out.Append(xs[k])
+	}
+	for k in j..xs.Len() {
+		out = out.Append(xs[k])
+	}
+	out
+}
+
+// insertBody is Insert: xs with ys before index i, in a new array; an i
+// outside 0..len(xs) is the bounds fault of xs.Slice(0, i), as Go's
+// xs[:i:i] check is.
+func insertBody[T](xs []T, i int, ys []T) []T {
+	let head = xs.Slice(0, i)
+	let mut out = MakeSlice[T](xs.Len() + ys.Len())
+	for x in head {
+		out = out.Append(x)
+	}
+	for y in ys {
+		out = out.Append(y)
+	}
+	for k in i..xs.Len() {
+		out = out.Append(xs[k])
+	}
+	out
+}
+
+// searchInts is Go's sort.SearchInts: the least index whose element is
+// at least x in the ascending a, len(a) when none is.
+func searchInts(a []int, x int) int {
+	let mut lo = 0
+	let mut hi = a.Len()
+	for lo < hi {
+		let m = lo + (hi-lo)/2
+		if a[m] < x {
+			lo = m + 1
+		} else {
+			hi = m
+		}
+	}
+	lo
+}
+
+// linearSearchInts is the lower-bound reference for searchInts: a linear
+// scan for the first index whose element is at least x, len(a) when none is.
+func linearSearchInts(a []int, x int) int {
+	let mut i = 0
+	for i < a.Len() && a[i] < x {
+		i = i + 1
+	}
+	i
+}
+
+// keyed is an element whose order is its key alone, so a stable sort is
+// observable through the tags.
+type keyed { key int, tag int }
+
+func keyOrder(a keyed, b keyed) int { a.key - b.key }
+
+func tags(xs []keyed) string {
+	let mut b = MakeSlice[byte](0)
+	for x in xs {
+		b = b.AppendString("\(x.key):\(x.tag),")
+	}
+	b.Text()
+}
+
+func ints(xs []int) string {
+	let mut b = MakeSlice[byte](0)
+	for x in xs {
+		b = b.AppendString("\(x),")
+	}
+	b.Text()
+}
+
+func keysOf(xs []int) []keyed {
+	let mut out = MakeSlice[keyed](xs.Len())
+	for i, x in xs {
+		out = out.Append(keyed{key: x % 4, tag: i})
+	}
+	out
+}
+
+func sortsBody(xs []int, ss []string, i int, j int, x int) string {
+	let a = if xs.Len() == 0 { 0 } else { ((i % (xs.Len() + 1)) + xs.Len() + 1) % (xs.Len() + 1) }
+	let b = if xs.Len() == 0 { 0 } else { a + ((j%(xs.Len()-a+1))+xs.Len()-a+1)%(xs.Len()-a+1) }
+	"\(ints(sortBody(xs))) \(ints(sortFuncBody(xs, func(p int, q int) int { q - p }))) \(tags(sortStableFuncBody(keysOf(xs), keyOrder))) \(sortBody(ss).Len()) \(ints(deleteBody(xs, a, b))) \(searchInts(sortBody(xs), x))"
+}
+
+func sortsGo(xs []int, ss []string, i int, j int, x int) string {
+	let a = if xs.Len() == 0 { 0 } else { ((i % (xs.Len() + 1)) + xs.Len() + 1) % (xs.Len() + 1) }
+	let b = if xs.Len() == 0 { 0 } else { a + ((j%(xs.Len()-a+1))+xs.Len()-a+1)%(xs.Len()-a+1) }
+	"\(ints(Sort(xs))) \(ints(SortFunc(xs, func(p int, q int) int { q - p }))) \(tags(SortStableFunc(keysOf(xs), keyOrder))) \(Sort(ss).Len()) \(ints(Delete(xs, a, b))) \(linearSearchInts(Sort(xs), x))"
+}
+
+// SortsAgreeWithGo: the sorts, Delete and searchInts equal Go's (and, for
+// searchInts, the linear lower-bound reference) on drawn ints (a stable
+// sort's order of equal keys included) and the string sort keeps every
+// element.
+law SortsAgreeWithGo(xs []int, ss []string, i int, j int, x int) {
+	assert sortsBody(smallInts(xs), ss, i, j, x) == sortsGo(smallInts(xs), ss, i, j, x)
+	true
+}
+
+// smallInts is xs within +-1000, so a compare by subtraction cannot
+// overflow and equal keys are common.
+func smallInts(xs []int) []int {
+	let mut out = MakeSlice[int](xs.Len())
+	for x in xs {
+		out = out.Append(x % 1000)
+	}
+	out
+}
+
+// SortedStringsAgree: the string sort equals Go's element by element.
+law SortedStringsAgree(ss []string) {
+	let a = sortBody(ss)
+	let g = Sort(ss)
+	let mut same = a.Len() == g.Len()
+	for k in 0..a.Len() {
+		same = same && a[k] == g[k]
+	}
+	same
+}
+
+// clipBody is Go's slices.Clip, which the Go builder emits: xs with no
+// room after its last element, the prelude's Slice over all of xs.
+func clipBody[E](s own []E) []E { s.Slice(0, s.Len()) }
+
+// growBody is Go's slices.Grow, which the Go builder emits: s with room
+// for n more elements; a negative n is a defect, as Go's panics (the
+// conversion of n to uint).
+func growBody[E](s own []E, n int) []E {
+	let mut out = MakeSlice[E](s.Len() + int(uint(n)))
+	for x in s {
+		out = out.Append(x)
+	}
+	out
+}
+
+// ClipAndGrowKeepElements: clipBody and growBody keep xs's elements, and
+// an Append to either never writes xs.
+law ClipAndGrowKeepElements(xs []int, n int, x int) {
+	let c = clipBody(xs.Clone())
+	let g = growBody(xs.Clone(), ((n%8)+8)%8)
+	assert "\(ints(c)) \(ints(g)) \(ints(c.Append(x))) \(ints(xs))" == "\(ints(xs)) \(ints(xs)) \(ints(xs.Append(x))) \(ints(xs))"
+	true
+}
+
+// cloneBody is the prelude's Clone and Go's slices.Clone, which the Go
+// builder emits for a value copy: a new array with xs's elements.
+func cloneBody[E](xs []E) []E {
+	let mut out = MakeSlice[E](xs.Len())
+	for x in xs {
+		out = out.Append(x)
+	}
+	out
+}
+
+// concatBody is the prelude's Concat: a new array, xs then ys.
+func concatBody[E](xs []E, ys []E) []E {
+	let mut out = MakeSlice[E](xs.Len() + ys.Len())
+	for x in xs {
+		out = out.Append(x)
+	}
+	for y in ys {
+		out = out.Append(y)
+	}
+	out
+}
+
+// repeatBody is the prelude's Repeat: xs n times over in a new array; a
+// negative n is a defect, as Go's slices.Repeat panics (the conversion of
+// n to uint). As Go's, the room is made once, an empty xs or an n of 0
+// answers at once, and the copies double: the cost is linear in the
+// result, never in n.
+func repeatBody[E](xs []E, n int) []E {
+	let total = xs.Len() * int(uint(n))
+	let room = MakeSlice[E](total)
+	if total == 0 {
+		return room
+	}
+	let mut out = room.Concat(xs)
+	for out.Len() < total {
+		let k = if total-out.Len() < out.Len() { total - out.Len() } else { out.Len() }
+		out = out.Concat(out[0:k])
+	}
+	out
+}
+
+// takeAtBody is the prelude's TakeAt: xs's element at i, and a new array
+// of the others in order.
+func takeAtBody[E](xs []E, i int) (E, []E) {
+	let v = xs[i]
+	let mut rest = MakeSlice[E](xs.Len() - 1)
+	for k, x in xs {
+		if k != i {
+			rest = rest.Append(x)
+		}
+	}
+	(v, rest)
+}
+
+// mapCloneBody is the prelude's Map Clone and Go's maps.Clone, which the
+// Go builder emits: a new Map with m's entries.
+func mapCloneBody[K comparable, V](m Map[K, V]) Map[K, V] {
+	let mut out = Map[K, V]{}
+	for k, v in m {
+		out = out.Put(k, v)
+	}
+	out
+}
+
+// reverseBody is Reverse: a new array of xs's elements, last first.
+func reverseBody[E](xs []E) []E {
+	let mut out = MakeSlice[E](xs.Len())
+	let mut k = xs.Len()
+	for k > 0 {
+		k = k - 1
+		out = out.Append(xs[k])
+	}
+	out
+}
+
+// ReverseAgreesWithGo: reverseBody equals the Go-bound Reverse and leaves
+// xs as it was.
+law ReverseAgreesWithGo(xs []int) {
+	let before = ints(xs)
+	assert ints(reverseBody(xs)) == ints(Reverse(xs))
+	assert ints(xs) == before
+	true
+}
+
+// CopyBodiesAgree: the Ergo copies equal the prelude's Go-bound ones.
+law CopyBodiesAgree(xs []int, ys []int, n int, m Map[string, int]) {
+	let k = ((n % 3) + 3) % 3
+	let i = if xs.Len() == 0 { 0 } else { ((n % xs.Len()) + xs.Len()) % xs.Len() }
+	let mut same = ints(cloneBody(xs)) == ints(xs.Clone()) && ints(concatBody(xs, ys)) == ints(xs.Concat(ys)) && ints(repeatBody(xs, k)) == ints(xs.Repeat(k))
+	if xs.Len() > 0 {
+		let (v, rest) = takeAtBody(xs, i)
+		let (gv, grest) = xs.TakeAt(i)
+		same = same && v == gv && ints(rest) == ints(grest)
+	}
+	let c = mapCloneBody(m)
+	same = same && c.Len() == m.Len()
+	for key, val in m {
+		same = same && c.Get(key) == Some[int]{Value: val}
+	}
+	assert same == true
+	true
+}
+
+// InsertBodyAgrees: insertBody equals Insert at every valid index and
+// leaves roomy and ys isolated from later appends.
+law InsertBodyAgrees(xs []int, ys []int, i int, x int) {
+	let n = xs.Len() + 1
+	let k = ((i % n) + n) % n
+	let mut roomy = MakeSlice[int](xs.Len() + ys.Len() + 1)
+	for v in xs {
+		roomy = roomy.Append(v)
+	}
+	let got = insertBody(roomy, k, ys)
+	let want = Insert(roomy, k, ys)
+	let grown = roomy.Append(x)
+	ints(got) == ints(want) && ints(grown.Slice(0, xs.Len())) == ints(xs)
+}

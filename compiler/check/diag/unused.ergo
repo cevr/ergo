@@ -1,0 +1,597 @@
+import compiler/check/bind
+import compiler/check/expr
+import compiler/check/store
+import compiler/syntax
+import dense
+import option
+import slices
+import strings
+import utf8
+
+// Unused is S110 for the package's unread locals and imports, in the Go
+// checker's order (rows.go reportUnused, match.go unusedBindings,
+// handlers.go, decl.go checkUnusedImports):
+//   - "NAME is declared and not used" at a local's name: a name a let or a
+//     range binds that no row of the package reads. A parameter, a
+//     type parameter and an operation's name are read by their callers;
+//     `_` binds nothing (bind declares no local for it).
+//   - "the binding NAME is read nowhere in its arm; …" at a name a match
+//     or catch arm's first pattern binds that no row reads: "write _ in
+//     its place", "drop `as NAME`" for an as-pattern's name, "write case
+//     _" for a catch arm's rest (`case err:`); a capitalised name adds
+//     that no type is so named. A case's later patterns, and an
+//     or-pattern's later alternatives (in a case, a let or a for), bind
+//     the same names, and a read through any of them reads the first's.
+//   - "package NAME is imported and not used" at an import: a name the
+//     import binds that no row of its file reads. An import reaches only
+//     its own file (the Go checker's file scope). An import of a path in
+//     missing (no package answers it) has its own diagnostic and counts
+//     as read, as does an alias with no name clash (S108: the alias is
+//     only for a clash).
+//
+// Bind decides both: a read of a local resolves to its row (Declared),
+// and a name of an import resolves outside the package, by its text. A
+// let's name whose type holds a resource (held, from the typer: Held) is
+// not reported: it is held for its release at scope end.
+func Unused(files []bind.File, s store.Store, u bind.Uses, ps bind.Parents, missing []string, held func(dense.ID[store.PNode]) bool) []Diag {
+	UnusedWithImports(files, s, u, ps, missing, held, []expr.UsedImport{})
+}
+
+// UnusedWithImports is Unused with file-local imports used by function-form
+// claim lookup counted as read.
+func UnusedWithImports(files []bind.File, s store.Store, u bind.Uses, ps bind.Parents, missing []string, held func(dense.ID[store.PNode]) bool, usedImports []expr.UsedImport) []Diag {
+	UnusedWithDiags(files, s, u, ps, missing, held, usedImports, []Diag{})
+}
+
+// UnusedWithDiags is UnusedWithImports with D3 cascade suppression from prior non-S110 diagnostics.
+func UnusedWithDiags(files []bind.File, s store.Store, u bind.Uses, ps bind.Parents, missing []string, held func(dense.ID[store.PNode]) bool, usedImports []expr.UsedImport, prior []Diag) []Diag {
+	let mut total = 0
+	for file in files {
+		if !file.Parsed.Failed {
+			total = total + syntax.NumNodes(file.Parsed.Tree)
+		}
+	}
+	let d3 = d3Exempt(files, ps, total, prior)
+	// read[n] is whether a row reads the local that row n declares.
+	let mut read = slices.Repeat([]bool{false}, total)
+	let mut locals = []dense.ID[store.PNode]{}
+	// The texts each file's rows read outside the package, by file.
+	let mut outside = []Map[string, bool]{}
+	for f, file in files {
+		let mut names = Map[string, bool]{}
+		let p = file.Parsed
+		if !p.Failed {
+			for i in 0..syntax.NumNodes(p.Tree) {
+				let id = syntax.NodeAt(p.Tree, i)
+				let n = bind.PNodeOf(ps, f, id)
+				match bind.ResolutionOf(u, ps, n) {
+				case bind.Declared as d:
+					if !assignedOnly(p, ps, f, id) {
+						read[dense.Index(d.At)] = true
+					}
+				case bind.Outside:
+					names[syntax.NodeText(p, id)] = true
+				case bind.Imported:
+					// The selector's name; the import's own name is the
+					// row before it, which resolves outside.
+				case bind.NotUse:
+					match bind.DefOf(u, n) {
+					case bind.Local:
+						locals = locals.Append(n)
+					case _:
+					}
+				}
+			}
+		}
+		outside = outside.Append(names)
+	}
+	for ui in usedImports {
+		if ui.File >= 0 && ui.File < outside.Len() {
+			outside[ui.File][ui.Name] = true
+		}
+	}
+	let mut out = []Diag{}
+	for n in locals {
+		if read[dense.Index(n)] {
+			continue
+		}
+		let (f, row) = bind.RowOf(ps, n)
+		let p = files[f].Parsed
+		let id = syntax.NodeAt(p.Tree, row)
+		let name = syntax.NodeText(p, id)
+		let arm = "the binding \(name) is read nowhere in its arm; "
+		let tail = "\(hint(name)) (rows.md, Totality 1)"
+		let message = match binderOf(files, ps, n) {
+		case Let:
+			if (held(n) && letBound(files, ps, n)) || d3[dense.Index(n)] {
+				continue
+			}
+			"\(name) is declared and not used"
+		case ArmName:
+			if d3[dense.Index(n)] {
+				continue
+			}
+			arm + "write _ in its place" + tail
+		case ArmAs:
+			if d3[dense.Index(n)] {
+				continue
+			}
+			arm + "drop `as \(name)`" + tail
+		case CatchRest:
+			if d3[dense.Index(n)] {
+				continue
+			}
+			arm + "write case _" + tail
+		case Unreported:
+			continue
+		}
+		out = out.Append(Diag{File: f, Offset: syntax.NodePos(p, id), Length: name.Len(), Code: CodeUnused, Message: message})
+	}
+	for f, file in files {
+		let ims = imports(file.Parsed)
+		let (named, quiet) = importRules(f, s, ims, missing)
+		for g in named {
+			out = out.Append(g)
+		}
+		for i, im in ims {
+			if quiet[i] || im.name == "_" || im.name == "." || isSome(outside[f].Get(im.name)) || (!im.isGo && slices.Contains(missing, im.path)) || refusedAlias(s, ims, im) {
+				continue
+			}
+			out = out.Append(Diag{File: f, Offset: im.at, Length: im.end - im.at, Code: CodeUnused, Message: "package \(im.name) is imported and not used"})
+		}
+	}
+	Sorted(out)
+}
+
+func isSome[T](o option.Option[T]) bool {
+	match o {
+	case option.Some[T]:
+		true
+	case option.None:
+		false
+	}
+}
+
+// Binder is what binds a local, which decides its unused message: a let
+// or a range; a name of a match or catch arm's first pattern, an
+// as-pattern's name there, or a catch arm's rest; or nothing reported (a
+// parameter, a later pattern's name, an as-pattern in a let).
+type Binder = Let{} | ArmName{} | ArmAs{} | CatchRest{} | Unreported{}
+
+// binderOf is what binds the local that row n declares: the nearest row
+// above it that decides. A parameter's is its function type (of a
+// declaration, of a literal, which a let may hold, or written in a
+// pattern's type argument), before any let or arm.
+func binderOf(files []bind.File, ps bind.Parents, n dense.ID[store.PNode]) Binder {
+	let (nf, nrow) = bind.RowOf(ps, n)
+	let t = files[nf].Parsed.Tree
+	// named: the local is an as-pattern's name.
+	let mut named = false
+	// from is the row the climb came from: at an arm, its pattern.
+	let mut from = n
+	for {
+		match dense.Unpack(bind.ParentOf(ps, from)) {
+		case option.Some[dense.ID[store.PNode]] as up:
+			let (_, row) = bind.RowOf(ps, up.Value)
+			let id = syntax.NodeAt(t, row)
+			let k = syntax.KindOf(t, id)
+			if k == syntax.KVarSpec || k == syntax.KRangeStmt {
+				return if named { Unreported } else { Let }
+			}
+			if k == syntax.KFuncType {
+				return Unreported
+			}
+			if k == syntax.KAsPattern {
+				named = named || syntax.AsPatternOf(t, id).Name == syntax.NodeAt(t, nrow)
+			}
+			if k == syntax.KOrPattern {
+				// A later alternative binds the first's names: a read
+				// through either reads the first's.
+				let (_, prow) = bind.RowOf(ps, from)
+				if syntax.Item(t, syntax.OrPatternOf(t, id).Alts, 0) != syntax.NodeAt(t, prow) {
+					return Unreported
+				}
+			}
+			if k == syntax.KCaseClause || k == syntax.KCatchArm {
+				let pats = if k == syntax.KCaseClause { syntax.CaseClauseOf(t, id).List } else { syntax.CatchArmOf(t, id).Types }
+				let (_, prow) = bind.RowOf(ps, from)
+				if syntax.Len(pats) == 0 || syntax.Item(t, pats, 0) != syntax.NodeAt(t, prow) {
+					return Unreported
+				}
+				if named {
+					return ArmAs
+				}
+				return if k == syntax.KCatchArm && from == n { CatchRest } else { ArmName }
+			}
+			from = up.Value
+		case option.None:
+			return Unreported
+		}
+	}
+}
+
+// letBound is whether the local that row n declares is a let's name (the
+// Go checker's Var.let: stmt.go varDecl), not a range's.
+func letBound(files []bind.File, ps bind.Parents, n dense.ID[store.PNode]) bool {
+	let (nf, _) = bind.RowOf(ps, n)
+	let t = files[nf].Parsed.Tree
+	let mut from = n
+	for {
+		match dense.Unpack(bind.ParentOf(ps, from)) {
+		case option.Some[dense.ID[store.PNode]] as up:
+			let (_, row) = bind.RowOf(ps, up.Value)
+			let k = syntax.KindOf(t, syntax.NodeAt(t, row))
+			if k == syntax.KVarSpec {
+				return true
+			}
+			if k == syntax.KRangeStmt || k == syntax.KFuncType {
+				return false
+			}
+			from = up.Value
+		case option.None:
+			return false
+		}
+	}
+}
+
+// Resources is each type name of the package of s and k that holds a
+// resource, its imported types read in deps (Held's deps: its importers
+// read a package's after the packages it imports).
+func Resources(s store.Store, k expr.Pkg, deps Map[string, Map[string, bool]]) Map[string, bool] {
+	let (infos, names) = typeInfos(k)
+	resourcesWith(s, k, infos, names, deps, true)
+}
+
+// NoneHeld is Unused's held for a caller with no typer: every let is
+// reported.
+func NoneHeld(_ dense.ID[store.PNode]) bool { false }
+
+// Held is Unused's held from the typer: whether the local declared at a
+// name node has a type that holds a resource (resources.go holdsResource,
+// a type parameter counted as plain data; resources), an imported type's
+// read in deps, each package's Resources by its path.
+func Held(s store.Store, k expr.Pkg, t expr.Typer, deps Map[string, Map[string, bool]]) func(dense.ID[store.PNode]) bool {
+	let (infos, names) = typeInfos(k)
+	let res = resourcesWith(s, k, infos, names, deps, true)
+	func(n dense.ID[store.PNode]) bool {
+		match expr.DefType(t, n) {
+		case option.Some[dense.ID[store.TKey]] as ty:
+			holdsAcross(s, k, res, deps, ty.Value)
+		case option.None:
+			false
+		}
+	}
+}
+
+func unusedOf(src string) []Diag {
+	let files = []bind.File{bind.File{Name: "main.ergo", Parsed: syntax.Parse(src)}}
+	let ps = bind.BuildParents(files)
+	let (bound, u) = bind.Bind(bind.Collect("p", files), []store.Frozen{}, ps, files, 1)
+	Unused(files, bound, u, ps, []string{}, NoneHeld)
+}
+
+// CapitalisedArmBindingCarriesTheHint: an unread capitalised arm binding
+// is S110 and its message says no type is so named. Seed n picks the name.
+law CapitalisedArmBindingCarriesTheHint(n int) {
+	let m = (n%1000 + 1000) % 1000
+	let name = []string{"Cap", "Value", "Item"}[m%3]
+	let src = "type Opt = Some{v int} | None{}\n\nfunc F(b Opt) int {\n\tlet m = match b {\n\tcase Some{\(name)}:\n\t\t1\n\tcase None:\n\t\t0\n\t}\n\tm\n}\n"
+	let got = unusedOf(src)
+	let mut ok = got.Len() == 1
+	for g in got {
+		ok = ok && g.Code == CodeUnused && g.Message == "the binding \(name) is read nowhere in its arm; write _ in its place; no type is named \(name), so the pattern binds a new name (rows.md, Totality 1)"
+	}
+	ok
+}
+
+// LowercaseArmBindingHasNoHint: only a capitalised binding's message
+// carries the no-type-so-named hint. Seed n picks the name.
+law LowercaseArmBindingHasNoHint(n int) {
+	let m = (n%1000 + 1000) % 1000
+	let name = []string{"mv", "val", "item"}[m%3]
+	let src = "type Opt = Some{v int} | None{}\n\nfunc F(b Opt) int {\n\tlet m = match b {\n\tcase Some{\(name)}:\n\t\t1\n\tcase None:\n\t\t0\n\t}\n\tm\n}\n"
+	let got = unusedOf(src)
+	let mut ok = got.Len() == 1
+	for g in got {
+		ok = ok && g.Code == CodeUnused && g.Message == "the binding \(name) is read nowhere in its arm; write _ in its place (rows.md, Totality 1)"
+	}
+	ok
+}
+
+// hint is what a capitalised binding's message adds (match.go
+// capitalisedBinderHint): the name looks like a type's, but no type is
+// named so.
+func hint(name string) string {
+	if utf8.IsUpper(utf8.DecodeRuneInString(name).Rune) { "; no type is named \(name), so the pattern binds a new name" } else { "" }
+}
+
+// refusedAlias is whether im is an alias the Go checker refuses (decl.go
+// checkAliases): its path's last element, the name the import would bind
+// without it, is a name, is no package-level declaration's and no other
+// import of the file binds it.
+func refusedAlias(s store.Store, ims []anImport, im anImport) bool {
+	if !im.alias {
+		return false
+	}
+	let sc = syntax.Scan(im.last)
+	if sc.Failed || syntax.NumToks(sc.Toks) < 1 || syntax.Kind(sc.Toks, syntax.TokAt(sc.Toks, 0)) != syntax.Ident || syntax.End(im.last, syntax.Ident, 0) != im.last.Len() {
+		return false
+	}
+	let k = store.KindOfName(s, im.last)
+	if k != 0 && k != store.KindPkgName {
+		return false
+	}
+	for other in ims {
+		if other.at != im.at && other.name == im.last {
+			return false
+		}
+	}
+	true
+}
+
+func importRules(f int, s store.Store, ims []anImport, missing []string) ([]Diag, []bool) {
+	let mut out = []Diag{}
+	let mut quiet = slices.Repeat([]bool{false}, ims.Len())
+	for i, im in ims {
+		let broken = !im.isGo && slices.Contains(missing, im.path)
+		let at = Diag{File: f, Offset: im.at, Length: im.end - im.at, Code: CodeType, Message: ""}
+		let alias = Diag{..at, Message: "an import alias is only for a name clash; write import \(im.path)"}
+		if im.name == "." {
+			continue
+		}
+		if im.name == "_" {
+			if !broken && im.alias && refusedAlias(s, ims, im) {
+				out = out.Append(alias)
+			}
+			continue
+		}
+		let mut twice = false
+		for j in 0..i {
+			twice = twice || ims[j].name == im.name
+		}
+		if twice && !im.isGo {
+			if !broken {
+				out = out.Append(Diag{..at, Message: "\(im.name) is imported twice"})
+			}
+			quiet[i] = true
+			continue
+		}
+		if broken || im.isGo {
+			continue
+		}
+		let kind = clashKind(declKind(s, im.name))
+		if kind != "" {
+			let fix = if im.alias { "choose another alias" } else { "alias the import (import t \(im.path))" }
+			out = out.Append(Diag{..at, Message: "\(im.name) clashes with \(kind) \(im.name); \(fix)"})
+			quiet[i] = true
+			continue
+		}
+		if im.alias && refusedAlias(s, ims, im) {
+			out = out.Append(alias)
+		}
+	}
+	(out, quiet)
+}
+
+func declKind(s store.Store, name string) int {
+	let k = store.KindOfName(s, name)
+	if k != store.KindPkgName {
+		return k
+	}
+	match store.FindName(s, name) {
+	case option.Some[dense.ID[dense.Str]] as n:
+		for d in store.Decls(s) {
+			if d.Name == n.Value && int(d.Kind) != store.KindPkgName {
+				return int(d.Kind)
+			}
+		}
+		0
+	case option.None:
+		0
+	}
+}
+
+func clashKind(k int) string {
+	if k == 0 {
+		return ""
+	}
+	match store.KindName(k) {
+	case "func":
+		"func"
+	case "type":
+		"type"
+	case "var", "const":
+		"let"
+	case "context":
+		"context"
+	case _:
+		""
+	}
+}
+
+type anImport { name string, last string, path string, isGo bool, alias bool, at int, pathAt int, end int }
+
+// UnknownImports reports S104 for imported Ergo packages that are missing.
+func UnknownImports(files []bind.File, missing []string) []Diag {
+	let mut out = []Diag{}
+	if missing.Len() == 0 {
+		return out
+	}
+	for f, file in files {
+		for im in imports(file.Parsed) {
+			if !im.isGo && slices.Contains(missing, im.path) {
+				out = out.Append(Diag{File: f, Offset: im.pathAt, Length: im.end - im.pathAt, Code: "S104", Message: "unknown package \"\(im.path)\""})
+			}
+		}
+	}
+	out
+}
+
+func d3Exempt(files []bind.File, ps bind.Parents, total int, prior []Diag) []bool {
+	let mut out = slices.Repeat([]bool{false}, total)
+	let mut anyPrior = false
+	for g in prior {
+		if g.Code != CodeUnused && g.Code != "S106" {
+			anyPrior = true
+			break
+		}
+	}
+	if !anyPrior {
+		return out
+	}
+	for f, file in files {
+		let p = file.Parsed
+		if p.Failed {
+			continue
+		}
+		let mut fileHas = false
+		for g in prior {
+			if g.File == f && g.Code != CodeUnused && g.Code != "S106" {
+				fileHas = true
+				break
+			}
+		}
+		if !fileHas {
+			continue
+		}
+		let tr = p.Tree
+		let n = syntax.NumNodes(tr)
+		for i in 0..n {
+			let node = syntax.NodeAt(tr, i)
+			let kd = syntax.KindOf(tr, node)
+			if kd == syntax.KVarSpec {
+				let vs = syntax.VarSpecOf(tr, node)
+				match dense.Unpack(vs.Value) {
+				case option.Some{Value: val}:
+					let lo = syntax.NodePos(p, val)
+					let hi = syntax.NodeEnd(p, val)
+					if holdsPrior(prior, f, lo, hi) {
+						for j in 0..syntax.Len(vs.Names) {
+							let idx = dense.Index(bind.PNodeOf(ps, f, syntax.Item(tr, vs.Names, j)))
+							if idx >= 0 && idx < total {
+								out[idx] = true
+							}
+						}
+						match dense.Unpack(vs.Pattern) {
+						case option.Some{Value: pat}:
+							markPatIdents(tr, ps, f, pat, &out)
+						case option.None:
+						}
+					}
+				case option.None:
+				}
+			} else if kd == syntax.KCaseClause {
+				let cc = syntax.CaseClauseOf(tr, node)
+				if syntax.Len(cc.List) > 0 && cc.Colon >= 0 {
+					let lo = syntax.NodePos(p, syntax.Item(tr, cc.List, 0))
+					let hi = syntax.TokPos(p, cc.Colon)
+					if holdsPrior(prior, f, lo, hi) {
+						for j in 0..syntax.Len(cc.List) {
+							markPatIdents(tr, ps, f, syntax.Item(tr, cc.List, j), &out)
+						}
+					}
+				}
+			} else if kd == syntax.KCatchArm {
+				let ca = syntax.CatchArmOf(tr, node)
+				if syntax.Len(ca.Types) > 0 && ca.Colon >= 0 {
+					let lo = syntax.NodePos(p, syntax.Item(tr, ca.Types, 0))
+					let hi = syntax.TokPos(p, ca.Colon)
+					if holdsPrior(prior, f, lo, hi) {
+						for j in 0..syntax.Len(ca.Types) {
+							markPatIdents(tr, ps, f, syntax.Item(tr, ca.Types, j), &out)
+						}
+					}
+				}
+			}
+		}
+	}
+	out
+}
+
+func holdsPrior(prior []Diag, f int, lo int, hi int) bool {
+	for g in prior {
+		if g.File == f && g.Code != CodeUnused && g.Code != "S106" && g.Offset >= lo && g.Offset < hi {
+			return true
+		}
+	}
+	false
+}
+
+func markPatIdents(tr syntax.Tree, ps bind.Parents, f int, root dense.ID[syntax.Node], out mut []bool) {
+	let mut stack = []dense.ID[syntax.Node]{root}
+	for stack.Len() > 0 {
+		let cur = stack[stack.Len()-1]
+		stack = stack.Slice(0, stack.Len()-1)
+		if syntax.KindOf(tr, cur) == syntax.KIdent {
+			let idx = dense.Index(bind.PNodeOf(ps, f, cur))
+			if idx >= 0 && idx < (*out).Len() {
+				(*out)[idx] = true
+			}
+			continue
+		}
+		for c in syntax.Children(tr, cur, []uint32{}) {
+			stack = stack.Append(syntax.NodeAt(tr, int(c)))
+		}
+	}
+}
+
+// imports is the file's imports, in source order.
+func imports(p syntax.Parsed) []anImport {
+	let mut out = []anImport{}
+	if p.Failed {
+		return out
+	}
+	match syntax.ViewOf(p.Tree, syntax.Root(p.Tree)) {
+	case syntax.File as root:
+		for i in 0..syntax.Len(root.Decls) {
+			let d = syntax.Item(p.Tree, root.Decls, i)
+			if syntax.KindOf(p.Tree, d) != syntax.KImportDecl {
+				continue
+			}
+			let spec = syntax.ImportDeclOf(p.Tree, d).Spec
+			if syntax.KindOf(p.Tree, spec) != syntax.KImportSpec {
+				continue
+			}
+			let is = syntax.ImportSpecOf(p.Tree, spec)
+			let path = strings.TrimRight(strings.TrimLeft(syntax.NodeText(p, is.Path), "\""), "\"")
+			let mut last = path[strings.LastIndex(path, "/")+1 : path.Len()]
+			// A file asset's import (./ or ../) binds its file's stem, as
+			// bind's importOf does (a copy: bind is linked, so one shared
+			// rule waits on a bump).
+			if strings.HasPrefix(path, "./") || strings.HasPrefix(path, "../") {
+				let dot = strings.LastIndex(last, ".")
+				if dot > 0 {
+					last = last[0:dot]
+				}
+			}
+			let pathAt = syntax.NodePos(p, is.Path)
+			let end = syntax.NodeEnd(p, is.Path)
+			match dense.Unpack(is.Name) {
+			case option.Some[dense.ID[syntax.Node]] as nm:
+				let alias = syntax.NodeText(p, nm.Value)
+				let name = if alias == "go" { last } else { alias }
+				// import go NAME PATH: the go word is its NamePos.
+				let isGo = alias == "go" || is.NamePos >= 0 && syntax.TokKind(p, is.NamePos) == syntax.Go
+				out = out.Append(anImport{name: name, last: last, path: path, isGo: isGo, alias: alias != "go", at: syntax.NodePos(p, nm.Value), pathAt: pathAt, end: end})
+			case option.None:
+				// import go PATH: the go word is its NamePos, with no name.
+				if is.NamePos >= 0 && syntax.TokKind(p, is.NamePos) == syntax.Go {
+					out = out.Append(anImport{name: last, last: last, path: path, isGo: true, alias: false, at: syntax.TokPos(p, is.NamePos), pathAt: pathAt, end: end})
+				} else {
+					out = out.Append(anImport{name: last, last: last, path: path, isGo: false, alias: false, at: pathAt, pathAt: pathAt, end: end})
+				}
+			}
+		}
+	case _:
+	}
+	out
+}
+
+// AssetImportsAreNamedByTheirStem is the smallest repro of the bug where
+// an import of a file asset (import ../data/names.txt) was named by its
+// file's name, so a file that reads names.Size() was told the package
+// names.txt is imported and not used.
+test AssetImportsAreNamedByTheirStem {
+	let ims = imports(syntax.Parse("import ../data/names.txt\nimport ./q.sql\nimport app/x.y\n\nfunc f() int { names.Size() }\n"))
+	assert ims.Len() == 3 && ims[0].name == "names" && ims[1].name == "q" && ims[2].name == "x.y"
+}

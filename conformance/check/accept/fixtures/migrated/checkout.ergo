@@ -1,0 +1,76 @@
+// Hand migration of examples/checkout.ef to the 2026 edition (docs/spec/ v0).
+
+import timeout
+
+type OrderNotFound { id string }
+type GatewayDown {}
+
+type Order {
+	id    string,
+	total int64,
+}
+
+type Payment = Pending | Authorized | Declined
+
+type Pending {}
+type Authorized { authId string }
+type Declined { reason string }
+
+type Orders {
+	Find(id string) Order fails OrderNotFound,
+}
+
+type Gateway {
+	Authorize(order Order) Payment fails GatewayDown,
+}
+
+func checkout(id string) string fails OrderNotFound | GatewayDown | timeout.Expired needs Orders | Gateway | Scheduler {
+	let order = try Orders.Find(id)
+	let payment = try timeout.After(500ms) { Gateway.Authorize(order) }
+	match payment {
+	case Pending:
+		return "pending"
+	case Authorized as p:
+		return "paid " + p.authId
+	case Declined as p:
+		return "declined: " + p.reason
+	}
+}
+
+type MemoryOrders {}
+
+func Find(_ MemoryOrders, id string) Order fails OrderNotFound {
+	if id == "42" {
+		return Order{id: id, total: 1999}
+	}
+	return OrderNotFound{id: id}
+}
+
+type FakeGateway { authId string }
+
+func Authorize(g FakeGateway, order Order) Payment fails GatewayDown {
+	return Authorized{authId: g.authId}
+}
+
+let Live = context {
+	Orders:    MemoryOrders{},
+	Gateway:   FakeGateway{authId: "auth-7"},
+	Scheduler: LiveScheduler{},
+}
+
+func report(id string) needs Console {
+	let outcome = with Live { checkout(id) } catch {
+	case OrderNotFound:
+		"no such order"
+	case GatewayDown:
+		"gateway down"
+	case timeout.Expired:
+		"gateway timed out"
+	}
+	Console.Println(outcome)
+}
+
+func main() needs Console {
+	report("42")
+	report("7")
+}

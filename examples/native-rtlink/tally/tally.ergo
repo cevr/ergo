@@ -1,0 +1,66 @@
+// Package tally parses key=value lines using strings and a Map and formats
+// per-key integer sums in insertion order.
+
+import option
+import strconv
+import strings
+
+func parseNonNeg(s string) int {
+	let mut n = 0
+	for i in 0..s.Len() {
+		let c = s[i]
+		if c >= byte(48) && c <= byte(57) {
+			n = n*10 + int(c-byte(48))
+		}
+	}
+	n
+}
+
+// Summarize sums integer values by key across lines of text, skipping blank
+// lines and '#' comments, and returns one "key=total\n" line per key in first-seen order.
+func Summarize(text string) string {
+	let mut totals = Map[string, int]{}
+	let mut keys = []string{}
+	let mut rest = text
+	for rest.Len() > 0 {
+		let nl = strings.Index(rest, "\n")
+		let raw = if nl < 0 { rest } else { rest[0:nl] }
+		rest = if nl < 0 { "" } else { rest[nl+1 : rest.Len()] }
+		let line = strings.TrimSpace(raw)
+		if line == "" || strings.HasPrefix(line, "#") {
+			continue
+		}
+		let eq = strings.Index(line, "=")
+		if eq <= 0 {
+			continue
+		}
+		let k = line[0:eq]
+		let v = parseNonNeg(line[eq+1 : line.Len()])
+		match totals.Get(k) {
+		case option.Some as s:
+			totals = totals.Put(k, s.Value+v)
+		case option.None:
+			keys = keys.Append(k)
+			totals = totals.Put(k, v)
+		}
+	}
+	let mut out = ""
+	for k in keys {
+		let mut v = 0
+		match totals.Get(k) {
+		case option.Some as s:
+			v = s.Value
+		case option.None:
+		}
+		out = out + k + "=" + strconv.Itoa(v) + "\n"
+	}
+	out
+}
+
+// SummarizeAddsDuplicateKeys: two lines for the same key sum their values.
+law SummarizeAddsDuplicateKeys(a uint8, b uint8) {
+	let x = int(a)
+	let y = int(b)
+	let input = "k=" + strconv.Itoa(x) + "\nk=" + strconv.Itoa(y) + "\n"
+	Summarize(input) == "k="+strconv.Itoa(x+y)+"\n"
+}

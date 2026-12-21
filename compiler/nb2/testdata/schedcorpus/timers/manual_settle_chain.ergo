@@ -1,0 +1,35 @@
+// manual_settle_chain: three tasks sleep on one time.Manual for 1s, 2s
+// and 3s; Advance(1s) three times wakes them in deadline order, one
+// instant at a time, and returns once the woken task has logged and
+// returned, so each step reads the instant's own entry and the next
+// sleeper count. (docs/spec/stdlib.md, time 6: Advance settles one
+// instant at a time and returns once every task it woke waits again.)
+import strings
+import sync
+import task
+import time
+
+func sleeper(m time.Manual, t0 time.Time, log sync.Ref[[]string], name string, d duration) {
+	m.Sleep(d)
+	let at = int64(m.Elapsed(t0)) / int64(1000000)
+	log.Update(func(xs []string) []string { xs.Append("\(name)@\(at)ms") })
+}
+
+func Main(argc int) string {
+	let m = time.NewManual(int64(0))
+	let t0 = m.Now()
+	let log = sync.NewRef[[]string]([]string{})
+	let a = task.Go() { sleeper(m, t0, log, "a", 1s) }
+	let b = task.Go() { sleeper(m, t0, log, "b", 2s) }
+	let c = task.Go() { sleeper(m, t0, log, "c", 3s) }
+	m.Advance(0s)
+	let mut steps = []string{"\(m.Sleepers()):\(strings.Join(log.Get(), ","))"}
+	for _ in 0..3 {
+		m.Advance(1s)
+		steps = steps.Append("\(m.Sleepers()):\(strings.Join(log.Get(), ","))")
+	}
+	a.Wait()
+	b.Wait()
+	c.Wait()
+	"\(strings.Join(steps, " | ")) \(m.Sleepers())\n"
+}

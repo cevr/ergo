@@ -1,0 +1,13 @@
+import strings   // want S108 "strings clashes with let strings"
+import s slices  // want S108 "s clashes with func s"
+import m maps    // want S108 "an import alias is only for a name clash"
+import _ strconv // want S108 "an import alias is only for a name clash"
+import cmp       // want S108 "cmp clashes with type cmp"
+
+type cmp {}
+
+let strings = 1
+
+func s() int { strings }
+
+func Size(x Map[string, int]) int { m.Clone(x).Len() + s() }

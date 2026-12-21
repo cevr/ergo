@@ -1,0 +1,71 @@
+import flag
+import option
+import routecli/routing
+import strconv
+import strings
+
+let routeName = "name"
+let name = flag.Arg(routeName, "the route name")
+let note = flag.OptionalString("note", "an optional note").WithAlias("n")
+let priority = flag.OptionalInt("priority", "an optional priority").WithAlias("p")
+let targets = flag.String("target", "", "a target").Repeated().WithAlias("t")
+
+// AddRequiresName: parsed values without the route name cannot build an Add.
+law AddRequiresName() {
+	let v = try flag.Parse(flag.Set{Name: "empty", Usage: "", Flags: []flag.Flag{}, Args: []flag.ArgSpec{}}, []string{})
+	let build func(flag.Values) routing.Command fails flag.Missing = add
+	let _ = build(v) catch {
+	case flag.Missing as m:
+		return m.Name == "name"
+	}
+	false
+}
+
+func add(v flag.Values) routing.Command fails flag.Missing {
+	let route = match name.Get(v) {
+	case option.Some as n:
+		n.Value
+	case option.None:
+		return flag.Missing{Name: routeName}
+	}
+	routing.Add{Name: route, Note: note.Get(v), Priority: priority.Get(v), Targets: targets.Get(v)}
+}
+
+let commands = root()
+
+func root() flag.Root[routing.Command] {
+	let set = flag.Set{Name: "add", Usage: "plan a route", Flags: []flag.Flag{note, priority, targets}, Args: []flag.ArgSpec{name}}
+	let addCommand = flag.Command[routing.Command]{Name: "add", Usage: "plan a route", Set: set, Build: add, Commands: []flag.Command[routing.Command]{}}
+	let listCommand = flag.Command[routing.Command]{Name: "list", Usage: "list routes", Set: flag.Set{Name: "list", Usage: "", Flags: []flag.Flag{}, Args: []flag.ArgSpec{}}, Build: func(_ flag.Values) routing.Command { routing.List }, Commands: []flag.Command[routing.Command]{}}
+	flag.Root[routing.Command]{Name: "routecli", Usage: "a typed route planner", Commands: []flag.Command[routing.Command]{flag.Group("route", "route commands", []flag.Command[routing.Command]{listCommand, flag.Group("rule", "rule commands", []flag.Command[routing.Command]{addCommand})})}, Version: option.Some[string]{Value: "routecli v1"}}
+}
+
+func Parse(args []string) routing.Command fails flag.Version | flag.Help | flag.Unknown | flag.NeedsValue | flag.Invalid | flag.Missing | flag.Extra | flag.UnknownCommand {
+	try flag.ParseRoot(commands, args)
+}
+
+// ParseAndDescribePreserveOptionalAndRepeatedFlags: optional note and
+// priority, repeated targets, both flag spellings and route list parse to
+// the same values and Describe text.
+law ParseAndDescribePreserveOptionalAndRepeatedFlags(rawName string, rawNote string, hasNote bool, prio int, hasPrio bool, useShort bool) {
+	let rname = if rawName == "" || strings.HasPrefix(rawName, "-") { "edge" } else { rawName }
+	let ptext = strconv.Itoa(prio)
+	let t1 = "first"
+	let t2 = "second"
+	let want routing.Command = routing.Add{Name: rname, Note: if hasNote { option.Some[string]{Value: rawNote} } else { option.None }, Priority: if hasPrio { option.Some[int]{Value: prio} } else { option.None }, Targets: []string{t1, t2}}
+	let wantNote = if hasNote { strconv.Quote(rawNote) } else { "absent" }
+	let wantPriority = if hasPrio { ptext } else { "absent" }
+	let wantText = "add " + rname + " note=" + wantNote + " priority=" + wantPriority + " targets=" + t1 + "," + t2
+	let mut args = []string{"route", "rule", "add"}
+	if hasNote {
+		args = args.Append(if useShort { "-n" } else { "--note" }).Append(rawNote)
+	}
+	if hasPrio {
+		args = args.Append(if useShort { "-p" } else { "--priority" }).Append(ptext)
+	}
+	let tflag = if useShort { "-t" } else { "--target" }
+	args = args.Append(tflag).Append(t1).Append(tflag).Append(t2).Append(rname)
+	let got = try Parse(args)
+	let listed = try Parse([]string{"route", "list"})
+	got == want && routing.Describe(got) == wantText && listed == routing.List
+}

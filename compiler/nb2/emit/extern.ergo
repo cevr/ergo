@@ -1,0 +1,1276 @@
+import bits
+import compiler/nb2/mir
+import compiler/objfmt
+import option
+import slices
+import strings
+
+// CArg is one argument of a C call by its System V class. INTEGER words:
+// ArgWord (Width bytes at byte Off of local V, extended to 64 bits, by
+// sign when Signed), ArgK (a constant), ArgAddr (local V's address),
+// ArgSym (a symbol's address). MEMORY: ArgMem, Size bytes of local V
+// copied to the stack, or ArgMemWords, a value made on the stack of local
+// V's 8-byte words at Offs, in order (a slice passed with its length as
+// its capacity: Offs 0, 8, 8). SSE: ArgFloat, the 8 (Double) or 4
+// bytes at byte Off of local V in the next float register. ArgCopy is
+// callC's own: the address of a MEMORY argument's copy, At bytes into the
+// copies above the stack arguments (arm64, cAbi.memByAddress).
+// ArgNonNull is the pointer word at byte Off of local V, or the address
+// of symbol Zero (a static zero byte) when that word is null: an empty
+// string's or slice's pointer as C's (ptr, len) pair takes it.
+type CArg = ArgWord{V int, Off int, Width int, Signed bool} | ArgK{K int} | ArgAddr{V int} | ArgSym{Sym uint32} | ArgMem{V int, Size int} | ArgMemWords{V int, Offs []int} | ArgFloat{V int, Off int, Double bool} | ArgCopy{At int} | ArgNonNull{V int, Off int, Zero uint32}
+
+// externCCallPlan is where callC puts a C call's arguments and the
+// bytes it moves the stack pointer: integer argument words in registers
+// (regArgs), float arguments in registers (floats), words on the stack
+// (stack), memory arguments copied above them (copies, on arm64), the
+// stack words' bytes, the copies' bytes and the rounded stack area. bad
+// names a refusal callC reports before emitting anything.
+type externCCallPlan { regArgs []CArg, floats []CArg, stack []CArg, copies []CArg, words int, copyBytes int, area int, bad string }
+
+// externCCallRegs is the register ABI a C call's plan reads: the target's
+// integer argument registers.
+type externCCallRegs { regs Regs }
+
+// CRes is where a C call's result goes: nowhere, into local D from the
+// result registers (INTEGER class, at most 16 bytes), into D from the
+// first float register (SSE class), into D by eightbytes (InParts: each
+// from the next float register when Sse, else the next result register),
+// or into D through a hidden result
+// pointer (MEMORY class, over 16 bytes).
+type CRes = NoResult{} | InRegs{D int} | InFloat{D int} | InParts{D int, Sse []bool} | ThroughSret{D int}
+
+// floatRegs is how many float registers System V passes arguments in.
+let floatRegs = 8
+
+// rtSym is the symbol of the C function name, undefined in the object
+// until the link resolves it (compiler/nativert's entries start "ergo_").
+func rtSym(c mut Ctx, name string) uint32 {
+	let rec = recEnter(c)
+	match c.rtSyms.Get(name) {
+	case option.Some as s:
+		return recFinishOnce(c, rec, makeActRt(name), s.Value)
+	case option.None:
+	}
+	let sym = c.Obj.EnsureUndefSym(name)
+	c.rtSyms = c.rtSyms.Put(name, sym)
+	recFinishOnce(c, rec, makeActRt(name), sym)
+}
+
+// cAbi is what the C calling convention of an architecture decides
+// that callC must follow: where the hidden result pointer goes (the first
+// argument register on x86-64, X8 on AAPCS64 and Apple arm64), and how a
+// MEMORY argument over 16 bytes travels (copied to the stack on x86-64;
+// on arm64 copied by the caller and passed by its address as the next
+// integer word). On arm64 a composite that does not fit the integer
+// registers left closes them: every later word goes to the stack too
+// (AAPCS64 C.11, NGRN set to 8).
+type cAbi { sretInArgs bool, memByAddress bool, stackClosesRegs bool }
+
+// cAbiOf is arch's cAbi.
+func cAbiOf(arch objfmt.Arch) cAbi {
+	match arch {
+	case objfmt.ArchX86_64:
+		cAbi{sretInArgs: true, memByAddress: false, stackClosesRegs: false}
+	case objfmt.ArchARM64:
+		cAbi{sretInArgs: false, memByAddress: true, stackClosesRegs: true}
+	}
+}
+
+// sretReg is the register a C call's hidden result pointer goes in.
+func sretReg(c Ctx) uint8 {
+	match c.arch {
+	case objfmt.ArchX86_64:
+		c.regs.args[0]
+	case objfmt.ArchARM64:
+		objfmt.A64X8
+	}
+}
+
+// memSize is the bytes of MEMORY argument a, 0 for any other.
+func memSize(a CArg) int {
+	match a {
+	case ArgMem as m:
+		m.Size
+	case ArgMemWords as m:
+		8 * m.Offs.Len()
+	case _:
+		0
+	}
+}
+
+// externCArgsOf builds the C arguments of an OCCall's classes on its
+// argument locals: a word per CWord, a float per CFloat, a non-null
+// pointer and length word per CPtrLen, an address per COut, and an
+// address per CCString (not emitted yet). zero is the static zero byte
+// an empty (ptr, len) pair passes.
+func externCArgsOf(cc mir.CCall, xs []int, zero uint32) []CArg {
+	let mut args = []CArg{}
+	for i, cls in cc.Args {
+		let x = xs[i]
+		match cls {
+		case mir.CWord as w:
+			args = args.Append(ArgWord{V: x, Off: 0, Width: w.Width, Signed: w.Signed})
+		case mir.CFloat as f:
+			args = args.Append(ArgFloat{V: x, Off: 0, Double: f.Width == 8})
+		case mir.CPtrLen:
+			args = args.Append(ArgNonNull{V: x, Off: 0, Zero: zero})
+			args = args.Append(ArgWord{V: x, Off: 8, Width: 8, Signed: false})
+		case mir.COut:
+			args = args.Append(ArgAddr{V: x})
+		case mir.CCString:
+			args = args.Append(ArgAddr{V: x})
+		case mir.CNone:
+		}
+	}
+	args
+}
+
+// externCPlanOf lays args out for arch with c's integer argument
+// registers and sret a hidden result pointer, as callC does: float
+// arguments in float registers up to the limit, a MEMORY argument over
+// 16 bytes on arm64 copied and passed by address, MEMORY arguments and
+// the words past the integer registers on the stack, in argument order,
+// the stack area rounded to 16. It is the one plan callC and StackUseOf
+// both count from.
+func externCPlanOf(arch objfmt.Arch, c externCCallRegs, args []CArg, sret bool) externCCallPlan {
+	let abi = cAbiOf(arch)
+	let mut regArgs = []CArg{}
+	let mut floats = []CArg{}
+	let mut stack = []CArg{}
+	let mut copies = []CArg{}
+	let mut copyBytes = 0
+	let mut used = if sret && abi.sretInArgs { 1 } else { 0 }
+	for arg in args {
+		let mut a = arg
+		match a {
+		case ArgFloat:
+			if floats.Len() >= floatRegs {
+				return externCCallPlan{regArgs: regArgs, floats: floats, stack: stack, copies: copies, words: 0, copyBytes: copyBytes, area: 0, bad: "more than \(floatRegs) float arguments"}
+			}
+			floats = floats.Append(a)
+			continue
+		case _:
+		}
+		if abi.memByAddress && memSize(a) > 16 {
+			copies = copies.Append(a)
+			a = ArgCopy{At: copyBytes}
+			copyBytes = copyBytes + roundTo(memSize(arg), 8)
+		}
+		let onStack = match a {
+		case ArgMem | ArgMemWords:
+			true
+		case _:
+			used >= c.regs.args.Len()
+		}
+		if onStack {
+			stack = stack.Append(a)
+		} else {
+			regArgs = regArgs.Append(a)
+			used = used + 1
+		}
+	}
+	let mut words = 0
+	for a in stack {
+		words = words + stackBytes(a)
+	}
+	let area = roundTo(words+copyBytes, 16)
+	externCCallPlan{regArgs: regArgs, floats: floats, stack: stack, copies: copies, words: words, copyBytes: copyBytes, area: area, bad: ""}
+}
+
+// callC calls the C function sym on args by the C ABI of c.arch (cAbi):
+// a result over 16 bytes through a hidden pointer (sretReg), INTEGER
+// words in the argument registers in order, the words past them and
+// every MEMORY argument the ABI does not pass by address on the stack in
+// order, the stack 16-byte aligned at the call, then the result stored
+// into its local. On arm64 a MEMORY argument over 16 bytes is copied
+// above the stack arguments and its address passed as a word (ArgCopy).
+func callC[E objfmt.Emitter](c mut Ctx, e mut E, sym uint32, args []CArg, res CRes) fails NotEmitted {
+	let sp = stackOf(*e)
+	let abi = cAbiOf(c.arch)
+	let sret = match res {
+	case ThroughSret:
+		true
+	case _:
+		false
+	}
+	let plan = externCPlanOf(c.arch, externCCallRegs{regs: c.regs}, args, sret)
+	if plan.bad != "" {
+		return refuse(*c, "ext", plan.bad)
+	}
+	let area = plan.area
+	subArea(*c, e, area)
+	let t = scratch(*c, 0)
+	let mut copyAt = plan.words
+	for a in plan.copies {
+		try copyToStack(c, e, t, a, copyAt)
+		copyAt = copyAt + roundTo(memSize(a), 8)
+	}
+	let mut at = 0
+	for a in plan.stack {
+		match a {
+		case ArgMem | ArgMemWords:
+			try copyToStack(c, e, t, a, at)
+		case ArgCopy as k:
+			e.AddrOf(t, sp, plan.words+k.At)
+			e.Store(t, sp, at, 8)
+		case _:
+			try argTo(c, e, t, a)
+			e.Store(t, sp, at, 8)
+		}
+		at = at + stackBytes(a)
+	}
+	match res {
+	case ThroughSret as s:
+		addrTo(c, e, sretReg(*c), s.D)
+	case _:
+	}
+	let mut r = if sret && abi.sretInArgs { 1 } else { 0 }
+	for a in plan.regArgs {
+		match a {
+		case ArgCopy as k:
+			e.AddrOf(c.regs.args[r], sp, plan.words+k.At)
+		case _:
+			try argTo(c, e, c.regs.args[r], a)
+		}
+		r = r + 1
+	}
+	for i, a in plan.floats {
+		match a {
+		case ArgFloat as f:
+			loadTo(*c, e, t, f.V, f.Off, if f.Double { 8 } else { 4 }, false)
+			e.FloatFromBits(uint8(i), t, f.Double)
+		case _:
+		}
+	}
+	e.Call(sym)
+	if area > 0 {
+		e.ArithImm(objfmt.ArithAdd, sp, area)
+	}
+	match res {
+	case InRegs as d:
+		let size = typeOf(*c, d.D).Size
+		try storeWord(c, e, d.D, 0, c.regs.rets[0], if size > 8 { 8 } else { size })
+		if size > 8 {
+			try storeWord(c, e, d.D, 8, c.regs.rets[1], size-8)
+		}
+	case InFloat as d:
+		let size = typeOf(*c, d.D).Size
+		e.FloatToBits(c.regs.rets[0], uint8(0), size == 8)
+		let reg = c.regs.rets[0]
+		storeFrom(*c, e, d.D, 0, reg, size)
+	case InParts as d:
+		let size = typeOf(*c, d.D).Size
+		let mut ri = 0
+		for i, sse in d.Sse {
+			if !sse {
+				try storeWord(c, e, d.D, 8*i, c.regs.rets[ri], partWidth(size, i))
+				ri = ri + 1
+			}
+		}
+		let mut si = 0
+		for i, sse in d.Sse {
+			if sse {
+				let w = partWidth(size, i)
+				e.FloatToBits(t, uint8(si), w == 8)
+				storeFrom(*c, e, d.D, 8*i, t, w)
+				si = si + 1
+			}
+		}
+	case _:
+	}
+}
+
+// intText sets ins.D to the decimal text of the integer ins.Xs[0],
+// signed or not: its digits built backwards in 48 bytes of stack, then
+// copied into a fresh cell (ergo_rc_alloc). The value and the cell are in
+// RetReg(0), which on arm64 is also the first argument register, so the
+// digit pointer and the copy's cursor are registers apart from it.
+func intText[E objfmt.Emitter](c mut Ctx, e mut E, ins mir.Ins, signed bool) {
+	let a = c.regs.args
+	let x = c.regs.rets[0]
+	let p = c.regs.tmps[1]
+	let ten = a[1]
+	let digit = a[3]
+	let neg = a[4]
+	let q = a[5]
+	let t = scratch(*c, 0)
+	let sp = stackOf(*e)
+	let v = ins.Xs[0]
+	e.ArithImm(objfmt.ArithSub, sp, 48)
+	let size = typeOf(*c, v).Size
+	loadTo(*c, e, x, v, 0, size, signed)
+	e.MoveImm(neg, uint64(0))
+	if signed {
+		let pos = e.Label()
+		e.CompareImm(x, 0)
+		e.JumpIf(objfmt.CondGe, pos)
+		e.MoveImm(neg, uint64(1))
+		e.Unary(objfmt.UnaryNeg, x)
+		e.Place(pos)
+	}
+	e.AddrOf(p, sp, 48)
+	e.MoveImm(ten, uint64(10))
+	let loop = e.Label()
+	e.Place(loop)
+	e.ArithImm(objfmt.ArithSub, p, 1)
+	e.Move(digit, x)
+	e.Divide(x, ten, false, false)
+	e.Move(q, x)
+	e.Arith(objfmt.ArithMul, q, ten)
+	e.Arith(objfmt.ArithSub, digit, q)
+	e.ArithImm(objfmt.ArithAdd, digit, 48)
+	e.Store(digit, p, 0, 1)
+	e.CompareImm(x, 0)
+	e.JumpIf(objfmt.CondNe, loop)
+	let done = e.Label()
+	e.CompareImm(neg, 0)
+	e.JumpIf(objfmt.CondEq, done)
+	e.ArithImm(objfmt.ArithSub, p, 1)
+	e.MoveImm(digit, uint64(45))
+	e.Store(digit, p, 0, 1)
+	e.Place(done)
+	e.AddrOf(q, sp, 48)
+	e.Arith(objfmt.ArithSub, q, p)
+	e.Store(p, sp, 0, 8)
+	e.Store(q, sp, 8, 8)
+	e.Move(a[0], q)
+	e.MoveImm(a[1], uint64(0))
+	e.MoveImm(a[2], uint64(0))
+	e.Call(rtSym(c, "ergo_rc_alloc"))
+	let dst = a[3]
+	e.Move(dst, x)
+	e.Load(a[1], sp, 0, 8, false)
+	e.Load(a[2], sp, 8, 8, false)
+	let copy = e.Label()
+	e.Place(copy)
+	e.Load(t, a[1], 0, 1, false)
+	e.Store(t, dst, 0, 1)
+	e.ArithImm(objfmt.ArithAdd, dst, 1)
+	e.ArithImm(objfmt.ArithAdd, a[1], 1)
+	e.ArithImm(objfmt.ArithSub, a[2], 1)
+	e.CompareImm(a[2], 0)
+	e.JumpIf(objfmt.CondNe, copy)
+	storeFrom(*c, e, ins.D, 0, x, 8)
+	e.Load(t, sp, 8, 8, false)
+	storeFrom(*c, e, ins.D, 8, t, 8)
+	e.ArithImm(objfmt.ArithAdd, sp, 48)
+}
+
+// boolText sets ins.D to "true" or "false", static blocks in .rodata
+// (staticText), so a counted program's drop of the text leaves it be.
+func boolText[E objfmt.Emitter](c mut Ctx, e mut E, ins mir.Ins) {
+	let t = scratch(*c, 0)
+	let n = scratch(*c, 1)
+	let yes = staticText(c, ".L.true\(c.Obj.Rodata.Len())", "true")
+	if c.recActive && c.recDepth == 0 {
+		recAdd(c, makeActStaticText(".L.true", "true"), yes)
+	}
+	let no = staticText(c, ".L.false\(c.Obj.Rodata.Len())", "false")
+	if c.recActive && c.recDepth == 0 {
+		recAdd(c, makeActStaticText(".L.false", "false"), no)
+	}
+	let other = e.Label()
+	let done = e.Label()
+	loadTo(*c, e, t, ins.Xs[0], 0, 1, false)
+	e.CompareImm(t, 0)
+	e.JumpIf(objfmt.CondEq, other)
+	e.AddrSym(t, yes, uint64(16))
+	e.MoveImm(n, uint64(4))
+	e.Jump(done)
+	e.Place(other)
+	e.AddrSym(t, no, uint64(16))
+	e.MoveImm(n, uint64(5))
+	e.Place(done)
+	storeFrom(*c, e, ins.D, 0, t, 8)
+	storeFrom(*c, e, ins.D, 8, n, 8)
+}
+
+// rodataText is a local symbol over text s in .rodata.
+func rodataText(c mut Ctx, s string) uint32 {
+	let off = c.Obj.AppendRodataBytes(s.Bytes(), uint32(1))
+	let sym = c.Obj.AddLocalRodata(".L.t\(off)", uint64(off), uint64(s.Len()))
+	if c.recActive && c.recDepth == 0 {
+		recAdd(c, makeActRodataRaw(".L.t", s), sym)
+	}
+	sym
+}
+
+// stackOf is e's stack register, read through a non-mut e.
+func stackOf[E objfmt.Emitter](e E) uint8 { e.StackReg() }
+
+// copyToStack writes MEMORY argument a to the stack at byte at above sp:
+// ArgMem's bytes, or ArgMemWords' words in order.
+func copyToStack[E objfmt.Emitter](c mut Ctx, e mut E, t uint8, a CArg, at int) fails NotEmitted {
+	let sp = stackOf(*e)
+	match a {
+	case ArgMem as m:
+		let mut off = 0
+		for off < m.Size {
+			let w = chunk(m.Size - off)
+			loadTo(*c, e, t, m.V, off, w, false)
+			e.Store(t, sp, at+off, w)
+			off = off + w
+		}
+	case ArgMemWords as m:
+		for i, o in m.Offs {
+			loadTo(*c, e, t, m.V, o, 8, false)
+			e.Store(t, sp, at+8*i, 8)
+		}
+	case _:
+		return refuse(*c, "ext", "a word copied as a MEMORY argument")
+	}
+}
+
+// stackBytes is the bytes argument a takes on the stack: a word, or a
+// MEMORY argument's size rounded to words.
+func stackBytes(a CArg) int {
+	match a {
+	case ArgMem as m:
+		roundTo(m.Size, 8)
+	case ArgMemWords as m:
+		8 * m.Offs.Len()
+	case _:
+		8
+	}
+}
+
+// argTo puts INTEGER argument a in reg.
+func argTo[E objfmt.Emitter](c mut Ctx, e mut E, reg uint8, a CArg) fails NotEmitted {
+	match a {
+	case ArgWord as w:
+		loadTo(*c, e, reg, w.V, w.Off, w.Width, w.Signed)
+	case ArgK as k:
+		e.MoveImm(reg, bits.Unsigned64(int64(k.K)))
+	case ArgAddr as d:
+		addrTo(c, e, reg, d.V)
+	case ArgSym as s:
+		e.AddrSym(reg, s.Sym, uint64(0))
+	case ArgNonNull as n:
+		loadTo(*c, e, reg, n.V, n.Off, 8, false)
+		let done = e.Label()
+		e.CompareImm(reg, 0)
+		e.JumpIf(objfmt.CondNe, done)
+		e.AddrSym(reg, n.Zero, uint64(0))
+		e.Place(done)
+	case ArgMem | ArgMemWords:
+		return refuse(*c, "ext", "a MEMORY argument in a register")
+	case ArgCopy:
+		return refuse(*c, "ext", "a copy's address outside its call")
+	case ArgFloat:
+		return refuse(*c, "ext", "a float argument in an integer register")
+	}
+}
+
+// storeWord stores the low n bytes of reg at byte off of local v.
+func storeWord[E objfmt.Emitter](c mut Ctx, e mut E, v int, off int, reg uint8, n int) fails NotEmitted {
+	if n != 1 && n != 2 && n != 4 && n != 8 {
+		return refuse(*c, "ext", "a result word of \(n) bytes")
+	}
+	storeFrom(*c, e, v, off, reg, n)
+}
+
+// argsOf is how local v passes to a runtime entry: none for an empty
+// value; a slice as its three words (pointer, length, capacity), as the
+// runtime's entries take one (native.externs: "a string is two words");
+// else by its type's class, one or two INTEGER words up to 16 bytes,
+// MEMORY over 16; a float in the next float register (SSE); an aggregate
+// of at most 16 bytes holding a float by eightbytes, each SSE when it
+// holds only floats.
+func argsOf(c mut Ctx, v int) []CArg fails NotEmitted {
+	let ltKind = typeOf(*c, v).Kind
+	let ltSize = typeOf(*c, v).Size
+	if ltKind == mir.KFloat {
+		return []CArg{ArgFloat{V: v, Off: 0, Double: ltSize == 8}}
+	}
+	if ltSize == 0 {
+		return []CArg{}
+	}
+	if ltSize <= 16 && hasFloat(c.P.Types, c.P.Funcs[c.fn].Locals[v]) {
+		let sse = try eightbytes(c, c.P.Funcs[c.fn].Locals[v])
+		let mut out = []CArg{}
+		for i, s in sse {
+			let w = partWidth(ltSize, i)
+			if s {
+				out = out.Append(ArgFloat{V: v, Off: 8 * i, Double: w == 8})
+			} else {
+				out = out.Append(ArgWord{V: v, Off: 8 * i, Width: w, Signed: false})
+			}
+		}
+		return out
+	}
+	if ltKind == mir.KSlice {
+		return []CArg{ArgWord{V: v, Off: 0, Width: 8, Signed: false}, ArgWord{V: v, Off: 8, Width: 8, Signed: true}, ArgWord{V: v, Off: 16, Width: 8, Signed: true}}
+	}
+	if ltSize > 16 {
+		return []CArg{ArgMem{V: v, Size: ltSize}}
+	}
+	let w0 = if ltSize > 8 { 8 } else { ltSize }
+	if w0 != 1 && w0 != 2 && w0 != 4 && w0 != 8 || ltSize > 8 && ltSize != 12 && ltSize != 16 {
+		return refuse(*c, "ext", "an argument of \(ltSize) bytes")
+	}
+	let first = ArgWord{V: v, Off: 0, Width: w0, Signed: ltKind == mir.KInt}
+	if ltSize <= 8 {
+		return []CArg{first}
+	}
+	[]CArg{first, ArgWord{V: v, Off: 8, Width: ltSize - 8, Signed: false}}
+}
+
+// resOf is where a C function's result of local d's type goes.
+func resOf(c mut Ctx, d int) CRes fails NotEmitted {
+	if d < 0 {
+		return NoResult
+	}
+	let ltKind = typeOf(*c, d).Kind
+	let ltSize = typeOf(*c, d).Size
+	if ltKind == mir.KFloat {
+		return InFloat{D: d}
+	}
+	if ltSize > 0 && ltSize <= 16 && hasFloat(c.P.Types, c.P.Funcs[c.fn].Locals[d]) {
+		return InParts{D: d, Sse: try eightbytes(c, c.P.Funcs[c.fn].Locals[d])}
+	}
+	if ltSize == 0 {
+		NoResult
+	} else if ltSize > 16 {
+		ThroughSret{D: d}
+	} else {
+		InRegs{D: d}
+	}
+}
+
+// partWidth is the bytes of eightbyte i of a value of size bytes.
+func partWidth(size int, i int) int { if size-8*i >= 8 { 8 } else { size - 8*i } }
+
+// eightbytes classes each eightbyte of type ty (at most 16 bytes) as
+// System V does: SSE (true) when every scalar in it is a float, else
+// INTEGER. A union holding a float, or a part whose width is not 4 or 8
+// (SSE) or 1, 2, 4 or 8 (INTEGER), is refused.
+func eightbytes(c mut Ctx, ty int) []bool fails NotEmitted {
+	let size = c.P.Types.Types[ty].Size
+	let n = (size + 7) / 8
+	let mut ints = []bool{}
+	let mut floats = []bool{}
+	for _ in 0..n {
+		ints = ints.Append(false)
+		floats = floats.Append(false)
+	}
+	let mut stack = []int{ty}
+	let mut offs = []int{0}
+	for stack.Len() > 0 {
+		let ti = stack[stack.Len()-1]
+		let t = c.P.Types.Types[ti]
+		let at = offs[offs.Len()-1]
+		stack = stack[0 : stack.Len()-1]
+		offs = offs[0 : offs.Len()-1]
+		if t.Kind == mir.KRecord || t.Kind == mir.KTuple {
+			for j, f in t.Fields {
+				if mir.Boxed(c.P.Types, ti, j) {
+					ints[(at+f.Off)/8] = true
+				} else {
+					stack = stack.Append(f.T)
+					offs = offs.Append(at + f.Off)
+				}
+			}
+		} else if t.Kind == mir.KUnion && hasFloat(c.P.Types, ti) {
+			return refuse(*c, "ext", "a union holding a float through C")
+		} else if t.Kind == mir.KFloat {
+			floats[at/8] = true
+		} else if t.Size > 0 {
+			for b in at/8..(at+t.Size+7)/8 {
+				ints[b] = true
+			}
+		}
+	}
+	let mut out = []bool{}
+	for i in 0..n {
+		let sse = floats[i] && !ints[i]
+		let w = partWidth(size, i)
+		if sse && w != 4 && w != 8 || !sse && w != 1 && w != 2 && w != 4 && w != 8 {
+			return refuse(*c, "ext", "an eightbyte of \(w) bytes through C")
+		}
+		out = out.Append(sse)
+	}
+	out
+}
+
+// hasFloat is whether type i holds a float anywhere.
+func hasFloat(t mir.Table, i int) bool {
+	let ty = t.Types[i]
+	if ty.Kind == mir.KFloat {
+		return true
+	}
+	for j, f in ty.Fields {
+		if !mir.Boxed(t, i, j) && hasFloat(t, f.T) {
+			return true
+		}
+	}
+	for j, v in ty.Variants {
+		if !mir.VariantBoxed(t, i, j) && hasFloat(t, v) {
+			return true
+		}
+	}
+	false
+}
+
+// emitExt emits an OExt: a call of a C function of compiler/nativert by
+// its name, its arguments and result by their types' classes.
+func emitExt[E objfmt.Emitter](c mut Ctx, e mut E, ins mir.Ins) fails NotEmitted {
+	if ins.S == "itoa" || ins.S == "utoa" {
+		intText(c, e, ins, ins.S == "itoa")
+		return
+	}
+	if ins.S == "btoa" {
+		boolText(c, e, ins)
+		return
+	}
+	if !strings.HasPrefix(ins.S, "ergo_") {
+		return refuse(*c, "ext", "extern \(ins.S) is not emitted yet")
+	}
+	if strings.HasPrefix(ins.S, "ergo_actor_m_") {
+		// The interpreter's actor model (interp/actor.ergo): the compiled
+		// tier's ErgoActorSpec and trampolines are actor-rows.md's AR-4b.
+		return refuse(*c, "ext", "\(ins.S): an actor's spec and trampolines wait on AR-4b")
+	}
+	if byAddress(ins.S) {
+		try handleCall(c, e, ins)
+		return
+	}
+	if strings.HasPrefix(ins.S, "ergo_defect_") && ins.Xs.Len() != defectArity(ins.S) {
+		return refuse(*c, "ext", "\(ins.S) with \(ins.Xs.Len()) arguments")
+	}
+	if c.rcMode && (ins.S == "ergo_std_append_str" || ins.S == "ergo_std_append_bytes" || ins.S == "ergo_std_append_from" || ins.S == "ergo_std_grow_bytes") {
+		try extBytesOpRC(c, e, ins)
+		return
+	}
+	let symName = if c.rcMode && ins.S == "ergo_std_str_slice" { "ergo_str_sub" } else { ins.S }
+	let res = try resOf(c, ins.D)
+	let abi = cAbiOf(c.arch)
+	let mut ints = match res {
+	case ThroughSret:
+		if abi.sretInArgs { 1 } else { 0 }
+	case _:
+		0
+	}
+	let mut sses = 0
+	let mut args = []CArg{}
+	for x in ins.Xs {
+		let parts = try argsOf(c, x)
+		let mut ni = 0
+		let mut ns = 0
+		for p in parts {
+			match p {
+			case ArgFloat:
+				ns = ns + 1
+			case ArgMem | ArgMemWords:
+				if abi.memByAddress && memSize(p) > 16 {
+					ni = ni + 1
+				}
+			case _:
+				ni = ni + 1
+			}
+		}
+		// An argument whose eightbytes do not all fit the registers left
+		// goes whole on the stack (System V, AAPCS64); on arm64 it also
+		// closes the registers it did not fit (cAbi.stackClosesRegs).
+		if ints+ni > c.regs.args.Len() || sses+ns > floatRegs {
+			args = args.Append(ArgMem{V: x, Size: typeOf(*c, x).Size})
+			if abi.stackClosesRegs && ints+ni > c.regs.args.Len() {
+				ints = c.regs.args.Len()
+			}
+			if abi.stackClosesRegs && sses+ns > floatRegs {
+				sses = floatRegs
+			}
+		} else {
+			args = args.Concat(parts)
+			ints = ints + ni
+			sses = sses + ns
+		}
+	}
+	try callC(c, e, rtSym(c, symName), args, res)
+}
+
+// externCCall emits an OCCall on x86-64 (System V AMD64) and on
+// linux/arm64 (AAPCS64; darwin/arm64 is refused at emitCall): a direct call
+// by callC of the C symbol ins.S, undefined in the object for the link
+// and named as C names it (no ergo_ prefix), on each argument by its
+// class (docs/spec/interop.md, C interop: extern c, Types): an integer
+// word extended to 64 bits from its declared width by its sign, a float
+// in the next float register, a (ptr, len) pair as two words (an empty
+// one's null pointer the address of a static zero byte), an out slot as
+// its local's address. A word result is re-extended from its declared
+// width before it is stored, so the callee's upper bits are never read;
+// a float result comes from the first float register.
+func externCCall[E objfmt.Emitter](c mut Ctx, e mut E, ins mir.Ins) fails NotEmitted {
+	let cc = mir.CCallOf(ins)
+	let xs = mir.CCallArgLocals(ins)
+	let mut hasPair = false
+	for i, cls in cc.Args {
+		let x = xs[i]
+		let lt = typeOf(*c, x)
+		match cls {
+		case mir.CWord as w:
+			if w.Width != 1 && w.Width != 2 && w.Width != 4 && w.Width != 8 || lt.Size < w.Width {
+				return refuse(*c, "ccall", "a C word of \(w.Width) bytes from a local of \(lt.Size)")
+			}
+		case mir.CFloat as f:
+			if lt.Kind != mir.KFloat || lt.Size != f.Width {
+				return refuse(*c, "ccall", "a C float of \(f.Width) bytes from a local of \(lt.Size)")
+			}
+		case mir.CPtrLen:
+			if lt.Kind != mir.KString && lt.Kind != mir.KSlice {
+				return refuse(*c, "ccall", "a (ptr, len) pair from a local that is no string or slice")
+			}
+			hasPair = true
+		case mir.COut:
+		case mir.CCString:
+			return refuse(*c, "ccall", "a c.CString argument (its NUL-terminated copy) is not emitted yet")
+		case mir.CNone:
+			return refuse(*c, "ccall", "an argument of no C class")
+		}
+	}
+	let zero = if hasPair { externCZero(c) } else { uint32(0) }
+	let args = externCArgsOf(cc, xs, zero)
+	let sym = rtSym(c, cc.Sym)
+	match cc.Res {
+	case mir.CWord as w:
+		if ins.D < 0 {
+			try callC(c, e, sym, args, NoResult)
+			return
+		}
+		let size = typeOf(*c, ins.D).Size
+		if w.Width != 1 && w.Width != 2 && w.Width != 4 && w.Width != 8 || size < w.Width || size > 8 {
+			return refuse(*c, "ccall", "a C word result of \(w.Width) bytes into a local of \(size)")
+		}
+		try callC(c, e, sym, args, NoResult)
+		let r = c.regs.rets[0]
+		e.Extend(r, w.Width, w.Signed)
+		try storeWord(c, e, ins.D, 0, r, size)
+	case mir.CFloat as f:
+		if ins.D < 0 {
+			try callC(c, e, sym, args, NoResult)
+			return
+		}
+		let lt = typeOf(*c, ins.D)
+		if lt.Kind != mir.KFloat || lt.Size != f.Width {
+			return refuse(*c, "ccall", "a C float result of \(f.Width) bytes into a local of \(lt.Size)")
+		}
+		try callC(c, e, sym, args, InFloat{D: ins.D})
+	case mir.CNone:
+		try callC(c, e, sym, args, NoResult)
+	case mir.CPtrLen | mir.COut | mir.CCString:
+		return refuse(*c, "ccall", "a C result of an argument-only class")
+	}
+}
+
+// externCZero is the symbol of one static zero byte in .rodata, made
+// once per object: the pointer an empty (ptr, len) pair passes to C.
+func externCZero(c mut Ctx) uint32 {
+	let name = ".L.czero"
+	match c.rtSyms.Get(name) {
+	case option.Some as s:
+		return s.Value
+	case option.None:
+	}
+	let off = c.Obj.AppendRodataBytes([]byte{byte(0)}, uint32(1))
+	let sym = c.Obj.AddLocalRodata(name, uint64(off), uint64(1))
+	c.rtSyms = c.rtSyms.Put(name, sym)
+	sym
+}
+
+// extBytesOpRC emits an OExt call to ergo_std_append_str, ergo_std_append_bytes,
+// ergo_std_append_from or ergo_std_grow_bytes under rcMode: OExt borrows its
+// []byte argument, so a shared buffer goes with cap = len (no in-place
+// write into a block another value holds) and a unique one with its
+// capacity, written past its length only, which the borrower does not see
+// (touched for SEQ-LINEAR); if the runtime returns the same pointer the
+// result is dup'd so it owns its own reference.
+func extBytesOpRC[E objfmt.Emitter](c mut Ctx, e mut E, ins mir.Ins) fails NotEmitted {
+	if ins.Xs.Len() < 2 || ins.D < 0 {
+		return refuse(*c, "ext", "\(ins.S) with \(ins.Xs.Len()) arguments")
+	}
+	let a = ins.Xs[0]
+	let sp = stackOf(*e)
+	let t0 = scratch(*c, 0)
+	e.ArithImm(objfmt.ArithSub, sp, 16)
+	loadTo(*c, e, t0, a, 0, 8, false)
+	e.Store(t0, sp, 0, 8)
+	let mut rest = []CArg{}
+	let mut i = 1
+	for i < ins.Xs.Len() {
+		let x = ins.Xs[i]
+		let parts = try argsOf(c, x)
+		rest = rest.Concat(parts)
+		i = i + 1
+	}
+	let shared = e.Label()
+	let called = e.Label()
+	try callC(c, e, rtSym(c, "ergo_rc_is_unique"), []CArg{ArgWord{V: a, Off: 0, Width: 8, Signed: false}}, NoResult)
+	e.CompareImm(c.regs.rets[0], 0)
+	e.JumpIf(objfmt.CondEq, shared)
+	try callC(c, e, rtSym(c, ins.S), []CArg{ArgWord{V: a, Off: 0, Width: 8, Signed: false}, ArgWord{V: a, Off: 8, Width: 8, Signed: false}, ArgWord{V: a, Off: 16, Width: 8, Signed: false}}.Concat(rest), ThroughSret{D: ins.D})
+	e.Jump(called)
+	e.Place(shared)
+	try callC(c, e, rtSym(c, ins.S), []CArg{ArgWord{V: a, Off: 0, Width: 8, Signed: false}, ArgWord{V: a, Off: 8, Width: 8, Signed: false}, ArgWord{V: a, Off: 8, Width: 8, Signed: false}}.Concat(rest), ThroughSret{D: ins.D})
+	e.Place(called)
+	e.Load(c.regs.args[0], sp, 0, 8, false)
+	e.ArithImm(objfmt.ArithAdd, sp, 16)
+	loadTo(*c, e, t0, ins.D, 0, 8, false)
+	let diffPtr = e.Label()
+	e.Compare(c.regs.args[0], t0)
+	e.JumpIf(objfmt.CondNe, diffPtr)
+	e.Call(rtSym(c, "ergo_rc_dup"))
+	e.Place(diffPtr)
+}
+// refCall calls a sync.Ref row (mir announce, NB2-EXTERN): the handle, a
+// closure and a descriptor go as words; a T, which the runtime knows only
+// by its descriptor, goes by the address of its local, borrowed, and a T
+// or R coming back is written at its local's address (ergo_ref.c). Modify's
+// closure gives the pair (R, T): its sizes and T's offset go along.
+func refCall[E objfmt.Emitter](c mut Ctx, e mut E, ins mir.Ins, s string) fails NotEmitted {
+	let x = ins.Xs
+	let w = func(v int) CArg { ArgWord{V: v, Off: 0, Width: 8, Signed: false} }
+	let need = if s == "ergo_ref_get" { 1 } else if s == "ergo_ref_new" || s == "ergo_ref_set" || s == "ergo_ref_update" || s == "ergo_ref_modify" { 2 } else { -1 }
+	if need < 0 || x.Len() != need {
+		return refuse(*c, "ext", "\(s) with \(x.Len()) arguments")
+	}
+	let sym = rtSym(c, s)
+	if s == "ergo_ref_new" {
+		try callC(c, e, sym, []CArg{w(x[0]), ArgAddr{V: x[1]}}, InRegs{D: ins.D})
+	} else if s == "ergo_ref_set" {
+		try callC(c, e, sym, []CArg{w(x[0]), ArgAddr{V: x[1]}}, NoResult)
+	} else if s == "ergo_ref_update" {
+		try callC(c, e, sym, []CArg{w(x[0]), w(x[1])}, NoResult)
+	} else {
+		if ins.D < 0 {
+			return refuse(*c, "ext", "\(s) with no destination")
+		}
+		if s == "ergo_ref_get" {
+			try callC(c, e, sym, []CArg{ArgAddr{V: ins.D}, w(x[0])}, NoResult)
+			return
+		}
+		let tt = typeOf(*c, x[0]).Elem
+		let rt = c.P.Funcs[c.fn].Locals[ins.D]
+		if c.recActive && c.recDepth == 0 {
+			recAdd(c, makeActTupleOf(c.P.Types, []int{rt, tt}), uint32(0))
+		}
+		let pair = c.P.Types.Types[mir.TupleOf(&c.P.Types, []int{rt, tt})]
+		try callC(c, e, sym, []CArg{ArgAddr{V: ins.D}, w(x[0]), w(x[1]), ArgK{K: c.P.Types.Types[rt].Size}, ArgK{K: pair.Fields[1].Off}, ArgK{K: pair.Size}}, NoResult)
+	}
+}
+// slotsCall calls the ui slot-table rows (ergo_slots.c): the handle and
+// the descriptor go as words, an index as a signed word, and a value
+// crosses by the address of its local (const void*) or, for same/set/at's
+// out slot, by the address it is written at (void*).
+func slotsCall[E objfmt.Emitter](c mut Ctx, e mut E, ins mir.Ins) fails NotEmitted {
+	let x = ins.Xs
+	let s = ins.S
+	let w = func(v int) CArg { ArgWord{V: v, Off: 0, Width: 8, Signed: false} }
+	let iw = func(v int) CArg { ArgWord{V: v, Off: 0, Width: 8, Signed: true} }
+	let sym = rtSym(c, s)
+	if s == "ergo_slots_new" && x.Len() == 0 {
+		if ins.D < 0 {
+			return refuse(*c, "ext", "\(s) with no destination")
+		}
+		try callC(c, e, sym, []CArg{}, InRegs{D: ins.D})
+		return
+	}
+	if s == "ergo_slots_put" && x.Len() == 3 {
+		if ins.D < 0 {
+			return refuse(*c, "ext", "\(s) with no destination")
+		}
+		try callC(c, e, sym, []CArg{w(x[0]), w(x[1]), ArgAddr{V: x[2]}}, InRegs{D: ins.D})
+		return
+	}
+	if s == "ergo_slots_same" && x.Len() == 4 {
+		if ins.D < 0 {
+			return refuse(*c, "ext", "\(s) with no destination")
+		}
+		try callC(c, e, sym, []CArg{w(x[0]), w(x[1]), iw(x[2]), ArgAddr{V: x[3]}}, InRegs{D: ins.D})
+		return
+	}
+	if s == "ergo_slots_set" && x.Len() == 4 {
+		try callC(c, e, sym, []CArg{w(x[0]), w(x[1]), iw(x[2]), ArgAddr{V: x[3]}}, NoResult)
+		return
+	}
+	if s == "ergo_slots_has" && x.Len() == 3 {
+		if ins.D < 0 {
+			return refuse(*c, "ext", "\(s) with no destination")
+		}
+		try callC(c, e, sym, []CArg{w(x[0]), w(x[1]), iw(x[2])}, InRegs{D: ins.D})
+		return
+	}
+	if s == "ergo_slots_at" && x.Len() == 3 {
+		if ins.D < 0 {
+			return refuse(*c, "ext", "\(s) with no destination")
+		}
+		try callC(c, e, sym, []CArg{ArgAddr{V: ins.D}, w(x[0]), w(x[1]), iw(x[2])}, NoResult)
+		return
+	}
+	if s == "ergo_slots_free" && x.Len() == 2 {
+		try callC(c, e, sym, []CArg{w(x[0]), iw(x[1])}, NoResult)
+		return
+	}
+	if s == "ergo_slots_held" && x.Len() == 1 {
+		if ins.D < 0 {
+			return refuse(*c, "ext", "\(s) with no destination")
+		}
+		try callC(c, e, sym, []CArg{w(x[0])}, InRegs{D: ins.D})
+		return
+	}
+	return refuse(*c, "ext", "\(s) with \(x.Len()) arguments")
+}
+// defectArity is how many operands std/task's Defect row s takes, -1
+// for a name that is no row (ergo_task.c: d is the Defect handle; has and
+// as take the payload's descriptor and nominal key string after it, as
+// after the out slot's address). The rows take the generic path: their
+// words are the handle, a descriptor, a string's two words and an
+// address, and a string or int result comes back in registers.
+func defectArity(s string) int {
+	if s == "ergo_defect_drop" || s == "ergo_defect_count" || s == "ergo_defect_text" || s == "ergo_defect_position" || s == "ergo_defect_occurrence" || s == "ergo_defect_cause_count" {
+		1
+	} else if s == "ergo_defect_has" {
+		3
+	} else if s == "ergo_defect_as" {
+		4
+	} else {
+		-1
+	}
+}
+
+// byAddress is whether extern row s is a handle's (a cell, a queue,
+// a secret), whose T values cross by address (handleCall).
+func byAddress(s string) bool { strings.HasPrefix(s, "ergo_ref_") || strings.HasPrefix(s, "ergo_queue_") || strings.HasPrefix(s, "ergo_redacted_") || strings.HasPrefix(s, "ergo_set_") || strings.HasPrefix(s, "ergo_task_") || s == "ergo_tasks_transform" || strings.HasPrefix(s, "ergo_timeline_") || strings.HasPrefix(s, "ergo_slots_") || s == "ergo_deadline_pop" }
+
+// handleCall calls a handle's row. Redacted is a Ref nothing writes: new
+// and reveal are the Ref's new and get.
+func handleCall[E objfmt.Emitter](c mut Ctx, e mut E, ins mir.Ins) fails NotEmitted {
+	let s = ins.S
+	if s == "ergo_redacted_new" {
+		try refCall(c, e, ins, "ergo_ref_new")
+	} else if s == "ergo_redacted_reveal" {
+		try refCall(c, e, ins, "ergo_ref_get")
+	} else if strings.HasPrefix(s, "ergo_ref_") {
+		try refCall(c, e, ins, s)
+	} else if strings.HasPrefix(s, "ergo_set_") || strings.HasPrefix(s, "ergo_task_") || s == "ergo_tasks_transform" {
+		try taskCall(c, e, ins)
+	} else if strings.HasPrefix(s, "ergo_slots_") {
+		try slotsCall(c, e, ins)
+	} else if strings.HasPrefix(s, "ergo_timeline_") {
+		try timelineCall(c, e, ins)
+	} else {
+		try queueCall(c, e, ins)
+	}
+}
+
+// timelineCall calls time.Manual's timeline rows (ergo_timeline.c;
+// touched for CORE: handles from rows): new takes the seconds and the
+// nanoseconds as signed words and gives the handle in a register; alarms
+// takes the handle and gives the timeline's AlarmClock (ergo_tokens.c) in
+// a register; read
+// writes the Reading's three int64s at its local's address, which must
+// hold them at offsets 0, 8 and 16; wait and advance take the handle and
+// a signed duration and give nothing, sleepers gives an int in a register
+// (touched for CALL: POLY's rows).
+func timelineCall[E objfmt.Emitter](c mut Ctx, e mut E, ins mir.Ins) fails NotEmitted {
+	let x = ins.Xs
+	let s = ins.S
+	if (s == "ergo_timeline_wait" || s == "ergo_timeline_advance") && x.Len() == 2 {
+		try callC(c, e, rtSym(c, s), []CArg{ArgWord{V: x[0], Off: 0, Width: 8, Signed: false}, ArgWord{V: x[1], Off: 0, Width: 8, Signed: true}}, NoResult)
+		return
+	}
+	if ins.D < 0 {
+		return refuse(*c, "ext", "\(s) with no destination")
+	}
+	let sym = rtSym(c, s)
+	if s == "ergo_timeline_new" && x.Len() == 2 {
+		try callC(c, e, sym, []CArg{ArgWord{V: x[0], Off: 0, Width: 8, Signed: true}, ArgWord{V: x[1], Off: 0, Width: 8, Signed: true}}, InRegs{D: ins.D})
+		return
+	}
+	if s == "ergo_timeline_alarms" && x.Len() == 1 {
+		try callC(c, e, sym, []CArg{ArgWord{V: x[0], Off: 0, Width: 8, Signed: false}}, InRegs{D: ins.D})
+		return
+	}
+	if s == "ergo_timeline_read" && x.Len() == 1 {
+		let dt = c.P.Types.Types[c.P.Funcs[c.fn].Locals[ins.D]]
+		if dt.Fields.Len() != 3 || dt.Fields[0].Off != 0 || dt.Fields[1].Off != 8 || dt.Fields[2].Off != 16 {
+			return refuse(*c, "ext", "\(s) into a record not laid out as three int64s")
+		}
+		try callC(c, e, sym, []CArg{ArgAddr{V: ins.D}, ArgWord{V: x[0], Off: 0, Width: 8, Signed: false}}, NoResult)
+		return
+	}
+	if s == "ergo_timeline_sleepers" && x.Len() == 1 {
+		try callC(c, e, sym, []CArg{ArgWord{V: x[0], Off: 0, Width: 8, Signed: false}}, InRegs{D: ins.D})
+		return
+	}
+	refuse(*c, "ext", "\(s) with \(x.Len()) arguments")
+}
+
+// queueCall calls a std/queue row (mir announce, NB2-EXTERN; ergo_queue.c):
+// the handle and the descriptor as words, the capacity a signed word, a T
+// going in by its local's address; a status comes back in a register, and
+// a pair (int, T) or Drain's slice is written at its local's address, T at
+// its offset in the pair.
+func queueCall[E objfmt.Emitter](c mut Ctx, e mut E, ins mir.Ins) fails NotEmitted {
+	let x = ins.Xs
+	let s = ins.S
+	let w = func(v int) CArg { ArgWord{V: v, Off: 0, Width: 8, Signed: false} }
+	let one = s == "ergo_queue_pop" || s == "ergo_queue_poll" || s == "ergo_queue_end" || s == "ergo_queue_cap" || s == "ergo_queue_len" || s == "ergo_queue_drain"
+	let two = s == "ergo_queue_new" || s == "ergo_queue_push" || s == "ergo_queue_offer" || s == "ergo_queue_slide" || s == "ergo_deadline_pop"
+	if !(one && x.Len() == 1 || two && x.Len() == 2) {
+		return refuse(*c, "ext", "\(s) with \(x.Len()) arguments")
+	}
+	let sym = rtSym(c, s)
+	if s == "ergo_queue_end" {
+		try callC(c, e, sym, []CArg{w(x[0])}, NoResult)
+		return
+	}
+	if ins.D < 0 {
+		return refuse(*c, "ext", "\(s) with no destination")
+	}
+	let tOff = func() int {
+		let dt = c.P.Types.Types[c.P.Funcs[c.fn].Locals[ins.D]]
+		if dt.Fields.Len() == 2 { dt.Fields[1].Off } else { -1 }
+	}
+	if s == "ergo_queue_new" {
+		try callC(c, e, sym, []CArg{w(x[0]), ArgWord{V: x[1], Off: 0, Width: 8, Signed: true}}, InRegs{D: ins.D})
+	} else if s == "ergo_queue_push" || s == "ergo_queue_offer" {
+		try callC(c, e, sym, []CArg{w(x[0]), ArgAddr{V: x[1]}}, InRegs{D: ins.D})
+	} else if s == "ergo_queue_cap" || s == "ergo_queue_len" {
+		try callC(c, e, sym, []CArg{w(x[0])}, InRegs{D: ins.D})
+	} else if s == "ergo_queue_drain" {
+		try callC(c, e, sym, []CArg{ArgAddr{V: ins.D}, w(x[0])}, NoResult)
+	} else {
+		let off = tOff()
+		if off < 0 {
+			return refuse(*c, "ext", "\(s) gives no (int, T) pair")
+		}
+		if s == "ergo_queue_slide" {
+			try callC(c, e, sym, []CArg{ArgAddr{V: ins.D}, w(x[0]), ArgAddr{V: x[1]}, ArgK{K: off}}, NoResult)
+		} else if s == "ergo_deadline_pop" {
+			// timeout's PopBefore: the deadline and the queue as words.
+			try callC(c, e, sym, []CArg{ArgAddr{V: ins.D}, w(x[0]), w(x[1]), ArgK{K: off}}, NoResult)
+		} else {
+			try callC(c, e, sym, []CArg{ArgAddr{V: ins.D}, w(x[0]), ArgK{K: off}}, NoResult)
+		}
+	}
+}
+// taskCall calls a std/tasks or std/task row on the single-task runtime
+// (ergo_task.c; NB2-TASKS/call-abi.md), or ergo_task_spawn (ergo_task_go's
+// words, the task on its own fiber) and ergo_task_join (the handle; it
+// waits until the task has ended; ergo_task_fiber.c), ergo_set_spawn
+// (ergo_set_go's words, the member on its own fiber) and ergo_set_join
+// (the handle; it waits until no member runs): a handle, a closure and a descriptor go as
+// words, the policy kind and Transform's limit as signed words, Transform's
+// slice by its local's address; a status comes back in a register, and
+// Wait's and exit's pair (int, E), Transform's triple (int, []B, E) and a
+// Task's value are written at their local's address, with the offsets of
+// the fields and E's size. Transform's sixth operand is E's descriptor
+// (ergo_tasks_transform_spawn drops a failure after the first with it).
+// std/task's ExitOf and OutcomeOf read a joined task with
+// ergo_task_exit_contained (exit's pair, a defect given as status 2, not
+// raised) and ergo_task_defect (the Defect handle, in a register).
+func taskCall[E objfmt.Emitter](c mut Ctx, e mut E, ins mir.Ins) fails NotEmitted {
+	let x = ins.Xs
+	let s = ins.S
+	let w = func(v int) CArg { ArgWord{V: v, Off: 0, Width: 8, Signed: false} }
+	let iw = func(v int) CArg { ArgWord{V: v, Off: 0, Width: 8, Signed: true} }
+	if s == "ergo_task_ctx_get" || s == "ergo_task_ctx_set" {
+		try taskCtxCall(c, e, ins)
+		return
+	}
+	if s == "ergo_task_alarm_arm" && x.Len() == 3 && ins.D >= 0 {
+		// std/task's StopAfter (ergo_tokens.c): the token and the task as
+		// words, d signed; the Alarm's handle comes back in a register.
+		try callC(c, e, rtSym(c, s), []CArg{w(x[0]), w(x[1]), iw(x[2])}, InRegs{D: ins.D})
+		return
+	}
+	if s == "ergo_task_alarm_cancel" && x.Len() == 1 && ins.D >= 0 {
+		try callC(c, e, rtSym(c, s), []CArg{w(x[0])}, InRegs{D: ins.D})
+		return
+	}
+	let want = if s == "ergo_set_new" || s == "ergo_set_go" || s == "ergo_set_spawn" { 2 } else if s == "ergo_set_wait" || s == "ergo_set_stop" || s == "ergo_set_len" || s == "ergo_task_exit" || s == "ergo_task_exit_contained" || s == "ergo_task_defect" || s == "ergo_task_value" || s == "ergo_task_join" || s == "ergo_set_join" || s == "ergo_task_stop_join" || s == "ergo_set_stop_members" { 1 } else if s == "ergo_task_go" || s == "ergo_task_spawn" { 3 } else if s == "ergo_tasks_transform" { 6 } else { -1 }
+	if want < 0 || x.Len() != want {
+		return refuse(*c, "ext", "\(s) with \(x.Len()) arguments")
+	}
+	let sym = rtSym(c, s)
+	if s == "ergo_set_stop" {
+		try callC(c, e, sym, []CArg{w(x[0])}, NoResult)
+		return
+	}
+	if s == "ergo_task_join" || s == "ergo_set_join" {
+		try callC(c, e, sym, []CArg{w(x[0])}, NoResult)
+		return
+	}
+	if s == "ergo_task_stop_join" || s == "ergo_set_stop_members" {
+		try callC(c, e, sym, []CArg{w(x[0])}, NoResult)
+		return
+	}
+	if ins.D < 0 {
+		return refuse(*c, "ext", "\(s) with no destination")
+	}
+	let dt = c.P.Types.Types[c.P.Funcs[c.fn].Locals[ins.D]]
+	let tyOf = func(v int) mir.Type { c.P.Types.Types[c.P.Funcs[c.fn].Locals[v]] }
+	if s == "ergo_set_new" {
+		let (_, poff) = try taskTags(*c, []int{}, dt.Elem)
+		try callC(c, e, sym, []CArg{w(x[0]), iw(x[1]), ArgK{K: poff}}, InRegs{D: ins.D})
+	} else if s == "ergo_set_go" || s == "ergo_set_spawn" {
+		let (tags, _) = try taskTags(*c, tyOf(x[1]).Variants, tyOf(x[0]).Elem)
+		try callC(c, e, sym, []CArg{w(x[0]), w(x[1]), ArgK{K: tags}}, InRegs{D: ins.D})
+	} else if s == "ergo_task_go" || s == "ergo_task_spawn" {
+		let et = try descType(*c, x[2])
+		let (tags, poff) = try taskTags(*c, tyOf(x[0]).Variants, et)
+		try callC(c, e, sym, []CArg{w(x[0]), w(x[1]), w(x[2]), ArgK{K: tags}, ArgK{K: poff}}, InRegs{D: ins.D})
+	} else if s == "ergo_task_value" {
+		try callC(c, e, sym, []CArg{ArgAddr{V: ins.D}, w(x[0])}, NoResult)
+	} else if s == "ergo_set_len" || s == "ergo_task_defect" {
+		try callC(c, e, sym, []CArg{w(x[0])}, InRegs{D: ins.D})
+	} else if s == "ergo_set_wait" || s == "ergo_task_exit" || s == "ergo_task_exit_contained" {
+		if dt.Fields.Len() != 2 {
+			return refuse(*c, "ext", "\(s) gives no (int, E) pair")
+		}
+		try callC(c, e, sym, []CArg{ArgAddr{V: ins.D}, w(x[0]), ArgK{K: dt.Fields[1].Off}}, NoResult)
+	} else {
+		if dt.Fields.Len() != 3 {
+			return refuse(*c, "ext", "\(s) gives no (int, []B, E) triple")
+		}
+		let es = c.P.Types.Types[dt.Fields[2].T].Size
+		let (tags, poff) = try taskTags(*c, tyOf(x[4]).Variants, dt.Fields[2].T)
+		// The runtime's form that runs the calls on fibers up to the
+		// limit (ergo_task_fiber.c); E's descriptor, the last operand,
+		// drops a failure after the first.
+		try callC(c, e, rtSym(c, "ergo_tasks_transform_spawn"), []CArg{ArgAddr{V: ins.D}, w(x[0]), w(x[1]), ArgAddr{V: x[2]}, iw(x[3]), w(x[4]), ArgK{K: dt.Fields[1].Off}, ArgK{K: dt.Fields[2].Off}, ArgK{K: es}, ArgK{K: tags}, ArgK{K: poff}, w(x[5])}, NoResult)
+	}
+}
+
+// TaskCallTakesTheContainedExitAndDefectRows: each row std/task's
+// contained exit and Defect handle lower to (taskCall's
+// ergo_task_exit_contained and ergo_task_defect, emitExt's ergo_defect_*
+// by defectArity), and a Task's and a Set's Stop (ergo_task_stop_join,
+// ergo_set_stop_members), is emitted as a call with its operands, and refused by
+// name with one operand more; a name that is no row is refused by name.
+law TaskCallTakesTheContainedExitAndDefectRows() {
+	let mut t = mir.NewTable()
+	let task = mir.Handle(&t, "task:task.Task", mir.TInt)
+	let defect = mir.Handle(&t, "defect:task.Defect", mir.TUnit)
+	let pair = mir.TupleOf(&t, []int{mir.TInt, mir.TInt})
+	let out = mir.RefOf(&t, mir.TInt)
+	// Locals: argc, a task, a Defect, a descriptor, a key, the out slot's
+	// address, then the results: exit's pair, an int, a string, a Defect.
+	let locals = []int{mir.TInt, task, defect, mir.TInt, mir.TString, out, pair, mir.TInt, mir.TString, defect}
+	let rows = []taskRowCase{
+		taskRowCase{S: "ergo_task_exit_contained", Xs: []int{1}, D: 6},
+		taskRowCase{S: "ergo_task_defect", Xs: []int{1}, D: 9},
+		taskRowCase{S: "ergo_defect_drop", Xs: []int{2}, D: -1},
+		taskRowCase{S: "ergo_defect_has", Xs: []int{2, 3, 4}, D: 7},
+		taskRowCase{S: "ergo_defect_as", Xs: []int{5, 2, 3, 4}, D: 7},
+		taskRowCase{S: "ergo_defect_count", Xs: []int{2}, D: 7},
+		taskRowCase{S: "ergo_defect_text", Xs: []int{2}, D: 8},
+		taskRowCase{S: "ergo_defect_position", Xs: []int{2}, D: 8},
+		taskRowCase{S: "ergo_defect_occurrence", Xs: []int{2}, D: 7},
+		taskRowCase{S: "ergo_defect_cause_count", Xs: []int{2}, D: 7},
+		taskRowCase{S: "ergo_task_stop_join", Xs: []int{1}, D: -1},
+		taskRowCase{S: "ergo_set_stop_members", Xs: []int{1}, D: -1},
+	}
+	let mut ok = true
+	for r in rows {
+		let more = r.Xs.Append(r.Xs[0])
+		ok = ok && taskRowWhy(t, locals, r.S, r.Xs, r.D) == "" && taskRowWhy(t, locals, r.S, more, r.D) == "\(r.S) with \(more.Len()) arguments"
+	}
+	ok && taskRowWhy(t, locals, "ergo_defect_none", []int{2}, 7) == "ergo_defect_none with 1 arguments" && taskRowWhy(t, locals, "ergo_task_none", []int{1}, 7) == "ergo_task_none with 1 arguments"
+}
+
+// taskRowCase is one row of TaskCallTakesTheContainedExitAndDefectRows: the
+// name, its operands and its result local (-1 for none).
+type taskRowCase { S string, Xs []int, D int }
+
+// taskRowWhy is why Main, the one row s over xs into d, is not emitted,
+// "" when it is.
+func taskRowWhy(t mir.Table, locals []int, s string, xs []int, d int) string {
+	let code = []mir.Ins{
+		mir.Ins{Op: mir.OExt, D: d, A: -1, B: -1, C: -1, K: 0, F: 0.0, Xs: xs, S: s},
+		mir.Ins{Op: mir.ORet, D: -1, A: 0, B: -1, C: -1, K: 0, F: 0.0, Xs: []int{}, S: ""},
+	}
+	let main = mir.NewFunc("Main", 1, locals, mir.TInt, []int{}, code, 0)
+	let _ = Object(mir.Program{Types: t, Funcs: []mir.Func{main}, Strs: []string{}, Entry: 0, Globals: []int{}, Inits: []int{}}, false) catch {
+	case NotEmitted as n:
+		return n.Why
+	}
+	""
+}
+
+// taskCtxCall calls the running task's context word (ergo_task.c):
+// ergo_task_ctx_set(h) gives it the chain cell h (the runtime keeps its
+// own reference); ergo_task_ctx_get writes the chain it holds at its
+// local, the zero chain when it holds no cell, and a chain through the
+// cell's ergo_ref_get, which dups it, so the local owns what it gets
+// (rc/contract.ergo: an OExt's result is the caller's).
+func taskCtxCall[E objfmt.Emitter](c mut Ctx, e mut E, ins mir.Ins) fails NotEmitted {
+	let s = ins.S
+	let sym = rtSym(c, s)
+	if s == "ergo_task_ctx_set" {
+		if ins.Xs.Len() != 1 {
+			return refuse(*c, "ext", "\(s) with \(ins.Xs.Len()) arguments")
+		}
+		try callC(c, e, sym, []CArg{ArgWord{V: ins.Xs[0], Off: 0, Width: 8, Signed: false}}, NoResult)
+		return
+	}
+	if ins.Xs.Len() != 0 || ins.D < 0 {
+		return refuse(*c, "ext", "\(s) with \(ins.Xs.Len()) arguments")
+	}
+	let t = scratch(*c, 0)
+	let n = typeOf(*c, ins.D).Size
+	e.MoveImm(t, uint64(0))
+	let mut off = 0
+	for off < n {
+		let w = chunk(n - off)
+		storeFrom(*c, e, ins.D, off, t, w)
+		off = off + w
+	}
+	try callC(c, e, sym, []CArg{}, NoResult)
+	let none = e.Label()
+	e.CompareImm(c.regs.rets[0], 0)
+	e.JumpIf(objfmt.CondEq, none)
+	e.Move(c.regs.args[1], c.regs.rets[0])
+	addrTo(c, e, c.regs.args[0], ins.D)
+	e.Call(rtSym(c, "ergo_ref_get"))
+	e.Place(none)
+}
+
+// taskTags is how the task runtime keeps a closure's failure as the
+// failure type et (ergo_task.c's task_fail_as): for a union et, the word
+// whose byte i is the index among et's variants of have[i], the type of
+// the closure's failure i (which the closure's boxed entry answers by
+// its own order), and et's payload offset; for any other et, 0 and -1,
+// the closure failing with et alone (have empty: only the offset asked).
+func taskTags(c Ctx, have []int, et int) (int, int) fails NotEmitted {
+	let ut = c.P.Types.Types[et]
+	if ut.Kind != mir.KUnion {
+		if have.Len() > 1 || (have.Len() == 1 && have[0] != et) {
+			return refuse(c, "ext", "a task failing \(have.Len()) ways kept as the one failure \(ut.Name)")
+		}
+		return (0, -1)
+	}
+	if have.Len() > 8 {
+		return refuse(c, "ext", "a task closure of \(have.Len()) failures (at most 8)")
+	}
+	let mut tags = 0
+	for i, x in have {
+		let j = slices.Index(ut.Variants, x)
+		if j < 0 || j > 127 {
+			return refuse(c, "ext", "a task closure's failure \(c.P.Types.Types[x].Name) is not one of \(ut.Name)")
+		}
+		tags = tags + (j << (8 * i))
+	}
+	(tags, ut.PayloadOff)
+}
+
+// descType is the type whose descriptor local v holds: the K of the
+// OTypeDesc that defines v in this function.
+func descType(c Ctx, v int) int fails NotEmitted {
+	for x in c.P.Funcs[c.fn].Code {
+		if x.Op == mir.OTypeDesc && x.D == v {
+			return x.K
+		}
+	}
+	refuse(c, "ext", "a descriptor local \(v) no OTypeDesc defines")
+}

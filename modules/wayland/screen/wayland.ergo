@@ -1,0 +1,314 @@
+// Package screen Wayland window (NATIVE-HOSTS; stdlib.md, UI window host
+// 4; docs/specs/native-window-host.md section 4): WaylandWindow, the
+// provider of driver.Screen over a client.Client, whose frames are
+// ui/raster scenes, the one pixel reference (stdlib.md, UI window host 1).
+// A frame is painted by
+// ui/raster where its damage says into the frame the window keeps, and
+// the client copies into a free buffer of its double-buffered wl_shm pool
+// what that buffer misses, R and B swapped, and commits it with the
+// damage. Pointer events reach the program on wl_pointer.frame, as one
+// coalesced group (proto.FrameCoalescer); keys carry the modifiers last
+// sent. Poll answers from what waits, else after a wl_display.sync
+// round trip, so an event the compositor sent before the poll is never
+// missed. The compositor's close is a Closed input, and the window then
+// refuses frames and waits with ScreenLost.
+
+import github.com/cevr/ergo/modules/desktop/driver
+import github.com/cevr/ergo/modules/wayland/client
+import github.com/cevr/ergo/modules/wayland/fake
+import github.com/cevr/ergo/modules/wayland/proto
+import input
+import option
+import os
+import sync
+import ui/raster
+import ui/scene
+
+// NoDisplay is no compositor to connect to.
+type NoDisplay { Reason string }
+
+// NotScripted is a window on a live display, which cannot be scripted.
+type NotScripted {}
+
+// Scripting is the fake compositor's side of a window: its Script and
+// its LastCommit. A window on a live display has none.
+type Scripting {
+	Script     func(events []fake.Scripted),
+	LastCommit func() option.Option[fake.Committed],
+}
+
+// WaylandWindow is an xdg toplevel on a compositor. It implements
+// driver.Screen.
+type WaylandWindow {
+	c         client.Client,
+	st        sync.Ref[waylandState],
+	frame     sync.Ref[raster.Frame],
+	pointer   proto.FrameCoalescer,
+	scripting option.Option[Scripting],
+} implements driver.Screen
+
+// waylandState is the inputs not yet taken, the modifiers last sent,
+// whether frame callbacks are asked for, a Wake not yet seen, and whether
+// the compositor closed the window.
+type waylandState {
+	inputs []driver.Input,
+	mods   proto.Modifiers,
+	frames bool,
+	woken  bool,
+	closed bool,
+}
+
+// waylandWidth and waylandHeight are the size a window asks for until the
+// compositor configures one.
+let waylandWidth = 800
+let waylandHeight = 600
+
+// OpenDisplay opens a window titled title on the compositor the
+// environment names.
+func OpenDisplay(title string) WaylandWindow fails NoDisplay | driver.ScreenLost needs os.Ambient {
+	let t = client.DialDisplay() catch {
+	case client.NoCompositor as e:
+		return NoDisplay{Reason: e.Reason}
+	}
+	let win = try Open(t, title)
+	win
+}
+
+// Open opens a window titled title over t.
+func Open(t own client.Transport, title string) WaylandWindow fails NoDisplay | driver.ScreenLost {
+	let none = option.None
+	let win = try waylandOpen(t, title, none)
+	win
+}
+
+// OpenScripted opens a window titled title over t whose compositor is
+// the fake one s scripts: Script and LastCommit reach it.
+func OpenScripted(t own client.Transport, title string, s Scripting) WaylandWindow fails NoDisplay | driver.ScreenLost {
+	let some = option.Some[Scripting]{Value: s}
+	let win = try waylandOpen(t, title, some)
+	win
+}
+
+// waylandOpen connects and keeps the window state beside the client.
+func waylandOpen(t own client.Transport, title string, s option.Option[Scripting]) WaylandWindow fails NoDisplay | driver.ScreenLost {
+	let c = client.Connect(t, title, waylandWidth, waylandHeight) catch {
+	case client.Disconnected:
+		return driver.ScreenLost{Reason: "the compositor closed the window"}
+	case client.CompositorError as e:
+		return driver.ScreenLost{Reason: "protocol error on object \(e.Object): \(e.Message)"}
+	case client.MissingGlobal as e:
+		return NoDisplay{Reason: "the compositor offers no " + e.Interface}
+	}
+	let _ = c.TakeEvents()
+	let (w, h) = c.Size()
+	let st = sync.NewRef(waylandState{inputs: []driver.Input{}, mods: proto.Modifiers{Shift: false, CapsLock: false, Control: false, Alt: false, Super: false}, frames: false, woken: false, closed: false})
+	let frame = sync.NewRef(raster.NewFrame(w, h))
+	let pointer = proto.NewFrameCoalescer()
+	let win = WaylandWindow{c: c, st: st, frame: frame, pointer: pointer, scripting: s}
+	win
+}
+
+// Next implements driver.Screen.Next.
+func Next(w WaylandWindow) driver.Input fails driver.ScreenLost {
+	for {
+		match w.waylandTake() {
+		case option.Some[driver.Input] as i:
+			return i.Value
+		case option.None:
+		}
+		if w.st.Get().closed {
+			return driver.ScreenLost{Reason: "the compositor closed the window"}
+		}
+		w.c.Read() catch {
+		case client.Disconnected:
+			return driver.ScreenLost{Reason: "the compositor closed the window"}
+		case client.CompositorError as e:
+			return driver.ScreenLost{Reason: "protocol error on object \(e.Object): \(e.Message)"}
+		}
+		w.waylandAbsorb(w.c.TakeEvents())
+	}
+}
+
+// Poll implements driver.Screen.Poll: a lost connection reads as the
+// window closed.
+func Poll(w WaylandWindow) option.Option[driver.Input] fails driver.ScreenLost {
+	match w.waylandTake() {
+	case option.Some[driver.Input] as i:
+		return i
+	case option.None:
+	}
+	if w.st.Get().closed {
+		return option.None
+	}
+	w.c.Roundtrip() catch {
+	case client.Disconnected:
+		w.waylandClose()
+	case client.CompositorError as e:
+		return driver.ScreenLost{Reason: "protocol error on object \(e.Object): \(e.Message)"}
+	}
+	w.waylandAbsorb(w.c.TakeEvents())
+	w.waylandTake()
+}
+
+// waylandTake is a Wake not yet seen, else the oldest input waiting.
+func waylandTake(w WaylandWindow) option.Option[driver.Input] {
+	sync.Modify(w.st, func(s waylandState) (option.Option[driver.Input], waylandState) {
+		if s.woken {
+			(option.Some[driver.Input]{Value: driver.Woken}, waylandState{..s, woken: false})
+		} else if s.inputs.Len() > 0 {
+			(option.Some[driver.Input]{Value: s.inputs[0]}, waylandState{..s, inputs: s.inputs[1:s.inputs.Len()]})
+		} else {
+			(option.None, s)
+		}
+	})
+}
+
+// waylandQueue adds i to the inputs waiting.
+func waylandQueue(w WaylandWindow, i driver.Input) {
+	w.st.Update(func(s waylandState) waylandState { waylandState{..s, inputs: s.inputs.Append(i)} })
+}
+
+// waylandClose records the window closed and tells the program once.
+func waylandClose(w WaylandWindow) {
+	let was = sync.Modify(w.st, func(s waylandState) (bool, waylandState) { (s.closed, waylandState{..s, closed: true}) })
+	if !was {
+		w.waylandQueue(driver.Closed)
+	}
+}
+
+// waylandAbsorb turns the client's events into inputs.
+func waylandAbsorb(w WaylandWindow, events []client.Event) {
+	for e in events {
+		match e {
+		case client.Pointer as p:
+			for group in w.pointer.Feed(p.Event) {
+				w.waylandPointer(group)
+			}
+		case client.Keyboard as k:
+			w.waylandKey(k.Event)
+		case client.Configured as v:
+			w.waylandQueue(driver.Resize{Width: v.Width, Height: v.Height})
+		case client.CloseRequested:
+			w.waylandClose()
+		case client.FrameDone as f:
+			if w.st.Get().frames {
+				w.waylandQueue(driver.FrameDue{At: int64(f.At)})
+			}
+		}
+	}
+}
+
+// waylandPointer is one pointer frame as inputs: a move (not the enter
+// itself), the left button's presses and releases at the pointer, and
+// a scroll.
+func waylandPointer(w WaylandWindow, g proto.PointerInput) {
+	let x = g.X.ToFloat64()
+	let y = g.Y.ToFloat64()
+	if g.Moved && !g.Entered {
+		w.waylandQueue(driver.Move{X: x, Y: y})
+	}
+	for b in g.Buttons {
+		if b.Button == proto.BtnLeft {
+			if b.Pressed {
+				w.waylandQueue(driver.Down{X: x, Y: y})
+			} else {
+				w.waylandQueue(driver.Up{X: x, Y: y})
+			}
+		}
+	}
+	if g.ScrollX.Raw != int32(0) || g.ScrollY.Raw != int32(0) {
+		w.waylandQueue(driver.Scroll{X: x, Y: y, DX: g.ScrollX.ToFloat64(), DY: g.ScrollY.ToFloat64()})
+	}
+}
+
+// waylandKey keeps the modifiers a keyboard sends and makes a pressed key
+// a Key input: its unshifted name, and its text unless Control, Alt or
+// Meta is held.
+func waylandKey(w WaylandWindow, e proto.KeyboardEvent) {
+	match e {
+	case proto.KeyboardModifiers as m:
+		w.st.Update(func(s waylandState) waylandState { waylandState{..s, mods: proto.ModifiersOf(m)} })
+	case proto.KeyboardKey as k:
+		if !k.Pressed {
+			return
+		}
+		let mods = w.st.Get().mods
+		let name = proto.KeyOf(k.Key, proto.Modifiers{Shift: false, CapsLock: false, Control: false, Alt: false, Super: false}).Name
+		let typed = proto.KeyOf(k.Key, mods).Text
+		let text = if mods.Control || mods.Alt || mods.Super { "" } else { typed }
+		w.waylandQueue(driver.Key{Name: name, Text: text, Mods: input.Mods{Shift: mods.Shift, Ctrl: mods.Control, Alt: mods.Alt, Meta: mods.Super}})
+	case _:
+	}
+}
+
+// Size implements driver.Screen.Size.
+func Size(w WaylandWindow) driver.Extent {
+	let (width, height) = w.c.Size()
+	driver.Extent{Width: width, Height: height}
+}
+
+// Frames implements driver.Screen.Frames: the next present asks for a
+// frame callback while on.
+func Frames(w WaylandWindow, on bool) {
+	w.st.Update(func(s waylandState) waylandState { waylandState{..s, frames: on} })
+}
+
+// Wake implements driver.Screen.Wake: the next Next or Poll is Woken, and
+// a sync's answer ends a read waiting on the compositor.
+func Wake(w WaylandWindow) {
+	w.st.Update(func(s waylandState) waylandState { waylandState{..s, woken: true} })
+	w.c.Nudge() catch {
+	case client.Disconnected, client.CompositorError:
+	}
+}
+
+// Present implements driver.Screen.Present: a surface of a new size is
+// painted whole.
+func Present(w WaylandWindow, s scene.Scene, a scene.Assets, damage scene.Damage) fails driver.ScreenLost {
+	if w.st.Get().closed {
+		return driver.ScreenLost{Reason: "the compositor closed the window"}
+	}
+	let size = w.Size()
+	let mut f = w.frame.Get()
+	let mut d = damage
+	if f.W != size.Width || f.H != size.Height {
+		f = raster.NewFrame(size.Width, size.Height)
+		d = scene.Damage{Rects: []scene.Rect{}, Whole: true}
+	}
+	raster.PaintDamage(&f, s, a, d)
+	w.frame.Set(f)
+	w.c.Present(f, d.Rects, d.Whole, w.st.Get().frames) catch {
+	case client.Disconnected:
+		return driver.ScreenLost{Reason: "the compositor closed the window"}
+	case client.CompositorError as e:
+		return driver.ScreenLost{Reason: "protocol error on object \(e.Object): \(e.Message)"}
+	case client.ShmFailed as e:
+		return driver.ScreenLost{Reason: "shared memory: \(e.Reason)"}
+	}
+}
+
+// Script sends events from the fake compositor.
+func Script(w WaylandWindow, events []fake.Scripted) fails NotScripted {
+	match w.scripting {
+	case option.Some[Scripting] as s:
+		s.Value.Script(events)
+	case option.None:
+		return NotScripted
+	}
+}
+
+// LastCommit is the buffer last committed, None before the first.
+func LastCommit(w WaylandWindow) option.Option[fake.Committed] fails NotScripted {
+	match w.scripting {
+	case option.Some[Scripting] as s:
+		s.Value.LastCommit()
+	case option.None:
+		NotScripted
+	}
+}
+
+// Close implements core.Closer: the client, a field, is released with
+// the window, and the window is closed.
+func Close(w WaylandWindow) {
+	w.st.Update(func(s waylandState) waylandState { waylandState{..s, closed: true} })
+}

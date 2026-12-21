@@ -1,0 +1,19 @@
+refusal: start s1 held: asked claude-opus-4-1, given claude-opus-4-1, reason: usage limit; cause: kind=turn status=429 error=rate_limit_error headers=[retry-after]; holds model claude-opus-4-1 on login L1 until 1764145800000
+old: serving epoch=1
+orchestrator root-1: notice-take: exit 0 {"notices":[{"noticeID":"notice-1","unit":"impl-1","kind":"hold","text":"start s1 held: asked claude-opus-4-1, given claude-opus-4-1, reason: usage limit; cause: kind=turn status=429 error=rate_limit_error headers=[retry-after]; holds model claude-opus-4-1 on login L1 until 1764145800000","escalated":false}]}
+owner: unit-steer: exit 0 {"outcome":{"_tag":"SteerDelivered","steerID":"steer-3","from":"owner"}}
+owner: unit-steer: exit 0 {"outcome":{"_tag":"SteerUnknownUnit","unit":"nobody"}}
+new: waiting for the handover
+old: cutover requested
+old: wrote the state image: phase=transfer h1=new h2=old h3=old commit=false old=true new=true wakes=0 cutovers=0
+old: handed over: committed epoch=2
+old: old write fenced: true
+old: exit 0
+new: adopted: atlas-handover epoch=1 terminals=0
+new: resumed from the image: phase=transfer h1=new h2=old h3=old commit=false old=true new=true wakes=0 cutovers=0
+new: serving epoch=2
+new: handover machine: phase=done h1=new h2=new h3=new commit=true old=false new=true wakes=1 cutovers=1
+worker impl-1: unit-next: exit 0 {"steers":[{"steerID":"steer-3","from":"owner","text":"not opus: wait for sonnet"}],"history":["notice notice-1 (hold) to root-1, not acknowledged: start s1 held: asked claude-opus-4-1, given claude-opus-4-1, reason: usage limit; cause: kind=turn status=429 error=rate_limit_error headers=[retry-after]; holds model claude-opus-4-1 on login L1 until 1764145800000","steer steer-3 from owner, delivered at event 4: not opus: wait for sonnet"]}
+worker impl-1: unit-next: exit 0 {"steers":[],"history":["notice notice-1 (hold) to root-1, not acknowledged: start s1 held: asked claude-opus-4-1, given claude-opus-4-1, reason: usage limit; cause: kind=turn status=429 error=rate_limit_error headers=[retry-after]; holds model claude-opus-4-1 on login L1 until 1764145800000","steer steer-3 from owner, delivered at event 4: not opus: wait for sonnet"]}
+owner: notice-take: exit 0 {"notices":[{"noticeID":"notice-1","unit":"impl-1","kind":"hold","text":"start s1 held: asked claude-opus-4-1, given claude-opus-4-1, reason: usage limit; cause: kind=turn status=429 error=rate_limit_error headers=[retry-after]; holds model claude-opus-4-1 on login L1 until 1764145800000","escalated":true}]}
+new: exit 143

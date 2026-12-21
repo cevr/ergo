@@ -1,0 +1,156 @@
+import core
+import github.com/cevr/ergo/modules/objstore/objstore
+import option
+import time
+
+// Phase is the write in flight on a cell: none, applied locally, put
+// (proved), or reread (still the owner). Only Reread makes a Confirmed,
+// which carries the write's proof.
+type Phase = Idle{} | Applied{W Write} | Proved{W Write} | Confirmed{W Write, by proof}
+
+// Held is a cell a node holds: its epoch, whether its base is restored,
+// the last segment slot it put, the write in flight, and the base its
+// restore read.
+type Held { Epoch int, Restored bool, Seq int, Phase Phase, Base State }
+
+// Holder is a node process's side of the protocol: its name and
+// incarnation, the fleet's lease, its last lease read, the claimable
+// record reads it took, and the cells it holds. A crash loses it.
+type Holder {
+	Name   Name,
+	Inc    int,
+	Config Config,
+	Lease  Leased,
+	Seen   Map[Cell, Stamped],
+	Cells  Map[Cell, Held],
+}
+
+func nowMs() int64 needs time.Clock { time.Clock.Now().Milliseconds() }
+
+func ms(d duration) int64 { int64(d) / 1000000 }
+
+func live(l Lease, now int64, c Config) bool { now < l.Until+ms(c.Skew) }
+
+// SkewExceeded is whether a store response stamped storeMs disagrees
+// with the local clock now by more than c's skew margin: the response
+// came from a clock past the bound the fleet tolerates, so a renewal
+// that trusted it could extend a lease other nodes already read as
+// dead. The route node records the observation (ObserveStoreTime) and
+// its renewal refuses while it stands (RenewDue, models/fleet
+// WatchdogRenewDesign's SkewedClockFences).
+func SkewExceeded(c Config, now int64, storeMs int64) bool {
+	let diff = now - storeMs
+	let skew = if diff < 0 { -diff } else { diff }
+	skew > ms(c.Skew)
+}
+
+// Start takes a fresh lease for the node name with the next incarnation,
+// once its last lease is no longer live; before then it fails
+// StillLeased. A second process of the same name that starts at once
+// loses the lease's compare-and-swap and fails StillLeased too.
+func Start(name Name, c Config) Holder fails StillLeased | objstore.Unavailable needs Ownership | time.Clock {
+	let now = nowMs()
+	let read = try Ownership.Lease(name)
+	let inc = match read {
+	case NoLease:
+		0
+	case Leased as l:
+		if live(l.Lease, now, c) {
+			return StillLeased{Name: name, Until: l.Lease.Until}
+		}
+		l.Lease.Inc + 1
+	}
+	match try Ownership.PutLease(name, Lease{Inc: inc, Until: now + ms(c.TTL)}, read) {
+	case NoLease:
+		StillLeased{Name: name, Until: now}
+	case Leased as l:
+		Holder{Name: name, Inc: inc, Config: c, Lease: l, Seen: Map[Cell, Stamped]{}, Cells: Map[Cell, Held]{}}
+	}
+}
+
+// Renew extends h's lease to a time to live from now and rereads the
+// record of every cell h holds, so h stops serving each cell whose record
+// is not its own (Read). A renewal at or past h's own deadline, or of a
+// lease another process wrote, fails LeaseExpired: the node self-fences.
+// The node renews every third of the time to live.
+func Renew(h Holder) Holder fails LeaseExpired | objstore.Unavailable needs Ownership | time.Clock {
+	let next = try RenewLease(h.Name, h.Inc, h.Config, h.Lease)
+	let mut out = Holder{..h, Lease: next}
+	for cell, _ in h.Cells {
+		out = try Read(out, cell)
+	}
+	out
+}
+
+// RenewLease extends the lease cur of node name's incarnation inc to a
+// time to live from now: one compare-and-swap of the lease object
+// against cur, the lease this node last wrote. It reads and writes no
+// cell and no record, so it needs only the bucket and the clock, and a
+// node renews on a path of its own, never behind a write (models/fleet,
+// RenewDesign). A renewal at or past cur's deadline, or of a lease
+// another process wrote, fails LeaseExpired.
+func RenewLease(name Name, inc int, c Config, cur Leased) Leased fails LeaseExpired | objstore.Unavailable needs Ownership | time.Clock {
+	let now = nowMs()
+	if now >= cur.Lease.Until {
+		return LeaseExpired{Name: name}
+	}
+	match try Ownership.PutLease(name, Lease{Inc: inc, Until: now + ms(c.TTL)}, cur) {
+	case NoLease:
+		LeaseExpired{Name: name}
+	case Leased as l:
+		l
+	}
+}
+
+// Fence is the self-fence of h: it stops every cell h holds and gives
+// the writes in flight, which fail with nothing acknowledged. The node
+// then exits 3, and its supervisor restarts it after a lease lifetime.
+func Fence(h Holder) []Write {
+	let mut failed = []Write{}
+	for _, held in h.Cells {
+		match inFlight(held.Phase) {
+		case option.Some{w}:
+			failed = failed.Append(w)
+		case option.None:
+		}
+	}
+	failed
+}
+
+// EpochOf is the epoch at which h holds cell, 0 when h does not hold it.
+func EpochOf(h Holder, cell Cell) int {
+	match h.Cells.Get(cell) {
+	case option.Some{x}:
+		x.Epoch
+	case option.None:
+		0
+	}
+}
+
+// EpochOfReadsTheHeldCell: EpochOf is the epoch h holds a cell at, and 0
+// for a cell h does not hold.
+law EpochOfReadsTheHeldCell(epoch int) {
+	let held = ParseCell("held") catch {
+	case core.Unsatisfied:
+		return false
+	}
+	let other = ParseCell("other") catch {
+	case core.Unsatisfied:
+		return false
+	}
+	let h = Holder{Name: "n", Inc: 0, Config: Config{TTL: 1s, Skew: 0s}, Lease: Leased{Lease: Lease{Inc: 0, Until: 0}, Tag: ""}, Seen: Map[Cell, Stamped]{}, Cells: Map[Cell, Held]{}.Put(held, Held{Epoch: epoch, Restored: false, Seq: 0, Phase: Idle, Base: State{Ids: []string{}, Pages: NoPages()}})}
+	EpochOf(h, held) == epoch && EpochOf(h, other) == 0
+}
+
+func inFlight(p Phase) option.Option[Write] {
+	match p {
+	case Idle:
+		option.None
+	case Applied as a:
+		option.Some[Write]{a.W}
+	case Proved as a:
+		option.Some[Write]{a.W}
+	case Confirmed as a:
+		option.Some[Write]{a.W}
+	}
+}

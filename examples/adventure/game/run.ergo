@@ -1,0 +1,41 @@
+import io
+import machines
+
+// Run plays the castle: it reads lines from io.Stdin and answers each on
+// Console, until the goal, a quit or the end of the input, and returns
+// how the game ended. A line that fails is told and changes nothing.
+func Run() Ending needs io.Console | io.Stdin {
+	let mut s = machines.Initial(Play)
+	io.Console.Println(Intro)
+	tell(Describe(GameOf(s)))
+	for line in io.Stdin.Lines() {
+		let d = Advance(s, Said{Line: line}) catch {
+		case Refusal as r:
+			io.Console.Println(Failure(r))
+			continue
+		}
+		tell(Say(s, line, d))
+		match d {
+		case Finished as done:
+			return done.Output
+		case Entered as e:
+			s = e.Next
+		case Stayed as st:
+			s = st.Next
+		}
+	}
+	// The end of the input is Step(s, Ended), Done with this Stopped; the
+	// call would need a catch of failures it cannot fail and a match of
+	// decisions it cannot give (G-ex-a-3), so the end is built here, and
+	// the law EndIsStopped holds the two together.
+	let g = GameOf(s)
+	let end = Stopped{Moves: g.Moves, At: g.At}
+	io.Console.Println(EndText(end))
+	end
+}
+
+func tell(lines []string) needs io.Console {
+	for l in lines {
+		io.Console.Println(l)
+	}
+}

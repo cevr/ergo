@@ -1,0 +1,140 @@
+// The store's path model, shared by the providers' path tests.
+
+import core
+import explore
+import machines
+import option
+
+// PmState models reachable persisted Atlas state dimensions for the store's
+// path tests: memory's and sqlite's run this one model against their store.
+type PmState {
+	HasThread   bool,
+	HasLease    bool,
+	CutPhase    int,
+	HasHold     bool,
+	HoldWoken   bool,
+	HasQuestion bool,
+	QAnswered   bool,
+	HasSnapshot bool,
+}
+
+// PmAcquireLease acquires the initial fenced ownership lease.
+type PmAcquireLease {}
+
+// PmBeginQuiesce transitions an active lease into quiesce.
+type PmBeginQuiesce {}
+
+// PmStageTransfer stages cutover transfer on the active lease.
+type PmStageTransfer {}
+
+// PmCommitCutover commits lease ownership transfer to the new server.
+type PmCommitCutover {}
+
+// PmCreateThread creates the durable thread record.
+type PmCreateThread {}
+
+// PmOpenHold parks a waiting quota pool hold.
+type PmOpenHold {}
+
+// PmWakeHold wakes a waiting quota pool hold.
+type PmWakeHold {}
+
+// PmAskQuestion opens a persistent ask_user_async question.
+type PmAskQuestion {}
+
+// PmAnswerQuestion answers an open ask_user_async question once.
+type PmAnswerQuestion {}
+
+// PmSaveSnapshot saves a kernel binding snapshot.
+type PmSaveSnapshot {}
+
+// PmCmd enumerates the path-test commands applied to both the model and MemStore.
+type PmCmd =
+	| PmAcquireLease
+	| PmBeginQuiesce
+	| PmStageTransfer
+	| PmCommitCutover
+	| PmCreateThread
+	| PmOpenHold
+	| PmWakeHold
+	| PmAskQuestion
+	| PmAnswerQuestion
+	| PmSaveSnapshot
+
+// PmReply carries optional step reply text for the path checks.
+type PmReply {
+	note string,
+}
+
+// PmStep is the store contract the path tests explore: each command's
+// effect on the persisted dimensions, or a reject.
+func PmStep(s PmState, e PmCmd) machines.Decision[PmState, PmReply] {
+	match e {
+	case PmAcquireLease:
+		if s.HasLease {
+			return machines.Reject
+		}
+		machines.Enter[PmState]{Next: PmState{..s, HasLease: true, CutPhase: 0}}
+	case PmBeginQuiesce:
+		if !s.HasLease || s.CutPhase != 0 {
+			return machines.Reject
+		}
+		machines.Enter[PmState]{Next: PmState{..s, CutPhase: 1}}
+	case PmStageTransfer:
+		if !s.HasLease || s.CutPhase != 1 {
+			return machines.Reject
+		}
+		machines.Enter[PmState]{Next: PmState{..s, CutPhase: 2}}
+	case PmCommitCutover:
+		if !s.HasLease || s.CutPhase != 2 {
+			return machines.Reject
+		}
+		machines.Enter[PmState]{Next: PmState{..s, CutPhase: 3}}
+	case PmCreateThread:
+		if s.HasThread {
+			return machines.Reject
+		}
+		machines.Enter[PmState]{Next: PmState{..s, HasThread: true}}
+	case PmOpenHold:
+		if s.HasHold {
+			return machines.Reject
+		}
+		machines.Enter[PmState]{Next: PmState{..s, HasHold: true}}
+	case PmWakeHold:
+		if !s.HasHold || s.HoldWoken {
+			return machines.Reject
+		}
+		machines.Enter[PmState]{Next: PmState{..s, HoldWoken: true}}
+	case PmAskQuestion:
+		if s.HasQuestion {
+			return machines.Reject
+		}
+		machines.Enter[PmState]{Next: PmState{..s, HasQuestion: true}}
+	case PmAnswerQuestion:
+		if !s.HasQuestion || s.QAnswered {
+			return machines.Reject
+		}
+		machines.Enter[PmState]{Next: PmState{..s, QAnswered: true}}
+	case PmSaveSnapshot:
+		if s.HasSnapshot {
+			return machines.Reject
+		}
+		machines.Enter[PmState]{Next: PmState{..s, HasSnapshot: true}}
+	}
+}
+
+// PmModel is PmStep as a path model from the empty store.
+func PmModel() explore.PathModel[PmState, PmCmd, PmState, PmReply, core.Never] {
+	explore.PathModelOfMachine(
+		[]PmState{PmState{HasThread: false, HasLease: false, CutPhase: 0, HasHold: false, HoldWoken: false, HasQuestion: false, QAnswered: false, HasSnapshot: false}},
+		[]PmCmd{PmAcquireLease, PmBeginQuiesce, PmStageTransfer, PmCommitCutover, PmCreateThread, PmOpenHold, PmWakeHold, PmAskQuestion, PmAnswerQuestion, PmSaveSnapshot},
+		PmStep,
+	)
+}
+
+// PmReject is the observation of a rejected command in state s.
+func PmReject(s PmState) explore.Observed[PmState, PmReply, core.Never] {
+	explore.StepResult[PmState, PmReply, core.Never]{
+		Step: explore.StepObs[PmState, PmReply, core.Never]{Kind: explore.DisReject, State: option.Some[PmState]{Value: s}, Outputs: []PmReply{}, Error: option.None, Terminal: false},
+	}
+}

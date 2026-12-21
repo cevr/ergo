@@ -1,0 +1,140 @@
+// Tests and named contexts for the memory screen and the desktop
+// driver's DesktopLayout laws over it.
+
+import actor
+import github.com/cevr/ergo/modules/desktop/driver
+import github.com/cevr/ergo/modules/desktop/fontasset
+import machines
+import option
+import time
+import ui
+import ui/font
+import ui/layout
+import ui/raster
+
+let onDesktop = context fails font.FontMissing | font.OutlinesUnsupported {
+	driver.DesktopLayout: driver.NewLayout(try fontasset.DefaultFont(), 160, 120),
+}
+
+let onScreen = context {
+	driver.Screen: NewScreen(160, 120),
+}
+
+let onMeasure = context fails font.FontMissing | font.OutlinesUnsupported {
+	layout.Measure: driver.NewMetrics(try fontasset.DefaultFont()),
+}
+
+type demo { Count int, Text string }
+
+type demoEvent { Kind int, Text string }
+
+func demoStep(s demo, e demoEvent) machines.Decision[demo, int] {
+	match e.Kind {
+	case 0:
+		machines.Enter[demo]{Next: demo{Count: s.Count + 1, Text: s.Text}}
+	case 1:
+		machines.Enter[demo]{Next: demo{Count: s.Count, Text: e.Text}}
+	case _:
+		machines.Enter[demo]{Next: s}
+	}
+}
+
+func demoAfter(s demo) option.Option[machines.Timeout[demoEvent]] { option.None }
+
+func demoWork(s demo) option.Option[func(send func(e demoEvent))] { option.None }
+
+func demoExit(s demo) option.Option[func()] { option.None }
+
+func demoMachine() machines.Machine[demo, demoEvent, int] {
+	machines.Machine[demo, demoEvent, int]{Initial: demo{Count: 0, Text: ""}, Step: demoStep, After: demoAfter, Work: demoWork, Exit: demoExit}
+}
+
+func demoView(f mut ui.Frame[demoEvent], s demo) {
+	ui.Column(f, ui.Plain()) {
+		ui.Text(f, "count \(s.Count)")
+		ui.LabelledInput(f, ui.FieldLabel{Text: "name", Description: "", Invalid: false}, s.Text, "name", func(t string) demoEvent { demoEvent{Kind: 1, Text: t} })
+		ui.Pressable(f, "add", demoEvent{Kind: 0, Text: ""}) {
+			ui.Text(f, "+")
+		}
+	}
+}
+
+func paintedSomewhere(px []byte) bool {
+	let mut i = 0
+	for i < px.Len() {
+		if px[i] != 255 || px[i+1] != 255 || px[i+2] != 255 {
+			return true
+		}
+		i = i + 4
+	}
+	false
+}
+
+func agreementHolds() bool {
+	let f = fontasset.DefaultFont() catch {
+	case font.FontMissing, font.OutlinesUnsupported:
+		return false
+	}
+	let m = time.NewManual(0)
+	with context { time.Scheduler: m } {
+		let appH = actor.StartMachine(demoMachine(), 1, func(o int) {})
+		let mut h = ui.NewTestHost(appH, demoView, m, 4) catch {
+		case ui.BadPatch:
+			return false
+		}
+		let script = []ui.Act{ui.TapOn{Label: "add"}, ui.TapOn{Label: "add"}, ui.TypeInto{Label: "name", Text: "hello"}}
+		ui.Play(&h, script) catch {
+		case _:
+			return false
+		}
+		let seen = NewScreenState(320, 240)
+		let screen = NewScreenOn(seen)
+		let appD = actor.StartMachine(demoMachine(), 1, func(o int) {})
+		let mut d = driver.New(screen, appD, demoView, 4, f)
+		driver.Play(&d, script) catch {
+		case _:
+			return false
+		}
+		driver.StateOf(&d) == ui.StateOf(&h) && driver.Shapes(&d) == ui.Screen(&h) && driver.Focus(&d) == option.Some{Value: "name"} && ui.FocusOf(&h) != option.None && driver.Painted(&d) > 0 && PresentedIn(seen) > 0 && paintedSomewhere(PictureIn(seen).Pix)
+	}
+}
+
+test DriverAgreesWithTestHostOnMemoryScreen {
+	assert agreementHolds()
+}
+
+func layoutDamageAfterMoveHolds() bool {
+	let f = fontasset.DefaultFont() catch {
+	case font.FontMissing, font.OutlinesUnsupported:
+		return true
+	}
+	let l = driver.NewLayout(f, 160, 120)
+	let a = l.Assets()
+	let e = l.Extent()
+	let mut frame = raster.NewFrame(e.Width, e.Height)
+	let first = l.Repaint()
+	raster.PaintDamage(&frame, first.Scene, a, first.Damage)
+	let edits = []driver.Edit{
+		driver.AddBox{Parent: 0, Grow: 0, Color: 0xffff0000},
+		driver.AddBox{Parent: 0, Grow: 0, Color: 0xff00ff00},
+		driver.AddBox{Parent: 0, Grow: 0, Color: 0xff0000ff},
+		driver.Remove{Node: 1},
+		driver.Restyle{Node: 2, Grow: 1, Color: 0xff00ffff},
+		driver.SetText{Node: 2, Text: "hello"},
+	}
+	for ed in edits {
+		l.Apply(ed)
+		let next = l.Repaint()
+		raster.PaintDamage(&frame, next.Scene, a, next.Damage)
+		let mut whole = raster.NewFrame(e.Width, e.Height)
+		raster.Paint(&whole, l.Whole(), a)
+		if frame.Pix != whole.Pix {
+			return false
+		}
+	}
+	true
+}
+
+test LayoutDamageAfterMoveMatchesWholeScene {
+	assert layoutDamageAfterMoveHolds()
+}

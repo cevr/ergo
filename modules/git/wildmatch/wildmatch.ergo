@@ -1,0 +1,120 @@
+// Package wildmatch is Git's pattern match for .gitignore and
+// .gitattributes paths (git's wildmatch with WM_PATHNAME): "*" and "?" never
+// cross a '/', "**/" matches any run of whole folders, a trailing "**"
+// matches the rest, "[...]" is a class ("!" or "^" negates it, "a-z" is a
+// range) and "\" takes the next byte as itself.
+
+// Match reports whether text matches the whole of pattern.
+func Match(pattern string, text string) bool {
+	globMatchBytes(pattern.Bytes(), 0, text.Bytes(), 0)
+}
+
+// matchCharClass is whether ch is in the class that opens at pb[pStart],
+// a '[', and the index after its ']'; pStart again when the class has no
+// ']' and so is a plain '['.
+func matchCharClass(pb []byte, pStart int, ch byte) (bool, int) {
+	let n = pb.Len()
+	let mut i = pStart + 1
+	if i >= n {
+		return (false, pStart)
+	}
+	let mut negate = false
+	if pb[i] == byte('!') || pb[i] == byte('^') {
+		negate = true
+		i = i + 1
+	}
+	let mut matched = false
+	let mut first = true
+	for i < n {
+		if !first && pb[i] == byte(']') {
+			let ok = if negate { !matched } else { matched }
+			return (ok, i + 1)
+		}
+		first = false
+		let lo = pb[i]
+		if i+2 < n && pb[i+1] == byte('-') && pb[i+2] != byte(']') {
+			let hi = pb[i+2]
+			if ch >= lo && ch <= hi {
+				matched = true
+			}
+			i = i + 3
+		} else {
+			if ch == lo {
+				matched = true
+			}
+			i = i + 1
+		}
+	}
+	(false, pStart)
+}
+
+// globMatchBytes is whether sb from si matches pb from pi.
+func globMatchBytes(pb []byte, pi int, sb []byte, si int) bool {
+	let pn = pb.Len()
+	let sn = sb.Len()
+	if pi == pn {
+		return si == sn
+	}
+	if pi+2 < pn && pb[pi] == byte('*') && pb[pi+1] == byte('*') && pb[pi+2] == byte('/') {
+		if globMatchBytes(pb, pi+3, sb, si) {
+			return true
+		}
+		let mut k = si
+		for k < sn {
+			if sb[k] == byte('/') {
+				if globMatchBytes(pb, pi+3, sb, k+1) {
+					return true
+				}
+			}
+			k = k + 1
+		}
+		return false
+	}
+	if pi+1 < pn && pb[pi] == byte('*') && pb[pi+1] == byte('*') && pi+2 == pn {
+		return true
+	}
+	if pb[pi] == byte('*') {
+		if globMatchBytes(pb, pi+1, sb, si) {
+			return true
+		}
+		let mut k = si
+		for k < sn && sb[k] != byte('/') {
+			k = k + 1
+			if globMatchBytes(pb, pi+1, sb, k) {
+				return true
+			}
+		}
+		return false
+	}
+	if si >= sn {
+		return false
+	}
+	if pb[pi] == byte('?') {
+		if sb[si] == byte('/') {
+			return false
+		}
+		return globMatchBytes(pb, pi+1, sb, si+1)
+	}
+	if pb[pi] == byte('[') {
+		if sb[si] == byte('/') {
+			return false
+		}
+		let (ok, nextPi) = matchCharClass(pb, pi, sb[si])
+		if nextPi > pi {
+			if !ok {
+				return false
+			}
+			return globMatchBytes(pb, nextPi, sb, si+1)
+		}
+	}
+	if pb[pi] == byte('\\') && pi+1 < pn {
+		if sb[si] != pb[pi+1] {
+			return false
+		}
+		return globMatchBytes(pb, pi+2, sb, si+1)
+	}
+	if pb[pi] != sb[si] {
+		return false
+	}
+	globMatchBytes(pb, pi+1, sb, si+1)
+}

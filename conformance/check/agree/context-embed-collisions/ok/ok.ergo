@@ -1,0 +1,13 @@
+// The neighbour of neg: a replace entry names the capability two
+// embeddings bind.
+type I { M() }
+
+type S {} implements I
+
+func M(_ S) {}
+
+let A = context { I: S }
+
+let B = context { I: S }
+
+let Both = context { A, B, replace I: S }

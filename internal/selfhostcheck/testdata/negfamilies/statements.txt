@@ -1,0 +1,76 @@
+func $f(n int) int {
+	if n { 1 } else { 2 }
+}
+---
+func $f(xs []int) int {
+	let v, ok = xs[0]
+	v
+}
+---
+func $f() int {
+	1 = 2
+	0
+}
+---
+type $S { $G() int }
+type $M {} implements $S
+func $G(m $M) int { 1 }
+func $f() int {
+	let $c = context {
+		$S: if true { return 1 } else { $M },
+	}
+	with $c {
+		2
+	}
+}
+---
+let $v int = if true {
+	return 1
+} else {
+	2
+}
+---
+func $f() int {
+	return
+}
+---
+func $f() {
+	return 1
+}
+---
+type $E {}
+func $g() int fails $E { 1 }
+func $f() fails $E {
+	return $g()
+}
+---
+func $f(xs []int) {
+	len(xs)
+}
+---
+func $f(n int) {
+	int8(n)
+}
+---
+func $f() {
+	[]int{1, 2}[0] = 3
+}
+---
+func $f() int {
+	let x
+	1
+}
+---
+func $f() int {
+	let (a, b)
+	a
+}
+---
+type $A {}
+type $B {}
+type $U = $A | $B
+func $f() $U {
+	let mut u = $A
+	u = $B
+	u
+}

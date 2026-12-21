@@ -1,0 +1,6 @@
+// A conversion's literal that int holds converts.
+func big() uint64 { uint64(9223372036854775807) }
+
+func main() needs Console {
+	Console.Println("\(big())")
+}

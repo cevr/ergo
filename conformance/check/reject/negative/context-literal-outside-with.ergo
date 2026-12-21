@@ -1,0 +1,8 @@
+type Store { Get() string }
+type Mem {}
+
+func Get(_ Mem) string { return "m" }
+
+func main() needs Console {
+	Console.Println("\(context { Store: Mem })") // want S108
+}

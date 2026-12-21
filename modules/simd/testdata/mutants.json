@@ -1,0 +1,4 @@
+{
+  "about": "module simd's mutants (U1 SIMD-SCAN); each is judged by the module's laws (examples:modules/simd). The Go vector kernels and their rows left with Go (MODULES-SIMD-SCAN-HAS-NO-GO-KERNELS); the Ergo bodies in scan.ergo are what remains.",
+  "mutants": []
+}

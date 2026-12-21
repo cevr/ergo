@@ -1,0 +1,51 @@
+// The merge check on the host: each configured line run by the queue's
+// bounded runner in the landing's workspace, once it is at the candidate.
+
+import landqueue/queue
+import strconv
+
+// LineCheck is queue.MergeCheck over run: first a line that holds the
+// workspace at the candidate, then each line of lines as sh -c in it,
+// each under bounds with its own log (bounds' LogPath, then .N.log).
+type LineCheck { run queue.BoundedRunner, lines []string, bounds queue.Bounds } implements queue.MergeCheck
+
+// NewLineCheck is the check of lines run by run under bounds.
+func NewLineCheck(run queue.BoundedRunner, lines []string, bounds queue.Bounds) LineCheck {
+	LineCheck{run: run, lines: lines, bounds: bounds}
+}
+
+// AtCandidate is the line that holds a workspace at the commit $1:
+// its HEAD is $1, or its staged merge tree is $1's tree (a candidate
+// staged before its ref moves).
+let AtCandidate = "test \"$(git rev-parse HEAD)\" = \"$1\" || test \"$(git write-tree)\" = \"$(git rev-parse \"$1^{tree}\")\""
+
+// Check runs the lines on candidate in lane: a workspace not at the
+// candidate fails alone; else every line runs, and the failed ones are
+// those that exited non-zero, timed out or could not run.
+func Check(l LineCheck, lane string, candidate string) queue.CheckEnd {
+	let at = lineEnd(l, lane, []string{"sh", "-c", AtCandidate, "lq-check", candidate}, 0, "the workspace is at "+candidate)
+	if at != "" {
+		return queue.CheckEnd{Failed: []string{at}}
+	}
+	let mut failed = []string{}
+	for i, line in l.lines {
+		let end = lineEnd(l, lane, []string{"sh", "-c", line}, i+1, line)
+		if end != "" {
+			failed = failed.Append(end)
+		}
+	}
+	queue.CheckEnd{Failed: failed}
+}
+
+// lineEnd is "" for a run of argv that passed, else the failed line: its
+// text, and why when it timed out or could not run.
+func lineEnd(l LineCheck, lane string, argv []string, n int, text string) string {
+	let r = l.run.Run(lane, argv, queue.Bounds{..l.bounds, LogPath: l.bounds.LogPath + "." + strconv.Itoa(n) + ".log"}) catch {
+	case queue.GitFailed as f:
+		return text + " (cannot run: " + f.Reason + ")"
+	}
+	if r.TimedOut {
+		return text + " (timed out)"
+	}
+	if r.Status != 0 { text } else { "" }
+}

@@ -1,0 +1,14 @@
+type $E {}
+type $R { n int } implements Closer
+func Close(r $R) fails $E { }
+---
+type $R { n int } implements Closer
+func Close(r $R) { }
+type $Box[T] { V T }
+func $f() int {
+	let b = $Box[$R]{V: $R{n: 1}}
+	0
+}
+---
+type $R { n int }
+func $g(r own $R) int { 0 }

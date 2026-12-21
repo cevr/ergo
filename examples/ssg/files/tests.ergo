@@ -1,0 +1,22 @@
+// Write runs over an fstest.Memory, so no test touches the host's file
+// system.
+
+import fs
+import fstest
+import ssg/site
+
+test WriteOverAFileFails {
+	assert unwritable(try fstest.MemoryWith(Map[string, string]{"public": "a file"})) == "public: not a directory"
+}
+
+// unwritable is the failure of writing x.html under public on d, or
+// "wrote".
+func unwritable(d fstest.Memory) string {
+	with context { fs.Writes: d } {
+		let _ = Write("public", []site.Output{site.Output{Path: "x.html", Text: "x"}}) catch {
+		case Unwritable as u:
+			return u.Path + ": " + u.Reason
+		}
+		"wrote"
+	}
+}

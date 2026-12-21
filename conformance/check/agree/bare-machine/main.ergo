@@ -1,0 +1,12 @@
+import agreebaremachine/counter
+import machines
+
+func main() needs Console {
+	let o = machines.Run(counter.Counter, []counter.Op{counter.Inc, counter.Inc, counter.Dec}) catch {
+	case machines.Rejected:
+		return
+	}
+	let c = machines.LastState(o)
+	let l = counter.Start()
+	Console.Println("\(c.N) \(l)")
+}

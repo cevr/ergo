@@ -1,0 +1,114 @@
+import ui
+
+func main() {
+	let a ui.Async[int, string] = ui.Loading
+	let _ = a
+}
+---
+type Ranked[T Ranked[T]] {
+	Compare(other T) int,
+
+	law Reflexive(a T) { a.Compare(a) == 0 },
+}
+
+type Other int
+
+type Tag int implements Ranked[Other]
+
+func Compare(a Tag, b Other) int { 0 }
+
+func main() {}
+---
+type A {}
+type B {}
+type U = A | B
+func f() [2]U {
+	[2]U{}
+}
+---
+type Item { N int }
+type Store { Item(n int) Item, law ItemKeeps(n int) { Item(n) == Item{N: n} } }
+---
+// law-exempt: a diagnostic row.
+type Store[T] {
+	Put(v T),
+}
+func f() needs Store {
+}
+---
+// law-exempt: a diagnostic row.
+type Store[T] {
+	Put(v T),
+}
+func f[T]() needs Store[T] {
+}
+---
+// want S108
+let W = context {}
+let W = context {}
+func main() {}
+---
+type y{}
+func t(){y{{t} }}
+---
+type Closed {}
+type Open {}
+type State = Closed | Open
+type Trip {}
+type Signal = Trip
+func step(s State, sig Signal) Decision[State, string] {
+	match s {
+	case Closed:
+		return Enter{Open}
+	case Open:
+		return Done{"open"}
+	}
+}
+type Breaker machine[State, Signal] {
+	initial: Closed,
+	step:    step,
+}
+func e() { _ = Breaker{0() { e() }} }
+---
+import strings
+
+type Fold {} implements Hashing[string]
+
+func Hash(_ Fold, k string) uint64 { hash(strings.ToLower(k)) }
+
+func Equal(_ Fold, a string, b string) bool { strings.ToLower(a) == strings.ToLower(b) }
+
+func same(a Map[string, []int, Fold], b Map[string, []int, Fold]) bool { a == b }
+---
+type Rec { V int }
+type Other { V int }
+type Box[T] { V T }
+type Ints []int
+func mkRec(f func()) Rec { Rec{V: 1} }
+func fx() {}
+let pv = Rec{V: 5}
+
+func host() {
+	let _ = Ints{..pv, V: 1}
+}
+---
+type $B[T] { V T, N int }
+func $f(b $B[int]) $B[string] { $B[string]{..b, N: 1} }
+---
+type $T0 {} implements Closer
+func Close(x $T0) {}
+func $f() $T0 {
+	let z $T0
+	z
+}
+---
+type $A { ~int }
+type $B { ~string }
+type $C { ..$A, ..$B }
+---
+type $T0 {} implements Closer
+func Close(x $T0) {}
+func $k(m Map[$T0, int]) {}
+---
+type $S { $G() int }
+type $T { ..$S } implements $S

@@ -1,0 +1,209 @@
+{
+  "about": "Fleet ownership protocol model mutants (wf10 FLEET-MODEL): each removes one guard of the design and a Design law refutes it.",
+  "mutants": [
+    {
+      "name": "fleet-claim-ignores-etag",
+      "origin": "wf10 FLEET-MODEL",
+      "file": "models/fleet/fleet.ergo",
+      "decl": "next",
+      "from": "if !matches && f != UnconditionalClaimFault {",
+      "to": "if false {",
+      "rule": "A claim is a conditional create or a compare-and-swap on the epoch read; two claims of one read give two writers of one epoch (law Design.OneWriterPerEpoch).",
+      "killers": ["models/fleet:law:Design.OneWriterPerEpoch"]
+    },
+    {
+      "name": "fleet-reread-always-confirms",
+      "origin": "wf10 FLEET-MODEL",
+      "file": "models/fleet/fleet.ergo",
+      "decl": "next",
+      "from": "\t\tif mine(w, x.N, n) {\n\t\t\treturn Some[World]{Value: setNode(w, x.N, Node{..n, Phase: Confirmed})}",
+      "to": "\t\tif true {\n\t\t\treturn Some[World]{Value: setNode(w, x.N, Node{..n, Phase: Confirmed})}",
+      "rule": "The reread after the proof must find the record still the node's at its epoch before the acknowledgement (law Design.StaleOwnerNeverAcks).",
+      "killers": ["models/fleet:law:Design.StaleOwnerNeverAcks"]
+    },
+    {
+      "name": "fleet-restore-from-nothing",
+      "origin": "wf10 FLEET-MODEL",
+      "file": "models/fleet/fleet.ergo",
+      "decl": "next",
+      "from": "{ n.LastHeld } else { n.Epoch - 1 }",
+      "to": "{ n.LastHeld } else { 0 }",
+      "rule": "A new owner restores the chain of the epoch before its own, so every acknowledged write of an earlier epoch is in its base (law Design.AckedWriteSurvives).",
+      "killers": ["models/fleet:law:Design.AckedWriteSurvives"]
+    },
+    {
+      "name": "fleet-ack-when-applied",
+      "origin": "wf10 FLEET-MODEL",
+      "file": "models/fleet/fleet.ergo",
+      "decl": "next",
+      "from": "let ready = n.Phase == Confirmed ||",
+      "to": "let ready = n.Phase >= Applied ||",
+      "rule": "No reply leaves before the durability proof and the reread (law Design.AckedWriteSurvives).",
+      "killers": ["models/fleet:law:Design.AckedWriteSurvives"]
+    },
+    {
+      "name": "fleet-renewal-never-deposes",
+      "origin": "wf10 FLEET-MODEL",
+      "file": "models/fleet/fleet.ergo",
+      "decl": "next",
+      "from": "let n2 = if n.Holds { Node{..deposed(n), Seen: seen} }",
+      "to": "let n2 = if false { Node{..deposed(n), Seen: seen} }",
+      "rule": "A holder whose record moved on learns it on its renewal read, so a live node with a valid lease can take the cell over (law Design.TakenOverWithin).",
+      "killers": ["models/fleet:law:Design.TakenOverWithin"]
+    },
+    {
+      "name": "fleet-checkpoint-with-a-tail", "origin": "wf10 FLEET-REPLICATE r2",
+      "file": "models/fleet/fleet.ergo",
+      "decl": "next",
+      "from": "if !n.Up || n.Tail.Len() == 0 || f != CheckpointBeforePutFault {",
+      "to": "if !n.Up || n.Tail.Len() == 0 {",
+      "rule": "The design checkpoints a log with a commit not yet put: the put ships the tail without it and the write is acknowledged with no segment (law Design.AckedWriteSurvives; the machine CheckpointBeforePut is this fault).",
+      "killers": ["models/fleet:law:Design.AckedWriteSurvives"]
+    },
+    {
+      "name": "fleet-route-replays-after-timeout", "origin": "wf10 FLEET-ROUTE",
+      "file": "models/fleet/route.ergo",
+      "decl": "routeNext",
+      "from": "\t\t\tif f == ReplayFault {",
+      "to": "\t\t\tif true {",
+      "rule": "At the owner's lease deadline the ingress routes the forward it waits on again instead of answering unknown: the owner may have applied it before it died, and the next owner applies it again (law RouteDesign.AppliedAtMostOnce; the machine ReplayAfterTimeout is this fault). Judging is owed (backend crunch).",
+      "killers": ["models/fleet:law:RouteDesign.AppliedAtMostOnce"]
+    },
+    {
+      "name": "fleet-route-stale-route-kept", "origin": "wf10 FLEET-ROUTE",
+      "file": "models/fleet/route.ergo",
+      "decl": "routeNext",
+      "from": "\t\tif f == StaleFault || !w.Up[i] {",
+      "to": "\t\tif true {",
+      "rule": "The ingress never rechecks at the owner's lease deadline: a route to a dead owner is kept, the forward waiting on it is never answered, and the client never gets an outcome (law RouteDesign.AnsweredOrRefused; the machine StaleRouteKept is this fault with the stale route used too). Judging is owed (backend crunch).",
+      "killers": ["models/fleet:law:RouteDesign.AnsweredOrRefused"]
+    },
+    {
+      "name": "fleet-route-dedupe-in-memory", "origin": "wf10 FLEET-ROUTE",
+      "file": "models/fleet/route.ergo",
+      "decl": "applyAt",
+      "from": "{ w.Mem[i] } else { w.Count > 0 }",
+      "to": "{ w.Mem[i] } else { false }",
+      "rule": "The applied-ids set is not the cell's durable state: an idempotent request tried again after unknown is applied a second time (law RouteDesign.AppliedAtMostOnce; the machine DedupeInMemory is the set held in the owner's memory). Judging is owed (backend crunch).",
+      "killers": ["models/fleet:law:RouteDesign.AppliedAtMostOnce"]
+    },
+    {
+      "name": "fleet-renewal-behind-write-lock", "origin": "wf10 FLEET-ROUTE r2",
+      "file": "models/fleet/renew.ergo",
+      "decl": "renewNext",
+      "from": "\t\tif f == QueuedFault {",
+      "to": "\t\tif true {",
+      "rule": "The renewal takes the write lock: a write whose store takes long holds it past the lease's deadline and the node fences itself (laws RenewDesign.KeepsItsLease and LeaseNeverLapses; the machine RenewalBehindWriteLock is this fault).",
+      "killers": ["models/fleet:law:RenewDesign.KeepsItsLease", "models/fleet:law:RenewDesign.LeaseNeverLapses"]
+    },
+    {
+      "name": "fleet-renewal-time-passes-while-blocked", "origin": "wf10 FLEET-ROUTE r2",
+      "file": "models/fleet/renew.ergo",
+      "decl": "renewerEnabled",
+      "from": "\tw.Due && (f != QueuedFault || w.Lock == 0)",
+      "to": "\tw.Due && w.Lock == 0",
+      "rule": "The timing assumption dropped while a write holds the lock: thirds pass before the due renewal is asked, so the lease runs out (law RenewDesign.LeaseNeverLapses).",
+      "killers": ["models/fleet:law:RenewDesign.LeaseNeverLapses"]
+    },
+    {
+      "name": "fleet-pool-start-ignores-max", "origin": "wf10 FLEET-POOL",
+      "file": "models/fleet/pool.ergo",
+      "decl": "poolNext",
+      "from": "\t\tif f != PastMaxFault && counted(w) >= PoolMax {",
+      "to": "\t\tif false {",
+      "rule": "A start counts only active runners: with one sealed runner waiting for its stop the pool starts past Max (law PoolDesign.WithinMax). Judging is owed (backend crunch).",
+      "killers": ["models/fleet:law:PoolDesign.WithinMax"],
+      "gap": "not-run-crunch"
+    },
+    {
+      "name": "fleet-pool-stop-unsealed", "origin": "wf10 FLEET-POOL",
+      "file": "models/fleet/pool.ergo",
+      "decl": "poolNext",
+      "from": "\t\tlet ok = r.St == Sealed ||",
+      "to": "\t\tlet ok = r.St != None0 ||",
+      "rule": "Only a sealed runner is stopped: stopping an up one stops a runner whose cells still name it (law PoolDesign.StoppedOwnsNothing). Judging is owed (backend crunch).",
+      "killers": ["models/fleet:law:PoolDesign.StoppedOwnsNothing"],
+      "gap": "not-run-crunch"
+    },
+    {
+      "name": "fleet-pool-seal-busy", "origin": "wf10 FLEET-POOL",
+      "file": "models/fleet/pool.ergo",
+      "decl": "poolNext",
+      "from": "\t\tif r.St != Up || !r.Idle || active(w) <= PoolMin || active(w) <= desired(w) {",
+      "to": "\t\tif r.St != Up || active(w) <= PoolMin || active(w) <= desired(w) {",
+      "rule": "Only an idle runner is sealed: a runner started and sealed before it served or idled is stopped at once (law PoolDesign.NoThrash). Judging is owed (backend crunch).",
+      "killers": ["models/fleet:law:PoolDesign.NoThrash"],
+      "gap": "not-run-crunch"
+    },
+    {
+      "name": "fleet-pool-seal-under-min", "origin": "wf10 FLEET-POOL",
+      "file": "models/fleet/pool.ergo",
+      "decl": "poolNext",
+      "from": "\t\tif r.St != Up || !r.Idle || active(w) <= PoolMin || active(w) <= desired(w) {",
+      "to": "\t\tif r.St != Up || !r.Idle || active(w) < PoolMin || active(w) < desired(w) {",
+      "rule": "A seal leaves Min active runners: sealing the last one takes the pool under Min by its own decision (desired is never under Min, so the fault moves both bounds; law PoolDesign.PoolKeepsMin). Judging is owed (backend crunch).",
+      "killers": ["models/fleet:law:PoolDesign.PoolKeepsMin"],
+      "gap": "not-run-crunch"
+    },
+    {
+      "name": "fleet-pool-no-restart", "origin": "wf10 FLEET-POOL",
+      "file": "models/fleet/pool.ergo",
+      "decl": "desired",
+      "from": "\tif want < PoolMin { PoolMin } else",
+      "to": "\tif want < PoolMin { 0 } else",
+      "rule": "The desire never falls under Min: else the pool never starts its first runner, nor a replacement after a crash (law PoolDesign.MinRestored). Judging is owed (backend crunch).",
+      "killers": ["models/fleet:law:PoolDesign.MinRestored"],
+      "gap": "not-run-crunch"
+    },
+    {
+      "name": "fleet-pool-seal-under-desire", "origin": "wf10 FLEET-POOL r3",
+      "file": "models/fleet/pool.ergo",
+      "decl": "poolNext",
+      "from": "\t\tif r.St != Up || !r.Idle || active(w) <= PoolMin || active(w) <= desired(w) {",
+      "to": "\t\tif r.St != Up || !r.Idle || active(w) <= PoolMin {",
+      "rule": "A seal leaves the desire's runners: sealing an idle runner while the busy cells still want it stops it only to start another (law PoolDesign.NoFlap; the round-2 guard, refuted in 635 states). Judging is owed (backend crunch).",
+      "killers": ["models/fleet:law:PoolDesign.NoFlap"],
+      "gap": "not-run-crunch"
+    },
+    {
+      "name": "fleet-call-send-keeps-request", "origin": "wf10 FLEET-REMOTE-CALL",
+      "file": "models/fleet/call.ergo",
+      "decl": "callNext",
+      "from": "\t\tlet held = f == KeptFault",
+      "to": "\t\tlet held = true",
+      "rule": "The send must consume the request: a caller that keeps it sends the same try again and the operation runs twice (law CallDesign.AppliedAtMostOncePerSend; the machine KeptRequest is this fault).",
+      "killers": ["models/fleet:law:CallDesign.AppliedAtMostOncePerSend"]
+    },
+    {
+      "name": "fleet-call-break-is-unreachable", "origin": "wf10 FLEET-REMOTE-CALL",
+      "file": "models/fleet/call.ergo",
+      "decl": "callNext",
+      "from": "callEnded(w, if f == BreakFault { UnreachableOut } else { UnknownCallOut })",
+      "to": "callEnded(w, UnreachableOut)",
+      "rule": "A connection that breaks after the send is OutcomeUnknown, never PeerUnreachable: the peer may have run the operation (law CallDesign.UnreachableNeverApplied; the machine BreakAsUnreachable is this fault).",
+      "killers": ["models/fleet:law:CallDesign.UnreachableNeverApplied"]
+    },
+    {
+      "name": "fleet-call-answer-without-reply", "origin": "wf10 FLEET-REMOTE-CALL",
+      "file": "models/fleet/call.ergo",
+      "decl": "callNext",
+      "from": "\t\tif w.Wire != ReplyOnWire || !w.Waiting {",
+      "to": "\t\tif w.Wire == 0 || !w.Waiting {",
+      "rule": "The caller is answered only by the peer's reply: an answer read before the apply claims an outcome the operation never had (law CallDesign.AnsweredWasApplied).",
+      "killers": ["models/fleet:law:CallDesign.AnsweredWasApplied"]
+    },
+    {"name":"fleet-mux-register-after-take","origin":"wf10 FLEET-REMOTE-FRAMED","file":"models/fleet/framed.ergo","decl":"muxNext","from":"w.Taken && f != AfterTakeFault","to":"false","rule":"A carry registers only in a connection whose table no break took; one that registers after the take is in a table no reader reads, and never ends (law MuxDesign.InFlightEnds).","killers":["models/fleet:law:MuxDesign.InFlightEnds"]},
+    {"name":"fleet-mux-reply-keeps-entry","origin":"wf10 FLEET-REMOTE-FRAMED","file":"models/fleet/framed.ergo","decl":"muxNext","from":"if f == KeepsEntryFault {","to":"if true {","rule":"The reader takes a replied call's id out of the table, so a later break does not end it again (law MuxDesign.EndsOnce).","killers":["models/fleet:law:MuxDesign.EndsOnce"]},
+    {"name":"fleet-mux-writer-ends-itself","origin":"wf10 FLEET-REMOTE-FRAMED","file":"models/fleet/framed.ergo","decl":"muxNext","from":"if !w.Alive && f == WriterEndsFault {","to":"if !w.Alive {","rule":"A failed write leaves its call to the break, which ends it once; a writer that ends it too ends it twice (law MuxDesign.EndsOnce).","killers":["models/fleet:law:MuxDesign.EndsOnce"]},
+    {"name":"fleet-serve-in-order","origin":"wf10 FLEET-REMOTE-FRAMED r2","file":"models/fleet/framed.ergo","decl":"serveNext","from":"let room = if f == InOrderFault { w.Busy == 0 } else { w.Busy < ServeBound }","to":"let room = w.Busy == 0","rule":"The reader reads the next call while fewer than ServeBound calls run, not only when none runs (law ServeDesign.NoHeadOfLine).","killers":["models/fleet:law:ServeDesign.NoHeadOfLine"]},
+    {"name":"fleet-serve-other-version-runs","origin":"wf10 FLEET-REMOTE-FRAMED r2","file":"models/fleet/framed.ergo","decl":"serveNext","from":"if w.Other[i] == 1 {","to":"if false {","rule":"A call of another codec version runs nothing and is answered unreadable (law ServeDesign.OtherVersionNeverRuns).","killers":["models/fleet:law:ServeDesign.OtherVersionNeverRuns"]},
+    {"name":"fleet-monitor-notice-lost-on-restart","origin":"wf10 FLEET-SUPERVISE","file":"models/fleet/monitor.ergo","decl":"monitorNext","from":"\t\tif f == LostFault {","to":"\t\tif true {","rule":"The owner clears its durable pending notice at Ack, after the monitor's record, not at Send: clearing at Send leaves the only copy in flight, and a monitor restart loses it forever (law MonitorDesign.MonitoredDeathIsDelivered; the machine NoticeLostOnRestart is this fault).","killers":["models/fleet:law:MonitorDesign.MonitoredDeathIsDelivered"]},
+    {"name":"fleet-monitor-duplicate-after-takeover","origin":"wf10 FLEET-SUPERVISE","file":"models/fleet/monitor.ergo","decl":"monitorNext","from":"\t\tif f == DuplicateFault {","to":"\t\tif true {","rule":"The monitor's Record is keyed by the child's epoch and fires the wake only on the first record of that epoch: an unkeyed Record fires again on the resend a takeover causes (law MonitorDesign.MonitoredDeathIsDeliveredOnce; the machine DuplicateAfterTakeover is this fault).","killers":["models/fleet:law:MonitorDesign.MonitoredDeathIsDeliveredOnce"]},
+    {"name":"fleet-watchdog-model-no-fence","origin":"wf10 FLEET-LEASE-WATCHDOG","file":"models/fleet/renew.ergo","decl":"watchdogNext","from":"let fences = f != WatchdogBlind && stall >= StallThirds","to":"let fences = false","rule":"The watchdog fences at the stall bound: a renewer that never fences holds a wedged lock with a waiter behind it past StallThirds (laws WatchdogRenewDesign.WedgedLoopFences; the machine BlindRenewerHoldsWedgedCells is this fault).","killers":["models/fleet:law:WatchdogRenewDesign.WedgedLoopFences"]},
+    {"name":"fleet-supervise-model-drops-intent-on-takeover","origin":"wf10 FLEET-SUPERVISE","file":"models/fleet/supervise.ergo","decl":"supNext","from":"\t\tSome{Value: SupWorld{..w, SupEpoch: w.SupEpoch + 1, SupUp: true, TakeoverIntentEpoch: w.PendingRestartEpoch, TakeoverWithIntent: w.TakeoverWithIntent || w.PendingRestartEpoch > 0}}","to":"\t\tSome{Value: SupWorld{..w, SupEpoch: w.SupEpoch + 1, SupUp: true, PendingRestartEpoch: 0, TakeoverIntentEpoch: w.PendingRestartEpoch, TakeoverWithIntent: w.TakeoverWithIntent || w.PendingRestartEpoch > 0}}","rule":"Pending restart intent is durable across a supervisor takeover: clearing it at takeover strands the dead child forever, and the new supervisor never restarts or re-registers it (law SuperviseDesign.StrategySurvivesTakeover; the machine VolatileRestartLostOnSupervisorTakeover is this fault).","killers":["models/fleet:law:SuperviseDesign.StrategySurvivesTakeover"]},
+    {"name":"fleet-supervise-model-follows-without-reregister","origin":"wf10 FLEET-SUPERVISE","file":"models/fleet/supervise.ergo","decl":"supNext","from":"\t\tSome{Value: SupWorld{..w, ChildUp: true, ChildEpoch: w.ChildEpoch + 1, PendingRestartEpoch: 0}}","to":"\t\tSome{Value: SupWorld{..w, ChildUp: true, ChildEpoch: w.ChildEpoch + 1, PendingRestartEpoch: 0, EdgeEpoch: w.ChildEpoch + 1, WatchRegEpoch: w.ChildEpoch + 1}}","rule":"The monitor edge follows a restarted child only on SupReregister: moving the edge and the watcher table at restart emits a notice for an epoch nobody registered (law SuperviseDesign.MonitorFollowsOnlyOnReregister; the machine ImplicitFollowNotifiesUnregisteredEpoch is this fault).","killers":["models/fleet:law:SuperviseDesign.MonitorFollowsOnlyOnReregister"]},
+    {"name":"fleet-supervise-model-notifies-watcher-twice","origin":"wf10 FLEET-SUPERVISE","file":"models/fleet/supervise.ergo","decl":"supNext","from":"\t\tif w.PendingNoticeEpoch == 0 || w.Recorded1 == w.PendingNoticeEpoch || w.WatchRegEpoch != w.PendingNoticeEpoch {","to":"\t\tif w.PendingNoticeEpoch == 0 || w.WatchRegEpoch != w.PendingNoticeEpoch {","rule":"Each watcher\u0027s durable Recorded epoch deduplicates its notice: without the recorded-epoch guard a watcher is notified twice for one epoch before the ack (law SuperviseDesign.EachMonitorNotifiedOnce).","killers":["models/fleet:law:SuperviseDesign.EachMonitorNotifiedOnce"]},
+    {"name":"fleet-alarm-model-ack-without-index","origin":"wf10 FLEET-ALARMS","file":"models/fleet/alarm.ergo","decl":"alarmNext","from":"\t\t} else if w.Phase != 2 {","to":"\t\t} else if false {","rule":"AckAlarmCommit acknowledges only after WriteAlarmIndex made the alarm durable (Phase 2): acknowledging the pending step lets an owner crash lose the alarm no later owner can read, so a committed alarm neither fires nor is cancelled (law AlarmDesign.CommittedAlarmFiresOrIsCancelled; the machine AlarmAfterCommit is this fault).","killers":["models/fleet:law:AlarmDesign.CommittedAlarmFiresOrIsCancelled"]},
+    {"name":"fleet-alarm-model-fire-ignores-epoch","origin":"wf10 FLEET-ALARMS","file":"models/fleet/alarm.ergo","decl":"alarmNext","from":"\t\t\tif !(owns || adopts) {","to":"\t\t\tif false {","rule":"FireAlarm fires only for a holder that owns the cell at the alarm's epoch or adopted the dead owner's committed alarm at the next epoch: without the epoch check an uncommitted epoch-1 alarm fires from epoch 2 (law AlarmDesign.StaleEpochAlarmIsNoOp; the machine UnfencedAlarmFire is this fault).","killers":["models/fleet:law:AlarmDesign.StaleEpochAlarmIsNoOp"]}
+  ]
+}

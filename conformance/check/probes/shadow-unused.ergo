@@ -1,0 +1,10 @@
+// out: outer
+type Fault {}
+func unused() fails Fault { return Fault }
+func main() needs Console {
+	let x = "outer"
+	if "a" == "a" {
+		let x2 = x
+		Console.Println("\(x2)")
+	}
+}

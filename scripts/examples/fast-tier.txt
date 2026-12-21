@@ -1,0 +1,77 @@
+# The example programs the gate's fast tier runs (gate-speed GS3). The full
+# tier runs every program tagged default. A program belongs here only while
+# a mutant ledger row (some testdata/mutants.json) names it as a killer,
+# examples:PROGRAM: a program no row names kills no mutant the fast tier
+# would miss without it (the unique-mutant rule, owner 2026-11-08).
+# scripts/residue's FastTierExamplesAreLedgerKillers checks each line.
+adventure
+bookmarks
+catalog
+cborpack
+cells
+chat
+counter-gui
+cron
+dash-gui
+deploys
+download
+draw-gui
+editor-gui
+events
+fetchpool
+fieldnotes
+task-board
+echo-chat
+counter-list
+runtime-faults
+domain-search
+scoped-engine
+canvas-scenes
+signup-form
+gallery
+address-routes
+stopwatch
+query-table
+transfers
+weather
+permit-wizard
+fluid-gallery
+gent
+jobq
+jobs
+jsonparse
+jsonv
+kmeans
+kvstore
+lease-sync
+logstat
+lookup
+lru
+lzpack
+mdhtml
+metrics
+pipeline
+raytrace
+regex
+respd
+routecli
+router
+stars-gui
+starter
+sudoku
+tidewalk-replay
+timetable
+todo-gui
+toktree
+tomlparse
+triage
+tui
+twig
+vt
+wire-config
+work
+stackvm
+tally-board
+objstore
+qualify
+board

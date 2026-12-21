@@ -1,0 +1,116 @@
+import strconv
+
+// Edited is an applied step whose statements in the program no longer
+// match what ran: Applied is the digest in the database's ledger and Now
+// is the digest of the step the program holds.
+type Edited { Name string, Applied string, Now string }
+
+// Ahead is a step recorded in the database's ledger that the program
+// does not hold.
+type Ahead { Name string }
+
+// Plan returns the steps not yet in applied, in the order of steps. It
+// fails Edited when an applied name's digest differs from its step in
+// steps, and Ahead when applied holds a name that steps does not.
+func Plan(applied []Applied, steps []Step) []Step fails Edited | Ahead {
+	let mut sums = Map[string, string]{}
+	for s in steps {
+		sums = sums.Put(s.Name, Sum(s))
+	}
+	let mut done = Map[string, bool]{}
+	for a in applied {
+		match sums.Get(a.Name) {
+		case None:
+			return Ahead{a.Name}
+		case Some as want:
+			if a.Sum != want.Value {
+				return Edited{Name: a.Name, Applied: a.Sum, Now: want.Value}
+			}
+			done = done.Put(a.Name, true)
+		}
+	}
+	let mut out = []Step{}
+	for s in steps {
+		match done.Get(s.Name) {
+		case None:
+			out = out.Append(s)
+		case Some:
+		}
+	}
+	out
+}
+
+// PlanIsTheUnappliedSuffix holds that Plan gives the unapplied suffix
+// for an applied prefix, fails Edited with the changed step's name when
+// one applied statement changes, and fails Ahead when the ledger holds
+// an extra applied name.
+law PlanIsTheUnappliedSuffix(seed int) {
+	let m = 2147483648
+	let mut x = (seed%m + m) % m
+	x = (x*1103515245 + 12345) % m
+	let n = 1 + x%5
+	let mut steps = []Step{}
+	for i in 0..n {
+		x = (x*1103515245 + 12345) % m
+		let tag = strconv.Itoa(i + 1)
+		let body = "CREATE TABLE t_" + tag + "_" + strconv.Itoa(x%97) + " (id INTEGER PRIMARY KEY)"
+		steps = steps.Append(Step{Name: "00" + tag + "_step", Stmts: []string{body}})
+	}
+	x = (x*1103515245 + 12345) % m
+	let prefix = x % (n + 1)
+	let mut applied = []Applied{}
+	for i in 0..prefix {
+		applied = applied.Append(Applied{Name: steps[i].Name, Sum: Sum(steps[i])})
+	}
+	let got = Plan(applied, steps) catch { case Edited | Ahead: return false }
+	if got.Len() != n-prefix {
+		return false
+	}
+	for i in 0..got.Len() {
+		if got[i] != steps[prefix+i] {
+			return false
+		}
+	}
+
+	x = (x*1103515245 + 12345) % m
+	let editCount = if prefix > 0 { prefix } else { 1 }
+	let editIdx = x % editCount
+	let mut editApplied = applied
+	if prefix == 0 {
+		editApplied = []Applied{Applied{Name: steps[0].Name, Sum: Sum(steps[0])}}
+	}
+	let mut editedSteps = []Step{}
+	for i, s in steps {
+		if i == editIdx {
+			editedSteps = editedSteps.Append(Step{Name: s.Name, Stmts: []string{s.Stmts[0] + " -- edited"}})
+		} else {
+			editedSteps = editedSteps.Append(s)
+		}
+	}
+	if !expectEdited(editApplied, editedSteps, steps[editIdx].Name, Sum(steps[editIdx]), Sum(editedSteps[editIdx])) {
+		return false
+	}
+
+	let aheadApplied = applied.Append(Applied{Name: "999_extra", Sum: "deadbeef"})
+	expectAhead(aheadApplied, steps, "999_extra")
+}
+
+func expectEdited(applied []Applied, steps []Step, name string, oldSum string, newSum string) bool {
+	let _ = Plan(applied, steps) catch {
+	case Edited as e:
+		return e.Name == name && e.Applied == oldSum && e.Now == newSum
+	case Ahead:
+		return false
+	}
+	false
+}
+
+func expectAhead(applied []Applied, steps []Step, name string) bool {
+	let _ = Plan(applied, steps) catch {
+	case Ahead as a:
+		return a.Name == name
+	case Edited:
+		return false
+	}
+	false
+}

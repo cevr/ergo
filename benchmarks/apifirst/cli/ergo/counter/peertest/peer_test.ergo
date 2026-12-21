@@ -1,0 +1,132 @@
+import os
+import rpc
+import testing
+import clibench/counter
+import clibench/counter/counterapi
+import clibench/counter/countercli
+
+type fixedCounter {} implements counter.Counter
+
+func Add(_ fixedCounter, entry counter.Entry) int fails counter.Negative {
+	if entry.N < 0 {
+		return counter.Negative{entry.N}
+	}
+	entry.N
+}
+
+func Get(_ fixedCounter, key string) int fails counter.Unknown {
+	if key == "" {
+		return counter.Unknown{key}
+	}
+	7
+}
+
+func isTransportOnAdd(p counterapi.CheckedClient, entry counter.Entry) bool {
+	let _ = counterapi.AddChecked(p, entry) catch {
+	case counter.Negative:
+		return false
+	case rpc.Transport:
+		return true
+	}
+	false
+}
+
+test CheckedClientRefusesWrongOperationAndOutsideRow {
+	let wrongOp = counterapi.NewCheckedClient(func(_ counterapi.Request) counterapi.Outcome fails rpc.Transport {
+		counterapi.Done{counterapi.GetReply{99}}
+	})
+	assert isTransportOnAdd(wrongOp, counter.Entry{Key: "a", N: 1})
+}
+
+test CheckedClientRefusesOutsideRow {
+	let outside = counterapi.NewCheckedClient(func(_ counterapi.Request) counterapi.Outcome fails rpc.Transport {
+		counterapi.Rejected{counterapi.Unknown{counter.Unknown{"a"}}}
+	})
+	assert isTransportOnAdd(outside, counter.Entry{Key: "a", N: 1})
+}
+
+test CheckedClientKeepsValidOutcomes {
+	let okPeer = counterapi.NewCheckedClient(func(r counterapi.Request) counterapi.Outcome fails rpc.Transport {
+		with context { counter.Counter: fixedCounter } { counterapi.Call(r) }
+	})
+	let sum = counterapi.AddChecked(okPeer, counter.Entry{Key: "a", N: 5}) catch {
+	case counter.Negative | rpc.Transport:
+		-1
+	}
+	assert sum == 5
+	let mut neg = false
+	let _ = counterapi.AddChecked(okPeer, counter.Entry{Key: "a", N: -2}) catch {
+	case counter.Negative as e:
+		neg = e.N == -2
+		0
+	case rpc.Transport:
+		0
+	}
+	assert neg
+}
+
+let allocCounts = context needs os.TestAmbient { testing.Allocs: testing.NewAllocCounter() }
+
+test DirectClientHasNoExtraAlloc {
+	let c = counterapi.NewClient(fixedCounter)
+	let entry = counter.Entry{Key: "a", N: 5}
+	let mut direct = 0
+	let mut viaClient = 0
+	let base = with allocCounts {
+		testing.Allocs.PerRun(64, func() {
+			direct = fixedCounter.Add(entry) catch { case counter.Negative: 0 }
+		})
+	}
+	let n = with allocCounts {
+		testing.Allocs.PerRun(64, func() {
+			viaClient = c.Add(entry) catch { case counter.Negative: 0 }
+		})
+	}
+	assert n <= base
+	assert direct == 5 && viaClient == 5
+}
+
+test PeerReplyKeepsTransportSeparate {
+	let read func(r countercli.Request, out countercli.Output) counterapi.Outcome fails rpc.Transport = countercli.Read
+	let add = counterapi.AddRequest{counter.Entry{Key: "abc", N: -3}}
+	let get = counterapi.GetRequest{"abc"}
+	let unknown = countercli.Output{Out: "{\"_tag\":\"Unknown\",\"key\":\"abc\"}\n", Err: "", Code: 1}
+	assert isTransport(read, add, countercli.Output{Out: "\"not an int\"\n", Err: "", Code: 0})
+	assert isTransport(read, add, unknown)
+	assert isTransport(read, add, countercli.Output{Out: "{\"_tag\":\"Negative\",\"n\":\"not an int\"}\n", Err: "", Code: 1})
+	assert isTransport(read, add, countercli.Output{Out: "{\"_tag\":\"Other\"}\n", Err: "", Code: 1})
+	assert isTransport(read, add, countercli.Output{Out: "", Err: "no answer\n", Code: 2})
+
+	assert hasOutcome(read, get, unknown, counterapi.Rejected{counterapi.Unknown{counter.Unknown{"abc"}}})
+	assert hasOutcome(read, add, countercli.Output{Out: "{\"_tag\":\"Negative\",\"n\":-3}\n", Err: "", Code: 1},
+		counterapi.Rejected{counterapi.Negative{counter.Negative{-3}}})
+	assert hasOutcome(read, get, countercli.Output{Out: "3\n", Err: "", Code: 0},
+		counterapi.Done{counterapi.GetReply{3}})
+}
+
+func hasOutcome(read func(r countercli.Request, out countercli.Output) counterapi.Outcome fails rpc.Transport, r countercli.Request, out countercli.Output, want counterapi.Outcome) bool {
+	let got = read(r, out) catch { case rpc.Transport: return false }
+	got == want
+}
+
+func isTransport(read func(r countercli.Request, out countercli.Output) counterapi.Outcome fails rpc.Transport, r countercli.Request, out countercli.Output) bool {
+	let _ = read(r, out) catch { case rpc.Transport: return true }
+	false
+}
+
+let peerCounts = context needs os.TestAmbient { testing.Allocs: testing.NewAllocCounter() }
+
+test PeerSuccessDoesNotBoxTheOutcome {
+	let read func(r countercli.Request, out countercli.Output) counterapi.Outcome fails rpc.Transport = countercli.Read
+	let r = counterapi.GetRequest{"abc"}
+	let out = countercli.Output{Out: "733\n", Err: "", Code: 0}
+	let want = counterapi.Done{counterapi.GetReply{733}}
+	let mut same = false
+	let n = with peerCounts {
+		testing.Allocs.PerRun(64, func() { same = hasOutcome(read, r, out, want) })
+	}
+	// The same checked reply cost four allocations before delivery became
+	// a failure row. The row must not introduce another success box.
+	assert n <= 4
+	assert same
+}

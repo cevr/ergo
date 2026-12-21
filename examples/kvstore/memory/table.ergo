@@ -1,0 +1,82 @@
+// Package memory holds Table, a kv.Store whose entries live in a map, and
+// Full, an fs.Writes provider of a disk with no space left, so a test of
+// the file store shows a failed write. The files a test reads and writes
+// are an fstest.Memory.
+
+import io
+import kvstore/kv
+import maps
+import option
+import pace
+import slices
+import strings
+import sync
+
+// Table is a kv.Store in memory. Its entries are in a sync.Ref, so every
+// copy of a Table is the same store: a Table bound in a context keeps its
+// entries from one call to the next. Its field is unexported: NewTable
+// makes one.
+type Table { entries sync.Ref[Map[string, string]] } implements kv.Store
+
+// NewTable is an empty Table.
+func NewTable() Table { Table{entries: sync.NewRef[Map[string, string]](Map[string, string]{})} }
+
+// Get is the value of key.
+func Get(t Table, key string) string fails kv.Missing | kv.Broken {
+	match t.entries.Get().Get(key) {
+	case option.Some[string] as v:
+		v.Value
+	case option.None:
+		kv.Missing{Key: key}
+	}
+}
+
+// Put makes key hold value.
+func Put(t Table, key string, value string) fails kv.Broken {
+	t.entries.Update() func(entries Map[string, string]) Map[string, string] { entries.Put(key, value) }
+}
+
+// Delete removes key.
+func Delete(t Table, key string) fails kv.Missing | kv.Broken {
+	let found = sync.Modify(t.entries) func(entries Map[string, string]) (bool, Map[string, string]) {
+		if entries.Get(key) == option.None {
+			return (false, entries)
+		}
+		(true, entries.Delete(key))
+	}
+	if !found {
+		return kv.Missing{Key: key}
+	}
+}
+
+// Keys is every key, sorted.
+func Keys(t Table) []string fails kv.Broken { slices.Sorted(maps.Keys(t.entries.Get())) }
+
+// Compact does nothing: a map holds no garbage.
+func Compact(_ Table) fails kv.Broken {}
+
+// ACopySharesTheEntries: a copy of a Table is the same store, so a put
+// through the copy is a get from the original. A failing call joins the
+// law's failure row, refuting the law (types.md, Laws 7).
+law ACopySharesTheEntries(key string, value string) {
+	let t = NewTable()
+	let copy = t
+	try copy.Put(key, value)
+	try t.Get(key) == value
+}
+
+// SessionPacesEachRequest: a session marks one pacing edge for each line
+// it answers, whatever the line answers (one line, several, none or a
+// refusal), so the pacing main chooses skips no request and never splits
+// one.
+law SessionPacesEachRequest(lines []string) {
+	let mut input = ""
+	for line in lines {
+		input = input + strings.ReplaceAll(line, "\n", " ") + "\n"
+	}
+	let c = pace.NewCounting()
+	with context { kv.Store: NewTable(), io.Stdin: io.NewInput(input), io.Stdout: io.NewRecorder(), pace.Pacing: c } {
+		try kv.Session()
+	}
+	c.Edges() == int64(lines.Len())
+}

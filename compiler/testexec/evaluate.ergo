@@ -1,0 +1,565 @@
+import compiler/check/bind
+import compiler/check/load
+import compiler/check/types
+import compiler/eval
+import compiler/syntax
+import compiler/testplan
+import option
+import strconv
+import strings
+
+// Undecided is an obligation of Package the evaluator does not decide,
+// by its verdict line's name ("" for the whole package), and why. bin/ergo
+// answers it with its compiled test binary; the self-hosted runner has no
+// compiled tier yet, so ergo test refuses the package with this, never a
+// verdict. Others is each further undecided obligation as "name: reason";
+// Decided is the verdict lines of the obligations the evaluator did decide
+// (bodies that ran), each marked EvaluatedMark.
+type Undecided { Package string, Name string, Reason string, Others []string, Decided string }
+
+// RefusalOf is the refusal of one obligation (name "" for the package) for
+// reason, with nothing else decided.
+func RefusalOf(pkg string, name string, reason string) Undecided {
+	Undecided{Package: pkg, Name: name, Reason: reason, Others: []string{}, Decided: ""}
+}
+
+// EvalSelection is the obligations an evaluated run answers, as the test
+// binary selects them: Law runs every run of the law of that title and no
+// test, Run the one test or law of that name (a law by its title); both
+// empty run all.
+type EvalSelection { Law string, Run string }
+
+// EvalPatterns is the -k/--filter, --skip and --skip-law regular expressions
+// of one run: Filter keeps a name its pattern matches (any match in the
+// qualified title or the "test Name"/"law Title" selection string), Skip
+// drops one it matches, and SkipLaw skips the law of that title with its
+// "skip law Title: --skip-law" line and skipped count; an empty pattern
+// constrains nothing.
+type EvalPatterns { Filter string, Skip string, SkipLaw string }
+
+// NoEvalPatterns is the patterns of a run with no -k, --skip or --skip-law.
+func NoEvalPatterns() EvalPatterns {
+	EvalPatterns{Filter: "", Skip: "", SkipLaw: ""}
+}
+
+// EvalAnswer is one package's `ergo test` answered by the evaluator: what
+// bin/ergo's evaluated tier prints (its verdict lines, each marked
+// EvaluatedMark, and its summary line), its error line, its exit, the
+// obligations whose bodies ran (a verdict that took evaluator steps) and
+// the verdicts reported, and Reach, ReachLines of the verdicts: `ergo test
+// --reach` prints it on stderr.
+type EvalAnswer { Stdout string, Stderr string, Exit int, Ran int, Reported int, Reach string }
+
+// EvaluatedMark ends each verdict line the evaluator computed, as bin/ergo
+// marks its evaluated tier's lines.
+func EvaluatedMark() string {
+	" (evaluated)"
+}
+
+// SelectsLine reports whether the verdict line name runs under sel and pats.
+func SelectsLine(sel EvalSelection, pats EvalPatterns, name string) bool {
+	let isLaw = strings.HasPrefix(name, "law ")
+	let mut title = if isLaw { name[4:name.Len()] } else { name }
+	if isLaw {
+		let sp = strings.Index(title, " ")
+		if sp >= 0 {
+			title = title[0:sp]
+		}
+	}
+	if sel.Law != "" && (!isLaw || title != sel.Law) {
+		return false
+	}
+	if isLaw && pats.SkipLaw != "" && title == pats.SkipLaw {
+		return false
+	}
+	let full = if isLaw { "law " + title } else { "test " + title }
+	if !patternMatchesLine(pats.Filter, title, full) {
+		return false
+	}
+	if pats.Skip != "" && patternMatchesLine(pats.Skip, title, full) {
+		return false
+	}
+	sel.Run == "" || title == sel.Run
+}
+
+// patternMatchesLine reports whether selection pattern pat matches title or
+// the selection string full, as the test binary's --filter and --skip do: the
+// text equals the title, or the regular expression matches anywhere in
+// either. An empty pattern matches every line.
+func patternMatchesLine(pat string, title string, full string) bool {
+	if pat == "" {
+		return true
+	}
+	let prog = testplan.CompileRegex("", pat) catch {
+	case testplan.PatternError:
+		return false
+	}
+	title == pat || testplan.MatchRegex(prog, title) || testplan.MatchRegex(prog, full)
+}
+
+// TestBudget is the evaluated tier's budget, bin/ergo's
+// (internal/stage0/eval.DefaultBudget): a million steps, depth 1024, 64 MiB,
+// a hundred cases a property.
+func TestBudget() eval.Budget {
+	eval.Budget{Steps: uint64(1000000), Depth: uint32(1024), Bytes: uint64(67108864), CaseLimit: uint32(100)}
+}
+
+func verdictName(prog eval.Program, fnIdx uint32) string {
+	let fm = prog.Fns[int(fnIdx)]
+	if fm.Kind != eval.FnKindLaw {
+		return fm.Name
+	}
+	let (lidx, has) = eval.FindLawMetaIndex(prog.Witnesses, fnIdx)
+	if has {
+		return prog.Witnesses.LawQualified[int(lidx)]
+	}
+	"law " + fm.Name
+}
+
+func pkgIndexOf(prog eval.Program, pkgPath string) int {
+	for i, p in prog.PkgPaths {
+		if p == pkgPath {
+			return i
+		}
+	}
+	-1
+}
+
+// EvaluatePackage answers `ergo test` for the package pkgPath of prog from
+// the evaluator: its tests, then its laws, each selected by sel, run under
+// TestBudget at seed, with replay lines naming source. want is the verdict
+// names the package declares under sel (its discovered obligations); the
+// evaluator must report exactly those, each decided, or the package is
+// Undecided. stored is each obligation's ergo.cases tapes by verdict name,
+// replayed before its seeded draws.
+func EvaluatePackage(prog mut eval.Program, pkgPath string, want []string, sel EvalSelection, pats EvalPatterns, seed uint64, source string, stored Map[string, []eval.StoredCase]) EvalAnswer fails Undecided {
+	EvaluatePackageStates(prog, pkgPath, want, sel, pats, seed, source, stored, 0)
+}
+
+// EvaluatePackageStates is EvaluatePackage with --states: a machine law
+// searches at most states states when states > 0, else machinelawsStates.
+func EvaluatePackageStates(prog mut eval.Program, pkgPath string, want []string, sel EvalSelection, pats EvalPatterns, seed uint64, source string, stored Map[string, []eval.StoredCase], states int) EvalAnswer fails Undecided {
+	let at = pkgIndexOf(*prog, pkgPath)
+	if at < 0 {
+		return RefusalOf(pkgPath, "", "the evaluator did not load the package")
+	}
+	let pkgIdx = uint32(at)
+	// The tested package is the root eval's printers read (argumentQualifier:
+	// its types print bare, another package's qualified, as stage 0 prints
+	// them). RootPkg is per evaluation: ergo test compiles one program and
+	// evaluates its targets one at a time (test_cmd.ergo's loop), so each sets
+	// its own here; a parallel loop must give each evaluation its own program.
+	prog.RootPkg = pkgIdx
+	let noSkip = EvalPatterns{Filter: pats.Filter, Skip: pats.Skip, SkipLaw: ""}
+	let mut ordered = []uint32{}
+	let mut skipAt = []int{}
+	let mut skipLines = []string{}
+	for kind in []uint8{eval.FnKindTest, eval.FnKindLaw} {
+		for i, fm in (*prog).Fns {
+			if fm.Pkg != pkgIdx || fm.Kind != kind {
+				continue
+			}
+			let vName = verdictName(*prog, uint32(i))
+			if SelectsLine(sel, pats, vName) {
+				ordered = ordered.Append(uint32(i))
+			} else if kind == eval.FnKindLaw && pats.SkipLaw != "" && SelectsLine(sel, noSkip, vName) {
+				skipAt = skipAt.Append(ordered.Len())
+				skipLines = skipLines.Append("skip law " + pats.SkipLaw + ": --skip-law")
+			}
+		}
+	}
+	let mut wanted = Map[string, bool]{}
+	for w in want {
+		wanted[w] = true
+	}
+	let budget = TestBudget()
+	// Every obligation has its own budget, TestBudget whole (stage 0's
+	// OwnBudgets): a law's verdict must not depend on how many laws stand
+	// before it in its package, and bin/ergo-self has no compiled tier
+	// behind it to decide what a shared package pool would leave undecided.
+	let mut cfg = eval.DefaultLawRunConfig(budget, seed)
+	cfg.Source = source
+	cfg.CaseLimit = budget.CaseLimit
+	cfg.StoredCases = stored
+	cfg.RunRewrites = true
+	let mut results = []eval.LawVerdict{}
+	let mut hasLicence = false
+	let mut seen = Map[string, bool]{}
+	let mut ran = 0
+	let mut undecided = []string{}
+	let mut firstName = ""
+	let mut firstWhy = ""
+	let mut skipResAt = []int{}
+	let mut nextSkip = 0
+	for ordIdx, fnIdx in ordered {
+		for nextSkip < skipAt.Len() && skipAt[nextSkip] <= ordIdx {
+			skipResAt = skipResAt.Append(results.Len())
+			nextSkip = nextSkip + 1
+		}
+		let lv = eval.RunPropertyTarget(prog, (*prog).Witnesses, (*prog).RefSpecs, fnIdx, cfg)
+		if lv.Steps > uint64(0) {
+			ran = ran + 1
+		}
+		let mut why = ""
+		let isLicence = lv.Evidence == "validated" || lv.Evidence == "refuted" || lv.Evidence == "skipped" || (lv.Evidence == "tested" && lv.Status == eval.StatusIncomplete)
+		if isLicence {
+			if wanted.Get(lv.Name) == option.None {
+				why = "the evaluator runs an obligation the package does not declare under that name"
+			}
+		} else if lv.Status != eval.StatusPassed && lv.Status != eval.StatusRefuted && (lv.Status != eval.StatusDefect || eval.DefectStopsRun(lv) || eval.OwnGap(lv)) {
+			why = eval.StatusName(lv.Status) + ": " + (if lv.Reason != "" { lv.Reason } else { lv.Message })
+			if lv.Site.File != "" {
+				why = why + " at " + lv.Site.File + ":" + strconv.Itoa(int(lv.Site.Line)) + ":" + strconv.Itoa(int(lv.Site.Col))
+			}
+		} else if wanted.Get(lv.Name) == option.None {
+			why = "the evaluator runs an obligation the package does not declare under that name"
+		} else {
+			let (_, hasLine) = eval.FormatVerdictLine(lv, source)
+			if !hasLine {
+				why = "the evaluator has no verdict line for it (" + eval.StatusName(lv.Status) + ", evidence \"" + lv.Evidence + "\")"
+			}
+		}
+		if why != "" {
+			if undecided.Len() == 0 {
+				firstName = lv.Name
+				firstWhy = why
+			}
+			undecided = undecided.Append(lv.Name + ": " + why)
+			continue
+		}
+		if isLicence {
+			hasLicence = true
+		}
+		seen[lv.Name] = true
+		results = results.Append(lv)
+	}
+	for nextSkip < skipAt.Len() {
+		skipResAt = skipResAt.Append(results.Len())
+		nextSkip = nextSkip + 1
+	}
+	let mut decided = []machinelawsOutcome{}
+	let pless = providerlessOf(*prog, pkgIdx)
+	let mut noted = []string{}
+	for w in want {
+		if seen.Get(w) == option.None && !undecidedNamed(undecided, w) {
+			if pless.Get(w) != option.None {
+				noted = noted.Append(w)
+				continue
+			}
+			// A machine's law is decided on its graph (machinelaws.ergo).
+			let m = machinelawsDecide(prog, pkgIdx, w, source, budget, if states > 0 { states } else { machinelawsStates }, seed)
+			if m.Decided {
+				decided = decided.Append(m)
+				continue
+			}
+			if undecided.Len() == 0 {
+				firstName = w
+				firstWhy = m.Why
+			}
+			undecided = undecided.Append(w + ": " + m.Why)
+		}
+	}
+	if results.Len() == 0 && decided.Len() == 0 && undecided.Len() > 0 {
+		return Undecided{Package: pkgPath, Name: firstName, Reason: firstWhy, Others: undecided[1:undecided.Len()], Decided: providerlessWeave("", want, noted, pless)}
+	}
+	let (lines0, stderr0, exit0, ok) = if results.Len() == 0 && skipLines.Len() > 0 && decided.Len() == 0 {
+		([]string{"PASS (0 tests)"}, "", 0, true)
+	} else if results.Len() == 0 && decided.Len() > 0 {
+		([]string{""}, "", 0, true)
+	} else if hasLicence {
+		formatResultsWithLicence(results, source)
+	} else {
+		eval.FormatSummary(results, source)
+	}
+	if !ok {
+		return RefusalOf(pkgPath, "", "the evaluator has no verdict line for an obligation")
+	}
+	let (lines, stderr, exit) = if decided.Len() == 0 { (lines0, stderr0, exit0) } else { machinelawsFold(lines0, results, decided) }
+	let mut b = strings.NewBuilder()
+	let mut sIdx = 0
+	for i, line in lines {
+		if i < lines.Len()-1 || undecided.Len() == 0 {
+			for sIdx < skipResAt.Len() && skipResAt[sIdx] <= i {
+				b.WriteString(skipLines[sIdx] + "\n")
+				sIdx = sIdx + 1
+			}
+		}
+		if i == lines.Len()-1 {
+			for m in decided {
+				b.WriteString(m.Text + "\n")
+			}
+			if undecided.Len() == 0 {
+				let sumLine = if skipLines.Len() > 0 && strings.HasSuffix(line, ")") {
+					line[0:line.Len()-1] + ", " + strconv.Itoa(skipLines.Len()) + " skipped)"
+				} else {
+					line
+				}
+				b.WriteString(sumLine + "\n")
+			}
+			break
+		}
+		let nl = strings.Index(line, "\n")
+		if nl < 0 {
+			b.WriteString(line + EvaluatedMark() + "\n")
+		} else {
+			b.WriteString(line[0:nl] + EvaluatedMark() + line[nl:line.Len()] + "\n")
+		}
+	}
+	if undecided.Len() > 0 {
+		return Undecided{Package: pkgPath, Name: firstName, Reason: firstWhy, Others: undecided[1:undecided.Len()], Decided: providerlessWeave(b.String(), want, noted, pless)}
+	}
+	EvalAnswer{Stdout: providerlessWeave(b.String(), want, noted, pless), Stderr: if stderr != "" { stderr + "\n" } else { "" }, Exit: exit, Ran: ran + decided.Len(), Reported: results.Len() + decided.Len(), Reach: ReachLines(pkgPath, results)}
+}
+
+// formatResultsWithLicence formats results when one or more are licence runs, reporting their word and run.
+func formatResultsWithLicence(results []eval.LawVerdict, source string) ([]string, string, int, bool) {
+	let mut lines = []string{}
+	let mut failed = 0
+	let mut defected = false
+	for r in results {
+		let isLicence = r.Evidence == "validated" || r.Evidence == "refuted" || r.Evidence == "skipped" || (r.Evidence == "tested" && r.Status == eval.StatusIncomplete)
+		let mut line = ""
+		if isLicence {
+			let by = if r.Evidence == "skipped" { "" } else { "eval" }
+			line = FormatLicenceVerdictLine(r.Name, r.Evidence, by, r.Reason, r.CasesRun)
+		} else {
+			let (l, decided) = eval.FormatVerdictLine(r, source)
+			if !decided {
+				return ([]string{}, "", 0, false)
+			}
+			line = l
+		}
+		lines = lines.Append(line)
+		if r.Status != eval.StatusPassed {
+			failed = failed + 1
+		}
+		defected = defected || r.Status == eval.StatusDefect
+	}
+	let n = strconv.Itoa(results.Len())
+	if failed > 0 {
+		let k = strconv.Itoa(failed)
+		lines = lines.Append("FAIL (" + k + " of " + n + " tests)")
+		return (lines, "error: " + k + " of " + n + " tests failed", if defected { 2 } else { 1 }, true)
+	}
+	lines = lines.Append("PASS (" + n + " tests)")
+	(lines, "", 0, true)
+}
+
+// ReachLines is one line for each law of results that ran a case: "reach
+// N of M <package> <verdict name>", N its cases that reached the claim (its
+// body's last expression ran, or the case refuted it) of the M it ran.
+func ReachLines(pkgPath string, results []eval.LawVerdict) string {
+	let mut b = strings.NewBuilder()
+	for lv in results {
+		if lv.Kind == "law" && lv.CasesRun > uint32(0) {
+			b.WriteString("reach " + strconv.Itoa(int(lv.CasesReached)) + " of " + strconv.Itoa(int(lv.CasesRun)) + " " + pkgPath + " " + lv.Name + "\n")
+		}
+	}
+	b.String()
+}
+
+func undecidedNamed(undecided []string, name string) bool {
+	for u in undecided {
+		if strings.HasPrefix(u, name+": ") {
+			return true
+		}
+	}
+	false
+}
+
+func evaluateSource(src string, want []string, sel EvalSelection) EvalAnswer fails Undecided {
+	let unit = load.Unit{
+		Tab:   load.TablesOf("", ""),
+		Files: []bind.File{bind.File{Name: "p.ergo", Parsed: syntax.Parse(src)}},
+		Paths: []string{"p.ergo"},
+		Path:  "main",
+		Dir:   ".",
+	}
+	let (prog0, errs) = eval.CompileProgram(load.LoadAll([]load.Unit{unit}, []types.Iface{}, 1))
+	if errs.Len() > 0 {
+		return RefusalOf("main", "", errs[0].Reason)
+	}
+	let mut prog = prog0
+	try EvaluatePackage(&prog, "main", want, sel, NoEvalPatterns(), uint64(1), "", Map[string, []eval.StoredCase]{})
+}
+
+// TestedPackageTypesPrintBare: a failed assert of a package that is not
+// the last one loaded (another package imports it) prints the package's own
+// types bare, as stage 0 prints them, because its evaluation is the root
+// eval's printers qualify against. Mutant: testexec-root-not-the-tested-package.
+law TestedPackageTypesPrintBare(n uint8) {
+	let a = strconv.Itoa(int(n))
+	let b = strconv.Itoa(int(n) + 1)
+	let lib = load.Unit{
+		Tab:   load.TablesOf("", "@pkg lib lib 1\n"),
+		Files: []bind.File{bind.File{Name: "lib.ergo", Parsed: syntax.Parse("type Leaf { N int }\n\ntest T {\n\tassert Leaf{N: " + a + "} == Leaf{N: " + b + "}\n}\n")}},
+		Paths: []string{"lib.ergo"},
+		Path:  "lib",
+		Dir:   "lib",
+	}
+	let main = load.Unit{
+		Tab:   load.TablesOf("", ""),
+		Files: []bind.File{bind.File{Name: "p.ergo", Parsed: syntax.Parse("import lib\n\nfunc F() lib.Leaf { lib.Leaf{N: 0} }\n")}},
+		Paths: []string{"p.ergo"},
+		Path:  "main",
+		Dir:   ".",
+	}
+	let (prog0, _) = eval.CompileProgram(load.LoadAll([]load.Unit{lib, main}, []types.Iface{}, 1))
+	let mut prog = prog0
+	let got = EvaluatePackage(&prog, "lib", []string{"T"}, EvalSelection{Law: "", Run: ""}, NoEvalPatterns(), uint64(1), "", Map[string, []eval.StoredCase]{}) catch {
+	case Undecided:
+		return false
+	}
+	strings.Contains(got.Stdout, "left Leaf{N: "+a+"}, right Leaf{N: "+b+"}")
+}
+
+// ReportedVerdictsRan: every verdict an evaluated run reports is a body
+// the evaluator ran (it took steps), and an assert's verdict is the
+// comparison's: a test asserting got == expect fails exactly when they
+// differ, with left and right on its line.
+law ReportedVerdictsRan(got uint8, expect uint8, withLaw bool) {
+	let lawSrc = if withLaw { "\nlaw Reflexive(x uint8) {\n\tx == x\n}\n" } else { "" }
+	let src = "func v() uint8 {\n\tuint8(" + strconv.Itoa(int(got)) + ")\n}\n\ntest Compares {\n\tassert v() == uint8(" + strconv.Itoa(int(expect)) + ")\n}\n" + lawSrc
+	let want = if withLaw { []string{"Compares", "law Reflexive"} } else { []string{"Compares"} }
+	let a = evaluateSource(src, want, EvalSelection{Law: "", Run: ""}) catch {
+	case Undecided:
+		return false
+	}
+	let failed = strings.Contains(a.Stdout, "FAIL Compares: ")
+		a.Reported == want.Len() && a.Ran == a.Reported && failed == (got != expect) && (a.Exit == 1) == (got != expect) &&
+		(got == expect || strings.Contains(a.Stdout, "left "+strconv.Itoa(int(got))+", right "+strconv.Itoa(int(expect))))
+}
+
+// AVerdictDoesNotDependOnTheLawsBeforeIt: law B's verdict is the same when
+// it runs alone and when it runs after law A, which spends most of a
+// budget (about 600,000 steps; B about 400,000 or 480,000), since every
+// obligation has its own budget. Mutant: testexec-obligations-share-a-pool.
+law AVerdictDoesNotDependOnTheLawsBeforeIt(longer bool) {
+	let spend = "func spend(k int) int {\n\tlet mut s = 0\n\tfor i in 0..k {\n\t\ts = s + i\n\t}\n\ts\n}\n\n"
+	let lawA = "law A() {\n\tspend(75000) >= 0\n}\n\n"
+	let lawB = "law B() {\n\tspend(" + (if longer { "60000" } else { "50000" }) + ") >= 0\n}\n"
+	let alone = evaluateVerdictOf(spend+lawB, []string{"law B"}, "law B")
+	let after = evaluateVerdictOf(spend+lawA+lawB, []string{"law A", "law B"}, "law B")
+	alone != "" && alone == after
+}
+
+// evaluateVerdictOf is the line of src's evaluated run that names name, or
+// why the run left it undecided.
+func evaluateVerdictOf(src string, want []string, name string) string {
+	let a = evaluateSource(src, want, EvalSelection{Law: "", Run: ""}) catch {
+	case Undecided as u:
+		return "undecided " + u.Name + ": " + u.Reason
+	}
+	for line in strings.Split(a.Stdout, "\n") {
+		if strings.Contains(line, name+" ") {
+			return line
+		}
+	}
+	""
+}
+
+// SelectedRunReportsOnlyTheSelection: --run reports the one obligation it
+// names and runs no other body.
+law SelectedRunReportsOnlyTheSelection(pickLaw bool) {
+	let src = "test Alpha {\n\tassert 1 == 1\n}\n\nlaw Beta(x bool) {\n\tx == x\n}\n"
+	let sel = EvalSelection{Law: "", Run: if pickLaw { "Beta" } else { "Alpha" }}
+	let want = if pickLaw { []string{"law Beta"} } else { []string{"Alpha"} }
+	let a = evaluateSource(src, want, sel) catch { case Undecided: return false }
+	a.Reported == 1 && a.Ran == 1 && strings.Contains(a.Stdout, "PASS (1 tests)")
+}
+
+test UndeclaredOrUndecidedIsRefused {
+	let src = "test Alpha {\n\tassert 1 == 1\n}\n"
+	let _ = evaluateSource(src, []string{"Alpha", "Gamma"}, EvalSelection{Law: "", Run: ""}) catch {
+	case Undecided as u:
+		assert u.Name == "Gamma" && u.Others.Len() == 0
+		assert u.Decided == "ok Alpha (evaluated)\n"
+		return
+	}
+	assert false
+}
+
+// BodyDefectIsolatesAndReportsSite: a test whose body defects is a FAIL
+// verdict naming the faulting expression's site, the later tests and laws
+// run and are reported, and the run exits 2; a defect while the package
+// initializes leaves the package undecided.
+test BodyDefectIsolatesAndReportsSite {
+	let src = "test First {\n\tlet xs = []int{}\n\tassert xs[1] == 0\n}\n\ntest Second {\n\tassert 1 == 1\n}\n\ntest Third {\n\tassert 1 == 2\n}\n\nlaw Fourth(x bool) {\n\tx == x\n}\n"
+	let a = evaluateSource(src, []string{"First", "Second", "Third", "law Fourth"}, EvalSelection{Law: "", Run: ""}) catch { case Undecided: EvalAnswer{Stdout: "", Stderr: "", Exit: -1, Ran: 0, Reported: 0, Reach: ""} }
+	assert a.Exit == 2 && a.Reported == 4 && a.Ran == 4
+	assert strings.HasPrefix(a.Stdout, "FAIL First: defect: runtime error: index out of range [1] with length 0 at p.ergo:3:9 (evaluated)\nok Second (evaluated)\nFAIL Third: ")
+	assert strings.HasSuffix(a.Stdout, "FAIL (2 of 4 tests)\n")
+	let initSrc = "let bad = []int{}[1]\n\ntest First {\n\tassert bad == 0\n}\n"
+	let _ = evaluateSource(initSrc, []string{"First"}, EvalSelection{Law: "", Run: ""}) catch {
+	case Undecided as u:
+		assert u.Name == "First"
+		return
+	}
+	assert false
+}
+
+// EvaluatedNextTakesTheDecisionsState: inside a package whose
+// "ergo:alias" stubs re-export the prelude's decisions (std/machines), a
+// type pattern over a stub matches the prelude decision the value holds,
+// so Next takes Enter's, Stay's, Emit's and Tell's Next, Ignore, Reject
+// and Done keep the state, and each decision takes its own arm (wf10,
+// 2026-12-13: Enter's, Stay's, Emit's and Tell's arms fell through to
+// Ignore's, which bound every value, and machines.NextTakesItsState was
+// refuted evaluated).
+test EvaluatedNextTakesTheDecisionsState {
+	let stubs = "// ergo:alias Enter\ntype Enter {}\n\n// ergo:alias Stay\ntype Stay {}\n\n// ergo:alias Emit\ntype Emit {}\n\n// ergo:alias Ignore\ntype Ignore {}\n\n// ergo:alias Reject\ntype Reject {}\n\n// ergo:alias Done\ntype Done {}\n\n// ergo:alias Tell\ntype Tell {}\n\n// ergo:alias Decision\ntype Decision {}\n\n"
+	let next = "func Next[S, O](s S, d Decision[S, O]) S {\n\tmatch d {\n\tcase Enter[S] as e:\n\t\te.Next\n\tcase Stay[S] as st:\n\t\tst.Next\n\tcase Emit[S, O] as em:\n\t\tem.Next\n\tcase Tell[S, O] as tl:\n\t\ttl.Next\n\tcase Ignore:\n\t\ts\n\tcase Reject:\n\t\ts\n\tcase Done[O]:\n\t\ts\n\t}\n}\n\nfunc Arm[S, O](d Decision[S, O]) int {\n\tmatch d {\n\tcase Enter[S]:\n\t\t0\n\tcase Stay[S]:\n\t\t1\n\tcase Emit[S, O]:\n\t\t2\n\tcase Tell[S, O]:\n\t\t3\n\tcase Ignore:\n\t\t4\n\tcase Reject:\n\t\t5\n\tcase Done[O]:\n\t\t6\n\t}\n}\n\n"
+	let cases = []string{"Enter[int]{Next: 1}", "Stay[int]{Next: 1}", "Emit[int, int]{Next: 1, Output: 2}", "Tell[int, int]{Next: 1, Output: 2}", "Ignore", "Reject", "Done[int]{Output: 2}"}
+	let mut tests = ""
+	let mut want = []string{}
+	for i in 0..cases.Len() {
+		let expect = if i < 4 { "1" } else { "5" }
+		tests = tests + "test D" + strconv.Itoa(i) + " {\n\tassert Next[int, int](5, " + cases[i] + ") == " + expect + "\n\tassert Arm[int, int](" + cases[i] + ") == " + strconv.Itoa(i) + "\n}\n\n"
+		want = want.Append("D" + strconv.Itoa(i))
+	}
+	let a = evaluateOverPrelude(decisionPrelude, stubs+next+tests, want) catch { case Undecided as u: EvalAnswer{Stdout: u.Reason, Stderr: "", Exit: -1, Ran: 0, Reported: 0, Reach: ""} }
+	assert a.Stdout == "ok D0 (evaluated)\nok D1 (evaluated)\nok D2 (evaluated)\nok D3 (evaluated)\nok D4 (evaluated)\nok D5 (evaluated)\nok D6 (evaluated)\nPASS (7 tests)\n"
+}
+
+// decisionPrelude is the prelude's decisions as std/prelude.ergo
+// declares them, the targets of std/machines' alias stubs.
+let decisionPrelude = "type Enter[S] { Next S }\n\ntype Stay[S] { Next S }\n\ntype Emit[S, O] { Next S, Output O }\n\ntype Ignore {}\n\ntype Reject {}\n\ntype Done[O] { Output O }\n\ntype Tell[S, O] { Next S, Output O }\n\ntype Decision[S, O] = Enter[S] | Stay[S] | Emit[S, O] | Ignore | Reject | Done[O] | Tell[S, O]\n"
+
+// evaluateOverPrelude is evaluateSource over a program whose prelude
+// package declares preludeSrc: the package main reads the prelude's
+// names from its tables (load.Prelude), as a checked std package does.
+func evaluateOverPrelude(preludeSrc string, src string, want []string) EvalAnswer fails Undecided {
+	let opt = load.Unit{Tab: load.TablesOf("", "@pkg option option 1\n"), Files: []bind.File{bind.File{Name: "option.ergo", Parsed: syntax.Parse("type Some[T own] { Value T }\n\ntype None {}\n\ntype Option[T own] = Some[T] | None\n")}}, Paths: []string{"option.ergo"}, Path: "option", Dir: "option"}
+	let pre = load.Unit{Tab: load.TablesOf("", "@pkg prelude prelude 1\n"), Files: []bind.File{bind.File{Name: "prelude.ergo", Parsed: syntax.Parse(preludeSrc)}}, Paths: []string{"prelude.ergo"}, Path: "prelude", Dir: "prelude"}
+	let (ext, foreign) = load.Prelude(load.LoadAll([]load.Unit{opt, pre}, []types.Iface{}, 1))
+	let unit = load.Unit{Tab: load.Tables{Ext: ext, Foreign: foreign, PkgName: "main", PkgPath: "main"}, Files: []bind.File{bind.File{Name: "p.ergo", Parsed: syntax.Parse(src)}}, Paths: []string{"p.ergo"}, Path: "main", Dir: "."}
+	let (prog0, errs) = eval.CompileProgram(load.LoadAll([]load.Unit{opt, pre, unit}, []types.Iface{}, 1))
+	if errs.Len() > 0 {
+		return RefusalOf("main", "", errs[0].Reason)
+	}
+	let mut prog = prog0
+	try EvaluatePackage(&prog, "main", want, EvalSelection{Law: "", Run: ""}, NoEvalPatterns(), uint64(1), "", Map[string, []eval.StoredCase]{})
+}
+
+// AnEvaluatorGapIsUndecided: an evaluator own-gap (today an extern with no
+// evaluator native) reports Undecided without halting later tests, while
+// genuine user defects (an out-of-bounds slice index) still FAIL. A call on
+// a provider bound by `with context` is evaluated now, not a gap.
+// Mutant: testexec-own-gap-is-a-fail.
+law AnEvaluatorGapIsUndecided(which uint8) {
+	let kind = which % uint8(2)
+	if kind == uint8(0) {
+		let src = "extern go strings.ToUpper func up(s string) string\n\ntest UnimplExtern {\n\tassert up(\"a\") == \"A\"\n}\n\ntest After {\n\tassert 1 == 1\n}\n"
+		let _ = evaluateSource(src, []string{"UnimplExtern", "After"}, EvalSelection{Law: "", Run: ""}) catch {
+		case Undecided as u:
+			return u.Name == "UnimplExtern" && strings.Contains(u.Reason, "the evaluator has no native for extern main.up") && u.Others.Len() == 0 && u.Decided == "ok After (evaluated)\n"
+		}
+		return false
+	}
+	let src = "test BadSlice {\n\tlet xs = []int{}\n\tassert xs[1] == 0\n}\n\ntest After {\n\tassert 1 == 1\n}\n"
+	let a = evaluateSource(src, []string{"BadSlice", "After"}, EvalSelection{Law: "", Run: ""}) catch {
+	case Undecided:
+		return false
+	}
+	a.Exit == 2 && a.Reported == 2 && a.Ran == 2 && strings.Contains(a.Stdout, "FAIL BadSlice: defect: ") && strings.Contains(a.Stdout, "ok After (evaluated)\n") && strings.Contains(a.Stdout, "FAIL (1 of 2 tests)")
+}

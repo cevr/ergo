@@ -1,0 +1,34 @@
+// Handle's tests run over a memory.Table, with no socket. ergo test
+// runs the laws that take an deploys.Store here, with a memory.Table.
+
+import deploys/memory
+import deploys/deploys
+import option
+
+let jsonHeaders = []Header{Header{Name: "Content-Type", Value: "application/json; charset=utf-8"}}
+
+// call is Handle of method, path and body, with a JSON content type.
+func call(method string, path string, body string) Response needs deploys.Store {
+	Handle(Request{Method: method, Path: path, Headers: jsonHeaders, Body: body})
+}
+
+// line is the status and body of r, one line.
+func line(r Response) string { "\(r.Status) \(r.Body)" }
+
+test EachFailureHasItsStatus {
+	with context { deploys.Store: memory.NewTable() } {
+		assert line(call("POST", "/deploys", "{\"service\":")) == "400 {\"error\":\"the body is not JSON: the text ends before a value at byte 11\"}"
+		assert line(call("POST", "/deploys", "[]")) == "422 {\"error\":\"is not an object\",\"field\":\"body\"}"
+		assert line(call("POST", "/deploys", "{\"service\":\"web\",\"units\":[{\"image\":\"app\",\"replicas\":1.5,\"mem\":1}]}")) == "422 {\"error\":\"is not an integer\",\"field\":\"units[0].replicas\"}"
+		assert line(call("POST", "/deploys", "{\"service\":\"web\",\"units\":[]}")) == "422 {\"error\":\"a deploy has at least one unit\",\"field\":\"units\"}"
+		assert line(call("GET", "/deploys/dep-7", "")) == "404 {\"error\":\"no deploy dep-7\"}"
+		assert line(call("GET", "/users", "")) == "404 {\"error\":\"no route GET /users\"}"
+		let wrong = call("DELETE", "/deploys", "")
+		assert line(wrong) == "405 {\"error\":\"DELETE is not allowed here\"}"
+		assert HeaderOf(wrong.Headers, "Allow") == option.Some[string]{Value: "GET, POST"}
+		let text = Handle(Request{Method: "POST", Path: "/deploys", Headers: []Header{Header{Name: "content-type", Value: "text/plain"}}, Body: "{}"})
+		assert line(text) == "415 {\"error\":\"the body is text/plain, not application/json\"}"
+		let _ = call("POST", "/deploys", "{\"service\":\"web\",\"units\":[{\"image\":\"app\",\"replicas\":1,\"mem\":1}]}")
+		assert line(call("POST", "/deploys/dep-1/release", "")) == "409 {\"error\":\"deploy dep-1 is pending and cannot release\"}"
+	}
+}

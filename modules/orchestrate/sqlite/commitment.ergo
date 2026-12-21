@@ -1,0 +1,32 @@
+import github.com/cevr/ergo/modules/orchestrate/orchestrate
+import json
+import option
+import sql
+
+// applyMoveSQL projects the move a log entry carries, as orchestrate.Apply folds it: a commitment set, release or reopen (a reopen also drops the commitment's close); a queue replace's revision is read from the log itself.
+func applyMoveSQL(entry orchestrate.LedgerEvent) fails orchestrate.StoreFailed needs sql.Tx {
+	match orchestrate.MoveOf(entry) {
+	case option.Some[orchestrate.LedgerMove] as m:
+		match m.Value {
+		case orchestrate.CommitmentWasSet as e:
+			match e.Title {
+			case json.Present[string] as t:
+				let _ = try execTx("UPDATE commitments SET title = ? WHERE id = ?", []sql.Value{sql.Text{t.Value}, sql.Text{e.ID}})
+			case json.Absent:
+			}
+			match e.Meta {
+			case json.Present[string] as mt:
+				let _ = try execTx("UPDATE commitments SET meta_json = ? WHERE id = ?", []sql.Value{sql.Text{mt.Value}, sql.Text{e.ID}})
+			case json.Absent:
+			}
+			let _ = try execTx("UPDATE commitments SET updated_at = ? WHERE id = ?", []sql.Value{sql.Text{entry.CreatedAt}, sql.Text{e.ID}})
+		case orchestrate.CommitmentWasReleased as e:
+			let _ = try execTx("UPDATE commitments SET status = 'open', owner = NULL, lane = NULL, updated_at = ? WHERE id = ?", []sql.Value{sql.Text{entry.CreatedAt}, sql.Text{e.ID}})
+		case orchestrate.CommitmentWasReopened as e:
+			let _ = try execTx("UPDATE commitments SET status = 'open', owner = NULL, lane = NULL, decision_note = NULL, updated_at = ? WHERE id = ?", []sql.Value{sql.Text{entry.CreatedAt}, sql.Text{e.ID}})
+			let _ = try execTx("DELETE FROM closes WHERE kind = 'commitment' AND key = ?", []sql.Value{sql.Text{e.ID}})
+		case orchestrate.QueueWasReplaced:
+		}
+	case option.None:
+	}
+}

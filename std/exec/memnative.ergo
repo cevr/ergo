@@ -1,0 +1,1119 @@
+import option
+import queue
+import slices
+import sync
+import task
+
+// The pure-Ergo virtual terminal and pipe store behind sync.Ref: the
+// in-memory twin of runtime/v1/exec's MemSessions (NewMemorySessions)
+// for the terminal and pipe descriptors it allocates. Its semantics are
+// Go's, read off exec_pty_mem.go: descriptors number from 100 and are
+// never reused, a virtual PTY starts at 24x80 and buffers what is
+// written to it (a slave no process has attached, so written bytes are
+// readable, as Go's ptyWrite gives with slaveOf nil), closing the last
+// reference sets its EOF, and a virtual pipe is an unbounded byte buffer
+// whose read end fails writes and whose write end fails reads. Reads
+// here are the ready snapshot: the buffered bytes, or "" at EOF; Go's
+// reads block until then, so the law below only asks Go to read when
+// this store says bytes or EOF are ready. Closed descriptors stay in
+// the table marked closed (Go deletes them), which every operation
+// here refuses exactly as Go refuses the absent entry. Process
+// sessions (Spawn, StartWithPTY and their pipes) are not modelled: no
+// operation here attaches a slave, so echo never drops a write.
+
+let memKindPTY = 1
+let memKindPipeRead = 2
+let memKindPipeWrite = 3
+let memKindPipeDuplex = 4
+
+// memPTYState is one virtual terminal: its window size, the bytes
+// written and not yet read, whether an attached slave echoes them back,
+// its reference count, and whether the slave has closed.
+type memPTYState { Ws Winsize, Buf string, Echo bool, SlaveAttached bool, Refs int, Eof bool }
+
+// memPipeState is one virtual pipe: the bytes written and not yet read
+// and how many read and write ends are open on it.
+type memPipeState { Buf string, ReadRefs int, WriteRefs int }
+
+// memFDEntry is one descriptor: its kind, whether it is closed, and the
+// index of the PTY or pipe state it shares with its duplicates.
+type memFDEntry { Kind int, Closed bool, Pty int, Pipe int }
+
+// memBodyState is the whole store: the next descriptor number, the FD
+// table, and the PTY and pipe states descriptors share.
+type memBodyState { NextFD int, Fds Map[int, memFDEntry], Ptys []memPTYState, Pipes []memPipeState }
+
+// memBody is the store and the table of detached processes; copies
+// share their Refs, as handles of one MemSessions share its maps. It is
+// the native body of the extern type memSessions (std/native.externs):
+// its methods are the lowercased operations below.
+type memBody { state sync.Ref[memBodyState], procs memDetachedTable }
+
+// newMemBody is an empty store, numbering descriptors from 100 as
+// ExecNewMemSessions does, whose process table knows no program.
+func newMemBody() memBody {
+	memBody{state: sync.NewRef[memBodyState](memBodyState{NextFD: 100, Fds: Map[int, memFDEntry]{}, Ptys: []memPTYState{}, Pipes: []memPipeState{}}), procs: newMemDetachedTable([]string{})}
+}
+
+// memOpenPTY allocates a virtual PTY and gives its descriptor number.
+func memOpenPTY(b memBody) int {
+	let mut s = b.state.Get()
+	let fd = s.NextFD
+	let mut ptys = s.Ptys
+	let pi = ptys.Len()
+	ptys = ptys.Append(memPTYState{Ws: Winsize{Rows: 24, Cols: 80, XPixels: 0, YPixels: 0}, Buf: "", Echo: false, SlaveAttached: false, Refs: 1, Eof: false})
+	let mut fds = s.Fds
+	fds[fd] = memFDEntry{Kind: memKindPTY, Closed: false, Pty: pi, Pipe: -1}
+	s = memBodyState{NextFD: fd + 1, Fds: fds, Ptys: ptys, Pipes: s.Pipes}
+	b.state.Set(s)
+	fd
+}
+
+// memOpenPipe allocates a connected virtual pipe pair and gives the
+// read and write descriptor numbers.
+func memNewPipe(b memBody) (int, int) {
+	let mut s = b.state.Get()
+	let rfd = s.NextFD
+	let wfd = rfd + 1
+	let mut pipes = s.Pipes
+	let pi = pipes.Len()
+	pipes = pipes.Append(memPipeState{Buf: "", ReadRefs: 1, WriteRefs: 1})
+	let mut fds = s.Fds
+	fds[rfd] = memFDEntry{Kind: memKindPipeRead, Closed: false, Pty: -1, Pipe: pi}
+	fds[wfd] = memFDEntry{Kind: memKindPipeWrite, Closed: false, Pty: -1, Pipe: pi}
+	s = memBodyState{NextFD: wfd + 1, Fds: fds, Ptys: s.Ptys, Pipes: pipes}
+	b.state.Set(s)
+	(rfd, wfd)
+}
+
+// memReattachPTY duplicates the virtual PTY descriptor fd, failing as
+// Go's ReattachPTY does on a missing, closed or non-PTY descriptor.
+func memReattachPTY(b memBody, fd int) int fails Failed {
+	let mut s = b.state.Get()
+	match s.Fds.Get(fd) {
+	case option.None:
+		fail Failed{Name: "pty", Reason: "invalid or closed PTY descriptor"}
+	case option.Some[memFDEntry] as hit:
+		let e = hit.Value
+		if e.Closed || e.Kind != memKindPTY || e.Pty < 0 {
+			fail Failed{Name: "pty", Reason: "invalid or closed PTY descriptor"}
+		}
+		let mut ptys = s.Ptys
+		let mut st = ptys[e.Pty]
+		st.Refs = st.Refs + 1
+		ptys[e.Pty] = st
+		let nfd = s.NextFD
+		let mut fds = s.Fds
+		fds[nfd] = memFDEntry{Kind: memKindPTY, Closed: false, Pty: e.Pty, Pipe: -1}
+		s = memBodyState{NextFD: nfd + 1, Fds: fds, Ptys: ptys, Pipes: s.Pipes}
+		b.state.Set(s)
+		nfd
+	}
+}
+
+// memReattachPipe duplicates a virtual pipe descriptor fd (either
+// end), failing as Go's ReattachPipe does on a missing, closed or PTY
+// descriptor.
+func memReattachPipe(b memBody, fd int) int fails Failed {
+	let mut s = b.state.Get()
+	match s.Fds.Get(fd) {
+	case option.None:
+		fail Failed{Name: "pipe", Reason: "invalid or closed pipe descriptor"}
+	case option.Some[memFDEntry] as hit:
+		let e = hit.Value
+		if e.Closed || e.Kind == memKindPTY || e.Pipe < 0 {
+			fail Failed{Name: "pipe", Reason: "invalid or closed pipe descriptor"}
+		}
+		let mut pipes = s.Pipes
+		let mut st = pipes[e.Pipe]
+		if e.Kind == memKindPipeRead {
+			st.ReadRefs = st.ReadRefs + 1
+		}
+		if e.Kind == memKindPipeWrite {
+			st.WriteRefs = st.WriteRefs + 1
+		}
+		if e.Kind == memKindPipeDuplex {
+			st.ReadRefs = st.ReadRefs + 1
+			st.WriteRefs = st.WriteRefs + 1
+		}
+		pipes[e.Pipe] = st
+		let nfd = s.NextFD
+		let mut fds = s.Fds
+		fds[nfd] = memFDEntry{Kind: e.Kind, Closed: false, Pty: -1, Pipe: e.Pipe}
+		s = memBodyState{NextFD: nfd + 1, Fds: fds, Ptys: s.Ptys, Pipes: pipes}
+		b.state.Set(s)
+		nfd
+	}
+}
+
+// memCloseFD closes descriptor fd: idempotent, and a second close does
+// nothing, as Go's closeFD. A PTY's last close sets its EOF; a pipe
+// end's close drops its reference count.
+func memCloseFD(b memBody, fd int) {
+	let mut s = b.state.Get()
+	match s.Fds.Get(fd) {
+	case option.None:
+	case option.Some[memFDEntry] as hit:
+		let mut e = hit.Value
+		if e.Closed {
+			return
+		}
+		e.Closed = true
+		let mut fds = s.Fds
+		fds[fd] = e
+		s = memBodyState{NextFD: s.NextFD, Fds: fds, Ptys: s.Ptys, Pipes: s.Pipes}
+		if e.Kind == memKindPTY && e.Pty >= 0 {
+			let mut ptys = s.Ptys
+			let mut st = ptys[e.Pty]
+			st.Refs = st.Refs - 1
+			if st.Refs <= 0 {
+				st.Eof = true
+			}
+			ptys[e.Pty] = st
+			s = memBodyState{NextFD: s.NextFD, Fds: fds, Ptys: ptys, Pipes: s.Pipes}
+		}
+		if e.Kind != memKindPTY && e.Pipe >= 0 {
+			let mut pipes = s.Pipes
+			let mut st = pipes[e.Pipe]
+			if e.Kind == memKindPipeRead {
+				st.ReadRefs = st.ReadRefs - 1
+			}
+			if e.Kind == memKindPipeWrite {
+				st.WriteRefs = st.WriteRefs - 1
+			}
+			if e.Kind == memKindPipeDuplex {
+				st.ReadRefs = st.ReadRefs - 1
+				st.WriteRefs = st.WriteRefs - 1
+			}
+			pipes[e.Pipe] = st
+			s = memBodyState{NextFD: s.NextFD, Fds: fds, Ptys: s.Ptys, Pipes: pipes}
+		}
+		b.state.Set(s)
+	}
+}
+
+// memPTYSize reads fd's window size, failing as Go's ptySize does on a
+// closed or non-PTY descriptor.
+func memPTYSize(b memBody, fd int) Winsize fails Failed {
+	let s = b.state.Get()
+	match s.Fds.Get(fd) {
+	case option.None:
+		fail Failed{Name: "pty", Reason: "PTY is closed"}
+	case option.Some[memFDEntry] as hit:
+		let e = hit.Value
+		if e.Closed || e.Kind != memKindPTY || e.Pty < 0 {
+			fail Failed{Name: "pty", Reason: "PTY is closed"}
+		}
+		s.Ptys[e.Pty].Ws
+	}
+}
+
+// memPTYResize sets fd's window size. The bounds check comes first, as
+// Go's PTY.Resize checks before the closed handle.
+func memPTYResize(b memBody, fd int, ws Winsize) fails Failed {
+	if !ValidWinsize(ws) {
+		fail Failed{Name: "pty", Reason: "invalid terminal window size"}
+	}
+	let mut s = b.state.Get()
+	match s.Fds.Get(fd) {
+	case option.None:
+		fail Failed{Name: "pty", Reason: "PTY is closed"}
+	case option.Some[memFDEntry] as hit:
+		let e = hit.Value
+		if e.Closed || e.Kind != memKindPTY || e.Pty < 0 {
+			fail Failed{Name: "pty", Reason: "PTY is closed"}
+		}
+		let mut ptys = s.Ptys
+		let mut st = ptys[e.Pty]
+		st.Ws = ws
+		ptys[e.Pty] = st
+		s = memBodyState{NextFD: s.NextFD, Fds: s.Fds, Ptys: ptys, Pipes: s.Pipes}
+		b.state.Set(s)
+	}
+}
+
+// memPTYWrite appends data to fd's buffer when the terminal echoes or
+// no slave is attached (here always), failing on a closed descriptor
+// or, once every reference is closed, as Go's ptyWrite does at EOF.
+func memPTYWrite(b memBody, fd int, data string) fails Failed {
+	let mut s = b.state.Get()
+	match s.Fds.Get(fd) {
+	case option.None:
+		fail Failed{Name: "pty", Reason: "PTY is closed"}
+	case option.Some[memFDEntry] as hit:
+		let e = hit.Value
+		if e.Closed || e.Kind != memKindPTY || e.Pty < 0 {
+			fail Failed{Name: "pty", Reason: "PTY is closed"}
+		}
+		let mut ptys = s.Ptys
+		let mut st = ptys[e.Pty]
+		if st.Eof {
+			fail Failed{Name: "pty", Reason: "PTY slave has closed"}
+		}
+		if st.Echo || !st.SlaveAttached {
+			st.Buf = st.Buf + data
+			ptys[e.Pty] = st
+			s = memBodyState{NextFD: s.NextFD, Fds: s.Fds, Ptys: ptys, Pipes: s.Pipes}
+			b.state.Set(s)
+		}
+	}
+}
+
+// memPTYRead gives fd's buffered bytes and empties the buffer, or ""
+// at EOF; on an open terminal with nothing buffered it gives "" (the
+// ready snapshot Go's blocking read would wait past).
+func memPTYRead(b memBody, fd int) string fails Failed {
+	let mut s = b.state.Get()
+	match s.Fds.Get(fd) {
+	case option.None:
+		fail Failed{Name: "pty", Reason: "PTY is closed"}
+	case option.Some[memFDEntry] as hit:
+		let e = hit.Value
+		if e.Closed || e.Kind != memKindPTY || e.Pty < 0 {
+			fail Failed{Name: "pty", Reason: "PTY is closed"}
+		}
+		let mut ptys = s.Ptys
+		let mut st = ptys[e.Pty]
+		let out = st.Buf
+		st.Buf = ""
+		ptys[e.Pty] = st
+		s = memBodyState{NextFD: s.NextFD, Fds: s.Fds, Ptys: ptys, Pipes: s.Pipes}
+		b.state.Set(s)
+		out
+	}
+}
+
+// memPTYCanRead reports whether a Go read on fd would return at once:
+// bytes buffered, or EOF.
+func memPTYCanRead(b memBody, fd int) bool {
+	let s = b.state.Get()
+	match s.Fds.Get(fd) {
+	case option.None:
+		false
+	case option.Some[memFDEntry] as hit:
+		let e = hit.Value
+		!e.Closed && e.Kind == memKindPTY && e.Pty >= 0 && (s.Ptys[e.Pty].Buf != "" || s.Ptys[e.Pty].Eof)
+	}
+}
+
+// memPipeWrite appends data to fd's pipe, failing as Go's pipeWrite
+// does: a read end is read-only, and with no read end open the pipe is
+// broken.
+func memPipeWrite(b memBody, fd int, data string) fails Failed {
+	let mut s = b.state.Get()
+	match s.Fds.Get(fd) {
+	case option.None:
+		fail Failed{Name: "pipe", Reason: "pipe is closed"}
+	case option.Some[memFDEntry] as hit:
+		let e = hit.Value
+		if e.Closed || e.Kind == memKindPTY || e.Pipe < 0 {
+			fail Failed{Name: "pipe", Reason: "pipe is closed"}
+		}
+		if e.Kind == memKindPipeRead {
+			fail Failed{Name: "pipe", Reason: "pipe descriptor is read-only"}
+		}
+		let mut pipes = s.Pipes
+		let mut st = pipes[e.Pipe]
+		if st.ReadRefs <= 0 {
+			fail Failed{Name: "pipe", Reason: "broken pipe"}
+		}
+		st.Buf = st.Buf + data
+		pipes[e.Pipe] = st
+		s = memBodyState{NextFD: s.NextFD, Fds: s.Fds, Ptys: s.Ptys, Pipes: pipes}
+		b.state.Set(s)
+	}
+}
+
+// memPipeRead gives fd's buffered bytes and empties the buffer, or ""
+// when every write end is closed; failing as Go's pipeRead does on a
+// write-only or closed descriptor.
+func memPipeRead(b memBody, fd int) string fails Failed {
+	let mut s = b.state.Get()
+	match s.Fds.Get(fd) {
+	case option.None:
+		fail Failed{Name: "pipe", Reason: "pipe is closed"}
+	case option.Some[memFDEntry] as hit:
+		let e = hit.Value
+		if e.Closed || e.Kind == memKindPTY || e.Pipe < 0 {
+			fail Failed{Name: "pipe", Reason: "pipe is closed"}
+		}
+		if e.Kind == memKindPipeWrite {
+			fail Failed{Name: "pipe", Reason: "pipe descriptor is write-only"}
+		}
+		let mut pipes = s.Pipes
+		let mut st = pipes[e.Pipe]
+		let out = st.Buf
+		st.Buf = ""
+		pipes[e.Pipe] = st
+		s = memBodyState{NextFD: s.NextFD, Fds: s.Fds, Ptys: s.Ptys, Pipes: pipes}
+		b.state.Set(s)
+		out
+	}
+}
+
+// memPipeCanRead reports whether a Go read on fd would return at once:
+// bytes buffered, or every write end closed.
+func memPipeCanRead(b memBody, fd int) bool {
+	let s = b.state.Get()
+	match s.Fds.Get(fd) {
+	case option.None:
+		false
+	case option.Some[memFDEntry] as hit:
+		let e = hit.Value
+		!e.Closed && e.Kind != memKindPTY && e.Kind != memKindPipeWrite && e.Pipe >= 0 && (s.Pipes[e.Pipe].Buf != "" || s.Pipes[e.Pipe].WriteRefs <= 0)
+	}
+}
+
+// memCode encodes an operation's outcome as "ok" or the failure's name
+// and reason, so a law compares pure and Go answers as one string.
+func memCode(ok bool, name string, reason string) string {
+	if ok {
+		"ok"
+	} else {
+		name + "|" + reason
+	}
+}
+
+func ptyResizeStep(cur own option.Option[PTY], ws Winsize) (option.Option[PTY], string) {
+	match cur {
+	case option.Some[PTY]{Value: h}:
+		let c = goPTYResizeCode(h, ws)
+		(option.Some[PTY]{Value: h}, c)
+	case option.None:
+		(option.None, "none")
+	}
+}
+
+func ptySizeStep(cur own option.Option[PTY]) (option.Option[PTY], string) {
+	match cur {
+	case option.Some[PTY]{Value: h}:
+		let c = goPTYSizeCode(h)
+		(option.Some[PTY]{Value: h}, c)
+	case option.None:
+		(option.None, "none")
+	}
+}
+
+func ptyWriteStep(cur own option.Option[PTY], data string) (option.Option[PTY], string) {
+	match cur {
+	case option.Some[PTY]{Value: h}:
+		let c = goPTYWriteCode(h, data)
+		(option.Some[PTY]{Value: h}, c)
+	case option.None:
+		(option.None, "none")
+	}
+}
+
+func ptyReadStep(cur own option.Option[PTY]) (option.Option[PTY], string) {
+	match cur {
+	case option.Some[PTY]{Value: h}:
+		let c = goPTYReadCode(h)
+		(option.Some[PTY]{Value: h}, c)
+	case option.None:
+		(option.None, "none")
+	}
+}
+
+func pipeWriteStep(cur own option.Option[Pipe], data string) (option.Option[Pipe], string) {
+	match cur {
+	case option.Some[Pipe]{Value: p}:
+		let c = goPipeWriteCode(p, data)
+		(option.Some[Pipe]{Value: p}, c)
+	case option.None:
+		(option.None, "none")
+	}
+}
+
+func pipeReadStep(cur own option.Option[Pipe]) (option.Option[Pipe], string) {
+	match cur {
+	case option.Some[Pipe]{Value: p}:
+		let c = goPipeReadCode(p)
+		(option.Some[Pipe]{Value: p}, c)
+	case option.None:
+		(option.None, "none")
+	}
+}
+
+func goPTYResizeCode(h PTY, ws Winsize) string {
+	h.Resize(ws) catch {
+	case Failed as f:
+		return memCode(false, f.Name, f.Reason)
+	case Unsupported:
+		return "other"
+	}
+	"ok"
+}
+
+func memResizeCode(b memBody, fd int, ws Winsize) string {
+	memPTYResize(b, fd, ws) catch {
+	case Failed as f:
+		return memCode(false, f.Name, f.Reason)
+	}
+	"ok"
+}
+
+func goPTYSizeCode(h PTY) string {
+	let ws = h.Size() catch {
+	case Failed as f:
+		return memCode(false, f.Name, f.Reason)
+	case Unsupported:
+		return "other"
+	}
+	"ok|\(ws.Rows),\(ws.Cols),\(ws.XPixels),\(ws.YPixels)"
+}
+
+func memSizeCode(b memBody, fd int) string {
+	let ws = memPTYSize(b, fd) catch {
+	case Failed as f:
+		return memCode(false, f.Name, f.Reason)
+	}
+	"ok|\(ws.Rows),\(ws.Cols),\(ws.XPixels),\(ws.YPixels)"
+}
+
+func goPTYWriteCode(h PTY, data string) string {
+	h.Write(data) catch {
+	case Failed as f:
+		return memCode(false, f.Name, f.Reason)
+	case Unsupported:
+		return "other"
+	}
+	"ok"
+}
+
+func memWriteCode(b memBody, fd int, data string) string {
+	memPTYWrite(b, fd, data) catch {
+	case Failed as f:
+		return memCode(false, f.Name, f.Reason)
+	}
+	"ok"
+}
+
+func goPTYReadCode(h PTY) string {
+	let text = h.Read() catch {
+	case Failed as f:
+		return memCode(false, f.Name, f.Reason)
+	case Unsupported:
+		return "other"
+	}
+	"ok|" + text
+}
+
+func memPTYReadCode(b memBody, fd int) string {
+	let text = memPTYRead(b, fd) catch {
+	case Failed as f:
+		return memCode(false, f.Name, f.Reason)
+	}
+	"ok|" + text
+}
+
+func goPipeWriteCode(p Pipe, data string) string {
+	p.Write(data) catch {
+	case Failed as f:
+		return memCode(false, f.Name, f.Reason)
+	case Unsupported:
+		return "other"
+	}
+	"ok"
+}
+
+func memPipeWriteCode(b memBody, fd int, data string) string {
+	memPipeWrite(b, fd, data) catch {
+	case Failed as f:
+		return memCode(false, f.Name, f.Reason)
+	}
+	"ok"
+}
+
+func goPipeReadCode(p Pipe) string {
+	let text = p.Read() catch {
+	case Failed as f:
+		return memCode(false, f.Name, f.Reason)
+	case Unsupported:
+		return "other"
+	}
+	"ok|" + text
+}
+
+func memPipeReadCode(b memBody, fd int) string {
+	let text = memPipeRead(b, fd) catch {
+	case Failed as f:
+		return memCode(false, f.Name, f.Reason)
+	}
+	"ok|" + text
+}
+
+func goReattachPTY(m MemorySessions, fd int) (string, option.Option[PTY]) {
+	let p = m.ReattachPTY(fd) catch {
+	case Failed as f:
+		return (memCode(false, f.Name, f.Reason), option.None)
+	case Denied, Unsupported:
+		return ("other", option.None)
+	}
+	("ok|\(p.Fd())", option.Some[PTY]{Value: p})
+}
+
+func memReattachPTYCode(b memBody, fd int) (string, int) {
+	let nfd = memReattachPTY(b, fd) catch {
+	case Failed as f:
+		return (memCode(false, f.Name, f.Reason), -1)
+	}
+	("ok|\(nfd)", nfd)
+}
+
+func goReattachPipe(m MemorySessions, fd int) (string, option.Option[Pipe]) {
+	let p = m.ReattachPipe(fd) catch {
+	case Failed as f:
+		return (memCode(false, f.Name, f.Reason), option.None)
+	case Denied, Unsupported:
+		return ("other", option.None)
+	}
+	("ok|\(p.Fd())", option.Some[Pipe]{Value: p})
+}
+
+func memReattachPipeCode(b memBody, fd int) (string, int) {
+	let nfd = memReattachPipe(b, fd) catch {
+	case Failed as f:
+		return (memCode(false, f.Name, f.Reason), -1)
+	}
+	("ok|\(nfd)", nfd)
+}
+
+// MemTerminalsAndPipesAgreeWithGo: each drawn step (openPTY, resize,
+// write, read, close, openPipe, reattachPTY, reattachPipe) run on the
+// pure memBody and on Go's NewMemorySessions gives the same result and
+// the same failure name and reason. A fixed preamble closes a PTY and
+// a pipe end and reattaches both closed descriptors, so that step is
+// always drawn. Reads are asked of Go only when the pure store says
+// bytes or EOF are ready (Go's read would otherwise block); a read on
+// a closed handle fails at once on both sides and is compared.
+// MemTerminalsAndPipesAgreeWithGo: each drawn step (openPTY, resize,
+// write, read, close, openPipe, reattachPTY, reattachPipe) run on the
+// pure memBody and on Go's NewMemorySessions gives the same result and
+// the same failure name and reason. The law keeps one current PTY and
+// one current pipe pair (a fresh open closes the previous one on both
+// sides), which is every descriptor this store or Go can hand a step:
+// an open descriptor to operate on, a just-closed one to reattach, and
+// one that was never allocated. A fixed preamble closes a PTY and a
+// pipe end and reattaches both closed descriptors, so that step is
+// always drawn. Reads are asked of Go only when the pure store says
+// bytes or EOF are ready (Go's read would otherwise block); a read on
+// a closed descriptor fails at once on both sides and is compared.
+law MemTerminalsAndPipesAgreeWithGo(ops []uint8) {
+	let pure = newMemBody()
+	let goM = NewMemorySessions([]string{})
+	let mut curPTY Option[PTY] = option.None
+	let mut curPTYFd = -1
+	let mut closedPTYFd = -1
+	let mut curR Option[Pipe] = option.None
+	let mut curRFd = -1
+	let mut curW Option[Pipe] = option.None
+	let mut curWFd = -1
+	let mut closedPipeFd = -1
+	let pfd0 = memOpenPTY(pure)
+	let gp0 = goM.OpenPTY() catch {
+	case Failed, Denied, Unsupported:
+		return false
+	}
+	if gp0.Fd() != pfd0 {
+		return false
+	}
+	gp0.Close()
+	memCloseFD(pure, pfd0)
+	closedPTYFd = pfd0
+	let (pc0, _) = memReattachPTYCode(pure, pfd0)
+	let (gc0, go0) = goReattachPTY(goM, pfd0)
+	if pc0 != gc0 {
+		match go0 {
+		case option.Some[PTY]{Value: hp}:
+			hp.Close()
+		case option.None:
+		}
+		return false
+	}
+	match go0 {
+	case option.Some[PTY]{Value: hp}:
+		hp.Close()
+	case option.None:
+	}
+	let (prfd, pwfd) = memNewPipe(pure)
+	let (grfd, gwfd) = goM.OpenPipe() catch {
+	case Failed, Denied, Unsupported:
+		return false
+	}
+	if grfd.Fd() != prfd || gwfd.Fd() != pwfd {
+		return false
+	}
+	grfd.Close()
+	memCloseFD(pure, prfd)
+	closedPipeFd = prfd
+	let (pc1, _) = memReattachPipeCode(pure, prfd)
+	let (gc1, go1) = goReattachPipe(goM, prfd)
+	if pc1 != gc1 {
+		match go1 {
+		case option.Some[Pipe]{Value: hp}:
+			hp.Close()
+		case option.None:
+		}
+		gwfd.Close()
+		return false
+	}
+	match go1 {
+	case option.Some[Pipe]{Value: hp}:
+		hp.Close()
+	case option.None:
+	}
+	gwfd.Close()
+	memCloseFD(pure, pwfd)
+	for b in ops {
+		let n = int(b)
+		let kind = n % 11
+		let pick = n / 11
+		if kind == 0 {
+			match curPTY {
+			case option.Some[PTY]{Value: h}:
+				h.Close()
+				memCloseFD(pure, curPTYFd)
+				closedPTYFd = curPTYFd
+			case option.None:
+			}
+			curPTY = option.None
+			curPTYFd = -1
+			let pfd = memOpenPTY(pure)
+			let gp = goM.OpenPTY() catch {
+			case Failed, Denied, Unsupported:
+				return false
+			}
+			if gp.Fd() != pfd {
+				return false
+			}
+			curPTY = option.Some[PTY]{Value: gp}
+			curPTYFd = pfd
+		}
+		if kind == 1 && curPTYFd >= 0 {
+			let ws = Winsize{Rows: (pick % 9) - 1, Cols: (n % 7) - 1, XPixels: pick % 3, YPixels: 0}
+			let (next1, gc) = ptyResizeStep(curPTY, ws)
+			curPTY = next1
+			if gc != memResizeCode(pure, curPTYFd, ws) {
+				return false
+			}
+			let (next2, gs) = ptySizeStep(curPTY)
+			curPTY = next2
+			if gs != memSizeCode(pure, curPTYFd) {
+				return false
+			}
+		}
+		if kind == 2 && curPTYFd >= 0 {
+			let data = "w\(pick % 10)"
+			let (next, gc) = ptyWriteStep(curPTY, data)
+			curPTY = next
+			if gc != memWriteCode(pure, curPTYFd, data) {
+				return false
+			}
+		}
+		if kind == 3 && curPTYFd >= 0 {
+			if memPTYCanRead(pure, curPTYFd) {
+				let (next, gc) = ptyReadStep(curPTY)
+				curPTY = next
+				if gc != memPTYReadCode(pure, curPTYFd) {
+					return false
+				}
+			}
+		}
+		if kind == 4 && curPTYFd >= 0 {
+			match curPTY {
+			case option.Some[PTY]{Value: h}:
+				h.Close()
+			case option.None:
+			}
+			memCloseFD(pure, curPTYFd)
+			closedPTYFd = curPTYFd
+			curPTY = option.None
+			curPTYFd = -1
+		}
+		if kind == 5 {
+			match curR {
+			case option.Some[Pipe]{Value: p}:
+				p.Close()
+			case option.None:
+			}
+			match curW {
+			case option.Some[Pipe]{Value: p}:
+				p.Close()
+			case option.None:
+			}
+			if curRFd >= 0 {
+				memCloseFD(pure, curRFd)
+				closedPipeFd = curRFd
+			}
+			if curWFd >= 0 {
+				memCloseFD(pure, curWFd)
+			}
+			curR = option.None
+			curW = option.None
+			curRFd = -1
+			curWFd = -1
+			let (pr, pw) = memNewPipe(pure)
+			let (gr, gw) = goM.OpenPipe() catch {
+			case Failed, Denied, Unsupported:
+				return false
+			}
+			if gr.Fd() != pr || gw.Fd() != pw {
+				return false
+			}
+			curR = option.Some[Pipe]{Value: gr}
+			curRFd = pr
+			curW = option.Some[Pipe]{Value: gw}
+			curWFd = pw
+		}
+		if kind == 6 {
+			let sel = pick % 3
+			let fd = if sel == 0 && curPTYFd >= 0 {
+				curPTYFd
+			} else if sel == 1 && closedPTYFd >= 0 {
+				closedPTYFd
+			} else {
+				900 + (pick % 50)
+			}
+			let (gc, gp) = goReattachPTY(goM, fd)
+			let (pc, pfd) = memReattachPTYCode(pure, fd)
+			if gc != pc {
+				match gp {
+				case option.Some[PTY]{Value: hp}:
+					hp.Close()
+				case option.None:
+				}
+				return false
+			}
+			match gp {
+			case option.Some[PTY]{Value: hp}:
+				match curPTY {
+				case option.Some[PTY]{Value: h}:
+					h.Close()
+					memCloseFD(pure, curPTYFd)
+					closedPTYFd = curPTYFd
+				case option.None:
+				}
+				curPTY = option.Some[PTY]{Value: hp}
+				curPTYFd = pfd
+			case option.None:
+			}
+		}
+		if kind == 7 {
+			let sel = pick % 4
+			let fd = if sel == 0 && curRFd >= 0 {
+				curRFd
+			} else if sel == 1 && curWFd >= 0 {
+				curWFd
+			} else if sel == 2 && closedPipeFd >= 0 {
+				closedPipeFd
+			} else {
+				900 + (pick % 50)
+			}
+			let (gc, gp) = goReattachPipe(goM, fd)
+			let (pc, pfd) = memReattachPipeCode(pure, fd)
+			if gc != pc {
+				match gp {
+				case option.Some[Pipe]{Value: hp}:
+					hp.Close()
+				case option.None:
+				}
+				return false
+			}
+			match gp {
+			case option.Some[Pipe]{Value: hp}:
+				if sel == 1 {
+					match curW {
+					case option.Some[Pipe]{Value: p}:
+						p.Close()
+						memCloseFD(pure, curWFd)
+						closedPipeFd = curWFd
+					case option.None:
+					}
+					curW = option.Some[Pipe]{Value: hp}
+					curWFd = pfd
+				} else {
+					match curR {
+					case option.Some[Pipe]{Value: p}:
+						p.Close()
+						memCloseFD(pure, curRFd)
+						closedPipeFd = curRFd
+					case option.None:
+					}
+					curR = option.Some[Pipe]{Value: hp}
+					curRFd = pfd
+				}
+			case option.None:
+			}
+		}
+		if kind == 8 {
+			let data = "p\(pick % 10)"
+			if pick%2 == 0 && curRFd >= 0 {
+				let (next, gc) = pipeWriteStep(curR, data)
+				curR = next
+				if gc != memPipeWriteCode(pure, curRFd, data) {
+					return false
+				}
+			}
+			if pick%2 == 1 && curWFd >= 0 {
+				let (next, gc) = pipeWriteStep(curW, data)
+				curW = next
+				if gc != memPipeWriteCode(pure, curWFd, data) {
+					return false
+				}
+			}
+		}
+		if kind == 9 {
+			if pick%2 == 0 && curRFd >= 0 && memPipeCanRead(pure, curRFd) {
+				let (next, gc) = pipeReadStep(curR)
+				curR = next
+				if gc != memPipeReadCode(pure, curRFd) {
+					return false
+				}
+			}
+			if pick%2 == 1 && curWFd >= 0 && memPipeCanRead(pure, curWFd) {
+				let (next, gc) = pipeReadStep(curW)
+				curW = next
+				if gc != memPipeReadCode(pure, curWFd) {
+					return false
+				}
+			}
+		}
+		if kind == 10 {
+			if pick%2 == 0 && curRFd >= 0 {
+				match curR {
+				case option.Some[Pipe]{Value: p}:
+					p.Close()
+				case option.None:
+				}
+				memCloseFD(pure, curRFd)
+				closedPipeFd = curRFd
+				curR = option.None
+				curRFd = -1
+			}
+			if pick%2 == 1 && curWFd >= 0 {
+				match curW {
+				case option.Some[Pipe]{Value: p}:
+					p.Close()
+				case option.None:
+				}
+				memCloseFD(pure, curWFd)
+				closedPipeFd = curWFd
+				curW = option.None
+				curWFd = -1
+			}
+		}
+	}
+	true
+}
+
+// The detached processes of memBody, the native body of memSessions'
+// process operations and of ExecMemPollDetached and ExecMemWaitDetached
+// (exec_pty_mem.go), case by case:
+//   - Spawn fails NotFound for a program the sessions were not built with
+//     (an empty name is none), then Failed when either sink is ToCaller,
+//     then Failed (toItself) when Stdout is ToStdout; else it gives the
+//     next pid from 1000, Start = pid, alive.
+//   - Alive is whether pid > 0 names an entry that is alive with Start
+//     start.
+//   - Kill ends a live entry whose Start is start with status 137 and
+//     signal 9; Complete ends an entry whose Start is start with status
+//     and signal unless it has ended already; MarkNotChild ends one whose
+//     Start is start with no collectible status. pid <= 0 does nothing.
+//   - Poll answers (kind, status, signal, notChild, reason): 2 "invalid
+//     pid" for pid <= 0, 2 "unknown detached process", 2 "start time
+//     mismatch", 0 while it runs, 2 "detached process exited outside
+//     this process" once marked not-child, else 1 with its status and
+//     signal. Wait answers the same, parked on the entry's end while it
+//     runs (memDetachedTable's done queue, as Go parks on its notify).
+// Go's nil-sessions answer ("memory sessions unavailable") has no case
+// here: a memBody always exists.
+
+// memNativeNewSessions is the native body of ExecNewMemSessions: an
+// empty store whose process table knows programs.
+func memNativeNewSessions(programs []string) memBody {
+	memBody{..newMemBody(), procs: newMemDetachedTable(programs)}
+}
+
+// spawn is memSessions.Spawn on b: a detached process named name whose
+// sinks are the runtime's kinds outKind and errKind (sinkKind).
+func spawn(b memBody, name string, outKind int, errKind int) Detached fails NotFound | Failed {
+	let st = b.procs.state.Get()
+	if name == "" || !slices.Contains(st.Programs, name) {
+		return NotFound{Name: name}
+	}
+	if outKind == 3 || errKind == 3 {
+		return Failed{Name: name, Reason: "a detached program has no caller to read it (ToCaller)"}
+	}
+	if outKind == 4 {
+		return Failed{Name: name, Reason: toItself}
+	}
+	let pid = st.NextPid
+	let mut procs = st.Procs
+	procs[pid] = memDetachedEntry{Start: int64(pid), Name: name, Alive: true, Exited: false, NotChild: false, Status: 0, Signal: 0, Done: queue.New[bool](1)}
+	b.procs.state.Set(memDetachedState{Programs: st.Programs, NextPid: pid + 1, Procs: procs})
+	Detached{Pid: pid, Start: int64(pid), Name: name}
+}
+
+// alive is memSessions.Alive on b.
+func alive(b memBody, pid int, start int64) bool {
+	pid > 0 && memDetachedAlive(b.procs, pid, start)
+}
+
+// kill is memSessions.Kill on b.
+func kill(b memBody, pid int, start int64) {
+	if pid > 0 {
+		memDetachedKill(b.procs, pid, start)
+	}
+}
+
+// complete is memSessions.Complete on b.
+func complete(b memBody, pid int, start int64, status int, signal int) {
+	if pid > 0 {
+		memDetachedComplete(b.procs, pid, start, status, signal)
+	}
+}
+
+// markNotChild is memSessions.MarkNotChild on b.
+func markNotChild(b memBody, pid int, start int64) {
+	if pid > 0 {
+		memDetachedMarkNotChild(b.procs, pid, start)
+	}
+}
+
+// memNativePollDetached is the native body of ExecMemPollDetached.
+func memNativePollDetached(m memBody, pid int, start int64) (int, int, int, bool, string) {
+	memPollDetachedOn(m.procs, pid, start)
+}
+
+// memNativeWaitDetached is the native body of ExecMemWaitDetached.
+func memNativeWaitDetached(m memBody, pid int, start int64) (int, int, int, bool, string) {
+	memWaitDetachedOn(m.procs, pid, start)
+}
+
+// memNativeOutcome encodes one (kind, status, signal, notChild, reason)
+// answer whole, so the law compares every field.
+func memNativeOutcome(kind int, status int, sig int, notChild bool, reason string) string {
+	"\(kind)|\(status)|\(sig)|\(notChild)|\(reason)"
+}
+
+// memNativeSpawnCode is b.spawn encoded, and the pid and Start it gave.
+func memNativeSpawnCode(b memBody, name string, outKind int, errKind int) (string, int, int64) {
+	let d = b.spawn(name, outKind, errKind) catch {
+	case NotFound as f:
+		return ("NotFound|" + f.Name, 0, int64(0))
+	case Failed as f:
+		return ("Failed|" + f.Name + "|" + f.Reason, 0, int64(0))
+	}
+	("ok|\(d.Pid)|\(d.Start)|\(d.Name)", d.Pid, d.Start)
+}
+
+// memNativeGoSpawnCode is Go's memSessions.Spawn on m encoded alike.
+func memNativeGoSpawnCode(m memSessions, name string, outKind int, errKind int) string {
+	let d = m.Spawn(name, outKind, errKind) catch {
+	case NotFound as f:
+		return "NotFound|" + f.Name
+	case Failed as f:
+		return "Failed|" + f.Name + "|" + f.Reason
+	}
+	"ok|\(d.Pid)|\(d.Start)|\(d.Name)"
+}
+
+// MemNativeSessionsAgreeWithGo: the native bodies of memSessions'
+// process operations (memBody's spawn, alive, kill, complete and
+// markNotChild, built by memNativeNewSessions) and of ExecMemPollDetached
+// and ExecMemWaitDetached, driven at the extern's own signatures, agree
+// with the Go binding on every drawn step: a spawn of a known, unknown
+// or empty program with drawn sink kinds; complete with a drawn status
+// and signal, kill and mark-not-child of a drawn process, each followed
+// by a poll and alive; a poll and alive of a drawn process with its
+// Start, a wrong Start, an unknown and an invalid pid; and a wait,
+// concurrent with a completion while the process runs. Every answer is
+// compared whole: the five outcome fields, the Detached and the failure
+// name and reason. A preamble spawns one process and waits on it across
+// a completion, so the parked wait is always drawn.
+law MemNativeSessionsAgreeWithGo(ops []uint8) {
+	let programs = []string{"cat", "worker"}
+	let pure = memNativeNewSessions(programs)
+	let goS = memNewSessions(programs)
+	let names = []string{"cat", "worker", "nope", ""}
+	let mut pids = []int{}
+	let mut starts = []int64{}
+	let steps = []uint8{uint8(0), uint8(6)}.Concat(ops)
+	for n in steps {
+		let k = int(n) % 7
+		let pick = int(n) / 7
+		if k == 0 || pids.Len() == 0 {
+			let name = names[pick%4]
+			let outKind = if k == 0 { (pick / 4) % 5 } else { 1 }
+			let errKind = if k == 0 { (pick / 20) % 5 } else { 1 }
+			let (pc, pid, start) = memNativeSpawnCode(pure, if k == 0 { name } else { "cat" }, outKind, errKind)
+			if pc != memNativeGoSpawnCode(goS, if k == 0 { name } else { "cat" }, outKind, errKind) {
+				return false
+			}
+			if pid > 0 {
+				pids = pids.Append(pid)
+				starts = starts.Append(start)
+			}
+			continue
+		}
+		let i = pick % pids.Len()
+		let pid = pids[i]
+		let start = starts[i]
+		if k == 1 {
+			let status = (pick % 300) - 60
+			let signal = (pick / 3) % 16
+			pure.complete(pid, start, status, signal)
+			goS.Complete(pid, start, status, signal)
+		} else if k == 2 {
+			pure.kill(pid, start)
+			goS.Kill(pid, start)
+		} else if k == 3 {
+			pure.markNotChild(pid, start)
+			goS.MarkNotChild(pid, start)
+		} else if k == 4 {
+			let (qp, qs) = if pick%4 == 0 {
+				(pid, start)
+			} else if pick%4 == 1 {
+				(pid, start + 1)
+			} else if pick%4 == 2 {
+				(1000000 + pick%500, start)
+			} else {
+				(0 - pick%3, start)
+			}
+			let (a0, a1, a2, a3, a4) = memNativePollDetached(pure, qp, qs)
+			let (b0, b1, b2, b3, b4) = memPollDetached(goS, qp, qs)
+			if memNativeOutcome(a0, a1, a2, a3, a4) != memNativeOutcome(b0, b1, b2, b3, b4) || pure.alive(qp, qs) != goS.Alive(qp, qs) {
+				return false
+			}
+		} else if k == 5 {
+			let qs = if pick%2 == 0 { start } else { start + 1 }
+			if pure.alive(pid, qs) != goS.Alive(pid, qs) {
+				return false
+			}
+		} else {
+			let (r0, _, _, _, _) = memNativePollDetached(pure, pid, start)
+			let wp = task.Go() {
+				let (a0, a1, a2, a3, a4) = memNativeWaitDetached(pure, pid, start)
+				memNativeOutcome(a0, a1, a2, a3, a4)
+			}
+			let wg = task.Go() {
+				let (b0, b1, b2, b3, b4) = memWaitDetached(goS, pid, start)
+				memNativeOutcome(b0, b1, b2, b3, b4)
+			}
+			if r0 == 0 {
+				let status = (pick % 120) + 1
+				pure.complete(pid, start, status, 0)
+				goS.Complete(pid, start, status, 0)
+			}
+			if wp.Wait() != wg.Wait() {
+				return false
+			}
+		}
+		let (a0, a1, a2, a3, a4) = memNativePollDetached(pure, pid, start)
+		let (b0, b1, b2, b3, b4) = memPollDetached(goS, pid, start)
+		if memNativeOutcome(a0, a1, a2, a3, a4) != memNativeOutcome(b0, b1, b2, b3, b4) || pure.alive(pid, start) != goS.Alive(pid, start) {
+			return false
+		}
+	}
+	true
+}

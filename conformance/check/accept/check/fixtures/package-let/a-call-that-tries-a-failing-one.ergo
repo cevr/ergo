@@ -1,0 +1,14 @@
+type E {}
+
+func f(n int) int fails E {
+	if n < 0 {
+		return E
+	}
+	n
+}
+
+func g(n int) int fails E {
+	try f(n)
+}
+
+let x = g(1) // want S105 "the failure {E} of this expression is not handled"

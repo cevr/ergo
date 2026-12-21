@@ -1,0 +1,52 @@
+// hex: std/hex's encodings of the empty text, ASCII, NUL and high bytes
+// and a text that is not UTF-8; decoding back, upper and lower case, the
+// odd length and the first byte that is not a digit; Digit at every byte
+// of the alphabet and past it. The Go route is the oracle.
+
+import hex
+import strings
+
+// vis is s with a byte that is not printable ASCII escaped, so the text
+// that Decode gives is one line.
+func vis(s string) string {
+	let mut out = ""
+	for i in 0..s.Len() {
+		let c = s[i]
+		if c >= ' ' && c < 0x7f && c != '\\' {
+			out = out + strings.FromByte(c)
+		} else {
+			out = out + "\\x" + "\(int(c))"
+		}
+	}
+	out
+}
+
+// encoded is s's encoding, then its length.
+func encoded(s string) string {
+	let e = hex.Encode(s)
+	"\(e.Len()):" + e
+}
+
+// decoded is the text a hexadecimal text decodes to, or its Malformed.
+func decoded(s string) string {
+	let back = hex.Decode(s) catch { case hex.Malformed as m: return "!" + "\(m.Offset)" }
+	vis(back)
+}
+
+func Main(argc int) string {
+	let texts = []string{"", "a", "abc", "Hello", "\u0000\u0001\u00ff\u00fe", "\u65e5\u672c\u8a9e", "\uffff"}
+	let mut out = "H\(argc)"
+	for s in texts {
+		out = out + "\nE:" + encoded(s) + ":" + decoded(hex.Encode(s))
+	}
+	let codes = []string{"", "0", "00", "0aFF", "00ff0102", "0g", "g0", "abcdef", "ABCDEF", "aBcDeF", "00 11", "0x1", "zz", "00ff0", "\u00e9"}
+	for c in codes {
+		out = out + "\nD:" + c + "=>" + decoded(c)
+	}
+	let alphabet = "0123456789abcdefABCDEFgGzZ /:\u00e9\u0000"
+	let mut ds = ""
+	for i in 0..alphabet.Len() {
+		ds = ds + "," + "\(hex.Digit(alphabet[i]))"
+	}
+	out + "\nG:" + ds
+}

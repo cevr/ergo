@@ -1,0 +1,9 @@
+// Nearest accepted: assigning to an unnamed underlying type, or converting.
+type Ints []int
+type Other []int
+func main() needs Console {
+	let xs = Ints{1}
+	let raw []int = xs
+	let o = Other(raw)
+	Console.Println("\(o[0])")
+}

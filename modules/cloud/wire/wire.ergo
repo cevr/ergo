@@ -1,0 +1,73 @@
+// Package wire holds the transport helpers an AWS or Cloudflare client
+// shares: a path label's escaped text, and the comparison a repeatable or
+// idempotent law makes of two runs' outcomes. They are provider-shaped,
+// not general, so they live beside the providers rather than in std.
+
+import strings
+import url
+
+// failed is the laws' failure: a status and a reason, as a provider's
+// envelope failure carries them.
+type failed { Status int, Reason string }
+
+// Label is a path label's escaped text: each segment escaped as Go's
+// url.PathEscape does, and with greedy (`{Key+}`) each "/" kept as a
+// separator. A server decodes both to the same key.
+func Label(s string, greedy bool) string {
+	if !greedy {
+		return url.PathEscape(s)
+	}
+	let mut parts = []string{}
+	for seg in strings.Split(s, "/") {
+		parts = parts.Append(url.PathEscape(seg))
+	}
+	strings.Join(parts, "/")
+}
+
+// LabelDecodes: a greedy label's text, split at "/" and each part
+// unescaped, is the value again, and a plain label holds no "/".
+law LabelDecodes(s string) {
+	let mut back = []string{}
+	for seg in strings.Split(Label(s, true), "/") {
+		back = back.Append(url.PathUnescape(seg) catch { case url.Malformed: return false })
+	}
+	strings.Join(back, "/") == s && strings.Index(Label(s, false), "/") < 0
+}
+
+// SameOutcome reports whether two runs of call yield equal success values
+// (by sameOut) or equal failures (by sameErr).
+func SameOutcome[T, E, R](call func() T fails E needs R, sameOut func(T, T) bool, sameErr func(E, E) bool) bool needs R {
+	let first = call() catch {
+	case e:
+		let _ = call() catch { case again: return sameErr(again, e) }
+		return false
+	}
+	let second = call() catch { case _: return false }
+	sameOut(second, first)
+}
+
+// SameOutcomeChecksEquality: SameOutcome returns true only when two runs
+// both succeed with equal values or both fail with equal failures.
+law SameOutcomeChecksEquality(a int, b int, failFirst bool, failSecond bool) {
+	let mut step = 0
+	let got = SameOutcome(
+		func() int fails failed {
+			step = step + 1
+			if step == 1 {
+				if failFirst {
+					return failed{Status: 0, Reason: "e-\(a)"}
+				}
+				a
+			} else {
+				if failSecond {
+					return failed{Status: 0, Reason: "e-\(b)"}
+				}
+				b
+			}
+		},
+		func(x, y) { x == y },
+		func(x, y) { x == y },
+	)
+	let want = failFirst == failSecond && a == b
+	got == want
+}

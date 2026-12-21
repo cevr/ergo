@@ -1,0 +1,16 @@
+import task
+
+type Fault {}
+
+func work(n int64) int64 fails Fault {
+	if n < 0 {
+		return Fault
+	}
+	return n * 2
+}
+
+func main() fails Fault needs Console {
+	let t = task.Go() { work(21) }
+	let v = try t.Wait()
+	Console.Println("\(v)")
+}

@@ -1,0 +1,64 @@
+{
+  "about": "The catalog's own mutants: its machine and its feed. Killers are the examples suite (examples:catalog); each rule names the law that kills it. std xml's rows are in internal/stage0/stdlib/testdata/mutants.json.",
+  "mutants": [
+    {
+      "name": "catalog-draft-not-retirable",
+      "origin": "wf10 REF XML",
+      "file": "examples/catalog/catalog/catalog.ergo",
+      "from": "\tcase (Draft, Retire), (Listed, Retire), (SoldOut, Retire):\n\t\tmachines.Enter[Status]{Next: Retired}\n",
+      "to": "\tcase (Listed, Retire), (SoldOut, Retire):\n\t\tmachines.Enter[Status]{Next: Retired}\n\tcase (Draft, Retire):\n\t\tmachines.Reject\n",
+      "rule": "Listing.AlwaysRetirable: every listing the shop can reach, a draft too, can be retired.",
+      "anchor": {
+        "tests": [
+          "examples:catalog"
+        ]
+      },
+      "killers": [
+        "examples:catalog"
+      ]
+    },
+    {
+      "name": "catalog-feed-too-shallow",
+      "origin": "wf10 REF XML",
+      "file": "examples/catalog/xmlfeed/feed.ergo",
+      "from": "MaxBytes: 64 << 20, MaxDepth: 64}",
+      "to": "MaxBytes: 64 << 20, MaxDepth: 3}",
+      "rule": "Feed.ReadsBack: the feed reads every catalog it publishes, whose items' tags nest five elements deep.",
+      "anchor": {
+        "tests": [
+          "examples:catalog"
+        ]
+      },
+      "killers": [
+        "examples:catalog"
+      ]
+    },
+    {
+      "name": "catalog-receipt-appendint-clips",
+      "origin": "CATALOG-RECEIPT-ENCODE-ALLOCATES-TWO",
+      "file": "std/strconv/strconv.ergo",
+      "from": "func AppendInt(out0 []byte, n int64, base Base) []byte {\n\tlet mut out = out0\n\tout = appendInt64(out, n, int(base))\n\tout\n}",
+      "to": "func AppendInt(out0 []byte, n int64, base Base) []byte { appendInt64(out0, n, int(base)) }",
+      "rule": "ReceiptAllocations encodes in 2 allocations: AppendInt takes out into a let mut, so a writer holding its buffer appends in place instead of clipping it on every integer field.",
+      "anchor": {
+        "tests": [
+          "examples/catalog/cmd/catalog:ReceiptAllocations"
+        ]
+      },
+      "killers": [
+        "examples/catalog/cmd/catalog:ReceiptAllocations"
+      ]
+    },
+    {
+      "name": "catalog-model-restock-from-draft",
+      "origin": "MODEL-LAWS-PRINT-SHRUNK-ACTS-AND-REPLAY-P2",
+      "file": "examples/catalog/catalog/catalog.ergo",
+      "from": "\tcase (Draft, SellOut), (Draft, Restock):\n\t\tmachines.Reject\n",
+      "to": "\tcase (Draft, SellOut):\n\t\tmachines.Reject\n\tcase (Draft, Restock):\n\t\tmachines.Enter[Status]{Next: Listed}\n",
+      "rule": "Restock from Draft is rejected, not entered into Listed (law CatalogListingModelTemporal, whose failure prints the shrunk acts).",
+      "killers": [
+        "examples/catalog/catalog:law:CatalogListingModelTemporal"
+      ]
+    }
+  ]
+}

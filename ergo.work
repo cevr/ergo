@@ -1,0 +1,211 @@
+version 3
+
+// Check std sources directly, not as members of the workspace.
+skip std
+
+// Checker fixtures with want markers live here, some unparseable on purpose;
+// a parse error anywhere stops every program-reach lint rule from counting.
+skip conformance/check
+
+// The generated files of this repository (docs/spec/build.md, Generators):
+// `ergo task gen` runs these in the order their inputs and outputs give,
+// and `ergo task gen --check` says whether the checked-in files are what a
+// fresh regeneration writes (landings: --check --fresh). A gen's inputs are
+// its Go build (go list -deps) and its reads lines: the files it reads
+// that its build does not hold. A reads line left out is a stale hit, so
+// --fresh checks them; the class of every hit is "vouched: declared reads".
+
+// The IR compiler patch, from its source tree (toolchain/ir/ports.md).
+gen irport go run ./scripts/irport -write
+reads irport toolchain/ir/_go toolchain/ir/lock
+
+// The export codecs, from the source of package check and of every
+// package it imports (go/importer's source importer reads them): the
+// folders of `go list -deps ./internal/stage0/check ./internal/stage0/syntax`.
+gen codecs go run ./scripts/exportgen
+reads codecs internal/stage0/check internal/stage0/syntax internal/stage0/fingerprint
+reads codecs internal/stage0/reflectread std internal/stage0/stdlib
+reads codecs internal/gofacts internal/hostsyntax internal/linked/compiler internal/pinset internal/stage
+reads codecs internal/toolchain runtime toolchain/ir toolchain/pin
+
+// runtime/v1's body table, from runtime/v1's Go sources.
+gen bodies go test -count=1 -run=^TestBodyTableIsCurrent$ ./runtime/v1 -update-bodies
+
+// The embedded std snapshot, from std (embedded) and the checker.
+gen snapshot go test -count=1 -run=^TestStdSnapshotIsCurrent$ ./internal/stage0front -update-std-snapshot
+
+// The std law ledger, from a fresh run of std's rewrite laws.
+gen stdlaws go run ./scripts/stdlaws
+
+// examples/atlas's command list, from the command declarations of its
+// cmd/atlas files (one file per command, so no shared list to edit).
+gen atlascmds go run ./scripts/atlascmds
+reads atlascmds examples/atlas/cmd/atlas
+
+// std's copy of the IANA zone database (runtime/tzdata/zones.bin and
+// std/tz/iana/zones.ergo, stdlib.md tz 2), written by the Ergo program
+// std/tz/iana/cmd/zonesgen from the pinned zic output std/tz/iana/zic
+// (a new IANA release: replace the zip and the -version word).
+gen tzzones go run ./cmd/ergo run std/tz/iana/cmd/zonesgen -- -from std/tz/iana/zic/zoneinfo.zip -version 2026c
+reads tzzones std/tz/iana/cmd/zonesgen std/tz/iana/zic
+
+// The Go of the Ergo packages the ergo binary links, from their modules.
+gen linked go run ./scripts/linked
+reads linked compiler internal/linked/code/ergo internal/linked/graph/ergo
+
+// The gate's steps that outlive Go (docs/specs/workspace.md, WS-6), as
+// bin/ergo-self task runs them: task gate is the fast tier, task gate-full
+// is gate and the full tier's own steps. Each step is a task of one command
+// step, with the argv scripts/gate gives it (TestTaskGateParity holds the
+// two together; the gate's go test steps and its Go-only steps are named
+// there). A memory line is the most a step takes: the gate runs those steps
+// alone (MemoryHeavy). Stage 0 reads these lines and runs none of them.
+task gate gate-hygiene-rules
+after gate gate-no-tracked-python-bytecode
+after gate gate-wayfinder-snapshot-check
+after gate gate-foldkit-corpus-self-check
+after gate gate-effect-conformance-mapping
+after gate gate-residue-rules
+after gate gate-examples
+after gate gate-ergo-fmt-check
+after gate gate-gen-check
+after gate gate-site-snippets
+after gate gate-checker-corpus
+
+task gate-full gate
+after gate-full gate-downstream
+after gate-full gate-gen-check-fresh
+after gate-full gate-model-apply
+after gate-full gate-model-baton
+after gate-full gate-model-checkinc
+after gate-full gate-model-children
+after gate-full gate-model-contentmapper
+after gate-full gate-model-dev
+after gate-full gate-model-domainsearch
+after gate-full gate-model-downstream
+after gate-full gate-model-durable
+after gate-full gate-model-fiberdefect
+after gate-full gate-model-fleet
+after gate-full gate-model-free
+after gate-full gate-model-gatebudget
+after gate-full gate-model-host
+after gate-full gate-model-infra
+after gate-full gate-model-mailbox
+after gate-full gate-model-overbytes
+after gate-full gate-model-region
+after gate-full gate-model-registry
+after gate-full gate-model-replica
+after gate-full gate-model-runner
+after gate-full gate-model-sched
+after gate-full gate-model-scopes
+after gate-full gate-model-supervise
+after gate-full gate-model-uiboundary
+after gate-full gate-model-uiloop
+after gate-full gate-model-waiters
+after gate-full gate-model-warmstamp
+after gate-full gate-model-workflow
+after gate-full gate-ergo-tests-compiler
+after gate-full gate-std-laws-in-place
+
+task gate-no-tracked-python-bytecode sh -c `tracked=$(git --no-optional-locks ls-files '*.pyc'); if [ -n "$tracked" ]; then echo "tracked Python bytecode (git rm it; __pycache__/ is ignored):"; echo "$tracked"; exit 1; fi`
+// Go until WAYFINDER-SNAPSHOT-CHECK-RUNS-WITHOUT-GO swaps it.
+task gate-wayfinder-snapshot-check go run ./cmd/wayfinder check --snapshot
+// Go until CONFORMANCE-CHECKS-RUN-IN-ERGO swaps it.
+task gate-foldkit-corpus-self-check go run ./scripts/conformance foldkit --self-check
+// Go until CONFORMANCE-CHECKS-RUN-IN-ERGO swaps it.
+task gate-effect-conformance-mapping go run ./scripts/conformance check
+// Go until RESIDUE-TWINNED-RULES-LEAVE-THE-GO-RUNNER: the twinned rules run as
+// verify hygiene (gate-hygiene-rules).
+task gate-residue-rules go run ./scripts/residue
+task gate-hygiene-rules sh -c `./bin/ergo-self verify hygiene`
+// The checker's recorded oracle (it replaced the lander's Go-against-Ergo
+// check agreement ratchet, check_agree.sites): every folder of
+// conformance/check that holds a fixture, each fixture's diagnostics against
+// its want markers (--want reads a folder's own files, not its subfolders;
+// a module case, a folder holding an ergo.mod, is one entry checked as its
+// packages), but the entries scripts/land/check-want-not-yet.txt names:
+// scripts/land/check-want-entries.sh lists them and fails when a .ergo file
+// belongs to no entry or to two.
+task gate-checker-corpus sh -c `e=$(sh scripts/land/check-want-entries.sh) && ./bin/ergo-self check --want conformance/check/reject $e`
+// Stage 0 until DOWNSTREAM-CHECK-RUNS-WITHOUT-GO swaps it.
+task gate-downstream ./bin/ergo run ./compiler/cmd/downstream
+task gate-ergo-fmt-check ./bin/ergo fmt --check examples/editions/sketch/main.ergo models/baton/baton.ergo conformance/check/accept/fixtures/migrated/checkout.ergo conformance/check/accept/fixtures/migrated/data.ergo conformance/check/accept/fixtures/migrated/lifecycle.ergo conformance/check/accept/fixtures/migrated/machine-breaker.ergo conformance/check/accept/fixtures/migrated/main.ergo models/children/children.ergo models/durable/durable.ergo models/workflow/workflow.ergo models/free/free.ergo models/host/host.ergo models/region/region.ergo models/replica/replica.ergo models/runner/runner.ergo models/supervise/supervise.ergo models/infra/infra.ergo examples/gent/cmd/gent/main.ergo examples/objstore/cmd/objstore/main.ergo models/fleet/fleet.ergo examples/fleet/cmd/fleet/main.ergo
+task gate-gen-check ./bin/ergo task gen --check
+task gate-gen-check-fresh ./bin/ergo task gen --check --fresh
+task gate-site-snippets ./bin/ergo run ./site/cmd/snippets -ergo ./bin/ergo
+task gate-model-apply ./bin/ergo test models/apply
+task gate-model-baton ./bin/ergo test models/baton
+task gate-model-checkinc ./bin/ergo test models/checkinc
+task gate-model-children ./bin/ergo test models/children
+task gate-model-contentmapper ./bin/ergo test models/contentmapper
+task gate-model-dev ./bin/ergo test models/dev
+task gate-model-domainsearch ./bin/ergo test models/domainsearch
+task gate-model-downstream ./bin/ergo test models/downstream
+task gate-model-durable ./bin/ergo test models/durable
+task gate-model-fiberdefect ./bin/ergo test models/fiberdefect
+task gate-model-fleet ./bin/ergo test models/fleet
+task gate-model-free ./bin/ergo test models/free
+task gate-model-gatebudget ./bin/ergo test models/gatebudget
+task gate-model-host ./bin/ergo test models/host
+task gate-model-infra ./bin/ergo test models/infra
+task gate-model-mailbox ./bin/ergo test models/mailbox
+task gate-model-overbytes ./bin/ergo test models/overbytes
+task gate-model-region ./bin/ergo test models/region
+task gate-model-registry ./bin/ergo test models/registry
+task gate-model-replica ./bin/ergo test models/replica
+task gate-model-runner ./bin/ergo test models/runner --states 1200000 --skip-law Design3.Safe
+task gate-model-sched ./bin/ergo test models/sched
+task gate-model-scopes ./bin/ergo test models/scopes
+task gate-model-supervise ./bin/ergo test models/supervise
+task gate-model-uiboundary ./bin/ergo test models/uiboundary
+task gate-model-uiloop ./bin/ergo test models/uiloop
+task gate-model-waiters ./bin/ergo test models/waiters
+task gate-model-warmstamp ./bin/ergo test models/warmstamp
+task gate-model-workflow ./bin/ergo test models/workflow
+// Go until ERGOTESTS-STEPS-RUN-ERGO-TEST swaps it.
+task gate-ergo-tests-compiler go run ./scripts/ergotests ./compiler/...
+// Go until ERGOTESTS-STEPS-RUN-ERGO-TEST swaps it.
+task gate-std-laws-in-place go run ./scripts/ergotests -std
+
+memory gate-checker-corpus 16G
+memory gate-model-apply 16G
+memory gate-model-baton 16G
+memory gate-model-checkinc 16G
+memory gate-model-children 16G
+memory gate-model-contentmapper 16G
+memory gate-model-dev 16G
+memory gate-model-domainsearch 16G
+memory gate-model-downstream 16G
+memory gate-model-durable 16G
+memory gate-model-fiberdefect 16G
+memory gate-model-fleet 16G
+memory gate-model-free 16G
+memory gate-model-gatebudget 16G
+memory gate-model-host 16G
+memory gate-model-infra 16G
+memory gate-model-mailbox 16G
+memory gate-model-overbytes 16G
+memory gate-model-region 16G
+memory gate-model-registry 16G
+memory gate-model-replica 16G
+memory gate-model-runner 16G
+memory gate-model-sched 16G
+memory gate-model-scopes 16G
+memory gate-model-supervise 16G
+memory gate-model-uiboundary 16G
+memory gate-model-uiloop 16G
+memory gate-model-waiters 16G
+memory gate-model-warmstamp 16G
+memory gate-model-workflow 16G
+
+// The fast tier's example programs (scripts/examples/fast-tier.txt, the one
+// list of them), each a step of its own, so each has its own verdict key:
+// bin/ergo-self checks and tests its packages and runs its binary against
+// its recorded cases, in its folder. A listed program with no step here has
+// a red Ergo leg and stays with the Go runner (scripts/gate's
+// taskGateExampleGoRun names it and why; TestTaskGateExamplesAreTheFastTier
+// holds this block to the list).
+task gate-example-starter sh -c `cd examples/starter && ../../bin/ergo-self check ./... && ../../bin/ergo-self test ./... && ../../bin/ergo-self verify cases ./cmd/starter --cases cases`
+task gate-example-wire-config sh -c `cd examples/wire-config && ../../bin/ergo-self check ./... && ../../bin/ergo-self test ./... && ../../bin/ergo-self verify cases ./cmd/wire-config --cases cases`
+task gate-examples gate-example-starter
+after gate-examples gate-example-wire-config

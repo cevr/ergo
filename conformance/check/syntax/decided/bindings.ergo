@@ -1,0 +1,10 @@
+// Bindings: trailing comments align, as gofmt aligns them.
+func total(order Order, fee int64) int64 {
+	let Order{Total: base} = order // base cannot be reassigned
+	let mut sum = base + fee       // sum can
+	if sum > 1000 {
+		sum = sum + 5
+	}
+	let limit int64 = 5000
+	sum + limit
+}

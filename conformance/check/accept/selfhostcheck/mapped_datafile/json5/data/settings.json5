@@ -1,0 +1,6 @@
+// settings of the service
+{
+  name: 'relay',
+  port: 0x1F90, // the port, in hex
+  tags: ['a', "b",],
+}

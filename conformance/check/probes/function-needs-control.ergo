@@ -1,0 +1,4 @@
+// want S102
+type Other { Need() string }
+func get() string needs Other { return "ok" }
+func main() needs Console     { Console.Println("\(get())") }

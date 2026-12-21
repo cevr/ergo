@@ -1,0 +1,581 @@
+{
+  "about": "Mutants of compiler/nb2/interp, nb2's reference interpreter of mir. The interpreter's agreement with the Go route (compiler/nb2/nb2agree.sh, the corpus programs named as killers) is the program-level oracle.",
+  "commands": {
+    "pace-giveback-nb2": [
+      "sh",
+      "-c",
+      "d=$(mktemp -d) && cd {root}/compiler && {bin:ergo} build -o \"$d/nb2\" ./nb2/cmd/nb2 && cd {root} && \"$d/nb2\" laws -std \"$(pwd)/std\" -native-dir \"$d\" ./std/pace; rc=$?; rm -rf \"$d\"; exit $rc"
+    ],
+    "execstart-native": [
+      "sh",
+      "-c",
+      "d=$(mktemp -d) && cd {root}/compiler && {bin:ergo} build -o \"$d/nb2\" ./nb2/cmd/nb2 && cd {root} && \"$d/nb2\" build -o \"$d/execstart\" -std \"$(pwd)/std\" compiler/nb2/testdata/execstart.ergo && \"$d/execstart\" > \"$d/out\" && grep -q \"^merged 0$\" \"$d/out\"; rc=$?; rm -rf \"$d\"; exit $rc"
+    ],
+    "nb2laws-math": [
+      "sh",
+      "-c",
+      "cd {root} && go build -o bin/ergo ./cmd/ergo && sh compiler/nb2/nb2laws.sh /tmp/nb2laws-mutant ./std/math"
+    ],
+    "fsedges-agree": [
+      "sh",
+      "-c",
+      "d=$(mktemp -d /tmp/fsedges-mutant-XXXXXX) && cd {root}/compiler && {bin:ergo} build -o \"$d/nb2\" ./nb2/cmd/nb2 && cd {root} && printf 'fsedges=compiler/nb2/testdata/fsedges.ergo\\n' > \"$d/list.txt\" && NB2AGREE_LIST=\"$d/list.txt\" NB2AGREE_ONLY_LIST=1 NB2AGREE_JOBS=1 NB2AGREE_NB2=\"$d/nb2\" NB2AGREE_ERGO=\"{bin:ergo}\" sh compiler/nb2/nb2agree.sh \"$d/agree\"; rc=$?; rm -rf \"$d\"; exit $rc"
+    ]
+  },
+  "mutants": [
+    {
+      "name": "cell-provider-plain-writes-back",
+      "origin": "wf10 X-NB2-PROVIDER-CELL-THUNK r1",
+      "file": "compiler/nb2/interp/interp.ergo",
+      "decl": "cellBack",
+      "from": "m.cells[c] = r.Muts[0]",
+      "to": "m.cells[c] = m.cells[c]",
+      "rule": "The plain interpreter writes the receiver a mut operation ended with into the interface value's cell, after its value and failure exits.",
+      "killers": [
+        "compiler/nb2/emit:CellProvidersShareTheirWrites"
+      ]
+    },
+    {
+      "name": "cell-provider-rc-writes-back",
+      "origin": "wf10 X-NB2-PROVIDER-CELL-THUNK r1",
+      "file": "compiler/nb2/interp/seq.ergo",
+      "decl": "takeRC",
+      "from": "es[0] = r.muts[0]",
+      "to": "es[0] = es[0]",
+      "rule": "The counted interpreter writes the receiver a mut operation ended with back into the interface cell's elems[0], which calleeRC moved out.",
+      "killers": [
+        "compiler/nb2/emit:CellProvidersShareTheirWrites"
+      ]
+    },
+    {
+      "name": "cell-provider-rc-moves-receiver",
+      "origin": "wf10 X-NB2-PROVIDER-CELL-THUNK r1",
+      "file": "compiler/nb2/interp/seq.ergo",
+      "decl": "calleeRC",
+      "from": "vs = vs.Append(if mutRecv(h.p.Funcs, fnIdx) { cc.elems[0] } else {",
+      "to": "vs = vs.Append(if false { cc.elems[0] } else {",
+      "rule": "A mut receiver moves from the interface cell to the callee: a dup is a count the write-back never drops.",
+      "killers": [
+        "compiler/nb2/emit:CellProvidersShareTheirWrites"
+      ]
+    },
+    {
+      "name": "interp-mut-writeback-skipped-on-failure",
+      "origin": "wf10 NB2-FRONT-CORE r2",
+      "file": "compiler/nb2/interp/core.ergo",
+      "decl": "writeBack",
+      "from": "\tif r.Muts.Len() == 0 {\n\t\treturn\n\t}\n",
+      "to": "\tif r.Muts.Len() == 0 || r.Kind == RFail {\n\t\treturn\n\t}\n",
+      "rule": "A mut parameter is exclusive access to the caller's place: the callee's writes reach the caller on the failure exit as on the value exit (copy-in/copy-out at both OCall exits). No corpus program writes a mut argument and then fails (the probe /tmp/opencode/nb2p/mut.ergo, outside the repo, does): a corpus kind is owed.",
+      "killers": [],
+      "gap": "no-corpus-kind"
+    },
+    {
+      "name": "interp-float32-not-narrowed",
+      "origin": "wf10 NB2-FRONT-CORE r2",
+      "file": "compiler/nb2/interp/core.ergo",
+      "decl": "narrow",
+      "from": "\tif tt.Kind == mir.KFloat && tt.Size == 4 {\n\t\treturn V{..v, F: float64(float32(v.F))}\n\t}\n",
+      "to": "\tif false && tt.Kind == mir.KFloat && tt.Size == 4 {\n\t\treturn V{..v, F: float64(float32(v.F))}\n\t}\n",
+      "rule": "Every float32 result holds its float rounded to single precision, as Go computes it.",
+      "killers": [
+        "command:nb2agree"
+      ],
+      "gap": "not-run-crunch"
+    },
+    {
+      "name": "interp-ref-set-not-stored",
+      "origin": "wf10 NB2-EXTERN r1",
+      "file": "compiler/nb2/interp/handle.ergo",
+      "decl": "refExtern",
+      "from": "\t\tm.cells[c] = args[1]\n\t\treturn unit()\n",
+      "to": "\t\treturn unit()\n",
+      "rule": "sync.Ref's Set writes the one cell every copy of the handle names: a Get through another copy sees it.",
+      "killers": [
+        "compiler/nb2/interp:law:HandleCopiesShareTheCell"
+      ]
+    },
+    {
+      "name": "interp-ref-defect-does-not-poison",
+      "origin": "wf10 NB2-EXTERN r1",
+      "file": "compiler/nb2/interp/fiber.ergo",
+      "decl": "extStep",
+      "from": "\t\t\tm.poisoned[t.c] = true\n",
+      "to": "",
+      "rule": "A defect in an Update or Modify function poisons the Ref: every later operation of it raises.",
+      "killers": [
+        "compiler/nb2/interp:law:HandleCopiesShareTheCell"
+      ]
+    },
+    {
+      "name": "interp-ref-modify-keeps-old-value",
+      "origin": "wf10 NB2-EXTERN r1",
+      "file": "compiler/nb2/interp/fiber.ergo",
+      "decl": "extStep",
+      "from": "\t\tm.cells[t.c] = xsOf(got.V)[1]\n",
+      "to": "",
+      "rule": "Modify stores the second element of f's tuple in the cell and gives the first.",
+      "killers": [
+        "compiler/nb2/interp:law:HandleCopiesShareTheCell"
+      ]
+    },
+    {
+      "name": "interp-rc-ref-set-borrows-without-dup",
+      "origin": "wf10 NB2-EXTERN r1",
+      "file": "compiler/nb2/interp/handle.ergo",
+      "decl": "refExternRC",
+      "from": "\t\tlet v = dupVal(h, c.elemTy, args[1], \"ref:set\")\n",
+      "to": "\t\tlet v = args[1]\n",
+      "rule": "The arguments of a runtime operation are borrowed: the cell takes its own count of the value Set stores.",
+      "killers": [
+        "compiler/nb2/rc:law:RefCellsBalance"
+      ]
+    },
+    {
+      "name": "interp-rc-ref-set-leaks-old-value",
+      "origin": "wf10 NB2-EXTERN r1",
+      "file": "compiler/nb2/interp/handle.ergo",
+      "decl": "refExternRC",
+      "from": "\t\tdropVal(h, c.elemTy, c.elems[0], \"ref:set\")\n",
+      "to": "",
+      "rule": "Set drops the value the cell held.",
+      "killers": [
+        "compiler/nb2/rc:law:RefCellsBalance"
+      ]
+    },
+    {
+      "name": "interp-rc-handle-cell-keeps-value",
+      "origin": "wf10 NB2-EXTERN r1",
+      "file": "compiler/nb2/interp/seq.ergo",
+      "decl": "dropCell",
+      "from": "if c.kind == rcKindSlice || c.kind == rcKindRef || c.kind == rcKindRefPoisoned || c.kind == rcKindQueue || c.kind == rcKindBox {",
+      "to": "if c.kind == rcKindSlice || c.kind == rcKindQueue || c.kind == rcKindBox {",
+      "rule": "Freeing a Ref's cell drops the value it holds.",
+      "killers": [
+        "compiler/nb2/rc:law:RefCellsBalance"
+      ]
+    },
+    {
+      "name": "interp-queue-pop-takes-newest",
+      "origin": "wf10 NB2-EXTERN r1",
+      "file": "compiler/nb2/interp/handle.ergo",
+      "decl": "queueExtern",
+      "from": "\t\t\treturn pair(0, qs[0])\n",
+      "to": "\t\t\treturn pair(0, qs[n-1])\n",
+      "rule": "A queue gives its values first in, first out.",
+      "killers": [
+        "compiler/nb2/interp:law:QueuesAreFirstInFirstOut"
+      ]
+    },
+    {
+      "name": "interp-queue-offer-ignores-capacity",
+      "origin": "wf10 NB2-EXTERN r1",
+      "file": "compiler/nb2/interp/handle.ergo",
+      "decl": "queueExtern",
+      "from": "\t\tif full && name == \"ergo_queue_offer\" {\n\t\t\treturn IntV(2)\n\t\t}\n",
+      "to": "",
+      "rule": "Offer fails Full when the queue holds its capacity.",
+      "killers": [
+        "compiler/nb2/interp:law:QueuesAreFirstInFirstOut"
+      ]
+    },
+    {
+      "name": "interp-queue-end-keeps-admitting",
+      "origin": "wf10 NB2-EXTERN r1",
+      "file": "compiler/nb2/interp/handle.ergo",
+      "decl": "queueExtern",
+      "from": "\t\tm.cells[c] = V{..q, F: 1.0}\n",
+      "to": "",
+      "rule": "End ends admission: a later Push fails Closed, and Pop on the empty ended queue reports Closed.",
+      "killers": [
+        "compiler/nb2/interp:law:QueuesAreFirstInFirstOut"
+      ]
+    },
+    {
+      "name": "interp-rc-queue-push-without-dup",
+      "origin": "wf10 NB2-EXTERN r1",
+      "file": "compiler/nb2/interp/handle.ergo",
+      "decl": "queueExternRC",
+      "from": "\t\tlet v = dupVal(h, q.elemTy, args[1], name)\n\t\th.cells[id] = rcCell{..q, elems: q.elems.Append(v)}\n\t\treturn rvInt(0)\n",
+      "to": "\t\tlet v = args[1]\n\t\th.cells[id] = rcCell{..q, elems: q.elems.Append(v)}\n\t\treturn rvInt(0)\n",
+      "rule": "Push borrows its argument: the queue takes its own count of the value.",
+      "killers": [
+        "compiler/nb2/rc:law:QueueCellsBalance"
+      ]
+    },
+    {
+      "name": "interp-rc-queue-slide-dups-evicted",
+      "origin": "wf10 NB2-EXTERN r1",
+      "file": "compiler/nb2/interp/handle.ergo",
+      "decl": "queueExternRC",
+      "from": "\t\t\treturn pair(1, q.elems[0])\n",
+      "to": "\t\t\treturn pair(1, dupVal(h, q.elemTy, q.elems[0], name))\n",
+      "rule": "Slide moves the evicted value out of the cell to its caller.",
+      "killers": [
+        "compiler/nb2/rc:law:QueueCellsBalance"
+      ]
+    },
+    {
+      "name": "interp-rc-queue-cell-keeps-values",
+      "origin": "wf10 NB2-EXTERN r1",
+      "file": "compiler/nb2/interp/seq.ergo",
+      "decl": "dropCell",
+      "from": " || c.kind == rcKindQueue || c.kind == rcKindBox {",
+      "to": " || c.kind == rcKindBox {",
+      "rule": "Freeing a queue's cell drops the values left in it.",
+      "killers": [
+        "compiler/nb2/rc:law:QueueCellsBalance"
+      ]
+    },
+    {
+      "name": "interp-redacted-reveals-zero",
+      "origin": "wf10 NB2-EXTERN r1",
+      "file": "compiler/nb2/interp/handle.ergo",
+      "decl": "redactedAsRef",
+      "from": "\t\treturn \"ergo_ref_get\"\n",
+      "to": "\t\treturn \"ergo_ref_none\"\n",
+      "rule": "Reveal gives the value NewRedacted was given (std/config RevealIsTheValue).",
+      "killers": [
+        "compiler/nb2/interp:law:RedactedRevealsTheValue"
+      ]
+    },
+    {
+      "name": "interp-iface-failure-by-index",
+      "origin": "wf10 NB2-SPIKE r11 (found-iface)",
+      "file": "compiler/nb2/interp/poly.ergo",
+      "decl": "callOut",
+      "from": "\t\t(*ls)[ins.C] = V{..unit(), N: tag, Xs: []V{r.V}}\n",
+      "to": "\t\t(*ls)[ins.C] = V{..unit(), N: tag - tag + r.Fail, Xs: []V{r.V}}\n",
+      "rule": "A method's failure reaches the operation's handler as the operation's variant of its type, not by its index in the method's own failset.",
+      "killers": [
+        "compiler/nb2/rc:law:MethodFailuresMapByType"
+      ]
+    },
+    {
+      "name": "interp-rc-iface-failure-by-index",
+      "origin": "wf10 NB2-SPIKE r11 (found-iface)",
+      "file": "compiler/nb2/interp/seq.ergo",
+      "decl": "takeRC",
+      "from": "\t\tlet tag = if ins.Op == mir.OCall {\n",
+      "to": "\t\tlet tag = if ins.Op != mir.OCallClo {\n",
+      "rule": "Under reference counting too, a method's failure maps into the operation's union by type.",
+      "killers": [
+        "compiler/nb2/rc:law:MethodFailuresMapByType"
+      ]
+    },
+    {
+      "name": "interp-full-append-grows-to-len",
+      "origin": "wf10 NB2-SPIKE r11 (OCap)",
+      "file": "compiler/nb2/interp/cap.ergo",
+      "decl": "capAppended",
+      "from": "\t\tmir.Grown(cur, n+m)\n",
+      "to": "\t\tmir.Grown(cur, n)\n",
+      "rule": "Append to a full slice grows it to hold len+1 by mir.Grown.",
+      "killers": [
+        "compiler/nb2/rc:law:CapacityIsOnePolicy"
+      ]
+    },
+    {
+      "name": "interp-sub-keeps-cap",
+      "origin": "wf10 NB2-SPIKE r11 (OCap)",
+      "file": "compiler/nb2/interp/interp.ergo",
+      "decl": "callFrame",
+      "from": "capOf(x.Cap, n)-lo)",
+      "to": "capOf(x.Cap, n))",
+      "rule": "s[lo:hi] has capacity cap - lo.",
+      "killers": [
+        "compiler/nb2/rc:law:CapacityIsOnePolicy"
+      ]
+    },
+    {
+      "name": "interp-rc-sub-keeps-cap",
+      "origin": "wf10 NB2-SPIKE r11 (OCap)",
+      "file": "compiler/nb2/interp/seq.ergo",
+      "decl": "callRCFrame",
+      "from": "res = rv{..res, n: capOf(x.n, x.slen) - lo}",
+      "to": "res = rv{..res, n: capOf(x.n, x.slen)}",
+      "rule": "Under reference counting too, s[lo:hi] has capacity cap - lo.",
+      "killers": [
+        "compiler/nb2/rc:law:CapacityIsOnePolicy"
+      ]
+    },
+    {
+      "name": "interp-rc-closure-failure-by-index",
+      "origin": "wf10 NB2-SPIKE r11 (cloorder)",
+      "file": "compiler/nb2/interp/seq.ergo",
+      "decl": "takeRC",
+      "from": "\t\tlet tag = if ins.Op == mir.OCall {\n",
+      "to": "\t\tlet tag = if ins.Op != mir.OIfaceCall {\n",
+      "rule": "Under reference counting, a closure's failure maps into the handler's union by type.",
+      "killers": [
+        "compiler/nb2/rc:law:MethodFailuresMapByType"
+      ]
+    },
+    {
+      "name": "interp-float64-frombits-off-by-one",
+      "origin": "wf10 NB2-SPIKE r11 (LAWS INTERP rows)",
+      "file": "compiler/nb2/interp/floatbits.ergo",
+      "decl": "float64FromBits",
+      "from": "math.Float64frombits(bits.Unsigned64(int64(n)))",
+      "to": "math.Float64frombits(bits.Unsigned64(int64(n)) ^ uint64(1))",
+      "rule": "The interpreter's ergo_std_float64_frombits is Go's math.Float64frombits, bit for bit.",
+      "killers": [
+        "command:nb2laws-math"
+      ]
+    },
+    {
+      "name": "interp-float64-bits-off-by-one",
+      "origin": "wf10 NB2-SPIKE r11 (LAWS INTERP rows)",
+      "file": "compiler/nb2/interp/floatbits.ergo",
+      "decl": "float64Bits",
+      "from": "int(bits.Signed64(math.Float64bits(f)))",
+      "to": "int(bits.Signed64(math.Float64bits(f) ^ uint64(1)))",
+      "rule": "The interpreter's ergo_std_float64_bits is Go's math.Float64bits, bit for bit.",
+      "killers": [
+        "command:nb2laws-math"
+      ]
+    },
+    {
+      "name": "interp-rc-field-read-no-dup",
+      "origin": "wf10 NB2-SPIKE r12 (RC contract)",
+      "file": "compiler/nb2/interp/seq.ergo",
+      "decl": "callRCFrame",
+      "from": "let fv = dupVal(h, f.Locals[ins.D], held, ctx)",
+      "to": "let fv = held",
+      "rule": "Under reference counting a field read returns a reference its destination owns (the RC contract's borrow class): the record may die before the value.",
+      "killers": [
+        "compiler/nb2/rc:law:TheContractBalances"
+      ]
+    },
+    {
+      "name": "interp-rc-box-write-shared",
+      "origin": "wf10 NB2-SPIKE r12 (box)",
+      "file": "compiler/nb2/interp/seq.ergo",
+      "decl": "setPart",
+      "from": "if old.cell != 0 && isUniqueCell(*h, old.cell) {",
+      "to": "if old.cell != 0 {",
+      "rule": "A store into a shared box gives a new cell: the other value sharing it never changes.",
+      "killers": [
+        "compiler/nb2/rc:law:TheContractBalances"
+      ]
+    },
+    {
+      "name": "interp-rc-box-read-not-through",
+      "origin": "wf10 NB2-SPIKE r12 (box)",
+      "file": "compiler/nb2/interp/seq.ergo",
+      "decl": "callRCFrame",
+      "from": "let held = if mir.Boxed(h.p.Types, f.Locals[ins.A], ins.B) {",
+      "to": "let held = if false && mir.Boxed(h.p.Types, f.Locals[ins.A], ins.B) {",
+      "rule": "A field read on a boxed edge reads the value its cell holds.",
+      "killers": [
+        "compiler/nb2/rc:law:TheContractBalances"
+      ]
+    },
+    {"name":"interp-timeline-read-truncates","origin":"wf10 NB2-FRONT-CORE r6 (Timeline)","file":"compiler/nb2/interp/timeline.ergo","decl":"timelineReading","from":"\tif nsec < 0 {\n","to":"\tif false {\n","rule":"A timeline's Read splits the time by floor division, as runtime/v1's Timeline.Read: a time before the epoch has Nsec in 0..999999999.","killers":["compiler/nb2/interp:law:TimelineReadsItsStart"]},
+    {"name":"interp-exit-defect-runs-no-actions","origin":"wf10 NB2-EMIT-CALL (scope.OnExit, exit actions)","file":"compiler/nb2/interp/fiber.ergo","decl":"endFrame","from":"\tif r.Kind == RDefect && m.exitFrames.Len() > em {\n","to":"\tif false {\n","rule":"A frame that ends by a defect runs its pending exit actions, innermost first, before its slots end (Go's panic runs deferred calls).","killers":["command:nb2agree"]},
+    {"name":"interp-exit-last-defect-reported","origin":"wf10 NB2-EMIT-CALL (scope.OnExit, exit actions)","file":"compiler/nb2/interp/fiber.ergo","decl":"extStep","from":"\tif got.Kind == RDefect && msg == \"\" {","to":"\tif got.Kind == RDefect {","rule":"Among the defects of one frame's exit actions, the first is reported.","killers":["command:nb2agree"]},
+    {"name":"interp-exit-defect-no-in-action","origin":"wf10 NB2-EMIT-CALL (scope.OnExit, exit actions)","file":"compiler/nb2/interp/fiber.ergo","decl":"extStep","from":"\t\tmsg = got.Msg + inAction","to":"\t\tmsg = got.Msg","rule":"The report of a defect an exit action raised ends \" (in an exit action)\", as the Go route's.","killers":["command:nb2agree"]},
+    {
+      "name": "interp-rc-box-write-unique-copies",
+      "origin": "wf10 NB2-SPIKE r13 (found NB2-FRONT-SEQ 4)",
+      "file": "compiler/nb2/interp/seq.ergo",
+      "decl": "setPart",
+      "from": "if old.cell != 0 && isUniqueCell(*h, old.cell) {",
+      "to": "if false {",
+      "rule": "A store into a unique box writes through it: building a list of n links by writing each fresh link's tail makes n boxes, not 2n.",
+      "killers": [
+        "compiler/nb2/rc:LongListsCopyOneLinkPerStep"
+      ]
+    },
+    {
+      "name": "interp-box-holds-inline",
+      "origin": "wf10 NB2-SPIKE r13 (found NB2-FRONT-SEQ 4)",
+      "file": "compiler/nb2/interp/interp.ergo",
+      "decl": "boxV",
+      "from": "func boxV(v V) V { V{..unit(), Box: Map[int, V]{}.Put(0, v)} }",
+      "to": "func boxV(v V) V { V{..unit(), Xs: []V{v}, Box: Map[int, V]{}.Put(0, v)} }",
+      "rule": "The plain interpreter's box holds its value in a Map a copy shares: a copy of a list copies a bounded number of nodes, not its n links (the quadratic build and walk of FOUND NB2-FRONT-SEQ 4).",
+      "killers": [
+        "compiler/nb2/rc:LongListsCopyOneLinkPerStep"
+      ]
+    },
+    {"name":"interp-mapped-size-zero","origin":"wf10 NB2-FRONT-CORE r6 (Mapped)","file":"compiler/nb2/interp/mapped.ergo","decl":"mappedSize","from":"func mappedSize(text string) int { text.Len() }","to":"func mappedSize(text string) int { 0 }","rule":"A Mapped's Size is its text's length in bytes, as runtime/v1's Mapped.Size.","killers":["compiler/nb2/interp:law:MappedSizeIsItsBytes"]},
+    {
+      "name": "interp-depth-bound-unchecked",
+      "origin": "wf10 NB2-MAIN-STACK r15 (ruling 8a)",
+      "file": "compiler/nb2/interp/fiber.ergo",
+      "decl": "pastBound",
+      "from": "\tm.stackSlots+m.P.Funcs[fn].Locals.Len() > m.slotBound\n",
+      "to": "\tfalse\n",
+      "rule": "The interpreter refuses a run past its slot bound, before the host's memory ends the process.",
+      "killers": [
+        "compiler/nb2/interp:law:RecursionPastTheBoundIsRefused"
+      ]
+    },
+    {
+      "name": "interp-counted-depth-uncounted",
+      "origin": "wf10 NB2-MAIN-STACK r15 (ruling 8a)",
+      "file": "compiler/nb2/interp/rcfiber.ergo",
+      "decl": "pastBoundRC",
+      "from": "\th.stackSlots+h.p.Funcs[fn].Locals.Len() > h.slotBound\n",
+      "to": "\tfalse\n",
+      "rule": "The counted interpreter refuses a run past the one slot bound (StackSlotBound) as the plain one does, before the host's memory ends the process.",
+      "killers": [
+        "compiler/nb2/interp:law:RecursionPastTheBoundIsRefused"
+      ]
+    },
+    {"name":"interp-timeline-wait-returns","origin":"wf10 NB2-FRONT-POLY r4 (Manual's Wait, Advance, Sleepers)","file":"compiler/nb2/interp/timeline.ergo","decl":"timelineIdle","from":"\t\tif args[1].N > 0 {\n","to":"\t\tif args[1].N > 1000000000000000000 {\n","rule":"Wait(d > 0) on a Manual is the interim would-park defect on the single-task runtime, never a return: a sleeper that wakes with no Advance is a wrong answer. The law ManualOnOneTask waits with d > 0 and wants the defect.","killers":["compiler/nb2/interp:law:ManualOnScheduledFibers"]},
+    {"name":"interp-timeline-advance-still","origin":"wf10 NB2-FRONT-POLY r4 (Manual's Wait, Advance, Sleepers)","file":"compiler/nb2/interp/timeline.ergo","decl":"timelineAdvance","from":"\tnow + d\n","to":"\tnow\n","rule":"Advance(d) moves a Manual's time by d: nb2agree's manualadvance prints the elapsed sums.","killers":["compiler/nb2/interp:law:ManualOnScheduledFibers"]},
+    {"name":"interp-timeline-advance-backwards","origin":"wf10 NB2-FRONT-POLY r4 (Manual's Wait, Advance, Sleepers)","file":"compiler/nb2/interp/timeline.ergo","decl":"timelineAdvance","from":"\tif d < 0 {\n\t\tfail Defect{Msg: \"panic: time.Manual: Advance by a negative duration\"}\n","to":"\tif d < -1 {\n\t\tfail Defect{Msg: \"panic: time.Manual: Advance by a negative duration\"}\n","rule":"A negative Advance is the Go route's defect: nb2agree's manualbackwards advances by -argc (-1) and gives a value under this mutant.","killers":["compiler/nb2/interp:law:ManualOnScheduledFibers"]},
+    {"name":"interp-timeline-sleepers-counts-returned-wait","origin":"wf10 NB2-FRONT-POLY r4 (Manual's Wait, Advance, Sleepers)","file":"compiler/nb2/interp/timeline.ergo","decl":"timelineIdle","from":"\tif name == \"ergo_timeline_sleepers\" {\n\t\treturn 0\n","to":"\tif name == \"ergo_timeline_sleepers\" {\n\t\treturn 2\n","rule":"Sleepers counts armed deadlines; a Wait of zero or less that returned arms none: nb2agree's manualadvance prints Sleepers after two such Waits.","killers":["compiler/nb2/interp:law:ManualOnScheduledFibers"]},
+    {"name":"interp-cap-reserved-is-len","origin":"wf10 NB2-FRONT-POLY r4 (extern go cap)","file":"compiler/nb2/interp/cap.ergo","decl":"capOf","from":"func capOf(c int, n int) int { if c > n { c } else { n } }","to":"func capOf(c int, n int) int { n }","rule":"A slice MakeSlice(n) reserved has cap >= n while it is empty: nb2agree's capreserve prints false under this mutant (cap of a reserved empty slice is 0).","killers":[],"gap":"not-run-crunch"},
+    {"name":"interp-enter-clones-whole-value","origin":"wf10 N-INTERP-CLONE-LINEAR r1","file":"compiler/nb2/interp/interp.ergo","decl":"enter","from":"\t\tlet v = (*ls)[a]\n","to":"\t\tlet v = flatV((*ls)[a])\n","rule":"A block argument takes a slice by one link: enter copies no element, so a call's work does not grow with the size of what it passes (the eager clone back makes every jump copy the whole value).","killers":["compiler/nb2/interp:law:PassingASliceCopiesOneLink"]},
+    {"name":"interp-enter-shares-without-copy-on-write","origin":"wf10 N-INTERP-CLONE-LINEAR r1","file":"compiler/nb2/interp/interp.ergo","decl":"callFrame","from":"\t\t\tls[ins.D] = sharedV(es, x.Cap)\n","to":"\t\t\tls[ins.D] = sharedV(es, x.Cap)\n\t\t\tls[if ins.C >= 0 { ins.C } else { ins.D }] = ls[ins.D]\n","rule":"A write of an element goes to a copy of the elements: the value it read, which shares them, keeps its own (the written elements reaching it is what sharing without the copy on write shows).","killers":["compiler/nb2/interp:law:AWriteOfAParameterStaysInTheCallee"]},
+    {"name":"interp-rc-types-binary-binds-table","origin":"wf10 N-INTERP-RC-TYPES-NOCOPY r1","file":"compiler/nb2/interp/seq.ergo","decl":"binaryRC","from":"\tlet k = typeAt(h, ty).Kind\n","to":"\th.copied = h.copied + h.p.Types.Types.Len()\n\tlet t = h.p.Types\n\tlet k = t.Types[ty].Kind\n","rule":"A binary operation on the counted route reads its type's entry through the heap; binding the whole type table again (the Go route copies it deep, V2, on every operation) makes its work grow with the program's table.","killers":["compiler/nb2/interp:law:AStepCopiesNoTypeTable"]},
+    {"name":"interp-rc-types-entry-takes-table","origin":"wf10 N-INTERP-RC-TYPES-NOCOPY r1","file":"compiler/nb2/interp/seq.ergo","decl":"typeAt","from":"\th.copied = h.copied + 1\n\th.p.Types.Types[ty]\n","to":"\tlet t = h.p.Types\n\th.copied = h.copied + t.Types.Len()\n\tt.Types[ty]\n","rule":"The entry reader takes one entry, never the table: a conversion, a binary operation and an append each read entries through it, so a reader that binds the table makes every step's work grow with it.","killers":["compiler/nb2/interp:law:AStepCopiesNoTypeTable"]},
+    {"name":"interp-fiber-lifo-queue","origin":"wf10 U-SCHED-INTERP-FIBERS r1","file":"compiler/nb2/interp/fiber.ergo","decl":"runTurns","from":"\t\t\tm.queue = m.queue.Append(fb)\n","to":"\t\t\tm.queue = []fiber{fb}.Concat(m.queue)\n","rule":"The run queue is FIFO: a parked fiber goes to the tail, so fibers that yield take turns in the order they were spawned.","killers":["compiler/nb2/interp:law:FiberFIFOAndDropUnwind"]},
+    {"name":"interp-fiber-unwind-skips-drop","origin":"wf10 U-SCHED-INTERP-FIBERS r1","file":"compiler/nb2/interp/fiber.ergo","decl":"runFiber","from":"\t\t\tr = endFrame(m, fb, c.fi, c.mark, c.em, defect(if fb.budget == -1 { fiberOverSteps } else { stopped }))\n","to":"\t\t\tr = defect(if fb.budget == -1 { fiberOverSteps } else { stopped })\n","rule":"A stopped fiber's frames unwind innermost first: each runs its open exit actions and ends its pinned slots and frame slots, leaving none live.","killers":["compiler/nb2/interp:law:FiberFIFOAndDropUnwind"]},
+    {"name":"interp-fiber-bound-at-host-depth","origin":"wf10 U-SCHED-INTERP-FIBERS r1","file":"compiler/nb2/interp/interp.ergo","decl":"New","from":"slotBound: StackSlotBound,","to":"slotBound: DepthBound,","rule":"Calls are heap frames, bound by StackSlotBound, not by the host-stack interpreters' 24,000 levels: a 30,000-deep recursion ends with its value.","killers":["compiler/nb2/interp:DeepRecursionPastHostBound"]},
+    {"name":"interp-rc-fiber-unwind-skips-drop","origin":"wf10 U-SCHED-INTERP-FIBERS r2","file":"compiler/nb2/interp/rcfiber.ergo","decl":"unwindStepRC","from":"\t\tdropVal(h, c.k.ty, c.k.acc[0], \"exit:run\")\n","to":"\t\tlet _ = c.k.ty\n","rule":"Under reference counting, a defect's unwind runs each open exit action as a frame and drops it once it ran, past the host-stack depth too: no cell stays live.","killers":["compiler/nb2/interp:CountedUnwindPastHostBound"]},
+    {"name":"interp-rc-fiber-spill-above-callee","origin":"wf10 U-SCHED-INTERP-FIBERS r2","file":"compiler/nb2/interp/seq.ergo","decl":"spillRC","from":"\tfb.st.spill = fb.st.spill.Append(rcFrame{fi: fi, ls: ls, lrefs: lrefs, pins: pins, pc: pc, mark: mark, em: em, k: rcThen{..rcThenOf(kIns), fn: fn}})\n","to":"\tpush(&fb.st, rcFrame{fi: fi, ls: ls, lrefs: lrefs, pins: pins, pc: pc, mark: mark, em: em, k: rcThen{..rcThenOf(kIns), fn: fn}})\n","rule":"The counted interpreter's inline frames go to the heap stack in call order (the spill innermost first, settled outermost first), so a call past the host-stack depth returns to its own caller.","killers":["compiler/nb2/interp:DeepRecursionPastHostBound","compiler/nb2/interp:CountedUnwindPastHostBound"]},
+    {"name":"interp-rc-fiber-bound-at-host-depth","origin":"wf10 U-SCHED-INTERP-FIBERS r2","file":"compiler/nb2/interp/seq.ergo","decl":"CallCheckedTape","from":"\tcallCheckedWithin(p, fi, args, steps, tape, StackSlotBound)\n","to":"\tcallCheckedWithin(p, fi, args, steps, tape, DepthBound)\n","rule":"The counted interpreter's calls are heap frames bound by StackSlotBound, not by the host-stack 24,000 levels: a 30,000-deep recursion ends with its value under reference counting.","killers":["compiler/nb2/interp:DeepRecursionPastHostBound","compiler/nb2/interp:CountedUnwindPastHostBound"]},
+    {"name":"interp-atomic-new-drops-value","origin":"wf10 V-STD-EXT-ATOMIC-TZ-PARSERS","file":"compiler/nb2/interp/handle.ergo","decl":"atomicExtern","from":"\t\treturn newCell(m, mir.TInt, args[0])\n","to":"\t\treturn newCell(m, mir.TInt, IntV(0))\n","rule":"NewInt64 and NewBool start their cell at the value they were given, which a Load reads before any Store.","killers":["compiler/nb2/interp:law:AtomicCellsShareAndSwap"]},
+    {"name":"interp-atomic-load-returns-zero","origin":"wf10 V-STD-EXT-ATOMIC-TZ-PARSERS","file":"compiler/nb2/interp/handle.ergo","decl":"atomicExtern","from":"\tcase \"ergo_atomic_int64_load\" | \"ergo_atomic_bool_load\":\n\t\tm.cells[c]\n","to":"\tcase \"ergo_atomic_int64_load\" | \"ergo_atomic_bool_load\":\n\t\tIntV(0)\n","rule":"A Load reads the cell's value, the one the last Store, Add, Swap or CompareAndSwap left there.","killers":["compiler/nb2/interp:law:AtomicCellsShareAndSwap"]},
+    {"name":"interp-atomic-store-keeps-old","origin":"wf10 V-STD-EXT-ATOMIC-TZ-PARSERS","file":"compiler/nb2/interp/handle.ergo","decl":"atomicExtern","from":"\t\tm.cells[c] = args[1]\n\t\tunit()\n","to":"\t\tunit()\n","rule":"A Store writes its value into the cell, so a Load through any copy of the handle reads it.","killers":["compiler/nb2/interp:law:AtomicCellsShareAndSwap"]},
+    {"name":"interp-atomic-add-keeps-old","origin":"wf10 V-STD-EXT-ATOMIC-TZ-PARSERS","file":"compiler/nb2/interp/handle.ergo","decl":"atomicExtern","from":"\t\tlet sum = m.cells[c].N + args[1].N\n\t\tm.cells[c] = IntV(sum)\n\t\tIntV(sum)\n","to":"\t\tlet sum = m.cells[c].N + args[1].N\n\t\tIntV(sum)\n","rule":"An Add stores the sum it answers, so the next Load reads it.","killers":["compiler/nb2/interp:law:AtomicCellsShareAndSwap"]},
+    {"name":"interp-atomic-swap-returns-new","origin":"wf10 V-STD-EXT-ATOMIC-TZ-PARSERS","file":"compiler/nb2/interp/handle.ergo","decl":"atomicExtern","from":"\t\tlet old = m.cells[c]\n\t\tm.cells[c] = args[1]\n\t\told\n","to":"\t\tm.cells[c] = args[1]\n\t\targs[1]\n","rule":"A Swap answers the value it replaced and leaves the new one in the cell.","killers":["compiler/nb2/interp:law:AtomicCellsShareAndSwap"]},
+    {"name":"interp-atomic-cas-always-changes","origin":"wf10 V-STD-EXT-ATOMIC-TZ-PARSERS","file":"compiler/nb2/interp/handle.ergo","decl":"atomicExtern","from":"\t\tif m.cells[c].N == args[1].N {\n\t\t\tm.cells[c] = args[2]\n","to":"\t\tif true {\n\t\t\tm.cells[c] = args[2]\n","rule":"A CompareAndSwap changes the cell and answers true only when it held old; otherwise it leaves the cell and answers false.","killers":["compiler/nb2/interp:law:AtomicCellsShareAndSwap"]},
+    {"name":"interp-rc-atomic-new-drops-value","origin":"wf10 V-STD-EXT-ATOMIC-TZ-PARSERS","file":"compiler/nb2/interp/handle.ergo","decl":"atomicExternRC","from":"elems: []rv{args[0]}, capTys","to":"elems: []rv{rvInt(0)}, capTys","rule":"Under reference counting, NewInt64 and NewBool start their cell at the value they were given, dupped into the cell so the caller's copy is borrowed.","killers":["compiler/nb2/interp:law:AtomicCellsShareAndSwapRC"]},
+    {"name":"interp-rc-atomic-load-returns-zero","origin":"wf10 V-STD-EXT-ATOMIC-TZ-PARSERS","file":"compiler/nb2/interp/handle.ergo","decl":"atomicExternRC","from":"\t\tdupVal(h, c.elemTy, c.elems[0], \"atomic:load\")\n","to":"\t\trvInt(0)\n","rule":"Under reference counting, a Load dups the cell's value and reads it, never a zero.","killers":["compiler/nb2/interp:law:AtomicCellsShareAndSwapRC"]},
+    {"name":"interp-rc-atomic-store-keeps-old","origin":"wf10 V-STD-EXT-ATOMIC-TZ-PARSERS","file":"compiler/nb2/interp/handle.ergo","decl":"atomicExternRC","from":"\t\tlet v = dupVal(h, c.elemTy, args[1], \"atomic:store\")\n\t\tdropVal(h, c.elemTy, c.elems[0], \"atomic:store\")\n\t\th.cells[id] = rcCell{..c, elems: []rv{v}}\n","to":"\t\tlet _ = dupVal(h, c.elemTy, args[1], \"atomic:store\")\n\t\tdropVal(h, c.elemTy, c.elems[0], \"atomic:store\")\n","rule":"Under reference counting, a Store replaces the cell's value with a dup of its argument, so any copy of the handle reads it.","killers":["compiler/nb2/interp:law:AtomicCellsShareAndSwapRC"]},
+    {"name":"interp-rc-atomic-add-keeps-old","origin":"wf10 V-STD-EXT-ATOMIC-TZ-PARSERS","file":"compiler/nb2/interp/handle.ergo","decl":"atomicExternRC","from":"\t\tlet v = rvInt(c.elems[0].n + args[1].n)\n\t\tdropVal(h, c.elemTy, c.elems[0], \"atomic:add\")\n\t\th.cells[id] = rcCell{..c, elems: []rv{v}}\n","to":"\t\tlet v = rvInt(c.elems[0].n + args[1].n)\n\t\tdropVal(h, c.elemTy, c.elems[0], \"atomic:add\")\n","rule":"Under reference counting, an Add leaves the sum in the cell and dups the answer out.","killers":["compiler/nb2/interp:law:AtomicCellsShareAndSwapRC"]},
+    {"name":"interp-rc-atomic-swap-returns-new","origin":"wf10 V-STD-EXT-ATOMIC-TZ-PARSERS","file":"compiler/nb2/interp/handle.ergo","decl":"atomicExternRC","from":"\t\tlet old = c.elems[0]\n\t\th.cells[id] = rcCell{..c, elems: []rv{v}}\n\t\told\n","to":"\t\th.cells[id] = rcCell{..c, elems: []rv{v}}\n\t\tv\n","rule":"Under reference counting, a Swap answers the value it replaced, taken over by the caller.","killers":["compiler/nb2/interp:law:AtomicCellsShareAndSwapRC"]},
+    {"name":"interp-rc-atomic-cas-always-changes","origin":"wf10 V-STD-EXT-ATOMIC-TZ-PARSERS","file":"compiler/nb2/interp/handle.ergo","decl":"atomicExternRC","from":"\t\tif c.elems[0].n == args[1].n {\n","to":"\t\tif true {\n","rule":"Under reference counting, a CompareAndSwap changes the cell only when it holds old.","killers":["compiler/nb2/interp:law:AtomicCellsShareAndSwapRC"]},
+    {"name":"interp-atomic-dispatch-dropped","origin":"wf10 V-STD-EXT-ATOMIC-TZ-PARSERS","file":"compiler/nb2/interp/interp.ergo","decl":"external","from":"\tif strings.HasPrefix(name, \"ergo_atomic_\") {\n\t\treturn try atomicExtern(m, name, args)\n\t}\n","to":"","rule":"The interpreter dispatches every ergo_atomic_ runtime operation to atomicExtern; without it the operation is an unknown extern.","killers":["compiler/nb2/interp:law:AtomicCellsShareAndSwap"]},
+    {"name":"interp-rc-atomic-dispatch-dropped","origin":"wf10 V-STD-EXT-ATOMIC-TZ-PARSERS","file":"compiler/nb2/interp/seq.ergo","decl":"externalRC","from":"\tif strings.HasPrefix(name, \"ergo_atomic_\") {\n\t\treturn try atomicExternRC(h, name, args, argTys, resTy)\n\t}\n","to":"","rule":"The counted interpreter dispatches every ergo_atomic_ runtime operation to atomicExternRC.","killers":["compiler/nb2/interp:law:AtomicCellsShareAndSwapRC"]},
+    {"name":"interp-host-tape-replays-first-answer","origin":"wf10 W-NB2-INTERP-HOST-TAPE r1","file":"compiler/nb2/interp/host.ergo","decl":"hostTake","from":"\tlet entry = (*m).Tape[idx]\n","to":"\tlet entry = (*m).Tape[0]\n","rule":"The Nth host operation on a tape reads tape[N], never tape[0]: replaying the first answer makes distinct sequential host reads return the first value.","killers":["compiler/nb2/interp:law:HostOpsRunOnceInOrder"]},
+    {"name":"interp-host-tape-performs-on-replay","origin":"wf10 W-NB2-INTERP-HOST-TAPE r1","file":"compiler/nb2/interp/interp.ergo","decl":"callFrame","from":"\t\t\tif isHostOp(ins.S) && m.hostWait && m.tapeAt >= m.Tape.Len() {\n","to":"\t\t\tif isHostOp(ins.S) && m.hostWait {\n","rule":"A replay with answers already on Machine.Tape must not suspend and perform the host operation again.","killers":["compiler/nb2/interp:law:HostOpsRunOnceInOrder"]},
+    {"name":"interp-assert-failed-drops-panic-head","origin":"wf10 W-NB2-INTERP-DIE-IS-A-DEFECT r1","file":"compiler/nb2/interp/poly.ergo","decl":"runtimeExtern","from":"\t\treturn Defect{Msg: \"panic: \" + args[0].S}\n","to":"\t\treturn Defect{Msg: args[0].S}\n","rule":"runtimeExtern's ergo_assert_failed prepends \"panic: \" to the report text, as nativert's ergo_assert_failed does.","killers":["compiler/nb2/interp:law:AssertFailedIsADefectWithThePanicHead"]},
+    {"name":"interp-assert-failed-rc-drops-panic-head","origin":"wf10 W-NB2-INTERP-DIE-IS-A-DEFECT r1","file":"compiler/nb2/interp/seq.ergo","decl":"externalRC","from":"\t\treturn Defect{Msg: \"panic: \" + strOfRC(h, args[0], \"ext:ergo_assert_failed\")}\n","to":"\t\treturn Defect{Msg: strOfRC(h, args[0], \"ext:ergo_assert_failed\")}\n","rule":"externalRC's ergo_assert_failed prepends \"panic: \" to the report text, as nativert's ergo_assert_failed does.","killers":["compiler/nb2/interp:law:AssertFailedIsADefectWithThePanicHead"]},
+    {"name":"interp-lent-drop-accepted","origin":"wf10 X-NB2-RC-BORROW-AND-FUNCREF-MUTARGS r1","file":"compiler/nb2/interp/seq.ergo","decl":"callRCFrame","from":"\t\t\t\trcErr(h, \"drop of lent parameter \\(a) in \\(ctx)\")\n","to":"\t\t\t\tlet _ = a\n","rule":"The counted checker refutes a callee that releases a parameter lent to it (natively a double release).","killers":["compiler/nb2/interp:law:LentArgumentStaysTheCallers"]},
+    {"name":"interp-lent-arg-released-by-call","origin":"wf10 X-NB2-RC-BORROW-AND-FUNCREF-MUTARGS r1","file":"compiler/nb2/interp/seq.ergo","decl":"calleeRC","from":"\t\t\t\t\tcheckValLive(h, f.Locals[x], (*ls)[x], ctx)\n\t\t\t\t} else if (*lrefs)[x] > 0 {","to":"\t\t\t\t\tcheckValLive(h, f.Locals[x], (*ls)[x], ctx)\n\t\t\t\t\tdropVal(h, f.Locals[x], (*ls)[x], ctx)\n\t\t\t\t} else if (*lrefs)[x] > 0 {","rule":"A lent argument stays the caller's: the call releases nothing, so a caller that never releases it leaks.","killers":["compiler/nb2/interp:law:LentArgumentStaysTheCallers"]},
+    {"name":"interp-empty-cap-callee-unbounded","origin":"wf10 X-NB2-INTERP-EMPTY-CAPABILITY-IS-A-DEFECT","file":"compiler/nb2/interp/poly.ergo","decl":"callee","from":"\t\t\tif k+1 >= xs.Len() || xs[k+1].N < 0 || xs[k+1].N >= m.P.Funcs.Len() {\n\t\t\t\treturn (-1, []V{})\n\t\t\t}\n","to":"","rule":"callee bounds-checks a capability value's operation slot before reading it: an empty or short capability answers -1, which the caller reports as a defect naming the operation, not a slice index out of range.","killers":["compiler/nb2/interp:law:EmptyCapabilityCallIsADefect"]},
+    {"name":"interp-run-queue-spawn-runs-inline","origin":"wf10 NB2-INTERP-RUNS-TASKS-ON-ITS-RUN-QUEUE r1","file":"compiler/nb2/interp/interp.ergo","decl":"callFrame","from":"if fb.sched && (kx == kTaskGo || kx == kSetGo) && ins.S != \"ergo_task_go\" && ins.S != \"ergo_set_go\" {","to":"if false && (kx == kTaskGo || kx == kSetGo) && ins.S != \"ergo_task_go\" && ins.S != \"ergo_set_go\" {","rule":"A task may take what its starter gives after starting it: on the run queue ergo_task_spawn's and ergo_set_spawn's body runs on a fiber of its own, not as frames of its starter.","killers":["compiler/nb2/interp:law:TasksOnTheRunQueueInterleaveAsGo"]},
+    {"name":"interp-run-queue-join-reads-a-running-task","origin":"wf10 NB2-INTERP-RUNS-TASKS-ON-ITS-RUN-QUEUE r1","file":"compiler/nb2/interp/fiber.ergo","decl":"waitOn","from":"return if m.cells[c].N == taskRunning { parked(-1) } else { noResult() }","to":"return noResult()","rule":"A join waits until the task has ended.","killers":["compiler/nb2/interp:law:TasksOnTheRunQueueInterleaveAsGo"]},
+    {"name":"interp-run-queue-pop-does-not-wait","origin":"wf10 NB2-INTERP-RUNS-TASKS-ON-ITS-RUN-QUEUE r1","file":"compiler/nb2/interp/fiber.ergo","decl":"waitOn","from":"return if q.F == 0.0 && xsOf(q).Len() == 0 && line.Len() == 0 { parked(-1) } else { noResult() }","to":"return if q.F == 0.0 && xsOf(q).Len() == 0 && line.Len() == 0 { valueOf(V{..unit(), Xs: []V{IntV(1), unit()}}) } else { noResult() }","rule":"Pop waits while the queue is open and empty; it gives Closed only once the queue has ended.","killers":["compiler/nb2/interp:law:TasksOnTheRunQueueInterleaveAsGo"]},
+    {"name":"interp-run-queue-spinner-keeps-the-turn","origin":"wf10 NB2-INTERP-RUNS-TASKS-ON-ITS-RUN-QUEUE r1","file":"compiler/nb2/interp/fiber.ergo","decl":"givesWay","from":"if !fb.sched || m.turn-m.Steps < Quantum {","to":"if true {","rule":"A fiber that loops gives way when its quantum is spent and another fiber can run.","killers":["compiler/nb2/interp:law:TasksOnTheRunQueueInterleaveAsGo"]},
+    {"name":"interp-host-rand-exec-tape-u64","origin":"wf10 NB2-INTERP-MODELS-HOST-RAND-AND-EXEC-RUN-ON-TAPE r1","file":"compiler/nb2/interp/host.ergo","decl":"hostValue","from":"\tcase \"ergo_os_getpid\" | \"ergo_os_has_env\" | \"ergo_os_num_cpu\" | \"ergo_time_host_mono\" | \"ergo_rand_u64\":\n","to":"\tcase \"ergo_os_getpid\" | \"ergo_os_has_env\" | \"ergo_os_num_cpu\" | \"ergo_time_host_mono\":\n","rule":"The plain interpreter answers ergo_rand_u64 with the word the tape recorded, as the host drew it.","killers":["compiler/nb2/interp:law:HostTapeReplaysRandAndExecRunInRC"]},
+    {"name":"interp-host-rand-exec-tuple-unpack","origin":"wf10 NB2-INTERP-MODELS-HOST-RAND-AND-EXEC-RUN-ON-TAPE r1","file":"compiler/nb2/interp/seq.ergo","decl":"hostValueRC","from":"allocStr(h, op.Strs[0]), allocStr(h, op.Strs[1])","to":"allocStr(h, op.Strs[1]), allocStr(h, op.Strs[0])","rule":"The counted interpreter unpacks ergo_exec_run's answer as ergo_exec.c gives it: status, stdout, stderr, kind, errno.","killers":["compiler/nb2/interp:law:HostTapeReplaysRandAndExecRunInRC"]},
+    {"name":"interp-host-rand-exec-run-in-runs-nothing","origin":"wf10 NB2-INTERP-MODELS-HOST-RAND-AND-EXEC-RUN-ON-TAPE r1","file":"compiler/nb2/interp/host.ergo","decl":"execHostOp","from":"return execRunInHost(args[0].S, at)","to":"return HostOp{..execRunHost(args[1].S, at), Op: op}","rule":"The interpreter's host gives no folder sandbox, so ergo_exec_run_in runs nothing (never unconfined through the Runner) and answers the sandbox's own failure.","killers":["compiler/nb2/interp:law:ExecRunInRunsNothing"]},
+    {"name":"nb2-exec-running-kind-missing","origin":"wf10 NB2-EXEC-RUNNING-IS-A-NATIVE-HANDLE r1","file":"compiler/nb2/fromcheck/handles.ergo","decl":"handleTypeOf","from":"\tif slices.Contains(handleKinds, row.Kind) {\n","to":"\tif slices.Contains(handleKinds, row.Kind) && row.Kind != \"running\" {\n","rule":"handleTypeOf accepts the running kind, so std exec's Running t row binds and Start, its Lines, Chunks, WriteStdin, Wait and Stop lower: the corpus program execstart builds natively and runs to its end.","killers":["command:execstart-native"]},
+    {"name":"interp-context-fiber-word-is-the-global","origin":"wf10 NB2-TASKS-ON-FIBERS-STACK-JOINS-THE-TRIAL r1","file":"compiler/nb2/interp/fiber.ergo","decl":"swapIn","from":"m.ctx = fb.ctx","to":"m.ctx = m.ctx","rule":"The plain interpreter's context chain is the running fiber's word: swapIn makes the fiber's chain the machine's, so a task started under a with reads its own chain after its siblings ran.","killers":["compiler/nb2/emit:law:InterleavedTasksReadTheirOwnContextOnTheInterpreter"]},
+    {"name":"interp-host-fswrites-mapped-id","origin":"wf10 NB2-INTERP-MODELS-HOST-FS-WRITES-STAT-CLONE-AND-BOUNDED-MAP-P1","file":"compiler/nb2/interp/mapped.ergo","decl":"mappedExtern","from":"boolV(m.cells[c].N != 0)","to":"boolV(m.cells[c].N == 0)","rule":"ergo_mapped_id reports whether the Mapped keeps a file identity, as ergo_mapped.c's known: ergo_mapped_new's is false (0, 0) and ergo_mapped_of's is true with its device and inode, in the plain and counted interpreters alike, so SameAs tells a bounded map from a text map.","killers":["compiler/nb2/interp:law:MappedOfPreservesIdAndPhysicalPathInRC"]},
+    {"name":"interp-host-fswrites-mapped-physpath","origin":"wf10 NB2-INTERP-MODELS-HOST-FS-WRITES-STAT-CLONE-AND-BOUNDED-MAP-P1","file":"compiler/nb2/interp/mapped.ergo","decl":"mappedExtern","from":"xsOf(m.cells[c])[2].S","to":"\"\"","rule":"ergo_mapped_physical_path returns the path ergo_mapped_of kept beside its text, as ergo_mapped.c's phys: a Mapped of ergo_mapped_of answers its physical path and a Mapped of ergo_mapped_new answers \"\", in the plain and counted interpreters alike.","killers":["compiler/nb2/interp:law:MappedOfPreservesIdAndPhysicalPathInRC"]},
+    {"name":"interp-script-dispatch-dropped","origin":"wf10 NB2-DERIVED-SCRIPT-PROVIDER-AND-OP-HANDLE-LOWER-P1 r2","file":"compiler/nb2/interp/interp.ergo","decl":"external","from":"\tif strings.HasPrefix(name, \"ergo_script_\") {\n\t\treturn try scriptExtern(m, name, args)\n\t}\n","to":"","rule":"The plain interpreter routes ergo_script_* externs to scriptExtern; without it scriptop handles defect as unmodelled.","killers":["compiler/nb2/fromcheck:law:DerivedScriptProviderHoldsAndReleases"]},
+    {"name":"interp-script-wait-dropped","origin":"wf10 NB2-DERIVED-SCRIPT-PROVIDER-AND-OP-HANDLE-LOWER-P1 r2","file":"compiler/nb2/interp/fiber.ergo","decl":"waits","from":" || name == \"ergo_script_call\" || name == \"ergo_script_wait_call\"","to":"","rule":"Scheduled fibers park on held ergo_script_call and unread ergo_script_wait_call instead of defecting with wouldPark.","killers":["compiler/nb2/fromcheck:law:DerivedScriptProviderHoldsAndReleases"]},
+    {"name":"interp-rc-script-dispatch-dropped","origin":"wf10 NB2-DERIVED-SCRIPT-PROVIDER-AND-OP-HANDLE-LOWER-P1 r2","file":"compiler/nb2/interp/seq.ergo","decl":"externalRC","from":"\tif strings.HasPrefix(name, \"ergo_script_\") {\n\t\treturn try scriptExternRC(h, name, args, resTy)\n\t}\n","to":"","rule":"The reference-counting interpreter routes ergo_script_* externs to scriptExternRC.","killers":["compiler/nb2/interp:law:ScriptOpsRecordHoldReleaseRC"]},
+    {"name":"interp-deadline-vtimeline-fire-on-advance","origin":"ember NB2-INTERP-MODELS-QUEUE-ENDED-DEADLINE-AND-VIRTUAL-TIMELINE-P1 r1","file":"compiler/nb2/interp/timeline.ergo","decl":"deadlineExtern","from":"if now >= dl[1].N {","to":"if now > dl[1].N {","rule":"TakeFired fires when the token's now reaches the fire reading (now >= fire), taking and disarming it, so advancing exactly to the fire fires the deadline on the plain interpreter.","killers":["compiler/nb2/interp:law:DeadlineAndVirtualTimelineCellsAgree"]},
+    {"name":"interp-signal-number-swaps-term-and-hup","origin":"wf10 NB2-INTERP-POLY-MODELS-SIGNAL-NUMBER r1","file":"compiler/nb2/interp/poly.ergo","decl":"signalNumberOf","from":"\tcase 2:\n\t\t15\n","to":"\tcase 2:\n\t\t1\n","rule":"signalNumberOf answers ergo_signal_number with the runtime's sig_of_code: stop code 2 is SIG_TERM (15), not SIG_HUP (1).","killers":["compiler/nb2/interp:law:SignalNumberExternMatchesRuntimeCodesInRC"]},
+    {"name":"interp-rc-alarms-cell-keeps-its-payload","origin":"wf10 NB2-INTERP-RC-RELEASES-ALARMS-AND-DEADLINE-CELL-PAYLOADS r1","file":"compiler/nb2/interp/seq.ergo","decl":"dropCell","from":"c.kind == rcKindAlarms || c.kind == rcKindDeadline","to":"c.kind == rcKindDeadline","rule":"Dropping an AlarmClock cell under reference counting releases the timeline reference ergo_timeline_alarms took, as ergo_tokens.c's ergo_alarms_drop_payload does, so a program that drops a time.Manual's AlarmClocks ends with no live cell (the corpus program alarms).","killers":["compiler/nb2/interp:law:AlarmsAndDeadlineCellsReleaseTheirPayloadsInRC"]},
+    {"name":"interp-rc-alarms-deadline-keeps-its-payload","origin":"wf10 NB2-INTERP-RC-RELEASES-ALARMS-AND-DEADLINE-CELL-PAYLOADS r1","file":"compiler/nb2/interp/seq.ergo","decl":"dropCell","from":"c.kind == rcKindAlarms || c.kind == rcKindDeadline","to":"c.kind == rcKindAlarms","rule":"Dropping a deadline cell under reference counting releases the AlarmClock reference ergo_deadline_new took, as ergo_timeline.c's deadline drop does, so a dropped deadline leaves no live AlarmClock.","killers":["compiler/nb2/interp:law:AlarmsAndDeadlineCellsReleaseTheirPayloadsInRC"]},
+    {"name":"interp-host-fswrites-stat-unpack","origin":"ember NB2-INTERP-MODELS-HOST-FS-WRITES-STAT-CLONE-AND-BOUNDED-MAP-P2 r1","file":"compiler/nb2/interp/host.ergo","decl":"hostValue","from":"IntV(op.Ints[3]), IntV(op.Ints[4])}}","to":"IntV(op.Ints[3]), IntV(op.Ints[0])}}","rule":"The plain interpreter unpacks ergo_fs_stat's and ergo_fs_lstat's answer as std/native.externs gives it: size, mode, device, inode, errno, so std fs reads the errno the host recorded (ENOENT after a remove), not the size.","killers":["compiler/nb2/interp:law:HostFsWritesStatAndOpenBoundedRecordOnce"]},
+    {"name":"interp-deadline-vtimeline-qended","origin":"ember NB2-INTERP-MODELS-QUEUE-ENDED-DEADLINE-AND-VIRTUAL-TIMELINE-P2 r1","file":"compiler/nb2/interp/interp.ergo","decl":"external","from":"if strings.HasPrefix(name, \"ergo_queue_\") || name == \"ergo_qended\" {","to":"if strings.HasPrefix(name, \"ergo_queue_\") {","rule":"The plain interpreter routes a compiled program's ergo_qended to the queue model (queueExtern), as ergo_queue.c answers it, so std's Queue.Ended reads the ended mark rather than the runtime fallback's defect.","killers":["compiler/nb2/interp:law:DeadlineAndVirtualTimelineMatchPlainAndRC"]},
+    {"name":"interp-host-root-locks-closed-read","origin":"ember NB2-INTERP-MODELS-HOST-FS-ENTRIES-LOCKS-OWNERSHIP-AND-ROOT r1","file":"compiler/nb2/interp/host.ergo","decl":"rootOpAnswer","from":"\tif closed {\n","to":"\tif closed && idx < 0 {\n","rule":"A read of a HostRoot the program closed (ergo_root_close marked its cell) answers \"file already closed\" without reading the host, as Go's closed os.Root and ergo_fs.c do, so fs's HostRoot fails Failed after its acquiring frame returned.","killers":["compiler/nb2/interp:law:HostRootLifecycleAndTapeReplayMatchPlainAndRC"]},
+    {"name":"interp-host-root-locks-open-fail-no-cell","origin":"ember NB2-INTERP-MODELS-HOST-FS-ENTRIES-LOCKS-OWNERSHIP-AND-ROOT r1","file":"compiler/nb2/interp/host.ergo","decl":"hostExtraValueRC","from":"let root = if op.Ints[1] == 0 {","to":"let root = if op.Ints[1] != 0 {","rule":"The counted interpreter makes a HostRoot cell exactly for an opening the host answered with errno 0, the null root for a failed one, as the plain interpreter's hostValueIn does, so the counted replay reads the same root keys and leaves no cell.","killers":["compiler/nb2/interp:law:HostRootLifecycleAndTapeReplayMatchPlainAndRC"]},
+    {"name":"interp-host-fs-agree-clone-from-host","origin":"wf10 NB2-INTERP-HOST-FS-CLONE-AND-EDGES-AGREE-WITH-THE-ORACLE r1","file":"compiler/nb2/interp/host.ergo","decl":"performHostFsOp","from":"\tcase \"ergo_fs_clone\":\n\t\tmatch h {\n\t\tcase option.Some as host:\n\t\t\tHostOp{..none, Ints: cloneHost(host.Value, args[0].S, args[1].S)}\n\t\tcase option.None:\n\t\t\tfsUnheldHost(op, at)\n\t\t}","to":"\tcase \"ergo_fs_clone\":\n\t\tHostOp{..none, Ints: []int{95, 3}}","rule":"ergo_fs_clone answers the host clone's errno and stage for its paths, as std fs.CloneFile on the run's Host answers them, not a fixed EOPNOTSUPP stage 3: on btrfs /tmp the oracle's clone succeeds, so the interpreter prints a clone of the same bytes and mode; where the host refuses (tmpfs) it is Unsupported as the host said.","killers":["compiler/nb2/interp:law:hostFsCloneProbe.HostFsCloneAnswersTheHostPrimitive"]},
+    {"name":"interp-host-fs-agree-stat-empty-path","origin":"wf10 NB2-INTERP-HOST-FS-CLONE-AND-EDGES-AGREE-WITH-THE-ORACLE r1","file":"compiler/nb2/interp/host.ergo","decl":"statFollowed","from":"func statFollowed(h fs.Host, path string) []int needs fs.Files | fs.Entries {\n\tif path == \"\" {\n\t\treturn statInts(path, true)\n\t}\n\tlet real = fs.Resolve(h, path) catch {","to":"func statFollowed(h fs.Host, path string) []int needs fs.Files | fs.Entries {\n\tlet real = fs.Resolve(h, path) catch {","rule":"statFollowed does not resolve the empty path: Go's filepath.EvalSymlinks cleans \"\" to \".\", so stat of \"\" answered like the working directory and MkdirAll(\"\") in the oracle's fsedges agreed while the oracle fails Failed \"no such file or directory\". Only the corpus program shows it (a law cannot hold the Ambient Host the empty-path branch needs).","killers":["command:fsedges-agree"]},
+    {"name":"interp-slots-set-leaks-old-rc","origin":"ember UI-GROUP-ARGS-NB2-INTERP-SLOTS r1","file":"compiler/nb2/interp/slots.ergo","decl":"slotsExternRC","from":"\t\t\tdropVal(h, oldTy, c.elems[slot], name)","to":"\t\t\tlet _ = oldTy","rule":"ergo_slots_set drops the value the slot held under its old descriptor before storing the new value dup'd under the new descriptor, so a cross-type Set of a string slot to an int frees the old string cell and the counted heap ends with no live cell.","killers":["compiler/nb2/interp:law:SlotsInterpBalancesRCAndReusesLIFO"]},
+    {"name":"interp-alloc-reading-counts-free-pages","origin":"wf10 PACE-NATIVE-ALLOCATOR-GIVES-BACK-AT-AN-EDGE r2","file":"compiler/nb2/interp/poly.ergo","decl":"pureExtern","from":"\t\toption.Some[(int, float64)]{Value: (0, 0.0)}","to":"\t\toption.Some[(int, float64)]{Value: (1, 0.0)}","rule":"The interpreter holds no thread's free pages, so its ergo_alloc_reading is 0 and its give-back returns nothing; a reading that counts a byte the give-back never returns breaks pace.GiveBackEmptiesTheReading in the interpreter, which nb2 laws runs before the native tiers.","killers":["command:pace-giveback-nb2"]},
+    {"name":"interp-rc-defect-skips-frame-drops","origin":"wf10 NB2-INTERP-CONTAINS-FIBER-DEFECT-AND-DROPS-LOCALS r1","file":"compiler/nb2/interp/rcfiber.ergo","decl":"rcfiberDropFrameLocals","from":"\t\t\t\tdropVal(h, f.Locals[i], ls[i], \"frame:unwind\")","to":"\t\t\t\tlet _ = h","rule":"endFrameRC/unwindStepRC drops every remaining live counted local of an unwound frame before its defect goes on, so a defect through frames with live string locals ends CheckRC with 0 live cells and no leak; skipping the drop leaks them.","killers":["compiler/nb2/interp:law:InterpContainsFiberDefectWithZeroRCLeak"]},
+    {"name":"interp-rc-plain-run-spill-shifts-edges","origin":"wf10 NB2-INTERP-RC-CHECK-RUNS-CONTROL-AND-MAP-PROGRAMS r1","file":"compiler/nb2/interp/rcfiber.ergo","decl":"rcfiberSpillProgram","from":"\t\tfs = fs.Append(mir.Func{..f, Code: code, EdgeA: ea, EdgeB: eb, Outs: outs, CodePos: cps})","to":"\t\tfs = fs.Append(mir.Func{..f, Code: code})","rule":"rcfiberSpillProgram keeps EdgeA, EdgeB, Outs and CodePos parallel to the code it grows with spill points, so the counted run of a branching SSA program (the corpus's control and map kinds) enters each label with its own edge; keeping the old tables shifts them and the plain run panics with index out of range in enterRC.","killers":["compiler/nb2/interp:law:RcfiberSpillKeepsSSAEdges"]},
+    {"name":"interp-timeline-wait-never-parks","origin":"wf10 NB2-INTERP-AGREES-ON-STD-TASKS-SET-LAWS r1","file":"compiler/nb2/interp/timeline.ergo","decl":"timelineWaitOn","from":"\tif c < 0 || c >= m.cells.Len() || xsOf(m.cells[c]).Len() < 3 || args[1].N <= 0 {","to":"\tif true {","rule":"A Sleep on a virtual timeline parks its scheduled fiber until timelineWake moves the time to its deadline, so tasks asleep at once wait together (std/tasks FinishedAreDropped, FailFastStopsTheRest); a wait that moves the time at once adds the sleeps up.","killers":["compiler/nb2/interp:law:VirtualSleepsOverlap"]},
+    {"name":"interp-call-runs-off-the-run-queue","origin":"wf10 NB2-INTERP-AGREES-ON-STD-TASKS-SET-LAWS r1","file":"compiler/nb2/interp/interp.ergo","decl":"Call","from":"\trunQueue(m)","to":"\tflatResult(call(m, fi, args))","rule":"Call runs its function as the run queue's first fiber, as Run does, so the law runner's later cases (runInterpCase reuses the machine through Call) start tasks beside the caller and sleep on the VirtualClock; off the queue each task runs inline and every sleep moves the time.","killers":["compiler/nb2/interp:law:VirtualSleepsOverlap"]},
+    {"name":"interp-transform-runs-one-at-a-time","origin":"wf10 NB2-INTERP-AGREES-ON-STD-TASKS-SET-LAWS r1","file":"compiler/nb2/interp/tasks.ergo","decl":"tasksTransformOn","from":"\tfor m.transforms[id].next < xs.Len() && m.transforms[id].live < a[3].N && m.transforms[id].end.Kind == rNone {","to":"\tfor m.transforms[id].next < xs.Len() && m.transforms[id].live < 1 && m.transforms[id].end.Kind == rNone {","rule":"Transform on the run queue starts up to limit calls at once, as rt.MapSpan does (std/tasks LimitHolds); starting one call at a time runs them in sequence.","killers":["compiler/nb2/interp:law:TransformRunsLimitAtOnce"]},
+    {"name":"interp-explore-picker-ignored","origin":"wf10 NATIVE-VERIFY-EXPLORE-RANDOM-AND-REPLAY-P1 r2","file":"compiler/nb2/interp/fiber.ergo","decl":"fiberExploreSchedule","from":"\t\tlet at = fiberExplorePick(x, m, enabled)\n","to":"\t\tlet at = enabled[0]\n","rule":"An explored run takes its picker's choice at each scheduling point (forced paths, seeded random, cooperative); always taking the queue's head explores one schedule only.","killers":["compiler/nb2/interp:law:RunExploredFindsTheLostUpdate"]},
+    {"name":"interp-explore-ref-is-no-point","origin":"wf10 NATIVE-VERIFY-EXPLORE-RANDOM-AND-REPLAY-P1 r2","file":"compiler/nb2/interp/fiber.ergo","decl":"waitOn","from":"\t\tif ticket != fiberExploreAt {\n","to":"\t\tif false {\n","rule":"In an explored run every sync.Ref Get and Set is a scheduling point (runtime.md, Explored schedules 2): the fiber parks before it, so another task can run between a Get and a Set.","killers":["compiler/nb2/interp:law:RunExploredFindsTheLostUpdate"]},
+    {"name":"interp-explore-point-drops-current","origin":"wf10 NATIVE-VERIFY-EXPLORE-DFS-P2 r1","file":"compiler/nb2/interp/fiber.ergo","decl":"fiberExploreChoice","from":"\t\tif !fiberExploreStill(m, fb) {\n","to":"\t\tif !fiberExploreStill(m, fb) && fb.id != x.current {\n","rule":"An explored point names every task that can move there: the task the pick takes is among its enabled ones, so the dfs search can replay and reverse it.","killers":["compiler/nb2/interp:law:RunExploredNamesEachPoint"]},
+    {"name":"interp-explore-step-has-no-word","origin":"wf10 NATIVE-VERIFY-EXPLORE-DFS-P2 r1","file":"compiler/nb2/interp/fiber.ergo","decl":"fiberExploreStep","from":"\tExploreStep{Task: path, Kind: if ins.S == fiberExploreGet { \"read\" } else { \"write\" }, Handle: top.ls[ins.Xs[0]].N}\n","to":"\tExploreStep{Task: path, Kind: \"\", Handle: top.ls[ins.Xs[0]].N}\n","rule":"A task parked at a Ref point has stage 0's operation word, read for a Get and write for a Set, so the dfs search knows which steps race.","killers":["compiler/nb2/interp:law:RunExploredNamesEachPoint"]},
+    {"name":"interp-reffield-refs-a-copy-of-the-field","origin":"wf10 NB2-INTERP-REF-FIELD r1","file":"compiler/nb2/interp/poly.ergo","decl":"refStep","from":"\t\t(*ls)[ins.D] = V{..unit(), N: r.N, Cap: r.Cap, Xs: r.Xs.Append(IntV(ins.B))}\n","to":"\t\tm.slots = m.slots.Append(refPartAt(m.slots[r.N], r.Xs.Append(IntV(ins.B)), 0))\n\t\tm.slotGens = m.slotGens.Append(m.gen)\n\t\t(*ls)[ins.D] = V{..unit(), N: m.slots.Len() - 1, Cap: m.gen}\n","rule":"ORefField names the same slot as its record ref with one more field hop (Go's &p.l), never a fresh copy of the field: a callee's writes through it and a closure's write through the root land on one place, so the plan's shapes a, b and c give Go's values.","killers":["compiler/nb2/interp:law:RefFieldWritesThePlace"]},
+    {"name":"interp-defect-text-answers-empty","origin":"wf10 NB2-INTERP-ANSWERS-THE-CONTAINED-EXIT-DEFECT-AND-DIE-RAISE-ROWS r1","file":"compiler/nb2/interp/tasks.ergo","decl":"tasksDefectExtern","from":"\t\ttasksVStr(tasksDefectText(rec.reason))\n","to":"\t\ttasksVStr(\"\")\n","rule":"A contained defect's Defect.Text is the first defect's text without its \"panic: \" head (runtime/v1 Defect.Text, Defected.Reason); answering \"\" loses the report a joiner reads.","killers":["compiler/nb2/interp:law:InterpAnswersContainedExitDefectAndDieRaise"]},
+    {"name":"interp-set-policy-ignores-the-decision","origin":"wf10 NB2-INTERP-MODELS-THE-SET-POLICY-AND-SAYS-THE-RUNTIMES-REF-POISON-TEXT r1","file":"compiler/nb2/interp/tasks.ergo","decl":"tasksSetPolicyOf","from":"\t(kind, limit, kind == tasksPolicyRestart && limit != 0)\n","to":"\t(kind, limit, false)\n","rule":"A Set made by ergo_tasks_set_policy under Restart with a limit other than 0 keeps its decide closure, and each member defect reruns the body only when decide answers a wait >= 0 (compiler/nativert/ergo_task.c set_restarts); dropping it answers the default limit count whatever decide says.","killers":["compiler/nb2/interp:law:InterpModelsSetPolicyAndRefPoisonAsTheRuntime"]},
+    {"name":"interp-ref-poison-says-another-text","origin":"wf10 NB2-INTERP-MODELS-THE-SET-POLICY-AND-SAYS-THE-RUNTIMES-REF-POISON-TEXT r1","file":"compiler/nb2/interp/handle.ergo","decl":"refPoisoned","from":"let refPoisoned = \"panic: sync.Ref is poisoned: a defect in an earlier Update or Modify may have left its value half written\"\n","to":"let refPoisoned = \"panic: sync: Ref poisoned by a defect in Update\"\n","rule":"An operation of a Ref poisoned by a defect in its Update or Modify raises the runtime's text (compiler/nativert/ergo_ref.c ref_poisoned_text, runtime/v1 refPoisoned), which std/sync's laws read.","killers":["compiler/nb2/interp:law:InterpModelsSetPolicyAndRefPoisonAsTheRuntime"]},
+    {"name":"interp-manual-sleepers-counts-no-parked-wait","origin":"wf10 NB2-INTERP-MODELS-A-MANUAL-CLOCK-ON-SCHEDULED-FIBERS r1","file":"compiler/nb2/interp/timeline.ergo","decl":"timelineExtern","from":"\t\treturn IntV(timelineSleepers(m, c))\n","to":"\t\treturn IntV(0)\n","rule":"Sleepers of a time.Manual counts the Waits parked on it (compiler/nativert/ergo_timeline.c ergo_timeline_sleepers, runtime/v1 Timeline.Sleepers): a task asleep on the Manual makes it 1, and std/task's laws spin on it before they Advance; answering 0 spins them forever.","killers":["compiler/nb2/interp:law:ManualOnScheduledFibers"]},
+    {"name":"interp-manual-advance-skips-alarm-instants","origin":"wf10 NB2-INTERP-MODELS-A-MANUAL-CLOCK-ON-SCHEDULED-FIBERS r1","file":"compiler/nb2/interp/timeline.ergo","decl":"timelineNext","from":"\t\t\tif a.N == taskAlarmArmed && fire >= lo && fire <= hi && (!have || fire < at) {\n","to":"\t\t\tif false {\n","rule":"Advance settles a task alarm at its own instant, before a Wait due later in the same Advance wakes (compiler/nativert/ergo_timeline.c ergo_timeline_advance, ergo_task_alarm_next): skipping the alarm's instant wakes the sleeper first, so the alarm finds it running and never stops it.","killers":["compiler/nb2/interp:law:ManualAdvanceSettlesEachInstant"]},
+    {"name":"interp-task-stop-leaves-a-parked-fiber-parked","origin":"wf10 NB2-TASK-STOP-STOPS-A-PARKED-TASK r1","file":"compiler/nb2/interp/fiber.ergo","decl":"fiberStopTask","from":"\t\t\t\tm.queue[i] = fiber{..f, stopAt: f.st.top}\n\t\t\t\tm.moved = true\n","to":"\t\t\t\tm.queue[i] = f\n","rule":"ergo_task_stop_join stops the queued fiber of its task (ergo_task_fiber.c's ergo_fiber_stop): a stop that marks no fiber leaves a task parked in a Pop, a join or a Manual's Wait parked, and the Stop waits for ever.","killers":["compiler/nb2/interp:law:TaskStopUnwindsAParkedFiber"]},
+    {"name":"interp-map-equality-falls-to-the-word","origin":"wf10 NB2-RUNS-STD-JSON-TOML-AND-YAML-ROUND-TRIP-LAWS-AS-THE-GO-ROUTE r1","file":"compiler/nb2/interp/interp.ergo","decl":"binary","from":"if k == mir.KRecord || k == mir.KTuple || k == mir.KUnion || k == mir.KSlice || k == mir.KMap {","to":"if k == mir.KRecord || k == mir.KTuple || k == mir.KUnion || k == mir.KSlice {","rule":"== on a Map is the language's structural equality (types.md, Operators 1): without the Map case binary compares the values' N words, so any two Maps are equal (Map{\"a\": 1} == Map{\"a\": 2}).","killers":["compiler/nb2/interp:law:MapEqualityIsOrderFreeAndValueSensitive"]},
+    {"name":"interp-nested-map-equality-walks-in-order","origin":"wf10 NB2-RUNS-STD-JSON-TOML-AND-YAML-ROUND-TRIP-LAWS-AS-THE-GO-ROUTE r1","file":"compiler/nb2/interp/interp.ergo","decl":"binary","from":"let eq = try interpEqTyped(t, ty, a, b)","to":"let eq = if k == mir.KMap { try interpEqTyped(t, ty, a, b) } else { deepEq(a, b) }","rule":"A record, tuple, union or slice holding a Map compares it by its type, order-free: deepEq's walk compares Map entries in insertion order, so std/json's decoded fleet (Pairs back in key order) is unequal to the value encoded.","killers":["compiler/nb2/interp:law:MapEqualityIsOrderFreeAndValueSensitive"]},
+    {"name":"interp-test-folder-dotdot-not-denied","origin":"wf10 NB2-LAWS-RUN-A-TESTAMBIENT-CONTEXT-IN-A-CASE-FOLDER-AND-CONFINE-ITS-HOST-OPERATIONS r1","file":"compiler/nb2/interp/testfolder.ergo","decl":"testfolderGate","from":"\t\tif !ok {\n","to":"\t\tif !ok && path[0] == byte(47) {\n","rule":"A path of a case's host operation that leads out of its test folder by .. is the operation's Denied, and nothing is read or written there (rows.md, Test's ambient 5): passed, ../sentinel is written beside the folder.","killers":["compiler/nb2/laws:law:TestAmbientCaseStaysInItsFolderAndTheFolderIsRemoved"]},
+    {"name":"interp-test-folder-absolute-elsewhere-not-denied","origin":"wf10 NB2-LAWS-RUN-A-TESTAMBIENT-CONTEXT-IN-A-CASE-FOLDER-AND-CONFINE-ITS-HOST-OPERATIONS r1","file":"compiler/nb2/interp/testfolder.ergo","decl":"testfolderGate","from":"\t\tif !ok {\n","to":"\t\tif !ok && path[0] != byte(47) {\n","rule":"An absolute path of a case's host operation outside its test folder is the operation's Denied (rows.md, Test's ambient 5): passed, /tmp/sentinel is written and /elsewhereN made.","killers":["compiler/nb2/laws:law:TestAmbientCaseStaysInItsFolderAndTheFolderIsRemoved"]},
+    {"name":"interp-stopped-push-stays-in-line","origin":"wf10 NB2-RUNS-STD-SYNC-TASK-TIMEOUT-AND-STREAM-LAWS-AS-THE-GO-ROUTE r1","file":"compiler/nb2/interp/fiber.ergo","decl":"runFiber","from":"\t\t\tfiberStopWithdraws(m, c)\n\t\t\tr = endFrame(m, fb, c.fi, c.mark, c.em, defect(if fb.budget == -1 { fiberOverSteps } else { stopped }))\n","to":"\t\t\tr = endFrame(m, fb, c.fi, c.mark, c.em, defect(if fb.budget == -1 { fiberOverSteps } else { stopped }))\n","rule":"A task stopped while its Push waits in line on a full queue takes its value back (compiler/nativert/ergo_queue.c's stopped pusher unlinks itself, Go's interrupted send): a value left in line enters the queue at the next Pop or Poll, and std/sync's ReleaseOnInterrupt finds the stopped waiter holding a permit.","killers":["compiler/nb2/interp:law:StoppedPushLeavesTheQueue"]},
+    {"name":"interp-stop-cuts-a-masked-ref-update","origin":"wf10 NB2-RUNS-STD-SYNC-TASK-TIMEOUT-AND-STREAM-LAWS-AS-THE-GO-ROUTE r1","file":"compiler/nb2/interp/fiber.ergo","decl":"fiberMasked","from":"\t\tif fb.st.at[i].k.k == kRef {\n","to":"\t\tif fb.st.at[i].k.k == -1 {\n","rule":"A stop that reaches a task inside a Ref's Update or Modify lands when the Update returns (compiler/nativert/ergo_ref.c REF-MASK masks the fiber across the lock and its function): cutting the Update leaves the Ref without its new value (std/sync's DefectInMaskNeverCutsCleanupAndUnlocksRef).","killers":["compiler/nb2/interp:law:StopWaitsForARefUpdate"]},
+    {"name":"interp-limit-steps-limits-nothing","origin":"wf10 NB2-RUNS-STD-SYNC-TASK-TIMEOUT-AND-STREAM-LAWS-AS-THE-GO-ROUTE r1","file":"compiler/nb2/interp/interp.ergo","decl":"callFrame","from":"\t\t\t\t\tfiberLimitSteps(fb, vs[0].N)\n","to":"\t\t\t\t\tlet _ = vs\n","rule":"std/task's LimitSteps gives the running task a budget of n more reductions, a loop's back-edges and calling entries, and the task past it ends OverSteps (compiler/nativert/ergo_task.c ergo_task_limit_steps): a LimitSteps that sets nothing lets every loop end with its value (std/task's LimitStepsStopsALoopAtItsBudget).","killers":["compiler/nb2/interp:law:LimitStepsEndsOverStepsAtItsBudget"]},
+    {"name":"interp-advance-runs-no-woken-fiber-before-it-returns","origin":"wf10 NB2-RUNS-STD-SYNC-TASK-TIMEOUT-AND-STREAM-LAWS-AS-THE-GO-ROUTE r1","file":"compiler/nb2/interp/fiber.ergo","decl":"waits","from":"\tname == fiberExploreGet || name == fiberExploreSet || name == \"ergo_task_join\" || name == \"ergo_task_stop_join\" || name == \"ergo_set_join\" || name == \"ergo_timeline_wait\" || name == \"ergo_timeline_advance\" || name == \"ergo_queue_push\" || name == \"ergo_queue_pop\" || name == \"ergo_deadline_pop\" || name == \"ergo_script_call\" || name == \"ergo_script_wait_call\"\n","to":"\tname == fiberExploreGet || name == fiberExploreSet || name == \"ergo_task_join\" || name == \"ergo_task_stop_join\" || name == \"ergo_set_join\" || name == \"ergo_timeline_wait\" || name == \"ergo_queue_push\" || name == \"ergo_queue_pop\" || name == \"ergo_deadline_pop\" || name == \"ergo_script_call\" || name == \"ergo_script_wait_call\"\n","rule":"A time.Manual's Advance on a scheduled fiber settles instant by instant (runtime/v1 Timeline.Advance is rt.AdvanceSettled; compiler/nativert/ergo_timeline.c ergo_timeline_advance): the fibers an instant wakes run to their next wait before the time moves on, so a woken consumer reads its own instant and a sleep it begins within the Advance wakes in it (std/timeout's PopWithinWaitsUpToD).","killers":["compiler/nb2/interp:law:AdvanceRunsTheWokenFibersAtEachInstant"]},
+    {"name":"interp-hostfd-open-file-answers-a-directory-as-regular","origin":"wf10 NB2-INTERP-MODELS-NET-OPEN-FILE-IN-A-TEST-FOLDER r1","file":"compiler/nb2/interp/hostfd.ergo","decl":"hostfdPerform","from":"\tHostOp{..none, Ints: []int{fd, 0, if s[1]&61440 == 32768 { 1 } else { 0 }}}\n","to":"\tHostOp{..none, Ints: []int{fd, 0, 1}}\n","rule":"open_file answers a descriptor for a directory as a regular file's: compiler/nativert's ergo_net_open_file answers (fd, 0, 0) for a directory, so std net's openFileVia closes it and fails \"is not a regular file\"; answering regular 1 hands MapFD a directory's descriptor.","killers":["compiler/nb2/interp:law:AnOpenedFileDescriptorReadsItsFile"]},
+    {"name":"interp-hostfd-descriptor-read-is-not-confined","origin":"wf10 NB2-INTERP-MODELS-NET-OPEN-FILE-IN-A-TEST-FOLDER r1","file":"compiler/nb2/interp/testfolder.ergo","decl":"testfolderPathArgs","from":"\tcase \"ergo_fs_read_file\" | \"ergo_fs_read_dir\" | \"ergo_fs_stat\" | \"ergo_fs_write_file\" | \"ergo_fs_chmod\" | \"ergo_fs_open_bounded\" | \"ergo_fs_dir_page\" | \"ergo_fs_lock\" | \"ergo_fs_ownership\" | \"ergo_fs_resolve\" | \"ergo_fs_confine\" | \"ergo_fs_confine_last\" | \"ergo_net_open_file\":\n","to":"\tcase \"ergo_fs_read_file\" | \"ergo_fs_read_dir\" | \"ergo_fs_stat\" | \"ergo_fs_write_file\" | \"ergo_fs_chmod\" | \"ergo_fs_open_bounded\" | \"ergo_fs_dir_page\" | \"ergo_fs_lock\" | \"ergo_fs_ownership\" | \"ergo_fs_resolve\" | \"ergo_fs_confine\" | \"ergo_fs_confine_last\":\n","rule":"a descriptor's read is not confined: with open_file's path not asked of the test folder, a descriptor opens a file out of the folder (/o/secret, ../o/secret) and its read (MapFD's /dev/fd/N, read as the path the descriptor holds) leaves the folder; in a folder open_file of such a path is EACCES (-1, 13, 0), as every other file operation is Denied there.","killers":["compiler/nb2/interp:law:AnOpenedFileDescriptorReadsItsFile"]},
+    {"name":"interp-deadline-pop-fire-before-closed","origin":"wf10 NB2-POPWITHIN-AND-POPBEFORE-WAKE-AT-THEIR-DEADLINE-ON-THE-INTERPRETER-TIER r1","file":"compiler/nb2/interp/timeline.ergo","decl":"deadlineExtern","from":"\t\tif xsOf(r)[0].N == 0 || (try queueExtern(m, \"ergo_qended\", []V{args[1]})).N != 0 {\n","to":"\t\tif xsOf(r)[0].N == 0 {\n","rule":"std/timeout's PopBefore fails Closed on an ended, empty queue before it takes a fired deadline's fire, as Go's popBefore checks the close first: a pop that reads the fire first fails Expired there.","killers":["compiler/nb2/interp:law:DeadlinePopTakesInGosOrder"]},
+    {"name":"interp-deadline-pop-fire-before-value","origin":"wf10 NB2-POPWITHIN-AND-POPBEFORE-WAKE-AT-THEIR-DEADLINE-ON-THE-INTERPRETER-TIER r1","file":"compiler/nb2/interp/timeline.ergo","decl":"deadlineExtern","from":"\t\tif xsOf(r)[0].N == 0 || (try queueExtern(m, \"ergo_qended\", []V{args[1]})).N != 0 {\n","to":"\t\tif xsOf(r)[0].N == 9 || (try queueExtern(m, \"ergo_qended\", []V{args[1]})).N != 0 {\n","rule":"std/timeout's PopBefore takes a value that is there first, even after the fire, as Go's popBefore takes the front first: a pop that passes over the polled value loses it and fails Expired or parks.","killers":["compiler/nb2/interp:law:DeadlinePopTakesInGosOrder"]},
+    {"name":"interp-deadline-pop-unarmed-does-not-wait","origin":"wf10 NB2-POPWITHIN-AND-POPBEFORE-WAKE-AT-THEIR-DEADLINE-ON-THE-INTERPRETER-TIER r1","file":"compiler/nb2/interp/timeline.ergo","decl":"timelinePopWaitOn","from":"\tif dl[2].N == 0 {\n\t\treturn parked(-1)\n","to":"\tif dl[2].N == 0 {\n\t\treturn noResult()\n","rule":"PopBefore on a deadline that is not armed waits as Pop does (std/timeout): a wait that runs the pop at once on an open, empty queue is the would-park defect.","killers":["compiler/nb2/interp:law:PopBeforeWakesAtItsDeadline"]},
+    {"name":"interp-deadline-pop-parks-with-no-sleep","origin":"wf10 NB2-POPWITHIN-AND-POPBEFORE-WAKE-AT-THEIR-DEADLINE-ON-THE-INTERPRETER-TIER r1","file":"compiler/nb2/interp/timeline.ergo","decl":"timelinePopWaitOn","from":"\tm.sleeps = m.sleeps.Append(timelineSleep{ticket: t, cell: tl, deadline: xsOf(m.cells[tl])[0].N + dl[1].N})\n","to":"\tlet _ = tl\n","rule":"A PopBefore parked on a Manual wakes at its deadline's fire (Advance settles that instant), failing Expired, as Go's popBefore wakes on the fire: a park with no sleep at the fire waits for the next push.","killers":["compiler/nb2/interp:law:PopBeforeWakesAtItsDeadline"]},
+    {"name":"interp-zero-size-append-doubles","origin":"wf10 NB2-RUNS-STD-DENSE-EXPLORE-AND-FLAG-LAWS-AS-THE-GO-ROUTE r1","file":"compiler/nb2/interp/cap.ergo","decl":"capAppended","from":"\t} else if size == 0 {\n","to":"\t} else if false {\n","rule":"A full slice of an element of no size grows to exactly the length it needs, as Go's growslice (et.Size_ == 0: cap newLen) and ergo_slice_append: std/dense's Put is written on this rule (FlatRowsTakeRoomOnce); doubling it leaves room() one past n+1 and the table never takes room for every id.","killers":["compiler/nb2/interp:law:AppendGrowsAsGrowslice"]},
+    {"name":"interp-rc-map-equality-counts-only","origin":"wf10 NB2-RUNS-STD-DENSE-EXPLORE-AND-FLAG-LAWS-AS-THE-GO-ROUTE r1","file":"compiler/nb2/interp/seq.ergo","decl":"seqMapsEqualRC","from":"\tif na != nb {\n\t\treturn false\n\t}\n","to":"\tif true {\n\t\treturn na == nb\n\t}\n","rule":"Map == on the counted tier is structural (types.md, Operators 1): the same keys, each with an equal value; counting the live entries only makes {k: 0} == {k: 1}.","killers":["compiler/nb2/interp:law:MapEqualityIsByKeyAndValue"]},
+    {"name":"interp-advance-fires-alarms-before-the-woken-fibers-run","origin":"wf10 NB2-TIMEOUT-AFTER-ENDS-A-PARKED-BODY-AT-ITS-DEADLINE-ON-THE-INTERPRETER-TIER r1","file":"compiler/nb2/interp/timeline.ergo","decl":"timelineAdvanceWaitOn","from":"\t\t\t\tlet (have, at) = try timelineAdvanceStep(m, a.cell, a.target, a.prev, false)\n","to":"\t\t\t\tlet (have, at) = try timelineAdvanceStep(m, a.cell, a.target, a.prev, true)\n","rule":"An instant's task alarms fire once the fibers its waits woke, and those they woke, wait again, as Go's AfterSettled alarms do: fired at the step, a producer's push at d comes after the alarm stopped the body parked on its Pop (Expired where Go gives the 7).","killers":["compiler/nb2/interp:law:AfterEndsAParkedBodyAtItsDeadline"]},
+    {"name":"interp-hostsock-accept-takes-the-newest","origin":"wf10 NB2-INTERP-MODELS-THE-RUNTIMES-SOCKET-CALLS-ON-LOOPBACK-AND-IN-A-TEST-FOLDER r1","file":"compiler/nb2/interp/hostsock.ergo","decl":"hostsockDo","from":"\t\tlet c = end.backlog[0]\n","to":"\t\tlet c = end.backlog[end.backlog.Len()-1]\n","rule":"accept takes the oldest connection of the backlog, as the kernel's listen queue does (Go's AcceptsInDialOrder): taking the newest gives the first accept the second dial's end, so what the first dialer writes reaches no accepted socket.","killers":["compiler/nb2/interp:law:ALoopbackPairCarriesItsBytes"]},
+    {"name":"interp-hostsock-a-closed-listeners-tcp-name-stays-bound","origin":"wf10 NB2-INTERP-MODELS-THE-RUNTIMES-SOCKET-CALLS-ON-LOOPBACK-AND-IN-A-TEST-FOLDER r1","file":"compiler/nb2/interp/hostsock.ergo","decl":"hostsockRelease","from":"\tif end.family != 1 && end.name != \"\" {\n","to":"\tif false {\n","rule":"a TCP socket's last close frees its address, as the kernel's does (DialAfterCloseFails: the address can be bound again); keeping the name makes the next bind of the port EADDRINUSE.","killers":["compiler/nb2/interp:law:ALoopbackPairCarriesItsBytes"]},
+    {"name":"interp-hostsock-a-connect-to-a-non-loopback-address-is-let-through","origin":"wf10 NB2-INTERP-MODELS-THE-RUNTIMES-SOCKET-CALLS-ON-LOOPBACK-AND-IN-A-TEST-FOLDER r1","file":"compiler/nb2/interp/hostsock.ergo","decl":"hostsockParse","from":"\tif sa != hostsockInet(family, port) {\n","to":"\tif false {\n","rule":"the socket model holds only 127.0.0.1 and ::1: a raw bind or connect to any other address is the run's refusal by name (std net's providers answer Denied before any socket on both routes), never a kernel answer the model makes up.","killers":["compiler/nb2/interp:law:ASocketOutsideTheConfinementIsRefused"]},
+    {"name":"interp-hostsock-a-unix-path-is-not-confined","origin":"wf10 NB2-INTERP-MODELS-THE-RUNTIMES-SOCKET-CALLS-ON-LOOPBACK-AND-IN-A-TEST-FOLDER r1","file":"compiler/nb2/interp/hostsock.ergo","decl":"hostsockParse","from":"\t\tif !ok {\n\t\t\treturn hostsockAddr{..bad(0), refusal: op + \" \" + path}\n","to":"\t\tif !ok && path == \"\" {\n\t\t\treturn hostsockAddr{..bad(0), refusal: op + \" \" + path}\n","rule":"a Unix socket's path is asked of the test folder (confineHost): a path out of it (absolute elsewhere, or by ..) is the run's refusal, as std net's NewTestUnixHost answers Denied before any socket.","killers":["compiler/nb2/interp:law:ASocketOutsideTheConfinementIsRefused"]},
+    {"name":"interp-hostsock-a-recvmsg-reads-past-a-message-with-descriptors","origin":"wf10 NB2-INTERP-MODELS-THE-RUNTIMES-SOCKET-CALLS-ON-LOOPBACK-AND-IN-A-TEST-FOLDER r1","file":"compiler/nb2/interp/hostsock.ergo","decl":"hostsockTake","from":"\t\t\tif out != \"\" {\n\t\t\t\tbreak\n\t\t\t}\n","to":"\t\t\tif false {\n\t\t\t\tbreak\n\t\t\t}\n","rule":"a stream recvmsg stops before a message that carries descriptors once it read bytes (unix_stream_read_generic): reading on joins the bytes before it with the message and hands its descriptors with them, so SendFDs' frames run together.","killers":["compiler/nb2/interp:law:ALoopbackPairCarriesItsBytes"]},
+    {"name":"interp-actor-inbox-serves-the-newest-first","origin":"wf10 NB2-FROMCHECK-LOWERS-ACTOR-START-AND-THE-ACTOR-HANDLES-OPERATIONS r1","file":"compiler/nb2/interp/actor.ergo","decl":"actorQueue","from":"\tactorPut(m, c, actorKInbox, V{..unit(), Xs: actorInbox(m, c).Append(V{..unit(), N: k, Xs: []V{e, IntV(t)}})})\n","to":"\tactorPut(m, c, actorKInbox, V{..unit(), Xs: []V{V{..unit(), N: k, Xs: []V{e, IntV(t)}}}.Concat(actorInbox(m, c))})\n","rule":"The inbox is first come, first served: a State read is answered after every signal queued before it stepped, and a sender's signals step in its order (runtime/v1 Actor.State; std/actor SendsStepInOrder).","killers":["compiler/nb2/interp:law:ActorInboxIsFirstComeFirstServed"]},
+    {"name":"interp-append-copies-instead-of-reusing","origin":"wf10 NB2-INTERP-GIVES-A-VERDICT-FOR-A-LAW-THAT-BUILDS-A-LARGE-STRING r2","file":"compiler/nb2/interp/interp.ergo","decl":"interpSliceAppend","from":"\tif id > 0 && hi == m.slices[id].Len() && (n+1 <= curCap || elemSize == 0) {\n","to":"\tif false && id > 0 && hi == m.slices[id].Len() && (n+1 <= curCap || elemSize == 0) {\n","rule":"OAppend reuses the backing buffer in place when the slice ends at the buffer's tail and has capacity, keeping Machine.Copied linear in the loop's length instead of quadratic.","killers":["compiler/nb2/interp:law:AppendInALoopCopiesWorkLinearInItsLength"]},
+    {"name":"interp-append-reuses-aliased-slice-in-place","origin":"wf10 NB2-INTERP-GIVES-A-VERDICT-FOR-A-LAW-THAT-BUILDS-A-LARGE-STRING r2","file":"compiler/nb2/interp/interp.ergo","decl":"interpSliceAppend","from":"\tif id > 0 && hi == m.slices[id].Len() && (n+1 <= curCap || elemSize == 0) {\n","to":"\tif id > 0 && (n+1 <= curCap || elemSize == 0) {\n","rule":"OAppend reuses the backing buffer in place only when the slice sits at its tail (hi == m.slices[id].Len()), so an aliased slice or prefix sub-slice copies instead of observing another append's element.","killers":["compiler/nb2/interp:law:AppendInALoopCopiesWorkLinearInItsLength"]},
+    {"name":"interp-bytes-append-str-copies-instead-of-reusing","origin":"wf10 NB2-INTERP-GIVES-A-VERDICT-FOR-A-LAW-THAT-BUILDS-A-LARGE-STRING r2","file":"compiler/nb2/interp/interp.ergo","decl":"interpBytesAppendStr","from":"\tif id > 0 && hi == m.slices[id].Len() && n+add <= curCap {\n","to":"\tif false && id > 0 && hi == m.slices[id].Len() && n+add <= curCap {\n","rule":"OBytesAppendStr reuses the byte slice's backing buffer in place when the slice ends at the buffer's tail and fits its capacity, keeping Machine.Copied linear in the loop's length.","killers":["compiler/nb2/interp:law:AppendInALoopCopiesWorkLinearInItsLength"]},
+    {"name":"interp-bytes-append-str-reuses-aliased-slice-in-place","origin":"wf10 NB2-INTERP-GIVES-A-VERDICT-FOR-A-LAW-THAT-BUILDS-A-LARGE-STRING r2","file":"compiler/nb2/interp/interp.ergo","decl":"interpBytesAppendStr","from":"\tif id > 0 && hi == m.slices[id].Len() && n+add <= curCap {\n","to":"\tif id > 0 && n+add <= curCap {\n","rule":"OBytesAppendStr reuses the byte slice's backing buffer in place only at its tail (hi == m.slices[id].Len()), so an aliased byte slice or prefix sub-slice copies instead of observing another append's bytes.","killers":["compiler/nb2/interp:law:AppendInALoopCopiesWorkLinearInItsLength"]},
+    {"name":"interp-rc-bytes-append-str-reuses-shared-cell","origin":"wf10 NB2-INTERP-GIVES-A-VERDICT-FOR-A-LAW-THAT-BUILDS-A-LARGE-STRING r2","file":"compiler/nb2/interp/seq.ergo","decl":"seqBytesAppendStrRC","from":"\tif a.cell != 0 && isUniqueCell(*h, a.cell) {\n","to":"\tif a.cell != 0 {\n","rule":"In the RC-counting interpreter, OBytesAppendStr mutates a byte-slice cell in place only when isUniqueCell(*h, a.cell) holds; weakening it corrupts aliased byte slices and sub-slices.","killers":["compiler/nb2/interp:law:AppendInALoopCopiesWorkLinearInItsLength"]},
+    {"name":"interp-actor-changes-a-commit-counts-no-version","origin":"wf10 NB2-FROMCHECK-LOWERS-ACTOR-CHANGES r2","file":"compiler/nb2/interp/actor_changes.ergo","decl":"actorChangesCommit","from":"\tactorPut(m, c, actorChangesKCommits, IntV(actorN(m, c, actorChangesKCommits)+1))\n","to":"\tactorPut(m, c, actorChangesKCommits, IntV(actorN(m, c, actorChangesKCommits)))\n","rule":"Each commit counts one version (runtime/v1 publishLocked: a.version++), so a watcher that compares versions redraws once per change (std/actor VersionCountsCommits).","killers":["compiler/nb2/interp:law:ChangesHoldTheirRoomInOrder"]},
+    {"name":"interp-actor-changes-a-reader-gets-a-state-twice","origin":"wf10 NB2-FROMCHECK-LOWERS-ACTOR-CHANGES r2","file":"compiler/nb2/interp/actor_changes.ergo","decl":"actorChangesTake","from":"\t\tnext[r] = actorChangesReader(rs[r].N, held[1:held.Len()], 0)\n","to":"\t\tnext[r] = actorChangesReader(rs[r].N, held, 0)\n","rule":"A reader gives each state it holds once (nextChange advances head): a LatestChanges or Changes loop never sees a state twice.","killers":["compiler/nb2/interp:law:ChangesHoldTheirRoomInOrder"]},
+    {"name":"interp-actor-changes-do-not-end-with-the-actor","origin":"wf10 NB2-FROMCHECK-LOWERS-ACTOR-CHANGES r2","file":"compiler/nb2/interp/actor_changes.ergo","decl":"actorChangesTake","from":"\tif actorN(m, c, actorKPhase) == actorEnded {\n","to":"\tif false {\n","rule":"A Changes loop ends once the actor ended and it gave every state it held (nextChange: c.ended), so the loop of a stopped actor stops (std/actor ActorChangesStops, LatestChangesStops).","killers":["compiler/nb2/interp:law:ChangesHoldTheirRoomInOrder"]},
+    {"name":"interp-actor-changes-a-dropped-state-is-not-counted","origin":"wf10 NB2-FROMCHECK-LOWERS-ACTOR-CHANGES r2","file":"compiler/nb2/interp/actor_changes.ergo","decl":"actorChangesCommit","from":"\t\t\trs = rs.Append(actorChangesReader(r.N, []V{s}, r.Xs[1].N+held.Len()))\n","to":"\t\t\trs = rs.Append(actorChangesReader(r.N, []V{s}, r.Xs[1].N))\n","rule":"A commit that finds a reader full drops its unread states and counts them (publishLocked: c.missed += c.held()), read as an Overflowed before the next state (std/actor ChangesCountsWhatItDrops).","killers":["compiler/nb2/interp:law:ChangesHoldTheirRoomInOrder"]},
+    {"name":"interp-hostroot-file-op-is-not-confined","origin":"wf10 NB2-INTERP-MODELS-THE-RUNTIMES-ROOT-WRITE-REMOVE-AND-FILE-OPERATIONS r1","file":"compiler/nb2/interp/hostroot.ergo","decl":"hostrootFileOp","from":"\tif !ok {\n","to":"\tif !ok && (*st).folder == \"\" {\n","rule":"In a test folder, ergo_fs_file_op's path goes through confineHost: a path out of the folder (by .., an absolute path elsewhere, a link below it) is (0, EACCES) and nothing is opened.","killers":["compiler/nb2/interp:law:hostrootProbe.DurableCallsAnswerAsTheRuntime"]},
+    {"name":"interp-hostroot-slot-writes-a-replaced-file","origin":"wf10 NB2-INTERP-MODELS-THE-RUNTIMES-ROOT-WRITE-REMOVE-AND-FILE-OPERATIONS r1","file":"compiler/nb2/interp/hostroot.ergo","decl":"hostrootSlotOp","from":"\tif now[4] != 0 || now[2] != held.dev || now[3] != held.ino {\n","to":"\tif now[4] != 0 {\n","rule":"A slot writes only the file it opened: once its path holds another file (WriteDurable over it), the model refuses the write, where the runtime writes the old inode.","killers":["compiler/nb2/interp:law:hostrootProbe.DurableCallsAnswerAsTheRuntime"]},
+    {"name":"interp-exec-root-out-of-the-folder-runs","origin":"wf10 NB2-INTERP-EXEC-RUNS-IN-THE-CASE-FOLDER-SANDBOX r1","file":"compiler/nb2/interp/testfolder.ergo","decl":"testfolderGate","from":"\tif op == \"ergo_exec_run_in\" {\n","to":"\tif false {\n","rule":"A command of a run in a test folder whose sandbox root (ergo_exec_run_in's) lies out of the folder is Denied by the folder's gate and runs nothing; it never runs in the sandbox of a wider folder (rows.md, Test's ambient 5).","killers":["compiler/nb2/interp:law:testsandboxCase.RunsConfinedToTheFolder"]},
+    {"name":"interp-exec-sandbox-failure-loses-its-reason","origin":"wf10 NB2-INTERP-EXEC-RUNS-IN-THE-CASE-FOLDER-SANDBOX r1","file":"compiler/nb2/interp/testsandbox.ergo","decl":"testsandboxAnswer","from":"\t\tif strings.HasPrefix(f.Reason, testsandboxPrefix) {\n","to":"\t\tif false {\n","rule":"A host that gives no user namespace fails a command of a test folder with exec.Failed \"the test's folder sandbox: ...\" on the interpreter as on the Go route: kind 5 with the reason as its text, never a start failure's errno.","killers":["compiler/nb2/interp:law:SandboxFailureKeepsItsReason"]},
+    {"name":"interp-actor-exit-onend-after-the-end-is-added","origin":"wf10 NB2-FROMCHECK-LOWERS-THE-ACTOR-EXIT-READERS-AND-ONEND r1","file":"compiler/nb2/interp/actor_exit.ergo","decl":"actorExitExtern","from":"\t\tif actorN(m, c, actorExitKTaken) != 0 || phase == actorEnded {\n","to":"\t\tif false {\n","rule":"OnEnd after the end has taken its actions fails Stopped and its action never runs (runtime/v1 ActorOnEnd: endTaken); a registration after the end that is accepted is an action that silently never runs.","killers":["compiler/nb2/interp:law:ActorExitIsOneRecordAndOnEndRunsOnce","std/actor:law:OnEndRunsOnce"]},
+    {"name":"interp-actor-exit-a-read-consumes-the-final","origin":"wf10 NB2-FROMCHECK-LOWERS-THE-ACTOR-EXIT-READERS-AND-ONEND r1","file":"compiler/nb2/interp/actor_exit.ergo","decl":"actorExitExtern","from":"\t\tcase option.Some as d:\n\t\t\td.Value\n","to":"\t\tcase option.Some as d:\n\t\t\tactorPut(m, c, actorExitKFinal, actorZero(m, c, actorKDescD))\n\t\t\td.Value\n","rule":"The exit is one record every reader shares (std/actor ExitOf: every caller, at any time, gets the same): a read that consumes it leaves a second reader nothing.","killers":["compiler/nb2/interp:law:ActorExitIsOneRecordAndOnEndRunsOnce"]},
+    {"name":"interp-actor-exit-ended-waits-for-the-end","origin":"wf10 NB2-FROMCHECK-LOWERS-THE-ACTOR-EXIT-READERS-AND-ONEND r1","file":"compiler/nb2/interp/actor_exit.ergo","decl":"actorExitExtern","from":"\t\treturn boolV(phase == actorEnded)\n","to":"\t\tif phase != actorEnded {\n\t\t\treturn Defect{Msg: wouldPark(\"an actor's Ended\")}\n\t\t}\n\t\treturn boolV(true)\n","rule":"Ended never waits (runtime/v1 ActorEnded, //ergo:wait none): an actor's own step and a caller before the end read false at once.","killers":["compiler/nb2/interp:law:ActorExitIsOneRecordAndOnEndRunsOnce","std/actor:law:EndedIsMonotone"]},
+    {"name":"interp-actor-exit-actions-run-newest-first","origin":"wf10 NB2-FROMCHECK-LOWERS-THE-ACTOR-EXIT-READERS-AND-ONEND r1","file":"compiler/nb2/interp/actor_exit.ergo","decl":"actorExitExtern","from":"\t\tactorPut(m, c, actorExitKActions, V{..unit(), Xs: q[1:q.Len()]})\n\t\treturn actorPair(0, q[0])\n","to":"\t\tactorPut(m, c, actorExitKActions, V{..unit(), Xs: q[0:q.Len()-1]})\n\t\treturn actorPair(0, q[q.Len()-1])\n","rule":"The end's actions run in the order the OnEnd calls came (runtime/v1 ActorOnEnd appends; finish runs a.onEnd in order).","killers":["compiler/nb2/interp:law:ActorExitIsOneRecordAndOnEndRunsOnce","std/actor:law:OnEndRunsOnce"]},
+    {"name":"interp-defect-text-trims-its-last-newline","origin":"wf10 NB2-RUNS-STD-PROCESS-RUNNER-LAWS-FOR-LOCAL-TRUE-AS-THE-GO-ROUTE r1","file":"compiler/nb2/interp/tasks.ergo","decl":"tasksDefectText","from":"func tasksDefectText(reason string) string { strings.TrimPrefix(reason, \"panic: \") }\n","to":"func tasksDefectText(reason string) string { strings.TrimSuffix(strings.TrimPrefix(reason, \"panic: \"), \"\\n\") }\n","rule":"Defect.Text is the first defect's text as it is (runtime/v1 defectReason: rt.Text of the value); a Defect's Msg ends in no report newline, so trimming one eats the die text's own last newline (std/process DefectIsCrashed for Local, text \"\\n\").","killers":["compiler/nb2/interp:law:DefectTextIsTheDieTextAsItIs"]},
+    {"name":"interp-unmodelled-op-is-a-containable-defect","origin":"wf10 NB2-RUNS-STD-PROCESS-RUNNER-LAWS-FOR-LOCAL-TRUE-AS-THE-GO-ROUTE r1","file":"compiler/nb2/interp/fiber.ergo","decl":"fiberUnmodelled","from":"\tif m.refused.Kind == rNone {\n\t\tm.refused = defect(fiberUnmodelledText(name))\n","to":"\tif m.refused.Kind == rNone && name == \"\" {\n\t\tm.refused = defect(fiberUnmodelledText(name))\n","rule":"A not-modelled operation refuses the run: fiberUnmodelled keeps the first refusal, so a task that contains its Defect gives the program no value of it (std/process's six laws under onChild read a Crashed report of an exec nobody ran).","killers":["compiler/nb2/interp:law:AnUnperformedOperationRefusesTheRun"]},
+    {"name":"interp-refused-run-performs-a-host-operation","origin":"wf10 NB2-RUNS-STD-PROCESS-RUNNER-LAWS-FOR-LOCAL-TRUE-AS-THE-GO-ROUTE r1","file":"compiler/nb2/interp/fiber.ergo","decl":"runFiber","from":"\t\t\tif r.Kind == rParked && m.refused.Kind != rNone {\n","to":"\t\t\tif r.Kind == rParked && m.refused.Kind != rNone && fi < 0 {\n","rule":"A refused run parks at no host operation: the fiber ends with the refusal before the host performs what it asks, so nothing a program does after a refusal is seen outside.","killers":["compiler/nb2/interp:law:AnUnperformedOperationRefusesTheRun"]},
+    {"name":"interp-refused-run-keeps-its-entry-end","origin":"wf10 NB2-RUNS-STD-PROCESS-RUNNER-LAWS-FOR-LOCAL-TRUE-AS-THE-GO-ROUTE r1","file":"compiler/nb2/interp/fiber.ergo","decl":"schedule","from":"\tlet _ = fiberEndRefused(m)\n\tnext\n","to":"\tnext\n","rule":"A refused run ends with its refusal, not with the entry's value: schedule reads the latch after the turns.","killers":["compiler/nb2/interp:law:AnUnperformedOperationRefusesTheRun"]},
+    {"name":"interp-rc-refused-run-keeps-its-value","origin":"wf10 NB2-RUNS-STD-PROCESS-RUNNER-LAWS-FOR-LOCAL-TRUE-AS-THE-GO-ROUTE r1","file":"compiler/nb2/interp/rcfiber.ergo","decl":"callRC","from":"\tif h.refused.kind != rNone {\n\t\treturn h.refused\n\t}\n\tr\n","to":"\tr\n","rule":"Under reference counting a refused run ends with its refusal: callRC reads the latch after the fiber's end.","killers":["compiler/nb2/interp:law:AnUnperformedOperationRefusesTheRun"]},
+    {"name":"interp-host-fs-durable-hows-through-the-host","origin":"wf10 ERGO-SELF-GIVES-THE-GO-ROUTES-VERDICT-FOR-STD-FS-LAWS-IT-FAILS r1","file":"compiler/nb2/interp/host.ergo","decl":"performHostFsOp","from":"\t\tif args[3].N >= 3 {\n","to":"\t\tif args[3].N >= 8 {\n","rule":"ergo_fs_write_file's durable hows (3 WriteDurable, 4 WriteDurableMode, 5 WriteNewFile, 6 SyncFile, 7 SyncDir; runtime/v1.FSHostWriteFile) run std fs's Durable function on the run's Host, never the plain WriteFile of hows 0 to 2: a plain write makes a second WriteNewFile overwrite instead of EEXIST, drops the mode, and makes SyncFile truncate the file, so std/fs's Durable laws were called false under bin/ergo-self.","killers":["compiler/nb2/interp:law:hostwriteProbe.DurableHowsAnswerAsTheRuntime"]},
+    {"name":"interp-host-fs-link-through-the-host","origin":"wf10 ERGO-SELF-GIVES-THE-GO-ROUTES-VERDICT-FOR-STD-FS-LAWS-IT-FAILS r1","file":"compiler/nb2/interp/host.ergo","decl":"performHostFsOp","from":"\t\thostlinkAnswer(args[0].S, args[1].S, at, h)\n","to":"\t\tHostOp{..none, Ints: []int{enosys}}\n","rule":"ergo_fs_link (runtime/v1.FSHostLink, os.Link's errno) runs std fs's Link on the run's Host, never a fixed ENOSYS: a fixed ENOSYS made Link fail Failed where the Go route makes the second name, so std/fs's LinkMakesOneFile was called false under bin/ergo-self.","killers":["compiler/nb2/interp:law:hostlinkProbe.LinkAnswersAsTheRuntime"]},
+    {"name":"interp-actor-leave-died-ignores-the-mark","origin":"wf10 NB2-FROMCHECK-LOWERS-ACTOR-EXIT-ACTIONS r1","file":"compiler/nb2/interp/actor_leave.ergo","decl":"actorLeaveDied","from":"\tif actorN(m, c, actorLeaveKOwed) != 0 {\n","to":"\tif false {\n","rule":"An actor whose runner died by a defect while its open entry owed an exit action is refused by name (the Go route runs it on the crash, runtime/v1 crash), not ended Defected without it.","killers":["compiler/nb2/interp:law:ActorLeaveOwedIsTheLastMark","compiler/nb2/fromcheck:law:ActorExitRunsOncePerEntryAtItsLastState"]},
+    {"name":"interp-mapped-close-leaves-the-text","origin":"wf10 NB2-GIVES-THE-GO-ROUTES-VERDICT-FOR-ATLAS-STATEIMAGES-VIEWCLOSEUNMAPSITSMAPPING r1","file":"compiler/nb2/interp/mapped.ergo","decl":"mappedExtern","from":"\t\t\tm.cells[c] = V{..m.cells[c], S: \"\"}\n","to":"","rule":"Close of a Mapped of MapBounded empties its text for every copy of the handle (Go's Mapped.Close unmaps: Size 0 after it); kept, the native route fails atlas's Images.ViewCloseUnmapsItsMapping the Go route holds.","killers":["compiler/nb2/interp:law:MappedCloseEmptiesTheTextOfEveryCopy"]},
+    {"name":"interp-mapped-close-rc-leaves-the-text","origin":"wf10 NB2-GIVES-THE-GO-ROUTES-VERDICT-FOR-ATLAS-STATEIMAGES-VIEWCLOSEUNMAPSITSMAPPING r1","file":"compiler/nb2/interp/mapped.ergo","decl":"mappedExternRC","from":"\t\t\th.cells[id] = rcCell{..c, str: c.str[c.capTys[3]:], capTys: []int{c.capTys[0], c.capTys[1], c.capTys[2], 0}}\n","to":"","rule":"The counted interpreter's Close of a Mapped of MapBounded empties its text as the plain one does (Go's Mapped.Close unmaps); kept, the two tiers disagree on Size after Close.","killers":["compiler/nb2/interp:law:MappedCloseEmptiesTheTextOfEveryCopy"]},
+    {"name":"interp-mapped-close-empties-maptext","origin":"wf10 NB2-GIVES-THE-GO-ROUTES-VERDICT-FOR-ATLAS-STATEIMAGES-VIEWCLOSEUNMAPSITSMAPPING r1","file":"compiler/nb2/interp/mapped.ergo","decl":"mappedExtern","from":"\t\tif m.cells[c].N != 0 {\n","to":"\t\tif true {\n","rule":"A Mapped of MapText maps no file: its Close keeps its text, as Go's (m.data nil: no unmap); emptied, Size after Close is 0 where the Go route gives the text's length.","killers":["compiler/nb2/interp:law:MappedCloseEmptiesTheTextOfEveryCopy"]},
+    {"name":"interp-wake-skips-an-armed-alarm","origin":"wf10 NB2-GIVES-THE-GO-ROUTES-VERDICT-FOR-THE-VIRTUAL-CLOCK-LAWS-OF-LOOKUP-HOSTS-AND-STD-EXEC r2","file":"compiler/nb2/interp/timeline.ergo","decl":"timelineWake","from":"\t\tlet (have, next) = timelineNext(m, l, now, timelineFar)\n","to":"\t\tlet (have, next) = timelineNext(m, l, timelineFar, timelineFar)\n","rule":"The virtual time moves to the nearest of a parked sleep's deadline and an armed task alarm's fire (timelineNext, the one rule of the wake and of an Advance's step): skipping the alarm, a timeout.After body asleep past its deadline woke and gave its value where Go gives Expired (examples/lookup's AddressMapsResolvedNotFoundAndExpiredOnVirtualClock was called false under bin/ergo-self).","killers":["compiler/nb2/interp:law:VirtualTimeEndsAParkedBodyAtItsDeadlineAsAnAdvanceDoes"]},
+    {"name":"interp-task-exit-answers-a-defect-as-a-pair","origin":"wf10 NB2-GIVES-THE-GO-ROUTES-VERDICT-FOR-THE-VIRTUAL-CLOCK-LAWS-OF-LOOKUP-HOSTS-AND-STD-EXEC r2","file":"compiler/nb2/interp/tasks.ergo","decl":"taskExtern","from":"\t\tif name == \"ergo_task_exit\" && k.N == tasksStatusDefect {\n","to":"\t\tif false {\n","rule":"ergo_task_exit of a task a defect ended raises the defect in the joiner (ergo_task.c, Go's Task.Wait); answered as the pair (2, unit), Task.Wait's lowering called it a failure its row does not hold (std/exec's WaitForViaAgreesWithGoUnderVirtualClock was called false under bin/ergo-self).","killers":["compiler/nb2/interp:law:InterpTaskExitRaisesTheDefectInTheJoiner"]},
+    {"name":"interp-rc-task-exit-answers-a-defect-as-a-pair","origin":"wf10 NB2-GIVES-THE-GO-ROUTES-VERDICT-FOR-THE-VIRTUAL-CLOCK-LAWS-OF-LOOKUP-HOSTS-AND-STD-EXEC r2","file":"compiler/nb2/interp/tasks.ergo","decl":"taskExternRC","from":"\t\tif name == \"ergo_task_exit\" && c.elemTy == tasksStatusDefect {\n","to":"\t\tif false {\n","rule":"Under reference counting, too, ergo_task_exit of a task a defect ended raises the defect in the joiner, as the plain tier and ergo_task.c do.","killers":["compiler/nb2/interp:law:InterpTaskExitRaisesTheDefectInTheJoiner"]},
+    {"name":"interp-cell-ref-read-as-a-slot-ref","origin":"wf10 NB2-GIVES-THE-GO-ROUTES-VERDICT-FOR-CATALOG-XMLFEEDS-READSBACK-LAW r1","file":"compiler/nb2/interp/poly.ergo","decl":"polyRefCell","from":"func polyRefCell(r V) int { if r.Cap == polyCellRef { r.N } else { -1 } }\n","to":"func polyRefCell(r V) int { -1 }\n","rule":"A ref OIfaceRef makes names the provider's cell, never slot N: read as a slot it is refused as outlived, so the own write and every load through it are lost.","killers":["compiler/nb2/fromcheck:law:OwnWriteIsTheWritersPlace","compiler/nb2/rc:law:TheContractBalances"]},
+    {"name":"interp-counted-cell-ref-read-as-a-slot-ref","origin":"wf10 NB2-GIVES-THE-GO-ROUTES-VERDICT-FOR-CATALOG-XMLFEEDS-READSBACK-LAW r1","file":"compiler/nb2/interp/seq.ergo","decl":"seqRefCell","from":"func seqRefCell(r rv) int { if r.slen == seqCellRef { r.n } else { -1 } }\n","to":"func seqRefCell(r rv) int { -1 }\n","rule":"On the counted tier a ref OIfaceRef makes names the interface's cell, never slot n: read as a slot it is refused as outlived.","killers":["compiler/nb2/rc:law:TheContractBalances"]},
+    {"name":"interp-actor-work-keeps-a-left-entrys-timer","origin":"wf10 NB2-FROMCHECK-LOWERS-ACTOR-TIMERS-WORK-AND-FEED r2","file":"compiler/nb2/interp/actor_work.ergo","decl":"actorWorkDrops","from":"\tif env.N != actorWorkTimer && env.N != actorWorkSignal {\n","to":"\tif env.N != actorWorkSignal {\n","rule":"A timer's signal of an entry that was left is dropped at the take, never stepped (runtime/v1 rule 6: handle drops a tagged envelope whose epoch is not the actor's).","killers":["compiler/nb2/interp:law:ActorWorkTakesInOrder"]},
+    {"name":"interp-actor-work-keeps-a-left-entrys-signal","origin":"wf10 NB2-FROMCHECK-LOWERS-ACTOR-TIMERS-WORK-AND-FEED r2","file":"compiler/nb2/interp/actor_work.ergo","decl":"actorWorkDrops","from":"\tif env.N != actorWorkTimer && env.N != actorWorkSignal {\n","to":"\tif env.N != actorWorkTimer {\n","rule":"A work's result sent for an entry that was left is dropped at the take, never stepped in a later entry (runtime/v1 rules 5 and 6: the work's send carries its entry's epoch).","killers":["compiler/nb2/interp:law:ActorWorkTakesInOrder"]},
+    {"name":"interp-actor-work-queues-the-newest-first","origin":"wf10 NB2-FROMCHECK-LOWERS-ACTOR-TIMERS-WORK-AND-FEED r2","file":"compiler/nb2/interp/actor_work.ergo","decl":"actorWorkQueue","from":"\tactorPut(m, c, actorKInbox, V{..unit(), Xs: actorInbox(m, c).Append(V{..unit(), N: k, Xs: xs})})\n","to":"\tactorPut(m, c, actorKInbox, V{..unit(), Xs: []V{V{..unit(), N: k, Xs: xs}}.Concat(actorInbox(m, c))})\n","rule":"A source's sends, a feed's start and a timer's and work's signals enter the one FIFO inbox at its tail, so a source's values are stepped in its order (runtime/v1 rules 2 and 14).","killers":["compiler/nb2/interp:law:ActorWorkTakesInOrder"]},
+    {"name":"interp-actor-work-leaves-the-work-running","origin":"wf10 NB2-FROMCHECK-LOWERS-ACTOR-TIMERS-WORK-AND-FEED r2","file":"compiler/nb2/interp/actor_work.ergo","decl":"actorWorkStop","from":"\t\t\tlet _ = fiberStopTask(m, tc)\n","to":"","rule":"Leaving an entry stops its timer and work and waits for their ends (runtime/v1 rule 5: stopTimer, stopWork); the end stops the sources (finish).","killers":["compiler/nb2/interp:law:ActorWorkLeaveStopsTheWork"]},
+    {"name":"interp-slice-make-reserves-capacity","origin":"wf10 NB2-INTERP-A-MAKE-RESERVES-NO-ROOM-BEFORE-IT-IS-WRITTEN r1","file":"compiler/nb2/interp/seq.ergo","decl":"stepSeq","from":"\t\treturn interpNewSliceBuf(m, []V{}, n)\n","to":"\t\treturn interpNewSliceBuf(m, MakeSlice[V](n), n)\n","rule":"OSliceMake keeps the program's requested capacity as a logical number (V.Cap) and reserves no host V elements before they are written; allocating MakeSlice[V](n) up front causes host OOM on large reservations such as std/dense's int(limit).","killers":["compiler/nb2/interp:law:MakeReservesNoRoomBeforeItIsWritten"]},
+    {"name":"interp-rc-slice-make-reserves-capacity","origin":"wf10 NB2-INTERP-A-MAKE-RESERVES-NO-ROOM-BEFORE-IT-IS-WRITTEN r1","file":"compiler/nb2/interp/seq.ergo","decl":"callRCFrame","from":"\t\t\tls[ins.D] = rv{..allocSlice(h, elemTy, []rv{}, n > 0), n: n}\n","to":"\t\t\tls[ins.D] = rv{..allocSlice(h, elemTy, MakeSlice[rv](n), n > 0), n: n}\n","rule":"On the counted (RC) tier, OSliceMake keeps the requested capacity in rv.n and reserves no host rv elements before they are written; allocating MakeSlice[rv](n) up front causes host OOM on large reservations.","killers":["compiler/nb2/interp:law:MakeReservesNoRoomBeforeItIsWritten"]},
+    {"name":"interp-slice-append-reserves-logical-cap","origin":"wf10 NB2-INTERP-A-MAKE-RESERVES-NO-ROOM-BEFORE-IT-IS-WRITTEN r1","file":"compiler/nb2/interp/interp.ergo","decl":"interpSliceAppend","from":"\tlet mut buf = MakeSlice[V](n + 1)\n","to":"\tlet mut buf = MakeSlice[V](if newCap > n+1 { newCap } else { n + 1 })\n","rule":"interpSliceAppend's copy path allocates host space only for the n+1 elements being written, not the logical capacity newCap (which may be a huge preallocated or zero-size capacity from a sub-slice or alias).","killers":["compiler/nb2/interp:law:MakeReservesNoRoomBeforeItIsWritten"]},
+    {"name":"interp-rc-slice-append-reserves-logical-cap","origin":"wf10 NB2-INTERP-A-MAKE-RESERVES-NO-ROOM-BEFORE-IT-IS-WRITTEN r1","file":"compiler/nb2/interp/seq.ergo","decl":"sliceAppendRC","from":"\tlet mut next = MakeSlice[rv](s.slen + 1)\n","to":"\tlet mut next = MakeSlice[rv](if s.n > s.slen+1 { s.n } else { s.slen + 1 })\n","rule":"On the counted (RC) tier, sliceAppendRC's copy path allocates host space only for the s.slen+1 elements being written, never the logical capacity s.n.","killers":["compiler/nb2/interp:law:MakeReservesNoRoomBeforeItIsWritten"]},
+    {"name":"interp-slice-make-cap-is-len","origin":"wf10 NB2-INTERP-A-MAKE-RESERVES-NO-ROOM-BEFORE-IT-IS-WRITTEN r1","file":"compiler/nb2/interp/seq.ergo","decl":"stepSeq","from":"\t\treturn interpNewSliceBuf(m, []V{}, n)\n","to":"\t\treturn interpNewSliceBuf(m, []V{}, 0)\n","rule":"OSliceMake preserves the program's requested capacity n in V.Cap even though the host buffer starts empty, so cap() returns n until growth passes it (std/dense FlatRowsTakeRoomOnce).","killers":["compiler/nb2/interp:law:MakeReservesNoRoomBeforeItIsWritten"]},
+    {"name":"interp-rc-slice-make-cap-is-len","origin":"wf10 NB2-INTERP-A-MAKE-RESERVES-NO-ROOM-BEFORE-IT-IS-WRITTEN r1","file":"compiler/nb2/interp/seq.ergo","decl":"callRCFrame","from":"\t\t\tls[ins.D] = rv{..allocSlice(h, elemTy, []rv{}, n > 0), n: n}\n","to":"\t\t\tls[ins.D] = rv{..allocSlice(h, elemTy, []rv{}, n > 0), n: 0}\n","rule":"On the counted (RC) tier, OSliceMake preserves the program's requested capacity n in rv.n even though the host buffer starts empty, so cap() returns n until growth passes it.","killers":["compiler/nb2/interp:law:MakeReservesNoRoomBeforeItIsWritten"]},
+    {"name":"interp-bytes-append-str-reserves-logical-cap","origin":"wf10 NB2-INTERP-A-MAKE-RESERVES-NO-ROOM-BEFORE-IT-IS-WRITTEN r1","file":"compiler/nb2/interp/interp.ergo","decl":"interpBytesAppendStr","from":"\tlet mut buf = MakeSlice[V](n + add)\n","to":"\tlet mut buf = MakeSlice[V](if newCap > n+add { newCap } else { n + add })\n","rule":"interpBytesAppendStr's copy path allocates host space only for the n+add bytes being written, never the logical capacity newCap.","killers":["compiler/nb2/interp:law:MakeReservesNoRoomBeforeItIsWritten"]},
+    {"name":"interp-rc-bytes-append-str-reserves-logical-cap","origin":"wf10 NB2-INTERP-A-MAKE-RESERVES-NO-ROOM-BEFORE-IT-IS-WRITTEN r1","file":"compiler/nb2/interp/seq.ergo","decl":"seqBytesAppendStrRC","from":"\tlet mut next = MakeSlice[rv](a.slen + add)\n","to":"\tlet mut next = MakeSlice[rv](if newCap > a.slen+add { newCap } else { a.slen + add })\n","rule":"On the counted (RC) tier, seqBytesAppendStrRC's copy path allocates host space only for the a.slen+add bytes being written, never the logical capacity newCap.","killers":["compiler/nb2/interp:law:MakeReservesNoRoomBeforeItIsWritten"]},
+    {"name":"interp-bytes-append-from-reserves-logical-cap","origin":"wf10 NB2-INTERP-A-MAKE-RESERVES-NO-ROOM-BEFORE-IT-IS-WRITTEN r1","file":"compiler/nb2/interp/interp.ergo","decl":"interpBytesAppendFrom","from":"\tlet mut buf = MakeSlice[V](n + count)\n","to":"\tlet mut buf = MakeSlice[V](if newCap > n+count { newCap } else { n + count })\n","rule":"interpBytesAppendFrom's copy path allocates host space only for the n+count bytes being written, never the logical capacity newCap.","killers":["compiler/nb2/interp:law:MakeReservesNoRoomBeforeItIsWritten"]},
+    {"name":"interp-rc-bytes-append-from-reserves-logical-cap","origin":"wf10 NB2-INTERP-A-MAKE-RESERVES-NO-ROOM-BEFORE-IT-IS-WRITTEN r1","file":"compiler/nb2/interp/seq.ergo","decl":"seqBytesAppendFromRC","from":"\tlet mut out = MakeSlice[rv](a.slen + n)\n","to":"\tlet mut out = MakeSlice[rv](if newCap > a.slen+n { newCap } else { a.slen + n })\n","rule":"On the counted (RC) tier, seqBytesAppendFromRC's copy path allocates host space only for the a.slen+n bytes being written, never the logical capacity newCap.","killers":["compiler/nb2/interp:law:MakeReservesNoRoomBeforeItIsWritten"]},
+    {"name":"interp-slice-concat-reserves-logical-cap","origin":"wf10 NB2-INTERP-A-MAKE-RESERVES-NO-ROOM-BEFORE-IT-IS-WRITTEN r1","file":"compiler/nb2/interp/interp.ergo","decl":"interpSliceConcat","from":"\tlet mut buf = MakeSlice[V](aLen + bLen)\n","to":"\tlet mut buf = MakeSlice[V](if newCap > aLen+bLen { newCap } else { aLen + bLen })\n","rule":"interpSliceConcat's copy path allocates host space only for the aLen+bLen elements being written, never the logical capacity newCap.","killers":["compiler/nb2/interp:law:MakeReservesNoRoomBeforeItIsWritten"]},
+    {"name":"interp-testfolder-link-inside-refused","origin":"wf10 NB2-INTERP-THE-TEST-FOLDER-GATE-REFUSES-BY-NAME-AND-NEVER-ANSWERS-DENIED-FOR-WHAT-THE-GO-ROUTE-ALLOWS r1","file":"compiler/nb2/interp/testfolder.ergo","decl":"testfolderLinked","from":"\t\tlet (_, ok, walked) = testfolderResolve(folder, path, a.last, cwd, h)\n","to":"\t\tlet (_, ok, walked) = (\"\", false, \"\")\n","rule":"A path through a link that stays in the test folder is performed on the path runtime/v1's Confine resolves it to, never answered EACCES.","killers":["compiler/nb2/interp:law:testfolderProbe.GateAnswersAsConfine"]},
+    {"name":"interp-testfolder-dangling-link-is-denied","origin":"wf10 NB2-INTERP-THE-TEST-FOLDER-GATE-REFUSES-BY-NAME-AND-NEVER-ANSWERS-DENIED-FOR-WHAT-THE-GO-ROUTE-ALLOWS r1","file":"compiler/nb2/interp/testfolder.ergo","decl":"testfolderEval","from":"\t\tcase fs.NotFound, fs.Failed:\n\t\t\treturn (filepath.Join([]string{next, rest}), 1)\n","to":"\t\tcase fs.NotFound, fs.Failed:\n\t\t\treturn (\"\", 2)\n","rule":"A missing element ends Confine's resolution and the rest is kept as written (Go's longest prefix that resolves): a path through a link to a missing name is performed where the host's walk reaches, never answered EACCES.","killers":["compiler/nb2/interp:law:testfolderProbe.GateAnswersAsConfine"]},
+    {"name":"interp-testfolder-denied-walk-out-is-kept","origin":"wf10 NB2-INTERP-THE-TEST-FOLDER-GATE-REFUSES-BY-NAME-AND-NEVER-ANSWERS-DENIED-FOR-WHAT-THE-GO-ROUTE-ALLOWS r1","file":"compiler/nb2/interp/testfolder.ergo","decl":"testfolderEval","from":"\t\t\tif !testfolderIn(r, next) {\n","to":"\t\t\tif false {\n","rule":"A folder out of the test folder that the walk may not read is a way out: a link that leads out (up to ..) is Confine's Denied, never kept in the folder as written.","killers":["compiler/nb2/interp:law:testfolderProbe.GateAnswersAsConfine"]},
+    {"name":"interp-testfolder-ancestor-stat-denied","origin":"wf10 NB2-INTERP-THE-TEST-FOLDER-GATE-REFUSES-BY-NAME-AND-NEVER-ANSWERS-DENIED-FOR-WHAT-THE-GO-ROUTE-ALLOWS r1","file":"compiler/nb2/interp/testfolder.ergo","decl":"testfolderAncestor","from":"\tif op != \"ergo_fs_stat\" || path == \"\" {\n","to":"\tif true {\n","rule":"An ergo_fs_stat of a folder that holds the test folder (std fs's fromWorkDir climbing by ..) is performed on that folder, as the Go route's bare stat is, never answered EACCES.","killers":["compiler/nb2/interp:law:testfolderProbe.GateAnswersAsConfine"]}
+]
+}

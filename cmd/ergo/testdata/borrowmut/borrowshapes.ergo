@@ -1,0 +1,134 @@
+// borrowshapes SHAPE N: N calls of one shape that reads a record of N rows
+// through a mut parameter (register R-VAL-08, the second program). Each
+// shape's comment says what it reads and whether the Go route copies it.
+import os
+import strconv
+
+type T { Fs []int }
+type C { ts []T, r []int, regs []uint8 }
+type E { Why string }
+type Sink {
+	mut Add(k int),
+	Get() int,
+}
+type Em { n int } implements Sink
+
+func Add(e mut Em, k int)     { e.n = e.n + k }
+func Get(e Em) int            { e.n }
+func ty(c C, v int) T         { c.ts[v] }
+func h(c C, a int, b int) int { c.r[a] + b }
+func chkInt(c C, v int) int fails E {
+	if v < 0 {
+		fail E{Why: "neg"}
+	}
+	c.ts[v].Fs.Len()
+}
+func chk(c C, v int) T fails E {
+	if v < 0 {
+		fail E{Why: "neg"}
+	}
+	c.ts[v]
+}
+func gput[X Sink](c C, e mut X, a int, b int) { e.Add(c.r[a] + b) }
+func gpart[X Sink](c C, e mut X, a int)       { e.Add(ty(c, a).Fs.Len()) }
+
+// twoReads: *c and ty(*c, i) in one plain call; no copy.
+func twoReads(c mut C, i int) { c.r[0] = h(*c, 0, ty(*c, i).Fs.Len()) }
+
+// fieldRead: *c beside the field read c.regs[0] in a plain call; no copy.
+func fieldRead(c mut C, i int) { c.r[0] = h(*c, 0, int(c.regs[0])+i) }
+
+// hoisted: ty(*c, i) bound first, then *c to a generic call; no copy (the
+// control, the workaround lanes write).
+func hoisted[X Sink](c mut C, e mut X, i int) {
+	let n = ty(*c, i).Fs.Len()
+	gput(*c, e, 0, n)
+	c.r[0] = i
+}
+
+// genericTwo: *c beside ty(*c, i) in a generic call; copies *c deep.
+func genericTwo[X Sink](c mut C, e mut X, i int) {
+	gput(*c, e, 0, ty(*c, i).Fs.Len())
+	c.r[0] = i
+}
+
+// genericField: *c beside c.regs[0] in a generic call; copies *c deep.
+func genericField[X Sink](c mut C, e mut X, i int) {
+	gput(*c, e, i, int(c.regs[0]))
+	c.r[0] = i
+}
+
+// genericPart: *c alone to a generic callee that reads c.ts; copies *c deep.
+func genericPart[X Sink](c mut C, e mut X, i int) {
+	gpart(*c, e, i)
+	c.r[0] = i
+}
+
+// fallible: *c to a fallible callee whose result is an int; copies *c deep.
+func fallible(c mut C, i int) fails E {
+	let n = try chkInt(*c, i)
+	c.r[0] = n
+}
+
+// fallibleDiscard: the same with the result discarded; copies *c deep.
+func fallibleDiscard(c mut C, i int) fails E {
+	let _ = try chkInt(*c, i)
+	c.r[0] = i
+}
+
+// fallibleNoWrite: a fallible read and no write of c after; copies *c deep.
+func fallibleNoWrite(c mut C, i int) int fails E {
+	let t = try chk(*c, i)
+	t.Fs.Len()
+}
+
+func main() fails os.Exit needs Console | Ambient {
+	let args = os.NewHost().Args()
+	if len(args) < 2 {
+		return os.Exit{Code: 2, Message: "usage: borrowshapes SHAPE N"}
+	}
+	let n = strconv.Atoi(args[1]) catch {
+	case strconv.Malformed, strconv.OutOfRange:
+		return os.Exit{Code: 2, Message: "usage: borrowshapes SHAPE N"}
+	}
+	let mut c = C{ts: []T{}, r: []int{0}, regs: []uint8{0}}
+	for i in 0..n {
+		c.ts = c.ts.Append(T{Fs: []int{i}})
+		c.r = c.r.Append(i)
+	}
+	let mut e = Em{n: 0}
+	let shape = args[0]
+	let mut s = 0
+	for i in 0..n {
+		if shape == "twoReads" {
+			twoReads(&c, i)
+		} else if shape == "fieldRead" {
+			fieldRead(&c, i)
+		} else if shape == "hoisted" {
+			hoisted(&c, &e, i)
+		} else if shape == "genericTwo" {
+			genericTwo(&c, &e, i)
+		} else if shape == "genericField" {
+			genericField(&c, &e, i)
+		} else if shape == "genericPart" {
+			genericPart(&c, &e, i)
+		} else if shape == "fallible" {
+			fallible(&c, i) catch {
+			case E:
+			}
+		} else if shape == "fallibleDiscard" {
+			fallibleDiscard(&c, i) catch {
+			case E:
+			}
+		} else if shape == "fallibleNoWrite" {
+			let k = fallibleNoWrite(&c, i) catch {
+			case E:
+				0
+			}
+			s = s + k
+		} else {
+			return os.Exit{Code: 2, Message: "unknown shape " + shape}
+		}
+	}
+	Console.Println(strconv.Itoa(s + c.r[0] + e.n))
+}

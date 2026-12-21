@@ -1,0 +1,65 @@
+// k-means++ seeding (Arthur and Vassilvitskii, 2007), with integer
+// weights: the first centroid is a point drawn uniformly, and each next
+// one a point drawn with weight its squared distance to the nearest
+// centroid so far. The draw is an integer below the total weight, so the
+// seeding is exact and the same on every host.
+
+import rand
+import slices
+
+// SeedCentroids is k centroids of points (not empty) by k-means++ from
+// seed. When every point is a centroid already, the next is drawn
+// uniformly.
+func SeedCentroids(points []Point, k int, seed uint64) []Point {
+	let mut m = rand.SplitMix(seed)
+	let mut cents = []Point{points[m.IntN(points.Len())]}
+	let mut near = slices.WithCapacity[int](points.Len())
+	for p in points {
+		near = near.Append(Dist(p, cents[0]))
+	}
+	for cents.Len() < k {
+		let mut total = 0
+		for d in near {
+			total += d
+		}
+		let mut pick = 0
+		if total == 0 {
+			pick = m.IntN(points.Len())
+		} else {
+			let u = int(m.Uint64() % uint64(total))
+			let mut acc = 0
+			for i, d in near {
+				acc += d
+				if acc > u {
+					pick = i
+					break
+				}
+			}
+		}
+		let c = points[pick]
+		cents = cents.Append(c)
+		for i in 0..points.Len() {
+			let d = Dist(points[i], c)
+			if d < near[i] {
+				near[i] = d
+			}
+		}
+	}
+	cents
+}
+
+// SeedPicksFirstPastTheDraw: the points are (0,...), (1,...), (3,...),
+// (6,...) in the first coordinate and seed 8 draws (3,...) first, so the
+// weights are 9, 4, 0, 9 and the draw below the total 22 is 9: it
+// equals the first running total without passing it, so the first point
+// is not picked and the second, (1,...), is.
+test SeedPicksFirstPastTheDraw {
+	let mut p1 = Point{}
+	p1[0] = 1
+	let mut p3 = Point{}
+	p3[0] = 3
+	let mut p6 = Point{}
+	p6[0] = 6
+	let points = []Point{Point{}, p1, p3, p6}
+	assert SeedCentroids(points, 2, 8) == []Point{p3, p1}
+}

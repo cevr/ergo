@@ -1,0 +1,295 @@
+// Package grid is the terminal's screen as the cell host draws it: a grid
+// of cells, each one grapheme cluster and a pen, and the frame that turns
+// one grid into the next on a terminal (frame.ergo). It knows nothing of
+// ui: the host draws into a Grid, and a test reads one back.
+
+import bits
+import rand
+import strings
+import term
+import text
+import utf8
+
+// Pen is how a cell's rune shows: its colours and attributes, a
+// term.Style. A monochrome host draws in four: plainly (Normal), faint (a
+// placeholder, a disabled control), strong, or in reverse video (the
+// focused control); a host that paints looks draws in any.
+type Pen { Style term.Style }
+
+// Normal is the plain pen: the terminal's colours, no attributes.
+let Normal = Pen{Style: term.Plain}
+
+// Faint is the dim pen: a placeholder, a disabled control.
+let Faint = Pen{Style: term.Style{..term.Plain, Dim: true}}
+
+// Strong is the bold pen.
+let Strong = Pen{Style: term.Style{..term.Plain, Bold: true}}
+
+// Inverse is the reverse-video pen: the focused control.
+let Inverse = Pen{Style: term.Style{..term.Plain, Reverse: true}}
+
+// Cell is one cell of the screen: one grapheme cluster, as text, and its
+// pen. A wide cluster (text.Cells of 2) holds column c and marks c+1 a
+// continuation cell, whose Text is "". A blank cell is a space in the
+// Normal pen.
+type Cell { Text string, Pen Pen }
+
+// Blank is the cell of an empty screen.
+func Blank() Cell { Cell{Text: " ", Pen: Normal} }
+
+// Grid is a screen of Cols columns and Rows rows, row by row.
+type Grid { Cols int, Rows int, Cells []Cell }
+
+// New is a blank grid of cols columns and rows rows (none of a size under
+// 1).
+func New(cols int, rows int) Grid {
+	let c = if cols < 0 { 0 } else { cols }
+	let r = if rows < 0 { 0 } else { rows }
+	let mut cells = []Cell{}
+	for _ in 0..c*r {
+		cells = cells.Append(Blank())
+	}
+	Grid{Cols: c, Rows: r, Cells: cells}
+}
+
+// inside is whether column c, row r is on g.
+func inside(g Grid, c int, r int) bool { c >= 0 && r >= 0 && c < g.Cols && r < g.Rows }
+
+// At is the cell at column c, row r; a blank one off the grid.
+func At(g Grid, c int, r int) Cell {
+	if c < 0 || r < 0 || c >= g.Cols || r >= g.Rows {
+		return Blank()
+	}
+	g.Cells[r*g.Cols+c]
+}
+
+// continuation is whether (c, r) holds the stored continuation mark
+// (the empty-text sentinel Put and attach write on the second column of
+// a wide cluster).
+func continuation(g mut Grid, c int, r int) bool {
+	c > 0 && r >= 0 && c < g.Cols && r < g.Rows && g.Cells[r*g.Cols+c].Text == ""
+}
+
+// attach joins a zero-width cluster to the cell before (c, r) (the lead
+// cell when the cell takes no columns because it follows a wide cluster),
+// or drops it at column 0. The joined cell keeps its pen; when the join
+// widens it to two columns, its tail becomes a continuation.
+func attach(g mut Grid, c int, r int, cell Cell) {
+	if c == 0 {
+		return
+	}
+	let mut p = c - 1
+	if g.continuation(p, r) {
+		if p == 0 {
+			return
+		}
+		p = p - 1
+	}
+	let cols = g.Cols
+	let idx = r*cols + p
+	let lead = g.Cells[idx]
+	let wasWide = p+1 < cols && g.Cells[idx+1].Text == ""
+	let merged = lead.Text + cell.Text
+	g.Cells[idx] = Cell{Text: merged, Pen: lead.Pen}
+	if text.Cells(merged) == 2 && p+1 < cols {
+		if p+2 < cols && g.Cells[idx+2].Text == "" {
+			g.Cells[idx+2] = Blank()
+		}
+		g.Cells[idx+1] = Cell{Text: "", Pen: lead.Pen}
+	} else if wasWide {
+		g.Cells[idx+1] = Blank()
+	}
+}
+
+// Put sets the cell at column c, row r; off the grid it does nothing. The
+// cell holds one grapheme cluster: a cluster of two columns (text.Cells)
+// also marks the next cell a continuation (its Text is ""), and writing
+// over either half of a wide cluster blanks the orphaned other half. A
+// wide cluster at the right edge shows as a space in its pen instead. A
+// zero-width cluster joins the cell before it, or is skipped at column 0.
+func Put(g mut Grid, c int, r int, cell Cell) {
+	let cols = g.Cols
+	if c < 0 || r < 0 || c >= cols || r >= g.Rows {
+		return
+	}
+	let idx = r*cols + c
+	let t = cell.Text
+	if t.Len() == 1 && t[0] >= 32 && t[0] < 127 {
+		if g.Cells[idx].Text == "" && c > 0 {
+			g.Cells[idx-1] = Blank()
+		}
+		if c+1 < cols && g.Cells[idx+1].Text == "" {
+			g.Cells[idx+1] = Blank()
+		}
+		g.Cells[idx] = cell
+		return
+	}
+	let w = if t == "" { 0 } else { text.Cells(t) }
+	if w == 0 && t != "" {
+		g.attach(c, r, cell)
+		return
+	}
+	let isCont = g.continuation(c, r)
+	let placed = if t == "" && !isCont { Cell{Text: " ", Pen: cell.Pen} } else { cell }
+	if isCont && placed.Text != "" {
+		g.Cells[idx-1] = Blank()
+	}
+	if c+1 < cols && g.Cells[idx+1].Text == "" && placed.Text != g.Cells[idx].Text {
+		g.Cells[idx+1] = Blank()
+	}
+	if w == 2 && c+1 >= cols {
+		g.Cells[idx] = Cell{Text: " ", Pen: cell.Pen}
+		return
+	}
+	if w == 2 {
+		if c+2 < cols && g.Cells[idx+2].Text == "" {
+			g.Cells[idx+2] = Blank()
+		}
+		g.Cells[idx+1] = Cell{Text: "", Pen: cell.Pen}
+	}
+	g.Cells[idx] = placed
+}
+
+// gridPutClusters are the clusters ContinuationMarkIsTheMeasuredOne draws
+// from: printable ASCII, empty text, narrow non-ASCII (including narrow
+// bases that U+FE0F or U+20E3 widen), wide clusters, and zero-width
+// marks (combining, ZWSP, VS16, keycap, ZWJ).
+let gridPutClusters = []string{
+	" ", "a", "x", "~", "", "é", "▾", "\u2764", "#",
+	"\u65e5", "\U0001F600", "\uac00", "\u2764\ufe0f",
+	"\u0301", "\u200b", "\ufe0f", "\u20e3", "\u200d",
+}
+
+// gridMeasuredContinuation is the reference definition of a continuation
+// cell: an empty text whose left neighbour measures two columns.
+func gridMeasuredContinuation(g Grid, c int, r int) bool {
+	c > 0 && At(g, c, r).Text == "" && text.Cells(At(g, c-1, r).Text) == 2
+}
+
+// ContinuationMarkIsTheMeasuredOne: after any drawn sequence of Puts
+// (ASCII, wide, zero-width, at the right edge, over either half of a
+// wide cluster), every cell's stored continuation mark equals the
+// measured reference definition, and every wide cell is followed by a
+// marked continuation (never at the right edge).
+law ContinuationMarkIsTheMeasuredOne(seed int) {
+	let mut rng = rand.SplitMix(bits.Unsigned64(int64(seed)))
+	let cols = rng.IntN(8) + 1
+	let rows = rng.IntN(4) + 1
+	let mut g = New(cols, rows)
+	let pens = []Pen{Normal, Faint, Strong, Inverse}
+	let steps = rng.IntN(32) + 16
+	for _ in 0..steps {
+		let c = rng.IntN(cols+2) - 1
+		let r = rng.IntN(rows)
+		let t = gridPutClusters[rng.IntN(gridPutClusters.Len())]
+		let p = pens[rng.IntN(pens.Len())]
+		Put(&g, c, r, Cell{Text: t, Pen: p})
+		for row in 0..rows {
+			if g.Cells[row*cols].Text == "" {
+				return false
+			}
+			if text.Cells(g.Cells[row*cols+cols-1].Text) == 2 {
+				return false
+			}
+			for col in 0..cols {
+				let marked = g.continuation(col, row)
+				let measured = g.gridMeasuredContinuation(col, row)
+				let leftWide = col > 0 && text.Cells(g.Cells[row*cols+col-1].Text) == 2
+				if marked != measured || marked != leftWide {
+					return false
+				}
+			}
+		}
+	}
+	true
+}
+
+// clusters is s cut into grapheme clusters: a rune that adds no columns
+// to the cluster so far (a combining mark, a ZWJ join, a skin tone, the
+// second half of a flag) stays with it, as do U+FE0F and U+20E3, which
+// widen the cluster before them by one column.
+func clusters(s string) []string {
+	let mut out = []string{}
+	let mut cur = ""
+	for one in Runes(s) {
+		if cur == "" {
+			cur = one
+		} else if one == "\ufe0f" || one == "\u20e3" || text.Cells(cur+one) == text.Cells(cur) {
+			cur = cur + one
+		} else {
+			out = out.Append(cur)
+			cur = one
+		}
+	}
+	if cur != "" {
+		out = out.Append(cur)
+	}
+	out
+}
+
+// PutString puts s from column c, row r in pen, cluster by cluster: a
+// wide cluster takes its neighbour as its continuation, one at the row's
+// right edge shows as a space there, and what falls off the grid does
+// nothing (Put off the grid).
+func PutString(g mut Grid, c int, r int, s string, pen Pen) {
+	let mut col = c
+	for one in clusters(s) {
+		Put(g, col, r, Cell{Text: one, Pen: pen})
+		col = col + text.Cells(one)
+	}
+}
+
+// Runes is the text of each rune of s, in order.
+func Runes(s string) []string {
+	let mut out = []string{}
+	let mut at = 0
+	for at < s.Len() {
+		let d = utf8.DecodeRuneInString(strings.Slice(s, at, s.Len()))
+		out = out.Append(strings.Slice(s, at, at+d.Size))
+		at = at + d.Size
+	}
+	out
+}
+
+// Changed is how many cells differ between two grids of one size. When
+// the sizes differ, the screen is erased first, so it is the cells of b
+// that are not blank.
+func Changed(a Grid, b Grid) int {
+	let was = if a.Cols != b.Cols || a.Rows != b.Rows { New(b.Cols, b.Rows) } else { a }
+	let mut n = 0
+	for i, c in b.Cells {
+		if was.Cells[i] != c {
+			n = n + 1
+		}
+	}
+	n
+}
+
+// Resized is g on a terminal resized to cols by rows: the cells that
+// still fit keep their place, and the new ones are blank.
+func Resized(g Grid, cols int, rows int) Grid {
+	let mut out = New(cols, rows)
+	for r in 0..rows {
+		for c in 0..cols {
+			if inside(g, c, r) {
+				Put(&out, c, r, At(g, c, r))
+			}
+		}
+	}
+	out
+}
+
+// Text is the grid as text, a line a row, each without its trailing
+// blanks: the text screenshot of a terminal. Pens do not show.
+func Text(g Grid) string {
+	let mut out = strings.NewBuilder()
+	for r in 0..g.Rows {
+		let mut line = []string{}
+		for c in 0..g.Cols {
+			line = line.Append(At(g, c, r).Text)
+		}
+		strings.WriteString(&out, strings.TrimRight(strings.Join(line, ""), " "))
+		strings.WriteString(&out, "\n")
+	}
+	strings.String(out)
+}

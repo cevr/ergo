@@ -1,0 +1,2 @@
+go test fuzz v1
+string("type d {A(r)}\ntype e = d\nfunc A() {}\ntype r machine[e,A]{initial: 0,\nstep: 0}")

@@ -1,0 +1,591 @@
+import github.com/cevr/ergo/modules/orchestrate/orchestrate
+import github.com/cevr/ergo/modules/sqlite/sqlite
+import option
+import sql
+import sync
+
+// Store is a transactional SQLite provider of orchestrate.Store writing events,
+// projections, and receipts atomically inside one BEGIN IMMEDIATE transaction.
+type Store { db option.Option[sqlite.DB], reader option.Option[sqlite.DB], err string } implements orchestrate.Store
+
+// WALStore is a file-backed WAL SQLite provider of orchestrate.Store used to run
+// Store contract laws natively over real WAL files on disk.
+type WALStore { db option.Option[sqlite.DB], reader option.Option[sqlite.DB], err string } implements orchestrate.Store
+
+// Open opens or initializes a file-backed WAL SQLite orchestrate Store at path,
+// enforcing CurrentSchemaVersion before accepting any writes, and opens the
+// second, read-only connection Query runs on.
+func Open(path string) Store fails orchestrate.StoreFailed needs go.Foreign {
+	let (writePath, readPath) = connectionPaths(path)
+	let db = sqlite.Open(writePath) catch {
+	case sql.Unique as e:
+		return orchestrate.StoreFailed{"open unique: " + e.Constraint}
+	case sql.Serialization as e:
+		return orchestrate.StoreFailed{"open busy: " + e.Message}
+	case sql.Deadlock as e:
+		return orchestrate.StoreFailed{"open deadlock: " + e.Message}
+	case sql.Timeout as e:
+		return orchestrate.StoreFailed{"open timeout: " + e.Message}
+	case sql.Closed as e:
+		return orchestrate.StoreFailed{"open closed: " + e.Message}
+	case sql.Other as e:
+		return orchestrate.StoreFailed{"open failed: " + e.Message}
+	}
+	let st = try initStore(db)
+	let reader = openReader(readPath) catch {
+	case orchestrate.StoreFailed as e:
+		sqlite.CloseQuietly(db)
+		return e
+	}
+	Store{..st, reader: option.Some[sqlite.DB]{reader}}
+}
+
+// OpenMemory opens a private in-memory SQLite orchestrate Store.
+func OpenMemory() Store fails orchestrate.StoreFailed needs go.Foreign {
+	try Open(":memory:")
+}
+
+// NewStore opens a fresh in-memory SQLite Store for native contract-law runs.
+func NewStore() Store needs go.Foreign {
+	OpenMemory() catch {
+	case orchestrate.StoreFailed as e:
+		Store{db: option.None, reader: option.None, err: e.Reason}
+	}
+}
+
+// NewWALStore opens a fresh file-backed WAL SQLite Store for native contract-law runs.
+func NewWALStore() WALStore needs go.Foreign {
+	let st = openLawFileWAL() catch {
+	case orchestrate.StoreFailed as e:
+		Store{db: option.None, reader: option.None, err: e.Reason}
+	}
+	WALStore{db: st.db, reader: st.reader, err: st.err}
+}
+
+// Close closes the read-only connection and the underlying SQLite connection pool.
+func Close(s Store) fails orchestrate.StoreFailed needs go.Foreign {
+	match s.reader {
+	case option.Some[sqlite.DB] as r:
+		sqlite.CloseQuietly(r.Value)
+	case option.None:
+	}
+	let db = try openDB(s.db, s.err)
+	db.Close() catch {
+	case sql.Closed as e:
+		return orchestrate.StoreFailed{"close closed: " + e.Message}
+	case sql.Other as e:
+		return orchestrate.StoreFailed{"close failed: " + e.Message}
+	}
+}
+
+func openDB(opt option.Option[sqlite.DB], err string) sqlite.DB fails orchestrate.StoreFailed {
+	match opt {
+	case option.Some[sqlite.DB] as d:
+		d.Value
+	case option.None:
+		orchestrate.StoreFailed{err}
+	}
+}
+
+func initStore(db sqlite.DB) Store fails orchestrate.StoreFailed needs go.Foreign {
+	let _ = with context { sql.DB: db } {
+		sqlite.WriteTransaction() {
+			try initSchema()
+			true
+		}
+	} catch {
+	case orchestrate.StoreFailed as e:
+		sqlite.CloseQuietly(db)
+		return e
+	case sql.Unique as e:
+		sqlite.CloseQuietly(db)
+		return orchestrate.StoreFailed{"init unique: " + e.Constraint}
+	case sql.Serialization as e:
+		sqlite.CloseQuietly(db)
+		return orchestrate.StoreFailed{"init busy: " + e.Message}
+	case sql.Deadlock as e:
+		sqlite.CloseQuietly(db)
+		return orchestrate.StoreFailed{"init deadlock: " + e.Message}
+	case sql.Timeout as e:
+		sqlite.CloseQuietly(db)
+		return orchestrate.StoreFailed{"init timeout: " + e.Message}
+	case sql.Closed as e:
+		sqlite.CloseQuietly(db)
+		return orchestrate.StoreFailed{"init closed: " + e.Message}
+	case sql.Other as e:
+		sqlite.CloseQuietly(db)
+		return orchestrate.StoreFailed{"init failed: " + e.Message}
+	}
+	Store{db: option.Some[sqlite.DB]{db}, reader: option.None, err: ""}
+}
+
+func executeOn(opt option.Option[sqlite.DB], err string, env orchestrate.Envelope) orchestrate.ExecuteResult fails orchestrate.NotFound | orchestrate.AlreadyExists | orchestrate.InvalidTransition | orchestrate.CommandReused | orchestrate.InvalidInput | orchestrate.Unverified | orchestrate.NotAcceptedHead | orchestrate.LaneHeld | orchestrate.NotOwner | orchestrate.LandingBusy | orchestrate.StaleHead | orchestrate.NoLease | orchestrate.StoreFailed needs go.Foreign {
+	let db = try openDB(opt, err)
+	with context { sql.DB: db } {
+		sqlite.WriteTransaction() {
+			try executeTx(env)
+		}
+	} catch {
+	case orchestrate.NotFound as e:
+		return e
+	case orchestrate.AlreadyExists as e:
+		return e
+	case orchestrate.InvalidTransition as e:
+		return e
+	case orchestrate.Unverified as e:
+		return e
+	case orchestrate.NotAcceptedHead as e:
+		return e
+	case orchestrate.LaneHeld as e:
+		return e
+	case orchestrate.NotOwner as e:
+		return e
+	case orchestrate.LandingBusy as e:
+		return e
+	case orchestrate.StaleHead as e:
+		return e
+	case orchestrate.NoLease as e:
+		return e
+	case orchestrate.CommandReused as e:
+		return e
+	case orchestrate.InvalidInput as e:
+		return e
+	case orchestrate.StoreFailed as e:
+		return e
+	case sql.Unique as e:
+		return orchestrate.StoreFailed{"tx unique: " + e.Constraint}
+	case sql.Serialization as e:
+		return orchestrate.StoreFailed{"tx busy: " + e.Message}
+	case sql.Deadlock as e:
+		return orchestrate.StoreFailed{"tx deadlock: " + e.Message}
+	case sql.Timeout as e:
+		return orchestrate.StoreFailed{"tx timeout: " + e.Message}
+	case sql.Closed as e:
+		return orchestrate.StoreFailed{"tx closed: " + e.Message}
+	case sql.Other as e:
+		return orchestrate.StoreFailed{"tx failed: " + e.Message}
+	}
+}
+
+// Execute runs pure orchestrate.Decide and persists all emitted events and projection
+// rows atomically inside one BEGIN IMMEDIATE SQLite transaction.
+func Execute(s Store, env orchestrate.Envelope) orchestrate.ExecuteResult fails orchestrate.NotFound | orchestrate.AlreadyExists | orchestrate.InvalidTransition | orchestrate.CommandReused | orchestrate.InvalidInput | orchestrate.Unverified | orchestrate.NotAcceptedHead | orchestrate.LaneHeld | orchestrate.NotOwner | orchestrate.LandingBusy | orchestrate.StaleHead | orchestrate.NoLease | orchestrate.StoreFailed needs go.Foreign {
+	try executeOn(s.db, s.err, env)
+}
+
+// Execute runs pure orchestrate.Decide and persists all emitted events and projection
+// rows atomically inside one BEGIN IMMEDIATE SQLite WAL transaction.
+func Execute(w WALStore, env orchestrate.Envelope) orchestrate.ExecuteResult fails orchestrate.NotFound | orchestrate.AlreadyExists | orchestrate.InvalidTransition | orchestrate.CommandReused | orchestrate.InvalidInput | orchestrate.Unverified | orchestrate.NotAcceptedHead | orchestrate.LaneHeld | orchestrate.NotOwner | orchestrate.LandingBusy | orchestrate.StaleHead | orchestrate.NoLease | orchestrate.StoreFailed needs go.Foreign {
+	try executeOn(w.db, w.err, env)
+}
+
+func executeTx(env orchestrate.Envelope) orchestrate.ExecuteResult fails orchestrate.NotFound | orchestrate.AlreadyExists | orchestrate.InvalidTransition | orchestrate.CommandReused | orchestrate.InvalidInput | orchestrate.Unverified | orchestrate.NotAcceptedHead | orchestrate.LaneHeld | orchestrate.NotOwner | orchestrate.LandingBusy | orchestrate.StaleHead | orchestrate.NoLease | orchestrate.StoreFailed needs sql.Tx {
+	let payloadJSON = encodeCommand(env.Command)
+	let digest = commandDigest(payloadJSON)
+	let seenRows = try queryTx(
+		"SELECT payload_json FROM commands WHERE command_id = ?",
+		[]sql.Value{sql.Text{string(env.ID)}},
+	)
+	if seenRows.Len() > 0 {
+		let storedJSON = try textAt(seenRows[0], 0, "payload_json")
+		let prev = decodeCommand(storedJSON) catch { case orchestrate.StoreFailed: return orchestrate.CommandReused{env.ID} }
+		if orchestrate.Replays(prev, env.Command) {
+			let curSeq = try lastSeqTx()
+			return orchestrate.ExecuteResult{Seq: curSeq, Events: []orchestrate.Event{}, Duplicate: true}
+		}
+		return orchestrate.CommandReused{env.ID}
+	}
+	let state = try loadScopeTx(env)
+	let events = try decideForTx(state, env)
+	let mut seq = try lastSeqTx()
+	for ev in events {
+		seq = seq + 1
+		let _ = try execTx(
+			"INSERT INTO events (seq, command_id, payload_digest, event_json) VALUES (?, ?, ?, ?)",
+			[]sql.Value{
+				sql.Int{int64(seq)},
+				sql.Text{string(env.ID)},
+				sql.Text{digest},
+				sql.Text{encodeEvent(ev)},
+			},
+		)
+		try applyEventSQL(ev, seq)
+	}
+	orchestrate.ExecuteResult{Seq: seq, Events: events, Duplicate: events.Len() == 0}
+}
+
+func decideForTx(state orchestrate.State, env orchestrate.Envelope) []orchestrate.Event fails orchestrate.NotFound | orchestrate.AlreadyExists | orchestrate.InvalidTransition | orchestrate.CommandReused | orchestrate.InvalidInput | orchestrate.Unverified | orchestrate.NotAcceptedHead | orchestrate.LaneHeld | orchestrate.NotOwner | orchestrate.LandingBusy | orchestrate.StaleHead | orchestrate.NoLease {
+	orchestrate.Decide(state, env) catch {
+	case orchestrate.NotFound as e:
+		return e
+	case orchestrate.AlreadyExists as e:
+		return e
+	case orchestrate.InvalidTransition as e:
+		return e
+	case orchestrate.Unverified as e:
+		return e
+	case orchestrate.NotAcceptedHead as e:
+		return e
+	case orchestrate.LaneHeld as e:
+		return e
+	case orchestrate.NotOwner as e:
+		return e
+	case orchestrate.LandingBusy as e:
+		return e
+	case orchestrate.StaleHead as e:
+		return e
+	case orchestrate.NoLease as e:
+		return e
+	case orchestrate.CommandReused as e:
+		return e
+	case orchestrate.InvalidInput as e:
+		return e
+	}
+}
+
+func lastSeqTx() int fails orchestrate.StoreFailed needs sql.Tx {
+	let rows = try queryTx("SELECT COALESCE(MAX(seq), 0) FROM events", []sql.Value{})
+	if rows.Len() == 0 {
+		return 0
+	}
+	try intAt(rows[0], 0, "seq")
+}
+
+func readOn[T](opt option.Option[sqlite.DB], err string, body func() T fails orchestrate.StoreFailed needs sql.Tx) T fails orchestrate.StoreFailed needs go.Foreign {
+	let db = try openDB(opt, err)
+	with context { sql.DB: sqlite.ReadOnly(db) } {
+		sql.Transaction() {
+			try body()
+		}
+	} catch {
+	case orchestrate.StoreFailed as e:
+		return e
+	case sql.Unique as e:
+		return orchestrate.StoreFailed{"read unique: " + e.Constraint}
+	case sql.Serialization as e:
+		return orchestrate.StoreFailed{"read busy: " + e.Message}
+	case sql.Deadlock as e:
+		return orchestrate.StoreFailed{"read deadlock: " + e.Message}
+	case sql.Timeout as e:
+		return orchestrate.StoreFailed{"read timeout: " + e.Message}
+	case sql.Closed as e:
+		return orchestrate.StoreFailed{"read closed: " + e.Message}
+	case sql.Other as e:
+		return orchestrate.StoreFailed{"read failed: " + e.Message}
+	}
+}
+
+// Snapshot reads the complete projected State from the SQLite projection tables in one read transaction.
+func Snapshot(s Store) orchestrate.State fails orchestrate.StoreFailed needs go.Foreign {
+	try readOn(s.db, s.err, func() orchestrate.State fails orchestrate.StoreFailed needs sql.Tx { try loadStateTx() })
+}
+
+// Snapshot reads the complete projected State from the WAL SQLite projection tables in one read transaction.
+func Snapshot(w WALStore) orchestrate.State fails orchestrate.StoreFailed needs go.Foreign {
+	try readOn(w.db, w.err, func() orchestrate.State fails orchestrate.StoreFailed needs sql.Tx { try loadStateTx() })
+}
+
+// Events reads all persisted events with Seq > fromSeq in ascending order.
+func Events(s Store, fromSeq int) []orchestrate.StoredEvent fails orchestrate.StoreFailed needs go.Foreign {
+	try readOn(s.db, s.err, func() []orchestrate.StoredEvent fails orchestrate.StoreFailed needs sql.Tx { try queryEventsTx(fromSeq) })
+}
+
+// Events reads all persisted WAL events with Seq > fromSeq in ascending order.
+func Events(w WALStore, fromSeq int) []orchestrate.StoredEvent fails orchestrate.StoreFailed needs go.Foreign {
+	try readOn(w.db, w.err, func() []orchestrate.StoredEvent fails orchestrate.StoreFailed needs sql.Tx { try queryEventsTx(fromSeq) })
+}
+
+// UnknownRows counts the stored commands and events whose tag this binary does not know.
+func UnknownRows(s Store) orchestrate.SkippedRows fails orchestrate.StoreFailed needs go.Foreign {
+	try readOn(s.db, s.err, func() orchestrate.SkippedRows fails orchestrate.StoreFailed needs sql.Tx { try unknownRowsTx() })
+}
+
+// UnknownRows counts the stored WAL commands and events whose tag this binary does not know.
+func UnknownRows(w WALStore) orchestrate.SkippedRows fails orchestrate.StoreFailed needs go.Foreign {
+	try readOn(w.db, w.err, func() orchestrate.SkippedRows fails orchestrate.StoreFailed needs sql.Tx { try unknownRowsTx() })
+}
+
+// Unit looks up one unit projection by key.
+func Unit(s Store, key orchestrate.UnitKey) option.Option[orchestrate.Unit] fails orchestrate.StoreFailed needs go.Foreign {
+	try readOn(s.db, s.err, func() option.Option[orchestrate.Unit] fails orchestrate.StoreFailed needs sql.Tx { try queryUnitTx(key) })
+}
+
+// Unit looks up one unit projection by key on WALStore.
+func Unit(w WALStore, key orchestrate.UnitKey) option.Option[orchestrate.Unit] fails orchestrate.StoreFailed needs go.Foreign {
+	try readOn(w.db, w.err, func() option.Option[orchestrate.Unit] fails orchestrate.StoreFailed needs sql.Tx { try queryUnitTx(key) })
+}
+
+// Receipts lists the receipt projections of the unit key in recorded order.
+func Receipts(s Store, key orchestrate.UnitKey) []orchestrate.Receipt fails orchestrate.StoreFailed needs go.Foreign {
+	try readOn(s.db, s.err, func() []orchestrate.Receipt fails orchestrate.StoreFailed needs sql.Tx { try queryReceiptsTx(key, option.None) })
+}
+
+// Receipts lists the receipt projections of the unit key in recorded order on WALStore.
+func Receipts(w WALStore, key orchestrate.UnitKey) []orchestrate.Receipt fails orchestrate.StoreFailed needs go.Foreign {
+	try readOn(w.db, w.err, func() []orchestrate.Receipt fails orchestrate.StoreFailed needs sql.Tx { try queryReceiptsTx(key, option.None) })
+}
+
+// Commitment looks up one commitment projection by ID.
+func Commitment(s Store, id string) option.Option[orchestrate.Commitment] fails orchestrate.StoreFailed needs go.Foreign {
+	try readOn(s.db, s.err, func() option.Option[orchestrate.Commitment] fails orchestrate.StoreFailed needs sql.Tx { try queryCommitmentTx(id) })
+}
+
+// Commitment looks up one commitment projection by ID on WALStore.
+func Commitment(w WALStore, id string) option.Option[orchestrate.Commitment] fails orchestrate.StoreFailed needs go.Foreign {
+	try readOn(w.db, w.err, func() option.Option[orchestrate.Commitment] fails orchestrate.StoreFailed needs sql.Tx { try queryCommitmentTx(id) })
+}
+
+// ListCommitments lists commitment projections optionally filtered by status and owner, sorted by ID.
+func ListCommitments(s Store, status option.Option[orchestrate.CommitmentStatus], owner option.Option[string]) []orchestrate.Commitment fails orchestrate.StoreFailed needs go.Foreign {
+	try readOn(s.db, s.err, func() []orchestrate.Commitment fails orchestrate.StoreFailed needs sql.Tx { try queryCommitmentsTx(status, owner) })
+}
+
+// ListCommitments lists commitment projections optionally filtered by status and owner, sorted by ID on WALStore.
+func ListCommitments(w WALStore, status option.Option[orchestrate.CommitmentStatus], owner option.Option[string]) []orchestrate.Commitment fails orchestrate.StoreFailed needs go.Foreign {
+	try readOn(w.db, w.err, func() []orchestrate.Commitment fails orchestrate.StoreFailed needs sql.Tx { try queryCommitmentsTx(status, owner) })
+}
+
+// ListQueue lists queue projections optionally filtered by status, ordered by priority then key.
+func ListQueue(s Store, status option.Option[string]) []orchestrate.QueueItem fails orchestrate.StoreFailed needs go.Foreign {
+	try readOn(s.db, s.err, func() []orchestrate.QueueItem fails orchestrate.StoreFailed needs sql.Tx { try queryQueueTx(status) })
+}
+
+// ListQueue lists queue projections optionally filtered by status, ordered by priority then key on WALStore.
+func ListQueue(w WALStore, status option.Option[string]) []orchestrate.QueueItem fails orchestrate.StoreFailed needs go.Foreign {
+	try readOn(w.db, w.err, func() []orchestrate.QueueItem fails orchestrate.StoreFailed needs sql.Tx { try queryQueueTx(status) })
+}
+
+// Question looks up one question projection by monotonic ID.
+func Question(s Store, id int) option.Option[orchestrate.Question] fails orchestrate.StoreFailed needs go.Foreign {
+	try readOn(s.db, s.err, func() option.Option[orchestrate.Question] fails orchestrate.StoreFailed needs sql.Tx { try queryQuestionTx(id) })
+}
+
+// Question looks up one question projection by monotonic ID on WALStore.
+func Question(w WALStore, id int) option.Option[orchestrate.Question] fails orchestrate.StoreFailed needs go.Foreign {
+	try readOn(w.db, w.err, func() option.Option[orchestrate.Question] fails orchestrate.StoreFailed needs sql.Tx { try queryQuestionTx(id) })
+}
+
+// ListQuestions lists question projections (all or open-only), sorted by ascending ID.
+func ListQuestions(s Store, openOnly bool) []orchestrate.Question fails orchestrate.StoreFailed needs go.Foreign {
+	try readOn(s.db, s.err, func() []orchestrate.Question fails orchestrate.StoreFailed needs sql.Tx { try queryQuestionsTx(openOnly) })
+}
+
+// ListQuestions lists question projections (all or open-only), sorted by ascending ID on WALStore.
+func ListQuestions(w WALStore, openOnly bool) []orchestrate.Question fails orchestrate.StoreFailed needs go.Foreign {
+	try readOn(w.db, w.err, func() []orchestrate.Question fails orchestrate.StoreFailed needs sql.Tx { try queryQuestionsTx(openOnly) })
+}
+
+// RunMeta looks up run-level metadata for (repo, run).
+func RunMeta(s Store, repo string, run string) option.Option[orchestrate.RunMeta] fails orchestrate.StoreFailed needs go.Foreign {
+	try readOn(s.db, s.err, func() option.Option[orchestrate.RunMeta] fails orchestrate.StoreFailed needs sql.Tx { try queryRunMetaTx(repo, run) })
+}
+
+// RunMeta looks up run-level metadata for (repo, run) on WALStore.
+func RunMeta(w WALStore, repo string, run string) option.Option[orchestrate.RunMeta] fails orchestrate.StoreFailed needs go.Foreign {
+	try readOn(w.db, w.err, func() option.Option[orchestrate.RunMeta] fails orchestrate.StoreFailed needs sql.Tx { try queryRunMetaTx(repo, run) })
+}
+
+// RunSummary returns a compact progressive-disclosure overview for (repo, run).
+func RunSummary(s Store, repo string, run string, landingsLimit int) orchestrate.RunOverview fails orchestrate.StoreFailed needs go.Foreign {
+	try readOn(s.db, s.err, func() orchestrate.RunOverview fails orchestrate.StoreFailed needs sql.Tx { try queryRunSummaryTx(repo, run, landingsLimit) })
+}
+
+// RunSummary returns a compact progressive-disclosure overview for (repo, run) on WALStore.
+func RunSummary(w WALStore, repo string, run string, landingsLimit int) orchestrate.RunOverview fails orchestrate.StoreFailed needs go.Foreign {
+	try readOn(w.db, w.err, func() orchestrate.RunOverview fails orchestrate.StoreFailed needs sql.Tx { try queryRunSummaryTx(repo, run, landingsLimit) })
+}
+
+// ListUnits returns filtered and paginated compact unit summaries without receipt payloads.
+func ListUnits(s Store, filter orchestrate.UnitFilter) orchestrate.UnitPage fails orchestrate.StoreFailed needs go.Foreign {
+	try readOn(s.db, s.err, func() orchestrate.UnitPage fails orchestrate.StoreFailed needs sql.Tx { try queryUnitsTx(filter) })
+}
+
+// ListUnits returns filtered and paginated compact unit summaries without receipt payloads on WALStore.
+func ListUnits(w WALStore, filter orchestrate.UnitFilter) orchestrate.UnitPage fails orchestrate.StoreFailed needs go.Foreign {
+	try readOn(w.db, w.err, func() orchestrate.UnitPage fails orchestrate.StoreFailed needs sql.Tx { try queryUnitsTx(filter) })
+}
+
+// Decision looks up one structured decision projection by (repo, run, id).
+func Decision(s Store, repo string, run string, id string) option.Option[orchestrate.Decision] fails orchestrate.StoreFailed needs go.Foreign {
+	try readOn(s.db, s.err, func() option.Option[orchestrate.Decision] fails orchestrate.StoreFailed needs sql.Tx { try queryDecisionTx(repo, run, id) })
+}
+
+// Decision looks up one structured decision projection by (repo, run, id) on WALStore.
+func Decision(w WALStore, repo string, run string, id string) option.Option[orchestrate.Decision] fails orchestrate.StoreFailed needs go.Foreign {
+	try readOn(w.db, w.err, func() option.Option[orchestrate.Decision] fails orchestrate.StoreFailed needs sql.Tx { try queryDecisionTx(repo, run, id) })
+}
+
+// ListDecisions returns filtered and paginated decision records.
+func ListDecisions(s Store, filter orchestrate.DecisionFilter) orchestrate.DecisionPage fails orchestrate.StoreFailed needs go.Foreign {
+	try readOn(s.db, s.err, func() orchestrate.DecisionPage fails orchestrate.StoreFailed needs sql.Tx { try queryDecisionsTx(filter) })
+}
+
+// ListDecisions returns filtered and paginated decision records on WALStore.
+func ListDecisions(w WALStore, filter orchestrate.DecisionFilter) orchestrate.DecisionPage fails orchestrate.StoreFailed needs go.Foreign {
+	try readOn(w.db, w.err, func() orchestrate.DecisionPage fails orchestrate.StoreFailed needs sql.Tx { try queryDecisionsTx(filter) })
+}
+
+// Landing looks up one integration landing record by (repo, run, landingNumber).
+func Landing(s Store, repo string, run string, landingNumber int) option.Option[orchestrate.Landing] fails orchestrate.StoreFailed needs go.Foreign {
+	try readOn(s.db, s.err, func() option.Option[orchestrate.Landing] fails orchestrate.StoreFailed needs sql.Tx { try queryLandingTx(repo, run, landingNumber) })
+}
+
+// Landing looks up one integration landing record by (repo, run, landingNumber) on WALStore.
+func Landing(w WALStore, repo string, run string, landingNumber int) option.Option[orchestrate.Landing] fails orchestrate.StoreFailed needs go.Foreign {
+	try readOn(w.db, w.err, func() option.Option[orchestrate.Landing] fails orchestrate.StoreFailed needs sql.Tx { try queryLandingTx(repo, run, landingNumber) })
+}
+
+// ListLandings returns filtered and paginated integration landing records.
+func ListLandings(s Store, filter orchestrate.LandingFilter) orchestrate.LandingPage fails orchestrate.StoreFailed needs go.Foreign {
+	try readOn(s.db, s.err, func() orchestrate.LandingPage fails orchestrate.StoreFailed needs sql.Tx { try queryLandingsTx(filter) })
+}
+
+// ListLandings returns filtered and paginated integration landing records on WALStore.
+func ListLandings(w WALStore, filter orchestrate.LandingFilter) orchestrate.LandingPage fails orchestrate.StoreFailed needs go.Foreign {
+	try readOn(w.db, w.err, func() orchestrate.LandingPage fails orchestrate.StoreFailed needs sql.Tx { try queryLandingsTx(filter) })
+}
+
+// ListEventLog returns filtered, ordered, and paginated operational ledger events.
+func ListEventLog(s Store, filter orchestrate.EventLogFilter) orchestrate.EventPage fails orchestrate.StoreFailed needs go.Foreign {
+	try readOn(s.db, s.err, func() orchestrate.EventPage fails orchestrate.StoreFailed needs sql.Tx { try queryEventLogTx(filter) })
+}
+
+// ListEventLog returns filtered, ordered, and paginated operational ledger events on WALStore.
+func ListEventLog(w WALStore, filter orchestrate.EventLogFilter) orchestrate.EventPage fails orchestrate.StoreFailed needs go.Foreign {
+	try readOn(w.db, w.err, func() orchestrate.EventPage fails orchestrate.StoreFailed needs sql.Tx { try queryEventLogTx(filter) })
+}
+
+// ListEventLogSince returns operational ledger events with ID strictly greater than filter.SinceID in ascending order.
+func ListEventLogSince(s Store, filter orchestrate.EventLogSinceFilter) orchestrate.EventPage fails orchestrate.StoreFailed needs go.Foreign {
+	try readOn(s.db, s.err, func() orchestrate.EventPage fails orchestrate.StoreFailed needs sql.Tx { try queryEventLogSinceTx(filter) })
+}
+
+// ListEventLogSince returns operational ledger events with ID strictly greater than filter.SinceID in ascending order on WALStore.
+func ListEventLogSince(w WALStore, filter orchestrate.EventLogSinceFilter) orchestrate.EventPage fails orchestrate.StoreFailed needs go.Foreign {
+	try readOn(w.db, w.err, func() orchestrate.EventPage fails orchestrate.StoreFailed needs sql.Tx { try queryEventLogSinceTx(filter) })
+}
+
+let prevLawDB = sync.NewRef[option.Option[Store]](option.None)
+
+let lawWALDir = sync.NewRef("")
+
+func freshWALDir() string fails orchestrate.StoreFailed needs go.Foreign {
+	let existing = lawWALDir.Get()
+	if existing != "" {
+		return existing
+	}
+	let dir = sqlite.TempDir("orch-sqlite-wal-*") catch {
+	case sql.Other as e:
+		return orchestrate.StoreFailed{"mkdirtemp: " + e.Message}
+	}
+	lawWALDir.Set(dir)
+	dir
+}
+
+func resetStoreData(st Store) Store fails orchestrate.StoreFailed needs go.Foreign {
+	let db = try openDB(st.db, st.err)
+	let _ = with context { sql.DB: db } {
+		sqlite.WriteTransaction() {
+			let stmts = []string{
+				"DELETE FROM receipts",
+				"DELETE FROM units",
+				"DELETE FROM commitments",
+				"DELETE FROM queue",
+				"DELETE FROM questions",
+				"DELETE FROM run_meta",
+				"DELETE FROM decisions",
+				"DELETE FROM landings",
+				"DELETE FROM event_log",
+				"DELETE FROM sessions",
+				"DELETE FROM edges",
+				"DELETE FROM signals",
+				"DELETE FROM verifications",
+				"DELETE FROM hand_backs",
+				"DELETE FROM starts",
+				"DELETE FROM reviews",
+				"DELETE FROM closes",
+				"DELETE FROM lanes",
+				"DELETE FROM projects",
+				"DELETE FROM project_paths",
+				"DELETE FROM documents",
+				"DELETE FROM land_queue",
+				"DELETE FROM events",
+				"DELETE FROM commands",
+				"UPDATE schema_meta SET next_question_id = 1, next_event_id = 1 WHERE id = 1",
+			}
+			for stmt in stmts {
+				let _ = try execTx(stmt, []sql.Value{})
+			}
+			true
+		}
+	} catch {
+	case orchestrate.StoreFailed as e:
+		return e
+	case sql.Unique as e:
+		return orchestrate.StoreFailed{"reset unique: " + e.Constraint}
+	case sql.Serialization as e:
+		return orchestrate.StoreFailed{"reset busy: " + e.Message}
+	case sql.Deadlock as e:
+		return orchestrate.StoreFailed{"reset deadlock: " + e.Message}
+	case sql.Timeout as e:
+		return orchestrate.StoreFailed{"reset timeout: " + e.Message}
+	case sql.Closed as e:
+		return orchestrate.StoreFailed{"reset closed: " + e.Message}
+	case sql.Other as e:
+		return orchestrate.StoreFailed{"reset failed: " + e.Message}
+	}
+	st
+}
+
+func openLawFileWAL() Store fails orchestrate.StoreFailed needs go.Foreign {
+	match prevLawDB.Get() {
+	case option.Some[Store] as existing:
+		return try resetStoreData(existing.Value)
+	case option.None:
+	}
+	let dir = try freshWALDir()
+	sqlite.RemoveDatabase(dir, "law.db")
+	let st = try Open(dir + "/law.db")
+	prevLawDB.Set(option.Some[Store]{st})
+	st
+}
+
+// Projects lists the projects by key.
+func Projects(s Store) []orchestrate.Project fails orchestrate.StoreFailed needs go.Foreign {
+	try readOn(s.db, s.err, func() []orchestrate.Project fails orchestrate.StoreFailed needs sql.Tx { orchestrate.ProjectsOf(orchestrate.State{..orchestrate.EmptyState(), Projects: try projectsTx()}) })
+}
+
+// DocumentAt reads the document key at revision (the latest when none) with its body.
+func DocumentAt(s Store, key orchestrate.DocKey, revision option.Option[int]) option.Option[orchestrate.Document] fails orchestrate.StoreFailed needs go.Foreign {
+	try readOn(s.db, s.err, func() option.Option[orchestrate.Document] fails orchestrate.StoreFailed needs sql.Tx { try documentAtTx(key, revision) })
+}
+
+// Documents lists the documents filter admits with their revisions.
+func Documents(s Store, filter orchestrate.DocFilter) []orchestrate.DocumentEntry fails orchestrate.StoreFailed needs go.Foreign {
+	try readOn(s.db, s.err, func() []orchestrate.DocumentEntry fails orchestrate.StoreFailed needs sql.Tx { try documentsTx(filter) })
+}
+
+// LandQueue lists the queued heads of a project and in a state when given.
+func LandQueue(s Store, repo option.Option[string], state option.Option[orchestrate.HeadState]) []orchestrate.QueuedHead fails orchestrate.StoreFailed needs go.Foreign {
+	try readOn(s.db, s.err, func() []orchestrate.QueuedHead fails orchestrate.StoreFailed needs sql.Tx { try landQueueTx(repo, state) })
+}
+
+// Projects lists the projects by key on WALStore.
+func Projects(w WALStore) []orchestrate.Project fails orchestrate.StoreFailed needs go.Foreign {
+	try readOn(w.db, w.err, func() []orchestrate.Project fails orchestrate.StoreFailed needs sql.Tx { orchestrate.ProjectsOf(orchestrate.State{..orchestrate.EmptyState(), Projects: try projectsTx()}) })
+}
+
+// DocumentAt reads the document key at revision (the latest when none) with its body on WALStore.
+func DocumentAt(w WALStore, key orchestrate.DocKey, revision option.Option[int]) option.Option[orchestrate.Document] fails orchestrate.StoreFailed needs go.Foreign {
+	try readOn(w.db, w.err, func() option.Option[orchestrate.Document] fails orchestrate.StoreFailed needs sql.Tx { try documentAtTx(key, revision) })
+}
+
+// Documents lists the documents filter admits with their revisions on WALStore.
+func Documents(w WALStore, filter orchestrate.DocFilter) []orchestrate.DocumentEntry fails orchestrate.StoreFailed needs go.Foreign {
+	try readOn(w.db, w.err, func() []orchestrate.DocumentEntry fails orchestrate.StoreFailed needs sql.Tx { try documentsTx(filter) })
+}
+
+// LandQueue lists the queued heads of a project and in a state when given on WALStore.
+func LandQueue(w WALStore, repo option.Option[string], state option.Option[orchestrate.HeadState]) []orchestrate.QueuedHead fails orchestrate.StoreFailed needs go.Foreign {
+	try readOn(w.db, w.err, func() []orchestrate.QueuedHead fails orchestrate.StoreFailed needs sql.Tx { try landQueueTx(repo, state) })
+}

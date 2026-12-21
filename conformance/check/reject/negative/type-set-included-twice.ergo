@@ -1,0 +1,5 @@
+// An operation type has one type set: a written one beside an included
+// one is refused at the term, not a checker panic (types.md, Generics 2).
+type A { ~int }
+
+type C { ..A, ~string } // want S108 "an operation type has one type set, and an included type gives it one already"

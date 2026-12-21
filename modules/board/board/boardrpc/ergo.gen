@@ -1,0 +1,5 @@
+kind rpc
+generator ergo gen rpc
+subject github.com/cevr/ergo/modules/board/board.Api
+contract sha256:0ce498c0f649e6668280f3b5fa8c619a5270020206dc835185329dbf6323384c
+digest sha256:1bed2cdb0d1fbff3ac354d6d8f8995f99d0782741b62f1429a6f8e0d0f37cb2a

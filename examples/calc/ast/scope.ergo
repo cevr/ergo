@@ -1,0 +1,85 @@
+import option
+
+// Scope is the variables in scope, innermost first, each with its type.
+// It is a list of values, so an inner scope never changes an outer one.
+type Scope = Top | Bound{Name string, T Type, Outer Scope}
+
+type Top {}
+
+// Lookup is the type of the innermost variable name in s.
+func Lookup(s Scope, name string) option.Option[Type] {
+	let mut at = s
+	for {
+		match at {
+		case Top:
+			return option.None
+		case Bound as b:
+			if b.Name == name {
+				return option.Some{Value: b.T}
+			}
+			at = b.Outer
+		}
+	}
+}
+
+// NamesOf is the names in s whose innermost binding has type t, innermost
+// first.
+func NamesOf(s Scope, t Type) []string {
+	let mut out = []string{}
+	let mut seen = Map[string, bool]{}
+	let mut at = s
+	for {
+		match at {
+		case Top:
+			return out
+		case Bound as b:
+			match seen.Get(b.Name) {
+			case option.Some:
+			case option.None:
+				seen[b.Name] = true
+				if b.T == t {
+					out = out.Append(b.Name)
+				}
+			}
+			at = b.Outer
+		}
+	}
+}
+
+// ScopesShadow: an inner binding hides an outer one of the same name in
+// Lookup, and NamesOf lists each name once, by its innermost binding,
+// innermost first.
+law ScopesShadow(s Scope, name string, other string, t Type, u Type, v Type) {
+	if Lookup(Top, name) != option.None {
+		return false
+	}
+	let shadowed = Bound{Name: name, T: u, Outer: Bound{Name: name, T: v, Outer: s}}
+	if Lookup(shadowed, name) != (option.Some{Value: u}) {
+		return false
+	}
+	if name != other {
+		if Lookup(Bound{Name: other, T: u, Outer: s}, name) != Lookup(s, name) {
+			return false
+		}
+	}
+	if NamesOf(Top, t).Len() != 0 {
+		return false
+	}
+	let before = NamesOf(s, t)
+	let after = NamesOf(shadowed, t)
+	let mut want = if u == t { []string{name} } else { []string{} }
+	for i in 0..before.Len() {
+		if before[i] != name {
+			want = want.Append(before[i])
+		}
+	}
+	if after.Len() != want.Len() {
+		return false
+	}
+	for i in 0..want.Len() {
+		if after[i] != want[i] {
+			return false
+		}
+	}
+	true
+}

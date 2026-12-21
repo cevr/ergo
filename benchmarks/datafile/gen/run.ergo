@@ -1,0 +1,163 @@
+// Std datafile reader runners for benchmarks/datafile: each format runs its
+// std reader end to end and returns a positive structural checksum so the
+// compiler cannot eliminate the read.
+
+import codec
+import config
+import csv
+import json
+import markdown
+import toml
+import yaml
+
+// RunJSON opens text with json.Open and walks every value in the document.
+func RunJSON(text string) int fails json.Malformed | codec.WireWrongKind {
+	let r = try json.Open(text, 0, 0)
+	try runWalkJSON(r)
+}
+
+func runWalkJSON(r json.Reader) int fails codec.WireWrongKind {
+	match r.Peek() {
+	case codec.WireNull:
+		let _ = r.TakeNull()
+		1
+	case codec.WireBool:
+		if try r.Bool() { 2 } else { 1 }
+	case codec.WireNumber:
+		(try r.Number()).Len()
+	case codec.WireString:
+		(try r.String()).Len()
+	case codec.WireList:
+		try r.BeginList()
+		let mut acc = 1
+		for r.More() {
+			acc = acc + try runWalkJSON(r)
+		}
+		r.End()
+		acc
+	case codec.WireObject:
+		try r.BeginObject()
+		let mut acc = 1
+		for r.More() {
+			let k = r.Key()
+			acc = acc + k.Len() + try runWalkJSON(r)
+		}
+		r.End()
+		acc
+	case codec.WireEnd:
+		0
+	}
+}
+
+// RunJSON5 parses text with json.ParseJSON5 into strict JSON text.
+func RunJSON5(text string) int fails json.Malformed {
+	(try json.ParseJSON5(text, 0, 0)).Len()
+}
+
+// RunTOML parses text with toml.Parse into canonical JSON text.
+func RunTOML(text string) int fails toml.Malformed {
+	(try toml.Parse(text, 0, 0)).Len()
+}
+
+// RunYAML decodes text with std yaml's reader into an untyped json.Value tree
+// (comparable to Bun.YAML.parse) and walks the decoded value count.
+func RunYAML(text string) int fails yaml.Malformed | codec.WireWrongKind | codec.WireMissingField | WireUnknownTag | json.Malformed {
+	let c = json.Codec[json.Value]{MaxBytes: 0, MaxDepth: 0}
+	let v = try yaml.Decode(c, text)
+	runCountValue(v)
+}
+
+func runCountValue(v json.Value) int {
+	match v {
+	case json.Null:
+		1
+	case json.Boolean as b:
+		if b.Value { 2 } else { 1 }
+	case json.Num:
+		1
+	case json.Str as s:
+		s.Value.Len() + 1
+	case json.Array as a:
+		let mut acc = 1
+		for item in a.Items {
+			acc = acc + runCountValue(item)
+		}
+		acc
+	case json.Object as o:
+		let mut acc = 1
+		for m in o.Members {
+			acc = acc + m.Key.Len() + runCountValue(m.Value)
+		}
+		acc
+	}
+}
+
+// RunCSV reads every record of text with csv.ReadAll and returns the total
+// field byte count plus row count.
+func RunCSV(text string) int fails csv.ParseError {
+	let rows = try csv.ReadAll(text)
+	let mut acc = rows.Len()
+	for row in rows {
+		for field in row {
+			acc = acc + field.Len()
+		}
+	}
+	acc
+}
+
+// RunEnv parses text with config.ParseEnvFile and returns the entry count
+// plus total key and value length.
+func RunEnv(text string) int fails config.EnvMalformed {
+	let entries = try config.ParseEnvFile(text)
+	let mut acc = entries.Len()
+	for e in entries {
+		acc = acc + e.Name.Len() + e.Value.Len()
+	}
+	acc
+}
+
+// RunMarkdown splits YAML frontmatter with markdown.SplitFrontmatter and
+// parses the body with markdown.Parse using GFM options.
+func RunMarkdown(text string) int fails markdown.FrontmatterUnclosed | markdown.TooLarge {
+	let fm = try markdown.SplitFrontmatter(text)
+	let doc = try markdown.Parse(fm.Body, markdown.GFM())
+	fm.Meta.Len() + markdown.Rows(doc)
+}
+
+// RunMarkdownHTML splits frontmatter and renders the body to HTML with
+// markdown.HTML, matching Bun.markdown.html's parse-plus-render scope.
+func RunMarkdownHTML(text string) int fails markdown.FrontmatterUnclosed | markdown.TooLarge {
+	let fm = try markdown.SplitFrontmatter(text)
+	let out = try markdown.HTML(fm.Body, markdown.GFM())
+	fm.Meta.Len() + out.Len()
+}
+
+// RunOnce dispatches format to its std reader, returning a positive checksum
+// on success or -1 on parse failure or unknown format.
+func RunOnce(format string, text string) int {
+	if format == "json" {
+		return RunJSON(text) catch { case _: -1 }
+	}
+	if format == "json5" {
+		return RunJSON5(text) catch { case _: -1 }
+	}
+	if format == "toml" {
+		return RunTOML(text) catch { case _: -1 }
+	}
+	if format == "yaml" {
+		return RunYAML(text) catch { case _: -1 }
+	}
+	if format == "csv" {
+		return RunCSV(text) catch { case _: -1 }
+	}
+	if format == "env" {
+		return RunEnv(text) catch { case _: -1 }
+	}
+	if format == "markdown" {
+		return RunMarkdown(text) catch { case _: -1 }
+	}
+	if format == "markdown-html" {
+		return RunMarkdownHTML(text) catch { case _: -1 }
+	}
+	-1
+}

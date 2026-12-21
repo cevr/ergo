@@ -1,0 +1,2 @@
+go test fuzz v1
+string("extern go fixture.A func A(_ A)\ntype A {}\nextern go fixture.A func A(_ A)\nextern go fixture.A func A()\nextern go fixture.A func A(A)")

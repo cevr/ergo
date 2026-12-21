@@ -1,0 +1,7 @@
+import site/p
+
+type G {} implements p.S
+
+func N(_ G) string { "mem" }
+
+let Serving = context { p.S: G }

@@ -1,0 +1,106 @@
+import elevator/floors
+import io
+import machines
+import strconv
+import strings
+
+// Unknown is a line that is no command.
+type Unknown { Line string }
+
+// Parse reads one command: `call N`, `tick`, `tick N` (N ticks) or
+// `halt`.
+func Parse(line string) []Signal fails Unknown {
+	let words = strings.Fields(line)
+	if words.Len() == 1 && words[0] == "tick" {
+		return []Signal{Tick}
+	}
+	if words.Len() == 1 && words[0] == "halt" {
+		return []Signal{Halt}
+	}
+	if words.Len() != 2 {
+		return Unknown{Line: line}
+	}
+	let n = strconv.Atoi(words[1]) catch {
+	case strconv.Malformed, strconv.OutOfRange:
+		return Unknown{Line: line}
+	}
+	if words[0] == "call" {
+		return []Signal{Call{Floor: n}}
+	}
+	if words[0] == "tick" && n >= 0 {
+		return Ticks(n)
+	}
+	Unknown{Line: line}
+}
+
+// Drive drives the car from io.Stdin, one command a line, and tells each
+// state it reaches on Console, until halt or the end of the input. A line
+// or a signal that fails is told and changes nothing; a signal the car
+// ignores prints nothing.
+func Drive() Stopped needs io.Console | io.Stdin {
+	let mut s = machines.Initial(Car)
+	io.Console.Println(Describe(s))
+	for line in io.Stdin.Lines() {
+		let sigs = Parse(line) catch {
+		case Unknown as u:
+			io.Console.Println("unknown command: " + u.Line)
+			continue
+		}
+		for sig in sigs {
+			let d = Step(s, sig) catch {
+			case floors.Full as f:
+				io.Console.Println("full: the car keeps at most \(f.Cap) calls")
+				machines.Reject
+			case NoFloor as n:
+				io.Console.Println("no floor \(n.Floor): the floors are 0 to \(Top)")
+				machines.Reject
+			}
+			match d {
+			case machines.Done[Stopped] as done:
+				io.Console.Println(StopText(done.Output))
+				return done.Output
+			case machines.Ignore, machines.Reject:
+				continue
+			case machines.Enter[State], machines.Stay[State], machines.Emit[State, Stopped], machines.Tell[State, Stopped]:
+			}
+			s = machines.Next(s, d)
+			io.Console.Println(Describe(s))
+		}
+	}
+	let end = Stopped{At: AtOf(s), Served: ServedOf(s)}
+	io.Console.Println(StopText(end))
+	end
+}
+
+// Describe is a state as one line: what the car does, where, and its
+// calls.
+func Describe(s State) string {
+	let calls = callsText(CallsOf(s))
+	match s {
+	case Idle as i:
+		"idle at \(i.At) " + calls
+	case Moving as m:
+		"moving " + (if m.Up { "up" } else { "down" }) + " at \(m.At) " + calls
+	case Open as o:
+		"open at \(o.At) " + calls
+	}
+}
+
+// DescribeOfAMovingCarNamesItsDirection: a moving car says where it moves
+// and at which floor it stands.
+law DescribeOfAMovingCarNamesItsDirection(at uint8, up bool) {
+	let s = Moving{At: int(at), Up: up, Calls: floors.New(), Served: 0}
+	let said = if up { "moving up at \(at) " } else { "moving down at \(at) " }
+	strings.HasPrefix(Describe(s), said)
+}
+
+// StopText is how a run ended.
+func StopText(s Stopped) string { "stopped at \(s.At); calls served: \(s.Served)" }
+
+func callsText(c floors.Set) string {
+	let mut parts = []string{}
+	for f in floors.Floors(c) {
+		parts = parts.Append(strconv.Itoa(f))
+	}
+	"[" + strings.Join(parts, " ") + "]"
+}

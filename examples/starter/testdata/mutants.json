@@ -1,0 +1,113 @@
+{
+  "about": "starter's mutant ledger (wf10 T-H-LEDGER-EX-STARTER): domain rules held by starter/plan's three laws and CLI/entry rules held by the examples:starter cases (cases/flags and cases/no-terminal).",
+  "mutants": [
+    {
+      "name": "starter-unlicensed-gets-license",
+      "origin": "wf10 T-H-LEDGER-EX-STARTER",
+      "file": "examples/starter/plan/plan.ergo",
+      "decl": "Files",
+      "from": "\tmatch p.License {\n\tcase MIT, Apache:\n\t\tout = out.Append(p.Name + \"/LICENSE\")\n\tcase Unlicensed:\n\t}",
+      "to": "\tmatch p.License {\n\tcase MIT, Apache, Unlicensed:\n\t\tout = out.Append(p.Name + \"/LICENSE\")\n\t}",
+      "rule": "Only a licensed plan (MIT or Apache) makes a LICENSE file; an Unlicensed plan makes none (law UnlicensedHasNoLicenseFile).",
+      "killers": [
+        "examples/starter/plan:law:UnlicensedHasNoLicenseFile"
+      ]
+    },
+    {
+      "name": "starter-git-flag-inverted",
+      "origin": "wf10 T-H-LEDGER-EX-STARTER",
+      "file": "examples/starter/plan/plan.ergo",
+      "decl": "Files",
+      "from": "\tif p.Git {",
+      "to": "\tif !p.Git {",
+      "rule": "A plan includes .gitignore if and only if Git is true (law EveryFeatureHasAFile).",
+      "killers": [
+        "examples/starter/plan:law:EveryFeatureHasAFile"
+      ]
+    },
+    {
+      "name": "starter-feature-file-collides",
+      "origin": "wf10 T-H-LEDGER-EX-STARTER",
+      "file": "examples/starter/plan/plan.ergo",
+      "decl": "featureFile",
+      "from": "\tcase Tests:\n\t\t\"tests/main_test.ergo\"",
+      "to": "\tcase Tests:\n\t\t\"docs/index.md\"",
+      "rule": "Each feature maps to its own distinct file path (law FeaturesHaveTheirOwnFiles).",
+      "killers": [
+        "examples/starter/plan:law:FeaturesHaveTheirOwnFiles"
+      ]
+    },
+    {
+      "name": "starter-license-name-apache-is-mit",
+      "origin": "wf10 T-H-LEDGER-EX-STARTER",
+      "file": "examples/starter/plan/plan.ergo",
+      "decl": "LicenseName",
+      "from": "\tcase Apache:\n\t\t\"apache\"",
+      "to": "\tcase Apache:\n\t\t\"mit\"",
+      "rule": "LicenseName spells Apache as \"apache\" for flags and plan descriptions.",
+      "killers": [
+        "examples:starter"
+      ]
+    },
+    {
+      "name": "starter-describe-omits-license",
+      "origin": "wf10 T-H-LEDGER-EX-STARTER",
+      "file": "examples/starter/plan/plan.ergo",
+      "decl": "Describe",
+      "from": "\"project \" + p.Name + \" (\" + LicenseName(p.License) + \")\\n\" + strings.Join(Files(p), \"\\n\")",
+      "to": "\"project \" + p.Name + \"\\n\" + strings.Join(Files(p), \"\\n\")",
+      "rule": "Describe prints the plan's license name in parentheses on its header line.",
+      "killers": [
+        "examples:starter"
+      ]
+    },
+    {
+      "name": "starter-flags-ignores-license",
+      "origin": "wf10 T-H-LEDGER-EX-STARTER",
+      "file": "examples/starter/cli/flags.ergo",
+      "decl": "FromFlags",
+      "from": "\t\t\tif plan.LicenseName(each) == license.Get(v) {\n\t\t\t\tl = each\n\t\t\t}",
+      "to": "\t\t\tif plan.LicenseName(each) == license.Get(v) {\n\t\t\t\tl = plan.MIT\n\t\t\t}",
+      "rule": "FromFlags resolves --license to the matching plan.License rather than falling back to MIT.",
+      "killers": [
+        "examples:starter"
+      ]
+    },
+    {
+      "name": "starter-flags-inverts-feature",
+      "origin": "wf10 T-H-LEDGER-EX-STARTER",
+      "file": "examples/starter/cli/flags.ergo",
+      "decl": "FromFlags",
+      "from": "\t\t\t\tif plan.FeatureName(each) == f {",
+      "to": "\t\t\t\tif plan.FeatureName(each) != f {",
+      "rule": "FromFlags selects the features named by repeated -f flags in the order given.",
+      "killers": [
+        "examples:starter"
+      ]
+    },
+    {
+      "name": "starter-flags-none-skips-interview",
+      "origin": "wf10 T-H-LEDGER-EX-STARTER",
+      "file": "examples/starter/cli/flags.ergo",
+      "decl": "FromFlags",
+      "from": "\tcase option.None:\n\t\toption.None",
+      "to": "\tcase option.None:\n\t\toption.Some[plan.Plan]{Value: plan.Plan{Name: \"demo\", License: plan.MIT, Features: []plan.Feature{}, Git: false}}",
+      "rule": "FromFlags returns option.None when --name is absent so main falls back to the terminal interview.",
+      "killers": [
+        "examples:starter"
+      ]
+    },
+    {
+      "name": "starter-main-not-interactive-exit-1",
+      "origin": "wf10 T-H-LEDGER-EX-STARTER",
+      "file": "examples/starter/cmd/starter/main.ergo",
+      "decl": "main",
+      "from": "\t\t\treturn os.Exit{Code: 2, Message: \"starter: standard input is not a terminal; give --name\"}",
+      "to": "\t\t\treturn os.Exit{Code: 1, Message: \"starter: standard input is not a terminal; give --name\"}",
+      "rule": "When standard input is not a terminal and --name is omitted, starter exits with status 2.",
+      "killers": [
+        "examples:starter"
+      ]
+    }
+  ]
+}

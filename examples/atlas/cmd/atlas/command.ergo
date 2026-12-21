@@ -1,0 +1,37 @@
+import atlas/settings
+import github.com/cevr/ergo/modules/atlas/api/serve
+import github.com/cevr/ergo/modules/atlas/sqlite
+import io
+import os
+
+// Env is what a command runs with: the process, the parsed flags, the store, the server over it, and the clock.
+type Env {
+	Process os.Host,
+	Parsed  settings.ParsedArgs,
+	Store   sqlite.Store,
+	Srv     serve.AtlasServer,
+	Now     func() int64,
+}
+
+// Command is one top-level command of atlas: its name (the first word), its usage line, what it does, and its run. Each is declared in its own file as `func <name>Command() Command`; Commands lists them.
+type Command {
+	Name  string,
+	Usage string,
+	Help  string,
+	Run   func(e Env) fails os.Exit needs os.Ambient | io.Console | go.Foreign,
+}
+
+func commandsCommand() Command {
+	Command{
+		Name:  "commands",
+		Usage: "atlas commands",
+		Help:  "prints every command's usage and what it does; any other first word is a command of the generated CLI (`atlas --help`).",
+		Run:   func(_ Env) fails os.Exit needs os.Ambient | io.Console | go.Foreign {
+			let out = io.NewHost()
+			for _, c in Commands() {
+				out.Println(c.Usage)
+				out.Println("    \(c.Help)")
+			}
+		},
+	}
+}

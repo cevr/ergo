@@ -1,0 +1,93 @@
+import atlas/settings
+import github.com/cevr/ergo/modules/atlas/memory
+import github.com/cevr/ergo/modules/atlas/termstatus
+import github.com/cevr/ergo/modules/atlas/unitrun/host
+import io
+import option
+import os
+import sync
+
+// tty is atlas's standard output as the screen its terminal reports go to.
+type tty { out io.Host } implements termstatus.Screen
+
+func IsTerminal(t tty) bool { t.out.IsTerminal() }
+
+func Write(t tty, text string) { t.out.Print(text) }
+
+// rexTerm is what the daemon tells its terminal with (Rex's Program Status and Program Resume): its board (silent unless standard output is a terminal), its token (none when OSC7577_TOKEN is unset or malformed: then no resume report at all), its process id, its clock, and the parts of its resume command: its executable, its store ("" for the default), its control socket and the directory it runs in.
+type rexTerm {
+	Board   termstatus.Board,
+	Token   option.Option[termstatus.Token],
+	Pid     int,
+	Now     func() int64,
+	Exe     string,
+	Store   string,
+	Control string,
+	Cwd     string,
+}
+
+func openRexTerm(parsed settings.ParsedArgs, control string, nowFn own func() int64) rexTerm needs os.Ambient {
+	let process = os.NewHost()
+	let token = termstatus.TokenOf(process.Getenv("OSC7577_TOKEN")) catch {
+	case termstatus.NoToken:
+		return rexTermOf(process, parsed, control, nowFn, option.None)
+	}
+	rexTermOf(process, parsed, control, nowFn, option.Some[termstatus.Token]{token})
+}
+
+func rexTermOf(process os.Host, parsed settings.ParsedArgs, control string, nowFn own func() int64, token option.Option[termstatus.Token]) rexTerm needs os.Ambient {
+	let exe = process.Executable() catch {
+	case os.NoDir:
+		"atlas"
+	}
+	let cwd = process.Getwd() catch {
+	case os.NoWorkdir:
+		""
+	}
+	rexTerm{Board: termstatus.NewBoard(tty{io.NewHost()}), Token: token, Pid: process.Pid(), Now: nowFn, Exe: exe, Store: if parsed.HasStoreFlag { parsed.StorePath } else { "" }, Control: control, Cwd: cwd}
+}
+
+// resumeArgv is the command that brings this daemon back after its terminal restarts: a plain `serve` on the same store, address and control socket (a successor that took over is resumed as a server of its own, since its predecessor is gone by then).
+func resumeArgv(t rexTerm, addr string) []string {
+	let store = if t.Store == "" { []string{} } else { []string{"--store", t.Store} }
+	[]string{t.Exe}.Concat(store).Concat([]string{"serve", "--http", addr, "--control", t.Control})
+}
+
+func servingLine(epoch int) string { "serving epoch=\(epoch)" }
+
+// tellServing is what a daemon tells its terminal when it starts serving an epoch (a start, a take-over, a rollback): how to resume it, reported again at each one, and its root record at rest (its worker moves it).
+func tellServing(t rexTerm, epoch int, addr string) {
+	termstatus.Tell(t.Board, termstatus.Command{Pid: t.Pid, Time: t.Now() / int64(1000), Argv: resumeArgv(t, addr), Cwd: t.Cwd}, t.Token)
+	termstatus.Show(t.Board, termstatus.Set{termstatus.Root([]termstatus.Record{}, servingLine(epoch))})
+}
+
+// tellEnd tells the terminal what this daemon's end e says (termstatus.AtEnd): forgotten and at rest when the owner ended it or a successor serves in its place; nothing when its terminal ends it.
+func tellEnd(t rexTerm, e termstatus.End) {
+	let said = termstatus.AtEnd(e, t.Pid, t.Now()/int64(1000))
+	match said.Resume {
+	case option.Some[termstatus.Restart] as r:
+		termstatus.Tell(t.Board, r.Value, t.Token)
+	case option.None:
+	}
+	match said.Root {
+	case option.Some[termstatus.Record] as r:
+		termstatus.Show(t.Board, termstatus.Set{r.Value})
+	case option.None:
+	}
+}
+
+// showSaw shows what the worker saw as it sees it (termstatus.Step). watch holds what was shown.
+func showSaw(t rexTerm, store memory.Store, watch sync.Ref[termstatus.Watch], epoch int, s host.Saw) {
+	if !termstatus.Live(t.Board) {
+		return
+	}
+	let open = store.GetQuestions(memory.QuestionFilter{ThreadID: option.None, Status: option.Some[memory.QuestionStatus]{memory.QuestionOpen}}) catch {
+	case memory.StoreFailed:
+		[]memory.AsyncQuestion{}
+	}
+	let (next, shown) = termstatus.Step(watch.Get(), s, open, servingLine(epoch))
+	watch.Set(next)
+	for _, r in shown {
+		termstatus.Show(t.Board, termstatus.Set{r})
+	}
+}

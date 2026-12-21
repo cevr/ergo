@@ -1,0 +1,246 @@
+import bits
+import github.com/cevr/ergo/modules/wayland/wire
+
+// The opcodes below are checked against wayland.xml (Wayland 1.23): a
+// request's opcode is its index among the interface's requests, an
+// event's its index among the events.
+
+// DisplayId is wl_display's object id; the protocol fixes it at 1.
+let DisplayId = uint32(1)
+
+// wl_display requests.
+let OpDisplaySync = uint16(0)
+let OpDisplayGetRegistry = uint16(1)
+
+// wl_display events.
+let EvDisplayError = uint16(0)
+let EvDisplayDeleteId = uint16(1)
+
+// wl_registry requests and events.
+let OpRegistryBind = uint16(0)
+let EvRegistryGlobal = uint16(0)
+let EvRegistryGlobalRemove = uint16(1)
+
+// wl_callback events.
+let EvCallbackDone = uint16(0)
+
+// wl_compositor requests.
+let OpCompositorCreateSurface = uint16(0)
+let OpCompositorCreateRegion = uint16(1)
+
+// wl_surface requests.
+let OpSurfaceDestroy = uint16(0)
+let OpSurfaceAttach = uint16(1)
+let OpSurfaceDamage = uint16(2)
+let OpSurfaceFrame = uint16(3)
+let OpSurfaceSetOpaqueRegion = uint16(4)
+let OpSurfaceSetInputRegion = uint16(5)
+let OpSurfaceCommit = uint16(6)
+let OpSurfaceSetBufferTransform = uint16(7)
+let OpSurfaceSetBufferScale = uint16(8)
+let OpSurfaceDamageBuffer = uint16(9)
+let OpSurfaceOffset = uint16(10)
+
+// wl_surface events.
+let EvSurfaceEnter = uint16(0)
+let EvSurfaceLeave = uint16(1)
+
+// DisplayEvent is an event on wl_display: a fatal protocol error on an
+// object, or the compositor done with a client id.
+type DisplayEvent =
+	| DisplayError{Object uint32, Code uint32, Message string}
+	| DeleteId{Id uint32}
+
+// RegistryEvent is a global the compositor offers, or one it withdraws.
+type RegistryEvent =
+	| Global{Name uint32, Interface string, Version uint32}
+	| GlobalRemove{Name uint32}
+
+// CallbackDone is wl_callback.done: a sync's or a frame's answer.
+type CallbackDone { Data uint32 }
+
+// SurfaceEvent is a surface entering or leaving an output.
+type SurfaceEvent =
+	| SurfaceEnter{Output uint32}
+	| SurfaceLeave{Output uint32}
+
+// UnknownEvent is an opcode its interface does not send.
+type UnknownEvent { Object uint32, Opcode uint16 }
+
+// codec is the wire codec every builder and parser speaks.
+let codec = wire.WireCodec
+
+// Sync is wl_display.sync, its answer a wl_callback of id callback.
+func Sync(callback uint32) wire.Message { words(DisplayId, OpDisplaySync, []uint32{callback}) }
+
+// GetRegistry is wl_display.get_registry into id registry.
+func GetRegistry(registry uint32) wire.Message {
+	words(DisplayId, OpDisplayGetRegistry, []uint32{registry})
+}
+
+// Bind is wl_registry.bind of global name, as iface at version, into id.
+func Bind(registry uint32, name uint32, iface string, version uint32, id uint32) wire.Message fails wire.BadString | wire.ArgMismatch {
+	let e = try codec.EncodeArgs(
+		[]wire.ArgKind{wire.UintKind, wire.UntypedNewIdKind},
+		[]wire.Arg{wire.UintArg{V: name}, wire.UntypedNewIdArg{Iface: iface, Version: version, Id: id}},
+	)
+	wire.Message{Object: registry, Opcode: OpRegistryBind, Payload: e.Bytes}
+}
+
+// CreateSurface is wl_compositor.create_surface into id surface.
+func CreateSurface(compositor uint32, surface uint32) wire.Message {
+	words(compositor, OpCompositorCreateSurface, []uint32{surface})
+}
+
+// Attach is wl_surface.attach of buffer (0 detaches) at offset x, y.
+func Attach(surface uint32, buffer uint32, x int32, y int32) wire.Message {
+	words(surface, OpSurfaceAttach, []uint32{buffer, bits.Unsigned32(x), bits.Unsigned32(y)})
+}
+
+// DamageBuffer is wl_surface.damage_buffer of a rectangle in buffer pixels.
+func DamageBuffer(surface uint32, x int32, y int32, width int32, height int32) wire.Message {
+	words(surface, OpSurfaceDamageBuffer, []uint32{bits.Unsigned32(x), bits.Unsigned32(y), bits.Unsigned32(width), bits.Unsigned32(height)})
+}
+
+// Frame is wl_surface.frame, its answer a wl_callback of id callback.
+func Frame(surface uint32, callback uint32) wire.Message { words(surface, OpSurfaceFrame, []uint32{callback}) }
+
+// SurfaceCommit is wl_surface.commit.
+func SurfaceCommit(surface uint32) wire.Message { words(surface, OpSurfaceCommit, []uint32{}) }
+
+// SurfaceDestroy is wl_surface.destroy.
+func SurfaceDestroy(surface uint32) wire.Message { words(surface, OpSurfaceDestroy, []uint32{}) }
+
+// SetBufferScale is wl_surface.set_buffer_scale.
+func SetBufferScale(surface uint32, scale int32) wire.Message {
+	words(surface, OpSurfaceSetBufferScale, []uint32{bits.Unsigned32(scale)})
+}
+
+// ParseDisplayEvent reads an event wl_display sent.
+func ParseDisplayEvent(m wire.Message) DisplayEvent fails UnknownEvent | wire.Truncated | wire.BadString | wire.MissingFD | wire.TrailingBytes {
+	if m.Opcode == EvDisplayError {
+		let a = try decode(m, []wire.ArgKind{wire.ObjectKind, wire.UintKind, wire.StringKind}, 0)
+		return DisplayError{Object: uintAt(a, 0), Code: uintAt(a, 1), Message: strAt(a, 2)}
+	}
+	if m.Opcode == EvDisplayDeleteId {
+		let a = try decode(m, []wire.ArgKind{wire.UintKind}, 0)
+		return DeleteId{Id: uintAt(a, 0)}
+	}
+	UnknownEvent{Object: m.Object, Opcode: m.Opcode}
+}
+
+// ParseRegistryEvent reads an event a wl_registry sent.
+func ParseRegistryEvent(m wire.Message) RegistryEvent fails UnknownEvent | wire.Truncated | wire.BadString | wire.MissingFD | wire.TrailingBytes {
+	if m.Opcode == EvRegistryGlobal {
+		let a = try decode(m, []wire.ArgKind{wire.UintKind, wire.StringKind, wire.UintKind}, 0)
+		return Global{Name: uintAt(a, 0), Interface: strAt(a, 1), Version: uintAt(a, 2)}
+	}
+	if m.Opcode == EvRegistryGlobalRemove {
+		let a = try decode(m, []wire.ArgKind{wire.UintKind}, 0)
+		return GlobalRemove{Name: uintAt(a, 0)}
+	}
+	UnknownEvent{Object: m.Object, Opcode: m.Opcode}
+}
+
+// ParseCallbackEvent reads wl_callback.done.
+func ParseCallbackEvent(m wire.Message) CallbackDone fails UnknownEvent | wire.Truncated | wire.BadString | wire.MissingFD | wire.TrailingBytes {
+	if m.Opcode != EvCallbackDone {
+		return UnknownEvent{Object: m.Object, Opcode: m.Opcode}
+	}
+	let a = try decode(m, []wire.ArgKind{wire.UintKind}, 0)
+	CallbackDone{Data: uintAt(a, 0)}
+}
+
+// ParseSurfaceEvent reads an event a wl_surface sent.
+func ParseSurfaceEvent(m wire.Message) SurfaceEvent fails UnknownEvent | wire.Truncated | wire.BadString | wire.MissingFD | wire.TrailingBytes {
+	if m.Opcode != EvSurfaceEnter && m.Opcode != EvSurfaceLeave {
+		return UnknownEvent{Object: m.Object, Opcode: m.Opcode}
+	}
+	let a = try decode(m, []wire.ArgKind{wire.ObjectKind}, 0)
+	if m.Opcode == EvSurfaceEnter {
+		SurfaceEnter{Output: uintAt(a, 0)}
+	} else {
+		SurfaceLeave{Output: uintAt(a, 0)}
+	}
+}
+
+// words is a message whose arguments are 32-bit words: uints, ints,
+// fixeds, object and new ids alike.
+func words(object uint32, opcode uint16, ws []uint32) wire.Message {
+	let mut p = []byte{}
+	for w in ws {
+		p = p.Concat(le32(w))
+	}
+	wire.Message{Object: object, Opcode: opcode, Payload: p}
+}
+
+// le32 is v in little-endian bytes.
+func le32(v uint32) []byte {
+	[]byte{byte(v & 0xFF), byte((v >> 8) & 0xFF), byte((v >> 16) & 0xFF), byte((v >> 24) & 0xFF)}
+}
+
+// decode is m's arguments under kinds, with fds descriptors received.
+func decode(m wire.Message, kinds []wire.ArgKind, fds int) []wire.Arg fails wire.Truncated | wire.BadString | wire.MissingFD | wire.TrailingBytes {
+	(try codec.DecodeArgs(kinds, m.Payload, fds)).Args
+}
+
+// uintAt is the i-th argument as a word: a uint, an object or a new id.
+func uintAt(a []wire.Arg, i int) uint32 {
+	match a[i] {
+	case wire.UintArg as v:
+		v.V
+	case wire.ObjArg as v:
+		v.Id
+	case wire.NewIdArg as v:
+		v.Id
+	case wire.IntArg as v:
+		bits.Unsigned32(v.V)
+	case _:
+		uint32(0)
+	}
+}
+
+// intAt is the i-th argument as a signed int.
+func intAt(a []wire.Arg, i int) int32 {
+	match a[i] {
+	case wire.IntArg as v:
+		v.V
+	case _:
+		int32(0)
+	}
+}
+
+// fixedAt is the i-th argument as a 24.8 fixed.
+func fixedAt(a []wire.Arg, i int) wire.Fixed {
+	match a[i] {
+	case wire.FixedArg as v:
+		v.V
+	case _:
+		wire.Fixed{Raw: int32(0)}
+	}
+}
+
+// strAt is the i-th argument as a string.
+func strAt(a []wire.Arg, i int) string {
+	match a[i] {
+	case wire.StrArg as v:
+		v.V
+	case _:
+		""
+	}
+}
+
+// wordsAt is the i-th argument, an array, as its little-endian words.
+func wordsAt(a []wire.Arg, i int) []uint32 {
+	match a[i] {
+	case wire.ArrayArg as v:
+		let mut out = []uint32{}
+		for k in 0..v.V.Len()/4 {
+			let b = v.V[k*4 : k*4+4]
+			out = out.Append(uint32(b[0]) | (uint32(b[1]) << 8) | (uint32(b[2]) << 16) | (uint32(b[3]) << 24))
+		}
+		out
+	case _:
+		[]uint32{}
+	}
+}

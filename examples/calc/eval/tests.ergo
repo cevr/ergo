@@ -1,0 +1,36 @@
+// The evaluator's tests: each failure by name and the exact expression a
+// division by zero names.
+
+import calc/ast
+
+// num and bin build trees for the tests.
+func num(n int) ast.Expr { ast.Num{V: n} }
+
+func bin(op ast.Op, l ast.Expr, r ast.Expr) ast.Expr { ast.Bin{Op: op, L: l, R: r} }
+
+// result is the value of e as text, or its failure.
+func result(e ast.Expr) string {
+	let v = Eval(e) catch {
+	case DivByZero as d:
+		return "division by zero in \(d.Where)"
+	case Stuck as s:
+		return "stuck: \(s.Reason)"
+	case Unset as u:
+		return "unset \(u.Name)"
+	}
+	Show(v)
+}
+
+test DivisionByZeroNamesItsExpression {
+	assert result(bin(ast.Add, num(1), bin(ast.Div, num(4), bin(ast.Sub, num(2), num(2))))) == "division by zero in 4 / (2 - 2)"
+	assert result(bin(ast.Mod, num(1), num(0))) == "division by zero in 1 % 0"
+	assert result(bin(ast.Mul, num(0), bin(ast.Div, num(1), num(0)))) == "division by zero in 1 / 0"
+}
+
+test WrongTypesAreStuck {
+	assert result(bin(ast.Add, num(1), ast.BoolLit{V: true})) == "stuck: + on an int and a bool"
+	assert result(ast.Not{X: num(1)}) == "stuck: a bool is needed, not an int"
+	assert result(bin(ast.Lt, ast.BoolLit{V: true}, ast.BoolLit{V: false})) == "stuck: < needs int operands"
+	assert Run(bin(ast.Div, num(1), num(0))) == Failed{Kind: "division by zero"}
+	assert Run(num(3)) == Ok{V: IntV{N: 3}}
+}

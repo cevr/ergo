@@ -1,0 +1,22 @@
+# The pin archive sets (compile-speed plan §3.3; docs/spec/build.md, Pin
+# archives): what a pin would otherwise compile on each machine, built once
+# and shipped as a download. A set line names a set (internal/pinset,
+# Key.Name: kind, Go release, target, and a digest of the whole key: the
+# release, the IR patch, the flags and the target) and the sha256 of its
+# tar. ergo uses a fetched set only when its sha256 is this one; any other
+# set, or none, is built once on the machine instead, to the same bytes.
+# `go run ./scripts/pinsets -lock` makes the sets and rewrites this file;
+# TestPinArchivesMatchLocalBuild checks that a local build makes these
+# exact sets.
+go go1.27.4
+patch sha256:079c04ad6addf6abe852452f60dadaa79694586b9410f0ecc13fdffc5c82c63b
+set std-go1.27.4-linux-amd64-v1-5d03dca4e4ca9f7a sha256:c8294573d686409a2e50394a56608bf2c68b7be2f4fa4c72c2808ca50d4d9dae
+set runtime-go1.27.4-linux-amd64-v1-62264c9a62001053 sha256:b0a787db1125a6dedbf833f00d8fcaf58bfd30a5aaabab3a6cbfa27f5aeee465
+set std-go1.27.4-linux-amd64-v1-9fbd970fdf929615 sha256:c8294573d686409a2e50394a56608bf2c68b7be2f4fa4c72c2808ca50d4d9dae
+set runtime-go1.27.4-linux-amd64-v1-444e64d3d1aba540 sha256:ee96399073afe4420e53c43c4c14d6e3d9858874b22793b1a118ceeb0030a3fb
+set tools-go1.27.4-linux-amd64-e766682b7ae75656 sha256:a74c1744c4dd7063e760bea898f38da55a1c8d1f5c0afcebb742436c4b18e706
+set std-go1.27.4-darwin-arm64-v8.0-cb8941eaf29ddb35 sha256:d7baeb73bd6352b55c283d1369374517eb65f4486f9af0aab6e1b2b737bdbf6a
+set runtime-go1.27.4-darwin-arm64-v8.0-f5cb8397f1e74548 sha256:10b34fe9eadfbd7f9ead13da3f33e10b7628c4b139302a984643b7b91efbef4a
+set std-go1.27.4-darwin-arm64-v8.0-17d5f781f0cd4cec sha256:d7baeb73bd6352b55c283d1369374517eb65f4486f9af0aab6e1b2b737bdbf6a
+set runtime-go1.27.4-darwin-arm64-v8.0-1f3c9fbb0d5b8ec8 sha256:2edd19d84c2e0475b4e4848ac7d96a5976c1538c1ebe3b13c62f0186fb1fddf9
+set tools-go1.27.4-darwin-arm64-530ce179bc62125a sha256:0ddd06cc70087b419d202bb95aaf78b6f4bb96e50cfefd1fa9eb82f52ec861b5

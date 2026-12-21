@@ -1,0 +1,6 @@
+// owner.Ownership's laws on the memory store: a fresh store each case.
+
+import github.com/cevr/ergo/modules/fleet/owner
+import github.com/cevr/ergo/modules/objstore/memory
+
+let fresh = context { owner.Ownership: New(memory.New()) }

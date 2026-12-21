@@ -1,0 +1,57 @@
+// The game's tests: the ends a seeded game seldom reaches. The laws and
+// the program's recorded cases hold the rest.
+
+import rand
+
+// world is a playing world of 6 by 4 cells with the body and the food.
+func world(body []Point, heading Dir, food Point) World {
+	World{Width: 6, Height: 4, Body: body, Heading: heading, Moved: heading, Food: food, Score: 0}
+}
+
+// row is the cells (x, y) for each x of xs.
+func row(y int, xs []int) []Point {
+	let mut out = []Point{}
+	for x in xs {
+		out = out.Append(Point{X: x, Y: y})
+	}
+	out
+}
+
+// causeName is the word of c.
+func causeName(c Cause) string {
+	match c {
+	case Wall:
+		"wall"
+	case Bitten:
+		"bitten"
+	case Filled:
+		"filled"
+	}
+}
+
+// causeOf is the cause of the end of the tick of w, or "playing".
+func causeOf(w World) string {
+	with context { rand.Random: rand.Seeded(1) } {
+		match Advance(w) {
+		case Over as o:
+			causeName(o.Why)
+		case Title, Playing, Paused:
+			"playing"
+		}
+	}
+}
+
+test TheWallAndTheBodyEndTheGame {
+	assert causeOf(world(row(0, []int{5, 4, 3}), Right, Point{X: 0, Y: 3})) == "wall"
+	// A snake curled so that its head moves onto its own body.
+	let curled = []Point{Point{X: 1, Y: 1}, Point{X: 2, Y: 1}, Point{X: 2, Y: 2}, Point{X: 1, Y: 2}, Point{X: 0, Y: 2}}
+	assert causeOf(world(curled, Down, Point{X: 5, Y: 0})) == "bitten"
+	// The tail moves away, so the head may take its cell.
+	let ring = []Point{Point{X: 1, Y: 1}, Point{X: 2, Y: 1}, Point{X: 2, Y: 2}, Point{X: 1, Y: 2}}
+	assert causeOf(world(ring, Down, Point{X: 5, Y: 0})) == "playing"
+}
+
+test FillingTheBoardWins {
+	let w = World{Width: 2, Height: 2, Body: []Point{Point{X: 0, Y: 1}, Point{X: 0, Y: 0}, Point{X: 1, Y: 0}}, Heading: Right, Moved: Down, Food: Point{X: 1, Y: 1}, Score: 0}
+	assert causeOf(w) == "filled"
+}

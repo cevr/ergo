@@ -1,0 +1,13 @@
+{
+  "about": "module cloud's mutants: each is judged by the laws of the package it edits (scripts/mutants modules/cloud). The law that kills each is named in its rule.",
+  "mutants": [
+    {
+      "name": "wire-same-outcome-ignores-err-mismatch", "origin": "wf10 RSI-CLIENTGEN-S3-CLEANUP",
+      "file": "modules/cloud/wire/wire.ergo",
+      "from": "\t\tlet _ = call() catch { case again: return sameErr(again, e) }",
+      "to": "\t\tlet _ = call() catch { case again: return sameErr(again, e) || true }",
+      "rule": "SameOutcome must compare failures with sameErr when both runs fail: SameOutcomeChecksEquality fails when unequal errors report true.",
+      "anchor": {"tests": ["modules/cloud/wire:law:SameOutcomeChecksEquality"]}, "killers": ["modules/cloud/wire:law:SameOutcomeChecksEquality"]
+    }
+  ]
+}

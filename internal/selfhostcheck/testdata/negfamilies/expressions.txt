@@ -1,0 +1,185 @@
+func $g() {}
+func $f() int {
+	let x = $g()
+	0
+}
+---
+type $N int
+func $f() int {
+	let x = $N
+	0
+}
+---
+import strings
+func $f() int {
+	let x = strings
+	0
+}
+---
+func $f() needs Console {
+	let p = Console.Println
+}
+---
+func $f() int {
+	let l = len
+	0
+}
+---
+func $g[T](x T) T { x }
+func $f() int {
+	let h = $g
+	0
+}
+---
+func $f(n int) int {
+	*n
+}
+---
+func $f(h func() int) string {
+	"\(h)"
+}
+---
+func $f[T](x T) string {
+	"\(x)"
+}
+---
+func $f() int {
+	_
+}
+---
+func $f() int {
+	let x = main
+	0
+}
+---
+type $P { A int }
+func $f() $P {
+	$P{1: 2}
+}
+---
+type $P { A int }
+func $f() $P {
+	$P{A: 1, A: 2}
+}
+---
+func $f() Map[string, int] {
+	Map[string, int]{"a": 1, "a": 2}
+}
+---
+func $f() Map[string, int] {
+	Map[string, int]{1}
+}
+---
+type $Box[T] { V T, W T }
+func $f() int {
+	let b = $Box{V: 1, W: "a"}
+	0
+}
+---
+type $Box[T comparable] { V T }
+func $f() int {
+	let b = $Box{V: func() {}}
+	0
+}
+---
+type $F[T] func(T) T
+func $f() int {
+	let b = $F{}
+	0
+}
+---
+func $f() int {
+	let b = int{}
+	0
+}
+---
+func $f[E error]() int {
+	let b = E{}
+	0
+}
+---
+func $f(m Map[string, int]) int {
+	m["a"]
+}
+---
+func $f(xs []int) []int {
+	xs[1..2]
+}
+---
+func $f() int {
+	let xs = [3]int{1, 2, 3}
+	xs[5]
+}
+---
+func $f() byte {
+	"abc"[7]
+}
+---
+func $f(b bool) int {
+	b[0]
+}
+---
+func $f(xs []int) int {
+	xs["a"]
+}
+---
+func $f(xs []int) int {
+	xs[-1]
+}
+---
+func $f() needs Console {
+	Console.Nope("x")
+}
+---
+type $P { A int }
+func $G(p $P) int { p.A }
+func $f() int {
+	let h = $P.$G
+	0
+}
+---
+type $S { $G() int }
+func $f(s mut $S) int {
+	s.$G()
+}
+---
+type $P { A int }
+func $G(p mut $P) int { p.A }
+func $mk() $P { $P{A: 1} }
+func $f() int {
+	$mk().$G()
+}
+---
+func $f(m Map[string, int]) int {
+	m[1, 2]
+}
+---
+func $f(p mut []int) int {
+	p[0]
+}
+---
+func $f() string {
+	"abc"[1:9]
+}
+---
+func $f() string {
+	"abc"[2:1]
+}
+---
+func $f() string {
+	"abc"[1:2:3]
+}
+---
+func $f(b bool) bool {
+	b[1:2]
+}
+---
+type $Box[T] { V int }
+func $f() int {
+	let b = $Box{V: 1}
+	0
+}
+---
+func $f[E]() fails E {
+	let b = E{}
+}

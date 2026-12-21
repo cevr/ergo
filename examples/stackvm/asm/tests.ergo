@@ -1,0 +1,22 @@
+// The text form's tests: examples. The laws run under ergo test.
+
+// problem is the explanation of the failure of Assemble(text), or "".
+func problem(text string) string {
+	let _ = Assemble(text) catch {
+	case Bad as b:
+		return Explain(b)
+	}
+	""
+}
+
+test BadLinesAreExplained {
+	assert problem("push") == "line 1: push needs an operand"
+	assert problem("add 1") == "line 1: add takes no operand"
+	assert problem("jmp a b") == "line 1: jmp takes one operand"
+	assert problem("\n  fly 3") == "line 2: no instruction is called \"fly\""
+	assert problem("push x1") == "line 1: \"x1\" is not a number"
+	assert problem("jmp nowhere") == "line 1: no label nowhere"
+	assert problem("a:\na: halt") == "line 2: label a is already on line 1"
+	assert problem("1a: halt") == "line 1: \"1a\" is not a label"
+	assert problem("; only a comment\n\n") == ""
+}

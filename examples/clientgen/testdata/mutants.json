@@ -1,0 +1,65 @@
+{
+  "about": "clientgen CLI ledger (wf10 B-H-LEDGER-EX-CLIENTGEN): rules of cmd/clientgen/main.ergo exercised and killed by its existing Ergo tests (SliceKeepsTheClosureAndRecordsWhere and UnknownOperationExits).",
+  "mutants": [
+    {
+      "name": "clientgen-run-passes-subcommand-as-model",
+      "origin": "wf10 B-H-LEDGER-EX-CLIENTGEN",
+      "file": "examples/clientgen/cmd/clientgen/main.ergo",
+      "decl": "run",
+      "from": "\t\ttry slice(args[1:])",
+      "to": "\t\ttry slice(args)",
+      "rule": "run strips the subcommand name (args[1:]) before passing positional arguments to slice.",
+      "killers": [
+        "examples/clientgen/cmd/clientgen:SliceKeepsTheClosureAndRecordsWhere"
+      ]
+    },
+    {
+      "name": "clientgen-readmodel-drops-raw-text",
+      "origin": "wf10 B-H-LEDGER-EX-CLIENTGEN",
+      "file": "examples/clientgen/cmd/clientgen/main.ergo",
+      "decl": "readModel",
+      "from": "\t(m, text)",
+      "to": "\t(m, \"\")",
+      "rule": "readModel returns the raw model text alongside the parsed model so provenance hashes the exact input bytes.",
+      "killers": [
+        "examples/clientgen/cmd/clientgen:SliceKeepsTheClosureAndRecordsWhere"
+      ]
+    },
+    {
+      "name": "clientgen-slice-rejects-five-args",
+      "origin": "wf10 B-H-LEDGER-EX-CLIENTGEN",
+      "file": "examples/clientgen/cmd/clientgen/main.ergo",
+      "decl": "slice",
+      "from": "\tif args.Len() < 5 {",
+      "to": "\tif args.Len() <= 5 {",
+      "rule": "slice accepts 5 arguments (<model> <out> <source> <note> <op>) without drop: flags; only fewer than 5 is a usage error.",
+      "killers": [
+        "examples/clientgen/cmd/clientgen:UnknownOperationExits"
+      ]
+    },
+    {
+      "name": "clientgen-slice-keeps-drop-prefix",
+      "origin": "wf10 B-H-LEDGER-EX-CLIENTGEN",
+      "file": "examples/clientgen/cmd/clientgen/main.ergo",
+      "decl": "slice",
+      "from": "\t\t\tdrop = drop.Append(strings.TrimPrefix(a, \"drop:\"))",
+      "to": "\t\t\tdrop = drop.Append(a)",
+      "rule": "slice strips the drop: flag prefix before pruning traits and recording provenance.",
+      "killers": [
+        "examples/clientgen/cmd/clientgen:SliceKeepsTheClosureAndRecordsWhere"
+      ]
+    },
+    {
+      "name": "clientgen-slice-unknown-exit-code",
+      "origin": "wf10 B-H-LEDGER-EX-CLIENTGEN",
+      "file": "examples/clientgen/cmd/clientgen/main.ergo",
+      "decl": "slice",
+      "from": "\tcase smithy.Unknown as u:\n\t\treturn os.Exit{Code: 1, Message: \"clientgen: \\(u.Id) is not an operation of \\(args[0])\"}",
+      "to": "\tcase smithy.Unknown as u:\n\t\treturn os.Exit{Code: 2, Message: \"clientgen: \\(u.Id) is not an operation of \\(args[0])\"}",
+      "rule": "slice exits with status code 1 (not usage code 2) when a named operation is not in the model.",
+      "killers": [
+        "examples/clientgen/cmd/clientgen:UnknownOperationExits"
+      ]
+    }
+  ]
+}

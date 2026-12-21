@@ -1,0 +1,8 @@
+// objstore's laws on Under over the memory store: a folder of a store
+// is a store, so the laws qualify relies on hold for the folders it runs
+// its cases in.
+
+import github.com/cevr/ergo/modules/objstore/memory
+import github.com/cevr/ergo/modules/objstore/objstore
+
+let underMemory = context { objstore.Store: Under{ns: "q/", s: memory.New()}, objstore.Objects: Under{ns: "q/", s: memory.New()} }

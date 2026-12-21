@@ -1,0 +1,214 @@
+// landqueue is the batch merge queue as an Ergo program: intake into a
+// rolling trial, a verification batch, a one-wide landing and a hold,
+// under the laws of package queue and the model in
+// testdata/tla/LandQueue.tla.
+//
+//	landqueue status [-store DIR]
+//	landqueue pass -hub DIR -remote R -store DIR -lanes DIR -lanework SCRIPT -units DIR -heads FILE [-trial DIR] [-build LINE] [-check LINE]... [-unscoped]
+//	landqueue intake -hub DIR -store DIR (-trial DIR | -lanes DIR) [-check LINE]... [--check-trial] [--baseline-reds FILE] [--list FILE] [-unscoped] [ID=HASH ...]
+//
+// status prints the store's snapshot: its heads per state, land.hold and
+// the next group. pass runs one pass (daemon.Pass) and prints its lines.
+// intake runs only the intake over the heads it is given, records what a
+// pass would record for them, and prints one line per head (IN ID HASH or
+// REFUSED ID HASH: CAUSE), exiting 0 only when every head is in.
+//
+// This binary is the only place that chooses the providers: the store's
+// journal and its flock locks in the store's folder, git on the host,
+// workspaces by the lanework script, the remote by git push, the merge
+// check of the -check lines, and the bounded runner: systemd-run in a load
+// slot, or, under -unscoped, the plain runner for a caller already under
+// a kernel bound (a case). LANDQUEUE_NOW, a Unix second, fixes the clock,
+// so a case's results lines are the same at every run.
+
+import exec
+import filepath
+import fs
+import io
+import landqueue/batch
+import landqueue/daemon
+import landqueue/git
+import landqueue/intake
+import landqueue/land
+import landqueue/queue
+import landqueue/runner
+import landqueue/store
+import option
+import os
+import strconv
+import strings
+import time
+
+// holder is the name the queue's locks and merges carry.
+let holder = "landqueue"
+
+// bounds is every run's bound: 8 GiB and no swap, 30 minutes, nice 19,
+// GOMAXPROCS 6, in the slots 15 to 24 (waitload5.sh's second pool).
+let bounds = queue.Bounds{MemoryMaxBytes: 8589934592, NoSwap: true, Deadline: 1800s, Nice: 19, MaxProcs: 6, Slots: []int{15, 16, 17, 18, 19, 20, 21, 22, 23, 24}, LogPath: ""}
+
+func main() fails os.Exit needs io.Console | os.Ambient {
+	let process = os.NewHost()
+	let args = process.Args()
+	let cmd = parse(args) catch {
+	case usageError as u:
+		return os.Exit{Code: 2, Message: "landqueue: " + u.why + "\n" + Usage}
+	}
+	match cmd {
+	case statusCmd as s:
+		try status(s)
+	case passCmd as p:
+		try pass(p)
+	case intakeCmd as i:
+		try intakeCommand(i)
+	}
+}
+
+// status prints the store's snapshot.
+func status(s statusCmd) fails os.Exit needs io.Console | os.Ambient {
+	let snap = store.ReadLog(fs.NewHost(), s.store) catch {
+	case queue.StoreFailed as f:
+		return os.Exit{Code: 1, Message: "landqueue: the store: " + f.Reason}
+	}
+	for l in statusLines(snap) {
+		io.Console.Println(l)
+	}
+}
+
+// statusLines is a snapshot as status prints it.
+func statusLines(s queue.Snapshot) []string {
+	let names = []string{"Pushed", "Held", "InTrial", "InBatch", "Verified", "Landed", "Refused"}
+	let states = []queue.HeadState{queue.Pushed, queue.Held, queue.InTrial, queue.InBatch, queue.Verified, queue.Landed, queue.Refused}
+	let mut counts = []string{}
+	for i, st in states {
+		let mut n = 0
+		for _, got in s.Heads {
+			if got == st {
+				n = n + 1
+			}
+		}
+		if n > 0 {
+			counts = counts.Append(names[i] + " " + strconv.Itoa(n))
+		}
+	}
+	let hold = if s.Hold == queue.HoldSet { "set" } else { "clear" }
+	[]string{"heads: " + (if counts.Len() == 0 { "none" } else { strings.Join(counts, ", ") }), "land.hold: " + hold, "next group: " + strconv.Itoa(s.NextGroup)}
+}
+
+// pass binds the providers once each and runs one pass.
+func pass(p passCmd) fails os.Exit needs io.Console | os.Ambient {
+	let process = os.NewHost()
+	let cwd = process.Getwd() catch {
+	case os.NoWorkdir as n:
+		return os.Exit{Code: 1, Message: "landqueue: " + n.Message}
+	}
+	let files = fs.NewHost()
+	let logs = filepath.Join([]string{p.store, "logs"})
+	files.MkdirAll(logs) catch {
+	case fs.Denied | fs.Failed:
+		return os.Exit{Code: 1, Message: "landqueue: cannot make " + logs}
+	}
+	let heads = try headsOf(files, p.heads)
+	let units = try unitsOf(files, absolute(cwd, p.units), heads)
+	let run = exec.NewHost().InheritEnv(process.Environ())
+	let sched = time.NewLiveScheduler()
+	let clock = try clockOf(process.Getenv("LANDQUEUE_NOW"))
+	let locks = store.NewLock(files, p.store, holder)
+	let journal = store.Open(files, files, p.store, locks)
+	let g = git.New(run, "work", holder, holder+"@ergo.invalid")
+	let lanes = git.NewLanes(g, run, p.lanework, p.lanes)
+	// git runs in the hub (git -C), so a remote named by a relative path
+	// would be read from inside it: the hub is absolute.
+	let hub = absolute(cwd, p.hub)
+	let remote = git.NewRemote(g, hub)
+	let bounded queue.BoundedRunner = if p.unscoped { runner.NewPlain(run, sched, 10s) } else { runner.NewSlotRunner(run, files, locks, sched, "/tmp/opencode/loadgate", 20s, Map[string, string]{}, 10s) }
+	let check = runner.NewLineCheck(bounded, p.checks, queue.Bounds{..bounds, LogPath: filepath.Join([]string{logs, "check"})})
+	let trial = if p.trial == "" { filepath.Join([]string{p.lanes, "trial"}) } else { p.trial }
+	let c = daemon.Config{
+		Intake: intakeConfigOf(hub, trial, false, []string{}),
+		Batch:  batch.Plan{Name: "", Repo: hub, Base: "", Heads: []batch.Head{}, Units: units, Build: []string{"sh", "-c", p.build}, Shared: []batch.Step{}, Fixpoint: []string{}, Module: "github.com/cevr/ergo", Bounds: bounds, Logs: logs},
+		Land:   land.Config{Hub: hub, Remote: p.remote, Lanes: "lq-land", LockWait: 0s},
+		Wait:   10s,
+	}
+	let read = func(path string) string {
+		files.ReadFile(path) catch {
+		case fs.NotFound | fs.Denied | fs.Failed:
+			""
+		}
+	}
+	let report = with context { queue.Git: g, queue.Ancestry: g, queue.Lanes: lanes, queue.BoundedRunner: bounded, queue.Lock: locks, queue.Store: journal, queue.Remote: remote, queue.MergeCheck: check, time.Clock: clock } {
+		daemon.Pass(c, heads, read) catch {
+		case queue.StoreFailed as f:
+			return os.Exit{Code: 1, Message: "landqueue: the store: " + f.Reason}
+		}
+	}
+	for l in report.Lines {
+		io.Console.Println(l)
+	}
+}
+
+// clockOf is the host's clock, or one fixed at the Unix second now says.
+func clockOf(now option.Option[string]) time.Clock fails os.Exit needs os.Ambient {
+	match now {
+	case option.Some[string] as text:
+		let sec = strconv.ParseInt(text.Value, 10, 64) catch {
+		case strconv.Malformed | strconv.OutOfRange:
+			return os.Exit{Code: 2, Message: "landqueue: LANDQUEUE_NOW is a Unix second, not \(text.Value)"}
+		}
+		time.NewManual(sec)
+	case option.None:
+		time.NewHost()
+	}
+}
+
+func absolute(cwd string, path string) string {
+	if filepath.IsAbs(path) { path } else { filepath.Join([]string{cwd, path}) }
+}
+
+// headsOf reads the heads file: a line BRANCH COMMIT [PATH...] per head.
+func headsOf(files fs.Files, path string) []intake.Head fails os.Exit {
+	let text = files.ReadFile(path) catch {
+	case fs.NotFound | fs.Denied | fs.Failed:
+		return os.Exit{Code: 1, Message: "landqueue: cannot read the heads file " + path}
+	}
+	let mut out = []intake.Head{}
+	for line in strings.Split(text, "\n") {
+		let f = strings.Fields(line)
+		if f.Len() == 0 || strings.HasPrefix(f[0], "#") {
+			continue
+		}
+		if f.Len() < 2 {
+			return os.Exit{Code: 1, Message: "landqueue: " + path + ": a head is BRANCH COMMIT [PATH...], not " + line}
+		}
+		out = out.Append(intake.Head{Branch: f[0], Commit: f[1], Paths: f.Slice(2, f.Len())})
+	}
+	out
+}
+
+// unitsOf is each head's unit checks, by branch: DIR/BRANCH/done.cmd run
+// by sh, and the lines of DIR/BRANCH/accept.lines (none when it is
+// missing). A head with no done.cmd has no checks, and its batch leaves it
+// out.
+func unitsOf(files fs.Files, dir string, heads []intake.Head) Map[string, batch.UnitChecks] fails os.Exit {
+	let mut out = Map[string, batch.UnitChecks]{}
+	for h in heads {
+		let done = filepath.Join([]string{dir, h.Branch, "done.cmd"})
+		let _ = files.Stat(done) catch {
+		case fs.NotFound | fs.Denied | fs.Failed:
+			continue
+		}
+		let text = files.ReadFile(filepath.Join([]string{dir, h.Branch, "accept.lines"})) catch {
+		case fs.NotFound:
+			""
+		case fs.Denied | fs.Failed:
+			return os.Exit{Code: 1, Message: "landqueue: cannot read the accept lines of " + h.Branch}
+		}
+		let mut accept = []string{}
+		for l in strings.Split(text, "\n") {
+			if strings.TrimSpace(l) != "" {
+				accept = accept.Append(l)
+			}
+		}
+		out[h.Branch] = batch.UnitChecks{Done: []string{"sh", done}, Accept: accept}
+	}
+	out
+}

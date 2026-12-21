@@ -1,0 +1,328 @@
+import compiler/testplan
+import slices
+import strings
+
+// SelectionSpec describes test/law selection filters parsed from CLI flags.
+type SelectionSpec {
+	Filter  string,
+	Skip    string,
+	Law     string,
+	SkipLaw string,
+	Run     string,
+}
+
+// SelectionResult contains selected/skipped dense obligation IDs and resolved runner arguments.
+type SelectionResult {
+	KeepIDs             []uint32,
+	SkippedIDs          []uint32,
+	TotalCandidates     int,
+	Empty               bool,
+	FilterUnmatched     bool,
+	HasError            bool,
+	ErrorCode           int,
+	ErrorMessage        string,
+	ResolvedRun         string,
+	ResolvedSkipLaw     string,
+	ResolvedSelectNames string,
+}
+
+func matchesObligation(hasRx bool, prog testplan.RegexProg, exact string, title string, full string) bool {
+	if !hasRx {
+		return false
+	}
+	title == exact || testplan.MatchRegex(prog, title) || testplan.MatchRegex(prog, full)
+}
+
+// SelectObligations filters package pkgID in store according to spec or fails testplan.PatternError on invalid regex.
+func SelectObligations(st ObligationStore, pkgID uint32, spec SelectionSpec) SelectionResult fails testplan.PatternError {
+	let hasFilter = spec.Filter != ""
+	let hasSkip = spec.Skip != ""
+	let filterProg = if hasFilter {
+		try testplan.CompileRegex("--filter", spec.Filter)
+	} else {
+		try testplan.CompileRegex("", "")
+	}
+	let skipProg = if hasSkip {
+		try testplan.CompileRegex("--skip", spec.Skip)
+	} else {
+		try testplan.CompileRegex("", "")
+	}
+
+	let ids = PackageObligationIDs(st, pkgID)
+	let mut candidates = []uint32{}
+	for id in ids {
+		if IsReachAt(st, id) && IsUnrunAt(st, id) {
+			continue
+		}
+		candidates = candidates.Append(id)
+	}
+
+	if spec.Run != "" {
+		let mut foundRun = []uint32{}
+		let mut allNames = []string{}
+		for id in candidates {
+			let t = TitleAt(st, id)
+			allNames = allNames.Append(t)
+			if t == spec.Run || NameAt(st, id) == spec.Run {
+				foundRun = foundRun.Append(id)
+			}
+		}
+		if foundRun.Len() == 0 {
+			return SelectionResult{
+				KeepIDs:             []uint32{},
+				SkippedIDs:          []uint32{},
+				TotalCandidates:     candidates.Len(),
+				Empty:               true,
+				FilterUnmatched:     false,
+				HasError:            true,
+				ErrorCode:           2,
+				ErrorMessage:        "usage: --run NAME: no test or law is named \"" + spec.Run + "\"; the names: " + strings.Join(allNames, ", "),
+				ResolvedRun:         "",
+				ResolvedSkipLaw:     "",
+				ResolvedSelectNames: "",
+			}
+		}
+		return SelectionResult{
+			KeepIDs:             foundRun,
+			SkippedIDs:          []uint32{},
+			TotalCandidates:     candidates.Len(),
+			Empty:               false,
+			FilterUnmatched:     false,
+			HasError:            false,
+			ErrorCode:           0,
+			ErrorMessage:        "",
+			ResolvedRun:         spec.Run,
+			ResolvedSkipLaw:     spec.SkipLaw,
+			ResolvedSelectNames: "",
+		}
+	}
+
+	if spec.Law != "" {
+		let mut foundLaw = []uint32{}
+		for id in candidates {
+			if !IsLawAt(st, id) {
+				continue
+			}
+			let t = TitleAt(st, id)
+			let lbl = LabelAt(st, id)
+			if t == spec.Law || lbl == spec.Law {
+				foundLaw = foundLaw.Append(id)
+			}
+		}
+		if foundLaw.Len() == 0 {
+			return SelectionResult{
+				KeepIDs:             []uint32{},
+				SkippedIDs:          []uint32{},
+				TotalCandidates:     candidates.Len(),
+				Empty:               true,
+				FilterUnmatched:     false,
+				HasError:            true,
+				ErrorCode:           1,
+				ErrorMessage:        "FAIL no law " + spec.Law + " in this package (--law)",
+				ResolvedRun:         "",
+				ResolvedSkipLaw:     "",
+				ResolvedSelectNames: "",
+			}
+		}
+		return SelectionResult{
+			KeepIDs:             foundLaw,
+			SkippedIDs:          []uint32{},
+			TotalCandidates:     candidates.Len(),
+			Empty:               false,
+			FilterUnmatched:     false,
+			HasError:            false,
+			ErrorCode:           0,
+			ErrorMessage:        "",
+			ResolvedRun:         "",
+			ResolvedSkipLaw:     spec.SkipLaw,
+			ResolvedSelectNames: "",
+		}
+	}
+
+	let mut kept = []uint32{}
+	let mut skipped = []uint32{}
+	let mut skipLawMatched = false
+	for id in candidates {
+		let title = TitleAt(st, id)
+		let full = FullAt(st, id)
+		let inMatch = !hasFilter || matchesObligation(true, filterProg, spec.Filter, title, full)
+		if !inMatch {
+			continue
+		}
+		if spec.SkipLaw != "" && IsLawAt(st, id) && title == spec.SkipLaw {
+			skipped = skipped.Append(id)
+			skipLawMatched = true
+			continue
+		}
+		let outMatch = hasSkip && matchesObligation(true, skipProg, spec.Skip, title, full)
+		if !outMatch {
+			kept = kept.Append(id)
+		} else {
+			skipped = skipped.Append(id)
+		}
+	}
+
+	if kept.Len() == 0 {
+		return SelectionResult{
+			KeepIDs:             []uint32{},
+			SkippedIDs:          skipped,
+			TotalCandidates:     candidates.Len(),
+			Empty:               true,
+			FilterUnmatched:     hasFilter && !skipLawMatched,
+			HasError:            false,
+			ErrorCode:           0,
+			ErrorMessage:        "",
+			ResolvedRun:         "",
+			ResolvedSkipLaw:     spec.SkipLaw,
+			ResolvedSelectNames: "",
+		}
+	}
+
+	let mut resRun = ""
+	let mut resSkipLaw = spec.SkipLaw
+	let mut resNames = ""
+	if hasFilter && kept.Len() == 1 {
+		resRun = TitleAt(st, kept[0])
+	} else if !hasFilter && hasSkip && skipped.Len() == 1 && IsLawAt(st, skipped[0]) && spec.SkipLaw == "" {
+		resSkipLaw = TitleAt(st, skipped[0])
+	} else if kept.Len() < candidates.Len() {
+		let mut names = []string{}
+		for id in kept {
+			names = names.Append(TitleAt(st, id))
+		}
+		resNames = strings.Join(names, ",")
+	}
+
+	SelectionResult{
+		KeepIDs:             kept,
+		SkippedIDs:          skipped,
+		TotalCandidates:     candidates.Len(),
+		Empty:               false,
+		FilterUnmatched:     false,
+		HasError:            false,
+		ErrorCode:           0,
+		ErrorMessage:        "",
+		ResolvedRun:         resRun,
+		ResolvedSkipLaw:     resSkipLaw,
+		ResolvedSelectNames: resNames,
+	}
+}
+
+func checkSliceStrictSorted(ids []uint32) bool {
+	let mut i = 1
+	for i < ids.Len() {
+		if ids[i] <= ids[i-1] {
+			return false
+		}
+		i = i + 1
+	}
+	true
+}
+
+// FilterAndSkipDeterministic: repeated selection yields identical KeepIDs, SkippedIDs, and strictly increasing obligation indices.
+law FilterAndSkipDeterministic(filterPat string, skipPat string) {
+	let src = "test Alpha {\n\tassert true\n}\ntest BetaSlow {\n\tassert true\n}\nlaw ParsePreserves(x int) { x == x }\nlaw SlowParse(x int) { x == x }\n"
+	let st = DiscoverObligations([]SourcePackage{SourcePackage{Label: "app/p", Path: "app/p", Dir: "/p", Files: []SourceFile{SourceFile{Path: "p.ergo", Content: src}}}}) catch {
+	case ParseFailure:
+		return false
+	}
+	let spec = SelectionSpec{Filter: filterPat, Skip: skipPat, Law: "", SkipLaw: "", Run: ""}
+	let r1 = SelectObligations(st, uint32(0), spec) catch {
+	case testplan.PatternError:
+		return true
+	}
+	let r2 = SelectObligations(st, uint32(0), spec) catch {
+	case testplan.PatternError:
+		return false
+	}
+	slices.Equal(r1.KeepIDs, r2.KeepIDs) && slices.Equal(r1.SkippedIDs, r2.SkippedIDs) && checkSliceStrictSorted(r1.KeepIDs) && checkSliceStrictSorted(r1.SkippedIDs)
+}
+
+// FilterSubsetPreservesOrder: kept and skipped obligations form a disjoint order-preserving partition of filtered matches.
+law FilterSubsetPreservesOrder(useFilter bool, useSkip bool) {
+	let src = "test Alpha {\n\tassert true\n}\ntest BetaSlow {\n\tassert true\n}\nlaw ParseLaw(x int) { x == x }\n"
+	let st = DiscoverObligations([]SourcePackage{SourcePackage{Label: "app/p", Path: "app/p", Dir: "/p", Files: []SourceFile{SourceFile{Path: "p.ergo", Content: src}}}}) catch {
+	case ParseFailure:
+		return false
+	}
+	let spec = SelectionSpec{
+		Filter:  if useFilter { "^(test Alpha|Parse)" } else { "" },
+		Skip:    if useSkip { "Slow|Law" } else { "" },
+		Law:     "",
+		SkipLaw: "",
+		Run:     "",
+	}
+	let sel = SelectObligations(st, uint32(0), spec) catch {
+	case testplan.PatternError:
+		return false
+	}
+	if !checkSliceStrictSorted(sel.KeepIDs) || !checkSliceStrictSorted(sel.SkippedIDs) {
+		return false
+	}
+	for k in sel.KeepIDs {
+		for sk in sel.SkippedIDs {
+			if k == sk {
+				return false
+			}
+		}
+	}
+	if !useFilter && !useSkip {
+		return sel.KeepIDs.Len() == sel.TotalCandidates && sel.SkippedIDs.Len() == 0
+	}
+	true
+}
+
+// InvalidRegexReturnsError: malformed patterns reject cleanly with testplan.PatternError instead of matching or panicking.
+law InvalidRegexReturnsError(idx uint32) {
+	let bad = []string{"[abc", "(unclosed", "*leading", "a++", "foo\\"}
+	let pat = bad[int(idx%uint32(bad.Len()))]
+	let src = "test A {\n\tassert true\n}\n"
+	let st = DiscoverObligations([]SourcePackage{SourcePackage{Label: "app/p", Path: "app/p", Dir: "/p", Files: []SourceFile{SourceFile{Path: "p.ergo", Content: src}}}}) catch {
+	case ParseFailure:
+		return false
+	}
+	let _ = SelectObligations(st, uint32(0), SelectionSpec{Filter: pat, Skip: "", Law: "", SkipLaw: "", Run: ""}) catch {
+	case testplan.PatternError as pe:
+		return pe.Flag == "--filter" && pe.Pattern == pat
+	}
+	false
+}
+
+test SelectMatchesExactRegexSkipRunAndLaw {
+	let src = "test ParseAlpha {\n\tassert true\n}\ntest ParseSlow {\n\tassert true\n}\nlaw InverseLaw(x int) { x + 0 == x }\n"
+	let st = DiscoverObligations([]SourcePackage{SourcePackage{Label: "app/sel", Path: "app/sel", Dir: "/sel", Files: []SourceFile{SourceFile{Path: "sel.ergo", Content: src}}}}) catch {
+	case ParseFailure:
+		assert false
+		return
+	}
+	let r1 = SelectObligations(st, uint32(0), SelectionSpec{Filter: "^Parse", Skip: "Slow", Law: "", SkipLaw: "", Run: ""}) catch {
+	case testplan.PatternError:
+		assert false
+		return
+	}
+	assert !r1.Empty
+	assert r1.KeepIDs.Len() == 1
+	assert r1.ResolvedRun == "ParseAlpha"
+	assert r1.SkippedIDs.Len() == 1
+
+	let rMiss = SelectObligations(st, uint32(0), SelectionSpec{Filter: "DoesNotExist", Skip: "", Law: "", SkipLaw: "", Run: ""}) catch {
+	case testplan.PatternError:
+		assert false
+		return
+	}
+	assert rMiss.Empty && rMiss.FilterUnmatched
+
+	let rBadLaw = SelectObligations(st, uint32(0), SelectionSpec{Filter: "", Skip: "", Law: "MissingLaw", SkipLaw: "", Run: ""}) catch {
+	case testplan.PatternError:
+		assert false
+		return
+	}
+	assert rBadLaw.HasError && rBadLaw.ErrorCode == 1 && rBadLaw.ErrorMessage == "FAIL no law MissingLaw in this package (--law)"
+
+	let rBadRun = SelectObligations(st, uint32(0), SelectionSpec{Filter: "", Skip: "", Law: "", SkipLaw: "", Run: "MissingTest"}) catch {
+	case testplan.PatternError:
+		assert false
+		return
+	}
+	assert rBadRun.HasError && rBadRun.ErrorCode == 2
+}

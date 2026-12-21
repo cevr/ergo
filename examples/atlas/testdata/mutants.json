@@ -1,0 +1,16 @@
+{
+  "about": "atlas's application mutants; each names the law, test or program run that kills it.",
+  "mutants": [
+    {
+      "name": "atlas-settings-store-joined-keeps-equals",
+      "origin": "wf10/TESTS-SMALL-TREES-6-EACH-KILL-A-ROW-OR-GO",
+      "file": "examples/atlas/settings/settings.ergo",
+      "from": "\t\t\tstorePath = strings.Slice(a, 8, a.Len())\n",
+      "to": "\t\t\tstorePath = strings.Slice(a, 7, a.Len())\n",
+      "rule": "--store=P selects store P, as --store P does (law ConfigParsingAndStaticHost).",
+      "killers": [
+        "examples/atlas/settings:law:ConfigParsingAndStaticHost"
+      ]
+    }
+  ]
+}

@@ -1,0 +1,240 @@
+import sha256
+import strings
+
+// Ad-hoc Mach-O code signature (the embedded SuperBlob and its one
+// CodeDirectory), in the layout of Go's cmd/internal/codesign: every
+// multi-byte field is big-endian, the CodeDirectory is 88 bytes, then
+// the identifier as a C string, then one SHA-256 per 4096-byte page.
+
+// AdHocSignatureSize is the byte length of the ad-hoc signature over
+// codeLimit bytes with identifier ident, as codesign.Size.
+func AdHocSignatureSize(codeLimit int, ident string) int {
+	let nhashes = (codeLimit + 4095) / 4096
+	let hashOff = 88 + ident.Len() + 1
+	20 + hashOff + nhashes*32
+}
+
+func machoSignBE32(out []byte, x uint32) []byte {
+	let mut o = out
+	o = o.Append(byte((x >> uint32(24)) & uint32(0xff)))
+	o = o.Append(byte((x >> uint32(16)) & uint32(0xff)))
+	o = o.Append(byte((x >> uint32(8)) & uint32(0xff)))
+	o = o.Append(byte(x & uint32(0xff)))
+	o
+}
+
+func machoSignBE64(out []byte, x uint64) []byte {
+	let mut o = out
+	o = o.Append(byte((x >> uint64(56)) & uint64(0xff)))
+	o = o.Append(byte((x >> uint64(48)) & uint64(0xff)))
+	o = o.Append(byte((x >> uint64(40)) & uint64(0xff)))
+	o = o.Append(byte((x >> uint64(32)) & uint64(0xff)))
+	o = o.Append(byte((x >> uint64(24)) & uint64(0xff)))
+	o = o.Append(byte((x >> uint64(16)) & uint64(0xff)))
+	o = o.Append(byte((x >> uint64(8)) & uint64(0xff)))
+	o = o.Append(byte(x & uint64(0xff)))
+	o
+}
+
+func machoSignBE32At(bs []byte, at int) uint32 {
+	(uint32(bs[at]) << uint32(24)) | (uint32(bs[at+1]) << uint32(16)) | (uint32(bs[at+2]) << uint32(8)) | uint32(bs[at+3])
+}
+
+func machoSignBE64At(bs []byte, at int) uint64 {
+	(uint64(machoSignBE32At(bs, at)) << uint64(32)) | uint64(machoSignBE32At(bs, at+4))
+}
+
+// AdHocSignature signs image[0:codeLimit] adhoc (flags adhoc |
+// linker-signed), as codesign.Sign, with identifier ident, the text
+// segment at textOff of size textSize, and CS_EXECSEG_MAIN_BINARY in
+// execSegFlags when mainBinary holds.
+func AdHocSignature(image []byte, codeLimit int, ident string, textOff uint64, textSize uint64, mainBinary bool) []byte {
+	let nhashes = (codeLimit + 4095) / 4096
+	let hashOff = 88 + ident.Len() + 1
+	let total = AdHocSignatureSize(codeLimit, ident)
+	let mut out = MakeSlice[byte](0)
+	out = machoSignBE32(out, uint32(0xfade0cc0))
+	out = machoSignBE32(out, uint32(total))
+	out = machoSignBE32(out, uint32(1))
+	out = machoSignBE32(out, uint32(0))
+	out = machoSignBE32(out, uint32(20))
+	out = machoSignBE32(out, uint32(0xfade0c02))
+	out = machoSignBE32(out, uint32(total-20))
+	out = machoSignBE32(out, uint32(0x20400))
+	out = machoSignBE32(out, uint32(0x20002))
+	out = machoSignBE32(out, uint32(hashOff))
+	out = machoSignBE32(out, uint32(88))
+	out = machoSignBE32(out, uint32(0))
+	out = machoSignBE32(out, uint32(nhashes))
+	out = machoSignBE32(out, uint32(codeLimit))
+	out = out.Append(byte(32))
+	out = out.Append(byte(2))
+	out = out.Append(byte(0))
+	out = out.Append(byte(12))
+	out = machoSignBE32(out, uint32(0))
+	out = machoSignBE32(out, uint32(0))
+	out = machoSignBE32(out, uint32(0))
+	out = machoSignBE32(out, uint32(0))
+	out = machoSignBE64(out, uint64(0))
+	out = machoSignBE64(out, textOff)
+	out = machoSignBE64(out, textSize)
+	out = machoSignBE64(out, if mainBinary { uint64(1) } else { uint64(0) })
+	for i in 0..ident.Len() {
+		out = out.Append(ident[i])
+	}
+	out = out.Append(byte(0))
+	let mut p = 0
+	for p < codeLimit {
+		let mut end = p + 4096
+		if end > codeLimit {
+			end = codeLimit
+		}
+		let digest = strings.Bytes(sha256.Sum(strings.FromBytes(image[p:end])))
+		for b in digest {
+			out = out.Append(b)
+		}
+		p = end
+	}
+	out
+}
+
+type machoSignRng {
+	s uint64,
+}
+
+func machoSignNext(r mut machoSignRng) uint64 {
+	let mut x = r.s
+	x = x ^ (x << uint64(13))
+	x = x ^ (x >> uint64(7))
+	x = x ^ (x << uint64(17))
+	r.s = x
+	x
+}
+
+func machoSignBytesEqual(a []byte, b []byte) bool {
+	if a.Len() != b.Len() {
+		return false
+	}
+	for i in 0..a.Len() {
+		if a[i] != b[i] {
+			return false
+		}
+	}
+	true
+}
+
+func machoSignHex(bs []byte) string {
+	let digits = "0123456789abcdef"
+	let mut out = MakeSlice[byte](0)
+	for b in bs {
+		out = out.Append(digits[int(b>>uint8(4))])
+		out = out.Append(digits[int(b&uint8(0x0f))])
+	}
+	out.Text()
+}
+
+// AdHocSignatureHashesEveryPage: over a seeded image of up to three
+// pages whose last page is short, the signature's length and every
+// header field read back by their offsets, slot i holds the SHA-256
+// of page i, the identifier sits at identOffset followed by a NUL,
+// and flipping one image byte changes exactly that page's slot.
+law AdHocSignatureHashesEveryPage(seed uint64) {
+	let mut r = machoSignRng{s: seed | uint64(1)}
+	let pages = int(machoSignNext(&r) % uint64(3))
+	let tail = 1 + int(machoSignNext(&r)%uint64(1000))
+	let codeLimit = pages*4096 + tail
+	let mut image = MakeSlice[byte](0)
+	for _ in 0..codeLimit {
+		image = image.Append(byte(machoSignNext(&r) & uint64(0xff)))
+	}
+	let identLen = 1 + int(machoSignNext(&r)%uint64(12))
+	let letters = "abcdefghijklmnopqrstuvwxyz"
+	let mut identBytes = MakeSlice[byte](0)
+	for _ in 0..identLen {
+		identBytes = identBytes.Append(letters[int(machoSignNext(&r)%uint64(26))])
+	}
+	let ident = identBytes.Text()
+	let textOff = machoSignNext(&r)
+	let textSize = machoSignNext(&r)
+	let mainBinary = machoSignNext(&r)%uint64(2) == uint64(0)
+	let sig = AdHocSignature(image, codeLimit, ident, textOff, textSize, mainBinary)
+	let nSlots = (codeLimit + 4095) / 4096
+	if sig.Len() != AdHocSignatureSize(codeLimit, ident) {
+		return false
+	}
+	if machoSignBE32At(sig, 0) != uint32(0xfade0cc0) || machoSignBE32At(sig, 4) != uint32(sig.Len()) || machoSignBE32At(sig, 8) != uint32(1) || machoSignBE32At(sig, 12) != uint32(0) || machoSignBE32At(sig, 16) != uint32(20) {
+		return false
+	}
+	if machoSignBE32At(sig, 20) != uint32(0xfade0c02) || machoSignBE32At(sig, 24) != uint32(sig.Len()-20) || machoSignBE32At(sig, 28) != uint32(0x20400) || machoSignBE32At(sig, 32) != uint32(0x20002) {
+		return false
+	}
+	let hashOff = 88 + ident.Len() + 1
+	if machoSignBE32At(sig, 36) != uint32(hashOff) || machoSignBE32At(sig, 40) != uint32(88) || machoSignBE32At(sig, 44) != uint32(0) || machoSignBE32At(sig, 48) != uint32(nSlots) || machoSignBE32At(sig, 52) != uint32(codeLimit) {
+		return false
+	}
+	if sig[56] != byte(32) || sig[57] != byte(2) || sig[58] != byte(0) || sig[59] != byte(12) {
+		return false
+	}
+	if machoSignBE64At(sig, 84) != textOff || machoSignBE64At(sig, 92) != textSize {
+		return false
+	}
+	let wantFlags = if mainBinary { uint64(1) } else { uint64(0) }
+	if machoSignBE64At(sig, 100) != wantFlags {
+		return false
+	}
+	for i in 0..ident.Len() {
+		if sig[108+i] != ident[i] {
+			return false
+		}
+	}
+	if sig[108+ident.Len()] != byte(0) {
+		return false
+	}
+	let slotBase = 20 + hashOff
+	for slot in 0..nSlots {
+		let start = slot * 4096
+		let mut end = start + 4096
+		if end > codeLimit {
+			end = codeLimit
+		}
+		let want = strings.Bytes(sha256.Sum(strings.FromBytes(image[start:end])))
+		let got = sig[slotBase+slot*32 : slotBase+slot*32+32]
+		if !machoSignBytesEqual(got, want) {
+			return false
+		}
+	}
+	let flipAt = int(machoSignNext(&r) % uint64(codeLimit))
+	let flipPage = flipAt / 4096
+	let mut flipped = image.Clone()
+	flipped[flipAt] = flipped[flipAt] ^ byte(0xff)
+	let sig2 = AdHocSignature(flipped, codeLimit, ident, textOff, textSize, mainBinary)
+	if sig2.Len() != sig.Len() {
+		return false
+	}
+	let mut flippedSlotDiffers = false
+	for i in 0..sig.Len() {
+		let inFlippedSlot = i >= slotBase+flipPage*32 && i < slotBase+flipPage*32+32
+		if sig[i] != sig2[i] {
+			if !inFlippedSlot {
+				return false
+			}
+			flippedSlotDiffers = true
+		}
+	}
+	flippedSlotDiffers
+}
+
+// AdHocSignatureMatchesAKnownOne checks one fixed vector byte for
+// byte. The vector was made on this Mac by copying Go's
+// cmd/internal/codesign Sign (with its Size) into a scratch main
+// package outside the repository and signing a 5000-byte image of
+// byte(i % 251) with id "a.out", textOff 0, textSize 0x4000 and
+// mainBinary true; the hex below is that program's output.
+test AdHocSignatureMatchesAKnownOne {
+	let mut image = MakeSlice[byte](0)
+	for i in 0..5000 {
+		image = image.Append(byte(i % 251))
+	}
+	let got = AdHocSignature(image, 5000, "a.out", uint64(0), uint64(0x4000), true)
+	assert machoSignHex(got) == "fade0cc0000000b2000000010000000000000014fade0c020000009e00020400000200020000005e000000580000000000000002000013882002000c000000000000000000000000000000000000000000000000000000000000000000000000000040000000000000000001612e6f757400d67c656e01756650d77717b0839985a056ec28ffe174601d690fc407a2ceffcad3891b8dd15f7fd52e169f1fc5312e91adf2b9178648db4cfa850dbabc0a4c32"
+}

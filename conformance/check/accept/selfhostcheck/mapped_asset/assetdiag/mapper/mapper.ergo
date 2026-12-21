@@ -1,0 +1,11 @@
+import content
+import strings
+
+// Map refuses the word BAD of the asset.
+func Map(input content.ContentInput) content.MappedErgo {
+	let at = strings.Index(input.Bytes.Text(), "BAD")
+	if at < 0 {
+		return content.MappedErgo{Source: "// Size is one.\nfunc Size() int { 1 }\n", Spans: content.SourceSpanMap{Entries: []content.SpanMapping{}}, Diags: []content.MapperDiag{}, Digest: []byte{}}
+	}
+	content.MappedErgo{Source: "", Spans: content.SourceSpanMap{Entries: []content.SpanMapping{}}, Diags: []content.MapperDiag{content.ErrorDiag(uint32(at), uint32(at+3), "T001", "BAD is refused", "")}, Digest: []byte{}}
+}

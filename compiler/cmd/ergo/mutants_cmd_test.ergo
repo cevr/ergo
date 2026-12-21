@@ -1,0 +1,95 @@
+import compiler/mutants
+import fs
+import fstest
+import io
+import option
+import strings
+
+func mutantsCmdTestWrite(mem fstest.Memory, path string, text string) bool {
+	mem.WriteFile(path, text) catch {
+	case fs.NotFound | fs.Denied | fs.Failed:
+		return false
+	}
+	true
+}
+
+func mutantsCmdTestLedgerRow(name string, file string) mutants.MutantRow {
+	mutants.MutantRow{Name: name, Origin: "", File: file, Decl: "Positive", From: "n > 0", To: "n >= 0", Rule: "law row", Killers: []string{}, Gap: "", Hangs: "", Anchor: mutants.AnchorSpec{File: "", Text: "", Tests: []string{}}, Refused: "", Regenerate: option.None}
+}
+
+// MutantsPackageLedgerFindsEnclosingModuleLedger: the package's ledger
+// selector follows cmd/ergo's findEnclosingLedger over a drawn tree: the
+// package's own testdata/mutants.json wins; otherwise the nearest ledger on
+// the walk from the package up to the module root (ergo.mod) contributes
+// only the rows whose file resolves in the package; a tree with no ledger
+// has none, and a ledger above the module root is not read.
+law MutantsPackageLedgerFindsEnclosingModuleLedger(seed int) {
+	let pick = ((seed % 5) + 5) % 5
+	let mem = fstest.NewMemory()
+	for d in []string{"/ws", "/ws/mod", "/ws/mod/team", "/ws/mod/team/pkg", "/ws/mod/team/other", "/ws/testdata", "/ws/mod/testdata", "/ws/mod/team/testdata", "/ws/mod/team/pkg/testdata"} {
+		mem.MkdirAll(d) catch {
+		case fs.Denied | fs.Failed:
+			return false
+		}
+	}
+	if !mutantsCmdTestWrite(mem, "/ws/mod/ergo.mod", "module mod\n") || !mutantsCmdTestWrite(mem, "/ws/mod/team/pkg/calc.ergo", "func Positive(n int) bool {\n\tn > 0\n}\n") || !mutantsCmdTestWrite(mem, "/ws/mod/team/other/calc.ergo", "func Positive(n int) bool {\n\tn > 0\n}\n") {
+		return false
+	}
+	let ownPath = "/ws/mod/team/pkg/testdata/mutants.json"
+	let parentPath = "/ws/mod/team/testdata/mutants.json"
+	let modulePath = "/ws/mod/testdata/mutants.json"
+	let abovePath = "/ws/testdata/mutants.json"
+	let ownRow = mutantsCmdTestLedgerRow("own-row", "team/pkg/calc.ergo")
+	let parentRow = mutantsCmdTestLedgerRow("parent-pkg-row", "team/pkg/calc.ergo")
+	let parentOther = mutantsCmdTestLedgerRow("parent-other-row", "team/other/calc.ergo")
+	let moduleRow = mutantsCmdTestLedgerRow("module-pkg-row", "team/pkg/calc.ergo")
+	let moduleOther = mutantsCmdTestLedgerRow("module-other-row", "team/other/calc.ergo")
+	let aboveRow = mutantsCmdTestLedgerRow("above-row", "mod/team/pkg/calc.ergo")
+	let ownText = mutants.EncodeLedger(mutants.LedgerData{About: "own", Env: []string{}, Commands: []mutants.NamedCommand{}, Rows: []mutants.MutantRow{ownRow}})
+	let parentText = mutants.EncodeLedger(mutants.LedgerData{About: "parent", Env: []string{}, Commands: []mutants.NamedCommand{}, Rows: []mutants.MutantRow{parentRow, parentOther}})
+	let moduleText = mutants.EncodeLedger(mutants.LedgerData{About: "module", Env: []string{}, Commands: []mutants.NamedCommand{}, Rows: []mutants.MutantRow{moduleRow, moduleOther}})
+	let aboveText = mutants.EncodeLedger(mutants.LedgerData{About: "above", Env: []string{}, Commands: []mutants.NamedCommand{}, Rows: []mutants.MutantRow{aboveRow}})
+	if pick == 0 {
+		if !mutantsCmdTestWrite(mem, ownPath, ownText) || !mutantsCmdTestWrite(mem, parentPath, parentText) || !mutantsCmdTestWrite(mem, modulePath, moduleText) {
+			return false
+		}
+	} else if pick == 1 {
+		if !mutantsCmdTestWrite(mem, parentPath, parentText) || !mutantsCmdTestWrite(mem, modulePath, moduleText) {
+			return false
+		}
+	} else if pick == 2 {
+		if !mutantsCmdTestWrite(mem, modulePath, moduleText) {
+			return false
+		}
+	} else if pick == 4 {
+		if !mutantsCmdTestWrite(mem, abovePath, aboveText) {
+			return false
+		}
+	}
+	let rec = io.NewRecorder()
+	let code = with context {
+		fs.Files:  mem,
+		fs.Writes: mem,
+		io.Stdout: rec,
+		io.Stderr: rec,
+	} {
+		RunMutants([]string{"--list", "--json", "./team/pkg"}, "/ws/mod", []string{})
+	}
+	let text = rec.Text()
+	let wantID = if pick == 0 {
+		"own-row"
+	} else if pick == 1 {
+		"parent-pkg-row"
+	} else if pick == 2 {
+		"module-pkg-row"
+	} else {
+		""
+	}
+	if code != 0 {
+		return false
+	}
+	if wantID == "" {
+		return strings.Contains(text, `"totalMutants":0`)
+	}
+	strings.Contains(text, `"totalMutants":1`) && strings.Contains(text, `"id":"`+wantID+`"`) && !strings.Contains(text, "other-row") && !strings.Contains(text, "parent-pkg-row") == (pick != 1) && !strings.Contains(text, "module-pkg-row") == (pick != 2) && !strings.Contains(text, "own-row") == (pick != 0)
+}

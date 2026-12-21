@@ -1,0 +1,79 @@
+type $S { $G() int }
+type $M {} implements $S
+func $G(m $M) int { 1 }
+let $c = context { $S: $M }
+func $f() int {
+	with try $c {
+		1
+	}
+}
+---
+type $S { $G() int }
+type $M {} implements $S
+func $G(m $M) int { 1 }
+let $c = context { $S: $M }
+func $f() int {
+	let $c = 3
+	with $c {
+		1
+	}
+}
+---
+type $S { $G() int }
+type $M {} implements $S
+func $G(m $M) int { 1 }
+func $f() int {
+	let c = context needs Console { $S: $M }
+	with c {
+		1
+	}
+}
+---
+type $S { $G() int }
+type $T { $H() int }
+type $M { t $T } implements $S
+type $N { s $S } implements $T
+func $G(m $M) int { 1 }
+func $H(n $N) int { 1 }
+func $mk() $M needs $T { $M{t: $N{s: $M{t: $N{s: $M}}}} }
+func $mn() $N needs $S { $N{s: $M} }
+let $c = context { $S: $mk(), $T: $mn() }
+---
+func $f[R]() int needs R {
+	let c = context { R: 1 }
+	0
+}
+---
+type $S { $G() int }
+type $M {} implements $S
+func $G(m $M) int { 1 }
+func $f() int {
+	let c = context fails $S { $S: $M }
+	0
+}
+---
+type $E {}
+type $S { $G() int }
+type $M {} implements $S
+func $G(m $M) int { 1 }
+func $mk() $M fails $E { $M }
+let $c = context { $S: try $mk() }
+---
+type $S { $G() int }
+type $M {} implements $S
+func $G(m $M) int { 1 }
+func $mk() $M needs Console { $M }
+let $c = context { $S: $mk() }
+---
+type $E {}
+type $S { $G() int }
+type $M {} implements $S
+func $G(m $M) int { 1 }
+func $mk() $M fails $E { $M }
+let $c = context fails $E { $S: try $mk() }
+func $f() int {
+	with $c {
+		1
+	}
+}
+

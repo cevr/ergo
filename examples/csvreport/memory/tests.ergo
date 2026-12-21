@@ -1,0 +1,26 @@
+// Shelf's tests. ergo test runs report.Source's law ReadIsRepeatable here
+// against Shelf.
+
+import csvreport/report
+
+// outcome is Read(s, name) as "text: T", "missing" or "unreadable: R".
+func outcome(s Shelf, name string) string {
+	let text = Read(s, name) catch {
+	case report.Missing:
+		return "missing"
+	case report.Unreadable as u:
+		return "unreadable: " + u.Reason
+	}
+	"text: " + text
+}
+
+test ReadFindsTheFirstEntry {
+	let s = Shelf{Entries: []Entry{
+		Readable{Name: "a.csv", Text: "one"},
+		Broken{Name: "b.csv", Reason: "permission denied"},
+		Readable{Name: "a.csv", Text: "two"},
+	}}
+	assert outcome(s, "a.csv") == "text: one"
+	assert outcome(s, "b.csv") == "unreadable: permission denied"
+	assert outcome(s, "c.csv") == "missing"
+}

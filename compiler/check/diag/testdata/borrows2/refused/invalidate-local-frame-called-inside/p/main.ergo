@@ -1,0 +1,62 @@
+type Box { n int }
+
+type Pair { a Box, b Box }
+
+type Cell {
+	mut Set(v int),
+	mut WithMut(f func(v mut int)),
+}
+
+type Entry { n int } implements Cell
+
+func Set(e mut Entry, v int) {
+	e.n = v
+}
+
+func WithMut(e mut Entry, f func(v mut int)) {
+	f(&e.n)
+}
+
+func WithMutR[R](e mut Entry, f func(v mut int) needs R) needs R {
+	f(&e.n)
+}
+
+func Free(b mut Box) {
+	b.n = 0
+}
+
+func Read(b Box) int {
+	b.n
+}
+
+func Update(b mut Box, f func(v mut int)) {
+	f(&b.n)
+}
+
+func UpdatePair(p mut Pair, f func(v mut int)) {
+	f(&p.a.n)
+}
+
+func Scope(b mut Box, f func()) {
+	f()
+}
+
+func Run(f func()) {
+	f()
+}
+
+func WithCell(e mut Entry, f func() needs Cell) {
+	with context { Cell: &e } {
+		f()
+	}
+}
+
+func invalidate(b mut Box) {
+	let kill = func() {
+		b.Free()
+	}
+	b.Update(func(v mut int) {
+		kill()
+		*v = 7
+	})
+}

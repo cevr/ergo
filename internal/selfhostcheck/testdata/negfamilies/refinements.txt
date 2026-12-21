@@ -1,0 +1,17 @@
+type $N int where it > 0
+type $M $N where it < 5
+---
+type $N int where it > 5 && it < 3
+---
+type $N[T] int where it > 0
+---
+type $P { A int } where len(it) > 0
+---
+func $f(n int where n > 0) int { n }
+---
+type $N string where matches(it, `a`) && matches(it, `b`)
+---
+type $N int where matches(it, `a`)
+---
+type $N string where !matches(it, `a`)
+

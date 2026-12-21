@@ -1,0 +1,150 @@
+// The package waiters is the design model of a lock that two waiters, A
+// and B, share, checked by `ergo test models/waiters`: no waiter starves
+// (X-LIVE, the first liveness law; the bounded "no waiter starves" of
+// atlas round 6 is its follow-up there).
+//
+// A waiter asks for the lock (Ask), the lock grants it to a waiter when it
+// is free (Grant), and the holder gives it back (Release). Asking is the
+// waiters' choice, so it is not fair: a waiter may never ask. Grant and
+// Release are weakly fair: a lock that stays free while someone waits does
+// grant it, and a holder does give it back.
+//
+// The design grants by turns: the waiter whose turn it is, when it waits,
+// else the other; each grant gives the turn to the other waiter. Its laws:
+//   - ServesA, ServesB: a waiting waiter holds the lock later, on every
+//     fair run (leadsto).
+//
+// The fault, Greedy, always grants to A when A waits, so A may take the
+// lock again and again while B waits: its law StarvesB holds, shown by
+// the fair run that starves B (never leadsto), printed as a lasso: the
+// run to a state where B waits, then a cycle of signals repeated forever.
+// Unfair is the design with no fairness declared: a run may then stay
+// where B waits and never grant, so StallsB holds by a run that stops.
+type Who = A{} | B{}
+type Holder = Free{} | Held{By Who}
+type Lock {
+	Holder Holder,
+	WaitA  bool,
+	WaitB  bool,
+	Turn   Who,
+}
+type Ev = Ask{By Who} | Grant{} | Release{}
+
+func first() Lock { Lock{Holder: Free, WaitA: false, WaitB: false, Turn: A} }
+
+func waits(l Lock, w Who) bool {
+	match w {
+	case A:
+		l.WaitA
+	case B:
+		l.WaitB
+	}
+}
+
+func holds(l Lock, w Who) bool {
+	match l.Holder {
+	case Held as h:
+		match (h.By, w) {
+		case (A, A):
+			true
+		case (B, B):
+			true
+		case _:
+			false
+		}
+	case Free:
+		false
+	}
+}
+
+func other(w Who) Who {
+	match w {
+	case A:
+		B
+	case B:
+		A
+	}
+}
+
+func wait(l Lock, w Who, on bool) Lock {
+	match w {
+	case A:
+		Lock{Holder: l.Holder, WaitA: on, WaitB: l.WaitB, Turn: l.Turn}
+	case B:
+		Lock{Holder: l.Holder, WaitA: l.WaitA, WaitB: on, Turn: l.Turn}
+	}
+}
+
+// grant gives the lock to w, who stops waiting, and the turn to the other.
+func grant(l Lock, w Who) Lock {
+	let g = wait(l, w, false)
+	Lock{Holder: Held{By: w}, WaitA: g.WaitA, WaitB: g.WaitB, Turn: other(w)}
+}
+
+// step is the lock; greedy grants to A whenever A waits.
+func step(l Lock, e Ev, greedy bool) Decision[Lock, string] {
+	match e {
+	case Ask as a:
+		if waits(l, a.By) || holds(l, a.By) {
+			return Ignore
+		}
+		return Enter{wait(l, a.By, true)}
+	case Grant:
+		match l.Holder {
+		case Held:
+			return Ignore
+		case Free:
+		}
+		if greedy && l.WaitA {
+			return Enter{grant(l, A)}
+		}
+		if waits(l, l.Turn) {
+			return Enter{grant(l, l.Turn)}
+		}
+		if waits(l, other(l.Turn)) {
+			return Enter{grant(l, other(l.Turn))}
+		}
+		return Ignore
+	case Release:
+		match l.Holder {
+		case Free:
+			return Ignore
+		case Held:
+		}
+		return Enter{Lock{Holder: Free, WaitA: l.WaitA, WaitB: l.WaitB, Turn: l.Turn}}
+	}
+}
+
+func design(l Lock, e Ev) Decision[Lock, string] { step(l, e, false) }
+func greedy(l Lock, e Ev) Decision[Lock, string] { step(l, e, true) }
+
+func aWaits(l Lock) bool { l.WaitA }
+func aHolds(l Lock) bool { holds(l, A) }
+func bWaits(l Lock) bool { l.WaitB }
+func bHolds(l Lock) bool { holds(l, B) }
+
+type Design machine[Lock, Ev] {
+	initial: first(),
+	step:    design,
+	fair weak Grant,
+	fair weak Release,
+
+	law ServesA leadsto aWaits aHolds,
+	law ServesB leadsto bWaits bHolds,
+}
+
+type Greedy machine[Lock, Ev] {
+	initial: first(),
+	step:    greedy,
+	fair weak Grant,
+	fair weak Release,
+
+	law StarvesB never leadsto bWaits bHolds,
+}
+
+type Unfair machine[Lock, Ev] {
+	initial: first(),
+	step:    design,
+
+	law StallsB never leadsto bWaits bHolds,
+}

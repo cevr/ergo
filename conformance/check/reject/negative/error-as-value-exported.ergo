@@ -1,0 +1,9 @@
+type Fault {}
+
+func fallible() fails Fault { return Fault }
+
+func Identity(v Fault) int {
+	return v // want S101
+}
+
+func main() {}

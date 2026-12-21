@@ -1,0 +1,51 @@
+import codec
+import json
+import toml
+
+type Config { NodeID int "node_id", Port int "listen_port" }
+
+func Encode(v Config) string {
+	json.Encode(json.Codec[Config]{MaxBytes: 0, MaxDepth: 0}, v)
+}
+
+// SameRecordAcrossFormats catches gw-encode and gw-decode: dropping a field
+// key in either codec direction. Existing examples declare no explicit key.
+law SameRecordAcrossFormats(v Config) {
+	let nc = json.Codec[int]{MaxBytes: 0, MaxDepth: 0}
+	let node = json.Encode(nc, v.NodeID)
+	let port = json.Encode(nc, v.Port)
+	if Encode(v) != "{\"node_id\":"+node+",\"listen_port\":"+port+"}" { return false }
+	let text = "node_id = " + node + "\nlisten_port = " + port + "\n"
+	let back = toml.Decode(json.Codec[Config]{MaxBytes: 0, MaxDepth: 0}, text) catch {
+	case toml.Malformed, codec.WireWrongKind, codec.WireMissingField:
+		return false
+	}
+	back == v
+}
+
+// MissingWireKeyFailsWireMissingField catches a TOML document that drops one
+// required key: decoding fails with WireMissingField naming that key, while
+// the full JSON encoding of v reads back as v.
+law MissingWireKeyFailsWireMissingField(v Config, dropNode bool) {
+	let nc = json.Codec[int]{MaxBytes: 0, MaxDepth: 0}
+	let node = json.Encode(nc, v.NodeID)
+	let port = json.Encode(nc, v.Port)
+	let round = json.Decode(json.Codec[Config]{MaxBytes: 0, MaxDepth: 0}, Encode(v)) catch {
+	case json.Malformed, codec.WireWrongKind, codec.WireMissingField:
+		return false
+	}
+	if round != v { return false }
+	let partial = if dropNode {
+		"listen_port = " + port + "\n"
+	} else {
+		"node_id = " + node + "\n"
+	}
+	let want = if dropNode { "node_id" } else { "listen_port" }
+	let _ = toml.Decode(json.Codec[Config]{MaxBytes: 0, MaxDepth: 0}, partial) catch {
+	case codec.WireMissingField as m:
+		return m.Field == want
+	case toml.Malformed, codec.WireWrongKind:
+		return false
+	}
+	false
+}

@@ -1,0 +1,149 @@
+import exec
+import slices
+import strings
+
+func shellAt(id string, command string) string {
+	"{\"id\":\"\(id)\",\"name\":\"shell\",\"args\":\"{\\\"command\\\":\\\"\(command)\\\"}\"}"
+}
+
+func tierJSON(name string, words []string, owed bool) string {
+	"{\"name\":\"\(name)\",\"argv\":\(argv(words)),\"owed\":\(owed)}"
+}
+
+// ParallelDrillFiles are a plan of two units run at once, s and f: s's scripted implementor first runs `cat` on the go pipe, so its turn answers only once the drill writes it; f's edits its file at once. The batch tier signal, at its first run, writes f's word on the tier pipe, which the drill reads; the full tier is owed.
+func ParallelDrillFiles(r UnitRig) Map[string, string] {
+	let d = r.Dir
+	let slow = "{\"rounds\":[[{\"text\":\"\",\"calls\":[\(shellAt("w-s", "cat \(d)/go-s")),\(editAt("e-s", "src/s/f.txt", "todo", "s done"))]},{\"text\":\"s done\",\"calls\":[]}]]}"
+	let signal = tierJSON("signal", []string{"sh", "-c", "if [ ! -e \(d)/sig ]; then : > \(d)/sig; echo f > \(d)/f-tier; fi"}, false)
+	let full = tierJSON("full", []string{"false"}, true)
+	let units = []string{
+		planUnit("s", []string{}, "s.json", planCheck("s-ok", []string{"grep", "-q", "s done", "src/s/f.txt"}, "src/s")),
+		planUnit("f", []string{}, "f.json", planCheck("f-ok", []string{"grep", "-q", "f done", "src/f/f.txt"}, "src/f")),
+	}
+	let plan = "{\"plan\":\"p\",\"repo\":\"repo\",\"max\":2,\"rounds\":1,\"familyCaps\":[],\"spend\":{\"input\":100000,\"output\":100000},\"leaseMs\":600000,\"e2e\":[],\"tiers\":[\(signal),\(full)],\"units\":[\(strings.Join(units, ","))]}"
+	Map[string, string]{
+		"\(d)/s.json":    slow,
+		"\(d)/f.json":    editScript("f", "f done"),
+		"\(d)/plan.json": plan,
+	}
+}
+
+// ParallelDrill runs plan p through `serve --control` with a worker per running unit: s's turn waits on the go pipe while f hands back, goes into a batch and reaches its tier (the drill reads its word on the tier pipe, so f got there with s's turn in flight); only then does the drill let s's turn answer, and both land. The owner reads the plan's event list and the base's history.
+func ParallelDrill(sessions exec.Sessions, runner exec.Runner, r UnitRig, write func(files Map[string, string]) fails DrillFailed, initRepo func(origin string, tree Map[string, string]) fails DrillFailed, out func(line string)) fails DrillFailed {
+	let rig = ServeRig{Exe: r.Exe, StorePath: r.StorePath, Control: r.Control, Terminal: "", Abort: false, Spoil: false}
+	let steer = SteerRig{Exe: r.Exe, StorePath: r.StorePath, Control: r.Control}
+	let d = try startServe(sessions, rig, "daemon", []string{"--http", "127.0.0.1:0", "--control", r.Control})
+	let addr = echoUntil(d, "daemon", "serving epoch=1", out)
+	if addr == "" {
+		return startFailed("daemon", "no address")
+	}
+	let url = "http://\(addr)/rpc"
+	try write(ParallelDrillFiles(r))
+	try initRepo("\(r.Dir)/repo", Map[string, string]{"README.md": "base\n", "src/s/f.txt": "todo\n", "src/f/f.txt": "todo\n"})
+	let _ = try runQuiet(runner, "fifo", "mkfifo", []string{"\(r.Dir)/go-s", "\(r.Dir)/f-tier"})
+	try remote(runner, steer, url, "owner", []string{"plan-run", "--plan", "\(r.Dir)/plan.json"}, out)
+	let word = try runQuiet(runner, "tier", "cat", []string{"\(r.Dir)/f-tier"})
+	out("drill: the tier pipe says \(strings.TrimSpace(word)) while s's turn waits on its pipe")
+	let _ = try runQuiet(runner, "go", "sh", []string{"-c", "echo go > \(r.Dir)/go-s"})
+	let _ = echoUntilPrefix(d, "daemon", "work: plan p: plan ended", out)
+	let status = try runQuiet(runner, "status", r.Exe, []string{"--store", ":memory:", "remote", url, "plan-status", "--plan", "p"})
+	out("owner: plan-status: \(statusPart(status))")
+	try baseLog(runner, "\(r.Dir)/repo", out)
+	try signalDaemon(runner, "daemon", d, "TERM")
+	let _ = echoUntil(d, "daemon", "", out)
+	out("daemon: exit \(d.Wait())")
+}
+
+// baseLog prints the subjects of the base's history, sorted (a merge's parents of one date have no order of their own).
+func baseLog(runner exec.Runner, repo string, out func(line string)) fails DrillFailed {
+	let log = try runQuiet(runner, "git", "git", []string{"-C", repo, "log", "--format=%s"})
+	for _, l in slices.Sort(strings.Split(strings.TrimSpace(log), "\n")) {
+		out("base: \(l)")
+	}
+}
+
+// PoolDrillFiles are a plan of one unit, a, of family anthropic, on a scripted provider.
+func PoolDrillFiles(r UnitRig) Map[string, string] {
+	let d = r.Dir
+	let units = []string{planUnit("a", []string{}, "a.json", planCheck("a-ok", []string{"grep", "-q", "a done", "src/a/f.txt"}, "src/a"))}
+	let plan = "{\"plan\":\"p\",\"repo\":\"repo\",\"max\":1,\"rounds\":1,\"familyCaps\":[],\"spend\":{\"input\":100000,\"output\":100000},\"leaseMs\":600000,\"e2e\":[],\"units\":[\(strings.Join(units, ","))]}"
+	Map[string, string]{"\(d)/a.json": editScript("a", "a done"), "\(d)/plan.json": plan}
+}
+
+// PoolDrill runs plan p through `serve --control` while the pool's one anthropic account is limited until 1.5 s after nowMs: the loop waits, its worker arms a timer at the limit's end in the ledger, and wakes on it with no call and no poll; the plan then runs and lands a.
+func PoolDrill(sessions exec.Sessions, runner exec.Runner, r UnitRig, nowMs int64, write func(files Map[string, string]) fails DrillFailed, initRepo func(origin string, tree Map[string, string]) fails DrillFailed, out func(line string)) fails DrillFailed {
+	let rig = ServeRig{Exe: r.Exe, StorePath: r.StorePath, Control: r.Control, Terminal: "", Abort: false, Spoil: false}
+	let steer = SteerRig{Exe: r.Exe, StorePath: r.StorePath, Control: r.Control}
+	let d = try startServe(sessions, rig, "daemon", []string{"--http", "127.0.0.1:0", "--control", r.Control})
+	let addr = echoUntil(d, "daemon", "serving epoch=1", out)
+	if addr == "" {
+		return startFailed("daemon", "no address")
+	}
+	let url = "http://\(addr)/rpc"
+	try write(PoolDrillFiles(r))
+	try initRepo("\(r.Dir)/repo", Map[string, string]{"README.md": "base\n", "src/a/f.txt": "todo\n"})
+	let until = nowMs + int64(1500)
+	let _ = try runQuiet(runner, "pool", r.Exe, []string{"--store", ":memory:", "remote", url, "pool-account-upsert", "--command-id", "pool-1", "--actor", "owner", "--at-ms", "\(nowMs)", "--account-id", "acct-1", "--provider", "anthropic", "--priority", "1", "--healthy", "--window5h-used-pct", "0", "--window5h-reset-ms", "0", "--window7d-used-pct", "0", "--window7d-reset-ms", "0", "--inflight-starts", "0", "--limited-until-ms", "\(until)"})
+	out("owner: the pool's anthropic account is limited for 1.5 s")
+	try remote(runner, steer, url, "owner", []string{"plan-run", "--plan", "\(r.Dir)/plan.json"}, out)
+	let _ = echoUntilPrefix(d, "daemon", "work: plan p waits", out)
+	let _ = echoUntilPrefix(d, "daemon", "work: plan p: plan ended", out)
+	try signalDaemon(runner, "daemon", d, "TERM")
+	let _ = echoUntil(d, "daemon", "", out)
+	out("daemon: exit \(d.Wait())")
+}
+
+// LaneStandIn is a stand-in for scripts/lanework/lanework.sh that keeps its contract (create <unit> <base> prints the lane's path, beside the source in .work/<repo>/<unit>, a git checkout on branch <unit>): it clones the scratch repository, whose branch <unit> holds the unit's commit.
+let LaneStandIn = "set -e\n[ \"$1\" = create ] || exit 2\nsrc=\"$ERGO_WORK_SOURCE\"\ndst=\"$(dirname \"$src\")/.work/$(basename \"$src\")/$2\"\nmkdir -p \"$(dirname \"$dst\")\"\n[ -d \"$dst/.git\" ] || git clone -q \"$src\" \"$dst\"\ngit -C \"$dst\" checkout -q \"$2\"\nprintf '%s\\n' \"$dst\"\n"
+
+// LaneDrillFiles are a scratch repository's setup and a plan of three lanes on it: branch clean changes src/clean, branch red changes src/red so the gate tier fails, and branch clash changes src/shared.txt, which main changes too after the branches; the units' implementors answer at once (their lanes hold their commits); each unit's acceptance greps its own change; the plan's tiers are gate (sh gate.sh on the batch head) and full, owed.
+func LaneDrillFiles(r UnitRig) Map[string, string] {
+	let d = r.Dir
+	let env = "export GIT_AUTHOR_NAME=drill GIT_AUTHOR_EMAIL=drill@localhost GIT_COMMITTER_NAME=drill GIT_COMMITTER_EMAIL=drill@localhost GIT_AUTHOR_DATE='@1764145200 +0000' GIT_COMMITTER_DATE='@1764145200 +0000' GIT_CONFIG_NOSYSTEM=1 GIT_CONFIG_GLOBAL=/dev/null"
+	let setup = "set -e\ncd \(d)/repo\n\(env)\ngit checkout -q -b clean\necho clean > src/clean/f.txt\ngit commit -qam clean\ngit checkout -q main\ngit checkout -q -b red\necho red > src/red/f.txt\ngit commit -qam red\ngit checkout -q main\ngit checkout -q -b clash\necho clash > src/shared.txt\ngit commit -qam clash\ngit checkout -q main\necho moved > src/shared.txt\ngit commit -qam 'main moves'\n"
+	let unit = func(n string, writes string, file string) string {
+		"{\"unit\":\"\(n)\",\"requires\":[],\"writes\":[\"\(writes)\"],\"prompt\":\"land the lane \(n)\",\"implementor\":{\"family\":\"anthropic\",\"model\":\"\",\"script\":\"done.json\"},\"verifier\":[],\"checks\":[\(planCheck("\(n)-ok", []string{"grep", "-q", n, file}, writes))],\"spend\":{\"input\":0,\"output\":0}}"
+	}
+	let units = []string{unit("clean", "src/clean", "src/clean/f.txt"), unit("red", "src/red", "src/red/f.txt"), unit("clash", "src/shared.txt", "src/shared.txt")}
+	let plan = "{\"plan\":\"p\",\"repo\":\"repo\",\"max\":3,\"rounds\":1,\"familyCaps\":[],\"spend\":{\"input\":100000,\"output\":100000},\"leaseMs\":600000,\"e2e\":[],\"tiers\":[\(tierJSON("gate", []string{"sh", "gate.sh"}, false)),\(tierJSON("full", []string{"sh", "-c", "exit 1"}, true))],\"workspace\":\"lanework\",\"units\":[\(strings.Join(units, ","))]}"
+	Map[string, string]{
+		"\(d)/setup.sh":    setup,
+		"\(d)/lanework.sh": LaneStandIn,
+		"\(d)/done.json":   "{\"rounds\":[[{\"text\":\"the lane holds the change\",\"calls\":[]}]]}",
+		"\(d)/plan.json":   plan,
+	}
+}
+
+// LaneRepo is the tree the scratch repository's main starts with: the gate fails once src/red/f.txt says red.
+func LaneRepo() Map[string, string] {
+	Map[string, string]{"README.md": "base\n", "gate.sh": "if grep -q red src/red/f.txt; then echo 'the gate: red is red'; exit 1; fi\n", "src/clean/f.txt": "todo\n", "src/red/f.txt": "todo\n", "src/shared.txt": "shared\n"}
+}
+
+func said(steps string, part string) bool { strings.Contains(steps, part) }
+
+// LaneDrill lands three lanes of a scratch git repository through `plan-run` (the CLI's worker runs the loop in process, its lanes made by the stand-in lanework script): clash's merge conflicts and is dropped, red turns the gate tier red and is dropped (alone, after its batch closes if it shared one), and clean lands by integrate-then-fast-forward with the base head as the lease; the full tier is recorded owed and never run. It prints where the plan ended, what each drop says and the base's history.
+func LaneDrill(runner exec.Runner, r UnitRig, write func(files Map[string, string]) fails DrillFailed, initRepo func(origin string, tree Map[string, string]) fails DrillFailed, out func(line string)) fails DrillFailed {
+	try write(LaneDrillFiles(r))
+	try initRepo("\(r.Dir)/repo", LaneRepo())
+	let _ = try runQuiet(runner, "setup", "sh", []string{"\(r.Dir)/setup.sh"})
+	let res = runner.Run(exec.Command{..exec.New(r.Exe, []string{"--store", r.StorePath, "plan-run", "--plan", "\(r.Dir)/plan.json"}), Env: Map[string, string]{"ATLAS_LANEWORK": "\(r.Dir)/lanework.sh"}}) catch {
+	case exec.NotFound, exec.Denied, exec.Failed:
+		return startFailed("plan-run", "cannot run atlas")
+	}
+	out("owner: plan-run: exit \(res.Status) \(if strings.Contains(res.Stdout, "\"status\":") { statusPart(res.Stdout) } else { strings.TrimSpace(res.Stdout + res.Stderr) })")
+	let steps = res.Stdout
+	out("clash dropped for its conflict: \(said(steps, "clash round 1 land refused: its change conflicts with the base: src/shared.txt"))")
+	out("red dropped for the gate: \(said(steps, "red round 1 land refused: the land's check gate failed with exit 1"))")
+	out("clean landed: \(said(steps, "clean landed: the base is at"))")
+	out("full owed at the landed head, never run: \(said(steps, "tier full owed at"))")
+	try baseLog(runner, "\(r.Dir)/repo", out)
+	let tree = try runQuiet(runner, "git", "git", []string{"-C", "\(r.Dir)/repo", "show", "HEAD:src/clean/f.txt"})
+	out("base src/clean/f.txt: \(strings.TrimSpace(tree)); its checkout is clean: \(strings.TrimSpace(try runQuiet(runner, "git", "git", []string{"-C", "\(r.Dir)/repo", "status", "--porcelain"})) == "")")
+}
+
+// statusPart is a plan's status in its JSON, without the steps (whose order between two units running at once is the scheduler's).
+func statusPart(text string) string {
+	let cut = strings.Index(text, ",\"steps\":")
+	let at = strings.Index(text, "\"status\":")
+	if cut > at && at >= 0 { text.Slice(at, cut) } else { strings.TrimSpace(text) }
+}

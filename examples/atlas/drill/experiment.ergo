@@ -1,0 +1,34 @@
+import exec
+import slices
+
+// ExperimentRig is how the experiment drill runs its steps: the atlas executable, the store every step opens, the clock they run on (ATLAS_NOW), and the folder the experiment's repository, workspace and feed live in.
+type ExperimentRig {
+	Exe   string,
+	Store string,
+	Now   string,
+	Root  string,
+}
+
+// MeasureScript is the drill's fake measure, run with /bin/sh in the unit's workspace with no environment: each run takes the next reading from the feed beside the workspace, so the readings are fixed while the script (pinned by its hash) never changes. Its seventh run kills the engine that runs it (its parent), as a crash of the host would, mid-run.
+func MeasureScript() string {
+	"read n < ../feed/measure\nn=$((n + 1))\necho \"$n\" > ../feed/measure\ncase $n in\n1) echo \"METRIC ms=100\" ;;\n2) echo \"METRIC ms=90\" ;;\n3) echo \"METRIC ms=89.2\" ;;\n4) echo \"METRIC ms=95\" ;;\n5) echo \"METRIC ms=80\" ;;\n6) echo \"the bench overheated\" >&2; exit 3 ;;\n7) kill -9 $PPID ;;\n*) echo \"METRIC ms=85\" ;;\nesac\n"
+}
+
+// ChecksScript is the drill's guard checks: green but on their fourth run.
+func ChecksScript() string {
+	"read n < ../feed/checks\nn=$((n + 1))\necho \"$n\" > ../feed/checks\nif [ \"$n\" = 4 ]; then echo \"test_parse failed\" >&2; exit 1; fi\n"
+}
+
+func step(r ExperimentRig, args []string) exec.Command {
+	exec.WithEnv(exec.New(r.Exe, slices.Concat([]string{"--store", r.Store, "experiment-step", r.Root}, args)), "ATLAS_NOW", r.Now)
+}
+
+// ExperimentDrill drives one experiment unit through separate atlas processes sharing one SQLite ledger: it initialises it, then asks for runs the engine keeps (a baseline, a clear gain), discards as noise (a gain under the confidence bar whose rerun disagrees), refuses to keep (red checks), logs as a crash (the measure exits 3), loses to a SIGKILL of the engine mid-run (the next process settles it as crashed and restores the kept tree), keeps again, and refuses once its budget of runs is spent; then it prints the log.
+func ExperimentDrill(runner exec.Runner, r ExperimentRig, out func(line string)) fails DrillFailed {
+	try runOnce(runner, "init", step(r, []string{"init"}), out)
+	let asks = []string{"baseline", "cache the parse", "inline the hot loop", "skip validation", "unroll the loop", "batch the writes", "batch the reads", "one more idea"}
+	for i, a in asks {
+		try runOnce(runner, "step \(i + 1)", step(r, []string{"run", a}), out)
+	}
+	try runOnce(runner, "log", step(r, []string{"log"}), out)
+}

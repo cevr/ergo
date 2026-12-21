@@ -1,0 +1,19 @@
+import text
+
+// first is the first byte of text, failing on an empty one.
+func first(text string) byte fails text.Malformed {
+	if text == "" {
+		return text.Malformed{Offset: 0, Line: 1, Col: 1, Reason: "empty"}
+	}
+	text[0]
+}
+
+// Offset is where text stops being read: a parameter named text beside
+// the import, whose pattern text.Malformed names the import's type.
+func Offset(text string) int {
+	let b = first(text) catch {
+	case text.Malformed as m:
+		return m.Offset
+	}
+	int(b)
+}

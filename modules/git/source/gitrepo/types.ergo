@@ -1,0 +1,59 @@
+import fs
+import sync
+import github.com/cevr/ergo/modules/git/locks
+import github.com/cevr/ergo/modules/git/oid
+import github.com/cevr/ergo/modules/git/pack
+import github.com/cevr/ergo/modules/git/refs
+import github.com/cevr/ergo/modules/git/revisions
+import github.com/cevr/ergo/modules/git/root
+import github.com/cevr/ergo/modules/git/source
+
+// maxObjectBytes bounds one object the provider reads from the repository.
+let maxObjectBytes = 16777216
+
+// Policy is what a local provider is built with: its hash format, the ref
+// names only a land may move, and the largest blob it takes (0 takes any size).
+type Policy {
+	Format       oid.Format,
+	Protected    []string,
+	MaxBlobBytes int,
+}
+
+// file is one leaf of a change's file map: the blob a path holds and its mode.
+type file {
+	blob oid.OID,
+	mode source.Mode,
+}
+
+// Store is the provider of source.Source on a bare Git repository: its log is
+// the repository's commit graph, its objects are the repository's loose and
+// packed object store, and its refs are the repository's refs, so C Git reads
+// what it writes.
+type Store {
+	policy    Policy,
+	objects   pack.DiskODB,
+	dag       revisions.StoreDAG,
+	refStore  refs.Store,
+	refReader refs.FilesStore,
+	lockOps   locks.FSLockOps,
+	host      fs.Host,
+	reads     sync.Ref[Map[string, int]],
+	appends   sync.Ref[int],
+} implements source.Source
+
+// New opens the bare repository whose layout is layout on host as a source
+// provider under policy.
+func New(policy Policy, layout root.Layout, host fs.Host) Store fails pack.Corrupt | pack.MismatchedPair | pack.IOFailed {
+	let objects = try pack.OpenDiskODB(policy.Format, layout.ObjectsDir, host)
+	Store{
+		policy:    policy,
+		objects:   objects,
+		dag:       revisions.NewStoreDAG(policy.Format, layout.ObjectsDir, layout.Alternates, false, host),
+		refStore:  refs.NewStore(policy.Format, layout.GitDir, layout.CommonDir),
+		refReader: refs.NewFilesStore(refs.NewStore(policy.Format, layout.GitDir, layout.CommonDir), host),
+		lockOps:   locks.NewFSLockOps(host),
+		host:      host,
+		reads:     sync.NewRef(Map[string, int]{}),
+		appends:   sync.NewRef(0),
+	}
+}

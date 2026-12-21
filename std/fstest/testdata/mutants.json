@@ -1,0 +1,283 @@
+{
+  "about": "Mutants of std fstest's Memory, each killed by a law of the package.",
+  "mutants": [
+    {
+      "name": "fstest-append-copies-the-file",
+      "origin": "wf10 FU-FSTEST-APPEND",
+      "file": "std/fstest/memory.ergo",
+      "from": "\t\t\tu[c] = entry{Dir: false, Text: p.At.Text, More: Part{Text: text, Before: p.At.More}, Perm: mode, Ino: p.At.Ino, ModSec: s.tick, AccessSec: p.At.AccessSec}\n",
+      "to": "\t\t\tu[c] = entry{Dir: false, Text: joined(p.At.Text, p.At.More) + text, More: NoParts, Perm: mode, Ino: p.At.Ino, ModSec: s.tick, AccessSec: p.At.AccessSec}\n",
+      "rule": "An append of fstest.Memory puts its text in front of the file's parts, so a log of n appends copies O(n) bytes, not the file again each time (stdlib.md fstest; law AppendAddsOnePart).",
+      "killers": [
+        "std/fstest:law:AppendAddsOnePart"
+      ],
+      "anchor": {
+        "tests": [
+          "std/fstest:law:AppendAddsOnePart"
+        ]
+      }
+    },
+    {
+      "name": "fstest-read-parts-last-first",
+      "origin": "wf10 FU-FSTEST-APPEND",
+      "file": "std/fstest/memory.ergo",
+      "from": "\ttext + strings.Join(slices.Reverse(texts), \"\")\n",
+      "to": "\ttext + strings.Join(texts, \"\")\n",
+      "rule": "A read of fstest.Memory joins the appended parts in the order they were appended, not the list's order (last first).",
+      "killers": [
+        "std/fstest:law:AppendsKeepOrder"
+      ],
+      "anchor": {
+        "tests": [
+          "std/fstest:law:AppendsKeepOrder"
+        ]
+      }
+    },
+    {
+      "name": "u3-volumes-ignored",
+      "origin": "wf10/std/FS-RENAME-CROSSDEVICE",
+      "file": "std/fstest/memory.ergo",
+      "from": "\tlet apart = volumeOf(m.mounts, filepath.Clean(from)) != volumeOf(m.mounts, filepath.Clean(to))\n",
+      "to": "\tlet apart = false\n",
+      "rule": "fstest.Memory's Rename between two volumes of NewVolumes fails CrossDevice (VolumesAreCrossDevice).",
+      "killers": [
+        "std/fstest:law:VolumesAreCrossDevice"
+      ],
+      "anchor": {
+        "tests": [
+          "std/fstest:law:VolumesAreCrossDevice"
+        ]
+      }
+    },
+    {
+      "name": "u3-crossdevice-moves",
+      "origin": "wf10/std/FS-RENAME-CROSSDEVICE",
+      "file": "std/fstest/memory.ergo",
+      "from": "\t\t\tif apart {\n\t\t\t\t(o, s)\n",
+      "to": "\t\t\tif false {\n\t\t\t\t(o, s)\n",
+      "rule": "A Rename of fstest.Memory that fails CrossDevice moves nothing (CrossDeviceMovesNothing).",
+      "killers": [
+        "std/fstest:law:VolumesAreCrossDevice"
+      ],
+      "anchor": {
+        "tests": [
+          "std/fstest:law:VolumesAreCrossDevice"
+        ]
+      }
+    },
+    {
+      "name": "u3-volume-shortest",
+      "origin": "wf10/std/FS-RENAME-CROSSDEVICE",
+      "file": "std/fstest/memory.ergo",
+      "from": "\t\tif (c == v || strings.HasPrefix(c, v+\"/\")) && v.Len() > best.Len() {\n",
+      "to": "\t\tif c == v && v.Len() > best.Len() {\n",
+      "rule": "A path below a mount of NewVolumes is on the mount's volume, not only the mount point itself (VolumesAreCrossDevice).",
+      "killers": [
+        "std/fstest:law:VolumesAreCrossDevice"
+      ],
+      "anchor": {
+        "tests": [
+          "std/fstest:law:VolumesAreCrossDevice"
+        ]
+      }
+    },
+    {
+      "name": "fstest-read-drops-the-text",
+      "origin": "wf10 FU-FSTEST-APPEND",
+      "file": "std/fstest/memory.ergo",
+      "from": "\ttext + strings.Join(slices.Reverse(texts), \"\")\n",
+      "to": "\tstrings.Join(slices.Reverse(texts), \"\")\n",
+      "rule": "A read of fstest.Memory is the file's text and then every part appended since, as the host's file holds them.",
+      "killers": [
+        "std/fstest:law:AppendConcatenates"
+      ],
+      "anchor": {
+        "tests": [
+          "std/fstest:law:AppendConcatenates"
+        ]
+      }
+    },
+    {
+      "name": "fstest-stat-reads-no-parts",
+      "origin": "wf10 FU-FSTEST-APPEND",
+      "file": "std/fstest/memory.ergo",
+      "from": "func Stat(m Memory, path string) fs.Info fails fs.NotFound | fs.Denied | fs.Failed {\n\tmatch m.read(path) {",
+      "to": "func Stat(m Memory, path string) fs.Info fails fs.NotFound | fs.Denied | fs.Failed {\n\tmatch m.look(path) {",
+      "rule": "Stat's Size of an fstest.Memory file counts the parts appended since its last read, as the host's size does.",
+      "killers": [
+        "std/fstest:law:StatSizeCountsAppends"
+      ],
+      "anchor": {
+        "tests": [
+          "std/fstest:law:StatSizeCountsAppends"
+        ]
+      }
+    },
+    {
+      "name": "fstest-root-removeall-root-target-removed",
+      "origin": "wf10 STD-FS-ROOT-HAS-REMOVE-REMOVEALL-AND-LSTAT r1",
+      "file": "std/fstest/memroot.ergo",
+      "decl": "RemoveAll",
+      "from": "\tif l.Key == \".\" {\n\t\treturn fs.Failed{Path: path, Reason: \"invalid argument\"}\n\t}\n\tr.m.Remove(target)",
+      "to": "\tr.m.Remove(target)",
+      "rule": "A MemoryRoot RemoveAll whose path resolves to the root (\"d/..\") empties it and is Failed \"invalid argument\", the root kept, as Go's os.Root.RemoveAll's rmdir of \".\". (law RootRemoveAgreesWithHost.)",
+      "killers": [
+        "std/fstest:law:rootModel.RootRemoveAgreesWithHost"
+      ]
+    },
+    {
+      "name": "fstest-root-removeall-dot-suffix-removes",
+      "origin": "wf10 STD-FS-ROOT-HAS-REMOVE-REMOVEALL-AND-LSTAT r1",
+      "file": "std/fstest/memroot.ergo",
+      "decl": "RemoveAll",
+      "from": "if p == \".\" || strings.HasSuffix(p, \"/.\") {",
+      "to": "if p == \".\" {",
+      "rule": "A MemoryRoot RemoveAll of a path that ends in \"/.\" is Failed \"invalid argument\" and removes nothing, as Go's endsWithDot check. (law RootRemoveAgreesWithHost.)",
+      "killers": [
+        "std/fstest:law:rootModel.RootRemoveAgreesWithHost"
+      ]
+    },
+    {
+      "name": "fstest-root-removeall-missing-fails",
+      "origin": "wf10 STD-FS-ROOT-HAS-REMOVE-REMOVEALL-AND-LSTAT r1",
+      "file": "std/fstest/memroot.ergo",
+      "decl": "RemoveAll",
+      "from": "\tcase fs.NotFound:\n\t\treturn\n\tcase fs.Failed as f:\n\t\treturn fs.Failed{Path: path, Reason: f.Reason}",
+      "to": "\tcase fs.NotFound:\n\t\treturn fs.Failed{Path: path, Reason: \"no such file or directory\"}\n\tcase fs.Failed as f:\n\t\treturn fs.Failed{Path: path, Reason: f.Reason}",
+      "rule": "A MemoryRoot RemoveAll of a path whose walk finds nothing (\"nope/x\") is no failure, as Go's IsNotExist check. (law RootRemoveAgreesWithHost.)",
+      "killers": [
+        "std/fstest:law:rootModel.RootRemoveAgreesWithHost"
+      ]
+    },
+    {
+      "name": "fstest-writedurable-drops-dir-sync",
+      "origin": "wf10 STD-FSTEST-MEMORY-MODELS-CRASH-AND-DURABLE r1",
+      "file": "std/fstest/memory.ergo",
+      "decl": "writeDurableTo",
+      "from": "\t\tlet withDir = withFile.syncParentDurable(c)\n",
+      "to": "\t\tlet withDir = withFile\n",
+      "rule": "WriteDurable syncs the parent directory after replacing the file, so its directory entry survives Crash(m, 0).",
+      "killers": [
+        "std/fstest:law:CrashKeepsSyncedAndDropsUnsynced"
+      ]
+    },
+    {
+      "name": "fstest-writedurable-drops-file-sync",
+      "origin": "wf10 STD-FSTEST-MEMORY-MODELS-CRASH-AND-DURABLE r1",
+      "file": "std/fstest/memory.ergo",
+      "decl": "writeDurableTo",
+      "from": "\t\tlet withFile = st.syncFileAt(c)\n",
+      "to": "\t\tlet withFile = st\n",
+      "rule": "WriteDurable syncs the new file inode before publishing it, so its text survives Crash(m, 0) and is never empty.",
+      "killers": [
+        "std/fstest:law:CrashKeepsSyncedAndDropsUnsynced"
+      ]
+    },
+    {
+      "name": "fstest-syncdata-noop",
+      "origin": "wf10 STD-FSTEST-MEMORY-MODELS-CRASH-AND-DURABLE r1",
+      "file": "std/fstest/memory.ergo",
+      "decl": "SyncData",
+      "from": "func SyncData(f memFile) fails fs.Denied | fs.Failed { try f.syncOpenFile() }",
+      "to": "func SyncData(_ memFile) fails fs.Denied | fs.Failed {}",
+      "rule": "File.SyncData syncs the open file's inode data, so an OpenAppend + Write + SyncData keeps its appended text across Crash(m, 0).",
+      "killers": [
+        "std/fstest:law:CrashKeepsSyncedAndDropsUnsynced"
+      ]
+    },
+    {
+      "name": "fstest-createnew-allows-overwrite",
+      "origin": "wf10 STD-FSTEST-MEMORY-MODELS-CRASH-AND-DURABLE r1",
+      "file": "std/fstest/memory.ergo",
+      "decl": "creatingNew",
+      "from": "\tcase Taken:\n\t\treturn (OpenExists{Path: path}, s)\n\tcase Free:\n",
+      "to": "\tcase Taken, Free:\n",
+      "rule": "CreateNew admits only one winner for an existing path: a second CreateNew of the same path is Exists, not an overwrite.",
+      "killers": [
+        "std/fstest:law:ConcurrentCreateNewAdmitsExactlyOne"
+      ]
+    },
+    {
+      "name": "fs-entry-memory-zero-alloc",
+      "origin": "wf10 FS-ENTRY",
+      "file": "std/fstest/memory.ergo",
+      "decl": "ReadEntry",
+      "from": "\t\tlet alloc = if p.At.Dir { 0 } else { allocated(size) }",
+      "to": "\t\tlet alloc = 0",
+      "rule": "fstest.Memory.ReadEntry accounts allocated bytes in 512-byte blocks for non-empty files.",
+      "killers": [
+        "std/fstest:law:ReflinkFreesExclusive"
+      ]
+    },
+    {
+      "name": "fs-entry-memory-shared-fileid",
+      "origin": "wf10 FS-ENTRY",
+      "file": "std/fstest/memory.ergo",
+      "decl": "write",
+      "from": "\t\tu[c] = entry{Dir: false, Text: text, More: NoParts, Perm: if perm < 0 { fs.Shared().Perm() } else { perm }, Ino: s.nextIno, ModSec: s.tick, AccessSec: s.tick}",
+      "to": "\t\tu[c] = entry{Dir: false, Text: text, More: NoParts, Perm: if perm < 0 { fs.Shared().Perm() } else { perm }, Ino: uint64(3), ModSec: s.tick, AccessSec: s.tick}",
+      "rule": "Each created fstest.Memory file receives a distinct FileID.",
+      "killers": [
+        "std/fstest:law:ReadEntryReportsLinkAndDistinctID"
+      ]
+    },
+    {
+      "name": "fs-entry-memory-nlink-zero",
+      "origin": "wf10 FS-ENTRY",
+      "file": "std/fstest/memory.ergo",
+      "decl": "ReadEntry",
+      "from": "\t\t\tNlink:          1,",
+      "to": "\t\t\tNlink:          0,",
+      "rule": "fstest.Memory.ReadEntry reports Nlink == 1 for stored entries.",
+      "killers": [
+        "std/fstest:law:ReadEntryReportsLinkAndDistinctID"
+      ]
+    },
+    {
+      "name": "fs-scan-memory-readdir-empty",
+      "origin": "wf10 FS-SCAN",
+      "file": "std/fstest/memory.ergo",
+      "decl": "ReadDirEntries",
+      "from": "\t\tout = out.Append(fs.DirChild{Name: name, Entry: entry})",
+      "to": "\t\tif false {\n\t\t\tout = out.Append(fs.DirChild{Name: name, Entry: entry})\n\t\t}",
+      "rule": "fstest.Memory.ReadDirEntries returns one DirChild per name from ReadDir.",
+      "killers": [
+        "std/fstest:law:ScanAgreesWithWalk"
+      ]
+    },
+    {
+      "name": "root-tree-absolute-target",
+      "origin": "wf10 G1f",
+      "file": "std/fstest/tree.ergo",
+      "from": "if strings.HasPrefix(l.Target, \"/\") {",
+      "to": "if false {",
+      "rule": "A Tree link with an absolute target escapes, as os.Root's does.",
+      "killers": [
+        "std/fstest:law:TreeAbsoluteLinkEscapes"
+      ]
+    },
+    {
+      "name": "root-tree-dotdot-past-root",
+      "origin": "wf10 G1f",
+      "file": "std/fstest/tree.ergo",
+      "from": "if count > i {\n\t\t\t\treturn fs.Escapes{Path: path}",
+      "to": "if count > i {\n\t\t\t\treturn fs.NotFound{Path: path}",
+      "rule": "A .. with no element before it is Escapes in the Tree, as on the host.",
+      "killers": [
+        "std/fstest:law:fs.Root.LeavingEscapes"
+      ]
+    },
+    {
+      "name": "fstest-lost-transport-answers-notfound",
+      "origin": "wf10 ATLAS-ENV-LAWS-RUN-ON-A-SECOND-PROVIDER r1",
+      "file": "std/fstest/transport.ergo",
+      "decl": "transportCall",
+      "from": "\treturn transportLost(path)\n}",
+      "to": "\treturn fs.NotFound{Path: path}\n}",
+      "rule": "A call over a cut transport whose answer did not come back fails fs.Failed at its path, never NotFound, which states a fact about the path nobody observed (docs/specs/atlas/environments.md section 8; law fs.Writes.LostTransportIsFailed under transportCutAtThirdCall).",
+      "killers": [
+        "std/fstest:law:fs.Writes.LostTransportIsFailed"
+      ]
+    }
+  ]
+}

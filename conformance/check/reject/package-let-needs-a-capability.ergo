@@ -1,0 +1,11 @@
+// A package let's initializer has an empty capability row and no with
+// provides one: a capability it charges is S102 (internal/stage0/check
+// checkPkgVar). The ledger row rows-package-let-capability-admitted is
+// killed in process by compiler/check/rows PackageLetRowsAreEmpty: a
+// fixture judges only a std row.
+
+type Clock {
+	Now() int,
+}
+
+let y = Clock.Now() // want S102 "requires Clock, which is not in the capability row of the initializer of y"

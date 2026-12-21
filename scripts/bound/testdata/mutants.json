@@ -1,0 +1,71 @@
+{
+  "about": "Mutants of scripts/bound/bound.sh, the one body that bounds a command's memory: the route it picks (user-manager scope, own child cgroup, darwin unbounded, Linux failure) and the cgroup route's caps and stop.",
+  "mutants": [
+    {
+      "name": "bound-route-ignores-user-manager",
+      "origin": "wf10 GATE-STEPS-BOUND-MEMORY-WITHOUT-THE-USER-MANAGER r1",
+      "file": "scripts/bound/bound.sh",
+      "from": "if [ -n \"${XDG_RUNTIME_DIR:-}\" ] && command -v systemd-run",
+      "to": "if false && command -v systemd-run",
+      "rule": "Where the user manager is reachable (XDG_RUNTIME_DIR set, systemd-run on PATH) the bound is its scope, the cgroup systemd owns.",
+      "killers": [
+        "scripts/bound:TestSelfTests"
+      ]
+    },
+    {
+      "name": "bound-route-ignores-cgroup",
+      "origin": "wf10 GATE-STEPS-BOUND-MEMORY-WITHOUT-THE-USER-MANAGER r1",
+      "file": "scripts/bound/bound.sh",
+      "from": "\tif grep -qw memory \"$c/cgroup.controllers\" 2>/dev/null && [ -w",
+      "to": "\tif false && [ -w",
+      "rule": "Without the user manager, a writable cgroup of the caller's own with the memory controller is the route (a gate step).",
+      "killers": [
+        "scripts/bound:TestSelfTests"
+      ]
+    },
+    {
+      "name": "bound-linux-fallback-unbounded",
+      "origin": "wf10 GATE-STEPS-BOUND-MEMORY-WITHOUT-THE-USER-MANAGER r1",
+      "file": "scripts/bound/bound.sh",
+      "from": "\treturn 1\n}\n\n# enable",
+      "to": "\techo unbounded\n\treturn 0\n}\n\n# enable",
+      "rule": "On Linux with neither route, bound.sh fails with one line and runs nothing: no command runs unbounded there.",
+      "killers": [
+        "scripts/bound:TestSelfTests"
+      ]
+    },
+    {
+      "name": "bound-cgroup-no-memory-max",
+      "origin": "wf10 GATE-STEPS-BOUND-MEMORY-WITHOUT-THE-USER-MANAGER r1",
+      "file": "scripts/bound/bound.sh",
+      "from": "{ echo \"$mem\" > \"$d/memory.max\" && echo 1",
+      "to": "{ echo 1",
+      "rule": "The cgroup route's child cgroup has memory.max at the run's limit.",
+      "killers": [
+        "scripts/bound:TestSelfTests"
+      ]
+    },
+    {
+      "name": "bound-cgroup-swap-on",
+      "origin": "wf10 GATE-STEPS-BOUND-MEMORY-WITHOUT-THE-USER-MANAGER r1",
+      "file": "scripts/bound/bound.sh",
+      "from": "echo 0 > \"$d/memory.swap.max\"",
+      "to": "echo max > \"$d/memory.swap.max\"",
+      "rule": "The cgroup route's child cgroup has swap off, so the command cannot page out past its bound.",
+      "killers": [
+        "scripts/bound:TestSelfTests"
+      ]
+    },
+    {
+      "name": "bound-cgroup-stop-no-kill",
+      "origin": "wf10 GATE-STEPS-BOUND-MEMORY-WITHOUT-THE-USER-MANAGER r1",
+      "file": "scripts/bound/bound.sh",
+      "from": "\t{ echo 1 > \"$1/cgroup.kill\"; } 2>/dev/null\n",
+      "to": "",
+      "rule": "stop kills every process of the named cgroup (one that ignores SIGTERM included) and removes it.",
+      "killers": [
+        "scripts/bound:TestSelfTests"
+      ]
+    }
+  ]
+}

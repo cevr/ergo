@@ -1,0 +1,15 @@
+// The tests of the tree: its text, its scopes, and the generators that
+// the laws of the other packages draw from (Samples).
+
+test PrintParenthesizesOnlyWhereNeeded {
+	let x = Var{Name: "x"}
+	let one = Num{V: 1}
+	assert Print(Bin{Op: Sub, L: Bin{Op: Sub, L: x, R: one}, R: one}) == "x - 1 - 1"
+	assert Print(Bin{Op: Sub, L: x, R: Bin{Op: Sub, L: one, R: one}}) == "x - (1 - 1)"
+	assert Print(Bin{Op: Mul, L: Bin{Op: Add, L: x, R: one}, R: x}) == "(x + 1) * x"
+	assert Print(Neg{X: Num{V: 5}}) == "- 5"
+	assert Print(Neg{X: Num{V: -5}}) == "- -5"
+	assert Print(Neg{X: Bin{Op: Add, L: x, R: one}}) == "-(x + 1)"
+	assert Print(Not{X: Not{X: BoolLit{V: true}}}) == "!!true"
+	assert Print(Bin{Op: Add, L: Let{Name: "y", Val: one, Body: x}, R: one}) == "(let y = 1 in x) + 1"
+}

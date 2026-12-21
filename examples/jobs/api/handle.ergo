@@ -1,0 +1,113 @@
+import fs
+import http
+import jobsapp/api/endpoint
+import jobsapp/jobs
+import json
+import option
+import strconv
+import strings
+
+type BadId { Text string }
+
+type WrongMethod { Allow string }
+
+func Handle(r http.Request) http.Response fails http.Started needs Jobs | http.Streaming {
+	answer(r) catch {
+	case http.Started as s:
+		fail s
+	case http.NotFound:
+		Refuse(404, "no route "+r.Method+" "+r.Path)
+	case WrongMethod as w:
+		let p = Refuse(405, r.Method+" is not allowed on "+r.Path)
+		http.Response{..p, Header: p.Header.Append(http.Field{Name: "Allow", Value: w.Allow})}
+	case http.BodyTooLarge as b:
+		Refuse(413, "the body is over \(b.Limit) bytes")
+	case http.BodyReadFailed as f:
+		Refuse(400, "the body could not be read: "+f.Reason)
+	case json.Malformed as m:
+		Refuse(400, "the body is not JSON: \(m.Reason) at byte \(m.Offset)")
+	case BadBody as b:
+		Failure(contractFailure{Error: b})
+	case BadId as b:
+		Refuse(404, "no job "+b.Text)
+	case jobs.NotFound as n:
+		Failure(contractFailure{Error: n})
+	case jobs.Conflict as c:
+		Failure(contractFailure{Error: c})
+	}
+}
+
+func Failure(f contractFailure) http.Response {
+	http.Failure(Failures, json.Encode(json.Codec[BadBody | jobs.NotFound | jobs.Conflict]{MaxBytes: 0, MaxDepth: 0}, f.Error)) catch {
+	case http.Malformed as e:
+		Refuse(500, e.Reason)
+	}
+}
+
+func answer(r http.Request) http.Response fails http.NotFound | WrongMethod | http.BodyTooLarge | http.BodyReadFailed | json.Malformed | BadBody | BadId | jobs.NotFound | jobs.Conflict | http.Started needs Jobs | http.Streaming {
+	match http.Match(Routes, r.Method, r.Path) {
+	case http.NotFound as n:
+		return n
+	case http.MethodNotAllowed as m:
+		return WrongMethod{Allow: strings.Join(m.Allow, ", ")}
+	case http.Found as f:
+		match f.Route.Value {
+		case endpoint.ListJobs:
+			try http.SuccessJSON(f.Route, json.Codec[Listing]{MaxBytes: 0, MaxDepth: 0}, Jobs.ListJobs())
+		case endpoint.SubmitJob:
+			let d = try DraftOf(try textOf(r.Body))
+			let j = try Jobs.SubmitJob(d)
+			let created = http.Success(f.Route, ViewText(j))
+			http.Response{..created, Header: created.Header.Append(http.Field{Name: "Location", Value: "/jobs/\(j.Id)"})}
+		case endpoint.ShowJob:
+			try http.SuccessJSON(f.Route, viewCodec, try Jobs.ShowJob(try idOf(f)))
+		case endpoint.CancelJob:
+			try http.SuccessJSON(f.Route, viewCodec, try Jobs.CancelJob(try idOf(f)))
+		case endpoint.DeleteJob:
+			try Jobs.DeleteJob(try idOf(f))
+			http.Success(f.Route, "")
+		}
+	}
+}
+
+func idOf(f http.Found[Endpoint]) int fails BadId {
+	let text = match f.Params.Get("id") {
+	case option.Some[string] as s:
+		s.Value
+	case option.None:
+		""
+	}
+	let id = strconv.Atoi(text) catch {
+	case strconv.Malformed, strconv.OutOfRange:
+		return BadId{Text: text}
+	}
+	if id < 1 || strconv.Itoa(id) != text {
+		return BadId{Text: text}
+	}
+	id
+}
+
+func textOf(b http.Body) string fails http.BodyTooLarge | http.BodyReadFailed {
+	match b {
+	case http.Buffered as t:
+		t.Text
+	case http.BodyTooLarge as l:
+		l
+	case http.BodyReadFailed as f:
+		f
+	}
+}
+
+func Respond(status int, text string) http.Response {
+	http.Response{Status: status, Header: []http.Field{http.Field{Name: "Content-Type", Value: "application/json"}}, Body: text}
+}
+
+func Refuse(status int, message string) http.Response { Respond(status, ProblemText(Problem{Error: message})) }
+
+func WithSite(site fs.Root, r http.Request) http.Response fails http.Started needs Jobs | http.Streaming {
+	if r.Path == "/jobs" || strings.HasPrefix(r.Path, "/jobs/") {
+		return Handle(r)
+	}
+	let page = if r.Path == "/" { http.Request{..r, Path: "/index.html", RawPath: "/index.html"} } else { r }
+	http.Files(site, "/", page)
+}

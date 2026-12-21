@@ -1,0 +1,117 @@
+// xml: std/xml's pull parser: every token of documents with attributes,
+// references, comments, CDATA sections, processing instructions and empty
+// elements; Check's root name and its Malformed; Name's edges;
+// ParseAttribute and Wire; and a Malformed for the texts that break each
+// rule. The Go route is the oracle.
+
+import strings
+import xml
+
+// vis is s with a control byte escaped, so one token is one line.
+func vis(s string) string {
+	let mut out = ""
+	for i in 0..s.Len() {
+		let c = s[i]
+		if c == '\n' {
+			out = out + "\\n"
+		} else if c == '\t' {
+			out = out + "\\t"
+		} else if c == '\r' {
+			out = out + "\\r"
+		} else if c < ' ' || c == 0x7f {
+			out = out + "\\x" + "\(int(c))"
+		} else {
+			out = out + strings.FromByte(c)
+		}
+	}
+	out
+}
+
+// malformed is m as one line.
+func malformed(m xml.Malformed) string {
+	"\(m.Offset):\(m.Line):\(m.Column):" + vis(m.Reason)
+}
+
+// token is t as text, with a start tag's attributes in order.
+func token(t xml.Token) string {
+	match t {
+	case xml.StartElement as e:
+		let mut out = "S:" + e.Name + "@\(e.Offset)"
+		for a in e.Attrs {
+			out = out + "," + a.Name + "=" + vis(a.Value)
+		}
+		out
+	case xml.EndElement as e:
+		"E:" + e.Name + "@\(e.Offset)"
+	case xml.CharData as e:
+		"C:" + vis(e.Text) + "@\(e.Offset)"
+	case xml.Comment as e:
+		"M:" + vis(e.Text) + "@\(e.Offset)"
+	case xml.ProcInst as e:
+		"P:" + e.Target + ":" + vis(e.Inst) + "@\(e.Offset)"
+	case xml.EndDocument as e:
+		"D@\(e.Offset)"
+	}
+}
+
+// check is Check's root name, or its Malformed.
+func check(text string, maxDepth int) string {
+	let root = xml.Check(text, maxDepth) catch { case xml.Malformed as m: return "?!" + malformed(m) }
+	"?=" + vis(root)
+}
+
+// tokens is every token of text, then Check's reading of the same text.
+func tokens(text string, maxDepth int) string {
+	let mut p = xml.NewParser(text, maxDepth)
+	let mut out = ""
+	for {
+		let t = p.Next() catch {
+		case xml.Malformed as m:
+			return out + "!" + malformed(m) + check(text, maxDepth)
+		}
+		out = out + "|" + token(t)
+		match t {
+		case xml.EndDocument:
+			return out + check(text, maxDepth)
+		case _:
+		}
+	}
+}
+
+// attr is a as ParseAttribute and Wire read and write it.
+func attr(a xml.Attribute) string { "[" + vis(a.Value) + ":" + vis(xml.Wire(a)) + "]" }
+
+func Main(argc int) string {
+	let docs = []string{
+		"",
+		"<?xml version=\"1.0\" encoding=\"UTF-8\"?><root/>",
+		"<root a=\"1\" b='x&amp;y'><item>t</item><!--c--><?pi data?><empty/></root>",
+		"<a><b><c>t&lt;&gt;&amp;&#65;&#x42;</c></b></a>",
+		"<a><![CDATA[x<y]]></a>",
+		"<a>\n  <b>t</b>\n</a>\n",
+		"<ns:a xmlns:ns=\"urn:u\" ns:k=\"v\"/>",
+		"<a><b></a>",
+		"<a>",
+		"<a x=1/>",
+		"<a>&bogus;</a>",
+		"</a>",
+		"<",
+		"text",
+		"<a x=\"1\" x=\"2\"/>",
+		"<a>]]></a>",
+		"<a><!-- x -- y --></a>",
+		"<!DOCTYPE a><a/>",
+		"<a><b><c/></b></a>",
+	}
+	let mut out = "X\(argc)"
+	for text in docs {
+		out = out + "\nT:" + tokens(text, 0) + " L:" + tokens(text, 1)
+	}
+	out = out + "\nN:"
+	let names = []string{"a", "a:b", "a-b", "a.b", "_x", "\u00e9", "\u65e5", "", "1a", "-a", "a b", "a<b", "\u00b7", ":a", "a:", "a\u0000b"}
+	for n in names {
+		out = out + ":" + "\(xml.Name(n))"
+	}
+	out = out + "\nA:" + attr(xml.ParseAttribute("v")) + attr(xml.ParseAttribute("")) + attr(xml.ParseAttribute("a&b<c"))
+	out
+}

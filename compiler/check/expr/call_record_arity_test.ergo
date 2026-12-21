@@ -1,0 +1,57 @@
+// Record literal construction rules of call.ergo's composite case, each
+// with its nearest accepted form: construction authority (S114), the
+// bare empty record (S108, types.md Structs 2) and the positional
+// field count (S108, Structs 2). Offsets are the literal's head.
+
+import compiler/check/bind
+import compiler/check/store
+import compiler/check/types
+import compiler/syntax
+import strings
+
+// libLiteralDiags is the diagnostics the typer reports itself on the
+// main package importing lib, built from libSrc, each
+// "OFFSET CODE MESSAGE" of the main file, one per line.
+func libLiteralDiags(libSrc string, mainSrc string) string {
+	let libParsed = syntax.Parse(libSrc)
+	let libFiles = []bind.File{bind.File{Name: "lib.ergo", Parsed: libParsed}}
+	let libPs = bind.BuildParents(libFiles)
+	let (libBound, libU) = bind.Bind(bind.Collect("lib", libFiles), []store.Frozen{}, libPs, libFiles, 1)
+	let mut sLib = libBound
+	let kLib = Load(&sLib, libFiles, libU, libPs, []types.Ext{}, []types.Foreign{}, []types.Iface{}, false)
+	let ifcLib = types.Interface(sLib, []syntax.Parsed{libParsed}, kLib.Kinds, kLib.Ext, kLib.Foreign, []types.Iface{})
+	let libDep = Dep{Path: "lib", S: sLib, K: kLib}
+	let mainFiles = []bind.File{bind.File{Name: "main.ergo", Parsed: syntax.Parse(mainSrc)}}
+	let mainPs = bind.BuildParents(mainFiles)
+	let (mainBound, mainU) = bind.Bind(bind.Collect("main", mainFiles), []store.Frozen{store.Freeze(sLib)}, mainPs, mainFiles, 1)
+	let mut sMain = mainBound
+	let k0 = Load(&sMain, mainFiles, mainU, mainPs, types.ExtOf(sMain, []types.Iface{ifcLib}), []types.Foreign{}, []types.Iface{ifcLib}, false)
+	let kMain = WithDeps(k0, []Dep{libDep})
+	let t = Check(&sMain, kMain)
+	let mut out = []string{}
+	for d in t.LookupDiags {
+		out = out.Append("\(syntax.NodePos(mainFiles[0].Parsed, d.At)) \(d.Code) \(d.Message)")
+	}
+	for d in t.ExactDiags {
+		out = out.Append("\(d.Offset) \(d.Code) \(d.Message)")
+	}
+	strings.Join(out, "\n")
+}
+
+// A literal of a record with unexported fields is built only by its
+// package (S114); its constructor builds it. A record with no fields
+// is written bare, so Empty{} is refused (S108, types.md Structs 2)
+// where Empty is not. A positional literal lists all fields: One{1, 2}
+// is refused where One{1} is not, and a multi-field record names its
+// fields instead (Pair{1} refused, Pair{X: 1, Y: 2} written out).
+test RecordLiteralsEnforceAuthorityBareEmptyAndPositionalArity {
+	let libSrc = "type Q { N int, units int }\nfunc ParseQ(n int) Q { Q{N: n, units: 1} }\n"
+	assert libLiteralDiags(libSrc, "import lib\nfunc f() lib.Q { lib.Q{N: 1} }\n") == "28 S114 a literal of lib.Q builds a new value: lib.Q has an unexported field, so only package lib builds it; use lib.ParseQ"
+	assert libLiteralDiags(libSrc, "import lib\nfunc f() lib.Q { lib.ParseQ(1) }\n") == ""
+	assert typerDiags("type Empty {}\nfunc f() Empty { Empty{} }\n") == "31 S108 a record with no fields is written bare: Empty (types.md, Structs 2)"
+	assert typerDiags("type Empty {}\nfunc f() Empty { Empty }\n") == ""
+	assert typerDiags("type One { X int }\nfunc f() One { One{1, 2} }\n") == "34 S108 a positional literal of One lists all 1 fields, not 2 (types.md, Structs 2)"
+	assert typerDiags("type One { X int }\nfunc f() One { One{1} }\n") == ""
+	assert typerDiags("type Pair { X int, Y int }\nfunc f() Pair { Pair{1} }\n") == "43 S108 a record literal names its fields, Pair{F: v}; only a record of one field may omit the key (types.md, Structs 2)"
+	assert typerDiags("type Pair { X int, Y int }\nfunc f() Pair { Pair{X: 1, Y: 2} }\n") == ""
+}

@@ -1,0 +1,8 @@
+type Fault {}
+
+func fail() string fails Fault { return Fault }
+
+func main() needs Console {
+	let v = fail() // want S105
+	Console.Println("\(v)")
+}

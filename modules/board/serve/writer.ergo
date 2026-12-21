@@ -1,0 +1,451 @@
+import github.com/cevr/ergo/modules/board/board
+import option
+import queue
+import scope
+import sync
+
+// WriterInvariantBroken is the typed defect payload raised via `die` when the
+// writer detects that committed state diverged from the event log.
+type WriterInvariantBroken {
+	Board        string,
+	ExpectedHead board.Cursor,
+	ActualHead   board.Cursor,
+	Reason       string,
+}
+
+// WriterOutcome is the settled answer of a serialized writer request.
+type WriterOutcome =
+	| WriterCommitted{Head board.Cursor, Events []board.Event}
+	| WriterRefused{Err board.Refusal}
+	| WriterStale{Err board.StalePosition}
+	| WriterStoreErr{Err board.StoreFailed}
+	| WriterClosed{Reason string}
+
+type writerKind =
+	| CommitWork{Expected board.Version, Events []board.Event}
+	| ExecuteWork{Cmd board.Command, Now board.Timestamp}
+	| CrashWork{Reason string}
+
+// writerTicketPhase is the abort-versus-commit gate of one write request.
+// Pending work may be aborted by its caller before the writer claims it; once
+// claimed (Running) the writer commits it and settles the ticket.
+type writerTicketPhase =
+	| writerTicketPending{}
+	| writerTicketRunning{}
+	| writerTicketAborted{}
+	| writerTicketSettled{}
+
+type writerTicket {
+	phase   sync.Ref[writerTicketPhase],
+	outcome sync.Ref[option.Option[WriterOutcome]],
+	settled sync.Latch,
+}
+
+func writerNewTicket() writerTicket {
+	writerTicket{
+		phase:   sync.NewRef[writerTicketPhase](writerTicketPending),
+		outcome: sync.NewRef[option.Option[WriterOutcome]](option.None),
+		settled: sync.NewLatch(),
+	}
+}
+
+func writerClaimTicket(t writerTicket) bool {
+	sync.Modify(t.phase, func(p writerTicketPhase) (bool, writerTicketPhase) {
+		match p {
+		case writerTicketPending:
+			(true, writerTicketRunning)
+		case writerTicketAborted:
+			(false, writerTicketAborted)
+		case writerTicketRunning | writerTicketSettled:
+			(false, p)
+		}
+	})
+}
+
+func writerAbortTicket(t writerTicket) bool {
+	sync.Modify(t.phase, func(p writerTicketPhase) (bool, writerTicketPhase) {
+		match p {
+		case writerTicketPending | writerTicketAborted:
+			(true, writerTicketAborted)
+		case writerTicketRunning | writerTicketSettled:
+			(false, p)
+		}
+	})
+}
+
+func writerFinishTicket(t writerTicket, out WriterOutcome) {
+	t.outcome.Set(option.Some[WriterOutcome]{Value: out})
+	t.phase.Update(func(p writerTicketPhase) writerTicketPhase {
+		match p {
+		case writerTicketAborted:
+			writerTicketAborted
+		case writerTicketPending | writerTicketRunning | writerTicketSettled:
+			writerTicketSettled
+		}
+	})
+	let _ = sync.Open(t.settled)
+}
+
+func writerWaitTicket(t writerTicket) WriterOutcome {
+	sync.Await(t.settled)
+	match t.outcome.Get() {
+	case option.Some[WriterOutcome] as o:
+		o.Value
+	case option.None:
+		WriterClosed{Reason: "writer ticket settled without an outcome"}
+	}
+}
+
+type writerWork {
+	kind   writerKind,
+	reply  queue.Queue[WriterOutcome],
+	ticket option.Option[writerTicket],
+}
+
+type writerState {
+	active     bool,
+	generation int,
+	inbox      option.Option[queue.Queue[writerWork]],
+	committed  int,
+	// up is the latch the current (or next) incarnation opens once it
+	// runs; an incarnation puts a fresh one in as it ends, before its
+	// task ends and so before supervision can start another.
+	up sync.Latch,
+}
+
+// Writer serializes all board.Store mutations through one supervised actor,
+// saving to the store before acknowledging callers, verifying log/projection
+// agreement with `die`, and publishing committed heads to WaitHub.
+type Writer {
+	store      board.Store,
+	hub        WaitHub,
+	trace      option.Option[TraceRecorder],
+	state      sync.Ref[writerState],
+	faultLatch sync.Ref[bool],
+}
+
+// NewWriter creates a Writer backed by store and hub, ready to run under
+// supervision.
+func NewWriter(store board.Store, hub WaitHub, trace option.Option[TraceRecorder]) Writer {
+	Writer{
+		store: store,
+		hub:   hub,
+		trace: trace,
+		state: sync.NewRef(writerState{
+			active:     false,
+			generation: 0,
+			inbox:      option.None,
+			committed:  0,
+			up:         sync.NewLatch(),
+		}),
+		faultLatch: sync.NewRef(false),
+	}
+}
+
+// WriterActive reports whether w is currently running.
+func WriterActive(w Writer) bool { w.state.Get().active }
+
+// WriterGeneration returns the number of writer incarnations started.
+func WriterGeneration(w Writer) int { w.state.Get().generation }
+
+// writerUp is the latch the writer's current (or next) incarnation opens
+// once it runs.
+func writerUp(w Writer) sync.Latch { w.state.Get().up }
+
+// WriterCommittedCount returns the number of commits acknowledged by w.
+func WriterCommittedCount(w Writer) int { w.state.Get().committed }
+
+// InjectInvariantFault arms a one-shot invariant breach on the next writer
+// commit so tests can observe `die` and RestForOne supervision recovery.
+func InjectInvariantFault(w Writer) { w.faultLatch.Set(true) }
+
+func headOfBoard(s board.State, boardName string) board.Cursor {
+	let b = board.ResolveBoard(boardName)
+	match s.Boards.Get(b) {
+	case option.Some[board.BoardRecord] as rec:
+		rec.Value.Head
+	case option.None:
+		0
+	}
+}
+
+func answerAllPending(inbox queue.Queue[writerWork], reason string) {
+	inbox.End()
+	for {
+		let work = inbox.Pop() catch {
+		case queue.Closed:
+			return
+		}
+		let out = WriterClosed{Reason: reason}
+		match work.ticket {
+		case option.Some[writerTicket] as t:
+			t.Value.writerFinishTicket(out)
+		case option.None:
+		}
+		work.reply.Offer(out) catch {
+		case queue.Full, queue.Closed:
+		}
+		work.reply.End()
+	}
+}
+
+func replyWork(q queue.Queue[WriterOutcome], out WriterOutcome) {
+	q.Offer(out) catch {
+	case queue.Full, queue.Closed:
+	}
+	q.End()
+}
+
+func replyAndClear(
+	active sync.Ref[option.Option[queue.Queue[WriterOutcome]]],
+	activeTicket sync.Ref[option.Option[writerTicket]],
+	q queue.Queue[WriterOutcome],
+	out WriterOutcome,
+) {
+	active.Set(option.None)
+	match activeTicket.Get() {
+	case option.Some[writerTicket] as t:
+		activeTicket.Set(option.None)
+		t.Value.writerFinishTicket(out)
+	case option.None:
+	}
+	replyWork(q, out)
+}
+
+func lastStampedHeads(stamped []board.Event) Map[string, board.Cursor] {
+	let mut heads = Map[string, board.Cursor]{}
+	for e in stamped {
+		heads = heads.Put(e.Board, e.Seq)
+	}
+	heads
+}
+
+func verifyWriterInvariant(w Writer, stamped []board.Event) fails board.StoreFailed defects {
+	let snap = try w.store.Snapshot()
+	let mut firstBoard = board.DefaultBoard
+	let mut firstHead = 0
+	for b, want in lastStampedHeads(stamped) {
+		let actual = headOfBoard(snap, b)
+		if actual != want {
+			die WriterInvariantBroken{Board: b, ExpectedHead: want, ActualHead: actual, Reason: "snapshot head diverged from committed log"}
+		}
+		firstBoard = b
+		firstHead = want
+	}
+	if stamped.Len() > 0 && snap.Version != stamped[stamped.Len()-1].Pos {
+		die WriterInvariantBroken{Board: firstBoard, ExpectedHead: firstHead, ActualHead: headOfBoard(snap, firstBoard), Reason: "snapshot version diverged from committed positions"}
+	}
+	let inject = sync.Modify(w.faultLatch, func(armed bool) (bool, bool) { (armed, false) })
+	if inject {
+		die WriterInvariantBroken{Board: firstBoard, ExpectedHead: firstHead, ActualHead: headOfBoard(snap, firstBoard), Reason: "injected writer invariant breach"}
+	}
+}
+
+func recordCommitted(w Writer, evts []board.Event) {
+	match w.trace {
+	case option.Some[TraceRecorder] as tr:
+		for ev in evts {
+			RecordDomainEvent(tr.Value, ev)
+		}
+	case option.None:
+	}
+}
+
+func commitInWriter(w Writer, expected board.Version, events []board.Event, boardName string, otherwise board.Cursor) WriterOutcome defects {
+	let stamped = w.store.Commit(expected, events) catch {
+	case board.StalePosition as sp:
+		return WriterStale{sp}
+	case board.StoreFailed as sf:
+		return WriterStoreErr{sf}
+	}
+	verifyWriterInvariant(w, stamped) catch {
+	case board.StoreFailed as sf:
+		return WriterStoreErr{sf}
+	}
+	recordCommitted(w, stamped)
+	w.state.Update(func(st writerState) writerState {
+		writerState{..st, committed: st.committed + 1}
+	})
+	let heads = lastStampedHeads(stamped)
+	for b, head in heads {
+		Publish(w.hub, b, head)
+	}
+	let head = match heads.Get(board.ResolveBoard(boardName)) {
+	case option.Some[board.Cursor] as c:
+		c.Value
+	case option.None:
+		otherwise
+	}
+	WriterCommitted{Head: head, Events: stamped}
+}
+
+func lastBoardOf(events []board.Event) string {
+	if events.Len() == 0 {
+		return board.DefaultBoard
+	}
+	board.ResolveBoard(events[events.Len()-1].Board)
+}
+
+// RunWriter runs w's single-writer actor loop until stopped or until a broken
+// invariant triggers `die`. On every exit, any queued in-flight callers receive
+// WriterClosed so no caller hangs.
+func RunWriter(w Writer, ready sync.Latch) defects {
+	let inbox = queue.New[writerWork](64)
+	let activeReply = sync.NewRef[option.Option[queue.Queue[WriterOutcome]]](option.None)
+	let activeTicket = sync.NewRef[option.Option[writerTicket]](option.None)
+	let up = sync.Modify(w.state, func(st writerState) (sync.Latch, writerState) {
+		(st.up, writerState{
+			active:     true,
+			generation: st.generation + 1,
+			inbox:      option.Some[queue.Queue[writerWork]]{Value: inbox},
+			committed:  st.committed,
+			up:         st.up,
+		})
+	})
+	scope.OnExit() {
+		w.state.Update(func(st writerState) writerState {
+			writerState{..st, active: false, inbox: option.None}
+		})
+		w.state.Update(func(st writerState) writerState { writerState{..st, up: sync.NewLatch()} })
+		match activeReply.Get() {
+		case option.Some[queue.Queue[WriterOutcome]] as q:
+			activeReply.Set(option.None)
+			let out = WriterClosed{Reason: "writer stopped"}
+			match activeTicket.Get() {
+			case option.Some[writerTicket] as t:
+				activeTicket.Set(option.None)
+				t.Value.writerFinishTicket(out)
+			case option.None:
+			}
+			replyWork(q.Value, out)
+		case option.None:
+		}
+		answerAllPending(inbox, "writer stopped")
+	}
+	let _ = sync.Open(ready)
+	let _ = sync.Open(up)
+
+	for {
+		let work = inbox.Pop() catch {
+		case queue.Closed:
+			return
+		}
+		activeReply.Set(option.Some[queue.Queue[WriterOutcome]]{Value: work.reply})
+		activeTicket.Set(work.ticket)
+		let claimed = match work.ticket {
+		case option.Some[writerTicket] as t:
+			t.Value.writerClaimTicket()
+		case option.None:
+			true
+		}
+		if !claimed {
+			replyAndClear(activeReply, activeTicket, work.reply, WriterClosed{Reason: "request stopped before commit"})
+			continue
+		}
+		match work.kind {
+		case CrashWork as cw:
+			replyAndClear(activeReply, activeTicket, work.reply, WriterClosed{Reason: cw.Reason})
+			die WriterInvariantBroken{Board: board.DefaultBoard, ExpectedHead: 0, ActualHead: -1, Reason: cw.Reason}
+		case CommitWork as cw:
+			replyAndClear(activeReply, activeTicket, work.reply, commitInWriter(w, cw.Expected, cw.Events, lastBoardOf(cw.Events), 0))
+		case ExecuteWork as ew:
+			let snap = w.store.Snapshot() catch {
+			case board.StoreFailed as sf:
+				replyAndClear(activeReply, activeTicket, work.reply, WriterStoreErr{Err: sf})
+				continue
+			}
+			let b = board.BoardOfCommand(ew.Cmd)
+			let evts = board.Decide(snap, ew.Cmd, ew.Now) catch {
+			case board.Refusal as r:
+				replyAndClear(activeReply, activeTicket, work.reply, WriterRefused{Err: r})
+				continue
+			}
+			if evts.Len() == 0 {
+				replyAndClear(activeReply, activeTicket, work.reply, WriterCommitted{Head: headOfBoard(snap, b), Events: []board.Event{}})
+				continue
+			}
+			replyAndClear(activeReply, activeTicket, work.reply, commitInWriter(w, snap.Version, evts, b, headOfBoard(snap, b)))
+		}
+	}
+}
+
+func writerSendWork(w Writer, kind writerKind, ticket option.Option[writerTicket]) WriterOutcome {
+	let inbox = match w.state.Get().inbox {
+	case option.Some[queue.Queue[writerWork]] as q:
+		q.Value
+	case option.None:
+		return WriterClosed{Reason: "writer is not running"}
+	}
+	let reply = queue.New[WriterOutcome](1)
+	inbox.Push(writerWork{kind: kind, reply: reply, ticket: ticket}) catch {
+	case queue.Closed:
+		return WriterClosed{Reason: "writer stopped before accepting request"}
+	}
+	reply.Pop() catch {
+	case queue.Closed:
+		WriterClosed{Reason: "writer stopped before answering"}
+	}
+}
+
+func writerCommitTicket(w Writer, expected board.Version, events []board.Event, ticket writerTicket) WriterOutcome {
+	writerSendWork(w, CommitWork{Expected: expected, Events: events}, option.Some[writerTicket]{Value: ticket})
+}
+
+func sendWork(w Writer, kind writerKind) WriterOutcome {
+	writerSendWork(w, kind, option.None)
+}
+
+// WriterCommit submits a conditional Commit at workspace version expected
+// through the serialized writer actor and returns the stamped events.
+func WriterCommit(w Writer, expected board.Version, events []board.Event) []board.Event fails board.StalePosition | board.StoreFailed {
+	match sendWork(w, CommitWork{Expected: expected, Events: events}) {
+	case WriterCommitted as c:
+		c.Events
+	case WriterStale as s:
+		return s.Err
+	case WriterStoreErr as e:
+		return e.Err
+	case WriterRefused:
+		return board.StoreFailed{Reason: "unexpected refusal on raw commit"}
+	case WriterClosed as cl:
+		return board.StoreFailed{Reason: cl.Reason}
+	}
+}
+
+// WriterExecute runs Decide and Commit atomically inside one turn of the
+// serialized writer actor so racing commands (such as two claimers) cannot
+// interleave between read and write.
+func WriterExecute(w Writer, cmd board.Command, now board.Timestamp) WriterOutcome {
+	sendWork(w, ExecuteWork{Cmd: cmd, Now: now})
+}
+
+// TriggerWriterCrash sends a crash command causing the active writer actor to
+// fail via `die` so supervision restarts it cleanly.
+func TriggerWriterCrash(w Writer, reason string) WriterOutcome {
+	sendWork(w, CrashWork{Reason: reason})
+}
+
+// WriterStore adapts a supervised Writer into the provider-neutral board.Store
+// interface so board.NewHandler routes every write through the writer actor.
+type WriterStore {
+	writer Writer,
+} implements board.Store
+
+// NewWriterStore returns a board.Store backed by writer.
+func NewWriterStore(writer Writer) WriterStore { WriterStore{writer: writer} }
+
+func Commit(s WriterStore, expected board.Version, events []board.Event) []board.Event fails board.StalePosition | board.StoreFailed {
+	try WriterCommit(s.writer, expected, events)
+}
+
+func ReadEvents(s WriterStore, boardName string, after board.Cursor) []board.Event fails board.StoreFailed {
+	try s.writer.store.ReadEvents(boardName, after)
+}
+
+func Snapshot(s WriterStore) board.State fails board.StoreFailed {
+	try s.writer.store.Snapshot()
+}
+
+func Search(s WriterStore, q board.SearchQuery) []board.SearchHit fails board.StoreFailed {
+	try s.writer.store.Search(q)
+}

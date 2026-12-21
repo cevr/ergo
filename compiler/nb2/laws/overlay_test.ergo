@@ -1,0 +1,28 @@
+import fs
+import fstest
+
+// overlayOfMemory is an Overlay over two trees held in memory, with stdRoot
+// "a". Each one-rune name a drawn string is most often made of is a file on
+// the workspace side and a folder on the host side (a host disk holds more
+// than the std), so a drawn path falls on either side of the overlay: "a"
+// is the std, every other name the workspace's.
+func overlayOfMemory() Overlay {
+	let mut work = Map[string, string]{"ws/ergo.mod": "module sample\n"}
+	let mut host = Map[string, string]{"a/ergo.mod": "module github.com/cevr/ergo/std\n"}
+	for name in []string{"a", "b", "z", " ", "A", "Z", "0", "9", "_", "-", "é", "世", "\n"} {
+		work[name] = "workspace file " + name + "\n"
+		host[name+"/f.ergo"] = "// host " + name + "\n"
+	}
+	let primary = fstest.MemoryWith(work) catch {
+	case fstest.BadFixture:
+		fstest.NewMemory()
+	}
+	let hostStd = fstest.MemoryWith(host) catch {
+	case fstest.BadFixture:
+		fstest.NewMemory()
+	}
+	OverlayFiles(primary, "a", hostStd)
+}
+
+// The context fs.Files's laws run under at Overlay.
+let overTwoMemories = context { fs.Files: overlayOfMemory() }

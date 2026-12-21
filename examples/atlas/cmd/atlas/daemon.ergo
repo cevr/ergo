@@ -1,0 +1,545 @@
+import github.com/cevr/ergo/modules/atlas/hold
+import atlas/drill
+import atlas/settings
+import daemon github.com/cevr/ergo/modules/atlas/serve
+import exec
+import fs
+import github.com/cevr/ergo/modules/atlas/api
+import github.com/cevr/ergo/modules/atlas/api/serve
+import github.com/cevr/ergo/modules/atlas/cutover
+import github.com/cevr/ergo/modules/atlas/memory
+import github.com/cevr/ergo/modules/atlas/providers/direct
+import github.com/cevr/ergo/modules/atlas/refusal
+import github.com/cevr/ergo/modules/atlas/sqlite
+import github.com/cevr/ergo/modules/atlas/termstatus
+import github.com/cevr/ergo/modules/atlas/unitrun
+import github.com/cevr/ergo/modules/atlas/unitrun/host
+import http
+import io
+import net
+import os
+import queue
+import scope
+import signal
+import slices
+import sync
+import task
+import time
+
+func serveLimits() http.Limits {
+	http.Limits{
+		MaxBodyBytes:      1048576,
+		MaxHeaderBytes:    65536,
+		IdleTimeout:       30s,
+		ReadHeaderTimeout: 5s,
+		ReadBodyTimeout:   15s,
+	}
+}
+
+func daemonFailed(e daemon.ServeError) os.Exit {
+	failExit(1, "atlas serve: \(daemon.DescribeServeError(e))")
+}
+
+func terminalProbe() string  { "echo atlas-probe-$((6*7))" }
+func terminalAnswer() string { "atlas-probe-42" }
+
+type servingDaemon {
+	Srv       serve.AtlasServer,
+	Store     sqlite.Store,
+	Epoch     int,
+	Me        cutover.LeaseOwner,
+	Committed bool,
+	Lease     daemon.LeaseState,
+	NowMs     int64,
+	Control   string,
+	Spoil     bool,
+	Term      rexTerm,
+}
+
+func probeTerminals(children []daemon.TerminalChild) fails os.Exit needs os.Ambient | io.Console {
+	let out = io.NewHost()
+	for c in children {
+		let answered = daemon.AskTerminal(c.Terminal, terminalProbe(), terminalAnswer()) catch {
+		case daemon.ServeError as e:
+			return daemonFailed(e)
+		}
+		if answered {
+			out.Println("terminal answered: \(terminalAnswer())")
+		} else {
+			out.Println("terminal ended before it answered")
+		}
+	}
+}
+
+type terminalHolder {
+	Epoch     int,
+	Me        cutover.LeaseOwner,
+	Committed bool,
+}
+
+func holderOf(d servingDaemon) terminalHolder {
+	terminalHolder{Epoch: d.Epoch, Me: d.Me, Committed: d.Committed}
+}
+
+func endTerminals(d terminalHolder, owner cutover.LeaseOwner, children own []daemon.TerminalChild) fails os.Exit needs os.Ambient | io.Console {
+	let out = io.NewHost()
+	let sessions = exec.NewHost()
+	let mut cur = children
+	for cur.Len() > 0 {
+		let (c, rest) = slices.Take(cur, 0)
+		cur = rest
+		let observed = daemon.EndTerminal(sessions, c, owner, d.Me, d.Committed) catch {
+		case daemon.ServeError as e:
+			return daemonFailed(e)
+		}
+		if observed {
+			out.Println("terminal exited, observed once by epoch=\(d.Epoch)")
+		}
+	}
+}
+
+type successorCame { Conn net.UnixConn }
+
+type waitFailed { Reason string }
+
+type waitStopped { Kind signal.Stop }
+
+type waitOutcome = successorCame | waitFailed | waitStopped
+
+func awaitAt(ctl net.UnixListener) waitOutcome {
+	let conn = daemon.AwaitSuccessor(ctl) catch {
+	case daemon.ServeError as e:
+		return waitFailed{Reason: daemon.DescribeServeError(e)}
+	}
+	successorCame{Conn: conn}
+}
+
+func waitInterrupted(k signal.Stop) waitOutcome {
+	if k == signal.User1 {
+		return waitFailed{Reason: "cancelled by a second SIGUSR1"}
+	}
+	waitStopped{Kind: k}
+}
+
+func handOverTo(conn own net.UnixConn, offer own daemon.Handover, quiesce func()) (bool, string) {
+	let ack = daemon.OfferSockets(conn, offer, quiesce) catch {
+	case daemon.ServeError as e:
+		return (false, daemon.DescribeServeError(e))
+	}
+	(true, ack)
+}
+
+func serveUntilSignal(d servingDaemon, world daemon.HandoverWorld, ln own net.Listener, ctl own net.UnixListener, children own []daemon.TerminalChild) fails os.Exit needs os.Ambient | io.Console | go.Foreign {
+	let stops = signal.Watch([]signal.Stop{signal.Interrupt, signal.Terminate, signal.User1})
+	scope.OnExit() { signal.Unwatch(stops) }
+	with context { time.Scheduler: time.NewLiveScheduler() } {
+		try serveRound(d, world, stops, ln, ctl, children)
+	}
+}
+
+// worker is the daemon's worker: a task that does the ledger's open work (resumed at its start, so a restart or a take-over goes on with it) and then waits for the bell an Api call or a hold's release rings, or for the earliest timer the ledger holds (a lease's end, a pool limit's end) to come due; Stop has it end after the act it is in, never in one, and waits for that.
+type worker {
+	stopping sync.Ref[bool],
+	ended    queue.Queue[int],
+	units    host.Host,
+}
+
+func newWorker(h host.Host) worker { worker{stopping: sync.NewRef(false), ended: queue.New[int](1), units: h} }
+
+func runWorker(store memory.Store, w worker, term rexTerm, epoch int) needs io.Console | os.Ambient | time.Scheduler {
+	let h = w.units
+	let out = io.NewHost()
+	let shown = sync.NewRef(termstatus.NewWatch())
+	for !w.stopping.Get() {
+		let lines = host.WorkPass(store, h, w.stopping, func(s host.Saw) { showSaw(term, store, shown, epoch, s) }) catch {
+		case unitrun.UnitFailed as f:
+			[]string{"failed: \(f.Reason)"}
+		}
+		for _, l in lines {
+			out.Println("work: \(l)")
+		}
+		if !w.stopping.Get() {
+			host.WaitFor(h, store)
+		}
+	}
+	w.ended.Push(0) catch {
+	case queue.Closed:
+	}
+}
+
+func stopWorker(w worker) {
+	if w.stopping.Get() {
+		return
+	}
+	w.stopping.Set(true)
+	host.Ring(w.units)
+	let _ = w.ended.Pop() catch {
+	case queue.Closed:
+		0
+	}
+}
+
+func serveRound(d servingDaemon, world daemon.HandoverWorld, stops signal.Watched, ln own net.Listener, ctl own net.UnixListener, children own []daemon.TerminalChild) fails os.Exit needs os.Ambient | io.Console | go.Foreign | time.Scheduler {
+	let out = io.NewHost()
+	let server = task.Go() {
+		http.Serve(ln, serveLimits(), func(req http.Request) http.Response needs http.Streaming { serve.HandleHTTP(d.Srv, req) }) catch {
+		case http.InvalidLimits:
+		}
+	}
+	let work = newWorker(api.UnitsOf(d.Srv.Service))
+	let working = task.Go() { runWorker(d.Store, work, d.Term, d.Epoch) }
+	scope.OnExit() { working.Stop() }
+	let sig = stops.Next()
+	if sig != signal.User1 {
+		tellEnd(d.Term, termstatus.EndOf(sig))
+		server.Stop()
+		let holder = holderOf(d)
+		try endTerminals(holder, d.Me, children)
+		return os.Exit{Code: signal.StatusOf(sig), Message: ""}
+	}
+	out.Println("cutover requested")
+	let keep = ln.DupFD() catch {
+	case net.Failed, net.Unsupported:
+		server.Stop()
+		return failExit(1, "atlas serve: cannot keep a rollback copy of the listener")
+	}
+	let offer = daemon.PrepareHandover(net.NewHost(), ln, ctl, "atlas-handover epoch=\(d.Epoch)", children) catch {
+	case daemon.ServeError as e:
+		server.Stop()
+		keep.Close()
+		return daemonFailed(e)
+	}
+	let written = stepWorld(world, drill.BeforeImage())
+	let offered = offerWithImage(offer, written, d.Control, d.Spoil)
+	let first = queue.New[waitOutcome](2)
+	let waiting = task.Go() {
+		first.Push(awaitAt(ctl)) catch {
+		case queue.Closed:
+		}
+	}
+	let interrupting = task.Go() {
+		first.Push(waitInterrupted(stops.Next())) catch {
+		case queue.Closed:
+		}
+	}
+	let outcome = first.Pop() catch {
+	case queue.Closed:
+		waitFailed{Reason: "the wait for a successor closed"}
+	}
+	waiting.Stop()
+	interrupting.Stop()
+	let mut reason = ""
+	match outcome {
+	case waitStopped as st:
+		tellEnd(d.Term, termstatus.EndOf(st.Kind))
+		daemon.DropHandover(offered)
+		server.Stop()
+		keep.Close()
+		try endTerminals(holderOf(d), d.Me, children)
+		return os.Exit{Code: signal.StatusOf(st.Kind), Message: ""}
+	case waitFailed as f:
+		daemon.DropHandover(offered)
+		reason = f.Reason
+	case successorCame{Conn: conn}:
+		let (handed, said) = handOverTo(conn, offered, func() {
+			server.Stop()
+			stopWorker(work)
+		})
+		if handed {
+			keep.Close()
+			out.Println("handed over: \(said)")
+			tellEnd(d.Term, termstatus.HandedOver)
+			ctl.SetUnlinkOnClose(false)
+			out.Println("old write fenced: \(daemon.OldWriteFenced(d.Store, d.Lease, d.NowMs))")
+			try endTerminals(holderOf(d), cutover.OwnerNew, children)
+			return
+		}
+		reason = said
+	}
+	server.Stop()
+	stopWorker(work)
+	out.Println("rolled back: \(reason)")
+	tellDaemonRefusal(d.Srv, refusal.DeclinedCutover, "the cutover was declined, epoch=\(d.Epoch) keeps serving: \(reason)")
+	let again = daemon.RollBackListener(keep) catch {
+	case daemon.ServeError as e:
+		return daemonFailed(e)
+	}
+	out.Println("serving epoch=\(d.Epoch) again")
+	tellServing(d.Term, d.Epoch, again.Addr())
+	try probeTerminals(children)
+	let back = stepWorld(written, []daemon.HandoverAct{daemon.AbortNewBeforeCommit})
+	try serveRound(d, back, stops, again, ctl, children)
+}
+
+func startTerminal(program string) daemon.TerminalChild fails os.Exit needs os.Ambient {
+	let sessions = exec.NewHost()
+	let tty = sessions.OpenPTY() catch {
+	case exec.Failed as e:
+		return failExit(1, "atlas serve: terminal: \(e.Reason)")
+	case exec.Denied, exec.Unsupported:
+		return failExit(1, "atlas serve: terminal refused")
+	}
+	let proc = sessions.SpawnWithPTY(exec.New(program, []string{}), tty) catch {
+	case exec.NotFound as e:
+		tty.Close()
+		return failExit(1, "atlas serve: terminal program not found: \(e.Name)")
+	case exec.Failed as e:
+		tty.Close()
+		return failExit(1, "atlas serve: terminal program: \(e.Reason)")
+	case exec.Denied, exec.Unsupported:
+		tty.Close()
+		return failExit(1, "atlas serve: terminal program refused")
+	}
+	daemon.TerminalChild{Terminal: tty, Proc: proc}
+}
+
+func nextEpoch(store sqlite.Store) int fails os.Exit needs go.Foreign {
+	daemon.NextBootEpoch(store, daemon.DefaultDaemonConfig("atlas-local", 1).LeaseID) catch {
+	case daemon.ServeError as e:
+		return daemonFailed(e)
+	}
+}
+
+func runControlDaemon(srv serve.AtlasServer, store sqlite.Store, addr string, mode serveControl, nowMs int64, term rexTerm) fails os.Exit needs os.Ambient | io.Console | go.Foreign {
+	serve.ValidateBindAddr(addr) catch {
+	case serve.BindRefused as e:
+		return failExit(2, "atlas serve: \(e.Reason)")
+	}
+	let out = io.NewHost()
+	let epoch = try nextEpoch(store)
+	let boot = daemon.BootReconcileDaemon(store, daemon.DefaultDaemonConfig("atlas-local", epoch), nowMs, "boot:\(epoch)") catch {
+	case daemon.ServeError as e:
+		return daemonFailed(e)
+	}
+	let host = fs.NewHost()
+	let _ = with context { fs.Files: host, fs.Writes: host } {
+		direct.FinishRunRemovals(store, nowMs) catch {
+		case memory.StoreFailed as f:
+			return failExit(1, "atlas serve: finishing run removals: \(f.Reason)")
+		case memory.InvalidInput as f:
+			return failExit(1, "atlas serve: finishing run removals: \(f.Reason)")
+		}
+	}
+	let ln = http.Listen(addr) catch {
+	case http.ListenFailed as e:
+		return failExit(1, "atlas serve: listen \(e.Addr) failed: \(e.Reason)")
+	}
+	let ctl = net.NewHost().ListenUnix(mode.Control) catch {
+	case net.ListenFailed as e:
+		return failExit(1, "atlas serve: control socket: \(e.Reason)")
+	case net.Denied, net.Unsupported:
+		return failExit(1, "atlas serve: control socket refused")
+	}
+	let mut children = []daemon.TerminalChild{}
+	if mode.Terminal != "" {
+		children = children.Append(try startTerminal(mode.Terminal))
+		out.Println("terminal started")
+	}
+	out.Println("addr \(ln.Addr())")
+	out.Println("serving epoch=\(epoch)")
+	tellServing(term, epoch, ln.Addr())
+	let d = servingDaemon{Srv: srv, Store: store, Epoch: epoch, Me: cutover.OwnerOld, Committed: false, Lease: boot.Lease, NowMs: nowMs, Control: mode.Control, Spoil: mode.SpoilImage, Term: term}
+	try serveUntilSignal(d, daemon.FirstHandoverWorld(), ln, ctl, children)
+}
+
+func leaveBeforeCommit(ln own net.Listener, ctl own net.UnixListener, children own []daemon.TerminalChild, conn own net.UnixConn, said string) fails os.Exit needs os.Ambient | io.Console {
+	ctl.SetUnlinkOnClose(false)
+	ln.Close()
+	conn.Close()
+	io.NewHost().Println(said)
+	try endTerminals(terminalHolder{Epoch: 0, Me: cutover.OwnerNew, Committed: false}, cutover.OwnerOld, children)
+}
+
+func afterCutover(done daemon.HandoverWorld) daemon.HandoverWorld { daemon.HandoverWorld{..daemon.FirstHandoverWorld(), CutoversDone: done.CutoversDone} }
+
+func runTakeOver(srv serve.AtlasServer, store sqlite.Store, mode serveTakeOver, nowMs int64, term rexTerm) fails os.Exit needs os.Ambient | io.Console | go.Foreign {
+	let out = io.NewHost()
+	out.Println("waiting for the handover")
+	let taken = with context { net.UnixNetwork: net.NewHost() } {
+		daemon.TakeSockets(mode.Control, exec.NewHost())
+	} catch {
+	case daemon.ServeError as e:
+		return daemonFailed(e)
+	}
+	out.Println("addr \(taken.Listener.Addr())")
+	out.Println("adopted: \(taken.Manifest) terminals=\(taken.Children.Len())")
+	match taken {
+	case daemon.TakenSockets{Listener: ln, Control: ctl, Children: children, Conn: conn, Manifest: _, Image: image}:
+		if mode.Abort {
+			net.CloseAll(image)
+			try leaveBeforeCommit(ln, ctl, children, conn, "aborted before commit")
+			return
+		}
+		let (read, w) = readSentImage(image)
+		match read {
+		case daemon.ImageRefused as r:
+			let said = "declined the cutover: the image was refused (\(r.Reason))"
+			tellDaemonRefusal(srv, refusal.RefusedImage, "the successor refused the state image: \(r.Reason)")
+			try leaveBeforeCommit(ln, ctl, children, conn, said)
+			return failExit(1, "atlas serve: declined the cutover: \(r.Reason)")
+		case daemon.ImageMapped:
+		}
+		out.Println("resumed from the image: \(drill.Describe(w))")
+		let epoch = try nextEpoch(store)
+		let report = daemon.CommitTakeover(store, daemon.DefaultDaemonConfig("atlas-local", epoch), nowMs, daemon.AdoptedAll()) catch {
+		case daemon.ServeError as e:
+			return daemonFailed(e)
+		}
+		daemon.AckCommit(conn, epoch) catch {
+		case daemon.ServeError as e:
+			return daemonFailed(e)
+		}
+		out.Println("serving epoch=\(epoch)")
+		tellServing(term, epoch, ln.Addr())
+		let done = drill.Continue(w, drill.AfterImage()) catch {
+		case drill.DrillFailed as e:
+			return failExit(1, "atlas serve: \(e.Stage): \(e.Reason)")
+		}
+		out.Println("handover machine: \(drill.Describe(done))")
+		try probeTerminals(children)
+		let d = servingDaemon{Srv: srv, Store: store, Epoch: epoch, Me: cutover.OwnerNew, Committed: true, Lease: report.Lease, NowMs: nowMs, Control: mode.Control, Spoil: false, Term: term}
+		let world = afterCutover(done)
+		try serveUntilSignal(d, world, ln, ctl, children)
+	}
+}
+
+// tellDaemonRefusal records one notice of a refusal of the daemon itself (a declined cutover, a refused state image) on srv's desk, addressed to the owner, its orchestrator, and says which.
+func tellDaemonRefusal(srv serve.AtlasServer, kind refusal.RefusalKind, text string) needs os.Ambient | io.Console {
+	let out = io.NewHost()
+	let id = refusal.Tell(api.DeskOf(srv.Service), "atlas-local", refusal.Owner(), kind, text) catch {
+	case refusal.Untold as e:
+		out.Println("untold: \(e.Reason)")
+		return
+	}
+	out.Println("told: \(id) (\(refusal.KindName(kind))) to \(refusal.Owner())")
+}
+
+// refuseWhileHeld ends command with exit 3 when the owner holds atlas down: no starter starts while the hold is set, and only the owner's release lifts it.
+func refuseWhileHeld(store sqlite.Store, starter hold.Starter, command string) fails os.Exit needs go.Foreign {
+	hold.MayStart(store, starter) catch {
+	case hold.HeldDown as h:
+		return failExit(3, "atlas \(command): \(hold.Describe(h))")
+	case memory.StoreFailed as e:
+		return failExit(1, "atlas \(command): the owner's hold: \(e.Reason)")
+	}
+}
+
+func runServe(plain serve.AtlasServer, store sqlite.Store, parsed settings.ParsedArgs, nowFn own func() int64) fails os.Exit needs os.Ambient | io.Console | go.Foreign {
+	let mode = parseServeMode(parsed.Rest) catch {
+	case settings.ConfigError as e:
+		return failExit(2, "atlas serve: \(e.Field): \(e.Reason)")
+	}
+	let starter = match mode {
+	case serveTakeOver:
+		hold.StartTakeOver
+	case servePlain, serveControl:
+		hold.StartServe
+	}
+	try refuseWhileHeld(store, starter, "serve")
+	let control = match mode {
+	case serveTakeOver as t:
+		t.Control
+	case serveControl as c:
+		c.Control
+	case servePlain:
+		""
+	}
+	let term = openRexTerm(parsed, control, nowFn)
+	let desk = refusal.OpenWatchedDesk(store, nowFn(), termstatus.DeskBoard{term.Board}) catch {
+	case memory.StoreFailed as e:
+		return failExit(1, "atlas serve: the refusal desk: \(e.Reason)")
+	}
+	let srv = serve.AtlasServer{..plain, Service: api.WithDesk(plain.Service, desk)}
+	match mode {
+	case servePlain:
+		try runServeHTTP(srv, parsed.HTTPAddr)
+	case serveControl as c:
+		try runControlDaemon(srv, store, parsed.HTTPAddr, c, nowFn(), term)
+	case serveTakeOver as t:
+		try runTakeOver(srv, store, t, nowFn(), term)
+	}
+}
+
+type servePlain {}
+
+type serveControl {
+	Control    string,
+	Terminal   string,
+	SpoilImage bool,
+}
+
+type serveTakeOver {
+	Control string,
+	Abort   bool,
+}
+
+type serveMode = servePlain | serveControl | serveTakeOver
+
+func flagValue(rest []string, at int, name string) string fails settings.ConfigError {
+	if at+1 >= rest.Len() || rest[at+1] == "" {
+		return settings.ConfigError{Field: name, Reason: "missing value after \(name)"}
+	}
+	rest[at+1]
+}
+
+func parseServeMode(rest []string) serveMode fails settings.ConfigError {
+	let mut control = ""
+	let mut terminal = ""
+	let mut takeOver = ""
+	let mut abort = false
+	let mut spoil = false
+	let mut i = 0
+	for i < rest.Len() {
+		match rest[i] {
+		case "--control":
+			control = try flagValue(rest, i, "--control")
+			i = i + 2
+		case "--pty":
+			terminal = try flagValue(rest, i, "--pty")
+			i = i + 2
+		case "--take-over":
+			takeOver = try flagValue(rest, i, "--take-over")
+			i = i + 2
+		case "--abort":
+			abort = true
+			i = i + 1
+		case "--spoil-image":
+			spoil = true
+			i = i + 1
+		case "--json":
+			i = i + 1
+		case _:
+			return settings.ConfigError{Field: rest[i], Reason: "unknown serve flag"}
+		}
+	}
+	if takeOver != "" {
+		if control != "" || terminal != "" || spoil {
+			return settings.ConfigError{Field: "--take-over", Reason: "a successor takes its control socket and terminals from its predecessor"}
+		}
+		return serveTakeOver{Control: takeOver, Abort: abort}
+	}
+	if abort {
+		return settings.ConfigError{Field: "--abort", Reason: "only a successor (--take-over) aborts"}
+	}
+	if control != "" {
+		return serveControl{Control: control, Terminal: terminal, SpoilImage: spoil}
+	}
+	if spoil {
+		return settings.ConfigError{Field: "--spoil-image", Reason: "only a daemon with --control writes an image"}
+	}
+	if terminal != "" {
+		return settings.ConfigError{Field: "--pty", Reason: "a terminal child needs --control, to be handed over"}
+	}
+	servePlain
+}
+
+func serveCommand() Command {
+	Command{
+		Name:  "serve",
+		Usage: "atlas [--store PATH] serve [--http ADDR] [--control CONTROL [--pty PROGRAM] [--spoil-image] | --take-over CONTROL [--abort]]",
+		Help:  "serves HTTP (/healthz, /wellness, /host/capacity, /rpc/<Operation>, the per-thread /mcp with SHA-256 bearer auth). With --control it listens on the Unix socket CONTROL and runs PROGRAM on a pseudo-terminal; on SIGUSR1 it waits for a successor on CONTROL (SIGINT/SIGTERM or a second SIGUSR1 cancel the wait), writes its handover machine's state image to CONTROL.image, and hands over the listener, CONTROL, the terminal's master and the image (--spoil-image flips the image's last byte first). If the successor ends before the commit, it rolls back and still owns the terminal. --take-over dials CONTROL, adopts the sockets and terminals, maps the image and resumes from it (a refused image declines the cutover), commits the lease at the next epoch and serves on the same port; --abort ends before the commit.",
+		Run:   func(e Env) fails os.Exit needs os.Ambient | io.Console | go.Foreign {
+			try runServe(e.Srv, e.Store, e.Parsed, e.Now)
+		},
+	}
+}

@@ -1,0 +1,4 @@
+
+func pass[E](e E) needs E { } // want S108
+
+func main() {}

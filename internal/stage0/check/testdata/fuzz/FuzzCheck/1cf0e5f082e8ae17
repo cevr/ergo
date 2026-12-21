@@ -1,0 +1,2 @@
+go test fuzz v1
+string("import a0000000\ntype OrderNotFound { A g }\ntype g[A] { A(A) fails OrderNotFound }\n")

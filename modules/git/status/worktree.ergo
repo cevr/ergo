@@ -1,0 +1,420 @@
+import filepath
+import fs
+import option
+import slices
+import strings
+import github.com/cevr/ergo/modules/git/index
+import github.com/cevr/ergo/modules/git/oid
+import github.com/cevr/ergo/modules/git/tree
+
+// WorktreeSnap is a snapshot of one working-tree path used for racy-git stat
+// verification and worktree-to-index comparison.
+type WorktreeSnap {
+	Exists    bool,
+	IsDir     bool,
+	IsSymlink bool,
+	Mode      uint32,
+	Size      int,
+	MTime     option.Option[StatTime],
+	Content   []byte,
+}
+
+// WorktreeChange describes one working-tree difference relative to the index.
+type WorktreeChange {
+	Path     string,
+	WorkCode string,
+	ModeWork option.Option[tree.Mode],
+}
+
+func isStrictlyOlder(a StatTime, b StatTime) bool {
+	a.Sec < b.Sec || (a.Sec == b.Sec && a.Nsec < b.Nsec)
+}
+
+// IsStatCacheClean reports whether an index entry's stat cache proves the
+// working-tree file is unmodified without re-hashing. Equal or newer mtimes
+// relative to indexMTime are racy and MUST return false.
+func IsStatCacheClean(entry index.Entry, snap WorktreeSnap, indexMTime option.Option[StatTime]) bool {
+	if !snap.Exists || snap.IsDir {
+		return false
+	}
+	if uint32(snap.Size) != entry.FileSize || snap.Mode != entry.Mode {
+		return false
+	}
+	let wm = match snap.MTime {
+	case option.Some[StatTime] as t:
+		t.Value
+	case option.None:
+		return false
+	}
+	let im = match indexMTime {
+	case option.Some[StatTime] as t:
+		t.Value
+	case option.None:
+		return false
+	}
+	if wm.Sec != entry.MTimeSec || wm.Nsec != entry.MTimeNsec {
+		return false
+	}
+	wm.isStrictlyOlder(im)
+}
+
+// CheckEntryAgainstSnap compares a single stage-0 index entry against a
+// working-tree snapshot, enforcing racy-git re-hashing and symlink/mode checks.
+func CheckEntryAgainstSnap(format oid.Format, entry index.Entry, snap WorktreeSnap, indexMTime option.Option[StatTime], subPolicy SubmodulePolicy) option.Option[WorktreeChange] fails StatusError {
+	if entry.SkipWorktree {
+		return option.None
+	}
+	if entry.IntentToAdd {
+		if !snap.Exists {
+			return option.Some[WorktreeChange]{Value: WorktreeChange{Path: entry.Path, WorkCode: "D", ModeWork: option.None}}
+		}
+		return option.Some[WorktreeChange]{Value: WorktreeChange{Path: entry.Path, WorkCode: "A", ModeWork: tree.ModeOfIndex(snap.Mode)}}
+	}
+	if entry.Mode == index.ModeGitlink {
+		match subPolicy {
+		case IgnoreSubmodulesAll:
+			return option.None
+		case IgnoreSubmodulesNone, IgnoreSubmodulesDirty:
+			if !snap.Exists {
+				return option.Some[WorktreeChange]{Value: WorktreeChange{Path: entry.Path, WorkCode: "D", ModeWork: option.None}}
+			}
+			if !snap.IsDir {
+				return option.Some[WorktreeChange]{Value: WorktreeChange{Path: entry.Path, WorkCode: "T", ModeWork: tree.ModeOfIndex(snap.Mode)}}
+			}
+			return option.None
+		}
+	}
+	if !snap.Exists || snap.IsDir {
+		return option.Some[WorktreeChange]{Value: WorktreeChange{Path: entry.Path, WorkCode: "D", ModeWork: option.None}}
+	}
+	let idxIsSym = entry.Mode == index.ModeSymlink
+	if idxIsSym != snap.IsSymlink {
+		return option.Some[WorktreeChange]{Value: WorktreeChange{Path: entry.Path, WorkCode: "T", ModeWork: tree.ModeOfIndex(snap.Mode)}}
+	}
+	if IsStatCacheClean(entry, snap, indexMTime) {
+		return option.None
+	}
+	if snap.Mode != entry.Mode {
+		return option.Some[WorktreeChange]{Value: WorktreeChange{Path: entry.Path, WorkCode: "M", ModeWork: tree.ModeOfIndex(snap.Mode)}}
+	}
+	let wtOid = format.HashObject(oid.Blob, snap.Content) catch {
+	case oid.Collision as c:
+		return StatusError{Op: "hash-worktree", Detail: "sha1 collision: " + c.Digest}
+	}
+	if !wtOid.Equal(entry.OID) {
+		return option.Some[WorktreeChange]{Value: WorktreeChange{Path: entry.Path, WorkCode: "M", ModeWork: tree.ModeOfIndex(snap.Mode)}}
+	}
+	option.None
+}
+
+func readWorktreeSnap(host fs.Host, workTree string, relPath string) WorktreeSnap fails StatusError {
+	let absPath = filepath.Join([]string{workTree, relPath})
+	let isLink = host.IsLink(absPath) catch {
+	case fs.NotFound:
+		return WorktreeSnap{Exists: false, IsDir: false, IsSymlink: false, Mode: uint32(0), Size: 0, MTime: option.None, Content: []byte{}}
+	case fs.Denied as e:
+		return StatusError{Op: "islink", Detail: e.Path}
+	case fs.Failed as e:
+		return StatusError{Op: "islink", Detail: e.Reason}
+	}
+	if isLink {
+		let target = host.Readlink(absPath) catch {
+		case fs.NotFound:
+			return WorktreeSnap{Exists: false, IsDir: false, IsSymlink: false, Mode: uint32(0), Size: 0, MTime: option.None, Content: []byte{}}
+		case fs.Denied as e:
+			return StatusError{Op: "readlink", Detail: e.Path}
+		case fs.Failed as e:
+			return StatusError{Op: "readlink", Detail: e.Reason}
+		}
+		let tb = target.Bytes()
+		return WorktreeSnap{
+			Exists:    true,
+			IsDir:     false,
+			IsSymlink: true,
+			Mode:      index.ModeSymlink,
+			Size:      tb.Len(),
+			MTime:     option.None,
+			Content:   tb,
+		}
+	}
+	let info = host.Lstat(absPath) catch {
+	case fs.NotFound:
+		return WorktreeSnap{Exists: false, IsDir: false, IsSymlink: false, Mode: uint32(0), Size: 0, MTime: option.None, Content: []byte{}}
+	case fs.Denied as e:
+		return StatusError{Op: "lstat", Detail: e.Path}
+	case fs.Failed as e:
+		return StatusError{Op: "lstat", Detail: e.Reason}
+	}
+	if info.Dir {
+		return WorktreeSnap{
+			Exists:    true,
+			IsDir:     true,
+			IsSymlink: false,
+			Mode:      index.ModeSparseDir,
+			Size:      0,
+			MTime:     option.None,
+			Content:   []byte{},
+		}
+	}
+	let raw = host.ReadFile(absPath) catch {
+	case fs.NotFound:
+		return WorktreeSnap{Exists: false, IsDir: false, IsSymlink: false, Mode: uint32(0), Size: 0, MTime: option.None, Content: []byte{}}
+	case fs.Denied as e:
+		return StatusError{Op: "read-worktree", Detail: e.Path}
+	case fs.Failed as e:
+		return StatusError{Op: "read-worktree", Detail: e.Reason}
+	}
+	let mode = if (info.Perm & 64) != 0 { index.ModeExecutable } else { index.ModeRegular }
+	let bs = raw.Bytes()
+	WorktreeSnap{
+		Exists:    true,
+		IsDir:     false,
+		IsSymlink: false,
+		Mode:      mode,
+		Size:      bs.Len(),
+		MTime:     option.None,
+		Content:   bs,
+	}
+}
+
+// DiffIndexToWorktree compares all stage-0 entries in idx against the on-disk
+// working tree at workTree via host.
+func DiffIndexToWorktree(format oid.Format, workTree string, idx index.Index, subPolicy SubmodulePolicy, host fs.Host) Map[string, WorktreeChange] fails StatusError {
+	let mut out = Map[string, WorktreeChange]{}
+	for e in idx.Entries() {
+		if e.Stage != 0 {
+			continue
+		}
+		let snap = try readWorktreeSnap(host, workTree, e.Path)
+		match try CheckEntryAgainstSnap(format, e, snap, option.None, subPolicy) {
+		case option.Some[WorktreeChange] as ch:
+			out[e.Path] = ch.Value
+		case option.None:
+		}
+	}
+	out
+}
+
+func conflictCodes(has1 bool, has2 bool, has3 bool) (string, string) {
+	if !has1 && has2 && has3 {
+		return ("A", "A")
+	}
+	if has1 && !has2 && !has3 {
+		return ("D", "D")
+	}
+	if has1 && has2 && !has3 {
+		return ("U", "D")
+	}
+	if has1 && !has2 && has3 {
+		return ("D", "U")
+	}
+	if !has1 && has2 && !has3 {
+		return ("A", "U")
+	}
+	if !has1 && !has2 && has3 {
+		return ("U", "A")
+	}
+	("U", "U")
+}
+
+func loadIgnoreFile(host fs.Host, path string, baseDir string) []IgnoreRule {
+	let raw = host.ReadFile(path) catch {
+	case fs.NotFound, fs.Denied, fs.Failed:
+		return []IgnoreRule{}
+	}
+	ParseGitignore(baseDir, raw)
+}
+
+func appendRules(base []IgnoreRule, extra []IgnoreRule) []IgnoreRule {
+	if extra.Len() == 0 {
+		return base
+	}
+	let mut out = slices.WithCapacity[IgnoreRule](base.Len() + extra.Len())
+	for r in base {
+		out = out.Append(r)
+	}
+	for r in extra {
+		out = out.Append(r)
+	}
+	out
+}
+
+func dirHasNonIgnoredFile(host fs.Host, workTree string, relDir string, rules []IgnoreRule) bool {
+	let absDir = filepath.Join([]string{workTree, relDir})
+	let curRules = appendRules(rules, loadIgnoreFile(host, filepath.Join([]string{absDir, ".gitignore"}), relDir))
+	let names = host.ReadDir(absDir) catch {
+	case fs.NotFound, fs.Denied, fs.Failed:
+		return false
+	}
+	for name in names {
+		if name == ".git" {
+			continue
+		}
+		let childRel = relDir + "/" + name
+		let childAbs = filepath.Join([]string{absDir, name})
+		let isLink = host.IsLink(childAbs) catch {
+		case fs.NotFound, fs.Denied, fs.Failed:
+			false
+		}
+		let mut isDir = false
+		if !isLink {
+			let info = host.Lstat(childAbs) catch {
+			case fs.NotFound, fs.Denied, fs.Failed:
+				fs.Info{Name: "", Size: 0, Dir: false, Perm: 0}
+			}
+			isDir = info.Dir
+		}
+		if MatchIgnored(curRules, childRel, isDir) {
+			continue
+		}
+		if isDir {
+			if dirHasNonIgnoredFile(host, workTree, childRel, curRules) {
+				return true
+			}
+		} else {
+			return true
+		}
+	}
+	false
+}
+
+func collectUntrackedRec(host fs.Host, workTree string, relDir string, rules []IgnoreRule, trackedFiles Map[string, bool], trackedDirs Map[string, bool], opts StatusOptions, acc []Entry) []Entry fails StatusError {
+	let absDir = if relDir == "" { workTree } else { filepath.Join([]string{workTree, relDir}) }
+	let curRules = appendRules(rules, loadIgnoreFile(host, filepath.Join([]string{absDir, ".gitignore"}), relDir))
+	let names = host.ReadDir(absDir) catch {
+	case fs.NotFound:
+		return acc
+	case fs.Denied as e:
+		return StatusError{Op: "readdir-worktree", Detail: e.Path}
+	case fs.Failed as e:
+		return StatusError{Op: "readdir-worktree", Detail: e.Reason}
+	}
+	let mut out = acc
+	for name in names {
+		if name == ".git" {
+			continue
+		}
+		let rel = if relDir == "" { name } else { relDir + "/" + name }
+		let abs = filepath.Join([]string{absDir, name})
+		let isLink = host.IsLink(abs) catch {
+		case fs.NotFound:
+			continue
+		case fs.Denied as e:
+			return StatusError{Op: "islink-walk", Detail: e.Path}
+		case fs.Failed as e:
+			return StatusError{Op: "islink-walk", Detail: e.Reason}
+		}
+		let mut isDir = false
+		if !isLink {
+			let info = host.Lstat(abs) catch {
+			case fs.NotFound:
+				continue
+			case fs.Denied as e:
+				return StatusError{Op: "lstat-walk", Detail: e.Path}
+			case fs.Failed as e:
+				return StatusError{Op: "lstat-walk", Detail: e.Reason}
+			}
+			isDir = info.Dir
+		}
+		if isDir {
+			if trackedFiles.Get(rel) != option.None {
+				continue
+			}
+			if trackedDirs.Get(rel) != option.None {
+				out = try collectUntrackedRec(host, workTree, rel, curRules, trackedFiles, trackedDirs, opts, out)
+				continue
+			}
+			if MatchIgnored(curRules, rel, true) {
+				if opts.IncludeIgnored {
+					out = out.Append(Entry{
+						Path:        rel + "/",
+						OrigPath:    option.None,
+						IndexCode:   "!",
+						WorkCode:    "!",
+						RenameScore: 0,
+						ModeHead:    option.None,
+						ModeIndex:   option.None,
+						ModeWork:    option.None,
+						OIDHead:     option.None,
+						OIDIndex:    option.None,
+					})
+				}
+				continue
+			}
+			match opts.Untracked {
+			case UntrackedNo:
+			case UntrackedNormal:
+				if dirHasNonIgnoredFile(host, workTree, rel, curRules) {
+					out = out.Append(Entry{
+						Path:        rel + "/",
+						OrigPath:    option.None,
+						IndexCode:   "?",
+						WorkCode:    "?",
+						RenameScore: 0,
+						ModeHead:    option.None,
+						ModeIndex:   option.None,
+						ModeWork:    option.None,
+						OIDHead:     option.None,
+						OIDIndex:    option.None,
+					})
+				} else if opts.IncludeIgnored {
+					out = try collectUntrackedRec(host, workTree, rel, curRules, trackedFiles, trackedDirs, opts, out)
+				}
+			case UntrackedAll:
+				out = try collectUntrackedRec(host, workTree, rel, curRules, trackedFiles, trackedDirs, opts, out)
+			}
+		} else {
+			if trackedFiles.Get(rel) != option.None {
+				continue
+			}
+			if MatchIgnored(curRules, rel, false) {
+				if opts.IncludeIgnored {
+					out = out.Append(Entry{
+						Path:        rel,
+						OrigPath:    option.None,
+						IndexCode:   "!",
+						WorkCode:    "!",
+						RenameScore: 0,
+						ModeHead:    option.None,
+						ModeIndex:   option.None,
+						ModeWork:    option.None,
+						OIDHead:     option.None,
+						OIDIndex:    option.None,
+					})
+				}
+			} else {
+				match opts.Untracked {
+				case UntrackedNo:
+				case UntrackedNormal, UntrackedAll:
+					out = out.Append(Entry{
+						Path:        rel,
+						OrigPath:    option.None,
+						IndexCode:   "?",
+						WorkCode:    "?",
+						RenameScore: 0,
+						ModeHead:    option.None,
+						ModeIndex:   option.None,
+						ModeWork:    option.None,
+						OIDHead:     option.None,
+						OIDIndex:    option.None,
+					})
+				}
+			}
+		}
+	}
+	out
+}
+
+func collectAllRulesForPath(host fs.Host, gitDir string, commonDir string, workTree string, relPath string) []IgnoreRule {
+	let excludePath = filepath.Join([]string{commonDir, "info", "exclude"})
+	let mut rules = loadIgnoreFile(host, excludePath, "")
+	rules = appendRules(rules, loadIgnoreFile(host, filepath.Join([]string{workTree, ".gitignore"}), ""))
+	let parts = strings.Split(relPath, "/")
+	let mut dir = ""
+	for i in 0..parts.Len()-1 {
+		dir = if i == 0 { parts[i] } else { dir + "/" + parts[i] }
+		rules = appendRules(rules, loadIgnoreFile(host, filepath.Join([]string{workTree, dir, ".gitignore"}), dir))
+	}
+	let _ = gitDir
+	rules
+}

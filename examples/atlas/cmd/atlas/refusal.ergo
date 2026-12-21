@@ -1,0 +1,90 @@
+import github.com/cevr/ergo/modules/atlas/refusal
+import io
+import os
+import task
+
+func describeEnd(e refusal.HeldEnd) string {
+	match e {
+	case refusal.EndCancelled as c:
+		if c.Note == "" { "cancelled by \(c.By), never resumed" } else { "cancelled by \(c.By): \(c.Note), never resumed" }
+	case refusal.EndResumed as r:
+		"resumed on \(r.Model)"
+	}
+}
+
+func steerLine(desk refusal.Desk, id string, what string, s refusal.Steer) string {
+	refusal.SteerStart(desk, id, s) catch {
+	case refusal.NotHeld as n:
+		return "\(what) \(id): refused (\(n.Reason))"
+	}
+	"\(what) \(id): accepted"
+}
+
+func tellNotices(desk refusal.Desk, out func(line string)) {
+	for desk.Notices.Len() > 0 {
+		let n = desk.Notices.Pop()
+		out("notice to \(n.To): \(n.Text)")
+	}
+}
+
+func storyNow() int64 { int64(1764145200000) }
+
+func storyAsked() string { "claude-opus-4-1" }
+
+func heldStart(id string) refusal.Refusal {
+	refusal.Refusal{StartID: id, Session: "impl-1", Orchestrator: "root-1", Login: "L1", Asked: storyAsked(), Given: "", Reason: "usage limit", Evidence: refusal.Evidence{AtlasHold: false, Kind: "turn", Status: 429, ErrorType: "rate_limit_error", WindowRejected: false, PoolRejected: false, UntilMs: storyNow() + int64(6000000), HeaderNames: []string{"retry-after"}}}
+}
+
+func isHeld(a refusal.Answered) bool {
+	match a.Outcome {
+	case refusal.AnswerHeld:
+		true
+	case refusal.AnswerRefused:
+		false
+	}
+}
+
+func waitAndSteer(desk refusal.Desk, id string, steerer string, s refusal.Steer, out func(line string)) fails os.Exit {
+	let session = task.Go() { refusal.AwaitHeld(desk, id) }
+	out(steerLine(desk, id, steerer, s))
+	let end = session.Wait() catch {
+	case refusal.NotHeld as n:
+		return failExit(1, "atlas refusal-story: \(n.Reason)")
+	}
+	out("impl-1: \(id) \(describeEnd(end))")
+}
+
+func runRefusalStory() fails os.Exit needs os.Ambient | io.Console {
+	let out = io.NewHost()
+	let desk = refusal.NewDesk()
+	out.Println("impl-1 starts s1 asking claude-opus-4-1")
+	let held = refusal.Answer(desk, heldStart("s1"), storyNow())
+	out.Println("s1 held: \(isHeld(held))")
+	tellNotices(desk, out.Println)
+	try waitAndSteer(desk, "s1", "root-1 cancels", refusal.SteerCancel{By: "root-1"}, out.Println)
+	out.Println(steerLine(desk, "s1", "root-1 cancels again", refusal.SteerCancel{By: "root-1"}))
+	out.Println(steerLine(desk, "s1", "the hold ends for", refusal.HoldReleased))
+	out.Println("impl-1 starts s2 asking claude-opus-4-1")
+	let _ = refusal.Answer(desk, heldStart("s2"), storyNow())
+	tellNotices(desk, out.Println)
+	try waitAndSteer(desk, "s2", "owner moves to claude-haiku-4-5", refusal.SteerModel{By: "owner", Model: "claude-haiku-4-5"}, out.Println)
+	out.Println("impl-1 starts s3 asking claude-opus-4-1")
+	let _ = refusal.Answer(desk, heldStart("s3"), storyNow())
+	tellNotices(desk, out.Println)
+	try waitAndSteer(desk, "s3", "owner says not that to", refusal.SteerNotThat{By: "owner", Note: "do not wait for opus"}, out.Println)
+	out.Println("impl-1 starts s4 asking claude-opus-4-1")
+	let swapped = refusal.Answer(desk, refusal.Refusal{..heldStart("s4"), Given: "claude-sonnet-4-5", Reason: "provider offers another model"}, storyNow())
+	out.Println("s4 held: \(isHeld(swapped))")
+	tellNotices(desk, out.Println)
+}
+
+func refusalStoryCommand() Command {
+	Command{
+		Name:  "refusal-story",
+		Usage: "atlas refusal-story",
+		Help:  "plays a refusal: a start asks for one model, the provider gives another and holds it; its session and orchestrator each get one plain notice; the orchestrator cancels it from outside; the owner moves a second start to another model and says \"not that\" to a third; a fourth runs on a substituted model and both are told.",
+		Run:   func(e Env) fails os.Exit needs os.Ambient | io.Console | go.Foreign {
+			try runRefusalStory()
+		},
+	}
+}

@@ -1,0 +1,730 @@
+import option
+import os
+import sync
+
+// The native bodies of Pipe and of ExecOpenPipe and ExecReattachPipe live
+// over the pipe system calls: pipeOps are the raw primitives (open,
+// reattach, dup, read, write, close), each answering an errno as its
+// integer (0 for none), so the body maps a failure's reason with
+// os.ErrnoText as Go's exec does. The body is the one native body on both
+// routes: PipeViaAgreesWithGo gives it an in-memory store backed by
+// newMemBody and holds every step equal to Go's NewMemorySessions pipes.
+
+// pipeOps are the pipe primitives a pipeBody runs over: open allocates a
+// connected pair and gives its read and write descriptors; reattach
+// duplicates and adopts descriptor fd; dup duplicates one with
+// close-on-exec set; read gives the bytes ready on fd (at most max, 0
+// bytes with errno 0 at EOF); write gives the bytes written from data;
+// close closes fd. Each error is the syscall's errno.
+type pipeOps {
+	open     func() (int, int, int),
+	reattach func(int) (int, int),
+	dup      func(int) (int, int),
+	read     func(int, int) (string, int),
+	write    func(int, string) (int, int),
+	close    func(int) int,
+}
+
+// pipenativePipeState is one pipe handle: its descriptor (kept after
+// close, so Fd can report -1 without losing it) and whether it is closed.
+type pipenativePipeState { Fd int, Closed bool }
+
+// pipeBody is one owned stream descriptor over pipeOps, behind one
+// sync.Ref as handles of one Pipe share its state. Its operations give
+// what Go's Pipe gives: Fd is -1 once closed, Close is idempotent, and
+// DupFD, Read and Write fail "pipe is closed" once closed.
+type pipeBody { state sync.Ref[pipenativePipeState], ops pipeOps }
+
+// openPipeVia is ExecOpenPipe's native body over ops: a connected pipe
+// pair (read end, write end), failing with the errno's text when the
+// system call fails.
+func openPipeVia(ops pipeOps) (pipeBody, pipeBody) fails Failed | Unsupported {
+	let (rfd, wfd, e) = ops.open()
+	if e != 0 {
+		fail Failed{Name: "pipe", Reason: os.ErrnoText(e)}
+	}
+	(
+		pipeBody{state: sync.NewRef[pipenativePipeState](pipenativePipeState{Fd: rfd, Closed: false}), ops: ops},
+		pipeBody{state: sync.NewRef[pipenativePipeState](pipenativePipeState{Fd: wfd, Closed: false}), ops: ops},
+	)
+}
+
+// reattachPipeVia is ExecReattachPipe's native body over ops: duplicates
+// descriptor fd with close-on-exec set and wraps the copy in a Pipe,
+// failing with the errno's text when the system call refuses fd.
+func reattachPipeVia(ops pipeOps, fd int) pipeBody fails Failed | Unsupported {
+	let (nfd, e) = ops.reattach(fd)
+	if e != 0 {
+		fail Failed{Name: "pipe", Reason: os.ErrnoText(e)}
+	}
+	pipeBody{state: sync.NewRef[pipenativePipeState](pipenativePipeState{Fd: nfd, Closed: false}), ops: ops}
+}
+
+// Fd returns the underlying descriptor number, or -1 if closed.
+func Fd(p pipeBody) int {
+	let s = p.state.Get()
+	if s.Closed {
+		return -1
+	}
+	s.Fd
+}
+
+// DupFD duplicates the descriptor with close-on-exec set and returns the
+// raw integer descriptor for transfer across server replacement.
+func DupFD(p pipeBody) int fails Failed | Unsupported {
+	let s = p.state.Get()
+	if s.Closed {
+		fail Failed{Name: "pipe", Reason: "pipe is closed"}
+	}
+	let (nfd, e) = p.ops.dup(s.Fd)
+	if e != 0 {
+		fail Failed{Name: "pipe", Reason: os.ErrnoText(e)}
+	}
+	nfd
+}
+
+// Read reads available bytes from the descriptor, returning "" on EOF.
+func Read(p pipeBody) string fails Failed | Unsupported {
+	let s = p.state.Get()
+	if s.Closed {
+		fail Failed{Name: "pipe", Reason: "pipe is closed"}
+	}
+	let (text, e) = p.ops.read(s.Fd, 32768)
+	if e != 0 {
+		fail Failed{Name: "pipe", Reason: os.ErrnoText(e)}
+	}
+	text
+}
+
+// Write writes data completely to the descriptor.
+func Write(p pipeBody, data string) fails Failed | Unsupported {
+	let s = p.state.Get()
+	if s.Closed {
+		fail Failed{Name: "pipe", Reason: "pipe is closed"}
+	}
+	let mut remaining = data
+	for {
+		let (n, e) = p.ops.write(s.Fd, remaining)
+		if e != 0 {
+			fail Failed{Name: "pipe", Reason: os.ErrnoText(e)}
+		}
+		if n == 0 && remaining.Len() > 0 {
+			fail Failed{Name: "pipe", Reason: "short write"}
+		}
+		if n >= remaining.Len() {
+			return
+		}
+		remaining = remaining[n:remaining.Len()]
+	}
+}
+
+// Close releases p. A second Close does nothing.
+func Close(p pipeBody) {
+	let s = p.state.Get()
+	if s.Closed {
+		return
+	}
+	p.state.Set(pipenativePipeState{Fd: s.Fd, Closed: true})
+	let _ = p.ops.close(s.Fd)
+}
+
+// pipenativeMemErrno is the errno an in-memory pipe failure stands for: a
+// broken pipe's EPIPE, otherwise EBADF (a closed or wrong-end descriptor).
+func pipenativeMemErrno(f Failed) int {
+	match f.Reason {
+	case "broken pipe":
+		32
+	case _:
+		9
+	}
+}
+
+// pipenativeMemOps is pipeOps over the in-memory store b: memNewPipe for
+// open, memReattachPipe for both reattach and dup (it increments the
+// pipe's reference counts and allocates a new descriptor as Go's
+// dupPipeFD does), memPipeRead, memPipeWrite and memCloseFD. A failure
+// becomes its errno as pipenativeMemErrno spells it.
+func pipenativeMemOps(b memBody) pipeOps {
+	pipeOps{
+		open: func() (int, int, int) {
+			let (r, w) = memNewPipe(b)
+			(r, w, 0)
+		},
+		reattach: func(fd int) (int, int) {
+			let nfd = memReattachPipe(b, fd) catch {
+			case Failed as f:
+				return (-1, pipenativeMemErrno(f))
+			}
+			(nfd, 0)
+		},
+		dup: func(fd int) (int, int) {
+			let nfd = memReattachPipe(b, fd) catch {
+			case Failed as f:
+				return (-1, pipenativeMemErrno(f))
+			}
+			(nfd, 0)
+		},
+		read: func(fd int, _ int) (string, int) {
+			let text = memPipeRead(b, fd) catch {
+			case Failed as f:
+				return ("", pipenativeMemErrno(f))
+			}
+			(text, 0)
+		},
+		write: func(fd int, data string) (int, int) {
+			memPipeWrite(b, fd, data) catch {
+			case Failed as f:
+				return (0, pipenativeMemErrno(f))
+			}
+			(data.Len(), 0)
+		},
+		close: func(fd int) int {
+			memCloseFD(b, fd)
+			0
+		},
+	}
+}
+
+// pipenativeGoReason maps Go's memory-session wording for an errno-level
+// condition to the text os.ErrnoText gives the condition: an invalid,
+// closed or wrong-end descriptor is EBADF. Go's own "pipe is closed" and
+// "broken pipe" stay exact, as the body names the closed flag itself and
+// EPIPE's text is "broken pipe".
+func pipenativeGoReason(reason string) string {
+	match reason {
+	case "invalid or closed pipe descriptor", "pipe descriptor is read-only", "pipe descriptor is write-only":
+		os.ErrnoText(9)
+	case _:
+		reason
+	}
+}
+
+func pipenativeBodyReadCode(p pipeBody) string {
+	let text = p.Read() catch {
+	case Failed as f:
+		return "fail|" + f.Name + "|" + f.Reason
+	case Unsupported:
+		return "unsupported"
+	}
+	"ok|" + text
+}
+
+func pipenativeGoReadCode(p Pipe) string {
+	let text = p.Read() catch {
+	case Failed as f:
+		return "fail|" + f.Name + "|" + pipenativeGoReason(f.Reason)
+	case Unsupported:
+		return "unsupported"
+	}
+	"ok|" + text
+}
+
+func pipenativeBodyWriteCode(p pipeBody, data string) string {
+	p.Write(data) catch {
+	case Failed as f:
+		return "fail|" + f.Name + "|" + f.Reason
+	case Unsupported:
+		return "unsupported"
+	}
+	"ok"
+}
+
+func pipenativeGoWriteCode(p Pipe, data string) string {
+	p.Write(data) catch {
+	case Failed as f:
+		return "fail|" + f.Name + "|" + pipenativeGoReason(f.Reason)
+	case Unsupported:
+		return "unsupported"
+	}
+	"ok"
+}
+
+func pipenativeBodyDupCode(p pipeBody) string {
+	let nfd = p.DupFD() catch {
+	case Failed as f:
+		return "fail|" + f.Name + "|" + f.Reason
+	case Unsupported:
+		return "unsupported"
+	}
+	"ok|\(nfd)"
+}
+
+func pipenativeGoDupCode(p Pipe) string {
+	let nfd = p.DupFD() catch {
+	case Failed as f:
+		return "fail|" + f.Name + "|" + pipenativeGoReason(f.Reason)
+	case Unsupported:
+		return "unsupported"
+	}
+	"ok|\(nfd)"
+}
+
+func pipenativeBodyWriteStep(cur option.Option[pipeBody], data string) (option.Option[pipeBody], string) {
+	match cur {
+	case option.Some[pipeBody]{Value: p}:
+		(option.Some[pipeBody]{Value: p}, pipenativeBodyWriteCode(p, data))
+	case option.None:
+		(option.None, "none")
+	}
+}
+
+func pipenativeGoWriteStep(cur own option.Option[Pipe], data string) (option.Option[Pipe], string) {
+	match cur {
+	case option.Some[Pipe]{Value: p}:
+		let c = pipenativeGoWriteCode(p, data)
+		(option.Some[Pipe]{Value: p}, c)
+	case option.None:
+		(option.None, "none")
+	}
+}
+
+func pipenativeBodyReadStep(cur option.Option[pipeBody]) (option.Option[pipeBody], string) {
+	match cur {
+	case option.Some[pipeBody]{Value: p}:
+		(option.Some[pipeBody]{Value: p}, pipenativeBodyReadCode(p))
+	case option.None:
+		(option.None, "none")
+	}
+}
+
+func pipenativeGoReadStep(cur own option.Option[Pipe]) (option.Option[Pipe], string) {
+	match cur {
+	case option.Some[Pipe]{Value: p}:
+		let c = pipenativeGoReadCode(p)
+		(option.Some[Pipe]{Value: p}, c)
+	case option.None:
+		(option.None, "none")
+	}
+}
+
+func pipenativeBodyDupStep(cur option.Option[pipeBody]) (option.Option[pipeBody], string) {
+	match cur {
+	case option.Some[pipeBody]{Value: p}:
+		(option.Some[pipeBody]{Value: p}, pipenativeBodyDupCode(p))
+	case option.None:
+		(option.None, "none")
+	}
+}
+
+func pipenativeGoDupStep(cur own option.Option[Pipe]) (option.Option[Pipe], string) {
+	match cur {
+	case option.Some[Pipe]{Value: p}:
+		let c = pipenativeGoDupCode(p)
+		(option.Some[Pipe]{Value: p}, c)
+	case option.None:
+		(option.None, "none")
+	}
+}
+
+func pipenativeBodyCloseStep(cur option.Option[pipeBody]) (option.Option[pipeBody], int, int) {
+	match cur {
+	case option.Some[pipeBody]{Value: p}:
+		let before = p.Fd()
+		p.Close()
+		(option.None, before, p.Fd())
+	case option.None:
+		(option.None, -1, -1)
+	}
+}
+
+func pipenativeGoCloseStep(cur own option.Option[Pipe]) (option.Option[Pipe], int) {
+	match cur {
+	case option.Some[Pipe]{Value: p}:
+		let before = p.Fd()
+		p.Close()
+		(option.None, before)
+	case option.None:
+		(option.None, -1)
+	}
+}
+
+func pipenativeBodyReattachCode(ops pipeOps, fd int) string {
+	let p = reattachPipeVia(ops, fd) catch {
+	case Failed as f:
+		return "fail|" + f.Name + "|" + f.Reason
+	case Unsupported:
+		return "unsupported"
+	}
+	let code = "ok|\(p.Fd())"
+	p.Close()
+	code
+}
+
+func pipenativeGoReattachCode(m MemorySessions, fd int) string {
+	let p = m.ReattachPipe(fd) catch {
+	case Failed as f:
+		return "fail|" + f.Name + "|" + pipenativeGoReason(f.Reason)
+	case Denied, Unsupported:
+		return "other"
+	}
+	let code = "ok|\(p.Fd())"
+	p.Close()
+	code
+}
+
+// PipeViaAgreesWithGo: each step of the pipe bodies (open, write, read,
+// dup, reattach valid, negative, closed and non-pipe descriptors, Fd,
+// double Close and the operations refused after Close) run over a
+// pipeOps backed by newMemBody and over Go's NewMemorySessions gives the
+// same descriptor, bytes and failure. A fixed preamble draws every
+// required step, then each byte of ops draws open, read, write, dup,
+// close, reattach and EOF steps on the current pair. Go is asked to read
+// only when the in-memory store says bytes or EOF are ready, since Go's
+// read would otherwise block. Go's Pipe is linear so Go's own Fd and
+// Close-twice answers are checked on the crossing pipeBody; every
+// Go-observable operation is compared against Go.
+law PipeViaAgreesWithGo(ops []uint8) {
+	let pure = newMemBody()
+	let po = pipenativeMemOps(pure)
+	let goM = NewMemorySessions([]string{})
+
+	// OpenPipe: same descriptor numbers and bytes round-trip.
+	let (pr, pw) = openPipeVia(po) catch {
+	case Failed, Unsupported:
+		return false
+	}
+	let (gr, gw) = goM.OpenPipe() catch {
+	case Failed, Denied, Unsupported:
+		return false
+	}
+	let pRfd = pr.Fd()
+	let pWfd = pw.Fd()
+	let gRfd = gr.Fd()
+	let gWfd = gw.Fd()
+	if pRfd != gRfd || pWfd != gWfd {
+		return false
+	}
+	// Wrong-end Read and Write fail alike.
+	if pipenativeBodyWriteCode(pr, "x") != pipenativeGoWriteCode(gr, "x") {
+		return false
+	}
+	if pipenativeBodyReadCode(pw) != pipenativeGoReadCode(gw) {
+		return false
+	}
+	// Write and ready Read agree on the bytes.
+	if pipenativeBodyWriteCode(pw, "hello") != pipenativeGoWriteCode(gw, "hello") {
+		return false
+	}
+	if pipenativeBodyReadCode(pr) != pipenativeGoReadCode(gr) {
+		return false
+	}
+	// DupFD allocates the same descriptor and keeps the read end alive.
+	let pdup = pr.DupFD() catch {
+	case Failed, Unsupported:
+		return false
+	}
+	let gdup = gr.DupFD() catch {
+	case Failed, Unsupported:
+		return false
+	}
+	if pdup != gdup {
+		return false
+	}
+	// Close makes Fd -1, a second Close is a no-op, and DupFD, Read and
+	// Write report "pipe is closed".
+	pr.Close()
+	gr.Close()
+	if pr.Fd() != -1 {
+		return false
+	}
+	pr.Close()
+	if pr.Fd() != -1 {
+		return false
+	}
+	if pipenativeBodyDupCode(pr) != "fail|pipe|pipe is closed" {
+		return false
+	}
+	if pipenativeBodyReadCode(pr) != "fail|pipe|pipe is closed" {
+		return false
+	}
+	if pipenativeBodyWriteCode(pr, "z") != "fail|pipe|pipe is closed" {
+		return false
+	}
+	// ReattachPipe valid: same new descriptor; bytes still flow.
+	let pre = reattachPipeVia(po, pdup) catch {
+	case Failed, Unsupported:
+		return false
+	}
+	let gre = goM.ReattachPipe(gdup) catch {
+	case Failed, Denied, Unsupported:
+		return false
+	}
+	let preFd = pre.Fd()
+	let greFd = gre.Fd()
+	if preFd != greFd {
+		return false
+	}
+	if pipenativeBodyWriteCode(pw, "world") != pipenativeGoWriteCode(gw, "world") {
+		return false
+	}
+	if pipenativeBodyReadCode(pre) != pipenativeGoReadCode(gre) {
+		return false
+	}
+	pre.Close()
+	gre.Close()
+	// ReattachPipe negative, closed and non-pipe (a PTY) descriptors fail
+	// with one outcome.
+	if pipenativeBodyReattachCode(po, -1) != pipenativeGoReattachCode(goM, -1) {
+		return false
+	}
+	if pipenativeBodyReattachCode(po, pRfd) != pipenativeGoReattachCode(goM, gRfd) {
+		return false
+	}
+	let ptyFd = memOpenPTY(pure)
+	let gpty = goM.OpenPTY() catch {
+	case Failed, Denied, Unsupported:
+		return false
+	}
+	let gptyFd = gpty.Fd()
+	if gptyFd != ptyFd {
+		return false
+	}
+	if pipenativeBodyReattachCode(po, ptyFd) != pipenativeGoReattachCode(goM, ptyFd) {
+		return false
+	}
+	gpty.Close()
+	memCloseFD(pure, ptyFd)
+	// Broken pipe: writing once the last read end is closed fails alike.
+	pw.Close()
+	gw.Close()
+	let (br, bw) = openPipeVia(po) catch {
+	case Failed, Unsupported:
+		return false
+	}
+	let (bgr, bgw) = goM.OpenPipe() catch {
+	case Failed, Denied, Unsupported:
+		return false
+	}
+	let brFd = br.Fd()
+	let bwFd = bw.Fd()
+	let bgrFd = bgr.Fd()
+	let bgwFd = bgw.Fd()
+	if brFd != bgrFd || bwFd != bgwFd {
+		return false
+	}
+	br.Close()
+	bgr.Close()
+	if pipenativeBodyWriteCode(bw, "y") != pipenativeGoWriteCode(bgw, "y") {
+		return false
+	}
+	bw.Close()
+	bgw.Close()
+	// EOF: reading after the last write end is closed gives "".
+	let (er, ew) = openPipeVia(po) catch {
+	case Failed, Unsupported:
+		return false
+	}
+	let (egr, egw) = goM.OpenPipe() catch {
+	case Failed, Denied, Unsupported:
+		return false
+	}
+	let erFd = er.Fd()
+	let ewFd = ew.Fd()
+	let egrFd = egr.Fd()
+	let egwFd = egw.Fd()
+	if erFd != egrFd || ewFd != egwFd {
+		return false
+	}
+	ew.Close()
+	egw.Close()
+	if pipenativeBodyReadCode(er) != pipenativeGoReadCode(egr) {
+		return false
+	}
+	er.Close()
+	egr.Close()
+
+	// Drawn steps on the current pair.
+	let mut curR option.Option[pipeBody] = option.None
+	let mut curRFd = -1
+	let mut curW option.Option[pipeBody] = option.None
+	let mut curWFd = -1
+	let mut goR option.Option[Pipe] = option.None
+	let mut goW option.Option[Pipe] = option.None
+	let mut closedFd = -1
+	let (ir, iw) = openPipeVia(po) catch {
+	case Failed, Unsupported:
+		return false
+	}
+	let (igr, igw) = goM.OpenPipe() catch {
+	case Failed, Denied, Unsupported:
+		return false
+	}
+	let irFd = ir.Fd()
+	let iwFd = iw.Fd()
+	let igrFd = igr.Fd()
+	let igwFd = igw.Fd()
+	if irFd != igrFd || iwFd != igwFd {
+		return false
+	}
+	curR = option.Some[pipeBody]{Value: ir}
+	curRFd = irFd
+	curW = option.Some[pipeBody]{Value: iw}
+	curWFd = iwFd
+	goR = option.Some[Pipe]{Value: igr}
+	goW = option.Some[Pipe]{Value: igw}
+	for b in ops {
+		let n = int(b)
+		let kind = n % 9
+		let pick = n / 9
+		let data = "d\(pick % 10)"
+		if kind == 0 {
+			let (nr, pb, pa) = pipenativeBodyCloseStep(curR)
+			let (ngr, gb) = pipenativeGoCloseStep(goR)
+			curR = nr
+			goR = ngr
+			if pb != gb || pa != -1 {
+				return false
+			}
+			let (nw, pwb, pwa) = pipenativeBodyCloseStep(curW)
+			let (ngw, gwb) = pipenativeGoCloseStep(goW)
+			curW = nw
+			goW = ngw
+			if pwb != gwb || pwa != -1 {
+				return false
+			}
+			if curRFd >= 0 {
+				closedFd = curRFd
+			}
+			curRFd = -1
+			curWFd = -1
+			let (fr, fw) = openPipeVia(po) catch {
+			case Failed, Unsupported:
+				return false
+			}
+			let (fgr, fgw) = goM.OpenPipe() catch {
+			case Failed, Denied, Unsupported:
+				return false
+			}
+			let frFd = fr.Fd()
+			let fwFd = fw.Fd()
+			let fgrFd = fgr.Fd()
+			let fgwFd = fgw.Fd()
+			if frFd != fgrFd || fwFd != fgwFd {
+				return false
+			}
+			curR = option.Some[pipeBody]{Value: fr}
+			curRFd = frFd
+			curW = option.Some[pipeBody]{Value: fw}
+			curWFd = fwFd
+			goR = option.Some[Pipe]{Value: fgr}
+			goW = option.Some[Pipe]{Value: fgw}
+		}
+		if kind == 1 {
+			let (nr, pc) = pipenativeBodyWriteStep(curR, data)
+			let (ng, gc) = pipenativeGoWriteStep(goR, data)
+			curR = nr
+			goR = ng
+			if pc != gc {
+				return false
+			}
+		}
+		if kind == 2 {
+			let (nw, pc) = pipenativeBodyWriteStep(curW, data)
+			let (ng, gc) = pipenativeGoWriteStep(goW, data)
+			curW = nw
+			goW = ng
+			if pc != gc {
+				return false
+			}
+		}
+		if kind == 3 {
+			if pick%2 == 0 && curRFd >= 0 && memPipeCanRead(pure, curRFd) {
+				let (nr, pc) = pipenativeBodyReadStep(curR)
+				let (ng, gc) = pipenativeGoReadStep(goR)
+				curR = nr
+				goR = ng
+				if pc != gc {
+					return false
+				}
+			}
+			if pick%2 == 1 && curWFd >= 0 {
+				let (nw, pc) = pipenativeBodyReadStep(curW)
+				let (ng, gc) = pipenativeGoReadStep(goW)
+				curW = nw
+				goW = ng
+				if pc != gc {
+					return false
+				}
+			}
+		}
+		if kind == 4 {
+			if pick%2 == 0 {
+				let (nr, pc) = pipenativeBodyDupStep(curR)
+				let (ng, gc) = pipenativeGoDupStep(goR)
+				curR = nr
+				goR = ng
+				if pc != gc {
+					return false
+				}
+			} else {
+				let (nw, pc) = pipenativeBodyDupStep(curW)
+				let (ng, gc) = pipenativeGoDupStep(goW)
+				curW = nw
+				goW = ng
+				if pc != gc {
+					return false
+				}
+			}
+		}
+		if kind == 5 {
+			let (nr, pb, pa) = pipenativeBodyCloseStep(curR)
+			let (ng, gb) = pipenativeGoCloseStep(goR)
+			curR = nr
+			goR = ng
+			if pb != gb || pa != -1 {
+				return false
+			}
+			if curRFd >= 0 {
+				closedFd = curRFd
+			}
+			curRFd = -1
+		}
+		if kind == 6 {
+			let (nw, pb, pa) = pipenativeBodyCloseStep(curW)
+			let (ng, gb) = pipenativeGoCloseStep(goW)
+			curW = nw
+			goW = ng
+			if pb != gb || pa != -1 {
+				return false
+			}
+			curWFd = -1
+		}
+		if kind == 7 {
+			let sel = pick % 5
+			let fd = if sel == 0 && curRFd >= 0 {
+				curRFd
+			} else if sel == 1 && curWFd >= 0 {
+				curWFd
+			} else if sel == 2 && closedFd >= 0 {
+				closedFd
+			} else if sel == 3 {
+				-1 - (pick % 10)
+			} else {
+				1000000 + (pick % 100)
+			}
+			if pipenativeBodyReattachCode(po, fd) != pipenativeGoReattachCode(goM, fd) {
+				return false
+			}
+		}
+		if kind == 8 {
+			let (nw, pb, pa) = pipenativeBodyCloseStep(curW)
+			let (ng, gb) = pipenativeGoCloseStep(goW)
+			curW = nw
+			goW = ng
+			if pb != gb || pa != -1 {
+				return false
+			}
+			curWFd = -1
+			if curRFd >= 0 && memPipeCanRead(pure, curRFd) {
+				let (nr, pc) = pipenativeBodyReadStep(curR)
+				let (ng2, gc) = pipenativeGoReadStep(goR)
+				curR = nr
+				goR = ng2
+				if pc != gc {
+					return false
+				}
+			}
+		}
+	}
+	true
+}

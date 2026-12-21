@@ -1,0 +1,7 @@
+@0 idle
+@0 typing "b"
+@250 searching "b"
+@250 typing "br"
+@500 searching "br"
+@600 showing "br": Bread.md
+@600 ! shown "br": 1 hit

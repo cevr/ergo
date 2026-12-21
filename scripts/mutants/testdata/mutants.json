@@ -1,0 +1,667 @@
+{
+  "about": "The mutant runner shares the capped-child classifier with proclimit.",
+  "mutants": [
+    {"name":"schemata-variadic-spread-dropped","origin":"wf10 MUTANT-SCHEMATA-V1","file":"internal/schemata/fold.go","decl":"callExpr","from":"\tif n.variadic {\n\t\tb.WriteString(\"...\")\n\t}\n","to":"","rule":"A dispatcher passes a variadic parameter on spread, so the mutant's body gets the same arguments.","killers":["internal/schemata:TestFoldedTreeTypeChecks"]},
+    {"name":"schemata-blank-param-kept","origin":"wf10 MUTANT-SCHEMATA-V1","file":"internal/schemata/fold.go","decl":"nameParams","from":"insertion{at: g.off(id.Pos()), del: 1, text: f}","to":"insertion{at: g.off(id.Pos()), del: 0, text: f}","rule":"A blank parameter is renamed, not prefixed, so the dispatcher can pass it on.","killers":["internal/schemata:TestFoldedTreeTypeChecks"]},
+    {"name":"schemata-type-change-folds","origin":"wf10 MUTANT-SCHEMATA-V1","file":"internal/schemata/fold.go","decl":"diffVariant","from":"\tif !slices.Equal(bg.other, vg.other) {\n","to":"\tif false {\n","rule":"A mutant that changes a declaration other than a function body never folds: it is left out, its reason naming the change.","killers":["internal/schemata:TestFoldedTreeTypeChecks"]},
+    {"name":"schemata-blame-ignored","origin":"wf10 MUTANT-SCHEMATA-V1","file":"scripts/mutants/schemafold.go","decl":"engine.compileFolded","from":"\t\t\tfor _, id := range folded.Blame(f.Path, line) {\n","to":"\t\t\t_ = line\n\t\t\tfor _, id := range []int(nil) {\n","rule":"A row that does not compile leaves the fold alone, by the compile error's line; the other rows stay folded.","killers":["scripts/mutants:TestSchemataVerdictMatchesIsolated"]},
+    {"name":"schemata-ergo-spec-unset","origin":"wf10 MUTANT-SCHEMATA-V1 r2","file":"scripts/mutants/schemata.go","decl":"schemaTree.run","from":"\t\tenv = append(env, schemata.SpecEnv+\"=\"+t.spec)\n","to":"","rule":"A run of the schemata tree names the spec of its .ergo rows, so the ergo builds its tests run fold them; else every .ergo row pays a copy of its own.","killers":["scripts/mutants:TestSchemataFoldsErgoRows"]},
+    {"name":"killsets-stop-at-first-kill","origin":"wf10 MUTANT-SCHEMATA-V1 r2","file":"scripts/mutants/schemata.go","decl":"engine.judgeSchemata","from":"\t\t\t\tif !e.cfg.KillSets {\n","to":"\t\t\t\tif true {\n","rule":"With -killsets every test that reaches a row's site runs on it, not only until the first kill: a test's kill set holds every row it kills.","killers":["scripts/mutants:TestKillSetsNameDuplicateTests"]},
+    {"name":"killsets-subset-equal-counted","origin":"wf10 MUTANT-SCHEMATA-V1 r2","file":"scripts/mutants/killsets.go","decl":"killFindings","from":"len(a.Killed) < len(b.Killed)","to":"len(a.Killed) <= len(b.Killed)","rule":"Only a strict subset is a subset finding; equal sets are the same-set finding.","killers":["scripts/mutants:TestKillSetsNameDuplicateTests"]},
+    {"name":"schemata-mutant-env-dropped","origin":"wf10 MUTANT-SCHEMATA-V1","file":"scripts/mutants/schemata.go","decl":"schemaTree.run","from":"\t\tenv = append(env, MutantVariable+\"=\"+mutant)\n","to":"","rule":"A run of the schemata tree enables its row's mutant by ERGO_MUTANT; without it the tree kills nothing and every row pays its own build.","killers":["scripts/mutants:TestSchemataVerdictMatchesIsolated"]},
+    {"name":"schemata-survivor-not-confirmed","origin":"wf10 MUTANT-SCHEMATA-V1","file":"scripts/mutants/schemata.go","decl":"engine.judgeSchemata","from":"the isolated path confirms the verdict\", m.Name)\n\treturn Result{}, false\n","to":"the isolated path confirms the verdict\", m.Name)\n\tr.Status = Survived\n\treturn r, true\n","rule":"A row the schemata tree does not kill is judged again on its own copy: a survivor is never the tree's verdict alone.","killers":["scripts/mutants:TestSchemataVerdictMatchesIsolated"]},
+    {"name":"mut-alias-not-canonical","origin":"NIH-577","file":"scripts/mutants/ledger.go","from":"\t\t\t\t\tids[i] = canonical\n","to":"\t\t\t\t\tids[i] = id\n","rule":"An alias and its directory name schedule the same test once.","killers":["scripts/mutants:TestRunnerMatchesModel"]},
+    {"name":"mut-ambiguous-alias-taken","origin":"NIH-577","file":"scripts/mutants/suitename/suitename.go","from":"\tif hasTests {\n","to":"\tif hasTests && false {\n","rule":"A legacy alias that is also a directory with tests names both choices and is refused.","killers":["scripts/mutants:TestLedgerRefusesAmbiguousSuite"]},
+    {"name":"mut-migration-skips-anchors","origin":"NIH-577","file":"scripts/mutants/killer_migration.go","from":"slices.Equal(path, []string{\"mutants\", \"\", \"anchor\", \"tests\", \"\"})","to":"false","rule":"The legacy migration includes the test IDs in anchors.","killers":["scripts/mutants:TestCanonicalKillerMigration"]},
+    {
+      "name": "gcoom-mutants-text-only",
+      "origin": "wf10 FU-gcoom r2",
+      "file": "scripts/mutants/runner.go",
+      "from": "case memory != 0 && proclimit.CauseOf(report) != proclimit.NoCause:\n\t\treturn \"memory\"",
+      "to": "case memory != 0 && bytes.Contains(report, []byte(proclimit.OutOfMemory)):\n\t\treturn \"memory\"",
+      "rule": "A capped mutant child's span-queue allocation fault has reason memory.",
+      "killers": ["scripts/mutants:TestCappedFaultIsMemory"]
+    },
+    { "name": "fk7a-format-ignored", "origin": "wf10 FK7a", "file": "scripts/mutants/source.go", "from": "\tif before.formatted && !after.formatted {\n", "to": "\tif false && before.formatted && !after.formatted {\n", "rule": "A mutated source the formatter would rewrite is invalid, never killed: the runner's format check fails it whatever its edit means.", "killers": ["scripts/mutants:TestRunnerMatchesModel"] },
+    { "name": "fk12a-refusal-ignored", "origin": "wf10 FK12a", "file": "scripts/mutants/source.go", "from": "\t\tif after.codes[code] > before.codes[code] {\n", "to": "\t\tif false && after.codes[code] > before.codes[code] {\n", "rule": "A mutated source the compiler refuses with a new diagnostic is invalid, never killed.", "killers": ["scripts/mutants:TestRunnerMatchesModel"] },
+    { "name": "fk12a-declared-ignored", "origin": "wf10 FK12a", "file": "scripts/mutants/compiles.go", "from": "\tif m.Refused != \"\" {\n\t\treturn \"\"\n", "to": "\tif false {\n\t\treturn \"\"\n", "rule": "A row that declares the refusal its point (refused) is judged by its tests: the refusal may kill it.", "killers": ["scripts/mutants:TestRunnerMatchesModel"] },
+    {
+      "name": "mutclean-copy-without-git",
+      "origin": "wf10 MUT-clean",
+      "file": "scripts/mutants/runner.go",
+      "from": "\treturn commitCopy(dst, e.files)\n",
+      "to": "\treturn nil\n",
+      "rule": "The runner's copy carries the checkout's Git file list, so a test that reads the repository (git ls-files) can kill a mutant.",
+      "killers": ["scripts/mutants:TestRunnerMatchesModel"]
+    },
+    {
+      "name": "mutants-copy-maintenance-on",
+      "origin": "wf10 MUTANTS-NOGC",
+      "file": "scripts/mutants/runner.go",
+      "from": "\t\t{\"config\", \"gc.auto\", \"0\"},\n\t\t{\"config\", \"maintenance.auto\", \"false\"},\n",
+      "to": "",
+      "rule": "The runner's copy is a Git repository whose own configuration turns automatic gc and maintenance off, so no git run in it starts a repack.",
+      "killers": ["scripts/mutants:TestCopyStartsNoMaintenance"]
+    },
+    {
+      "name": "mutclean-other-package-killer-dropped",
+      "origin": "wf10 MUT-clean",
+      "file": "scripts/mutants/main.go",
+      "from": "\treturn Suite{Name: name, Package: \"./\" + dir, Tags: tags}, nil, true\n",
+      "to": "\treturn Suite{}, nil, false\n",
+      "rule": "A killer in another package of the module (DIR or DIR[TAGS]) is a suite the runner runs, so no row is run by hand.",
+      "killers": ["scripts/mutants:TestKillerInAnotherSuiteIsRun"]
+    },
+    {
+      "name": "mutclean-ergo-suite-killer-dropped",
+      "origin": "wf10 MUT-clean",
+      "file": "scripts/mutants/main.go",
+      "from": "\t\tif s.Name == name {\n\t\t\tvar need []Tool",
+      "to": "\t\tif false {\n\t\t\tvar need []Tool",
+      "rule": "A package ledger's killer named by an ergo suite (lower, std, examples) runs in that suite, with its tools.",
+      "killers": ["scripts/mutants:TestKillerInAnotherSuiteIsRun"]
+    },
+    {
+      "name": "mutclean-work-shared",
+      "origin": "wf10 batch-18 fix-tool (verify, On base)",
+      "file": "scripts/mutants/main.go",
+      "from": "\tdir, err = os.MkdirTemp(\"\", \"ergo-mutants-\")\n",
+      "to": "\tdir = filepath.Join(os.TempDir(), \"ergo-mutants\")\n\terr = os.MkdirAll(dir, 0o755)\n",
+      "rule": "The default -work is a directory of one run: two runs at once never share coverage counters.",
+      "killers": ["scripts/mutants:TestDefaultWorkIsPrivate"]
+    },
+    {
+      "name": "mutclean-work-kept",
+      "origin": "wf10 batch-18 fix-tool (verify, On base)",
+      "file": "scripts/mutants/main.go",
+      "from": "\treturn dir, func() { _ = os.RemoveAll(dir) }, nil\n",
+      "to": "\treturn dir, func() {}, nil\n",
+      "rule": "The default -work is removed at the end of its run.",
+      "killers": ["scripts/mutants:TestDefaultWorkIsPrivate"]
+    },
+    {"name":"mut-timeout-reason-by-clock","origin":"wf10 GATE2 MUTANTS-MODEL-TIMING (I22 g25zr seed2 under an IO stall; not-run-crunch)","file":"scripts/mutants/runner.go","decl":"engine.execLimited","from":"\tif o.timeout {\n\t\t// One reason whichever clock fired","to":"\tif false {\n\t\t// One reason whichever clock fired","rule":"A timeout has one reason, whichever clock fired: the verdict never depends on load.","killers":["scripts/mutants:TestTimeoutReasonIsOneEvent"]},
+    {"name":"xpkg-named-killer-not-run","origin":"wf10 fu-mutants-xpkg","file":"scripts/mutants/judge.go","from":"\tvar named []string\n\tfor _, id := range killerIDs(m) {","to":"\tvar named []string\n\tfor _, id := range anchorTests(m) {","rule":"A ledger's named killer runs whether or not the coverage pass saw it reach the mutated lines: a test in another package kills through a program it builds.","killers":["scripts/mutants:TestRunnerMatchesModel"]},
+    {
+      "name": "xpkg-select-ignored",
+      "origin": "wf10 fu-mutants-xpkg",
+      "file": "scripts/mutants/main.go",
+      "from": "if j.Select != nil && !j.Select.MatchString(m.Name) {",
+      "to": "if false {",
+      "rule": "Only the selected rows bring killer suites: a run of one row builds the suites that row names, not every killer suite of its ledger.",
+      "killers": ["scripts/mutants:TestKillerInAnotherSuiteIsRun"]
+    },
+    {
+      "name": "xpkg-note-kept",
+      "origin": "wf10 fu-mutants-xpkg",
+      "file": "scripts/mutants/suitename/suitename.go",
+      "from": "\ttest, _, _ = strings.Cut(test, \" \")\n",
+      "to": "\t_ = test\n",
+      "rule": "A note after a killer's test name (past a space) is the reader's: the runner runs the test it names.",
+      "killers": ["scripts/mutants:TestKillerInAnotherSuiteIsRun", "scripts/mutants:TestRunnerMatchesModel"]
+    },
+    {
+      "name": "xpkg-named-dropped",
+      "origin": "wf10 fu-mutants-xpkg",
+      "file": "scripts/mutants/main.go",
+      "from": "suites[i].Named = append(suites[i].Named, test)",
+      "to": "_ = test",
+      "rule": "Every suite records the tests the ledgers name, so a Go suite missing one is refused and a command suite runs a named example that is not a default.",
+      "killers": ["scripts/mutants:TestKillerInAnotherSuiteIsRun"]
+    },
+    {
+      "name": "xpkg-example-ledger-own-suite",
+      "origin": "wf10 fu-mutants-xpkg",
+      "file": "scripts/mutants/main.go",
+      "from": "\t\tif goFiles(absRoot, rel, true) {\n",
+      "to": "\t\tif true {\n",
+      "rule": "A ledger whose directory has no Go tests (an example's, editing .ergo files) brings no suite of its own, which would not build; its named killers judge it.",
+      "killers": ["scripts/mutants:TestKillerInAnotherSuiteIsRun"]
+    },
+    {
+      "name": "xpkg-stale-killer-accepted",
+      "origin": "wf10 fu-mutants-xpkg",
+      "file": "scripts/mutants/runner.go",
+      "from": "\t\t\tif len(missing) > 0 {\n",
+      "to": "\t\t\tif false {\n",
+      "rule": "A Go suite that lacks a test a ledger names is refused before the mutant pass.",
+      "gap": "No runner test builds a suite missing a named test; internal/residue:TestLedgerEditsApplyOnce refuses such a row in the checkout's ledgers before any run (ledger-killer-alias)."
+    },
+    {
+      "name": "xpkg-command-named-dropped",
+      "origin": "wf10 fu-mutants-xpkg",
+      "file": "scripts/mutants/runner.go",
+      "from": "\t\t\tfor _, n := range s.Named {\n\t\t\t\tif !slices.Contains(names, n) {",
+      "to": "\t\t\tfor _, n := range []string{} {\n\t\t\t\tif !slices.Contains(names, n) {",
+      "rule": "A command suite (the examples) runs a named example that is not a default one.",
+      "gap": "The fake module of TestRunnerMatchesModel has Go suites only; the affected run of scripts/examples' ledger (examples:router) exercises it."
+    },
+    {
+      "name": "b18-nested-killer-from-root",
+      "origin": "wf10 batch-18 r4 M2",
+      "file": "scripts/mutants/main.go",
+      "from": "\tif mod := nestedModule(root, dir); mod != \"\" {",
+      "to": "\tif mod := nestedModule(root, dir); false && mod != \"\" {",
+      "rule": "A killer in a nested Go module (selfhost's hostsyntax) is built in that module; from the checkout's root go test refuses it and the run fails.",
+      "killers": ["scripts/mutants:TestKillerInAnotherSuiteIsRun"]
+    },
+    {
+      "name": "b18-nested-package-covered",
+      "origin": "wf10 batch-18 r4 M2",
+      "file": "scripts/mutants/main.go",
+      "from": "\t\tif nestedModule(absRoot, strings.TrimPrefix(pkg, \"./\")) != \"\" {",
+      "to": "\t\tif false {",
+      "rule": "A package of a nested module is no -coverpkg package of the checkout: naming it fails every suite's coverage build.",
+      "killers": ["scripts/mutants:TestKillerInAnotherSuiteIsRun"]
+    },
+    {
+      "name": "b18-nested-coverdir",
+      "origin": "wf10 batch-18 r4 M2",
+      "file": "scripts/mutants/runner.go",
+      "from": "\tif s.Package != \"\" && s.Module == \"\" && len(e.cfg.Cover) > 0 {",
+      "to": "\tif s.Package != \"\" && len(e.cfg.Cover) > 0 {",
+      "rule": "A nested module's suite is built without coverage, so its test binary takes no -test.gocoverdir; with it the killer fails on the unmutated tree and kills nothing.",
+      "gap": "No runner test builds a nested module's suite; the affected run of internal/selfhostcheck's ledger (r4-m2.log: hostsyntax:TestFamiliesCoverSyntax failed on the unmutated tree) exercises it."
+    },
+    {
+      "name": "mutnames-unresolved-suite-skipped",
+      "origin": "wf10 MUT-names",
+      "file": "scripts/mutants/main.go",
+      "from": "\t\t\t\t\t\tunresolved = append(unresolved, fmt.Errorf(\"%s: mutant %q: %q names no suite",
+      "to": "\t\t\t\t\t\t_ = append(unresolved, fmt.Errorf(\"%s: mutant %q: %q names no suite",
+      "rule": "A killer or anchor id whose suite resolves to nothing is an error of the ledger, never a killer the runner leaves out.",
+      "killers": ["scripts/mutants:TestKillerInAnotherSuiteIsRun"]
+    },
+    {
+      "name": "mutnames-missing-test-accepted",
+      "origin": "wf10 MUT-names",
+      "file": "scripts/mutants/main.go",
+      "from": "\t\t\t\tif !found {\n\t\t\t\t\tunresolved = append(unresolved, fmt.Errorf(\"%s: mutant %q: %q names no test of suite %s\"",
+      "to": "\t\t\t\tif false && !found {\n\t\t\t\t\tunresolved = append(unresolved, fmt.Errorf(\"%s: mutant %q: %q names no test of suite %s\"",
+      "rule": "A killer or anchor id names a test its suite has (a Test func of the package, an example program); a renamed or deleted test is an error of the ledger.",
+      "killers": ["scripts/mutants:TestKillerInAnotherSuiteIsRun"]
+    },
+    {
+      "name": "mutnames-ledger-env-dropped",
+      "origin": "wf10 MUT-names r2",
+      "file": "scripts/mutants/main.go",
+      "from": "Package: \"./\" + rel, Env: slices.Clone(j.Ledger.Env)}",
+      "to": "Package: \"./\" + rel}",
+      "rule": "A package ledger's env is the environment of every run of its own suite, so a plain runner invocation judges killers that need a switch (tsproj's ERGO_TS_TEST=1).",
+      "killers": ["scripts/mutants:TestLedgerEnvReachesItsOwnSuite"]
+    },
+    {
+      "name": "mutnames-ergo-ledger-env-accepted",
+      "origin": "wf10 MUT-names r2",
+      "file": "scripts/mutants/main.go",
+      "from": "\t\t\tif len(j.Ledger.Env) > 0 {",
+      "to": "\t\t\tif false {",
+      "rule": "check's and lower's ledgers share the ergo suites; an env there is refused, not dropped or spread to every suite.",
+      "killers": ["scripts/mutants:TestLedgerEnvReachesItsOwnSuite"]
+    },
+    {
+      "name": "mutnames-plain-rerun-dropped",
+      "origin": "wf10 MUT-names r2",
+      "file": "scripts/mutants/runner.go",
+      "from": "\t\tif plain.reason == \"\" {",
+      "to": "\t\tif false {",
+      "rule": "A test that fails only when its binary is built with coverage (a sandboxed self-run) and passes without stays a killer; it is not dropped as failing on the unmutated tree.",
+      "killers": ["scripts/mutants:TestRunnerMatchesModel"]
+    },
+    {
+      "name": "mutnames-no-test-timeout",
+      "origin": "wf10 MUT-names r2",
+      "file": "scripts/mutants/runner.go",
+      "from": "\"-test.count=1\", \"-test.v\", \"-test.timeout=\" + (deadline * 9 / 10).String()},",
+      "to": "\"-test.count=1\", \"-test.v\"},",
+      "rule": "A Go test binary runs with a -test.timeout, as under go test, so a test that bounds its children by t.Deadline judges mutants.",
+      "killers": ["scripts/mutants:TestRunnerMatchesModel"]
+    },
+    {"name":"st0-ergo-dir-is-go","origin":"wf10 GATE2 ST-0","file":"scripts/mutants/main.go","from":"\tif !tagged && ergoPackage(root, dir) {","to":"\tif false && !tagged && ergoPackage(root, dir) {","rule":"A killer DIR:Name whose DIR is an Ergo package with no Go test is its Ergo test, run by scripts/ergotests (ST-0).","killers":["scripts/mutants:TestErgoTestKillerIsRunByErgoTests"]},
+    {"name":"lawkiller-law-undeclared","origin":"wf10 GATE2 LAW-KILLER","file":"internal/lawledger/killer.go","from":"\tdecl := regexp.MustCompile(`(?m)^\\s*law ` + regexp.QuoteMeta(law) + `\\b`)","to":"\tdecl := regexp.MustCompile(`(?m)^test ` + regexp.QuoteMeta(law) + `\\s*\\{`)","rule":"A killer law:L names a law its package declares; it is refused otherwise, and accepted when declared.","killers":["scripts/mutants:TestErgoTestKillerIsRunByErgoTests"]},
+    {"name":"lawkiller-provider-law-unresolved","origin":"wf10 LAW-RUNS-CREDIT-PROVIDERS","file":"internal/lawledger/killer.go","from":"\tif len(parts) == 3 {","to":"\tif false {","rule":"A killer DIR:law:pkg.T.L, a member law of the operation type that DIR's package imports as pkg, which DIR's providers run, resolves to the law the imported package declares; a law no imported package declares is refused.","killers":["scripts/mutants:TestErgoTestKillerIsRunByErgoTests","internal/residue:TestErgoKillerResolvesProviderLaws"]},
+    {"name":"mutmod-own-module-ignored","origin":"wf10 GATE2 MUT-MODULES (I22)","file":"scripts/mutants/main.go","from":"\t\t\tif mod := nestedModule(absRoot, rel); mod != \"\" {\n\t\t\t\town.Module","to":"\t\t\tif mod := nestedModule(absRoot, rel); false && mod != \"\" {\n\t\t\t\town.Module","rule":"A ledger of a nested module's package (hosts/mygo) is its own suite, built and run in that module, not in the checkout's.","killers":["scripts/mutants:TestKillerInAnotherSuiteIsRun"]},
+    {"name":"mutmod-nested-cache-shared","origin":"wf10 GATE2 MUT-MODULES (I22)","file":"scripts/mutants/runner.go","from":"\tif s.Module != \"\" && s.Package != \"\" && !slices.ContainsFunc(env,","to":"\tif false && s.Module != \"\" && s.Package != \"\" && !slices.ContainsFunc(env,","rule":"A test of a nested module's suite gets an emission cache of its own (ERGO_CACHE under the work directory): with none, the ergo it starts refuses the user's cache and every hosts/mygo test fails on the unmutated tree.","killers":["scripts/mutants:TestLedgerEnvReachesItsOwnSuite"]},
+    {"name":"regen-output-kept","origin":"wf10 GATE2 MUT-REGEN","file":"scripts/mutants/compiles.go","from":"\t\tif data, err := os.ReadFile(p); err == nil && bytes.Equal(data, f.data) {\n\t\t\tcontinue\n\t\t}","to":"\t\tif data, err := os.ReadFile(p); err == nil && bytes.Equal(data, data) {\n\t\t\tcontinue\n\t\t}","rule":"After a row with a regenerate step, every checkout file under its directory is the checkout's again: the next row's killers must not read this mutant's output.","killers":["scripts/mutants:TestRegenerateWritesThenRestores"]},
+    {"name":"rgk-any-row","origin":"wf10 GATE2 GATE-FALLOUT (b23 H3f-layer-dropped)","file":"scripts/mutants/judge.go","from":"return m.Regenerate != nil && s.Package != \"\" &&","to":"return s.Package != \"\" &&","rule":"A build failure kills only a row with a regenerate step: the same failure of a named killer's suite with no step (names-renamed) is invalid.","killers":["scripts/mutants:TestRunnerMatchesModel"]},
+    {"name":"rgk-detail-first-line","origin":"wf10 GATE2 GATE-FALLOUT (b23 H3f-layer-dropped)","file":"scripts/mutants/judge.go","from":"\tif line := compileError.FindString(detail); line != \"\" {","to":"\tif line := compileError.FindString(detail); false {","rule":"A kill by a build failure after regenerate names the first compiler error, not the build's first line.","killers":["scripts/mutants:TestRunnerMatchesModel"]},
+    {"name":"rgk-unnamed-killer","origin":"wf10 GATE2 GATE-FALLOUT r2 (b23 H3f-layer-dropped)","file":"scripts/mutants/judge.go","from":"slices.Contains(killerIDs(m), id) &&","to":"true &&","rule":"A build failure after regenerate kills only through a suite of a killer the row names: a covering suite's failed build (regen-unnamed-build) is invalid.","killers":["scripts/mutants:TestRunnerMatchesModel"]},
+    {"name":"regen-new-file-kept","origin":"wf10 GATE2 MUT-REGEN","file":"scripts/mutants/compiles.go","from":"\t\tif err == nil && !known[filepath.ToSlash(rel)] {\n\t\t\terr = os.Remove(p)\n\t\t}","to":"\t\tif false && err == nil && !known[filepath.ToSlash(rel)] {\n\t\t\terr = os.Remove(p)\n\t\t}","rule":"A file a regenerate step added that the checkout does not have is removed after the row.","killers":["scripts/mutants:TestRegenerateWritesThenRestores"]},
+    {"name":"regen-failure-ignored","origin":"wf10 GATE2 MUT-REGEN","file":"scripts/mutants/compiles.go","from":"\tif o.reason != \"\" {\n\t\tdetail := fmt.Sprintf(\"regenerate %q in %s: %s: %s\", g.Argv, g.Dir, o.reason, lastLines(o.tail, 20))\n\t\tif infraBuildAbort(o) {\n\t\t\tdetail = infraDetail + detail\n\t\t}\n\t\treturn detail\n\t}","to":"\t_ = o","rule":"A regenerate step that fails makes the row invalid, as a mutated tree that does not build does; its output is the reason.","killers":["scripts/mutants:TestRegenerateWritesThenRestores"]},
+    {
+      "name": "gt2-edit-unkeyed",
+      "origin": "wf10 GATE2 GT2",
+      "file": "scripts/mutants/reuse.go",
+      "from": "put(\"row\", m.Name, m.File, m.Decl, m.From, m.To)",
+      "to": "put(\"row\", m.Name, m.File, m.Decl, m.From)",
+      "rule": "A row's key holds its edit: an edited row is judged again.",
+      "killers": ["scripts/mutants:TestReusedVerdictsAgreeWithAFreshPass"]
+    },
+    {
+      "name": "gt2-closure-unkeyed",
+      "origin": "wf10 GATE2 GT2",
+      "file": "scripts/mutants/reuse.go",
+      "from": "if whole || covered(p) {",
+      "to": "if whole || p == m.File {",
+      "rule": "A row's key holds every file its Go killers read.",
+      "killers": ["scripts/mutants:TestReusedVerdictsAgreeWithAFreshPass"]
+    },
+    {
+      "name": "gt2-whole-dropped",
+      "origin": "wf10 GATE2 GT2",
+      "file": "scripts/mutants/reuse.go",
+      "from": "\t\t\twhole = true",
+      "to": "\t\t\twhole = false",
+      "rule": "A killer that is no Go package of the module keys the row on every source.",
+      "killers": ["scripts/mutants:TestReusedVerdictsAgreeWithAFreshPass"]
+    },
+    {
+      "name": "gt2-ignored-unkeyed",
+      "origin": "wf10 GATE2 GT2",
+      "file": "scripts/mutants/reuse.go",
+      "from": "put(\"ignored\", p, digest)",
+      "to": "_ = digest",
+      "rule": "A row's key holds the ignored files its Go killers read.",
+      "killers": ["scripts/mutants:TestReusedVerdictsAgreeWithAFreshPass"]
+    },
+    {
+      "name": "gt2-relative-root",
+      "origin": "wf10 GATE2 GT2 receipt",
+      "file": "scripts/mutants/reuse.go",
+      "from": "absolute, err := filepath.Abs(root)",
+      "to": "absolute, err := root, error(nil)",
+      "rule": "A relative -root still finds its packages' closures; else every row is keyed on every file.",
+      "killers": ["scripts/mutants:TestKeysListARelativeRoot"]
+    },
+    {
+      "name": "gt2-no-reuse",
+      "origin": "wf10 GATE2 GT2",
+      "file": "scripts/mutants/reuse.go",
+      "from": "if r, ok := lookup(key); ok && storable(m, r) {",
+      "to": "if r, ok := lookup(key); false && ok && storable(m, r) {",
+      "rule": "A row whose key is unchanged reuses its stored killed verdict.",
+      "killers": ["scripts/mutants:TestReusedVerdictsAgreeWithAFreshPass"]
+    },
+    {
+      "name": "gt2-ledger-order",
+      "origin": "wf10 GATE2 GT2",
+      "file": "scripts/mutants/reuse.go",
+      "from": "return at[a.Ledger+\"\\x00\"+a.Name] - at[b.Ledger+\"\\x00\"+b.Name]",
+      "to": "return 0",
+      "rule": "Reused and judged verdicts are reported in ledger order.",
+      "killers": ["scripts/mutants:TestReusedVerdictsAgreeWithAFreshPass"]
+    },
+    {
+      "name": "gt6-key-closure-dropped",
+      "origin": "wf10 GATE2 GT6",
+      "file": "scripts/mutants/coverstore.go",
+      "from": "if closure == nil || closure.Covers(p) {\n\t\t\tput(\"file\", p, in.files[p])",
+      "to": "if closure == nil {\n\t\t\tput(\"file\", p, in.files[p])",
+      "rule": "A suite's segment key holds the content of every file in its closure.",
+      "killers": ["scripts/mutants:TestStoredCoverageAgreesWithAFreshMeasure"]
+    },
+    {
+      "name": "gt6-key-ignored-dropped",
+      "origin": "wf10 GATE2 GT6",
+      "file": "scripts/mutants/coverstore.go",
+      "from": "put(\"ignored\", p, digest)",
+      "to": "_ = digest",
+      "rule": "A Go suite's segment key holds the ignored files its closure reads (generated testdata).",
+      "killers": ["scripts/mutants:TestStoredCoverageAgreesWithAFreshMeasure"]
+    },
+    {
+      "name": "gt6-store-failed",
+      "origin": "wf10 GATE2 GT6",
+      "file": "scripts/mutants/coverstore.go",
+      "from": "if endErr == nil && !failed && end[s.Name] == keys[s.Name] {",
+      "to": "if endErr == nil && (failed || !failed) && end[s.Name] == keys[s.Name] {",
+      "rule": "A segment with a test that failed on the unmutated tree is not stored.",
+      "killers": ["scripts/mutants:TestStoredCoverageAgreesWithAFreshMeasure"]
+    },
+    {
+      "name": "gt6-ends-unchecked",
+      "origin": "wf10 GATE2 GT6",
+      "file": "scripts/mutants/coverstore.go",
+      "from": "if endErr == nil && !failed && end[s.Name] == keys[s.Name] {",
+      "to": "if endErr == nil && !failed && (true || end[s.Name] == keys[s.Name]) {",
+      "rule": "A segment whose suite's key changed during the measure is not stored.",
+      "killers": ["scripts/mutants:TestStoredCoverageAgreesWithAFreshMeasure"]
+    },
+    {
+      "name": "gt6-merge-offset",
+      "origin": "wf10 GATE2 GT6",
+      "file": "scripts/mutants/coverstore.go",
+      "from": "tests[k] = i + offset",
+      "to": "tests[k] = i + 0*offset",
+      "rule": "Merged segments keep each block's tests: indexes move by the tests before the segment.",
+      "killers": ["scripts/mutants:TestStoredCoverageAgreesWithAFreshMeasure"]
+    },
+    {
+      "name": "gt6-segment-tools",
+      "origin": "wf10 GATE2 GT6",
+      "file": "scripts/mutants/coverstore.go",
+      "from": "for _, name := range append([]string{suite}, tools...) {",
+      "to": "for _, name := range []string{suite} {",
+      "rule": "A suite's segment keeps the build times of the tools it runs (the mutant pass's build deadlines).",
+      "killers": ["scripts/mutants:TestStoredCoverageAgreesWithAFreshMeasure"]
+    },
+    {
+      "name": "gt6-no-reuse",
+      "origin": "wf10 GATE2 GT6",
+      "file": "scripts/mutants/coverstore.go",
+      "from": "if c, ok := load(keys[s.Name]); ok {",
+      "to": "if c, ok := load(keys[s.Name]); false && ok {",
+      "rule": "A suite whose key is unchanged takes its stored segment and is not measured.",
+      "killers": ["scripts/mutants:TestStoredCoverageAgreesWithAFreshMeasure"]
+    },
+    {
+      "name": "gt6-tree-no-store",
+      "origin": "wf10 GATE2 GT6",
+      "file": "scripts/mutants/coverstore.go",
+      "from": "if e.cfg.CoverStore == \"\" {",
+      "to": "if true || e.cfg.CoverStore == \"\" {",
+      "rule": "The runner's coverage pass takes the stored segments when a store is named.",
+      "killers": ["scripts/mutants:TestRunnerMatchesModel"]
+    },
+    {
+      "name": "gt7-no-increment",
+      "origin": "wf10 GATE2 GT7",
+      "file": "scripts/mutants/ergolines.go",
+      "from": "\t\tcase cur != nil:\n\t\t\tnext := ergoPos{cur.file, cur.line + 1}",
+      "to": "\t\tcase cur != nil:\n\t\t\tnext := ergoPos{cur.file, cur.line}",
+      "rule": "Each Go line after a //line directive is one .ergo line on.",
+      "killers": ["scripts/mutants:TestErgoLinesFollowTheDirectives"]
+    },
+    {
+      "name": "gt7-func-keeps-position",
+      "origin": "wf10 GATE2 GT7",
+      "file": "scripts/mutants/ergolines.go",
+      "from": "\t\tif strings.HasPrefix(line, \"func \") {\n\t\t\tcur = nil",
+      "to": "\t\tif false && strings.HasPrefix(line, \"func \") {\n\t\t\tcur = nil",
+      "rule": "A top-level func starts with no position: a std body, written without directives, maps to no .ergo line of the program.",
+      "killers": ["scripts/mutants:TestErgoLinesFollowTheDirectives"]
+    },
+    {
+      "name": "gt7-inline-not-carried",
+      "origin": "wf10 GATE2 GT7",
+      "file": "scripts/mutants/ergolines.go",
+      "from": "\t\tcase last != nil:\n\t\t\tnext := ergoPos{last.file, last.line + 1}\n\t\t\tcur = &next\n",
+      "to": "\t\tcase last != nil && false:\n",
+      "rule": "The lines after an inline /*line*/ directive go on from its position.",
+      "killers": ["scripts/mutants:TestErgoLinesFollowTheDirectives"]
+    },
+    {
+      "name": "gt7-tag-kept",
+      "origin": "wf10 GATE2 GT7",
+      "file": "scripts/mutants/ergolines.go",
+      "from": "\treturn ergoPos{untag(file), num}, true",
+      "to": "\treturn ergoPos{file, num}, true",
+      "rule": "An inlined body's directive (FILE#ergo-inline-N) names FILE.",
+      "killers": ["scripts/mutants:TestErgoLinesFollowTheDirectives"]
+    },
+    {
+      "name": "gt7-any-base",
+      "origin": "wf10 GATE2 GT7",
+      "file": "scripts/mutants/ergolines.go",
+      "from": "if base != goFile && !slices.Contains(lines[lo-1].names, base) {",
+      "to": "if false && base != goFile && !slices.Contains(lines[lo-1].names, base) {",
+      "rule": "A block the cover tool names by a directive's base name maps only to lines of files with that name.",
+      "killers": ["scripts/mutants:TestErgoLinesFollowTheDirectives"]
+    },
+    {
+      "name": "gt7-outside-root",
+      "origin": "wf10 GATE2 GT7",
+      "file": "scripts/mutants/ergolines.go",
+      "from": "\tif err != nil || rel == \"..\" || strings.HasPrefix(rel, \"../\") || filepath.IsAbs(rel) {",
+      "to": "\tif err != nil || filepath.IsAbs(rel) {",
+      "rule": "A directive to a file outside the checkout copy maps to no checkout file.",
+      "killers": ["scripts/mutants:TestErgoLinesFollowTheDirectives"]
+    },
+    {
+      "name": "gt7-column-as-line",
+      "origin": "wf10 GATE2 GT7",
+      "file": "scripts/mutants/ergolines.go",
+      "from": "\tif f, n, ok := cutLastNumber(file); ok {\n\t\tfile, num = f, n\n\t}",
+      "to": "\tif f, _, ok := cutLastNumber(file); ok {\n\t\tfile = f\n\t}",
+      "rule": "A directive FILE:LINE:COL names LINE, not COL.",
+      "killers": ["scripts/mutants:TestErgoLinesFollowTheDirectives"]
+    },
+    {
+      "name": "gt7-env-dropped",
+      "origin": "wf10 GATE2 GT7",
+      "file": "scripts/mutants/runner.go",
+      "from": "e.env(append(env, \"GOCOVERDIR=\"+dir, coverGoVariable+\"=\"+k.ergo.dir, embedObserveVariable+\"=\"+root)...)",
+      "to": "e.env(append(env, \"GOCOVERDIR=\"+dir, embedObserveVariable+\"=\"+root)...)",
+      "rule": "The coverage pass's children build the programs they lower as coverage builds, so .ergo lines are covered.",
+      "gap": "Only an end-to-end coverage pass that builds the ergo CLI with coverage and runs a lowered example sees it (GT7 acceptance, gate2/GT7/accept.ts); no test of the package builds the CLI.",
+      "killers": []
+    },
+    {
+      "name": "gt7b-mark-ignored",
+      "origin": "wf10 GATE2 GT7b",
+      "file": "scripts/mutants/ergolines.go",
+      "from": "\t\tif rest, ok := strings.CutPrefix(strings.TrimLeft(line, \"\\t \"), coverMark); ok {",
+      "to": "\t\tif rest, ok := strings.CutPrefix(strings.TrimLeft(line, \"\\t \"), coverMark); false && ok {",
+      "rule": "A cover mark gives the next Go line its std .ergo position.",
+      "killers": [
+        "scripts/mutants:TestErgoLinesFollowTheDirectives"
+      ]
+    },
+    {
+      "name": "gt7b-mark-moves-go",
+      "origin": "wf10 GATE2 GT7b",
+      "file": "scripts/mutants/ergolines.go",
+      "from": "\t\t\tif p, ok := parseDirective(rest); ok {\n\t\t\t\tcur = &p\n\t\t\t} else {\n\t\t\t\tcur = nil\n\t\t\t}\n\t\t\tcontinue\n\t\t}\n\t\tif strings.HasPrefix(line, \"func \") {",
+      "to": "\t\t\tif p, ok := parseDirective(rest); ok {\n\t\t\t\tcur = &p\n\t\t\t\tgoName = path.Base(p.file)\n\t\t\t} else {\n\t\t\t\tcur = nil\n\t\t\t}\n\t\t\tcontinue\n\t\t}\n\t\tif strings.HasPrefix(line, \"func \") {",
+      "rule": "A cover mark is a comment: it moves no Go position, so the cover tool's name of a block after it is still the Go file's or the last directive's.",
+      "killers": [
+        "scripts/mutants:TestErgoLinesFollowTheDirectives"
+      ]
+    },
+    {
+      "name": "gt7b-std-tree",
+      "origin": "wf10 GATE2 GT7b",
+      "file": "scripts/mutants/ergolines.go",
+      "from": "\t\treturn stdTree + rest, true",
+      "to": "\t\treturn \"std/\" + rest, true",
+      "rule": "A cover mark's std/… path is the checkout's std/….",
+      "killers": [
+        "scripts/mutants:TestErgoLinesFollowTheDirectives"
+      ]
+    },
+    {
+      "name": "gt7b-sub-dir",
+      "origin": "wf10 GATE2 GT7b",
+      "file": "scripts/mutants/ergolines.go",
+      "from": "\tat := strings.LastIndexByte(rest, '/')",
+      "to": "\tat := strings.IndexByte(rest, '/')",
+      "rule": "A block of a package below the copy's root (KEY/p/NAME) is read from that package's Go files.",
+      "killers": [
+        "scripts/mutants:TestErgoLinesFollowTheDirectives"
+      ]
+    },
+    {
+      "name": "gt7b-e2e-mode-set",
+      "origin": "wf10 GATE2 GT7b",
+      "file": "scripts/mutants/runner.go",
+      "from": "const coverMode = \"atomic\"",
+      "to": "const coverMode = \"set\"",
+      "rule": "The tests of the coverage pass count in the mode the programs they build count in: go tool covdata refuses two modes in one directory.",
+      "gap": "Only an end-to-end coverage pass sees it (GT7b acceptance, gate2/GT7b/accept.ts: rpc-mount-exact covered by the rpcgen loopback, cu6-into-hops-lost by lower:TestHTTPNetworkRuns); no test of the package runs the coverage pass.",
+      "killers": []
+    },
+    {
+      "name": "gt8-no-testlog",
+      "origin": "wf10 GATE2 GT8",
+      "file": "scripts/mutants/runner.go",
+      "from": "\t\targv = append(argv, \"-test.testlogfile=\"+testLog)\n",
+      "to": "\t\targv = append(argv, \"-test.count=1\")\n",
+      "rule": "Each Go test of the coverage pass writes the go command's test log, so the files it opens are known.",
+      "killers": [
+        "scripts/mutants:TestRunnerMatchesModel"
+      ]
+    },
+    {
+      "name": "gt8-reads-ignored",
+      "origin": "wf10 GATE2 GT8",
+      "file": "scripts/mutants/runner.go",
+      "from": "\t\t\terr = k.reads(i, f, cwd, root)\n",
+      "to": "\t\t\terr = nil\n",
+      "rule": "A test that opens a file of the checkout covers that file's mutants.",
+      "killers": [
+        "scripts/mutants:TestRunnerMatchesModel"
+      ]
+    },
+    {
+      "name": "gt8-relative-root",
+      "origin": "wf10 GATE2 GT8",
+      "file": "scripts/mutants/reads.go",
+      "from": "\t\t\tname = filepath.Join(cwd, name)\n",
+      "to": "\t\t\tname = filepath.Join(root, name)\n",
+      "rule": "A relative name in the test log is relative to the test's working directory (its package directory), not the checkout root.",
+      "killers": [
+        "scripts/mutants:TestRunnerMatchesModel"
+      ]
+    },
+    {
+      "name": "gt8-readers-skipped",
+      "origin": "wf10 GATE2 GT8",
+      "file": "scripts/mutants/covfile/covfile.go",
+      "from": "\t\tif b.Start == ReadBlock {\n\t\t\t// The tests that read the file cover every line.\n\t\t\tfor _, i := range b.Tests {\n\t\t\t\tout[c.Tests[i].ID] = true\n\t\t\t}\n",
+      "to": "\t\tif b.Start == ReadBlock {\n",
+      "rule": "The readers of a file cover every line of it.",
+      "killers": [
+        "scripts/mutants:TestRunnerMatchesModel"
+      ]
+    },
+    {
+      "name": "gt8b-var-unset",
+      "origin": "wf10 GATE2 GT8b",
+      "file": "scripts/mutants/runner.go",
+      "from": ", embedObserveVariable+\"=\"+root)...)",
+      "to": ")...)",
+      "rule": "The coverage pass's tests note their embedded reads.",
+      "gap": "Only a real coverage pass sees it (GT8b acceptance, gate2/GT8b/accept.ts: check's seal-callback-params on std/http/http.ergo, unnamed, is killed by check:TestSealingIsTheVisibilityRule); TestRunnerMatchesModel's fake module embeds nothing and always covers a package.",
+      "killers": []
+    },
+    {
+      "name": "gt8b-gocoverdir-uncovered",
+      "origin": "wf10 GATE2 GT8b",
+      "file": "scripts/mutants/runner.go",
+      "from": "\tif s.Package != \"\" && s.Module == \"\" && len(e.cfg.Cover) > 0 {",
+      "to": "\tif s.Package != \"\" && s.Module == \"\" {",
+      "rule": "A suite built without coverage (a ledger of .ergo rows only) runs without -test.gocoverdir, which would fail every test on the unmutated tree.",
+      "gap": "Only a real coverage pass sees it (GT8b acceptance, gate2/GT8b/accept.ts: check's seal-callback-params on std/http/http.ergo, unnamed, is killed by check:TestSealingIsTheVisibilityRule); TestRunnerMatchesModel's fake module embeds nothing and always covers a package.",
+      "killers": []
+    },
+    {
+      "name": "gt8b-goflags-p",
+      "origin": "wf10 GATE2 GT8b (FT11b)",
+      "file": "scripts/mutants/runner.go",
+      "from": "\tout = append(out, \"GOMAXPROCS=\"+procs, \"GOWORK=off\")",
+      "to": "\tout = append(out, \"GOMAXPROCS=\"+procs, \"GOFLAGS=-p=\"+procs, \"GOWORK=off\")",
+      "rule": "A child of the runner sees no GOFLAGS: a set GOFLAGS makes ergo build refuse its direct path, so cmd/ergo's direct-path tests fail on the unmutated tree.",
+      "killers": [
+        "scripts/mutants:TestRunnerMatchesModel"
+      ]
+    },
+    {"name":"gt8b-red-judged","origin":"wf10 GATE2 GT8b (FT11b)","file":"scripts/mutants/judge.go","from":"\tif red := w.e.redOpen(ids, r); len(red) > 0 {","to":"\tif red := w.e.redOpen(ids, r); len(red) > 99 {","rule":"A row that a test failing on the unmutated tree covers or names gets no verdict.","killers":["scripts/mutants:TestRunnerMatchesModel"]},
+    {"name":"gt8b-unjudged-exit","origin":"wf10 GATE2 GT8b (FT11b)","file":"scripts/mutants/main.go","from":"\tif len(newSurvivors) > 0 || len(unjudged) > 0 || len(hung) > 0 || invalid > 0 || len(broken) > 0 {","to":"\tif len(newSurvivors) > 0 || len(hung) > 0 || invalid > 0 || len(broken) > 0 {","rule":"An unjudged row fails the run.","killers":["scripts/mutants:TestUnjudgedFailsTheRun"]},
+    {
+      "name": "gtc-compile-counted",
+      "origin": "wf10 GATE2 GT-COMPILE",
+      "file": "scripts/mutants/compiles.go",
+      "from": "\tif detail := w.compiles(ctx, m, path, original); detail != \"\" {\n",
+      "to": "\tif detail := \"\"; detail != \"\" {\n",
+      "rule": "A mutant whose file does not compile is invalid, never killed by a test that fails on the compile error.",
+      "killers": [
+        "scripts/mutants:TestRunnerMatchesModel"
+      ]
+    },
+    {"name":"gtc-invalid-exit","origin":"wf10 GATE2 GT-COMPILE","file":"scripts/mutants/main.go","from":"\tif len(newSurvivors) > 0 || len(unjudged) > 0 || len(hung) > 0 || invalid > 0 || len(broken) > 0 {","to":"\tif len(newSurvivors) > 0 || len(unjudged) > 0 || len(hung) > 0 || len(broken) > 0 {","rule":"An invalid row fails the run.","killers":["scripts/mutants:TestUnjudgedFailsTheRun"]},
+    {
+      "name": "gtc-baseline-ignored",
+      "origin": "wf10 GATE2 GT-COMPILE",
+      "file": "scripts/mutants/compiles.go",
+      "from": "\tif base != \"\" {\n",
+      "to": "\tif base != \"\" && false {\n",
+      "rule": "A file that fails to compile unmutated (a fixture) makes no row of it invalid.",
+      "gap": "No fixture of the fake module fails to compile unmutated; the sweep over every ledger would list such rows invalid.",
+      "killers": []
+    },
+    {"name":"gtb-hung-exit","origin":"wf10 GATE2 GT-BOUND","file":"scripts/mutants/main.go","from":"\tif len(newSurvivors) > 0 || len(unjudged) > 0 || len(hung) > 0 || invalid > 0 || len(broken) > 0 {","to":"\tif len(newSurvivors) > 0 || len(unjudged) > 0 || invalid > 0 || len(broken) > 0 {","rule":"A hung row fails the run, as an invalid one does.","killers":["scripts/mutants:TestUnjudgedFailsTheRun"]},
+    {"name":"redopen-ignores-phase-a-runs","origin":"wf10 MUTANTS-COVERAGE-BUILD-OF-AN-ERGO-TEST-MEETS-NO-IR-BODY","file":"scripts/mutants/judge.go","decl":"engine.redOpen","from":"\treturn e.red(slices.Concat(ids, r.Ran))\n","to":"\treturn e.red(ids)\n","rule":"A row whose phase-A killer fails in the coverage pass is unjudged, never survived on that run.","killers":["scripts/mutants:TestKillerRedInTheCoveragePassLeavesItsRowUnjudged"]},
+    {"name":"red-test-exits-zero","origin":"wf10 MUTANTS-COVERAGE-BUILD-OF-AN-ERGO-TEST-MEETS-NO-IR-BODY","file":"scripts/mutants/main.go","from":" || invalid > 0 || len(broken) > 0 {","to":" || invalid > 0 {","rule":"A test red on the unmutated tree fails the run.","killers":["scripts/mutants:TestKillerRedInTheCoveragePassLeavesItsRowUnjudged"]},
+    {"name":"gtb-panic-ignored","origin":"wf10 GATE2 GT-BOUND","file":"scripts/mutants/runner.go","from":"\to.timeout = o.reason == \"deadline\" || o.reason == \"fail\" && out.saw(0)","to":"\to.timeout = o.reason == \"deadline\"","rule":"A go test that fails only by its own -test.timeout panic kills nothing: its row is hung.","killers":["scripts/mutants:TestRunnerMatchesModel"]},
+    {"name":"gtb-named-skipped","origin":"wf10 GATE2 GT-BOUND","file":"scripts/mutants/judge.go","from":"\tif len(named) == 0 {\n\t\treturn r, true\n\t}\n\tr.Covering = len(named)","to":"\tif len(named) >= 0 {\n\t\treturn r, true\n\t}\n\tr.Covering = len(named)","rule":"A row its named tests kill is judged before any coverage pass (phase A).","killers":["scripts/mutants:TestRunnerMatchesModel"]},
+    {"name":"gtb-red-named-run","origin":"wf10 GATE2 GT-BOUND","file":"scripts/mutants/judge.go","from":"\tif red := w.e.red(named); len(red) > 0 {","to":"\tif red := w.e.red(named); len(red) > 99 {","rule":"A named test that fails on the unmutated tree leaves its row unjudged.","killers":["scripts/mutants:TestRunnerMatchesModel"]},
+    {"name":"gtb-journal-unread","origin":"wf10 GATE2 GT-BOUND","file":"scripts/mutants/judge.go","from":"if r, ok := jr.results[resultKey(it.ledger, it.m.Name)]; ok {","to":"if r, ok := jr.results[resultKey(it.ledger, it.m.Name)]; ok && false {","rule":"A run takes the verdicts its tree's journal holds and does not judge those rows again.","killers":["scripts/mutants:TestRunnerMatchesModel"]},
+    {"name":"gtb-journal-kept","origin":"wf10 GATE2 GT-BOUND","file":"scripts/mutants/journal.go","from":"\t\terr = os.Remove(j.path)","to":"\t\terr = nil","rule":"A complete run removes its journal.","killers":["scripts/mutants:TestRunnerMatchesModel"]},
+    {"name":"gtb-command-words","origin":"wf10 GATE2 GT-BOUND","file":"scripts/mutants/runner.go","from":"\t\twords = s.Commands[test]","to":"\t\twords = s.Command","rule":"A command killer runs its own words.","killers":["scripts/mutants:TestRunnerMatchesModel"]},
+    {"name":"gtb-first-kill-runs-on","origin":"wf10 GATE2 GT-BOUND","file":"scripts/mutants/judge.go","from":"\t\t\tif (killedBy(o) || hangKill(m, id, o)) && !w.e.cfg.All {\n\t\t\t\tcancel()\n\t\t\t}","to":"\t\t\t_ = killedBy(o) || hangKill(m, id, o)","rule":"The first kill stops a row's other tests.","killers":[],"gap":"survived: the model's verdicts do not depend on how many covering tests run after the first kill; the receipt (stopped) shows it (GT-BOUND, 2026-11-16)"},
+    {"name":"gtb-path-toolchain","origin":"wf10 GATE2 GT-BOUND","file":"scripts/mutants/runner.go","from":"\t\t\t\tkv = \"PATH=\" + filepath.Join(e.goRoot, \"bin\") + string(os.PathListSeparator) + value","to":"\t\t\t\tkv = \"PATH=\" + value","rule":"Every child of the runner finds the module's toolchain first on PATH, as go test puts it.","killers":["scripts/mutants:TestRunnerMatchesModel"]},
+    {"name":"gtb-goroot-stale","origin":"wf10 GATE2 GT-BOUND","file":"scripts/mutants/runner.go","from":"\t\tcase \"GOROOT\":\n","to":"\t\tcase \"GOROOT_UNUSED\":\n","rule":"No child inherits a GOROOT: the go first on its PATH finds its own.","killers":["scripts/mutants:TestRunnerMatchesModel"]},
+    {"name":"gtr-orphan-left","origin":"wf10 GATE2 GT-REAP","file":"scripts/mutants/reap_linux.go","from":"\t\t\t\tif token != \"\" && !carries(env, want) {","to":"\t\t\t\tif true || token != \"\" && !carries(env, want) {","rule":"A process a child of the runner leaves in a group of its own is stopped when that child ends (the GT-BOUND full run leaked three for 13.8 h).","killers":["scripts/mutants:TestAbandonedGroupIsStopped"]},
+    {"name":"gtf-family-one-part","origin":"wf10 GATE2 GT-FAMILY","file":"scripts/mutants/runner.go","from":"\treturn \"^\" + regexp.QuoteMeta(name) + \"Part[0-9]+$\"","to":"\treturn \"^\" + regexp.QuoteMeta(name) + \"Part0$\"","rule":"A row that names a test family runs every part of it: a split leaves the rows unchanged, and any failing part kills.","killers":["scripts/mutants:TestRunnerMatchesModel"]},
+    {"name":"gtf-family-start-unseen","origin":"wf10 GATE2 GT-FAMILY","file":"scripts/mutants/runner.go","from":"\t\treturn startCue{line: \"=== RUN   \" + test + \"Part\"} // any part","to":"\t\treturn startCue{line: \"=== RUN   \" + test + \"\\n\"} // any part","rule":"A family has started when any of its parts has: its failure is a kill (GT-NOTESTS).","killers":["scripts/mutants:TestRunnerMatchesModel"]},
+    {"name":"gtb-command-measured","origin":"wf10 GATE2 Q15 (GT-BOUND x GT6)","file":"scripts/mutants/coverstore.go","from":"func(s Suite) bool { return s.Commands != nil })","to":"func(s Suite) bool { return false })","rule":"The coverage pass measures go test suites only: a command runs only for the rows that name it.","killers":["scripts/mutants:TestRunnerMatchesModel"]},
+    {"name":"gtn-started-ignored","origin":"wf10 GATE2 GT-NOTESTS","file":"scripts/mutants/judge.go","from":"\tcase !o.started:\n","to":"\t\tcase false:\n","rule":"A test whose binary ended before the test started kills nothing: its row is invalid unless another test killed it.","killers":["scripts/mutants:TestRunnerMatchesModel"]},
+    {"name":"gtsel-run-all-tests","origin":"wf10 GATE2 GT-RUNSEL (TM)","file":"scripts/mutants/main.go","from":"\tif selection {\n\t\tfor i := range suites {","to":"\tif false {\n\t\tfor i := range suites {","rule":"A -run selection runs only the selected rows' killers, in the ledger's own suite too, not every test of the package.","killers":["scripts/mutants:TestKillerInAnotherSuiteIsRun"]},
+    {"name":"gtsel-unnamed-suite-built","origin":"wf10 GATE2 GT-RUNSEL (TM)","file":"scripts/mutants/main.go","from":"\t\tsuites = slices.DeleteFunc(suites, func(s Suite) bool { return len(s.Only) == 0 })","to":"\t\t_ = 0","rule":"Under a -run selection a suite that no selected row names is not built or run.","killers":["scripts/mutants:TestKillerInAnotherSuiteIsRun"]},
+    {"name":"csr-index-partial-suite","origin":"wf10 CI-SELECT CS-ROUND (fill)","file":"scripts/mutants/coverstore.go","from":"\t\tif s.Only != nil {\n\t\t\tcontinue\n\t\t}\n\t\tif _, ok := store.Load(keys[s.Name]); !ok {","to":"\t\tif _, ok := store.Load(keys[s.Name]); !ok {","rule":"A suite of named tests is not indexed: it is no record of its package, and would replace the whole suite's entry.","killers":["scripts/mutants:TestIndexNamesOnlyCleanCommitsWithStoredSegments"]},
+    {"name":"gtsel-family-parts-dropped","origin":"wf10 GATE2 GT-RUNSEL (TM)","file":"scripts/mutants/runner.go","from":"\treturn slices.ContainsFunc(s.Families, func(f string) bool {\n\t\treturn slices.Contains(s.Only, f) && regexp.MustCompile(partsPattern(f)).MatchString(n)\n\t})\n}","to":"\treturn false\n}","rule":"A family a selection names runs as its parts: a suite of named tests lists TestXPart0 … for the family TestX.","killers":["scripts/mutants:TestKillerInAnotherSuiteIsRun"]},
+    {"name":"alpha-stops-at-first-killer","origin":"wf10 CI-SELECT CS-ALPHA","file":"scripts/mutants/killmatrix.go","from":"\t\trow.Killers = slices.Clone(r.Killers)\n","to":"\t\trow.Killers = []string{r.Killer}\n","rule":"The matrix records every killer of a row, not the first: unique kills come out too high otherwise.","killers":["scripts/mutants:TestAlphaAgreesWithAReferenceMatrix"]},
+    {"name":"alpha-unique-counts-shared","origin":"wf10 CI-SELECT CS-ALPHA","file":"scripts/mutants/alpha.go","from":"\t\t\t\tif len(k.Killers) == 1 {","to":"\t\t\t\tif len(k.Killers) >= 1 {","rule":"A row two tests kill is a unique kill of neither.","killers":["scripts/mutants:TestAlphaAgreesWithAReferenceMatrix"]},
+    {"name":"alpha-segment-filter-inverted","origin":"wf10 CI-SELECT CS-ALPHA","file":"scripts/mutants/alpha.go","from":"\t\t\tif !ok || !slices.ContainsFunc(candidates, target) {","to":"\t\t\tif !ok || slices.ContainsFunc(candidates, target) {","rule":"Only the rows a target test's segment covers are judged; a row no target test covers gives the targets nothing and is not run.","killers":["scripts/mutants:TestAlphaAgreesWithAReferenceMatrix"]},
+    {"name":"alpha-matrix-not-reused","origin":"wf10 CI-SELECT CS-ALPHA","file":"scripts/mutants/alpha.go","from":"ok && key != \"\" && k.Key == key && (","to":"ok && false && (","rule":"A row whose matrix key holds is taken from kills.json and not judged again (GT2 reuse).","killers":["scripts/mutants:TestAlphaAgreesWithAReferenceMatrix"]},
+    {"name":"csr-index-dirty-tree","origin":"wf10 CI-SELECT CS-ROUND","file":"scripts/mutants/coverstore.go","from":"\tif err != nil || len(out) > 0 {\n\t\treturn \"\"\n\t}\n\thead :=","to":"\tif err != nil {\n\t\treturn \"\"\n\t}\n\thead :=","rule":"The index names a commit only for a checkout with no changed tracked file: a reader diffs that commit, so the segment must be its tree's.","killers":["scripts/mutants:TestIndexNamesOnlyCleanCommitsWithStoredSegments"]},
+    {"name":"csr-index-untracked-ignored","origin":"wf10 CI-SELECT CS-ROUND","file":"scripts/mutants/coverstore.go","from":"\"status\", \"--porcelain\", \"--untracked-files=normal\")","to":"\"status\", \"--porcelain\", \"--untracked-files=no\")","rule":"An untracked file makes the checkout dirty for the index: a suite may read it.","killers":["scripts/mutants:TestIndexNamesOnlyCleanCommitsWithStoredSegments"]},
+    {"name":"csr-index-unstored-suite","origin":"wf10 CI-SELECT CS-ROUND","file":"scripts/mutants/coverstore.go","from":"\t\tif _, ok := store.Load(keys[s.Name]); !ok {\n\t\t\tcontinue\n\t\t}\n\t\te := covfile.Entry{","to":"\t\te := covfile.Entry{","rule":"The index holds a suite only when the store holds its segment at its key (a failed or changed suite stores none).","killers":["scripts/mutants:TestIndexNamesOnlyCleanCommitsWithStoredSegments"]},
+    {"name":"list-from-root","origin":"wf10 IRSPIKE-RERUN","file":"scripts/mutants/runner.go","from":"\t\t\tlister.Dir = filepath.Join(root, filepath.FromSlash(s.Module), filepath.FromSlash(s.Package))\n","to":"","rule":"The coverage pass lists a suite's tests in the suite's package directory, as go test runs a test binary: a test file's init may read its testdata (lower's std_json_loose_test.go), and listed from the root it panics.","killers":["scripts/mutants:TestRunnerMatchesModel"]},
+    {"name":"regen-root-not-under","origin":"wf10 MUTANTS-TIPS","file":"scripts/mutants/compiles.go","from":"\treturn dir == \".\" || strings.HasPrefix(p, dir+\"/\")\n","to":"\treturn strings.HasPrefix(p, dir+\"/\")\n","rule":"A regenerate step run from the module root (go run ./scripts/linked) is restored file by file over the whole copy; with no file under \".\" the restore removed every file of the copy.","killers":["scripts/mutants:TestRunnerMatchesModel"]},
+    {"name":"work-contains-checkout","origin":"wf10 MUTANTS-TIPS","file":"scripts/mutants/runner.go","from":"\tif inside(cfg.Root, cfg.Work) {\n","to":"\tif false {\n","rule":"A checkout inside the work directory is refused before any copy is made: a copy root there is emptied (copyTree) and pruned (restoreUnder).","killers":["scripts/mutants:TestCheckoutInsideWorkIsRefused"]},
+    {"name":"vc-link-read-through","origin":"wf10 MUTANTS-ENV (OWN1 g13, I22, IR1, PF)","file":"scripts/mutants/runner.go","from":"\t\tif f.mode&fs.ModeSymlink != 0 {\n\t\t\tvar target string","to":"\t\tif false {\n\t\t\tvar target string","rule":"The end-of-run copy check compares a symbolic link by its target, as the checkout's tree keeps it; read through the link, every link under a regenerate folder differed.","killers":["scripts/mutants:TestVerifyCopyComparesLinksByTarget"]},
+    {"name":"vc-no-first-diff","origin":"wf10 MUTANTS-ENV (OWN1 g13, I22, IR1, PF)","file":"scripts/mutants/runner.go","from":"bad = append(bad, f.path+\" (\"+firstDiff(f.data, data, err)+\")\")","to":"bad = append(bad, f.path)","rule":"The end-of-run copy check names each changed file with its first differing line.","killers":["scripts/mutants:TestVerifyCopyComparesLinksByTarget"]},
+    {"name":"rd-first-error-dropped","origin":"wf10 MUTANTS-ENV (OWN1 g13, I22, IR1)","file":"scripts/mutants/judge.go","from":"\t\t\t\tid += \" (\" + firstError(rest) + \")\"\n","to":"\t\t\t\t_ = rest\n","rule":"A row left unjudged by a test red on the unmutated tree names that test's first error line.","killers":["scripts/mutants:TestRedBaselineNamesItsFirstError"]},
+    {"name":"rd-skip-named-as-failure","origin":"wf10 MUTANTS-ENV (I22 882)","file":"scripts/mutants/judge.go","from":" || strings.HasPrefix(line, \"ok \") || strings.HasPrefix(line, \"skip \") {","to":" {","rule":"A red baseline's first error line is never a command killer's ok or skip line.","killers":["scripts/mutants:TestRedBaselineNamesItsFirstError"]},
+    {"name":"regen-link-removed","origin":"wf10 MUTANTS-FIRSTERR (PREVIEW-TEST, SUPERVISE-2)","file":"scripts/mutants/compiles.go","from":"\t\tif f.mode&fs.ModeSymlink != 0 {\n\t\t\t// A link of the checkout stays a link","to":"\t\tif false {\n\t\t\t// A link of the checkout stays a link","rule":"After a regenerate step, a symbolic link of the checkout under its folder stays a link with its target; the restore removed every link, and the run exited 2.","killers":["scripts/mutants:TestRegenerateWritesThenRestores"]},
+    {"name":"red-output-dropped","origin":"wf10 MUTANTS-FIRSTERR (PREVIEW-TEST, SUPERVISE-2)","file":"scripts/mutants/judge.go","from":"\tif path := keepRed(id, o); path != \"\" {","to":"\tif path := \"\"; path != \"\" {","rule":"A test red on the unmutated tree has its whole output kept in a file its Detail names.","killers":["scripts/mutants:TestRedBaselineKeepsItsWholeOutput"]},
+    {"name":"edited-killers-drops-helper-fallback","origin":"wf10 GUARD-1","file":"scripts/mutants/edited_killers.go","decl":"analyzeGoTestEdits","from":"\t\t\t\tif matchedTest || isIgnorableLine(lineNo) {\n\t\t\t\t\tcontinue\n\t\t\t\t}\n\t\t\t\twholePackage = true","to":"\t\t\t\tif matchedTest || isIgnorableLine(lineNo) {\n\t\t\t\t\tcontinue\n\t\t\t\t}\n\t\t\t\twholePackage = false","rule":"Editing a shared helper, var, or TestMain in a Go _test.go file falls back to whole-package matching so no mutant killer is missed.","killers":["scripts/mutants:TestEditedKillersGoMapping"]},
+    {"name":"edited-killers-skips-go-test-match","origin":"wf10 GUARD-1","file":"scripts/mutants/edited_killers.go","decl":"matchKiller","from":"\t\t\t\tmatched = ef.WholePackage || matchesGoTestName(testName, ef.EditedTests)","to":"\t\t\t\tmatched = ef.WholePackage","rule":"Editing a specific Go TestXxx function matches mutant rows killed by pkg:TestXxx (and test families) without requiring a whole-package edit.","killers":["scripts/mutants:TestEditedKillersGoMapping"]},
+    {"name":"edited-killers-misses-ergo-laws","origin":"wf10 GUARD-1","file":"scripts/mutants/edited_killers.go","decl":"classifyEditedErgoTest","from":"\t\tif (curErr != nil || !hasErgoTestOrLawDecl(curSrc)) && (!oldOK || !hasErgoTestOrLawDecl(oldSrc)) {\n\t\t\treturn editedTestFile{}, false\n\t\t}","to":"\t\t_, _, _, _ = curSrc, curErr, oldSrc, oldOK\n\t\treturn editedTestFile{}, false","rule":"Any modified .ergo file containing test or law declarations is classified as an edited test/law file even when its filename does not end in _test.ergo or contain laws.","killers":["scripts/mutants:TestEditedKillersErgoMapping"]},
+    {"name":"edited-killers-ignores-survivor-exit","origin":"wf10 GUARD-1","file":"scripts/mutants/edited_killers.go","decl":"reportEditedKillers","from":"\tif failed > 0 {\n\t\treturn 1\n\t}","to":"\tif failed > 0 {\n\t\treturn 0\n\t}","rule":"-check-edited-killers exits non-zero when any affected mutant survives, fails to apply, or becomes invalid.","killers":["scripts/mutants:TestEditedKillersEndToEndControls","scripts/mutants:TestEditedKillersReportStatuses"]},
+    {"name":"edited-killers-fails-on-deleted-target","origin":"wf10 GUARD-1","file":"scripts/mutants/edited_killers.go","decl":"findAffectedMutants","from":"\t\t\tif _, statErr := os.Stat(filepath.Join(absRoot, filepath.FromSlash(m.File))); errors.Is(statErr, os.ErrNotExist) {\n\t\t\t\tskipped = append(skipped, row)\n\t\t\t\tcontinue\n\t\t\t}","to":"\t\t\tif _, statErr := os.Stat(filepath.Join(absRoot, filepath.FromSlash(m.File))); false && errors.Is(statErr, os.ErrNotExist) {\n\t\t\t\tskipped = append(skipped, row)\n\t\t\t\tcontinue\n\t\t\t}","rule":"Affected mutant rows whose target source file was deleted or renamed are skipped and reported clearly rather than failing the guard.","killers":["scripts/mutants:TestEditedKillersSkipsDeletedTargetFile"]},
+    {"name":"edited-killers-ignores-stale-status","origin":"wf10 GUARD-1","file":"scripts/mutants/edited_killers.go","decl":"reportEditedKillers","from":"\t\tif status == Killed {\n\t\t\tkilled++\n\t\t\tcontinue\n\t\t}","to":"\t\tif status == Killed || status == Stale {\n\t\t\tkilled++\n\t\t\tcontinue\n\t\t}","rule":"An affected mutant whose edit fails to apply (stale) fails -check-edited-killers rather than passing.","killers":["scripts/mutants:TestEditedKillersReportStatuses"]},
+    {"name":"verdict-zero-run-survived","origin":"wf10 MAIN-REDS-2","file":"scripts/mutants/judge.go","decl":"verdict","from":"\tcase len(r.Ran) == 0:\n\t\treturn Unjudged\n","to":"","rule":"A Go-path row on which no test ran is unjudged, never survived.","gap":"No runner test reaches verdict with no test run: the fake module of TestRunnerMatchesModel resolves every covering suite; it is reached when every covering test's suite is unresolved (MAIN-REDS-2, owed under the backend crunch)."},
+    {"name":"make-suite-unscoped","origin":"wf10 MUTANTS-MAKE-KILLER","file":"scripts/mutants/main.go","decl":"suitesFor","from":"Only: []string{}, Scoped: true})","to":"Only: []string{}})","rule":"A make killer runs in a scope whose memory the kernel caps at the run's limit (MemoryMax, swap off), not under RLIMIT_DATA, which a sanitizer build cannot run under.","killers":["scripts/mutants:TestMakeKillerJudgesCRows"]},
+    {"name":"make-c-compile-skipped","origin":"wf10 MUTANTS-MAKE-KILLER","file":"scripts/mutants/compiles.go","decl":"worker.compiles","from":"\tif cFile(m.File) {\n\t\treturn w.compilesC(ctx, m.File, path, original)\n\t}\n","to":"","rule":"A C row whose mutated file does not compile with its Makefile's compiler and flags is invalid, never killed by its make target's compile step (GT-COMPILE).","killers":["scripts/mutants:TestMakeKillerJudgesCRows"]},
+    {"name":"make-hang-not-a-kill","origin":"wf10 MUTANTS-MAKE-KILLER","file":"scripts/mutants/judge.go","decl":"hangKill","from":"\treturn m.Hangs != \"\" && o.timeout","to":"\treturn false && m.Hangs != \"\" && o.timeout","rule":"A row that says it hangs (hangs) is killed by the deadline of a killer it names, with reason deadline and that killer; without it a deadline kills nothing (hung).","killers":["scripts/mutants:TestMakeKillerJudgesCRows"]},
+    {"name":"case-killer-not-an-examples-suite","origin":"wf10 MUTANTS-TEST-KILLER-FALLBACK","file":"scripts/mutants/main.go","from":"if prog, ok := exampleProgram(root, dir); ok && !tagged {","to":"if prog, ok := exampleProgram(root, dir); ok && tagged {","rule":"A killer examples/PROGRAM:case:CASE is run by the examples tool as PROGRAM:case:CASE, not as a Go suite of the program's module.","killers":["scripts/mutants:TestExampleCaseKillerResolves"]},
+    {"name":"case-killer-any-case-found","origin":"wf10 MUTANTS-TEST-KILLER-FALLBACK","file":"scripts/mutants/main.go","from":"return ok && one != \"\" && !strings.ContainsAny(one, `/\\`) && err == nil && info.IsDir(), false","to":"_, _ = err, info\n\t\treturn ok && one != \"\", false","rule":"A killer examples/PROGRAM:case:CASE names a test only when the program holds the case folder CASE.","killers":["scripts/mutants:TestExampleCaseKillerResolves"]},
+    {"name":"journal-key-drops-root","origin":"wf10 MUTANTS-JOURNAL-RACE","file":"scripts/mutants/journal.go","decl":"engine.journalName","from":"\tfmt.Fprintf(h, \"%s\\x00%s\", e.key, root)","to":"\tfmt.Fprintf(h, \"%s\\x00\", e.key)","rule":"The journal file key includes the checkout root so concurrent runs on different lanes never share or remove each other's journal.","killers":["scripts/mutants:TestJournalTwoRunsDoNotCollide"]},
+    {"name":"journal-no-lock","origin":"wf10 MUTANTS-JOURNAL-RACE","file":"scripts/mutants/journal.go","decl":"engine.openJournal","from":"\tlockF, err := acquireJournalLock(j.lockPath)","to":"\tlockF, err := (*os.File)(nil), error(nil)","rule":"An exclusive lock on the journal prevents a second concurrent run on the same tree from corrupting or removing the first run's journal.","killers":["scripts/mutants:TestJournalTwoRunsDoNotCollide"]},
+    {"name":"journal-close-missing-fatal","origin":"wf10 MUTANTS-JOURNAL-RACE","file":"scripts/mutants/journal.go","decl":"journal.close","from":"\t\tif errors.Is(err, fs.ErrNotExist) {\n\t\t\terr = nil\n\t\t}","to":"\t\tif false && errors.Is(err, fs.ErrNotExist) {\n\t\t\terr = nil\n\t\t}","rule":"A completed run whose journal file is already gone closes without error so its exit code stays 0.","killers":["scripts/mutants:TestJournalTwoRunsDoNotCollide"]},
+    {"name":"mutants-touched-untouched-selected","origin":"wf10 RIFF-MUTANTS-CHECK-TOUCHED-NAMED-ONLY r1","file":"scripts/mutants/touched.go","decl":"touchedJobs","from":"\t\t\tif m.Gap != \"\" || !changed[m.File] || (sel != nil && !sel(m.Name)) {","to":"\t\t\tif m.Gap != \"\" || false || (sel != nil && !sel(m.Name)) {","rule":"-check-touched judges a row only when its file changed since the base: a stale row of an untouched file would fail every fast check.","killers":["scripts/mutants:TestCheckTouchedNamedOnlySkipsPhaseBAndFailsSurvivor"]},
+    {"name":"mutants-touched-survivor-passed","origin":"wf10 RIFF-MUTANTS-CHECK-TOUCHED-NAMED-ONLY r1","file":"scripts/mutants/touched.go","decl":"reportTouched","from":"\tfailed := len(names) - killed","to":"\tfailed := 0","rule":"-check-touched fails and names a row its named killers left open; a survivor is never a kill.","killers":["scripts/mutants:TestCheckTouchedNamedOnlySkipsPhaseBAndFailsSurvivor"]},
+    {"name":"mutants-cache-per-test","origin":"wf10 MUTANT-RUN-COST","file":"scripts/mutants/runner.go","from":"filepath.FromSlash(s.Name)))","to":"filepath.FromSlash(s.Name), test))","rule":"The killers of one tree share one emission cache: a cache per test cold-rebuilds the package's closure for every killer of the suite.","killers":["scripts/mutants:TestBaselineSharesErgoCache"]},
+    {"name":"mutants-cache-shared-tree","origin":"wf10 MUTANT-RUN-COST","file":"scripts/mutants/runner.go","from":"filepath.Join(bin, \"ergo-suite-cache\", filepath.FromSlash(s.Name))","to":"filepath.Join(e.cfg.Work, \"ergo-suite-cache\", filepath.FromSlash(s.Name))","rule":"A mutated tree's cache lives in the worker's own copy, under its bin: a cache under the shared work directory would serve a mutant the emission of another tree.","killers":["scripts/mutants:TestBaselineSharesErgoCache"]},
+    {"name":"mutants-couldnotrun-counts-killed","origin":"wf10 MUTANTS-KILL-NEEDS-A-TEST-THAT-RAN","file":"scripts/mutants/judge.go","decl":"foldRun","from":"\tcase infraAbort(*o):\n","to":"\tcase false:\n","rule":"A test the infrastructure aborted (cgroup OOM, a subprocess memory cap, an evicted toolchain) did not run to its end and kills nothing: the row is unjudged, never killed.","killers":["scripts/mutants:TestKillRequiresCompletedTestAndSeparatesInfraOOM"]},
+    {"name":"mutants-couldnotrun-regen-blames-invalid","origin":"wf10 MUTANTS-KILL-NEEDS-A-TEST-THAT-RAN","file":"scripts/mutants/compiles.go","decl":"checkStatus","from":"\tif infraDetailOf(detail) {\n\t\treturn Unjudged\n\t}\n","to":"\tif false {\n\t\treturn Unjudged\n\t}\n","rule":"A row whose regenerate step the infrastructure aborted (out of memory, an evicted toolchain) is unjudged, never invalid: it says nothing of the mutant.","killers":["scripts/mutants:TestKillRequiresCompletedTestAndSeparatesInfraOOM"]},
+    {"name":"row-run-failfast-dropped","origin":"wf10 MUTANTS-ROW-RUN-STOPS-AT-ITS-FIRST-FAILURE","file":"scripts/mutants/runner.go","decl":"engine.rowArgv","from":"\t\targv = append(argv, \"-test.failfast\")\n","to":"","rule":"The run that judges a row stops its Go test at the first failing test or subtest: one failure is the whole verdict.","killers":["scripts/mutants:TestRowRunStopsAtItsFirstFailure"]},
+    {"name":"row-run-isolated-not-failfast","origin":"wf10 MUTANTS-ROW-RUN-STOPS-AT-ITS-FIRST-FAILURE","file":"scripts/mutants/judge.go","decl":"worker.runOne","from":"argv, cwd, env := w.e.rowArgv(s, w.root, w.bin, name, deadline)","to":"argv, cwd, env := w.e.argv(s, w.root, w.bin, name, deadline)","rule":"A row's run on its own copy stops at the first failing subtest.","killers":["scripts/mutants:TestRowRunStopsAtItsFirstFailure"]},
+    {"name":"row-run-schemata-not-failfast","origin":"wf10 MUTANTS-ROW-RUN-STOPS-AT-ITS-FIRST-FAILURE","file":"scripts/mutants/schemata.go","decl":"schemaTree.run","from":"\tif mutant != \"\" {\n\t\targv, cwd, env = e.rowArgv(","to":"\tif false {\n\t\targv, cwd, env = e.rowArgv(","rule":"A row's run on the schemata tree stops at the first failing subtest.","killers":["scripts/mutants:TestRowRunStopsAtItsFirstFailure"]},
+    {"name":"one-baseline-unmutated-eager","origin":"wf10 MUTANTS-ONE-BASELINE-PER-KILLER","file":"scripts/mutants/judge.go","decl":"engine.judgeAll","from":"\t\tif err := e.prepareSchemata(ctx, items, pending, jr); err != nil {","to":"\t\tif err := e.baselines(ctx, e.baselineIDs(items, pending), jr); err != nil {\n\t\t\treturn err\n\t\t}\n\t\tif err := e.prepareSchemata(ctx, items, pending, jr); err != nil {","rule":"A killer's whole run with no mutant happens once: the rows the schemata tree judges take it from the tree's run, and the unmutated tree's baseline waits for a row on the isolated path.","killers":["scripts/mutants:TestKillerBaselineRunsOnce"]},
+    {"name":"one-baseline-tree-seconds-unjournaled","origin":"wf10 MUTANTS-ONE-BASELINE-PER-KILLER","file":"scripts/mutants/schemata.go","decl":"engine.prepareSchemata","from":"if err := jr.add(journalEntry{Baseline: t, Tree: true}); err != nil {","to":"if err := error(nil); err != nil {","rule":"The schemata tree's run with no mutant journals the killer's seconds, the base of its deadline in a resumed run.","killers":["scripts/mutants:TestKillerBaselineRunsOnce"]},
+    {"name":"one-baseline-isolated-without-unmutated","origin":"wf10 MUTANTS-ONE-BASELINE-PER-KILLER","file":"scripts/mutants/judge.go","decl":"engine.baselineIDs","from":"e.suite(suite) != nil && !e.plainBase[id] &&","to":"e.suite(suite) != nil && e.base[id] == nil &&","rule":"A row on the isolated path runs its tests' baselines on the unmutated tree first, even when the schemata tree timed them.","killers":["scripts/mutants:TestKillerBaselineRunsOnce"]},
+    {"name":"mutants-shared-cmd-redeclare-accepted","origin":"w-mutants-shared-commands-one-table","file":"scripts/mutants/ledger.go","decl":"readLedger","from":"\t\tif _, ok := shared[name]; ok {\n","to":"\t\tif false {\n","rule":"A package ledger may not redefine a shared command: scripts/mutants/commands.json is the one definition, so a copy in a ledger is refused when it is read.","killers":["scripts/mutants:TestSharedCommandsResolve"]},
+    {"name":"mutants-shared-cmd-merge-dropped","origin":"w-mutants-shared-commands-one-table","file":"scripts/mutants/ledger.go","decl":"readLedger","from":"\t\tfor name, words := range shared {\n\t\t\tl.Commands[name] = words\n","to":"\t\tfor name, words := range shared {\n\t\t\tl.Commands[name] = words[:0]\n","rule":"The shared commands are merged into every ledger read under the tree: a command killer naming one runs the words from commands.json, not nothing.","killers":["scripts/mutants:TestSharedCommandsResolve"]},
+    {"name":"mutants-shared-cmd-writeback-leaks","origin":"w-mutants-shared-commands-one-table","file":"scripts/mutants/ledger.go","decl":"writeLedger","from":"\t\t\tdelete(cmds, name)\n","to":"\t\t\t_ = name\n","rule":"A ledger written back carries only its own commands: the shared names merged at read time are stripped, so a write run cannot copy the shared table into a package ledger.","killers":["scripts/mutants:TestSharedCommandsResolve"]},
+    {"name":"mutants-std-law-unselected","origin":"wf10 MUTANTS-JUDGES-A-STD-LAW-KILLER-BY-THE-ERGO-ROUTE","file":"scripts/mutants/runner.go","decl":"stdWords","from":"\treturn append(append([]string{\"{bin:ergo}\", \"test\", \"--fresh\"}, sel...), \"{root}/\"+dir)","to":"\treturn append(append([]string{\"{bin:ergo}\", \"test\", \"--fresh\"}, sel[:0]...), \"{root}/\"+dir)","rule":"A std killer's run is selected to its law or test: the package's other tests kill nothing the row names.","killers":["scripts/mutants:TestStdLawKillerIsJudgedByTheErgoRoute"]},
+    {"name":"mutants-std-law-unrun-passes","origin":"wf10 MUTANTS-JUDGES-A-STD-LAW-KILLER-BY-THE-ERGO-ROUTE","file":"scripts/mutants/runner.go","decl":"engine.execLimited","from":"\t\to.started = ergoRan(o.tail)","to":"\t\to.started = true","rule":"An ergo test run whose summary counts no run (a law it does not run: PASS (0 tests)) started nothing: its row is unjudged with the reason, never survived.","killers":["scripts/mutants:TestStdLawKillerIsJudgedByTheErgoRoute"]},
+    {"name":"mutants-env-drops-program-memory","origin":"wf10 MUTANTS-RUNNER-PROPAGATES-PROGRAM-MEMORY-BOUND","file":"scripts/mutants/runner.go","decl":"engine.env","from":"\t\tcase \"GOCOVERDIR\", \"GOMAXPROCS\", \"GOFLAGS\", \"GOWORK\", MutantVariable, schemata.TraceEnv, schemata.SpecEnv, coverGoVariable, embedObserveVariable, proclimit.Variable:","to":"\t\tcase \"GOCOVERDIR\", \"GOMAXPROCS\", \"GOFLAGS\", \"GOWORK\", MutantVariable, schemata.TraceEnv, schemata.SpecEnv, coverGoVariable, embedObserveVariable:","rule":"A child inherits the caller's ERGO_PROGRAM_MEMORY as well as the runner's -memory, so a program a test starts is bounded by whichever value its reader takes.","killers":["scripts/mutants:TestRunnerPropagatesProgramMemoryBound"]},
+    {"name":"mutants-suite-drops-callers-toolchain","origin":"wf10 MUTANTS-RUNNER-KEEPS-ITS-TOOLCHAIN-AND-ONLY-GUARDS-HANGS","file":"scripts/mutants/runner.go","decl":"engine.argv","from":"\tif s.Package == \"\" && os.Getenv(ergoGoVariable) == \"\" && !slices.ContainsFunc(env, func(kv string) bool { return strings.HasPrefix(kv, ergoGoVariable+\"=\") }) {\n\t\tenv = append(env, ergoGoVariable+\"=\"+callerToolchainGo())\n\t}\n","to":"","rule":"A command suite's fresh emission cache holds no managed Go release, so its ergo CLI keeps the caller's toolchain (ERGO_GO) instead of downloading one per killer under the run's memory bound.","killers":["scripts/mutants:TestCommandSuiteKeepsTheCallersToolchain"]},
+    {"name":"mutants-default-memory-4gib","origin":"wf10 MUTANTS-RUNNER-BUILD-AND-REGENERATE-STEPS-HAVE-THEIR-OWN-MEMORY-BOUND","file":"scripts/mutants/main.go","decl":"run","from":"\tflags.StringVar(&memory, \"memory\", \"8GiB\", \"RLIMIT_DATA of each child (KiB, MiB, GiB, or 0 for none)\")\n","to":"\tflags.StringVar(&memory, \"memory\", \"4GiB\", \"RLIMIT_DATA of each child (KiB, MiB, GiB, or 0 for none)\")\n","rule":"The default -memory fits a cold ergo test of compiler/nativert and the linked generator of compiler/check/expr, which each need more than 4GiB of data; at 4GiB their rows are unjudged.","killers":["scripts/mutants:TestDefaultMemoryFitsAColdErgoTestOfNativert"]},
+    {"name":"mutants-gocache-never-rotated","origin":"wf10 MUTANTS-RUNNER-ROTATES-A-BOUNDED-GOCACHE","file":"scripts/mutants/runner.go","decl":"engine.rotateGoCacheIfOver","from":"\tif err != nil || n <= e.cfg.GoCacheMax {\n","to":"\tif err != nil || n <= ^uint64(0) {\n","rule":"The runner rotates its private GOCACHE to a fresh directory once its bytes cross -gocache-max; without the size guard the cache grows unbounded.","killers":["scripts/mutants:TestRunnerRotatesBoundedGoCache"]},
+    {"name":"mutants-ergo-ledger-without-go-row-accepted","origin":"wf10 MUTANTS-CALLERS-RUN-THE-ERGO-RUNNER","file":"scripts/mutants/ledger.go","decl":"requireGoRow","from":"\treturn fmt.Errorf(\"%s: no row names a .go file: run bin/ergo-self verify mutants --fresh PATH\", path)\n","to":"\treturn nil\n","rule":"A ledger none of whose rows is the Go runner's (every row names an .ergo file) is refused, naming the Ergo runner; the Go runner never attempts an Ergo-only ledger.","killers":["scripts/mutants:TestErgoOnlyLedgerRefusedForTheErgoRunner"]},
+    {"name":"mutants-mixed-ledger-judges-ergo-rows","origin":"wf10 MUTANTS-ROWS-OF-NON-ERGO-FILES-STAY-ON-THE-GO-RUNNER","file":"scripts/mutants/ledger.go","decl":"goRows","from":"\t\tif ergoRow(m) {\n\t\t\tleft++\n\t\t\tcontinue\n\t\t}\n","to":"\t\tif false {\n\t\t\tleft++\n\t\t\tcontinue\n\t\t}\n","rule":"A mixed ledger without a .go row leaves its .ergo rows to the Ergo runner (bin/ergo-self verify mutants): the Go runner judges only rows whose file is not .ergo and counts the .ergo rows it leaves; judging them runs them through the wrong runner.","killers":["scripts/mutants:TestMixedLedgerLeavesErgoRowsToTheErgoRunner"]}
+  ]
+}

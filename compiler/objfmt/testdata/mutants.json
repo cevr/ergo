@@ -1,0 +1,1266 @@
+{
+  "about": "compiler/objfmt: pure-Ergo DoD relocatable ELF64 & Mach-O64 object writer, structural decoders, and baseline x86_64/arm64 machine-code encoders.",
+  "mutants": [
+    {
+      "name": "objfmt-buf-u32-byte-order",
+      "origin": "objfmt",
+      "file": "compiler/objfmt/buf.ergo",
+      "decl": "U32",
+      "from": "\tw.U8(x)\n\tw.U8(x >> uint32(8))\n\tw.U8(x >> uint32(16))\n\tw.U8(x >> uint32(24))\n",
+      "to": "\tw.U8(x >> uint32(24))\n\tw.U8(x >> uint32(16))\n\tw.U8(x >> uint32(8))\n\tw.U8(x)\n",
+      "rule": "U32 writes 32-bit integers in little-endian byte order.",
+      "killers": ["compiler/objfmt:law:BufPrimitivesRoundTrip"]
+    },
+    {
+      "name": "objfmt-buf-u64-hi-word",
+      "origin": "objfmt",
+      "file": "compiler/objfmt/buf.ergo",
+      "decl": "U64",
+      "from": "\tw.U32(uint32(x & uint64(0xffffffff)))\n\tw.U32(uint32(x >> uint64(32)))\n",
+      "to": "\tw.U32(uint32(x & uint64(0xffffffff)))\n\tw.U32(uint32(0))\n",
+      "rule": "U64 writes both low and high 32-bit words of a 64-bit integer.",
+      "killers": ["compiler/objfmt:law:BufPrimitivesRoundTrip"]
+    },
+    {
+      "name": "objfmt-buf-strpool-dedup",
+      "origin": "objfmt",
+      "file": "compiler/objfmt/buf.ergo",
+      "decl": "Intern",
+      "from": "\t\tif poolMatches(*p, cand, s) {\n\t\t\treturn cand\n\t\t}\n",
+      "to": "\t\tif false && poolMatches(*p, cand, s) {\n\t\t\treturn cand\n\t\t}\n",
+      "rule": "StrPool.Intern deduplicates identical strings to the same dense ID.",
+      "killers": ["compiler/objfmt:law:StrPoolInternRoundTrips"]
+    },
+    {
+      "name": "objfmt-obj-bss-align-dropped",
+      "origin": "objfmt",
+      "file": "compiler/objfmt/object.ergo",
+      "decl": "AllocBss",
+      "from": "\tlet off = AlignUpUint64(o.BssSize, align)\n",
+      "to": "\tlet off = o.BssSize\n",
+      "rule": "AllocBss must align each reservation offset to the requested alignment.",
+      "killers": ["compiler/objfmt:ObjectBssAndAlignInvariants"]
+    },
+    {
+      "name": "objfmt-obj-reloc-extent-skip",
+      "origin": "objfmt",
+      "file": "compiler/objfmt/object.ergo",
+      "decl": "validateRelocColumns",
+      "from": "\t\tif off > secSz || width > secSz-off {\n\t\t\treturn ObjError{Op: \"validate\", Reason: \"relocation patch extent exceeds target section\"}\n\t\t}\n",
+      "to": "\t\tif false && (off > secSz || width > secSz-off) {\n\t\t\treturn ObjError{Op: \"validate\", Reason: \"relocation patch extent exceeds target section\"}\n\t\t}\n",
+      "rule": "ValidateObject must reject relocations whose patch extent overflows the target section.",
+      "killers": ["compiler/objfmt:law:ObjectValidationRejectsBadReloc"]
+    },
+    {
+      "name": "objfmt-elf64-machine-wrong",
+      "origin": "objfmt",
+      "file": "compiler/objfmt/elf64.ergo",
+      "decl": "elfMachineForArch",
+      "from": "\tcase ArchARM64:\n\t\tElfMachineAArch64\n",
+      "to": "\tcase ArchARM64:\n\t\tElfMachineX86_64\n",
+      "rule": "ELF64 header e_machine must be EM_AARCH64 (183) when targeting ArchARM64.",
+      "killers": ["compiler/objfmt:law:ELF64BuilderRoundTrips"]
+    },
+    {
+      "name": "objfmt-elf64-gnu-stack-exec",
+      "origin": "objfmt",
+      "file": "compiler/objfmt/elf64.ergo",
+      "decl": "WriteELF64With",
+      "from": "\t\telfSectionMeta{nameOff: shNameOffs[5], shType: ShtProgbits, flags: uint64(0), offset: noteOff, size: uint64(0), link: uint32(0), info: uint32(0), addrAlign: uint64(1), entSize: uint64(0)},\n",
+      "to": "\t\telfSectionMeta{nameOff: shNameOffs[5], shType: ShtProgbits, flags: ShfExecInstr, offset: noteOff, size: uint64(0), link: uint32(0), info: uint32(0), addrAlign: uint64(1), entSize: uint64(0)},\n",
+      "rule": ".note.GNU-stack must have sh_flags = 0 for a non-executable stack.",
+      "killers": ["compiler/objfmt:law:ELF64BuilderRoundTrips"]
+    },
+    {
+      "name": "objfmt-elf64-symtab-shinfo",
+      "origin": "objfmt",
+      "file": "compiler/objfmt/elf64.ergo",
+      "decl": "WriteELF64With",
+      "from": "\t\telfSectionMeta{nameOff: shNameOffs[8], shType: ShtSymtab, flags: uint64(0), offset: symOff, size: symSize, link: ElfSecStrtab, info: firstGlobal, addrAlign: uint64(8), entSize: uint64(24)},\n",
+      "to": "\t\telfSectionMeta{nameOff: shNameOffs[8], shType: ShtSymtab, flags: uint64(0), offset: symOff, size: symSize, link: ElfSecStrtab, info: if firstGlobal == uint32(999999) { firstGlobal } else { uint32(1) }, addrAlign: uint64(8), entSize: uint64(24)},\n",
+      "rule": ".symtab sh_info must equal the index of the first non-local symbol.",
+      "killers": ["compiler/objfmt:law:ELF64BuilderRoundTrips", "compiler/objfmt:NativeReadelfMatchesPureErgoDecoder"]
+    },
+    {
+      "name": "objfmt-elf64-locals-after-globals",
+      "origin": "objfmt",
+      "file": "compiler/objfmt/elf64.ergo",
+      "decl": "writeElfSymtab",
+      "from": "\tlet mut nextElf = uint32(1 + secSyms.Len())\n\tfor i in 0..nSyms {\n\t\tif o.SymBind[i] == BindLocal {\n\t\t\tsymToElf[i] = nextElf\n\t\t\twriteElfSymEntry(w, o, i)\n\t\t\tnextElf = nextElf + uint32(1)\n\t\t}\n\t}\n\tlet firstGlobal = nextElf\n\tfor i in 0..nSyms {\n\t\tif o.SymBind[i] != BindLocal {\n\t\t\tsymToElf[i] = nextElf\n\t\t\twriteElfSymEntry(w, o, i)\n\t\t\tnextElf = nextElf + uint32(1)\n\t\t}\n\t}\n",
+      "to": "\tlet mut nextElf = uint32(1 + secSyms.Len())\n\tlet firstGlobal = nextElf\n\tfor i in 0..nSyms {\n\t\tif o.SymBind[i] != BindLocal {\n\t\t\tsymToElf[i] = nextElf\n\t\t\twriteElfSymEntry(w, o, i)\n\t\t\tnextElf = nextElf + uint32(1)\n\t\t}\n\t}\n\tfor i in 0..nSyms {\n\t\tif o.SymBind[i] == BindLocal {\n\t\t\tsymToElf[i] = nextElf\n\t\t\twriteElfSymEntry(w, o, i)\n\t\t\tnextElf = nextElf + uint32(1)\n\t\t}\n\t}\n",
+      "rule": "ELF64 .symtab must place all STB_LOCAL symbols strictly before globals.",
+      "killers": ["compiler/objfmt:law:ELF64BuilderRoundTrips"]
+    },
+    {
+      "name": "objfmt-elf64-plt32-addend",
+      "origin": "objfmt",
+      "file": "compiler/objfmt/elf64.ergo",
+      "decl": "elfRelocMapping",
+      "from": "\t\tif kind == RelocCall || kind == RelocJump {\n\t\t\treturn (RX86_64_PLT32, addend - uint64(4))\n\t\t}\n",
+      "to": "\t\tif kind == RelocCall || kind == RelocJump {\n\t\t\treturn (RX86_64_PLT32, addend)\n\t\t}\n",
+      "rule": "x86_64 PLT32 ELF64 RELA relocations must subtract the 4-byte displacement size from addend.",
+      "killers": ["compiler/objfmt:law:ELF64BuilderRoundTrips", "compiler/objfmt:NativeLinkAndExecuteTwoObjectsPutsAndErgoAdd"]
+    },
+    {
+      "name": "objfmt-elf64-rela-link-wrong",
+      "origin": "objfmt",
+      "file": "compiler/objfmt/elf64.ergo",
+      "decl": "WriteELF64With",
+      "from": "\t\telfSectionMeta{nameOff: shNameOffs[6], shType: ShtRela, flags: ShfInfoLink, offset: relaTextOff, size: relaTextSize, link: ElfSecSymtab, info: ElfSecText, addrAlign: uint64(8), entSize: uint64(24)},\n",
+      "to": "\t\telfSectionMeta{nameOff: shNameOffs[6], shType: ShtRela, flags: ShfInfoLink, offset: relaTextOff, size: relaTextSize, link: ElfSecNull, info: ElfSecText, addrAlign: uint64(8), entSize: uint64(24)},\n",
+      "rule": ".rela.text sh_link must reference the .symtab section index.",
+      "killers": ["compiler/objfmt:law:ELF64BuilderRoundTrips"]
+    },
+    {
+      "name": "objfmt-elf64-arm64-call26-wrong",
+      "origin": "objfmt",
+      "file": "compiler/objfmt/elf64.ergo",
+      "decl": "elfRelocMapping",
+      "from": "\t\tif kind == RelocCall {\n\t\t\treturn (RAArch64Call26, addend)\n\t\t}\n\t\tif kind == RelocJump {\n\t\t\treturn (RAArch64Jump26, addend)\n\t\t}\n",
+      "to": "\t\tif kind == RelocCall {\n\t\t\treturn (RAArch64Jump26, addend)\n\t\t}\n\t\tif kind == RelocJump {\n\t\t\treturn (RAArch64Call26, addend)\n\t\t}\n",
+      "rule": "ARM64 RelocCall and RelocJump must emit R_AARCH64_CALL26 and R_AARCH64_JUMP26 respectively.",
+      "killers": ["compiler/objfmt:law:ELF64BuilderRoundTrips"]
+    },
+    {
+      "name": "objfmt-macho64-magic-wrong",
+      "origin": "objfmt",
+      "file": "compiler/objfmt/macho64.ergo",
+      "decl": "writeMachoHeader",
+      "from": "\tw.U32(MachoMagic64)\n",
+      "to": "\tw.U32(uint32(0xfeedface))\n",
+      "rule": "Mach-O64 header must begin with MH_MAGIC_64 (0xfeedfacf).",
+      "killers": ["compiler/objfmt:law:MachO64BuilderRoundTrips"]
+    },
+    {
+      "name": "objfmt-macho64-nsect-value-missing-secaddr",
+      "origin": "objfmt",
+      "file": "compiler/objfmt/macho64.ergo",
+      "decl": "writeMachoSymEntry",
+      "from": "\t\tnValue = secAddrs[int(sec)] + o.SymValue[symIdx]\n",
+      "to": "\t\tnValue = o.SymValue[symIdx]\n",
+      "rule": "Mach-O64 nlist_64 n_value for N_SECT symbols is segment-relative (section addr + offset).",
+      "killers": ["compiler/objfmt:law:MachO64BuilderRoundTrips"]
+    },
+    {
+      "name": "objfmt-macho64-locals-order",
+      "origin": "objfmt",
+      "file": "compiler/objfmt/macho64.ergo",
+      "decl": "computeMachoSymOrder",
+      "from": "\tfor i in 0..nSyms {\n\t\tif o.SymBind[i] == BindLocal {\n\t\t\tsymToMacho[i] = idx\n\t\t\torder = order.Append(uint32(i))\n\t\t\tidx = idx + uint32(1)\n\t\t}\n\t}\n\tfor i in 0..nSyms {\n\t\tif o.SymBind[i] != BindLocal && o.SymSec[i] != SecUndef {\n\t\t\tsymToMacho[i] = idx\n\t\t\torder = order.Append(uint32(i))\n\t\t\tidx = idx + uint32(1)\n\t\t}\n\t}\n",
+      "to": "\tfor i in 0..nSyms {\n\t\tif o.SymBind[i] != BindLocal && o.SymSec[i] != SecUndef {\n\t\t\tsymToMacho[i] = idx\n\t\t\torder = order.Append(uint32(i))\n\t\t\tidx = idx + uint32(1)\n\t\t}\n\t}\n\tfor i in 0..nSyms {\n\t\tif o.SymBind[i] == BindLocal {\n\t\t\tsymToMacho[i] = idx\n\t\t\torder = order.Append(uint32(i))\n\t\t\tidx = idx + uint32(1)\n\t\t}\n\t}\n",
+      "rule": "Mach-O64 nlist_64 symbol table must emit local symbols before external symbols.",
+      "killers": ["compiler/objfmt:law:MachO64BuilderRoundTrips"]
+    },
+    {
+      "name": "objfmt-macho64-arm64-page21-pcrel",
+      "origin": "objfmt",
+      "file": "compiler/objfmt/macho64.ergo",
+      "decl": "machoRelocSpec",
+      "from": "\t\tif kind == RelocArm64Page21 {\n\t\t\treturn (Arm64RelocPage21, uint32(1), uint32(2))\n\t\t}\n",
+      "to": "\t\tif kind == RelocArm64Page21 {\n\t\t\treturn (Arm64RelocPage21, uint32(0), uint32(2))\n\t\t}\n",
+      "rule": "ARM64_RELOC_PAGE21 must be marked PC-relative (r_pcrel = 1).",
+      "killers": ["compiler/objfmt:law:MachO64BuilderRoundTrips"]
+    },
+    {
+      "name": "objfmt-macho64-zerofill-flag",
+      "origin": "objfmt",
+      "file": "compiler/objfmt/macho64.ergo",
+      "decl": "buildMachoSectionLayouts",
+      "from": "\t\t\tflags:     MachoSecZerofill,\n",
+      "to": "\t\t\tflags:     MachoSecRegular,\n",
+      "rule": "__DATA,__bss section_64 must carry S_ZEROFILL (0x1).",
+      "killers": ["compiler/objfmt:law:MachO64BuilderRoundTrips"]
+    },
+    {
+      "name": "objfmt-decode-elf-skip-strtab-nul",
+      "origin": "objfmt",
+      "file": "compiler/objfmt/decode.ergo",
+      "decl": "validateElfStrtab",
+      "from": "\tif raw[int(off)] != byte(0) || raw[int(off+sz-uint64(1))] != byte(0) {\n\t\treturn elfFail(\"SHT_STRTAB must begin and end with NUL byte\", uint32(off))\n\t}\n",
+      "to": "\tif false && (raw[int(off)] != byte(0) || raw[int(off+sz-uint64(1))] != byte(0)) {\n\t\treturn elfFail(\"SHT_STRTAB must begin and end with NUL byte\", uint32(off))\n\t}\n",
+      "rule": "DecodeELF64 must reject SHT_STRTAB sections lacking leading or trailing NUL bytes.",
+      "killers": ["compiler/objfmt:law:DecodersRejectCorruptedImages"]
+    },
+    {
+      "name": "objfmt-decode-elf-skip-local-order",
+      "origin": "objfmt",
+      "file": "compiler/objfmt/decode.ergo",
+      "decl": "decodeElfSymtabSection",
+      "from": "\t\t} else {\n\t\t\tif bind == BindLocal {\n\t\t\t\treturn elfFail(\"local symbol placed at or after .symtab sh_info\", uint32(base))\n\t\t\t}\n\t\t}\n",
+      "to": "\t\t} else {\n\t\t\tif false && bind == BindLocal {\n\t\t\t\treturn elfFail(\"local symbol placed at or after .symtab sh_info\", uint32(base))\n\t\t\t}\n\t\t}\n",
+      "rule": "DecodeELF64 must reject local symbols placed at or after .symtab sh_info.",
+      "killers": ["compiler/objfmt:law:DecodersRejectCorruptedImages"]
+    },
+    {
+      "name": "objfmt-decode-macho-skip-reloc-bounds",
+      "origin": "objfmt",
+      "file": "compiler/objfmt/decode.ergo",
+      "decl": "decodeMachoRelocs",
+      "from": "\t\t\tif uint64(rAddr) > secSz || width > secSz-uint64(rAddr) {\n\t\t\t\treturn machoFail(\"Mach-O relocation address exceeds section size\", rAddr)\n\t\t\t}\n",
+      "to": "\t\t\tif false && (uint64(rAddr) > secSz || width > secSz-uint64(rAddr)) {\n\t\t\t\treturn machoFail(\"Mach-O relocation address exceeds section size\", rAddr)\n\t\t\t}\n",
+      "rule": "DecodeMachO64 must reject relocations whose extent exceeds the owning section size.",
+      "killers": ["compiler/objfmt:law:DecodersRejectCorruptedImages"]
+    },
+    {
+      "name": "objfmt-amd64-rel32-disp",
+      "origin": "objfmt",
+      "file": "compiler/objfmt/amd64.ergo",
+      "decl": "FinishAmd64",
+      "from": "\t\ta.Code.Put32(pc, bits.Unsigned32(int32(target-(pc+4))))\n",
+      "to": "\t\ta.Code.Put32(pc, bits.Unsigned32(int32(target-pc)))\n",
+      "rule": "FinishAmd64 must patch 32-bit branch displacements relative to pc + 4.",
+      "killers": ["compiler/objfmt:Amd64UndefinedLabelAndEncodingExact", "compiler/objfmt:NativeLinkAndExecuteTwoObjectsPutsAndErgoAdd"]
+    },
+    {
+      "name": "objfmt-amd64-rex-w-dropped",
+      "origin": "objfmt",
+      "file": "compiler/objfmt/amd64.ergo",
+      "decl": "MovRR",
+      "from": "\temitRex(&a.Code, true, src, uint8(0), dst)\n",
+      "to": "\temitRex(&a.Code, false, src, uint8(0), dst)\n",
+      "rule": "64-bit MovRR must emit REX.W.",
+      "killers": ["compiler/objfmt:law:Amd64BranchesAndFramesEncode"]
+    },
+    {
+      "name": "objfmt-amd64-lea-rip-modrm",
+      "origin": "objfmt",
+      "file": "compiler/objfmt/amd64.ergo",
+      "decl": "LeaRipSym",
+      "from": "\temitModRM(&a.Code, uint32(0), dst, uint8(5))\n",
+      "to": "\temitModRM(&a.Code, uint32(0), dst, uint8(4))\n",
+      "rule": "LeaRipSym must encode ModRM [RIP + disp32] (mod=0, rm=5).",
+      "killers": ["compiler/objfmt:Amd64UndefinedLabelAndEncodingExact", "compiler/objfmt:NativeLinkAndExecuteTwoObjectsPutsAndErgoAdd"]
+    },
+    {
+      "name": "objfmt-a64-movewide-hw-shift",
+      "origin": "objfmt",
+      "file": "compiler/objfmt/arm64.ergo",
+      "decl": "A64Encode",
+      "from": "(try a64U(op, \"hw\", i.Imm2, 2) << uint32(21))",
+      "to": "(try a64U(op, \"hw\", i.Imm2, 2) << uint32(22))",
+      "rule": "A MOVZ/MOVK/MOVN word carries its half-word index at bit 21 (wrong immediate shift). Written unjudged in the backend crunch (2026-11-29).",
+      "killers": ["compiler/objfmt:law:A64EncodeDecodeRoundTrip", "compiler/objfmt:law:Arm64MoveImmMaterializes", "compiler/objfmt:EmitterCorpusRunsAlike"]
+    },
+    {
+      "name": "objfmt-a64-addimm-imm12-shift",
+      "origin": "objfmt",
+      "file": "compiler/objfmt/arm64.ergo",
+      "decl": "A64Encode",
+      "from": "(try a64U(op, \"imm12\", i.Imm, 12) << uint32(10))",
+      "to": "(try a64U(op, \"imm12\", i.Imm, 12) << uint32(11))",
+      "rule": "An ADD/SUB immediate word carries imm12 at bit 10 (wrong immediate shift). Written unjudged in the backend crunch (2026-11-29).",
+      "killers": ["compiler/objfmt:law:A64EncodeDecodeRoundTrip", "compiler/objfmt:EmitterCorpusRunsAlike"]
+    },
+    {
+      "name": "objfmt-arm64-setif-cond-not-inverted",
+      "origin": "objfmt",
+      "file": "compiler/objfmt/arm64emit.ergo",
+      "decl": "SetIf",
+      "from": "Cond: cond ^ uint8(1)})",
+      "to": "Cond: cond})",
+      "rule": "SetIf is CSINC dst, xzr, xzr on the inverted condition, so dst is 1 when cond holds (wrong condition code). Written unjudged in the backend crunch (2026-11-29).",
+      "killers": ["compiler/objfmt:EmitterCorpusRunsAlike"]
+    },
+    {
+      "name": "objfmt-arm64-jumpif-cond-inverted",
+      "origin": "objfmt",
+      "file": "compiler/objfmt/arm64emit.ergo",
+      "decl": "JumpIf",
+      "from": "uint32(0x54000000)|uint32(cond))",
+      "to": "uint32(0x54000000)|uint32(cond^uint8(1)))",
+      "rule": "JumpIf branches on cond itself, the neutral condition's A64 number (wrong condition code). Written unjudged in the backend crunch (2026-11-29).",
+      "killers": ["compiler/objfmt:EmitterCorpusRunsAlike"]
+    },
+    {
+      "name": "objfmt-amd64-cond-map-swapped",
+      "origin": "objfmt",
+      "file": "compiler/objfmt/amd64emit.ergo",
+      "decl": "x64Cond",
+      "from": "[]int{0x4, 0x5, 0x3, 0x2,",
+      "to": "[]int{0x4, 0x5, 0x2, 0x3,",
+      "rule": "CondHs is x86 AE (3) and CondLo is B (2) (wrong condition code). Written unjudged in the backend crunch (2026-11-29).",
+      "killers": ["compiler/objfmt:EmitterCorpusRunsAlike"]
+    },
+    {
+      "name": "objfmt-arm64-branch-off-by-4",
+      "origin": "objfmt",
+      "file": "compiler/objfmt/arm64emit.ergo",
+      "decl": "Finish",
+      "from": "\t\tlet disp = int(a.Labels[idx]) - pc\n",
+      "to": "\t\tlet disp = int(a.Labels[idx]) - pc + 4\n",
+      "rule": "A branch's displacement is from the branch word itself (off-by-4 branch). Written unjudged in the backend crunch (2026-11-29).",
+      "killers": ["compiler/objfmt:law:Arm64BranchesLand", "compiler/objfmt:EmitterCorpusRunsAlike"]
+    },
+    {
+      "name": "objfmt-a64-resolve-call-off-by-4",
+      "origin": "objfmt",
+      "file": "compiler/objfmt/arm64.ergo",
+      "decl": "A64Resolve",
+      "from": "Imm: int(bits.Signed64(target - place))})",
+      "to": "Imm: int(bits.Signed64(target-place)) - 4})",
+      "rule": "A resolved CALL26/JUMP26 or BRANCH26 is the distance from the branch word to its target (off-by-4 branch). Written unjudged in the backend crunch (2026-11-29).",
+      "killers": ["compiler/objfmt:law:LinkResolvesArm64", "compiler/objfmt:law:A64ResolvesMachOPairs", "compiler/objfmt:EmitterCorpusRunsAlike"]
+    },
+    {
+      "name": "objfmt-a64-resolve-page-from-place",
+      "origin": "objfmt",
+      "file": "compiler/objfmt/arm64.ergo",
+      "decl": "A64Resolve",
+      "from": "int(target>>uint64(12)) - int(place>>uint64(12))",
+      "to": "int((target - place) >> uint64(12))",
+      "rule": "ADRP's page delta is between the place's page and the target's page, not the byte distance's page count. Written unjudged in the backend crunch (2026-11-29).",
+      "killers": ["compiler/objfmt:law:LinkResolvesArm64", "compiler/objfmt:law:A64ResolvesMachOPairs", "compiler/objfmt:EmitterCorpusRunsAlike"]
+    },
+    {
+      "name": "objfmt-a64-unsigned-field-masked",
+      "origin": "objfmt",
+      "file": "compiler/objfmt/arm64.ergo",
+      "decl": "a64U",
+      "from": "\tif v < 0 || v >= (1<<bits) {\n",
+      "to": "\tif v < 0 {\n",
+      "rule": "An unsigned field past its bits (imm16, hw, imm12, sh, immr, imms, scaled offset, cond) is refused, never ORed into the neighbouring fields. Written unjudged in the backend crunch (2026-11-29).",
+      "killers": ["compiler/objfmt:law:A64RefusesOutOfRange"]
+    },
+    {
+      "name": "objfmt-a64-signed-field-masked",
+      "origin": "objfmt",
+      "file": "compiler/objfmt/arm64.ergo",
+      "decl": "a64S",
+      "from": "\tif v < -half || v >= half {\n",
+      "to": "\tif false && v < -half || false && v >= half {\n",
+      "rule": "A signed field past its reach (branch displacement, ADRP pages, imm9, pair offset) is refused, never masked to its low bits. Written unjudged in the backend crunch (2026-11-29).",
+      "killers": ["compiler/objfmt:law:A64RefusesOutOfRange"]
+    },
+    {
+      "name": "objfmt-a64-register-masked",
+      "origin": "objfmt",
+      "file": "compiler/objfmt/arm64.ergo",
+      "decl": "a64Reg",
+      "from": "\tif r > uint8(31) {\n",
+      "to": "\tif r > uint8(255) {\n",
+      "rule": "A register number above 31 is refused, never spilled into the next field. Written unjudged in the backend crunch (2026-11-29).",
+      "killers": ["compiler/objfmt:law:A64RefusesOutOfRange", "compiler/objfmt:Arm64RefusesWhatItCannotEncode"]
+    },
+    {
+      "name": "objfmt-a64-ldr-offset-unscaled",
+      "origin": "objfmt",
+      "file": "compiler/objfmt/arm64.ergo",
+      "decl": "A64Encode",
+      "from": "\t\tif i.Imm < 0 || i.Imm%scale != 0 {\n",
+      "to": "\t\tif i.Imm < 0 {\n",
+      "rule": "A scaled load or store offset that is not a multiple of the access size is refused, never truncated. Written unjudged in the backend crunch (2026-11-29).",
+      "killers": ["compiler/objfmt:law:A64RefusesOutOfRange"]
+    },
+    {
+      "name": "objfmt-a64-pair-offset-unscaled",
+      "origin": "objfmt",
+      "file": "compiler/objfmt/arm64.ergo",
+      "decl": "A64Encode",
+      "from": "\t\tif i.Imm%8 != 0 {\n",
+      "to": "\t\tif false {\n",
+      "rule": "A pair offset that is not a multiple of 8 is refused, never truncated. Written unjudged in the backend crunch (2026-11-29); A64RefusesOutOfRange spoils pair offsets only out of range, so A64PairRefusesAnUnscaledOffset (2026-12-16) is its killer.",
+      "killers": ["compiler/objfmt:A64PairRefusesAnUnscaledOffset"]
+    },
+    {
+      "name": "objfmt-a64-branch-disp-unaligned",
+      "origin": "objfmt",
+      "file": "compiler/objfmt/arm64.ergo",
+      "decl": "A64Encode",
+      "from": "\t\tif i.Imm%4 != 0 {\n\t\t\treturn a64Refuse(op, \"disp\", i.Imm)\n\t\t}\n\t\tlet base = if f == A64B",
+      "to": "\t\tif false {\n\t\t\treturn a64Refuse(op, \"disp\", i.Imm)\n\t\t}\n\t\tlet base = if f == A64B",
+      "rule": "A B/BL displacement that is not a multiple of 4 is refused, never truncated. Written unjudged in the backend crunch (2026-11-29).",
+      "killers": ["compiler/objfmt:law:A64RefusesOutOfRange"]
+    },
+    {
+      "name": "objfmt-arm64-enter-frame-rule",
+      "origin": "objfmt",
+      "file": "compiler/objfmt/arm64emit.ergo",
+      "decl": "Enter",
+      "from": "\ta.Frame(FramePushed)\n",
+      "to": "\ta.Frame(FrameFp)\n",
+      "rule": "After arm64's stp the CFA is sp+16 with x29 saved at CFA-16, not x29+16. Written unjudged in the backend crunch (2026-11-29).",
+      "killers": ["compiler/objfmt/debug:law:FrameTableUnwindsEveryPc", "compiler/objfmt/debug:law:MachOCarriesTheTables"]
+    },
+    {
+      "name": "objfmt-arm64-pos-off-by-one-word",
+      "origin": "objfmt",
+      "file": "compiler/objfmt/arm64emit.ergo",
+      "decl": "Pos",
+      "from": "func Pos(a mut Arm64Asm, file string, line uint32, col uint32, stmt bool) {\n\tdbgPos(&a.Dbg, a.Code.Size(), file, line, col, stmt)\n",
+      "to": "func Pos(a mut Arm64Asm, file string, line uint32, col uint32, stmt bool) {\n\tdbgPos(&a.Dbg, a.Code.Size()+4, file, line, col, stmt)\n",
+      "rule": "arm64's Pos names the instruction emitted next. Written unjudged in the backend crunch (2026-11-29).",
+      "killers": ["compiler/objfmt/debug:law:LineTableNamesEveryPc", "compiler/objfmt/debug:law:MachOCarriesTheTables"]
+    },
+    {
+      "name": "objfmt-emitfunc-drops-debug",
+      "origin": "objfmt",
+      "file": "compiler/objfmt/emitter.ergo",
+      "decl": "EmitFunc",
+      "from": "\temitDebug(o, fnOff, code.Len(), e.Debug())\n",
+      "to": "",
+      "rule": "EmitFunc carries the positions and frame rules the emitter recorded into the object. Written unjudged in the backend crunch (2026-11-29).",
+      "killers": ["compiler/objfmt/debug:law:LineTableNamesEveryPc", "compiler/objfmt/debug:law:FrameTableUnwindsEveryPc"]
+    },
+    {
+      "name": "objfmt-leaf-frame-ignores-calls",
+      "origin": "objfmt",
+      "file": "compiler/objfmt/emitter.ergo",
+      "decl": "NeedsFrame",
+      "from": "\tf.Calls || f.Bytes > uint32(0)\n",
+      "to": "\tf.Bytes > uint32(0)\n",
+      "rule": "A function that calls keeps a frame: without one its return address (arm64 x30) and the frame chain are lost. Written unjudged in the backend crunch (2026-11-29).",
+      "killers": ["compiler/objfmt/debug:DefectFramesNameErgoFrames", "compiler/objfmt/debug:DefectFramesNameArm64Frames"]
+    },
+    {
+      "name": "objfmt-leaf-close-leaves",
+      "origin": "objfmt",
+      "file": "compiler/objfmt/emitter.ergo",
+      "decl": "Close",
+      "from": "\t} else {\n\t\te.Return()\n\t}\n",
+      "to": "\t} else {\n\t\te.Leave(f.Bytes)\n\t}\n",
+      "rule": "A frameless leaf returns with a bare return: popping a frame it never pushed breaks the caller's frame and the leaf's unwind rule. Written unjudged in the backend crunch (2026-11-29).",
+      "killers": ["compiler/objfmt/debug:law:FrameTableUnwindsEveryPc", "compiler/objfmt/debug:DefectFramesNameArm64Frames"]
+    },
+    {
+      "name": "objfmt-link-arm64-abs32-refused",
+      "origin": "objfmt",
+      "file": "compiler/objfmt/link.ergo",
+      "decl": "linkApply",
+      "from": "} else if t == RAArch64Abs32 && d.Machine == ElfMachineAArch64 {",
+      "to": "} else if t == RAArch64Abs32 && false {",
+      "rule": "The in-process link applies R_AARCH64_ABS32, the debug sections' offsets. Written unjudged in the backend crunch (2026-11-29).",
+      "killers": ["compiler/objfmt/debug:law:LineTableNamesEveryPc"]
+    },
+    {
+      "name": "objfmt-link-pc32-drops-place",
+      "origin": "objfmt",
+      "file": "compiler/objfmt/link.ergo",
+      "decl": "linkApply",
+      "from": "\t\t\t\tlet v = s + a - p\n\t\t\t\tif !fitsS32(v) {\n\t\t\t\t\treturn linkRefuse(\"reloc\", \"input \\(i): relocation \\(r) to \\(d.SymNames[sym]) overflows 32 bits\")\n",
+      "to": "\t\t\t\tlet v = s + a\n\t\t\t\tif !fitsS32(v - p) {\n\t\t\t\t\treturn linkRefuse(\"reloc\", \"input \\(i): relocation \\(r) to \\(d.SymNames[sym]) overflows 32 bits\")\n",
+      "rule": "A PC-relative or PLT relocation patches S + A - P, never the absolute S + A. Written unjudged in the backend crunch (2026-11-29).",
+      "killers": ["compiler/objfmt:law:LinkStartsNoProcess", "compiler/objfmt:InProcessLinkAgreesWithLd"]
+    },
+    {
+      "name": "objfmt-link-reloc-uncounted",
+      "origin": "objfmt",
+      "file": "compiler/objfmt/link.ergo",
+      "decl": "linkApply",
+      "from": "\t\t\tst.RelocsApplied = st.RelocsApplied + 1\n",
+      "to": "\t\t\tst.RelocsApplied = st.RelocsApplied + 0\n",
+      "rule": "Every relocation the link patches is counted: RelocsApplied equals the relocations in the inputs. Written unjudged in the backend crunch (2026-11-29).",
+      "killers": ["compiler/objfmt:law:LinkStartsNoProcess"]
+    },
+    {
+      "name": "objfmt-link-section-copied-twice",
+      "origin": "objfmt",
+      "file": "compiler/objfmt/link.ergo",
+      "decl": "linkELF64",
+      "from": "\tlinkCopyClass(&w, ins, lay, lkRodata, &st)\n",
+      "to": "\tlinkCopyClass(&w, ins, lay, lkRodata, &st)\n\tlinkCopyClass(&w, ins, lay, lkRodata, &st)\n",
+      "rule": "Each loaded input section is copied into the image once. Written unjudged in the backend crunch (2026-11-29).",
+      "killers": ["compiler/objfmt:law:LinkStartsNoProcess"]
+    },
+    {
+      "name": "objfmt-link-undefined-is-zero",
+      "origin": "objfmt",
+      "file": "compiler/objfmt/link.ergo",
+      "decl": "linkResolve",
+      "from": "\t\t\t\tif ls.ins[i].d.SymBinds[s] != BindWeak {\n",
+      "to": "\t\t\t\tif false {\n",
+      "rule": "A strong undefined symbol is a typed NotLinked naming it, never address 0. Written unjudged in the backend crunch (2026-11-29).",
+      "killers": ["compiler/objfmt:LinkRefusesWhatItDoesNotLink"]
+    },
+    {
+      "name": "objfmt-link-32s-drops-symbol",
+      "origin": "objfmt",
+      "file": "compiler/objfmt/link.ergo",
+      "decl": "linkApply",
+      "from": "\t\t\t} else if t == RX86_64_32S {\n\t\t\t\tlet v = s + a\n",
+      "to": "\t\t\t} else if t == RX86_64_32S {\n\t\t\t\tlet v = a\n",
+      "rule": "An R_X86_64_32S relocation (cc's absolute addresses of compiler/nativert's static state in a non-PIE object) patches S + A. Only cc output carries it, so only the linked runtime catches it. Written unjudged in the backend crunch (2026-11-29).",
+      "killers": ["compiler/objfmt:FreestandingRuntimeLinksAndRuns"]
+    },
+    {
+      "name": "objfmt-link-tls-accepted",
+      "origin": "objfmt",
+      "file": "compiler/objfmt/link.ergo",
+      "decl": "linkClass",
+      "from": "\tif (f & shfTLS) != uint64(0) {\n",
+      "to": "\tif false {\n",
+      "rule": "A thread-local section is a typed NotLinked naming it (op section): the dev-tier start sets up no thread pointer, so compiler/nativert's actors stay refused until NB-5. Written unjudged in the backend crunch (2026-11-29).",
+      "killers": ["compiler/objfmt:LinkRefusesThreadLocalObjects"]
+    },
+    {
+      "name": "objfmt-decode-tpoff32-unsupported",
+      "origin": "objfmt",
+      "file": "compiler/objfmt/decode.ergo",
+      "decl": "elfRelocWidthForType",
+      "from": " || rType == RX86_64_TPOFF32 {",
+      "to": " {",
+      "rule": "The decoder reads an R_X86_64_TPOFF32 relocation, so the link's refusal of a thread-local object names its thread-local section, not an unknown relocation. Written unjudged in the backend crunch (2026-11-29).",
+      "killers": ["compiler/objfmt:LinkRefusesThreadLocalObjects"]
+    },
+    {
+      "name": "objfmt-amd64-prologue-push-unrecorded",
+      "origin": "objfmt",
+      "file": "compiler/objfmt/amd64.ergo",
+      "decl": "Prologue",
+      "from": "\ta.PushReg(X64Rbp)\n\tdbgFrame(&a.Dbg, a.Code.Size(), FramePushed)\n",
+      "to": "\ta.PushReg(X64Rbp)\n",
+      "rule": "The prologue records the frame rule after its push, so unwinding inside the prologue finds the saved fp (not-run-crunch).",
+      "killers": ["compiler/objfmt/debug:law:FrameTableUnwindsEveryPc"]
+    },
+    {
+      "name": "objfmt-link-eh-frame-unterminated",
+      "origin": "objfmt",
+      "file": "compiler/objfmt/link.ergo",
+      "decl": "linkLay",
+      "from": "\t\tsize[eh] = AlignUpUint64(size[eh], uint32(4)) + uint64(4)\n",
+      "to": "\t\tsize[eh] = AlignUpUint64(size[eh], uint32(4))\n",
+      "rule": "The linked .eh_frame ends with a zero terminator, as crtend's would (not-run-crunch).",
+      "killers": ["compiler/objfmt/debug:law:LineTableNamesEveryPc", "compiler/objfmt/debug:law:FrameTableUnwindsEveryPc"]
+    },
+    {
+      "name": "objfmt-link-build-id-not-digest",
+      "origin": "objfmt",
+      "file": "compiler/objfmt/link.ergo",
+      "decl": "linkELF64",
+      "from": "\tlet id = linkDigest(w.b)\n",
+      "to": "\tlet id = linkDigest([]byte{})\n",
+      "rule": "The build id is the digest of the linked image (not-run-crunch).",
+      "killers": ["compiler/objfmt/debug:law:LineTableNamesEveryPc"]
+    },
+    {
+      "name": "objfmt-link-local-functions-dropped",
+      "origin": "objfmt",
+      "file": "compiler/objfmt/link.ergo",
+      "decl": "linkSymtab",
+      "from": "\t\t\tif d.SymKinds[s] != SymFunc || sh == uint32(0) || sh >= shnLoReserve || ins[i].class[int(sh)] != lkText {\n",
+      "to": "\t\t\tif true || sh == uint32(0) {\n",
+      "rule": "The linked symbol table keeps every local function, so every address of .text has its function (not-run-crunch).",
+      "killers": ["compiler/objfmt/debug:law:LineTableNamesEveryPc"]
+    },
+    {
+      "name": "objfmt-elf-extra-section-symbol",
+      "origin": "objfmt",
+      "file": "compiler/objfmt/elf64.ergo",
+      "decl": "WriteELF64With",
+      "from": "\t\t\t\tsym = uint64(2) + uint64(t-ExtraBase)\n",
+      "to": "\t\t\t\tsym = uint64(1) + uint64(t-ExtraBase)\n",
+      "rule": "An extra section's relocation against the k-th extra refers to that extra's section symbol (not-run-crunch).",
+      "killers": ["compiler/objfmt/debug:ElfToolsAgree"]
+    },
+    {
+      "name": "objfmt-macho-extra-unaligned",
+      "origin": "objfmt",
+      "file": "compiler/objfmt/macho64.ergo",
+      "decl": "WriteMachO64With",
+      "from": "\t\tpos = AlignUpUint64(pos, x.Align)\n",
+      "to": "\t\tpos = pos + uint64(1)\n",
+      "rule": "Each Mach-O extra section starts at its alignment inside the segment (not-run-crunch).",
+      "killers": ["compiler/objfmt/debug:law:MachOCarriesTheTables"]
+    },
+    {
+      "name": "objfmt-runtime-start-loses-envp",
+      "origin": "wf10 NB-5A (not-run-crunch)",
+      "file": "compiler/objfmt/start.ergo",
+      "decl": "startX64",
+      "from": "0x4c, 0x89, 0xee, 0x4c, 0x89, 0xf2}",
+      "to": "0x4c, 0x89, 0xee, 0x48, 0x89, 0xd2}",
+      "rule": "The runtime start restores envp (r14) into rdx after ergo_rt_init clobbered it, so main gets the environment the kernel passed.",
+      "killers": ["compiler/objfmt:FreestandingRuntimeLinksAndRuns"]
+    },
+    {
+      "name": "objfmt-runtime-start-no-init-reloc",
+      "origin": "wf10 NB-5A (not-run-crunch)",
+      "file": "compiler/objfmt/start.ergo",
+      "decl": "startX64",
+      "from": "\tif initAt >= 0 {",
+      "to": "\tif initAt >= 0 && false {",
+      "rule": "The init call carries its relocation: without it the call jumps to the next instruction and the thread pointer is never set.",
+      "killers": ["compiler/objfmt:FreestandingRuntimeLinksAndRuns"]
+    },
+    {
+      "name": "objfmt-link-keeps-all",
+      "origin": "wf10 HOST-EXTERNS-NATIVE r2 (not-run-crunch)",
+      "file": "compiler/objfmt/link.ergo",
+      "decl": "linkReached",
+      "from": "\t\tif !kept[i] {\n\t\t\tcontinue\n\t\t}\n",
+      "to": "\t\tif false {\n\t\t\tcontinue\n\t\t}\n",
+      "rule": "An object the entry does not reach adds no byte to the image.",
+      "killers": ["compiler/objfmt:law:LinkKeepsWhatIsReached"]
+    },
+    {
+      "name": "objfmt-link-pulls-on-weak",
+      "origin": "wf10 HOST-EXTERNS-NATIVE r2 (not-run-crunch)",
+      "file": "compiler/objfmt/link.ergo",
+      "decl": "linkReached",
+      "from": "\t\t\tif d.SymShndx[s] != uint32(0) || d.SymBinds[s] == BindWeak {\n",
+      "to": "\t\t\tif d.SymShndx[s] != uint32(0) {\n",
+      "rule": "A weak reference does not pull the object that defines its symbol.",
+      "killers": ["compiler/objfmt:law:LinkKeepsWhatIsReached"]
+    },
+    {
+      "name": "objfmt-link-one-pass",
+      "origin": "wf10 HOST-EXTERNS-NATIVE r2 (not-run-crunch)",
+      "file": "compiler/objfmt/link.ergo",
+      "decl": "linkReached",
+      "from": "\t\t\t\t\twork = work.Append(def.input)\n",
+      "to": "\t\t\t\t\twork = work\n",
+      "rule": "Reachability is a fixpoint: an object a pulled object references is pulled too.",
+      "killers": ["compiler/objfmt:law:LinkKeepsWhatIsReached"]
+    },
+    {
+      "name": "objfmt-link-bss-unmapped",
+      "origin": "wf10 HOST-EXTERNS-NATIVE r2",
+      "file": "compiler/objfmt/link.ergo",
+      "decl": "linkLay",
+      "from": "\t\tsize[d] = uint64(1)\n",
+      "to": "\t\tsize[d] = uint64(0)\n",
+      "rule": "An RW segment holding .bss has file bytes, so exec maps its page and .bss there costs no fault.",
+      "killers": ["compiler/objfmt:law:LinkMapsTheBssPage"]
+    },
+    {
+      "name": "objfmt-link-rw-straddles",
+      "origin": "wf10 HOST-EXTERNS-NATIVE r2",
+      "file": "compiler/objfmt/link.ergo",
+      "decl": "linkDataOff",
+      "from": "\tif linkRWPages(paged, dataSize, bssSize, bssAlign, page) < linkRWPages(near, dataSize, bssSize, bssAlign, page) {\n",
+      "to": "\tif false {\n",
+      "rule": "The RW segment starts on a page when that spans it over fewer pages.",
+      "killers": ["compiler/objfmt:law:LinkMapsTheBssPage"]
+    },
+    {
+      "name": "objfmt-amd64-float-div-as-mul",
+      "origin": "objfmt floats",
+      "file": "compiler/objfmt/amd64emit.ergo",
+      "decl": "floatArithCode",
+      "from": "op == FloatDiv { 0x5E }",
+      "to": "op == FloatDiv { 0x59 }",
+      "rule": "A float division is DIVSD/DIVSS (0F 5E), GNU as's bytes (Amd64FloatFormsEncode). Killed by hand (2026-11-30).",
+      "killers": [
+        "compiler/objfmt:law:Amd64FloatFormsEncode"
+      ]
+    },
+    {
+      "name": "objfmt-arm64-float-div-as-mul",
+      "origin": "objfmt floats",
+      "file": "compiler/objfmt/arm64emit.ergo",
+      "decl": "FloatArith",
+      "from": "op == FloatDiv { 0x1800 }",
+      "to": "op == FloatDiv { 0x0800 }",
+      "rule": "A float division is FDIV, GNU as's bytes (Arm64FloatFormsEncode). Killed by hand (2026-11-30).",
+      "killers": [
+        "compiler/objfmt:law:Arm64FloatFormsEncode"
+      ]
+    },
+    {
+      "name": "objfmt-float-jump-unless-lt-is-jb",
+      "origin": "NB-FLOAT-LOOPS",
+      "file": "compiler/objfmt/amd64emit.ergo",
+      "decl": "FloatJumpUnless",
+      "from": "\t\ta.Jcc(if rel == CondLt { uint8(0x6) } else { uint8(0x2) }, l)\n\t} else if rel == CondGt",
+      "to": "\t\ta.Jcc(if rel == CondLt { uint8(0x2) } else { uint8(0x2) }, l)\n\t} else if rel == CondGt",
+      "rule": "The complement of a float a < b, NaN included, is JBE after UCOMISD b, a: GNU as's bytes (Amd64FloatFormsEncode). Killed by hand (2026-12-01).",
+      "killers": [
+        "compiler/objfmt:law:Amd64FloatFormsEncode"
+      ]
+    },
+    {
+      "name": "objfmt-rodata-word-shared-by-wrong-value",
+      "origin": "NB-FLOAT-LOOPS",
+      "file": "compiler/objfmt/object.ergo",
+      "decl": "RodataWord",
+      "from": "\t\tif b == bits {",
+      "to": "\t\tif b != bits {",
+      "rule": "Two float constants share a .rodata word only when their bits are equal. Unjudged (crunch): floatexpr programs read several constants.",
+      "killers": ["compiler/objfmt:RodataWordSharesOnlyEqualBits"]
+    },
+    {
+      "name": "objfmt-imul-imm-always-short",
+      "origin": "NB-FLOAT-LOOPS",
+      "file": "compiler/objfmt/amd64.ergo",
+      "decl": "ImulImm",
+      "from": "\tlet short = imm >= -128 && imm <= 127",
+      "to": "\tlet short = true",
+      "rule": "An immediate past a byte is IMUL's four-byte form (69 /r id), GNU as's bytes (Amd64FloatFormsEncode).",
+      "killers": [
+        "compiler/objfmt:law:Amd64FloatFormsEncode"
+      ]
+    },
+    {
+      "name": "objfmt-weak-loser-keeps-its-own-address",
+      "origin": "wf10 NB2-RT r1",
+      "file": "compiler/objfmt/link.ergo",
+      "decl": "linkResolve",
+      "from": "\t\t\t\t\t\tif def.input != i {\n",
+      "to": "\t\t\t\t\t\tif false && def.input != i {\n",
+      "rule": "A weak definition another input's definition won is that one: every reference to a type descriptor two objects emit reaches one address.",
+      "killers": [
+        "compiler/objfmt:law:OneDescriptorPerType"
+      ]
+    },
+    {
+      "name": "objfmt-elf-rejects-unaligned-shoff",
+      "origin": "wf10 NB2-LINK r16",
+      "file": "compiler/objfmt/decode.ergo",
+      "decl": "decodeElfSections",
+      "from": "\t\tif sType != ShtNobits && sType != ShtNull {\n\t\t\tif !spanFitsFile(sOff, sSize, fileLen) || (sSize > uint64(0) && sOff < uint64(64)) {\n\t\t\t\treturn elfFail(\"ELF section data out of bounds\", uint32(base+24))\n\t\t\t}\n\t\t}\n",
+      "to": "\t\tif sType != ShtNobits && sType != ShtNull {\n\t\t\tif !spanFitsFile(sOff, sSize, fileLen) || (sSize > uint64(0) && sOff < uint64(64)) {\n\t\t\t\treturn elfFail(\"ELF section data out of bounds\", uint32(base+24))\n\t\t\t}\n\t\t\tif sAlign > uint64(1) && sSize > uint64(0) && (sOff%sAlign) != uint64(0) {\n\t\t\t\treturn elfFail(\"ELF section offset violates sh_addralign\", uint32(base+24))\n\t\t\t}\n\t\t}\n",
+      "rule": "DecodeELF64 must accept relocatable sections whose sh_offset is not a multiple of sh_addralign (ELF constrains sh_addr, not sh_offset).",
+      "killers": [
+        "compiler/objfmt:DecodeAndLinkUnalignedElfSectionOffset"
+      ]
+    },
+    {
+      "name": "conv-objfmt-macho64-addend-unmasked-uint32",
+      "origin": "wf10 CONV-COMPILER-BITS-A",
+      "file": "compiler/objfmt/macho64.ergo",
+      "decl": "writeMachoSecRelocs",
+      "from": "\t\t\twriteMachoRelocEntry(w, off, uint32(addend&0x00ffffff), uint32(0), uint32(2), uint32(0), Arm64RelocAddend)\n",
+      "to": "\t\t\twriteMachoRelocEntry(w, off, uint32(addend)&uint32(0x00ffffff), uint32(0), uint32(2), uint32(0), Arm64RelocAddend)\n",
+      "rule": "writeMachoSecRelocs masks a 64-bit ARM64 relocation addend with & 0x00ffffff before narrowing to uint32 so addends >= 2^32 do not fault.",
+      "killers": ["compiler/objfmt:law:MachOArm64AddendRoundTripsOrIsRefused"]
+    },
+    {
+      "name": "elfarm64-adrp-page-mask-dropped",
+      "origin": "objfmt",
+      "file": "compiler/objfmt/elf_arm64.ergo",
+      "decl": "ea64Patch",
+      "from": "\t\t\t\tlet pageDelta = bits.Signed64((target & ^uint64(0xfff)) - (p & ^uint64(0xfff)))\n",
+      "to": "\t\t\t\tlet pageDelta = bits.Signed64((target & ^uint64(0xfff)) - p)\n",
+      "rule": "LinkLinuxArm64 computes the ADRP page delta from the patched site's page (p & ^0xfff), not from p itself, so an ADRP at an unaligned address still reaches the target page.",
+      "killers": ["compiler/objfmt:law:LinuxArm64ELFImageAndRelocsHold"]
+    },
+    {
+      "name": "elfarm64-add-lo12-shift-wrong",
+      "origin": "objfmt",
+      "file": "compiler/objfmt/elf_arm64.ergo",
+      "decl": "ea64Patch",
+      "from": "\t\t\t\tlet patched = (word & ^(uint32(0xfff) << uint32(10))) | (uint32(lo12) << uint32(10))\n",
+      "to": "\t\t\t\tlet patched = (word & ^(uint32(0xfff) << uint32(10))) | (uint32(lo12) << uint32(12))\n",
+      "rule": "LinkLinuxArm64 patches AddAbsLo12Nc into imm12 bits [21:10] (shift 10), so ADRP+ADD pairs reconstruct the exact symbol address.",
+      "killers": ["compiler/objfmt:law:LinuxArm64ELFImageAndRelocsHold"]
+    },
+    {
+      "name": "elfarm64-call26-unscaled-bytes",
+      "origin": "objfmt",
+      "file": "compiler/objfmt/elf_arm64.ergo",
+      "decl": "ea64Patch",
+      "from": "\t\t\t\tlet imm26 = uint32(bits.Unsigned64(delta/int64(4)) & uint64(0x3ffffff))\n",
+      "to": "\t\t\t\tlet imm26 = uint32(bits.Unsigned64(delta) & uint64(0x3ffffff))\n",
+      "rule": "LinkLinuxArm64 scales a Call26/Jump26 byte delta by 4 into imm26, so BL and B decode to the target address.",
+      "killers": ["compiler/objfmt:law:LinuxArm64ELFImageAndRelocsHold"]
+    },
+    {
+      "name": "elfarm64-rw-segment-congruence-broken",
+      "origin": "objfmt",
+      "file": "compiler/objfmt/elf_arm64.ergo",
+      "decl": "ea64Lay",
+      "from": "\t\tlet dataAddr = AlignUpUint64(LinkBase+rxEnd, uint32(ea64Page)) + (fileOff[int(lkData)] % ea64Page)\n",
+      "to": "\t\tlet dataAddr = AlignUpUint64(LinkBase+rxEnd, uint32(ea64Page)) + (fileOff[int(lkData)] % ea64Page) + uint64(8)\n",
+      "rule": "LinkLinuxArm64 keeps the RW PT_LOAD congruent modulo the 64 KiB page (vaddr % page == offset % page), so the kernel maps .data at the address the header names.",
+      "killers": ["compiler/objfmt:law:LinuxArm64ELFImageAndRelocsHold"]
+    },
+    {
+      "name": "elfarm64-reach-keeps-everything",
+      "origin": "objfmt",
+      "file": "compiler/objfmt/elf_arm64.ergo",
+      "decl": "linkArm64GC",
+      "from": "\t\t\tif linkArm64Subject(c) && !marked[i][s] {\n",
+      "to": "\t\t\tif false && linkArm64Subject(c) && !marked[i][s] {\n",
+      "rule": "linkArm64GC drops every unmarked loaded section, so unreached .text/.data relocations to undefined symbols never reach resolve or patching.",
+      "killers": ["compiler/objfmt:law:LinkExecutableDispatchesArm64AndKeepsWhatIsReached"]
+    },
+    {
+      "name": "elfarm64-reach-dispatch-to-x86-road",
+      "origin": "objfmt",
+      "file": "compiler/objfmt/link.ergo",
+      "decl": "linkELF64",
+      "from": "\tif decoded.Len() > 0 && decoded[0].d.Machine == ElfMachineAArch64 {\n",
+      "to": "\tif decoded.Len() > 0 && decoded[0].d.Machine != ElfMachineAArch64 {\n",
+      "rule": "linkELF64 takes the arm64 GC path exactly when the first decoded input is AArch64; sending AArch64 inputs to the x86-64 object-reach road keeps unreached sections (and refuses the chain's dropped-section undefined symbols).",
+      "killers": ["compiler/objfmt:law:LinkExecutableDispatchesArm64AndKeepsWhatIsReached"]
+    },
+    {
+      "name": "elfarm64-reach-mixed-set-links",
+      "origin": "objfmt",
+      "file": "compiler/objfmt/link.ergo",
+      "decl": "linkDecode",
+      "from": "\t\tif i > 0 && d.Machine != ins[0].d.Machine {\n",
+      "to": "\t\tif false && i > 0 && d.Machine != ins[0].d.Machine {\n",
+      "rule": "linkDecode refuses an input whose machine differs from input 0's with kind machine, so a mixed x86_64+AArch64 set never links.",
+      "killers": ["compiler/objfmt:law:LinkExecutableDispatchesArm64AndKeepsWhatIsReached"]
+    },
+    {
+      "name": "elfarm64-reach-debug-outlives-subject",
+      "origin": "objfmt",
+      "file": "compiler/objfmt/elf_arm64.ergo",
+      "decl": "linkArm64GC",
+      "from": "\t\t\tif (c == lkEh || c == lkObs || linkIsDebug(c)) && !textKept {\n",
+      "to": "\t\t\tif false && (c == lkEh || c == lkObs || linkIsDebug(c)) && !textKept {\n",
+      "rule": ".eh_frame, debug and .ergo_obs sections follow their .text in linkArm64GC: dropped with it even when another section of the input is kept, kept with it otherwise.",
+      "killers": ["compiler/objfmt:law:LinkExecutableDispatchesArm64AndKeepsWhatIsReached"]
+    },
+    {
+      "name": "arm64-words-adrp-immlo-shift",
+      "origin": "objfmt",
+      "file": "compiler/objfmt/arm64.ergo",
+      "decl": "a64ReferenceWord",
+      "from": "\t\treturn (uint32(1) << uint32(31)) | (refImmLo << uint32(29)) | (uint32(16) << uint32(24)) | (refImmHi << uint32(5)) | try a64Reg(op, \"Rd\", i.Rd)\n",
+      "to": "\t\treturn (uint32(1) << uint32(31)) | (refImmLo << uint32(28)) | (uint32(16) << uint32(24)) | (refImmHi << uint32(5)) | try a64Reg(op, \"Rd\", i.Rd)\n",
+      "rule": "ADRP immlo occupies bits [30:29] and immhi bits [23:5]; shifting immlo to bit 28 encodes a different page.",
+      "killers": ["compiler/objfmt:law:A64FormsMatchArchitecturalWords"]
+    },
+    {
+      "name": "arm64-words-stp-imm7-scale",
+      "origin": "objfmt",
+      "file": "compiler/objfmt/arm64.ergo",
+      "decl": "a64ReferenceWord",
+      "from": "\t\tlet refImm7 = try a64S(op, \"offset\", i.Imm/8, 7)\n",
+      "to": "\t\tlet refImm7 = try a64S(op, \"offset\", i.Imm/4, 7)\n",
+      "rule": "STP pre-index and LDP post-index imm7 is the signed byte offset divided by 8, placed at bits [21:15].",
+      "killers": ["compiler/objfmt:law:A64FormsMatchArchitecturalWords"]
+    },
+    {
+      "name": "arm64-words-bcond-imm19-shift",
+      "origin": "objfmt",
+      "file": "compiler/objfmt/arm64.ergo",
+      "decl": "a64ReferenceWord",
+      "from": "\t\treturn (uint32(84) << uint32(24)) | (refImm19 << uint32(5)) | refCond\n",
+      "to": "\t\treturn (uint32(84) << uint32(24)) | (refImm19 << uint32(4)) | refCond\n",
+      "rule": "B.cond imm19 occupies bits [23:5] above cond [3:0] with bit 4 zero; shifting it to bit 4 encodes a different displacement.",
+      "killers": ["compiler/objfmt:law:A64FormsMatchArchitecturalWords"]
+    },
+    {
+      "name": "arm64-words-ubfm-n-bit",
+      "origin": "objfmt",
+      "file": "compiler/objfmt/arm64.ergo",
+      "decl": "a64ReferenceWord",
+      "from": "\t\tlet refN = uint32(1) << uint32(22)\n",
+      "to": "\t\tlet refN = uint32(1) << uint32(21)\n",
+      "rule": "UBFM and SBFM set N=1 at bit 22 for a 64-bit bitfield move; placing N at bit 21 corrupts immr's top bit.",
+      "killers": ["compiler/objfmt:law:A64FormsMatchArchitecturalWords"]
+    },
+    {
+      "name": "objfmt-macho-adhoc-signature-last-page-floored",
+      "origin": "objfmt",
+      "file": "compiler/objfmt/machosign.ergo",
+      "decl": "AdHocSignatureSize",
+      "from": "\tlet nhashes = (codeLimit + 4095) / 4096\n",
+      "to": "\tlet nhashes = codeLimit / 4096\n",
+      "rule": "The signature sizes for the short last page too: ceil(codeLimit/4096) slots, not floored.",
+      "killers": ["compiler/objfmt:law:AdHocSignatureHashesEveryPage"]
+    },
+    {
+      "name": "objfmt-macho-adhoc-signature-magic-little-endian",
+      "origin": "objfmt",
+      "file": "compiler/objfmt/machosign.ergo",
+      "decl": "machoSignBE32",
+      "from": "\to = o.Append(byte((x >> uint32(24)) & uint32(0xff)))\n",
+      "to": "\to = o.Append(byte((x >> uint32(0)) & uint32(0xff)))\n",
+      "rule": "Every 32-bit signature field is big-endian, magic first: the top byte is written first.",
+      "killers": ["compiler/objfmt:law:AdHocSignatureHashesEveryPage"]
+    },
+    {
+      "name": "objfmt-macho-adhoc-signature-flags-no-linker-signed",
+      "origin": "objfmt",
+      "file": "compiler/objfmt/machosign.ergo",
+      "decl": "AdHocSignature",
+      "from": "\tout = machoSignBE32(out, uint32(0x20002))\n",
+      "to": "\tout = machoSignBE32(out, uint32(0x20000))\n",
+      "rule": "CodeDirectory flags are adhoc | linker-signed (0x20002), not adhoc alone.",
+      "killers": ["compiler/objfmt:AdHocSignatureMatchesAKnownOne"]
+    },
+    {
+      "name": "objfmt-macho-adhoc-signature-pagesize-14",
+      "origin": "objfmt",
+      "file": "compiler/objfmt/machosign.ergo",
+      "decl": "AdHocSignature",
+      "from": "\tout = out.Append(byte(12))\n",
+      "to": "\tout = out.Append(byte(14))\n",
+      "rule": "The pageSize byte is log2(4096) = 12, the page the hashes are taken over.",
+      "killers": ["compiler/objfmt:law:AdHocSignatureHashesEveryPage"]
+    },
+    {
+      "name": "objfmt-macho-executable-segments-aligned-4096",
+      "origin": "objfmt",
+      "file": "compiler/objfmt/machoexec.ergo",
+      "decl": "linkMachOExecutable",
+      "from": "\tlet page = uint64(16384)\n",
+      "to": "\tlet page = uint64(4096)\n",
+      "rule": "Mach-O executable segments align to the 16384-byte arm64 page (segment fileoff and vmaddr are multiples of 16384), not 4096.",
+      "killers": ["compiler/objfmt:law:MachOExecutableIsWellFormed"]
+    },
+    {
+      "name": "objfmt-macho-executable-entryoff-is-vmaddr",
+      "origin": "objfmt",
+      "file": "compiler/objfmt/machoexec.ergo",
+      "decl": "linkMachOExecutable",
+      "from": "\t\t\tentryOff = sc.fileOff + (entryAddr - sc.vmAddr)\n",
+      "to": "\t\t\tentryOff = entryAddr\n",
+      "rule": "LC_MAIN entryoff is a file offset from the __TEXT segment start, not the entry symbol's vmaddr.",
+      "killers": ["compiler/objfmt:law:MachOExecutableIsWellFormed"]
+    },
+    {
+      "name": "objfmt-macho-executable-signature-before-sizeofcmds",
+      "origin": "objfmt",
+      "file": "compiler/objfmt/machoexec.ergo",
+      "decl": "linkMachOExecutable",
+      "from": "\tw.Put32(20, uint32(sizeofcmds))\n\tw.Put32(24, if okTV { uint32(0xA00005) } else { uint32(0x200005) })\n\tlet sig = AdHocSignature(w.b, codeLimit, \"a.out\", uint64(0), textFileSize, true)\n",
+      "to": "\tlet sig = AdHocSignature(w.b, codeLimit, \"a.out\", uint64(0), textFileSize, true)\n\tw.Put32(20, uint32(sizeofcmds))\n\tw.Put32(24, if okTV { uint32(0xA00005) } else { uint32(0x200005) })\n",
+      "rule": "The ad-hoc signature is computed only after the header sizeofcmds field is final, so no hashed page is stale.",
+      "killers": ["compiler/objfmt:law:MachOExecutableIsWellFormed"]
+    },
+    {
+      "name": "objfmt-macho-executable-pagezero-omitted",
+      "origin": "objfmt",
+      "file": "compiler/objfmt/machoexec.ergo",
+      "decl": "linkMachOExecutable",
+      "from": "\tmachoExecSegCmd(&w, \"__PAGEZERO\", uint64(0), textBase, uint64(0), uint64(0), uint32(0), uint32(0), []machoExecSec{})\n",
+      "to": "",
+      "rule": "The executable carries a __PAGEZERO segment (vmaddr 0, vmsize 0x100000000, no file bytes) before __TEXT.",
+      "killers": ["compiler/objfmt:law:MachOExecutableIsWellFormed"]
+    },
+    {
+      "name": "objfmt-macho-executable-main-saves-no-link-register",
+      "origin": "objfmt",
+      "file": "compiler/objfmt/machoexec.ergo",
+      "decl": "machoExecSeededMain",
+      "from": "\ta.a64Put(A64Inst{Form: A64StpPre, Rd: A64Fp, Rn: A64Sp, Rm: uint8(0), Ra: A64Lr, Imm: -16, Imm2: 0, Cond: uint8(0)})\n",
+      "to": "",
+      "rule": "The seeded main stores x30 before its BL (and loads it back before RET), so its RET does not jump to itself.",
+      "killers": ["compiler/objfmt:law:MachOExecutableIsWellFormed"]
+    },
+    {
+      "name": "objfmt-macho-imports-stub-br-is-blr",
+      "origin": "objfmt",
+      "file": "compiler/objfmt/machoexec.ergo",
+      "decl": "linkMachOExecutable",
+      "from": "\t\t\tlet br = A64Encode(A64Inst{Form: A64Br, Rd: uint8(0), Rn: A64X16, Rm: uint8(0), Ra: uint8(0), Imm: 0, Imm2: 0, Cond: uint8(0)}) catch {\n",
+      "to": "\t\t\tlet br = A64Encode(A64Inst{Form: A64Blr, Rd: uint8(0), Rn: A64X16, Rm: uint8(0), Ra: uint8(0), Imm: 0, Imm2: 0, Cond: uint8(0)}) catch {\n",
+      "rule": "Each import stub ends in BR x16 (tail-transfer through the GOT slot), not BLR, so a call into the stub reaches libSystem with x30 intact.",
+      "killers": ["compiler/objfmt:law:MachOExecutableBindsLibSystemImports"]
+    },
+    {
+      "name": "objfmt-macho-imports-bind-do-bind-skipped",
+      "origin": "objfmt",
+      "file": "compiler/objfmt/machoexec.ergo",
+      "decl": "linkMachOExecutable",
+      "from": "\t\t\tw.U8(uint32(0x90))\n",
+      "to": "\t\t\tw.U8(uint32(0x00))\n",
+      "rule": "Each GOT slot bind ends with BIND_OPCODE_DO_BIND (0x90), so dyld writes the imported address into the slot.",
+      "killers": ["compiler/objfmt:law:MachOExecutableBindsLibSystemImports"]
+    },
+    {
+      "name": "objfmt-macho-imports-symtab-ordinal-zero",
+      "origin": "objfmt",
+      "file": "compiler/objfmt/machoexec.ergo",
+      "decl": "linkMachOExecutable",
+      "from": "\t\t\tw.U16(uint32(0x0100))\n",
+      "to": "\t\t\tw.U16(uint32(0x0000))\n",
+      "rule": "Undefined symtab entries carry n_desc 0x0100 (dylib ordinal 1, libSystem), not ordinal 0.",
+      "killers": ["compiler/objfmt:law:MachOExecutableBindsLibSystemImports"]
+    },
+    {
+      "name": "objfmt-macho-imports-unsigned-holds-stub-not-got",
+      "origin": "objfmt",
+      "file": "compiler/objfmt/machoexec.ergo",
+      "decl": "machoExecApplyRelocs",
+      "from": "\t\t\t\t\t\tlet gv = gotAddrs[impK] + addend\n",
+      "to": "\t\t\t\t\t\tlet gv = t\n",
+      "rule": "An 8-byte unsigned relocation against an imported symbol writes its GOT slot address (where dyld binds the pointer), not the stub address its branch target resolves to.",
+      "killers": ["compiler/objfmt:law:MachOExecutableBindsLibSystemImports"]
+    },
+    {
+      "name": "objfmt-ar-odd-member-not-padded",
+      "origin": "objfmt",
+      "file": "compiler/objfmt/ar.ergo",
+      "decl": "arWriteEntry",
+      "from": "\tif payload.Len()%2 != 0 {\n",
+      "to": "\tif false && payload.Len()%2 != 0 {\n",
+      "rule": "An odd-length archive member payload is followed by a newline pad byte so the next member header starts at an even byte offset.",
+      "killers": ["compiler/objfmt:law:ArchiveRoundTripsOddEvenAndLongNames"]
+    },
+    {
+      "name": "objfmt-saved-arm64-lists-x18",
+      "origin": "bite-1 OBJFMT-EMITTER-NAMES-ITS-CALLEE-SAVED-REGISTERS r1",
+      "file": "compiler/objfmt/arm64emit.ergo",
+      "decl": "SavedReg",
+      "from": "uint8(19 + i)",
+      "to": "uint8(18 + i)",
+      "rule": "Arm64Asm's callee-saved registers are x19 to x28, the set the fiber switch saves: x18 is the platform register, which no switch saves and darwin reserves.",
+      "killers": ["compiler/objfmt:law:Emitter.SavedRegsAreInTheFiberSwitchSet"]
+    },
+    {
+      "name": "objfmt-a64-elf-backward-branch-converts-negative",
+      "origin": "bite-1 NB2-EMIT-NATIVE-LINKS-FOR-ITS-TARGET r1 (fix commit)",
+      "file": "compiler/objfmt/elf_arm64.ergo",
+      "decl": "ea64Patch",
+      "from": "\t\t\t\tlet imm26 = uint32(bits.Unsigned64(delta/int64(4)) & uint64(0x3ffffff))\n",
+      "to": "\t\t\t\tlet imm26 = uint32(delta/int64(4)) & uint32(0x3ffffff)\n",
+      "rule": "A backward CALL26 or JUMP26 is patched with its negative word distance in two's complement, never a checked conversion of a negative to uint32.",
+      "killers": ["compiler/objfmt:BackwardBranchesLink"]
+    },
+    {
+      "name": "objfmt-arm64-link-refuses-runtime-eh-frame",
+      "origin": "bite-1 ERGO-BUILD-PLATFORM-LINUX-ARM64-LINKS-AND-RUNS r1 (fix commit, Root ruling 9)",
+      "file": "compiler/objfmt/elf_arm64.ergo",
+      "decl": "ea64Class",
+      "from": "\tif name == \".eh_frame\" && t == ShtProgbits && (f&ShfAlloc) != uint64(0) && (f&(ShfWrite|ShfExecInstr)) == uint64(0) {\n\t\treturn lkSkip\n\t}\n",
+      "to": "",
+      "rule": "LinkLinuxArm64 drops a read-only loaded .eh_frame (cc's unwind table, as nativert's prebuilt arm64 objects carry) and its relocations; any other unknown loaded section, or an .eh_frame that is writable or executable, is still refused.",
+      "killers": ["compiler/objfmt:ArmLinkDropsOnlyAnUnwindTable"]
+    },
+    {
+      "name": "objfmt-a64-ldst-offset-unscaled",
+      "origin": "bite-1 OBJFMT-ARM64-LINKS-THE-RUNTIMES-RELOCATIONS r1 (Root ruling 10)",
+      "file": "compiler/objfmt/elf_arm64.ergo",
+      "decl": "ea64Patch",
+      "from": "\t\t\t\tw.Put32(at, (word & ^(uint32(0xfff)<<uint32(10)))|(uint32(lo12>>uint64(shift))<<uint32(10)))\n",
+      "to": "\t\t\t\tw.Put32(at, (word & ^(uint32(0xfff)<<uint32(10)))|(uint32(lo12)<<uint32(10)))\n",
+      "rule": "An LDSTn_ABS_LO12_NC patches imm12 with lo12(S+A) divided by the access size, as GNU ld does.",
+      "killers": ["compiler/objfmt:ArmLdstAndGotRelocsMatchTheReference"]
+    },
+    {
+      "name": "objfmt-a64-ldst-misaligned-accepted",
+      "origin": "bite-1 OBJFMT-ARM64-LINKS-THE-RUNTIMES-RELOCATIONS r1 (Root ruling 10)",
+      "file": "compiler/objfmt/elf_arm64.ergo",
+      "decl": "ea64Patch",
+      "from": "\t\t\t\tif lo12%uint64(bytes) != uint64(0) {\n\t\t\t\t\treturn linkRefuse(\"reloc\", \"input \\(i): relocation \\(r) to \\(d.SymNames[sym]) is not \\(bytes)-byte aligned\")\n\t\t\t\t}\n",
+      "to": "",
+      "rule": "An LDSTn_ABS_LO12_NC whose lo12(S+A) is not a multiple of the access size is refused by name, never truncated.",
+      "killers": ["compiler/objfmt:ArmRelocsRefuseWhatTheyCannotPatch"]
+    },
+    {
+      "name": "objfmt-a64-ldst-access-size-unchecked",
+      "origin": "bite-1 OBJFMT-ARM64-LINKS-THE-RUNTIMES-RELOCATIONS r1 (Root ruling 10)",
+      "file": "compiler/objfmt/elf_arm64.ergo",
+      "decl": "ea64Patch",
+      "from": "\t\t\t\tif (word&uint32(0x3b000000)) != uint32(0x39000000) || ea64LdstScale(word) != shift {\n",
+      "to": "\t\t\t\tif (word&uint32(0x3b000000)) != uint32(0x39000000) || ea64LdstScale(word) < 0 {\n",
+      "rule": "An LDSTn_ABS_LO12_NC on a load or store of another access size is refused by name.",
+      "killers": ["compiler/objfmt:ArmRelocsRefuseWhatTheyCannotPatch"]
+    },
+    {
+      "name": "objfmt-a64-ldst-q-scaled-as-byte",
+      "origin": "bite-1 OBJFMT-ARM64-LINKS-THE-RUNTIMES-RELOCATIONS r1 (Root ruling 10)",
+      "file": "compiler/objfmt/elf_arm64.ergo",
+      "decl": "ea64LdstScale",
+      "from": "\tif simd && size == 0 && (word>>uint32(23))&uint32(1) == uint32(1) {\n",
+      "to": "\tif simd && size == 0 && (word>>uint32(23))&uint32(1) == uint32(2) {\n",
+      "rule": "A 128-bit SIMD LDR/STR (V set, size 0, opc 1x) scales its offset by 16.",
+      "killers": ["compiler/objfmt:ArmLdstAndGotRelocsMatchTheReference"]
+    },
+    {
+      "name": "objfmt-a64-got-page-not-relaxed",
+      "origin": "bite-1 OBJFMT-ARM64-LINKS-THE-RUNTIMES-RELOCATIONS r1 (Root ruling 10)",
+      "file": "compiler/objfmt/elf_arm64.ergo",
+      "decl": "ea64Patch",
+      "from": "\t\t\t} else if t == RAArch64AdrPrelPgHi21 || t == RAArch64AdrGotPage {\n",
+      "to": "\t\t\t} else if t == RAArch64AdrPrelPgHi21 {\n",
+      "rule": "ADR_GOT_PAGE is relaxed to an ADRP to the defined symbol's own page.",
+      "killers": ["compiler/objfmt:ArmLdstAndGotRelocsMatchTheReference"]
+    },
+    {
+      "name": "objfmt-a64-got-ldr-kept-as-load",
+      "origin": "bite-1 OBJFMT-ARM64-LINKS-THE-RUNTIMES-RELOCATIONS r1 (Root ruling 10)",
+      "file": "compiler/objfmt/elf_arm64.ergo",
+      "decl": "ea64Patch",
+      "from": "\t\t\t\tw.Put32(at, uint32(0x91000000)|(lo12<<uint32(10))|(word&uint32(0x3ff)))\n",
+      "to": "\t\t\t\tw.Put32(at, uint32(0xf9400000)|(lo12<<uint32(10))|(word&uint32(0x3ff)))\n",
+      "rule": "LD64_GOT_LO12_NC rewrites the GOT LDR into ADD Xt, Xn, #lo12(S): no GOT exists to load from.",
+      "killers": ["compiler/objfmt:ArmLdstAndGotRelocsMatchTheReference"]
+    },
+    {
+      "name": "objfmt-a64-got-ldr-shape-unchecked",
+      "origin": "bite-1 OBJFMT-ARM64-LINKS-THE-RUNTIMES-RELOCATIONS r1 (Root ruling 10)",
+      "file": "compiler/objfmt/elf_arm64.ergo",
+      "decl": "ea64Patch",
+      "from": "\t\t\t\tif (word&uint32(0xffc00000)) != uint32(0xf9400000) || (word&uint32(31)) == uint32(31) {\n",
+      "to": "\t\t\t\tif false {\n",
+      "rule": "LD64_GOT_LO12_NC on a word that is not LDR Xt, [Xn, #imm] (64-bit, Xt not XZR) is refused by name, never rewritten.",
+      "killers": ["compiler/objfmt:ArmRelocsRefuseWhatTheyCannotPatch"]
+    },
+    {
+      "name": "objfmt-a64-adrp-shape-unchecked",
+      "origin": "bite-1 OBJFMT-ARM64-LINKS-THE-RUNTIMES-RELOCATIONS r1 (Root ruling 10)",
+      "file": "compiler/objfmt/elf_arm64.ergo",
+      "decl": "ea64Patch",
+      "from": "\t\t\t\tif (word & uint32(0x9f000000)) != uint32(0x90000000) {\n",
+      "to": "\t\t\t\tif false {\n",
+      "rule": "ADR_PREL_PG_HI21 and ADR_GOT_PAGE on a word that is not ADRP are refused by name.",
+      "killers": ["compiler/objfmt:ArmRelocsRefuseWhatTheyCannotPatch"]
+    },
+    {
+      "name": "objfmt-a64-adrp-range-unchecked",
+      "origin": "bite-1 OBJFMT-ARM64-LINKS-THE-RUNTIMES-RELOCATIONS r1 (Root ruling 10)",
+      "file": "compiler/objfmt/elf_arm64.ergo",
+      "decl": "ea64Patch",
+      "from": "\t\t\t\tif pageDelta < -0x100000000 || pageDelta >= 0x100000000 {\n",
+      "to": "\t\t\t\tif false {\n",
+      "rule": "An ADRP (or relaxed GOT page) whose page delta is beyond +-4 GiB is refused by name, never wrapped.",
+      "killers": ["compiler/objfmt:ArmRelocsRefuseWhatTheyCannotPatch"]
+    },
+    {
+      "name": "objfmt-a64-undefined-symbol-unnamed",
+      "origin": "bite-1 OBJFMT-ARM64-LINKS-THE-RUNTIMES-RELOCATIONS r1 (Root ruling 10)",
+      "file": "compiler/objfmt/elf_arm64.ergo",
+      "decl": "ea64Resolve",
+      "from": "\t\t\t\treturn linkRefuse(\"symbol\", \"input \\(i): undefined symbol \\(name)\")\n",
+      "to": "",
+      "rule": "A symbol no input defines (a GOT pair's included) is refused by name at resolution, never patched as address 0.",
+      "killers": ["compiler/objfmt:ArmRelocsRefuseWhatTheyCannotPatch"]
+    },
+    {
+      "name": "objfmt-a64-decode-refuses-ldst-and-got",
+      "origin": "bite-1 OBJFMT-ARM64-LINKS-THE-RUNTIMES-RELOCATIONS r1 (Root ruling 10)",
+      "file": "compiler/objfmt/decode.ergo",
+      "decl": "elfRelocWidthForType",
+      "from": "\tif rType == RAArch64Ldst8AbsLo12Nc || rType == RAArch64Ldst16AbsLo12Nc || rType == RAArch64Ldst32AbsLo12Nc || rType == RAArch64Ldst64AbsLo12Nc || rType == RAArch64Ldst128AbsLo12Nc || rType == RAArch64AdrGotPage || rType == RAArch64Ld64GotLo12Nc {\n\t\treturn uint64(4)\n\t}\n",
+      "to": "",
+      "rule": "The ELF decoder admits the LDSTn_ABS_LO12_NC and GOT pair relocations the prebuilt arm64 runtime carries.",
+      "killers": ["compiler/objfmt:law:PrebuiltArm64RuntimeLinks", "compiler/objfmt:ArmLdstAndGotRelocsMatchTheReference"]
+    },
+    {
+      "name": "objfmt-a64-split-text-refused",
+      "origin": "bite-1 OBJFMT-ARM64-LINKS-THE-RUNTIMES-RELOCATIONS r1 (Root ruling 10)",
+      "file": "compiler/objfmt/elf_arm64.ergo",
+      "decl": "ea64Class",
+      "from": "\tif strings.HasPrefix(name, \".text.\") && t == ShtProgbits && (f&(ShfAlloc|ShfWrite|ShfExecInstr)) == (ShfAlloc|ShfExecInstr) {\n\t\treturn lkText\n\t}\n",
+      "to": "",
+      "rule": "A read-only executable .text.* section (.text.unlikely) is laid out as .text.",
+      "killers": ["compiler/objfmt:ArmSplitSectionsLinkAsTextAndRodata"]
+    },
+    {
+      "name": "objfmt-a64-split-rodata-writable-accepted",
+      "origin": "bite-1 OBJFMT-ARM64-LINKS-THE-RUNTIMES-RELOCATIONS r1 (Root ruling 10)",
+      "file": "compiler/objfmt/elf_arm64.ergo",
+      "decl": "ea64Class",
+      "from": "\tif strings.HasPrefix(name, \".rodata.\") && t == ShtProgbits && (f&(ShfAlloc|ShfWrite|ShfExecInstr)) == ShfAlloc {\n",
+      "to": "\tif strings.HasPrefix(name, \".rodata.\") && t == ShtProgbits && (f&ShfAlloc) != uint64(0) {\n",
+      "rule": "Only a read-only, non-executable .rodata.* section is laid out as .rodata; a writable one is refused by name.",
+      "killers": ["compiler/objfmt:ArmSplitSectionsLinkAsTextAndRodata"]
+    },
+    {
+      "name": "objfmt-a64-split-rodata-refused",
+      "origin": "bite-1 OBJFMT-ARM64-LINKS-THE-RUNTIMES-RELOCATIONS r1 (Root ruling 10)",
+      "file": "compiler/objfmt/elf_arm64.ergo",
+      "decl": "ea64Class",
+      "from": "\tif strings.HasPrefix(name, \".rodata.\") && t == ShtProgbits && (f&(ShfAlloc|ShfWrite|ShfExecInstr)) == ShfAlloc {\n\t\treturn lkRodata\n\t}\n",
+      "to": "",
+      "rule": "A .rodata.* constant pool or merged-string section is laid out as .rodata.",
+      "killers": ["compiler/objfmt:ArmSplitSectionsLinkAsTextAndRodata"]
+    },
+    {
+      "name": "objfmt-macho-image-skips-signature",
+      "origin": "bite-1 NB2-EMIT-WRITES-MACH-O-FOR-DARWIN-ARM64 r1",
+      "file": "compiler/objfmt/machoexec.ergo",
+      "decl": "machoImageLayoutOf",
+      "from": "\tfor k in 0..wantSig.Len() {\n\t\tif img[int(sigOff)+k] != wantSig[k] {\n\t\t\treturn (none, false)\n\t\t}\n\t}\n",
+      "to": "",
+      "rule": "A Mach-O image is well-formed only if its ad hoc signature verifies over its final bytes: Apple Silicon kills an arm64 process whose pages do not match it.",
+      "killers": [
+        "compiler/objfmt:law:MachOExecutableIsWellFormed",
+        "compiler/nb2/emit:law:NativeForDarwinArm64IsASignedWellFormedImage"
+      ]
+    },
+    {
+      "name": "objfmt-macho-link-binds-any-undefined",
+      "origin": "bite-1 NB2-EMIT-WRITES-MACH-O-FOR-DARWIN-ARM64 r1",
+      "file": "compiler/objfmt/machoexec.ergo",
+      "decl": "linkMachOExecutable",
+      "from": "\t\t\tif machoImpIndex(libSystemSymbols, name) < 0 {\n",
+      "to": "\t\t\tif false {\n",
+      "rule": "The Mach-O linker binds from libSystem only the names libSystemSymbols lists, so a misspelt import fails at the link on Linux, not at dyld on the Mac.",
+      "killers": ["compiler/objfmt:MachOLinkRefusesAnImportLibSystemDoesNotList"]
+    },
+    {
+      "name": "objfmt-shared-exports-locals",
+      "origin": "NB2-BUILD-LIB-WRITES-A-SHARED-OBJECT r1",
+      "file": "compiler/objfmt/elf_dyn.ergo",
+      "decl": "elfDynCollectExports",
+      "from": "\t\t\tif d.SymBinds[s] == BindLocal {\n\t\t\t\tcontinue\n\t\t\t}\n",
+      "to": "\t\t\tif false && d.SymBinds[s] == BindLocal {\n\t\t\t\tcontinue\n\t\t\t}\n",
+      "rule": "A shared object exports only global and weak symbols; a local symbol stays out of the dynamic symbol table.",
+      "killers": ["compiler/objfmt:law:ASharedObjectExportsItsFunctions"]
+    },
+    {
+      "name": "objfmt-macho-rejects-unaligned-section-offset",
+      "origin": "ember ERGO-BUILD-ON-A-MAC-RUNS-HELLO r1",
+      "file": "compiler/objfmt/decode.ergo",
+      "decl": "decodeMachoSegmentCmd",
+      "from": "\t\t\tif alignBytes > uint64(1) && (addr%alignBytes) != uint64(0) {\n\t\t\t\treturn machoFail(\"Mach-O section address violates section alignment\", uint32(addr))\n\t\t\t}\n",
+      "to": "\t\t\tif alignBytes > uint64(1) && (uint64(offset)%alignBytes) != uint64(0) {\n\t\t\t\treturn machoFail(\"Mach-O section offset violates section alignment\", offset)\n\t\t\t}\n",
+      "rule": "DecodeMachO64 accepts a relocatable whose section file offset is not a multiple of its alignment (Mach-O constrains the section address, not the offset: clang lays __literal16 at offsets 8 mod 16), and still refuses a misaligned address.",
+      "killers": ["compiler/objfmt:MachOSectionAlignmentReadsAddressNotOffset"]
+    },
+    {
+      "name": "objfmt-decode-macho-rejects-tlvp-reloc",
+      "origin": "wf10 OBJFMT-DECODE-MACHO64-ACCEPTS-PREBUILT-DARWIN-ARM64-OBJECTS r1",
+      "file": "compiler/objfmt/decode.ergo",
+      "decl": "machoRelocTypeValid",
+      "from": "\t\t\trType == Arm64RelocTlvpLoadPageOff12 ||\n",
+      "to": "",
+      "rule": "DecodeMachO64 accepts ARM64_RELOC_TLVP_LOAD_PAGEOFF12 relocations on arm64 objects, as Apple clang emits for thread-local accesses.",
+      "killers": ["compiler/objfmt:PrebuiltDarwinArm64ObjectsDecodeAsMachO64"]
+    },
+    {
+      "name": "objfmt-macho-runtime-link-skips-reach-gc",
+      "origin": "wf10 OBJFMT-MACHO-LINKS-NATIVERT-LIBSYSTEM-AND-TLV-IMPORTS r1",
+      "file": "compiler/objfmt/machoexec.ergo",
+      "decl": "linkMachOExecutable",
+      "from": "\tlet kept = machoExecReached(ins, entry)\n",
+      "to": "\tlet kept = ins\n",
+      "rule": "The Mach-O linker keeps only the archive inputs reachable from the entry, so unreached darwin runtime units (whose duplicate _ergo_host_* definitions would be refused) add no byte to the image and cannot fail the link.",
+      "killers": ["compiler/objfmt:law:MachOPrebuiltRuntimeLinksWellFormedImage"]
+    },
+    {
+      "name": "emit-darwin-tsd-head-drops-block-load",
+      "origin": "BRIEF-66 NATIVERT-DARWIN-SCHEDULER-RUNS-A-SPAWNED-FIBER r1",
+      "file": "compiler/objfmt/arm64emit.ergo",
+      "decl": "a64TsdHead",
+      "from": "\ta.a64Put(a64Imm(A64LdrOff, A64X16, A64X16, 0, 3))\n",
+      "to": "",
+      "rule": "a64TsdHead loads the ErgoThreadBlock pointer from the pthread TSD slot (ldr x16, [x16]) after adding ergo_darwin_tb_offset; without it the count step decrements a neighbouring slot word instead of ErgoThreadBlock.sched.steps_remaining and calls ergo_steps_trap on the first prologue.",
+      "killers": [
+        "compiler/nb2/emit:DarwinArm64CountStepLoadsThreadBlockFromSlot"
+      ]
+    },
+    {
+      "name": "objfmt-elf-executable-phnum-constant",
+      "origin": "OBJFMT-ELF-EXECUTABLE-IS-WELL-FORMED r1",
+      "file": "compiler/objfmt/link.ergo",
+      "decl": "linkWriteHeader",
+      "from": "\tw.Put16(56, phnum)\n",
+      "to": "\tw.Put16(56, uint32(linkPhdrs))\n",
+      "rule": "e_phnum counts the program headers written (2 with no writable memory, 3 with an RW segment), not the constant 3 slots reserved for them.",
+      "killers": ["compiler/objfmt:law:ELFExecutableIsWellFormed"]
+    },
+    {
+      "name": "objfmt-elf-executable-stack-exec",
+      "origin": "OBJFMT-ELF-EXECUTABLE-IS-WELL-FORMED r1",
+      "file": "compiler/objfmt/link.ergo",
+      "decl": "linkWritePhdrs",
+      "from": "\tlinkPhdr(w, stackAt, uint32(0x6474e551), uint32(6), uint64(0), uint64(0), uint64(0), uint64(0), uint64(16))\n",
+      "to": "\tlinkPhdr(w, stackAt, uint32(0x6474e551), uint32(7), uint64(0), uint64(0), uint64(0), uint64(0), uint64(16))\n",
+      "rule": "The PT_GNU_STACK header asks for R and W (6), never X: an executable stack is refused.",
+      "killers": ["compiler/objfmt:law:ELFExecutableIsWellFormed"]
+    },
+    {
+      "name": "objfmt-macho64-arm64-addend-out-of-range-masked",
+      "origin": "OBJFMT-MACHO-ARM64-ADDEND-OUT-OF-24-BITS-IS-REFUSED r1",
+      "file": "compiler/objfmt/macho64.ergo",
+      "decl": "writeMachoSecRelocs",
+      "from": "\t\t\tif addend > uint64(0x7fffff) && addend < minAddend {\n",
+      "to": "\t\t\tif false && addend > uint64(0x7fffff) && addend < minAddend {\n",
+      "rule": "ARM64 relocations whose addend is outside ARM64_RELOC_ADDEND's signed 24 bits are refused with ObjError naming the section, offset and addend; masking the addend silently links to another address.",
+      "killers": ["compiler/objfmt:law:MachOArm64AddendRoundTripsOrIsRefused"]
+    },
+    {"name":"objfmt-hosted-lazy-binding","origin":"EXTERNC-LINUX-DYNAMIC-LINK r1","file":"compiler/objfmt/elf_exec_dyn.ergo","decl":"LinkHostedExecutable","from":"\tw.Put64(dp+8, elfExecDynDfBindNow)\n","to":"\tw.Put64(dp+8, uint64(0))\n","rule":"The hosted image's DT_FLAGS entry sets DF_BIND_NOW, so the loader binds every imported GOT slot before running the program instead of lazily; clearing it leaves DT_FLAGS without BIND_NOW.","killers":["compiler/objfmt:law:HostedImageNamesEveryNeededLibraryOnceAndRelocatesEveryImport"]},
+    {"name":"objfmt-hosted-got-slot-no-relocation","origin":"EXTERNC-LINUX-DYNAMIC-LINK r1","file":"compiler/objfmt/elf_exec_dyn.ergo","decl":"LinkHostedExecutable","from":"\t\tlet info = (uint64(k+1) << uint64(32)) | uint64(elfExecDynGlobDat)\n","to":"\t\tlet info = (uint64(k+1) << uint64(32)) | uint64(0)\n","rule":"Every imported symbol's GOT slot has an R_X86_64_GLOB_DAT dynamic relocation; replacing the type with R_X86_64_NONE leaves the loader no relocation to fill the slot.","killers":["compiler/objfmt:law:HostedImageNamesEveryNeededLibraryOnceAndRelocatesEveryImport"]},
+    {"name":"objfmt-hosted-arm64-tlsle-hi12-low-bits","origin":"EXTERNC-HOSTED-LINK-LINKS-THE-AARCH64-TLS-RELOCATIONS-OF-A-HOSTED-RUNTIME-OBJECT r1","file":"compiler/objfmt/elf_exec_dyn.ergo","decl":"elfExecDynPatchTprelAdd","from":"\tlet field = if hi { (tpOff >> uint64(12)) & uint64(0xfff) } else { tpOff & uint64(0xfff) }\n","to":"\tlet field = if hi { tpOff & uint64(0xfff) } else { tpOff & uint64(0xfff) }\n","rule":"R_AARCH64_TLSLE_ADD_TPREL_HI12 writes bits 23:12 of the TP offset into its shifted ADD, so the HI12/LO12 pair adds the whole offset; writing the low 12 bits instead adds a wrong thread-local address.","killers":["compiler/objfmt:law:HostedArm64TlsLocalExecAddsItsTpOffset"]},
+    {"name":"objfmt-hosted-arm64-tlsle-range-unchecked","origin":"EXTERNC-HOSTED-LINK-LINKS-THE-AARCH64-TLS-RELOCATIONS-OF-A-HOSTED-RUNTIME-OBJECT r1","file":"compiler/objfmt/elf_exec_dyn.ergo","decl":"elfExecDynPatchTprelAdd","from":"\tif t != elfExecDynArm64TlsLeAddTprelLo12Nc && tpOff >= limit {\n","to":"\tif t == elfExecDynArm64TlsLeAddTprelLo12Nc && tpOff >= limit {\n","rule":"TLSLE_ADD_TPREL_HI12 and _LO12 refuse a TP offset past their field (2^24, 2^12) and _LO12_NC takes its low bits unchecked; inverting the test truncates the checked fields and refuses the unchecked one.","killers":["compiler/objfmt:law:HostedArm64TlsLocalExecAddsItsTpOffset"]}
+  ]
+}

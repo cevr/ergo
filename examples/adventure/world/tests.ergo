@@ -1,0 +1,7 @@
+// The map's tests: examples. Its laws run under ergo test.
+
+import option
+
+test ParseDirRefusesOtherWords {
+	assert ParseDir("nw") == option.None && ParseDir("") == option.None && ParseDir("norths") == option.None
+}

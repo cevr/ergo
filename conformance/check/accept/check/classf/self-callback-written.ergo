@@ -1,0 +1,6 @@
+type Bang {}
+type Node { kids []Node }
+func each(xs []Node, f func(Node) fails Bang) fails Bang { return Bang }
+func mark() fails Bang { return Bang }
+func walk(n Node) fails Bang { try mark(); try each(n.kids, func(k Node) { try walk(k) }) }
+func F(n Node) fails Bang { try walk(n) }

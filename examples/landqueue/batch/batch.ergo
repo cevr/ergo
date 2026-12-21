@@ -1,0 +1,586 @@
+import landqueue/memory
+import landqueue/queue
+import option
+import slices
+import strconv
+import strings
+import sync
+
+// Head is a head of a batch: its commit and its unit.
+type Head { Commit string, Unit string }
+
+// UnitChecks is a unit's checks: its done.cmd's argv and its accept lines.
+type UnitChecks { Done []string, Accept []string }
+
+// Step is a shared step of a batch: its label, how its log names its
+// failures, its argv, the import path of the one package it tests (""
+// for none), and, for a ledger step, the rows ("PKG row") it judges
+// fresh: when it passes, an accept line that only judges those rows again
+// is skipped.
+type Step { Label string, Kind LogKind, Argv []string, Package string, Rows []string }
+
+// Plan is one batch: its name (lanes acc-NAME and acc-NAME-base), the
+// repository and base, the heads, each unit's checks, the build of the
+// tool, the shared steps, the native fixpoint's argv (empty: none), the
+// Go module path accept lines' packages are under, the bounds of each run
+// and the folder of the logs.
+type Plan { Name string, Repo string, Base string, Heads []Head, Units Map[string, UnitChecks], Build []string, Shared []Step, Fixpoint []string, Module string, Bounds queue.Bounds, Logs string }
+
+// Green is a head whose steps all passed or failed only as the base does.
+type Green {}
+
+// Red is a head with a step of its own that is red at the head: Steps
+// names them (done.cmd, build, accept-K).
+type Red { Steps []string }
+
+// Held is a head whose own steps are green while a shared step is red:
+// the red is attributed by name, by hand.
+type Held {}
+
+// Verdict is a head's verdict in a batch.
+type Verdict = Green | Red | Held
+
+// Outcome is a merged head's verdict.
+type Outcome { Head Head, Verdict Verdict }
+
+// LeftOut is a head the batch did not merge, and why.
+type LeftOut { Head Head, Why string }
+
+// Report is a batch's end: the merged tree, each merged head's verdict,
+// the heads left out and the lines it printed.
+type Report { Merged string, Outcomes []Outcome, Left []LeftOut, Lines []string }
+
+// NotRun is a batch that could not start: no workspace at the base, or
+// no head merged.
+type NotRun { Reason string }
+
+type baseUnmade {}
+
+type baseReady { Dir string }
+
+type baseBroken { Why string }
+
+type baseLane = baseUnmade | baseReady | baseBroken
+
+// session is one batch's run: its plan, its read, the workspace of the
+// merged tree, the base workspace once made, and the lines so far.
+type session { p Plan, read func(path string) string, dir string, base sync.Ref[baseLane], lines sync.Ref[[]string] }
+
+func say(s session, line string) { s.lines.Set(s.lines.Get().Append(line)) }
+
+func short(h string) string { if h.Len() > 10 { strings.Slice(h, 0, 10) } else { h } }
+
+// Ran is a run's end: its status, whether its deadline stopped it, and
+// its log.
+type Ran { Status int, TimedOut bool, Log string }
+
+func green(r Ran) bool { r.Status == 0 && !r.TimedOut }
+
+// runIn runs argv in dir with its log at log; a run that cannot start is
+// status 127 with an empty log (an unnamed red).
+func runIn(s session, dir string, argv []string, log string) Ran needs queue.BoundedRunner {
+	let r = queue.BoundedRunner.Run(dir, argv, queue.Bounds{..s.p.Bounds, LogPath: log}) catch {
+	case queue.GitFailed:
+		return Ran{Status: 127, TimedOut: false, Log: ""}
+	}
+	Ran{Status: r.Status, TimedOut: r.TimedOut, Log: s.read(r.LogPath)}
+}
+
+// Verify runs a batch (myrunC.sh): its heads merged on the base in the
+// workspace acc-NAME (a head that does not merge is left out), the tool
+// built once, each unit's done.cmd, the shared steps, the native fixpoint
+// when the change calls for it, and every distinct accept line once. A red
+// step that names its failures runs again in acc-NAME-base, made and
+// built on the first such red and removed at the end when clean; it is
+// known at the base, and reddens or holds nothing, only when every name
+// fails there too. A head is RED on a red line of its own, HELD when only
+// a shared step is red, else GREEN.
+func Verify(p Plan, read own func(path string) string) Report fails NotRun needs queue.Git | queue.Lanes | queue.BoundedRunner {
+	let lane = "acc-" + p.Name
+	let ws = queue.Lanes.Create(lane, p.Base) catch {
+	case queue.GitFailed as f:
+		return NotRun{Reason: "no lane \(lane): \(f.Reason)"}
+	}
+	let dir = ws.Dir
+	let at = queue.Git.Head(dir) catch {
+	case queue.GitFailed as f:
+		return NotRun{Reason: "lane \(lane) has no HEAD: \(f.Reason)"}
+	}
+	if at != p.Base {
+		return NotRun{Reason: "lane \(lane) is at \(short(at)), not the base \(short(p.Base))"}
+	}
+	let s = session{p: p, read: read, dir: dir, base: sync.NewRef[baseLane](baseUnmade), lines: sync.NewRef([]string{})}
+	let mut merged = []Head{}
+	let mut left = []LeftOut{}
+	for h in p.Heads {
+		let why = mergeOne(s, dir, h)
+		if why == "" {
+			merged = merged.Append(h)
+			say(s, "IN \(h.Unit) \(short(h.Commit))")
+		} else {
+			left = left.Append(LeftOut{Head: h, Why: why})
+			say(s, "LEFT OUT \(h.Unit) \(short(h.Commit)): \(why)")
+		}
+	}
+	if merged.Len() == 0 {
+		return NotRun{Reason: "no head merged"}
+	}
+	let m = queue.Git.Head(dir) catch {
+	case queue.GitFailed as f:
+		return NotRun{Reason: "lane \(lane) has no HEAD after the merges: \(f.Reason)"}
+	}
+	let built = runIn(s, dir, p.Build, p.Logs+"/build.log")
+	say(s, "build exit \(built.Status)")
+	if !built.green() {
+		say(s, "BATCH \(p.Name) merged \(m): RED: the merged tree does not build")
+		let mut out = []Outcome{}
+		for h in merged {
+			out = out.Append(Outcome{Head: h, Verdict: Red{Steps: []string{"build"}}})
+		}
+		return Report{Merged: m, Outcomes: out, Left: left, Lines: s.lines.Get()}
+	}
+	let mut reds = Map[string, []string]{}
+	for h in merged {
+		let done = runIn(s, dir, unitOf(p, h.Unit).Done, p.Logs+"/done-"+h.Unit+".log")
+		say(s, "DONE \(h.Unit) exit \(done.Status)")
+		if !done.green() {
+			reds = redden(reds, h.Unit, "done.cmd")
+		}
+	}
+	let (sharedRed, judged, residueGreen) = shared(s, m)
+	reds = accepts(s, merged, judged, residueGreen, reds)
+	removeBase(s)
+	let mut out = []Outcome{}
+	let mut g = 0
+	let mut r = 0
+	let mut held = 0
+	for h in merged {
+		let v Verdict = match reds.Get(h.Unit) {
+		case option.Some[[]string] as steps:
+			r = r + 1
+			say(s, "UNIT \(h.Unit) \(h.Commit) RED: \(strings.Join(steps.Value, " "))")
+			Red{Steps: steps.Value}
+		case option.None:
+			if sharedRed {
+				held = held + 1
+				say(s, "UNIT \(h.Unit) \(h.Commit) HELD: its own lines are green; a shared step is red: attribute it by name")
+				Held
+			} else {
+				g = g + 1
+				say(s, "UNIT \(h.Unit) \(h.Commit) GREEN")
+				Green
+			}
+		}
+		out = out.Append(Outcome{Head: h, Verdict: v})
+	}
+	say(s, "BATCH \(p.Name) merged \(m): \(g) green, \(r) red, \(held) held, \(left.Len()) left out (logs \(p.Logs))")
+	Report{Merged: m, Outcomes: out, Left: left, Lines: s.lines.Get()}
+}
+
+func unitOf(p Plan, unit string) UnitChecks {
+	match p.Units.Get(unit) {
+	case option.Some[UnitChecks] as c:
+		c.Value
+	case option.None:
+		UnitChecks{Done: []string{}, Accept: []string{}}
+	}
+}
+
+func redden(reds Map[string, []string], unit string, step string) Map[string, []string] {
+	let mut next = reds
+	let had = match reds.Get(unit) {
+	case option.Some[[]string] as r:
+		r.Value
+	case option.None:
+		[]string{}
+	}
+	next[unit] = had.Append(step)
+	next
+}
+
+// mergeOne merges a head into the batch's workspace at dir: "" when it
+// merged, else why it is left out.
+func mergeOne(s session, dir string, h Head) string needs queue.Git {
+	if s.p.Units.Get(h.Unit) == option.None {
+		return "no done.cmd in its unit folder"
+	}
+	queue.Git.MergeHead(dir, h.Commit) catch {
+	case queue.GitFailed as f:
+		return "merge conflict: " + f.Reason
+	case queue.DirtyWorkspace as d:
+		return "the workspace \(d.Lane) is dirty"
+	case queue.WrongBase as w:
+		return "the workspace \(w.Lane) is at \(short(w.Got)), not \(short(w.Want))"
+	}
+	""
+}
+
+// shared runs the shared steps and the native fixpoint: whether one is
+// red with a cause the base does not explain, the rows the ledger steps
+// judged fresh, and whether a residue step passed.
+func shared(s session, merged string) (bool, []string, bool) needs queue.Git | queue.Lanes | queue.BoundedRunner {
+	let mut bad = false
+	let mut judged = []string{}
+	let mut residueGreen = false
+	let mut k = 0
+	for st in s.p.Shared {
+		k = k + 1
+		let log = s.p.Logs + "/shared-\(k).log"
+		let r = runIn(s, s.dir, st.Argv, log)
+		say(s, "\(st.Label) exit \(r.Status)")
+		if r.green() {
+			judged = judged.Concat(st.Rows)
+			residueGreen = residueGreen || st.Kind == Residue
+		} else if judgeRed(s, st.Label, st.Kind, r, st.Argv, st.Package, s.p.Logs+"/shared-\(k).base.log") != queue.StepKnownAtBase {
+			bad = true
+		}
+	}
+	if s.p.Fixpoint.Len() > 0 {
+		match needsFixpoint(s.p.Repo, s.p.Base, merged) {
+		case FixpointNeeded as n:
+			let r = runIn(s, s.dir, s.p.Fixpoint, s.p.Logs+"/nb2fixpoint.log")
+			say(s, "native fixpoint exit \(r.Status) (\(n.Why))")
+			bad = bad || !r.green()
+		case FixpointNotNeeded:
+			say(s, "native fixpoint: NOT RUN (no head touches compiler/cmd/ergo-nb2 or adds an import under compiler/nb2)")
+		}
+	}
+	(bad, judged, residueGreen)
+}
+
+// needsFixpoint is NeedsFixpoint under the git capability: a batch's
+// session holds no capability as a value, so the fixpoint's diff and file
+// reads go through the queue.Git in force (needs-fixpoint.sh:8-13).
+func needsFixpoint(repo string, base string, head string) Fixpoint needs queue.Git {
+	let changed = queue.Git.DiffNames(repo, base, head) catch {
+	case queue.GitFailed as f:
+		return FixpointNeeded{Why: "git could not diff \(base) and \(head) (\(f.Reason)): run on doubt"}
+	}
+	for p in changed {
+		if strings.HasPrefix(p, "compiler/cmd/ergo-nb2/") {
+			return FixpointNeeded{Why: "compiler/cmd/ergo-nb2 changed: " + p}
+		}
+	}
+	for p in changed {
+		if !strings.HasPrefix(p, "compiler/nb2/") {
+			continue
+		}
+		let now = queue.Git.ShowFile(repo, head, p) catch {
+		case queue.GitFailed:
+			continue
+		}
+		let was = queue.Git.ShowFile(repo, base, p) catch {
+		case queue.GitFailed:
+			""
+		}
+		let before = imports(was)
+		for i in imports(now) {
+			if !slices.Contains(before, i) {
+				return FixpointNeeded{Why: "an import added under compiler/nb2: \(p): \(i)"}
+			}
+		}
+	}
+	FixpointNotNeeded
+}
+
+// accepts runs every distinct accept line of the merged heads once, and
+// reddens each owner of a red line the base does not explain
+// (batch-acceptC.sh).
+func accepts(s session, merged []Head, judged []string, residueGreen bool, reds Map[string, []string]) Map[string, []string] needs queue.Git | queue.Lanes | queue.BoundedRunner {
+	let mut owned = []Owned{}
+	for h in merged {
+		for line in unitOf(s.p, h.Unit).Accept {
+			owned = owned.Append(Owned{Unit: h.Unit, Line: line})
+		}
+	}
+	let mut out = reds
+	let mut k = 0
+	for a in Distinct(owned) {
+		k = k + 1
+		let own = strings.Join(a.Owners, " ")
+		if residueGreen && strings.HasSuffix(a.Line, "go run ./scripts/residue") {
+			say(s, "accept \(k) SKIPPED [\(own)] :: residue ran green in the shared step")
+			continue
+		}
+		if strings.Contains(a.Line, "scripts/mutants -fresh") {
+			match RunSkip(a.Line, judged) {
+			case SkipLine as y:
+				say(s, "accept \(k) SKIPPED [\(own)] :: \(y.Why)")
+				continue
+			case RunLine as n:
+				say(s, "accept \(k) NOT SKIPPED [\(own)] :: \(n.Why)")
+			}
+		}
+		let argv = []string{"sh", "-c", a.Line}
+		let r = runIn(s, s.dir, argv, s.p.Logs+"/acc.\(k).log")
+		say(s, "accept \(k) exit \(r.Status) [\(own)]")
+		if r.green() {
+			continue
+		}
+		let kind LogKind = if strings.Contains(a.Line, "scripts/residue") { Residue } else { GoTest }
+		if judgeRed(s, "accept-\(k)", kind, r, argv, packageOf(s.p.Module, a.Line), s.p.Logs+"/acc.\(k).base.log") != queue.StepKnownAtBase {
+			for u in a.Owners {
+				out = redden(out, u, "accept-\(k)")
+			}
+		}
+	}
+	out
+}
+
+// packageOf is the import path of the one package a plain "go test ./x"
+// line tests, "" for any other line.
+func packageOf(module string, line string) string {
+	if !strings.HasPrefix(line, "go test ") || strings.Contains(line, "&&") || strings.Contains(line, "; ") || strings.Contains(line, " | ") {
+		return ""
+	}
+	let mut dirs = []string{}
+	for w in strings.Fields(line) {
+		if strings.HasPrefix(w, "./") {
+			dirs = dirs.Append(w)
+		}
+	}
+	if dirs.Len() != 1 || strings.Contains(dirs[0], "...") {
+		return ""
+	}
+	module + "/" + strings.TrimPrefix(dirs[0], "./")
+}
+
+// judgeRed judges a red step by name: a log that names nothing is never
+// run at the base; one that names failures runs argv again in the base
+// workspace (made on first use) and is known at the base only when every
+// name fails there too.
+func judgeRed(s session, label string, kind LogKind, r Ran, argv []string, pkg string, baseLog string) queue.StepVerdict needs queue.Git | queue.Lanes | queue.BoundedRunner {
+	let named = HeadLogOf(r.Log, r.TimedOut) == queue.LogTestFailures && Names(kind, r.Log).Len() > 0
+	let base = if named { atBase(s, argv, baseLog) } else { option.None }
+	let j = Judge(kind, r.Log, r.TimedOut, base, pkg)
+	say(s, Said(label, j))
+	j.Verdict
+}
+
+// atBase is argv's log in the base workspace, None when that workspace
+// cannot be made at the base or its tool does not build (base-lane.sh).
+func atBase(s session, argv []string, log string) option.Option[string] needs queue.Git | queue.Lanes | queue.BoundedRunner {
+	let dir = match s.base.Get() {
+	case baseReady as b:
+		b.Dir
+	case baseBroken:
+		return option.None
+	case baseUnmade:
+		match makeBase(s) {
+		case baseReady as b:
+			s.base.Set(b)
+			say(s, "BASE LANE acc-\(s.p.Name)-base at \(s.p.Base)")
+			b.Dir
+		case baseBroken as b:
+			s.base.Set(b)
+			say(s, "BASE LANE acc-\(s.p.Name)-base NOT MADE: \(b.Why)")
+			return option.None
+		case baseUnmade:
+			return option.None
+		}
+	}
+	option.Some[string]{Value: runIn(s, dir, argv, log).Log}
+}
+
+func makeBase(s session) baseLane needs queue.Git | queue.Lanes | queue.BoundedRunner {
+	let lane = "acc-\(s.p.Name)-base"
+	let ws = queue.Lanes.Create(lane, s.p.Base) catch {
+	case queue.GitFailed as f:
+		return baseBroken{Why: "lane \(lane) cannot be made: \(f.Reason)"}
+	}
+	let dir = ws.Dir
+	let at = queue.Git.Head(dir) catch {
+	case queue.GitFailed as f:
+		return baseBroken{Why: "lane \(lane) has no HEAD: \(f.Reason)"}
+	}
+	if at != s.p.Base {
+		return baseBroken{Why: "lane \(lane) is not at the base \(s.p.Base)"}
+	}
+	if !runIn(s, dir, s.p.Build, s.p.Logs+"/base-build.log").green() {
+		return baseBroken{Why: "bin/ergo does not build at the base"}
+	}
+	baseReady{Dir: dir}
+}
+
+// removeBase removes the base workspace when it was made and is clean.
+func removeBase(s session) needs queue.Lanes {
+	match s.base.Get() {
+	case baseUnmade:
+	case baseReady | baseBroken:
+		let lane = "acc-\(s.p.Name)-base"
+		let gone = queue.Lanes.RemoveIfClean(lane) catch {
+		case queue.GitFailed as f:
+			say(s, "BASE LANE KEPT (remove failed: \(f.Reason)): \(lane)")
+			return
+		}
+		say(s, if gone { "BASE LANE \(lane) removed" } else { "BASE LANE KEPT (dirty): \(lane)" })
+	}
+}
+
+// BatchVerifiesGreenHoldsNewSharedRedAndSubtractsBaseRed: over three
+// heads whose own accept lines, one line two of them share, and a shared
+// step each pass, fail only as the base does, fail a new name or crash,
+// a head is RED exactly when a line it owns is red and unexplained (a line
+// two heads share reddens both), HELD when only the shared step is, else
+// GREEN; the base workspace is made and built once exactly when a red
+// names its failures, and removed at the end; the shared line runs once
+// and a ledger line whose rows the shared step judged is skipped.
+law BatchVerifiesGreenHoldsNewSharedRedAndSubtractsBaseRed(own0 int, own1 int, own2 int, sharedStep int, sharedLine int) {
+	let codes = []int{pick(own0, 4), pick(own1, 4), pick(own2, 4)}
+	let step = pick(sharedStep, 4)
+	let both = pick(sharedLine, 3)
+	let dir = "/lanes/acc-q"
+	let bdir = "/lanes/acc-q-base"
+	let build = []string{"go", "build", "-o", "bin/ergo", "./cmd/ergo"}
+	let std = []string{"go", "test", "-run", "Std", "./std"}
+	let rows = []string{"go", "run", "./scripts/mutants", "-fresh", "-run", "^(lq-a)$", "examples/lq"}
+	let mut commits = Map[string, memory.Commit]{}
+	commits["b"] = memory.Commit{Parents: []string{}, Files: Map[string, string]{"README": "x"}}
+	let mut runs = []scriptedRun{}
+	let mut heads = []Head{}
+	let mut units = Map[string, UnitChecks]{}
+	runs = runs.Append(scriptedRun{Dir: dir, Argv: build, Status: 0, Text: ""})
+	runs = runs.Append(scriptedRun{Dir: bdir, Argv: build, Status: 0, Text: ""})
+	runs = runs.Append(scriptedRun{Dir: dir, Argv: std, Status: if step == 0 { 0 } else { 1 }, Text: logFor(step, "m/std")})
+	runs = runs.Append(scriptedRun{Dir: bdir, Argv: std, Status: 1, Text: logFor(1, "m/std")})
+	runs = runs.Append(scriptedRun{Dir: dir, Argv: rows, Status: 0, Text: "mutants: 1 judged: 1 killed"})
+	let sharedAccept = "go test -run Shared ./shared"
+	let mut i = 0
+	for i < 3 {
+		let u = "U\(i)"
+		let h = "h\(i)"
+		commits[h] = memory.Commit{Parents: []string{"b"}, Files: Map[string, string]{u + ".txt": u}}
+		heads = heads.Append(Head{Commit: h, Unit: u})
+		let done = []string{"sh", "units/" + u + "/done.cmd"}
+		runs = runs.Append(scriptedRun{Dir: dir, Argv: done, Status: 0, Text: "ok"})
+		let own = "go test -run " + u + " ./p\(i)"
+		runs = runs.Concat(acceptRuns(dir, bdir, own, codes[i], "m/p\(i)"))
+		let lines = if i < 2 { []string{own, sharedAccept} } else { []string{own, "go run ./scripts/mutants -fresh -workers 2 -run '^lq-a$' examples/lq"} }
+		units[u] = UnitChecks{Done: done, Accept: lines}
+		i = i + 1
+	}
+	runs = runs.Concat(acceptRuns(dir, bdir, sharedAccept, both, "m/shared"))
+	let mut script = Map[string, queue.RunResult]{}
+	let mut texts = Map[string, string]{}
+	for r in runs {
+		script[memory.RunKey(r.Dir, r.Argv)] = queue.RunResult{Status: r.Status, TimedOut: false, LogPath: ""}
+		texts[memory.RunKey(r.Dir, r.Argv)] = r.Text
+	}
+	let git = memory.NewGit(commits, Map[string, string]{})
+	let lanes = memory.LanesOf(git)
+	let runner = logged{inner: memory.NewRunner(script), texts: texts, logs: sync.NewRef(Map[string, string]{})}
+	let p = Plan{
+		Name:     "q",
+		Repo:     "/hub",
+		Base:     "b",
+		Heads:    heads,
+		Units:    units,
+		Build:    build,
+		Shared:   []Step{Step{Label: "the std checks", Kind: GoTest, Argv: std, Package: "m/std", Rows: []string{}}, Step{Label: "new rows", Kind: GoTest, Argv: rows, Package: "", Rows: []string{"examples/lq lq-a"}}},
+		Fixpoint: []string{},
+		Module:   "m",
+		Bounds:   queue.Bounds{MemoryMaxBytes: 8589934592, NoSwap: true, Deadline: 1800s, Nice: 19, MaxProcs: 6, Slots: []int{15}, LogPath: ""},
+		Logs:     "logs",
+	}
+	let report = with context { queue.Git: git, queue.Lanes: lanes, queue.BoundedRunner: runner } {
+		Verify(p, func(path string) string { textOf(runner, path) }) catch {
+		case NotRun:
+			return false
+		}
+	}
+	let unexplained = func(c int) bool { c == 2 || c == 3 }
+	let sharedBad = unexplained(step)
+	let mut ok = report.Outcomes.Len() == 3 && report.Left.Len() == 0
+	for o in report.Outcomes {
+		let k = strconv.Atoi(strings.TrimPrefix(o.Head.Unit, "U")) catch {
+		case _:
+			return false
+		}
+		let red = unexplained(codes[k]) || (k < 2 && both == 2)
+		let want Verdict = if red { o.Verdict } else if sharedBad { Held } else { Green }
+		ok = ok && (if red { isRed(o.Verdict) } else { o.Verdict == want })
+	}
+	let named = step == 1 || step == 2 || both == 1 || both == 2 || slices.Contains(codes, 1) || slices.Contains(codes, 2)
+	let mut baseBuilds = 0
+	let mut acceptRuns = 0
+	for b in memory.Runs(runner.inner) {
+		if b.LogPath == "logs/base-build.log" {
+			baseBuilds = baseBuilds + 1
+		}
+		if strings.HasPrefix(b.LogPath, "logs/acc.") && !strings.HasSuffix(b.LogPath, ".base.log") {
+			acceptRuns = acceptRuns + 1
+		}
+	}
+	let gone = baseGone(git)
+	ok && baseBuilds == (if named { 1 } else { 0 }) && acceptRuns == 4 && gone
+}
+
+func pick(n int, m int) int { ((n % m) + m) % m }
+
+func isRed(v Verdict) bool {
+	match v {
+	case Red:
+		true
+	case Green | Held:
+		false
+	}
+}
+
+func baseGone(git memory.Git) bool {
+	git.Head("acc-q-base") catch {
+	case queue.GitFailed:
+		return true
+	}
+	false
+}
+
+// scriptedRun is a run of the law's script: its folder, argv, status and
+// the text of its log.
+type scriptedRun { Dir string, Argv []string, Status int, Text string }
+
+// acceptRuns scripts an accept line at the head by its code (0 pass, 1
+// failing as the base does, 2 failing a new name, 3 a crash) and at the
+// base, where it fails TestKnown.
+func acceptRuns(dir string, bdir string, line string, code int, pkg string) []scriptedRun {
+	let argv = []string{"sh", "-c", line}
+	[]scriptedRun{scriptedRun{Dir: dir, Argv: argv, Status: if code == 0 { 0 } else { 1 }, Text: logFor(code, pkg)}, scriptedRun{Dir: bdir, Argv: argv, Status: 1, Text: logFor(1, pkg)}}
+}
+
+// logFor is a go test log of pkg by its code.
+func logFor(code int, pkg string) string {
+	if code == 0 {
+		"ok  \t\(pkg)\t0.01s\n"
+	} else if code == 1 {
+		"--- FAIL: TestKnown (0.01s)\nFAIL\nFAIL\t\(pkg)\t0.02s\n"
+	} else if code == 2 {
+		"--- FAIL: TestNew (0.01s)\nFAIL\nFAIL\t\(pkg)\t0.02s\n"
+	} else {
+		"panic: boom\nFAIL\t\(pkg)\t0.02s\n"
+	}
+}
+
+// logged is the memory runner that also writes each run's scripted log
+// text at its LogPath.
+type logged { inner memory.Runner, texts Map[string, string], logs sync.Ref[Map[string, string]] } implements queue.BoundedRunner
+
+func Run(r logged, dir string, argv []string, bounds queue.Bounds) queue.RunResult fails queue.GitFailed {
+	let res = try r.inner.Run(dir, argv, bounds)
+	let mut logs = r.logs.Get()
+	logs[bounds.LogPath] = match r.texts.Get(memory.RunKey(dir, argv)) {
+	case option.Some[string] as t:
+		t.Value
+	case option.None:
+		""
+	}
+	r.logs.Set(logs)
+	res
+}
+
+func textOf(r logged, path string) string {
+	match r.logs.Get().Get(path) {
+	case option.Some[string] as t:
+		t.Value
+	case option.None:
+		""
+	}
+}

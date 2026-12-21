@@ -1,0 +1,267 @@
+{
+  "about": "scripts/buildcost's mutant ledger: the TPROBE meter (tests.go), its verdict rule and its guards. TestProbeVerdictRule and TestProbeEvidenceRule run in process and build nothing.",
+  "mutants": [
+    {
+      "name": "tprobe-verdict-ignores-coverage",
+      "origin": "wf10/selfhost/TPROBE",
+      "file": "scripts/buildcost/tests.go",
+      "from": "if !ok || !e.covered() || !goSide.Counted {",
+      "to": "if !ok || !goSide.Counted {",
+      "rule": "No speed verdict comes from an Ergo form that misses a kill (equal coverage is the entry condition).",
+      "killers": [
+        "scripts/buildcost:TestProbeVerdictRule"
+      ]
+    },
+    {
+      "name": "tprobe-tie-is-win",
+      "origin": "wf10/selfhost/TPROBE",
+      "file": "scripts/buildcost/tests.go",
+      "from": "\tif !(a.Most < b.Least || b.Most < a.Least) {\n\t\treturn 0\n\t}\n",
+      "to": "",
+      "rule": "Two rows differ only when their least-to-most ranges are disjoint: overlapping ranges are no difference.",
+      "killers": [
+        "scripts/buildcost:TestProbeVerdictRule"
+      ]
+    },
+    {
+      "name": "tprobe-gain-needs-every-scenario",
+      "origin": "wf10/selfhost/TPROBE",
+      "file": "scripts/buildcost/tests.go",
+      "from": "\tcase len(r.Faster) > 0:\n\t\tr.Verdict = \"win\"\n",
+      "to": "\tcase len(r.Faster) > 0 && len(r.Slower) == 0:\n\t\tr.Verdict = \"win\"\n",
+      "rule": "Any gain ports (owner, 2026-11-18): a form faster in one scenario is a win even when another scenario is slower.",
+      "killers": [
+        "scripts/buildcost:TestProbeVerdictRule"
+      ]
+    },
+    {
+      "name": "tprobe-slower-scenario-hidden",
+      "origin": "wf10/selfhost/TPROBE",
+      "file": "scripts/buildcost/tests.go",
+      "from": "\tcase len(r.Faster) > 0:\n\t\tr.Verdict = \"win\"\n",
+      "to": "\tcase len(r.Faster) > 0:\n\t\tr.Verdict, r.Slower = \"win\", nil\n",
+      "rule": "A win lists every scenario where the form is slower, so the cost of the port is in the receipt.",
+      "killers": [
+        "scripts/buildcost:TestProbeVerdictRule"
+      ]
+    },
+    {
+      "name": "tprobe-sides-not-symmetric",
+      "origin": "wf10/selfhost/TPROBE",
+      "file": "scripts/buildcost/tests.go",
+      "from": "if !(a.Most < b.Least || b.Most < a.Least) {",
+      "to": "if !(a.Most < b.Median || b.Most < a.Least) {",
+      "rule": "The comparison reads the same statistic of both sides, so exchanging them exchanges faster and slower.",
+      "killers": [
+        "scripts/buildcost:TestProbeVerdictRule"
+      ]
+    },
+    {
+      "name": "tprobe-no-tests-is-a-count",
+      "origin": "wf10/selfhost/TPROBE",
+      "file": "scripts/buildcost/tests.go",
+      "from": "\tfor _, m := range probeNoRun {\n",
+      "to": "\tfor _, m := range probeNoRun[:0] {\n",
+      "rule": "A run that printed no tests to run, or no test files, gives no count and kills no mutant (NO TESTS IS RED).",
+      "killers": [
+        "scripts/buildcost:TestProbeEvidenceRule"
+      ]
+    },
+    {
+      "name": "tprobe-build-error-kills",
+      "origin": "wf10/selfhost/TPROBE",
+      "file": "scripts/buildcost/tests.go",
+      "from": "if clean[i].Class != \"pass\" || mutated[i].Class != \"fail\" {",
+      "to": "if clean[i].Class == \"fail\" || mutated[i].Class == \"pass\" {",
+      "rule": "A kill is a pass without the mutant and a test verdict with it: a build error, a skip or a failure without the mutant is none.",
+      "killers": [
+        "scripts/buildcost:TestProbeEvidenceRule"
+      ]
+    },
+    {
+      "name": "tprobe-cold-cache-kept",
+      "origin": "wf10/selfhost/TPROBE",
+      "file": "scripts/buildcost/tests.go",
+      "from": "if !r.XDGNew || !r.GoCacheNew {",
+      "to": "if false {",
+      "rule": "A cold row counts only when both cache folders were new.",
+      "killers": [
+        "scripts/buildcost:TestProbeEvidenceRule"
+      ]
+    },
+    {
+      "name": "tprobe-edit-not-applied",
+      "origin": "wf10/selfhost/TPROBE",
+      "file": "scripts/buildcost/tests.go",
+      "from": "if r.EditBefore == \"\" || r.EditBefore == r.EditNow {",
+      "to": "if r.EditBefore == \"\" {",
+      "rule": "An edit row counts only when the edited file's digest changed.",
+      "killers": [
+        "scripts/buildcost:TestProbeEvidenceRule"
+      ]
+    },
+    {
+      "name": "native-seq-unchecked",
+      "origin": "wf10 NB-B0",
+      "file": "scripts/buildcost/native.go",
+      "from": "\t\tif rec.Seq != i {",
+      "to": "\t\tif false {",
+      "rule": "A region record lost or duplicated where its span is empty is refused by its seq.",
+      "killers": [
+        "scripts/buildcost:TestNativeCellsConserve"
+      ]
+    },
+    {
+      "name": "native-continuity-unchecked",
+      "origin": "wf10 NB-B0",
+      "file": "scripts/buildcost/native.go",
+      "from": "\t\t\tif rec.Begin[e] != prev[e] {",
+      "to": "\t\t\tif false {",
+      "rule": "Regions tile: a record lost with the seqs renumbered is refused, never folded into the residual.",
+      "killers": [
+        "scripts/buildcost:TestNativeCellsConserve"
+      ]
+    },
+    {
+      "name": "native-final-unchecked",
+      "origin": "wf10 NB-B0",
+      "file": "scripts/buildcost/native.go",
+      "from": "\t\tif prev[e] != r.Final[e] {",
+      "to": "\t\tif false {",
+      "rule": "The last record ends at the final reading: a lost last record is refused.",
+      "killers": [
+        "scripts/buildcost:TestNativeCellsConserve"
+      ]
+    },
+    {
+      "name": "native-residual-misses-start",
+      "origin": "wf10 NB-B0",
+      "file": "scripts/buildcost/native.go",
+      "from": "t.cells[stage.CellResidual][e] += total[e] - (r.Final[e] - r.Start[e])",
+      "to": "t.cells[stage.CellResidual][e] += total[e] - r.Final[e]",
+      "rule": "The cells and the residual sum to the tree's total exactly: the residual holds the work before the start reading.",
+      "killers": [
+        "scripts/buildcost:TestNativeCellsConserve"
+      ]
+    },
+    {
+      "name": "native-span-misattributed",
+      "origin": "wf10 NB-B0",
+      "file": "scripts/buildcost/native.go",
+      "from": "t.cells[rec.Cell][e] += rec.End[e] - rec.Begin[e]",
+      "to": "t.cells[stage.CellResidual][e] += rec.End[e] - rec.Begin[e]",
+      "rule": "A region's work is its own cell's (the reference model), not only conserved in total.",
+      "killers": [
+        "scripts/buildcost:TestNativeCellsConserve"
+      ]
+    },
+    {
+      "name": "buildcost-oom-hardcodes-refusal",
+      "origin": "wf10 BUILDCOST-OOM-COUNTER-TABLE",
+      "file": "scripts/buildcost/oom.go",
+      "decl": "firstRefusal",
+      "from": "\t\t\tfirst = line",
+      "to": "\t\t\tfirst = \"the native compiler is not self-hosted yet\"",
+      "rule": "Every REFUSED cell is the invoked tool's own stderr, never prose written in the table.",
+      "killers": [
+        "scripts/buildcost:TestOOMTableReadsCountersAndToolRefusalText"
+      ]
+    },
+    {
+      "name": "buildcost-oom-zero-for-refused",
+      "origin": "wf10 BUILDCOST-OOM-COUNTER-TABLE",
+      "file": "scripts/buildcost/oom.go",
+      "decl": "refusedCell",
+      "from": "\treturn oomCell{Refused: first, Summary: summary}",
+      "to": "\treturn oomCell{Value: new(uint64), Summary: summary}",
+      "rule": "A refused tool has no number: its cell is its stderr and its ratio is -, never zero.",
+      "killers": [
+        "scripts/buildcost:TestOOMTableReadsCountersAndToolRefusalText"
+      ]
+    },
+    {
+      "name": "buildcost-oom-ratio-ignores-unit",
+      "origin": "wf10 BUILDCOST-OOM-UNIT-GUARD-AND-EXEC-PEAK-RSS",
+      "file": "scripts/buildcost/oom.go",
+      "decl": "ratio",
+      "from": "\tif g.Value == nil || n.Value == nil || *n.Value == 0 || g.Unit == \"\" || g.Unit != n.Unit {",
+      "to": "\tif g.Value == nil || n.Value == nil || *n.Value == 0 {",
+      "rule": "Counts of different units (or of none) have no ratio: the table prints -, never a cross-unit number such as objects against ops.",
+      "killers": [
+        "scripts/buildcost:TestOOMRatioRefusesMismatchedUnitsAndMeasuresChildRSS"
+      ]
+    },
+    {
+      "name": "opcount-peak-rss-from-wait4",
+      "origin": "wf10 BUILDCOST-OOM-UNIT-GUARD-AND-EXEC-PEAK-RSS",
+      "file": "internal/opcount/peak_linux.go",
+      "decl": "tracePeak",
+      "from": "\t\t\tpeak := readPeak(pid)",
+      "to": "\t\t\tpeak := int64(ru.Maxrss)",
+      "rule": "A program's peak resident set is its own post-exec VmHWM, not wait4's Maxrss, which still carries the peak of the pre-exec image (the Go parent's).",
+      "killers": [
+        "scripts/buildcost:TestOOMRatioRefusesMismatchedUnitsAndMeasuresChildRSS"
+      ]
+    },
+    {
+      "name": "opcount-peak-rss-no-trace",
+      "origin": "wf10 BUILDCOST-OOM-UNIT-GUARD-AND-EXEC-PEAK-RSS",
+      "file": "internal/opcount/peak_linux.go",
+      "decl": "peakExec",
+      "from": "\tif _, _, errno := syscall.Syscall6(syscall.SYS_PTRACE, ptraceTraceMe, 0, 0, 0, 0, 0); errno != 0 {",
+      "to": "\tif _, _, errno := syscall.Syscall6(syscall.SYS_PTRACE, ptraceDetach, 0, 0, 0, 0, 0); errno != 0 {",
+      "rule": "The program is traced from its exec (PTRACE_TRACEME): without the exec stop there is no place to read VmHWM, and the run must report no peak rather than a contaminated one.",
+      "killers": [
+        "scripts/buildcost:TestOOMRatioRefusesMismatchedUnitsAndMeasuresChildRSS"
+      ]
+    },
+    {
+      "name": "buildcost-oom-stdin-dropped",
+      "origin": "wf10 BUILDCOST-OOM-FEEDS-THE-WORKLOAD-STDIN",
+      "file": "scripts/buildcost/oom.go",
+      "decl": "oomExecute",
+      "from": "\t\tcmd.Stdin = inFile",
+      "to": "\t\t_ = inFile",
+      "rule": "When a stdin file is given, every workload execution feeds it as cmd.Stdin (opened per run and closed after).",
+      "killers": [
+        "scripts/buildcost:TestOOMWorkloadReadsStdin"
+      ]
+    },
+    {
+      "name": "buildcost-relative-ergo-left-relative",
+      "origin": "wf10 BUILDCOST-OOM-RESOLVES-RELATIVE-ERGO-AND-NB2-PATHS",
+      "file": "scripts/buildcost/main.go",
+      "decl": "setUp",
+      "from": "\t\tr.ergo = abs",
+      "to": "\t\t_ = abs",
+      "rule": "setUp resolves a caller-supplied relative -ergo path via filepath.Abs before any command runs in another directory.",
+      "killers": [
+        "scripts/buildcost:TestOOMResolvesRelativeToolPaths"
+      ]
+    },
+    {
+      "name": "buildcost-relative-ergo-oom-ergo-left-relative",
+      "origin": "wf10 BUILDCOST-OOM-RESOLVES-RELATIVE-ERGO-AND-NB2-PATHS",
+      "file": "scripts/buildcost/oom.go",
+      "decl": "oomMeasure",
+      "from": "\t\tr.ergo = abs",
+      "to": "\t\t_ = abs",
+      "rule": "oomMeasure resolves a relative r.ergo path via filepath.Abs before opcount executes in the subject's module directory.",
+      "killers": [
+        "scripts/buildcost:TestOOMResolvesRelativeToolPaths"
+      ]
+    },
+    {
+      "name": "buildcost-relative-ergo-nb2-left-relative",
+      "origin": "wf10 BUILDCOST-OOM-RESOLVES-RELATIVE-ERGO-AND-NB2-PATHS",
+      "file": "scripts/buildcost/oom.go",
+      "decl": "oomMeasure",
+      "from": "\t\topts.NB2Bin = abs",
+      "to": "\t\t_ = abs",
+      "rule": "oomMeasure resolves a relative -nb2-bin path via filepath.Abs before opcount executes in the subject's tree directory.",
+      "killers": [
+        "scripts/buildcost:TestOOMResolvesRelativeToolPaths"
+      ]
+    }
+  ]
+}

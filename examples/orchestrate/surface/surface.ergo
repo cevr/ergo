@@ -1,0 +1,322 @@
+import api
+import embed
+import github.com/cevr/ergo/modules/orchestrate/memory
+import github.com/cevr/ergo/modules/orchestrate/orchestrate
+import github.com/cevr/ergo/modules/orchestrate/orchestrate/orchestratecli
+import github.com/cevr/ergo/modules/orchestrate/orchestrate/orchestratemcp
+import github.com/cevr/ergo/modules/orchestrate/sqlite
+import flag
+import json
+import option
+import slices
+import strings
+import time
+
+// Pinned is the surface the binary has promised its callers (the hooks, the
+// skill's scripts, the MCP clients): one line per CLI flag, MCP input
+// property and --json output field. `orchestrate surface` prints the
+// current surface in the same form; a release may add lines, never drop one.
+let Pinned = embed.File[string]("surface.pin")
+
+// Surface is the compatibility surface of the orchestrate binary.
+type Surface {
+	// Lines is the binary's surface now, sorted, one line each:
+	// "cli <command> <flag line>", "mcp <tool> <property> <schema> [required]"
+	// and "out <command> <JSON path> <kind>".
+	Lines() []string,
+
+	// KeepsEveryPinnedLine verifies that every pinned line is still in the
+	// surface: a removed command, flag, tool, property or output field, or a
+	// changed type, fails it; an added one does not.
+	law KeepsEveryPinnedLine() {
+		Missing(PinnedLines(), Lines()).Len() == 0
+	},
+}
+
+// Live is the surface of the commands and tools this build carries.
+type Live {} implements Surface
+
+// PinnedLines is Pinned as its lines, without blank ones.
+func PinnedLines() []string {
+	let mut out = []string{}
+	for line in strings.Split(Pinned, "\n") {
+		if strings.TrimSpace(line) != "" {
+			out = out.Append(line)
+		}
+	}
+	out
+}
+
+// Missing is the lines of pinned that current does not hold, in pinned's order.
+func Missing(pinned []string, current []string) []string {
+	let mut have = Map[string, bool]{}
+	for line in current {
+		have = have.Put(line, true)
+	}
+	let mut out = []string{}
+	for line in pinned {
+		if have.Get(line) == option.None {
+			out = out.Append(line)
+		}
+	}
+	out
+}
+
+// MissingSeesRemovalsNotAdditions verifies that Missing finds a line the
+// current surface dropped and ignores a line it added.
+law MissingSeesRemovalsNotAdditions(lines []string, extra string) {
+	let grown = lines.Append(extra)
+	let dropped = Missing(grown, lines)
+	let known = Missing([]string{extra}, lines).Len() == 0
+	Missing(lines, grown).Len() == 0 && Missing(lines, lines).Len() == 0 && (known || dropped == []string{extra})
+}
+
+// Lines is the surface of this build, sorted.
+func Lines(_ Live) []string needs go.Foreign {
+	slices.Sorted(slices.Values(cliLines().Concat(mcpLines()).Concat(outLines())))
+}
+
+func cliLines() []string {
+	let mut out = []string{}
+	for cmd in orchestratecli.Commands() {
+		let mut current = ""
+		for line in strings.Split(flag.Defaults(cmd.Set.Flags), "\n") {
+			if strings.HasPrefix(line, "  -") {
+				if current != "" {
+					out = out.Append("cli " + cmd.Name + " " + current)
+				}
+				current = strings.TrimSpace(line)
+			} else if strings.TrimSpace(line) != "" {
+				current = current + " | " + strings.TrimSpace(line)
+			}
+		}
+		if current != "" {
+			out = out.Append("cli " + cmd.Name + " " + current)
+		}
+		if cmd.Set.Flags.Len() == 0 {
+			out = out.Append("cli " + cmd.Name)
+		}
+	}
+	out
+}
+
+func mcpLines() []string {
+	let mut out = []string{}
+	for name in orchestratemcp.Names {
+		let schema = orchestratemcp.Input(name)
+		let required = member(schema, "required")
+		let mut needed = Map[string, bool]{}
+		match required {
+		case json.Array as a:
+			for item in a.Items {
+				match item {
+				case json.Str as s:
+					needed = needed.Put(s.Value, true)
+				case _:
+				}
+			}
+		case _:
+		}
+		match member(schema, "properties") {
+		case json.Object as props:
+			if props.Members.Len() == 0 {
+				out = out.Append("mcp " + name)
+			}
+			for m in props.Members {
+				let mark = if needed.Get(m.Key) != option.None { " required" } else { "" }
+				out = out.Append("mcp " + name + " " + m.Key + " " + shape(m.Value) + mark)
+			}
+		case _:
+			out = out.Append("mcp " + name)
+		}
+	}
+	out
+}
+
+func member(v json.Value, key string) json.Value {
+	match v {
+	case json.Object as o:
+		for m in o.Members {
+			if m.Key == key {
+				return m.Value
+			}
+		}
+		json.Null
+	case _:
+		json.Null
+	}
+}
+
+// shape is a property's schema as JSON without its descriptions, the part
+// a change of type changes.
+func shape(v json.Value) string {
+	json.Encode(json.Codec[json.Value]{MaxBytes: 0, MaxDepth: 0}, undescribed(v))
+}
+
+func undescribed(v json.Value) json.Value {
+	match v {
+	case json.Object as o:
+		let mut members = []json.Member{}
+		for m in o.Members {
+			if m.Key != "description" {
+				members = members.Append(json.Member{Key: m.Key, Value: undescribed(m.Value)})
+			}
+		}
+		json.Object{members}
+	case json.Array as a:
+		let mut items = []json.Value{}
+		for item in a.Items {
+			items = items.Append(undescribed(item))
+		}
+		json.Array{items}
+	case _:
+		v
+	}
+}
+
+// scenario is one session of every pinned operation, each with --json, on a
+// fresh store: a landed unit, a commitment's life, a queue item, a session
+// report, a query, the run summary, and the graph: a planned unit, an edge
+// met by its target and a signal, an observed land, the run plan and a
+// reconcile; then schema 9's records: a unit spec, a run receipt, a batch
+// verification, a routed hand-back, a start, and a queue entry, question,
+// commitment and landing with their new fields, and a host note with its
+// owner, review time and references; then schema 10's: a review moved, a
+// run plan closed, a lane reported, and what is left over, in its own read
+// and first on the dock.
+func scenario() [][]string {
+	let unit = []string{"--repo", "ergo", "--run", "pin", "--id", "u1"}
+	[][]string{
+		[]string{"unit-open", "--command-id", "c1", "--actor", "root", "--title", "Pinned", "--requires", "acceptance", "--lane", "/lanes/u1", "--branch", "u1"}.Concat(unit),
+		[]string{"receipt-record", "--command-id", "c2", "--actor", "root", "--kind", "acceptance", "--command", "ergo test", "--head", "h1", "--exit-code", "0", "--exit-lines", "ok"}.Concat(unit),
+		[]string{"unit-accept", "--command-id", "c3", "--actor", "root", "--head", "h1"}.Concat(unit),
+		[]string{"landing-begin", "--command-id", "c4", "--actor", "root", "--repo", "ergo", "--run", "pin", "--expected-head", "base", "--lifetime-seconds", "600"},
+		[]string{"unit-land", "--command-id", "c5", "--actor", "root", "--head", "h1"}.Concat(unit),
+		[]string{"landing-end", "--command-id", "c6", "--actor", "root", "--repo", "ergo", "--run", "pin", "--new-head", "h1"},
+		[]string{"commitment-add", "--command-id", "c7", "--actor", "root", "--id", "k1", "--title", "Keep", "--kind", "plan-part"},
+		[]string{"commitment-assign", "--command-id", "c8", "--actor", "root", "--id", "k1", "--owner", "peer", "--lane", "/lanes/u1"},
+		[]string{"commitment-land", "--command-id", "c9", "--actor", "root", "--id", "k1", "--landed-sha", "h1"},
+		[]string{"commitment-add", "--command-id", "c10", "--actor", "root", "--id", "k2", "--title", "Drop", "--kind", "plan-part"},
+		[]string{"commitment-decide", "--command-id", "c11", "--actor", "root", "--id", "k2", "--note", "dropped", "--withdraw", "--close", "superseded"},
+		[]string{"commitment-list"},
+		[]string{"queue-upsert", "--command-id", "c12", "--actor", "root", "--key", "q1", "--priority", "1", "--title", "Next", "--body", "body", "--status", "open", "--tags", "t"},
+		[]string{"queue-remove", "--command-id", "c13", "--actor", "root", "--key", "q1", "--close", "done", "--reason", "served"},
+		[]string{"session-report", "--command-id", "s1:1", "--actor", "root", "--session", "s1", "--rev", "1", "--repo", "ergo", "--run", "pin", "--unit", "u1", "--role", "implementor", "--round", "1", "--parent", "p0", "--agent", "opencode", "--model", "m", "--host", "box", "--started", "2026-12-01T00:00:00Z", "--ended", "2026-12-01T01:00:00Z", "--outcome", "succeeded", "--verdict", "ready", "--file", "/run/u1/r1.md", "--head", "h1"},
+		[]string{"query", "--sql", "SELECT 1 AS n, 'a' AS t, 1.5 AS r, NULL AS z, x'00' AS b", "--limit", "1"},
+		[]string{"run-summary", "--repo", "ergo", "--run", "pin"},
+		[]string{"unit-open", "--command-id", "c14", "--actor", "root", "--title", "Next", "--requires", "acceptance", "--repo", "ergo", "--run", "pin", "--id", "u2"},
+		[]string{"unit-plan", "--command-id", "c15", "--actor", "root", "--repo", "ergo", "--run", "pin", "--id", "u2", "--law", "NextHolds", "--round", "1", "--phase", "implement"},
+		[]string{"edge-add", "--command-id", "c16", "--actor", "root", "--repo", "ergo", "--run", "pin", "--subject", "u2", "--on", "unit", "--ref", "u1", "--until", "landed", "--why", "reads u1", "--next", "start u2"},
+		[]string{"edge-meet", "--command-id", "c17", "--actor", "root", "--repo", "ergo", "--run", "pin", "--on", "wake", "--ref", "w1"},
+		[]string{"edge-list", "--repo", "ergo", "--run", "pin", "--subject", "u2", "--open-json", "false"},
+		[]string{"unit-landed-observed", "--command-id", "c18", "--actor", "root", "--repo", "ergo", "--run", "pin", "--id", "u2", "--head", "h2", "--commit", "m2"},
+		[]string{"run-set", "--command-id", "c19", "--actor", "root", "--repo", "ergo", "--run", "pin", "--goal", "pin the surface", "--plan", "u1, then u2"},
+		[]string{"run-plan", "--repo", "ergo", "--run", "pin"},
+		[]string{"reconcile", "--actor", "root", "--repo", "ergo", "--run", "unplanned"},
+		[]string{"unit-open", "--command-id", "c30", "--actor", "root", "--title", "Specced", "--requires", "acceptance", "--repo", "ergo", "--run", "pin", "--id", "u3"},
+		[]string{"unit-plan", "--command-id", "c20", "--actor", "root", "--repo", "ergo", "--run", "pin", "--id", "u3", "--spec", "# u3"},
+		[]string{"run-receipt", "--command-id", "c21", "--actor", "root", "--repo", "ergo", "--run", "pin", "--kind", "merge", "--command", "gate", "--head", "m2", "--exit-code", "0", "--exit-lines", "ok", "--tree", "t2", "--duration-ms", "900"},
+		[]string{"verify-record", "--command-id", "c22", "--actor", "root", "--repo", "ergo", "--run", "pin", "--id", "b1", "--heads", "m2", "--units", "u1,u2", "--round", "1", "--verdict", "accepted"},
+		[]string{"hand-back-record", "--command-id", "c23", "--actor", "root", "--repo", "ergo", "--run", "pin", "--unit", "u1", "--role", "implementor", "--round", "1", "--verdict", "ready", "--document", "/run/u1/r1.md", "--session", "s1", "--head", "h1"},
+		[]string{"hand-back-route", "--command-id", "c24", "--actor", "root", "--repo", "ergo", "--run", "pin", "--unit", "u1", "--role", "implementor", "--round", "1"},
+		[]string{"start-record", "--command-id", "c25", "--actor", "root", "--call-id", "call-1", "--session", "p0", "--child", "s1", "--agent", "implementor", "--asked", "opus", "--model", "opus", "--outcome", "started"},
+		[]string{"queue-upsert", "--command-id", "c26", "--actor", "root", "--key", "q2", "--priority", "1", "--title", "Mine", "--body", "body", "--status", "open", "--tags", "t", "--session", "s1", "--meta", "{\"owner\":\"root\"}", "--refs-json", "[\"box:ses_a1/msg_b4\"]"},
+		[]string{"queue-list", "--session", "s1"},
+		[]string{"question-ask", "--command-id", "c27", "--actor", "root", "--prompt", "Which?", "--assumption", "this", "--concrete-action", "answer it", "--session", "s1", "--target", "p0", "--meta", "{}", "--refs-json", "[\"box:ses_a1/msg_b5\"]"},
+		[]string{"question-list"},
+		[]string{"commitment-add", "--command-id", "c28", "--actor", "root", "--id", "k3", "--title", "Ranked", "--kind", "follow-up", "--repo", "ergo", "--run", "pin", "--meta", "{\"rank\":\"B\"}", "--refs-json", "[\"box:ses_a1/msg_b6\"]"},
+		[]string{"commitment-list"},
+		[]string{"decision-record", "--command-id", "c31", "--actor", "root", "--repo", "ergo", "--run", "pin", "--id", "n1", "--category", "note", "--scope", "host", "--title", "Gotcha", "--body", "rule", "--owner", "root", "--review-by", "2026-12-30T00:00:00Z", "--refs-json", "[\"box:ses_a1/msg_b2\"]"},
+		[]string{"decision-list", "--repo", "ergo", "--run", "pin"},
+		[]string{"hand-back-record", "--command-id", "c32", "--actor", "root", "--repo", "ergo", "--run", "pin", "--unit", "u2", "--role", "verifier", "--round", "1", "--verdict", "pass", "--document", "/run/u2/v1.md", "--refs-json", "[\"box:ses_a1/msg_b3\"]"},
+		[]string{"landing-record", "--command-id", "c29", "--actor", "root", "--repo", "ergo", "--run", "pin", "--landing-number", "2", "--group-id", "g2", "--head", "m2", "--tips", "u2", "--summary", "second", "--base-head", "m1", "--coverage", "{}"},
+		[]string{"review-set", "--command-id", "c33", "--actor", "root", "--kind", "queue", "--key", "q2", "--owner", "peer", "--review-by", "2025-12-01T00:00:00Z", "--why", "peer takes it"},
+		[]string{"run-set", "--command-id", "c34", "--actor", "root", "--repo", "ergo", "--run", "spare", "--goal", "a spare plan"},
+		[]string{"run-close", "--command-id", "c35", "--actor", "root", "--repo", "ergo", "--run", "spare", "--close", "dropped", "--reason", "never needed"},
+		[]string{"lane-report", "--command-id", "c36", "--actor", "root", "--host", "box", "--path", "/lanes/u9", "--repo", "ergo", "--branch", "u9", "--head", "h9", "--ahead", "2", "--uncommitted", "1", "--run", "pin", "--unit", "u9", "--session", "s1", "--activity", "2025-11-26T08:00:00Z"},
+		[]string{"lane-list", "--repo", "ergo"},
+		[]string{"leftover"},
+		[]string{"dock", "--repo", "ergo"},
+		[]string{"project-set", "--command-id", "c40", "--actor", "root", "--key", "ergo", "--host", "box", "--path", "/w/ergo"},
+		[]string{"project-list"},
+		[]string{"project-resolve"},
+		[]string{"unknown-rows"},
+		[]string{"doc-put", "--command-id", "c41", "--actor", "root", "--run", "pin", "--unit", "u1", "--name", "spec.md", "--body", "# u1"},
+		[]string{"doc-get", "--run", "pin", "--unit", "u1", "--name", "spec.md"},
+		[]string{"doc-list", "--all-projects"},
+		[]string{"land-queue-add", "--command-id", "c42", "--actor", "root", "--run", "pin", "--branch", "u4", "--head", "h4", "--what", "u4", "--checks", "gate"},
+		[]string{"landing-begin", "--command-id", "c43", "--actor", "lander", "--repo", "ergo", "--run", "pin", "--expected-head", "h1", "--lifetime-seconds", "600", "--heads-json", "[\"h4\"]", "--landing-number", "3"},
+		[]string{"land-queue-set", "--command-id", "c44", "--actor", "lander", "--head", "h4", "--state", "failed", "--why", "gate red"},
+		[]string{"land-queue-list", "--state", "failed"},
+		[]string{"queue-list", "--all-projects"},
+		[]string{"question-list", "--all-projects"},
+		[]string{"leftover", "--all-projects"},
+	}
+}
+
+func outLines() []string needs go.Foreign {
+	let store = sqlite.OpenMemory() catch {
+	case orchestrate.StoreFailed as e:
+		return []string{"out store-failed " + e.Reason}
+	}
+	let service = memory.Projected(orchestrate.NewService(store, time.NewManual(1764145200)), memory.NewGit(), "ergo")
+	let mut out = []string{}
+	for step in scenario() {
+		let all = slices.Contains(step, "--all-projects")
+		let mut args = []string{}
+		for a in step {
+			if a != "--all-projects" {
+				args = args.Append(a)
+			}
+		}
+		let scoped = if all { orchestrate.WithAllProjects(service) } else { service }
+		let o = with context { orchestrate.Api: scoped } {
+			orchestratecli.Run(api.JSONFirst(args.Append("--json")), orchestratecli.Defaults())
+		}
+		if o.Code != 0 {
+			out = out.Append("out " + args[0] + " failed " + strings.TrimSpace(o.Out+o.Err))
+			continue
+		}
+		let value = json.Decode(json.Codec[json.Value]{MaxBytes: 0, MaxDepth: 0}, o.Out) catch {
+		case _:
+			out = out.Append("out " + args[0] + " not-json")
+			continue
+		}
+		for line in paths(args[0], "$", value) {
+			if !slices.Contains(out, line) {
+				out = out.Append(line)
+			}
+		}
+	}
+	store.Close() catch { case orchestrate.StoreFailed: }
+	out
+}
+
+func paths(cmd string, at string, v json.Value) []string {
+	match v {
+	case json.Null:
+		[]string{"out " + cmd + " " + at + " null"}
+	case json.Boolean:
+		[]string{"out " + cmd + " " + at + " boolean"}
+	case json.Num:
+		[]string{"out " + cmd + " " + at + " number"}
+	case json.Str:
+		[]string{"out " + cmd + " " + at + " string"}
+	case json.Array as a:
+		let mut out = []string{"out " + cmd + " " + at + " array"}
+		for item in a.Items {
+			for line in paths(cmd, at+"[]", item) {
+				if !slices.Contains(out, line) {
+					out = out.Append(line)
+				}
+			}
+		}
+		out
+	case json.Object as o:
+		let mut out = []string{"out " + cmd + " " + at + " object"}
+		for m in o.Members {
+			out = out.Concat(paths(cmd, at+"."+m.Key, m.Value))
+		}
+		out
+	}
+}

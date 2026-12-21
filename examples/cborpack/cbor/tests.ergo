@@ -1,0 +1,24 @@
+// The codec against the examples of RFC 8949, Appendix A: each head size
+// at its edges, where a head changes its length. The other items of the
+// appendix (negatives, a float, text, arrays) are held by the laws
+// EncodeMajorTypesAndCanonicalHeads and FloatHeadIsFloat64, and the map
+// form a record takes by the program's hex case.
+
+import hex
+
+// hexOf is the CBOR of v in hex, as the RFC writes its examples.
+func hexOf[T wire](v T) string needs wired[T] { hex.Encode(Encode(v)) }
+
+test HeadsAtTheirEdges {
+	assert hexOf(0) == "00"
+	assert hexOf(23) == "17"
+	assert hexOf(24) == "1818"
+	assert hexOf(255) == "18ff"
+	assert hexOf(256) == "190100"
+	assert hexOf(65535) == "19ffff"
+	assert hexOf(65536) == "1a00010000"
+	assert hexOf(1000000) == "1a000f4240"
+	assert hexOf(int64(1000000000000)) == "1b000000e8d4a51000"
+	let most uint64 = 18446744073709551615
+	assert hexOf(most) == "1bffffffffffffffff"
+}

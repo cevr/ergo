@@ -1,0 +1,4 @@
+limit: 10
+tag:
+remote: https://bookmarks.example/api
+token: not set

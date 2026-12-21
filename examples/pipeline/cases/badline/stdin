@@ -1,0 +1,2 @@
+submit -id=c1 -run=build -stages=2
+deploy build

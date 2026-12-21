@@ -1,0 +1,14 @@
+// out: ok
+import timeout
+func main() needs Console | Ambient {
+	with context { Scheduler: NewLiveScheduler() } {
+		let line = timeout.After(timeout.After(1s) { 1s } catch {
+		case timeout.Expired:
+			1s
+		}) { "ok" } catch {
+		case timeout.Expired:
+			"late"
+		}
+		Console.Println("\(line)")
+	}
+}

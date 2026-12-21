@@ -1,0 +1,210 @@
+// Package api is the render engine's Api: what an agent asks of the
+// engine, declared once. Every surface is generated from it (apiapi, the
+// hub; apicli, the command line; apimcp, the MCP tools; apirpc, Effect
+// RPC over HTTP), so each answers the same call with the same outcome.
+// Engine is its provider over the Renderer in force.
+
+import color
+import github.com/cevr/ergo/modules/render/query
+import github.com/cevr/ergo/modules/render/raster
+import github.com/cevr/ergo/modules/render/scene
+import option
+import scope
+import uiscene ui/scene
+
+// Draw asks for a W by H frame of Scene.
+type Draw {
+	// Scene is what to draw: nodes in paint order over a clear colour.
+	Scene scene.Scene,
+	// W is the frame's width in pixels, 1 to 8192.
+	W int,
+	// H is the frame's height in pixels, 1 to 8192.
+	H int,
+}
+
+// Pixel asks about pixel X, Y of a W by H frame of Scene.
+type Pixel {
+	// Scene is what is drawn: nodes in paint order over a clear colour.
+	Scene scene.Scene,
+	// W is the frame's width in pixels, 1 to 8192.
+	W int,
+	// H is the frame's height in pixels, 1 to 8192.
+	H int,
+	// X is the pixel's column, 0 at the left; outside the frame no node paints it.
+	X int,
+	// Y is the pixel's row, 0 at the top; outside the frame no node paints it.
+	Y int,
+}
+
+// Picture is a W by H frame: Pix holds 4*W*H bytes, a pixel's red, green,
+// blue and alpha in rows from the top, alpha premultiplied, as the
+// Renderer paints it. A surface that writes a file (a PNG) encodes it.
+type Picture {
+	// W is the frame's width in pixels.
+	W int,
+	// H is the frame's height in pixels.
+	H int,
+	// Pix is 4*W*H bytes: red, green, blue, alpha (premultiplied) of each pixel, rows from the top.
+	Pix []byte,
+}
+
+// Kind is what a node draws: a Fill in its colour, or a Clip that shows
+// its children only inside its bounds.
+type Kind = Fill{Color color.RGBA} | Clip{}
+
+// Shown is one node of a scene's tree: its Id, its Kind, how many clips
+// hold it (Depth, 0 at the top), and the part of its bounds its clips and
+// the frame show (empty when X1 <= X0 or Y1 <= Y0).
+type Shown {
+	// Id is the node's id in the scene.
+	Id string,
+	// Kind is what the node draws: a Fill with its colour, or a Clip.
+	Kind Kind,
+	// Depth is how many clips hold the node, 0 at the top.
+	Depth int,
+	// Shown is the part of the node's bounds its clips and the frame show; empty when X1 <= X0 or Y1 <= Y0.
+	Shown uiscene.Rect,
+}
+
+// Api is the render engine.
+type Api {
+	// Frame paints a scene into a frame of the size asked.
+	Frame(draw Draw) Picture fails raster.InvalidSize,
+	// HitTest is the node that paints a pixel of the frame last, and the
+	// part of it shown, or none when no node paints it.
+	HitTest(pixel Pixel) option.Option[query.Hit] fails raster.InvalidSize,
+	// Tree is every node of a scene in paint order, each with its kind,
+	// its depth and the bounds the frame shows of it.
+	Tree(draw Draw) []Shown fails raster.InvalidSize,
+
+	// FrameIsTheSize: a frame is as wide and as high as asked, with four
+	// bytes a pixel. The scene's sides stay within what every transport
+	// carries: Effect RPC's JSON numbers hold an int exactly up to 2^53-1.
+	law FrameIsTheSize(s scene.Scene, x int, y int) {
+		let w = (x%40+40)%40 + 1
+		let h = (y%30+30)%30 + 1
+		let p = Frame(Draw{Scene: scene.Scene{..s, Nodes: carried(s.Nodes)}, W: w, H: h}) catch {
+		case raster.InvalidSize:
+			return false
+		}
+		p.W == w && p.H == h && p.Pix.Len() == 4*w*h
+	},
+
+	// HitIsTheTreesLastFill: the node HitTest names at a pixel is the last
+	// fill of the tree, in paint order, that is not fully transparent and
+	// whose shown bounds hold the pixel; none when no such fill is. Some
+	// pixel is painted, so the law is not met by none alone.
+	law HitIsTheTreesLastFill(s scene.Scene, x int, y int) {
+		let o = scene.Scene{..s, Nodes: folded(s.Nodes)}
+		let px = (x%Side+Side)%Side - 2
+		let py = (y%Side+Side)%Side - 2
+		let tree = Tree(Draw{Scene: o, W: Side, H: Side}) catch {
+		case raster.InvalidSize:
+			return false
+		}
+		let hit = HitTest(Pixel{Scene: o, W: Side, H: Side, X: px, Y: py}) catch {
+		case raster.InvalidSize:
+			return false
+		}
+		let mut last option.Option[query.Hit] = option.None
+		for n in tree {
+			match n.Kind {
+			case Fill as f:
+				if f.Color.A > 0 && px >= n.Shown.X0 && px < n.Shown.X1 && py >= n.Shown.Y0 && py < n.Shown.Y1 {
+					last = option.Some[query.Hit]{query.Hit{Id: n.Id, Shown: n.Shown}}
+				}
+			case Clip:
+			}
+		}
+		sometimes hit != option.None
+		hit == last
+	},
+}
+
+// Side is the side of the frame the law HitIsTheTreesLastFill asks about.
+let Side = 12
+
+// folded is nodes with each side of each rectangle moved into -2..13,
+// around the law's frame, so most fills meet it.
+func folded(nodes []scene.Node) []scene.Node {
+	let mut out = []scene.Node{}
+	for n in nodes {
+		match n.Prim {
+		case scene.Fill as f:
+			out = out.Append(scene.Node{..n, Prim: scene.Fill{..f, Bounds: fold(f.Bounds)}})
+		case scene.Clip as c:
+			out = out.Append(scene.Node{..n, Prim: scene.Clip{Bounds: fold(c.Bounds), Children: folded(c.Children)}})
+		}
+	}
+	out
+}
+
+// carried is nodes with each side of each rectangle cut to within
+// +-(2^53-1), the ints a JSON number holds exactly; far sides stay far.
+func carried(nodes []scene.Node) []scene.Node {
+	let mut out = []scene.Node{}
+	for n in nodes {
+		match n.Prim {
+		case scene.Fill as f:
+			out = out.Append(scene.Node{..n, Prim: scene.Fill{..f, Bounds: exact(f.Bounds)}})
+		case scene.Clip as c:
+			out = out.Append(scene.Node{..n, Prim: scene.Clip{Bounds: exact(c.Bounds), Children: carried(c.Children)}})
+		}
+	}
+	out
+}
+
+func exact(r uiscene.Rect) uiscene.Rect {
+	let m = 9007199254740991
+	uiscene.Rect{X0: r.X0 % m, Y0: r.Y0 % m, X1: r.X1 % m, Y1: r.Y1 % m}
+}
+
+func fold(r uiscene.Rect) uiscene.Rect {
+	uiscene.Rect{X0: (r.X0%16+16)%16 - 2, Y0: (r.Y0%16+16)%16 - 2, X1: (r.X1%16+16)%16 - 2, Y1: (r.Y1%16+16)%16 - 2}
+}
+
+// Engine is the Api over the Renderer in force where New ran.
+type Engine { renderer Context[raster.Renderer] } implements Api
+
+// New is the Engine over the Renderer in force.
+func New() Engine needs raster.Renderer { Engine{renderer: scope.InForce[raster.Renderer]()} }
+
+// sized fails InvalidSize unless w by h is a frame the Renderer paints.
+func sized(w int, h int) fails raster.InvalidSize {
+	if w < 1 || h < 1 || w > raster.MaxSide || h > raster.MaxSide {
+		return raster.InvalidSize{W: w, H: h}
+	}
+}
+
+// Frame implements Api.Frame on Engine: the Renderer's frame.
+func Frame(e Engine, d Draw) Picture fails raster.InvalidSize {
+	let f = with e.renderer { try raster.Renderer.Render(d.Scene, d.W, d.H) }
+	Picture{W: f.W, H: f.H, Pix: f.Pix}
+}
+
+// HitTest implements Api.HitTest on Engine: query's HitTest.
+func HitTest(_ Engine, p Pixel) option.Option[query.Hit] fails raster.InvalidSize {
+	try sized(p.W, p.H)
+	query.HitTest(p.Scene, p.W, p.H, p.X, p.Y)
+}
+
+// Tree implements Api.Tree on Engine.
+func Tree(_ Engine, d Draw) []Shown fails raster.InvalidSize {
+	try sized(d.W, d.H)
+	walk(d.Scene.Nodes, uiscene.Rect{X0: 0, Y0: 0, X1: d.W, Y1: d.H}, 0, []Shown{})
+}
+
+// walk is out and then nodes, each shown inside clip, depth clips deep.
+func walk(nodes []scene.Node, clip uiscene.Rect, depth int, out []Shown) []Shown {
+	let mut all = out
+	for n in nodes {
+		match n.Prim {
+		case scene.Fill as f:
+			all = all.Append(Shown{Id: n.Id, Kind: Fill{Color: f.Color}, Depth: depth, Shown: scene.Cut(f.Bounds, clip)})
+		case scene.Clip as c:
+			let inner = scene.Cut(c.Bounds, clip)
+			all = walk(c.Children, inner, depth+1, all.Append(Shown{Id: n.Id, Kind: Clip, Depth: depth, Shown: inner}))
+		}
+	}
+	all
+}

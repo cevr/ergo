@@ -1,0 +1,37 @@
+// The aggregate's story of its rejections: each rejection with its fields.
+// The laws run under ergo test.
+
+let small = File{Path: "a.txt", Count: 2, Size: 150}
+
+// decided is the events of c after the history, as text, or the
+// rejection's name and fields.
+func decided(history []Event, c Command) string {
+	let events = Decide(Replay(history), c) catch {
+	case UnknownBackup as u:
+		return "UnknownBackup " + u.Backup
+	case AlreadyPlanned as a:
+		return "AlreadyPlanned " + a.Backup
+	case InvalidFile as l:
+		return "InvalidFile " + l.Path + ": " + l.Reason
+	case WrongSize as w:
+		return "WrongSize due \(w.Due) got \(w.Got)"
+	case NotAllowed as n:
+		return "NotAllowed " + n.Action + " " + n.Status
+	}
+	"\(events.Len()) events"
+}
+
+let plannedA = []Event{Planned{Backup: "a", Host: "alpha"}, FileAdded{Backup: "a", Path: "a.txt", Count: 2, Size: 150}, FileAdded{Backup: "a", Path: "b.log", Count: 1, Size: 900}}
+
+test RejectionsNameTheRule {
+	assert decided([]Event{}, Store{Backup: "a", Size: 1}) == "UnknownBackup a"
+	assert decided(plannedA, Plan{Backup: "a", Host: "alpha", Files: []File{small}}) == "AlreadyPlanned a"
+	assert decided([]Event{}, Plan{Backup: "a", Host: "alpha", Files: []File{}}) == "InvalidFile : a backup needs a file"
+	assert decided([]Event{}, Plan{Backup: "a", Host: "alpha", Files: []File{File{Path: "a.txt", Count: 100, Size: 1}}}) == "InvalidFile a.txt: count 100 is not in 1-99"
+	assert decided([]Event{}, Plan{Backup: "a", Host: "alpha", Files: []File{File{Path: "a.txt", Count: 1, Size: 0}}}) == "InvalidFile a.txt: size 0 is not positive"
+	assert decided(plannedA, Store{Backup: "a", Size: 1000}) == "WrongSize due 1200 got 1000"
+	assert decided(plannedA, Verify{Backup: "a"}) == "NotAllowed verify open"
+	let sent = plannedA.Append(Stored{Backup: "a", Size: 1200}).Append(Verified{Backup: "a"})
+	assert decided(sent, Abort{Backup: "a", Reason: "late"}) == "NotAllowed abort verified"
+	assert decided(sent, Store{Backup: "a", Size: 1200}) == "NotAllowed store verified"
+}

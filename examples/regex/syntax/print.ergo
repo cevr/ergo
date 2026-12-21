@@ -1,0 +1,144 @@
+import strings
+
+// The printer: a tree to a pattern's text that parses back to it.
+
+// Print is the text of n. Parse(Print(n)) is n for every n whose Cat
+// nodes have two parts or more and whose Count nodes have counts that
+// Parse accepts and As = Counted(Of, Min, Max), which is every tree that
+// Parse returns (law RoundTrip). A Count prints its Of and counts only. A part of a Cat that is a Cat, an Alt or Empty, the
+// right side of an Alt that is an Alt, and the operand of a repeat that
+// is a Cat, an Alt or Empty is put in parentheses.
+func Print(n Node) string {
+	match n {
+	case Empty:
+		""
+	case Lit as l:
+		litText(l.C)
+	case Any:
+		"."
+	case Class as k:
+		classText(k)
+	case Cat as c:
+		let mut out = ""
+		for p in c.Parts {
+			out = out + catPart(p)
+		}
+		out
+	case Alt as a:
+		match a.Right {
+		case Alt:
+			Print(a.Left) + "|(" + Print(a.Right) + ")"
+		case _:
+			Print(a.Left) + "|" + Print(a.Right)
+		}
+	case Star as s:
+		operand(s.Of) + "*"
+	case Plus as p:
+		operand(p.Of) + "+"
+	case Quest as q:
+		operand(q.Of) + "?"
+	case Count as c:
+		operand(c.Of) + countText(c)
+	case Group as g:
+		"(?<" + g.Name + ">" + Print(g.Of) + ")"
+	}
+}
+
+// countText is the text of c's counts: {n}, {n,} or {n,m}.
+func countText(c Count) string {
+	if c.Max == -1 {
+		"{\(c.Min),}"
+	} else if c.Max == c.Min {
+		"{\(c.Min)}"
+	} else {
+		"{\(c.Min),\(c.Max)}"
+	}
+}
+
+// catPart is the text of p as a part of a Cat.
+func catPart(p Node) string {
+	match p {
+	case Cat:
+		"(" + Print(p) + ")"
+	case Alt:
+		"(" + Print(p) + ")"
+	case Empty:
+		"()"
+	case _:
+		Print(p)
+	}
+}
+
+// operand is the text of n as the operand of "*", "+" or "?".
+func operand(n Node) string {
+	match n {
+	case Lit:
+		Print(n)
+	case Any:
+		Print(n)
+	case Class:
+		Print(n)
+	case Star:
+		Print(n)
+	case Plus:
+		Print(n)
+	case Quest:
+		Print(n)
+	case Group:
+		Print(n)
+	case Count:
+		Print(n)
+	case Empty:
+		"()"
+	case Cat:
+		"(" + Print(n) + ")"
+	case Alt:
+		"(" + Print(n) + ")"
+	}
+}
+
+// metas are the bytes that a literal outside a class escapes.
+let metas = "\\.*+?|()[{"
+
+// classMetas are the bytes that a class escapes.
+let classMetas = "\\]^-"
+
+// litText is the text of the literal byte c.
+func litText(c byte) string {
+	if contains(metas, c) {
+		"\\" + strings.FromByte(c)
+	} else {
+		strings.FromByte(c)
+	}
+}
+
+// classText is the text of the class k.
+func classText(k Class) string {
+	let mut out = if k.Negated { "[^" } else { "[" }
+	for s in k.Spans {
+		out = out + classItem(s.Lo)
+		if s.Hi != s.Lo {
+			out = out + "-" + classItem(s.Hi)
+		}
+	}
+	out + "]"
+}
+
+// classItem is the text of the byte c inside a class.
+func classItem(c byte) string {
+	if contains(classMetas, c) {
+		"\\" + strings.FromByte(c)
+	} else {
+		strings.FromByte(c)
+	}
+}
+
+// contains reports whether the text s holds the byte c.
+func contains(s string, c byte) bool {
+	for i in 0..s.Len() {
+		if s[i] == c {
+			return true
+		}
+	}
+	false
+}

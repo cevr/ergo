@@ -1,0 +1,20 @@
+// Missing names a stream key that no Source holds.
+type Missing { Name string }
+
+// Source supplies named binary frame streams to decode.
+type Source {
+	Read(name string) string fails Missing,
+
+	// ReadIsRepeatable: reading the same stream name twice gives the same
+	// bytes, or both reads report Missing.
+	law ReadIsRepeatable(name string) {
+		let a = Read(name) catch { case Missing: return bothMissing(name) }
+		let b = Read(name) catch { case Missing: return false }
+		a == b
+	},
+}
+
+func bothMissing(name string) bool needs Source {
+	let _ = Source.Read(name) catch { case Missing: return true }
+	false
+}

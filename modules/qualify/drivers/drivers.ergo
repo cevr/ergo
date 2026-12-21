@@ -1,0 +1,66 @@
+// Package drivers is infra.Driver's four laws as qualify runs them
+// against a driver given at run time: each law is the check its member
+// law in infra.Driver calls (AttrsIsApplyHolds and the rest, over
+// infra.Calls), over an id and props drawn by std gen. infra's laws
+// prove nothing in a case whose call fails, so here such a case is
+// rejected, and a driver no call of which succeeds is not runnable.
+//
+// The props are the provider's own type, so the binding that opens the
+// driver gives their generator, and the laws of each kind are named by
+// the kind. Each case's id is q<N>-<drawn>, its own, so a driver that
+// keeps objects between runs (infra-local's ledger) starts each case from
+// an id it never saw in this run.
+
+import gen
+import github.com/cevr/ergo/modules/infra
+import github.com/cevr/ergo/modules/qualify/qualify
+import sync
+
+// Contract is the name qualify knows infra.Driver by.
+let Contract = "infra"
+
+// Suite is infra.Driver's laws over d, the driver of kind at address,
+// whose props props draws.
+func Suite[P comparable, A comparable](d infra.Driver[P, A], address string, kind string, props own func() P needs gen.Draws) qualify.Suite {
+	let c = infra.CallsOf[P, A](d)
+	let next = sync.NewRef(0)
+	let draw = props
+	let laws = []qualify.Law{
+		qualify.NewLaw("AttrsIsApply for \(kind)", 100, func(n qualify.Notes) bool fails gen.Rejected needs gen.Draws {
+			let id = drawID(next)
+			let p = draw()
+			try inCase(n, func() bool fails infra.Failed { try infra.AttrsIsApplyHolds[P, A](c, id, p) })
+		}),
+		qualify.NewLaw("RetrySafe for \(kind)", 100, func(n qualify.Notes) bool fails gen.Rejected needs gen.Draws {
+			let id = drawID(next)
+			let p = draw()
+			try inCase(n, func() bool fails infra.Failed { try infra.RetrySafeHolds[P, A](c, id, p) })
+		}),
+		qualify.NewLaw("ReadAfterApply for \(kind)", 100, func(n qualify.Notes) bool fails gen.Rejected needs gen.Draws {
+			let id = drawID(next)
+			let p = draw()
+			try inCase(n, func() bool fails infra.Failed { try infra.ReadAfterApplyHolds[P, A](c, id, p) })
+		}),
+		qualify.NewLaw("DeleteIsIdempotent for \(kind)", 100, func(n qualify.Notes) bool fails gen.Rejected needs gen.Draws {
+			let id = drawID(next)
+			let p = draw()
+			try inCase(n, func() bool fails infra.Failed { try infra.DeleteIsIdempotentHolds[P, A](c, id, p) })
+		}),
+	}
+	qualify.NewSuite(Contract, address, laws, func() []qualify.Fact { []qualify.Fact{} })
+}
+
+// inCase is a case's answer: the check's, or rejected when a call
+// failed.
+func inCase(n qualify.Notes, check func() bool fails infra.Failed) bool fails gen.Rejected needs gen.Draws {
+	let ok = check() catch {
+	case infra.Failed as f:
+		return try qualify.Skip(n, "the driver failed \(f.ID): \(f.Reason)")
+	}
+	if ok { true } else { qualify.Broke("the law is false at this case") }
+}
+
+func drawID(next sync.Ref[int]) string needs gen.Draws {
+	let i = sync.Modify(next, func(c int) (int, int) { (c, c + 1) })
+	"q\(i)-" + qualify.Word("id", 0, 6)
+}

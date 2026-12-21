@@ -1,0 +1,162 @@
+import exec
+import fs
+import os
+import slices
+import strings
+import github.com/cevr/ergo/modules/git/oracle
+
+let onOracle = context needs os.TestAmbient {
+	exec.Runner: exec.NewTestHost().InheritEnv(exec.PathOf(os.NewTestHost().Environ())),
+	fs.Files:    fs.NewTestHost(),
+	fs.Writes:   fs.NewTestHost(),
+	os.Process:  os.NewTestHost(),
+}
+
+func gitHashObject(repoDir string, kind Kind, content []byte, pathEnv Map[string, string]) (int, string) fails exec.NotFound | exec.Denied | exec.Failed needs exec.Runner {
+	let base = oracle.GitCommand(repoDir, []string{"hash-object", "-t", KindName(kind), "--literally", "--stdin"}, pathEnv, int64(1700000000))
+	let cmd = exec.WithStdin(base, content.Text())
+	let res = try exec.Runner.Run(cmd)
+	(res.Status, strings.TrimSpace(res.Stdout))
+}
+
+func makeMultiKBPayload() []byte {
+	let mut out = slices.WithCapacity[byte](3200)
+	for i in 0..3200 {
+		out = out.Append(byte((i*37 + 17) % 256))
+	}
+	out
+}
+
+func makeBinaryNulPayload() []byte {
+	[]byte{byte(0), byte(1), byte(255), byte(0), byte('b'), byte('l'), byte('o'), byte('b'), byte(' '), byte('0'), byte(0), byte(13), byte(10)}
+}
+
+// HashObjectMatchesGitHashObject: across all four Git kinds (Blob, Tree,
+// Commit, Tag) and empty, ASCII, CRLF, NUL-binary, and multi-KB payloads in
+// both Sha1 and Sha256 repositories, oid.HashObject matches C Git's
+// `git hash-object -t <kind> --literally --stdin` byte-for-byte.
+test HashObjectMatchesGitHashObject {
+	with onOracle {
+		let pathEnv = exec.PathOf(os.Process.Environ())
+		let sha1Repo = try oracle.InitRepo("oid-sha1", oracle.RepoSpec{Format: oracle.Sha1, Layout: oracle.Normal, DefaultBranch: "main"}, pathEnv, int64(1700000000))
+		let sha256Repo = try oracle.InitRepo("oid-sha256", oracle.RepoSpec{Format: oracle.Sha256, Layout: oracle.Normal, DefaultBranch: "main"}, pathEnv, int64(1700000000))
+
+		let payloads = [][]byte{
+			[]byte{},
+			[]byte{byte('x')},
+			"hello git oid\n".Bytes(),
+			"line1\r\nline2\r\n\r\nend\r\n".Bytes(),
+			makeBinaryNulPayload(),
+			makeMultiKBPayload(),
+		}
+		let kinds = []Kind{Blob, Tree, Commit, Tag}
+
+		for kind in kinds {
+			for payload in payloads {
+				let (st1, wantSha1) = try gitHashObject(sha1Repo, kind, payload, pathEnv)
+				assert st1 == 0
+				let gotSha1 = try HashObject(Sha1, kind, payload)
+				assert Hex(gotSha1) == wantSha1
+				assert gotSha1.Raw.Len() == 20
+
+				let (st2, wantSha256) = try gitHashObject(sha256Repo, kind, payload, pathEnv)
+				assert st2 == 0
+				let gotSha256 = try HashObject(Sha256, kind, payload)
+				assert Hex(gotSha256) == wantSha256
+				assert gotSha256.Raw.Len() == 32
+			}
+		}
+	}
+}
+
+// HexRoundTrips: ParseHex/Hex round-trip for Sha1 and Sha256, ShortHex clamps
+// properly, and ParseHex rejects uppercase hex, non-hex bytes, and wrong lengths.
+test HexRoundTrips {
+	let o1 = try HashObject(Sha1, Blob, "round-trip-1".Bytes())
+	let h1 = Hex(o1)
+	assert h1.Len() == 40
+	let p1 = try ParseHex(Sha1, h1)
+	assert Equal(o1, p1)
+	assert ShortHex(o1, 7) == h1[:7]
+	assert ShortHex(o1, 0) == ""
+	assert ShortHex(o1, 99) == h1
+
+	let o2 = try HashObject(Sha256, Blob, "round-trip-2".Bytes())
+	let h2 = Hex(o2)
+	assert h2.Len() == 64
+	let p2 = try ParseHex(Sha256, h2)
+	assert Equal(o2, p2)
+	assert Compare(o1, o2) < 0
+	assert Compare(o2, o1) > 0
+	assert Compare(o1, p1) == 0
+	assert IsZero(Zero(Sha1))
+	assert IsZero(Zero(Sha256))
+	assert !IsZero(o1)
+
+	let upper = "ABCDEF0123456789abcdef0123456789abcdef01"
+	let upperRejected = ParseHex(Sha1, upper) catch {
+	case BadHex as e:
+		assert e.Offset == 0
+		Zero(Sha1)
+	case WrongLength:
+		assert false
+		Zero(Sha1)
+	}
+	assert IsZero(upperRejected)
+
+	let nonHex = "0123456789abcdef0123456789abcdef0123456g"
+	let nonHexRejected = ParseHex(Sha1, nonHex) catch {
+	case BadHex as e:
+		assert e.Offset == 39
+		Zero(Sha1)
+	case WrongLength:
+		assert false
+		Zero(Sha1)
+	}
+	assert IsZero(nonHexRejected)
+
+	let shortStr = "0123456789abcdef"
+	let shortRejected = ParseHex(Sha1, shortStr) catch {
+	case WrongLength as e:
+		assert e.Expected == 40 && e.Got == 16
+		Zero(Sha1)
+	case BadHex:
+		assert false
+		Zero(Sha1)
+	}
+	assert IsZero(shortRejected)
+
+	let wrongWidth = ParseHex(Sha256, h1) catch {
+	case WrongLength as e:
+		assert e.Expected == 64 && e.Got == 40
+		Zero(Sha256)
+	case BadHex:
+		assert false
+		Zero(Sha256)
+	}
+	assert IsZero(wrongWidth)
+}
+
+// HexRoundTripsLaw: every hashed blob OID round-trips through Hex and ParseHex.
+law HexRoundTripsLaw(s string) {
+	let o = HashObject(Sha1, Blob, s.Bytes()) catch {
+	case Collision:
+		return false
+	}
+	let p = ParseHex(Sha1, Hex(o)) catch {
+	case BadHex, WrongLength:
+		return false
+	}
+	Equal(o, p)
+}
+
+// HeaderRoundTripsLaw: non-negative sizes round-trip through Header and ParseHeader.
+law HeaderRoundTripsLaw(n int) {
+	let sz = if n < 0 { 0 - (n + 1) } else { n }
+	let hdr = Header(Blob, sz)
+	let (k, gotSz, off) = ParseHeader(hdr) catch {
+	case EmptyKind, BadHeader:
+		return false
+	}
+	KindName(k) == "blob" && gotSz == sz && off == hdr.Len()
+}

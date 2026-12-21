@@ -1,0 +1,33 @@
+// The generator's test. The law CompiledAgrees runs under ergo test.
+
+// The generator reaches every kind of expression and both outcomes, so
+// the property is not vacuous.
+test GeneratorCoversTheLanguage {
+	let mut kinds = Map[string, bool]{}
+	for seed in 0..300 {
+		let e = of(seed)
+		kinds[kindOf(e)] = true
+		let _ = Eval(e) catch {
+		case DivideByZero:
+			kinds["fails"] = true
+			0
+		}
+	}
+	assert kinds.Len() == 6
+}
+
+// kindOf names the kind of e's root.
+func kindOf(e Expr) string {
+	match e {
+	case Lit:
+		"lit"
+	case Neg:
+		"neg"
+	case Bin:
+		"bin"
+	case IfZero:
+		"if"
+	case Square:
+		"square"
+	}
+}

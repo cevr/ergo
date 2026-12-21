@@ -1,0 +1,350 @@
+{
+  "schemaVersion": 1,
+  "sourceCommit": "460272d30457f4697d8b8c52cad41caccbcace08",
+  "cases": [
+    {
+      "id": "effect.scope.child-interrupted-on-close",
+      "status": "pending",
+      "upstream": {"file": "packages/effect/test/Effect.test.ts", "line": 2733, "label": "is interrupted when scope is closed"},
+      "behavior": "Closing an owning scope interrupts its child and waits for child cleanup before parent cleanup.",
+      "limits": "Its evidence tests were deleted with the earlier .ef compiler; the case returns when a v1 test asserts it. Earlier limits: The Ergo fixture asserts completed child-before-parent release, not upstream Scope internals or the entire forkScoped API.",
+      "evidence": []
+    },
+    {
+      "id": "effect.scope.failure-and-cleanup-cause",
+      "status": "pending",
+      "upstream": {"file": "packages/effect/test/Effect.test.ts", "line": 2903, "label": "scoped combines usage and finalizer failures"},
+      "behavior": "An expected failure and a cleanup defect both survive scope closure.",
+      "limits": "Its evidence tests were deleted with the earlier .ef compiler; the case returns when a v1 test asserts it. Earlier limits: Ergo uses Timeout plus an acquired-resource cleanup defect, including attempted Timeout recovery. This is a behavior comparison, not a port of generic addFinalizer syntax.",
+      "evidence": []
+    },
+    {
+      "id": "effect.test-clock.admitted-fork",
+      "status": "covered",
+      "upstream": {"file": "packages/effect/test/TestClock.test.ts", "line": 8, "label": "sleep - does not require passage of wall time"},
+      "behavior": "Advancing test program time admits an already-forked sleeper and allows its join without waiting for the requested wall-clock delay.",
+      "limits": "Ergo's TestClock is std time's Manual (std-align S2b), which provides Scheduler and time.Clock. The clock half is std time's law Timeline.AdvanceMovesRead: Advance moves the reading by its step. The sleeper half is std task's law SleepAdvancesNow: a task that sleeps 10 hours on a Manual is admitted only after Advance moves the Manual, and Wait takes its value, in virtual time with no wall-clock bound. std time cannot fork a task, because task imports time, so the sleeper laws live in std/task. Effect's adjust also runs the woken fibers before it returns; Advance wakes the sleepers, and the program reads the task's result with Wait.",
+      "evidence": [{"file": "std/time/clock.ergo", "test": "Timeline.AdvanceMovesRead", "targets": ["ergo"]}, {"file": "std/task/task.ergo", "test": "SleepAdvancesNow", "targets": ["ergo"]}]
+    },
+    {
+      "id": "effect.test-clock.delays-until-adjusted",
+      "status": "covered",
+      "upstream": {"file": "packages/effect/test/TestClock.test.ts", "line": 18, "label": "sleep - delays effects until time is adjusted"},
+      "behavior": "A sleeper of 10 hours is still asleep after the test clock moves 9 hours, and it ends after the clock moves 11 hours more.",
+      "limits": "On std time's Manual (std-align S2b). std testing's StopAfterStopsAtD moves a Manual in 1 ms steps and holds a sleeper to waking exactly at its deadline (Done when the wait is at or below the deadline, Stopped when above it); std task's SleepAdvancesNow holds that a sleep of d ends only after Advance reaches d. The Sleepers count (1 after 9 of 10 hours, 0 after the task ends) is the runtime timeline's, which std time's ManualAlarmsArmNothing holds at zero. Effect polls the fiber; Ergo reads Sleepers and then waits for the task.",
+      "evidence": [{"file": "std/time/clock.ergo", "test": "Timeline.AdvanceMovesRead", "targets": ["ergo"]}, {"file": "std/task/task.ergo", "test": "SleepAdvancesNow", "targets": ["ergo"]}, {"file": "std/testing/virtual.ergo", "test": "StopAfterStopsAtD", "targets": ["ergo"]}]
+    },
+    {
+      "id": "effect.test-clock.multiple-sleeps",
+      "status": "covered",
+      "upstream": {"file": "packages/effect/test/TestClock.test.ts", "line": 31, "label": "sleep - handles multiple sleeps"},
+      "behavior": "Two sleepers of 3 hours and 1 hour wake in deadline order: after the clock moves 1 hour only the shorter one has run, and after 4 hours more both have.",
+      "limits": "On std time's Manual (std-align S2b). std time's AdvanceSumsItsSteps holds the 1-hour and 4-hour steps as one sum, and std task's SleepAdvancesNow holds that a sleeper wakes only when Advance reaches its deadline; std testing's StopAfterStopsAtD holds the exact wake instant on a Manual moved in 1 ms steps: the 1-hour sleeper runs after one hour and the 3-hour sleeper does not, and both have after four hours more. The pairwise deadline order across two sleepers is the runtime timeline's documented order; runtime/v1's TestManualClockModel checks it. std time cannot fork a task, because task imports time. Effect's sleepers append to one shared string; Ergo's tasks return their parts, and the program joins them in the order the tasks end.",
+      "evidence": [{"file": "std/time/clock.ergo", "test": "AdvanceSumsItsSteps", "targets": ["ergo"]}, {"file": "std/task/task.ergo", "test": "SleepAdvancesNow", "targets": ["ergo"]}, {"file": "std/testing/virtual.ergo", "test": "StopAfterStopsAtD", "targets": ["ergo"]}]
+    },
+    {
+      "id": "effect.timeout.typed-error-policy",
+      "status": "pending",
+      "upstream": {"file": "packages/effect/test/Effect.test.ts", "line": 2066, "label": "timeout a long computation"},
+      "behavior": "A deadline reports a typed timeout; a timer defect must retain its Cause rather than being recast as that timeout.",
+      "limits": "Its evidence tests were deleted with the earlier .ef compiler; the case returns when a v1 test asserts it. Earlier limits: Upstream asserts Cause.TimeoutError with a duration message. Ergo declares nominal Timeout and an explicit Scheduler capability; its supplemental invalid-duration timer test also checks cleanup defects. This does not claim identical timeout APIs or full upstream case parity.",
+      "evidence": []
+    },
+    {
+      "id": "effect.acquire-use-release.interrupted-acquisition",
+      "status": "pending",
+      "upstream": {"file": "packages/effect/test/Effect.test.ts", "line": 317, "label": "acquireUseRelease interrupt"},
+      "behavior": "Interrupt during protected acquisition skips use but releases the acquired resource.",
+      "limits": "Generic source-level acquisition callback contracts and causal acquisition-boundary acceptance remain future owned-core work; existing lifecycle providers are not this proof.",
+      "evidence": []
+    },
+    {
+      "id": "effect.deferred.first-completion",
+      "status": "pending",
+      "upstream": {"file": "packages/effect/test/Deferred.test.ts", "line": 10, "label": "succeed - should propagate the value"},
+      "behavior": "The first completion wins; repeated completion returns false and waiters see the first value.",
+      "limits": "An internal latch is not an admitted generic Ergo Deferred API. Recipe execution/memoization is separate from single assignment and does not imply concurrent producer single-flight.",
+      "evidence": []
+    },
+    {
+      "id": "effect.ref.read-current-value",
+      "status": "pending",
+      "upstream": {"file": "packages/effect/test/Ref.test.ts", "line": 30, "label": "get returns the current value"},
+      "behavior": "A Ref read returns its current stored value.",
+      "limits": "Generic mutable payload ownership and callback purity admission remain required; native cells alone are not source-level conformance.",
+      "evidence": []
+    },
+    {
+      "id": "effect.array.sort",
+      "status": "covered",
+      "upstream": {"file": "packages/effect/test/Array.test.ts", "line": 533, "label": "sort"},
+      "behavior": "Sorting by the natural order of numbers gives a new sorted array; an empty array gives an empty one.",
+      "limits": "Ergo's slices.Sort (std-align S2a) is Go's slices.Sort over a copy: it returns a new slice, and the input keeps its order, as Effect's sort does. Ergo has no Set, so the upstream Set inputs have no port. TestStdSlicesEffectCases's subtest of this case (internal/stage0/lower/std_slices_test.go) checks the array inputs.",
+      "evidence": [{"file": "internal/stage0/lower/std_slices_test.go", "test": "TestStdSlicesEffectCases", "targets": ["go"]}]
+    },
+    {
+      "id": "effect.array.map",
+      "status": "covered",
+      "upstream": {"file": "packages/effect/test/Array.test.ts", "line": 834, "label": "map"},
+      "behavior": "Mapping a function over an array gives the array of its results, in order.",
+      "limits": "Ergo's name is slices.Transform (std-align S2a; Map is the prelude's map type), and its callback takes the element only, so Effect's second case, whose callback takes the index, has no port. TestStdSlicesEffectCases's subtest of this case (internal/stage0/lower/std_slices_test.go) checks the first case.",
+      "evidence": [{"file": "internal/stage0/lower/std_slices_test.go", "test": "TestStdSlicesEffectCases", "targets": ["go"]}]
+    },
+    {
+      "id": "effect.array.filter",
+      "status": "covered",
+      "upstream": {"file": "packages/effect/test/Array.test.ts", "line": 886, "label": "filter"},
+      "behavior": "Filtering keeps the elements the predicate accepts, in order: odd numbers of [1, 2, 3], and the present options of a list of options.",
+      "limits": "Ergo's slices.Filter (std-align S2a) takes a predicate of the element only, so Effect's last case, whose predicate takes the index, has no port. TestStdSlicesEffectCases's subtest of this case (internal/stage0/lower/std_slices_test.go) checks the other three cases.",
+      "evidence": [{"file": "internal/stage0/lower/std_slices_test.go", "test": "TestStdSlicesEffectCases", "targets": ["go"]}]
+    },
+    {
+      "id": "effect.array.reduce",
+      "status": "covered",
+      "upstream": {"file": "packages/effect/test/Array.test.ts", "line": 924, "label": "reduce"},
+      "behavior": "Reducing from an initial value applies the function left to right: the strings a, b and c reduce to abc.",
+      "limits": "Ergo's name is slices.Fold (std-align S2a), and its function takes the accumulator and the element only, so Effect's second case, whose function takes the index, has no port. TestStdSlicesEffectCases's subtest of this case (internal/stage0/lower/std_slices_test.go) checks the first case.",
+      "evidence": [{"file": "internal/stage0/lower/std_slices_test.go", "test": "TestStdSlicesEffectCases", "targets": ["go"]}]
+    },
+    {
+      "id": "effect.random.next-in-unit",
+      "status": "covered",
+      "upstream": {"file": "packages/effect/test/Random.test.ts", "line": 8, "label": "next - generates a number between 0 inclusive and 1 exclusive"},
+      "behavior": "A draw of the next random number is at least 0 and below 1.",
+      "limits": "Ergo's name is Random.Float64 (std-align S2c), after Go's math/rand/v2. DrawsAreInUnit draws 1000 numbers from the test's host provider, rand.NewHost's test twin under TestAmbient, and 1000 from rand.Seeded(8), where Effect draws one from its default provider.",
+      "evidence": [{"file": "std/rand/rand.ergo", "test": "DrawsAreInUnit", "targets": ["ergo"]}]
+    },
+    {
+      "id": "effect.random.next-boolean-seed",
+      "status": "covered",
+      "upstream": {"file": "packages/effect/test/Random.test.ts", "line": 25, "label": "nextBoolean - is deterministic with the same seed"},
+      "behavior": "Three random booleans drawn under one seed are the same three booleans when the same seed is drawn again.",
+      "limits": "Ergo's Random has no Boolean draw, as Go's math/rand/v2 has none; the program draws Effect's nextBoolean, Random.Float64() > 0.5. Ergo's seed is a uint64 (rand.Seeded(25)), not a string. BooleansDrawAsGo holds two runs of three draws equal, and both equal to the reference model, Go's r.Float64() > 0.5 on the same PCG stream.",
+      "evidence": [{"file": "std/rand/rand.ergo", "test": "BooleansDrawAsGo", "targets": ["ergo"]}]
+    },
+    {
+      "id": "effect.random.shuffle-copy",
+      "status": "covered",
+      "upstream": {"file": "packages/effect/test/Random.test.ts", "line": 175, "label": "shuffle - returns a shuffled copy of all values"},
+      "behavior": "Shuffling 1, 2, 3, 4, 5 gives the same values in some order, and the input keeps its order.",
+      "limits": "Ergo's rand.Shuffle (std-align S2c) returns a new slice, as Effect's shuffle does. Ergo slices have no reference identity to compare, so Effect's notStrictEqual has no port; ShuffleDrawsAsGo checks that the input is unchanged and, under rand.Seeded(175), that the copy holds every value of the input.",
+      "evidence": [{"file": "std/rand/rand.ergo", "test": "ShuffleDrawsAsGo", "targets": ["ergo"]}]
+    },
+    {
+      "id": "effect.random.shuffle-seed",
+      "status": "covered",
+      "upstream": {"file": "packages/effect/test/Random.test.ts", "line": 185, "label": "shuffle - is deterministic with the same seed"},
+      "behavior": "Shuffling 1, 2, 3, 4, 5 under one seed gives the same order when the same seed is used again.",
+      "limits": "Ergo's seed is a uint64 (rand.Seeded(185)), not a string. ShuffleDrawsAsGo holds two shuffles of 1..5 under one seed equal, and equal to the reference model, Go's r.Shuffle on the same PCG stream.",
+      "evidence": [{"file": "std/rand/rand.ergo", "test": "ShuffleDrawsAsGo", "targets": ["ergo"]}]
+    },
+    {
+      "id": "effect.random.choice-empty",
+      "status": "difference",
+      "upstream": {"file": "packages/effect/test/Random.test.ts", "line": 209, "label": "choice - fails with NoSuchElementError for an empty iterable"},
+      "behavior": "A random choice from an empty collection has no element to give.",
+      "limits": "Difference: Effect's choice fails with NoSuchElementError; Ergo's rand.Choice (std-align S2c) returns Option, and an empty slice gives None, with no failure in its row, as Ergo's slices.Min does. The caller must match None, so the empty case is still handled. ChoiceDrawsAsGo checks the None, and that the choice draws nothing from the stream: the pick that follows it is still the model's.",
+      "evidence": [{"file": "std/rand/rand.ergo", "test": "ChoiceDrawsAsGo", "targets": ["ergo"]}]
+    },
+    {
+      "id": "effect.random.choice-seed",
+      "status": "covered",
+      "upstream": {"file": "packages/effect/test/Random.test.ts", "line": 217, "label": "choice - is deterministic with the same seed"},
+      "behavior": "Three random choices from 1, 2, 3, 4, 5 under one seed are the same three values when the same seed is used again.",
+      "limits": "Ergo's seed is a uint64 (rand.Seeded(217)), not a string. ChoiceDrawsAsGo holds three picks twice equal, and equal to the model's three IntN(5) values on the same PCG stream.",
+      "evidence": [{"file": "std/rand/rand.ergo", "test": "ChoiceDrawsAsGo", "targets": ["ergo"]}]
+    },
+    {
+      "id": "effect.semaphore.cancelled-permit",
+      "status": "pending",
+      "upstream": {"file": "packages/effect/test/Semaphore.test.ts", "line": 308, "label": "withPermits interruption does not leak permits"},
+      "behavior": "Interrupting queued permit acquisition does not consume or leak permits.",
+      "limits": "Future fixed-capacity Semaphore must add causal queued/handoff/cancel tests. PartitionedSemaphore and resize/manual release cases do not establish that first profile.",
+      "evidence": []
+    },
+    {
+      "id": "effect.scope.parallel-finalization",
+      "status": "unsupported",
+      "upstream": {"file": "packages/effect/test/Scope.test.ts", "line": 7, "label": "executes finalizers in parallel"},
+      "behavior": "Explicit parallel finalizer execution.",
+      "limits": "Ergo's admitted owned cleanup is sequential; no selectable parallel scope-finalization policy is exposed.",
+      "evidence": []
+    },
+    {
+      "id": "effect.fork.detached-lifetime",
+      "status": "unsupported",
+      "upstream": {"file": "packages/effect/test/Effect.test.ts", "line": 2689, "label": "is not interrupted with parent"},
+      "behavior": "A detached child outlives interruption of its parent.",
+      "limits": "Ergo's first profile requires an owning scope; detached fibers remain unsupported.",
+      "evidence": []
+    },
+    {
+      "id": "effect.schema.string",
+      "status": "pending",
+      "upstream": {"file": "packages/effect/test/schema/Schema.test.ts", "line": 391, "label": "String"},
+      "behavior": "A JSON string decodes to a string and non-strings fail with a typed first issue.",
+      "limits": "Its evidence tests were deleted with the earlier .ef compiler; the case returns when a v1 test asserts it. Earlier limits: The pinned Effect comparator output over the shared ergo/json-structural-1 policy vectors is frozen in conformance/codecs/effect-comparator.out.jsonl; the vector test checks Go outcomes against the vectors and the frozen comparator bytes.",
+      "evidence": []
+    },
+    {
+      "id": "effect.schema.boolean",
+      "status": "pending",
+      "upstream": {"file": "packages/effect/test/schema/Schema.test.ts", "line": 469, "label": "Boolean"},
+      "behavior": "JSON true/false decode to booleans; other JSON values fail.",
+      "limits": "Its evidence tests were deleted with the earlier .ef compiler; the case returns when a v1 test asserts it. Earlier limits: The pinned Effect comparator output over the shared ergo/json-structural-1 policy vectors is frozen in conformance/codecs/effect-comparator.out.jsonl; the vector test checks Go outcomes against the vectors and the frozen comparator bytes.",
+      "evidence": []
+    },
+    {
+      "id": "effect.schema.void",
+      "status": "pending",
+      "upstream": {"file": "packages/effect/test/schema/Schema.test.ts", "line": 537, "label": "Void"},
+      "behavior": "Void decodes only from a present JSON null, fails on any other value or a missing key, and encodes as JSON null.",
+      "limits": "Its evidence tests were deleted with the earlier .ef compiler; the case returns when a v1 test asserts it. Earlier limits: The pinned Effect comparator output over the shared ergo/json-structural-1 policy vectors is frozen in conformance/codecs/effect-comparator.out.jsonl; the vector test checks Go outcomes against the vectors and the frozen comparator bytes. Ergo's void boundary, absence and host-null contracts are unchanged; only the codec representation is compared.",
+      "evidence": []
+    },
+    {
+      "id": "effect.schema.bigint-from-string",
+      "status": "pending",
+      "upstream": {"file": "packages/effect/test/schema/Schema.test.ts", "line": 2198, "label": "BigIntFromString"},
+      "behavior": "A signed decimal string decodes to a 64-bit integer with leading zeros and negative zero normalized; non-decimal strings fail.",
+      "limits": "Its evidence tests were deleted with the earlier .ef compiler; the case returns when a v1 test asserts it. Earlier limits: The pinned Effect comparator output over the shared ergo/json-structural-1 policy vectors is frozen in conformance/codecs/effect-comparator.out.jsonl; the vector test checks Go outcomes against the vectors and the frozen comparator bytes. The signed 64-bit range is an added comparator check, not upstream BigInt behavior.",
+      "evidence": []
+    },
+    {
+      "id": "effect.schema.excess-property-ignore",
+      "status": "pending",
+      "upstream": {"file": "packages/effect/test/schema/Schema.test.ts", "line": 4066, "label": "applies excess-property options to unmatched own keys"},
+      "behavior": "Record and variant decoding ignore excess properties under the default policy.",
+      "limits": "Its evidence tests were deleted with the earlier .ef compiler; the case returns when a v1 test asserts it. Earlier limits: The pinned Effect comparator output over the shared ergo/json-structural-1 policy vectors is frozen in conformance/codecs/effect-comparator.out.jsonl; the vector test checks Go outcomes against the vectors and the frozen comparator bytes. Only the ignore policy is profiled; error and preserve are not offered.",
+      "evidence": []
+    },
+    {
+      "id": "effect.schema.json-string-struct",
+      "status": "pending",
+      "upstream": {"file": "packages/effect/test/schema/Schema.test.ts", "line": 6030, "label": "use case: create a JSON string serializer for an existing schema"},
+      "behavior": "Decoding a JSON string into a struct reports a missing declared key at its path; malformed text fails as a JSON parse failure.",
+      "limits": "Its evidence tests were deleted with the earlier .ef compiler; the case returns when a v1 test asserts it. Earlier limits: The pinned Effect comparator output over the shared ergo/json-structural-1 policy vectors is frozen in conformance/codecs/effect-comparator.out.jsonl; the vector test checks Go outcomes against the vectors and the frozen comparator bytes.",
+      "evidence": []
+    },
+    {
+      "id": "effect.schema.json-string-admission",
+      "status": "pending",
+      "upstream": {"file": "packages/effect/test/schema/Schema.test.ts", "line": 6011, "label": "use case: Unknown <-> JSON string"},
+      "behavior": "Ergo admission is stricter than JSON.parse: duplicate keys, invalid UTF-8, lone surrogate escapes, byte-order marks, and body/depth bounds fail with byte offsets where Effect parses last-wins over replacement-decoded text without bounds.",
+      "limits": "Its evidence tests were deleted with the earlier .ef compiler; the case returns when a v1 test asserts it. Earlier limits: The pinned Effect comparator output over the shared ergo/json-structural-1 policy vectors is frozen in conformance/codecs/effect-comparator.out.jsonl; the vector test checks Go outcomes against the vectors and the frozen comparator bytes. Each differing vector is labelled `difference` in json-structural-vectors.json.",
+      "evidence": []
+    },
+    {
+      "id": "effect.layer.interrupted-requester-shared-build",
+      "status": "pending",
+      "upstream": {"file": "packages/effect/test/Layer.test.ts", "line": 505, "label": "interrupting a build does not hang current or later requesters"},
+      "behavior": "Interrupting one requester of a shared layer acquisition leaves other current and later requesters able to complete.",
+      "limits": "Its evidence tests were deleted with the earlier .ef compiler; the case returns when a v1 test asserts it. Earlier limits: Upstream MemoMap builds in the first requester's fiber, so interrupting it completes the shared entry with that interruption for every waiter. Ergo producers belong to the provision build: cancelling one waiter abandons only its own wait, the producer continues, and every other waiter observes the actual shared outcome. Whole-build cancellation is the only static-surface trigger; the evidence drives the emitted Go runtime seam directly until a language caller exists.",
+      "evidence": []
+    },
+    {
+      "id": "effect.layer.parallel-acquisition",
+      "status": "pending",
+      "upstream": {"file": "packages/effect/test/Layer.test.ts", "line": 15, "label": "layers can be acquired in parallel"},
+      "behavior": "Independent selected nodes acquire concurrently; cancelling the build while one producer never completes still returns after every producer joins.",
+      "limits": "Its evidence tests were deleted with the earlier .ef compiler; the case returns when a v1 test asserts it. Earlier limits: Ergo asserts the cancelDuringConcurrentAcquisition trace: a cooperative producer observes cancellation, a masked concurrent acquisition completes late, nothing is released or returned before both join, and the cause is the caller's interruption alone. It drives the emitted Go runtime seam directly, not upstream Layer.merge.",
+      "evidence": []
+    },
+    {
+      "id": "effect.layer.interrupted-shared-build-preserves-failure",
+      "status": "pending",
+      "upstream": {"file": "packages/effect/test/Layer.test.ts", "line": 44, "label": "preserves a failure when a shared layer build is interrupted"},
+      "behavior": "When a sibling fails while a shared node is still being acquired and another node waits on it, the build fails with the actual failure; the abort-induced interruption of the shared node does not replace or fabricate it.",
+      "limits": "Its evidence tests were deleted with the earlier .ef compiler; the case returns when a v1 test asserts it. Earlier limits: Ergo asserts the partialFailureRollback trace: the pending shared producer is cancelled and joined, its waiter never constructs, rollback releases dependents first and the typed failure stays primary beside every cleanup defect. Only the fail case is exercised; defect primary selection is covered by the Go runtime suite.",
+      "evidence": []
+    },
+    {
+      "id": "effect.layer.interruption-releases-acquired",
+      "status": "pending",
+      "upstream": {"file": "packages/effect/test/Layer.test.ts", "line": 322, "label": "interruption with multiple layers"},
+      "behavior": "Interrupting a build releases every resource that some node acquired, including one whose uninterruptible acquisition completes after the interruption.",
+      "limits": "Its evidence tests were deleted with the earlier .ef compiler; the case returns when a v1 test asserts it. Earlier limits: Upstream only checks that acquired implies released after an arbitrary interruption point. Ergo fixes the interruption point while two producers run and asserts the exact release order and that the late acquisition is released exactly once.",
+      "evidence": []
+    },
+    {
+      "id": "effect.layer.finalizers-dependent-first",
+      "status": "pending",
+      "upstream": {"file": "packages/effect/test/Layer.test.ts", "line": 357, "label": "finalizers with multiple layers with provideTo"},
+      "behavior": "Node finalizers run after the provided program's, dependents before their dependencies.",
+      "limits": "Its evidence tests were deleted with the earlier .ef compiler; the case returns when a v1 test asserts it. Earlier limits: Ergo asserts the programFailureWithCleanupDefects trace, which also requires every finalizer to run after a program failure and each cleanup defect to follow the program failure in close order. Independent nodes close sequentially in reverse canonical order; concurrent closure is permitted but not exercised.",
+      "evidence": []
+    },
+    {
+      "id": "effect.layer.memoizes-across-builds",
+      "status": "pending",
+      "upstream": {"file": "packages/effect/test/Layer.test.ts", "line": 621, "label": "memoizes layer across builds"},
+      "behavior": "Separate provisions are separate builds with independent acquisition tables: a node is acquired again by each build, a failed build retains its one outcome and is retried only by a new explicit build, and a caller-owned borrowed resource stays open across both.",
+      "limits": "Its evidence tests were deleted with the earlier .ef compiler; the case returns when a v1 test asserts it. Earlier limits: Upstream shares one MemoMap across builds so the second build reuses the first build's layer. Ergo has no shared or global memo map; explicit cross-build leases remain libraries with their own owning scope.",
+      "evidence": []
+    },
+    {
+      "id": "effect.cli.options-interleaved-with-operands",
+      "status": "covered",
+      "upstream": {"file": "packages/effect/test/cli/Command.test.ts", "line": 1823, "label": "should keep variadic argument order when options are interleaved"},
+      "behavior": "A flag may follow a positional argument; the positional arguments keep their order, and a repeated switch is accepted.",
+      "limits": "Ergo's flag (std-align S1d) takes Go's syntax otherwise: a bare -- ends the flags, a value flag takes the next argument whatever it is, and a repeated value flag keeps its last value. TestFlagMatchesGo's subtest of this case parses three interleaved lists with repeated switches; the test also checks interleaving against a written model on 3,000 generated lists, and TestFlagCommandsRun checks a flag after a subcommand's positional argument.",
+      "evidence": [{"file": "internal/stage0/lower/std_flag_test.go", "test": "TestFlagMatchesGo", "targets": ["go"]}]
+    },
+    {
+      "id": "effect.cli.duplicate-shared-option",
+      "status": "unsupported",
+      "upstream": {"file": "packages/effect/test/cli/Errors.test.ts", "line": 50, "label": "throws DuplicateOption when shared parent and child flags reuse a name"},
+      "behavior": "A parent's shared flag and a child's flag of one name are refused with DuplicateOption when the command tree is built.",
+      "limits": "Ergo's flag has no shared parent flags: a command's Set holds its own flags, and a nested command parses Rest(v) with its own Set. Two flags of one name in one Set are not refused either (a known gap, stdlib.md flag 6).",
+      "evidence": []
+    },
+    {
+      "id": "effect.string.lines-with-separators",
+      "status": "covered",
+      "upstream": {"file": "packages/effect/test/String.test.ts", "line": 554, "label": "linesWithSeparators"},
+      "behavior": "The lines of a text keep their line feed (and a carriage return before it); a last line with no line feed is a line; an empty text has no lines.",
+      "limits": "Ergo's strings.Lines (std-align S1c) is Go's strings.Lines, which matches linesWithSeparators; Effect's linesIterator, which drops the separators, has no Ergo function. TestStdTextRuns2's subtest of this case checks the upstream inputs; the test also runs the law StringsLinesRebuild.",
+      "evidence": [{"file": "internal/stage0/lower/std_text2_test.go", "test": "TestStdTextRuns2", "targets": ["go"]}]
+    },
+    {
+      "id": "effect.string.replace-all",
+      "status": "covered",
+      "upstream": {"file": "packages/effect/test/String.test.ts", "line": 454, "label": "replaceAll"},
+      "behavior": "Every occurrence of a text is replaced.",
+      "limits": "Ergo's strings.ReplaceAll is Go's and takes a text, not a regular expression (Effect's second case). TestStdTextRuns2's subtest of this case checks the upstream input; the law ReplaceAllLength runs in runtime/v1 TestStdTextLaws.",
+      "evidence": [{"file": "internal/stage0/lower/std_text2_test.go", "test": "TestStdTextRuns2", "targets": ["go"]}]
+    },
+    {
+      "id": "effect.number.parse",
+      "status": "difference",
+      "upstream": {"file": "packages/effect/test/Number.test.ts", "line": 430, "label": "parse"},
+      "behavior": "A numeric text parses to a number; NaN and the infinities parse as literals; an empty, blank or non-numeric text gives none.",
+      "limits": "Different by design (std-align S1c): Ergo's strconv.ParseFloat is Go's. It does not trim spaces (\" 42 \" fails Malformed, Effect gives 42), and it fails with a typed Malformed or OutOfRange where Effect returns an Option with no reason. \"42\", \"3.14\", \"NaN\", \"Infinity\", \"-Infinity\", \"\", \"   \" and \"not a number\" agree. TestStdTextRuns2's subtest of this case checks every upstream input.",
+      "evidence": [{"file": "internal/stage0/lower/std_text2_test.go", "test": "TestStdTextRuns2", "targets": ["go"]}]
+    },
+    {
+      "id": "effect.path.join-posix",
+      "status": "covered",
+      "upstream": {"file": "packages/platform/deno/test/DenoPath.test.ts", "line": 6, "label": "runs the demo program"},
+      "behavior": "Joining the parts tmp and file.txt gives the path tmp/file.txt.",
+      "limits": "Ergo's filepath.Join is Go's path/filepath.Join over one slice of parts (Ergo has no variadic parameters), and it is a pure function, not an operation of a Path service, so no layer is bound. The separator is / (Linux and darwin are the targets; std-align S3a). TestFilepathRuns's subtest of this case checks the upstream input; the laws of filepath run in runtime/v1 TestFilepathLaws.",
+      "evidence": [{"file": "internal/stage0/lower/std_filepath_test.go", "test": "TestFilepathRuns", "targets": ["go"]}]
+    },
+    {
+      "id": "effect.child-process.kills-pipeline",
+      "status": "covered",
+      "upstream": {"file": "packages/platform/node-shared/test/NodeChildProcessSpawner.test.ts", "line": 75, "label": "kills every process in a pipeline"},
+      "behavior": "A stop of the caller of std exec Run ends every process of the program's pipeline, not only the program itself, before the call returns.",
+      "limits": "The subtest TestExecRuns/effect.child-process.kills-pipeline runs an Ergo program that stops a task whose exec runs the pipeline. Ergo kills the program's process group; Effect spawns each pipeline stage and kills them by its handle. A process that leaves the group (setsid) is not killed, by design.",
+      "evidence": [{"file": "internal/stage0/lower/std_exec_test.go", "test": "TestExecRuns", "targets": ["go"]}]
+    },
+    {
+      "id": "effect.queue.poll-option",
+      "status": "covered",
+      "upstream": {"file": "packages/effect/test/Queue.test.ts", "line": 525, "label": "poll returns Option for non-blocking take"},
+      "behavior": "std queue Poll takes the front value without waiting: None on an empty queue, Some of the front value otherwise.",
+      "limits": "The subtest TestQueuePollRuns/effect.queue.poll-option runs an Ergo program that polls an empty queue, pushes, and polls the front. Ergo's Poll also takes the value of a Push that waits on a capacity-0 queue, and gives None on a closed, empty queue: None does not tell an open queue from a closed one.",
+      "evidence": [{"file": "internal/stage0/lower/std_queue_poll_test.go", "test": "TestQueuePollRuns", "targets": ["go"]}]
+    }
+  ]
+}

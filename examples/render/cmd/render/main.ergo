@@ -1,0 +1,151 @@
+// render is the command line of modules/render's Api, generated from it
+// (modules/render/api/apicli): an agent draws a scene, asks which node
+// paints a pixel and reads the scene's tree, each answer data on stdout.
+//
+//	render frame --scene.clear-json '"#000000"' --scene.nodes-json NODES --w 16 --h 16           the frame as JSON
+//	render --out FILE frame --scene.clear-json '"#000000"' --scene.nodes-json NODES --w 16 --h 16 the frame as a PNG file
+//	render hit-test --scene.clear-json '"#000000"' --scene.nodes-json NODES --w 16 --h 16 --x 6 --y 6
+//	render tree --scene.clear-json '"#000000"' --scene.nodes-json NODES --w 16 --h 16
+//
+// What stays here is the binary's policy: the exit code of each failure,
+// --out (where a frame's bytes go, as a PNG), and the context that chooses
+// the reference renderer CpuRef, which this binary alone chooses.
+
+import ergoapi api
+import fs
+import github.com/cevr/ergo/modules/image/png
+import imgraster github.com/cevr/ergo/modules/image/raster
+import github.com/cevr/ergo/modules/render/api
+import github.com/cevr/ergo/modules/render/api/apiapi
+import github.com/cevr/ergo/modules/render/api/apicli
+import github.com/cevr/ergo/modules/render/raster
+import io
+import os
+
+// policy is the command line's: a frame of a size the renderer does not
+// paint ends with status 2, as a usage error does, since the size is what
+// to pass again.
+func policy() apicli.Policy {
+	apicli.Policy{..apicli.Defaults(), Code: func(f apiapi.Failure) int {
+		match f {
+		case apiapi.InvalidSize:
+			2
+		}
+	}}
+}
+
+// Out is where a frame's PNG goes: --out FILE before the command.
+type Out = Stdout{} | File{Path string}
+
+// outOf is the --out of args and the args left for the generated command
+// line.
+func outOf(args []string) (Out, []string) {
+	if args.Len() >= 2 && args[0] == "--out" {
+		return (File{Path: args[1]}, args[2:])
+	}
+	(Stdout, args)
+}
+
+// straight is premultiplied RGBA as straight alpha, as PNG stores it.
+func straight(pix []byte) []byte {
+	let mut out = []byte{}
+	for p in 0..pix.Len()/4 {
+		let a = int(pix[4*p+3])
+		for c in 0..3 {
+			out = out.Append(if a == 0 { 0 } else { byte((int(pix[4*p+c])*255 + a/2) / a) })
+		}
+		out = out.Append(byte(a))
+	}
+	out
+}
+
+// StraightAlphaUnpremultipliesAndPreservesAlpha: straight's zero alpha
+// clears colour, alpha 255 is the identity, and a round trip through
+// premultiplied storage preserves alpha and recovers each colour channel
+// within the rounding error of one premultiplied byte.
+law StraightAlphaUnpremultipliesAndPreservesAlpha(r uint8, g uint8, b uint8, a uint8) {
+	let alpha = int(a)
+	if alpha == 0 {
+		let out = straight([]byte{byte(r), byte(g), byte(b), 0})
+		return out.Len() == 4 && out[0] == 0 && out[1] == 0 && out[2] == 0 && out[3] == 0
+	}
+	if alpha == 255 {
+		let out = straight([]byte{byte(r), byte(g), byte(b), 255})
+		return out.Len() == 4 && int(out[0]) == int(r) && int(out[1]) == int(g) && int(out[2]) == int(b) && int(out[3]) == 255
+	}
+	let src = []byte{byte(r), byte(g), byte(b)}
+	let mut pix = []byte{}
+	for c in src {
+		pix = pix.Append(byte((int(c)*alpha + 127) / 255))
+	}
+	pix = pix.Append(byte(alpha))
+	let out = straight(pix)
+	if out.Len() != 4 || int(out[3]) != alpha {
+		return false
+	}
+	let mut i = 0
+	for c in src {
+		let p = int(pix[i])
+		let y = p * 255
+		let d = int(out[i]) - int(c)
+		let ad = if d < 0 { -d } else { d }
+		if ad*alpha > 127+alpha/2 {
+			return false
+		}
+		if (y%alpha)*2 == alpha && int(out[i]) != (y+alpha/2)/alpha {
+			return false
+		}
+		i = i + 1
+	}
+	true
+}
+
+// save writes the frame of the call args asks for to path as a PNG.
+func save(path string, args []string) apicli.Output needs api.Api | fs.Writes {
+	let r = apicli.Parse(args) catch {
+	case err:
+		return ergoapi.Refused(err)
+	}
+	match r {
+	case apiapi.FrameRequest:
+	case apiapi.HitTestRequest, apiapi.TreeRequest:
+		return apicli.Output{Out: "", Err: "--out takes the frame command; the others answer on stdout\n", Code: 2}
+	}
+	let o = apiapi.Call(r)
+	let p = match o {
+	case apiapi.Done as d:
+		match d.Reply {
+		case apiapi.FrameReply as f:
+			f.Value
+		case apiapi.HitTestReply, apiapi.TreeReply:
+			return apicli.Show(o, false, policy())
+		}
+	case apiapi.Rejected:
+		return apicli.Show(o, false, policy())
+	}
+	let data = png.Write(imgraster.Image{Width: p.W, Height: p.H, Layout: imgraster.RGBA, Depth: imgraster.Bits8, Pix: straight(p.Pix)}, png.DefaultOptions()) catch {
+	case imgraster.BadBuffer:
+		return apicli.Output{Out: "", Err: "the frame is not \(p.W)x\(p.H)\n", Code: 1}
+	}
+	fs.Writes.WriteFile(path, data.Text()) catch {
+	case fs.NotFound, fs.Denied, fs.Failed:
+		return apicli.Output{Out: "", Err: "\(path): cannot be written; pass --out a writable path\n", Code: 1}
+	}
+	apicli.Output{Out: "", Err: "", Code: 0}
+}
+
+// main answers the command line on the Engine over CpuRef.
+func main() fails os.Exit needs io.Console | os.Ambient {
+	let args = with context { os.Process: os.NewHost() } { os.Process.Args() }
+	let engine = with context { raster.Renderer: raster.CpuRef } { api.New() }
+	with context { api.Api: engine, fs.Writes: fs.NewHost() } {
+		let (out, rest) = outOf(args)
+		let o = match out {
+		case Stdout:
+			apicli.Run(rest, policy())
+		case File as f:
+			save(f.Path, rest)
+		}
+		try ergoapi.ExitAs("render", o)
+	}
+}

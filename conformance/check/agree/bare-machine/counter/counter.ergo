@@ -1,0 +1,29 @@
+import machines
+
+// Package counter declares a machine; a machine has no fields, so its
+// value is its name alone (runtime.md, Machines and actors 8).
+
+// Count is the counter's state.
+type Count { N int }
+
+// Op is a counter signal.
+type Op = Inc {} | Dec {}
+
+// Step moves the count by one.
+func Step(c Count, o Op) Decision[Count, int] {
+	match o {
+	case Inc:
+		Enter{Count{N: c.N + 1}}
+	case Dec:
+		Enter{Count{N: c.N - 1}}
+	}
+}
+
+// Counter is the count as a machine.
+type Counter machine[Count, Op] {
+	initial: Count{N: 0},
+	step:    Step,
+}
+
+// Start is the initial count, read from Counter named in its own package.
+func Start() int { machines.Initial(Counter).N }

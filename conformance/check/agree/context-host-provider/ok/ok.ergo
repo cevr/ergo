@@ -1,0 +1,13 @@
+// The neighbour of neg: a package's own Ambient hides the prelude's, and
+// a context binds it as any capability.
+type Ambient { Now() int }
+
+type Fixed {} implements Ambient
+
+func Now(_ Fixed) int { 1 }
+
+func g() int needs Ambient { Ambient.Now() }
+
+func Rebind() int {
+	with context { Ambient: Fixed } { g() }
+}

@@ -1,0 +1,54 @@
+import content
+import strconv
+import strings
+
+// TXT is the content mapper of a .txt file, for an ergo.mod line
+// "map *.txt datafile.TXT": the package declares the whole file as one
+// string value, the datafileEmit rule for a string at the root. Every byte is the
+// text as written; datafileEmit quotes the string literal (content-mappers.md,
+// Data files 1). This mapper cannot be named datafileText: std/datafile already
+// declares the datafileTree variant type datafileText.
+func TXT(input content.ContentInput) content.MappedErgo {
+	let mapped = emitTree(input.Target, datafileText{Value: input.Bytes.Text()}, emitNowhere)
+	let mut entries = []content.SpanMapping{}
+	for e in mapped.Spans.Entries {
+		entries = entries.Append(content.SpanMapping{..e, Source: content.NewSpan(uint32(0), uint32(input.Bytes.Len()))})
+	}
+	content.MappedErgo{..mapped, Spans: content.SourceSpanMap{Entries: entries}}
+}
+
+// textInput is a content input of a .txt text named target.
+func textInput(target string, text string) content.ContentInput {
+	content.ContentInput{
+		Target:     target,
+		Origin:     content.FileAsset{Path: target + ".txt", Package: target},
+		MediaKind:  "text/plain",
+		Bytes:      text.Bytes(),
+		Companions: []content.CompanionAsset{},
+	}
+}
+
+// TextMapsEveryTextToItself: for a drawn text, the source datafile.TXT
+// writes holds a string literal that reads back as that text, any bytes
+// included: quotes, backslashes and newlines survive datafileEmit's escaping.
+law TextMapsEveryTextToItself(s string) {
+	let mapped = TXT(textInput("drawn", s))
+	if mapped.Diags.Len() != 0 {
+		return false
+	}
+	let marker = "let Value string = "
+	let at = strings.Index(mapped.Source, marker)
+	if at < 0 {
+		return false
+	}
+	let rest = mapped.Source.Slice(at+marker.Len(), mapped.Source.Len())
+	if rest.Len() < 2 || rest[rest.Len()-1] != byte('\n') {
+		return false
+	}
+	let literal = rest.Slice(0, rest.Len()-1)
+	let back = strconv.Unquote(literal) catch {
+	case strconv.Malformed:
+		return false
+	}
+	back == s
+}

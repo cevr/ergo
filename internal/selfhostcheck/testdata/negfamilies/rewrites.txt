@@ -1,0 +1,167 @@
+type $W = $Lo{} | $Hi{}
+
+type $C {
+	Add(n int),
+	Inc(),
+	Find(n int) int fails $Mi,
+	Mode() $W,
+	Get() int,
+
+	law L(a int) { Add(a) } == { Add(a); Add(a) },
+}
+
+type $Mi {}
+---
+type $W = $Lo{} | $Hi{}
+
+type $C {
+	Add(n int),
+	Inc(),
+	Find(n int) int fails $Mi,
+	Mode() $W,
+	Get() int,
+
+	law L(a int, b int) { Add(a) } == { Add(a) },
+}
+
+type $Mi {}
+---
+type $W = $Lo{} | $Hi{}
+
+type $C {
+	Add(n int),
+	Inc(),
+	Find(n int) int fails $Mi,
+	Mode() $W,
+	Get() int,
+
+	law L(a int) { Add(a); Add(a) } == { Add(a + a) },
+}
+
+type $Mi {}
+---
+type $W = $Lo{} | $Hi{}
+
+type $C {
+	Add(n int),
+	Inc(),
+	Find(n int) int fails $Mi,
+	Mode() $W,
+	Get() int,
+
+	law L(a int) { Add(a + 1); Inc() } == { Inc() },
+}
+
+type $Mi {}
+---
+type $W = $Lo{} | $Hi{}
+
+type $C {
+	Add(n int),
+	Inc(),
+	Find(n int) int fails $Mi,
+	Mode() $W,
+	Get() int,
+
+	law L() { Inc(); Inc(); Inc(); Inc() } == { Inc() },
+}
+
+type $Mi {}
+---
+type $W = $Lo{} | $Hi{}
+
+type $C {
+	Add(n int),
+	Inc(),
+	Find(n int) int fails $Mi,
+	Mode() $W,
+	Get() int,
+
+	law L() {} == { Inc() },
+}
+
+type $Mi {}
+---
+type $W = $Lo{} | $Hi{}
+
+type $C {
+	Add(n int),
+	Inc(),
+	Find(n int) int fails $Mi,
+	Mode() $W,
+	Get() int,
+
+	law L() { Inc() } == { let _ = Get() },
+}
+
+type $Mi {}
+---
+type $W = $Lo{} | $Hi{}
+
+type $C {
+	Add(n int),
+	Inc(),
+	Find(n int) int fails $Mi,
+	Mode() $W,
+	Get() int,
+
+	law L() { Inc() } == { Inc(); Inc() },
+}
+
+type $Mi {}
+---
+type $W = $Lo{} | $Hi{}
+
+type $C {
+	Add(n int),
+	Inc(),
+	Find(n int) int fails $Mi,
+	Mode() $W,
+	Get() int,
+
+	law L() when Get() > 0 { Inc(); Inc() } == { Inc() },
+}
+
+type $Mi {}
+---
+type $W = $Lo{} | $Hi{}
+
+type $C {
+	Add(n int),
+	Inc(),
+	Find(n int) int fails $Mi,
+	Mode() $W,
+	Get() int,
+
+	law L() when Get() == Get() { Inc(); Inc() } == { Inc() },
+}
+
+type $Mi {}
+---
+type $W = $Lo{} | $Hi{}
+
+type $C {
+	Add(n int),
+	Inc(),
+	Find(n int) int fails $Mi,
+	Mode() $W,
+	Get() int,
+
+	law L(a int) { Add(a); Inc() } == { Add(a); try Find(0); Inc() },
+}
+
+type $Mi {}
+---
+type $W = $Lo{} | $Hi{}
+
+type $C {
+	Add(n int),
+	Inc(),
+	Find(n int) int fails $Mi,
+	Mode() $W,
+	Get() int,
+
+	law L(a int) { Add(a); Inc() } == { Add(a + Get()); Inc() },
+}
+
+type $Mi {}

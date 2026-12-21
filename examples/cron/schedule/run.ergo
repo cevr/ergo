@@ -1,0 +1,120 @@
+import cron
+import option
+import testing
+import time
+import tz
+
+// Job is one line of a table: a name and when it fires.
+type Job { Name string, When cron.Expr }
+
+// Firing is a job that fired: the instant it was due, and the minute the
+// clock read when it fired.
+type Firing { Job string, Due time.Time, Woke time.Time }
+
+// Upcoming is the first n instants after t at which e fires in z, fewer
+// when e stops firing within cron's horizon.
+func Upcoming(e cron.Expr, z tz.Zone, t time.Time, n int) []time.Time {
+	let mut out = []time.Time{}
+	let mut at = t
+	for out.Len() < n {
+		match cron.Next(e, z, at) {
+		case option.Some[time.Time] as next:
+			out = out.Append(next.Value)
+			at = next.Value
+		case option.None:
+			return out
+		}
+	}
+	out
+}
+
+// Run fires the jobs in the zone z on the clock of its context until the
+// instant until: it sleeps on the Scheduler to the next instant that a
+// job is due, then calls fire for each job due then, in table order. The
+// first instant it considers is the one after the clock's time when it
+// starts.
+func Run[R](jobs []Job, z tz.Zone, until time.Time, fire func(f Firing) needs R) needs time.Clock | time.Scheduler | R {
+	let mut cursor = time.Clock.Now()
+	for {
+		let mut due = time.Add(until, 1s)
+		for j in jobs {
+			match cron.Next(j.When, z, cursor) {
+			case option.Some[time.Time] as n:
+				if time.Before(n.Value, due) {
+					due = n.Value
+				}
+			case option.None:
+			}
+		}
+		if time.After(due, until) {
+			return
+		}
+		let wait = time.Sub(due, time.Clock.Now())
+		if wait > 0s {
+			time.Scheduler.Sleep(wait)
+		}
+		let woke = MinuteOf(time.Clock.Now())
+		for j in jobs {
+			if cron.Next(j.When, z, cursor) == (option.Some[time.Time]{Value: due}) {
+				fire(Firing{Job: j.Name, Due: due, Woke: woke})
+			}
+		}
+		cursor = due
+	}
+}
+
+// RunFiresDueJobsInTableOrderWithinHorizon: Run fires each due job at every
+// minute after the start minute up to and including until, in table order
+// with the clock woken at the due minute, and never at the start minute or
+// past until; Upcoming lists those instants in strictly ascending order.
+law RunFiresDueJobsInTableOrderWithinHorizon(mins uint8) {
+	let utc = tz.UTC()
+	let every = cron.Parse("* * * * *") catch {
+	case cron.FieldCount, cron.BadValue, cron.OutOfRange, cron.BadStep, cron.BadRange:
+		return false
+	}
+	let start = time.Unix(1794139200, 0)
+	let count = int(mins%4) + 1
+	let until = time.Add(start, duration(int64(int(mins%4)+1)*60000000000))
+	let jobs = []Job{Job{Name: "first", When: every}, Job{Name: "second", When: every}}
+	let clock = testing.NewVirtualClock(time.UnixSeconds(start))
+	let mut firings = []Firing{}
+	with context { time.Clock: clock, time.Scheduler: clock } {
+		Run(jobs, utc, until, func(f Firing) {
+			firings = firings.Append(f)
+		})
+	}
+	if firings.Len() != 2*count {
+		return false
+	}
+	let mut ok = true
+	for i, f in firings {
+		let wantJob = if i%2 == 0 { "first" } else { "second" }
+		if f.Job != wantJob || !time.Equal(f.Due, f.Woke) {
+			ok = false
+		}
+		if !time.After(f.Due, start) || time.After(f.Due, until) {
+			ok = false
+		}
+		if i%2 == 1 && !time.Equal(firings[i-1].Due, f.Due) {
+			ok = false
+		}
+	}
+	let upcoming = Upcoming(every, utc, start, count)
+	if upcoming.Len() != count {
+		return false
+	}
+	for i, instant in upcoming {
+		let want = time.Add(start, duration(int64(i+1)*60000000000))
+		if !time.Equal(instant, want) {
+			ok = false
+		}
+		if i > 0 && !time.After(instant, upcoming[i-1]) {
+			ok = false
+		}
+		if i < firings.Len() && !time.Equal(firings[2*i].Due, instant) {
+			ok = false
+		}
+	}
+	ok
+}

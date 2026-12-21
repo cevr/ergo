@@ -1,0 +1,42 @@
+// ergo test runs the deploys.Store laws here, against Table (NewTable);
+// these tests run the domain's Create over it.
+
+import deploys/deploys
+import task
+
+let small = deploys.Unit{Image: "app", Replicas: 2, Mem: 450}
+
+test AnInvalidDraftAddsNothing {
+	with context { deploys.Store: NewTable() } {
+		deploys.Create(deploys.Draft{Service: "", Units: []deploys.Unit{small}}) catch {
+		case deploys.Invalid:
+		}
+		assert deploys.Store.Count() == 0
+	}
+}
+
+// created is the ID of the deploy of service that Create added to t, or
+// "" when Create refused it.
+func created(t Table, service string) string {
+	with context { deploys.Store: t } {
+		let o = deploys.Create(deploys.Draft{Service: service, Units: []deploys.Unit{small}}) catch {
+		case deploys.Invalid:
+			return ""
+		}
+		o.ID
+	}
+}
+
+// TwoCreatesAtOnceBothLand: two tasks that create at once on one Table
+// both get a deploy, under two IDs, as a server that answers two POSTs
+// at once must. The explore leg (explored) runs it under every order of
+// one preemption, where both read the count before either adds.
+test TwoCreatesAtOnceBothLand {
+	let t = NewTable()
+	let a = task.Go() { created(t, "web") }
+	let b = task.Go() { created(t, "db") }
+	let ia = a.Wait()
+	let ib = b.Wait()
+	assert ia != "" && ib != "" && ia != ib
+	assert with context { deploys.Store: t } { deploys.Store.Count() } == 2
+}

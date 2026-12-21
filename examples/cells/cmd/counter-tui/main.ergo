@@ -1,0 +1,99 @@
+// counter-tui is examples/counter-gui in a terminal: the example's model,
+// view and scene script on the terminal cell host (modules/cells/host). It
+// is the only place that chooses: the terminal and its size, the live
+// clock, or, with -headless, a script from standard input.
+//
+//	counter-tui                 run in the terminal (Ctrl+C quits)
+//	counter-tui -headless < s   play the script s on the cell host
+
+import actor
+import github.com/cevr/ergo/modules/cells/host
+import github.com/cevr/ergo/examples/countergui/counter
+import github.com/cevr/ergo/examples/countergui/script
+import github.com/cevr/ergo/examples/countergui/view
+import io
+import os
+import term
+import time
+import ui
+
+// Cols and Rows are the default headless window: counter-gui's 8 by 16
+// DIPs cells in 360 by 224 DIPs.
+let Cols = 45
+
+let Rows = 14
+
+// live runs h on the terminal (host.RunLive: raw mode and the screen
+// modes of host.LiveScreen) until Ctrl+C or the end of the input; the
+// session restores the terminal on every exit.
+func live[E comparable, S, D, F](h mut host.Host[S, E, D, F]) fails os.Exit needs io.Stdout | term.Terminal | term.Poller {
+	host.RunLive(h, host.LiveScreen) catch {
+	case term.NotTerminal:
+		return os.Exit{Code: 1, Message: "counter-tui: standard input is not a terminal (try -headless)"}
+	case actor.Stopped:
+	case ui.BadPatch as b:
+		return os.Exit{Code: 1, Message: "counter-tui: " + b.Why}
+	}
+}
+
+// headless plays the script on standard input on the cell host and
+// prints the count after each step.
+func headless() fails os.Exit needs os.Ambient {
+	let text = io.NewStdin().ReadAll() catch {
+	case io.ReadFailed:
+		return os.Exit{Code: 1, Message: "counter-tui: cannot read the script"}
+	}
+	let steps = script.Parse(text) catch {
+	case script.BadLine as b:
+		return os.Exit{Code: 2, Message: "counter-tui: line \(b.Line) is no step: \(b.Text)"}
+	}
+	let out = io.NewHost()
+	with context { time.Scheduler: time.NewManual(0) } {
+		let a = actor.StartMachine(counter.Counter, 8, func(c counter.Count) {})
+		let mut h = host.New(a, Cols, Rows, 64, view.View) catch {
+		case ui.BadPatch as b:
+			return os.Exit{Code: 1, Message: "counter-tui: \(b.Why)"}
+		}
+		for i, act in steps {
+			host.Play(&h, []ui.Act{act}) catch {
+			case ui.NoNode as n:
+				out.Println("\(i + 1): no node \(n.Label)")
+				continue
+			case ui.Ambiguous as amb:
+				out.Println("\(i + 1): \(amb.At) finds \(amb.Count) nodes")
+				continue
+			case ui.Mismatch as m:
+				out.Println("\(i + 1): want \(m.Want), got \(m.Got)")
+				continue
+			case ui.Closed, actor.Stopped:
+				return os.Exit{Code: 1, Message: "counter-tui: the screen closed"}
+			case ui.BadPatch as b:
+				return os.Exit{Code: 1, Message: "counter-tui: \(b.Why)"}
+			}
+			out.Println("\(i + 1): \(counter.Summary(host.StateOf(&h)))")
+		}
+	}
+}
+
+func main() fails os.Exit needs os.Ambient {
+	let args = with context { os.Process: os.NewHost() } { os.Process.Args() }
+	if args.Len() > 0 && args[0] == "-headless" {
+		try headless()
+		return
+	}
+	if args.Len() > 0 {
+		return os.Exit{Code: 2, Message: "counter-tui: usage: counter-tui [-headless]"}
+	}
+	with context { os.Process: os.NewHost(), io.Stdout: io.NewHost(), term.Terminal: term.NewHost(), term.Poller: term.NewHost(), time.Scheduler: time.NewLiveScheduler() } {
+		let size = term.Terminal.Size() catch {
+		case term.NotTerminal:
+			return os.Exit{Code: 1, Message: "counter-tui: standard input is not a terminal (try -headless)"}
+		}
+		let a = actor.StartMachine(counter.Counter, 8, func(c counter.Count) {})
+		let mut h = host.New(a, size.Cols, size.Rows, 64, view.View) catch {
+		case ui.BadPatch as b:
+			return os.Exit{Code: 1, Message: "counter-tui: \(b.Why)"}
+		}
+		try live(&h)
+	}
+}

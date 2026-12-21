@@ -1,0 +1,366 @@
+// This file is the Ergo twin of scripts/surface/readme.go: the parser,
+// comparator, renderer and rewriter of the `<!-- surface: ... -->` table
+// in docs/spec/README.md (GO-DELETE-SCRIPTS-REST). It has no import go:
+// the block is plain text and the surface types are the values the rest
+// of compiler/hygiene computes. The Go script stays for now because
+// scripts/surface still drives it until a later unit retires it, so
+// nothing calls these functions yet.
+
+import rand
+import slices
+import strconv
+import strings
+
+// SurfaceMeasure is one row of the README's count table.
+type SurfaceMeasure {
+	Name  string,
+	Count int,
+	Names []string,
+	Loose bool,
+}
+
+// SurfaceForm is one row of the README's use table.
+type SurfaceForm {
+	Name  string,
+	Kind  string,
+	Uses  int,
+	Names int,
+}
+
+// SurfaceCount is the whole count the surface script takes.
+type SurfaceCount {
+	Measures []SurfaceMeasure,
+	Forms    []SurfaceForm,
+	Files    int,
+	Skipped  int,
+}
+
+// SurfaceBlock is the README's surface block as read back.
+type SurfaceBlock {
+	Measures []SurfaceMeasure,
+	Forms    []SurfaceForm,
+}
+
+// SurfaceBlockError is a text that holds no surface block or a block
+// row that does not read.
+type SurfaceBlockError {
+	Message string,
+}
+
+let surfaceBlockBegin = "<!-- surface: go run ./scripts/surface -write docs/spec/README.md -->"
+let surfaceBlockEnd = "<!-- surface end -->"
+// surfaceProbation is the use count under which a built form, at two
+// counts in a row, goes to the owner (PROBATION, q228).
+let surfaceProbation = 10
+
+// RenderSurfaceBlock writes the block. prev holds the README's earlier
+// forms: their current count becomes the previous one.
+func RenderSurfaceBlock(s SurfaceCount, prev []SurfaceForm) string {
+	let mut b = surfaceBlockBegin + "\n\n"
+	b = b + "| Measure | Count | Members |\n| --- | --- | --- |\n"
+	for m in s.Measures {
+		b = b + "| " + m.Name + " | " + strconv.Itoa(m.Count) + " | " + surfaceCodeList(m.Names) + " |\n"
+	}
+	b = b + "\nUses count tokens, so neither a comment nor a string, in the " + strconv.Itoa(s.Files) + " `.ergo` files under `examples/`, `std/` and `modules/` (testdata left out; " + strconv.Itoa(s.Skipped) + " that do not parse are not counted). A contextual word the syntax tree keeps as a name counts under Names, not as a use. A built form under " + strconv.Itoa(surfaceProbation) + " uses at two counts in a row is for the owner: delete or teach.\n\n"
+	b = b + "| Form | Kind | Uses | Names | Previous | Note |\n| --- | --- | --- | --- | --- | --- |\n"
+	for f in s.Forms {
+		let mut previous = ""
+		let mut note = ""
+		let mut found = false
+		let mut prevUses = 0
+		for p in prev {
+			if !found && p.Name == f.Name && p.Kind == f.Kind {
+				found = true
+				prevUses = p.Uses
+			}
+		}
+		if found {
+			previous = strconv.Itoa(prevUses)
+			if f.Kind != "planned" && f.Uses < surfaceProbation && prevUses < surfaceProbation {
+				note = "for the owner: delete or teach"
+			}
+		}
+		if f.Kind == "planned" {
+			note = "specified, not built"
+		}
+		let mut names = ""
+		if f.Kind == "word" {
+			names = strconv.Itoa(f.Names)
+		}
+		b = b + "| `" + f.Name + "` | " + f.Kind + " | " + strconv.Itoa(f.Uses) + " | " + names + " | " + previous + " | " + note + " |\n"
+	}
+	b + "\n" + surfaceBlockEnd + "\n"
+}
+
+func surfaceTrim(s string, cut string) string {
+	strings.TrimRight(strings.TrimLeft(s, cut), cut)
+}
+
+func surfaceCodeList(names []string) string {
+	let mut out = []string{}
+	for n in names {
+		out = out.Append("`" + n + "`")
+	}
+	strings.Join(out, ", ")
+}
+
+// surfaceCut splits text around its surface block.
+func surfaceCut(text string) (string, string, string) fails SurfaceBlockError {
+	let i = strings.Index(text, surfaceBlockBegin)
+	let j = strings.Index(text, surfaceBlockEnd)
+	if i < 0 || j < i {
+		return SurfaceBlockError{Message: "no surface block (" + strconv.Quote(surfaceBlockBegin) + " ... " + strconv.Quote(surfaceBlockEnd) + ")"}
+	}
+	let mut end = j + surfaceBlockEnd.Len()
+	if end < text.Len() && text[end] == '\n' {
+		end += 1
+	}
+	(text[0:i], text[i:end], text[end:])
+}
+
+// ParseSurfaceBlock reads the README's surface block back.
+func ParseSurfaceBlock(text string) SurfaceBlock fails SurfaceBlockError {
+	let (_, block, _) = try surfaceCut(text)
+	let mut b = SurfaceBlock{Measures: []SurfaceMeasure{}, Forms: []SurfaceForm{}}
+	let mut table = 0
+	for line in strings.Split(block, "\n") {
+		if !strings.HasPrefix(line, "| ") {
+			continue
+		}
+		let raw = strings.Split(surfaceTrim(line, "|"), "|")
+		let mut cells = []string{}
+		for c in raw {
+			cells = cells.Append(strings.TrimSpace(c))
+		}
+		if cells.Len() == 0 {
+			continue
+		}
+		if cells[0] == "Measure" {
+			table = 1
+			continue
+		}
+		if cells[0] == "Form" {
+			table = 2
+			continue
+		}
+		if strings.HasPrefix(cells[0], "---") {
+			continue
+		}
+		if table == 1 {
+			if cells.Len() != 3 {
+				return SurfaceBlockError{Message: "measure row " + strconv.Quote(line)}
+			}
+			let n = strconv.Atoi(cells[1]) catch {
+			case strconv.Malformed:
+				return SurfaceBlockError{Message: "measure row " + strconv.Quote(line) + ": strconv.Atoi: parsing " + strconv.Quote(cells[1]) + ": invalid syntax"}
+			case strconv.OutOfRange:
+				return SurfaceBlockError{Message: "measure row " + strconv.Quote(line) + ": strconv.Atoi: parsing " + strconv.Quote(cells[1]) + ": value out of range"}
+			}
+			let mut names = []string{}
+			for name in strings.Split(cells[2], ", ") {
+				if name != "" {
+					names = names.Append(surfaceTrim(name, "`"))
+				}
+			}
+			b.Measures = b.Measures.Append(SurfaceMeasure{Name: cells[0], Count: n, Names: names, Loose: false})
+		} else if table == 2 {
+			if cells.Len() != 6 {
+				return SurfaceBlockError{Message: "form row " + strconv.Quote(line)}
+			}
+			let uses = strconv.Atoi(cells[2]) catch {
+			case strconv.Malformed:
+				return SurfaceBlockError{Message: "form row " + strconv.Quote(line) + ": strconv.Atoi: parsing " + strconv.Quote(cells[2]) + ": invalid syntax"}
+			case strconv.OutOfRange:
+				return SurfaceBlockError{Message: "form row " + strconv.Quote(line) + ": strconv.Atoi: parsing " + strconv.Quote(cells[2]) + ": value out of range"}
+			}
+			b.Forms = b.Forms.Append(SurfaceForm{Name: surfaceTrim(cells[0], "`"), Kind: cells[1], Uses: uses, Names: 0})
+		}
+	}
+	b
+}
+
+func surfaceNamesText(names []string) string {
+	"[" + strings.Join(names, " ") + "]"
+}
+
+// CompareSurface lists what the README's block says that the count does
+// not: a measure's count or members, and the forms with their kinds.
+// Loose measures and use counts are not compared.
+func CompareSurface(old SurfaceBlock, s SurfaceCount) []string {
+	let mut diffs = []string{}
+	for m in s.Measures {
+		let mut idx = -1
+		for k in 0..old.Measures.Len() {
+			if idx < 0 && old.Measures[k].Name == m.Name {
+				idx = k
+			}
+		}
+		if idx < 0 {
+			diffs = diffs.Append("no README row for " + strconv.Quote(m.Name) + " (now " + strconv.Itoa(m.Count) + ")")
+		} else if !m.Loose {
+			let o = old.Measures[idx]
+			if o.Count != m.Count || !slices.Equal(o.Names, m.Names) {
+				diffs = diffs.Append(m.Name + ": the README has " + strconv.Itoa(o.Count) + " " + surfaceNamesText(o.Names) + ", the count is " + strconv.Itoa(m.Count) + " " + surfaceNamesText(m.Names))
+			}
+		}
+	}
+	for o in old.Measures {
+		let mut found = false
+		for m in s.Measures {
+			if m.Name == o.Name {
+				found = true
+			}
+		}
+		if !found {
+			diffs = diffs.Append("the README counts " + strconv.Quote(o.Name) + ", which is no measure")
+		}
+	}
+	let mut have = []string{}
+	for f in old.Forms {
+		have = have.Append(f.Kind + " " + f.Name)
+	}
+	let mut want = []string{}
+	for f in s.Forms {
+		want = want.Append(f.Kind + " " + f.Name)
+	}
+	for w in want {
+		if !slices.Contains(have, w) {
+			diffs = diffs.Append("no README row for the " + w)
+		}
+	}
+	for h in have {
+		if !slices.Contains(want, h) {
+			diffs = diffs.Append("the README has a row for the " + h + ", which the count does not find")
+		}
+	}
+	diffs
+}
+
+// RewriteSurfaceBlock replaces the README's block with the count,
+// keeping its forms' counts as the previous ones.
+func RewriteSurfaceBlock(text string, s SurfaceCount) string fails SurfaceBlockError {
+	let (before, _, after) = try surfaceCut(text)
+	let old = try ParseSurfaceBlock(text)
+	before + RenderSurfaceBlock(s, old.Forms) + after
+}
+
+func surfaceParseOutcome(text string) (SurfaceBlock, string) {
+	let b = ParseSurfaceBlock(text) catch {
+	case SurfaceBlockError as e:
+		return (SurfaceBlock{Measures: []SurfaceMeasure{}, Forms: []SurfaceForm{}}, e.Message)
+	}
+	(b, "")
+}
+
+func surfaceRewriteOutcome(text string, s SurfaceCount) (string, string) {
+	let out = RewriteSurfaceBlock(text, s) catch {
+	case SurfaceBlockError as e:
+		return ("", e.Message)
+	}
+	(out, "")
+}
+
+// SurfaceBlockLaw: RenderSurfaceBlock writes a block that
+// ParseSurfaceBlock reads back with no CompareSurface difference
+// against its count; a loose measure whose count and members moved is
+// not compared but still needs a row; a built form under the probation
+// use count at two counts in a row carries "for the owner: delete or
+// teach" while a planned form says "specified, not built"; added and
+// removed measures and forms draw Go's diff lines; damaged blocks fail
+// SurfaceBlockError with Go's words; and RewriteSurfaceBlock keeps the
+// text around the block. Mutants: hygiene-surface-probation-note-dropped
+// (a built form under 10 uses twice loses its note) and
+// hygiene-surface-loose-measure-compared (a loose measure's moved count
+// is reported as a diff).
+law SurfaceBlockLaw(seed uint64) {
+	let measures = []SurfaceMeasure{
+		SurfaceMeasure{Name: "Keywords", Count: 5, Names: []string{"let", "func"}, Loose: false},
+		SurfaceMeasure{Name: "Spec words (docs/spec)", Count: 12, Names: []string{}, Loose: true},
+	}
+	let forms = []SurfaceForm{
+		SurfaceForm{Name: "let", Kind: "keyword", Uses: 4, Names: 0},
+		SurfaceForm{Name: "with", Kind: "word", Uses: 3, Names: 2},
+		SurfaceForm{Name: "given", Kind: "planned", Uses: 0, Names: 0},
+	}
+	let prev = []SurfaceForm{
+		SurfaceForm{Name: "let", Kind: "keyword", Uses: 3, Names: 0},
+		SurfaceForm{Name: "with", Kind: "word", Uses: 10, Names: 1},
+		SurfaceForm{Name: "old", Kind: "keyword", Uses: 20, Names: 0},
+	}
+	let count = SurfaceCount{Measures: measures, Forms: forms, Files: 7, Skipped: 2}
+	let rendered = RenderSurfaceBlock(count, prev)
+	let (parsed, parseErr) = surfaceParseOutcome(rendered)
+	let roundTrip = parseErr == "" && slices.Equal(CompareSurface(parsed, count), []string{})
+	let probationNote = "for the owner: delete or teach"
+	let rowsOK = strings.Contains(rendered, "| `let` | keyword | 4 |  | 3 | "+probationNote+" |") &&
+		strings.Contains(rendered, "| `with` | word | 3 | 2 | 10 |  |") &&
+		strings.Contains(rendered, "| `given` | planned | 0 |  |  | specified, not built |") &&
+		strings.Contains(rendered, "| Keywords | 5 | `let`, `func` |") &&
+		strings.Contains(rendered, "in the 7 `.ergo` files under `examples/`, `std/` and `modules/` (testdata left out; 2 that do not parse are not counted)") &&
+		strings.Contains(RenderSurfaceBlock(count, []SurfaceForm{}), "| `let` | keyword | 4 |  |  |  |")
+	let oldBlock = SurfaceBlock{Measures: []SurfaceMeasure{SurfaceMeasure{Name: "Spec words (docs/spec)", Count: 1, Names: []string{"old"}, Loose: false}}, Forms: []SurfaceForm{}}
+	let looseCount = SurfaceCount{Measures: []SurfaceMeasure{SurfaceMeasure{Name: "Spec words (docs/spec)", Count: 99, Names: []string{"new"}, Loose: true}}, Forms: []SurfaceForm{}, Files: 1, Skipped: 0}
+	let looseQuiet = slices.Equal(CompareSurface(oldBlock, looseCount), []string{})
+	let looseMissing = slices.Equal(CompareSurface(SurfaceBlock{Measures: []SurfaceMeasure{}, Forms: []SurfaceForm{}}, looseCount), []string{"no README row for \"Spec words (docs/spec)\" (now 99)"})
+	let changedCount = SurfaceCount{
+		Measures: []SurfaceMeasure{
+			SurfaceMeasure{Name: "Extra", Count: 3, Names: []string{}, Loose: false},
+			SurfaceMeasure{Name: "Keywords", Count: 6, Names: []string{"let"}, Loose: false},
+		},
+		Forms: []SurfaceForm{
+			SurfaceForm{Name: "let", Kind: "keyword", Uses: 4, Names: 0},
+			SurfaceForm{Name: "new", Kind: "word", Uses: 1, Names: 0},
+		},
+		Files:   7,
+		Skipped: 2,
+	}
+	let wantDiffs = []string{
+		"no README row for \"Extra\" (now 3)",
+		"Keywords: the README has 5 [let func], the count is 6 [let]",
+		"the README counts \"Spec words (docs/spec)\", which is no measure",
+		"no README row for the word new",
+		"the README has a row for the word with, which the count does not find",
+		"the README has a row for the planned given, which the count does not find",
+	}
+	let diffsOK = slices.Equal(CompareSurface(parsed, changedCount), wantDiffs)
+	let (missingBlock, missingErr) = surfaceParseOutcome("hello")
+	let missingOK = missingBlock.Measures.Len() == 0 &&
+		missingErr == "no surface block (\"<!-- surface: go run ./scripts/surface -write docs/spec/README.md -->\" ... \"<!-- surface end -->\")"
+	let badMeasureText = surfaceBlockBegin + "\n| Measure | Count | Members |\n| --- | --- | --- |\n| Words | x | |\n" + surfaceBlockEnd + "\n"
+	let (_, badMeasureErr) = surfaceParseOutcome(badMeasureText)
+	let badMeasureOK = badMeasureErr == "measure row \"| Words | x | |\": strconv.Atoi: parsing \"x\": invalid syntax"
+	let shortMeasureText = surfaceBlockBegin + "\n| Measure | Count | Members |\n| --- | --- | --- |\n| Words | 1 |\n" + surfaceBlockEnd + "\n"
+	let (_, shortMeasureErr) = surfaceParseOutcome(shortMeasureText)
+	let shortMeasureOK = shortMeasureErr == "measure row \"| Words | 1 |\""
+	let badFormText = surfaceBlockBegin + "\n| Form | Kind | Uses | Names | Previous | Note |\n| --- | --- | --- | --- | --- | --- |\n| `let` | keyword | x | | | |\n" + surfaceBlockEnd + "\n"
+	let (_, badFormErr) = surfaceParseOutcome(badFormText)
+	let badFormOK = badFormErr == "form row \"| `let` | keyword | x | | | |\": strconv.Atoi: parsing \"x\": invalid syntax"
+	let shortFormText = surfaceBlockBegin + "\n| Form | Kind | Uses | Names | Previous | Note |\n| --- | --- | --- | --- | --- | --- |\n| `let` | keyword | 1 |\n" + surfaceBlockEnd + "\n"
+	let (_, shortFormErr) = surfaceParseOutcome(shortFormText)
+	let shortFormOK = shortFormErr == "form row \"| `let` | keyword | 1 |\""
+	let oldText = "Head\n" + RenderSurfaceBlock(SurfaceCount{Measures: []SurfaceMeasure{}, Forms: []SurfaceForm{SurfaceForm{Name: "let", Kind: "keyword", Uses: 9, Names: 0}}, Files: 0, Skipped: 0}, []SurfaceForm{}) + "Tail\n"
+	let oldParsed = ParseSurfaceBlock(oldText) catch {
+	case SurfaceBlockError:
+		return false
+	}
+	let wantRewritten = "Head\n" + RenderSurfaceBlock(count, oldParsed.Forms) + "Tail\n"
+	let (rewritten, rewriteErr) = surfaceRewriteOutcome(oldText, count)
+	let rewriteOK = rewriteErr == "" && rewritten == wantRewritten
+	let (rewriteBad, rewriteBadErr) = surfaceRewriteOutcome("no block here", count)
+	let rewriteBadOK = rewriteBad == "" && rewriteBadErr == missingErr
+	let r = rand.Seeded(seed)
+	let lowA = r.IntN(10)
+	let lowB = r.IntN(10)
+	let high = 10 + r.IntN(5)
+	let seededLow = RenderSurfaceBlock(
+		SurfaceCount{Measures: []SurfaceMeasure{}, Forms: []SurfaceForm{SurfaceForm{Name: "x", Kind: "keyword", Uses: lowB, Names: 0}}, Files: 0, Skipped: 0},
+		[]SurfaceForm{SurfaceForm{Name: "x", Kind: "keyword", Uses: lowA, Names: 0}},
+	)
+	let seededHigh = RenderSurfaceBlock(
+		SurfaceCount{Measures: []SurfaceMeasure{}, Forms: []SurfaceForm{SurfaceForm{Name: "x", Kind: "keyword", Uses: lowB, Names: 0}}, Files: 0, Skipped: 0},
+		[]SurfaceForm{SurfaceForm{Name: "x", Kind: "keyword", Uses: high, Names: 0}},
+	)
+	let seededOK = strings.Contains(seededLow, "| `x` | keyword | "+strconv.Itoa(lowB)+" |  | "+strconv.Itoa(lowA)+" | "+probationNote+" |") &&
+		strings.Contains(seededHigh, "| `x` | keyword | "+strconv.Itoa(lowB)+" |  | "+strconv.Itoa(high)+" |  |")
+	roundTrip && rowsOK && looseQuiet && looseMissing && diffsOK && missingOK && badMeasureOK && shortMeasureOK && badFormOK && shortFormOK && rewriteOK && rewriteBadOK && seededOK
+}

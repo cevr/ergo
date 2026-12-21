@@ -1,0 +1,10 @@
+// ergo test runs the walk.Library law here, against Fixed; this test
+// checks its predicate again on the one provider's value.
+
+import tidewalk/walk
+
+test FixedNamesEachReplayOnce {
+	with context { walk.Library: Fixed } {
+		assert walk.NamedOnce(walk.Library.Replays())
+	}
+}

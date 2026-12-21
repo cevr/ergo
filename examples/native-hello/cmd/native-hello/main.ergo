@@ -1,0 +1,13 @@
+// native-hello prints the line its pure package hello computes. The same
+// package is the agreement corpus's pure package: the direct backend and
+// the Go route build it both ways.
+
+import io
+import nativehello/hello
+import os
+
+func main() fails os.Exit needs os.Ambient {
+	with context { io.Stdout: io.NewHost() } {
+		io.Stdout.Print(hello.Main(1))
+	}
+}

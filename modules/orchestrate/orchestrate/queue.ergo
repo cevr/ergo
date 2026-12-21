@@ -1,0 +1,197 @@
+import json
+import option
+import slices
+
+// QueueEntry is one entry of a session's queue as a replace names it: its key, priority, title, body and status, and its JSON object document and tags when given.
+type QueueEntry {
+	Key      string,
+	Priority int,
+	Title    string,
+	Body     string,
+	Status   string,
+	Meta     json.Optional[string],
+	Tags     json.Optional[[]string],
+}
+
+// ReplaceQueue replaces the queue of Session whole, in one step: Items are upserted into it, every other entry of the session's queue is removed with the close kind Close and Reason, and the queue takes Revision. An item it refuses refuses the whole replace: the old queue or the new one, never a mix.
+type ReplaceQueue {
+	Session  string,
+	Revision int,
+	Items    []QueueEntry,
+	// Close is how a left-out entry ends: done, covered, superseded, duplicate or dropped; required.
+	Close string,
+	// Reason says why left-out entries end; required.
+	Reason string,
+	// Repo is the project of the entries; required.
+	Repo json.Optional[string],
+}
+
+// QueueWasReplaced is the move that gives Session's queue Revision; Digest is the SHA-256 of the replace that made it, so the same command ID with other items is told apart. The replace records it first, then its removals and upserts as the RemoveQueueItem and UpsertQueueItem commands they are, all in one Decide and so in one transaction.
+type QueueWasReplaced { Session string, Revision int, Digest string }
+
+// SessionQueue is one session's queue as one read sees it: its revision (0 before its first replace) and its entries by priority then key.
+type SessionQueue { Session string, Revision int, Items []QueueItem }
+
+// SessionQueueOf is the queue of session in state.
+func SessionQueueOf(state State, session string) SessionQueue {
+	let mut items = []QueueItem{}
+	let want = json.Present[string]{session}
+	for item in ListQueue(state, option.None) {
+		if item.Session == want {
+			items = items.Append(item)
+		}
+	}
+	SessionQueue{Session: session, Revision: option.GetOr(state.QueueRevisions.Get(session), 0), Items: items}
+}
+
+func decideReplaceQueue(state State, c ReplaceQueue, env Envelope) []Event fails Refusal {
+	try requireText("session", c.Session)
+	if c.Revision < 0 {
+		return InvalidInput{Field: "revision", Why: "must be >= 0"}
+	}
+	let repo = try requireRepo(c.Repo)
+	let _ = try closeOf(json.Present[string]{c.Close}, c.Reason)
+	let session = json.Present[string]{c.Session}
+	let mut kept = []string{}
+	let mut upserts = []Command{}
+	for item in c.Items {
+		try requireText("key", item.Key)
+		try requireText("title", item.Title)
+		try requireText("status", item.Status)
+		let tags = match item.Tags {
+		case json.Present[[]string] as t:
+			t.Value
+		case json.Absent:
+			[]string{}
+		}
+		for tag in tags {
+			try requireText("tags", tag)
+		}
+		try requireMeta("meta", item.Meta)
+		if slices.Contains(kept, item.Key) {
+			return InvalidInput{Field: "items", Why: "names " + item.Key + " twice"}
+		}
+		kept = kept.Append(item.Key)
+		match state.Queue.Get(item.Key) {
+		case option.Some[QueueItem] as held:
+			if held.Value.Repo != c.Repo && held.Value.Repo != json.Absent {
+				return AlreadyExists{Kind: "queue", ID: item.Key + " (project " + optionalOr(held.Value.Repo, "") + ", not " + repo + ")"}
+			}
+			if held.Value.Session != session && held.Value.Session != json.Absent {
+				return AlreadyExists{Kind: "queue", ID: item.Key + " (session " + optionalOr(held.Value.Session, "") + ", not " + c.Session + ")"}
+			}
+		case option.None:
+		}
+		upserts = upserts.Append(UpsertQueueItem{
+			Key:      item.Key,
+			Priority: item.Priority,
+			Title:    item.Title,
+			Body:     item.Body,
+			Status:   item.Status,
+			Tags:     slices.Clone(tags),
+			Session:  session,
+			Meta:     item.Meta,
+			Refs:     json.Absent,
+			Repo:     c.Repo,
+		})
+	}
+	let mut left = []string{}
+	for k, q in state.Queue {
+		if q.Session == session && !slices.Contains(kept, k) {
+			left = left.Append(k)
+		}
+	}
+	let mut steps = []Command{}
+	for k in sortedText(left) {
+		steps = steps.Append(RemoveQueueItem{Key: k, Close: json.Present{c.Close}, Reason: json.Present{c.Reason}})
+	}
+	let head = moveEvent(state, env, repo, c.Session, QueueWasReplaced{Session: c.Session, Revision: c.Revision, Digest: replaceDigest(c)})
+	let entry = match head {
+	case LedgerEventAppended as e:
+		e.Event
+	case _:
+		return InvalidInput{Field: "session", Why: "no log entry records the replace"}
+	}
+	let mut out = []Event{CommandAccepted{ID: env.ID, Actor: env.Actor, At: env.At, Command: moveCommand(entry)}, head}
+	let mut cur = ApplyAll(state, out)
+	for i, step in slices.Concat(steps, upserts) {
+		let evs = try Decide(cur, Envelope{ID: CommandID(string(env.ID) + "/\(i + 1)"), Actor: env.Actor, At: env.At, Command: step})
+		cur = ApplyAll(cur, evs)
+		out = out.Concat(evs)
+	}
+	out
+}
+
+func scopeReplaceQueue(state State, out State, c ReplaceQueue) State {
+	let mut queue = out.Queue
+	let session = json.Present[string]{c.Session}
+	for k, q in state.Queue {
+		if q.Session == session {
+			queue = queue.Put(k, q)
+		}
+	}
+	for item in c.Items {
+		match state.Queue.Get(item.Key) {
+		case option.Some[QueueItem] as held:
+			queue = queue.Put(item.Key, held.Value)
+		case option.None:
+		}
+	}
+	State{..out, Queue: queue}
+}
+
+func lawEntry(key string, priority int) QueueEntry {
+	QueueEntry{Key: key, Priority: priority, Title: key, Body: "", Status: "next", Meta: json.Present{"{\"owner\":\"mine\"}"}, Tags: json.Absent}
+}
+
+func lawReplace(session string, revision int, items []QueueEntry) ReplaceQueue {
+	ReplaceQueue{Session: session, Revision: revision, Items: items, Close: "superseded", Reason: "left the queue", Repo: json.Present{"repo"}}
+}
+
+func queueKeys(q SessionQueue) []string {
+	let mut out = []string{}
+	for item in q.Items {
+		out = out.Append(item.Key)
+	}
+	out
+}
+
+// ReplaceQueueIsWhole verifies that a replace leaves the session's queue exactly its items, at its revision, closes each entry it leaves out with its kind and reason, keeps another session's queue as it was and is refused AlreadyExists for a key that queue holds, and that a replace with one item it refuses changes nothing.
+law ReplaceQueueIsWhole(keep bool, revision int, other int) {
+	let rev = ((revision % 1000) + 1000) % 1000
+	let mut s = lawApply(EmptyState(), lawEnv("rq-1", "law", 0, lawReplace("ses-a", 1, []QueueEntry{lawEntry("a:pool", 0), lawEntry("a:token", 1)})))
+	s = lawApply(s, lawEnv("rq-2", "law", 1, lawReplace("ses-b", 1, []QueueEntry{lawEntry("b:pool", other)})))
+	let before = s
+	let bad = lawReplace("ses-a", rev+2, []QueueEntry{lawEntry("a:new", 0), QueueEntry{..lawEntry("a:bad", 1), Meta: json.Present{"{ not json"}}})
+	let refused = decideOutcome(s, lawEnv("rq-bad", "law", 2, bad))
+	let stolen = decideOutcome(s, lawEnv("rq-steal", "law", 2, lawReplace("ses-a", rev+2, []QueueEntry{lawEntry("b:pool", 0)})))
+	let stealRefused = match stolen {
+	case decidedRefused as r:
+		match r.Refusal {
+		case AlreadyExists:
+			true
+		case NotFound | InvalidTransition | CommandReused | InvalidInput | Unverified | NotAcceptedHead | LaneHeld | NotOwner | LandingBusy | StaleHead | NoLease:
+			false
+		}
+	case decidedEvents:
+		false
+	}
+	let items = if keep { []QueueEntry{lawEntry("a:token", 0)} } else { []QueueEntry{} }
+	s = lawApply(s, lawEnv("rq-3", "law", 3, lawReplace("ses-a", rev+2, items)))
+	let a = SessionQueueOf(s, "ses-a")
+	let wantKeys = if keep { []string{"a:token"} } else { []string{} }
+	let closedPool = match s.Closes.Get(QueueThing("a:pool")) {
+	case option.Some[Closed] as c:
+		c.Value.Kind == CloseSuperseded && c.Value.Reason == "left the queue"
+	case option.None:
+		false
+	}
+	let tokenClosed = s.Closes.Get(QueueThing("a:token")) != option.None
+	let refusedWhole = match refused {
+	case decidedRefused:
+		true
+	case decidedEvents:
+		false
+	}
+	refusedWhole && stealRefused && a.Revision == rev+2 && queueKeys(a) == wantKeys && closedPool && tokenClosed != keep && SessionQueueOf(s, "ses-b") == SessionQueueOf(before, "ses-b") && SessionQueueOf(EmptyState(), "ses-none") == SessionQueue{Session: "ses-none", Revision: 0, Items: []QueueItem{}}
+}

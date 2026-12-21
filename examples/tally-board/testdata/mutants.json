@@ -1,0 +1,90 @@
+{
+  "about": "tally-board application mutants for PROPERTY-TESTING P5; each is killed by law Explored via ui.Explore + ui.Defaults.",
+  "mutants": [
+    {
+      "name": "tally-count-past-limit",
+      "origin": "wf10 PROPERTY-TESTING P5",
+      "file": "examples/tally-board/board/board.ergo",
+      "decl": "Step",
+      "from": "\t\tif s.Items.Len() >= MaxItems {\n\t\t\treturn machines.Ignore\n\t\t}\n",
+      "to": "\t\tif s.Items.Len() >= MaxItems+1 {\n\t\t\treturn machines.Ignore\n\t\t}\n",
+      "rule": "Adding items never exceeds MaxItems (law Explored: count-within-limit).",
+      "anchor": {
+        "tests": [
+          "examples:tally-board"
+        ]
+      },
+      "killers": [
+        "examples:tally-board"
+      ]
+    },
+    {
+      "name": "tally-load-never-settles",
+      "origin": "wf10 PROPERTY-TESTING P5",
+      "file": "examples/tally-board/board/board.ergo",
+      "decl": "syncDelay",
+      "from": "func syncDelay() duration { 100ms }",
+      "to": "func syncDelay() duration { 10s }",
+      "rule": "An async sync load settles within the default 2s virtual-time bound (law Explored: loads-settled).",
+      "anchor": {
+        "tests": [
+          "examples:tally-board"
+        ]
+      },
+      "killers": [
+        "examples:tally-board"
+      ]
+    },
+    {
+      "name": "tally-duplicate-button-name",
+      "origin": "wf10 PROPERTY-TESTING P5",
+      "file": "examples/tally-board/board/board.ergo",
+      "decl": "resetButtonLabel",
+      "from": "func resetButtonLabel() string { \"Reset\" }",
+      "to": "func resetButtonLabel() string { \"Add\" }",
+      "rule": "No two buttons share one accessible name (law Explored: offers-unambiguous).",
+      "anchor": {
+        "tests": [
+          "examples:tally-board"
+        ]
+      },
+      "killers": [
+        "examples:tally-board"
+      ]
+    },
+    {
+      "name": "tally-back-after-delete-defect",
+      "origin": "wf10 PROPERTY-TESTING P5",
+      "file": "examples/tally-board/board/board.ergo",
+      "decl": "Step",
+      "from": "\tcase RouteOpen as x:\n\t\tif !slices.Contains(s.Items, x.ID) {\n\t\t\treturn machines.Enter[Board]{Next: Board{..s, Selected: option.None}}\n\t\t}\n",
+      "to": "\tcase RouteOpen as x:\n\t\tif false {\n\t\t\treturn machines.Enter[Board]{Next: Board{..s, Selected: option.None}}\n\t\t}\n",
+      "rule": "Navigating back to a deleted item route clears selection instead of selecting a missing item (law Explored: selected-exists).",
+      "anchor": {
+        "tests": [
+          "examples:tally-board"
+        ]
+      },
+      "killers": [
+        "examples:tally-board"
+      ]
+    },
+    {
+      "name": "tally-board-add-allows-past-max-items",
+      "origin": "EXAMPLES-TALLY-BOARD-EXHAUSTIVE-VERDICTS-AND-CAP-LAW",
+      "file": "examples/tally-board/board/board.ergo",
+      "decl": "Step",
+      "from": "\t\tif s.Items.Len() >= MaxItems {\n\t\t\treturn machines.Ignore\n\t\t}\n\t\tmachines.Enter[Board]{Next: Board{..s, Items: s.Items.Append(s.NextID), NextID: s.NextID + 1}}\n",
+      "to": "\t\tif s.Items.Len() <= MaxItems {\n\t\t\treturn machines.Enter[Board]{Next: Board{..s, Items: s.Items.Append(s.NextID), NextID: s.NextID + 1}}\n\t\t}\n\t\tmachines.Ignore\n",
+      "rule": "Adding items refuses once MaxItems items are on the board, so the capacity guard uses < MaxItems, not <= MaxItems (law AddItemCapsAtMaxItemsAndAllocatesUniqueIDs).",
+      "anchor": {
+        "tests": [
+          "examples:tally-board"
+        ]
+      },
+      "killers": [
+        "examples:tally-board"
+      ]
+    }
+  ]
+}

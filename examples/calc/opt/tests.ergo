@@ -1,0 +1,23 @@
+// The optimizer's tests: the parts a fold must keep. The laws, Optimizer's
+// for both providers plus the fold's own, run under ergo test.
+
+import calc/ast
+import calc/syntax
+
+// folded is src folded, as text.
+func folded(src string) string {
+	let e = syntax.Parse(src) catch {
+	case syntax.Failure:
+		return "syntax"
+	}
+	ast.Print(Fold(e))
+}
+
+test KeepsWhatCanFail {
+	assert folded("0 * (1 / 0)") == "0 * (1 / 0)"
+	assert folded("x * 0") == "x * 0"
+	assert folded("b && false") == "b && false"
+	assert folded("b || true") == "b || true"
+	assert folded("0 - x") == "0 - x"
+	assert folded("let y = 1 / 0 in 3") == "let y = 1 / 0 in 3"
+}

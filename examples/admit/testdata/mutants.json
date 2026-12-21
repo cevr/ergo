@@ -1,0 +1,82 @@
+{
+  "about": "admit's application mutants; each is judged by the example's laws and cases (scripts/examples), not by a compiler test.",
+  "mutants": [
+    {
+      "name": "admit-semaphore-take-ignores-free",
+      "origin": "wf10/EXAMPLES-ADMIT-HAS-AN-ERGO-SEMAPHORE",
+      "file": "examples/admit/semaphore/semaphore.ergo",
+      "from": "\t\tif t.N < 0 || t.N > s.Free || s.Waiters.Len() != 0 {",
+      "to": "\t\tif t.N < 0 || s.Waiters.Len() != 0 {",
+      "rule": "A Take takes nothing when its permits are not free (law TakesKeepTheWhole: the free permits and the taken ones are always the whole capacity).",
+      "killers": [
+        "examples/admit/semaphore:law:jobs.Gate.NeverOverTakes"
+      ]
+    },
+    {
+      "name": "admit-semaphore-take-passes-the-line",
+      "origin": "wf10/EXAMPLES-ADMIT-HAS-AN-ERGO-SEMAPHORE",
+      "file": "examples/admit/semaphore/semaphore.ergo",
+      "from": "\t\tif t.N < 0 || t.N > s.Free || s.Waiters.Len() != 0 {",
+      "to": "\t\tif t.N < 0 || t.N > s.Free {",
+      "rule": "A Take takes no permits while a Wait is queued, even free ones, so the line advances in its own order (law TakeNeverPassesTheLine).",
+      "killers": [
+        "examples/admit/semaphore:law:TakeNeverPassesTheLine"
+      ]
+    },
+    {
+      "name": "admit-semaphore-wait-past-the-whole",
+      "origin": "wf10/EXAMPLES-ADMIT-HAS-AN-ERGO-SEMAPHORE",
+      "file": "examples/admit/semaphore/semaphore.ergo",
+      "from": "\t\tif a.N < 0 || a.N > s.Capacity {",
+      "to": "\t\tif a.N < 0 {",
+      "rule": "A Wait for more than the whole capacity is refused at once, since no Release can ever free it (law WaitRefusesMoreThanTheWhole).",
+      "killers": [
+        "examples/admit/semaphore:law:WaitRefusesMoreThanTheWhole"
+      ]
+    },
+    {
+      "name": "admit-semaphore-wake-last-first",
+      "origin": "wf10/EXAMPLES-ADMIT-HAS-AN-ERGO-SEMAPHORE",
+      "file": "examples/admit/semaphore/semaphore.ergo",
+      "from": "\t\tlet w = waiters[at]",
+      "to": "\t\tlet w = waiters[waiters.Len()-1-at]",
+      "rule": "A Release hands the permits to the waiters from the front of the line, never to the newest first (law ReleaseWakesTheLongestThatFits).",
+      "killers": [
+        "examples/admit/semaphore:law:CancelGivesBackWhatAReleaseHanded"
+      ]
+    },
+    {
+      "name": "admit-semaphore-cancel-keeps-a-handed-give",
+      "origin": "wf10/EXAMPLES-ADMIT-HAS-AN-ERGO-SEMAPHORE",
+      "file": "examples/admit/semaphore/semaphore.ergo",
+      "from": "\tlet free = if w.Handed { s.Free + w.N } else { s.Free }",
+      "to": "\tlet free = if w.Handed { s.Free } else { s.Free }",
+      "rule": "A stop that reaches a waiter a Release handed permits to gives them back (law CancelGivesBackWhatAReleaseHanded).",
+      "killers": [
+        "examples/admit/semaphore:law:CancelGivesBackWhatAReleaseHanded"
+      ]
+    },
+    {
+      "name": "admit-semaphore-stop-leaks-the-waiter",
+      "origin": "wf10/EXAMPLES-ADMIT-HAS-AN-ERGO-SEMAPHORE",
+      "file": "examples/admit/semaphore/semaphore.ergo",
+      "from": "\t\tif id >= 0 {",
+      "to": "\t\tif id < 0 {",
+      "rule": "A stopped Wait leaves the queue, so it blocks no later Take (law StoppedWaitTakesNothing).",
+      "killers": [
+        "examples/admit/semaphore:law:StoppedWaitTakesNothing"
+      ]
+    },
+    {
+      "name": "admit-parse-takes-capacity-zero",
+      "origin": "wf10/TESTS-SMALL-TREES-6-EACH-KILL-A-ROW-OR-GO",
+      "file": "examples/admit/cmd/admit/main.ergo",
+      "from": "\tif capacity < 1 {\n",
+      "to": "\tif capacity < 0 {\n",
+      "rule": "A capacity below 1 is a usage failure, exit 2 (law ParseReadsEachForm).",
+      "killers": [
+        "examples/admit/cmd/admit:law:ParseReadsEachForm"
+      ]
+    }
+  ]
+}

@@ -1,0 +1,312 @@
+// Package oracle holds modules/image to recorded outputs of Go's
+// image/png and golang.org/x/image/draw on authored PNG images of every
+// colour type, bit depth and interlace: the laws of Reference run
+// natively against Recorded, its embedded-fixture provider.
+
+import embed
+import fs
+import github.com/cevr/ergo/modules/image/png
+import github.com/cevr/ergo/modules/image/raster
+import github.com/cevr/ergo/modules/image/resize
+import slices
+import strconv
+import strings
+
+let recordedFS = embed.File[embed.FS]("testdata/recorded")
+
+// Refused is the failure of input the reference does not hold.
+type Refused { Reason string }
+
+// Reference is a recorded decoder and scaler. Decode gives straight
+// RGBA with 16-bit samples, 8 bytes a pixel; Scale gives them
+// premultiplied; filter 0 is Nearest, 1 Bilinear and 2 CatmullRom.
+type Reference {
+	Decode(data []byte) []byte fails Refused,
+	Scale(img raster.Image, from raster.Rect, width int, height int, filter int) []byte fails Refused,
+
+	// DecodeAgrees: png.Read decodes every recorded PNG (every colour
+	// type, bit depth, interlace and tRNS) to the recorded straight
+	// 16-bit RGBA pixels.
+	law DecodeAgrees() {
+		let entries = decodeEntries() catch {
+		case Refused:
+			return false
+		}
+		if entries.Len() == 0 {
+			return false
+		}
+		for e in entries {
+			let data = readFixture(e.name + ".png") catch {
+			case Refused:
+				return false
+			}
+			let ours = png.Read(data, raster.DefaultLimits()) catch {
+			case png.NotPNG, png.BadHeader, png.BadChunk, png.BadCRC, png.MissingChunk, png.BadPalette, png.BadFilter, png.BadData, png.Short, raster.TooLarge:
+				return false
+			}
+			let theirs = Decode(data) catch {
+			case Refused:
+				return false
+			}
+			sometimes e.interlaced
+			sometimes !e.interlaced
+			if !same16(theirs, straight(ours)) {
+				return false
+			}
+		}
+		true
+	},
+
+	// ScaleAgrees: resize.Region gives the recorded scaled pixels for
+	// every recorded layout, depth, rectangle, size and filter, compared
+	// premultiplied: Nearest exactly, Bilinear and CatmullRom within two
+	// levels of an 8-bit sample or six units of a 16-bit one.
+	law ScaleAgrees() {
+		let entries = scaleEntries() catch {
+		case Refused:
+			return false
+		}
+		if entries.Len() == 0 {
+			return false
+		}
+		let mut lastName = ""
+		let mut img = raster.Image{Width: 0, Height: 0, Layout: raster.Gray, Depth: raster.Bits8, Pix: []byte{}}
+		for e in entries {
+			if e.name != lastName {
+				let data = readFixture(e.name + ".png") catch {
+				case Refused:
+					return false
+				}
+				img = png.Read(data, raster.DefaultLimits()) catch {
+				case png.NotPNG, png.BadHeader, png.BadChunk, png.BadCRC, png.MissingChunk, png.BadPalette, png.BadFilter, png.BadData, png.Short, raster.TooLarge:
+					return false
+				}
+				lastName = e.name
+			}
+			let rect = raster.Rect{X: e.x, Y: e.y, Width: e.rw, Height: e.rh}
+			let ours = resize.Region(img, rect, e.dw, e.dh, resize.Options{Filter: filterOf(e.filter), Limits: raster.DefaultLimits()}) catch {
+			case raster.BadBuffer, raster.OutOfBounds, resize.BadSize, raster.TooLarge:
+				return false
+			}
+			let theirs = Scale(img, rect, e.dw, e.dh, e.filter) catch {
+			case Refused:
+				return false
+			}
+			let tol = if e.filter == 0 { 0 } else if raster.SampleBytes(img.Depth) == 1 { 514 } else { 6 }
+			sometimes e.dw < rect.Width
+			sometimes e.dw > rect.Width
+			if !near16(theirs, premultiplied(ours), tol) {
+				return false
+			}
+		}
+		true
+	},
+}
+
+// Recorded is the provider of Reference over recorded Go image/png and
+// golang.org/x/image/draw outputs.
+type Recorded {} implements Reference
+
+// NewRecorded is the Recorded provider.
+func NewRecorded() Recorded { Recorded }
+
+// Decode implements Reference.Decode on Recorded.
+func Decode(_ Recorded, data []byte) []byte fails Refused {
+	let entries = try decodeEntries()
+	for e in entries {
+		let pngBytes = try readFixture(e.name + ".png")
+		if pngBytes == data {
+			return try readFixture(e.name + ".rgba")
+		}
+	}
+	return Refused{Reason: "data is not a recorded PNG"}
+}
+
+// Scale implements Reference.Scale on Recorded.
+func Scale(_ Recorded, img raster.Image, from raster.Rect, width int, height int, filter int) []byte fails Refused {
+	let entries = try scaleEntries()
+	let want = straight(img)
+	let mut checked = ""
+	let mut matched = false
+	for e in entries {
+		if e.x == from.X && e.y == from.Y && e.rw == from.Width && e.rh == from.Height && e.dw == width && e.dh == height && e.filter == filter {
+			if e.name != checked {
+				checked = e.name
+				let rgba = try readFixture(e.name + ".rgba")
+				matched = same16(rgba, want)
+			}
+			if matched {
+				return try readFixture(e.file)
+			}
+		}
+	}
+	return Refused{Reason: "no recorded scale for image, rectangle, size and filter"}
+}
+
+type decodeEntry {
+	name       string,
+	width      int,
+	height     int,
+	interlaced bool,
+}
+
+type scaleEntry {
+	name   string,
+	x      int,
+	y      int,
+	rw     int,
+	rh     int,
+	dw     int,
+	dh     int,
+	filter int,
+	file   string,
+}
+
+func readFixture(rel string) []byte fails Refused {
+	let s = recordedFS.ReadFile("testdata/recorded/" + rel) catch {
+	case fs.NotFound, fs.Denied, fs.Failed:
+		return Refused{Reason: "missing recorded fixture " + rel}
+	}
+	s.Bytes()
+}
+
+func readManifest(rel string) []string fails Refused {
+	let s = recordedFS.ReadFile("testdata/recorded/" + rel) catch {
+	case fs.NotFound, fs.Denied, fs.Failed:
+		return Refused{Reason: "missing recorded manifest " + rel}
+	}
+	strings.Split(s, "\n")
+}
+
+func parseIntField(s string) int fails Refused {
+	strconv.Atoi(s) catch {
+	case strconv.Malformed, strconv.OutOfRange:
+		return Refused{Reason: "invalid manifest integer " + s}
+	}
+}
+
+func decodeEntries() []decodeEntry fails Refused {
+	let lines = try readManifest("decode.tsv")
+	let mut out = []decodeEntry{}
+	for raw in lines {
+		let line = strings.TrimSpace(raw)
+		if line == "" {
+			continue
+		}
+		let cols = strings.Split(line, "\t")
+		if cols.Len() != 4 {
+			return Refused{Reason: "bad decode.tsv row"}
+		}
+		out = out.Append(decodeEntry{
+			name:       cols[0],
+			width:      try parseIntField(cols[1]),
+			height:     try parseIntField(cols[2]),
+			interlaced: try parseIntField(cols[3]) != 0,
+		})
+	}
+	out
+}
+
+func scaleEntries() []scaleEntry fails Refused {
+	let lines = try readManifest("scale.tsv")
+	let mut out = []scaleEntry{}
+	for raw in lines {
+		let line = strings.TrimSpace(raw)
+		if line == "" {
+			continue
+		}
+		let cols = strings.Split(line, "\t")
+		if cols.Len() != 9 {
+			return Refused{Reason: "bad scale.tsv row"}
+		}
+		out = out.Append(scaleEntry{
+			name:   cols[0],
+			x:      try parseIntField(cols[1]),
+			y:      try parseIntField(cols[2]),
+			rw:     try parseIntField(cols[3]),
+			rh:     try parseIntField(cols[4]),
+			dw:     try parseIntField(cols[5]),
+			dh:     try parseIntField(cols[6]),
+			filter: try parseIntField(cols[7]),
+			file:   cols[8],
+		})
+	}
+	out
+}
+
+func filterOf(k int) resize.Filter {
+	match k {
+	case 0:
+		resize.Nearest
+	case 1:
+		resize.Bilinear
+	case _:
+		resize.CatmullRom
+	}
+}
+
+func sample16(pix []byte, at int, wide bool) int {
+	if wide {
+		return (int(pix[at]) << 8) | int(pix[at+1])
+	}
+	int(pix[at]) * 257
+}
+
+func rgba16(img raster.Image, p int) (int, int, int, int) {
+	let ch = raster.Channels(img.Layout)
+	let sb = raster.SampleBytes(img.Depth)
+	let wide = sb == 2
+	let at = p * ch * sb
+	match img.Layout {
+	case raster.Gray:
+		let v = sample16(img.Pix, at, wide)
+		(v, v, v, 65535)
+	case raster.GrayAlpha:
+		let v = sample16(img.Pix, at, wide)
+		(v, v, v, sample16(img.Pix, at+sb, wide))
+	case raster.RGB:
+		(sample16(img.Pix, at, wide), sample16(img.Pix, at+sb, wide), sample16(img.Pix, at+2*sb, wide), 65535)
+	case raster.RGBA:
+		(sample16(img.Pix, at, wide), sample16(img.Pix, at+sb, wide), sample16(img.Pix, at+2*sb, wide), sample16(img.Pix, at+3*sb, wide))
+	}
+}
+
+func straight(img raster.Image) []int {
+	let mut out = slices.WithCapacity[int](img.Width * img.Height * 4)
+	for p in 0..img.Width*img.Height {
+		let (r, g, b, a) = rgba16(img, p)
+		out = out.Append(r)
+		out = out.Append(g)
+		out = out.Append(b)
+		out = out.Append(a)
+	}
+	out
+}
+
+func premultiplied(img raster.Image) []int {
+	let mut out = slices.WithCapacity[int](img.Width * img.Height * 4)
+	for p in 0..img.Width*img.Height {
+		let (r, g, b, a) = rgba16(img, p)
+		out = out.Append(r * a / 65535)
+		out = out.Append(g * a / 65535)
+		out = out.Append(b * a / 65535)
+		out = out.Append(a)
+	}
+	out
+}
+
+func same16(theirs []byte, ours []int) bool { near16(theirs, ours, 0) }
+
+func near16(theirs []byte, ours []int, tol int) bool {
+	if theirs.Len() != 2*ours.Len() {
+		return false
+	}
+	for i in 0..ours.Len() {
+		let t = (int(theirs[2*i]) << 8) | int(theirs[2*i+1])
+		let d = t - ours[i]
+		if d > tol || d < -tol {
+			return false
+		}
+	}
+	true
+}

@@ -1,0 +1,8 @@
+import fs
+import modelpathsprobe/disk
+import modelpathsprobe/session
+import os
+
+let onDisk = context needs os.TestAmbient {
+	session.Sessions: disk.New(fs.NewTestHost()),
+}

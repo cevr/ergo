@@ -1,0 +1,265 @@
+import github.com/cevr/ergo/modules/board/board
+import maps
+import option
+import slices
+import strings
+import sync
+import testing
+
+// memBook is the store's whole content. Grams indexes the messages by
+// the three-byte pieces of their lowercased texts (every text a message
+// has had): a search word of three bytes or more is in a message only if
+// each of its pieces is, so the shortest list of one of them holds every
+// message the word can match.
+type memBook {
+	State board.State,
+	Logs  Map[string, []board.Event],
+	Grams Map[string, []board.MessageID],
+}
+
+// gramsOf is the distinct three-byte pieces of text, lowercased.
+func gramsOf(text string) []string {
+	let lower = strings.ToLower(text)
+	let n = strings.Bytes(lower).Len()
+	let mut seen = Map[string, bool]{}
+	let mut out = []string{}
+	for i in 0..(n - 2) {
+		let g = strings.Slice(lower, i, i+3)
+		match seen.Get(g) {
+		case option.Some[bool]:
+		case option.None:
+			seen = seen.Put(g, true)
+			out = out.Append(g)
+		}
+	}
+	out
+}
+
+func gramList(grams Map[string, []board.MessageID], g string) []board.MessageID {
+	match grams.Get(g) {
+	case option.Some[[]board.MessageID] as xs:
+		xs.Value
+	case option.None:
+		[]board.MessageID{}
+	}
+}
+
+func indexText(grams Map[string, []board.MessageID], id board.MessageID, text string) Map[string, []board.MessageID] {
+	let mut out = grams
+	for g in gramsOf(text) {
+		out = out.Put(g, gramList(out, g).Append(id))
+	}
+	out
+}
+
+// indexEvents is grams with the texts events post or edit.
+func indexEvents(grams Map[string, []board.MessageID], events []board.Event) Map[string, []board.MessageID] {
+	let mut out = grams
+	for e in events {
+		match e.Payload {
+		case board.MessagePosted as p:
+			out = indexText(out, p.Message.ID, p.Message.Text)
+		case board.MessageEdited as p:
+			out = indexText(out, p.ID, p.Text)
+		case _:
+		}
+	}
+	out
+}
+
+// candidates is Some of the IDs, ascending (an edited message's twice), of the messages
+// that can match words (lowercased): the shortest piece list of its words
+// of three bytes or more; None when every word is shorter.
+func candidates(grams Map[string, []board.MessageID], words []string) option.Option[[]board.MessageID] {
+	let mut best option.Option[[]board.MessageID] = option.None
+	for w in words {
+		let n = strings.Bytes(w).Len()
+		for i in 0..(n - 2) {
+			let xs = gramList(grams, strings.Slice(w, i, i+3))
+			match best {
+			case option.Some[[]board.MessageID] as b:
+				if xs.Len() < b.Value.Len() {
+					best = option.Some[[]board.MessageID]{Value: xs}
+				}
+			case option.None:
+				best = option.Some[[]board.MessageID]{Value: xs}
+			}
+		}
+	}
+	match best {
+	case option.Some[[]board.MessageID] as b:
+		option.Some[[]board.MessageID]{Value: slices.Sort(b.Value)}
+	case option.None:
+		option.None
+	}
+}
+
+// Store is an in-memory provider of board.Store. Every Commit checks the
+// workspace version, appends events, and updates the projected State
+// atomically inside one sync.Modify transition.
+type Store {
+	ref sync.Ref[memBook],
+} implements board.Store
+
+// NewStore returns a fresh memory Store initialized with a default workspace admin.
+func NewStore() Store {
+	let admin = board.Principal{
+		ID:     "google:admin",
+		Kind:   board.Person,
+		Handle: "admin",
+		Email:  "admin@example.com",
+		Name:   "Admin",
+		Role:   board.Admin,
+		State:  board.Active,
+	}
+	NewWithAdmins([]board.Principal{admin}, 0)
+}
+
+// NewWithAdmins returns a fresh memory Store seeded with admins at timestamp now.
+func NewWithAdmins(admins []board.Principal, now board.Timestamp) Store {
+	let init = board.InitialState(admins, now)
+	Store{ref: sync.NewRef(memBook{State: init, Logs: Map[string, []board.Event]{}, Grams: Map[string, []board.MessageID]{}})}
+}
+
+func logOf(b memBook, name string) []board.Event {
+	match b.Logs.Get(name) {
+	case option.Some[[]board.Event] as evts:
+		evts.Value
+	case option.None:
+		[]board.Event{}
+	}
+}
+
+type commitResult = commitOK{Events []board.Event} | commitStale{Actual board.Version}
+
+// Commit atomically checks the workspace version against expected, stamps
+// events as board.Stamp does, appends each to its board's log, and folds them
+// into the projected State.
+func Commit(s Store, expected board.Version, events []board.Event) []board.Event fails board.StalePosition | board.StoreFailed {
+	// Another task's commit may land here, before the version is checked:
+	// CommitLandsNoUpdateOverAnother arms the point to land one.
+	testing.Point("memory.Commit")
+	let res = sync.Modify(s.ref, func(b memBook) (commitResult, memBook) {
+		if expected != b.State.Version {
+			return (commitStale{b.State.Version}, b)
+		}
+		let stamped = board.Stamp(b.State, events)
+		let mut logs = b.Logs
+		for e in stamped {
+			logs = logs.Put(e.Board, logOf(memBook{State: b.State, Logs: logs, Grams: b.Grams}, e.Board).Append(e))
+		}
+		(commitOK{stamped}, memBook{State: board.Fold(b.State, stamped), Logs: logs, Grams: indexEvents(b.Grams, stamped)})
+	})
+	match res {
+	case commitOK as ok:
+		ok.Events
+	case commitStale as st:
+		board.StalePosition{Expected: expected, Actual: st.Actual}
+	}
+}
+
+// CommitLandsNoUpdateOverAnother: two writers decide on one version and
+// the second commits while the first is between reaching Commit and its
+// write (the point memory.Commit): the first is StalePosition, the
+// second's message stays, so no commit that answered is lost under one
+// that checked a version since moved past.
+law CommitLandsNoUpdateOverAnother(text string) {
+	let store = NewWithAdmins(board.SamplePrincipals(), 100)
+	let snap = store.Snapshot() catch {
+	case board.StoreFailed:
+		return false
+	}
+	let postOf = func(t string, now board.Timestamp) []board.Event {
+		board.Decide(snap, board.PostMessage{
+			Caller:         board.SampleAdminCaller(),
+			Board:          board.DefaultBoard,
+			Channel:        "dev",
+			Text:           t,
+			Labels:         Map[string, string]{},
+			NoSync:         false,
+			From:           "",
+			IdempotencyKey: "",
+		}, now) catch {
+		case _:
+			[]board.Event{}
+		}
+	}
+	let mine = postOf("mine \(text.Len())", 200)
+	let theirs = postOf("theirs", 201)
+	let landed = sync.NewRef(false)
+	testing.At("memory.Commit", func() {
+		let _ = store.Commit(snap.Version, theirs) catch {
+		case board.StalePosition | board.StoreFailed:
+			return
+		}
+		landed.Set(true)
+	})
+	let mut stale = false
+	let _ = store.Commit(snap.Version, mine) catch {
+	case board.StalePosition:
+		stale = true
+		[]board.Event{}
+	case board.StoreFailed:
+		[]board.Event{}
+	}
+	let after = store.Snapshot() catch {
+	case board.StoreFailed:
+		return false
+	}
+	mine.Len() > 0 && theirs.Len() > 0 && landed.Get() && stale && after.Messages.Len() == snap.Messages.Len()+1
+}
+
+// ReadEvents returns all committed events for boardName with Seq > after.
+func ReadEvents(s Store, boardName string, after board.Cursor) []board.Event fails board.StoreFailed {
+	let bName = board.ResolveBoard(boardName)
+	let all = logOf(s.ref.Get(), bName)
+	let mut out = []board.Event{}
+	for e in all {
+		if e.Seq > after {
+			out = out.Append(e)
+		}
+	}
+	out
+}
+
+// Snapshot returns the store's current projected domain State.
+func Snapshot(s Store) board.State fails board.StoreFailed { s.ref.Get().State }
+
+// Search returns readable, non-deleted messages matching q up to q.Limit.
+func Search(s Store, q board.SearchQuery) []board.SearchHit fails board.StoreFailed {
+	let book = s.ref.Get()
+	let st = book.State
+	let bName = board.ResolveBoard(q.Board)
+	let gs = match st.Grants.Get(bName) {
+	case option.Some[[]board.Grant] as xs:
+		xs.Value
+	case option.None:
+		[]board.Grant{}
+	}
+	let limit = if q.Limit <= 0 { 50 } else { q.Limit }
+	let ids = match candidates(book.Grams, strings.Fields(strings.ToLower(q.Query))) {
+	case option.Some[[]board.MessageID] as xs:
+		xs.Value
+	case option.None:
+		slices.Sorted(maps.Keys(st.Messages))
+	}
+	let mut hits = []board.SearchHit{}
+	let mut prev = ""
+	for id in ids {
+		if hits.Len() >= limit {
+			break
+		}
+		if id == prev {
+			continue
+		}
+		prev = id
+		match st.Messages.Get(id) {
+		case option.Some[board.Message] as m:
+			if board.MatchesSearchQuery(gs, m.Value, q) {
+				hits = hits.Append(board.SearchHit{Message: m.Value, Snippet: board.Snippet(m.Value.Text)})
+			}
+		case option.None:
+		}
+	}
+	hits
+}

@@ -1,0 +1,14 @@
+func keep(f own func()) bool {
+	true
+}
+
+func apply(f func()) bool {
+	f()
+	true
+}
+
+law Applies(f func()) { apply(f) }
+
+law Keeps(f func()) { keep(f) } // want S108
+
+law Escapes(f own func()) { keep(f) }

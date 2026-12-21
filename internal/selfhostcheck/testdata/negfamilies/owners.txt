@@ -1,0 +1,26 @@
+type $G { $Mk() int }
+type $B { ..$G, ..Closer }
+func $h[T own $B](x T) {
+	let g $G = x
+}
+---
+type $S { $Get() int }
+type $R { id int } implements Closer, $S
+func Close(r $R) {}
+func $Get(r $R) int { r.id }
+let $shared = []$R{$R{id: 1}}
+func $f() {
+	with context { $S: $shared[0] } {
+		let _ = $S.$Get()
+	}
+}
+---
+type $A { $U() int }
+type $K { V int } implements $A, Closer
+func $U(c $K) int { c.V }
+func Close(c $K) {}
+type $R { ..Closer }
+type $F {} implements $R, Closer
+func Close(_ $F) {}
+let $X = context { $R: $F }
+law $L() { with $X { $R.Close(); true } }

@@ -1,0 +1,37 @@
+// Scripted sessions: each script is the keys a person types. `ergo test`
+// runs the laws.
+
+import option
+import tui/keys
+
+// picked is the choice of a run of the script over langs, as text.
+func picked(script []keys.Key) string {
+	match Run(Start(langs), script).Choice {
+	case option.Some[Choice] as c:
+		match c.Value {
+		case Picked as p:
+			"picked " + p.Item
+		case Cancelled:
+			"cancelled"
+		}
+	case option.None:
+		"no choice"
+	}
+}
+
+test ArrowsMoveAndReturnPicks {
+	assert picked([]keys.Key{keys.Down, keys.Down, keys.Return}) == "picked Elixir"
+	assert picked([]keys.Key{keys.Up, keys.Return}) == "picked Gleam"
+	assert picked([]keys.Key{keys.Down, keys.Down, keys.Down, keys.Down, keys.Down, keys.Return}) == "picked Elm"
+	assert picked([]keys.Key{keys.Char{Text: "j"}, keys.Char{Text: "k"}, keys.Char{Text: "j"}, keys.Return}) == "picked ReScript"
+}
+
+test EndingsAndRejects {
+	assert picked([]keys.Key{keys.Char{Text: "q"}}) == "cancelled"
+	assert picked([]keys.Key{keys.Escape}) == "cancelled"
+	assert picked([]keys.Key{keys.Down}) == "no choice"
+	let none = []keys.Key{keys.Char{Text: "/"}, keys.Char{Text: "z"}, keys.Return, keys.Return}
+	let o = Run(Start(langs), none)
+	assert o.Rejected == 1 && o.Choice == option.None
+	assert o.Frames.Len() == 4
+}

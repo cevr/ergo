@@ -1,0 +1,16 @@
+// IncStats is an operation type whose law another type includes.
+type IncStats {
+	IncSize(path string) int,
+}
+
+// IncScans includes IncStats: its law's IncSize is IncStats' operation,
+// not the package function of that name (std/fs Entries and Lstat).
+type IncScans {
+	..IncStats,
+	IncCount(path string) int,
+
+	law IncCountFits(path string) { IncCount(path) <= IncSize(path)+IncCount(path) },
+}
+
+// IncSize is a package function the law does not call.
+func IncSize(n int, path string) int { n + path.Len() }

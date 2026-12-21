@@ -1,0 +1,201 @@
+{
+  "about": "module sqlite's mutants (ORCH-1); each guards WAL/busy_timeout pragmas, BEGIN IMMEDIATE write-lock serialization, SQLite error classification into std sql.Failure, or a COMMIT that fails being reported as a failure.",
+  "mutants": [
+    {
+      "name": "sqlite-unique-not-classified",
+      "origin": "wf10 ORCH-1",
+      "file": "modules/sqlite/sqlite/dialect.ergo",
+      "from": "\tif code == UniqueCode || code == PrimaryKeyCode {\n\t\treturn sql.Unique{Constraint: constraintOf(message)}\n\t}",
+      "to": "\tif false && (code == UniqueCode || code == PrimaryKeyCode) {\n\t\treturn sql.Unique{Constraint: constraintOf(message)}\n\t}",
+      "rule": "SQLITE_CONSTRAINT_UNIQUE (2067) and SQLITE_CONSTRAINT_PRIMARYKEY (1555) classify as sql.Unique: sqlite.ClassifyUniqueCodes.",
+      "anchor": {
+        "tests": [
+          "examples:modules/sqlite"
+        ]
+      },
+      "killers": [
+        "examples:modules/sqlite"
+      ]
+    },
+    {
+      "name": "sqlite-wal-omitted",
+      "origin": "wf10 ORCH-1",
+      "file": "modules/sqlite/sqlite/dsn.ergo",
+      "from": "\tif opts.WAL && !memory {\n\t\tparams = params.Append(\"_pragma=journal_mode(WAL)\")\n\t}",
+      "to": "\tif false && opts.WAL && !memory {\n\t\tparams = params.Append(\"_pragma=journal_mode(WAL)\")\n\t}",
+      "rule": "File-backed SQLite databases configure journal_mode(WAL) when WAL is enabled: sqlite.DefaultFileDSNHasConcurrencyPragmas.",
+      "anchor": {
+        "tests": [
+          "examples:modules/sqlite"
+        ]
+      },
+      "killers": [
+        "examples:modules/sqlite"
+      ]
+    },
+    {
+      "name": "sqlite-busy-timeout-omitted",
+      "origin": "wf10 ORCH-1",
+      "file": "modules/sqlite/sqlite/dsn.ergo",
+      "from": "\tif opts.BusyTimeoutMs > 0 {\n\t\tparams = params.Append(\"_pragma=busy_timeout(\" + strconv.Itoa(opts.BusyTimeoutMs) + \")\")\n\t}",
+      "to": "\tif false && opts.BusyTimeoutMs > 0 {\n\t\tparams = params.Append(\"_pragma=busy_timeout(\" + strconv.Itoa(opts.BusyTimeoutMs) + \")\")\n\t}",
+      "rule": "SQLite connections configure busy_timeout before journal_mode so concurrent writers wait cleanly: sqlite.DefaultFileDSNHasConcurrencyPragmas.",
+      "anchor": {
+        "tests": [
+          "examples:modules/sqlite"
+        ]
+      },
+      "killers": [
+        "examples:modules/sqlite"
+      ]
+    },
+    {
+      "name": "sqlite-driver-begin-deferred",
+      "origin": "wf10 ORCH-1",
+      "file": "modules/sqlite/driver/driver.go",
+      "from": "func (d *DB) BeginImmediate(ctx context.Context) (int64, error) {\n\ttx, err := d.db.BeginTx(ctx, nil)",
+      "to": "func (d *DB) BeginImmediate(ctx context.Context) (int64, error) {\n\ttx, err := d.db.BeginTx(ctx, &dbsql.TxOptions{ReadOnly: true})",
+      "rule": "BeginImmediate acquires SQLite's write lock up front instead of starting a deferred transaction: driver TestBeginImmediateAcquiresLockUpFront.",
+      "anchor": {
+        "tests": [
+          "examples:modules/sqlite"
+        ]
+      },
+      "killers": [
+        "examples:modules/sqlite"
+      ]
+    },
+    {
+      "name": "sqlite-actorstore-lease-fence-bypassed",
+      "origin": "P3-STD-ACTOR-DURABLE-SUPERVISION",
+      "file": "modules/sqlite/actorstore/actorstore.ergo",
+      "decl": "SaveTransitionWith",
+      "from": "\t\t\tif observed != lease.Epoch {\n\t\t\t\treturn actor.StaleLease{Expected: lease.Epoch, Observed: observed}\n\t\t\t}",
+      "to": "\t\t\tif false && observed != lease.Epoch {\n\t\t\t\treturn actor.StaleLease{Expected: lease.Epoch, Observed: observed}\n\t\t\t}",
+      "rule": "SaveTransitionWith rejects writes from stale leased incarnations with actor.StaleLease inside BEGIN IMMEDIATE.",
+      "anchor": {
+        "tests": [
+          "examples:modules/sqlite"
+        ]
+      },
+      "killers": [
+        "examples:modules/sqlite"
+      ]
+    },
+    {
+      "name": "sqlite-actorstore-acquire-reuses-epoch",
+      "origin": "P3-STD-ACTOR-DURABLE-SUPERVISION",
+      "file": "modules/sqlite/actorstore/actorstore.ergo",
+      "decl": "AcquireLease",
+      "from": "\t\t\tlet next = extractInt64(rows[0].Values[0]) + 1",
+      "to": "\t\t\tlet next = extractInt64(rows[0].Values[0])",
+      "rule": "AcquireLease monotonically advances the lease epoch so prior writers are fenced.",
+      "anchor": {
+        "tests": [
+          "examples:modules/sqlite"
+        ]
+      },
+      "killers": [
+        "examples:modules/sqlite"
+      ]
+    },
+    {
+      "name": "sqlite-actorstore-timer-resets-on-recovery",
+      "origin": "P3-STD-ACTOR-DURABLE-SUPERVISION",
+      "file": "modules/sqlite/actorstore/actorstore.ergo",
+      "decl": "prepareSQLiteHooks",
+      "from": "\t\t\tif activeAnchor.Active {\n\t\t\t\tpendingDelayRef.Set(option.Some[duration]{Value: actor.RemainingDelay(activeAnchor)})\n\t\t\t}",
+      "to": "\t\t\tif false && activeAnchor.Active {\n\t\t\t\tpendingDelayRef.Set(option.Some[duration]{Value: actor.RemainingDelay(activeAnchor)})\n\t\t\t}",
+      "rule": "prepareSQLiteHooks restores RemainingDelay from the persisted TimerAnchor across crashes and server upgrades.",
+      "anchor": {
+        "tests": [
+          "examples:modules/sqlite"
+        ]
+      },
+      "killers": [
+        "examples:modules/sqlite"
+      ]
+    },
+    {
+      "name": "sqlite-actorstore-pending-returns-acked",
+      "origin": "P3-STD-ACTOR-DURABLE-SUPERVISION",
+      "file": "modules/sqlite/actorstore/actorstore.ergo",
+      "decl": "PendingOutbox",
+      "from": "\tlet rows = try db.Query(\"SELECT seq, actor_id, epoch, payload FROM actor_outbox WHERE actor_id = ? AND acked = 0 ORDER BY seq ASC\", []sql.Value{sql.Text{S: actorID}})",
+      "to": "\tlet rows = try db.Query(\"SELECT seq, actor_id, epoch, payload FROM actor_outbox WHERE actor_id = ? ORDER BY seq ASC\", []sql.Value{sql.Text{S: actorID}})",
+      "rule": "PendingOutbox returns only unacknowledged outbox rows.",
+      "anchor": {
+        "tests": [
+          "examples:modules/sqlite"
+        ]
+      },
+      "killers": [
+        "examples:modules/sqlite"
+      ]
+    },
+    {
+      "name": "sqlite-failed-commit-failure-swallowed",
+      "origin": "wf10 W-SQLITE-FAILED-COMMIT-ENDS-THE-TRANSACTION",
+      "file": "modules/sqlite/driver/driver.go",
+      "from": "\tif err := tx.Commit(); err != nil {\n\t\treturn wrapError(err)\n\t}\n\treturn nil",
+      "to": "\t_ = tx.Commit()\n\treturn nil",
+      "rule": "A COMMIT that fails is the transaction's failure: the provider reports it to the caller, and since database/sql and SQLite end the transaction on that failure, the next Begin succeeds and the failed transaction's row is gone. sqlitetest law FailedCommitLeavesNoTransaction.",
+      "anchor": {
+        "tests": [
+          "modules/sqlite/sqlitetest:law:failedCommitChecks.FailedCommitLeavesNoTransaction"
+        ]
+      },
+      "killers": [
+        "modules/sqlite/sqlitetest:law:failedCommitChecks.FailedCommitLeavesNoTransaction"
+      ]
+    },
+    {
+      "name": "sqlite-held-journal-kept",
+      "origin": "wf10 MODULES-SQLITE-FILES-USE-STD-FS-ROOT-NOT-GO-OS",
+      "file": "modules/sqlite/sqlite/held.ergo",
+      "from": "\tfor f in []string{name, name + \"-wal\", name + \"-shm\", name + \"-journal\"} {",
+      "to": "\tfor f in []string{name, name + \"-wal\", name + \"-shm\"} {",
+      "rule": "HeldFiles.RemoveDatabase removes all four names of a database (name, -wal, -shm, -journal): sqlite law HeldFilesRemoveBelowTheirRoot.",
+      "anchor": {
+        "tests": [
+          "modules/sqlite/sqlite:law:heldFilesChecks.HeldFilesRemoveBelowTheirRoot"
+        ]
+      },
+      "killers": [
+        "modules/sqlite/sqlite:law:heldFilesChecks.HeldFilesRemoveBelowTheirRoot"
+      ]
+    },
+    {
+      "name": "sqlite-held-missing-on-any-failure",
+      "origin": "wf10 MODULES-SQLITE-FILES-USE-STD-FS-ROOT-NOT-GO-OS",
+      "file": "modules/sqlite/sqlite/held.ergo",
+      "from": "\tcase fs.NotFound:\n\t\treturn true\n\tcase fs.Denied, fs.Failed, fs.Escapes:\n\t\treturn false",
+      "to": "\tcase fs.NotFound:\n\t\treturn true\n\tcase fs.Denied, fs.Failed, fs.Escapes:\n\t\treturn true",
+      "rule": "HeldFiles.TempDirMissing is true only for a look-up that fails NotFound, false for any other failure (a file taken as a folder, a path out of the folder): sqlite law HeldFilesRemoveBelowTheirRoot.",
+      "anchor": {
+        "tests": [
+          "modules/sqlite/sqlite:law:heldFilesChecks.HeldFilesRemoveBelowTheirRoot"
+        ]
+      },
+      "killers": [
+        "modules/sqlite/sqlite:law:heldFilesChecks.HeldFilesRemoveBelowTheirRoot"
+      ]
+    },
+    {
+      "name": "sqlite-held-tempdir-not-removed",
+      "origin": "wf10 MODULES-SQLITE-FILES-USE-STD-FS-ROOT-NOT-GO-OS",
+      "file": "modules/sqlite/sqlite/held.ergo",
+      "from": "\th.removes.RemoveAll(dir) catch {",
+      "to": "\th.removes.RemoveAll(dir + \"/none\") catch {",
+      "rule": "HeldFiles.RemoveTempDir removes the folder and everything below it: sqlite law HeldFilesRemoveBelowTheirRoot.",
+      "anchor": {
+        "tests": [
+          "modules/sqlite/sqlite:law:heldFilesChecks.HeldFilesRemoveBelowTheirRoot"
+        ]
+      },
+      "killers": [
+        "modules/sqlite/sqlite:law:heldFilesChecks.HeldFilesRemoveBelowTheirRoot"
+      ]
+    }
+  ]
+}

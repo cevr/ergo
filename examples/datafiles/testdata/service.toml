@@ -1,0 +1,16 @@
+# The service this deploy ships.
+name = "relay"
+region = "eu-west"
+replicas = 3
+
+[image]
+repo = "registry.example/relay"
+tag = "1.4.2"
+
+[[ports]]
+name = "http"
+port = 8080
+
+[[ports]]
+name = "metrics"
+port = 9100

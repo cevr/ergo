@@ -1,0 +1,105 @@
+{
+  "about": "The actor mailbox and activation protocol model (wf10 NB-5A r4, compiler/nativert/actor.c): each mutant removes one rule of the design and a Design law refutes it.",
+  "mutants": [
+    {
+      "name": "mailbox-idle-without-recheck",
+      "origin": "wf10 NB-5A (not-run-crunch)",
+      "file": "models/mailbox/mailbox.ergo",
+      "decl": "run",
+      "from": "\t\tif fault == LostWakeFault {\n",
+      "to": "\t\tif true {\n",
+      "rule": "A runner that stored Idle looks at the inbox once more; a send between its empty look and the store is otherwise never stepped (a lost wake).",
+      "killers": ["models/mailbox:law:Design.Settles"]
+    },
+    {
+      "name": "mailbox-activate-without-cas",
+      "origin": "wf10 NB-5A (not-run-crunch)",
+      "file": "models/mailbox/mailbox.ergo",
+      "decl": "send",
+      "from": "\tif fault == DoubleDeliveryFault {\n",
+      "to": "\tif true {\n",
+      "rule": "Only the winner of Idle to Scheduled starts a runner; a send that starts one whenever the actor lives gives the inbox two consumers.",
+      "killers": ["models/mailbox:law:Design.OneConsumer", "models/mailbox:law:Design.NoDuplicate"]
+    },
+    {
+      "name": "mailbox-take-keeps-head",
+      "origin": "wf10 NB-5A (not-run-crunch)",
+      "file": "models/mailbox/mailbox.ergo",
+      "decl": "run",
+      "from": "{ rest(w.Mail) } else { w.Mail }",
+      "to": "{ w.Mail } else { w.Mail }",
+      "rule": "A delivered message leaves the inbox; else it is delivered again.",
+      "killers": ["models/mailbox:law:Design.NoDuplicate"]
+    },
+    {
+      "name": "mailbox-end-skips-gate",
+      "origin": "wf10 NB-5A (not-run-crunch)",
+      "file": "models/mailbox/mailbox.ergo",
+      "decl": "run",
+      "from": "\t\tif w.Gate != 0 {\n",
+      "to": "\t\tif false {\n",
+      "rule": "The end waits for the senders inside the gate before it drops the inbox; a sender that links after the drop leaves an accepted message that is never stepped or dropped.",
+      "killers": ["models/mailbox:law:Design.Settles"]
+    },
+    {
+      "name": "mailbox-closed-gate-admits",
+      "origin": "wf10 NB-5A (not-run-crunch)",
+      "file": "models/mailbox/mailbox.ergo",
+      "decl": "send",
+      "from": "\t\tif w.Closed {\n",
+      "to": "\t\tif false {\n",
+      "rule": "A send into a closed gate fails Stopped (Actor.Send); admitted, its message reaches a dead actor's inbox and is never stepped or dropped.",
+      "killers": ["models/mailbox:law:Design.Settles"]
+    },
+    {
+      "name": "mailbox-end-keeps-queue",
+      "origin": "wf10 NB-5A (not-run-crunch)",
+      "file": "models/mailbox/mailbox.ergo",
+      "decl": "run",
+      "from": "Dropped: concat(w.Dropped, w.Mail), Mail: []int{}",
+      "to": "Dropped: w.Dropped, Mail: []int{}",
+      "rule": "The end drops each queued message once (Actor.Stop drops what is queued); a message the end forgets is accepted and never settled.",
+      "killers": ["models/mailbox:law:Design.Settles"]
+    },
+    {
+      "name": "mailbox-watch-outside-lock",
+      "origin": "wf10 NB-5A (not-run-crunch)",
+      "file": "models/mailbox/mailbox.ergo",
+      "decl": "watch",
+      "from": "\tif fault == MonitorTwiceFault {\n\t\tif w.WPc == 0 {\n",
+      "to": "\tif true {\n\t\tif w.WPc == 0 {\n",
+      "rule": "A monitor registers and looks for the death in one step under the actor's lock; in two steps the end and the monitor both report it.",
+      "killers": ["models/mailbox:law:Design.MonitorOnce"]
+    },
+    {
+      "name": "admission-fast-path-ignores-queue",
+      "origin": "wf10 NB-5A (not-run-crunch)",
+      "file": "models/mailbox/admission.ergo",
+      "decl": "admSend",
+      "from": "\t\tif barging || len(w.Queue) == 0 {\n",
+      "to": "\t\tif true {\n",
+      "rule": "A sender takes a free slot by itself only while nobody waits; one that swaps the count past a queued sender is served before it.",
+      "killers": ["models/mailbox:law:Admission.FirstComeFirstServed"]
+    },
+    {
+      "name": "admission-lock-path-ignores-queue",
+      "origin": "wf10 NB-5A (not-run-crunch)",
+      "file": "models/mailbox/admission.ergo",
+      "decl": "admSend",
+      "from": "\t\tif len(w.Queue) == 0 && w.Count < AdmCap {\n",
+      "to": "\t\tif w.Count < AdmCap {\n",
+      "rule": "Under the lock a sender takes a free slot only when the queue is empty; else it joins the queue's tail.",
+      "killers": ["models/mailbox:law:Admission.FirstComeFirstServed"]
+    },
+    {
+      "name": "admission-recheck-without-grant",
+      "origin": "wf10 NB-5A (not-run-crunch)",
+      "file": "models/mailbox/admission.ergo",
+      "decl": "admRun",
+      "from": "\t\tif len(w.Queue) > 0 && w.Count < AdmCap {\n",
+      "to": "\t\tif false {\n",
+      "rule": "A runner that lowered the count looks again for a sender that queued in between and hands it the slot; without the look that sender is never woken.",
+      "killers": ["models/mailbox:law:Admission.AllAdmitted"]
+    }
+  ]
+}

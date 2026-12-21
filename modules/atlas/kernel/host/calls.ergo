@@ -1,0 +1,40 @@
+import github.com/cevr/ergo/modules/atlas/kernel
+import github.com/cevr/ergo/modules/atlas/kernel/worker
+import json
+import option
+import sync
+
+// ScriptedCalls is a call host for the laws, by the tool a call names: a
+// call of "slow" goes on as handle "h-<call>", one of "fail" fails with
+// "failed <call>", and any other is answered with its tool's name and its
+// arguments' JSON text. It answers each call of a cell once (by session,
+// cell and call). No binary binds it.
+type ScriptedCalls {
+	answered sync.Ref[Map[string, bool]],
+} implements kernel.CallHost
+
+// NewScriptedCalls is a scripted call host that has answered no call.
+func NewScriptedCalls() ScriptedCalls {
+	ScriptedCalls{answered: sync.NewRef(Map[string, bool]{})}
+}
+
+// Answer answers call by its tool's name, once.
+func Answer(h ScriptedCalls, req kernel.EvalRequest, call string, name string, args json.Value) kernel.CallAnswer {
+	let key = string(req.SessionID) + "/" + req.CellID + "/" + call
+	match h.answered.Get().Get(key) {
+	case option.Some[bool]:
+		return kernel.AnsweredBefore(call)
+	case option.None:
+	}
+	h.answered.Set(h.answered.Get().Put(key, true))
+	if name == "slow" {
+		return kernel.Held{Handle: "h-" + call}
+	}
+	if name == "fail" {
+		return kernel.Failed{Message: "failed " + call}
+	}
+	kernel.Answered{Value: json.Str{Value: name + " " + worker.Raw(args)}}
+}
+
+// onScriptedCalls runs the call host's laws on a fresh scripted call host.
+let onScriptedCalls = context { kernel.CallHost: NewScriptedCalls() }

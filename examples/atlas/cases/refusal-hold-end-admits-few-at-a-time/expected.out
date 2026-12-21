@@ -1,0 +1,14 @@
+five starts wait on one hold; admit rate: 2 per event
+holds: 1
+hold: model claude-opus-4-1 on login L1 until 1764145260000
+held: s1, s2, s3, s4, s5
+admit event at 1764145230000: none
+admit event at 1764145270000: s1, s2
+s1 resumed on claude-opus-4-1
+s2 resumed on claude-opus-4-1
+admit event at 1764145270000: s3, s4
+s3 resumed on claude-opus-4-1
+s4 resumed on claude-opus-4-1
+admit event at 1764145270000: s5
+s5 resumed on claude-opus-4-1
+admit events after the hold ended: 3; held: none

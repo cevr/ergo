@@ -1,0 +1,372 @@
+// CSV and TSV are content mappers of comma- and tab-separated tables: the
+// first row names the fields, each later row is a record of datafileText values,
+// and the whole file is a datafileList of Objects emitted by datafileEmit as a slice of
+// one record type (content-mappers.md, Data files). The rows are read by
+// std csv's ReadAllWith, the header's field names keep their order, and a
+// row whose field count differs from the header's is one Error at the
+// row's first byte in Motherload's words.
+
+import content
+import csv
+import strconv
+import strings
+
+// CSV is the content mapper of a .csv file, for an ergo.mod line
+// "map *.csv datafile.CSV": the file read with csv.ReadAllWith and a
+// comma into a datafileTree, then emitted by datafileEmit. A syntax error is one Error
+// at the reader's line and column, a row of another field count than the
+// header's one Error at its first byte, and a file with no header row or
+// an empty header name one Error too (content-mappers.md, Data files 6).
+func CSV(input content.ContentInput) content.MappedErgo {
+	csvMap(input, byte(','), "CSV")
+}
+
+// TSV is the content mapper of a .tsv file, for "map *.tsv
+// datafile.TSV": the same mapping as CSV with a tab as the delimiter.
+func TSV(input content.ContentInput) content.MappedErgo {
+	csvMap(input, byte('\t'), "TSV")
+}
+
+// csvMap is CSV and TSV's shared mapping with delim and format name.
+func csvMap(input content.ContentInput, delim byte, format string) content.MappedErgo {
+	let skip = csvMark(input.Bytes)
+	let text = input.Bytes.Text()[skip:]
+	let rows = csv.ReadAllWith(text, delim) catch {
+	case csv.BadDelimiter:
+		return csvFailed(input.Bytes, skip, "invalid "+format+" delimiter")
+	case csv.ParseError as e:
+		if e.Reason == "wrong number of fields" {
+			return csvWidthFailed(input.Bytes, text, skip, delim, e)
+		}
+		let at = skip + csvOffset(text, e.Line, e.Column)
+		let message = "not " + format + " at line " + strconv.Itoa(e.Line) + ", column " + strconv.Itoa(e.Column) + ": " + e.Reason
+		return csvFailed(input.Bytes, at, message)
+	}
+	if rows.Len() == 0 {
+		return csvFailed(input.Bytes, skip, "The file has no header row.")
+	}
+	let header = rows[0]
+	let headerAt = skip + csvFirstRowStart(text)
+	for i, name in header {
+		if name == "" {
+			return csvFailed(input.Bytes, headerAt, "Column "+strconv.Itoa(i+1)+" of the header has no name.")
+		}
+	}
+	let mut items = []datafileTree{}
+	for r in 1..rows.Len() {
+		let row = rows[r]
+		let mut members = []datafileMember{}
+		for i, key in header {
+			let cell = if i < row.Len() { row[i] } else { "" }
+			members = members.Append(datafileMember{Key: key, Value: datafileText{Value: cell}})
+		}
+		items = items.Append(datafileObject{Members: members})
+	}
+	let mapped = emitTree(input.Target, datafileList{Items: items}, func(key string) content.SourceSpan {
+		let at = strings.Index(text, key)
+		if at < 0 {
+			return content.NewSpan(uint32(0), uint32(0))
+		}
+		content.NewSpan(uint32(skip+at), uint32(skip+at+key.Len()))
+	})
+	let mut entries = []content.SpanMapping{}
+	for e in mapped.Spans.Entries {
+		entries = entries.Append(content.SpanMapping{..e, Source: content.NewSpan(uint32(0), uint32(input.Bytes.Len()))})
+	}
+	content.MappedErgo{..mapped, Spans: content.SourceSpanMap{Entries: entries}}
+}
+
+// csvMark is the length of the UTF-8 byte order mark that starts bs: 3,
+// or 0 when there is none.
+func csvMark(bs []byte) int {
+	if bs.Len() >= 3 && bs[0] == byte(0xef) && bs[1] == byte(0xbb) && bs[2] == byte(0xbf) { 3 } else { 0 }
+}
+
+// csvFailed is the mapping of a file the mapper refused at byte at, with
+// message: one Error a byte long (empty at the end of the file).
+func csvFailed(bs []byte, at int, message string) content.MappedErgo {
+	let start = if at < 0 { 0 } else if at > bs.Len() { bs.Len() } else { at }
+	let end = if start < bs.Len() { start + 1 } else { start }
+	let diag = content.ErrorDiag(uint32(start), uint32(end), "datafile-syntax", message, "")
+	content.MappedErgo{Source: "", Spans: content.SourceSpanMap{Entries: []content.SpanMapping{}}, Diags: []content.MapperDiag{diag}, Digest: []byte{}}
+}
+
+// csvOffset is the byte offset in text of a reader's line and column,
+// both counting from 1.
+func csvOffset(text string, line int, col int) int {
+	let mut at = 0
+	let mut l = 1
+	for l < line && at < text.Len() {
+		if text[at] == byte('\n') {
+			l = l + 1
+		}
+		at = at + 1
+	}
+	let mut c = 1
+	for c < col && at < text.Len() && text[at] != byte('\n') {
+		at = at + 1
+		c = c + 1
+	}
+	at
+}
+
+// csvLineStart is the byte offset where line (from 1) starts in text.
+func csvLineStart(text string, line int) int {
+	let mut at = 0
+	let mut l = 1
+	for l < line && at < text.Len() {
+		if text[at] == byte('\n') {
+			l = l + 1
+		}
+		at = at + 1
+	}
+	at
+}
+
+// csvFirstRowStart is the byte offset of the first non-blank line of
+// text, as the reader skips blank lines before a record.
+func csvFirstRowStart(text string) int {
+	let mut at = 0
+	for at < text.Len() {
+		let mut end = at
+		for end < text.Len() && text[end] != byte('\n') {
+			end = end + 1
+		}
+		let mut content = end
+		if content > at && text[content-1] == byte('\r') {
+			content = content - 1
+		}
+		if content == at {
+			if end < text.Len() {
+				at = end + 1
+			} else {
+				return end
+			}
+		} else {
+			return at
+		}
+	}
+	at
+}
+
+// csvRowFieldCount counts the fields of the record starting at start in
+// text, reading delim and quotes as the reader does.
+func csvRowFieldCount(text string, start int, delim byte) int {
+	let mut i = start
+	let mut fields = 1
+	let mut atStart = true
+	let mut quoted = false
+	for i < text.Len() {
+		let c = text[i]
+		if quoted {
+			if c == byte('"') {
+				if i+1 < text.Len() && text[i+1] == byte('"') {
+					i = i + 2
+				} else {
+					quoted = false
+					i = i + 1
+				}
+			} else {
+				i = i + 1
+			}
+		} else if atStart && c == byte('"') {
+			quoted = true
+			atStart = false
+			i = i + 1
+		} else if c == delim {
+			fields = fields + 1
+			atStart = true
+			i = i + 1
+		} else if c == byte('\n') {
+			break
+		} else {
+			atStart = false
+			i = i + 1
+		}
+	}
+	fields
+}
+
+// csvWidthFailed is the Error of a row whose field count differs from
+// the header's: at the row's first byte, naming both counts.
+func csvWidthFailed(bs []byte, text string, skip int, delim byte, e csv.ParseError) content.MappedErgo {
+	let rowAt = csvLineStart(text, e.Line)
+	let width = csvHeaderWidth(text, rowAt, delim)
+	let count = csvRowFieldCount(text, rowAt, delim)
+	let noun = if count == 1 { "field" } else { "fields" }
+	let message = "This row has " + strconv.Itoa(count) + " " + noun + "; the header has " + strconv.Itoa(width) + "."
+	csvFailed(bs, skip+rowAt, message)
+}
+
+// csvHeaderWidth is the field count of the header row before rowAt.
+func csvHeaderWidth(text string, rowAt int, delim byte) int {
+	let prefix = strings.Slice(text, 0, rowAt)
+	let rows = csv.ReadAllWith(prefix, delim) catch {
+	case csv.ParseError:
+		[][]string{}
+	case csv.BadDelimiter:
+		[][]string{}
+	}
+	if rows.Len() > 0 {
+		return rows[0].Len()
+	}
+	csvRowFieldCount(text, csvFirstRowStart(text), delim)
+}
+
+// CSVReportsRowFieldCountAtItsFirstByte: a row with three fields under a
+// two-column header is one Error at the row's first byte, with Motherload's
+// words and the reader's line and column in the message.
+law CSVReportsRowFieldCountAtItsFirstByte() {
+	let input = csvInput("drawn", "name,age\nAda,42\nGrace,42,extra\n", "csv")
+	let mapped = CSV(input)
+		mapped.Source == "" && mapped.Diags.Len() == 1 &&
+		mapped.Diags[0].Code == "datafile-syntax" &&
+		mapped.Diags[0].Message == "This row has 3 fields; the header has 2." &&
+		mapped.Diags[0].Span == content.NewSpan(uint32(16), uint32(17))
+}
+
+// csvNames is the header names the laws draw from: distinct and nonempty.
+let csvNames = []string{"name", "email", "port", "host-name", "a b", "x", "2fa"}
+
+// csvDistinct maps drawn keys to distinct nonempty header names.
+func csvDistinct(keys []uint8, pick int) []string {
+	let mut out = []string{}
+	for k in keys {
+		let name = csvNames[int(k)%csvNames.Len()]
+		if !csvHas(out, name) {
+			out = out.Append(name)
+		}
+	}
+	if out.Len() == 0 {
+		out = out.Append(csvNames[((pick%csvNames.Len())+csvNames.Len())%csvNames.Len()])
+	}
+	out
+}
+
+// csvHas is whether names holds name.
+func csvHas(names []string, name string) bool {
+	for s in names {
+		if s == name {
+			return true
+		}
+	}
+	false
+}
+
+// csvTable is the drawn header followed by rows of that width.
+func csvTable(header []string, rows [][]string) [][]string {
+	let mut out = [][]string{header}
+	for row in rows {
+		let mut next = []string{}
+		for i in 0..header.Len() {
+			let cell = if i < row.Len() { row[i] } else { "" }
+			next = next.Append(cell)
+		}
+		out = out.Append(next)
+	}
+	out
+}
+
+// csvQuoteJSON is s as a JSON string, quotes included, with control
+// bytes escaped.
+func csvQuoteJSON(s string) string {
+	let mut out = []byte{byte('"')}
+	for i in 0..s.Len() {
+		let c = s[i]
+		if c == byte('"') {
+			out = out.AppendString("\\\"")
+		} else if c == byte('\\') {
+			out = out.AppendString("\\\\")
+		} else if c == byte('\b') {
+			out = out.AppendString("\\b")
+		} else if c == byte('\f') {
+			out = out.AppendString("\\f")
+		} else if c == byte('\n') {
+			out = out.AppendString("\\n")
+		} else if c == byte('\r') {
+			out = out.AppendString("\\r")
+		} else if c == byte('\t') {
+			out = out.AppendString("\\t")
+		} else if c < byte(0x20) {
+			let hi = int(c) / 16
+			let lo = int(c) % 16
+			out = out.AppendString("\\u00")
+			out = out.AppendString(csvHex(hi))
+			out = out.AppendString(csvHex(lo))
+		} else {
+			out = out.Append(c)
+		}
+	}
+	out = out.Append(byte('"'))
+	out.Text()
+}
+
+// csvHex is one lower-case hexadecimal digit for n 0..15.
+func csvHex(n int) string {
+	let digits = "0123456789abcdef"
+	digits.Slice(n, n+1)
+}
+
+// csvJSONTable is table as a JSON list of objects with the header's keys.
+func csvJSONTable(header []string, rows [][]string) string {
+	let mut b = strings.NewBuilder()
+	b.WriteString("[")
+	for r, row in rows {
+		if r > 0 {
+			b.WriteString(",")
+		}
+		b.WriteString("{")
+		for i, key in header {
+			if i > 0 {
+				b.WriteString(",")
+			}
+			b.WriteString(csvQuoteJSON(key))
+			b.WriteString(":")
+			let cell = if i < row.Len() { row[i] } else { "" }
+			b.WriteString(csvQuoteJSON(cell))
+		}
+		b.WriteString("}")
+	}
+	b.WriteString("]")
+	b.String()
+}
+
+// csvInput is a ContentInput of format for bytes, named drawn.
+func csvInput(target string, text string, format string) content.ContentInput {
+	content.ContentInput{
+		Target:     target,
+		Origin:     content.FileAsset{Path: "drawn." + format, Package: "drawn"},
+		MediaKind:  format,
+		Bytes:      text.Bytes(),
+		Companions: []content.CompanionAsset{},
+	}
+}
+
+// CSVMapsAsTheJSONListOfItsRecords: for a drawn table with a distinct
+// nonempty header and rows of its width, datafile.CSV of the text
+// csv.Format writes and datafile.JSON of the JSON list of its records
+// give the same Source.
+law CSVMapsAsTheJSONListOfItsRecords(keys []uint8, rows [][]string, pick int) {
+	let header = csvDistinct(keys, pick)
+	let body = csvTable(header, rows)
+	let csvText = csv.Format(body)
+	let jsonText = csvJSONTable(header, body.Slice(1, body.Len()))
+	let fromCSV = CSV(csvInput("drawn", csvText, "csv"))
+	let fromJSON = JSON(csvInput("drawn", jsonText, "json"))
+	fromCSV.Diags.Len() == 0 && fromJSON.Diags.Len() == 0 && fromCSV.Source == fromJSON.Source
+}
+
+// TSVMapsAsCSVWithTabs: the same table written with tabs (csv.FormatWith)
+// maps by datafile.TSV to the Source datafile.CSV gives it with commas.
+law TSVMapsAsCSVWithTabs(keys []uint8, rows [][]string, pick int) {
+	let header = csvDistinct(keys, pick)
+	let table = csvTable(header, rows)
+	let csvText = csv.Format(table)
+	let tsvText = csv.FormatWith(table, byte('\t')) catch {
+	case csv.BadDelimiter:
+		return false
+	}
+	let fromCSV = CSV(csvInput("drawn", csvText, "csv"))
+	let fromTSV = TSV(csvInput("drawn", tsvText, "tsv"))
+	fromCSV.Diags.Len() == 0 && fromTSV.Diags.Len() == 0 && fromCSV.Source == fromTSV.Source
+}

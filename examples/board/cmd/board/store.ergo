@@ -1,0 +1,63 @@
+import boardsqlite github.com/cevr/ergo/modules/board/sqlite
+import github.com/cevr/ergo/modules/board/board
+import github.com/cevr/ergo/modules/sqlite/sqlite
+import os
+import sql
+
+type openStore {
+	Store boardsqlite.Store,
+	raw   sqlite.DB,
+} implements Closer
+
+func Close(s openStore) needs go.Foreign {
+	boardsqlite.Close(s.raw) catch { case board.StoreFailed: }
+}
+
+func openBoardStore(dbPath string, admins []board.Principal, initNow int) openStore fails os.Exit needs go.Foreign {
+	let (store, raw) = boardsqlite.OpenWithAdmins(dbPath, admins, initNow) catch {
+	case board.StoreFailed as e:
+		return os.Exit{Code: 1, Message: "board serve: open store failed: \(e.Reason)"}
+	}
+	openStore{Store: store, raw: raw}
+}
+
+func runStoreScope(store boardsqlite.Store, raw sqlite.DB, fail bool) fails os.Exit needs go.Foreign {
+	let h = openStore{Store: store, raw: raw}
+	let _ = h.Store
+	if fail {
+		return os.Exit{Code: 1, Message: "stop"}
+	}
+}
+
+func dbIsClosed(raw sqlite.DB) bool needs go.Foreign {
+	let _ = raw.Query("SELECT 1", []sql.Value{}) catch {
+	case sql.Closed:
+		return true
+	case sql.Unique | sql.Serialization | sql.Deadlock | sql.Timeout | sql.Other:
+		return false
+	}
+	false
+}
+
+type storeLifecycle {
+	OpenAndRun(fail bool) bool,
+
+	// StoreIsClosedOnBothPaths proves openStore releases its SQLite pool on both
+	// normal return and error exit of the owning scope.
+	law StoreIsClosedOnBothPaths() {
+		OpenAndRun(false) && OpenAndRun(true)
+	},
+}
+
+type liveStoreLifecycle {} implements storeLifecycle
+
+func OpenAndRun(_ liveStoreLifecycle, fail bool) bool needs go.Foreign {
+	let admins = []board.Principal{board.SampleAdmin()}
+	let (st, raw) = boardsqlite.OpenWithAdmins(":memory:", admins, 0) catch { case board.StoreFailed: return false }
+	let mut failed = false
+	runStoreScope(st, raw, fail) catch { case os.Exit: failed = true }
+	if failed != fail {
+		return false
+	}
+	dbIsClosed(raw)
+}

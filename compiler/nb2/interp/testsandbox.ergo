@@ -1,0 +1,166 @@
+// The test folder's sandbox on the interpreter's host (rows.md, Test's
+// ambient 5; the Go route's runtime/v1/exec exec_sandbox_linux.go): a
+// command of a run in a test folder runs in the sandbox of the folder,
+// through std exec's Host narrowed to it (exec.Confine of the Host the
+// law runner holds; NewTestHost is the same Host at the case's folder):
+// new user and mount namespaces in which every mount is read-only but the
+// folder, and no capability. A
+// host that gives no user namespace fails the command with the sandbox's
+// own reason (kind 5); a command never runs unconfined.
+
+import exec
+import fs
+import option
+import strings
+
+// testsandboxPrefix starts the reason of the sandbox's own failure
+// (runtime/v1/exec sandboxReason; std exec's sandboxReason).
+let testsandboxPrefix = "the test's folder sandbox: "
+
+// testsandboxNoHost is the refusal of a command in a test folder of a run
+// given no Host to confine (CallHostIn's sandbox none): a command never
+// runs unconfined.
+let testsandboxNoHost = "a command in a test folder runs only in the folder sandbox, and this run holds no exec.Host to confine to it"
+
+// testsandboxRun performs op, ergo_exec_run or ergo_exec_run_in (whose
+// root testfolderGate confined to the folder), of args at its tape text
+// at in a run in the test folder folder: the command runs in the sandbox
+// of ergo_exec_run_in's root, or of the folder for a bare ergo_exec_run,
+// as the Host sandbox narrowed to it (exec.Confine), answered as
+// ergo_exec_run_in answers (testsandboxAnswer). With no sandbox it is
+// refused.
+func testsandboxRun(folder string, sandbox option.Option[exec.Host], op string, args []V, at string) HostOp {
+	let none = HostOp{Op: op, Args: at, Ints: []int{0, 0, 0}, Str: "", Strs: []string{"", ""}}
+	let held = match sandbox {
+	case option.Some as s:
+		s.Value
+	case option.None:
+		return HostOp{Op: testfolderRefusedOp, Args: at, Ints: []int{}, Str: testsandboxNoHost, Strs: []string{}}
+	}
+	let root = if op == "ergo_exec_run_in" { args[0].S } else { folder }
+	let h = exec.Confine(held, root) catch {
+	case exec.Denied:
+		return HostOp{..none, Ints: []int{0, 2, 0}}
+	}
+	let c = execCommandOf(args[args.Len()-1].S)
+	testsandboxAnswer(none, c.Dir, func() exec.Result fails exec.NotFound | exec.Denied | exec.Failed { try h.Run(c) })
+}
+
+// testsandboxAnswer is the answer none of the run run of a command in the
+// directory dir as ergo_exec_run_in gives it: Ints [status, kind, errno]
+// and Strs [stdout, stderr], kind 1 no program found, 2 one that may not
+// run, 3 the directory, 4 the start, and 5 the sandbox's own failure,
+// whose reason is the output text (std exec's runInVia reads it back as
+// the Failed's Reason).
+func testsandboxAnswer(none HostOp, dir string, run func() exec.Result fails exec.NotFound | exec.Denied | exec.Failed) HostOp {
+	let r = run() catch {
+	case exec.NotFound:
+		return HostOp{..none, Ints: []int{0, 1, 0}}
+	case exec.Denied:
+		return HostOp{..none, Ints: []int{0, 2, 0}}
+	case exec.Failed as f:
+		if strings.HasPrefix(f.Reason, testsandboxPrefix) {
+			return HostOp{..none, Ints: []int{0, 5, 0}, Strs: []string{f.Reason, ""}}
+		}
+		let dirAt = "dir " + dir + ": "
+		if strings.HasPrefix(f.Reason, dirAt) {
+			let why = f.Reason[dirAt.Len():f.Reason.Len()]
+			return HostOp{..none, Ints: []int{0, 3, if why == "not a directory" { 0 } else { errnoOf(why) }}}
+		}
+		return HostOp{..none, Ints: []int{0, 4, errnoOf(f.Reason)}}
+	}
+	HostOp{..none, Ints: []int{r.Status, 0, 0}, Strs: []string{r.Stdout, r.Stderr}}
+}
+
+// SandboxFailureKeepsItsReason: a host that gives no user namespace (or a
+// sandbox it cannot build) fails the command with exec.Failed "the test's
+// folder sandbox: …"; the interpreter answers it kind 5 with that reason
+// as the output text, which std exec's runInVia gives back as the
+// program's Failed with the same Reason, as on the Go route.
+law SandboxFailureKeepsItsReason(why string) {
+	let reason = testsandboxPrefix + why
+	let none = HostOp{Op: "ergo_exec_run_in", Args: "", Ints: []int{0, 0, 0}, Str: "", Strs: []string{"", ""}}
+	let a = testsandboxAnswer(none, "/d", func() exec.Result fails exec.NotFound | exec.Denied | exec.Failed { fail exec.Failed{Name: "sh", Reason: reason} })
+	a.Ints == []int{0, 5, 0} && a.Strs[0] == reason
+}
+
+// testsandboxCase is a Host the test holds, its folder's, and the
+// answers of a run in a case folder made inside it.
+type testsandboxCase {
+	Folder() string,
+	// Perform is the answer of a run in the case folder folder to op
+	// (ergo_exec_run_in at root, or a bare ergo_exec_run) of the host
+	// request req: the folder's gate, then the sandboxed run of the held
+	// Host.
+	Perform(folder string, op string, root string, req string) HostOp,
+	// Direct is std exec's own Host confined to folder: its answer to
+	// req.
+	Direct(folder string, req string) HostOp,
+	// RunsConfinedToTheFolder: a command of a run in a case folder runs
+	// in the folder's sandbox. In the folder its answer is the one std
+	// exec's confined Host gives there directly, whether the run names
+	// the folder as its root or runs it bare; a write out of the folder
+	// (to the folder around it, which the held Host may write) does not
+	// happen, and a root out of the folder is Denied and runs nothing:
+	// afterwards no such path is there.
+	law RunsConfinedToTheFolder(k int) {
+		let outer = testsandboxCase.Folder()
+		let n = ((k % 1000) + 1000) % 1000
+		let folder = outer + "/case"
+		let name = "out-\(n)"
+		let out = outer + "/" + name
+		assert testsandboxRan(testsandboxCase.Perform(outer, "ergo_exec_run_in", outer, testsandboxRequest(outer, "mkdir -p case"))) || testsandboxCase.Direct(outer, testsandboxRequest(outer, "true")).Ints[1] == 5
+		let write = testsandboxRequest(folder, "printf %s "+name+" > in && cat in")
+		let direct = testsandboxCase.Direct(folder, write)
+		let rooted = testsandboxCase.Perform(folder, "ergo_exec_run_in", folder, write)
+		assert rooted.Ints == direct.Ints && rooted.Strs == direct.Strs
+		let bare = testsandboxCase.Perform(folder, "ergo_exec_run", "", write)
+		assert bare.Ints == direct.Ints && bare.Strs == direct.Strs
+		assert !testsandboxRan(testsandboxCase.Perform(folder, "ergo_exec_run_in", folder, testsandboxRequest(folder, "printf x > "+out)))
+		assert testsandboxCase.Perform(folder, "ergo_exec_run_in", outer, testsandboxRequest(outer, "printf x > "+name)).Ints[1] == 2
+		!testsandboxRan(testsandboxCase.Perform(outer, "ergo_exec_run_in", outer, testsandboxRequest(outer, "test -e "+name)))
+	},
+}
+
+// testsandboxRan is whether the answer a is a command that ran and exited
+// 0.
+func testsandboxRan(a HostOp) bool { a.Ints.Len() == 3 && a.Ints[1] == 0 && a.Ints[0] == 0 }
+
+// testsandboxRequest is std exec's host request of sh -c script in the
+// directory dir with PATH /usr/bin:/bin (execCommandOf's fields).
+func testsandboxRequest(dir string, script string) string {
+	let field = func(s string) string { "\(s.Len()):" + s }
+	field("sh") + field(dir) + field("") + field("/usr/bin:/bin") + field("2") + field("-c") + field(script) + field("PATH=/usr/bin:/bin")
+}
+
+type testsandboxHere { folder string, held exec.Host, files fs.Host } implements testsandboxCase
+
+func Folder(c testsandboxHere) string { c.folder }
+
+func Perform(c testsandboxHere, folder string, op string, root string, req string) HostOp {
+	let args = if op == "ergo_exec_run_in" { []V{V{..unit(), S: root}, V{..unit(), S: req}} } else { []V{V{..unit(), S: req}} }
+	let at = hostArgsText(op, args)
+	with context { fs.Entries: c.files } {
+		match testfolderGate(folder, op, args, at, folder) {
+		case testfolderAnswered as a:
+			a.Answer
+		case testfolderPaths as p:
+			testsandboxRun(folder, option.Some[exec.Host]{Value: c.held}, op, p.Args, at)
+		}
+	}
+}
+
+func Direct(c testsandboxHere, folder string, req string) HostOp {
+	let cmd = execCommandOf(req)
+	let none = HostOp{Op: "ergo_exec_run_in", Args: "", Ints: []int{0, 0, 0}, Str: "", Strs: []string{"", ""}}
+	let h = exec.Confine(c.held, folder) catch {
+	case exec.Denied:
+		return HostOp{..none, Ints: []int{0, 2, 0}}
+	}
+	testsandboxAnswer(none, cmd.Dir, func() exec.Result fails exec.NotFound | exec.Denied | exec.Failed { try h.Run(cmd) })
+}
+
+// testsandboxOnFolder is the test's folder: its exec and fs Hosts.
+let testsandboxOnFolder = context needs TestAmbient { testsandboxCase: testsandboxHereOf() }
+
+func testsandboxHereOf() testsandboxHere needs TestAmbient { testsandboxHere{folder: TestFolder(), held: exec.NewTestHost(), files: fs.NewTestHost()} }

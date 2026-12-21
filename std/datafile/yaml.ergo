@@ -1,0 +1,250 @@
+import codec
+import content
+import json
+import strconv
+import strings
+import yaml
+
+// YAML is the content mapper of a .yaml or .yml file, for an ergo.mod
+// line "map *.yaml datafile.YAML": the file read with std/yaml's Reader
+// into a datafileTree (datafileTreeOf) and emitted (datafileEmit), its package's Value the whole
+// file. A file of one document maps as that document; a file of several
+// documents separated by "---" maps as the datafileList of them, their shapes
+// joined by the list rule (Motherload gives a tuple here; Ergo has no
+// tuple type). A stream of no document maps as datafileNull. A text that is not
+// YAML is one Error whose span starts at the file's byte for the reader's
+// line and column, and no source; a collision's Error stands at the key's
+// spelling in the file. The syntax error is (content-mappers.md, Data
+// files 6).
+func YAML(input content.ContentInput) content.MappedErgo {
+	let whole = input.Bytes.Text()
+	let readers = yaml.OpenAll(whole, 0, 0) catch {
+	case yaml.Malformed as m:
+		return yamlFailed(input.Bytes, m.Line, m.Column, m.Reason)
+	}
+	let mut trees = []datafileTree{}
+	for r in readers {
+		let t = datafileTreeOf(r) catch {
+		case codec.WireWrongKind as w:
+			return yamlFailed(input.Bytes, 1, 1, w.Path+": "+w.Want)
+		}
+		trees = trees.Append(t)
+	}
+	let t = if trees.Len() == 1 {
+		trees[0]
+	} else if trees.Len() > 1 {
+		datafileList{trees}
+	} else {
+		datafileNull
+	}
+	let mapped = emitTree(input.Target, t, func(key string) content.SourceSpan {
+		yamlKeySpan(whole, key)
+	})
+	let mut entries = []content.SpanMapping{}
+	for e in mapped.Spans.Entries {
+		entries = entries.Append(content.SpanMapping{..e, Source: content.NewSpan(uint32(0), uint32(input.Bytes.Len()))})
+	}
+	content.MappedErgo{..mapped, Spans: content.SourceSpanMap{entries}}
+}
+
+// yamlKeySpan is the span of key's first spelling in whole, or the empty
+// span at its start when it has none.
+func yamlKeySpan(whole string, key string) content.SourceSpan {
+	let mut at = -1
+	let mut size = key.Len()
+	let quoted = strconv.Quote(key) + ":"
+	let qat = strings.Index(whole, quoted)
+	if qat >= 0 {
+		at = qat
+		size = quoted.Len() - 1
+	}
+	let plain = key + ":"
+	let pat = strings.Index(whole, plain)
+	if pat >= 0 && (at < 0 || pat < at) {
+		at = pat
+		size = key.Len()
+	}
+	if at < 0 {
+		let raw = strings.Index(whole, key)
+		if raw >= 0 {
+			at = raw
+			size = key.Len()
+		}
+	}
+	if at < 0 {
+		return content.NewSpan(uint32(0), uint32(0))
+	}
+	content.NewSpan(uint32(at), uint32(at+size))
+}
+
+// yamlOffset is the byte of the file at the line and column (from 1, as
+// yaml.Malformed reports them): a byte order mark before the text is
+// passed over and CRLF and lone CR newlines count as one newline, as the
+// YAML reader counts them.
+func yamlOffset(bs []byte, line int, column int) int {
+	let n = bs.Len()
+	let mut i = 0
+	if n >= 3 && bs[0] == byte(0xef) && bs[1] == byte(0xbb) && bs[2] == byte(0xbf) {
+		i = 3
+	}
+	let mut ln = 1
+	let mut col = 1
+	for ln < line || (ln == line && col < column) {
+		if i >= n {
+			return n
+		}
+		let b = bs[i]
+		if b == byte('\r') {
+			if i+1 < n && bs[i+1] == byte('\n') {
+				i = i + 2
+			} else {
+				i = i + 1
+			}
+			ln = ln + 1
+			col = 1
+		} else if b == byte('\n') {
+			i = i + 1
+			ln = ln + 1
+			col = 1
+		} else {
+			i = i + 1
+			col = col + 1
+		}
+	}
+	i
+}
+
+// yamlFailed is the mapping of a file the YAML reader refused at line and
+// column for reason: one Error a byte long (empty at the end of the
+// file), with the line and column in its message.
+func yamlFailed(bs []byte, line int, column int, reason string) content.MappedErgo {
+	let start = yamlOffset(bs, line, column)
+	let end = if start < bs.Len() { start + 1 } else { start }
+	let message = "not YAML at line " + strconv.Itoa(line) + ", column " + strconv.Itoa(column) + ": " + reason
+	let diag = content.ErrorDiag(uint32(start), uint32(end), "datafile-syntax", message, "")
+	content.MappedErgo{Source: "", Spans: content.SourceSpanMap{[]content.SpanMapping{}}, Diags: []content.MapperDiag{diag}, Digest: []byte{}}
+}
+
+// The drawn values of the laws: small values whose YAML and JSON texts
+// both read as the same kinds and text.
+type yamlGenNull {}
+
+type yamlGenBool { V bool }
+
+type yamlGenInt { V int }
+
+type yamlGenFloat { V int }
+
+type yamlGenText { V int }
+
+type yamlGenLeaf = yamlGenNull | yamlGenBool | yamlGenInt | yamlGenFloat | yamlGenText
+
+type yamlGenList { Items []yamlGenLeaf }
+
+type yamlGenObject { Keys []uint8, Vals []yamlGenLeaf }
+
+type yamlGen = yamlGenNull | yamlGenBool | yamlGenInt | yamlGenFloat | yamlGenText | yamlGenList | yamlGenObject
+
+let yamlTexts = []string{"", "a", "hello", "two words", "true", "null", "1", "-x", "a:b", "quote\"q", "line\nbreak", "é"}
+
+let yamlGKeys = []string{"name", "port", "server-name", "server_name", "Name", "2fa", "", "a b", "tags", "x"}
+
+func yamlMod(n int, m int) int {
+	let r = n % m
+	if r < 0 { r + m } else { r }
+}
+
+// The drawn values of the laws: one wire type with a variant for each
+// kind of value, so both codecs write the same record and union events.
+type yamlValNull { Nil bool }
+type yamlValBool { V bool }
+type yamlValInt { V int }
+type yamlValFloat { V float64 }
+type yamlValText { V string }
+type yamlValLeaf = yamlValNull | yamlValBool | yamlValInt | yamlValFloat | yamlValText
+type yamlValList { Items []yamlValLeaf }
+type yamlValMember { Key string, Value yamlValLeaf }
+type yamlValObject { Members []yamlValMember }
+type yamlVal = yamlValNull | yamlValBool | yamlValInt | yamlValFloat | yamlValText | yamlValList | yamlValObject
+
+func yamlLeafDrawn(g yamlGenLeaf) yamlValLeaf {
+	match g {
+	case yamlGenNull:
+		yamlValNull{Nil: false}
+	case yamlGenBool as b:
+		yamlValBool{V: b.V}
+	case yamlGenInt as n:
+		yamlValInt{V: yamlMod(n.V, 2001) - 1000}
+	case yamlGenFloat as f:
+		yamlValFloat{V: float64(yamlMod(f.V, 2001)-1000) + 0.5}
+	case yamlGenText as s:
+		yamlValText{V: yamlTexts[yamlMod(s.V, yamlTexts.Len())]}
+	}
+}
+
+func yamlDrawn(g yamlGen) yamlVal {
+	match g {
+	case yamlGenNull:
+		yamlValNull{Nil: false}
+	case yamlGenBool as b:
+		yamlValBool{V: b.V}
+	case yamlGenInt as n:
+		yamlValInt{V: yamlMod(n.V, 2001) - 1000}
+	case yamlGenFloat as f:
+		yamlValFloat{V: float64(yamlMod(f.V, 2001)-1000) + 0.5}
+	case yamlGenText as s:
+		yamlValText{V: yamlTexts[yamlMod(s.V, yamlTexts.Len())]}
+	case yamlGenList as l:
+		let mut items = []yamlValLeaf{}
+		for item in l.Items {
+			items = items.Append(yamlLeafDrawn(item))
+		}
+		yamlValList{Items: items}
+	case yamlGenObject as o:
+		let mut members = []yamlValMember{}
+		for i, k in o.Keys {
+			let v = if i < o.Vals.Len() { yamlLeafDrawn(o.Vals[i]) } else { yamlValNull{Nil: false} }
+			members = members.Append(yamlValMember{Key: yamlGKeys[yamlMod(int(k), yamlGKeys.Len())], Value: v})
+		}
+		yamlValObject{Members: members}
+	}
+}
+
+func yamlCodecOf[T wire]() json.Codec[T] { json.Codec[T]{MaxBytes: 0, MaxDepth: 0} }
+
+func yamlInputOf(text string) content.ContentInput {
+	content.ContentInput{
+		Target:     "drawn",
+		Origin:     content.FileAsset{Path: "drawn.yaml", Package: "drawn"},
+		MediaKind:  "application/yaml",
+		Bytes:      text.Bytes(),
+		Companions: []content.CompanionAsset{},
+	}
+}
+
+// YAMLMapsAsTheJSONOfItsValue: for a drawn value, the YAML mapper of the
+// text yaml.Encode writes and the JSON mapper of the text json.Encode
+// writes give the same Source.
+law YAMLMapsAsTheJSONOfItsValue(v yamlGen) {
+	let value = yamlDrawn(v)
+	let yamlText = yaml.Encode(value) catch { case yaml.Unrepresentable: return false }
+	let jsonText = json.Encode(yamlCodecOf[yamlVal](), value)
+	YAML(yamlInputOf(yamlText)).Source == JSON(yamlInputOf(jsonText)).Source
+}
+
+// YAMLDocumentsMapAsTheListOfThem: for drawn values of which there are at
+// least two, the YAML mapper of the stream yaml.EncodeAll writes and the
+// JSON mapper of the JSON list of them give the same Source.
+law YAMLDocumentsMapAsTheListOfThem(a yamlGen, b yamlGen, more []yamlGen) {
+	let mut gs = []yamlGen{a, b}
+	for g in more {
+		gs = gs.Append(g)
+	}
+	let mut values = []yamlVal{}
+	for g in gs {
+		values = values.Append(yamlDrawn(g))
+	}
+	let yamlText = yaml.EncodeAll(values) catch { case yaml.Unrepresentable: return false }
+	let jsonText = json.Encode(yamlCodecOf[[]yamlVal](), values)
+	YAML(yamlInputOf(yamlText)).Source == JSON(yamlInputOf(jsonText)).Source
+}

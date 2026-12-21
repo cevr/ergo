@@ -1,0 +1,8 @@
+type Cap { M() }
+func a() { // want S108
+	b()
+	let _ as b = func() {}
+	b()
+	Cap.M()
+}
+func b() { _ = a }

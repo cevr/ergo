@@ -1,0 +1,7 @@
+// Screen keeps the sim.Screen law: ergo test runs it against a Screen
+// that writes to a Recorder.
+
+import io
+import particles/sim
+
+let recordingFrames = context { sim.Screen: New(io.NewRecorder()) }

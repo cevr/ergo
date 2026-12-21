@@ -1,0 +1,134 @@
+// Package runner is the queue's bounded runner on the host: a check of a
+// tree runs as a child process in a load slot (a kernel lock of the slot
+// pool, taken only while the host's load is under its gate), under a
+// kernel memory bound with no swap (systemd-run's scope), at a nice level
+// and with GOMAXPROCS, its output in a log, and stopped at its deadline.
+// It replaces waitload5.sh and the systemd-run wrappers of the sh queue.
+
+import landqueue/memory
+import landqueue/queue
+import option
+import strconv
+import strings
+
+// DefaultGate is the load gate when no loadgate file sets one
+// (waitload5.sh:7).
+let DefaultGate = 48
+
+// LoadOf is the whole part of the 1-minute load /proc/loadavg's text
+// starts with, None when it does not start with a number.
+func LoadOf(text string) option.Option[int] {
+	let whole = strings.Split(strings.TrimSpace(text), ".")[0]
+	let first = strings.Split(whole, " ")[0]
+	if first == "" {
+		return option.None
+	}
+	let n = strconv.Atoi(first) catch {
+	case _:
+		return option.None
+	}
+	if n < 0 {
+		return option.None
+	}
+	option.Some[int]{Value: n}
+}
+
+// GateOf is the gate a loadgate file's text sets, DefaultGate when the
+// text is not a positive number.
+func GateOf(text string) int {
+	let n = strconv.Atoi(strings.TrimSpace(text)) catch {
+	case _:
+		return DefaultGate
+	}
+	if n > 0 { n } else { DefaultGate }
+}
+
+// SlotKey is the lock key of a slot of the pool.
+func SlotKey(slot int) string { "slots/" + strconv.Itoa(slot) }
+
+// Admitted is a run given a slot: its number and the token of its lock.
+type Admitted { Slot int, Token queue.LockToken }
+
+// LoadHigh is a run refused because the host's load is at its gate.
+type LoadHigh { Load int, Gate int }
+
+// AllBusy is a run refused because another holder keeps every slot.
+type AllBusy {}
+
+// Admission is a run's answer from the slot pool.
+type Admission = Admitted | LoadHigh | AllBusy
+
+// Admit gives a run the first free slot of slots, taken without waiting,
+// only while load is under gate (waitload5.sh:8-12).
+func Admit(lock queue.Lock, load int, gate int, slots []int) Admission fails queue.GitFailed {
+	if load >= gate {
+		return LoadHigh{Load: load, Gate: gate}
+	}
+	for s in slots {
+		match try lock.Acquire(SlotKey(s), 0s) {
+		case option.Some[queue.LockToken] as t:
+			return Admitted{Slot: s, Token: t.Value}
+		case option.None:
+		}
+	}
+	AllBusy
+}
+
+// SlotPoolAdmitsAtMostPoolWidthAndRespectsLoadGate: at a load at its
+// gate no run is admitted; under it, as many runs as the pool has
+// distinct slots are, each in a slot of its own and of the pool, the rest
+// find every slot busy, and a released slot admits the next run.
+law SlotPoolAdmitsAtMostPoolWidthAndRespectsLoadGate(slots []int, load int, gate int, takers int) {
+	let pool = memory.NewLock("t0")
+	let n = ((takers % 12) + 12) % 12
+	let g = GateOf(strconv.Itoa(gate % 64))
+	let l = g - 2 + ((load%4)+4)%4
+	let mut width = Map[int, bool]{}
+	for s in slots {
+		width[s] = true
+	}
+	let mut given = Map[int, queue.LockToken]{}
+	let mut busy = 0
+	let mut high = 0
+	let mut i = 0
+	for i < n {
+		let a = Admit(memory.As(pool, "t\(i)"), l, g, slots) catch {
+		case queue.GitFailed:
+			return false
+		}
+		match a {
+		case Admitted as t:
+			if given.Get(t.Slot) != option.None || width.Get(t.Slot) == option.None {
+				return false
+			}
+			given[t.Slot] = t.Token
+		case AllBusy:
+			busy = busy + 1
+		case LoadHigh:
+			high = high + 1
+		}
+		i = i + 1
+	}
+	if l >= g {
+		return given.Len() == 0 && high == n
+	}
+	let want = if n < width.Len() { n } else { width.Len() }
+	if given.Len() != want || busy != n-want || high != 0 {
+		return false
+	}
+	reAdmits(pool, given, l, g, slots)
+}
+
+// reAdmits: after one admitted run releases its slot, the next run gets
+// that slot (the others still held).
+func reAdmits(pool memory.Lock, given Map[int, queue.LockToken], load int, gate int, slots []int) bool {
+	for s, t in given {
+		memory.Release(memory.As(pool, t.Holder), t)
+		let again = Admit(memory.As(pool, "next"), load, gate, slots) catch {
+		case queue.GitFailed:
+			return false
+		}
+		return again == Admitted{Slot: s, Token: queue.LockToken{Key: SlotKey(s), Holder: "next"}}
+	}
+	true
+}

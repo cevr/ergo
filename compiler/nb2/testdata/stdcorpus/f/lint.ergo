@@ -1,0 +1,111 @@
+// lint: std/lint reads the checker's fact snapshot. This program round-trips
+// every by-name kind codec, builds a snapshot of each fact family, encodes
+// it in the Go SDK's form and decodes it back, and reads the malformed and
+// unknown texts beside it.
+import lint
+import option
+import strings
+
+func bad(u lint.UnknownKind) string { "\(u.Of)/\(u.Name)" }
+
+func family(name string) string {
+	let f = lint.ParseFamily(name) catch { case lint.UnknownKind as u: return "bad:" + bad(u) }
+	"ok:" + name + "/" + f.Wire()
+}
+
+func typeKind(name string) string {
+	let k = lint.ParseTypeKind(name) catch { case lint.UnknownKind as u: return "bad:" + bad(u) }
+	"ok:" + name + "/" + k.Wire()
+}
+
+func callableKind(name string) string {
+	let k = lint.ParseCallableKind(name) catch { case lint.UnknownKind as u: return "bad:" + bad(u) }
+	"ok:" + name + "/" + k.Wire()
+}
+
+func callKind(name string) string {
+	let k = lint.ParseCallKind(name) catch { case lint.UnknownKind as u: return "bad:" + bad(u) }
+	"ok:" + name + "/" + k.Wire()
+}
+
+func importKind(name string) string {
+	let k = lint.ParseImportKind(name) catch { case lint.UnknownKind as u: return "bad:" + bad(u) }
+	"ok:" + name + "/" + k.Wire()
+}
+
+func span(file string, off int, length int, line int, column int) lint.Span {
+	lint.Span{File: file, Offset: off, Length: length, Line: line, Column: column}
+}
+
+func snapshot() lint.Snapshot {
+	let at = span("src/a.ergo", 10, 4, 1, 11)
+	lint.Snapshot{
+		Schema:      lint.Schema{Name: lint.SchemaName, Version: lint.SchemaVersion},
+		Semantic:    lint.Semantic{Revision: "rev1", Target: "go", Producer: "sha256:0", ReuseScope: "artifact"},
+		Sources:     []lint.Source{lint.Source{File: "src/a.ergo", URI: "file://a", Bytes: 64}},
+		Checked:     true,
+		Families:    []lint.Family{lint.DeclarationsFamily, lint.CallablesFamily, lint.CallsFamily, lint.BindingsFamily, lint.ImportsFamily},
+		Unavailable: []lint.UnavailableFamily{lint.UnavailableFamily{Family: lint.WithsFamily, Reason: "not produced"}},
+		Types:       []lint.TypeDecl{lint.TypeDecl{Identity: lint.TypeIdentity("app/theme.Color"), Package: "app/theme", Name: "Color", Kind: lint.RecordType, Exported: true, Span: at, Variants: []string{}, Operations: []string{}}, lint.TypeDecl{Identity: lint.TypeIdentity("app/theme.Mode"), Package: "app/theme", Name: "Mode", Kind: lint.UnionType, Exported: false, Span: at, Variants: []string{"type:app/theme.Light", "type:app/theme.Dark"}, Operations: []string{}}},
+		Contexts:    []lint.Context{lint.Context{Identity: "context:app/run", Package: "app", Name: "run", Span: at, Entries: []lint.ContextEntry{lint.ContextEntry{Capability: "io.Console", Provider: "io.NewHost", Converts: false, Span: option.Some{at}}}}},
+		Callables:   []lint.Callable{lint.Callable{Identity: "func:app/theme.Draw", Package: "app/theme", Name: "Draw", Kind: lint.FunctionCallable, Exported: true, Span: at, Extent: at, Fails: []string{"std/io.Denied"}, Needs: []string{"io.Console"}, Footprint: lint.Footprint{Capabilities: []string{"io.Console"}, Tasks: false, Opaque: false}}, lint.Callable{Identity: "test:app/theme.DrawTest", Package: "app/theme", Name: "DrawTest", Kind: lint.TestCallable, Exported: false, Span: at, Extent: at, Fails: []string{}, Needs: []string{}, Footprint: lint.Footprint{Capabilities: []string{}, Tasks: true, Opaque: false}}},
+		Calls:       []lint.Call{lint.Call{Caller: "func:app/theme.Draw", Callee: option.Some{"std/strings.Join"}, Kind: lint.FunctionCall, Span: at, Fails: []string{}}, lint.Call{Caller: "func:app/theme.Draw", Callee: option.None, Kind: lint.ValueCall, Span: at, Fails: []string{"std/io.Denied"}}},
+		Withs:       []lint.With{},
+		Bindings:    []lint.Binding{lint.Binding{Identity: "local:app/theme.Draw.x", Callable: "func:app/theme.Draw", Name: "x", Type: "int", Mutable: true, Span: at, Uses: []lint.Span{at}}},
+		Imports:     []lint.Import{lint.Import{Name: "strings", Path: "std/strings", Kind: lint.StdImport, Span: at}, lint.Import{Name: "theme", Path: "app/theme", Kind: lint.ProgramImport, Span: at}},
+	}
+}
+
+func callableText(o option.Option[lint.Callable]) string {
+	match o {
+	case option.None:
+		"none"
+	case option.Some{c}:
+		"\(c.Identity)/\(c.Exported)/\(c.Fails.Len())/\(c.Needs.Len())"
+	}
+}
+
+func typeText(o option.Option[lint.TypeDecl]) string {
+	match o {
+	case option.None:
+		"none"
+	case option.Some{t}:
+		"\(t.Identity)/\(t.Kind == lint.UnionType)/\(t.Variants.Len())"
+	}
+}
+
+func decodeReason(text string) string {
+	let s = lint.DecodeSnapshot(text) catch { case lint.SnapshotFailed as e: return e.Reason }
+	"ok:\(lint.EncodeSnapshot(s).Len())"
+}
+
+func Main(argc int) string {
+	let mut out = ""
+	for name in []string{"declarations", "callables", "calls", "withs", "bindings", "imports", "other", ""} {
+		out = out + "f:" + family(name) + "\n"
+	}
+	for name in []string{"record", "union", "operation", "defined", "nope"} {
+		out = out + "t:" + typeKind(name) + "\n"
+	}
+	for name in []string{"function", "test", "law", "main"} {
+		out = out + "c:" + callableKind(name) + "\n"
+	}
+	for name in []string{"function", "operation", "capability", "value", "conversion", "with", "builtin", "field"} {
+		out = out + "k:" + callKind(name) + "\n"
+	}
+	for name in []string{"std", "program", "host", "module"} {
+		out = out + "i:" + importKind(name) + "\n"
+	}
+	let s = snapshot()
+	let text = lint.EncodeSnapshot(s)
+	let back = lint.DecodeSnapshot(text) catch { case lint.SnapshotFailed as e: return out + "decode:" + e.Reason }
+	out = out + "round:\(text.Len()):\(lint.EncodeSnapshot(back) == text):\(back.Checked):\(back.Families.Len()):\(back.Types.Len()):\(back.Callables.Len()):\(back.Calls.Len()):\(back.Bindings.Len()):\(back.Imports.Len()):\(back.Unavailable.Len())\n"
+	out = out + "has:\(lint.Has(back, lint.DeclarationsFamily)):\(lint.Has(back, lint.WithsFamily)):\(lint.Has(back, lint.ImportsFamily))\n"
+	out = out + "callable:" + callableText(lint.CallableOf(back, "func:app/theme.Draw")) + ":" + callableText(lint.CallableOf(back, "func:app/theme.Missing")) + "\n"
+	out = out + "named:\(lint.FunctionNamed(back, "app/theme.Draw").Len()):\(lint.FunctionNamed(back, "app/theme.DrawTest").Len()):\(lint.FunctionNamed(back, "app/theme.Mode").Len()):" + typeText(lint.TypeNamed(back, "app/theme.Mode")) + ":" + typeText(lint.TypeNamed(back, "app/theme.Color")) + ":" + typeText(lint.TypeNamed(back, "app/theme.None")) + "\n"
+	let unknownFamily = strings.ReplaceAll(text, "declarations", "declarations2")
+	out = out + "unknown:" + decodeReason(unknownFamily) + "\n"
+	out = out + "malformed:" + decodeReason("{") + "\n"
+	out = out + "missing:" + decodeReason("{}")
+	out
+}

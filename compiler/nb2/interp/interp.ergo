@@ -1,0 +1,2467 @@
+// Package interp runs a mir.Program: the first judge of nb2, whose output
+// must equal the Go route's on the oracle's programs before any machine
+// code exists. A value is a V: an integer or a tag in N, a float in F, a
+// text in S, and a record's fields, a tuple's parts, a slice's elements or
+// a union's payload in Xs. Values are copied as Ergo's are (value
+// semantics), so no aliasing is modelled. A slice's elements are held
+// shared (xsOf, sharedV): a copy of the value copies one link.
+
+import bits
+import compiler/nb2/mir
+import option
+import utf8
+import strconv
+import strings
+
+// V is one value.
+type V { N int, F float64, S string, Xs []V, Cap int, Box Map[int, V] }
+
+// A boxed edge's part (mir.Boxed, mir.VariantBoxed) is a V whose Box holds
+// the value at key 0. Box is a Map, which has no write path, so a copy of
+// the owner shares it: moving or reading a value that holds a long chain
+// of boxes copies one link, never the chain (Box empty: the zero of a
+// type whose zero holds itself, which the source refuses).
+func boxV(v V) V { V{..unit(), Box: Map[int, V]{}.Put(0, v)} }
+
+// A slice's elements are held shared: in its Box at key sharedKey, as
+// V{Xs: the elements}, its own Xs empty. A Map has no write path, so a
+// copy of the value shares them: passing it to a call or to a block,
+// moving it or reading it copies one link, never the elements (the Go
+// route's copy of a V copies its Xs and each Map's links, not their
+// entries). A write of an element copies them once into a new value
+// (OSetIndex: copy on write, the counted interpreter's and the native
+// route's rule for a block not held alone; this interpreter counts no
+// references, so it takes every slice as shared). A record's, a tuple's,
+// a union's and a closure's parts stay in Xs. Values leave the machine
+// flat (Call, Run: flatV), with every slice's elements in Xs.
+let sharedKey = 1
+
+// xsOf is v's parts: a slice's shared elements, else its Xs.
+func xsOf(v V) []V {
+	match v.Box.Get(sharedKey) {
+	case option.Some as s:
+		s.Value.Xs
+	case option.None:
+		v.Xs
+	}
+}
+
+// sharedV is the slice of elements xs, with capacity field c.
+func sharedV(xs []V, c int) V { V{..unit(), Cap: c, Box: Map[int, V]{}.Put(sharedKey, V{..unit(), Xs: xs})} }
+
+// interpHostCap is the host slice's backing capacity (Go's cap; mir.OCap
+// natively), used by SlicePlaces and the counted tier's twin to count the
+// host element places allocated for interpreter slice buffers.
+extern go cap func interpHostCap[T](xs []T) int
+
+// interpSliceBufKey marks a slice backed by an append-only buffer in
+// Machine.slices: v.Box[interpSliceBufKey] holds {N: bufID, Cap: lo}, v.N
+// holds hi, v.Cap holds the logical capacity, and v.Xs is empty so copies
+// of v still copy one link (CopySize == 1). Append reuses m.slices[bufID]
+// in place iff hi == m.slices[bufID].Len() and the logical capacity holds
+// the new elements; any earlier alias or prefix sub-slice sees hi < Len()
+// and copies once into a fresh buffer instead of overwriting.
+let interpSliceBufKey = 4
+
+func interpSliceMeta(v V) (int, int, int) {
+	match v.Box.Get(interpSliceBufKey) {
+	case option.Some as b:
+		(b.Value.N, b.Value.Cap, v.N)
+	case option.None:
+		(0, 0, 0)
+	}
+}
+
+func interpSliceLen(m Machine, v V) int {
+	let (id, lo, hi) = interpSliceMeta(v)
+	if id > 0 {
+		return hi - lo
+	}
+	xsOf(v).Len()
+}
+
+func interpSliceAt(m Machine, v V, i int) V {
+	let (id, lo, hi) = interpSliceMeta(v)
+	if id > 0 {
+		let _ = hi
+		return m.slices[id][lo+i]
+	}
+	xsOf(v)[i]
+}
+
+func interpSliceElems(m Machine, v V) []V {
+	let (id, lo, hi) = interpSliceMeta(v)
+	if id > 0 {
+		let mut out = MakeSlice[V](hi - lo)
+		for i in lo..hi {
+			out = out.Append(m.slices[id][i])
+		}
+		return out
+	}
+	xsOf(v)
+}
+
+func interpSliceBufPush(m mut Machine, id int, elem V) {
+	let before = interpHostCap(m.slices[id])
+	m.slices[id] = m.slices[id].Append(elem)
+	let after = interpHostCap(m.slices[id])
+	if after > before {
+		m.SlicePlaces = m.SlicePlaces + (after - before)
+	}
+}
+
+func interpNewSliceBuf(m mut Machine, elems []V, c int) V {
+	let cap0 = interpHostCap(elems)
+	if cap0 > 0 {
+		m.SlicePlaces = m.SlicePlaces + cap0
+	}
+	let id = m.slices.Len()
+	m.slices = m.slices.Append(elems)
+	V{..unit(), N: elems.Len(), Cap: c, Box: Map[int, V]{}.Put(interpSliceBufKey, V{..unit(), N: id, Cap: 0})}
+}
+
+func interpSliceAppend(m mut Machine, v V, elem V, elemSize int) V {
+	let (id, lo, hi) = interpSliceMeta(v)
+	let n = if id > 0 { hi - lo } else { xsOf(v).Len() }
+	let curCap = capOf(v.Cap, n)
+	let newCap = grownCap(v.Cap, n, elemSize)
+	if id > 0 && hi == m.slices[id].Len() && (n+1 <= curCap || elemSize == 0) {
+		interpSliceBufPush(m, id, elem)
+		return V{..v, N: hi + 1, Cap: newCap}
+	}
+	m.Copied = m.Copied + n
+	let mut buf = MakeSlice[V](n + 1)
+	if id > 0 {
+		for i in lo..hi {
+			buf = buf.Append(m.slices[id][i])
+		}
+	} else {
+		for x in xsOf(v) {
+			buf = buf.Append(x)
+		}
+	}
+	buf = buf.Append(elem)
+	interpNewSliceBuf(m, buf, newCap)
+}
+
+func interpBytesAppendStr(m mut Machine, v V, s string) V {
+	let add = s.Len()
+	if add == 0 {
+		return v
+	}
+	let (id, lo, hi) = interpSliceMeta(v)
+	let n = if id > 0 { hi - lo } else { xsOf(v).Len() }
+	let curCap = capOf(v.Cap, n)
+	let newCap = capAppended(v.Cap, n, add, 1)
+	if id > 0 && hi == m.slices[id].Len() && n+add <= curCap {
+		for i in 0..add {
+			interpSliceBufPush(m, id, IntV(int(s[i])))
+		}
+		return V{..v, N: hi + add, Cap: newCap}
+	}
+	m.Copied = m.Copied + n
+	let mut buf = MakeSlice[V](n + add)
+	if id > 0 {
+		for i in lo..hi {
+			buf = buf.Append(m.slices[id][i])
+		}
+	} else {
+		for x in xsOf(v) {
+			buf = buf.Append(x)
+		}
+	}
+	for i in 0..add {
+		buf = buf.Append(IntV(int(s[i])))
+	}
+	interpNewSliceBuf(m, buf, newCap)
+}
+
+func interpBytesAppendFrom(m mut Machine, v V, start int, count int) V fails Defect {
+	let (id, lo, hi) = interpSliceMeta(v)
+	let n = if id > 0 { hi - lo } else { xsOf(v).Len() }
+	if count < 0 || start < 0 || start > n || (start == n && count > 0) {
+		return Defect{Msg: "panic: runtime error: slice bounds out of range"}
+	}
+	if count == 0 {
+		return v
+	}
+	let curCap = capOf(v.Cap, n)
+	let newCap = capAppended(v.Cap, n, count, 1)
+	if id > 0 && hi == m.slices[id].Len() && n+count <= curCap {
+		for k in 0..count {
+			let b = m.slices[id][lo+start+k]
+			interpSliceBufPush(m, id, b)
+		}
+		return V{..v, N: hi + count, Cap: newCap}
+	}
+	m.Copied = m.Copied + n
+	let mut buf = MakeSlice[V](n + count)
+	if id > 0 {
+		for i in lo..hi {
+			buf = buf.Append(m.slices[id][i])
+		}
+	} else {
+		for x in xsOf(v) {
+			buf = buf.Append(x)
+		}
+	}
+	for k in 0..count {
+		buf = buf.Append(buf[start+k])
+	}
+	interpNewSliceBuf(m, buf, newCap)
+}
+
+func interpSliceConcat(m mut Machine, a V, b V, elemSize int) V {
+	let (bId, bLo, bHi) = interpSliceMeta(b)
+	let bLen = if bId > 0 { bHi - bLo } else { xsOf(b).Len() }
+	if bLen == 0 {
+		let aLen = interpSliceLen(*m, a)
+		let newCap = capAppended(a.Cap, aLen, 0, elemSize)
+		return V{..a, Cap: newCap}
+	}
+	let (aId, aLo, aHi) = interpSliceMeta(a)
+	let aLen = if aId > 0 { aHi - aLo } else { xsOf(a).Len() }
+	let curCap = capOf(a.Cap, aLen)
+	let newCap = capAppended(a.Cap, aLen, bLen, elemSize)
+	if aId > 0 && aHi == m.slices[aId].Len() && (aLen+bLen <= curCap || elemSize == 0) {
+		if bId > 0 {
+			for i in bLo..bHi {
+				let x = m.slices[bId][i]
+				interpSliceBufPush(m, aId, x)
+			}
+		} else {
+			for x in xsOf(b) {
+				interpSliceBufPush(m, aId, x)
+			}
+		}
+		return V{..a, N: aHi + bLen, Cap: newCap}
+	}
+	m.Copied = m.Copied + aLen
+	let mut buf = MakeSlice[V](aLen + bLen)
+	if aId > 0 {
+		for i in aLo..aHi {
+			buf = buf.Append(m.slices[aId][i])
+		}
+	} else {
+		for x in xsOf(a) {
+			buf = buf.Append(x)
+		}
+	}
+	if bId > 0 {
+		for i in bLo..bHi {
+			buf = buf.Append(m.slices[bId][i])
+		}
+	} else {
+		for x in xsOf(b) {
+			buf = buf.Append(x)
+		}
+	}
+	interpNewSliceBuf(m, buf, newCap)
+}
+
+func interpSliceSub(m Machine, x V, lo int, hi int, c int) V {
+	let (id, baseLo, _) = interpSliceMeta(x)
+	if id > 0 {
+		if lo == 0 {
+			return V{..x, N: baseLo + hi, Cap: c}
+		}
+		return V{..unit(), N: baseLo + hi, Cap: c, Box: Map[int, V]{}.Put(interpSliceBufKey, V{..unit(), N: id, Cap: baseLo + lo})}
+	}
+	sharedV(xsOf(x)[lo:hi], c)
+}
+
+func interpBytesText(m Machine, v V) V {
+	let (id, lo, hi) = interpSliceMeta(v)
+	if id > 0 {
+		let mut raw = MakeSlice[uint8](hi - lo)
+		for i in lo..hi {
+			raw = raw.Append(uint8(m.slices[id][i].N))
+		}
+		return V{..unit(), S: raw.Text()}
+	}
+	let bs = xsOf(v)
+	let mut raw = MakeSlice[uint8](bs.Len())
+	for b in bs {
+		raw = raw.Append(uint8(b.N))
+	}
+	V{..unit(), S: raw.Text()}
+}
+
+func interpMaterialize(m Machine, v V) V {
+	if v.Box.Len() == 0 && v.Xs.Len() == 0 {
+		return v
+	}
+	let (id, lo, hi) = interpSliceMeta(v)
+	if id > 0 {
+		let mut xs = MakeSlice[V](hi - lo)
+		for i in lo..hi {
+			xs = xs.Append(interpMaterialize(m, m.slices[id][i]))
+		}
+		return sharedV(xs, v.Cap)
+	}
+	match v.Box.Get(sharedKey) {
+	case option.Some as s:
+		let mut xs = MakeSlice[V](s.Value.Xs.Len())
+		for x in s.Value.Xs {
+			xs = xs.Append(interpMaterialize(m, x))
+		}
+		return sharedV(xs, v.Cap)
+	case option.None:
+	}
+	let mut xs = v.Xs
+	if v.Xs.Len() > 0 {
+		let mut out = MakeSlice[V](v.Xs.Len())
+		for x in v.Xs {
+			out = out.Append(interpMaterialize(m, x))
+		}
+		xs = out
+	}
+	match v.Box.Get(0) {
+	case option.Some as b:
+		let mb = interpMaterialize(m, b.Value)
+		return V{..v, Xs: xs, Box: v.Box.Put(0, mb)}
+	case option.None:
+	}
+	if v.Xs.Len() > 0 {
+		return V{..v, Xs: xs}
+	}
+	v
+}
+
+func interpFinishResult(m Machine, fb fiber, r Result) Result {
+	if m.hostDepth != 0 || fb.st.top != 0 || (r.Kind != RValue && r.Kind != RFail) {
+		return r
+	}
+	let mut ms = r.Muts
+	if ms.Len() > 0 {
+		let mut out = MakeSlice[V](ms.Len())
+		for x in ms {
+			out = out.Append(interpMaterialize(m, x))
+		}
+		ms = out
+	}
+	Result{..r, V: interpMaterialize(m, r.V), Muts: ms}
+}
+
+// withXs is v with parts xs, held in Xs.
+func withXs(v V, xs []V) V { V{..v, Xs: xs, Box: v.Box.Delete(sharedKey)} }
+
+// flatV is v with every slice's elements in Xs, its parts and boxes too.
+func flatV(v V) V {
+	let mut xs = []V{}
+	for x in xsOf(v) {
+		xs = xs.Append(flatV(x))
+	}
+	let b = match v.Box.Get(0) {
+	case option.Some as x:
+		Map[int, V]{}.Put(0, flatV(x.Value))
+	case option.None:
+		Map[int, V]{}
+	}
+	V{..v, Xs: xs, Box: b}
+}
+
+func flatResult(r Result) Result {
+	let mut ms = []V{}
+	for x in r.Muts {
+		ms = ms.Append(flatV(x))
+	}
+	Result{..r, V: flatV(r.V), Muts: ms}
+}
+
+// CopySize is how many value nodes a copy of v copies: v and its parts,
+// down to a box or a slice's shared elements, whose Map a copy shares.
+func CopySize(v V) int {
+	let mut n = 1
+	for x in v.Xs {
+		n = n + CopySize(x)
+	}
+	n
+}
+
+// unboxV is the value box b holds, of type ty.
+func unboxV(t mir.Table, ty int, b V) V {
+	match b.Box.Get(0) {
+	case option.Some as v:
+		v.Value
+	case option.None:
+		zeroIn(t, ty, []int{})
+	}
+}
+
+// Result is how a run ended: a value, a failure (Fail the index into the
+// function's failure set, V its value) or a defect (Msg its report line);
+// Muts holds the function's parameters as they ended when it has a mut
+// one (core.ergo: mutsOut), none otherwise.
+type Result { Kind int, V V, Fail int, Msg string, Muts []V }
+
+let RValue = 0
+let RFail = 1
+let RDefect = 2
+
+// Machine is a run's state: the program, each function's label offsets,
+// standard output so far and the step budget left.
+// Tape, tapeAt and hostWait are the host tape recorded in program order,
+// the replay cursor, and whether RunHost suspends on host ops past Tape (host.ergo).
+// slots and slotGens (touched for MIR, POLY's captured frame slots) are
+// the pinned locals of the live frames, innermost last; gen counts them.
+// SometimesHits counts true hits per sometimes site in one law case (routed.md; touched for MIR).
+// Boxes counts the boxes the machine has made (a boxed part built or
+// written): building a value of n links makes n, reading it makes none.
+// exits and exitFrames (touched for MIR, CALL) are the exit stack and
+// its frames' segments (exits.ergo).
+// stackSlots counts the value slots of the live frames, slotBound their
+// bound (StackSlotBound); fibers counts the fibers made, queue holds the
+// run queue's, ended those that ended, Ran each turn's fiber (fiber.ergo).
+// firing is std/machines' firing mark (ergo_machine_firing_on/off/now,
+// ergo_timeline.c): one word on this one-task runtime.
+// Copied counts the value nodes the machine copies: a call's arguments
+// and a block's (CopySize each), and the elements a write or an append
+// copies. SlicePlaces counts the host element places reserved for
+// Machine.slices backing buffers (each buffer's initial host capacity
+// plus each host growth).
+// The run queue's turns (fiber.ergo, schedule): main is the entry's
+// fiber, end the run's end once it has one; Waited counts the turns that
+// ended at a wait or a give-way (the nb2 command reads it: such a run has
+// no counted twin); turn is Steps when the running fiber's turn or
+// quantum began; waited and moved say whether the turn ended at a wait
+// and whether it changed what a waiter waits on; idle counts the turns in
+// a row that waited and changed nothing; resumed says the queue's head
+// goes on with its turn past a host operation. senders holds each queue
+// cell's waiting Pushes, oldest first ({N: ticket, Xs: [value]}), sent
+// each ticket's state (sentWaiting, sentTaken, sentRefused), running each
+// Set cell's members still running. ctx is the running fiber's context
+// word (the chain ergo_task_ctx_get and ergo_task_ctx_set read and
+// write); a scheduled fiber holds its own on its record (swapIn).
+// advances holds the Advances in flight on scheduled fibers
+// (timelineAdvancing). refused is the run's refusal (fiberUnmodelled):
+// the first operation this tier does not perform, as a defect naming it,
+// noResult while there is none; once set the run ends with it.
+type Machine { P mir.Program, labels [][]int, Out strings.Builder, Err strings.Builder, Steps int, globals []V, cells []V, poisoned []bool, cellTys []int, Tape []HostOp, tapeAt int, hostWait bool, slots []V, slotGens []int, gen int, SometimesHits []int, Boxes int, exits []V, exitFrames []int, Copied int, SlicePlaces int, stackSlots int, slotBound int, hostDepth int, fibers int, queue []fiber, ended []fiber, Ran []int, main int, end Result, Waited int, turn int, waited bool, moved bool, idle int, resumed bool, senders [][]V, sent []int, running []int, ctx V, firing bool, sleeps []timelineSleep, advances []timelineAdvancing, transforms []tasksTransform, dies []tasksDie, slices [][]V, refused Result }
+
+func unit() V { V{N: 0, F: 0.0, S: "", Xs: []V{}, Cap: 0, Box: Map[int, V]{}} }
+
+// IntV is the integer n as a value.
+func IntV(n int) V { V{N: n, F: 0.0, S: "", Xs: []V{}, Cap: 0, Box: Map[int, V]{}} }
+
+// New is a machine for p with a budget of steps instructions.
+func New(p mir.Program, steps int) Machine {
+	let mut labels = [][]int{}
+	for f in p.Funcs {
+		let mut at = []int{}
+		for _ in 0..f.Labels {
+			at = at.Append(-1)
+		}
+		for pc, ins in f.Code {
+			if ins.Op == mir.OLabel {
+				at[ins.A] = pc
+			}
+		}
+		labels = labels.Append(at)
+	}
+	Machine{P: p, labels: labels, Out: strings.NewBuilder(), Err: strings.NewBuilder(), Steps: steps, globals: []V{}, cells: []V{}, poisoned: []bool{}, cellTys: []int{}, Tape: []HostOp{}, tapeAt: 0, hostWait: false, slots: []V{}, slotGens: []int{}, gen: 0, SometimesHits: []int{}, Boxes: 0, exits: []V{}, exitFrames: []int{}, Copied: 0, SlicePlaces: 0, stackSlots: 0, slotBound: StackSlotBound, hostDepth: 0, fibers: 0, queue: []fiber{}, ended: []fiber{}, Ran: []int{}, main: -1, end: noResult(), Waited: 0, turn: 0, waited: false, moved: false, idle: 0, resumed: false, senders: [][]V{}, sent: []int{}, running: []int{}, ctx: unit(), firing: false, sleeps: []timelineSleep{}, advances: []timelineAdvancing{}, transforms: []tasksTransform{}, dies: []tasksDie{}, slices: [][]V{[]V{}}, refused: noResult()}
+}
+
+// touched for SPIKE (NB2-MAIN-STACK ruling 8a): DepthBound is the deepest
+// call nesting either interpreter runs on the host's stack (HostDepth):
+// the Go route's goroutine is limited to 1,000,000,000 bytes, a call
+// taking at most 10,232 bytes of it, so 24,000 levels stay within a
+// quarter of the limit. Deeper calls are heap frames (fiber.ergo,
+// rcfiber.ergo), bound by StackSlotBound.
+let DepthBound = 24000
+
+// depthRefused is the run refused past the call bound: the interpreter
+// models no stack bytes, so it cannot say whether Go or a native build
+// would overflow.
+func depthRefused() string {
+	"interp: the call stack passes the interpreter's bound"
+}
+
+// touched for SPIKE: RecursionPastTheBoundIsRefused: down(n) =
+// down(n+1) + 1, which never ends, is refused at the slot bound (here
+// 4,000 slots) by the plain interpreter and the counted one alike, never
+// ended by the host's stack or memory.
+law RecursionPastTheBoundIsRefused() {
+	let ins = func(op uint8, d int, a int, b int, c int, k int, xs []int) mir.Ins { mir.Ins{Op: op, D: d, A: a, B: b, C: c, K: k, F: 0.0, Xs: xs, S: ""} }
+	let down = mir.NewFunc("down", 1, []int{mir.TInt, mir.TInt, mir.TInt, mir.TInt}, mir.TInt, []int{}, []mir.Ins{
+		ins(mir.OConst, 1, -1, -1, -1, 1, []int{}),
+		ins(mir.OBin, 2, 0, 1, mir.BAdd, 0, []int{}),
+		ins(mir.OCall, 3, 0, -1, -1, 0, []int{2}),
+		ins(mir.OBin, 3, 3, 1, mir.BAdd, 0, []int{}),
+		ins(mir.ORet, -1, 3, -1, -1, 0, []int{}),
+	}, 0)
+	let main = mir.NewFunc("Main", 1, []int{mir.TInt, mir.TInt}, mir.TInt, []int{}, []mir.Ins{
+		ins(mir.OCall, 1, 0, -1, -1, 0, []int{0}),
+		ins(mir.ORet, -1, 1, -1, -1, 0, []int{}),
+	}, 0)
+	let p = mir.Program{Types: mir.NewTable(), Funcs: []mir.Func{down, main}, Strs: []string{}, Entry: 1, Globals: []int{}, Inits: []int{}}
+	let mut m = New(p, 100000)
+	m.slotBound = 4000
+	let plain = Call(&m, 1, []V{IntV(1)})
+	let (counted, _, _) = callCheckedWithin(p, 1, []V{IntV(1)}, 1000000, []HostOp{}, 4000)
+	plain.Kind == RDefect && plain.Msg == depthRefused() && m.stackSlots == 0 && counted.Kind == RDefect && counted.Msg == depthRefused()
+}
+
+func defect(msg string) Result { Result{Kind: RDefect, V: unit(), Fail: -1, Msg: msg, Muts: []V{}} }
+
+// TextOf is a failure's text as the Go route's report writes it: a string
+// as itself, an integer in decimal, a bool as true or false, and a record
+// as its shown name and its fields' texts.
+func TextOf(t mir.Table, ty int, v V, entry string) string {
+	let tt = t.Types[ty]
+	if tt.Kind == mir.KString {
+		return v.S
+	}
+	if tt.Kind == mir.KInt || tt.Kind == mir.KUint {
+		return "\(v.N)"
+	}
+	if tt.Kind == mir.KBool {
+		return if v.N != 0 { "true" } else { "false" }
+	}
+	if tt.Kind == mir.KRecord {
+		let mut parts = []string{}
+		for i, f in tt.Fields {
+			parts = parts.Append(f.Name + ":" + TextOf(t, f.T, v.Xs[i], entry))
+		}
+		return mir.ShownName(tt, entry) + "{" + strings.Join(parts, " ") + "}"
+	}
+	"?"
+}
+
+func isUnsigned64(t mir.Table, ty int) bool { t.Types[ty].Kind == mir.KUint && t.Types[ty].Width == 8 }
+
+func boolV(b bool) V { IntV(if b { 1 } else { 0 }) }
+
+// Call runs function fi on args as the run queue's first fiber, as Run
+// runs the entry past its inits, so a task it starts runs beside it and a
+// Sleep on a VirtualClock waits (timelineWaitOn); its result leaves flat
+// (flatV).
+func Call(m mut Machine, fi int, args []V) Result {
+	startMain(m, fi, args)
+	runQueue(m)
+}
+
+// callFrame runs a frame of fiber fb (function fi, its locals, pinned
+// slots, pc, mark, em and its then, wait, as frame holds them), given the result of the call it
+// waits on (rNone when it starts or resumes past a yield): its end, or
+// rPushed when control left for the trampoline (its frame and the frames
+// above it are on fb's stack, or in its spill for a frame an inline call
+// left), or rParked when it yields. A call runs inline, on the host's
+// stack, up to HostDepth levels (invoke); past them it is a heap frame
+// (pushCall).
+func callFrame(m mut Machine, fb mut fiber, fi int, locals []V, pinned Map[int, int], at0 int, mark int, em int, wait then, given Result) Result {
+	let f = m.P.Funcs[fi]
+	let mut kk = wait.k
+	let mut kfn = wait.fn
+	let mut got = given
+	let mut pc = at0
+	let mut pins = pinned
+	let mut ls = locals
+	// ticket is the waiting Push a retried instruction holds (kRetry).
+	let mut ticket = -1
+	if kk == kRetry {
+		ticket = wait.c
+		kk = kFresh
+	} else if kk == kGiven {
+		got = valueOf(wait.args[0])
+		kk = kHost
+	}
+	if kk != kFresh && kk != kIns && kk != kYield && kk != kHost {
+		let x = extStep(m, fb, frame{fi: fi, ls: ls, pins: pins, pc: pc, mark: mark, em: em, k: wait}, got)
+		if x.Kind != RValue {
+			return interpFinishResult(*m, *fb, x)
+		}
+		got = x
+		kk = kExt
+	}
+	for pc < f.Code.Len() || kk != kFresh {
+		if kk != kFresh {
+			let at = pc - 1
+			let ins = f.Code[at]
+			let k0 = kk
+			kk = kFresh
+			if k0 == kYield || k0 == kExt || k0 == kHost {
+				if ins.D >= 0 {
+					ls[ins.D] = if k0 == kYield { unit() } else { got.V }
+				}
+			} else if ins.Op == mir.OCall {
+				if got.Kind == RDefect {
+					return got
+				}
+				writeBack(&ls, ins.Xs, mir.OutsAt(f, at), m.P.Funcs[ins.A], got)
+				if got.Kind == RFail {
+					if ins.B < 0 {
+						return defect("nb2 interp: unhandled failure")
+					}
+					ls[ins.C] = V{..unit(), N: got.Fail, Xs: []V{got.V}}
+					if f.SSA {
+						enter(&ls, &m.Copied, f.LabelParams[ins.B], f.EdgeB[at])
+					}
+					pc = m.labels[fi][ins.B]
+				} else {
+					if ins.D >= 0 {
+						ls[ins.D] = got.V
+					}
+					if f.SSA && ins.B >= 0 {
+						enter(&ls, &m.Copied, f.LabelParams[ins.K], f.EdgeA[at])
+						pc = m.labels[fi][ins.K]
+					}
+				}
+			} else if ins.Op == mir.OCallValue {
+				if got.Kind != RValue {
+					return got
+				}
+				if ins.D >= 0 {
+					ls[ins.D] = got.V
+				}
+			} else {
+				if ins.Op == mir.OIfaceCall && got.Kind != RDefect {
+					cellBack(m, ls[ins.A], kfn, got)
+				}
+				let s = callOut(m, f, ins, &ls, kfn, got)
+				if s.Ret {
+					return s.R
+				}
+				if s.Jump >= 0 {
+					if f.SSA {
+						enter(&ls, &m.Copied, f.LabelParams[s.Jump], f.EdgeB[at])
+					}
+					pc = m.labels[fi][s.Jump]
+				} else if f.SSA && ins.B >= 0 {
+					enter(&ls, &m.Copied, f.LabelParams[ins.K], f.EdgeA[at])
+					pc = m.labels[fi][ins.K]
+				}
+			}
+			continue
+		}
+		m.Steps = m.Steps - 1
+		if m.Steps < 0 {
+			return defect("nb2 interp: step budget spent")
+		}
+		let ins = f.Code[pc]
+		let at = pc
+		pc = pc + 1
+		let op = ins.Op
+		if op == mir.OLabel {
+			continue
+		}
+		if op == mir.OZero {
+			ls[ins.D] = unit()
+		} else if op == mir.OConst {
+			let k = m.P.Types.Types[f.Locals[ins.D]].Kind
+			ls[ins.D] = if k == mir.KFloat { narrow(m.P.Types, f.Locals[ins.D], V{..unit(), F: ins.F}) } else { IntV(ins.K) }
+		} else if op == mir.OStr {
+			ls[ins.D] = V{..unit(), S: m.P.Strs[ins.A]}
+		} else if op == mir.OMove {
+			ls[ins.D] = ls[ins.A]
+		} else if op == mir.OBin {
+			let ba = if ins.C == mir.BEq || ins.C == mir.BNe { interpMaterialize(*m, ls[ins.A]) } else { ls[ins.A] }
+			let bb = if ins.C == mir.BEq || ins.C == mir.BNe { interpMaterialize(*m, ls[ins.B]) } else { ls[ins.B] }
+			let r = binary(m.P.Types, f.Locals[ins.A], ins.C, ba, bb) catch {
+			case Defect as d:
+				return defect(d.Msg)
+			}
+			ls[ins.D] = if r.S == "" && xsOf(r).Len() == 0 && m.P.Types.Types[f.Locals[ins.D]].Kind != mir.KFloat { IntV(mir.Wrap(m.P.Types, f.Locals[ins.D], r.N)) } else { narrow(m.P.Types, f.Locals[ins.D], r) }
+		} else if op == mir.OUn {
+			let x = ls[ins.A]
+			let ty = f.Locals[ins.D]
+			ls[ins.D] = if ins.C == mir.UNot {
+				boolV(x.N == 0)
+			} else if m.P.Types.Types[ty].Kind == mir.KFloat {
+				V{..unit(), F: -x.F}
+			} else if ins.C == mir.UNeg {
+				IntV(mir.Wrap(m.P.Types, ty, 0-x.N))
+			} else {
+				IntV(mir.Wrap(m.P.Types, ty, x.N^-1))
+			}
+		} else if op == mir.OConv {
+			match convDefect(m.P.Types, m.P.Strs, ins, f.Locals[ins.A], f.Locals[ins.D], ls[ins.A].N) {
+			case option.Some as msg:
+				return defect(msg.Value)
+			case option.None:
+			}
+			ls[ins.D] = convert(m.P.Types, f.Locals[ins.A], f.Locals[ins.D], ls[ins.A])
+		} else if op == mir.OCall {
+			let mut vs = []V{}
+			for x in ins.Xs {
+				vs = vs.Append(ls[x])
+			}
+			if m.hostDepth >= HostDepth {
+				return pushCall(m, fb, frame{fi: fi, ls: ls, pins: pins, pc: pc, mark: mark, em: em, k: then{..thenOf(kIns), fn: -1}}, ins.A, vs)
+			}
+			let r = invoke(m, fb, ins.A, vs)
+			if r.Kind == rPushed || r.Kind == rParked {
+				fb.st.spill = fb.st.spill.Append(frame{fi: fi, ls: ls, pins: pins, pc: pc, mark: mark, em: em, k: then{..thenOf(kIns), fn: -1}})
+				return r
+			}
+			got = r
+			kk = kIns
+		} else if op == mir.OTypeDesc {
+			// The interpreter's descriptor of a type is its index.
+			ls[ins.D] = IntV(ins.K)
+		} else if op == mir.OCCall {
+			return defect("interp: a C call is native only")
+		} else if op == mir.OExt {
+			let mut vs = []V{}
+			for x in ins.Xs {
+				vs = vs.Append(ls[x])
+			}
+			let kx = extKind(ins.S)
+			if kx == kYield && fb.sched {
+				push(&fb.st, frame{fi: fi, ls: ls, pins: pins, pc: pc, mark: mark, em: em, k: thenOf(kYield)})
+				return kindOnly(rParked)
+			}
+			if isHostOp(ins.S) && m.hostWait && m.tapeAt >= m.Tape.Len() {
+				push(&fb.st, frame{fi: fi, ls: ls, pins: pins, pc: pc, mark: mark, em: em, k: then{..thenOf(kHost), args: vs, name: ins.S}})
+				return kindOnly(rParked)
+			}
+			if fb.sched && (kx == kTaskGo || kx == kSetGo) && ins.S != "ergo_task_go" && ins.S != "ergo_set_go" {
+				// The body runs first, on a fiber of its own; this
+				// frame goes on with the start's value behind it.
+				let x = startTask(m, ins.S, vs)
+				if x.Kind == rParked && fb.budget != 0 && m.queue.Len() > 0 {
+					m.queue[0] = fiber{..m.queue[0], budget: fiberChildBudget(fb.budget)}
+				}
+				if x.Kind == rParked {
+					push(&fb.st, frame{fi: fi, ls: ls, pins: pins, pc: pc, mark: mark, em: em, k: then{..thenOf(kGiven), args: []V{x.V}}})
+					return kindOnly(rParked)
+				}
+				if x.Kind != RValue {
+					return x
+				}
+				if ins.D >= 0 {
+					ls[ins.D] = x.V
+				}
+				continue
+			}
+			if kx == kTransform && vs.Len() > 2 {
+				vs[2] = interpMaterialize(*m, vs[2])
+			}
+			if fb.sched && kx == kTransform {
+				// The calls run on fibers of their own, up to the limit at
+				// once (tasksTransformOn); this frame waits for them.
+				let w = tasksTransformOn(m, vs, ticket)
+				ticket = -1
+				if w.Kind == rParked {
+					m.Steps = m.Steps + 1
+					m.waited = true
+					push(&fb.st, frame{fi: fi, ls: ls, pins: pins, pc: at, mark: mark, em: em, k: then{..thenOf(kRetry), c: w.Fail}})
+					return kindOnly(rParked)
+				}
+				if w.Kind != RValue {
+					return w
+				}
+				if ins.D >= 0 {
+					ls[ins.D] = w.V
+				}
+				continue
+			}
+			if ins.S == "ergo_task_limit_steps" {
+				// Off a fiber there is no budget to cap (ergo_task.c).
+				if fb.sched {
+					fiberLimitSteps(fb, vs[0].N)
+				}
+				continue
+			}
+			if fb.sched && ins.S == "ergo_task_stop_join" && fb.stopAt == 0 && fiberStopsItself(m, *fb, vs[0]) {
+				fb.stopAt = fb.st.top + 1
+			}
+			if fb.sched && waits(ins.S) {
+				let w = waitOn(m, ins.S, vs, ticket) catch {
+				case Defect as d:
+					return defect(d.Msg)
+				}
+				ticket = -1
+				if w.Kind == rParked {
+					// The same instruction runs again on the fiber's next
+					// turn; a wait runs no instruction, so it costs no step.
+					m.Steps = m.Steps + 1
+					m.waited = true
+					push(&fb.st, frame{fi: fi, ls: ls, pins: pins, pc: at, mark: mark, em: em, k: then{..thenOf(kRetry), c: w.Fail}})
+					return kindOnly(rParked)
+				}
+				if w.Kind == RValue {
+					if ins.D >= 0 {
+						ls[ins.D] = w.V
+					}
+					continue
+				}
+			}
+			let r = if kx == kYield {
+				unit()
+			} else if kx != kIns {
+				let x = extStep(m, fb, frame{fi: fi, ls: ls, pins: pins, pc: pc, mark: mark, em: em, k: then{..thenOf(kx), args: vs, name: ins.S}}, noResult())
+				if x.Kind != RValue {
+					return interpFinishResult(*m, *fb, x)
+				}
+				x.V
+			} else if ins.S == "concat" {
+				// append(a, b...): a's capacity when it holds b, else grown
+				// (cap.ergo capAppended), as ergo_slice_append.
+				interpSliceConcat(m, vs[0], vs[1], m.P.Types.Types[m.P.Types.Types[f.Locals[ins.Xs[0]]].Elem].Size)
+			} else if ins.S == "ergo_std_append_str" {
+				interpBytesAppendStr(m, vs[0], vs[1].S)
+			} else if ins.S == "ergo_std_append_bytes" {
+				interpSliceConcat(m, vs[0], vs[1], 1)
+			} else if ins.S == "ergo_std_bytes_text" {
+				interpBytesText(*m, vs[0])
+			} else {
+				if strings.HasPrefix(ins.S, "ergo_slots_") {
+					for i, x in vs {
+						vs[i] = interpMaterialize(*m, x)
+					}
+				}
+				external(m, ins.S, vs) catch {
+				case Defect as d:
+					return defect(d.Msg)
+				}
+			}
+			if ins.D >= 0 {
+				ls[ins.D] = r
+			}
+		} else if op == mir.ORec {
+			let mut xs = []V{}
+			for j, x in ins.Xs {
+				if mir.Boxed(m.P.Types, f.Locals[ins.D], j) {
+					m.Boxes = m.Boxes + 1
+					xs = xs.Append(boxV(ls[x]))
+				} else {
+					xs = xs.Append(ls[x])
+				}
+			}
+			ls[ins.D] = V{..unit(), Xs: xs}
+		} else if op == mir.OField {
+			let fv = xsOf(ls[ins.A])[ins.B]
+			ls[ins.D] = if mir.Boxed(m.P.Types, f.Locals[ins.A], ins.B) { unboxV(m.P.Types, f.Locals[ins.D], fv) } else { fv }
+		} else if op == mir.OSetField {
+			let mut r = ls[if ins.C >= 0 { ins.C } else { ins.D }]
+			if mir.Boxed(m.P.Types, f.Locals[ins.D], ins.B) {
+				m.Boxes = m.Boxes + 1
+				r.Xs[ins.B] = boxV(ls[ins.A])
+			} else {
+				r.Xs[ins.B] = ls[ins.A]
+			}
+			ls[ins.D] = r
+		} else if op == mir.OVariant {
+			let boxed = mir.VariantBoxed(m.P.Types, f.Locals[ins.D], ins.B)
+			if boxed {
+				m.Boxes = m.Boxes + 1
+			}
+			ls[ins.D] = V{..unit(), N: ins.B, Xs: []V{if boxed { boxV(ls[ins.A]) } else { ls[ins.A] }}}
+		} else if op == mir.OTag {
+			ls[ins.D] = IntV(ls[ins.A].N)
+		} else if op == mir.OPayload {
+			let pv = xsOf(ls[ins.A])[0]
+			ls[ins.D] = if mir.VariantBoxed(m.P.Types, f.Locals[ins.A], ls[ins.A].N) { unboxV(m.P.Types, f.Locals[ins.D], pv) } else { pv }
+		} else if op == mir.OSlice {
+			let mut xs = []V{}
+			for x in ins.Xs {
+				xs = xs.Append(ls[x])
+			}
+			ls[ins.D] = sharedV(xs, 0)
+		} else if op == mir.OIndex {
+			let x = ls[ins.A]
+			let i = ls[ins.B].N
+			let n = if m.P.Types.Types[f.Locals[ins.A]].Kind == mir.KString { x.S.Len() } else { interpSliceLen(*m, x) }
+			if i < 0 || i >= n {
+				return defect(indexDefect(i, n))
+			}
+			ls[ins.D] = if m.P.Types.Types[f.Locals[ins.A]].Kind == mir.KString { IntV(int(x.S[i])) } else { interpSliceAt(*m, x, i) }
+		} else if op == mir.OSetIndex {
+			let x = ls[if ins.C >= 0 { ins.C } else { ins.D }]
+			let i = ls[ins.B].N
+			let n = interpSliceLen(*m, x)
+			if i < 0 || i >= n {
+				return defect(indexDefect(i, n))
+			}
+			// Copy on write: the elements are copied once, into a new value;
+			// every other holder keeps its own.
+			let mut es = interpSliceElems(*m, x)
+			m.Copied = m.Copied + n
+			es[i] = ls[ins.A]
+			ls[ins.D] = sharedV(es, x.Cap)
+		} else if op == mir.OLen {
+			let x = ls[ins.A]
+			ls[ins.D] = IntV(if m.P.Types.Types[f.Locals[ins.A]].Kind == mir.KString { x.S.Len() } else { interpSliceLen(*m, x) })
+		} else if op == mir.OAppend {
+			ls[ins.D] = interpSliceAppend(m, ls[ins.A], ls[ins.B], m.P.Types.Types[m.P.Types.Types[f.Locals[ins.A]].Elem].Size)
+		} else if op == mir.OCap {
+			ls[ins.D] = IntV(capOf(ls[ins.A].Cap, interpSliceLen(*m, ls[ins.A])))
+		} else if op == mir.OSub {
+			let x = ls[ins.A]
+			let isStr = m.P.Types.Types[f.Locals[ins.A]].Kind == mir.KString
+			let n = if isStr { x.S.Len() } else { interpSliceLen(*m, x) }
+			let lo = if ins.B >= 0 { ls[ins.B].N } else { 0 }
+			let hi = if ins.C >= 0 { ls[ins.C].N } else { n }
+			if lo < 0 || hi > n || lo > hi {
+				return defect(boundsText(lo, hi, n, isStr))
+			}
+			ls[ins.D] = if isStr { V{..unit(), S: x.S[lo:hi]} } else { interpSliceSub(*m, x, lo, hi, capOf(x.Cap, n)-lo) }
+		} else if op == mir.OJump {
+			if f.SSA {
+				enter(&ls, &m.Copied, f.LabelParams[ins.A], f.EdgeA[at])
+			}
+			pc = m.labels[fi][ins.A]
+			if pc <= at && fb.stopAt == 0 && fiberSpendStep(fb) {
+				// The step budget ran out at this back-edge (a reduction,
+				// as the native code counts it): the fiber stops here.
+				push(&fb.st, frame{fi: fi, ls: ls, pins: pins, pc: pc, mark: mark, em: em, k: thenOf(kFresh)})
+				fb.stopAt = fb.st.top
+				return kindOnly(rParked)
+			}
+			if pc <= at && givesWay(m, *fb) {
+				push(&fb.st, frame{fi: fi, ls: ls, pins: pins, pc: pc, mark: mark, em: em, k: thenOf(kFresh)})
+				return kindOnly(rParked)
+			}
+		} else if op == mir.OBranch {
+			let yes = ls[ins.A].N != 0
+			if f.SSA {
+				if yes {
+					enter(&ls, &m.Copied, f.LabelParams[ins.B], f.EdgeA[at])
+				} else {
+					enter(&ls, &m.Copied, f.LabelParams[ins.C], f.EdgeB[at])
+				}
+			}
+			pc = if yes { m.labels[fi][ins.B] } else { m.labels[fi][ins.C] }
+			if pc <= at && fb.stopAt == 0 && fiberSpendStep(fb) {
+				// The step budget ran out at this back-edge (a reduction,
+				// as the native code counts it): the fiber stops here.
+				push(&fb.st, frame{fi: fi, ls: ls, pins: pins, pc: pc, mark: mark, em: em, k: thenOf(kFresh)})
+				fb.stopAt = fb.st.top
+				return kindOnly(rParked)
+			}
+			if pc <= at && givesWay(m, *fb) {
+				push(&fb.st, frame{fi: fi, ls: ls, pins: pins, pc: pc, mark: mark, em: em, k: thenOf(kFresh)})
+				return kindOnly(rParked)
+			}
+		} else if op == mir.ORet {
+			return interpFinishResult(*m, *fb, Result{Kind: RValue, V: if ins.A >= 0 { ls[ins.A] } else { unit() }, Fail: -1, Msg: "", Muts: mutsOut(f, ls, ins.Xs)})
+		} else if op == mir.OFail {
+			return interpFinishResult(*m, *fb, Result{Kind: RFail, V: ls[ins.A], Fail: ins.B, Msg: "", Muts: mutsOut(f, ls, ins.Xs)})
+		} else if op == mir.ODefect {
+			return defect(m.P.Strs[ins.A])
+		} else if op == mir.OFuncRef {
+			ls[ins.D] = IntV(ins.A)
+		} else if op == mir.OCallValue {
+			let mut vs = []V{}
+			for x in ins.Xs {
+				vs = vs.Append(ls[x])
+			}
+			let target = ls[ins.A].N
+			if m.hostDepth >= HostDepth {
+				return pushCall(m, fb, frame{fi: fi, ls: ls, pins: pins, pc: pc, mark: mark, em: em, k: then{..thenOf(kIns), fn: -1}}, target, vs)
+			}
+			let r = invoke(m, fb, target, vs)
+			if r.Kind == rPushed || r.Kind == rParked {
+				fb.st.spill = fb.st.spill.Append(frame{fi: fi, ls: ls, pins: pins, pc: pc, mark: mark, em: em, k: then{..thenOf(kIns), fn: -1}})
+				return r
+			}
+			got = r
+			kk = kIns
+		} else if op == mir.OLocalRef || op == mir.ORefField || op == mir.ORefLoad || op == mir.ORefStore || op == mir.OIfaceRef {
+			refStep(m, f, ins, &ls, &pins) catch {
+			case Defect as d:
+				return defect(d.Msg)
+			}
+		} else if isCoreOp(op) {
+			stepCore(m, &ls, ins)
+		} else if op == mir.OMapGet {
+			match mapFind(ls[ins.A], interpMaterialize(*m, ls[ins.B])) {
+			case option.Some as v:
+				ls[ins.D] = v.Value
+			case option.None:
+				ls[ins.D] = zeroVal(m.P.Types, f.Locals[ins.D])
+			}
+		} else if isSeqOp(op) {
+			let r = stepSeq(m, f, ls, ins) catch {
+			case Defect as d:
+				return defect(d.Msg)
+			}
+			if ins.D >= 0 {
+				ls[ins.D] = r
+			}
+		} else if op == mir.OIfaceMake && takesCell(m.P.Funcs, ls, ins.Xs) {
+			let mut xs = []V{newCell(m, f.Locals[ins.A], ls[ins.A])}
+			for x in ins.Xs {
+				xs = xs.Append(ls[x])
+			}
+			ls[ins.D] = V{..unit(), N: f.Locals[ins.A], Xs: xs}
+		} else if op == mir.OIfaceData && cellOf(m.P.Funcs, ls[ins.A]) >= 0 {
+			ls[ins.D] = m.cells[cellOf(m.P.Funcs, ls[ins.A])]
+		} else if op == mir.OCallClo || op == mir.OIfaceCall {
+			let (fn, lead0) = callee(m, f, ins, ls)
+			let c = if op == mir.OIfaceCall { cellOf(m.P.Funcs, ls[ins.A]) } else { -1 }
+			let lead = if c >= 0 { []V{m.cells[c]} } else { lead0 }
+			if fn < 0 {
+				return defect("nb2 interp: no operation \(ins.S)")
+			}
+			let mut vs = lead
+			for x in ins.Xs {
+				vs = vs.Append(ls[x])
+			}
+			if m.hostDepth >= HostDepth {
+				return pushCall(m, fb, frame{fi: fi, ls: ls, pins: pins, pc: pc, mark: mark, em: em, k: then{..thenOf(kIns), fn: fn}}, fn, vs)
+			}
+			let r = invoke(m, fb, fn, vs)
+			if r.Kind == rPushed || r.Kind == rParked {
+				fb.st.spill = fb.st.spill.Append(frame{fi: fi, ls: ls, pins: pins, pc: pc, mark: mark, em: em, k: then{..thenOf(kIns), fn: fn}})
+				return r
+			}
+			got = r
+			kk = kIns
+			kfn = fn
+		} else if IsPolyOp(op) {
+			let s = polyStep(m, f, ins, &ls)
+			if s.Ret {
+				return s.R
+			}
+		} else {
+			return defect("nb2 interp: unknown op \(op)")
+		}
+	}
+	Result{Kind: RValue, V: unit(), Fail: -1, Msg: "", Muts: mutsOut(f, ls, []int{})}
+}
+
+// Defect is a run's defect raised inside an operation.
+type Defect { Msg string }
+
+func binary(t mir.Table, ty int, op int, a V, b V) V fails Defect {
+	let k = t.Types[ty].Kind
+	if k == mir.KString {
+		return if op == mir.BAdd {
+			V{..unit(), S: a.S + b.S}
+		} else if op == mir.BEq {
+			boolV(a.S == b.S)
+		} else if op == mir.BNe {
+			boolV(a.S != b.S)
+		} else if op == mir.BLt {
+			boolV(a.S < b.S)
+		} else if op == mir.BLe {
+			boolV(a.S <= b.S)
+		} else if op == mir.BGt {
+			boolV(a.S > b.S)
+		} else {
+			boolV(a.S >= b.S)
+		}
+	}
+	if k == mir.KFloat {
+		return if op == mir.BAdd {
+			V{..unit(), F: a.F + b.F}
+		} else if op == mir.BSub {
+			V{..unit(), F: a.F - b.F}
+		} else if op == mir.BMul {
+			V{..unit(), F: a.F * b.F}
+		} else if op == mir.BDiv {
+			V{..unit(), F: a.F / b.F}
+		} else if op == mir.BEq {
+			boolV(a.F == b.F)
+		} else if op == mir.BNe {
+			boolV(a.F != b.F)
+		} else if op == mir.BLt {
+			boolV(a.F < b.F)
+		} else if op == mir.BLe {
+			boolV(a.F <= b.F)
+		} else if op == mir.BGt {
+			boolV(a.F > b.F)
+		} else {
+			boolV(a.F >= b.F)
+		}
+	}
+	// A slice compared is an array (fromcheck's arrayOf): elementwise. A
+	// Map, and every value holding one, compares by its declared type
+	// (interpEqTyped).
+	if k == mir.KRecord || k == mir.KTuple || k == mir.KUnion || k == mir.KSlice || k == mir.KMap {
+		let eq = try interpEqTyped(t, ty, a, b)
+		return if op == mir.BEq { boolV(eq) } else { boolV(!eq) }
+	}
+	let x = a.N
+	let y = b.N
+	if isUnsigned64(t, ty) {
+		let ux = bits.Unsigned64(int64(x))
+		let uy = bits.Unsigned64(int64(y))
+		if (op == mir.BDiv || op == mir.BRem) && uy == uint64(0) {
+			return Defect{Msg: "panic: runtime error: integer divide by zero"}
+		}
+		return if op == mir.BDiv {
+			IntV(int(bits.Signed64(ux / uy)))
+		} else if op == mir.BRem {
+			IntV(int(bits.Signed64(ux % uy)))
+		} else if op == mir.BShr {
+			IntV(int(bits.Signed64(ux >> uy)))
+		} else if op == mir.BLt {
+			boolV(ux < uy)
+		} else if op == mir.BLe {
+			boolV(ux <= uy)
+		} else if op == mir.BGt {
+			boolV(ux > uy)
+		} else if op == mir.BGe {
+			boolV(ux >= uy)
+		} else {
+			intOp(op, x, y)
+		}
+	}
+	if (op == mir.BDiv || op == mir.BRem) && y == 0 {
+		return Defect{Msg: "panic: runtime error: integer divide by zero"}
+	}
+	if op == mir.BShl || op == mir.BShr {
+		if y < 0 {
+			return Defect{Msg: "panic: runtime error: negative shift amount"}
+		}
+	}
+	intOp(op, x, y)
+}
+
+func intOp(op int, x int, y int) V {
+	if op == mir.BAdd {
+		IntV(x + y)
+	} else if op == mir.BSub {
+		IntV(x - y)
+	} else if op == mir.BMul {
+		IntV(x * y)
+	} else if op == mir.BDiv {
+		IntV(x / y)
+	} else if op == mir.BRem {
+		IntV(x % y)
+	} else if op == mir.BAnd {
+		IntV(x & y)
+	} else if op == mir.BOr {
+		IntV(x | y)
+	} else if op == mir.BXor {
+		IntV(x ^ y)
+	} else if op == mir.BShl {
+		IntV(if y >= 64 { 0 } else { x << y })
+	} else if op == mir.BShr {
+		IntV(if y >= 64 { if x < 0 { -1 } else { 0 } } else { x >> y })
+	} else if op == mir.BAndNot {
+		IntV(x &^ y)
+	} else if op == mir.BEq {
+		boolV(x == y)
+	} else if op == mir.BNe {
+		boolV(x != y)
+	} else if op == mir.BLt {
+		boolV(x < y)
+	} else if op == mir.BLe {
+		boolV(x <= y)
+	} else if op == mir.BGt {
+		boolV(x > y)
+	} else {
+		boolV(x >= y)
+	}
+}
+
+// interpEqTyped is the language's == on a and b, values of type ty
+// (docs/spec/types.md, Operators 1: equality is generated from declared
+// types, structural over slices, Maps, records, tuples and unions). A Map
+// is equal to another of the same length whose every key (found as the
+// machine's own lookup finds it: deepEq on the key) holds an equal value,
+// in whatever order either was built; a record or tuple field by field,
+// a union by tag and then payload, a slice element by element, each by
+// its own type; any other operand by deepEq (a float's NaN unequal, as
+// Go's). binary passes the instruction's operand type; a type the table
+// does not hold is a defect, never an answer.
+func interpEqTyped(t mir.Table, ty int, a V, b V) bool fails Defect {
+	if ty < 0 || ty >= t.Types.Len() {
+		fail Defect{Msg: "nb2 interp: equality of a value without its type"}
+	}
+	let tt = t.Types[ty]
+	let k = tt.Kind
+	if k == mir.KMap {
+		let ax = xsOf(a)
+		let bx = xsOf(b)
+		if ax.Len() != bx.Len() {
+			return false
+		}
+		for e in ax {
+			let mut found = false
+			for g in bx {
+				if !found && deepEq(xsOf(e)[0], xsOf(g)[0]) {
+					found = true
+					if !(try interpEqTyped(t, tt.Value, xsOf(e)[1], xsOf(g)[1])) {
+						return false
+					}
+				}
+			}
+			if !found {
+				return false
+			}
+		}
+		return true
+	}
+	if k == mir.KRecord || k == mir.KTuple {
+		let ax = xsOf(a)
+		let bx = xsOf(b)
+		for i, fld in tt.Fields {
+			let boxed = mir.Boxed(t, ty, i)
+			let x = interpEqPart(t, fld.T, ax, i, boxed)
+			let y = interpEqPart(t, fld.T, bx, i, boxed)
+			if !(try interpEqTyped(t, fld.T, x, y)) {
+				return false
+			}
+		}
+		return true
+	}
+	if k == mir.KUnion {
+		if a.N != b.N {
+			return false
+		}
+		if a.N < 0 || a.N >= tt.Variants.Len() {
+			fail Defect{Msg: "nb2 interp: equality of a union value with no variant \(a.N)"}
+		}
+		let vt = tt.Variants[a.N]
+		let ax = xsOf(a)
+		let bx = xsOf(b)
+		if ax.Len() == 0 && bx.Len() == 0 {
+			return true
+		}
+		let boxed = mir.VariantBoxed(t, ty, a.N)
+		return try interpEqTyped(t, vt, interpEqPart(t, vt, ax, 0, boxed), interpEqPart(t, vt, bx, 0, boxed))
+	}
+	if k == mir.KSlice {
+		let ax = xsOf(a)
+		let bx = xsOf(b)
+		if ax.Len() != bx.Len() {
+			return false
+		}
+		for i, x in ax {
+			if !(try interpEqTyped(t, tt.Elem, x, bx[i])) {
+				return false
+			}
+		}
+		return true
+	}
+	deepEq(a, b)
+}
+
+// interpEqPart is part i of parts, of type ty, unboxed when its edge is
+// boxed; the type's zero when the value holds no such part.
+func interpEqPart(t mir.Table, ty int, parts []V, i int, boxed bool) V {
+	if i >= parts.Len() {
+		return zeroVal(t, ty)
+	}
+	if boxed { unboxV(t, ty, parts[i]) } else { parts[i] }
+}
+
+// interpEqMap is the interpreter's value of m, its entries in m's order,
+// or reversed when back holds: one Map built in two insertion orders.
+func interpEqMap(m Map[string, int], back bool) V {
+	let mut es = []V{}
+	for key, v in m {
+		es = es.Append(V{..unit(), Xs: []V{V{..unit(), S: key}, IntV(v)}})
+	}
+	if !back {
+		return V{..unit(), Xs: es}
+	}
+	let mut rs = []V{}
+	let mut i = es.Len()
+	for i > 0 {
+		i = i - 1
+		rs = rs.Append(es[i])
+	}
+	V{..unit(), Xs: rs}
+}
+
+// interpEqAll is whether binary's == on the Maps x and y, alone and
+// nested in a record, a tuple, an Option's payload and a slice element,
+// is want each time.
+func interpEqAll(x V, y V, want bool) bool {
+	let mut t = mir.NewTable()
+	let m = mir.MapOf(&t, mir.TString, mir.TInt)
+	let rec = mir.Intern(&t, mir.Type{Kind: mir.KRecord, Name: "R", Size: 0, Align: 1, Width: 0, Fields: []mir.Field{mir.Field{Name: "N", T: mir.TInt, Off: 0}, mir.Field{Name: "M", T: m, Off: 0}}, Variants: []int{}, PayloadOff: 0, Elem: -1, Value: -1, Params: []int{}, Desc: mir.Desc{Drop: false, Share: false, Hash: uint64(0)}, Key: "eq.R"})
+	let none = mir.Intern(&t, mir.Type{Kind: mir.KRecord, Name: "None", Size: 0, Align: 1, Width: 0, Fields: []mir.Field{}, Variants: []int{}, PayloadOff: 0, Elem: -1, Value: -1, Params: []int{}, Desc: mir.Desc{Drop: false, Share: false, Hash: uint64(0)}, Key: "eq.None"})
+	let some = mir.Intern(&t, mir.Type{Kind: mir.KRecord, Name: "Some", Size: 0, Align: 1, Width: 0, Fields: []mir.Field{mir.Field{Name: "Value", T: rec, Off: 0}}, Variants: []int{}, PayloadOff: 0, Elem: -1, Value: -1, Params: []int{}, Desc: mir.Desc{Drop: false, Share: false, Hash: uint64(0)}, Key: "eq.Some"})
+	let opt = mir.Intern(&t, mir.Type{Kind: mir.KUnion, Name: "Option", Size: 0, Align: 1, Width: 0, Fields: []mir.Field{}, Variants: []int{none, some}, PayloadOff: 0, Elem: -1, Value: -1, Params: []int{}, Desc: mir.Desc{Drop: false, Share: false, Hash: uint64(0)}, Key: "eq.Option"})
+	let tup = mir.TupleOf(&t, []int{mir.TString, m})
+	let sl = mir.SliceOf(&t, opt)
+	let r = func(v V) V { V{..unit(), Xs: []V{IntV(7), v}} }
+	let o = func(v V) V { V{..unit(), N: 1, Xs: []V{V{..unit(), Xs: []V{r(v)}}}} }
+	let tys = []int{m, rec, tup, opt, sl}
+	let xs = []V{x, r(x), V{..unit(), Xs: []V{V{..unit(), S: "k"}, x}}, o(x), V{..unit(), Xs: []V{V{..unit(), N: 0}, o(x)}}}
+	let ys = []V{y, r(y), V{..unit(), Xs: []V{V{..unit(), S: "k"}, y}}, o(y), V{..unit(), Xs: []V{V{..unit(), N: 0}, o(y)}}}
+	for i, ty in tys {
+		let a = xs[i]
+		let b = ys[i]
+		let eq = binary(t, ty, mir.BEq, a, b) catch {
+		case Defect:
+			return false
+		}
+		let ne = binary(t, ty, mir.BNe, a, b) catch {
+		case Defect:
+			return false
+		}
+		if (eq.N == 1) != want || (ne.N == 1) == want {
+			return false
+		}
+	}
+	true
+}
+
+// MapEqualityIsOrderFreeAndValueSensitive: on the interpreter, two Maps
+// are == iff they hold the same keys with equal values (the Go route's ==
+// on a and b is the oracle), whatever order each was built in, alone and
+// inside a record, a tuple, an Option's payload and a slice element (the
+// shapes of std/json's fleet, whose decoded Pairs come back in another
+// order); a Map with one value changed is unequal.
+law MapEqualityIsOrderFreeAndValueSensitive(a Map[string, int], b Map[string, int]) {
+	let ab = interpEqAll(interpEqMap(a, false), interpEqMap(b, true), a == b)
+	let aa = interpEqAll(interpEqMap(a, false), interpEqMap(a, true), true)
+	let two = Map[string, int]{"a": 1, "b": 2}
+	let fixed = interpEqAll(interpEqMap(two, false), interpEqMap(two, true), true) && interpEqAll(interpEqMap(two, false), interpEqMap(two.Put("b", 3), false), false)
+	let mut changed = true
+	let mut first = true
+	for key, v in a {
+		if first {
+			changed = interpEqAll(interpEqMap(a, false), interpEqMap(a.Put(key, v+1), true), false)
+			first = false
+		}
+	}
+	ab && aa && fixed && changed
+}
+
+func deepEq(a V, b V) bool {
+	let ax = xsOf(a)
+	let bx = xsOf(b)
+	if a.N != b.N || a.F != b.F || a.S != b.S || ax.Len() != bx.Len() {
+		return false
+	}
+	for i, x in ax {
+		if !deepEq(x, bx[i]) {
+			return false
+		}
+	}
+	match a.Box.Get(0) {
+	case option.Some as x:
+		match b.Box.Get(0) {
+		case option.Some as y:
+			deepEq(x.Value, y.Value)
+		case option.None:
+			false
+		}
+	case option.None:
+		b.Box.Get(0) == option.None
+	}
+}
+
+// floatToInt is Ergo's conversion of f to the integer type to (runtime/v1
+// FloatToInt64 and the rest, which compiler/nb2/emit's float.ergo
+// emits): toward zero, saturated at the type's bounds, NaN 0; a uint64
+// in (-1, 2^64) as Go converts it.
+func floatToInt(t mir.Table, to int, f float64) int {
+	let tt = t.Types[to]
+	if f != f {
+		return 0
+	}
+	if tt.Kind == mir.KUint && tt.Width >= 8 {
+		if f <= -1.0 {
+			return 0
+		}
+		if f >= 18446744073709551616.0 {
+			return -1
+		}
+		if f >= 9223372036854775808.0 {
+			return int(f-9223372036854775808.0) ^ (-9223372036854775807 - 1)
+		}
+		return int(f)
+	}
+	let n = int(f)
+	if tt.Width >= 8 {
+		return n
+	}
+	let b = tt.Width * 8
+	let lo = if tt.Kind == mir.KInt { 0 - (1 << (b - 1)) } else { 0 }
+	let hi = if tt.Kind == mir.KInt { (1 << (b - 1)) - 1 } else { (1 << b) - 1 }
+	if n < lo { lo } else if n > hi { hi } else { n }
+}
+
+// convDefect is the defect of the checked conversion ins (B 1) of the
+// integer n of type from, or none when n is a value of to or ins is not
+// checked (types.md, Conversions 5).
+func convDefect(t mir.Table, strs []string, ins mir.Ins, from int, to int, n int) option.Option[string] {
+	let fk = t.Types[from].Kind
+	let tk = t.Types[to].Kind
+	if ins.B != 1 || fk != mir.KInt && fk != mir.KUint || tk != mir.KInt && tk != mir.KUint || fits(t, from, to, n) {
+		return option.None
+	}
+	let v = if fk == mir.KUint { unsignedText(n) } else { strconv.Itoa(n) }
+	option.Some[string]{Value: ins.S + v + strs[ins.K]}
+}
+
+// unsignedText is the decimal of the uint64 whose bits n holds.
+func unsignedText(n int) string { "\(bits.Unsigned64(int64(n)))" }
+
+// fits is whether the integer n, held as the integer type from holds it,
+// is a value of the integer type to.
+func fits(t mir.Table, from int, to int, n int) bool {
+	let ft = t.Types[from]
+	let tt = t.Types[to]
+	if ft.Kind == mir.KUint && ft.Width == 8 && n < 0 {
+		// at least 2^63
+		return tt.Kind == mir.KUint && tt.Width == 8
+	}
+	if tt.Kind == mir.KUint {
+		return n >= 0 && (tt.Width == 8 || n < 1<<(tt.Width*8))
+	}
+	if tt.Width == 8 {
+		return true
+	}
+	let h = 1 << (tt.Width*8 - 1)
+	n >= 0-h && n < h
+}
+
+func convert(t mir.Table, from int, to int, v V) V {
+	let fk = t.Types[from].Kind
+	let tk = t.Types[to].Kind
+	if tk == mir.KFloat {
+		if fk == mir.KFloat {
+			return narrow(t, to, v)
+		}
+		if isUnsigned64(t, from) {
+			return narrow(t, to, V{..unit(), F: float64(bits.Unsigned64(int64(v.N)))})
+		}
+		return narrow(t, to, V{..unit(), F: float64(v.N)})
+	}
+	if fk == mir.KFloat && (tk == mir.KInt || tk == mir.KUint) {
+		return IntV(floatToInt(t, to, v.F))
+	}
+	if tk == mir.KString && (fk == mir.KInt || fk == mir.KUint) {
+		return V{..unit(), S: utf8.RuneText(rune(v.N))}
+	}
+	if tk == mir.KInt || tk == mir.KUint {
+		return IntV(mir.Wrap(t, to, v.N))
+	}
+	v
+}
+
+// firingExtern is std/machines' firing mark as ergo_timeline.c holds it:
+// on and off set it, now reads it.
+func firingExtern(m mut Machine, name string) V fails Defect {
+	if name == "ergo_machine_firing_on" || name == "ergo_machine_firing_off" {
+		m.firing = name == "ergo_machine_firing_on"
+		return unit()
+	}
+	if name == "ergo_machine_firing_now" {
+		return boolV(m.firing)
+	}
+	Defect{Msg: "nb2 interp: no firing operation " + name}
+}
+
+// external runs the extern or builtin name on args.
+func external(m mut Machine, name string, args []V) V fails Defect {
+	if strings.HasPrefix(name, "ergo_ref_") {
+		return try refExtern(m, name, args)
+	}
+	if strings.HasPrefix(name, "ergo_atomic_") {
+		return try atomicExtern(m, name, args)
+	}
+	if strings.HasPrefix(name, "ergo_queue_") || name == "ergo_qended" {
+		return try queueExtern(m, name, args)
+	}
+	if strings.HasPrefix(name, "ergo_redacted_") {
+		return try refExtern(m, redactedAsRef(name), args)
+	}
+	// touched for MIR (POLY, the task runtime's cells: tasks.ergo).
+	if strings.HasPrefix(name, "ergo_task_alarm_") {
+		return try tokenExtern(m, name, args)
+	}
+	if strings.HasPrefix(name, "ergo_set_") || strings.HasPrefix(name, "ergo_task_") || name == "ergo_tasks_transform" || name == "ergo_tasks_set_policy" {
+		return try taskExtern(m, name, args)
+	}
+	if strings.HasPrefix(name, "ergo_defect_") {
+		return try tasksDefectExtern(m, name, args)
+	}
+	if strings.HasPrefix(name, "ergo_exit_") || name == "ergo_on_exit" {
+		return try exitExtern(m, name, args) // touched for MIR (CALL)
+	}
+	if strings.HasPrefix(name, "ergo_timeline_") || name == "ergo_vtimeline_new" {
+		return try timelineExtern(m, name, args)
+	}
+	if strings.HasPrefix(name, "ergo_deadline_") {
+		return try deadlineExtern(m, name, args)
+	}
+	if strings.HasPrefix(name, "ergo_machine_firing_") {
+		return try firingExtern(m, name)
+	}
+	if strings.HasPrefix(name, "ergo_mapped_") {
+		return try mappedExtern(m, name, args)
+	}
+	if strings.HasPrefix(name, "ergo_slots_") || strings.HasPrefix(name, "ergo_ui_") {
+		return try slotsExtern(m, name, args)
+	}
+	if strings.HasPrefix(name, "ergo_root_") {
+		return try rootExtern(m, name, args)
+	}
+	if strings.HasPrefix(name, "ergo_alarms_") || strings.HasPrefix(name, "ergo_testdir_") {
+		return try tokenExtern(m, name, args)
+	}
+	if strings.HasPrefix(name, "ergo_script_") {
+		return try scriptExtern(m, name, args)
+	}
+	if strings.HasPrefix(name, "ergo_actor_m_") {
+		return try actorExtern(m, name, args)
+	}
+	if strings.HasPrefix(name, "ergo_") {
+		return try runtimeExtern(m, name, args)
+	}
+	if name == "print" {
+		m.Out.WriteString(args[0].S)
+		return unit()
+	}
+	if name == "println" {
+		m.Out.WriteString(args[0].S + "\n")
+		return unit()
+	}
+	if name == "itoa" {
+		return V{..unit(), S: strconv.Itoa(args[0].N)}
+	}
+	if name == "utoa" {
+		let u = bits.Unsigned64(int64(args[0].N))
+		return V{..unit(), S: "\(u)"}
+	}
+	if name == "btoa" {
+		return V{..unit(), S: if args[0].N != 0 { "true" } else { "false" }}
+	}
+	if name == "concat" {
+		return sharedV(xsOf(args[0]).Concat(xsOf(args[1])), 0)
+	}
+	Defect{Msg: "nb2 interp: no extern " + name}
+}
+
+// indexDefect is Go's report of an index i out of a length n: a negative
+// index names no length.
+func indexDefect(i int, n int) string {
+	if i < 0 {
+		return "panic: runtime error: index out of range [\(i)]"
+	}
+	"panic: runtime error: index out of range [\(i)] with length \(n)"
+}
+
+// enter passes a block's arguments: its parameters ps take the values of
+// the locals args, all read before any is written (a parallel copy).
+// copied counts the nodes the copies copy (CopySize: one link for a
+// slice, whose elements the copy shares).
+func enter(ls mut []V, copied mut int, ps []int, args []int) {
+	let mut vs = []V{}
+	for a in args {
+		let v = (*ls)[a]
+		*copied = *copied + CopySize(v)
+		vs = vs.Append(v)
+	}
+	for j, p in ps {
+		(*ls)[p] = vs[j]
+	}
+}
+
+// sharedProgram is Main(argc) = down(s, k), s a slice of n fives, in SSA:
+// down(s, d) passes s around a loop (a block argument, enter) and to
+// itself d times (a call's argument), then reads len(s) + s[0].
+func sharedProgram(n int, k int) mir.Program {
+	let ins = func(op uint8, d int, a int, b int, c int, x int, xs []int) mir.Ins { mir.Ins{Op: op, D: d, A: a, B: b, C: c, K: x, F: 0.0, Xs: xs, S: ""} }
+	let mut tab = mir.NewTable()
+	let sl = mir.SliceOf(&tab, mir.TInt)
+	let i = mir.TInt
+	let down = mir.NewFunc("down", 2, []int{sl, i, i, mir.TBool, i, i, i, i, i, i, i, mir.TBool}, i, []int{}, []mir.Ins{
+		ins(mir.OConst, 2, -1, -1, -1, 0, []int{}),
+		ins(mir.OConst, 4, -1, -1, -1, 1, []int{}),
+		ins(mir.OConst, 10, -1, -1, -1, 0, []int{}),
+		ins(mir.OLabel, -1, 0, -1, -1, 0, []int{}),
+		ins(mir.OBin, 11, 10, 4, mir.BEq, 0, []int{}),
+		ins(mir.OBranch, -1, 11, 1, 2, 0, []int{}),
+		ins(mir.OLabel, -1, 2, -1, -1, 0, []int{}),
+		ins(mir.OMove, 0, 0, -1, -1, 0, []int{}),
+		ins(mir.OBin, 10, 10, 4, mir.BAdd, 0, []int{}),
+		ins(mir.OJump, -1, 0, -1, -1, 0, []int{}),
+		ins(mir.OLabel, -1, 1, -1, -1, 0, []int{}),
+		ins(mir.OBin, 3, 1, 2, mir.BEq, 0, []int{}),
+		ins(mir.OBranch, -1, 3, 3, 4, 0, []int{}),
+		ins(mir.OLabel, -1, 4, -1, -1, 0, []int{}),
+		ins(mir.OBin, 5, 1, 4, mir.BSub, 0, []int{}),
+		ins(mir.OCall, 6, 0, -1, -1, 0, []int{0, 5}),
+		ins(mir.ORet, -1, 6, -1, -1, 0, []int{}),
+		ins(mir.OLabel, -1, 3, -1, -1, 0, []int{}),
+		ins(mir.OLen, 7, 0, -1, -1, 0, []int{}),
+		ins(mir.OIndex, 8, 0, 2, -1, 0, []int{}),
+		ins(mir.OBin, 9, 7, 8, mir.BAdd, 0, []int{}),
+		ins(mir.ORet, -1, 9, -1, -1, 0, []int{}),
+	}, 5)
+	let mut fives = []int{}
+	for _ in 0..n {
+		fives = fives.Append(1)
+	}
+	let main = mir.NewFunc("Main", 1, []int{i, i, sl, i, i}, i, []int{}, []mir.Ins{
+		ins(mir.OConst, 1, -1, -1, -1, 5, []int{}),
+		ins(mir.OSlice, 2, -1, -1, -1, 0, fives),
+		ins(mir.OConst, 3, -1, -1, -1, k, []int{}),
+		ins(mir.OCall, 4, 0, -1, -1, 0, []int{2, 3}),
+		ins(mir.ORet, -1, 4, -1, -1, 0, []int{}),
+	}, 0)
+	mir.ProgramToSSA(mir.Program{Types: tab, Funcs: []mir.Func{down, main}, Strs: []string{}, Entry: 1, Globals: []int{}, Inits: []int{}})
+}
+
+// copiedBy is what a run of sharedProgram(n, k) returns and the nodes its
+// machine copied.
+func copiedBy(n int, k int) (int, int) {
+	let mut m = New(sharedProgram(n, k), 100000000)
+	let r = Call(&m, 1, []V{IntV(1)})
+	(r.V.N, m.Copied)
+}
+
+// PassingASliceCopiesOneLink: passing an n-element slice down d calls
+// (1 to 4),
+// through a block argument in each, copies the same number of nodes for
+// n = 8, 64 and 512: a call or a block takes the slice by one link, never
+// its elements (N-INTERP-CLONE-LINEAR), and every call still reads it.
+law PassingASliceCopiesOneLink(deep bool, deeper bool) {
+	let d = 1 + (if deep { 1 } else { 0 }) + (if deeper { 2 } else { 0 })
+	let mut per = []int{}
+	let mut read = true
+	for n in []int{8, 64, 512} {
+		let (r0, c0) = copiedBy(n, 0)
+		let (rk, ck) = copiedBy(n, d)
+		read = read && r0 == n+5 && rk == n+5
+		per = per.Append(ck - c0)
+	}
+	read && per[0] > 0 && per[0] == per[1] && per[1] == per[2]
+}
+
+// AWriteOfAParameterStaysInTheCallee: write(s) writes 99 at s[0] into t
+// and returns s[0]*1000 + t[0]; Main then reads its own s[0]. The callee's
+// s and the caller's s keep v: the write copied the elements, once.
+law AWriteOfAParameterStaysInTheCallee(v int) {
+	let x = if v < 0 { 0 - (v % 50) } else { v % 50 }
+	let ins = func(op uint8, d int, a int, b int, c int, k int, xs []int) mir.Ins { mir.Ins{Op: op, D: d, A: a, B: b, C: c, K: k, F: 0.0, Xs: xs, S: ""} }
+	let mut tab = mir.NewTable()
+	let sl = mir.SliceOf(&tab, mir.TInt)
+	let i = mir.TInt
+	let write = mir.NewFunc("write", 1, []int{sl, i, i, sl, i, i, i, i, i}, i, []int{}, []mir.Ins{
+		ins(mir.OConst, 1, -1, -1, -1, 99, []int{}),
+		ins(mir.OConst, 2, -1, -1, -1, 0, []int{}),
+		ins(mir.OSetIndex, 3, 1, 2, 0, 0, []int{}),
+		ins(mir.OIndex, 4, 0, 2, -1, 0, []int{}),
+		ins(mir.OIndex, 5, 3, 2, -1, 0, []int{}),
+		ins(mir.OConst, 6, -1, -1, -1, 1000, []int{}),
+		ins(mir.OBin, 7, 4, 6, mir.BMul, 0, []int{}),
+		ins(mir.OBin, 8, 7, 5, mir.BAdd, 0, []int{}),
+		ins(mir.ORet, -1, 8, -1, -1, 0, []int{}),
+	}, 0)
+	let main = mir.NewFunc("Main", 1, []int{i, i, sl, i, i, i, i, i}, i, []int{}, []mir.Ins{
+		ins(mir.OConst, 1, -1, -1, -1, x, []int{}),
+		ins(mir.OSlice, 2, -1, -1, -1, 0, []int{1, 1, 1}),
+		ins(mir.OCall, 3, 0, -1, -1, 0, []int{2}),
+		ins(mir.OConst, 4, -1, -1, -1, 0, []int{}),
+		ins(mir.OIndex, 5, 2, 4, -1, 0, []int{}),
+		ins(mir.OConst, 6, -1, -1, -1, 1000, []int{}),
+		ins(mir.OBin, 7, 3, 6, mir.BMul, 0, []int{}),
+		ins(mir.OBin, 7, 7, 5, mir.BAdd, 0, []int{}),
+		ins(mir.ORet, -1, 7, -1, -1, 0, []int{}),
+	}, 0)
+	let p = mir.Program{Types: tab, Funcs: []mir.Func{write, main}, Strs: []string{}, Entry: 1, Globals: []int{}, Inits: []int{}}
+	let mut plain = New(p, 1000000)
+	let mut ssa = New(mir.ProgramToSSA(p), 1000000)
+	let want = (x*1000+99)*1000 + x
+	Call(&plain, 1, []V{IntV(1)}).V.N == want && Call(&ssa, 1, []V{IntV(1)}).V.N == want
+}
+
+// FloatsConvertToIntegersAsErgoDoes: a float converts to an integer type
+// toward zero, saturated at the type's bounds, NaN to 0, and a uint64 in
+// [2^63, 2^64) by its bits (compiler/nb2/emit/testdata fnarrow, fnan and
+// fuint64; runtime/v1 FloatToInt64 and the rest).
+law FloatsConvertToIntegersAsErgoDoes() {
+	let mut t = mir.NewTable()
+	let f64 = mir.Float(&t, 8)
+	let i8 = mir.Int(&t, 1, true)
+	let u8 = mir.Int(&t, 1, false)
+	let i16 = mir.Int(&t, 2, true)
+	let u64 = mir.Int(&t, 8, false)
+	let to = func(ty int, x float64) int { convert(t, f64, ty, V{..unit(), F: x}).N }
+	let z = 0.0
+	let nan = z / z
+	to(i8, 300.0) == 127 && to(i8, -300.0) == -128 && to(u8, 300.0) == 255 && to(u8, -300.0) == 0 && to(i16, 1e6) == 32767 && to(i8, -2.9) == -2 && to(i8, nan) == 0 && to(u8, nan) == 0 && to(u64, nan) == 0 && to(u64, 1e30) == -1 && to(u64, -1.0) == 0 && to(u64, 1.5e19) == -3446744073709551616
+}
+
+// A provider whose operations take it mut (docs/spec/types.md, Interface
+// assignability 6) moves into a cell of the machine (newCell) when it
+// becomes an interface value: the value holds the cell's handle where it
+// would hold the provider, so every copy of the value names the one cell,
+// an operation's call takes the provider the cell holds and writes back
+// the receiver it ended with (cellBack), and OIfaceData reads the cell.
+
+// takesCell is whether one of the functions in locals xs (an OIfaceMake's
+// operations) takes its receiver mut.
+func takesCell(fs []mir.Func, ls []V, xs []int) bool {
+	for x in xs {
+		if mutRecv(fs, ls[x].N) {
+			return true
+		}
+	}
+	false
+}
+
+// mutRecv is whether function fn takes its first parameter mut.
+func mutRecv(fs []mir.Func, fn int) bool {
+	fn >= 0 && fn < fs.Len() && fs[fn].MutArgs.Len() > 0 && fs[fn].MutArgs[0]
+}
+
+// cellOf is the cell an interface value v holds its provider in, -1 when
+// it holds the provider itself.
+func cellOf(fs []mir.Func, v V) int {
+	let xs = xsOf(v)
+	for k, x in xs {
+		if k > 0 && mutRecv(fs, x.N) {
+			return xs[0].N - 1
+		}
+	}
+	-1
+}
+
+// cellBack writes the receiver r's call of fn ended with into the cell of
+// v, the interface value it was called on, after its value exit and its
+// failure exit alike.
+func cellBack(m mut Machine, v V, fn int, r Result) {
+	let c = cellOf(m.P.Funcs, v)
+	if c >= 0 && mutRecv(m.P.Funcs, fn) && r.Muts.Len() > 0 {
+		m.cells[c] = r.Muts[0]
+	}
+}
+
+// deadlineProgram is Main() counting the checks of a queue, a virtual
+// timeline, its AlarmClock, a deadline on it and the firing mark, each
+// reached through the externs a compiled program calls: qended before
+// and after ergo_queue_end, alarms_now after an Advance by x and a
+// virtual Wait by y, a deadline's armed and take_fired before arming, after
+// arming by y and after an Advance by y, then after a Stop, and the
+// firing mark before on, after on and after off. Every handle is dropped
+// after its last use, so a counted run ends with no live cell.
+func deadlineProgram(start int, x int, y int) mir.Program {
+	let mut t = mir.NewTable()
+	let qTy = mir.Handle(&t, "queue", mir.TInt)
+	let tlTy = mir.Handle(&t, "timeline", mir.TInt)
+	let alTy = mir.Handle(&t, "alarms", mir.TInt)
+	let dlTy = mir.Handle(&t, "deadline", mir.TInt)
+	let ext = func(d int, xs []int, s string) mir.Ins { mir.Ins{Op: mir.OExt, D: d, A: -1, B: -1, C: -1, K: 0, F: 0.0, Xs: xs, S: s} }
+	let drop = func(a int) mir.Ins { mir.Ins{Op: mir.ODrop, D: -1, A: a, B: -1, C: -1, K: 0, F: 0.0, Xs: []int{}, S: ""} }
+	let bin = func(d int, a int, b int, c int) mir.Ins { mir.Ins{Op: mir.OBin, D: d, A: a, B: b, C: c, K: 0, F: 0.0, Xs: []int{}, S: ""} }
+	let kint = func(d int, k int) mir.Ins { mir.Ins{Op: mir.OConst, D: d, A: -1, B: -1, C: -1, K: k, F: 0.0, Xs: []int{}, S: ""} }
+	// Slots: 0 start, 1 zero, 2 one, 3 x, 4 y, 5 x+y, 6 the queue's
+	// descriptor, 7 queue, 8 timeline, 9 AlarmClock, 10 deadline, 11 an
+	// observation, 12 its check, 13 the count.
+	let mut code = []mir.Ins{
+		kint(0, start),
+		kint(1, 0),
+		kint(2, 1),
+		kint(3, x),
+		kint(4, y),
+		kint(5, x+y),
+		mir.Ins{Op: mir.OTypeDesc, D: 6, A: -1, B: -1, C: -1, K: mir.TInt, F: 0.0, Xs: []int{}, S: ""},
+		kint(13, 0),
+		ext(7, []int{6, 2}, "ergo_queue_new"),
+		ext(8, []int{0, 1}, "ergo_vtimeline_new"),
+		ext(9, []int{8}, "ergo_timeline_alarms"),
+		ext(10, []int{9}, "ergo_deadline_new"),
+	}
+	// Each step calls its extern on its args; a step whose want is a slot
+	// (not -1) observes into slot 11 and counts it equalling that slot.
+	let steps = []string{"ergo_qended", "ergo_queue_end", "ergo_qended", "ergo_alarms_now", "ergo_timeline_advance", "ergo_timeline_wait", "ergo_alarms_now", "ergo_deadline_armed", "ergo_deadline_take_fired", "ergo_deadline_arm", "ergo_deadline_armed", "ergo_timeline_advance", "ergo_deadline_take_fired", "ergo_deadline_armed", "ergo_deadline_take_fired", "ergo_deadline_arm", "ergo_deadline_stop", "ergo_deadline_take_fired", "ergo_machine_firing_now", "ergo_machine_firing_on", "ergo_machine_firing_now", "ergo_machine_firing_off", "ergo_machine_firing_now"}
+	let args = [][]int{[]int{7}, []int{7}, []int{7}, []int{9}, []int{8, 3}, []int{8, 4}, []int{9}, []int{10}, []int{10}, []int{10, 4}, []int{10}, []int{8, 4}, []int{10}, []int{10}, []int{10}, []int{10, 1}, []int{10}, []int{10}, []int{}, []int{}, []int{}, []int{}, []int{}}
+	let wants = []int{1, -1, 2, 1, -1, -1, 5, 1, 1, -1, 2, -1, 2, 1, 1, -1, -1, 1, 1, -1, 2, -1, 1}
+	for i, s in steps {
+		if wants[i] < 0 {
+			code = code.Append(ext(-1, args[i], s))
+		} else {
+			code = code.Append(ext(11, args[i], s))
+			code = code.Append(bin(12, 11, wants[i], mir.BEq))
+			code = code.Append(bin(13, 13, 12, mir.BAdd))
+		}
+	}
+	code = code.Append(drop(10))
+	code = code.Append(drop(9))
+	code = code.Append(drop(8))
+	code = code.Append(drop(7))
+	code = code.Append(mir.Ins{Op: mir.ORet, D: -1, A: 13, B: -1, C: -1, K: 0, F: 0.0, Xs: []int{}, S: ""})
+	let locals = []int{mir.TInt, mir.TInt, mir.TInt, mir.TInt, mir.TInt, mir.TInt, mir.TInt, qTy, tlTy, alTy, dlTy, mir.TInt, mir.TBool, mir.TInt}
+	let f = mir.NewFunc("Main", 0, locals, mir.TInt, []int{}, code, 0)
+	mir.Program{Types: t, Funcs: []mir.Func{f}, Strs: []string{}, Entry: 0, Globals: []int{}, Inits: []int{}}
+}
+
+// DeadlineAndVirtualTimelineMatchPlainAndRC: a compiled program's
+// ergo_qended, ergo_vtimeline_new, ergo_deadline_* and
+// ergo_machine_firing_* calls reach their models in the plain
+// interpreter, every one of the program's fourteen checks holds there
+// (as ergo_timeline.c, ergo_tokens.c and ergo_queue.c answer them), and
+// the counted interpreter gives the same count with no live cell left.
+law DeadlineAndVirtualTimelineMatchPlainAndRC(start int32, step1 int32, step2 int32) {
+	let x = if int(step1) < 0 { -int(step1) } else { int(step1) }
+	let y = if int(step2) < 0 { -int(step2) } else { int(step2) }
+	let p = deadlineProgram(int(start), x, y)
+	let mut m = New(p, 100000)
+	let plain = Call(&m, 0, []V{})
+	plain.Kind == RValue && plain.V.N == 14 && CheckRC(p, []V{}, plain, "") == ""
+}
+
+func interpAppendIns(op uint8, d int, a int, b int, c int, k int, xs []int) mir.Ins {
+	mir.Ins{Op: op, D: d, A: a, B: b, C: c, K: k, F: 0.0, Xs: xs, S: ""}
+}
+
+func interpAppendTypes(kind int) (mir.Table, int, int) {
+	let mut t = mir.NewTable()
+	let u8 = mir.Int(&t, 1, false)
+	let rec = mir.Intern(&t, mir.Type{Kind: mir.KRecord, Name: "ARec", Size: 0, Align: 1, Width: 0, Fields: []mir.Field{mir.Field{Name: "A", T: mir.TInt, Off: 0}, mir.Field{Name: "B", T: mir.TString, Off: 0}}, Variants: []int{}, PayloadOff: 0, Elem: -1, Value: -1, Params: []int{}, Desc: mir.Desc{Drop: false, Share: false, Hash: uint64(0)}, Key: "interp.ARec"})
+	let elemTy = if kind == 0 {
+		mir.TInt
+	} else if kind == 1 {
+		rec
+	} else if kind == 2 {
+		mir.TString
+	} else {
+		u8
+	}
+	let sl = mir.SliceOf(&t, elemTy)
+	(t, elemTy, sl)
+}
+
+// interpAppendLoopProg builds Main() that appends n elements in a loop:
+// kind 0: []int (OAppend), kind 1: []ARec (OAppend), kind 2: []string (OAppend),
+// kind 3: []byte (OBytesAppendStr, 1-byte string per iteration).
+func interpAppendLoopProg(kind int, n int, seed int, prealloc bool) mir.Program {
+	let (t, elemTy, sl) = interpAppendTypes(kind)
+	let ins = interpAppendIns
+	let mut code = []mir.Ins{
+		ins(mir.OConst, 1, -1, -1, -1, 0, []int{}),
+		ins(mir.OConst, 2, -1, -1, -1, n, []int{}),
+		ins(mir.OConst, 4, -1, -1, -1, 1, []int{}),
+		ins(mir.OConst, 5, -1, -1, -1, seed, []int{}),
+		ins(mir.OConst, 8, -1, -1, -1, 0, []int{}),
+	}
+	if prealloc {
+		code = code.Append(ins(mir.OSliceMake, 0, 2, -1, -1, 0, []int{}))
+	} else {
+		code = code.Append(ins(mir.OSlice, 0, -1, -1, -1, 0, []int{}))
+	}
+	if kind == 3 {
+		code = code.Append(ins(mir.OStr, 10, 0, -1, -1, 0, []int{}))
+		code = code.Append(ins(mir.OStr, 11, 1, -1, -1, 0, []int{}))
+	}
+	code = code.Append(ins(mir.OLabel, -1, 0, -1, -1, 0, []int{}))
+	code = code.Append(ins(mir.OBin, 3, 1, 2, mir.BLt, 0, []int{}))
+	code = code.Append(ins(mir.OBranch, -1, 3, 1, 2, 0, []int{}))
+	code = code.Append(ins(mir.OLabel, -1, 1, -1, -1, 0, []int{}))
+	code = code.Append(ins(mir.OBin, 6, 5, 1, mir.BAdd, 0, []int{}))
+	if kind == 0 {
+		code = code.Append(ins(mir.OAppend, 0, 0, 6, -1, 0, []int{}))
+	} else if kind == 1 {
+		code = code.Append(ins(mir.OBin, 7, 6, 4, mir.BAnd, 0, []int{}))
+		code = code.Append(ins(mir.OBin, 9, 7, 8, mir.BEq, 0, []int{}))
+		code = code.Append(ins(mir.OBranch, -1, 9, 3, 4, 0, []int{}))
+		code = code.Append(ins(mir.OLabel, -1, 3, -1, -1, 0, []int{}))
+		code = code.Append(ins(mir.OStr, 10, 0, -1, -1, 0, []int{}))
+		code = code.Append(ins(mir.OJump, -1, 5, -1, -1, 0, []int{}))
+		code = code.Append(ins(mir.OLabel, -1, 4, -1, -1, 0, []int{}))
+		code = code.Append(ins(mir.OStr, 10, 1, -1, -1, 0, []int{}))
+		code = code.Append(ins(mir.OJump, -1, 5, -1, -1, 0, []int{}))
+		code = code.Append(ins(mir.OLabel, -1, 5, -1, -1, 0, []int{}))
+		code = code.Append(ins(mir.ORec, 12, -1, -1, -1, 0, []int{6, 10}))
+		code = code.Append(ins(mir.OAppend, 0, 0, 12, -1, 0, []int{}))
+	} else if kind == 2 {
+		code = code.Append(ins(mir.OBin, 7, 6, 4, mir.BAnd, 0, []int{}))
+		code = code.Append(ins(mir.OBin, 9, 7, 8, mir.BEq, 0, []int{}))
+		code = code.Append(ins(mir.OBranch, -1, 9, 3, 4, 0, []int{}))
+		code = code.Append(ins(mir.OLabel, -1, 3, -1, -1, 0, []int{}))
+		code = code.Append(ins(mir.OStr, 10, 0, -1, -1, 0, []int{}))
+		code = code.Append(ins(mir.OJump, -1, 5, -1, -1, 0, []int{}))
+		code = code.Append(ins(mir.OLabel, -1, 4, -1, -1, 0, []int{}))
+		code = code.Append(ins(mir.OStr, 10, 1, -1, -1, 0, []int{}))
+		code = code.Append(ins(mir.OJump, -1, 5, -1, -1, 0, []int{}))
+		code = code.Append(ins(mir.OLabel, -1, 5, -1, -1, 0, []int{}))
+		code = code.Append(ins(mir.OAppend, 0, 0, 10, -1, 0, []int{}))
+	} else {
+		code = code.Append(ins(mir.OBin, 7, 6, 4, mir.BAnd, 0, []int{}))
+		code = code.Append(ins(mir.OBin, 9, 7, 8, mir.BEq, 0, []int{}))
+		code = code.Append(ins(mir.OBranch, -1, 9, 3, 4, 0, []int{}))
+		code = code.Append(ins(mir.OLabel, -1, 3, -1, -1, 0, []int{}))
+		code = code.Append(ins(mir.OBytesAppendStr, 0, 0, 10, -1, 0, []int{}))
+		code = code.Append(ins(mir.OJump, -1, 5, -1, -1, 0, []int{}))
+		code = code.Append(ins(mir.OLabel, -1, 4, -1, -1, 0, []int{}))
+		code = code.Append(ins(mir.OBytesAppendStr, 0, 0, 11, -1, 0, []int{}))
+		code = code.Append(ins(mir.OJump, -1, 5, -1, -1, 0, []int{}))
+		code = code.Append(ins(mir.OLabel, -1, 5, -1, -1, 0, []int{}))
+	}
+	code = code.Append(ins(mir.OBin, 1, 1, 4, mir.BAdd, 0, []int{}))
+	code = code.Append(ins(mir.OJump, -1, 0, -1, -1, 0, []int{}))
+	code = code.Append(ins(mir.OLabel, -1, 2, -1, -1, 0, []int{}))
+	if kind == 3 {
+		code = code.Append(ins(mir.ODrop, -1, 10, -1, -1, 0, []int{}))
+		code = code.Append(ins(mir.ODrop, -1, 11, -1, -1, 0, []int{}))
+	}
+	code = code.Append(ins(mir.ORet, -1, 0, -1, -1, 0, []int{}))
+	let locals = []int{sl, mir.TInt, mir.TInt, mir.TBool, mir.TInt, mir.TInt, mir.TInt, mir.TInt, mir.TInt, mir.TBool, mir.TString, mir.TString, elemTy}
+	let f = mir.NewFunc("Main", 0, locals, sl, []int{}, code, 6)
+	mir.Program{Types: t, Funcs: []mir.Func{f}, Strs: []string{"x", "y"}, Entry: 0, Globals: []int{}, Inits: []int{}}
+}
+
+func interpAppendLoopMatches(kind int, n int, seed int, v V) bool {
+	if v.Xs.Len() != n {
+		return false
+	}
+	for i in 0..n {
+		let wantInt = seed + i
+		let wantStr = if (wantInt & 1) == 0 { "x" } else { "y" }
+		if kind == 0 {
+			if v.Xs[i].N != wantInt {
+				return false
+			}
+		} else if kind == 1 {
+			if v.Xs[i].Xs.Len() != 2 || v.Xs[i].Xs[0].N != wantInt || v.Xs[i].Xs[1].S != wantStr {
+				return false
+			}
+		} else if kind == 2 {
+			if v.Xs[i].S != wantStr {
+				return false
+			}
+		} else {
+			let wantByte = if (wantInt & 1) == 0 { int(byte('x')) } else { int(byte('y')) }
+			if v.Xs[i].N != wantByte {
+				return false
+			}
+		}
+	}
+	true
+}
+
+// interpAppendAliasProg builds Main() that creates a slice s of cap 8 with k
+// prefix elements, aliases t = s, appends distinct tail values x to s -> s1,
+// y to t -> t1, and slices p = s1[0:k] and appends z -> p1, returning (s1, t1, p1).
+func interpAppendAliasProg(kind int, k int, seed int) mir.Program {
+	let (t0, elemTy, sl) = interpAppendTypes(kind)
+	let mut t = t0
+	let retTy = mir.TupleOf(&t, []int{sl, sl, sl})
+	let ins = interpAppendIns
+	// Locals: 0 s, 1 t, 2 s1, 3 t1, 4 p, 5 p1, 6 cap8, 7 zero, 8 kVal,
+	// 9 strA, 10 strB, 11 strC, 12 strP, 13 tmpInt, 14 tmpElem, 15 ret
+	let mut code = []mir.Ins{
+		ins(mir.OConst, 6, -1, -1, -1, 8, []int{}),
+		ins(mir.OConst, 7, -1, -1, -1, 0, []int{}),
+		ins(mir.OConst, 8, -1, -1, -1, k, []int{}),
+		ins(mir.OSliceMake, 0, 6, -1, -1, 0, []int{}),
+	}
+	if kind == 3 {
+		code = code.Append(ins(mir.OStr, 9, 0, -1, -1, 0, []int{}))
+		code = code.Append(ins(mir.OStr, 10, 1, -1, -1, 0, []int{}))
+		code = code.Append(ins(mir.OStr, 11, 2, -1, -1, 0, []int{}))
+		code = code.Append(ins(mir.OStr, 12, 3, -1, -1, 0, []int{}))
+	}
+	for i in 0..k {
+		if kind == 0 {
+			code = code.Append(ins(mir.OConst, 13, -1, -1, -1, seed+i, []int{}))
+			code = code.Append(ins(mir.OAppend, 0, 0, 13, -1, 0, []int{}))
+		} else if kind == 1 {
+			code = code.Append(ins(mir.OConst, 13, -1, -1, -1, seed+i, []int{}))
+			code = code.Append(ins(mir.OStr, 12, 3, -1, -1, 0, []int{}))
+			code = code.Append(ins(mir.ORec, 14, -1, -1, -1, 0, []int{13, 12}))
+			code = code.Append(ins(mir.OAppend, 0, 0, 14, -1, 0, []int{}))
+		} else if kind == 2 {
+			code = code.Append(ins(mir.OStr, 12, 3, -1, -1, 0, []int{}))
+			code = code.Append(ins(mir.OAppend, 0, 0, 12, -1, 0, []int{}))
+		} else {
+			code = code.Append(ins(mir.OBytesAppendStr, 0, 0, 12, -1, 0, []int{}))
+		}
+	}
+	// Alias t = s (rc == 2), then append x to s -> s1, y to t -> t1, z to s1[0:k] -> p1.
+	code = code.Append(ins(mir.ODup, -1, 0, -1, -1, 0, []int{}))
+	code = code.Append(ins(mir.OMove, 1, 0, -1, -1, 0, []int{}))
+	if kind == 0 {
+		code = code.Append(ins(mir.OConst, 13, -1, -1, -1, seed+100, []int{}))
+		code = code.Append(ins(mir.OAppend, 2, 0, 13, -1, 0, []int{}))
+		code = code.Append(ins(mir.OConst, 13, -1, -1, -1, seed+200, []int{}))
+		code = code.Append(ins(mir.OAppend, 3, 1, 13, -1, 0, []int{}))
+		code = code.Append(ins(mir.OSub, 4, 2, 7, 8, 0, []int{}))
+		code = code.Append(ins(mir.OConst, 13, -1, -1, -1, seed+300, []int{}))
+		code = code.Append(ins(mir.OAppend, 5, 4, 13, -1, 0, []int{}))
+	} else if kind == 1 {
+		code = code.Append(ins(mir.OConst, 13, -1, -1, -1, seed+100, []int{}))
+		code = code.Append(ins(mir.OStr, 9, 0, -1, -1, 0, []int{}))
+		code = code.Append(ins(mir.ORec, 14, -1, -1, -1, 0, []int{13, 9}))
+		code = code.Append(ins(mir.OAppend, 2, 0, 14, -1, 0, []int{}))
+		code = code.Append(ins(mir.OConst, 13, -1, -1, -1, seed+200, []int{}))
+		code = code.Append(ins(mir.OStr, 10, 1, -1, -1, 0, []int{}))
+		code = code.Append(ins(mir.ORec, 14, -1, -1, -1, 0, []int{13, 10}))
+		code = code.Append(ins(mir.OAppend, 3, 1, 14, -1, 0, []int{}))
+		code = code.Append(ins(mir.OSub, 4, 2, 7, 8, 0, []int{}))
+		code = code.Append(ins(mir.OConst, 13, -1, -1, -1, seed+300, []int{}))
+		code = code.Append(ins(mir.OStr, 11, 2, -1, -1, 0, []int{}))
+		code = code.Append(ins(mir.ORec, 14, -1, -1, -1, 0, []int{13, 11}))
+		code = code.Append(ins(mir.OAppend, 5, 4, 14, -1, 0, []int{}))
+	} else if kind == 2 {
+		code = code.Append(ins(mir.OStr, 9, 0, -1, -1, 0, []int{}))
+		code = code.Append(ins(mir.OAppend, 2, 0, 9, -1, 0, []int{}))
+		code = code.Append(ins(mir.OStr, 10, 1, -1, -1, 0, []int{}))
+		code = code.Append(ins(mir.OAppend, 3, 1, 10, -1, 0, []int{}))
+		code = code.Append(ins(mir.OSub, 4, 2, 7, 8, 0, []int{}))
+		code = code.Append(ins(mir.OStr, 11, 2, -1, -1, 0, []int{}))
+		code = code.Append(ins(mir.OAppend, 5, 4, 11, -1, 0, []int{}))
+	} else {
+		code = code.Append(ins(mir.OBytesAppendStr, 2, 0, 9, -1, 0, []int{}))
+		code = code.Append(ins(mir.OBytesAppendStr, 3, 1, 10, -1, 0, []int{}))
+		code = code.Append(ins(mir.OSub, 4, 2, 7, 8, 0, []int{}))
+		code = code.Append(ins(mir.OBytesAppendStr, 5, 4, 11, -1, 0, []int{}))
+		code = code.Append(ins(mir.ODrop, -1, 9, -1, -1, 0, []int{}))
+		code = code.Append(ins(mir.ODrop, -1, 10, -1, -1, 0, []int{}))
+		code = code.Append(ins(mir.ODrop, -1, 11, -1, -1, 0, []int{}))
+		code = code.Append(ins(mir.ODrop, -1, 12, -1, -1, 0, []int{}))
+	}
+	code = code.Append(ins(mir.ORec, 15, -1, -1, -1, 0, []int{2, 3, 5}))
+	code = code.Append(ins(mir.ORet, -1, 15, -1, -1, 0, []int{}))
+	let locals = []int{sl, sl, sl, sl, sl, sl, mir.TInt, mir.TInt, mir.TInt, mir.TString, mir.TString, mir.TString, mir.TString, mir.TInt, elemTy, retTy}
+	let f = mir.NewFunc("Main", 0, locals, retTy, []int{}, code, 0)
+	mir.Program{Types: t, Funcs: []mir.Func{f}, Strs: []string{"a", "b", "c", "p"}, Entry: 0, Globals: []int{}, Inits: []int{}}
+}
+
+func interpAppendAliasElemOk(kind int, elem V, wantInt int, wantStr string) bool {
+	if kind == 0 {
+		return elem.N == wantInt
+	}
+	if kind == 1 {
+		return elem.Xs.Len() == 2 && elem.Xs[0].N == wantInt && elem.Xs[1].S == wantStr
+	}
+	if kind == 2 {
+		return elem.S == wantStr
+	}
+	elem.N == int(wantStr[0])
+}
+
+func interpAppendAliasMatches(kind int, k int, seed int, v V) bool {
+	if v.Xs.Len() != 3 {
+		return false
+	}
+	let tails = []string{"a", "b", "c"}
+	let offs = []int{100, 200, 300}
+	for j in 0..3 {
+		let sl = v.Xs[j]
+		if sl.Xs.Len() != k+1 {
+			return false
+		}
+		for i in 0..k {
+			if !interpAppendAliasElemOk(kind, sl.Xs[i], seed+i, "p") {
+				return false
+			}
+		}
+		if !interpAppendAliasElemOk(kind, sl.Xs[k], seed+offs[j], tails[j]) {
+			return false
+		}
+	}
+	true
+}
+
+// AppendInALoopCopiesWorkLinearInItsLength: appending one element (OAppend
+// over int, record or string) or one byte string (OBytesAppendStr) n times
+// in a loop copies work linear in n (Machine.Copied at 2n is at most a
+// small multiple of n, and 0 when MakeSlice preallocates n), computes the
+// exact reference slice on both plain and SSA MIR, keeps aliased and
+// sub-sliced values isolated from each other's appends, and agrees with
+// the RC-counting interpreter with in-place reuse and zero leaks.
+law AppendInALoopCopiesWorkLinearInItsLength(kind uint8, size uint8, seed int8, prealloc bool) {
+	let k = int(kind) % 4
+	let n = 24 + int(size)%41
+	let s = int(seed)
+	let p1 = interpAppendLoopProg(k, n, s, prealloc)
+	let p2 = interpAppendLoopProg(k, 2*n, s, prealloc)
+	let mut m1 = New(p1, 2000000)
+	let r1 = Call(&m1, 0, []V{})
+	let mut m2 = New(p2, 2000000)
+	let r2 = Call(&m2, 0, []V{})
+	assert r1.Kind == RValue && r2.Kind == RValue
+	assert interpAppendLoopMatches(k, n, s, r1.V)
+	assert interpAppendLoopMatches(k, 2*n, s, r2.V)
+	let c1 = m1.Copied
+	let c2 = m2.Copied
+	let linear = if prealloc { c1 == 0 && c2 == 0 } else { c1 > 0 && c2 > 0 && c2 <= 3*c1+4 && c2 <= 2*(2*n) }
+	if !linear {
+		assert "kind=\(k) prealloc=\(prealloc) n=\(n) copied(n)=\(c1) copied(2n)=\(c2)" == ""
+	}
+	// SSA loop agrees on value and stays linear.
+	let mut ms1 = New(mir.ProgramToSSA(p1), 2000000)
+	let rs1 = Call(&ms1, 0, []V{})
+	let mut ms2 = New(mir.ProgramToSSA(p2), 2000000)
+	let rs2 = Call(&ms2, 0, []V{})
+	assert rs1.Kind == RValue && rs2.Kind == RValue
+	assert interpAppendLoopMatches(k, n, s, rs1.V) && interpAppendLoopMatches(k, 2*n, s, rs2.V)
+	if !(ms2.Copied <= 3*ms1.Copied+16) {
+		assert "ssa kind=\(k) prealloc=\(prealloc) n=\(n) copied(n)=\(ms1.Copied) copied(2n)=\(ms2.Copied)" == ""
+	}
+	// Aliasing and sub-slice isolation on both plain and RC tiers.
+	let ak = 2 + int(size)%3
+	let pa = interpAppendAliasProg(k, ak, s)
+	let mut ma = New(pa, 200000)
+	let ra = Call(&ma, 0, []V{})
+	assert ra.Kind == RValue && interpAppendAliasMatches(k, ak, s, ra.V)
+	let (rcA, _, stA) = CallChecked(pa, 0, []V{}, 200000)
+	assert rcA.Kind == RValue && stA.Errors.Len() == 0 && stA.LiveCells == 0 && interpAppendAliasMatches(k, ak, s, rcA.V)
+	// Counted RC tier reuses unique slice cells in place for the loop too.
+	let (rc1, _, st1) = CallChecked(p1, 0, []V{}, 2000000)
+	assert rc1.Kind == RValue && st1.Errors.Len() == 0 && st1.LiveCells == 0 && interpAppendLoopMatches(k, n, s, rc1.V)
+	assert st1.InPlace >= n-1
+	true
+}
+
+// interpMakeTypes builds the type table for MakeReservesNoRoomBeforeItIsWritten:
+// kind 0: zero-size record MFlat{} (Size == 0), kind 1: int, kind 2: record
+// MRec{A int, B string}, kind 3: string, kind 4: byte (OBytesAppendStr/From).
+func interpMakeTypes(kind int) (mir.Table, int, int, int) {
+	let mut t = mir.NewTable()
+	let u8 = mir.Int(&t, 1, false)
+	let flat = mir.Intern(&t, mir.Type{Kind: mir.KRecord, Name: "MFlat", Size: 0, Align: 1, Width: 0, Fields: []mir.Field{}, Variants: []int{}, PayloadOff: 0, Elem: -1, Value: -1, Params: []int{}, Desc: mir.Desc{Drop: false, Share: false, Hash: uint64(0)}, Key: "interp.MFlat"})
+	let rec = mir.Intern(&t, mir.Type{Kind: mir.KRecord, Name: "MRec", Size: 0, Align: 1, Width: 0, Fields: []mir.Field{mir.Field{Name: "A", T: mir.TInt, Off: 0}, mir.Field{Name: "B", T: mir.TString, Off: 0}}, Variants: []int{}, PayloadOff: 0, Elem: -1, Value: -1, Params: []int{}, Desc: mir.Desc{Drop: false, Share: false, Hash: uint64(0)}, Key: "interp.MRec"})
+	let elemTy = if kind == 0 {
+		flat
+	} else if kind == 1 {
+		mir.TInt
+	} else if kind == 2 {
+		rec
+	} else if kind == 3 {
+		mir.TString
+	} else {
+		u8
+	}
+	let sl = mir.SliceOf(&t, elemTy)
+	let elemSize = t.Types[elemTy].Size
+	(t, elemTy, sl, elemSize)
+}
+
+// interpMakeProg builds Main() that executes OSliceMake(capN), records cap0,
+// appends pre elements, takes sub = s[subLo:subHi], appends k more elements
+// to s in a loop, exercises concat (kinds 0..3) or aliased OBytesAppendStr +
+// OBytesAppendFrom (kind 4) and an append on sub, and returns
+// (cap0, capSub0, capAfterK, capSub1, capExtra, s, sub1).
+func interpMakeProg(kind int, capN int, pre int, k int, subLo int, subHi int, seed int) mir.Program {
+	let (t0, elemTy, sl, _) = interpMakeTypes(kind)
+	let mut t = t0
+	let retTy = mir.TupleOf(&t, []int{mir.TInt, mir.TInt, mir.TInt, mir.TInt, mir.TInt, sl, sl})
+	let ins = interpAppendIns
+	// Locals:
+	//  0 s, 1 i, 2 kEnd, 3 cond, 4 one, 5 seed, 6 curInt, 7 bit, 8 zero,
+	//  9 isEven, 10 strX, 11 strY, 12 strZ, 13 tmpStr, 14 tmpElem,
+	// 15 capArg, 16 cap0, 17 loV, 18 hiV, 19 sub, 20 capSub0, 21 capAfterK,
+	// 22 sub1, 23 capSub1, 24 tail, 25 cat, 26 capExtra, 27 sub1Alias,
+	// 28 sub1Hold, 29 sub2, 30 ret
+	let mut code = []mir.Ins{
+		ins(mir.OConst, 1, -1, -1, -1, pre, []int{}),
+		ins(mir.OConst, 2, -1, -1, -1, pre+k, []int{}),
+		ins(mir.OConst, 4, -1, -1, -1, 1, []int{}),
+		ins(mir.OConst, 5, -1, -1, -1, seed, []int{}),
+		ins(mir.OConst, 8, -1, -1, -1, 0, []int{}),
+		ins(mir.OConst, 15, -1, -1, -1, capN, []int{}),
+		ins(mir.OConst, 17, -1, -1, -1, subLo, []int{}),
+		ins(mir.OConst, 18, -1, -1, -1, subHi, []int{}),
+		ins(mir.OSliceMake, 0, 15, -1, -1, 0, []int{}),
+		ins(mir.OCap, 16, 0, -1, -1, 0, []int{}),
+	}
+	if kind == 4 {
+		code = code.Append(ins(mir.OStr, 10, 0, -1, -1, 0, []int{}))
+		code = code.Append(ins(mir.OStr, 11, 1, -1, -1, 0, []int{}))
+		code = code.Append(ins(mir.OStr, 12, 2, -1, -1, 0, []int{}))
+	}
+	// Pre-sub-slice appends (0..pre).
+	for pIdx in 0..pre {
+		let val = seed + pIdx
+		let even = (val & 1) == 0
+		if kind == 0 {
+			code = code.Append(ins(mir.ORec, 14, -1, -1, -1, 0, []int{}))
+			code = code.Append(ins(mir.OAppend, 0, 0, 14, -1, 0, []int{}))
+		} else if kind == 1 {
+			code = code.Append(ins(mir.OConst, 14, -1, -1, -1, val, []int{}))
+			code = code.Append(ins(mir.OAppend, 0, 0, 14, -1, 0, []int{}))
+		} else if kind == 2 {
+			code = code.Append(ins(mir.OConst, 6, -1, -1, -1, val, []int{}))
+			code = code.Append(ins(mir.OStr, 13, if even { 0 } else { 1 }, -1, -1, 0, []int{}))
+			code = code.Append(ins(mir.ORec, 14, -1, -1, -1, 0, []int{6, 13}))
+			code = code.Append(ins(mir.OAppend, 0, 0, 14, -1, 0, []int{}))
+		} else if kind == 3 {
+			code = code.Append(ins(mir.OStr, 14, if even { 0 } else { 1 }, -1, -1, 0, []int{}))
+			code = code.Append(ins(mir.OAppend, 0, 0, 14, -1, 0, []int{}))
+		} else {
+			code = code.Append(ins(mir.OBytesAppendStr, 0, 0, if even { 10 } else { 11 }, -1, 0, []int{}))
+		}
+	}
+	// Drawn sub-slice taken before the k appends.
+	code = code.Append(ins(mir.OSub, 19, 0, 17, 18, 0, []int{}))
+	code = code.Append(ins(mir.OCap, 20, 19, -1, -1, 0, []int{}))
+	// Loop appending k elements to s.
+	code = code.Append(ins(mir.OLabel, -1, 0, -1, -1, 0, []int{}))
+	code = code.Append(ins(mir.OBin, 3, 1, 2, mir.BLt, 0, []int{}))
+	code = code.Append(ins(mir.OBranch, -1, 3, 1, 2, 0, []int{}))
+	code = code.Append(ins(mir.OLabel, -1, 1, -1, -1, 0, []int{}))
+	code = code.Append(ins(mir.OBin, 6, 5, 1, mir.BAdd, 0, []int{}))
+	if kind == 0 {
+		code = code.Append(ins(mir.ORec, 14, -1, -1, -1, 0, []int{}))
+		code = code.Append(ins(mir.OAppend, 0, 0, 14, -1, 0, []int{}))
+	} else if kind == 1 {
+		code = code.Append(ins(mir.OAppend, 0, 0, 6, -1, 0, []int{}))
+	} else if kind == 2 {
+		code = code.Append(ins(mir.OBin, 7, 6, 4, mir.BAnd, 0, []int{}))
+		code = code.Append(ins(mir.OBin, 9, 7, 8, mir.BEq, 0, []int{}))
+		code = code.Append(ins(mir.OBranch, -1, 9, 3, 4, 0, []int{}))
+		code = code.Append(ins(mir.OLabel, -1, 3, -1, -1, 0, []int{}))
+		code = code.Append(ins(mir.OStr, 13, 0, -1, -1, 0, []int{}))
+		code = code.Append(ins(mir.OJump, -1, 5, -1, -1, 0, []int{}))
+		code = code.Append(ins(mir.OLabel, -1, 4, -1, -1, 0, []int{}))
+		code = code.Append(ins(mir.OStr, 13, 1, -1, -1, 0, []int{}))
+		code = code.Append(ins(mir.OJump, -1, 5, -1, -1, 0, []int{}))
+		code = code.Append(ins(mir.OLabel, -1, 5, -1, -1, 0, []int{}))
+		code = code.Append(ins(mir.ORec, 14, -1, -1, -1, 0, []int{6, 13}))
+		code = code.Append(ins(mir.OAppend, 0, 0, 14, -1, 0, []int{}))
+	} else if kind == 3 {
+		code = code.Append(ins(mir.OBin, 7, 6, 4, mir.BAnd, 0, []int{}))
+		code = code.Append(ins(mir.OBin, 9, 7, 8, mir.BEq, 0, []int{}))
+		code = code.Append(ins(mir.OBranch, -1, 9, 3, 4, 0, []int{}))
+		code = code.Append(ins(mir.OLabel, -1, 3, -1, -1, 0, []int{}))
+		code = code.Append(ins(mir.OStr, 14, 0, -1, -1, 0, []int{}))
+		code = code.Append(ins(mir.OJump, -1, 5, -1, -1, 0, []int{}))
+		code = code.Append(ins(mir.OLabel, -1, 4, -1, -1, 0, []int{}))
+		code = code.Append(ins(mir.OStr, 14, 1, -1, -1, 0, []int{}))
+		code = code.Append(ins(mir.OJump, -1, 5, -1, -1, 0, []int{}))
+		code = code.Append(ins(mir.OLabel, -1, 5, -1, -1, 0, []int{}))
+		code = code.Append(ins(mir.OAppend, 0, 0, 14, -1, 0, []int{}))
+	} else {
+		code = code.Append(ins(mir.OBin, 7, 6, 4, mir.BAnd, 0, []int{}))
+		code = code.Append(ins(mir.OBin, 9, 7, 8, mir.BEq, 0, []int{}))
+		code = code.Append(ins(mir.OBranch, -1, 9, 3, 4, 0, []int{}))
+		code = code.Append(ins(mir.OLabel, -1, 3, -1, -1, 0, []int{}))
+		code = code.Append(ins(mir.OBytesAppendStr, 0, 0, 10, -1, 0, []int{}))
+		code = code.Append(ins(mir.OJump, -1, 5, -1, -1, 0, []int{}))
+		code = code.Append(ins(mir.OLabel, -1, 4, -1, -1, 0, []int{}))
+		code = code.Append(ins(mir.OBytesAppendStr, 0, 0, 11, -1, 0, []int{}))
+		code = code.Append(ins(mir.OJump, -1, 5, -1, -1, 0, []int{}))
+		code = code.Append(ins(mir.OLabel, -1, 5, -1, -1, 0, []int{}))
+	}
+	code = code.Append(ins(mir.OBin, 1, 1, 4, mir.BAdd, 0, []int{}))
+	code = code.Append(ins(mir.OJump, -1, 0, -1, -1, 0, []int{}))
+	code = code.Append(ins(mir.OLabel, -1, 2, -1, -1, 0, []int{}))
+	code = code.Append(ins(mir.OCap, 21, 0, -1, -1, 0, []int{}))
+	// Exercise slow-path copy/concat on sub (carrying the large logical cap).
+	if kind != 4 {
+		// Build 1-element tail slice and concat(sub, tail).
+		if kind == 0 {
+			code = code.Append(ins(mir.ORec, 14, -1, -1, -1, 0, []int{}))
+		} else if kind == 1 {
+			code = code.Append(ins(mir.OConst, 14, -1, -1, -1, seed+1000, []int{}))
+		} else if kind == 2 {
+			code = code.Append(ins(mir.OConst, 6, -1, -1, -1, seed+1000, []int{}))
+			code = code.Append(ins(mir.OStr, 13, 2, -1, -1, 0, []int{}))
+			code = code.Append(ins(mir.ORec, 14, -1, -1, -1, 0, []int{6, 13}))
+		} else {
+			code = code.Append(ins(mir.OStr, 14, 2, -1, -1, 0, []int{}))
+		}
+		code = code.Append(ins(mir.OSlice, 24, -1, -1, -1, 0, []int{14}))
+		code = code.Append(mir.Ins{..ins(mir.OExt, 25, -1, -1, -1, 0, []int{19, 24}), S: "concat"})
+		code = code.Append(ins(mir.OCap, 26, 25, -1, -1, 0, []int{}))
+		code = code.Append(ins(mir.ODrop, -1, 25, -1, -1, 0, []int{}))
+		code = code.Append(ins(mir.ODrop, -1, 24, -1, -1, 0, []int{}))
+		// Append 1 element directly to sub -> sub1.
+		if kind == 0 {
+			code = code.Append(ins(mir.ORec, 14, -1, -1, -1, 0, []int{}))
+		} else if kind == 1 {
+			code = code.Append(ins(mir.OConst, 14, -1, -1, -1, seed+1000, []int{}))
+		} else if kind == 2 {
+			code = code.Append(ins(mir.OConst, 6, -1, -1, -1, seed+1000, []int{}))
+			code = code.Append(ins(mir.OStr, 13, 2, -1, -1, 0, []int{}))
+			code = code.Append(ins(mir.ORec, 14, -1, -1, -1, 0, []int{6, 13}))
+		} else {
+			code = code.Append(ins(mir.OStr, 14, 2, -1, -1, 0, []int{}))
+		}
+		code = code.Append(ins(mir.OAppend, 22, 19, 14, -1, 0, []int{}))
+		code = code.Append(ins(mir.OCap, 23, 22, -1, -1, 0, []int{}))
+	} else {
+		// Append "z" to sub -> sub1, alias sub1 so both OBytesAppendStr and
+		// OBytesAppendFrom exercise the non-tail / non-unique copy paths.
+		code = code.Append(ins(mir.OBytesAppendStr, 22, 19, 12, -1, 0, []int{}))
+		code = code.Append(ins(mir.OCap, 23, 22, -1, -1, 0, []int{}))
+		code = code.Append(ins(mir.ODup, -1, 22, -1, -1, 0, []int{}))
+		code = code.Append(ins(mir.OMove, 27, 22, -1, -1, 0, []int{}))
+		code = code.Append(ins(mir.OBytesAppendStr, 22, 22, 10, -1, 0, []int{}))
+		code = code.Append(ins(mir.ODup, -1, 27, -1, -1, 0, []int{}))
+		code = code.Append(ins(mir.OMove, 28, 27, -1, -1, 0, []int{}))
+		code = code.Append(ins(mir.OBytesAppendFrom, 29, 27, 8, 4, 0, []int{}))
+		code = code.Append(ins(mir.OCap, 26, 29, -1, -1, 0, []int{}))
+		code = code.Append(ins(mir.ODrop, -1, 28, -1, -1, 0, []int{}))
+		code = code.Append(ins(mir.ODrop, -1, 29, -1, -1, 0, []int{}))
+		code = code.Append(ins(mir.ODrop, -1, 10, -1, -1, 0, []int{}))
+		code = code.Append(ins(mir.ODrop, -1, 11, -1, -1, 0, []int{}))
+		code = code.Append(ins(mir.ODrop, -1, 12, -1, -1, 0, []int{}))
+	}
+	code = code.Append(ins(mir.ORec, 30, -1, -1, -1, 0, []int{16, 20, 21, 23, 26, 0, 22}))
+	code = code.Append(ins(mir.ORet, -1, 30, -1, -1, 0, []int{}))
+	let locals = []int{sl, mir.TInt, mir.TInt, mir.TBool, mir.TInt, mir.TInt, mir.TInt, mir.TInt, mir.TInt, mir.TBool, mir.TString, mir.TString, mir.TString, mir.TString, elemTy, mir.TInt, mir.TInt, mir.TInt, mir.TInt, sl, mir.TInt, mir.TInt, sl, mir.TInt, sl, sl, mir.TInt, sl, sl, sl, retTy}
+	let f = mir.NewFunc("Main", 0, locals, retTy, []int{}, code, 6)
+	mir.Program{Types: t, Funcs: []mir.Func{f}, Strs: []string{"x", "y", "z"}, Entry: 0, Globals: []int{}, Inits: []int{}}
+}
+
+func interpMakeElemOk(kind int, elem V, wantInt int, wantStr string) bool {
+	if kind == 0 {
+		return elem.Xs.Len() == 0
+	}
+	if kind == 1 {
+		return elem.N == wantInt
+	}
+	if kind == 2 {
+		return elem.Xs.Len() == 2 && elem.Xs[0].N == wantInt && elem.Xs[1].S == wantStr
+	}
+	if kind == 3 {
+		return elem.S == wantStr
+	}
+	elem.N == int(wantStr[0])
+}
+
+func interpMakeResultOk(kind int, capN int, pre int, k int, subLo int, subHi int, seed int, elemSize int, v V) bool {
+	if v.Xs.Len() != 7 {
+		return false
+	}
+	// Reference capacities via the Go growth rule (capAppended / grownCap).
+	let mut cur = capN
+	for i in 0..pre {
+		cur = grownCap(cur, i, elemSize)
+	}
+	let capSub0 = capOf(cur, pre) - subLo
+	for i in pre..pre+k {
+		cur = grownCap(cur, i, elemSize)
+	}
+	let capAfterK = cur
+	let subLen = subHi - subLo
+	let capSub1 = grownCap(capSub0, subLen, elemSize)
+	let capExtra = if kind == 4 {
+		capAppended(capSub1, subLen+1, 1, 1)
+	} else {
+		capAppended(capSub0, subLen, 1, elemSize)
+	}
+	if v.Xs[0].N != capN || v.Xs[1].N != capSub0 || v.Xs[2].N != capAfterK || v.Xs[3].N != capSub1 || v.Xs[4].N != capExtra {
+		return false
+	}
+	let s = v.Xs[5]
+	if s.Xs.Len() != pre+k {
+		return false
+	}
+	for i in 0..pre+k {
+		let wi = seed + i
+		let ws = if (wi & 1) == 0 { "x" } else { "y" }
+		if !interpMakeElemOk(kind, s.Xs[i], wi, ws) {
+			return false
+		}
+	}
+	let sub1 = v.Xs[6]
+	let wantSubLen = subLen + (if kind == 4 { 2 } else { 1 })
+	if sub1.Xs.Len() != wantSubLen {
+		return false
+	}
+	for j in 0..subLen {
+		let wi = seed + subLo + j
+		let ws = if (wi & 1) == 0 { "x" } else { "y" }
+		if !interpMakeElemOk(kind, sub1.Xs[j], wi, ws) {
+			return false
+		}
+	}
+	if !interpMakeElemOk(kind, sub1.Xs[subLen], seed+1000, "z") {
+		return false
+	}
+	if kind == 4 && !interpMakeElemOk(kind, sub1.Xs[subLen+1], seed+1000, "x") {
+		return false
+	}
+	true
+}
+
+func interpMakeCheckCase(kind int, capN int, pre int, k int, subLo int, subHi int, seed int) string {
+	let (_, _, _, elemSize) = interpMakeTypes(kind)
+	let p = interpMakeProg(kind, capN, pre, k, subLo, subHi, seed)
+	let written = pre + k + (subHi - subLo) + 4
+	let bound = 6*written + 32
+	// Plain MIR
+	let mut m = New(p, 2000000)
+	let r = Call(&m, 0, []V{})
+	if r.Kind != RValue {
+		return "plain defect kind=\(kind) cap=\(capN): \(r.Msg)"
+	}
+	let plainPlaces = m.SlicePlaces
+	if plainPlaces > bound {
+		return "plain places=\(plainPlaces) > bound=\(bound) (kind=\(kind) cap=\(capN) pre=\(pre) k=\(k) sub=\(subLo)..\(subHi))"
+	}
+	if !interpMakeResultOk(kind, capN, pre, k, subLo, subHi, seed, elemSize, r.V) {
+		return "plain mismatch (kind=\(kind) cap=\(capN) pre=\(pre) k=\(k) sub=\(subLo)..\(subHi))"
+	}
+	// SSA MIR
+	let mut ms = New(mir.ProgramToSSA(p), 2000000)
+	let rs = Call(&ms, 0, []V{})
+	if rs.Kind != RValue {
+		return "ssa defect kind=\(kind) cap=\(capN): \(rs.Msg)"
+	}
+	let ssaPlaces = ms.SlicePlaces
+	if ssaPlaces > bound {
+		return "ssa places=\(ssaPlaces) > bound=\(bound) (kind=\(kind) cap=\(capN) pre=\(pre) k=\(k) sub=\(subLo)..\(subHi))"
+	}
+	if !interpMakeResultOk(kind, capN, pre, k, subLo, subHi, seed, elemSize, rs.V) {
+		return "ssa mismatch (kind=\(kind) cap=\(capN) pre=\(pre) k=\(k) sub=\(subLo)..\(subHi))"
+	}
+	// Counted (RC) tier with zero leaks
+	let (rcR, _, st, rcPlaces) = seqCallCheckedPlaces(p, 0, []V{}, 2000000)
+	if rcR.Kind != RValue {
+		return "rc defect kind=\(kind) cap=\(capN): \(rcR.Msg)"
+	}
+	if st.Errors.Len() != 0 || st.LiveCells != 0 {
+		return "rc leak/error live=\(st.LiveCells) errs=\(st.Errors.Len()) (kind=\(kind) cap=\(capN))"
+	}
+	if rcPlaces > bound {
+		return "rc places=\(rcPlaces) > bound=\(bound) (kind=\(kind) cap=\(capN) pre=\(pre) k=\(k) sub=\(subLo)..\(subHi))"
+	}
+	if !interpMakeResultOk(kind, capN, pre, k, subLo, subHi, seed, elemSize, rcR.V) {
+		return "rc mismatch (kind=\(kind) cap=\(capN) pre=\(pre) k=\(k) sub=\(subLo)..\(subHi))"
+	}
+	""
+}
+
+func interpMakeDrawCap(capShift uint8, capOff uint32) int {
+	let band = int(capShift) % 43
+	if band == 0 {
+		return 0
+	}
+	if band == 1 {
+		return int(capOff) % 16
+	}
+	if band == 2 {
+		return 4294967295
+	}
+	if band == 3 {
+		return 1 << 40
+	}
+	let shift = band - 3
+	let base = 1 << shift
+	let off = (int(capOff) * 257) & (base - 1)
+	let c = base + off
+	if c > (1 << 40) { 1 << 40 } else { c }
+}
+
+// MakeReservesNoRoomBeforeItIsWritten: OSliceMake(c) and slice growth hold
+// host element places bounded by a small multiple of the elements actually
+// written (never a function of c, for drawn c in 0..2^40 over zero-size,
+// int, record, string and byte elements, with drawn appends and a sub-slice
+// taken before them), while cap() keeps c until growth passes it and then
+// follows the Go growth rule, and values match the reference on plain MIR,
+// SSA MIR and the counted (RC) tier with zero leaks. A safe small-c probe
+// runs first on the same shape so eager host reservation is refuted by
+// SlicePlaces without exhausting host memory.
+law MakeReservesNoRoomBeforeItIsWritten(kind uint8, capShift uint8, capOff uint32, kDraw uint8, subDraw uint8, seed int8) {
+	let knd = int(kind) % 5
+	let pre = int(subDraw) % 4
+	let subLo = if pre == 0 { 0 } else { int(subDraw>>2) % (pre + 1) }
+	let subHi = if pre == 0 { 0 } else { subLo + int(subDraw>>5)%(pre-subLo+1) }
+	let k = int(kDraw) % 40
+	let s = int(seed)
+	// Safe small-c guard runs first on the exact same branch shape so an
+	// eager reservation at base or under a mutant fails by count before any
+	// huge c up to 2^40 is attempted.
+	let smallCap = 512 + int(capOff%512)
+	let smallK = if k > 12 { 12 } else { k }
+	let eSmall = interpMakeCheckCase(knd, smallCap, pre, smallK, subLo, subHi, s)
+	if eSmall != "" {
+		assert eSmall == ""
+	}
+	let c = interpMakeDrawCap(capShift, capOff)
+	let eBig = interpMakeCheckCase(knd, c, pre, k, subLo, subHi, s)
+	if eBig != "" {
+		assert eBig == ""
+	}
+	true
+}

@@ -1,0 +1,132 @@
+// package prog
+import strings
+
+// mutplace: a mut parameter record, a let-bound place of a field
+// (`let b = &sc.Buf`), writes through it in a loop, a fallible write
+// through it caught by the caller, and reads of the record after. Then
+// a mut argument as its place, as Go's &p is
+// (NB2-FROMCHECK-MUT-PLACE-BY-REF): two fields of a plain local lent to
+// one call (c0); the same after an earlier literal captured the record
+// (c2, where a copy per argument would store the record twice and lose
+// the first argument's write); a mut parameter relent to a callee by its
+// field; an element place; and a provider's mut receiver reached through
+// an interface value. Then whole-place self-updates through a mut
+// parameter (selfupd): an operand that reads the place again sees its
+// value, and an operand that fails leaves the place as it was.
+
+type Scratch { Buf strings.Builder, Count int }
+
+type Stop { At int }
+
+func writeAndFail(b mut strings.Builder, s string) fails Stop {
+	(*b).WriteString(s)
+	return Stop{s.Len()}
+}
+
+func emitLines(sc mut Scratch, n int) {
+	let b = &sc.Buf
+	for i in 0..n {
+		(*b).WriteString("a\(i):")
+		strings.WriteString(b, "ok;")
+		sc.Count = sc.Count + 1
+	}
+	writeAndFail(b, "tail!") catch { case Stop as s: sc.Count = sc.Count + s.At }
+	let mid = (*b).String().Len()
+	sc.Count = sc.Count + mid
+}
+
+type Box { v int }
+
+type Pair { l Box, r Box }
+
+type Tally {
+	mut Add(n int),
+	Total() int,
+	sealed(),
+}
+
+type Acc { sum int } implements Tally
+
+func Add(a mut Acc, n int) { a.sum = a.sum*2 + n }
+
+func Total(a Acc) int { a.sum }
+
+func sealed(a Acc) { let _ = a }
+
+func each(body func()) { body() }
+
+func two(x mut Box, y mut Box) {
+	x.v = x.v + 1
+	y.v = y.v * 2
+	x.v = x.v + y.v
+}
+
+func bump(x mut Box, k int) { x.v = x.v*3 + k }
+
+func relend(q mut Pair, k int) {
+	bump(&q.r, k)
+	q.l.v = q.l.v + q.r.v
+	bump(&q.l, 1)
+}
+
+// places is the by-place shapes at argc.
+func places(argc int) string {
+	let a = argc + 2
+	let b = argc + 4
+	let mut p0 = Pair{l: Box{v: a}, r: Box{v: b}}
+	two(&p0.l, &p0.r)
+	let mut p2 = Pair{l: Box{v: a}, r: Box{v: b}}
+	each(func() { p2.l.v = p2.l.v + 10 })
+	two(&p2.l, &p2.r)
+	let mut p3 = Pair{l: Box{v: a}, r: Box{v: b}}
+	relend(&p3, 5)
+	let mut xs = []Box{Box{v: a}, Box{v: b}, Box{v: 7}}
+	bump(&xs[argc], 5)
+	let t Tally = Acc{sum: a}
+	t.Add(5)
+	"\(p0.l.v) \(p0.r.v)|\(p2.l.v) \(p2.r.v)|\(p3.l.v) \(p3.r.v)|\(xs[0].v) \(xs[1].v) \(xs[2].v)|\(t.Total())"
+}
+
+type Grew { N int }
+
+func pickGrow(v int) int fails Grew {
+	if v > 3 {
+		return Grew{v}
+	}
+	v
+}
+
+func again(b mut []int) { *b = (*b).Append((*b)[0]) }
+
+func addTry(b mut []int, v int) fails Grew { *b = (*b).Append(try pickGrow(v)) }
+
+type Grid { xs []int, n int }
+
+func tick(g mut Grid) int {
+	g.n = g.n + 1
+	g.n
+}
+
+func grow(g mut Grid) { g.xs = g.xs.Append(tick(g)) }
+
+// selfupd is the whole-place self-update shapes at argc, then a field
+// self-update through a mut parameter whose operand writes another
+// field of the same record (kept).
+func selfupd(argc int) string {
+	let mut ys = []int{argc + 1}
+	again(&ys)
+	addTry(&ys, 2) catch { case Grew: }
+	addTry(&ys, 7) catch { case Grew as g: ys = ys.Append(g.N * 10) }
+	let mut g = Grid{xs: []int{}, n: argc + 1}
+	grow(&g)
+	grow(&g)
+	"\(ys.Len()) \(ys[0]) \(ys[1]) \(ys[2]) \(ys[3]) \(g.n) \(g.xs[0]) \(g.xs[1])"
+}
+
+func Main(argc int) string {
+	let mut sc = Scratch{Buf: strings.NewBuilder(), Count: 0}
+	emitLines(&sc, argc+2)
+	let p = &sc.Buf
+	(*p).WriteString("done")
+	"\(sc.Buf.String())|\(sc.Count)|\(places(argc))|\(selfupd(argc))"
+}

@@ -1,0 +1,9 @@
+type Payload { Code int }
+
+type Report { Body Payload, Values []int }
+
+type Empty {}
+
+extern go github.com/cevr/ergo/runtime/v1.Malformed type FailureText { Text string }
+
+type Outcome = Declined{} | Accepted{Code int}

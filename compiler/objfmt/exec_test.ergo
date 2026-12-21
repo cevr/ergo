@@ -1,0 +1,438 @@
+import exec
+import fs
+import os
+import strings
+
+let onNativeExecHost = context needs os.TestAmbient {
+	fs.Files:    fs.NewTestHost(),
+	fs.Writes:   fs.NewTestHost(),
+	exec.Runner: exec.NewTestHost(),
+	os.Self:     os.NewTestHost(),
+}
+
+func buildSingleMainX64Object(fnName string) Object fails UndefinedLabel {
+	let mut o = NewObject(ArchX86_64)
+	let mut a = NewAmd64Asm()
+	a.Prologue(uint32(0))
+	a.MovImm64(X64Rax, uint64(10))
+	a.MovImm64(X64Rcx, uint64(4))
+	a.ImulRR(X64Rax, X64Rcx)
+	a.MovImm64(X64Rcx, uint64(5))
+	a.AddRR(X64Rax, X64Rcx)
+	a.MovImm64(X64Rcx, uint64(3))
+	a.SubRR(X64Rax, X64Rcx)
+	a.Epilogue(uint32(0))
+	let _ = try EmitAmd64Func(&o, fnName, BindGlobal, &a)
+	o
+}
+
+func buildHelperAddX64Object(fnName string) Object fails UndefinedLabel {
+	let mut o = NewObject(ArchX86_64)
+	let mut a = NewAmd64Asm()
+	a.Prologue(uint32(16))
+	a.StoreRbp(X64Rdi, uint32(8))
+	a.StoreRbp(X64Rsi, uint32(16))
+	a.LoadRbp(X64Rax, uint32(8))
+	a.LoadRbp(X64Rcx, uint32(16))
+	let lessLbl = a.NewLabel()
+	let doneLbl = a.NewLabel()
+	a.CmpRR(X64Rax, X64Rcx)
+	a.Jl(lessLbl)
+	a.MovImm64(X64Rax, uint64(1))
+	a.Jmp(doneLbl)
+	a.BindLabel(lessLbl)
+	a.AddRR(X64Rax, X64Rcx)
+	a.BindLabel(doneLbl)
+	a.Epilogue(uint32(16))
+	let _ = try EmitAmd64Func(&o, fnName, BindGlobal, &a)
+	o
+}
+
+func buildMainCallX64Object(mainName string, addName string, putsName string) Object fails UndefinedLabel {
+	let mut o = NewObject(ArchX86_64)
+	let msgOff = o.AppendRodataCString("hello from ergo objfmt")
+	let msgSym = o.AddLocalRodata(".L.greeting", uint64(msgOff), uint64(0))
+	let putsSym = o.EnsureUndefSym(putsName)
+	let addSym = o.EnsureUndefSym(addName)
+	let mut a = NewAmd64Asm()
+	a.Prologue(uint32(0))
+	a.LeaRipSym(X64Rdi, msgSym, uint64(0))
+	a.CallSym(putsSym)
+	a.MovImm64(X64Rdi, uint64(20))
+	a.MovImm64(X64Rsi, uint64(22))
+	a.CallSym(addSym)
+	a.Epilogue(uint32(0))
+	let _ = try EmitAmd64Func(&o, mainName, BindGlobal, &a)
+	o
+}
+
+func buildSingleMainArm64Object(fnName string) Object fails UndefinedLabel | Unencodable {
+	let mut o = NewObject(ArchARM64)
+	let mut a = NewArm64Asm()
+	a.Enter(uint32(0))
+	a.MoveImm(A64X0, uint64(19))
+	a.MoveImm(A64X1, uint64(23))
+	a.Arith(ArithAdd, A64X0, A64X1)
+	a.Leave(uint32(0))
+	let _ = try EmitFunc(&o, fnName, BindGlobal, &a)
+	o
+}
+
+func buildHelperAddArm64Object(fnName string) Object fails UndefinedLabel | Unencodable {
+	let mut o = NewObject(ArchARM64)
+	let mut a = NewArm64Asm()
+	a.Enter(uint32(16))
+	a.Store(A64X0, A64Fp, -8, 8)
+	a.Store(A64X1, A64Fp, -16, 8)
+	a.Load(A64X0, A64Fp, -8, 8, false)
+	a.Load(A64X1, A64Fp, -16, 8, false)
+	a.Arith(ArithAdd, A64X0, A64X1)
+	a.Leave(uint32(16))
+	let _ = try EmitFunc(&o, fnName, BindGlobal, &a)
+	o
+}
+
+func buildMainCallArm64Object(mainName string, addName string, putsName string) Object fails UndefinedLabel | Unencodable {
+	let mut o = NewObject(ArchARM64)
+	let msgOff = o.AppendRodataCString("hello from ergo objfmt")
+	let msgSym = o.AddLocalRodata(".L.greeting", uint64(msgOff), uint64(0))
+	let putsSym = o.EnsureUndefSym(putsName)
+	let addSym = o.EnsureUndefSym(addName)
+	let mut a = NewArm64Asm()
+	a.Enter(uint32(0))
+	a.AddrSym(A64X0, msgSym, uint64(0))
+	a.Call(putsSym)
+	a.MoveImm(A64X0, uint64(20))
+	a.MoveImm(A64X1, uint64(22))
+	a.Call(addSym)
+	a.Leave(uint32(0))
+	let _ = try EmitFunc(&o, mainName, BindGlobal, &a)
+	o
+}
+
+func runCC(args []string) exec.Result fails exec.NotFound | exec.Denied | exec.Failed needs exec.Runner {
+	let cmd = exec.New("/usr/bin/cc", args).WithEnv("PATH", "/usr/bin:/bin")
+	try exec.Runner.Run(cmd)
+}
+
+func runReadelf(args []string) exec.Result fails exec.NotFound | exec.Denied | exec.Failed needs exec.Runner {
+	let cmd = exec.New("/usr/bin/readelf", args).WithEnv("PATH", "/usr/bin:/bin")
+	try exec.Runner.Run(cmd)
+}
+
+func runOutBinary(name string) exec.Result fails exec.NotFound | exec.Denied | exec.Failed | os.NoDir needs exec.Runner | os.Self {
+	let dir = try os.Self.HomeDir()
+	try exec.Runner.Run(exec.New(dir+"/"+name, []string{}))
+}
+
+func emitHostSingleMain(plat os.Platform) []byte fails ObjError | UndefinedLabel | Unencodable {
+	if plat.OS == "darwin" {
+		if plat.Arch == "arm64" {
+			return try WriteMachO64(try buildSingleMainArm64Object("_main"))
+		}
+		return try WriteMachO64(try buildSingleMainX64Object("_main"))
+	}
+	if plat.Arch == "arm64" {
+		return try WriteELF64(try buildSingleMainArm64Object("main"))
+	}
+	try WriteELF64(try buildSingleMainX64Object("main"))
+}
+
+func emitHostTwoObjects(plat os.Platform) ([]byte, []byte) fails ObjError | UndefinedLabel | Unencodable {
+	if plat.OS == "darwin" {
+		if plat.Arch == "arm64" {
+			let h = try WriteMachO64(try buildHelperAddArm64Object("_ergo_add"))
+			let m = try WriteMachO64(try buildMainCallArm64Object("_main", "_ergo_add", "_puts"))
+			return (h, m)
+		}
+		let h = try WriteMachO64(try buildHelperAddX64Object("_ergo_add"))
+		let m = try WriteMachO64(try buildMainCallX64Object("_main", "_ergo_add", "_puts"))
+		return (h, m)
+	}
+	if plat.Arch == "arm64" {
+		let h = try WriteELF64(try buildHelperAddArm64Object("ergo_add"))
+		let m = try WriteELF64(try buildMainCallArm64Object("main", "ergo_add", "puts"))
+		return (h, m)
+	}
+	let h = try WriteELF64(try buildHelperAddX64Object("ergo_add"))
+	let m = try WriteELF64(try buildMainCallX64Object("main", "ergo_add", "puts"))
+	(h, m)
+}
+
+test NativeLinkAndExecuteSingleObjectExit42 {
+	let plat = os.Current()
+	let objBytes = try emitHostSingleMain(plat)
+	with onNativeExecHost {
+		try fs.Writes.WriteFile("main.o", objBytes.Text())
+		let linkPie = try runCC([]string{"-o", "exit42_pie", "main.o"})
+		assert linkPie.Status == 0
+		let resPie = try runOutBinary("exit42_pie")
+		assert resPie.Status == 42
+
+		if plat.OS == "linux" {
+			let linkNoPie = try runCC([]string{"-no-pie", "-o", "exit42_nopie", "main.o"})
+			assert linkNoPie.Status == 0
+			let resNoPie = try runOutBinary("exit42_nopie")
+			assert resNoPie.Status == 42
+		}
+	}
+}
+
+test NativeLinkAndExecuteTwoObjectsPutsAndErgoAdd {
+	let plat = os.Current()
+	let (helperBytes, mainBytes) = try emitHostTwoObjects(plat)
+	with onNativeExecHost {
+		try fs.Writes.WriteFile("helper.o", helperBytes.Text())
+		try fs.Writes.WriteFile("main.o", mainBytes.Text())
+		let linkRes = try runCC([]string{"-o", "two_obj_prog", "main.o", "helper.o"})
+		assert linkRes.Status == 0
+		let runRes = try runOutBinary("two_obj_prog")
+		assert runRes.Stdout == "hello from ergo objfmt\n"
+		assert runRes.Status == 42
+	}
+}
+
+func buildMainWriteX64Object(addName string) Object fails UndefinedLabel {
+	let mut o = NewObject(ArchX86_64)
+	let msgOff = o.AppendRodataCString("hello from ergo objfmt\n")
+	let msgSym = o.AddLocalRodata(".L.greeting", uint64(msgOff), uint64(0))
+	let writeSym = o.EnsureUndefSym("write")
+	let addSym = o.EnsureUndefSym(addName)
+	let mut a = NewAmd64Asm()
+	a.Prologue(uint32(0))
+	a.MovImm64(X64Rdi, uint64(1))
+	a.LeaRipSym(X64Rsi, msgSym, uint64(0))
+	a.MovImm64(X64Rdx, uint64(23))
+	a.CallSym(writeSym)
+	a.MovImm64(X64Rdi, uint64(20))
+	a.MovImm64(X64Rsi, uint64(22))
+	a.CallSym(addSym)
+	a.Epilogue(uint32(0))
+	let _ = try EmitAmd64Func(&o, "main", BindGlobal, &a)
+	o
+}
+
+func runIn(path string, args []string) exec.Result fails exec.NotFound | exec.Denied | exec.Failed needs exec.Runner {
+	try exec.Runner.Run(exec.New(path, args).WithEnv("PATH", "/usr/bin:/bin"))
+}
+
+func definedNames(nmOut string) []string {
+	let mut out = []string{}
+	for line in strings.Split(nmOut, "\n") {
+		let f = strings.Fields(line)
+		if f.Len() == 3 && f[2] != "__bss_start" && f[2] != "_edata" && f[2] != "_end" {
+			out = out.Append(f[1] + " " + f[2])
+		}
+	}
+	out
+}
+
+// InProcessLinkAgreesWithLd links the start object, a main that writes
+// through the start object's write stub and a helper object in process,
+// and the same objects with the system ld (the --release cross-check): both
+// executables print the same bytes, exit 42, and define the same global
+// symbols (ld's own __bss_start, _edata and _end aside). It runs both
+// executables and ld: the claim is that the CPU runs the in-process image as
+// it runs ld's.
+test InProcessLinkAgreesWithLd {
+	let plat = os.Current()
+	if plat.OS != "linux" || plat.Arch != "amd64" {
+		return
+	}
+	let start = try WriteELF64(DevStartX64("main"))
+	let main = try WriteELF64(try buildMainWriteX64Object("ergo_add"))
+	let helper = try WriteELF64(try buildHelperAddX64Object("ergo_add"))
+	let linked = try LinkExecutable(LinkELF64, [][]byte{start, main, helper}, DevStartSym)
+	assert linked.Stats.RelocsApplied == linked.Stats.InputRelocs
+	with onNativeExecHost {
+		let dir = try os.Self.HomeDir()
+		try fs.Writes.WriteFileMode("dev_prog", linked.Image.Text(), fs.Mode{Owner: fs.ReadWriteExecute, Group: fs.NoAccess, Other: fs.NoAccess})
+		try fs.Writes.WriteFile("start.o", start.Text())
+		try fs.Writes.WriteFile("main.o", main.Text())
+		try fs.Writes.WriteFile("helper.o", helper.Text())
+		let ld = try runIn("/usr/bin/ld", []string{"-static", "-e", DevStartSym, "-o", "ld_prog", "start.o", "main.o", "helper.o"})
+		assert ld.Status == 0
+		let dev = try runIn(dir+"/dev_prog", []string{})
+		let ref = try runIn(dir+"/ld_prog", []string{})
+		assert dev.Stdout == "hello from ergo objfmt\n" && dev.Status == 42
+		assert dev.Stdout == ref.Stdout && dev.Status == ref.Status
+		let devNm = try runIn("/usr/bin/nm", []string{"-g", "--defined-only", "dev_prog"})
+		let refNm = try runIn("/usr/bin/nm", []string{"-g", "--defined-only", "ld_prog"})
+		assert devNm.Status == 0 && refNm.Status == 0
+		assert definedNames(devNm.Stdout) == definedNames(refNm.Stdout)
+	}
+}
+
+test NativeReadelfMatchesPureErgoDecoder {
+	let plat = os.Current()
+	if plat.OS != "linux" || plat.Arch != "amd64" {
+		return
+	}
+	let mainBytes = try WriteELF64(try buildMainCallX64Object("main", "ergo_add", "puts"))
+	let dec = try DecodeELF64(mainBytes)
+	assert dec.Machine == ElfMachineX86_64
+	assert dec.ShNum == uint32(11)
+	assert dec.FirstGlobal == uint32(2)
+	assert dec.RelocOffs.Len() == 3
+	with onNativeExecHost {
+		try fs.Writes.WriteFile("main.o", mainBytes.Text())
+		let re = try runReadelf([]string{"-W", "-S", "-s", "-r", "main.o"})
+		assert re.Status == 0
+		assert strings.Contains(re.Stdout, ".text")
+		assert strings.Contains(re.Stdout, ".rodata")
+		assert strings.Contains(re.Stdout, ".note.GNU-stack")
+		assert strings.Contains(re.Stdout, ".rela.text")
+		assert strings.Contains(re.Stdout, ".symtab")
+		assert strings.Contains(re.Stdout, "R_X86_64_PC32")
+		assert strings.Contains(re.Stdout, "R_X86_64_PLT32")
+		assert strings.Contains(re.Stdout, "puts")
+		assert strings.Contains(re.Stdout, "ergo_add")
+		assert strings.Contains(re.Stdout, "main")
+	}
+}
+
+// corpusLinked is the seeded corpus program for arch, linked in process
+// with the dev-tier start object.
+func corpusLinked(arch Arch, fns []corpusFn) []byte fails ObjError | UndefinedLabel | Unencodable | NotLinked {
+	let start = match arch {
+	case ArchARM64:
+		try DevStartArm64("main")
+	case ArchX86_64:
+		DevStartX64("main")
+	}
+	let lib = try WriteELF64(try corpusObject(arch, fns, "", false))
+	let drv = try WriteELF64(try corpusObject(arch, fns, "", true))
+	let l = try LinkExecutable(LinkELF64, [][]byte{try WriteELF64(start), lib, drv}, DevStartSym)
+	l.Image
+}
+
+// runsArm64 is whether this host runs an AArch64 Linux executable: it is
+// one, or binfmt_misc hands them to qemu-aarch64.
+func runsArm64(plat os.Platform) bool fails exec.NotFound | exec.Denied | exec.Failed needs exec.Runner {
+	if plat.Arch == "arm64" {
+		return true
+	}
+	let probe = try runIn("/bin/sh", []string{"-c", "test -e /proc/sys/fs/binfmt_misc/qemu-aarch64"})
+	probe.Status == 0
+}
+
+// EmitterCorpusRunsAlike builds one seeded corpus of leaf integer
+// functions (every Emitter form: arithmetic, immediates at their edges,
+// shifts, extensions, compares and both branch kinds on every condition,
+// division, frame loads and stores of each width, indexed loads, ADRP/RIP
+// .rodata loads) once over [E Emitter] for amd64 and for arm64, with a
+// driver that calls each on boundary arguments and writes the results.
+// On Linux both are linked in process and run (arm64 natively or under the
+// host's qemu-aarch64 binfmt handler); on macOS the host's Mach-O objects
+// are linked by cc and run. Every run prints exactly the reference model's
+// words. It runs the executables: the claim is that the CPUs compute what
+// the model says each form means.
+test EmitterCorpusRunsAlike {
+	let plat = os.Current()
+	let fns = corpusFns(uint64(0x5eed0001), 12)
+	let want = corpusExpect(fns).Text()
+	with onNativeExecHost {
+		let dir = try os.Self.HomeDir()
+		if plat.OS == "darwin" {
+			let arch = if plat.Arch == "arm64" { ArchARM64 } else { ArchX86_64 }
+			try fs.Writes.WriteFile("corpus_lib.o", (try WriteMachO64(try corpusObject(arch, fns, "_", false))).Text())
+			try fs.Writes.WriteFile("corpus_drv.o", (try WriteMachO64(try corpusObject(arch, fns, "_", true))).Text())
+			let link = try runCC([]string{"-o", "corpus_prog", "corpus_drv.o", "corpus_lib.o"})
+			assert link.Status == 0
+			let run = try runOutBinary("corpus_prog")
+			assert run.Status == 0 && run.Stdout == want
+			return
+		}
+		if plat.OS != "linux" {
+			return
+		}
+		let exe = fs.Mode{Owner: fs.ReadWriteExecute, Group: fs.NoAccess, Other: fs.NoAccess}
+		try fs.Writes.WriteFileMode("corpus_amd64", (try corpusLinked(ArchX86_64, fns)).Text(), exe)
+		try fs.Writes.WriteFileMode("corpus_arm64", (try corpusLinked(ArchARM64, fns)).Text(), exe)
+		if plat.Arch == "amd64" {
+			let x = try runIn(dir+"/corpus_amd64", []string{})
+			assert x.Status == 0 && x.Stdout == want
+		}
+		if try runsArm64(plat) {
+			let a = try runIn(dir+"/corpus_arm64", []string{})
+			assert a.Status == 0 && a.Stdout == want
+		}
+	}
+}
+
+func hex8(w uint32) string {
+	let digits = "0123456789abcdef"
+	let mut out = ""
+	for k in 0..8 {
+		let d = int((w >> uint32(28-4*k)) & uint32(15))
+		out = out + digits[d:d+1]
+	}
+	out
+}
+
+// a64FormSamples is six seeded instructions of every A64 form, encoded.
+func a64FormSamples() []uint32 fails Unencodable {
+	let mut r = a64Rng{s: 0x9e3779b97f4a7c15}
+	let mut words = []uint32{}
+	for _ in 0..6 {
+		for f in 0..A64Forms {
+			words = words.Append(try A64Encode(a64Sample(uint8(f), &r)))
+		}
+	}
+	words
+}
+
+// A64TextMatchesGoObjdump links an AArch64 executable whose one function
+// is six seeded words of every A64 form and disassembles it with Go's
+// toolchain (go tool objdump -gnu, the golang.org/x/arch arm64asm decoder,
+// an implementation independent of this package): for every word, the GNU
+// syntax it prints is A64Text of DecodeA64's reading. It runs the go tool:
+// the claim is agreement with an outside decoder.
+test A64TextMatchesGoObjdump {
+	let plat = os.Current()
+	if plat.OS != "linux" {
+		return
+	}
+	let words = try a64FormSamples()
+	let mut code = NewBuf()
+	for w in words {
+		code.U32(w)
+	}
+	let mut o = NewObject(ArchARM64)
+	let off = o.AppendText(code.Bytes())
+	let _ = o.AddSym(SymSpec{Name: "a64forms", Bind: BindGlobal, Kind: SymFunc, Sec: SecText, Value: uint64(off), Size: uint64(code.Size())})
+	let l = try LinkExecutable(LinkELF64, [][]byte{try WriteELF64(o)}, "a64forms")
+	with onNativeExecHost {
+		let dir = try os.Self.HomeDir()
+		try fs.Writes.WriteFile("a64forms", l.Image.Text())
+		let dump = try exec.Runner.Run(exec.New("go", []string{"tool", "objdump", "-gnu", "-s", "a64forms", dir + "/a64forms"}).WithEnv("PATH", "/usr/local/go/bin:/opt/homebrew/bin:/usr/local/bin:/usr/bin:/bin").WithEnv("HOME", dir))
+		assert dump.Status == 0
+		let mut seen = 0
+		let mut wrong = []string{}
+		for line in strings.Split(dump.Stdout, "\n") {
+			let at = strings.Index(line, "//")
+			if at < 0 {
+				continue
+			}
+			let f = strings.Fields(line[:at])
+			let mut hex = ""
+			for k in 0..f.Len()-1 {
+				if strings.HasPrefix(f[k], "0x") && hex == "" {
+					hex = f[k+1]
+				}
+			}
+			if seen >= words.Len() || hex != hex8(words[seen]) {
+				wrong = wrong.Append("misaligned at \(seen): \(line)")
+				break
+			}
+			let i = try DecodeA64(words[seen])
+			let gnu = strings.TrimSpace(line[at+2:])
+			if gnu != A64Text(i) {
+				wrong = wrong.Append("\(hex): go \(gnu) | ours \(A64Text(i))")
+			}
+			seen = seen + 1
+		}
+		assert wrong == []string{}
+		assert seen == words.Len()
+	}
+}

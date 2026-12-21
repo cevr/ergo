@@ -1,0 +1,613 @@
+// Package client Wayland client (NATIVE-HOSTS; stdlib.md, UI window host
+// 4; docs/specs/native-window-host.md section 5): one xdg toplevel over a
+// Transport. Connect binds wl_compositor, wl_shm, xdg_wm_base and wl_seat
+// from the registry, makes the surface, its xdg_surface and its toplevel,
+// commits once and waits for the first configure, which it acks. Present
+// copies a painted frame into a free buffer of a double-buffered
+// wl_shm_pool (ARGB8888) with ShmBuffer.WriteBGRA, only where that buffer
+// is stale (its own missed damage and the frame's), attaches it with its
+// damage_buffer rectangles and commits. Every ping is answered with its
+// serial and every configure is acked before the next commit; what the
+// window cares for comes back as Event values.
+
+import core
+import github.com/cevr/ergo/modules/wayland/proto
+import github.com/cevr/ergo/modules/wayland/wire
+import net
+import option
+import queue
+import slices
+import sync
+import ui/raster
+import ui/scene
+
+// Event is what the compositor told the window: a pointer or keyboard
+// event, the size a configure settled, a close request, or a frame
+// callback done at a time in milliseconds.
+type Event =
+	| Pointer{Event proto.PointerEvent}
+	| Keyboard{Event proto.KeyboardEvent}
+	| Configured{Width int, Height int}
+	| CloseRequested{}
+	| FrameDone{At uint32}
+
+// Disconnected is a connection that ended: the peer hung up, the stream
+// failed or carried bytes that are not Wayland, or the client was closed.
+type Disconnected { Reason string }
+
+// CompositorError is the compositor's wl_display.error, fatal to the
+// connection.
+type CompositorError { Object uint32, Code uint32, Message string }
+
+// MissingGlobal is a global the window needs that the compositor does not
+// offer, or offers at too old a version.
+type MissingGlobal { Interface string }
+
+// Client is one connection with one toplevel window. It implements
+// core.Closer: Close closes its shared memory and its transport, once.
+type Client {
+	t     Transport,
+	ids   wire.ClientIdAlloc,
+	st    sync.Ref[clientState],
+	shm   queue.Queue[ShmBuffer],
+	fds   queue.Queue[clientFd],
+	slots sync.Ref[proto.ShmPoolTracker],
+} implements core.Closer
+
+// clientFd carries one received descriptor until a message takes it.
+type clientFd { fd net.FD }
+
+// clientGlobal is one global the registry offered.
+type clientGlobal { name uint32, iface string, version uint32 }
+
+// clientState is the connection's protocol state: the unread bytes, the
+// offered globals, the bound object ids, the sync callbacks waiting and
+// answered, the configured and pending sizes, the buffers and the
+// rectangles each has missed, the events not yet taken, and how it ended.
+type clientState {
+	inbox      []byte,
+	globals    []clientGlobal,
+	registry   uint32,
+	compositor uint32,
+	shmGlobal  uint32,
+	wm         uint32,
+	seat       uint32,
+	seatVer    uint32,
+	pointer    uint32,
+	keyboard   uint32,
+	surface    uint32,
+	xdg        uint32,
+	toplevel   uint32,
+	pool       uint32,
+	bufs       []uint32,
+	bufW       int,
+	bufH       int,
+	stale      [][]scene.Rect,
+	syncs      []uint32,
+	answered   []uint32,
+	frameCb    uint32,
+	width      int,
+	height     int,
+	pendW      int,
+	pendH      int,
+	configured bool,
+	events     []Event,
+	ended      bool,
+	reason     string,
+	failed     bool,
+	errObject  uint32,
+	errCode    uint32,
+	errMessage string,
+}
+
+// clientReadMax and clientReadFDs bound one read of the stream.
+let clientReadMax = 65536
+let clientReadFDs = 28
+
+// clientCodec is the wire codec every message speaks.
+let clientCodec = wire.WireCodec
+
+// Connect opens a toplevel titled title over t, width by height until
+// the compositor configures another size, and waits for its first
+// configure.
+func Connect(t own Transport, title string, width int, height int) Client fails Disconnected | CompositorError | MissingGlobal {
+	let c = Client{
+		t:     t,
+		ids:   wire.NewClientIdAlloc(),
+		st:    sync.NewRef(clientState{inbox: []byte{}, globals: []clientGlobal{}, registry: 0, compositor: 0, shmGlobal: 0, wm: 0, seat: 0, seatVer: 0, pointer: 0, keyboard: 0, surface: 0, xdg: 0, toplevel: 0, pool: 0, bufs: []uint32{}, bufW: 0, bufH: 0, stale: [][]scene.Rect{}, syncs: []uint32{}, answered: []uint32{}, frameCb: 0, width: width, height: height, pendW: 0, pendH: 0, configured: false, events: []Event{}, ended: false, reason: "", failed: false, errObject: 0, errCode: 0, errMessage: ""}),
+		shm:   queue.New[ShmBuffer](1),
+		fds:   queue.New[clientFd](1024),
+		slots: sync.NewRef(proto.NewShmPoolTracker(uint32(0), uint32(0))),
+	}
+	let display = try c.alloc()
+	if display != proto.DisplayId {
+		return Disconnected{Reason: "wl_display is not object 1"}
+	}
+	let registry = try c.alloc()
+	c.st.Update(func(s clientState) clientState { clientState{..s, registry: registry} })
+	try c.send(proto.GetRegistry(registry), []net.FD{})
+	try c.Roundtrip()
+	let globals = c.st.Get().globals
+	let comp = try clientGlobalOf(globals, "wl_compositor", uint32(4))
+	let shmG = try clientGlobalOf(globals, "wl_shm", uint32(1))
+	let wmG = try clientGlobalOf(globals, "xdg_wm_base", uint32(1))
+	let seatG = try clientGlobalOf(globals, "wl_seat", uint32(1))
+	let compositor = try c.bind(comp, uint32(4))
+	let shm = try c.bind(shmG, uint32(1))
+	let wm = try c.bind(wmG, uint32(1))
+	let seatVer = if seatG.version < uint32(5) { seatG.version } else { uint32(5) }
+	c.st.Update(func(s clientState) clientState { clientState{..s, compositor: compositor, shmGlobal: shm, wm: wm, seatVer: seatVer} })
+	let seat = try c.bind(seatG, seatVer)
+	c.st.Update(func(s clientState) clientState { clientState{..s, seat: seat} })
+	let surface = try c.alloc()
+	try c.send(proto.CreateSurface(compositor, surface), []net.FD{})
+	let xdg = try c.alloc()
+	try c.send(proto.GetXdgSurface(wm, xdg, surface), []net.FD{})
+	let toplevel = try c.alloc()
+	c.st.Update(func(s clientState) clientState { clientState{..s, surface: surface, xdg: xdg, toplevel: toplevel} })
+	try c.send(proto.GetToplevel(xdg, toplevel), []net.FD{})
+	let named = proto.SetTitle(toplevel, title) catch {
+	case wire.BadString, wire.ArgMismatch:
+		return Disconnected{Reason: "the title is not a wire string"}
+	}
+	try c.send(named, []net.FD{})
+	try c.send(proto.SurfaceCommit(surface), []net.FD{})
+	for !c.st.Get().configured {
+		try c.Roundtrip()
+	}
+	c
+}
+
+// clientGlobalOf is the global offering iface at least at version least.
+func clientGlobalOf(globals []clientGlobal, iface string, least uint32) clientGlobal fails MissingGlobal {
+	for g in globals {
+		if g.iface == iface && g.version >= least {
+			return g
+		}
+	}
+	MissingGlobal{Interface: iface}
+}
+
+// alloc is a fresh client object id.
+func alloc(c Client) uint32 fails Disconnected {
+	c.ids.Alloc() catch {
+	case wire.Exhausted:
+		return Disconnected{Reason: "client object ids exhausted"}
+	}
+}
+
+// bind binds g at version into a fresh id.
+func bind(c Client, g clientGlobal, version uint32) uint32 fails Disconnected | CompositorError {
+	let id = try c.alloc()
+	let m = proto.Bind(c.st.Get().registry, g.name, g.iface, version, id) catch {
+	case wire.BadString, wire.ArgMismatch:
+		return Disconnected{Reason: "cannot encode the bind of " + g.iface}
+	}
+	try c.send(m, []net.FD{})
+	id
+}
+
+// send encodes m and writes it with fds beside it.
+func send(c Client, m wire.Message, fds []net.FD) fails Disconnected | CompositorError {
+	try c.alive()
+	let bytes = clientCodec.Encode(m) catch {
+	case wire.BadSize:
+		return Disconnected{Reason: "a request too large for the wire"}
+	}
+	c.t.Send(bytes, fds) catch {
+	case TransportClosed:
+		c.end("the compositor closed the connection")
+		return Disconnected{Reason: "the compositor closed the connection"}
+	case TransportFailed as e:
+		c.end(e.Reason)
+		return Disconnected{Reason: e.Reason}
+	}
+}
+
+// alive fails as the connection ended, or does nothing while it is open.
+func alive(c Client) fails Disconnected | CompositorError {
+	let s = c.st.Get()
+	if s.failed {
+		return CompositorError{Object: s.errObject, Code: s.errCode, Message: s.errMessage}
+	}
+	if s.ended {
+		return Disconnected{Reason: s.reason}
+	}
+}
+
+// end records the connection over for reason; the first reason stands.
+func end(c Client, reason string) {
+	c.st.Update(func(s clientState) clientState {
+		if s.ended {
+			s
+		} else {
+			clientState{..s, ended: true, reason: reason}
+		}
+	})
+}
+
+// Roundtrip sends wl_display.sync and reads until its callback is done:
+// every event the compositor sent before it has then been dispatched.
+func Roundtrip(c Client) fails Disconnected | CompositorError {
+	let cb = try c.alloc()
+	c.st.Update(func(s clientState) clientState { clientState{..s, syncs: s.syncs.Append(cb)} })
+	try c.send(proto.Sync(cb), []net.FD{})
+	for !clientHas(c.st.Get().answered, cb) {
+		try c.Read()
+	}
+	c.st.Update(func(s clientState) clientState { clientState{..s, answered: clientWithout(s.answered, cb)} })
+}
+
+// Nudge sends wl_display.sync and does not wait for it: its answer wakes
+// a read waiting in another fiber.
+func Nudge(c Client) fails Disconnected | CompositorError {
+	let cb = try c.alloc()
+	c.st.Update(func(s clientState) clientState { clientState{..s, syncs: s.syncs.Append(cb)} })
+	try c.send(proto.Sync(cb), []net.FD{})
+}
+
+// Read waits for the next bytes from the compositor and dispatches every
+// whole message they complete.
+func Read(c Client) fails Disconnected | CompositorError {
+	try c.alive()
+	let p = c.t.Recv(clientReadMax, clientReadFDs) catch {
+	case TransportClosed:
+		c.end("the compositor closed the connection")
+		return Disconnected{Reason: "the compositor closed the connection"}
+	case TransportFailed as e:
+		c.end(e.Reason)
+		return Disconnected{Reason: e.Reason}
+	}
+	match p {
+	case Packet{Bytes: bytes, FDs: fds}:
+		let mut cur = fds
+		for cur.Len() > 0 {
+			let (fd, rest) = slices.Take(cur, 0)
+			cur = rest
+			c.fds.Offer(clientFd{fd: fd}) catch {
+			case queue.Closed, queue.Full:
+			}
+		}
+		c.st.Update(func(s clientState) clientState { clientState{..s, inbox: s.inbox.AppendBytes(bytes)} })
+	}
+	let stream = clientCodec.Split(c.st.Get().inbox) catch {
+	case wire.BadSize:
+		c.end("the compositor sent a message of a bad size")
+		return Disconnected{Reason: "the compositor sent a message of a bad size"}
+	}
+	c.st.Update(func(s clientState) clientState { clientState{..s, inbox: stream.Rest} })
+	for m in stream.Messages {
+		try c.dispatch(m)
+	}
+}
+
+// TakeEvents is the events dispatched and not yet taken, in order.
+func TakeEvents(c Client) []Event {
+	sync.Modify(c.st, func(s clientState) ([]Event, clientState) { (s.events, clientState{..s, events: []Event{}}) })
+}
+
+// emit queues e for TakeEvents.
+func emit(c Client, e Event) {
+	c.st.Update(func(s clientState) clientState { clientState{..s, events: s.events.Append(e)} })
+}
+
+// dispatch handles one event by the object it is on. An event this client
+// does not read (an opcode newer than its parser, or arguments it cannot
+// decode) is let go, as the protocol lets a client ignore it.
+func dispatch(c Client, m wire.Message) fails Disconnected | CompositorError {
+	let s = c.st.Get()
+	if m.Object == proto.DisplayId {
+		match proto.ParseDisplayEvent(m) catch {
+		case proto.UnknownEvent, wire.Truncated, wire.BadString, wire.MissingFD, wire.TrailingBytes:
+			return
+		} {
+		case proto.DisplayError as v:
+			c.st.Update(func(x clientState) clientState { clientState{..x, failed: true, errObject: v.Object, errCode: v.Code, errMessage: v.Message} })
+			return CompositorError{Object: v.Object, Code: v.Code, Message: v.Message}
+		case proto.DeleteId as v:
+			c.ids.DeleteId(v.Id)
+		}
+		return
+	}
+	if m.Object == s.registry {
+		match proto.ParseRegistryEvent(m) catch {
+		case proto.UnknownEvent, wire.Truncated, wire.BadString, wire.MissingFD, wire.TrailingBytes:
+			return
+		} {
+		case proto.Global as g:
+			c.st.Update(func(x clientState) clientState { clientState{..x, globals: x.globals.Append(clientGlobal{name: g.Name, iface: g.Interface, version: g.Version})} })
+		case proto.GlobalRemove:
+		}
+		return
+	}
+	if clientHas(s.syncs, m.Object) {
+		c.ids.Retire(m.Object)
+		c.st.Update(func(x clientState) clientState { clientState{..x, syncs: clientWithout(x.syncs, m.Object), answered: x.answered.Append(m.Object)} })
+		return
+	}
+	if m.Object == s.frameCb && s.frameCb != uint32(0) {
+		let d = proto.ParseCallbackEvent(m) catch {
+		case proto.UnknownEvent, wire.Truncated, wire.BadString, wire.MissingFD, wire.TrailingBytes:
+			return
+		}
+		c.ids.Retire(m.Object)
+		c.st.Update(func(x clientState) clientState { clientState{..x, frameCb: 0} })
+		c.emit(FrameDone{At: d.Data})
+		return
+	}
+	if m.Object == s.wm {
+		let p = proto.ParseWmBaseEvent(m) catch {
+		case proto.UnknownEvent, wire.Truncated, wire.BadString, wire.MissingFD, wire.TrailingBytes:
+			return
+		}
+		try c.send(proto.PongRequest(s.wm, proto.Pong{Serial: p.Serial}), []net.FD{})
+		return
+	}
+	if m.Object == s.toplevel {
+		match proto.ParseToplevelEvent(m) catch {
+		case proto.UnknownEvent, wire.Truncated, wire.BadString, wire.MissingFD, wire.TrailingBytes:
+			return
+		} {
+		case proto.ToplevelConfigure as v:
+			c.st.Update(func(x clientState) clientState { clientState{..x, pendW: int(v.Width), pendH: int(v.Height)} })
+		case proto.ToplevelClose:
+			c.emit(CloseRequested)
+		case proto.ToplevelBounds, proto.WmCapabilities:
+		}
+		return
+	}
+	if m.Object == s.xdg {
+		let e = proto.ParseXdgSurfaceEvent(m) catch {
+		case proto.UnknownEvent, wire.Truncated, wire.BadString, wire.MissingFD, wire.TrailingBytes:
+			return
+		}
+		try c.send(proto.AckConfigure(s.xdg, e.Serial), []net.FD{})
+		let w = if s.pendW > 0 { s.pendW } else { s.width }
+		let h = if s.pendH > 0 { s.pendH } else { s.height }
+		c.st.Update(func(x clientState) clientState { clientState{..x, width: w, height: h, pendW: 0, pendH: 0, configured: true} })
+		c.emit(Configured{Width: w, Height: h})
+		return
+	}
+	if m.Object == s.seat {
+		match proto.ParseSeatEvent(m) catch {
+		case proto.UnknownEvent, wire.Truncated, wire.BadString, wire.MissingFD, wire.TrailingBytes:
+			return
+		} {
+		case proto.SeatCapabilities as v:
+			try c.seatDevices(v.Capabilities)
+		case proto.SeatName:
+		}
+		return
+	}
+	if m.Object == s.pointer && s.pointer != uint32(0) {
+		let e = proto.ParsePointerEvent(m) catch {
+		case proto.UnknownEvent, wire.Truncated, wire.BadString, wire.MissingFD, wire.TrailingBytes:
+			return
+		}
+		c.emit(Pointer{Event: e})
+		if s.seatVer < uint32(5) {
+			c.emit(Pointer{Event: proto.PointerFrame})
+		}
+		return
+	}
+	if m.Object == s.keyboard && s.keyboard != uint32(0) {
+		let e = proto.ParseKeyboardEvent(m, c.fds.Len()) catch {
+		case proto.UnknownEvent, wire.Truncated, wire.BadString, wire.MissingFD, wire.TrailingBytes:
+			return
+		}
+		match e {
+		case proto.KeyboardKeymap:
+			match c.fds.Poll() {
+			case option.Some[clientFd]{Value: cell}:
+				match cell {
+				case clientFd{fd: fd}:
+					fd.Close()
+				}
+			case option.None:
+			}
+		case _:
+			c.emit(Keyboard{Event: e})
+		}
+		return
+	}
+	if clientHas(s.bufs, m.Object) {
+		let _ = proto.ParseBufferEvent(m) catch {
+		case proto.UnknownEvent, wire.Truncated, wire.BadString, wire.MissingFD, wire.TrailingBytes:
+			return
+		}
+		c.slots.Get().Release(m.Object) catch {
+		case proto.NotCommitted, proto.UnknownBuffer:
+		}
+	}
+}
+
+// seatDevices gets the pointer and the keyboard a seat now has.
+func seatDevices(c Client, caps uint32) fails Disconnected | CompositorError {
+	let s = c.st.Get()
+	if caps&proto.CapPointer != uint32(0) && s.pointer == uint32(0) {
+		let p = try c.alloc()
+		c.st.Update(func(x clientState) clientState { clientState{..x, pointer: p} })
+		try c.send(proto.GetPointer(s.seat, p), []net.FD{})
+	}
+	if caps&proto.CapKeyboard != uint32(0) && s.keyboard == uint32(0) {
+		let k = try c.alloc()
+		c.st.Update(func(x clientState) clientState { clientState{..x, keyboard: k} })
+		try c.send(proto.GetKeyboard(s.seat, k), []net.FD{})
+	}
+}
+
+// Size is the surface size the last configure settled.
+func Size(c Client) (int, int) {
+	let s = c.st.Get()
+	(s.width, s.height)
+}
+
+// Present shows frame, which is the surface's size: the rectangles of
+// damage (every pixel when whole) are what changed since the last
+// present. It copies into a free buffer what that buffer misses, attaches
+// it with the damage and commits; frame asks for a FrameDone.
+func Present(c Client, frame raster.Frame, damage []scene.Rect, whole bool, wantFrame bool) fails Disconnected | CompositorError | ShmFailed {
+	try c.alive()
+	try c.buffers(frame.W, frame.H)
+	let full = scene.Rect{X0: 0, Y0: 0, X1: frame.W, Y1: frame.H}
+	let mut rects = []scene.Rect{}
+	if whole {
+		rects = []scene.Rect{full}
+	} else {
+		for r in damage {
+			let x0 = if r.X0 < 0 { 0 } else { r.X0 }
+			let y0 = if r.Y0 < 0 { 0 } else { r.Y0 }
+			let x1 = if r.X1 > frame.W { frame.W } else { r.X1 }
+			let y1 = if r.Y1 > frame.H { frame.H } else { r.Y1 }
+			if x0 < x1 && y0 < y1 {
+				rects = rects.Append(scene.Rect{X0: x0, Y0: y0, X1: x1, Y1: y1})
+			}
+		}
+	}
+	let mut buf = uint32(0)
+	let mut found = false
+	for !found {
+		let got = c.slots.Get().Acquire() catch {
+		case proto.NoFreeBuffer:
+			uint32(0)
+		}
+		if got == uint32(0) {
+			try c.Read()
+		} else {
+			buf = got
+			found = true
+		}
+	}
+	let s = c.st.Get()
+	let slot = if buf == s.bufs[0] { 0 } else { 1 }
+	let stride = frame.W * 4
+	let base = slot * stride * frame.H
+	let mut copy = s.stale[slot].Concat(rects)
+	for r in copy {
+		if r == full {
+			copy = []scene.Rect{full}
+		}
+	}
+	match c.shm.Poll() {
+	case option.Some[ShmBuffer]{Value: mem}:
+		for r in copy {
+			mem.WriteBGRA(base+r.Y0*stride+r.X0*4, stride, frame, r) catch {
+			case ShmFailed as e:
+				c.keepShm(mem)
+				return e
+			}
+		}
+		c.keepShm(mem)
+	case option.None:
+		return ShmFailed{Reason: "no shared memory"}
+	}
+	c.st.Update(func(x clientState) clientState {
+		let mut stale = [][]scene.Rect{}
+		for i, old in x.stale {
+			stale = stale.Append(if i == slot { []scene.Rect{} } else { old.Concat(rects) })
+		}
+		clientState{..x, stale: stale}
+	})
+	try c.send(proto.Attach(s.surface, buf, int32(0), int32(0)), []net.FD{})
+	for r in rects {
+		try c.send(proto.DamageBuffer(s.surface, int32(r.X0), int32(r.Y0), int32(r.X1-r.X0), int32(r.Y1-r.Y0)), []net.FD{})
+	}
+	if wantFrame && s.frameCb == uint32(0) {
+		let cb = try c.alloc()
+		c.st.Update(func(x clientState) clientState { clientState{..x, frameCb: cb} })
+		try c.send(proto.Frame(s.surface, cb), []net.FD{})
+	}
+	try c.send(proto.SurfaceCommit(s.surface), []net.FD{})
+	c.slots.Get().Commit(buf) catch {
+	case proto.BufferBusy, proto.UnknownBuffer:
+	}
+}
+
+// buffers makes the pool and its two buffers for a w by h surface when
+// the ones there are another size: the old ones are destroyed and their
+// memory closed, and each new buffer misses every pixel.
+func buffers(c Client, w int, h int) fails Disconnected | CompositorError | ShmFailed {
+	let s = c.st.Get()
+	if s.bufW == w && s.bufH == h && s.bufs.Len() == 2 {
+		return
+	}
+	for b in s.bufs {
+		c.ids.Retire(b)
+		try c.send(proto.BufferDestroy(b), []net.FD{})
+	}
+	if s.pool != uint32(0) {
+		c.ids.Retire(s.pool)
+		try c.send(proto.PoolDestroy(s.pool), []net.FD{})
+	}
+	c.closeShm()
+	let size = w * h * 4
+	let mem = try c.t.CreateShm(2 * size)
+	let fd = mem.DupFD() catch {
+	case ShmFailed as e:
+		mem.Close()
+		return e
+	}
+	c.keepShm(mem)
+	let pool = try c.alloc()
+	let sent = []net.FD{fd}
+	c.send(proto.CreatePool(s.shmGlobal, pool, int32(2*size)), sent) catch {
+	case Disconnected as e:
+		net.CloseAll(sent)
+		return e
+	case CompositorError as e:
+		net.CloseAll(sent)
+		return e
+	}
+	net.CloseAll(sent)
+	let one = try c.alloc()
+	let two = try c.alloc()
+	try c.send(proto.CreateBuffer(pool, one, int32(0), int32(w), int32(h), int32(w*4), proto.FormatArgb8888), []net.FD{})
+	try c.send(proto.CreateBuffer(pool, two, int32(size), int32(w), int32(h), int32(w*4), proto.FormatArgb8888), []net.FD{})
+	c.slots.Set(proto.NewShmPoolTracker(one, two))
+	let full = scene.Rect{X0: 0, Y0: 0, X1: w, Y1: h}
+	c.st.Update(func(x clientState) clientState { clientState{..x, pool: pool, bufs: []uint32{one, two}, bufW: w, bufH: h, stale: [][]scene.Rect{[]scene.Rect{full}, []scene.Rect{full}}} })
+}
+
+// keepShm puts the pool's memory back in its cell.
+func keepShm(c Client, mem own ShmBuffer) {
+	c.shm.Offer(mem) catch {
+	case queue.Closed, queue.Full:
+	}
+}
+
+// closeShm closes the pool's memory, if there is one.
+func closeShm(c Client) {
+	match c.shm.Poll() {
+	case option.Some[ShmBuffer]{Value: mem}:
+		mem.Close()
+	case option.None:
+	}
+}
+
+// Close implements core.Closer: the memory is closed and the connection
+// is over; the transport, a field, is released with the client.
+func Close(c Client) {
+	c.end("the client was closed")
+	c.closeShm()
+}
+
+// clientHas reports whether id is in ids.
+func clientHas(ids []uint32, id uint32) bool {
+	for x in ids {
+		if x == id {
+			return true
+		}
+	}
+	false
+}
+
+// clientWithout is ids without id.
+func clientWithout(ids []uint32, id uint32) []uint32 {
+	let mut out = []uint32{}
+	for x in ids {
+		if x != id {
+			out = out.Append(x)
+		}
+	}
+	out
+}

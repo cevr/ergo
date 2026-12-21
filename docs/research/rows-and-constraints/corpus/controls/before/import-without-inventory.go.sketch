@@ -1,0 +1,11 @@
+// control: `os` has no export inventory, so (b) cannot rule out a second `Client`; the use is unresolved, not resolved
+// expect (a): qualified 1, row kept 0
+// expect (b): unique 0, ambiguous 0, lexical 0, unresolved 1
+package demo
+
+import (
+	"http"
+	"os"
+)
+
+func work() uses http.Client { Client.Ping() }

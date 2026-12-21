@@ -1,0 +1,589 @@
+import core
+import fs
+import io
+import irforms/view
+import machines
+import option
+import os
+import slices
+import strconv
+import sync
+import ui
+
+type Light = Red{Ticks int} | Green{Ticks int} | Amber{Ticks int} | Off{}
+
+type Sig = Tick{} | Trip{} | Reset{}
+
+type Note = Changed{}
+
+func Step(k Light, s Sig) machines.Decision[Light, Note] {
+	match k {
+	case Red as r:
+		match s {
+		case Tick:
+			if r.Ticks >= 3 {
+				machines.Emit[Light, Note]{Next: Green{Ticks: 0}, Output: Changed}
+			} else {
+				machines.Enter[Light]{Next: Red{Ticks: r.Ticks + 1}}
+			}
+		case Trip:
+			machines.Enter[Light]{Next: Off}
+		case Reset:
+			machines.Ignore
+		}
+	case Green as g:
+		match s {
+		case Tick:
+			if g.Ticks >= 5 {
+				machines.Emit[Light, Note]{Next: Amber{Ticks: 0}, Output: Changed}
+			} else {
+				machines.Enter[Light]{Next: Green{Ticks: g.Ticks + 1}}
+			}
+		case Trip:
+			machines.Enter[Light]{Next: Off}
+		case Reset:
+			machines.Ignore
+		}
+	case Amber as a:
+		match s {
+		case Tick:
+			if a.Ticks >= 1 {
+				machines.Emit[Light, Note]{Next: Red{Ticks: 0}, Output: Changed}
+			} else {
+				machines.Enter[Light]{Next: Amber{Ticks: a.Ticks + 1}}
+			}
+		case Trip:
+			machines.Enter[Light]{Next: Off}
+		case Reset:
+			machines.Ignore
+		}
+	case Off:
+		match s {
+		case Tick:
+			machines.Ignore
+		case Trip:
+			machines.Ignore
+		case Reset:
+			machines.Emit[Light, Note]{Next: Red{Ticks: 0}, Output: Changed}
+		}
+	}
+}
+
+func sigOf(i int) Sig {
+	if i%64 == 33 {
+		Trip
+	} else if i%64 == 40 {
+		Reset
+	} else {
+		Tick
+	}
+}
+
+func first() Light { Red{Ticks: 0} }
+
+func benchStep(n int) int {
+	let mut k = first()
+	let mut out = 0
+	for i in 0..n {
+		match Step(k, sigOf(i)) {
+		case machines.Enter[Light] as e:
+			k = e.Next
+		case machines.Emit[Light, Note] as e:
+			k = e.Next
+			out = out + 1
+		case machines.Ignore:
+			out = out + 2
+		case _:
+		}
+	}
+	out
+}
+
+func find(keys []int, k int) option.Option[int] {
+	let i = k & 63
+	if keys[i] == k {
+		option.Some[int]{Value: i * 3}
+	} else {
+		option.None
+	}
+}
+
+func benchOpt(n int) int {
+	let mut keys = []int{}
+	for i in 0..64 {
+		keys = keys.Append(if i%4 == 0 { 0 - 1 } else { i })
+	}
+	let mut sum = 0
+	for i in 0..n {
+		match find(keys, i&127) {
+		case option.Some[int] as s:
+			sum = sum + s.Value
+		case option.None:
+			sum = sum + 1
+		}
+	}
+	sum
+}
+
+type Bad { At int }
+
+func digit(c int) int fails Bad {
+	if c%8 == 7 {
+		Bad{At: c}
+	} else {
+		c % 10
+	}
+}
+
+func pair(a int, b int) int fails Bad {
+	let x = try digit(a)
+	let y = try digit(b)
+	x*10 + y
+}
+
+func benchFail(n int) int {
+	let mut sum = 0
+	for i in 0..n {
+		let v = pair(i, i+3) catch {
+		case Bad as b:
+			b.At % 5
+		}
+		sum = sum + v
+	}
+	sum
+}
+
+func benchPipe(n int) int {
+	let mut xs = slices.WithCapacity[int](n)
+	for i in 0..n {
+		xs = xs.Append(i)
+	}
+	let ys = slices.Transform(xs, func(x int) int { x*3 + 1 })
+	let zs = slices.Filter(ys, func(x int) bool { x%4 != 0 })
+	slices.Fold(zs, 0, func(acc int, x int) int { acc + x%7 })
+}
+
+type Stats { A int, B int, C int, D int, E int, F int }
+
+func bump(s Stats, x int) Stats {
+	if x&1 == 0 {
+		Stats{..s, A: s.A + (x & 7)}
+	} else {
+		Stats{..s, E: s.E + 1, F: s.F ^ x}
+	}
+}
+
+func benchUpdate(n int) int {
+	let mut s = Stats{A: 0, B: 1, C: 2, D: 3, E: 0, F: 0}
+	for i in 0..n {
+		s = bump(s, i)
+	}
+	s.A + s.B + s.C + s.D + s.E + (s.F & 1023)
+}
+
+type Tree { Kind []int, A []int, B []int, Extra []int, W int }
+
+type Node = Leaf{V int} | Add{L int, R int} | Neg{X int} | Mul{L int, R int} | Zero{}
+
+func Len(t Tree) int { t.Kind.Len() }
+
+// ergo-lint-disable-next-line duplicate-func -- the forms benchmark times a same-package ViewOf (viewlocal) against view.ViewOf across a package (viewcross); the local copy is the measured case
+func ViewOf(t Tree, id int) Node {
+	let a = t.A[id]
+	let b = t.B[id]
+	match t.Kind[id] {
+	case 0:
+		Leaf{V: a}
+	case 1:
+		Add{L: a, R: b}
+	case 2:
+		Neg{X: a}
+	case 3:
+		Mul{L: a, R: b}
+	case _:
+		Zero
+	}
+}
+
+func walkLocal(t Tree, passes int) int {
+	let mut sum = 0
+	for _ in 0..passes {
+		for i in 0..Len(t) {
+			match ViewOf(t, i) {
+			case Leaf as l:
+				sum = sum + l.V
+			case Add as a:
+				sum = sum + a.L - a.R
+			case Neg as g:
+				sum = sum - g.X
+			case Mul as m:
+				sum = sum + (m.L ^ m.R)
+			case Zero:
+				sum = sum + 1
+			}
+		}
+	}
+	sum
+}
+
+func walkCross(t view.Tree, passes int) int {
+	let mut sum = 0
+	for _ in 0..passes {
+		for i in 0..view.Len(t) {
+			match view.ViewOf(t, i) {
+			case view.Leaf as l:
+				sum = sum + l.V
+			case view.Add as a:
+				sum = sum + a.L - a.R
+			case view.Neg as g:
+				sum = sum - g.X
+			case view.Mul as m:
+				sum = sum + (m.L ^ m.R)
+			case view.Zero:
+				sum = sum + 1
+			}
+		}
+	}
+	sum
+}
+
+func benchViewLocal(n int) int {
+	let v = view.Build(4096)
+	walkLocal(Tree{Kind: v.Kind, A: v.A, B: v.B, Extra: v.Extra, W: v.W}, n/4096)
+}
+
+func benchViewCross(n int) int { walkCross(view.Build(4096), n/4096) }
+
+func segPath(i int) ui.Path {
+	let mut segs = slices.WithCapacity[ui.Seg](16)
+	for j in 0..8 {
+		let x = float64(i + j)
+		segs = segs.Append(ui.MoveTo{X: x, Y: 1.0})
+		segs = segs.Append(ui.LineTo{X: x, Y: x + 2.0})
+	}
+	ui.Path{Segs: segs}
+}
+
+func benchSegPath(n int) int {
+	let mut acc = 0
+	for i in 0..n {
+		let p = segPath(i & 1023)
+		for s in p.Segs {
+			match s {
+			case ui.MoveTo as m:
+				acc = acc + int(m.X)
+			case ui.LineTo as l:
+				acc = acc + int(l.Y)
+			case _:
+				acc = acc + 1
+			}
+		}
+	}
+	acc
+}
+
+type Meter {
+	Add(x int) int,
+}
+
+type Plain { Scale int } implements Meter
+
+func Add(p Plain, x int) int { x*p.Scale + 1 }
+
+func total(n int) int needs Meter {
+	let mut s = 0
+	for i in 0..n {
+		s = s + Meter.Add(i&1023)
+	}
+	s
+}
+
+func benchCtx(n int) int {
+	with context { Meter: Plain{Scale: 3} } { total(n) }
+}
+
+type Tally {
+	Bump(x int) int,
+}
+
+type Stride { k int } implements Tally
+
+func Bump(s Stride, x int) int { x*s.k + 1 }
+
+func bumps(t Tally, from int, n int) int {
+	let mut s = 0
+	for i in 0..n {
+		s = s + t.Bump((i+from)&1023)
+	}
+	s
+}
+
+func benchProvSpill(n int) int {
+	let mut s = 0
+	for i in 0..n/64 {
+		s = s + bumps(Stride{k: 3}, bumps(Stride{k: 2}, i, 1), 63)
+	}
+	s
+}
+
+func benchMapClose(h fs.Host, n int) int {
+	let mut k = 0
+	for _ in 0..n {
+		let m = fs.MapFile(h, "/proc/self/exe") catch {
+		case fs.NotFound, fs.Denied, fs.Failed:
+			return 0 - 1
+		}
+		m.Close()
+		k = k + 1
+	}
+	k
+}
+
+type Gauge {
+	Read(x int) int,
+}
+
+type Counter { k int } implements Gauge, core.Closer
+
+func Read(c Counter, x int) int { x*c.k + 1 }
+
+func Close(_ Counter) {}
+
+func gauged(x int) int {
+	with context { Gauge: Counter{k: 3} } {
+		Gauge.Read(x)
+	}
+}
+
+func benchOwnWith(n int) int {
+	let mut s = 0
+	for i in 0..n {
+		s = s + gauged(i&1023)
+	}
+	s
+}
+
+type Shape = Circle{R int} | Rect{W int, H int} | Tri{A int, B int, C int, D int, E int} | Nested{S Shape}
+
+func shapeOf(i int, d int) Shape {
+	if d > 0 {
+		return shapeOf(i, d-1)
+	}
+	if i%3 == 0 {
+		return Circle{R: i & 7}
+	}
+	if i%3 == 1 {
+		return Rect{W: i & 7, H: 3}
+	}
+	Tri{A: 1, B: 2, C: i & 7, D: 4, E: 5}
+}
+
+func area(i int) int {
+	match shapeOf(i, 2) {
+	case Circle as c:
+		c.R * c.R * 3
+	case Rect as r:
+		r.W * r.H
+	case Tri as t:
+		t.A + t.B + t.C + t.D + t.E
+	case Nested:
+		0
+	}
+}
+
+func benchSlotMatch(n int) int {
+	let mut s = 0
+	for i in 0..n {
+		s = s + area(i)
+	}
+	s
+}
+
+func benchRef(n int) int {
+	let cell = sync.NewRef[int](0)
+	let mut sum = 0
+	for i in 0..n {
+		let old = sync.Modify(cell, func(v int) (int, int) { (v, v + (i & 3)) })
+		sum = sum + (old & 1)
+	}
+	sum
+}
+
+func benchPipeLoops(n int) int {
+	let mut xs = slices.WithCapacity[int](n)
+	for i in 0..n {
+		xs = xs.Append(i)
+	}
+	let mut ys = slices.WithCapacity[int](xs.Len())
+	for x in xs {
+		ys = ys.Append(x*3 + 1)
+	}
+	let mut zs = []int{}
+	for y in ys {
+		if y%4 != 0 {
+			zs = zs.Append(y)
+		}
+	}
+	let mut acc = 0
+	for z in zs {
+		acc = acc + z%7
+	}
+	acc
+}
+
+func benchPipeFused(n int) int {
+	let mut xs = slices.WithCapacity[int](n)
+	for i in 0..n {
+		xs = xs.Append(i)
+	}
+	let mut acc = 0
+	for x in xs {
+		let y = x*3 + 1
+		if y%4 != 0 {
+			acc = acc + y%7
+		}
+	}
+	acc
+}
+
+func totalDirect(p Plain, n int) int {
+	let mut s = 0
+	for i in 0..n {
+		s = s + p.Add(i&1023)
+	}
+	s
+}
+
+func benchLoop(n int) int {
+	let mut s = 0
+	for i in 0..n {
+		s = s + (i & 7)
+	}
+	s
+}
+
+func benchUpdateFields(n int) int {
+	let mut a = 0
+	let mut e = 0
+	let mut f = 0
+	for i in 0..n {
+		if i&1 == 0 {
+			a = a + (i & 7)
+		} else {
+			e = e + 1
+			f = f ^ i
+		}
+	}
+	a + 1 + 2 + 3 + e + (f & 1023)
+}
+
+type Settled = Asked{Q int} | Shown{N int}
+type Quiz = Calculating{Next int} | Settled
+
+func widenQ(s Settled) Quiz { s }
+
+func rebuildQ(s Settled) Quiz {
+	match s {
+	case Asked as a:
+		a
+	case Shown as v:
+		v
+	}
+}
+
+func score(q Quiz) int {
+	match q {
+	case Calculating as c:
+		c.Next
+	case Asked as a:
+		a.Q
+	case Shown as v:
+		v.N + 1
+	}
+}
+
+func settledOf(i int) Settled {
+	if i%3 == 0 {
+		Asked{Q: i & 7}
+	} else {
+		Shown{N: i & 3}
+	}
+}
+
+func benchWiden(n int) int {
+	let mut s = 0
+	for i in 0..n {
+		s = s + score(widenQ(settledOf(i)))
+	}
+	s
+}
+
+func benchRebuild(n int) int {
+	let mut s = 0
+	for i in 0..n {
+		s = s + score(rebuildQ(settledOf(i)))
+	}
+	s
+}
+
+func run(kind string, n int, h fs.Host) int {
+	if kind == "mapclose" {
+		benchMapClose(h, n)
+	} else if kind == "slotmatch" {
+		benchSlotMatch(n)
+	} else if kind == "ownwith" {
+		benchOwnWith(n)
+	} else if kind == "widen" {
+		benchWiden(n)
+	} else if kind == "rebuild" {
+		benchRebuild(n)
+	} else if kind == "pipeloops" {
+		benchPipeLoops(n)
+	} else if kind == "pipefused" {
+		benchPipeFused(n)
+	} else if kind == "ctxdirect" {
+		totalDirect(Plain{Scale: 3}, n)
+	} else if kind == "loop" {
+		benchLoop(n)
+	} else if kind == "updatefields" {
+		benchUpdateFields(n)
+	} else if kind == "step" {
+		benchStep(n)
+	} else if kind == "opt" {
+		benchOpt(n)
+	} else if kind == "fail" {
+		benchFail(n)
+	} else if kind == "pipe" {
+		benchPipe(n)
+	} else if kind == "update" {
+		benchUpdate(n)
+	} else if kind == "viewlocal" {
+		benchViewLocal(n)
+	} else if kind == "segpath" {
+		benchSegPath(n)
+	} else if kind == "viewcross" {
+		benchViewCross(n)
+	} else if kind == "ctx" {
+		benchCtx(n)
+	} else if kind == "ref" {
+		benchRef(n)
+	} else if kind == "provspill" {
+		benchProvSpill(n)
+	} else {
+		0 - 1
+	}
+}
+
+func main() fails os.Exit needs io.Console | os.Ambient {
+	with context { os.Process: os.NewHost() } {
+		let args = os.Process.Args()
+		if args.Len() != 3 {
+			return os.Exit{Code: 2, Message: "usage: irforms bench KIND N"}
+		}
+		let n = strconv.Atoi(args[2]) catch {
+		case strconv.Malformed, strconv.OutOfRange:
+			return os.Exit{Code: 2, Message: "irforms: N is not a count"}
+		}
+		io.Console.Println("\(run(args[1], n, fs.NewHost()))")
+	}
+}

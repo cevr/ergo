@@ -1,0 +1,4 @@
+import ../data/names.txt
+
+// Count is two.
+func Count() int { 2 }

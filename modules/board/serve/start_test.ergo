@@ -1,0 +1,161 @@
+import github.com/cevr/ergo/modules/board/board
+import github.com/cevr/ergo/modules/board/memory
+import net
+import nettest
+import option
+import queue
+import sync
+import task
+import time
+
+// newHoldGate builds the startHold a Server carries as
+// option.Some[startHold]{Value: ...} to hold the next start of the
+// writer (hub false) or the hub (hub true) once armed, until release
+// opens, reporting the listener's waits on that one from arming on.
+func newHoldGate(hub bool) startHold {
+	startHold{
+		hub:     hub,
+		armed:   sync.NewRef(false),
+		watch:   sync.NewRef(false),
+		release: sync.NewLatch(),
+		entered: sync.NewLatch(),
+		events:  queue.New[gateEvent](8),
+	}
+}
+
+func arm(g startHold) {
+	g.watch.Set(true)
+	g.armed.Set(true)
+}
+
+func tell(g startHold, ev gateEvent) {
+	g.events.Offer(ev) catch {
+	case queue.Full, queue.Closed:
+	}
+}
+
+// nextGateEvent is the next event of g past the held start's own.
+func nextGateEvent(g startHold) gateEvent {
+	for {
+		let ev = g.events.Pop() catch {
+		case queue.Closed:
+			return gateEarly
+		}
+		match ev {
+		case gateHeld:
+		case _:
+			return ev
+		}
+	}
+}
+
+// GateAwaitingNeverWaits: gateAwaiting on a matching armed hold whose
+// release never opens returns at once even past a full events queue, and
+// leaves the awaited latch closed. It kills board-serve-gate-offer-blocks
+// (offerGateEvent's Offer replaced by a blocking Push), which no other law
+// kills: the ninth Push to the full queue blocks for good, so this law
+// hangs under that mutant and the runner's deadline kills the row.
+law GateAwaitingNeverWaits() {
+	let clock = time.NewManual(1000)
+	let store = memory.NewWithAdmins(board.SamplePrincipals(), 100)
+	let gate = newHoldGate(false)
+	let srv = Server{..NewServer(DefaultConfig("127.0.0.1:0"), store, testIdentity(), clock, option.None), gate: option.Some[startHold]{Value: gate}}
+	arm(gate)
+	let up = sync.NewLatch()
+	let tries = gate.events.Cap() + 1
+	for _ in 0..tries {
+		gateAwaiting(srv, false, up)
+	}
+	gate.events.Len() == gate.events.Cap() && !sync.IsOpen(up)
+}
+
+func healthCode(pipe nettest.Pipe, addr string) int {
+	let (code, _) = sendPipeHTTP(pipe, addr, "GET", "/healthz", "", "") catch {
+	case net.DialFailed | net.Failed:
+		(0, "")
+	}
+	code
+}
+
+// ListenerOpensOnlyAfterAHeldStart: with the writer's or the hub's start
+// held (its first start, or its restart after a crash of the writer or of
+// the hub), the listener waits on that one's closed readiness latch and
+// accepts no request (one or two tried) until the held start is released;
+// then it listens and serves.
+law ListenerOpensOnlyAfterAHeldStart(holdHub bool, afterCrash bool, crashHub bool, twoTries bool) {
+	let clock = time.NewManual(1000)
+	let store = memory.NewWithAdmins(board.SamplePrincipals(), 100)
+	let pipe = nettest.NewPipe()
+	let gate = newHoldGate(holdHub)
+	let srv = Server{..NewServer(DefaultConfig("127.0.0.1:0"), store, testIdentity(), clock, option.None), gate: option.Some[startHold]{Value: gate}}
+	let ready = sync.NewLatch()
+	// A crash of the hub restarts the hub alone; a held writer restarts
+	// only on its own crash.
+	let crashTheHub = holdHub && crashHub
+	let tries = if twoTries { 2 } else { 1 }
+	let gen = if afterCrash { 2 } else { 1 }
+	if !afterCrash {
+		arm(gate)
+	}
+
+	with context { time.Scheduler: clock, time.Clock: clock } {
+		let st = task.Go() {
+			Serve(srv, pipe, ready, []func() needs time.Scheduler{}) catch {
+			case ServeBindRefused | ServeListenFailed | ServeInvalidLimits | ServeGaveUp:
+			}
+			0
+		}
+		if afterCrash {
+			if !WaitServerGeneration(srv, 1) {
+				st.Stop()
+				return false
+			}
+			arm(gate)
+			if crashTheHub {
+				CrashWaitHub(ServerWaitHub(srv))
+			} else {
+				let _ = TriggerWriterCrash(ServerWriter(srv), "held restart")
+			}
+		}
+		let listened = task.Go() {
+			if WaitServerGeneration(srv, gen) {
+				tell(gate, gateListened)
+			}
+			0
+		}
+		let first = nextGateEvent(gate)
+		let mut refused = 0
+		for _ in 0..tries {
+			if healthCode(pipe, ServerBoundAddr(srv)) == 0 {
+				refused = refused + 1
+			}
+		}
+		let genWhileHeld = ServerHTTPGeneration(srv)
+		let _ = sync.Open(gate.release)
+		let held = match first {
+		case gateWaiting:
+			true
+		case _:
+			false
+		}
+		if !held {
+			listened.Stop()
+			st.Stop()
+			return false
+		}
+		let then = nextGateEvent(gate)
+		let served = healthCode(pipe, ServerBoundAddr(srv))
+		let writerGen = WriterGeneration(ServerWriter(srv))
+		let hubGen = HubGeneration(ServerWaitHub(srv))
+		listened.Stop()
+		st.Stop()
+		let wantWriter = if afterCrash && !crashTheHub { 2 } else { 1 }
+		let listenedAfter = match then {
+		case gateListened:
+			true
+		case _:
+			false
+		}
+		refused == tries && genWhileHeld == gen-1 && listenedAfter && served == 200 && writerGen == wantWriter && hubGen == gen
+	}
+}

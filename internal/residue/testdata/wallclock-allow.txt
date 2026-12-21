@@ -1,0 +1,13 @@
+# The tests that TestsCompareNoWallClock admits: each compares a measured
+# duration with another measured duration or with a constant duration under
+# 10 s (wallClockFloor). A row is `path<TAB>function<TAB>reason`; a row that
+# admits no comparison fails the test. A reason that names a follow-up marks a
+# comparison that a loaded host can still turn; the follow-up removes the row.
+
+# a lower bound: load only makes the measured time longer, so it cannot fail the check
+runtime/v1/runtime_test.go	TestSleep	a lower bound (Sleep waits at least d); load only lengthens the sleep
+
+# internal/stage0 has no floor (ts-test-rule, T7): a sketch test counts work
+# and never times it. These bounds are over the 10 s floor; each row names the
+# unit that removes it.
+internal/stage0/build/trim_test.go	TestUseMark	follow-up FU-sketch-build-trim-wallclock (no T unit owns internal/stage0/build): the mark's age against the test's clock, not under a minute of wall time

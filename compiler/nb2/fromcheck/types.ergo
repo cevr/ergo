@@ -1,0 +1,926 @@
+import compiler/check/expr
+import compiler/check/facts
+import compiler/check/infer
+import compiler/check/load
+import compiler/check/modcheck
+import compiler/check/store
+import compiler/check/types
+import compiler/driver
+import compiler/nativert
+import compiler/syntax
+import compiler/nb2/interp
+import compiler/nb2/mir
+import dense
+import fs
+import fstest
+import option
+import slices
+import strings
+
+// basicType is the mir type of the checker's basic type n
+// (types.BasicName's order).
+func basicType(pb mut Pb, n int) int fails Refused {
+	if n == 1 {
+		return mir.TBool
+	}
+	if n == 2 {
+		return mir.TString
+	}
+	if n == 3 || n == 7 {
+		return mir.TInt
+	}
+	if n == 18 {
+		return durationType(pb)
+	}
+	if n >= 4 && n <= 6 {
+		return mir.Int(&pb.tab, 1<<(n-4), true)
+	}
+	if n == 8 || n == 12 || n == 13 {
+		return mir.Int(&pb.tab, 8, false)
+	}
+	if n >= 9 && n <= 11 {
+		return mir.Int(&pb.tab, 1<<(n-9), false)
+	}
+	if n == 14 {
+		return mir.Float(&pb.tab, 4)
+	}
+	if n == 15 {
+		return mir.Float(&pb.tab, 8)
+	}
+	refuse("type: basic \(n)")
+}
+
+// sigParam is the mir type of the parameter p of a function value's
+// signature (in package at's pool s): a mut parameter is a ref to the
+// caller's place, which the callee reads and writes through, as Go's
+// pointer is; any other, its type.
+func sigParam(pb mut Pb, at int, s store.Store, p dense.ID[store.TKey], subst []int) int fails Refused {
+	if store.KindOfType(s, p) == store.KPointer {
+		return mir.RefOf(&pb.tab, try typeIn(pb, at, store.OperandsOf(s, p)[0], subst))
+	}
+	try typeIn(pb, at, p, subst)
+}
+
+// typeIn is the mir type of the checker's type t of the package at, whose
+// type parameters stand for subst.
+func typeIn(pb mut Pb, at int, t dense.ID[store.TKey], subst []int) int fails Refused {
+	let d = try typedAt(pb, at)
+	let s = d.S
+	let kind = store.KindOfType(s, t)
+	if kind == store.KBasic {
+		return try basicType(pb, store.ArgOf(s, t))
+	}
+	// A mut T is a T: the mutation is the function's MutArgs fact.
+	if kind == store.KOwn || kind == store.KEntry || kind == store.KPointer {
+		return try typeIn(pb, at, store.OperandsOf(s, t)[0], subst)
+	}
+	if kind == store.KParam {
+		let i = store.ArgOf(s, t)
+		if i < subst.Len() {
+			return subst[i]
+		}
+		return mir.Intern(&pb.tab, mir.Type{..unitType(), Kind: mir.KParam, Name: "P\(i)", Key: "param\(i)"})
+	}
+	if kind == store.KSelf {
+		if pb.self < 0 {
+			return refuse("type: Self with no provider bound (the law runner binds it: self-laws-contract.md)")
+		}
+		return pb.self
+	}
+	if kind == store.KTuple {
+		let mut ts = []int{}
+		for o in store.OperandsOf(s, t) {
+			ts = ts.Append(try typeIn(pb, at, o, subst))
+		}
+		return mir.TupleOf(&pb.tab, ts)
+	}
+	if kind == store.KArray {
+		let ops = store.OperandsOf(s, t)
+		return arrayOf(pb, store.ArrayLen(s, t), try typeIn(pb, at, ops[ops.Len()-1], subst))
+	}
+	if kind == store.KSlice {
+		return mir.SliceOf(&pb.tab, try typeIn(pb, at, store.OperandsOf(s, t)[0], subst))
+	}
+	if kind == store.KMap {
+		let ops = store.OperandsOf(s, t)
+		return mir.MapOf(&pb.tab, try typeIn(pb, at, ops[0], subst), try typeIn(pb, at, ops[1], subst))
+	}
+	if kind == store.KSig {
+		let ops = store.OperandsOf(s, t)
+		let n = ops.Len() - 3
+		let mut ps = []int{}
+		for i in 0..n {
+			ps = ps.Append(try sigParam(pb, at, s, ops[i], subst))
+		}
+		let failset = if emptyRow(s, ops[n+1]) { []int{} } else { try failsOf(pb, at, ops[n+1], subst) }
+		return mir.FuncFails(&pb.tab, ps, try typeIn(pb, at, ops[n], subst), failset)
+	}
+	if kind == store.KRow {
+		// A row as a type argument (of a row variable): rowArg of its members.
+		let mut ts = []int{}
+		for o in capMembers(s, t) {
+			for x in rowElems(pb, try typeIn(pb, at, o, subst)) {
+				if !slices.Contains(ts, x) {
+					ts = ts.Append(x)
+				}
+			}
+		}
+		// A row of one failure is that failure: Exit[int, E] at a fails
+		// row {Odd} and Exit[int, Odd] are one type, as the checker holds.
+		// A needs row stays a bundle (bundleType), of one capability too.
+		if ts.Len() == 1 && pb.tab.Types[ts[0]].Kind != mir.KCap {
+			return ts[0]
+		}
+		return rowArg(pb, ts)
+	}
+	let vs = try variantsIn(pb, at, t)
+	if kind == store.KNamed {
+		let name = store.TypeNameText(s, store.ArgOf(s, t))
+		// A named type is no instance: the subst of the function reading
+		// it keys only a record of type parameters (its body's own name).
+		let key = pb.paths[at] + "." + name
+		if vs.Len() > 0 {
+			return try unionOf(pb, at, key, name, vs, []int{})
+		}
+		// An opaque extern c type is one C pointer word, compared and
+		// passed back, never dropped by Ergo.
+		if try externCOpaqueTypeName(pb, at, name) {
+			return mir.Int(&pb.tab, 8, false)
+		}
+		// A runtime type with no type parameter (a t row's handle holding
+		// nothing of the program's: time's Timeline).
+		match try handleTypeOf(pb, at, name, []int{}) {
+		case option.Some as h:
+			return h.Value
+		case option.None:
+		}
+		if try typeTarget(pb, at, name) == taskV1+"Defect" {
+			return defectView(pb)
+		}
+		for r in d.K.Recs {
+			if r.Name == name && !r.Op {
+				let sub = if r.Params.Len() > 0 { subst } else { []int{} }
+				return try recordOf(pb, at, key+argKey(pb, sub), name, r.Fields, sub)
+			}
+			if r.Name == name && r.Op {
+				if isNone(mir.Find(pb.tab, "cap:"+pb.paths[at]+"."+name)) {
+					let _ = try hostType(pb, at, name)
+				}
+				return try capType(pb, capRef{key: pb.paths[at] + "." + name, at: at, name: name, args: []int{}})
+			}
+		}
+		if try hostType(pb, at, name) {
+			// A generic operation type named with no arguments.
+			return try capType(pb, capRef{key: key + argKey(pb, subst), at: at, name: name, args: subst})
+		}
+		return try newtypeIn(pb, at, t, subst, name)
+	}
+	if kind == store.KForeign || kind == store.KInstance {
+		let (path, name, targs) = instanceOf(pb, at, d, t)
+		if name == "" {
+			return refuse("type: imported type of kind \(kind)")
+		}
+		if path == "c" {
+			match externCForeignType(pb, name) {
+			case option.Some as x:
+				return x.Value
+			case option.None:
+				return refuse("type: no c interop type c.\(name)")
+			}
+		}
+		let mut args = []int{}
+		for a in targs {
+			args = args.Append(try typeIn(pb, at, a, subst))
+		}
+		// Context[R] is a value of R's providers, held as their bundle:
+		// the row's capabilities in its order (rows.md, Context 10).
+		if name == "Context" && (path == "prelude" || path == "core" || path == "-") && args.Len() == 1 {
+			if pb.tab.Types[args[0]].Kind == mir.KCap {
+				return rowArg(pb, args)
+			}
+			return args[0]
+		}
+		let key = path + "." + name + argKey(pb, args)
+		// A sealed runtime type is a handle (NB2-EXTERN): one word naming
+		// a runtime cell that every copy shares.
+		let dep0 = try pkgIndex(pb, path)
+		match try handleTypeOf(pb, dep0, name, args) {
+		case option.Some as h:
+			return h.Value
+		case option.None:
+		}
+		if path+"."+name == "prelude.Task" && args.Len() == 2 {
+			return taskType(pb, args[0], args[1])
+		}
+		if try typeTarget(pb, dep0, name) == taskV1+"Defect" {
+			return defectView(pb)
+		}
+		if vs.Len() > 0 {
+			return heldArgs(pb, try unionOf(pb, at, key, name, vs, subst), args)
+		}
+		let dep = try pkgIndex(pb, path)
+		// A generic union whose variants take its parameters in another
+		// order or some of them (task.Exit[T, E] = Done[T] | Failed[E] |
+		// …): the importer's table skips it, its own package's holds it.
+		let ovs = try ownVariants(pb, dep, name, args.Len())
+		if ovs.Len() > 0 {
+			return heldArgs(pb, try unionOf(pb, dep, key, name, ovs, args), args)
+		}
+		let dd = try typedAt(pb, dep)
+		for r in dd.K.Recs {
+			if r.Name == name && !r.Op {
+				// A derived provider's instance has the fields its plan
+				// derives, not its declaration's none (caps.ergo).
+				if r.Provider {
+					return try derivedProviderType(pb, dep, key, name, args)
+				}
+				return try recordOf(pb, dep, key, name, r.Fields, args)
+			}
+			if r.Name == name && r.Op {
+				if isNone(mir.Find(pb.tab, "cap:"+path+"."+name)) {
+					let _ = try hostType(pb, dep, name)
+				}
+				return try capType(pb, capRef{key: path + "." + name, at: dep, name: name, args: []int{}})
+			}
+		}
+		if try hostType(pb, dep, name) {
+			return try capType(pb, capRef{key: key, at: dep, name: name, args: args})
+		}
+		// An imported newtype: its declared type, read in its own package
+		// with the instance's arguments for its parameters.
+		match try declaredUnder(pb, dep, name) {
+		case option.Some as u:
+			return try typeIn(pb, dep, u.Value, args)
+		case option.None:
+		}
+		return try newtypeIn(pb, at, t, subst, path+"."+name)
+	}
+	if kind == store.KRowValue {
+		return try typesRowValue(pb, at, t, subst)
+	}
+	refuse("type: kind \(kind)")
+}
+
+// typesRowValue is the mir type of the row value t, A | B written where a
+// type is expected (store.KRowValue): the type the Go route gives a value
+// of it (internal/stage0/check/handlers.go rowValue): a row of one error
+// type, a member written twice too, is that type's value; a row of several
+// is their sum, the union a failure of the set lands in (failUnion), its
+// members in failsOf's order, so a row written in either order is one
+// type. A row value holds error types only: a capability in it is refused
+// by name.
+func typesRowValue(pb mut Pb, at int, t dense.ID[store.TKey], subst []int) int fails Refused {
+	let s = (try typedAt(pb, at)).S
+	let mut ts = []int{}
+	for o in store.OperandsOf(s, t) {
+		for x in rowElems(pb, try typeIn(pb, at, o, subst)) {
+			if pb.tab.Types[x].Kind == mir.KCap {
+				return refuse("type: a row value of the capability \(pb.tab.Types[x].Name)")
+			}
+			if !slices.Contains(ts, x) {
+				ts = ts.Append(x)
+			}
+		}
+	}
+	if ts.Len() == 1 {
+		return ts[0]
+	}
+	let sorted = slices.SortFunc(ts, func(a int, b int) int { strings.Compare(pb.tab.Types[a].Key, pb.tab.Types[b].Key) })
+	failUnion(pb, sorted)
+}
+
+// ATypeArgumentThatIsARowValueLowersAsTheGoRouteRunsIt: a row value
+// written as a type argument (Wrap[Boom | Oops], store.KRowValue) lowers
+// to what the Go route gives a value of it (typesRowValue): a generic
+// record's field of it, a parameter and a result of it, built from each
+// member and matched, print on the native route what they print on the
+// Go route. Each seed draws a program of three instances of one generic
+// record, at a row of one member written twice, of two members with one
+// repeated, and of three in a drawn order; the model computes the Go
+// route's result from the same draws (a member's arm reads its field
+// times the member's weight).
+//
+// Kills mutant 'fromcheck-types-row-value-first-member' (a row value is
+// its first member) and 'fromcheck-types-row-value-two-as-one' (a row of
+// two members is one of them).
+law ATypeArgumentThatIsARowValueLowersAsTheGoRouteRunsIt(seed int) {
+	assert typesRowValueReport(seed) == ""
+	true
+}
+
+// typesRowValueMembers are the error types a drawn row takes its members
+// from: name, field and weight.
+let typesRowValueMembers = []typesRowMember{
+	typesRowMember{name: "Boom", field: "At", weight: 1},
+	typesRowMember{name: "Oops", field: "Code", weight: 7},
+	typesRowMember{name: "Bang", field: "N", weight: 13},
+}
+
+type typesRowMember { name string, field string, weight int }
+
+// typesRowGen is a drawn program's generator state.
+type typesRowGen { s int }
+
+func typesRowValueNext(g mut typesRowGen, n int) int {
+	g.s = (g.s*1103515245 + 12345) & 0x7fffffff
+	g.s % n
+}
+
+// typesRowValueRows draws the three rows, as written (indexes into
+// typesRowValueMembers, a member repeated in each of the first two).
+func typesRowValueRows(s mut typesRowGen) [][]int {
+	let a = typesRowValueNext(s, 3)
+	let b = (a + 1 + typesRowValueNext(s, 2)) % 3
+	let two = if typesRowValueNext(s, 2) == 0 { []int{a, b, a} } else { []int{b, a, b} }
+	let mut three = []int{0, 1, 2}
+	for i in 0..3 {
+		let j = i + typesRowValueNext(s, 3-i)
+		let x = three[i]
+		three[i] = three[j]
+		three[j] = x
+	}
+	if typesRowValueNext(s, 2) == 0 {
+		three = three.Append(three[0])
+	}
+	[][]int{[]int{a, a}, two, three}
+}
+
+// typesRowValueDistinct is the members of a written row, each once, in
+// the order first written.
+func typesRowValueDistinct(row []int) []int {
+	let mut out = []int{}
+	for m in row {
+		if !slices.Contains(out, m) {
+			out = out.Append(m)
+		}
+	}
+	out
+}
+
+// typesRowValueProgram is a drawn program and the model's result of its
+// Main(1).
+func typesRowValueProgram(seed int) (string, int) {
+	let mut s = typesRowGen{s: seed & 0x7fffffff}
+	let rows = typesRowValueRows(&s)
+	let mut b = strings.NewBuilder()
+	for m in typesRowValueMembers {
+		b.WriteString("type \(m.name) { \(m.field) int }\n\n")
+	}
+	b.WriteString("type Wrap[F] { Error F, K int }\n\n")
+	let mut body = "func Main(argc int) int {\n\tlet mut sum = 0\n"
+	let mut want = 0
+	for k, row in rows {
+		let mut ws = []string{}
+		for m in row {
+			ws = ws.Append(typesRowValueMembers[m].name)
+		}
+		let ty = "Wrap[" + strings.Join(ws, " | ") + "]"
+		let ds = typesRowValueDistinct(row)
+		b.WriteString("func mk\(k)(n int) \(ty) {\n")
+		for i, d in ds {
+			let m = typesRowValueMembers[d]
+			if i < ds.Len()-1 {
+				b.WriteString("\tif n % \(ds.Len()) == \(i) {\n\t\treturn \(ty){Error: \(m.name){\(m.field): n}, K: \(k)}\n\t}\n")
+			} else {
+				b.WriteString("\t\(ty){Error: \(m.name){\(m.field): n}, K: \(k)}\n")
+			}
+		}
+		b.WriteString("}\n\nfunc pass\(k)(x \(ty)) \(ty) { x }\n\nfunc read\(k)(x \(ty)) int {\n\tlet v = match x.Error {\n")
+		for d in ds {
+			let m = typesRowValueMembers[d]
+			b.WriteString("\tcase \(m.name) as e:\n\t\te.\(m.field) * \(m.weight)\n")
+		}
+		b.WriteString("\t}\n\tv*10 + x.K\n}\n\n")
+		for _ in 0..3 {
+			let d = typesRowValueNext(&s, 20)
+			body = body + "\tsum = sum*3 + read\(k)(pass\(k)(mk\(k)(argc + \(d))))\n"
+			let n = 1 + d
+			want = want*3 + typesRowValueMembers[ds[n%ds.Len()]].weight*n*10 + k
+		}
+	}
+	b.WriteString(body + "\tsum\n}\n")
+	(b.String(), want)
+}
+
+// typesRowValueReport is "" when the native route's Main(1) of the
+// seed's program is the model's, else the seed, both results and the
+// program.
+func typesRowValueReport(seed int) string {
+	let (src, want) = typesRowValueProgram(seed)
+	let (got, st) = typesRowValueRun(src)
+	if st == "ok" && got == want {
+		return ""
+	}
+	"seed \(seed): Go route (model) \(want), native route \(got) \(st)\nreplay: bin/ergo test --fresh -k ATypeArgumentThatIsARowValueLowersAsTheGoRouteRunsIt --seed \(seed) ./nb2/fromcheck\n--- program ---\n\(src)"
+}
+
+// typesRowValueRun lowers src with fromcheck and runs its Main(1) on the
+// interpreter.
+func typesRowValueRun(src string) (int, string) {
+	let mem = fstest.NewMemory()
+	mem.MkdirAll("/m") catch { case fs.Denied | fs.Failed: return (-1, "mkdir") }
+	mem.WriteFile("/m/ergo.mod", "module m\n") catch { case fs.NotFound | fs.Denied | fs.Failed: return (-1, "write mod") }
+	mem.WriteFile("/m/p.ergo", src) catch { case fs.NotFound | fs.Denied | fs.Failed: return (-1, "write src") }
+	with context { fs.Files: mem, modcheck.Expander: modcheck.NoDerives } {
+		let st = driver.Discover("/m", []string{"."}) catch { case driver.DiscoverError | driver.ParseError | fs.NotFound | fs.Denied | fs.Failed: return (-1, "discover") }
+		let (r, p) = modcheck.CheckLoaded(st, "/m", "", false, []string{}, 1) catch { case driver.CycleError | fs.NotFound | fs.Denied | fs.Failed: return (-1, "check") }
+		if !r.Checked {
+			return (-1, "diag: \(r.Diagnostics[0].Message)")
+		}
+		let prog = Program(p, "m", "Main", []nativert.Row{}) catch { case Refused as rf: return (-1, "refused: \(rf.Why)") }
+		let mut m = interp.New(prog, 1000000)
+		let res = interp.Run(&m, []interp.V{interp.IntV(1)})
+		if res.Kind != interp.RValue {
+			return (-1, "interp kind \(res.Kind): \(res.Msg)")
+		}
+		(res.V.N, "ok")
+	}
+}
+
+// newtypeIn is the mir type of the newtype or refined type t (named
+// name) of package at: its underlying type's, as Go lowers a defined type
+// to its underlying representation. Finding it may intern the instance's
+// declared type in the package's store, kept as variantsIn keeps it.
+func newtypeIn(pb mut Pb, at int, t dense.ID[store.TKey], subst []int, name string) int fails Refused {
+	let d = try typedAt(pb, at)
+	let mut sm = d.S
+	let u = match expr.Underlying(&sm, d.K, t) {
+	case option.Some as x:
+		x.Value
+	case option.None:
+		return refuse("type: named type \(name) is no record, union or newtype")
+	}
+	if store.TypeCount(sm) != store.TypeCount(d.S) {
+		pb.typed[at] = load.Typed{..d, S: sm}
+	}
+	try typeIn(pb, at, u, subst)
+}
+
+func isNone(o option.Option[int]) bool {
+	match o {
+	case option.Some:
+		false
+	case option.None:
+		true
+	}
+}
+
+// arrayOf is the mir type of [n]e: a slice of e whose values hold n
+// elements (orchestrator ruling, wf10 q14: no array kind before the
+// self-build). Its own key keeps the length, for a zero value and a
+// literal's padding; every other operation is the slice's: len is n,
+// indexing checks bounds as a slice does, == compares the elements and a
+// copy is the slice's copy-on-write.
+func arrayOf(pb mut Pb, n int, e int) int {
+	let si = mir.SliceOf(&pb.tab, e)
+	let st = pb.tab.Types[si]
+	mir.Intern(&pb.tab, mir.Type{..st, Name: "[\(n)]" + pb.tab.Types[e].Name, Key: "[\(n)]" + pb.tab.Types[e].Key})
+}
+
+// arrayLen is the length of the array type t (arrayOf), -1 when t is no
+// array.
+func arrayLen(tab mir.Table, t int) int {
+	let tt = tab.Types[t]
+	if tt.Kind != mir.KSlice || tt.Key.Len() < 3 || tt.Key[0] != '[' || tt.Key[1] == ']' {
+		return -1
+	}
+	let mut n = 0
+	let mut i = 1
+	for i < tt.Key.Len() && tt.Key[i] != ']' {
+		n = n*10 + int(tt.Key[i]-'0')
+		i = i + 1
+	}
+	n
+}
+
+// sliceOfArray is the slice type a slice expression of x's type t gives:
+// [n]e's is []e, any other's is t.
+func sliceOfArray(pb mut Pb, t int) int {
+	if arrayLen(pb.tab, t) < 0 { t } else { mir.SliceOf(&pb.tab, pb.tab.Types[t].Elem) }
+}
+
+// declaredUnder is the underlying type of the newtype name declared in
+// package at, in that package's store (its parameters KParam), none when
+// name is no newtype there. A grown store is kept as newtypeIn keeps it.
+func declaredUnder(pb mut Pb, at int, name string) option.Option[dense.ID[store.TKey]] fails Refused {
+	let d = try typedAt(pb, at)
+	let decl = match store.Lookup(d.S, name) {
+	case option.Some as x:
+		x.Value
+	case option.None:
+		return option.None
+	}
+	let mut sm = d.S
+	let nt = store.TNamed(&sm, decl)
+	let u = expr.Underlying(&sm, d.K, nt)
+	if store.TypeCount(sm) != store.TypeCount(d.S) {
+		pb.typed[at] = load.Typed{..d, S: sm}
+	}
+	u
+}
+
+// typeTarget is the Go target of the extern go type name of package at,
+// "" when it is no extern type.
+func typeTarget(pb mut Pb, at int, name string) string fails Refused {
+	let key = pb.paths[at] + "." + name
+	match pb.targets.Get(key) {
+	case option.Some as t:
+		return t.Value
+	case option.None:
+	}
+	let d = try typedAt(pb, at)
+	let mut out = ""
+	for p in d.K.Parsed {
+		if p.Failed {
+			continue
+		}
+		match syntax.ViewOf(p.Tree, syntax.Root(p.Tree)) {
+		case syntax.File as root:
+			for i in 0..syntax.Len(root.Decls) {
+				match syntax.ViewOf(p.Tree, syntax.Item(p.Tree, root.Decls, i)) {
+				case syntax.TypeDecl as td:
+					if types.NameText(p, td.Name) == name {
+						match dense.Unpack(td.Extern) {
+						case option.Some as ex:
+							let spec = syntax.ExternSpecOf(p.Tree, ex.Value)
+							out = syntax.SourceOf(p)[syntax.NodePos(p, spec.Target):syntax.NodeEnd(p, spec.Target)]
+						case option.None:
+						}
+					}
+				case _:
+				}
+			}
+		case _:
+		}
+	}
+	pb.targets = pb.targets.Put(key, out)
+	out
+}
+
+// hostType refuses the type name of package at when its values are no
+// Ergo data nb2 lowers: an extern go type of methods (a host value, whose
+// methods the host gives). An extern type over a data spec (a record of
+// fields, int, string) is that data. A handle (handles.ergo) is decided
+// before it is asked. It is whether name is a generic operation type,
+// whose values are interface values of an instance (genericOps: the
+// checker lists only non-generic ones among its records).
+func hostType(pb mut Pb, at int, name string) bool fails Refused {
+	let d = try typedAt(pb, at)
+	for p in d.K.Parsed {
+		if p.Failed {
+			continue
+		}
+		match syntax.ViewOf(p.Tree, syntax.Root(p.Tree)) {
+		case syntax.File as root:
+			for i in 0..syntax.Len(root.Decls) {
+				match syntax.ViewOf(p.Tree, syntax.Item(p.Tree, root.Decls, i)) {
+				case syntax.TypeDecl as td:
+					if types.NameText(p, td.Name) != name {
+						continue
+					}
+					let methods = match dense.Unpack(td.Spec) {
+					case option.Some as sp:
+						syntax.KindOf(p.Tree, sp.Value) == syntax.KInterfaceType
+					case option.None:
+						false
+					}
+					if !methods {
+						return false
+					}
+					match dense.Unpack(td.Extern) {
+					case option.Some as ex:
+						let spec = syntax.ExternSpecOf(p.Tree, ex.Value)
+						let src = syntax.SourceOf(p)
+						let target = src[syntax.NodePos(p, spec.Target):syntax.NodeEnd(p, spec.Target)]
+						return refuse("type: an extern go type (a host value): \(pb.paths[at]).\(name) = \(target)")
+					case option.None:
+					}
+					return dense.Unpack(td.TypeParams) != option.None
+				case _:
+				}
+			}
+		case _:
+		}
+	}
+	false
+}
+
+// variantsIn is the variants of the union type t of the package at, none
+// when t is no union. Instantiating a generic union's variants interns
+// types in the package's store: the grown store is kept as the package's,
+// so every later read of those types finds them.
+func variantsIn(pb mut Pb, at int, t dense.ID[store.TKey]) []dense.ID[store.TKey] fails Refused {
+	let d = try typedAt(pb, at)
+	let mut sm = d.S
+	let vs = infer.VariantsOf(&sm, d.K.Unions, t)
+	if store.TypeCount(sm) != store.TypeCount(d.S) {
+		pb.typed[at] = load.Typed{..d, S: sm}
+	}
+	vs
+}
+
+// ownVariants is the variants of the generic union name of package at,
+// read in at's own pool at its n parameters (Param(0)…Param(n-1)), none
+// when name is no generic union there.
+func ownVariants(pb mut Pb, at int, name string, n int) []dense.ID[store.TKey] fails Refused {
+	if n == 0 {
+		return []dense.ID[store.TKey]{}
+	}
+	let d = try typedAt(pb, at)
+	let decl = match store.Lookup(d.S, name) {
+	case option.Some as x:
+		x.Value
+	case option.None:
+		return []dense.ID[store.TKey]{}
+	}
+	let mut sm = d.S
+	let mut ps = []dense.ID[store.TKey]{}
+	for k in 0..n {
+		ps = ps.Append(store.TParam(&sm, k))
+	}
+	let t = store.TInstance(&sm, store.XRef{Import: uint32(0), Decl: uint32(dense.Index(decl))}, ps)
+	let vs = infer.VariantsOf(&sm, d.K.Unions, t)
+	if store.TypeCount(sm) != store.TypeCount(d.S) {
+		pb.typed[at] = load.Typed{..d, S: sm}
+	}
+	vs
+}
+
+func unitType() mir.Type { mir.Type{Kind: mir.KUnit, Name: "", Size: 0, Align: 1, Width: 0, Fields: []mir.Field{}, Variants: []int{}, PayloadOff: 0, Elem: -1, Value: -1, Params: []int{}, Desc: mir.Desc{Drop: false, Share: false, Hash: uint64(0)}, Key: ""} }
+
+func argKey(pb mut Pb, args []int) string {
+	if args.Len() == 0 {
+		return ""
+	}
+	let mut ks = []string{}
+	for a in args {
+		ks = ks.Append(pb.tab.Types[a].Key)
+	}
+	"[" + strings.Join(ks, ",") + "]"
+}
+
+// recordOf is the record type key of fields (types of package at, its
+// parameters standing for subst), reserved first so a record that holds
+// itself through a slice ends.
+func recordOf(pb mut Pb, at int, key0 string, name string, fields []expr.Field, subst []int) int fails Refused {
+	// The failure that ends the program (a t row of kind exit) is keyed
+	// "exit:" so the entry finds it with no std name (handles-from-rows.md).
+	let (kind, _) = try typeRowKind(pb, at, name)
+	let key = if kind == "exit" { "exit:" + key0 } else { key0 }
+	match try known(pb, key) {
+	case option.Some as i:
+		return i.Value
+	case option.None:
+	}
+	let i = mir.Reserve(&pb.tab, key)
+	if subst.Len() > 0 {
+		pb.instArgs = pb.instArgs.Put(i, subst)
+	}
+	let mut fs = []mir.Field{}
+	for f in fields {
+		let ft = typeIn(pb, at, f.T, subst) catch {
+		case Refused as r:
+			return spoil(pb, i, r)
+		}
+		fs = fs.Append(mir.Field{Name: f.Name, T: ft, Off: 0})
+	}
+	mir.Fill(&pb.tab, i, mir.Type{..unitType(), Kind: mir.KRecord, Name: name, Fields: fs})
+	i
+}
+
+// heldArgs is the instance type i of a generic union, its type
+// arguments args noted in pb.instArgs.
+func heldArgs(pb mut Pb, i int, args []int) int {
+	if args.Len() > 0 {
+		pb.instArgs = pb.instArgs.Put(i, args)
+	}
+	i
+}
+
+// unionOf is the union type key of the variants vs (types of package at).
+func unionOf(pb mut Pb, at int, key string, name string, vs []dense.ID[store.TKey], subst []int) int fails Refused {
+	match try known(pb, key) {
+	case option.Some as i:
+		return i.Value
+	case option.None:
+	}
+	let i = mir.Reserve(&pb.tab, key)
+	let mut ts = []int{}
+	for v in vs {
+		let vt = typeIn(pb, at, v, subst) catch {
+		case Refused as r:
+			return spoil(pb, i, r)
+		}
+		ts = ts.Append(vt)
+	}
+	mir.Fill(&pb.tab, i, mir.Type{..unitType(), Kind: mir.KUnion, Name: name, Variants: ts})
+	i
+}
+
+// known is the type of key when interned, refused when a type of key
+// was refused before (its reserved entry was never filled).
+func known(pb mut Pb, key string) option.Option[int] fails Refused {
+	match pb.bad.Get(key) {
+	case option.Some as why:
+		return refuse(why.Value)
+	case option.None:
+	}
+	mir.Find(pb.tab, key)
+}
+
+// spoil records that the type reserved at i is refused (r), and with it
+// every type made since that holds it: they were made while it was
+// unfilled.
+func spoil(pb mut Pb, i int, r Refused) Refused {
+	mir.Abandon(&pb.tab, i)
+	let mut bad = Map[int, bool]{}
+	bad = bad.Put(i, true)
+	pb.bad = pb.bad.Put(pb.tab.Types[i].Key, r.Why)
+	for j in i+1..pb.tab.Types.Len() {
+		let t = pb.tab.Types[j]
+		let mut holds = bad.Get(t.Elem) != option.None || bad.Get(t.Value) != option.None
+		for f in t.Fields {
+			holds = holds || bad.Get(f.T) != option.None
+		}
+		for v in t.Variants {
+			holds = holds || bad.Get(v) != option.None
+		}
+		for p in t.Params {
+			holds = holds || bad.Get(p) != option.None
+		}
+		if holds {
+			bad = bad.Put(j, true)
+			pb.bad = pb.bad.Put(t.Key, r.Why)
+		}
+	}
+	r
+}
+
+func emptyRow(s store.Store, t dense.ID[store.TKey]) bool {
+	store.KindOfType(s, t) != store.KRow || store.OperandsOf(s, t).Len() == 0
+}
+
+// rowArg is the type standing for a row type argument whose members are
+// ts: never a value's type, only a type parameter's argument that rowElems
+// expands where a fails or needs row names the parameter.
+func rowArg(pb mut Pb, ts []int) int {
+	let mut fs = []mir.Field{}
+	let mut keys = []string{}
+	for i, e in ts {
+		fs = fs.Append(mir.Field{Name: "\(i)", T: e, Off: 0})
+		keys = keys.Append(pb.tab.Types[e].Key)
+	}
+	mir.Intern(&pb.tab, mir.Type{..unitType(), Kind: mir.KTuple, Name: "row", Fields: fs, Key: "row{" + strings.Join(keys, "|") + "}"})
+}
+
+// rowElems is the members t stands for in a row: a row argument's
+// (rowArg), else t itself.
+func rowElems(pb mut Pb, t int) []int {
+	let tt = pb.tab.Types[t]
+	if tt.Kind != mir.KTuple || !strings.HasPrefix(tt.Key, "row{") {
+		return []int{t}
+	}
+	let mut out = []int{}
+	for f in tt.Fields {
+		out = out.Append(f.T)
+	}
+	out
+}
+
+// hasWhere is whether any parsed file of k declares a refined type (a
+// type declaration carrying a where clause).
+func hasWhere(k expr.Pkg) bool {
+	for f in 0..k.Parsed.Len() {
+		let p = k.Parsed[f]
+		if p.Failed {
+			continue
+		}
+		let decls = syntax.FileOf(p.Tree, syntax.Root(p.Tree)).Decls
+		for i in 0..syntax.Len(decls) {
+			let d = syntax.Item(p.Tree, decls, i)
+			if syntax.KindOf(p.Tree, d) == syntax.KTypeDecl && dense.Unpack(syntax.TypeDeclOf(p.Tree, d).Where) != option.None {
+				return true
+			}
+		}
+	}
+	false
+}
+
+// typedAt is the checker's typing of the loaded package at, typed once.
+func typedAt(pb mut Pb, at int) load.Typed fails Refused {
+	match pb.typed.Get(at) {
+	case option.Some as d:
+		return d.Value
+	case option.None:
+	}
+	// touched for CORE: extract dep paths once and drop K.Deps so pb.typed
+	// never retains O(P^2) transitive store/AST copies from load.TypeAt.
+	let d0 = load.TypeAt(pb.prog, at)
+	let mut ps = []string{}
+	for dep in d0.K.Deps {
+		ps = ps.Append(dep.Path)
+	}
+	pb.depPaths[at] = ps
+	let d = load.Typed{S: d0.S, K: expr.WithDeps(d0.K, []expr.Dep{}), T: d0.T}
+	pb.typed[at] = d
+	let mut refs = []facts.Refined{}
+	if hasWhere(d.K) {
+		let mut sm = d.S
+		refs = facts.Refinements(&sm, d.K)
+	}
+	pb.sides[at] = emptySides(refs)
+	d
+}
+
+func pkgIndex(pb mut Pb, path string) int fails Refused {
+	match pb.index.Get(path) {
+	case option.Some as i:
+		return i.Value
+	case option.None:
+	}
+	refuse("package \(path) is not loaded")
+}
+
+// genericOrderPb checks src as module m in memory and gives its lowering
+// Pb (follow false: no callee is lowered), none when it does not check.
+func genericOrderPb(src string) option.Option[Pb] {
+	let mem = fstest.NewMemory()
+	mem.MkdirAll("/m") catch { case fs.Denied | fs.Failed: return option.None }
+	mem.WriteFile("/m/ergo.mod", "module m\n") catch { case fs.NotFound | fs.Denied | fs.Failed: return option.None }
+	mem.WriteFile("/m/p.ergo", src) catch { case fs.NotFound | fs.Denied | fs.Failed: return option.None }
+	with context { fs.Files: mem, modcheck.Expander: modcheck.NoDerives } {
+		let st = driver.Discover("/m", []string{"."}) catch { case driver.DiscoverError | driver.ParseError | fs.NotFound | fs.Denied | fs.Failed: return option.None }
+		let (r, p) = modcheck.CheckLoaded(st, "/m", "", false, []string{}, 1) catch { case driver.CycleError | fs.NotFound | fs.Denied | fs.Failed: return option.None }
+		if !r.Checked {
+			return option.None
+		}
+		option.Some{NewPb(p, false)}
+	}
+}
+
+// compareSig is the mir type of the Compare field of cap type t in tab,
+// -1 when t has none.
+func compareSig(tab mir.Table, t int) int {
+	if t < 0 || t >= tab.Types.Len() || tab.Types[t].Kind != mir.KCap {
+		return -1
+	}
+	for f in tab.Types[t].Fields {
+		if f.Name == "Compare" {
+			return f.T
+		}
+	}
+	-1
+}
+
+// GenericOperationNamedTypeLowersAtSubst: a generic operation type read
+// as a named type (store.KNamed) under a substitution lowers to the
+// capability of its instantiated operations: Order[int]'s Compare takes
+// (int, int), Order[string]'s takes (string, string), and the two are
+// distinct types. With no substitution it still refuses (genericOps).
+//
+// Kills mutant 'fromcheck-types-generic-op-knamed-empty-args' (the
+// KNamed branch passes no type arguments, so a generic operation type
+// under a substitution is refused as of 0 type arguments).
+law GenericOperationNamedTypeLowersAtSubst(x int) {
+	let _ = x
+	let src = "type Order[T] {\n\tCompare(a T, b T) int,\n}\n\nfunc Main() int { 0 }\n"
+	let mut pb = match genericOrderPb(src) {
+	case option.Some as p:
+		p.Value
+	case option.None:
+		return false
+	}
+	let at = pkgIndex(&pb, "m") catch { case Refused: return false }
+	let d = typedAt(&pb, at) catch { case Refused: return false }
+	let decl = match store.Lookup(d.S, "Order") {
+	case option.Some as v:
+		v.Value
+	case option.None:
+		return false
+	}
+	let mut sm = d.S
+	let named = store.TNamed(&sm, decl)
+	if store.TypeCount(sm) != store.TypeCount(d.S) {
+		pb.typed[at] = load.Typed{..d, S: sm}
+	}
+	let ti = typeIn(&pb, at, named, []int{mir.TInt}) catch { case Refused: return false }
+	let si = compareSig(pb.tab, ti)
+	if si < 0 {
+		return false
+	}
+	let st = pb.tab.Types[si]
+	let intOk = st.Params.Len() == 2 && st.Params[0] == mir.TInt && st.Params[1] == mir.TInt && st.Elem == mir.TInt
+	let ts = typeIn(&pb, at, named, []int{mir.TString}) catch { case Refused: return false }
+	let ss = compareSig(pb.tab, ts)
+	if ss < 0 {
+		return false
+	}
+	let sst = pb.tab.Types[ss]
+	let strOk = sst.Params.Len() == 2 && sst.Params[0] == mir.TString && sst.Params[1] == mir.TString && sst.Elem == mir.TInt
+	let distinct = ts != ti && ss != si
+	let _ = typeIn(&pb, at, named, []int{}) catch {
+	case Refused:
+		return intOk && strOk && distinct
+	}
+	false
+}

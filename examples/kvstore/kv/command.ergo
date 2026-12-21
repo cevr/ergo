@@ -1,0 +1,186 @@
+import option
+import strings
+
+// Command is one line of a session: a word, then its arguments.
+type Command = Put{Key string, Value string} | Get{Key string} | Delete{Key string} | Keys{} | Dump{} | Compact{} | Blank{}
+
+// PutReadsTheRest: put, a key of one word and a value with no space at
+// either end is a Put of that key and that value, spaces inside the
+// value included.
+law PutReadsTheRest(key string, value string) {
+	if !isWord(key) || strings.TrimSpace(value) != value {
+		return true
+	}
+	try Parse("put "+key+" "+value) == Put{Key: key, Value: value}
+}
+
+// isWord reports whether text is one word: not empty, and no white space.
+func isWord(text string) bool {
+	let words = strings.Fields(text)
+	words.Len() == 1 && words[0] == text
+}
+
+// Unknown is a first word that names no command.
+type Unknown { Word string }
+
+// Usage is a command with the wrong arguments. Want is how the command
+// is written.
+type Usage { Word string, Want string }
+
+// Parse reads line as a command: its first word, then the rest. A key is
+// one word; the value of put is the rest of the line after the key,
+// trimmed, with the spaces inside it. A blank line is Blank.
+func Parse(line string) Command fails Unknown | Usage {
+	let text = strings.TrimSpace(line)
+	let word, rest = split(text)
+	match word {
+	case "":
+		Blank
+	case "put":
+		let key, value = split(rest)
+		if key == "" {
+			return Usage{Word: word, Want: "put KEY VALUE"}
+		}
+		Put{Key: key, Value: value}
+	case "get":
+		Get{Key: try one(word, rest)}
+	case "del":
+		Delete{Key: try one(word, rest)}
+	case "keys":
+		try none(word, rest)
+		Keys
+	case "dump":
+		try none(word, rest)
+		Dump
+	case "compact":
+		try none(word, rest)
+		Compact
+	case _:
+		Unknown{Word: word}
+	}
+}
+
+// KeyCommandsTakeOneWord: get and del take exactly one word.
+law KeyCommandsTakeOneWord(key string) {
+	if !isWord(key) {
+		return true
+	}
+	try Parse("get "+key) == Get{Key: key} && try Parse(" del  "+key) == Delete{Key: key}
+}
+
+// ParseReadsEachCommand: every command reads with surrounding spaces and
+// spaces between its words, a blank line is Blank, and put keeps a value
+// trimmed at both ends with its inner spaces.
+law ParseReadsEachCommand(key string, value string, n int) {
+	let pad = Pick([]string{"", " ", "  ", "   "}, n)
+	let blank = Pick([]string{"", " ", "\t ", "  ", " \t "}, n)
+	let commands = try Parse(pad+"keys"+pad) == Keys &&
+		try Parse(pad+"dump"+pad) == Dump &&
+		try Parse(pad+"compact"+pad) == Compact &&
+		try Parse(blank) == Blank
+	if !commands {
+		return false
+	}
+	if !isWord(key) || strings.TrimSpace(value) != value {
+		return true
+	}
+	try Parse(pad+"put "+pad+key+" "+pad+value+pad) == Put{Key: key, Value: value} &&
+		try Parse(pad+"get "+pad+key+pad) == Get{Key: key} &&
+		try Parse(pad+"del "+pad+key+pad) == Delete{Key: key}
+}
+
+// refusalText is the refusal of line, or the command it reads.
+func refusalText(line string) string {
+	match Parse(line) catch {
+	case Unknown as u:
+		return "unknown " + u.Word
+	case Usage as u:
+		return "usage " + u.Want
+	} {
+	case Put:
+		"put"
+	case Get:
+		"get"
+	case Delete:
+		"del"
+	case Keys:
+		"keys"
+	case Dump:
+		"dump"
+	case Compact:
+		"compact"
+	case Blank:
+		"blank"
+	}
+}
+
+// refusesOne reports whether get or del with tail refuses, naming the word.
+func refusesOne(line string, word string, tail string) bool {
+	if tail == "" || strings.Contains(tail, " ") {
+		return refusalText(line) == "usage "+word+" KEY"
+	}
+	true
+}
+
+// refusesNone reports whether a command that takes no word refuses tail.
+func refusesNone(line string, word string, tail string) bool {
+	if tail != "" {
+		return refusalText(line) == "usage "+word
+	}
+	true
+}
+
+// ParseRefusesBadLines: an unknown first word fails Unknown with that
+// word, and a command with the wrong words fails Usage with what it wants.
+law ParseRefusesBadLines(word string, rest string) {
+	if !isWord(word) {
+		return true
+	}
+	let tail = strings.TrimSpace(rest)
+	let line = if tail == "" { word } else { word + " " + rest }
+	match word {
+	case "put":
+		if tail != "" {
+			return true
+		}
+		refusalText(line) == "usage put KEY VALUE"
+	case "get":
+		refusesOne(line, word, tail)
+	case "del":
+		refusesOne(line, word, tail)
+	case "keys":
+		refusesNone(line, word, tail)
+	case "dump":
+		refusesNone(line, word, tail)
+	case "compact":
+		refusesNone(line, word, tail)
+	case _:
+		refusalText(line) == "unknown "+word
+	}
+}
+
+// split is the first word of text and the rest after it, trimmed, or
+// text and "" when it has no space.
+func split(text string) (string, string) {
+	match strings.Cut(text, " ") {
+	case option.Some[strings.Halves] as h:
+		(h.Value.Before, strings.TrimSpace(h.Value.After))
+	case option.None:
+		(text, "")
+	}
+}
+
+// one is rest when it is one word.
+func one(word string, rest string) string fails Usage {
+	if rest == "" || strings.Contains(rest, " ") {
+		return Usage{Word: word, Want: word + " KEY"}
+	}
+	rest
+}
+
+// none fails Usage when rest is not empty.
+func none(word string, rest string) fails Usage {
+	if rest != "" {
+		return Usage{Word: word, Want: word}
+	}
+}

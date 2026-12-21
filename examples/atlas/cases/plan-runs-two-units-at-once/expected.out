@@ -1,0 +1,9 @@
+daemon: serving epoch=1
+owner: plan-run: exit 0 {"plan":"p","status":{"_tag":"PlanRunWorking","handle":"job-plan-p"},"steps":["asked: plan by owner"]}
+drill: the tier pipe says f while s's turn waits on its pipe
+daemon: work: plan p: plan ended: landed s, f; stuck ; waiting 
+owner: plan-status: "status":{"_tag":"PlanRunEnded","landed":["s","f"],"stuck":[],"waiting":[]}
+base: base
+base: land f
+base: land s
+daemon: exit 143

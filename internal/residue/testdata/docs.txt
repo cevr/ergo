@@ -1,0 +1,179 @@
+# The tracked Markdown documents: every tracked *.md outside
+# conformance/upstream/ and any testdata/ directory is one row's.
+# path-or-glob<TAB>budget<TAB>its one job. A glob's "*" stays inside one
+# path segment; "**/" is any depth. An exact row wins over a glob, and
+# names a tracked file. Budget "-" is a file not yet rewritten; a row
+# whose job starts "delete:" names the unit that removes the file.
+# DocsAreListed.
+AGENTS.md	-	how an agent works in this repository: rules only
+GLOSSARY.md	-	one definition per term of the language and its tools as built
+NORTH_STAR.md	-	the principles, their order, the tiebreaks, what stays rejected
+PRIOR_ART.md	-	index of sources: what Ergo took from each and what it refused
+README.md	-	what Ergo is, the first program, how to build and run it
+benchmarks/**/README.md	-	one benchmark
+benchmarks/**/RESULTS.md	-	one benchmark's measured results, dated, with the commands that made them
+compiler/CHANGES-since-seed.md	-	the formatter's changes since the seed, one row each
+compiler/README.md	-	the self-hosted compiler's packages
+conformance/README.md	-	what the conformance inputs are and who reads them
+conformance/size/README.md	-	the size corpus
+docs/conformance.md	-	delete: TOOLING (merged into its home)
+docs/decisions.md	-	delete: PRINCIPLES (each live decision to its home)
+docs/design.md	-	the high-level design: the pipeline and its seams as built
+docs/domain.md	-	how to model a domain in Ergo; every quote is held to examples/
+docs/receipts/check-speed.md	-	delete: DEL-DEAD
+docs/receipts/check-summary-cost.md	-	the measured cost of a body-only dependency edit and the decision it gives
+docs/receipts/checker-maps.md	-	delete: DEL-DEAD
+docs/receipts/compile-speed.md	-	delete: DEL-DEAD
+docs/receipts/cutoff-count.md	-	delete: DEL-DEAD
+docs/receipts/dod-floor.md	-	the compiler's data-oriented floor: instructions per byte of fmt and parse per target, measured by internal/opcount
+docs/receipts/opt-floor.md	-	the native route against Go: instructions and compile cost of the register allocator and the op forms
+docs/receipts/dod0.md	-	delete: DEL-DEAD
+docs/receipts/fkre-patterns.md	-	delete: DEL-DEAD
+docs/receipts/fleet-route.md	-	the routed fleet request: instructions per owner-served and forwarded request against fleet serve, split by stack, and the renewal's lock (FLEET-ROUTE r2)
+docs/receipts/fleet-wal-tail.md	-	the fleet node's log tail: instructions per committed write against a plain SQLite commit, before and after (FLEET-REPLICATE r2)
+docs/receipts/foundations-2026-10-06/README.md	-	delete: DEL-DEAD
+docs/receipts/image-decode.md	-	image decode: PNG measured against Go's floor (IMAGE-MODULE)
+docs/receipts/ir-layout.md	-	delete: DEL-DEAD
+docs/receipts/jsonv.md	-	delete: DEL-DEAD
+docs/receipts/lower-map.md	-	delete: DEL-DEAD
+docs/receipts/lower-state.md	-	delete: DEL-DEAD
+docs/receipts/lower-v1.md	-	delete: DEL-DEAD
+docs/receipts/native-ab.md	-	native A/B: route A (Go via gc) against route B, measured stage by stage
+docs/receipts/native-capability-call.md	-	the native route's capability call against the Go route's: before, after, method, guard (NB-4 r5)
+docs/receipts/native-budgets.md	-	the native budgets' measured cells, ratchet and unmeasured cells (NB-B0)
+docs/receipts/native-sched.md	-	the native fiber scheduler against Go's goroutines: instructions per spawn+join and per ping-pong hop, bytes per parked fiber (NB-5A)
+docs/receipts/native-io.md	-	the native reactor (io_uring per worker) against Go net: instructions and system calls per echoed loopback message (NB-5A)
+docs/receipts/native-actors.md	-	the native actors against the Go route: instructions per hop, message and spawn+exit, bytes per idle actor against Go and BEAM, the seeded script agreement (NB-5A)
+docs/receipts/native-scopes.md	-	the native frame scopes against the Go route: instructions per fork+join of 1, 8 and 64 children, a million tasks' memory, the seeded script agreement (NB-5A)
+docs/receipts/native-start.md	-	what the native runtime's start (ergo_rt_init) costs every program: instructions and bytes before and after, where they go, what a program could skip (NB-5A)
+docs/receipts/pace-go-route.md	-	the Go route's receipts for std pace: the heap reading's cost, per-frame instructions and holds, against the controls
+docs/receipts/rc-cost.md	-	the RC cost receipt of NB-4E: its static half
+docs/receipts/retire-ef.md	-	delete: DEL-DEAD
+docs/receipts/runtime-199.md	-	delete: DEL-DEAD
+docs/receipts/self-host.md	-	delete: DEL-DEAD
+docs/receipts/self-layout.md	-	delete: DEL-DEAD
+docs/receipts/std-count.md	-	delete: STD-TABLES (moves to testdata)
+docs/receipts/work-locks.md	-	delete: RECEIPTS
+docs/receipts/work-race.md	-	delete: RECEIPTS
+docs/receipts/work-snapshot.md	-	delete: RECEIPTS
+docs/receipts/work-typescript.md	-	delete: RECEIPTS
+docs/receipts/work-vs-rift.md	-	delete: RECEIPTS
+docs/receipts/work.md	-	delete: RECEIPTS
+docs/research/actor-library.md	-	delete: DEL-DEAD
+docs/research/actor-model-and-durability.md	-	delete: DEL-DEAD
+docs/research/agent-mistakes.md	-	delete: DEL-DEAD
+docs/research/compiler-known-constructs-audit.md	-	delete: DEL-DEAD
+docs/research/ef-migrate-decision.md	-	delete: DEL-DEAD
+docs/research/effect-language-boundary.md	-	delete: DEL-DEAD
+docs/research/effect-native-showcases.md	-	delete: DEL-DEAD
+docs/research/effect-rows-as-types.md	-	delete: DEL-DEAD
+docs/research/gate-throughput.md	-	delete: DEL-DEAD
+docs/research/generalized-run-binding.md	-	delete: DEL-DEAD
+docs/research/generated-go-build-cost.md	-	delete: DEL-DEAD
+docs/research/go-line-directives.md	-	delete: DEL-DEAD
+docs/research/graph-number-admission.md	-	delete: DEL-DEAD
+docs/research/host-language-compilation.md	-	delete: DEL-DEAD
+docs/research/jsx-pragmas-and-runtime-selection.md	-	delete: DEL-DEAD
+docs/research/lawful-runtime-contract.md	-	delete: DEL-DEAD
+docs/research/laws.md	-	delete: DEL-DEAD
+docs/research/layer-composition.md	-	delete: DEL-DEAD
+docs/research/machines-and-transforming-codecs.md	-	delete: DEL-DEAD
+docs/research/native-runtime-retention.md	-	delete: DEL-DEAD
+docs/research/numeric-arithmetic.md	-	delete: DEL-DEAD
+docs/research/opaque-values-and-evidence.md	-	delete: DEL-DEAD
+docs/research/overflow-bench/results/20261027T150404Z/summary.md	-	delete: RESEARCH-CODE
+docs/research/overflow-bench/results/20261027T154229Z/summary.md	-	delete: RESEARCH-CODE
+docs/research/primitives.md	-	delete: DEL-DEAD
+docs/research/primitives/blind-reader-key.md	-	delete: DEL-DEAD
+docs/research/primitives/blind-reader/A/questions.md	-	delete: DEL-DEAD
+docs/research/primitives/blind-reader/B/questions.md	-	delete: DEL-DEAD
+docs/research/primitives/blind-reader/C/questions.md	-	delete: DEL-DEAD
+docs/research/primitives/blind-reader/D/questions.md	-	delete: DEL-DEAD
+docs/research/primitives/blind-reader/E/questions.md	-	delete: DEL-DEAD
+docs/research/primitives/blind-reader/H/questions.md	-	delete: DEL-DEAD
+docs/research/primitives/blind-reader/P/questions.md	-	delete: DEL-DEAD
+docs/research/primitives/blind-reader/today/questions.md	-	delete: DEL-DEAD
+docs/research/primitives/effect-study.md	-	delete: DEL-DEAD
+docs/research/primitives/prior-art.md	-	delete: DEL-DEAD
+docs/research/rows-and-constraints.md	-	delete: DEL-DEAD
+docs/research/rows-and-constraints/corpus/after/row-elision-unguarded/sketch10/sketch-10.md	-	delete: DEL-DEAD
+docs/research/rows-and-constraints/corpus/after/row-elision/sketch10/sketch-10.md	-	delete: DEL-DEAD
+docs/research/rows-and-constraints/corpus/before/sketch10/sketch-10.md	-	delete: DEL-DEAD
+docs/research/server-benchmark-design.md	-	delete: DEL-DEAD
+docs/research/statecharts-composition-and-evidence.md	-	delete: DEL-DEAD
+docs/research/traceability.md	-	delete: DEL-DEAD
+docs/research/union-repr.md	-	delete: DEL-DEAD
+docs/research/where-dispatch.md	-	delete: DEL-DEAD
+docs/spec/README.md	-	scope, conventions, reading order, generated status and surface tables
+docs/spec/api.md	-	operation-type hubs and their transports
+docs/spec/build.md	-	modules, workspaces, generators, pins
+docs/spec/check-hierarchy.md	-	the levels of checks and which one decides a fact; the worthless-test classes
+docs/spec/code.md	-	ergo code: the fact tables and their queries
+docs/spec/content-mappers.md	-	userland content mappers, inline derive unification, source maps and lawcache
+docs/spec/diagnostics.md	-	every diagnostic code, one row each
+docs/spec/facts.md	-	facts and what the optimizer may use
+docs/spec/grammar.md	-	the grammar and its productions
+docs/spec/graph.md	-	ergo graph
+docs/spec/inserted.md	-	what the compiler inserts
+docs/spec/inspect.md	-	ergo inspect
+docs/spec/interop.md	-	import go, foreign facts, Go calls Ergo
+docs/spec/patterns.md	-	text patterns
+docs/spec/resources.md	-	ownership, release, scopes
+docs/spec/rows.md	-	failure and capability rows, contexts, totality
+docs/spec/rpc.md	-	delete: SPECS-CITED (merged into docs/spec)
+docs/spec/runtime.md	-	tasks, cancellation, machines, actors, tests at run time
+docs/spec/stdlib.md	-	std-wide rules and each package's guarantees that its source does not state
+docs/spec/support.md	-	generated support table
+docs/spec/types.md	-	types, unions, generics, refinements, laws
+docs/specs/atlas/environments.md	-	atlas environments and model routes as provided layers of a session actor: kinds, stored data, inheritance, the lost-transport failure rule, the Box provider's build, and the rows that build them
+docs/specs/atlas/eval-from-sessions.md	-	empirical evaluation of workbox OpenCode sessions driving atlas slim-down and probe benchmark
+docs/specs/atlas/kernel-probe.md	-	Unit 0 KERNEL-ENGINE-PROBE measurements, psychoscript audit, ergoscript note, and engine selection
+docs/specs/atlas/kernel/owner-ask.md	-	owner verbatim requirements behind the atlas persistent wake-driven cell kernel
+docs/specs/atlas/kernel/spec.md	-	atlas persistent wake-driven code-cell kernel and DELIVERS handle registry specification
+docs/specs/atlas/kernel/units.md	-	historical kernel-wake units folded into atlas kernel-iface and kernel-wake
+docs/specs/atlas/machines.md	-	checked Ergo state machines, invariants, witnesses, and mutant coverage for atlas
+docs/specs/atlas/mods-handoff/*.md	-	what the OpenCode fork and mods work built, measured and got wrong, per area, with a For Atlas note naming the atlas document each bears on
+docs/specs/atlas/prior-art.md	-	atlas prior-art synthesis covering T3 Code, OpenCode, fx, Pi, Tardigrade, Prime Agent, and gent
+docs/specs/atlas/questions.md	-	atlas closed decisions (N1 = atlas), K1 KERNEL-ENGINE-PROBE rules, and working defaults
+docs/specs/atlas/rex-osc.md	-	atlas on Rex's Program Status (OSC 7501) and Program Resume (OSC 7577): the pages' grammar, what atlas writes, where the relayed summary differs
+docs/specs/atlas/spec.md	-	atlas multi-machine harness specification (Meta and Direct paths, pool, kernel, TUI, restart durability)
+docs/specs/atlas/t3-decisions.md	-	source decisions read from pingdotgg/t3code for external harness adapters
+docs/specs/atlas/ui.md	-	the operator UI pi-autoresearch has that atlas keeps for experiment units, and what it leaves out
+docs/specs/atlas/units.md	-	ordered atlas build units starting with KERNEL-ENGINE-PROBE
+docs/specs/bench.md	-	delete: SPECS-CITED (merged into docs/spec)
+docs/specs/board-pilot.md	-	the board pilot's readiness: what runs today, the gaps, the deployment on this box, the units
+docs/specs/crypto-tls.md	-	native crypto primitives and constant-time rules, TLS 1.3, Linux and macOS root stores, native DNS, and their implementation units
+docs/specs/custom-lint.md	-	delete: SPECS-CITED (merged into docs/spec)
+docs/specs/formatting.md	-	delete: SPECS-CITED (merged into docs/spec)
+docs/specs/go-left-shards.md	-	the go-left and go-frozen ledgers as shards keyed by top tree and retiring unit: readers, invariants, the longest-glob owner rule, migration and units
+docs/specs/native-backend/actor-rows.md	-	std/actor's 27 extern ops and 35 laws mapped onto nativert actor.{h,c}: spec and state layout, the gaps, and units AR-1 to AR-12
+docs/specs/native-backend/architecture.md	-	native ELF64/Mach-O64/.wasm backend architecture, 16B Perceus RC ABI, arenas, actor heaps, fiber scheduler, C & TS FFI, and Stage-0 Go deletion criteria
+docs/specs/native-backend/direct-backend.md	-	the direct backend: the owner's words, the pipeline, what is frozen, NB-7a and NB-7b, the scoreboard, the 19 constraints, targets per axis
+docs/specs/native-backend/observability.md	-	native observability for agents: tracing, allocations, replay debugging, measurement and debug tables, with their cost when off
+docs/specs/native-backend/register.md	-	every research idea for the native backend as one row: sources, status, tag, owning unit (checked by scripts/registercheck)
+docs/specs/native-backend/std-externs.md	-	the rule that gives each Go-bound std extern a native body (Ergo, a runtime primitive, or C), native.externs rows, agreement laws and round 1's count
+docs/specs/native-backend/units.md	-	ordered native backend build units NB-1 through NB-7 with owned paths, dependencies, and verification gates
+docs/specs/packages.md	-	package model without go.mod: ergo.mod, ergo.lock, fetch without Go, the mods store class and its implementation units
+docs/specs/native-window-host.md	-	native window host: Wayland wire client and platform-independent desktop driver contracts and laws
+docs/specs/release-and-governance.md	-	Go-free seed chain, release artifacts and signing, ergo upgrade, hosted CI without Go, 1.0 compatibility promise
+docs/specs/repo-layout.md	-	the repository's target layout and the paths the layout move retired
+docs/specs/sql-native.md	-	std/sql native driver seam, PostgreSQL wire engine, SQLSTATE failures, transactions and implementation units
+docs/specs/stage0-bump.md	-	Stage0 bump
+docs/specs/supported-backends.md	-	what a supported backend is: the contracts, their laws, and the qualification receipt a provider row needs
+docs/specs/workspace.md	-	workspace defaults: discovery with no configuration, affected across modules, the repository as its own monorepo, workspace observability, one store; units WS-1 to WS-8
+docs/tooling.md	-	the repository's own tooling rules: gate tiers, mutant ledger, closure rule, toolchain pin, regeneration order
+docs/wayfinder/ARCHIVE.md	-	delete: DEL-DEAD
+docs/why.md	-	what the compiler checks, shown with programs: the old README's tour, to be rewritten as checked files (SITE-WHY)
+examples/**/README.md	-	one example: what it shows and how to run it
+examples/README.md	-	the layout every example follows
+hosts/*/README.md	-	one host: what it provides and how to run it
+internal/**/README.md	-	one package's inputs
+modules/*/README.md	-	one module: what it is and how to use it
+modules/atlas/cache/RULES.md	-	the cache's rules, each with the law that holds it
+modules/fluid/origin/README.md	-	one module part: what it is and how to use it
+plugins/*/README.md	-	one plugin
+runtime/**/README.md	-	one package's inputs
+runtime/rt/MEASURED.md	-	delete: RECEIPTS
+scripts/**/README.md	-	one script
+toolchain/ir/ports.md	-	how the IR compiler patch is derived
+tools/**/README.md	-	one tool

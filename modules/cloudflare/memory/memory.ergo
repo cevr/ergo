@@ -1,0 +1,129 @@
+// Package memory provides an in-memory Cloudflare Transport provider and
+// bearer-authenticated HTTP handler for testing Cloudflare clients and laws.
+
+import config
+import github.com/cevr/ergo/modules/cloudflare/cf
+import http
+import option
+import sync
+
+// Handler wraps inner with Cloudflare bearer-token authentication and handles
+// the /cf/echo envelope round-trip endpoint.
+func Handler(expectedToken config.Redacted[string], inner own func(http.Request) http.Response needs http.Streaming) func(http.Request) http.Response needs http.Streaming {
+	let want = "Bearer " + expectedToken.Reveal()
+	func(r http.Request) http.Response needs http.Streaming {
+		let wantHeader = option.Some{want}
+		if http.Header(r.Header, "Authorization") != wantHeader {
+			return http.JSON(401, cf.EncodeErrorEnvelope([]cf.ApiError{cf.ApiError{Code: 10000, Message: "Authentication error"}}))
+		}
+		if r.Path == "/cf/echo" {
+			let text = match r.Body {
+			case http.Buffered as b:
+				b.Text
+			case http.BodyTooLarge | http.BodyReadFailed:
+				""
+			}
+			return http.JSON(200, text)
+		}
+		inner(r)
+	}
+}
+
+// Memory is an in-memory cf.Transport that records every received request and
+// authenticates against an expected bearer token.
+type Memory {
+	transport cf.BearerTransport,
+	received  sync.Ref[[]http.Request],
+} implements cf.Transport
+
+// New creates an in-memory Transport checking token and answering /cf/echo.
+func New(token config.Redacted[string]) Memory {
+	NewWithHandler(token, func(r http.Request) http.Response needs http.Streaming {
+		http.JSON(404, cf.EncodeErrorEnvelope([]cf.ApiError{cf.ApiError{Code: 7003, Message: "Could not route to " + r.Path}}))
+	})
+}
+
+// NewWithHandler creates an in-memory Transport checking token, recording every
+// request, and delegating non-/cf/echo routes to inner.
+func NewWithHandler(token config.Redacted[string], inner own func(http.Request) http.Response needs http.Streaming) Memory {
+	let rec = sync.NewRef([]http.Request{})
+	let h = Handler(token, inner)
+	let net = http.InMemory(func(r http.Request) http.Response needs http.Streaming {
+		rec.Update(func(rs []http.Request) []http.Request { rs.Append(r) })
+		h(r)
+	})
+	Memory{transport: cf.NewBearerTransport(net, token), received: rec}
+}
+
+// Send forwards r through Memory's bearer-authenticated in-memory HTTP net.
+func Send(m Memory, r http.Request) http.Response fails http.RequestFailed {
+	try m.transport.Send(r)
+}
+
+// Requests returns every HTTP request received by m's in-memory handler in order.
+func Requests(m Memory) []http.Request { m.received.Get() }
+
+let onMemory = context { cf.Transport: New(config.NewRedacted("cf-memory-token")) }
+
+func expectNotFoundResp(status int, body string, wantStatus int, wantCode int) bool {
+	let _ = cf.DecodeEnvelope[string](status, body) catch {
+	case cf.NotFound as e:
+		return e.Status == wantStatus && e.Code == wantCode
+	case cf.AuthError | cf.RateLimited | cf.Conflict | cf.ValidationError | cf.ServerError | cf.MalformedEnvelope | WireWrongKind:
+		return false
+	}
+	false
+}
+
+func expectAuthResp(status int, body string, wantStatus int, wantCode int) bool {
+	let _ = cf.DecodeEnvelope[string](status, body) catch {
+	case cf.AuthError as e:
+		return e.Status == wantStatus && e.Code == wantCode
+	case cf.RateLimited | cf.NotFound | cf.Conflict | cf.ValidationError | cf.ServerError | cf.MalformedEnvelope | WireWrongKind:
+		return false
+	}
+	false
+}
+
+// MemoryRecordsAuthorizedRequests: every request sent through Memory reaches
+// its handler with Authorization: Bearer <token> and Accept: application/json,
+// while direct unauthenticated requests to Handler are rejected 401 AuthError.
+law MemoryRecordsAuthorizedRequests(secret string, payload string) {
+	let tok = config.NewRedacted("mem-" + secret)
+	let m = New(tok)
+	let body = cf.EncodeEnvelope(payload, option.None)
+	let req = http.Request{
+		Method:  "POST",
+		Path:    "/cf/echo",
+		RawPath: "/cf/echo",
+		Query:   []http.Field{},
+		Header:  []http.Field{},
+		Body:    http.Buffered{body},
+	}
+	let resp = m.Send(req) catch { case http.RequestFailed: return false }
+	let env = cf.DecodeEnvelope[string](resp.Status, resp.Body) catch {
+	case cf.AuthError | cf.RateLimited | cf.NotFound | cf.Conflict | cf.ValidationError | cf.ServerError | cf.MalformedEnvelope | WireWrongKind:
+		return false
+	}
+	let reqs = Requests(m)
+	if reqs.Len() != 1 {
+		return false
+	}
+	let seenAuth = http.Header(reqs[0].Header, "Authorization") == option.Some{"Bearer mem-" + secret}
+	let seenAccept = http.Header(reqs[0].Header, "Accept") == option.Some{"application/json"}
+	let missingResp = m.Send(http.Request{
+		Method:  "GET",
+		Path:    "/accounts/acc/r2/buckets/missing",
+		RawPath: "/accounts/acc/r2/buckets/missing",
+		Query:   []http.Field{},
+		Header:  []http.Field{},
+		Body:    http.Buffered{""},
+	}) catch { case http.RequestFailed: return false }
+	let missingOk = expectNotFoundResp(missingResp.Status, missingResp.Body, 404, 7003)
+	let directNet = http.InMemory(Handler(tok, func(_ http.Request) http.Response needs http.Streaming {
+		http.JSON(200, body)
+	}))
+	let unauthResp = directNet.Send(req) catch { case http.RequestFailed: return false }
+	let unauthOk = expectAuthResp(unauthResp.Status, unauthResp.Body, 401, 10000)
+	env.Result == payload && seenAuth && seenAccept && missingOk && unauthOk
+}

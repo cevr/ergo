@@ -1,0 +1,138 @@
+import json
+import logstat/access
+import logstat/stats
+import option
+import time
+import strconv
+import strings
+
+// Encode is s as one line of JSON, with the fields in a fixed order, as
+// Go's encoding/json writes a struct: std json's HTML Text, which escapes
+// <, > and & as Go does by default. The status classes and the latency
+// keys are written in their order, so this is a text written by hand
+// over the Text's events, not a derived codec (a Map's would sort them).
+func Encode(s Summary) string {
+	let t = json.NewHTMLText()
+	t.BeginObject(10)
+	t.Key("requests")
+	t.Int(int64(s.Requests))
+	t.Key("bad")
+	t.Int(int64(s.Bad))
+	t.Key("bytes")
+	t.Int(int64(s.Bytes))
+	match s.Span {
+	case option.Some as sp:
+		t.Key("from")
+		t.String(time.Format(sp.Value.First, time.RFC3339))
+		t.Key("to")
+		t.String(time.Format(sp.Value.Last, time.RFC3339))
+	case option.None:
+		t.Key("from")
+		t.Null()
+		t.Key("to")
+		t.Null()
+	}
+	t.Key("status")
+	counts(t, s.Classes)
+	t.Key("micros")
+	t.BeginObject(s.Latency.Len() + 1)
+	match s.Mean {
+	case option.Some as m:
+		t.Key("mean")
+		t.Int(int64(m.Value))
+	case option.None:
+	}
+	for q in s.Latency {
+		t.Key("p\(q.P)")
+		t.Int(int64(q.Value))
+	}
+	t.EndObject()
+	t.Key("by")
+	t.String(s.By)
+	t.Key("top")
+	t.BeginList(s.Top.Len())
+	for c in s.Top {
+		t.BeginObject(2)
+		t.Key("key")
+		t.String(c.Key)
+		t.Key("count")
+		t.Int(int64(c.N))
+		t.EndObject()
+	}
+	t.EndList()
+	t.EndObject()
+	t.Written() + "\n"
+}
+
+// EncodeEscapesHTML: a summary whose top path holds <script> is written
+// with no <, > or &, as Go's encoding/json writes it by default, for the
+// summary of reqs by path with that path added on top.
+law EncodeEscapesHTML(reqs []access.Request, path string) {
+	let s = Summarize(reqs, 0, ByPath, -1)
+	let top = s.Top.Append(stats.Count{Key: "/<script>&" + path, N: 1})
+	strings.IndexAny(Encode(Summary{..s, Top: top}), "<>&") < 0
+}
+
+// counts writes counts as a JSON object of key and count, in their order.
+func counts(t json.Text, cs []stats.Count) {
+	t.BeginObject(cs.Len())
+	for c in cs {
+		t.Key(c.Key)
+		t.Int(int64(c.N))
+	}
+	t.EndObject()
+}
+
+// Quote is s as a JSON string, as Go's encoding/json writes it: a quote
+// and a backslash are escaped, the control characters are \n, \r, \t or
+// \u00XX, <, > and & are \u003c, \u003e and \u0026, so the text is safe
+// inside HTML, and U+2028 and U+2029 are \u2028 and \u2029, so it is safe
+// inside JavaScript. A byte of invalid UTF-8 is std json's \udcXX of the
+// byte (Go writes \ufffd), so the text reads back as the bytes.
+func Quote(s string) string {
+	let t = json.NewHTMLText()
+	t.String(s)
+	t.Written()
+}
+
+// QuoteReadsBack: a JSON string of valid UTF-8 text reads back as the
+// text (Go's strconv.Unquote reads JSON's escapes), for s made valid and
+// with every escaped character added.
+law QuoteReadsBack(s string) {
+	let t = strings.ToValidUTF8(s, "\ufffd")
+	for x in []string{t, t + "\"\\<>&\n\r\t\x00\x7f\u2028\u2029é", "\x01" + t} {
+		let back = strconv.Unquote(Quote(x)) catch {
+		case strconv.Malformed:
+			return false
+		}
+		if back != x {
+			return false
+		}
+	}
+	true
+}
+
+// QuoteIsSafe: a JSON string holds no control character and no <, >
+// or &, and every quote in it is escaped, whatever bytes s holds.
+law QuoteIsSafe(s string) {
+	safe(Quote(s)) && safe(Quote(s+"\"\\")) && safe(Quote("<\x00>&\xff"+s))
+}
+
+// safe reports whether q, a quoted string, holds no control byte, no
+// <, > or &, and no quote but the first and last that a backslash does
+// not escape.
+func safe(q string) bool {
+	if q.Len() < 2 || q[0] != '"' || q[q.Len()-1] != '"' {
+		return false
+	}
+	let mut i = 1
+	for i < q.Len()-1 {
+		let c = q[i]
+		if c < 32 || c == '<' || c == '>' || c == '&' || c == '"' {
+			return false
+		}
+		i += if c == '\\' { 2 } else { 1 }
+	}
+	// a backslash before the last quote steps past it
+	i == q.Len()-1
+}

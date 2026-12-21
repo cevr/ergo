@@ -1,0 +1,16 @@
+// Ops is an operation type Box implements by its own clause.
+type Ops {
+	N() int,
+}
+
+type Box {
+	n int,
+} implements Ops
+
+func N(b Box) int {
+	b.n
+}
+
+func New() Box {
+	Box{n: 3}
+}

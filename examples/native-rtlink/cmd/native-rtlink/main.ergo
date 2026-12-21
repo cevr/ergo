@@ -1,0 +1,24 @@
+// native-rtlink reads a key=value file with fs.Files, tallies per-key totals
+// with strings and Map, and writes the summary to io.Stdout.
+
+import fs
+import io
+import nativertlink/tally
+import os
+
+func run(path string) fails fs.NotFound | fs.Denied | fs.Failed needs fs.Files | io.Stdout {
+	let text = try fs.Files.ReadFile(path)
+	io.Stdout.Print(tally.Summarize(text))
+}
+
+func main() fails fs.NotFound | fs.Denied | fs.Failed needs os.Ambient {
+	let proc = os.NewHost()
+	let args = with context { os.Process: proc } { os.Process.Args() }
+	let path = if args.Len() > 0 { args[0] } else { "items.txt" }
+	with context {
+		fs.Files:  fs.NewHost(),
+		io.Stdout: io.NewHost(),
+	} {
+		try run(path)
+	}
+}

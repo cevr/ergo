@@ -1,0 +1,187 @@
+// Package faketerm is the terminal at the other end of the host, in
+// memory (NATIVE-HOSTS; stdlib.md, UI cell host 8): it reads the bytes a
+// program writes as a VT terminal does (cells, cursor, modes, the Kitty
+// keyboard stack, synchronized updates, OSC 9 announcements), and sends
+// the bytes a person's keys, mouse and resizes make. This file is the
+// contract alone; FakeTerminal, its provider, lives in a sibling file and
+// binds TerminalPeer's laws.
+
+import github.com/cevr/ergo/modules/cells/session
+import option
+import strings
+import term
+import utf8
+
+// Snapshot is what the terminal shows: its size, its visible lines, the
+// cursor, the modes the program set, the raw termios entries a session
+// made through it, and each OSC 9 announcement in order. InSync is true
+// between CSI ? 2026 h and CSI ? 2026 l, while the visible state waits.
+type Snapshot {
+	Size          term.Window,
+	Lines         []string,
+	CursorCol     int,
+	CursorRow     int,
+	CursorVisible bool,
+	AltScreen     bool,
+	Mouse         session.MouseLevel,
+	Focus         bool,
+	Paste         bool,
+	KittyDepth    int,
+	RawDepth      int,
+	InSync        bool,
+	Announced     []string,
+}
+
+// MouseReport is one SGR mouse report: the action, its button (0 left,
+// 1 middle, 2 right), the 1-based cell, and the modifiers held.
+type MouseReport { Action term.MouseAction, Button int, Col int, Row int, Mods term.Mods }
+
+// TerminalPeer is a terminal a program talks to.
+type TerminalPeer {
+	// Feed reads bytes the program wrote.
+	Feed(bytes string),
+	// Snapshot is what the terminal shows now.
+	Snapshot() Snapshot,
+	// PressKey sends k as the terminal encodes it: a Kitty CSI u sequence
+	// while the Kitty stack is pushed, else xterm's legacy bytes.
+	PressKey(k term.Key),
+	// Mouse sends m as an SGR report.
+	Mouse(m MouseReport),
+	// Input takes the bytes sent and not yet taken, oldest first.
+	Input() string,
+	// Resize changes the window's size and raises SIGWINCH.
+	Resize(w term.Window),
+	// TakeWinch is the size of a pending SIGWINCH, and clears it; None
+	// when none is pending. Resizes the program has not taken coalesce.
+	TakeWinch() option.Option[term.Window],
+
+	// SyncFrameUpdatesAtomically: between CSI ? 2026 h and CSI ? 2026 l
+	// the visible cells and cursor do not change, whatever the frame
+	// writes; the end mark shows the frame whole.
+	law SyncFrameUpdatesAtomically(frame string) {
+		if strings.Contains(frame, "\x1b[?2026") {
+			return true
+		}
+		let before = Snapshot()
+		Feed(syncBegin)
+		Feed(frame)
+		let mid = Snapshot()
+		Feed(syncEnd)
+		mid.InSync && !Snapshot().InSync && mid.Lines == before.Lines && mid.CursorCol == before.CursorCol && mid.CursorRow == before.CursorRow && mid.CursorVisible == before.CursorVisible
+	},
+
+	// ResizeCoalescesToLatestSize: two resizes the program has not taken
+	// are one SIGWINCH of the latest size, taken once.
+	law ResizeCoalescesToLatestSize(a term.Window, b term.Window) {
+		if !validWindow(a) || !validWindow(b) {
+			return true
+		}
+		Resize(a)
+		Resize(b)
+		let first = TakeWinch()
+		let second = TakeWinch()
+		first == option.Some[term.Window]{Value: b} && second == option.None && Snapshot().Size == b
+	},
+
+	// MouseAndKittyKeysRoundTrip: a key a person can press reads back as
+	// itself through term's decoder, in Kitty mode or legacy, and an SGR
+	// mouse report reads back as itself.
+	law MouseAndKittyKeysRoundTrip(k term.Key, m MouseReport) {
+		if !pressable(k) || !validMouse(m) {
+			return true
+		}
+		let _ = Input()
+		PressKey(k)
+		let keyBytes = Input()
+		Mouse(m)
+		let mouseBytes = Input()
+		term.Decode(keyBytes) == k && parseSgr(mouseBytes) == option.Some[MouseReport]{Value: m}
+	},
+}
+
+// syncBegin and syncEnd are the marks of a synchronized update.
+let syncBegin = "\x1b[?2026h"
+
+let syncEnd = "\x1b[?2026l"
+
+// validWindow is a size a terminal can have.
+func validWindow(w term.Window) bool {
+	w.Cols >= 1 && w.Cols <= 65535 && w.Rows >= 1 && w.Rows <= 65535
+}
+
+// validMouse is a report SGR can carry: a button 0 to 2 on a 1-based cell.
+func validMouse(m MouseReport) bool {
+	m.Button >= 0 && m.Button <= 2 && m.Col >= 1 && m.Col <= 65535 && m.Row >= 1 && m.Row <= 65535
+}
+
+// pressable is a key a person presses: not a paste, a wheel, a resize, the
+// end of input, or bytes with no name; a Char is one printable rune, a
+// Chord is Alt and a lower-case letter, F is F1 to F12.
+func pressable(k term.Key) bool {
+	match k {
+	case term.Char as c:
+		utf8.RuneCount(c.Text) == 1 && c.Text >= " " && c.Text != "\x7f"
+	case term.Chord as c:
+		c.Mods == term.Mods{Shift: false, Ctrl: false, Alt: true, Meta: false} && c.Name.Len() == 1 && c.Name >= "a" && c.Name <= "z"
+	case term.Paste | term.Wheel | term.Resized | term.EndOfInput | term.Other:
+		false
+	case term.F as f:
+		f.N >= 1 && f.N <= 12
+	case _:
+		true
+	}
+}
+
+// parseSgr is the mouse report of an SGR sequence, ESC [ < b ; x ; y M
+// (a press, a motion or a wheel) or m (a release); None for any other
+// bytes. Bits of b: 0-1 the button, 4 Shift, 8 Alt, 16 Ctrl, 32 motion,
+// 64 wheel.
+func parseSgr(bytes string) option.Option[MouseReport] {
+	if !strings.HasPrefix(bytes, "\x1b[<") || bytes.Len() < 4 {
+		return option.None
+	}
+	let last = strings.Slice(bytes, bytes.Len()-1, bytes.Len())
+	if last != "M" && last != "m" {
+		return option.None
+	}
+	let parts = strings.Split(strings.Slice(bytes, 3, bytes.Len()-1), ";")
+	if parts.Len() != 3 {
+		return option.None
+	}
+	let b = number(parts[0])
+	let col = number(parts[1])
+	let row = number(parts[2])
+	if b < 0 || col < 0 || row < 0 {
+		return option.None
+	}
+	let mods = term.Mods{Shift: b&4 != 0, Alt: b&8 != 0, Ctrl: b&16 != 0, Meta: false}
+	let button = b & 3
+	let action term.MouseAction = if b&64 != 0 {
+		if button == 0 { term.MouseWheelUp } else { term.MouseWheelDown }
+	} else if last == "m" {
+		term.MouseUp
+	} else if b&32 != 0 {
+		if button == 3 { term.MouseMove } else { term.MouseDrag }
+	} else {
+		term.MouseDown
+	}
+	let reported = if b&64 != 0 || button == 3 { 0 } else { button }
+	option.Some[MouseReport]{Value: MouseReport{Action: action, Button: reported, Col: col, Row: row, Mods: mods}}
+}
+
+// number is the decimal value of s, at most five digits; -1 when s is
+// empty, longer, or holds anything but digits.
+func number(s string) int {
+	if s.Len() == 0 || s.Len() > 5 {
+		return -1
+	}
+	let mut n = 0
+	for i in 0..s.Len() {
+		let c = s[i]
+		if c < '0' || c > '9' {
+			return -1
+		}
+		n = n*10 + int(c-'0')
+	}
+	n
+}

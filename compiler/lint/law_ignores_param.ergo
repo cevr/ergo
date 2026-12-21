@@ -1,0 +1,194 @@
+import compiler/check/bind
+import compiler/syntax
+import dense
+import option
+
+// CheckLawIgnoresParameter emits law-ignores-parameter (L191) findings: a
+// law that declares one or more parameters, none of which its where
+// clauses, its given block or its body reads. The runner draws inputs for
+// a law's parameters; a law that reads none of them runs the same check
+// on every draw, which is a test (`test Name { ... }`, or a parameterless
+// member `law Name() { ... }` inside an operation type). A bare discard
+// `let _ = n` is no read; `let _ = f(n)`, a spread `T{..n}` and an
+// interpolation "\(n)" are. The binder decides what a name refers to, so
+// a selector `.n` and a field label `n: v` are never reads of n.
+func CheckLawIgnoresParameter(inp Input, g ProgramGraph, sev uint8, out mut []Finding) {
+	if sev == SeverityOff {
+		return
+	}
+	for uIdx, u in inp.Units {
+		if u.Dependency {
+			continue
+		}
+		let typed = match u.Typed {
+		case option.Some{td}:
+			td
+		case option.None:
+			continue
+		}
+		for fIdx, f in u.Files {
+			if f.Parsed.Failed {
+				continue
+			}
+			let fi = g.FileIndexes[uIdx][fIdx]
+			for name in lawsIgnoringParameters(typed.K.U, typed.K.Ps, fIdx, f.Parsed) {
+				let text = syntax.NodeText(f.Parsed, name)
+				let off = syntax.NodePos(f.Parsed, name)
+				let msg = "law \(text) reads none of its parameters, so every draw runs the same check: use the drawn input, or write test \(text) { ... } (a parameterless law \(text)() { ... } inside an operation type)"
+				*out = (*out).Append(semFinding("law-ignores-parameter", sev, f.Rel, fi, off, syntax.NodeEnd(f.Parsed, name)-off, msg, []Related{}))
+			}
+		}
+	}
+}
+
+// lawsIgnoringParameters is the name of each law of file fIdx that
+// declares a parameter and reads none.
+func lawsIgnoringParameters(us bind.Uses, ps bind.Parents, fIdx int, p syntax.Parsed) []dense.ID[syntax.Node] {
+	let t = p.Tree
+	let mut found = []dense.ID[syntax.Node]{}
+	for i in 0..syntax.NumNodes(t) {
+		let id = syntax.NodeAt(t, i)
+		if syntax.KindOf(t, id) != syntax.KLawDecl {
+			continue
+		}
+		let ld = syntax.LawDeclOf(t, id)
+		let params = match dense.Unpack(ld.Params) {
+		case option.Some{pl}:
+			pl
+		case option.None:
+			continue
+		}
+		if syntax.Children(t, params, []uint32{}).Len() == 0 {
+			continue
+		}
+		if !lawReadsParameter(us, ps, fIdx, p, id, params) {
+			found = found.Append(ld.Name)
+		}
+	}
+	found
+}
+
+// lawReadsParameter is whether a name under the law reads one of its
+// parameters, other than as the value of a bare discard `let _ = n`: a
+// name the binder resolves to a declaration in the parameter list, or a
+// name of a parameter in a parameter's where clause, which the binder
+// leaves to the checker's refinement type.
+func lawReadsParameter(us bind.Uses, ps bind.Parents, fIdx int, p syntax.Parsed, decl dense.ID[syntax.Node], params dense.ID[syntax.Node]) bool {
+	let t = p.Tree
+	let lo = syntax.NodePos(p, params)
+	let hi = syntax.NodeEnd(p, params)
+	let mut names = Map[string, bool]{}
+	let mut skip = Map[int, bool]{}
+	for c in syntax.Children(t, params, []uint32{}) {
+		let fd = syntax.NodeAt(t, int(c))
+		if syntax.KindOf(t, fd) == syntax.KField {
+			let fl = syntax.FieldOf(t, fd)
+			for j in 0..syntax.Len(fl.Names) {
+				let nm = syntax.Item(t, fl.Names, j)
+				names[syntax.NodeText(p, nm)] = true
+				skip[dense.Index(nm)] = true
+			}
+		}
+	}
+	let mut idents = []dense.ID[syntax.Node]{}
+	let mut stack = []dense.ID[syntax.Node]{decl}
+	for stack.Len() > 0 {
+		let x = stack[stack.Len()-1]
+		stack = stack[0 : stack.Len()-1]
+		let k = syntax.KindOf(t, x)
+		if k == syntax.KIdent {
+			idents = idents.Append(x)
+		} else if k == syntax.KSelectorExpr {
+			skip[dense.Index(syntax.SelectorExprOf(t, x).Sel)] = true
+		} else if k == syntax.KVarSpec {
+			match discardedName(p, x) {
+			case option.Some{v}:
+				skip[dense.Index(v)] = true
+			case option.None:
+			}
+		}
+		for c in syntax.Children(t, x, []uint32{}) {
+			stack = stack.Append(syntax.NodeAt(t, int(c)))
+		}
+	}
+	for x in idents {
+		if skip.Get(dense.Index(x)).IsSome() {
+			continue
+		}
+		let pos = syntax.NodePos(p, x)
+		if lo <= pos && pos < hi && names.Get(syntax.NodeText(p, x)).IsSome() {
+			return true
+		}
+		match bind.ResolutionOf(us, ps, bind.PNodeOf(ps, fIdx, x)) {
+		case bind.Declared as d:
+			let (df, row) = bind.RowOf(ps, d.At)
+			if df == fIdx {
+				let at = syntax.NodePos(p, syntax.NodeAt(t, row))
+				if lo <= at && at < hi {
+					return true
+				}
+			}
+		case _:
+		}
+	}
+	false
+}
+
+// discardedName is the name a spec `let _ = n` discards, none for any
+// other spec.
+func discardedName(p syntax.Parsed, spec dense.ID[syntax.Node]) option.Option[dense.ID[syntax.Node]] {
+	let t = p.Tree
+	let vs = syntax.VarSpecOf(t, spec)
+	let v = match dense.Unpack(vs.Value) {
+	case option.Some{x}:
+		x
+	case option.None:
+		return option.None
+	}
+	if syntax.KindOf(t, v) != syntax.KIdent {
+		return option.None
+	}
+	let lhs = match dense.Unpack(vs.Pattern) {
+	case option.Some{pt}:
+		syntax.NodeText(p, pt)
+	case option.None:
+		if syntax.Len(vs.Names) == 1 { syntax.NodeText(p, syntax.Item(t, vs.Names, 0)) } else { "" }
+	}
+	if lhs == "_" { option.Some{v} } else { option.None }
+}
+
+// lawIgnoresParameterCases are the programs the law draws from, each with
+// whether its law L is reported.
+let lawIgnoresParameterCases = [](string, bool){
+	("law L(n int) {\n\tassert 1 + 1 == 2\n}\n", true),
+	("law L(n int) {\n\tlet _ = n\n\tassert 1 + 1 == 2\n}\n", true),
+	("func f(n int) int { n }\n\nlaw L(n int) {\n\tlet _ = f(n)\n\tassert true\n}\n", false),
+	("type T { n int, m int }\n\nlaw L(a T) {\n\tlet b = T{..a, m: 1}\n\tassert b.m == 1\n}\n", false),
+	("law L(n int) {\n\tlet s = \"<\\(n)>\"\n\tassert s != \"\"\n}\n", false),
+	("type T { n int }\n\nlaw L(n int) {\n\tlet x = T{n: 1}\n\tassert x.n == 1\n}\n", true),
+	("type T { n int }\n\nfunc mk() T { T{n: 2} }\n\nlaw L(n int) {\n\tassert mk().n == 2\n}\n", true),
+	("law L(n int where n > 0) {\n\tassert 1 + 1 == 2\n}\n", false),
+	("law L() {\n\tassert 1 + 1 == 2\n}\n", false),
+	("law L(n int) {\n\tassert n + 0 == n\n}\n", false),
+}
+
+// LawIgnoresParameterFindsUnusedAndAdmitsReads: on each drawn program the
+// rule reports law L exactly when none of its parameters is read: an
+// unused parameter and a bare `let _ = n` are reported; `let _ = f(n)`,
+// a spread, an interpolation, a where clause and a body read are not, and
+// a field label `n:` or a selector `.n` reads no parameter n; a law with
+// no parameters is never reported.
+law LawIgnoresParameterFindsUnusedAndAdmitsReads(k int where 0 <= k && k < 10) {
+	let (src, want) = lawIgnoresParameterCases[k]
+	let (diags, inp, _) = sourceRuleInput(src)
+	assert diags == 0
+	let mut fs = []Finding{}
+	CheckLawIgnoresParameter(inp, BuildProgramGraph(inp), SeverityWarning, &fs)
+	let mut got = false
+	for f in fs {
+		if f.Code == "L191" && f.Rule == "law-ignores-parameter" {
+			got = true
+		}
+	}
+	got == want
+}

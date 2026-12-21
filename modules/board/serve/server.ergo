@@ -1,0 +1,676 @@
+import github.com/cevr/ergo/modules/board/board
+import github.com/cevr/ergo/modules/board/board/boardmcp
+import github.com/cevr/ergo/modules/board/board/boardrpc
+import github.com/cevr/ergo/modules/board/identity
+import github.com/cevr/ergo/modules/board/memory
+import http
+import mcp
+import mcp/httpmcp
+import net
+import option
+import process
+import queue
+import rpc
+import schedule
+import scope
+import strings
+import supervise
+import sync
+import task
+import time
+
+// Config configures a supervised board HTTP/MCP/RPC server.
+type Config {
+	Addr             string,
+	RequestStepLimit int,
+	RequestTimeout   duration,
+	MaxRestarts      int,
+	RestartPeriod    duration,
+	HttpLimits       http.Limits,
+}
+
+// DefaultConfig returns a loopback-bound Config matching M10's supervision
+// budget (5 restarts in 60s) and bounded per-request steps.
+func DefaultConfig(addr string) Config {
+	Config{
+		Addr:             addr,
+		RequestStepLimit: 50000,
+		RequestTimeout:   30s,
+		MaxRestarts:      5,
+		RestartPeriod:    60s,
+		HttpLimits:       http.Limits{
+			MaxBodyBytes:      1048576,
+			MaxHeaderBytes:    65536,
+			IdleTimeout:       60s,
+			ReadHeaderTimeout: 10s,
+			ReadBodyTimeout:   30s,
+		},
+	}
+}
+
+// SupervisionPolicy builds M10's outer RestForOne supervision policy from cfg.
+func SupervisionPolicy(cfg Config) supervise.Supervision {
+	let max = if cfg.MaxRestarts > 0 { cfg.MaxRestarts } else { 5 }
+	let period = if cfg.RestartPeriod > 0ns { cfg.RestartPeriod } else { 60s }
+	supervise.Supervision{
+		Strategy:  supervise.RestForOne,
+		Intensity: supervise.Intensity{Max: max, Period: period},
+		Backoff:   schedule.Forever(),
+	}
+}
+
+// WorkerPolicy builds M10's inner OneForOne policy for workers after the writer.
+func WorkerPolicy(cfg Config) supervise.Supervision {
+	let max = if cfg.MaxRestarts > 0 { cfg.MaxRestarts } else { 5 }
+	let period = if cfg.RestartPeriod > 0ns { cfg.RestartPeriod } else { 60s }
+	supervise.Supervision{
+		Strategy:  supervise.OneForOne,
+		Intensity: supervise.Intensity{Max: max, Period: period},
+		Backoff:   schedule.Forever(),
+	}
+}
+
+// Server holds the supervised components of a running board server.
+type Server {
+	cfg       Config,
+	writer    Writer,
+	hub       WaitHub,
+	store     WriterStore,
+	identity  identity.Identity,
+	clock     time.Clock,
+	trace     option.Option[TraceRecorder],
+	boundAddr sync.Ref[string],
+	httpGen   sync.Ref[int],
+	httpReady queue.Queue[int],
+	gate      option.Option[startHold],
+}
+
+// gateEvent is what a startHold saw, in the order it saw it: the held
+// start reached (gateHeld), the listener about to wait on the held one's
+// closed latch (gateWaiting) or on an open latch while the held one has
+// not run (gateEarly), and the listener's generation the law waits for
+// (gateListened).
+type gateEvent = gateHeld{} | gateWaiting{} | gateEarly{} | gateListened{}
+
+// startHold is concrete data, carried by a Server as
+// option.Option[startHold] (option.None in production, where every start
+// runs at once). A test arms it for the writer (hub false) or the hub
+// (hub true): the next start of that one is held at gateBegin until
+// release opens, and gateAwaiting reports the listener's waits on that
+// one from arming on. It holds no function or closure field, so it stays
+// Send-safe across task.Spawn.
+type startHold {
+	hub     bool,
+	armed   sync.Ref[bool],
+	watch   sync.Ref[bool],
+	release sync.Latch,
+	entered sync.Latch,
+	events  queue.Queue[gateEvent],
+}
+
+func offerGateEvent(h startHold, ev gateEvent) {
+	h.events.Offer(ev) catch {
+	case queue.Full, queue.Closed:
+	}
+}
+
+// gateBegin returns when this start of the writer (hub false) or the hub
+// (hub true) may run: at once unless a test armed a matching startHold,
+// whose held start is entered and then waits for release.
+func gateBegin(s Server, hub bool) {
+	match s.gate {
+	case option.Some[startHold] as h:
+		let gh = h.Value
+		if hub == gh.hub {
+			let hold = sync.Modify(gh.armed, func(armed bool) (bool, bool) { (armed, false) })
+			if hold {
+				offerGateEvent(gh, gateHeld)
+				let _ = sync.Open(gh.entered)
+				sync.Await(gh.release)
+			}
+		}
+	case option.None:
+	}
+}
+
+// gateAwaiting tells a matching armed startHold the latch the listener is
+// about to wait on: the one the writer's or the hub's current incarnation
+// opens once it runs. It never waits and leaves the latch as it was.
+func gateAwaiting(s Server, hub bool, up sync.Latch) {
+	match s.gate {
+	case option.Some[startHold] as h:
+		let gh = h.Value
+		if hub == gh.hub && gh.watch.Get() && !sync.IsOpen(gh.release) {
+			if sync.IsOpen(up) {
+				offerGateEvent(gh, gateEarly)
+			} else {
+				offerGateEvent(gh, gateWaiting)
+			}
+		}
+	case option.None:
+	}
+}
+
+// awaitUp returns once the current incarnation of the writer (hub false)
+// or the hub (hub true) runs.
+func awaitUp(s Server, hub bool) {
+	let up = if hub { hubUp(s.hub) } else { writerUp(s.writer) }
+	gateAwaiting(s, hub, up)
+	sync.Await(up)
+}
+
+// NewServer constructs a Server over any provider-neutral board.Store, whose
+// every /mcp and /rpc request is identified by ident before it runs.
+func NewServer(cfg Config, store board.Store, ident identity.Identity, clock time.Clock, trace option.Option[TraceRecorder]) Server {
+	let hub = NewWaitHub()
+	let writer = NewWriter(store, hub, trace)
+	Server{
+		cfg:       cfg,
+		writer:    writer,
+		hub:       hub,
+		store:     NewWriterStore(writer),
+		identity:  ident,
+		clock:     clock,
+		trace:     trace,
+		boundAddr: sync.NewRef(""),
+		httpGen:   sync.NewRef(0),
+		httpReady: queue.New[int](32),
+		gate:      option.None,
+	}
+}
+
+// ServerWriter returns s's supervised Writer.
+func ServerWriter(s Server) Writer { s.writer }
+
+// ServerWaitHub returns s's WaitHub.
+func ServerWaitHub(s Server) WaitHub { s.hub }
+
+// ServerBoundAddr returns the listener address bound by s's HTTP worker.
+func ServerBoundAddr(s Server) string { s.boundAddr.Get() }
+
+// ServerHTTPGeneration returns the number of HTTP worker incarnations started.
+func ServerHTTPGeneration(s Server) int { s.httpGen.Get() }
+
+// WaitServerGeneration blocks until s's HTTP worker has reached at least
+// minGen incarnations and bound its listener, returning false if closed.
+func WaitServerGeneration(s Server, minGen int) bool {
+	for s.httpGen.Get() < minGen {
+		let _ = s.httpReady.Pop() catch {
+		case queue.Closed:
+			return s.httpGen.Get() >= minGen
+		}
+	}
+	true
+}
+
+// CallerOf is the board.Caller of a request whose principal an identity
+// provider (named auth) verified: the principal's own facts and the profile
+// the request's Board-Profile header names. The header only narrows: a
+// profile writes as its person's agent and changes no grant or trust set.
+func CallerOf(p board.Principal, req http.Request, auth string) board.Caller {
+	let profile = match http.Header(req.Header, "Board-Profile") {
+	case option.Some[string] as v:
+		strings.TrimSpace(v.Value)
+	case option.None:
+		""
+	}
+	board.Caller{
+		Principal: p.ID,
+		Profile:   profile,
+		Role:      p.Role,
+		Kind:      p.Kind,
+		Email:     p.Email,
+		Narrowing: board.NotNarrowed,
+		Origin:    board.NoOrigin,
+		Auth:      auth,
+	}
+}
+
+func unauthenticated(s Server) http.Response {
+	http.Response{
+		Status: 401,
+		Header: []http.Field{
+			http.Field{Name: "Content-Type", Value: "application/json"},
+			http.Field{Name: "WWW-Authenticate", Value: "\(s.identity.Name()) realm=\"board\""},
+		},
+		Body: "{\"_tag\":\"Unauthenticated\"}",
+	}
+}
+
+// serverTrackState is one request's shared state between the request task
+// and its writer commits: the snapshot and clock value the committed command
+// decided on, the commit outcome, and the response cell that survives the
+// process.Run step budget once the writer has committed.
+type serverTrackState {
+	preSnap      sync.Ref[option.Option[board.State]],
+	decisionSnap sync.Ref[option.Option[board.State]],
+	decisionNow  sync.Ref[option.Option[time.Time]],
+	committed    sync.Ref[option.Option[[]board.Event]],
+	ticket       sync.Ref[option.Option[writerTicket]],
+	lastNow      sync.Ref[option.Option[time.Time]],
+	response     sync.Ref[option.Option[http.Response]],
+}
+
+func serverNewTrackState() serverTrackState {
+	serverTrackState{
+		preSnap:      sync.NewRef[option.Option[board.State]](option.None),
+		decisionSnap: sync.NewRef[option.Option[board.State]](option.None),
+		decisionNow:  sync.NewRef[option.Option[time.Time]](option.None),
+		committed:    sync.NewRef[option.Option[[]board.Event]](option.None),
+		ticket:       sync.NewRef[option.Option[writerTicket]](option.None),
+		lastNow:      sync.NewRef[option.Option[time.Time]](option.None),
+		response:     sync.NewRef[option.Option[http.Response]](option.None),
+	}
+}
+
+// serverTrackedClock records the time the request's handler reads; in replay
+// mode it answers the recorded decision time and never reads the live clock.
+type serverTrackedClock {
+	inner  time.Clock,
+	state  serverTrackState,
+	replay bool,
+} implements time.Clock
+
+func Now(c serverTrackedClock) time.Time {
+	if c.replay {
+		match c.state.decisionNow.Get() {
+		case option.Some[time.Time] as t:
+			return t.Value
+		case option.None:
+		}
+	}
+	let t = c.inner.Now()
+	c.state.lastNow.Set(option.Some[time.Time]{Value: t})
+	t
+}
+
+func Elapsed(c serverTrackedClock, t time.Time) duration {
+	if c.replay {
+		c.Now().Sub(t)
+	} else {
+		c.inner.Elapsed(t)
+	}
+}
+
+// serverTrackedStore is the board.Store one request's handler writes through:
+// reads go to the live store, and each commit goes through a writer ticket
+// whose abort gate lets a stopped request abandon work the writer has not
+// started yet.
+type serverTrackedStore {
+	inner WriterStore,
+	state serverTrackState,
+} implements board.Store
+
+func Snapshot(st serverTrackedStore) board.State fails board.StoreFailed {
+	let snap = try st.inner.Snapshot()
+	st.state.preSnap.Set(option.Some[board.State]{Value: snap})
+	snap
+}
+
+func Commit(st serverTrackedStore, expected board.Version, events []board.Event) []board.Event fails board.StalePosition | board.StoreFailed {
+	let ticket = writerNewTicket()
+	st.state.ticket.Set(option.Some[writerTicket]{Value: ticket})
+	match st.state.preSnap.Get() {
+	case option.Some[board.State] as sn:
+		st.state.decisionSnap.Set(option.Some[board.State]{Value: sn.Value})
+	case option.None:
+	}
+	match st.state.lastNow.Get() {
+	case option.Some[time.Time] as t:
+		st.state.decisionNow.Set(option.Some[time.Time]{Value: t.Value})
+	case option.None:
+	}
+	let out = st.inner.writer.writerCommitTicket(expected, events, ticket)
+	match out {
+	case WriterCommitted as c:
+		st.state.committed.Set(option.Some[[]board.Event]{Value: c.Events})
+		st.state.ticket.Set(option.None)
+		c.Events
+	case WriterStale as s:
+		st.state.ticket.Set(option.None)
+		return s.Err
+	case WriterStoreErr as e:
+		st.state.ticket.Set(option.None)
+		return e.Err
+	case WriterRefused:
+		st.state.ticket.Set(option.None)
+		return board.StoreFailed{Reason: "unexpected refusal on raw commit"}
+	case WriterClosed as cl:
+		st.state.ticket.Set(option.None)
+		return board.StoreFailed{Reason: cl.Reason}
+	}
+}
+
+func ReadEvents(st serverTrackedStore, boardName string, after board.Cursor) []board.Event fails board.StoreFailed {
+	st.inner.ReadEvents(boardName, after)
+}
+
+func Search(st serverTrackedStore, q board.SearchQuery) []board.SearchHit fails board.StoreFailed {
+	st.inner.Search(q)
+}
+
+// serverReplayStore re-runs a request whose writer commit already settled,
+// reading the pre-commit snapshot until its single Commit returns the stamped
+// events the writer recorded, and the live store afterwards.
+type serverReplayStore {
+	base    WriterStore,
+	preSnap board.State,
+	events  []board.Event,
+	used    sync.Ref[bool],
+} implements board.Store
+
+func Snapshot(st serverReplayStore) board.State fails board.StoreFailed {
+	if st.used.Get() {
+		st.base.Snapshot()
+	} else {
+		st.preSnap
+	}
+}
+
+func Commit(st serverReplayStore, expected board.Version, events []board.Event) []board.Event fails board.StalePosition | board.StoreFailed {
+	st.used.Set(true)
+	st.events
+}
+
+func ReadEvents(st serverReplayStore, boardName string, after board.Cursor) []board.Event fails board.StoreFailed {
+	st.base.ReadEvents(boardName, after)
+}
+
+func Search(st serverReplayStore, q board.SearchQuery) []board.SearchHit fails board.StoreFailed {
+	st.base.Search(q)
+}
+
+// dispatchRequest is the request handler body over the store and clock the
+// tracked request or its committed replay supplies.
+func dispatchRequest(s Server, req http.Request, store board.Store, clock time.Clock) http.Response fails http.Started needs http.Streaming | time.Scheduler {
+	if req.Path == "/healthz" && req.Method == "GET" {
+		if WriterActive(s.writer) {
+			return http.JSON(200, "{\"ok\":true}")
+		}
+		return http.JSON(503, "{\"ok\":false}")
+	}
+	if req.Path != "/mcp" && req.Path != "/rpc" && req.Path != "/rpc/" {
+		return http.JSON(404, "{\"error\":\"not_found\"}")
+	}
+	let principal = s.identity.Identify(req) catch {
+	case board.Unauthenticated:
+		return unauthenticated(s)
+	}
+	let handler = board.NewHandler(store, CallerOf(principal, req, s.identity.Name()), clock, newHubWaiter(s.hub, s.store, s.trace))
+	if req.Path == "/mcp" {
+		let opts = httpmcp.Options{
+			AllowedOrigins: []string{},
+			MaxBodyBytes:   s.cfg.HttpLimits.MaxBodyBytes,
+			Sessions:       httpmcp.Stateless,
+		}
+		return httpmcp.Dispatch(opts, req, func(_ http.Request) httpmcp.Resolved {
+			let tools = with context { board.Api: handler } { boardmcp.Tools() }
+			httpmcp.Use{Server: mcp.Server{Name: "board", Version: "0.1.0", Tools: tools}}
+		})
+	}
+	rpc.Answer(req, "/rpc", func(tag string, payload string) string fails rpc.Failed {
+		with context { board.Api: handler } {
+			try boardrpc.Handle(tag, payload)
+		}
+	})
+}
+
+// serverReplayCommitted formats the committed response for a request whose
+// writer work settled after the request task already spent its budget. It
+// runs inside the masked exit action, so the replay cannot be stopped again
+// and its Commit returns the recorded stamped events without writing.
+func serverReplayCommitted(s Server, req http.Request, state serverTrackState, events []board.Event) needs time.Scheduler {
+	let preSnap = match state.decisionSnap.Get() {
+	case option.Some[board.State] as sn:
+		sn.Value
+	case option.None:
+		return
+	}
+	let replayStore = serverReplayStore{
+		base:    s.store,
+		preSnap: preSnap,
+		events:  events,
+		used:    sync.NewRef(false),
+	}
+	let replayClock = serverTrackedClock{inner: s.clock, state: state, replay: true}
+	let resp = with context { http.Streaming: http.NewRecorder() } {
+		s.dispatchRequest(req, replayStore, replayClock) catch {
+		case http.Started:
+			http.JSON(500, "{\"_tag\":\"InternalError\",\"reason\":\"answered_twice\"}")
+		}
+	}
+	state.response.Set(option.Some[http.Response]{Value: resp})
+}
+
+// serverOnExit runs masked on every exit of a tracked request: it aborts work
+// the writer has not claimed yet, or waits for a claimed commit and formats
+// its committed response into the response cell.
+func serverOnExit(s Server, req http.Request, state serverTrackState) needs time.Scheduler {
+	match state.response.Get() {
+	case option.Some[http.Response]:
+		return
+	case option.None:
+	}
+	match state.ticket.Get() {
+	case option.Some[writerTicket] as tk:
+		if tk.Value.writerAbortTicket() {
+			return
+		}
+		let out = tk.Value.writerWaitTicket()
+		match out {
+		case WriterCommitted as c:
+			let events = match state.committed.Get() {
+			case option.Some[[]board.Event] as es:
+				es.Value
+			case option.None:
+				c.Events
+			}
+			s.serverReplayCommitted(req, state, events)
+		case WriterRefused | WriterStale | WriterStoreErr | WriterClosed:
+		}
+	case option.None:
+		match state.committed.Get() {
+		case option.Some[[]board.Event] as es:
+			s.serverReplayCommitted(req, state, es.Value)
+		case option.None:
+		}
+	}
+}
+
+func serverExceededResponse(state serverTrackState, status int, body string) http.Response {
+	match state.response.Get() {
+	case option.Some[http.Response] as r:
+		r.Value
+	case option.None:
+		http.JSON(status, body)
+	}
+}
+
+// HandleHTTP serves one HTTP request (/healthz, /mcp, /rpc) inside a
+// process.Run child bounded by s.cfg.RequestStepLimit and RequestTimeout.
+// A write the writer committed answers its committed response even when the
+// step budget expired after the commit; a write the writer had not started is
+// aborted so an over-budget request writes nothing.
+func HandleHTTP(s Server, req http.Request) http.Response needs time.Scheduler {
+	let state = serverNewTrackState()
+	let store = serverTrackedStore{inner: s.store, state: state}
+	let clock = serverTrackedClock{inner: s.clock, state: state, replay: false}
+	let limits = process.Limits{
+		Time:  s.cfg.RequestTimeout,
+		Steps: s.cfg.RequestStepLimit,
+		Bytes: 0,
+	}
+	process.Run(limits, func() http.Response needs time.Scheduler {
+		scope.OnExit() {
+			s.serverOnExit(req, state)
+		}
+		let resp = with context { http.Streaming: http.NewRecorder() } {
+			s.dispatchRequest(req, store, clock) catch {
+			case http.Started:
+				http.JSON(500, "{\"_tag\":\"InternalError\",\"reason\":\"answered_twice\"}")
+			}
+		}
+		state.response.Set(option.Some[http.Response]{Value: resp})
+		resp
+	}) catch {
+	case process.OverSteps:
+		state.serverExceededResponse(429, "{\"_tag\":\"RateLimited\",\"reason\":\"step_budget_exceeded\"}")
+	case process.OverTime:
+		state.serverExceededResponse(504, "{\"_tag\":\"Timeout\",\"reason\":\"request_timeout\"}")
+	case process.Crashed:
+		state.serverExceededResponse(500, "{\"_tag\":\"InternalError\",\"reason\":\"request_crashed\"}")
+	}
+}
+
+func serverHead(st board.State) int {
+	match st.Head.Get(board.DefaultBoard) {
+	case option.Some[board.Cursor] as c:
+		c.Value
+	case option.None:
+		0
+	}
+}
+
+// OverBudgetWriteIsAnsweredOrUnwritten: a post request under every tight
+// step budget either commits exactly once and answers 200, or commits nothing
+// and answers 429 (the reference: the load run answered 429 for 390 posts
+// that had already committed, so a client retry posted twice).
+law OverBudgetWriteIsAnsweredOrUnwritten(stepBudget uint16) {
+	let store = memory.NewWithAdmins(board.SamplePrincipals(), 100)
+	let req = asAlice(postReq("budget post \(stepBudget)"))
+	runSteps(store, func(srv Server) bool needs time.Scheduler {
+		let transition = stepsOf(srv, req)
+		let low = if transition > 8 { transition - 8 } else { 1 }
+		let mut ok = true
+		for budget in low..(transition + 9) {
+			let before = store.Snapshot() catch {
+			case board.StoreFailed:
+				return false
+			}
+			let limited = Server{..srv, cfg: Config{..srv.cfg, RequestStepLimit: budget}}
+			let resp = HandleHTTP(limited, req)
+			let after = store.Snapshot() catch {
+			case board.StoreFailed:
+				return false
+			}
+			let advanced = serverHead(after) - serverHead(before)
+			let committed = resp.Status == 200 && advanced == 1
+			let unwritten = resp.Status == 429 && advanced == 0
+			if !(committed || unwritten) {
+				ok = false
+			}
+		}
+		ok
+	})
+}
+
+// ServeError is the typed error returned by Serve when bind validation, HTTP
+// listener setup, limits, or supervision fails.
+type ServeError =
+	| ServeBindRefused{Err BindRefused}
+	| ServeListenFailed{Addr string, Reason string}
+	| ServeInvalidLimits{Reason string}
+	| ServeGaveUp{Err supervise.GaveUp}
+
+// Serve validates s.cfg.Addr against the loopback-or-tailnet bind rules and
+// then against its identity provider (the tailnet provider admits only a
+// loopback listener), and runs the M10 supervision tree (RestForOne from
+// writer -> wait hub -> OneForOne workers including the HTTP listener) on
+// netw until stopped or supervision gives up.
+func Serve(
+	s Server,
+	netw net.Network,
+	ready sync.Latch,
+	extraWorkers []func() needs time.Scheduler,
+) fails ServeError needs time.Scheduler | time.Clock {
+	let checked = ValidateBindAddr(s.cfg.Addr) catch {
+	case BindRefused as e:
+		return ServeBindRefused{Err: e}
+	}
+	let addr = s.identity.Admit(checked) catch {
+	case identity.ListenerRefused as e:
+		return ServeBindRefused{BindRefused{Addr: e.Addr, Reason: e.Reason}}
+	}
+	let httpWorker = func() fails ServeError needs time.Scheduler {
+		// The listener opens only once this incarnation's writer and hub
+		// run, so a request (and a caller of WaitServerGeneration) never
+		// meets a writer or hub that has not started yet.
+		awaitUp(s, false)
+		awaitUp(s, true)
+		let l = ListenAllowed(netw, addr) catch {
+		case BindRefused as e:
+			return ServeBindRefused{Err: e}
+		case net.ListenFailed as e:
+			return ServeListenFailed{Addr: e.Addr, Reason: e.Reason}
+		case net.Denied as e:
+			return ServeBindRefused{Err: BindRefused{Addr: e.Addr, Reason: "network denied address"}}
+		}
+		s.boundAddr.Set(l.Addr())
+		let nextGen = sync.Modify(s.httpGen, func(n int) (int, int) { (n + 1, n + 1) })
+		s.httpReady.Offer(nextGen) catch {
+		case queue.Full, queue.Closed:
+		}
+		let _ = sync.Open(ready)
+		http.Serve(l, s.cfg.HttpLimits, func(req http.Request) http.Response needs time.Scheduler | http.Streaming {
+			HandleHTTP(s, req)
+		}) catch {
+		case http.InvalidLimits:
+			return ServeInvalidLimits{Reason: "invalid HTTP server limits"}
+		}
+	}
+
+	let workerGroup = func() fails ServeError needs time.Scheduler | time.Clock {
+		let mut workers = []func() fails ServeError needs time.Scheduler{httpWorker}
+		for w in extraWorkers {
+			let run = w
+			workers = workers.Append(func() fails ServeError needs time.Scheduler {
+				run()
+			})
+		}
+		supervise.Supervise(WorkerPolicy(s.cfg), workers) catch {
+		case supervise.GaveUp as g:
+			return ServeGaveUp{Err: g}
+		case ServeBindRefused as e:
+			return e
+		case ServeListenFailed as e:
+			return e
+		case ServeInvalidLimits as e:
+			return e
+		case ServeGaveUp as e:
+			return e
+		}
+	}
+
+	let members = []func() fails ServeError needs time.Scheduler | time.Clock{
+		func() fails ServeError needs time.Scheduler | time.Clock {
+			gateBegin(s, false)
+			let t = task.Go() {
+				RunWriter(s.writer, sync.NewLatch())
+				0
+			}
+			let _ = t.Wait()
+		},
+		func() fails ServeError needs time.Scheduler | time.Clock {
+			gateBegin(s, true)
+			let t = task.Go() {
+				RunWaitHub(s.hub, sync.NewLatch())
+				0
+			}
+			let _ = t.Wait()
+		},
+		workerGroup,
+	}
+
+	supervise.Supervise(SupervisionPolicy(s.cfg), members) catch {
+	case supervise.GaveUp as g:
+		return ServeGaveUp{Err: g}
+	case ServeBindRefused as e:
+		return e
+	case ServeListenFailed as e:
+		return e
+	case ServeInvalidLimits as e:
+		return e
+	case ServeGaveUp as e:
+		return e
+	}
+}

@@ -1,0 +1,188 @@
+type $tok { at int } implements Reader
+
+func TakeNull(t $tok) bool { false }
+func Peek(t $tok) WireKind { WireNumber }
+func Number(t $tok) string fails WireWrongKind { "1" }
+func Path(t $tok) string { "/" }
+func Bool(t $tok) bool fails WireWrongKind { true }
+func Int(t $tok) int64 fails WireWrongKind { int64(t.at) }
+func Uint(t $tok) uint64 fails WireWrongKind { 1 }
+func Float(t $tok) float64 fails WireWrongKind { 1.0 }
+func String(t $tok) string fails WireWrongKind { "" }
+func StringBytes(t $tok, into []byte) []byte fails WireWrongKind { into }
+func BeginList(t $tok) fails WireWrongKind {}
+func BeginObject(t $tok) fails WireWrongKind {}
+func Tag(t $tok) string fails WireMissingField { "" }
+func More(t $tok) bool { false }
+func Key(t $tok) string { "" }
+func Skip(t $tok) {}
+func End(t $tok) {}
+
+type $Mark { V int }
+type $Bad {}
+func WireRead(n mut int, t $tok) fails WireWrongKind {}
+---
+type $tok { at int } implements Reader
+
+func TakeNull(t $tok) bool { false }
+func Peek(t $tok) WireKind { WireNumber }
+func Number(t $tok) string fails WireWrongKind { "1" }
+func Path(t $tok) string { "/" }
+func Bool(t $tok) bool fails WireWrongKind { true }
+func Int(t $tok) int64 fails WireWrongKind { int64(t.at) }
+func Uint(t $tok) uint64 fails WireWrongKind { 1 }
+func Float(t $tok) float64 fails WireWrongKind { 1.0 }
+func String(t $tok) string fails WireWrongKind { "" }
+func StringBytes(t $tok, into []byte) []byte fails WireWrongKind { into }
+func BeginList(t $tok) fails WireWrongKind {}
+func BeginObject(t $tok) fails WireWrongKind {}
+func Tag(t $tok) string fails WireMissingField { "" }
+func More(t $tok) bool { false }
+func Key(t $tok) string { "" }
+func Skip(t $tok) {}
+func End(t $tok) {}
+
+type $Mark { V int }
+type $Bad {}
+type $G[T] { V T }
+func WireRead[T](g mut $G[T], t $tok) fails WireWrongKind {}
+---
+type $tok { at int } implements Reader
+
+func TakeNull(t $tok) bool { false }
+func Peek(t $tok) WireKind { WireNumber }
+func Number(t $tok) string fails WireWrongKind { "1" }
+func Path(t $tok) string { "/" }
+func Bool(t $tok) bool fails WireWrongKind { true }
+func Int(t $tok) int64 fails WireWrongKind { int64(t.at) }
+func Uint(t $tok) uint64 fails WireWrongKind { 1 }
+func Float(t $tok) float64 fails WireWrongKind { 1.0 }
+func String(t $tok) string fails WireWrongKind { "" }
+func StringBytes(t $tok, into []byte) []byte fails WireWrongKind { into }
+func BeginList(t $tok) fails WireWrongKind {}
+func BeginObject(t $tok) fails WireWrongKind {}
+func Tag(t $tok) string fails WireMissingField { "" }
+func More(t $tok) bool { false }
+func Key(t $tok) string { "" }
+func Skip(t $tok) {}
+func End(t $tok) {}
+
+type $Mark { V int }
+type $Bad {}
+func WireRead(m $Mark, t $tok) fails WireWrongKind {}
+law MarkReadsOneValue(x $Mark) {
+	let m = decode[$Mark]($tok{at: x.V}) catch {
+	case _:
+		return false
+	}
+	m == x
+}
+---
+type $tok { at int } implements Reader
+
+func TakeNull(t $tok) bool { false }
+func Peek(t $tok) WireKind { WireNumber }
+func Number(t $tok) string fails WireWrongKind { "1" }
+func Path(t $tok) string { "/" }
+func Bool(t $tok) bool fails WireWrongKind { true }
+func Int(t $tok) int64 fails WireWrongKind { int64(t.at) }
+func Uint(t $tok) uint64 fails WireWrongKind { 1 }
+func Float(t $tok) float64 fails WireWrongKind { 1.0 }
+func String(t $tok) string fails WireWrongKind { "" }
+func StringBytes(t $tok, into []byte) []byte fails WireWrongKind { into }
+func BeginList(t $tok) fails WireWrongKind {}
+func BeginObject(t $tok) fails WireWrongKind {}
+func Tag(t $tok) string fails WireMissingField { "" }
+func More(t $tok) bool { false }
+func Key(t $tok) string { "" }
+func Skip(t $tok) {}
+func End(t $tok) {}
+
+type $Mark { V int }
+type $Bad {}
+func WireRead(m mut $Mark, t $tok) fails WireWrongKind { m.V = 1 }
+---
+type $Pen {
+	..Writer,
+	seal(),
+}
+
+type $pen { n int } implements $Pen
+
+func Null(p mut $pen) { p.n = p.n + 1 }
+func Number(p mut $pen, text string) { p.n = p.n + 1 }
+func Bool(p mut $pen, b bool) { p.n = p.n + 1 }
+func Int(p mut $pen, n int64) { p.n = p.n + 1 }
+func Uint(p mut $pen, n uint64) { p.n = p.n + 1 }
+func Float(p mut $pen, f float64) { p.n = p.n + 1 }
+func String(p mut $pen, s string) { p.n = p.n + 1 }
+func StringBytes(p mut $pen, b []byte) { p.n = p.n + 1 }
+func BeginList(p mut $pen, n int) { p.n = p.n + 1 }
+func EndList(p mut $pen) { p.n = p.n + 1 }
+func BeginObject(p mut $pen, n int) { p.n = p.n + 1 }
+func Tag(p mut $pen, name string) { p.n = p.n + 1 }
+func Key(p mut $pen, k string) { p.n = p.n + 1 }
+func EndObject(p mut $pen) { p.n = p.n + 1 }
+func seal(p $pen) {}
+
+func $NewPen() $Pen { $pen{n: 0} }
+
+type $Mark { V int }
+func WireWrite(n int, p mut $pen) { p.n = p.n + n }
+---
+type $Pen {
+	..Writer,
+	seal(),
+}
+
+type $pen { n int } implements $Pen
+
+func Null(p mut $pen) { p.n = p.n + 1 }
+func Number(p mut $pen, text string) { p.n = p.n + 1 }
+func Bool(p mut $pen, b bool) { p.n = p.n + 1 }
+func Int(p mut $pen, n int64) { p.n = p.n + 1 }
+func Uint(p mut $pen, n uint64) { p.n = p.n + 1 }
+func Float(p mut $pen, f float64) { p.n = p.n + 1 }
+func String(p mut $pen, s string) { p.n = p.n + 1 }
+func StringBytes(p mut $pen, b []byte) { p.n = p.n + 1 }
+func BeginList(p mut $pen, n int) { p.n = p.n + 1 }
+func EndList(p mut $pen) { p.n = p.n + 1 }
+func BeginObject(p mut $pen, n int) { p.n = p.n + 1 }
+func Tag(p mut $pen, name string) { p.n = p.n + 1 }
+func Key(p mut $pen, k string) { p.n = p.n + 1 }
+func EndObject(p mut $pen) { p.n = p.n + 1 }
+func seal(p $pen) {}
+
+func $NewPen() $Pen { $pen{n: 0} }
+
+type $Mark { V int }
+type $G[T] { V T }
+func WireWrite[T](g $G[T], p mut $pen) { p.n = p.n + 1 }
+---
+type $Pen {
+	..Writer,
+	seal(),
+}
+
+type $pen { n int } implements $Pen
+
+func Null(p mut $pen) { p.n = p.n + 1 }
+func Number(p mut $pen, text string) { p.n = p.n + 1 }
+func Bool(p mut $pen, b bool) { p.n = p.n + 1 }
+func Int(p mut $pen, n int64) { p.n = p.n + 1 }
+func Uint(p mut $pen, n uint64) { p.n = p.n + 1 }
+func Float(p mut $pen, f float64) { p.n = p.n + 1 }
+func String(p mut $pen, s string) { p.n = p.n + 1 }
+func StringBytes(p mut $pen, b []byte) { p.n = p.n + 1 }
+func BeginList(p mut $pen, n int) { p.n = p.n + 1 }
+func EndList(p mut $pen) { p.n = p.n + 1 }
+func BeginObject(p mut $pen, n int) { p.n = p.n + 1 }
+func Tag(p mut $pen, name string) { p.n = p.n + 1 }
+func Key(p mut $pen, k string) { p.n = p.n + 1 }
+func EndObject(p mut $pen) { p.n = p.n + 1 }
+func seal(p $pen) {}
+
+func $NewPen() $Pen { $pen{n: 0} }
+
+type $Mark { V int }
+func WireWrite(m $Mark, p mut $pen) int { m.V }

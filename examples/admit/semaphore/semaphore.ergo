@@ -1,0 +1,430 @@
+// Package semaphore is the provider of jobs.Gate as a machine of its own: the
+// permits free now and the waiters for them in the order they began to wait.
+// A Take takes permits that are free with no one queued ahead for them, a Wait
+// queues and sleeps until a Give sets its permits aside, and a stopped Wait
+// leaves the queue having taken nothing. Go's
+// golang.org/x/sync/semaphore.Weighted (TryAcquire, Acquire, Release) is the
+// shape; this gate is Ergo alone.
+
+import admit/jobs
+import machines
+import scope
+import slices
+import sync
+import task
+
+// State is the gate's state: its whole capacity, the permits free now (those
+// a Give set aside for a waiter excluded), the waiters in the order they began
+// to wait, and the id the next waiter gets.
+type State { Capacity int, Free int, Waiters []Waiter, Next int }
+
+// Waiter is an Acquire waiting for N permits. Handed is true once a Release
+// set N permits aside for it and opened Wake; the waiter Claims them, or a
+// stop that reached it first Cancels and the permits go back.
+type Waiter { ID int, N int, Handed bool, Wake sync.Latch }
+
+// Signal is one step of the gate, named after Go's semaphore: TryAcquire for a
+// Take, Acquire for a Wait, Release for a Give, Claim by the waiter a Release
+// woke, and Cancel for a stopped waiter.
+type Signal = TryAcquire{N int} | Acquire{N int, Wake sync.Latch} | Release{N int} | Claim{ID int} | Cancel{ID int}
+
+// Reply is what a transition answers: the permits are the caller's (Granted),
+// the Acquire is queued under ID (Queued), the gate cannot take or wait for
+// that many (Refused), or these latches opened (Woke).
+type Reply = Granted{} | Queued{ID int} | Refused{} | Woke{Wakes []sync.Latch}
+
+// Step is the machine's transition on one signal. A TryAcquire is granted only
+// when the permits are free and no waiter is queued, so the line advances in
+// its own order; an Acquire for more than the whole capacity is refused at
+// once, since no Release can ever free it. A Release hands the permits to the
+// waiters from the front of the line, taking each whose N fits and stopping at
+// the first whose does not (Go's rule: a later small waiter never jumps the
+// head). A Claim forgets the waiter a Release handed permits to; a Cancel
+// takes one out with nothing taken, so the permits a Release set aside for it
+// go back and the waiters that then fit are woken.
+func Step(s State, sig Signal) machines.Decision[State, Reply] {
+	match sig {
+	case TryAcquire as t:
+		if t.N < 0 || t.N > s.Free || s.Waiters.Len() != 0 {
+			told(s, Refused)
+		} else {
+			told(withFree(s, s.Free-t.N), Granted)
+		}
+	case Acquire as a:
+		if a.N < 0 || a.N > s.Capacity {
+			told(s, Refused)
+		} else if s.Waiters.Len() == 0 && a.N <= s.Free {
+			told(withFree(s, s.Free-a.N), Granted)
+		} else {
+			let waiter = Waiter{ID: s.Next, N: a.N, Handed: false, Wake: a.Wake}
+			told(State{Capacity: s.Capacity, Free: s.Free, Waiters: s.Waiters.Append(waiter), Next: s.Next + 1}, Queued{ID: s.Next})
+		}
+	case Release as r:
+		if r.N <= 0 {
+			told(s, Woke{Wakes: []sync.Latch{}})
+		} else {
+			let free = if s.Free+r.N < s.Capacity { s.Free + r.N } else { s.Capacity }
+			let (next, wakes) = woke(withFree(s, free))
+			told(next, Woke{Wakes: wakes})
+		}
+	case Claim as c:
+		told(claim(s, c.ID), Granted)
+	case Cancel as c:
+		let (next, wakes) = cancel(s, c.ID)
+		told(next, Woke{Wakes: wakes})
+	}
+}
+
+// Permits is the gate as a machine, started from the capacity it is given.
+type Permits machine[State, Signal] { initial: Whole, step: Step }
+
+// Whole is a gate of the given capacity, all of it free.
+func Whole(capacity int) State {
+	let cap = if capacity < 0 { 0 } else { capacity }
+	State{Capacity: cap, Free: cap, Waiters: []Waiter{}, Next: 0}
+}
+
+// told is the decision that keeps the entry and answers reply from s.
+func told(s State, reply Reply) machines.Decision[State, Reply] {
+	machines.Tell[State, Reply]{Next: s, Output: reply}
+}
+
+// withFree is s with free as the permits free now.
+func withFree(s State, free int) State {
+	State{Capacity: s.Capacity, Free: free, Waiters: s.Waiters, Next: s.Next}
+}
+
+// woke is s with every waiter from the front of the line that its free
+// permits cover handed its permits and its latch in the wakes: the first
+// waiter whose N does not fit stops the waking.
+func woke(s State) (State, []sync.Latch) {
+	let mut waiters = s.Waiters
+	let mut free = s.Free
+	let mut wakes = []sync.Latch{}
+	let mut at = 0
+	for at < waiters.Len() {
+		let w = waiters[at]
+		if !w.Handed && w.N <= free {
+			free = free - w.N
+			wakes = wakes.Append(w.Wake)
+			waiters[at] = Waiter{ID: w.ID, N: w.N, Handed: true, Wake: w.Wake}
+		} else if !w.Handed {
+			break
+		}
+		at = at + 1
+	}
+	(State{Capacity: s.Capacity, Free: free, Waiters: waiters, Next: s.Next}, wakes)
+}
+
+// claim is s without the waiter id, whose permits a Release handed it: they
+// are its own now.
+func claim(s State, id int) State {
+	let at = slices.IndexFunc(s.Waiters, func(w Waiter) bool { w.ID == id })
+	if at < 0 {
+		return s
+	}
+	State{Capacity: s.Capacity, Free: s.Free, Waiters: slices.Delete(s.Waiters, at, at+1), Next: s.Next}
+}
+
+// cancel is s without the waiter id: a waiter a Release handed permits to
+// gives them back, and the waiters that then fit are woken.
+func cancel(s State, id int) (State, []sync.Latch) {
+	let at = slices.IndexFunc(s.Waiters, func(w Waiter) bool { w.ID == id })
+	if at < 0 {
+		return (s, []sync.Latch{})
+	}
+	let w = s.Waiters[at]
+	let free = if w.Handed { s.Free + w.N } else { s.Free }
+	woke(State{Capacity: s.Capacity, Free: free, Waiters: slices.Delete(s.Waiters, at, at+1), Next: s.Next})
+}
+
+// Gate is a jobs.Gate whose permits are the machine's state. Every copy of a
+// Gate is the same gate.
+type Gate { state sync.Ref[State] } implements jobs.Gate
+
+// New is a Gate of the given capacity, all of it free.
+func New(capacity int) Gate {
+	Gate{state: sync.NewRef[State](machines.Initial(machines.Start(Permits, capacity)))}
+}
+
+// NewGate is a Gate of capacity 4, as memory's NewGate is: ergo test runs the
+// jobs.Gate laws against it.
+func NewGate() Gate { New(4) }
+
+// Capacity is the gate's whole capacity.
+func Capacity(g Gate) int { g.state.Get().Capacity }
+
+// Take takes n when n is free and no waiter is queued ahead; it never waits.
+func Take(g Gate, n int) bool {
+	let reply = sync.Modify(g.state, func(s State) (Reply, State) { stepOnce(s, TryAcquire{N: n}) })
+	match reply {
+	case Granted:
+		true
+	case Queued, Refused, Woke:
+		false
+	}
+}
+
+// Wait takes n, sleeping until n is free. A stop of the task ends the wait,
+// and the waiter leaves the queue having taken nothing.
+func Wait(g Gate, n int) fails jobs.Stopped {
+	let wake = sync.NewLatch()
+	let reply = sync.Modify(g.state, func(s State) (Reply, State) { stepOnce(s, Acquire{N: n, Wake: wake}) })
+	let mut id = -1
+	match reply {
+	case Queued as q:
+		id = q.ID
+	case Granted:
+		return
+	case Refused, Woke:
+		return jobs.Stopped
+	}
+	scope.OnExit() {
+		if id >= 0 {
+			let wakes = sync.Modify(g.state, func(s State) ([]sync.Latch, State) {
+				let (next, wakes) = cancel(s, id)
+				(wakes, next)
+			})
+			open(wakes)
+		}
+	}
+	sync.Await(wake)
+	let _ = sync.Modify(g.state, func(s State) (Reply, State) { stepOnce(s, Claim{ID: id}) })
+	id = -1
+}
+
+// Give gives back n.
+func Give(g Gate, n int) {
+	let wakes = sync.Modify(g.state, func(s State) ([]sync.Latch, State) {
+		let (reply, next) = stepOnce(s, Release{N: n})
+		match reply {
+		case Woke as w:
+			(w.Wakes, next)
+		case Granted, Queued, Refused:
+			([]sync.Latch{}, next)
+		}
+	})
+	open(wakes)
+}
+
+// stepOnce is Step of sig from s, as its reply and the state after it.
+func stepOnce(s State, sig Signal) (Reply, State) {
+	let d = Step(s, sig)
+	(replyOf(d), machines.Next(s, d))
+}
+
+// replyOf is the reply d tells. This machine's step tells one for every
+// signal and returns no other decision.
+func replyOf(d machines.Decision[State, Reply]) Reply {
+	match d {
+	case Tell[State, Reply] as t:
+		t.Output
+	case Emit[State, Reply] as e:
+		e.Output
+	case Done[Reply] as done:
+		done.Output
+	case Enter[State], Stay[State], Ignore, Reject:
+		Refused
+	}
+}
+
+// open opens every latch a transition set permits aside through, after the
+// state's update, so no waiter wakes before its permits are its own.
+func open(ls []sync.Latch) {
+	for l in ls {
+		let _ = sync.Open(l)
+	}
+}
+
+// waiting is how many waits g queues now.
+func waiting(g Gate) int { g.state.Get().Waiters.Len() }
+
+// waitOnce is Wait(g, n) as a value: true when it took the permits, false when
+// it stopped first.
+func waitOnce(g Gate, n int) bool {
+	Wait(g, n) catch {
+	case jobs.Stopped:
+		return false
+	}
+	true
+}
+
+// waitThenGive waits for n and gives it back, as jobs.Run does with a queued
+// job's weight.
+func waitThenGive(g Gate, n int) bool {
+	if !waitOnce(g, n) {
+		return false
+	}
+	Give(g, n)
+	true
+}
+
+// queuedID is the id reply queued a wait under, or -1.
+func queuedID(reply Reply) int {
+	match reply {
+	case Queued as q:
+		q.ID
+	case Granted, Refused, Woke:
+		-1
+	}
+}
+
+// TakesKeepTheWhole: every Take that is granted takes its permits out of the
+// free ones and every one refused changes nothing, so the free ones and the
+// taken ones are the whole capacity; a Take with none free is refused.
+law TakesKeepTheWhole(n int) {
+	let cap = 1 + ((n%8)+8)%8
+	let mut s = Whole(cap)
+	let mut taken = 0
+	for _ in 0..cap {
+		let (reply, next) = stepOnce(s, TryAcquire{N: 1})
+		match reply {
+		case Granted:
+			taken = taken + 1
+			s = next
+		case Queued, Refused, Woke:
+			return false
+		}
+	}
+	let (over, _) = stepOnce(s, TryAcquire{N: 1})
+	match over {
+	case Refused:
+		s.Free+taken == s.Capacity && s.Free == 0
+	case Granted, Queued, Woke:
+		false
+	}
+}
+
+// WaitRefusesMoreThanTheWhole: a Wait for more than the gate's capacity can
+// never be free, so it is refused at once and queues nothing.
+law WaitRefusesMoreThanTheWhole(n int) {
+	let cap = 1 + ((n%8)+8)%8
+	let wake = sync.NewLatch()
+	let (reply, next) = stepOnce(Whole(cap), Acquire{N: cap + 1, Wake: wake})
+	match reply {
+	case Refused:
+		next.Waiters.Len() == 0 && next.Free == cap && !sync.IsOpen(wake)
+	case Granted, Queued, Woke:
+		false
+	}
+}
+
+// TakeNeverPassesTheLine: a Take takes no permits while a Wait is queued, even
+// ones that are free, so the line advances in its own order.
+law TakeNeverPassesTheLine() {
+	let (_, held) = stepOnce(Whole(4), TryAcquire{N: 3})
+	let wake = sync.NewLatch()
+	let (_, queued) = stepOnce(held, Acquire{N: 3, Wake: wake})
+	let (reply, after) = stepOnce(queued, TryAcquire{N: 1})
+	match reply {
+	case Refused:
+		after.Free == 1 && after.Waiters.Len() == 1
+	case Granted, Queued, Woke:
+		false
+	}
+}
+
+// ReleaseWakesTheLongestThatFits: a Release hands the permits to the waiters
+// from the front of the line, and stops before the first that does not fit, so
+// a later small waiter never jumps the head; the permits left over wake the
+// next waiter that fits on a later Release.
+law ReleaseWakesTheLongestThatFits() {
+	let (_, held) = stepOnce(Whole(4), TryAcquire{N: 4})
+	let first = sync.NewLatch()
+	let second = sync.NewLatch()
+	let third = sync.NewLatch()
+	let (r1, s1) = stepOnce(held, Acquire{N: 1, Wake: first})
+	let (r2, s2) = stepOnce(s1, Acquire{N: 2, Wake: second})
+	let (r3, s3) = stepOnce(s2, Acquire{N: 1, Wake: third})
+	let queued = queuedID(r1) == 0 && queuedID(r2) == 1 && queuedID(r3) == 2
+	let (released, s4) = stepOnce(s3, Release{N: 2})
+	let onewake = wokeCount(released) == 1
+	open(wakesOf(released))
+	let firstOut = sync.IsOpen(first) && !sync.IsOpen(second) && !sync.IsOpen(third)
+	let (released2, s5) = stepOnce(s4, Release{N: 1})
+	let twowake = wokeCount(released2) == 1
+	open(wakesOf(released2))
+	let secondOut = !sync.IsOpen(third)
+	let (released3, s6) = stepOnce(s5, Release{N: 1})
+	let threewake = wokeCount(released3) == 1
+	open(wakesOf(released3))
+	queued && onewake && firstOut && twowake && secondOut && threewake && sync.IsOpen(third) && s6.Free == 0
+}
+
+// wokeCount is how many latches reply opened.
+func wokeCount(reply Reply) int { wakesOf(reply).Len() }
+
+// wakesOf is the latches reply opened.
+func wakesOf(reply Reply) []sync.Latch {
+	match reply {
+	case Woke as w:
+		w.Wakes
+	case Granted, Queued, Refused:
+		[]sync.Latch{}
+	}
+}
+
+// CancelTakesNothing: a wait cancelled before any Release handed it permits
+// leaves the gate as it was: nothing taken, nothing free, nothing woken, and
+// no waiter left for it.
+law CancelTakesNothing() {
+	let (_, held) = stepOnce(Whole(2), TryAcquire{N: 2})
+	let wake = sync.NewLatch()
+	let (reply, queued) = stepOnce(held, Acquire{N: 1, Wake: wake})
+	let id = queuedID(reply)
+	let (_, after) = stepOnce(queued, Cancel{ID: id})
+	id >= 0 && after.Free == 0 && after.Waiters.Len() == 0 && !sync.IsOpen(wake)
+}
+
+// CancelGivesBackWhatAReleaseHanded: a wait a Release handed permits to and a
+// stop reached before it claimed them gives them back, and the next wait that
+// fits is woken.
+law CancelGivesBackWhatAReleaseHanded() {
+	let (_, held) = stepOnce(Whole(2), TryAcquire{N: 2})
+	let first = sync.NewLatch()
+	let second = sync.NewLatch()
+	let (r1, s1) = stepOnce(held, Acquire{N: 2, Wake: first})
+	let (_, s2) = stepOnce(s1, Acquire{N: 1, Wake: second})
+	let id = queuedID(r1)
+	let (released, handed) = stepOnce(s2, Release{N: 2})
+	open(wakesOf(released))
+	let (cancelled, after) = stepOnce(handed, Cancel{ID: id})
+	open(wakesOf(cancelled))
+	id >= 0 && after.Free == 1 && after.Waiters.Len() == 1 && sync.IsOpen(first) && sync.IsOpen(second)
+}
+
+// StoppedWaitTakesNothing: a task stopped while it waits leaves the gate as it
+// was, and the whole capacity can be taken again.
+law StoppedWaitTakesNothing() {
+	let g = New(4)
+	let held = Take(g, 4)
+	let waiter = task.Go() { waitOnce(g, 2) }
+	for waiting(g) == 0 {
+	}
+	waiter.Stop()
+	let clean = waiting(g) == 0
+	Give(g, 4)
+	let whole = Take(g, 4)
+	if whole {
+		Give(g, 4)
+	}
+	held && clean && whole
+}
+
+// GiveWakesTheWaiter: a task that waits for permits the gate holds gets them
+// when they are given back, and the gate is whole again after.
+law GiveWakesTheWaiter() {
+	let g = New(4)
+	let held = Take(g, 4)
+	let waiter = task.Go() { waitThenGive(g, 2) }
+	for waiting(g) == 0 {
+	}
+	Give(g, 2)
+	let ran = waiter.Wait()
+	Give(g, 2)
+	let whole = Take(g, 4)
+	if whole {
+		Give(g, 4)
+	}
+	held && ran && whole
+}

@@ -1,0 +1,140 @@
+import compiler/syntax
+import dense
+import option
+import strings
+
+// redundantTypeArgs emits a redundant-type-args (L179) finding for the
+// generic record literal s, `Some[int]{4}`, when the values alone give
+// each of its type arguments, so the literal without them, `Some{4}`, is
+// the same value of the same type (types.md, Structs 2). A type argument
+// is given when every field whose type is that parameter holds a value
+// whose type its text says: an integer, float or string literal (int,
+// float64, string), true or false (bool), or a literal whose written type
+// is the argument's text. A literal with a field whose type holds a
+// parameter inside another type, with a base, or with a parameter no
+// field gives is never one. The record is found as one-field-key finds
+// it; the fix deletes the brackets and what they hold. It reads source
+// alone (CheckRecordLiterals).
+func redundantTypeArgs(s literalSite, shape recordShape, rel string, sev uint8, out mut []Finding) {
+	if !shape.plain || s.args.Len() != shape.params.Len() || s.args.Len() == 0 || !argsGiven(s.elts, shape, s.args) {
+		return
+	}
+	let b = s.brackets
+	*out = (*out).Append(stampFinding("redundant-type-args", sev, Finding{
+		..EmptyFinding(),
+		File:    rel,
+		Offset:  b.at,
+		Length:  b.end - b.at,
+		Line:    b.line,
+		Column:  b.column,
+		Message: "the values give the type arguments [\(strings.Join(s.args, ", "))]: write the literal without them",
+		HasFix:  true,
+		Fix:     Fix{Rule: "redundant-type-args", InsertAt: b.at, Replace: b.end - b.at, Text: ""},
+	}))
+}
+
+func argsGiven(elts []eltFact, shape recordShape, args []string) bool {
+	let mut given = []bool{}
+	for _ in args {
+		given = given.Append(false)
+	}
+	for j, e in elts {
+		let field = if e.keyed {
+			e.key
+		} else {
+			if j >= shape.fields.Len() {
+				return false
+			}
+			shape.fields[j].name
+		}
+		let mut typ = ""
+		let mut found = false
+		for fs in shape.fields {
+			if fs.name == field {
+				typ = fs.typ
+				found = true
+			}
+		}
+		if !found {
+			return false
+		}
+		let mut whole = -1
+		for k, pr in shape.params {
+			if typ == pr {
+				whole = k
+			} else if mentionsName(typ, pr) {
+				return false
+			}
+		}
+		if whole < 0 {
+			continue
+		}
+		if e.evident != args[whole] {
+			return false
+		}
+		given[whole] = true
+	}
+	for g in given {
+		if !g {
+			return false
+		}
+	}
+	true
+}
+
+func mentionsName(text string, name string) bool {
+	let mut start = 0
+	for i in 0..text.Len()+1 {
+		let c = if i < text.Len() { text[i] } else { byte(' ') }
+		if c == byte('_') || (c >= byte('a') && c <= byte('z')) || (c >= byte('A') && c <= byte('Z')) || (c >= byte('0') && c <= byte('9')) {
+			continue
+		}
+		if text[start:i] == name {
+			return true
+		}
+		start = i + 1
+	}
+	false
+}
+
+func evidentType(p syntax.Parsed, v dense.ID[syntax.Node]) string {
+	let t = p.Tree
+	let k = syntax.KindOf(t, v)
+	if k == syntax.KBasicLit {
+		let tk = syntax.TokKind(p, syntax.BasicLitOf(t, v).Tok)
+		return if tk == syntax.Int { "int" } else if tk == syntax.Float { "float64" } else if tk == syntax.String { "string" } else { "" }
+	}
+	if k == syntax.KIdent {
+		let name = NodeText(p, v)
+		return if name == "true" || name == "false" { "bool" } else { "" }
+	}
+	if k == syntax.KCompositeLit {
+		match dense.Unpack(syntax.CompositeLitOf(t, v).Type) {
+		case option.Some{n}:
+			return NodeText(p, n)
+		case option.None:
+		}
+	}
+	""
+}
+
+let redundantTypeArgsSource = "type Box[T] { Value T }\ntype Two[A, B] { X A, Y B }\ntype Id { Text string }\ntype Wrap[T] { Items []T }\nfunc a() Box[int] { Box[int]{3} }\nfunc b() Box[string] { Box[string]{Value: \"s\"} }\nfunc c() Box[Id] { Box[Id]{Id{\"x\"}} }\nfunc d() Two[bool, float64] { Two[bool, float64]{X: true, Y: 1.5} }\nfunc e() Box[int64] { Box[int64]{4} }\nfunc g(n int) Box[int] { Box[int]{n} }\nfunc h() Wrap[int] { Wrap[int]{[]int{1}} }\nfunc k() Two[int, int] { Two[int, int]{X: 1, Y: 2} }\nfunc m() Two[int, int] { Two[int, int]{X: 1, Y: g(2).Value} }\n"
+
+test RedundantTypeArgsFixRechecksClean {
+	let (diags, inp, ws) = sourceRuleInput(redundantTypeArgsSource)
+	assert diags == 0
+	let mut fs = []Finding{}
+	CheckRecordLiterals(inp, ws, SeverityOff, SeverityWarning, &fs)
+	let mut lines = []int{}
+	for f in SortFindings(fs) {
+		lines = lines.Append(f.Line)
+		assert f.HasFix && f.Code == "L179"
+	}
+	assert lines == []int{5, 6, 7, 8, 12}
+	let fixed = fixedSource(redundantTypeArgsSource, fs)
+	assert strings.Contains(fixed, "{ Box{3} }") && strings.Contains(fixed, "{ Two{X: true, Y: 1.5} }") && strings.Contains(fixed, "Box[int64]{4}") && strings.Contains(fixed, "Wrap[int]{[]int{1}}")
+	let (after, inp2, ws2) = sourceRuleInput(fixed)
+	let mut again = []Finding{}
+	CheckRecordLiterals(inp2, ws2, SeverityOff, SeverityWarning, &again)
+	assert after == 0 && again.Len() == 0
+}

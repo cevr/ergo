@@ -1,0 +1,422 @@
+import math
+// The Editor machine. Editing types, erases, moves, undoes and redoes;
+// Selecting holds an anchor, and the next letter, erase or line break
+// replaces the text from the anchor to the caret; Searching holds a query
+// that moves the caret to its matches as it is typed, and replaces every
+// match at once. Save is the machine's output: the driver writes the text
+// to the Store and tells the machine with Saved, so the step stays pure.
+// Copy and Cut are outputs the same way: the driver puts the selection
+// on the clipboard, and a paste is the driver typing the clipboard's
+// text. Goto puts the caret where a pointer pressed.
+
+import github.com/cevr/ergo/examples/editorgui/piece
+import machines
+import strings
+import utf8
+
+// State is the editor in one of its modes. Searching keeps the caret it
+// started from, which Escape goes back to, and how many matches the query
+// has (Count), counted when the query changes, since the text does not
+// while searching (law CountIsMatches).
+type State = Editing{D Doc} | Selecting{D Doc, Anchor int} | Searching{D Doc, Query string, Origin int, Count int}
+
+// Signal is what a script or a window gives the editor. Counts move by
+// runes or lines; a count of 0 moves nothing.
+type Signal =
+	| Type{Text string}
+	| Back{}
+	| Del{}
+	| Left{N int}
+	| Right{N int}
+	| Up{N int}
+	| Down{N int}
+	| Home{}
+	| End{}
+	| Top{}
+	| Bottom{}
+	| Select{}
+	| Find{}
+	| Next{}
+	| Replace{With string}
+	| UndoIt{}
+	| RedoIt{}
+	| Escape{}
+	| Save{}
+	| Saved{}
+	| Goto{At int}
+	| Copy{}
+	| Cut{}
+
+// Pointing and the clipboard, as laws of the editor's signals.
+law GotoLandsOnARune(text string, signals []Signal, at int) {
+	let s = Run(Open(text), signals)
+	let d = DocOf(s)
+	let to = if at < 0 { 0 } else if at > piece.Len(d.Buf) { piece.Len(d.Buf) } else { at }
+	let c = DocOf(After(s, Goto{At: at})).Caret
+	match s {
+	case Searching:
+		c == d.Caret
+	case Editing, Selecting:
+		// The caret is the last rune boundary of to's line at or before to:
+		// the moves' column walk reaches it, and the next rune ends past to.
+		let next = RuneAfter(d, c)
+		let start = LineStart(d, c)
+		c <= to && (next == 0 || c+next > to) && Forward(d, start, Column(d, c), LineEnd(d, c)) == c && LineOf(d, c) == LineOf(d, to)
+	}
+}
+
+// CopyIsTheSelection: a copy puts the selected text on the clipboard and
+// changes nothing.
+law CopyIsTheSelection(text string, signals []Signal, a int, b int) {
+	let s = selection(text, signals, a, b)
+	match s {
+	case Selecting as l:
+		let d = l.D
+		let lo = if l.Anchor < d.Caret { l.Anchor } else { d.Caret }
+		let hi = if l.Anchor < d.Caret { d.Caret } else { l.Anchor }
+		match Step(s, Copy) {
+		case machines.Emit[State, Output] as e:
+			e.Next == s && e.Output == Copied{Text: piece.Slice(d.Buf, lo, hi)}
+		case machines.Enter[State], machines.Stay[State], machines.Tell[State, Output], machines.Ignore, machines.Reject, machines.Done[Output]:
+			false
+		}
+	case Editing, Searching:
+		Step(s, Copy) == machines.Reject
+	}
+}
+
+// selection is a selection from a to b made on the editor after signals,
+// or the state the signals reach when it is not editing.
+func selection(text string, signals []Signal, a int, b int) State {
+	let s = Run(Open(text), signals)
+	match s {
+	case Editing:
+		After(After(After(s, Goto{At: a}), Select), Goto{At: b})
+	case Selecting, Searching:
+		s
+	}
+}
+
+// CutThenPasteRestores: a cut puts the selected text on the clipboard and
+// takes it out, as one change; typing what it put there gives the text
+// back.
+law CutThenPasteRestores(text string, signals []Signal, a int, b int) {
+	let s = selection(text, signals, a, b)
+	match s {
+	case Selecting as l:
+		let d = l.D
+		let lo = if l.Anchor < d.Caret { l.Anchor } else { d.Caret }
+		let hi = if l.Anchor < d.Caret { d.Caret } else { l.Anchor }
+		match Step(s, Cut) {
+		case machines.Emit[State, Output] as e:
+			let cut = DocOf(e.Next)
+			let copied = match e.Output {
+			case Copied as c:
+				c.Text
+			case Write:
+				return false
+			}
+			let undos = if lo < hi { d.Undo.Len() + 1 } else { d.Undo.Len() }
+			copied == piece.Slice(d.Buf, lo, hi) && cut.Undo.Len() == undos && Text(DocOf(After(e.Next, Type{Text: copied}))) == Text(d)
+		case machines.Enter[State], machines.Stay[State], machines.Tell[State, Output], machines.Ignore, machines.Reject, machines.Done[Output]:
+			false
+		}
+	case Editing, Searching:
+		Step(s, Cut) == machines.Reject
+	}
+}
+
+// ReplacePutsTheCaretAtTheFirstMatch: replacing every match of a search
+// puts the caret at the first match, not where Next had walked the search
+// to.
+law ReplacePutsTheCaretAtTheFirstMatch(text string, query string, by string) {
+	let q = if query == "" { "ab" } else { query }
+	let body = q + text + q
+	let s = After(After(Open(body), Find), Type{Text: q})
+	let at = After(s, Next)
+	match Step(at, Replace{With: by}) {
+	case machines.Enter[State] as e:
+		let d = DocOf(e.Next)
+		// The text starts with the query, so the first match is at 0 and Next
+		// put the caret on a later one.
+		d.Caret == 0 && Text(d) == strings.ReplaceAll(body, q, by)
+	case machines.Stay[State], machines.Emit[State, Output], machines.Tell[State, Output], machines.Ignore, machines.Reject, machines.Done[Output]:
+		false
+	}
+}
+
+// TypeOverSelectionEndsAfterTheText: typing over a selection replaces it
+// and leaves the caret just after the typed text, not past the old end of
+// the selection.
+law TypeOverSelectionEndsAfterTheText(text string, at int, typed string) {
+	let s0 = Open(text)
+	let n = piece.Len(DocOf(s0).Buf)
+	if n == 0 || typed == "" {
+		return true
+	}
+	let start = if at < 0 { 0 } else { at % n }
+	let s1 = After(s0, Goto{At: start})
+	let lo = DocOf(s1).Caret
+	let s = After(After(s1, Select), Goto{At: n})
+	match Step(s, Type{Text: typed}) {
+	case machines.Enter[State] as e:
+		let d = DocOf(e.Next)
+		d.Caret == lo+typed.Len() && Text(d) == piece.Slice(DocOf(s0).Buf, 0, lo)+typed
+	case machines.Stay[State], machines.Emit[State, Output], machines.Tell[State, Output], machines.Ignore, machines.Reject, machines.Done[Output]:
+		false
+	}
+}
+
+// LineMoveKeepsTheColumn: moving down and back up between lines at least
+// the caret's column wide keeps the caret's column.
+law LineMoveKeepsTheColumn(text string, at int) {
+	let line = "abcdefghij"
+	let body = line + "\n" + line + "\n" + text
+	let col = if at < 0 { -(at + 1) % 10 } else { at % 10 }
+	let s = After(Open(body), Goto{At: col})
+	let d = DocOf(s)
+	let down = DocOf(After(s, Down{N: 1}))
+	let up = DocOf(After(After(s, Down{N: 1}), Up{N: 1}))
+		LineOf(d, d.Caret) == 1 && Column(d, d.Caret) == col &&
+		Column(d, down.Caret) == col && Column(d, up.Caret) == col
+}
+
+// SavedClearsTheDirtyFlag: after a change, the driver's Saved leaves the
+// document clean.
+law SavedClearsTheDirtyFlag(text string, typed string) {
+	if typed == "" {
+		return true
+	}
+	let s = After(Open(text), Type{Text: typed})
+	let d = DocOf(s)
+	let saved = DocOf(After(s, Saved))
+	d.Dirty && !saved.Dirty && Text(saved) == Text(d) && saved.Caret == d.Caret
+}
+
+// Output is what the editor asks of its driver: the text to write, or
+// the text to put on the clipboard. A paste is the driver's: it types
+// the clipboard's text.
+type Output = Write{Text string} | Copied{Text string}
+
+// Open is the editor on the text, editing, with the caret at the start.
+func Open(text string) State { Editing{D: Load(text)} }
+
+// DocOf is the document of any mode.
+func DocOf(s State) Doc {
+	match s {
+	case Editing as e:
+		e.D
+	case Selecting as l:
+		l.D
+	case Searching as f:
+		f.D
+	}
+}
+
+// Step is the editor's transition. A signal a mode has no use for is
+// rejected and changes nothing.
+func Step(s State, sig Signal) machines.Decision[State, Output] {
+	match s {
+	case Editing as e:
+		editing(e.D, sig)
+	case Selecting as l:
+		selecting(l, sig)
+	case Searching as f:
+		searching(f, sig)
+	}
+}
+
+func editing(d Doc, sig Signal) machines.Decision[State, Output] {
+	match sig {
+	case Type as t:
+		if t.Text == "" {
+			return machines.Reject
+		}
+		machines.Stay[State]{Next: Editing{D: Insert(d, t.Text)}}
+	case Back:
+		let n = RuneBefore(d, d.Caret)
+		if n == 0 {
+			return machines.Reject
+		}
+		machines.Stay[State]{Next: Editing{D: Erase(d, d.Caret-n, d.Caret)}}
+	case Del:
+		let n = RuneAfter(d, d.Caret)
+		if n == 0 {
+			return machines.Reject
+		}
+		machines.Stay[State]{Next: Editing{D: Erase(d, d.Caret, d.Caret+n)}}
+	case Left, Right, Up, Down, Home, End, Top, Bottom, Goto:
+		machines.Stay[State]{Next: Editing{D: Doc{..d, Caret: Move(d, sig)}}}
+	case Select:
+		machines.Enter[State]{Next: Selecting{D: d, Anchor: d.Caret}}
+	case Find:
+		machines.Enter[State]{Next: Searching{D: d, Query: "", Origin: d.Caret, Count: 0}}
+	case UndoIt:
+		if d.Undo.Len() == 0 {
+			return machines.Reject
+		}
+		machines.Stay[State]{Next: Editing{D: Undone(d)}}
+	case RedoIt:
+		if d.Redo.Len() == 0 {
+			return machines.Reject
+		}
+		machines.Stay[State]{Next: Editing{D: Redone(d)}}
+	case Save:
+		machines.Emit[State, Output]{Next: Editing{D: d}, Output: Write{Text: Text(d)}}
+	case Saved:
+		machines.Stay[State]{Next: Editing{D: Doc{..d, Dirty: false}}}
+	case Next, Replace, Escape, Copy, Cut:
+		machines.Reject
+	}
+}
+
+func selecting(l Selecting, sig Signal) machines.Decision[State, Output] {
+	let d = l.D
+	let lo = if l.Anchor < d.Caret { l.Anchor } else { d.Caret }
+	let hi = if l.Anchor < d.Caret { d.Caret } else { l.Anchor }
+	match sig {
+	case Type as t:
+		if t.Text == "" {
+			return machines.Reject
+		}
+		let mut edits = []Edit{}
+		if lo < hi {
+			edits = edits.Append(Deleted{At: lo, Text: piece.Slice(d.Buf, lo, hi)})
+		}
+		edits = edits.Append(Inserted{At: lo, Text: t.Text})
+		machines.Enter[State]{Next: Editing{D: Make(d, edits, lo+t.Text.Len())}}
+	case Back, Del:
+		machines.Enter[State]{Next: Editing{D: Erase(d, lo, hi)}}
+	case Copy:
+		machines.Emit[State, Output]{Next: l, Output: Copied{Text: piece.Slice(d.Buf, lo, hi)}}
+	case Cut:
+		machines.Emit[State, Output]{Next: Editing{D: Erase(d, lo, hi)}, Output: Copied{Text: piece.Slice(d.Buf, lo, hi)}}
+	case Left, Right, Up, Down, Home, End, Top, Bottom, Goto:
+		machines.Stay[State]{Next: Selecting{D: Doc{..d, Caret: Move(d, sig)}, Anchor: l.Anchor}}
+	case Escape:
+		machines.Enter[State]{Next: Editing{D: d}}
+	case Saved:
+		machines.Stay[State]{Next: Selecting{D: Doc{..d, Dirty: false}, Anchor: l.Anchor}}
+	case Select, Find, Next, Replace, UndoIt, RedoIt, Save:
+		machines.Reject
+	}
+}
+
+func searching(f Searching, sig Signal) machines.Decision[State, Output] {
+	let d = f.D
+	match sig {
+	case Type as t:
+		let q = f.Query + t.Text
+		machines.Stay[State]{Next: Searching{D: Doc{..d, Caret: FirstFrom(d, q, f.Origin)}, Query: q, Origin: f.Origin, Count: piece.Count(d.Buf, q)}}
+	case Back:
+		if f.Query == "" {
+			return machines.Reject
+		}
+		let q = strings.Slice(f.Query, 0, f.Query.Len()-lastRune(f.Query))
+		machines.Stay[State]{Next: Searching{D: Doc{..d, Caret: FirstFrom(d, q, f.Origin)}, Query: q, Origin: f.Origin, Count: piece.Count(d.Buf, q)}}
+	case Next:
+		if f.Query == "" || piece.Index(d.Buf, f.Query, 0) < 0 {
+			return machines.Reject
+		}
+		machines.Stay[State]{Next: Searching{D: Doc{..d, Caret: FirstFrom(d, f.Query, d.Caret+1)}, Query: f.Query, Origin: f.Origin, Count: f.Count}}
+	case Replace as r:
+		let at = piece.Matches(d.Buf, f.Query)
+		if at.Len() == 0 {
+			return machines.Reject
+		}
+		let mut edits = []Edit{}
+		let mut i = at.Len() - 1
+		for i >= 0 {
+			edits = edits.Append(Deleted{At: at[i], Text: f.Query})
+			edits = edits.Append(Inserted{At: at[i], Text: r.With})
+			i = i - 1
+		}
+		machines.Enter[State]{Next: Editing{D: Make(d, edits, at[0])}}
+	case Escape:
+		machines.Enter[State]{Next: Editing{D: Doc{..d, Caret: f.Origin}}}
+	case Saved:
+		machines.Stay[State]{Next: Searching{D: Doc{..d, Dirty: false}, Query: f.Query, Origin: f.Origin, Count: f.Count}}
+	case Find:
+		machines.Enter[State]{Next: Editing{D: d}}
+	case Del, Left, Right, Up, Down, Home, End, Top, Bottom, Select, UndoIt, RedoIt, Save, Goto, Copy, Cut:
+		machines.Reject
+	}
+}
+
+// Move is the caret after a move.
+func Move(d Doc, sig Signal) int {
+	match sig {
+	case Left as l:
+		let mut at = d.Caret
+		for _ in 0..l.N {
+			let s = RuneBefore(d, at)
+			if s == 0 {
+				break
+			}
+			at = at - s
+		}
+		at
+	case Right as r:
+		let mut at = d.Caret
+		for _ in 0..r.N {
+			let s = RuneAfter(d, at)
+			if s == 0 {
+				break
+			}
+			at = at + s
+		}
+		at
+	case Up as u:
+		ToLine(d, LineOf(d, d.Caret)-math.Clamp(u.N, 0, piece.Lines(d.Buf)))
+	case Down as w:
+		ToLine(d, LineOf(d, d.Caret)+math.Clamp(w.N, 0, piece.Lines(d.Buf)))
+	case Home:
+		LineStart(d, d.Caret)
+	case End:
+		LineEnd(d, d.Caret)
+	case Top:
+		0
+	case Bottom:
+		piece.Len(d.Buf)
+	case Goto as g:
+		Boundary(d, g.At)
+	case Type, Back, Del, Select, Find, Next, Replace, UndoIt, RedoIt, Escape, Save, Saved, Copy, Cut:
+		d.Caret
+	}
+}
+
+// ToLine is the caret on line n (clamped to the text's lines), at the
+// caret's column or the line's end when the line is shorter.
+func ToLine(d Doc, n int) int {
+	let line = math.Clamp(n, 1, piece.Lines(d.Buf))
+	let start = piece.LineStart(d.Buf, line)
+	Forward(d, start, Column(d, d.Caret), piece.LineEnd(d.Buf, line))
+}
+
+// FirstFrom is the offset of the first match of query at or after from,
+// else the first match in the text, else from. The empty query matches
+// nothing. It searches the piece table in place (piece.Index).
+func FirstFrom(d Doc, query string, from int) int {
+	if query == "" {
+		return from
+	}
+	let i = piece.Index(d.Buf, query, from)
+	if i >= 0 {
+		return i
+	}
+	let j = piece.Index(d.Buf, query, 0)
+	if j >= 0 { j } else { from }
+}
+
+// lastRune is the size of text's last rune, or 1.
+func lastRune(text string) int {
+	for s in 1..5 {
+		if s <= text.Len() {
+			let part = strings.Slice(text, text.Len()-s, text.Len())
+			if utf8.ValidString(part) && utf8.DecodeRuneInString(part).Size == s {
+				return s
+			}
+		}
+	}
+	1
+}

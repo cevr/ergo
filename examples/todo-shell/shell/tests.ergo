@@ -1,0 +1,25 @@
+// The shell's test drives Run with a scripted io.Input and records what it
+// writes with an io.Recorder, with no host. The recorded cases (cases/)
+// run the program without a terminal; this test binds one.
+
+import io
+import strings
+
+// terminal is a Stdout provider that is a terminal, so Run shows its
+// prompts; it keeps what is written in a Recorder.
+type terminal { out io.Recorder } implements io.Stdout
+
+func Print(t terminal, text string) { t.out.Print(text) }
+
+func Println(t terminal, line string) { t.out.Println(line) }
+
+func IsTerminal(_ terminal) bool { true }
+
+test PromptsFollowTheMode {
+	let out = io.NewRecorder()
+	with context { io.Stdin: io.Input{Text: "note n\nline\n.\nclear\ny\n"}, io.Console: out, io.Stdout: terminal{out: out} } {
+		let _ = Run()
+	}
+	let prompts = strings.Count(out.Text(), "todo> ")
+	assert prompts == 3 && strings.Count(out.Text(), "note| ") == 2 && strings.Count(out.Text(), "y/n> ") == 1
+}

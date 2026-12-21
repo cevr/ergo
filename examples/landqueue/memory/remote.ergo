@@ -1,0 +1,103 @@
+// The remote and the merge check in memory, over a Git's refs and
+// workspaces: Remote reads and moves each remote's main as a ref of the
+// DAG, only by a compare-and-swap push; ScriptedCheck answers from a
+// script of failed lines per candidate.
+
+import landqueue/queue
+import option
+import sync
+
+// Remote is queue.Remote over a Git's refs: the hub's main is
+// refs/heads/main, another remote's refs/remotes/<remote>/main, and a
+// remote with no such ref reads start ("" none). A remote told to refuse
+// fails every push from its main GitFailed (a hook, a lost connection).
+type Remote { w sync.Ref[world], hub string, start string, refusing sync.Ref[string] } implements queue.Remote
+
+// NewRemote is the remotes of g's refs, hub naming the hub itself.
+func NewRemote(g Git, hub string, start string) Remote {
+	Remote{w: g.w, hub: hub, start: start, refusing: sync.NewRef("")}
+}
+
+// RefusePushes makes every push from main fail GitFailed with why.
+func RefusePushes(r Remote, why string) { r.refusing.Set(why) }
+
+// MainRef is the ref that holds remote's main.
+func MainRef(r Remote, remote string) string {
+	if remote == r.hub { "refs/heads/main" } else { "refs/remotes/" + remote + "/main" }
+}
+
+// Main is the remote's main.
+func Main(r Remote, remote string) string fails queue.GitFailed {
+	let m = match r.w.Get().refs.Get(MainRef(r, remote)) {
+	case option.Some[string] as s:
+		s.Value
+	case option.None:
+		r.start
+	}
+	if m == "" {
+		return queue.GitFailed{Reason: remote + " has no refs/heads/main"}
+	}
+	m
+}
+
+// Push moves the remote's main from old to new: a main not at old is
+// refused and kept.
+func Push(r Remote, remote string, old string, new string) fails queue.PushRefused | queue.GitFailed {
+	let at = try Main(r, remote)
+	if at != old {
+		return queue.PushRefused{Remote: remote, Want: old, Got: at}
+	}
+	if r.refusing.Get() != "" {
+		return queue.GitFailed{Reason: r.refusing.Get()}
+	}
+	if new == "" {
+		return queue.GitFailed{Reason: "no commit to push"}
+	}
+	let w = r.w.Get()
+	if !hasCommit(w, r.hub, new) {
+		return queue.GitFailed{Reason: "fatal: bad revision " + new}
+	}
+	let mut refs = w.refs
+	refs[MainRef(r, remote)] = new
+	r.w.Set(world{commits: w.commits, refs: refs, lanes: w.lanes, seed: w.seed, copies: w.copies})
+}
+
+// Checked is a check the memory check ran: its candidate and its end.
+type Checked { Candidate string, End queue.CheckEnd }
+
+// ScriptedCheck is queue.MergeCheck over a Git's workspaces (a lane is
+// named by its folder /lanes/<name> or its name): a lane the DAG does not
+// have, or one not at the candidate, fails; else the candidate's scripted
+// failed lines (others for a candidate the script lacks).
+type ScriptedCheck { w sync.Ref[world], failed Map[string, []string], others []string, ran sync.Ref[[]Checked] } implements queue.MergeCheck
+
+// NewCheck is the check of g's workspaces by the script failed.
+func NewCheck(g Git, failed Map[string, []string], others []string) ScriptedCheck {
+	ScriptedCheck{w: g.w, failed: failed, others: others, ran: sync.NewRef([]Checked{})}
+}
+
+// Check is the candidate's end in lane.
+func Check(c ScriptedCheck, lane string, candidate string) queue.CheckEnd {
+	let end = queue.CheckEnd{Failed: scriptedEnd(c, lane, candidate)}
+	c.ran.Set(c.ran.Get().Append(Checked{Candidate: candidate, End: end}))
+	end
+}
+
+func scriptedEnd(c ScriptedCheck, lane string, candidate string) []string {
+	let l = laneOf(c.w.Get(), lane) catch {
+	case queue.GitFailed as f:
+		return []string{"the check cannot run: " + f.Reason}
+	}
+	if l.Head != candidate && !(l.Pending == candidate && l.Clean) {
+		return []string{"the workspace " + lane + " is at " + l.Head + ", not " + candidate}
+	}
+	match c.failed.Get(candidate) {
+	case option.Some[[]string] as f:
+		f.Value
+	case option.None:
+		c.others
+	}
+}
+
+// Checks is every check the memory check ran, in order.
+func Checks(c ScriptedCheck) []Checked { c.ran.Get() }

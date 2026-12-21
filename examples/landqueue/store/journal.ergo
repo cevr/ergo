@@ -1,0 +1,285 @@
+import filepath
+import fs
+import fstest
+import json
+import landqueue/queue
+import option
+import os
+import strings
+
+// StoreKey is the key of the store's lock: every write takes its token.
+let StoreKey = "store"
+
+// LogName is the journal: one JSON line per write, each the write's kind
+// and the whole snapshot after it, appended under the store's lock.
+let LogName = "events.jsonl"
+
+// SnapshotName is the snapshot after the last write, replaced atomically
+// (fs.Writes.WriteFile writes a temporary file and renames it), for a
+// reader that wants the state without the history.
+let SnapshotName = "snapshot.json"
+
+// ResultsName is the queue's results.txt.
+let ResultsName = "results.txt"
+
+// Entry is one line of the journal.
+type Entry { Write queue.StoreWrite, Snapshot queue.Snapshot }
+
+// Journal is queue.Store in dir: the journal is the store's truth, Load
+// replays it, and every write needs a token lock holds for StoreKey.
+type Journal { files fs.Files, writes fs.Writes, dir string, lock Lock } implements queue.Store
+
+// Open is the store in dir, its writes checked against lock.
+func Open(files fs.Files, writes fs.Writes, dir string, lock Lock) Journal {
+	Journal{files: files, writes: writes, dir: dir, lock: lock}
+}
+
+func entryCodec() json.Codec[Entry] { json.Codec[Entry]{MaxBytes: 0, MaxDepth: 0} }
+
+// EntryLine is the journal line of a write, with its newline.
+func EntryLine(w queue.StoreWrite, s queue.Snapshot) string { json.Encode(entryCodec(), Entry{Write: w, Snapshot: s}) + "\n" }
+
+// Load is the snapshot of the journal's last whole line (ReadLog).
+func Load(j Journal) queue.Snapshot fails queue.StoreFailed { try ReadLog(j.files, j.dir) }
+
+// ReadLog replays the journal in dir. No journal is a queue that never
+// ran (queue.Fresh); a last line with no newline is a crash in its append
+// and is dropped; any other line that does not parse, or a journal that
+// cannot be read, fails StoreFailed: never a snapshot that forgets.
+func ReadLog(files fs.Files, dir string) queue.Snapshot fails queue.StoreFailed {
+	let path = filepath.Join([]string{dir, LogName})
+	let text = files.ReadFile(path) catch {
+	case fs.NotFound:
+		return queue.Fresh()
+	case fs.Denied:
+		return queue.StoreFailed{Reason: "\(path): permission denied"}
+	case fs.Failed as f:
+		return queue.StoreFailed{Reason: "\(path): \(f.Reason)"}
+	}
+	let lines = strings.Split(text, "\n")
+	let mut last = queue.Fresh()
+	for i, line in lines {
+		if i == lines.Len()-1 {
+			break
+		}
+		let e = json.Decode(entryCodec(), line) catch {
+		case _:
+			return queue.StoreFailed{Reason: "\(path): line \(i + 1) is not a journal entry"}
+		}
+		last = e.Snapshot
+	}
+	last
+}
+
+// Write appends the write's line to the journal and replaces the
+// snapshot, when the caller holds the store's lock.
+func Write(j Journal, token queue.LockToken, w queue.StoreWrite, s queue.Snapshot) fails queue.Unlocked | queue.StoreFailed {
+	try held(j, token)
+	try appendWhole(j, filepath.Join([]string{j.dir, LogName}), EntryLine(w, s))
+	let path = filepath.Join([]string{j.dir, SnapshotName})
+	j.writes.WriteFile(path, json.Encode(json.Codec[queue.Snapshot]{MaxBytes: 0, MaxDepth: 0}, s)+"\n") catch {
+	case fs.NotFound:
+		return failed(path, "its folder is not there")
+	case fs.Denied:
+		return failed(path, "permission denied")
+	case fs.Failed as f:
+		return failed(path, f.Reason)
+	}
+}
+
+// AppendResult appends line to results.txt, when the caller holds the
+// store's lock.
+func AppendResult(j Journal, token queue.LockToken, line string) fails queue.Unlocked | queue.StoreFailed {
+	try held(j, token)
+	try appendWhole(j, filepath.Join([]string{j.dir, ResultsName}), line+"\n")
+}
+
+func held(j Journal, token queue.LockToken) fails queue.Unlocked {
+	if token.Key != StoreKey || !Holds(j.lock, token) {
+		return queue.Unlocked
+	}
+}
+
+// appendWhole appends text, a whole line, to path, first cutting a torn
+// last line a crash left, so the line never joins a partial one.
+func appendWhole(j Journal, path string, text string) fails queue.StoreFailed {
+	let old = j.files.ReadFile(path) catch {
+	case fs.NotFound:
+		""
+	case fs.Denied:
+		return failed(path, "permission denied")
+	case fs.Failed as f:
+		return failed(path, f.Reason)
+	}
+	if old != "" && !strings.HasSuffix(old, "\n") {
+		let cut = strings.LastIndex(old, "\n")
+		j.writes.WriteFile(path, strings.Slice(old, 0, cut+1)) catch {
+		case fs.NotFound:
+			return failed(path, "its folder is not there")
+		case fs.Denied:
+			return failed(path, "permission denied")
+		case fs.Failed as f:
+			return failed(path, f.Reason)
+		}
+	}
+	j.writes.AppendFile(path, text) catch {
+	case fs.NotFound:
+		return failed(path, "its folder is not there")
+	case fs.Denied:
+		return failed(path, "permission denied")
+	case fs.Failed as f:
+		return failed(path, f.Reason)
+	}
+}
+
+func failed(path string, reason string) queue.StoreFailed { queue.StoreFailed{Reason: "\(path): \(reason)"} }
+
+// LoadIsTheLastWholeLineOrFails: no journal is the fresh queue; the
+// journal of whole lines is its last line's snapshot, with a torn last
+// line (any prefix of one more, no newline) dropped; a whole line that is
+// not an entry, or a journal that cannot be read (a folder in its place),
+// fails StoreFailed.
+law LoadIsTheLastWholeLineOrFails(snaps []queue.Snapshot, torn queue.Snapshot, cut int, junk string) {
+	let disk = fstest.NewMemory()
+	disk.MkdirAll("/q") catch {
+	case _:
+		return false
+	}
+	disk.MkdirAll("/bad") catch {
+	case _:
+		return false
+	}
+	let none = ReadLog(disk, "/q") catch {
+	case queue.StoreFailed:
+		return false
+	}
+	let mut text = ""
+	let mut want = queue.Fresh()
+	for s in snaps {
+		text = text + EntryLine(queue.WriteIntake, s)
+		want = s
+	}
+	let line = EntryLine(queue.WriteIntake, torn)
+	let n = ((cut % line.Len()) + line.Len()) % line.Len()
+	disk.WriteFile("/q/"+LogName, text+strings.Slice(line, 0, n)) catch {
+	case _:
+		return false
+	}
+	let got = ReadLog(disk, "/q") catch {
+	case queue.StoreFailed:
+		return false
+	}
+	disk.WriteFile("/bad/"+LogName, text+"{"+junk+"\n") catch {
+	case _:
+		return false
+	}
+	let bad = loadFails(disk, "/bad")
+	disk.MkdirAll("/dir/" + LogName) catch {
+	case _:
+		return false
+	}
+	none == queue.Fresh() && got == want && bad && loadFails(disk, "/dir")
+}
+
+func loadFails(files fs.Files, dir string) bool {
+	ReadLog(files, dir) catch {
+	case queue.StoreFailed:
+		return true
+	}
+	false
+}
+
+// hostStoreCheck is the verdict of a locked round of the store on the
+// host's disk, in a folder of the case's own (onHost).
+type hostStoreCheck {
+	LockedRoundKept() bool,
+
+	// StoreWritesOnlyUnderItsLock: a write needs the token of the store's
+	// lock, which one holder holds at a time, and Load reads back what a
+	// locked write wrote, after a crash tore a line too.
+	law StoreWritesOnlyUnderItsLock() {
+		hostStoreCheck.LockedRoundKept()
+	},
+}
+
+// roundVerdict is a round's verdict; kept is a function so the law runs
+// only on the verdict onHost computes, never on a drawn one.
+type roundVerdict { kept func() bool } implements hostStoreCheck
+
+func LockedRoundKept(v roundVerdict) bool { v.kept() }
+
+// onHost is the store's providers on the host's disk, in a folder of the
+// case's own: queue.Lock's and queue.Store's laws run on them.
+let onHost = context needs os.TestAmbient {
+	hostStoreCheck: roundOn(fs.NewTestHost()),
+	queue.Lock:     NewLock(fs.NewTestHost(), ".", "lq"),
+	queue.Store:    Open(fs.NewTestHost(), fs.NewTestHost(), ".", NewLock(fs.NewTestHost(), ".", "lq")),
+}
+
+func roundOn(host fs.Host) roundVerdict {
+	let kept = lockedRound(host)
+	roundVerdict{kept: func() bool { kept }}
+}
+
+func lockedRound(host fs.Host) bool {
+	let lock = NewLock(host, ".", "lq")
+	let j = Open(host, host, ".", lock)
+	let s = queue.Apply(queue.Fresh(), queue.HoldMoved{Hold: queue.HoldSet})
+	let forged = queue.LockToken{Key: StoreKey, Holder: "lq"}
+	let before = unlocked(j, forged, s)
+	let got = Acquire(lock, StoreKey, 0s) catch {
+	case queue.GitFailed:
+		return false
+	}
+	let token = match got {
+	case option.Some[queue.LockToken] as t:
+		t.Value
+	case option.None:
+		return false
+	}
+	let again = Acquire(lock, StoreKey, 0s) catch {
+	case queue.GitFailed:
+		return false
+	}
+	j.Write(token, queue.WriteDequeue, s) catch {
+	case queue.Unlocked | queue.StoreFailed:
+		return false
+	}
+	j.AppendResult(token, "00:00Z QUEUE STARTED") catch {
+	case queue.Unlocked | queue.StoreFailed:
+		return false
+	}
+	host.AppendFile(LogName, "{\"write\":{\"_ta") catch {
+	case fs.NotFound | fs.Denied | fs.Failed:
+		return false
+	}
+	j.Write(token, queue.WriteDequeue, s) catch {
+	case queue.Unlocked | queue.StoreFailed:
+		return false
+	}
+	let loaded = j.Load() catch {
+	case queue.StoreFailed:
+		return false
+	}
+	let results = host.ReadFile(ResultsName) catch {
+	case fs.NotFound | fs.Denied | fs.Failed:
+		return false
+	}
+	Release(lock, token)
+	let after = unlocked(j, token, queue.Fresh())
+	let kept = j.Load() catch {
+	case queue.StoreFailed:
+		return false
+	}
+	before && again == option.None && loaded == s && results == "00:00Z QUEUE STARTED\n" && after && kept == s
+}
+
+func unlocked(j Journal, token queue.LockToken, s queue.Snapshot) bool {
+	j.Write(token, queue.WriteIntake, s) catch {
+	case queue.Unlocked:
+		return true
+	case queue.StoreFailed:
+		return false
+	}
+	false
+}

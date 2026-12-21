@@ -1,0 +1,473 @@
+// The package scopes is the design model of the native runtime's frame
+// scopes (compiler/nativert/scope.c, NB-5A r3) over its scheduler and
+// reactor (models/sched), checked by `ergo test models/scopes`. The rule
+// it holds is the Go route's (runtime/v1 task.go Scope, runtime/rt
+// handle.go and tasks.go), which a lowered program must keep:
+//
+//   - A frame scope's entries (the tasks it owns and its exit actions) are
+//     one list; the scope's end releases them last registered first: a
+//     task entry is stopped and drained (Close: Interrupt, then an
+//     uninterruptible join), an exit action runs once. The scope is
+//     closed when the list is empty (Scope.close, Scope.release).
+//   - A fork onto a scope that has ended is refused (task.Go: "the frame
+//     that would own this task has returned", law R9).
+//   - A stop of a task reaches every task below it (rt Task.interrupt
+//     walks its children); a child forked by a stopped task starts
+//     stopped. A task blocked in the ring is woken by the reactor's cancel
+//     (the I1 path of models/sched IoDesign) and unwinds.
+//   - Join all (rt MapSpan, tasks.Transform): the first exit that is not a
+//     success it sees ends the join; every child still running is stopped
+//     and all are drained; that exit is the result. All successes: the
+//     values. A stop of the joining task stops and drains every child.
+//
+// Scope: four tasks. The root R forks C1 (entry 1), registers the exit
+// action E (entry 10), forks C2 (entry 2) and ends its body. C1 forks G
+// into its own scope, then waits on an operation in the ring; G waits on
+// one too; C2 fails at once with a typed failure, or waits on an
+// operation. The ring
+// completes an operation when it likes (Kernel, no fairness: an idle
+// socket never completes) and cancels a stopped task's operation (Cancel,
+// weakly fair). A stop of the root comes from outside, at any time, or
+// never (StopRoot). Each task's step and each edge of a stop's cascade is
+// one signal.
+//
+// Laws of the design (machine Design: the root's end closes its scope;
+// machine JoinAll: the root joins C1 and C2 first):
+//   - NoOutlive (always): no task outlives its scope: a closed scope's
+//     tasks have ended.
+//   - FinalizerOnce (always): the exit action runs at most once, exactly
+//     once by the time the scope closes, after C2 (registered after it)
+//     was released and before C1 (registered before it) was.
+//   - Closes (leadsto): a body that ended leads to its scope closing.
+//   - CancelReaches (leadsto): a stop of the root leads to every task
+//     ending, the ones blocked in the ring included.
+//   - FirstFailureWins (always, JoinAll): the join's result is the first
+//     exit that was not a success, in the order the children ended, or a
+//     success.
+//   - JoinEnds (leadsto, JoinAll): a child's failure leads to the join's
+//     end: the join stops the other child, which may wait in the ring for
+//     good, and drains it.
+// The faults:
+//   - ForkDuringClose: a fork is admitted on a closing scope; C2 starts
+//     after the list was released and outlives it (Breaks).
+//   - FinalizerTwice: the release runs the exit action without taking its
+//     entry out of the list first, so it runs again (Breaks).
+//   - CancelLost: a stop marks a task blocked in the ring and sends no
+//     cancel, so it is never woken (Starves).
+
+// Task states.
+let NotStarted = 0
+let Runnable = 1
+let ParkedIo = 2
+let Ended = 3
+
+// Outcomes.
+let NoOut = 0
+let Done = 1
+let Failed = 2
+let Stopped = 3
+
+// The exit action's entry.
+let ExitAction = 10
+
+// Faults.
+let NoFault = 0
+let ForkDuringCloseFault = 1
+let FinalizerTwiceFault = 2
+let CancelLostFault = 3
+
+type Tid = R{} | C1{} | C2{} | G{}
+type Sig = Run{T Tid, Fail bool} | Kernel{T Tid, Fail bool} | Cancel{T Tid} | Cascade{T Tid} | StopRoot{} | LateFork{}
+
+type World {
+	PC       []int,
+	St       []int,
+	Stop     []bool,
+	Pend     []int,
+	Out      []int,
+	Op       []bool,
+	KFail    []bool,
+	Ent      [][]int,
+	Rel      []int,
+	Released []bool,
+	Closing  []bool,
+	Closed   []bool,
+	Fin      int,
+	Bad      bool,
+	Join     bool,
+	Joined   bool,
+	Order    []int,
+	Result   int,
+}
+
+func start(join bool) World {
+	World{
+		PC:       []int{0, 0, 0, 0}, St: []int{Runnable, NotStarted, NotStarted, NotStarted},
+		Stop:     []bool{false, false, false, false}, Pend: []int{NoOut, NoOut, NoOut, NoOut}, Out: []int{NoOut, NoOut, NoOut, NoOut},
+		Op:       []bool{false, false, false, false}, KFail: []bool{false, false, false, false},
+		Ent:      [][]int{[]int{}, []int{}, []int{}, []int{}}, Rel: []int{-1, -1, -1, -1},
+		Released: []bool{false, false, false, false}, Closing: []bool{false, false, false, false}, Closed: []bool{false, false, false, false},
+		Fin:      0, Bad: false, Join: join, Joined: false, Order: []int{}, Result: NoOut,
+	}
+}
+
+func first() World  { start(false) }
+func joined() World { start(true) }
+
+func tix(t Tid) int {
+	match t {
+	case R:
+		0
+	case C1:
+		1
+	case C2:
+		2
+	case G:
+		3
+	}
+}
+
+func parent(t int) int {
+	if t == 0 {
+		return -1
+	}
+	if t == 3 {
+		return 1
+	}
+	0
+}
+
+func setI(xs []int, i int, v int) []int {
+	let mut out = []int{}
+	for j, x in xs {
+		out = out.Append(if j == i { v } else { x })
+	}
+	out
+}
+
+func setB(xs []bool, i int, v bool) []bool {
+	let mut out = []bool{}
+	for j, x in xs {
+		out = out.Append(if j == i { v } else { x })
+	}
+	out
+}
+
+func setL(ls [][]int, i int, l []int) [][]int {
+	let mut out = [][]int{}
+	for j, x in ls {
+		out = out.Append(if j == i { l } else { x })
+	}
+	out
+}
+
+func dropLast(xs []int) []int {
+	let mut out = []int{}
+	for j, x in xs {
+		if j < len(xs)-1 {
+			out = out.Append(x)
+		}
+	}
+	out
+}
+
+func without(xs []int, v int) []int {
+	let mut out = []int{}
+	for x in xs {
+		if x != v {
+			out = out.Append(x)
+		}
+	}
+	out
+}
+
+// fork starts child c on scope p's list: it starts stopped when its
+// parent is stopped (rt spawn under the parent's lock).
+func fork(w World, p int, c int) World {
+	World{..w, St: setI(w.St, c, Runnable), Stop: setB(w.Stop, c, w.Stop[p]), Ent: setL(w.Ent, p, w.Ent[p].Append(c))}
+}
+
+// park waits task t on an operation in its worker's ring.
+func park(w World, t int) World {
+	World{..w, St: setI(w.St, t, ParkedIo), Op: setB(w.Op, t, true), PC: setI(w.PC, t, w.PC[t]+1)}
+}
+
+// woken is the outcome of t after its operation: the stop it unwinds by,
+// or the operation's own.
+func woken(w World, t int) int {
+	if w.Stop[t] {
+		return Stopped
+	}
+	if w.KFail[t] {
+		return Failed
+	}
+	Done
+}
+
+// closing ends t's body with the outcome o: its scope's end begins.
+func closing(w World, t int, o int) World {
+	World{..w, Pend: setI(w.Pend, t, o), Closing: setB(w.Closing, t, true)}
+}
+
+// release is one step of scope t's end (Scope.release): it waits for the
+// task it is draining, takes the last entry, stops a task entry and runs
+// the exit action; with no entry left the scope is closed and t ends
+// (stop wins over a value: Exit causes 5).
+func release(fault int, w World, t int) Option[World] {
+	let r = w.Rel[t]
+	if r >= 0 {
+		if w.St[r] != Ended {
+			return None
+		}
+		return Some[World]{Value: World{..w, Rel: setI(w.Rel, t, -1)}}
+	}
+	let es = w.Ent[t]
+	if len(es) == 0 {
+		let o = if w.Stop[t] && w.Pend[t] == Done { Stopped } else { w.Pend[t] }
+		return Some[World]{Value: World{..w, Closed: setB(w.Closed, t, true), St: setI(w.St, t, Ended), Out: setI(w.Out, t, o), Order: w.Order.Append(t)}}
+	}
+	let e = es[len(es)-1]
+	let keep = fault == FinalizerTwiceFault && e == ExitAction
+	let w1 = if keep { w } else { World{..w, Ent: setL(w.Ent, t, dropLast(es))} }
+	if e == ExitAction {
+		let late = w.Released[1] || (w.St[2] != Ended && w.St[2] != NotStarted)
+		return Some[World]{Value: World{..w1, Fin: w1.Fin + 1, Bad: w1.Bad || late}}
+	}
+	Some[World]{Value: World{..w1, Rel: setI(w1.Rel, t, e), Stop: setB(w1.Stop, e, true), Released: setB(w1.Released, e, true)}}
+}
+
+// firstOut is the first exit among C1 and C2, in the order they ended,
+// that is not a success, or Done.
+func firstOut(w World) int {
+	for t in w.Order {
+		if (t == 1 || t == 2) && w.Out[t] != Done {
+			return w.Out[t]
+		}
+	}
+	Done
+}
+
+func childEnded(w World, t int) bool { w.St[t] == Ended }
+
+// joinStep is the root joining C1 and C2 (rt MapSpan): a stop of the
+// root or a child's exit that is not a success stops the other child;
+// with both ended the join has its result.
+func joinStep(w World) Option[World] {
+	if childEnded(w, 1) && childEnded(w, 2) {
+		let res = if w.Stop[0] { Stopped } else { firstOut(w) }
+		return Some[World]{Value: World{..w, Joined: true, Result: res, PC: setI(w.PC, 0, 5), Ent: setL(w.Ent, 0, without(without(w.Ent[0], 1), 2))}}
+	}
+	let bad1 = childEnded(w, 1) && w.Out[1] != Done
+	let bad2 = childEnded(w, 2) && w.Out[2] != Done
+	if (w.Stop[0] || bad1 || bad2) && !(w.Stop[1] && w.Stop[2]) {
+		return Some[World]{Value: World{..w, Stop: setB(setB(w.Stop, 1, true), 2, true)}}
+	}
+	None
+}
+
+func runRoot(fault int, w World) Option[World] {
+	let pc = w.PC[0]
+	if w.Closing[0] {
+		return release(fault, w, 0)
+	}
+	if pc == 0 {
+		return Some[World]{Value: World{..fork(w, 0, 1), PC: setI(w.PC, 0, 1)}}
+	}
+	if pc == 1 {
+		return Some[World]{Value: World{..w, Ent: setL(w.Ent, 0, w.Ent[0].Append(ExitAction)), PC: setI(w.PC, 0, 2)}}
+	}
+	if pc == 2 {
+		if fault == ForkDuringCloseFault {
+			// The fork comes later (LateFork), while the scope closes.
+			return Some[World]{Value: World{..w, PC: setI(w.PC, 0, 3)}}
+		}
+		return Some[World]{Value: World{..fork(w, 0, 2), PC: setI(w.PC, 0, 3)}}
+	}
+	if pc == 3 && w.Join {
+		return Some[World]{Value: World{..w, PC: setI(w.PC, 0, 4)}}
+	}
+	if pc == 4 {
+		return joinStep(w)
+	}
+	Some[World]{Value: closing(World{..w, PC: setI(w.PC, 0, 6)}, 0, Done)}
+}
+
+func runTask(fault int, w World, t int, fail bool) Option[World] {
+	if w.St[t] != Runnable {
+		return None
+	}
+	if t == 0 {
+		return runRoot(fault, w)
+	}
+	if w.Closing[t] {
+		return release(fault, w, t)
+	}
+	let pc = w.PC[t]
+	if t == 1 && pc == 0 {
+		return Some[World]{Value: World{..fork(w, 1, 3), PC: setI(w.PC, 1, 1)}}
+	}
+	if (t == 1 && pc == 1) || (t == 3 && pc == 0) {
+		// An operation starts only unstopped (sched.c wait_op).
+		if w.Stop[t] {
+			return Some[World]{Value: closing(w, t, Stopped)}
+		}
+		return Some[World]{Value: park(w, t)}
+	}
+	if t == 2 && pc == 0 {
+		// C2 fails at once, or waits on an operation.
+		if w.Stop[t] || fail {
+			return Some[World]{Value: closing(w, t, if w.Stop[t] { Stopped } else { Failed })}
+		}
+		return Some[World]{Value: park(w, t)}
+	}
+	Some[World]{Value: closing(w, t, woken(w, t))}
+}
+
+func next(fault int, w World, e Sig) Option[World] {
+	match e {
+	case Run as x:
+		runTask(fault, w, tix(x.T), x.Fail)
+	case Kernel as x:
+		let t = tix(x.T)
+		if w.St[t] != ParkedIo || !w.Op[t] {
+			return None
+		}
+		Some[World]{Value: World{..w, St: setI(w.St, t, Runnable), Op: setB(w.Op, t, false), KFail: setB(w.KFail, t, x.Fail)}}
+	case Cancel as x:
+		let t = tix(x.T)
+		if fault == CancelLostFault || w.St[t] != ParkedIo || !w.Op[t] || !w.Stop[t] {
+			return None
+		}
+		Some[World]{Value: World{..w, St: setI(w.St, t, Runnable), Op: setB(w.Op, t, false), KFail: setB(w.KFail, t, false)}}
+	case Cascade as x:
+		let t = tix(x.T)
+		let p = parent(t)
+		if p < 0 || !w.Stop[p] || w.Stop[t] || w.St[t] == Ended || w.St[t] == NotStarted {
+			return None
+		}
+		Some[World]{Value: World{..w, Stop: setB(w.Stop, t, true)}}
+	case StopRoot:
+		if w.Stop[0] {
+			return None
+		}
+		Some[World]{Value: World{..w, Stop: setB(w.Stop, 0, true)}}
+	case LateFork:
+		if fault != ForkDuringCloseFault || !w.Closing[0] || w.St[2] != NotStarted {
+			return None
+		}
+		Some[World]{Value: fork(w, 0, 2)}
+	}
+}
+
+func stepWith(fault int, w World, e Sig) Decision[World, string] {
+	match next(fault, w, e) {
+	case Some as s:
+		Enter{s.Value}
+	case None:
+		Ignore
+	}
+}
+
+func design(w World, e Sig) Decision[World, string]          { stepWith(NoFault, w, e) }
+func forkDuringClose(w World, e Sig) Decision[World, string] { stepWith(ForkDuringCloseFault, w, e) }
+func finalizerTwice(w World, e Sig) Decision[World, string]  { stepWith(FinalizerTwiceFault, w, e) }
+func cancelLost(w World, e Sig) Decision[World, string]      { stepWith(CancelLostFault, w, e) }
+
+func outlives(w World) bool {
+	for c in 1..4 {
+		let p = parent(c)
+		if w.Closed[p] && w.St[c] != Ended && w.St[c] != NotStarted {
+			return true
+		}
+	}
+	false
+}
+
+func noOutlive(w World) bool { !outlives(w) }
+
+func finalizerOnce(w World) bool { w.Fin <= 1 && !w.Bad && (!w.Closed[0] || w.Fin == 1) }
+
+func twice(w World) bool { w.Fin >= 2 }
+
+func bodyDone(w World) bool   { w.PC[0] >= 3 }
+func rootClosed(w World) bool { w.Closed[0] }
+
+func rootStopped(w World) bool { w.Stop[0] }
+
+func allEnded(w World) bool {
+	for s in w.St {
+		if s != Ended {
+			return false
+		}
+	}
+	true
+}
+
+// firstFailureWins: an unstopped join's result is the first exit that
+// was not a success.
+func firstFailureWins(w World) bool { !w.Joined || w.Stop[0] || w.Result == firstOut(w) }
+
+// childFailed: a child of the join ended with a typed failure; the join
+// then stops the other, which may wait in the ring for good.
+func childFailed(w World) bool {
+	w.Join && ((w.St[1] == Ended && w.Out[1] == Failed) || (w.St[2] == Ended && w.Out[2] == Failed))
+}
+
+func rootJoined(w World) bool { w.Joined }
+
+type Design machine[World, Sig] {
+	initial: first(),
+	step:    design,
+	fair weak Run,
+	fair weak Cancel,
+	fair weak Cascade,
+
+	law NoOutlive always noOutlive,
+	law FinalizerOnce always finalizerOnce,
+	law Closes leadsto bodyDone rootClosed,
+	law CancelReaches leadsto rootStopped allEnded,
+}
+
+type JoinAll machine[World, Sig] {
+	initial: joined(),
+	step:    design,
+	fair weak Run,
+	fair weak Cancel,
+	fair weak Cascade,
+
+	law NoOutlive always noOutlive,
+	law FinalizerOnce always finalizerOnce,
+	law FirstFailureWins always firstFailureWins,
+	law JoinEnds leadsto childFailed rootJoined,
+	law CancelReaches leadsto rootStopped allEnded,
+}
+
+type ForkDuringClose machine[World, Sig] {
+	initial: first(),
+	step:    forkDuringClose,
+	fair weak Run,
+	fair weak Cancel,
+	fair weak Cascade,
+
+	law Breaks sometimes outlives,
+}
+
+type FinalizerTwice machine[World, Sig] {
+	initial: first(),
+	step:    finalizerTwice,
+	fair weak Run,
+	fair weak Cancel,
+	fair weak Cascade,
+
+	law Breaks sometimes twice,
+}
+
+type CancelLost machine[World, Sig] {
+	initial: first(),
+	step:    cancelLost,
+	fair weak Run,
+	fair weak Cancel,
+	fair weak Cascade,
+
+	law Starves never leadsto rootStopped allEnded,
+}

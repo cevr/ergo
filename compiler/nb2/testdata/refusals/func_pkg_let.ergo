@@ -1,0 +1,8 @@
+// func_pkg_let: a package-level let holding a function value.
+let local = 5
+
+let addLocal = func(x int) int { x + local }
+
+func Main(argc int) string {
+	"\(addLocal(argc))"
+}

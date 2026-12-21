@@ -1,0 +1,209 @@
+import github.com/cevr/ergo/modules/board/board
+import json
+import strings
+import sync
+
+// TraceSnapshot holds the recorded JSONL trace streams: the wait trace,
+// which conforms to models/eventlog.Design (explore.Conform, test
+// TestServeWaitConformsToTheEventLogModel), and the committed domain
+// events.
+type TraceSnapshot {
+	EventLogLines []string,
+	DomainLines   []string,
+}
+
+// TraceRecorder collects JSONL conformance observations in memory without
+// recording refused secrets.
+type TraceRecorder {
+	buf     sync.Ref[TraceSnapshot],
+	watches sync.Ref[[]lineWatch],
+}
+
+// lineWatch is a task waiting for the wait trace to hold lines lines.
+type lineWatch {
+	lines   int,
+	reached sync.Latch,
+}
+
+// NewTraceRecorder returns an empty TraceRecorder.
+func NewTraceRecorder() TraceRecorder {
+	TraceRecorder{
+		buf: sync.NewRef(TraceSnapshot{
+			EventLogLines: []string{},
+			DomainLines:   []string{},
+		}),
+		watches: sync.NewRef([]lineWatch{}),
+	}
+}
+
+// AwaitEventLogLines returns once r's wait trace holds at least n lines,
+// waiting on the record of the line that reaches n (no poll).
+func AwaitEventLogLines(r TraceRecorder, n int) {
+	let reached = sync.NewLatch()
+	r.watches.Update(func(ws []lineWatch) []lineWatch { ws.Append(lineWatch{lines: n, reached: reached}) })
+	openReached(r)
+	sync.Await(reached)
+}
+
+// openReached opens and drops every watch whose count the trace holds.
+// Each record and each new watch calls it after its own write, so a watch
+// is never missed whichever of the two writes lands first.
+func openReached(r TraceRecorder) {
+	let have = EventLogLineCount(r)
+	let due = sync.Modify(r.watches, func(ws []lineWatch) ([]sync.Latch, []lineWatch) {
+		let mut open = []sync.Latch{}
+		let mut kept = []lineWatch{}
+		for w in ws {
+			if w.lines <= have {
+				open = open.Append(w.reached)
+			} else {
+				kept = kept.Append(w)
+			}
+		}
+		(open, kept)
+	})
+	for l in due {
+		let _ = sync.Open(l)
+	}
+}
+
+// Snapshot returns a copy of all recorded trace streams.
+func Snapshot(r TraceRecorder) TraceSnapshot { r.buf.Get() }
+
+// EventLogTrace returns the newline-terminated JSONL trace for models/eventlog.Design.
+func EventLogTrace(r TraceRecorder) string { joinLines(r.buf.Get().EventLogLines) }
+
+// EventLogLineCount returns the number of recorded eventlog conformance lines.
+func EventLogLineCount(r TraceRecorder) int { r.buf.Get().EventLogLines.Len() }
+
+func joinLines(lines []string) string {
+	if lines.Len() == 0 {
+		return ""
+	}
+	strings.Join(lines, "\n") + "\n"
+}
+
+func jsonString(s string) string {
+	json.Encode(json.Codec[string]{MaxBytes: 0, MaxDepth: 0}, s)
+}
+
+// RecordEventLogLine appends one JSONL observation line for `ergo conform --machine Design` on eventlog.
+func RecordEventLogLine(r TraceRecorder, line string) {
+	r.buf.Update(func(s TraceSnapshot) TraceSnapshot {
+		TraceSnapshot{..s, EventLogLines: s.EventLogLines.Append(line)}
+	})
+	openReached(r)
+}
+
+func payloadKindName(p board.EventPayload) string {
+	match p {
+	case board.BoardCreated:
+		"BoardCreated"
+	case board.BoardRenamed:
+		"BoardRenamed"
+	case board.BoardArchivedEvent:
+		"BoardArchivedEvent"
+	case board.ChannelCreated:
+		"ChannelCreated"
+	case board.MessagePosted:
+		"MessagePosted"
+	case board.MessageEdited:
+		"MessageEdited"
+	case board.MessageDeleted:
+		"MessageDeleted"
+	case board.ReactionChanged:
+		"ReactionChanged"
+	case board.LabelsChanged:
+		"LabelsChanged"
+	case board.PrincipalRegistered:
+		"PrincipalRegistered"
+	case board.PrincipalGone:
+		"PrincipalGone"
+	case board.ProfileSeen:
+		"ProfileSeen"
+	case board.GrantCreated:
+		"GrantCreated"
+	case board.GrantUpdated:
+		"GrantUpdated"
+	case board.GrantRevoked:
+		"GrantRevoked"
+	case board.AskOpened:
+		"AskOpened"
+	case board.AskAnsweredEvent:
+		"AskAnsweredEvent"
+	case board.AskWithdrawnEvent:
+		"AskWithdrawnEvent"
+	case board.AskExpiredEvent:
+		"AskExpiredEvent"
+	case board.TrustUpdated:
+		"TrustUpdated"
+	case board.TaskCreated:
+		"TaskCreated"
+	case board.TaskReadied:
+		"TaskReadied"
+	case board.TaskClaimedEvent:
+		"TaskClaimedEvent"
+	case board.TaskRenewed:
+		"TaskRenewed"
+	case board.TaskReleased:
+		"TaskReleased"
+	case board.TaskExpired:
+		"TaskExpired"
+	case board.TaskCompletedEvent:
+		"TaskCompletedEvent"
+	case board.TaskFailedEvent:
+		"TaskFailedEvent"
+	case board.TaskBlockedEvent:
+		"TaskBlockedEvent"
+	case board.TaskUnblocked:
+		"TaskUnblocked"
+	case board.TaskReopened:
+		"TaskReopened"
+	case board.TaskAssignedEvent:
+		"TaskAssignedEvent"
+	case board.TaskNeedsChanged:
+		"TaskNeedsChanged"
+	case board.TaskCanceledEvent:
+		"TaskCanceledEvent"
+	}
+}
+
+// RecordDomainEvent appends one committed board event to the domain trace stream.
+func RecordDomainEvent(r TraceRecorder, ev board.Event) {
+	let line = "{\"seq\":" + json.Encode(json.Codec[int]{MaxBytes: 0, MaxDepth: 0}, ev.Seq) +
+		",\"board\":" + jsonString(ev.Board) +
+		",\"kind\":" + jsonString(payloadKindName(ev.Payload)) +
+		",\"actor\":" + jsonString(ev.Actor) + "}"
+	r.buf.Update(func(s TraceSnapshot) TraceSnapshot {
+		TraceSnapshot{..s, DomainLines: s.DomainLines.Append(line)}
+	})
+}
+
+// FormatEventLogAppend formats an eventlog.Design Append observation line.
+func FormatEventLogAppend(matched bool) string {
+	let m = if matched { "true" } else { "false" }
+	"{\"signal\":\"Append\",\"args\":{\"m\":" + m + "}}"
+}
+
+// FormatEventLogScan formats an eventlog.Design Scan observation line.
+func FormatEventLogScan(cursor int, phase int) string {
+		"{\"signal\":\"Scan\",\"state\":{\"cursor\":" + json.Encode(json.Codec[int]{MaxBytes: 0, MaxDepth: 0}, cursor) +
+		",\"phase\":" + json.Encode(json.Codec[int]{MaxBytes: 0, MaxDepth: 0}, phase) + "}}"
+}
+
+// FormatEventLogRegister formats an eventlog.Design Register observation line.
+func FormatEventLogRegister(from int) string {
+	"{\"signal\":\"Register\",\"state\":{\"phase\":2,\"from\":" + json.Encode(json.Codec[int]{MaxBytes: 0, MaxDepth: 0}, from) + "}}"
+}
+
+// FormatEventLogNotify formats an eventlog.Design Notify observation line.
+func FormatEventLogNotify(cursor int, phase int) string {
+		"{\"signal\":\"Notify\",\"state\":{\"cursor\":" + json.Encode(json.Codec[int]{MaxBytes: 0, MaxDepth: 0}, cursor) +
+		",\"phase\":" + json.Encode(json.Codec[int]{MaxBytes: 0, MaxDepth: 0}, phase) + "}}"
+}
+
+// FormatEventLogTimeout formats an eventlog.Design Timeout observation line.
+func FormatEventLogTimeout(cursor int) string {
+		"{\"signal\":\"Timeout\",\"state\":{\"cursor\":" + json.Encode(json.Codec[int]{MaxBytes: 0, MaxDepth: 0}, cursor) +
+		",\"phase\":0,\"timedOut\":true}}"
+}

@@ -1,0 +1,1131 @@
+/* ergo_fs.c: the file system primitives std fs's host bodies are written
+   over on the native route (HOST-EXTERNS-NATIVE): a file's text, a path's
+   stat, a directory's names, and a path confined to a folder. Each answers
+   what the Go route's twin in runtime/v1 answers (host.go), so std's
+   one Ergo body (fs.ergo) makes the same NotFound, Denied or Failed of the
+   same errno on both routes; the errno's text is std's (os.ErrnoText).
+
+   ABI (compiler/nativert.Extern): a string is two words, its bytes'
+   address then its length; the results are a value and an errno word, 0
+   on success, returned through memory (System V sret) as the lowering
+   reads a multi-word result. A string or a slice result is a fresh
+   reference-counted block (ergo_rc_alloc) the caller owns; a []string's
+   elements each own one.
+
+   Freestanding: no libc; direct system calls (ergo_sys_fs.c). */
+
+#include "ergo_rt.h"
+
+enum {
+    HOST_BYTES = 0x5354u,
+    HOST_PATH_MAX = 4096,
+    H_EINTR = 4,
+    H_ENOTDIR = 20,
+    H_EINVAL = 22,
+    H_ENAMETOOLONG = 36,
+    H_AT_FDCWD = -100,
+    H_O_RDONLY_CLOEXEC = 02000000,
+    H_O_DIRECTORY = 0200000,
+    H_AT_SYMLINK_NOFOLLOW = 0x100,
+    H_S_IFMT = 0170000,
+    H_S_IFDIR = 0040000,
+    H_S_IFLNK = 0120000,
+    HOST_LINKS_MAX = 255
+};
+
+typedef struct ErgoHostText {
+    ErgoStr v;
+    int64_t err;
+} ErgoHostText;
+
+typedef struct ErgoHostNames {
+    ErgoSlice v;
+    int64_t err;
+} ErgoHostNames;
+
+typedef struct ErgoHostStat {
+    int64_t size;
+    int64_t mode;
+    int64_t dev;
+    int64_t ino;
+    int64_t err;
+} ErgoHostStat;
+
+typedef struct ErgoHostConfined {
+    ErgoStr v;
+    int64_t ok;
+} ErgoHostConfined;
+
+int64_t ergo_sys_openat(int32_t dirfd, const char *path, int32_t flags, uint32_t mode);
+int64_t ergo_sys_newfstatat(int32_t dirfd, const char *path, void *st, int32_t flags);
+int64_t ergo_sys_fstat(int32_t fd, void *st);
+int64_t ergo_sys_getdents64(int32_t fd, void *buf, size_t n);
+int64_t ergo_sys_readlinkat(int32_t dirfd, const char *path, char *buf, size_t n);
+int64_t ergo_sys_mkdirat(int32_t dirfd, const char *path, uint32_t mode);
+int64_t ergo_sys_unlinkat(int32_t dirfd, const char *path, int32_t flags);
+int64_t ergo_sys_renameat2(int32_t olddirfd, const char *oldpath, int32_t newdirfd, const char *newpath, uint32_t flags);
+int64_t ergo_sys_fchmodat(int32_t dirfd, const char *path, uint32_t mode);
+int64_t ergo_sys_fchmod(int32_t fd, uint32_t mode);
+int64_t ergo_sys_fsync(int32_t fd);
+int64_t ergo_sys_getrandom(void *buf, size_t n, uint32_t flags);
+
+uint8_t *ergo_host_block(int64_t cap);
+int64_t ergo_host_cpath(const uint8_t *p, int64_t n, char out[HOST_PATH_MAX]);
+ErgoStr ergo_host_text(const uint8_t *p, int64_t n);
+ErgoHostText ergo_fs_read_file(const uint8_t *p, int64_t n);
+ErgoHostStat ergo_fs_stat(const uint8_t *p, int64_t n);
+ErgoHostStat ergo_fs_lstat(const uint8_t *p, int64_t n);
+ErgoHostNames ergo_fs_read_dir(const uint8_t *p, int64_t n);
+ErgoHostConfined ergo_fs_confine(const uint8_t *root, int64_t rn, const uint8_t *p, int64_t n);
+ErgoHostConfined ergo_fs_confine_last(const uint8_t *root, int64_t rn, const uint8_t *p, int64_t n);
+
+/* The kernel's struct stat: only size, mode, dev and ino are read. */
+#if defined(__x86_64__)
+typedef struct HostKStat {
+    uint64_t dev;
+    uint64_t ino;
+    uint64_t nlink;
+    uint32_t mode;
+    uint32_t uid;
+    uint32_t gid;
+    uint32_t pad0;
+    uint64_t rdev;
+    int64_t size;
+    int64_t rest[12];
+} HostKStat;
+#elif defined(__aarch64__)
+typedef struct HostKStat {
+    uint64_t dev;
+    uint64_t ino;
+    uint32_t mode;
+    uint32_t nlink;
+    uint32_t uid;
+    uint32_t gid;
+    uint64_t rdev;
+    uint64_t pad1;
+    int64_t size;
+    int64_t rest[12];
+} HostKStat;
+#else
+#error "ergo_fs: no struct stat layout for this target"
+#endif
+
+static _Noreturn void host_oom(void) {
+    static const char msg[] = "fatal error: runtime: out of memory\n";
+    (void)ergo_write(2, (const uint8_t *)msg, (int64_t)(sizeof(msg) - 1));
+    ergo_sys_exit(2);
+}
+
+/* A fresh byte block of cap bytes (at least one), the caller's to drop. */
+uint8_t *ergo_host_block(int64_t cap) {
+    if (cap < 0) {
+        host_oom();
+    }
+    uint8_t *q = ergo_rc_alloc((uint64_t)(cap == 0 ? 1 : cap), HOST_BYTES, 0u);
+    if (q == NULL) {
+        host_oom();
+    }
+    return q;
+}
+
+/* A fresh string of the n bytes at p. */
+ErgoStr ergo_host_text(const uint8_t *p, int64_t n) {
+    uint8_t *q = ergo_host_block(n);
+    if (n > 0) {
+        __builtin_memcpy(q, p, (size_t)n);
+    }
+    ErgoStr s;
+    s.ptr = q;
+    s.len = n;
+    return s;
+}
+
+/* path as a NUL-terminated name in out: 0, or -EINVAL for an embedded NUL
+   (Go's syscall.ByteSliceFromString) and -ENAMETOOLONG for a name the
+   kernel would refuse as one (PATH_MAX with its NUL). */
+int64_t ergo_host_cpath(const uint8_t *p, int64_t n, char out[HOST_PATH_MAX]) {
+    for (int64_t i = 0; i < n; i++) {
+        if (p[i] == 0) {
+            return -H_EINVAL;
+        }
+    }
+    if (n >= HOST_PATH_MAX) {
+        return -H_ENAMETOOLONG;
+    }
+    if (n > 0) {
+        __builtin_memcpy(out, p, (size_t)n);
+    }
+    out[n] = 0;
+    return 0;
+}
+
+static ErgoHostText text_fail(int64_t e) {
+    ErgoHostText r;
+    r.v = ergo_host_text((const uint8_t *)"", 0);
+    r.err = e;
+    return r;
+}
+
+static int64_t host_open(const char *c, int32_t flags) {
+    for (;;) {
+        int64_t fd = ergo_sys_openat(H_AT_FDCWD, c, H_O_RDONLY_CLOEXEC | flags, 0);
+        if (fd != -H_EINTR) {
+            return fd;
+        }
+    }
+}
+/* The first capacity of a read of a file whose stat size is size (Go's
+   os.ReadFile: size + 1, at least 512; Go's size++ of the largest int
+   wraps below 512, so it is 512). */
+int64_t ergo_host_read_cap(int64_t size) {
+    if (size < 0 || size == INT64_MAX) {
+        return 512;
+    }
+    int64_t cap = size + 1;
+    return cap < 512 ? 512 : cap;
+}
+
+/* The capacity after a full one, as Go's append of one byte grows a
+   []byte (nextslicecap: double below 256, then by a quarter and 192
+   bytes); where Go's doubling or step passes int it gives cap + 1, as Go's
+   does, and a capacity no block holds is ergo_host_block's out-of-memory
+   defect. */
+int64_t ergo_host_read_grow(int64_t cap) {
+    if (cap == INT64_MAX) {
+        return cap;
+    }
+    if (cap >= ((int64_t)1 << 62) || cap + 1 > 2 * cap) {
+        return cap + 1;
+    }
+    if (cap < 256) {
+        return cap * 2;
+    }
+    uint64_t n = (uint64_t)cap + (((uint64_t)cap + 3u * 256u) >> 2);
+    return n > (uint64_t)INT64_MAX ? cap + 1 : (int64_t)n;
+}
+
+/* Go's os.ReadFile: the whole file, read into one block, as large as
+   memory allows. */
+ErgoHostText ergo_fs_read_file(const uint8_t *p, int64_t n) {
+    char c[HOST_PATH_MAX];
+    int64_t e = ergo_host_cpath(p, n, c);
+    if (e < 0) {
+        return text_fail(-e);
+    }
+    int64_t fd = host_open(c, 0);
+    if (fd < 0) {
+        return text_fail(-fd);
+    }
+    HostKStat st;
+    int64_t size = 0;
+    if (ergo_sys_fstat((int32_t)fd, &st) == 0) {
+        size = st.size;
+    }
+    int64_t cap = ergo_host_read_cap(size);
+    uint8_t *buf = ergo_host_block(cap);
+    int64_t len = 0;
+    for (;;) {
+        if (len == cap) {
+            int64_t ncap = ergo_host_read_grow(cap);
+            uint8_t *nb = ergo_host_block(ncap);
+            __builtin_memcpy(nb, buf, (size_t)len);
+            ergo_rc_drop(buf, NULL);
+            buf = nb;
+            cap = ncap;
+        }
+        int64_t r = ergo_sys_read((int32_t)fd, buf + len, (size_t)(cap - len));
+        if (r == -H_EINTR) {
+            continue;
+        }
+        if (r < 0) {
+            (void)ergo_sys_close((int32_t)fd);
+            ergo_rc_drop(buf, NULL);
+            return text_fail(-r);
+        }
+        if (r == 0) {
+            break;
+        }
+        len += r;
+    }
+    (void)ergo_sys_close((int32_t)fd);
+    ErgoHostText out;
+    out.v.ptr = buf;
+    out.v.len = len;
+    out.err = 0;
+    return out;
+}
+
+static ErgoHostStat stat_of(const uint8_t *p, int64_t n, int32_t flags) {
+    ErgoHostStat r = {0, 0, 0, 0, 0};
+    char c[HOST_PATH_MAX];
+    int64_t e = ergo_host_cpath(p, n, c);
+    if (e == 0) {
+        HostKStat st;
+        do {
+            e = ergo_sys_newfstatat(H_AT_FDCWD, c, &st, flags);
+        } while (e == -H_EINTR);
+        if (e == 0) {
+            r.size = st.size;
+            r.mode = (int64_t)st.mode;
+            r.dev = (int64_t)st.dev;
+            r.ino = (int64_t)st.ino;
+        }
+    }
+    r.err = -e;
+    return r;
+}
+
+/* The device and inode of the file open at fd (Go's f.Stat), 0 or a
+   negated errno. */
+int64_t ergo_host_fstat_id(int32_t fd, int64_t *dev, int64_t *ino) {
+    HostKStat st;
+    int64_t e;
+    do {
+        e = ergo_sys_fstat(fd, &st);
+    } while (e == -H_EINTR);
+    if (e == 0) {
+        *dev = (int64_t)st.dev;
+        *ino = (int64_t)st.ino;
+    }
+    return e;
+}
+
+/* Go's os.Stat: the file at path after symbolic links. */
+ErgoHostStat ergo_fs_stat(const uint8_t *p, int64_t n) {
+    return stat_of(p, n, 0);
+}
+
+/* Go's os.Lstat: a symbolic link at path is described itself. */
+ErgoHostStat ergo_fs_lstat(const uint8_t *p, int64_t n) {
+    return stat_of(p, n, H_AT_SYMLINK_NOFOLLOW);
+}
+
+static int str_cmp(ErgoStr a, ErgoStr b) {
+    int64_t m = a.len < b.len ? a.len : b.len;
+    for (int64_t i = 0; i < m; i++) {
+        if (a.ptr[i] != b.ptr[i]) {
+            return a.ptr[i] < b.ptr[i] ? -1 : 1;
+        }
+    }
+    return a.len < b.len ? -1 : (a.len > b.len ? 1 : 0);
+}
+
+/* Sorts v[0..n) by bytes, a bottom-up merge sort through tmp. */
+static void sort_names(ErgoStr *v, ErgoStr *tmp, int64_t n) {
+    ErgoStr *src = v;
+    ErgoStr *dst = tmp;
+    for (int64_t w = 1; w < n; w *= 2) {
+        for (int64_t lo = 0; lo < n; lo += 2 * w) {
+            int64_t mid = lo + w < n ? lo + w : n;
+            int64_t hi = lo + 2 * w < n ? lo + 2 * w : n;
+            int64_t i = lo, j = mid, k = lo;
+            while (i < mid && j < hi) {
+                dst[k++] = str_cmp(src[j], src[i]) < 0 ? src[j++] : src[i++];
+            }
+            while (i < mid) {
+                dst[k++] = src[i++];
+            }
+            while (j < hi) {
+                dst[k++] = src[j++];
+            }
+        }
+        ErgoStr *t = src;
+        src = dst;
+        dst = t;
+    }
+    if (src != v) {
+        __builtin_memcpy(v, src, (size_t)n * sizeof(ErgoStr));
+    }
+}
+
+static void drop_names(ErgoStr *v, int64_t n) {
+    for (int64_t i = 0; i < n; i++) {
+        ergo_rc_drop((void *)(uintptr_t)v[i].ptr, NULL);
+    }
+    ergo_rc_drop(v, NULL);
+}
+
+static ErgoHostNames names_fail(int64_t e) {
+    ErgoHostNames r;
+    r.v.ptr = ergo_host_block(0);
+    r.v.len = 0;
+    r.v.cap = 0;
+    r.err = e;
+    return r;
+}
+
+/* Go's os.ReadDir's names: open with O_DIRECTORY (os.openDir), every
+   getdents64 entry but ".", ".." and an inode of 0, sorted by bytes. */
+ErgoHostNames ergo_fs_read_dir(const uint8_t *p, int64_t n) {
+    char c[HOST_PATH_MAX];
+    int64_t e = ergo_host_cpath(p, n, c);
+    if (e < 0) {
+        return names_fail(-e);
+    }
+    int64_t fd = host_open(c, H_O_DIRECTORY);
+    if (fd < 0) {
+        return names_fail(-fd);
+    }
+    int64_t cap = 16;
+    int64_t len = 0;
+    ErgoStr *v = (ErgoStr *)(void *)ergo_host_block(cap * (int64_t)sizeof(ErgoStr));
+    _Alignas(8) uint8_t buf[8192];
+    for (;;) {
+        int64_t r = ergo_sys_getdents64((int32_t)fd, buf, sizeof buf);
+        if (r == -H_EINTR) {
+            continue;
+        }
+        if (r < 0) {
+            (void)ergo_sys_close((int32_t)fd);
+            drop_names(v, len);
+            return names_fail(-r);
+        }
+        if (r == 0) {
+            break;
+        }
+        for (int64_t at = 0; at < r;) {
+            uint64_t ino;
+            uint16_t reclen;
+            __builtin_memcpy(&ino, buf + at, 8);
+            __builtin_memcpy(&reclen, buf + at + 16, 2);
+            const uint8_t *name = buf + at + 19;
+            int64_t nl = 0;
+            while (at + 19 + nl < at + reclen && name[nl] != 0) {
+                nl++;
+            }
+            at += reclen;
+            if (ino == 0 || (nl == 1 && name[0] == '.') || (nl == 2 && name[0] == '.' && name[1] == '.')) {
+                continue;
+            }
+            if (len == cap) {
+                int64_t ncap = cap * 2;
+                ErgoStr *nv = (ErgoStr *)(void *)ergo_host_block(ncap * (int64_t)sizeof(ErgoStr));
+                __builtin_memcpy(nv, v, (size_t)len * sizeof(ErgoStr));
+                ergo_rc_drop(v, NULL);
+                v = nv;
+                cap = ncap;
+            }
+            v[len++] = ergo_host_text(name, nl);
+        }
+    }
+    (void)ergo_sys_close((int32_t)fd);
+    if (len > 1) {
+        ErgoStr *tmp = (ErgoStr *)ergo_alloc((size_t)len * sizeof(ErgoStr));
+        if (tmp == NULL) {
+            host_oom();
+        }
+        sort_names(v, tmp, len);
+        ergo_free(tmp);
+    }
+    ErgoHostNames out;
+    out.v.ptr = v;
+    out.v.len = len;
+    out.v.cap = cap;
+    out.err = 0;
+    return out;
+}
+
+/* Confinement (runtime/v1 Confine, FSConfine, FSConfineLast): Go's
+   filepath Clean, Join, Dir, Base and EvalSymlinks on Unix, over a scratch
+   buffer of the allocator's, never a result until the end. */
+
+typedef struct HBuf {
+    uint8_t *p;
+    int64_t n;
+    int64_t cap;
+} HBuf;
+
+static void hb_reserve(HBuf *b, int64_t more) {
+    if (b->n + more <= b->cap) {
+        return;
+    }
+    int64_t c = b->cap < 64 ? 64 : b->cap;
+    while (c < b->n + more) {
+        c *= 2;
+    }
+    uint8_t *q = (uint8_t *)ergo_alloc((size_t)c);
+    if (q == NULL) {
+        host_oom();
+    }
+    if (b->n > 0) {
+        __builtin_memcpy(q, b->p, (size_t)b->n);
+    }
+    if (b->p != NULL) {
+        ergo_free(b->p);
+    }
+    b->p = q;
+    b->cap = c;
+}
+
+static void hb_put(HBuf *b, const uint8_t *p, int64_t n) {
+    hb_reserve(b, n);
+    if (n > 0) {
+        __builtin_memmove(b->p + b->n, p, (size_t)n);
+    }
+    b->n += n;
+}
+
+static void hb_byte(HBuf *b, uint8_t c) {
+    hb_put(b, &c, 1);
+}
+
+static void hb_free(HBuf *b) {
+    if (b->p != NULL) {
+        ergo_free(b->p);
+    }
+    b->p = NULL;
+    b->n = 0;
+    b->cap = 0;
+}
+
+/* Go's filepath.Clean of p[0..n) into out (replacing it). */
+static void hb_clean(HBuf *out, const uint8_t *p, int64_t n) {
+    out->n = 0;
+    hb_reserve(out, n + 1);
+    if (n == 0) {
+        hb_byte(out, '.');
+        return;
+    }
+    bool rooted = p[0] == '/';
+    int64_t r = 0, dotdot = 0;
+    uint8_t *w = out->p;
+    int64_t wn = 0;
+    if (rooted) {
+        w[wn++] = '/';
+        r = 1;
+        dotdot = 1;
+    }
+    while (r < n) {
+        if (p[r] == '/') {
+            r++;
+        } else if (p[r] == '.' && (r + 1 == n || p[r + 1] == '/')) {
+            r++;
+        } else if (p[r] == '.' && p[r + 1] == '.' && (r + 2 == n || p[r + 2] == '/')) {
+            r += 2;
+            if (wn > dotdot) {
+                wn--;
+                while (wn > dotdot && w[wn] != '/') {
+                    wn--;
+                }
+            } else if (!rooted) {
+                if (wn > 0) {
+                    w[wn++] = '/';
+                }
+                w[wn++] = '.';
+                w[wn++] = '.';
+                dotdot = wn;
+            }
+        } else {
+            if ((rooted && wn != 1) || (!rooted && wn != 0)) {
+                w[wn++] = '/';
+            }
+            for (; r < n && p[r] != '/'; r++) {
+                w[wn++] = p[r];
+            }
+        }
+    }
+    if (wn == 0) {
+        w[wn++] = '.';
+    }
+    out->n = wn;
+}
+
+/* Go's filepath.Join(a, b) into out: the non-empty ones joined by '/',
+   cleaned; empty when both are. */
+static void hb_join(HBuf *out, const uint8_t *a, int64_t an, const uint8_t *b, int64_t bn) {
+    HBuf t = {NULL, 0, 0};
+    if (an > 0) {
+        hb_put(&t, a, an);
+    }
+    if (bn > 0) {
+        if (an > 0) {
+            hb_byte(&t, '/');
+        }
+        hb_put(&t, b, bn);
+    }
+    if (t.n == 0) {
+        out->n = 0;
+    } else {
+        hb_clean(out, t.p, t.n);
+    }
+    hb_free(&t);
+}
+
+/* Go's filepath.Dir of p[0..n) into out. */
+static void hb_dir(HBuf *out, const uint8_t *p, int64_t n) {
+    int64_t i = n - 1;
+    while (i >= 0 && p[i] != '/') {
+        i--;
+    }
+    hb_clean(out, p, i + 1);
+}
+
+/* Go's filepath.Base of p[0..n): its bounds in p, or "." / "/". */
+static ErgoStr base_of(const uint8_t *p, int64_t n) {
+    if (n == 0) {
+        return ergo_str_make(".", 1);
+    }
+    while (n > 0 && p[n - 1] == '/') {
+        n--;
+    }
+    int64_t i = n - 1;
+    while (i >= 0 && p[i] != '/') {
+        i--;
+    }
+    if (n - (i + 1) == 0) {
+        return ergo_str_make("/", 1);
+    }
+    ErgoStr s;
+    s.ptr = p + i + 1;
+    s.len = n - (i + 1);
+    return s;
+}
+
+static bool has_root_prefix(const uint8_t *root, int64_t rn, const uint8_t *p, int64_t n) {
+    int64_t k = rn;
+    if (k > 0 && root[k - 1] == '/') {
+        k--;
+    }
+    if (n < k + 1) {
+        return false;
+    }
+    for (int64_t i = 0; i < k; i++) {
+        if (p[i] != root[i]) {
+            return false;
+        }
+    }
+    return p[k] == '/';
+}
+
+static bool in_folder(const uint8_t *root, int64_t rn, const uint8_t *p, int64_t n) {
+    if (n == rn) {
+        bool same = true;
+        for (int64_t i = 0; i < n && same; i++) {
+            same = p[i] == root[i];
+        }
+        if (same) {
+            return true;
+        }
+    }
+    return has_root_prefix(root, rn, p, n);
+}
+
+/* lstat of b's text: its mode, or a negated errno. */
+static int64_t lstat_mode(const HBuf *b) {
+    char c[HOST_PATH_MAX];
+    int64_t e = ergo_host_cpath(b->p, b->n, c);
+    if (e < 0) {
+        return e;
+    }
+    HostKStat st;
+    do {
+        e = ergo_sys_newfstatat(H_AT_FDCWD, c, &st, H_AT_SYMLINK_NOFOLLOW);
+    } while (e == -H_EINTR);
+    return e < 0 ? e : (int64_t)st.mode;
+}
+
+/* readlink of b's text into out (Go's os.Readlink: a buffer from 128
+   bytes, doubled until the link fits); 0 or a negated errno. */
+static int64_t read_link(const HBuf *b, HBuf *out) {
+    char c[HOST_PATH_MAX];
+    int64_t e = ergo_host_cpath(b->p, b->n, c);
+    if (e < 0) {
+        return e;
+    }
+    for (int64_t len = 128;; len *= 2) {
+        out->n = 0;
+        hb_reserve(out, len);
+        int64_t r;
+        do {
+            r = ergo_sys_readlinkat(H_AT_FDCWD, c, (char *)out->p, (size_t)len);
+        } while (r == -H_EINTR);
+        if (r < 0) {
+            return r;
+        }
+        if (r < len) {
+            out->n = r;
+            return 0;
+        }
+    }
+}
+
+/* Go's filepath.EvalSymlinks (walkSymlinks) of path into out: true when
+   it resolves, false on any failure (Confine only asks whether it did). */
+static bool eval_symlinks(HBuf *out, const uint8_t *p0, int64_t n0) {
+    HBuf path = {NULL, 0, 0};
+    HBuf dest = {NULL, 0, 0};
+    HBuf link = {NULL, 0, 0};
+    hb_put(&path, p0, n0);
+    int64_t volLen = 0;
+    if (path.n > 0 && path.p[0] == '/') {
+        volLen = 1;
+    }
+    hb_put(&dest, path.p, volLen);
+    int links = 0;
+    bool ok = true;
+    for (int64_t start = volLen, end = volLen; start < path.n; start = end) {
+        while (start < path.n && path.p[start] == '/') {
+            start++;
+        }
+        end = start;
+        while (end < path.n && path.p[end] != '/') {
+            end++;
+        }
+        int64_t el = end - start;
+        if (el == 0) {
+            break;
+        }
+        if (el == 1 && path.p[start] == '.') {
+            continue;
+        }
+        if (el == 2 && path.p[start] == '.' && path.p[start + 1] == '.') {
+            int64_t r = dest.n - 1;
+            while (r >= volLen && dest.p[r] != '/') {
+                r--;
+            }
+            if (r < volLen || (dest.n - (r + 1) == 2 && dest.p[r + 1] == '.' && dest.p[r + 2] == '.')) {
+                if (dest.n > volLen) {
+                    hb_byte(&dest, '/');
+                }
+                hb_put(&dest, (const uint8_t *)"..", 2);
+            } else {
+                dest.n = r;
+            }
+            continue;
+        }
+        if (dest.n > 0 && dest.p[dest.n - 1] != '/') {
+            hb_byte(&dest, '/');
+        }
+        hb_put(&dest, path.p + start, el);
+        int64_t mode = lstat_mode(&dest);
+        if (mode < 0) {
+            ok = false;
+            break;
+        }
+        if ((mode & H_S_IFMT) != H_S_IFLNK) {
+            if ((mode & H_S_IFMT) != H_S_IFDIR && end < path.n) {
+                ok = false;
+                break;
+            }
+            continue;
+        }
+        if (++links > HOST_LINKS_MAX) {
+            ok = false;
+            break;
+        }
+        if (read_link(&dest, &link) < 0) {
+            ok = false;
+            break;
+        }
+        HBuf np = {NULL, 0, 0};
+        hb_put(&np, link.p, link.n);
+        hb_put(&np, path.p + end, path.n - end);
+        hb_free(&path);
+        path = np;
+        if (link.n > 0 && link.p[0] == '/') {
+            dest.n = 0;
+            hb_byte(&dest, '/');
+            end = 1;
+            volLen = 1;
+        } else {
+            int64_t r = dest.n - 1;
+            while (r >= volLen && dest.p[r] != '/') {
+                r--;
+            }
+            dest.n = r < volLen ? volLen : r;
+            end = 0;
+        }
+    }
+    if (ok) {
+        hb_clean(out, dest.p, dest.n);
+    }
+    hb_free(&path);
+    hb_free(&dest);
+    hb_free(&link);
+    return ok;
+}
+
+/* runtime/v1 Confine(root, "", path) into out; whether out is in root. */
+static bool confine_into(HBuf *out, const uint8_t *root, int64_t rn, const uint8_t *p, int64_t n) {
+    HBuf head = {NULL, 0, 0};
+    if (n > 0 && p[0] == '/') {
+        hb_clean(&head, p, n);
+    } else {
+        hb_join(&head, root, rn, p, n);
+    }
+    HBuf rest = {NULL, 0, 0};
+    HBuf real = {NULL, 0, 0};
+    HBuf t = {NULL, 0, 0};
+    out->n = 0;
+    hb_put(out, head.p, head.n);
+    for (;;) {
+        if (eval_symlinks(&real, head.p, head.n)) {
+            hb_join(out, real.p, real.n, rest.p, rest.n);
+            break;
+        }
+        hb_dir(&t, head.p, head.n);
+        bool same = t.n == head.n && (t.n == 0 || __builtin_memcmp(t.p, head.p, (size_t)t.n) == 0);
+        if (same) {
+            break;
+        }
+        ErgoStr b = base_of(head.p, head.n);
+        HBuf nr = {NULL, 0, 0};
+        hb_join(&nr, b.ptr, b.len, rest.p, rest.n);
+        hb_free(&rest);
+        rest = nr;
+        HBuf sw = head;
+        head = t;
+        t = sw;
+    }
+    bool in = in_folder(root, rn, out->p, out->n);
+    hb_free(&head);
+    hb_free(&rest);
+    hb_free(&real);
+    hb_free(&t);
+    return in;
+}
+
+static ErgoHostConfined confined(const HBuf *b, bool ok) {
+    ErgoHostConfined r;
+    r.v = ok ? ergo_host_text(b->p, b->n) : ergo_host_text((const uint8_t *)"", 0);
+    r.ok = ok ? 1 : 0;
+    return r;
+}
+
+/* runtime/v1 FSConfine: path resolved in root, ok 0 when it leads out;
+   the empty path stays empty. */
+ErgoHostConfined ergo_fs_confine(const uint8_t *root, int64_t rn, const uint8_t *p, int64_t n) {
+    HBuf out = {NULL, 0, 0};
+    bool ok = n == 0 || confine_into(&out, root, rn, p, n);
+    ErgoHostConfined r = confined(&out, ok);
+    hb_free(&out);
+    return r;
+}
+
+/* runtime/v1 FSConfineLast: the directory above path confined, path's
+   last element joined as written; the folder itself is FSConfine's. */
+ErgoHostConfined ergo_fs_confine_last(const uint8_t *root, int64_t rn, const uint8_t *p, int64_t n) {
+    if (n == 0) {
+        return ergo_fs_confine(root, rn, p, n);
+    }
+    HBuf c = {NULL, 0, 0};
+    if (p[0] == '/') {
+        hb_clean(&c, p, n);
+    } else {
+        hb_join(&c, root, rn, p, n);
+    }
+    bool isRoot = c.n == rn && (rn == 0 || __builtin_memcmp(c.p, root, (size_t)rn) == 0);
+    if (isRoot || !has_root_prefix(root, rn, c.p, c.n)) {
+        hb_free(&c);
+        return ergo_fs_confine(root, rn, p, n);
+    }
+    HBuf d = {NULL, 0, 0};
+    hb_dir(&d, c.p, c.n);
+    HBuf dir = {NULL, 0, 0};
+    bool ok = confine_into(&dir, root, rn, d.p, d.n);
+    HBuf out = {NULL, 0, 0};
+    if (ok) {
+        ErgoStr b = base_of(c.p, c.n);
+        hb_join(&out, dir.p, dir.n, b.ptr, b.len);
+    }
+    ErgoHostConfined r = confined(&out, ok);
+    hb_free(&c);
+    hb_free(&d);
+    hb_free(&dir);
+    hb_free(&out);
+    return r;
+}
+
+/* fs.Writes (runtime/v1 host.go's FSHost* twins): each answers an errno,
+   0 on success, so std's one Ergo body makes the same failure on both
+   routes. A mode is its permission bits (Go's FileMode & ModePerm). */
+
+enum {
+    W_EEXIST = 17,
+    W_ENOENT = 2,
+    W_ENOTDIR = 20,
+    W_EISDIR = 21,
+    W_ELOOP = 40,
+    W_O_WRONLY = 01,
+    W_O_CREAT = 0100,
+    W_O_EXCL = 0200,
+    W_O_APPEND = 02000,
+    W_O_CLOEXEC = 02000000,
+    W_AT_REMOVEDIR = 0x200,
+    W_LINKS_MAX = 40
+};
+
+/* Go's os.Mkdir: 0 or the errno. */
+int64_t ergo_fs_mkdir(const uint8_t *p, int64_t n, int64_t perm) {
+    char c[HOST_PATH_MAX];
+    int64_t e = ergo_host_cpath(p, n, c);
+    if (e == 0) {
+        do {
+            e = ergo_sys_mkdirat(H_AT_FDCWD, c, (uint32_t)perm & 0777u);
+        } while (e == -H_EINTR);
+    }
+    return -e;
+}
+
+/* Go's os.Chmod. */
+int64_t ergo_fs_chmod(const uint8_t *p, int64_t n, int64_t perm) {
+    char c[HOST_PATH_MAX];
+    int64_t e = ergo_host_cpath(p, n, c);
+    if (e == 0) {
+        do {
+            e = ergo_sys_fchmodat(H_AT_FDCWD, c, (uint32_t)perm & 0777u);
+        } while (e == -H_EINTR);
+    }
+    return -e;
+}
+
+static int64_t w_unlink(const char *c, int32_t flags) {
+    int64_t e;
+    do {
+        e = ergo_sys_unlinkat(H_AT_FDCWD, c, flags);
+    } while (e == -H_EINTR);
+    return e;
+}
+
+/* Go's os.Remove: unlink, else rmdir; of two failures rmdir's, unless it
+   is ENOTDIR (the name is no directory, so unlink's is the real one). */
+int64_t ergo_fs_remove(const uint8_t *p, int64_t n) {
+    char c[HOST_PATH_MAX];
+    int64_t e = ergo_host_cpath(p, n, c);
+    if (e != 0) {
+        return -e;
+    }
+    e = w_unlink(c, 0);
+    if (e == 0) {
+        return 0;
+    }
+    int64_t e1 = w_unlink(c, W_AT_REMOVEDIR);
+    if (e1 == 0) {
+        return 0;
+    }
+    return e1 != -W_ENOTDIR ? -e1 : -e;
+}
+
+static int64_t w_lstat(const char *c, HostKStat *st) {
+    int64_t e;
+    do {
+        e = ergo_sys_newfstatat(H_AT_FDCWD, c, st, H_AT_SYMLINK_NOFOLLOW);
+    } while (e == -H_EINTR);
+    return e;
+}
+
+/* Go's os.Rename on Unix: a directory at to is EEXIST before the call,
+   unless from is that same file under another name (from's own failure
+   first); then rename(2). */
+int64_t ergo_fs_rename(const uint8_t *p, int64_t n, const uint8_t *q, int64_t m) {
+    char from[HOST_PATH_MAX], to[HOST_PATH_MAX];
+    int64_t e = ergo_host_cpath(p, n, from);
+    if (e == 0) {
+        e = ergo_host_cpath(q, m, to);
+    }
+    if (e != 0) {
+        return -e;
+    }
+    HostKStat nt, ot;
+    if (w_lstat(to, &nt) == 0 && (nt.mode & H_S_IFMT) == H_S_IFDIR) {
+        int64_t oe = w_lstat(from, &ot);
+        if (oe != 0) {
+            return -oe;
+        }
+        int same = n == m;
+        for (int64_t i = 0; same && i < n; i++) {
+            same = p[i] == q[i];
+        }
+        if (same || ot.dev != nt.dev || ot.ino != nt.ino) {
+            return W_EEXIST;
+        }
+    }
+    do {
+        e = ergo_sys_renameat2(H_AT_FDCWD, from, H_AT_FDCWD, to, 0u);
+    } while (e == -H_EINTR);
+    return -e;
+}
+
+static int64_t w_len(const char *c) {
+    int64_t k = 0;
+    while (c[k] != 0) {
+        k++;
+    }
+    return k;
+}
+
+/* runtime/v1's followLink: while path's last element is a symbolic link,
+   its text, read relative to the link's directory (not cleaned), at most
+   40 links (then ELOOP). A name Lstat cannot read is kept as it is. */
+static int64_t w_follow(char path[HOST_PATH_MAX]) {
+    char text[HOST_PATH_MAX];
+    for (int k = 0;; k++) {
+        HostKStat st;
+        if (w_lstat(path, &st) != 0 || (st.mode & H_S_IFMT) != H_S_IFLNK) {
+            return 0;
+        }
+        if (k == W_LINKS_MAX) {
+            return -W_ELOOP;
+        }
+        int64_t r;
+        do {
+            r = ergo_sys_readlinkat(H_AT_FDCWD, path, text, sizeof text);
+        } while (r == -H_EINTR);
+        if (r < 0) {
+            return r;
+        }
+        if (r >= HOST_PATH_MAX) {
+            return -H_ENAMETOOLONG;
+        }
+        int64_t dir = 0;
+        if (r == 0 || text[0] != '/') {
+            for (int64_t i = w_len(path); i > 0; i--) {
+                if (path[i - 1] == '/') {
+                    dir = i;
+                    break;
+                }
+            }
+        }
+        if (dir + r >= HOST_PATH_MAX) {
+            return -H_ENAMETOOLONG;
+        }
+        for (int64_t i = 0; i < r; i++) {
+            path[dir + i] = text[i];
+        }
+        path[dir + r] = 0;
+    }
+}
+
+static int64_t w_open(const char *c, int32_t flags, uint32_t mode) {
+    int64_t fd;
+    do {
+        fd = ergo_sys_openat(H_AT_FDCWD, c, flags | W_O_CLOEXEC, mode);
+    } while (fd == -H_EINTR);
+    return fd;
+}
+
+static int64_t w_write_all(int32_t fd, const uint8_t *t, int64_t tn) {
+    int64_t done = 0;
+    while (done < tn) {
+        int64_t w = ergo_sys_write(fd, t + done, (size_t)(tn - done));
+        if (w == -H_EINTR) {
+            continue;
+        }
+        if (w < 0) {
+            return w;
+        }
+        done += w;
+    }
+    return 0;
+}
+
+/* runtime/v1's createSibling: a new file beside dest named dest.tmpN for
+   a random uint32 N, made with mode (less the umask); a name that exists
+   is tried again, 100 times. The name is left in tmp. */
+static int64_t w_sibling(const char *dest, uint32_t mode, char tmp[HOST_PATH_MAX]) {
+    int64_t dn = w_len(dest);
+    for (int i = 0;; i++) {
+        uint32_t r = 0;
+        while (ergo_sys_getrandom(&r, sizeof r, 0u) != (int64_t)sizeof r) {
+        }
+        char dig[12];
+        int d = 0;
+        do {
+            dig[d++] = (char)('0' + r % 10u);
+            r /= 10u;
+        } while (r != 0u);
+        if (dn + 4 + d >= HOST_PATH_MAX) {
+            return -H_ENAMETOOLONG;
+        }
+        for (int64_t k = 0; k < dn; k++) {
+            tmp[k] = dest[k];
+        }
+        tmp[dn] = '.';
+        tmp[dn + 1] = 't';
+        tmp[dn + 2] = 'm';
+        tmp[dn + 3] = 'p';
+        for (int k = 0; k < d; k++) {
+            tmp[dn + 4 + k] = dig[d - 1 - k];
+        }
+        tmp[dn + 4 + d] = 0;
+        int64_t fd = w_open(tmp, W_O_WRONLY | W_O_CREAT | W_O_EXCL, mode);
+        if (fd == -W_EEXIST && i < 100) {
+            continue;
+        }
+        return fd;
+    }
+}
+
+/* fs.Host's WriteFile (how 0), WriteFileMode (how 1, exactly perm) and
+   AppendFile (how 2): runtime/v1's writeFile and FSAppendFile. A write is
+   a new file beside the link-followed path, synced and renamed over it;
+   without how 1 it takes the mode of the file it replaces, else 0666
+   less the umask. A directory there is EISDIR. An append opens the path
+   with O_APPEND (0666 less the umask when it makes it) and writes once. */
+int64_t ergo_fs_write_file(const uint8_t *p, int64_t n, const uint8_t *t, int64_t tn, int64_t perm, int64_t how) {
+    char dest[HOST_PATH_MAX];
+    int64_t e = ergo_host_cpath(p, n, dest);
+    if (e != 0) {
+        return -e;
+    }
+    if (how == 2) {
+        int64_t fd = w_open(dest, W_O_WRONLY | W_O_APPEND | W_O_CREAT, 0666u);
+        if (fd < 0) {
+            return -fd;
+        }
+        e = w_write_all((int32_t)fd, t, tn);
+        int64_t ce = ergo_sys_close((int32_t)fd);
+        return e != 0 ? -e : -ce;
+    }
+    e = w_follow(dest);
+    if (e != 0) {
+        return -e;
+    }
+    int exact = how == 1;
+    uint32_t mode = (uint32_t)perm & 0777u;
+    int keep = exact;
+    HostKStat st;
+    do {
+        e = ergo_sys_newfstatat(H_AT_FDCWD, dest, &st, 0);
+    } while (e == -H_EINTR);
+    if (e == 0 && (st.mode & H_S_IFMT) == H_S_IFDIR) {
+        return W_EISDIR;
+    }
+    if (e == 0 && !exact) {
+        mode = st.mode & 0777u;
+        keep = 1;
+    } else if (e != 0 && e != -W_ENOENT) {
+        return -e;
+    }
+    char tmp[HOST_PATH_MAX];
+    int64_t fd = w_sibling(dest, exact ? mode : 0666u, tmp);
+    if (fd < 0) {
+        return -fd;
+    }
+    e = exact ? ergo_sys_fchmod((int32_t)fd, mode) : 0;
+    if (e == 0) {
+        e = w_write_all((int32_t)fd, t, tn);
+        if (e == 0) {
+            e = ergo_sys_fsync((int32_t)fd);
+        }
+        if (e == 0 && keep && !exact) {
+            e = ergo_sys_fchmod((int32_t)fd, mode);
+        }
+        int64_t ce = ergo_sys_close((int32_t)fd);
+        if (e == 0) {
+            e = ce;
+        }
+    } else {
+        (void)ergo_sys_close((int32_t)fd);
+    }
+    if (e == 0) {
+        do {
+            e = ergo_sys_renameat2(H_AT_FDCWD, tmp, H_AT_FDCWD, dest, 0u);
+        } while (e == -H_EINTR);
+    }
+    if (e != 0) {
+        (void)w_unlink(tmp, 0);
+        return -e;
+    }
+    return 0;
+}

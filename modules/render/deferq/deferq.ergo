@@ -1,0 +1,279 @@
+// Package deferq is a deferred-work queue ordered by expiry frame and
+// drained in counted work units, never wall-clock time. A pass first
+// commits every urgent signal, then flushes every item due at the
+// current frame in (ExpiryFrame, Id) order even when its cost exceeds
+// the pass budget, then drains non-expired items in the same order
+// while the budget lasts. Because a due item always runs in the pass
+// at its expiry frame, no uncancelled item starves, whatever tighter
+// deadlines arrive meanwhile.
+
+import slices
+
+// Item is one unit of deferred work: its identity and arrival frames,
+// the frame at which it must run, its cost in work units (at least 1),
+// and what it carries.
+type Item[T] {
+	// Id is the item's identity, in arrival (FIFO) order.
+	Id int64,
+	// EnqueuedFrame is the frame the item arrived.
+	EnqueuedFrame int64,
+	// ExpiryFrame is the frame by which the item must run.
+	ExpiryFrame int64,
+	// Cost is the item's price in work units, at least 1.
+	Cost int,
+	// Payload is what the item carries.
+	Payload T,
+}
+
+// Queue is deferred work waiting to run, held in (ExpiryFrame, Id) order.
+type Queue[T] {
+	// Items are the waiting items, in (ExpiryFrame, Id) order.
+	Items []Item[T],
+}
+
+// PassStats is what one pass spent, counted in work units: how many
+// urgent signals committed, how many deferred items ran, the work
+// units they cost, how many of those were overdue flushes, and how
+// many items remain waiting.
+type PassStats {
+	// UrgentCommitted is how many urgent signals the pass committed.
+	UrgentCommitted int,
+	// DeferredRun is how many deferred items the pass ran.
+	DeferredRun int,
+	// UnitsSpent is the summed cost of the deferred items that ran.
+	UnitsSpent int,
+	// OverdueFlushed is how many of the ran items were due at the frame.
+	OverdueFlushed int,
+	// Remaining is how many items still wait after the pass.
+	Remaining int,
+}
+
+// PassReceipt is what one pass did: the urgent signals it committed
+// (always first), the deferred items it ran in run order, and the
+// pass's counted stats.
+type PassReceipt[U, T] {
+	// Urgent are the pass's urgent signals, in arrival order.
+	Urgent []U,
+	// Deferred are the deferred items the pass ran, in run order.
+	Deferred []Item[T],
+	// Stats is the pass's counted work.
+	Stats PassStats,
+}
+
+// New is the empty queue.
+func New[T]() Queue[T] { Queue[T]{Items: []Item[T]{}} }
+
+// compareItems orders items by (ExpiryFrame, Id): sooner expiry first,
+// ties in arrival (Id) order.
+func compareItems[T](a Item[T], b Item[T]) int {
+	if a.ExpiryFrame != b.ExpiryFrame {
+		if a.ExpiryFrame < b.ExpiryFrame {
+			return -1
+		}
+		return 1
+	}
+	if a.Id != b.Id {
+		if a.Id < b.Id {
+			return -1
+		}
+		return 1
+	}
+	return 0
+}
+
+// Enqueue adds it to q in (ExpiryFrame, Id) order; a cost below 1
+// counts as 1.
+func Enqueue[T](q Queue[T], it Item[T]) Queue[T] {
+	let mut item = it
+	if item.Cost < 1 {
+		item = Item[T]{Id: it.Id, EnqueuedFrame: it.EnqueuedFrame, ExpiryFrame: it.ExpiryFrame, Cost: 1, Payload: it.Payload}
+	}
+	Queue[T]{Items: slices.SortFunc(q.Items.Append(item), compareItems[T])}
+}
+
+// Cancel removes the item with id from q; an unknown id changes nothing.
+func Cancel[T](q Queue[T], id int64) Queue[T] {
+	let mut items = []Item[T]{}
+	for it in q.Items {
+		if it.Id != id {
+			items = items.Append(it)
+		}
+	}
+	Queue[T]{Items: items}
+}
+
+// Len is how many items wait in q.
+func Len[T](q Queue[T]) int { q.Items.Len() }
+
+// StepPass runs one pass at frame: every urgent signal commits first,
+// then every deferred item due at frame (ExpiryFrame <= frame) runs in
+// (ExpiryFrame, Id) order however much it costs, then non-expired
+// items drain in the same order while budget - spent stays positive
+// and covers the next item's cost. The returned queue holds what did
+// not run, still in order.
+func StepPass[U, T](q Queue[T], frame int64, urgent []U, budget int) (Queue[T], PassReceipt[U, T]) {
+	let sorted = slices.SortFunc(q.Items, compareItems[T])
+	let n = sorted.Len()
+	let mut spent = 0
+	let mut overdue = 0
+	let mut runItems = []Item[T]{}
+	let mut i = 0
+	for i < n && sorted[i].ExpiryFrame <= frame {
+		let it = sorted[i]
+		runItems = runItems.Append(it)
+		spent = spent + it.Cost
+		overdue = overdue + 1
+		i = i + 1
+	}
+	for i < n && budget-spent > 0 && sorted[i].Cost <= budget-spent {
+		let it = sorted[i]
+		runItems = runItems.Append(it)
+		spent = spent + it.Cost
+		i = i + 1
+	}
+	let rest = slices.Slice(sorted, i, n)
+	let stats = PassStats{UrgentCommitted: urgent.Len(), DeferredRun: runItems.Len(), UnitsSpent: spent, OverdueFlushed: overdue, Remaining: rest.Len()}
+	(Queue[T]{Items: rest}, PassReceipt[U, T]{Urgent: urgent, Deferred: runItems, Stats: stats})
+}
+
+// pmod is a modulo m for a positive m, in 0..m-1 whatever a's sign.
+func pmod(a int, m int) int { (a%m + m) % m }
+
+// sumCosts is the summed cost of items.
+func sumCosts(items []Item[int]) int {
+	let mut s = 0
+	for it in items {
+		s = s + it.Cost
+	}
+	s
+}
+
+// UrgentFirst: for deferred items all expiring after the pass frame,
+// every urgent signal commits in that very pass, ahead of any deferred
+// work, and the non-expired work never spends past the budget.
+law UrgentFirst(seed int) {
+	let n = pmod(seed, 6) + 1
+	let budget = pmod(seed*7+3, 8) + 1
+	let mut q = New[int]()
+	for i in 0..n {
+		let expiry = 11 + pmod(seed*13+i*29, 20)
+		let cost = 1 + pmod(seed*17+i*37, 5)
+		q = Enqueue(q, Item[int]{Id: int64(i + 1), EnqueuedFrame: 0, ExpiryFrame: int64(expiry), Cost: cost, Payload: i})
+	}
+	let urgent = []int{100 + pmod(seed, 50), 200 + pmod(seed*3, 50)}
+	let (next, r) = StepPass[int, int](q, 10, urgent, budget)
+	if r.Stats.UrgentCommitted != 2 || r.Urgent.Len() != 2 || r.Urgent[0] != urgent[0] || r.Urgent[1] != urgent[1] {
+		return false
+	}
+	if r.Stats.OverdueFlushed != 0 || r.Stats.UnitsSpent > budget {
+		return false
+	}
+	if r.Stats.UnitsSpent != sumCosts(r.Deferred) || r.Stats.DeferredRun != r.Deferred.Len() {
+		return false
+	}
+	if r.Stats.Remaining != next.Items.Len() || r.Stats.Remaining != n-r.Deferred.Len() {
+		return false
+	}
+	let mut havePrev = false
+	let mut prevExpiry = int64(0)
+	let mut prevId = int64(0)
+	for it in r.Deferred {
+		if havePrev && (it.ExpiryFrame < prevExpiry || (it.ExpiryFrame == prevExpiry && it.Id < prevId)) {
+			return false
+		}
+		havePrev = true
+		prevExpiry = it.ExpiryFrame
+		prevId = it.Id
+	}
+	true
+}
+
+// DeferredNeverStarves: items arrive over frames, some with tighter
+// deadlines than items already waiting, costs up to six times a budget
+// of as little as one unit, and one item is cancelled on arrival.
+// Every uncancelled item still runs at or before its expiry frame,
+// the cancelled one never runs, and items with equal expiry run in
+// FIFO Id order.
+law DeferredNeverStarves(seed int) {
+	let mut expiries = []int64{}
+	let mut costs = []int{}
+	let mut enqOf = []int{}
+	for f in 0..4 {
+		let c = 1 + pmod(seed*7+f*13, 2)
+		for _ in 0..c {
+			let idx = expiries.Len()
+			expiries = expiries.Append(int64(f + pmod(seed*11+idx*19+f*3, 5)))
+			costs = costs.Append(1 + pmod(seed*17+idx*23, 6))
+			enqOf = enqOf.Append(f)
+		}
+	}
+	let n = expiries.Len()
+	let victim = pmod(seed*5+1, n)
+	let budget = 1 + pmod(seed*3+2, 3)
+	let mut maxExpiry = 0
+	for e in expiries {
+		if int(e) > maxExpiry {
+			maxExpiry = int(e)
+		}
+	}
+	let mut q = New[int]()
+	let mut runPayloads = []int{}
+	let mut runFrames = []int{}
+	let mut runIds = []int64{}
+	let mut runExpiries = []int64{}
+	let mut ok = true
+	let mut f = 0
+	for f <= maxExpiry {
+		for i in 0..n {
+			if enqOf[i] == f {
+				let it = Item[int]{Id: int64(i + 1), EnqueuedFrame: int64(f), ExpiryFrame: expiries[i], Cost: costs[i], Payload: i}
+				q = Enqueue(q, it)
+				if i == victim {
+					q = Cancel(q, it.Id)
+				}
+			}
+		}
+		let before = q.Items.Len()
+		let (next, r) = StepPass[int, int](q, int64(f), []int{}, budget)
+		q = next
+		if r.Stats.DeferredRun != r.Deferred.Len() || r.Stats.Remaining != q.Items.Len() || r.Stats.DeferredRun+r.Stats.Remaining != before {
+			ok = false
+		}
+		if r.Stats.UnitsSpent != sumCosts(r.Deferred) {
+			ok = false
+		}
+		for it in r.Deferred {
+			runPayloads = runPayloads.Append(it.Payload)
+			runFrames = runFrames.Append(f)
+			runIds = runIds.Append(it.Id)
+			runExpiries = runExpiries.Append(it.ExpiryFrame)
+		}
+		f = f + 1
+	}
+	if !ok || q.Items.Len() != 0 {
+		return false
+	}
+	for i in 0..n {
+		let mut ranAt = -1
+		for k in 0..runPayloads.Len() {
+			if runPayloads[k] == i {
+				ranAt = runFrames[k]
+			}
+		}
+		if i == victim {
+			if ranAt != -1 {
+				return false
+			}
+		} else if ranAt == -1 || int64(ranAt) > expiries[i] {
+			return false
+		}
+	}
+	for a in 0..runIds.Len() {
+		for b in a+1..runIds.Len() {
+			if runExpiries[a] == runExpiries[b] && runIds[b] < runIds[a] {
+				return false
+			}
+		}
+	}
+	true
+}

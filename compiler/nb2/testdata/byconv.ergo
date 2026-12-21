@@ -1,0 +1,7 @@
+// probe (orchestrator): a byte above 127 through int conversion and arithmetic
+func Main(argc int) string {
+	let b = []byte{200}
+	let x = int(b[0]) + argc
+	let y = b[0] + byte(argc)
+	"\(x) \(y)"
+}

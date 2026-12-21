@@ -1,0 +1,201 @@
+import compiler/check/bind
+import compiler/syntax
+import dense
+import option
+
+// StrayAsserts is S108 for each assert outside a test or law body (the Go
+// checker's strayAsserts, internal/stage0/check/tests.go, rule 4): its
+// innermost body is a function or a function literal, not a test or law.
+func StrayAsserts(files []bind.File, ps bind.Parents) []Diag {
+	let mut out = []Diag{}
+	for f, file in files {
+		let p = file.Parsed
+		if p.Failed {
+			continue
+		}
+		for i in 0..syntax.NumNodes(p.Tree) {
+			let x = syntax.NodeAt(p.Tree, i)
+			if syntax.KindOf(p.Tree, x) != syntax.KAssertStmt || assertAdmitted(p, ps, f, x) {
+				continue
+			}
+			let at = syntax.NodePos(p, x)
+			out = out.Append(Diag{File: f, Offset: at, Length: syntax.NodeEnd(p, x) - at, Code: CodeType, Message: "assert stands only in a test or law body"})
+		}
+	}
+	out
+}
+
+// AStrayAssertIsRefusedOutsideTestsAndLaws: seed n places an assert in a
+// function body, a function literal's, a function literal inside a test
+// body, or a top-level let's if-expression block, and (n's pick) a second
+// one in a test or a law body: StrayAsserts reports the program one only,
+// at the assert.
+law AStrayAssertIsRefusedOutsideTestsAndLaws(n int) {
+	let place = (n%4 + 4) % 4
+	let src = if place == 0 {
+		"func f() {\n\tassert true\n}\n"
+	} else if place == 1 {
+		"func f() {\n\tlet g = func() {\n\t\tassert true\n\t}\n\tg()\n}\n"
+	} else if place == 2 {
+		"test T {\n\tlet g = func() {\n\t\tassert true\n\t}\n\tg()\n}\n"
+	} else {
+		"let v = if true {\n\tassert true\n\t1\n} else {\n\t0\n}\n"
+	}
+	let quiet = if n/3%2 == 0 { "" } else if n/6%2 == 0 { "\ntest Q {\n\tassert true\n}\n" } else { "\nlaw Q(x int) {\n\tassert x == x\n}\n" }
+	let all = src + quiet
+	let p = syntax.Parse(all)
+	let files = []bind.File{bind.File{Name: "a.ergo", Parsed: p}}
+	let ps = bind.BuildParents(files)
+	let want = []Diag{diag9Span(all, "assert true", CodeType, "assert stands only in a test or law body")}
+	!p.Failed && StrayAsserts(files, ps) == want
+}
+
+// AssertIsAdmittedInALawBody: seed n's top-level law body holds an assert
+// (n's pick of its shape, and whether a test body asserts too):
+// StrayAsserts admits both and reports nothing.
+law AssertIsAdmittedInALawBody(n int) {
+	let src = if n%2 == 0 {
+		"law Holds(x int) {\n\tassert x == x\n}\n"
+	} else {
+		"law Holds(seed int) {\n\tlet x = seed + 1\n\tassert x == x\n}\n"
+	}
+	let quiet = if n/2%2 == 0 { "" } else { "\ntest AlsoHolds {\n\tassert true\n}\n" }
+	let all = src + quiet
+	let p = syntax.Parse(all)
+	let files = []bind.File{bind.File{Name: "a.ergo", Parsed: p}}
+	let ps = bind.BuildParents(files)
+	!p.Failed && StrayAsserts(files, ps) == []Diag{}
+}
+
+func assertAdmitted(p syntax.Parsed, ps bind.Parents, f int, x dense.ID[syntax.Node]) bool {
+	let mut cur = bind.PNodeOf(ps, f, x)
+	for {
+		match dense.Unpack(bind.ParentOf(ps, cur)) {
+		case option.Some{Value: up}:
+			let (_, row) = bind.RowOf(ps, up)
+			let k = syntax.KindOf(p.Tree, syntax.NodeAt(p.Tree, row))
+			if k == syntax.KTestDecl || k == syntax.KLawDecl {
+				return true
+			}
+			if k == syntax.KFuncLit || k == syntax.KFuncDecl {
+				return false
+			}
+			cur = up
+		case option.None:
+			return false
+		}
+	}
+}
+
+// TestNames is S108 for a test or top-level law whose name an earlier test
+// or top-level law already has (the Go checker's claimTestName,
+// internal/stage0/check/tests.go, rule 1): one namespace, declaration order.
+func TestNames(k []syntax.Parsed) []Diag {
+	let mut kinds = Map[string, string]{}
+	let mut out = []Diag{}
+	for f, p in k {
+		if p.Failed {
+			continue
+		}
+		for d in syntax.TopDecls(p) {
+			let kd = syntax.KindOf(p.Tree, d)
+			if kd != syntax.KTestDecl && kd != syntax.KLawDecl {
+				continue
+			}
+			let kind = if kd == syntax.KTestDecl { "test" } else { "law" }
+			let nameNode = if kd == syntax.KTestDecl { syntax.TestDeclOf(p.Tree, d).Name } else { syntax.LawDeclOf(p.Tree, d).Name }
+			let name = syntax.NodeText(p, nameNode)
+			let at = syntax.NodePos(p, nameNode)
+			match kinds.Get(name) {
+			case option.Some{Value: prior}:
+				let msg = if prior == kind { "\(kind) \(name) is declared twice" } else { "\(kind) \(name) is named like \(prior) \(name)" }
+				out = out.Append(Diag{File: f, Offset: at, Length: syntax.NodeEnd(p, nameNode) - at, Code: CodeType, Message: msg})
+			case option.None:
+				kinds[name] = kind
+			}
+		}
+	}
+	out
+}
+
+// LawClausesUnchecked is S108 at each clause of a law, top-level or a
+// member, that no unit checks and runs yet (grammar.md, Declarations 11),
+// at its word, in the order needs, over and pin (the Go checker's
+// refuseLawClauses, internal/stage0/check/tests.go). A pin is refused on a
+// member law only: the typer checks every pin (expr's pinsCheck) and the
+// evaluator runs a top-level law's, but a member law runs per provider on
+// a tier that does not run its pins yet (the text is the Go checker's, as
+// the agreement of the two checkers compares it).
+func LawClausesUnchecked(k []syntax.Parsed) []Diag {
+	let mut out = []Diag{}
+	for f, p in k {
+		if p.Failed {
+			continue
+		}
+		let mut top = []bool{}
+		for _ in 0..syntax.NumNodes(p.Tree) {
+			top = top.Append(false)
+		}
+		for d in syntax.TopDecls(p) {
+			top[dense.Index(d)] = true
+		}
+		for i in 0..syntax.NumNodes(p.Tree) {
+			let d = syntax.NodeAt(p.Tree, i)
+			if syntax.KindOf(p.Tree, d) != syntax.KLawDecl {
+				continue
+			}
+			let x = syntax.LawDeclOf(p.Tree, d)
+			match dense.Unpack(x.Needs) {
+			case option.Some{Value: u}:
+				out = out.Append(Diag{File: f, Offset: syntax.NodePos(p, u), Length: 5, Code: CodeType, Message: "a law's needs clause is not checked yet"})
+			case option.None:
+			}
+			if x.Over >= 0 {
+				out = out.Append(Diag{File: f, Offset: syntax.TokPos(p, x.Over), Length: 4, Code: CodeType, Message: "an over clause is not checked yet"})
+			}
+			if x.Pin >= 0 && !top[dense.Index(d)] {
+				out = out.Append(Diag{File: f, Offset: syntax.TokPos(p, x.Pin), Length: 3, Code: CodeType, Message: "a pin clause is not checked yet"})
+			}
+		}
+	}
+	out
+}
+
+// LawClausesAreRefusedUntilChecked: seed n's law carries an over clause,
+// a needs clause or (a member law) a pin clause: LawClausesUnchecked
+// reports S108 at the clause's word, once, and nothing for the same law
+// without it, nor for a top-level law's pin.
+law LawClausesAreRefusedUntilChecked(n int) {
+	let pick = (n%3 + 3) % 3
+	let pinned = syntax.Parse("law L(x int) { x == x } pin {\n\t(1),\n}\n")
+	let (src, word, msg) = if pick == 2 {
+		("type Ops {\n\tGo() int,\n\n\tlaw L(x int) { x == x } pin {\n\t\t(1),\n\t},\n}\n", "pin", "a pin clause is not checked yet")
+	} else if pick == 0 {
+		("law L(v int) over rows source \"RFC 1\" { v == v }\n", "over", "an over clause is not checked yet")
+	} else {
+		("law L() needs gen.Draws { true }\n", "needs", "a law's needs clause is not checked yet")
+	}
+	let bare = syntax.Parse("law L(x int) { x == x }\n")
+	let p = syntax.Parse(src)
+	!p.Failed && LawClausesUnchecked([]syntax.Parsed{p}) == []Diag{diag9Span(src, word, CodeType, msg)} && LawClausesUnchecked([]syntax.Parsed{bare}) == []Diag{} && LawClausesUnchecked([]syntax.Parsed{pinned}) == []Diag{}
+}
+
+// TestAndLawNamesShareOneNamespace: seed n's second declaration of Add (a
+// test after a test, a law after a test, a test after a law) is S108 at
+// its name, in one namespace, declaration order.
+law TestAndLawNamesShareOneNamespace(n int) {
+	let pick = (n%3 + 3) % 3
+	let a = if pick == 2 { "law Add() {\n\ttrue\n}\n" } else { "test Add {\n\tassert 1 == 1\n}\n" }
+	let b = if pick == 1 { "law Add() {\n\ttrue\n}\n" } else { "test Add {\n\tassert 2 == 2\n}\n" }
+	let src = a + "\n" + b
+	let p = syntax.Parse(src)
+	let msg = if pick == 0 {
+		"test Add is declared twice"
+	} else if pick == 1 {
+		"law Add is named like test Add"
+	} else {
+		"test Add is named like law Add"
+	}
+	let want = []Diag{diag9SpanLast(src, "Add", CodeType, msg)}
+	!p.Failed && TestNames([]syntax.Parsed{p}) == want
+}

@@ -1,0 +1,47 @@
+import counter
+import machines
+
+// Wheel owns its state as an ordinary value. It has no shared runtime cell.
+type Wheel { at counter.Digit } implements counter.Counter
+
+func NewWheel() Wheel                  { Wheel{at: 0} }
+func Add(w mut Wheel, n counter.Digit) { w.at = counter.Plus(w.at, n) }
+func Total(w Wheel) counter.Digit      { w.at }
+
+// Signal is a step on the wheel: advance it by a digit, or reset it to zero.
+type Signal = Advance{By counter.Digit} | Reset{}
+
+// Step advances the wheel by By modulo ten, emitting the new total, or
+// resets it to zero.
+func Step(w Wheel, s Signal) machines.Decision[Wheel, counter.Digit] {
+	match s {
+	case Advance as a:
+		let next = Wheel{at: counter.Plus(w.at, a.By)}
+		machines.Emit[Wheel, counter.Digit]{Next: next, Output: next.at}
+	case Reset:
+		machines.Enter[Wheel]{Next: NewWheel()}
+	}
+}
+
+// Dial is the wheel as a machine.
+type Dial machine[Wheel, Signal] {
+	initial: NewWheel(),
+	step:    Step,
+}
+
+// DialAdvancesModuloTenAndResetsToZero: every sequence of Advances sums on
+// the wheel modulo ten, Reset returns it to zero, and an Advance after Reset
+// lands on the digit it advanced by.
+law DialAdvancesModuloTenAndResetsToZero(digits []counter.Digit, after counter.Digit) {
+	let mut w = NewWheel()
+	let mut want counter.Digit = 0
+	for d in digits {
+		w = machines.Next(w, w.Step(Advance{By: d}))
+		want = counter.Plus(want, d)
+	}
+	let advanced = w.Total() == want
+	let reset = machines.Next(w, w.Step(Reset))
+	let cleared = reset.Total() == 0
+	let next = machines.Next(reset, reset.Step(Advance{By: after}))
+	advanced && cleared && next.Total() == after
+}

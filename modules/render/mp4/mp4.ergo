@@ -1,0 +1,743 @@
+// Package mp4 is a lossless clip container behind the operation type
+// ClipCodec: one or more fixed-point BT.709 YUV 4:2:0 pictures, each coded
+// as an H.264 Constrained Baseline IDR slice of I_PCM macroblocks at a frame
+// rate in whole frames a second, RFC 9639
+// streamable-subset FLAC stereo audio, and a fast-start ISO-BMFF file
+// (ftyp, moov, mdat) whose moov holds one avc1/avcC video track and one
+// fLaC/dfLa audio track (ISO/IEC 14496-12 and 14496-15). RefLossless is
+// the reference provider, and the laws Mp4RoundTripExact,
+// BoxesWellFormed and CompressedAgreesWithReference prove the file, its
+// boxes and its payloads.
+
+import slices
+
+let kindFtyp = 0x66747970
+let kindMoov = 0x6d6f6f76
+let kindMdat = 0x6d646174
+let kindMvhd = 0x6d766864
+let kindTrak = 0x7472616b
+let kindTkhd = 0x746b6864
+let kindMdia = 0x6d646961
+let kindMdhd = 0x6d646864
+let kindHdlr = 0x68646c72
+let kindMinf = 0x6d696e66
+let kindVmhd = 0x766d6864
+let kindSmhd = 0x736d6864
+let kindDinf = 0x64696e66
+let kindDref = 0x64726566
+let kindUrl = 0x75726c20
+let kindStbl = 0x7374626c
+let kindStsd = 0x73747364
+let kindStts = 0x73747473
+let kindStsc = 0x73747363
+let kindStsz = 0x7374737a
+let kindStco = 0x7374636f
+let kindAvc1 = 0x61766331
+let kindAvcC = 0x61766343
+let kindFlaC = 0x664c6143
+let kindDfLa = 0x64664c61
+let kindVide = 0x76696465
+let kindSoun = 0x736f756e
+let kindIsom = 0x69736f6d
+let kindIso2 = 0x69736f32
+let kindMp41 = 0x6d703431
+let movieTimescale = 1000
+
+// Clip is one recording: one or more YUV 4:2:0 pictures of equal size at
+// Fps frames a second, and stereo 16-bit PCM samples, interleaved left then
+// right, little-endian, at Rate Hz.
+type Clip { Frames []Frame, Fps int, Rate int, Samples []byte }
+
+// ClipCodec reads and writes a clip as one file.
+type ClipCodec {
+	Encode(c Clip) []byte fails BadClip,
+	Decode(data []byte) Clip fails BadClip,
+
+	// Mp4RoundTripExact: the file Decode reads gives the clip Encode
+	// wrote, picture planes and samples byte for byte.
+	law Mp4RoundTripExact(w int, h int, seed []byte, rate int) {
+		let clip = drawnClip(w, h, seed, rate) catch {
+		case BadClip:
+			return false
+		}
+		let data = Encode(clip) catch {
+		case BadClip:
+			return false
+		}
+		let back = Decode(data) catch {
+		case BadClip:
+			return false
+		}
+		back == clip
+	},
+
+	// BoxesWellFormed: the file is ftyp then moov then mdat with no gap
+	// between them, each box's size fills its parent, both tracks hold
+	// every required box, and every video sample and the audio sample lie
+	// inside mdat.
+	law BoxesWellFormed(w int, h int, seed []byte, rate int) {
+		let clip = drawnClip(w, h, seed, rate) catch {
+		case BadClip:
+			return false
+		}
+		let data = Encode(clip) catch {
+		case BadClip:
+			return false
+		}
+		wellFormed(data)
+	},
+
+	// CompressedAgreesWithReference: each picture the mdat samples decode
+	// to is the reference RgbToYuv420 planes of the drawn pixels, and the
+	// audio the mdat frames decode to is the PCM Encode was handed, sample
+	// for sample.
+	law CompressedAgreesWithReference(w int, h int, seed []byte, rate int) {
+		let clip = drawnClip(w, h, seed, rate) catch {
+		case BadClip:
+			return false
+		}
+		let data = Encode(clip) catch {
+		case BadClip:
+			return false
+		}
+		let m = parseMovie(data) catch {
+		case BadClip:
+			return false
+		}
+		if m.nals.Len() != clip.Frames.Len() || m.fps != clip.Fps {
+			return false
+		}
+		let mut i = 0
+		for n in m.nals {
+			let picture = DecodeH264(H264{Sps: m.sps, Pps: m.pps, Slice: n.body}) catch {
+			case BadClip:
+				return false
+			}
+			if picture != clip.Frames[i] {
+				return false
+			}
+			i = i + 1
+		}
+		let audio = DecodeFlac(m.flac.Info, m.flac.Frames) catch {
+		case BadClip:
+			return false
+		}
+		audio.Samples == clip.Samples && audio.Rate == clip.Rate
+	},
+}
+
+// RefLossless is the reference ClipCodec: H.264 I_PCM video and FLAC audio
+// in a fast-start ISO-BMFF file, lossless.
+type RefLossless {} implements ClipCodec
+
+// Encode implements ClipCodec.Encode on RefLossless.
+func Encode(_ RefLossless, c Clip) []byte fails BadClip {
+	if c.Frames.Len() < 1 {
+		return BadClip{Reason: "a clip has at least one frame"}
+	}
+	if c.Fps < 1 || c.Fps > 240 {
+		return BadClip{Reason: "a clip's frame rate is 1 to 240 frames a second"}
+	}
+	let first = c.Frames[0]
+	let mut sample = []byte{}
+	let mut sizes = []int{}
+	let mut sps = []byte{}
+	let mut pps = []byte{}
+	for i in 0..c.Frames.Len() {
+		let frame = c.Frames[i]
+		if frame.W != first.W || frame.H != first.H {
+			return BadClip{Reason: "a clip's frames share their width and height"}
+		}
+		let encoded = try EncodeH264(frame)
+		if i == 0 {
+			sps = encoded.Sps
+			pps = encoded.Pps
+		}
+		let unit = app32([]byte{}, encoded.Slice.Len()).AppendBytes(encoded.Slice)
+		sizes = sizes.Append(unit.Len())
+		sample = sample.AppendBytes(unit)
+	}
+	let audio = try EncodeFlac(c.Rate, c.Samples)
+	let ftyp = ftypBox()
+	let probe = moov(project{w: first.W, h: first.H, sps: sps, pps: pps, sizes: sizes, fps: c.Fps, info: audio.Info, audioLen: audio.Frames.Len(), rate: c.Rate, samples: c.Samples.Len() / 4, videoOff: 0, audioOff: 0})
+	let base = ftyp.Len() + probe.Len() + 8
+	let book = moov(project{w: first.W, h: first.H, sps: sps, pps: pps, sizes: sizes, fps: c.Fps, info: audio.Info, audioLen: audio.Frames.Len(), rate: c.Rate, samples: c.Samples.Len() / 4, videoOff: base, audioOff: base + sample.Len()})
+	let out = ftyp.AppendBytes(book)
+	out.AppendBytes(box(kindMdat, sample.AppendBytes(audio.Frames)))
+}
+
+// Decode implements ClipCodec.Decode on RefLossless.
+func Decode(_ RefLossless, data []byte) Clip fails BadClip {
+	let m = try parseMovie(data)
+	let mut frames = []Frame{}
+	for n in m.nals {
+		let picture = try DecodeH264(H264{Sps: m.sps, Pps: m.pps, Slice: n.body})
+		frames = frames.Append(picture)
+	}
+	let audio = try DecodeFlac(m.flac.Info, m.flac.Frames)
+	if audio.Samples.Len()/4 != m.samples || audio.Rate != m.rate {
+		return BadClip{Reason: "the audio track's timing is not the stream's"}
+	}
+	Clip{Frames: frames, Fps: m.fps, Rate: audio.Rate, Samples: audio.Samples}
+}
+
+// drawnClip is a clip of one to four distinct frames with even sides 2 to
+// 16, a frame rate of 1 to 240 frames a second and one to 24 audio frames,
+// drawn from w, h, seed and rate.
+func drawnClip(w int, h int, seed []byte, rate int) Clip fails BadClip {
+	let vw = 2 + 2*((w%8+8)%8)
+	let vh = 2 + 2*((h%8+8)%8)
+	let count = 1 + int(seedAt(seed, 40))%4
+	let mut frames = []Frame{}
+	for i in 0..count {
+		frames = frames.Append(try RgbToYuv420(vw, vh, framePixels(seed, i, vw, vh)))
+	}
+	let (r, pcm) = pcmFor(rate, seed)
+	Clip{Frames: frames, Fps: 1 + int(seedAt(seed, 41))%240, Rate: r, Samples: pcm}
+}
+
+// framePixels is w*h pixels of three bytes drawn from seed at the offset of
+// frame i, so a clip's frames differ.
+func framePixels(seed []byte, i int, w int, h int) []byte {
+	let mut out = slices.WithCapacity[byte](3 * w * h)
+	for p in 0..3*w*h {
+		out = out.Append(seedAt(seed, p+977*i))
+	}
+	out
+}
+
+// wellFormed: data's top-level boxes are ftyp, moov and mdat in fast-start
+// order, filling the file, and the moov tree and its media samples parse.
+func wellFormed(data []byte) bool {
+	let top = boxesIn(data, 0, data.Len()) catch {
+	case BadClip:
+		return false
+	}
+	if top.Len() != 3 {
+		return false
+	}
+	if top[0].kind != kindFtyp || top[1].kind != kindMoov || top[2].kind != kindMdat {
+		return false
+	}
+	if top[0].at != 0 || top[1].at != top[0].end || top[2].at != top[1].end || top[2].end != data.Len() {
+		return false
+	}
+	let m = parseMovie(data) catch {
+	case BadClip:
+		return false
+	}
+	m.videoLen > 4 && m.nals.Len() > 0 && m.audioLen > 0 && m.w > 0 && m.h > 0
+}
+
+type project {
+	w        int,
+	h        int,
+	sps      []byte,
+	pps      []byte,
+	sizes    []int,
+	fps      int,
+	info     []byte,
+	audioLen int,
+	rate     int,
+	samples  int,
+	videoOff int,
+	audioOff int,
+}
+
+func moov(p project) []byte {
+	let mut b = mvhd(p)
+	b = b.AppendBytes(videoTrak(p))
+	b = b.AppendBytes(audioTrak(p))
+	box(kindMoov, b)
+}
+
+func mvhd(p project) []byte {
+	let mut b = app32([]byte{}, 0)
+	b = app32(b, 0)
+	b = app32(b, movieTimescale)
+	b = app32(b, movieDuration(p))
+	b = app32(b, 0x00010000)
+	b = app16(b, 0x0100)
+	b = app16(b, 0)
+	b = appZeros(b, 8)
+	b = matrix(b)
+	b = appZeros(b, 24)
+	b = app32(b, 3)
+	fullBox(kindMvhd, 0, 0, b)
+}
+
+func videoTrak(p project) []byte {
+	let tkhd = fullBox(kindTkhd, 0, 3, tkhdBody(1, timeMillis(p.sizes.Len(), p.fps), 0, p.w, p.h))
+	let mdhd = fullBox(kindMdhd, 0, 0, mdhdBody(p.fps, p.sizes.Len()))
+	let hdlr = fullBox(kindHdlr, 0, 0, hdlrBody(kindVide, "VideoHandler"))
+	let minf = box(kindMinf, vmhd().AppendBytes(dinf()).AppendBytes(videoStbl(p)))
+	box(kindTrak, tkhd.AppendBytes(box(kindMdia, mdhd.AppendBytes(hdlr).AppendBytes(minf))))
+}
+
+func audioTrak(p project) []byte {
+	let duration = p.samples * movieTimescale / p.rate
+	let tkhd = fullBox(kindTkhd, 0, 3, tkhdBody(2, duration, 0x0100, 0, 0))
+	let mdhd = fullBox(kindMdhd, 0, 0, mdhdBody(p.rate, p.samples))
+	let hdlr = fullBox(kindHdlr, 0, 0, hdlrBody(kindSoun, "SoundHandler"))
+	let minf = box(kindMinf, smhd().AppendBytes(dinf()).AppendBytes(audioStbl(p)))
+	box(kindTrak, tkhd.AppendBytes(box(kindMdia, mdhd.AppendBytes(hdlr).AppendBytes(minf))))
+}
+
+func tkhdBody(trackID int, duration int, volume int, w int, h int) []byte {
+	let mut b = app32([]byte{}, 0)
+	b = app32(b, 0)
+	b = app32(b, trackID)
+	b = app32(b, 0)
+	b = app32(b, duration)
+	b = appZeros(b, 8)
+	b = app16(b, 0)
+	b = app16(b, 0)
+	b = app16(b, volume)
+	b = app16(b, 0)
+	b = matrix(b)
+	b = app32(b, w<<16)
+	app32(b, h<<16)
+}
+
+func mdhdBody(timescale int, duration int) []byte {
+	let mut b = app32([]byte{}, 0)
+	b = app32(b, 0)
+	b = app32(b, timescale)
+	b = app32(b, duration)
+	b = app16(b, 0x55c4)
+	app16(b, 0)
+}
+
+func hdlrBody(handler int, name string) []byte {
+	let mut b = app32([]byte{}, 0)
+	b = b.AppendBytes(kindBytes(handler))
+	b = appZeros(b, 12)
+	b = b.AppendString(name)
+	b.Append(0)
+}
+
+func vmhd() []byte { fullBox(kindVmhd, 0, 1, appZeros(app16([]byte{}, 0), 6)) }
+
+func smhd() []byte { fullBox(kindSmhd, 0, 0, app16(app16([]byte{}, 0), 0)) }
+
+func dinf() []byte {
+	let url = fullBox(kindUrl, 0, 1, []byte{})
+	box(kindDinf, fullBox(kindDref, 0, 0, app32([]byte{}, 1).AppendBytes(url)))
+}
+
+func videoStbl(p project) []byte {
+	let mut b = fullBox(kindStsd, 0, 0, app32([]byte{}, 1).AppendBytes(avc1(p)))
+	b = b.AppendBytes(fullBox(kindStts, 0, 0, timing(p.sizes.Len())))
+	b = b.AppendBytes(fullBox(kindStsc, 0, 0, chunks(p.sizes.Len())))
+	b = b.AppendBytes(fullBox(kindStsz, 0, 0, multiSizes(p.sizes)))
+	b = b.AppendBytes(fullBox(kindStco, 0, 0, offsets(p.videoOff)))
+	box(kindStbl, b)
+}
+
+func audioStbl(p project) []byte {
+	let mut b = fullBox(kindStsd, 0, 0, app32([]byte{}, 1).AppendBytes(flacEntry(p)))
+	b = b.AppendBytes(fullBox(kindStts, 0, 0, timing(p.samples)))
+	b = b.AppendBytes(fullBox(kindStsc, 0, 0, chunks(1)))
+	b = b.AppendBytes(fullBox(kindStsz, 0, 0, sizes(p.audioLen)))
+	b = b.AppendBytes(fullBox(kindStco, 0, 0, offsets(p.audioOff)))
+	box(kindStbl, b)
+}
+
+func timing(count int) []byte { app32(app32(app32([]byte{}, 1), count), 1) }
+
+func chunks(count int) []byte { app32(app32(app32(app32([]byte{}, 1), 1), count), 1) }
+
+func sizes(size int) []byte { app32(app32([]byte{}, size), 1) }
+
+func multiSizes(list []int) []byte {
+	let mut b = app32(app32([]byte{}, 0), list.Len())
+	for size in list {
+		b = app32(b, size)
+	}
+	b
+}
+
+func offsets(off int) []byte { app32(app32([]byte{}, 1), off) }
+
+// timeMillis is count frames or samples of per a second in the movie's
+// millisecond timescale.
+func timeMillis(count int, per int) int { count * movieTimescale / per }
+
+// movieDuration is the longer of the picture and the sound, in the movie's
+// millisecond timescale.
+func movieDuration(p project) int {
+	let video = timeMillis(p.sizes.Len(), p.fps)
+	let audio = timeMillis(p.samples, p.rate)
+	if video > audio {
+		return video
+	}
+	audio
+}
+
+func avc1(p project) []byte {
+	let mut b = appZeros([]byte{}, 6)
+	b = app16(b, 1)
+	b = appZeros(b, 16)
+	b = app16(b, p.w)
+	b = app16(b, p.h)
+	b = app32(b, 0x00480000)
+	b = app32(b, 0x00480000)
+	b = app32(b, 0)
+	b = app16(b, 1)
+	b = b.Append(0)
+	b = appZeros(b, 31)
+	b = app16(b, 0x0018)
+	b = app16(b, 0xffff)
+	b = b.AppendBytes(avcC(p.sps, p.pps))
+	box(kindAvc1, b)
+}
+
+func avcC(sps []byte, pps []byte) []byte {
+	let mut b = []byte{1, 66, 0xc0, 52, 0xff, 0xe1}
+	b = app16(b, sps.Len())
+	b = b.AppendBytes(sps)
+	b = b.Append(1)
+	b = app16(b, pps.Len())
+	b = b.AppendBytes(pps)
+	box(kindAvcC, b)
+}
+
+func flacEntry(p project) []byte {
+	let mut b = appZeros([]byte{}, 6)
+	b = app16(b, 1)
+	b = appZeros(b, 8)
+	b = app16(b, 2)
+	b = app16(b, 16)
+	b = app16(b, 0)
+	b = app16(b, 0)
+	// The sample entry's rate is 16.16 fixed point, so a rate above 65535
+	// (96 kHz) is 0 here and the mdhd timescale alone carries it.
+	b = app32(b, if p.rate > 0xffff { 0 } else { p.rate << 16 })
+	b = b.AppendBytes(dfLa(p.info))
+	box(kindFlaC, b)
+}
+
+func dfLa(info []byte) []byte {
+	let mut b = app32([]byte{}, 0)
+	b = b.Append(0x80).Append(0).Append(0).Append(34)
+	b = b.AppendBytes(info)
+	box(kindDfLa, b)
+}
+
+func ftypBox() []byte {
+	let mut b = kindBytes(kindIsom)
+	b = app32(b, 512)
+	b = b.AppendBytes(kindBytes(kindIsom))
+	b = b.AppendBytes(kindBytes(kindIso2))
+	b = b.AppendBytes(kindBytes(kindAvc1))
+	b = b.AppendBytes(kindBytes(kindMp41))
+	box(kindFtyp, b)
+}
+
+func matrix(b []byte) []byte {
+	let mut out = app32(b, 0x00010000)
+	out = app32(out, 0)
+	out = app32(out, 0)
+	out = app32(out, 0)
+	out = app32(out, 0x00010000)
+	out = app32(out, 0)
+	out = app32(out, 0)
+	out = app32(out, 0)
+	app32(out, 0x40000000)
+}
+
+func box(kind int, body []byte) []byte {
+	let mut out = app32([]byte{}, body.Len()+8)
+	out = out.AppendBytes(kindBytes(kind))
+	out.AppendBytes(body)
+}
+
+func fullBox(kind int, version int, flags int, body []byte) []byte {
+	box(kind, app32([]byte{}, (version<<24)|flags).AppendBytes(body))
+}
+
+func kindBytes(kind int) []byte {
+	[]byte{byte(kind >> 24 & 0xff), byte(kind >> 16 & 0xff), byte(kind >> 8 & 0xff), byte(kind & 0xff)}
+}
+
+func app32(out []byte, v int) []byte { app16(app16(out, v>>16), v&0xffff) }
+
+func appZeros(out []byte, n int) []byte { out.AppendBytes([]byte{0}.Repeat(n)) }
+
+type span { at int, end int, kind int }
+
+type track {
+	kind      int,
+	timescale int,
+	duration  int,
+	width     int,
+	height    int,
+	sps       []byte,
+	pps       []byte,
+	info      []byte,
+	channels  int,
+	delta     int,
+	count     int,
+	sizes     []int,
+	chunkOff  int,
+}
+
+type movie {
+	sps      []byte,
+	pps      []byte,
+	nals     []nalSample,
+	flac     Flac,
+	w        int,
+	h        int,
+	fps      int,
+	rate     int,
+	samples  int,
+	videoLen int,
+	audioLen int,
+}
+
+// nalSample is one video sample: the body of its length-prefixed H.264 NAL
+// unit.
+type nalSample { body []byte }
+
+func noTrack() track {
+	track{kind: 0, timescale: 0, duration: 0, width: 0, height: 0, sps: []byte{}, pps: []byte{}, info: []byte{}, channels: 0, delta: 0, count: 0, sizes: []int{}, chunkOff: 0}
+}
+
+func parseMovie(data []byte) movie fails BadClip {
+	let top = try boxesIn(data, 0, data.Len())
+	let mut haveFtyp = false
+	let mut moov = span{at: -1, end: 0, kind: 0}
+	let mut mdat = span{at: -1, end: 0, kind: 0}
+	for b in top {
+		if b.kind == kindFtyp {
+			haveFtyp = true
+		}
+		if b.kind == kindMoov && moov.at < 0 {
+			moov = b
+		}
+		if b.kind == kindMdat && mdat.at < 0 {
+			mdat = b
+		}
+	}
+	if !haveFtyp || moov.at < 0 || mdat.at < 0 {
+		return BadClip{Reason: "a file has an ftyp, a moov and an mdat"}
+	}
+	let kids = try boxesIn(data, moov.at+8, moov.end)
+	let mut video = noTrack()
+	let mut audio = noTrack()
+	for k in kids {
+		if k.kind == kindTrak {
+			let t = try parseTrak(data, k)
+			if t.kind == kindVide && video.kind == 0 {
+				video = t
+			}
+			if t.kind == kindSoun && audio.kind == 0 {
+				audio = t
+			}
+		}
+	}
+	if video.kind == 0 || audio.kind == 0 {
+		return BadClip{Reason: "a file has a video track and an audio track"}
+	}
+	if video.count != video.duration {
+		return BadClip{Reason: "a video track's sample count is not its duration"}
+	}
+	if video.delta < 1 || video.timescale/video.delta < 1 {
+		return BadClip{Reason: "a video track's sample duration is not a frame rate"}
+	}
+	let fps = video.timescale / video.delta
+	let mut nals = []nalSample{}
+	let mut at = video.chunkOff
+	for size in video.sizes {
+		if at < mdat.at+8 || at+size > mdat.end {
+			return BadClip{Reason: "a video sample is not inside mdat"}
+		}
+		if size < 5 {
+			return BadClip{Reason: "a video sample holds no length-prefixed NAL unit"}
+		}
+		if be32(data, at) != size-4 {
+			return BadClip{Reason: "a video sample's length prefix does not match its size"}
+		}
+		nals = nals.Append(nalSample{body: data[at+4 : at+size]})
+		at = at + size
+	}
+	if audio.sizes.Len() != 1 {
+		return BadClip{Reason: "an audio track holds one sample"}
+	}
+	let audioLen = audio.sizes[0]
+	if audio.chunkOff < mdat.at+8 || audio.chunkOff+audioLen > mdat.end {
+		return BadClip{Reason: "the audio sample is not inside mdat"}
+	}
+	let (infoRate, channels, bits, infoTotal) = try parseStreamInfo(audio.info)
+	if channels != 2 || bits != 16 || infoRate != audio.timescale || infoTotal != audio.duration {
+		return BadClip{Reason: "STREAMINFO and the audio track's mdhd disagree"}
+	}
+	let sps = try parseSps(try nalBody(video.sps, 7))
+	if video.width != sps.w || video.height != sps.h {
+		return BadClip{Reason: "the avc1 and SPS sizes disagree"}
+	}
+	let frames = data[audio.chunkOff : audio.chunkOff+audioLen]
+	movie{sps: video.sps, pps: video.pps, nals: nals, flac: Flac{Info: audio.info, Frames: frames}, w: sps.w, h: sps.h, fps: fps, rate: audio.timescale, samples: audio.duration, videoLen: at - video.chunkOff, audioLen: audioLen}
+}
+
+func parseTrak(data []byte, tr span) track fails BadClip {
+	let kids = try boxesIn(data, tr.at+8, tr.end)
+	let mdia = try required(kids, kindMdia, "a track has no mdia")
+	let mk = try boxesIn(data, mdia.at+8, mdia.end)
+	let mdhd = try required(mk, kindMdhd, "a track has no mdhd")
+	let hdlr = try required(mk, kindHdlr, "a track has no hdlr")
+	let minf = try required(mk, kindMinf, "a track has no minf")
+	let ik = try boxesIn(data, minf.at+8, minf.end)
+	let stbl = try required(ik, kindStbl, "a track has no stbl")
+	let sk = try boxesIn(data, stbl.at+8, stbl.end)
+	let stsd = try required(sk, kindStsd, "a track has no stsd")
+	let stts = try required(sk, kindStts, "a track has no stts")
+	let stsc = try required(sk, kindStsc, "a track has no stsc")
+	let stsz = try required(sk, kindStsz, "a track has no stsz")
+	let stco = try required(sk, kindStco, "a track has no stco")
+	if mdhd.end < mdhd.at+28 || stts.end < stts.at+20 || stsc.end < stsc.at+28 || stsz.end < stsz.at+20 {
+		return BadClip{Reason: "a sample table box is shorter than its timing fields"}
+	}
+	if be32(data, stts.at+12) != 1 {
+		return BadClip{Reason: "a track's timing table has more than one entry"}
+	}
+	if be32(data, stsc.at+12) != 1 || be32(data, stsc.at+16) != 1 || be32(data, stsc.at+24) != 1 {
+		return BadClip{Reason: "a track's samples are not its one chunk's first description"}
+	}
+	if stco.end < stco.at+20 {
+		return BadClip{Reason: "a stco holds no chunk offset"}
+	}
+	let mut t = noTrack()
+	t.kind = kindAt(data, hdlr.at+16)
+	t.timescale = be32(data, mdhd.at+20)
+	t.duration = be32(data, mdhd.at+24)
+	if be32(data, stts.at+16) != t.duration {
+		return BadClip{Reason: "a track's duration is not its samples' total"}
+	}
+	t.delta = be32(data, stts.at+20)
+	t.count = be32(data, stsz.at+16)
+	if t.count < 1 {
+		return BadClip{Reason: "a track holds no sample"}
+	}
+	if be32(data, stsc.at+20) != t.count {
+		return BadClip{Reason: "a track's one chunk does not hold all its samples"}
+	}
+	let fixed = be32(data, stsz.at+12)
+	if fixed == 0 && stsz.end < stsz.at+20+4*t.count {
+		return BadClip{Reason: "a stsz is shorter than its sample sizes"}
+	}
+	for i in 0..t.count {
+		let size = if fixed != 0 { fixed } else { be32(data, stsz.at+20+4*i) }
+		if size < 1 {
+			return BadClip{Reason: "a sample holds no byte"}
+		}
+		t.sizes = t.sizes.Append(size)
+	}
+	t.chunkOff = be32(data, stco.at+16)
+	let entries = try boxesIn(data, stsd.at+16, stsd.end)
+	if entries.Len() != 1 {
+		return BadClip{Reason: "a sample table has one sample description"}
+	}
+	let e = entries[0]
+	if t.kind == kindVide {
+		if e.kind != kindAvc1 || e.end < e.at+8+78 {
+			return BadClip{Reason: "a video track's sample description is not avc1"}
+		}
+		t.width = be16(data, e.at+32)
+		t.height = be16(data, e.at+34)
+		if t.width < 1 || t.height < 1 {
+			return BadClip{Reason: "an avc1 has no size"}
+		}
+		let ck = try boxesIn(data, e.at+8+78, e.end)
+		let avcc = try required(ck, kindAvcC, "an avc1 has no avcC")
+		let (sps, pps) = try parseAvcC(data, avcc)
+		t.sps = sps
+		t.pps = pps
+	}
+	if t.kind == kindSoun {
+		if e.kind != kindFlaC || e.end < e.at+8+28 {
+			return BadClip{Reason: "an audio track's sample description is not fLaC"}
+		}
+		t.channels = be16(data, e.at+24)
+		if t.channels != 2 {
+			return BadClip{Reason: "a fLaC sample description is not stereo"}
+		}
+		let entryRate = be32(data, e.at+32) >> 16
+		if entryRate != t.timescale && !(entryRate == 0 && t.timescale > 0xffff) {
+			return BadClip{Reason: "a fLaC sample rate is not its mdhd timescale"}
+		}
+		let ck = try boxesIn(data, e.at+8+28, e.end)
+		let dfla = try required(ck, kindDfLa, "a fLaC has no dfLa")
+		t.info = try parseDfLa(data, dfla)
+	}
+	t
+}
+
+func parseAvcC(data []byte, avcc span) ([]byte, []byte) fails BadClip {
+	let b = avcc.at + 8
+	if b+8 > avcc.end {
+		return BadClip{Reason: "an avcC is shorter than its header"}
+	}
+	if int(data[b]) != 1 || int(data[b+1]) != 66 || int(data[b+2]) != 0xc0 || int(data[b+4]) != 0xff || int(data[b+5]) != 0xe1 {
+		return BadClip{Reason: "an avcC does not describe the baseline stream"}
+	}
+	let spsLen = be16(data, b+6)
+	if b+8+spsLen+3 > avcc.end {
+		return BadClip{Reason: "an avcC's SPS runs past its box"}
+	}
+	let sps = data[b+8 : b+8+spsLen]
+	let ppsLen = be16(data, b+8+spsLen+1)
+	if b+8+spsLen+3+ppsLen != avcc.end {
+		return BadClip{Reason: "an avcC's PPS does not end its box"}
+	}
+	(sps, data[b+8+spsLen+3 : b+8+spsLen+3+ppsLen])
+}
+
+func parseDfLa(data []byte, dfla span) []byte fails BadClip {
+	let b = dfla.at + 8
+	if b+42 != dfla.end {
+		return BadClip{Reason: "a dfLa is a full box and one 34-byte STREAMINFO block"}
+	}
+	if int(data[b+4]) != 0x80 || int(data[b+5]) != 0 || int(data[b+6]) != 0 || int(data[b+7]) != 34 {
+		return BadClip{Reason: "a dfLa does not start with STREAMINFO"}
+	}
+	data[b+8 : b+42]
+}
+
+func required(kids []span, kind int, reason string) span fails BadClip {
+	for k in kids {
+		if k.kind == kind {
+			return k
+		}
+	}
+	BadClip{Reason: reason}
+}
+
+func boxesIn(data []byte, at int, end int) []span fails BadClip {
+	if at < 0 || end > data.Len() || at > end {
+		return BadClip{Reason: "a box's range is outside its parent"}
+	}
+	let mut out = []span{}
+	let mut p = at
+	for p < end {
+		if p+8 > end {
+			return BadClip{Reason: "the input ends inside a box header"}
+		}
+		let size = be32(data, p)
+		if size < 8 || p+size > end {
+			return BadClip{Reason: "a box's size runs past its parent"}
+		}
+		out = out.Append(span{at: p, end: p + size, kind: kindAt(data, p+4)})
+		p = p + size
+	}
+	out
+}
+
+func kindAt(data []byte, at int) int {
+	(int(data[at]) << 24) | (int(data[at+1]) << 16) | (int(data[at+2]) << 8) | int(data[at+3])
+}
+
+func be32(data []byte, at int) int {
+	(int(data[at]) << 24) | (int(data[at+1]) << 16) | (int(data[at+2]) << 8) | int(data[at+3])
+}

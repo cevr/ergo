@@ -1,0 +1,36 @@
+// The HTTP/1.1 text format's tests over a memory.Table and an
+// io.Recorder. ergo test runs the laws here, the ones that take an
+// deploys.Store with a memory.Table.
+
+import io
+import deploys/memory
+import deploys/deploys
+
+// served is the text Serve writes for text, over a new Table.
+func served(text string) string {
+	let out = io.NewRecorder()
+	let _ = with context { deploys.Store: memory.NewTable(), io.Stdout: out } { Serve(text) }
+	out.Text()
+}
+
+// garbled is the reason ReadRequest fails with on text, or "read".
+func garbled(text string) string {
+	let _, _ = ReadRequest(text, 0) catch {
+	case Garbled as g:
+		return "\(g.At): \(g.Reason)"
+	}
+	"read"
+}
+
+test ReadRequestRefusesGarbage {
+	assert garbled("hello\r\n\r\n") == "0: not a request line"
+	assert garbled("GET / HTTP/2\r\n\r\n") == "0: not HTTP/1.x: HTTP/2"
+	assert garbled("GET / HTTP/1.1\r\nHost") == "16: the head does not end"
+	assert garbled("GET / HTTP/1.1\r\nbad\r\n\r\n") == "21: a header with no ':'"
+	assert garbled("POST / HTTP/1.1\r\nContent-Length: 9\r\n\r\n{}") == "38: the body is shorter than its Content-Length"
+	assert garbled("GET / HTTP/1.1\nHost: lf\n\n") == "read"
+}
+
+test AGarbledRequestEndsTheConnection {
+	assert served("GET /deploys HTTP/1.1\r\n\r\nBREW /pot HTCPCP/1.0\r\n\r\nGET /deploys HTTP/1.1\r\n\r\n") == "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: 2\r\n\r\n[]HTTP/1.1 400 Bad Request\r\nContent-Type: application/json\r\nConnection: close\r\nContent-Length: 64\r\n\r\n{\"error\":\"garbled request at byte 25: not HTTP/1.x: HTCPCP/1.0\"}"
+}

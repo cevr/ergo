@@ -1,0 +1,18 @@
+// A literal mirrors its pattern: a record of one field omits the key,
+// a record of two or more names each field (types.md, Structs 2).
+type Id { Text string }
+
+type Pair[A, B] { First A, Second B }
+
+func swap(p Pair[int, string]) Pair[string, int] {
+	match p {
+	case Pair{First: a, Second: b}:
+		Pair{First: b, Second: a}
+	}
+}
+
+func main() needs Console {
+	let id = Id{"7"}
+	let q = swap(Pair{First: 1, Second: "one"})
+	Console.Println("\(id.Text) \(q.First) \(q.Second)")
+}

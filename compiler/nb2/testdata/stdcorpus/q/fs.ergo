@@ -1,0 +1,156 @@
+// fs: std/fs's pure surface over std/fstest's disk in memory: modes and
+// their bits, file identities and cursors, a tree made, written, appended,
+// listed, measured, renamed and removed, the walk and glob over it, its
+// tally, and what a missing path, an existing one and a read of a folder
+// answer. No host disk, no clock. The Go route is the oracle.
+
+import filepath
+import fs
+import fstest
+import option
+import strings
+
+// read is path's text, or the failure as a word.
+func read(d fstest.Memory, path string) string {
+	d.ReadFile(path) catch {
+	case fs.NotFound:
+		return "nf"
+	case fs.Denied | fs.Failed:
+		return "bad"
+	}
+}
+
+// again is d's answer to making the folder d/sub a second time.
+func again(d fstest.Memory) string {
+	d.Mkdir("d/sub", fs.PrivateDir()) catch {
+	case fs.NotFound:
+		return "nf"
+	case fs.Denied | fs.Failed:
+		return "bad"
+	case fs.Exists:
+		return "exists"
+	}
+	"ok"
+}
+
+// kind is the kind of an entry as one letter.
+func kind(e fs.EntryKind) string {
+	match e {
+	case fs.FileEntry:
+		"f"
+	case fs.DirEntry:
+		"d"
+	case fs.SymlinkEntry:
+		"l"
+	case fs.OtherEntry:
+		"o"
+	}
+}
+
+// page is the first n children of path from the start and where they end.
+func page(d fstest.Memory, path string, n int) string fails fs.NotFound | fs.Denied | fs.Failed {
+	let p = try d.ReadDirPage(path, fs.DirStart(), n)
+	let mut out = ""
+	for c in p.Children {
+		out = out + c.Name + ";"
+	}
+	let next = match p.Next {
+	case option.Some[fs.DirCursor] as c:
+		"next \(fs.CursorAt(c.Value))"
+	case option.None:
+		"end"
+	}
+	"[" + out + "]" + next
+}
+
+// tree is every operation of the tree d/sub and d/a.txt: their making,
+// writing, listing, stat, entry, ownership, rename, mode and removal.
+func tree(d fstest.Memory) string fails fs.NotFound | fs.Denied | fs.Failed | fs.Exists | fs.CrossDevice {
+	try d.MkdirAll("d/sub/deep")
+	try d.WriteFile("d/a.txt", "one")
+	try d.AppendFile("d/a.txt", "+two")
+	try d.AppendFile("d/none", "x")
+	let a = try d.ReadFile("d/a.txt")
+	let names = strings.Join(try d.ReadDir("d"), ",")
+	let info = try d.Stat("d/a.txt")
+	let sub = try d.Stat("d/sub")
+	let e = try d.ReadEntry("d/a.txt")
+	let children = try d.ReadDirEntries("d")
+	let owner = try d.ReadOwnership("d/a.txt")
+	let measured = match owner.Method {
+	case fs.Extents:
+		"e"
+	case fs.Unmeasured:
+		"u"
+	}
+	let mut kids = ""
+	for c in children {
+		kids = kids + c.Name + kind(c.Entry.Kind) + "\(c.Entry.Size);"
+	}
+	try d.Rename("d/a.txt", "d/moved.txt")
+	try d.Chmod("d/moved.txt", fs.Private())
+	try d.WriteFile("d/b.txt", "bee")
+	let moved = try d.Stat("d/moved.txt")
+	let mut out = "made " + again(d) + " read " + a + " names [" + names + "] info " + info.Name + "/\(info.Size)/\(info.Perm) sub " + sub.Name + "/\(sub.Dir)"
+	out = out + " entry " + kind(e.Kind) + "\(e.Size)@\(e.AllocatedBytes)/\(e.Nlink)/\(fs.Dev(e.ID)).\(fs.Ino(e.ID)) children [" + kids + "]"
+	out = out + " own \(owner.Allocated)/\(owner.Shared)/\(fs.Exclusive(owner))" + measured + " page " + (try page(d, "d", 1)) + " " + (try page(d, "d", 9))
+	out + " moved \(moved.Perm) gone " + gone(d, "d/b.txt") + " " + gone(d, "d/b.txt")
+}
+
+// gone is d's answer to removing path twice.
+func gone(d fstest.Memory, path string) string {
+	d.Remove(path) catch {
+	case fs.NotFound:
+		return "nf"
+	case fs.Denied | fs.Failed:
+		return "bad"
+	}
+	d.Remove(path) catch {
+	case fs.NotFound:
+		return "nf"
+	case fs.Denied | fs.Failed:
+		return "bad"
+	}
+	"ok"
+}
+
+// search is the walk, glob and tally of the tree, and its removal.
+func search(path string) string fails fs.NotFound | fs.Denied | fs.Failed | filepath.BadPattern needs fs.Files | fs.Writes | fs.Pages | fs.Owns {
+	let all = try fs.Walk(path)
+	let glob = try fs.Glob("d", "*.txt")
+	let t = try fs.TallyTree(path, fs.TallyOptions{Exclusive: true, Stop: []string{}, StopPrefixes: []string{}, StopFiles: []string{}, PageLimit: 1})
+	let stopped = match t.Stopped {
+	case option.Some[string] as s:
+		s.Value
+	case option.None:
+		"none"
+	}
+	let mut out = "walk [" + strings.Join(all, ",") + "] glob [" + strings.Join(glob, ",") + "] isdir \(fs.IsDir(path))\(fs.IsDir("d/moved.txt"))"
+	out = out + " tally \(t.Allocated)/\(t.Exclusive)/\(t.Measured)/\(t.Files)/\(t.Dirs)/\(t.Unreadable)/\(t.PeakPending)/" + stopped
+	try fs.RemoveAll("d/sub")
+	out + " removed [" + strings.Join(try fs.Walk("d"), ",") + "]"
+}
+
+func Main(argc int) string {
+	let d = fstest.NewMemory()
+	let mut out = "modes \(fs.Perm(fs.Private()))/\(fs.Perm(fs.PrivateDir()))/\(fs.Perm(fs.Shared()))/\(fs.Perm(fs.SharedDir()))"
+	out = out + " bits \(fs.Bits(fs.NoAccess))/\(fs.Bits(fs.Execute))/\(fs.Bits(fs.ReadOnly))/\(fs.Bits(fs.ReadExecute))/\(fs.Bits(fs.ReadWrite))/\(fs.Bits(fs.ReadWriteExecute))"
+	out = out + " id \(fs.Dev(fs.NewFileID(7, 9))).\(fs.Ino(fs.NewFileID(7, 9)))/\(fs.CursorAt(fs.NewDirCursor(5)))/\(fs.CursorAt(fs.DirStart()))"
+	out = out + "\n" + (tree(d) catch {
+	case fs.NotFound | fs.Denied | fs.Failed | fs.Exists | fs.CrossDevice:
+		return "tree failed"
+	})
+	out = out + "\nprobe " + read(d, "d/none") + " " + read(d, "d") + " " + (page(d, "d/none", 1) catch {
+	case fs.NotFound:
+		"nf"
+	case fs.Denied | fs.Failed:
+		"bad"
+	})
+	with context { fs.Files: d, fs.Writes: d, fs.Entries: d, fs.Scans: d, fs.Pages: d, fs.Owns: d } {
+		out = out + "\n" + (search("d") catch {
+		case fs.NotFound | fs.Denied | fs.Failed | filepath.BadPattern:
+			return "search failed"
+		})
+	}
+	out + " argc \(argc)"
+}
