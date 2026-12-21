@@ -8368,6 +8368,28 @@
       "killers": [
         "modules/atlas/serve:law:AServedCellRunsInAKernelWorkerUnderTheDaemonsTree"
       ]
+    },
+    {
+      "name": "atlas-unitrun-scripted-reply-quotes-another-calls-result",
+      "origin": "ATLAS-A-SERVED-CELL-RUNS-FROM-A-SCRIPTED-TURN-IN-A-DRILL-CASE",
+      "file": "modules/atlas/unitrun/run.ergo",
+      "from": "\t\tlet id = after.Slice(0, end)\n",
+      "to": "\t\tlet id = if after.Slice(0, end) == \"k1\" { \"k0\" } else { after.Slice(0, end) }\n",
+      "rule": "A quote in a scripted reply gives the result of the call it names, never another call's.",
+      "killers": [
+        "modules/atlas/unitrun:law:AScriptedReplyQuotesItsOwnCallsResults"
+      ]
+    },
+    {
+      "name": "atlas-unitrun-scripted-reply-quotes-an-unknown-call-as-empty",
+      "origin": "ATLAS-A-SERVED-CELL-RUNS-FROM-A-SCRIPTED-TURN-IN-A-DRILL-CASE",
+      "file": "modules/atlas/unitrun/run.ergo",
+      "from": "\t\t\treturn UnitFailed{Reason: \"a scripted reply quotes the result of the call \\(id), which has none in this turn\"}\n",
+      "to": "\t\t\tout = out + rest.Slice(0, at)\n",
+      "rule": "A scripted reply that quotes a call with no result in its turn fails the turn by the call's name, never says nothing in its place.",
+      "killers": [
+        "modules/atlas/unitrun:law:AScriptedReplyQuotesItsOwnCallsResults"
+      ]
     }
   ]
 }

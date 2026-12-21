@@ -1,0 +1,6 @@
+served cell: a worker life began; handle-kernel-sup runs kernel-worker
+served cell: c1 answered status=completed value="marked-by-the-worker-process" logs=
+served cell: the cells are drained for a cutover; handle-kernel-sup runs nothing
+old: tree stopped
+old: exit 0
+new: exit 143
