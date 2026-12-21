@@ -1440,6 +1440,9 @@ func firingExternRC(h mut rcHeap, name string) rv fails Defect {
 }
 
 func externalRC(h mut rcHeap, name string, args []rv, argTys []int, resTy int) rv fails Defect {
+	if name == "ergo_hash" && args.Len() == 2 {
+		return rvInt((try hashExtern(h.p.Types, []V{IntV(args[0].n), fromRV(h, args[0].n, args[1])})).N)
+	}
 	if strings.HasPrefix(name, "ergo_ref_") {
 		return try refExternRC(h, name, args, argTys, resTy)
 	}
