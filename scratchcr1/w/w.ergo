@@ -1,0 +1,114 @@
+// Package w is a scratch repro.
+
+import fstest
+import option
+import time
+import workflow
+import workflow/file
+import workflow/memory
+
+law D1Memory(k int) {
+	let now = time.Unix(0, 0)
+	let want workflow.Store = memory.NewStore()
+	let _ = try want.Create("r0", workflow.Started{Payload: "p", Version: "1", At: now}, now)
+	let l = try want.Load("r0", 0)
+	l == l
+}
+
+law D2File(k int) {
+	let now = time.Unix(0, 0)
+	let disk = fstest.NewMemory()
+	let got workflow.Store = try file.Open(disk, disk, "runs.log")
+	let _ = try got.Create("r0", workflow.Started{Payload: "p", Version: "1", At: now}, now)
+	let l = try got.Load("r0", 0)
+	l == l
+}
+
+law D3FileLoadOnly(k int) {
+	let disk = fstest.NewMemory()
+	let got workflow.Store = try file.Open(disk, disk, "runs.log")
+	let l = try got.Load("r0", 0)
+	l == l
+}
+
+law D4Both(k int) {
+	let now = time.Unix(0, 0)
+	let disk = fstest.NewMemory()
+	let want workflow.Store = memory.NewStore()
+	let got workflow.Store = try file.Open(disk, disk, "runs.log")
+	let a = try want.Create("r0", workflow.Started{Payload: "p", Version: "1", At: now}, now)
+	let b = try got.Create("r0", workflow.Started{Payload: "p", Version: "1", At: now}, now)
+	a == b && try want.Load("r0", 0) == try got.Load("r0", 0)
+}
+
+law D5Reopen(k int) {
+	let now = time.Unix(0, 0)
+	let disk = fstest.NewMemory()
+	let got workflow.Store = try file.Open(disk, disk, "runs.log")
+	let _ = try got.Create("r0", workflow.Started{Payload: "p", Version: "1", At: now}, now)
+	let back workflow.Store = try file.Open(disk, disk, "runs.log")
+	let l = try back.Load("r0", 0)
+	l == l
+}
+
+func evs(now time.Time) []workflow.Event {
+	let t = "t\t\"\n1"
+	[]workflow.Event{workflow.Started{Payload: t, Version: "v", At: now}, workflow.StepAsked{Op: "op", N: 1, Digest: "d", Input: t}, workflow.StepDone{Op: "op", N: 2, Result: t}, workflow.StepFailed{Op: "op", N: 3, Failure: t}, workflow.StepAgain{Op: "op", N: 4, Attempt: 4, Due: now.Add(1s)}, workflow.TimerSet{Name: t, Due: now.Add(2s)}, workflow.TimerDue{Name: t}, workflow.SignalIn{Signal: "go", Value: t}, workflow.WaitTimedOut{Signal: t}, workflow.UndoAsked{Op: t, N: 9}, workflow.UndoDone{Op: t, N: 10}, workflow.UndoFailed{Op: "op", N: 11, Reason: t}, workflow.CancelAsked, workflow.Ended{Outcome: t}}
+}
+
+func doWork(s workflow.Store, now time.Time) fails workflow.Failed | workflow.Conflict | workflow.Fenced {
+	let _ = try workflow.Work(s, now, 1s, func(c own workflow.Claimed) fails workflow.Failed | workflow.Conflict | workflow.Fenced {
+		let _ = try s.Commit(c, 1, evs(now), option.Some[time.Time]{Value: now.Add(1s)})
+		try s.Settle(c)
+	})
+}
+
+law D6WorkMemory(k int) {
+	let now = time.Unix(100, 0)
+	let s workflow.Store = memory.NewStore()
+	let _ = try s.Create("r0", workflow.Started{Payload: "p", Version: "1", At: now}, now)
+	doWork(s, now) catch {
+	case workflow.Failed, workflow.Conflict, workflow.Fenced:
+		return false
+	}
+	let l = try s.Load("r0", 0)
+	l == l
+}
+
+law D7WorkFile(k int) {
+	let now = time.Unix(100, 0)
+	let disk = fstest.NewMemory()
+	let s workflow.Store = try file.Open(disk, disk, "runs.log")
+	let _ = try s.Create("r0", workflow.Started{Payload: "p", Version: "1", At: now}, now)
+	doWork(s, now) catch {
+	case workflow.Failed, workflow.Conflict, workflow.Fenced:
+		return false
+	}
+	let l = try s.Load("r0", 0)
+	l == l
+}
+
+law D8WorkFileReopen(k int) {
+	let now = time.Unix(100, 0)
+	let disk = fstest.NewMemory()
+	let s workflow.Store = try file.Open(disk, disk, "runs.log")
+	let _ = try s.Create("r0", workflow.Started{Payload: "p", Version: "1", At: now}, now)
+	doWork(s, now) catch {
+	case workflow.Failed, workflow.Conflict, workflow.Fenced:
+		return false
+	}
+	let back workflow.Store = try file.Open(disk, disk, "runs.log")
+	let l = try back.Load("r0", 0)
+	l == l
+}
+
+law D9Admit(k int) {
+	let now = time.Unix(100, 0)
+	let disk = fstest.NewMemory()
+	let s workflow.Store = try file.Open(disk, disk, "runs.log")
+	let _ = try s.Create("r0", workflow.Started{Payload: "p", Version: "1", At: now}, now)
+	let a = try s.Admit("r0", "k", "go", "v", now)
+	let m workflow.Store = memory.NewStore()
+	let _ = try m.Create("r0", workflow.Started{Payload: "p", Version: "1", At: now}, now)
+	a == try m.Admit("r0", "k", "go", "v", now)
+}

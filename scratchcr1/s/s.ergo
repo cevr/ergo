@@ -1,0 +1,40 @@
+// Package s is a scratch repro.
+
+import markdown
+import s/a
+import s/b
+import strings
+
+func put(w mut strings.Builder) { w.WriteBytes([]byte{'a', 'b'}) }
+
+law M1PutBytes(k int) {
+	let mut wb = strings.NewBuilder()
+	put(&wb)
+	wb.String() == "ab"
+}
+
+law M2Bytes(k int) {
+	let mut wb = strings.NewBuilder()
+	wb.WriteBytes([]byte{'a'})
+	wb.String() == "a"
+}
+
+law M3WriteHTML(k int) {
+	let d = markdown.Parse("x *y*\n", markdown.GFM()) catch {
+	case markdown.TooLarge:
+		return false
+	}
+	let mut wb = strings.NewBuilder()
+	markdown.WriteHTML(&wb, d)
+	wb.String() == markdown.ToHTML(d)
+}
+
+law W1Iface(k int) {
+	let x a.Loader = a.NewStore()
+	let y a.Loader = b.NewStore()
+	x.Load(1) + y.Load(1) == 2 + 11
+}
+
+law W2Direct(k int) { a.NewStore().Load(1) + b.NewStore().Load(1) == 13 }
+
+law W3Both(k int) { b.Both() == 11 }

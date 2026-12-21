@@ -2438,6 +2438,10 @@ func compileCallExprBody(prog mut Program, ctx mut CompileUnitCtx, fb mut FnBuil
 			EmitOp(prog, OpCallNative, uint8(0), natMethod, uint32(argN+1)+tn, targRun, fb.File, id)
 			return
 		}
+		if compileExprNativeBuilder(*prog, *ctx, recvT) {
+			compileExprHandleRefused(prog, *fb, selName, id)
+			return
+		}
 		let boundRecvT = compileExprReceiverType(prog, ctx, fb, se.X, recvT)
 		let resolvedCallee = findMethodOrUFCSFn(*prog, *ctx, *fb, boundRecvT, selName)
 		if resolvedCallee >= 0 {
@@ -2909,11 +2913,28 @@ func emitPkgOrNativeCall(prog mut Program, ctx mut CompileUnitCtx, fb mut FnBuil
 	}
 	match prog.FnByKey.Get("\(pkgNum):\(symName)") {
 	case option.Some{Value: fnIdx}:
+		let fnMeta = prog.Fns[int(fnIdx)]
+		if fnMeta.ParamCount > uint32(0) && compileExprNativeBuilder(*prog, *ctx, prog.ParamTypes[int(fnMeta.ParamStart)]) {
+			compileExprHandleRefused(prog, *fb, symName, callNode)
+			return true
+		}
 		emitDirectFnCall(prog, ctx, fb, fnIdx, argsList, targRun, callNode)
 		return true
 	case option.None:
 	}
 	false
+}
+
+// compileExprHandleRefused ends the run refused by name at a call of
+// method on std strings' Builder that has no native: the evaluator holds
+// the Builder as a native handle (compileExprNativeBuilder), so the
+// method's source body, which reads the record's fields, never runs over
+// it.
+func compileExprHandleRefused(prog mut Program, fb FnBuilder, method string, at dense.ID[syntax.Node]) {
+	let why = "strings.Builder.\(method): the evaluator holds Builder as a native handle and has no native for \(method)"
+	let cIdx = AddConst(prog, AllocStrVal(&prog.Arena, TypeString, why))
+	EmitOp(prog, OpSkip, uint8(0), cIdx, uint32(0), uint32(0), fb.File, at)
+	EmitOp(prog, OpUnit, uint8(0), uint32(0), uint32(0), uint32(0), fb.File, at)
 }
 
 func compileNativeArgsAndCall(prog mut Program, ctx mut CompileUnitCtx, fb mut FnBuilder, nat uint32, argsList syntax.List, targRun uint32, callNode dense.ID[syntax.Node]) {
@@ -3017,6 +3038,24 @@ law StdStringsBuilderIsNativeOnlyOutsideIt(twice bool) {
 	assert compileExprVerdictsAt("strings", own, "") == []string{"ok Own"}
 	let native = "import strings\n\n" + compileExprBuilderBody(twice, "strings.NewBuilder")
 	compileExprVerdictsAt("strings", compileExprBuilderDecl, native) == []string{"ok Own"}
+}
+
+// ABuilderMethodWithNoNativeIsRefusedByName: a function of std strings
+// whose receiver is its Builder and that has no native (one drawn beside
+// std's own), called from outside std strings in the method form or the
+// package form, ends its test refused with the method's name: the
+// evaluator holds the Builder as a native handle and never steps the
+// function's source body over it. Before the fix the body read the
+// record's field out of the handle and the host panicked (std markdown's
+// WriteHTML through WriteBytes: index out of range [0] with length 0;
+// wf10 ERGO-SELF-TEST-GIVES-A-VERDICT-WHERE-IT-PANICS-INDEX-OUT-OF-RANGE-IN-MACHINES-MARKDOWN-WORKFLOW-AND-GALLERY).
+law ABuilderMethodWithNoNativeIsRefusedByName(pick uint8, pkgForm bool) {
+	let extra = []string{"WriteTwice", "WriteLoud", "WriteTagged"}[int(pick)%3]
+	let lib = builtinsStdBuilder + "\nfunc " + extra + "(b mut Builder, s string) { b.buf = b.buf.AppendString(s) }\n"
+	let call = if pkgForm { "\tstrings." + extra + "(&b, \"x\")\n" } else { "\tb." + extra + "(\"x\")\n" }
+	let src = "import strings\n\ntest Calls {\n\tlet mut b = strings.NewBuilder()\n" + call + "\tassert b.Len() == 1\n}\n"
+	let got = compileExprVerdictsAt("strings", lib, src)
+	got.Len() == 1 && strings.Contains(got[0], "strings.Builder."+extra+": the evaluator holds Builder as a native handle and has no native for "+extra)
 }
 
 // compileExprVerdictsAt is the verdict lines of the package at libPath
@@ -3585,4 +3624,11 @@ law EmptyFixedArrayLiteralHasItsLength(n int, k int) {
 	}
 	let (rpt, errs) = EvalAndRunLoad(load.LoadAll([]load.Unit{main}, []types.Iface{}, 1), DefaultBudget())
 	errs.Len() == 0 && rpt.Outcomes.Len() == 1 && rpt.Outcomes[0].Status == StatusPassed
+}
+
+test CrOneDebug {
+	let lib = builtinsStdBuilder + "\nfunc WriteTwice(b mut Builder, s string) { b.buf = b.buf.AppendString(s) }\n"
+	let a = compileExprVerdictsAt("strings", lib, "import strings\n\ntest Calls {\n\tlet mut b = strings.NewBuilder()\n\tb.WriteTwice(\"x\")\n\tassert b.Len() == 1\n}\n")
+	let b = compileExprVerdictsAt("strings", builtinsStdBuilder, "import strings\n\ntest Writes {\n\tlet mut b = strings.NewBuilder()\n\tb.WriteFrom(0, 0)\n\tb.WriteBytes([]byte{97})\n\tassert b.String() == \"a\"\n}\n")
+	assert a.Concat(b) == []string{"?"}
 }

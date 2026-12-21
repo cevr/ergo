@@ -242,6 +242,12 @@ let NatBuilderReset = uint32(91)
 // NatBuilderGrow implements strings.Builder.Grow.
 let NatBuilderGrow = uint32(92)
 
+// NatBuilderWriteBytes implements strings.Builder.WriteBytes.
+let NatBuilderWriteBytes = uint32(93)
+
+// NatBuilderWriteFrom implements strings.Builder.WriteFrom.
+let NatBuilderWriteFrom = uint32(94)
+
 // NatUtf8RuneCount implements utf8.RuneCount.
 let NatUtf8RuneCount = uint32(100)
 
@@ -793,6 +799,8 @@ func ResolveStdNativeID(pkgPath string, name string) uint32 {
 		if name == "Len" { return NatBuilderLen }
 		if name == "Reset" { return NatBuilderReset }
 		if name == "Grow" { return NatBuilderGrow }
+		if name == "WriteBytes" { return NatBuilderWriteBytes }
+		if name == "WriteFrom" { return NatBuilderWriteFrom }
 		let sr2 = ResolveRound2PureNativeID("strings." + name)
 		if sr2 != NatNone { return sr2 }
 		return NatNone
@@ -957,6 +965,24 @@ func ResolveStdNativeID(pkgPath string, name string) uint32 {
 	ResolveRound2PureNativeID(normPkg + "." + name)
 }
 
+// builtinsAppendFromWhy is the defect of an LZ77 copy of n bytes from
+// start of a text of length bytes (slices.AppendFrom, and so
+// strings.Builder's WriteFrom), or "" when the copy is in range: Go's
+// runtime error text for the first bound it breaks.
+func builtinsAppendFromWhy(start int64, n int64, length int64) string {
+	if n < int64(0) || start < int64(0) || start > length || start == length && n > int64(0) {
+		let end = start + n
+		if end <= length && end < int64(0) {
+			return "runtime error: slice bounds out of range [:\(end)]"
+		}
+		if end <= length {
+			return "runtime error: slice bounds out of range [\(start):\(end)]"
+		}
+		return "runtime error: index out of range [\(start)] with length \(length)"
+	}
+	""
+}
+
 // ResolveMethodNativeID maps receiver value tag and method name to a NativeID when built-in.
 func ResolveMethodNativeID(tag uint8, methodName string) uint32 {
 	if tag == TagSlice || tag == TagArray {
@@ -1003,6 +1029,8 @@ func ResolveMethodNativeID(tag uint8, methodName string) uint32 {
 		if methodName == "Len" { return NatBuilderLen }
 		if methodName == "Reset" { return NatBuilderReset }
 		if methodName == "Grow" { return NatBuilderGrow }
+		if methodName == "WriteBytes" { return NatBuilderWriteBytes }
+		if methodName == "WriteFrom" { return NatBuilderWriteFrom }
 		return NatNone
 	}
 	NatNone
@@ -1457,15 +1485,8 @@ func InvokePureNative(prog mut Program, id uint32, targs []uint32, args []Val) (
 		let length = int64(ReadSliceLen(prog.Arena, buf))
 		let start = Int64FromBits(args[1].Data)
 		let n = Int64FromBits(args[2].Data)
-		if n < int64(0) || start < int64(0) || start > length || start == length && n > int64(0) {
-			let end = start + n
-			let why = if end <= length && end < int64(0) {
-				"runtime error: slice bounds out of range [:\(end)]"
-			} else if end <= length {
-				"runtime error: slice bounds out of range [\(start):\(end)]"
-			} else {
-				"runtime error: index out of range [\(start)] with length \(length)"
-			}
+		let why = builtinsAppendFromWhy(start, n, length)
+		if why != "" {
 			return (UnitVal(), UnitVal(), why, uint64(1))
 		}
 		let mut cur = buf
@@ -1877,6 +1898,27 @@ func InvokePureNative(prog mut Program, id uint32, targs []uint32, args []Val) (
 	}
 	if id == NatBuilderGrow {
 		return (UnitVal(), UnitVal(), "", uint64(1))
+	}
+	if id == NatBuilderWriteBytes {
+		let bVal = args[0]
+		let bs = readValBytes(prog.Arena, args[1])
+		prog.Arena.Builders[int(bVal.Aux)] = prog.Arena.Builders[int(bVal.Aux)] + bs.Text()
+		return (UnitVal(), UnitVal(), "", uint64(bs.Len()) + uint64(1))
+	}
+	if id == NatBuilderWriteFrom {
+		let bVal = args[0]
+		let mut bs = prog.Arena.Builders[int(bVal.Aux)].Bytes()
+		let start = Int64FromBits(args[1].Data)
+		let n = Int64FromBits(args[2].Data)
+		let why = builtinsAppendFromWhy(start, n, int64(bs.Len()))
+		if why != "" {
+			return (UnitVal(), UnitVal(), why, uint64(1))
+		}
+		for k in 0..int(n) {
+			bs = bs.Append(bs[int(start)+k])
+		}
+		prog.Arena.Builders[int(bVal.Aux)] = bs.Text()
+		return (UnitVal(), UnitVal(), "", uint64(n) + uint64(1))
 	}
 	if id == NatUtf8RuneCount {
 		return (MakeIntVal(prog.Types, TypeInt, uint64(int64(utf8.RuneCount(ReadStr(prog.Arena, args[0]))))), UnitVal(), "", uint64(1))
@@ -2576,4 +2618,81 @@ law SlicesNativesAgreeWithGo(xs0 []int, ys0 []int, i int, j int, c int) {
 	let optionSrc = "type Some[T] { Value T }\n\ntype None {}\n\ntype Option[T] = Some[T] | None\n"
 	let (rpt, errs) = EvalAndRunLoad(load.LoadAll([]load.Unit{unit("option", optionSrc), unit("slices", builtinsSlicesLib), unit("main", src)}, []types.Iface{}, 1), DefaultBudget())
 	errs.Len() == 0 && rpt.Outcomes.Len() == 1 && rpt.Outcomes[0].Status == StatusPassed
+}
+
+// builtinsStdBuilder is std/strings/builder.ergo's Builder, its
+// declarations as std writes them (comments cut): the package the laws of
+// the evaluator's native builder compile as std strings.
+let builtinsStdBuilder = "type Builder { buf []byte }\n\nfunc NewBuilder() Builder { Builder{buf: []byte{}} }\n\nfunc WriteString(b mut Builder, s string) { b.buf = b.buf.AppendString(s) }\n\nfunc WriteByte(b mut Builder, c byte) { b.buf = b.buf.Append(c) }\n\nfunc WriteBytes(b mut Builder, bs []byte) { b.buf = b.buf.AppendBytes(bs) }\n\nfunc WriteFrom(b mut Builder, start int, n int) { b.buf = b.buf.AppendFrom(start, n) }\n\nfunc Grow(b mut Builder, n int) { b.buf = b.buf.Grow(n) }\n\nfunc Len(b Builder) int { b.buf.Len() }\n\nfunc String(b Builder) string { b.buf.Text() }\n"
+
+// builtinsBuilderRefused is the written list of std strings' Builder
+// functions the evaluator holds no native for, each refused by name at its
+// call (an empty list: every one has its native).
+let builtinsBuilderRefused = []string{}
+
+// EveryBuilderFunctionIsNative: the evaluator holds std strings' Builder
+// as a native handle outside std strings, so each function of
+// std/strings/builder.ergo whose receiver is a Builder resolves to a
+// native, by its method name and by its package name, or is on the
+// written refusal list: none steps its source body over the handle. Before
+// the fix WriteBytes and WriteFrom had none, and markdown's WriteHTML read
+// a record field out of the handle (wf10
+// ERGO-SELF-TEST-GIVES-A-VERDICT-WHERE-IT-PANICS-INDEX-OUT-OF-RANGE-IN-MACHINES-MARKDOWN-WORKFLOW-AND-GALLERY).
+law EveryBuilderFunctionIsNative(pick uint8) {
+	let names = builtinsBuilderReceivers(builtinsStdBuilder)
+	let name = names[int(pick)%names.Len()]
+	slices.Contains(builtinsBuilderRefused, name) || ResolveMethodNativeID(TagBuilder, name) != NatNone && ResolveStdNativeID("strings", name) != NatNone
+}
+
+// builtinsBuilderReceivers is the name of each function of src whose
+// first parameter is a Builder or a mut one.
+func builtinsBuilderReceivers(src string) []string {
+	let mut out = []string{}
+	for line in strings.Lines(src) {
+		if !strings.HasPrefix(line, "func ") {
+			continue
+		}
+		let (name, rest) = strings.CutOrAll(strings.TrimPrefix(line, "func "), "(")
+		let (first, _) = strings.CutOrAll(rest, ")")
+		let (p0, _) = strings.CutOrAll(first, ",")
+		if strings.HasSuffix(p0, " Builder") {
+			out = out.Append(name)
+		}
+	}
+	out
+}
+
+// BuilderWritesAsTheBytesModel: a drawn run of WriteString, WriteByte,
+// WriteBytes and WriteFrom (an LZ77 copy that may reach past the text's
+// end, repeating what it wrote) on a std strings Builder, from a package
+// outside std strings, leaves the text and length a []byte model gives.
+// Before the fix WriteBytes stepped the source body over the native handle
+// and the host panicked: index out of range [0] with length 0.
+law BuilderWritesAsTheBytesModel(ops []uint8) {
+	let mut model = []byte{}
+	let mut body = ""
+	for i, op in ops {
+		let c = byte(97 + int(op)%26)
+		let kind = int(op) % 4
+		if kind == 0 {
+			body = body + "\tb.WriteString(\"" + []byte{c, c}.Text() + "\")\n"
+			model = model.Append(c).Append(c)
+		} else if kind == 1 {
+			body = body + "\tb.WriteByte(byte(\(int(c))))\n"
+			model = model.Append(c)
+		} else if kind == 2 {
+			body = body + "\tb.WriteBytes([]byte{\(int(c)), \(int(c) + 1 - (if c == byte(122) { 26 } else { 0 }))})\n"
+			model = model.Append(c).Append(byte(int(c) + 1 - (if c == byte(122) { 26 } else { 0 })))
+		} else if model.Len() > 0 {
+			let start = (int(op)/4 + i) % model.Len()
+			let n = int(op) % 7
+			body = body + "\tb.WriteFrom(\(start), \(n))\n"
+			for k in 0..n {
+				model = model.Append(model[start+k])
+			}
+		}
+	}
+	let want = model.Text()
+	let src = "import strings\n\ntest Writes {\n\tlet mut b = strings.NewBuilder()\n" + body + "\tassert b.String() == \"" + want + "\" && b.Len() == \(want.Len())\n}\n"
+	compileExprVerdictsAt("strings", builtinsStdBuilder, src) == []string{"ok Writes"}
 }

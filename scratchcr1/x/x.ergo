@@ -1,0 +1,115 @@
+import actor
+import machines
+import option
+import sync
+import time
+
+type Saver {
+	Save(x int),
+}
+
+type box { n sync.Ref[int] } implements Saver
+
+func Save(b box, x int) { b.n.Update(func(v int) int { v + 1 }) }
+
+type St { n int }
+
+type Sig { v int }
+
+let start = St{n: 0}
+
+func xstep(s St, e Sig) machines.Decision[St, int] { machines.Enter[St]{Next: St{n: s.n + e.v}} }
+
+func xexit(s St) option.Option[func() needs Saver] { option.Some{func() needs Saver { Saver.Save(s.n) }} }
+
+func x1work(s St) option.Option[machines.Work[Sig, Saver]] { option.None }
+
+type X1 machine[St, Sig] {
+	initial: start,
+	step:    xstep,
+	work:    x1work,
+	exit:    xexit,
+}
+
+law LX1(k int) {
+	let clock = time.NewManual(0)
+	let b = box{n: sync.NewRef[int](0)}
+	with context { time.Clock: clock, time.Scheduler: clock, Saver: b } {
+		let a = actor.StartMachine(X1, 16, func(o int) {})
+		a.Send(Sig{v: 1}) catch {
+		case actor.Stopped:
+			return false
+		}
+		a.Stop()
+	}
+	b.n.Get() >= 1
+}
+
+func x2work(s St) option.Option[machines.Work[Sig, time.Clock | Saver]] { option.None }
+
+type X2 machine[St, Sig] {
+	initial: start,
+	step:    xstep,
+	work:    x2work,
+	exit:    xexit,
+}
+
+law LX2(k int) {
+	let clock = time.NewManual(0)
+	let b = box{n: sync.NewRef[int](0)}
+	with context { time.Clock: clock, time.Scheduler: clock, Saver: b } {
+		let a = actor.StartMachine(X2, 16, func(o int) {})
+		a.Send(Sig{v: 1}) catch {
+		case actor.Stopped:
+			return false
+		}
+		a.Stop()
+	}
+	b.n.Get() >= 1
+}
+
+func x3work(s St) option.Option[machines.Work[Sig, time.Clock | time.Scheduler | Saver]] { option.None }
+
+type X3 machine[St, Sig] {
+	initial: start,
+	step:    xstep,
+	work:    x3work,
+	exit:    xexit,
+}
+
+law LX3(k int) {
+	let clock = time.NewManual(0)
+	let b = box{n: sync.NewRef[int](0)}
+	with context { time.Clock: clock, time.Scheduler: clock, Saver: b } {
+		let a = actor.StartMachine(X3, 16, func(o int) {})
+		a.Send(Sig{v: 1}) catch {
+		case actor.Stopped:
+			return false
+		}
+		a.Stop()
+	}
+	b.n.Get() >= 1
+}
+
+func x4work(s St) option.Option[machines.Work[Sig, Saver | time.Clock]] { option.None }
+
+type X4 machine[St, Sig] {
+	initial: start,
+	step:    xstep,
+	work:    x4work,
+	exit:    xexit,
+}
+
+law LX4(k int) {
+	let clock = time.NewManual(0)
+	let b = box{n: sync.NewRef[int](0)}
+	with context { time.Clock: clock, time.Scheduler: clock, Saver: b } {
+		let a = actor.StartMachine(X4, 16, func(o int) {})
+		a.Send(Sig{v: 1}) catch {
+		case actor.Stopped:
+			return false
+		}
+		a.Stop()
+	}
+	b.n.Get() >= 1
+}
