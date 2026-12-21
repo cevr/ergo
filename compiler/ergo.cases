@@ -25,6 +25,7 @@ property compiler/eval.ImportedTypeAndFunctionOfOneNameUseTheCheckersChoice tape
 property compiler/eval.InstanceBuiltInAGenericFunctionIsTheCallersInstance tape h1:pv+84duT6qMskxLt88+2Bz8gElSMDwuvb4dysnnFMUw= -
 property compiler/eval.MachineFormsBuildOrRefuseAsStageZero tape h1:nkl3Ed6CKxeyhvt5UsXb3LCfezqzjR9FLXqsWAmfh+M= 1
 property compiler/eval.MachineStepBareVariantPatternFindsItsCase tape h1:DCLPKb5NWinip4CwSfiCURSxiV3AK41yVo1B0eyl4vA= -
+property compiler/eval.SetGoKeepsAMemberDefectInTheSet tape h1:DZJQRTfE9GW+xCIV/+UOfpX7qSMK6js6niYDBnytZo4= 0,0,0,0,3,fe
 property compiler/eval.SlicesNativesAgreeWithGo tape h1:m3Xf/t0Y+kNcT8HuJZMONmko9mrLcosvvHyllNPg44M= -
 property compiler/eval.TimelineNativeMatchesItsModel tape h1:dhIaJxDTLXE8b9Ygm3Rf/3s5L0koD7BuHq0ZUf2JDMs= -
 property compiler/fix.RewriteRetiredNamesLaw tape h1:ssSAcVDnx/VeH2udG27kxozJS88HukY5Z342SN4mETU= -
