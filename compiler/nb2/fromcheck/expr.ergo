@@ -25,12 +25,14 @@ func exprTo(pb mut Pb, fb mut Fb, n dense.ID[syntax.Node], want int) int fails R
 }
 
 // coerce is l as a value of type want: itself when its type is want, a
-// union value when its type is a variant of want.
+// union value when its type is a variant of want, a sub-union value widened
+// into a union that holds each of its variants (the Go route's ConvWiden).
 func coerce(pb mut Pb, fb mut Fb, l int, want int) int fails Refused {
 	let have = fb.locals[l]
 	if have == want || want < 0 {
 		return l
 	}
+	let ht = pb.tab.Types[have]
 	let wt = pb.tab.Types[want]
 	if wt.Kind == mir.KUnion {
 		for i, v in wt.Variants {
@@ -40,8 +42,17 @@ func coerce(pb mut Pb, fb mut Fb, l int, want int) int fails Refused {
 				return d
 			}
 		}
+		if ht.Kind == mir.KUnion {
+			if exprUnionWidens(pb, have, want, 0) {
+				return try exprWidenUnion(pb, fb, l, have, want)
+			}
+		} else {
+			let path = exprVariantPath(pb, want, have, 0)
+			if path.Len() > 0 {
+				return exprCoercePath(pb, fb, l, want, path)
+			}
+		}
 	}
-	let ht = pb.tab.Types[have]
 	if ht.Kind == wt.Kind && (ht.Kind == mir.KInt || ht.Kind == mir.KUint) && ht.Width == wt.Width {
 		return l
 	}
@@ -96,6 +107,325 @@ func coerce(pb mut Pb, fb mut Fb, l int, want int) int fails Refused {
 		fail refuse("coerce: \(ht.Key) to \(wt.Key)")
 	}
 	refuse("coerce: \(ht.Name) to \(wt.Name)")
+}
+
+// exprVariantPath is the chain of variant indices by which have is a
+// variant of want: want's own index when want lists it, else the index of
+// a sub-union variant that holds it (a generic union keeps a listed
+// sub-union as one variant, not its variants flat). Empty when want does
+// not hold have.
+func exprVariantPath(pb mut Pb, want int, have int, depth int) []int {
+	if depth > 8 {
+		return []int{}
+	}
+	let wt = pb.tab.Types[want]
+	if wt.Kind != mir.KUnion {
+		return []int{}
+	}
+	for i, v in wt.Variants {
+		if v == have {
+			return []int{i}
+		}
+	}
+	for i, v in wt.Variants {
+		if pb.tab.Types[v].Kind == mir.KUnion {
+			let sub = exprVariantPath(pb, v, have, depth+1)
+			if sub.Len() > 0 {
+				return []int{i}.Concat(sub)
+			}
+		}
+	}
+	[]int{}
+}
+
+// exprUnionWidens reports whether every variant of the union have is a
+// variant of want (directly or through a sub-union variant): the
+// checker's ConvWiden condition, as the Go route's subUnionHolds reads it.
+func exprUnionWidens(pb mut Pb, have int, want int, depth int) bool {
+	if depth > 8 {
+		return false
+	}
+	let ht = pb.tab.Types[have]
+	if ht.Kind != mir.KUnion || ht.Variants.Len() == 0 {
+		return false
+	}
+	for _, v in ht.Variants {
+		if exprVariantPath(pb, want, v, 0).Len() > 0 {
+			continue
+		}
+		if pb.tab.Types[v].Kind == mir.KUnion && exprUnionWidens(pb, v, want, depth+1) {
+			continue
+		}
+		return false
+	}
+	true
+}
+
+// exprCoercePath is l as a value of type want along path, the chain
+// exprVariantPath gives: each variant's payload is re-tagged under the
+// wanted union's index, innermost first, as the Go route's flatInto does
+// by the value's tag (internal/stage0/lower/ir_flatconv.go).
+func exprCoercePath(pb mut Pb, fb mut Fb, l int, want int, path []int) int {
+	let mut types = []int{want}
+	let mut u = want
+	for i in 0..path.Len()-1 {
+		u = pb.tab.Types[u].Variants[path[i]]
+		types = types.Append(u)
+	}
+	let mut cur = l
+	let mut k = path.Len()
+	for k > 0 {
+		k = k - 1
+		let d = newLocal(fb, types[k])
+		emit(fb, ins(mir.OVariant, d, cur, path[k], -1))
+		cur = d
+	}
+	cur
+}
+
+// exprWidenUnion is l, a value of the union have every variant of which
+// want holds, as a value of want: switch on l's tag, take each variant's
+// payload and re-tag it under want's index (or the path through a
+// sub-union variant), joining at one label. The last variant is the
+// default, as the Go route's flatInto has it (a union value always holds
+// one of its variants).
+func exprWidenUnion(pb mut Pb, fb mut Fb, l int, have int, want int) int fails Refused {
+	let ht = pb.tab.Types[have]
+	let d = newLocal(fb, want)
+	let tag = newLocal(fb, mir.TInt)
+	emit(fb, ins(mir.OTag, tag, l, -1, -1))
+	let end = newLabel(fb)
+	let n = ht.Variants.Len()
+	for i, v in ht.Variants {
+		let miss = newLabel(fb)
+		if i < n-1 {
+			try tagIs(fb, tag, i, miss)
+		}
+		let pl = newLocal(fb, v)
+		emit(fb, ins(mir.OPayload, pl, l, -1, -1))
+		let path = exprVariantPath(pb, want, v, 0)
+		let into = if path.Len() > 0 {
+			exprCoercePath(pb, fb, pl, want, path)
+		} else if pb.tab.Types[v].Kind == mir.KUnion && exprUnionWidens(pb, v, want, 0) {
+			try exprWidenUnion(pb, fb, pl, v, want)
+		} else {
+			return refuse("coerce: no path")
+		}
+		emit(fb, ins(mir.OMove, d, into, -1, -1))
+		jump(fb, end)
+		if i < n-1 {
+			label(fb, miss)
+		}
+	}
+	label(fb, end)
+	d
+}
+
+// exprUnionPow2 is 2 to the i.
+func exprUnionPow2(i int) int { if i <= 0 { 1 } else { 2 * exprUnionPow2(i-1) } }
+
+// exprUnionKQ is the variant count of the law's Q: 2 to 4, four when deep
+// keeps room for S a sub-union of T a sub-union of Q.
+func exprUnionKQ(nv uint8, deep bool) int {
+	if deep {
+		4
+	} else {
+		2 + int(nv)%3
+	}
+}
+
+// exprUnionMS is the variant count of the law's S: 2 to Q's count.
+func exprUnionMS(nv uint8, order uint8, deep bool) int {
+	let kq = exprUnionKQ(nv, deep)
+	if deep {
+		2
+	} else {
+		2 + (int(nv)/3+int(order))%(kq-1)
+	}
+}
+
+// exprUnionHasField is whether variant i has a payload: the first always
+// does, the second never, and the later ones by flags.
+func exprUnionHasField(i int, flags uint8) bool {
+	if i == 0 {
+		true
+	} else if i == 1 {
+		false
+	} else {
+		(int(flags)/exprUnionPow2(i))%2 == 1
+	}
+}
+
+// exprUnionSOder is the order S lists its variants 0..ms-1 in, rotated by
+// order so that its order can differ from Q's.
+func exprUnionSOder(ms int, order uint8) []int {
+	let mut out = []int{}
+	for i in 0..ms {
+		out = out.Append(i)
+	}
+	let rot = int(order) % ms
+	if rot > 0 {
+		let mut rotated = []int{}
+		for i in rot..ms {
+			rotated = rotated.Append(out[i])
+		}
+		for i in 0..rot {
+			rotated = rotated.Append(out[i])
+		}
+		out = rotated
+	}
+	out
+}
+
+// exprUnionLit is variant i's literal with payload k.
+func exprUnionLit(i int, flags uint8) string {
+	if exprUnionHasField(i, flags) {
+		"R\(i){N: k}"
+	} else {
+		"R\(i)"
+	}
+}
+
+// exprUnionWidenSrc is the law's program: Q holds S's variants flat in an
+// order (and, when nested, through T) that puts them at other indices than
+// S's; variant err is an error type of a fails row (a failure variant); a
+// variant has a payload and another has none; Main v k builds S's v-th
+// variant with payload k, widens it to Q and matches it.
+func exprUnionWidenSrc(nv uint8, order uint8, flags uint8, deep bool) string {
+	let kq = exprUnionKQ(nv, deep)
+	let ms = exprUnionMS(nv, order, deep)
+	let s = exprUnionSOder(ms, order)
+	let errIdx = int(flags) / 8 % kq
+	let form = int(flags) / 2 % 2
+	let mut b = strings.NewBuilder()
+	for i in 0..kq {
+		if exprUnionHasField(i, flags) {
+			b.WriteString("type R\(i) { N int }\n")
+		} else {
+			b.WriteString("type R\(i) {}\n")
+		}
+	}
+	b.WriteString("\n")
+	b.WriteString("type S = ")
+	for i in 0..ms {
+		if i > 0 {
+			b.WriteString(" | ")
+		}
+		b.WriteString("R\(s[i])")
+	}
+	b.WriteString("\n\n")
+	if deep {
+		let r2 = ms
+		let r3 = ms + 1
+		if form == 0 {
+			b.WriteString("type T = S | R\(r2)\n")
+		} else {
+			b.WriteString("type T = ")
+			for i in 0..ms {
+				if i > 0 {
+					b.WriteString(" | ")
+				}
+				b.WriteString("R\(s[(i+1)%ms])")
+			}
+			b.WriteString(" | R\(r2)\n")
+		}
+		b.WriteString("type Q = R\(r3) | T\n\n")
+	} else if kq > ms && form == 1 {
+		b.WriteString("type Q = R\(ms) | S")
+		for i in ms+1..kq {
+			b.WriteString(" | R\(i)")
+		}
+		b.WriteString("\n\n")
+	} else {
+		b.WriteString("type Q = ")
+		for i in 0..ms {
+			if i > 0 {
+				b.WriteString(" | ")
+			}
+			b.WriteString("R\(s[(i+1)%ms])")
+		}
+		for i in ms..kq {
+			b.WriteString(" | R\(i)")
+		}
+		b.WriteString("\n\n")
+	}
+	b.WriteString("func probe(k int) int fails R\(errIdx) { k }\n\n")
+	b.WriteString("func widen(s S) Q { s }\n\n")
+	b.WriteString("func mkS(v int, k int) S {\n")
+	for i in 0..ms-1 {
+		b.WriteString("\tif v == \(i) {\n\t\treturn \(exprUnionLit(s[i], flags))\n\t}\n")
+	}
+	b.WriteString("\treturn \(exprUnionLit(s[ms-1], flags))\n}\n\n")
+	b.WriteString("func show(q Q) int {\n\tmatch q {\n")
+	for i in 0..kq {
+		if exprUnionHasField(i, flags) {
+			b.WriteString("\tcase R\(i) as x:\n\t\t\(i * 100) + x.N\n")
+		} else {
+			b.WriteString("\tcase R\(i):\n\t\t\(i*100 + 7)\n")
+		}
+	}
+	b.WriteString("\t}\n}\n\n")
+	b.WriteString("func Main(v int, k int) int {\n\tshow(widen(mkS(v, k)))\n}\n")
+	b.String()
+}
+
+// exprUnionWidenTag lowers and runs src's Main(v, k) on the interpreter:
+// show(widen(mkS(v, k))).
+func exprUnionWidenTag(src string, v int, k int) int fails Refused {
+	let mem = fstest.NewMemory()
+	mem.MkdirAll("/m") catch { case fs.Denied | fs.Failed: return refuse("mkdir") }
+	mem.WriteFile("/m/ergo.mod", "module m\n") catch { case fs.NotFound | fs.Denied | fs.Failed: return refuse("mod") }
+	mem.WriteFile("/m/p.ergo", src) catch { case fs.NotFound | fs.Denied | fs.Failed: return refuse("src") }
+	with context { fs.Files: mem, modcheck.Expander: modcheck.NoDerives } {
+		let st = driver.Discover("/m", []string{"."}) catch {
+		case driver.DiscoverError | driver.ParseError | fs.NotFound | fs.Denied | fs.Failed:
+			return refuse("discover")
+		}
+		let (r, p) = modcheck.CheckLoaded(st, "/m", "", false, []string{}, 1) catch {
+		case driver.CycleError | fs.NotFound | fs.Denied | fs.Failed:
+			return refuse("check")
+		}
+		if !r.Checked {
+			return refuse("diag: " + r.Diagnostics[0].Message)
+		}
+		let prog = Program(p, "m", "Main", []nativert.Row{}) catch {
+		case Refused as rf:
+			return refuse("lower: " + rf.Why)
+		}
+		let mut m = interp.New(prog, 1000000)
+		let res = interp.Call(&m, prog.Entry, []interp.V{interp.IntV(v), interp.IntV(k)})
+		if res.Kind != interp.RValue {
+			return refuse("interp kind \(res.Kind): \(res.Msg)")
+		}
+		res.V.N
+	}
+}
+
+// AUnionValueWidensIntoTheUnionThatHoldsItsVariants: widening a value of a
+// sub-union S into a union Q that holds each of S's variants flat (an
+// order that puts them at other indices, listed directly or through S/T)
+// re-tags its variant under Q's index and keeps its payload, as the Go
+// route's ConvWiden does (internal/stage0/lower/subunion.go unionInto,
+// ir_flatconv.go flatInto): matching the result gives the variant and
+// payload of the value of S drawn. Drawn over Q's 2 to 4 variants, with
+// and without a payload, S's variants in another order than Q's, an error
+// type variant, and S a sub-union of T a sub-union of Q.
+law AUnionValueWidensIntoTheUnionThatHoldsItsVariants(nv uint8, order uint8, flags uint8, deep bool, n int) {
+	let k = 1 + (((n % 50) + 50) % 50)
+	let ms = exprUnionMS(nv, order, deep)
+	let s = exprUnionSOder(ms, order)
+	let src = exprUnionWidenSrc(nv, order, flags, deep)
+	for v in 0..ms {
+		let vi = s[v]
+		let want = if exprUnionHasField(vi, flags) { vi*100 + k } else { vi*100 + 7 }
+		let got = exprUnionWidenTag(src, v, k) catch {
+		case Refused as rf:
+			assert rf.Why == ""
+			return false
+		}
+		assert got == want
+	}
+	true
 }
 
 // lowerExpr lowers the expression n; want is the type its context
