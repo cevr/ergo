@@ -2661,6 +2661,10 @@ func execNativeCall(prog mut Program, vm mut VM, id uint32, targs []uint32, args
 		execAtomicNative(prog, vm, id, targs, args, file, node)
 		return
 	}
+	if id == NatScopeInForce {
+		inforceExec(prog, vm, targs, args, file, node)
+		return
+	}
 	if id == NatQueueNew || id == NatQueueNewOpen {
 		nativesQueueNew(prog, vm, id, targs, args, file, node)
 		return
@@ -3075,6 +3079,10 @@ func vmCtxExec(prog mut Program, vm mut VM, insn Insn) {
 			setVMFault(vm, CtlDefect, ownGapContextPrefix+prog.Arena.Strs[int(insn.B)], insn.File, insn.Node)
 			return
 		}
+		if insn.Aux == uint8(2) {
+			inforceBind(prog, vm, insn.File, insn.Node)
+			return
+		}
 		let v = popVMVal(vm)
 		let pv = derefForRead(prog, *vm, v)
 		if int(pv.Type) < prog.Types.Name.Len() && pv.Type != TypeVoid {
@@ -3089,6 +3097,10 @@ func vmCtxExec(prog mut Program, vm mut VM, insn Insn) {
 		return
 	}
 	if insn.Op == OpCtxPop {
+		if insn.Aux == uint8(2) {
+			inforceUnbind(vm)
+			return
+		}
 		for _ in 0..int(insn.A) {
 			if vm.CtxHead != uint32(0) {
 				vm.CtxHead = vm.CtxEntries[int(vm.CtxHead)-1].Prev
