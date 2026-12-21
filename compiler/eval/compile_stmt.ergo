@@ -273,6 +273,7 @@ func compileLocalVarDecl(prog mut Program, ctx mut CompileUnitCtx, fb mut FnBuil
 			EmitOp(prog, OpZero, uint8(0), patT, uint32(0), uint32(0), fb.File, declNode)
 		}
 		EmitOp(prog, OpBindPat, uint8(0), patIdx, uint32(0), uint32(0), fb.File, declNode)
+		releaseOwnBinding(prog, fb, patIdx, declNode)
 		return
 	case option.None:
 	}
@@ -350,6 +351,7 @@ func compileLocalVarDecl(prog mut Program, ctx mut CompileUnitCtx, fb mut FnBuil
 				EmitOp(prog, OpLoadLocal, uint8(0), tmp, uint32(0), uint32(0), fb.File, declNode)
 				EmitOp(prog, OpGetField, uint8(0), uint32(i), uint32(0), uint32(0), fb.File, declNode)
 				EmitOp(prog, OpStoreLocal, uint8(0), slots[i], uint32(0), uint32(0), fb.File, declNode)
+				releaseOwnLet(prog, ctx, fb, syntax.Item(tr, vs.Names, i), slots[i])
 			}
 		}
 	case option.None:
@@ -1169,6 +1171,7 @@ func CompileTypeSwitchStmtNode(prog mut Program, ctx mut CompileUnitCtx, fb mut 
 		EmitOp(prog, OpMatchPat, uint8(0), patIdx, uint32(0), uint32(0), fb.File, cNode)
 		let missJmp = EmitJumpOp(prog, OpJumpIfFalse, fb.File, cNode)
 		EmitOp(prog, OpPop, uint8(0), uint32(0), uint32(0), uint32(0), fb.File, cNode)
+		releaseOwnBinding(prog, fb, patIdx, cNode)
 		CompileStmtList(prog, ctx, fb, cc.Body, wantsVal, wantType)
 		endJmps = endJmps.Append(EmitJumpOp(prog, OpJump, fb.File, cNode))
 		PatchJumpTarget(prog, missJmp, CurrentPC(*prog))
