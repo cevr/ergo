@@ -1,0 +1,96 @@
+type zzIn { n int, xs []int }
+
+type zzOut { s zzIn, k int, ins []zzIn }
+
+func zzBumpRefPlus(w mut zzOut) {
+	let s = &w.s
+	s.n += 1
+}
+
+func zzBumpRefAssign(w mut zzOut) {
+	let s = &w.s
+	s.n = s.n + 1
+}
+
+func zzInc(x mut zzIn) {
+	x.n += 10
+}
+
+func zzAdd(x mut zzIn, d int) {
+	x.n += d
+}
+
+test ZzfRefPlus {
+	let mut o = zzOut{s: zzIn{n: 0, xs: []int{}}, k: 0, ins: []zzIn{}}
+	zzBumpRefPlus(&o)
+	assert o.s.n == 1
+}
+
+test ZzfRefAssign {
+	let mut o = zzOut{s: zzIn{n: 0, xs: []int{}}, k: 0, ins: []zzIn{}}
+	zzBumpRefAssign(&o)
+	assert o.s.n == 1
+}
+
+test ZzfLocalRef {
+	let mut o = zzOut{s: zzIn{n: 0, xs: []int{}}, k: 0, ins: []zzIn{}}
+	let s = &o.s
+	s.n += 1
+	o.s.n += 2
+	s.n += 4
+	assert s.n == 7
+	assert o.s.n == 7
+}
+
+test ZzfIndexOnce {
+	let mut o = zzOut{s: zzIn{n: 0, xs: []int{}}, k: 0, ins: []zzIn{zzIn{n: 0, xs: []int{}}, zzIn{n: 0, xs: []int{}}}}
+	let mut i = 0
+	let e = &o.ins[i]
+	i = 1
+	e.n = 5
+	assert o.ins[0].n == 5 && o.ins[1].n == 0
+}
+
+test ZzfCallAndMethod {
+	let mut o = zzOut{s: zzIn{n: 0, xs: []int{}}, k: 0, ins: []zzIn{}}
+	let s = &o.s
+	zzInc(s)
+	s.zzAdd(3)
+	zzInc(&o.s)
+	assert s.n == 23 && o.s.n == 23
+}
+
+test ZzfAliasOfAlias {
+	let mut o = zzOut{s: zzIn{n: 0, xs: []int{1, 2}}, k: 0, ins: []zzIn{}}
+	let s = &o.s
+	let x = &s.xs[1]
+	*x = 9
+	*x += 1
+	assert o.s.xs[1] == 10
+}
+
+test ZzfStar {
+	let mut o = zzOut{s: zzIn{n: 0, xs: []int{}}, k: 0, ins: []zzIn{}}
+	let s = &o.s
+	*s = zzIn{n: 4, xs: []int{}}
+	let c = *s
+	assert c.n == 4 && o.s.n == 4
+}
+
+test ZzfLoop {
+	let mut o = zzOut{s: zzIn{n: 0, xs: []int{}}, k: 0, ins: []zzIn{zzIn{n: 0, xs: []int{}}, zzIn{n: 0, xs: []int{}}}}
+	for i in 0..2 {
+		let e = &o.ins[i]
+		e.n = i + 1
+	}
+	assert o.ins[0].n == 1 && o.ins[1].n == 2
+}
+
+test ZzfTwoFields {
+	let mut o = zzOut{s: zzIn{n: 0, xs: []int{}}, k: 0, ins: []zzIn{}}
+	let s = &o.s
+	let k = &o.k
+	s.n = 3
+	*k = 4
+	assert o.s.n == 3 && o.k == 4
+}

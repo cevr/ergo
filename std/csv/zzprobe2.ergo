@@ -1,0 +1,47 @@
+test ZzqScan {
+	let mut n = 0
+	let mut got = ""
+	let e = scan("\n", func(fields []string, at []Position) bool {
+		n = n + 1
+		got = got + "|" + strings.Join(fields, ",") + "/" + "\(fields.Len())"
+		true
+	})
+	assert got == ""
+	assert e.Reason == ""
+}
+
+test ZzqRowsCall {
+	let mut n = 0
+	Rows("\n")(func(r Row) bool {
+		n = n + 1
+		true
+	})
+	assert n == 0
+}
+
+test ZzqScanBodyX {
+	let mut got = ""
+	let _ = scanBody("x\n", func(fields []string, at []Position) bool {
+		got = got + "|" + strings.Join(fields, ",")
+		true
+	})
+	assert got == "|x"
+}
+
+test ZzqScanX {
+	let mut got = ""
+	let _ = scan("x\n", func(fields []string, at []Position) bool {
+		got = got + "|" + strings.Join(fields, ",")
+		true
+	})
+	assert got == "|x"
+}
+
+test ZzqScanEmpty {
+	let mut got = ""
+	let _ = scan("", func(fields []string, at []Position) bool {
+		got = got + "|" + strings.Join(fields, ",")
+		true
+	})
+	assert got == ""
+}

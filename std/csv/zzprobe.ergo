@@ -1,0 +1,70 @@
+import option
+
+test ZzpSpice {
+	assert spice("\n") == "\n"
+}
+
+test ZzpReadAll {
+	let all = ReadAll("\n") catch {
+	case ParseError:
+		assert false
+		return
+	}
+	assert all.Len() == 0
+}
+
+test ZzpScanBody {
+	let mut n = 0
+	let e = scanBody("\n", func(fields []string, at []Position) bool {
+		n = n + 1
+		true
+	})
+	assert n == 0
+	assert e.Reason == ""
+}
+
+test ZzpRows {
+	let mut n = 0
+	let mut m = 0
+	for r in Rows("\n") {
+		match r {
+		case Parsed:
+			n = n + 1
+		case Malformed:
+			m = m + 1
+		}
+	}
+	assert n == 0
+	assert m == 0
+}
+
+test ZzpReadRecord {
+	let rec = readRecord("\n", 0, 0, -1, byte(',')) catch {
+	case ParseError:
+		assert false
+		return
+	}
+	match rec {
+	case option.None:
+		assert true
+	case option.Some:
+		assert false
+	}
+}
+
+test ZzpReadLine {
+	let l = readLine("\n", 0)
+	assert l.Text == "\n"
+	assert l.Next == 1
+	assert !l.Eof
+	let l2 = readLine("\n", 1)
+	assert l2.Eof
+}
+
+test ZzpSame {
+	let all = ReadAll("\n") catch {
+	case ParseError:
+		return
+	}
+	assert same([][]string{}, all)
+}
