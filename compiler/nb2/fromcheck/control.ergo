@@ -1333,7 +1333,7 @@ let controlParamTaskSrc = "import sync\nimport task\n\ntype Capture { closes syn
 //
 // Kills 'fromcheck-task-go-borrows-its-frames-parameter'.
 law TaskTakesItsFramesParameter(waits bool) {
-	let files = tasksStopStd[0:tasksStopStd.Len()-1].Append(controlParamTaskSrc)
+	let files = tasksStopStd[0 : tasksStopStd.Len()-1].Append(controlParamTaskSrc)
 	assert tasksStdRun(files, if waits { 1 } else { 0 }) == "1"
 	true
 }
