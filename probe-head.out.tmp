@@ -1,0 +1,359 @@
+=== NB2 std ./llm exit 0 ok 17 fail 0 refused 0
+ok law FormatAgreesWithCodec (100 cases) (evaluated)
+ok law FormatKeepsTheRequest (100 cases) (evaluated)
+ok law ParseDecodesOrFails (100 cases) (evaluated)
+ok law FoldIsChunkFree (100 cases) (evaluated)
+ok law FoldKeepsCallsApart (100 cases) (evaluated)
+ok law RequestFaultsAreUnsafe (100 cases) (evaluated)
+ok law AnsweredCallsAreValid (100 cases) (evaluated)
+ok law MeteredCountsStreamUsage (100 cases) (evaluated)
+ok law ObservedModelAccumulatesCallsTokensAndErrors (100 cases)
+ok law Model.CallsAreWhole for policyMeterStub (100 cases)
+ok law Model.CallsAreWhole under onObservedStub (100 cases)
+ok law Model.StreamFoldsToGenerate for policyMeterStub (100 cases)
+ok law Model.StreamFoldsToGenerate under onObservedStub (100 cases)
+ok law Model.StreamReturnsItsFold for policyMeterStub (100 cases)
+ok law Model.StreamReturnsItsFold under onObservedStub (100 cases)
+ok law Model.TruncatedIsNotATurn for policyMeterStub (100 cases)
+ok law Model.TruncatedIsNotATurn under onObservedStub (100 cases)
+=== NB2 std ./exec exit 1 ok 74 fail 4 refused 37
+ok law WithEnvFromKeepsOwn (100 cases) (evaluated)
+ok law WithEnvOverrides (100 cases) (evaluated)
+ok law WithEnvKeepsTheOriginal (100 cases) (evaluated)
+ok law InterleavesMatchesModel (100 cases) (evaluated)
+ok law ProcessesSpawnedIsAliveUntilKilled (100 cases) (evaluated)
+ok law ScriptReplaysRecorded (100 cases) (evaluated)
+FAIL law MemTerminalsAndPipesAgreeWithGo (case 14 of 100, seed 1, size 3: ops = []uint8{0, 254}; shrunk from: ops = []uint8{0, 255, 254}): law refuted at memnative.ergo:906:2: the law is false (evaluated)
+FAIL law PipeViaAgreesWithGo (case 15 of 100, seed 1, size 3: ops = []uint8{1, 0}; shrunk from: ops = []uint8{71, 253, 77}): law refuted at pipenative.ergo:729:2: the law is false (evaluated)
+ok law ValidWinsizeChecksBounds (100 cases) (evaluated)
+ok law AdoptDetachedRejectsInvalidFields (100 cases) (evaluated)
+ok law PTYViaAgreesWithGo (100 cases) (evaluated)
+REFUSED law DetachedRunBodyAgreesWithGo: defect: the evaluator has no native for extern exec.sessionsnativeMemCarrier at exec/sessionsnative.ergo:37:1; the nb2 runner also refused: nbN interp: the runtime's ergo_exec_detached_new 
+REFUSED law WaitForEndedGivesStatus: defect: the evaluator has no native for extern exec.rawReplay at exec/hostrun.ergo:674:1; the nb2 runner also refused: nbN interp: the runtime's ergo_exec_replay is not modelled
+REFUSED law EndedReplaysTheResult: defect: the evaluator has no native for extern exec.rawReplay at exec/hostrun.ergo:674:1; the nb2 runner also refused: nbN interp: the runtime's ergo_exec_replay is not modelled
+REFUSED law RunBodyAgreesWithGo: defect: the evaluator has no native for extern exec.rawRun at exec/hostrun.ergo:110:1; the nb2 runner also refused: law: a host operation (ergo_exec_run) outside a test folder: the law's case runs 
+REFUSED law RunInBodyAgreesWithGo: defect: the evaluator has no native for extern exec.rawRunIn at exec/hostrun.ergo:217:1; the nb2 runner also refused: law: a host operation (ergo_exec_run_in) outside a test folder: the law's cas
+REFUSED law SpawnBodyAgreesWithGo: defect: the evaluator has no native for extern exec.rawSpawn at exec/hostrun.ergo:267:1; the nb2 runner also refused: nbN interp: the runtime's ergo_exec_spawn is not modelled
+REFUSED law DetachedBodiesAgreeWithGo: defect: the evaluator has no native for extern exec.rawPoll at exec/hostrun.ergo:324:1; the nb2 runner also refused: nbN interp: the runtime's ergo_exec_poll_detached is not mode
+REFUSED law ReplaceBodyAgreesWithGo: defect: the evaluator has no native for extern exec.rawReplace at exec/hostrun.ergo:382:1; the nb2 runner also refused: nbN interp: the runtime's ergo_exec_replace is not modelled
+REFUSED law ConfineBodiesAgreeWithGo: defect: the evaluator has no native for extern exec.rawConfine at exec/hostrun.ergo:460:1; the nb2 runner also refused: law: a host operation (ergo_fs_confine) outside a test folder: the law's
+REFUSED law StartBodiesAgreeWithGo: defect: the evaluator has no native for extern exec.rawStart at exec/hostrun.ergo:672:1; the nb2 runner also refused: nbN interp: the runtime's ergo_exec_start is not modelled
+REFUSED law RunningBodiesAgreeWithGo: defect: the evaluator has no native for extern exec.rawStart at exec/hostrun.ergo:672:1; the nb2 runner also refused: nbN interp: the runtime's ergo_exec_start is not modelled
+REFUSED law ReplayBodyAgreesWithGo: defect: the evaluator has no native for extern exec.rawReplay at exec/hostrun.ergo:674:1; the nb2 runner also refused: nbN interp: the runtime's ergo_exec_replay is not modelled
+ok law LookPathFindsTheFirst (100 cases)
+ok law LookPathSkipsRelative (100 cases)
+ok law LookPathSkipsTheUnrunnable (100 cases)
+REFUSED law MemDetachedOutcomesAgreeWithGo: defect: the evaluator has no native for extern exec.sessionsnativeMemCarrierState at exec/sessionsnative.ergo:49:1; the nb2 runner also refused: nbN interp: the runtime's ergo_exec_detac
+REFUSED law MemInteractiveDetachAgreesWithGo: defect: the evaluator has no native for extern exec.sessionsnativeMemCarrier at exec/sessionsnative.ergo:37:1; the nb2 runner also refused: nbN interp: the runtime's ergo_exec_detached
+ok law MemNativeSessionsAgreeWithGo (100 cases)
+REFUSED law MemPTYProcsAgreeWithGo: defect: the evaluator has no native for extern exec.sessionsnativeMemCarrier at exec/sessionsnative.ergo:37:1; the nb2 runner also refused: nbN interp: the runtime's ergo_exec_detached_new is no
+ok law ObservedRunnerAccumulatesCallsTimingsAndErrors (100 cases)
+REFUSED law MemoryDetachedOutcomeTransitions: defect: the evaluator has no native for extern exec.sessionsnativeMemCarrierState at exec/sessionsnative.ergo:49:1; the nb2 runner also refused: nbN interp: the runtime's ergo_exec_det
+REFUSED law PipeCarriesBytesAsGo: defect: the evaluator has no native for extern exec.hostOpenPipe at exec/sessionsnative.ergo:21:1; the nb2 runner also refused: extern: exec.ptynativeOpenPipe returns tuple, github.com/cevr/ergo/r
+REFUSED law StartWithPTYEchoesAsGo: defect: the evaluator has no native for extern exec.ptynativeGoOpenPTY at exec/ptynative.ergo:1106:1; the nb2 runner also refused: nbN interp: the runtime's ergo_exec_pty_open is not modelled
+REFUSED law StartInteractiveRoutesStreamsAsGo: defect: the evaluator has no native for extern exec.rawRun at exec/hostrun.ergo:110:1; the nb2 runner also refused: law: a host operation (ergo_exec_run) outside a test folder: the la
+REFUSED law PTYStartAndSpawnViaAgreeWithGo: defect: the evaluator has no native for extern exec.sessionsnativeMemCarrier at exec/sessionsnative.ergo:37:1; the nb2 runner also refused: nbN interp: the runtime's ergo_exec_detached_n
+REFUSED law MemoryInteractiveRunEchoesItsStdin: defect: the evaluator has no native for extern exec.sessionsnativeMemCarrier at exec/sessionsnative.ergo:37:1; the nb2 runner also refused: nbN interp: the runtime's ergo_exec_detach
+FAIL law WaitForViaAgreesWithGoUnderVirtualClock (code=0, preExited=false, nonPositive=false, finishInTime=false): interp defect: panic: nb2: prelude.Task.Wait gave a failure its row does not hold
+ok law Runner.EnvIsExact for Script (100 cases)
+ok law Runner.EnvIsExact under onObservedStub (100 cases)
+ok law Runner.EnvIsExact under onObservedTestHost (100 cases)
+ok law Runner.EnvIsExact under onTestHost (100 cases)
+ok law Runner.EnvIsExact under onTestHostWithPath (100 cases)
+ok law Runner.EnvIsExact under transportCutAtThirdCall (100 cases)
+ok law Runner.LookupUsesChildPath for Script (100 cases)
+ok law Runner.LookupUsesChildPath under onObservedStub (proved: 1 case)
+ok law Runner.LookupUsesChildPath under onObservedTestHost (proved: 1 case)
+ok law Runner.LookupUsesChildPath under onTestHost (proved: 1 case)
+ok law Runner.LookupUsesChildPath under onTestHostWithPath (proved: 1 case)
+ok law Runner.LookupUsesChildPath under transportCutAtThirdCall (proved: 1 case)
+ok law Runner.LostTransportIsFailed for Script (100 cases)
+ok law Runner.LostTransportIsFailed under onObservedStub (100 cases)
+ok law Runner.LostTransportIsFailed under onObservedTestHost (100 cases)
+ok law Runner.LostTransportIsFailed under onTestHost (100 cases)
+ok law Runner.LostTransportIsFailed under onTestHostWithPath (100 cases)
+ok law Runner.LostTransportIsFailed under transportCutAtThirdCall (100 cases)
+ok law Runner.NotFoundNamesTheProgram for Script (100 cases)
+ok law Runner.NotFoundNamesTheProgram under onObservedStub (100 cases)
+ok law Runner.NotFoundNamesTheProgram under onObservedTestHost (100 cases)
+ok law Runner.NotFoundNamesTheProgram under onTestHost (100 cases)
+ok law Runner.NotFoundNamesTheProgram under onTestHostWithPath (100 cases)
+ok law Runner.NotFoundNamesTheProgram under transportCutAtThirdCall (100 cases)
+ok law Runner.ShellRunsAsWritten for Script (100 cases)
+ok law Runner.ShellRunsAsWritten under onObservedStub (100 cases)
+ok law Runner.ShellRunsAsWritten under onObservedTestHost (100 cases)
+ok law Runner.ShellRunsAsWritten under onTestHost (100 cases)
+ok law Runner.ShellRunsAsWritten under onTestHostWithPath (100 cases)
+ok law Runner.ShellRunsAsWritten under transportCutAtThirdCall (100 cases)
+ok law Runner.StartAgreesWithRun for Script (100 cases)
+ok law Runner.StartAgreesWithRun under onObservedStub (100 cases)
+REFUSED law Runner.StartAgreesWithRun under onObservedTestHost: the evaluator does not run it; the nb2 runner also refused: nbN interp: the runtime's ergo_exec_start is not modelled
+REFUSED law Runner.StartAgreesWithRun under onTestHost: the evaluator does not run it; the nb2 runner also refused: nbN interp: the runtime's ergo_exec_start is not modelled
+REFUSED law Runner.StartAgreesWithRun under onTestHostWithPath: the evaluator does not run it; the nb2 runner also refused: nbN interp: the runtime's ergo_exec_start is not modelled
+REFUSED law Runner.StartAgreesWithRun under transportCutAtThirdCall: the evaluator does not run it; the nb2 runner also refused: nbN interp: the runtime's ergo_exec_start is not modelled
+ok law Runner.StartMergedInterleavesRun for Script (100 cases)
+ok law Runner.StartMergedInterleavesRun under onObservedStub (100 cases)
+REFUSED law Runner.StartMergedInterleavesRun under onObservedTestHost: the evaluator does not run it; the nb2 runner also refused: nbN interp: the runtime's ergo_exec_start is not modelled
+REFUSED law Runner.StartMergedInterleavesRun under onTestHost: the evaluator does not run it; the nb2 runner also refused: nbN interp: the runtime's ergo_exec_start is not modelled
+REFUSED law Runner.StartMergedInterleavesRun under onTestHostWithPath: the evaluator does not run it; the nb2 runner also refused: nbN interp: the runtime's ergo_exec_start is not modelled
+REFUSED law Runner.StartMergedInterleavesRun under transportCutAtThirdCall: the evaluator does not run it; the nb2 runner also refused: nbN interp: the runtime's ergo_exec_start is not modelled
+ok law Sessions.DetachAndReattachPTYPreservesSession for MemorySessions (100 cases)
+REFUSED law Sessions.DetachAndReattachPTYPreservesSession under onMemorySessions: the evaluator does not run it; the nb2 runner also refused: nbN interp: the runtime's ergo_exec_detached_new is not model
+ok law Sessions.DetachAndReattachPTYPreservesSession under onTestHost (proved: 1 case)
+ok law Sessions.HostAndMemorySessionsRoundTripPipeAndPTY for MemorySessions (100 cases)
+REFUSED law Sessions.HostAndMemorySessionsRoundTripPipeAndPTY under onMemorySessions: the evaluator does not run it; the nb2 runner also refused: nbN interp: the runtime's ergo_exec_detached_new is not model
+REFUSED law Sessions.HostAndMemorySessionsRoundTripPipeAndPTY under onTestHost: the evaluator does not run it; the nb2 runner also refused: nbN interp: the runtime's ergo_exec_start is not modelled
+ok law Sessions.OpenPTYAndResizePreservesBounds for MemorySessions (100 cases)
+ok law Sessions.OpenPTYAndResizePreservesBounds under onMemorySessions (proved: 1 case)
+ok law Sessions.OpenPTYAndResizePreservesBounds under onTestHost (proved: 1 case)
+ok law Sessions.PTYEchoAndCloseRefusesFurtherOps for MemorySessions (100 cases)
+REFUSED law Sessions.PTYEchoAndCloseRefusesFurtherOps under onMemorySessions: the evaluator does not run it; the nb2 runner also refused: nbN interp: the runtime's ergo_exec_detached_new is not model
+ok law Sessions.PTYEchoAndCloseRefusesFurtherOps under onTestHost (proved: 1 case)
+ok law Sessions.ReattachInvalidFDRefused for MemorySessions (100 cases)
+ok law Sessions.ReattachInvalidFDRefused under onMemorySessions (proved: 1 case)
+ok law Sessions.ReattachInvalidFDRefused under onTestHost (proved: 1 case)
+ok law Sessions.StartInteractiveDetachAndReattachPipes for MemorySessions (100 cases)
+REFUSED law Sessions.StartInteractiveDetachAndReattachPipes under onMemorySessions: the evaluator does not run it; the nb2 runner also refused: nbN interp: the runtime's ergo_exec_detached_new is not model
+REFUSED law Sessions.StartInteractiveDetachAndReattachPipes under onTestHost: the evaluator does not run it; the nb2 runner also refused: nbN interp: the runtime's ergo_exec_start is not modelled
+ok law Spawner.KillIsIdempotent for MemorySessions (100 cases)
+ok law Spawner.KillIsIdempotent for Processes (100 cases)
+ok law Spawner.KillIsIdempotent under onMemorySessions (100 cases)
+ok law Spawner.KillIsIdempotent under onTestHost (100 cases)
+ok law Spawner.KilledIsNotAlive for MemorySessions (100 cases)
+ok law Spawner.KilledIsNotAlive for Processes (100 cases)
+ok law Spawner.KilledIsNotAlive under onMemorySessions (100 cases)
+ok law Spawner.KilledIsNotAlive under onTestHost (100 cases)
+ok law confinedHeld.ConfineNarrowsAHeldHost under confinedOnTestFolder (100 cases)
+ok law confinedSessions.ConfinedHostRefusesHostFDs under onConfinedSessions (proved: 1 case)
+REFUSED law execHostStarts.HostStartGivesTheGrace under execOnTestStarts: the evaluator does not run it; the nb2 runner also refused: nbN interp: the runtime's ergo_exec_start is not modelled
+REFUSED law execHostStarts.HostStartWritesEachSink under execOnTestStarts: the evaluator does not run it; the nb2 runner also refused: nbN interp: the runtime's ergo_exec_start is not modelled
+ok law os.Process.EnvironAgreesWithGetenv for pathOnly (100 cases)
+ok law os.Process.GetenvIsStable for pathOnly (100 cases)
+ok law os.Process.GetwdIsAbsolute for pathOnly (100 cases)
+ok law os.Process.GetwdIsStable for pathOnly (100 cases)
+FAIL (3 of 77 tests)
+=== NB2 std ./kv exit 0 ok 6 fail 0 refused 0
+ok law ObservedStoreAccumulatesOpsHitsMissesAndErrors (100 cases)
+ok law Store.DeleteIsAbsent under onObservedStub (100 cases)
+ok law Store.GetAfterPut under onObservedStub (100 cases)
+ok law Store.PutKeepsOthers under onObservedStub (100 cases)
+ok law Store.ScanIsSorted under onObservedStub (100 cases)
+ok law Store.ScanStops under onObservedStub (100 cases)
+=== NB2 std ./gen exit 0 ok 13 fail 0 refused 0
+ok law ReplayGivesTheSameDraws (proved: 1 case) (evaluated)
+ok law ZeroIsSimplest (proved: 1 case) (evaluated)
+ok law IntInRanksByDistance (100 cases) (evaluated)
+ok law ShrunkStillFails (proved: 1 case) (evaluated)
+ok law ShrinkingEnds (proved: 1 case) (evaluated)
+ok law ShrinkIsLocallyMinimal (proved: 1 case) (evaluated)
+ok law ShrinkReachesTheBoundary (proved: 1 case) (evaluated)
+ok law SpanDeletesAnElement (proved: 1 case) (evaluated)
+ok law SpanDeletesARow (proved: 1 case) (evaluated)
+ok law ReportNamesSeedDrawsReplay (proved: 1 case) (evaluated)
+ok law RejectedIsNotACase (proved: 1 case)
+ok law PropertyReportsTheShrunkAssert (proved: 1 case)
+ok law Draws.DrawBelowBound for source (100 cases)
+=== NB2 std ./profile exit 2 ok 8 fail 0 refused 3
+ok law HostReadAndSampleViaDecodeReadingSamplesAndFailures (100 cases) (evaluated)
+ok law TextNamesEverySpan (100 cases) (evaluated)
+ok law DisabledProfilerCostsOneBranch (100 cases) (evaluated)
+ok law WholeCountsTheChains (100 cases) (evaluated)
+ok law WholeRejectsOversizedChainLen (100 cases) (evaluated)
+ok law Counters.CountsAreMonotonic for tally (proved: all 512 cases)
+REFUSED law Counters.CountsAreMonotonic under onHost: the evaluator does not run it; the nb2 runner also refused: nbN interp: the runtime's ergo_profile_host_read is not model
+ok law Counters.RegionsNest for tally (100 cases)
+REFUSED law Counters.RegionsNest under onHost: the evaluator does not run it; the nb2 runner also refused: nbN interp: the runtime's ergo_profile_host_read is not model
+REFUSED law Sampler.NoProgramIsAFailure under onHost: the evaluator does not run it; the nb2 runner also refused: nbN interp: the runtime's ergo_profile_host_read is not model
+ok law regionsCheck.RegionsPathAndWriteAgreeWithGo under onRegionsCheck (100 cases)
+=== NB2 modules/git ./locks exit 1 ok 10 fail 2 refused 1
+FAIL LockProtocolPathsAgree: assert failed at locks_test.ergo:252:2: res.Verdict == explore.CampaignPassed: left explore.CampaignIncomplete{Stop: explore.PathUnkeyable{Reason: "wire representation is empty or unbalanced"}}, right 
+ok CrashAtEveryEdgePreservesInvariant (evaluated)
+ok FSLockOpsDurableCommitSurvivesSimulatedCrash (evaluated)
+ok law NoPublishBeforeSync (100 cases) (evaluated)
+ok law AbortCannotPublish (100 cases) (evaluated)
+ok law PublishedAndAbortedAreTerminal (100 cases) (evaluated)
+ok law NoSecondOwner (100 cases) (evaluated)
+ok law HostLockRoot.HostLockOpsCleansTempDir under onHostLocks (100 cases)
+REFUSED law LockOps.CreateExclusiveRejectsSecondOwner for FSLockOps: the evaluator does not run it; the nb2 runner also refused: nbN interp: step budget spent (in an exit action) (in an exit
+ok law LockOps.CreateExclusiveRejectsSecondOwner under onHostLocks (proved: 1 case)
+ok law LockOps.CreateExclusiveRejectsSecondOwner under onMemory (proved: 1 case)
+ok law RivalLockSuite.RivalCGitLockInterop under onHostRivalLock (proved: 1 case)
+FAIL (1 of 11 tests)
+=== NB2 modules/board ./serve exit 2 ok 10 fail 0 refused 15
+ok TestTailnetIdentityServesOnlyOnLoopback (evaluated)
+ok TestBindGuardRefusesNonTailnet (evaluated)
+ok law GateAwaitingNeverWaits (proved: 1 case) (evaluated)
+REFUSED TestServeWaitConformsToTheEventLogModel: skipped: the evaluator runs one task at a time: the body of task.Go waits on queue.Pop on an open empty queue at serve/writer.ergo:329:14; the nb2 runner also refused: coerce: Serve
+ok TestWaitHubScanRegisterRace
+REFUSED ApiWaitWakesOnAMatchingPost: skipped: the evaluator runs one task at a time: the body of task.Go waits on queue.Pop on an open empty queue at serve/writer.ergo:329:14; the nb2 runner also refused: coerce: ServeBindRefused 
+REFUSED law UnidentifiedRequestIsUnauthorized: skipped: the evaluator runs one task at a time: the body of task.Go waits on queue.Pop on an open empty queue at serve/writer.ergo:329:14; the nb2 runner also refused: coerce: row to 
+REFUSED law UnknownLoginIsUnauthorized: skipped: the evaluator runs one task at a time: the body of task.Go waits on queue.Pop on an open empty queue at serve/writer.ergo:329:14; the nb2 runner also refused: coerce: row to Respons
+REFUSED law ForgedBoardUserIsIgnored: skipped: the evaluator runs one task at a time: the body of task.Go waits on queue.Pop on an open empty queue at serve/writer.ergo:329:14; the nb2 runner also refused: coerce: row to Response
+REFUSED law ProfileOnlyNarrows: skipped: the evaluator runs one task at a time: the body of task.Go waits on queue.Pop on an open empty queue at serve/writer.ergo:329:14; the nb2 runner also refused: coerce: row to Response
+REFUSED law WriterDieAndRestForOneRecovery: skipped: the evaluator runs one task at a time: the body of task.Go waits on queue.Pop on an open empty queue at serve/writer.ergo:329:14; the nb2 runner also refused: coerce: ServeBindR
+REFUSED law StepBudgetStopsRunawayRequest: skipped: the evaluator runs one task at a time: the body of task.Go waits on queue.Pop on an open empty queue at serve/writer.ergo:329:14; the nb2 runner also refused: coerce: row to Resp
+REFUSED law HttpMcpAndRpcOverPipe: skipped: the evaluator runs one task at a time: the body of task.Go waits on queue.Pop on an open empty queue at serve/writer.ergo:329:14; the nb2 runner also refused: coerce: ServeBindRefused to
+ok law TestClaimRaceExploreOneWinner (100 cases)
+ok law TestServeAgreesWithModel (100 cases)
+ok law TestWaitHubExploreNothingMissedNothingTwice (100 cases)
+REFUSED law OverBudgetWriteIsAnsweredOrUnwritten: skipped: the evaluator runs one task at a time: the body of task.Go waits on queue.Pop on an open empty queue at serve/writer.ergo:329:14; the nb2 runner also refused: coerce: row 
+REFUSED law ListenerOpensOnlyAfterAHeldStart: skipped: the evaluator runs one task at a time: the body of tasks.Go waits on queue.Pop on an open empty queue at latch.ergo:36:16; the nb2 runner also refused: coerce: ServeBindRefuse
+REFUSED law StepsFixture.StepsPerRequestDoNotGrowWithTheLog under OnMemory: the evaluator does not run it; the nb2 runner also refused: catch: github.com/cevr/ergo/modules/board/board.Refusal is no
+REFUSED law time.Clock.ElapsedIsNowSub for serverTrackedClock: the evaluator does not run it; the nb2 runner also refused: input: cell:github.com/cevr/ergo/runtime/v1.Ref is a handle, which has no generator
+ok law time.Clock.ElapsedIsNowSub under onManualClock (proved: 1 case)
+REFUSED law time.Clock.HostElapsedWallIsNowSub for serverTrackedClock: the evaluator does not run it; the nb2 runner also refused: input: cell:github.com/cevr/ergo/runtime/v1.Ref is a handle, which has no generator
+ok law time.Clock.HostElapsedWallIsNowSub under onManualClock (100 cases)
+REFUSED law time.Clock.NowNeverFalls for serverTrackedClock: the evaluator does not run it; the nb2 runner also refused: input: cell:github.com/cevr/ergo/runtime/v1.Ref is a handle, which has no generator
+ok law time.Clock.NowNeverFalls under onManualClock (proved: 1 case)
+=== NB2 modules/work ./git exit 1 ok 24 fail 2 refused 11
+ok law GitCleanSettingAndStatDirtyLaws (100 cases) (evaluated)
+ok law GitStartAtHeadGuardAndPushTargetLaws (100 cases) (evaluated)
+REFUSED CommandsRunInTheFolder: defect: the evaluator does not support with context: a named context or a Context value at git/tests.ergo:32:2; the nb2 runner also refused: nb2 interp: missing host tape entry for ergo_os_has_env s
+REFUSED ListedIsTheSnapshotInARepository: defect: the evaluator does not support with context: a named context or a Context value at git/tests.ergo:55:2; the nb2 runner also refused: nb2 interp: missing host tape entry for ergo_os
+REFUSED OwnBranchHoldsItsHeadInARepository: defect: the evaluator does not support with context: a named context or a Context value at git/tests.ergo:65:2; the nb2 runner also refused: nb2 interp: missing host tape entry for ergo_
+REFUSED SnapshotLeavesTheIndex: defect: the evaluator does not support with context: a named context or a Context value at git/tests.ergo:83:2; the nb2 runner also refused: assert: an operand of Map, whose literal nb2 does not wri
+REFUSED SnapshotReadsABadIndexAfresh: defect: the evaluator does not support with context: a named context or a Context value at git/tests.ergo:98:2; the nb2 runner also refused: nb2 interp: missing host tape entry for ergo_os_has
+REFUSED NonFastForwardIsRefused: defect: the evaluator does not support with context: a named context or a Context value at git/tests.ergo:112:2; the nb2 runner also refused: nb2 interp: missing host tape entry for ergo_os_has_env
+REFUSED StaleSetIsMoved: defect: the evaluator does not support with context: a named context or a Context value at git/tests.ergo:138:2; the nb2 runner also refused: nb2 interp: missing host tape entry for ergo_os_has_env s:4:PAT
+REFUSED LocalsRemotesAndGuards: defect: the evaluator does not support with context: a named context or a Context value at git/tests.ergo:169:2; the nb2 runner also refused: nb2 interp: missing host tape entry for ergo_os_has_env 
+REFUSED ListStatusReadsInARepository: defect: the evaluator does not support with context: a named context or a Context value at git/tests.ergo:220:2; the nb2 runner also refused: nb2 interp: missing host tape entry for ergo_os_ha
+FAIL law pushGuard.GuardPushesCoversNonOriginRemote under onShell (hasOrigin=false): the law is false
+ok law exec.Runner.EnvIsExact for scriptedGit (100 cases)
+ok law exec.Runner.EnvIsExact under onShell (100 cases)
+ok law exec.Runner.LookupUsesChildPath for scriptedGit (100 cases)
+ok law exec.Runner.LookupUsesChildPath under onShell (proved: 1 case)
+ok law exec.Runner.LostTransportIsFailed for scriptedGit (100 cases)
+ok law exec.Runner.LostTransportIsFailed under onShell (100 cases)
+ok law exec.Runner.NotFoundNamesTheProgram for scriptedGit (100 cases)
+ok law exec.Runner.NotFoundNamesTheProgram under onShell (100 cases)
+ok law exec.Runner.ShellRunsAsWritten for scriptedGit (100 cases)
+ok law exec.Runner.ShellRunsAsWritten under onShell (100 cases)
+ok law exec.Runner.StartAgreesWithRun for scriptedGit (100 cases)
+REFUSED law exec.Runner.StartAgreesWithRun under onShell: the evaluator does not run it; the nb2 runner also refused: nbN interp: the runtime's ergo_exec_start is not modelled
+ok law exec.Runner.StartMergedInterleavesRun for scriptedGit (100 cases)
+REFUSED law exec.Runner.StartMergedInterleavesRun under onShell: the evaluator does not run it; the nb2 runner also refused: nbN interp: the runtime's ergo_exec_start is not modelled
+ok law work.Vcs.CompareAndSetIsAtomic under onShell (100 cases)
+ok law work.Vcs.ListedIsTheSnapshot under onShell (proved: 1 case)
+ok law work.Vcs.NoteIsWhatSetNoteWrote under onShell (100 cases)
+ok law work.Vcs.OwnBranchHoldsItsHead under onShell (proved: 1 case)
+ok law work.Vcs.SettingIsWhatConfigureSet under onShell (100 cases)
+ok law work.Vcs.SnapshotChangesNoBranch under onShell (proved: 1 case)
+ok law os.Process.EnvironAgreesWithGetenv under onShell (100 cases)
+ok law os.Process.GetenvIsStable under onShell (100 cases)
+ok law os.Process.GetwdIsAbsolute under onShell (proved: 1 case)
+ok law os.Process.GetwdIsStable under onShell (proved: 1 case)
+FAIL (1 of 25 tests)
+=== NB2 modules/cloudflare ./dns exit 0 ok 0 fail 0 refused 0
+=== NB2 modules/cloudflare ./r2 exit 0 ok 0 fail 0 refused 0
+=== NB2 modules/board ./board/boardapi exit 0 ok 3 fail 0 refused 0
+ok law ReplyFitsItsSchema (100 cases) (evaluated)
+ok law CallIsTheOperation (100 cases)
+ok law ClientIsCall (100 cases)
+=== NB2 modules/atlas ./serve exit 2 ok 80 fail 0 refused 5
+ok ExecRexPaneHostMapsMissingBinaryAndRunsScriptedPane (evaluated)
+ok law BootReconcileIsIdempotentAndSettlesLostCallsOnce (100 cases) (evaluated)
+ok law HoldAnchorPreservesRemainingDeadlineAcrossRestart (100 cases) (evaluated)
+ok law DefaultConfigValidatesAndRejectsBadAddrs (100 cases) (evaluated)
+ok law LeaseFenceMatchesActiveOwnerAndEpoch (100 cases) (evaluated)
+ok law StartNewServerQuiescesOld (100 cases) (evaluated)
+ok law TransferH1MovesListenerToNew (100 cases) (evaluated)
+ok law TransferH2MovesControlToNew (100 cases) (evaluated)
+ok law TransferH3MovesChildToNew (100 cases) (evaluated)
+ok law CommitCutoverNeedsEveryDescriptor (100 cases) (evaluated)
+ok law ARefusedImageKeepsTheOldServing (100 cases) (evaluated)
+ok law AbortBeforeCommitRestoresOld (100 cases) (evaluated)
+ok law OldCannotActAfterCommit (100 cases) (evaluated)
+ok law FinishOldDrainOnlyAfterCommit (100 cases) (evaluated)
+ok law CrashAfterCommitKeepsNewOwner (100 cases) (evaluated)
+ok law TriggerH1EventSettlesOnce (100 cases) (evaluated)
+ok law DeliverH1WakeOnce (100 cases) (evaluated)
+ok law ChildExitsOnce (100 cases) (evaluated)
+ok law OldObservesChildExitAsOwner (100 cases) (evaluated)
+ok law NewObservesChildExitAfterCommit (100 cases) (evaluated)
+ok law SpawnChildParksRoot (100 cases) (evaluated)
+ok law SpawnGrandchildParksChild (100 cases) (evaluated)
+ok law StartDurableJobParksLeaf (100 cases) (evaluated)
+ok law StartVolatileCallParksLeaf (100 cases) (evaluated)
+ok law FinishLeafSettlesOneThing (100 cases) (evaluated)
+ok law HandBackWaitsForDescendants (100 cases) (evaluated)
+ok law RestartServerKeepsDurableState (100 cases) (evaluated)
+ok law ShutdownStopsEverySubsystem (100 cases) (evaluated)
+ok law ReconcileBootResumesDurableAndSettlesVolatile (100 cases) (evaluated)
+ok law DeliverChildWakeOnce (100 cases) (evaluated)
+ok law DeliverRootWakeOnce (100 cases) (evaluated)
+ok law SubsystemCrashRestartsItAndLater (100 cases) (evaluated)
+ok law BootFateResumesOnlyOwnedSurvivableWork (proved: all 98 cases) (evaluated)
+ok law DaemonAdmitWhileDown.Breaks (proved by the run from DaemonWorld{Phase: DaemonUp, Restarts: 0, LiveSubsystems: 4, CrashesThisBoot: 0, StoreOwnerCrashes: 0, Generations: []int{0, 0, 0, 0}, Root: TreeRunning, Child: TreeIdle, 
+ok law DaemonBlockingWaitInChild.Breaks (proved by the run from DaemonWorld{Phase: DaemonUp, Restarts: 0, LiveSubsystems: 4, CrashesThisBoot: 0, StoreOwnerCrashes: 0, Generations: []int{0, 0, 0, 0}, Root: TreeRunning, Child: TreeI
+ok law DaemonDoubleWakeOnRestart.Breaks (proved by the run from DaemonWorld{Phase: DaemonUp, Restarts: 0, LiveSubsystems: 4, CrashesThisBoot: 0, StoreOwnerCrashes: 0, Generations: []int{0, 0, 0, 0}, Root: TreeRunning, Child: TreeI
+ok law DaemonDropWorkOnRestart.Breaks (proved by the run from DaemonWorld{Phase: DaemonUp, Restarts: 0, LiveSubsystems: 4, CrashesThisBoot: 0, StoreOwnerCrashes: 0, Generations: []int{0, 0, 0, 0}, Root: TreeRunning, Child: TreeIdl
+ok law DaemonLifecycle.ChildWaitsForDescendants (proved: 1140 states, 17100 edges, longest shortest run 13)
+ok law DaemonLifecycle.DownDaemonHoldsNoSubsystem (proved: 1140 states, 17100 edges, longest shortest run 13)
+ok law DaemonLifecycle.DownstreamRestartKeptStoreOwner (proved by the run from DaemonWorld{Phase: DaemonUp, Restarts: 0, LiveSubsystems: 4, CrashesThisBoot: 0, StoreOwnerCrashes: 0, Generations: []int{0, 0, 0, 0}, Root: TreeRunnin
+ok law DaemonLifecycle.DurableJobCompletedAcrossRestart (proved by the run from DaemonWorld{Phase: DaemonUp, Restarts: 0, LiveSubsystems: 4, CrashesThisBoot: 0, StoreOwnerCrashes: 0, Generations: []int{0, 0, 0, 0}, Root: TreeRunni
+ok law DaemonLifecycle.EscalatedCrashResumedDurableWork (proved by the run from DaemonWorld{Phase: DaemonUp, Restarts: 0, LiveSubsystems: 4, CrashesThisBoot: 0, StoreOwnerCrashes: 0, Generations: []int{0, 0, 0, 0}, Root: TreeRunni
+ok law DaemonLifecycle.NestedTreeSurvivedRestart (proved by the run from DaemonWorld{Phase: DaemonUp, Restarts: 0, LiveSubsystems: 4, CrashesThisBoot: 0, StoreOwnerCrashes: 0, Generations: []int{0, 0, 0, 0}, Root: TreeRunning, Chi
+ok law DaemonLifecycle.NoAdmissionBeforeBootReconcile (proved: 1140 states, 17100 edges, longest shortest run 13)
+ok law DaemonLifecycle.NoDuplicateWakeAcrossRestart (proved: 1140 states, 17100 edges, longest shortest run 13)
+ok law DaemonLifecycle.NoSilentDropAcrossRestart (proved: 1140 states, 17100 edges, longest shortest run 13)
+ok law DaemonLifecycle.OpenCallParksItsLeaf (proved: 1140 states, 17100 edges, longest shortest run 13)
+ok law DaemonLifecycle.RestForOneRestartsEveryLaterSubsystem (proved: 1140 states, 17100 edges, longest shortest run 13)
+ok law DaemonLifecycle.ServingDaemonRunsEverySubsystem (proved: 1140 states, 17100 edges, longest shortest run 13)
+ok law DaemonLifecycle.StoreOwnerRestartsOnlyOnItsOwnCrash (proved: 1140 states, 17100 edges, longest shortest run 13)
+ok law DaemonLifecycle.VolatileLossReportedOnceAfterRestart (proved by the run from DaemonWorld{Phase: DaemonUp, Restarts: 0, LiveSubsystems: 4, CrashesThisBoot: 0, StoreOwnerCrashes: 0, Generations: []int{0, 0, 0, 0}, Root: TreeR
+ok law DaemonLifecycle.VolatileSettledOnceAsLost (proved: 1140 states, 17100 edges, longest shortest run 13)
+ok law DaemonLifecycle.ZeroSpinParkedTree (proved: 1140 states, 17100 edges, longest shortest run 13)
+ok law DaemonOneForOneCore.Breaks (proved by the run from DaemonWorld{Phase: DaemonUp, Restarts: 0, LiveSubsystems: 4, CrashesThisBoot: 0, StoreOwnerCrashes: 0, Generations: []int{0, 0, 0, 0}, Root: TreeRunning, Child: TreeIdle, G
+ok law DaemonPrematureHandBack.Breaks (proved by the run from DaemonWorld{Phase: DaemonUp, Restarts: 0, LiveSubsystems: 4, CrashesThisBoot: 0, StoreOwnerCrashes: 0, Generations: []int{0, 0, 0, 0}, Root: TreeRunning, Child: TreeIdl
+ok law DaemonReplayVolatile.Breaks (proved by the run from DaemonWorld{Phase: DaemonUp, Restarts: 0, LiveSubsystems: 4, CrashesThisBoot: 0, StoreOwnerCrashes: 0, Generations: []int{0, 0, 0, 0}, Root: TreeRunning, Child: TreeIdle, 
+ok law DaemonShutdownLeavesChildren.Breaks (proved by the run from DaemonWorld{Phase: DaemonUp, Restarts: 0, LiveSubsystems: 4, CrashesThisBoot: 0, StoreOwnerCrashes: 0, Generations: []int{0, 0, 0, 0}, Root: TreeRunning, Child: Tr
+ok law DaemonSilentVolatileLoss.Breaks (proved by the run from DaemonWorld{Phase: DaemonUp, Restarts: 0, LiveSubsystems: 4, CrashesThisBoot: 0, StoreOwnerCrashes: 0, Generations: []int{0, 0, 0, 0}, Root: TreeRunning, Child: TreeId
+ok law HandoverBadRollbackDrop.Breaks (proved by the run from HandoverWorld{Phase: cutover.CutoverOld, OldLive: true, NewLive: false, OwnerH1: cutover.OwnerOld, OwnerH2: cutover.OwnerOld, OwnerH3: cutover.OwnerOld, CommitPersisted
+ok law HandoverCommitWithoutChild.Breaks (proved by the run from HandoverWorld{Phase: cutover.CutoverOld, OldLive: true, NewLive: false, OwnerH1: cutover.OwnerOld, OwnerH2: cutover.OwnerOld, OwnerH3: cutover.OwnerOld, CommitPersis
+ok law HandoverDoubleWakeCutover.Breaks (proved by the run from HandoverWorld{Phase: cutover.CutoverOld, OldLive: true, NewLive: false, OwnerH1: cutover.OwnerOld, OwnerH2: cutover.OwnerOld, OwnerH3: cutover.OwnerOld, CommitPersist
+ok law HandoverDualOwnerTransfer.Breaks (proved by the run from HandoverWorld{Phase: cutover.CutoverOld, OldLive: true, NewLive: false, OwnerH1: cutover.OwnerOld, OwnerH2: cutover.OwnerOld, OwnerH3: cutover.OwnerOld, CommitPersist
+ok law HandoverLifecycle.AtMostOneWakeAcrossCutover (proved: 126 states, 1764 edges, longest shortest run 11)
+ok law HandoverLifecycle.ChildExitObservedOnceByOwner (proved: 126 states, 1764 edges, longest shortest run 11)
+ok law HandoverLifecycle.ChildExitSeenByNewOwner (proved by the run from HandoverWorld{Phase: cutover.CutoverOld, OldLive: true, NewLive: false, OwnerH1: cutover.OwnerOld, OwnerH2: cutover.OwnerOld, OwnerH3: cutover.OwnerOld, Comm
+ok law HandoverLifecycle.ChildExitSeenByOldAfterRollback (proved by the run from HandoverWorld{Phase: cutover.CutoverOld, OldLive: true, NewLive: false, OwnerH1: cutover.OwnerOld, OwnerH2: cutover.OwnerOld, OwnerH3: cutover.OwnerO
+ok law HandoverLifecycle.ChildSurvivesCutover (proved by the run from HandoverWorld{Phase: cutover.CutoverOld, OldLive: true, NewLive: false, OwnerH1: cutover.OwnerOld, OwnerH2: cutover.OwnerOld, OwnerH3: cutover.OwnerOld, CommitP
+ok law HandoverLifecycle.CleanCutoverCompleted (proved by the run from HandoverWorld{Phase: cutover.CutoverOld, OldLive: true, NewLive: false, OwnerH1: cutover.OwnerOld, OwnerH2: cutover.OwnerOld, OwnerH3: cutover.OwnerOld, Commit
+ok law HandoverLifecycle.EventSettledAcrossCutoverOnce (proved by the run from HandoverWorld{Phase: cutover.CutoverOld, OldLive: true, NewLive: false, OwnerH1: cutover.OwnerOld, OwnerH2: cutover.OwnerOld, OwnerH3: cutover.OwnerOld
+ok law HandoverLifecycle.NoSplitBrainAfterCommit (proved: 126 states, 1764 edges, longest shortest run 11)
+ok law HandoverLifecycle.PostCommitCrashRecoveredNew (proved by the run from HandoverWorld{Phase: cutover.CutoverOld, OldLive: true, NewLive: false, OwnerH1: cutover.OwnerOld, OwnerH2: cutover.OwnerOld, OwnerH3: cutover.OwnerOld, 
+ok law HandoverLifecycle.SafeRollbackBeforeCommit (proved: 126 states, 1764 edges, longest shortest run 11)
+ok law HandoverLifecycle.SafeRollbackRestoredOld (proved by the run from HandoverWorld{Phase: cutover.CutoverOld, OldLive: true, NewLive: false, OwnerH1: cutover.OwnerOld, OwnerH2: cutover.OwnerOld, OwnerH3: cutover.OwnerOld, Comm
+ok law HandoverLifecycle.SingleOwnerInvariant (proved: 126 states, 1764 edges, longest shortest run 11)
+ok law HandoverLifecycle.ZeroSilentDrops (proved: 126 states, 1764 edges, longest shortest run 11)
+ok law HandoverPostCommitSplitBrain.Breaks (proved by the run from HandoverWorld{Phase: cutover.CutoverOld, OldLive: true, NewLive: false, OwnerH1: cutover.OwnerOld, OwnerH2: cutover.OwnerOld, OwnerH3: cutover.OwnerOld, CommitPers
+ok law HandoverPrematureOldExit.Breaks (proved by the run from HandoverWorld{Phase: cutover.CutoverOld, OldLive: true, NewLive: false, OwnerH1: cutover.OwnerOld, OwnerH2: cutover.OwnerOld, OwnerH3: cutover.OwnerOld, CommitPersiste
+ok law HandoverStaleReaper.Breaks (proved by the run from HandoverWorld{Phase: cutover.CutoverOld, OldLive: true, NewLive: false, OwnerH1: cutover.OwnerOld, OwnerH2: cutover.OwnerOld, OwnerH3: cutover.OwnerOld, CommitPersisted: fa
+REFUSED RestForOneRestartsDownstreamWithoutDroppingStoreOwner: defect: the evaluator has no native for extern actor.start at actor.ergo:216:1; the nb2 runner also refused: catch: github.com/cevr/ergo/modules/atlas/serve.ServeError
+REFUSED HoldSchedulerPreservesMonotonicDeadlineAcrossCrashAndFiresOnce: defect: the evaluator has no native for extern actor.recovering at actor.ergo:830:1; the nb2 runner also refused: catch: github.com/cevr/ergo/modules/atlas/se
+REFUSED law KernelWorkerTaskStopsOnHandleSupShutdownAndDropsOnCrash: defect: the evaluator has no native for extern actor.start at actor.ergo:216:1; the nb2 runner also refused: coerce: prelude.Task[int,row{}] to prelude.Task[int,
+REFUSED law WorkResumesOnceAcrossCrashes: defect: the evaluator has no native for extern actor.start at actor.ergo:216:1; the nb2 runner also refused: coerce: BindAddressRefused to row
+REFUSED law BootWalChecks.SqliteBootReconcilesIdempotently for goBootWalChecks: the evaluator does not run it; the nb2 runner also refused: type: basic 0
+ok law RexPaneHost.SendAndCaptureAfterCloseRefuses for MemoryRexPaneHost (100 cases)
+ok law RexPaneHost.SpawnAttachAndCaptureRoundTrips for MemoryRexPaneHost (100 cases)
+=== NB2 modules/atlas ./instabox exit 0 ok 9 fail 0 refused 0
+ok law RecordBeforeCreate (100 cases) (evaluated)
+ok law OrgCapHolds (100 cases) (evaluated)
+ok law HeldStartsHoldNoBox (100 cases) (evaluated)
+ok law DepthHolds (100 cases) (evaluated)
+ok law LeafStartsNothing (100 cases) (evaluated)
+ok law RemovedMeansRemoved (proved: all 2 cases) (evaluated)
+ok law LineageNames (100 cases) (evaluated)
+ok law SubtreeRemoved (100 cases)
+ok law Service.OneBoxToAName for Memory (100 cases)
+=== NB2 modules/render ./api/apiapi exit 2 ok 3 fail 0 refused 2
+ok law ReplyFitsItsSchema (100 cases) (evaluated)
+ok law CallIsTheOperation (100 cases)
+ok law ClientIsCall (100 cases)
+REFUSED law api.Api.FrameIsTheSize under overEngine: the evaluator does not run it; the nb2 runner also refused: extern: no native.externs row for github.com/cevr/ergo/runtime/v1.InForce
+REFUSED law api.Api.HitIsTheTreesLastFill under overEngine: the evaluator does not run it; the nb2 runner also refused: extern: no native.externs row for github.com/cevr/ergo/runtime/v1.InForce
+=== NB2 modules/work ./work/workapi exit 1 ok 2 fail 2 refused 1
+ok law CallIsTheOperation (100 cases)
+ok law ClientIsCall (100 cases)
+FAIL law ReplyFitsItsSchema (r=TrustRequest{}, g=Given{Values: Values{Version: "", Init: "", New: Created{Name: "", Id: "", Path: "", Branch: "", Deps: NoDeps{}, Hooks: HooksRan{Count: 0}}, Adopt: Workspace{Name: "", Id: "", Path:
+REFUSED law work.Api.NewIsListedOnce for Client: the evaluator does not run it; the nb2 runner also refused: match: DepsDone is no variant of DepsRun
+FAIL (1 of 3 tests)
