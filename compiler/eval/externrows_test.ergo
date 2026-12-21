@@ -14,6 +14,7 @@ import math
 import option
 import os
 import slices
+import strconv
 import strings
 
 // externrowsStd is std's folder as the agreement law reads it.
@@ -40,6 +41,101 @@ type externrowsStd {
 		assert externrowsReportText(rep) == ""
 		true
 	},
+
+	// CsvRowsFollowReadAllUnderTheEvaluator: in a folder that is std, the
+	// evaluator reads a text by csv.Rows (the extern csv.scan) as by
+	// csv.ReadAll: the same records, then ReadAll's error as the one
+	// Malformed when ReadAll fails, on every text of up to four pieces of
+	// a field byte and the bytes the format gives a meaning (a comma, a
+	// quote, LF, CR and CR LF). A
+	// hand-written native standing in for csv.scan's row body read a blank
+	// line as a record of one empty field, where Go and the body skip it.
+	// Mutant: eval-csv-scan-bound-to-a-native.
+	law CsvRowsFollowReadAllUnderTheEvaluator() {
+		let files = externrowsFiles()
+		let got = with context { fs.Files: files } { externrowsCsvDisagreement() }
+		assert got == ""
+		true
+	},
+}
+
+// externrowsCsvSource is the package main the csv law runs: Agree reads
+// text by Rows and by ReadAll and answers whether they agree.
+let externrowsCsvSource = "\nfunc Agree(text string) bool {\n\tlet mut rows = [][]string{}\n\tlet mut ends = []string{}\n\tfor r in csv.Rows(text) {\n\t\tmatch r {\n\t\tcase csv.Parsed as p:\n\t\t\tif ends.Len() > 0 {\n\t\t\t\treturn false\n\t\t\t}\n\t\t\trows = rows.Append(p.Fields)\n\t\tcase csv.Malformed as m:\n\t\t\tends = ends.Append(m.Error.Message)\n\t\t}\n\t}\n\tlet all = csv.ReadAll(text) catch {\n\tcase csv.ParseError as e:\n\t\treturn ends == []string{e.Message}\n\t}\n\tif ends.Len() != 0 || rows.Len() != all.Len() {\n\t\treturn false\n\t}\n\tfor i in 0..rows.Len() {\n\t\tif rows[i] != all[i] {\n\t\t\treturn false\n\t\t}\n\t}\n\ttrue\n}\n"
+
+// externrowsCsvPieces are the bytes the csv format gives a meaning, and
+// one it does not: the law's texts are every word of them up to
+// externrowsCsvLength pieces long.
+let externrowsCsvPieces = []string{"x", ",", "\"", "\n", "\r", "\r\n"}
+
+// externrowsCsvLength is the most pieces a text of the csv law holds.
+let externrowsCsvLength = 4
+
+// externrowsCsvTexts is every text of at most n pieces, the shorter first.
+func externrowsCsvTexts(n int) []string {
+	let mut out = []string{""}
+	let mut last = []string{""}
+	for _ in 0..n {
+		let mut next = []string{}
+		for t in last {
+			for p in externrowsCsvPieces {
+				next = next.Append(t + p)
+			}
+		}
+		out = out.Concat(next)
+		last = next
+	}
+	out
+}
+
+// externrowsCsvDisagreement is the first text on which the
+// evaluator's csv.Rows and csv.ReadAll disagree, shown with the answer;
+// "" when none does, or when the folder is no std.
+func externrowsCsvDisagreement() string needs fs.Files {
+	let modText = fs.Files.ReadFile("ergo.mod") catch {
+	case fs.NotFound | fs.Denied | fs.Failed:
+		return ""
+	}
+	if !strings.HasPrefix(modText, "module github.com/cevr/ergo/std\n") {
+		return ""
+	}
+	let text = fs.Files.ReadFile(externs.File) catch {
+	case fs.NotFound | fs.Denied | fs.Failed:
+		""
+	}
+	let lp = load.FillExternRows(externrowsStdProgram([]string{"csv"}, externrowsCsvSource), text) catch {
+	case externs.Malformed:
+		return "native.externs does not read"
+	}
+	let (prog0, errs) = CompileProgram(lp)
+	if errs.Len() > 0 {
+		return "does not compile: " + errs[0].Reason
+	}
+	let mut prog = prog0
+	let mut fn = uint32(0)
+	let mut found = false
+	for i, path in prog.PkgPaths {
+		match prog.FnByKey.Get("\(i):Agree") {
+		case option.Some as f:
+			if path == "main" {
+				fn = f.Value
+				found = true
+			}
+		case option.None:
+		}
+	}
+	if !found {
+		return "no Agree in the program"
+	}
+	let mark = MarkValArena(prog.Arena)
+	for t in externrowsCsvTexts(externrowsCsvLength) {
+		RewindValArena(&prog.Arena, mark)
+		let o = externrowsRun(&prog, fn, []Val{AllocStrVal(&prog.Arena, TypeString, t)})
+		if o.Kind != 0 || o.V.Data == uint64(0) {
+			return strconv.Quote(t) + ": " + externrowsShow(prog, o)
+		}
+	}
+	""
 }
 
 // externrowsStdReport is externrowsAgree over std's pairs, with Pairs -1
@@ -69,7 +165,7 @@ func externrowsStdReport() externrowsReport needs fs.Files {
 			rowPkgs = rowPkgs.Append(p.Row.Package)
 		}
 	}
-	let lp = load.FillExternRows(externrowsStdProgram(rowPkgs), text) catch {
+	let lp = load.FillExternRows(externrowsStdProgram(rowPkgs, ""), text) catch {
 	case externs.Malformed:
 		load.EmptyProgram()
 	}
@@ -120,8 +216,9 @@ func externrowsStdDecls(dir string) []externrowsDecl needs fs.Files {
 
 // externrowsStdProgram is std's packages paths, with those they import,
 // loaded as the checker loads std's: the bootstrap packages with their own
-// tables, every other with the tables they make.
-func externrowsStdProgram(paths []string) load.Program needs fs.Files {
+// tables, every other with the tables they make; body is more source of
+// the package main that imports them.
+func externrowsStdProgram(paths []string, body string) load.Program needs fs.Files {
 	let mut boot = []load.Unit{}
 	for path in []string{"collections", "option", "core", "prelude"} {
 		match modcheck.BootstrapUnit(".", path) {
@@ -131,7 +228,7 @@ func externrowsStdProgram(paths []string) load.Program needs fs.Files {
 		}
 	}
 	let (bootUnits, ext, foreign) = modcheck.Bootstrapped(boot, 1)
-	let src = strings.Join(slices.Transform(paths, func(p string) string { "import " + p + "\n" }), "")
+	let src = strings.Join(slices.Transform(paths, func(p string) string { "import " + p + "\n" }), "") + body
 	let root = load.Unit{
 		Tab:   load.Tables{Ext: ext, Foreign: foreign, PkgName: "main", PkgPath: "main"},
 		Files: []bind.File{bind.File{Name: "p.ergo", Parsed: syntax.Parse(src)}},

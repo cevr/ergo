@@ -2782,7 +2782,7 @@ func execNativeCall(prog mut Program, vm mut VM, id uint32, targs []uint32, args
 		wireExec(prog, vm, id, targs, args, file, node)
 		return
 	}
-	if (id >= NatCbOptionMap && id <= NatCbStrTrimFunc) || id == NatCbCsvScan {
+	if id >= NatCbOptionMap && id <= NatCbStrTrimFunc {
 		execCallbackNative(prog, vm, id, targs, args, file, node)
 		return
 	}
@@ -3056,47 +3056,6 @@ func execCallbackNative(prog mut Program, vm mut VM, id uint32, targs []uint32, 
 			right = prev
 		}
 		pushVMVal(vm, AllocStrVal(&prog.Arena, TypeString, s[left:right]))
-		return
-	}
-	if id == NatCbCsvScan {
-		let txt = ReadStr(prog.Arena, args[0])
-		let fnVal = args[1]
-		let (parsed, line, col, reason, msg) = csvParseAll(txt)
-		let strSliceT = InternSlice(&prog.Types, TypeString)
-		let posType = findPkgTypeByName(prog, "csv", "Position", []uint32{})
-		for ri in 0..parsed.Fields.Len() {
-			let row = parsed.Fields[ri]
-			let rLines = parsed.Lines[ri]
-			let rCols = parsed.Cols[ri]
-			let mut fVals = slices.WithCapacity[Val](row.Len())
-			let mut pVals = slices.WithCapacity[Val](row.Len())
-			for fi in 0..row.Len() {
-				fVals = fVals.Append(AllocStrVal(&prog.Arena, TypeString, row[fi]))
-				pVals = pVals.Append(makeStdRecordVal(prog, "Position", []string{"Line", "Column"}, []Val{
-					MakeIntVal(prog.Types, TypeInt, uint64(rLines[fi])),
-					MakeIntVal(prog.Types, TypeInt, uint64(rCols[fi])),
-				}))
-			}
-			let fieldsVal = MakeSliceVal(&prog.Arena, strSliceT, fVals, uint32(fVals.Len()))
-			let posSliceVal = MakeSliceVal(&prog.Arena, InternSlice(&prog.Types, posType), pVals, uint32(pVals.Len()))
-			let (moreVal, ok) = invokeCallbackSync(prog, vm, fnVal, []Val{fieldsVal, posSliceVal}, file, node)
-			if !ok { return }
-			if moreVal.Data == uint64(0) {
-				pushVMVal(vm, makeStdRecordVal(prog, "ParseError", []string{"Line", "Column", "Reason", "Message"}, []Val{
-					MakeIntVal(prog.Types, TypeInt, uint64(0)),
-					MakeIntVal(prog.Types, TypeInt, uint64(0)),
-					AllocStrVal(&prog.Arena, TypeString, ""),
-					AllocStrVal(&prog.Arena, TypeString, ""),
-				}))
-				return
-			}
-		}
-		pushVMVal(vm, makeStdRecordVal(prog, "ParseError", []string{"Line", "Column", "Reason", "Message"}, []Val{
-			MakeIntVal(prog.Types, TypeInt, uint64(line)),
-			MakeIntVal(prog.Types, TypeInt, uint64(col)),
-			AllocStrVal(&prog.Arena, TypeString, reason),
-			AllocStrVal(&prog.Arena, TypeString, msg),
-		}))
 		return
 	}
 }
