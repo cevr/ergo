@@ -2175,18 +2175,21 @@ func vmRowNamesType(prog Program, pkg uint32, base string) bool {
 
 // vmRunReceiverMethod calls m on recv and args. A borrow reaches a
 // function that takes its value as the value it holds. A value reaches a
-// function that takes it mut through a cell; when a row named its type the
-// value is the extern's handle, shared by every copy as Go's handle is, so
-// the function's last state of it becomes the receiver's own fields.
+// function that takes it mut through a cell, and the function's last state
+// of it becomes the receiver's own fields: such a value is an operation
+// value's provider (or an extern's handle, when a row named its type),
+// shared by every copy as the Go route's provider cell is (stage 0's
+// operation.recv borrows the operation's own cell), so the next call sees
+// what this one wrote.
 func vmRunReceiverMethod(prog mut Program, vm mut VM, recv Val, args []Val, m vmMethod, targs []uint32, file uint32, node uint32) {
-	let fm = prog.Fns[int(m.Fn)]
-	let firstMut = fm.ParamCount > uint32(0) && int(fm.ParamStart) < prog.ParamMut.Len() && prog.ParamMut[int(fm.ParamStart)]
+	let firstMut = vmFirstParamMut(*prog, m.Fn)
 	let mut self = recv
 	if recv.Tag == TagRef && !firstMut {
 		self = derefForRead(prog, *vm, recv)
 		ReleaseVal(&prog.Arena, recv)
 	}
-	if recv.Tag == TagRecord && firstMut && m.Row {
+	if recv.Tag == TagRecord && firstMut {
+		let fm = prog.Fns[int(m.Fn)]
 		let cellIdx = allocVMCell(vm, recv)
 		let mut mArgs = []Val{Val{Tag: TagRef, Type: prog.ParamTypes[int(fm.ParamStart)], Aux: cellIdx, Data: uint64(0)}}
 		for a in args { mArgs = mArgs.Append(a) }
@@ -2194,10 +2197,7 @@ func vmRunReceiverMethod(prog mut Program, vm mut VM, recv Val, args []Val, m vm
 		let _ = pushFnFrame(*prog, vm, m.Fn, mArgs, targs, uint32(0), false, file, node)
 		runVMLoop(prog, vm, stopDepth)
 		if vm.Ctl == CtlNone {
-			let last = vm.Cells[int(cellIdx)]
-			if last.Tag == TagRecord && int(last.Aux) < prog.Arena.PackHeads.Len() && int(recv.Aux) < prog.Arena.PackHeads.Len() {
-				prog.Arena.PackHeads[int(recv.Aux)] = prog.Arena.PackHeads[int(last.Aux)]
-			}
+			vmKeepCell(prog, *vm, recv, cellIdx)
 			pushVMVal(vm, vm.RetVal)
 		}
 		return
@@ -2205,6 +2205,64 @@ func vmRunReceiverMethod(prog mut Program, vm mut VM, recv Val, args []Val, m vm
 	let mut fullArgs = []Val{self}
 	for a in args { fullArgs = fullArgs.Append(a) }
 	let _ = pushFnFrame(*prog, vm, m.Fn, fullArgs, targs, uint32(0), false, file, node)
+}
+
+// vmFirstParamMut is whether the function fnIdx borrows its first
+// parameter (mut T).
+func vmFirstParamMut(prog Program, fnIdx uint32) bool {
+	let fm = prog.Fns[int(fnIdx)]
+	fm.ParamCount > uint32(0) && int(fm.ParamStart) < prog.ParamMut.Len() && prog.ParamMut[int(fm.ParamStart)]
+}
+
+// vmKeepCell makes the record recv hold the last state of the cell
+// cellIdx a mut call wrote: every copy of recv shares its pack, as every
+// copy of an operation value shares its provider's cell.
+func vmKeepCell(prog mut Program, vm VM, recv Val, cellIdx uint32) {
+	let last = vm.Cells[int(cellIdx)]
+	if last.Tag == TagRecord && int(last.Aux) < prog.Arena.PackHeads.Len() && int(recv.Aux) < prog.Arena.PackHeads.Len() {
+		prog.Arena.PackHeads[int(recv.Aux)] = prog.Arena.PackHeads[int(last.Aux)]
+	}
+}
+
+// vmTallySrc is a provider of the prelude's Writer whose every event
+// counts one write, sealed by count, its reader.
+let vmTallySrc = "type Tally {\n\t..Writer,\n\tcount() int,\n}\n\nfunc Null(t mut tally)                  { t.n = t.n + 1 }\nfunc Number(t mut tally, text string)   { t.n = t.n + 1 }\nfunc Bool(t mut tally, b bool)          { t.n = t.n + 1 }\nfunc Int(t mut tally, n int64)          { t.n = t.n + 1 }\nfunc Uint(t mut tally, n uint64)        { t.n = t.n + 1 }\nfunc Float(t mut tally, f float64)      { t.n = t.n + 1 }\nfunc String(t mut tally, s string)      { t.n = t.n + 1 }\nfunc StringBytes(t mut tally, b []byte) { t.n = t.n + 1 }\nfunc BeginList(t mut tally, n int)      { t.n = t.n + 1 }\nfunc EndList(t mut tally)               { t.n = t.n + 1 }\nfunc BeginObject(t mut tally, n int)    { t.n = t.n + 1 }\nfunc Tag(t mut tally, name string)      { t.n = t.n + 1 }\nfunc Key(t mut tally, k string)         { t.n = t.n + 1 }\nfunc EndObject(t mut tally)             { t.n = t.n + 1 }\nfunc count(t tally) int                 { t.n }\n\ntype Holder { t Tally }\n\nfunc addVia(t Tally, k int) {\n\tfor _ in 0..k {\n\t\tt.Null()\n\t}\n}\n"
+
+// vmTallyCase is the test that reaches a Tally of the drawn fields in the
+// drawn form, makes n writes through it and asserts the model's count:
+// a let, a record's field, a parameter, a slice's element, encode's
+// Writer events (a list of n: n + 2 events) and a copy of the operation
+// value, whose writes the original sees, as the Go route's do (measured on
+// bin/ergo test: the provider's cell is shared by every copy).
+func vmTallyCase(form int, fields int, n int) string {
+	let decl = "type tally { n int" + (if fields >= 2 { ", a int" } else { "" }) + (if fields >= 3 { ", b string" } else { "" }) + " } implements Tally\n\n"
+	let lit = "tally{n: 0" + (if fields >= 2 { ", a: 7" } else { "" }) + (if fields >= 3 { ", b: \"x\"" } else { "" }) + "}"
+	let loop = "\tfor _ in 0..\(n) {\n\t\t"
+	let body = if form == 0 {
+		"\tlet t Tally = " + lit + "\n" + loop + "t.Null()\n\t}\n\tassert t.count() == \(n)\n"
+	} else if form == 1 {
+		"\tlet h = Holder{t: " + lit + "}\n" + loop + "h.t.Null()\n\t}\n\tassert h.t.count() == \(n)\n"
+	} else if form == 2 {
+		"\tlet t Tally = " + lit + "\n\taddVia(t, \(n))\n\tassert t.count() == \(n)\n"
+	} else if form == 3 {
+		"\tlet ts = []Tally{" + lit + "}\n" + loop + "ts[0].Null()\n\t}\n\tassert ts[0].count() == \(n)\n"
+	} else if form == 4 {
+		"\tlet t Tally = " + lit + "\n\tlet mut xs = []bool{}\n" + loop + "xs = xs.Append(true)\n\t}\n\tencode(xs, t)\n\tassert t.count() == \(n + 2)\n"
+	} else {
+		"\tlet t Tally = " + lit + "\n\tlet u = t\n" + loop + "u.Null()\n\t}\n\tassert t.count() == \(n)\n\tassert u.count() == \(n)\n"
+	}
+	decl + "test T {\n" + body + "}\n"
+}
+
+// OperationValueKeepsItsWrites: a mut operation called through an
+// operation value writes the provider that operation value holds, so the
+// next call and the reader see it (stage 0's operation.recv), however the
+// value is reached and whatever the provider's fields: the reader's count
+// equals the model's count of writes. The smallest repro of std/explore's
+// KeyOf, whose Hasher took in nothing under bin/ergo-self (every key one).
+// Mutants: eval-op-value-mut-call-runs-on-a-copy, eval-wire-op-value-event-runs-on-a-copy.
+law OperationValueKeepsItsWrites(form uint8, fields uint8, k uint8) {
+	wirePassesWithPrelude(vmTallySrc + vmTallyCase(int(form%uint8(6)), int(fields%uint8(3))+1, int(k%uint8(9))))
 }
 
 // vmReceiverTypeArgs is the type arguments a method fnIdx runs at on a
