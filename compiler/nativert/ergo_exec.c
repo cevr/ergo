@@ -1486,6 +1486,9 @@ static bool try_reap(int64_t pid, int64_t start, bool wait, int64_t *status, int
     }
     int32_t st = 0;
     int64_t r;
+    if (wait) {
+        ergo_stdout_flush();
+    }
     do {
         r = sys(X_WAIT4, pid, (int64_t)(uintptr_t)&st, wait ? 0 : XE_WNOHANG, 0, 0);
     } while (r == -XE_EINTR);
@@ -1546,6 +1549,7 @@ ErgoExecOutcome ergo_exec_wait_detached(int64_t pid, int64_t start) {
         return outcome(2, 0, 0, true, "process exited or start time mismatch");
     }
     /* Not this process's child: its pidfd tells its end. */
+    ergo_stdout_flush();
     int64_t pidfd = sys(X_PIDFD_OPEN, pid, 0, 0, 0, 0);
     if (pidfd >= 0) {
         if (start != 0 && !running(pid, start)) {
@@ -1791,6 +1795,9 @@ static bool run_await_exit(XRun *r, int64_t ns) {
             t.sec = left / 1000000000;
             t.nsec = left % 1000000000;
             tp = &t;
+        }
+        if (ns != 0) {
+            ergo_stdout_flush();
         }
         int64_t got = sys(X_PPOLL, (int64_t)(uintptr_t)fds, nf, (int64_t)(uintptr_t)tp, 0, 8);
         if (got == -XE_EINTR) {
@@ -2297,6 +2304,7 @@ ErgoExecNext ergo_exec_running_next(void *h) {
                 fds[nf++].revents = 0;
             }
         }
+        ergo_stdout_flush();
         int64_t got = sys(X_PPOLL, (int64_t)(uintptr_t)fds, nf, 0, 0, 8);
         if (got == -XE_EINTR || got == 0) {
             continue;
