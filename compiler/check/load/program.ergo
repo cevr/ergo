@@ -264,6 +264,7 @@ func LoadAll(units []Unit, have0 []types.Iface, threads int) Program {
 		weights = weights.Append(task.WeightOf(p))
 	}
 	let checked = task.Check(pkgs, threads)
+	let held = preludeHeld(have0, units)
 	let mut stores = []store.Store{}
 	let mut inputs = [][]int{}
 	for i, c in checked {
@@ -272,7 +273,7 @@ func LoadAll(units []Unit, have0 []types.Iface, threads int) Program {
 		let mut s = store.Of(c.Store)
 		store.SetPath(&s, units[i].Tab.PkgPath)
 		let mut own = []int{}
-		for path in store.ImportPaths(s) {
+		for path in loadPaths(units[i].Path, store.ImportPaths(s), held) {
 			for j, u in units {
 				if u.Path == path && j != i && !slices.Contains(own, j) {
 					own = own.Append(j)
@@ -284,7 +285,7 @@ func LoadAll(units []Unit, have0 []types.Iface, threads int) Program {
 		inputs = inputs.Append(own)
 	}
 	let out = task.Ready(inputs, weights, threads, task.OneAtATime, func(i int, ins []option.Option[unitLoad]) unitLoad {
-		let deps = loadDeps(stores[i], have0, ins)
+		let deps = loadDeps(units[i].Path, stores[i], have0, held, ins)
 		let mut s = stores[i]
 		let k = expr.Load(&s, units[i].Files, checked[i].Uses, checked[i].Parents, units[i].Tab.Ext, units[i].Tab.Foreign, deps, units[i].Tab.PkgName == "")
 		// Its importers read it by its import path, which its types
@@ -368,8 +369,62 @@ law LoadAllAgreesWithSerial(picks []int, cyclic bool) {
 // interface is read by every importer, so a copy per import held each
 // package's interface once per importer (330 MB of the Expr corpus's
 // 822 MB live; FOUND-exprdump-memory (i)). Each importer shares it.
-func loadDeps(s store.Store, have0 []types.Iface, ins []option.Option[unitLoad]) []types.Iface {
-	slices.Transform(store.ImportPaths(s), func(path string) types.Iface { ifaceAt(path, have0, ins) })
+//
+// A package other than the prelude and the bootstrap packages reads the
+// prelude's interface after its imports' (loadPaths), so that the roles
+// it loads read the operations of a prelude operation type it includes
+// (type R { ..Closer } has Close), as its typing has the prelude among
+// its deps (TypeAt; types.md, Operation types).
+func loadDeps(path string, s store.Store, have0 []types.Iface, held bool, ins []option.Option[unitLoad]) []types.Iface {
+	slices.Transform(loadPaths(path, store.ImportPaths(s), held), func(p string) types.Iface { ifaceAt(p, have0, ins) })
+}
+
+// loadPaths is the paths whose interfaces the package at path loads
+// against, in order: its imports, then the prelude when held is true
+// (the run holds the prelude's interface) and the package is neither the
+// prelude nor a bootstrap package, which the prelude stands on (TypeAt's
+// rule). The loaders (LoadAll, loadAllSerial, Step) read it alone.
+func loadPaths(path string, imports []string, held bool) []string {
+	if !held || path == "prelude" || isBootstrapStd(path) || slices.Contains(imports, "prelude") {
+		return imports
+	}
+	imports.Append("prelude")
+}
+
+// LoadReadsAnIncludedPreludeOperation: a type that only includes a
+// prelude operation type, through a chain of zero to two includes, has that
+// type's operations as its members when its package loads (its roles
+// read the prelude's interface: loadPaths), and is an operation type of
+// the package's records, in LoadAll, its serial reference and Step alike.
+law LoadReadsAnIncludedPreludeOperation() {
+	slices.All([]int{0, 1, 2}, func(d int) bool { loadReadsCloserAt(d) })
+}
+
+// loadReadsCloserAt is LoadReadsAnIncludedPreludeOperation at depth d.
+func loadReadsCloserAt(d int) bool {
+	let mut src = "type T0 { ..Closer }\n"
+	for i in 1..d+1 {
+		src = src + "type T\(i) { ..T\(i - 1) }\n"
+	}
+	let pre = UnitOf(TablesOf("", "@pkg prelude prelude 1\n"), []bind.File{parseBindFile("prelude.ergo", "type Closer {\n\town Close(),\n}\n")}, []string{"std/prelude/prelude.ergo"})
+	let app = UnitOf(TablesOf("", "@pkg app m/app 1\n- Closer 0 prelude Closer prelude.Closer\n"), []bind.File{parseBindFile("app.ergo", src)}, []string{"m/app/app.ergo"})
+	let last = "T\(d)"
+	let mut arts = Map[string, option.Option[Art]]{}
+	arts["prelude"] = Step(pre, arts, []types.Iface{}, 1, true).A
+	let stepped = Step(app, arts, []types.Iface{}, 1, false)
+	loadHasClose(LoadAll([]Unit{app, pre}, []types.Iface{}, 1).Loaded[0].K, last) && loadHasClose(loadAllSerial([]Unit{app, pre}, []types.Iface{}).Loaded[0].K, last) && loadHasClose(stepped.T.K, last)
+}
+
+// loadHasClose is whether k holds the role name with Close as its one
+// member, and the operation type name with Close as its one operation.
+func loadHasClose(k expr.Pkg, name string) bool {
+	slices.Any(k.Roles, func(r types.Role) bool { r.Name == name && r.Members.Len() == 1 && r.Members[0].Name == "Close" }) && slices.Any(k.Recs, func(r expr.Rec) bool { r.Name == name && r.Op && r.Fields.Len() == 1 && r.Fields[0].Name == "Close" })
+}
+
+// preludeHeld is whether the prelude's interface is in have0 or is a
+// unit's of units.
+func preludeHeld(have0 []types.Iface, units []Unit) bool {
+	slices.Any(have0, func(d types.Iface) bool { d.Path == "prelude" }) || slices.Any(units, func(u Unit) bool { u.Path == "prelude" })
 }
 
 // ifaceAt is the first interface of path in have0 and then in ins, or
@@ -407,6 +462,7 @@ func loadAllSerial(units []Unit, have0 []types.Iface) Program {
 		pkgs = pkgs.Append(task.Package{Path: u.Path, Files: u.Files})
 	}
 	let checked = task.Check(pkgs, 1)
+	let held = preludeHeld(have0, units)
 	let mut stores = []store.Store{}
 	let mut have = have0
 	let mut done = []bool{}
@@ -434,8 +490,9 @@ func loadAllSerial(units []Unit, have0 []types.Iface) Program {
 				if isSome(ks[i]) || (pass == 1 && progress) {
 					continue
 				}
+				let paths = loadPaths(units[i].Path, store.ImportPaths(stores[i]), held)
 				let mut ready = true
-				for path in store.ImportPaths(stores[i]) {
+				for path in paths {
 					for j, u in units {
 						if u.Path == path && j != i && !done[j] {
 							ready = false
@@ -445,7 +502,7 @@ func loadAllSerial(units []Unit, have0 []types.Iface) Program {
 				if pass == 0 && !ready {
 					continue
 				}
-				let deps = Deps(stores[i], have)
+				let deps = slices.Transform(paths, func(p string) types.Iface { depOf(p, have) })
 				let mut s = stores[i]
 				let k = expr.Load(&s, units[i].Files, c.Uses, c.Parents, units[i].Tab.Ext, units[i].Tab.Foreign, deps, units[i].Tab.PkgName == "")
 				// Its importers read it by its import path, which its
