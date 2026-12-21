@@ -45,7 +45,7 @@ func SegmentsOf(p Profile) []Segment {
 		rInstr = rInstr.Append(r.Instructions)
 		rMiss = rMiss.Append(r.CacheMisses)
 	}
-	let run = Segment{Columns: []Column{
+	let run = Segment{[]Column{
 		col("run.exe", []uint64{exe}),
 		col("run.route", []uint64{route}),
 		col("run.status", []uint64{intCell(p.Status)}),
@@ -57,10 +57,10 @@ func SegmentsOf(p Profile) []Segment {
 	[]Segment{
 		t.segment(),
 		run,
-		Segment{Columns: []Column{col("funcs.symbol", fSym), col("funcs.def", fDef), col("funcs.file", fFile), col("funcs.line", fLine)}},
-		Segment{Columns: []Column{col("samples.weight", weight), col("samples.depth", depth)}},
-		Segment{Columns: []Column{col("chain.pc", pc), col("chain.fn", fn), col("chain.line", line)}},
-		Segment{Columns: []Column{col("regions.name", rName), col("regions.parent", rParent), col("regions.instructions", rInstr), col("regions.cache-misses", rMiss)}},
+		Segment{[]Column{col("funcs.symbol", fSym), col("funcs.def", fDef), col("funcs.file", fFile), col("funcs.line", fLine)}},
+		Segment{[]Column{col("samples.weight", weight), col("samples.depth", depth)}},
+		Segment{[]Column{col("chain.pc", pc), col("chain.fn", fn), col("chain.line", line)}},
+		Segment{[]Column{col("regions.name", rName), col("regions.parent", rParent), col("regions.instructions", rInstr), col("regions.cache-misses", rMiss)}},
 	}
 }
 
@@ -202,7 +202,7 @@ func segment(t table) Segment {
 		words = words.Append(w)
 		i = i + 8
 	}
-	Segment{Columns: []Column{col("strings.len", lens), col("strings.bytes", words)}}
+	Segment{[]Column{col("strings.len", lens), col("strings.bytes", words)}}
 }
 
 func stringsOf(lens []uint64, words []uint64) []string {

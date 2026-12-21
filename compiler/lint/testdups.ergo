@@ -56,7 +56,7 @@ func TableRowGroups(copies []TestCopy) []TableRows {
 	let mut keys = []string{}
 	for i, c in copies {
 		match by.Get(c.L.Shape) {
-		case option.Some{Value: is}:
+		case option.Some{is}:
 			by[c.L.Shape] = is.Append(i)
 		case option.None:
 			by[c.L.Shape] = []int{i}
@@ -168,7 +168,7 @@ func PlanTableRowDeletes(inp Input, ws Workspace, groups []TableRows) ([]Edit, [
 				continue
 			}
 			match keptOf(inp, ws, ms) {
-			case option.Some{Value: k}:
+			case option.Some{k}:
 				for i, m in ms {
 					if i == k {
 						continue
@@ -215,7 +215,7 @@ func keptOf(inp Input, ws Workspace, ms []TestCopy) option.Option[int] {
 	}
 	let file = ms[0].L.File
 	if slices.All(ms, func(m TestCopy) bool { m.L.File == file }) {
-		return option.Some[int]{Value: 0}
+		return option.Some[int]{0}
 	}
 	if owner != "" {
 		return option.None
@@ -228,7 +228,7 @@ func keptOf(inp Input, ws Workspace, ms []TestCopy) option.Option[int] {
 			beside = beside.Append(i)
 		}
 	}
-	if beside.Len() == 1 { option.Some[int]{Value: beside[0]} } else { option.None }
+	if beside.Len() == 1 { option.Some[int]{beside[0]} } else { option.None }
 }
 
 // declaredNames is the names of the functions, types, lets and contexts f
@@ -402,7 +402,7 @@ func killFinding(inp Input, ws Workspace, mine []TestCopy, file string, level ui
 	let mut related = []Related{}
 	for o in others {
 		match killerCopy(mine, o) {
-		case option.Some{Value: c}:
+		case option.Some{c}:
 			let (orel, oat, olen) = testName(inp, ws, c)
 			let osrc = inp.Units[ws.Packages[c.Pkg].Unit].Files[c.L.File].Src
 			let opos = syntax.PositionOf(syntax.LinesOf(osrc), oat)
@@ -411,7 +411,7 @@ func killFinding(inp Input, ws Workspace, mine []TestCopy, file string, level ui
 		}
 	}
 	match killerCopy(mine, killer) {
-	case option.Some{Value: c}:
+	case option.Some{c}:
 		let f = testFinding(inp, ws, "duplicate-kill-set", level, c, msg, []TestCopy{})
 		Finding{..f, Related: related}
 	case option.None:
@@ -427,7 +427,7 @@ func killerCopy(mine []TestCopy, killer string) option.Option[TestCopy] {
 	let (owner, name) = if dot < 0 { ("", last) } else { (last[0:dot], last[dot+1 : last.Len()]) }
 	for c in mine {
 		if c.L.Name == name && c.L.Owner == owner {
-			return option.Some[TestCopy]{Value: c}
+			return option.Some[TestCopy]{c}
 		}
 	}
 	option.None
@@ -445,12 +445,12 @@ func ReadKillSets(text string) KillSets fails BadConfig {
 	case JObj as o:
 		o.Members
 	case _:
-		return BadConfig{Message: "the file is not an object"}
+		return BadConfig{"the file is not an object"}
 	}
 	let mut out = KillSets{Same: [][]string{}, Subsets: [](string, string){}}
 	for m in members {
 		if m.Key == "version" && jstr(m.Value) != "killsets-v1" {
-			return BadConfig{Message: "version is not killsets-v1"}
+			return BadConfig{"version is not killsets-v1"}
 		}
 		if m.Key == "same" {
 			for g in try jitems(m.Value, "same") {
@@ -460,7 +460,7 @@ func ReadKillSets(text string) KillSets fails BadConfig {
 					case JStr as s:
 						tests = tests.Append(s.V)
 					case _:
-						return BadConfig{Message: "a group of same holds a non-string"}
+						return BadConfig{"a group of same holds a non-string"}
 					}
 				}
 				out.Same = out.Same.Append(tests)
@@ -482,7 +482,7 @@ func jitems(v JVal, what string) []JVal fails BadConfig {
 	case JNull:
 		[]JVal{}
 	case _:
-		BadConfig{Message: what + " is not a list"}
+		BadConfig{what + " is not a list"}
 	}
 }
 
@@ -507,9 +507,9 @@ func jfield(v JVal, key string) string fails BadConfig {
 				}
 			}
 		}
-		BadConfig{Message: "a subset has no string " + key}
+		BadConfig{"a subset has no string " + key}
 	case _:
-		BadConfig{Message: "a subset is not an object"}
+		BadConfig{"a subset is not an object"}
 	}
 }
 

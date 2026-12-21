@@ -32,7 +32,7 @@ func lets(pb mut Pb, at int) Map[string, letDecl] fails Refused {
 			}
 		}
 	}
-	pb.lets[at] = option.Some[Map[string, letDecl]]{Value: m}
+	pb.lets[at] = option.Some[Map[string, letDecl]]{m}
 	m
 }
 
@@ -51,7 +51,7 @@ func letOf(p syntax.Parsed, dn dense.ID[syntax.Node]) option.Option[letDecl] {
 			}
 			match dense.Unpack(vs.Value) {
 			case option.Some as v:
-				option.Some[letDecl]{Value: letDecl{pkg: 0, file: 0, name: syntax.Item(p.Tree, vs.Names, 0), value: v.Value}}
+				option.Some[letDecl]{letDecl{pkg: 0, file: 0, name: syntax.Item(p.Tree, vs.Names, 0), value: v.Value}}
 			case option.None:
 				option.None
 			}
@@ -69,7 +69,7 @@ func localLet(pb mut Pb, fb mut Fb, at dense.ID[store.PNode], name string) optio
 	match (try lets(pb, fb.pkg)).Get(name) {
 	case option.Some as g:
 		if bind.PNodeOf((try typedOf(pb, fb)).K.Ps, g.Value.file, g.Value.name) == at {
-			return option.Some[letDecl]{Value: g.Value}
+			return option.Some[letDecl]{g.Value}
 		}
 		option.None
 	case option.None:

@@ -49,7 +49,7 @@ func maxLinks() int { 8 }
 // too. A later node at a path replaces an earlier one.
 func NewTree(nodes []Node) Tree {
 	let mut t = Map[string, Node]{}
-	t["."] = Dir{Path: "."}
+	t["."] = Dir{"."}
 	for n in nodes {
 		let p = nodePath(n)
 		let names = strings.Split(p, "/")
@@ -59,11 +59,11 @@ func NewTree(nodes []Node) Tree {
 				break
 			}
 			at = if at == "" { name } else { at + "/" + name }
-			t[at] = Dir{Path: at}
+			t[at] = Dir{at}
 		}
 		t[p] = n
 	}
-	Tree{nodes: t}
+	Tree{t}
 }
 
 // nodePath is the path of n.
@@ -203,7 +203,7 @@ func walk(t Tree, path string, follow bool) Node fails fs.NotFound | fs.Failed |
 		return fs.Failed{Path: path, Reason: "empty path"}
 	}
 	if strings.HasPrefix(path, "/") {
-		return fs.Escapes{Path: path}
+		return fs.Escapes{path}
 	}
 	let first = split(path, false)
 	let mut names = first.Names
@@ -218,7 +218,7 @@ func walk(t Tree, path string, follow bool) Node fails fs.NotFound | fs.Failed |
 			}
 			let count = end - i
 			if count > i {
-				return fs.Escapes{Path: path}
+				return fs.Escapes{path}
 			}
 			names = slices.Concat(slices.Slice(names, 0, i-count), slices.Slice(names, end, names.Len()))
 			if names.Len() == 0 {
@@ -230,7 +230,7 @@ func walk(t Tree, path string, follow bool) Node fails fs.NotFound | fs.Failed |
 		let lastName = i == names.Len()-1
 		match t.nodes.Get(keyOf(slices.Slice(names, 0, i+1))) {
 		case option.None:
-			return fs.NotFound{Path: path}
+			return fs.NotFound{path}
 		case option.Some[Node] as found:
 			match found.Value {
 			case Link as l:
@@ -242,7 +242,7 @@ func walk(t Tree, path string, follow bool) Node fails fs.NotFound | fs.Failed |
 					return fs.Failed{Path: path, Reason: "too many levels of symbolic links"}
 				}
 				if strings.HasPrefix(l.Target, "/") {
-					return fs.Escapes{Path: path}
+					return fs.Escapes{path}
 				}
 				let rest = slices.Slice(names, i+1, names.Len())
 				let target = split(l.Target, rest.Len() > 0)
@@ -261,7 +261,7 @@ func walk(t Tree, path string, follow bool) Node fails fs.NotFound | fs.Failed |
 				return f
 			case Dir:
 				if lastName {
-					return Dir{Path: keyOf(names)}
+					return Dir{keyOf(names)}
 				}
 				i = i + 1
 			}

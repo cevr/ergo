@@ -150,11 +150,11 @@ func Send(c Client, r Request) Response fails RequestFailed {
 	case Buffered as b:
 		b.Text
 	case BodyTooLarge, BodyReadFailed:
-		return RequestFailed{Cause: Malformed{Reason: "a request sends a Buffered body"}}
+		return RequestFailed{Malformed{"a request sends a Buffered body"}}
 	}
 	send(c.origin, c.limits, r.Method, r.Path, r.RawPath, r.Query, sent(r.Header, c.credentials), text) catch {
 	case SendFailed as f:
-		return RequestFailed{Cause: causeOf(f.Kind, f.Reason, f.Limit)}
+		return RequestFailed{causeOf(f.Kind, f.Reason, f.Limit)}
 	}
 }
 
@@ -165,11 +165,11 @@ func SendInto(c Client, r Request, accept Accept, put func(part string) fails Si
 	case Buffered as b:
 		b.Text
 	case BodyTooLarge, BodyReadFailed:
-		return RequestFailed{Cause: Malformed{Reason: "a request sends a Buffered body"}}
+		return RequestFailed{Malformed{"a request sends a Buffered body"}}
 	}
 	try sendInto(c.origin, c.limits, r.Method, r.Path, r.RawPath, r.Query, sent(r.Header, c.credentials), text, func(status int) bool { Accepts(accept, status) }, put) catch {
 	case SendFailed as f:
-		return RequestFailed{Cause: causeOf(f.Kind, f.Reason, f.Limit)}
+		return RequestFailed{causeOf(f.Kind, f.Reason, f.Limit)}
 	}
 }
 
@@ -247,9 +247,9 @@ func checkClient() clientVerdict needs os.TestLoopback | os.TestAmbient {
 				return failed
 			}
 			let client = Client{origin: origin, limits: limits, credentials: []Credential{credential}}
-			let echo = Request{Method: "GET", Path: "/echo", RawPath: "/echo", Query: []Field{}, Header: []Field{}, Body: Buffered{Text: ""}}
-			let refuse = Request{Method: "GET", Path: "/refuse", RawPath: "/refuse", Query: []Field{}, Header: []Field{}, Body: Buffered{Text: ""}}
-			let body = Request{Method: "GET", Path: "/body", RawPath: "/body", Query: []Field{}, Header: []Field{}, Body: Buffered{Text: ""}}
+			let echo = Request{Method: "GET", Path: "/echo", RawPath: "/echo", Query: []Field{}, Header: []Field{}, Body: Buffered{""}}
+			let refuse = Request{Method: "GET", Path: "/refuse", RawPath: "/refuse", Query: []Field{}, Header: []Field{}, Body: Buffered{""}}
+			let body = Request{Method: "GET", Path: "/body", RawPath: "/body", Query: []Field{}, Header: []Field{}, Body: Buffered{""}}
 			let (sent, sentOk) = with context { Net: client } { sendMark(echo) }
 			let (streamed, streamedOk) = with context { Net: client } { sendIntoMark(echo) }
 			let refused = with context { Net: client } { sendIntoRefuses(refuse, 404, "no") }
@@ -325,13 +325,13 @@ extern go github.com/cevr/ergo/runtime/v1/http.HTTPSendFailed type SendFailed { 
 
 func causeOf(kind int, reason string, limit int) Cause {
 	if kind == 0 {
-		Refused{Reason: reason}
+		Refused{reason}
 	} else if kind == 1 {
-		Transport{Reason: reason}
+		Transport{reason}
 	} else if kind == 2 {
-		TooLarge{Limit: limit}
+		TooLarge{limit}
 	} else {
-		Malformed{Reason: reason}
+		Malformed{reason}
 	}
 }
 
@@ -361,7 +361,7 @@ func InMemoryAt(origin string, credentials []Credential, handle own func(Request
 // credential of another origin is refused where the Net is made.
 law CredentialPassesUnseen(secret string, header []Field, into bool) {
 	let key = "key-" + secret
-	let r = Request{Method: "GET", Path: "/", RawPath: "/", Query: []Field{}, Header: header, Body: Buffered{Text: ""}}
+	let r = Request{Method: "GET", Path: "/", RawPath: "/", Query: []Field{}, Header: header, Body: Buffered{""}}
 	if strings.Contains(requestText(r), key) {
 		return true
 	}
@@ -452,14 +452,14 @@ func fieldsText(fields []Field) string {
 law InMemorySendIntoIsSend(status int, body string, long bool, explicit bool, listed int, values []int) {
 	let text = if long { strings.Repeat(body+"x", 1100) } else { body }
 	let set = if listed%2 == 0 { values } else { values.Append(status) }
-	let accept Accept = if explicit { Statuses{Values: set} } else { AnySuccess }
+	let accept Accept = if explicit { Statuses{set} } else { AnySuccess }
 	let mut taken = !explicit && status >= 200 && status < 300
 	for v in set {
 		taken = taken || explicit && v == status
 	}
 	let h = InMemory(func(r Request) Response needs Streaming { Response{Status: status, Header: []Field{}, Body: text} })
 	let got = sync.NewRef[string]("")
-	let r = Request{Method: "GET", Path: "/", RawPath: "/", Query: []Field{}, Header: []Field{}, Body: Buffered{Text: ""}}
+	let r = Request{Method: "GET", Path: "/", RawPath: "/", Query: []Field{}, Header: []Field{}, Body: Buffered{""}}
 	let response = h.SendInto(r, accept, func(part string) fails SinkFailed { got.Update(func(s string) string { s + part }) }) catch {
 	case StatusRefused as s:
 		let want = if text.Len() > 1024 { text[0:1024] } else { text }

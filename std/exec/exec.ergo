@@ -111,7 +111,7 @@ law WithEnvFromKeepsOwn(key string, own string, inherited string, other string) 
 	env[key] = inherited
 	env[key+"_"] = other
 	let d = c.WithEnvFrom(env)
-	d.Env.Get(key) == option.Some[string]{Value: own} && d.Env.Get(key+"_") == option.Some[string]{Value: other} && d.Env.Len() == 2
+	d.Env.Get(key) == option.Some[string]{own} && d.Env.Get(key+"_") == option.Some[string]{other} && d.Env.Len() == 2
 }
 
 // WithDir is c run in the working directory dir.
@@ -136,7 +136,7 @@ func Key(c Command) string {
 // WithEnvOverrides: a second entry of one key wins.
 law WithEnvOverrides(key string, first string, second string) {
 	let c = New("x", []string{}).WithEnv(key, first).WithEnv(key, second)
-	c.Env.Get(key) == option.Some[string]{Value: second}
+	c.Env.Get(key) == option.Some[string]{second}
 }
 
 // WithEnvKeepsTheOriginal: WithEnv changes a copy, never the command it is
@@ -144,7 +144,7 @@ law WithEnvOverrides(key string, first string, second string) {
 law WithEnvKeepsTheOriginal(key string, first string, second string) {
 	let c = New("x", []string{}).WithEnv(key, first)
 	let d = c.WithEnv(key, second)
-	c.Env.Get(key) == option.Some[string]{Value: first} && d.Env.Get(key) == option.Some[string]{Value: second}
+	c.Env.Get(key) == option.Some[string]{first} && d.Env.Get(key) == option.Some[string]{second}
 }
 
 // Split is the lines of text as Lines gives them: each without its line
@@ -269,7 +269,7 @@ law WaitForEndedGivesStatus(status int, d int64) {
 	let c = New("x", []string{})
 	let mut results = Map[string, Result]{}
 	results[Key(c)] = Result{Status: status, Stdout: "", Stderr: ""}
-	let p = Script{Results: results}.Start(c, Streams{Stdout: Discard, Stderr: Discard}) catch {
+	let p = Script{results}.Start(c, Streams{Stdout: Discard, Stderr: Discard}) catch {
 	case NotFound, Denied, Failed:
 		return false
 	}
@@ -674,7 +674,7 @@ func NewProcesses(programs []string) Processes {
 // Start too: the memory host never reuses one.
 func Spawn(p Processes, c Command, s Streams) Detached fails NotFound | Denied | Failed {
 	if !slices.Contains(p.Programs, c.Name) {
-		return NotFound{Name: c.Name}
+		return NotFound{c.Name}
 	}
 	if toCaller(s.Stdout) || toCaller(s.Stderr) {
 		return Failed{Name: c.Name, Reason: "a detached program has no caller to read it (ToCaller)"}
@@ -693,7 +693,7 @@ func Spawn(p Processes, c Command, s Streams) Detached fails NotFound | Denied |
 // Alive reports that d names a live entry: its pid holds d's Name and d's
 // Start is that pid's.
 func Alive(p Processes, d Detached) bool {
-	d.Start == int64(d.Pid) && p.live.Get().Get(d.Pid) == option.Some[string]{Value: d.Name}
+	d.Start == int64(d.Pid) && p.live.Get().Get(d.Pid) == option.Some[string]{d.Name}
 }
 
 // Kill removes d's entry, if it is there.
@@ -728,7 +728,7 @@ func Run(s Script, c Command) Result fails NotFound | Denied | Failed {
 	case option.Some[Result] as hit:
 		return hit.Value
 	case option.None:
-		return NotFound{Name: c.Name}
+		return NotFound{c.Name}
 	}
 }
 
@@ -747,7 +747,7 @@ func Start(s Script, c Command, st Streams) Running fails NotFound | Denied | Fa
 	case option.Some[Result] as hit:
 		return Ended(hit.Value, st)
 	case option.None:
-		return NotFound{Name: c.Name}
+		return NotFound{c.Name}
 	}
 }
 
@@ -845,11 +845,11 @@ law ScriptReplaysRecorded(name string, arg string, status int, out string) {
 	let mut results = Map[string, Result]{}
 	results[Key(c)] = Result{Status: status, Stdout: out, Stderr: ""}
 	results[Key(joined)] = Result{Status: status + 1, Stdout: out, Stderr: ""}
-	let r = Script{Results: results}.Run(c) catch {
+	let r = Script{results}.Run(c) catch {
 	case NotFound, Denied, Failed:
 		return false
 	}
-	let s = Script{Results: results}.Run(joined) catch {
+	let s = Script{results}.Run(joined) catch {
 	case NotFound, Denied, Failed:
 		return false
 	}
@@ -1019,7 +1019,7 @@ type execHostStarts {
 type execTestStarts { h Host } implements execHostStarts
 
 // execTestStartsOf is the test's Host as an execHostStarts.
-func execTestStartsOf() execTestStarts needs os.TestAmbient { execTestStarts{h: NewTestHost()} }
+func execTestStartsOf() execTestStarts needs os.TestAmbient { execTestStarts{NewTestHost()} }
 
 let execOnTestStarts = context needs os.TestAmbient { execHostStarts: execTestStartsOf() }
 

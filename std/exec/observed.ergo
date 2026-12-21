@@ -74,7 +74,7 @@ func Start(r observedStubRunner, c Command, s Streams) Running fails NotFound | 
 	try r.inner.Start(c, s)
 }
 
-let onObservedStub = context { Runner: observedStubRunner{inner: Script{Results: Map[string, Result]{}}, clk: time.NewManual(0)} }
+let onObservedStub = context { Runner: observedStubRunner{inner: Script{Map[string, Result]{}}, clk: time.NewManual(0)} }
 
 // ObservedRunnerAccumulatesCallsTimingsAndErrors: ObservedRunner accumulates
 // exec.calls, exec.ms, and exec.errors (on launch failure or non-zero exit
@@ -90,7 +90,7 @@ law ObservedRunnerAccumulatesCallsTimingsAndErrors(codeRaw int, missing bool) {
 	if !missing {
 		results[Key(runCmd)] = Result{Status: exitCode, Stdout: "", Stderr: ""}
 	}
-	let runner = Observed(observedStubRunner{inner: Script{Results: results}, clk: clk}, clk)
+	let runner = Observed(observedStubRunner{inner: Script{results}, clk: clk}, clk)
 	let outside = runner.Run(okCmd) catch {
 	case NotFound, Denied, Failed:
 		return false

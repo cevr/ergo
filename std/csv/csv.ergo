@@ -175,7 +175,7 @@ func Rows(text string) core.Seq[Row] {
 	core.Seq[Row](func(yield func(r Row) bool) {
 		let e = scan(text, func(fields []string, at []Position) bool { yield(Parsed{Fields: fields, At: at}) })
 		if e.Reason != "" {
-			yield(Malformed{Error: e})
+			yield(Malformed{e})
 		}
 	})
 }

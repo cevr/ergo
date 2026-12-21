@@ -25,7 +25,7 @@ func serveMember(obj json.Object, key string) option.Option[json.Value] {
 	let mut found option.Option[json.Value] = option.None
 	for m in obj.Members {
 		if m.Key == key {
-			found = option.Some[json.Value]{Value: m.Value}
+			found = option.Some[json.Value]{m.Value}
 		}
 	}
 	found
@@ -41,12 +41,12 @@ func serveParams(obj json.Object) json.Object fails ServeFailure {
 		case json.Object as o:
 			o
 		case json.Null:
-			json.Object{Members: []json.Member{}}
+			json.Object{[]json.Member{}}
 		case json.Boolean, json.Num, json.Str, json.Array:
-			ServeFailure{Message: "invalid mapper request"}
+			ServeFailure{"invalid mapper request"}
 		}
 	case option.None:
-		ServeFailure{Message: "invalid mapper request"}
+		ServeFailure{"invalid mapper request"}
 	}
 }
 
@@ -83,14 +83,14 @@ func serveEncodings(params json.Object) []string fails ServeFailure {
 				case json.Null:
 					out = out.Append("")
 				case json.Boolean, json.Num, json.Array, json.Object:
-					return ServeFailure{Message: "invalid mapper request"}
+					return ServeFailure{"invalid mapper request"}
 				}
 			}
 			out
 		case json.Null:
 			[]string{}
 		case json.Boolean, json.Num, json.Str, json.Object:
-			ServeFailure{Message: "invalid mapper request"}
+			ServeFailure{"invalid mapper request"}
 		}
 	case option.None:
 		[]string{}
@@ -110,9 +110,9 @@ func serveIsOpen(projects Map[string, bool], handle string) bool {
 // serveReply is the JSON-RPC 2.0 response for id with result, its members
 // in Go's map-key order (id, jsonrpc, result).
 func serveReply(id json.Value, result json.Value) json.Value {
-	json.Object{Members: []json.Member{
+	json.Object{[]json.Member{
 		json.Member{Key: "id", Value: id},
-		json.Member{Key: "jsonrpc", Value: json.Str{Value: "2.0"}},
+		json.Member{Key: "jsonrpc", Value: json.Str{"2.0"}},
 		json.Member{Key: "result", Value: result},
 	}}
 }
@@ -120,13 +120,13 @@ func serveReply(id json.Value, result json.Value) json.Value {
 // serveErrorReply is the JSON-RPC 2.0 error response for id with code and
 // message.
 func serveErrorReply(id json.Value, code int, message string) json.Value {
-	json.Object{Members: []json.Member{
-		json.Member{Key: "error", Value: json.Object{Members: []json.Member{
+	json.Object{[]json.Member{
+		json.Member{Key: "error", Value: json.Object{[]json.Member{
 			json.Member{Key: "code", Value: json.IntNumber(int64(code))},
-			json.Member{Key: "message", Value: json.Str{Value: message}},
+			json.Member{Key: "message", Value: json.Str{message}},
 		}}},
 		json.Member{Key: "id", Value: id},
-		json.Member{Key: "jsonrpc", Value: json.Str{Value: "2.0"}},
+		json.Member{Key: "jsonrpc", Value: json.Str{"2.0"}},
 	}}
 }
 
@@ -138,32 +138,32 @@ func serveMappings(mappings [][]int) json.Value {
 		for n in m {
 			row = row.Append(json.IntNumber(int64(n)))
 		}
-		items = items.Append(json.Array{Items: row})
+		items = items.Append(json.Array{row})
 	}
-	json.Array{Items: items}
+	json.Array{items}
 }
 
 // serveOutputValue is Output as TypeScript 7.1's MappedOutput JSON: text,
 // extension, mappings, and diagnostics when there are any.
 func serveOutputValue(out Output) json.Value {
 	let mut members = []json.Member{
-		json.Member{Key: "text", Value: json.Str{Value: out.Text}},
-		json.Member{Key: "extension", Value: json.Str{Value: out.Extension}},
+		json.Member{Key: "text", Value: json.Str{out.Text}},
+		json.Member{Key: "extension", Value: json.Str{out.Extension}},
 		json.Member{Key: "mappings", Value: serveMappings(out.Mappings)},
 	}
 	if out.Diagnostics.Len() > 0 {
 		let mut diagnostics = []json.Value{}
 		for d in out.Diagnostics {
-			diagnostics = diagnostics.Append(json.Object{Members: []json.Member{
-				json.Member{Key: "messageText", Value: json.Str{Value: d.Message}},
+			diagnostics = diagnostics.Append(json.Object{[]json.Member{
+				json.Member{Key: "messageText", Value: json.Str{d.Message}},
 				json.Member{Key: "start", Value: json.IntNumber(int64(d.Start))},
 				json.Member{Key: "length", Value: json.IntNumber(int64(d.Length))},
 				json.Member{Key: "code", Value: json.IntNumber(int64(d.Code))},
 			}})
 		}
-		members = members.Append(json.Member{Key: "diagnostics", Value: json.Array{Items: diagnostics}})
+		members = members.Append(json.Member{Key: "diagnostics", Value: json.Array{diagnostics}})
 	}
-	json.Object{Members: members}
+	json.Object{members}
 }
 
 // serveTransformReply answers a transform: the loader checks the overlay,
@@ -189,7 +189,7 @@ func serveTransformReply[R](load func(fileName string, content string) Transform
 func Serve[R](load func(fileName string, content string) TransformSource fails TransformFailure needs R) int fails ServeFailure needs R | os.Process | io.Stdin | io.Stdout {
 	let input = io.Stdin.ReadAll() catch {
 	case io.ReadFailed as f:
-		return ServeFailure{Message: "stdin: " + f.Reason}
+		return ServeFailure{"stdin: " + f.Reason}
 	}
 	let mut at = 0
 	let read = func(n int) string {
@@ -203,7 +203,7 @@ func Serve[R](load func(fileName string, content string) TransformSource fails T
 	for {
 		let framed = readFrame(read) catch {
 		case FrameFailure as f:
-			return ServeFailure{Message: f.Message}
+			return ServeFailure{f.Message}
 		}
 		let body = match framed {
 		case option.Some[string] as b:
@@ -213,15 +213,15 @@ func Serve[R](load func(fileName string, content string) TransformSource fails T
 		}
 		let doc = json.Decode(json.Codec[json.Value]{MaxBytes: 0, MaxDepth: 0}, body) catch {
 		case json.Malformed as m:
-			return ServeFailure{Message: "invalid mapper request: " + m.Reason}
+			return ServeFailure{"invalid mapper request: " + m.Reason}
 		case _:
-			return ServeFailure{Message: "invalid mapper request"}
+			return ServeFailure{"invalid mapper request"}
 		}
 		let obj = match doc {
 		case json.Object as o:
 			o
 		case json.Null, json.Boolean, json.Num, json.Str, json.Array:
-			return ServeFailure{Message: "mapper expects JSON-RPC 2.0 requests"}
+			return ServeFailure{"mapper expects JSON-RPC 2.0 requests"}
 		}
 		let versionOK = match serveMember(obj, "jsonrpc") {
 		case option.Some[json.Value] as m:
@@ -238,10 +238,10 @@ func Serve[R](load func(fileName string, content string) TransformSource fails T
 		case option.Some[json.Value] as m:
 			m.Value
 		case option.None:
-			return ServeFailure{Message: "mapper expects JSON-RPC 2.0 requests"}
+			return ServeFailure{"mapper expects JSON-RPC 2.0 requests"}
 		}
 		if !versionOK {
-			return ServeFailure{Message: "mapper expects JSON-RPC 2.0 requests"}
+			return ServeFailure{"mapper expects JSON-RPC 2.0 requests"}
 		}
 		let method = match serveMember(obj, "method") {
 		case option.Some[json.Value] as m:
@@ -251,7 +251,7 @@ func Serve[R](load func(fileName string, content string) TransformSource fails T
 			case json.Null:
 				""
 			case json.Boolean, json.Num, json.Array, json.Object:
-				return ServeFailure{Message: "invalid mapper request"}
+				return ServeFailure{"invalid mapper request"}
 			}
 		case option.None:
 			""
@@ -270,24 +270,24 @@ func Serve[R](load func(fileName string, content string) TransformSource fails T
 				encoding = picked
 			}
 			if encoding == "" {
-				return ServeFailure{Message: "mapper requires utf-8 or utf-16 positions"}
+				return ServeFailure{"mapper requires utf-8 or utf-16 positions"}
 			}
-			response = serveReply(id, json.Object{Members: []json.Member{
-				json.Member{Key: "diagnosticSource", Value: json.Str{Value: "ergo"}},
-				json.Member{Key: "positionEncoding", Value: json.Str{Value: encoding}},
+			response = serveReply(id, json.Object{[]json.Member{
+				json.Member{Key: "diagnosticSource", Value: json.Str{"ergo"}},
+				json.Member{Key: "positionEncoding", Value: json.Str{encoding}},
 			}})
 		} else if method == "openProject" || method == "closeProject" {
 			let params = try serveParams(obj)
 			let (handle, handleOK) = serveStringField(params, "projectHandle")
 			if !handleOK {
-				return ServeFailure{Message: "invalid mapper request"}
+				return ServeFailure{"invalid mapper request"}
 			}
 			if encoding == "" {
-				return ServeFailure{Message: "mapper not initialized"}
+				return ServeFailure{"mapper not initialized"}
 			}
 			if method == "openProject" {
 				projects = projects.Put(handle, true)
-				response = serveReply(id, json.Object{Members: []json.Member{}})
+				response = serveReply(id, json.Object{[]json.Member{}})
 			} else {
 				projects = projects.Delete(handle)
 				response = serveReply(id, json.Null)
@@ -298,10 +298,10 @@ func Serve[R](load func(fileName string, content string) TransformSource fails T
 			let (fileName, fileNameOK) = serveStringField(params, "fileName")
 			let (content, contentOK) = serveStringField(params, "content")
 			if !handleOK || !fileNameOK || !contentOK {
-				return ServeFailure{Message: "invalid mapper request"}
+				return ServeFailure{"invalid mapper request"}
 			}
 			if encoding == "" || !serveIsOpen(projects, handle) {
-				return ServeFailure{Message: "mapper project is not open"}
+				return ServeFailure{"mapper project is not open"}
 			}
 			response = try serveTransformReply(load, id, fileName, content, encoding)
 		} else {
@@ -318,7 +318,7 @@ func serveLawValue(text string) option.Option[json.Value] {
 	case _:
 		return option.None
 	}
-	option.Some[json.Value]{Value: v}
+	option.Some[json.Value]{v}
 }
 
 // serveLawField is field key of v when v is an object.
@@ -386,7 +386,7 @@ law ServeNegotiatesEncodingAndTransformsOverlayFrame() {
 	let mut loaded = false
 	let load = func(fileName string, content string) TransformSource fails TransformFailure {
 		if fileName != "/ws/app/a.ergo" || content != serveLawSource {
-			return TransformFailure{Message: "wrong overlay"}
+			return TransformFailure{"wrong overlay"}
 		}
 		loaded = true
 		TransformSource{
@@ -499,10 +499,10 @@ law ServeNegotiatesEncodingAndTransformsOverlayFrame() {
 		case json.Array as a:
 			a
 		case json.Null, json.Boolean, json.Num, json.Str, json.Object:
-			json.Array{Items: []json.Value{}}
+			json.Array{[]json.Value{}}
 		}
 	case option.None:
-		json.Array{Items: []json.Value{}}
+		json.Array{[]json.Value{}}
 	}
 	let mut okTransform = serveLawText(f3, "id") == "3" && serveLawText(result, "extension") == ".ts" && serveLawText(result, "text") == "export {};\n" && diagnostics.Items.Len() == 1
 	if okTransform {
@@ -510,7 +510,7 @@ law ServeNegotiatesEncodingAndTransformsOverlayFrame() {
 		let dmsg = serveLawText(diag, "messageText")
 		okTransform = serveLawInt(diag, "code") == 1001 && serveLawInt(diag, "start") == missing-3 && serveLawInt(diag, "length") == 7 && strings.Contains(dmsg, "unknown type Missing")
 	}
-	let okClose = serveLawText(f4, "id") == "4" && serveLawField(f4, "result") == option.Some[json.Value]{Value: json.Null}
+	let okClose = serveLawText(f4, "id") == "4" && serveLawField(f4, "result") == option.Some[json.Value]{json.Null}
 	let closedReq = "{\"jsonrpc\":\"2.0\",\"id\":5,\"method\":\"transform\",\"params\":{\"projectHandle\":\"p\",\"fileName\":\"/ws/app/a.ergo\",\"content\":" + contentJSON + "}}"
 	let beforeInit = writeFrame(transformReq)
 	let notOpened = writeFrame(initReq) + writeFrame("{\"jsonrpc\":\"2.0\",\"id\":2,\"method\":\"transform\",\"params\":{\"projectHandle\":\"closed\",\"fileName\":\"/ws/app/a.ergo\",\"content\":"+contentJSON+"}}")

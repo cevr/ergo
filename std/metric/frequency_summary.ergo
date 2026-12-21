@@ -104,12 +104,12 @@ type Summary {
 
 func validateQuantiles(quantiles []float64) []float64 fails InvalidSummary {
 	if quantiles.Len() == 0 {
-		return InvalidSummary{Reason: "quantiles must not be empty"}
+		return InvalidSummary{"quantiles must not be empty"}
 	}
 	let mut sorted = slices.WithCapacity[float64](quantiles.Len())
 	for q in quantiles {
 		if math.IsNaN(q) || math.IsInf(q, 0) || q < 0.0 || q > 1.0 {
-			return InvalidSummary{Reason: "quantile must lie in [0.0, 1.0]"}
+			return InvalidSummary{"quantile must lie in [0.0, 1.0]"}
 		}
 		sorted = sorted.Append(q)
 	}
@@ -137,10 +137,10 @@ func NewSummary(name string, help string, quantiles []float64, maxSamples int, m
 	let validName = try validateName(name)
 	let validQuantiles = try validateQuantiles(quantiles)
 	if maxSamples < 1 {
-		return InvalidSummary{Reason: "maxSamples must be at least 1"}
+		return InvalidSummary{"maxSamples must be at least 1"}
 	}
 	if maxAge < 0ns {
-		return InvalidSummary{Reason: "maxAge must not be negative"}
+		return InvalidSummary{"maxAge must not be negative"}
 	}
 	Summary{
 		name:       validName,
@@ -399,7 +399,7 @@ func findSummary(snap Snapshot, name string) option.Option[SummaryData] {
 		if s.Name == name {
 			match s.Data {
 			case SummarySeries as sd:
-				return option.Some[SummaryData]{Value: sd.Data}
+				return option.Some[SummaryData]{sd.Data}
 			case _:
 			}
 		}

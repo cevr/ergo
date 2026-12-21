@@ -26,7 +26,7 @@ func Add[T comparable](c mut Counted[T], v T) ID[T] {
 		return id.Value
 	case option.None:
 	}
-	let mut id = ID[T]{n: uint32(0)}
+	let mut id = ID[T]{uint32(0)}
 	if c.free.Len() > 0 {
 		id = c.free[c.free.Len()-1]
 		c.free = c.free[0 : c.free.Len()-1]
@@ -148,7 +148,7 @@ law ReleaseThenReuse(seed int, count int) {
 			return false
 		}
 		for w, id in live {
-			if Member(c, id) != w || Uses(c, id) != maps.GetOr(held, w, 0) || Find(c, w) != (option.Some[ID[int]]{Value: id}) {
+			if Member(c, id) != w || Uses(c, id) != maps.GetOr(held, w, 0) || Find(c, w) != (option.Some[ID[int]]{id}) {
 				return false
 			}
 		}

@@ -316,7 +316,7 @@ type FuncEmitter { c Ctx }
 // NewFuncEmitter is p's FuncEmitter, with rcMode as EmitFunc's.
 func NewFuncEmitter(p mir.Program, rcMode bool) FuncEmitter fails NotEmitted {
 	let (c, _) = try initEmitCtx(p, rcMode, rcMode)
-	FuncEmitter{c: c}
+	FuncEmitter{c}
 }
 
 // EmitFuncIn emits function fi of fe's program through e.

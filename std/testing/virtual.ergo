@@ -28,7 +28,7 @@ type VirtualClock { line time.Timeline } implements time.Scheduler, time.Clock
 // NewVirtualClock is a VirtualClock whose time is sec seconds after
 // January 1, 1970 UTC. The calling task joins its domain, and leaves the
 // domain of any VirtualClock it made before.
-func NewVirtualClock(sec int64) VirtualClock { VirtualClock{line: newLine(sec, 0)} }
+func NewVirtualClock(sec int64) VirtualClock { VirtualClock{newLine(sec, 0)} }
 
 // Now is the clock's time.
 func Now(c VirtualClock) time.Time {

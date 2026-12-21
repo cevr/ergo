@@ -81,13 +81,13 @@ func bodyFileReason(kind int, reason string) string {
 // bodyFileFail is the fs failure kind says, at path.
 func bodyFileFail(kind int, path string, reason string) Response fails fs.NotFound | fs.Denied | fs.Failed | fs.Escapes {
 	if kind == 1 {
-		return fs.NotFound{Path: path}
+		return fs.NotFound{path}
 	}
 	if kind == 2 {
-		return fs.Denied{Path: path}
+		return fs.Denied{path}
 	}
 	if kind == 4 {
-		return fs.Escapes{Path: path}
+		return fs.Escapes{path}
 	}
 	return fs.Failed{Path: path, Reason: reason}
 }
@@ -121,7 +121,7 @@ func bodyFileAbort(root fs.HostRoot, body bodyFileBody) {
 func Put(body bodyFileBody, part string) fails SinkFailed {
 	let st = body.state.Get()
 	if st.failed {
-		return SinkFailed{Reason: bodyFileReason(st.kind, st.reason)}
+		return SinkFailed{bodyFileReason(st.kind, st.reason)}
 	}
 	if !st.opened {
 		let mut chosen = ""
@@ -136,31 +136,31 @@ func Put(body bodyFileBody, part string) fails SinkFailed {
 				chosenAbs = bodyFileJoin(st.rootDir, candidate)
 			} else if pk == 2 {
 				bodyFileSetFailed(body, 2, "")
-				return SinkFailed{Reason: "permission denied"}
+				return SinkFailed{"permission denied"}
 			} else if pk == 3 {
 				bodyFileSetFailed(body, 3, pr)
-				return SinkFailed{Reason: pr}
+				return SinkFailed{pr}
 			} else if pk == 4 {
 				bodyFileSetFailed(body, 4, "")
-				return SinkFailed{Reason: "path escapes from parent"}
+				return SinkFailed{"path escapes from parent"}
 			}
 			tries = tries + 1
 		}
 		if chosen == "" {
 			bodyFileSetFailed(body, 3, "file exists")
-			return SinkFailed{Reason: "file exists"}
+			return SinkFailed{"file exists"}
 		}
 		with body.held {
 			fs.Writes.WriteFile(chosenAbs, part) catch {
 			case fs.NotFound:
 				bodyFileSetFailed(body, 1, "")
-				return SinkFailed{Reason: "no such file or directory"}
+				return SinkFailed{"no such file or directory"}
 			case fs.Denied:
 				bodyFileSetFailed(body, 2, "")
-				return SinkFailed{Reason: "permission denied"}
+				return SinkFailed{"permission denied"}
 			case fs.Failed as e:
 				bodyFileSetFailed(body, 3, e.Reason)
-				return SinkFailed{Reason: e.Reason}
+				return SinkFailed{e.Reason}
 			}
 		}
 		body.state.Update(func(cur bodyFileState) bodyFileState {
@@ -172,13 +172,13 @@ func Put(body bodyFileBody, part string) fails SinkFailed {
 		fs.Writes.AppendFile(st.tmpAbs, part) catch {
 		case fs.NotFound:
 			bodyFileSetFailed(body, 1, "")
-			return SinkFailed{Reason: "no such file or directory"}
+			return SinkFailed{"no such file or directory"}
 		case fs.Denied:
 			bodyFileSetFailed(body, 2, "")
-			return SinkFailed{Reason: "permission denied"}
+			return SinkFailed{"permission denied"}
 		case fs.Failed as e:
 			bodyFileSetFailed(body, 3, e.Reason)
-			return SinkFailed{Reason: e.Reason}
+			return SinkFailed{e.Reason}
 		}
 	}
 }
@@ -236,10 +236,10 @@ func intoFileBody[F, R](root fs.HostRoot, path string, fetch func(file bodyFileB
 		fs.Writes.Rename(st2.tmpAbs, st2.targetAbs) catch {
 		case fs.NotFound:
 			bodyFileRemove(root, st2.tmp)
-			return fs.NotFound{Path: path}
+			return fs.NotFound{path}
 		case fs.Denied:
 			bodyFileRemove(root, st2.tmp)
-			return fs.Denied{Path: path}
+			return fs.Denied{path}
 		case fs.Failed as e:
 			bodyFileRemove(root, st2.tmp)
 			return fs.Failed{Path: path, Reason: e.Reason}
@@ -261,19 +261,19 @@ type bodyFileRefused { Stage int }
 func bodyFileFetchBody(put func(part string) fails SinkFailed, parts []string, failAt uint8) Response fails SinkFailed | bodyFileRefused {
 	let mode = int(failAt % 4)
 	if mode == 1 {
-		return bodyFileRefused{Stage: 1}
+		return bodyFileRefused{1}
 	}
 	if mode == 2 {
 		if parts.Len() > 0 {
 			try put(parts[0])
 		}
-		return bodyFileRefused{Stage: 2}
+		return bodyFileRefused{2}
 	}
 	for part in parts {
 		try put(part)
 	}
 	if mode == 3 {
-		return bodyFileRefused{Stage: 3}
+		return bodyFileRefused{3}
 	}
 	Response{Status: 200, Header: []Field{}, Body: "ok"}
 }
@@ -404,7 +404,7 @@ func bodyFileAgrees(v bodyFileVerdict, parts []string, failAt uint8) bool {
 func bodyFileNewVerdict() bodyFileVerdict needs os.TestAmbient {
 	let host = fs.NewTestHost()
 	let folder = fs.TestRootFolder()
-	let failed = bodyFileVerdict{agreesOf: func(_ []string, _ uint8) bool { false }}
+	let failed = bodyFileVerdict{func(_ []string, _ uint8) bool { false }}
 	fs.MkdirAll(host, "g") catch {
 	case fs.Denied, fs.Failed:
 		return failed
@@ -421,7 +421,7 @@ func bodyFileNewVerdict() bodyFileVerdict needs os.TestAmbient {
 	case fs.NotFound, fs.Denied, fs.Failed:
 		return failed
 	}
-	bodyFileVerdict{agreesOf: func(parts []string, failAt uint8) bool {
+	bodyFileVerdict{func(parts []string, failAt uint8) bool {
 		bodyFileScenario(host, goRoot, ergoRoot, parts, failAt) && bodyFileScenario(host, goRoot, ergoRoot, []string{}, 0)
 	}}
 }

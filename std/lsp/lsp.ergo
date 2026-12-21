@@ -76,17 +76,17 @@ func encodeJSONValue(v json.Value) string {
 func decodeJSONValue(raw string) json.Value fails MalformedParams {
 	json.Decode[json.Value](jsonValueCodec(), raw) catch {
 	case json.Malformed as m:
-		return MalformedParams{Detail: m.Reason}
+		return MalformedParams{m.Reason}
 	case _:
-		return MalformedParams{Detail: "invalid JSON"}
+		return MalformedParams{"invalid JSON"}
 	}
 }
 
 // EncodeResponse encodes a JSON-RPC 2.0 success response object for id and result.
 func EncodeResponse(id json.Value, result json.Value) string {
 	encodeJSONValue(json.Object{
-		Members: []json.Member{
-			json.Member{Key: "jsonrpc", Value: json.Str{Value: "2.0"}},
+		[]json.Member{
+			json.Member{Key: "jsonrpc", Value: json.Str{"2.0"}},
 			json.Member{Key: "id", Value: id},
 			json.Member{Key: "result", Value: result},
 		},
@@ -97,7 +97,7 @@ func EncodeResponse(id json.Value, result json.Value) string {
 func EncodeErrorResponse(id json.Value, err RPCError) string {
 	let mut errMembers = []json.Member{
 		json.Member{Key: "code", Value: json.IntNumber(int64(err.Code))},
-		json.Member{Key: "message", Value: json.Str{Value: err.Message}},
+		json.Member{Key: "message", Value: json.Str{err.Message}},
 	}
 	match err.Data {
 	case option.Some as d:
@@ -105,10 +105,10 @@ func EncodeErrorResponse(id json.Value, err RPCError) string {
 	case option.None:
 	}
 	encodeJSONValue(json.Object{
-		Members: []json.Member{
-			json.Member{Key: "jsonrpc", Value: json.Str{Value: "2.0"}},
+		[]json.Member{
+			json.Member{Key: "jsonrpc", Value: json.Str{"2.0"}},
 			json.Member{Key: "id", Value: id},
-			json.Member{Key: "error", Value: json.Object{Members: errMembers}},
+			json.Member{Key: "error", Value: json.Object{errMembers}},
 		},
 	})
 }
@@ -116,9 +116,9 @@ func EncodeErrorResponse(id json.Value, err RPCError) string {
 // EncodeNotification encodes n as a JSON-RPC 2.0 notification string.
 func EncodeNotification(n Notification) string {
 	encodeJSONValue(json.Object{
-		Members: []json.Member{
-			json.Member{Key: "jsonrpc", Value: json.Str{Value: "2.0"}},
-			json.Member{Key: "method", Value: json.Str{Value: n.Method}},
+		[]json.Member{
+			json.Member{Key: "jsonrpc", Value: json.Str{"2.0"}},
+			json.Member{Key: "method", Value: json.Str{n.Method}},
 			json.Member{Key: "params", Value: n.Params},
 		},
 	})
@@ -130,16 +130,16 @@ func ParseNotification(rawJSON string) Notification fails MalformedParams {
 	let obj = try jsonObject(v, "notification")
 	let rpc = try jsonStringField(obj, "jsonrpc", "notification")
 	if rpc != "2.0" {
-		return MalformedParams{Detail: "notification jsonrpc must be 2.0"}
+		return MalformedParams{"notification jsonrpc must be 2.0"}
 	}
 	match jsonField(obj, "id") {
 	case option.Some:
-		return MalformedParams{Detail: "notification must not include id"}
+		return MalformedParams{"notification must not include id"}
 	case option.None:
 	}
 	let method = try jsonStringField(obj, "method", "notification")
 	if method == "" {
-		return MalformedParams{Detail: "notification method must be non-empty"}
+		return MalformedParams{"notification method must be non-empty"}
 	}
 	let params = match jsonField(obj, "params") {
 	case option.None:
@@ -163,7 +163,7 @@ type Session { state sync.Ref[sessionState] }
 // NewSession allocates an uninitialized LSP Session ready to accept an initialize request.
 func NewSession() Session {
 	Session{
-		state: sync.NewRef(sessionState{
+		sync.NewRef(sessionState{
 			lifecycle: PhaseUninitialized,
 			encoding:  EncodingUTF16,
 			overlay:   NewOverlay(),
@@ -205,11 +205,11 @@ func SessionExited(s Session) bool {
 func idKey(id json.Value) option.Option[string] {
 	match id {
 	case json.Null:
-		option.Some{Value: "null"}
+		option.Some{"null"}
 	case json.Num as n:
-		option.Some{Value: "n:" + n.Wire()}
+		option.Some{"n:" + n.Wire()}
 	case json.Str as s:
-		option.Some{Value: "s:" + s.Value}
+		option.Some{"s:" + s.Value}
 	case _:
 		option.None
 	}
@@ -233,7 +233,7 @@ func parseWireMessage(rawJSON string) wireParseOutcome {
 	let v = decodeJSONValue(rawJSON) catch {
 	case MalformedParams:
 		return wireParsedInvalid{
-			reply: EncodeErrorResponse(json.Null, RPCError{Code: CodeParseError, Message: "parse error", Data: option.None}),
+			EncodeErrorResponse(json.Null, RPCError{Code: CodeParseError, Message: "parse error", Data: option.None}),
 		}
 	}
 	let obj = match v {
@@ -241,7 +241,7 @@ func parseWireMessage(rawJSON string) wireParseOutcome {
 		o
 	case _:
 		return wireParsedInvalid{
-			reply: EncodeErrorResponse(json.Null, RPCError{Code: CodeInvalidRequest, Message: "request must be a JSON object", Data: option.None}),
+			EncodeErrorResponse(json.Null, RPCError{Code: CodeInvalidRequest, Message: "request must be a JSON object", Data: option.None}),
 		}
 	}
 	let mut hasID = false
@@ -252,7 +252,7 @@ func parseWireMessage(rawJSON string) wireParseOutcome {
 		match idKey(rawID.Value) {
 		case option.None:
 			return wireParsedInvalid{
-				reply: EncodeErrorResponse(json.Null, RPCError{Code: CodeInvalidRequest, Message: "invalid JSON-RPC id type", Data: option.None}),
+				EncodeErrorResponse(json.Null, RPCError{Code: CodeInvalidRequest, Message: "invalid JSON-RPC id type", Data: option.None}),
 			}
 		case option.Some as k:
 			hasID = true
@@ -275,7 +275,7 @@ func parseWireMessage(rawJSON string) wireParseOutcome {
 	}
 	if !rpcOK {
 		return wireParsedInvalid{
-			reply: EncodeErrorResponse(errID, RPCError{Code: CodeInvalidRequest, Message: "jsonrpc must be 2.0", Data: option.None}),
+			EncodeErrorResponse(errID, RPCError{Code: CodeInvalidRequest, Message: "jsonrpc must be 2.0", Data: option.None}),
 		}
 	}
 	let method = match jsonField(obj, "method") {
@@ -285,17 +285,17 @@ func parseWireMessage(rawJSON string) wireParseOutcome {
 			s.Value
 		case _:
 			return wireParsedInvalid{
-				reply: EncodeErrorResponse(errID, RPCError{Code: CodeInvalidRequest, Message: "method must be a string", Data: option.None}),
+				EncodeErrorResponse(errID, RPCError{Code: CodeInvalidRequest, Message: "method must be a string", Data: option.None}),
 			}
 		}
 	case option.None:
 		return wireParsedInvalid{
-			reply: EncodeErrorResponse(errID, RPCError{Code: CodeInvalidRequest, Message: "missing method", Data: option.None}),
+			EncodeErrorResponse(errID, RPCError{Code: CodeInvalidRequest, Message: "missing method", Data: option.None}),
 		}
 	}
 	if method == "" {
 		return wireParsedInvalid{
-			reply: EncodeErrorResponse(errID, RPCError{Code: CodeInvalidRequest, Message: "empty method", Data: option.None}),
+			EncodeErrorResponse(errID, RPCError{Code: CodeInvalidRequest, Message: "empty method", Data: option.None}),
 		}
 	}
 	let params = match jsonField(obj, "params") {
@@ -307,12 +307,12 @@ func parseWireMessage(rawJSON string) wireParseOutcome {
 			p.Value
 		case _:
 			return wireParsedInvalid{
-				reply: EncodeErrorResponse(errID, RPCError{Code: CodeInvalidRequest, Message: "params must be structured or null", Data: option.None}),
+				EncodeErrorResponse(errID, RPCError{Code: CodeInvalidRequest, Message: "params must be structured or null", Data: option.None}),
 			}
 		}
 	}
 	wireParsedOK{
-		msg: parsedWireMessage{
+		parsedWireMessage{
 			hasID:  hasID,
 			id:     reqID,
 			idText: reqKey,
@@ -324,19 +324,19 @@ func parseWireMessage(rawJSON string) wireParseOutcome {
 
 func encodeInitializeResult(srv Server, enc PositionEncoding) json.Value {
 	let caps = json.Object{
-		Members: []json.Member{
-			json.Member{Key: "positionEncoding", Value: json.Str{Value: EncodingWire(enc)}},
+		[]json.Member{
+			json.Member{Key: "positionEncoding", Value: json.Str{EncodingWire(enc)}},
 			json.Member{Key: "textDocumentSync", Value: json.IntNumber(int64(SyncKindCode(srv.SyncKind)))},
 		},
 	}
 	let info = json.Object{
-		Members: []json.Member{
-			json.Member{Key: "name", Value: json.Str{Value: srv.Info.Name}},
-			json.Member{Key: "version", Value: json.Str{Value: srv.Info.Version}},
+		[]json.Member{
+			json.Member{Key: "name", Value: json.Str{srv.Info.Name}},
+			json.Member{Key: "version", Value: json.Str{srv.Info.Version}},
 		},
 	}
 	json.Object{
-		Members: []json.Member{
+		[]json.Member{
 			json.Member{Key: "capabilities", Value: caps},
 			json.Member{Key: "serverInfo", Value: info},
 		},
@@ -413,23 +413,23 @@ func dispatchRequest[R](step stepSnapshot, srv Server, handle func(ctx RequestCo
 	match step.outcome {
 	case OutcomeRefusedNotInitialized:
 		return Answered{
-			JSON: EncodeErrorResponse(msg.id, RPCError{Code: CodeServerNotInitialized, Message: "server not initialized", Data: option.None}),
+			EncodeErrorResponse(msg.id, RPCError{Code: CodeServerNotInitialized, Message: "server not initialized", Data: option.None}),
 		}
 	case OutcomeRefusedInvalidRequest:
 		return Answered{
-			JSON: EncodeErrorResponse(msg.id, RPCError{Code: CodeInvalidRequest, Message: "request not valid in current lifecycle state", Data: option.None}),
+			EncodeErrorResponse(msg.id, RPCError{Code: CodeInvalidRequest, Message: "request not valid in current lifecycle state", Data: option.None}),
 		}
 	case OutcomeIgnored, OutcomeExited:
 		return Answered{
-			JSON: EncodeErrorResponse(msg.id, RPCError{Code: CodeInvalidRequest, Message: "request ignored", Data: option.None}),
+			EncodeErrorResponse(msg.id, RPCError{Code: CodeInvalidRequest, Message: "request ignored", Data: option.None}),
 		}
 	case OutcomeAccepted:
 	}
 	if msg.method == "initialize" {
-		return Answered{JSON: EncodeResponse(msg.id, encodeInitializeResult(srv, step.encoding))}
+		return Answered{EncodeResponse(msg.id, encodeInitializeResult(srv, step.encoding))}
 	}
 	if msg.method == "shutdown" {
-		return Answered{JSON: EncodeResponse(msg.id, json.Null)}
+		return Answered{EncodeResponse(msg.id, json.Null)}
 	}
 	let key = msg.idText
 	BeginRequest(step.cancels, key)
@@ -446,26 +446,26 @@ func dispatchRequest[R](step stepSnapshot, srv Server, handle func(ctx RequestCo
 		FinishRequest(step.cancels, key)
 		if cancelled {
 			return Answered{
-				JSON: EncodeErrorResponse(msg.id, RPCError{Code: CodeRequestCancelled, Message: "request cancelled", Data: option.None}),
+				EncodeErrorResponse(msg.id, RPCError{Code: CodeRequestCancelled, Message: "request cancelled", Data: option.None}),
 			}
 		}
-		return Answered{JSON: EncodeErrorResponse(msg.id, e)}
+		return Answered{EncodeErrorResponse(msg.id, e)}
 	}
 	let cancelled = IsCancelled(step.cancels, key)
 	FinishRequest(step.cancels, key)
 	if cancelled {
 		return Answered{
-			JSON: EncodeErrorResponse(msg.id, RPCError{Code: CodeRequestCancelled, Message: "request cancelled", Data: option.None}),
+			EncodeErrorResponse(msg.id, RPCError{Code: CodeRequestCancelled, Message: "request cancelled", Data: option.None}),
 		}
 	}
-	Answered{JSON: EncodeResponse(msg.id, res)}
+	Answered{EncodeResponse(msg.id, res)}
 }
 
 // HandleMessage processes one raw JSON-RPC 2.0 LSP message against s and returns an Answer.
 func HandleMessage[R](s Session, srv Server, handle func(ctx RequestContext) json.Value fails RPCError needs R, rawJSON string) Answer needs R {
 	let msg = match parseWireMessage(rawJSON) {
 	case wireParsedInvalid as inv:
-		return Answered{JSON: inv.reply}
+		return Answered{inv.reply}
 	case wireParsedOK as ok:
 		ok.msg
 	}
@@ -640,7 +640,7 @@ func serveConcurrentLoop[R](workers tasks.Set[workerTransportFail], s Session, s
 				workers.Go(func() fails workerTransportFail needs Transport | R {
 					runConcurrentRequest[R](step, handle, msg) catch {
 					case TransportError as err:
-						return workerTransportFail{err: err}
+						return workerTransportFail{err}
 					}
 				}) catch {
 				case tasks.Closed:
@@ -699,7 +699,7 @@ func extractErrorCode(replyJSON string) option.Option[int] {
 	case MalformedParams:
 		return option.None
 	}
-	option.Some{Value: code}
+	option.Some{code}
 }
 
 func extractResult(replyJSON string) option.Option[json.Value] {
@@ -721,7 +721,7 @@ law LifecycleEnforcedOnWire(method string, extra string) {
 			case option.None:
 				""
 			}
-			return json.Str{Value: txt}
+			return json.Str{txt}
 		}
 		return RPCError{Code: CodeMethodNotFound, Message: "unknown method", Data: option.None}
 	}
@@ -729,7 +729,7 @@ law LifecycleEnforcedOnWire(method string, extra string) {
 	let preInitReq = "{\"jsonrpc\":\"2.0\",\"id\":1,\"method\":" + json.Encode(json.Codec[string]{MaxBytes: 0, MaxDepth: 0}, safeMethod) + "}"
 	let preInitOK = match HandleMessage(sess, srv, handler, preInitReq) {
 	case Answered as a:
-		extractErrorCode(a.JSON) == (option.Some{Value: CodeServerNotInitialized})
+		extractErrorCode(a.JSON) == (option.Some{CodeServerNotInitialized})
 	case Silent:
 		false
 	}
@@ -741,7 +741,7 @@ law LifecycleEnforcedOnWire(method string, extra string) {
 			let caps = objectMember(res.Value, "capabilities")
 			match caps {
 			case option.Some as c:
-				objectMember(c.Value, "positionEncoding") == (option.Some{Value: json.Str{Value: "utf-8"}})
+				objectMember(c.Value, "positionEncoding") == (option.Some{json.Str{"utf-8"}})
 			case option.None:
 				false
 			}
@@ -753,13 +753,13 @@ law LifecycleEnforcedOnWire(method string, extra string) {
 	}
 	let doubleInitOK = match HandleMessage(sess, srv, handler, initReq) {
 	case Answered as a:
-		extractErrorCode(a.JSON) == (option.Some{Value: CodeInvalidRequest})
+		extractErrorCode(a.JSON) == (option.Some{CodeInvalidRequest})
 	case Silent:
 		false
 	}
 	let beforeInitializedOK = match HandleMessage(sess, srv, handler, "{\"jsonrpc\":\"2.0\",\"id\":3,\"method\":\"textDocument/hover\"}") {
 	case Answered as a:
-		extractErrorCode(a.JSON) == (option.Some{Value: CodeServerNotInitialized})
+		extractErrorCode(a.JSON) == (option.Some{CodeServerNotInitialized})
 	case Silent:
 		false
 	}
@@ -775,19 +775,19 @@ law LifecycleEnforcedOnWire(method string, extra string) {
 	let _ = HandleMessage(sess, srv, handler, chReq)
 	let echoOK = match HandleMessage(sess, srv, handler, "{\"jsonrpc\":\"2.0\",\"id\":4,\"method\":\"ergo/echo\"}") {
 	case Answered as a:
-		extractResult(a.JSON) == (option.Some{Value: json.Str{Value: "a😀" + extra}})
+		extractResult(a.JSON) == (option.Some{json.Str{"a😀" + extra}})
 	case Silent:
 		false
 	}
 	let shutdownOK = match HandleMessage(sess, srv, handler, "{\"jsonrpc\":\"2.0\",\"id\":5,\"method\":\"shutdown\"}") {
 	case Answered as a:
-		extractResult(a.JSON) == (option.Some{Value: json.Null})
+		extractResult(a.JSON) == (option.Some{json.Null})
 	case Silent:
 		false
 	}
 	let postShutdownOK = match HandleMessage(sess, srv, handler, "{\"jsonrpc\":\"2.0\",\"id\":6,\"method\":\"ergo/echo\"}") {
 	case Answered as a:
-		extractErrorCode(a.JSON) == (option.Some{Value: CodeInvalidRequest})
+		extractErrorCode(a.JSON) == (option.Some{CodeInvalidRequest})
 	case Silent:
 		false
 	}
@@ -808,7 +808,7 @@ law StdioAndMemoryTransportsAgree(docText string, insert string) {
 		case option.None:
 			""
 		}
-		json.Str{Value: txt}
+		json.Str{txt}
 	}
 	let initDoc = "hx\r\n" + docText
 	let msgs = []string{
@@ -873,7 +873,7 @@ law LiveConcurrentCancellationWorks(tag string) {
 			let _ = sync.Open(started)
 			sync.Await(release)
 			sawCancel.Set(ctx.IsCancelled())
-			return json.Str{Value: tag}
+			return json.Str{tag}
 		}
 		json.Null
 	}
@@ -921,7 +921,7 @@ law LiveConcurrentCancellationWorks(tag string) {
 	case option.None:
 		return false
 	}
-	if extractResult(fastReply) == (option.Some{Value: json.Null}) {
+	if extractResult(fastReply) == (option.Some{json.Null}) {
 		gotFast = true
 	}
 	let _ = sync.Open(release)
@@ -931,7 +931,7 @@ law LiveConcurrentCancellationWorks(tag string) {
 	case option.None:
 		return false
 	}
-	if extractErrorCode(slowReply) == (option.Some{Value: CodeRequestCancelled}) {
+	if extractErrorCode(slowReply) == (option.Some{CodeRequestCancelled}) {
 		gotCancelled = true
 	}
 	SendClient(live, "{\"jsonrpc\":\"2.0\",\"id\":99,\"method\":\"shutdown\"}") catch {

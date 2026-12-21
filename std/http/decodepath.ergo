@@ -18,7 +18,7 @@ func decodePathBody(raw string) string fails BadEscape {
 			b.WriteByte(hexByte(raw[i+1])<<4 | hexByte(raw[i+2]))
 			i = i + 3
 		} else if c == byte('%') {
-			return BadEscape{Raw: raw}
+			return BadEscape{raw}
 		} else {
 			b.WriteByte(c)
 			i = i + 1

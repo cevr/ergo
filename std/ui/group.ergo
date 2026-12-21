@@ -610,7 +610,7 @@ law GroupPendingCountsAndCutBack() {
 	let mut top option.Option[ident] = option.None
 	for e in g.keptList {
 		if e.held && e.tops.Len() > 0 {
-			top = option.Some{Value: e.tops[0].id}
+			top = option.Some{e.tops[0].id}
 		}
 	}
 	let _ = Render(&g, boundaryCutPendingView, boundaryCutArgs{fail: true, arg: 2, arm: 3})

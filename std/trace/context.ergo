@@ -119,7 +119,7 @@ type IDGenerator {
 
 // NewIDGenerator returns a deterministic IDGenerator seeded with seed.
 func NewIDGenerator(seed uint64) IDGenerator {
-	IDGenerator{state: sync.NewRef[uint64](seed)}
+	IDGenerator{sync.NewRef[uint64](seed)}
 }
 
 func splitmix64(x uint64) uint64 {

@@ -94,9 +94,9 @@ func externcResultClass(name string) mir.CArgClass {
 	case "bool":
 		mir.CWord{Width: 1, Signed: false}
 	case "float32":
-		mir.CFloat{Width: 4}
+		mir.CFloat{4}
 	case "float64":
-		mir.CFloat{Width: 8}
+		mir.CFloat{8}
 	case "H", "Option[H]", "c.Chars":
 		mir.CWord{Width: 8, Signed: false}
 	case _:
@@ -146,7 +146,7 @@ law ExternCLowersToACCallByClass() {
 		let wantArgs = []mir.CArgClass{
 			mir.CWord{Width: 1, Signed: true}, mir.CWord{Width: 2, Signed: true}, mir.CWord{Width: 4, Signed: true}, mir.CWord{Width: 8, Signed: true}, mir.CWord{Width: 8, Signed: true},
 			mir.CWord{Width: 1, Signed: false}, mir.CWord{Width: 2, Signed: false}, mir.CWord{Width: 4, Signed: false}, mir.CWord{Width: 8, Signed: false}, mir.CWord{Width: 1, Signed: false},
-			mir.CFloat{Width: 4}, mir.CFloat{Width: 8}, mir.CPtrLen, mir.CPtrLen, mir.CPtrLen, mir.CCString, mir.CWord{Width: 8, Signed: false}, mir.CWord{Width: 8, Signed: false}, mir.COut,
+			mir.CFloat{4}, mir.CFloat{8}, mir.CPtrLen, mir.CPtrLen, mir.CPtrLen, mir.CCString, mir.CWord{Width: 8, Signed: false}, mir.CWord{Width: 8, Signed: false}, mir.COut,
 		}
 		for i, res in results {
 			let f = Func(&pb, at, i, []int{}) catch { case Refused: return false }

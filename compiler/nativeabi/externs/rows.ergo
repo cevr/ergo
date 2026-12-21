@@ -63,7 +63,7 @@ func Parse(text string) []Row fails Malformed {
 			if cols.Len() != 3 {
 				return Malformed{Line: i + 1, Why: "a t row is PATH.NAME, t, the runtime type's kind"}
 			}
-			out = out.Append(Row{Path: path, Name: name, Shape: TRow{Kind: cols[2]}})
+			out = out.Append(Row{Path: path, Name: name, Shape: TRow{cols[2]}})
 		} else {
 			let mut acquire = ""
 			if cols.Len() == 4 && strings.HasPrefix(cols[3], "acquire "+SymbolPrefix) {

@@ -64,7 +64,7 @@ func fieldBounds() []bounds {
 func Parse(text string) Expr fails FieldCount | BadValue | OutOfRange | BadStep | BadRange {
 	let words = strings.Fields(macro(strings.TrimSpace(text)))
 	if words.Len() != 5 {
-		return FieldCount{Got: words.Len()}
+		return FieldCount{words.Len()}
 	}
 	let b = fieldBounds()
 	Expr{

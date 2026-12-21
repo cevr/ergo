@@ -52,36 +52,36 @@ func PathModelOfMachine[S, E, O](
 				case machines.Enter[S] as d:
 					Continue[S, StepObs[S, O, core.Never]]{
 						Next: d.Next,
-						Obs:  StepObs[S, O, core.Never]{Kind: DisEnter, State: option.Some[S]{Value: d.Next}, Outputs: []O{}, Error: option.None, Terminal: false},
+						Obs:  StepObs[S, O, core.Never]{Kind: DisEnter, State: option.Some[S]{d.Next}, Outputs: []O{}, Error: option.None, Terminal: false},
 					}
 				case machines.Stay[S] as d:
 					Continue[S, StepObs[S, O, core.Never]]{
 						Next: d.Next,
-						Obs:  StepObs[S, O, core.Never]{Kind: DisStay, State: option.Some[S]{Value: d.Next}, Outputs: []O{}, Error: option.None, Terminal: false},
+						Obs:  StepObs[S, O, core.Never]{Kind: DisStay, State: option.Some[S]{d.Next}, Outputs: []O{}, Error: option.None, Terminal: false},
 					}
 				case machines.Emit[S, O] as d:
 					Continue[S, StepObs[S, O, core.Never]]{
 						Next: d.Next,
-						Obs:  StepObs[S, O, core.Never]{Kind: DisEmit, State: option.Some[S]{Value: d.Next}, Outputs: []O{d.Output}, Error: option.None, Terminal: false},
+						Obs:  StepObs[S, O, core.Never]{Kind: DisEmit, State: option.Some[S]{d.Next}, Outputs: []O{d.Output}, Error: option.None, Terminal: false},
 					}
 				case machines.Tell[S, O] as d:
 					Continue[S, StepObs[S, O, core.Never]]{
 						Next: d.Next,
-						Obs:  StepObs[S, O, core.Never]{Kind: DisTell, State: option.Some[S]{Value: d.Next}, Outputs: []O{d.Output}, Error: option.None, Terminal: false},
+						Obs:  StepObs[S, O, core.Never]{Kind: DisTell, State: option.Some[S]{d.Next}, Outputs: []O{d.Output}, Error: option.None, Terminal: false},
 					}
 				case machines.Ignore:
 					Continue[S, StepObs[S, O, core.Never]]{
 						Next: s,
-						Obs:  StepObs[S, O, core.Never]{Kind: DisIgnore, State: option.Some[S]{Value: s}, Outputs: []O{}, Error: option.None, Terminal: false},
+						Obs:  StepObs[S, O, core.Never]{Kind: DisIgnore, State: option.Some[S]{s}, Outputs: []O{}, Error: option.None, Terminal: false},
 					}
 				case machines.Reject:
 					Continue[S, StepObs[S, O, core.Never]]{
 						Next: s,
-						Obs:  StepObs[S, O, core.Never]{Kind: DisReject, State: option.Some[S]{Value: s}, Outputs: []O{}, Error: option.None, Terminal: false},
+						Obs:  StepObs[S, O, core.Never]{Kind: DisReject, State: option.Some[S]{s}, Outputs: []O{}, Error: option.None, Terminal: false},
 					}
 				case machines.Done[O] as d:
 					Terminal[StepObs[S, O, core.Never]]{
-						Obs: StepObs[S, O, core.Never]{Kind: DisDone, State: option.None, Outputs: []O{d.Output}, Error: option.None, Terminal: true},
+						StepObs[S, O, core.Never]{Kind: DisDone, State: option.None, Outputs: []O{d.Output}, Error: option.None, Terminal: true},
 					}
 				}
 			},
@@ -103,7 +103,7 @@ func PathModelProjected[S, E, V, O, Err](
 	PathModel[S, E, V, O, Err]{
 		Graph:          ConcreteGraph[S, E, StepObs[V, O, Err]]{Starts: starts, Signals: signals, Step: step},
 		InitialObs:     project,
-		ProjectionName: option.Some[string]{Value: projectionName},
+		ProjectionName: option.Some[string]{projectionName},
 	}
 }
 
@@ -188,15 +188,15 @@ func compareError[Err comparable](expected option.Option[Err], actual option.Opt
 		case option.None:
 			option.None
 		case option.Some:
-			option.Some[DiffField]{Value: DiffErrorTag}
+			option.Some[DiffField]{DiffErrorTag}
 		}
 	case option.Some as exp:
 		match actual {
 		case option.None:
-			option.Some[DiffField]{Value: DiffErrorTag}
+			option.Some[DiffField]{DiffErrorTag}
 		case option.Some as act:
 			if exp.Value != act.Value {
-				return option.Some[DiffField]{Value: DiffErrorPayload}
+				return option.Some[DiffField]{DiffErrorPayload}
 			}
 			option.None
 		}
@@ -205,16 +205,16 @@ func compareError[Err comparable](expected option.Option[Err], actual option.Opt
 
 func compareStepObs[V comparable, O comparable, Err comparable](expected StepObs[V, O, Err], actual StepObs[V, O, Err]) option.Option[DiffField] {
 	if expected.Kind != actual.Kind {
-		return option.Some[DiffField]{Value: DiffDisposition}
+		return option.Some[DiffField]{DiffDisposition}
 	}
 	if expected.Terminal != actual.Terminal {
-		return option.Some[DiffField]{Value: DiffTerminal}
+		return option.Some[DiffField]{DiffTerminal}
 	}
 	if expected.State != actual.State {
-		return option.Some[DiffField]{Value: DiffState}
+		return option.Some[DiffField]{DiffState}
 	}
 	if expected.Outputs != actual.Outputs {
-		return option.Some[DiffField]{Value: DiffOutputs}
+		return option.Some[DiffField]{DiffOutputs}
 	}
 	compareError(expected.Error, actual.Error)
 }
@@ -266,9 +266,9 @@ func runSinglePath[S, E any, V, O, Err comparable, OpenErr, DriveErr](
 			match obs {
 			case InitialRead as ir:
 				if ir.State != expectedInitial {
-					return option.Some[stepDiff[V, O, Err]]{Value: stepDiff[V, O, Err]{
+					return option.Some[stepDiff[V, O, Err]]{stepDiff[V, O, Err]{
 						Field:    DiffInitial,
-						Initial:  option.Some[V]{Value: ir.State},
+						Initial:  option.Some[V]{ir.State},
 						Expected: option.None,
 						Actual:   option.None,
 						EdgeID:   -1,
@@ -276,7 +276,7 @@ func runSinglePath[S, E any, V, O, Err comparable, OpenErr, DriveErr](
 				}
 				option.None
 			case StepResult:
-				option.Some[stepDiff[V, O, Err]]{Value: stepDiff[V, O, Err]{
+				option.Some[stepDiff[V, O, Err]]{stepDiff[V, O, Err]{
 					Field:    DiffInitial,
 					Initial:  option.None,
 					Expected: option.None,
@@ -292,10 +292,10 @@ func runSinglePath[S, E any, V, O, Err comparable, OpenErr, DriveErr](
 			match obs {
 			case InitialRead:
 				recordStepCounts(counts, ec, eID, false)
-				option.Some[stepDiff[V, O, Err]]{Value: stepDiff[V, O, Err]{
+				option.Some[stepDiff[V, O, Err]]{stepDiff[V, O, Err]{
 					Field:    DiffDisposition,
 					Initial:  option.None,
-					Expected: option.Some[StepObs[V, O, Err]]{Value: exp},
+					Expected: option.Some[StepObs[V, O, Err]]{exp},
 					Actual:   option.None,
 					EdgeID:   eID,
 				}}
@@ -306,11 +306,11 @@ func runSinglePath[S, E any, V, O, Err comparable, OpenErr, DriveErr](
 					option.None
 				case option.Some as field:
 					recordStepCounts(counts, ec, eID, false)
-					option.Some[stepDiff[V, O, Err]]{Value: stepDiff[V, O, Err]{
+					option.Some[stepDiff[V, O, Err]]{stepDiff[V, O, Err]{
 						Field:    field.Value,
 						Initial:  option.None,
-						Expected: option.Some[StepObs[V, O, Err]]{Value: exp},
-						Actual:   option.Some[StepObs[V, O, Err]]{Value: sr.Step},
+						Expected: option.Some[StepObs[V, O, Err]]{exp},
+						Actual:   option.Some[StepObs[V, O, Err]]{sr.Step},
 						EdgeID:   eID,
 					}}
 				}
@@ -323,19 +323,19 @@ func runSinglePath[S, E any, V, O, Err comparable, OpenErr, DriveErr](
 		option.None
 	case SessionOpenFailed as f:
 		option.Some[CheckFailure[S, E, V, O, Err, OpenErr, DriveErr]]{
-			Value: OpenFailure[S, E, OpenErr]{StartIndex: startIdx, Start: start, Inputs: inputs, Err: f.Err},
+			OpenFailure[S, E, OpenErr]{StartIndex: startIdx, Start: start, Inputs: inputs, Err: f.Err},
 		}
 	case SessionDriveFailed as f:
 		if f.Step == 0 {
 			counts.Opened = counts.Opened + 1
 		}
 		option.Some[CheckFailure[S, E, V, O, Err, OpenErr, DriveErr]]{
-			Value: DriveFailure[S, E, DriveErr]{StartIndex: startIdx, Start: start, Inputs: inputs, Step: f.Step, Err: f.Err},
+			DriveFailure[S, E, DriveErr]{StartIndex: startIdx, Start: start, Inputs: inputs, Step: f.Step, Err: f.Err},
 		}
 	case SessionMismatch as m:
 		if m.Step == 0 {
 			option.Some[CheckFailure[S, E, V, O, Err, OpenErr, DriveErr]]{
-				Value: InitialMismatch[S, V]{
+				InitialMismatch[S, V]{
 					StartIndex: startIdx,
 					Start:      start,
 					Expected:   expectedInitial,
@@ -350,7 +350,7 @@ func runSinglePath[S, E any, V, O, Err comparable, OpenErr, DriveErr](
 			}
 			let exp = expectedSteps[m.Step-1]
 			option.Some[CheckFailure[S, E, V, O, Err, OpenErr, DriveErr]]{
-				Value: StepMismatch[S, E, V, O, Err]{
+				StepMismatch[S, E, V, O, Err]{
 					StartIndex: startIdx,
 					Start:      start,
 					Inputs:     prefix,
@@ -403,7 +403,7 @@ func CheckPlanPaths[S, E any, V, O, Err comparable, OpenErr, DriveErr](
 	match opened {
 	case option.None:
 		return CheckResult[S, E, V, O, Err, OpenErr, DriveErr]{
-			Verdict:        CampaignIncomplete{Stop: plan.Stop},
+			Verdict:        CampaignIncomplete{plan.Stop},
 			Promise:        ExhaustiveScope,
 			Scope:          plan.Scope,
 			ProjectionName: model.ProjectionName,
@@ -428,7 +428,7 @@ func CheckPlanPaths[S, E any, V, O, Err comparable, OpenErr, DriveErr](
 				case option.None:
 				case option.Some as fail:
 					return CheckResult[S, E, V, O, Err, OpenErr, DriveErr]{
-						Verdict:        CampaignRefuted[S, E, V, O, Err, OpenErr, DriveErr]{Failure: fail.Value},
+						Verdict:        CampaignRefuted[S, E, V, O, Err, OpenErr, DriveErr]{fail.Value},
 						Promise:        ExhaustiveScope,
 						Scope:          plan.Scope,
 						ProjectionName: model.ProjectionName,
@@ -485,7 +485,7 @@ func CheckSelectedPaths[S, E wire, V, O, Err comparable, OpenErr, DriveErr](
 	match SelectedCases(plan) {
 	case option.None:
 		return CheckResult[S, E, V, O, Err, OpenErr, DriveErr]{
-			Verdict:        CampaignIncomplete{Stop: plan.Stop},
+			Verdict:        CampaignIncomplete{plan.Stop},
 			Promise:        plan.Promise,
 			Scope:          scope,
 			ProjectionName: model.ProjectionName,
@@ -504,7 +504,7 @@ func CheckSelectedPaths[S, E wire, V, O, Err comparable, OpenErr, DriveErr](
 			case option.None:
 			case option.Some as fail:
 				return CheckResult[S, E, V, O, Err, OpenErr, DriveErr]{
-					Verdict:        CampaignRefuted[S, E, V, O, Err, OpenErr, DriveErr]{Failure: fail.Value},
+					Verdict:        CampaignRefuted[S, E, V, O, Err, OpenErr, DriveErr]{fail.Value},
 					Promise:        plan.Promise,
 					Scope:          scope,
 					ProjectionName: model.ProjectionName,
@@ -546,11 +546,11 @@ func ReplayPath[S, E any, V, O, Err comparable, OpenErr, DriveErr](
 	let mut expSteps = []StepObs[V, O, Err]{}
 	for i in 0..inputs.Len() {
 		if ended {
-			return ReplayAfterTerminal{Step: i + 1}
+			return ReplayAfterTerminal{i + 1}
 		}
 		match model.Graph.Step(cur, inputs[i]) {
 		case Disabled:
-			return ReplayDisabledStep{Step: i + 1}
+			return ReplayDisabledStep{i + 1}
 		case Continue as c:
 			expSteps = expSteps.Append(c.Obs)
 			cur = c.Next
@@ -563,9 +563,9 @@ func ReplayPath[S, E any, V, O, Err comparable, OpenErr, DriveErr](
 	let mut ec = edgeCounters{checked: []int{}, matched: []int{}}
 	match runSinglePath(startIdx, start, inputs, expInit, expSteps, []int{}, open, &counts, &ec) {
 	case option.None:
-		ReplayMatched{Steps: inputs.Len()}
+		ReplayMatched{inputs.Len()}
 	case option.Some as fail:
-		ReplayFailed[S, E, V, O, Err, OpenErr, DriveErr]{Failure: fail.Value}
+		ReplayFailed[S, E, V, O, Err, OpenErr, DriveErr]{fail.Value}
 	}
 }
 
@@ -593,9 +593,9 @@ func Read(s cpSess) Observed[int, int, cpErr] fails cpDriveErr {
 	let cur = s.state.Get()
 	match s.bug {
 	case cpBadInitial:
-		InitialRead[int]{State: cur.Val + 77}
+		InitialRead[int]{cur.Val + 77}
 	case _:
-		InitialRead[int]{State: cur.Val}
+		InitialRead[int]{cur.Val}
 	}
 }
 
@@ -614,9 +614,9 @@ func Apply(s cpSess, e cpEvent) Observed[int, int, cpErr] fails cpDriveErr {
 			}
 		case _:
 		}
-		StepResult[int, int, cpErr]{Step: StepObs[int, int, cpErr]{
+		StepResult[int, int, cpErr]{StepObs[int, int, cpErr]{
 			Kind:     DisEmit,
-			State:    option.Some[int]{Value: next.Val},
+			State:    option.Some[int]{next.Val},
 			Outputs:  outs,
 			Error:    option.None,
 			Terminal: false,
@@ -624,28 +624,28 @@ func Apply(s cpSess, e cpEvent) Observed[int, int, cpErr] fails cpDriveErr {
 	case cpBad as b:
 		let errVal = match s.bug {
 		case cpWrongErrPayload:
-			cpDenied{Code: b.Code + 100}
+			cpDenied{b.Code + 100}
 		case _:
-			cpDenied{Code: b.Code}
+			cpDenied{b.Code}
 		}
-		StepResult[int, int, cpErr]{Step: StepObs[int, int, cpErr]{
+		StepResult[int, int, cpErr]{StepObs[int, int, cpErr]{
 			Kind:     DisReject,
-			State:    option.Some[int]{Value: cur.Val},
+			State:    option.Some[int]{cur.Val},
 			Outputs:  []int{},
-			Error:    option.Some[cpErr]{Value: errVal},
+			Error:    option.Some[cpErr]{errVal},
 			Terminal: false,
 		}}
 	case cpNoop:
-		StepResult[int, int, cpErr]{Step: StepObs[int, int, cpErr]{
+		StepResult[int, int, cpErr]{StepObs[int, int, cpErr]{
 			Kind:     DisIgnore,
-			State:    option.Some[int]{Value: cur.Val},
+			State:    option.Some[int]{cur.Val},
 			Outputs:  []int{},
 			Error:    option.None,
 			Terminal: false,
 		}}
 	case cpFinish:
 		s.state.Set(cpState{Val: cur.Val, Closed: true})
-		StepResult[int, int, cpErr]{Step: StepObs[int, int, cpErr]{
+		StepResult[int, int, cpErr]{StepObs[int, int, cpErr]{
 			Kind:     DisDone,
 			State:    option.None,
 			Outputs:  []int{cur.Val},
@@ -673,7 +673,7 @@ func cpModel(initVal int, signals []cpEvent) PathModel[cpState, cpEvent, int, in
 					Next: next,
 					Obs:  StepObs[int, int, cpErr]{
 						Kind:     DisEmit,
-						State:    option.Some[int]{Value: next.Val},
+						State:    option.Some[int]{next.Val},
 						Outputs:  []int{next.Val},
 						Error:    option.None,
 						Terminal: false,
@@ -684,9 +684,9 @@ func cpModel(initVal int, signals []cpEvent) PathModel[cpState, cpEvent, int, in
 					Next: s,
 					Obs:  StepObs[int, int, cpErr]{
 						Kind:     DisReject,
-						State:    option.Some[int]{Value: s.Val},
+						State:    option.Some[int]{s.Val},
 						Outputs:  []int{},
-						Error:    option.Some[cpErr]{Value: cpDenied{Code: b.Code}},
+						Error:    option.Some[cpErr]{cpDenied{b.Code}},
 						Terminal: false,
 					},
 				}
@@ -695,7 +695,7 @@ func cpModel(initVal int, signals []cpEvent) PathModel[cpState, cpEvent, int, in
 					Next: s,
 					Obs:  StepObs[int, int, cpErr]{
 						Kind:     DisIgnore,
-						State:    option.Some[int]{Value: s.Val},
+						State:    option.Some[int]{s.Val},
 						Outputs:  []int{},
 						Error:    option.None,
 						Terminal: false,
@@ -703,7 +703,7 @@ func cpModel(initVal int, signals []cpEvent) PathModel[cpState, cpEvent, int, in
 				}
 			case cpFinish:
 				Terminal[StepObs[int, int, cpErr]]{
-					Obs: StepObs[int, int, cpErr]{
+					StepObs[int, int, cpErr]{
 						Kind:     DisDone,
 						State:    option.None,
 						Outputs:  []int{s.Val},
@@ -734,13 +734,13 @@ law CheckPathsObservesPrefixes() {
 	assert gen.Report(gen.Check(gen.Defaults(), func() bool fails gen.Rejected needs gen.Draws {
 		let initVal = gen.Named("initVal", showInt, func() int needs gen.Draws { gen.IntIn(0, 3) })
 		let badCode = gen.Named("badCode", showInt, func() int needs gen.Draws { gen.IntIn(1, 5) })
-		let sigs = []cpEvent{cpAdd{N: 1}, cpBad{Code: badCode}, cpNoop, cpFinish}
+		let sigs = []cpEvent{cpAdd{1}, cpBad{badCode}, cpNoop, cpFinish}
 		let model = cpModel(initVal, sigs)
 		let big = PathBounds{MaxStates: 64, MaxEdges: 256, MaxPaths: 256, MaxSteps: 1024, MaxWork: 200000, MaxBytes: 1048576}
 
 		let okOpen = sync.NewRef(0)
 		let okRel = sync.NewRef(0)
-		let passRes = CheckPaths(model, ToDepth{Depth: 2}, big, cpOpenWith(cpNoBug, okOpen, okRel))
+		let passRes = CheckPaths(model, ToDepth{2}, big, cpOpenWith(cpNoBug, okOpen, okRel))
 		match passRes.Verdict {
 		case CampaignPassed:
 		case _:
@@ -752,7 +752,7 @@ law CheckPathsObservesPrefixes() {
 
 		let capOpen = sync.NewRef(0)
 		let capRel = sync.NewRef(0)
-		let capRes = CheckPaths(model, ToDepth{Depth: 2}, PathBounds{MaxStates: 64, MaxEdges: 256, MaxPaths: 2, MaxSteps: 1024, MaxWork: 200000, MaxBytes: 1048576}, cpOpenWith(cpNoBug, capOpen, capRel))
+		let capRes = CheckPaths(model, ToDepth{2}, PathBounds{MaxStates: 64, MaxEdges: 256, MaxPaths: 2, MaxSteps: 1024, MaxWork: 200000, MaxBytes: 1048576}, cpOpenWith(cpNoBug, capOpen, capRel))
 		match capRes.Verdict {
 		case CampaignIncomplete:
 		case _:
@@ -764,7 +764,7 @@ law CheckPathsObservesPrefixes() {
 
 		let payOpen = sync.NewRef(0)
 		let payRel = sync.NewRef(0)
-		let payRes = CheckPaths(model, ToDepth{Depth: 2}, big, cpOpenWith(cpWrongErrPayload, payOpen, payRel))
+		let payRes = CheckPaths(model, ToDepth{2}, big, cpOpenWith(cpWrongErrPayload, payOpen, payRel))
 		let payFailOK = match payRes.Verdict {
 		case CampaignRefuted as ref:
 			match ref.Failure {
@@ -796,7 +796,7 @@ law CheckPathsObservesPrefixes() {
 
 		let maskOpen = sync.NewRef(0)
 		let maskRel = sync.NewRef(0)
-		let maskRes = ReplayPath(model, 0, model.Graph.Starts[0], []cpEvent{cpAdd{N: 1}, cpAdd{N: 1}}, cpOpenWith(cpMaskedStep1, maskOpen, maskRel))
+		let maskRes = ReplayPath(model, 0, model.Graph.Starts[0], []cpEvent{cpAdd{1}, cpAdd{1}}, cpOpenWith(cpMaskedStep1, maskOpen, maskRel))
 		let maskOK = match maskRes {
 		case ReplayFailed as rf:
 			match rf.Failure {

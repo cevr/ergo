@@ -76,7 +76,7 @@ func hubCheckFailures(st SpecTable, tp TypePool, sid uint32, opName string) fail
 		let pr = tp.PrintText[ftid]
 		for j in 0..seenNames.Len() {
 			if seenNames[j] == nm {
-				return GenError{Reason: opName + ": the failures " + seenPrints[j] + " and " + pr + " have one name, " + nm + ", which is a failure's variant in the hub and its JSON tag; rename one"}
+				return GenError{opName + ": the failures " + seenPrints[j] + " and " + pr + " have one name, " + nm + ", which is a failure's variant in the hub and its JSON tag; rename one"}
 			}
 		}
 		seenNames = seenNames.Append(nm)
@@ -87,7 +87,7 @@ func hubCheckFailures(st SpecTable, tp TypePool, sid uint32, opName string) fail
 func claimHubName(opName string, ownerNames mut []string, ownerWhats mut []string, name string, what string) fails GenError {
 	for j in 0..(*ownerNames).Len() {
 		if (*ownerNames)[j] == name {
-			return GenError{Reason: opName + ": " + (*ownerWhats)[j] + " and " + what + " are both named " + name + " in the hub; rename one"}
+			return GenError{opName + ": " + (*ownerWhats)[j] + " and " + what + " are both named " + name + " in the hub; rename one"}
 		}
 	}
 	*ownerNames = (*ownerNames).Append(name)
@@ -115,11 +115,11 @@ func hubCheckNames(st SpecTable, ot OpTable, ft FieldTable, tp TypePool, sid uin
 		for pi in pSt..pEn {
 			let pn = ft.Name[pi]
 			if isHubLocal(pn) {
-				return GenError{Reason: opName + "." + on + ": the parameter name " + pn + " is one the hub uses for a local; rename it"}
+				return GenError{opName + "." + on + ": the parameter name " + pn + " is one the hub uses for a local; rename it"}
 			}
 			for impN in impNames {
 				if pn == impN {
-					return GenError{Reason: opName + "." + on + ": the parameter name " + pn + " is the package " + impN + " the hub imports; rename it"}
+					return GenError{opName + "." + on + ": the parameter name " + pn + " is the package " + impN + " the hub imports; rename it"}
 				}
 			}
 		}
@@ -154,7 +154,7 @@ func opCoversAllFailures(st SpecTable, ot OpTable, tp TypePool, sid uint32, oi i
 func hubExpr(tp TypePool, ft FieldTable, pkgPath string, tid uint32, impPaths mut []string, impNames mut []string) string fails GenError {
 	let k = tp.Kind[tid]
 	if k == TypeInvalid {
-		return GenError{Reason: "the type " + tp.PrintText[tid] + " has no form the hub can write"}
+		return GenError{"the type " + tp.PrintText[tid] + " has no form the hub can write"}
 	}
 	TupleExpr(tp, ft, pkgPath, tid, impPaths, impNames)
 }

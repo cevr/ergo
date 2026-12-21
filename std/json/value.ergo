@@ -57,7 +57,7 @@ func Omit(v Value, key string) Value {
 				members = members.Append(m)
 			}
 		}
-		Object{Members: members}
+		Object{members}
 	case Null, Boolean, Num, Str, Array:
 		v
 	}
@@ -98,7 +98,7 @@ law OmitDropsOnlyTheKey(d doc, pick int) {
 }
 
 // IntNumber is n's number.
-func IntNumber(n int64) Num { Num{text: strconv.FormatInt(n, 10)} }
+func IntNumber(n int64) Num { Num{strconv.FormatInt(n, 10)} }
 
 // ParseNum is the number text spells; text must be one JSON number. With
 // Wire it is Num's by-name pair, so only a valid spelling makes a Num; the
@@ -107,7 +107,7 @@ func ParseNum(text string) Num fails Malformed {
 	// A number spelled exactly, as every decode reads one, needs no
 	// Cursor (JVD-DIRECT): the grammar alone decides.
 	if isNumber(text) {
-		return Num{text: text}
+		return Num{text}
 	}
 	try parseNumOpened(text)
 }
@@ -129,7 +129,7 @@ func parseNumOpened(text string) Num fails Malformed {
 	case _:
 		return Malformed{Offset: 0, Reason: "not a number"}
 	}
-	Num{text: s}
+	Num{s}
 }
 
 // numPieces are what a number text is made of: every part of the

@@ -204,7 +204,7 @@ func BuildAssemblePlan(
 	let mut rt = []FileSpec{}
 	for f in runtime {
 		if !strings.HasPrefix(f.Path, "ergo/") {
-			return GoCmdError{Message: "gocmd: the runtime file \(f.Path) is not under ergo/"}
+			return GoCmdError{"gocmd: the runtime file \(f.Path) is not under ergo/"}
 		}
 		rt = rt.Append(FileSpec{Path: strings.TrimPrefix(f.Path, "ergo/"), Data: f.Data})
 	}
@@ -226,13 +226,13 @@ func BuildAssemblePlan(
 	for p in pkgs {
 		let rel = filepath.Rel(m.Root, p.Dir) catch {
 		case filepath.NotRelative:
-			return GoCmdError{Message: "package \(p.Dir) outside module \(m.Root)"}
+			return GoCmdError{"package \(p.Dir) outside module \(m.Root)"}
 		}
 		ergoAt = ergoAt.Put(slashClean(rel), p)
 	}
 	let mut mod = if l.Modfile != "" { userModRaw } else { m.GoMod }
 	if Requires(mod, RuntimeModule) {
-		return GoCmdError{Message: "go.mod names \(RuntimeModule), Ergo's runtime, which ergo go supplies itself: remove its require and replace lines"}
+		return GoCmdError{"go.mod names \(RuntimeModule), Ergo's runtime, which ergo go supplies itself: remove its require and replace lines"}
 	}
 	let mut goLine = Directive(mod, "go")
 	if goLine == "" {
@@ -251,7 +251,7 @@ func BuildAssemblePlan(
 		let d = PackageDir(f.Path)
 		let rel = if d != "." { strings.TrimPrefix(f.Path, d+"/") } else { f.Path }
 		let cur = match byDir.Get(d) {
-		case option.Some{Value: xs}:
+		case option.Some{xs}:
 			xs
 		case option.None:
 			[]FileSpec{}
@@ -267,16 +267,16 @@ func BuildAssemblePlan(
 	let mut genMods = []string{}
 	for d in dirs {
 		let (p, isErgo) = match ergoAt.Get(d) {
-		case option.Some{Value: ep}:
+		case option.Some{ep}:
 			(ep, true)
 		case option.None:
 			(ErgoPackage{ImportPath: "", Dir: "", Name: ""}, false)
 		}
 		if !isErgo && d != GenDir && !strings.HasPrefix(d, GenDir+"/") {
-			return GoCmdError{Message: "gocmd: the lowering wrote the Go package \(d), neither an Ergo package of the module nor below \(GenDir)"}
+			return GoCmdError{"gocmd: the lowering wrote the Go package \(d), neither an Ergo package of the module nor below \(GenDir)"}
 		}
 		let dirFiles = match byDir.Get(d) {
-		case option.Some{Value: xs}:
+		case option.Some{xs}:
 			xs
 		case option.None:
 			[]FileSpec{}
@@ -310,7 +310,7 @@ func BuildAssemblePlan(
 			let targetName = if f.Path == p.Name+".go" { DeclFile } else { f.Path }
 			let target = filepath.Join([]string{pkg.Dir, targetName})
 			if replace.Get(target) != option.None {
-				return GoCmdError{Message: "-overlay names \(target), which ergo writes for the Go package \(pkg.ImportPath)"}
+				return GoCmdError{"-overlay names \(target), which ergo writes for the Go package \(pkg.ImportPath)"}
 			}
 			replace = replace.Put(target, filepath.Join([]string{dir, f.Path}))
 		}
@@ -321,7 +321,7 @@ func BuildAssemblePlan(
 		}
 		let joined = JoinQuoted(pkgArgs) catch {
 		case GoCmdError as e:
-			return GoCmdError{Message: "-gcflags for \(pkg.ImportPath): \(e.Message)"}
+			return GoCmdError{"-gcflags for \(pkg.ImportPath): \(e.Message)"}
 		}
 		gcflags = gcflags.Append("-gcflags=\(pkg.ImportPath)=\(joined)")
 	}
@@ -369,14 +369,14 @@ func ValidatePackageFiles(dir string, importPath string, pkgName string, files [
 		return false
 	}
 	if !isGoIdentifier(pkgName) || pkgName == "main" {
-		return GoCmdError{Message: "\(dir): an Ergo package's folder name is its Go package name, and \(strconv.Quote(pkgName)) is not one: rename the folder"}
+		return GoCmdError{"\(dir): an Ergo package's folder name is its Go package name, and \(strconv.Quote(pkgName)) is not one: rename the folder"}
 	}
 	for gf in goFiles {
 		let declPkg = extractGoPackageClause(gf.Data)
 		if strings.HasSuffix(gf.Path, "_test.go") && declPkg == pkgName+"_test" {
 			continue
 		}
-		return GoCmdError{Message: "\(dir): package \(importPath) holds both .ergo files (\(strings.Join(ergoFiles, ", "))) and the Go file \(gf.Path): one package is one language (owner q296); move the Go into another package, or the Ergo out (SPLIT-OUT)"}
+		return GoCmdError{"\(dir): package \(importPath) holds both .ergo files (\(strings.Join(ergoFiles, ", "))) and the Go file \(gf.Path): one package is one language (owner q296); move the Go into another package, or the Ergo out (SPLIT-OUT)"}
 	}
 	true
 }
@@ -401,15 +401,15 @@ func parseOverlayJSON(path string, raw string) Map[string, string] fails GoCmdEr
 	let codec = json.Codec[json.Value]{MaxBytes: 0, MaxDepth: 0}
 	let root = json.Decode(codec, raw) catch {
 	case json.Malformed as e:
-		return GoCmdError{Message: "-overlay \(path): \(e.Reason)"}
+		return GoCmdError{"-overlay \(path): \(e.Reason)"}
 	case _:
-		return GoCmdError{Message: "-overlay \(path): invalid json"}
+		return GoCmdError{"-overlay \(path): invalid json"}
 	}
 	let obj = match root {
 	case json.Object as o:
 		o
 	case _:
-		return GoCmdError{Message: "-overlay \(path): must be object"}
+		return GoCmdError{"-overlay \(path): must be object"}
 	}
 	let mut out = Map[string, string]{}
 	for m in obj.Members {
@@ -421,11 +421,11 @@ func parseOverlayJSON(path string, raw string) Map[string, string] fails GoCmdEr
 					case json.Str as s:
 						out = out.Put(rm.Key, s.Value)
 					case _:
-						return GoCmdError{Message: "-overlay \(path): replace target must be string"}
+						return GoCmdError{"-overlay \(path): replace target must be string"}
 					}
 				}
 			case _:
-				return GoCmdError{Message: "-overlay \(path): Replace must be object"}
+				return GoCmdError{"-overlay \(path): Replace must be object"}
 			}
 		}
 	}
@@ -445,7 +445,7 @@ func encodeOverlayJSON(replace Map[string, string]) string {
 	for k in keys {
 		t.Key(k)
 		match replace.Get(k) {
-		case option.Some{Value: v}:
+		case option.Some{v}:
 			t.String(v)
 		case option.None:
 			t.String("")

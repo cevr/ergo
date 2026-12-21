@@ -25,7 +25,7 @@ func Complete[T](d Deferred[T], v T) bool {
 	let first = Modify(d.value, func(o option.Option[T]) (bool, option.Option[T]) {
 		match o {
 		case option.None:
-			(true, option.Some[T]{Value: v})
+			(true, option.Some[T]{v})
 		case option.Some[T]:
 			(false, o)
 		}
@@ -60,7 +60,7 @@ law DeferredSetsOnce(a int, b int) {
 	let empty = Peek(d) == option.None
 	let first = Complete(d, a)
 	let second = Complete(d, b)
-	empty && first && !second && Wait(d) == a && Peek(d) == option.Some[int]{Value: a}
+	empty && first && !second && Wait(d) == a && Peek(d) == option.Some[int]{a}
 }
 
 // WaitSeesTheValue: tasks that wait on a Deferred before it completes get

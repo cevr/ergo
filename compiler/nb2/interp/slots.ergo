@@ -162,7 +162,7 @@ func slotsExtern(m mut Machine, name string, args []V) V fails Defect {
 	}
 	let c = args[0].N - 1
 	if c < 0 || c >= m.cells.Len() || m.cells[c].Box.Get(slotsMetaKey) == option.None {
-		return Defect{Msg: "nb2 interp: \(name) of no slots cell"}
+		return Defect{"nb2 interp: \(name) of no slots cell"}
 	}
 	let vals = xsOf(m.cells[c])
 	let capTys = slotsCapTys(m.cells[c])
@@ -189,7 +189,7 @@ func slotsExtern(m mut Machine, name string, args []V) V fails Defect {
 		let desc = args[1].N
 		let slot = args[2].N
 		if slot < 0 || slot >= vals.Len() {
-			return Defect{Msg: "panic: ui: GroupArgs slot out of range"}
+			return Defect{"panic: ui: GroupArgs slot out of range"}
 		}
 		slotsStore(m, c, slotsSetV(vals, slot, args[3]), slotsSetI(capTys, slot, desc), slotsWithout(free, slot))
 		return unit()
@@ -224,7 +224,7 @@ func slotsExtern(m mut Machine, name string, args []V) V fails Defect {
 	if name == "ergo_slots_held" {
 		return IntV(vals.Len() - free.Len())
 	}
-	Defect{Msg: "nb2 interp: no slots operation " + name}
+	Defect{"nb2 interp: no slots operation " + name}
 }
 
 // rcKindSlots is a slots handle's cell. Its number is its own among
@@ -249,7 +249,7 @@ func slotsExternRC(h mut rcHeap, name string, args []rv) rv fails Defect {
 	}
 	let id = args[0].cell
 	if id <= 0 || id >= h.cells.Len() || !checkCellLive(h, id, name) || h.cells[id].kind != rcKindSlots {
-		return Defect{Msg: "nb2 interp: \(name) of no slots cell"}
+		return Defect{"nb2 interp: \(name) of no slots cell"}
 	}
 	let c = h.cells[id]
 	if name == "ergo_slots_put" {
@@ -275,7 +275,7 @@ func slotsExternRC(h mut rcHeap, name string, args []rv) rv fails Defect {
 		let desc = args[1].n
 		let slot = args[2].n
 		if slot < 0 || slot >= c.elems.Len() {
-			return Defect{Msg: "panic: ui: GroupArgs slot out of range"}
+			return Defect{"panic: ui: GroupArgs slot out of range"}
 		}
 		let v = dupVal(h, desc, args[3], name)
 		let oldTy = c.capTys[slot]
@@ -316,7 +316,7 @@ func slotsExternRC(h mut rcHeap, name string, args []rv) rv fails Defect {
 	if name == "ergo_slots_held" {
 		return rvInt(c.elems.Len() - c.entries.Len())
 	}
-	Defect{Msg: "nb2 interp: no slots operation " + name}
+	Defect{"nb2 interp: no slots operation " + name}
 }
 
 // slotsProgram is Main() counting 31 checks on one slots handle:

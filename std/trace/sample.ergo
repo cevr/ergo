@@ -35,7 +35,7 @@ func KeepNonOK() SampleRule { RuleKeepNonOK }
 
 // KeepSlow returns a SampleRule that keeps every event with Duration >=
 // threshold.
-func KeepSlow(threshold duration) SampleRule { RuleKeepSlow{Threshold: threshold} }
+func KeepSlow(threshold duration) SampleRule { RuleKeepSlow{threshold} }
 
 // KeepFieldEquals returns a SampleRule that keeps every event carrying a
 // top-level field key whose textual value equals val.
@@ -44,25 +44,25 @@ func KeepFieldEquals(key string, val string) SampleRule {
 }
 
 // KeepTag returns a SampleRule that keeps every event carrying tag.
-func KeepTag(tag string) SampleRule { RuleKeepTag{Tag: tag} }
+func KeepTag(tag string) SampleRule { RuleKeepTag{tag} }
 
 // SampleTraceID returns a deterministic trace-coherent sampling rule parameterized
 // in basis points (0..10000, where 100 = 1% and 10000 = 100%). Every span sharing
 // the same TraceID yields the exact same keep/drop decision.
 func SampleTraceID(basisPoints int) SampleRule {
-	RuleSampleTraceID{BasisPoints: basisPoints}
+	RuleSampleTraceID{basisPoints}
 }
 
 // AnyOf returns a SampleRule that keeps an event if any rule in rules keeps it
 // (empty rules evaluates to false).
-func AnyOf(rules []SampleRule) SampleRule { RuleAnyOf{Rules: rules} }
+func AnyOf(rules []SampleRule) SampleRule { RuleAnyOf{rules} }
 
 // AllOf returns a SampleRule that keeps an event only if every rule in rules
 // keeps it (empty rules evaluates to true).
-func AllOf(rules []SampleRule) SampleRule { RuleAllOf{Rules: rules} }
+func AllOf(rules []SampleRule) SampleRule { RuleAllOf{rules} }
 
 // Not returns a SampleRule that inverts the decision of rule.
-func Not(rule SampleRule) SampleRule { RuleNot{Inner: []SampleRule{rule}} }
+func Not(rule SampleRule) SampleRule { RuleNot{[]SampleRule{rule}} }
 
 func hashTraceID(traceID string) uint64 {
 	let mut h uint64 = 14695981039346656037
@@ -92,7 +92,7 @@ func Evaluate(rule SampleRule, e WideEvent) bool {
 	case RuleKeepSlow as r:
 		e.Duration >= r.Threshold
 	case RuleKeepFieldEquals as r:
-		FieldText(e, r.Key) == option.Some[string]{Value: r.Value}
+		FieldText(e, r.Key) == option.Some[string]{r.Value}
 	case RuleKeepTag as r:
 		HasTag(e, r.Tag)
 	case RuleSampleTraceID as r:
@@ -184,7 +184,7 @@ func parseSampleRateBP(raw string) option.Option[int] {
 	let n = bs.Len()
 	let mut i = 0
 	if bs[0] == byte('-') {
-		return option.Some[int]{Value: 0}
+		return option.Some[int]{0}
 	}
 	if bs[0] == byte('+') {
 		i = 1
@@ -228,11 +228,11 @@ func parseSampleRateBP(raw string) option.Option[int] {
 	}
 	let bp = intPart*10000 + fracPart
 	if bp < 0 {
-		option.Some[int]{Value: 0}
+		option.Some[int]{0}
 	} else if bp > 10000 {
-		option.Some[int]{Value: 10000}
+		option.Some[int]{10000}
 	} else {
-		option.Some[int]{Value: bp}
+		option.Some[int]{bp}
 	}
 }
 
@@ -272,7 +272,7 @@ func SamplingRuleFromEnv() option.Option[SampleRule] needs os.Process {
 		}
 	case option.None:
 	}
-	option.Some[SampleRule]{Value: AnyOf(rules)}
+	option.Some[SampleRule]{AnyOf(rules)}
 }
 
 // FromEnv reads ERGO_OBSERVE and optional tail-sampling variables
@@ -364,7 +364,7 @@ law TraceIDSamplingIsCoherentAcrossSpans(seed uint64, bpRaw int) {
 	let rec = NewRecorder()
 	let sink = TailSampledSink(rec, SampleTraceID(bp))
 	let parentEv = makeSampleEvent(tid, rootSpan, option.None, 10ms, OutcomeOK)
-	let childEv = makeSampleEvent(tid, childSpan, option.Some[string]{Value: rootSpan}, 3ms, OutcomeOK)
+	let childEv = makeSampleEvent(tid, childSpan, option.Some[string]{rootSpan}, 3ms, OutcomeOK)
 	sink.Emit(childEv)
 	sink.Emit(parentEv)
 	let count = rec.Events().Len()

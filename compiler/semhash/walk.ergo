@@ -133,7 +133,7 @@ func pnode(w walker, n dense.ID[syntax.Node]) dense.ID[store.PNode] { bind.PNode
 
 func opt(w mut walker, o dense.Opt[syntax.Node]) {
 	match dense.Unpack(o) {
-	case option.Some{Value: n}:
+	case option.Some{n}:
 		tag(w, byte('1'))
 		enc(w, n)
 	case option.None:
@@ -299,7 +299,7 @@ func ident(w mut walker, n dense.ID[syntax.Node]) {
 		imported(w, at, path, text)
 	case bind.Outside:
 		match importNamed(*w, text) {
-		case option.Some{Value: path}:
+		case option.Some{path}:
 			importName(w, at, path)
 		case option.None:
 			tag(w, byte('O'))
@@ -494,7 +494,7 @@ func enc(w mut walker, n dense.ID[syntax.Node]) {
 		enc(w, v.X)
 	case syntax.SelectorExpr as v:
 		match qualifier(*w, v.X) {
-		case option.Some{Value: path}:
+		case option.Some{path}:
 			imported(w, syntax.NodePos(w.files[w.f].Parsed, n), path, tokText(w.files[w.f].Parsed, syntax.NameOf(w.files[w.f].Parsed.Tree, v.Sel).Tok))
 		case option.None:
 			enc(w, v.X)

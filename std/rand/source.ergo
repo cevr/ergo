@@ -38,7 +38,7 @@ extern go github.com/cevr/ergo/runtime/v1/rand.Stream type Stream {
 type PCG { src Stream } implements Random
 
 // Seeded is the PCG provider of seed.
-func Seeded(seed uint64) PCG { PCG{src: newStream(seed)} }
+func Seeded(seed uint64) PCG { PCG{newStream(seed)} }
 
 // seeded is the context Random's laws run PCG under (types.md, Laws 10).
 let seeded = context { Random: Seeded(1) }
@@ -94,10 +94,10 @@ type hostOnly {}
 // NewHost is the host's Random provider. It needs Ambient: only code whose
 // row holds the authority to choose the host makes one (docs/spec/
 // stdlib.md, Host packages).
-func NewHost() Host needs os.Ambient { Host{live: hostOnly} }
+func NewHost() Host needs os.Ambient { Host{hostOnly} }
 
 // testRandom reads the host's random stream, not a seeded substitute.
-func testRandom() Host needs os.TestAmbient { Host{live: hostOnly} }
+func testRandom() Host needs os.TestAmbient { Host{hostOnly} }
 
 let onTestRandom = context needs os.TestAmbient { Random: testRandom() }
 

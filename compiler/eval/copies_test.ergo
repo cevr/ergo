@@ -230,7 +230,7 @@ type evalCopyHost { allocs testing.Allocs } implements evalCopies
 // newEvalCopyHost is the provider, made under the test's ambient, which is
 // the only maker of a counter (std testing.NewAllocCounter).
 func newEvalCopyHost() evalCopyHost needs os.TestAmbient {
-	evalCopyHost{allocs: testing.NewAllocCounter()}
+	evalCopyHost{testing.NewAllocCounter()}
 }
 
 // perRun is evalCopies' count of the heap allocations of one call of f.

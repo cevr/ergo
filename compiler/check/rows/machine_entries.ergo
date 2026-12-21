@@ -56,12 +56,12 @@ func machineEntries(env rowEnv, s store.Store, k expr.Pkg, bodyCap uint32) []dia
 					continue
 				}
 				match stepMismatch(env, s, k, f, me, names) {
-				case option.Some{Value: d}:
+				case option.Some{d}:
 					out = out.Append(d)
 				case option.None:
 				}
 				match machineEntriesShape(s, k, f, me, names) {
-				case option.Some{Value: d}:
+				case option.Some{d}:
 					out = out.Append(d)
 				case option.None:
 				}
@@ -90,7 +90,7 @@ func machineEntries(env rowEnv, s store.Store, k expr.Pkg, bodyCap uint32) []dia
 // me is, "" when me is in none.
 func machineEntriesName(k expr.Pkg, f int, me syntax.MachineEntry) string {
 	match machineEntriesDecl(k, f, me) {
-	case option.Some{Value: d}:
+	case option.Some{d}:
 		d.name
 	case option.None:
 		""
@@ -104,13 +104,13 @@ type machineEntriesOf { name string, mt syntax.MachineType }
 func machineEntriesDecl(k expr.Pkg, f int, me syntax.MachineEntry) option.Option[machineEntriesOf] {
 	let p = k.Parsed[f]
 	match dense.Unpack(bind.ParentOf(k.Ps, bind.PNodeOf(k.Ps, f, me.Value))) {
-	case option.Some{Value: up}:
+	case option.Some{up}:
 		match dense.Unpack(bind.ParentOf(k.Ps, up)) {
-		case option.Some{Value: g}:
+		case option.Some{g}:
 			let (_, row) = bind.RowOf(k.Ps, g)
 			match syntax.ViewOf(p.Tree, syntax.NodeAt(p.Tree, row)) {
 			case syntax.MachineType as m:
-				option.Some{Value: machineEntriesOf{name: declName(p, k.Ps, f, g), mt: m}}
+				option.Some{machineEntriesOf{name: declName(p, k.Ps, f, g), mt: m}}
 			case _:
 				option.None
 			}
@@ -170,7 +170,7 @@ func machineEntriesType(s store.Store, k expr.Pkg, f int, x dense.ID[syntax.Node
 		return option.None
 	}
 	if store.KindOfType(s, res) == store.KSig && machineEntriesClosed(s, res) {
-		return option.Some{Value: res}
+		return option.Some{res}
 	}
 	option.None
 }
@@ -203,13 +203,13 @@ func machineEntriesShape(s store.Store, k expr.Pkg, f int, me syntax.MachineEntr
 		return option.None
 	}
 	let decl = match machineEntriesDecl(k, f, me) {
-	case option.Some{Value: d}:
+	case option.Some{d}:
 		d
 	case option.None:
 		return option.None
 	}
 	let ty = match machineEntriesType(s, k, f, me.Value, 0) {
-	case option.Some{Value: t}:
+	case option.Some{t}:
 		t
 	case option.None:
 		return option.None
@@ -228,12 +228,12 @@ func machineEntriesShape(s store.Store, k expr.Pkg, f int, me syntax.MachineEntr
 		let empty = store.TRow(&s2, []dense.ID[store.TKey]{})
 		let want = store.TSig(&s2, ops[0:np], ops[np], empty, empty)
 		let why = if errs.Len() > 0 { "its error row {\(types.RowText(s2, names, errs))} is wider than {}" } else { "its capability row {\(types.RowText(s2, names, uses))} is wider than {}" }
-		return option.Some{Value: diag.Diag{File: f, Offset: at, Length: length, Code: "S108", Message: "cannot use \(types.Text(s2, names, ty)) as \(types.Text(s2, names, want)) in machine \(decl.name)'s \(entry): \(why)"}}
+		return option.Some{diag.Diag{File: f, Offset: at, Length: length, Code: "S108", Message: "cannot use \(types.Text(s2, names, ty)) as \(types.Text(s2, names, want)) in machine \(decl.name)'s \(entry): \(why)"}}
 	}
 	// The state and signal types are the step's parameters: a step that
 	// has no type here leaves the shape unread.
 	let stepSig = match machineEntriesStep(s, k, f, decl.mt) {
-	case option.Some{Value: st}:
+	case option.Some{st}:
 		st
 	case option.None:
 		return option.None
@@ -250,12 +250,12 @@ func machineEntriesShape(s store.Store, k expr.Pkg, f int, me syntax.MachineEntr
 		if oneState && (machineEntriesTimeout(s, k, ops[np], sops[1]) || machineEntriesEvery(s, k, ops[np], sops[1])) {
 			return option.None
 		}
-		return option.Some{Value: diag.Diag{File: f, Offset: at, Length: length, Code: "S108", Message: "the after \(label)of machine \(decl.name) must have the type func(\(state)) Option[Timeout[\(signal)]], or Option[machines.Every[\(signal)]], with no error or capability row: the runner calls it after a commit (runtime.md, Machines and actors 9)"}}
+		return option.Some{diag.Diag{File: f, Offset: at, Length: length, Code: "S108", Message: "the after \(label)of machine \(decl.name) must have the type func(\(state)) Option[Timeout[\(signal)]], or Option[machines.Every[\(signal)]], with no error or capability row: the runner calls it after a commit (runtime.md, Machines and actors 9)"}}
 	}
 	if oneState && machineEntriesAction(s, k, ops[np]) {
 		return option.None
 	}
-	option.Some{Value: diag.Diag{File: f, Offset: at, Length: length, Code: "S108", Message: "the exit \(label)of machine \(decl.name) must have the type func(\(state)) Option[func() needs R], with no error or capability row of its own and no error row in the action: R is the action's capability row, charged to the machine (runtime.md, Machines and actors 12a)"}}
+	option.Some{diag.Diag{File: f, Offset: at, Length: length, Code: "S108", Message: "the exit \(label)of machine \(decl.name) must have the type func(\(state)) Option[func() needs R], with no error or capability row of its own and no error row in the action: R is the action's capability row, charged to the machine (runtime.md, Machines and actors 12a)"}}
 }
 
 // machineEntriesOption is the argument of the Option instance t.
@@ -264,13 +264,13 @@ func machineEntriesOption(s store.Store, k expr.Pkg, t dense.ID[store.TKey]) opt
 	if machineEntriesTypeName(s, k, t) != "Option" || ops.Len() != 1 {
 		return option.None
 	}
-	option.Some{Value: ops[0]}
+	option.Some{ops[0]}
 }
 
 // machineEntriesTimeout is whether t is Option[Timeout[E]], E the signal.
 func machineEntriesTimeout(s store.Store, k expr.Pkg, t dense.ID[store.TKey], signal dense.ID[store.TKey]) bool {
 	match machineEntriesOption(s, k, t) {
-	case option.Some{Value: to}:
+	case option.Some{to}:
 		let args = store.OperandsOf(s, to)
 		machineEntriesTypeName(s, k, to) == "Timeout" && args.Len() == 1 && args[0] == signal
 	case option.None:
@@ -313,7 +313,7 @@ func machineEntriesStep(s store.Store, k expr.Pkg, f int, mt syntax.MachineType)
 // that takes nothing, gives nothing and has no error row.
 func machineEntriesAction(s store.Store, k expr.Pkg, t dense.ID[store.TKey]) bool {
 	let act = match machineEntriesOption(s, k, t) {
-	case option.Some{Value: a}:
+	case option.Some{a}:
 		a
 	case option.None:
 		return false
@@ -336,7 +336,7 @@ func machineEntriesAction(s store.Store, k expr.Pkg, t dense.ID[store.TKey]) boo
 // is declared (std has no privileges).
 func machineEntriesEvery(s store.Store, k expr.Pkg, t dense.ID[store.TKey], signal dense.ID[store.TKey]) bool {
 	let ev = match machineEntriesOption(s, k, t) {
-	case option.Some{Value: e}:
+	case option.Some{e}:
 		e
 	case option.None:
 		return false
@@ -395,9 +395,9 @@ func stepMismatch(env rowEnv, s store.Store, k expr.Pkg, f int, me syntax.Machin
 	}
 	let mut tname = ""
 	let mt = match dense.Unpack(bind.ParentOf(k.Ps, bind.PNodeOf(k.Ps, f, me.Value))) {
-	case option.Some{Value: up}:
+	case option.Some{up}:
 		match dense.Unpack(bind.ParentOf(k.Ps, up)) {
-		case option.Some{Value: g}:
+		case option.Some{g}:
 			let (_, row) = bind.RowOf(k.Ps, g)
 			match syntax.ViewOf(p.Tree, syntax.NodeAt(p.Tree, row)) {
 			case syntax.MachineType as m:
@@ -413,7 +413,7 @@ func stepMismatch(env rowEnv, s store.Store, k expr.Pkg, f int, me syntax.Machin
 		return option.None
 	}
 	let ty = match declSig(k, f, syntax.CallExprOf(p.Tree, me.Value).Fun) {
-	case option.Some{Value: sig}:
+	case option.Some{sig}:
 		let sops = store.OperandsOf(s, sig)
 		sops[sops.Len()-3]
 	case option.None:
@@ -430,7 +430,7 @@ func stepMismatch(env rowEnv, s store.Store, k expr.Pkg, f int, me syntax.Machin
 		return option.None
 	}
 	let at = syntax.NodePos(p, me.Value)
-	option.Some{Value: diag.Diag{File: f, Offset: at, Length: spanLen(p, at, syntax.NodeEnd(p, me.Value)), Code: "S108", Message: "the step of machine \(tname) must have the type func(\(state), \(signal)) Decision[\(state), O], with any error and capability rows; it has the type \(types.Text(s, names, ty)) (runtime.md, Machines and actors 1)"}}
+	option.Some{diag.Diag{File: f, Offset: at, Length: spanLen(p, at, syntax.NodeEnd(p, me.Value)), Code: "S108", Message: "the step of machine \(tname) must have the type func(\(state), \(signal)) Decision[\(state), O], with any error and capability rows; it has the type \(types.Text(s, names, ty)) (runtime.md, Machines and actors 1)"}}
 }
 
 // ComputedStepShapeIsChecked: a computed step has the type
@@ -445,7 +445,7 @@ func srcOf(p syntax.Parsed, x dense.ID[syntax.Node]) string { syntax.SourceOf(p)
 
 func declName(p syntax.Parsed, ps bind.Parents, f int, n dense.ID[store.PNode]) string {
 	match dense.Unpack(bind.ParentOf(ps, n)) {
-	case option.Some{Value: up}:
+	case option.Some{up}:
 		let (_, row) = bind.RowOf(ps, up)
 		match syntax.ViewOf(p.Tree, syntax.NodeAt(p.Tree, row)) {
 		case syntax.TypeDecl as td:
@@ -467,7 +467,7 @@ func declSig(k expr.Pkg, file int, fun dense.ID[syntax.Node]) option.Option[dens
 	match bind.ResolutionOf(k.U, k.Ps, bind.PNodeOf(k.Ps, file, fun)) {
 	case bind.Declared as d:
 		let i = expr.FnAt(k, d.At)
-		if i >= 0 && k.Fns[i].Params.Len() == 0 { option.Some{Value: k.Fns[i].Sig} } else { option.None }
+		if i >= 0 && k.Fns[i].Params.Len() == 0 { option.Some{k.Fns[i].Sig} } else { option.None }
 	case _:
 		option.None
 	}

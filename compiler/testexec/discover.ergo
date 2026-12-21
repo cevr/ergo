@@ -621,7 +621,7 @@ law UnbuiltConstructorListsAsStageZero() {
 	for q in 0..7 {
 		for private in []bool{false, true} {
 			for ctx in []bool{false, true} {
-				if discoverUnbuiltListed(q, private, ctx) != (option.Some{Value: !private || q == 1 || q == 5 || q == 6}) {
+				if discoverUnbuiltListed(q, private, ctx) != (option.Some{!private || q == 1 || q == 5 || q == 6}) {
 					return false
 				}
 			}
@@ -671,7 +671,7 @@ func discoverUnbuiltListed(q int, private bool, ctx bool) option.Option[bool] {
 	for id in PackageObligationIDs(st, uint32(1)) {
 		labels = labels.Append(LabelAt(st, id))
 	}
-	option.Some{Value: slices.Contains(labels, "law Ops.Holds for P")}
+	option.Some{slices.Contains(labels, "law Ops.Holds for P")}
 }
 
 // ContextEntryType is the name of the type the context entry value of
@@ -866,7 +866,7 @@ law ContextCarriesListsAsStageZero() {
 	for c in 0..13 {
 		for imported in []bool{false, true} {
 			let carried = c == 0 || c == 2 || c == 6 || c == 9 || c == 10
-			if discoverCellListed(c, imported) != (option.Some{Value: !carried}) {
+			if discoverCellListed(c, imported) != (option.Some{!carried}) {
 				return false
 			}
 		}
@@ -934,7 +934,7 @@ func discoverCellListed(c int, imported bool) option.Option[bool] {
 	for id in PackageObligationIDs(st, uint32(1)) {
 		labels = labels.Append(LabelAt(st, id))
 	}
-	option.Some{Value: slices.Contains(labels, title)}
+	option.Some{slices.Contains(labels, title)}
 }
 
 // discoverClaimedFlag is ObligationFlagClaimed for the member laws of the

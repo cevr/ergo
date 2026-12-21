@@ -37,13 +37,13 @@ type Capture { Handle string, To string, Rows []string }
 func renamed(sources []Source, base Report, r Rename, checker Checker) []Source fails BadChange | NameTaken | OutsideWorkspace | Capture {
 	let d = try declOf(base, r.Of)
 	if !isName(r.To) {
-		return BadChange{Reason: quoted(r.To) + " is not a name"}
+		return BadChange{quoted(r.To) + " is not a name"}
 	}
 	let all = declsByHandle(base)
 	let family = familyOf(base, d)
 	for m in family {
 		if !has(base.Workspace, m.Package) {
-			return OutsideWorkspace{Handle: m.Handle}
+			return OutsideWorkspace{m.Handle}
 		}
 	}
 	let mut moved = Map[string, string]{}
@@ -65,12 +65,12 @@ func renamed(sources []Source, base Report, r Rename, checker Checker) []Source 
 			match moved.Get(s.Symbol) {
 			case option.Some[string]:
 				if !has(base.Workspace, s.Package) {
-					return OutsideWorkspace{Handle: s.Symbol}
+					return OutsideWorkspace{s.Symbol}
 				}
 				let at = try offsetOf(sources, s.File, s.Line, s.Column)
 				let text = textOf(sources, s.File)
 				if at+d.Name.Len() > text.Len() || strings.Slice(text, at, at+d.Name.Len()) != d.Name {
-					return BadChange{Reason: "the site \(s.File):\(s.Line):\(s.Column) does not hold \(d.Name)"}
+					return BadChange{"the site \(s.File):\(s.Line):\(s.Column) does not hold \(d.Name)"}
 				}
 				edits = edits.Append(Edit{File: s.File, Start: at, End: at + d.Name.Len(), Text: r.To})
 				let key = "\(s.File):\(s.Line)"
@@ -104,16 +104,16 @@ func renameVerdict(base Report, after Report) Verdict {
 			added = added.Append(d)
 		}
 	}
-	if added.Len() > 0 { Blocked{Diagnostics: added} } else { Ready{Proof: Alpha} }
+	if added.Len() > 0 { Blocked{added} } else { Ready{Alpha} }
 }
 
 // declOf is the declaration at address a in report.
 func declOf(report Report, a string) Decl fails BadChange {
 	with context { Reader: IndexOf(report.Tables) } { Reader.Symbol(a) } catch {
 	case NoSymbol:
-		return BadChange{Reason: "\(a) names no declaration"}
+		return BadChange{"\(a) names no declaration"}
 	case Ambiguous as m:
-		return BadChange{Reason: "\(a) names several declarations: " + strings.Join(m.Candidates, ", ")}
+		return BadChange{"\(a) names several declarations: " + strings.Join(m.Candidates, ", ")}
 	}
 }
 
@@ -216,7 +216,7 @@ func offsetOf(sources []Source, file string, line int, column int) int fails Bad
 	for _ in 1..line {
 		let nl = strings.Index(strings.Slice(text, at, text.Len()), "\n")
 		if nl < 0 {
-			return BadChange{Reason: "\(file) has no line \(line)"}
+			return BadChange{"\(file) has no line \(line)"}
 		}
 		at = at + nl + 1
 	}
@@ -308,7 +308,7 @@ func differing(a []string, b []string) []string {
 // a word (bad, taken, outside, capture, alpha, ready, blocked), and the
 // plan when there is one.
 func renameOutcome(sources []Source, c Change) (string, Planned) {
-	let none = Planned{ID: "", Change: "", Reads: []FileRead{}, Files: []FileChange{}, Patch: "", Verdict: Ready{Proof: Checked}, Impact: []ApiChange{}}
+	let none = Planned{ID: "", Change: "", Reads: []FileRead{}, Files: []FileChange{}, Patch: "", Verdict: Ready{Checked}, Impact: []ApiChange{}}
 	let p = Plan(Open(sources, Model, NewStore()), c) catch {
 	case BadChange:
 		return ("bad", none)

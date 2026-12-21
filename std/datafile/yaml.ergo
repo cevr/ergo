@@ -170,43 +170,43 @@ type yamlVal = yamlValNull | yamlValBool | yamlValInt | yamlValFloat | yamlValTe
 func yamlLeafDrawn(g yamlGenLeaf) yamlValLeaf {
 	match g {
 	case yamlGenNull:
-		yamlValNull{Nil: false}
+		yamlValNull{false}
 	case yamlGenBool as b:
-		yamlValBool{V: b.V}
+		yamlValBool{b.V}
 	case yamlGenInt as n:
-		yamlValInt{V: yamlMod(n.V, 2001) - 1000}
+		yamlValInt{yamlMod(n.V, 2001) - 1000}
 	case yamlGenFloat as f:
-		yamlValFloat{V: float64(yamlMod(f.V, 2001)-1000) + 0.5}
+		yamlValFloat{float64(yamlMod(f.V, 2001)-1000) + 0.5}
 	case yamlGenText as s:
-		yamlValText{V: yamlTexts[yamlMod(s.V, yamlTexts.Len())]}
+		yamlValText{yamlTexts[yamlMod(s.V, yamlTexts.Len())]}
 	}
 }
 
 func yamlDrawn(g yamlGen) yamlVal {
 	match g {
 	case yamlGenNull:
-		yamlValNull{Nil: false}
+		yamlValNull{false}
 	case yamlGenBool as b:
-		yamlValBool{V: b.V}
+		yamlValBool{b.V}
 	case yamlGenInt as n:
-		yamlValInt{V: yamlMod(n.V, 2001) - 1000}
+		yamlValInt{yamlMod(n.V, 2001) - 1000}
 	case yamlGenFloat as f:
-		yamlValFloat{V: float64(yamlMod(f.V, 2001)-1000) + 0.5}
+		yamlValFloat{float64(yamlMod(f.V, 2001)-1000) + 0.5}
 	case yamlGenText as s:
-		yamlValText{V: yamlTexts[yamlMod(s.V, yamlTexts.Len())]}
+		yamlValText{yamlTexts[yamlMod(s.V, yamlTexts.Len())]}
 	case yamlGenList as l:
 		let mut items = []yamlValLeaf{}
 		for item in l.Items {
 			items = items.Append(yamlLeafDrawn(item))
 		}
-		yamlValList{Items: items}
+		yamlValList{items}
 	case yamlGenObject as o:
 		let mut members = []yamlValMember{}
 		for i, k in o.Keys {
-			let v = if i < o.Vals.Len() { yamlLeafDrawn(o.Vals[i]) } else { yamlValNull{Nil: false} }
+			let v = if i < o.Vals.Len() { yamlLeafDrawn(o.Vals[i]) } else { yamlValNull{false} }
 			members = members.Append(yamlValMember{Key: yamlGKeys[yamlMod(int(k), yamlGKeys.Len())], Value: v})
 		}
-		yamlValObject{Members: members}
+		yamlValObject{members}
 	}
 }
 

@@ -37,7 +37,7 @@ func Using[K comparable, V any, H Hashing[K]](by H) Map[K, V, H] { MakeMap[K, V,
 law UsingCustomEqAndHashFindsKey(a string, v int) {
 	let mut m = Using[string, int, Structural[string]](Structural[string])
 	m = m.Put(a, v)
-	m.Get(a) == option.Some[int]{Value: v} && m.Get(a+"x") != option.Some[int]{Value: v} && m.Len() == 1
+	m.Get(a) == option.Some[int]{v} && m.Get(a+"x") != option.Some[int]{v} && m.Len() == 1
 }
 
 // GetOr is the value of k in m, or def when m has no key k: Effect's
@@ -146,7 +146,7 @@ law CloneIsIndependent(m Map[string, int], k string) {
 	let mut c = Clone(m)
 	let mut same = c.Len() == size
 	for key, v in m {
-		same = same && c.Get(key) == option.Some[int]{Value: v}
+		same = same && c.Get(key) == option.Some[int]{v}
 	}
 	c[k] = 7
 	same && m.Len() == size && m.Get(k) == had
@@ -156,13 +156,13 @@ law CloneIsIndependent(m Map[string, int], k string) {
 // missing key, and k then holds f's result.
 law UpdateSeesTheOldValue(m Map[string, int], k string, v int) {
 	let before = m.Get(k)
-	let mut seen option.Option[int] = option.Some[int]{Value: v + 1}
+	let mut seen option.Option[int] = option.Some[int]{v + 1}
 	let out = Update(Clone(m), k, func(old option.Option[int]) int {
 		seen = old
 		v
 	})
 	let grew = if before == option.None { 1 } else { 0 }
-	seen == before && out.Get(k) == option.Some[int]{Value: v} && out.Len() == m.Len()+grew
+	seen == before && out.Get(k) == option.Some[int]{v} && out.Len() == m.Len()+grew
 }
 
 // GetOrDefaults: GetOr is the value of k when m has one, and def

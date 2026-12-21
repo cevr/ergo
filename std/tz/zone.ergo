@@ -50,7 +50,7 @@ type BadOffset { Seconds int }
 // not whole minutes: FixedOffset(19800) is "+05:30".
 func FixedOffset(seconds int) Zone fails BadOffset {
 	if seconds <= -86400 || seconds >= 86400 {
-		return BadOffset{Seconds: seconds}
+		return BadOffset{seconds}
 	}
 	let text = offsetText(seconds)
 	fixed(text, Offset{Seconds: seconds, DST: false, Abbreviation: text})

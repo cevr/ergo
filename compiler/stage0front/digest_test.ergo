@@ -168,7 +168,7 @@ func digestFixtureRun(withCtor bool, sources func(path string) []LawSource) LawD
 			return u
 		}
 	}
-	LawUndigestable{Why: "the walk kept asking for packages"}
+	LawUndigestable{"the walk kept asking for packages"}
 }
 
 // digestNativeFixture is a package whose three laws each reach one
@@ -205,7 +205,7 @@ func digestNativeRun(given Map[string, []LawSource], sources func(path string) [
 			return (u, srcs)
 		}
 	}
-	(LawUndigestable{Why: "the walk kept asking for packages"}, srcs)
+	(LawUndigestable{"the walk kept asking for packages"}, srcs)
 }
 
 // digestNativeKeys are the digest and with field of each fixture law,
@@ -380,5 +380,5 @@ func Sources(s stdOnDisk, path string) []LawSource {
 
 // onStdOnDisk runs lawDigestStd's law on the real std, read only.
 let onStdOnDisk = context needs os.TestAmbient {
-	lawDigestStd: stdOnDisk{std: fs.NewTestStd()},
+	lawDigestStd: stdOnDisk{fs.NewTestStd()},
 }

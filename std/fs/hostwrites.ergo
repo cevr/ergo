@@ -133,7 +133,7 @@ func writeVia(path string, text string, perm int, how int, o writeOps) fails Not
 func mkdirVia(path string, perm int, o writeOps) fails NotFound | Denied | Failed | Exists {
 	let e = o.mkdir(path, perm)
 	if e == 17 {
-		fail Exists{Path: path}
+		fail Exists{path}
 	}
 	try errnoFails(path, e)
 	try errnoFails(path, o.chmod(path, perm))
@@ -150,9 +150,9 @@ func renameVia(from string, to string, o writeOps) fails NotFound | Denied | Fai
 	if e == 2 {
 		let (_, _, _, _, le) = o.lstat(from)
 		if le == 0 {
-			fail NotFound{Path: to}
+			fail NotFound{to}
 		}
-		fail NotFound{Path: from}
+		fail NotFound{from}
 	}
 	try errnoFails(from, e)
 }
@@ -193,9 +193,9 @@ func linkVia(from string, to string, o pairOps) fails NotFound | Denied | Failed
 	if e == 2 {
 		let (_, _, _, _, le) = o.lstat(from)
 		if le == 0 {
-			fail NotFound{Path: to}
+			fail NotFound{to}
 		}
-		fail NotFound{Path: from}
+		fail NotFound{from}
 	}
 	try errnoFails(to, e)
 }
@@ -212,9 +212,9 @@ func exchangeVia(a string, b string, o pairOps) fails NotFound | Denied | Failed
 	if e == 2 {
 		let (_, _, _, _, le) = o.lstat(a)
 		if le == 0 {
-			fail NotFound{Path: b}
+			fail NotFound{b}
 		}
-		fail NotFound{Path: a}
+		fail NotFound{a}
 	}
 	try errnoFails(a, e)
 }
@@ -269,7 +269,7 @@ func isDirMode(mode int) bool { mode&61440 == 16384 }
 // with the host's reason (its row has no NotFound).
 func allFails(path string, e int) fails Denied | Failed {
 	if e == 1 || e == 13 {
-		fail Denied{Path: path}
+		fail Denied{path}
 	}
 	if e != 0 {
 		fail Failed{Path: path, Reason: os.ErrnoText(e)}
@@ -328,7 +328,7 @@ func cloneVia(from string, to string, o cloneOps) fails NotFound | Denied | Fail
 			fail CrossDevice{From: from, To: to}
 		}
 		if stage == 1 && e == 17 {
-			fail Exists{Path: to}
+			fail Exists{to}
 		}
 		try errnoFails(if stage == 0 { from } else { to }, e)
 	}

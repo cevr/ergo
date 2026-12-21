@@ -273,7 +273,7 @@ func fieldNames(s store.Store, k Pkg, ty dense.ID[store.TKey]) option.Option[[]s
 		if k.Recs[r].Derived {
 			return option.None
 		}
-		return option.Some{Value: namesOf(k.Recs[r].Fields)}
+		return option.Some{namesOf(k.Recs[r].Fields)}
 	}
 	let (path, rec, _) = importedRec(s, k, ty)
 	if rec == "" {
@@ -288,7 +288,7 @@ func fieldNames(s store.Store, k Pkg, ty dense.ID[store.TKey]) option.Option[[]s
 	if dr < 0 || d.K.Recs[dr].Op || d.K.Recs[dr].Derived {
 		return option.None
 	}
-	option.Some{Value: namesOf(d.K.Recs[dr].Fields)}
+	option.Some{namesOf(d.K.Recs[dr].Fields)}
 }
 
 func namesOf(fs []Field) []string {
@@ -408,9 +408,9 @@ func portFn(s mut store.Store, k Pkg, di int, fn Fn) option.Option[Fn] {
 		let mut bounds = []types.SelfBound{}
 		for bound in fn.SelfBounds {
 			match dense.Unpack(bound.Op) {
-			case option.Some{Value: op}:
+			case option.Some{op}:
 				match port(s, k, d, op) {
-				case option.Some{Value: rebased}:
+				case option.Some{rebased}:
 					bounds = bounds.Append(types.SelfBound{..bound, Op: dense.OptOf(rebased)})
 				case option.None:
 					return option.None
@@ -420,7 +420,7 @@ func portFn(s mut store.Store, k Pkg, di int, fn Fn) option.Option[Fn] {
 			}
 		}
 		out.SelfBounds = bounds
-		option.Some[Fn]{Value: out}
+		option.Some[Fn]{out}
 	case option.None:
 		option.None
 	}
@@ -451,7 +451,7 @@ func aliasDirectiveTarget(p syntax.Parsed, fn Fn) string {
 // prelude has no unique such plain function to port.
 func aliasTarget(s mut store.Store, k Pkg, t mut Typer, f option.Option[Fn]) option.Option[Fn] {
 	let fn = match f {
-	case option.Some{Value: v}:
+	case option.Some{v}:
 		v
 	case option.None:
 		return option.None

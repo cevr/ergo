@@ -41,7 +41,7 @@ func PollKey(h Host, timeout duration) option.Option[Key] fails io.ReadFailed {
 		if resized {
 			match sizeNow(h) {
 			case option.Some[Window] as w:
-				return option.Some[Key]{Value: Resized{Window: w.Value}}
+				return option.Some[Key]{Resized{w.Value}}
 			case option.None:
 			}
 		}
@@ -50,7 +50,7 @@ func PollKey(h Host, timeout duration) option.Option[Key] fails io.ReadFailed {
 			if p.Resized {
 				match sizeNow(h) {
 				case option.Some[Window] as w:
-					return option.Some[Key]{Value: Resized{Window: w.Value}}
+					return option.Some[Key]{Resized{w.Value}}
 				case option.None:
 				}
 			}
@@ -65,7 +65,7 @@ func PollKey(h Host, timeout duration) option.Option[Key] fails io.ReadFailed {
 				if rsized {
 					match sizeNow(h) {
 					case option.Some[Window] as w:
-						return option.Some[Key]{Value: Resized{Window: w.Value}}
+						return option.Some[Key]{Resized{w.Value}}
 					case option.None:
 					}
 				}
@@ -74,12 +74,12 @@ func PollKey(h Host, timeout duration) option.Option[Key] fails io.ReadFailed {
 					continue
 				}
 				hostDrop(1)
-				return option.Some[Key]{Value: Escape}
+				return option.Some[Key]{Escape}
 			}
 			let n = Cut(p.Bytes, p.End)
 			if n >= 0 {
 				hostDrop(n)
-				return option.Some[Key]{Value: Decode(p.Bytes[0:n])}
+				return option.Some[Key]{Decode(p.Bytes[0:n])}
 			}
 			have = p.Bytes.Len()
 			continue
@@ -97,7 +97,7 @@ func Wake(_ Host) { pollHostWake() }
 // PollKey plays the script's keys in order, one call per key, as ReadKey
 // does, wrapped in Some; a Script never waits.
 func PollKey(s Script, _ duration) option.Option[Key] fails io.ReadFailed {
-	option.Some[Key]{Value: try s.ReadKey()}
+	option.Some[Key]{try s.ReadKey()}
 }
 
 // Wake does nothing on a Script: it has no waiting poll.
@@ -144,7 +144,7 @@ func Wake(p pollGate) { p.gate.End() }
 // Wake ends its gate, and a task blocked in PollKey ends when its owner
 // stops it.
 law WakeUnblocksPollAndStopInterrupts() {
-	let s = NewScript([]Key{Char{Text: "x"}, Resized{Window: Window{Cols: 3, Rows: 4}}}, Window{Cols: 80, Rows: 24})
+	let s = NewScript([]Key{Char{"x"}, Resized{Window{Cols: 3, Rows: 4}}}, Window{Cols: 80, Rows: 24})
 	let first = match s.PollKey(10s) catch {
 	case io.ReadFailed:
 		option.None
@@ -164,14 +164,14 @@ law WakeUnblocksPollAndStopInterrupts() {
 	case option.None:
 		false
 	}
-	let p = pollGate{gate: queue.New[int](1)}
+	let p = pollGate{queue.New[int](1)}
 	let ready = queue.NewOpen[bool](1)
 	let finished = queue.NewOpen[bool](1)
 	let t = task.Go() {
 		ready.Push(true)
 		let k = p.PollKey(10s) catch {
 		case io.ReadFailed:
-			option.Some[Key]{Value: Escape}
+			option.Some[Key]{Escape}
 		}
 		finished.Push(k == option.None)
 		0
@@ -179,7 +179,7 @@ law WakeUnblocksPollAndStopInterrupts() {
 	let started = ready.Pop()
 	p.Wake()
 	let woke = finished.Pop()
-	let p2 = pollGate{gate: queue.New[int](1)}
+	let p2 = pollGate{queue.New[int](1)}
 	let ready2 = queue.NewOpen[bool](1)
 	let returned2 = queue.NewOpen[bool](1)
 	let t2 = task.Go() {

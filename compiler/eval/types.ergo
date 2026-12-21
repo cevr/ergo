@@ -533,7 +533,7 @@ func LookupDeclKey(pkg uint32, name string, typeArgs []uint32) string {
 // LookupTypeByKey returns an existing named or instantiated type index, or TypeVoid.
 func LookupTypeByKey(tp TypePool, key string) uint32 {
 	match tp.DeclToType.Get(key) {
-	case option.Some{Value: id}:
+	case option.Some{id}:
 		id
 	case option.None:
 		TypeVoid

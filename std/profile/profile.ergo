@@ -253,7 +253,7 @@ func ended(o open, now Reading) (option.Option[[]Span], open) {
 	let mut spans = o.spans
 	spans[i] = Span{..spans[i], End: now}
 	let stack = o.stack.Slice(0, o.stack.Len()-1)
-	let outer = if stack.Len() == 0 { option.Some[[]Span]{Value: spans} } else { option.None }
+	let outer = if stack.Len() == 0 { option.Some[[]Span]{spans} } else { option.None }
 	(outer, open{spans: spans, stack: stack})
 }
 

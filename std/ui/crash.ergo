@@ -63,7 +63,7 @@ func crashStep(s int, e int) machines.Decision[int, int] fails Boom defects {
 		die simulatedCrashStep{Message: "crash app: a defect, on purpose", State: s, Signal: e}
 	}
 	if e == 2 {
-		return Boom{N: s}
+		return Boom{s}
 	}
 	if e == 0 {
 		return machines.Enter[int]{Next: s + 1}
@@ -157,18 +157,18 @@ func crashShown(seed int, steps int, m time.Manual) bool needs time.Scheduler {
 				count = count + 1
 			} else if pick == 1 {
 				label = "defect"
-				crash = option.Some{Value: Crash[int, int, Boom]{Cause: DefectCrash{Reason: "crash app: a defect, on purpose"}, State: count, Signal: option.Some{Value: 1}}}
+				crash = option.Some{Crash[int, int, Boom]{Cause: DefectCrash{"crash app: a defect, on purpose"}, State: count, Signal: option.Some{1}}}
 				crashed = crashed + 1
 			} else if pick == 2 {
 				label = "fail"
-				crash = option.Some{Value: Crash[int, int, Boom]{Cause: FailureCrash[Boom]{Failure: Boom{N: count}}, State: count, Signal: option.Some{Value: 2}}}
+				crash = option.Some{Crash[int, int, Boom]{Cause: FailureCrash[Boom]{Boom{count}}, State: count, Signal: option.Some{2}}}
 				crashed = crashed + 1
 			} else {
 				label = "keep"
 				on = !on
 			}
 		}
-		Play(&h, []Act{TapOn{Label: label}}) catch {
+		Play(&h, []Act{TapOn{label}}) catch {
 		case _:
 			return false
 		}
@@ -229,9 +229,9 @@ func PlainCrash[S, E, F](f mut Frame[E], c Crash[S, E, F]) {
 // and one with no signal is a timer's or a work's.
 law PlainCrashSaysWhatItKnows(reason string, e int) {
 	let mut f = NewFrame[int]()
-	let sent = Render(&f, PlainCrash[int, int, Boom], Crash[int, int, Boom]{Cause: DefectCrash{Reason: "at \(e): " + reason}, State: 0, Signal: option.Some{Value: e}})
+	let sent = Render(&f, PlainCrash[int, int, Boom], Crash[int, int, Boom]{Cause: DefectCrash{"at \(e): " + reason}, State: 0, Signal: option.Some{e}})
 	let mut g = NewFrame[int]()
-	let none = Render(&g, PlainCrash[int, int, Boom], Crash[int, int, Boom]{Cause: FailureCrash[Boom]{Failure: Boom{N: e}}, State: 0, Signal: option.None})
+	let none = Render(&g, PlainCrash[int, int, Boom], Crash[int, int, Boom]{Cause: FailureCrash[Boom]{Boom{e}}, State: 0, Signal: option.None})
 	writesText(sent, "The program stopped: a defect ended it: at \(e): \(reason)") && writesText(sent, "signal: the last one the window sent (or a timer or work around it)") && writesText(none, "signal: none (timer or work)")
 }
 
@@ -255,9 +255,9 @@ func PlainCrashes[S, E, F]() Crashes[S, E, F] { Crashes[S, E, F]{View: PlainCras
 func crashOf[S, E, O, F](a actor.Actor[S, E, machines.Decision[S, O], F]) option.Option[CrashCause[F]] {
 	match actor.ExitOf(a) {
 	case actor.Defected as d:
-		option.Some{Value: DefectCrash{Reason: d.Reason}}
+		option.Some{DefectCrash{d.Reason}}
 	case actor.Failed[F] as x:
-		option.Some{Value: FailureCrash[F]{Failure: x.Error}}
+		option.Some{FailureCrash[F]{x.Error}}
 	case _:
 		option.None
 	}
@@ -286,7 +286,7 @@ func StartApp[E comparable, S, O, F, R, W, Q](m machines.Machine[S, E, O, F, R, 
 	let mut app = s
 	app.exit = crashOf[S, E, O, F]
 	app.alive = aliveAfter[S, E, O, F]
-	app.fresh = option.Some{Value: fresh}
+	app.fresh = option.Some{fresh}
 	app.crashView = crashes.View
 	app.report = crashes.Report
 	(app, first)
@@ -305,7 +305,7 @@ func StartLiveApp[E comparable, S, O, F, R, W, Q](m actor.LiveMachine[S, E, O, F
 	let mut app = s
 	app.exit = crashOf[S, E, O, F]
 	app.alive = aliveAfter[S, E, O, F]
-	app.fresh = option.Some{Value: fresh}
+	app.fresh = option.Some{fresh}
 	app.crashView = crashes.View
 	app.report = crashes.Report
 	(app, first)
@@ -358,10 +358,10 @@ func reloadInitial(seed int, defect bool, m time.Manual) bool needs time.Schedul
 	}
 	let mut script = []Act{}
 	for _ in 0..draw(&r, 6) {
-		script = script.Append(TapOn{Label: if draw(&r, 2) == 0 { "add" } else { "keep" }})
+		script = script.Append(TapOn{if draw(&r, 2) == 0 { "add" } else { "keep" }})
 	}
-	script = script.Append(TapOn{Label: if defect { "defect" } else { "fail" }})
-	script = script.Append(TapOn{Label: "reload"})
+	script = script.Append(TapOn{if defect { "defect" } else { "fail" }})
+	script = script.Append(TapOn{"reload"})
 	Play(&h, script) catch {
 	case _:
 		return false
@@ -407,7 +407,7 @@ func RunApp[E comparable, S, O, F, R, W, Q](h Host[E], m machines.Machine[S, E, 
 // anything else keeps the count. (a law's helper)
 func crashReloadStep(s int, e int) machines.Decision[int, int] fails Boom {
 	if e == 2 {
-		return Boom{N: s}
+		return Boom{s}
 	}
 	if e == 0 {
 		return machines.Enter[int]{Next: s + 1}
@@ -438,14 +438,14 @@ law AppReloadStartsFresh() {
 		case BadPatch:
 			return false
 		}
-		Play(&h, []Act{TapOn{Label: "add"}, TapOn{Label: "add"}, TapOn{Label: "fail"}}) catch {
+		Play(&h, []Act{TapOn{"add"}, TapOn{"add"}, TapOn{"fail"}}) catch {
 		case _:
 			return false
 		}
 		if CrashOf(&h) == option.None {
 			return false
 		}
-		Play(&h, []Act{TapOn{Label: "reload"}}) catch {
+		Play(&h, []Act{TapOn{"reload"}}) catch {
 		case _:
 			return false
 		}

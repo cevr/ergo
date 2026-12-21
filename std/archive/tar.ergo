@@ -305,7 +305,7 @@ func readTar(data []byte, maxBytes int) Archive fails Unsafe | UnsafeLink | Thro
 	let mut used = 0
 	for pos < n {
 		if pos+blockSize > n {
-			return Truncated{Offset: n}
+			return Truncated{n}
 		}
 		if zeroAt(data, pos) {
 			return a
@@ -324,7 +324,7 @@ func readTar(data []byte, maxBytes int) Archive fails Unsafe | UnsafeLink | Thro
 		let carries = flag == byte('0') || flag == byte(0) || flag == byte('7') || flag == byte('x') || flag == byte('g') || flag == byte('L') || flag == byte('K')
 		let length = if carries { size } else { 0 }
 		if length > n-start {
-			return Truncated{Offset: n}
+			return Truncated{n}
 		}
 		let body = data[start : start+length]
 		let next = start + (length+blockSize-1)/blockSize*blockSize
@@ -374,7 +374,7 @@ func readTar(data []byte, maxBytes int) Archive fails Unsafe | UnsafeLink | Thro
 			}
 			if isFile(kind) {
 				if used+length > maxBytes {
-					return LimitExceeded{Limit: maxBytes}
+					return LimitExceeded{maxBytes}
 				}
 				used = used + length
 			}
@@ -385,7 +385,7 @@ func readTar(data []byte, maxBytes int) Archive fails Unsafe | UnsafeLink | Thro
 		}
 		pos = next
 	}
-	return Truncated{Offset: n}
+	return Truncated{n}
 }
 
 // GnuLongNameIsRead: a GNU long-name record (type L) names the entry after

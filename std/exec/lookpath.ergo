@@ -20,17 +20,17 @@ import strings
 // also weighs who runs it). The empty name is NotFound.
 func LookPath(name string) string fails NotFound | Denied needs os.Process | fs.Files {
 	if name == "" {
-		return NotFound{Name: name}
+		return NotFound{name}
 	}
 	if strings.Contains(name, "/") {
 		let info = fs.Files.Stat(name) catch {
 		case fs.NotFound:
-			return NotFound{Name: name}
+			return NotFound{name}
 		case fs.Denied, fs.Failed:
-			return Denied{Name: name}
+			return Denied{name}
 		}
 		if !runnable(info) {
-			return Denied{Name: name}
+			return Denied{name}
 		}
 		return name
 	}
@@ -53,7 +53,7 @@ func LookPath(name string) string fails NotFound | Denied needs os.Process | fs.
 			return candidate
 		}
 	}
-	NotFound{Name: name}
+	NotFound{name}
 }
 
 // runnable reports whether a file is a program: not a directory, and one
@@ -69,7 +69,7 @@ func Args(_ pathOnly) []string { []string{} }
 
 func Getenv(p pathOnly, key string) option.Option[string] {
 	if key == "PATH" {
-		return option.Some[string]{Value: p.path}
+		return option.Some[string]{p.path}
 	}
 	option.None
 }
@@ -123,7 +123,7 @@ law LookPathFindsTheFirst(paths []string, picks []int, dirs []string, name strin
 			break
 		}
 	}
-	with context { os.Process: pathOnly{path: strings.Join(abs, ":")}, fs.Files: m } {
+	with context { os.Process: pathOnly{strings.Join(abs, ":")}, fs.Files: m } {
 		let got = LookPath(name) catch {
 		case NotFound as n:
 			return want == "" && n.Name == name
@@ -149,7 +149,7 @@ law LookPathSkipsRelative(name string) {
 	case fs.NotFound, fs.Denied, fs.Failed:
 		return true
 	}
-	with context { os.Process: pathOnly{path: ":bin:."}, fs.Files: m } {
+	with context { os.Process: pathOnly{":bin:."}, fs.Files: m } {
 		let _ = LookPath(name) catch {
 		case NotFound:
 			return true
@@ -183,7 +183,7 @@ law LookPathSkipsTheUnrunnable(name string) {
 	case fs.NotFound, fs.Denied, fs.Failed:
 		return true
 	}
-	with context { os.Process: pathOnly{path: "/a:/b"}, fs.Files: m } {
+	with context { os.Process: pathOnly{"/a:/b"}, fs.Files: m } {
 		let got = LookPath(name) catch {
 		case NotFound, Denied:
 			return false

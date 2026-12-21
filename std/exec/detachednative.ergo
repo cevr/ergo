@@ -36,7 +36,7 @@ type detachedRunBody[P own] {
 func detachednativeSlot[P own](v own option.Option[P]) queue.Queue[P] {
 	let q = queue.New[P](1)
 	match v {
-	case option.Some[P]{Value: p}:
+	case option.Some[P]{p}:
 		q.Push(p) catch {
 		case queue.Closed:
 		}
@@ -122,17 +122,17 @@ func detachedRunClose[P own](d detachedRunBody[P]) {
 		return
 	}
 	match d.stdin.Poll() {
-	case option.Some[P]{Value: p}:
+	case option.Some[P]{p}:
 		d.closePipe(p)
 	case option.None:
 	}
 	match d.stdout.Poll() {
-	case option.Some[P]{Value: p}:
+	case option.Some[P]{p}:
 		d.closePipe(p)
 	case option.None:
 	}
 	match d.stderr.Poll() {
-	case option.Some[P]{Value: p}:
+	case option.Some[P]{p}:
 		d.closePipe(p)
 	case option.None:
 	}
@@ -161,7 +161,7 @@ func detachednativeTextCode(s string) string {
 // consuming it: "none", or the pipe's descriptor (-1 once closed).
 func detachednativeOptionPipeCode(o option.Option[Pipe]) string {
 	match o {
-	case option.Some[Pipe]{Value: p}:
+	case option.Some[Pipe]{p}:
 		"some|\(p.Fd())"
 	case option.None:
 		"none"
@@ -172,7 +172,7 @@ func detachednativeOptionPipeCode(o option.Option[Pipe]) string {
 // absent.
 func detachednativeOptionPipeFd(o option.Option[Pipe]) int {
 	match o {
-	case option.Some[Pipe]{Value: p}:
+	case option.Some[Pipe]{p}:
 		p.Fd()
 	case option.None:
 		-1
@@ -205,7 +205,7 @@ func detachednativePipeReadCode(h Pipe) string {
 // the pipe back: kind 0 Fd, 1 Write data, 2 Read.
 func detachednativePipeStep(p own option.Option[Pipe], kind int, data string) (option.Option[Pipe], string) {
 	match p {
-	case option.Some[Pipe]{Value: h}:
+	case option.Some[Pipe]{h}:
 		let code = if kind == 0 {
 			"fd|\(h.Fd())"
 		} else if kind == 1 {
@@ -213,7 +213,7 @@ func detachednativePipeStep(p own option.Option[Pipe], kind int, data string) (o
 		} else {
 			detachednativePipeReadCode(h)
 		}
-		(option.Some[Pipe]{Value: h}, code)
+		(option.Some[Pipe]{h}, code)
 	case option.None:
 		(option.None, "none")
 	}
@@ -223,13 +223,13 @@ func detachednativePipeStep(p own option.Option[Pipe], kind int, data string) (o
 // taken: a stream keeps one pipe, and two at once is a failure.
 func detachednativeHoldPipe(h own option.Option[Pipe], v own option.Option[Pipe]) (option.Option[Pipe], bool) {
 	match h {
-	case option.Some[Pipe]{Value: old}:
+	case option.Some[Pipe]{old}:
 		match v {
-		case option.Some[Pipe]{Value: fresh}:
+		case option.Some[Pipe]{fresh}:
 			old.Close()
-			(option.Some[Pipe]{Value: fresh}, false)
+			(option.Some[Pipe]{fresh}, false)
 		case option.None:
-			(option.Some[Pipe]{Value: old}, true)
+			(option.Some[Pipe]{old}, true)
 		}
 	case option.None:
 		(v, true)
@@ -239,7 +239,7 @@ func detachednativeHoldPipe(h own option.Option[Pipe], v own option.Option[Pipe]
 // detachednativeCloseHeld closes a held pipe if present.
 func detachednativeCloseHeld(o own option.Option[Pipe]) {
 	match o {
-	case option.Some[Pipe]{Value: p}:
+	case option.Some[Pipe]{p}:
 		p.Close()
 	case option.None:
 	}
@@ -266,7 +266,7 @@ func detachednativeReattachCode(m MemorySessions, fd int) string {
 // DetachedRun (or answers "none" once consumed).
 func detachednativeGoMeta(cur own option.Option[DetachedRun], kind int) (option.Option[DetachedRun], string) {
 	match cur {
-	case option.Some[DetachedRun]{Value: d}:
+	case option.Some[DetachedRun]{d}:
 		let code = if kind == 0 {
 			"info|" + detachednativeInfoCode(d.Info())
 		} else if kind == 1 {
@@ -274,7 +274,7 @@ func detachednativeGoMeta(cur own option.Option[DetachedRun], kind int) (option.
 		} else {
 			"err|" + detachednativeTextCode(d.BufferedStderr())
 		}
-		(option.Some[DetachedRun]{Value: d}, code)
+		(option.Some[DetachedRun]{d}, code)
 	case option.None:
 		(option.None, "none")
 	}
@@ -284,7 +284,7 @@ func detachednativeGoMeta(cur own option.Option[DetachedRun], kind int) (option.
 // TakeStderr (2) on a live Go DetachedRun and returns the pipe taken.
 func detachednativeGoTake(cur own option.Option[DetachedRun], stream int) (option.Option[DetachedRun], option.Option[Pipe], bool) {
 	match cur {
-	case option.Some[DetachedRun]{Value: d}:
+	case option.Some[DetachedRun]{d}:
 		let taken = if stream == 0 {
 			d.TakeStdin()
 		} else if stream == 1 {
@@ -292,7 +292,7 @@ func detachednativeGoTake(cur own option.Option[DetachedRun], stream int) (optio
 		} else {
 			d.TakeStderr()
 		}
-		(option.Some[DetachedRun]{Value: d}, taken, true)
+		(option.Some[DetachedRun]{d}, taken, true)
 	case option.None:
 		(option.None, option.None, false)
 	}
@@ -301,7 +301,7 @@ func detachednativeGoTake(cur own option.Option[DetachedRun], stream int) (optio
 // detachednativeGoClose consumes a live Go DetachedRun with Close.
 func detachednativeGoClose(cur own option.Option[DetachedRun]) option.Option[DetachedRun] {
 	match cur {
-	case option.Some[DetachedRun]{Value: d}:
+	case option.Some[DetachedRun]{d}:
 		d.Close()
 		option.None
 	case option.None:
@@ -313,7 +313,7 @@ func detachednativeGoClose(cur own option.Option[DetachedRun]) option.Option[Det
 // and encodes the Detached it gives; false when already consumed.
 func detachednativeGoInto(cur own option.Option[DetachedRun]) (option.Option[DetachedRun], string, bool) {
 	match cur {
-	case option.Some[DetachedRun]{Value: d}:
+	case option.Some[DetachedRun]{d}:
 		let info = d.IntoDetached()
 		(option.None, detachednativeInfoCode(info), true)
 	case option.None:
@@ -478,7 +478,7 @@ law DetachedRunBodyAgreesWithGo(ops []uint8) {
 	if "info|"+detachednativeInfoCode(detachedRunInfo(pure)) != "info|"+wantInfo || "out|"+detachednativeTextCode(detachedRunBufferedStdout(pure)) != "out|"+wantOut || "err|"+detachednativeTextCode(detachedRunBufferedStderr(pure)) != "err|"+wantErr {
 		return false
 	}
-	let mut goDr option.Option[DetachedRun] = option.Some[DetachedRun]{Value: gDr}
+	let mut goDr option.Option[DetachedRun] = option.Some[DetachedRun]{gDr}
 	let mut pureIn option.Option[Pipe] = option.None
 	let mut pureOut option.Option[Pipe] = option.None
 	let mut pureErr option.Option[Pipe] = option.None

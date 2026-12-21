@@ -56,14 +56,14 @@ func checkWay(dir string, comps []string) fails LinkOnDisk | fs.Denied | fs.Fail
 		if at == 2 {
 			let s = fs.Files.Stat(p) catch {
 			case fs.NotFound:
-				return LinkOnDisk{Path: rel}
+				return LinkOnDisk{rel}
 			case fs.Denied as e:
 				return e
 			case fs.Failed as e:
 				return e
 			}
 			if s.Dir {
-				return LinkOnDisk{Path: rel}
+				return LinkOnDisk{rel}
 			}
 			return
 		}

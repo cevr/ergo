@@ -152,7 +152,7 @@ let exitsLawTags = []string{"ok", "fail", "fault"}
 // a defect.
 func exitsLawHandle(tag string, payload string) string fails Failed {
 	if tag == "fail" {
-		fail Failed{Text: payload}
+		fail Failed{payload}
 	}
 	if tag == "fault" {
 		let none = []string{}
@@ -206,7 +206,7 @@ func emitted(envs []Envelope, failAt int, native bool) ([]string, bool) {
 	let got = sync.NewRef[[]string]([]string{})
 	let emit = func(line string) fails http.WriteFailed {
 		if got.Get().Len() == failAt {
-			fail http.WriteFailed{Reason: "the client left"}
+			fail http.WriteFailed{"the client left"}
 		}
 		got.Set(got.Get().Append(line))
 	}

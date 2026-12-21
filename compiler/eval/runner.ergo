@@ -428,7 +428,7 @@ func EvalPackage(prog mut Program, pkgIdx uint32, budget Budget) Report {
 // EvalEntryFn executes a named zero-argument function in pkgIdx and returns its outcome and formatted result.
 func EvalEntryFn(prog mut Program, pkgIdx uint32, fnName string, budget Budget) Outcome {
 	match prog.FnByKey.Get("\(pkgIdx):\(fnName)") {
-	case option.Some{Value: fnIdx}:
+	case option.Some{fnIdx}:
 		let (out, _, _) = runZeroArgTarget(prog, fnIdx, budget, true)
 		out
 	case option.None:
@@ -545,7 +545,7 @@ func EvalPackageLicences(prog mut Program, pkgIdx uint32, budget Budget, seed ui
 // EvalFoldEntry evaluates named zero-argument pure function in compile-time fold mode.
 func EvalFoldEntry(prog mut Program, pkgIdx uint32, fnName string, budget Budget) FoldOutcome {
 	match prog.FnByKey.Get("\(pkgIdx):\(fnName)") {
-	case option.Some{Value: fnIdx}:
+	case option.Some{fnIdx}:
 		FoldValueFn(prog, fnIdx, []Val{}, budget)
 	case option.None:
 		FoldOutcome{

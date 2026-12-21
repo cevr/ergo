@@ -86,8 +86,8 @@ func RegisterFile(t mut EditTable, path string, src string) uint32 {
 // FileIndex returns the dense file ID of path when registered in t.
 func FileIndex(t EditTable, path string) option.Option[uint32] {
 	match dense.FindText(t.Files, path) {
-	case option.Some{Value: id}:
-		option.Some[uint32]{Value: uint32(dense.Index(id))}
+	case option.Some{id}:
+		option.Some[uint32]{uint32(dense.Index(id))}
 	case option.None:
 		option.None
 	}
@@ -268,9 +268,9 @@ func FormatSourceChecked(file string, src string) string fails FormatError {
 func TryFormat(file string, src string) FormatResult {
 	let formatted = FormatSourceChecked(file, src) catch {
 	case FormatError as fe:
-		return FormatFailed{Err: fe}
+		return FormatFailed{fe}
 	}
-	FormatOk{Text: formatted}
+	FormatOk{formatted}
 }
 
 // FormatIfOrigValid formats updated when both orig and updated parse and format cleanly.

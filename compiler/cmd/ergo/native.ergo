@@ -43,7 +43,7 @@ func readSources(workDir string, path string, files []string) nativeSource fails
 	for f in files {
 		let text = fs.Files.ReadFile(f) catch {
 		case fs.NotFound | fs.Denied | fs.Failed:
-			return NotBuilt{Why: "read file: cannot read \(f)"}
+			return NotBuilt{"read file: cannot read \(f)"}
 		}
 		names = names.Append(displayPath(workDir, f))
 		texts = texts.Append(text)
@@ -99,7 +99,7 @@ func importsOf(src nativeSource) []string {
 // check refuses it by name.
 func programPackages(store driver.PkgStore, workDir string, stdDir string) ([]nativeSource, []string) fails NotBuilt needs fs.Files {
 	if driver.PackageCount(store) == uint32(0) {
-		return NotBuilt{Why: "read package: no package to build"}
+		return NotBuilt{"read package: no package to build"}
 	}
 	let root = try readSources(workDir, driver.PackagePath(store, uint32(0)), driver.PackageFiles(store, uint32(0)))
 	let mut out = []nativeSource{root}
@@ -222,11 +222,11 @@ func nativeImage(loaded load.Program, root string, stdDir string, platform strin
 	case option.Some[emit.Target] as t:
 		t.Value
 	case option.None:
-		return NotBuilt{Why: "link platform: the native route links \(strings.Join(nativePlatforms, ", ")) only, not \(platform)"}
+		return NotBuilt{"link platform: the native route links \(strings.Join(nativePlatforms, ", ")) only, not \(platform)"}
 	}
 	backend.BuildFor(target, loaded, root, nativeExterns(stdDir)) catch {
 	case backend.Refused as r:
-		return NotBuilt{Why: r.Why}
+		return NotBuilt{r.Why}
 	}
 }
 
@@ -244,10 +244,10 @@ func nativeExecutable(loaded load.Program, root string, stdDir string, platform 
 	let image = try nativeImage(loaded, root, stdDir, platform)
 	fs.Writes.MkdirAll(filepath.Dir(out)) catch {
 	case fs.Denied | fs.Failed:
-		return NotBuilt{Why: "write output: cannot create \(filepath.Dir(out))"}
+		return NotBuilt{"write output: cannot create \(filepath.Dir(out))"}
 	}
 	fs.Writes.WriteFileMode(out, image, exeMode) catch {
 	case fs.NotFound | fs.Denied | fs.Failed:
-		return NotBuilt{Why: "write output: cannot write \(out)"}
+		return NotBuilt{"write output: cannot write \(out)"}
 	}
 }

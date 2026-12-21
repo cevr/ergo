@@ -59,7 +59,7 @@ func specCitedItems(text string) []specCitedItem {
 			continue
 		}
 		match specItemNumber(line) {
-		case option.Some{Value: num}:
+		case option.Some{num}:
 			if stack.Len() > 0 {
 				let mut names = []string{}
 				for h in stack {
@@ -144,7 +144,7 @@ func SpecItemsCitedFindings(sourcePaths []string, sourceTexts []string, specs Ma
 			for c in ExtractSpecCitations(line) {
 				let mut mine = []SpecCitation{}
 				match cites.Get(c.Spec) {
-				case option.Some{Value: v}:
+				case option.Some{v}:
 					mine = v
 				case option.None:
 				}
@@ -155,7 +155,7 @@ func SpecItemsCitedFindings(sourcePaths []string, sourceTexts []string, specs Ma
 	for row, it in items {
 		let mut mine = []SpecCitation{}
 		match cites.Get(it.Spec) {
-		case option.Some{Value: v}:
+		case option.Some{v}:
 			mine = v
 		case option.None:
 		}

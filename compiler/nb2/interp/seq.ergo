@@ -129,7 +129,7 @@ func stepSeq(f mir.Func, ls []V, ins mir.Ins) V fails Defect {
 		let m = ls[ins.A]
 		let i = ls[ins.B].N
 		if i < 0 || i >= xsOf(m).Len() {
-			return Defect{Msg: indexDefect(i, xsOf(m).Len())}
+			return Defect{indexDefect(i, xsOf(m).Len())}
 		}
 		return xsOf(xsOf(m)[i])[0]
 	}
@@ -137,7 +137,7 @@ func stepSeq(f mir.Func, ls []V, ins mir.Ins) V fails Defect {
 		let m = ls[ins.A]
 		let i = ls[ins.B].N
 		if i < 0 || i >= xsOf(m).Len() {
-			return Defect{Msg: indexDefect(i, xsOf(m).Len())}
+			return Defect{indexDefect(i, xsOf(m).Len())}
 		}
 		return xsOf(xsOf(m)[i])[1]
 	}
@@ -145,7 +145,7 @@ func stepSeq(f mir.Func, ls []V, ins mir.Ins) V fails Defect {
 		let xs = xsOf(ls[ins.A])
 		let n = ls[ins.B].N
 		if n < 0 {
-			return Defect{Msg: "panic: slices.Repeat: count cannot be negative"}
+			return Defect{"panic: slices.Repeat: count cannot be negative"}
 		}
 		let mut out = []V{}
 		for _ in 0..n {
@@ -159,7 +159,7 @@ func stepSeq(f mir.Func, ls []V, ins mir.Ins) V fails Defect {
 	if op == mir.OSliceMake {
 		let n = ls[ins.A].N
 		if n < 0 {
-			return Defect{Msg: "panic: runtime error: makeslice: cap out of range"}
+			return Defect{"panic: runtime error: makeslice: cap out of range"}
 		}
 		return V{..unit(), Xs: []V{}, Cap: n}
 	}
@@ -167,7 +167,7 @@ func stepSeq(f mir.Func, ls []V, ins mir.Ins) V fails Defect {
 		let xs = xsOf(ls[ins.A])
 		let i = ls[ins.B].N
 		if i < 0 || i >= xs.Len() {
-			return Defect{Msg: indexDefect(i, xs.Len())}
+			return Defect{indexDefect(i, xs.Len())}
 		}
 		let rest = xs[0:i].Concat(xs[i+1 : xs.Len()])
 		return V{..unit(), Xs: []V{xs[i], sharedV(rest, 0)}}
@@ -201,7 +201,7 @@ func stepSeq(f mir.Func, ls []V, ins mir.Ins) V fails Defect {
 		let start = ls[ins.B].N
 		let n = ls[ins.C].N
 		if n < 0 || start < 0 || start > bs.Len() || (start == bs.Len() && n > 0) {
-			return Defect{Msg: "panic: runtime error: slice bounds out of range"}
+			return Defect{"panic: runtime error: slice bounds out of range"}
 		}
 		let mut out = slices.Clone(bs)
 		if start+n <= out.Len() {
@@ -219,11 +219,11 @@ func stepSeq(f mir.Func, ls []V, ins mir.Ins) V fails Defect {
 	if op == mir.OSliceGrow {
 		let n = ls[ins.B].N
 		if n < 0 {
-			return Defect{Msg: "panic: strings.Builder.Grow: negative count"}
+			return Defect{"panic: strings.Builder.Grow: negative count"}
 		}
 		return ls[ins.A]
 	}
-	Defect{Msg: "nb2 interp: unknown seq op \(op)"}
+	Defect{"nb2 interp: unknown seq op \(op)"}
 }
 
 // --- RC-counting interpreter ---
@@ -1195,7 +1195,7 @@ func sliceAppendRC(h mut rcHeap, s rv, elemTy int, elem rv, ctx string) rv {
 
 func sliceSetIndexRC(h mut rcHeap, s rv, elemTy int, idx int, val rv, ctx string) rv fails Defect {
 	if idx < 0 || idx >= s.slen {
-		return Defect{Msg: indexDefect(idx, s.slen)}
+		return Defect{indexDefect(idx, s.slen)}
 	}
 	if !checkCellLive(h, s.cell, ctx) {
 		return s
@@ -1328,7 +1328,7 @@ func binaryRC(h mut rcHeap, ty int, op int, a rv, b rv) rv fails Defect {
 		let ux = bits.Unsigned64(int64(x))
 		let uy = bits.Unsigned64(int64(y))
 		if (op == mir.BDiv || op == mir.BRem) && uy == uint64(0) {
-			return Defect{Msg: "panic: runtime error: integer divide by zero"}
+			return Defect{"panic: runtime error: integer divide by zero"}
 		}
 		return if op == mir.BDiv {
 			rvInt(int(bits.Signed64(ux / uy)))
@@ -1349,10 +1349,10 @@ func binaryRC(h mut rcHeap, ty int, op int, a rv, b rv) rv fails Defect {
 		}
 	}
 	if (op == mir.BDiv || op == mir.BRem) && y == 0 {
-		return Defect{Msg: "panic: runtime error: integer divide by zero"}
+		return Defect{"panic: runtime error: integer divide by zero"}
 	}
 	if (op == mir.BShl || op == mir.BShr) && y < 0 {
-		return Defect{Msg: "panic: runtime error: negative shift amount"}
+		return Defect{"panic: runtime error: negative shift amount"}
 	}
 	rvInt(intOp(op, x, y).N)
 }
@@ -1390,7 +1390,7 @@ func firingExternRC(h mut rcHeap, name string) rv fails Defect {
 	if name == "ergo_machine_firing_now" {
 		return rvInt(if h.firing { 1 } else { 0 })
 	}
-	Defect{Msg: "nb2 interp: no firing operation " + name}
+	Defect{"nb2 interp: no firing operation " + name}
 }
 
 func externalRC(h mut rcHeap, name string, args []rv, argTys []int, resTy int) rv fails Defect {
@@ -1481,10 +1481,10 @@ func externalRC(h mut rcHeap, name string, args []rv, argTys []int, resTy int) r
 		return rv{..allocSlice(h, elemTy, out, false), n: capAppended(a.n, a.slen, b.slen, h.p.Types.Types[elemTy].Size)}
 	}
 	if name == "ergo_unreachable" {
-		return Defect{Msg: "panic: unreachable at " + strOfRC(h, args[1], "ext:ergo_unreachable") + ": " + strOfRC(h, args[0], "ext:ergo_unreachable")}
+		return Defect{"panic: unreachable at " + strOfRC(h, args[1], "ext:ergo_unreachable") + ": " + strOfRC(h, args[0], "ext:ergo_unreachable")}
 	}
 	if name == "ergo_assert_failed" {
-		return Defect{Msg: "panic: " + strOfRC(h, args[0], "ext:ergo_assert_failed")}
+		return Defect{"panic: " + strOfRC(h, args[0], "ext:ergo_assert_failed")}
 	}
 	if name == "ergo_die_raise" {
 		// A typed die (fromcheck dieStmt): ergo_assert_failed's defect,
@@ -1515,7 +1515,7 @@ func externalRC(h mut rcHeap, name string, args []rv, argTys []int, resTy int) r
 		let lo = args[1].n
 		let hi = args[2].n
 		if lo < 0 || hi > s.Len() || lo > hi {
-			return Defect{Msg: boundsText(lo, hi, s.Len(), true)}
+			return Defect{boundsText(lo, hi, s.Len(), true)}
 		}
 		return allocStr(h, s[lo:hi])
 	}
@@ -1580,7 +1580,7 @@ func externalRC(h mut rcHeap, name string, args []rv, argTys []int, resTy int) r
 	if modelled {
 		return pure
 	}
-	Defect{Msg: "nb2 interp: the runtime's " + name + " is not modelled"}
+	Defect{"nb2 interp: the runtime's " + name + " is not modelled"}
 }
 
 func rcDefect(msg string) rcResult { rcResult{kind: RDefect, v: rvZero(), fail: -1, msg: msg, muts: []rv{}} }
@@ -1867,7 +1867,7 @@ func calleeRC(h mut rcHeap, f mir.Func, ins mir.Ins, ls mut []rv, counted []bool
 		}
 	}
 	if methodIdx < 0 {
-		fail Defect{Msg: "nb2 interp: no operation \(ins.S)"}
+		fail Defect{"nb2 interp: no operation \(ins.S)"}
 	}
 	let mut fnIdx = -1
 	let mut vs = []rv{}

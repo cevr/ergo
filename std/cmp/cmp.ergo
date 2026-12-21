@@ -154,14 +154,14 @@ law NaturalStringIsAnOrder(a string, b string, c string) { isOrder(Natural[strin
 law NaturalFloatIsAnOrder(a float64, b float64, c float64) { isOrder(Natural[float64], a, b, c) }
 
 // ReverseOfNaturalIsAnOrder: Reverse of an order meets Order's laws.
-law ReverseOfNaturalIsAnOrder(a int, b int, c int) { isOrder(Reverse[int, Natural[int]]{Of: Natural[int]}, a, b, c) }
+law ReverseOfNaturalIsAnOrder(a int, b int, c int) { isOrder(Reverse[int, Natural[int]]{Natural[int]}, a, b, c) }
 
 // ReverseIsBackwards: Reverse of an order puts b before a where the
 // order puts a before b.
-law ReverseIsBackwards(a int, b int) { Reverse[int, Natural[int]]{Of: Natural[int]}.Compare(a, b) == Compare(b, a) }
+law ReverseIsBackwards(a int, b int) { Reverse[int, Natural[int]]{Natural[int]}.Compare(a, b) == Compare(b, a) }
 
 // ReverseTwiceIsTheOrder: Reverse of Reverse of an order is the order.
-law ReverseTwiceIsTheOrder(a int, b int) { Reverse[int, Reverse[int, Natural[int]]]{Of: Reverse[int, Natural[int]]{Of: Natural[int]}}.Compare(a, b) == Compare(a, b) }
+law ReverseTwiceIsTheOrder(a int, b int) { Reverse[int, Reverse[int, Natural[int]]]{Reverse[int, Natural[int]]{Natural[int]}}.Compare(a, b) == Compare(a, b) }
 
 // ThenIsAssociative: a chain gives one result however it is grouped.
 law ThenIsAssociative(a int, b int, c int) { Then(Then(a, b), c) == Then(a, Then(b, c)) }

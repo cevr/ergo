@@ -49,7 +49,7 @@ func DrivePathSession[Start, E, Obs, OpenErr, DriveErr, Mismatch](
 ) SessionOutcome[Obs, OpenErr, DriveErr, Mismatch] {
 	let s = open(start) catch {
 	case err:
-		return SessionOpenFailed[OpenErr]{Err: err}
+		return SessionOpenFailed[OpenErr]{err}
 	}
 	let initial = s.Read() catch {
 	case err:
@@ -126,20 +126,20 @@ type psSession {
 
 func Read(s psSession) psObs fails psDriveErr {
 	if s.failRead {
-		return psDriveErr{Why: "read transport error"}
+		return psDriveErr{"read transport error"}
 	}
-	psReady{Val: s.val.Get()}
+	psReady{s.val.Get()}
 }
 
 func Apply(s psSession, n int) psObs fails psDriveErr {
 	if s.failStep == n {
-		return psDriveErr{Why: "apply transport error"}
+		return psDriveErr{"apply transport error"}
 	}
 	if n < 0 {
-		return psRejected{At: s.val.Get()}
+		return psRejected{s.val.Get()}
 	}
 	let next = sync.Modify(s.val, func(cur int) (int, int) { (cur + n, cur + n) })
-	psApplied{Val: next}
+	psApplied{next}
 }
 
 func Close(s psSession) {
@@ -158,7 +158,7 @@ type psStart {
 func psOpen(st psStart) PathSession[int, psObs, psDriveErr] fails psOpenErr {
 	let p1 = psAcquirePart(st.baseID, st.log)
 	if st.failSecond {
-		return psOpenErr{Why: "second part unavailable"}
+		return psOpenErr{"second part unavailable"}
 	}
 	let p2 = psAcquirePart(st.baseID+1, st.log)
 	let val = sync.NewRef(st.initVal)
@@ -213,32 +213,32 @@ law SessionReleasesOnEveryExit() {
 			func(obs psObs) option.Option[psMismatch] {
 				match obs {
 				case psReady as r:
-					if r.Val == bias { option.None } else { option.Some[psMismatch]{Value: psMismatch{Step: 0, Want: bias, Got: r.Val}} }
+					if r.Val == bias { option.None } else { option.Some[psMismatch]{psMismatch{Step: 0, Want: bias, Got: r.Val}} }
 				case _:
-					option.Some[psMismatch]{Value: psMismatch{Step: 0, Want: bias, Got: -1}}
+					option.Some[psMismatch]{psMismatch{Step: 0, Want: bias, Got: -1}}
 				}
 			},
 			func(step int, input int, obs psObs) option.Option[psMismatch] {
 				if step == 1 && input == 2 {
 					match obs {
 					case psApplied as a:
-						if a.Val == bias+2 { option.None } else { option.Some[psMismatch]{Value: psMismatch{Step: 1, Want: bias + 2, Got: a.Val}} }
+						if a.Val == bias+2 { option.None } else { option.Some[psMismatch]{psMismatch{Step: 1, Want: bias + 2, Got: a.Val}} }
 					case _:
-						option.Some[psMismatch]{Value: psMismatch{Step: 1, Want: bias + 2, Got: -1}}
+						option.Some[psMismatch]{psMismatch{Step: 1, Want: bias + 2, Got: -1}}
 					}
 				} else if step == 2 && input == -1 {
 					match obs {
 					case psRejected as r:
-						if r.At == bias+2 { option.None } else { option.Some[psMismatch]{Value: psMismatch{Step: 2, Want: bias + 2, Got: r.At}} }
+						if r.At == bias+2 { option.None } else { option.Some[psMismatch]{psMismatch{Step: 2, Want: bias + 2, Got: r.At}} }
 					case _:
-						option.Some[psMismatch]{Value: psMismatch{Step: 2, Want: bias + 2, Got: -1}}
+						option.Some[psMismatch]{psMismatch{Step: 2, Want: bias + 2, Got: -1}}
 					}
 				} else {
 					match obs {
 					case psApplied as a:
-						if a.Val == bias+5 { option.None } else { option.Some[psMismatch]{Value: psMismatch{Step: 3, Want: bias + 5, Got: a.Val}} }
+						if a.Val == bias+5 { option.None } else { option.Some[psMismatch]{psMismatch{Step: 3, Want: bias + 5, Got: a.Val}} }
 					case _:
-						option.Some[psMismatch]{Value: psMismatch{Step: 3, Want: bias + 5, Got: -1}}
+						option.Some[psMismatch]{psMismatch{Step: 3, Want: bias + 5, Got: -1}}
 					}
 				}
 			},
@@ -267,7 +267,7 @@ law SessionReleasesOnEveryExit() {
 			func(_ psObs) option.Option[psMismatch] { option.None },
 			func(step int, _ int, obs psObs) option.Option[psMismatch] {
 				if step == 1 {
-					option.Some[psMismatch]{Value: psMismatch{Step: 1, Want: 999, Got: bias + 1}}
+					option.Some[psMismatch]{psMismatch{Step: 1, Want: 999, Got: bias + 1}}
 				} else {
 					option.None
 				}
@@ -294,7 +294,7 @@ law SessionReleasesOnEveryExit() {
 			initMisStart,
 			[]int{},
 			psOpen,
-			func(_ psObs) option.Option[psMismatch] { option.Some[psMismatch]{Value: psMismatch{Step: 0, Want: -1, Got: bias}} },
+			func(_ psObs) option.Option[psMismatch] { option.Some[psMismatch]{psMismatch{Step: 0, Want: -1, Got: bias}} },
 			func(_ int, _ int, _ psObs) option.Option[psMismatch] { option.None },
 			func(out SessionOutcome[psObs, psOpenErr, psDriveErr, psMismatch]) bool {
 				if !psLogBalanced(initMisLog.Get(), []int{24, 25}) {

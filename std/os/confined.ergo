@@ -10,7 +10,7 @@ import option
 // NewTestHost is the Process of the case's folder. It needs the test's
 // ambient, which only the test runner provides, to a context that states
 // it: `context needs TestAmbient { os.Process: os.NewTestHost() }`.
-func NewTestHost() Host needs TestAmbient { Host{root: TestFolder()} }
+func NewTestHost() Host needs TestAmbient { Host{TestFolder()} }
 
 // confinedEnviron is the environment of a test's Host, h: the keys
 // confinedEnv gives.
@@ -29,9 +29,9 @@ func confinedEnviron(h Host) Map[string, string] {
 // confinedEnv is the value of key for a test's Host, h.
 func confinedEnv(h Host, key string) option.Option[string] {
 	if key == "HOME" || key == "TMPDIR" || key == "PWD" {
-		option.Some[string]{Value: h.root}
+		option.Some[string]{h.root}
 	} else if key == "PATH" && hostHasEnv(key) {
-		option.Some[string]{Value: hostGetenv(key)}
+		option.Some[string]{hostGetenv(key)}
 	} else {
 		option.None
 	}

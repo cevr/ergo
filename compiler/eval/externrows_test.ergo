@@ -151,5 +151,5 @@ func externrowsFiles(s externrowsStdOnDisk) fs.Files { s.std }
 // externrowsOnStdOnDisk runs externrowsStd's law on the real std, read
 // only.
 let externrowsOnStdOnDisk = context needs os.TestAmbient {
-	externrowsStd: externrowsStdOnDisk{std: fs.NewTestStd()},
+	externrowsStd: externrowsStdOnDisk{fs.NewTestStd()},
 }

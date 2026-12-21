@@ -175,7 +175,7 @@ func LookupRecordSummary(t RecordTable, pkg string, testName string) option.Opti
 	case option.Some[uint32] as kid:
 		let ki = int(kid.Value)
 		if ki < t.KeyIndex.Len() && t.KeyIndex[ki] > uint32(0) {
-			return option.Some[uint32]{Value: t.KeyIndex[ki] - uint32(1)}
+			return option.Some[uint32]{t.KeyIndex[ki] - uint32(1)}
 		}
 		option.None
 	case option.None:
@@ -365,7 +365,7 @@ test TestRecordManifestJSONAndMemFS {
 		let mut rt = NewRecordTable()
 		let _ = AddRecordSummary(&rt, loaded)
 		assert RecordCount(rt) == uint32(1)
-		assert LookupRecordSummary(rt, "pkg/x", "TestX") == option.Some[uint32]{Value: uint32(0)}
+		assert LookupRecordSummary(rt, "pkg/x", "TestX") == option.Some[uint32]{uint32(0)}
 		assert WritablePlaces("/ws", "/ws", "/tmp").Len() == 3
 		assert strings.Contains(FormatRecordText(loaded), "inputs ")
 		assert strings.Contains(FormatUnobservedLog([]UnobservedAccess{UnobservedAccess{Kind: "open", Path: "/etc/passwd", Detail: ""}}), "/etc/passwd")

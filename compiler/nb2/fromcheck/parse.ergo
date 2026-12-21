@@ -388,7 +388,7 @@ func parseWalk(d mut parseDraw, p facts.Pattern) string {
 // parsePatternReport is "" when the lowered ParseP of a pattern drawn by
 // seed agrees with facts.Admits on the drawn strings, else what differs.
 func parsePatternReport(seed int) string {
-	let mut d = parseDraw{s: (seed%2147483648 + 2147483648) % 2147483648}
+	let mut d = parseDraw{(seed%2147483648 + 2147483648) % 2147483648}
 	let pat = d.parseAlt(1)
 	let src = "type P string where matches(it, `" + pat + "`)\n\nfunc Probe(s string) int {\n\tlet p = ParseP(s) catch {\n\tcase Unsatisfied:\n\t\treturn 0\n\t}\n\tif string(p) == s { 1 } else { 2 }\n}\n"
 	let mem = fstest.NewMemory()

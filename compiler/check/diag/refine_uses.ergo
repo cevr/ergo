@@ -243,13 +243,13 @@ func constLenExprVal(s store.Store, k expr.Pkg, typesAt dense.Col[store.PNode, d
 	if syntax.KindOf(tr, fun) == syntax.KSelectorExpr && syntax.Len(ce.Args) == 0 {
 		let se = syntax.SelectorExprOf(tr, fun)
 		if types.NameText(p, se.Sel) == "Len" {
-			targetOpt = option.Some{Value: se.X}
+			targetOpt = option.Some{se.X}
 		}
 	} else if syntax.KindOf(tr, fun) == syntax.KIdent && syntax.Len(ce.Args) == 1 && types.NameText(p, fun) == "len" {
-		targetOpt = option.Some{Value: syntax.Item(tr, ce.Args, 0)}
+		targetOpt = option.Some{syntax.Item(tr, ce.Args, 0)}
 	}
 	let target = match targetOpt {
-	case option.Some{Value: tn}:
+	case option.Some{tn}:
 		tn
 	case option.None:
 		return (false, uint64(0))
@@ -259,7 +259,7 @@ func constLenExprVal(s store.Store, k expr.Pkg, typesAt dense.Col[store.PNode, d
 		return (true, uint64(slen))
 	}
 	match typeAtPNode(s, k, typesAt, file, target) {
-	case option.Some{Value: ty0}:
+	case option.Some{ty0}:
 		let ty = infer.Unmarked(s, ty0)
 		if store.KindOfType(s, ty) == store.KArray {
 			let n = store.ArrayLen(s, ty)
@@ -314,12 +314,12 @@ func refinedTypeNameAt(s store.Store, k expr.Pkg, byName Map[string, int], types
 		return -1
 	}
 	match dense.Unpack(dense.Of(typesAt, pn)) {
-	case option.Some{Value: ty0}:
+	case option.Some{ty0}:
 		let ty = infer.Unmarked(s, ty0)
 		if store.KindOfType(s, ty) == store.KNamed {
 			let nm = store.TypeNameText(s, store.ArgOf(s, ty))
 			match byName.Get(nm) {
-			case option.Some{Value: idx}:
+			case option.Some{idx}:
 				return idx
 			case option.None:
 			}
@@ -336,7 +336,7 @@ func refinedTypeNameAt(s store.Store, k expr.Pkg, byName Map[string, int], types
 // the checker's own resolution of the call.
 func refinedConvAt(s store.Store, k expr.Pkg, typesAt dense.Col[store.PNode, dense.Opt[store.TKey]], file int, fun dense.ID[syntax.Node]) (string, string) {
 	match typeAtPNode(s, k, typesAt, file, fun) {
-	case option.Some{Value: ty0}:
+	case option.Some{ty0}:
 		let ty = infer.Unmarked(s, ty0)
 		let kind = store.KindOfType(s, ty)
 		if kind == store.KNamed {
@@ -466,11 +466,11 @@ func RefinementUses(s store.Store, k expr.Pkg, t expr.Typer, refs []RefinedType,
 				let vs = syntax.VarSpecOf(tr, node)
 				if vs.Value == dense.NoID[syntax.Node]() && syntax.Len(vs.Names) > 0 {
 					match dense.Unpack(vs.Type) {
-					case option.Some{Value: tyNode}:
+					case option.Some{tyNode}:
 						let uTy = unparenRef(tr, tyNode)
 						if syntax.KindOf(tr, uTy) == syntax.KIdent {
 							match byName.Get(types.NameText(p, uTy)) {
-							case option.Some{Value: ri}:
+							case option.Some{ri}:
 								let r = refs[ri]
 								if !r.ZeroOk {
 									let nmNode = syntax.Item(tr, vs.Names, 0)
@@ -496,7 +496,7 @@ func RefinementUses(s store.Store, k expr.Pkg, t expr.Typer, refs []RefinedType,
 						}
 					}
 					let ri = match byKey.Get(key) {
-					case option.Some{Value: found}:
+					case option.Some{found}:
 						found
 					case option.None:
 						-1
@@ -528,7 +528,7 @@ func RefinementUses(s store.Store, k expr.Pkg, t expr.Typer, refs []RefinedType,
 				}
 			} else if kd == syntax.KFuncDecl {
 				match constTail(p, byName, node) {
-				case option.Some{Value: (ri, x)}:
+				case option.Some{(ri, x)}:
 					let r = refs[ri]
 					let pos = syntax.NodePos(p, x)
 					let length = syntax.NodeEnd(p, x) - pos
@@ -549,11 +549,11 @@ func RefinementUses(s store.Store, k expr.Pkg, t expr.Typer, refs []RefinedType,
 				let cl = syntax.CompositeLitOf(tr, node)
 				if cl.Base == dense.NoID[syntax.Node]() {
 					match dense.Unpack(cl.Type) {
-					case option.Some{Value: tyNode}:
+					case option.Some{tyNode}:
 						let uTy = unparenRef(tr, tyNode)
 						if syntax.KindOf(tr, uTy) == syntax.KIdent {
 							match byName.Get(types.NameText(p, uTy)) {
-							case option.Some{Value: ri}:
+							case option.Some{ri}:
 								let r = refs[ri]
 								let pos = syntax.NodePos(p, node)
 								out = out.Append(Diag{File: f, Offset: pos, Length: syntax.NodeEnd(p, node) - pos, Code: "S108", Message: "a literal of \(r.Name) is not checked against its where; write \(r.ParseName)(\(r.BaseText){…})"})
@@ -837,7 +837,7 @@ law UnnamedRefinedResultIsChecked(n int) {
 func constTail(p syntax.Parsed, byName Map[string, int], fd dense.ID[syntax.Node]) option.Option[(int, dense.ID[syntax.Node])] {
 	let d = syntax.FuncDeclOf(p.Tree, fd)
 	let res = match dense.Unpack(syntax.FuncTypeOf(p.Tree, d.Type).Results) {
-	case option.Some{Value: r}:
+	case option.Some{r}:
 		resultType(p, r)
 	case option.None:
 		return option.None
@@ -846,13 +846,13 @@ func constTail(p syntax.Parsed, byName Map[string, int], fd dense.ID[syntax.Node
 		return option.None
 	}
 	let ri = match byName.Get(types.NameText(p, res)) {
-	case option.Some{Value: i}:
+	case option.Some{i}:
 		i
 	case option.None:
 		return option.None
 	}
 	let body = match dense.Unpack(d.Body) {
-	case option.Some{Value: b}:
+	case option.Some{b}:
 		b
 	case option.None:
 		return option.None
@@ -865,7 +865,7 @@ func constTail(p syntax.Parsed, byName Map[string, int], fd dense.ID[syntax.Node
 	match syntax.ViewOf(p.Tree, syntax.Item(p.Tree, l, n-1)) {
 	case syntax.ExprStmt as es:
 		let x = unparenRef(p.Tree, es.X)
-		if syntax.KindOf(p.Tree, x) == syntax.KBasicLit { option.Some{Value: (ri, x)} } else { option.None }
+		if syntax.KindOf(p.Tree, x) == syntax.KBasicLit { option.Some{(ri, x)} } else { option.None }
 	case _:
 		option.None
 	}
@@ -880,7 +880,7 @@ func resultType(p syntax.Parsed, r dense.ID[syntax.Node]) dense.ID[syntax.Node] 
 		match syntax.ViewOf(p.Tree, syntax.Item(p.Tree, fl.List, 0)) {
 		case syntax.Field as fd:
 			match dense.Unpack(fd.Type) {
-			case option.Some{Value: t}:
+			case option.Some{t}:
 				if syntax.Len(fd.Names) == 0 { unparenRef(p.Tree, t) } else { r }
 			case option.None:
 				r

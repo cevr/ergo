@@ -61,7 +61,7 @@ func identText(p syntax.Parsed, id dense.ID[syntax.Node]) string {
 
 func loadPackage(imported Map[string, []string], path string) []string {
 	match imported.Get(path) {
-	case option.Some{Value: sources}:
+	case option.Some{sources}:
 		return sources
 	case option.None:
 		return []string{}
@@ -78,7 +78,7 @@ func importLocal(sp FileImportSpan) string {
 
 func retiredFor(table Map[string, Map[string, string]], qual string, sel string) option.Option[string] {
 	match table.Get(qual) {
-	case option.Some{Value: r}:
+	case option.Some{r}:
 		return r.Get(sel)
 	case option.None:
 		return option.None
@@ -122,7 +122,7 @@ func RewriteRetiredNames(src string, imported Map[string, []string]) (string, in
 			continue
 		}
 		match retiredFor(table, identText(p, se.X), identText(p, se.Sel)) {
-		case option.Some{Value: to}:
+		case option.Some{to}:
 			edits = edits.Append(retiredEdit{from: syntax.NodePos(p, se.Sel), to: syntax.NodeEnd(p, se.Sel), rep: to})
 		case option.None:
 		}

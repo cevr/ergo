@@ -366,7 +366,7 @@ func elfExecDynDefs(ins []elfExecDynIn, nExplicit int) Map[string, elfExecDynDef
 				}
 				let weak = d.SymBinds[s] == BindWeak
 				match defs.Get(name) {
-				case option.Some{Value: prev}:
+				case option.Some{prev}:
 					if pass == 0 {
 						if !prev.weak && !weak {
 							return linkRefuse("symbol", "\(name) is defined twice: inputs \(prev.input) and \(i)")
@@ -390,7 +390,7 @@ func elfExecDynKept(ins []elfExecDynIn, defs Map[string, elfExecDynDef], entry s
 		kept = kept.Append(false)
 	}
 	let root = match defs.Get(entry) {
-	case option.Some{Value: e}:
+	case option.Some{e}:
 		e.input
 	case option.None:
 		return linkRefuse("entry", "entry symbol \(entry) is not defined")
@@ -410,7 +410,7 @@ func elfExecDynKept(ins []elfExecDynIn, defs Map[string, elfExecDynDef], entry s
 				continue
 			}
 			match defs.Get(name) {
-			case option.Some{Value: def}:
+			case option.Some{def}:
 				if !kept[def.input] {
 					kept[def.input] = true
 					work = work.Append(def.input)
@@ -444,7 +444,7 @@ func elfExecDynNeedsImport(d DecodedELF, sym int, defs Map[string, elfExecDynDef
 		return false
 	}
 	match defs.Get(name) {
-	case option.Some{Value: _}:
+	case option.Some{_}:
 		return false
 	case option.None:
 	}
@@ -470,7 +470,7 @@ func elfExecDynImports(ins []elfExecDynIn, defs Map[string, elfExecDynDef]) ([]s
 			if elfExecDynNeedsImport(d, sym, defs) {
 				let name = d.SymNames[sym]
 				match seen.Get(name) {
-				case option.Some{Value: _}:
+				case option.Some{_}:
 				case option.None:
 					seen[name] = true
 					names = names.Append(name)
@@ -531,7 +531,7 @@ func elfExecDynAssignGot(ins []elfExecDynIn, imports []string) ([]elfExecDynIn, 
 				key = "tls:" + key
 			}
 			match slots.Get(key) {
-			case option.Some{Value: k}:
+			case option.Some{k}:
 				got = got.Append(k)
 			case option.None:
 				slots[key] = n
@@ -545,7 +545,7 @@ func elfExecDynAssignGot(ins []elfExecDynIn, imports []string) ([]elfExecDynIn, 
 	let mut importSlot = Map[string, int]{}
 	for name in imports {
 		let slot = match slots.Get(name) {
-		case option.Some{Value: k}:
+		case option.Some{k}:
 			k
 		case option.None:
 			let k = n
@@ -752,7 +752,7 @@ func elfExecDynResolve(s mut elfExecDynSet, defs Map[string, elfExecDynDef], got
 					continue
 				}
 				match defs.Get(name) {
-				case option.Some{Value: def}:
+				case option.Some{def}:
 					if def.input != i || def.sym != sym {
 						s.ins[i].symAt[sym] = s.ins[def.input].symAt[def.sym]
 						s.ins[i].symTls[sym] = s.ins[def.input].symTls[def.sym]
@@ -766,7 +766,7 @@ func elfExecDynResolve(s mut elfExecDynSet, defs Map[string, elfExecDynDef], got
 			}
 			if d.SymBinds[sym] == BindWeak {
 				match defs.Get(name) {
-				case option.Some{Value: def}:
+				case option.Some{def}:
 					if def.input != i || def.sym != sym {
 						s.ins[i].symAt[sym] = s.ins[def.input].symAt[def.sym]
 						s.ins[i].symTls[sym] = s.ins[def.input].symTls[def.sym]
@@ -1000,9 +1000,9 @@ func LinkHostedExecutable(objs [][]byte, entry string, shared []string, statics 
 	}
 	let defs = try elfExecDynDefs(sel, sel.Len())
 	let (imports, importKinds, absCount) = elfExecDynImports(sel, defs)
-	let mut set0 = elfExecDynSet{ins: sel}
+	let mut set0 = elfExecDynSet{sel}
 	let (withGot, _, importSlot, gotSlots) = elfExecDynAssignGot(set0.ins, imports)
-	set0 = elfExecDynSet{ins: withGot}
+	set0 = elfExecDynSet{withGot}
 	let mut importIndex = Map[string, int]{}
 	for i, name in imports {
 		importIndex[name] = i
@@ -1015,7 +1015,7 @@ func LinkHostedExecutable(objs [][]byte, entry string, shared []string, statics 
 			continue
 		}
 		match libSeen.Get(l) {
-		case option.Some{Value: _}:
+		case option.Some{_}:
 		case option.None:
 			libSeen[l] = true
 			libs = libs.Append(l)
@@ -1044,7 +1044,7 @@ func LinkHostedExecutable(objs [][]byte, entry string, shared []string, statics 
 	set0.elfExecDynDefined(lay)
 	set0.elfExecDynResolve(defs, lay.gotAddr)
 	let defEntry = match defs.Get("_start") {
-	case option.Some{Value: e}:
+	case option.Some{e}:
 		e
 	case option.None:
 		return linkRefuse("entry", "entry symbol _start is not defined")
@@ -1111,7 +1111,7 @@ func LinkHostedExecutable(objs [][]byte, entry string, shared []string, statics 
 	for k in 0..imports.Len() {
 		let name = imports[k]
 		let slot = match importSlot.Get(name) {
-		case option.Some{Value: v}:
+		case option.Some{v}:
 			v
 		case option.None:
 			0
@@ -1190,7 +1190,7 @@ func LinkHostedExecutable(objs [][]byte, entry string, shared []string, statics 
 	for k in 0..imports.Len() {
 		let name = imports[k]
 		let slot = match importSlot.Get(name) {
-		case option.Some{Value: v}:
+		case option.Some{v}:
 			v
 		case option.None:
 			0
@@ -1227,7 +1227,7 @@ func LinkHostedExecutable(objs [][]byte, entry string, shared []string, statics 
 			let isImport = elfExecDynNeedsImport(d, sym, defs)
 			let impIdx = if isImport {
 				match importIndex.Get(name) {
-				case option.Some{Value: v}:
+				case option.Some{v}:
 					v
 				case option.None:
 					-1
@@ -1505,7 +1505,7 @@ func LinkHostedExecutable(objs [][]byte, entry string, shared []string, statics 
 			if d.SymShndx[sym] != uint32(0) && d.SymShndx[sym] < shnLoReserve && d.SymNames[sym] != "" {
 				let nm = d.SymNames[sym]
 				match syms.Get(nm) {
-				case option.Some{Value: _}:
+				case option.Some{_}:
 				case option.None:
 					syms[nm] = set0.ins[i].symAt[sym]
 				}
@@ -1716,13 +1716,13 @@ law HostedArm64ImageLinksImportsAndCallsThemThroughItsPlt() {
 	let gotFile = elfExecDynAddrFile(loadOff, loadAddr, loadFile, loadMem, gotSlotAddr)
 	let dataFile = elfExecDynAddrFile(loadOff, loadAddr, loadFile, loadMem, dataAbsAddr)
 	let dataAt = match linked.Syms.Get("armData") {
-	case option.Some{Value: v}:
+	case option.Some{v}:
 		v
 	case option.None:
 		return false
 	}
 	let mainAt = match linked.Syms.Get("main") {
-	case option.Some{Value: v}:
+	case option.Some{v}:
 		v
 	case option.None:
 		return false

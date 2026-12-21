@@ -14,15 +14,15 @@ type Histogram {
 
 func validateBoundaries(boundaries []float64) []float64 fails InvalidBoundaries {
 	if boundaries.Len() == 0 {
-		return InvalidBoundaries{Reason: "boundaries must not be empty"}
+		return InvalidBoundaries{"boundaries must not be empty"}
 	}
 	let mut out = slices.WithCapacity[float64](boundaries.Len())
 	for i, b in boundaries {
 		if math.IsNaN(b) || math.IsInf(b, 0) {
-			return InvalidBoundaries{Reason: "boundary must be finite"}
+			return InvalidBoundaries{"boundary must be finite"}
 		}
 		if i > 0 && b <= boundaries[i-1] {
-			return InvalidBoundaries{Reason: "boundaries must be strictly ascending"}
+			return InvalidBoundaries{"boundaries must be strictly ascending"}
 		}
 		out = out.Append(b)
 	}
@@ -69,13 +69,13 @@ func DefaultLatencyBoundaries() []float64 {
 // start with step width.
 func LinearBoundaries(start float64, width float64, count int) []float64 fails InvalidBoundaries {
 	if count < 1 || math.IsNaN(start) || math.IsInf(start, 0) || math.IsNaN(width) || math.IsInf(width, 0) || width <= 0.0 {
-		return InvalidBoundaries{Reason: "linear boundaries require count >= 1, finite start, and positive finite width"}
+		return InvalidBoundaries{"linear boundaries require count >= 1, finite start, and positive finite width"}
 	}
 	let mut out = slices.WithCapacity[float64](count)
 	for i in 0..count {
 		let v = start + float64(i)*width
 		if math.IsNaN(v) || math.IsInf(v, 0) || (i > 0 && v <= out[i-1]) {
-			return InvalidBoundaries{Reason: "linear boundary overflow"}
+			return InvalidBoundaries{"linear boundary overflow"}
 		}
 		out = out.Append(v)
 	}
@@ -86,13 +86,13 @@ func LinearBoundaries(start float64, width float64, count int) []float64 fails I
 // at positive start multiplied by factor > 1 each step.
 func ExponentialBoundaries(start float64, factor float64, count int) []float64 fails InvalidBoundaries {
 	if count < 1 || math.IsNaN(start) || math.IsInf(start, 0) || start <= 0.0 || math.IsNaN(factor) || math.IsInf(factor, 0) || factor <= 1.0 {
-		return InvalidBoundaries{Reason: "exponential boundaries require count >= 1, positive finite start, and finite factor > 1"}
+		return InvalidBoundaries{"exponential boundaries require count >= 1, positive finite start, and finite factor > 1"}
 	}
 	let mut out = slices.WithCapacity[float64](count)
 	let mut cur = start
 	for i in 0..count {
 		if math.IsNaN(cur) || math.IsInf(cur, 0) || (i > 0 && cur <= out[i-1]) {
-			return InvalidBoundaries{Reason: "exponential boundary overflow"}
+			return InvalidBoundaries{"exponential boundary overflow"}
 		}
 		out = out.Append(cur)
 		cur = cur * factor

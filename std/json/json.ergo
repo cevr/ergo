@@ -428,7 +428,7 @@ type Reader { c Cursor } implements stdcodec.Reader
 // and gives a Reader at its start; a text that breaks a rule fails
 // Malformed.
 func Open(text string, maxBytes int, maxDepth int) Reader fails Malformed {
-	Reader{c: try open(text, maxBytes, maxDepth)}
+	Reader{try open(text, maxBytes, maxDepth)}
 }
 
 // DepthLimits: a text nested exactly MaxDepth deep opens, and one level
@@ -689,7 +689,7 @@ func perRun(h counter, runs int, f func()) int { allocs.PerRun(h.c, runs, f) }
 
 // counts is the context counted's law runs under (types.md, Laws 10): only
 // the test's ambient makes the counter.
-let counts = context needs TestAmbient { counted: counter{c: allocs.New()} }
+let counts = context needs TestAmbient { counted: counter{allocs.New()} }
 
 // ValuesRoundTrip: values written one after another, newline-delimited
 // or by any white space, read back from a sequence stream as written.
@@ -832,7 +832,7 @@ func EncodeWith[T wire, U, E, R](c Codec[T], v T, use func(text []byte) U fails 
 // text once: a failed decode settles first, so a break of the text, not
 // the shape failure it caused, is the failure (DecodeIsOpenThenDecode).
 func Decode[T wire](c Codec[T], text string) T fails Malformed | wired[T] needs wired[T] {
-	let r = Reader{c: try openChecked(text, c.MaxBytes, c.MaxDepth)}
+	let r = Reader{try openChecked(text, c.MaxBytes, c.MaxDepth)}
 	let v = stdcodec.Decode[T](r) catch {
 	case err:
 		try settleText(r.c)
@@ -1225,12 +1225,12 @@ func nestedOf(v option.Option[option.Option[int]]) Optional[Nullable[int]] {
 	case option.None:
 		Absent
 	case option.Some[option.Option[int]] as p:
-		Present{Value: nullableOf(p.Value)}
+		Present{nullableOf(p.Value)}
 	}
 }
 
 func nestedRoundTrips(v option.Option[option.Option[int]]) bool {
-	let field = nestedField{Value: nestedOf(v)}
+	let field = nestedField{nestedOf(v)}
 	let back = Decode(c[nestedField](), Encode(c[nestedField](), field)) catch {
 	case _:
 		return false

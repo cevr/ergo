@@ -33,7 +33,7 @@ func packageLetsRows(env rowEnv, s store.Store, k expr.Pkg, bodyCap uint32) []di
 			}
 			let vs = syntax.VarSpecOf(p.Tree, spec)
 			match dense.Unpack(vs.Value) {
-			case option.Some{Value: x}:
+			case option.Some{x}:
 				let name = if syntax.Len(vs.Names) > 0 { types.NameText(p, syntax.Item(p.Tree, vs.Names, 0)) } else { "_" }
 				out = out.Concat(packageLetsValue(env, s, k, bodyCap, names, f, x, "the initializer of "+name))
 			case option.None:

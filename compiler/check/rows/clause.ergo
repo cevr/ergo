@@ -362,7 +362,7 @@ func unhandledSite(s store.Store, names types.Names, caughtBy Map[int, dense.ID[
 		return unhandled(s, names, file, at, length, st.extra)
 	}
 	let callee = match caughtBy.Get(dense.Index(st.at)) {
-	case option.Some{Value: c}:
+	case option.Some{c}:
 		funText(p, c)
 	case option.None:
 		"this expression"

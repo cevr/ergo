@@ -67,7 +67,7 @@ func IsVerificationOnlyPackage(u UnitInput) bool {
 		return true
 	}
 	match u.Typed {
-	case option.Some{Value: typed}:
+	case option.Some{typed}:
 		verificationExportsReferencedTyped(u, fileIndexes, typed)
 	case option.None:
 		verificationExportsReferencedSyntax(u, fileIndexes, exports)
@@ -82,7 +82,7 @@ func verificationExportsReferencedSyntax(u UnitInput, fileIndexes []FileIndex, e
 		match refGen.Get(name) {
 		case option.None:
 			refGen[name] = curGen
-		case option.Some{Value: prev}:
+		case option.Some{prev}:
 			if prev > 0 && prev != curGen {
 				refGen[name] = -1
 			}
@@ -111,7 +111,7 @@ func verificationExportsReferencedSyntax(u UnitInput, fileIndexes []FileIndex, e
 		match refGen.Get(ex.name) {
 		case option.None:
 			return false
-		case option.Some{Value: g}:
+		case option.Some{g}:
 			if g > 0 && g == ex.declID {
 				return false
 			}
@@ -273,7 +273,7 @@ func verificationExportsReferencedTyped(u UnitInput, fileIndexes []FileIndex, ty
 							}
 						} else if xk == syntax.KCompositeLit {
 							match dense.Unpack(syntax.CompositeLitOf(t, se.X).Type) {
-							case option.Some{Value: ty}:
+							case option.Some{ty}:
 								recvType = typeNodeLastIdent(f.Parsed, t, ty)
 							case option.None:
 							}
@@ -282,7 +282,7 @@ func verificationExportsReferencedTyped(u UnitInput, fileIndexes []FileIndex, ty
 							let mname = NodeText(f.Parsed, se.Sel)
 							let ukey = recvType + "\x00" + mname + "\x00" + strconv.Itoa(syntax.Len(ce.Args)+1)
 							match ufcsByKey.Get(ukey) {
-							case option.Some{Value: tpi}:
+							case option.Some{tpi}:
 								if tpi >= 0 && tpi < pTotal && ownGen[tpi] != curGen {
 									usedElsewhere[tpi] = true
 								}

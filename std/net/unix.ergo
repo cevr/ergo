@@ -469,7 +469,7 @@ func NewTestUnixHost() Host needs os.TestAmbient { Host{tcp: false, loopback: fa
 
 func ListenUnix(h Host, path string) UnixListener fails ListenFailed | Denied | Unsupported {
 	if !h.unix {
-		return Denied{Addr: path}
+		return Denied{path}
 	}
 	let p = if h.root == "" {
 		path
@@ -481,7 +481,7 @@ func ListenUnix(h Host, path string) UnixListener fails ListenFailed | Denied | 
 
 func DialUnix(h Host, path string) UnixConn fails DialFailed | Denied | Unsupported {
 	if !h.unix {
-		return Denied{Addr: path}
+		return Denied{path}
 	}
 	let p = if h.root == "" {
 		path
@@ -495,7 +495,7 @@ func DialUnix(h Host, path string) UnixConn fails DialFailed | Denied | Unsuppor
 // under an Ambient Host grant. Confined test hosts deny arbitrary FDs.
 func AdoptFD(h Host, fd int) FD fails Failed | Denied | Unsupported {
 	if !h.unix || h.root != "" {
-		return Denied{Addr: ""}
+		return Denied{""}
 	}
 	try hostAdoptFD(fd)
 }
@@ -505,7 +505,7 @@ func AdoptFD(h Host, fd int) FD fails Failed | Denied | Unsupported {
 // A test's host opens a file of its folder only.
 func OpenFileFD(h Host, path string) FD fails Failed | Denied | Unsupported {
 	if !h.unix {
-		return Denied{Addr: path}
+		return Denied{path}
 	}
 	let p = if h.root == "" { path } else { try confineUnix(h.root, path) }
 	try hostOpenFileFD(p)

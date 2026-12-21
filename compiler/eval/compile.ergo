@@ -209,7 +209,7 @@ func AllocLocalSlot(fb mut FnBuilder, defNode dense.Opt[store.PNode], typeIdx ui
 	fb.LocalTypes = fb.LocalTypes.Append(typeIdx)
 	fb.LocalIsRef = fb.LocalIsRef.Append(isRef)
 	match dense.Unpack(defNode) {
-	case option.Some{Value: dp}:
+	case option.Some{dp}:
 		fb.LocalByDef[LocalDefKey(dp)] = slot
 	case option.None:
 	}
@@ -330,7 +330,7 @@ func buildUnitCtx(prog mut Program, pkgIdx uint32, pkgPath string, d load.Typed,
 				let pIdx = dense.Index(pn)
 				if pIdx >= 0 && pIdx < n && exprTypes[pIdx] == TypeVoid {
 					match expr.DefType(d.T, pn) {
-					case option.Some{Value: dt}:
+					case option.Some{dt}:
 						exprTypes[pIdx] = ImportStoreType(prog, &tctx, dt, []uint32{})
 					case option.None:
 					}
@@ -440,7 +440,7 @@ func extractTypeParamNames(prog mut Program, p syntax.Parsed, tpOpt dense.Opt[sy
 	let mut names = []string{}
 	let mut ids = []uint32{}
 	match dense.Unpack(tpOpt) {
-	case option.Some{Value: tpNode}:
+	case option.Some{tpNode}:
 		if syntax.KindOf(p.Tree, tpNode) == syntax.KFieldList {
 			let fl = syntax.FieldListOf(p.Tree, tpNode).List
 			for i in 0..syntax.Len(fl) {
@@ -501,7 +501,7 @@ func extractParamTypesAndFlags(prog mut Program, ctx mut CompileUnitCtx, p synta
 			let fd = syntax.FieldOf(p.Tree, syntax.Item(p.Tree, fl, i))
 			let mut isMut = fd.Mut >= 0
 			let ty = match dense.Unpack(fd.Type) {
-			case option.Some{Value: tn}:
+			case option.Some{tn}:
 				if syntax.KindOf(p.Tree, tn) == syntax.KStarExpr && syntax.TokKind(p, syntax.StarExprOf(p.Tree, tn).Star) == syntax.Mut {
 					isMut = true
 				}
@@ -519,14 +519,14 @@ func extractParamTypesAndFlags(prog mut Program, ctx mut CompileUnitCtx, p synta
 		}
 	}
 	match dense.Unpack(f.Results) {
-	case option.Some{Value: rsNode}:
+	case option.Some{rsNode}:
 		if syntax.KindOf(p.Tree, rsNode) == syntax.KFieldList {
 			let fl = syntax.FieldListOf(p.Tree, rsNode).List
 			let mut resElems = []uint32{}
 			for i in 0..syntax.Len(fl) {
 				let fd = syntax.FieldOf(p.Tree, syntax.Item(p.Tree, fl, i))
 				match dense.Unpack(fd.Type) {
-				case option.Some{Value: tn}:
+				case option.Some{tn}:
 					if syntax.KindOf(p.Tree, tn) == syntax.KErrorRow {
 						let er = syntax.ErrorRowOf(p.Tree, tn)
 						let mut errs = []uint32{}
@@ -570,7 +570,7 @@ func extractParamTypesAndFlags(prog mut Program, ctx mut CompileUnitCtx, p synta
 
 func resolveRecvTypeName(p syntax.Parsed, recvOpt dense.Opt[syntax.Node]) (string, bool, dense.Opt[syntax.Node], bool) {
 	match dense.Unpack(recvOpt) {
-	case option.Some{Value: rn}:
+	case option.Some{rn}:
 		if syntax.KindOf(p.Tree, rn) == syntax.KFieldList {
 			let fl = syntax.FieldListOf(p.Tree, rn).List
 			if syntax.Len(fl) > 0 {
@@ -578,7 +578,7 @@ func resolveRecvTypeName(p syntax.Parsed, recvOpt dense.Opt[syntax.Node]) (strin
 				let isMut = fd.Mut >= 0
 				let rNameNode = if syntax.Len(fd.Names) > 0 { dense.OptOf(syntax.Item(p.Tree, fd.Names, 0)) } else { dense.NoID[syntax.Node]() }
 				let tname = match dense.Unpack(fd.Type) {
-				case option.Some{Value: tn}:
+				case option.Some{tn}:
 					let baseT = if syntax.KindOf(p.Tree, tn) == syntax.KIndexExpr {
 						syntax.IndexExprOf(p.Tree, tn).X
 					} else if syntax.KindOf(p.Tree, tn) == syntax.KStarExpr {
@@ -625,7 +625,7 @@ func registerDeclsForPkg(prog mut Program, ctx mut CompileUnitCtx) ([]uint32, []
 					let firstName = if syntax.Len(vs.Names) > 0 { textOfNameNode(p, syntax.Item(p.Tree, vs.Names, 0)) } else { "_init_\(globalIdx)" }
 					let mut gType = TypeVoid
 					match dense.Unpack(vs.Type) {
-					case option.Some{Value: tn}:
+					case option.Some{tn}:
 						let env = envAt(ctx, p, []string{})
 						let tk = types.Resolve(&ctx.TypeCtx.S, env, tn)
 						gType = ImportStoreType(prog, &ctx.TypeCtx, tk, []uint32{})
@@ -781,7 +781,7 @@ func registerDeclsForPkg(prog mut Program, ctx mut CompileUnitCtx) ([]uint32, []
 				let mut pmut = []bool{}
 				let mut pnames = []string{}
 				match dense.Unpack(td.Params) {
-				case option.Some{Value: flNode}:
+				case option.Some{flNode}:
 					let (ps, pns, pms) = resolveFieldListParamTypes(prog, ctx, p, flNode, []string{}, []uint32{})
 					ptypes = ps
 					pnames = pns
@@ -834,7 +834,7 @@ func registerDeclsForPkg(prog mut Program, ctx mut CompileUnitCtx) ([]uint32, []
 				let mut pmut = []bool{}
 				let mut pnames = []string{}
 				match dense.Unpack(ld.Params) {
-				case option.Some{Value: flNode}:
+				case option.Some{flNode}:
 					let (ps, pns, pms) = resolveFieldListParamTypes(prog, ctx, p, flNode, tpNames, tpIDs)
 					ptypes = ps
 					pnames = pns
@@ -1006,7 +1006,7 @@ func resolveFieldListParamTypes(prog mut Program, ctx mut CompileUnitCtx, p synt
 		let fd = syntax.FieldOf(p.Tree, syntax.Item(p.Tree, fl, i))
 		let isMut = fd.Mut >= 0
 		let ty = match dense.Unpack(fd.Type) {
-		case option.Some{Value: tn}:
+		case option.Some{tn}:
 			let tk = types.Resolve(&ctx.TypeCtx.S, env, tn)
 			ImportStoreType(prog, &ctx.TypeCtx, tk, tpIDs)
 		case option.None:
@@ -1048,7 +1048,7 @@ func compileRefinedParseFns(prog mut Program, ctx mut CompileUnitCtx, refined []
 		fb.ParamCount = uint32(1)
 		let itSlot = AllocLocalSlot(&fb, dense.NoID[store.PNode](), baseT, false)
 		match dense.Unpack(td.Where) {
-		case option.Some{Value: whNode}:
+		case option.Some{whNode}:
 			compileRefinedCheck(prog, ctx, &fb, td.Name, itSlot, baseT, targetT, tname, whNode, unsatT)
 		case option.None:
 		}
@@ -1065,7 +1065,7 @@ func compileRefinedParseFns(prog mut Program, ctx mut CompileUnitCtx, refined []
 		EmitOp(prog, OpStoreLocal, uint8(0), wItSlot, uint32(0), uint32(0), uint32(f), td.Name)
 		wfb.LocalByDef["refined_it"] = wItSlot
 		match dense.Unpack(td.Where) {
-		case option.Some{Value: whNode}:
+		case option.Some{whNode}:
 			CompileExprNode(prog, ctx, &wfb, whNode, TypeBool, true)
 		case option.None:
 			let cTrue = AddConst(prog, BoolVal(TypeBool, true))
@@ -1110,7 +1110,7 @@ func compileVarInitBodies(prog mut Program, ctx mut CompileUnitCtx, varNodes []u
 		let gType = prog.Globals[int(firstGlobal)].TypeIdx
 		let mut fb = newBuilder(ctx.PkgIdx, uint32(f), fnIdx, TypeVoid, gType, []string{}, []uint32{}, false)
 		match dense.Unpack(vs.Value) {
-		case option.Some{Value: rhs}:
+		case option.Some{rhs}:
 			let n = syntax.Len(vs.Names)
 			let mut wantT = gType
 			if n > 1 {
@@ -1164,14 +1164,14 @@ func compileDeclFnBodies(prog mut Program, ctx mut CompileUnitCtx, fnNodes []uin
 		if kd == syntax.KFuncDecl {
 			let fd = syntax.FuncDeclOf(p.Tree, dc)
 			match dense.Unpack(fd.Body) {
-			case option.Some{Value: bodyNode}:
+			case option.Some{bodyNode}:
 				let (tpNames, tpIDs) = extractTypeParamNames(prog, p, fd.TypeParams)
 				let mut fb = newBuilder(ctx.PkgIdx, uint32(f), fnIdx, fnMeta.FailsType, fnMeta.ReturnType, tpNames, tpIDs, false)
 				let (_, _, recvParamNode, recvMut) = resolveRecvTypeName(p, fd.Recv)
 				let mut pIdx = int(fnMeta.ParamStart)
 				if fnMeta.IsMethod {
 					let defP = match dense.Unpack(recvParamNode) {
-					case option.Some{Value: rn}:
+					case option.Some{rn}:
 						dense.OptOf(bind.PNodeOf(ctx.K.Ps, f, rn))
 					case option.None:
 						dense.NoID[store.PNode]()
@@ -1184,7 +1184,7 @@ func compileDeclFnBodies(prog mut Program, ctx mut CompileUnitCtx, fnNodes []uin
 					let pt = if pIdx < prog.ParamTypes.Len() { prog.ParamTypes[pIdx] } else { TypeVoid }
 					let pm = if pIdx < prog.ParamMut.Len() { prog.ParamMut[pIdx] } else { false }
 					match dense.Unpack(optNode) {
-					case option.Some{Value: pnNode}:
+					case option.Some{pnNode}:
 						let _ = AllocLocalSlot(&fb, dense.OptOf(bind.PNodeOf(ctx.K.Ps, f, pnNode)), pt, pm)
 					case option.None:
 						let _ = AllocLocalSlot(&fb, dense.NoID[store.PNode](), pt, pm)
@@ -1216,10 +1216,10 @@ func compileDeclFnBodies(prog mut Program, ctx mut CompileUnitCtx, fnNodes []uin
 		} else if kd == syntax.KTestDecl {
 			let td = syntax.TestDeclOf(p.Tree, dc)
 			match dense.Unpack(td.Body) {
-			case option.Some{Value: bodyNode}:
+			case option.Some{bodyNode}:
 				let mut fb = newBuilder(ctx.PkgIdx, uint32(f), fnIdx, TypeVoid, TypeVoid, []string{}, []uint32{}, false)
 				match dense.Unpack(td.Params) {
-				case option.Some{Value: fl}:
+				case option.Some{fl}:
 					bindParamListToSlots(*ctx, p, f, fl, &fb, fnMeta.ParamStart)
 				case option.None:
 				}
@@ -1232,11 +1232,11 @@ func compileDeclFnBodies(prog mut Program, ctx mut CompileUnitCtx, fnNodes []uin
 		} else if kd == syntax.KLawDecl {
 			let ld = syntax.LawDeclOf(p.Tree, dc)
 			match dense.Unpack(ld.Body) {
-			case option.Some{Value: bodyNode}:
+			case option.Some{bodyNode}:
 				let (tpNames, tpIDs) = extractTypeParamNames(prog, p, ld.TypeParams)
 				let mut fb = newBuilder(ctx.PkgIdx, uint32(f), fnIdx, TypeVoid, TypeBool, tpNames, tpIDs, true)
 				match dense.Unpack(ld.Params) {
-				case option.Some{Value: fl}:
+				case option.Some{fl}:
 					bindParamListToSlots(*ctx, p, f, fl, &fb, fnMeta.ParamStart)
 				case option.None:
 				}
@@ -1385,7 +1385,7 @@ func compilePendingClosureBodies(prog mut Program, ctx mut CompileUnitCtx) {
 			let pt = if pIdx < prog.ParamTypes.Len() { prog.ParamTypes[pIdx] } else { TypeVoid }
 			let pm = if pIdx < prog.ParamMut.Len() { prog.ParamMut[pIdx] } else { false }
 			match dense.Unpack(optNode) {
-			case option.Some{Value: pnNode}:
+			case option.Some{pnNode}:
 				let _ = AllocLocalSlot(&fb, dense.OptOf(bind.PNodeOf(ctx.K.Ps, f, pnNode)), pt, pm)
 			case option.None:
 				let _ = AllocLocalSlot(&fb, dense.NoID[store.PNode](), pt, pm)
@@ -1578,7 +1578,7 @@ func compileCtxMapsEqual(a Map[string, uint32], b Map[string, uint32]) bool {
 	}
 	for k, v in a {
 		match b.Get(k) {
-		case option.Some{Value: bv}:
+		case option.Some{bv}:
 			if bv != v {
 				return false
 			}

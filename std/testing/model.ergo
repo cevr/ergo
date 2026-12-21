@@ -267,10 +267,10 @@ func FirstDivergenceTimed[S any, A, V comparable](m TimedModel[S, A, V], stage f
 	case gen.Held:
 		option.None
 	case gen.GaveUp:
-		option.Some[string]{Value: gen.Report(outcome)}
+		option.Some[string]{gen.Report(outcome)}
 	case gen.Refuted as r:
 		let _ = gen.Replay(r.Shrunk.Tape, body)
-		option.Some[string]{Value: failed.Get() + "\n" + gen.Report(outcome)}
+		option.Some[string]{failed.Get() + "\n" + gen.Report(outcome)}
 	}
 }
 
@@ -312,7 +312,7 @@ func FirstDivergenceCovering[S any, A, V comparable](m Model[S, A, V], stage fun
 	}
 	for i, ok in met.Get() {
 		if !ok {
-			return option.Some[string]{Value: "target \(i) never reached in \(cases.Get()) cases"}
+			return option.Some[string]{"target \(i) never reached in \(cases.Get()) cases"}
 		}
 	}
 	option.None
@@ -455,7 +455,7 @@ func modelFirstRunOf[S any, A, V comparable](m Model[S, A, V], stage func() Stag
 		found.Set(option.None)
 		runModel(m, stage(), steps, formulas, temporal.Idle, onStep) catch {
 		case Diverged[A, V] as d:
-			found.Set(option.Some[Diverged[A, V]]{Value: d})
+			found.Set(option.Some[Diverged[A, V]]{d})
 			failed.Set(FormatTest("FirstDivergence", "stage()", d, showAct, showVal))
 			return false
 		case TemporalBreach[A, V] as b:
@@ -472,10 +472,10 @@ func modelFirstRunOf[S any, A, V comparable](m Model[S, A, V], stage func() Stag
 	case gen.Held:
 		modelFirstRun[A, V]{outcome: outcome, diverged: option.None, text: option.None}
 	case gen.GaveUp:
-		modelFirstRun[A, V]{outcome: outcome, diverged: option.None, text: option.Some[string]{Value: gen.Report(outcome)}}
+		modelFirstRun[A, V]{outcome: outcome, diverged: option.None, text: option.Some[string]{gen.Report(outcome)}}
 	case gen.Refuted as r:
 		let _ = gen.Replay(r.Shrunk.Tape, body)
-		modelFirstRun[A, V]{outcome: outcome, diverged: found.Get(), text: option.Some[string]{Value: failed.Get() + "\n" + gen.Report(outcome)}}
+		modelFirstRun[A, V]{outcome: outcome, diverged: found.Get(), text: option.Some[string]{failed.Get() + "\n" + gen.Report(outcome)}}
 	}
 }
 
@@ -559,7 +559,7 @@ type FuncOp[A, F] {
 
 // NewFuncOp constructs an unset FuncOp cell.
 func NewFuncOp[A, F]() FuncOp[A, F] {
-	FuncOp[A, F]{answer: sync.NewRef[option.Option[F]](option.None)}
+	FuncOp[A, F]{sync.NewRef[option.Option[F]](option.None)}
 }
 
 // Call returns the configured answer function stored in op.
@@ -569,7 +569,7 @@ func Call[A, F](op FuncOp[A, F], a A) option.Option[F] {
 }
 
 // Set installs f as the answer function for op.
-func Set[A, F](op FuncOp[A, F], f F) { op.answer.Set(option.Some[F]{Value: f}) }
+func Set[A, F](op FuncOp[A, F], f F) { op.answer.Set(option.Some[F]{f}) }
 
 // FuncProvider derives a pure-Ergo provider for any operation type S whose
 // operations are wired via Set on each FuncOp field.
@@ -695,7 +695,7 @@ law DivergenceIsFoundAndReplays(specSeed int, bugState int, bugAct int, transien
 	let _ = gen.Check(buggyCfg, func() bool fails gen.Rejected needs gen.Draws {
 		Agrees(buggyModel, newProbeStage(buggyPM), steps) catch {
 		case Diverged[int, int] as d:
-			foundRef.Set(option.Some[Diverged[int, int]]{Value: d})
+			foundRef.Set(option.Some[Diverged[int, int]]{d})
 			return false
 		case Refused:
 			return false
@@ -776,7 +776,7 @@ law FirstDivergenceIsShrunkAndReplays(specSeed int, bugState int, bugAct int) {
 	let mut s = 0
 	let mut played = []Step[int]{}
 	for i, a in acts {
-		played = played.Append(Do[int]{Act: a})
+		played = played.Append(Do[int]{a})
 		if i < acts.Len()-1 {
 			s = probeStep(pm, s, a)
 		}
@@ -1061,7 +1061,7 @@ law CoverageCountsReachedModelStates(seed uint64) {
 	let show = func(v int) string { "\(v)" }
 	let met = FirstDivergenceCovering(probeModelOf(pm), stage, steps, []func(s int) bool{func(s int) bool { s == 0 }, func(s int) bool { s == 1 }}, cfg, show, show)
 	let missed = FirstDivergenceCovering(probeModelOf(pm), stage, steps, []func(s int) bool{func(s int) bool { s == 1 }, func(s int) bool { s == 4 }}, cfg, show, show)
-	cov.Reached.Len() > 0 && cov.Reached[0] == 0 && got.Len() == cov.Reached.Len() && cov.States == want.Len() && cov.Pairs == pairs.Len() && met == option.None && missed == option.Some[string]{Value: "target 1 never reached in 8 cases"}
+	cov.Reached.Len() > 0 && cov.Reached[0] == 0 && got.Len() == cov.Reached.Len() && cov.States == want.Len() && cov.Pairs == pairs.Len() && met == option.None && missed == option.Some[string]{"target 1 never reached in 8 cases"}
 }
 
 // lateTimerDeadline is when the late timer stage's timer is due, in ticks of
@@ -1109,9 +1109,9 @@ func newLateTimerStage(delay int) Stage[int, int] {
 
 func lateTimerOffer(s lateTimerState) Step[int] needs gen.Draws {
 	if !s.armed && !s.fired {
-		return Do[int]{Act: 0}
+		return Do[int]{0}
 	}
-	Advance{By: 1ms}
+	Advance{1ms}
 }
 
 func lateTimerStep(s lateTimerState, stp Step[int]) (lateTimerState, int) {

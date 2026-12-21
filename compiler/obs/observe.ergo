@@ -154,7 +154,7 @@ let views = []viewRow{
 func viewNamed(name string) Option[viewRow] {
 	for x in views {
 		if x.name == name {
-			return Some[viewRow]{Value: x}
+			return Some[viewRow]{x}
 		}
 	}
 	None

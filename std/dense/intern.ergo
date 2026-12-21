@@ -88,7 +88,7 @@ law ValueOfIntern(xs []int, probe int) {
 		values[x] = true
 		texts[word(x)] = true
 		ok = ok && Value(s, ids[i]) == x && Text(t, tids[i]) == word(x)
-		ok = ok && Lookup(s, x) == option.Some[ID[int]]{Value: ids[i]} && FindText(t, word(x)) == option.Some[ID[Str]]{Value: tids[i]}
+		ok = ok && Lookup(s, x) == option.Some[ID[int]]{ids[i]} && FindText(t, word(x)) == option.Some[ID[Str]]{tids[i]}
 	}
 	let absent = maps.GetOr(values, probe, false)
 	let absentText = maps.GetOr(texts, word(probe), false)
@@ -159,9 +159,9 @@ func FindText(s Strings, text string) option.Option[ID[Str]] {
 	let mask = s.slots.Len() - 1
 	let mut at = int(fnv(text)) & mask
 	for s.slots[at] != 0 {
-		let id = ID[Str]{n: s.slots[at] - 1}
+		let id = ID[Str]{s.slots[at] - 1}
 		if Text(s, id) == text {
-			return option.Some[ID[Str]]{Value: id}
+			return option.Some[ID[Str]]{id}
 		}
 		at = (at + 1) & mask
 	}
@@ -192,7 +192,7 @@ func grow(s mut Strings) {
 	s.slots = slots
 	s.used = 0
 	for i in 0..Texts(*s) {
-		let id = ID[Str]{n: uint32(i)}
+		let id = ID[Str]{uint32(i)}
 		place(s, id, Text(*s, id))
 	}
 }

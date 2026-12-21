@@ -11,9 +11,9 @@ import llm/memory
 
 // lawRecord is a Record over the script.
 func lawRecord() Record {
-	let broke llm.Failure = llm.Transport{Reason: "reset"}
+	let broke llm.Failure = llm.Transport{"reset"}
 	let busy llm.Failure = llm.Overloaded
-	NewRecord(memory.NewScripted([]string{"the ", "answer"}, []string{"find"}, false, []memory.Reply{memory.Breaks{Deltas: []llm.Delta{llm.Text{Text: "par"}}, Failure: broke}, memory.Fails{Failure: busy}, memory.Cuts{Deltas: []llm.Delta{llm.Text{Text: "cut"}}}}))
+	NewRecord(memory.NewScripted([]string{"the ", "answer"}, []string{"find"}, false, []memory.Reply{memory.Breaks{Deltas: []llm.Delta{llm.Text{"par"}}, Failure: broke}, memory.Fails{busy}, memory.Cuts{[]llm.Delta{llm.Text{"cut"}}}}))
 }
 
 let lawRecording = context { llm.Model: lawRecord() }

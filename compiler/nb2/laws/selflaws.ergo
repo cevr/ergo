@@ -360,7 +360,7 @@ func isEligibleMemberLaw(d load.Typed, fp footprint.Facts, fnIdx int) option.Opt
 			return option.None
 		}
 	}
-	option.Some{Value: eligibleMemberLaw{ld: ld, body: body}}
+	option.Some{eligibleMemberLaw{ld: ld, body: body}}
 }
 
 // EquationalMemberLawHoldsAndRefutesBrokenProvider: an operation type's
@@ -439,14 +439,14 @@ func roleSlotInfo(s store.Store, ifaces []types.Iface, pkgPath string, t dense.I
 	case option.Some as o:
 		let args = store.OperandsOf(s, t)
 		if o.Value.Import == uint32(0) {
-			return option.Some{Value: roleSlot{lawPkgPath: pkgPath, ownerName: store.DeclText(s, int(o.Value.Decl)), args: args}}
+			return option.Some{roleSlot{lawPkgPath: pkgPath, ownerName: store.DeclText(s, int(o.Value.Decl)), args: args}}
 		}
 		let imp = int(o.Value.Import)
 		if imp >= 1 && imp <= ifaces.Len() {
 			let ifc = ifaces[imp-1]
 			let di = int(o.Value.Decl)
 			if di >= 0 && di < ifc.Decls.Len() {
-				return option.Some{Value: roleSlot{lawPkgPath: ifc.Path, ownerName: ifc.Decls[di].Name, args: args}}
+				return option.Some{roleSlot{lawPkgPath: ifc.Path, ownerName: ifc.Decls[di].Name, args: args}}
 			}
 		}
 		option.None
@@ -490,7 +490,7 @@ func expandClaimSlots(d load.Typed, pkgPath string, rootT dense.ID[store.TKey]) 
 func claimTypeForNode(d load.Typed, file int, at dense.ID[syntax.Node]) option.Option[dense.ID[store.TKey]] {
 	for c in d.K.Claims {
 		if c.File == file && c.At == at {
-			return option.Some{Value: c.T}
+			return option.Some{c.T}
 		}
 	}
 	option.None
@@ -615,7 +615,7 @@ func findProviderCtor(loaded Loaded, byPath Map[string, int], refs Map[string, R
 		}
 		if f.Params.Len() > 0 || !emptyRow(d.S, ops[n+1]) || !emptyRow(d.S, ops[n+2]) {
 			if recordHasUnexportedField(d, typeName) {
-				return option.Some{Value: providerCtor{pkgPath: pkgPath, fnIdx: -1, pnames: []string{}, refs: []ParamRef{}, unrun: "law: provider \(typeName) constructor \(ctorName) requires capabilities, fails, or type parameters", leaves: false}}
+				return option.Some{providerCtor{pkgPath: pkgPath, fnIdx: -1, pnames: []string{}, refs: []ParamRef{}, unrun: "law: provider \(typeName) constructor \(ctorName) requires capabilities, fails, or type parameters", leaves: false}}
 			}
 			return option.None
 		}
@@ -651,11 +651,11 @@ func findProviderCtor(loaded Loaded, byPath Map[string, int], refs Map[string, R
 				// (testexec.UnbuiltConstructor). One with a builder is the
 				// Go route's constructor; this runner draws no operation
 				// value yet.
-				return option.Some{Value: providerCtor{pkgPath: pkgPath, fnIdx: -1, pnames: []string{}, refs: []ParamRef{}, unrun: "law: provider \(typeName) constructor \(ctorName) takes an operation parameter", leaves: testexec.UnbuiltConstructor(d.K.Parsed, typeName)}}
+				return option.Some{providerCtor{pkgPath: pkgPath, fnIdx: -1, pnames: []string{}, refs: []ParamRef{}, unrun: "law: provider \(typeName) constructor \(ctorName) takes an operation parameter", leaves: testexec.UnbuiltConstructor(d.K.Parsed, typeName)}}
 			}
 			return option.None
 		}
-		return option.Some{Value: providerCtor{pkgPath: pkgPath, fnIdx: i, pnames: pnames, refs: prefs, unrun: "", leaves: false}}
+		return option.Some{providerCtor{pkgPath: pkgPath, fnIdx: i, pnames: pnames, refs: prefs, unrun: "", leaves: false}}
 	}
 	option.None
 }
@@ -755,7 +755,7 @@ func selflawsCtorRuns(kind int, ctxs int) option.Option[selflawsCtorRun] {
 		fs.Files:    host,
 		fs.Writes:   host,
 		fs.Scans:    host,
-		fs.Entries:  casefolderDisk{mem: host},
+		fs.Entries:  casefolderDisk{host},
 		fs.Owns:     host,
 		fs.Pages:    host,
 		io.Stderr:   io.NewRecorder(),
@@ -764,12 +764,12 @@ func selflawsCtorRuns(kind int, ctxs int) option.Option[selflawsCtorRun] {
 		time.Clock:  time.NewManual(0),
 		rand.Random: rand.Seeded(0),
 		rand.Secure: rand.NewSeededSecure(0),
-		exec.Runner: exec.Script{Results: Map[string, exec.Result]{}},
+		exec.Runner: exec.Script{Map[string, exec.Result]{}},
 	} {
 		let h = NewLawHost(1, option.None, func(dir string, _ func(fs.HostRoot)) fails fs.NotFound | fs.Denied | fs.Failed {
 			return fs.Failed{Path: dir, Reason: "no root"}
 		})
-		RunLoadedInterp(loaded, Options{..DefaultOptions(""), RunNative: false, Host: option.Some[LawHost]{Value: h}})
+		RunLoadedInterp(loaded, Options{..DefaultOptions(""), RunNative: false, Host: option.Some[LawHost]{h}})
 	}
 	let top = host.ReadDir("/") catch {
 	case fs.NotFound | fs.Denied | fs.Failed:
@@ -779,7 +779,7 @@ func selflawsCtorRuns(kind int, ctxs int) option.Option[selflawsCtorRun] {
 	case fs.NotFound | fs.Denied | fs.Failed:
 		return option.None
 	}
-	option.Some{Value: selflawsCtorRun{sum: sum, top: top, tmp: tmp}}
+	option.Some{selflawsCtorRun{sum: sum, top: top, tmp: tmp}}
 }
 
 // selflawsCtorRun is a run of ctorp: its summary, and the names at the
@@ -992,7 +992,7 @@ func makeMemberCandidate(loaded Loaded, byPath Map[string, int], refs mut Map[st
 		pnames:         pnames,
 		paramRefs:      paramRefs,
 		hasParamWhere:  hasWhere,
-		member:         option.Some{Value: mb},
+		member:         option.Some{mb},
 		sometimesSites: sites,
 		pure:           pureMember,
 		generic:        false,
@@ -1235,14 +1235,14 @@ func resolveMemberLawTargs(trimmed load.Program, trimByPath Map[string, int], pb
 	case option.Some as idx:
 		idx.Value
 	case option.None:
-		fail fromcheck.Refused{Why: "law: argument package \(mb.lawArgPkg) not in trimmed program"}
+		fail fromcheck.Refused{"law: argument package \(mb.lawArgPkg) not in trimmed program"}
 	}
 	let argD = load.TypeAt(trimmed, argPkgIdx)
 	let lawPkgIdx = match trimByPath.Get(mb.lawPkgPath) {
 	case option.Some as idx:
 		idx.Value
 	case option.None:
-		fail fromcheck.Refused{Why: "law: package \(mb.lawPkgPath) not in trimmed program"}
+		fail fromcheck.Refused{"law: package \(mb.lawPkgPath) not in trimmed program"}
 	}
 	let lawD = load.TypeAt(trimmed, lawPkgIdx)
 	let ownerRole = lawD.K.Roles[mb.ownerDecl]
@@ -1304,7 +1304,7 @@ func resolveMemberLawTargs(trimmed load.Program, trimByPath Map[string, int], pb
 			}
 		}
 		if found < 0 {
-			fail fromcheck.Refused{Why: "law: unsupported operation type argument"}
+			fail fromcheck.Refused{"law: unsupported operation type argument"}
 		}
 		out = out.Append(found)
 	}
@@ -1332,7 +1332,7 @@ func providerCloseFn(d load.Typed, typeName string) int {
 
 func lowerMemberProgram(trimmed load.Program, rows []nativert.Row, mb memberBinding) mir.Program fails fromcheck.Refused {
 	if mb.unrun != "" {
-		fail fromcheck.Refused{Why: mb.unrun}
+		fail fromcheck.Refused{mb.unrun}
 	}
 	if mb.underCtx != "" {
 		return try selflawsContextProgram(trimmed, rows, mb)
@@ -1347,7 +1347,7 @@ func lowerMemberProgram(trimmed load.Program, rows []nativert.Row, mb memberBind
 	case option.Some as idx:
 		idx.Value
 	case option.None:
-		fail fromcheck.Refused{Why: "law: package \(mb.lawPkgPath) not in trimmed program"}
+		fail fromcheck.Refused{"law: package \(mb.lawPkgPath) not in trimmed program"}
 	}
 	let lawD = load.TypeAt(trimmed, lawPkg)
 	let lawParsed = lawD.K.Parsed[mb.lawFile]
@@ -1360,12 +1360,12 @@ func lowerMemberProgram(trimmed load.Program, rows []nativert.Row, mb memberBind
 		case option.Some as idx:
 			idx.Value
 		case option.None:
-			fail fromcheck.Refused{Why: "law: provider package \(sp.pkgPath) not in trimmed program"}
+			fail fromcheck.Refused{"law: provider package \(sp.pkgPath) not in trimmed program"}
 		}
 		opList = opList.Append(opTrimmed{name: sp.name, pkg: opPkg, fn: sp.fnIdx})
 	}
 	if opList.Len() == 0 {
-		fail fromcheck.Refused{Why: "law: provider binds no operations"}
+		fail fromcheck.Refused{"law: provider binds no operations"}
 	}
 
 	let mut pbProbe = fromcheck.NewPb(trimmed, false)
@@ -1399,7 +1399,7 @@ func lowerMemberProgram(trimmed load.Program, rows []nativert.Row, mb memberBind
 		}
 	}
 	if chosen < 0 {
-		fail fromcheck.Refused{Why: if firstErr != "" { firstErr } else { "law: no provider operation lowered" }}
+		fail fromcheck.Refused{if firstErr != "" { firstErr } else { "law: no provider operation lowered" }}
 	}
 
 	let mut pb = fromcheck.NewPb(trimmed, true)
@@ -1419,16 +1419,16 @@ func lowerMemberProgram(trimmed load.Program, rows []nativert.Row, mb memberBind
 		match mb.ctor {
 		case option.Some as ct:
 			if ct.Value.unrun != "" {
-				fail fromcheck.Refused{Why: ct.Value.unrun}
+				fail fromcheck.Refused{ct.Value.unrun}
 			}
 			if ct.Value.fnIdx >= 0 {
 				let ctorPkg = match trimByPath.Get(ct.Value.pkgPath) {
 				case option.Some as idx:
 					idx.Value
 				case option.None:
-					fail fromcheck.Refused{Why: "law: constructor package \(ct.Value.pkgPath) not in trimmed program"}
+					fail fromcheck.Refused{"law: constructor package \(ct.Value.pkgPath) not in trimmed program"}
 				}
-				ctorFnOpt = option.Some{Value: try fromcheck.Func(&pb, ctorPkg, ct.Value.fnIdx, []int{})}
+				ctorFnOpt = option.Some{try fromcheck.Func(&pb, ctorPkg, ct.Value.fnIdx, []int{})}
 			}
 		case option.None:
 		}
@@ -1451,7 +1451,7 @@ func lowerMemberProgram(trimmed load.Program, rows []nativert.Row, mb memberBind
 					let ci = providerCloseFn(load.TypeAt(trimmed, at.Value), mb.providerDecl)
 					if ci >= 0 {
 						let cf = try fromcheck.Func(&pb, at.Value, ci, []int{})
-						closeFnOpt = option.Some{Value: cf}
+						closeFnOpt = option.Some{cf}
 					}
 				case option.None:
 				}
@@ -1476,7 +1476,7 @@ func lowerMemberProgram(trimmed load.Program, rows []nativert.Row, mb memberBind
 	case option.Some as cfn:
 		let why = selflawsCtorWhy(snap.Types, cfn.Value, selfTy, mb)
 		if why != "" {
-			fail fromcheck.Refused{Why: why}
+			fail fromcheck.Refused{why}
 		}
 	case option.None:
 	}
@@ -1492,7 +1492,7 @@ func lowerMemberProgram(trimmed load.Program, rows []nativert.Row, mb memberBind
 	if mb.bareSelf && drawn {
 		let why = selflawsSealedWhy(trimmed, trimByPath, snap.Types, selfTy, mb)
 		if why != "" {
-			fail fromcheck.Refused{Why: why}
+			fail fromcheck.Refused{why}
 		}
 	}
 	match ctorFnOpt {
@@ -1753,12 +1753,12 @@ law ProviderIsGeneratedOnlyWhereItsPackageCouldBuildIt() {
 		time.Clock:  time.NewManual(0),
 		rand.Random: rand.Seeded(0),
 		rand.Secure: rand.NewSeededSecure(0),
-		exec.Runner: exec.Script{Results: Map[string, exec.Result]{}},
+		exec.Runner: exec.Script{Map[string, exec.Result]{}},
 	} {
 		let h = NewLawHost(1, option.None, func(dir string, _ func(fs.HostRoot)) fails fs.NotFound | fs.Denied | fs.Failed {
 			return fs.Failed{Path: dir, Reason: "no root"}
 		})
-		RunLoadedInterp(loaded, Options{..DefaultOptions(""), RunNative: false, Host: option.Some[LawHost]{Value: h}})
+		RunLoadedInterp(loaded, Options{..DefaultOptions(""), RunNative: false, Host: option.Some[LawHost]{h}})
 	}
 	let want = CauseKey("its values have no generator: sealq.Q has an unexported field, so only package sealq builds it; use sealq.Open")
 	let mut refused = false
@@ -2190,7 +2190,7 @@ func selflawsUnderContexts(loaded Loaded, byPath Map[string, int], refs mut Map[
 				continue
 			}
 			let kept = if unread != "" { memberBinding{..mb.Value, unrun: unread} } else { selflawsNoGenerator(d, mb.Value) }
-			out = out.Append(candidate{..c, member: option.Some{Value: kept}})
+			out = out.Append(candidate{..c, member: option.Some{kept}})
 		case option.None:
 			out = out.Append(c)
 		}
@@ -2327,7 +2327,7 @@ func selflawsLocalName(d load.Typed, t option.Option[dense.ID[store.TKey]]) stri
 func selflawsContextCandidate(loaded Loaded, byPath Map[string, int], refs mut Map[string, RefinedType], d load.Typed, pkgPath string, pkgIdx int, lawPkgPath string, lawPkgIdx int, lawD load.Typed, fnIdx int, el eligibleMemberLaw, ownerDecl int, ownerName string, ctx string, builds string) candidate {
 	// A constructor of no parameters keeps the law's own inputs as the
 	// case's: the context builds the provider.
-	let noInputs = option.Some{Value: providerCtor{pkgPath: pkgPath, fnIdx: 0, pnames: []string{}, refs: []ParamRef{}, unrun: "", leaves: false}}
+	let noInputs = option.Some{providerCtor{pkgPath: pkgPath, fnIdx: 0, pnames: []string{}, refs: []ParamRef{}, unrun: "", leaves: false}}
 	let c = makeMemberCandidate(loaded, byPath, refs, pkgPath, pkgIdx, lawPkgPath, lawPkgIdx, lawD, fnIdx, el.ld, el.body, ownerDecl, ownerName, "", "", emptyParamRef(), []dense.ID[store.TKey]{}, pkgPath, []opSpec{}, noInputs, "")
 	let (_, forLabel) = formatMemberLabel(pkgPath, lawPkgPath, ownerName, syntax.NameText(lawD.K.Parsed[lawD.K.Fns[fnIdx].File], lawD.K.Fns[fnIdx].Name), "", "")
 	let title = strings.TrimSuffix(strings.TrimPrefix(forLabel, "law "), " for ")
@@ -2340,7 +2340,7 @@ func selflawsContextCandidate(loaded Loaded, byPath Map[string, int], refs mut M
 		} else {
 			""
 		}
-		candidate{..c, name: "\(title)[under \(ctx)]", label: "law \(title) under \(ctx)", member: option.Some{Value: memberBinding{..mb.Value, ctor: option.None, unrun: unrun, underCtx: ctx, ctxPkg: pkgPath, ctxBuilds: builds}}}
+		candidate{..c, name: "\(title)[under \(ctx)]", label: "law \(title) under \(ctx)", member: option.Some{memberBinding{..mb.Value, ctor: option.None, unrun: unrun, underCtx: ctx, ctxPkg: pkgPath, ctxBuilds: builds}}}
 	case option.None:
 		c
 	}
@@ -2435,7 +2435,7 @@ func selflawsTypeOf(d load.Typed, file int, n dense.ID[syntax.Node]) option.Opti
 	let at = bind.PNodeOf(d.K.Ps, file, n)
 	for e in d.T.Entries {
 		if e.At == at {
-			return option.Some{Value: e.T}
+			return option.Some{e.T}
 		}
 	}
 	option.None
@@ -2457,7 +2457,7 @@ func selflawsContextProgram(trimmed load.Program, rows []nativert.Row, mb member
 		}
 	}
 	if lawPkg < 0 || runPkg < 0 {
-		fail fromcheck.Refused{Why: "law: package \(mb.lawPkgPath) or \(mb.ctxPkg) not in trimmed program"}
+		fail fromcheck.Refused{"law: package \(mb.lawPkgPath) or \(mb.ctxPkg) not in trimmed program"}
 	}
 	let mut pb = fromcheck.NewPb(trimmed, true)
 	fromcheck.SetRows(&pb, rows)

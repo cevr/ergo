@@ -71,21 +71,21 @@ type BadRows { Reason string }
 func Decode(text string) Rows fails BadRows {
 	let r = json.Decode(json.Codec[Rows]{MaxBytes: 1 << 40, MaxDepth: 16}, text) catch {
 	case json.Malformed as m:
-		return BadRows{Reason: "not JSON at \(m.Offset): \(m.Reason)"}
+		return BadRows{"not JSON at \(m.Offset): \(m.Reason)"}
 	case _:
-		return BadRows{Reason: "the JSON is not the graph rows"}
+		return BadRows{"the JSON is not the graph rows"}
 	}
 	if r.Version != 2 {
-		return BadRows{Reason: "rows of version \(r.Version); this reader reads version 2"}
+		return BadRows{"rows of version \(r.Version); this reader reads version 2"}
 	}
 	for i, n in r.Nodes {
 		if n.Id != i || n.Parent >= r.Nodes.Len() || n.Subject >= r.Nodes.Len() {
-			return BadRows{Reason: "node \(i) names a node outside the rows"}
+			return BadRows{"node \(i) names a node outside the rows"}
 		}
 	}
 	for e in r.Edges {
 		if e.From < 0 || e.To < 0 || e.From >= r.Nodes.Len() || e.To >= r.Nodes.Len() {
-			return BadRows{Reason: "an edge names a node outside the rows"}
+			return BadRows{"an edge names a node outside the rows"}
 		}
 	}
 	r
@@ -104,11 +104,11 @@ func View(r Rows, id int) Node {
 	let n = r.Nodes[id]
 	match n.Kind {
 	case "module":
-		Module{Path: n.Name}
+		Module{n.Name}
 	case "package":
-		Package{Path: n.Name}
+		Package{n.Name}
 	case "file":
-		File{Path: n.Name}
+		File{n.Name}
 	case "task":
 		Task{Kind: n.Sub, Subject: n.Subject}
 	case _:
@@ -439,7 +439,7 @@ func Why(r Rows, a int, b int) option.Option[[]Step] {
 		for i in 1..p.Value.Len() {
 			out = out.Append(stepOf(d, p.Value[i-1], p.Value[i]))
 		}
-		option.Some[[]Step]{Value: out}
+		option.Some[[]Step]{out}
 	case option.None:
 		option.None
 	}

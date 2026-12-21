@@ -118,9 +118,9 @@ func EncodeReplayFixture[S, E wire](f ReplayFixture[S, E]) string needs wired[S]
 func DecodeReplayFixture[S, E wire](text string, wantRevision string, wantTypeKey string) ReplayFixture[S, E] fails ReplayCodecError needs wired[S] | wired[E] {
 	let env = json.Decode[replayEnvelope](json.Codec[replayEnvelope]{MaxBytes: 0, MaxDepth: 0}, text) catch {
 	case json.Malformed as m:
-		return ReplayMalformed{Reason: m.Reason}
+		return ReplayMalformed{m.Reason}
 	case _:
-		return ReplayMalformed{Reason: "invalid replay fixture envelope"}
+		return ReplayMalformed{"invalid replay fixture envelope"}
 	}
 	if env.Version != ReplayFixtureVersion {
 		return ReplayUnsupportedVersion{Got: env.Version, Want: ReplayFixtureVersion}
@@ -134,18 +134,18 @@ func DecodeReplayFixture[S, E wire](text string, wantRevision string, wantTypeKe
 	let startText = json.Encode(json.Codec[json.Value]{MaxBytes: 0, MaxDepth: 0}, env.Start)
 	let start = json.Decode[S](json.Codec[S]{MaxBytes: 0, MaxDepth: 0}, startText) catch {
 	case json.Malformed as m:
-		return ReplayMalformed{Reason: "start: " + m.Reason}
+		return ReplayMalformed{"start: " + m.Reason}
 	case _:
-		return ReplayMalformed{Reason: "start does not match expected type"}
+		return ReplayMalformed{"start does not match expected type"}
 	}
 	let mut inputs = []E{}
 	for v in env.Inputs {
 		let inText = json.Encode(json.Codec[json.Value]{MaxBytes: 0, MaxDepth: 0}, v)
 		let inp = json.Decode[E](json.Codec[E]{MaxBytes: 0, MaxDepth: 0}, inText) catch {
 		case json.Malformed as m:
-			return ReplayMalformed{Reason: "input: " + m.Reason}
+			return ReplayMalformed{"input: " + m.Reason}
 		case _:
-			return ReplayMalformed{Reason: "input does not match expected type"}
+			return ReplayMalformed{"input does not match expected type"}
 		}
 		inputs = inputs.Append(inp)
 	}
@@ -263,7 +263,7 @@ func dispositionName(d Disposition) string {
 func encodeStepObs[V, O, Err wire](s StepObs[V, O, Err]) string needs wired[V] | wired[O] | wired[Err] {
 	let st = match s.State {
 	case option.Some as x:
-		option.Some[json.Value]{Value: valueOf(x.Value)}
+		option.Some[json.Value]{valueOf(x.Value)}
 	case option.None:
 		option.None
 	}
@@ -273,7 +273,7 @@ func encodeStepObs[V, O, Err wire](s StepObs[V, O, Err]) string needs wired[V] |
 	}
 	let errVal = match s.Error {
 	case option.Some as x:
-		option.Some[json.Value]{Value: valueOf(x.Value)}
+		option.Some[json.Value]{valueOf(x.Value)}
 	case option.None:
 		option.None
 	}
@@ -387,7 +387,7 @@ type rpSess {
 } implements PathSession[rpEvent, Observed[rpState, int, rpErr], rpDriveErr]
 
 func Read(s rpSess) Observed[rpState, int, rpErr] fails rpDriveErr {
-	InitialRead[rpState]{State: s.state.Get()}
+	InitialRead[rpState]{s.state.Get()}
 }
 
 func Apply(s rpSess, e rpEvent) Observed[rpState, int, rpErr] fails rpDriveErr {
@@ -401,15 +401,15 @@ func Apply(s rpSess, e rpEvent) Observed[rpState, int, rpErr] fails rpDriveErr {
 		} else {
 			[]int{p.Payload, next.Val}
 		}
-		StepResult[rpState, int, rpErr]{Step: StepObs[rpState, int, rpErr]{
+		StepResult[rpState, int, rpErr]{StepObs[rpState, int, rpErr]{
 			Kind:     DisEmit,
-			State:    option.Some[rpState]{Value: next},
+			State:    option.Some[rpState]{next},
 			Outputs:  outs,
 			Error:    option.None,
 			Terminal: false,
 		}}
 	case rpFlush:
-		StepResult[rpState, int, rpErr]{Step: StepObs[rpState, int, rpErr]{
+		StepResult[rpState, int, rpErr]{StepObs[rpState, int, rpErr]{
 			Kind:     DisDone,
 			State:    option.None,
 			Outputs:  []int{cur.Val, cur.Val + 1},
@@ -431,8 +431,8 @@ func rpModel(base int) PathModel[rpState, rpEvent, rpState, int, rpErr] {
 				rpState{Tag: uint8(1), Val: base + 10, Secret: "SECRET_TOKEN_99"},
 			},
 			Signals: []rpEvent{
-				rpPush{Payload: 1},
-				rpPush{Payload: 2},
+				rpPush{1},
+				rpPush{2},
 				rpFlush,
 			},
 			Step: func(s rpState, e rpEvent) EdgeOutcome[rpState, StepObs[rpState, int, rpErr]] {
@@ -443,7 +443,7 @@ func rpModel(base int) PathModel[rpState, rpEvent, rpState, int, rpErr] {
 						Next: next,
 						Obs:  StepObs[rpState, int, rpErr]{
 							Kind:     DisEmit,
-							State:    option.Some[rpState]{Value: next},
+							State:    option.Some[rpState]{next},
 							Outputs:  []int{p.Payload, next.Val},
 							Error:    option.None,
 							Terminal: false,
@@ -451,7 +451,7 @@ func rpModel(base int) PathModel[rpState, rpEvent, rpState, int, rpErr] {
 					}
 				case rpFlush:
 					Terminal[StepObs[rpState, int, rpErr]]{
-						Obs: StepObs[rpState, int, rpErr]{
+						StepObs[rpState, int, rpErr]{
 							Kind:     DisDone,
 							State:    option.None,
 							Outputs:  []int{s.Val, s.Val + 1},
@@ -469,7 +469,7 @@ func rpModel(base int) PathModel[rpState, rpEvent, rpState, int, rpErr] {
 
 func rpOpen(start rpState) PathSession[rpEvent, Observed[rpState, int, rpErr], rpDriveErr] fails rpOpenErr {
 	let st = sync.NewRef(start)
-	rpSess{state: st}
+	rpSess{st}
 }
 
 // ExactReplayKeepsTypedInput verifies that ReplayFixture preserves non-first
@@ -482,7 +482,7 @@ law ExactReplayKeepsTypedInput() {
 		let diagSeed = gen.Named("diagSeed", showUint64, func() uint64 needs gen.Draws { gen.Below(uint64(0)) })
 		let model = rpModel(base)
 		let big = PathBounds{MaxStates: 64, MaxEdges: 256, MaxPaths: 256, MaxSteps: 1024, MaxWork: 200000, MaxBytes: 1048576}
-		let res = CheckPaths(model, ToDepth{Depth: 2}, big, rpOpen)
+		let res = CheckPaths(model, ToDepth{2}, big, rpOpen)
 		let fail = match res.Verdict {
 		case CampaignRefuted as r:
 			r.Failure
@@ -496,7 +496,7 @@ law ExactReplayKeepsTypedInput() {
 		case _:
 			return false
 		}
-		if decoded.StartIdx != 1 || decoded.Start != model.Graph.Starts[1] || decoded.Inputs != []rpEvent{rpPush{Payload: 2}} {
+		if decoded.StartIdx != 1 || decoded.Start != model.Graph.Starts[1] || decoded.Inputs != []rpEvent{rpPush{2}} {
 			return false
 		}
 

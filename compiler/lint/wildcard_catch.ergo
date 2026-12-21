@@ -45,13 +45,13 @@ func caughtCallSig(typed load.Typed, cols catchRowCols, fIdx int, t syntax.Tree,
 	if pi >= 0 && pi < cols.calls.Len() {
 		let ci = cols.calls[pi]
 		if ci >= 0 && ci < typed.T.Calls.Len() {
-			return option.Some{Value: typed.T.Calls[ci].Callee.Sig}
+			return option.Some{typed.T.Calls[ci].Callee.Sig}
 		}
 	}
 	let fun = unparenNode(t, syntax.CallExprOf(t, call).Fun)
 	match colType(cols.types, dense.Index(bind.PNodeOf(typed.K.Ps, fIdx, fun))) {
-	case option.Some{Value: ty}:
-		if store.KindOfType(typed.S, ty) == store.KSig { option.Some{Value: ty} } else { option.None }
+	case option.Some{ty}:
+		if store.KindOfType(typed.S, ty) == store.KSig { option.Some{ty} } else { option.None }
 	case option.None:
 		option.None
 	}
@@ -64,11 +64,11 @@ func caughtRow(typed load.Typed, uPath string, cols catchRowCols, fIdx int, t sy
 	}
 	let pi = dense.Index(bind.PNodeOf(typed.K.Ps, fIdx, x))
 	let errs = match cols.decodes.Get(pi) {
-	case option.Some{Value: di}:
+	case option.Some{di}:
 		typed.T.Decodes[di].Errs
 	case option.None:
 		match caughtCallSig(typed, cols, fIdx, t, x) {
-		case option.Some{Value: sig}:
+		case option.Some{sig}:
 			let ops = store.OperandsOf(typed.S, sig)
 			if store.KindOfType(typed.S, sig) != store.KSig || ops.Len() < 3 {
 				return option.None
@@ -89,7 +89,7 @@ func caughtRow(typed load.Typed, uPath string, cols catchRowCols, fIdx int, t sy
 		}
 		out = out.Append(caughtType{pkg: pkg, name: name})
 	}
-	option.Some{Value: out}
+	option.Some{out}
 }
 
 type armTake = TakesType{T caughtType} | TakesPart{} | TakesRest{Binding dense.Opt[syntax.Node]} | TakesUnknown{}
@@ -104,13 +104,13 @@ func armItemTake(typed load.Typed, uPath string, fIdx int, p syntax.Parsed, alia
 	}
 	if k == syntax.KIdent {
 		if NodeText(p, core) == "_" {
-			return TakesRest{Binding: dense.NoID[syntax.Node]()}
+			return TakesRest{dense.NoID[syntax.Node]()}
 		}
 		match bind.ResolutionOf(typed.K.U, typed.K.Ps, bind.PNodeOf(typed.K.Ps, fIdx, core)) {
 		case bind.Declared:
 		case bind.Imported:
 		case _:
-			return TakesRest{Binding: dense.OptOf(core)}
+			return TakesRest{dense.OptOf(core)}
 		}
 	}
 	if k != syntax.KIdent && k != syntax.KSelectorExpr {
@@ -120,7 +120,7 @@ func armItemTake(typed load.Typed, uPath string, fIdx int, p syntax.Parsed, alia
 	if name == "" {
 		return TakesUnknown
 	}
-	TakesType{T: caughtType{pkg: pkg, name: name}}
+	TakesType{caughtType{pkg: pkg, name: name}}
 }
 
 func bodyReadsBinding(typed load.Typed, fIdx int, t syntax.Tree, arm syntax.CatchArm, binding dense.ID[syntax.Node]) bool {
@@ -161,7 +161,7 @@ func wildcardCatchArms(typed load.Typed, uPath string, cols catchRowCols, fIdx i
 	for cRow in fi.Catches {
 		let ce = syntax.CatchExprOf(t, syntax.NodeAt(t, int(cRow)))
 		let row = match caughtRow(typed, uPath, cols, fIdx, t, ce.X) {
-		case option.Some{Value: r}:
+		case option.Some{r}:
 			r
 		case option.None:
 			continue
@@ -193,7 +193,7 @@ func wildcardCatchArms(typed load.Typed, uPath string, cols catchRowCols, fIdx i
 				case TakesRest as tr:
 					stop = true
 					let read = match dense.Unpack(tr.Binding) {
-					case option.Some{Value: b}:
+					case option.Some{b}:
 						bodyReadsBinding(typed, fIdx, t, arm, b)
 					case option.None:
 						false
@@ -234,7 +234,7 @@ func CheckWildcardCatch(inp Input, g ProgramGraph, sev uint8, out mut []Finding)
 			continue
 		}
 		let typed = match u.Typed {
-		case option.Some{Value: td}:
+		case option.Some{td}:
 			td
 		case option.None:
 			continue
@@ -277,7 +277,7 @@ func wildcardCatchMessages(src string) []string {
 			Module:     "m", Path: "m/p", Dir: "p", Name: "p",
 			Dependency: false, HasEntry: false,
 			Files:      []FileInput{FileInput{Rel: "p/a.ergo", Src: src, Parsed: p}},
-			BindFiles:  bfiles, Typed: option.Some{Value: load.TypeAt(prog, li)},
+			BindFiles:  bfiles, Typed: option.Some{load.TypeAt(prog, li)},
 		}},
 	}
 	let mut out = []Finding{}

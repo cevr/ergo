@@ -114,7 +114,7 @@ func Code(f obsapi.Failure) int {
 // program 1, a hang 124 and a stop 130, so the code says whether it
 // measured (observability.md, Exit codes).
 law ExitCodesAreTheSpec() {
-	Code(obsapi.Usage{E: obs.Usage{Reason: "", Usage: ""}}) == 2 && Code(obsapi.Refused{E: obs.Refused{Id: "", Kind: "", Refusal: obs.NoObject{Id: "", Reason: "", Fix: ""}, Warnings: []string{}, Next: []string{}}}) == 4 && Code(obsapi.ProgramFailed{E: obs.ProgramFailed{Id: "", Code: 3, Reason: ""}}) == 1 && Code(obsapi.Hung{E: obs.Hung{Id: "", Reason: ""}}) == 124 && Code(obsapi.Stopped{E: obs.Stopped{Id: ""}}) == 130
+	Code(obsapi.Usage{obs.Usage{Reason: "", Usage: ""}}) == 2 && Code(obsapi.Refused{obs.Refused{Id: "", Kind: "", Refusal: obs.NoObject{Id: "", Reason: "", Fix: ""}, Warnings: []string{}, Next: []string{}}}) == 4 && Code(obsapi.ProgramFailed{obs.ProgramFailed{Id: "", Code: 3, Reason: ""}}) == 1 && Code(obsapi.Hung{obs.Hung{Id: "", Reason: ""}}) == 124 && Code(obsapi.Stopped{obs.Stopped{""}}) == 130
 }
 
 // GlobalsKeepTheWords: --json before "--" moves first; the words after
@@ -138,5 +138,5 @@ func text(r obsapi.Reply) Option[string] {
 	case obsapi.PsReply as x:
 		x.Value
 	}
-	Some[string]{Value: obs.Text(a)}
+	Some[string]{obs.Text(a)}
 }

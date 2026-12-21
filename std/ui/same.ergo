@@ -27,7 +27,7 @@ type memoRun[E] {
 // signals and key functions that running it gives.
 func Same[E, F, R](f mut Frame[E], key Key, body func() fails F needs R, at core.CallSite) fails F needs R {
 	let m = markOf(f)
-	let i = put(f, BoxNode{Style: Plain()}, option.None, option.None, at)
+	let i = put(f, BoxNode{Plain()}, option.None, option.None, at)
 	f.sames = f.sames + 1
 	match skippable(f, i, key) {
 	case option.Some[memoRun[E]] as run:
@@ -44,7 +44,7 @@ func Same[E, F, R](f mut Frame[E], key Key, body func() fails F needs R, at core
 		cut(f, m)
 		return err
 	}
-	f.specs[i].same = option.Some{Value: memoRun[E]{key: key, keys: since(f.keys, m.nkeys, f.nkeys), urls: since(f.urls, m.nurls, f.nurls), anims: since(f.anims, m.nanims, f.nanims)}}
+	f.specs[i].same = option.Some{memoRun[E]{key: key, keys: since(f.keys, m.nkeys, f.nkeys), urls: since(f.urls, m.nurls, f.nurls), anims: since(f.anims, m.nanims, f.nanims)}}
 	f.parent = m.parent
 }
 
@@ -53,17 +53,17 @@ law SameEqualsRecompute(seed int, steps int) {
 	// revived: a Same in a Box in a boundary whose read, of a slot the
 	// Same's key does not hold, fails and passes in turn, so the Box is
 	// parked and comes back while the Same's key stays.
-	let revived = pBound{form: 0, slot: 0, kids: []prog{pBox{slot: 1, kids: []prog{pSame{kids: []prog{pText{slot: 2}}, memo: true}}}, pRead{slot: 3}}}
+	let revived = pBound{form: 0, slot: 0, kids: []prog{pBox{slot: 1, kids: []prog{pSame{kids: []prog{pText{2}}, memo: true}}}, pRead{3}}}
 	// nested: a Same inside a Same; a write of a cell under the inner one
 	// must run the outer one too, though the outer key is unchanged.
-	let nested = pSame{memo: true, kids: []prog{pSame{memo: true, kids: []prog{pText{slot: 2}}}}}
+	let nested = pSame{memo: true, kids: []prog{pSame{memo: true, kids: []prog{pText{2}}}}}
 	let ps = genRoot(&r).Append(revived).Append(nested)
 	let qs = unmemo(ps)
 	let mut f = NewFrame[int]()
 	let mut g = NewFrame[int]()
 	let mut s = genState(&r)
 	let mut again = false
-	let key = KeyDown{Press: KeyPress{Name: "k", Mods: Mods{Shift: false, Ctrl: false, Alt: false, Meta: false}}}
+	let key = KeyDown{KeyPress{Name: "k", Mods: Mods{Shift: false, Ctrl: false, Alt: false, Meta: false}}}
 	for _ in 0..(steps%8+8)%8+2 {
 		let a = try renderPass(&f, ps, s)
 		let b = try renderPass(&g, qs, s)
@@ -98,7 +98,7 @@ law SameEqualsRecompute(seed int, steps int) {
 			}
 			if ta.Len() > 0 {
 				let i = draw(&r, ta.Len())
-				if Handle(&f, Press[int]{Id: ta[i]}) != Handle(&g, Press[int]{Id: tb[i]}) {
+				if Handle(&f, Press[int]{ta[i]}) != Handle(&g, Press[int]{tb[i]}) {
 					return false
 				}
 			}
@@ -114,7 +114,7 @@ law SameEqualsRecompute(seed int, steps int) {
 				return false
 			}
 			let ni = nta.Len() - 2
-			if Handle(&f, Press[int]{Id: nta[ni]}) != Handle(&g, Press[int]{Id: ntb[ni]}) {
+			if Handle(&f, Press[int]{nta[ni]}) != Handle(&g, Press[int]{ntb[ni]}) {
 				return false
 			}
 		}
@@ -130,7 +130,7 @@ func unmemo(ps []prog) []prog {
 		case pBox as x:
 			pBox{slot: x.slot, kids: unmemo(x.kids)}
 		case pRow as x:
-			pRow{kids: unmemo(x.kids)}
+			pRow{unmemo(x.kids)}
 		case pPress as x:
 			pPress{slot: x.slot, kids: unmemo(x.kids)}
 		case pEach as x:
@@ -205,7 +205,7 @@ func signalsMatch(f mut Frame[int], g mut Frame[int], a Id[int], b Id[int]) bool
 		match n.Value {
 		case ToggleNode:
 		case _:
-			if sent(Handle(f, Press[int]{Id: a}).Signal) != sent(Handle(g, Press[int]{Id: b}).Signal) {
+			if sent(Handle(f, Press[int]{a}).Signal) != sent(Handle(g, Press[int]{b}).Signal) {
 				return false
 			}
 		}
@@ -262,7 +262,7 @@ func skippable[E](f mut Frame[E], i int, key Key) option.Option[memoRun[E]] {
 		match n.run {
 		case option.Some[memoRun[E]] as r:
 			if r.Value.key == key {
-				out = option.Some{Value: r.Value}
+				out = option.Some{r.Value}
 			}
 		case option.None:
 		}

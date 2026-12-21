@@ -107,12 +107,12 @@ func ValidCaseStyle(style string) bool {
 func ValidateFileCaseOptions(opts FileCaseOptions) fails ConfigError {
 	if opts.Style == "" {
 		if opts.Dirs {
-			return ConfigError{Message: "dirs option requires case to be configured"}
+			return ConfigError{"dirs option requires case to be configured"}
 		}
 		return
 	}
 	if !ValidCaseStyle(opts.Style) {
-		return ConfigError{Message: "unknown case style: " + opts.Style}
+		return ConfigError{"unknown case style: " + opts.Style}
 	}
 }
 
@@ -120,7 +120,7 @@ func jsonFieldValue(obj json.Object, key string) option.Option[json.Value] {
 	let mut found option.Option[json.Value] = option.None
 	for m in obj.Members {
 		if m.Key == key {
-			found = option.Some[json.Value]{Value: m.Value}
+			found = option.Some[json.Value]{m.Value}
 		}
 	}
 	found
@@ -138,18 +138,18 @@ func ParseFileCaseConfig(jsonText string) FileCaseOptions fails ConfigError {
 	let cv = json.Codec[json.Value]{MaxBytes: 0, MaxDepth: 0}
 	let rootVal = json.Decode(cv, jsonText) catch {
 	case json.Malformed as m:
-		return ConfigError{Message: "malformed ergo.lint.json at offset " + strconv.Itoa(m.Offset) + ": " + m.Reason}
+		return ConfigError{"malformed ergo.lint.json at offset " + strconv.Itoa(m.Offset) + ": " + m.Reason}
 	case codec.WireWrongKind, codec.WireMissingField, codec.WireUnknownTag:
-		return ConfigError{Message: "malformed ergo.lint.json: wrong JSON value kind"}
+		return ConfigError{"malformed ergo.lint.json: wrong JSON value kind"}
 	}
 	let rootObj = match rootVal {
 	case json.Object as o:
 		o
 	case _:
-		return ConfigError{Message: "ergo.lint.json root must be an object"}
+		return ConfigError{"ergo.lint.json root must be an object"}
 	}
 	let rulesVal = match jsonFieldValue(rootObj, "rules") {
-	case option.Some{Value: v}:
+	case option.Some{v}:
 		v
 	case option.None:
 		return FileCaseOptions{Active: false, Style: "", Dirs: false}
@@ -158,10 +158,10 @@ func ParseFileCaseConfig(jsonText string) FileCaseOptions fails ConfigError {
 	case json.Object as o:
 		o
 	case _:
-		return ConfigError{Message: "ergo.lint.json rules must be an object"}
+		return ConfigError{"ergo.lint.json rules must be an object"}
 	}
 	let ruleVal = match jsonFieldValue(rulesObj, "file-name-case") {
-	case option.Some{Value: v}:
+	case option.Some{v}:
 		v
 	case option.None:
 		return FileCaseOptions{Active: false, Style: "", Dirs: false}
@@ -169,28 +169,28 @@ func ParseFileCaseConfig(jsonText string) FileCaseOptions fails ConfigError {
 	match ruleVal {
 	case json.Str as s:
 		if !isValidLintSeverity(s.Value) {
-			return ConfigError{Message: "invalid severity for file-name-case: " + s.Value}
+			return ConfigError{"invalid severity for file-name-case: " + s.Value}
 		}
 		FileCaseOptions{Active: false, Style: "", Dirs: false}
 	case json.Object as ruleObj:
 		let mut sev = "error"
 		match jsonFieldValue(ruleObj, "severity") {
-		case option.Some{Value: sv}:
+		case option.Some{sv}:
 			match sv {
 			case json.Str as ss:
 				if !isValidLintSeverity(ss.Value) {
-					return ConfigError{Message: "invalid severity for file-name-case: " + ss.Value}
+					return ConfigError{"invalid severity for file-name-case: " + ss.Value}
 				}
 				sev = ss.Value
 			case _:
-				return ConfigError{Message: "file-name-case severity must be a string"}
+				return ConfigError{"file-name-case severity must be a string"}
 			}
 		case option.None:
 		}
 		let mut style = ""
 		let mut dirs = false
 		match jsonFieldValue(ruleObj, "options") {
-		case option.Some{Value: ov}:
+		case option.Some{ov}:
 			match ov {
 			case json.Object as optObj:
 				for mem in optObj.Members {
@@ -199,21 +199,21 @@ func ParseFileCaseConfig(jsonText string) FileCaseOptions fails ConfigError {
 						case json.Str as cs:
 							style = cs.Value
 						case _:
-							return ConfigError{Message: "file-name-case case option must be a string"}
+							return ConfigError{"file-name-case case option must be a string"}
 						}
 					} else if mem.Key == "dirs" {
 						match mem.Value {
 						case json.Boolean as b:
 							dirs = b.Value
 						case _:
-							return ConfigError{Message: "file-name-case dirs option must be a boolean"}
+							return ConfigError{"file-name-case dirs option must be a boolean"}
 						}
 					} else {
-						return ConfigError{Message: "unknown file-name-case option: " + mem.Key}
+						return ConfigError{"unknown file-name-case option: " + mem.Key}
 					}
 				}
 			case _:
-				return ConfigError{Message: "file-name-case options must be an object"}
+				return ConfigError{"file-name-case options must be an object"}
 			}
 		case option.None:
 		}
@@ -221,7 +221,7 @@ func ParseFileCaseConfig(jsonText string) FileCaseOptions fails ConfigError {
 		try ValidateFileCaseOptions(opts)
 		opts
 	case _:
-		ConfigError{Message: "invalid file-name-case rule entry"}
+		ConfigError{"invalid file-name-case rule entry"}
 	}
 }
 
@@ -909,7 +909,7 @@ func checkAndPlanImportEdits(tbl fsScopeTable, dPlan dirRenamePlan) ([]plannedFi
 			}
 			let mut eds = QualifierEdits(pkgFiles, u, ps, localIdx, 0, src.Len(), qRewrites)
 			match PlanImportBlockEdit(src, p, nextEntries) {
-			case option.Some{Value: impEd}:
+			case option.Some{impEd}:
 				eds = eds.Append(impEd)
 			case option.None:
 			}

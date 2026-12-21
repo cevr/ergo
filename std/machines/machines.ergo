@@ -38,7 +38,7 @@ type Work[E, R] { Start func(send entry func(e E)) needs R }
 // Do is the work that runs run once and sends its result, a signal of the
 // entry (effect-machine's .task with the result as the event).
 func Do[E, R](run own func() E needs R) Work[E, R] {
-	Work[E, R]{Start: func(send entry func(e E)) needs R {
+	Work[E, R]{func(send entry func(e E)) needs R {
 		send(run())
 	}}
 }
@@ -49,7 +49,7 @@ func Do[E, R](run own func() E needs R) Work[E, R] {
 // interruption is not a failure (rows.md, Catch 6): the entry's end sends
 // nothing, and a defect ends the actor.
 func Attempt[T, E, F, R](run own func() T fails F needs R, onSuccess own func(t T) E needs R, onFailure own func(f F) E needs R) Work[E, R] {
-	Work[E, R]{Start: func(send entry func(e E)) needs R {
+	Work[E, R]{func(send entry func(e E)) needs R {
 		let e = outcome(run, onSuccess) catch {
 		case err:
 			onFailure(err)
@@ -190,7 +190,7 @@ func bellStep(b Bell, e int) Decision[Bell, int] {
 	}
 }
 
-func bellTimer(b Bell) option.Option[Timeout[int]] { option.Some[Timeout[int]]{Value: Timeout[int]{In: 10s, Signal: 0}} }
+func bellTimer(b Bell) option.Option[Timeout[int]] { option.Some[Timeout[int]]{Timeout[int]{In: 10s, Signal: 0}} }
 
 func bellWork(b Bell) option.Option[func(send func(e int))] { option.None }
 
@@ -319,7 +319,7 @@ func machinesDoubled(input int) int { input * 2 }
 
 func machinesEvenExit(s int) option.Option[func()] {
 	if s%2 == 0 {
-		return option.Some[func()]{Value: func() {}}
+		return option.Some[func()]{func() {}}
 	}
 	option.None
 }
@@ -451,7 +451,7 @@ func From[S, E, O, F, R, W](m Machine[S, E, O, F, R, W], s S, signals []E) Outco
 		case Done[O] as done:
 			return Finished[S, O]{State: at, Output: done.Output, Emitted: out}
 		case Reject:
-			return Rejected{At: i}
+			return Rejected{i}
 		case Emit[S, O] as em:
 			out = out.Append(em.Output)
 			at = em.Next
@@ -489,7 +489,7 @@ func arm[S, E, O, F, R, W](m Machine[S, E, O, F, R, W], s S, now duration) optio
 		if t.Value.In <= 0s {
 			notPositive(now, t.Value.In)
 		}
-		option.Some[armed[S]]{Value: armed[S]{At: now + t.Value.In, State: s}}
+		option.Some[armed[S]]{armed[S]{At: now + t.Value.In, State: s}}
 	case option.None:
 		option.None
 	}
@@ -627,7 +627,7 @@ func RunTimed[S, E, O, F, R, W](m Machine[S, E, O, F, R, W], trace []Timed[E], e
 			return Finished[S, O]{State: at, Output: done.Output, Emitted: out}
 		case Reject:
 			if !timer {
-				return Rejected{At: i - 1}
+				return Rejected{i - 1}
 			}
 		case Emit[S, O] as em:
 			out = out.Append(em.Output)

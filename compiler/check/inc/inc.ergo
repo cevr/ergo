@@ -70,7 +70,7 @@ func scopeOf(s store.Store) Scope {
 		let d = store.DeclAt(s, i)
 		let text = store.Text(s, store.DeclOf(s, d).Name)
 		match store.Lookup(s, text) {
-		case option.Some{Value: held}:
+		case option.Some{held}:
 			if held == d {
 				names = names.Append(text)
 				ifps = ifps.Append(printText(store.PrintsOf(s, d).Ifp))
@@ -99,7 +99,7 @@ func ifpIn(sc Scope, name string, importer bool) string {
 func findScope(now Snap, path string) option.Option[Scope] {
 	for sc in now.Scopes {
 		if sc.Path == path {
-			return option.Some{Value: sc}
+			return option.Some{sc}
 		}
 	}
 	option.None
@@ -109,7 +109,7 @@ func findScope(now Snap, path string) option.Option[Scope] {
 // the program now.
 func Lookup(now Snap, pkg string, r Read) string {
 	let own = match findScope(now, pkg) {
-	case option.Some{Value: sc}:
+	case option.Some{sc}:
 		sc
 	case option.None:
 		Scope{Path: pkg, Imports: []string{}, Names: []string{}, Ifps: []string{}, Exported: []bool{}}
@@ -122,7 +122,7 @@ func Lookup(now Snap, pkg string, r Read) string {
 		return noImport
 	}
 	match findScope(now, path) {
-	case option.Some{Value: target}:
+	case option.Some{target}:
 		ifpIn(target, r.Name, true)
 	case option.None:
 		missing
@@ -132,7 +132,7 @@ func Lookup(now Snap, pkg string, r Read) string {
 func checkedOf(checked []task.Checked, path string) option.Option[task.Checked] {
 	for c in checked {
 		if c.Path == path {
-			return option.Some{Value: c}
+			return option.Some{c}
 		}
 	}
 	option.None
@@ -165,9 +165,9 @@ func topRow(ps bind.Parents, t syntax.Tree, f int, row int) dense.ID[syntax.Node
 	for climbing {
 		climbing = false
 		match dense.Unpack(bind.ParentOf(ps, pn)) {
-		case option.Some{Value: up}:
+		case option.Some{up}:
 			match dense.Unpack(bind.ParentOf(ps, up)) {
-			case option.Some{Value: _}:
+			case option.Some{_}:
 				pn = up
 				climbing = true
 			case option.None:
@@ -213,7 +213,7 @@ func rowOf(c task.Checked, files []bind.File, checked []task.Checked, i int, key
 				case bind.Imported as x:
 					let path = store.ImportPaths(s)[int(x.Ref.Import)-1]
 					match checkedOf(checked, path) {
-					case option.Some{Value: dep}:
+					case option.Some{dep}:
 						let ds = store.Of(dep.Store)
 						printText(store.PrintsOf(ds, store.DeclAt(ds, int(x.Ref.Decl))).Ifp)
 					case option.None:
@@ -236,7 +236,7 @@ func rowOf(c task.Checked, files []bind.File, checked []task.Checked, i int, key
 		case bind.Outside:
 			// The X or Sel of a selector is the selector's read.
 			let inSelector = match dense.Unpack(bind.ParentOf(c.Parents, pn)) {
-			case option.Some{Value: up}:
+			case option.Some{up}:
 				let (_, row) = bind.RowOf(c.Parents, up)
 				syntax.KindOf(t, syntax.NodeAt(t, row)) == syntax.KSelectorExpr
 			case option.None:
@@ -272,7 +272,7 @@ func Scratch(pkgs []task.Package, checked []task.Checked) Snap {
 	let mut scopes = []Scope{}
 	for pkg in pkgs {
 		match checkedOf(checked, pkg.Path) {
-		case option.Some{Value: c}:
+		case option.Some{c}:
 			let s = store.Of(c.Store)
 			scopes = scopes.Append(scopeOf(s))
 			let mut seen = []string{}
@@ -296,7 +296,7 @@ func Scratch(pkgs []task.Package, checked []task.Checked) Snap {
 func cachedRow(cache []Row, key string) option.Option[Row] {
 	for r in cache {
 		if r.Key == key {
-			return option.Some{Value: r}
+			return option.Some{r}
 		}
 	}
 	option.None
@@ -311,7 +311,7 @@ func Plan(cache []Row, now Snap) []bool {
 	let mut again = []bool{}
 	for row in now.Rows {
 		let stale = match cachedRow(cache, row.Key) {
-		case option.Some{Value: old}:
+		case option.Some{old}:
 			let mut moved = old.Fp != row.Fp
 			for r in old.Reads {
 				if !moved && Lookup(now, row.Pkg, r) != r.Seen {
@@ -336,7 +336,7 @@ func Apply(cache []Row, now Snap, again []bool) []Row {
 			out = out.Append(row)
 		} else {
 			match cachedRow(cache, row.Key) {
-			case option.Some{Value: old}:
+			case option.Some{old}:
 				out = out.Append(old)
 			case option.None:
 				out = out.Append(row)
@@ -360,7 +360,7 @@ func Named(prev Snap, now Snap) []bool {
 	let mut out = []bool{}
 	for row in now.Rows {
 		let named = match cachedRow(prev.Rows, row.Key) {
-		case option.Some{Value: old}:
+		case option.Some{old}:
 			old.Fp != row.Fp || readsText(old) != readsText(row)
 		case option.None:
 			true

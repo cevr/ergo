@@ -119,7 +119,7 @@ func OptionTypeFor(name string) option.Option[StdMapping] { lookupCatalog(Option
 func lookupCatalog(catalog []StdMapping, name string) option.Option[StdMapping] {
 	for m in catalog {
 		if m.Name == name {
-			return option.Some[StdMapping]{Value: m}
+			return option.Some[StdMapping]{m}
 		}
 	}
 	option.None
@@ -251,7 +251,7 @@ func rewriteCatalogPackage(pkgPath string, inputFiles []PackageSource, currentSt
 		}
 		let mut allEdits = edits
 		match PlanImportBlockEdit(f.Src, parsed[i].Parsed, merged) {
-		case option.Some{Value: impEd}:
+		case option.Some{impEd}:
 			allEdits = allEdits.Append(impEd)
 		case option.None:
 		}
@@ -363,7 +363,7 @@ func collectCatalogEdits(src string, path string, files []bind.File, fileIdx int
 				continue
 			}
 			let spec = match lookupCatalog(catalog, nm) {
-			case option.Some{Value: sp}:
+			case option.Some{sp}:
 				sp
 			case option.None:
 				continue

@@ -536,7 +536,7 @@ func cmdPinKey(path string) string fails os.Exit needs fs.Files {
 	case json.Malformed, WireMissingField, WireWrongKind:
 		return failExit("malformed Key json")
 	}
-	json.Encode(json.Codec[PinKeyOut]{MaxBytes: 0, MaxDepth: 0}, PinKeyOut{Name: pinset.KeyName(k)})
+	json.Encode(json.Codec[PinKeyOut]{MaxBytes: 0, MaxDepth: 0}, PinKeyOut{pinset.KeyName(k)})
 }
 
 func cmdPinBundle(name string, manifestPath string, outTarPath string) string fails os.Exit needs fs.Files | fs.Writes {

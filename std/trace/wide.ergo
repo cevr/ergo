@@ -26,7 +26,7 @@ type Recorder {
 
 // NewRecorder creates an empty Recorder.
 func NewRecorder() Recorder {
-	Recorder{events: sync.NewRef[[]WideEvent]([]WideEvent{})}
+	Recorder{sync.NewRef[[]WideEvent]([]WideEvent{})}
 }
 
 // Enabled reports true on Recorder.
@@ -79,7 +79,7 @@ type JSONLinesSink {
 
 // NewJSONLinesSink creates a JSONLinesSink writing to out.
 func NewJSONLinesSink(out io.Stderr) JSONLinesSink {
-	JSONLinesSink{out: out}
+	JSONLinesSink{out}
 }
 
 // Enabled reports true on JSONLinesSink.
@@ -98,7 +98,7 @@ type ConsoleSink {
 
 // NewConsoleSink creates a ConsoleSink writing to out.
 func NewConsoleSink(out io.Stderr) ConsoleSink {
-	ConsoleSink{out: out}
+	ConsoleSink{out}
 }
 
 // Enabled reports true on ConsoleSink.
@@ -219,7 +219,7 @@ extern go github.com/cevr/ergo/runtime/v1.WideGet func wideGet[T](slot string) (
 func currentHandle() option.Option[activeHandle] {
 	let h, ok = wideGet[activeHandle]("wide_span")
 	if ok {
-		option.Some[activeHandle]{Value: h}
+		option.Some[activeHandle]{h}
 	} else {
 		option.None
 	}
@@ -236,7 +236,7 @@ func Active() bool {
 func Context() option.Option[TraceContext] {
 	match currentHandle() {
 	case option.Some[activeHandle] as h:
-		option.Some[TraceContext]{Value: h.Value.ctx}
+		option.Some[TraceContext]{h.Value.ctx}
 	case option.None:
 		option.None
 	}
@@ -247,7 +247,7 @@ func Context() option.Option[TraceContext] {
 func Traceparent() option.Option[string] {
 	match Context() {
 	case option.Some[TraceContext] as tc:
-		option.Some[string]{Value: FormatTraceparent(tc.Value)}
+		option.Some[string]{FormatTraceparent(tc.Value)}
 	case option.None:
 		option.None
 	}
@@ -493,12 +493,12 @@ func makeSpanHandle(name string, service ServiceMeta, incoming option.Option[Tra
 	let noneParent option.Option[string] = option.None
 	let (traceID, parentSpan, effSampled) = match incoming {
 	case option.Some[TraceContext] as p:
-		let ps option.Option[string] = option.Some[string]{Value: p.Value.SpanID}
+		let ps option.Option[string] = option.Some[string]{p.Value.SpanID}
 		(p.Value.TraceID, ps, p.Value.Sampled)
 	case option.None:
 		match currentHandle() {
 		case option.Some[activeHandle] as parent:
-			let ps option.Option[string] = option.Some[string]{Value: parent.Value.ctx.SpanID}
+			let ps option.Option[string] = option.Some[string]{parent.Value.ctx.SpanID}
 			(parent.Value.ctx.TraceID, ps, parent.Value.ctx.Sampled)
 		case option.None:
 			(gen.NextTraceID(), noneParent, sampled)
@@ -592,13 +592,13 @@ func WithSpan[T, E, R](name string, fn func() T fails E needs R) T fails E needs
 // WithMetaSpan runs fn inside a named wide-event span with explicit
 // ServiceMeta, deterministic IDGenerator, and sampling flag.
 func WithMetaSpan[T, E, R](name string, service ServiceMeta, gen IDGenerator, sampled bool, fn func() T fails E needs R) T fails E needs Sink | time.Clock | R {
-	try runSpan(name, service, option.None, option.Some[IDGenerator]{Value: gen}, sampled, fn)
+	try runSpan(name, service, option.None, option.Some[IDGenerator]{gen}, sampled, fn)
 }
 
 // WithIncomingSpan continues a distributed trace from an incoming W3C
 // TraceContext parent, setting TraceID and ParentSpanID from parent.
 func WithIncomingSpan[T, E, R](name string, service ServiceMeta, parent TraceContext, gen IDGenerator, fn func() T fails E needs R) T fails E needs Sink | time.Clock | R {
-	try runSpan(name, service, option.Some[TraceContext]{Value: parent}, option.Some[IDGenerator]{Value: gen}, parent.Sampled, fn)
+	try runSpan(name, service, option.Some[TraceContext]{parent}, option.Some[IDGenerator]{gen}, parent.Sampled, fn)
 }
 
 // WithIncomingSpanPropagatesContext: a span opened with WithIncomingSpan
@@ -620,7 +620,7 @@ law WithIncomingSpanPropagatesContext(name string, v int) {
 	always out == v
 	always events.Len() == 1
 	always events[0].TraceID == parent.TraceID
-	always events[0].ParentSpanID == option.Some[string]{Value: parent.SpanID}
+	always events[0].ParentSpanID == option.Some[string]{parent.SpanID}
 	always events[0].Name == name
 	true
 }
@@ -648,7 +648,7 @@ func WithServiceSpanGen[T, E, R](name string, service ServiceMeta, incoming opti
 	case option.None:
 		true
 	}
-	try runSpan(name, service, incoming, option.Some[IDGenerator]{Value: gen}, sampled, fn)
+	try runSpan(name, service, incoming, option.Some[IDGenerator]{gen}, sampled, fn)
 }
 
 // Capture runs fn with a fresh in-memory Recorder and deterministic manual
@@ -702,7 +702,7 @@ law NestedSpansPreserveTraceIDAndLinkParent(seed uint64, rootName string, childN
 	let root = events[1]
 	always child.TraceID == root.TraceID
 	always child.SpanID != root.SpanID
-	always child.ParentSpanID == option.Some[string]{Value: root.SpanID}
+	always child.ParentSpanID == option.Some[string]{root.SpanID}
 	always root.ParentSpanID == option.None
 	always child.Duration == 3ms
 	always root.Duration == 8ms
@@ -723,7 +723,7 @@ law WithSpanEmitsExactlyOneCanonicalEvent(seed uint64, name string, failed bool)
 			SetStr("op", name)
 			if failed {
 				RecordError("payment", "card_declined", "declined", false)
-				return spanLawFailure{code: "card_declined"}
+				return spanLawFailure{"card_declined"}
 			}
 			42
 		}) catch {
@@ -734,7 +734,7 @@ law WithSpanEmitsExactlyOneCanonicalEvent(seed uint64, name string, failed bool)
 	let events = rec.Events()
 	always events.Len() == 1
 	always IsError(events[0]) == failed
-	always FieldText(events[0], "op") == option.Some[string]{Value: name}
+	always FieldText(events[0], "op") == option.Some[string]{name}
 	true
 }
 
@@ -802,6 +802,6 @@ law LogAnnotationsFlowIntoWideEvent(seed uint64, key string, val string) {
 		}
 	})
 	always events.Len() == 1
-	always FieldText(events[0], k) == option.Some[string]{Value: val}
+	always FieldText(events[0], k) == option.Some[string]{val}
 	true
 }

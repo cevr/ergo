@@ -32,7 +32,7 @@ func noteConv(s mut store.Store, k Pkg, t mut Typer, x dense.ID[syntax.Node], wa
 		return // return e fails with e (Error rows 4): no conversion
 	}
 	let role = match resolveRole(*s, k, uw) {
-	case option.Some{Value: r}:
+	case option.Some{r}:
 		r
 	case option.None:
 		return
@@ -55,7 +55,7 @@ test ErrorReturnIsNoConversion {
 // returned is whether x of file is a return statement's result.
 func returned(k Pkg, file int, x dense.ID[syntax.Node]) bool {
 	match dense.Unpack(bind.ParentOf(k.Ps, bind.PNodeOf(k.Ps, file, x))) {
-	case option.Some{Value: up}:
+	case option.Some{up}:
 		let (f, row) = bind.RowOf(k.Ps, up)
 		f == file && syntax.KindOf(k.Parsed[f].Tree, syntax.NodeAt(k.Parsed[f].Tree, row)) == syntax.KReturnStmt
 	case option.None:
@@ -78,7 +78,7 @@ func depRole(s store.Store, k Pkg, t dense.ID[store.TKey]) option.Option[types.R
 		}
 		for r in d.K.Roles {
 			if r.Name == entry.Name && r.Params.Len() == entry.Arity {
-				return option.Some{Value: r}
+				return option.Some{r}
 			}
 		}
 	}

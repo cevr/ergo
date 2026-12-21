@@ -37,7 +37,7 @@ type MemPathResolver {
 // LinkMissing.
 func EntryKindAt(m MemPathResolver, path string) LinkTarget {
 	match m.Links.Get(path) {
-	case option.Some{Value: t}:
+	case option.Some{t}:
 		t
 	case option.None:
 		LinkMissing
@@ -52,7 +52,7 @@ func PhysicalDir(m MemPathResolver, dir string) option.Option[string] {
 // ReadHead returns the header bytes configured for path, or "".
 func ReadHead(m MemPathResolver, path string) string {
 	match m.Headers.Get(path) {
-	case option.Some{Value: h}:
+	case option.Some{h}:
 		h
 	case option.None:
 		""
@@ -169,7 +169,7 @@ func Virtual(path string) bool needs PathResolver {
 			base = ""
 		}
 		match PathResolver.PhysicalDir(dir) {
-		case option.Some{Value: phys}:
+		case option.Some{phys}:
 			p = if base == "" { phys } else { filepath.Join([]string{phys, base}) }
 		case option.None:
 			p = filepath.Clean(p)
@@ -192,7 +192,7 @@ func Shebang(head string) string {
 	}
 	let after = strings.TrimPrefix(bounded, "#!")
 	let line = match strings.Cut(after, "\n") {
-	case option.Some{Value: h}:
+	case option.Some{h}:
 		h.Before
 	case option.None:
 		after
@@ -263,7 +263,7 @@ func walkRoots(logical string, physical string, path string) (string, bool) need
 			return ("", false)
 		case LinkDir, LinkFile, LinkOther:
 			current = next
-		case LinkSymlink{Target: target}:
+		case LinkSymlink{target}:
 			hops = hops + 1
 			if hops > 40 {
 				return ("", false)
@@ -291,7 +291,7 @@ func insideRoots(logical string, physical string, path string) (string, bool) ne
 	if !strings.Contains(path, "/..") {
 		let dir = filepath.Dir(path)
 		match PathResolver.PhysicalDir(dir) {
-		case option.Some{Value: phys}:
+		case option.Some{phys}:
 			if phys == dir {
 				match PathResolver.EntryKindAt(path) {
 				case LinkSymlink:
@@ -383,7 +383,7 @@ func StatLinksAlongPaths(r mut RecorderTable) []string needs PathResolver {
 			}
 			prefix = strings.TrimSuffix(prefix, "/") + "/" + element
 			let what = match seen.Get(prefix) {
-			case option.Some{Value: v}:
+			case option.Some{v}:
 				v
 			case option.None:
 				let k = match PathResolver.EntryKindAt(prefix) {
@@ -464,9 +464,9 @@ law RecorderUnderMatchesSelf(root string) {
 test RecorderWalkAndLinesCoverSymlinksAndEnv {
 	let mut links = Map[string, LinkTarget]{}
 	links["/out"] = LinkDir
-	links["/out/link"] = LinkSymlink{Target: "/root/sub"}
+	links["/out/link"] = LinkSymlink{"/root/sub"}
 	links["/root"] = LinkDir
-	links["/root/linkdir"] = LinkSymlink{Target: "real"}
+	links["/root/linkdir"] = LinkSymlink{"real"}
 	links["/root/linkdir/file.txt"] = LinkFile
 	let mut phys = Map[string, string]{}
 	phys["/out"] = "/out"

@@ -84,7 +84,7 @@ law LayerStaysInViewAndTouches(seed int) {
 	let side = draw(&r, 4)
 	let align = draw(&r, 4)
 	let p = Place{Side: sideOf(side), Align: alignOf(align), Gap: dip(draw(&r, 9))}
-	let b = PlaceLayer(option.Some{Value: a}, w, h, view, p)
+	let b = PlaceLayer(option.Some{a}, w, h, view, p)
 	if b.W != w || b.H != h || b.X < view.X || b.Y < view.Y || b.X+b.W > view.X+view.W || b.Y+b.H > view.Y+view.H {
 		return false
 	}
@@ -488,7 +488,7 @@ type Clipboard {
 type MemoryClipboard { text sync.Ref[string] } implements Clipboard
 
 // NewMemoryClipboard is an empty MemoryClipboard.
-func NewMemoryClipboard() MemoryClipboard { MemoryClipboard{text: sync.NewRef("")} }
+func NewMemoryClipboard() MemoryClipboard { MemoryClipboard{sync.NewRef("")} }
 
 // Read is the text written last.
 func Read(c MemoryClipboard) string { c.text.Get() }

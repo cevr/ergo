@@ -68,7 +68,7 @@ func MovedPathFindings(movedText string, movedAt string, headTrees Map[string, s
 		let mut head = ""
 		let mut present = false
 		match headTrees.Get(l.Path) {
-		case option.Some{Value: v}:
+		case option.Some{v}:
 			head = v
 			present = true
 		case option.None:

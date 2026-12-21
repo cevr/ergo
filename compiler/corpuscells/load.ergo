@@ -40,11 +40,11 @@ type Corpus {
 func loadReadFile(path string) string fails CorpusLoadError needs fs.Files {
 	let text = fs.Files.ReadFile(path) catch {
 	case fs.NotFound:
-		return CorpusLoadError{Message: "open " + path + ": no such file or directory"}
+		return CorpusLoadError{"open " + path + ": no such file or directory"}
 	case fs.Denied:
-		return CorpusLoadError{Message: "open " + path + ": permission denied"}
+		return CorpusLoadError{"open " + path + ": permission denied"}
 	case fs.Failed as e:
-		return CorpusLoadError{Message: "open " + path + ": " + e.Reason}
+		return CorpusLoadError{"open " + path + ": " + e.Reason}
 	}
 	text
 }
@@ -53,11 +53,11 @@ func loadReadFile(path string) string fails CorpusLoadError needs fs.Files {
 func loadReadDir(dir string) []string fails CorpusLoadError needs fs.Files {
 	let entries = fs.Files.ReadDir(dir) catch {
 	case fs.NotFound:
-		return CorpusLoadError{Message: "open " + dir + ": no such file or directory"}
+		return CorpusLoadError{"open " + dir + ": no such file or directory"}
 	case fs.Denied:
-		return CorpusLoadError{Message: "open " + dir + ": permission denied"}
+		return CorpusLoadError{"open " + dir + ": permission denied"}
 	case fs.Failed as e:
-		return CorpusLoadError{Message: "open " + dir + ": " + e.Reason}
+		return CorpusLoadError{"open " + dir + ": " + e.Reason}
 	}
 	return slices.Sort(entries)
 }
@@ -66,11 +66,11 @@ func loadReadDir(dir string) []string fails CorpusLoadError needs fs.Files {
 func loadLstat(path string) fs.Info fails CorpusLoadError needs fs.Files {
 	let info = fs.Files.Lstat(path) catch {
 	case fs.NotFound:
-		return CorpusLoadError{Message: "lstat " + path + ": no such file or directory"}
+		return CorpusLoadError{"lstat " + path + ": no such file or directory"}
 	case fs.Denied:
-		return CorpusLoadError{Message: "lstat " + path + ": permission denied"}
+		return CorpusLoadError{"lstat " + path + ": permission denied"}
 	case fs.Failed as e:
-		return CorpusLoadError{Message: "lstat " + path + ": " + e.Reason}
+		return CorpusLoadError{"lstat " + path + ": " + e.Reason}
 	}
 	info
 }
@@ -125,7 +125,7 @@ func loadParsePaths(paths []string) []syntax.Parsed fails CorpusLoadError needs 
 	for i in 0..paths.Len() {
 		let p = syntax.Parse(srcs[i])
 		if p.Failed {
-			return CorpusLoadError{Message: paths[i] + ": " + strconv.Itoa(p.Line) + ":" + strconv.Itoa(p.Column) + ": " + p.Message}
+			return CorpusLoadError{paths[i] + ": " + strconv.Itoa(p.Line) + ":" + strconv.Itoa(p.Column) + ": " + p.Message}
 		}
 		files = files.Append(p)
 	}
@@ -147,16 +147,16 @@ func loadAgreePaths(root string) []string fails CorpusLoadError needs fs.Files {
 		}
 		let eq = strings.Index(line, "=")
 		if eq < 0 {
-			return CorpusLoadError{Message: name + ":" + strconv.Itoa(i+1) + ": want NAME=PATH, got " + strconv.Quote(line)}
+			return CorpusLoadError{name + ":" + strconv.Itoa(i+1) + ": want NAME=PATH, got " + strconv.Quote(line)}
 		}
 		let path = strings.Slice(line, eq+1, line.Len())
 		if path == "" {
-			return CorpusLoadError{Message: name + ":" + strconv.Itoa(i+1) + ": want NAME=PATH, got " + strconv.Quote(line)}
+			return CorpusLoadError{name + ":" + strconv.Itoa(i+1) + ": want NAME=PATH, got " + strconv.Quote(line)}
 		}
 		out = out.Append(filepath.Join([]string{root, path}))
 	}
 	if out.Len() == 0 {
-		return CorpusLoadError{Message: name + ": no programs"}
+		return CorpusLoadError{name + ": no programs"}
 	}
 	out
 }

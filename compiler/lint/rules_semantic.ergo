@@ -98,7 +98,7 @@ func CheckSelfAssignment(inp Input, g ProgramGraph, sev uint8, out mut []Finding
 			continue
 		}
 		let (hasTyped, ps, uses) = match u.Typed {
-		case option.Some{Value: td}:
+		case option.Some{td}:
 			(true, td.K.Ps, td.K.U)
 		case option.None:
 			(false, bind.BuildParents([]bind.File{}), bind.NoUses())
@@ -180,7 +180,7 @@ func CheckWireKeyQuote(inp Input, g ProgramGraph, sev uint8, out mut []Finding) 
 			for fdRow in fi.Fields {
 				let fd = syntax.FieldOf(t, syntax.NodeAt(t, int(fdRow)))
 				match dense.Unpack(fd.Key) {
-				case option.Some{Value: keyNode}:
+				case option.Some{keyNode}:
 					let raw = NodeText(f.Parsed, keyNode)
 					let (unq, ok) = stripRawOrQuotedLiteral(raw)
 					if !ok || unq.Len() < 2 {
@@ -343,7 +343,7 @@ func addUnitOpMethods(u UnitInput, opMethods mut Map[string, []string]) {
 			}
 			let td = syntax.TypeDeclOf(t, d)
 			match dense.Unpack(td.Spec) {
-			case option.Some{Value: sp}:
+			case option.Some{sp}:
 				if syntax.KindOf(t, sp) == syntax.KInterfaceType {
 					let it = syntax.InterfaceTypeOf(t, sp)
 					let mut ms = []string{}
@@ -390,7 +390,7 @@ func fileImportAliasesDecls(p syntax.Parsed) Map[string, string] {
 			continue
 		}
 		let alias = match dense.Unpack(sp.Name) {
-		case option.Some{Value: n}:
+		case option.Some{n}:
 			NodeText(p, n)
 		case option.None:
 			SlashBase(path)
@@ -408,7 +408,7 @@ func buildUnitImplMethods(inp Input, uIdx int) Map[string, bool] {
 	let uShort = stdShortPath(uPath)
 	let mut opMethods = Map[string, []string]{}
 	match u.Typed {
-	case option.Some{Value: td}:
+	case option.Some{td}:
 		for ifc in td.K.Ifaces {
 			for role in ifc.Roles {
 				let mut ms = slices.WithCapacity[string](role.Members.Len())
@@ -459,7 +459,7 @@ func buildUnitImplMethods(inp Input, uIdx int) Map[string, bool] {
 					if syntax.KindOf(t, se.X) == syntax.KIdent {
 						let qual = NodeText(f.Parsed, se.X)
 						match aliases.Get(qual) {
-						case option.Some{Value: pkg}:
+						case option.Some{pkg}:
 							msOpt = opMethods.Get(pkg + "\x00" + sel)
 						case option.None:
 						}
@@ -478,7 +478,7 @@ func buildUnitImplMethods(inp Input, uIdx int) Map[string, bool] {
 					}
 				}
 				match msOpt {
-				case option.Some{Value: ms}:
+				case option.Some{ms}:
 					for m in ms {
 						out[tname+"\x00"+m] = true
 					}
@@ -500,7 +500,7 @@ func firstParamTypeLastIdent(p syntax.Parsed, t syntax.Tree, ft syntax.FuncType)
 	}
 	let f0 = syntax.FieldOf(t, syntax.Item(t, fl.List, 0))
 	let mut cur = match dense.Unpack(f0.Type) {
-	case option.Some{Value: ty}:
+	case option.Some{ty}:
 		ty
 	case option.None:
 		return ""
@@ -654,7 +654,7 @@ func markAllDefIdents(t syntax.Tree, isDef mut []bool) {
 				(*isDef)[dense.Index(syntax.Item(t, vs.Names, j))] = true
 			}
 			match dense.Unpack(vs.Pattern) {
-			case option.Some{Value: pat}:
+			case option.Some{pat}:
 				markPatternDefs(t, pat, isDef)
 			case option.None:
 			}
@@ -678,7 +678,7 @@ func markAllDefIdents(t syntax.Tree, isDef mut []bool) {
 		} else if k == syntax.KRangeStmt {
 			let rs = syntax.RangeStmtOf(t, cur)
 			match dense.Unpack(rs.Key) {
-			case option.Some{Value: kn}:
+			case option.Some{kn}:
 				if syntax.KindOf(t, kn) == syntax.KIdent {
 					(*isDef)[dense.Index(kn)] = true
 				}
@@ -690,7 +690,7 @@ func markAllDefIdents(t syntax.Tree, isDef mut []bool) {
 		} else if k == syntax.KImportSpec {
 			let sp = syntax.ImportSpecOf(t, cur)
 			match dense.Unpack(sp.Name) {
-			case option.Some{Value: nm}:
+			case option.Some{nm}:
 				(*isDef)[dense.Index(nm)] = true
 			case option.None:
 			}
@@ -1052,7 +1052,7 @@ func CheckForeignErrorPublic(inp Input, g ProgramGraph, sev uint8, out mut []Fin
 			continue
 		}
 		let typed = match u.Typed {
-		case option.Some{Value: td}:
+		case option.Some{td}:
 			td
 		case option.None:
 			continue
@@ -1076,13 +1076,13 @@ func CheckForeignErrorPublic(inp Input, g ProgramGraph, sev uint8, out mut []Fin
 			let ft = syntax.FuncTypeOf(f.Parsed.Tree, fd.Type)
 			let mut writesErrors = false
 			match dense.Unpack(ft.Results) {
-			case option.Some{Value: rl}:
+			case option.Some{rl}:
 				if syntax.KindOf(f.Parsed.Tree, rl) == syntax.KFieldList {
 					let fl = syntax.FieldListOf(f.Parsed.Tree, rl)
 					for ri in 0..syntax.Len(fl.List) {
 						let fld = syntax.FieldOf(f.Parsed.Tree, syntax.Item(f.Parsed.Tree, fl.List, ri))
 						match dense.Unpack(fld.Type) {
-						case option.Some{Value: ty}:
+						case option.Some{ty}:
 							if syntax.KindOf(f.Parsed.Tree, ty) == syntax.KErrorRow {
 								writesErrors = true
 							}
@@ -1162,7 +1162,7 @@ func unitFileImportAliases(p syntax.Parsed, fi FileIndex) Map[string, string] {
 			continue
 		}
 		let alias = match dense.Unpack(sp.Name) {
-		case option.Some{Value: nm}:
+		case option.Some{nm}:
 			NodeText(p, nm)
 		case option.None:
 			SlashBase(impPath)
@@ -1197,7 +1197,7 @@ func contextKeyPkgAndName(p syntax.Parsed, typed load.Typed, fIdx int, uPath str
 		if syntax.KindOf(t, se.X) == syntax.KIdent {
 			let qual = NodeText(p, se.X)
 			match aliases.Get(qual) {
-			case option.Some{Value: path}:
+			case option.Some{path}:
 				return (path, selName)
 			case option.None:
 			}
@@ -1220,7 +1220,7 @@ func sigResultType(s store.Store, sig dense.ID[store.TKey]) option.Option[dense.
 	if ops.Len() < 3 {
 		return option.None
 	}
-	option.Some{Value: ops[ops.Len()-3]}
+	option.Some{ops[ops.Len()-3]}
 }
 
 func resolveTypeExprOwner(
@@ -1271,7 +1271,7 @@ func resolveTypeExprOwner(
 		let sel = NodeText(p, se.Sel)
 		if syntax.KindOf(t, se.X) == syntax.KIdent {
 			match aliases.Get(NodeText(p, se.X)) {
-			case option.Some{Value: pkg}:
+			case option.Some{pkg}:
 				return (pkg, sel, false)
 			case option.None:
 			}
@@ -1288,14 +1288,14 @@ func findStructFieldOwner(
 	fieldName string,
 ) (string, string, bool) {
 	let tuIdx = match unitByPkg.Get(ownerPkg) {
-	case option.Some{Value: idx}:
+	case option.Some{idx}:
 		idx
 	case option.None:
 		return ("", "", false)
 	}
 	let tu = inp.Units[tuIdx]
 	let ttyped = match tu.Typed {
-	case option.Some{Value: td}:
+	case option.Some{td}:
 		td
 	case option.None:
 		return ("", "", false)
@@ -1317,7 +1317,7 @@ func findStructFieldOwner(
 				continue
 			}
 			match dense.Unpack(td.Spec) {
-			case option.Some{Value: sp}:
+			case option.Some{sp}:
 				if syntax.KindOf(tt, sp) == syntax.KStructType {
 					let fls = syntax.FieldListOf(tt, syntax.StructTypeOf(tt, sp).Fields)
 					for fi in 0..syntax.Len(fls.List) {
@@ -1325,7 +1325,7 @@ func findStructFieldOwner(
 						for ni in 0..syntax.Len(fld.Names) {
 							if NodeText(tf.Parsed, syntax.Item(tt, fld.Names, ni)) == fieldName {
 								match dense.Unpack(fld.Type) {
-								case option.Some{Value: fty}:
+								case option.Some{fty}:
 									let tAliases = unitFileImportAliases(tf.Parsed, BuildFileIndex(tf.Parsed))
 									return resolveTypeExprOwner(tuPath, tfIdx, ttyped, tf.Parsed, tAliases, fty)
 								case option.None:
@@ -1394,7 +1394,7 @@ func inferSwitchTailExpr(t syntax.Tree, sw dense.ID[syntax.Node]) option.Option[
 		}
 		let last = syntax.Item(t, cc.Body, n-1)
 		if syntax.KindOf(t, last) == syntax.KExprStmt {
-			return option.Some{Value: syntax.ExprStmtOf(t, last).X}
+			return option.Some{syntax.ExprStmtOf(t, last).X}
 		}
 	}
 	option.None
@@ -1410,7 +1410,7 @@ func findMethodResultOwner(
 	sel string,
 ) (string, string, bool) {
 	let targetUnitIdx = match unitByPkg.Get(recPkg) {
-	case option.Some{Value: idx}:
+	case option.Some{idx}:
 		idx
 	case option.None:
 		if recPkg == unitPkgPath(inp.Units[uIdx]) { uIdx } else { -1 }
@@ -1421,7 +1421,7 @@ func findMethodResultOwner(
 	let tu = inp.Units[targetUnitIdx]
 	let tuPath = unitPkgPath(tu)
 	let ttyped = match tu.Typed {
-	case option.Some{Value: td}:
+	case option.Some{td}:
 		td
 	case option.None:
 		return ("", "", false)
@@ -1444,7 +1444,7 @@ func findMethodResultOwner(
 		let (pPkg, pType, pFor) = nominalTypeOwner(ttyped, tuPath, ops[0])
 		if !pFor && pType == recType && (pPkg == tuPath || pPkg == recPkg) {
 			match sigResultType(ttyped.S, tfn.Sig) {
-			case option.Some{Value: rt}:
+			case option.Some{rt}:
 				return nominalTypeOwner(ttyped, tuPath, rt)
 			case option.None:
 			}
@@ -1488,7 +1488,7 @@ func inferContextExprOwner(
 	let pi = dense.Index(pn)
 	if pi >= 0 && pi < pnodeTypes.Len() {
 		match dense.Unpack(pnodeTypes[pi]) {
-		case option.Some{Value: ty}:
+		case option.Some{ty}:
 			return nominalTypeOwner(typed, uPath, ty)
 		case option.None:
 		}
@@ -1497,7 +1497,7 @@ func inferContextExprOwner(
 	if k == syntax.KCompositeLit {
 		let cl = syntax.CompositeLitOf(t, cur)
 		match dense.Unpack(cl.Type) {
-		case option.Some{Value: ct}:
+		case option.Some{ct}:
 			return resolveTypeExprOwner(uPath, fIdx, typed, f.Parsed, unitAliases[fIdx], ct)
 		case option.None:
 		}
@@ -1514,7 +1514,7 @@ func inferContextExprOwner(
 				let fnIdx = expr.FnAt(typed.K, dec.At)
 				if fnIdx >= 0 && fnIdx < typed.K.Fns.Len() {
 					match sigResultType(typed.S, typed.K.Fns[fnIdx].Sig) {
-					case option.Some{Value: rt}:
+					case option.Some{rt}:
 						return nominalTypeOwner(typed, uPath, rt)
 					case option.None:
 					}
@@ -1528,17 +1528,17 @@ func inferContextExprOwner(
 			let mut matchedAlias = false
 			if syntax.KindOf(t, se.X) == syntax.KIdent {
 				match unitAliases[fIdx].Get(NodeText(f.Parsed, se.X)) {
-				case option.Some{Value: pkgPath}:
+				case option.Some{pkgPath}:
 					matchedAlias = true
 					match unitByPkg.Get(pkgPath) {
-					case option.Some{Value: tuIdx}:
+					case option.Some{tuIdx}:
 						let tu = inp.Units[tuIdx]
 						match tu.Typed {
-						case option.Some{Value: ttd}:
+						case option.Some{ttd}:
 							for tfn in ttd.K.Fns {
 								if tfn.File >= 0 && tfn.File < ttd.K.Parsed.Len() && !ttd.K.Parsed[tfn.File].Failed && validTreeNode(ttd.K.Parsed[tfn.File], tfn.Name) && NodeText(ttd.K.Parsed[tfn.File], tfn.Name) == sel {
 									match sigResultType(ttd.S, tfn.Sig) {
-									case option.Some{Value: rt}:
+									case option.Some{rt}:
 										return nominalTypeOwner(ttd, pkgPath, rt)
 									case option.None:
 									}
@@ -1566,7 +1566,7 @@ func inferContextExprOwner(
 	}
 	if k == syntax.KTypeSwitchStmt || k == syntax.KSwitchStmt {
 		match inferSwitchTailExpr(t, cur) {
-		case option.Some{Value: tail}:
+		case option.Some{tail}:
 			return inferContextExprOwner(inp, unitByPkg, uIdx, fIdx, typed, pnodeTypes, unitAliases, tail, depth+1)
 		case option.None:
 		}
@@ -1578,12 +1578,12 @@ func inferContextExprOwner(
 			let (vfIdx, vtOpt, vvOpt) = inferVarValueNode(u, typed, dec.At)
 			if vfIdx >= 0 {
 				match dense.Unpack(vtOpt) {
-				case option.Some{Value: vt}:
+				case option.Some{vt}:
 					return resolveTypeExprOwner(uPath, vfIdx, typed, u.Files[vfIdx].Parsed, unitAliases[vfIdx], vt)
 				case option.None:
 				}
 				match dense.Unpack(vvOpt) {
-				case option.Some{Value: vv}:
+				case option.Some{vv}:
 					return inferContextExprOwner(inp, unitByPkg, uIdx, vfIdx, typed, pnodeTypes, unitAliases, vv, depth+1)
 				case option.None:
 				}
@@ -1602,9 +1602,9 @@ func inferContextExprOwner(
 			// An imported record of no fields as a value
 			// (contentmap.Expanding).
 			match unitAliases[fIdx].Get(NodeText(f.Parsed, se.X)) {
-			case option.Some{Value: pkgPath}:
+			case option.Some{pkgPath}:
 				match unitByPkg.Get(pkgPath) {
-				case option.Some{Value: tuIdx}:
+				case option.Some{tuIdx}:
 					if unitDeclaresType(inp.Units[tuIdx], sel) {
 						return (pkgPath, sel, false)
 					}
@@ -1671,7 +1671,7 @@ law ImportedFieldlessRecordSelectorResolvesToItsPackage() {
 	let selNode = syntax.NodeAt(t, selIdx)
 	let mut ok = false
 	match inp.Units[2].Typed {
-	case option.Some{Value: td}:
+	case option.Some{td}:
 		let pnodeTypes = slices.Repeat([]dense.Opt[store.TKey]{dense.NoID[store.TKey]()}, bind.Written(td.K.Ps)+1)
 		let (ownerPkg, ownerName, ownerForeign) = inferContextExprOwner(inp, unitByPkg, 2, 0, td, pnodeTypes, unitAliases, selNode, 0)
 		ok = ownerPkg == "m/mem" && ownerName == "Expanding" && !ownerForeign
@@ -1686,7 +1686,7 @@ law ImportedFieldlessRecordSelectorResolvesToItsPackage() {
 // program unit has it.
 func programUnitPkg(inp Input, unitByPkg Map[string, int], path string) bool {
 	match unitByPkg.Get(path) {
-	case option.Some{Value: i}:
+	case option.Some{i}:
 		let u = inp.Units[i]
 		!u.Dependency && u.Module != "" && u.Module != "std" && u.Module != stdModule
 	case option.None:
@@ -1738,12 +1738,12 @@ func contextBodyPicksProgramType(
 		}
 		let ce = syntax.ContextEntryOf(t, entNode)
 		match dense.Unpack(ce.Value) {
-		case option.Some{Value: valNode}:
+		case option.Some{valNode}:
 			let pn = bind.PNodeOf(typed.K.Ps, fIdx, valNode)
 			let pi = dense.Index(pn)
 			let (fromPkg, fromName, isForeign) = if pi >= 0 && pi < pnodeTypes.Len() {
 				match dense.Unpack(pnodeTypes[pi]) {
-				case option.Some{Value: fromT}:
+				case option.Some{fromT}:
 					nominalTypeOwner(typed, uPath, fromT)
 				case option.None:
 					inferContextExprOwner(inp, unitByPkg, uIdx, fIdx, typed, pnodeTypes, unitAliases, valNode, 0)
@@ -1764,7 +1764,7 @@ func contextBodyPicksProgramType(
 				if (*seenCtx).Get(cname) == option.None {
 					(*seenCtx)[cname] = true
 					match unitCtxDecls.Get(cname) {
-					case option.Some{Value: rec}:
+					case option.Some{rec}:
 						let (hit, disp) = contextBodyPicksProgramType(inp, unitByPkg, uIdx, typed, pnodeTypes, unitCtxDecls, unitAliases, rec.fIdx, rec.body, seenCtx)
 						if hit {
 							return (true, disp)
@@ -1799,7 +1799,7 @@ func CheckWithAtEntry(inp Input, g ProgramGraph, sev uint8, opts FunctionOptions
 			continue
 		}
 		let typed = match u.Typed {
-		case option.Some{Value: td}:
+		case option.Some{td}:
 			td
 		case option.None:
 			continue
@@ -1882,7 +1882,7 @@ func CheckWithAtEntry(inp Input, g ProgramGraph, sev uint8, opts FunctionOptions
 					} else if ak == syntax.KIdent {
 						let cname = NodeText(f.Parsed, arg)
 						match unitCtxDecls.Get(cname) {
-						case option.Some{Value: rec}:
+						case option.Some{rec}:
 							let mut seen = Map[string, bool]{}
 							seen[cname] = true
 							contextBodyPicksProgramType(inp, unitByPkg, uIdx, typed, pnodeTypes, unitCtxDecls, unitAliases, rec.fIdx, rec.body, &seen)
@@ -1935,13 +1935,13 @@ func CheckCapabilityOutsideOwner(inp Input, g ProgramGraph, sev uint8, opts Owne
 			continue
 		}
 		let typeName = match strings.Cut(toNode.Name, ".") {
-		case option.Some{Value: h}:
+		case option.Some{h}:
 			h.Before
 		case option.None:
 			toNode.Name
 		}
 		let allowed = match opts.Owners.Get(typeName) {
-		case option.Some{Value: ps}:
+		case option.Some{ps}:
 			ps
 		case option.None:
 			continue
@@ -2005,7 +2005,7 @@ func CheckTestReadsUnexported(inp Input, g ProgramGraph, sev uint8, out mut []Fi
 			continue
 		}
 		let typed = match u.Typed {
-		case option.Some{Value: td}:
+		case option.Some{td}:
 			td
 		case option.None:
 			continue
@@ -2065,7 +2065,7 @@ func CheckTestReadsUnexported(inp Input, g ProgramGraph, sev uint8, out mut []Fi
 				}
 				let td = syntax.TestDeclOf(t, syntax.NodeAt(t, int(dr.Node)))
 				let body = match dense.Unpack(td.Body) {
-				case option.Some{Value: b}:
+				case option.Some{b}:
 					b
 				case option.None:
 					continue
@@ -2096,7 +2096,7 @@ func CheckTestReadsUnexported(inp Input, g ProgramGraph, sev uint8, out mut []Fi
 
 func funcReturnTypeLastIdent(p syntax.Parsed, t syntax.Tree, ft syntax.FuncType) string {
 	let res = match dense.Unpack(ft.Results) {
-	case option.Some{Value: r}:
+	case option.Some{r}:
 		r
 	case option.None:
 		return ""
@@ -2111,7 +2111,7 @@ func funcReturnTypeLastIdent(p syntax.Parsed, t syntax.Tree, ft syntax.FuncType)
 			continue
 		}
 		match dense.Unpack(syntax.FieldOf(t, item).Type) {
-		case option.Some{Value: ty}:
+		case option.Some{ty}:
 			if syntax.KindOf(t, ty) == syntax.KErrorRow {
 				continue
 			}
@@ -2149,7 +2149,7 @@ func CheckUnusedDeclaration(inp Input, g ProgramGraph, sev uint8, out mut []Find
 			continue
 		}
 		let typed = match u.Typed {
-		case option.Some{Value: td}:
+		case option.Some{td}:
 			td
 		case option.None:
 			continue
@@ -2284,7 +2284,7 @@ func CheckUnusedDeclaration(inp Input, g ProgramGraph, sev uint8, out mut []Find
 								}
 							} else if xk == syntax.KCompositeLit {
 								match dense.Unpack(syntax.CompositeLitOf(t, se.X).Type) {
-								case option.Some{Value: ty}:
+								case option.Some{ty}:
 									recvType = typeNodeLastIdent(f.Parsed, t, ty)
 								case option.None:
 								}
@@ -2293,7 +2293,7 @@ func CheckUnusedDeclaration(inp Input, g ProgramGraph, sev uint8, out mut []Find
 								let mname = NodeText(f.Parsed, se.Sel)
 								let ukey = recvType + "\x00" + mname + "\x00" + strconv.Itoa(syntax.Len(ce.Args)+1)
 								match ufcsByKey.Get(ukey) {
-								case option.Some{Value: tpi}:
+								case option.Some{tpi}:
 									if tpi >= 0 && tpi < pTotal && ownGen[tpi] != curGen {
 										usedElsewhere[tpi] = true
 									}
@@ -2427,7 +2427,7 @@ func CheckUnusedTypeParameter(inp Input, g ProgramGraph, sev uint8, out mut []Fi
 			continue
 		}
 		let (hasTyped, ps, uses) = match u.Typed {
-		case option.Some{Value: td}:
+		case option.Some{td}:
 			(true, td.K.Ps, td.K.U)
 		case option.None:
 			(false, bind.BuildParents([]bind.File{}), bind.NoUses())
@@ -2448,7 +2448,7 @@ func CheckUnusedTypeParameter(inp Input, g ProgramGraph, sev uint8, out mut []Fi
 					continue
 				}
 				let tpListID = match dense.Unpack(fd.TypeParams) {
-				case option.Some{Value: tp}:
+				case option.Some{tp}:
 					tp
 				case option.None:
 					continue
@@ -2462,7 +2462,7 @@ func CheckUnusedTypeParameter(inp Input, g ProgramGraph, sev uint8, out mut []Fi
 				for i in 0..syntax.Len(fl.List) {
 					let fld = syntax.FieldOf(t, syntax.Item(t, fl.List, i))
 					let isRow = match dense.Unpack(fld.Type) {
-					case option.Some{Value: fty}:
+					case option.Some{fty}:
 						syntax.KindOf(t, fty) == syntax.KIdent && NodeText(f.Parsed, fty) == "row"
 					case option.None:
 						false
@@ -2537,7 +2537,7 @@ type vacState {
 
 func vacCallIsReal(env vacEnv, cNode dense.ID[syntax.Node]) bool {
 	let typed = match env.typedOpt {
-	case option.Some{Value: td}:
+	case option.Some{td}:
 		td
 	case option.None:
 		return true
@@ -2603,7 +2603,7 @@ func vacReadsCall(env vacEnv, st vacState, exprNode dense.ID[syntax.Node]) bool 
 			}
 		} else if k == syntax.KIdent {
 			match env.typedOpt {
-			case option.Some{Value: typed}:
+			case option.Some{typed}:
 				match bind.ResolutionOf(typed.K.U, typed.K.Ps, bind.PNodeOf(typed.K.Ps, env.fIdx, cur)) {
 				case bind.Declared as dec:
 					let di = dense.Index(dec.At)
@@ -2635,7 +2635,7 @@ func vacMarkIdentsSubtree(env vacEnv, node dense.ID[syntax.Node], st mut vacStat
 		stack = stack[:stack.Len()-1]
 		if syntax.KindOf(t, cur) == syntax.KIdent {
 			match env.typedOpt {
-			case option.Some{Value: typed}:
+			case option.Some{typed}:
 				let pn = bind.PNodeOf(typed.K.Ps, env.fIdx, cur)
 				let pi = dense.Index(pn)
 				if pi >= 0 && pi < (*st).builtNodes.Len() && !(*st).builtNodes[pi] {
@@ -2696,7 +2696,7 @@ func vacVisitNode(env vacEnv, root dense.ID[syntax.Node], ctl bool, st mut vacSt
 			if k == syntax.KForStmt {
 				let fs = syntax.ForStmtOf(t, cur)
 				let gCtl = ctl || match dense.Unpack(fs.Cond) {
-				case option.Some{Value: c}:
+				case option.Some{c}:
 					vacReadsCall(env, *st, c)
 				case option.None:
 					false
@@ -2742,7 +2742,7 @@ func vacVisitNode(env vacEnv, root dense.ID[syntax.Node], ctl bool, st mut vacSt
 		} else if k == syntax.KVarSpec {
 			let vs = syntax.VarSpecOf(t, cur)
 			let hit = ctl || match dense.Unpack(vs.Value) {
-			case option.Some{Value: vv}:
+			case option.Some{vv}:
 				vacReadsCall(env, *st, vv)
 			case option.None:
 				false
@@ -2752,7 +2752,7 @@ func vacVisitNode(env vacEnv, root dense.ID[syntax.Node], ctl bool, st mut vacSt
 					vacMarkIdentsSubtree(env, syntax.Item(t, vs.Names, j), st)
 				}
 				match dense.Unpack(vs.Pattern) {
-				case option.Some{Value: pat}:
+				case option.Some{pat}:
 					vacMarkIdentsSubtree(env, pat, st)
 				case option.None:
 				}
@@ -2765,14 +2765,14 @@ func vacVisitNode(env vacEnv, root dense.ID[syntax.Node], ctl bool, st mut vacSt
 					let te = syntax.TupleExprOf(t, lhs)
 					for j in 0..syntax.Len(te.Elts) {
 						match dense.Unpack(assignRootIdent(t, syntax.Item(t, te.Elts, j))) {
-						case option.Some{Value: rid}:
+						case option.Some{rid}:
 							vacMarkIdentsSubtree(env, rid, st)
 						case option.None:
 						}
 					}
 				} else {
 					match dense.Unpack(assignRootIdent(t, lhs)) {
-					case option.Some{Value: rid}:
+					case option.Some{rid}:
 						vacMarkIdentsSubtree(env, rid, st)
 					case option.None:
 					}
@@ -2782,7 +2782,7 @@ func vacVisitNode(env vacEnv, root dense.ID[syntax.Node], ctl bool, st mut vacSt
 			if ctl {
 				let rs = syntax.RangeStmtOf(t, cur)
 				match dense.Unpack(rs.Key) {
-				case option.Some{Value: kn}:
+				case option.Some{kn}:
 					vacMarkIdentsSubtree(env, kn, st)
 				case option.None:
 				}
@@ -2842,7 +2842,7 @@ func CheckVacuousTest(inp Input, g ProgramGraph, sev uint8, out mut []Finding) {
 			continue
 		}
 		let (pnodeCalls, pnodeCaps, pTotal, typeNodes) = match u.Typed {
-		case option.Some{Value: td}:
+		case option.Some{td}:
 			let (_, calls, caps) = buildUnitTypedCols(td)
 			let pt = bind.Written(td.K.Ps) + 1
 			let mut tns = slices.Repeat([]bool{false}, pt)
@@ -2873,7 +2873,7 @@ func CheckVacuousTest(inp Input, g ProgramGraph, sev uint8, out mut []Finding) {
 				}
 				let td = syntax.TestDeclOf(t, syntax.NodeAt(t, int(dr.Node)))
 				let body = match dense.Unpack(td.Body) {
-				case option.Some{Value: b}:
+				case option.Some{b}:
 					b
 				case option.None:
 					continue
@@ -3095,7 +3095,7 @@ func unitFileGoAliases(p syntax.Parsed, fi FileIndex) Map[string, string] {
 			continue
 		}
 		let alias = match dense.Unpack(sp.Name) {
-		case option.Some{Value: nm}:
+		case option.Some{nm}:
 			NodeText(p, nm)
 		case option.None:
 			SlashBase(impPath)
@@ -3112,7 +3112,7 @@ func ensureSilentUnit(sc mut silentCtx, g ProgramGraph, uIdx int) {
 	(*sc).unitBuilt[uIdx] = true
 	let u = (*sc).inp.Units[uIdx]
 	match u.Typed {
-	case option.Some{Value: td}:
+	case option.Some{td}:
 		let (ts, cs, cps) = buildUnitTypedCols(td)
 		(*sc).unitTypes[uIdx] = ts
 		(*sc).unitCalls[uIdx] = cs
@@ -3207,7 +3207,7 @@ func findMatchingUnitFn(
 		}
 		if sameUnit {
 			match sigOpt {
-			case option.Some{Value: sig}:
+			case option.Some{sig}:
 				if tfn.Sig == sig {
 					return tfi
 				}
@@ -3254,7 +3254,7 @@ func unitFnImpureMemo(sc mut silentCtx, g ProgramGraph, uIdx int, fnIdx int) boo
 	(*sc).fnPureState[uIdx][fnIdx] = uint8(1)
 	let u = (*sc).inp.Units[uIdx]
 	let typed = match u.Typed {
-	case option.Some{Value: td}:
+	case option.Some{td}:
 		td
 	case option.None:
 		(*sc).fnPureState[uIdx][fnIdx] = uint8(3)
@@ -3272,7 +3272,7 @@ func unitFnImpureMemo(sc mut silentCtx, g ProgramGraph, uIdx int, fnIdx int) boo
 	}
 	let fd = syntax.FuncDeclOf(fp.Tree, fn.Decl)
 	match dense.Unpack(fd.Extern) {
-	case option.Some{Value: extNode}:
+	case option.Some{extNode}:
 		let target = externTargetShortName(fp, extNode)
 		let imp = !(target != "" && IsStdRuntimePureOrInert(target))
 		(*sc).fnPureState[uIdx][fnIdx] = if imp { uint8(3) } else { uint8(2) }
@@ -3280,7 +3280,7 @@ func unitFnImpureMemo(sc mut silentCtx, g ProgramGraph, uIdx int, fnIdx int) boo
 	case option.None:
 	}
 	let body = match dense.Unpack(fd.Body) {
-	case option.Some{Value: b}:
+	case option.Some{b}:
 		b
 	case option.None:
 		(*sc).fnPureState[uIdx][fnIdx] = uint8(3)
@@ -3312,7 +3312,7 @@ func unitFnImpureMemo(sc mut silentCtx, g ProgramGraph, uIdx int, fnIdx int) boo
 			}
 			if syntax.KindOf(t, Unparen(t, ce.Fun)) == syntax.KIdent && NodeText(fp, Unparen(t, ce.Fun)) == "with" {
 				match dense.Unpack(ce.Trailing) {
-				case option.Some{Value: tr}:
+				case option.Some{tr}:
 					stack = stack.Append(uint32(dense.Index(tr)))
 				case option.None:
 				}
@@ -3374,7 +3374,7 @@ func resolveSilentNodeTKey(
 				}
 			}
 			match dense.Unpack(bind.ParentOf(typed.K.Ps, dec.At)) {
-			case option.Some{Value: parPN}:
+			case option.Some{parPN}:
 				let (parFile, parRow) = bind.RowOf(typed.K.Ps, parPN)
 				if parFile >= 0 && parFile < typed.K.Parsed.Len() && !typed.K.Parsed[parFile].Failed {
 					let pt = typed.K.Parsed[parFile].Tree
@@ -3383,7 +3383,7 @@ func resolveSilentNodeTKey(
 						let vs = syntax.VarSpecOf(pt, parNode)
 						if syntax.Len(vs.Names) == 1 {
 							match dense.Unpack(vs.Value) {
-							case option.Some{Value: v}:
+							case option.Some{v}:
 								return resolveSilentNodeTKey(sc, g, uIdx, parFile, typed, v, depth+1)
 							case option.None:
 							}
@@ -3401,7 +3401,7 @@ func resolveSilentNodeTKey(
 			let cIdx = pnodeCalls[pi]
 			if cIdx >= 0 && cIdx < typed.T.Calls.Len() {
 				match sigResultType(typed.S, typed.T.Calls[cIdx].Callee.Sig) {
-				case option.Some{Value: rt}:
+				case option.Some{rt}:
 					return (typed, uPath, dense.OptOf(rt))
 				case option.None:
 				}
@@ -3414,16 +3414,16 @@ func resolveSilentNodeTKey(
 			if syntax.KindOf(t, se.X) == syntax.KIdent {
 				let aliases = (*sc).unitAliases[uIdx][fIdx]
 				match aliases.Get(NodeText(p, se.X)) {
-				case option.Some{Value: path}:
+				case option.Some{path}:
 					match (*sc).unitByPkg.Get(path) {
-					case option.Some{Value: tuIdx}:
+					case option.Some{tuIdx}:
 						match (*sc).inp.Units[tuIdx].Typed {
-						case option.Some{Value: ttd}:
+						case option.Some{ttd}:
 							let fnName = NodeText(p, se.Sel)
 							for tfn in ttd.K.Fns {
 								if tfn.File >= 0 && tfn.File < ttd.K.Parsed.Len() && !ttd.K.Parsed[tfn.File].Failed && validTreeNode(ttd.K.Parsed[tfn.File], tfn.Name) && NodeText(ttd.K.Parsed[tfn.File], tfn.Name) == fnName {
 									match sigResultType(ttd.S, tfn.Sig) {
-									case option.Some{Value: rt}:
+									case option.Some{rt}:
 										return (ttd, unitPkgPath((*sc).inp.Units[tuIdx]), dense.OptOf(rt))
 									case option.None:
 									}
@@ -3443,13 +3443,13 @@ func resolveSilentNodeTKey(
 		let se = syntax.SelectorExprOf(t, node)
 		let (xTyped, xuPath, xOpt) = resolveSilentNodeTKey(sc, g, uIdx, fIdx, typed, se.X, depth+1)
 		match dense.Unpack(xOpt) {
-		case option.Some{Value: xt}:
+		case option.Some{xt}:
 			let (ownerPath, ownerType, _) = nominalTypeOwner(xTyped, xuPath, xt)
 			if ownerPath != "" && ownerType != "" {
 				match (*sc).unitByPkg.Get(ownerPath) {
-				case option.Some{Value: ouIdx}:
+				case option.Some{ouIdx}:
 					match (*sc).inp.Units[ouIdx].Typed {
-					case option.Some{Value: otd}:
+					case option.Some{otd}:
 						let selName = NodeText(p, se.Sel)
 						for rec in otd.K.Recs {
 							if rec.Name == ownerType {
@@ -3509,7 +3509,7 @@ func goArgsHaveFuncValue(
 		}
 		let (atTyped, _, argOpt) = resolveSilentNodeTKey(sc, g, uIdx, fIdx, typed, arg, 0)
 		match dense.Unpack(argOpt) {
-		case option.Some{Value: at}:
+		case option.Some{at}:
 			let ak = store.KindOfType(atTyped.S, at)
 			if ak == store.KSig || ak == store.KOwn || ak == store.KEntry {
 				return true
@@ -3531,7 +3531,7 @@ func catchCallLeavesTrace(
 	ensureSilentUnit(sc, g, uIdx)
 	let u = (*sc).inp.Units[uIdx]
 	let typed = match u.Typed {
-	case option.Some{Value: td}:
+	case option.Some{td}:
 		td
 	case option.None:
 		return false
@@ -3596,11 +3596,11 @@ func catchCallLeavesTrace(
 			if syntax.KindOf(t, se.X) == syntax.KIdent {
 				let xname = NodeText(p, se.X)
 				match goAliases.Get(xname) {
-				case option.Some{Value: goPath}:
+				case option.Some{goPath}:
 					let fpi = dense.Index(bind.PNodeOf(typed.K.Ps, fIdx, fun))
 					if fpi >= 0 && fpi < pnodeTypes.Len() {
 						match dense.Unpack(pnodeTypes[fpi]) {
-						case option.Some{Value: ft}:
+						case option.Some{ft}:
 							if store.KindOfType(typed.S, ft) == store.KSig {
 								return isGoEffectPkg(goPath) || !sigHasEmptyUses(typed.S, ft) || sigHasFuncParam(typed.S, ft)
 							}
@@ -3611,7 +3611,7 @@ func catchCallLeavesTrace(
 				case option.None:
 				}
 				match aliases.Get(xname) {
-				case option.Some{Value: path}:
+				case option.Some{path}:
 					pkgPath = path
 					knownRecv = true
 					isRecv = false
@@ -3621,7 +3621,7 @@ func catchCallLeavesTrace(
 			if pkgPath == "" {
 				let (xTyped, xuPath, xOpt) = resolveSilentNodeTKey(sc, g, uIdx, fIdx, typed, se.X, 0)
 				match dense.Unpack(xOpt) {
-				case option.Some{Value: xt}:
+				case option.Some{xt}:
 					let (ownerPath, ownerType, _) = nominalTypeOwner(xTyped, xuPath, xt)
 					if ownerType != "" && (*sc).opTypes.Get(ownerPath+"\x00"+ownerType) != option.None {
 						return true
@@ -3658,7 +3658,7 @@ func catchCallLeavesTrace(
 		}
 	} else {
 		let callTo = typed.T.Calls[cIdx]
-		sigOpt = option.Some[dense.ID[store.TKey]]{Value: callTo.Callee.Sig}
+		sigOpt = option.Some[dense.ID[store.TKey]]{callTo.Callee.Sig}
 		isRecv = callTo.Recv
 		knownRecv = true
 		let localFn = resolveLocalCalledFnIdx(typed, cIdx)
@@ -3671,12 +3671,12 @@ func catchCallLeavesTrace(
 			if syntax.KindOf(t, se.X) == syntax.KIdent {
 				let xname = NodeText(p, se.X)
 				match goAliases.Get(xname) {
-				case option.Some{Value: goPath}:
+				case option.Some{goPath}:
 					return isGoEffectPkg(goPath) || !sigHasEmptyUses(typed.S, callTo.Callee.Sig) || sigHasFuncParam(typed.S, callTo.Callee.Sig)
 				case option.None:
 				}
 				match aliases.Get(xname) {
-				case option.Some{Value: path}:
+				case option.Some{path}:
 					pkgPath = path
 				case option.None:
 				}
@@ -3686,7 +3686,7 @@ func catchCallLeavesTrace(
 			fnName = NodeText(p, se.Sel)
 			let (xTyped, xuPath, xOpt) = resolveSilentNodeTKey(sc, g, uIdx, fIdx, typed, se.X, 0)
 			match dense.Unpack(xOpt) {
-			case option.Some{Value: xt}:
+			case option.Some{xt}:
 				let (ownerPath, ownerType, _) = nominalTypeOwner(xTyped, xuPath, xt)
 				if ownerType != "" && (*sc).opTypes.Get(ownerPath+"\x00"+ownerType) != option.None {
 					return true
@@ -3699,9 +3699,9 @@ func catchCallLeavesTrace(
 	}
 	if pkgPath != "" && fnName != "" {
 		match (*sc).unitByPkg.Get(pkgPath) {
-		case option.Some{Value: tuIdx}:
+		case option.Some{tuIdx}:
 			match (*sc).inp.Units[tuIdx].Typed {
-			case option.Some{Value: ttd}:
+			case option.Some{ttd}:
 				let candIdx = findMatchingUnitFn(ttd, unitPkgPath((*sc).inp.Units[tuIdx]), fnName, sigOpt, isRecv, knownRecv, recvType, tuIdx == uIdx)
 				if candIdx >= 0 {
 					return unitFnImpureMemo(sc, g, tuIdx, candIdx)
@@ -3715,7 +3715,7 @@ func catchCallLeavesTrace(
 		}
 		if isStdPkgPath(pkgPath) {
 			match sigOpt {
-			case option.Some{Value: sig}:
+			case option.Some{sig}:
 				if !sigHasEmptyUses(typed.S, sig) {
 					return true
 				}
@@ -3724,7 +3724,7 @@ func catchCallLeavesTrace(
 			return false
 		}
 		match sigOpt {
-		case option.Some{Value: sig}:
+		case option.Some{sig}:
 			if !sigHasEmptyUses(typed.S, sig) || sigHasFuncParam(typed.S, sig) {
 				return true
 			}
@@ -3733,7 +3733,7 @@ func catchCallLeavesTrace(
 		return false
 	}
 	match sigOpt {
-	case option.Some{Value: sig}:
+	case option.Some{sig}:
 		if !sigHasEmptyUses(typed.S, sig) {
 			return true
 		}
@@ -3772,7 +3772,7 @@ func catchArmLeavesTrace(
 		} else if k == syntax.KRangeStmt {
 			let rs = syntax.RangeStmtOf(t, cur)
 			match dense.Unpack(rs.Key) {
-			case option.Some{Value: kn}:
+			case option.Some{kn}:
 				if syntax.KindOf(t, kn) == syntax.KIdent {
 					ownDefs[dense.Index(bind.PNodeOf(typed.K.Ps, fIdx, kn))] = true
 				}
@@ -3807,7 +3807,7 @@ func catchArmLeavesTrace(
 				let te = syntax.TupleExprOf(t, lhs)
 				for i in 0..syntax.Len(te.Elts) {
 					match dense.Unpack(assignRootIdent(t, syntax.Item(t, te.Elts, i))) {
-					case option.Some{Value: rid}:
+					case option.Some{rid}:
 						match bind.ResolutionOf(typed.K.U, typed.K.Ps, bind.PNodeOf(typed.K.Ps, fIdx, rid)) {
 						case bind.Declared as dec:
 							if ownDefs.Get(dense.Index(dec.At)) == option.None {
@@ -3820,7 +3820,7 @@ func catchArmLeavesTrace(
 				}
 			} else {
 				match dense.Unpack(assignRootIdent(t, lhs)) {
-				case option.Some{Value: rid}:
+				case option.Some{rid}:
 					match bind.ResolutionOf(typed.K.U, typed.K.Ps, bind.PNodeOf(typed.K.Ps, fIdx, rid)) {
 					case bind.Declared as dec:
 						if ownDefs.Get(dense.Index(dec.At)) == option.None {
@@ -3843,7 +3843,7 @@ func catchArmLeavesTrace(
 			}
 			if syntax.KindOf(t, Unparen(t, ce.Fun)) == syntax.KIdent && NodeText(p, Unparen(t, ce.Fun)) == "with" {
 				match dense.Unpack(ce.Trailing) {
-				case option.Some{Value: tr}:
+				case option.Some{tr}:
 					stack = stack.Append(uint32(dense.Index(tr)))
 				case option.None:
 				}
@@ -3864,7 +3864,7 @@ func collectSilentOpTypes(inp Input) Map[string, bool] {
 		let up = unitPkgPath(u)
 		let short = stdShortPath(up)
 		match u.Typed {
-		case option.Some{Value: td}:
+		case option.Some{td}:
 			for ifc in td.K.Ifaces {
 				for r in ifc.Roles {
 					if r.Members.Len() > 0 {
@@ -3891,7 +3891,7 @@ func collectSilentOpTypes(inp Input) Map[string, bool] {
 				}
 				let td = syntax.TypeDeclOf(t, d)
 				match dense.Unpack(td.Spec) {
-				case option.Some{Value: sp}:
+				case option.Some{sp}:
 					if syntax.KindOf(t, sp) == syntax.KInterfaceType {
 						let it = syntax.InterfaceTypeOf(t, sp)
 						let mut hasOp = false
@@ -3908,7 +3908,7 @@ func collectSilentOpTypes(inp Input) Map[string, bool] {
 								out[short+"\x00"+tn] = true
 							}
 							match dense.Unpack(td.Extern) {
-							case option.Some{Value: extNode}:
+							case option.Some{extNode}:
 								let es = syntax.ExternSpecOf(t, extNode)
 								if syntax.KindOf(t, es.Target) == syntax.KSelectorExpr {
 									let se = syntax.SelectorExprOf(t, es.Target)
@@ -3961,7 +3961,7 @@ func CheckSilentCatch(inp Input, g ProgramGraph, sev uint8, out mut []Finding) {
 			continue
 		}
 		let typed = match u.Typed {
-		case option.Some{Value: td}:
+		case option.Some{td}:
 			td
 		case option.None:
 			continue
@@ -4001,17 +4001,17 @@ func CheckSilentCatch(inp Input, g ProgramGraph, sev uint8, out mut []Finding) {
 // RunSemanticRules executes the checked semantic, boundary, style, and vet rules configured on conf.
 func RunSemanticRules(conf Configuration, inp Input, g ProgramGraph, out mut []Finding) {
 	match RuleIndex("self-assignment") {
-	case option.Some{Value: idx}:
+	case option.Some{idx}:
 		CheckSelfAssignment(inp, g, conf.Severities[idx], out)
 	case option.None:
 	}
 	match RuleIndex("wire-key-quote") {
-	case option.Some{Value: idx}:
+	case option.Some{idx}:
 		CheckWireKeyQuote(inp, g, conf.Severities[idx], out)
 	case option.None:
 	}
 	match RuleIndex("long-parameter-list") {
-	case option.Some{Value: idx}:
+	case option.Some{idx}:
 		let maxP = match conf.Options[idx] {
 		case OptMax as m:
 			int(m.V.Max)
@@ -4022,7 +4022,7 @@ func RunSemanticRules(conf Configuration, inp Input, g ProgramGraph, out mut []F
 	case option.None:
 	}
 	match RuleIndex("banned-words") {
-	case option.Some{Value: idx}:
+	case option.Some{idx}:
 		let opts = match conf.Options[idx] {
 		case OptWords as w:
 			w.V
@@ -4033,54 +4033,54 @@ func RunSemanticRules(conf Configuration, inp Input, g ProgramGraph, out mut []F
 	case option.None:
 	}
 	match RuleIndex("deprecated") {
-	case option.Some{Value: idx}:
+	case option.Some{idx}:
 		CheckDeprecated(inp, g, conf.Severities[idx], out)
 	case option.None:
 	}
 	match RuleIndex("foreign-where-std") {
-	case option.Some{Value: idx}:
+	case option.Some{idx}:
 		CheckForeignWhereStd(inp, g, conf.Severities[idx], out)
 	case option.None:
 	}
 	match RuleIndex("foreign-outside-adapter") {
-	case option.Some{Value: idx}:
+	case option.Some{idx}:
 		CheckForeignOutsideAdapter(inp, g, conf.Severities[idx], out)
 	case option.None:
 	}
 	match RuleIndex("console-outside-entry") {
-	case option.Some{Value: idx}:
+	case option.Some{idx}:
 		CheckConsoleOutsideEntry(inp, g, conf.Severities[idx], out)
 	case option.None:
 	}
 	match RuleIndex("foreign-error-public") {
-	case option.Some{Value: idx}:
+	case option.Some{idx}:
 		CheckForeignErrorPublic(inp, g, conf.Severities[idx], out)
 	case option.None:
 	}
 	match RuleIndex("with-at-entry") {
-	case option.Some{Value: idx}:
+	case option.Some{idx}:
 		let opts = match conf.Options[idx] {
 		case OptFunctions as fn:
 			fn.V
 		case _:
-			FunctionOptions{Functions: []string{}}
+			FunctionOptions{[]string{}}
 		}
 		CheckWithAtEntry(inp, g, conf.Severities[idx], opts, out)
 	case option.None:
 	}
 	match RuleIndex("capability-outside-owner") {
-	case option.Some{Value: idx}:
+	case option.Some{idx}:
 		let opts = match conf.Options[idx] {
 		case OptOwners as ow:
 			ow.V
 		case _:
-			OwnerOptions{Owners: Map[string, []string]{}}
+			OwnerOptions{Map[string, []string]{}}
 		}
 		CheckCapabilityOutsideOwner(inp, g, conf.Severities[idx], opts, out)
 	case option.None:
 	}
 	match RuleIndex("test-reads-unexported") {
-	case option.Some{Value: idx}:
+	case option.Some{idx}:
 		CheckTestReadsUnexported(inp, g, conf.Severities[idx], out)
 	case option.None:
 	}
@@ -4100,27 +4100,27 @@ func RunSemanticRules(conf Configuration, inp Input, g ProgramGraph, out mut []F
 	case option.None:
 	}
 	match RuleIndex("unused-declaration") {
-	case option.Some{Value: idx}:
+	case option.Some{idx}:
 		CheckUnusedDeclaration(inp, g, conf.Severities[idx], out)
 	case option.None:
 	}
 	match RuleIndex("unused-type-parameter") {
-	case option.Some{Value: idx}:
+	case option.Some{idx}:
 		CheckUnusedTypeParameter(inp, g, conf.Severities[idx], out)
 	case option.None:
 	}
 	match RuleIndex("vacuous-test") {
-	case option.Some{Value: idx}:
+	case option.Some{idx}:
 		CheckVacuousTest(inp, g, conf.Severities[idx], out)
 	case option.None:
 	}
 	match RuleIndex("silent-catch") {
-	case option.Some{Value: idx}:
+	case option.Some{idx}:
 		CheckSilentCatch(inp, g, conf.Severities[idx], out)
 	case option.None:
 	}
 	match RuleIndex("wildcard-catch") {
-	case option.Some{Value: idx}:
+	case option.Some{idx}:
 		CheckWildcardCatch(inp, g, conf.Severities[idx], out)
 	case option.None:
 	}

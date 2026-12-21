@@ -59,7 +59,7 @@ func Begin(x exchangeBody, status int, header []Field) fails Started {
 // connection that refuses the bytes fails WriteFailed with its reason.
 func Write(x exchangeBody, text string) fails WriteFailed {
 	if x.state.Get() != 1 {
-		return WriteFailed{Reason: "the stream has ended"}
+		return WriteFailed{"the stream has ended"}
 	}
 	if text == "" {
 		return
@@ -75,7 +75,7 @@ func Write(x exchangeBody, text string) fails WriteFailed {
 		}
 	}, text)
 	if reason != "" {
-		return WriteFailed{Reason: reason}
+		return WriteFailed{reason}
 	}
 }
 
@@ -261,7 +261,7 @@ func serveConnection[R](c net.Conn, limits Limits, handle func(exchangeBody, str
 	let ex = exchangeBody{state: sync.NewRef[int](0), wire: func(wireText string) fails WriteFailed {
 		c.Write(wireText) catch {
 		case net.Failed as f:
-			return WriteFailed{Reason: f.Reason}
+			return WriteFailed{f.Reason}
 		}
 	}}
 	let answer = handle(ex, head.Method, path, rawPath, query, header, text, tooLarge, readError)
@@ -339,7 +339,7 @@ type liveBody {
 
 func open(l liveBody, status int, header []Field) BodyWriter fails Started {
 	try l.begin(status, header)
-	BodyWriter{put: func(text string) fails WriteFailed { try l.write(text) }}
+	BodyWriter{func(text string) fails WriteFailed { try l.write(text) }}
 }
 
 func close(l liveBody) string {
@@ -357,11 +357,11 @@ func reply(l liveBody, status int, header []Field, body []byte) string fails Sta
 func serveBodyAsServe[R](l own net.Listener, limits Limits, handle own func(Request) Response fails Started needs R | Streaming) fails InvalidLimits needs R | time.Scheduler {
 	try serveBody(l, limits, func(x exchangeBody, method string, path string, rawPath string, query []Field, header []Field, text string, tooLarge bool, readError string) Response needs R {
 		let body Body = if tooLarge {
-			BodyTooLarge{Limit: limits.MaxBodyBytes}
+			BodyTooLarge{limits.MaxBodyBytes}
 		} else if readError != "" {
-			BodyReadFailed{Reason: readError}
+			BodyReadFailed{readError}
 		} else {
-			Buffered{Text: text}
+			Buffered{text}
 		}
 		let live = liveBody{
 			begin: func(status int, hs []Field) fails Started { try x.Begin(status, hs) },
@@ -413,7 +413,7 @@ func newServeNativeVerdict() serveNativeVerdict needs os.TestAmbient | os.TestLo
 	let clientFor = func(origin string, limits Limits) Client {
 		Client{origin: origin, limits: limits, credentials: []Credential{}}
 	}
-	serveNativeVerdict{agreeOf: func(samplePick uint8, body string, stream bool) bool {
+	serveNativeVerdict{func(samplePick uint8, body string, stream bool) bool {
 		with context { time.Scheduler: time.NewManual(0) } {
 			agreeOn(h, clientFor, samplePick, body, stream)
 		}
@@ -441,7 +441,7 @@ func agreeOn(h net.Host, clientFor func(string, Limits) Client, samplePick uint8
 		RawPath: rawPath,
 		Query:   query,
 		Header:  []Field{Field{Name: "X-Req", Value: strconv.Itoa(int(samplePick))}},
-		Body:    Buffered{Text: requestBody},
+		Body:    Buffered{requestBody},
 	}
 	serveOutcomeGo(h, clientFor, limits, pick, stream, request) == serveOutcomeErgo(h, clientFor, limits, pick, stream, request)
 }

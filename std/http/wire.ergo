@@ -88,7 +88,7 @@ func wireFraming(fields []Field) (int, bool) fails Malformed {
 	for f in fields {
 		if f.Name == "Transfer-Encoding" {
 			if !strings.EqualFold(trimFieldValue(f.Value), "chunked") {
-				return Malformed{Reason: "an unsupported transfer coding: " + f.Value}
+				return Malformed{"an unsupported transfer coding: " + f.Value}
 			}
 			chunked = true
 		} else if f.Name == "Content-Length" {
@@ -97,7 +97,7 @@ func wireFraming(fields []Field) (int, bool) fails Malformed {
 				return e
 			}
 			if length >= 0 && n != length {
-				return Malformed{Reason: "two Content-Length values differ"}
+				return Malformed{"two Content-Length values differ"}
 			}
 			length = n
 		}
@@ -110,16 +110,16 @@ func wireFraming(fields []Field) (int, bool) fails Malformed {
 func wireLength(value string) int fails Malformed {
 	let text = trimFieldValue(value)
 	if text == "" {
-		return Malformed{Reason: "an empty Content-Length"}
+		return Malformed{"an empty Content-Length"}
 	}
 	for i in 0..text.Len() {
 		if text[i] < byte('0') || text[i] > byte('9') {
-			return Malformed{Reason: "a Content-Length that is not a number: " + value}
+			return Malformed{"a Content-Length that is not a number: " + value}
 		}
 	}
 	strconv.Atoi(text) catch {
 	case strconv.Malformed, strconv.OutOfRange:
-		return Malformed{Reason: "a Content-Length out of range: " + value}
+		return Malformed{"a Content-Length out of range: " + value}
 	}
 }
 
@@ -129,10 +129,10 @@ func wireReadToEnd(read func() string, max int) Body {
 	for {
 		let part = read()
 		if part == "" {
-			return Buffered{Text: b.String()}
+			return Buffered{b.String()}
 		}
 		if part.Len() > max-b.Len() {
-			return BodyTooLarge{Limit: max}
+			return BodyTooLarge{max}
 		}
 		b.WriteString(part)
 	}
@@ -151,7 +151,7 @@ func wireReadRequest(read func() string, limits Limits) wireMessage fails HeadTo
 	}, limits.MaxHeaderBytes)
 	let (length, chunked) = try wireFraming(head.Fields)
 	if !chunked && length < 0 {
-		return wireMessage{head: head, body: Buffered{Text: ""}}
+		return wireMessage{head: head, body: Buffered{""}}
 	}
 	wireMessage{head: head, body: readBody(func() string { wireRest(&r, read) }, length, chunked, limits.MaxBodyBytes)}
 }
@@ -170,7 +170,7 @@ func wireReadResponse(read func() string, method string, limits Limits) wireMess
 		line
 	}, limits.MaxHeaderBytes)
 	if method == "HEAD" || head.Status == 204 || head.Status == 304 || head.Status >= 100 && head.Status < 200 {
-		return wireMessage{head: head, body: Buffered{Text: ""}}
+		return wireMessage{head: head, body: Buffered{""}}
 	}
 	let (length, chunked) = try wireFraming(head.Fields)
 	let rest = func() string { wireRest(&r, read) }
@@ -327,7 +327,7 @@ law WireReadsWhatItWrites(method uint8, path string, header []Field, body string
 		return false
 	}
 	let framed = wireFramed(fields, body.Len(), chunked)
-	if gotRequest != (wireMessage{head: Head{Method: request.Method, Target: request.Target, Status: 0, Fields: framed}, body: Buffered{Text: body}}) {
+	if gotRequest != (wireMessage{head: Head{Method: request.Method, Target: request.Target, Status: 0, Fields: framed}, body: Buffered{body}}) {
 		return false
 	}
 	let response = Head{Method: "", Target: "", Status: statuses[int(method)%statuses.Len()], Fields: fields}
@@ -337,7 +337,7 @@ law WireReadsWhatItWrites(method uint8, path string, header []Field, body string
 	case HeadTooLarge, Malformed:
 		return false
 	}
-	gotResponse == wireMessage{head: Head{Method: "", Target: "", Status: response.Status, Fields: framed}, body: Buffered{Text: body}}
+	gotResponse == wireMessage{head: Head{Method: "", Target: "", Status: response.Status, Fields: framed}, body: Buffered{body}}
 }
 
 // WireChunkingDoesNotMatter: a written request and response read the same
@@ -356,7 +356,7 @@ law WireChunkingDoesNotMatter(header []Field, body string, chunked bool, sizes [
 	case HeadTooLarge, Malformed:
 		return false
 	}
-	if whole != cut || whole.body != (Buffered{Text: body}) {
+	if whole != cut || whole.body != (Buffered{body}) {
 		return false
 	}
 	let mut wireResp = ""
@@ -369,7 +369,7 @@ law WireChunkingDoesNotMatter(header []Field, body string, chunked bool, sizes [
 	case HeadTooLarge, Malformed:
 		return false
 	}
-	wholeResp == cutResp && wholeResp.body == Buffered{Text: body}
+	wholeResp == cutResp && wholeResp.body == Buffered{body}
 }
 
 // wireRefusedHead says a request whose head is past limit fails
@@ -415,7 +415,7 @@ law WireRefusesOverLimits(extra uint16) {
 		case HeadTooLarge, Malformed:
 			return false
 		}
-		if got.body != (BodyTooLarge{Limit: max}) {
+		if got.body != (BodyTooLarge{max}) {
 			return false
 		}
 		let mut at = ""
@@ -424,7 +424,7 @@ law WireRefusesOverLimits(extra uint16) {
 		case HeadTooLarge, Malformed:
 			return false
 		}
-		if whole.body != (Buffered{Text: pad}) {
+		if whole.body != (Buffered{pad}) {
 			return false
 		}
 	}

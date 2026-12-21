@@ -52,7 +52,7 @@ type Key = Char{Text string} | Return{} | Backspace{} | Tab{} | Escape{} | Up{} 
 law ScriptPlaysKeys(texts []string) {
 	let mut keys []Key = []Key{}
 	for t in texts {
-		keys = keys.Append(Char{Text: t})
+		keys = keys.Append(Char{t})
 	}
 	let s = NewScript(keys, Window{Cols: 1, Rows: 1})
 	let mut ok = true
@@ -150,7 +150,7 @@ type Host { live hostOnly } implements Terminal, Poller
 type hostOnly {}
 
 // NewHost is the host's Terminal provider. It needs Ambient.
-func NewHost() Host needs os.Ambient { Host{live: hostOnly} }
+func NewHost() Host needs os.Ambient { Host{hostOnly} }
 
 // SetMode sets m on standard input's terminal.
 func SetMode(_ Host, m Mode) fails NotTerminal {
@@ -185,7 +185,7 @@ func termReadKeyVia(h Host, src termKeySource) Key fails io.ReadFailed {
 		if p.Resized {
 			match src.size(h) {
 			case option.Some[Window] as w:
-				return Resized{Window: w.Value}
+				return Resized{w.Value}
 			case option.None:
 			}
 		}
@@ -248,7 +248,7 @@ type termHostKey {
 type termTestHost { h Host } implements termHostKey
 
 // termTestHostOf is the test's Host as a termHostKey.
-func termTestHostOf() termTestHost needs os.TestAmbient { termTestHost{h: testHost()} }
+func termTestHostOf() termTestHost needs os.TestAmbient { termTestHost{testHost()} }
 
 let termOnTestHost = context needs os.TestAmbient { termHostKey: termTestHostOf() }
 
@@ -256,7 +256,7 @@ func termHost(p termTestHost) Host { p.h }
 
 // testHost is the test's Host: a host provider built under the test
 // runner's authority.
-func testHost() Host needs os.TestAmbient { Host{live: hostOnly} }
+func testHost() Host needs os.TestAmbient { Host{hostOnly} }
 
 // Size is the window's size.
 func Size(_ Host) Window fails NotTerminal { try hostSize() }
@@ -375,7 +375,7 @@ func sizeNow(_ Host) option.Option[Window] {
 	case NotTerminal:
 		return option.None
 	}
-	option.Some{Value: w}
+	option.Some{w}
 }
 
 // peeked is what hostPeek found in standard input's buffer, not taken.
@@ -473,7 +473,7 @@ func peekBody(have int) peeked fails io.ReadFailed needs os.Ambient {
 // named as Go's TermPeek names it (the errno's text).
 func peekOf(b string, end bool, resized bool, e int) peeked fails io.ReadFailed {
 	if e != 0 {
-		fail io.ReadFailed{Reason: os.ErrnoText(e)}
+		fail io.ReadFailed{os.ErrnoText(e)}
 	}
 	peeked{Bytes: b, End: end, Resized: resized}
 }
@@ -497,7 +497,7 @@ law PeekBodyAgreesWithGo(b string, end bool, resized bool, e uint8) {
 // and that Resized's window after.
 law ScriptResizes(cols int, rows int) {
 	let w = Window{Cols: (cols%300+300)%300 + 1, Rows: (rows%100+100)%100 + 1}
-	let s = NewScript([]Key{Char{Text: "a"}, Resized{Window: w}, Char{Text: "b"}}, Window{Cols: 80, Rows: 24})
+	let s = NewScript([]Key{Char{"a"}, Resized{w}, Char{"b"}}, Window{Cols: 80, Rows: 24})
 	let mut sizes = []Window{}
 	with context { Terminal: s } {
 		for _ in 0..3 {

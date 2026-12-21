@@ -48,23 +48,23 @@ func clampScalar(h []byte) []byte {
 // its public key. Any other length fails BadKeyLength.
 func NewKeyFromSeed(seed []byte) PrivateKey fails BadKeyLength {
 	if seed.Len() != 32 {
-		return BadKeyLength{Length: seed.Len()}
+		return BadKeyLength{seed.Len()}
 	}
 	let a = clampScalar(hashSeed(seed))
 	let pub = packPoint(scalarMult(edBasePoint(), a))
 	let mut priv = slices.WithCapacity[byte](64)
 	priv = priv.AppendBytes(seed)
 	priv = priv.AppendBytes(pub)
-	PrivateKey{key: priv}
+	PrivateKey{priv}
 }
 
 // PrivateKeyFromBytes is the private key of 64 key bytes (seed and
 // public key), copied. Any other length fails BadKeyLength.
 func PrivateKeyFromBytes(key []byte) PrivateKey fails BadKeyLength {
 	if key.Len() != 64 {
-		return BadKeyLength{Length: key.Len()}
+		return BadKeyLength{key.Len()}
 	}
-	PrivateKey{key: slices.Clone(key)}
+	PrivateKey{slices.Clone(key)}
 }
 
 // PublicKeyFromBytes is the public key of 32 key bytes, copied. Any
@@ -72,9 +72,9 @@ func PrivateKeyFromBytes(key []byte) PrivateKey fails BadKeyLength {
 // verifier key reaches Verify.
 func PublicKeyFromBytes(key []byte) PublicKey fails BadKeyLength {
 	if key.Len() != 32 {
-		return BadKeyLength{Length: key.Len()}
+		return BadKeyLength{key.Len()}
 	}
-	PublicKey{key: slices.Clone(key)}
+	PublicKey{slices.Clone(key)}
 }
 
 // Bytes is a copy of priv's 64 key bytes: mutating the copy leaves
@@ -89,7 +89,7 @@ func PublicBytes(pub PublicKey) []byte { slices.Clone(pub.key) }
 // fact of its type, so no length is checked here or in Sign.
 func Public(priv PrivateKey) PublicKey {
 	let a = clampScalar(hashSeed(priv.key[0:32]))
-	PublicKey{key: packPoint(scalarMult(edBasePoint(), a))}
+	PublicKey{packPoint(scalarMult(edBasePoint(), a))}
 }
 
 // Sign is the 64-byte Ed25519 signature of message under priv (RFC 8032
@@ -441,7 +441,7 @@ law Rfc8032TestVectorsHold() {
 	case hex.Malformed:
 		return false
 	}
-	bytesEqPub(priv1, pub1.Bytes()) && bytesEq(Sign(priv1, []byte{}), sig1.Bytes()) && Verify(PublicKey{key: pub1.Bytes()}, []byte{}, sig1.Bytes()) && bytesEqPub(priv2, pub2.Bytes()) && bytesEq(Sign(priv2, []byte{uint8(175), uint8(130)}), sig2.Bytes()) && Verify(PublicKey{key: pub2.Bytes()}, []byte{uint8(175), uint8(130)}, sig2.Bytes()) && bytesEqPub(priv3, pub3.Bytes()) && bytesEq(Sign(priv3, "hello ergo".Bytes()), sig3.Bytes()) && Verify(PublicKey{key: pub3.Bytes()}, "hello ergo".Bytes(), sig3.Bytes())
+	bytesEqPub(priv1, pub1.Bytes()) && bytesEq(Sign(priv1, []byte{}), sig1.Bytes()) && Verify(PublicKey{pub1.Bytes()}, []byte{}, sig1.Bytes()) && bytesEqPub(priv2, pub2.Bytes()) && bytesEq(Sign(priv2, []byte{uint8(175), uint8(130)}), sig2.Bytes()) && Verify(PublicKey{pub2.Bytes()}, []byte{uint8(175), uint8(130)}, sig2.Bytes()) && bytesEqPub(priv3, pub3.Bytes()) && bytesEq(Sign(priv3, "hello ergo".Bytes()), sig3.Bytes()) && Verify(PublicKey{pub3.Bytes()}, "hello ergo".Bytes(), sig3.Bytes())
 }
 
 type edPoint {

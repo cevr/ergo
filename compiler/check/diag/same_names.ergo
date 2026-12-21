@@ -48,7 +48,7 @@ func SameNames(k []syntax.Parsed) []Diag {
 			let key = if has(fd.Implements) { "implements \(f) \(syntax.NodePos(p, d))" } else if local { owner } else if owner == "[]" || owner == "Map" || isBasicName(owner) { "builtin \(owner)" } else { "" }
 			let g = sameFunc{file: f, name: fd.Name, key: key, plain: key == "" && name != "main"}
 			match groups.Get(name) {
-			case option.Some{Value: gs}:
+			case option.Some{gs}:
 				groups[name] = gs.Append(g)
 			case option.None:
 				groups[name] = []sameFunc{g}
@@ -59,7 +59,7 @@ func SameNames(k []syntax.Parsed) []Diag {
 	let mut out = []Diag{}
 	for name in order {
 		let gs = match groups.Get(name) {
-		case option.Some{Value: v}:
+		case option.Some{v}:
 			v
 		case option.None:
 			[]sameFunc{}
@@ -152,7 +152,7 @@ func ownerName(p syntax.Parsed, ty dense.ID[syntax.Node]) string {
 			match syntax.ViewOf(p.Tree, syntax.Item(p.Tree, fl.List, 0)) {
 			case syntax.Field as fd:
 				match dense.Unpack(fd.Type) {
-				case option.Some{Value: t}:
+				case option.Some{t}:
 					firstHead(p, t)
 				case option.None:
 					""

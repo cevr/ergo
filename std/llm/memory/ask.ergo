@@ -20,7 +20,7 @@ func askOf(m Sequence, r llm.Request) askVerdict {
 	with context { llm.Model: m } {
 		let got = llm.Ask(askedCodec(), jsonschema.NewEncoded([]string{"name"}), r) catch {
 		case llm.NoFit as n:
-			return askVerdict{Read: empty, NoFit: option.Some{Value: n}, Other: ""}
+			return askVerdict{Read: empty, NoFit: option.Some{n}, Other: ""}
 		case llm.RateLimited | llm.Overloaded | llm.Unauthorized | llm.Refused | llm.Truncated | llm.Transport | llm.InvalidRequest | llm.InvalidResponse | llm.UnsupportedSchema:
 			return askVerdict{Read: empty, NoFit: option.None, Other: "failure"}
 		}
@@ -32,7 +32,7 @@ func parsing(text string) askVerdict {
 	let empty = json.Read[asked]{Value: asked{Name: "", Count: 0}, Fixes: []json.Fix{}}
 	let got = llm.Parse(askedCodec(), text) catch {
 	case llm.NoFit as n:
-		return askVerdict{Read: empty, NoFit: option.Some{Value: n}, Other: ""}
+		return askVerdict{Read: empty, NoFit: option.Some{n}, Other: ""}
 	}
 	askVerdict{Read: got, NoFit: option.None, Other: ""}
 }
@@ -49,7 +49,7 @@ law AskIsParseOfTheReply(text string) {
 // reply and no path.
 law LengthStopIsNotParsed(v asked) {
 	let text = json.Encode(askedCodec(), v)
-	let m = NewSequence([]Reply{Says{Deltas: []llm.Delta{llm.Text{Text: text}}, Stop: llm.Length, Usage: none()}})
+	let m = NewSequence([]Reply{Says{Deltas: []llm.Delta{llm.Text{text}}, Stop: llm.Length, Usage: none()}})
 	match askOf(m, plain("q")).NoFit {
 	case option.Some[llm.NoFit] as n:
 		n.Value.Reply == text && n.Value.Path == ""
@@ -61,6 +61,6 @@ law LengthStopIsNotParsed(v asked) {
 // AskFailsAsTheModel: a failed ask fails Ask as it fails the model, and
 // nothing is parsed.
 law AskFailsAsTheModel(f llm.Failure) {
-	let m = NewSequence([]Reply{Fails{Failure: f}})
+	let m = NewSequence([]Reply{Fails{f}})
 	askOf(m, plain("q")).Other == "failure" && Asks(m) == 1
 }

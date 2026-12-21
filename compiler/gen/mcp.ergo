@@ -16,7 +16,7 @@ func isMCPReservedName(name string) bool {
 func mcpCheckImports(opName string, impNames []string) fails GenError {
 	for nm in impNames {
 		if isMCPReservedName(nm) {
-			return GenError{Reason: opName + ": the package " + nm + " is one the generated code names as a local; rename it"}
+			return GenError{opName + ": the package " + nm + " is one the generated code names as a local; rename it"}
 		}
 	}
 }
@@ -30,7 +30,7 @@ func mcpOptionKeys(schema string) string fails GenError {
 	let (root, _) = try parseJsonValue(schema, 0, &p)
 	let mut keys = []string{}
 	match objGet(p, root, "properties") {
-	case option.Some{Value: props}:
+	case option.Some{props}:
 		if p.Kind[props] == jObj {
 			let st = int(p.ItemStart[props])
 			for i in st..(st + int(p.ItemLen[props])) {
@@ -55,7 +55,7 @@ func mcpIsTaggedOption(p jsonPool, nid uint32) bool {
 		return false
 	}
 	match objGet(p, nid, "anyOf") {
-	case option.Some{Value: aid}:
+	case option.Some{aid}:
 		if p.Kind[aid] != jArr || p.ItemLen[aid] != uint32(2) {
 			return false
 		}
@@ -75,17 +75,17 @@ func mcpVariantTag(p jsonPool, vid uint32) string {
 		return ""
 	}
 	match objGet(p, vid, "properties") {
-	case option.Some{Value: props}:
+	case option.Some{props}:
 		if p.Kind[props] != jObj {
 			return ""
 		}
 		match objGet(p, props, "_tag") {
-		case option.Some{Value: tag}:
+		case option.Some{tag}:
 			if p.Kind[tag] != jObj {
 				return ""
 			}
 			match objGet(p, tag, "const") {
-			case option.Some{Value: c}:
+			case option.Some{c}:
 				if p.Kind[c] == jStr { p.Text[c] } else { "" }
 			case option.None:
 				""
@@ -101,7 +101,7 @@ func mcpVariantTag(p jsonPool, vid uint32) string {
 // mcpHasValue is whether the variant schema vid has a "value" property.
 func mcpHasValue(p jsonPool, vid uint32) bool {
 	match objGet(p, vid, "properties") {
-	case option.Some{Value: props}:
+	case option.Some{props}:
 		p.Kind[props] == jObj && objGet(p, props, "value") != option.None
 	case option.None:
 		false
@@ -111,7 +111,7 @@ func mcpHasValue(p jsonPool, vid uint32) bool {
 // GenerateMCP emits <pkg>mcp/mcp.ergo over the hub at apiPath.
 func GenerateMCP(st SpecTable, ot OpTable, ft FieldTable, tp TypePool, sid uint32, apiPath string, sc mut GenScratch) GeneratedPkg fails GenError {
 	if apiPath == "" {
-		return GenError{Reason: "the mcp package is written over the hub; run ergo gen api first"}
+		return GenError{"the mcp package is written over the hub; run ergo gen api first"}
 	}
 	let _ = try GenerateAPI(st, ot, ft, tp, sid, sc)
 	ResetScratch(sc)
@@ -152,7 +152,7 @@ func GenerateMCP(st SpecTable, ot OpTable, ft FieldTable, tp TypePool, sid uint3
 		let kn = ot.Kebab[oi]
 		for j in 0..tNames.Len() {
 			if tNames[j] == kn {
-				return GenError{Reason: opName + "." + ot.Name[tOps[j]] + " and " + opName + "." + ot.Name[oi] + " have one tool name, " + kn}
+				return GenError{opName + "." + ot.Name[tOps[j]] + " and " + opName + "." + ot.Name[oi] + " have one tool name, " + kn}
 			}
 		}
 		tOps = tOps.Append(oi)

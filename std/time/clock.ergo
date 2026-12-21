@@ -79,10 +79,10 @@ func NewLiveScheduler() LiveScheduler needs Ambient { NewLiveScheduler() }
 // NewHost is the host's Clock provider. It needs Ambient: only code whose
 // row holds the authority to choose the host makes one (docs/spec/
 // stdlib.md, Host packages).
-func NewHost() Host needs os.Ambient { Host{live: hostOnly} }
+func NewHost() Host needs os.Ambient { Host{hostOnly} }
 
 // testClock reads the real host clocks, without ambient process I/O.
-func testClock() Host needs TestAmbient { Host{live: hostOnly} }
+func testClock() Host needs TestAmbient { Host{hostOnly} }
 
 let onTestClock = context needs TestAmbient { Clock: testClock() }
 
@@ -169,7 +169,7 @@ extern go github.com/cevr/ergo/runtime/v1.Timeline type Timeline {
 // whose first parameter is a Time never reaches the host's state
 // (TestStdHostProvidersHaveAuthority), and a Manual's timeline is state.
 // The calling task is the first member of its domain (stdlib.md, time 6).
-func NewManual(sec int64) Manual { Manual{line: newTimeline(sec, 0)} }
+func NewManual(sec int64) Manual { Manual{newTimeline(sec, 0)} }
 
 // ManualStartsAtItsSeconds: a Manual made at sec Unix seconds reads that
 // time, with no time elapsed (sec within the nanoseconds an int64 holds).

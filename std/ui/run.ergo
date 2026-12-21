@@ -63,7 +63,7 @@ func signalsAgree(f mut Frame[int], id Id[int], off bool, ctl int) bool {
 	let mut ok = true
 	let mut under = off
 	let mut below = ctl
-	let pressed = sent(Handle(f, Press[int]{Id: id}).Signal)
+	let pressed = sent(Handle(f, Press[int]{id}).Signal)
 	let typed = sent(Handle(f, Type[int]{Id: id, Text: "abc"}).Signal)
 	match NodeOf(f, id) {
 	case option.Some[Node[int]] as n:
@@ -159,9 +159,9 @@ func writesText(ops []Op[int], v string) bool {
 		let mut node option.Option[Node[int]] = option.None
 		match op {
 		case Insert[int] as x:
-			node = option.Some{Value: x.Node}
+			node = option.Some{x.Node}
 		case Set[int] as x:
-			node = option.Some{Value: x.Node}
+			node = option.Some{x.Node}
 		case _:
 		}
 		match node {
@@ -283,7 +283,7 @@ func pointerHeld[E](held bool, ev Event[E]) bool {
 law RunPacesEachEvent(n int) {
 	let k = (n%16 + 16) % 16
 	let c = pace.NewCounting()
-	let h = scriptedHost{left: sync.NewRef(k)}
+	let h = scriptedHost{sync.NewRef(k)}
 	with context { time.Scheduler: time.NewManual(0), pace.Pacing: c } {
 		let a = actor.StartMachine(shelfMachine(), 1, func(o int) {})
 		Run(h, a, shelfView) catch {
@@ -373,13 +373,13 @@ func Show(h dragHost, ops []Op[int]) {
 func opId(op Op[int]) option.Option[Id[int]] {
 	match op {
 	case Insert[int] as i:
-		option.Some{Value: i.Id}
+		option.Some{i.Id}
 	case Move[int] as m:
-		option.Some{Value: m.Id}
+		option.Some{m.Id}
 	case Remove[int] as r:
-		option.Some{Value: r.Id}
+		option.Some{r.Id}
 	case Set[int] as s:
-		option.Some{Value: s.Id}
+		option.Some{s.Id}
 	case Define:
 		option.None
 	}

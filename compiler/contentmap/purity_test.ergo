@@ -157,5 +157,5 @@ func purityDirs(s purityStdOnDisk, dir string, prefix string, out mut []string) 
 
 // onPurityStdOnDisk runs purityStd's law on the real std, read only.
 let onPurityStdOnDisk = context needs os.TestAmbient {
-	purityStd: purityStdOnDisk{std: fs.NewTestStd()},
+	purityStd: purityStdOnDisk{fs.NewTestStd()},
 }

@@ -128,7 +128,7 @@ func KeyOf(inputs Map[string, string]) string {
 	let mut buf = strings.NewBuilder()
 	for k in keys {
 		let v = match inputs.Get(k) {
-		case option.Some{Value: val}:
+		case option.Some{val}:
 			val
 		case option.None:
 			""
@@ -192,23 +192,23 @@ func PortOfText(lockText string, release string, patches Map[string, string]) Po
 		if !slices.Contains(ported, want) && ported.Len() > 0 {
 			want = ported[ported.Len()-1]
 		}
-		return ToolchainError{Message: "Go \(release) has no port of the IR compiler patch (toolchain/ir/lock ports \(strings.Join(ported, ", "))); build with one of those: unset ERGO_GO (ergo installs \(Version)), let the go command switch to it (GOTOOLCHAIN=auto), or install it with `go install golang.org/dl/\(want)@latest && \(want) download` and set ERGO_GO=$(go env GOPATH)/bin/\(want)"}
+		return ToolchainError{"Go \(release) has no port of the IR compiler patch (toolchain/ir/lock ports \(strings.Join(ported, ", "))); build with one of those: unset ERGO_GO (ergo installs \(Version)), let the go command switch to it (GOTOOLCHAIN=auto), or install it with `go install golang.org/dl/\(want)@latest && \(want) download` and set ERGO_GO=$(go env GOPATH)/bin/\(want)"}
 	}
 	let patchData = match patches.Get(name) {
-	case option.Some{Value: d}:
+	case option.Some{d}:
 		d
 	case option.None:
-		return ToolchainError{Message: "patch \(name): not found"}
+		return ToolchainError{"patch \(name): not found"}
 	}
 	let digest = hex.Encode(sha256.Sum(patchData))
 	let expected = match digests.Get(name) {
-	case option.Some{Value: d}:
+	case option.Some{d}:
 		d
 	case option.None:
 		""
 	}
 	if expected != digest {
-		return ToolchainError{Message: "toolchain/ir/lock does not lock \(name) at its content (sha256:\(digest))"}
+		return ToolchainError{"toolchain/ir/lock does not lock \(name) at its content (sha256:\(digest))"}
 	}
 	PortSpec{Name: name, Digest: digest, Data: patchData}
 }
@@ -232,15 +232,15 @@ func DecodeManifestJSON(raw string) Manifest fails ToolchainError {
 	let codec = json.Codec[json.Value]{MaxBytes: 0, MaxDepth: 0}
 	let root = json.Decode(codec, raw) catch {
 	case json.Malformed as e:
-		return ToolchainError{Message: e.Reason}
+		return ToolchainError{e.Reason}
 	case _:
-		return ToolchainError{Message: "manifest invalid"}
+		return ToolchainError{"manifest invalid"}
 	}
 	let obj = match root {
 	case json.Object as o:
 		o
 	case _:
-		return ToolchainError{Message: "manifest must be object"}
+		return ToolchainError{"manifest must be object"}
 	}
 	let mut key = ""
 	let mut inputs = Map[string, string]{}
@@ -251,7 +251,7 @@ func DecodeManifestJSON(raw string) Manifest fails ToolchainError {
 			case json.Str as s:
 				key = s.Value
 			case _:
-				return ToolchainError{Message: "manifest key not string"}
+				return ToolchainError{"manifest key not string"}
 			}
 		} else if m.Key == "inputs" {
 			inputs = try decodeStringMapJSON(m.Value)
@@ -282,7 +282,7 @@ func EntryProblem(exists bool, manifestRaw string, manifestExists bool, ready bo
 	}
 	let compileRel = "goroot/pkg/tool/\(hostTools)/compile\(exe)"
 	let hasCompile = match m.Files.Get(compileRel) {
-	case option.Some{Value: v}:
+	case option.Some{v}:
 		v != ""
 	case option.None:
 		false
@@ -297,13 +297,13 @@ func EntryProblem(exists bool, manifestRaw string, manifestExists bool, ready bo
 	names = slices.Sort(names)
 	for name in names {
 		let want = match m.Files.Get(name) {
-		case option.Some{Value: v}:
+		case option.Some{v}:
 			v
 		case option.None:
 			""
 		}
 		let got = match actualDigests.Get(name) {
-		case option.Some{Value: v}:
+		case option.Some{v}:
 			v
 		case option.None:
 			""
@@ -333,7 +333,7 @@ func EvictPlan(names []string, mtimes Map[string, uint64], keep string, limit in
 			continue
 		}
 		let mt = match mtimes.Get(name) {
-		case option.Some{Value: v}:
+		case option.Some{v}:
 			v
 		case option.None:
 			uint64(0)
@@ -418,7 +418,7 @@ func ParsePinLock(text string) PinLock fails ToolchainError {
 		} else if f.Len() == 3 && f[0] == "set" && strings.HasPrefix(f[2], "sha256:") {
 			lock.Sets = lock.Sets.Put(f[1], strings.TrimPrefix(f[2], "sha256:"))
 		} else {
-			return ToolchainError{Message: "pin lock line \(i + 1): \(strconv.Quote(lines[i]))"}
+			return ToolchainError{"pin lock line \(i + 1): \(strconv.Quote(lines[i]))"}
 		}
 	}
 	lock
@@ -435,7 +435,7 @@ func ParsePinIndex(text string) Map[string, PinEntry] fails ToolchainError {
 		}
 		let f = strings.Fields(trimmed)
 		if f.Len() != 3 {
-			return ToolchainError{Message: "pin index line \(i + 1): \(strconv.Quote(trimmed))"}
+			return ToolchainError{"pin index line \(i + 1): \(strconv.Quote(trimmed))"}
 		}
 		entries = entries.Put(f[0], PinEntry{Name: f[0], Digest: f[1], Export: f[2]})
 	}
@@ -460,7 +460,7 @@ func encodeStringMapJSON(t json.Text, m Map[string, string]) {
 	for k in keys {
 		t.Key(k)
 		match m.Get(k) {
-		case option.Some{Value: v}:
+		case option.Some{v}:
 			t.String(v)
 		case option.None:
 			t.String("")
@@ -474,7 +474,7 @@ func decodeStringMapJSON(v json.Value) Map[string, string] fails ToolchainError 
 	case json.Object as o:
 		o
 	case _:
-		return ToolchainError{Message: "expected object"}
+		return ToolchainError{"expected object"}
 	}
 	let mut out = Map[string, string]{}
 	for m in obj.Members {
@@ -482,7 +482,7 @@ func decodeStringMapJSON(v json.Value) Map[string, string] fails ToolchainError 
 		case json.Str as s:
 			out = out.Put(m.Key, s.Value)
 		case _:
-			return ToolchainError{Message: "expected string value"}
+			return ToolchainError{"expected string value"}
 		}
 	}
 	out
@@ -500,7 +500,7 @@ test TestIRCInputsManifestEvictAndPinset {
 	let patchDigest = hex.Encode(sha256.Sum("p"))
 	let (ins, unk) = IRCInputs("/src/go", Version, patchDigest, "abcd", "linux_amd64", []string{"GOROOT=/user", "GOGC=400", "GOEXPERIMENT=arenas", "GOSOMEFLAG=on", "GOMAXPROCS=2", "FOO=bar"})
 	assert unk.Len() == 1 && unk[0] == "GOSOMEFLAG"
-	assert ins.Get("env GOSOMEFLAG") == option.Some{Value: "on"}
+	assert ins.Get("env GOSOMEFLAG") == option.Some{"on"}
 	assert ins.Get("env GOROOT") == option.None && ins.Get("env GOGC") == option.None
 
 	assert strings.Contains(WithToolchain("module x\ngo 1.27\n"), "\ntoolchain \(Version)\n")
@@ -525,6 +525,6 @@ test TestIRCInputsManifestEvictAndPinset {
 		assert false
 		PinLock{Go: "", Patch: "", Sets: Map[string, string]{}}
 	}
-	assert lock.Go == Version && lock.Sets.Get("std-\(Version)") == option.Some{Value: "beef"}
+	assert lock.Go == Version && lock.Sets.Get("std-\(Version)") == option.Some{"beef"}
 	assert strings.HasPrefix(PinKeyName(PinKey{Kind: "tools", Release: Version, Patch: patchDigest, GOOS: "linux", GOARCH: "amd64", Level: "", Flags: "-trimpath"}), "tools-\(Version)-linux-amd64-")
 }

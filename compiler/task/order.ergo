@@ -145,7 +145,7 @@ func Order(nodes []Node) []string fails Cycle {
 			}
 		}
 		if pick < 0 {
-			return Cycle{Names: cycleNames(nodes, adj)}
+			return Cycle{cycleNames(nodes, adj)}
 		}
 		emitted[pick] = true
 		out = out.Append(nodes[pick].Name)

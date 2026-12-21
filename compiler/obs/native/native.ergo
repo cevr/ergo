@@ -580,7 +580,7 @@ law RecordTakesThePrebuiltRuntimeWhereOneExists(os uint8, arch uint8) {
 // without a compiler.
 func prebuiltCase(k int) bool {
 	let files = fstest.NewMemory()
-	let runner = lawRunner{seen: sync.NewRef([]string{})}
+	let runner = lawRunner{sync.NewRef([]string{})}
 	let drawn = []os.Platform{
 		os.Platform{OS: "linux", Arch: "386"},
 		os.Platform{OS: "darwin", Arch: "amd64"},
@@ -646,11 +646,11 @@ type lawRunner { seen sync.Ref[[]string] } implements exec.Runner
 
 func Run(r lawRunner, c exec.Command) exec.Result fails exec.NotFound | exec.Denied | exec.Failed {
 	r.seen.Set(r.seen.Get().Append(c.Name))
-	exec.NotFound{Name: c.Name}
+	exec.NotFound{c.Name}
 }
 
 func Start(_ lawRunner, c exec.Command, _ exec.Streams) exec.Running fails exec.NotFound | exec.Denied | exec.Failed {
-	exec.NotFound{Name: c.Name}
+	exec.NotFound{c.Name}
 }
 
 func Env(_ lawRunner) Map[string, string] { Map[string, string]{} }

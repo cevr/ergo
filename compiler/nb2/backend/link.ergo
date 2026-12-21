@@ -325,7 +325,7 @@ func resolveClosureSymbols(startObj []byte, closureRefs Map[string, bool], hasMa
 			rtDecoded = rtDecoded.Append(option.None)
 			continue
 		}
-		rtDecoded = rtDecoded.Append(option.Some{Value: dec})
+		rtDecoded = rtDecoded.Append(option.Some{dec})
 		for s in int(dec.FirstGlobal)..dec.SymNames.Len() {
 			if dec.SymShndx[s] != uint32(0) {
 				let name = dec.SymNames[s]

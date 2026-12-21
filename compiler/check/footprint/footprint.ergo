@@ -206,7 +206,7 @@ func Of(s store.Store, k expr.Pkg, t expr.Typer) Facts {
 		let p = k.Parsed[f.File]
 		g.dies = g.dies.Append(declaresDefects(p, f.Decl))
 		match dense.Unpack(f.Body) {
-		case option.Some{Value: b}:
+		case option.Some{b}:
 			if p.Failed {
 				g.opaque[g.opaque.Len()-1] = true
 			} else {
@@ -450,7 +450,7 @@ func walk(g mut graph, s store.Store, k expr.Pkg, typed dense.Col[store.PNode, b
 				inPlace = inPlace.Append(dense.Index(lit))
 			}
 			match dense.Unpack(c.Trailing) {
-			case option.Some{Value: t}:
+			case option.Some{t}:
 				if isWith(k.Parsed[file], c) {
 					inner = withScope(g, k, file, c, sc)
 					block = dense.Index(t)
@@ -548,7 +548,7 @@ func withScope(g mut graph, k expr.Pkg, file int, c syntax.CallExpr, sc int) int
 	let mut all = false
 	for i in 0..syntax.Len(c.Args) {
 		match operandNames(k, file, syntax.Item(p.Tree, c.Args, i)) {
-		case option.Some{Value: ns}:
+		case option.Some{ns}:
 			for nm in ns {
 				g.scopeNames = g.scopeNames.Append(nm)
 			}
@@ -606,8 +606,8 @@ func operandNames(k expr.Pkg, file int, a dense.ID[syntax.Node]) option.Option[[
 		return bodyNames(k, p, syntax.ContextLitOf(p.Tree, x).Body, 0)
 	}
 	if kind == syntax.KIdent {
-		match localContext(k, file, x) {
-		case option.Some{Value: lit}:
+		match expr.LocalContext(k, file, x) {
+		case option.Some{lit}:
 			return bodyNames(k, p, syntax.ContextLitOf(p.Tree, lit).Body, 0)
 		case option.None:
 		}
@@ -632,37 +632,6 @@ func selectorNames(k expr.Pkg, p syntax.Parsed, x dense.ID[syntax.Node], depth i
 		}
 	}
 	option.None
-}
-
-// localContext is the context literal the local let the identifier a
-// names is bound to.
-func localContext(k expr.Pkg, file int, a dense.ID[syntax.Node]) option.Option[dense.ID[syntax.Node]] {
-	match bind.ResolutionOf(k.U, k.Ps, bind.PNodeOf(k.Ps, file, a)) {
-	case bind.Declared as d:
-		match dense.Unpack(bind.ParentOf(k.Ps, d.At)) {
-		case option.Some{Value: up}:
-			let (f, row) = bind.RowOf(k.Ps, up)
-			if f != file {
-				return option.None
-			}
-			let q = k.Parsed[f]
-			match syntax.ViewOf(q.Tree, syntax.NodeAt(q.Tree, row)) {
-			case syntax.VarSpec as sp:
-				match dense.Unpack(sp.Value) {
-				case option.Some{Value: v}:
-					if syntax.KindOf(q.Tree, v) == syntax.KContextLit { option.Some{Value: v} } else { option.None }
-				case option.None:
-					option.None
-				}
-			case _:
-				option.None
-			}
-		case option.None:
-			option.None
-		}
-	case _:
-		option.None
-	}
 }
 
 // declNames is the names the context named name that k declares binds.
@@ -713,7 +682,7 @@ func bodyNames(k expr.Pkg, p syntax.Parsed, b dense.ID[syntax.Node], depth int) 
 					let kind = syntax.KindOf(p.Tree, e.Key)
 					let embedded = if kind == syntax.KIdent { declNames(k, types.NameText(p, e.Key), depth+1) } else if kind == syntax.KSelectorExpr { selectorNames(k, p, e.Key, depth) } else { option.None }
 					match embedded {
-					case option.Some{Value: ns}:
+					case option.Some{ns}:
 						out = out.Concat(ns)
 					case option.None:
 						return option.None
@@ -725,7 +694,7 @@ func bodyNames(k expr.Pkg, p syntax.Parsed, b dense.ID[syntax.Node], depth int) 
 	case _:
 		return option.None
 	}
-	option.Some{Value: out}
+	option.Some{out}
 }
 
 func call(g mut graph, s store.Store, k expr.Pkg, typed dense.Col[store.PNode, bool], capOf dense.Col[store.PNode, dense.Opt[store.TKey]], types dense.Col[store.PNode, dense.Opt[store.TKey]], file int, x dense.ID[syntax.Node], me int, sc int) {
@@ -738,7 +707,7 @@ func call(g mut graph, s store.Store, k expr.Pkg, typed dense.Col[store.PNode, b
 	let n = bind.PNodeOf(k.Ps, file, x)
 	if dense.In(capOf, n) {
 		match dense.Unpack(dense.Of(capOf, n)) {
-		case option.Some{Value: op}:
+		case option.Some{op}:
 			if store.KindOfType(s, op) == store.KNamed || store.KindOfType(s, op) == store.KInstance {
 				if !slices.Contains(g.caps[g.capStart[me]:g.caps.Len()], op) {
 					g.caps = g.caps.Append(op)
@@ -778,7 +747,7 @@ func footprintValueNeeds(g mut graph, s store.Store, k expr.Pkg, types dense.Col
 		return
 	}
 	match dense.Unpack(dense.Of(types, f)) {
-	case option.Some{Value: t0}:
+	case option.Some{t0}:
 		let mut t = t0
 		if store.KindOfType(s, t) == store.KOwn {
 			t = store.OperandsOf(s, t)[0]
@@ -810,7 +779,7 @@ func seqRange(s store.Store, k expr.Pkg, types dense.Col[store.PNode, dense.Opt[
 		return true
 	}
 	match dense.Unpack(dense.Of(types, n)) {
-	case option.Some{Value: ty}:
+	case option.Some{ty}:
 		let kind = store.KindOfType(s, ty)
 		!(kind == store.KSlice || kind == store.KArray || kind == store.KMap || kind == store.KBasic)
 	case option.None:

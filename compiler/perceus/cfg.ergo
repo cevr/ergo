@@ -764,7 +764,7 @@ func BuildProgram(b Builder) Program {
 
 func validateValueID(v uint32, nv int, what string) fails InvalidCFG {
 	if int(v) >= nv {
-		return InvalidCFG{Message: "\(what): value ID \(v) out of range (nv=\(nv))"}
+		return InvalidCFG{"\(what): value ID \(v) out of range (nv=\(nv))"}
 	}
 }
 
@@ -774,14 +774,14 @@ func validateEdgeTarget(p Program, src int, target uint32, argStart uint32, argL
 	}
 	let nb = NumBlocks(p)
 	if int(target) >= nb {
-		return InvalidCFG{Message: "block \(src) \(edgeLabel) target \(target) out of range"}
+		return InvalidCFG{"block \(src) \(edgeLabel) target \(target) out of range"}
 	}
 	if int(argStart)+int(argLen) > p.EdgeArgPool.Len() {
-		return InvalidCFG{Message: "block \(src) \(edgeLabel) edge args out of pool bounds"}
+		return InvalidCFG{"block \(src) \(edgeLabel) edge args out of pool bounds"}
 	}
 	let wantParams = p.BlockParamLen[int(target)]
 	if argLen != wantParams {
-		return InvalidCFG{Message: "block \(src) \(edgeLabel) passes \(argLen) args to block \(target) needing \(wantParams)"}
+		return InvalidCFG{"block \(src) \(edgeLabel) passes \(argLen) args to block \(target) needing \(wantParams)"}
 	}
 	let nv = NumValues(p)
 	for j in int(argStart)..int(argStart)+int(argLen) {
@@ -794,16 +794,16 @@ func validateColumnLens(p Program) fails InvalidCFG {
 	let nb = NumBlocks(p)
 	let ni = NumInsts(p)
 	if p.ValTypeTag.Len() != nv || p.ValSize.Len() != nv || p.ValParam.Len() != nv {
-		return InvalidCFG{Message: "value SoA column lengths mismatch"}
+		return InvalidCFG{"value SoA column lengths mismatch"}
 	}
 	if p.BlockInstStart.Len() != nb || p.BlockInstLen.Len() != nb || p.BlockSucc0.Len() != nb || p.BlockSucc1.Len() != nb || p.BlockUnwindSucc.Len() != nb || p.BlockParamStart.Len() != nb || p.BlockParamLen.Len() != nb {
-		return InvalidCFG{Message: "block SoA column lengths mismatch"}
+		return InvalidCFG{"block SoA column lengths mismatch"}
 	}
 	if p.BlockSucc0ArgStart.Len() != nb || p.BlockSucc0ArgLen.Len() != nb || p.BlockSucc1ArgStart.Len() != nb || p.BlockSucc1ArgLen.Len() != nb || p.BlockUnwindArgStart.Len() != nb || p.BlockUnwindArgLen.Len() != nb {
-		return InvalidCFG{Message: "block edge-arg SoA column lengths mismatch"}
+		return InvalidCFG{"block edge-arg SoA column lengths mismatch"}
 	}
 	if p.InstDst.Len() != ni || p.InstArg0.Len() != ni || p.InstArg1.Len() != ni || p.InstAux0.Len() != ni || p.InstAux1.Len() != ni || p.InstArgStart.Len() != ni || p.InstArgLen.Len() != ni {
-		return InvalidCFG{Message: "instruction SoA column lengths mismatch"}
+		return InvalidCFG{"instruction SoA column lengths mismatch"}
 	}
 }
 
@@ -812,19 +812,19 @@ func validateBlockTerminator(p Program, b int, lastIdx int) fails InvalidCFG {
 	let blk = BlockAt(p, uint32(b))
 	let isTerm = op == OpBr || op == OpCondBr || op == OpReturn || (op == OpCall && p.InstAux1[lastIdx] == uint32(1))
 	if !isTerm {
-		return InvalidCFG{Message: "block \(b) does not end with a terminator"}
+		return InvalidCFG{"block \(b) does not end with a terminator"}
 	}
 	if op == OpBr && blk.Succ0 == NoID {
-		return InvalidCFG{Message: "block \(b) OpBr missing Succ0"}
+		return InvalidCFG{"block \(b) OpBr missing Succ0"}
 	}
 	if op == OpCondBr && (blk.Succ0 == NoID || blk.Succ1 == NoID) {
-		return InvalidCFG{Message: "block \(b) OpCondBr missing successor"}
+		return InvalidCFG{"block \(b) OpCondBr missing successor"}
 	}
 	if op == OpCall && p.InstAux1[lastIdx] == uint32(1) && (blk.Succ0 == NoID || blk.UnwindSucc == NoID) {
-		return InvalidCFG{Message: "block \(b) mayFail OpCall requires Succ0 and UnwindSucc"}
+		return InvalidCFG{"block \(b) mayFail OpCall requires Succ0 and UnwindSucc"}
 	}
 	if op == OpReturn && (blk.Succ0 != NoID || blk.Succ1 != NoID || blk.UnwindSucc != NoID) {
-		return InvalidCFG{Message: "block \(b) OpReturn must not have successors"}
+		return InvalidCFG{"block \(b) OpReturn must not have successors"}
 	}
 }
 
@@ -833,11 +833,11 @@ func validateInstRange(p Program, b int, start int, n int) fails InvalidCFG {
 	for k in start..start+n {
 		let op = p.InstOp[k]
 		if op > OpCondBr {
-			return InvalidCFG{Message: "inst \(k) unknown opcode \(op)"}
+			return InvalidCFG{"inst \(k) unknown opcode \(op)"}
 		}
 		if k < start+n-1 {
 			if op == OpBr || op == OpCondBr || op == OpReturn || (op == OpCall && p.InstAux1[k] == uint32(1)) {
-				return InvalidCFG{Message: "block \(b) terminator at interior index \(k)"}
+				return InvalidCFG{"block \(b) terminator at interior index \(k)"}
 			}
 		}
 		if p.InstDst[k] != NoID {
@@ -852,7 +852,7 @@ func validateInstRange(p Program, b int, start int, n int) fails InvalidCFG {
 		let cs = int(p.InstArgStart[k])
 		let cn = int(p.InstArgLen[k])
 		if cs+cn > p.CallArgPool.Len() {
-			return InvalidCFG{Message: "inst \(k) call args out of bounds"}
+			return InvalidCFG{"inst \(k) call args out of bounds"}
 		}
 		for j in cs..cs+cn {
 			try validateValueID(p.CallArgPool[j], nv, "inst call arg")
@@ -867,11 +867,11 @@ func ValidateProgram(p Program) fails InvalidCFG {
 	let nb = NumBlocks(p)
 	let ni = NumInsts(p)
 	if nb == 0 || int(p.Entry) >= nb {
-		return InvalidCFG{Message: "invalid entry block \(p.Entry)"}
+		return InvalidCFG{"invalid entry block \(p.Entry)"}
 	}
 	for v in 0..nv {
 		if p.ValKind[v] > ValImmortal {
-			return InvalidCFG{Message: "value \(v) invalid storage class \(p.ValKind[v])"}
+			return InvalidCFG{"value \(v) invalid storage class \(p.ValKind[v])"}
 		}
 	}
 	for pv in p.Params {
@@ -881,7 +881,7 @@ func ValidateProgram(p Program) fails InvalidCFG {
 		let pStart = int(p.BlockParamStart[b])
 		let pLen = int(p.BlockParamLen[b])
 		if pStart+pLen > p.BlockParamPool.Len() {
-			return InvalidCFG{Message: "block \(b) params out of pool bounds"}
+			return InvalidCFG{"block \(b) params out of pool bounds"}
 		}
 		for j in pStart..pStart+pLen {
 			try validateValueID(p.BlockParamPool[j], nv, "block param")
@@ -892,10 +892,10 @@ func ValidateProgram(p Program) fails InvalidCFG {
 		let start = int(p.BlockInstStart[b])
 		let n = int(p.BlockInstLen[b])
 		if start+n > ni {
-			return InvalidCFG{Message: "block \(b) instructions out of bounds"}
+			return InvalidCFG{"block \(b) instructions out of bounds"}
 		}
 		if n == 0 {
-			return InvalidCFG{Message: "block \(b) is empty"}
+			return InvalidCFG{"block \(b) is empty"}
 		}
 		try validateInstRange(p, b, start, n)
 		try validateBlockTerminator(p, b, start+n-1)

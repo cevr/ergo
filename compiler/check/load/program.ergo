@@ -185,9 +185,9 @@ func WithOutside(at string, files []bind.File, arts Map[string, option.Option[Ar
 			continue
 		}
 		match outside.Get(path) {
-		case option.Some{Value: o}:
+		case option.Some{o}:
 			match o {
-			case option.Some{Value: a}:
+			case option.Some{a}:
 				out[path] = o
 				for q in store.ImportPaths(a.Dep.S) {
 					queue = queue.Append(q)
@@ -210,7 +210,7 @@ law WithOutsideBindsOutsideArts() {
 	outside["m/lib"] = stepped.A
 	let got = WithOutside("m/app", units[3].Files, Map[string, option.Option[Art]]{}, outside)
 	match got.Get("m/lib") {
-	case option.Some{Value: inner}:
+	case option.Some{inner}:
 		isSome(inner)
 	case option.None:
 		false
@@ -458,7 +458,7 @@ func loadAllSerial(units []Unit, have0 []types.Iface) Program {
 				have = have.Append(types.Interface(at, k.Parsed, k.Kinds, k.Ext, units[i].Tab.Foreign, deps))
 				done[i] = true
 				stores[i] = s
-				ks[i] = option.Some[expr.Pkg]{Value: k}
+				ks[i] = option.Some[expr.Pkg]{k}
 				left = left - 1
 				progress = true
 			}

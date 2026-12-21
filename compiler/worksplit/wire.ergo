@@ -83,14 +83,14 @@ func AnswerOf(r Request) Answer {
 			let v Answer = e
 			return v
 		}
-		UnitsAre{Units: units}
+		UnitsAre{units}
 	case CommentOf:
-		NotProvided{Op: "Comment"}
+		NotProvided{"Comment"}
 	case ChangesOf:
-		NotProvided{Op: "Changes"}
+		NotProvided{"Changes"}
 	case SitesOf:
-		NotProvided{Op: "Sites"}
+		NotProvided{"Sites"}
 	case CheckOf:
-		NotProvided{Op: "Check"}
+		NotProvided{"Check"}
 	}
 }

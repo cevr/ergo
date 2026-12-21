@@ -106,7 +106,7 @@ func EmitHosted(t emit.Target, p mir.Program, plan HostedPlan) option.Option[[]b
 		return option.None
 	}
 	let obj = try emit.HostedObjectFor(t, p)
-	option.Some{Value: obj}
+	option.Some{obj}
 }
 
 // HostedImage is the linker reader of plan: when plan.Hosted it links
@@ -117,5 +117,5 @@ func HostedImage(objs [][]byte, entry string, plan HostedPlan, staticObjs [][]by
 		return option.None
 	}
 	let linked = try objfmt.LinkHostedExecutable(objs, entry, plan.Shared, staticObjs)
-	option.Some{Value: linked.Image}
+	option.Some{linked.Image}
 }

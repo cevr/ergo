@@ -113,12 +113,12 @@ type bridgeCache { m Map[string, uint32] }
 func resolveNamedSpec(pool mut TypePool, tid uint32, name string, d dense.ID[store.Decl], s store.Store, k expr.Pkg, recs Map[string, expr.Rec], refs Map[string, facts.Refinement], cache mut bridgeCache) {
 	let idx = int(tid)
 	match refs.Get(name) {
-	case option.Some{Value: ref}:
+	case option.Some{ref}:
 		SetRefinement(pool, tid, ref.Len, ref.Spans)
 	case option.None:
 	}
 	match recs.Get(name) {
-	case option.Some{Value: rec}:
+	case option.Some{rec}:
 		if rec.Op {
 			let mut mNames = []string{}
 			let mut mSigs = []uint32{}
@@ -166,7 +166,7 @@ func resolveNamedSpec(pool mut TypePool, tid uint32, name string, d dense.ID[sto
 					pool.NumTParams[idx] = uint32(tparams.Len())
 				}
 				match dense.Unpack(td.Spec) {
-				case option.Some{Value: sp}:
+				case option.Some{sp}:
 					if syntax.KindOf(p.Tree, sp) == syntax.KInterfaceType {
 						let it = syntax.InterfaceTypeOf(p.Tree, sp)
 						let mut vars = []uint32{}
@@ -195,7 +195,7 @@ func resolveNamedSpec(pool mut TypePool, tid uint32, name string, d dense.ID[sto
 										for kIdx in 0..syntax.Len(fields) {
 											let fd = syntax.FieldOf(p.Tree, syntax.Item(p.Tree, fields, kIdx))
 											let bt = match dense.Unpack(fd.Type) {
-											case option.Some{Value: ftn}:
+											case option.Some{ftn}:
 												let fTy = types.Resolve(&tmpStore, env, ftn)
 												bridgeType(pool, tmpStore, k, recs, refs, cache, fTy)
 											case option.None:
@@ -246,7 +246,7 @@ func bridgeType(pool mut TypePool, s store.Store, k expr.Pkg, recs Map[string, e
 	let printText = store.Canon(s, depFrozen(s, k), t)
 	let key = "\(dense.Index(t)):" + printText
 	match cache.m.Get(key) {
-	case option.Some{Value: id}:
+	case option.Some{id}:
 		return id
 	case option.None:
 	}
@@ -408,7 +408,7 @@ func PlanPackage(path string, dir string, d load.Typed) PackagePlan {
 		let p = d.K.Parsed[r.File]
 		let nm = types.NameText(p, r.Name)
 		match r.R {
-		case option.Some{Value: rf}:
+		case option.Some{rf}:
 			refs[nm] = rf
 		case option.None:
 		}
@@ -419,7 +419,7 @@ func PlanPackage(path string, dir string, d load.Typed) PackagePlan {
 	}
 	let mut pool = NewTypePool()
 	let mut arena = NewValArena()
-	let mut cache = bridgeCache{m: Map[string, uint32]{}}
+	let mut cache = bridgeCache{Map[string, uint32]{}}
 	let mut typeIDs = []uint32{}
 	let mut typeNames = []string{}
 
@@ -456,7 +456,7 @@ func PlanPackage(path string, dir string, d load.Typed) PackagePlan {
 		}
 		let fnName = types.NameText(d.K.Parsed[fi], fn.Name)
 		match ctorMap.Get(fnName) {
-		case option.Some{Value: targetTID}:
+		case option.Some{targetTID}:
 			if store.KindOfType(s, fn.Sig) == store.KSig {
 				let ops = store.OperandsOf(s, fn.Sig)
 				if ops.Len() >= 3 && !hasRowNonEmpty(s, ops[ops.Len()-2]) && !hasRowNonEmpty(s, ops[ops.Len()-1]) {
@@ -515,7 +515,7 @@ func PlanPackage(path string, dir string, d load.Typed) PackagePlan {
 			let mut hasWhere = []bool{}
 			let ld = syntax.LawDeclOf(p.Tree, fn.Decl)
 			match dense.Unpack(ld.Params) {
-			case option.Some{Value: fl}:
+			case option.Some{fl}:
 				if syntax.KindOf(p.Tree, fl) == syntax.KFieldList {
 					let fields = syntax.FieldListOf(p.Tree, fl).List
 					for q in 0..syntax.Len(fields) {

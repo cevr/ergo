@@ -95,19 +95,19 @@ func ReadTrace(text string) []Obs fails TraceError {
 				if m.Key == "signal" {
 					match m.Value {
 					case json.Str as s:
-						ob.Signal = option.Some[string]{Value: s.Value}
+						ob.Signal = option.Some[string]{s.Value}
 					case _:
 						return TraceError{Line: i + 1, Why: "signal is not a string"}
 					}
 				} else if m.Key == "args" {
 					match m.Value {
 					case json.Object:
-						ob.Args = option.Some[json.Value]{Value: m.Value}
+						ob.Args = option.Some[json.Value]{m.Value}
 					case _:
 						return TraceError{Line: i + 1, Why: "args is not an object"}
 					}
 				} else if m.Key == "state" {
-					ob.State = option.Some[json.Value]{Value: m.Value}
+					ob.State = option.Some[json.Value]{m.Value}
 				}
 			}
 		case _:
@@ -253,13 +253,13 @@ func fitDecode[T wire](v T, base json.Value, obs json.Value) Fit needs wired[T] 
 		let text = json.Encode(json.Codec[json.Value]{MaxBytes: 0, MaxDepth: 0}, m.Value)
 		let u = json.Decode[T](json.Codec[T]{MaxBytes: 0, MaxDepth: 0}, text) catch {
 		case codec.WireWrongKind as w:
-			return Bad{Why: "at " + w.Path + ": want " + w.Want}
+			return Bad{"at " + w.Path + ": want " + w.Want}
 		case _:
-			return Bad{Why: "the observation is not a value of its type"}
+			return Bad{"the observation is not a value of its type"}
 		}
 		let missing = absentIn(obs, valueOf(u), "")
 		if missing != "" {
-			return Bad{Why: "no field " + missing}
+			return Bad{"no field " + missing}
 		}
 		let (ku, _) = KeyOf(u)
 		let (kv, _) = KeyOf(v)
@@ -302,12 +302,12 @@ func overlay(base json.Value, obs json.Value) option.Option[json.Value] {
 					ms = ms.Append(m)
 				}
 			}
-			option.Some[json.Value]{Value: json.Object{Members: ms}}
+			option.Some[json.Value]{json.Object{ms}}
 		case _:
-			option.Some[json.Value]{Value: obs}
+			option.Some[json.Value]{obs}
 		}
 	case _:
-		option.Some[json.Value]{Value: obs}
+		option.Some[json.Value]{obs}
 	}
 }
 
@@ -379,7 +379,7 @@ func keysOf(v json.Value) []string {
 // signalObs is an observation's signal as a value to fit: its args with
 // its name as the tag.
 func signalObs(name string, args option.Option[json.Value]) json.Value {
-	let mut ms = []json.Member{json.Member{Key: "_tag", Value: json.Str{Value: name}}}
+	let mut ms = []json.Member{json.Member{Key: "_tag", Value: json.Str{name}}}
 	match args {
 	case option.Some[json.Value] as a:
 		match a.Value {
@@ -391,7 +391,7 @@ func signalObs(name string, args option.Option[json.Value]) json.Value {
 		}
 	case option.None:
 	}
-	json.Object{Members: ms}
+	json.Object{ms}
 }
 
 // project is v's wire form cut to the members obs names, as text.
@@ -408,7 +408,7 @@ func project(v json.Value, obs json.Value) string {
 					}
 				}
 			}
-			json.Encode(json.Codec[json.Value]{MaxBytes: 0, MaxDepth: 0}, json.Object{Members: ms})
+			json.Encode(json.Codec[json.Value]{MaxBytes: 0, MaxDepth: 0}, json.Object{ms})
 		case _:
 			json.Encode(json.Codec[json.Value]{MaxBytes: 0, MaxDepth: 0}, v)
 		}
@@ -770,7 +770,7 @@ func observed(ob Obs) string {
 	let mut ms = []json.Member{}
 	match ob.Signal {
 	case option.Some[string] as s:
-		ms = ms.Append(json.Member{Key: "signal", Value: json.Str{Value: s.Value}})
+		ms = ms.Append(json.Member{Key: "signal", Value: json.Str{s.Value}})
 	case option.None:
 	}
 	match ob.Args {
@@ -783,7 +783,7 @@ func observed(ob Obs) string {
 		ms = ms.Append(json.Member{Key: "state", Value: st.Value})
 	case option.None:
 	}
-	json.Encode(json.Codec[json.Value]{MaxBytes: 0, MaxDepth: 0}, json.Object{Members: ms})
+	json.Encode(json.Codec[json.Value]{MaxBytes: 0, MaxDepth: 0}, json.Object{ms})
 }
 
 // finish fills in what the trace never observed.
@@ -838,7 +838,7 @@ func cState(n int) CState { CState{A: n % 4, B: n / 4, C: n%3 == 0} }
 
 func cIndex(s CState) int { s.B*4 + s.A }
 
-func cSig(e int, k int) CSig { if e == k-1 { Tick } else { Go{K: e} } }
+func cSig(e int, k int) CSig { if e == k-1 { Tick } else { Go{e} } }
 
 // cGraph is the graph of the table from state 0.
 func cGraph(table []int, k int) Graph[CState, CSig] {
@@ -854,7 +854,7 @@ func cGraph(table []int, k int) Graph[CState, CSig] {
 			k - 1
 		}
 		let t = table[cIndex(s)*k+i]
-		if t < 0 { option.None } else { option.Some[CState]{Value: cState(t)} }
+		if t < 0 { option.None } else { option.Some[CState]{cState(t)} }
 	}}
 }
 
@@ -1339,7 +1339,7 @@ type FMode = Idle{} | Busy{K int}
 
 type FRec { Mode FMode, On bool, N int, Flags []bool }
 
-func fMode(x uint64) FMode { if x%3 == 0 { Idle } else { Busy{K: int(x / 3 % 2)} } }
+func fMode(x uint64) FMode { if x%3 == 0 { Idle } else { Busy{int(x / 3 % 2)} } }
 
 func fRec(x uint64) FRec {
 	FRec{Mode: fMode(x), On: x/6%2 == 1, N: int(x / 12 % 3), Flags: []bool{x/36%2 == 1, x/72%2 == 1}}
@@ -1367,7 +1367,7 @@ func fProject(w json.Value, mask uint64) json.Value {
 					}
 					bits = bits / 2
 				}
-				value = json.Object{Members: sub}
+				value = json.Object{sub}
 			case _:
 			}
 			if keep {
@@ -1375,13 +1375,13 @@ func fProject(w json.Value, mask uint64) json.Value {
 			}
 		}
 		if bits%2 == 1 && ms.Len() > 0 {
-			ms[0] = json.Member{Key: ms[0].Key, Value: json.Str{Value: "x"}}
+			ms[0] = json.Member{Key: ms[0].Key, Value: json.Str{"x"}}
 		}
 		bits = bits / 2
 		if bits%2 == 1 {
-			ms = ms.Append(json.Member{Key: "Extra", Value: json.Boolean{Value: true}})
+			ms = ms.Append(json.Member{Key: "Extra", Value: json.Boolean{true}})
 		}
-		json.Object{Members: ms}
+		json.Object{ms}
 	case _:
 		w
 	}

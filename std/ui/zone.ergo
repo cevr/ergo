@@ -128,51 +128,51 @@ func zoneFollows(seed int, n int, m time.Manual) bool needs time.Scheduler {
 	case option.None:
 		return false
 	}
-	let gone = Locate(&h, WithZone{Key: ByText("0-0")})[0]
+	let gone = Locate(&h, WithZone{ByText("0-0")})[0]
 	for i in 0..(n%16+16)%16+1 {
 		if i == 1 {
-			Play(&h, []Act{TapOn{Label: "drop"}}) catch {
+			Play(&h, []Act{TapOn{"drop"}}) catch {
 			case _:
 				return false
 			}
 		}
 		let box = Rect{X: Length(float64(draw(&r, 50))), Y: Length(float64(draw(&r, 50))), W: 40, H: 20}
 		// A host sends a Zone of its own, which the composer replaces.
-		let p = PointerEvent{Pointer: MousePointer, Phase: Moved, X: float64(draw(&r, 100)), Y: float64(draw(&r, 100)), Zone: option.Some{Value: ZoneHit{Path: []Key{ByInt(-2)}, Box: box, X: 0.0, Y: 0.0}}}
+		let p = PointerEvent{Pointer: MousePointer, Phase: Moved, X: float64(draw(&r, 100)), Y: float64(draw(&r, 100)), Zone: option.Some{ZoneHit{Path: []Key{ByInt(-2)}, Box: box, X: 0.0, Y: 0.0}}}
 		let c = draw(&r, ncols)
 		let k = draw(&r, cards[c])
-		let hit = option.Some{Value: ZoneHit{Path: []Key{}, Box: box, X: p.X - float64(box.X), Y: p.Y - float64(box.Y)}}
+		let hit = option.Some{ZoneHit{Path: []Key{}, Box: box, X: p.X - float64(box.X), Y: p.Y - float64(box.Y)}}
 		let mut want option.Option[ZoneHit] = option.None
 		let mut over option.Option[Id[int]] = option.None
 		match draw(&r, 6) {
 		case 0:
-			over = option.Some{Value: Locate(&h, WithZone{Key: ByInt(c)})[0]}
-			want = option.Some{Value: ZoneHit{..hit.Value, Path: []Key{ByInt(c)}}}
+			over = option.Some{Locate(&h, WithZone{ByInt(c)})[0]}
+			want = option.Some{ZoneHit{..hit.Value, Path: []Key{ByInt(c)}}}
 		case 1:
 			if c == 0 && StateOf(&h) == 1 {
-				over = option.Some{Value: gone}
+				over = option.Some{gone}
 			} else {
-				over = option.Some{Value: Locate(&h, WithZone{Key: ByText("\(c)-\(k)")})[0]}
-				want = option.Some{Value: ZoneHit{..hit.Value, Path: []Key{ByInt(c), ByText("\(c)-\(k)")}}}
+				over = option.Some{Locate(&h, WithZone{ByText("\(c)-\(k)")})[0]}
+				want = option.Some{ZoneHit{..hit.Value, Path: []Key{ByInt(c), ByText("\(c)-\(k)")}}}
 			}
 		case 2:
-			over = option.Some{Value: Locate(&h, WithZone{Key: ByInt(99)})[0]}
+			over = option.Some{Locate(&h, WithZone{ByInt(99)})[0]}
 		case 3:
 			match Find(&h, "col \(c)") {
 			case option.Some[Id[int]] as found:
-				over = option.Some{Value: found.Value}
+				over = option.Some{found.Value}
 			case option.None:
 				return false
 			}
 		case 4:
 			// Card 0-0, which the drop at the second event removes.
-			over = option.Some{Value: gone}
+			over = option.Some{gone}
 			if StateOf(&h) != 1 {
-				want = option.Some{Value: ZoneHit{..hit.Value, Path: []Key{ByInt(0), ByText("0-0")}}}
+				want = option.Some{ZoneHit{..hit.Value, Path: []Key{ByInt(0), ByText("0-0")}}}
 			}
 		case _:
 		}
-		got.Set(option.Some{Value: ZoneHit{Path: []Key{ByInt(-1)}, Box: box, X: 0.0, Y: 0.0}})
+		got.Set(option.Some{ZoneHit{Path: []Key{ByInt(-1)}, Box: box, X: 0.0, Y: 0.0}})
 		match over {
 		case option.Some[Id[int]] as o:
 			PointOver(&h, board, o.Value, box, p) catch {
@@ -209,7 +209,7 @@ func zoneHit[E](f mut Frame[E], area Id[E], over ZoneBox[E], p PointerEvent) opt
 	}
 	match zonePath(f, area.ref, over.Id.ref) {
 	case option.Some[[]Key] as path:
-		option.Some{Value: ZoneHit{Path: path.Value, Box: over.Box, X: p.X - float64(over.Box.X), Y: p.Y - float64(over.Box.Y)}}
+		option.Some{ZoneHit{Path: path.Value, Box: over.Box, X: p.X - float64(over.Box.X), Y: p.Y - float64(over.Box.Y)}}
 	case option.None:
 		option.None
 	}
@@ -228,14 +228,14 @@ func zonePath[E](f mut Frame[E], r arena.Ref[node[E]], target arena.Ref[node[E]]
 		case option.None:
 		}
 		if k == target {
-			return option.Some{Value: own}
+			return option.Some{own}
 		}
 		match zonePath[E](f, k, target) {
 		case option.Some[[]Key] as rest:
 			for x in rest.Value {
 				own = own.Append(x)
 			}
-			return option.Some{Value: own}
+			return option.Some{own}
 		case option.None:
 		}
 	}
@@ -248,7 +248,7 @@ func zoneKey[E](f mut Frame[E], r arena.Ref[node[E]]) option.Option[Key] {
 	change(f, r, func(n mut node[E]) {
 		match n.node {
 		case ZoneNode as z:
-			out = option.Some{Value: z.Key}
+			out = option.Some{z.Key}
 		case _:
 		}
 	})
@@ -260,7 +260,7 @@ func zoneKey[E](f mut Frame[E], r arena.Ref[node[E]]) option.Option[Key] {
 // "polite" region does. An empty text says nothing. A pass that writes
 // the same text as the last one says nothing again.
 func Announce[E](f mut Frame[E], text string, at core.CallSite) {
-	let _ = put(f, LiveNode{Text: text}, option.None, option.None, at)
+	let _ = put(f, LiveNode{text}, option.None, option.None, at)
 }
 
 // AnnounceSaysEachNewText (H5g): a view whose live region shows a drawn
@@ -292,7 +292,7 @@ func announceFollows(seed int, steps int, m time.Manual) bool needs time.Schedul
 		OnKey(f, func(k KeyPress) option.Option[int] {
 			for i in 0..6 {
 				if k.Name == "\(i)" {
-					return option.Some{Value: i}
+					return option.Some{i}
 				}
 			}
 			option.None
@@ -309,7 +309,7 @@ func announceFollows(seed int, steps int, m time.Manual) bool needs time.Schedul
 		return false
 	}
 	let mut want = []string{}
-	let mut prev option.Option[string] = option.Some{Value: texts[0]}
+	let mut prev option.Option[string] = option.Some{texts[0]}
 	for _ in 0..(steps%12+12)%12+1 {
 		let s = draw(&r, 6)
 		let by = draw(&r, 3)
@@ -339,10 +339,10 @@ func announceFollows(seed int, steps int, m time.Manual) bool needs time.Schedul
 		if k == 5 {
 			prev = option.None
 		} else {
-			if prev != (option.Some{Value: texts[k]}) && texts[k] != "" {
+			if prev != (option.Some{texts[k]}) && texts[k] != "" {
 				want = want.Append(texts[k])
 			}
-			prev = option.Some{Value: texts[k]}
+			prev = option.Some{texts[k]}
 		}
 		let regions = if k == 5 { 0 } else { 1 }
 		if Locate(&h, WithRole{Role: Status, Name: texts[k]}).Len() != regions {
@@ -461,7 +461,7 @@ func firstList[E](f mut Frame[E], r arena.Ref[node[E]]) option.Option[edgeList[E
 					match c.Value {
 					case ViewCell as v:
 						if v.Height > Length(0.0) {
-							return option.Some{Value: edgeList[E]{id: Id[E]{ref: k}, view: Viewport{Offset: v.Offset, Height: v.Height}, content: Length(float64(x.Count)) * x.RowHeight}}
+							return option.Some{edgeList[E]{id: Id[E]{k}, view: Viewport{Offset: v.Offset, Height: v.Height}, content: Length(float64(x.Count)) * x.RowHeight}}
 						}
 					case _:
 					}

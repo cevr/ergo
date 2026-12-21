@@ -140,7 +140,7 @@ func ParseFileImports(src string, p syntax.Parsed) []FileImportSpan {
 		let spec = syntax.ImportSpecOf(p.Tree, im.Spec)
 		let isGo = spec.NamePos >= 0 && syntax.TokKind(p, spec.NamePos) == syntax.Go
 		let alias = match dense.Unpack(spec.Name) {
-		case option.Some{Value: nm}:
+		case option.Some{nm}:
 			let tok = syntax.NameOf(p.Tree, nm).Tok
 			if tok >= 0 { syntax.TokText(p, tok) } else { "" }
 		case option.None:
@@ -288,7 +288,7 @@ func PlanImportBlockEdit(src string, p syntax.Parsed, desired []ImportEntry) opt
 		if at > 0 && src[at-1] != '\n' {
 			ins = "\n" + ins
 		}
-		return option.Some[Edit]{Value: Edit{From: at, To: at, Replace: ins}}
+		return option.Some[Edit]{Edit{From: at, To: at, Replace: ins}}
 	}
 	let from = existing[0].From
 	let lastEnd = existing[existing.Len()-1].LineEnd
@@ -299,7 +299,7 @@ func PlanImportBlockEdit(src string, p syntax.Parsed, desired []ImportEntry) opt
 	if src[from:to] == block {
 		return option.None
 	}
-	option.Some[Edit]{Value: Edit{From: from, To: to, Replace: block}}
+	option.Some[Edit]{Edit{From: from, To: to, Replace: block}}
 }
 
 // PickImportAlias selects a collision-free qualifier for path against usedNames, preferring preferred or ImportBase(path).
@@ -547,7 +547,7 @@ test PruneDropsUnusedImportAndPreservesUsed {
 		}
 	}
 	match PlanImportBlockEdit(src, p, kept) {
-	case option.Some{Value: ed}:
+	case option.Some{ed}:
 		let updated = ApplyEdits("a.ergo", src, []Edit{ed}) catch {
 		case OverlapError, OutOfBoundsError:
 			assert false

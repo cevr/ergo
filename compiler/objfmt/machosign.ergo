@@ -139,7 +139,7 @@ func machoSignHex(bs []byte) string {
 // of page i, the identifier sits at identOffset followed by a NUL,
 // and flipping one image byte changes exactly that page's slot.
 law AdHocSignatureHashesEveryPage(seed uint64) {
-	let mut r = machoSignRng{s: seed | uint64(1)}
+	let mut r = machoSignRng{seed | uint64(1)}
 	let pages = int(machoSignNext(&r) % uint64(3))
 	let tail = 1 + int(machoSignNext(&r)%uint64(1000))
 	let codeLimit = pages*4096 + tail

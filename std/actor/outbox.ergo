@@ -212,7 +212,7 @@ law RespondWaitsForSave(v int, supervised bool) {
 // actor gets the answer its step gave.
 law RespondAfterSave(v int, supervised bool) {
 	with context { time.Scheduler: time.NewManual(0) } {
-		answered(v, supervised, true) == option.Some[int]{Value: v}
+		answered(v, supervised, true) == option.Some[int]{v}
 	}
 }
 
@@ -231,7 +231,7 @@ func answered(v int, supervised bool, keeps bool) option.Option[int] needs time.
 		Exit:  func(s int) option.Option[func()] { option.None },
 	}
 	let a = if supervised {
-		SuperviseDurableLive(m, 1, func(o int) {}, tasks.Restart{Limit: 0}, func() option.Option[int] { option.None }, func(prev int, next int, sig Reply[int, saveRefused]) fails saveRefused {
+		SuperviseDurableLive(m, 1, func(o int) {}, tasks.Restart{0}, func() option.Option[int] { option.None }, func(prev int, next int, sig Reply[int, saveRefused]) fails saveRefused {
 			if !keeps {
 				return saveRefused
 			}
@@ -253,7 +253,7 @@ func answered(v int, supervised bool, keeps bool) option.Option[int] needs time.
 	if keeps {
 		a.Stop()
 	}
-	option.Some[int]{Value: got}
+	option.Some[int]{got}
 }
 
 // addressOf is the Address of a, as Start builds one.
@@ -295,7 +295,7 @@ func deferHeld(v int, keeps bool) bool needs time.Scheduler {
 			match e {
 			case deferAsk as q:
 				Defer(q.R)
-				parked.Set(option.Some[Reply[int, saveRefused]]{Value: q.R})
+				parked.Set(option.Some[Reply[int, saveRefused]]{q.R})
 			case deferAnswer as an:
 				match parked.Get() {
 				case option.Some[Reply[int, saveRefused]] as p:
@@ -320,24 +320,24 @@ func deferHeld(v int, keeps bool) bool needs time.Scheduler {
 	})
 	let addr = addressOf(a)
 	let asker = task.Go(func() option.Option[int] needs time.Scheduler {
-		let got = Ask[deferSig, int, saveRefused](addr, func(r Reply[int, saveRefused]) deferSig { deferAsk{R: r} }) catch {
+		let got = Ask[deferSig, int, saveRefused](addr, func(r Reply[int, saveRefused]) deferSig { deferAsk{r} }) catch {
 		case _:
 			return option.None
 		}
-		option.Some[int]{Value: got}
+		option.Some[int]{got}
 	})
 	let _ = WaitFor(a, func(s int) bool { s >= 1 }) catch {
 	case Stopped:
 		return false
 	}
-	a.Send(deferAnswer{V: v}) catch {
+	a.Send(deferAnswer{v}) catch {
 	case Stopped:
 		return false
 	}
 	let got = asker.Wait()
 	if keeps {
 		a.Stop()
-		return got == option.Some[int]{Value: v}
+		return got == option.Some[int]{v}
 	}
 	got == option.None
 }

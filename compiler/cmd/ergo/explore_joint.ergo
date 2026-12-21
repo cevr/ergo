@@ -277,14 +277,14 @@ func exploreJointShrink(tape gen.Tape, failing exploreDfsRun) exploreJointCase {
 	}
 	let mut going = true
 	for going && c.Rounds < exploreJointRounds {
-		let x = exploreJointModel{plans: c.Plans}
+		let x = exploreJointModel{c.Plans}
 		let prev = c.Run
 		let (t, _) = gen.Shrink(gen.Defaults(), c.Tape, func() bool fails gen.Rejected needs gen.Draws {
-			let y = exploreJointModel{plans: exploreJointDraw()}
+			let y = exploreJointModel{exploreJointDraw()}
 			!explorePctSame(y.exploreJointForced(x, prev), prev)
 		})
 		let (plans, _) = exploreJointPlans(t)
-		let y = exploreJointModel{plans: plans}
+		let y = exploreJointModel{plans}
 		let m = explorePctMinimize(y, y.exploreJointForced(x, prev))
 		going = t.Draws != c.Tape.Draws || !slices.Equal(m.Schedule, prev.Schedule)
 		c = exploreJointCase{Tape: t, Plans: plans, Run: m, Rounds: c.Rounds + 1}
@@ -390,16 +390,16 @@ func exploreJointRefuted(seed uint64) string {
 	let mut g = rand.SplitMix(seed)
 	let tape = exploreJointTape(&g)
 	let (plans, t0) = exploreJointPlans(tape)
-	let x = exploreJointModel{plans: plans}
+	let x = exploreJointModel{plans}
 	let orig = exploreJointFailing(&g, x)
 	let j = exploreJointShrink(tape, orig)
 	let again = exploreJointShrink(j.Tape, j.Run)
 	let (ts, _) = gen.Shrink(gen.Defaults(), t0, func() bool fails gen.Rejected needs gen.Draws {
-		let y = exploreJointModel{plans: exploreJointDraw()}
+		let y = exploreJointModel{exploreJointDraw()}
 		!explorePctSame(y.exploreJointForced(x, orig), orig)
 	})
 	let (sp, _) = exploreJointPlans(ts)
-	let ys = exploreJointModel{plans: sp}
+	let ys = exploreJointModel{sp}
 	let shrunk = exploreJointCase{Tape: ts, Plans: sp, Run: ys.exploreJointForced(x, orig), Rounds: 1}
 	let minimized = exploreJointCase{Tape: t0, Plans: plans, Run: explorePctMinimize(x, orig), Rounds: 1}
 	let mut tasks = 0

@@ -64,7 +64,7 @@ type Undelivered { Reason string }
 type Digest { sum string }
 
 // DigestOf is the digest of code for purpose.
-func DigestOf(purpose string, code string) Digest { Digest{sum: sha256.Sum(strconv.Quote(purpose) + code)} }
+func DigestOf(purpose string, code string) Digest { Digest{sha256.Sum(strconv.Quote(purpose) + code)} }
 
 // DigestText is d in hex, for a store's log.
 func DigestText(d Digest) string { hex.Encode(d.sum) }
@@ -76,12 +76,12 @@ type BadDigest { Text string }
 func ParseDigest(text string) Digest fails BadDigest {
 	let sum = hex.Decode(text) catch {
 	case hex.Malformed:
-		return BadDigest{Text: text}
+		return BadDigest{text}
 	}
 	if sum.Len() != 32 {
-		return BadDigest{Text: text}
+		return BadDigest{text}
 	}
-	Digest{sum: sum}
+	Digest{sum}
 }
 
 // Store keeps proofs by ID, and claimed keys.
@@ -228,7 +228,7 @@ type Sent { Dest string, Purpose string, Code string }
 type Recorder { sent sync.Ref[[]Sent] } implements Delivery
 
 // NewRecorder is a Recorder that has sent nothing.
-func NewRecorder() Recorder { Recorder{sent: sync.NewRef([]Sent{})} }
+func NewRecorder() Recorder { Recorder{sync.NewRef([]Sent{})} }
 
 // Send keeps the code.
 func Send(r Recorder, dest string, purpose string, code string) fails Undelivered {
@@ -278,7 +278,7 @@ func ApplyRedeem(s State, id string, d Digest, now time.Time) (RedeemResult, Sta
 		}
 		if p.digest != d {
 			st.proofs[id] = pending{digest: p.digest, expires: p.expires, left: p.left - 1, spent: false}
-			return (RedeemWrong{Left: p.left - 1}, st, true)
+			return (RedeemWrong{p.left - 1}, st, true)
 		}
 		st.proofs[id] = pending{digest: p.digest, expires: p.expires, left: p.left, spent: true}
 		(RedeemOK, st, true)
@@ -308,7 +308,7 @@ func Apply(s State, op Op) (Outcome, State, bool) {
 		case RedeemExhausted:
 			Exhausted
 		case RedeemWrong as w:
-			Mismatch{Left: w.Left}
+			Mismatch{w.Left}
 		}
 		(o, next, changed)
 	case ClaimOp as c:
@@ -469,7 +469,7 @@ func SendCode(s Store, d Delivery, dest string, purpose string, ttl duration, at
 	let code = codeOf()
 	try s.Issue(id, DigestOf(purpose, code), time.Clock.Now().Add(ttl), attempts)
 	try d.Send(dest, purpose, code)
-	Challenge{ID: id}
+	Challenge{id}
 }
 
 // RedeemCode spends the proof of c with code for purpose, now.
@@ -488,7 +488,7 @@ func AsWritten[T](v T) T { v }
 type proofTestStore { state sync.Ref[State] } implements Store
 
 // proofTestStoreNew is an empty proofTestStore.
-func proofTestStoreNew() proofTestStore { proofTestStore{state: sync.NewRef(Empty())} }
+func proofTestStoreNew() proofTestStore { proofTestStore{sync.NewRef(Empty())} }
 
 // proofTestFresh is the context Store's laws run proofTestStore under
 // (types.md, Laws 10): each case starts from an empty store.
@@ -522,7 +522,7 @@ func Redeem(s proofTestStore, id string, d Digest, now time.Time) fails Unknown 
 	case RedeemExhausted:
 		return TooManyAttempts
 	case RedeemWrong as w:
-		return Wrong{Left: w.Left}
+		return Wrong{w.Left}
 	}
 }
 
@@ -547,7 +547,7 @@ func VerifyCode(s Store, p totp.Params, subject string, secret string, code stri
 	case option.Some[int64] as step:
 		try s.Claim("totp\t"+strconv.Quote(subject)+"\t\(step.Value)", now.Add(time.Times(totp.Period(p), totp.Window(p)*2+2)), now)
 	case option.None:
-		return Wrong{Left: 0}
+		return Wrong{0}
 	}
 }
 

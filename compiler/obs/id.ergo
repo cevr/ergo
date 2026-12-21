@@ -25,7 +25,7 @@ func Prefix(k Kind) string {
 func KindOf(word string) Option[Kind] {
 	for k in kinds {
 		if strings.HasPrefix(word, Prefix(k)+"_") {
-			return Some[Kind]{Value: k}
+			return Some[Kind]{k}
 		}
 	}
 	None

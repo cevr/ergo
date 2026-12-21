@@ -15,7 +15,7 @@ func isLLMReservedName(name string) bool {
 // GenerateLLM emits <pkg>llm/llm.ergo over the hub at apiPath.
 func GenerateLLM(st SpecTable, ot OpTable, ft FieldTable, tp TypePool, sid uint32, apiPath string, sc mut GenScratch) GeneratedPkg fails GenError {
 	if apiPath == "" {
-		return GenError{Reason: "the llm package is written over the hub; run ergo gen api first"}
+		return GenError{"the llm package is written over the hub; run ergo gen api first"}
 	}
 	let _ = try GenerateAPI(st, ot, ft, tp, sid, sc)
 	ResetScratch(sc)
@@ -26,10 +26,10 @@ func GenerateLLM(st SpecTable, ot OpTable, ft FieldTable, tp TypePool, sid uint3
 	let api = LastElem(apiPath)
 	let rq = api + "."
 	if isLLMReservedName(pkgName) {
-		return GenError{Reason: opName + ": the package " + pkgName + " is one the generated code names as a local or an import; rename it"}
+		return GenError{opName + ": the package " + pkgName + " is one the generated code names as a local or an import; rename it"}
 	}
 	if isLLMReservedName(api) {
-		return GenError{Reason: opName + ": the package " + api + " is one the generated code names as a local or an import; rename it"}
+		return GenError{opName + ": the package " + api + " is one the generated code names as a local or an import; rename it"}
 	}
 
 	let opSt = int(st.OpStart[sid])
@@ -57,7 +57,7 @@ func GenerateLLM(st SpecTable, ot OpTable, ft FieldTable, tp TypePool, sid uint3
 				let fp = fImpPaths[i]
 				let fn = fImpNames[i]
 				if fp != pkgPath && isLLMReservedName(fn) {
-					return GenError{Reason: opName + "." + ot.Name[oi] + ": the package " + fn + " of its parameter's type is one the generated code names as a local or an import; rename it"}
+					return GenError{opName + "." + ot.Name[oi] + ": the package " + fn + " of its parameter's type is one the generated code names as a local or an import; rename it"}
 				}
 				if fp != pkgPath && !slices.Contains(extraPaths, fp) {
 					extraPaths = extraPaths.Append(fp)
@@ -66,7 +66,7 @@ func GenerateLLM(st SpecTable, ot OpTable, ft FieldTable, tp TypePool, sid uint3
 		}
 		for j in 0..tNames.Len() {
 			if tNames[j] == kn {
-				return GenError{Reason: opName + "." + ot.Name[tOps[j]] + " and " + opName + "." + ot.Name[oi] + " have one tool name, " + kn}
+				return GenError{opName + "." + ot.Name[tOps[j]] + " and " + opName + "." + ot.Name[oi] + " have one tool name, " + kn}
 			}
 		}
 		tOps = tOps.Append(oi)

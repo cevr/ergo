@@ -179,7 +179,7 @@ func elfDynCollectExports(ins []linkIn, defs Map[string, linkDef], dynstr mut St
 			}
 			let name = d.SymNames[s]
 			let own = match defs.Get(name) {
-			case option.Some{Value: def}:
+			case option.Some{def}:
 				def.input == i && def.sym == s
 			case option.None:
 				true
@@ -365,7 +365,7 @@ func elfDynCollectNamed(ins []linkIn, names []string, symbols []string, dynstr m
 
 func elfDynEntryAddr(ins []linkIn, defs Map[string, linkDef], name string) (uint64, bool) {
 	match defs.Get(name) {
-	case option.Some{Value: def}:
+	case option.Some{def}:
 		if def.input < ins.Len() {
 			return (ins[def.input].symAt[def.sym], true)
 		}
@@ -459,7 +459,7 @@ func elfDynLinkELF64Shared(objs [][]byte, entry string, soname string, names []s
 			}
 		}
 	}
-	let mut ls = linkSet{ins: ins}
+	let mut ls = linkSet{ins}
 	st.GotSlots = linkAssignGot(&ls)
 	let defs = try linkGlobals(ls.ins)
 	let mut dynstr = NewStrPool()

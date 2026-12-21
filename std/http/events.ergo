@@ -232,7 +232,7 @@ func lineFeeds(s string) string {
 func End(r EventReader) option.Option[Truncated] {
 	let partial = r.line != "" && !strings.HasPrefix(r.line, ":")
 	if r.fields || partial {
-		return option.Some[Truncated]{Value: Truncated{Text: r.open + r.line}}
+		return option.Some[Truncated]{Truncated{r.open + r.line}}
 	}
 	option.None
 }
@@ -299,7 +299,7 @@ func lineOf(r mut EventReader, ln string) bool {
 			case strconv.Malformed, strconv.OutOfRange:
 				return false
 			}
-			r.retry = option.Some[int]{Value: ms}
+			r.retry = option.Some[int]{ms}
 		}
 	case _:
 	}
@@ -475,7 +475,7 @@ law CutIsNotAnEvent(events []ServerEvent, k int, sizes []int) {
 	let drop = 1 + (if k < 0 { -(k % (last - 1)) } else { k % (last - 1) })
 	let body = strings.Slice(whole, 0, whole.Len()-drop)
 	let r, got = feedIn(body, sizes)
-	got == typed(clean[0:clean.Len()-1]) && r.End() == option.Some[Truncated]{Value: Truncated{Text: strings.Slice(body, before.Len(), body.Len())}}
+	got == typed(clean[0:clean.Len()-1]) && r.End() == option.Some[Truncated]{Truncated{strings.Slice(body, before.Len(), body.Len())}}
 }
 
 // FeedMatchesModel: over text of up to 120 pieces drawn from seed, fed
@@ -586,11 +586,11 @@ func modelRead(text string) ([]ServerEvent, option.Option[Truncated], option.Opt
 				-1
 			}
 			if ms >= 0 {
-				retry = option.Some[int]{Value: ms}
+				retry = option.Some[int]{ms}
 			}
 		}
 	}
 	let partial = lines[lines.Len()-1]
-	let end = if fields || (partial != "" && !strings.HasPrefix(partial, ":")) { option.Some[Truncated]{Value: Truncated{Text: open + partial}} } else { option.None }
+	let end = if fields || (partial != "" && !strings.HasPrefix(partial, ":")) { option.Some[Truncated]{Truncated{open + partial}} } else { option.None }
 	(out, end, retry)
 }

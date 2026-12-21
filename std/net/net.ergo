@@ -275,14 +275,14 @@ func NewHost() Host needs os.Ambient { Host{tcp: true, loopback: false, unix: tr
 func NewTestHost() Host needs os.TestLoopback { Host{tcp: true, loopback: true, unix: false, root: ""} }
 
 func Listen(h Host, addr string) Listener fails ListenFailed | Denied {
-	if !h.tcp { return Denied{Addr: addr} }
-	if h.loopback && !loopbackAddress(addr) { return Denied{Addr: addr} }
+	if !h.tcp { return Denied{addr} }
+	if h.loopback && !loopbackAddress(addr) { return Denied{addr} }
 	try hostListen(addr)
 }
 
 func Dial(h Host, addr string) Conn fails DialFailed | Denied {
-	if !h.tcp { return Denied{Addr: addr} }
-	if h.loopback && !loopbackAddress(addr) { return Denied{Addr: addr} }
+	if !h.tcp { return Denied{addr} }
+	if h.loopback && !loopbackAddress(addr) { return Denied{addr} }
 	try hostDial(addr)
 }
 

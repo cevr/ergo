@@ -8,7 +8,7 @@
 type Builder { buf []byte }
 
 // NewBuilder is an empty Builder.
-func NewBuilder() Builder { Builder{buf: []byte{}} }
+func NewBuilder() Builder { Builder{[]byte{}} }
 
 // WriteString adds s at the end of b, as Go's Builder.WriteString.
 func WriteString(b mut Builder, s string) { b.buf = b.buf.AppendString(s) }

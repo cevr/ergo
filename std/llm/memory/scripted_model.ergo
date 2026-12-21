@@ -40,7 +40,7 @@ func NewScriptedModel(steps []ScriptStep) ScriptedModel {
 func ScriptFromReplies(replies []Reply) ScriptedModel {
 	let mut steps = []ScriptStep{}
 	for r in replies {
-		steps = steps.Append(ScriptRaw{Reply: r})
+		steps = steps.Append(ScriptRaw{r})
 	}
 	NewScriptedModel(steps)
 }
@@ -77,23 +77,23 @@ func stepToReply(step ScriptStep) Reply {
 	case ScriptReply as sr:
 		let mut ds = []llm.Delta{}
 		if sr.Reasoning != "" {
-			ds = ds.Append(llm.Reasoning{Text: sr.Reasoning})
+			ds = ds.Append(llm.Reasoning{sr.Reasoning})
 		}
 		if sr.Text != "" {
-			ds = ds.Append(llm.Text{Text: sr.Text})
+			ds = ds.Append(llm.Text{sr.Text})
 		}
 		for i, c in sr.ToolCalls {
 			ds = ds.Append(llm.CallStart{Index: i, Id: c.Id, Name: c.Name})
 			if c.Arguments != "" {
 				ds = ds.Append(llm.CallArgs{Index: i, Text: c.Arguments})
 			}
-			ds = ds.Append(llm.CallEnd{Index: i})
+			ds = ds.Append(llm.CallEnd{i})
 		}
 		Says{Deltas: ds, Stop: sr.Stop, Usage: sr.Usage}
 	case ScriptRaw as raw:
 		raw.Reply
 	case ScriptFault as f:
-		Fails{Failure: f.Error}
+		Fails{f.Error}
 	}
 }
 
@@ -118,8 +118,8 @@ func nextScriptStep(m ScriptedModel, r llm.Request, isStream bool) Reply {
 		}
 	})
 	if idx >= m.Steps.Len() {
-		let out llm.Failure = llm.InvalidResponse{Reason: "scripted model exhausted at step \(idx + 1)"}
-		return Fails{Failure: out}
+		let out llm.Failure = llm.InvalidResponse{"scripted model exhausted at step \(idx + 1)"}
+		return Fails{out}
 	}
 	stepToReply(m.Steps[idx])
 }
@@ -142,7 +142,7 @@ func StreamEach(m ScriptedModel, r llm.Request, put func(d llm.Delta)) llm.Turn 
 func scriptedReq(sys string, msg string) llm.Request {
 	llm.Request{
 		System:    sys,
-		Messages:  []llm.Message{llm.User{Text: msg}},
+		Messages:  []llm.Message{llm.User{msg}},
 		Tools:     []llm.ToolSpec{},
 		Choice:    llm.Auto,
 		Format:    llm.Prose,
@@ -163,8 +163,8 @@ law ScriptedModelReplaysInExactOrder(first string, second string, injectFault bo
 		Usage:     u,
 	}
 	let step1 ScriptStep = if injectFault {
-		let f llm.Failure = llm.RateLimited{After: option.Some[int]{Value: 250}}
-		ScriptFault{Error: f}
+		let f llm.Failure = llm.RateLimited{option.Some[int]{250}}
+		ScriptFault{f}
 	} else {
 		ScriptReply{
 			Text:      second,
@@ -200,7 +200,7 @@ law ScriptedModelReplaysInExactOrder(first string, second string, injectFault bo
 		let mut gFault = false
 		let _ = m1.Generate(req) catch {
 		case llm.RateLimited as rl:
-			gFault = rl.After == option.Some[int]{Value: 250}
+			gFault = rl.After == option.Some[int]{250}
 			llm.Turn{Text: "", Calls: []llm.Call{}, Stop: llm.Ended, Usage: u}
 		case llm.Overloaded | llm.Unauthorized | llm.Refused | llm.Truncated | llm.Transport | llm.InvalidRequest | llm.InvalidResponse | llm.UnsupportedSchema:
 			return false
@@ -208,7 +208,7 @@ law ScriptedModelReplaysInExactOrder(first string, second string, injectFault bo
 		let mut sFault = false
 		let _ = m2.StreamEach(req, func(d llm.Delta) {}) catch {
 		case llm.RateLimited as rl:
-			sFault = rl.After == option.Some[int]{Value: 250}
+			sFault = rl.After == option.Some[int]{250}
 			llm.Turn{Text: "", Calls: []llm.Call{}, Stop: llm.Ended, Usage: u}
 		case llm.Overloaded | llm.Unauthorized | llm.Refused | llm.Truncated | llm.Transport | llm.InvalidRequest | llm.InvalidResponse | llm.UnsupportedSchema:
 			return false

@@ -85,7 +85,7 @@ func keyFrom[E](m mut Mirror[E], at option.Option[Id[E]], k Key) option.Option[I
 			}
 			match keyFrom[E](m, e.first, k) {
 			case option.Some[Id[E]] as found:
-				return option.Some{Value: found.Value}
+				return option.Some{found.Value}
 			case option.None:
 			}
 			c = e.next
@@ -127,15 +127,15 @@ func drawRel(r mut rng, keys int) Rel {
 	let k = ByInt(draw(r, keys))
 	match draw(r, 5) {
 	case 0:
-		Controls{To: k}
+		Controls{k}
 	case 1:
-		LabelledBy{To: k}
+		LabelledBy{k}
 	case 2:
-		DescribedBy{To: k}
+		DescribedBy{k}
 	case 3:
-		ActiveDescendant{To: k}
+		ActiveDescendant{k}
 	case _:
-		OpensPopup{Role: Menu}
+		OpensPopup{Menu}
 	}
 }
 
@@ -199,7 +199,7 @@ law RelationsNameHeldNodes(seed int) {
 		for s in 0..2 {
 			let left = if s == 0 { none } else { gone }
 			for i in 0..n {
-				let ids = Locate(&h, WithLabel{Label: "r\(i)"})
+				let ids = Locate(&h, WithLabel{"r\(i)"})
 				if ids.Len() != (if left[i] { 0 } else { 1 }) {
 					return false
 				}
@@ -242,7 +242,7 @@ law RelationsNameHeldNodes(seed int) {
 				}
 			}
 			if s == 0 {
-				let next = Locate(&h, WithLabel{Label: "next"})
+				let next = Locate(&h, WithLabel{"next"})
 				if next.Len() != 1 {
 					return false
 				}
