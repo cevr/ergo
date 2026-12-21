@@ -65,8 +65,8 @@ var contextPlaceRows = map[string]externPlaceRow{
 	"InterpolatedString.Exprs": {guardValue, "func main() {\n\t$W\n\t_ = \"\\(@w)\"\n}\n"},
 	"KeyValueExpr.Key":         {guardValue, "func main() {\n\t$W\n\t_ = Map[int, int]{@w: 1}\n}\n"},
 	"KeyValueExpr.Value":       {guardValue, "func main() {\n\t$W\n\t_ = Box{F: @w}\n}\n"},
-	"LawDecl.Pins":             {guardPackage, "law L(v int) {\n\tv == v\n} pin {\n\t(@w),\n}\n"}, // package scope: the law's locals are out of it
-	"LawDecl.Table": {guardPackage, "law L(v int) over @w source \"s\" {\n\tv == 1\n}\n"}, // names a package let
+	"LawDecl.Pins":             {guardPackage, "law L(v int) {\n\tv == v\n} pin {\n\t(@w),\n}\n"},    // package scope: the law's locals are out of it
+	"LawDecl.Table":            {guardPackage, "law L(v int) over @w source \"s\" {\n\tv == 1\n}\n"}, // names a package let
 	"MachineType.Initial":      {guardPackage, machineGuard("initial: @w,\n\tstep: step,")},
 	"ParenExpr.X":              {guardValue, "func main() {\n\t$W\n\t_ = (@w)\n}\n"},
 	"RangeStmt.X":              {guardValue, "func main() {\n\t$W\n\tfor x in @w { _ = x }\n}\n"},
