@@ -18,8 +18,9 @@ import strings
 // compiler/nativert/actor_clo.c (emit/actor.ergo).
 //
 // What is not lowered is refused by name with its unit: a limit above 0
-// (supervision, AR-9), a state with a timer or a work (AR-6), and a state
-// with an exit action (AR-7).
+// (supervision, AR-9) and a state with a timer or a work (AR-6). A
+// state's exit action runs in the turn where the Go route's runner runs
+// it (actorclo.ergo, AR-7).
 
 let actorsStart = "github.com/cevr/ergo/runtime/v1.MachineSupervise"
 

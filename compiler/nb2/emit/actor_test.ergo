@@ -1,11 +1,24 @@
+import compiler/check/modcheck
+import compiler/driver
+import compiler/nb2/fromcheck
+import compiler/nb2/interp
 import compiler/nb2/mir
+import exec
+import fs
+import fstest
+import option
+import os
 import slices
 import strings
 
 // actorTestSyms are the actor calls fromcheck lowers (actorclo.ergo,
 // actors_exit.ergo, actors_changes.ergo): the closure form's entries and
 // the model's calls on the handle that no actor_clo.c entry serves yet.
-let actorTestSyms = []string{"ergo_actor_box_new", "ergo_actor_box_value", "ergo_actor_box_dup", "ergo_actor_box_drop", "ergo_actor_clo_start", "ergo_actor_clo_send", "ergo_actor_clo_ask", "ergo_actor_clo_state", "ergo_actor_clo_stop", "ergo_actor_clo_drain", "ergo_actor_m_onend", "ergo_actor_m_ended", "ergo_actor_m_exit_kind", "ergo_actor_m_final", "ergo_actor_m_defect_text", "ergo_actor_m_defect", "ergo_actor_m_changes_open", "ergo_actor_m_changes_next", "ergo_actor_m_changes_close", "ergo_actor_m_held", "ergo_actor_m_shown", "ergo_actor_m_take"}
+let actorTestSyms = []string{"ergo_actor_box_new", "ergo_actor_box_value", "ergo_actor_box_dup", "ergo_actor_box_drop", "ergo_actor_clo_start", "ergo_actor_clo_send", "ergo_actor_clo_ask", "ergo_actor_clo_state", "ergo_actor_clo_stop", "ergo_actor_clo_drain", "ergo_actor_m_onend", "ergo_actor_m_ended", "ergo_actor_m_exit_kind", "ergo_actor_m_final", "ergo_actor_m_defect_text", "ergo_actor_m_defect", "ergo_actor_m_changes_open", "ergo_actor_m_changes_next", "ergo_actor_m_changes_close", "ergo_actor_m_held", "ergo_actor_m_shown", "ergo_actor_m_take", "ergo_actor_clo_refuse", "ergo_actor_clo_end", "ergo_actor_clo_owner", "ergo_actor_clo_owe"}
+
+// actorTestAnswered are the exit action's questions emit answers itself
+// (no actor_clo.c entry, never refused).
+let actorTestAnswered = []string{"ergo_actor_clo_end", "ergo_actor_clo_owner", "ergo_actor_clo_owe"}
 
 func actorTestIns(op uint8, d int, a int, xs []int, s string, k int) mir.Ins { mir.Ins{Op: op, D: d, A: a, B: -1, C: -1, K: k, F: 0.0, Xs: xs, S: s} }
 
@@ -15,8 +28,8 @@ func actorTestIns(op uint8, d int, a int, xs []int, s string, k int) mir.Ins { m
 func actorTestProgram(s string) mir.Program {
 	let mut t = mir.NewTable()
 	let pair = mir.TupleOf(&t, []int{mir.TInt, mir.TInt})
-	let n = if s == "ergo_actor_clo_start" { 3 } else if s == "ergo_actor_box_new" || s == "ergo_actor_clo_send" || s == "ergo_actor_clo_ask" || s == "ergo_actor_m_onend" || s == "ergo_actor_m_changes_open" || s == "ergo_actor_m_changes_next" || s == "ergo_actor_m_changes_close" { 2 } else { 1 }
-	let d = if s == "ergo_actor_clo_ask" || s == "ergo_actor_clo_state" || s == "ergo_actor_clo_stop" || s == "ergo_actor_clo_drain" { 5 } else if s == "ergo_actor_box_dup" || s == "ergo_actor_box_drop" { -1 } else { 4 }
+	let n = if s == "ergo_actor_clo_start" { 3 } else if s == "ergo_actor_clo_end" { 0 } else if s == "ergo_actor_box_new" || s == "ergo_actor_clo_send" || s == "ergo_actor_clo_ask" || s == "ergo_actor_m_onend" || s == "ergo_actor_m_changes_open" || s == "ergo_actor_m_changes_next" || s == "ergo_actor_m_changes_close" || s == "ergo_actor_clo_owe" { 2 } else { 1 }
+	let d = if s == "ergo_actor_clo_ask" || s == "ergo_actor_clo_state" || s == "ergo_actor_clo_stop" || s == "ergo_actor_clo_drain" { 5 } else if s == "ergo_actor_box_dup" || s == "ergo_actor_box_drop" || s == "ergo_actor_clo_refuse" || s == "ergo_actor_clo_owe" { -1 } else { 4 }
 	let mut xs = []int{}
 	for i in 0..n {
 		xs = xs.Append(1 + i)
@@ -36,7 +49,8 @@ func actorTestProgram(s string) mir.Program {
 // lowers is, on linux/amd64 and linux/arm64, its actor_clo.c entry
 // (never refused at the call) when it is one of the closure form's, and
 // refused by the entry it waits on otherwise, never by the interpreter's
-// model's AR-4b line; on darwin/arm64 the closure form's calls are
+// model's AR-4b line; the exit action's questions are answered on every
+// target; on darwin/arm64 the closure form's calls are
 // refused by name while nativert.DarwinAbsent() lists actor_clo.c.
 //
 // Kills emit-actor-clo-emitted-on-darwin (the darwin guard gone: a
@@ -46,6 +60,9 @@ law ActorCallsAreTheClosureFormOrRefusedByName(pick uint8, arch uint8) {
 	let k = int(arch) % 3
 	let t = if k == 0 { LinuxAmd64 } else if k == 1 { LinuxArm64 } else { DarwinArm64 }
 	let (op, why) = actorTestEmit(t, actorTestProgram(s))
+	if slices.Contains(actorTestAnswered, s) {
+		return !(op == "ext" && strings.Contains(why, s))
+	}
 	if !slices.Contains(actorEntries, s) {
 		return op == "ext" && why == actorWaits(s) && strings.Contains(why, s) && !strings.Contains(why, "AR-4b")
 	}
@@ -63,4 +80,137 @@ func actorTestEmit(t Target, p mir.Program) (string, string) {
 		return (ne.Op, ne.Why)
 	}
 	("", "")
+}
+
+// actorTestStd is std/actor cut to its Actor handle and start
+// (std/actor/actor.ergo: Stopped, Actor, start without the Scheduler).
+let actorTestStd = "type Stopped {}\n\nextern go github.com/cevr/ergo/runtime/v1.Actor type Actor[S, E, D, F] {\n\truntimeOnly(),\n\tSend(e E) fails Stopped,\n\tState() S,\n\tStop() fails F,\n\tDrain() fails F,\n}\n\nextern go github.com/cevr/ergo/runtime/v1.MachineSupervise func Start[S, E, D, W, F, R, G, C](initial S, fresh own func() S fails G needs R, limit int, decide own func() duration needs C, step own func(s S, e E) D fails F needs R defects, fire own func(at S, s S) D fails F needs R defects, delay own func(s S) duration, workOf own func(s S) W, hasWork own func(w W) bool, work own func(w W, send entry func(e E)) needs R defects, hasExit own func(s S) bool, leave own func(s S) needs R, kind own func(d D) int, next own func(s S, d D) S, out own func(d D) needs R, capacity int) Actor[S, E, D, F] needs R | C\n"
+
+// actorTestRefusedSrc is Main(argc): an actor of state 0 sent 1, whose
+// step enters the state 1, which has what the turn's refusal pick
+// (fromcheck.ActorTurnRefusals: 0 an exit action, 1 a timer, 2 a work)
+// names; then State and Stop, and the state plus 40.
+func actorTestRefusedSrc(pick int) string {
+	let exits = if pick == 0 { "s >= 1" } else { "false" }
+	let none = "duration(int64(-9223372036854775807) - int64(1))"
+	let delay = if pick == 1 { "if s >= 1 { 5ns } else { \(none) }" } else { none }
+	let works = if pick == 2 { "s >= 1" } else { "false" }
+	"import actor\n\ntype Dec { K int, N int }\n\nfunc Main(argc int) int {\n\tlet a = actor.Start(0, func() int { 0 }, 0, func() duration { -1ns }, func(s int, e int) Dec { Dec{K: 0, N: e} }, func(at int, s int) Dec { Dec{K: 3, N: s} }, func(s int) duration { \(delay) }, func(s int) bool { \(works) }, func(w bool) bool { w }, func(w bool, send entry func(e int)) {}, func(s int) bool { \(exits) }, func(s int) {}, func(d Dec) int { d.K }, func(s int, d Dec) int { d.N }, func(d Dec) {}, 1)\n\ta.Send(1) catch {\n\tcase actor.Stopped:\n\t}\n\tlet s = a.State()\n\ta.Stop()\n\ts + 40\n}\n"
+}
+
+// actorTestProg is src lowered over actorTestStd, or why not.
+func actorTestProg(src string) (option.Option[mir.Program], string) {
+	let mem = fstest.NewMemory()
+	for d in []string{"/m", "/std/actor"} {
+		mem.MkdirAll(d) catch { case fs.Denied | fs.Failed: return (option.None, "mkdir " + d) }
+	}
+	let paths = []string{"/m/ergo.mod", "/m/p.ergo", "/std/builtin.ergo", "/std/prelude.ergo", "/std/actor/actor.ergo"}
+	let bodies = []string{"module m\n", src, "", "type Closer {\n\town Close(),\n}\n", actorTestStd}
+	for i, path in paths {
+		mem.WriteFile(path, bodies[i]) catch { case fs.NotFound | fs.Denied | fs.Failed: return (option.None, "write " + path) }
+	}
+	let rows = fromcheck.Rows("github.com/cevr/ergo/runtime/v1.Actor\tt\tactor\n") catch {
+	case fromcheck.Refused as rf:
+		return (option.None, "rows: " + rf.Why)
+	}
+	with context { fs.Files: mem, modcheck.Expander: modcheck.NoDerives } {
+		let st = driver.Discover("/m", []string{"."}) catch { case driver.DiscoverError | driver.ParseError | fs.NotFound | fs.Denied | fs.Failed: return (option.None, "discover") }
+		let (r, p) = modcheck.CheckLoaded(st, "/m", "/std", false, []string{}, 1) catch { case driver.CycleError | fs.NotFound | fs.Denied | fs.Failed: return (option.None, "check") }
+		if !r.Checked {
+			return (option.None, "diag: " + r.Diagnostics[0].Message)
+		}
+		let prog = fromcheck.Program(p, "m", "Main", rows) catch {
+		case fromcheck.Refused as rf:
+			return (option.None, "refused: " + rf.Why)
+		}
+		(option.Some{prog}, "")
+	}
+}
+
+// actorTestRefusedRun lowers actorTestRefusedSrc(pick) and gives the
+// interpreter tier's end as nb2run prints it ("refused: <why>" for a
+// refusal, else "int:<value>") and the compiled tier's (the runtime
+// compiled from its C sources, rt; run under a 1 GiB address-space
+// bound by runCtxTask), or why it did not run.
+func actorTestRefusedRun(pick int, rt [][]byte) (string, string) needs fs.Writes | exec.Runner | os.Self {
+	let (mp, why) = actorTestProg(actorTestRefusedSrc(pick))
+	let p = match mp {
+	case option.Some as x:
+		x.Value
+	case option.None:
+		return (why, why)
+	}
+	let mut m = interp.New(p, 1000000)
+	let r = interp.Call(&m, p.Entry, []interp.V{interp.IntV(1)})
+	let inter = if r.Kind == interp.RDefect && !strings.HasPrefix(r.Msg, "panic: ") { "exit 1: refused: " + r.Msg + "\n" } else if r.Kind == interp.RValue { "int:\(r.V.N)" } else { "other: " + r.Msg }
+	let image = Linked(p, rt) catch {
+	case NotEmitted as ne:
+		return (inter, "not emitted: \(ne.Func): \(ne.Op): \(ne.Why)")
+	}
+	let got = runCtxTask("actorrefused", image) catch { case fs.NotFound | fs.Denied | fs.Failed | exec.NotFound | exec.Denied | exec.Failed | os.NoDir: "run failed" }
+	(inter, got)
+}
+
+// actorTestSuite runs actorTestRefusedRun under the test ambient
+// (actorTestOnHost), with the runtime compiled from its C sources once.
+type actorTestSuite {
+	IsActive() bool,
+	Run(pick int) (string, string),
+
+	// TurnRefusalEndsTheCompiledRunAsTheInterpretersEnds builds and runs a
+	// native image because the refusal's end is actor_clo.c's (clo_step's
+	// kind 7 and the end's notice, ergo_actor_clo_refuse), C the
+	// interpreter does not run. A Send enters a state the turn refuses
+	// (pick, drawn from fromcheck.ActorTurnRefusals): the compiled run
+	// ends "refused: <the refusal>" with exit 1, never a value; for a
+	// timer and a work the interpreter tier ends with the same words and
+	// exit; for an exit action, which the interpreter tier runs, the
+	// compiled tier's is the end entry's refusal.
+	//
+	// Kills nativert-actor-clo-kind-7-drops-its-text,
+	// nativert-actor-clo-kind-7-ends-as-a-value and
+	// emit-actor-clo-end-answers-yes.
+	law TurnRefusalEndsTheCompiledRunAsTheInterpretersEnds(pick uint8) {
+		if !IsActive() {
+			return true
+		}
+		let plat = os.Current()
+		if plat.OS != "linux" || plat.Arch != "amd64" {
+			return true
+		}
+		let k = int(pick) % fromcheck.ActorTurnRefusals.Len()
+		let (inter, got) = Run(k)
+		let want = "exit 1: refused: " + fromcheck.ActorTurnRefusals[k] + "\n"
+		assert got == want
+		k == 0 && inter == "int:41" || inter == want
+	},
+}
+
+type actorTestHostSuite {
+	valid  bool,
+	rt     [][]byte,
+	writes fs.Host,
+	runner exec.Host,
+	self   os.Host,
+} implements actorTestSuite
+
+func IsActive(h actorTestHostSuite) bool { h.valid }
+
+func Run(h actorTestHostSuite, pick int) (string, string) {
+	if h.rt.Len() == 0 {
+		return ("the runtime did not compile", "")
+	}
+	with context { fs.Writes: h.writes, exec.Runner: h.runner, os.Self: h.self } {
+		actorTestRefusedRun(pick, h.rt)
+	}
+}
+
+let actorTestOnHost = context needs os.TestAmbient {
+	actorTestSuite: actorTestHostSuite{
+		valid:  true,
+		rt:     stackLimitRuntime(fs.NewTestHost(), fs.NewTestHost(), exec.NewTestHost()),
+		writes: fs.NewTestHost(),
+		runner: exec.NewTestHost(),
+		self:   os.NewTestHost(),
+	},
 }

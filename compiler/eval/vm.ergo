@@ -1577,7 +1577,7 @@ func execPlaceStore(prog mut Program, vm mut VM, fIdx int, insn Insn) {
 	vm.Stack = vm.Stack[0:keyBase]
 	let rootCell = readPlaceRootCell(*prog, *vm, fIdx, insn.Aux, insn.C)
 	let rootVal = vm.Cells[int(rootCell)]
-	let (updated, err) = writePlaceRecursive(prog, vm, rootVal, insn.A, placeFirstStep(*prog, *vm, fIdx, insn), int(insn.B), keys, 0, newVal)
+	let (updated, err) = writePlaceRecursive(prog, vm, rootVal, insn.A, placeFirstStep(*prog, *vm, fIdx, insn), int(insn.B), keys, 0, newVal, false)
 	for kv in keys { ReleaseVal(&prog.Arena, kv) }
 	ReleaseVal(&prog.Arena, newVal)
 	if err != "" {
@@ -1588,7 +1588,12 @@ func execPlaceStore(prog mut Program, vm mut VM, fIdx int, insn Insn) {
 	vm.Cells[int(rootCell)] = updated
 }
 
-func writePlaceRecursive(prog mut Program, vm mut VM, cur Val, planStart uint32, stepIdx int, totalSteps int, keys []Val, keyIdx int, leaf Val) (Val, string) {
+// writePlaceRecursive is cur with the place's steps from stepIdx written
+// to leaf, each container on the path copied unless it is unique: shared
+// says a container above cur on the path is shared, so cur's slice or map is
+// too, whatever its own count (a slice's backing holds each element once,
+// however many values hold the backing), and is copied before the write.
+func writePlaceRecursive(prog mut Program, vm mut VM, cur Val, planStart uint32, stepIdx int, totalSteps int, keys []Val, keyIdx int, leaf Val, shared bool) (Val, string) {
 	if stepIdx >= totalSteps {
 		RetainVal(&prog.Arena, leaf)
 		return (leaf, "")
@@ -1599,7 +1604,7 @@ func writePlaceRecursive(prog mut Program, vm mut VM, cur Val, planStart uint32,
 			return (UnitVal(), "invalid dereference write")
 		}
 		let targetCell = int(cur.Aux)
-		let (nextInner, err) = writePlaceRecursive(prog, vm, vm.Cells[targetCell], planStart, stepIdx+1, totalSteps, keys, keyIdx, leaf)
+		let (nextInner, err) = writePlaceRecursive(prog, vm, vm.Cells[targetCell], planStart, stepIdx+1, totalSteps, keys, keyIdx, leaf, false)
 		if err != "" { return (UnitVal(), err) }
 		ReleaseVal(&prog.Arena, vm.Cells[targetCell])
 		vm.Cells[targetCell] = nextInner
@@ -1611,7 +1616,7 @@ func writePlaceRecursive(prog mut Program, vm mut VM, cur Val, planStart uint32,
 			return (UnitVal(), "missing record field in assignment")
 		}
 		let child = ReadPackElem(prog.Arena, cur, uint32(fi))
-		let (nextChild, err) = writePlaceRecursive(prog, vm, child, planStart, stepIdx+1, totalSteps, keys, keyIdx, leaf)
+		let (nextChild, err) = writePlaceRecursive(prog, vm, child, planStart, stepIdx+1, totalSteps, keys, keyIdx, leaf, shared)
 		if err != "" { return (UnitVal(), err) }
 		let res = WithRecordFieldCOW(&prog.Arena, cur, uint32(fi), nextChild)
 		ReleaseVal(&prog.Arena, nextChild)
@@ -1625,9 +1630,17 @@ func writePlaceRecursive(prog mut Program, vm mut VM, cur Val, planStart uint32,
 			return (UnitVal(), "runtime error: index out of range [\(idx)] with length \(n)")
 		}
 		let child = ReadSliceElem(prog.Arena, cur, uint32(idx))
-		let (nextChild, err) = writePlaceRecursive(prog, vm, child, planStart, stepIdx+1, totalSteps, keys, keyIdx+1, leaf)
+		let below = shared || prog.Arena.SliceBacks[int(prog.Arena.SliceHeads[int(cur.Aux)].Back)].Refs > uint32(1)
+		let (nextChild, err) = writePlaceRecursive(prog, vm, child, planStart, stepIdx+1, totalSteps, keys, keyIdx+1, leaf, below)
 		if err != "" { return (UnitVal(), err) }
-		let res = WriteSliceElemCOW(&prog.Arena, cur, uint32(idx), nextChild)
+		let res = if shared {
+			let c = CloneSliceVal(&prog.Arena, cur)
+			let w = WriteSliceElemCOW(&prog.Arena, c, uint32(idx), nextChild)
+			ReleaseVal(&prog.Arena, c)
+			w
+		} else {
+			WriteSliceElemCOW(&prog.Arena, cur, uint32(idx), nextChild)
+		}
 		ReleaseVal(&prog.Arena, nextChild)
 		return (res, "")
 	}
@@ -1640,9 +1653,17 @@ func writePlaceRecursive(prog mut Program, vm mut VM, cur Val, planStart uint32,
 			let vt = if int(mu) < prog.Types.Aux.Len() { prog.Types.Aux[int(mu)] } else { TypeVoid }
 			ZeroVal(&prog.Types, &prog.Arena, vt)
 		}
-		let (nextChild, err) = writePlaceRecursive(prog, vm, curChild, planStart, stepIdx+1, totalSteps, keys, keyIdx+1, leaf)
+		let below = shared || prog.Arena.MapBacks[int(prog.Arena.MapHeads[int(cur.Aux)].Back)].Refs > uint32(1)
+		let (nextChild, err) = writePlaceRecursive(prog, vm, curChild, planStart, stepIdx+1, totalSteps, keys, keyIdx+1, leaf, below)
 		if err != "" { return (UnitVal(), err) }
-		let res = MapPutValCOW(&prog.Types, &prog.Arena, cur, kv, nextChild)
+		let res = if shared {
+			let c = CloneMapVal(&prog.Arena, cur)
+			let w = MapPutValCOW(&prog.Types, &prog.Arena, c, kv, nextChild)
+			ReleaseVal(&prog.Arena, c)
+			w
+		} else {
+			MapPutValCOW(&prog.Types, &prog.Arena, cur, kv, nextChild)
+		}
 		ReleaseVal(&prog.Arena, nextChild)
 		return (res, "")
 	}
@@ -2661,6 +2682,10 @@ func execNativeCall(prog mut Program, vm mut VM, id uint32, targs []uint32, args
 		execAtomicNative(prog, vm, id, targs, args, file, node)
 		return
 	}
+	if id == NatScopeInForce {
+		inforceExec(prog, vm, targs, args, file, node)
+		return
+	}
 	if id == NatQueueNew || id == NatQueueNewOpen {
 		nativesQueueNew(prog, vm, id, targs, args, file, node)
 		return
@@ -2675,6 +2700,10 @@ func execNativeCall(prog mut Program, vm mut VM, id uint32, targs []uint32, args
 	}
 	if id >= NatTasksTransform && id <= NatTasksRace {
 		nativesTasksExec(prog, vm, id, targs, args, file, node)
+		return
+	}
+	if id == NatMachinesFiringOn || id == NatMachinesFiringOff {
+		nativesMachinesExec(prog, vm, args)
 		return
 	}
 	// A builder reached through a borrow (strings.WriteByte(&b, c) on a
@@ -3075,6 +3104,10 @@ func vmCtxExec(prog mut Program, vm mut VM, insn Insn) {
 			setVMFault(vm, CtlDefect, ownGapContextPrefix+prog.Arena.Strs[int(insn.B)], insn.File, insn.Node)
 			return
 		}
+		if insn.Aux == uint8(2) {
+			inforceBind(prog, vm, insn.File, insn.Node)
+			return
+		}
 		let v = popVMVal(vm)
 		let pv = derefForRead(prog, *vm, v)
 		if int(pv.Type) < prog.Types.Name.Len() && pv.Type != TypeVoid {
@@ -3089,6 +3122,10 @@ func vmCtxExec(prog mut Program, vm mut VM, insn Insn) {
 		return
 	}
 	if insn.Op == OpCtxPop {
+		if insn.Aux == uint8(2) {
+			inforceUnbind(vm)
+			return
+		}
 		for _ in 0..int(insn.A) {
 			if vm.CtxHead != uint32(0) {
 				vm.CtxHead = vm.CtxEntries[int(vm.CtxHead)-1].Prev

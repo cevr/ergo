@@ -1,0 +1,221 @@
+import compiler/check/bind
+import compiler/check/load
+import compiler/check/types
+import compiler/syntax
+import dense
+import option
+
+// The evaluator's scope.InForce (and the prelude's alias) and `with` over
+// a Context value, as the Go route's natives["prelude.InForce"]
+// (internal/stage0/eval/natives.go) and withExpr: InForce[R]() is the
+// providers in force at the call for each member of the row R, one
+// Context value; `with c { body }` binds them for body as a context
+// literal's entries are bound. A member with no provider in force is not
+// in the value, so a call of it inside the with sees the bindings
+// outside, as on the Go route.
+//
+// A Context value is a slice of pairs: the operation type key (an int)
+// and the provider (the borrow of its cell) the binding held. The with
+// binds a mark entry (key TypeVoid, data inforceMark) first and its
+// pairs after it; its end unbinds down to the mark and the mark itself
+// (OpCtxPop, Aux 2), so the count of pairs need not be known when the
+// with compiles.
+
+// NatScopeInForce implements scope.InForce and the prelude's InForce.
+let NatScopeInForce = uint32(386)
+
+// inforceMark is the data of a with's mark entry.
+let inforceMark = uint64(0x494e46)
+
+// inforceResolve is NatScopeInForce for InForce in scope, the prelude or
+// core (normPkg as ResolveStdNativeID normalizes it), else NatNone.
+func inforceResolve(normPkg string, name string) uint32 {
+	if name == "InForce" && (normPkg == "scope" || normPkg == "" || normPkg == "prelude" || normPkg == "core") {
+		return NatScopeInForce
+	}
+	NatNone
+}
+
+// inforceRowKeys is the operation types of the row r: a row of several is
+// the anonymous union ImportStoreType makes, the empty row TypeVoid, one
+// member itself.
+func inforceRowKeys(tp TypePool, r uint32) []uint32 {
+	if r == TypeVoid || int(r) >= tp.Kind.Len() {
+		return []uint32{}
+	}
+	if tp.Kind[int(r)] == KindUnion && tp.Name[int(r)] == "" {
+		let start = int(tp.Aux[int(r)])
+		let mut out = []uint32{}
+		for i in 0..int(tp.Count[int(r)]) {
+			out = out.Append(tp.FieldType[start+i])
+		}
+		return out
+	}
+	[]uint32{r}
+}
+
+// inforceExec runs InForce[R](): the provider in force for each member of
+// R, one Context value. A call whose R the checker did not resolve is a
+// defect by name, never an empty value.
+func inforceExec(prog mut Program, vm mut VM, targs []uint32, args []Val, file uint32, node uint32) {
+	for a in args {
+		ReleaseVal(&prog.Arena, a)
+	}
+	if targs.Len() == 0 {
+		setVMFault(vm, CtlDefect, ownGapExternPrefix+"scope.InForce without its row type argument", file, node)
+		return
+	}
+	let mut keys = []uint32{}
+	for r in targs {
+		for k in inforceRowKeys(prog.Types, r) {
+			keys = keys.Append(k)
+		}
+	}
+	let mut pairs = []Val{}
+	for k in keys {
+		match vmCtxFind(*vm, prog.Types, vm.CtxHead, k) {
+		case option.Some{Value: op}:
+			pairs = pairs.Append(MakeIntVal(prog.Types, TypeUint32, uint64(k)))
+			pairs = pairs.Append(op)
+		case option.None:
+		}
+	}
+	let t = findPkgTypeByName(prog, "core", "Context", targs)
+	pushVMVal(vm, MakeSliceVal(&prog.Arena, t, pairs, uint32(0)))
+}
+
+// inforceBind runs OpCtxPush Aux 2: it pops a Context value and binds the
+// mark, then each of its pairs, at catch depth depth.
+func inforceBind(prog mut Program, vm mut VM, file uint32, node uint32) {
+	let v = popVMVal(vm)
+	let cv = derefForRead(prog, *vm, v)
+	if cv.Tag != TagSlice {
+		ReleaseVal(&prog.Arena, v)
+		setVMFault(vm, CtlDefect, ownGapContextPrefix+"a Context value the evaluator did not make", file, node)
+		return
+	}
+	let depth = uint32(vm.Catches.Len())
+	vm.vmCtxBind(TypeVoid, Val{Tag: TagUnit, Type: TypeVoid, Aux: uint32(0), Data: inforceMark}, depth)
+	let n = int(ReadSliceLen(prog.Arena, cv))
+	let mut i = 0
+	for i+1 < n {
+		let k = ReadSliceElem(prog.Arena, cv, uint32(i))
+		let op = ReadSliceElem(prog.Arena, cv, uint32(i+1))
+		RetainVal(&prog.Arena, op)
+		vm.vmCtxBind(uint32(k.Data), op, depth)
+		i = i + 2
+	}
+	ReleaseVal(&prog.Arena, v)
+}
+
+// inforceUnbind runs OpCtxPop Aux 2: it unbinds down to the innermost
+// mark, the mark too.
+func inforceUnbind(vm mut VM) {
+	for vm.CtxHead != uint32(0) {
+		let e = vm.CtxEntries[int(vm.CtxHead)-1]
+		vm.CtxHead = e.Prev
+		if e.Key == TypeVoid && e.Val.Tag == TagUnit && e.Val.Data == inforceMark {
+			return
+		}
+	}
+}
+
+// inforceIsContextType is whether t is core's Context[R]: by its name,
+// since an instance of an imported generic type whose package the program
+// does not load (core's interface only) imports under the importing
+// package (ImportStoreType, KInstance). A value of another type named
+// Context reaches inforceBind, a defect by name.
+func inforceIsContextType(prog Program, t uint32) bool {
+	t != TypeVoid && int(t) < prog.Types.Name.Len() && vmCtxBaseName(prog.Types, t) == "Context"
+}
+
+// inforceValueOperands is, for each operand of the with ce, whether it is
+// a Context value (an expression of type Context[R]) rather than an inline
+// context literal.
+func inforceValueOperands(prog mut Program, ctx mut CompileUnitCtx, fb mut FnBuilder, ce syntax.CallExpr) []bool {
+	let tr = parsedAt(ctx, fb.File).Tree
+	let mut out = []bool{}
+	for ai in 0..syntax.Len(ce.Args) {
+		let arg = unparenNode(tr, syntax.Item(tr, ce.Args, ai))
+		let isVal = syntax.KindOf(tr, arg) != syntax.KContextLit && inforceIsContextType(*prog, ResolveExprType(prog, ctx, fb, arg, TypeVoid))
+		out = out.Append(isVal)
+	}
+	out
+}
+
+// inforceEmitUnbinds ends a with whose operands bound counts[i] literal
+// entries each (-1: a Context value): one OpCtxPop of their sum when no
+// operand is a Context value, else one per operand, the last first.
+func inforceEmitUnbinds(prog mut Program, fb FnBuilder, counts []int, id dense.ID[syntax.Node]) {
+	let mut sum = 0
+	let mut vals = false
+	for c in counts {
+		if c < 0 {
+			vals = true
+		} else {
+			sum = sum + c
+		}
+	}
+	if !vals {
+		EmitOp(prog, OpCtxPop, uint8(0), uint32(sum), uint32(0), uint32(0), fb.File, id)
+		return
+	}
+	let mut i = counts.Len()
+	for i > 0 {
+		i = i - 1
+		if counts[i] < 0 {
+			EmitOp(prog, OpCtxPop, uint8(2), uint32(0), uint32(0), uint32(0), fb.File, id)
+		} else if counts[i] > 0 {
+			EmitOp(prog, OpCtxPop, uint8(0), uint32(counts[i]), uint32(0), uint32(0), fb.File, id)
+		}
+	}
+}
+
+// inforceLawSrc is a program over compileStmtWithSrc's Num and Tag that
+// captures Context values at two depths (a context literal, an inner
+// literal) and binds them under other bindings: a with over
+// a value inside a literal inside a value, an early return out of a with
+// over a value, and a value beside a literal in either order. Its test
+// asserts what the Go route answers (internal/stage0/eval natives.go
+// InForce, withExpr).
+func inforceLawSrc(x int, y int, z int, early bool, litLast bool) string {
+	let pair = if litLast { "c2, context { Num: fixed{n: \(z)} }" } else { "context { Num: fixed{n: \(z)} }, c2" }
+	let want = "\(x),\(y),\(if early { y + 1000 } else { y }),\(x),\(if litLast { z } else { y })b,\(x);\(y)b"
+	compileStmtWithSrc + "func capN() Context[Num] needs Num { InForce[Num]() }\n\nfunc through(c Context[Num], early bool) int needs Num {\n\twith c {\n\t\tif early {\n\t\t\treturn Num.Get() + 1000\n\t\t}\n\t\tNum.Get()\n\t}\n}\n\ntest T {\n\tlet r = with context { Num: fixed{n: \(x)}, Tag: named{s: \"a\"} } {\n\t\tlet c1 = capN()\n\t\twith context { Num: fixed{n: \(y)}, Tag: named{s: \"b\"} } {\n\t\t\tlet c2 = capN()\n\t\t\tlet in1 = with c1 {\n\t\t\t\tlet a = Num.Get()\n\t\t\t\tlet b = with context { Num: fixed{n: \(z)} } {\n\t\t\t\t\twith c2 { Num.Get() }\n\t\t\t\t}\n\t\t\t\tlet d = through(c2, \(early))\n\t\t\t\tlet e = Num.Get()\n\t\t\t\tlet f = with " + pair + " { \"\\(Num.Get())\" + Tag.Name() }\n\t\t\t\tlet g = Num.Get()\n\t\t\t\t\"\\(a),\\(b),\\(d),\\(e),\\(f),\\(g)\"\n\t\t\t}\n\t\t\tin1 + \";\\(Num.Get())\" + Tag.Name()\n\t\t}\n\t}\n\tassert r == \"" + want + "\"\n}\n"
+}
+
+// InForceCapturesAndWithRebinds: InForce[R]() holds the providers in
+// force for R where it is called, and a with over that value binds them
+// for its block, innermost, under any other binding, and its end (or a
+// return out of it) gives back the bindings outside it, as on the Go
+// route (wf10 EVAL-RUNS-SCOPE-INFORCE-AND-WITH-OVER-A-CONTEXT-VALUE:
+// std/testing's Faulty laws stopped at "no native for extern
+// scope.InForce"). Mutants: eval-inforce-unbind-stops-short-of-the-mark,
+// eval-inforce-with-binds-nothing, eval-inforce-unbinds-as-one-sum.
+law InForceCapturesAndWithRebinds(a uint8, b uint8, c uint8, shape uint8) {
+	let src = inforceLawSrc(int(a)%50+1, int(b)%50+100, int(c)%50+200, (shape&uint8(1)) != uint8(0), (shape&uint8(2)) != uint8(0))
+	inforcePasses(src)
+}
+
+// inforcePasses is whether the one test of main, src, passes over a
+// prelude of Context[R] and the extern InForce, std's (prelude.ergo).
+func inforcePasses(src string) bool {
+	let preludeSrc = "type Context[R] {}\n\nextern go github.com/cevr/ergo/runtime/v1.InForce func InForce[R]() Context[R] needs R\n"
+	let prelude = load.Unit{
+		Tab:   load.TablesOf("", "@pkg prelude prelude 1\n"),
+		Files: []bind.File{bind.File{Name: "prelude.ergo", Parsed: syntax.Parse(preludeSrc)}},
+		Paths: []string{"prelude.ergo"},
+		Path:  "prelude",
+		Dir:   "prelude",
+	}
+	let (ext, foreign) = load.Prelude(load.LoadAll([]load.Unit{prelude}, []types.Iface{}, 1))
+	let main = load.Unit{
+		Tab:   load.Tables{..load.TablesOf("", "@pkg main main 1\n"), Ext: ext, Foreign: foreign},
+		Files: []bind.File{bind.File{Name: "main.ergo", Parsed: syntax.Parse(src)}},
+		Paths: []string{"main.ergo"},
+		Path:  "main",
+		Dir:   ".",
+	}
+	let (rpt, errs) = EvalAndRunLoad(load.LoadAll([]load.Unit{prelude, main}, []types.Iface{}, 1), DefaultBudget())
+	errs.Len() == 0 && rpt.Outcomes.Len() == 1 && rpt.Outcomes[0].Status == StatusPassed
+}

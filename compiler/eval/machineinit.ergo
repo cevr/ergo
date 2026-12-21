@@ -1,0 +1,266 @@
+import compiler/check/bind
+import compiler/check/load
+import compiler/check/types
+import compiler/syntax
+import dense
+import option
+import strings
+
+// A machine's initial value is computed in the package that declares it,
+// once, as the Go route does (internal/stage0/eval/machine.go initMachines:
+// "as the test build's initializer does", lower/decls.go initFunc): each
+// non-generic machine whose initial clause is a value gets a global of its
+// declaring package, named "machine <Name>" (a space no let can hold), whose
+// init function compiles the clause in that package's own unit against the
+// machine's state type. Every package that reads the machine's Initial,
+// its own or another, loads that global (compileMachineInitial), so the
+// clause runs once per run, at the first read (ensureGlobalInit), and the
+// law's own package computes its machines with its lets (initAllGlobals),
+// before the law runs.
+
+// machineinitPrefix starts the name of a machine's initial global.
+let machineinitPrefix = "machine "
+
+// machineinitRegister adds, for each non-generic machine of ctx's package
+// whose initial clause names no function of the package (a value, not an
+// InputMachine's start), an init function and its global, after the
+// package's lets: machineinitCompile compiles its body.
+func machineinitRegister(prog mut Program, ctx mut CompileUnitCtx) {
+	for f in 0..ctx.K.Parsed.Len() {
+		let p = ctx.K.Parsed[f]
+		if p.Failed {
+			continue
+		}
+		for dc in syntax.TopDecls(p) {
+			if syntax.KindOf(p.Tree, dc) != syntax.KTypeDecl {
+				continue
+			}
+			let td = syntax.TypeDeclOf(p.Tree, dc)
+			match dense.Unpack(td.TypeParams) {
+			case option.Some:
+				// A generic machine's initial value is built per instance
+				// where it is converted (compileMachineInitial), as the Go
+				// route computes it at its first conversion.
+				continue
+			case option.None:
+			}
+			let spec = match dense.Unpack(td.Spec) {
+			case option.Some{Value: s}:
+				s
+			case option.None:
+				continue
+			}
+			if syntax.KindOf(p.Tree, spec) != syntax.KMachineType {
+				continue
+			}
+			let mt = syntax.MachineTypeOf(p.Tree, spec)
+			let v = match machineClause(p, mt.Members, "initial") {
+			case option.Some{Value: c}:
+				c
+			case option.None:
+				continue
+			}
+			if machineClauseFn(*prog, ctx.PkgIdx, p, v) >= 0 {
+				continue
+			}
+			let name = syntax.NameText(p, td.Name)
+			let tk = types.Resolve(&ctx.TypeCtx.S, envAt(ctx, p, []string{}), mt.State)
+			let st = ImportStoreType(prog, &ctx.TypeCtx, tk, []uint32{})
+			let (fname, ln, cl) = resolveDeclSite(*prog, ctx.PkgIdx, uint32(f), p, dc)
+			let initFn = uint32(prog.Fns.Len())
+			prog.Fns = prog.Fns.Append(FnMeta{
+				Name:       machineinitPrefix + name,
+				Pkg:        ctx.PkgIdx,
+				Kind:       FnKindInit,
+				TypeIdx:    TypeVoid,
+				ParamCount: uint32(0),
+				ParamStart: uint32(0),
+				CapCount:   uint32(0),
+				SlotCount:  uint32(0),
+				CodeStart:  uint32(0),
+				CodeLen:    uint32(0),
+				FailsType:  TypeVoid,
+				ReturnType: st,
+				File:       uint32(f),
+				Node:       uint32(dense.Index(dc)),
+				Line:       ln,
+				Col:        cl,
+				FileName:   fname,
+				IsNative:   false,
+				NativeID:   NatNone,
+				IsMethod:   false,
+				RecvName:   "",
+				IsEqLaw:    false,
+				GuardNode:  uint32(0),
+				HasGuard:   false,
+				HasParams:  false,
+			})
+			let gi = uint32(prog.Globals.Len())
+			prog.Globals = prog.Globals.Append(GlobalMeta{
+				Pkg:      ctx.PkgIdx,
+				Name:     machineinitPrefix + name,
+				TypeIdx:  st,
+				InitFn:   initFn,
+				Slot:     gi,
+				DefPNode: uint32(0),
+			})
+		}
+	}
+}
+
+// machineinitCompile compiles the init function of each machine global of
+// ctx's package (machineinitRegister): the initial clause, in the
+// declaring package's unit, against the state type, stored in its global.
+func machineinitCompile(prog mut Program, ctx mut CompileUnitCtx) {
+	for gi in 0..prog.Globals.Len() {
+		let g = prog.Globals[gi]
+		if g.Pkg != ctx.PkgIdx || !strings.HasPrefix(g.Name, machineinitPrefix) {
+			continue
+		}
+		let fm = prog.Fns[int(g.InitFn)]
+		let p = ctx.K.Parsed[int(fm.File)]
+		let dc = syntax.NodeAt(p.Tree, int(fm.Node))
+		let spec = match dense.Unpack(syntax.TypeDeclOf(p.Tree, dc).Spec) {
+		case option.Some{Value: s}:
+			s
+		case option.None:
+			continue
+		}
+		let v = match machineClause(p, syntax.MachineTypeOf(p.Tree, spec).Members, "initial") {
+		case option.Some{Value: c}:
+			c
+		case option.None:
+			continue
+		}
+		let startPC = CurrentPC(*prog)
+		prog.Fns[int(g.InitFn)].CodeStart = startPC
+		let mut fb = newBuilder(ctx.PkgIdx, fm.File, g.InitFn, TypeVoid, g.TypeIdx, []string{}, []uint32{}, false)
+		CompileExprNode(prog, ctx, &fb, v, g.TypeIdx, false)
+		EmitOp(prog, OpStoreGlobal, uint8(0), uint32(gi), uint32(0), uint32(0), fm.File, v)
+		EmitOp(prog, OpReturn, uint8(0), uint32(0), uint32(0), uint32(0), fm.File, v)
+		prog.Fns[int(g.InitFn)].CodeLen = CurrentPC(*prog) - startPC
+		prog.Fns[int(g.InitFn)].SlotCount = fb.SlotCount
+	}
+}
+
+// machineinitGlobal is the global that holds the initial value of the
+// machine name of package pkg, -1 when it has none (a generic machine, an
+// InputMachine).
+func machineinitGlobal(prog Program, pkg uint32, name string) int {
+	let want = machineinitPrefix + name
+	for gi, g in prog.Globals {
+		if g.Pkg == pkg && g.Name == want {
+			return gi
+		}
+	}
+	-1
+}
+
+// machineinitGlobalOf is machineinitGlobal of the machine md of package pkg.
+func machineinitGlobalOf(prog Program, pkg uint32, md machineDecl) int {
+	let p = prog.FileParsed[int(pkg)][md.File]
+	for dc in syntax.TopDecls(p) {
+		if syntax.KindOf(p.Tree, dc) != syntax.KTypeDecl {
+			continue
+		}
+		let td = syntax.TypeDeclOf(p.Tree, dc)
+		match dense.Unpack(td.Spec) {
+		case option.Some{Value: s}:
+			if s == md.Spec {
+				return machineinitGlobal(prog, pkg, syntax.NameText(p, td.Name))
+			}
+		case option.None:
+		}
+	}
+	-1
+}
+
+// MachineInitialIsTheDeclaringPackages: a machine's initial value read
+// from another package is the value its declaring package computes, the
+// value the same machine declared in the reading package gives and the
+// value the clause states, for each drawn initial clause: a bare variant,
+// a variant with a computed payload, a record literal with a computed
+// field, a call of a function of the declaring package that reads a
+// package let declared after the machine, a literal that reads that let,
+// and a clause that defects (the read defects). Form 6: read from two
+// packages in one run, the clause runs once: the work two reads add over
+// one (the VM's step counter) does not grow with the clause's work.
+// Mutants: eval-machine-initial-reads-the-bare-variant-again.
+law MachineInitialIsTheDeclaringPackages(form uint8, n int) {
+	let k = if n < 0 { 0 - (n % 1000) } else { n % 1000 }
+	let f = int(form) % 7
+	if f == 6 {
+		return machineinitOnce(k % 20)
+	}
+	let v = if f < 2 { "ValS" } else { "ValC" }
+	let local = if f == 5 { "" } else { machineinitBody(f, k, "L") + "\nfunc local() int { " + v + "(initialOf(L)) }\n" }
+	let main = "import lib\n" + machineinitOf + "\nfunc read() int { lib." + v + "(initialOf(lib.M)) }\n" + local
+	let mut prog = machineinitCompileUnits(machineinitBody(f, k, "M"), "", main)
+	let at = uint32(PackageIndex(prog, "main"))
+	let read = EvalEntryFn(&prog, at, "read", DefaultBudget())
+	if f == 5 {
+		return read.Status == StatusDefect
+	}
+	let m = k % 20
+	let want = []int{0 - 1, k + 1, k * 2, k*3 + m*(m-1)/2, k*3 + k}[f]
+	let same = EvalEntryFn(&prog, at, "local", DefaultBudget())
+	read.Status == StatusPassed && read.ValueText == "\(want)" && same.Status == StatusPassed && same.ValueText == read.ValueText
+}
+
+// machineinitBody is a package declaring machine mn whose initial clause
+// is form f drawn k, the package let Base after it.
+func machineinitBody(f int, k int, mn string) string {
+	let clause = []string{"Idle", "Busy{N: \(k) + 1}", "Count{Value: \(k) * 2}", "Make(\(k % 20))", "Count{Value: Base + \(k)}", "Count{Value: \(k) / Zero()}"}[f]
+	let st = if f < 2 { "St" } else { "Count" }
+	"type Idle {}\n\ntype Busy { N int }\n\ntype St = Idle | Busy\n\ntype Count { Value int }\n\ntype Up {}\n\ntype Ev = Up\n\nfunc StepS(s St, e Ev) Decision[St, int] { Stay[St]{Next: s} }\n\nfunc StepC(c Count, e Ev) Decision[Count, int] { Stay[Count]{Next: c} }\n\nfunc ValS(s St) int {\n\tmatch s {\n\tcase Idle:\n\t\t0 - 1\n\tcase Busy{N: n}:\n\t\tn\n\t}\n}\n\nfunc ValC(c Count) int { c.Value }\n\nfunc Zero() int { 0 }\n\nfunc Make(x int) Count {\n\tlet mut s = Base\n\tfor i in 0..x {\n\t\ts = s + i\n\t}\n\tCount{Value: s}\n}\n\ntype " + mn + " machine[" + st + ", Ev] {\n\tinitial: " + clause + ",\n\tstep:    Step" + st[0:1] + ",\n}\n\nlet Base = \(k) * 3\n"
+}
+
+// machineinitOf is the generic reader of a machine value's Initial.
+let machineinitOf = "\nfunc initialOf[S, E, O, F, R, W](m Machine[S, E, O, F, R, W]) S { m.Initial }\n"
+
+// machineinitOnce is whether a read of lib's machine from package mid and
+// from main adds the same steps over main's one read for a clause Make(w)
+// and Make(w + 5): the clause runs once, whichever package reads it.
+func machineinitOnce(w int) bool {
+	let mid = "import lib\n" + machineinitOf + "\nfunc Read() int { lib.ValC(initialOf(lib.M)) }\n\nfunc ReadN() int { lib.ValC(initialOf(lib.N)) }\n"
+	let main = "import lib\nimport mid\n" + machineinitOf + "\nfunc once() int { lib.ValC(initialOf(lib.M)) }\n\nfunc twice() int { mid.Read() + lib.ValC(initialOf(lib.M)) }\n\nfunc onceN() int { lib.ValC(initialOf(lib.N)) }\n\nfunc twiceN() int { mid.ReadN() + lib.ValC(initialOf(lib.N)) }\n"
+	let lib = machineinitBody(3, w, "M") + "\ntype N machine[Count, Ev] {\n\tinitial: Make(\(w + 5)),\n\tstep:    StepC,\n}\n"
+	let mut prog = machineinitCompileUnits(lib, mid, main)
+	let at = uint32(PackageIndex(prog, "main"))
+	let outs = []Outcome{EvalEntryFn(&prog, at, "once", DefaultBudget()), EvalEntryFn(&prog, at, "twice", DefaultBudget()), EvalEntryFn(&prog, at, "onceN", DefaultBudget()), EvalEntryFn(&prog, at, "twiceN", DefaultBudget())}
+	for o in outs {
+		if o.Status != StatusPassed {
+			return false
+		}
+	}
+	outs[1].Steps-outs[0].Steps == outs[3].Steps-outs[2].Steps
+}
+
+// machineinitCompileUnits compiles the prelude, lib, mid (when not "") and
+// main.
+func machineinitCompileUnits(lib string, mid string, main string) Program {
+	let prelude = load.Unit{
+		Tab:   load.TablesOf("", "@pkg prelude prelude 1\n"),
+		Files: []bind.File{bind.File{Name: "prelude.ergo", Parsed: syntax.Parse(machineLawPrelude)}},
+		Paths: []string{"prelude.ergo"},
+		Path:  "prelude",
+		Dir:   "prelude",
+	}
+	let (ext, foreign) = load.Prelude(load.LoadAll([]load.Unit{prelude}, []types.Iface{}, 1))
+	let unit = func(path string, src string) load.Unit {
+		load.Unit{
+			Tab:   load.Tables{Ext: ext, Foreign: foreign, PkgName: path, PkgPath: path},
+			Files: []bind.File{bind.File{Name: path + ".ergo", Parsed: syntax.Parse(src)}},
+			Paths: []string{path + ".ergo"},
+			Path:  path,
+			Dir:   path,
+		}
+	}
+	let mut units = []load.Unit{prelude, unit("lib", lib)}
+	if mid != "" {
+		units = units.Append(unit("mid", mid))
+	}
+	units = units.Append(unit("main", main))
+	let (prog, _) = CompileProgram(load.LoadAll(units, []types.Iface{}, 1))
+	prog
+}

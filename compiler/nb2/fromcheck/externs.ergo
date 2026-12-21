@@ -723,19 +723,29 @@ func externFunc(pb mut Pb, pkg int, fn int, targs []int) mir.Func fails Refused 
 	}
 	let mut unwrap = []bool{}
 	let mut unwrapAny = false
+	let mut adapt = []bool{}
 	let mut paramMut = []bool{}
 	let fops = store.OperandsOf(rd.S, rd.K.Fns[fi].Sig)
 	for i in 0..n {
 		let mut u = false
+		let mut a = false
 		if !sameLayout(pb, ps[i], locals[i]) {
 			if isErgoHandle(pb, locals[i]) && sameLayout(pb, ps[i], pb.tab.Types[locals[i]].Elem) {
 				u = true
 				unwrapAny = true
+			} else if externsAdapts(pb, locals[i], ps[i]) {
+				// A function value whose signature names an Ergo handle
+				// where the row's names its type (http.IntoFile's fetch
+				// takes a BodyFile, nativeIntoFile's a bodyFileBody): the
+				// row function gets an adapter (externsAdapted).
+				a = true
+				unwrapAny = true
 			} else {
-				return refuse("extern: \(target) argument \(i) is \(pb.tab.Types[locals[i]].Name), \(pb.paths[at]).\(name) takes \(pb.tab.Types[ps[i]].Name)")
+				return refuse("extern: \(target) argument \(i) is \(externsShown(pb, locals[i])), \(pb.paths[at]).\(name) takes \(externsShown(pb, ps[i]))")
 			}
 		}
 		unwrap = unwrap.Append(u)
+		adapt = adapt.Append(a)
 		paramMut = paramMut.Append(store.KindOfType(rd.S, fops[i]) == store.KPointer)
 	}
 	let wrapRes = isErgoHandle(pb, result) && !sameLayout(pb, rt, result) && sameLayout(pb, rt, pb.tab.Types[result].Elem)
@@ -769,6 +779,8 @@ func externFunc(pb mut Pb, pkg int, fn int, targs []int) mir.Func fails Refused 
 				let st = newLocal(&fb, pb.tab.Types[locals[i]].Elem)
 				emit(&fb, mir.Ins{..ins(mir.OExt, st, -1, -1, -1), Xs: []int{args[i]}, S: "ergo_ref_get"})
 				callArgs = callArgs.Append(st)
+			} else if adapt[i] {
+				callArgs = callArgs.Append(try externsAdapted(pb, &fb, f.Decl, args[i], ps[i], try externsAdaptCaps(pb, at, fops[i], rargs)))
 			} else {
 				callArgs = callArgs.Append(args[i])
 			}
@@ -805,6 +817,227 @@ func externFunc(pb mut Pb, pkg int, fn int, targs []int) mir.Func fails Refused 
 	let mut code = []mir.Ins{mir.Ins{..ins(mir.OCall, n, r, -1, -1), Xs: args}}
 	code = code.Append(ins(mir.ORet, -1, if result == mir.TUnit { -1 } else { n }, -1, -1))
 	mir.Func{..mir.NewFunc(name0, n, locals, result, failset, code, 0), MutArgs: muts, Pos: pos}
+}
+
+// externsAdapts is whether a function value of the extern's parameter type
+// from passes for the row function's parameter type to through an adapter
+// (externsAdapted): both function types of as many parameters, each
+// parameter and the result the same layout, or an Ergo handle on from's
+// side of to's type there (the rule an extern's own argument and result
+// follow), and every failure of from one of to's.
+func externsAdapts(pb mut Pb, from int, to int) bool {
+	let a = pb.tab.Types[from]
+	let b = pb.tab.Types[to]
+	if a.Kind != mir.KFunc || b.Kind != mir.KFunc || a.Params.Len() != b.Params.Len() {
+		return false
+	}
+	for j, p in a.Params {
+		if !externsPassesAs(pb, p, b.Params[j]) {
+			return false
+		}
+	}
+	if !externsPassesAs(pb, a.Elem, b.Elem) {
+		return false
+	}
+	for f in a.Variants {
+		if !slices.Contains(b.Variants, f) {
+			return false
+		}
+	}
+	true
+}
+
+// externsPassesAs is whether the extern's side type a stands for the row's
+// type b: the same layout, or an Ergo handle of b.
+func externsPassesAs(pb mut Pb, a int, b int) bool {
+	sameLayout(pb, b, a) || (isErgoHandle(pb, a) && sameLayout(pb, b, pb.tab.Types[a].Elem))
+}
+
+// externsShown is type t as a refusal names it: a function type with its
+// parameter, result and failure types, so two that part show where.
+func externsShown(pb mut Pb, t int) string {
+	let ty = pb.tab.Types[t]
+	if ty.Kind != mir.KFunc {
+		return mir.ShownName(ty, "")
+	}
+	let mut ps = []string{}
+	for p in ty.Params {
+		ps = ps.Append(externsShown(pb, p))
+	}
+	let mut fs = []string{}
+	for f in ty.Variants {
+		fs = fs.Append(externsShown(pb, f))
+	}
+	"func(" + strings.Join(ps, ", ") + ")" + (if ty.Elem == mir.TUnit { "" } else { " " + externsShown(pb, ty.Elem) }) + (if fs.Len() == 0 { "" } else { " fails " + strings.Join(fs, " | ") })
+}
+
+// externsAdaptCaps is the type of each capability the row function passes
+// after the arguments when it calls a value of its parameter type t (of
+// package at's pool, its type parameters standing for rargs), in capArgs'
+// order: a bound row variable's bundle, or the capability's own type.
+func externsAdaptCaps(pb mut Pb, at int, t dense.ID[store.TKey], rargs []int) []int fails Refused {
+	let d = try typedAt(pb, at)
+	let s = d.S
+	let sg = try sigOf(s, d.K, t)
+	let ops = store.OperandsOf(s, sg)
+	let row = ops[ops.Len()-1]
+	let mut ts = []int{}
+	if store.KindOfType(s, row) != store.KRow {
+		return ts
+	}
+	for m in rowMembers(pb, at, s, row) {
+		if wiredBound(s, m, []dense.ID[store.TKey]{}, rargs) {
+			continue
+		}
+		let b = bundleType(pb, s, m, rargs)
+		ts = ts.Append(if b >= 0 { b } else { try capType(pb, try capOfIn(pb, at, m, rargs)) })
+	}
+	ts
+}
+
+// externsAdapted is the extern's function argument v as a value of the row
+// function's parameter type to: a closure over v taking what the row
+// function passes (to's parameters, then the capabilities caps), which
+// wraps each argument v takes as an Ergo handle into that handle, as the
+// extern's own handle result is wrapped, passes the rest and the
+// capabilities on as they are, calls v, and unwraps a handle result into
+// the row's type. On the Go route the runtime's function receives the Go
+// closure and calls it with its own handle value; here the row function
+// calls the caller's function with the handle it made.
+func externsAdapted(pb mut Pb, fb mut Fb, n dense.ID[syntax.Node], v int, to int, caps []int) int fails Refused {
+	let from = fb.locals[v]
+	let ft = pb.tab.Types[from]
+	let tt = pb.tab.Types[to]
+	let mut key = "nb2.handleadapt[" + ft.Key + ";" + tt.Key + ";"
+	for c in caps {
+		key = key + pb.tab.Types[c].Key + ","
+	}
+	key = key + "]"
+	let fi = match pb.byKey.Get(key) {
+	case option.Some as i:
+		i.Value
+	case option.None:
+		let np = 1 + tt.Params.Len() + caps.Len()
+		let mut af = try newFb(pb, fb.pkg, fb.file, []int{}, np)
+		af.pos = fb.pos
+		let f = newLocal(&af, from)
+		let mut xs = []int{}
+		for p in tt.Params {
+			xs = xs.Append(newLocal(&af, p))
+		}
+		let mut cs = []int{}
+		for c in caps {
+			cs = cs.Append(newLocal(&af, c))
+		}
+		let mut ys = []int{}
+		for j, p in ft.Params {
+			if sameLayout(pb, tt.Params[j], p) {
+				ys = ys.Append(xs[j])
+				continue
+			}
+			let desc = newLocal(&af, mir.TInt)
+			emit(&af, mir.Ins{..ins(mir.OTypeDesc, desc, -1, -1, -1), K: pb.tab.Types[p].Elem})
+			let h = newLocal(&af, p)
+			emit(&af, mir.Ins{..ins(mir.OExt, h, -1, -1, -1), Xs: []int{desc, xs[j]}, S: "ergo_ref_new"})
+			ys = ys.Append(h)
+		}
+		af.result = tt.Elem
+		af.failset = tt.Variants
+		let d = newLocal(&af, ft.Elem)
+		try fallibleCall(pb, &af, n, mir.Ins{..ins(mir.OCallClo, d, f, -1, -1), Xs: ys.Concat(cs)}, ft.Variants, 0)
+		let mut r = d
+		if !sameLayout(pb, tt.Elem, ft.Elem) {
+			r = newLocal(&af, tt.Elem)
+			emit(&af, mir.Ins{..ins(mir.OExt, r, -1, -1, -1), Xs: []int{d}, S: "ergo_ref_get"})
+		}
+		emit(&af, ins(mir.ORet, -1, if tt.Elem == mir.TUnit { -1 } else { r }, -1, -1))
+		let mut muts = []bool{}
+		for _ in 0..np {
+			muts = muts.Append(false)
+		}
+		let i = pb.funcs.Len()
+		pb.funcs = pb.funcs.Append(mir.Func{..mir.NewFunc(key, np, af.locals, tt.Elem, tt.Variants, af.code, af.labels), MutArgs: muts, Pos: af.pos})
+		pb.keys = pb.keys.Append(key)
+		pb.byKey = pb.byKey.Put(key, i)
+		i
+	}
+	let a = newLocal(fb, to)
+	emit(fb, mir.Ins{..ins(mir.OClosure, a, fi, -1, -1), Xs: []int{v}})
+	a
+}
+
+// externsAdaptStd is the ext package of ExternFunctionArgumentTakesTheRowsHandle:
+// an extern type H whose row type is hb, and an extern With whose
+// function argument takes an H (first or second: first), returns an H or
+// an int (hres), fails Miss or not (fallible), is own or not (own) and needs
+// a row variable R or nothing (capped), bound to the row function withBody,
+// which takes the same function over hb and calls it with hb{n: k}. bad:
+// withBody's function takes a string where With's takes an int.
+func externsAdaptStd(first bool, hres bool, fallible bool, own bool, capped bool, bad bool) string {
+	let tp = if capped { "[R]" } else { "" }
+	let ft = if fallible { " fails Miss" } else { "" }
+	let nr = if capped { " needs R" } else { "" }
+	let o = if own { "own " } else { "" }
+	let j = if bad { "j string" } else { "j int" }
+	let (ep, rp) = if first { ("h H, j int", "h hb, " + j) } else { ("j int, h H", j + ", h hb") }
+	let jarg = if bad { "\"x\"" } else { "k * 2" }
+	let call = if first { "use(hb{n: k}, " + jarg + ")" } else { "use(" + jarg + ", hb{n: k})" }
+	let tr = if fallible { "try " } else { "" }
+	let sum = if hres { "r.n + 1" } else { "r + 1" }
+	"extern go example.com/ext.H type H {\n\truntimeOnly(),\n\tGet() int,\n}\n\ntype Miss { N int }\n\ntype hb { n int }\n\nfunc get(h hb) int { h.n }\n\nextern go example.com/ext.With func With" + tp + "(k int, use " + o + "func(" + ep + ") " + (if hres { "H" } else { "int" }) + ft + nr + ") int" + ft + nr + "\n\nfunc withBody" + tp + "(k int, use " + o + "func(" + rp + ") " + (if hres { "hb" } else { "int" }) + ft + nr + ") int" + ft + nr + " {\n\tlet r = " + tr + call + "\n\t" + sum + "\n}\n"
+}
+
+// externsAdaptCaller is the program that calls ext.With(k, …) with a
+// function that reads the handle it is given, fails Miss{N: j} on a
+// negative one (fallible), adds the capability Base's 1000 (capped, bound by
+// a with-context), and returns the handle (hres) or 10 times its value
+// plus j.
+func externsAdaptCaller(k int, first bool, hres bool, fallible bool, capped bool) string {
+	let ps = if first { "h ext.H, j int" } else { "j int, h ext.H" }
+	let guard = if fallible { "\t\tif h.Get() < 0 {\n\t\t\treturn ext.Miss{N: j}\n\t\t}\n" } else { "" }
+	let base = if capped { " + Base.Of()" } else { "" }
+	let body = if hres { "\t\th\n" } else { "\t\th.Get()*10 + j" + base + "\n" }
+	let fnText = "func(" + ps + ") " + (if hres { "ext.H" } else { "int" }) + " {\n" + guard + body + "\t}"
+	let catchText = if fallible { " catch {\n\tcase ext.Miss as e:\n\t\te.N - 1000\n\t}" } else { "" }
+	let call = "ext.With(\(k), " + fnText + ")" + catchText
+	let head = "import ext\n\ntype Base {\n\tOf() int,\n}\n\ntype B { v int } implements Base\n\nfunc Of(b B) int { b.v }\n\n"
+	if capped {
+		return head + "func Main(argc int) string {\n\twith context { Base: B{v: 1000} } {\n\t\tlet v = " + call + "\n\t\t\"\\(v)\"\n\t}\n}\n"
+	}
+	head + "func Main(argc int) string {\n\tlet v = " + call + "\n\t\"\\(v)\"\n}\n"
+}
+
+let externsAdaptRows = "example.com/ext.H\text\thb\nexample.com/ext.With\text\twithBody\n"
+
+// ExternFunctionArgumentTakesTheRowsHandle: an extern whose function
+// argument's signature names an Ergo handle where its row function's
+// names the row's type (http.IntoFile's fetch over a BodyFile against
+// nativeIntoFile's over a bodyFileBody; http.serve's handle over an
+// Exchange) is bound: the caller's function reads the handle the row
+// function made (h.Get() is k), its handle result reaches the row
+// function as the row's type, its failure is the extern's, and its
+// capabilities pass through, as the Go route's runtime function calls the
+// Go closure with its own handle. A function whose signature parts
+// elsewhere (a string for an int) is refused by a message naming both
+// function types in full.
+//
+// Kills mutants 'fromcheck-extern-func-arg-handle-not-wrapped' (the
+// adapter passes the row's value where the caller's function takes the
+// handle) and 'fromcheck-extern-func-arg-other-param-bound' (a function
+// argument that differs in a non-handle parameter is bound).
+law ExternFunctionArgumentTakesTheRowsHandle(shape int, k0 int) {
+	let s = ((shape % 32) + 32) % 32
+	let first = s%2 == 1
+	let hres = (s/2)%2 == 1
+	let fallible = (s/4)%2 == 1
+	let own = (s/8)%2 == 1
+	let capped = (s/16)%2 == 1
+	let k = k0 % 1000
+	let got = handlesTypeRun(externsAdaptStd(first, hres, fallible, own, capped, false), externsAdaptRows, externsAdaptCaller(k, first, hres, fallible, capped))
+	let want = if fallible && k < 0 { 2*k - 1000 } else if hres { k + 1 } else { 12*k + 1 + (if capped { 1000 } else { 0 }) }
+	assert got == "\(want)"
+	let bad = handlesTypeRun(externsAdaptStd(first, hres, fallible, own, capped, true), externsAdaptRows, externsAdaptCaller(k, first, hres, fallible, capped))
+	strings.HasPrefix(bad, "refused: extern: example.com/ext.With argument 1 is func(") && strings.Contains(bad, "string") && strings.Contains(bad, "takes func(")
 }
 
 // externCaps is the type of each capability an extern of package pkg

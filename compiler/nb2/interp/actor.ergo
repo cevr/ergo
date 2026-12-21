@@ -119,6 +119,7 @@ func actorCell(m mut Machine, h V, name string) int fails Defect {
 	// A runner whose step died ended the actor Defected (AR-5's exit).
 	let t = actorN(m, c, actorKRunner) - 1
 	if t >= 0 && t < m.cells.Len() && m.cells[t].N == tasksStatusDefect && actorN(m, c, actorKPhase) != actorEnded {
+		try actorLeaveDied(m, c, t)
 		try actorExitDied(m, c, t)
 	}
 	c
@@ -271,6 +272,7 @@ func actorExtern(m mut Machine, name string, args []V) V fails Defect {
 	if actorExitOwns(name) {
 		return try actorExitExtern(m, c, phase, name, args)
 	}
+	if actorLeaveOwns(name) { return try actorLeaveExtern(m, c, name, args) }
 	if actorChangesOwns(name) {
 		return try actorChangesExtern(m, c, name, args)
 	}
@@ -347,15 +349,22 @@ func actorEnd(m mut Machine, c int) {
 // above: a runner fiber whose body (actorLoopFunc, the loop the C
 // runtime runs) takes each signal, calls the turn on (box of the state,
 // box of the signal), and does what its decision says (actorCloTurned);
-// at a Stop or a drained queue it runs the turn's end probe (message 0),
-// then the end's OnEnd actions, then the end. A box is V{N: 1, Xs: [v]}
-// (never 0, the null word).
+// at every end (a Done, a failed step's end, a Stop, a drained queue) it
+// runs the turn's end probe (message 0), which runs the open entry's exit
+// action, then the end's OnEnd actions, then the end. A refusal (kind 7)
+// ends the run refused (actorCloRefusal). A box is V{N: 1, Xs: [v]}
+// (never 0, the null word); the turn's state box holds its actor's
+// handle second (actorCloStateBox).
 //
 //   ergo_actor_m_turn_arg(h) (S box, E box)  the taken signal's turn
 //   ergo_actor_m_turned(h, out) int          0 go on, 1 the end, 2 ended
 //   ergo_actor_m_failed(h, failure) int      0 go on (an Ask's), 1 the end
 //   ergo_actor_m_probe_arg(h) (S box, 0)     the end probe's turn
 //   ergo_actor_m_probed(h, out) int          0 the end, 2 ended (refused)
+//   ergo_actor_clo_owner(S box) h            the state box's actor
+//   ergo_actor_clo_owe(h, b)                 the exit action's mark
+//   ergo_actor_clo_end() bool                true: the end runs the probe
+//   ergo_actor_clo_refuse(text box)          the run ends refused
 
 // actorKFailure is the cell's Box key of a Send's step failure (the exit
 // Failed's value); actorExitFailedKind is exitKind's Failed.
@@ -367,7 +376,7 @@ let actorLoopName = "nb2.interp.actor.loop"
 
 func actorBox(v V) V { V{..unit(), N: 1, Xs: []V{v}} }
 
-func actorUnbox(b V) V { if b.N == 1 && b.Xs.Len() == 1 { b.Xs[0] } else { unit() } }
+func actorUnbox(b V) V { if b.N == 1 && b.Xs.Len() >= 1 { b.Xs[0] } else { unit() } }
 
 // actorCloPair is an out parameter call's (word, status).
 func actorCloPair(w V, st int) V { V{..unit(), Xs: []V{w, IntV(st)}} }
@@ -457,7 +466,20 @@ func actorCloExtern(m mut Machine, name string, args []V) V fails Defect {
 	if name == "ergo_actor_clo_start" {
 		return try actorCloStart(m, args)
 	}
+	if name == "ergo_actor_clo_owner" {
+		return if args[0].Xs.Len() > 1 { args[0].Xs[1] } else { IntV(0) }
+	}
+	if name == "ergo_actor_clo_end" {
+		// The model loop calls the end probe at every end.
+		return boolV(true)
+	}
+	if name == "ergo_actor_clo_refuse" {
+		return actorCloRefusal(m, actorUnbox(args[0]).S)
+	}
 	let c = try actorCell(m, args[0], name)
+	if name == "ergo_actor_clo_owe" {
+		return try actorLeaveExtern(m, c, name, args)
+	}
 	if name == "ergo_actor_clo_state" {
 		if actorN(m, c, actorKPhase) == actorEnded {
 			return actorCloPair(actorBox(actorGet(m, c, actorKState)), 1)
@@ -465,17 +487,15 @@ func actorCloExtern(m mut Machine, name string, args []V) V fails Defect {
 		return Defect{Msg: wouldPark("an actor's State")}
 	}
 	if name == "ergo_actor_m_turn_arg" {
-		return V{..unit(), Xs: []V{actorBox(actorGet(m, c, actorKState)), actorBox(actorGet(m, c, actorKCur).Xs[0])}}
+		return V{..unit(), Xs: []V{actorCloStateBox(m, c, args[0]), actorBox(actorGet(m, c, actorKCur).Xs[0])}}
 	}
 	if name == "ergo_actor_m_probe_arg" {
-		return V{..unit(), Xs: []V{actorBox(actorGet(m, c, actorKState)), IntV(0)}}
+		return V{..unit(), Xs: []V{actorCloStateBox(m, c, args[0]), IntV(0)}}
 	}
 	if name == "ergo_actor_m_probed" {
 		let xs = xsOf(args[1])
 		if xs[0].N == 7 {
-			actorEnd(m, c)
-			actorPut(m, c, actorKRefused, V{..unit(), S: actorUnbox(xs[2]).S})
-			return IntV(2)
+			return try actorCloRefused(m, c, actorUnbox(xs[2]).S)
 		}
 		return IntV(0)
 	}
@@ -519,6 +539,34 @@ func actorCloStart(m mut Machine, args []V) V fails Defect {
 	h
 }
 
+// actorCloStateBox is the turn's box of the cell c's state: its owner,
+// the handle h, rides in it for ergo_actor_clo_owner (the exit action's
+// mark, actor_leave.ergo).
+func actorCloStateBox(m mut Machine, c int, h V) V {
+	let b = actorBox(actorGet(m, c, actorKState))
+	V{..b, Xs: b.Xs.Append(h)}
+}
+
+// actorCloRefusal ends the run refused by why, as fiberUnmodelled keeps
+// a refusal (the first of the run), and is the Defect its site raises:
+// the turn's refusal (kind 7) ends the run, as actor_clo.c's does on the
+// compiled tier, never only its actor.
+func actorCloRefusal(m mut Machine, why string) Defect {
+	if m.refused.Kind == rNone {
+		m.refused = defect(why)
+	}
+	Defect{Msg: why}
+}
+
+// actorCloRefused ends the cell c refused by why (its later calls raise
+// it) and the run with it.
+func actorCloRefused(m mut Machine, c int, why string) V fails Defect {
+	actorEnd(m, c)
+	actorPut(m, c, actorKRefused, V{..unit(), S: why})
+	let _ = actorCloRefusal(m, why)
+	IntV(2)
+}
+
 // actorCloTurned does what the turn's answer out ({kind, next box, out
 // box}) says on the cell c: a Stay, a Tell, an Enter and an Emit commit
 // next; every kind but a refusal answers an Ask with out; a Done records
@@ -528,9 +576,7 @@ func actorCloTurned(m mut Machine, c int, o V) V fails Defect {
 	let xs = xsOf(o)
 	let k = xs[0].N
 	if k == 7 {
-		actorEnd(m, c)
-		actorPut(m, c, actorKRefused, V{..unit(), S: actorUnbox(xs[2]).S})
-		return IntV(2)
+		return try actorCloRefused(m, c, actorUnbox(xs[2]).S)
 	}
 	if k < 0 || k > 6 {
 		return Defect{Msg: "panic: actor: a turn answered kind " + strconv.Itoa(k)}
@@ -589,9 +635,11 @@ func actorLoopFunc(m mut Machine) int {
 		o(mir.OBin, 3, 7, 8, mir.BEq, 0),
 		o(mir.OBranch, -1, 3, 0, 8, 0),
 		o(mir.OLabel, -1, 8, -1, -1, 0),
+		// The end (a Done, a failed step's): the end probe first.
 		o(mir.OBin, 3, 7, 9, mir.BEq, 0),
-		o(mir.OBranch, -1, 3, 4, 6, 0),
-		// A Stop or a drained queue: the end probe.
+		o(mir.OBranch, -1, 3, 1, 6, 0),
+		// Every end (a Done, a failed step, a Stop, a drained queue): the
+		// end probe, which runs the open entry's exit action.
 		o(mir.OLabel, -1, 1, -1, -1, 0),
 		x("ergo_actor_m_probe_arg", 4, []int{0}),
 		call(5, 1, 4, -1, -1),

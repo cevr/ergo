@@ -5,8 +5,9 @@ import compiler/nb2/mir
 // Ended, exitKind, final, failure, defectOf, exitDefect and OnEnd lower to
 // the actor cell's calls (interp/actor_exit.ergo models them); the
 // actor's end, in the Go route's order (runtime/v1/actor.go ActorOnEnd,
-// finish), is the interpreter's model loop (interp/actor.ergo). The compiled tier refuses the
-// cell's calls with AR-4b's name (emit/extern.ergo).
+// finish), is the interpreter's model loop (interp/actor.ergo). The
+// compiled tier refuses each of the cell's calls by the actor_clo.c entry
+// it waits on (emit/actor.ergo, actorWaits).
 
 let actorsExitV1 = "github.com/cevr/ergo/runtime/v1."
 

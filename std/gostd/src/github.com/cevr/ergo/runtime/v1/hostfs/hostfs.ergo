@@ -26,6 +26,9 @@ extern go github.com/cevr/ergo/runtime/v1/hostfs.Entry type Entry {
 // ergo:effect ambient (vouched: it calls Darwin syscall.Getfsstat(MNT_NOWAIT) to enumerate mounted filesystems and their byte capacities (returning ENOSYS elsewhere))
 extern go github.com/cevr/ergo/runtime/v1/hostfs.Getfsstat func Getfsstat() []MountStat fails go.Error needs core.Ambient
 
+// ergo:go func GetfsstatRaw() ([]RawMount, error)
+extern go github.com/cevr/ergo/runtime/v1/hostfs.GetfsstatRaw func GetfsstatRaw() []RawMount fails go.Error needs go.Foreign
+
 // ergo:go type Info struct
 extern go github.com/cevr/ergo/runtime/v1/hostfs.Info type Info {
 	Name    string,
@@ -53,6 +56,20 @@ extern go github.com/cevr/ergo/runtime/v1/hostfs.MountStat type MountStat {
 
 // ergo:go const Path untyped string
 extern go github.com/cevr/ergo/runtime/v1/hostfs.Path let Path string
+
+// ergo:go type RawMount struct
+extern go github.com/cevr/ergo/runtime/v1/hostfs.RawMount type RawMount {
+	MountPoint string,
+	Source     string,
+	FSType     string,
+	Flags      uint64,
+	BlockSize  uint64,
+	Blocks     uint64,
+	Free       uint64,
+	Available  uint64,
+	Fsid0      uint32,
+	Fsid1      uint32,
+}
 
 // ergo:go func ReadDir(name string) ([]Entry, error)
 // ergo:effect ambient (vouched: it calls os.ReadDir on one directory and copies each entry's name, kind and type into a new, sorted slice)

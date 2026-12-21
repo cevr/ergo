@@ -801,7 +801,7 @@ func compileIdentExpr(prog mut Program, ctx mut CompileUnitCtx, fb mut FnBuilder
 		match prog.FnByDefNode.Get(DefNodeKey(ctx.PkgIdx, d.At)) {
 		case option.Some{Value: fnIdx}:
 			let tplIdx = allocEmptyClosureTpl(prog)
-			let targs = LookupInstTypeArgs(*ctx, fb.File, id)
+			let targs = compileExprValueTypeArgs(prog, *ctx, *fb, id, fnIdx, wantType)
 			let targRun = AddTypeArgRun(prog, targs)
 			EmitOp(prog, OpMakeClosure, uint8(0), fnIdx, tplIdx, targRun, fb.File, id)
 			return
@@ -924,11 +924,45 @@ func compileAddrExpr(prog mut Program, ctx mut CompileUnitCtx, fb mut FnBuilder,
 		fb.Writebacks = fb.Writebacks.Append(Writeback{Slot: tmp, Place: u})
 		return
 	}
+	// A place reached through a deref whose root is no local or capture
+	// (&(*f()).x) has no slot to write back into: a defect naming it, never
+	// its value passed where the callee reads a borrow.
+	if placeDerefsOutsideALocal(p.Tree, u) {
+		let mIdx = AddConst(prog, AllocStrVal(&prog.Arena, TypeString, "the evaluator cannot borrow a place whose root is no local or capture"))
+		EmitOp(prog, OpConst, uint8(0), mIdx, uint32(0), uint32(0), fb.File, fullNode)
+		EmitOp(prog, OpDie, uint8(0), uint32(0), uint32(0), uint32(0), fb.File, fullNode)
+		return
+	}
 	CompileExprNode(prog, ctx, fb, target, TypeVoid, false)
 }
 
+// placeDerefsOutsideALocal reports whether u is a chain of selector, index
+// and deref steps with at least one deref, which placeRootedInLocal did not
+// take.
+func placeDerefsOutsideALocal(tr syntax.Tree, u dense.ID[syntax.Node]) bool {
+	let mut cur = u
+	let mut derefs = 0
+	for {
+		cur = unparenNode(tr, cur)
+		let ck = syntax.KindOf(tr, cur)
+		if ck == syntax.KSelectorExpr {
+			cur = syntax.SelectorExprOf(tr, cur).X
+		} else if ck == syntax.KIndexExpr {
+			cur = syntax.IndexExprOf(tr, cur).X
+		} else if ck == syntax.KStarExpr {
+			cur = syntax.StarExprOf(tr, cur).X
+			derefs = derefs + 1
+		} else {
+			break
+		}
+	}
+	derefs > 0
+}
+
 // placeRootedInLocal reports whether u is a field or index place (p.f,
-// xs[i], p.f[i].g) whose root is a local or a captured variable.
+// xs[i], p.f[i].g, (*t).f, (*(*t).p).f[i]) whose root is a local or a
+// captured variable, through any chain of selector, index and deref steps
+// with at least one selector or index (a bare *t is the borrow itself).
 func placeRootedInLocal(ctx CompileUnitCtx, fb FnBuilder, u dense.ID[syntax.Node]) bool {
 	let tr = ctx.K.Parsed[int(fb.File)].Tree
 	let mut cur = u
@@ -940,6 +974,9 @@ func placeRootedInLocal(ctx CompileUnitCtx, fb FnBuilder, u dense.ID[syntax.Node
 			cur = syntax.SelectorExprOf(tr, cur).X
 		} else if ck == syntax.KIndexExpr {
 			cur = syntax.IndexExprOf(tr, cur).X
+		} else if ck == syntax.KStarExpr {
+			cur = syntax.StarExprOf(tr, cur).X
+			continue
 		} else {
 			break
 		}
@@ -1607,7 +1644,9 @@ func compileImportedSymbolValue(prog mut Program, pkgNum uint32, pkgPath string,
 	match prog.FnByKey.Get(key) {
 	case option.Some{Value: fnIdx}:
 		let tplIdx = allocEmptyClosureTpl(prog)
-		EmitOp(prog, OpMakeClosure, uint8(0), fnIdx, tplIdx, uint32(0), file, id)
+		let fromChecked = compileExprWantedTypeArgs(*prog, fnIdx, checkedT)
+		let targs = if fromChecked.Len() > 0 { fromChecked } else { compileExprWantedTypeArgs(*prog, fnIdx, wantType) }
+		EmitOp(prog, OpMakeClosure, uint8(0), fnIdx, tplIdx, AddTypeArgRun(prog, targs), file, id)
 		return true
 	case option.None:
 	}
@@ -1699,10 +1738,138 @@ func compileIndexedPkgSymbol(prog mut Program, pkgNum uint32, symName string, ta
 	false
 }
 
+// compileExprWrittenTypeArgs is the type arguments written in a type
+// application's indices (f[int], lib.F[T]), each resolved as a type: the
+// instantiation a written f[...] means when the checker recorded none at
+// the expression, whether it is called or taken as a value.
+func compileExprWrittenTypeArgs(prog mut Program, ctx mut CompileUnitCtx, fb mut FnBuilder, indices syntax.List) []uint32 {
+	let tr = parsedAt(ctx, fb.File).Tree
+	let mut out = []uint32{}
+	for i in 0..syntax.Len(indices) {
+		out = out.Append(ResolveSyntaxTypeNode(prog, ctx, fb, fb.File, syntax.Item(tr, indices, i)))
+	}
+	out
+}
+
+// compileExprWantedTypeArgs is the type arguments of generic function
+// fnIdx taken as a value where a function of type want is wanted (let f
+// func(x int) Row[int] = mkRow, a selector lib.MkRow in the same place):
+// each of its parameters bound by matching its signature against want;
+// none when want is not such a function or a parameter stays unbound.
+func compileExprWantedTypeArgs(prog Program, fnIdx uint32, want uint32) []uint32 {
+	let tp = prog.Types
+	let fnT = prog.Fns[int(fnIdx)].TypeIdx
+	if want == TypeVoid || int(want) >= tp.Kind.Len() || int(fnT) >= tp.Kind.Len() {
+		return []uint32{}
+	}
+	let w = UnwrapType(tp, want)
+	if tp.Kind[int(fnT)] != KindFunc || int(w) >= tp.Kind.Len() || tp.Kind[int(w)] != KindFunc || tp.Count[int(fnT)] != tp.Count[int(w)] {
+		return []uint32{}
+	}
+	let mut got = []uint32{}
+	let mut visited = Map[uint32, bool]{}
+	let fs = int(tp.Aux[int(fnT)])
+	let ws = int(tp.Aux[int(w)])
+	for i in 0..int(tp.Count[int(fnT)]) {
+		if !programInferArgs(tp, tp.FieldType[fs+i], tp.FieldType[ws+i], &got, &visited) {
+			return []uint32{}
+		}
+	}
+	if tp.Elem[int(fnT)] != TypeVoid && !programInferArgs(tp, tp.Elem[int(fnT)], tp.Elem[int(w)], &got, &visited) {
+		return []uint32{}
+	}
+	for g in got {
+		if g == TypeVoid {
+			return []uint32{}
+		}
+	}
+	got
+}
+
+// compileExprValueTypeArgs is the type arguments generic function fnIdx,
+// named at id as a value with no written instantiation, carries: the ones
+// the checker recorded at id, else the ones its wanted type (the
+// expression's checked type, else wantType) binds.
+func compileExprValueTypeArgs(prog mut Program, ctx CompileUnitCtx, fb FnBuilder, id dense.ID[syntax.Node], fnIdx uint32, wantType uint32) []uint32 {
+	let recorded = LookupInstTypeArgs(ctx, fb.File, id)
+	if recorded.Len() > 0 {
+		return recorded
+	}
+	let checked = LookupNodeType(ctx, fb.File, id)
+	if checked != TypeVoid {
+		let fromChecked = compileExprWantedTypeArgs(*prog, fnIdx, substTypeArgsInBuilder(prog, checked, fb.TypeParamID))
+		if fromChecked.Len() > 0 {
+			return fromChecked
+		}
+	}
+	compileExprWantedTypeArgs(*prog, fnIdx, wantType)
+}
+
+// AGenericFunctionCalledThroughAValueBuildsWhatItsDirectCallBuilds: a
+// generic function's body means the same types whether it is called
+// directly or through a function value. A drawn generic function (one
+// type parameter building a generic record and a slice, two building a
+// Map), reached a drawn way (a written instantiation bound to a local, an
+// inferred local, an imported function as a selector value, an imported
+// written instantiation, an argument of a higher-order function, a record
+// field, a returned function), at a drawn type (int, string or bool),
+// inside a generic function or at a written concrete type, builds a value
+// == to the direct call's and to the literal. Every answer is the Go
+// route's: true (wf10 NB2-HOLDS-STD-JOBS-FILES-FILEISMEMORY-THE-GO-ROUTE-
+// PASSES: under bin/ergo-self, let f = mkRow[int]; f(3, 3) built a Row[T0]
+// that printed as Row[int] and was not == Row[int]{V: 3, N: 3}).
+// Mutants: eval-indexed-fn-value-drops-written-type-args,
+// eval-closure-call-takes-callers-type-args.
+law AGenericFunctionCalledThroughAValueBuildsWhatItsDirectCallBuilds(which uint8, v uint8, generic bool) {
+	let n = int(v)%50 + 1
+	let k = int(which) % 3
+	let lit = if k == 0 { "\(n)" } else if k == 1 { "\"s\(n)\"" } else if n%2 == 0 { "true" } else { "false" }
+	let ty = if k == 0 { "int" } else if k == 1 { "string" } else { "bool" }
+	compileExprValueCallFailing(lit, ty, n, generic) == []string{}
+}
+
+// compileExprValueCallForms is the forms of compileExprValueCallMain, one
+// way of reaching a generic function each.
+let compileExprValueCallForms = []string{"Named", "Inferred", "ImportedSel", "ImportedIdx", "Arg", "Field", "Returned"}
+
+// compileExprValueCallLib is the law's imported package.
+let compileExprValueCallLib = "type Row[T] { V T, N int }\n\nfunc MkRow[T](x T, n int) Row[T] { Row[T]{V: x, N: n} }\n\nfunc MkMap[K, T](k K, x T) Map[K, T] { Map[K, T]{k: x} }\n\nfunc MkSlice[T](x T, n int) []T { []T{x} }\n"
+
+// compileExprValueCallMain is the law's main package; @G is the forms'
+// type parameter list and @T their element type.
+let compileExprValueCallMain = "import lib\n\ntype Row[T] { V T, N int }\n\nfunc mkRow[T](x T, n int) Row[T] { Row[T]{V: x, N: n} }\n\nfunc mkMap[K, T](k K, x T) Map[K, T] { Map[K, T]{k: x} }\n\nfunc mkSlice[T](x T, n int) []T { []T{x} }\n\nfunc apply[A, B, R](f func(a A, b B) R, a A, b B) R { f(a, b) }\n\ntype Box[T] {\n\tF func(x T, n int) Row[T],\n\tG func(k int, x T) Map[int, T],\n\tH func(x T, n int) []T,\n}\n\nfunc pickRow[T]() func(x T, n int) Row[T] { mkRow[T] }\n\nfunc pickMap[T]() func(k int, x T) Map[int, T] { mkMap[int, T] }\n\nfunc pickSlice[T]() func(x T, n int) []T { mkSlice[T] }\n\nfunc holds@G(r Row[@T], m Map[int, @T], s []@T, x @T, n int) bool {\n\tr == mkRow(x, n) && r == Row[@T]{V: x, N: n} && m == mkMap(n, x) && m == Map[int, @T]{n: x} && s == mkSlice(x, n) && s == []@T{x}\n}\n\nfunc libHolds@G(r lib.Row[@T], m Map[int, @T], s []@T, x @T, n int) bool {\n\tr == lib.MkRow(x, n) && r == lib.Row[@T]{V: x, N: n} && m == lib.MkMap(n, x) && m == Map[int, @T]{n: x} && s == lib.MkSlice(x, n) && s == []@T{x}\n}\n\nfunc Named@G(x @T, n int) bool {\n\tlet f = mkRow[@T]\n\tlet g = mkMap[int, @T]\n\tlet h = mkSlice[@T]\n\tholds(f(x, n), g(n, x), h(x, n), x, n)\n}\n\nfunc Inferred@G(x @T, n int) bool {\n\tlet f func(x @T, n int) Row[@T] = mkRow\n\tlet g func(k int, x @T) Map[int, @T] = mkMap\n\tlet h func(x @T, n int) []@T = mkSlice\n\tholds(f(x, n), g(n, x), h(x, n), x, n)\n}\n\nfunc ImportedSel@G(x @T, n int) bool {\n\tlet f func(x @T, n int) lib.Row[@T] = lib.MkRow\n\tlet g func(k int, x @T) Map[int, @T] = lib.MkMap\n\tlet h func(x @T, n int) []@T = lib.MkSlice\n\tlibHolds(f(x, n), g(n, x), h(x, n), x, n)\n}\n\nfunc ImportedIdx@G(x @T, n int) bool {\n\tlet f = lib.MkRow[@T]\n\tlet g = lib.MkMap[int, @T]\n\tlet h = lib.MkSlice[@T]\n\tlibHolds(f(x, n), g(n, x), h(x, n), x, n)\n}\n\nfunc Arg@G(x @T, n int) bool {\n\tholds(apply(mkRow[@T], x, n), apply(mkMap[int, @T], n, x), apply(mkSlice[@T], x, n), x, n)\n}\n\nfunc Field@G(x @T, n int) bool {\n\tlet b = Box[@T]{F: mkRow[@T], G: mkMap[int, @T], H: mkSlice[@T]}\n\tholds(b.F(x, n), b.G(n, x), b.H(x, n), x, n)\n}\n\nfunc Returned@G(x @T, n int) bool {\n\tholds(pickRow[@T]()(x, n), pickMap[@T]()(n, x), pickSlice[@T]()(x, n), x, n)\n}\n"
+
+// compileExprValueCallFailing is each form of the law's program, at lit
+// (a literal of type ty) and n, generic or at ty written, that did not
+// pass, with its reason.
+func compileExprValueCallFailing(lit string, ty string, n int, generic bool) []string {
+	let main0 = strings.ReplaceAll(compileExprValueCallMain, "@G", if generic { "[T]" } else { "" })
+	let mut main = strings.ReplaceAll(main0, "@T", if generic { "T" } else { ty })
+	for f in compileExprValueCallForms {
+		main = main + "\ntest " + f + "Holds {\n\tassert " + f + "(" + lit + ", \(n))\n}\n"
+	}
+	let lines = verdictLinesOf2(compileExprValueCallLib, main)
+	let mut bad = []string{}
+	for l in lines {
+		if !strings.HasPrefix(l, "ok ") {
+			bad = bad.Append(l)
+		}
+	}
+	if lines.Len() != compileExprValueCallForms.Len() {
+		bad = bad.Append("verdicts: \(lines.Len())")
+	}
+	bad
+}
+
 func compileIndexExprNode(prog mut Program, ctx mut CompileUnitCtx, fb mut FnBuilder, id dense.ID[syntax.Node], wantType uint32) {
 	let tr = parsedAt(ctx, fb.File).Tree
 	let ie = syntax.IndexExprOf(tr, id)
-	let targs = LookupInstTypeArgs(*ctx, fb.File, id)
+	let recorded = LookupInstTypeArgs(*ctx, fb.File, id)
+	let targs = if recorded.Len() == 0 && isTypeSyntaxArgList(*prog, *ctx, *fb, ie.Indices) {
+		compileExprWrittenTypeArgs(prog, ctx, fb, ie.Indices)
+	} else {
+		recorded
+	}
 	let xNode = unparenNode(tr, ie.X)
 	if syntax.KindOf(tr, xNode) == syntax.KIdent {
 		match bind.ResolutionOf(ctx.K.U, ctx.K.Ps, bind.PNodeOf(ctx.K.Ps, int(fb.File), xNode)) {
@@ -1826,7 +1993,55 @@ func compileSliceExprNode(prog mut Program, ctx mut CompileUnitCtx, fb mut FnBui
 func compileCallExprNode(prog mut Program, ctx mut CompileUnitCtx, fb mut FnBuilder, id dense.ID[syntax.Node], wantType uint32) {
 	let from = fb.Writebacks.Len()
 	compileCallExprBody(prog, ctx, fb, id, wantType)
+	// One place borrowed twice by one call is two pointers that alias on
+	// the Go route; two copies here would part from it: a defect naming it.
+	let tr = parsedAt(ctx, fb.File).Tree
+	for i in from..fb.Writebacks.Len() {
+		for j in (i + 1)..fb.Writebacks.Len() {
+			if placeSameSyntax(*ctx, *fb, tr, fb.Writebacks[i].Place, fb.Writebacks[j].Place) {
+				let mIdx = AddConst(prog, AllocStrVal(&prog.Arena, TypeString, "the evaluator cannot pass one place borrowed twice to one call"))
+				EmitOp(prog, OpConst, uint8(0), mIdx, uint32(0), uint32(0), fb.File, id)
+				EmitOp(prog, OpDie, uint8(0), uint32(0), uint32(0), uint32(0), fb.File, id)
+			}
+		}
+	}
 	flushWritebacks(prog, ctx, fb, from, id)
+}
+
+// placeSameSyntax reports whether two borrowed places name one place: the
+// same steps, the same fields, and indices that are the same literal or
+// the same local. Indices it cannot compare are not the same.
+func placeSameSyntax(ctx CompileUnitCtx, fb FnBuilder, tr syntax.Tree, a0 dense.ID[syntax.Node], b0 dense.ID[syntax.Node]) bool {
+	let p = ctx.K.Parsed[int(fb.File)]
+	let a = unparenNode(tr, a0)
+	let b = unparenNode(tr, b0)
+	let k = syntax.KindOf(tr, a)
+	if k != syntax.KindOf(tr, b) {
+		return false
+	}
+	if k == syntax.KIdent || k == syntax.KBasicLit {
+		return syntax.TokText(p, syntax.TokStartingAt(p, syntax.NodePos(p, a))) == syntax.TokText(p, syntax.TokStartingAt(p, syntax.NodePos(p, b)))
+	}
+	if k == syntax.KSelectorExpr {
+		let sa = syntax.SelectorExprOf(tr, a)
+		let sb = syntax.SelectorExprOf(tr, b)
+		return textOfNameNode(p, sa.Sel) == textOfNameNode(p, sb.Sel) && placeSameSyntax(ctx, fb, tr, sa.X, sb.X)
+	}
+	if k == syntax.KStarExpr {
+		return placeSameSyntax(ctx, fb, tr, syntax.StarExprOf(tr, a).X, syntax.StarExprOf(tr, b).X)
+	}
+	if k == syntax.KIndexExpr {
+		let ia = syntax.IndexExprOf(tr, a)
+		let ib = syntax.IndexExprOf(tr, b)
+		if syntax.Len(ia.Indices) != 1 || syntax.Len(ib.Indices) != 1 {
+			return false
+		}
+		let xa = unparenNode(tr, syntax.Item(tr, ia.Indices, 0))
+		let xb = unparenNode(tr, syntax.Item(tr, ib.Indices, 0))
+		let xk = syntax.KindOf(tr, xa)
+		return (xk == syntax.KIdent || xk == syntax.KBasicLit) && placeSameSyntax(ctx, fb, tr, xa, xb) && placeSameSyntax(ctx, fb, tr, ia.X, ib.X)
+	}
+	false
 }
 
 func compileCallExprBody(prog mut Program, ctx mut CompileUnitCtx, fb mut FnBuilder, id dense.ID[syntax.Node], wantType uint32) {
@@ -1852,9 +2067,7 @@ func compileCallExprBody(prog mut Program, ctx mut CompileUnitCtx, fb mut FnBuil
 		let isIndexedVal = xKind == KindSlice || xKind == KindArray || xKind == KindMap || xKind == KindString
 		if !isIndexedVal && (targs.Len() > 0 || isTypeSyntaxArgList(*prog, *ctx, *fb, ie.Indices)) {
 			if targs.Len() == 0 {
-				for i in 0..syntax.Len(ie.Indices) {
-					targs = targs.Append(ResolveSyntaxTypeNode(prog, ctx, fb, fb.File, syntax.Item(tr, ie.Indices, i)))
-				}
+				targs = compileExprWrittenTypeArgs(prog, ctx, fb, ie.Indices)
 			}
 			fun = xNode
 		}
@@ -2084,6 +2297,64 @@ test BorrowOfAPlaceReachesThePlace {
 	let lines = verdictLinesOf(src)
 	assert lines.Len() == 1
 	assert lines[0] == "ok Borrows"
+}
+
+// BorrowThroughADerefReachesThePlace: a borrow of a place reached through
+// a deref of a mut parameter or of a local borrow, (*t).f, (*t).b.cs[k].v,
+// a chain of one to three selector and index steps, gives the callee the
+// place: it reads the place's value, its writes reach the place, and two
+// borrows of two fields of one root in one call keep both writes, as the
+// same program written with the place by hand gives (the Go route's
+// pointers). One place borrowed twice by one call is a defect naming it.
+// Before the fix the chain stopped at the deref and the callee got the
+// value, not a borrow (wf10 EVAL-READS-THROUGH-A-BORROW: "invalid borrow
+// dereference" at lawledger scratch.ergo:44:7, pinset.ergo:85:7 and
+// receipt.ergo:134:7, all internXStr(&((*t).Strings), &((*t).StrPool), s)).
+// Mutants: eval-borrow-chain-stops-at-a-deref,
+// eval-one-place-borrowed-twice-passes-two-copies.
+law BorrowThroughADerefReachesThePlace(local bool, shape uint8, k uint8, use uint8, x int8, y int8, d int8) {
+	let ki = int(k) % 2
+	let paths = []string{"", ".b", ".bs[\(ki)]", ".b.c", ".b.cs[\(ki)]", ".bs[\(ki)].c", ".bs[\(ki)].cs[\(ki)]"}
+	let path = paths[int(shape)%paths.Len()]
+	let u = int(use) % 5
+	let x0 = int(x)
+	let y0 = int(y)
+	let dk = int(d)
+	let root = if local { "(*q)" } else { "(*t)" }
+	let pv = "&(" + root + path + ".v)"
+	let pw = "&(" + root + path + ".w)"
+	let call = if u == 0 {
+		"rd(" + pv + ")"
+	} else if u == 1 {
+		"wr(" + pv + ", \(dk))"
+	} else if u == 2 {
+		"rw(" + pv + ", \(dk))"
+	} else if u == 3 {
+		"tw(" + pv + ", " + pw + ", \(dk))"
+	} else {
+		"tw(" + pv + ", " + pv + ", \(dk))"
+	}
+	let (r, v, w) = if u == 0 {
+		(x0, x0, y0)
+	} else if u == 1 {
+		(0, dk, y0)
+	} else if u == 2 {
+		(x0, x0 + dk, y0)
+	} else {
+		(x0 + dk + y0 + 2*dk, x0 + dk, y0 + 2*dk)
+	}
+	let types = "type C { v int, w int }\n\ntype B { c C, cs []C, v int, w int }\n\ntype A { b B, bs []B, v int, w int }\n\nfunc mkC() C {\n\tC{v: 0, w: 0}\n}\n\nfunc mkB() B {\n\tB{c: mkC(), cs: []C{mkC(), mkC()}, v: 0, w: 0}\n}\n\n"
+	let ops = "func rd(n mut int) int {\n\t*n\n}\n\nfunc wr(n mut int, k int) int {\n\t*n = k\n\t0\n}\n\nfunc rw(n mut int, k int) int {\n\tlet o = *n\n\t*n = o + k\n\to\n}\n\nfunc tw(a mut int, b mut int, k int) int {\n\t*a = *a + k\n\t*b = *b + 2*k\n\t*a + *b\n}\n\n"
+	let run = if local { "" } else { "func run(t mut A) int {\n\t" + call + "\n}\n\n" }
+	let setup = "\tlet mut a = A{b: mkB(), bs: []B{mkB(), mkB()}, v: 0, w: 0}\n\ta" + path + ".v = \(x0)\n\ta" + path + ".w = \(y0)\n"
+	let act = if local { "\tlet q = &a\n\tlet r = " + call + "\n" } else { "\tlet r = run(&a)\n" }
+	let check = "\tassert r == \(r) && a" + path + ".v == \(v) && a" + path + ".w == \(w)\n"
+	let lines = verdictLinesOf(types + ops + run + "test Borrows {\n" + setup + act + check + "}\n")
+	if u == 4 {
+		lines.Len() == 1 && strings.Contains(lines[0], "the evaluator cannot pass one place borrowed twice to one call")
+	} else {
+		lines == []string{"ok Borrows"}
+	}
 }
 
 // The smallest repro of "cannot index value (tag 0, type 0 ())" (wf10

@@ -197,6 +197,13 @@ type goBoundUse struct {
 	keptShort string
 }
 
+// goBoundShared is an import of a binding that binds the bound package's
+// own name, which the use program imports under an alias.
+type goBoundShared struct {
+	n, path string
+	ergo    bool
+}
+
 // goBoundKept is the keeps rule's escape diagnostic (check/lend.go,
 // keptEscapeText).
 var goBoundKept = regexp.MustCompile(`this value comes from \S+ and keeps \S+: a Go method's result`)
@@ -233,6 +240,7 @@ func goBoundUses(t *testing.T, path string) []goBoundUse {
 	}
 	own := importLine(name, path)
 	imports := map[string]string{name: own}
+	var shared []goBoundShared
 	types := map[string]bool{}
 	for _, d := range f.Decls {
 		switch d := d.(type) {
@@ -245,6 +253,14 @@ func goBoundUses(t *testing.T, path string) []goBoundUse {
 				n := check.GoPackageName(p)
 				if spec.Name != nil {
 					n = spec.Name.Name
+				}
+				if n == name {
+					// The binding's own name is free in the binding (S108),
+					// so it may import a package of that name (text/template
+					// in html/template, std cmp in cmp); the use program
+					// names both, so it aliases this one (unshare).
+					shared = append(shared, goBoundShared{n: n, path: p, ergo: spec.Kind != syntax.ImportGo})
+					continue
 				}
 				if spec.Kind != syntax.ImportGo {
 					// A std package a binding qualifies with (core, option;
@@ -260,6 +276,26 @@ func goBoundUses(t *testing.T, path string) []goBoundUse {
 		case *syntax.TypeDecl:
 			types[d.Name.Name] = true
 		}
+	}
+	// unshare rewrites, for each import that shares the bound package's
+	// name (by its path), the qualifier in the text copied from the
+	// binding, where n. can only mean that import, to its alias: the first
+	// name of n2, n3, … the imports leave free. qualify applies it before it
+	// adds the bound package's own qualifier.
+	unshare := func(s string) string { return s }
+	for _, sh := range shared {
+		alias := sh.n
+		for i := 2; imports[alias] != ""; i++ {
+			alias = fmt.Sprintf("%s%d", sh.n, i)
+		}
+		if sh.ergo {
+			imports[alias] = "import " + alias + " " + sh.path
+		} else {
+			imports[alias] = "import go " + alias + " " + sh.path
+		}
+		qual := regexp.MustCompile("(^|[^.\\w])" + regexp.QuoteMeta(sh.n) + "\\.")
+		prev := unshare
+		unshare = func(s string) string { return qual.ReplaceAllString(prev(s), "${1}"+alias+".") }
 	}
 	text := func(n syntax.Node) string { return src[n.Pos():n.End()] }
 	var out []goBoundUse
@@ -280,7 +316,7 @@ func goBoundUses(t *testing.T, path string) []goBoundUse {
 			tpText = src[tps.Opening : tps.Closing+1]
 		}
 		qualify := func(s string) string {
-			return goBoundIdent.ReplaceAllStringFunc(s, func(m string) string {
+			return goBoundIdent.ReplaceAllStringFunc(unshare(s), func(m string) string {
 				sub := goBoundIdent.FindStringSubmatch(m)
 				if types[sub[2]] && !tparams[sub[2]] {
 					return sub[1] + name + "." + sub[2]

@@ -74,7 +74,7 @@ func recursiveTestCommand(opts fileOptions) error {
 	packages, loads, shared := loadSharedFS(opts, opts.platform, w.fsys())
 	if !shared {
 		var err error
-		packages, err = stage0front.DiscoverPackagesThrough(w.fsys(), filepath.Dir(filepath.Clean(opts.file)))
+		packages, err = discoverWalk(w.fsys(), filepath.Dir(filepath.Clean(opts.file)))
 		if err != nil {
 			return invalidInvocation(err)
 		}
@@ -209,7 +209,7 @@ func loadShared(opts fileOptions, platform gobind.Platform) ([]stage0front.Packa
 // loadSharedFS is loadShared reading discovery and the load through fsys
 // (a warm request's Recorder); nil reads the host.
 func loadSharedFS(opts fileOptions, platform gobind.Platform, fsys stage0front.FS) ([]stage0front.PackageTarget, []loaded, bool) {
-	packages, err := stage0front.DiscoverPackagesThrough(fsys, filepath.Dir(filepath.Clean(opts.file)))
+	packages, err := discoverWalk(fsys, filepath.Dir(filepath.Clean(opts.file)))
 	if err != nil {
 		return nil, nil, false
 	}
@@ -277,7 +277,7 @@ func recursiveCheckCommandIO(opts fileOptions, outW, errW io.Writer) error {
 	if shared, err := sharedCheckCommandIO(opts, outW, errW); shared {
 		return err
 	}
-	packages, err := stage0front.DiscoverPackages(filepath.Dir(filepath.Clean(opts.file)))
+	packages, err := discoverWalk(nil, filepath.Dir(filepath.Clean(opts.file)))
 	if err != nil {
 		return invalidInvocation(err)
 	}
@@ -645,7 +645,7 @@ func loadPackageThrough(fsys stage0front.FS, path, target string) (loaded, error
 // fsys, when not nil, is the file system discovery reads through (a warm
 // request's Recorder).
 func recursiveCommand(opts fileOptions, fsys stage0front.FS, run func(fileOptions) error) error {
-	packages, err := stage0front.DiscoverPackagesThrough(fsys, filepath.Dir(filepath.Clean(opts.file)))
+	packages, err := discoverWalk(fsys, filepath.Dir(filepath.Clean(opts.file)))
 	if err != nil {
 		return invalidInvocation(err)
 	}

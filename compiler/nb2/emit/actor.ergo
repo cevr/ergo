@@ -15,13 +15,18 @@ import strings
 // field read is. ergo_actor_clo_start takes its closure over, so the
 // counted path duplicates it. _ask, _state, _stop and _drain write their
 // word at the destination pair's first field and their status goes to
-// its second. Every other ergo_actor_ call (the interpreter's model's,
+// its second. ergo_actor_clo_refuse ends the run refused (kind 7's end).
+// The exit action's three questions are answered here: ergo_actor_clo_end
+// is no (actor.c's end does not call the turn's end probe yet, so the turn
+// refuses every state with an exit action by name), and so no state the
+// turn opens owes one: ergo_actor_clo_owner is 0 and ergo_actor_clo_owe
+// emits nothing. Every other ergo_actor_ call (the interpreter's model's,
 // and the exit readers', OnEnd's and Changes' calls that no entry of
 // actor_clo.c serves yet) is refused by name with the entry it waits on.
 
 // actorEntries are the actor calls the compiled tier emits, each its own
 // actor_clo.c entry.
-let actorEntries = []string{"ergo_actor_box_new", "ergo_actor_box_value", "ergo_actor_box_dup", "ergo_actor_box_drop", "ergo_actor_clo_start", "ergo_actor_clo_send", "ergo_actor_clo_ask", "ergo_actor_clo_state", "ergo_actor_clo_stop", "ergo_actor_clo_drain"}
+let actorEntries = []string{"ergo_actor_box_new", "ergo_actor_box_value", "ergo_actor_box_dup", "ergo_actor_box_drop", "ergo_actor_clo_start", "ergo_actor_clo_send", "ergo_actor_clo_ask", "ergo_actor_clo_state", "ergo_actor_clo_stop", "ergo_actor_clo_drain", "ergo_actor_clo_refuse"}
 
 // actorWaits is why the actor call s is not emitted: the actor_clo.c
 // entry it waits on, or that it is the interpreter's model's alone.
@@ -46,6 +51,17 @@ func actorDarwinAbsent() bool { slices.Contains(nativert.DarwinAbsent(), "actor_
 func actorCall[E objfmt.Emitter](c mut Ctx, e mut E, ins mir.Ins) fails NotEmitted {
 	let s = ins.S
 	let x = ins.Xs
+	if s == "ergo_actor_clo_owe" {
+		return
+	}
+	if s == "ergo_actor_clo_end" || s == "ergo_actor_clo_owner" {
+		if ins.D >= 0 {
+			let t = scratch(*c, 0)
+			e.MoveImm(t, uint64(0))
+			storeFrom(*c, e, ins.D, 0, t, typeOf(*c, ins.D).Size)
+		}
+		return
+	}
 	if !slices.Contains(actorEntries, s) {
 		return refuse(*c, "ext", actorWaits(s))
 	}
@@ -53,12 +69,12 @@ func actorCall[E objfmt.Emitter](c mut Ctx, e mut E, ins mir.Ins) fails NotEmitt
 		return refuse(*c, "ext", "\(s): the closure form (actor_clo.c) is not in the darwin/arm64 runtime until the darwin sitting")
 	}
 	let w = func(v int) CArg { ArgWord{V: v, Off: 0, Width: 8, Signed: false} }
-	let one = s == "ergo_actor_box_value" || s == "ergo_actor_box_dup" || s == "ergo_actor_box_drop" || s == "ergo_actor_clo_state" || s == "ergo_actor_clo_stop" || s == "ergo_actor_clo_drain"
+	let one = s == "ergo_actor_clo_refuse" || s == "ergo_actor_box_value" || s == "ergo_actor_box_dup" || s == "ergo_actor_box_drop" || s == "ergo_actor_clo_state" || s == "ergo_actor_clo_stop" || s == "ergo_actor_clo_drain"
 	let two = s == "ergo_actor_box_new" || s == "ergo_actor_clo_send" || s == "ergo_actor_clo_ask"
 	if !(one && x.Len() == 1 || two && x.Len() == 2 || s == "ergo_actor_clo_start" && x.Len() >= 3) {
 		return refuse(*c, "ext", "\(s) with \(x.Len()) arguments")
 	}
-	if s == "ergo_actor_box_dup" || s == "ergo_actor_box_drop" {
+	if s == "ergo_actor_box_dup" || s == "ergo_actor_box_drop" || s == "ergo_actor_clo_refuse" {
 		try callC(c, e, rtSym(c, s), []CArg{w(x[0])}, NoResult)
 		return
 	}

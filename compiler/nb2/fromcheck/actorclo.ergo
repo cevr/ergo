@@ -9,8 +9,8 @@ import strings
 // The closure form of an actor in the lowering (docs/specs/native-backend/
 // actor-rows.md, "The lowering of the closure form"; AR-4b part 2): one
 // form of an actor's step for both tiers. start builds the turn, a
-// closure over its step, kind, next, out, delay, workOf, hasWork and
-// hasExit and its capabilities, and starts the actor with
+// closure over its step, kind, next, out, delay, workOf, hasWork,
+// hasExit and leave and its capabilities, and starts the actor with
 // ergo_actor_clo_start (compiler/nativert/actor_clo.c); the mailbox loop
 // is actor.c's on the compiled tier and the interpreter's model of it
 // (interp/actor.ergo) on the other. The handle's Send, Ask, State, Stop,
@@ -26,10 +26,24 @@ import strings
 // and answers ErgoActorTurnOut {kind, next box or 0, box of the
 // decision}, or fails with the box of its step's failure. What it does
 // not lower yet it answers with kind 7 (actorcloRefused) and the box of
-// the refusal's text; a message box of 0 is the interpreter's end probe.
+// the refusal's text; a message box of 0 is the end probe, which the
+// interpreter's loop calls at every end (a Done, a failed step, a Stop, a
+// drained queue).
+//
+// Exit actions (AR-7, as the Go route's leaveEntry runs them, rule 18):
+// the turn marks before the step whether the open entry owes one
+// (ergo_actor_clo_owe on its owner, ergo_actor_clo_owner of the state
+// box: interp/actor_leave.ergo refuses a step's defect that leaves it
+// owed), runs it at an Enter or an Emit after the output and before next,
+// and the end probe runs it at the end, after a Done's answer. A runtime
+// whose end does not call the end probe (ergo_actor_clo_end answers no:
+// the compiled tier until actor_clo.c's end does) refuses every commit of
+// a state with an exit action, and start refuses such a first state, so
+// none is ever skipped.
 
-// actorcloRefused is the turn's kind for a refusal: actor.c ends the
-// actor DEFECTED on it, the interpreter's loop ends it refused.
+// actorcloRefused is the turn's kind for a refusal: actor_clo.c ends the
+// actor DEFECTED with the text box and the run refused
+// (ergo_actor_clo_refuse); the interpreter ends the run refused.
 let actorcloRefused = 7
 
 // actorcloStopped and actorcloFailed are actor.h's ERGO_SEND_STOPPED and
@@ -101,8 +115,11 @@ func actorcloRefuse(pb mut Pb, fb mut Fb, why string, b int) {
 
 // actorcloStart is the end of start's body in fb once its checks ran:
 // the turn's closure over start's parameters (step 4, kind 12, next 13,
-// out 14, delay 6, workOf 7, hasWork 8, hasExit 10) and capabilities, the
-// first state's box, and ergo_actor_clo_start with capacity 15.
+// out 14, delay 6, workOf 7, hasWork 8, hasExit 10, leave 11) and
+// capabilities, the first state's box, and ergo_actor_clo_start with
+// capacity 15. A first state with an exit action on a runtime that does
+// not run one at the actor's end (ergo_actor_clo_end) is the turn's
+// refusal, ended as kind 7 ends (ergo_actor_clo_refuse), before the start.
 func actorcloStart(pb mut Pb, fb mut Fb, ops []dense.ID[store.TKey], name string, pos mir.Pos) fails Refused {
 	let n = ops.Len() - 3
 	let mut caps = []int{}
@@ -110,8 +127,19 @@ func actorcloStart(pb mut Pb, fb mut Fb, ops []dense.ID[store.TKey], name string
 		caps = caps.Append(i)
 	}
 	let fi = try actorcloTurn(pb, fb, ops, name, pos)
+	let hx = try actorsCall(pb, fb, ops[10], 10, []int{0})
+	let ends = actorsExt(fb, mir.TBool, "ergo_actor_clo_end", []int{})
+	let checked = newLabel(fb)
+	let asked = newLabel(fb)
+	let refused = newLabel(fb)
+	emit(fb, ins(mir.OBranch, -1, hx, asked, checked))
+	label(fb, asked)
+	emit(fb, ins(mir.OBranch, -1, ends, checked, refused))
+	label(fb, refused)
+	let _ = actorsExt(fb, -1, "ergo_actor_clo_refuse", []int{actorcloBox(fb, mir.TString, constStr(pb, fb, actorcloEndWhy))})
+	label(fb, checked)
 	let cl = newLocal(fb, mir.FuncFails(&pb.tab, []int{actorcloTurnType(pb)}, actorcloOutType(pb), []int{mir.TInt}))
-	emit(fb, mir.Ins{..ins(mir.OClosure, cl, fi, -1, -1), Xs: []int{4, 12, 13, 14, 6, 7, 8, 10}.Concat(caps)})
+	emit(fb, mir.Ins{..ins(mir.OClosure, cl, fi, -1, -1), Xs: []int{4, 12, 13, 14, 6, 7, 8, 10, 11}.Concat(caps)})
 	let s0 = actorcloBox(fb, fb.locals[0], 0)
 	// The descriptors of S and D follow for the interpreter's model (its
 	// zero answers); actor_clo.c's entry takes the first three.
@@ -119,9 +147,52 @@ func actorcloStart(pb mut Pb, fb mut Fb, ops []dense.ID[store.TKey], name string
 	emit(fb, ins(mir.ORet, -1, h, -1, -1))
 }
 
+// actorcloEndWhy is the refusal of a state with an exit action on a
+// runtime whose actor's end does not run it (ergo_actor_clo_end answers
+// no: the compiled tier until actor_clo.c's end calls the end probe).
+let actorcloEndWhy = "actor: a state's exit action at the actor's end waits on ergo_actor_clo_end"
+
+// actorcloTimerWhy and actorcloWorkWhy are the turn's refusals of an
+// entry with a timer or a work (AR-6).
+let actorcloTimerWhy = "actor.start: a state with a timer (After) waits on AR-6"
+let actorcloWorkWhy = "actor.start: a state with a work waits on AR-6"
+
+// ActorTurnRefusals are the texts the turn refuses with (kind 7): the end
+// entry's, a timer's and a work's, in that order.
+let ActorTurnRefusals = []string{actorcloEndWhy, actorcloTimerWhy, actorcloWorkWhy}
+
+// actorcloEnds refuses, in the turn fb, the commit of the state s that
+// has an exit action (hasExit) where the runtime does not run one at the
+// actor's end; else it goes on at past.
+func actorcloEnds(pb mut Pb, fb mut Fb, ops []dense.ID[store.TKey], hasExit int, s int, refused int) fails Refused {
+	let hx = try actorsCall(pb, fb, ops[10], hasExit, []int{s})
+	let ends = actorsExt(fb, mir.TBool, "ergo_actor_clo_end", []int{})
+	let asked = newLabel(fb)
+	let past = newLabel(fb)
+	emit(fb, ins(mir.OBranch, -1, hx, asked, past))
+	label(fb, asked)
+	emit(fb, ins(mir.OBranch, -1, ends, past, refused))
+	label(fb, past)
+}
+
+// actorcloLeave runs, in the turn fb, the exit action of the entry the
+// actor (ow, the turn's owner) leaves in the state s, as the Go route's
+// leaveEntry does (actors_leave.ergo): the mark cleared, then leave(s)
+// when hasExit(s).
+func actorcloLeave(pb mut Pb, fb mut Fb, ops []dense.ID[store.TKey], hasExit int, leave int, ow int, s int) fails Refused {
+	let _ = actorsExt(fb, -1, "ergo_actor_clo_owe", []int{ow, constInt(fb, mir.TBool, 0)})
+	let hx = try actorsCall(pb, fb, ops[10], hasExit, []int{s})
+	let run = newLabel(fb)
+	let past = newLabel(fb)
+	emit(fb, ins(mir.OBranch, -1, hx, run, past))
+	label(fb, run)
+	let _ = try actorsCall(pb, fb, ops[11], leave, []int{s})
+	label(fb, past)
+}
+
 // actorcloTurn is the function of start's turn at sf's instance: over
-// the captures (step, kind, next, out, delay, workOf, hasWork, hasExit)
-// and start's capabilities, its one parameter the turn.
+// the captures (step, kind, next, out, delay, workOf, hasWork, hasExit,
+// leave) and start's capabilities, its one parameter the turn.
 func actorcloTurn(pb mut Pb, sf mut Fb, ops []dense.ID[store.TKey], name string, pos mir.Pos) int fails Refused {
 	let mut key = "nb2.actor.turn[" + name
 	for t in sf.locals[0:sf.params] {
@@ -133,10 +204,10 @@ func actorcloTurn(pb mut Pb, sf mut Fb, ops []dense.ID[store.TKey], name string,
 		return i.Value
 	case option.None:
 	}
-	let mut fb = try newFb(pb, sf.pkg, sf.file, sf.subst, 8)
+	let mut fb = try newFb(pb, sf.pkg, sf.file, sf.subst, 9)
 	fb.pos = pos
 	let mut cs = []int{}
-	for p in []int{4, 12, 13, 14, 6, 7, 8, 10} {
+	for p in []int{4, 12, 13, 14, 6, 7, 8, 10, 11} {
 		cs = cs.Append(newLocal(&fb, sf.locals[p]))
 	}
 	let step = cs[0]
@@ -144,6 +215,7 @@ func actorcloTurn(pb mut Pb, sf mut Fb, ops []dense.ID[store.TKey], name string,
 	let next = cs[2]
 	let out = cs[3]
 	let hasExit = cs[7]
+	let leave = cs[8]
 	try capParams(pb, &fb, ops[ops.Len()-1])
 	let t = newLocal(&fb, actorcloTurnType(pb))
 	fb.params = fb.params + 1
@@ -155,10 +227,16 @@ func actorcloTurn(pb mut Pb, sf mut Fb, ops []dense.ID[store.TKey], name string,
 	emit(&fb, ins(mir.OField, sb, t, 0, -1))
 	let mb = newLocal(&fb, mir.TInt)
 	emit(&fb, ins(mir.OField, mb, t, 1, -1))
+	// The actor whose turn this is, for the exit action's mark.
+	let ow = actorsExt(&fb, mir.TInt, "ergo_actor_clo_owner", []int{sb})
 	let probe = newLabel(&fb)
 	actorsIf(&fb, mb, 0, probe)
 	let s = actorcloOpen(&fb, tS, sb)
 	let e = actorcloOpen(&fb, tE, mb)
+	// The open entry owes its exit action until it is left: a step's
+	// defect before then is refused by name (interp/actor_leave.ergo).
+	let owes = try actorsCall(pb, &fb, ops[10], hasExit, []int{s})
+	let _ = actorsExt(&fb, -1, "ergo_actor_clo_owe", []int{ow, owes})
 	let d = try actorcloStep(pb, &fb, ops[4], step, s, e)
 	let kd = try actorsCall(pb, &fb, ops[12], kind, []int{d})
 	let db = actorcloBox(&fb, fb.locals[d], d)
@@ -177,19 +255,18 @@ func actorcloTurn(pb mut Pb, sf mut Fb, ops []dense.ID[store.TKey], name string,
 	label(&fb, told)
 	let _ = try actorsCall(pb, &fb, ops[14], out, []int{d})
 	label(&fb, untold)
-	// An Enter (0) or an Emit (2) ends the entry: its exit action first.
+	// An Enter (0) or an Emit (2) ends the entry: after its output, its
+	// exit action, then next and the commit (runtime/v1 actor.go:966-980).
 	let entered = newLabel(&fb)
 	let stays = newLabel(&fb)
 	actorsIf(&fb, kd, 0, entered)
 	actorsIf(&fb, kd, 2, entered)
 	jump(&fb, stays)
 	label(&fb, entered)
-	let refuseExit = newLabel(&fb)
-	let hx = try actorsCall(pb, &fb, ops[10], hasExit, []int{s})
-	let goes = newLabel(&fb)
-	emit(&fb, ins(mir.OBranch, -1, hx, refuseExit, goes))
-	label(&fb, goes)
+	let refuseEnd = newLabel(&fb)
+	try actorcloLeave(pb, &fb, ops, hasExit, leave, ow, s)
 	let s2 = try actorsCall(pb, &fb, ops[13], next, []int{s, d})
+	try actorcloEnds(pb, &fb, ops, hasExit, s2, refuseEnd)
 	let (timed, worked) = try actorsTimed(pb, &fb, ops, cs[4], cs[5], cs[6], s2)
 	let refuseTimed = newLabel(&fb)
 	let refuseWork = newLabel(&fb)
@@ -203,35 +280,27 @@ func actorcloTurn(pb mut Pb, sf mut Fb, ops []dense.ID[store.TKey], name string,
 	// A Stay (1) or a Tell (6) commits and keeps the entry.
 	label(&fb, stays)
 	let s3 = try actorsCall(pb, &fb, ops[13], next, []int{s, d})
+	try actorcloEnds(pb, &fb, ops, hasExit, s3, refuseEnd)
 	actorcloAnswer(pb, &fb, kd, actorcloBox(&fb, tS, s3), db)
 	label(&fb, kept)
 	actorcloAnswer(pb, &fb, kd, zero, db)
-	// Done (5): its output, the entry's exit action, the end.
+	// Done (5): its output; the answer, then the entry's exit action at
+	// the end (the end probe), as the Go route's finish runs it.
 	label(&fb, doneL)
 	let _ = try actorsCall(pb, &fb, ops[14], out, []int{d})
-	let hd = try actorsCall(pb, &fb, ops[10], hasExit, []int{s})
-	let finish = newLabel(&fb)
-	emit(&fb, ins(mir.OBranch, -1, hd, refuseExit, finish))
-	label(&fb, finish)
 	actorcloAnswer(pb, &fb, kd, zero, db)
-	label(&fb, refuseExit)
-	actorcloRefuse(pb, &fb, "actor.start: a state with an exit action waits on AR-7", db)
+	label(&fb, refuseEnd)
+	actorcloRefuse(pb, &fb, actorcloEndWhy, db)
 	label(&fb, refuseTimed)
-	actorcloRefuse(pb, &fb, "actor.start: a state with a timer (After) waits on AR-6", db)
+	actorcloRefuse(pb, &fb, actorcloTimerWhy, db)
 	label(&fb, refuseWork)
-	actorcloRefuse(pb, &fb, "actor.start: a state with a work waits on AR-6", db)
-	// The end probe (the interpreter's, at a Stop or a drained queue): the
-	// last entry's exit action.
+	actorcloRefuse(pb, &fb, actorcloWorkWhy, db)
+	// The end probe (at a Done, a failed step's end, a Stop or a drained
+	// queue): the open entry's exit action with the state it holds.
 	label(&fb, probe)
 	let sl = actorcloOpen(&fb, tS, sb)
-	let he = try actorsCall(pb, &fb, ops[10], hasExit, []int{sl})
-	let ends = newLabel(&fb)
-	let probeExit = newLabel(&fb)
-	emit(&fb, ins(mir.OBranch, -1, he, probeExit, ends))
-	label(&fb, ends)
+	try actorcloLeave(pb, &fb, ops, hasExit, leave, ow, sl)
 	actorcloAnswer(pb, &fb, constInt(&fb, mir.TInt, 3), constInt(&fb, mir.TInt, 0), constInt(&fb, mir.TInt, 0))
-	label(&fb, probeExit)
-	actorcloRefuse(pb, &fb, "actor.start: a state with an exit action waits on AR-7", -1)
 	let mut muts = []bool{}
 	for _ in 0..fb.params {
 		muts = muts.Append(false)

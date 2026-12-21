@@ -561,7 +561,11 @@ type modFile struct {
 // most one line `ergo VERSION`, the lowest ergo that may build the module
 // (grammar.md, Source files 1, Which ergo), and lines `trust go MODULE`,
 // each naming a required module whose Go code (import go, extern go) the
-// module's programs admit (grammar.md, Source files 1, Trusted Go).
+// module's programs admit (grammar.md, Source files 1, Trusted Go), and
+// lines `link c LIB static PATH` and `link c LIB shared SONAME [darwin
+// INSTALLNAME]` (interop.md, Linking), which only the native route reads:
+// stage 0 refuses a malformed one as the self-hosted driver does
+// (loadCLinkLineProblem) and keeps none.
 func parseModule(text string) (modFile, *report.Diagnostic) {
 	const shape = "ergo.mod holds the line module NAME, at most one line ergo VERSION and lines trust go MODULE, and nothing else"
 	lines := lineStarts(text)
@@ -603,6 +607,13 @@ func parseModule(text string) (modFile, *report.Diagnostic) {
 				return modFile{}, modDiagnostic(text, lines, i+1, col, fmt.Sprintf("the ergo line's %s is not a version of ergo: %s; write a tag (v1.2.3) or a pseudo-version (v0.0.0-20261117152120-c501620891c0), as ergo version prints it", fields[1], reason))
 			}
 			mf.ergo, mf.ergoAt, mf.ergoCol = fields[1], i+1, col
+			continue
+		case fields[0] == "link":
+			// The native route's line; the Go route links no C, so the line
+			// is checked as the self-hosted driver checks it and dropped.
+			if message := loadCLinkLineProblem(fields); message != "" {
+				return modFile{}, modDiagnostic(text, lines, i+1, 1, message)
+			}
 			continue
 		case len(fields) >= 1 && fields[0] == "map":
 			rule, diag := parseMapRule(line, text, lines, i+1, fields)
@@ -659,6 +670,43 @@ func pinProblem(binary, file, text string, mf modFile) *report.Diagnostic {
 	d := modDiagnostic(text, lineStarts(text), mf.ergoAt, mf.ergoCol, fmt.Sprintf("%s needs ergo %s or newer, and this ergo is %s; install it: %s", file, mf.ergo, binary, ergoversion.InstallCommand(mf.ergo)))
 	d.File = file
 	return d
+}
+
+// loadCLinkLineProblem is why the words of an ergo.mod line starting
+// `link` are not a link c line, "" when they are one: the message of
+// compiler/driver's ParseCLinkLine for the same words, word for word.
+func loadCLinkLineProblem(words []string) string {
+	const shape = "link expects: link c LIB static PATH or link c LIB shared SONAME [darwin INSTALLNAME]"
+	if len(words) < 5 || words[1] != "c" {
+		return shape
+	}
+	name := words[2]
+	for i, r := range name {
+		if !(r == '_' || r >= 'a' && r <= 'z' || r >= 'A' && r <= 'Z' || i > 0 && r >= '0' && r <= '9') {
+			return "invalid link c library name: " + name
+		}
+	}
+	switch kind := words[3]; kind {
+	case "static":
+		if len(words) != 5 {
+			return shape
+		}
+		raw := words[4]
+		cleaned := filepath.ToSlash(filepath.Clean(raw))
+		if strings.HasPrefix(raw, "/") || strings.Contains(raw, "\\") || cleaned == "." || cleaned == ".." || strings.HasPrefix(cleaned, "../") {
+			return "invalid link c static path \"" + raw + "\": must be a relative path inside the module"
+		}
+	case "shared":
+		if len(words) != 5 && !(len(words) == 7 && words[5] == "darwin") {
+			return shape
+		}
+		if soname := words[4]; strings.Contains(soname, "\\") {
+			return "invalid link c shared soname \"" + soname + "\""
+		}
+	default:
+		return "link c expects static or shared, found \"" + kind + "\""
+	}
+	return ""
 }
 
 func modDiagnostic(text string, lines []int, line, col int, message string) *report.Diagnostic {
