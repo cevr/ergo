@@ -4606,3 +4606,43 @@ test BlockRowsAreRecorded {
 	assert t.Diags.Len() == 0
 	assert rows == 1
 }
+
+// PreludeExternMemberCallIsTyped: a member call on a value of a prelude
+// extern go type (std/os's TestFolderHandle().Name(), whose TestDirectory
+// is the prelude's extern type directly or through its ergo:alias stub) is
+// typed to the member's result, as Stage 0 types it.
+law PreludeExternMemberCallIsTyped(n int) {
+	let lsrc = "extern go github.com/cevr/ergo/runtime/v1.TestDirectory type TestDirectory {\n\tName() string,\n\tcaseFolderOnly(),\n}\n"
+	let lfiles = []bind.File{bind.File{Name: "prelude.ergo", Parsed: syntax.Parse(lsrc)}}
+	let lps = bind.BuildParents(lfiles)
+	let (lbound, lu) = bind.Bind(bind.Collect("prelude", lfiles), []store.Frozen{}, lps, lfiles, 1)
+	let mut ls = lbound
+	let lk = Load(&ls, lfiles, lu, lps, []types.Ext{}, []types.Foreign{}, []types.Iface{}, false)
+	let foreign = []types.Foreign{types.Foreign{Qual: "-", Name: "TestDirectory", Arity: 0, Path: "prelude", Print: "TestDirectory", Key: "prelude.TestDirectory", Variants: []int{}, VarArgs: [][]int{}}}
+	let mut ok = true
+	for stub in []string{"// ergo:alias TestDirectory\ntype TestDirectory {}\n\n", ""} {
+		let src = stub + "func TestFolderHandle(d TestDirectory) TestDirectory { d }\n\nfunc use(d TestDirectory) string { TestFolderHandle(d).Name() }\n"
+		let files = []bind.File{bind.File{Name: "os.ergo", Parsed: syntax.Parse(src)}}
+		let ps = bind.BuildParents(files)
+		let (bound, u) = bind.Bind(bind.Collect("os", files), []store.Frozen{}, ps, files, 1)
+		let mut s = bound
+		let k = WithDeps(Load(&s, files, u, ps, []types.Ext{}, foreign, []types.Iface{}, false), []Dep{Dep{Path: "prelude", S: ls, K: lk}})
+		let t = Check(&s, k)
+		let tr = files[0].Parsed.Tree
+		let text = syntax.SourceOf(files[0].Parsed)
+		let mut typed = ""
+		for i in 0..syntax.NumNodes(tr) {
+			let x = syntax.NodeAt(tr, i)
+			if syntax.KindOf(tr, x) == syntax.KCallExpr && text[syntax.NodePos(files[0].Parsed, x):syntax.NodeEnd(files[0].Parsed, x)] == "TestFolderHandle(d).Name()" {
+				let at = bind.PNodeOf(ps, 0, x)
+				for e in t.Entries {
+					if e.At == at {
+						typed = typePrint(s, k, t, e.T)
+					}
+				}
+			}
+		}
+		ok = ok && typed == "string" && t.LookupDiags.Len() == 0 && t.Diags.Len() == 0
+	}
+	ok
+}
