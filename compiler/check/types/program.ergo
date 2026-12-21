@@ -40,8 +40,9 @@ type Iface { Path string, Name string, Decls []IfaceDecl, Types store.Store, Rol
 // writes q.Name[…] with them (ExtOf), as the Go checker reads the alias.
 type Reexport { Name string, Target string, Kinds []int }
 
-// reexports is the type names of files that an alias directive re-exports.
-func reexports(files []syntax.Parsed) []Reexport {
+// Reexports is the type names of files that an alias directive re-exports,
+// exported for the evaluator's type registration (eval registerDepTypeNames).
+func Reexports(files []syntax.Parsed) []Reexport {
 	let mut out = []Reexport{}
 	for p in files {
 		if p.Failed {
@@ -86,7 +87,7 @@ law DirectivesReadAlikeInBothForms(n int) {
 	let alias = isType && m%2 == 1
 	let mut ok = true
 	for p in directiveForms(m, dirs, decl) {
-		let re = reexports([]syntax.Parsed{p})
+		let re = Reexports([]syntax.Parsed{p})
 		ok = ok && !p.Failed && re.Len() == (if alias { 1 } else { 0 }) && (!alias || re[0].Name == "T" && re[0].Target == "Al")
 		ok = ok && Replacement([]syntax.Parsed{p}, "Old") == (if m/2%2 == 1 { "T" } else { "" })
 	}
@@ -193,7 +194,7 @@ func Interface(s store.Store, files []syntax.Parsed, kinds Kinds, ext []Ext, for
 			FunctionClaimFacts(&pool, env, roles, SolveFuncKinds(s, files, ext, kinds))
 		}
 	}
-	Iface{Path: store.PathOf(s), Name: lastOf(store.PathOf(s)), Decls: ds, Types: pool, Roles: roles, Claims: claims, Foreign: table, Refs: RoleRefs(pool, deps, roles, claims), Reexports: reexportKinds(reexports(files), ext), Reach: reachOf(deps), ReachRoles: reachRolesOf(deps)}
+	Iface{Path: store.PathOf(s), Name: lastOf(store.PathOf(s)), Decls: ds, Types: pool, Roles: roles, Claims: claims, Foreign: table, Refs: RoleRefs(pool, deps, roles, claims), Reexports: reexportKinds(Reexports(files), ext), Reach: reachOf(deps), ReachRoles: reachRolesOf(deps)}
 }
 
 // variantDecls is the variants of the non-generic union d as decl

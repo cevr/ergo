@@ -411,6 +411,269 @@ func ContextCarries(files []syntax.Parsed, provider string, entryType string) bo
 	builder
 }
 
+// UnbuiltConstructor reports whether the member-law run "for provider" of
+// the package whose files are files leaves the package's runs, as stage 0
+// decides it for a package of a module: provider is a record with a field
+// private to its package (discoverHasPrivateField), and its New<provider>,
+// with no type parameters and no error or capability row, takes a parameter
+// whose type is an operation type of the package that has no builder. Such
+// a parameter has no generator (ungeneratableFrom, a typed fact of
+// internal/stage0/check/tests.go:569), so New<provider> is no constructor
+// (planConstructor, tests.go:542) and provider is built only by it
+// (builtOnlyBy, internal/stage0/check/laws.go:850; noGenerator): in a
+// package of a module the binding leaves the package's runs
+// (reportUnfedProviders, laws.go:1012), a context's run beside it
+// included. An operation type I has no builder (builderOf,
+// internal/stage0/check/builders.go:98, rules 1 and 2) when the package
+// declares no New<I> with no type parameters and no row that returns I,
+// and no New<X> with no type parameters and no row that returns an X
+// whose implements clause names I and that takes no I (wrapsOwn,
+// builders.go:136). Read from syntax for both tiers: discovery and
+// compiler/nb2/laws (findProviderCtor) call it alike. Where the read is
+// narrower than stage 0's typed answer it keeps the run listed: a
+// parameter of an operation type of another package (time.Clock), of a
+// generic or qualified type, or of a name that is not an operation type
+// declaration of the package; an X that provides I by a role that embeds
+// I, or two candidate New<X> (stage 0: no builder). Stage 0 also reads I's
+// test package (builders.go rule 2), which these files do not hold. A
+// parameter written QA, where type QA = Q (it parses as an operation
+// type), has Q's builder, as stage 0 resolves the alias.
+func UnbuiltConstructor(files []syntax.Parsed, provider string) bool {
+	if provider == "" || !discoverHasPrivateField(files, provider) {
+		return false
+	}
+	for p in files {
+		if p.Failed {
+			continue
+		}
+		for dn in syntax.TopDecls(p) {
+			match syntax.ViewOf(p.Tree, dn) {
+			case syntax.FuncDecl as fd:
+				let sh = discoverFuncShapeOf(p, fd)
+				if sh.name != "New"+provider || sh.result != provider || sh.generic || sh.failing || sh.needing {
+					continue
+				}
+				for t in sh.params {
+					if discoverUnbuiltOp(files, t) {
+						return true
+					}
+				}
+				return false
+			case _:
+			}
+		}
+	}
+	false
+}
+
+// discoverUnbuiltOp reports whether the type written t is an operation
+// type of the package of files, with no type parameters, that has no
+// builder (UnbuiltConstructor's rule).
+func discoverUnbuiltOp(files []syntax.Parsed, t string) bool {
+	discoverUnbuiltOpAt(files, t, 8)
+}
+
+// discoverUnbuiltOpAt is discoverUnbuiltOp, following at most depth
+// aliases (type QA = Q: QA has Q's builder, as stage 0 resolves it).
+func discoverUnbuiltOpAt(files []syntax.Parsed, t string, depth int) bool {
+	if depth <= 0 || t == "" || strings.Contains(t, ".") || strings.Contains(t, "[") {
+		return false
+	}
+	if !discoverIsOpDecl(files, t) {
+		return false
+	}
+	let to = discoverAliasOf(files, t)
+	if to != "" {
+		return discoverUnbuiltOpAt(files, to, depth-1)
+	}
+	for p in files {
+		if p.Failed {
+			continue
+		}
+		for dn in syntax.TopDecls(p) {
+			match syntax.ViewOf(p.Tree, dn) {
+			case syntax.FuncDecl as fd:
+				let sh = discoverFuncShapeOf(p, fd)
+				if sh.generic || sh.failing || sh.needing || sh.result == "" || sh.name != "New"+sh.result {
+					continue
+				}
+				if sh.result == t || (!slices.Contains(sh.params, t) && discoverNamesInClaim(files, sh.result, t)) {
+					return false
+				}
+			case _:
+			}
+		}
+	}
+	true
+}
+
+// discoverIsOpDecl reports whether files declare name as an operation
+// type with no type parameters (type QA = Q is one: it parses as one).
+func discoverIsOpDecl(files []syntax.Parsed, name string) bool {
+	for p in files {
+		if p.Failed {
+			continue
+		}
+		for dn in syntax.TopDecls(p) {
+			match syntax.ViewOf(p.Tree, dn) {
+			case syntax.TypeDecl as td:
+				if syntax.NameText(p, td.Name) != name || dense.Unpack(td.TypeParams) != option.None {
+					continue
+				}
+				match dense.Unpack(td.Spec) {
+				case option.Some[dense.ID[syntax.Node]] as s:
+					match syntax.ViewOf(p.Tree, s.Value) {
+					case syntax.InterfaceType:
+						return true
+					case _:
+						return false
+					}
+				case option.None:
+					return false
+				}
+			case _:
+			}
+		}
+	}
+	false
+}
+
+// discoverAliasOf is the type name the declaration of name in files is
+// written as (type QA = Q gives Q), "" when it is written otherwise.
+func discoverAliasOf(files []syntax.Parsed, name string) string {
+	for p in files {
+		if p.Failed {
+			continue
+		}
+		for dn in syntax.TopDecls(p) {
+			match syntax.ViewOf(p.Tree, dn) {
+			case syntax.TypeDecl as td:
+				if syntax.NameText(p, td.Name) != name {
+					continue
+				}
+				match dense.Unpack(td.Spec) {
+				case option.Some[dense.ID[syntax.Node]] as s:
+					let text = strings.TrimSpace(strings.TrimPrefix(strings.TrimSpace(syntax.SourceOf(p)[syntax.NodePos(p, s.Value):syntax.NodeEnd(p, s.Value)]), "="))
+					if text == "" || text == name {
+						return ""
+					}
+					for i in 0..text.Len() {
+						let c = text[i]
+						if !(c == '_' || (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || (c >= '0' && c <= '9')) {
+							return ""
+						}
+					}
+					return text
+				case option.None:
+					return ""
+				}
+			case _:
+			}
+		}
+	}
+	""
+}
+
+// discoverNamesInClaim reports whether the type x of files names iface in
+// its implements clause.
+func discoverNamesInClaim(files []syntax.Parsed, x string, iface string) bool {
+	for p in files {
+		if p.Failed {
+			continue
+		}
+		for dn in syntax.TopDecls(p) {
+			match syntax.ViewOf(p.Tree, dn) {
+			case syntax.TypeDecl as td:
+				if syntax.NameText(p, td.Name) != x {
+					continue
+				}
+				for j in 0..syntax.Len(td.Implements) {
+					if syntax.NameText(p, syntax.Item(p.Tree, td.Implements, j)) == iface {
+						return true
+					}
+				}
+			case _:
+			}
+		}
+	}
+	false
+}
+
+// UnbuiltConstructorListsAsStageZero: over a provider P, with a private
+// field or an exported one, whose NewP takes a Q, an operation type of the
+// package, with and without a context that builds P, discovery lists
+// "for P" exactly where stage 0 does (the Go route's lines, run on these
+// packages in std, are quoted in
+// NB2-LAWS-RUN-A-PROVIDER-WHOSE-CONSTRUCTOR-TAKES-AN-OPERATION-PARAMETER-AS-THE-GO-ROUTE
+// round 2): where Q has its builder NewR (NewP taking Q, or QA where type
+// QA = Q), where NewP takes a record S instead, or where P's fields are
+// exported, and nowhere else: not where Q has no New<X>, only NewW that wraps a Q, only
+// a NewR that needs a capability, or where NewP takes QA (type QA = Q)
+// and neither has a builder.
+//
+// Kills mutants 'testexec-unbuilt-constructor-never-holds',
+// 'testexec-unbuilt-wrapper-counts-as-builder',
+// 'testexec-unbuilt-ignores-the-private-field',
+// 'testexec-unbuilt-builder-needing-counts',
+// 'testexec-unbuilt-struct-is-no-operation' and
+// 'testexec-unbuilt-alias-has-its-own-builder'.
+law UnbuiltConstructorListsAsStageZero() {
+	for q in 0..7 {
+		for private in []bool{false, true} {
+			for ctx in []bool{false, true} {
+				if discoverUnbuiltListed(q, private, ctx) != (option.Some{Value: !private || q == 1 || q == 5 || q == 6}) {
+					return false
+				}
+			}
+		}
+	}
+	true
+}
+
+// discoverUnbuiltListed is whether discovery lists "for P" in the package
+// of UnbuiltConstructorListsAsStageZero's shape: Q with no New<X> (q 0),
+// its builder NewR (1), only NewW(q Q) (2), only a NewR that needs
+// os.TestAmbient (3), NewP taking QA with no builder (4, type QA = Q),
+// NewP taking S, a record (5), or NewP taking QA where Q has its builder
+// NewR (6); P's field private or exported; a context onP that builds P or
+// none.
+// None when the package does not parse.
+func discoverUnbuiltListed(q int, private bool, ctx bool) option.Option[bool] {
+	let field = if private { "ok" } else { "Ok" }
+	let lit = "P{" + field + ": true}"
+	let mut src = "import os\n\ntype Ops {\n\tPut() bool,\n\n\tlaw Holds() { Put() },\n}\n\ntype Q {\n\tGet() bool,\n}\n\ntype P { " + field + " bool } implements Ops\n\nfunc Put(p P) bool { true }\n\n"
+	if q == 4 || q == 6 {
+		src = src + "type QA = Q\n\nfunc NewP(q QA) P { " + lit + " }\n\n"
+	} else if q == 5 {
+		src = src + "type S { n int }\n\nfunc NewP(s S) P { " + lit + " }\n\n"
+	} else {
+		src = src + "func NewP(q Q) P { " + lit + " }\n\n"
+	}
+	if q == 1 || q == 6 {
+		src = src + "type R { n int } implements Q\n\nfunc Get(r R) bool { true }\n\nfunc NewR() R { R{n: 0} }\n\n"
+	} else if q == 2 {
+		src = src + "type W { q Q } implements Q\n\nfunc Get(w W) bool { true }\n\nfunc NewW(q Q) W { W{q: q} }\n\n"
+	} else if q == 3 {
+		src = src + "type R { n int } implements Q\n\nfunc Get(r R) bool { true }\n\nfunc NewR() R needs os.TestAmbient { R{n: 0} }\n\n"
+	}
+	if ctx {
+		src = src + "let onP = context { Ops: " + lit + " }\n"
+	}
+	let pkgs = []SourcePackage{
+		SourcePackage{Label: "app/dep", Path: "app/dep", Dir: "/dep", Files: []SourceFile{SourceFile{Path: "dep/dep.ergo", Content: "type Unused {}\n"}}},
+		SourcePackage{Label: "app/main", Path: "app/main", Dir: "/main", Files: []SourceFile{SourceFile{Path: "main/main.ergo", Content: src}}},
+	}
+	let st = DiscoverObligations(pkgs) catch {
+	case ParseFailure:
+		return option.None
+	}
+	let mut labels = []string{}
+	for id in PackageObligationIDs(st, uint32(1)) {
+		labels = labels.Append(LabelAt(st, id))
+	}
+	option.Some{Value: slices.Contains(labels, "law Ops.Holds for P")}
+}
+
 // ContextEntryType is the name of the type the context entry value of
 // files[file] builds, read from syntax: a record literal P{…}, a call f(…)
 // of a function the files declare whose one result is written as a type
@@ -1092,7 +1355,7 @@ func discoverOnePackage(st mut ObligationStore, pkg SourcePackage, deps Map[stri
 			let mut matched = false
 			let mut bound = []string{}
 			for im in impls {
-				if im.Qual == "" && !slices.Contains(bound, im.Provider) && slices.Contains(discoverRolesOf(embeds, im.Iface), l.Subject) && discoverProviderBinds(im, l) && !discoverCarried(parsedAll, ctxs, "", l.Subject, im.Provider) {
+				if im.Qual == "" && !slices.Contains(bound, im.Provider) && slices.Contains(discoverRolesOf(embeds, im.Iface), l.Subject) && discoverProviderBinds(im, l) && !discoverCarried(parsedAll, ctxs, "", l.Subject, im.Provider) && !UnbuiltConstructor(parsedAll, im.Provider) {
 					matched = true
 					bound = bound.Append(im.Provider)
 					let lbl = "law " + l.Title + " for " + im.Provider
@@ -1179,7 +1442,7 @@ func discoverOnePackage(st mut ObligationStore, pkg SourcePackage, deps Map[stri
 			let title = pkgName + "." + l.Title
 			let mut bound = []string{}
 			for im in impls {
-				if im.Qual == dp && !slices.Contains(bound, im.Provider) && slices.Contains(discoverRolesOf(dEmbeds, im.Iface), l.Subject) && discoverProviderBinds(im, l) && !discoverCarried(parsedAll, ctxs, dp, l.Subject, im.Provider) {
+				if im.Qual == dp && !slices.Contains(bound, im.Provider) && slices.Contains(discoverRolesOf(dEmbeds, im.Iface), l.Subject) && discoverProviderBinds(im, l) && !discoverCarried(parsedAll, ctxs, dp, l.Subject, im.Provider) && !UnbuiltConstructor(parsedAll, im.Provider) {
 					bound = bound.Append(im.Provider)
 					appendObligation(st, pkgID, KindMemberLaw, l.Flags, l.Name, title, "law "+title+" for "+im.Provider, "law "+title, pkgName+"."+l.Subject, im.Provider, "", l.File, l.Line, l.Col)
 				}

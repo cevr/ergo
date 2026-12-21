@@ -17,11 +17,16 @@ let MaxCases = 4096
 // non-finite law.
 let DefaultSeededCases = 100
 
-// RefinedType records a refined type's decidable bounds and whether its where
-// also requires a regex pattern (`matches(...)`).
+// RefinedType records a refined type's decidable bounds, whether its where
+// also requires a regex pattern (`matches(...)`, read from the source) and
+// Pat, the automaton the checker compiled for that pattern. Pat is Some
+// only if HasPattern; HasPattern with Pat None is a pattern the checker
+// left undecided, and an input of that type is refused by name
+// (domainPatternUncompiled), never drawn from its spans alone.
 type RefinedType {
 	Ref        facts.Refinement,
 	HasPattern bool,
+	Pat        option.Option[facts.Pattern],
 }
 
 // ParamRef mirrors a law parameter's type tree with optional per-node
@@ -342,6 +347,30 @@ func FiniteValues(tab mir.Table, refs Map[string, RefinedType], ty int, pr Param
 	option.None
 }
 
+// domainPatternUncompiled refuses an input of a pattern refined type whose
+// pattern the checker left uncompiled (RefinedType.Pat None): no automaton
+// to draw along, and its spans alone would draw values outside the type.
+let domainPatternUncompiled = "input: a refined pattern the checker did not compile"
+
+// domainPatternGen is the generator of the pattern refinement key names,
+// None when key is no pattern refinement with an automaton some length of
+// whose refinement reaches.
+func domainPatternGen(refs Map[string, RefinedType], key string) option.Option[lawsPatternGen] {
+	match refs.Get(key) {
+	case option.Some as rf:
+		match rf.Value.Pat {
+		case option.Some as pat:
+			let g = lawsPatternGenOf(rf.Value.Ref, pat.Value)
+			if g.lens.Len() > 0 {
+				return option.Some{Value: g}
+			}
+		case option.None:
+		}
+	case option.None:
+	}
+	option.None
+}
+
 func unsupportedParamCause(tab mir.Table, refs Map[string, RefinedType], ty int, pr ParamRef, depth int) string {
 	if depth <= 0 || ty < 0 || ty >= tab.Types.Len() {
 		return ""
@@ -350,7 +379,14 @@ func unsupportedParamCause(tab mir.Table, refs Map[string, RefinedType], ty int,
 	match refs.Get(refKeyOf(t, pr)) {
 	case option.Some as rf:
 		if rf.Value.HasPattern {
-			return "input: refined pattern type"
+			match rf.Value.Pat {
+			case option.Some as pat:
+				if lawsPatternGenOf(rf.Value.Ref, pat.Value).lens.Len() == 0 {
+					return lawsPatternNoLength
+				}
+			case option.None:
+				return domainPatternUncompiled
+			}
 		}
 	case option.None:
 	}
@@ -761,6 +797,11 @@ func genVal(tab mir.Table, refs Map[string, RefinedType], r mut rng, ty int, pr 
 		return floatVal(drawFloat(r, caseIdx))
 	}
 	if k == mir.KString {
+		match domainPatternGen(refs, refKeyOf(t, pr)) {
+		case option.Some as g:
+			return strVal(g.Value.lawsPatternGenDraw(r))
+		case option.None:
+		}
 		return strVal(drawString(r, refs, refKeyOf(t, pr), caseIdx, size, depth))
 	}
 	if k == mir.KSlice {
@@ -1019,6 +1060,11 @@ func shrinkCandidates(tab mir.Table, refs Map[string, RefinedType], ty int, pr P
 				out = out.Append(strVal(v.S[1:v.S.Len()]))
 			}
 		}
+		match domainPatternGen(refs, rk) {
+		case option.Some as g:
+			return domainPatternKept(g.Value, refs, rk, v.S, []interp.V{strVal(g.Value.lawsPatternGenLeast())}.Concat(out))
+		case option.None:
+		}
 		return out
 	}
 	if k == mir.KSlice {
@@ -1073,6 +1119,116 @@ func shrinkCandidates(tab mir.Table, refs Map[string, RefinedType], ty int, pr P
 		return out
 	}
 	[]interp.V{}
+}
+
+// domainPatternKept is the shrink candidates of the pattern-refined value
+// v that are values of its type: the automaton admits each and its length
+// fits the refinement key names; v itself is never one, so a shrink
+// always moves. The Go route shrinks the draw's tape and replays it
+// through genRefined, so its every shrunk value is drawn along the
+// automaton; this runner shrinks values, so it keeps only those.
+func domainPatternKept(g lawsPatternGen, refs Map[string, RefinedType], key string, v string, cands []interp.V) []interp.V {
+	let mut out = []interp.V{}
+	for c in cands {
+		if c.S != v && facts.Admits(g.pat, c.S) && inLenRefinement(refs, key, c.S.Len()) {
+			out = out.Append(c)
+		}
+	}
+	out
+}
+
+// domainPatLeaves is the strings of the pattern-refined type in v, a value
+// of the nesting nest of APatternRefinedParameterIsDrawnAlongItsAutomatonAndShrunkInsideIt
+// draws: 0 the string, 1 a record's second field, 2 a slice's elements,
+// 3 an option's payload.
+func domainPatLeaves(nest int, v interp.V) []string {
+	if nest == 0 {
+		return []string{v.S}
+	}
+	if nest == 1 {
+		if v.Xs.Len() != 2 {
+			return []string{}
+		}
+		return []string{v.Xs[1].S}
+	}
+	if nest == 2 {
+		let mut out = []string{}
+		for x in v.Xs {
+			out = out.Append(x.S)
+		}
+		return out
+	}
+	if v.N == 1 && v.Xs.Len() == 1 {
+		return []string{v.Xs[0].S}
+	}
+	[]string{}
+}
+
+// domainPatInside is whether every string of the pattern-refined type in
+// v is a value of it: the automaton admits it and its length fits.
+func domainPatInside(pat facts.Pattern, refs Map[string, RefinedType], nest int, v interp.V) bool {
+	for s in domainPatLeaves(nest, v) {
+		if !facts.Admits(pat, s) || !inLenRefinement(refs, "demo.P", s.Len()) {
+			return false
+		}
+	}
+	true
+}
+
+// APatternRefinedParameterIsDrawnAlongItsAutomatonAndShrunkInsideIt: a law
+// parameter of a pattern refined type (its pattern drawn as
+// APatternRefinementsLawRunsAsTheGoRoute draws one, its length span drawn
+// too), bare or at a drawn nesting (a record field, a slice element, an
+// option's payload), is planned, not refused: every value drawn is one the
+// automaton admits with a length the refinement holds, as the Go route's
+// genRefined draws it (internal/stage0/lower/tests.go: GenLengths, then
+// $GenMatch); and every shrink candidate of each drawn value, and the value
+// ShrinkInput ends on, is one too. A refinement no length of whose span the
+// pattern reaches is refused by name. Kills mutants
+// nb2-laws-pattern-param-refused and nb2-laws-pattern-shrink-leaves-pattern.
+law APatternRefinedParameterIsDrawnAlongItsAutomatonAndShrunkInsideIt(n int) {
+	let mut d = lawsPatDraw{s: (n%2147483648 + 2147483648) % 2147483648}
+	let src = d.lawsPatAlt(1)
+	let pat = match facts.CompilePattern(src) {
+	case facts.PatternBuilt as b:
+		b.Pattern
+	case facts.PatternRefused:
+		return true
+	}
+	let lo = d.lawsPatNext(4)
+	let spans = if d.lawsPatNext(2) == 0 { []facts.Span{spanBounds(0, 1048576)} } else { []facts.Span{spanBounds(lo, lo+d.lawsPatNext(6))} }
+	let ref = facts.Refinement{Len: true, Spans: spans}
+	let refs = Map[string, RefinedType]{}.Put("demo.P", RefinedType{Ref: ref, HasPattern: true, Pat: option.Some{Value: pat}})
+	let mut tab = mir.NewTable()
+	let rec = mir.TupleOf(&tab, []int{mir.TInt, mir.TString})
+	let sl = mir.SliceOf(&tab, mir.TString)
+	let opt = mir.Intern(&tab, mir.Type{..tab.Types[mir.TUnit], Kind: mir.KUnion, Name: "opt", Variants: []int{mir.TUnit, mir.TString}, Key: "union[unit|string]"})
+	let leaf = ParamRef{Key: "demo.P", Children: []ParamRef{}}
+	let nest = d.lawsPatNext(4)
+	let ty = if nest == 0 { mir.TString } else if nest == 1 { rec } else if nest == 2 { sl } else { opt }
+	let pr = if nest == 0 { leaf } else if nest == 2 { ParamRef{Key: "", Children: []ParamRef{leaf}} } else { ParamRef{Key: "", Children: []ParamRef{emptyParamRef(), leaf}} }
+	let (plan, why) = PlanInputs(tab, refs, "demo.PLaw", []int{ty}, []ParamRef{pr}, uint64(1), 24)
+	if lawsPatternGenOf(ref, pat).lens.Len() == 0 {
+		return why == lawsPatternNoLength
+	}
+	if why != "" || plan.Cases.Len() != 24 {
+		return false
+	}
+	for cs in plan.Cases {
+		if !domainPatInside(pat, refs, nest, cs[0]) {
+			return false
+		}
+		for c in shrinkCandidates(tab, refs, ty, pr, cs[0]) {
+			if !domainPatInside(pat, refs, nest, c) {
+				return false
+			}
+		}
+		let shrunk = ShrinkInput(tab, refs, []int{ty}, []ParamRef{pr}, cs, func(_ []interp.V) bool { true })
+		if shrunk.Len() != 1 || !domainPatInside(pat, refs, nest, shrunk[0]) {
+			return false
+		}
+	}
+	true
 }
 
 // ShrinkInput greedily shrinks a failing argument tuple toward a smaller
@@ -1251,11 +1407,11 @@ law RefinedDomainDrawsOnlyInsideWhere() {
 		Key:        "demo.Wrap",
 	})
 	let mut refs = Map[string, RefinedType]{}
-	refs = refs.Put("term.byteValue", RefinedType{Ref: facts.Refinement{Len: false, Spans: []facts.Span{spanBounds(0, 255)}}, HasPattern: false})
-	refs = refs.Put("demo.Port", RefinedType{Ref: facts.Refinement{Len: false, Spans: []facts.Span{spanBounds(10, 1000)}}, HasPattern: false})
-	refs = refs.Put("demo.Small", RefinedType{Ref: facts.Refinement{Len: false, Spans: []facts.Span{spanBounds(3, 7)}}, HasPattern: false})
-	refs = refs.Put("demo.Tag", RefinedType{Ref: facts.Refinement{Len: true, Spans: []facts.Span{spanBounds(2, 4)}}, HasPattern: false})
-	refs = refs.Put("demo.Short", RefinedType{Ref: facts.Refinement{Len: true, Spans: []facts.Span{spanBounds(1, 1)}}, HasPattern: true})
+	refs = refs.Put("term.byteValue", RefinedType{Ref: facts.Refinement{Len: false, Spans: []facts.Span{spanBounds(0, 255)}}, HasPattern: false, Pat: option.None})
+	refs = refs.Put("demo.Port", RefinedType{Ref: facts.Refinement{Len: false, Spans: []facts.Span{spanBounds(10, 1000)}}, HasPattern: false, Pat: option.None})
+	refs = refs.Put("demo.Small", RefinedType{Ref: facts.Refinement{Len: false, Spans: []facts.Span{spanBounds(3, 7)}}, HasPattern: false, Pat: option.None})
+	refs = refs.Put("demo.Tag", RefinedType{Ref: facts.Refinement{Len: true, Spans: []facts.Span{spanBounds(2, 4)}}, HasPattern: false, Pat: option.None})
+	refs = refs.Put("demo.Short", RefinedType{Ref: facts.Refinement{Len: true, Spans: []facts.Span{spanBounds(1, 1)}}, HasPattern: true, Pat: option.None})
 
 	// 1. Finite refined int (0..255): exhaustive 256 cases, all in [0, 255].
 	let bytePR = []ParamRef{ParamRef{Key: "term.byteValue", Children: []ParamRef{}}}
@@ -1313,10 +1469,11 @@ law RefinedDomainDrawsOnlyInsideWhere() {
 		return false
 	}
 
-	// 5. Pattern-refined string: refused rather than drawing outside pattern.
+	// 5. Pattern-refined string whose pattern the checker did not compile:
+	// refused by name rather than drawn from its spans alone.
 	let patPR = []ParamRef{ParamRef{Key: "demo.Short", Children: []ParamRef{}}}
 	let (_, ePat) = PlanInputs(tab, refs, "flag.PatLaw", []int{mir.TString}, patPR, uint64(1), 8)
-	ePat == "input: refined pattern type"
+	ePat == domainPatternUncompiled
 }
 
 // FixedArrayDomainKeepsExactLength: fixed-length arrays ([N]T lowered to KSlice

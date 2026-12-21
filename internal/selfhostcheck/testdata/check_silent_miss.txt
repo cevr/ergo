@@ -3179,7 +3179,6 @@
 #   law Lq4() { with Xq4 { Rq4.Close(); true } }
 #   
 #   func main() {}
-2026-11-30 silent miss: S104 extra in neg owners seed 3: p.ergo 8:21+3: S104 Rq4 is not a capability: a capability is a named interface with methods (rows.md, Capability rows 3)
 2026-11-30 silent miss: S104 extra in neg owners seed 3: p.ergo 9:28+5: S104 Rq4 has no field or method Close
 
 # ==== STAGE-0: Go interop, deleted at NB-7 (docs/specs/native-backend/architecture.md lines 235 and 259, Stage-0 Go Interop Disposition): not the checker lane's work

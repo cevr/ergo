@@ -435,6 +435,14 @@ func testCmdRun(args []string, workDir string, environ []string, exe string, hos
 		return 2
 	}
 
+	// A std native.externs that does not parse refuses the run with its
+	// line (the check's finding of it, modcheck's checkStdRows).
+	for d in checkRep.Diagnostics {
+		if d.Code == stdroot.Code && strings.HasSuffix(d.File, "native.externs") {
+			emitTestError(opts.Json, 2, d.Message)
+			return 2
+		}
+	}
 	if !checkRep.Checked {
 		if stdDir == "" {
 			emitTestError(opts.Json, 2, workDir+": refused: the check failed with "+stdroot.Missing(exe))
@@ -549,12 +557,7 @@ func testCmdRun(args []string, workDir string, environ []string, exe string, hos
 			loaded = healthyProg
 		}
 	}
-	let externRows = testCmdExternBodies(nativeExterns(stdDir)) catch {
-	case nativert.MalformedRow as m:
-		emitTestError(opts.Json, 2, "native.externs line \(m.Line): \(m.Why)")
-		return 2
-	}
-	let (evalProg0, compileErrs) = eval.CompileProgramRows(loaded, externRows)
+	let (evalProg0, compileErrs) = eval.CompileProgram(loaded)
 	let mut evalProg = evalProg0
 	let evalSel = testexec.EvalSelection{Law: opts.Law, Run: opts.Run}
 	let evalPats = testexec.EvalPatterns{Filter: opts.Filter, Skip: opts.Skip, SkipLaw: opts.SkipLaw}
@@ -1900,39 +1903,4 @@ law SkipLawReportsItsSkip(testFail bool, failFirst bool, pick uint8) {
 	}
 	let fullFail = (if testFail { 1 } else { 0 }) + 1
 	strings.Contains(outFull, "\nFAIL ("+strconv.Itoa(fullFail)+" of 4 tests)\n")
-}
-
-// testCmdExternBodies is the Ergo rows of a native.externs text (the
-// table the native route lowers std's Go-bound calls by, nativert.ParseRows)
-// as the evaluator runs them: each extern's PATH.NAME to its row's package
-// and function. A c row, a t row and an acquire row are not Ergo bodies the
-// evaluator can call, so none of them is kept.
-func testCmdExternBodies(text string) Map[string, eval.ExternBody] fails nativert.MalformedRow {
-	let mut out = Map[string, eval.ExternBody]{}
-	for r in try nativert.ParseRows(text) {
-		if r.Package != "" && r.Kind == "" && r.Acquire == "" && r.Extern.Symbol == "" {
-			out[r.Extern.Path+"."+r.Extern.Name] = eval.ExternBody{Package: r.Package, Function: r.Function}
-		}
-	}
-	out
-}
-
-// Of a table's rows, only the Ergo rows reach the evaluator: a c row, a t
-// row and an acquire row are dropped, and the Ergo row keeps its package
-// and function.
-// Mutant: cmd-ergo-test-extern-bodies-keep-every-row.
-test TestCmdExternBodiesKeepOnlyErgoRows {
-	let text = "# c\na/b.F\tpkg\tfBody\na/b.G\tc\tergo_std_g\tint\tint\na/b.T\tt\th\na/b.H\tpkg\thBody\tacquire ergo_std_close\n"
-	let rows = testCmdExternBodies(text) catch {
-	case nativert.MalformedRow:
-		assert false
-		return
-	}
-	assert rows.Len() == 1
-	match rows.Get("a/b.F") {
-	case option.Some as b:
-		assert b.Value.Package == "pkg" && b.Value.Function == "fBody"
-	case option.None:
-		assert false
-	}
 }

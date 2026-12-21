@@ -1,0 +1,359 @@
+import compiler/nb2/mir
+import option
+import strconv
+
+// The interpreter's model of std/actor's runtime on the native route
+// (docs/specs/native-backend/actor-rows.md, AR-4): what
+// compiler/nativert/actor.c's ergo_actor_* give the compiled tier, held to
+// the same order rules (runtime/v1/actor.go, the oracle). fromcheck's
+// actors.ergo lowers start into an actor cell (ergo_actor_m_new) and a
+// runner task (ergo_task_spawn) whose body steps the machine through the
+// runner calls below; the caller's calls queue envelopes in the inbox.
+//
+//   ergo_actor_m_new(descS, descD, s0, cap) h   the cell; s0 committed
+//   ergo_actor_m_send(h, e) int                 0 queued, 1 Stopped
+//   ergo_actor_m_ask(h, e) (int, D)             the decision, or 1 Stopped
+//   ergo_actor_m_state(h) S                     after what was queued before
+//   ergo_actor_m_live(h) (int, S)               State, 1 when ended first
+//   ergo_actor_m_stop(h) int                    0 once ended (Stop)
+//   ergo_actor_m_drain(h) int                   0 once the queue stepped
+//   ergo_actor_m_bind(h, task)                  the runner's task
+// and, on the runner:
+//   ergo_actor_m_take(h) int     0 end, 1 a Send's signal, 2 an Ask's
+//   ergo_actor_m_signal(h) E     the taken signal
+//   ergo_actor_m_get(h) S        the committed state
+//   ergo_actor_m_commit(h, s)    the step's next state
+//   ergo_actor_m_answer(h, d)    the taken Ask's answer
+//   ergo_actor_m_end(h)          the end: queued Asks answer Stopped,
+//                                queued State reads the last state
+//   ergo_actor_m_refuse(h, msg)  a feature AR-4 does not lower: the end,
+//                                and every later call of h refuses so
+//
+// A State read is an envelope in the inbox, answered when the runner
+// reaches it, so it follows every signal queued before it (rule 1). An
+// Ask is answered after its step committed; out ran inside the step,
+// before the commit (rule 17). Stop overtakes the queue; Drain steps it.
+// A call that waits parks its fiber (fiber.ergo, waitOn: actorWaitOn).
+
+// The cell's Box keys: away from the keys other cells' readers scan for
+// (scriptMetaKey, the task cells' keys).
+let actorKState = 7100
+let actorKInbox = 7101
+let actorKPhase = 7102
+let actorKCap = 7103
+let actorKCur = 7104
+let actorKRefused = 7105
+let actorKTicket = 7106
+let actorKDescS = 7107
+let actorKDescD = 7108
+let actorKRunner = 7109
+let actorKAnswer = 7200000
+
+// The phases: admitting, draining (admission closed, the queue steps),
+// stopping (the queue is dropped), ended.
+let actorRunning = 0
+let actorDraining = 1
+let actorStopping = 2
+let actorEnded = 3
+
+// The envelopes' kinds.
+let actorSend = 1
+let actorAsk = 2
+let actorRead = 3
+let actorLive = 4
+
+// actorParks is whether the actor call name may wait on a scheduled fiber.
+func actorParks(name string) bool {
+	name == "ergo_actor_m_send" || name == "ergo_actor_m_ask" || name == "ergo_actor_m_state" || name == "ergo_actor_m_live" || name == "ergo_actor_m_stop" || name == "ergo_actor_m_drain" || name == "ergo_actor_m_take"
+}
+
+func actorGet(m mut Machine, c int, k int) V {
+	match m.cells[c].Box.Get(k) {
+	case option.Some as v:
+		v.Value
+	case option.None:
+		unit()
+	}
+}
+
+func actorPut(m mut Machine, c int, k int, v V) {
+	m.cells[c] = V{..m.cells[c], Box: m.cells[c].Box.Put(k, v)}
+	m.moved = true
+}
+
+func actorN(m mut Machine, c int, k int) int { actorGet(m, c, k).N }
+
+func actorInbox(m mut Machine, c int) []V { actorGet(m, c, actorKInbox).Xs }
+
+func actorPair(s int, v V) V { V{..unit(), Xs: []V{IntV(s), v}} }
+
+func actorZero(m mut Machine, c int, k int) V { zeroVal(m.P.Types, actorN(m, c, k)) }
+
+// actorQueue puts an envelope of kind k (signal e) at the inbox's tail:
+// its ticket, which its answer is kept under.
+func actorQueue(m mut Machine, c int, k int, e V) int {
+	let t = actorN(m, c, actorKTicket)
+	actorPut(m, c, actorKTicket, IntV(t+1))
+	actorPut(m, c, actorKInbox, V{..unit(), Xs: actorInbox(m, c).Append(V{..unit(), N: k, Xs: []V{e, IntV(t)}})})
+	t
+}
+
+func actorAnswered(m mut Machine, c int, t int) option.Option[V] { m.cells[c].Box.Get(actorKAnswer + t) }
+
+// actorRoom is whether the inbox admits one more envelope now: below its
+// capacity (a rendezvous, capacity 0, admits when nothing is queued and
+// then waits until the runner took it).
+func actorRoom(m mut Machine, c int) bool {
+	let n = actorInbox(m, c).Len()
+	let cap = actorN(m, c, actorKCap)
+	if cap == 0 { n == 0 } else { n < cap }
+}
+
+func actorCell(m mut Machine, h V, name string) int fails Defect {
+	let c = try handleRefCell(m, h, name)
+	let r = actorGet(m, c, actorKRefused)
+	if r.S != "" {
+		return Defect{Msg: r.S}
+	}
+	// A runner whose step died ended the actor Defected: its readers are
+	// AR-5's, so a caller refuses by that name, with the defect.
+	let t = actorN(m, c, actorKRunner) - 1
+	if t >= 0 && t < m.cells.Len() && m.cells[t].N == tasksStatusDefect && actorN(m, c, actorKPhase) != actorEnded {
+		return Defect{Msg: tasksPlainRecordGet(m.cells[t]).reason + " (in an actor's runner: a Defected end's readers wait on AR-5)"}
+	}
+	c
+}
+
+// actorWaitOn is waitOn for the actor call name: rParked (Fail the
+// ticket it waits on) while it waits, its value once it has one, or
+// rNone when actorExtern runs it now.
+func actorWaitOn(m mut Machine, name string, args []V, ticket int) Result fails Defect {
+	let c = try actorCell(m, args[0], name)
+	let phase = actorN(m, c, actorKPhase)
+	let parked = func(t int) Result { Result{..kindOnly(rParked), Fail: t} }
+	if name == "ergo_actor_m_take" {
+		if phase == actorRunning || phase == actorDraining {
+			actorReads(m, c)
+		}
+		return if phase == actorStopping || phase == actorEnded || actorInbox(m, c).Len() > 0 || phase == actorDraining { noResult() } else { parked(-1) }
+	}
+	if name == "ergo_actor_m_stop" || name == "ergo_actor_m_drain" {
+		if phase == actorEnded {
+			return valueOf(IntV(0))
+		}
+		if name == "ergo_actor_m_stop" && phase != actorStopping {
+			actorPut(m, c, actorKPhase, IntV(actorStopping))
+		} else if phase == actorRunning {
+			actorPut(m, c, actorKPhase, IntV(actorDraining))
+		}
+		return parked(-1)
+	}
+	if ticket >= 0 {
+		return match actorAnswered(m, c, ticket) {
+		case option.Some as a:
+			valueOf(a.Value)
+		case option.None:
+			parked(ticket)
+		}
+	}
+	if phase != actorRunning {
+		if name == "ergo_actor_m_state" && phase != actorEnded {
+			// A read after the close: the last state, once ended.
+			return parked(-1)
+		}
+		return noResult()
+	}
+	if !actorRoom(m, c) {
+		return parked(-1)
+	}
+	let k = if name == "ergo_actor_m_send" { actorSend } else if name == "ergo_actor_m_ask" { actorAsk } else if name == "ergo_actor_m_state" { actorRead } else { actorLive }
+	let e = if k == actorSend || k == actorAsk { args[1] } else { unit() }
+	let t = actorQueue(m, c, k, e)
+	if k == actorSend && actorN(m, c, actorKCap) > 0 {
+		return valueOf(IntV(0))
+	}
+	parked(t)
+}
+
+// actorExtern runs the actor call name on args, as it runs once it does
+// not wait (actorWaitOn) or off a scheduled fiber, where a wait is the
+// interpreter's interim defect (wouldPark).
+func actorExtern(m mut Machine, name string, args []V) V fails Defect {
+	if name == "ergo_actor_m_new" {
+		if args[3].N < 0 {
+			return Defect{Msg: "panic: actor: negative capacity " + strconv.Itoa(args[3].N)}
+		}
+		let b = Map[int, V]{}.Put(actorKState, args[2]).Put(actorKCap, args[3]).Put(actorKDescS, args[0]).Put(actorKDescD, args[1]).Put(actorKInbox, unit()).Put(actorKPhase, IntV(actorRunning)).Put(actorKTicket, IntV(0))
+		return newCell(m, args[0].N, V{..unit(), Box: b})
+	}
+	let c = try actorCell(m, args[0], name)
+	let phase = actorN(m, c, actorKPhase)
+	if name == "ergo_actor_m_send" {
+		if phase != actorRunning {
+			return IntV(1)
+		}
+		if !actorRoom(m, c) || actorN(m, c, actorKCap) == 0 {
+			return Defect{Msg: wouldPark("an actor's Send")}
+		}
+		let _ = actorQueue(m, c, actorSend, args[1])
+		return IntV(0)
+	}
+	if name == "ergo_actor_m_ask" {
+		if phase != actorRunning {
+			return actorPair(1, actorZero(m, c, actorKDescD))
+		}
+		return Defect{Msg: wouldPark("an actor's Ask")}
+	}
+	if name == "ergo_actor_m_state" {
+		if phase == actorEnded {
+			return actorGet(m, c, actorKState)
+		}
+		return Defect{Msg: wouldPark("an actor's State")}
+	}
+	if name == "ergo_actor_m_live" {
+		if phase != actorRunning {
+			return actorPair(1, actorZero(m, c, actorKDescS))
+		}
+		return Defect{Msg: wouldPark("an actor's live state")}
+	}
+	if name == "ergo_actor_m_stop" || name == "ergo_actor_m_drain" {
+		if phase == actorEnded {
+			return IntV(0)
+		}
+		return Defect{Msg: wouldPark("an actor's Stop")}
+	}
+	if name == "ergo_actor_m_take" {
+		return actorTake(m, c)
+	}
+	if name == "ergo_actor_m_signal" {
+		return actorGet(m, c, actorKCur).Xs[0]
+	}
+	if name == "ergo_actor_m_get" {
+		return actorGet(m, c, actorKState)
+	}
+	if name == "ergo_actor_m_bind" {
+		actorPut(m, c, actorKRunner, args[1])
+		return unit()
+	}
+	if name == "ergo_actor_m_commit" {
+		actorPut(m, c, actorKState, args[1])
+		return unit()
+	}
+	if name == "ergo_actor_m_answer" {
+		let cur = actorGet(m, c, actorKCur)
+		if cur.N == actorAsk {
+			actorPut(m, c, actorKAnswer+cur.Xs[1].N, actorPair(0, args[1]))
+		}
+		return unit()
+	}
+	if name == "ergo_actor_m_end" {
+		actorEnd(m, c)
+		return unit()
+	}
+	if name == "ergo_actor_m_refuse" {
+		actorEnd(m, c)
+		actorPut(m, c, actorKRefused, V{..unit(), S: args[1].S})
+		return unit()
+	}
+	Defect{Msg: "nb2 interp: no actor operation " + name}
+}
+
+// actorTake is the runner's next signal: 0 at the end (a Stop, or a
+// drained queue), else its envelope's kind, taken as the current one.
+// The State reads at the queue's head are answered on the way, with the
+// state every signal before them committed.
+func actorTake(m mut Machine, c int) V fails Defect {
+	for true {
+		let phase = actorN(m, c, actorKPhase)
+		if phase == actorStopping || phase == actorEnded {
+			return IntV(0)
+		}
+		let q = actorInbox(m, c)
+		if q.Len() == 0 {
+			if phase == actorDraining {
+				return IntV(0)
+			}
+			return Defect{Msg: wouldPark("an actor's runner")}
+		}
+		let env = q[0]
+		actorPut(m, c, actorKInbox, V{..unit(), Xs: q[1:q.Len()]})
+		let t = env.Xs[1].N
+		if env.N == actorRead {
+			actorPut(m, c, actorKAnswer+t, actorGet(m, c, actorKState))
+		} else if env.N == actorLive {
+			actorPut(m, c, actorKAnswer+t, actorPair(0, actorGet(m, c, actorKState)))
+		} else {
+			if env.N == actorSend {
+				// A rendezvous Send returns once its signal is taken.
+				actorPut(m, c, actorKAnswer+t, IntV(0))
+			}
+			actorPut(m, c, actorKCur, env)
+			return IntV(env.N)
+		}
+	}
+	IntV(0)
+}
+
+// actorReads answers the State and live reads at the inbox's head, each
+// with the state every signal queued before it committed.
+func actorReads(m mut Machine, c int) {
+	let mut q = actorInbox(m, c)
+	for q.Len() > 0 && (q[0].N == actorRead || q[0].N == actorLive) {
+		let t = q[0].Xs[1].N
+		actorPut(m, c, actorKAnswer+t, if q[0].N == actorRead { actorGet(m, c, actorKState) } else { actorPair(0, actorGet(m, c, actorKState)) })
+		q = q[1:q.Len()]
+		actorPut(m, c, actorKInbox, V{..unit(), Xs: q})
+	}
+}
+
+// actorEnd ends the actor in cell c: what is still queued is answered as
+// the Go route's finish answers it (an Ask Stopped, a State read the last
+// state, a live read Stopped, a waiting Send Stopped).
+func actorEnd(m mut Machine, c int) {
+	for env in actorInbox(m, c) {
+		let t = env.Xs[1].N
+		let a = if env.N == actorRead { actorGet(m, c, actorKState) } else if env.N == actorLive { actorPair(1, actorZero(m, c, actorKDescS)) } else if env.N == actorAsk { actorPair(1, actorZero(m, c, actorKDescD)) } else { IntV(1) }
+		actorPut(m, c, actorKAnswer+t, a)
+	}
+	actorPut(m, c, actorKInbox, unit())
+	actorPut(m, c, actorKPhase, IntV(actorEnded))
+}
+
+// ActorInboxIsFirstComeFirstServed: an actor of capacity 4 sent three
+// signals before its runner took any gives the runner the first, then the
+// second, then the third (runtime/v1's inbox is a FIFO channel; std/actor
+// SendsStepInOrder). Driven through the model: std's laws send on
+// capacity 0, where the inbox never holds two envelopes, so no std law
+// can see their order. Kills interp-actor-inbox-serves-the-newest-first.
+law ActorInboxIsFirstComeFirstServed(a int, b int, c int) {
+	let p = mir.Program{Types: mir.NewTable(), Funcs: []mir.Func{}, Strs: []string{}, Entry: 0, Globals: []int{}, Inits: []int{}}
+	let mut m = New(p, 1000)
+	let h = actorExtern(&m, "ergo_actor_m_new", []V{IntV(mir.TInt), IntV(mir.TInt), IntV(0), IntV(4)}) catch {
+	case Defect:
+		return false
+	}
+	let sent = []int{a, b, c}
+	for x in sent {
+		let r = actorExtern(&m, "ergo_actor_m_send", []V{h, IntV(x)}) catch {
+		case Defect:
+			return false
+		}
+		if r.N != 0 {
+			return false
+		}
+	}
+	for x in sent {
+		let k = actorExtern(&m, "ergo_actor_m_take", []V{h}) catch {
+		case Defect:
+			return false
+		}
+		let e = actorExtern(&m, "ergo_actor_m_signal", []V{h}) catch {
+		case Defect:
+			return false
+		}
+		if k.N != actorSend || e.N != x {
+			return false
+		}
+	}
+	true
+}
