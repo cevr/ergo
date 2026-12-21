@@ -1,0 +1,1 @@
+R=$PWD; (cd compiler && ../bin/ergo build -o ../bin/ergo-self ./cmd/ergo) || exit 9; cd "$R/std"; echo GO-ROUTE; ERGO_STD="$R/std" CI=1 "$R/bin/ergo" test --fresh -j 1 ./zzsetprobe 2>&1 | grep -v '^{' | tail -30; echo SELF; ERGO_STD="$R/std" CI=1 "$R/bin/ergo-self" test --fresh -j 1 ./zzsetprobe 2>&1 | grep -v '^{' | tail -30
