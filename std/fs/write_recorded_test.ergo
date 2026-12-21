@@ -1,0 +1,366 @@
+import strings
+
+// Go's answers for the host's read, write, lock, map and ownership bodies,
+// recorded once while Go lived (testdata/go-answers-write.txt; its first
+// line names the Go version) by the scratch program of unit
+// STD-FS-HOST-WRITE-LOCK-AND-MAP-BODIES-HOLD-A-RECORDED-CORPUS-OF-GOS-ANSWERS
+// r1, whose text is in that unit's round request: this file's cases with
+// Go's bindings as the route. The cases are an authored list, each run in
+// a fresh folder; the file's comment lines name the fields normalised.
+
+let writeRecordedAnswers = embedded[string]("testdata/go-answers-write.txt")
+
+// writeRecordedRoute is what answers the cases: the Ergo bodies in the
+// law, Go's bindings in the program that recorded them.
+type writeRecordedRoute {
+	readFile   func(string) string fails NotFound | Denied | Failed,
+	readDir    func(string) []string fails NotFound | Denied | Failed,
+	stat       func(string) Info fails NotFound | Denied | Failed,
+	lstat      func(string) Info fails NotFound | Denied | Failed,
+	sameFile   func(string, string) bool fails NotFound | Denied | Failed,
+	ownership  func(string) rawOwnership fails NotFound | Denied | Failed,
+	mapFile    func(string) Mapped fails NotFound | Denied | Failed,
+	mapBounded func(string, int) Mapped fails NotFound | Denied | Failed | NotRegular | TooLarge,
+	sameAs     func(string, Mapped) bool fails NotFound | Denied | Failed,
+	lock       func(string, int64) int fails NotFound | Denied | Failed,
+	unlock     func(int),
+	writes     writer,
+}
+
+// writeRecordedDisk makes and clears the cases' folder, by the host
+// primitives on either route.
+type writeRecordedDisk {
+	ops     writeOps,
+	symlink func(string, string),
+	link    func(string, string),
+}
+
+// writeRecordedLong is a name longer than a host's longest (255 bytes).
+let writeRecordedLong = strings.Repeat("n", 256)
+
+// writeRecordedAdd is out with a line for each line of the case's answer,
+// after the case's name and in quotes: the folder root as R, a NUL as \0
+// and the long name as LONG.
+func writeRecordedAdd(out []string, name string, answer string, root string) []string {
+	let plain = func(s string) string {
+		strings.ReplaceAll(strings.ReplaceAll(strings.ReplaceAll(s, root, "R"), writeRecordedLong, "LONG"), "\x00", "\\0")
+	}
+	let mut lines = out
+	for line in strings.Split(answer, "\n") {
+		lines = lines.Append(plain(name) + "\t'" + plain(line) + "'")
+	}
+	lines
+}
+
+// writeRecordedInfo is i as text: a directory's size is the file system's
+// (-), and so is the mode of a file outside the folder root (*).
+func writeRecordedInfo(i Info, path string, root string) string {
+	let size = if i.Dir { "-" } else { "\(i.Size)" }
+	let perm = if strings.HasPrefix(path, root) { "\(i.Perm)" } else { "*" }
+	"\(i.Name) \(size) \(i.Dir) \(perm)"
+}
+
+// writeRecordedOwned is o as text: a file's allocation, and whether the
+// file system measures its shared extents, are the file system's; what is
+// kept is that the allocation is whole blocks and bounds the shared bytes.
+func writeRecordedOwned(o rawOwnership, file bool) string {
+	let blocks = o.Allocated >= 0 && o.Allocated%512 == 0
+	if file {
+		return "\(blocks) \(o.Shared >= 0 && o.Shared <= o.Allocated) *"
+	}
+	"\(blocks) \(o.Shared) \(o.Measured)"
+}
+
+// writeRecordedLook is a look at path (writer.look) from its primitives'
+// answers: the names, mode and text. The mode of x/y, which MkdirAll
+// made, is the umask's (*).
+func writeRecordedLook(path string, names []string, re int, mode int, se int, text string, te int) string {
+	let perm = if strings.HasSuffix(path, "/x/y") { "*" } else { "\(mode & 4095)" }
+	"\(re) \(strings.Join(names, ",")) \(se) \(perm) \(te) \(text)"
+}
+
+// writeRecordedReads is the answers of the reads, the maps and the
+// ownership reader in the folder root: files, folders, links (one to
+// nowhere, one to itself), missing names and the host's own files.
+func writeRecordedReads(root string, r writeRecordedRoute, d writeRecordedDisk) []string {
+	let _ = d.ops.mkdir(root, 448)
+	let _ = d.ops.chmod(root, 448)
+	let _ = d.ops.write(root+"/f", "seventeen bytes..", 416, 1)
+	let _ = d.ops.write(root+"/e", "", 384, 1)
+	let _ = d.ops.mkdir(root+"/d", 493)
+	let _ = d.ops.chmod(root+"/d", 493)
+	for n in []string{"b", "a", "B"} {
+		let _ = d.ops.write(root+"/d/"+n, n, 384, 1)
+	}
+	for l in [](string, string){("f", "l"), ("d", "dl"), ("nowhere", "b"), ("o", "o")} {
+		let (target, name) = l
+		d.symlink(target, root+"/"+name)
+	}
+	let at = func(n string) string { root + "/" + n }
+	let paths = []string{at("f"), at("e"), at("d"), at("d//"), at("l"), at("dl"), at("b"), at("o"), at("missing"), at("f/x"), at("d/../f"), at("a\x00b"), at(writeRecordedLong), "", "/", "/dev/null", "/nonexistent/loop-probe-x"}
+	let mut out = []string{}
+	for p in paths {
+		let read = outcome(func() string fails NotFound | Denied | Failed { try r.readFile(p) })
+		out = writeRecordedAdd(out, "read "+p, read, root)
+		// The names in the host's root are the host's.
+		let names = outcome(func() string fails NotFound | Denied | Failed {
+			let ns = try r.readDir(p)
+			if p == "/" { "*" } else { strings.Join(ns, "|") }
+		})
+		out = writeRecordedAdd(out, "readdir "+p, names, root)
+		let stat = outcome(func() string fails NotFound | Denied | Failed { writeRecordedInfo(try r.stat(p), p, root) })
+		out = writeRecordedAdd(out, "stat "+p, stat, root)
+		let lstat = outcome(func() string fails NotFound | Denied | Failed { writeRecordedInfo(try r.lstat(p), p, root) })
+		out = writeRecordedAdd(out, "lstat "+p, lstat, root)
+	}
+	for p in []string{at("f"), at("e"), at("d"), at("l"), at("b"), at("missing"), at("f/x")} {
+		let owned = outcome(func() string fails NotFound | Denied | Failed {
+			writeRecordedOwned(try r.ownership(p), p == at("f") || p == at("e"))
+		})
+		out = writeRecordedAdd(out, "owned "+p, owned, root)
+	}
+	// /proc/version is a regular file of size 0 that holds text.
+	let mapped = paths.Append("/proc/version")
+	let others = []string{at("f"), at("l"), at("e"), at("d"), at("missing")}
+	for p in mapped {
+		let whole = outcome(func() string fails NotFound | Denied | Failed {
+			let m = try r.mapFile(p)
+			let t = "\(Clone(m.Text())) \(m.Size()) [\(m.PhysicalPath())] \(try r.sameAs(at("f"), m))"
+			m.Close()
+			t
+		})
+		out = writeRecordedAdd(out, "map "+p, whole, root)
+		for limit in []int{0, 16, 17} {
+			let bounded = boundedOutcome(func() string fails NotFound | Denied | Failed | NotRegular | TooLarge {
+				let m = try r.mapBounded(p, limit)
+				let mut t = "ok \(Clone(m.Text())) \(m.Size()) [\(m.PhysicalPath())]"
+				for q in others {
+					t = t + " " + outcome(func() string fails NotFound | Denied | Failed { "\(try r.sameAs(q, m))" })
+				}
+				m.Close()
+				t
+			})
+			out = writeRecordedAdd(out, "map \(limit) "+p, bounded, root)
+		}
+	}
+	for n in []string{"d/a", "d/b", "d/B", "d", "o", "b", "dl", "l", "e", "f"} {
+		let _ = d.ops.remove(at(n))
+	}
+	let _ = d.ops.remove(root)
+	out
+}
+
+// writeRecordedLocks is the answers of LockFile, each lock taken for wait
+// (nanoseconds), and at no wait of SameFile, in the folder root: a file, its links,
+// a folder, missing names, the file by another spelling, and a file whose
+// gate is a link to nowhere. Whether a wait that ran out had made the gate
+// file is the scheduler's, so the gate is looked for only at no wait.
+func writeRecordedLocks(root string, wait int64, r writeRecordedRoute, d writeRecordedDisk) []string {
+	let _ = d.ops.mkdir(root, 448)
+	let _ = d.ops.mkdir(root+"/d", 448)
+	let _ = d.ops.write(root+"/f", "f", 384, 1)
+	let _ = d.ops.write(root+"/f2", "f", 384, 1)
+	d.symlink("f", root+"/l")
+	d.symlink("nope/z", root+"/f2.gate")
+	d.link(root+"/f", root+"/hard")
+	let paths = []string{root + "/f", root + "/d", root + "/l", root + "/nope/x", root + "/f/x", root + "/g", "", root + "/./f", root + "/f2", root + "/hard"}
+	let mut out = []string{}
+	if wait == int64(0) {
+		for i, p in paths {
+			for step in []int{0, 1, 2, 3} {
+				let q = paths[(i+step)%paths.Len()]
+				let same = outcome(func() string fails NotFound | Denied | Failed { "\(try r.sameFile(p, q))" })
+				out = writeRecordedAdd(out, "same "+p+" "+q, same, root)
+			}
+		}
+	}
+	let gated = func() bool {
+		if wait > int64(0) {
+			return false
+		}
+		let (_, _, _, _, e) = d.ops.lstat(root + "/f.gate")
+		e == 0
+	}
+	for p in paths {
+		let locked = lockText(func(path string) int fails NotFound | Denied | Failed { try r.lock(path, wait) }, r.unlock, gated, p, root)
+		out = writeRecordedAdd(out, "lock \(wait) "+p, locked, root)
+	}
+	for n in []string{"f", "d", "l", "g", "f2", "hard"} {
+		let _ = d.ops.remove(root + "/" + n + ".gate")
+		let _ = d.ops.remove(root + "/" + n)
+	}
+	let _ = d.ops.remove(root)
+	out
+}
+
+// writeRecordedWrites is the answers of the writes in the folder root: the
+// agreement law's script (writesScript) at seed k, then what it leaves
+// out: a rename off the file system, a removal no user is allowed, a name
+// too long, no name, modes the umask would narrow, and a shorter text over
+// a longer one. The seeds' modes let their owner in, so a run as root
+// answers as any other.
+func writeRecordedWrites(root string, k int, w writer, d writeRecordedDisk) []string {
+	let at = func(n string) string { root + "/" + n }
+	let mut steps = []string{writesScript(root, k, w)}
+	steps = steps.Append(stepRn(func() string fails NotFound | Denied | Failed | CrossDevice {
+		try w.rename(at("d"), "/proc/ergo-none")
+		"ok"
+	}))
+	for p in []string{"/proc/version", ""} {
+		steps = steps.Append(stepOf(func() string fails NotFound | Denied | Failed {
+			try w.remove(p)
+			"ok"
+		}))
+	}
+	for f in [](string, string){(at(writeRecordedLong), "t"), ("", "t"), (at("s"), "longer"), (at("s"), "short")} {
+		let (p, text) = f
+		steps = steps.Append(stepOf(func() string fails NotFound | Denied | Failed {
+			try w.writeFile(p, text)
+			"ok"
+		}))
+	}
+	steps = steps.Append(stepOf(func() string fails NotFound | Denied | Failed {
+		try w.writeFileMode(at("s"), "mode", 438)
+		try w.appendFile(at("s"), "+more")
+		"ok"
+	}))
+	for p in []string{at("wide"), ""} {
+		steps = steps.Append(stepMk(func() string fails NotFound | Denied | Failed | Exists {
+			try w.mkdir(p, 511)
+			"ok"
+		}))
+	}
+	for p in []string{at("W/w"), at(writeRecordedLong), at("a\x00b"), ""} {
+		steps = steps.Append(stepAll(func() string fails Denied | Failed {
+			try w.mkdirAll(p)
+			"ok"
+		}))
+		steps = steps.Append(stepAll(func() string fails Denied | Failed {
+			try w.mkdirAllMode(if p == "" { p } else { p + "/all" }, 511)
+			"ok"
+		}))
+	}
+	for n in []string{"s", "wide", "W/w/all"} {
+		steps = steps.Append("\(n): " + w.look(at(n)))
+	}
+	for n in []string{"W/w/all", "W/w", "W", "wide", "s", "d/e", "d/h", "d/f", "d", "h", "f", "m", "g", "x/y/z", "x/y", "x/w/v", "x/w", "x", "Mx/y/z", "Mx/y", "Mx/w/v", "Mx/w", "Mx", "Mf/z", "Mf"} {
+		let _ = d.ops.chmod(at(n), 448)
+		let _ = d.ops.remove(at(n))
+	}
+	let _ = d.ops.remove(root)
+	writeRecordedAdd([]string{}, "write \(k)", strings.Join(steps, "\n"), root)
+}
+
+// writeRecordedCases is every case's answer by r, in the fresh folder
+// base, which it removes.
+func writeRecordedCases(base string, r writeRecordedRoute, d writeRecordedDisk) []string {
+	let _ = d.ops.mkdir(base, 448)
+	let mut out = writeRecordedReads(base+"/r", r, d)
+	for wait in []int64{int64(0), int64(1000000)} {
+		out = out.Concat(writeRecordedLocks(base+"/l", wait, r, d))
+	}
+	for k in []int{0, 1, 6, 7} {
+		out = out.Concat(writeRecordedWrites(base+"/w", k, r.writes, d))
+	}
+	let _ = d.ops.remove(base)
+	out
+}
+
+// WriteAgreesWithRecordedGo: the Ergo bodies of the host's reads, writes,
+// locks, maps and ownership reader answer as Go's bindings did on every
+// recorded case, failures and the tree they leave included. A law holds no
+// Host, so it gives the bodies the primitives itself. The answers are a
+// Linux host's: a host with no /proc runs no case.
+law WriteAgreesWithRecordedGo() {
+	let mut want = []string{}
+	for line in strings.Split(writeRecordedAnswers, "\n") {
+		if line != "" && !strings.HasPrefix(line, "#") {
+			want = want.Append(line)
+		}
+	}
+	assert want.Len() > 0
+	let (id, noProc) = rawReadFile("/proc/sys/kernel/random/uuid")
+	if noProc == 0 {
+		let ops = writeOps{
+			write:  func(p string, t string, perm int, how int) int { rawWriteFile(p, t, perm, how) },
+			mkdir:  func(p string, perm int) int { rawMkdir(p, perm) },
+			chmod:  func(p string, perm int) int { rawChmod(p, perm) },
+			remove: func(p string) int { rawRemove(p) },
+			rename: func(a string, b string) int { rawRename(a, b) },
+			stat:   func(p string) (int, int, int, int, int) { rawStat(p) },
+			lstat:  func(p string) (int, int, int, int, int) { rawLstat(p) },
+		}
+		let disk = writeRecordedDisk{
+			ops:     ops,
+			symlink: func(target string, p string) { let (_, _) = rawSymlink(target, p) },
+			link:    func(from string, to string) { let _ = rawLink(from, to) },
+		}
+		let route = writeRecordedRoute{
+			readFile: func(p string) string fails NotFound | Denied | Failed {
+				let (t, e) = rawReadFile(p)
+				try readFileOf(p, t, e)
+			},
+			readDir: func(p string) []string fails NotFound | Denied | Failed {
+				let (names, e) = rawReadDir(p)
+				try readDirOf(p, names, e)
+			},
+			stat: func(p string) Info fails NotFound | Denied | Failed {
+				let (size, mode, _, _, e) = rawStat(p)
+				try statOf(p, size, mode, e)
+			},
+			lstat: func(p string) Info fails NotFound | Denied | Failed {
+				let (size, mode, _, _, e) = rawLstat(p)
+				try statOf(p, size, mode, e)
+			},
+			sameFile: func(a string, b string) bool fails NotFound | Denied | Failed {
+				let (_, _, adev, aino, ae) = rawStat(a)
+				let (_, _, bdev, bino, be) = rawStat(b)
+				try sameFileOf(a, adev, aino, ae, b, bdev, bino, be)
+			},
+			ownership: func(p string) rawOwnership fails NotFound | Denied | Failed {
+				let (alloc, shared, measured, e) = rawOwnership4(p)
+				try ownershipOf(p, alloc, shared, measured, e)
+			},
+			mapFile: func(p string) Mapped fails NotFound | Denied | Failed {
+				let (size, mode, _, _, e) = rawStat(p)
+				MapText(try mapFileText(p, size, mode, e, func() (string, int) { rawReadFile(p) }))
+			},
+			mapBounded: func(p string, limit int) Mapped fails NotFound | Denied | Failed | NotRegular | TooLarge {
+				let (t, size, mode, dev, ino, phys, e) = rawOpenBounded(p, limit)
+				try boundedOf(p, limit, t, size, mode, dev, ino, phys, e)
+			},
+			sameAs: func(p string, m Mapped) bool fails NotFound | Denied | Failed {
+				let (_, _, dev, ino, e) = rawStat(p)
+				try sameAsOf(p, m, dev, ino, e)
+			},
+			lock: func(p string, wait int64) int fails NotFound | Denied | Failed {
+				let (n, e, gate, reason) = rawLockFile(p, wait)
+				try lockOf(p, n, e, gate, reason)
+			},
+			unlock: func(n int) { hostUnlockFile(n) },
+			writes: writer{
+				writeFile:     func(p string, t string) fails NotFound | Denied | Failed { try writeVia(p, t, 0, 0, ops) },
+				writeFileMode: func(p string, t string, m int) fails NotFound | Denied | Failed { try writeVia(p, t, m, 1, ops) },
+				appendFile:    func(p string, t string) fails NotFound | Denied | Failed { try writeVia(p, t, 0, 2, ops) },
+				mkdir:         func(p string, m int) fails NotFound | Denied | Failed | Exists { try mkdirVia(p, m, ops) },
+				mkdirAll:      func(p string) fails Denied | Failed { try allFails(p, mkdirAllVia(p, 511, false, ops)) },
+				mkdirAllMode:  func(p string, m int) fails Denied | Failed { try allFails(p, mkdirAllVia(p, m, true, ops)) },
+				chmod:         func(p string, m int) fails NotFound | Denied | Failed { try errnoFails(p, rawChmod(p, m)) },
+				rename:        func(a string, b string) fails NotFound | Denied | Failed | CrossDevice { try renameVia(a, b, ops) },
+				remove:        func(p string) fails NotFound | Denied | Failed { try errnoFails(p, rawRemove(p)) },
+				look:          func(p string) string {
+					let (names, re) = rawReadDir(p)
+					let (_, mode, _, _, se) = rawStat(p)
+					let (t, te) = rawReadFile(p)
+					writeRecordedLook(p, names, re, mode, se, t, te)
+				},
+			},
+		}
+		let got = writeRecordedCases("/tmp/ergo-fs-recorded-"+strings.TrimSpace(id), route, disk)
+		for i, line in got {
+			assert i < want.Len() && line == want[i]
+		}
+		assert got.Len() == want.Len()
+	}
+	true
+}

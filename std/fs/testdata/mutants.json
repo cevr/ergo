@@ -49,7 +49,8 @@
       "to": "path",
       "rule": "A lock's failure at the gate is at path + \".gate\", as FSLockFile names it. (law LocksAgreeWithGo; nb2agree's fslocks.)",
       "killers": [
-        "std/fs:law:LocksAgreeWithGo"
+        "std/fs:law:LocksAgreeWithGo",
+        "std/fs:law:WriteAgreesWithRecordedGo"
       ],
       "gap": "not-run-crunch"
     },
@@ -62,7 +63,8 @@
       "to": "adev == bdev || aino == bino",
       "rule": "SameFile is one device AND one inode, as os.SameFile: two files of one folder share a device. (law LocksAgreeWithGo; nb2agree's fslocks.)",
       "killers": [
-        "std/fs:law:LocksAgreeWithGo"
+        "std/fs:law:LocksAgreeWithGo",
+        "std/fs:law:WriteAgreesWithRecordedGo"
       ],
       "gap": "not-run-crunch"
     },
@@ -75,7 +77,8 @@
       "to": "\ttry errnoFails(b, be)\n\ttry errnoFails(a, ae)\n",
       "rule": "SameFile fails at a before b when both fail, as FSSameFile stats a first. (law LocksAgreeWithGo; nb2agree's fslocks.)",
       "killers": [
-        "std/fs:law:LocksAgreeWithGo"
+        "std/fs:law:LocksAgreeWithGo",
+        "std/fs:law:WriteAgreesWithRecordedGo"
       ],
       "gap": "not-run-crunch"
     },
@@ -140,7 +143,8 @@
       "to": "\tif size > limit {\n\t\tfail TooLarge{Path: path, Size: size, Limit: limit}\n\t}\n\tif (mode & 0xF000) != 0x8000 {\n\t\tfail NotRegular{Path: path}\n\t}\n",
       "rule": "mapBoundedHost checks a file's kind before its size, as FSMapBounded does: a directory over the limit is NotRegular, not TooLarge (law MapBoundedAgreesWithGo at /, limit 0; nb2agree's mapbounded).",
       "killers": [
-        "std/fs:law:MapBoundedAgreesWithGo"
+        "std/fs:law:MapBoundedAgreesWithGo",
+        "std/fs:law:WriteAgreesWithRecordedGo"
       ],
       "gap": "not-run-crunch"
     },
@@ -179,7 +183,8 @@
       "to": "\tlet mut i = end - 1\n",
       "rule": "Info's Name is Go's os basename: the root's is \"/\", found by its own law run (a real bug of round 1's first body).",
       "killers": [
-        "std/fs:law:HostBodiesAgreeWithGo"
+        "std/fs:law:HostBodiesAgreeWithGo",
+        "std/fs:law:WriteAgreesWithRecordedGo"
       ],
       "gap": "not-run-crunch"
     },
@@ -192,7 +197,8 @@
       "to": "\tif e == 20 {\n\t\treturn NotFound{Path: path}",
       "rule": "ENOENT is NotFound, as Go's errors.Is(err, fs.ErrNotExist).",
       "killers": [
-        "std/fs:law:HostBodiesAgreeWithGo"
+        "std/fs:law:HostBodiesAgreeWithGo",
+        "std/fs:law:WriteAgreesWithRecordedGo"
       ],
       "gap": "not-run-crunch"
     },
@@ -278,7 +284,8 @@
       "to": "\t\tMeasured:  true,\n",
       "rule": "A directory, symlink or non-regular entry is Unmeasured (Measured false), never Measured true. (law OwnershipAgreesWithGo)",
       "killers": [
-        "std/fs:law:OwnershipAgreesWithGo"
+        "std/fs:law:OwnershipAgreesWithGo",
+        "std/fs:law:WriteAgreesWithRecordedGo"
       ]
     },
     {
@@ -290,7 +297,8 @@
       "to": "\tif e != 0 {\n\t\tfail Failed{Path: path, Reason: os.ErrnoText(e)}\n\t}\n",
       "rule": "A missing path (ENOENT) fails NotFound via errnoFails, never Failed. (law OwnershipAgreesWithGo)",
       "killers": [
-        "std/fs:law:OwnershipAgreesWithGo"
+        "std/fs:law:OwnershipAgreesWithGo",
+        "std/fs:law:WriteAgreesWithRecordedGo"
       ]
     },
     {
@@ -671,6 +679,42 @@
       "rule": "Entries.EntryAgreesWithLstat requires ReadEntry DirEntry status to match Lstat.Dir.",
       "killers": [
         "refute:conformance/laws/refute/std/fs-entry:fs.Entries.EntryAgreesWithLstat"
+      ]
+    },
+    {
+      "name": "fs-write-recorded-mkdir-keeps-the-umask",
+      "origin": "wf10 STD-FS-HOST-WRITE-LOCK-AND-MAP-BODIES-HOLD-A-RECORDED-CORPUS-OF-GOS-ANSWERS",
+      "file": "std/fs/hostwrites.ergo",
+      "decl": "mkdirVia",
+      "from": "\ttry errnoFails(path, e)\n\ttry errnoFails(path, o.chmod(path, perm))\n",
+      "to": "\ttry errnoFails(path, e)\n",
+      "rule": "Mkdir gives the directory exactly the mode asked for, whatever the umask (runtime/v1 FSMkdir).",
+      "killers": [
+        "std/fs:law:WriteAgreesWithRecordedGo"
+      ]
+    },
+    {
+      "name": "fs-write-recorded-rename-names-from-for-a-missing-to",
+      "origin": "wf10 STD-FS-HOST-WRITE-LOCK-AND-MAP-BODIES-HOLD-A-RECORDED-CORPUS-OF-GOS-ANSWERS",
+      "file": "std/fs/hostwrites.ergo",
+      "decl": "renameVia",
+      "from": "\t\tif le == 0 {\n\t\t\tfail NotFound{Path: to}\n",
+      "to": "\t\tif le == 0 {\n\t\t\tfail NotFound{Path: from}\n",
+      "rule": "Rename's missing name is to when something is at from (runtime/v1 FSRename).",
+      "killers": [
+        "std/fs:law:WriteAgreesWithRecordedGo"
+      ]
+    },
+    {
+      "name": "fs-write-recorded-map-file-reads-a-file-of-size-zero",
+      "origin": "wf10 STD-FS-HOST-WRITE-LOCK-AND-MAP-BODIES-HOLD-A-RECORDED-CORPUS-OF-GOS-ANSWERS",
+      "file": "std/fs/fs.ergo",
+      "decl": "mapFileText",
+      "from": "\tif (mode&0xF000) == 0x8000 && size == 0 {\n",
+      "to": "\tif (mode&0xF000) == 0x8000 && size < 0 {\n",
+      "rule": "MapFile of a regular file of size 0 is the empty text, though a read of it (/proc/version) gives bytes (runtime/v1 FSMapFile).",
+      "killers": [
+        "std/fs:law:WriteAgreesWithRecordedGo"
       ]
     }
   ]
