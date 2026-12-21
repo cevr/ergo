@@ -592,7 +592,7 @@ github.com/cevr/ergo/runtime/v1/exec.ExecHostPTYSpawn	exec.PTYStartAndSpawnViaAg
 github.com/cevr/ergo/runtime/v1/exec.ExecHostRunningDetach	exec.DetachAndReattachPTYPreservesSession	ergo_exec_detached_into_detached
 github.com/cevr/ergo/runtime/v1/exec.ExecHostMemCarrier	exec.MemoryInteractiveRunEchoesItsStdin	ergo_exec_detached_new
 github.com/cevr/ergo/runtime/v1/exec.ExecHostMemCarrierEmit	exec.MemoryInteractiveRunEchoesItsStdin	ergo_exec_alive
-github.com/cevr/ergo/runtime/v1/exec.ExecHostMemCarrierToken	exec.MemInteractiveDetachAgreesWithGo	ergo_exec_mem_carrier_token
+github.com/cevr/ergo/runtime/v1/exec.ExecHostMemCarrierToken	exec.MemInteractiveDetachAgreesWithGo	ergo_exec_detached_take_stdout
 github.com/cevr/ergo/runtime/v1/exec.ExecHostMemCarrierDetach	exec.MemInteractiveDetachAgreesWithGo	ergo_exec_detached_buffered_stdout
 github.com/cevr/ergo/runtime/v1/exec.ExecHostMemCarrierIsDetached	exec.MemInteractiveDetachAgreesWithGo	ergo_exec_detached_take_stdin
 github.com/cevr/ergo/runtime/v1/exec.ExecHostMemCarrierComplete	exec.MemInteractiveDetachAgreesWithGo	ergo_exec_detached_close

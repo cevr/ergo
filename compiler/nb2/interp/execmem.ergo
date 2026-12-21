@@ -5,24 +5,14 @@ import compiler/nb2/mir
 // execCarrierProc) is a cell holding the run's key (memID, pid, start),
 // whether it ended and with what status and signal, whether it detached,
 // its token, whether it has an output stream and what that stream holds
-// unread. No host process is behind it (ruling 47). The rows of
-// std/native.externs name these symbols, told apart by arity and by the
-// cell, never by a host:
-//   ergo_exec_detached_new(mem,pid,start,name,out,err) (h, token)
-//   ergo_exec_alive(mem,pid,start,text) bool       (Emit)
-//   ergo_exec_mem_carrier_token(h) int             (Token)
-//   ergo_exec_detached_buffered_stdout(h) string   (Detach)
-//   ergo_exec_detached_take_stdin(h) bool          (IsDetached)
-//   ergo_exec_detached_close(mem,pid,start,st,sig) (Complete)
-//   ergo_exec_detached_info(mem,pid,start) (bool, int, int) (State)
-// and, on a carrier's cell, Running's own rows: ergo_exec_running_pid(h),
-// ergo_exec_running_wait(h), ergo_exec_running_stop(h),
-// ergo_exec_running_close(h), and WaitFor's ergo_exec_running_wait(h, d).
-// A Wait on a live carrier parks its fiber until a Complete or a Stop
-// ends it (fiber.ergo's waitOn). WaitFor on an ended carrier gives Wait's
-// status, as Go's ExecWaitFor does before it arms any deadline; on a live
-// one it is refused by name: its row has no Expired and no Scheduler. Any
-// other arity, or a handle that is not a carrier's, is refused by name.
+// unread. No host process is behind it (ruling 47). execmemRows names the
+// symbol and arity of each operation's std/native.externs row; a call is
+// told apart by them and by the cell, never by a host. A Wait on a live
+// carrier parks its fiber until a Complete or a Stop ends it (fiber.ergo's
+// waitOn). WaitFor on an ended carrier gives Wait's status, as Go's
+// ExecWaitFor does before it arms any deadline; on a live one it is
+// refused by name: its row has no Expired and no Scheduler. Any other
+// arity, or a handle that is not a carrier's, is refused by name.
 
 // execmemCarrier is one carrier's state; pending is the stdout its
 // stream holds unread, chunks how many chunks that is, fin the status
@@ -44,30 +34,82 @@ let execmemRoom = 62
 // as Go's Running.Wait checks detached only on entry.
 let execmemRetry = -3
 
-// execmemOwns is whether name is one of the symbols this model answers.
+// The carrier's operations, as execmemStep takes them.
+let execmemOpNew = 0
+let execmemOpEmit = 1
+let execmemOpToken = 2
+let execmemOpDetach = 3
+let execmemOpIsDetached = 4
+let execmemOpComplete = 5
+let execmemOpState = 6
+let execmemOpPid = 7
+let execmemOpWait = 8
+let execmemOpWaitFor = 9
+let execmemOpStop = 10
+let execmemOpClose = 11
+
+// execmemRow is one operation's native.externs row: its symbol and arity.
+type execmemRow { sym string, arity int, op int }
+
+// execmemRows is the one place that names the symbols of the carrier's
+// rows. The seven ExecHostMemCarrier rows name stand-ins, C symbols of the
+// detached-run functions with other signatures, until
+// STD-NATIVE-EXTERNS-NO-C-ROW-NAMES-A-RUNTIME-SYMBOL-OF-ANOTHER-SIGNATURE
+// gives them their own: that change is an edit of this table alone.
+let execmemRows = []execmemRow{
+	execmemRow{sym: "ergo_exec_detached_new", arity: 6, op: execmemOpNew},
+	execmemRow{sym: "ergo_exec_alive", arity: 4, op: execmemOpEmit},
+	execmemRow{sym: "ergo_exec_detached_take_stdout", arity: 1, op: execmemOpToken},
+	execmemRow{sym: "ergo_exec_detached_buffered_stdout", arity: 1, op: execmemOpDetach},
+	execmemRow{sym: "ergo_exec_detached_take_stdin", arity: 1, op: execmemOpIsDetached},
+	execmemRow{sym: "ergo_exec_detached_close", arity: 5, op: execmemOpComplete},
+	execmemRow{sym: "ergo_exec_detached_info", arity: 3, op: execmemOpState},
+	execmemRow{sym: "ergo_exec_running_pid", arity: 1, op: execmemOpPid},
+	execmemRow{sym: "ergo_exec_running_wait", arity: 1, op: execmemOpWait},
+	execmemRow{sym: "ergo_exec_running_wait", arity: 2, op: execmemOpWaitFor},
+	execmemRow{sym: "ergo_exec_running_stop", arity: 1, op: execmemOpStop},
+	execmemRow{sym: "ergo_exec_running_close", arity: 1, op: execmemOpClose},
+}
+
+// execmemOwns is whether name is a symbol of execmemRows.
 func execmemOwns(name string) bool {
-	match name {
-	case "ergo_exec_detached_new" | "ergo_exec_alive" | "ergo_exec_mem_carrier_token" | "ergo_exec_running_pid" | "ergo_exec_detached_buffered_stdout" | "ergo_exec_detached_take_stdin" | "ergo_exec_detached_close" | "ergo_exec_detached_info" | "ergo_exec_running_wait" | "ergo_exec_running_stop" | "ergo_exec_running_close":
-		true
-	case _:
-		false
+	for r in execmemRows {
+		if r.sym == name {
+			return true
+		}
 	}
+	false
 }
 
-// execmemKeyed is whether name with n arguments names a carrier by its
-// key (memID, pid, start), or makes one; every other owned form takes a
-// carrier's handle alone (WaitFor: and a span).
-func execmemKeyed(name string, n int) bool {
-	name == "ergo_exec_detached_new" && n == 6 || name == "ergo_exec_alive" && n == 4 || name == "ergo_exec_detached_close" && n == 5 || name == "ergo_exec_detached_info" && n == 3
+// execmemOpOf is the operation of name with n arguments, or -1.
+func execmemOpOf(name string, n int) int {
+	for r in execmemRows {
+		if r.sym == name && r.arity == n {
+			return r.op
+		}
+	}
+	-1
 }
 
-// execmemOnHandle is whether name with n arguments is an operation on a
-// carrier's handle.
-func execmemOnHandle(name string, n int) bool {
-	if name == "ergo_exec_running_wait" {
-		return n == 1 || n == 2
+// execmemRowOf is operation op's row.
+func execmemRowOf(op int) execmemRow {
+	for r in execmemRows {
+		if r.op == op {
+			return r
+		}
 	}
-	n == 1 && (name == "ergo_exec_mem_carrier_token" || name == "ergo_exec_running_pid" || name == "ergo_exec_detached_buffered_stdout" || name == "ergo_exec_detached_take_stdin" || name == "ergo_exec_running_stop" || name == "ergo_exec_running_close")
+	execmemRow{sym: "", arity: 0, op: -1}
+}
+
+// execmemWaits is whether name with n arguments is Wait (fiber.ergo's
+// waits and waitOn ask it with 1: a call of the symbol at another arity
+// runs now, execmemWaitOn).
+func execmemWaits(name string, n int) bool { execmemOpOf(name, n) == execmemOpWait }
+
+// execmemKeyed is whether op names a carrier by its key (memID, pid,
+// start), or makes one; every other takes a carrier's handle.
+func execmemKeyed(op int) bool {
+	op == execmemOpNew || op == execmemOpEmit || op == execmemOpComplete || op == execmemOpState
 }
 
 // execmemAnswer is one operation's answer in a form both tiers build: a
@@ -98,40 +140,40 @@ func execmemNew(mem int, pid int, start int, out bool, err bool, token int) exec
 // detach (execCarrierStream.finish).
 func execmemEnded(c execmemCarrier) bool { c.done || c.detached }
 
-// execmemStep is the keyed or handle operation name of c with the
-// numbers ns and text s: c after it and its answer. For a keyed one c is
-// the carrier the key names (the last made at it, Go's map).
-func execmemStep(c execmemCarrier, name string, n int, ns []int, s string) (execmemCarrier, execmemAnswer) {
-	if name == "ergo_exec_alive" {
+// execmemStep is operation op of c with the numbers ns and text s: c
+// after it and its answer. For a keyed one c is the carrier the key names
+// (the last made at it, Go's map).
+func execmemStep(c execmemCarrier, op int, ns []int, s string) (execmemCarrier, execmemAnswer) {
+	if op == execmemOpEmit {
 		if !c.stream || c.execmemEnded() || c.chunks >= execmemRoom {
 			return (c, execmemBool(false))
 		}
 		return (execmemCarrier{..c, chunks: c.chunks + 1, pending: c.pending + s}, execmemBool(true))
 	}
-	if name == "ergo_exec_detached_close" {
+	if op == execmemOpComplete {
 		if c.done {
 			return (c, execmemKind0(execmemAnsUnit))
 		}
 		return (execmemCarrier{..c, done: true, status: ns[0], sig: ns[1]}, execmemKind0(execmemAnsUnit))
 	}
-	if name == "ergo_exec_detached_info" {
+	if op == execmemOpState {
 		return (c, execmemAnswer{kind: execmemAnsTuple, n: 0, s: "", ns: []int{if c.done { 1 } else { 0 }, c.status, c.sig}})
 	}
-	if name == "ergo_exec_mem_carrier_token" {
+	if op == execmemOpToken {
 		return (c, execmemNum(c.token))
 	}
-	if name == "ergo_exec_running_pid" {
+	if op == execmemOpPid {
 		return (c, execmemNum(if c.detached { 0 } else { c.pid }))
 	}
-	if name == "ergo_exec_detached_take_stdin" {
+	if op == execmemOpIsDetached {
 		return (c, execmemBool(c.detached))
 	}
-	if name == "ergo_exec_detached_buffered_stdout" {
+	if op == execmemOpDetach {
 		let d = execmemCarrier{..c, detached: true, chunks: 0, pending: ""}
 		return (d, execmemAnswer{kind: execmemAnsText, n: 0, s: if c.stream { c.pending } else { "" }, ns: []int{}})
 	}
-	if name == "ergo_exec_running_wait" {
-		if n == 2 && !c.done {
+	if op == execmemOpWait || op == execmemOpWaitFor {
+		if op == execmemOpWaitFor && !c.done {
 			return (c, execmemKind0(execmemAnsRefused))
 		}
 		if c.detached {
@@ -142,8 +184,8 @@ func execmemStep(c execmemCarrier, name string, n int, ns []int, s string) (exec
 		}
 		return (execmemCarrier{..c, fin: c.status}, execmemNum(c.status))
 	}
-	if name == "ergo_exec_running_stop" || name == "ergo_exec_running_close" {
-		let unitOr = func(v int) execmemAnswer { if name == "ergo_exec_running_stop" { execmemNum(v) } else { execmemKind0(execmemAnsUnit) } }
+	if op == execmemOpStop || op == execmemOpClose {
+		let unitOr = func(v int) execmemAnswer { if op == execmemOpStop { execmemNum(v) } else { execmemKind0(execmemAnsUnit) } }
 		if c.detached {
 			return (c, unitOr(0))
 		}
@@ -156,9 +198,9 @@ func execmemStep(c execmemCarrier, name string, n int, ns []int, s string) (exec
 // execmemExtern runs the carrier operation name on args in the plain
 // interpreter.
 func execmemExtern(m mut Machine, name string, args []V) V fails Defect {
-	let n = args.Len()
-	if execmemKeyed(name, n) {
-		if name == "ergo_exec_detached_new" {
+	let op = execmemOpOf(name, args.Len())
+	if op >= 0 && execmemKeyed(op) {
+		if op == execmemOpNew {
 			let mut tokens = 0
 			for ty in m.cellTys {
 				if ty == execmemCellTy {
@@ -179,24 +221,20 @@ func execmemExtern(m mut Machine, name string, args []V) V fails Defect {
 			}
 		}
 		if at < 0 {
-			return match name {
-			case "ergo_exec_alive":
-				boolV(false)
-			case "ergo_exec_detached_info":
-				V{..unit(), Xs: []V{boolV(false), IntV(0), IntV(0)}}
-			case _:
-				unit()
+			if op == execmemOpEmit {
+				return boolV(false)
 			}
+			return if op == execmemOpState { V{..unit(), Xs: []V{boolV(false), IntV(0), IntV(0)}} } else { unit() }
 		}
-		let ns = if n == 5 { []int{args[3].N, args[4].N} } else { []int{} }
-		let (c, a) = execmemFromV(m.cells[at]).execmemStep(name, n, ns, if n == 4 { args[3].S } else { "" })
+		let ns = if op == execmemOpComplete { []int{args[3].N, args[4].N} } else { []int{} }
+		let (c, a) = execmemFromV(m.cells[at]).execmemStep(op, ns, if op == execmemOpEmit { args[3].S } else { "" })
 		m.cells[at] = c.execmemToV()
 		return try execmemPlainAnswer(m, name, a)
 	}
-	if execmemOnHandle(name, n) {
+	if op >= 0 {
 		let at = args[0].N - 1
 		if at >= 0 && at < m.cells.Len() && m.cellTys[at] == execmemCellTy {
-			let (c, a) = execmemFromV(m.cells[at]).execmemStep(name, n, []int{}, "")
+			let (c, a) = execmemFromV(m.cells[at]).execmemStep(op, []int{}, "")
 			if a.kind == execmemAnsParks {
 				return Defect{Msg: wouldPark("Wait on a live memory process")}
 			}
@@ -252,9 +290,9 @@ func execmemFromV(v V) execmemCarrier {
 // execmemExternRC is execmemExtern in the counted interpreter, which
 // runs no fibers: a Wait on a live carrier would park.
 func execmemExternRC(h mut rcHeap, name string, args []rv) rv fails Defect {
-	let n = args.Len()
-	if execmemKeyed(name, n) {
-		if name == "ergo_exec_detached_new" {
+	let op = execmemOpOf(name, args.Len())
+	if op >= 0 && execmemKeyed(op) {
+		if op == execmemOpNew {
 			let mut tokens = 0
 			for cell in h.cells {
 				if cell.kind == execmemKind && !cell.freed {
@@ -275,25 +313,21 @@ func execmemExternRC(h mut rcHeap, name string, args []rv) rv fails Defect {
 			}
 		}
 		if at < 0 {
-			return match name {
-			case "ergo_exec_alive":
-				rvBool(false)
-			case "ergo_exec_detached_info":
-				rv{..rvZero(), xs: []rv{rvBool(false), rvInt(0), rvInt(0)}}
-			case _:
-				rvZero()
+			if op == execmemOpEmit {
+				return rvBool(false)
 			}
+			return if op == execmemOpState { rv{..rvZero(), xs: []rv{rvBool(false), rvInt(0), rvInt(0)}} } else { rvZero() }
 		}
-		let ns = if n == 5 { []int{args[3].n, args[4].n} } else { []int{} }
-		let s = if n == 4 { strOfRC(h, args[3], name) } else { "" }
-		let (c, a) = execmemFromRC(h.cells[at]).execmemStep(name, n, ns, s)
+		let ns = if op == execmemOpComplete { []int{args[3].n, args[4].n} } else { []int{} }
+		let s = if op == execmemOpEmit { strOfRC(h, args[3], name) } else { "" }
+		let (c, a) = execmemFromRC(h.cells[at]).execmemStep(op, ns, s)
 		h.cells[at] = rcCell{..h.cells[at], str: c.pending, capTys: c.execmemToRC().capTys}
 		return try execmemRCAnswer(h, name, a)
 	}
-	if execmemOnHandle(name, n) {
+	if op >= 0 {
 		let id = args[0].cell
 		if id > 0 && id < h.cells.Len() && h.cells[id].kind == execmemKind && checkCellLive(h, id, name) {
-			let (c, a) = execmemFromRC(h.cells[id]).execmemStep(name, n, []int{}, "")
+			let (c, a) = execmemFromRC(h.cells[id]).execmemStep(op, []int{}, "")
 			if a.kind == execmemAnsParks {
 				return Defect{Msg: wouldPark("Wait on a live memory process")}
 			}
@@ -455,34 +489,18 @@ func execmemRefStep(rs []execmemRef, k int, i int, a int, b int) ([]execmemRef, 
 	(xs, "\(r.token)")
 }
 
-// execmemOp is operation k's symbol and arity.
-func execmemOp(k int) (string, int) {
-	match k {
-	case 0:
-		("ergo_exec_detached_new", 6)
-	case 1:
-		("ergo_exec_alive", 4)
-	case 2:
-		("ergo_exec_detached_buffered_stdout", 1)
-	case 3:
-		("ergo_exec_detached_close", 5)
-	case 4:
-		("ergo_exec_detached_info", 3)
-	case 5:
-		("ergo_exec_running_wait", 1)
-	case 6:
-		("ergo_exec_running_wait", 2)
-	case 7:
-		("ergo_exec_running_pid", 1)
-	case 8:
-		("ergo_exec_detached_take_stdin", 1)
-	case 9:
-		("ergo_exec_running_stop", 1)
-	case 10:
-		("ergo_exec_running_close", 1)
-	case _:
-		("ergo_exec_mem_carrier_token", 1)
+// execmemLawOps is the operation of each k of execmemRefStep.
+let execmemLawOps = []int{execmemOpNew, execmemOpEmit, execmemOpDetach, execmemOpComplete, execmemOpState, execmemOpWait, execmemOpWaitFor, execmemOpPid, execmemOpIsDetached, execmemOpStop, execmemOpClose, execmemOpToken}
+
+// execmemOp is operation k's symbol and arity (execmemRows'); k 12 is
+// the real function of Emit's symbol (ExecAlive(pid, start)) when a is
+// even, else that of State's symbol on a handle (DetachedRun's info).
+func execmemOp(k int, a int) (string, int) {
+	if k == 12 {
+		return if a%2 == 0 { (execmemRowOf(execmemOpEmit).sym, 2) } else { (execmemRowOf(execmemOpState).sym, 1) }
 	}
+	let r = execmemRowOf(execmemLawOps[k])
+	(r.sym, r.arity)
 }
 
 // execmemPlainStep runs operation k on carrier i (handles hs) in the
@@ -490,7 +508,7 @@ func execmemOp(k int) (string, int) {
 func execmemPlainStep(m mut Machine, hs []V, k int, i int, a int, b int) (string, []V) {
 	let mem = IntV(1 + a%2)
 	let pid = IntV(1000 + b%2)
-	let (name, n) = execmemOp(k)
+	let (op, n) = execmemOp(k, a)
 	let args = if k == 12 {
 		if a%2 == 0 { []V{pid, pid} } else { []V{if hs.Len() > 0 { hs[0] } else { IntV(0) }} }
 	} else if k == 0 {
@@ -508,7 +526,6 @@ func execmemPlainStep(m mut Machine, hs []V, k int, i int, a int, b int) (string
 	} else {
 		[]V{hs[i]}
 	}
-	let op = if k == 12 { if a%2 == 0 { "ergo_exec_alive" } else { "ergo_exec_detached_info" } } else { name }
 	let v = execmemExtern(m, op, args) catch {
 	case Defect as d:
 		return (if d.Msg == fiberUnmodelledText(op) { "refused" } else if d.Msg == wouldPark("Wait on a live memory process") { "park" } else { "D:" + d.Msg }, hs)
@@ -533,7 +550,7 @@ func execmemPlainStep(m mut Machine, hs []V, k int, i int, a int, b int) (string
 func execmemRCStep(h mut rcHeap, hs []rv, k int, i int, a int, b int) (string, []rv) {
 	let mem = rvInt(1 + a%2)
 	let pid = rvInt(1000 + b%2)
-	let (name, n) = execmemOp(k)
+	let (op, n) = execmemOp(k, a)
 	let args = if k == 12 {
 		if a%2 == 0 { []rv{pid, pid} } else { []rv{if hs.Len() > 0 { hs[0] } else { rvZero() }} }
 	} else if k == 0 {
@@ -551,7 +568,6 @@ func execmemRCStep(h mut rcHeap, hs []rv, k int, i int, a int, b int) (string, [
 	} else {
 		[]rv{hs[i]}
 	}
-	let op = if k == 12 { if a%2 == 0 { "ergo_exec_alive" } else { "ergo_exec_detached_info" } } else { name }
 	let v = execmemExternRC(h, op, args) catch {
 	case Defect as d:
 		return (if d.Msg == fiberUnmodelledText(op) { "refused" } else if d.Msg == wouldPark("Wait on a live memory process") { "park" } else { "D:" + d.Msg }, hs)
@@ -616,11 +632,11 @@ law CarrierOperationsAgreeWithGosCarrier(seed int, length int) {
 	let direct = Call(&sm, 0, []V{})
 	let (counted, _, _) = CallChecked(sp, 0, []V{}, 10000)
 	let mut em = New(p, 1000)
-	let made = execmemExtern(&em, "ergo_exec_detached_new", []V{IntV(9), IntV(9), IntV(9), V{..unit(), S: "app"}, boolV(false), boolV(true)}) catch {
+	let made = execmemExtern(&em, execmemRowOf(execmemOpNew).sym, []V{IntV(9), IntV(9), IntV(9), V{..unit(), S: "app"}, boolV(false), boolV(true)}) catch {
 	case Defect:
 		return false
 	}
-	let errOnly = execmemExtern(&em, "ergo_exec_alive", []V{IntV(9), IntV(9), IntV(9), V{..unit(), S: "x"}}) catch {
+	let errOnly = execmemExtern(&em, execmemRowOf(execmemOpEmit).sym, []V{IntV(9), IntV(9), IntV(9), V{..unit(), S: "x"}}) catch {
 	case Defect:
 		return false
 	}
@@ -640,11 +656,11 @@ func execmemSeqProgram(status int) mir.Program {
 		ins(mir.OConst, 1, -1, -1, 1000),
 		ins(mir.OStr, 2, 0, -1, 0),
 		ins(mir.OConst, 3, -1, -1, 0),
-		ext("ergo_exec_detached_new", 4, []int{0, 1, 1, 2, 3, 3}),
+		ext(execmemRowOf(execmemOpNew).sym, 4, []int{0, 1, 1, 2, 3, 3}),
 		ins(mir.OField, 5, 4, 0, 0),
 		ins(mir.OConst, 6, -1, -1, status),
-		ext("ergo_exec_detached_close", -1, []int{0, 1, 1, 6, 3}),
-		ext("ergo_exec_running_wait", 7, []int{5}),
+		ext(execmemRowOf(execmemOpComplete).sym, -1, []int{0, 1, 1, 6, 3}),
+		ext(execmemRowOf(execmemOpWait).sym, 7, []int{5}),
 		ins(mir.ODrop, -1, 5, -1, 0),
 		ins(mir.ODrop, -1, 4, -1, 0),
 		ins(mir.ODrop, -1, 2, -1, 0),
@@ -667,17 +683,17 @@ func execmemWaitProgram(status int, detach bool) mir.Program {
 		ins(mir.OConst, 2, -1, -1, 1000, []int{}),
 		ins(mir.OStr, 3, 0, -1, 0, []int{}),
 		ins(mir.OConst, 4, -1, -1, 0, []int{}),
-		ext("ergo_exec_detached_new", 5, []int{0, 1, 2, 3, 4, 4}),
+		ext(execmemRowOf(execmemOpNew).sym, 5, []int{0, 1, 2, 3, 4, 4}),
 		ins(mir.OField, 6, 5, 0, 0, []int{}),
 		ins(mir.OClosure, 7, 1, -1, 0, []int{6}),
 		ext("ergo_task_spawn", 8, []int{7, 4, 4}),
 	}
 	if detach {
-		code = code.Append(ext("ergo_exec_detached_buffered_stdout", 3, []int{6}))
+		code = code.Append(ext(execmemRowOf(execmemOpDetach).sym, 3, []int{6}))
 	}
 	code = code.Concat([]mir.Ins{
 		ins(mir.OConst, 9, -1, -1, status, []int{}),
-		ext("ergo_exec_detached_close", -1, []int{0, 1, 2, 9, 4}),
+		ext(execmemRowOf(execmemOpComplete).sym, -1, []int{0, 1, 2, 9, 4}),
 		ext("ergo_task_join", -1, []int{8}),
 		ext("ergo_task_value", 10, []int{8}),
 		ins(mir.ORet, -1, 10, -1, 0, []int{}),
@@ -685,7 +701,7 @@ func execmemWaitProgram(status int, detach bool) mir.Program {
 	let ints = []int{mir.TInt, mir.TInt, mir.TInt, mir.TString, mir.TInt, mir.TInt, mir.TInt, mir.TInt, mir.TInt, mir.TInt, mir.TInt}
 	let main = mir.NewFunc("Main", 0, ints, mir.TInt, []int{}, code, 0)
 	let waiter = mir.NewFunc("waiter", 1, []int{mir.TInt, mir.TInt}, mir.TInt, []int{}, []mir.Ins{
-		ext("ergo_exec_running_wait", 1, []int{0}),
+		ext(execmemRowOf(execmemOpWait).sym, 1, []int{0}),
 		ins(mir.ORet, -1, 1, -1, 0, []int{}),
 	}, 0)
 	mir.Program{Types: mir.NewTable(), Funcs: []mir.Func{main, waiter}, Strs: []string{"app"}, Entry: 0, Globals: []int{}, Inits: []int{}}

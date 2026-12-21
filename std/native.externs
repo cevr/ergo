@@ -629,7 +629,7 @@ github.com/cevr/ergo/runtime/v1/exec.ExecHostPTYSpawn	c	ergo_exec_pty_spawn	int,
 github.com/cevr/ergo/runtime/v1/exec.ExecHostRunningDetach	c	ergo_exec_detached_into_detached	h	int,int64,string,string,string,int,int,int
 github.com/cevr/ergo/runtime/v1/exec.ExecHostMemCarrier	c	ergo_exec_detached_new	int,int,int64,string,bool,bool	h,int
 github.com/cevr/ergo/runtime/v1/exec.ExecHostMemCarrierEmit	c	ergo_exec_alive	int,int,int64,string	bool
-github.com/cevr/ergo/runtime/v1/exec.ExecHostMemCarrierToken	c	ergo_exec_mem_carrier_token	h	int
+github.com/cevr/ergo/runtime/v1/exec.ExecHostMemCarrierToken	c	ergo_exec_detached_take_stdout	h	int
 github.com/cevr/ergo/runtime/v1/exec.ExecHostMemCarrierDetach	c	ergo_exec_detached_buffered_stdout	h	string
 github.com/cevr/ergo/runtime/v1/exec.ExecHostMemCarrierIsDetached	c	ergo_exec_detached_take_stdin	h	bool
 github.com/cevr/ergo/runtime/v1/exec.ExecHostMemCarrierComplete	c	ergo_exec_detached_close	int,int,int64,int,int	
