@@ -1,0 +1,2 @@
+test CopyRun { assert copyRun() == "?" }
+test FieldRun { assert fieldRun() == "?" }

@@ -1,0 +1,40 @@
+import core
+import sync
+
+type tk { name string, log sync.Ref[string] } implements core.Closer
+
+func Close(t tk) { t.log.Set(t.log.Get() + "c" + t.name + ";") }
+
+type Box { m tk, log sync.Ref[string] } implements core.Closer
+
+func Close(b Box) {}
+
+func scope(b mut Box) int {
+	let h = b
+	let n = 1
+	h.Close()
+	n
+}
+
+func fieldScope(b mut Box) int {
+	let h = b.m
+	let n = 1
+	h.Close()
+	n
+}
+
+func copyRun() string {
+	let log = sync.NewRef("")
+	let mut b = Box{m: tk{name: "m", log: log}, log: log}
+	let _ = scope(&b)
+	log.Set(log.Get() + "after;")
+	log.Get()
+}
+
+func fieldRun() string {
+	let log = sync.NewRef("")
+	let mut b = Box{m: tk{name: "m", log: log}, log: log}
+	let _ = fieldScope(&b)
+	log.Set(log.Get() + "after;")
+	log.Get()
+}

@@ -1,0 +1,6 @@
+import io
+
+func main() needs io.Console {
+	io.Console.Println("copy " + copyRun())
+	io.Console.Println("field " + fieldRun())
+}
