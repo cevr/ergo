@@ -1,0 +1,30 @@
+// zz is a scratch probe (deleted before commit).
+
+import io
+import scope
+import sync
+import task
+import tasks
+
+type zzFail { Code int }
+
+func main() needs io.Console {
+	let held = sync.NewLatch()
+	let ended = sync.NewLatch()
+	let t = task.Go() {
+		let set = tasks.NewSet[zzFail](tasks.FailFast)
+		scope.OnExit() { sync.Await(ended) }
+		tasks.Go(set) {
+			scope.OnExit() { let _ = sync.Open(ended) }
+			let _ = sync.Open(held)
+			sync.Await(sync.NewLatch())
+		} catch {
+		case _:
+		}
+		sync.Await(sync.NewLatch())
+		0
+	}
+	sync.Await(held)
+	t.Stop()
+	io.Console.Println("ended")
+}

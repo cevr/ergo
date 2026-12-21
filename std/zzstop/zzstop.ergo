@@ -1,0 +1,251 @@
+// Package zzstop is a scratch probe (deleted before commit).
+
+import queue
+import scope
+import sql
+import sqltest
+import sync
+import task
+import tasks
+import time
+
+type zzFail { Code int }
+
+// A: a stop of a task whose set member is parked before its body.
+law ZzA() {
+	let held = sync.NewLatch()
+	let t = task.Go() {
+		let set = tasks.NewSet[zzFail](tasks.FailFast)
+		tasks.Go(set) {
+			let _ = sync.Open(held)
+			sync.Await(sync.NewLatch())
+		} catch {
+		case _:
+		}
+		sync.Await(sync.NewLatch())
+		0
+	}
+	sync.Await(held)
+	t.Stop()
+	true
+}
+
+// B: a stop of a task parked with an OnExit that waits on a latch.
+law ZzB() {
+	let held = sync.NewLatch()
+	let gate = sync.NewLatch()
+	let t = task.Go() {
+		scope.OnExit() { sync.Await(gate) }
+		let _ = sync.Open(held)
+		sync.Await(sync.NewLatch())
+		0
+	}
+	sync.Await(held)
+	let u = task.Go() {
+		let _ = sync.Open(gate)
+		0
+	}
+	t.Stop()
+	let _ = u.Wait()
+	true
+}
+
+// C: a stop of a task parked in a function with an OnExit.
+func zzWithExit(held sync.Latch, log sync.Ref[int]) {
+	scope.OnExit() { log.Update(func(v int) int { v + 1 }) }
+	let _ = sync.Open(held)
+	sync.Await(sync.NewLatch())
+}
+
+law ZzC() {
+	let held = sync.NewLatch()
+	let log = sync.NewRef[int](0)
+	let t = task.Go() {
+		zzWithExit(held, log)
+		0
+	}
+	sync.Await(held)
+	t.Stop()
+	log.Get() == 1
+}
+
+// D: as C under a manual clock sleep.
+func zzWithExitSleep(held sync.Latch, log sync.Ref[int]) needs time.Scheduler {
+	scope.OnExit() { log.Update(func(v int) int { v + 1 }) }
+	let _ = sync.Open(held)
+	time.Scheduler.Sleep(1h)
+}
+
+law ZzD() {
+	let held = sync.NewLatch()
+	let log = sync.NewRef[int](0)
+	let t = with context { time.Scheduler: time.NewManual(0) } {
+		task.Go() {
+			zzWithExitSleep(held, log)
+			0
+		}
+	}
+	sync.Await(held)
+	t.Stop()
+	log.Get() == 1
+}
+
+// E: a set member's exit opens a latch the owner's OnExit waits on.
+law ZzE() {
+	let held = sync.NewLatch()
+	let ended = sync.NewLatch()
+	let t = task.Go() {
+		let set = tasks.NewSet[zzFail](tasks.FailFast)
+		scope.OnExit() { sync.Await(ended) }
+		tasks.Go(set) {
+			scope.OnExit() { let _ = sync.Open(ended) }
+			let _ = sync.Open(held)
+			sync.Await(sync.NewLatch())
+		} catch {
+		case _:
+		}
+		sync.Await(sync.NewLatch())
+		0
+	}
+	sync.Await(held)
+	t.Stop()
+	true
+}
+
+type zzKey { n int }
+
+func zzWithCtx(held sync.Latch, log sync.Ref[int]) needs time.Scheduler {
+	scope.OnExit() { log.Update(func(v int) int { v + 1 }) }
+	let k = zzKey{n: 1}
+	with context { time.Clock: time.NewManual(0) } {
+		let _ = sync.Open(held)
+		time.Scheduler.Sleep(1h)
+	}
+	let _ = k
+}
+
+law ZzF() {
+	let held = sync.NewLatch()
+	let log = sync.NewRef[int](0)
+	let t = with context { time.Scheduler: time.NewManual(0) } {
+		task.Go() {
+			zzWithCtx(held, log)
+			0
+		}
+	}
+	sync.Await(held)
+	t.Stop()
+	log.Get() == 1
+}
+
+func zzGen[T, E, R](log sync.Ref[int], body func() T fails E needs R) T fails E needs R {
+	let mut ended = false
+	scope.OnExit() {
+		if !ended {
+			log.Update(func(v int) int { v + 1 })
+		}
+	}
+	let v = try body()
+	ended = true
+	v
+}
+
+law ZzG() {
+	let held = sync.NewLatch()
+	let log = sync.NewRef[int](0)
+	let t = with context { time.Scheduler: time.NewManual(0) } {
+		task.Go() {
+			zzGen(log) {
+				let _ = sync.Open(held)
+				time.Scheduler.Sleep(1h)
+			}
+			0
+		}
+	}
+	sync.Await(held)
+	t.Stop()
+	log.Get() == 1
+}
+
+law ZzH() {
+	let s = sqltest.NewScript([]sqltest.Rule{})
+	let started = queue.New[bool](1)
+	let t = with context { sql.DB: s, time.Scheduler: time.NewManual(0) } {
+		task.Go() {
+			sql.Transaction() {
+				try started.Push(true)
+				time.Scheduler.Sleep(1h)
+			} catch {
+			case _:
+			}
+		}
+	}
+	let _ = started.Pop() catch {
+	case queue.Closed:
+		return false
+	}
+	t.Stop()
+	true
+}
+
+law ZzI() {
+	let s = sqltest.NewScript([]sqltest.Rule{})
+	let held = sync.NewLatch()
+	let t = with context { sql.DB: s } {
+		task.Go() {
+			sql.Transaction() {
+				let _ = sync.Open(held)
+				sync.Await(sync.NewLatch())
+			} catch {
+			case _:
+			}
+		}
+	}
+	sync.Await(held)
+	t.Stop()
+	true
+}
+
+law ZzJ() {
+	let s = sqltest.NewScript([]sqltest.Rule{})
+	let started = queue.New[bool](1)
+	let t = with context { sql.DB: s, time.Scheduler: time.NewManual(0) } {
+		task.Go() {
+			sql.Transaction() {
+				let _ = try sql.Tx.Exec("x", []sql.Value{})
+				try started.Push(true)
+				time.Scheduler.Sleep(1h)
+			} catch {
+			case _:
+			}
+		}
+	}
+	let _ = started.Pop() catch {
+	case queue.Closed:
+		return false
+	}
+	t.Stop()
+	true
+}
+
+law ZzK() {
+	let s = sqltest.NewScript([]sqltest.Rule{})
+	let started = queue.New[bool](1)
+	let t = with context { sql.DB: s } {
+		task.Go() {
+			sql.Transaction() {
+				let _ = try sql.Tx.Exec("x", []sql.Value{})
+				try started.Push(true)
+				sync.Await(sync.NewLatch())
+			} catch {
+			case _:
+			}
+		}
+	}
+	let _ = started.Pop() catch {
+	case queue.Closed:
+		return false
+	}
+	t.Stop()
+	true
+}
