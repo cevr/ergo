@@ -320,7 +320,12 @@ func diagnoseWith(runPkgs []Pkg, diagnose []bool, workDir string, stdDir string,
 			}
 		}
 	}
-	if callsAt.Len() > 0 {
+	// A package with a Hashing provider that writes neither NormalForm
+	// nor NormalKey (types.md, Maps 6) takes the same second pass, with
+	// the pair the first pass's types derive (expr.NormalPlanOf): one
+	// first pass for both derives.
+	let normalAt = checkNormalAt(units, bootstrapCount)
+	if callsAt.Len() > 0 || normalAt.Len() > 0 {
 		let first = load.LoadAll(units, []types.Iface{}, threads)
 		for i in callsAt {
 			let ui = bootstrapCount + i
@@ -332,6 +337,21 @@ func diagnoseWith(runPkgs []Pkg, diagnose []bool, workDir string, stdDir string,
 			}
 			units[ui] = x.Unit
 			expanded[i] = x
+		}
+		for ui in normalAt {
+			for li, lu in first.Units {
+				if lu == ui {
+					let ty = load.TypeAt(first, li)
+					let mut s = ty.S
+					let plan = expr.NormalPlanOf(&s, ty.K, ty.T)
+					if plan.Source != "" {
+						units[ui] = withNormalFile(units[ui], plan.Source)
+						if ui-bootstrapCount < expanded.Len() {
+							expanded[ui-bootstrapCount] = withNormalPlan(expanded[ui-bootstrapCount], units[ui], plan)
+						}
+					}
+				}
+			}
 		}
 	}
 	let prog = load.LoadAll(units, []types.Iface{}, threads)
@@ -637,6 +657,95 @@ func withCallsPlan(x Expanded, u load.Unit, plan expr.CallsPlan) Expanded {
 		out.Diags = out.Diags.Append(diag.Diag{File: r.File, Offset: r.Offset, Length: r.Length, Code: "S108", Message: r.Message})
 	}
 	out
+}
+
+// checkNormalAt is the index of each unit after the bootstrap ones that
+// may hold a Hashing provider writing no NormalForm (expr.NormalCandidate):
+// the units the normal-form derive gives a second pass; a unit with none
+// takes none.
+func checkNormalAt(units []load.Unit, bootstrapCount int) []int {
+	let mut out = []int{}
+	for ui in bootstrapCount..units.Len() {
+		if expr.NormalCandidate(units[ui].Files) {
+			out = out.Append(ui)
+		}
+	}
+	out
+}
+
+// withNormalFile is u with the file of the derived pairs src after its
+// own: a generated file, never one of the package's.
+func withNormalFile(u load.Unit, src string) load.Unit {
+	let path = u.Dir + "/hashing_derived.ergo"
+	load.Unit{..u, Files: u.Files.Append(bind.File{Name: path, Parsed: syntax.Parse(src)}), Paths: u.Paths.Append(path)}
+}
+
+// withNormalPlan is x, whose unit is now u, with the derived pairs' file
+// a generated one: a finding of it stands at the first provider's Hash.
+func withNormalPlan(x Expanded, u load.Unit, plan expr.NormalPlan) Expanded {
+	let mut out = Expanded{..x, Unit: u}
+	out.Srcs = out.Srcs.Append(plan.Source)
+	out.Gen = out.Gen.Append(Generated{Target: "Hashing", Source: plan.Source, At: func(_ int, _ int, code string, message string) diag.Diag {
+		diag.Diag{File: plan.File, Offset: plan.Offset, Length: plan.Length, Code: code, Message: message}
+	}})
+	out
+}
+
+// NormalFileIsTheChecksOwn: the derived pairs' file follows a package's
+// own files (seed n: one to three, of drawn lengths) and stays the
+// check's: the own files and their texts are as they were, and a finding
+// anywhere in it stands at the provider's Hash, inside that file.
+law NormalFileIsTheChecksOwn(n int) {
+	let m = (n%1000 + 1000) % 1000
+	let own = m%3 + 1
+	let mut srcs = []string{}
+	let mut files = []bind.File{}
+	for i in 0..own {
+		let src = "func f\(i)() int { \(m + i) }\n" + strings.Repeat("\n", m%5)
+		srcs = srcs.Append(src)
+		files = files.Append(bind.File{Name: "a\(i).ergo", Parsed: syntax.Parse(src)})
+	}
+	let u = load.Unit{Tab: load.TablesOf("", ""), Files: files, Paths: slices.Transform(files, func(f bind.File) string { f.Name }), Path: "p", Dir: "."}
+	let x = Unexpanded(u, srcs)
+	let f = m / 3 % own
+	let plan = expr.NormalPlan{Source: "func NormalForm(_ P) bool { true }\n", Derived: []expr.NormalDerived{}, File: f, Offset: 1, Length: 3}
+	let y = withNormalPlan(x, withNormalFile(u, plan.Source), plan)
+	let past = m + srcs[f].Len()
+	let (rf, ro, rl, _) = RemapOf(y, own, past, 2, "S104", "m")
+	y.Orig == own && y.Srcs[0:own] == srcs && y.Srcs.Len() == y.Orig+y.Gen.Len() && y.Unit.Files.Len() == y.Srcs.Len() && !slices.Contains(u.Paths, y.Unit.Paths[own]) && rf == f && ro == 1 && rl == 3 && ro+rl <= srcs[f].Len()
+}
+
+// DerivedPairIsReadByThePackageAndAnImporter: a provider that writes
+// neither NormalForm nor NormalKey (seed n: its n the identity or a call)
+// has the pair the check derives, called directly in its package and in
+// an importer, checked as the package named or as a dependency loaded
+// for it: no finding either way.
+law DerivedPairIsReadByThePackageAndAnImporter(n int) {
+	let m = (n%1000 + 1000) % 1000
+	let body = if m%2 == 0 { "@" } else { "lower(@)" }
+	let at = func(v string) string { strings.ReplaceAll(body, "@", v) }
+	let p = "type Hashing[K comparable] {\n\tHash(k K) uint64,\n\tEqual(a K, b K) bool,\n\tNormalForm() bool,\n\tNormalKey(k K) K,\n}\n\nfunc lower(s string) string { s }\n\ntype Fold {} implements Hashing[string]\n\nfunc Hash(_ Fold, k string) uint64 { hash(\(at("k"))) }\n\nfunc Equal(_ Fold, a string, b string) bool { \(at("a")) == \(at("b")) }\n\nfunc Own() bool { Fold.NormalForm() && Fold.NormalKey(\"x\") == \"x\" }\n"
+	let q = "import sample/p\n\nfunc Use() bool { p.Fold.NormalForm() && p.Fold.NormalKey(\"y\") == \"y\" }\n"
+	let mem = fstest.NewMemory()
+	mem.MkdirAll("/ws/p") catch { case fs.Denied | fs.Failed: return false }
+	mem.MkdirAll("/ws/q") catch { case fs.Denied | fs.Failed: return false }
+	let paths = []string{"/ws/ergo.mod", "/ws/p/p.ergo", "/ws/q/q.ergo"}
+	let texts = []string{"module sample\n", p, q}
+	for i, path in paths {
+		mem.WriteFile(path, texts[i]) catch { case fs.NotFound | fs.Denied | fs.Failed: return false }
+	}
+	let target = if m/2%2 == 0 { "./p" } else { "./q" }
+	with context { fs.Files: mem, Expander: NoDerives } {
+		let st = driver.Discover("/ws", []string{target}) catch {
+		case driver.DiscoverError | driver.ParseError | fs.NotFound | fs.Denied | fs.Failed:
+			return false
+		}
+		let r = Check(st, "/ws", "/std", false, []string{}, 1) catch {
+		case driver.CycleError | fs.NotFound | fs.Denied | fs.Failed:
+			return false
+		}
+		r.Checked && r.Diagnostics.Len() == 0
+	}
 }
 
 // typedPkg is one checked package typed: its facts' lines, its findings,
