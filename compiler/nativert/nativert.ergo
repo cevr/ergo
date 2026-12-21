@@ -176,7 +176,10 @@ func Freestanding() []Source {
 // darwin (the Makefile's DARWIN_FREE_SRCS drops it the same way), and the
 // pipe, detach, waitfor and ptyproc exec units
 // (NB2-DERIVED-SCRIPT-PROVIDER-AND-OP-HANDLE-LOWER-P4), whose direct Linux
-// system calls have no darwin arm yet. scripts/nativert-prebuilt keeps the
+// system calls have no darwin arm yet, and actor_clo.c: the closure form
+// of an actor (AR-4b) is not in the darwin/arm64 table yet, as only a Mac
+// builds that table; the darwin sitting, AR-12's, takes this line out.
+// scripts/nativert-prebuilt keeps the
 // same list in darwinAbsent and compiler/nativert/prebuilt.sh derives
 // darwin/arm64's unit list from Freestanding() through DarwinArms() and
 // DarwinAbsent(), as DarwinUnits() does.
@@ -187,6 +190,7 @@ func DarwinAbsent() []string {
 		"ergo_exec_detach.c",
 		"ergo_exec_waitfor.c",
 		"ergo_exec_ptyproc.c",
+		"actor_clo.c",
 	}
 }
 
