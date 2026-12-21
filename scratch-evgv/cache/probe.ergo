@@ -1,0 +1,50 @@
+import slices
+
+law PEmptyEntries() {
+	let mut c = filled(0, []int{})
+	c.Entries().Len() == 0
+}
+
+law PWantEmpty() {
+	let want = slices.Transform(recent([]int{}, sizeOf(0)), func(k int) Entry[int, int] { Entry[int, int]{Key: k, Value: 2 * k} })
+	want.Len() == 0
+}
+
+law PEq() {
+	let want = slices.Transform(recent([]int{}, sizeOf(0)), func(k int) Entry[int, int] { Entry[int, int]{Key: k, Value: 2 * k} })
+	let mut c = filled(0, []int{})
+	c.Entries() == want
+}
+
+law PEqLit() {
+	let mut c = filled(0, []int{})
+	c.Entries() == []Entry[int, int]{}
+}
+
+law PEqLit2() { []Entry[int, int]{} == slices.Transform([]int{}, func(k int) Entry[int, int] { Entry[int, int]{Key: k, Value: 2 * k} }) }
+
+law PKeys() {
+	let ks = keysOf(0)
+	let want = slices.Transform(recent(ks, sizeOf(0)), func(k int) Entry[int, int] { Entry[int, int]{Key: k, Value: 2 * k} })
+	let mut c = filled(0, ks)
+	c.Entries() == want
+}
+
+law PKeysLen() {
+	let ks = keysOf(0)
+	let mut c = filled(0, ks)
+	c.Entries().Len() == 1
+}
+
+law PKeysRecent() {
+	let ks = keysOf(0)
+	recent(ks, 1).Len() == 1
+}
+
+law PKeysVal() {
+	let ks = keysOf(0)
+	let mut c = filled(0, ks)
+	let e = c.Entries()
+	let r = recent(ks, 1)
+	e[0].Key == r[0] && e[0].Value == 2 * r[0]
+}

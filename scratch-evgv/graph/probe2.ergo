@@ -1,0 +1,52 @@
+import cmp
+
+func probe2Gen[N cmp.Ordered](x N) int fails Cycle[N] {
+	if true {
+		return Cycle[N]{Path: []N{x}}
+	}
+	1
+}
+
+func probe2Mono(x int) int fails Cycle[int] {
+	if true {
+		return Cycle[int]{Path: []int{x}}
+	}
+	1
+}
+
+func probe2GenTail[N cmp.Ordered](x N) int fails Cycle[N] {
+	Cycle[N]{Path: []N{x}}
+}
+
+law Probe2Gen() {
+	let _ = probe2Gen(3) catch {
+	case Cycle[int]:
+		return true
+	}
+	false
+}
+
+law Probe2Mono() {
+	let _ = probe2Mono(3) catch {
+	case Cycle[int]:
+		return true
+	}
+	false
+}
+
+law Probe2GenTail() {
+	let _ = probe2GenTail(3) catch {
+	case Cycle[int]:
+		return true
+	}
+	false
+}
+
+law Probe2Cnt() {
+	let g = probeG()
+	let o = Order(g) catch {
+	case Cycle[int]:
+		return true
+	}
+	o.Len() == 99
+}

@@ -1,0 +1,71 @@
+import explore
+import option
+
+func probeNavG() explore.Graph[NavState, int] {
+	explore.Graph[NavState, int]{
+		Starts:  []NavState{NavState{Items: 1, Selected: false, HasDeletedRoute: false}},
+		Signals: []int{0, 1, 2, 3, 4},
+		Step:    func(s NavState, a int) option.Option[NavState] {
+			if a == 0 && !s.Selected {
+				let n = if s.Items < MaxItems { s.Items + 1 } else { s.Items }
+				option.Some[NavState]{Value: NavState{..s, Items: n}}
+			} else if a == 1 && !s.Selected && s.Items > 0 {
+				option.Some[NavState]{Value: NavState{..s, Selected: true}}
+			} else if a == 2 && s.Selected {
+				option.Some[NavState]{Value: NavState{Items: s.Items - 1, Selected: false, HasDeletedRoute: true}}
+			} else if a == 3 && s.Selected {
+				option.Some[NavState]{Value: NavState{..s, Selected: false}}
+			} else if a == 4 && !s.Selected && s.HasDeletedRoute {
+				option.Some[NavState]{Value: s}
+			} else {
+				option.None
+			}
+		},
+	}
+}
+
+law PSafe() {
+	match explore.Always[NavState, int](probeNavG(), func(s NavState) bool { s.Items <= MaxItems }, 100) {
+	case explore.Proved:
+		true
+	case explore.NotProved, explore.Refuted, explore.Witness, explore.Absent:
+		false
+	}
+}
+
+law PReachWitness() {
+	match explore.Sometimes[NavState, int](probeNavG(), func(s NavState) bool { s.HasDeletedRoute }, 100) {
+	case explore.Witness:
+		true
+	case explore.Proved, explore.NotProved, explore.Refuted, explore.Absent:
+		false
+	}
+}
+
+law PReachLen() {
+	match explore.Sometimes[NavState, int](probeNavG(), func(s NavState) bool { s.HasDeletedRoute }, 100) {
+	case explore.Witness as w:
+		w.Run.Signals.Len() == 2
+	case explore.Proved, explore.NotProved, explore.Refuted, explore.Absent:
+		false
+	}
+}
+
+law PReachLenLE3() {
+	match explore.Sometimes[NavState, int](probeNavG(), func(s NavState) bool { s.HasDeletedRoute }, 100) {
+	case explore.Witness as w:
+		w.Run.Signals.Len() <= 3 && w.Run.Signals.Len() >= 1
+	case explore.Proved, explore.NotProved, explore.Refuted, explore.Absent:
+		false
+	}
+}
+
+law PStep() {
+	let g = probeNavG()
+	match g.Step(NavState{Items: 1, Selected: false, HasDeletedRoute: false}, 1) {
+	case option.Some[NavState] as s:
+		s.Value.Selected
+	case option.None:
+		false
+	}
+}
