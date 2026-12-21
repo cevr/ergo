@@ -618,7 +618,7 @@ func checkCorpus(specs []spec, paths []string, std string, threads int, derived 
 		// (modcheck.NormalSecond), as Check checks it.
 		let mut normalAt = []int{}
 		for i in 0..n {
-			if expr.NormalCandidate(units[i].Files) {
+			if modcheck.NormalCandidate(units[i].Files) {
 				normalAt = normalAt.Append(i)
 			}
 		}
