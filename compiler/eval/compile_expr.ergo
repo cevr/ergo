@@ -1876,6 +1876,9 @@ func compileCallExprBody(prog mut Program, ctx mut CompileUnitCtx, fb mut FnBuil
 		EmitOp(prog, OpConvert, uint8(0), ResolveExprType(prog, ctx, fb, id, wantType), uint32(0), uint32(0), fb.File, id)
 		return
 	}
+	if argN == 1 && derivedConvert(prog, ctx, fb, id, wantType) {
+		return
+	}
 	if argN == 1 && isTypeConversionTarget(*prog, *ctx, *fb, fun) {
 		let targetT = ResolveSyntaxTypeNode(prog, ctx, fb, fb.File, unparenNode(tr, ce.Fun))
 		let finalT = if targetT != TypeVoid { targetT } else { ResolveExprType(prog, ctx, fb, id, wantType) }

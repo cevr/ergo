@@ -1,0 +1,668 @@
+// Derived providers (patterns.md, Provider plans; internal/stage0/eval
+// provider.go, the Go route's evaluator, and internal/stage0/lower
+// script.go, its lowering). A wrapping derived provider is a type
+// declared "type T[S] derive Provider(Of[S](), Of[F](), Of[N]())" whose
+// field type F's package declares NewF, Wrap and Draw (std testing's
+// Faulty). Its instance T[S](inner) is the record of inner and one F[A, G]
+// per operation of S, in S's order, each made by NewF[A, G](op, faults)
+// (wrapProviderLit), and an operation called on it runs Wrap[A, G, T, E] on
+// its field with a closure that calls inner's operation and a closure that
+// fails with the declared failure idx, built from Draw's draws (opCall,
+// drawFaultValue). A conversion to a derived provider this file does not
+// model is the evaluator's own gap by name, never a retag of inner.
+
+import compiler/check/store
+import compiler/check/types
+import compiler/syntax
+import dense
+import option
+import strings
+
+// derivedInnerField is the field of a wrapping instance that holds the
+// provider it wraps: no Ergo name spells it, so no operation shadows it.
+let derivedInnerField = "#inner"
+
+// derivedInnerNative names the closure that calls inner's operation.
+let derivedInnerNative = "__derived_inner"
+
+// derivedFailNative names the closure that fails with a declared failure.
+let derivedFailNative = "__derived_fail"
+
+// derivedOp is one operation of S: its name, its signature as a function
+// type G, A (the one parameter's type, a tuple of several, N for none),
+// its result (TypeVoid for none) and its declared failures, in the row's
+// order.
+type derivedOp { name string, sig uint32, args uint32, result uint32, faults []uint32 }
+
+// derivedPlanOf is the field type and the type of no arguments of the
+// derived provider base of package pkg, and whether base is one.
+func derivedPlanOf(prog Program, pkg uint32, base string) (bool, string, string) {
+	if int(pkg) >= prog.FileParsed.Len() {
+		return (false, "", "")
+	}
+	for p in prog.FileParsed[int(pkg)] {
+		if p.Failed || syntax.KindOf(p.Tree, syntax.Root(p.Tree)) != syntax.KFile {
+			continue
+		}
+		let decls = syntax.FileOf(p.Tree, syntax.Root(p.Tree)).Decls
+		for i in 0..syntax.Len(decls) {
+			let dc = syntax.Item(p.Tree, decls, i)
+			if syntax.KindOf(p.Tree, dc) != syntax.KTypeDecl {
+				continue
+			}
+			let td = syntax.TypeDeclOf(p.Tree, dc)
+			if textOfNameNode(p, td.Name) != base {
+				continue
+			}
+			let d = match dense.Unpack(td.Derive) {
+			case option.Some{Value: v}:
+				v
+			case option.None:
+				return (false, "", "")
+			}
+			if syntax.KindOf(p.Tree, d) != syntax.KCallExpr {
+				return (false, "", "")
+			}
+			let ce = syntax.CallExprOf(p.Tree, d)
+			if syntax.KindOf(p.Tree, ce.Fun) != syntax.KIdent || textOfNameNode(p, ce.Fun) != "Provider" || syntax.Len(ce.Args) != 3 {
+				return (false, "", "")
+			}
+			return (true, derivedOfName(p, syntax.Item(p.Tree, ce.Args, 1)), derivedOfName(p, syntax.Item(p.Tree, ce.Args, 2)))
+		}
+	}
+	(false, "", "")
+}
+
+// derivedOfName is X of the plan argument Of[X]() when X is a name of
+// the declaring package, and "" for any other.
+func derivedOfName(p syntax.Parsed, c dense.ID[syntax.Node]) string {
+	if syntax.KindOf(p.Tree, c) != syntax.KCallExpr {
+		return ""
+	}
+	let fun = syntax.CallExprOf(p.Tree, c).Fun
+	if syntax.KindOf(p.Tree, fun) != syntax.KIndexExpr || syntax.Len(syntax.IndexExprOf(p.Tree, fun).Indices) != 1 {
+		return ""
+	}
+	let x = syntax.Item(p.Tree, syntax.IndexExprOf(p.Tree, fun).Indices, 0)
+	if syntax.KindOf(p.Tree, x) != syntax.KIdent {
+		return ""
+	}
+	textOfNameNode(p, x)
+}
+
+// derivedConvert compiles the call at id, written T[S](x), when its type
+// is an instance of a derived provider, and reports whether it did: the
+// record of a wrapping one (inner, then NewF(op, faults) per operation),
+// or the evaluator's own gap by name for any other. Any other target is
+// no derived provider and compiles as a conversion.
+func derivedConvert(prog mut Program, ctx mut CompileUnitCtx, fb mut FnBuilder, id dense.ID[syntax.Node], wantType uint32) bool {
+	let tr0 = parsedAt(ctx, fb.File).Tree
+	if syntax.KindOf(tr0, unparenNode(tr0, syntax.CallExprOf(tr0, id).Fun)) != syntax.KIndexExpr {
+		return false
+	}
+	let target = ResolveExprType(prog, ctx, fb, id, wantType)
+	if int(target) >= prog.Types.Kind.Len() || prog.Types.Kind[int(target)] != KindRecord || !strings.Contains(prog.Types.Name[int(target)], "[") {
+		return false
+	}
+	let pkg = prog.Types.Pkg[int(target)]
+	let base, _ = strings.CutOrAll(prog.Types.Name[int(target)], "[")
+	let (plan, field, none) = derivedPlanOf(*prog, pkg, base)
+	if !plan {
+		return false
+	}
+	let p = parsedAt(ctx, fb.File)
+	let tr = p.Tree
+	let ce = syntax.CallExprOf(tr, id)
+	let fun = unparenNode(tr, ce.Fun)
+	let gap = ownGapValuePrefix + "derived provider " + prog.PkgPaths[int(pkg)] + "." + prog.Types.Name[int(target)]
+	let newFn = prog.FnByKey.Get("\(pkg):New\(field)")
+	if field == "" || newFn == option.None || prog.FnByKey.Get("\(pkg):Wrap") == option.None || prog.FnByKey.Get("\(pkg):Draw") == option.None || syntax.KindOf(tr, fun) != syntax.KIndexExpr || syntax.Len(ce.Args) != 1 {
+		derivedGap(prog, *fb, id, gap)
+		return true
+	}
+	let sNode = syntax.Item(tr, syntax.IndexExprOf(tr, fun).Indices, 0)
+	let (ok, ops) = derivedOps(prog, ctx, fb, sNode)
+	let noneT = LookupTypeByKey(prog.Types, LookupDeclKey(pkg, none, []uint32{}))
+	let fieldBase = LookupTypeByKey(prog.Types, LookupDeclKey(pkg, field, []uint32{}))
+	if !ok || noneT == TypeVoid || fieldBase == TypeVoid {
+		derivedGap(prog, *fb, id, gap)
+		return true
+	}
+	let mut names = []string{derivedInnerField}
+	let mut fts = []uint32{ResolveSyntaxTypeNode(prog, ctx, fb, fb.File, sNode)}
+	let mut targs = [][]uint32{}
+	for op in ops {
+		let a = if op.args == TypeVoid { noneT } else { op.args }
+		let key = LookupDeclKey(pkg, field, []uint32{a, op.sig})
+		let existing = LookupTypeByKey(prog.Types, key)
+		let ft = if existing != TypeVoid { existing } else { instantiateNamedType(prog, pkg, field, []uint32{a, op.sig}, fieldBase) }
+		prog.Types.DeclToType[key] = ft
+		names = names.Append(op.name)
+		fts = fts.Append(ft)
+		targs = targs.Append([]uint32{a, op.sig})
+	}
+	if prog.Types.Count[int(target)] == uint32(0) {
+		SetRecordFields(&prog.Types, target, names, fts)
+	}
+	CompileExprNode(prog, ctx, fb, syntax.Item(tr, ce.Args, 0), TypeVoid, false)
+	EmitOp(prog, OpIntoCell, uint8(0), uint32(0), uint32(0), uint32(0), fb.File, id)
+	let nf = match newFn {
+	case option.Some{Value: v}:
+		v
+	case option.None:
+		uint32(0)
+	}
+	let strSlice = InternSlice(&prog.Types, TypeString)
+	for i, op in ops {
+		EmitOp(prog, OpConst, uint8(0), AddConst(prog, AllocStrVal(&prog.Arena, TypeString, op.name)), uint32(0), uint32(0), fb.File, id)
+		for f in op.faults {
+			let fname, _ = strings.CutOrAll(prog.Types.Name[int(f)], "[")
+			EmitOp(prog, OpConst, uint8(0), AddConst(prog, AllocStrVal(&prog.Arena, TypeString, fname)), uint32(0), uint32(0), fb.File, id)
+		}
+		EmitOp(prog, OpMakeSlice, uint8(0), strSlice, uint32(op.faults.Len()), uint32(0), fb.File, id)
+		compileExprEmitFnCall(prog, *fb, nf, uint32(2), AddTypeArgRun(prog, targs[i]), id)
+	}
+	EmitOp(prog, OpMakeRecord, uint8(0), target, uint32(ops.Len()+1), uint32(0), fb.File, id)
+	true
+}
+
+// derivedGap emits the evaluator's own gap reason at id: the run stops
+// there as a defect OwnGap names, so the obligation goes to the native
+// tier rather than to a verdict of a model the evaluator does not have.
+func derivedGap(prog mut Program, fb FnBuilder, id dense.ID[syntax.Node], reason string) {
+	EmitOp(prog, OpConst, uint8(0), AddConst(prog, AllocStrVal(&prog.Arena, TypeString, reason)), uint32(0), uint32(0), fb.File, id)
+	EmitOp(prog, OpDie, uint8(0), uint32(0), uint32(0), uint32(0), fb.File, id)
+	EmitOp(prog, OpUnit, uint8(0), uint32(0), uint32(0), uint32(0), fb.File, id)
+}
+
+// derivedOps is the operations of the capability written at sNode, each
+// at the capability's type arguments, read from its declaration in the
+// package that declares it; false when sNode names no operation type
+// whose operations are each a field of a function type.
+func derivedOps(prog mut Program, ctx mut CompileUnitCtx, fb mut FnBuilder, sNode dense.ID[syntax.Node]) (bool, []derivedOp) {
+	let env = envAt(ctx, parsedAt(ctx, fb.File), fb.TypeParams)
+	let st = types.Resolve(&ctx.TypeCtx.S, env, sNode)
+	let kind = store.KindOfType(ctx.TypeCtx.S, st)
+	let mut spkg = ctx.PkgIdx
+	let mut sname = ""
+	let mut sargs = []uint32{}
+	if kind == store.KNamed {
+		sname = store.TypeNameText(ctx.TypeCtx.S, store.ArgOf(ctx.TypeCtx.S, st))
+	} else if kind == store.KInstance {
+		let origin = store.OriginOfType(ctx.TypeCtx.S, st)
+		sargs = importTypeArgs(prog, &ctx.TypeCtx, st, fb.TypeParamID)
+		if origin.Import == uint32(0) {
+			sname = store.DeclText(ctx.TypeCtx.S, int(origin.Decl))
+		} else if int(origin.Import) != store.ForeignBit && int(origin.Import)-1 < ctx.K.Ifaces.Len() {
+			let ifc = ctx.K.Ifaces[int(origin.Import)-1]
+			if int(origin.Decl) < ifc.Decls.Len() {
+				sname = ifc.Decls[int(origin.Decl)].Name
+			}
+			spkg = match ctx.PkgMap.Get(ifc.Path) {
+			case option.Some{Value: pi}:
+				pi
+			case option.None:
+				return (false, []derivedOp{})
+			}
+		}
+	}
+	if sname == "" {
+		return (false, []derivedOp{})
+	}
+	if spkg == ctx.PkgIdx {
+		return derivedOpsIn(prog, &ctx.TypeCtx, sharedOf(ctx).Parsed, sharedOf(ctx).Kinds, sharedOf(ctx).Ext, sharedOf(ctx).Foreign, sharedOf(ctx).Ifaces, sname, sargs)
+	}
+	for d in ctx.K.Deps {
+		if d.Path == prog.PkgPaths[int(spkg)] {
+			let mut tctx = TypeImportCtx{PkgIdx: spkg, PkgPath: d.Path, S: d.S, K: d.K, Visited: Map[string, uint32]{}, PkgMap: ctx.PkgMap}
+			return derivedOpsIn(prog, &tctx, d.K.Parsed, d.K.Kinds, d.K.Ext, d.K.Foreign, d.K.Ifaces, sname, sargs)
+		}
+	}
+	(false, []derivedOp{})
+}
+
+// derivedOpsIn is the operations of the operation type name declared in
+// files, the package tctx imports, at the type arguments args.
+func derivedOpsIn(prog mut Program, tctx mut TypeImportCtx, files []syntax.Parsed, kinds types.Kinds, ext []types.Ext, foreign []types.Foreign, ifaces []types.Iface, name string, args []uint32) (bool, []derivedOp) {
+	for p in files {
+		if p.Failed || syntax.KindOf(p.Tree, syntax.Root(p.Tree)) != syntax.KFile {
+			continue
+		}
+		let decls = syntax.FileOf(p.Tree, syntax.Root(p.Tree)).Decls
+		for i in 0..syntax.Len(decls) {
+			let dc = syntax.Item(p.Tree, decls, i)
+			if syntax.KindOf(p.Tree, dc) != syntax.KTypeDecl || textOfNameNode(p, syntax.TypeDeclOf(p.Tree, dc).Name) != name {
+				continue
+			}
+			let td = syntax.TypeDeclOf(p.Tree, dc)
+			let (tps, _) = extractTypeParamNames(prog, p, td.TypeParams)
+			if tps.Len() != args.Len() {
+				return (false, []derivedOp{})
+			}
+			let sp = match dense.Unpack(td.Spec) {
+			case option.Some{Value: v}:
+				v
+			case option.None:
+				return (false, []derivedOp{})
+			}
+			if syntax.KindOf(p.Tree, sp) != syntax.KInterfaceType {
+				return (false, []derivedOp{})
+			}
+			let env = types.WithOwnParams(types.NewEnv(tctx.S, files, p, tps, kinds, ext, foreign, ifaces))
+			let it = syntax.InterfaceTypeOf(p.Tree, sp)
+			let mut ops = []derivedOp{}
+			for j in 0..syntax.Len(it.Members) {
+				let m = syntax.Item(p.Tree, it.Members, j)
+				let mk = syntax.KindOf(p.Tree, m)
+				if mk == syntax.KLawDecl || mk == syntax.KTestDecl {
+					continue
+				}
+				if mk != syntax.KField {
+					return (false, []derivedOp{})
+				}
+				let fd = syntax.FieldOf(p.Tree, m)
+				let ft = match dense.Unpack(fd.Type) {
+				case option.Some{Value: v}:
+					v
+				case option.None:
+					return (false, []derivedOp{})
+				}
+				if syntax.KindOf(p.Tree, ft) != syntax.KFuncType || syntax.Len(fd.Names) != 1 {
+					return (false, []derivedOp{})
+				}
+				let sig = types.Resolve(&tctx.S, env, ft)
+				if store.KindOfType(tctx.S, sig) != store.KSig {
+					return (false, []derivedOp{})
+				}
+				let parts = store.OperandsOf(tctx.S, sig)
+				let n = parts.Len()
+				let mut params = []uint32{}
+				for k in 0..n-3 {
+					params = params.Append(ImportStoreType(prog, tctx, parts[k], args))
+				}
+				let mut faults = []uint32{}
+				let row = parts[n-2]
+				if store.KindOfType(tctx.S, row) == store.KRow {
+					for e in store.OperandsOf(tctx.S, row) {
+						faults = faults.Append(ImportStoreType(prog, tctx, e, args))
+					}
+				} else {
+					let one = ImportStoreType(prog, tctx, row, args)
+					if one != TypeVoid {
+						faults = faults.Append(one)
+					}
+				}
+				let a = if params.Len() == 0 { TypeVoid } else if params.Len() == 1 { params[0] } else { InternTuple(&prog.Types, params) }
+				ops = ops.Append(derivedOp{name: textOfNameNode(p, syntax.Item(p.Tree, fd.Names, 0)), sig: ImportStoreType(prog, tctx, sig, args), args: a, result: ImportStoreType(prog, tctx, parts[n-3], args), faults: faults})
+			}
+			return (ops.Len() > 0, ops)
+		}
+	}
+	(false, []derivedOp{})
+}
+
+// derivedFaultsOf is the declared failures of the operation whose field
+// has the type fieldT, F[A, G]: G's failures, one per member of its row.
+func derivedFaultsOf(tp TypePool, fieldT uint32) []uint32 {
+	let g = derivedSigOf(tp, fieldT)
+	if g == TypeVoid {
+		return []uint32{}
+	}
+	let e = tp.Fails[int(g)]
+	if e == TypeVoid || int(e) >= tp.Kind.Len() {
+		return []uint32{}
+	}
+	if tp.Kind[int(e)] == KindUnion && tp.Name[int(e)] == "" {
+		let start = int(tp.Aux[int(e)])
+		let mut out = []uint32{}
+		for i in 0..int(tp.Count[int(e)]) {
+			out = out.Append(tp.FieldType[start+i])
+		}
+		return out
+	}
+	[]uint32{e}
+}
+
+// derivedSigOf is G of the field type F[A, G], or TypeVoid.
+func derivedSigOf(tp TypePool, fieldT uint32) uint32 {
+	match tp.InstArgs.Get(fieldT) {
+	case option.Some{Value: a}:
+		if a.Len() == 2 && int(a[1]) < tp.Kind.Len() && tp.Kind[int(a[1])] == KindFunc {
+			return a[1]
+		}
+	case option.None:
+	}
+	TypeVoid
+}
+
+// derivedOpCall runs the operation name called on recv when recv is the
+// record of a wrapping derived provider, and reports whether it was one:
+// an operation with no declared failure calls inner's; any other runs
+// Wrap[A, G, T, E] on its field with the inner and failWith closures (the
+// Go route's opCall). The call's value is pushed as an operation's is.
+func derivedOpCall(prog mut Program, vm mut VM, recv Val, name string, args []Val, file uint32, node uint32) bool {
+	let rec = derefForRead(prog, *vm, recv)
+	let t = rec.Type
+	if rec.Tag != TagRecord || int(t) >= prog.Types.Kind.Len() || prog.Types.Kind[int(t)] != KindRecord || prog.Types.Count[int(t)] == uint32(0) || prog.Types.FieldName[int(prog.Types.Aux[int(t)])] != derivedInnerField {
+		return false
+	}
+	let fi = FieldIndexByName(prog.Types, t, name)
+	if fi < 1 {
+		return false
+	}
+	let fieldT = prog.Types.FieldType[int(prog.Types.Aux[int(t)])+fi]
+	let fieldVal = ReadPackElem(prog.Arena, rec, uint32(fi))
+	let inner = ReadPackElem(prog.Arena, rec, uint32(0))
+	RetainVal(&prog.Arena, fieldVal)
+	RetainVal(&prog.Arena, inner)
+	ReleaseVal(&prog.Arena, recv)
+	let faults = derivedFaultsOf(prog.Types, fieldT)
+	if faults.Len() == 0 {
+		ReleaseVal(&prog.Arena, fieldVal)
+		execDynamicMethodCall(prog, vm, inner, name, args, uint32(0), file, node)
+		return true
+	}
+	let g = derivedSigOf(prog.Types, fieldT)
+	let fpkg = prog.Types.Pkg[int(fieldT)]
+	let wrapFn = match prog.FnByKey.Get("\(fpkg):Wrap") {
+	case option.Some{Value: v}:
+		v
+	case option.None:
+		setVMFault(vm, CtlDefect, ownGapValuePrefix+"derived provider "+prog.Types.Name[int(t)], file, node)
+		return true
+	}
+	let result = prog.Types.Elem[int(g)]
+	let void = result == TypeVoid
+	let ia = match prog.Types.InstArgs.Get(fieldT) {
+	case option.Some{Value: a}:
+		a
+	case option.None:
+		[]uint32{}
+	}
+	let packed = MakeTupleVal(&prog.Arena, TypeVoid, args)
+	let innerState = MakeTupleVal(&prog.Arena, TypeVoid, []Val{inner, AllocStrVal(&prog.Arena, TypeString, name), packed, BoolVal(TypeBool, void), MakeIntVal(prog.Types, TypeInt, uint64(args.Len()))})
+	let failState = MakeTupleVal(&prog.Arena, TypeVoid, []Val{fieldVal, MakeIntVal(prog.Types, TypeUint32, uint64(fieldT))})
+	let innerCl = derivedClosure(prog, vm, derivedInnerNative, innerState)
+	let failCl = derivedClosure(prog, vm, derivedFailNative, failState)
+	RetainVal(&prog.Arena, fieldVal)
+	let wrapT = if void { TypeBool } else { result }
+	let stop = vm.Frames.Len()
+	let _ = pushFnFrame(*prog, vm, wrapFn, []Val{fieldVal, innerCl, failCl}, []uint32{ia[0], ia[1], wrapT, prog.Types.Fails[int(g)]}, uint32(0), false, file, node)
+	runVMLoop(prog, vm, stop)
+	if vm.Ctl == CtlNone {
+		pushVMVal(vm, if void { UnitVal() } else { vm.RetVal })
+	}
+	true
+}
+
+// derivedClosure is a native closure name over the state value, held in
+// a cell of vm.
+func derivedClosure(prog mut Program, vm mut VM, name string, state Val) Val {
+	let cell = allocVMCell(vm, state)
+	let idx = uint32(prog.Arena.Closures.Len())
+	prog.Arena.Closures = prog.Arena.Closures.Append(ClosureObj{
+		FnIdx:        uint32(0),
+		CapStart:     uint32(0),
+		CapCount:     uint32(0),
+		TypeArgStart: uint32(0),
+		TypeArgCount: uint32(0),
+		BoundRecv:    cell,
+		HasRecv:      false,
+		NativeName:   name,
+		IsNative:     true,
+		IsMethodVal:  false,
+	})
+	Val{Tag: TagFunc, Type: TypeVoid, Aux: idx, Data: uint64(0)}
+}
+
+// derivedNativeCall runs a closure derivedClosure made, and reports
+// whether cl is one: inner calls inner's operation and gives its value
+// (true for an operation of no result: Wrap's T is bool then);
+// failWith(idx) fails with a value of the declared failure idx whose
+// fields Draw draws.
+func derivedNativeCall(prog mut Program, vm mut VM, cl ClosureObj, args []Val, file uint32, node uint32) bool {
+	if !cl.IsNative || (cl.NativeName != derivedInnerNative && cl.NativeName != derivedFailNative) {
+		return false
+	}
+	let state = vm.Cells[int(cl.BoundRecv)]
+	if cl.NativeName == derivedInnerNative {
+		for a in args { ReleaseVal(&prog.Arena, a) }
+		let inner = ReadPackElem(prog.Arena, state, uint32(0))
+		let name = ReadStr(prog.Arena, ReadPackElem(prog.Arena, state, uint32(1)))
+		let packed = ReadPackElem(prog.Arena, state, uint32(2))
+		let void = ReadPackElem(prog.Arena, state, uint32(3)).Data != uint64(0)
+		let mut opArgs = []Val{}
+		let argc = Int64FromBits(ReadPackElem(prog.Arena, state, uint32(4)).Data)
+		for i in 0..int(argc) {
+			let a = ReadPackElem(prog.Arena, packed, uint32(i))
+			RetainVal(&prog.Arena, a)
+			opArgs = opArgs.Append(a)
+		}
+		RetainVal(&prog.Arena, inner)
+		let stop = vm.Frames.Len()
+		let depth = vm.Stack.Len()
+		execDynamicMethodCall(prog, vm, inner, name, opArgs, uint32(0), file, node)
+		if vm.Ctl != CtlNone {
+			return true
+		}
+		let mut res = UnitVal()
+		if vm.Frames.Len() > stop {
+			runVMLoop(prog, vm, stop)
+			if vm.Ctl != CtlNone {
+				return true
+			}
+			res = vm.RetVal
+		} else if vm.Stack.Len() > depth {
+			res = popVMVal(vm)
+		}
+		pushVMVal(vm, if void { BoolVal(TypeBool, true) } else { res })
+		return true
+	}
+	let fieldVal = ReadPackElem(prog.Arena, state, uint32(0))
+	let fieldT = uint32(ReadPackElem(prog.Arena, state, uint32(1)).Data)
+	let idx = if args.Len() > 0 { Int64FromBits(args[0].Data) } else { int64(-1) }
+	let faults = derivedFaultsOf(prog.Types, fieldT)
+	if idx < int64(0) || idx >= int64(faults.Len()) {
+		setVMFault(vm, CtlDefect, "fault index \(idx) out of range [0, \(faults.Len()))", file, node)
+		return true
+	}
+	let (ev, ok) = derivedFaultValue(prog, vm, fieldVal, fieldT, faults[int(idx)], 0, file, node)
+	if !ok {
+		return true
+	}
+	vm.ErrVal = ev
+	vm.Ctl = CtlFail
+	true
+}
+
+// derivedDraw is Draw[A, G](field, n): a draw below n from the tape the
+// field captured, and false when the draw stopped the run.
+func derivedDraw(prog mut Program, vm mut VM, fieldVal Val, fieldT uint32, n uint64, file uint32, node uint32) (uint64, bool) {
+	let fpkg = prog.Types.Pkg[int(fieldT)]
+	let drawFn = match prog.FnByKey.Get("\(fpkg):Draw") {
+	case option.Some{Value: v}:
+		v
+	case option.None:
+		setVMFault(vm, CtlDefect, ownGapValuePrefix+"derived provider Draw of "+prog.Types.Name[int(fieldT)], file, node)
+		return (uint64(0), false)
+	}
+	let ia = match prog.Types.InstArgs.Get(fieldT) {
+	case option.Some{Value: a}:
+		a
+	case option.None:
+		[]uint32{}
+	}
+	RetainVal(&prog.Arena, fieldVal)
+	let stop = vm.Frames.Len()
+	let _ = pushFnFrame(*prog, vm, drawFn, []Val{fieldVal, MakeIntVal(prog.Types, TypeUint64, n)}, ia, uint32(0), false, file, node)
+	runVMLoop(prog, vm, stop)
+	if vm.Ctl != CtlNone {
+		return (uint64(0), false)
+	}
+	(vm.RetVal.Data, true)
+}
+
+// derivedFaultValue is a value of the failure type rt whose fields are
+// drawn in the order of the Go route's drawFaultValue (provider.go): a
+// bool below 2, a string of "", "a", "err", a number below 3 (a float)
+// or 5, a record field by field (each zero from depth 3), one variant of
+// a union drawn below its count (the first from depth 3), a tuple's
+// elements, and an empty slice or map.
+func derivedFaultValue(prog mut Program, vm mut VM, fieldVal Val, fieldT uint32, rt uint32, depth int, file uint32, node uint32) (Val, bool) {
+	let u = UnwrapType(prog.Types, rt)
+	let k = prog.Types.Kind[int(u)]
+	if k == KindBool {
+		let (d, ok) = derivedDraw(prog, vm, fieldVal, fieldT, uint64(2), file, node)
+		return (BoolVal(rt, d == uint64(1)), ok)
+	}
+	if k == KindString {
+		let (d, ok) = derivedDraw(prog, vm, fieldVal, fieldT, uint64(3), file, node)
+		let s = if d == uint64(1) { "a" } else if d == uint64(2) { "err" } else { "" }
+		return (AllocStrVal(&prog.Arena, rt, s), ok)
+	}
+	if k == KindFloat {
+		let (d, ok) = derivedDraw(prog, vm, fieldVal, fieldT, uint64(3), file, node)
+		return (MakeFloatVal(prog.Types, rt, float64(d)), ok)
+	}
+	if k == KindInt || k == KindDuration {
+		let (d, ok) = derivedDraw(prog, vm, fieldVal, fieldT, uint64(5), file, node)
+		return (MakeIntVal(prog.Types, rt, d), ok)
+	}
+	if k == KindRecord {
+		let start = int(prog.Types.Aux[int(u)])
+		let mut fields = []Val{}
+		for i in 0..int(prog.Types.Count[int(u)]) {
+			let ft = prog.Types.FieldType[start+i]
+			if depth >= 3 {
+				fields = fields.Append(ZeroVal(&prog.Types, &prog.Arena, ft))
+				continue
+			}
+			let (v, ok) = derivedFaultValue(prog, vm, fieldVal, fieldT, ft, depth+1, file, node)
+			if !ok {
+				return (UnitVal(), false)
+			}
+			fields = fields.Append(v)
+		}
+		return (MakeRecordVal(&prog.Arena, rt, fields), true)
+	}
+	if k == KindUnion {
+		let cnt = int(prog.Types.Count[int(u)])
+		if cnt == 0 {
+			return (UnitVal(), true)
+		}
+		let mut idx = uint64(0)
+		if depth < 3 && cnt > 1 {
+			let (d, ok) = derivedDraw(prog, vm, fieldVal, fieldT, uint64(cnt), file, node)
+			if !ok {
+				return (UnitVal(), false)
+			}
+			idx = d
+		}
+		return derivedFaultValue(prog, vm, fieldVal, fieldT, prog.Types.FieldType[int(prog.Types.Aux[int(u)])+int(idx)], depth+1, file, node)
+	}
+	if k == KindTuple {
+		let start = int(prog.Types.Aux[int(u)])
+		let mut elems = []Val{}
+		for i in 0..int(prog.Types.Count[int(u)]) {
+			let (v, ok) = derivedFaultValue(prog, vm, fieldVal, fieldT, prog.Types.FieldType[start+i], depth+1, file, node)
+			if !ok {
+				return (UnitVal(), false)
+			}
+			elems = elems.Append(v)
+		}
+		return (MakeTupleVal(&prog.Arena, rt, elems), true)
+	}
+	(ZeroVal(&prog.Types, &prog.Arena, rt), true)
+}
+
+// derivedLawSrc is a program of a wrapping derived provider W over a
+// capability Cap of n operations (Cap[T] at int when generic; W over W
+// when nested), whose plan (FOp, NewFOp, Wrap, Draw) needs no
+// scope.InForce: Wrap injects the failure injects(op) names, or runs
+// inner; Draw answers n-1. Each operation's shape is drawn from a and
+// b: zero to two parameters, an int result or none, zero to two declared
+// failures (fA, and fB whose Code and Why Draw fills; written fA first:
+// the Go route orders a row of two by the first row of them the package
+// writes, so a drawn order would test that, not the provider), and the
+// failure index injected (-1 or past the last: none). The
+// test asserts the Go route's verdict: an injected failure caught by its
+// type with inner never run, else inner's value with inner run once.
+func derivedLawSrc(n int, a uint32, b uint32, generic bool, nested bool) string {
+	let tp = if generic { "T" } else { "int" }
+	let capT = if generic { "Cap[int]" } else { "Cap" }
+	let mut decl = ""
+	let mut impls = ""
+	let mut uses = ""
+	let mut injects = ""
+	let mut want = ""
+	let mut calls = 0
+	for i in 0..n {
+		let p = int((a >> uint32(6*i)) % uint32(3))
+		let hasRes = ((a >> uint32(6*i+2)) & uint32(1)) == uint32(1)
+		let f = int((b >> uint32(5*i)) % uint32(3))
+		let inj = int((b>>uint32(5*i+3))%uint32(4)) - 1
+		let mut params = ""
+		let mut implParams = ""
+		let mut args = ""
+		for j in 0..p {
+			let sep = if j > 0 { ", " } else { "" }
+			params = params + sep + (if j == 0 { "x0 " + tp } else { "x1 string" })
+			implParams = implParams + ", " + (if j == 0 { "x0 int" } else { "x1 string" })
+			args = args + sep + (if j == 0 { "1" } else { "\"s\"" })
+		}
+		let names = if f == 0 { []string{} } else if f == 1 { []string{"fA"} } else { []string{"fA", "fB"} }
+		let failsTxt = if f == 0 { "" } else { " fails " + strings.Join(names, " | ") }
+		decl = decl + "\tOp\(i)(\(params))" + (if hasRes { " " + tp } else { "" }) + failsTxt + ",\n"
+		impls = impls + "func Op\(i)(m mem\(implParams))" + (if hasRes { " int" } else { "" }) + failsTxt + " {\n\tm.calls.Update(func(k int) int { k + 1 })\n" + (if hasRes { "\t\(10 + i)\n" } else { "" }) + "}\n\n"
+		injects = injects + "\tif op == \"Op\(i)\" {\n\t\treturn \(inj)\n\t}\n"
+		let tail = if hasRes { "\t\t0 - 1\n" } else { "\t\tok\(i) = false\n" }
+		let mut handlers = ""
+		for nm in names {
+			handlers = handlers + (if nm == "fA" { "\tcase fA:\n\t\tgot = got + \"A,\"\n" } else { "\tcase fB as e:\n\t\tgot = got + \"B\\(e.Code)\\(e.Why),\"\n" }) + tail
+		}
+		let call = "c.Op\(i)(\(args))"
+		uses = uses + (if hasRes && f > 0 {
+			"\tlet r\(i) = " + call + " catch {\n" + handlers + "\t}\n\tif r\(i) >= 0 {\n\t\tgot = got + \"\\(r\(i)),\"\n\t}\n"
+		} else if hasRes {
+			"\tgot = got + \"\\(" + call + "),\"\n"
+		} else if f > 0 {
+			"\tlet mut ok\(i) = true\n\t" + call + " catch {\n" + handlers + "\t}\n\tif ok\(i) {\n\t\tgot = got + \"v,\"\n\t}\n"
+		} else {
+			"\t" + call + "\n\tgot = got + \"v,\"\n"
+		})
+		if inj >= 0 && inj < f {
+			want = want + (if inj == 0 { "A," } else { "B4err," })
+		} else {
+			want = want + (if hasRes { "\(10 + i)," } else { "v," })
+			calls = calls + 1
+		}
+	}
+	let wrap = if nested { "W[\(capT)](W[\(capT)](inner))" } else { "W[\(capT)](inner)" }
+	let caps = if generic { "type Cap[T] {\n" + decl + "}\n\ntype mem { calls sync.Ref[int] } implements Cap[int]\n\n" } else { "type Cap {\n" + decl + "}\n\ntype mem { calls sync.Ref[int] } implements Cap\n\n" }
+	let run = if generic { "\tlet got = use(" + wrap + ")\n" } else { "\tlet w = " + wrap + "\n\tlet got = with context { Cap: w } {\n\t\tuseCtx()\n\t}\n" }
+	let useFn = if generic {
+		"func use(c Cap[int]) string {\n\tlet mut got = \"\"\n" + uses + "\tgot\n}\n\n"
+	} else {
+		"func useCtx() string needs Cap {\n\tlet mut got = \"\"\n" + strings.ReplaceAll(uses, "c.Op", "Cap.Op") + "\tgot\n}\n\n"
+	}
+	"import sync\n\ntype Of[T] {}\n\ntype NoArgs {}\n\ntype FOp[A, G] { op string, faults []string }\n\nfunc NewFOp[A, G](op string, faults []string) FOp[A, G] {\n\tFOp[A, G]{op: op, faults: faults}\n}\n\nfunc injects(op string) int {\n" + injects + "\t0 - 1\n}\n\nfunc Wrap[A, G, T, E](r FOp[A, G], inner func() T fails E, failWith func(idx int) T fails E) T fails E {\n\tlet k = injects(r.op)\n\tif k < 0 || k >= r.faults.Len() {\n\t\treturn try inner()\n\t}\n\ttry failWith(k)\n}\n\nfunc Draw[A, G](r FOp[A, G], n uint64) uint64 {\n\tlet _ = r\n\tn - uint64(1)\n}\n\ntype W[S] derive Provider(Of[S](), Of[FOp](), Of[NoArgs]())\n\ntype fA {}\n\ntype fB { Code int, Why string }\n\n" + caps + impls + useFn + "test Drawn {\n\tlet inner = mem{calls: sync.NewRef[int](0)}\n" + run + "\tassert got == \"" + want + "\" && inner.calls.Get() == \(calls)\n}\n"
+}
+
+// DerivedProviderOperationRunsWrap: an operation called on a wrapping
+// derived provider's instance runs the plan's Wrap on its field, as the Go
+// route does (internal/stage0/eval provider.go opCall): an injected
+// failure is the declared failure Wrap names, its payload drawn by Draw,
+// and inner is not run; otherwise inner runs once and its value is the
+// call's. Over one to four drawn operations, a capability with and
+// without type arguments, and a derived provider wrapping another (wf10
+// EVAL-SEES-A-FAULT-INJECTED-THROUGH-A-DERIVED-PROVIDER: the conversion
+// retagged inner, so Wrap never ran and std/testing's Faulty laws were
+// false). Mutants: eval-derived-conversion-retags-inner,
+// eval-derived-operation-skips-wrap, eval-derived-failwith-does-not-fail.
+law DerivedProviderOperationRunsWrap(a uint32, b uint32, shape uint8) {
+	let n = int(shape%uint8(4)) + 1
+	let generic = (shape & uint8(4)) != uint8(0)
+	let nested = (shape & uint8(8)) != uint8(0)
+	let lines = verdictLinesOf(derivedLawSrc(n, a, b, generic, nested))
+	lines.Len() == 1 && lines[0] == "ok Drawn"
+}
