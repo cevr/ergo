@@ -269,22 +269,27 @@ type clockAsleepWires {
 	postAsk queue.Queue[int],
 	aHold   queue.Queue[int],
 	cHold   queue.Queue[int],
+	bReady  queue.Queue[int],
+	cReady  queue.Queue[int],
+	dReady  queue.Queue[int],
 }
 
-func clockAsleepSpawnB(m Manual) Task[int, queue.Closed] {
-	clockGo() { clockAsleepBBody(m) }
+func clockAsleepSpawnB(m Manual, wires clockAsleepWires) Task[int, queue.Closed] {
+	clockGo() { try clockAsleepBBody(m, wires) }
 }
 
-func clockAsleepBBody(m Manual) int fails queue.Closed {
+func clockAsleepBBody(m Manual, wires clockAsleepWires) int fails queue.Closed {
+	try wires.bReady.Push(0)
 	m.Sleep(2h)
 	0
 }
 
-func clockAsleepSpawnD(m Manual, plan clockAsleepPlan) Task[int, queue.Closed] {
-	clockGo() { clockAsleepDBody(m, plan) }
+func clockAsleepSpawnD(m Manual, wires clockAsleepWires, plan clockAsleepPlan) Task[int, queue.Closed] {
+	clockGo() { try clockAsleepDBody(m, wires, plan) }
 }
 
-func clockAsleepDBody(m Manual, plan clockAsleepPlan) int fails queue.Closed {
+func clockAsleepDBody(m Manual, wires clockAsleepWires, plan clockAsleepPlan) int fails queue.Closed {
+	try wires.dReady.Push(0)
 	if plan.dSleep {
 		m.Sleep(2h)
 	}
@@ -297,11 +302,16 @@ func clockAsleepSpawnC(m Manual, wires clockAsleepWires, plan clockAsleepPlan) T
 
 func clockAsleepCBody(m Manual, wires clockAsleepWires, plan clockAsleepPlan) int fails queue.Closed {
 	if plan.cChild {
-		let d = clockAsleepSpawnD(m, plan)
+		let d = clockAsleepSpawnD(m, wires, plan)
+		let _ = try wires.dReady.Pop()
+		try wires.cReady.Push(0)
 		let _ = try wires.cHold.Pop()
 		d.Stop()
-	} else if plan.cSleep {
-		m.Sleep(1h)
+	} else {
+		try wires.cReady.Push(0)
+		if plan.cSleep {
+			m.Sleep(1h)
+		}
 	}
 	0
 }
@@ -314,25 +324,30 @@ func clockAsleepABody(m Manual, wires clockAsleepWires, plan clockAsleepPlan) cl
 	let none = clockAsleepAskAnswers{cPre: false, cPost: false}
 	if !plan.mode {
 		if plan.aKind == 0 {
+			try wires.started.Push(0)
 			m.Sleep(2h)
 			return none
 		}
 		if plan.aKind == 1 {
+			try wires.started.Push(0)
 			return none
 		}
 		let c = clockAsleepSpawnC(m, wires, plan)
+		let _ = try wires.cReady.Pop()
 		try wires.started.Push(0)
 		let _ = try wires.aHold.Pop()
 		c.Stop()
 		return none
 	}
 	let c = clockAsleepSpawnC(m, wires, plan)
+	let _ = try wires.cReady.Pop()
 	try wires.started.Push(0)
 	let _ = try wires.preAsk.Pop()
 	let cPre = Asleep(m, c)
 	try wires.preDone.Push(0)
 	let _ = try wires.postAsk.Pop()
 	let cPost = Asleep(m, c)
+	c.Stop()
 	clockAsleepAskAnswers{cPre: cPre, cPost: cPost}
 }
 
@@ -389,36 +404,36 @@ func clockAsleepSleepers(plan clockAsleepPlan) int {
 // (runtime/v1 TimeAsleep, runtime/rt Virtual.Asleep), on the interpreter
 // and in the compiled image.
 //
-// Kills clock-asleep-checks-own-task-only (Asleep ignores the tasks
-// started below the asked one), clock-asleep-any-line-sleeper (a sleeper
-// outside the asked task's start tree, sibling B, counts), clock-asleep
-// -stale-wake (a woken task is still counted asleep) and clock-asleep
-// -ends-wrong (an ended task is still counted asleep).
+// Kills clock-asleep-want-ignores-wake (std/time's reference rule
+// forgets the wake length), interp-timeline-asleep-own-sleeper-only and
+// interp-timeline-asleep-counts-deadline-waiter (the interpreter's model
+// of Asleep), and emit-timeline-asleep-one-arg (the emitter's call).
 law AsleepSeesBelow(bits uint8) {
 	let b = int(bits)
 	let plan = clockAsleepPlan{mode: b%2 == 1, aKind: (b / 32) % 3, cChild: (b/2)%2 == 1, cSleep: (b/4)%2 == 1, dSleep: (b/8)%2 == 1, half: (b/16)%2 == 1}
 	let m = NewManual(0)
-	let wires = clockAsleepWires{started: queue.New[int](1), preAsk: queue.New[int](1), preDone: queue.New[int](1), postAsk: queue.New[int](1), aHold: queue.New[int](1), cHold: queue.New[int](1)}
-	let bTask = clockAsleepSpawnB(m)
+	let wires = clockAsleepWires{started: queue.New[int](1), preAsk: queue.New[int](1), preDone: queue.New[int](1), postAsk: queue.New[int](1), aHold: queue.New[int](1), cHold: queue.New[int](1), bReady: queue.New[int](1), cReady: queue.New[int](1), dReady: queue.New[int](1)}
+	let bTask = clockAsleepSpawnB(m, wires)
 	let a = clockAsleepSpawnA(m, wires, plan)
-	let held = plan.mode || plan.aKind == 2
-	if held {
-		let _ = wires.started.Pop() catch {
-		case queue.Closed:
-			return false
-		}
+	let _ = wires.bReady.Pop() catch {
+	case queue.Closed:
+		return false
+	}
+	let _ = wires.started.Pop() catch {
+	case queue.Closed:
+		return false
 	}
 	let expected = clockAsleepSleepers(plan)
-	for m.Sleepers() < expected {
-	}
+	let preSleepers = m.Sleepers() == expected
 	let aPre = Asleep(m, a)
 	let wantAPre = clockAsleepAWant(plan, false)
 	if !plan.mode {
 		m.Advance(if plan.half { 1h } else { 2h })
 		let aPost = Asleep(m, a)
 		let wantAPost = clockAsleepAWant(plan, true)
+		a.Stop()
 		bTask.Stop()
-		aPre == wantAPre && aPost == wantAPost
+		preSleepers && aPre == wantAPre && aPost == wantAPost
 	} else {
 		wires.preAsk.Push(0) catch {
 		case queue.Closed:
@@ -440,7 +455,7 @@ law AsleepSeesBelow(bits uint8) {
 			return false
 		}
 		bTask.Stop()
-		aPre == wantAPre && aPost == wantAPost && answers.cPre == clockAsleepCWant(plan, false) && answers.cPost == clockAsleepCWant(plan, true)
+		preSleepers && aPre == wantAPre && aPost == wantAPost && answers.cPre == clockAsleepCWant(plan, false) && answers.cPost == clockAsleepCWant(plan, true)
 	}
 }
 
