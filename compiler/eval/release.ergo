@@ -371,6 +371,9 @@ func releaseHolds(prog Program, t uint32, depth int) bool {
 	case option.None:
 	}
 	let u = UnwrapType(prog.Types, t)
+	if int(u) < prog.Types.Kind.Len() && prog.Types.Kind[int(u)] == KindOp {
+		return releaseOpHolds(prog, u)
+	}
 	if int(u) >= prog.Types.Kind.Len() || prog.Types.Kind[int(u)] != KindRecord {
 		return false
 	}
@@ -381,6 +384,29 @@ func releaseHolds(prog Program, t uint32, depth int) bool {
 		}
 	}
 	false
+}
+
+// releaseOpHolds is whether the operation type t is a resource as the
+// checker reads it (resources R1: an operation type that includes
+// Closer): its package's record of resources names it. A value of it is
+// released by its own type's Close (releaseValue reads v.Type).
+func releaseOpHolds(prog Program, t uint32) bool {
+	let pkg = int(prog.Types.Pkg[int(t)])
+	if pkg >= prog.PkgPaths.Len() {
+		return false
+	}
+	let base, _ = strings.CutOrAll(prog.Types.Name[int(t)], "[")
+	match prog.Releases.Res.Get(prog.PkgPaths[pkg]) {
+	case option.Some{Value: m}:
+		match m.Get(base) {
+		case option.Some{Value: h}:
+			h
+		case option.None:
+			false
+		}
+	case option.None:
+		false
+	}
 }
 
 // releaseValue releases v, of type t, and consumes it: its Close, then
@@ -409,7 +435,7 @@ func releaseValue(prog mut Program, vm mut VM, v Val, t uint32, file uint32, nod
 				let mut i = left.Len()
 				for i > 0 {
 					i = i - 1
-					releaseValue(prog, vm, left[i], e, file, node, depth+1)
+					releaseValue(prog, vm, left[i], if left[i].Type != TypeVoid { left[i].Type } else { e }, file, node, depth+1)
 				}
 			}
 		case option.None:
@@ -767,6 +793,29 @@ law ResourcesReadAcrossPackagesInAnyOrder(a uint8, b uint8, order int) {
 		out = out.Append(v.VerdictLine)
 	}
 	out == []string{"ok Releases"}
+}
+
+// QueueReleasesLeftValuesByTheirOwnClose: a queue dropped at its owner's
+// end releases the values left in it, last pushed first, each by its own
+// type's Close, whether its element type is a concrete resource or an
+// operation type that includes Closer and holds two different resources
+// (resources R1, R13; runtime Queues 7: the queue's Close releases the
+// remaining elements LIFO). kinds draws each pushed value's type.
+// Mutant: eval-release-operation-type-holds-nothing.
+law QueueReleasesLeftValuesByTheirOwnClose(viaOp bool, kinds []bool) {
+	let k = 1 + (if kinds.Len() > 3 { 3 } else { kinds.Len() })
+	let elem = if viaOp { "Res" } else { "A" }
+	let mut pushes = ""
+	let mut want = ""
+	for i in 0..k {
+		let b = viaOp && i < kinds.Len() && kinds[i]
+		let name = (if b { "b" } else { "a" }) + strconv.Itoa(i)
+		pushes = pushes + "\ttry q.Push(" + (if b { "B" } else { "A" }) + "{name: \"" + name + "\", log: log})\n"
+		want = "\"" + name + "\"" + (if i == 0 { "" } else { ", " }) + want
+	}
+	let src = "import core\nimport queue\nimport sync\n\ntype Res {\n\t..core.Closer,\n\tName() string,\n}\n\ntype A { name string, log sync.Ref[[]string] } implements Res, core.Closer\n\nfunc Close(c A) {\n\tlet _ = sync.Modify(c.log, func(v []string) (int, []string) { (0, v.Append(c.name)) })\n}\n\nfunc Name(c A) string { c.name }\n\ntype B { name string, log sync.Ref[[]string] } implements Res, core.Closer\n\nfunc Close(c B) {\n\tlet _ = sync.Modify(c.log, func(v []string) (int, []string) { (0, v.Append(c.name)) })\n}\n\nfunc Name(c B) string { c.name }\n\nfunc drop(log sync.Ref[[]string]) int fails queue.Closed {\n\tlet q = queue.New[" + elem + "](4)\n" + pushes + "\t0\n}\n\ntest Queues {\n\tlet log = sync.NewRef[[]string]([]string{})\n\tlet d = drop(log) catch {\n\tcase queue.Closed:\n\t\t1\n\t}\n\tlet got = sync.Modify(log, func(v []string) ([]string, []string) { (v, v) })\n\tassert d == 0 && got == []string{" + want + "}\n}\n"
+	let (lines, _) = releaseVerdicts(src)
+	lines == []string{"ok Queues"}
 }
 
 // FlowWalksOnlyWhereAResourceIs: the compile walks the ownership flow of
