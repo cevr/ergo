@@ -1,0 +1,61 @@
+import core
+import sync
+
+type Res {
+	..core.Closer,
+	Name() string,
+}
+
+type C { name string, log sync.Ref[[]string] } implements core.Closer
+
+func Close(c C) {
+	let _ = sync.Modify(c.log, func(v []string) (int, []string) { (0, v.Append(c.name)) })
+}
+
+type W { f0 C, log sync.Ref[[]string] } implements Res, core.Closer
+
+func Name(w W) string { "w" }
+
+func Close(w W) {
+	let _ = sync.Modify(w.log, func(v []string) (int, []string) { (0, v.Append("w")) })
+}
+
+func mk(log sync.Ref[[]string]) Res { W{f0: C{name: "f0", log: log}, log: log} }
+
+func count(log sync.Ref[[]string]) int { sync.Modify(log, func(v []string) (int, []string) { (v.Len(), v) }) }
+
+func viaCall(log sync.Ref[[]string]) int {
+	let r = mk(log)
+	r.Close()
+	count(log)
+}
+
+func viaIf(log sync.Ref[[]string], b bool) int {
+	let r = if b { mk(log) } else { mk(log) }
+	r.Close()
+	count(log)
+}
+
+func viaLit(log sync.Ref[[]string]) int {
+	let r Res = W{f0: C{name: "f0", log: log}, log: log}
+	r.Close()
+	count(log)
+}
+
+test ViaCall {
+	let log = sync.NewRef[[]string]([]string{})
+	let at = viaCall(log)
+	assert at == 2 && count(log) == 2
+}
+
+test ViaIf {
+	let log = sync.NewRef[[]string]([]string{})
+	let at = viaIf(log, true)
+	assert at == 2 && count(log) == 2
+}
+
+test ViaLit {
+	let log = sync.NewRef[[]string]([]string{})
+	let at = viaLit(log)
+	assert at == 2 && count(log) == 2
+}

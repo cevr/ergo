@@ -1,0 +1,36 @@
+import sync
+
+type Src { Get() int }
+
+type src {} implements Src
+
+func Get(s src) int { 0 }
+
+func useBoth(r Res) int needs Src { r.N() + Src.Get() }
+
+func withOther(log sync.Ref[int]) int {
+	let r Res = c{log: log}
+	with context { Src: src } {
+		useBoth(r)
+	}
+}
+
+func withOtherStmt(log sync.Ref[int]) int {
+	let r Res = c{log: log}
+	let n = with context { Src: src } {
+		useBoth(r)
+	}
+	n
+}
+
+test WithOtherCloses {
+	let log = sync.NewRef(0)
+	let _ = withOther(log)
+	assert log.Get() == 1
+}
+
+test WithOtherStmtCloses {
+	let log = sync.NewRef(0)
+	let _ = withOtherStmt(log)
+	assert log.Get() == 1
+}

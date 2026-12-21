@@ -1,0 +1,88 @@
+import core
+import queue
+import sync
+
+type Res { ..core.Closer, N() int }
+
+type c { log sync.Ref[int] } implements Res, core.Closer
+
+func Close(x c) { x.log.Set(x.log.Get() + 1) }
+
+func N(x c) int { x.log.Get() }
+
+type w { item c } implements core.Closer
+
+func Close(x w) { let _ = x }
+
+func lend(r Res) int { r.N() }
+
+func ifaceLet(log sync.Ref[int]) int {
+	let r Res = c{log: log}
+	lend(r)
+}
+
+func concreteLet(log sync.Ref[int]) int {
+	let r = c{log: log}
+	lend(r)
+}
+
+func ifaceLetUnlent(log sync.Ref[int]) int {
+	let r Res = c{log: log}
+	r.N()
+}
+
+func tailIface(log sync.Ref[int]) fails queue.Closed {
+	let q = queue.New[Res](2)
+	try q.Push(c{log: log})
+}
+
+func tailConcrete(log sync.Ref[int]) fails queue.Closed {
+	let q = queue.New[c](2)
+	try q.Push(c{log: log})
+}
+
+test IfaceLetLentClosesAtEnd {
+	let log = sync.NewRef(0)
+	let _ = ifaceLet(log)
+	assert log.Get() == 1
+}
+
+test ConcreteLetLentClosesAtEnd {
+	let log = sync.NewRef(0)
+	let _ = concreteLet(log)
+	assert log.Get() == 1
+}
+
+test IfaceLetClosesAtEnd {
+	let log = sync.NewRef(0)
+	let _ = ifaceLetUnlent(log)
+	assert log.Get() == 1
+}
+
+test IfaceQueueTailCloses {
+	let log = sync.NewRef(0)
+	tailIface(log) catch { case queue.Closed: return }
+	assert log.Get() == 1
+}
+
+test ConcreteQueueTailCloses {
+	let log = sync.NewRef(0)
+	tailConcrete(log) catch { case queue.Closed: return }
+	assert log.Get() == 1
+}
+
+test ExplicitCloseClosesParts {
+	let log = sync.NewRef(0)
+	let x = w{item: c{log: log}}
+	x.Close()
+	assert log.Get() == 1
+}
+
+test ScopeEndClosesParts {
+	let log = sync.NewRef(0)
+	if true {
+		let x = w{item: c{log: log}}
+		let _ = x
+	}
+	assert log.Get() == 1
+}
