@@ -1,0 +1,7 @@
+# go1.27.4
+# Go's JSON answers (runtime/v1's JSON functions and Cursor), recorded once while Go lived by the scratch program of unit STD-JSON-HOLDS-A-RECORDED-CORPUS-OF-GOS-ANSWERS r1. Fields are tab separated; HEX is bytes in hex, '-' is empty; BITS is 16 hex digits.
+# q HTML HEX HEX: JSONAppendQuoted and JSONAppendQuotedBytes of the text, HTML escaped when HTML is 1.
+# i BITS TEXT, u BITS TEXT, f BITS TEXT: JSONAppendInt, JSONAppendUint and JSONAppendFloat of the 64 bits.
+# b BIT TEXT: JSONAppendBool.
+# n HEX BIT: JSONIsNumber of the text.
+# c MAXBYTES MAXDEPTH OP MODE HEX OPEN CHECKED: the walk of a Cursor over the text, then one read OP of a fresh one, as runOpenErgo and runCheckedErgo spell them (native.ergo); OPEN by JSONOpen, CHECKED by JSONOpenChecked and JSONSettle; both HEX.

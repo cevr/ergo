@@ -1,0 +1,368 @@
+// SCRATCH, not committed: prints the recorded corpus from the Go route.
+import math
+import strconv
+import strings
+
+let scratchQuoted = []string{
+	"-",
+	"706c61696e",
+	"6122625c632f64",
+	"080c0a0d09",
+	"00011f207f",
+	"3c7363726970743e26616d703b3c2f7363726970743e",
+	"c3a920c39f20e6bca2e5ad9720f09f9880",
+	"e280a7e280a8e280a9e280aa",
+	"efbfbd",
+	"61e280a83c0a3ee280a97a",
+	"ff",
+	"80",
+	"c3",
+	"c328",
+	"e282",
+	"e28228",
+	"f09f98",
+	"f0288cbc",
+	"eda080",
+	"c080",
+	"f4908080",
+	"61ff62c3a963fe",
+	"e280a8ffe280a9",
+	"0aff3c22",
+}
+
+let scratchNums = []string{
+	"-",
+	"30",
+	"2d30",
+	"3030",
+	"3031",
+	"2d3031",
+	"2d",
+	"2b31",
+	"31",
+	"3432",
+	"2d3432",
+	"39303037313939323534373430393933",
+	"312e",
+	"312e30",
+	"2e35",
+	"2d2e35",
+	"312e3530",
+	"316535",
+	"314535",
+	"31652b35",
+	"31652d35",
+	"3165",
+	"31652b",
+	"312e35653130",
+	"312e6535",
+	"312e3565",
+	"306530",
+	"302e30652d30",
+	"3120",
+	"2031",
+	"3178",
+	"2d2d31",
+	"30783130",
+	"4e614e",
+	"496e66696e697479",
+	"3165352e30",
+	"312e322e33",
+	"2d302e30",
+	"31653035",
+}
+
+let scratchCursor = []string{
+	"3031",
+	"2d",
+	"312e",
+	"312e35",
+	"2d30",
+	"2d302e30",
+	"3165",
+	"31452b32",
+	"302e31652d33",
+	"34322e30",
+	"316532",
+	"313233343536373839303132333435363738393031323334353637383930",
+	"322e35652d333234",
+	"39323233333732303336383534373735383037",
+	"3138343436373434303733373039353531363134",
+	"222d3522",
+	"223522",
+	"2231327822",
+	"2231653322",
+	"20090d0a5b2031202c2032205d200a",
+	"207b226122203a205b205d202c20226222203a207b207d207d20",
+	"5b5b5b5b5b5b312c325d5d5d5d5d5d",
+	"7b2261223a7b2262223a7b2263223a7b2264223a7b2265223a7b2266223a317d7d7d7d7d7d",
+	"7b22612f62223a312c22637e64223a5b312c7b22652e66223a327d5d7d",
+	"7b22223a22227d",
+	"7b2261223a312c2261223a327d",
+	"7b225c7530303631223a225c75303065395c7536663232227d",
+	"7b225c7530303566746167223a2256227d",
+	"7b225f746167223a225c7530303536222c225f746167223a2257227d",
+	"7b2261223a7b225f746167223a22696e6e6572227d2c2262223a5b305d7d",
+	"225c75443833445c754445303022",
+	"225c756438336422",
+	"225c75643833647822",
+	"225c75646530305c756438336422",
+	"225c75646266665c756466666622",
+	"225c75646337665c75646338305c75646366665c756464303022",
+	"225c7532303238e280a822",
+	"22c3a9e6bca2f09f988022",
+	"2261206c6f6e6720706c61696e20737472696e672070617374206f6e6520776f7264206f6620656967687420627974657322",
+	"2261206c6f6e6720737472696e67207769746820616e20657363617065206174206974732066617220656e64205c6e22",
+	"2274616209696e22",
+	"226e6c0a696e22",
+	"225c",
+	"225c75",
+	"225c75443833445c",
+	"225c75443833445c75313222",
+	"225c2722",
+	"226f70656e",
+	"5b",
+	"5b31",
+	"5b312c",
+	"7b",
+	"7b226122",
+	"7b2261223a",
+	"7b2261223a31",
+	"7b2261223a312c",
+	"7b2261223a312c7d",
+	"7b2c7d",
+	"5b2c315d",
+	"5d",
+	"7d",
+	"3a",
+	"2c",
+	"7472756578",
+	"747275",
+	"66616c73",
+	"6e756c6c6c",
+	"54727565",
+	"5b747275652066616c73655d",
+	"5b315d5d",
+	"5b315d2c",
+	"7b2261223a317d7d",
+	"7b613a317d",
+	"276127",
+	"2f2f20630a31",
+	"efbbbf31",
+	"c2a031",
+	"5b312c2278222c6e756c6c2c66616c73652c7b226b223a5b5d7d2c5b325d5d",
+	"5b2270222c2271222c2272222c2273225d",
+	"5b7b226e223a317d2c7b226e223a327d2c7b226e223a337d5d",
+	"5b312e352c2d3265332c302c31452d325d",
+	"22ff22",
+	"22c328e28222",
+	"22eda08022",
+	"7b22ff223a317d",
+	"5b22c3222c315d",
+	"00",
+	"5b0031",
+	"31ff",
+}
+
+let scratchLimited = []string{
+	"6e756c6c",
+	"5b312c322c335d",
+	"22c3a922",
+	"5b5b315d2c5b5b325d5d5d",
+	"7b2261223a7b2262223a5b7b7d5d7d7d",
+	"5b5b5b5b5d5d5d5d",
+	"7b2261223a5b312c325d2c2262223a2278227d",
+	"202020",
+	"5b3120325d",
+}
+
+let scratchFloats = []string{
+	"0000000000000000",
+	"8000000000000000",
+	"0000000000000001",
+	"8000000000000001",
+	"000fffffffffffff",
+	"0010000000000000",
+	"7fefffffffffffff",
+	"ffefffffffffffff",
+	"7ff0000000000000",
+	"fff0000000000000",
+	"7ff8000000000001",
+	"fff8000000000000",
+	"7ff0000000000001",
+	"3ff0000000000000",
+	"bff0000000000000",
+	"3ff0000000000001",
+	"3fefffffffffffff",
+	"3fb999999999999a",
+	"4340000000000000",
+	"4340000000000001",
+	"43e0000000000000",
+	"43f0000000000000",
+	"444b1ae4d6e2ef50",
+	"444b1ae4d6e2ef4f",
+	"444b1ae4d6e2ef51",
+	"c44b1ae4d6e2ef50",
+	"3eb0c6f7a0b5ed8d",
+	"3eb0c6f7a0b5ed8c",
+	"3eb0c6f7a0b5ed8e",
+	"beb0c6f7a0b5ed8c",
+	"0123456789abcdef",
+	"fedcba9876543210",
+	"5555555555555555",
+	"aaaaaaaaaaaaaaaa",
+	"3e7ad7f29abcaf48",
+	"3e45798ee2308c3a",
+	"be7ad7f29abcaf48",
+	"3e8421f5f40d8376",
+	"3e112e0be826d695",
+	"3e1533307c2bd492",
+	"3ddb7cdfd9d7bdbb",
+	"3da5fd7fe1796495",
+	"2b2bff2ee48e0530",
+	"2b617f7d4ed8c33e",
+	"444b1ae4d6e2ef50",
+	"4480f0cf064dd592",
+	"4454542ba12a337c",
+	"54b249ad2594c37d",
+	"405edd2f1a9fbe77",
+	"c05edd2f1a9fbe77",
+	"3fd3333333333333",
+	"3fd5555555555555",
+	"3fe5555555555555",
+	"4415af1d78b58c40",
+	"419d6f3454800000",
+	"430c6bf526340000",
+	"4341c37937e08000",
+	"4376345785d8a000",
+	"44b52d02c7e14af6",
+	"3eb0000000000000",
+	"3f0a36e2eb1c432d",
+	"4011666666666666",
+	"4059000000000000",
+	"412e848000000000",
+	"40f0000000000000",
+	"400921fb54442d18",
+	"4005bf0a8b145769",
+}
+
+let scratchInts = []string{
+	"0000000000000000",
+	"0000000000000001",
+	"0000000000000009",
+	"000000000000000a",
+	"0000000000000063",
+	"0000000000000064",
+	"00000000000003e8",
+	"ffffffffffffffff",
+	"fffffffffffffff6",
+	"ffffffffffffff9c",
+	"000000007fffffff",
+	"0000000080000000",
+	"ffffffff80000000",
+	"00000000ffffffff",
+	"0020000000000001",
+	"0de0b6b3a7640000",
+	"7fffffffffffffff",
+	"8000000000000000",
+	"8000000000000001",
+	"8ac7230489e80000",
+	"0123456789abcdef",
+}
+
+func scratchHex(s string) string {
+	if s.Len() == 0 {
+		return "-"
+	}
+	let mut b = MakeSlice[byte](0)
+	for i in 0..s.Len() {
+		b = b.Append(hexDigits[int(s[i])/16]).Append(hexDigits[int(s[i])%16])
+	}
+	b.Text()
+}
+
+func scratchBit(b bool) string { if b { "1" } else { "0" } }
+
+func scratchCase(hex string, mb int, md int, op int, mode int) string {
+	let t = recordedHexText(hex)
+	strings.Join([]string{"c", strconv.Itoa(mb), strconv.Itoa(md), strconv.Itoa(op), strconv.Itoa(mode), hex, scratchHex(runOpenGo(t, mb, md, op, mode)), scratchHex(runCheckedGo(t, mb, md, op, mode))}, "\t")
+}
+
+// scratchAnswers is a line's OPEN and CHECKED fields.
+func scratchAnswers(line string) string {
+	let f = strings.Split(line, "\t")
+	f[6] + " " + f[7]
+}
+
+// scratchSeen: a text open refuses gives one line per distinct pair of
+// answers ("6572723a" is "err:").
+func scratchSeen(seen []string, line string) bool {
+	let a = scratchAnswers(line)
+	if !strings.HasPrefix(a, "6572723a") {
+		return false
+	}
+	for s in seen {
+		if s == a {
+			return true
+		}
+	}
+	false
+}
+
+law ScratchRecord() {
+	let mut out = []string{}
+	for html in []bool{false, true} {
+		for h in scratchQuoted {
+			let t = recordedHexText(h)
+			let a = appendQuoted([]byte{}, t, html).Text()
+			assert appendQuotedBytes([]byte{}, t.Bytes(), html).Text() == a
+			out = out.Append(strings.Join([]string{"q", scratchBit(html), h, scratchHex(a)}, "\t"))
+		}
+	}
+	for h in scratchInts {
+		out = out.Append("i\t" + h + "\t" + appendInt([]byte{}, recordedSigned(recordedHexBits(h))).Text())
+		out = out.Append("u\t" + h + "\t" + appendUint([]byte{}, recordedHexBits(h)).Text())
+	}
+	for b in []bool{false, true} {
+		out = out.Append("b\t" + scratchBit(b) + "\t" + appendBool([]byte{}, b).Text())
+	}
+	for h in scratchFloats {
+		out = out.Append("f\t" + h + "\t" + goAppendFloat([]byte{}, math.Float64frombits(recordedHexBits(h))).Text())
+	}
+	for h in scratchNums {
+		out = out.Append("n\t" + h + "\t" + scratchBit(isNumber(recordedHexText(h))))
+	}
+	for s in cursorSamples {
+		let mut seen = []string{}
+		for k in 0..9 {
+			let line = scratchCase(scratchHex(s), 0, 0, k, k)
+			if !scratchSeen(seen, line) {
+				out = out.Append(line)
+				seen = seen.Append(scratchAnswers(line))
+			}
+		}
+	}
+	for h in scratchCursor {
+		let mut seen = []string{}
+		let container = strings.HasPrefix(h, "5b") || strings.HasPrefix(h, "7b") || strings.HasPrefix(h, "20")
+		for k in 0..(if container { 2 } else { 4 }) {
+			for line in []string{scratchCase(h, 0, 0, k*2, k), scratchCase(h, 0, 0, k*2+1, k+4)} {
+				if !scratchSeen(seen, line) {
+					out = out.Append(line)
+					seen = seen.Append(scratchAnswers(line))
+				}
+			}
+		}
+	}
+	for h in scratchLimited {
+		let n = recordedHexText(h).Len()
+		for mb in []int{1, n - 1, n, n + 1} {
+			out = out.Append(scratchCase(h, mb, 0, 8, 0))
+		}
+		for md in 1..5 {
+			out = out.Append(scratchCase(h, 0, md, 8, 0))
+		}
+	}
+	assert "BEGIN\n" + strings.Join(out, "\n") + "\nEND" == ""
+	true
+}
