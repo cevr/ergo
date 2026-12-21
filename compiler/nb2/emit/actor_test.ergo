@@ -14,7 +14,7 @@ import strings
 // actorTestSyms are the actor calls fromcheck lowers (actorclo.ergo,
 // actors_exit.ergo, actors_changes.ergo): the closure form's entries and
 // the model's calls on the handle that no actor_clo.c entry serves yet.
-let actorTestSyms = []string{"ergo_actor_box_new", "ergo_actor_box_value", "ergo_actor_box_dup", "ergo_actor_box_drop", "ergo_actor_clo_start", "ergo_actor_clo_send", "ergo_actor_clo_ask", "ergo_actor_clo_state", "ergo_actor_clo_stop", "ergo_actor_clo_drain", "ergo_actor_m_onend", "ergo_actor_m_ended", "ergo_actor_m_exit_kind", "ergo_actor_m_final", "ergo_actor_m_defect_text", "ergo_actor_m_defect", "ergo_actor_m_changes_open", "ergo_actor_m_changes_next", "ergo_actor_m_changes_close", "ergo_actor_m_held", "ergo_actor_m_shown", "ergo_actor_m_take", "ergo_actor_clo_refuse", "ergo_actor_clo_end", "ergo_actor_clo_owner", "ergo_actor_clo_owe"}
+let actorTestSyms = []string{"ergo_actor_box_new", "ergo_actor_box_value", "ergo_actor_box_dup", "ergo_actor_box_drop", "ergo_actor_clo_start", "ergo_actor_clo_send", "ergo_actor_clo_ask", "ergo_actor_clo_state", "ergo_actor_clo_stop", "ergo_actor_clo_drain", "ergo_actor_m_onend", "ergo_actor_m_ended", "ergo_actor_m_exit_kind", "ergo_actor_m_final", "ergo_actor_m_failure", "ergo_actor_m_defect_text", "ergo_actor_m_defect", "ergo_actor_m_changes_open", "ergo_actor_m_changes_next", "ergo_actor_m_changes_close", "ergo_actor_m_held", "ergo_actor_m_shown", "ergo_actor_m_take", "ergo_actor_clo_refuse", "ergo_actor_clo_end", "ergo_actor_clo_owner", "ergo_actor_clo_owe"}
 
 // actorTestAnswered are the exit action's questions emit answers itself
 // (no actor_clo.c entry, never refused).

@@ -29,16 +29,16 @@ import strings
 let actorEntries = []string{"ergo_actor_box_new", "ergo_actor_box_value", "ergo_actor_box_dup", "ergo_actor_box_drop", "ergo_actor_clo_start", "ergo_actor_clo_send", "ergo_actor_clo_ask", "ergo_actor_clo_state", "ergo_actor_clo_stop", "ergo_actor_clo_drain", "ergo_actor_clo_refuse"}
 
 // actorWaits is why the actor call s is not emitted: the actor_clo.c
-// entry it waits on, or that it is the interpreter's model's alone.
+// entry it waits on, named first (nb2 laws cuts a cause short), or that it is the interpreter's model's alone.
 func actorWaits(s string) string {
 	if s == "ergo_actor_m_onend" {
-		return "\(s): OnEnd waits on actor_clo.c's ergo_actor_clo_onend (AR-5's C half: an end action closure on the actor's monitor)"
+		return "ergo_actor_clo_onend is not in actor_clo.c: \(s) waits on it (AR-5's C half: an end action closure on the actor's monitor)"
 	}
-	if s == "ergo_actor_m_ended" || s == "ergo_actor_m_exit_kind" || s == "ergo_actor_m_final" || s == "ergo_actor_m_defect_text" || s == "ergo_actor_m_defect" {
-		return "\(s): the exit readers wait on actor_clo.c's ergo_actor_clo_exit (AR-5's C half: the exit record's kind and value through the handle)"
+	if s == "ergo_actor_m_ended" || s == "ergo_actor_m_exit_kind" || s == "ergo_actor_m_final" || s == "ergo_actor_m_failure" || s == "ergo_actor_m_defect_text" || s == "ergo_actor_m_defect" {
+		return "ergo_actor_clo_exit is not in actor_clo.c: \(s) waits on it (AR-5's C half: the exit record's kind and value through the handle)"
 	}
 	if strings.HasPrefix(s, "ergo_actor_m_changes_") || s == "ergo_actor_m_held" || s == "ergo_actor_m_shown" {
-		return "\(s): Changes wait on actor_clo.c's ergo_actor_clo_changes (AR-8: actor.c has no change stream, G8)"
+		return "ergo_actor_clo_changes is not in actor_clo.c: \(s) waits on it (AR-8: actor.c has no change stream, G8)"
 	}
 	"\(s): the interpreter's actor model has no compiled form"
 }
