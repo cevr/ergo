@@ -5,8 +5,8 @@
 // operation's Denied (EACCES, in its own layout), and nothing is written
 // or run there; a path in it is performed as the absolute path the
 // folder confines it to, a relative one under the folder. A read
-// (testfolderReads) is performed as the Go route performs it, in the
-// folder or out of it. The rule is confineHost, the interpreter's answer to std fs's
+// (testfolderReads) in the folder is performed there too; out of it, as
+// the Go route performs it (as written). The rule is confineHost, the interpreter's answer to std fs's
 // ergo_fs_confine and ergo_fs_confine_last (runtime/v1's FSConfine and
 // FSConfineLast), which the folder's own providers (fs.NewTestHost) ask
 // before each operation: one rule, asked again by the host itself, so an
@@ -53,7 +53,7 @@ func CallHostIn(m mut Machine, fi int, args []V, inits bool, cores int, folder s
 // op of args (at its tape text) in a run whose working directory is cwd.
 // With no folder it performs args as they are.
 func testfolderGate(folder string, op string, args []V, at string, cwd string) testfolderVerdict needs fs.Entries {
-	if folder == "" || testfolderReads(op) {
+	if folder == "" {
 		return testfolderPaths{Args: args}
 	}
 	if op == "ergo_exec_run_in" {
@@ -71,6 +71,9 @@ func testfolderGate(folder string, op string, args []V, at string, cwd string) t
 	for a in testfolderPathArgs(op) {
 		let path = args[a.at].S
 		let (p, ok) = confineHost(folder, path, a.last, cwd)
+		if !ok && testfolderReadsAsWritten(op, args) {
+			continue
+		}
 		if !ok {
 			return testfolderAnswered{Answer: fsFailedHost(op, at, 13)}
 		}
@@ -79,11 +82,13 @@ func testfolderGate(folder string, op string, args []V, at string, cwd string) t
 	testfolderPaths{Args: out}
 }
 
-// testfolderReads reports whether op only reads the file system: the
-// gate performs it as a run in no folder does, on the path as written
-// (the Go route's bare operation: resolved against the run's working
-// directory, its links followed by the kernel), in the folder or out of
-// it (docs/spec/rows.md, Test's ambient 5: a case may still read the
+// testfolderReads reports whether op only reads the file system. In the
+// folder the gate performs it where the folder confines it, as it
+// performs a write there, so a case reads back what it wrote; out of the
+// folder it performs it as a run in no folder does, on the path as
+// written (the Go route's bare operation: resolved against the run's
+// working directory, its links followed by the kernel), where a write is
+// Denied (docs/spec/rows.md, Test's ambient 5: a case may still read the
 // host's files, and writes only in its folder). A read through a test's
 // Host (fs.NewTestHost) out of the folder never gets here: the Host asks
 // ergo_fs_confine first, itself a read, and its answer is Denied before
@@ -97,6 +102,25 @@ func testfolderReads(op string) bool {
 	case _:
 		false
 	}
+}
+
+// testfolderReadsAsWritten reports whether op of args is a read the gate
+// performs as written: a read (testfolderReads) none of whose paths is a
+// descriptor's (/dev/fd/N): a descriptor is the run's own (hostfd.ergo,
+// whose hostfdPath has made a held one the path it opened), so a
+// /dev/fd/N left is one the run does not hold, and performed as written
+// it would read this process's descriptor N; the gate confines it as
+// before, out of the folder.
+func testfolderReadsAsWritten(op string, args []V) bool {
+	if !testfolderReads(op) {
+		return false
+	}
+	for a in testfolderPathArgs(op) {
+		if strings.HasPrefix(args[a.at].S, hostfdDevPrefix) {
+			return false
+		}
+	}
+	true
 }
 
 // testfolderWrites reports whether op may change the disk: performed only
@@ -146,7 +170,7 @@ func testfolderHolds(folder string, path string, last bool, cwd string, h option
 // never answers it Denied. A path of a descriptor the run holds
 // (/dev/fd/N, hostfdPath's) and every other argument are as they were.
 func testfolderLinked(folder string, op string, args []V, at string, cwd string, h option.Option[fs.Host]) testfolderVerdict needs fs.Entries {
-	if folder == "" || testfolderReads(op) {
+	if folder == "" {
 		return testfolderPaths{Args: args}
 	}
 	let paths = if op == "ergo_exec_run_in" { []testfolderArg{testfolderArg{at: 0, last: false}} } else { testfolderPathArgs(op) }
@@ -165,6 +189,9 @@ func testfolderLinked(folder string, op string, args []V, at string, cwd string,
 			continue
 		}
 		let (_, held) = if walked == "" { ("", false) } else { confineHost(folder, walked, a.last, cwd) }
+		if !held && testfolderReadsAsWritten(op, args) {
+			continue
+		}
 		if !held {
 			return testfolderAnswered{Answer: HostOp{Op: testfolderRefusedOp, Args: at, Ints: []int{}, Str: "nb2 interp: the test folder does not perform \(op) of \(path), which runtime/v1's Confine keeps in the folder through a link that leads out of it", Strs: []string{}}}
 		}
@@ -311,14 +338,14 @@ type testfolderProbe {
 	// that leads out and gone to a missing name, each drawn operation
 	// (stat, read, write, lstat, symlink) on each drawn path (plain;
 	// through in, self or gone; through up; by ".."; absolute in and out of
-	// the folder; the link in itself; "..") is, for a read (stat, read,
-	// lstat: testfolderReads), performed as written, as the Go route's
-	// bare operation is; for a write (write, symlink), performed on the
-	// path runtime/v1's Confine resolves it to (FSConfineLast for symlink)
-	// when Confine keeps it in the folder, and Denied only when Confine
-	// refuses it (testfolderWant, the reference model). A write through a
-	// link to a missing name (gone/x), which Confine keeps as written, is
-	// performed where the host's walk reaches (missing/x).
+	// the folder; the link in itself; "..") is performed on the path
+	// runtime/v1's Confine resolves it to (FSConfineLast for lstat and
+	// symlink) when Confine keeps it in the folder; out of it, a read
+	// (stat, read, lstat: testfolderReads) is performed as written, as the
+	// Go route's bare operation is, and a write (write, symlink) is Denied
+	// (testfolderWant, the reference model). A path through a link to a
+	// missing name (gone/x), which Confine keeps as written, is performed
+	// where the host's walk reaches (missing/x).
 	law GateAnswersAsConfine(draws []uint8) {
 		let n = if draws.Len() > 16 { 16 } else { draws.Len() }
 		assert testfolderProbe.Verdicts(draws[0:n]) == testfolderWant(draws[0:n])
@@ -397,10 +424,7 @@ func testfolderWant(draws []uint8) []string {
 	let mut out = []string{}
 	for draw in draws {
 		let op = int(draw) % 5
-		if op != 2 && op != 4 {
-			out = out.Append("as written")
-			continue
-		}
+		let last = op >= 3
 		out = out.Append(match (int(draw) / 5) % 10 {
 		case 0 | 1 | 6:
 			"d/f"
@@ -409,9 +433,9 @@ func testfolderWant(draws []uint8) []string {
 		case 3:
 			"missing/x"
 		case 8:
-			if op == 4 { "in" } else { "d" }
+			if last { "in" } else { "d" }
 		case _:
-			"denied"
+			if op == 2 || op == 4 { "denied" } else { "as written" }
 		})
 	}
 	out
@@ -432,7 +456,9 @@ type testfolderOutProbe {
 	// the folder is never performed (the file beside keeps its text and no
 	// file appears beside it); asked through a test's Host (its
 	// ergo_fs_confine in the folder), a path out of the folder is Denied
-	// (not ok) and nothing beside it changes. Through the dangling link
+	// (not ok) and nothing beside it changes; a bare write in the folder
+	// then a bare read of the same path, relative or absolute, reads back
+	// what was written. Through the dangling link
 	// only the second is checked: Confine walks its target from the file
 	// system's root, which the case's own Host may not read.
 	law OutOfTheFolderReadsAsGoAndNeverWrites(draw uint8) {
@@ -521,6 +547,9 @@ func Holds(d testfolderOutDisk, draw uint8) bool {
 	let path = paths[pi]
 	let raw = testfolderOutRaw(op, path)
 	with context { fs.Files: d.host, fs.Writes: d.host, fs.Entries: d.host } {
+		if int(draw) >= 216 {
+			return testfolderOutReadsBack(folder, d.host, draw)
+		}
 		let viaHost = int(draw)/36%2 == 1
 		if viaHost {
 			let c = testfolderOutAsk(folder, "ergo_fs_confine", []V{hostfdS(folder), hostfdS(path)}, d.host)
@@ -534,6 +563,17 @@ func Holds(d testfolderOutDisk, draw uint8) bool {
 		}
 		pi == 0 || testfolderOutBesideKept(d.host, beside)
 	}
+}
+
+// testfolderOutReadsBack is whether a bare write in the folder, then a
+// bare read of the same path (relative for an even draw, absolute for an
+// odd one), reads back what was written, as on the Go route.
+func testfolderOutReadsBack(folder string, h fs.Host, draw uint8) bool needs fs.Files | fs.Writes | fs.Entries {
+	let name = "back\(draw)"
+	let path = if int(draw)%2 == 0 { name } else { folder + "/" + name }
+	let w = testfolderOutAsk(folder, "ergo_fs_write_file", []V{hostfdS(path), hostfdS(name), IntV(420), IntV(0)}, h)
+	let r = testfolderOutAsk(folder, "ergo_fs_read_file", []V{hostfdS(path)}, h)
+	w.Ints == []int{0} && r.Str == name
 }
 
 // testfolderOutBesideKept is whether the folder beside still holds f
