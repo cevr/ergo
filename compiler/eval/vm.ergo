@@ -3113,7 +3113,7 @@ law TransformIsASliceOfTheCallbacksResultType(size uint8, pick uint8) {
 	let n = int(size) % 4
 	let mut elems = ""
 	for j in 0..n {
-		elems = elems + (if j > 0 { ", " } else { "" }) + "\(j * 3 + int(pick) % 5)"
+		elems = elems + (if j > 0 { ", " } else { "" }) + "\(j*3 + int(pick)%5)"
 	}
 	let k = int(pick) % 3
 	let u = if k == 0 { "R" } else if k == 1 { "bool" } else { "int" }
