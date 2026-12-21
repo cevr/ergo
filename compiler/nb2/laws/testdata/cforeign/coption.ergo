@@ -4,7 +4,7 @@ import strings
 extern c libc type P
 
 // ergo:wait none (vouched: memmem reads its arguments and answers NULL when n is not in h)
-extern c libc.memmem func cFind(h string, n string) Option[P] needs c.Foreign
+extern c libc.memmem func cOptionFind(h string, n string) Option[P] needs c.Foreign
 
 // ergo:wait none (vouched: time reads its argument and writes the clock there when not NULL)
 extern c libc.time func cTime(t Option[P]) int64 needs c.Foreign
@@ -13,7 +13,7 @@ extern c libc.time func cTime(t Option[P]) int64 needs c.Foreign
 extern c libc.memset func cMemset(p Option[P], c int32, n int64) Option[P] needs c.Foreign
 
 // Find is whether n is a substring of h and the library's clock. Its one
-// law: cFind answers None exactly when n is not in h, and C's time(NULL)
+// law: cOptionFind answers None exactly when n is not in h, and C's time(NULL)
 // is above zero.
 type Find {
 	Of(h string, n string) Option[P],
@@ -43,7 +43,7 @@ type CFind {} implements Find
 
 // Of calls the C library's memmem.
 func Of(_ CFind, h string, n string) Option[P] needs c.Foreign {
-	cFind(h, n)
+	cOptionFind(h, n)
 }
 
 // Now calls the C library's time with NULL.
