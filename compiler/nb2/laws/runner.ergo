@@ -37,9 +37,12 @@ func Judge(n NativeRunner, prog load.Program, root string, externs string, filte
 // label is one of names, each matched as a whole string (Options.Names): ergo
 // test's second tier hands on the obligations the evaluator left undecided
 // as a set, never as one -k pattern, which the pattern's size can refuse.
-func JudgeNames(prog load.Program, root string, externs string, names []string) []backend.TestCase fails backend.Refused {
-	let (cases, _) = try runnerJudgeOn(prog, root, externs, "", names, option.None)
-	cases
+// With the cases it returns the names of the laws the interpreter hands on
+// to the compiled tier (LawResult.HandOn: a spent step budget, a C call),
+// for JudgeNative to judge next.
+func JudgeNames(prog load.Program, root string, externs string, names []string) ([]backend.TestCase, []string) fails backend.Refused {
+	let (cases, _, handOn) = try runnerJudgeOn(prog, root, externs, "", names, option.None)
+	(cases, handOn)
 }
 
 // LawHost is the host a law run answers each host operation of a case
@@ -231,22 +234,24 @@ law ACaseOutsideATestFolderGetsNoHost() {
 
 // JudgeOnHost is JudgeNames whose laws ask h for the host operations their
 // cases reach.
-func JudgeOnHost(h LawHost, prog load.Program, root string, externs string, names []string) []backend.TestCase fails backend.Refused {
-	let (cases, _) = try runnerJudgeOn(prog, root, externs, "", names, option.Some[LawHost]{Value: h})
-	cases
+func JudgeOnHost(h LawHost, prog load.Program, root string, externs string, names []string) ([]backend.TestCase, []string) fails backend.Refused {
+	let (cases, _, handOn) = try runnerJudgeOn(prog, root, externs, "", names, option.Some[LawHost]{Value: h})
+	(cases, handOn)
 }
 
 // runnerJudgeCounted runs NativeRunner's test and law tiers with filter and
 // returns the judged cases along with the total obligations lowered and judged
 // (asserts.Judged + laws.Judged).
 func runnerJudgeCounted(prog load.Program, root string, externs string, filter string) ([]backend.TestCase, int) fails backend.Refused {
-	try runnerJudgeOn(prog, root, externs, filter, []string{}, option.None)
+	let (cases, judged, _) = try runnerJudgeOn(prog, root, externs, filter, []string{}, option.None)
+	(cases, judged)
 }
 
 // runnerJudgeOn is runnerJudgeCounted whose laws ask host, when there is
 // one, for the host operations their cases reach, keeping the obligations
-// filter (a -k pattern) and names (Options.Names) both select.
-func runnerJudgeOn(prog load.Program, root string, externs string, filter string, names []string, host option.Option[LawHost]) ([]backend.TestCase, int) fails backend.Refused {
+// filter (a -k pattern) and names (Options.Names) both select, and the
+// names of the laws it hands on (runnerHandOnNames).
+func runnerJudgeOn(prog load.Program, root string, externs string, filter string, names []string, host option.Option[LawHost]) ([]backend.TestCase, int, []string) fails backend.Refused {
 	let _ = testplan.CompileRegex("-k", filter) catch {
 	case testplan.PatternError as e:
 		return backend.Refused{"bad -k pattern \(e.Pattern): \(e.Reason)"}
@@ -284,7 +289,21 @@ func runnerJudgeOn(prog load.Program, root string, externs string, filter string
 		out = out.Append(backend.TestCase{Name: r.Name, Label: r.Label, Outcome: runnerLawOutcome(r)})
 	}
 	out = out.Concat(runnerUnlistedCases(lawSum))
-	(out, asserts.Judged + lawSum.Judged)
+	(out, asserts.Judged + lawSum.Judged, runnerHandOnNames(lawSum.Results))
+}
+
+// runnerHandOnNames is the name of each law of results the interpreter
+// handed on to the compiled tier (LawResult.HandOn), in order.
+func runnerHandOnNames(results []LawResult) []string {
+	let mut out = []string{}
+	for r in results {
+		match r.HandOn {
+		case option.Some:
+			out = out.Append(r.Name)
+		case option.None:
+		}
+	}
+	out
 }
 
 // runnerLawOutcome is a law's interp verdict as the report prints it: the
@@ -462,8 +481,10 @@ func runnerUnlistedCases(s Summary) []backend.TestCase {
 // verdict, a difference between the tiers is reported as that difference,
 // and both native tiers holding is the law's held verdict.
 func runnerLawNativeOutcome(r LawResult) backend.CaseOutcome {
-	if r.InterpStatus == VRefused && StepBudgetSpent(r.InterpWhy) {
+	match r.HandOn {
+	case option.Some:
 		return runnerBudgetOutcome(r)
+	case option.None:
 	}
 	if r.NativeStatus == VRefused || r.RCStatus == VRefused {
 		return runnerLawOutcome(r)

@@ -694,34 +694,25 @@ type testCmdEmitError { Message string }
 // the host route, the same judge whose laws ask host for the host
 // operations their cases reach (laws.JudgeOnHost). It selects the obligations
 // by names, each matched as a whole string (laws.JudgeNames), never by one -k
-// pattern, which the pattern's size can refuse. A law the interpreter refuses
-// for its step budget is judged next by its native run (testCmdPastTheBudget).
+// pattern, which the pattern's size can refuse. A law the interpreter hands
+// on (a spent step budget, a C call) is judged next by its native run
+// (testCmdPastTheBudget).
 func testCmdSecondTier(host option.Option[laws.LawHost], prog load.Program, root string, externs string, names []string, cacheRoot string, seed uint64) []backend.TestCase fails backend.Refused needs fs.Files | fs.Writes | exec.Runner {
-	let cases = match host {
+	let (cases, handOn) = match host {
 	case option.Some as h:
 		try laws.JudgeOnHost(h.Value, prog, root, externs, names)
 	case option.None:
 		try laws.JudgeNames(prog, root, externs, names)
 	}
-	testCmdPastTheBudget(cases, host, prog, root, externs, cacheRoot, seed)
+	testCmdPastTheBudget(cases, handOn, host, prog, root, externs, cacheRoot, seed)
 }
 
-// testCmdPastTheBudget is cases whose laws the interpreter refused for its
-// step budget judged again on the native route (laws.JudgeNative, in a work
-// folder under cacheRoot): the budget is a tier boundary, not a verdict. With
-// no such law, no cache root, or a native route that refuses the package,
-// cases stay as they are.
-func testCmdPastTheBudget(cases []backend.TestCase, host option.Option[laws.LawHost], prog load.Program, root string, externs string, cacheRoot string, seed uint64) []backend.TestCase needs fs.Files | fs.Writes | exec.Runner {
-	let mut spent = []string{}
-	for c in cases {
-		match c.Outcome {
-		case backend.CaseRefused as r:
-			if laws.StepBudgetSpent(r.Why) {
-				spent = spent.Append(c.Name)
-			}
-		case backend.CasePass | backend.CaseFail | backend.CaseDisagree | backend.CaseUnlisted:
-		}
-	}
+// testCmdPastTheBudget is cases whose laws the interpreter handed on, spent
+// (laws.JudgeNames' names: a spent step budget, a C call), judged again on
+// the native route (laws.JudgeNative, in a work folder under cacheRoot): a
+// hand-on is a tier boundary, not a verdict. With no such law, no cache
+// root, or a native route that refuses the package, cases stay as they are.
+func testCmdPastTheBudget(cases []backend.TestCase, spent []string, host option.Option[laws.LawHost], prog load.Program, root string, externs string, cacheRoot string, seed uint64) []backend.TestCase needs fs.Files | fs.Writes | exec.Runner {
 	if spent.Len() == 0 || cacheRoot == "" {
 		return cases
 	}

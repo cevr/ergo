@@ -37,17 +37,96 @@ let DefaultStepBudget = 2000000
 // budget (interp.Run's and the counted run's).
 let lawsBudgetMsg = "nb2 interp: step budget spent"
 
-// StepBudgetSpent reports whether why is the refusal of a law whose case
-// spent the interpreter's step budget: no verdict on the interpreter, a
-// tier boundary the native run of the law answers past (RunLoaded).
-func StepBudgetSpent(why string) bool {
-	why == CauseKey(lawsBudgetMsg)
+// lawsCompiledOnlyMsg is the interpreter's defect of a case that calls C
+// (an extern c function): only the compiled tier runs it.
+let lawsCompiledOnlyMsg = "interp: a C call is native only"
+
+// HandOn is why the interpreter hands a law on to the compiled tier
+// instead of judging it: a tier boundary, never a verdict. It is born in
+// one place, lawsHandOnOf, where judgeInterp reads a case run's defect, and
+// travels as LawResult.HandOn; every reader matches on it, none parses a
+// refusal's text.
+type HandOn = HandOnStepBudget | HandOnCompiledOnly
+
+// HandOnStepBudget is a case that spent the interpreter's step budget.
+type HandOnStepBudget {}
+
+// HandOnCompiledOnly is a case that calls C, which only the compiled tier
+// runs.
+type HandOnCompiledOnly {}
+
+// lawsHandOnOf is the hand-on reason of the case run r: a defect whose text
+// begins with the budget's or the C call's message (a suffix such as " (in
+// an exit action)" says where it happened, not what), and None for every
+// other end of a run: the run has no answer, never a different one.
+func lawsHandOnOf(r interp.Result) option.Option[HandOn] {
+	if r.Kind != interp.RDefect {
+		return option.None
+	}
+	if strings.HasPrefix(r.Msg, lawsBudgetMsg) {
+		return option.Some[HandOn]{Value: HandOnStepBudget}
+	}
+	if strings.HasPrefix(r.Msg, lawsCompiledOnlyMsg) {
+		return option.Some[HandOn]{Value: HandOnCompiledOnly}
+	}
+	option.None
 }
 
-// lawsSpentBudget reports whether r is a case run that spent the step
-// budget: the run has no answer, never a different one.
-func lawsSpentBudget(r interp.Result) bool {
-	r.Kind == interp.RDefect && r.Msg == lawsBudgetMsg
+// lawsHandOnDrawn is the drawn end of a case run AnInterpreterRunIsHandedOnByItsKindOnly
+// judges (kind modulo 7: held, false, failed, a body defect, a refusal, a
+// spent budget, a C call; the last three with suffix after their text), and
+// the reason it must be handed on for, if any.
+func lawsHandOnDrawn(kind uint8, suffix string) (interp.Result, option.Option[HandOn]) {
+	let k = int(kind) % 7
+	let base = interp.Result{Kind: interp.RValue, V: interp.IntV(1), Fail: -1, Msg: "", Muts: []interp.V{}}
+	if k == 1 {
+		return (interp.Result{..base, V: interp.IntV(0)}, option.None)
+	}
+	if k == 2 {
+		return (interp.Result{..base, Kind: interp.RFail, Fail: 0}, option.None)
+	}
+	if k == 3 {
+		return (interp.Result{..base, Kind: interp.RDefect, Msg: "panic: " + suffix}, option.None)
+	}
+	if k == 4 {
+		return (interp.Result{..base, Kind: interp.RDefect, Msg: "interp: the call stack passes the interpreter's bound" + suffix}, option.None)
+	}
+	if k == 5 {
+		return (interp.Result{..base, Kind: interp.RDefect, Msg: lawsBudgetMsg + suffix}, option.Some[HandOn]{Value: HandOnStepBudget})
+	}
+	if k == 6 {
+		return (interp.Result{..base, Kind: interp.RDefect, Msg: lawsCompiledOnlyMsg + suffix}, option.Some[HandOn]{Value: HandOnCompiledOnly})
+	}
+	(base, option.None)
+}
+
+// AnInterpreterRunIsHandedOnByItsKindOnly: over drawn ends of a case run
+// (held, false, failed, a body defect, a refusal, and each hand-on kind
+// with a drawn suffix after its text), the law's result carries exactly
+// the hand-on kind of the run, and the runner hands on (runnerHandOnNames)
+// exactly the laws that carry one: never a body defect, a refusal or a
+// false law.
+law AnInterpreterRunIsHandedOnByItsKindOnly(kind uint8, suffix string) {
+	let (r, want) = lawsHandOnDrawn(kind, suffix)
+	let got = lawsHandOnOf(r)
+	let res = LawResult{Pkg: "p", Name: "L", Label: "law L", Exhaustive: false, CasesRun: 1, InterpStatus: VRefused, InterpWhy: CauseKey(r.Msg), InterpLane: "", Input: "", NativeStatus: VRefused, NativeWhy: "", NativeLane: "", NativeInput: "", RCStatus: VRefused, RCWhy: "", RCLane: "", RCInput: "", Cached: false, HandOn: got}
+	lawsHandOnKind(got) == lawsHandOnKind(want) && runnerHandOnNames([]LawResult{res}).Len() == (if lawsHandOnKind(want) == 0 { 0 } else { 1 })
+}
+
+// lawsHandOnKind is h as a number: 0 for none, 1 for a spent budget, 2
+// for a C call.
+func lawsHandOnKind(h option.Option[HandOn]) int {
+	match h {
+	case option.Some as s:
+		match s.Value {
+		case HandOnStepBudget:
+			1
+		case HandOnCompiledOnly:
+			2
+		}
+	case option.None:
+		0
+	}
 }
 
 // lawsBudgetFixture is a law whose one case loops: a few hundred steps on
@@ -77,7 +156,7 @@ law AStepBudgetGivesAVerdictOrARefusalNeverADisagreement() {
 		if r.InterpStatus == VHolds {
 			return true
 		}
-		if r.InterpStatus != VRefused || !StepBudgetSpent(r.InterpWhy) {
+		if r.InterpStatus != VRefused || lawsHandOnKind(r.HandOn) != 1 {
 			return false
 		}
 		b = b + 1 + b/64
@@ -85,12 +164,13 @@ law AStepBudgetGivesAVerdictOrARefusalNeverADisagreement() {
 	false
 }
 
-// lawsBudgetResult is base refused because case ran of the run spent the
-// interpreter's step budget (msg its defect).
-func lawsBudgetResult(base LawResult, plan InputPlan, ran int, msg string) LawResult {
+// lawsHandOnResult is base handed on to the compiled tier for h because
+// case ran of the run ended with the defect msg (lawsHandOnOf): refused on
+// the interpreter, with h for the runner to read.
+func lawsHandOnResult(base LawResult, plan InputPlan, ran int, msg string, h HandOn) LawResult {
 	let k = CauseKey(msg)
 	let ln = LaneOfCause(msg)
-	LawResult{..base, Exhaustive: plan.Exhaustive, CasesRun: ran, InterpStatus: VRefused, InterpWhy: k, InterpLane: ln, NativeWhy: k, NativeLane: ln, RCWhy: k, RCLane: ln}
+	LawResult{..base, Exhaustive: plan.Exhaustive, CasesRun: ran, InterpStatus: VRefused, InterpWhy: k, InterpLane: ln, NativeWhy: k, NativeLane: ln, RCWhy: k, RCLane: ln, HandOn: option.Some[HandOn]{Value: h}}
 }
 
 // Options configures law execution over a loaded program. Store reuses a
@@ -157,6 +237,10 @@ type LawResult {
 	// Cached says the interp (and, on a native run, every native tier)
 	// verdict was read from the store instead of executed.
 	Cached bool,
+	// HandOn is why the interpreter handed the law on to the compiled tier
+	// (lawsHandOnOf), or None: the one field every reader of a hand-on
+	// reads.
+	HandOn option.Option[HandOn],
 }
 
 // CauseCount is one grouped refusal cause, its owning lane, and how many laws
@@ -464,7 +548,7 @@ type leftOut {
 // refusedResult is lo's result: every tier refused with its cause.
 func refusedResult(lo leftOut) LawResult {
 	let ln = LaneOfCause(lo.cause)
-	LawResult{Pkg: lo.pkg, Name: lo.name, Label: "law " + lo.name, Exhaustive: false, CasesRun: 0, InterpStatus: VRefused, InterpWhy: lo.cause, InterpLane: ln, Input: "", NativeStatus: VRefused, NativeWhy: lo.cause, NativeLane: ln, NativeInput: "", RCStatus: VRefused, RCWhy: lo.cause, RCLane: ln, RCInput: "", Cached: false}
+	LawResult{Pkg: lo.pkg, Name: lo.name, Label: "law " + lo.name, Exhaustive: false, CasesRun: 0, InterpStatus: VRefused, InterpWhy: lo.cause, InterpLane: ln, Input: "", NativeStatus: VRefused, NativeWhy: lo.cause, NativeLane: ln, NativeInput: "", RCStatus: VRefused, RCWhy: lo.cause, RCLane: ln, RCInput: "", Cached: false, HandOn: option.None}
 }
 
 // lawRefusal is the cause selectLaws refuses the top-level law fnIdx of d
@@ -1619,6 +1703,7 @@ func lawBase(cand candidate) LawResult {
 		RCLane:       LaneOfCause("no link"),
 		RCInput:      "",
 		Cached:       false,
+		HandOn:       option.None,
 	}
 }
 
@@ -1725,8 +1810,10 @@ func judgeInterp(prog mir.Program, plan InputPlan, paramTypes []int, refs Map[st
 		// has removed the case's folder before it returns, a run that spent
 		// the budget included.
 		let r = folders.casefolderRun(&mPre, &preInited, reuseInits, args, steps, opts.Host, &folder)
-		if lawsSpentBudget(r) {
-			return (lawsBudgetResult(base, plan, ran, r.Msg), folders.casefolderJudged(judgedProgram{prog: prog, plan: plan, paramTypes: paramTypes}))
+		match lawsHandOnOf(r) {
+		case option.Some as h:
+			return (lawsHandOnResult(base, plan, ran, r.Msg, h.Value), folders.casefolderJudged(judgedProgram{prog: prog, plan: plan, paramTypes: paramTypes}))
+		case option.None:
 		}
 		if isInterpRefusal(r) {
 			let k = CauseKey(r.Msg)
@@ -1786,8 +1873,10 @@ func judgeInterp(prog mir.Program, plan InputPlan, paramTypes []int, refs Map[st
 		let rs = runInterpCase(&mSsa, &ssaInited, reuseInits, folders.casefolderArgs(args, folder), steps)
 		// An SSA run that spent the budget where the pre-SSA run ended has
 		// no answer to differ by: the law is refused with the budget.
-		if lawsSpentBudget(rs) {
-			return (lawsBudgetResult(base, plan, ran, rs.Msg), folders.casefolderJudged(judgedProgram{prog: prog, plan: plan, paramTypes: paramTypes}))
+		match lawsHandOnOf(rs) {
+		case option.Some as h:
+			return (lawsHandOnResult(base, plan, ran, rs.Msg, h.Value), folders.casefolderJudged(judgedProgram{prog: prog, plan: plan, paramTypes: paramTypes}))
+		case option.None:
 		}
 		if isInterpDisagree(rs) || isInterpRefusal(rs) {
 			let small = ShrinkInput(prog.Types, refs, paramTypes, cand.paramRefs, args, func(trial []interp.V) bool {
@@ -2765,9 +2854,9 @@ law ByCauseAttributesLanesAndSplitsNativeOnly() {
 		return false
 	}
 	let results = []LawResult{
-		LawResult{Pkg: "p", Name: "HoldBoth", Label: "law HoldBoth", Exhaustive: true, CasesRun: 1, InterpStatus: VHolds, InterpWhy: "", InterpLane: "", Input: "", NativeStatus: VHolds, NativeWhy: "", NativeLane: "", NativeInput: "", RCStatus: VHolds, RCWhy: "", RCLane: "", RCInput: "", Cached: false},
-		LawResult{Pkg: "p", Name: "NativeOnly", Label: "law NativeOnly", Exhaustive: true, CasesRun: 1, InterpStatus: VHolds, InterpWhy: "", InterpLane: "", Input: "", NativeStatus: VRefused, NativeWhy: CauseKey("emit: conv: int32 to string (E2: sequences)"), NativeLane: LaneOfCause("emit: conv: int32 to string (E2: sequences)"), NativeInput: "", RCStatus: VLeak, RCWhy: "rc native leak: fatal error: rc: live blocks at exit", RCLane: "", RCInput: "", Cached: false},
-		LawResult{Pkg: "p", Name: "BothRefused", Label: "law BothRefused", Exhaustive: false, CasesRun: 0, InterpStatus: VRefused, InterpWhy: "input: refined pattern type", InterpLane: "LAWS", Input: "", NativeStatus: VRefused, NativeWhy: "input: refined pattern type", NativeLane: "LAWS", NativeInput: "", RCStatus: VRefused, RCWhy: "input: refined pattern type", RCLane: "LAWS", RCInput: "", Cached: false},
+		LawResult{Pkg: "p", Name: "HoldBoth", Label: "law HoldBoth", Exhaustive: true, CasesRun: 1, InterpStatus: VHolds, InterpWhy: "", InterpLane: "", Input: "", NativeStatus: VHolds, NativeWhy: "", NativeLane: "", NativeInput: "", RCStatus: VHolds, RCWhy: "", RCLane: "", RCInput: "", Cached: false, HandOn: option.None},
+		LawResult{Pkg: "p", Name: "NativeOnly", Label: "law NativeOnly", Exhaustive: true, CasesRun: 1, InterpStatus: VHolds, InterpWhy: "", InterpLane: "", Input: "", NativeStatus: VRefused, NativeWhy: CauseKey("emit: conv: int32 to string (E2: sequences)"), NativeLane: LaneOfCause("emit: conv: int32 to string (E2: sequences)"), NativeInput: "", RCStatus: VLeak, RCWhy: "rc native leak: fatal error: rc: live blocks at exit", RCLane: "", RCInput: "", Cached: false, HandOn: option.None},
+		LawResult{Pkg: "p", Name: "BothRefused", Label: "law BothRefused", Exhaustive: false, CasesRun: 0, InterpStatus: VRefused, InterpWhy: "input: refined pattern type", InterpLane: "LAWS", Input: "", NativeStatus: VRefused, NativeWhy: "input: refined pattern type", NativeLane: "LAWS", NativeInput: "", RCStatus: VRefused, RCWhy: "input: refined pattern type", RCLane: "LAWS", RCInput: "", Cached: false, HandOn: option.None},
 	}
 	let s = summarize(results)
 	let md = FormatByCause(s)
