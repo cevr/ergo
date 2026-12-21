@@ -1498,6 +1498,9 @@ func external(m mut Machine, name string, args []V) V fails Defect {
 	if strings.HasPrefix(name, "ergo_actor_m_") {
 		return try actorExtern(m, name, args)
 	}
+	if execmemOwns(name) {
+		return try execmemExtern(m, name, args)
+	}
 	if strings.HasPrefix(name, "ergo_") {
 		return try runtimeExtern(m, name, args)
 	}
