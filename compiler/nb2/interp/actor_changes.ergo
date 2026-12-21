@@ -1,0 +1,205 @@
+import compiler/nb2/mir
+import option
+
+// The interpreter's model of an actor's Changes readers (docs/specs/
+// native-backend/actor-rows.md, AR-8), held to runtime/v1/actor.go's
+// order (publishLocked, subscribe, nextChange, Held, ActorShown):
+//
+//   ergo_actor_m_changes_open(h, room) int        a reader of room states
+//                                                 (1 under 1), the state
+//                                                 when it opens held first
+//   ergo_actor_m_changes_next(h, r) (int, S, int) 0, its next state and the
+//                                                 states dropped before it;
+//                                                 1 once the actor ended and
+//                                                 r gave every state; waits
+//   ergo_actor_m_changes_close(h, r)              r leaves (its slot is the
+//                                                 next reader's)
+//   ergo_actor_m_held(h) int                      the states the open readers
+//                                                 hold, summed
+//   ergo_actor_m_shown(h) (S, int)                the state and its version
+//
+// A commit (ergo_actor_m_commit) counts one version and gives its state
+// to each open reader: one that holds room states drops them, counts
+// them, and holds the new state alone, so a reader that stops reading
+// holds room states, never one per commit (F-GP4c-1).
+
+// The cell's Box keys: the readers (V{Xs: readers}; a reader is V{N: its
+// room, 0 once closed, Xs: [V{Xs: its states}, its dropped count]}) and
+// the commits counted.
+let actorChangesKReaders = 7180
+let actorChangesKCommits = 7181
+
+// actorChangesParks is whether the Changes call name may wait.
+func actorChangesParks(name string) bool { name == "ergo_actor_m_changes_next" }
+
+// actorChangesOwns is whether actor_changes.ergo runs the actor call name.
+func actorChangesOwns(name string) bool {
+	name == "ergo_actor_m_changes_open" || name == "ergo_actor_m_changes_next" || name == "ergo_actor_m_changes_close" || name == "ergo_actor_m_held" || name == "ergo_actor_m_shown"
+}
+
+func actorChangesReaders(m mut Machine, c int) []V { actorGet(m, c, actorChangesKReaders).Xs }
+
+func actorChangesReader(room int, held []V, missed int) V {
+	V{..unit(), N: room, Xs: []V{V{..unit(), Xs: held}, IntV(missed)}}
+}
+
+// actorChangesCommit counts the commit of s in cell c and gives s to each
+// open reader (publishLocked).
+func actorChangesCommit(m mut Machine, c int, s V) {
+	actorPut(m, c, actorChangesKCommits, IntV(actorN(m, c, actorChangesKCommits)+1))
+	let mut rs = []V{}
+	for r in actorChangesReaders(m, c) {
+		if r.N == 0 {
+			rs = rs.Append(r)
+			continue
+		}
+		let held = r.Xs[0].Xs
+		if held.Len() >= r.N {
+			// Full: the unread states are dropped and counted; s waits alone.
+			rs = rs.Append(actorChangesReader(r.N, []V{s}, r.Xs[1].N+held.Len()))
+		} else {
+			rs = rs.Append(actorChangesReader(r.N, held.Append(s), r.Xs[1].N))
+		}
+	}
+	actorPut(m, c, actorChangesKReaders, V{..unit(), Xs: rs})
+}
+
+// actorChangesTake is reader r's next change: Some (0, its state, the
+// states dropped before it), (1, zero, 0) once the actor ended and r is
+// empty, None while r waits for a commit.
+func actorChangesTake(m mut Machine, c int, r int) option.Option[V] fails Defect {
+	let rs = actorChangesReaders(m, c)
+	if r < 0 || r >= rs.Len() || rs[r].N == 0 {
+		return Defect{Msg: "nb2 interp: a Changes read of no open reader \(r)"}
+	}
+	let held = rs[r].Xs[0].Xs
+	if held.Len() > 0 {
+		let next = rs.Set(r, actorChangesReader(rs[r].N, held[1:held.Len()], 0))
+		actorPut(m, c, actorChangesKReaders, V{..unit(), Xs: next})
+		return option.Some(V{..unit(), Xs: []V{IntV(0), held[0], rs[r].Xs[1]}})
+	}
+	if actorN(m, c, actorKPhase) == actorEnded {
+		return option.Some(V{..unit(), Xs: []V{IntV(1), actorZero(m, c, actorKDescS), IntV(0)}})
+	}
+	option.None
+}
+
+// actorChangesWaitOn is actorWaitOn for ergo_actor_m_changes_next.
+func actorChangesWaitOn(m mut Machine, c int, args []V) Result fails Defect {
+	match try actorChangesTake(m, c, args[1].N) {
+	case option.Some as v:
+		valueOf(v.Value)
+	case option.None:
+		Result{..kindOnly(rParked), Fail: -1}
+	}
+}
+
+// actorChangesExtern runs the Changes call name of cell c on args.
+func actorChangesExtern(m mut Machine, c int, name string, args []V) V fails Defect {
+	if name == "ergo_actor_m_changes_open" {
+		let room = if args[1].N < 1 { 1 } else { args[1].N }
+		let r = actorChangesReader(room, []V{actorGet(m, c, actorKState)}, 0)
+		let rs = actorChangesReaders(m, c)
+		for i, x in rs {
+			if x.N == 0 {
+				actorPut(m, c, actorChangesKReaders, V{..unit(), Xs: rs.Set(i, r)})
+				return IntV(i)
+			}
+		}
+		actorPut(m, c, actorChangesKReaders, V{..unit(), Xs: rs.Append(r)})
+		return IntV(rs.Len())
+	}
+	if name == "ergo_actor_m_changes_next" {
+		return match try actorChangesTake(m, c, args[1].N) {
+		case option.Some as v:
+			v.Value
+		case option.None:
+			Defect{Msg: wouldPark("an actor's Changes loop")}
+		}
+	}
+	if name == "ergo_actor_m_changes_close" {
+		let rs = actorChangesReaders(m, c)
+		let r = args[1].N
+		if r >= 0 && r < rs.Len() {
+			actorPut(m, c, actorChangesKReaders, V{..unit(), Xs: rs.Set(r, actorChangesReader(0, []V{}, 0))})
+		}
+		return unit()
+	}
+	if name == "ergo_actor_m_held" {
+		let mut n = 0
+		for r in actorChangesReaders(m, c) {
+			if r.N > 0 {
+				n = n + r.Xs[0].Xs.Len()
+			}
+		}
+		return IntV(n)
+	}
+	// ergo_actor_m_shown: the first state is version 1, each commit one more.
+	V{..unit(), Xs: []V{actorGet(m, c, actorKState), IntV(actorN(m, c, actorChangesKCommits) + 1)}}
+}
+
+// ChangesHoldTheirRoomInOrder: drawn commits and reads of two readers
+// (rooms 1 to 4) against a list model: each reader gives the state when
+// it opened, then each commit's state in order, once, with the count of
+// the states its room dropped just before the state that found it full;
+// it ends once the actor ended and it gave what it held; Held is the sum
+// of what the readers hold, never above their rooms (the growth guard:
+// it counts held states, not commits); the version counts the commits.
+law ChangesHoldTheirRoomInOrder(rooms uint8, ops []uint8) {
+	let p = mir.Program{Types: mir.NewTable(), Funcs: []mir.Func{}, Strs: []string{}, Entry: 0, Globals: []int{}, Inits: []int{}}
+	let mut m = New(p, 1000)
+	let op = func(mm mut Machine, name string, args []V) V {
+		actorExtern(mm, name, args) catch { case Defect: IntV(-99) }
+	}
+	let h = op(&m, "ergo_actor_m_new", []V{IntV(mir.TInt), IntV(mir.TInt), IntV(0), IntV(1)})
+	let room = []int{int(rooms%4) + 1, int(rooms/4%4) + 1}
+	let mut ids = []int{}
+	let mut held = [][]int{}
+	let mut missed = []int{0, 0}
+	for k in room {
+		ids = ids.Append(op(&m, "ergo_actor_m_changes_open", []V{h, IntV(k)}).N)
+		held = held.Append([]int{0})
+	}
+	let mut commits = 0
+	let mut ok = true
+	let mut ended = false
+	// The drawn operations, then the end and every reader read dry.
+	let mut all = ops.Append(255)
+	for i in 0..2 {
+		for _ in 0..held[i].Len() + ops.Len() + 1 {
+			all = all.Append(uint8(i + 1))
+		}
+	}
+	for o in all {
+		if o == 255 {
+			ended = true
+			let _ = op(&m, "ergo_actor_m_end", []V{h})
+		} else if o % 3 == 0 && !ended {
+			commits = commits + 1
+			let _ = op(&m, "ergo_actor_m_commit", []V{h, IntV(commits)})
+			for i in 0..2 {
+				if held[i].Len() >= room[i] {
+					missed[i] = missed[i] + held[i].Len()
+					held[i] = []int{}
+				}
+				held[i] = held[i].Append(commits)
+			}
+		} else if o % 3 != 0 {
+			let i = int(o % 3) - 1
+			let got = op(&m, "ergo_actor_m_changes_next", []V{h, IntV(ids[i])})
+			if held[i].Len() > 0 {
+				ok = ok && got.Xs.Len() == 3 && got.Xs[0].N == 0 && got.Xs[1].N == held[i][0] && got.Xs[2].N == missed[i]
+				held[i] = held[i][1:held[i].Len()]
+				missed[i] = 0
+			} else if ended {
+				ok = ok && got.Xs.Len() == 3 && got.Xs[0].N == 1
+			} else {
+				ok = ok && got.N == -99
+			}
+		}
+		let n = op(&m, "ergo_actor_m_held", []V{h}).N
+		ok = ok && n == held[0].Len() + held[1].Len() && n <= room[0] + room[1]
+	}
+	let shown = op(&m, "ergo_actor_m_shown", []V{h})
+	ok && shown.Xs[1].N == commits + 1
+}
