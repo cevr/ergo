@@ -233,7 +233,7 @@ func machineinitOnce(w int) bool {
 			return false
 		}
 	}
-	outs[1].Steps - outs[0].Steps == outs[3].Steps - outs[2].Steps
+	outs[1].Steps-outs[0].Steps == outs[3].Steps-outs[2].Steps
 }
 
 // machineinitCompileUnits compiles the prelude, lib, mid (when not "") and
