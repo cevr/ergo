@@ -1,0 +1,110 @@
+import compiler/check/bind
+import compiler/check/load
+import compiler/check/types
+import compiler/syntax
+
+// NatMachinesFiringOn implements std/machines' extern firingOn
+// (runtime/v1.MachineFiringOn).
+let NatMachinesFiringOn = uint32(420)
+
+// NatMachinesFiringOff implements std/machines' extern firingOff
+// (runtime/v1.MachineFiringOff).
+let NatMachinesFiringOff = uint32(421)
+
+// nativesMachinesResolve is the NativeID of the extern name of package pkg
+// (its last path element) among std/machines' natives, or NatNone.
+func nativesMachinesResolve(pkg string, name string) uint32 {
+	if pkg != "machines" {
+		return NatNone
+	}
+	if name == "firingOn" { return NatMachinesFiringOn }
+	if name == "firingOff" { return NatMachinesFiringOff }
+	NatNone
+}
+
+// nativesMachinesExec runs firingOn and firingOff: each completes with no
+// value and changes nothing a program under the evaluator sees. On the Go
+// route they set and clear the calling task's firing mark
+// (runtime/v1.MachineFiringOn, rt.Task.SetFiring; a child task starts with
+// the mark clear, rt.Task's zero value), and the mark's one reader is
+// v1.MachineFiringNow, which only the Go IR of a declared machine whose
+// after gives a machines.Every timer calls (internal/stage0/lower,
+// ir_machine.go). The evaluator refuses that after clause by name
+// (machine.ergo, compileMachineSynth with synthRefuse), so no program it
+// runs reads the mark, and keeping none is the Go route's answer for every
+// program it runs today. The unit that builds the Every after adds the
+// mark, per task, with its reader.
+func nativesMachinesExec(prog mut Program, vm mut VM, args []Val) {
+	for a in args { ReleaseVal(&prog.Arena, a) }
+	pushVMVal(vm, UnitVal())
+}
+
+// FiringOnRunsAfterAsTheGoRoute: a program that calls a machine's After
+// between firingOn and firingOff (std/machines' AfterFiring, the runner's
+// call for a timer that fires) runs, and gets the state's timer that After
+// gives outside them, as the Go route does for a machine whose after gives
+// a Timeout: the machine is drawn (three states, each with no timer or one
+// of a drawn In), and the program checks AfterFiring and plain After on
+// every state against the In the draw gives.
+// Mutants: eval-machines-firing-has-no-native.
+law FiringOnRunsAfterAsTheGoRoute(a uint8, b uint8, c uint8) {
+	nativesMachinesRun([]int{int(a) % 4, int(b) % 4, int(c) % 4}) == "passed"
+}
+
+// nativesMachinesStub is std/machines' firingOn, firingOff and AfterFiring
+// as std declares them (std/machines/machines.ergo).
+let nativesMachinesStub = "extern go github.com/cevr/ergo/runtime/v1.MachineFiringOn func firingOn()\n\nextern go github.com/cevr/ergo/runtime/v1.MachineFiringOff func firingOff()\n\nfunc AfterFiring[S, E, O, F, R, W](m Machine[S, E, O, F, R, W], at S) Option[Timeout[E]] {\n\tfiringOn()\n\tlet timer = m.After(at)\n\tfiringOff()\n\ttimer\n}\n"
+
+// nativesMachinesTimer is the after arm of a drawn In: none for 0, else a
+// Timeout of that many milliseconds.
+func nativesMachinesTimer(ms int) string {
+	if ms == 0 { "None{}" } else { "Some[Timeout[Ev]]{Value: Timeout[Ev]{In: \(ms)ms, Signal: X{}}}" }
+}
+
+// nativesMachinesSource is the main package of the machine whose states
+// A, B and C have the timers ins draws, and its test.
+func nativesMachinesSource(ins []int) string {
+	let names = []string{"A", "B", "C"}
+	let mut arms = ""
+	let mut asserts = ""
+	for i, n in names {
+		arms = arms + "\tcase " + n + ":\n\t\t" + nativesMachinesTimer(ins[i]) + "\n"
+		asserts = asserts + "\tassert inOf(machines.AfterFiring(M, " + n + "{})) == \(ins[i])ms\n\tassert inOf(afterOf(M, " + n + "{})) == \(ins[i])ms\n"
+	}
+	"import machines\n\ntype A {}\n\ntype B {}\n\ntype C {}\n\ntype St = A | B | C\n\ntype X {}\n\ntype Ev = X\n\nfunc step(s St, e Ev) Decision[St, int] { Stay[St]{Next: s} }\n\nfunc timer(s St) Option[Timeout[Ev]] {\n\tmatch s {\n" + arms + "\t}\n}\n\ntype M machine[St, Ev] {\n\tinitial: A,\n\tstep:    step,\n\tafter:   timer,\n}\n\nfunc afterOf[S, E, O, F, R, W](m Machine[S, E, O, F, R, W], s S) Option[Timeout[E]] { m.After(s) }\n\nfunc inOf(t Option[Timeout[Ev]]) duration {\n\tmatch t {\n\tcase Some[Timeout[Ev]] as s:\n\t\ts.Value.In\n\tcase None:\n\t\t0ms\n\t}\n}\n\ntest T {\n" + asserts + "}\n"
+}
+
+// nativesMachinesRun runs nativesMachinesSource(ins) over the stub and
+// gives its one test's status, with the reason when it did not pass.
+func nativesMachinesRun(ins []int) string {
+	let prelude = load.Unit{
+		Tab:   load.TablesOf("", "@pkg prelude prelude 1\n"),
+		Files: []bind.File{bind.File{Name: "prelude.ergo", Parsed: syntax.Parse(machineLawPrelude)}},
+		Paths: []string{"prelude.ergo"},
+		Path:  "prelude",
+		Dir:   "prelude",
+	}
+	let (ext, foreign) = load.Prelude(load.LoadAll([]load.Unit{prelude}, []types.Iface{}, 1))
+	let unit = func(path string, src string) load.Unit {
+		load.Unit{
+			Tab:   load.Tables{Ext: ext, Foreign: foreign, PkgName: path, PkgPath: path},
+			Files: []bind.File{bind.File{Name: path + ".ergo", Parsed: syntax.Parse(src)}},
+			Paths: []string{path + ".ergo"},
+			Path:  path,
+			Dir:   path,
+		}
+	}
+	let units = []load.Unit{prelude, unit("machines", nativesMachinesStub), unit("main", nativesMachinesSource(ins))}
+	let (rpt, errs) = EvalAndRunLoad(load.LoadAll(units, []types.Iface{}, 1), DefaultBudget())
+	if errs.Len() > 0 {
+		return "compile: " + errs[0].Reason
+	}
+	if rpt.Outcomes.Len() != 1 {
+		return "outcomes: \(rpt.Outcomes.Len())"
+	}
+	let o = rpt.Outcomes[0]
+	if o.Status == StatusPassed {
+		return "passed"
+	}
+	StatusName(o.Status) + ": " + o.Reason
+}

@@ -1,7 +1,9 @@
 import compiler/check/bind
+import compiler/check/load
 import compiler/check/modcheck
 import compiler/check/store
 import compiler/driver
+import compiler/nativert
 import compiler/nb2/interp
 import compiler/nb2/mir
 import compiler/syntax
@@ -230,6 +232,166 @@ func SnapshotWithInits(pb mut Pb) mir.Program fails Refused {
 	mir.Program{Types: pb.tab, Funcs: pb.funcs, Strs: pb.strs, Entry: 0, Globals: pb.gtypes, Inits: inits}
 }
 
+// Assembly is a lowered package on its way to a runnable program, for a
+// caller that adds functions of its own (a law's entry, a provider's
+// constructor, a case wrapper): the snapshot's functions with every
+// pending body in its slot, then the functions appended. Assemble is the
+// only way fromcheck offers from a lowered package to a runnable program
+// it does not finish itself (Program, ProgramOn, EquationProgramOn end in
+// finishProgram); Finish is the only way out of an Assembly, and it takes
+// the Assembly (own), so no function is appended after the program is
+// finished. A mir.Program's fields are public: a literal built by hand
+// skips this, and is the builder's to bracket.
+type Assembly { snap mir.Program, funcs []mir.Func } implements Closer
+
+// Assemble lowers every function pb's queue holds (LowerAllPending), takes
+// the snapshot with its Inits (SnapshotWithInits) and puts each lowered
+// body in its slot, where the snapshot holds a placeholder.
+func Assemble(pb mut Pb) Assembly fails Refused {
+	let lowered = try LowerAllPending(pb)
+	let snap = try SnapshotWithInits(pb)
+	let mut funcs = snap.Funcs
+	for fi in 0..funcs.Len() {
+		match lowered.Get(fi) {
+		case option.Some as lf:
+			funcs[fi] = lf.Value
+		case option.None:
+		}
+	}
+	Assembly{snap: snap, funcs: funcs}
+}
+
+// Append adds f after a's functions and gives its index.
+func Append(a mut Assembly, f mir.Func) int {
+	let i = a.funcs.Len()
+	a.funcs = a.funcs.Append(f)
+	i
+}
+
+// Len is how many functions a holds: the index the next Append gives.
+func Len(a Assembly) int { a.funcs.Len() }
+
+// Table is a's type table.
+func Table(a Assembly) mir.Table { a.snap.Types }
+
+// SetTable replaces a's type table by t, a table that grew from Table(a):
+// a wrapper a caller builds may intern a type (a union of failures).
+func SetTable(a mut Assembly, t mir.Table) { a.snap = mir.Program{..a.snap, Types: t} }
+
+// Finish is a's program entered at entry: the exit frames scope.OnExit
+// needs (exitFrames) bracket the whole list once, as finishProgram
+// brackets a program it lowers, so an exit action runs at the return of
+// the function that registered it, as Go's defer does.
+func Finish(a own Assembly, entry int) mir.Program {
+	mir.Program{..a.snap, Funcs: exitFrames(a.funcs), Entry: entry}
+}
+
+// Close releases an Assembly no Finish took: it holds no handle.
+func Close(_ own Assembly) {}
+
+// globalsExitStd is the cut-down std AssembledProgramsRunExitsAtReturn
+// mounts, by path, and its program: reg registers k exits in a loop body,
+// calls inner (one exit of its own) and registers one more; regFail
+// registers one and fails. Each exit writes its digit after seen's.
+let globalsExitStd = []string{
+	"/std/prelude.ergo", "type Closer {\n\town Close(),\n}\n",
+	"/std/builtin.ergo", "",
+	"/std/sync/sync.ergo", "extern go github.com/cevr/ergo/runtime/v1.Ref type Ref[T] {\n\truntimeOnly(),\n\tGet() T,\n\tUpdate(f func(v T) T),\n}\n\nextern go github.com/cevr/ergo/runtime/v1.NewRef func NewRef[T](v T) Ref[T]\n",
+	"/std/scope/scope.ergo", "extern go github.com/cevr/ergo/runtime/v1.OnExit func OnExit[R](body func() needs R) needs R\n",
+	"/m/ergo.mod", "module m\n",
+	"/m/p.ergo", "import scope\nimport sync\n\ntype Bad {}\n\nfunc inner(seen sync.Ref[int]) int {\n\tscope.OnExit() { seen.Update(func(v int) int { v*10 + 8 }) }\n\tseen.Get()\n}\n\nfunc reg(seen sync.Ref[int], k int) int {\n\tfor i in 0..k {\n\t\tscope.OnExit() { seen.Update(func(v int) int { v*10 + i + 1 }) }\n\t}\n\tlet got = inner(seen)\n\tscope.OnExit() { seen.Update(func(v int) int { v*10 + 9 }) }\n\tgot + seen.Get()\n}\n\nfunc regFail(seen sync.Ref[int]) int fails Bad {\n\tscope.OnExit() { seen.Update(func(v int) int { v*10 + 7 }) }\n\tfail Bad\n}\n\nfunc Main(k int) int {\n\tlet seen = sync.NewRef[int](0)\n\tlet got = reg(seen, k)\n\tlet _ = regFail(seen) catch {\n\tcase Bad:\n\t\t0\n\t}\n\tseen.Get()*10 + got\n}\n",
+}
+
+// globalsExitRows are the native.externs rows of globalsExitStd.
+let globalsExitRows = "github.com/cevr/ergo/runtime/v1.Ref\tt\tcell\n" + "github.com/cevr/ergo/runtime/v1.NewRef\tc\tergo_ref_new\tdesc,T\th\n" + "github.com/cevr/ergo/runtime/v1.Ref.Get\tc\tergo_ref_get\th\tT\n" + "github.com/cevr/ergo/runtime/v1.Ref.Update\tc\tergo_ref_update\th,func(T)T\t\n"
+
+// globalsExitWant is what Main(k) gives on the Go route, where a deferred
+// call runs when its function returns, last deferred first ("each time a
+// defer statement executes ... the deferred functions are invoked
+// immediately before the surrounding function returns, in the reverse
+// order they were deferred", the Go spec, Defer statements): inner's 8 at
+// inner's return (reg then reads 8, and adds it to got 0), then reg's 9
+// and its loop's k..1, then regFail's 7 on its failure; Main's digit is
+// what reg read.
+func globalsExitWant(k int) int {
+	let mut v = 89
+	for i in 0..k {
+		v = v*10 + k - i
+	}
+	(v*10+7)*10 + 8
+}
+
+// globalsExitRun lowers globalsExitStd's Main, by Program when assembled
+// is false and else as a law's program is made (Func, then Assemble,
+// Append and Finish), and runs Main(k): its int result as text, or what
+// stopped it.
+func globalsExitRun(k int, assembled bool) string {
+	let mem = fstest.NewMemory()
+	for d in []string{"/std/sync", "/std/scope", "/m"} {
+		mem.MkdirAll(d) catch { case fs.Denied | fs.Failed: return "mkdir" }
+	}
+	for i in 0..globalsExitStd.Len()/2 {
+		mem.WriteFile(globalsExitStd[2*i], globalsExitStd[2*i+1]) catch { case fs.NotFound | fs.Denied | fs.Failed: return "write" }
+	}
+	with context { fs.Files: mem, modcheck.Expander: modcheck.NoDerives } {
+		let st = driver.Discover("/m", []string{"."}) catch { case driver.DiscoverError | driver.ParseError | fs.NotFound | fs.Denied | fs.Failed: return "discover" }
+		let (r, p) = modcheck.CheckLoaded(st, "/m", "/std", false, []string{}, 1) catch { case driver.CycleError | fs.NotFound | fs.Denied | fs.Failed: return "check" }
+		if !r.Checked {
+			return "diag: " + r.Diagnostics[0].Message
+		}
+		let rows = Rows(globalsExitRows) catch { case Refused as rf: return "rows: " + rf.Why }
+		let prog = if assembled {
+			globalsExitAssembled(p, rows) catch { case Refused as rf: return "refused: " + rf.Why }
+		} else {
+			Program(p, "m", "Main", rows) catch { case Refused as rf: return "refused: " + rf.Why }
+		}
+		let mut m = interp.New(prog, 1000000)
+		let res = interp.Run(&m, []interp.V{interp.IntV(k)})
+		if res.Kind != interp.RValue {
+			return "run: " + res.Msg
+		}
+		"\(res.V.N)"
+	}
+}
+
+// globalsExitAssembled is p's Main lowered as a member or context law's
+// program is: its body by Func, its callees by Assemble, itself appended.
+func globalsExitAssembled(p load.Program, rows []nativert.Row) mir.Program fails Refused {
+	let mut pb = NewPb(p, true)
+	SetRows(&pb, rows)
+	let at = try pkgIndex(&pb, "m")
+	let d = try typedAt(&pb, at)
+	let mut fi = -1
+	for i, f in d.K.Fns {
+		if syntax.NameText(d.K.Parsed[f.File], f.Name) == "Main" {
+			fi = i
+		}
+	}
+	if fi < 0 {
+		fail refuse("no func Main")
+	}
+	let ef = try Func(&pb, at, fi, []int{})
+	let mut a = try Assemble(&pb)
+	let e = a.Append(ef)
+	a.Finish(e)
+}
+
+// AssembledProgramsRunExitsAtReturn: an exit action (scope.OnExit) runs
+// at the return of the function that registered it, on its failure path
+// too, last registered first, each once, as Go's defer does
+// (globalsExitWant), on both ways fromcheck makes a runnable program: a
+// program it lowers whole (Program, finishProgram) and one a caller
+// assembles (Assemble, Append, Finish: a member law's, a context law's).
+//
+// Kills 'fromcheck-assembly-finish-leaves-exits-unbracketed' (Finish
+// hands out its functions with no exit frames: no exit runs at its
+// function's return, the member-law deadlock of a second sync.With).
+law AssembledProgramsRunExitsAtReturn(n uint8) {
+	let k = int(n % 4)
+	let want = "\(globalsExitWant(k))"
+	globalsExitRun(k, false) == want && globalsExitRun(k, true) == want
+}
+
 // snapshotLetsSrc is the program SnapshotWithInitsOrdersPackageLets
 // draws: combined is declared first but reads base and offset, both
 // declared after it, through a call (so none is a literal read in place
@@ -295,7 +457,7 @@ func snapshotProgram(src string) mir.Program fails Refused {
 		pb.funcs[e] = ef
 		for w in DrainPending(&pb) {
 			if w.At != e {
-				let f = try Func(&pb, w.Pkg, w.Fn, w.Targs)
+				let f = try LowerPending(&pb, w)
 				pb.funcs[w.At] = f
 			}
 		}

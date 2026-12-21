@@ -83,7 +83,7 @@ func buildAll(opts fileOptions) error {
 // workspace root) that declare a func main, in selection order. A file
 // that does not parse keeps its package in: its build reports it.
 func buildPlan(pattern string) ([]stage0front.PackageTarget, error) {
-	packages, err := stage0front.DiscoverPackages(filepath.Dir(filepath.Clean(pattern)))
+	packages, err := discoverWalk(nil, filepath.Dir(filepath.Clean(pattern)))
 	if err != nil {
 		return nil, err
 	}

@@ -23,7 +23,8 @@ import (
 // The counts per code are derived from the sites. It is generated
 // (ratchetCommand writes it): write mode may record a drop, a line move or
 // a clean new case, and names a raise or a gone case unless
-// ERGO_RAISE_RATCHET=1 records it.
+// ERGO_RAISE_RATCHET=1 records it. Absent (every site decided as a marked
+// fixture of conformance/check), it is the empty ratchet: any site fails.
 var ratchetPath = filepath.Join("testdata", "check_agree.sites")
 
 // sitesVariable names the file each run writes its own sites to, in the
@@ -430,11 +431,17 @@ func TestCompilerCheckAgrees(t *testing.T) {
 	write := os.Getenv("ERGO_WRITE_RATCHET") == "1"
 	raise := os.Getenv("ERGO_RAISE_RATCHET") == "1"
 	b, err := os.ReadFile(ratchetPath)
-	if write && os.IsNotExist(err) {
-		b, err = nil, nil // first generation has no previous cases
+	absent := os.IsNotExist(err)
+	if absent {
+		// No file is the empty ratchet: no case and no site, so any site
+		// fails a plain run as a raise does.
+		b, err = nil, nil
 	}
 	if err != nil {
 		t.Fatalf("no ratchet: %v (write it: %s)", err, ratchetCommand)
+	}
+	if absent && len(sites) == 0 {
+		write = false // nothing to record: the file stays absent
 	}
 	if filter != "" && write {
 		t.Fatalf("%s writes the ratchet only from a whole run; unset %s", ratchetCommand, onlyVariable)

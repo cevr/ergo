@@ -4,20 +4,20 @@ type Shape = Circle{R int} | Square{S int} | Dot{}
 
 // Names binds r in one alternative and q in the other, and leaves Dot out.
 func Names(sh Shape) int {
-	let Circle{r} | Square{q} = sh
+	let Circle{r} | Square{q} = sh // want S103 S108 S108 "every alternative of a let pattern binds the same names"
 	r
 }
 
 // Cover leaves Dot out.
 func Cover(sh Shape) int {
-	let Circle{r} | Square{r} = sh
+	let Circle{r} | Square{r} = sh // want S103 "this let pattern does not match Dot"
 	r
 }
 
 // Each binds n in one element's alternatives only.
 func Each(shs []Shape) int {
 	let mut t = 0
-	for Circle{n} | Square{_} | Dot in shs {
+	for Circle{n} | Square{_} | Dot in shs { // want S108 S108 "every alternative of a for pattern binds the same names"
 		t = t + n
 	}
 	t
@@ -27,7 +27,7 @@ type Pair = One{N int} | Two{N int}
 
 // Unread binds n and never reads it.
 func Unread(p Pair) int {
-	let One{n} | Two{n} = p
+	let One{n} | Two{n} = p // want S110 "is declared and not used"
 	1
 }
 

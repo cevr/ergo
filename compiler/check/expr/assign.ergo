@@ -383,6 +383,61 @@ func parseTypeSetExpr(s mut store.Store, env types.Env, p syntax.Parsed, x dense
 	[]tsTerm{}
 }
 
+// assignMemberOwnerBrackets is the type parameter list of the operation
+// type in p whose member law is decl; none for a law of no type.
+func assignMemberOwnerBrackets(p syntax.Parsed, decl dense.ID[syntax.Node]) dense.Opt[syntax.Node] {
+	for dn in syntax.TopDecls(p) {
+		if syntax.KindOf(p.Tree, dn) != syntax.KTypeDecl {
+			continue
+		}
+		let td = syntax.TypeDeclOf(p.Tree, dn)
+		match dense.Unpack(td.Spec) {
+		case option.Some{Value: sp}:
+			match syntax.ViewOf(p.Tree, sp) {
+			case syntax.InterfaceType as it:
+				for j in 0..syntax.Len(it.Members) {
+					if syntax.Item(p.Tree, it.Members, j) == decl {
+						return td.TypeParams
+					}
+				}
+			case _:
+			}
+		case option.None:
+		}
+	}
+	dense.NoID[syntax.Node]()
+}
+
+// MemberLawsTakeTheirOwnersConstraints: a member law's body is checked
+// with its owner's type parameters and their constraints, then its own,
+// as stage 0 checks it (law.typeParams), whether or not it mentions Self;
+// so a law of type D[P comparable] passes a P where comparable is wanted
+// and one of D[P] or D[P Named] is refused with stage 0's S108 (recorded
+// from bin/ergo check over the same 28 programs). Its constraints are one
+// per type parameter of the law. Mutant:
+// expr-member-law-constraints-are-its-own-brackets-only.
+law MemberLawsTakeTheirOwnersConstraints(m int) {
+	let arity = (m%3 + 3) % 3
+	let cons = []string{" comparable", "", " Named"}[(m/3%3+3)%3]
+	let mentionsSelf = (m/9%2+2)%2 == 1
+	let ownParams = (m/18%2+2)%2 == 1
+	let t = if arity == 0 { "int" } else { "P" }
+	let brackets = if arity == 0 { "" } else if arity == 1 { "[P\(cons)]" } else { "[A, P\(cons)]" }
+	let params = (if mentionsSelf { "x Self, " } else { "" }) + "a \(t), b \(t)" + (if ownParams { ", q Q" } else { "" })
+	let src = "type Named {\n\tName() string,\n}\n\nfunc same[T comparable](a T, b T) bool { a == b }\n\ntype D\(brackets) {\n\tGet() int,\n\n\tlaw L\(if ownParams { "[Q]" } else { "" })(\(params)) { same(a, b) },\n}\n"
+	let files = []bind.File{bind.File{Name: "p.ergo", Parsed: syntax.Parse(src)}}
+	let ps = bind.BuildParents(files)
+	let (bound, u) = bind.Bind(bind.Collect("p", files), []store.Frozen{}, ps, files, 1)
+	let mut s = bound
+	let k = Load(&s, files, u, ps, []types.Ext{}, []types.Foreign{}, []types.Iface{}, false)
+	let mut aligned = true
+	for i, f in k.Fns {
+		aligned = aligned && i < k.facts.fnCons.Len() && k.facts.fnCons[i].Len() == f.Params.Len()
+	}
+	let refused = strings.Contains(typerDiags(src), "S108 P does not satisfy the constraint comparable of same's T")
+	aligned && refused == (arity > 0 && cons != " comparable")
+}
+
 func buildTypeFacts(s mut store.Store, parsed []syntax.Parsed, kinds types.Kinds, ext []types.Ext, foreign []types.Foreign, deps []types.Iface, roles []types.Role, fns []Fn) typeFacts {
 	let nDecls = store.NumDecls(*s)
 	let mut decls = []declFact{}
@@ -552,9 +607,13 @@ func buildTypeFacts(s mut store.Store, parsed []syntax.Parsed, kinds types.Kinds
 			let env = types.NewEnv(*s, parsed, p, f.Params, kinds, ext, foreign, deps)
 			fnCons = fnCons.Append(buildDeclCons(s, env, p, fd.TypeParams, roles, parsed, deps, ext, foreign, kinds))
 		} else if dk == syntax.KLawDecl {
+			// A member law's type parameters are its owner's, then its own
+			// (f.Params), each with its constraint (stage 0's
+			// law.typeParams, internal/stage0/check/laws.go:1173).
 			let ld = syntax.LawDeclOf(p.Tree, f.Decl)
 			let env = types.NewEnv(*s, parsed, p, f.Params, kinds, ext, foreign, deps)
-			fnCons = fnCons.Append(buildDeclCons(s, env, p, ld.TypeParams, roles, parsed, deps, ext, foreign, kinds))
+			let owner = if f.SelfArity > 0 { buildDeclCons(s, env, p, assignMemberOwnerBrackets(p, f.Decl), roles, parsed, deps, ext, foreign, kinds) } else { []paramCons{} }
+			fnCons = fnCons.Append(owner.Concat(buildDeclCons(s, env, p, ld.TypeParams, roles, parsed, deps, ext, foreign, kinds)))
 		} else {
 			fnCons = fnCons.Append([]paramCons{})
 		}
@@ -2112,9 +2171,12 @@ func assignRefusal(s mut store.Store, k Pkg, t Typer, x dense.ID[syntax.Node], w
 	let unionTarget = if isAliasType(*s, k, uw0) { underW } else { uw0 }
 	let vs = unionVariantsOf(s, k, k.facts, unionTarget)
 	if vs.Len() > 0 {
-		if store.KindOfType(*s, ug0) == store.KRowValue {
+		// A row met as a value (a literal's parameter bound to an error
+		// row) is its value type (assignRowValue).
+		let gr = assignRowValue(s, ug0)
+		if store.KindOfType(*s, gr) == store.KRowValue {
 			let mut allIn = true
-			for elem in store.OperandsOf(*s, ug0) {
+			for elem in store.OperandsOf(*s, gr) {
 				let mut inU = false
 				for v in vs {
 					if identicalType(*s, k, elem, v) {
@@ -2132,11 +2194,11 @@ func assignRefusal(s mut store.Store, k Pkg, t Typer, x dense.ID[syntax.Node], w
 			}
 		}
 		for v in vs {
-			if identicalType(*s, k, ug0, v) {
+			if identicalType(*s, k, gr, v) {
 				return ""
 			}
 		}
-		let gvs = unionVariantsOf(s, k, k.facts, ug0)
+		let gvs = unionVariantsOf(s, k, k.facts, gr)
 		if gvs.Len() > 0 {
 			let mut allIn = true
 			for gv in gvs {
@@ -2270,18 +2332,6 @@ func convertible(s mut store.Store, k Pkg, t Typer, got dense.ID[store.TKey], ta
 		}
 		if isIntOrd(ugo) && uwo == bString && woOrd == bString {
 			return "int-to-string"
-		}
-	}
-	if uwo == bString && store.KindOfType(*s, ug) == store.KSlice {
-		let eltOrd = basicOrdOf(*s, store.OperandsOf(*s, ug)[0])
-		if eltOrd == 9 || eltOrd == 6 {
-			return ""
-		}
-	}
-	if ugo == bString && store.KindOfType(*s, uw) == store.KSlice {
-		let eltOrd = basicOrdOf(*s, store.OperandsOf(*s, uw)[0])
-		if eltOrd == 9 || eltOrd == 6 {
-			return ""
 		}
 	}
 	if isDirectHop(s, k, k.facts, g, w) {
@@ -2786,6 +2836,50 @@ func checkConversion(s mut store.Store, k Pkg, t mut Typer, callNode dense.ID[sy
 // incompatible types do not convert, each S108 (checkConversion).
 test BadConversionsAreRefused {
 	assert diagAfterOffset(typerDiags("func f(x int) string { string(x) }\n")) == "S108 an integer does not convert to string; write \"\\(x)\" for its decimal text (types.md, Conversions)" && diagAfterOffset(typerDiags("func f(x bool) int { int(x) }\n")) == "S108 cannot convert bool to int: a conversion is between numeric types, between duration and int64, or between a defined type and the type it is defined over (types.md, Conversions)"
+}
+
+// ConversionsAdmitExactlyTheRule: for a drawn pair from a small grammar of
+// types (basic numerics, string, duration, a defined type over a numeric,
+// over string, over byte and over []byte, []byte, []rune and a slice of a
+// defined byte type), T(x) checks exactly when types.md, Conversions,
+// admits it: the types are identical, both are numeric, they are duration
+// and int64, or one is defined over the other. A slice of bytes or runes
+// does not convert to or from string (stage 0's S108, operators.go
+// convertible).
+law ConversionsAdmitExactlyTheRule(a uint8, b uint8) {
+	let names = []string{"int", "int64", "uint8", "float64", "string", "duration", "Celsius", "Name", "B", "[]byte", "[]rune", "[]B", "Bytes"}
+	let v = names[int(a)%len(names)]
+	let w = names[int(b)%len(names)]
+	if strings.HasPrefix(w, "[") {
+		// A slice type literal is no conversion's callee (S001 before typing).
+		return true
+	}
+	let src = "type Celsius float64\n\ntype Name string\n\ntype B byte\n\ntype Bytes []byte\n\nfunc f(x \(v)) \(w) { \(w)(x) }\n"
+	(typerDiags(src) == "") == assignConvRuleAdmits(v, w)
+}
+
+// assignConvRuleAdmits is types.md's rule for T(x) over the grammar of
+// ConversionsAdmitExactlyTheRule.
+func assignConvRuleAdmits(v string, w string) bool {
+	v == w || assignConvNumeric(v) && assignConvNumeric(w) || v == "duration" && w == "int64" || v == "int64" && w == "duration" || assignConvBase(v) == w || assignConvBase(w) == v
+}
+
+func assignConvNumeric(t string) bool { t == "int" || t == "int64" || t == "uint8" || t == "float64" }
+
+func assignConvBase(t string) string {
+	if t == "Celsius" {
+		return "float64"
+	}
+	if t == "Name" {
+		return "string"
+	}
+	if t == "B" {
+		return "uint8"
+	}
+	if t == "Bytes" {
+		return "[]byte"
+	}
+	t
 }
 
 func digitVal(ch int, base int) int {
@@ -4688,6 +4782,71 @@ func walkTypeAst(s mut store.Store, k Pkg, t mut Typer, p syntax.Parsed, pnames 
 	walkTypeAstMode(s, k, t, p, pnames, ownMap, env, pcons, root, initMode)
 }
 
+// assignInstanceArgs checks the written type arguments of the generic
+// type instance x (ix, in a type position) against the type's parameters:
+// more arguments than parameters, or a left-out parameter that is not a
+// trailing row, is S108 (decl.go instantiateExprs; types.md, Generics 7),
+// and a row A | B written for a type parameter is the row's value type, so
+// each of its elements must be an error type (decl.go rowArg with
+// KindErrors; Generics 1, q47): the first that is not is S104.
+func assignInstanceArgs(s mut store.Store, k Pkg, t mut Typer, p syntax.Parsed, pnames []string, env types.Env, x dense.ID[syntax.Node], ix syntax.IndexExpr) {
+	let tr = p.Tree
+	let b = match types.BareOf(*s, env, ix.X) {
+	case option.Some{Value: v}:
+		v
+	case option.None:
+		return
+	}
+	let n = syntax.Len(ix.Indices)
+	let mut arityOk = n <= b.Rows.Len()
+	for i in n..b.Rows.Len() {
+		arityOk = arityOk && b.Rows[i]
+	}
+	if !arityOk {
+		let hx = unparenExpr(tr, ix.X)
+		let name = if syntax.KindOf(tr, hx) == syntax.KSelectorExpr { types.NameText(p, syntax.SelectorExprOf(tr, hx).Sel) } else { types.NameText(p, hx) }
+		t.LookupDiags = t.LookupDiags.Append(LookupDiag{File: t.file, At: x, Code: "S108", Message: "\(name) takes \(b.Rows.Len()) type arguments, not \(n)"})
+		markBadNode(k, t, x, uint8(1))
+		return
+	}
+	for j in 0..n {
+		if b.Rows[j] {
+			continue
+		}
+		let leaves = assignOrLeaves(p, syntax.Item(tr, ix.Indices, j))
+		if leaves.Len() < 2 {
+			continue
+		}
+		for leaf in leaves {
+			let lt = types.Resolve(s, env, leaf)
+			if hasInvalidT(*s, lt, 0) {
+				continue
+			}
+			if !checkErrorTypeElem(s, k, t, pnames, leaf, lt) {
+				markBadNode(k, t, x, uint8(1))
+				return
+			}
+		}
+	}
+}
+
+// assignOrLeaves is the operands of a row written as a union A | B, at any
+// nesting; any other expression is its own leaf (types orLeaves).
+func assignOrLeaves(p syntax.Parsed, x dense.ID[syntax.Node]) []dense.ID[syntax.Node] {
+	let u = unparenExpr(p.Tree, x)
+	if syntax.KindOf(p.Tree, u) == syntax.KBinaryExpr {
+		let be = syntax.BinaryExprOf(p.Tree, u)
+		if syntax.TokText(p, be.Op) == "|" {
+			let mut out = assignOrLeaves(p, be.X)
+			for y in assignOrLeaves(p, be.Y) {
+				out = out.Append(y)
+			}
+			return out
+		}
+	}
+	[]dense.ID[syntax.Node]{x}
+}
+
 func walkTypeAstMode(s mut store.Store, k Pkg, t mut Typer, p syntax.Parsed, pnames []string, ownMap bool, env types.Env, pcons []paramCons, root dense.ID[syntax.Node], initMode uint8) {
 	let tr = p.Tree
 	let mut stack = []astCheckItem{astCheckItem{node: root, mode: initMode}}
@@ -4746,6 +4905,7 @@ func walkTypeAstMode(s mut store.Store, k Pkg, t mut Typer, p syntax.Parsed, pna
 					markBadNode(k, t, x, uint8(1))
 				}
 			}
+			assignInstanceArgs(s, k, t, p, pnames, env, x, ix)
 			for j in 0..syntax.Len(ix.Indices) {
 				let idxNode = syntax.Item(tr, ix.Indices, j)
 				if j < gcons.Len() {
@@ -5306,7 +5466,7 @@ func isCapabilityType(s mut store.Store, k Pkg, rt dense.ID[store.TKey]) bool {
 		case option.Some{Value: d}:
 			let di = dense.Index(d)
 			if di >= 0 && di < k.facts.decls.Len() {
-				return k.facts.decls[di].isOp
+				return k.facts.decls[di].isOp || assignIncludesOps(s, k, di, 0)
 			}
 		case option.None:
 		}
@@ -5317,7 +5477,7 @@ func isCapabilityType(s mut store.Store, k Pkg, rt dense.ID[store.TKey]) bool {
 		if int(o.Import) == 0 {
 			let di = int(o.Decl)
 			if di >= 0 && di < k.facts.decls.Len() {
-				return k.facts.decls[di].isOp
+				return k.facts.decls[di].isOp || assignIncludesOps(s, k, di, 0)
 			}
 			return true
 		}
@@ -5372,6 +5532,65 @@ func isCapabilityType(s mut store.Store, k Pkg, rt dense.ID[store.TKey]) bool {
 		}
 	}
 	true
+}
+
+// assignIncludesOps reports whether the package's type declaration di has
+// operations through its includes: an include-only body (type R { ..Closer })
+// is an operation type once an included type is a capability, as stage 0's
+// flattened interface has the included operations (types.md, Operation
+// types). depth stops an include cycle, which the checker refuses elsewhere.
+func assignIncludesOps(s mut store.Store, k Pkg, di int, depth int) bool {
+	if di < 0 || di >= k.Roles.Len() || depth > k.Roles.Len() {
+		return false
+	}
+	for inc in k.Roles[di].Includes {
+		let kind = store.KindOfType(*s, inc)
+		let mut dj = -1
+		if kind == store.KNamed {
+			match store.Lookup(*s, store.TypeNameText(*s, store.ArgOf(*s, inc))) {
+			case option.Some{Value: d}:
+				dj = dense.Index(d)
+			case option.None:
+			}
+		} else if kind == store.KInstance && int(store.OriginOfType(*s, inc).Import) == 0 {
+			dj = int(store.OriginOfType(*s, inc).Decl)
+		}
+		if dj >= 0 && dj < k.facts.decls.Len() {
+			if k.facts.decls[dj].isOp || assignIncludesOps(s, k, dj, depth+1) {
+				return true
+			}
+			continue
+		}
+		if isCapabilityType(s, k, inc) {
+			return true
+		}
+	}
+	false
+}
+
+// IncludedOperationsMakeACapability: a type whose body only includes
+// another (type T1 { ..B }, nested to any depth) is a capability exactly
+// when the chain ends in a type with operations of its own; an include of
+// a record, or an include cycle, is not one (S104 at the needs clause).
+law IncludedOperationsMakeACapability(depth uint8, base uint8) {
+	let d = int(depth) % 4
+	let b = int(base) % 3
+	let last = if d == 0 { "B" } else { "T\(d)" }
+	let mut src = match b {
+	case 0:
+		"type B { Op() int }\n"
+	case 1:
+		"type B { v int }\n"
+	case _:
+		"type B { ..\(last) }\n"
+	}
+	let end = d + 1
+	for i in 1..end {
+		let prev = if i == 1 { "B" } else { "T\(i - 1)" }
+		src = src + "type T\(i) { ..\(prev) }\n"
+	}
+	src = src + "func g() int needs \(last) { 0 }\n"
+	strings.Contains(typerDiags(src), "S104 \(last) is not a capability") == (b != 0)
 }
 
 func checkCapTypeElem(s mut store.Store, k Pkg, t mut Typer, pnames []string, at dense.ID[syntax.Node], rt dense.ID[store.TKey]) bool {
@@ -5568,6 +5787,33 @@ func hasImportAlias(s store.Store, k Pkg, t dense.ID[store.TKey], depth int) boo
 		}
 	}
 	false
+}
+
+// assignRowValue is ty as a value: a row met where a value's type stands
+// (an error row parameter's binding, held by a function literal's
+// parameter) is the value type of the row, its one member when that is a
+// named type, else the row value of its members, each once (handlers.go
+// rowValue). Every other type is itself. An assignment and a match read a
+// row's value through it.
+func assignRowValue(s mut store.Store, ty dense.ID[store.TKey]) dense.ID[store.TKey] {
+	let u = infer.Unmarked(*s, ty)
+	if store.KindOfType(*s, u) != store.KRow {
+		return ty
+	}
+	let mut ops = []dense.ID[store.TKey]{}
+	for m in store.OperandsOf(*s, u) {
+		if !types.Has(ops, m) {
+			ops = ops.Append(m)
+		}
+	}
+	if ops.Len() == 0 {
+		return ty
+	}
+	let one = store.KindOfType(*s, infer.Unmarked(*s, ops[0]))
+	if ops.Len() == 1 && (one == store.KNamed || one == store.KInstance || one == store.KForeign) {
+		return ops[0]
+	}
+	store.TRowValue(s, ops)
 }
 
 func unwrapAlias(s mut store.Store, k Pkg, t dense.ID[store.TKey]) dense.ID[store.TKey] {

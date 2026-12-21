@@ -245,7 +245,7 @@ func checkMatchTotalityAndControl(s mut store.Store, k Pkg, t mut Typer) {
 							} else {
 								"function \(types.NameText(p, f.Name))"
 							}
-							checkYieldList(s, k, t, idx, bs.List, bs.Rbrace, tailBody{Rbrace: bs.Rbrace, Label: fnLabel})
+							checkYieldList(s, k, t, idx, bs.List, bs.Rbrace, tailBody{Rbrace: bs.Rbrace, Label: fnLabel, Law: kd == syntax.KLawDecl})
 						}
 					case option.None:
 					}
@@ -468,7 +468,7 @@ func walkExprControl(s mut store.Store, k Pkg, t mut Typer, idx mcIndex, x dense
 			match sigResult(*s, sig) {
 			case option.Some{Value: rt}:
 				if !hasInvalidT(*s, rt, 0) {
-					checkYieldList(s, k, t, idx, bs.List, bs.Rbrace, tailBody{Rbrace: bs.Rbrace, Label: "this function literal"})
+					checkYieldList(s, k, t, idx, bs.List, bs.Rbrace, tailBody{Rbrace: bs.Rbrace, Label: "this function literal", Law: false})
 				}
 			case option.None:
 			}
@@ -655,12 +655,32 @@ func checkRangeHeader(s mut store.Store, k Pkg, t mut Typer, idx mcIndex, rs syn
 // tailWhy is what a tail checked by checkYieldList yields to: the body
 // of a function or literal with a result, ending at Rbrace (Totality 3);
 // a value if or match (D-C1); or an arm of a catch whose value, of the
-// type ValueType, is used (Catch 7).
-type tailWhy = tailBody{Rbrace int, Label string} | tailBranch{} | tailArm{ValueType string}
+// type ValueType, is used (Catch 7). A law's body (Law) ends in a bool
+// (types.md, Laws 8): a path without a value is S108, as stage 0's lawBody.
+type tailWhy = tailBody{Rbrace int, Label string, Law bool} | tailBranch{} | tailArm{ValueType string}
+
+// LawTailWithoutValueIsS108: a law whose body ends in a statement is S108
+// at its closing brace with stage 0's lawBody text, and only that; a
+// function whose body ends so keeps its S107 (rows.md, Totality 3).
+law LawTailWithoutValueIsS108(n int) {
+	let lw = "law L(k int) {\n\tlet mut x = k\n\tx = x + \(n % 7)\n}\n"
+	let fn = "func f(k int) bool {\n\tlet mut x = k\n\tx = x + \(n % 7)\n}\n"
+	assert typerDiags(lw) == "\(strings.LastIndex(lw, "}")) S108 a law's body ends in a bool, not nothing"
+	assert strings.Contains(typerDiags(fn), "\(strings.LastIndex(fn, "}")) S107 function f can reach the end of its body")
+	true
+}
 
 func emitMissingRet(p syntax.Parsed, t mut Typer, file int, endTok int, why tailWhy) {
 	if endTok < 0 {
 		return
+	}
+	match why {
+	case tailBody as b:
+		if b.Law {
+			t.ExactDiags = t.ExactDiags.Append(ExactDiag{File: file, Offset: syntax.TokPos(p, endTok), Length: 1, Code: "S108", Message: "a law's body ends in a bool, not nothing"})
+			return
+		}
+	case _:
 	}
 	let msg = match why {
 	case tailBody as b:
@@ -2696,6 +2716,10 @@ func checkMatchNode(s mut store.Store, k Pkg, t mut Typer, idx mcIndex, mNode de
 			}
 		}
 	}
+	// A row met as a value is matched by its members (assignRowValue).
+	for j in 0..subjs.Len() {
+		subjs[j] = assignRowValue(s, subjs[j])
+	}
 	let mut sp = newPatSpace(matchWritten(tr, n, clauses))
 	let mut cols = []int{}
 	if valid {
@@ -2838,6 +2862,50 @@ func checkMatchNode(s mut store.Store, k Pkg, t mut Typer, idx mcIndex, mNode de
 		let what = if n > 1 { "(\(strings.Join(parts, ", ")))" } else { parts[0] }
 		t.ExactDiags = t.ExactDiags.Append(ExactDiag{File: t.file, Offset: syntax.TokPos(p, kwTok), Length: 5, Code: "S103", Message: "this match is not total: no case handles \(what); name every variant or add case _ (rows.md, Totality 2)"})
 	}
+}
+
+// RowsMetAsValuesMatchByTheirMembers: a function literal's parameter bound
+// to the error row of a generic callee (attempt(run, func(f) { match f
+// {…} })) is matched by the row's members, as stage 0 matches the row's
+// value (handlers.go rowValue, match.go head): naming every member is
+// total, a member left out is S103 at the match, and a type outside the
+// row is S108 at its pattern. Drawn: a row of one, two or three members,
+// its first member written once or twice, and the arms (every member,
+// all but the last, every member and one more type).
+law RowsMetAsValuesMatchByTheirMembers(n int) {
+	let d = (n%18 + 18) % 18
+	let names = []string{"Alpha", "Bravo", "Charlie"}
+	let m = 1 + d%3
+	let twice = (d/3)%2 == 1
+	let shape = (d / 6) % 3
+	let mut written = []string{}
+	if twice {
+		written = written.Append(names[0])
+	}
+	for i in 0..m {
+		written = written.Append(names[i])
+	}
+	let covered = if shape == 1 && m > 1 { m - 1 } else { m }
+	let mut arms = ""
+	for i in 0..covered {
+		arms = arms + "\t\tcase \(names[i]):\n\t\t\t\(i + 1)\n"
+	}
+	if shape == 2 {
+		arms = arms + "\t\tcase Other:\n\t\t\t9\n"
+	}
+	let src = "type Alpha {}\ntype Bravo {}\ntype Charlie {}\ntype Other {}\n\nfunc attempt[T, F](run func() T fails F, on func(f F) T) T {\n\trun() catch {\n\tcase err:\n\t\ton(err)\n\t}\n}\n\nfunc run() int fails \(strings.Join(written, " | ")) {\n\treturn Alpha\n}\n\nfunc use() int {\n\tattempt(run, func(f) {\n\t\tmatch f {\n" + arms + "\t\t}\n\t})\n}\n"
+	let value = strings.Join(names[0:m], " | ")
+	let want = if covered < m {
+		"\(strings.Index(src, "match f")) S103 this match is not total: no case handles \(names[m-1]); name every variant or add case _ (rows.md, Totality 2)"
+	} else if shape == 2 && m == 1 {
+		"\(strings.Index(src, "case Other") + 5) S108 Other does not match a value of Alpha: a type in a pattern names a variant of the subject's union or the subject's own type (rows.md, Totality 1)"
+	} else if shape == 2 {
+		"\(strings.Index(src, "case Other") + 5) S108 Other is not a variant of \(value) (rows.md, Totality 1)"
+	} else {
+		""
+	}
+	assert typerDiags(src) == want
+	true
 }
 
 func substCallSig(s mut store.Store, k Pkg, idx mcIndex, file int, cNode dense.ID[syntax.Node], c syntax.CallExpr, t Typer) option.Option[dense.ID[store.TKey]] {

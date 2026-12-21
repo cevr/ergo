@@ -237,6 +237,9 @@ func handleRowed(pb mut Pb, rt int, op string) bool {
 	}
 	match pb.handles.Get(pb.tab.Types[rt].Name) {
 	case option.Some as h:
+		if handlesOwnFn(pb, h.Value, op) {
+			return false
+		}
 		if h.Value.ergoAt >= 0 {
 			return true
 		}
@@ -244,6 +247,40 @@ func handleRowed(pb mut Pb, rt int, op string) bool {
 	case option.None:
 		false
 	}
+}
+
+// handlesOwnFn is whether op names a function of the package declaring
+// the extern type hd whose first parameter is that type: a function on
+// the file's own type called in the method form (std/net's gc.goRead(n)
+// on Go's Conn). The checker resolved the call to that Ergo function, so
+// it lowers as the call of it, not as an operation of the handle's rows.
+func handlesOwnFn(pb mut Pb, hd handleDecl, op string) bool {
+	let d = typedAt(pb, hd.at) catch {
+	case Refused:
+		return false
+	}
+	for f in d.K.Fns {
+		if !expr.IsOwn(f) || syntax.NameText(d.K.Parsed[f.File], f.Name) != op {
+			continue
+		}
+		let ops = store.OperandsOf(d.S, f.Sig)
+		if store.KindOfType(d.S, f.Sig) != store.KSig || ops.Len() < 4 {
+			continue
+		}
+		let pk = store.KindOfType(d.S, ops[0])
+		let base = if pk == store.KPointer || pk == store.KOwn || pk == store.KEntry { store.OperandsOf(d.S, ops[0])[0] } else { ops[0] }
+		let bk = store.KindOfType(d.S, base)
+		if bk == store.KNamed && store.TypeNameText(d.S, store.ArgOf(d.S, base)) == hd.name {
+			return true
+		}
+		if bk == store.KInstance {
+			let (_, bname, _) = instanceOf(pb, hd.at, d, base)
+			if bname == hd.name {
+				return true
+			}
+		}
+	}
+	false
 }
 
 // spelled is the mir type of a handle row's spelling s, e the held type
@@ -330,7 +367,7 @@ func handleMethod(pb mut Pb, fb mut Fb, n dense.ID[syntax.Node], ce syntax.CallE
 		return try taskMethod(pb, fb, n, ce, try exprTo(pb, fb, se.X, rt), rt, name)
 	}
 	if strings.HasPrefix(ht.Name, "actor:") {
-		return refuse(actorWaits(name))
+		return try actorsMethod(pb, fb, n, ce, se, rt, name)
 	}
 	match pb.handles.Get(ht.Name) {
 	case option.Some as hd:
@@ -823,12 +860,11 @@ func handleFunc(pb mut Pb, row nativert.Row, ps []int, result int, targs []int) 
 	code.Append(ins(mir.ORet, -1, d, -1, -1))
 }
 
-// actorWaits is why nb2 refuses the actor operation op: an actor's rows
-// (start, Send, Stop, halt over compiler/nativert/actor.c's
-// ergo_actor_h_*) need start's spec per machine site and a signal passed
-// by address, which docs/specs/native-backend/actor-rows.md's AR-4 lowers.
+// actorWaits is why nb2 refuses the actor operation op, which
+// actors.ergo does not lower: the unit of
+// docs/specs/native-backend/actor-rows.md that lowers it.
 func actorWaits(op string) string {
-	"handle: actor.\(op) waits on nb2's actor lowering (actor-rows.md AR-4: start's spec per machine site, a signal by address)"
+	"handle: actor.\(op) waits on nb2's actor lowering (actor-rows.md AR-4b: the spec emission)"
 }
 
 // isHandleFunc is whether the c row of an extern function spells a handle
@@ -926,7 +962,7 @@ func optionOfElem(pb mut Pb, e int) int fails Refused {
 func ergoMethodOf(pb mut Pb, hd handleDecl, op string) (int, string, int, bool) fails Refused {
 	let at = hd.ergoAt
 	let d = try typedAt(pb, at)
-	let lowerOp = if op.Len() > 0 { strings.ToLower(op[0:1]) + op[1:op.Len()] } else { op }
+	let names = expr.ExternMethodNames(op)
 	let mut bestFi = -1
 	let mut bestName = ""
 	let mut bestMut = false
@@ -935,7 +971,7 @@ func ergoMethodOf(pb mut Pb, hd handleDecl, op string) (int, string, int, bool) 
 			continue
 		}
 		let fname = syntax.NameText(d.K.Parsed[f.File], f.Name)
-		if fname != op && fname != lowerOp {
+		if !slices.Contains(names, fname) {
 			continue
 		}
 		let ops = store.OperandsOf(d.S, f.Sig)
@@ -1051,8 +1087,10 @@ func ergoReturnHandleType(pb mut Pb, fb mut Fb, n dense.ID[syntax.Node], rt int,
 
 // ergoMutCallOp builds a wrapper function for a fallible mutating
 // method on an Ergo-bodied handle so ergo_ref_set writes the state back
-// on both normal return and failure.
-func ergoMutCallOp(pb mut Pb, pos mir.Pos, rt int, hd handleDecl, at int, fi int, targs []int, ps []int, result int, failset []int, toks []int) int fails Refused {
+// on both normal return and failure. It takes the capabilities of its
+// callee's row (caps, their types; externRowCapArgs read them from the
+// caller) after ps, and passes them on.
+func ergoMutCallOp(pb mut Pb, pos mir.Pos, rt int, hd handleDecl, at int, fi int, targs []int, ps []int, result int, failset []int, caps []int) int fails Refused {
 	let key = "nb2.ergoMut." + hd.target + "." + syntax.NameText((try typedAt(pb, at)).K.Parsed[(try typedAt(pb, at)).K.Fns[fi].File], (try typedAt(pb, at)).K.Fns[fi].Name) + "[" + pb.tab.Types[rt].Key + "]"
 	match pb.byKey.Get(key) {
 	case option.Some as i:
@@ -1060,13 +1098,14 @@ func ergoMutCallOp(pb mut Pb, pos mir.Pos, rt int, hd handleDecl, at int, fi int
 	case option.None:
 	}
 	let elem = pb.tab.Types[rt].Elem
-	let nx = ps.Len()
+	let nx = ps.Len() + caps.Len()
 	let mut wf = try newFb(pb, hd.at, 0, []int{}, nx)
 	wf.pos = pos
 	wf.locals = []int{rt}
 	for i in 1..ps.Len() {
 		wf.locals = wf.locals.Append(ps[i])
 	}
+	wf.locals = wf.locals.Concat(caps)
 	let mut muts = []bool{}
 	for _ in 0..nx {
 		muts = muts.Append(false)
@@ -1076,10 +1115,9 @@ func ergoMutCallOp(pb mut Pb, pos mir.Pos, rt int, hd handleDecl, at int, fi int
 	let st = newLocal(&wf, elem)
 	emit(&wf, mir.Ins{..ins(mir.OExt, st, -1, -1, -1), Xs: []int{0}, S: "ergo_ref_get"})
 	let mut callXs = []int{st}
-	for i in 1..ps.Len() {
+	for i in 1..nx {
 		callXs = callXs.Append(i)
 	}
-	callXs = callXs.Concat(tokenArgs(&wf, toks))
 	let r = try funcRef(pb, at, fi, targs)
 	let res = newLocal(&wf, result)
 	let failLab = newLabel(&wf)
@@ -1129,29 +1167,23 @@ func handleErgoTypeMethod(pb mut Pb, fb mut Fb, n dense.ID[syntax.Node], ce synt
 	let h = try exprTo(pb, fb, se.X, rt)
 	let mut argLocals = []int{}
 	for i in 0..nargs {
-		let an = syntax.Item(tr, ce.Args, i)
-		let pt = ps[i+1]
-		let aty = try optType(pb, fb, an)
-		if aty >= 0 && isErgoHandle(pb, aty) && !sameLayout(pb, pt, aty) && sameLayout(pb, pt, pb.tab.Types[aty].Elem) {
-			let ah = try exprTo(pb, fb, an, aty)
-			let av = newLocal(fb, pt)
-			emit(fb, mir.Ins{..ins(mir.OExt, av, -1, -1, -1), Xs: []int{ah}, S: "ergo_ref_get"})
-			argLocals = argLocals.Append(av)
-		} else {
-			argLocals = argLocals.Append(try exprTo(pb, fb, an, pt))
-		}
+		argLocals = argLocals.Append(try handlesArg(pb, fb, at, fi, targs, i+1, syntax.Item(tr, ce.Args, i), ps[i+1]))
 	}
-	let toks = try tokenCaps(pb, at, fi)
+	let caps = try externRowCapArgs(pb, fb, at, fi, false)
 	let mut res = -1
 	if failset.Len() > 0 && isMut {
-		let wi = try ergoMutCallOp(pb, fb.pos, rt, hd, at, fi, targs, ps, result, failset, toks)
+		let mut capTypes = []int{}
+		for c in caps {
+			capTypes = capTypes.Append(fb.locals[c])
+		}
+		let wi = try ergoMutCallOp(pb, fb.pos, rt, hd, at, fi, targs, ps, result, failset, capTypes)
 		res = newLocal(fb, result)
-		let wxs = []int{h}.Concat(argLocals)
+		let wxs = []int{h}.Concat(argLocals).Concat(caps)
 		try fallibleCall(pb, fb, n, mir.Ins{..ins(mir.OCall, res, wi, -1, -1), Xs: wxs}, failset, fb.backs.Len())
 	} else {
 		let st = newLocal(fb, elem)
 		emit(fb, mir.Ins{..ins(mir.OExt, st, -1, -1, -1), Xs: []int{h}, S: "ergo_ref_get"})
-		let xs = []int{st}.Concat(argLocals).Concat(tokenArgs(fb, toks))
+		let xs = []int{st}.Concat(argLocals).Concat(caps)
 		let r = try funcRef(pb, at, fi, targs)
 		res = newLocal(fb, result)
 		if failset.Len() > 0 {
@@ -1184,6 +1216,159 @@ func handleErgoTypeMethod(pb mut Pb, fb mut Fb, n dense.ID[syntax.Node], ce synt
 	if result == mir.TUnit { unitLocal(fb) } else { res }
 }
 
+// handlesArg is the argument an of a call of the Ergo row function fi of
+// package at (at targs), passed as its parameter p of type pt. A handle
+// of an Ergo row type whose parameter is that type, or a slice of such
+// handles whose parameter is a slice of it, is opened to its body (each
+// element's, in order), as the receiver is: a read of the cell, as Go's
+// method reads another *FD's private fields. Only the package that
+// declares the row type opens it, and the opened body is a value: a
+// handle of another package's row type, or a parameter that takes the
+// body mut, is refused by name. Any other argument is passed as it is.
+func handlesArg(pb mut Pb, fb mut Fb, at int, fi int, targs []int, p int, an dense.ID[syntax.Node], pt int) int fails Refused {
+	let aty = try optType(pb, fb, an)
+	if aty < 0 || sameLayout(pb, pt, aty) {
+		return try exprTo(pb, fb, an, pt)
+	}
+	let isSlice = pb.tab.Types[aty].Kind == mir.KSlice
+	let ht = if isSlice { pb.tab.Types[aty].Elem } else { aty }
+	if !isErgoHandle(pb, ht) {
+		return try exprTo(pb, fb, an, pt)
+	}
+	let hd = try handlesDeclOf(pb, ht)
+	let body = pb.tab.Types[ht].Elem
+	let (isMut, inner) = try handlesParamMut(pb, at, fi, targs, p)
+	let want = if isMut { inner } else { pt }
+	let wantKind = pb.tab.Types[want].Kind
+	let opens = if isSlice { wantKind == mir.KSlice && sameLayout(pb, pb.tab.Types[want].Elem, body) } else { sameLayout(pb, want, body) }
+	if !opens {
+		return try exprTo(pb, fb, an, pt)
+	}
+	if isMut {
+		return refuse("handle: \(pb.paths[at]) takes the body of \(pb.paths[hd.ergoAt]).\(hd.ergoName) mut; an opened handle's body is a value")
+	}
+	if hd.ergoAt != at {
+		return refuse("handle: \(pb.paths[at]) opens a handle of \(pb.paths[hd.ergoAt]).\(hd.ergoName), the row type of another package")
+	}
+	let h = try exprTo(pb, fb, an, aty)
+	if isSlice { try handlesOpenEach(pb, fb, h, pt) } else { handlesOpen(fb, h, pt) }
+}
+
+// handlesDeclOf is the declaration of the Ergo-bodied handle type ht.
+func handlesDeclOf(pb mut Pb, ht int) handleDecl fails Refused {
+	match pb.handles.Get(pb.tab.Types[ht].Name) {
+	case option.Some as hd:
+		hd.Value
+	case option.None:
+		fail refuse("handle: \(pb.tab.Types[ht].Name) has no declaration")
+	}
+}
+
+// handlesParamMut is whether parameter p of the function fi of package at
+// takes its value mut, and then the type it points to (at targs).
+func handlesParamMut(pb mut Pb, at int, fi int, targs []int, p int) (bool, int) fails Refused {
+	let d = try typedAt(pb, at)
+	let ops = store.OperandsOf(d.S, d.K.Fns[fi].Sig)
+	if p >= ops.Len() || store.KindOfType(d.S, ops[p]) != store.KPointer {
+		return (false, -1)
+	}
+	(true, try typeIn(pb, at, store.OperandsOf(d.S, ops[p])[0], targs))
+}
+
+// handlesOpen is the body of type bt the handle h holds, read from its cell.
+func handlesOpen(fb mut Fb, h int, bt int) int {
+	let b = newLocal(fb, bt)
+	emit(fb, mir.Ins{..ins(mir.OExt, b, -1, -1, -1), Xs: []int{h}, S: "ergo_ref_get"})
+	b
+}
+
+// handlesOpenEach is a new slice of type st holding the body of each
+// handle of the slice v, in order.
+func handlesOpenEach(pb mut Pb, fb mut Fb, v int, st int) int fails Refused {
+	let et = pb.tab.Types[fb.locals[v]].Elem
+	let count = newLocal(fb, mir.TInt)
+	emit(fb, ins(mir.OLen, count, v, -1, -1))
+	let out = try zeroOf(pb, fb, st)
+	let top = newLabel(fb)
+	let body = newLabel(fb)
+	let end = newLabel(fb)
+	let i = constInt(fb, mir.TInt, 0)
+	let one = constInt(fb, mir.TInt, 1)
+	label(fb, top)
+	emit(fb, ins(mir.OBranch, -1, cmpTo(fb, i, count, mir.BLt), body, end))
+	label(fb, body)
+	let h = newLocal(fb, et)
+	emit(fb, ins(mir.OIndex, h, v, i, -1))
+	let b = handlesOpen(fb, h, pb.tab.Types[st].Elem)
+	let d = newLocal(fb, st)
+	emit(fb, ins(mir.OAppend, d, out, b, -1))
+	emit(fb, ins(mir.OMove, out, d, -1, -1))
+	emit(fb, ins(mir.OBin, i, i, one, mir.BAdd))
+	jump(fb, top)
+	label(fb, end)
+	out
+}
+
+// handlesOpenStd is the std package ext of the law below: a Cell whose
+// body has one field, or a field and an arm of two variants (armed), and
+// whose methods take another Cell, a slice of them, ext2's Other or a
+// Cell's body mut.
+func handlesOpenStd(armed bool) string {
+	let head = "import ext2\n\nextern go example.com/ext.Cell type Cell {\n\truntimeOnly(),\n\tSet(s string),\n\tRead(o Cell) string,\n\tReadAll(os []Cell) string,\n\tReadOther(o ext2.Other) string,\n\tBump(o Cell),\n}\n\nextern go example.com/ext.New func New(s string, t bool) Cell\n\n"
+	let body = if armed {
+		"type cellArm = plain{} | tagged{N int}\n\ntype cell { s string, arm cellArm }\n\nfunc newCell(s string, t bool) cell {\n\tif t {\n\t\treturn cell{s: s, arm: tagged{N: s.Len()}}\n\t}\n\tcell{s: s, arm: plain{}}\n}\n\nfunc cellText(c cell) string {\n\tmatch c.arm {\n\tcase plain:\n\t\t\"p\" + c.s\n\tcase tagged:\n\t\t\"t\" + c.s\n\t}\n}\n\n"
+	} else {
+		"type cell { s string }\n\nfunc newCell(s string, t bool) cell { cell{s: s} }\n\nfunc cellText(c cell) string { c.s }\n\n"
+	}
+	let methods = "func set(c mut cell, s string) { c.s = s }\n\nfunc read(c cell, o cell) string { cellText(c) + \":\" + cellText(o) }\n\nfunc readAll(c cell, os []cell) string {\n\tlet mut out = cellText(c)\n\tfor o in os {\n\t\tout = out + \",\" + cellText(o)\n\t}\n\tout\n}\n\nfunc readOther(c cell, o ext2.Body) string { o.S }\n\nfunc bump(c cell, o mut cell) { o.s = o.s + \"!\" }\n"
+	head + body + methods
+}
+
+// handlesOpenStd2 is the std package ext2: an Other whose body type Body
+// is exported, so ext can name it.
+let handlesOpenStd2 = "extern go example.com/ext2.Other type Other {\n\truntimeOnly(),\n\tGet() string,\n}\n\nextern go example.com/ext2.NewOther func NewOther(s string) Other\n\ntype Body { S string }\n\nfunc newOther(s string) Body { Body{S: s} }\n\nfunc get(b Body) string { b.S }\n"
+
+let handlesOpenRows = "example.com/ext.Cell\text\tcell\nexample.com/ext.New\text\tnewCell\nexample.com/ext2.Other\text2\tBody\nexample.com/ext2.NewOther\text2\tnewOther\n"
+
+// HandleOfItsOwnRowTypeOpensToItsBody: a method of an Ergo-bodied handle
+// whose row function takes another handle of its own package's row type
+// (a parameter), or a slice of them (each element), reads the body that
+// handle's cell holds at the call, after a Set on it, as Go's method reads
+// another *FD's fields; the receiver too. The body has one field or a
+// field and an arm of two variants (armed). A handle of another package's
+// row type (ext2's Other, whose Body ext can name) and a parameter that
+// takes the body mut are refused by name.
+law HandleOfItsOwnRowTypeOpensToItsBody(xs []uint8, armed bool, use uint8) {
+	let mut vals = []string{}
+	let mut tags = []bool{}
+	for i in 0..3 {
+		let x = if i < xs.Len() { int(xs[i]) } else { i * 7 }
+		vals = vals.Append("\(i)-\(x)")
+		tags = tags.Append(x%2 == 1)
+	}
+	let text = func(v string, t bool) string { if !armed { v } else if t { "t" + v } else { "p" + v } }
+	let u = int(use) % 4
+	let mkC = "let c = ext.New(\"\(vals[2])\", \(tags[2]))\n\t"
+	let calls = []string{"a.Read(b)", mkC + "a.ReadAll([]ext.Cell{c, b, a})", "a.ReadOther(ext2.NewOther(\"o\"))", "a.Bump(b)\n\t\"\""}
+	let imports = if u == 2 { "import ext\nimport ext2\n\n" } else { "import ext\n\n" }
+	let src = imports + "func Main(argc int) string {\n\tlet a = ext.New(\"\(vals[0])\", \(tags[0]))\n\tlet b = ext.New(\"\(vals[1])\", \(tags[1]))\n\tb.Set(\"\(vals[1])+\")\n\t" + calls[u] + "\n}\n"
+	let got = handlesPackagesRun([]string{"ext", "ext2"}, []string{handlesOpenStd(armed), handlesOpenStd2}, handlesOpenRows, src)
+	let ta = text(vals[0], tags[0])
+	let tb = text(vals[1]+"+", tags[1])
+	let tc = text(vals[2], tags[2])
+	let want = if u == 0 {
+		ta + ":" + tb
+	} else if u == 1 {
+		ta + "," + tc + "," + tb + "," + ta
+	} else if u == 2 {
+		"refused: handle: ext opens a handle of ext2.Body, the row type of another package"
+	} else {
+		"refused: handle: ext takes the body of ext.cell mut; an opened handle's body is a value"
+	}
+	assert got == want
+	true
+}
+
 let ergoTypeStd = "extern go example.com/ext.Box type Box {\n\truntimeOnly(),\n\tAdd(s string),\n\tGet() string,\n\tClone() Box,\n}\n\nextern go example.com/ext.NewBox func New() Box\n\ntype box { s string }\n\nfunc newBox() box { box{s: \"\"} }\n\nfunc add(b mut box, s string) { b.s = b.s + s }\n\nfunc get(b box) string { b.s }\n\nfunc clone(b box) box { box{s: b.s} }\n"
 
 let ergoTypeRows = "example.com/ext.Box\text\tbox\nexample.com/ext.NewBox\text\tnewBox\n"
@@ -1193,13 +1378,20 @@ func ergoTypeRun(src string) string { handlesTypeRun(ergoTypeStd, ergoTypeRows, 
 // handlesTypeRun lowers src with fromcheck over the ext package std and
 // the ext rows, and runs Main(1) on the interpreter: its string, or what
 // stopped it.
-func handlesTypeRun(std string, rowsText string, src string) string {
+func handlesTypeRun(std string, rowsText string, src string) string { handlesPackagesRun([]string{"ext"}, []string{std}, rowsText, src) }
+
+// handlesPackagesRun is handlesTypeRun over the std packages names, the
+// i-th of source stds[i].
+func handlesPackagesRun(names []string, stds []string, rowsText string, src string) string {
 	let mem = fstest.NewMemory()
-	for d in []string{"/std/ext", "/m"} {
-		mem.MkdirAll(d) catch { case fs.Denied | fs.Failed: return "" }
+	let mut paths = []string{"/m/ergo.mod", "/m/p.ergo"}
+	let mut texts = []string{"module m\n", src}
+	mem.MkdirAll("/m") catch { case fs.Denied | fs.Failed: return "" }
+	for i, name in names {
+		mem.MkdirAll("/std/" + name) catch { case fs.Denied | fs.Failed: return "" }
+		paths = paths.Append("/std/" + name + "/" + name + ".ergo")
+		texts = texts.Append(stds[i])
 	}
-	let paths = []string{"/std/ext/ext.ergo", "/m/ergo.mod", "/m/p.ergo"}
-	let texts = []string{std, "module m\n", src}
 	for i, path in paths {
 		mem.WriteFile(path, texts[i]) catch { case fs.NotFound | fs.Denied | fs.Failed: return "" }
 	}
@@ -1251,6 +1443,20 @@ law ErgoHandleMethodWrapsCrossTypeReturn() {
 law ErgoTypeRowLowersWithAliasAndClone() {
 	let src = "import ext\n\nfunc feed(x ext.Box, s string) {\n\tx.Add(s)\n}\n\nfunc Main(argc int) string {\n\tlet h = ext.New()\n\th.Add(\"a\")\n\tfeed(h, \"b\")\n\tlet k = h.Clone()\n\th.Add(\"c\")\n\tk.Add(\"d\")\n\th.Get() + \"|\" + k.Get()\n}\n"
 	ergoTypeRun(src) == "abc|abd"
+}
+
+// handlesOwnFnStd is ergoTypeStd with functions on Box itself (not on
+// its Ergo state box) that call each other in the method form.
+let handlesOwnFnStd = ergoTypeStd + "\nfunc twice(b Box, s string) string {\n\tb.Add(s)\n\tb.Add(s)\n\tb.Get()\n}\n\nfunc Twice(b Box, s string) string { b.twice(s) }\n"
+
+// FunctionOnAnExternTypeIsCalledInTheMethodForm: a function whose first
+// parameter is an Ergo-bodied extern type, called on a value of it in the
+// method form (b.twice(s)), runs as the Ergo function it is, on the same
+// handle, as Go runs it; it is no operation of the type's rows.
+law FunctionOnAnExternTypeIsCalledInTheMethodForm(k int) {
+	let n = strconv.Itoa(k)
+	let src = "import ext\n\nfunc Main(argc int) string {\n\tlet h = ext.New()\n\th.Add(\"<\")\n\tlet got = ext.Twice(h, \"" + n + "\")\n\tgot + \"|\" + h.Get()\n}\n"
+	handlesTypeRun(handlesOwnFnStd, ergoTypeRows, src) == "<"+n+n+"|<"+n+n
 }
 
 // handleSlotsRows are the native.externs rows of a 0-type-parameter slots

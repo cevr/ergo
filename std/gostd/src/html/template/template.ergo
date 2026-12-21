@@ -4,7 +4,7 @@
 import option
 import go io
 import go io/fs
-import go template2 text/template
+import go text/template
 import go text/template/parse
 
 // ergo:go type CSS string
@@ -146,7 +146,7 @@ extern go html/template.Template.Execute func (t *Template) Execute(wr own io.Wr
 extern go html/template.Template.ExecuteTemplate func (t *Template) ExecuteTemplate(wr own io.Writer, name string, data go.Any) fails go.Error needs go.Foreign
 
 // ergo:go func (*Template).Funcs(funcMap FuncMap) *Template
-extern go html/template.Template.Funcs func (t *Template) Funcs(funcMap template2.FuncMap) option.Option[go.Ref[Template]] needs go.Foreign
+extern go html/template.Template.Funcs func (t *Template) Funcs(funcMap template.FuncMap) option.Option[go.Ref[Template]] needs go.Foreign
 
 // ergo:go func (*Template).Lookup(name string) *Template
 extern go html/template.Template.Lookup func (t *Template) Lookup(name string) option.Option[go.Ref[Template]] needs go.Foreign

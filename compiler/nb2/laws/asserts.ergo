@@ -158,14 +158,14 @@ func RunAsserts(loaded Loaded, opts Options) AssertSummary needs fs.Files | fs.W
 	for t in loaded.Targets {
 		targetSet = targetSet.Put(t, true)
 	}
-	let rx = lawsCompileFilter(opts.Filter)
+	let sel = lawsSelect(opts)
 	let mut selected = []assertCandidate{}
 	for dep in loaded.Program.Loaded {
 		if targetSet.Get(dep.Path) == option.None {
 			continue
 		}
 		for c in selectTests(dep, dep.Path) {
-			if !lawsMatchesFilter(rx, c.name, c.name) {
+			if !sel.lawsKeeps(c.name, c.name) {
 				continue
 			}
 			selected = selected.Append(c)

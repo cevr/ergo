@@ -125,8 +125,13 @@ func call(pb mut Pb, fb mut Fb, n dense.ID[syntax.Node], ce syntax.CallExpr, wan
 	}
 	let np = ops.Len() - 3
 	let nblock = if trailing != option.None { 1 } else { 0 }
-	if np != argNodes.Len()+nblock {
-		return refuse("call: \(argNodes.Len() + nblock) arguments for \(np) parameters")
+	// The arguments as the checker bound them: a final CallSite the call
+	// leaves out is bound to the call's own site (callsSite), and a
+	// trailing block fills the parameter before it.
+	let sited = callsLeavesSite(try typedOf(pb, fb), ops, argNodes.Len()+nblock)
+	let bound = argNodes.Len() + nblock + (if sited { 1 } else { 0 })
+	if np != bound {
+		return refuse("call: \(bound) arguments for \(np) parameters")
 	}
 	let mut targs = []int{}
 	let mut inst = []dense.ID[store.TKey]{}
@@ -167,8 +172,11 @@ func call(pb mut Pb, fb mut Fb, n dense.ID[syntax.Node], ce syntax.CallExpr, wan
 	let mut args = try callArgs(pb, fb, argNodes, ops, sub) // touched for NB2-SPIKE: a mut argument is read at the call (callargs.ergo)
 	match trailing {
 	case option.Some as b:
-		args = args.Append(try closureOf(pb, fb, b.Value, b.Value, []dense.ID[syntax.Node]{}, ops[np-1], sub, false))
+		args = args.Append(try closureOf(pb, fb, b.Value, b.Value, []dense.ID[syntax.Node]{}, ops[if sited { np - 2 } else { np - 1 }], sub, false))
 	case option.None:
+	}
+	if sited {
+		args = args.Append(try callsSite(pb, fb, n, try typeIn(pb, fb.pkg, ops[np-1], sub)))
 	}
 	args = args.Concat(try capArgs(pb, fb, ops[np+2], inst))
 	let rt = try typeIn(pb, fb.pkg, ops[np], sub)
@@ -181,7 +189,7 @@ func call(pb mut Pb, fb mut Fb, n dense.ID[syntax.Node], ce syntax.CallExpr, wan
 			return try seqExtern(pb, fb, pb.paths[pkg], extName, args, rt)
 		}
 	}
-	let r = if to.Callee.Builtin != "" { try builtinRef(pb, pkg, fi, targs) } else { try funcRef(pb, pkg, fi, targs) }
+	let r = if to.Callee.Builtin != "" { try builtinRef(pb, pkg, fi, targs) } else { try callRef(pb, pkg, fi, targs) }
 	let d = newLocal(fb, rt)
 	try fallibleCall(pb, fb, n, mir.Ins{..ins(mir.OCall, d, r, -1, -1), Xs: args}, failset, mark)
 	try unbundledResult(pb, fb, n, d, ops[np], sub)
@@ -232,16 +240,18 @@ func typeParamCount(d load.Typed, f expr.Fn) int {
 
 // instanceKey is the key of function fn of the package at path
 // instantiated at targs: by its type arguments' layouts (mir.LayoutKey),
-// so two newtypes of one layout share one instance, except for
-// fails/needs row parameters, whose type identity governs
-// failure tags and capability names. sig keys the instance's instantiated
+// so two newtypes of one layout share one instance, except for the
+// parameters exact marks (sigExact): fails/needs row parameters, whose
+// type identity governs failure tags and capability names, and
+// parameters whose constraint has methods, whose type identity chooses
+// the method a body calls on them. sig keys the instance's instantiated
 // signature up to layout too, so a shared body's parameters and result
 // share a layout with every caller's own types (a handle result names its
 // element's key, not its layout).
-func instanceKey(tab mir.Table, path string, fn int, targs []int, rows []bool, sig string) string {
+func instanceKey(tab mir.Table, path string, fn int, targs []int, exact []bool, sig string) string {
 	let mut ks = []string{}
 	for i, t in targs {
-		if i < rows.Len() && rows[i] {
+		if i < exact.Len() && exact[i] {
 			ks = ks.Append(tab.Types[t].Key)
 			continue
 		}
@@ -358,6 +368,48 @@ law RowArgInstancesKeepTypeIdentity() {
 	}
 }
 
+// LayoutEqualTypeArgumentsKeepTheirOwnConstraintMethods: two records of
+// one layout, each with its own Tag, called through tagOf[E Tagger] give
+// each its own Tag whichever is called (and lowered) first, from two
+// instances of tagOf (emit.archOf over Amd64Asm and Arm64Asm stamped one
+// assembler's arch on the other's object); sizeOf[T], whose constraint
+// has no method, keeps one instance for both.
+law LayoutEqualTypeArgumentsKeepTheirOwnConstraintMethods() {
+	ownMethodsRun("let a = tagOf(A{n: argc})\n\tlet b = tagOf(B{n: argc})") && ownMethodsRun("let b = tagOf(B{n: argc})\n\tlet a = tagOf(A{n: argc})")
+}
+
+// ownMethodsRun is whether the program whose Main begins with calls (a
+// and b, tagOf at A and at B in some order) gives A's Tag and B's, from
+// two instances of tagOf and one of sizeOf.
+func ownMethodsRun(calls string) bool {
+	let src = "type Tagger {\n\tTag() int,\n}\n\ntype A {\n\tn int,\n} implements Tagger\n\ntype B {\n\tn int,\n} implements Tagger\n\nfunc Tag(_ A) int { 1 }\n\nfunc Tag(_ B) int { 2 }\n\nfunc tagOf[E Tagger](e E) int { e.Tag() }\n\nfunc sizeOf[T](_ T) int { 7 }\n\nfunc Main(argc int) int {\n\t" + calls + "\n\ta*10 + b + sizeOf(A{n: argc}) + sizeOf(B{n: argc})\n}\n"
+	let mem = fstest.NewMemory()
+	mem.MkdirAll("/m") catch { case fs.Denied | fs.Failed: return false }
+	mem.WriteFile("/m/ergo.mod", "module m\n") catch { case fs.NotFound | fs.Denied | fs.Failed: return false }
+	mem.WriteFile("/m/p.ergo", src) catch { case fs.NotFound | fs.Denied | fs.Failed: return false }
+	with context { fs.Files: mem, modcheck.Expander: modcheck.NoDerives } {
+		let st = driver.Discover("/m", []string{"."}) catch { case driver.DiscoverError | driver.ParseError | fs.NotFound | fs.Denied | fs.Failed: return false }
+		let (r, p) = modcheck.CheckLoaded(st, "/m", "", false, []string{}, 1) catch { case driver.CycleError | fs.NotFound | fs.Denied | fs.Failed: return false }
+		if !r.Checked {
+			return false
+		}
+		let prog = Program(p, "m", "Main", []nativert.Row{}) catch { case Refused: return false }
+		let mut tags = 0
+		let mut sizes = 0
+		for f in prog.Funcs {
+			if f.Name == "m.tagOf" {
+				tags = tags + 1
+			}
+			if f.Name == "m.sizeOf" {
+				sizes = sizes + 1
+			}
+		}
+		let mut m = interp.New(prog, 1000000)
+		let res = interp.Run(&m, []interp.V{interp.IntV(1)})
+		res.Kind == interp.RValue && res.V.N == 26 && tags == 2 && sizes == 1
+	}
+}
+
 // instanceOf is the declaration (its package's path and its name) and the
 // type arguments of t, an instance of a generic type (of the package at
 // or an import) or a type of an import.
@@ -456,6 +508,9 @@ func unresolvedCall(pb mut Pb, fb mut Fb, n dense.ID[syntax.Node], ce syntax.Cal
 		if name == "len" && nargs == 1 {
 			return try lenOf(pb, fb, syntax.Item(tr, ce.Args, 0))
 		}
+		if name == "hash" && nargs == 1 {
+			return try builtinsHash(pb, fb, syntax.Item(tr, ce.Args, 0))
+		}
 		if name == "encode" && (try inEncodeWrapper(pb, fb)) {
 			// The builtin call in the body of a codec wrapper: the type's
 			// wire events (codec.ergo).
@@ -491,6 +546,11 @@ func unresolvedCall(pb mut Pb, fb mut Fb, n dense.ID[syntax.Node], ce syntax.Cal
 				return try coerce(pb, fb, x, to)
 			}
 			return x
+		}
+		if name == "Text" && nargs == 1 && expr.CinteropCallee((try typedOf(pb, fb)).K, fb.file, ce.Fun) == "Text" {
+			let w = mir.Int(&pb.tab, 8, false)
+			let p = try lowerExpr(pb, fb, syntax.Item(tr, ce.Args, 0), w)
+			return try externCText(pb, fb, if fb.locals[p] != w { try coerce(pb, fb, p, w) } else { p })
 		}
 		let rt = try optType(pb, fb, se.X)
 		if rt >= 0 && rt == defectView(pb) {
@@ -557,6 +617,11 @@ func unresolvedCall(pb mut Pb, fb mut Fb, n dense.ID[syntax.Node], ce syntax.Cal
 			// The builtin call in the body of a codec wrapper, which the
 			// checker leaves untyped: the type's wire read (codec.ergo).
 			return try builtinDecode(pb, fb, n, ce)
+		}
+		if syntax.KindOf(tr, ix.X) == syntax.KIdent && try text(pb, fb, ix.X) == "embedded" && (try assetsBareEmbedded(pb, fb, n)) {
+			// The bare builtin embedded[T](pattern): the file's content
+			// the checker read (assets.ergo), never its path converted.
+			return try embedded(pb, fb, n, ce)
 		}
 		if syntax.KindOf(tr, ix.X) == syntax.KIdent && try text(pb, fb, ix.X) == "MakeSlice" {
 			return try makeSliceCall(pb, fb, n, ce, ix)
@@ -812,7 +877,10 @@ func inferInst(pb mut Pb, fb mut Fb, n dense.ID[syntax.Node], ops []dense.ID[sto
 	case option.Some as b:
 		match try checkedType(pb, fb, b.Value) {
 		case option.Some as t:
-			unifyParams(s, ops[np-1], t.Value, &binds, &set)
+			// The block fills the parameter before a CallSite the call
+			// leaves out (types.md, Call sites 4).
+			let bi = if callsLeavesSite(try typedOf(pb, fb), ops, argNodes.Len()+1) { np - 2 } else { np - 1 }
+			unifyParams(s, ops[bi], t.Value, &binds, &set)
 		case option.None:
 		}
 	case option.None:
@@ -994,7 +1062,40 @@ func blockNeeds(pb mut Pb, fb mut Fb, block dense.ID[syntax.Node]) []dense.ID[st
 				let sg = (try typedOf(pb, fb)).T.Calls[ix-1].Callee.Sig
 				if store.KindOfType(s, sg) == store.KSig {
 					let ops = store.OperandsOf(s, sg)
-					found = found.Concat(capMembers(s, ops[ops.Len()-1]))
+					for m in capMembers(s, ops[ops.Len()-1]) {
+						if store.KindOfType(s, m) != store.KParam {
+							found = found.Append(m)
+							continue
+						}
+						// The callee's row variable Param(i) is the callee's index:
+						// the call's recorded instance names what it stands for in
+						// the block's frame (the caller's own row variable, or
+						// capabilities). A call of a trailing block of its own records
+						// none (inferInst): its row is its block's, which this walk
+						// reads too. Any other is refused, never dropped.
+						let ii = dense.SideOf((try sidesFb(pb, fb)).instAt, try pnode(pb, fb, x))
+						if ii == 0 {
+							match syntax.ViewOf(tr, x) {
+							case syntax.CallExpr as ce:
+								if dense.Unpack(ce.Trailing) != option.None {
+									continue
+								}
+							case _:
+							}
+							return refuse("capability: a call in a trailing block needs row variable \(store.ArgOf(s, m)) of a callee with no recorded instance")
+						}
+						let args = (try typedOf(pb, fb)).T.Insts[ii-1].Args
+						if store.ArgOf(s, m) >= args.Len() {
+							return refuse("capability: a call in a trailing block binds no row variable \(store.ArgOf(s, m))")
+						}
+						let a = args[store.ArgOf(s, m)]
+						let parts = if store.KindOfType(s, a) == store.KRow { capMembers(s, a) } else { []dense.ID[store.TKey]{a} }
+						for p in parts {
+							if store.KindOfType(s, p) != store.KWiredNeeds && !slices.Contains(out, p) {
+								out = out.Append(p)
+							}
+						}
+					}
 				}
 			}
 			for t in found {
@@ -1089,4 +1190,124 @@ func constText(pb mut Pb, fb mut Fb, r int) option.Option[string] {
 func dynamicUnreachable(pb mut Pb, fb mut Fb, r int, at string, head string) fails Refused {
 	emit(fb, mir.Ins{..ins(mir.OExt, -1, -1, -1, -1), Xs: []int{r, constStr(pb, fb, at)}, S: "ergo_unreachable"})
 	emit(fb, ins(mir.ODefect, -1, strIndex(pb, head), -1, -1))
+}
+
+// ACallLeavingItsSiteOutPassesItsOwn: a call of a function whose last
+// parameter is the prelude's CallSite, written with k (drawn, 0 to 4)
+// arguments before it, directly, through a function value and with a
+// trailing block, lowers with the arguments the checker bound to its
+// parameters, the site last (types.md, Call sites 2 and 4): each callee
+// prints the arguments it got and the site's File, Line, Column and Id,
+// which are the file and position where the call starts and its rank
+// among the call starts of the package, from 1 (Call sites 6), and
+// whether its Pkg counts from 1. 2026-12-20: call and callSig counted
+// only the written arguments, so ui.Text(f, "ab") was refused "call: 2
+// arguments for 3 parameters" (cells/host, four laws).
+law ACallLeavingItsSiteOutPassesItsOwn(seed int) {
+	let k = (seed%5 + 5) % 5
+	let pad = (seed/5%4 + 4) % 4
+	let prelude = "type CallSite { File string, Line int, Column int, Pkg int, Id int }\n"
+	let mut params = ""
+	let mut shown = ""
+	let mut written = []string{}
+	let mut got = ""
+	for i in 0..k {
+		params = params + "a\(i) int, "
+		shown = shown + "\\(a\(i)),"
+		written = written.Append("argc*\(i + 2)+\(i)")
+		got = got + "\(i + 2 + i),"
+	}
+	let args = strings.Join(written, ", ")
+	let src = "func site(" + params + "at CallSite) string { \"" + shown + " \\(at.File) \\(at.Line) \\(at.Column) \\(at.Id) \\(at.Pkg > 0)\" }\n\nfunc blk(body func() int, at CallSite) string { \"\\(body()) \\(at.Line) \\(at.Column) \\(at.Id) \\(at.Pkg > 0)\" }\n\nfunc Main(argc int) string {\n\tlet g = site\n\tlet a = " + strings.Repeat(" ", pad) + "site(" + args + ")\n\tlet b = g(" + args + ")\n\tlet c = blk() { argc }\n\ta + \"|\" + b + \"|\" + c\n}\n"
+	// body() at line 3 starts the file's first call; site( the second.
+	closuresRunIn(src, prelude) == got+" p.ergo 7 \(10 + pad) 2 true|"+got+" p.ergo 8 10 3 true|1 9 10 4 true"
+}
+
+// callsLeavesSite is whether a call of n arguments (its receiver and a
+// trailing block counted) leaves out the final parameter of the signature
+// ops when its declared type is the prelude's CallSite: the checker then
+// binds that parameter to the call's own site (types.md, Call sites 2 and
+// 4; compiler/check/expr, dropsSite).
+func callsLeavesSite(d load.Typed, ops []dense.ID[store.TKey], n int) bool {
+	let np = ops.Len() - 3
+	np > 0 && n == np-1 && closuresIsCallSite(d, ops[np-1])
+}
+
+// callsSite is the CallSite (of the record type t) the call n passes for
+// the final parameter it leaves out (types.md, Call sites 1 and 6): the
+// file and the 1-based line and byte column where n starts; Pkg, the
+// number of n's package among the program's packages ordered by last
+// path element, then path; and Id, the number of n's position among the
+// positions of its package where a call starts, ordered by file name,
+// then offset. Both count from 1, and two calls at one position share
+// them, as the Go route numbers them (internal/stage0/lower, siteid.go).
+func callsSite(pb mut Pb, fb mut Fb, n dense.ID[syntax.Node], t int) int fails Refused {
+	if pb.tab.Types[t].Kind != mir.KRecord {
+		return refuse("call: a CallSite of kind \(pb.tab.Types[t].Kind)")
+	}
+	let d = try typedOf(pb, fb)
+	let file = d.K.Files[fb.file].Name
+	let p = try parsedOf(pb, fb)
+	let at = syntax.NodePos(p, n)
+	let key = pb.paths[fb.pkg] + "/" + file
+	let lines = match pb.lines.Get(key) {
+	case option.Some as l:
+		l.Value
+	case option.None:
+		let l = syntax.LinesOf(syntax.SourceOf(p))
+		pb.lines = pb.lines.Put(key, l)
+		l
+	}
+	let pos = syntax.PositionOf(lines, at)
+	let path = pb.paths[fb.pkg]
+	let mut pkg = 1
+	for q in pb.paths {
+		if callsPkgBefore(q, path) {
+			pkg = pkg + 1
+		}
+	}
+	let mut id = 0
+	for i, f in d.K.Files {
+		if f.Name < file || f.Name == file && i < fb.file {
+			id = id + callsStarts(d.K.Parsed[i], -1)
+		}
+	}
+	id = id + callsStarts(p, at) + 1
+	let mut vals = []int{-1, -1, -1, -1, -1}
+	vals[try fieldIndex(pb, fb, t, "File")] = constStr(pb, fb, file)
+	vals[try fieldIndex(pb, fb, t, "Line")] = constInt(fb, mir.TInt, pos.Line)
+	vals[try fieldIndex(pb, fb, t, "Column")] = constInt(fb, mir.TInt, pos.Column)
+	vals[try fieldIndex(pb, fb, t, "Pkg")] = constInt(fb, mir.TInt, pkg)
+	vals[try fieldIndex(pb, fb, t, "Id")] = constInt(fb, mir.TInt, id)
+	let r = newLocal(fb, t)
+	emit(fb, mir.Ins{..ins(mir.ORec, r, -1, -1, -1), Xs: vals})
+	r
+}
+
+// callsPkgBefore is whether the package at path a is numbered before the
+// one at b (callsSite): by last path element, then path.
+func callsPkgBefore(a string, b string) bool {
+	let ea = a[strings.LastIndex(a, "/")+1 : a.Len()]
+	let eb = b[strings.LastIndex(b, "/")+1 : b.Len()]
+	ea < eb || ea == eb && a < b
+}
+
+// callsStarts is how many distinct offsets before 'before' a call starts
+// at in the file p; every one when before is negative.
+func callsStarts(p syntax.Parsed, before int) int {
+	let tr = p.Tree
+	let mut seen = Map[int, bool]{}
+	let mut k = 0
+	for i in 0..dense.Index(syntax.Root(tr))+1 {
+		let x = syntax.NodeAt(tr, i)
+		if syntax.KindOf(tr, x) != syntax.KCallExpr {
+			continue
+		}
+		let o = syntax.NodePos(p, x)
+		if (before < 0 || o < before) && seen.Get(o) == option.None {
+			seen = seen.Put(o, true)
+			k = k + 1
+		}
+	}
+	k
 }

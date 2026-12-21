@@ -121,11 +121,9 @@ func compileMachineValue(prog mut Program, ctx mut CompileUnitCtx, fb mut FnBuil
 	if int(u) >= prog.Types.Kind.Len() || prog.Types.Kind[int(u)] != KindRecord {
 		return false
 	}
-	let p = prog.FileParsed[int(pkg)][md.File]
-	let members = syntax.MachineTypeOf(p.Tree, md.Spec).Members
 	let start = int(prog.Types.Aux[int(u)])
 	let cnt = int(prog.Types.Count[int(u)])
-	let why = machineRefusal(*prog, *ctx, pkg, name, p, members, u)
+	let why = machineFileWhy(*prog, *ctx, pkg, name, md, u)
 	if why != "" {
 		let cIdx = AddConst(prog, AllocStrVal(&prog.Arena, TypeString, why))
 		EmitOp(prog, OpSkip, uint8(0), cIdx, uint32(0), uint32(0), fb.File, id)
@@ -135,12 +133,12 @@ func compileMachineValue(prog mut Program, ctx mut CompileUnitCtx, fb mut FnBuil
 	for i in 0..cnt {
 		let field = prog.Types.FieldName[start+i]
 		let ft = prog.Types.FieldType[start+i]
-		match machineClause(p, members, machineClauseName(field)) {
+		match machineFileClause(*prog, pkg, md, machineClauseName(field)) {
 		case option.Some{Value: v}:
 			if field == "Initial" {
-				compileMachineInitial(prog, ctx, fb, pkg, uint32(md.File), p, v, ft)
+				compileMachineInitial(prog, ctx, fb, pkg, uint32(md.File), md, v, ft)
 			} else {
-				let fnIdx = machineClauseFn(*prog, pkg, p, v)
+				let fnIdx = machineFileFn(*prog, pkg, md, v)
 				if field == "Start" && prog.Fns[fnIdx].ParamCount > uint32(1) {
 					compileMachineSynth(prog, ctx, fb, ft, id, synthStartTuple, uint32(fnIdx), "")
 				} else if field == "Work" {
@@ -165,10 +163,44 @@ func machineClauseName(field string) string {
 	if field == "Start" { "initial" } else { strings.ToLower(field) }
 }
 
+// compileMachineValue reads its declaration's file only through
+// machineFileWhy, machineFileClause, machineFileFn and machineFileName: each
+// reads the file where it lies in the Program and changes no Program, so it
+// is read in place, never copied (compileMachineValue changes prog, so a
+// let of the file there copied its whole tree at each machine value
+// compiled). parsedAt does not serve them: it reads ctx's own package, and
+// a machine's declaration may be in another.
+
+// machineFileWhy is machineRefusal of the machine md of package pkg.
+func machineFileWhy(prog Program, ctx CompileUnitCtx, pkg uint32, name string, md machineDecl, u uint32) string {
+	let p = prog.FileParsed[int(pkg)][md.File]
+	machineRefusal(prog, ctx, pkg, name, p, syntax.MachineTypeOf(p.Tree, md.Spec).Members, u)
+}
+
+// machineFileClause is machineClause of the machine md of package pkg.
+func machineFileClause(prog Program, pkg uint32, md machineDecl, clause string) option.Option[dense.ID[syntax.Node]] {
+	let p = prog.FileParsed[int(pkg)][md.File]
+	machineClause(p, syntax.MachineTypeOf(p.Tree, md.Spec).Members, clause)
+}
+
+// machineFileFn is machineClauseFn of the clause v of the machine md of
+// package pkg.
+func machineFileFn(prog Program, pkg uint32, md machineDecl, v dense.ID[syntax.Node]) int {
+	machineClauseFn(prog, pkg, prog.FileParsed[int(pkg)][md.File], v)
+}
+
+// machineFileName is the name the clause v of the machine md of package
+// pkg gives.
+func machineFileName(prog Program, pkg uint32, md machineDecl, v dense.ID[syntax.Node]) string {
+	textOfNameNode(prog.FileParsed[int(pkg)][md.File], v)
+}
+
 // machineRefusal is why the evaluator does not build the value of the
 // machine declaration name (of package pkg, whose members are members) as
-// the record type u, "" when it builds it: an initial clause of another
-// package that is not a bare variant (the evaluator compiles a package's
+// the record type u, "" when it builds it: an initial clause of a generic
+// machine of another package that is not a bare variant (a non-generic
+// one is its package's global, machineinitRegister; a generic one's value
+// is built per instance, and the evaluator compiles a package's
 // expressions only in its own unit), and a clause that names no function
 // of the declaration's package (a function of another package, a
 // literal).
@@ -180,8 +212,8 @@ func machineRefusal(prog Program, ctx CompileUnitCtx, pkg uint32, name string, p
 		match machineClause(p, members, clause) {
 		case option.Some{Value: v}:
 			if field == "Initial" {
-				if pkg != ctx.PkgIdx && !importedBareVariant(prog, pkg, p, v) {
-					return "machine " + name + ": the evaluator does not build an initial clause of another package that is not a bare variant"
+				if pkg != ctx.PkgIdx && machineinitGlobal(prog, pkg, name) < 0 && !importedBareVariant(prog, pkg, p, v) {
+					return "machine " + name + ": the evaluator does not build the initial clause of a generic machine of another package that is not a bare variant"
 				}
 			} else if machineClauseFn(prog, pkg, p, v) < 0 {
 				return "machine " + name + ": the evaluator does not build a " + clause + " clause that names no function of the machine's package"
@@ -243,12 +275,19 @@ func afterIsEvery(prog Program, fnIdx uint32) bool {
 }
 
 // compileMachineInitial compiles the initial clause v (in file of package
-// pkg) as a value of the state type want. The checker types no node of a
-// machine declaration, so a clause of the package compiles in its own
-// file against want, and one of another package, a bare variant of no
-// fields (initial: Pending, the one form machineRefusal admits), is that
-// variant's record.
-func compileMachineInitial(prog mut Program, ctx mut CompileUnitCtx, fb mut FnBuilder, pkg uint32, file uint32, p syntax.Parsed, v dense.ID[syntax.Node], want uint32) {
+// pkg) as a value of the state type want. A non-generic machine's initial
+// value is its declaring package's global (machineinitRegister), computed
+// once there, whichever package reads it. A generic machine's clause of
+// the package compiles in its own file against want (the checker types no
+// node of a machine declaration), and one of another package, a bare
+// variant of no fields (the one form machineRefusal admits), is that
+// variant's record (md is the machine, v read in its file).
+func compileMachineInitial(prog mut Program, ctx mut CompileUnitCtx, fb mut FnBuilder, pkg uint32, file uint32, md machineDecl, v dense.ID[syntax.Node], want uint32) {
+	let gi = machineinitGlobalOf(*prog, pkg, md)
+	if gi >= 0 {
+		EmitOp(prog, OpLoadGlobal, uint8(0), uint32(gi), uint32(0), uint32(0), fb.File, v)
+		return
+	}
 	if pkg == ctx.PkgIdx {
 		let prev = fb.File
 		fb.File = file
@@ -256,7 +295,7 @@ func compileMachineInitial(prog mut Program, ctx mut CompileUnitCtx, fb mut FnBu
 		fb.File = prev
 		return
 	}
-	let nm = textOfNameNode(p, v)
+	let nm = machineFileName(*prog, pkg, md, v)
 	let t = LookupTypeByKey(prog.Types, LookupDeclKey(pkg, nm, []uint32{}))
 	EmitOp(prog, OpMakeRecord, uint8(0), instantiateWithWant(prog, pkg, nm, t, want), uint32(0), uint32(0), fb.File, v)
 }
@@ -434,18 +473,17 @@ let machineLawProgram = "type A {}\n\ntype B {}\n\ntype C {}\n\ntype D {}\n\ntyp
 // InputMachine whose start takes several inputs starts from the tuple's
 // elements and a work clause gives its machines.Work's Start (a function,
 // None as None), as stage 0 builds them (the same programs pass under
-// bin/ergo test); an initial of another package that is not a bare
-// variant, a machine of another package's types and step (the checker
-// records no conversion of it) and an every-timer after are refused by
-// name: the run ends as skipped with the refusal's reason.
+// bin/ergo test), as is an initial of another package that is not a bare
+// variant (computed in its declaring package); a machine of another
+// package's types and step (the checker records no conversion of it) and
+// an every-timer after are refused by name: the run ends as skipped with
+// the refusal's reason.
 // Mutants: eval-machine-refusal-builds-a-zero, eval-machine-work-keeps-the-work-record, eval-machine-start-passes-the-tuple, eval-machine-every-after-passes.
 law MachineFormsBuildOrRefuseAsStageZero(form uint8, n int) {
 	let k = if n < 0 { 0 - (n % 1000) } else { n % 1000 }
 	let f = int(form) % 5
 	let got = machineFormRun(f, k)
-	if f == 0 {
-		got == "skipped: machine M: the evaluator does not build an initial clause of another package that is not a bare variant"
-	} else if f == 1 {
+	if f == 1 {
 		got == "skipped: machine Borrowed: the checker recorded no conversion of its value to a Machine, so the evaluator does not build it"
 	} else if f == 3 {
 		got == (if k%2 == 0 { "passed: Some{Value: <func>}" } else { "passed: None" })

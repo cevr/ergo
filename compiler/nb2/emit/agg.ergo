@@ -510,12 +510,13 @@ func emitEqByHelper[E objfmt.Emitter](c mut Ctx, e mut E, a int, offA int, b int
 // short-circuits identical pointers (including NULL == NULL), treats a NULL
 // box as eTy's zero value, and compares held values through ensureEqFn.
 func ensureBoxEqFn(c mut Ctx, eTy int) uint32 fails NotEmitted {
+	let rec = recEnter(c)
 	let name = ".L.nb2.boxeq.t\(eTy)"
 	let prev = tdLookup(*c, name)
 	if prev >= 0 {
-		return uint32(prev)
+		return recFinishOnce(c, rec, makeActTypeKey(actBoxEq, c.P.Types, eTy), uint32(prev))
 	}
-	match c.arch {
+	let sym = match c.arch {
 	case objfmt.ArchX86_64:
 		let mut a = objfmt.NewAmd64Asm()
 		try ensureBoxEqFnIn(c, &a, eTy, name)
@@ -523,6 +524,7 @@ func ensureBoxEqFn(c mut Ctx, eTy int) uint32 fails NotEmitted {
 		let mut a = objfmt.NewArm64Asm()
 		try ensureBoxEqFnIn(c, &a, eTy, name)
 	}
+	recFinishOnce(c, rec, makeActTypeKey(actBoxEq, c.P.Types, eTy), sym)
 }
 
 // ensureBoxEqFnIn is ensureBoxEqFn's code, emitted through a (the assembler of c.arch).
@@ -627,12 +629,13 @@ func emitPtrEqField[E objfmt.Emitter](c mut Ctx, e mut E, fTy int, off int, boxe
 // routines: equal lengths, and each key of one held by the other with an
 // equal value, whatever the insertion order).
 func ensureEqFn(c mut Ctx, ty int) uint32 fails NotEmitted {
+	let rec = recEnter(c)
 	let name = ".L.nb2.eq.t\(ty)"
 	let prev = tdLookup(*c, name)
 	if prev >= 0 {
-		return uint32(prev)
+		return recFinishOnce(c, rec, makeActTypeKey(actEq, c.P.Types, ty), uint32(prev))
 	}
-	match c.arch {
+	let sym = match c.arch {
 	case objfmt.ArchX86_64:
 		let mut a = objfmt.NewAmd64Asm()
 		try ensureEqFnIn(c, &a, ty, name)
@@ -640,6 +643,7 @@ func ensureEqFn(c mut Ctx, ty int) uint32 fails NotEmitted {
 		let mut a = objfmt.NewArm64Asm()
 		try ensureEqFnIn(c, &a, ty, name)
 	}
+	recFinishOnce(c, rec, makeActTypeKey(actEq, c.P.Types, ty), sym)
 }
 
 // ensureEqFnIn is ensureEqFn's code, emitted through a (the assembler of c.arch).

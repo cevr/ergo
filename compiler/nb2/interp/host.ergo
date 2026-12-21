@@ -43,7 +43,7 @@ func isHostOp(name string) bool {
 	case "ergo_fs_read_file" | "ergo_fs_read_dir" | "ergo_fs_stat" | "ergo_fs_lstat" | "ergo_fs_confine" | "ergo_fs_confine_last" | "ergo_fs_write_file" | "ergo_fs_mkdir" | "ergo_fs_chmod" | "ergo_fs_rename" | "ergo_fs_link" | "ergo_fs_exchange" | "ergo_fs_clone" | "ergo_fs_remove" | "ergo_fs_open_bounded" | "ergo_io_eprint" | "ergo_os_args" | "ergo_os_has_env" | "ergo_os_getenv" | "ergo_os_env_entries" | "ergo_os_getcwd" | "ergo_os_getpid" | "ergo_os_num_cpu" | "ergo_os_executable" | "ergo_time_host_now" | "ergo_time_host_mono" | "ergo_rand_u64" | "ergo_rand_bytes" | "ergo_exec_run" | "ergo_exec_run_in":
 		true
 	case _:
-		isHostEntryOp(name) || isRootHostOp(name)
+		isHostEntryOp(name) || isRootHostOp(name) || hostfdIsOp(name) || hostsockIsOp(name) || hostrootIsOp(name)
 	}
 }
 
@@ -67,7 +67,7 @@ func isRootHostOp(name string) bool {
 	case "ergo_root_open" | "ergo_root_open_root" | "ergo_root_read_file" | "ergo_root_read_dir" | "ergo_root_stat":
 		true
 	case _:
-		false
+		strings.HasPrefix(name, "ergo_root_") && hostrootIsOp(name)
 	}
 }
 
@@ -92,7 +92,7 @@ func hostArgsFromStrings(xs []string) string {
 // 1), r a HostRoot (its rootKey); "" when none is written.
 func hostArgShape(name string) string {
 	match name {
-	case "ergo_fs_read_file" | "ergo_fs_read_dir" | "ergo_io_eprint" | "ergo_os_has_env" | "ergo_os_getenv" | "ergo_fs_stat" | "ergo_fs_lstat" | "ergo_fs_remove" | "ergo_exec_run" | "ergo_fs_lstat_entry" | "ergo_fs_ownership" | "ergo_fs_resolve" | "ergo_fs_readlink" | "ergo_root_open":
+	case "ergo_fs_read_file" | "ergo_fs_read_dir" | "ergo_io_eprint" | "ergo_os_has_env" | "ergo_os_getenv" | "ergo_fs_stat" | "ergo_fs_lstat" | "ergo_fs_remove" | "ergo_exec_run" | "ergo_fs_lstat_entry" | "ergo_fs_ownership" | "ergo_fs_resolve" | "ergo_fs_readlink" | "ergo_root_open" | "ergo_net_open_file":
 		"s"
 	case "ergo_fs_confine" | "ergo_fs_confine_last" | "ergo_fs_rename" | "ergo_fs_link" | "ergo_fs_exchange" | "ergo_fs_clone" | "ergo_exec_run_in" | "ergo_fs_symlink":
 		"ss"
@@ -102,14 +102,14 @@ func hostArgShape(name string) string {
 		"sn"
 	case "ergo_fs_dir_page":
 		"snn"
-	case "ergo_rand_bytes" | "ergo_fs_unlock":
+	case "ergo_rand_bytes" | "ergo_fs_unlock" | "ergo_net_close":
 		"n"
 	case "ergo_root_open_root" | "ergo_root_read_file" | "ergo_root_read_dir":
 		"rs"
 	case "ergo_root_stat":
 		"rsn"
 	case _:
-		""
+		if hostsockIsOp(name) { hostsockShape(name) } else { hostrootShape(name) }
 	}
 }
 
@@ -155,8 +155,10 @@ func hostValue(op HostOp) V {
 		V{..unit(), Xs: []V{IntV(op.Ints[0]), IntV(op.Ints[1]), IntV(op.Ints[2]), IntV(op.Ints[3]), IntV(op.Ints[4])}}
 	case "ergo_fs_confine" | "ergo_fs_confine_last":
 		V{..unit(), Xs: []V{V{..unit(), S: op.Str}, IntV(op.Ints[0])}}
-	case "ergo_fs_write_file" | "ergo_fs_mkdir" | "ergo_fs_chmod" | "ergo_fs_rename" | "ergo_fs_link" | "ergo_fs_exchange" | "ergo_fs_remove":
+	case "ergo_fs_write_file" | "ergo_fs_mkdir" | "ergo_fs_chmod" | "ergo_fs_rename" | "ergo_fs_link" | "ergo_fs_exchange" | "ergo_fs_remove" | "ergo_net_close":
 		IntV(op.Ints[0])
+	case "ergo_net_open_file":
+		V{..unit(), Xs: []V{IntV(op.Ints[0]), IntV(op.Ints[1]), IntV(op.Ints[2])}}
 	case "ergo_fs_clone":
 		V{..unit(), Xs: []V{IntV(op.Ints[0]), IntV(op.Ints[1])}}
 	case "ergo_fs_open_bounded":
@@ -178,7 +180,7 @@ func hostValue(op HostOp) V {
 	case "ergo_root_stat":
 		V{..unit(), Xs: []V{IntV(op.Ints[0]), IntV(op.Ints[1]), IntV(op.Ints[2]), V{..unit(), S: op.Str}}}
 	case _:
-		unit()
+		if hostsockIsOp(op.Op) { hostsockValue(op) } else if hostrootIsOp(op.Op) { hostrootValue(op) } else { unit() }
 	}
 }
 
@@ -214,8 +216,10 @@ func hostExtraValueRC(h mut rcHeap, op HostOp) rv {
 		rv{..rvZero(), xs: []rv{rvInt(op.Ints[0]), rvInt(op.Ints[1]), rvInt(op.Ints[2]), rvInt(op.Ints[3]), rvInt(op.Ints[4])}}
 	case "ergo_fs_confine" | "ergo_fs_confine_last":
 		rv{..rvZero(), xs: []rv{allocStr(h, op.Str), rvInt(op.Ints[0])}}
-	case "ergo_fs_write_file" | "ergo_fs_mkdir" | "ergo_fs_chmod" | "ergo_fs_rename" | "ergo_fs_link" | "ergo_fs_exchange" | "ergo_fs_remove":
+	case "ergo_fs_write_file" | "ergo_fs_mkdir" | "ergo_fs_chmod" | "ergo_fs_rename" | "ergo_fs_link" | "ergo_fs_exchange" | "ergo_fs_remove" | "ergo_net_close":
 		rvInt(op.Ints[0])
+	case "ergo_net_open_file":
+		rv{..rvZero(), xs: []rv{rvInt(op.Ints[0]), rvInt(op.Ints[1]), rvInt(op.Ints[2])}}
 	case "ergo_fs_clone":
 		rv{..rvZero(), xs: []rv{rvInt(op.Ints[0]), rvInt(op.Ints[1])}}
 	case "ergo_fs_open_bounded":
@@ -240,7 +244,7 @@ func hostExtraValueRC(h mut rcHeap, op HostOp) rv {
 		let root = if op.Ints[1] == 0 { rootCellRC(h, op.Ints[0], op.Str) } else { rvZero() }
 		rv{..rvZero(), xs: []rv{root, rvInt(op.Ints[1]), allocStr(h, op.Strs[0])}}
 	case _:
-		rvZero()
+		if hostsockIsOp(op.Op) { hostsockValueRC(h, op) } else if hostrootIsOp(op.Op) { hostrootValueRC(h, op) } else { rvZero() }
 	}
 }
 
@@ -252,17 +256,18 @@ func intsToRV(h mut rcHeap, xs []int) rv {
 	allocSlice(h, mir.TInt, ns, false)
 }
 
-// hostTake consumes and checks the next entry of m.Tape for (name, args).
+// hostTake takes the running fiber's next entry of m.Tape for (name,
+// args) (hosttapeTake).
 func hostTake(m mut Machine, name string, args []V) HostOp fails Defect {
-	let atText = hostArgsText(name, args)
-	if (*m).tapeAt >= (*m).Tape.Len() {
-		return Defect{hostMissing + name + " " + atText}
-	}
-	let idx = (*m).tapeAt
-	let entry = (*m).Tape[idx]
-	(*m).tapeAt = idx + 1
-	if entry.Op != name || entry.Args != atText {
-		return Defect{"panic: nb2 interp: host tape mismatch at \(idx): got \(name)(\(atText)), tape has \(entry.Op)(\(entry.Args))"}
+	let path = (*m).fiberNames.hosttapeRunning()
+	// A call the tape does not hold is the interpreter's disagreement,
+	// never the program's defect: no task contains it (as fiberUnmodelled).
+	let entry = m.tapeCur.hosttapeTake((*m).Tape, path, name, hostArgsText(name, args)) catch {
+	case Defect as d:
+		if (*m).refused.Kind == rNone {
+			(*m).refused = defect(d.Msg)
+		}
+		return d
 	}
 	if entry.Op == "ergo_io_eprint" {
 		(*m).Err.WriteString(entry.Str)
@@ -285,13 +290,81 @@ func hostPanics(entry HostOp) bool {
 
 // hostState is what RunHost holds across host operations: the clock's
 // start, the HostRoots the run opened (a root's cell keeps its index), and
-// the locks it holds by the number the tape gives each (from 1).
-type hostState { clock0 option.Option[time.Time], roots []fs.HostRoot, locks Map[int, fs.FileLock], nextLock int }
+// the locks it holds by the number the tape gives each (from 1), and the
+// test folder the run is confined to ("" for none: CallHostIn).
+// hostState is a host run's own state: the clock's start, the roots it
+// opened, its locks, its test folder, and the descriptors open_file gave
+// (fds: each number to the absolute, confined path it opened; hostfd.ergo)
+// and its sockets (socks, hostsock.ergo) and the Files it opened (files,
+// hostroot.ergo), and the arguments its runner made for a case in a test
+// folder (args: hostCaseArgs).
+type hostState { clock0 option.Option[time.Time], roots []fs.HostRoot, locks Map[int, fs.FileLock], nextLock int, folder string, fds Map[int, string], socks hostsockState, files hostrootState, args []string }
 
-func newHostState() hostState { hostState{clock0: option.None, roots: []fs.HostRoot{}, locks: Map[int, fs.FileLock]{}, nextLock: 1} }
+func newHostState() hostState { hostState{clock0: option.None, roots: []fs.HostRoot{}, locks: Map[int, fs.FileLock]{}, nextLock: 1, folder: "", fds: Map[int, string]{}, socks: hostsockNewState(), files: hostrootNewState(), args: []string{}} }
+
+// hostCaseArgs is what the run of st reads as its arguments
+// (ergo_os_args): a case in a test folder reads the list its runner made
+// for it (CallHostIn's caseArgs: ergo test's "--source <source>",
+// laws.ForSource), as the Go route's case reads its test binary's, and
+// nothing of this process's own; a plain run (CallHost) reads the
+// process's.
+func hostCaseArgs(st hostState) []string needs os.Process {
+	if st.folder != "" {
+		return st.args
+	}
+	os.Process.Args()
+}
+
+// hostArgsProc is a process whose arguments are args, the os providers
+// of ACaseReadsTheRunnersArgumentsOnly.
+type hostArgsProc { args []string } implements os.Process, os.Self
+
+func Args(p hostArgsProc) []string { p.args }
+
+func Getenv(_ hostArgsProc, _ string) option.Option[string] { option.None }
+
+func Environ(_ hostArgsProc) Map[string, string] { Map[string, string]{} }
+
+func Getwd(_ hostArgsProc) string fails os.NoWorkdir { "/" }
+
+func Pid(_ hostArgsProc) int { 1 }
+
+func HomeDir(_ hostArgsProc) string fails os.NoDir { "/" }
+
+func CacheDir(_ hostArgsProc) string fails os.NoDir { "/" }
+
+func ConfigDir(_ hostArgsProc) string fails os.NoDir { "/" }
+
+func Executable(_ hostArgsProc) string fails os.NoDir { "/bin/ergo" }
+
+// ACaseReadsTheRunnersArgumentsOnly: ergo_os_args of a run in a test
+// folder answers exactly the list its runner made for the case, whatever
+// the process's own arguments are; a run in no folder (CallHost) answers
+// the process's, as before.
+law ACaseReadsTheRunnersArgumentsOnly(caseArgs []string, procArgs []string, folder string) {
+	let mem = fstest.NewMemory()
+	let proc = hostArgsProc{args: procArgs}
+	let mut st = hostState{..newHostState(), folder: folder, args: caseArgs}
+	let got = with context {
+		fs.Files:    mem,
+		io.Stderr:   io.NewRecorder(),
+		os.Process:  proc,
+		os.Self:     proc,
+		time.Clock:  time.NewManual(0),
+		rand.Random: rand.Seeded(0),
+		rand.Secure: rand.NewSeededSecure(0),
+		exec.Runner: exec.Script{Results: Map[string, exec.Result]{}},
+	} {
+		performHostOp(&st, "ergo_os_args", []V{}, 1)
+	}
+	got.Strs == if folder == "" { procArgs } else { caseArgs }
+}
 
 func stepUntilHost(m mut Machine, fb mut fiber) option.Option[(string, []V)] {
+	let outer = (*m).fiberNames.at
+	(*m).fiberNames.at = (*fb).path
 	let ended = runFiber(m, fb)
+	(*m).fiberNames.at = outer
 	if ended {
 		return option.None
 	}
@@ -308,8 +381,7 @@ func resumeHost(m mut Machine, fb mut fiber, entry HostOp) {
 	if entry.Op == "ergo_io_eprint" {
 		(*m).Err.WriteString(entry.Str)
 	}
-	(*m).Tape = (*m).Tape.Append(entry)
-	(*m).tapeAt = (*m).Tape.Len()
+	(*m).Tape = m.tapeCur.hosttapeRecord((*m).Tape, (*fb).path, entry)
 	(*fb).r = if hostPanics(entry) { defect(makesliceRange) } else { valueOf(hostValueIn(m, entry)) }
 }
 
@@ -370,32 +442,61 @@ func runHostWith(p mir.Program, args []V, steps int, initialTape []HostOp, ask f
 // "file already closed" without the host (performRootOp).
 func RunHost(p mir.Program, args []V, steps int, cores int, h option.Option[fs.Host], open func(string, func(fs.HostRoot)) fails fs.NotFound | fs.Denied | fs.Failed) (Machine, Result) needs fs.Files | fs.Writes | fs.Scans | fs.Entries | fs.Owns | fs.Pages | io.Stderr | os.Process | os.Self | time.Clock | rand.Random | rand.Secure | exec.Runner {
 	let mut m = New(p, steps)
+	let r = CallHost(&m, m.P.Entry, args, true, cores, h, open)
+	(m, r)
+}
+
+// CallHost runs function fi of m on args as RunHost runs its entry: each
+// host operation the run reaches is performed once, in program order, and
+// appended to m.Tape, so a later machine given that tape replays the run
+// asking nothing. With inits, the program's globals and Inits run first,
+// as RunHost's do (a failure or a defect of one ends the call there);
+// without, the machine keeps those of an earlier call (the law runner's
+// next case on the same machine). Its row is RunHost's: it performs what
+// RunHost performs.
+func CallHost(m mut Machine, fi int, args []V, inits bool, cores int, h option.Option[fs.Host], open func(string, func(fs.HostRoot)) fails fs.NotFound | fs.Denied | fs.Failed) Result needs fs.Files | fs.Writes | fs.Scans | fs.Entries | fs.Owns | fs.Pages | io.Stderr | os.Process | os.Self | time.Clock | rand.Random | rand.Secure | exec.Runner {
+	callHostIn(m, fi, args, inits, cores, "", []string{}, option.None, h, open)
+}
+
+// callHostIn is CallHost confined to the test folder folder ("" for none:
+// CallHost itself), as CallHostIn documents.
+func callHostIn(m mut Machine, fi int, args []V, inits bool, cores int, folder string, caseArgs []string, sandbox option.Option[exec.Host], h option.Option[fs.Host], open func(string, func(fs.HostRoot)) fails fs.NotFound | fs.Denied | fs.Failed) Result needs fs.Files | fs.Writes | fs.Scans | fs.Entries | fs.Owns | fs.Pages | io.Stderr | os.Process | os.Self | time.Clock | rand.Random | rand.Secure | exec.Runner {
 	m.hostWait = true
-	initHostGlobals(&m)
-	let mut st = newHostState()
+	let mut st = hostState{..newHostState(), folder: folder, args: caseArgs}
 	let cwd = os.Process.Getwd() catch { case os.NoWorkdir: "" }
-	for fi in m.P.Inits {
-		let mut fb = newFiber(&m, fi, []V{}, false)
-		for !fb.done {
-			match stepUntilHost(&m, &fb) {
-			case option.Some as req:
-				let (op, raw) = req.Value
-				resumeHost(&m, &fb, performHostFullOp(&st, op, rootArgs(m, op, raw), cores, cwd, h))
-			case option.None:
+	if inits {
+		initHostGlobals(m)
+		for ii in m.P.Inits {
+			let mut fb = newFiber(m, ii, []V{}, false)
+			for !fb.done {
+				match stepUntilHost(m, &fb) {
+				case option.Some as req:
+					let (op, raw) = req.Value
+					let answer = performHostFullOp(&st, op, rootArgs(*m, op, raw), cores, cwd, h, sandbox)
+					if answer.Op == testfolderRefusedOp {
+						return defect(answer.Str)
+					}
+					if answer.Op == hostsockWaitOp {
+						// An initializer runs alone: nothing can answer it.
+						return defect(hostsockWaitWhy(op))
+					}
+					resumeHost(m, &fb, answer)
+				case option.None:
+				}
+			}
+			if fb.r.Kind != RValue {
+				return flatResult(fb.r)
 			}
 		}
-		if fb.r.Kind != RValue {
-			return (m, flatResult(fb.r))
-		}
 	}
-	startMain(&m, m.P.Entry, args)
-	driveHost(&m, &st, cores, cwd, h, open)
-	(m, flatResult(m.end))
+	startMain(m, fi, args)
+	driveHost(m, &st, cores, cwd, h, sandbox, open)
+	flatResult(m.end)
 }
 
 // driveHost runs m's queue to its end, performing each host operation it
 // asks; an opening of a root goes on inside open's call (RunHost).
-func driveHost(m mut Machine, st mut hostState, cores int, cwd string, h option.Option[fs.Host], open func(string, func(fs.HostRoot)) fails fs.NotFound | fs.Denied | fs.Failed) needs fs.Files | fs.Writes | fs.Scans | fs.Entries | fs.Owns | fs.Pages | io.Stderr | os.Process | os.Self | time.Clock | rand.Random | rand.Secure | exec.Runner {
+func driveHost(m mut Machine, st mut hostState, cores int, cwd string, h option.Option[fs.Host], sandbox option.Option[exec.Host], open func(string, func(fs.HostRoot)) fails fs.NotFound | fs.Denied | fs.Failed) needs fs.Files | fs.Writes | fs.Scans | fs.Entries | fs.Owns | fs.Pages | io.Stderr | os.Process | os.Self | time.Clock | rand.Random | rand.Secure | exec.Runner {
 	let mut more = true
 	for more {
 		match schedule(m) {
@@ -409,6 +510,10 @@ func driveHost(m mut Machine, st mut hostState, cores int, cwd string, h option.
 					resumeQueued(m, rootOpenAnswer(op, at, -1, "", r.Errno, r.Reason))
 					continue
 				}
+				if !testfolderHolds((*st).folder, dir, false, cwd, h) {
+					resumeQueued(m, rootOpenAnswer(op, at, -1, "", 13, ""))
+					continue
+				}
 				let mut held = false
 				let caps = InForce[fs.Files | fs.Writes | fs.Scans | fs.Entries | fs.Owns | fs.Pages | io.Stderr | os.Process | os.Self | time.Clock | rand.Random | rand.Secure | exec.Runner]()
 				open(dir, func(r fs.HostRoot) {
@@ -416,7 +521,7 @@ func driveHost(m mut Machine, st mut hostState, cores int, cwd string, h option.
 					(*st).roots = (*st).roots.Append(r)
 					resumeQueued(m, rootOpenAnswer(op, at, (*st).roots.Len()-1, r.Name(), 0, ""))
 					with caps {
-						driveHost(m, st, cores, cwd, h, open)
+						driveHost(m, st, cores, cwd, h, sandbox, open)
 					}
 				}) catch {
 				case fs.NotFound:
@@ -433,7 +538,35 @@ func driveHost(m mut Machine, st mut hostState, cores int, cwd string, h option.
 					return
 				}
 			} else {
-				resumeQueued(m, performHostFullOp(st, op, opArgs, cores, cwd, h))
+				let answer = performHostFullOp(st, op, opArgs, cores, cwd, h, sandbox)
+				if answer.Op == testfolderRefusedOp {
+					// The folder refused the operation: the run ends with
+					// the refusal there, and nothing of it is performed.
+					m.end = defect(answer.Str)
+					m.queue = []fiber{}
+					return
+				}
+				if answer.Op == hostsockWaitOp {
+					// The socket call waits: its fiber asks again after
+					// the others ran, unless every fiber waits on one and
+					// no socket changed since.
+					if hostsockAsleep(*m, st) && !timelineWake(m) {
+						// No fiber can answer it and no timer is left:
+						// the case ends refused there, the run goes on.
+						m.end = defect(hostsockWaitWhy(op))
+						m.queue = []fiber{}
+						return
+					}
+					hostsockPark(m)
+					continue
+				}
+				if hostsockIsOp(op) {
+					// A socket call answered is a fiber going on: the
+					// fibers that wait meanwhile have not all waited a
+					// round in vain (schedule's idle count).
+					m.idle = 0
+				}
+				resumeQueued(m, answer)
 			}
 		case option.None:
 			more = false
@@ -478,7 +611,7 @@ func performHostOp(st mut hostState, op string, args []V, cores int) HostOp need
 		}
 		HostOp{Op: op, Args: at, Ints: []int{}, Str: "", Strs: entries}
 	case "ergo_os_args":
-		HostOp{Op: op, Args: at, Ints: []int{}, Str: "", Strs: os.Process.Args()}
+		HostOp{Op: op, Args: at, Ints: []int{}, Str: "", Strs: hostCaseArgs(*st)}
 	case "ergo_os_getcwd":
 		getwdHost(at)
 	case "ergo_os_executable":
@@ -513,15 +646,46 @@ func performHostOp(st mut hostState, op string, args []V, cores int) HostOp need
 	case "ergo_exec_run" | "ergo_exec_run_in":
 		execHostOp(op, args, at)
 	case _:
-		if isHostFsOp(op) || isHostEntryOp(op) || isRootHostOp(op) {
+		if isHostFsOp(op) || isHostEntryOp(op) || isRootHostOp(op) || hostfdIsOp(op) {
 			return fsUnheldHost(op, at)
 		}
 		HostOp{Op: op, Args: at, Ints: []int{}, Str: "", Strs: []string{}}
 	}
 }
 
-func performHostFullOp(st mut hostState, op string, args []V, cores int, cwd string, h option.Option[fs.Host]) HostOp needs fs.Files | fs.Writes | fs.Scans | fs.Entries | fs.Owns | fs.Pages | io.Stderr | os.Process | os.Self | time.Clock | rand.Random | rand.Secure | exec.Runner {
-	let at = hostArgsText(op, args)
+func performHostFullOp(st mut hostState, op string, raw []V, cores int, cwd string, h option.Option[fs.Host], sandbox option.Option[exec.Host]) HostOp needs fs.Files | fs.Writes | fs.Scans | fs.Entries | fs.Owns | fs.Pages | io.Stderr | os.Process | os.Self | time.Clock | rand.Random | rand.Secure | exec.Runner {
+	// The tape names the operation as the program asked it; a run in a
+	// test folder performs it on the paths the folder confines them to,
+	// or answers it Denied or refused there (testfolderGate).
+	let at = hostArgsText(op, raw)
+	match hostsockAsk(st, op, raw, at, cwd) {
+	case option.Some as s:
+		return s.Value
+	case option.None:
+	}
+	match hostrootAsk(st, op, raw, at, cwd, h) {
+	case option.Some as d:
+		return d.Value
+	case option.None:
+	}
+	let linked = match testfolderLinked((*st).folder, op, raw, at, cwd, h) {
+	case testfolderAnswered as a:
+		return a.Answer
+	case testfolderPaths as l:
+		l.Args
+	}
+	let args = match hostfdGate(*st, op, linked, at, cwd) {
+	case testfolderAnswered as a:
+		return a.Answer
+	case testfolderPaths as p:
+		p.Args
+	}
+	if (*st).folder != "" && (op == "ergo_exec_run" || op == "ergo_exec_run_in") {
+		return testsandboxRun((*st).folder, sandbox, op, args, at)
+	}
+	if hostfdIsOp(op) {
+		return hostfdPerform(st, op, args, at, cwd)
+	}
 	if op == "ergo_fs_stat" {
 		match h {
 		case option.Some as host:
@@ -538,7 +702,7 @@ func performHostFullOp(st mut hostState, op string, args []V, cores int, cwd str
 	if isRootHostOp(op) {
 		return performRootOp(*st, op, args, at)
 	}
-	performHostOp(st, op, args, cores)
+	HostOp{..performHostOp(st, op, args, cores), Args: at}
 }
 
 // runHostFs is RunHostFull of p on args with the file system alone: each
@@ -583,30 +747,37 @@ let enosys = 38
 // operation's own layout, so std fs fails Failed "function not
 // implemented" and never sees a made-up file; confine answers not ok, so
 // std fs fails Denied.
-func fsUnheldHost(op string, at string) HostOp {
+func fsUnheldHost(op string, at string) HostOp { fsFailedHost(op, at, enosys) }
+
+// fsFailedHost is the answer of the file system operation op that failed
+// with errno e before it reached the host, in the operation's own layout;
+// confine answers not ok.
+func fsFailedHost(op string, at string, e int) HostOp {
 	match op {
 	case "ergo_fs_stat" | "ergo_fs_lstat":
-		HostOp{Op: op, Args: at, Ints: []int{0, 0, 0, 0, enosys}, Str: "", Strs: []string{}}
+		HostOp{Op: op, Args: at, Ints: []int{0, 0, 0, 0, e}, Str: "", Strs: []string{}}
 	case "ergo_fs_confine" | "ergo_fs_confine_last":
 		HostOp{Op: op, Args: at, Ints: []int{0}, Str: "", Strs: []string{}}
 	case "ergo_fs_clone":
-		HostOp{Op: op, Args: at, Ints: []int{enosys, 0}, Str: "", Strs: []string{}}
+		HostOp{Op: op, Args: at, Ints: []int{e, 0}, Str: "", Strs: []string{}}
 	case "ergo_fs_open_bounded":
-		HostOp{Op: op, Args: at, Ints: []int{0, 0, 0, 0, enosys}, Str: "", Strs: []string{""}}
+		HostOp{Op: op, Args: at, Ints: []int{0, 0, 0, 0, e}, Str: "", Strs: []string{""}}
+	case "ergo_net_open_file":
+		HostOp{Op: op, Args: at, Ints: []int{-1, e, 0}, Str: "", Strs: []string{}}
 	case "ergo_fs_lstat_entry":
-		HostOp{Op: op, Args: at, Ints: zeroEntry().Append(enosys), Str: "", Strs: []string{}}
+		HostOp{Op: op, Args: at, Ints: zeroEntry().Append(e), Str: "", Strs: []string{}}
 	case "ergo_fs_dir_page":
-		HostOp{Op: op, Args: at, Ints: []int{0, 0, enosys}, Str: "", Strs: []string{"", ""}}
+		HostOp{Op: op, Args: at, Ints: []int{0, 0, e}, Str: "", Strs: []string{"", ""}}
 	case "ergo_fs_resolve" | "ergo_fs_readlink" | "ergo_root_read_file" | "ergo_root_read_dir" | "ergo_root_stat" | "ergo_root_open" | "ergo_root_open_root":
-		rootFailed(op, at, enosys, "")
+		rootFailed(op, at, e, "")
 	case "ergo_fs_ownership":
-		HostOp{Op: op, Args: at, Ints: []int{0, 0, 0, enosys}, Str: "", Strs: []string{}}
+		HostOp{Op: op, Args: at, Ints: []int{0, 0, 0, e}, Str: "", Strs: []string{}}
 	case "ergo_fs_lock":
-		HostOp{Op: op, Args: at, Ints: []int{-1, enosys, 0}, Str: "", Strs: []string{}}
+		HostOp{Op: op, Args: at, Ints: []int{-1, e, 0}, Str: "", Strs: []string{}}
 	case "ergo_fs_unlock":
 		HostOp{Op: op, Args: at, Ints: []int{}, Str: "", Strs: []string{}}
 	case _:
-		HostOp{Op: op, Args: at, Ints: []int{enosys}, Str: "", Strs: []string{}}
+		HostOp{Op: op, Args: at, Ints: []int{e}, Str: "", Strs: []string{}}
 	}
 }
 
@@ -636,9 +807,12 @@ func performHostFsOp(op string, args []V, at string, cwd string, h option.Option
 	case "ergo_fs_lstat":
 		HostOp{..none, Ints: statInts(args[0].S, false)}
 	case "ergo_fs_confine" | "ergo_fs_confine_last":
-		let (path, ok) = confineHost(args[0].S, args[1].S, op == "ergo_fs_confine_last", cwd)
+		let (path, ok) = testfolderConfine(args[0].S, args[1].S, op == "ergo_fs_confine_last", cwd, h)
 		HostOp{..none, Ints: []int{if ok { 1 } else { 0 }}, Str: path}
 	case "ergo_fs_write_file":
+		if args[3].N >= 3 {
+			return hostwriteDurable(args[0].S, args[1].S, args[2].N, args[3].N, at, h)
+		}
 		HostOp{..none, Ints: []int{writeFileErrno(args[0].S, args[1].S, args[2].N, args[3].N)}}
 	case "ergo_fs_mkdir":
 		HostOp{..none, Ints: []int{mkdirErrno(args[0].S, args[1].N)}}
@@ -648,7 +822,9 @@ func performHostFsOp(op string, args []V, at string, cwd string, h option.Option
 		HostOp{..none, Ints: []int{renameErrno(args[0].S, args[1].S)}}
 	case "ergo_fs_remove":
 		HostOp{..none, Ints: []int{removeErrno(args[0].S)}}
-	case "ergo_fs_link" | "ergo_fs_exchange":
+	case "ergo_fs_link":
+		hostlinkAnswer(args[0].S, args[1].S, at, h)
+	case "ergo_fs_exchange":
 		HostOp{..none, Ints: []int{enosys}}
 	case "ergo_fs_clone":
 		match h {

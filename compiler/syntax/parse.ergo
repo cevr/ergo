@@ -37,6 +37,17 @@ type Parsed {
 	FixOffset int,
 	FixLength int,
 	FixText   string,
+	// The two pairs of token columns of a respelled parse
+	// (ParseRespelled). starts and ends say WHERE A TOKEN SITS IN THE
+	// STREAM: monotone, read by every token walk and by both binary
+	// searches, TokStartingAt and TokAtOrAfter. spanStarts and spanEnds
+	// say WHAT THE USER WROTE THAT IT STANDS FOR: read only by a node's
+	// span (posOf and endOf, through parsedToks). spelled is the text of
+	// each token the respelling inserted, "" for a token of the user's
+	// text. All three are empty for a plain parse.
+	spelled    []string,
+	spanStarts []uint32,
+	spanEnds   []uint32,
 }
 
 // EmptyParsed is a failed empty parse holding no syntax tables.
@@ -62,6 +73,10 @@ func EmptyParsed() Parsed {
 		FixOffset: 0,
 		FixLength: 0,
 		FixText:   "",
+
+		spelled:    []string{},
+		spanStarts: []uint32{},
+		spanEnds:   []uint32{},
 	}
 }
 
@@ -188,6 +203,10 @@ func Parse(src string) Parsed {
 		FixOffset: p.fixOff,
 		FixLength: p.fixLen,
 		FixText:   p.fixText,
+
+		spelled:    []string{},
+		spanStarts: []uint32{},
+		spanEnds:   []uint32{},
 	}
 }
 
@@ -266,7 +285,10 @@ func fixedWords(k uint8) int {
 	if k == KField {
 		return 11
 	}
-	if k == KTypeDecl || k == KLawDecl {
+	if k == KLawDecl {
+		return 16
+	}
+	if k == KTypeDecl {
 		return 10
 	}
 	if k == KFuncDecl || k == KFuncType {
@@ -364,7 +386,8 @@ func optionalMask(k uint8) int {
 		return 4 | 8
 	}
 	if k == KLawDecl {
-		return 4 | 8 | 16 | 32
+		// TypeParams, Params, Body, Reach; Needs, Table, Source.
+		return 4 | 8 | 16 | 32 | 1024 | 4096 | 8192
 	}
 	if k == KLawReach {
 		return 32

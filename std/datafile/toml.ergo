@@ -1,0 +1,181 @@
+import codec
+import content
+import json
+import strconv
+import strings
+import toml
+import utf8
+
+// TOML is the content mapper of a .toml file, for an ergo.mod line
+// "map *.toml datafile.TOML": the file read with std toml's Reader into a
+// datafileTree (datafileTreeOf) and emitted (datafileEmit), its package's Value the whole file.
+// Dates and times are the strings std/toml writes. A UTF-8 byte order mark
+// before the text is passed over. A text that is not one TOML document is
+// one Error at the byte of the reader's line, its line and column in the
+// message, and no source; a collision's Error stands at the second key's
+// first spelling in the file. The syntax error is (content-mappers.md,
+// Data files 6); the steps a mapping costs are measured in
+// (content-mappers.md, Data files 8). The reader sorts each table's keys,
+// so a tree's members are in that order.
+func TOML(input content.ContentInput) content.MappedErgo {
+	let skip = tomlMark(input.Bytes)
+	let whole = input.Bytes.Text()
+	let text = whole[skip:]
+	let r = toml.Open(text, 0, 0) catch {
+	case toml.Malformed as m:
+		return tomlMalformed(input.Bytes, skip, m)
+	}
+	let t = datafileTreeOf(r) catch {
+	case codec.WireWrongKind as w:
+		return tomlAt(input.Bytes, skip, w.Path+": "+w.Want)
+	}
+	let mapped = emitTree(input.Target, t, func(key string) content.SourceSpan {
+		return tomlFindKey(input.Bytes, skip, key)
+	})
+	let mut entries = []content.SpanMapping{}
+	for e in mapped.Spans.Entries {
+		entries = entries.Append(content.SpanMapping{..e, Source: content.NewSpan(uint32(0), uint32(input.Bytes.Len()))})
+	}
+	content.MappedErgo{..mapped, Spans: content.SourceSpanMap{Entries: entries}}
+}
+
+// tomlMark is the length of the UTF-8 byte order mark that starts bs: 3,
+// or 0 when there is none.
+func tomlMark(bs []byte) int {
+	if bs.Len() >= 3 && bs[0] == byte(0xef) && bs[1] == byte(0xbb) && bs[2] == byte(0xbf) { 3 } else { 0 }
+}
+
+// tomlLineStart is the byte where line of bs (from one, counted from skip)
+// starts; the end of the file when the line is past it.
+func tomlLineStart(bs []byte, skip int, line int) int {
+	if line <= 1 {
+		return skip
+	}
+	let mut at = skip
+	let mut n = 1
+	for at < bs.Len() && n < line {
+		if bs[at] == byte('\n') {
+			n = n + 1
+		}
+		at = at + 1
+	}
+	if at > bs.Len() { bs.Len() } else { at }
+}
+
+// tomlMalformed is the mapping of a text the TOML reader refused for m:
+// one Error at the start of its line, the line and column in its message.
+func tomlMalformed(bs []byte, skip int, m toml.Malformed) content.MappedErgo {
+	tomlAt(bs, tomlLineStart(bs, skip, m.Line), m.Reason)
+}
+
+// tomlAt is the mapping of a file the reader refused at byte at, for
+// reason: one Error a byte long (empty at the end of the file), the line
+// and column of at in its message.
+func tomlAt(bs []byte, at int, reason string) content.MappedErgo {
+	let start = if at > bs.Len() { bs.Len() } else { if at < 0 { 0 } else { at } }
+	let end = if start < bs.Len() { start + 1 } else { start }
+	let mut line = 1
+	let mut col = 1
+	for i in 0..start {
+		if bs[i] == byte('\n') {
+			line = line + 1
+			col = 1
+		} else {
+			col = col + 1
+		}
+	}
+	let message = "not TOML at line " + strconv.Itoa(line) + ", column " + strconv.Itoa(col) + ": " + reason
+	let diag = content.ErrorDiag(uint32(start), uint32(end), "datafile-syntax", message, "")
+	content.MappedErgo{Source: "", Spans: content.SourceSpanMap{Entries: []content.SpanMapping{}}, Diags: []content.MapperDiag{diag}, Digest: []byte{}}
+}
+
+// tomlBareByte is whether c may appear in a bare TOML key.
+func tomlBareByte(c byte) bool {
+	(c >= byte('a') && c <= byte('z')) || (c >= byte('A') && c <= byte('Z')) || (c >= byte('0') && c <= byte('9')) || c == byte('-') || c == byte('_')
+}
+
+// tomlBareKey is whether key is a TOML bare key.
+func tomlBareKey(key string) bool {
+	if key == "" {
+		return false
+	}
+	for c in key.Bytes() {
+		if !tomlBareByte(c) {
+			return false
+		}
+	}
+	true
+}
+
+// tomlFindKey is the span of key's first spelling after the byte order
+// mark: double-quoted, single-quoted or bare, or the file's start.
+func tomlFindKey(bs []byte, skip int, key string) content.SourceSpan {
+	let whole = bs.Text()
+	let double = strconv.Quote(key)
+	let at = strings.Index(whole[skip:], double)
+	if at >= 0 {
+		let start = skip + at
+		return content.NewSpan(uint32(start), uint32(start+double.Len()))
+	}
+	let single = "'" + key + "'"
+	let atSingle = strings.Index(whole[skip:], single)
+	if atSingle >= 0 {
+		let start = skip + atSingle
+		return content.NewSpan(uint32(start), uint32(start+single.Len()))
+	}
+	if tomlBareKey(key) {
+		let atBare = strings.Index(whole[skip:], key)
+		if atBare >= 0 {
+			let start = skip + atBare
+			return content.NewSpan(uint32(start), uint32(start+key.Len()))
+		}
+	}
+	content.NewSpan(uint32(0), uint32(0))
+}
+
+// The drawn record value of TOMLMapsAsTheJSONOfItsValue, its fields in the
+// reader's key order (lower-cased names) so json.Encode writes the same
+// key order std/toml's reader sorts each table into: tables, arrays,
+// strings, ints, floats and bools.
+type tomlInner { Count int, Label string, Ratio float64, Ready bool }
+
+type tomlDrawn {
+	Alpha  string,
+	Beta   bool,
+	Delta  int,
+	Gamma  float64,
+	Items  []string,
+	Nested tomlInner,
+	Nums   []int,
+	Rows   []tomlInner,
+}
+
+// tomlInnerTexts is whether every text of v is UTF-8, which TOML needs.
+func tomlInnerTexts(v tomlInner) bool { utf8.ValidString(v.Label) }
+
+// tomlTexts is whether every text of v is UTF-8, which TOML needs.
+func tomlTexts(v tomlDrawn) bool {
+	let mut ok = utf8.ValidString(v.Alpha) && v.Nested.tomlInnerTexts()
+	for s in v.Items {
+		ok = ok && utf8.ValidString(s)
+	}
+	for r in v.Rows {
+		ok = ok && r.tomlInnerTexts()
+	}
+	ok
+}
+
+// TOMLMapsAsTheJSONOfItsValue: for a drawn record value v, datafile.TOML of
+// toml.Encode(v) and datafile.JSON of json.Encode(v) give the same Source
+// for one Target, no diagnostics. The reader sorts a table's keys, so the
+// drawn record's fields are in that order.
+law TOMLMapsAsTheJSONOfItsValue(v tomlDrawn) {
+	let text = toml.Encode(v) catch {
+	case toml.Unrepresentable:
+		return !v.tomlTexts()
+	}
+	let encoded = json.Encode(json.Codec[tomlDrawn]{MaxBytes: 0, MaxDepth: 0}, v)
+	let fromToml = TOML(content.ContentInput{Target: "drawn", Origin: content.FileAsset{Path: "drawn.toml", Package: "drawn"}, MediaKind: "toml", Bytes: text.Bytes(), Companions: []content.CompanionAsset{}})
+	let fromJson = JSON(content.ContentInput{Target: "drawn", Origin: content.FileAsset{Path: "drawn.json", Package: "drawn"}, MediaKind: "json", Bytes: encoded.Bytes(), Companions: []content.CompanionAsset{}})
+	fromToml.Diags.Len() == 0 && fromJson.Diags.Len() == 0 && fromToml.Source == fromJson.Source
+}

@@ -28,7 +28,14 @@ enum { F_SUPERVISED = 1u };
 /* What a mailbox node carries (the Go route's envelope kinds). A timer's
    and a work's signal carry their entry's epoch: one of an ended entry is
    stale and dropped (rule 6). */
-enum { K_SEND = 0, K_ASK = 1, K_STATE = 2, K_TIMER = 3, K_WORK = 4, K_DEFECT = 5, K_FEED = 6 };
+enum { K_SEND = 0, K_ASK = 1, K_STATE = 2, K_TIMER = 3, K_WORK = 4, K_DEFECT = 5, K_FEED = 6, K_ENTRY_DEFECT = 7 };
+/* A rendezvous (capacity 0): the node carries a Rdv, not the message. */
+#define K_RDV 0x10u
+/* An actor record's flag: its mailbox is a rendezvous. */
+#define F_RDV 2u
+/* An actor record's flag: it stepped a signal (hasLatest). The runner sets
+   it while senders read the flags word, so every read is atomic. */
+#define F_LATEST 4u
 
 typedef struct Node {
     _Atomic(struct Node *) next;
@@ -55,6 +62,16 @@ typedef struct Waiter {
     /* A child's output: its entry's end turns it away (cut_kid_waiters). */
     uint32_t kid;
 } Waiter;
+
+/* A send to a rendezvous mailbox, parked until the runner takes it. It
+   lives in the small class, not on the sender's stack: a sender that is
+   stopped while parked marks it gone under w.lk and returns Stopped with
+   its message, and the runner frees it when it reaches the node. */
+typedef struct Rdv {
+    Waiter w;
+    void *msg;
+    uint32_t gone;
+} Rdv;
 
 /* An Ask's or a State read's reply, on the asker's stack. */
 typedef struct Reply {
@@ -124,9 +141,11 @@ typedef struct Kid {
 #define KIDS_CLOSED ((Kid *)(uintptr_t)1)
 
 /* What an actor with a work, a source, a supervisor or children holds
-   beyond its record, taken at the first need. late: a source's defect
-   that came when admission had closed. A supervised actor is never a
-   child, so decide_ctx and up share a word. kids is under the lock. */
+   beyond its record, taken at the first need (a step's commit or decision
+   too). late: a source's defect that came when admission had closed. A
+   supervised actor is never a child, so decide_ctx and up share a word.
+   kids is under the lock. last: what the actor observed, taken at its
+   first step's commit or decision, or its first stale signal. */
 typedef struct Ext {
     Feed *feeds;
     ErgoActorWork *work;
@@ -136,9 +155,19 @@ typedef struct Ext {
     };
     _Atomic uint32_t late;
     _Atomic uint32_t restarts;
-    uint64_t stale;
+    struct Last *last;
     Kid *kids;
 } Ext;
+
+/* The last decision's value (latest; one reference, kept when the spec
+   has dup_out), under the actor's lock; the commits (version, G5); the
+   stale signals dropped (Dropped, G3). Its own class, so extra_bytes
+   counts it. */
+typedef struct Last {
+    void *latest;
+    _Atomic uint64_t version;
+    _Atomic uint64_t stale;
+} Last;
 
 /* An armed timer, which holds no fiber (ergo_timer_arm). */
 typedef struct TimerRec {
@@ -191,14 +220,15 @@ _Static_assert(offsetof(struct ErgoActor, chunks) == 128, "ErgoActor.chunks offs
 
 /* ---- the pools: fixed classes, a cache per thread, counted ---- */
 
-enum { CLS_NODE = 0, CLS_SMALL = 1, CLS_REC = 2, CLS_TIMER = 3, NCLS = 4 };
+enum { CLS_NODE = 0, CLS_SMALL = 1, CLS_REC = 2, CLS_TIMER = 3, CLS_LAST = 4, NCLS = 5 };
 enum { CTR_HEAP = NCLS, CTR_STACKS, CTR_ACTIVATIONS, CTR_ACTORS, NCTR };
 #define TIMER_CLASS ((uint32_t)((sizeof(TimerRec) + 15u) & ~(size_t)15u))
-static const uint32_t cls_size[NCLS] = {24u, 48u, ERGO_ACTOR_RECORD_BYTES, TIMER_CLASS};
+static const uint32_t cls_size[NCLS] = {24u, 48u, ERGO_ACTOR_RECORD_BYTES, TIMER_CLASS, 48u};
 _Static_assert(sizeof(Node) <= 24, "a node fits its class");
 _Static_assert(sizeof(struct ErgoActorMonitor) <= 48 && sizeof(struct ErgoActorLink) <= 48, "small class");
-_Static_assert(sizeof(Feed) <= 48 && sizeof(struct ErgoActorWork) <= 48 && sizeof(Ext) <= 48 && sizeof(Kid) <= 48, "small class");
-/* compiler/nativeabi/actor.ergo, ActorExtBytes and ActorTimerBytes. */
+_Static_assert(sizeof(Feed) <= 48 && sizeof(Rdv) <= 48 && sizeof(struct ErgoActorWork) <= 48 && sizeof(Ext) <= 48 && sizeof(Kid) <= 48, "small class");
+/* compiler/nativeabi/actor.ergo, ActorExtBytes, ActorLastBytes and ActorTimerBytes. */
+_Static_assert(sizeof(Last) <= 48u, "the last decision's record is 48 bytes");
 _Static_assert(TIMER_CLASS == 160u, "an armed timer is 160 bytes");
 
 enum { SLAB_BYTES = 64u * 1024u, CACHE_MAX = 64u, CACHE_MOVE = 32u };
@@ -416,7 +446,7 @@ ErgoActorStats ergo_actor_stats(void) {
     o.pool_mapped = mapped;
     o.stacks_held = (uint64_t)s[CTR_STACKS];
     o.activations = (uint64_t)s[CTR_ACTIVATIONS];
-    o.extra_bytes = (uint64_t)s[CLS_TIMER];
+    o.extra_bytes = (uint64_t)s[CLS_TIMER] + (uint64_t)s[CLS_LAST];
     return o;
 }
 
@@ -506,20 +536,42 @@ typedef struct Drainer {
 
 static void drainer(void *arg);
 static void drainer_parks(ErgoFiber *f);
-static void open_entry(ErgoActor *a);
+static void *open_entry(ErgoActor *a);
+static uint32_t push_reserved(ErgoActor *a, uint32_t kind, void *msg, uint32_t epoch);
 
+/* The runner's; ergo_actor_dropped reads the pointer from any fiber. */
 static Ext *ext_of(ErgoActor *a) {
     if (a->ext == NULL) {
-        a->ext = (Ext *)pool_zget(CLS_SMALL);
+        __atomic_store_n(&a->ext, (Ext *)pool_zget(CLS_SMALL), __ATOMIC_RELEASE);
     }
     return a->ext;
+}
+
+/* On the runner. */
+static Last *last_of(ErgoActor *a) {
+    Ext *x = ext_of(a);
+    if (x->last == NULL) {
+        __atomic_store_n(&x->last, (Last *)pool_zget(CLS_LAST), __ATOMIC_RELEASE);
+    }
+    return x->last;
+}
+
+/* Any fiber: NULL until the runner took it. */
+static Last *last_read(const ErgoActor *a) {
+    Ext *x = __atomic_load_n(&a->ext, __ATOMIC_ACQUIRE);
+    return x == NULL ? NULL : __atomic_load_n(&x->last, __ATOMIC_ACQUIRE);
 }
 
 static ErgoActor *spawn(const ErgoActorSpec *spec, uint64_t s0, uint64_t s1, uint32_t flags, void *ctx, Kid *up) {
     atomic_store_explicit(&ergo_sched_park_hook, drainer_parks, memory_order_relaxed);
     ErgoActor *a = (ErgoActor *)pool_get(CLS_REC);
     memset(a, 0, sizeof *a);
-    a->capacity = spec->capacity;
+    /* Capacity 0 is a rendezvous, unless the spec asks for no bound. */
+    bool unbounded = (spec->flags & ERGO_ACTOR_UNBOUNDED) != 0u;
+    a->capacity = unbounded ? 0u : spec->capacity;
+    if (!unbounded && spec->capacity == 0u) {
+        flags |= F_RDV;
+    }
     atomic_init(&a->tail, &a->stub);
     a->head = &a->stub;
     a->spec = spec;
@@ -536,7 +588,16 @@ static ErgoActor *spawn(const ErgoActorSpec *spec, uint64_t s0, uint64_t s1, uin
         /* Before the first entry opens: its work may make the child step. */
         ext_of(a)->up = up;
     }
-    open_entry(a);
+    void *defect = open_entry(a);
+    if (defect != NULL) {
+        /* The first entry's After defected: the actor's first message ends
+           it (crash), before anything sent to it. A bounded mailbox holds
+           the slot the runner's take frees. */
+        if (a->capacity != 0u) {
+            atomic_fetch_add_explicit(&a->count, 1u, memory_order_seq_cst);
+        }
+        (void)push_reserved(a, K_ENTRY_DEFECT, defect, 0u);
+    }
     return a;
 }
 
@@ -554,7 +615,25 @@ void ergo_actor_retain(ErgoActor *a) {
 
 void ergo_actor_release(ErgoActor *a) {
     if (atomic_fetch_sub_explicit(&a->refs, 1u, memory_order_acq_rel) == 1u) {
+        const ErgoActorSpec *sp = a->spec;
+        /* The last state and the last decision are the record's (G4, G5). */
+        if (sp->drop_state != NULL) {
+            sp->drop_state(a->state[0]);
+        }
+        /* A Finished or Failed end's value is the record's too (actor.h,
+           drop_out): the readers borrowed it until now. */
+        if ((a->exit_kind == ERGO_EXIT_FINISHED || a->exit_kind == ERGO_EXIT_FAILED) && a->exit_value != NULL &&
+            sp->drop_out != NULL) {
+            sp->drop_out(a->exit_value);
+        }
         if (a->ext != NULL) {
+            Last *l = a->ext->last;
+            if (l != NULL) {
+                if (l->latest != NULL && sp->drop_out != NULL) {
+                    sp->drop_out(l->latest);
+                }
+                pool_put(CLS_LAST, l);
+            }
             pool_put(CLS_SMALL, a->ext);
         }
         pool_put(CLS_REC, a);
@@ -579,6 +658,38 @@ uint32_t ergo_actor_restarts(ErgoActor *a) {
 
 uint32_t ergo_actor_senders_waiting(const ErgoActor *a) {
     return atomic_load_explicit(&a->waiters_n, memory_order_seq_cst);
+}
+
+static uint32_t flags_of(const ErgoActor *a) {
+    return __atomic_load_n(&a->flags, __ATOMIC_ACQUIRE);
+}
+
+bool ergo_actor_has_latest(ErgoActor *a) {
+    return (flags_of(a) & F_LATEST) != 0u;
+}
+
+void *ergo_actor_latest(ErgoActor *a) {
+    Last *x = last_read(a);
+    if (x == NULL) {
+        return NULL;
+    }
+    spin_lock(&a->lock);
+    void *v = x->latest;
+    if (v != NULL) {
+        a->spec->dup_out(v);
+    }
+    spin_unlock(&a->lock);
+    return v;
+}
+
+uint64_t ergo_actor_version(ErgoActor *a) {
+    Last *x = last_read(a);
+    return 1u + (x == NULL ? 0u : atomic_load_explicit(&x->version, memory_order_relaxed));
+}
+
+uint64_t ergo_actor_dropped(const ErgoActor *a) {
+    Last *x = last_read(a);
+    return x == NULL ? 0u : atomic_load_explicit(&x->stale, memory_order_relaxed);
 }
 
 static ErgoFiber *spawn_counted(ErgoFiberFn fn, void *arg) {
@@ -1224,7 +1335,69 @@ static uint32_t push_reserved(ErgoActor *a, uint32_t kind, void *msg, uint32_t e
     return ERGO_SEND_OK;
 }
 
+/* A send to a rendezvous mailbox (models/mailbox Admission at capacity
+   0; runtime/v1 mailbox.go): the node goes in at once, carrying a Rdv,
+   and the sender parks until the runner takes it (OK) or admission's
+   close turns it away (Stopped, the message still the sender's). A
+   sender stopped while parked gives up the same way unless the take came
+   first. It counts among the senders waiting until the runner reaches
+   its node (the runner lowers the count: once the take is seen, the
+   actor may be gone, so the sender touches only v). */
+static uint32_t rdv_push(ErgoActor *a, uint32_t kind, void *msg, uint32_t epoch) {
+    Rdv *v = (Rdv *)pool_zget(CLS_SMALL);
+    v->w.f = ergo_fiber_self();
+    v->msg = msg;
+    atomic_fetch_add_explicit(&a->waiters_n, 1u, memory_order_seq_cst);
+    uint32_t r = ERGO_SEND_STOPPED;
+    if (push_reserved(a, kind | K_RDV, v, epoch) != ERGO_SEND_OK) {
+        atomic_fetch_sub_explicit(&a->waiters_n, 1u, memory_order_seq_cst);
+        pool_put(CLS_SMALL, v);
+    } else if (!waiter_park_stoppable(&v->w)) {
+        spin_lock(&v->w.lk);
+        bool taken = v->w.done != 0u;
+        if (!taken) {
+            v->gone = 1u;
+        }
+        spin_unlock(&v->w.lk);
+        if (taken) {
+            r = v->w.granted != 0u ? ERGO_SEND_OK : ERGO_SEND_STOPPED;
+            pool_put(CLS_SMALL, v);
+        }
+    } else {
+        r = v->w.granted != 0u ? ERGO_SEND_OK : ERGO_SEND_STOPPED;
+        pool_put(CLS_SMALL, v);
+    }
+    return r;
+}
+
+/* The runner reached a rendezvous node: nd becomes the plain node of the
+   message and its sender learns OK (take) or Stopped (!take). false: the
+   message is not the runner's (turned away, or its sender gave up). */
+static bool rdv_settle(ErgoActor *a, Node *nd, bool take) {
+    Rdv *v = (Rdv *)nd->msg;
+    atomic_fetch_sub_explicit(&a->waiters_n, 1u, memory_order_seq_cst);
+    spin_lock(&v->w.lk);
+    if (v->gone != 0u) {
+        spin_unlock(&v->w.lk);
+        pool_put(CLS_SMALL, v);
+        return false;
+    }
+    nd->msg = v->msg;
+    nd->kind &= ~K_RDV;
+    v->w.granted = take ? 1u : 0u;
+    if (v->w.f != ergo_fiber_self()) {
+        ergo_wake(v->w.f);
+    }
+    v->w.done = 1u;
+    /* The last touch of v: its sender frees it once it reads done. */
+    spin_unlock(&v->w.lk);
+    return take;
+}
+
 static uint32_t push(ErgoActor *a, uint32_t kind, void *msg, uint32_t epoch) {
+    if ((flags_of(a) & F_RDV) != 0u && (kind == K_SEND || kind == K_WORK)) {
+        return rdv_push(a, kind, msg, epoch);
+    }
     if (a->capacity != 0u && !reserve(a, NULL)) {
         return ERGO_SEND_STOPPED;
     }
@@ -1301,6 +1474,52 @@ static void answer(Reply *r, uint32_t status, void *value) {
     waiter_wake(&r->w);
 }
 
+/* A State read's answer, on the runner: the state words, with the S
+   retained for the reader, so the next commit's release leaves it its
+   own (G4). */
+static void answer_state(ErgoActor *a, Reply *r, uint32_t status) {
+    r->state[0] = a->state[0];
+    r->state[1] = a->state[1];
+    if (a->spec->dup_state != NULL) {
+        a->spec->dup_state(a->state[0]);
+    }
+    answer(r, status, NULL);
+}
+
+/* A step's or a restart's state, after it ran: the S it replaced is
+   released (the runtime owns state[0]), and a commit is counted (G5). */
+static void commit_state(ErgoActor *a, uint64_t old, bool commit) {
+    if (a->state[0] != old && a->spec->drop_state != NULL) {
+        a->spec->drop_state(old);
+    }
+    if (commit) {
+        atomic_fetch_add_explicit(&last_of(a)->version, 1u, memory_order_relaxed);
+    }
+}
+
+/* A stepped signal's decision (rule 12): hasLatest, and its value kept as
+   latest with a reference of the actor's own when the spec has dup_out. */
+static void keep_latest(ErgoActor *a, void *o) {
+    const ErgoActorSpec *sp = a->spec;
+    if ((flags_of(a) & F_LATEST) == 0u) {
+        __atomic_fetch_or(&a->flags, F_LATEST, __ATOMIC_RELEASE);
+    }
+    if (sp->dup_out == NULL) {
+        return;
+    }
+    if (o != NULL) {
+        sp->dup_out(o);
+    }
+    Last *x = last_of(a);
+    spin_lock(&a->lock);
+    void *old = x->latest;
+    x->latest = o;
+    spin_unlock(&a->lock);
+    if (old != NULL && sp->drop_out != NULL) {
+        sp->drop_out(old);
+    }
+}
+
 uint32_t ergo_actor_ask(ErgoActor *a, void *msg, void **out) {
     Reply r;
     memset(&r, 0, sizeof r);
@@ -1324,6 +1543,9 @@ uint32_t ergo_actor_live_state(ErgoActor *a, uint64_t out[2]) {
     if (push(a, K_STATE, &r, 0u) != ERGO_SEND_OK) {
         (void)ergo_actor_wait(a, NULL);
         ergo_actor_state(a, out);
+        if (a->spec->dup_state != NULL) {
+            a->spec->dup_state(out[0]);
+        }
         return ERGO_SEND_STOPPED;
     }
     waiter_park(&r.w);
@@ -1415,8 +1637,9 @@ ErgoActor *ergo_actor_work_actor(ErgoActorWork *w) {
     return w->a;
 }
 
-/* Opens the entry of the committed state: arms its timer, starts its work. */
-static void open_entry(ErgoActor *a) {
+/* Opens the entry of the committed state: arms its timer, starts its work.
+   Not NULL: the After's defect (ERGO_TIMER_DEFECT); nothing opened. */
+static void *open_entry(ErgoActor *a) {
     const ErgoActorSpec *sp = a->spec;
     if (a->ext != NULL) {
         spin_lock(&a->lock);
@@ -1428,6 +1651,9 @@ static void open_entry(ErgoActor *a) {
     if (sp->after != NULL) {
         void *sig = NULL;
         int64_t d = sp->after(a->state, &sig);
+        if (d == ERGO_TIMER_DEFECT) {
+            return sig;
+        }
         if (d >= 0) {
             arm_timer(a, d, sig);
         }
@@ -1449,6 +1675,7 @@ static void open_entry(ErgoActor *a) {
             ergo_detach(f);
         }
     }
+    return NULL;
 }
 
 /* Stops the open entry's work and waits for its end (rule 5): true when it
@@ -1547,7 +1774,7 @@ ErgoActor *ergo_actor_child(ErgoActorWork *w, const ErgoActorSpec *spec, uint64_
 
 /* A child's output, to its parent as a signal of the child's entry. */
 static Kid *up_of(const ErgoActor *a) {
-    return (a->flags & F_SUPERVISED) == 0u && a->ext != NULL ? a->ext->up : NULL;
+    return (flags_of(a) & F_SUPERVISED) == 0u && a->ext != NULL ? a->ext->up : NULL;
 }
 
 static void deliver(Kid *k, const void *out) {
@@ -1677,6 +1904,11 @@ static void finish(ErgoActor *a, uint32_t kind, void *value, uint32_t reason) {
        Stopped, a source never starts, and a defect is never dropped. */
     Node nd;
     while (take(a, &nd)) {
+        if ((nd.kind & K_RDV) != 0u) {
+            /* A rendezvous send never taken: Stopped, its message its own. */
+            (void)rdv_settle(a, &nd, false);
+            continue;
+        }
         switch (nd.kind) {
         case K_ASK: {
             Reply *r = (Reply *)nd.msg;
@@ -1686,9 +1918,7 @@ static void finish(ErgoActor *a, uint32_t kind, void *value, uint32_t reason) {
         }
         case K_STATE: {
             Reply *r = (Reply *)nd.msg;
-            r->state[0] = a->state[0];
-            r->state[1] = a->state[1];
-            answer(r, ERGO_SEND_STOPPED, NULL);
+            answer_state(a, r, ERGO_SEND_STOPPED);
             break;
         }
         case K_FEED: {
@@ -1703,6 +1933,13 @@ static void finish(ErgoActor *a, uint32_t kind, void *value, uint32_t reason) {
             if (normal_exit(kind)) {
                 kind = ERGO_EXIT_DEFECTED;
                 reason = (uint32_t)(uintptr_t)nd.msg;
+            }
+            break;
+        case K_ENTRY_DEFECT:
+            if (normal_exit(kind)) {
+                kind = ERGO_EXIT_DEFECTED;
+                value = nd.msg;
+                reason = ERGO_REASON_NONE;
             }
             break;
         default:
@@ -1758,7 +1995,7 @@ static void finish(ErgoActor *a, uint32_t kind, void *value, uint32_t reason) {
    state's first entry opens. A defect of fresh is a crash too. */
 static bool crash(ErgoActor *a, void *value, uint32_t reason) {
     for (;;) {
-        if ((a->flags & F_SUPERVISED) == 0u || atomic_load_explicit(&a->stopreq, memory_order_acquire) != REQ_NONE ||
+        if ((flags_of(a) & F_SUPERVISED) == 0u || atomic_load_explicit(&a->stopreq, memory_order_acquire) != REQ_NONE ||
             (atomic_load_explicit(&a->gate, memory_order_acquire) & GATE_CLOSED) != 0u) {
             finish(a, ERGO_EXIT_DEFECTED, value, reason);
             return true;
@@ -1791,17 +2028,25 @@ static bool crash(ErgoActor *a, void *value, uint32_t reason) {
             }
             case K_STATE: {
                 Reply *r = (Reply *)nd.msg;
-                r->state[0] = a->state[0];
-                r->state[1] = a->state[1];
-                answer(r, ERGO_SEND_OK, NULL);
+                answer_state(a, r, ERGO_SEND_OK);
                 break;
             }
             case K_FEED:
                 start_feed(a, (Feed *)nd.msg);
                 break;
             case K_DEFECT:
+            case K_ENTRY_DEFECT:
                 break;
             default:
+                if ((nd.kind & K_RDV) != 0u) {
+                    /* A rendezvous send was never taken: it waits on for
+                       the next incarnation, behind what came after the
+                       crash, as a waiting Push of Go's mailbox does. */
+                    if (push_reserved(a, nd.kind, nd.msg, nd.epoch) != ERGO_SEND_OK) {
+                        (void)rdv_settle(a, &nd, false);
+                    }
+                    break;
+                }
                 drop_msg(a, nd.msg);
                 break;
             }
@@ -1817,12 +2062,21 @@ static bool crash(ErgoActor *a, void *value, uint32_t reason) {
             }
         }
         atomic_fetch_add_explicit(&a->ext->restarts, 1u, memory_order_relaxed);
-        if (a->spec->fresh != NULL && a->spec->fresh(a, a->state) != 0u) {
+        uint64_t s_old = a->state[0];
+        uint32_t fresh_bad = a->spec->fresh != NULL ? a->spec->fresh(a, a->state) : 0u;
+        /* The fresh state is published, as Go's restart does. */
+        commit_state(a, s_old, fresh_bad == 0u);
+        if (fresh_bad != 0u) {
             value = NULL;
             reason = ERGO_REASON_FRESH;
             continue;
         }
-        open_entry(a);
+        void *defect = open_entry(a);
+        if (defect != NULL) {
+            value = defect;
+            reason = ERGO_REASON_NONE;
+            continue;
+        }
         return false;
     }
 }
@@ -1830,8 +2084,8 @@ static bool crash(ErgoActor *a, void *value, uint32_t reason) {
 /* A new entry (Enter, Emit): the old one's children stop, then its work
    (rule 13), its timer goes stale with the epoch, and the new one opens.
    Not ERGO_REASON_NONE: a defect of a child or of the work that reached no
-   mailbox, the actor's own. */
-static uint32_t enter(ErgoActor *a) {
+   mailbox, the actor's own. *defect: the new entry's After defected. */
+static uint32_t enter(ErgoActor *a, void **defect) {
     bool lost = stop_kids(a);
     if (stop_work(a)) {
         return ERGO_REASON_WORK;
@@ -1840,7 +2094,7 @@ static uint32_t enter(ErgoActor *a) {
         return ERGO_REASON_CHILD;
     }
     atomic_store_explicit(&a->epoch, atomic_load_explicit(&a->epoch, memory_order_relaxed) + 1u, memory_order_release);
-    open_entry(a);
+    *defect = open_entry(a);
     return ERGO_REASON_NONE;
 }
 
@@ -1848,24 +2102,29 @@ static uint32_t enter(ErgoActor *a) {
 static bool handle(ErgoActor *a, Node *nd) {
     const ErgoActorSpec *sp = a->spec;
     Reply *r = NULL;
+    if ((nd->kind & K_RDV) != 0u &&
+        !rdv_settle(a, nd, (atomic_load_explicit(&a->gate, memory_order_acquire) & GATE_CLOSED) == 0u)) {
+        /* Turned away by admission's close (a Drain), or given up. */
+        return false;
+    }
     void *m = nd->msg;
     switch (nd->kind) {
     case K_STATE:
         r = (Reply *)m;
-        r->state[0] = a->state[0];
-        r->state[1] = a->state[1];
-        answer(r, ERGO_SEND_OK, NULL);
+        answer_state(a, r, ERGO_SEND_OK);
         return false;
     case K_FEED:
         start_feed(a, (Feed *)m);
         return false;
     case K_DEFECT:
         return crash(a, NULL, (uint32_t)(uintptr_t)m);
+    case K_ENTRY_DEFECT:
+        return crash(a, m, ERGO_REASON_NONE);
     case K_TIMER:
     case K_WORK:
         if (nd->epoch != atomic_load_explicit(&a->epoch, memory_order_relaxed)) {
             drop_msg(a, m);
-            ext_of(a)->stale++;
+            atomic_fetch_add_explicit(&last_of(a)->stale, 1u, memory_order_relaxed);
             return false;
         }
         break;
@@ -1881,32 +2140,41 @@ static bool handle(ErgoActor *a, Node *nd) {
         d->turn_active = true;
     }
     void *o = NULL;
+    uint64_t s_old = a->state[0];
     uint32_t st = sp->step(a, a->state, m, &o);
+    commit_state(a, s_old, st == ERGO_STEP_CONTINUE || st == ERGO_STEP_ENTERED);
     if (d != NULL) {
         d->turn_active = false;
         if (d->turn_arena != NULL) {
             drainer_arena_reset(d);
         }
     }
-    if (o != NULL && (st == ERGO_STEP_CONTINUE || st == ERGO_STEP_ENTERED || st == ERGO_STEP_FINISHED)) {
+    bool decided = st == ERGO_STEP_CONTINUE || st == ERGO_STEP_KEPT || st == ERGO_STEP_ENTERED || st == ERGO_STEP_FINISHED;
+    if (o != NULL && decided) {
         /* A child's output goes to its parent first (rule 15). */
         Kid *k = up_of(a);
         if (k != NULL) {
             deliver(k, o);
         }
     }
+    if (decided) {
+        /* Before the answer and the entry's change, as Go sets latest. */
+        keep_latest(a, o);
+    }
     switch (st) {
     case ERGO_STEP_CONTINUE:
+    case ERGO_STEP_KEPT:
     case ERGO_STEP_ENTERED: {
-        uint32_t why = st == ERGO_STEP_ENTERED ? enter(a) : ERGO_REASON_NONE;
-        if (why != ERGO_REASON_NONE) {
+        void *defect = NULL;
+        uint32_t why = st == ERGO_STEP_ENTERED ? enter(a, &defect) : ERGO_REASON_NONE;
+        if (why != ERGO_REASON_NONE || defect != NULL) {
             if (o != NULL && sp->drop_out != NULL) {
                 sp->drop_out(o);
             }
             if (r != NULL) {
                 answer(r, ERGO_SEND_STOPPED, NULL);
             }
-            return crash(a, NULL, why);
+            return crash(a, defect, why);
         }
         if (r != NULL) {
             answer(r, ERGO_SEND_OK, o);
@@ -1920,6 +2188,11 @@ static bool handle(ErgoActor *a, Node *nd) {
            the Done can no longer have a Send admitted and then dropped. */
         atomic_fetch_or_explicit(&a->gate, GATE_CLOSED, memory_order_seq_cst);
         if (r != NULL) {
+            /* The asker's own reference, taken before answer can wake it:
+               the record keeps the exit's (actor.h). */
+            if (o != NULL && sp->dup_out != NULL) {
+                sp->dup_out(o);
+            }
             answer(r, ERGO_SEND_OK, o);
         }
         finish(a, ERGO_EXIT_FINISHED, o, ERGO_REASON_NONE);

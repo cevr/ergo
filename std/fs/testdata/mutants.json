@@ -422,17 +422,6 @@
       ]
     },
     {
-      "name": "fs-test-std-import-path-source",
-      "origin": "wf10 STD-FS-TESTSTD-CONFINES-LAW-HOLDS-ON-MAIN",
-      "file": "std/fs/confined.ergo",
-      "decl": "testStdAbove",
-      "from": "\tlet mut up = if strings.HasPrefix(src, \"std:\") { \".\" } else { filepath.Clean(src) }",
-      "to": "\tlet mut up = filepath.Clean(src)",
-      "rule": "A source named by import path (ergo test std:fs) is no folder: NewTestStd climbs from the work directory, so it finds std instead of falling to the case's empty folder (e987e6e849 climbed from \"std:fs\" and found none). (law TestStdConfinesToStdAndRefusesEscape as ergo test std:fs runs it)",
-      "killers": [],
-      "gap": "go-tree: internal/stage0/stdlib/pkgs:TestStdFSScanLawsRun; goes with the Go"
-    },
-    {
       "name": "fs2-walk-follows",
       "origin": "wf10/std/CAP-FS2",
       "file": "std/fs/trees.ergo",
@@ -670,6 +659,18 @@
       "rule": "Reset clears collected Errors when reusing ScanBuffer across scans.",
       "killers": [
         "std/fs:law:ScanBufferResetClearsState"
+      ]
+    },
+    {
+      "name": "fs-entry-law-ignores-dir-mismatch",
+      "origin": "wf10 FS-ENTRY",
+      "file": "std/fs/fs.ergo",
+      "decl": "Entries",
+      "from": "\t\tlet isDir = match e.Kind {\n\t\tcase DirEntry:\n\t\t\ttrue\n\t\tcase FileEntry, SymlinkEntry, OtherEntry:\n\t\t\tfalse\n\t\t}\n\t\tisDir == l.Dir && e.Size == l.Size && e.AllocatedBytes >= 0 && e.AllocatedBytes%512 == 0 && e.Nlink >= 1",
+      "to": "\t\te.Size == l.Size && e.AllocatedBytes >= 0 && e.AllocatedBytes%512 == 0 && e.Nlink >= 1",
+      "rule": "Entries.EntryAgreesWithLstat requires ReadEntry DirEntry status to match Lstat.Dir.",
+      "killers": [
+        "refute:conformance/laws/refute/std/fs-entry:fs.Entries.EntryAgreesWithLstat"
       ]
     }
   ]

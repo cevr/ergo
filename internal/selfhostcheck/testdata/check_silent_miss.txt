@@ -376,10 +376,6 @@
 #   type Vq2 = Aq2 | Uq2
 #   
 #   func main() {}
-2026-11-30 silent miss: S108 missing in neg declarations seed 40: p.ergo 2:18+3: S108 Uq8 lists Vq8, which lists Uq8 again: a union that lists itself has no variants (types.md, Unions 1)
-2026-11-30 silent miss: S108 missing in neg declarations seed 40: p.ergo 3:18+3: S108 Vq8 lists Uq8, which lists Vq8 again: a union that lists itself has no variants (types.md, Unions 1)
-2026-11-30 silent miss: S108 missing in neg declarations seed 7: p.ergo 2:18+3: S108 Uq2 lists Vq2, which lists Uq2 again: a union that lists itself has no variants (types.md, Unions 1)
-2026-11-30 silent miss: S108 missing in neg declarations seed 7: p.ergo 3:18+3: S108 Vq2 lists Uq2, which lists Vq2 again: a union that lists itself has no variants (types.md, Unions 1)
 
 # == S108 decl.go:1916 "%s is not a type": 4 sites; smallest program, neg types seed 12:
 #   import os
@@ -661,7 +657,6 @@
 #   func main() {}
 2026-11-30 silent miss: S108 missing in neg calls seed 17: p.ergo 2:18+13: S108 gq5 takes 1 type arguments, not 2
 2026-11-30 silent miss: S108 missing in neg calls seed 6: p.ergo 2:18+13: S108 gq1 takes 1 type arguments, not 2
-2026-11-30 silent miss: S108 missing in neg declarations seed 15: p.ergo 2:12+15: S108 Bq4ox takes 1 type arguments, not 2
 
 # == S108 decl.go:1136 "type parameter %s is declared twice": 3 sites; smallest program, neg declarations seed 4:
 #   type Bq1ox[T, T] { V T }
@@ -947,9 +942,6 @@
 #   }
 #   
 #   func main() {}
-2026-11-30 silent miss: S109 missing in neg expressions seed 42: p.ergo 2:5+1: S109 a value of type T has no text form yet: a type parameter has no text form in v1; interpolate a value of a basic type, or wait for derived text forms
-2026-11-30 silent miss: S109 missing in neg expressions seed 51: p.ergo 2:5+1: S109 a value of type T has no text form yet: a type parameter has no text form in v1; interpolate a value of a basic type, or wait for derived text forms
-2026-11-30 silent miss: S109 missing in neg expressions seed 9: p.ergo 2:5+1: S109 a value of type T has no text form yet: a type parameter has no text form in v1; interpolate a value of a basic type, or wait for derived text forms
 
 # == S102 contextvalues.go:112 "this context binds no %s, a capability of %s (rows.md, Context values)": 2 sites; smallest program, neg contextvalues seed 1:
 #   type A { Get() int }
@@ -1056,8 +1048,6 @@
 #   }
 #   
 #   func main() {}
-2026-11-30 silent miss: S108 missing in neg calls seed 15: p.ergo 4:6+3: S108 the argument has type Xq1, which does not match F: Xq1 binds an error row parameter, and no error row or catch arm of this package names Xq1, so it is no error type here; name it in a fails row or a catch arm, or write the type arguments (types.md, Error types 1; D6)
-2026-11-30 silent miss: S108 missing in neg calls seed 7: p.ergo 4:6+3: S108 the argument has type Xq2, which does not match F: Xq2 binds an error row parameter, and no error row or catch arm of this package names Xq2, so it is no error type here; name it in a fails row or a catch arm, or write the type arguments (types.md, Error types 1; D6)
 
 # == S108 contextvalues.go:103 "a context converts only to a Context of concrete capabilities, and %s names the row parameter %s: nothing builds an unknown row (rows.md, Context values)": 2 sites; smallest program, neg contextvalues seed 4:
 #   type A { Get() int }
@@ -1084,8 +1074,6 @@
 #   type Nq8 {}
 #   
 #   func main() {}
-2026-11-30 silent miss: S108 missing in neg types seed 18: p.ergo 1:12+11: S108 a union's variants are records of its package; wrap Option[int]: type Mq5 = … | Option{ Cause Option[int] }
-2026-11-30 silent miss: S108 missing in neg types seed 2: p.ergo 1:12+11: S108 a union's variants are records of its package; wrap Option[int]: type Mq8 = … | Option{ Cause Option[int] }
 
 # == S108 decl.go:1505 "variant %s is listed twice": 2 sites; smallest program, neg declarations seed 6:
 #   type Aq1 {}
@@ -1160,8 +1148,6 @@
 #   }
 #   
 #   func main() {}
-2026-11-30 silent miss: S108 missing in neg machines seed 18: p.ergo 10:11+3: S108 the after tq5 of machine Mq5 must have the type func(Sq5) Option[Timeout[Eq5]], or Option[machines.Every[Eq5]], with no error or capability row: the runner calls it after a commit (runtime.md, Machines and actors 9)
-2026-11-30 silent miss: S108 missing in neg machines seed 2: p.ergo 10:11+3: S108 the after tq8 of machine Mq8 must have the type func(Sq8) Option[Timeout[Eq8]], or Option[machines.Every[Eq8]], with no error or capability row: the runner calls it after a commit (runtime.md, Machines and actors 9)
 
 # == S108 exit.go:28 "the exit %sof machine %s must have the type %s, with no error or capability row of its own and no error row in the action: R is the action's capability row, charged to the machine (runtime.md, Machines and actors 12a)": 2 sites; smallest program, neg machines seed 4:
 #   import machines
@@ -1177,8 +1163,6 @@
 #   }
 #   
 #   func main() {}
-2026-11-30 silent miss: S108 missing in neg machines seed 17: p.ergo 17:11+4: S108 the exit tq12 of machine Mq12 must have the type func(Sq12) Option[func() needs R], with no error or capability row of its own and no error row in the action: R is the action's capability row, charged to the machine (runtime.md, Machines and actors 12a)
-2026-11-30 silent miss: S108 missing in neg machines seed 4: p.ergo 10:11+3: S108 the exit tq1 of machine Mq1 must have the type func(Sq1) Option[func() needs R], with no error or capability row of its own and no error row in the action: R is the action's capability row, charged to the machine (runtime.md, Machines and actors 12a)
 
 # == S108 expr.go:1409 "a method value of %s %s; write the closure func(…) { %s.%s(…) } (types.md, Methods 2)": 2 sites; smallest program, neg methods seed 3:
 #   type Box { N int }
@@ -1356,8 +1340,6 @@
 #   }
 #   
 #   func main() {}
-2026-11-30 silent miss: S108 missing in neg laws seed 12: p.ergo 1:6+3: S108 Wq7 has laws and no operations; write it as a top-level law: law Lq7(…) { … }
-2026-11-30 silent miss: S108 missing in neg laws seed 1: p.ergo 1:6+3: S108 Wq7 has laws and no operations; write it as a top-level law: law Lq7(…) { … }
 
 # == S108 laws.go:166 "law %s is named like an operation of %s": 2 sites; smallest program, neg laws seed 4:
 #   type Sq1 {
@@ -2238,7 +2220,6 @@
 #   }
 #   
 #   func main() {}
-2026-11-30 silent miss: S108 missing in neg expressions seed 8: p.ergo 2:5+1: S108 a value of type func() int has no text form; interpolate a value of a basic type or of a type defined over one (grammar.md, Literals 5)
 
 # == S108 expr.go:742 "a machine value has no fields": 1 sites; smallest program, neg typing seed 9:
 #   type Closed {}
@@ -2896,14 +2877,6 @@
 #   }
 #   
 #   func main() {}
-2026-11-30 silent miss: S107 extra in neg laws seed 13: p.ergo 3:1+1: S107 law Lq7 can reach the end of its body without returning a value (rows.md, Totality 3)
-2026-11-30 silent miss: S107 extra in neg laws seed 14: p.ergo 3:1+1: S107 law Lq8 can reach the end of its body without returning a value (rows.md, Totality 3)
-2026-11-30 silent miss: S107 extra in neg laws seed 15: p.ergo 3:1+1: S107 law Lq1 can reach the end of its body without returning a value (rows.md, Totality 3)
-2026-11-30 silent miss: S107 extra in neg laws seed 6: p.ergo 3:1+1: S107 law Lq1 can reach the end of its body without returning a value (rows.md, Totality 3)
-2026-11-30 silent miss: S108 missing in neg laws seed 13: p.ergo 3:1+1: S108 a law's body ends in a bool, not nothing
-2026-11-30 silent miss: S108 missing in neg laws seed 14: p.ergo 3:1+1: S108 a law's body ends in a bool, not nothing
-2026-11-30 silent miss: S108 missing in neg laws seed 15: p.ergo 3:1+1: S108 a law's body ends in a bool, not nothing
-2026-11-30 silent miss: S108 missing in neg laws seed 6: p.ergo 3:1+1: S108 a law's body ends in a bool, not nothing
 
 # == S108 bindings.go:80 "%s is already a parameter of %s": 6 sites; smallest program, neg scopes seed 1:
 #   func fq7(a int) int {
@@ -3200,7 +3173,6 @@
 #   law Lq4() { with Xq4 { Rq4.Close(); true } }
 #   
 #   func main() {}
-2026-11-30 silent miss: S104 extra in neg owners seed 3: p.ergo 8:21+3: S104 Rq4 is not a capability: a capability is a named interface with methods (rows.md, Capability rows 3)
 2026-11-30 silent miss: S104 extra in neg owners seed 3: p.ergo 9:28+5: S104 Rq4 has no field or method Close
 
 # ==== STAGE-0: Go interop, deleted at NB-7 (docs/specs/native-backend/architecture.md lines 235 and 259, Stage-0 Go Interop Disposition): not the checker lane's work

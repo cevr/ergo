@@ -69,12 +69,13 @@ func emitConvCheck[E objfmt.Emitter](c mut Ctx, e mut E, ins mir.Ins, x uint8, f
 // writes head, the value's decimal (signed or unsigned) and tail, then
 // stops the program as Go's panic does.
 func ensureConvFaultSym(c mut Ctx, signed bool) uint32 fails NotEmitted {
+	let rec = recEnter(c)
 	let name = if signed { ".L.nb2.conv_fault" } else { ".L.nb2.conv_fault_u" }
 	let prev = tdLookup(*c, name)
 	if prev >= 0 {
-		return uint32(prev)
+		return recFinishOnce(c, rec, makeActConvFault(signed), uint32(prev))
 	}
-	match c.arch {
+	let sym = match c.arch {
 	case objfmt.ArchX86_64:
 		let mut a = objfmt.NewAmd64Asm()
 		try ensureConvFaultSymIn(c, &a, signed, name)
@@ -82,6 +83,7 @@ func ensureConvFaultSym(c mut Ctx, signed bool) uint32 fails NotEmitted {
 		let mut a = objfmt.NewArm64Asm()
 		try ensureConvFaultSymIn(c, &a, signed, name)
 	}
+	recFinishOnce(c, rec, makeActConvFault(signed), sym)
 }
 
 // ensureConvFaultSymIn is ensureConvFaultSym's code, emitted through a (the assembler of c.arch).

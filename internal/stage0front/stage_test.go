@@ -45,7 +45,8 @@ var importLine = regexp.MustCompile(`(?m)^import\s+(\S+)`)
 // referenceCount is the work a check of the package at root/main must do,
 // counted from the files alone: the folders main reaches through the
 // import lines of their .ergo files, their files and bytes, and the std
-// packages reached the same way through std's sources.
+// packages reached the same way through std's sources (an import of a std
+// package skips its test files: check.IsTestFileName).
 // bootstrapStd are the std packages checked above the universe as the
 // prelude's base (check.isBootstrapStd): std/time and std/strings import
 // option and core since 3ae7851eec (NO-PRELUDE), putting them in a
@@ -77,8 +78,11 @@ func countReference(t *testing.T, root, module, main string) referenceCount {
 		}
 		stdSeen[path] = true
 		ref.stdPackages++
-		ref.stdFiles += int64(len(files))
-		for _, text := range files {
+		for name, text := range files {
+			if check.IsTestFileName(name) {
+				continue
+			}
+			ref.stdFiles++
 			for _, m := range importLine.FindAllStringSubmatch(text, -1) {
 				visitStd(m[1])
 			}

@@ -35,6 +35,9 @@ SCOPE_HDRS = $(SCHED_HDRS) scope.h
 # Actors over the scheduler (NB-5A r4).
 ACTOR_SRCS = $(SCHED_SRCS) ergo_sys.c ergo_alloc.c ergo_rc.c ergo_rc_alloc.c actor.c sup.c
 ACTOR_HDRS = $(SCHED_HDRS) actor.h
+# The closure form (actor_clo.c) and its laws: over the whole hosted
+# runtime (TASK_SRCS), for the descriptors and the closure cells.
+CLO_FILES = actor_clo.c actor_clo_test.c
 # The freestanding scheduler (NB-5A r7): the same sources over ergo_os.h's
 # freestanding half (ergo_thread.c, in FREE_SRCS), linked with no libc.
 # The tests are libc programs; free_test_libc.c is the subset they call,
@@ -44,7 +47,7 @@ FREE_SCHED_SRCS = $(FREE_SRCS) fiber.c sched.c io_linux_uring.c io_fake.c
 FREE_TEST = $(CC) $(CFLAGS) $(FREE_FLAGS) -U_FORTIFY_SOURCE $(FREE_LDFLAGS) free_start.c free_test_libc.c
 BOUND ?= sh $(CURDIR)/../../scripts/bound/bound.sh run 2G --
 
-.PHONY: all test test-free test-hosted test-freestanding test-unwind-freestanding test-heap-free test-heap-tsan test-heap-check test-free-arm64 test-free-darwin bench-alloc test-sched-free test-io-free test-scope-free test-actor-free test-asan test-stack test-sched test-sched-asan test-sched-tsan test-io test-io-asan test-io-tsan test-scope test-scope-asan test-scope-tsan test-actor test-actor-asan test-actor-tsan test-script-free test-exec-pipe-free test-exec-detach-free test-exec-waitfor-free test-exec-ptyproc-free clean
+.PHONY: all test test-free test-hosted test-freestanding test-unwind-freestanding test-heap-free test-heap-tsan test-heap-check test-free-arm64 test-free-darwin bench-alloc test-sched-free test-io-free test-scope-free test-actor-free test-asan test-stack test-sched test-sched-asan test-sched-tsan test-io test-io-asan test-io-tsan test-scope test-scope-asan test-scope-tsan test-actor test-actor-asan test-actor-tsan test-task-tsan test-task-alarms-tsan test-task-alarms-join-tsan test-host-clock-tsan test-deadline-pop test-script-free test-exec-pipe-free test-exec-detach-free test-exec-waitfor-free test-exec-ptyproc-free clean
 
 all: libergort.a
 
@@ -54,7 +57,7 @@ all: libergort.a
 libergort.a: $(OBJS)
 	$(AR) rcs $@ $(OBJS)
 
-test: test-hosted test-freestanding test-unwind-freestanding test-stack test-map-asan test-map-freestanding test-ref-asan test-ref-freestanding test-sched test-sched-free test-io-free test-scope-free test-actor-free test-heap-free test-heap-tsan test-heap-check test-sched-asan test-sched-tsan test-io test-io-asan test-io-tsan test-scope test-scope-asan test-scope-tsan test-actor test-actor-asan test-actor-tsan test-exec-running test-script-free test-exec-pipe-free test-exec-detach-free test-exec-waitfor-free test-exec-ptyproc-free
+test: test-hosted test-freestanding test-unwind-freestanding test-stack test-map-asan test-map-freestanding test-ref-asan test-ref-freestanding test-sched test-sched-free test-io-free test-scope-free test-actor-free test-heap-free test-heap-tsan test-heap-check test-sched-asan test-sched-tsan test-io test-io-asan test-io-tsan test-scope test-scope-asan test-scope-tsan test-actor test-actor-asan test-actor-tsan test-task-tsan test-task-alarms-tsan test-task-alarms-join-tsan test-host-clock-tsan test-deadline-pop test-exec-running test-script-free test-exec-pipe-free test-exec-detach-free test-exec-waitfor-free test-exec-ptyproc-free
 
 # The freestanding-only runtime tests: every target above that links with no
 # libc (plus ergo_slots_test), named as one run.
@@ -179,20 +182,74 @@ test-scope-tsan: $(SCOPE_SRCS) scope_test.c $(SCOPE_HDRS)
 scope_test_bin: $(SCOPE_SRCS) scope_test.c $(SCOPE_HDRS)
 	$(CC) $(CFLAGS) -pthread $(SCOPE_SRCS) scope_test.c -o scope_test_bin
 
-test-actor: $(ACTOR_SRCS) actor_test.c actor_surface_test.c actor_test.h $(ACTOR_HDRS)
+test-actor: $(ACTOR_SRCS) actor_test.c actor_surface_test.c actor_test.h $(ACTOR_HDRS) $(CLO_FILES)
 	$(CC) $(CFLAGS) -pthread $(ACTOR_SRCS) actor_test.c actor_surface_test.c -o actor_test_bin
 	$(BOUND) ./actor_test_bin
 	rm -f actor_test_bin
+	$(CC) $(CFLAGS) -std=gnu11 -pthread $(TASK_SRCS) actor_clo_test.c -o actor_clo_test_bin
+	$(BOUND) ./actor_clo_test_bin
+	rm -f actor_clo_test_bin
 
-test-actor-asan: $(ACTOR_SRCS) actor_test.c actor_surface_test.c actor_test.h $(ACTOR_HDRS)
+test-actor-asan: $(ACTOR_SRCS) actor_test.c actor_surface_test.c actor_test.h $(ACTOR_HDRS) $(CLO_FILES)
 	$(CC) $(CFLAGS) $(ASAN_FLAGS) -pthread $(ACTOR_SRCS) actor_test.c actor_surface_test.c -o actor_test_asan_bin
 	$(BOUND) ./actor_test_asan_bin
 	rm -f actor_test_asan_bin
+	$(CC) $(CFLAGS) -std=gnu11 $(ASAN_FLAGS) -pthread $(TASK_SRCS) actor_clo_test.c -o actor_clo_test_asan_bin
+	$(BOUND) ./actor_clo_test_asan_bin
+	rm -f actor_clo_test_asan_bin
 
-test-actor-tsan: $(ACTOR_SRCS) actor_test.c actor_surface_test.c actor_test.h $(ACTOR_HDRS)
+test-actor-tsan: $(ACTOR_SRCS) actor_test.c actor_surface_test.c actor_test.h $(ACTOR_HDRS) $(CLO_FILES)
 	$(CC) $(CFLAGS) -fsanitize=thread -DERGO_WANT_TSAN -g -pthread $(ACTOR_SRCS) actor_test.c actor_surface_test.c -o actor_test_tsan_bin
 	$(BOUND) ./actor_test_tsan_bin
 	rm -f actor_test_tsan_bin
+	$(CC) $(CFLAGS) -std=gnu11 -fsanitize=thread -DERGO_WANT_TSAN -g -pthread $(TASK_SRCS) actor_clo_test.c -o actor_clo_test_tsan_bin
+	TSAN_OPTIONS="halt_on_error=1 $$TSAN_OPTIONS" $(BOUND) ./actor_clo_test_tsan_bin
+	rm -f actor_clo_test_tsan_bin
+
+# Tasks on their own fibers over the hosted runtime (HostedLinux's units
+# without hosted_main.c): ergo_task_fiber_test.c's laws on four workers
+# (joins, stops and the drain at once), under TSan.
+TASK_SRCS = ergo_sys.c ergo_sys_darwin.c ergo_thread.c ergo_os_alloc.c ergo_alloc.c ergo_rc.c ergo_rc_alloc.c ergo_arena.c ergo_io.c ergo_frames.c ergo_std.c ergo_desc.c ergo_map.c ergo_ref.c ergo_atomic.c ergo_queue.c ergo_timeline.c ergo_mapped.c ergo_tokens.c ergo_unwind.c ergo_task.c ergo_stack.c ergo_profile.c ergo_sys_fs.c ergo_fs.c ergo_os.c ergo_exec.c ergo_script.c ergo_exec_pipe.c ergo_exec_detach.c ergo_exec_waitfor.c ergo_exec_ptyproc.c ergo_net.c fiber.c sched.c io_linux_uring.c io_fake.c ergo_task_fiber.c ergo_slots.c actor.c sup.c actor_clo.c
+test-task-tsan: $(TASK_SRCS) ergo_task_fiber_test.c $(ACTOR_HDRS) ergo_unwind.h
+	$(CC) $(CFLAGS) -std=gnu11 -fsanitize=thread -DERGO_WANT_TSAN -g -pthread $(TASK_SRCS) ergo_task_fiber_test.c -o task_test_tsan_bin
+	TSAN_OPTIONS="halt_on_error=1 $$TSAN_OPTIONS" $(BOUND) ./task_test_tsan_bin -w
+	rm -f task_test_tsan_bin
+
+# std/task's StopAfter alarms on two workers (ergo_task_alarms_test.c):
+# the run's list of armed alarms linked, fired and unlinked from both at
+# once, under TSan.
+test-task-alarms-tsan: $(TASK_SRCS) ergo_task_alarms_test.c $(ACTOR_HDRS)
+	$(CC) $(CFLAGS) -std=gnu11 -fsanitize=thread -DERGO_WANT_TSAN -g -pthread $(TASK_SRCS) ergo_task_alarms_test.c -o task_alarms_tsan_bin
+	TSAN_OPTIONS="halt_on_error=1 $$TSAN_OPTIONS" $(BOUND) ./task_alarms_tsan_bin
+	rm -f task_alarms_tsan_bin
+
+# The same binary's join shape (-j): alarms name tasks their owners join
+# while the alarms fire on the other worker, so a fire reads a task's
+# fiber word while a join clears it (ergo_task_fiber.c, task_joins_mu),
+# under TSan.
+test-task-alarms-join-tsan: $(TASK_SRCS) ergo_task_alarms_test.c $(ACTOR_HDRS)
+	$(CC) $(CFLAGS) -std=gnu11 -fsanitize=thread -DERGO_WANT_TSAN -g -pthread $(TASK_SRCS) ergo_task_alarms_test.c -o task_alarms_join_tsan_bin
+	TSAN_OPTIONS="halt_on_error=1 $$TSAN_OPTIONS" $(BOUND) ./task_alarms_join_tsan_bin -j
+	rm -f task_alarms_join_tsan_bin
+
+# time.Host's monotonic clock first read by eight workers at once
+# (ergo_host_clock_test.c): one origin, set once with no race, under TSan
+# (four processes, each one first read raced), then without the sanitizer:
+# no reading below zero, none falling on one worker.
+test-host-clock-tsan: $(TASK_SRCS) ergo_host_clock_test.c $(ACTOR_HDRS)
+	$(CC) $(CFLAGS) -std=gnu11 -fsanitize=thread -DERGO_WANT_TSAN -g -pthread $(TASK_SRCS) ergo_host_clock_test.c -o host_clock_tsan_bin
+	for i in 1 2 3 4; do TSAN_OPTIONS="halt_on_error=1 $$TSAN_OPTIONS" $(BOUND) ./host_clock_tsan_bin || exit 1; done
+	$(CC) $(CFLAGS) -std=gnu11 -pthread $(TASK_SRCS) ergo_host_clock_test.c -o host_clock_bin
+	for i in 1 2 3 4; do $(BOUND) ./host_clock_bin || exit 1; done
+	rm -f host_clock_tsan_bin host_clock_bin
+
+# std/timeout's PopBefore on two workers (ergo_deadline_pop_test.c): a
+# parked taker woken by a Push, an End, its deadline's fire or a stop, in
+# Go's order, and the races of testdata/tla/DeadlinePop.tla, under TSan.
+test-deadline-pop: $(TASK_SRCS) ergo_deadline_pop_test.c $(ACTOR_HDRS)
+	$(CC) $(CFLAGS) -std=gnu11 -fsanitize=thread -DERGO_WANT_TSAN -g -pthread $(TASK_SRCS) ergo_deadline_pop_test.c -o deadline_pop_tsan_bin
+	TSAN_OPTIONS="halt_on_error=1 $$TSAN_OPTIONS" $(BOUND) ./deadline_pop_tsan_bin
+	rm -f deadline_pop_tsan_bin
 
 # The agreement's player (scripts/actoragree).
 actor_test_bin: $(ACTOR_SRCS) actor_test.c actor_surface_test.c actor_test.h $(ACTOR_HDRS)
@@ -456,4 +513,4 @@ host_test_bin: $(HOST_SRCS) host_test.c ergo_rt.h
 
 clean:
 	rm -f host_test_bin host_test_asan_bin host_sched_test_bin ergo_exec_test_bin
-	rm -f $(OBJS) libergort.a ergo_rt_test_bin ergo_stack_test_bin ergo_rt_test_free_bin ergo_rt_test_asan_bin sched_test_bin sched_test_asan_bin sched_test_tsan_bin io_test_bin io_test_asan_bin io_test_tsan_bin scope_test_bin scope_test_asan_bin scope_test_tsan_bin actor_test_bin actor_test_asan_bin actor_test_tsan_bin
+	rm -f $(OBJS) libergort.a ergo_rt_test_bin ergo_stack_test_bin ergo_rt_test_free_bin ergo_rt_test_asan_bin sched_test_bin sched_test_asan_bin sched_test_tsan_bin io_test_bin io_test_asan_bin io_test_tsan_bin scope_test_bin scope_test_asan_bin scope_test_tsan_bin actor_test_bin actor_test_asan_bin actor_test_tsan_bin actor_clo_test_bin actor_clo_test_asan_bin actor_clo_test_tsan_bin

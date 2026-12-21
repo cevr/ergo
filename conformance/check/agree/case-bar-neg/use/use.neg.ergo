@@ -5,7 +5,7 @@ type Shape = Circle{R int} | Square{S int} | Dot{}
 
 // Size leaves Dot out.
 func Size(sh Shape) int {
-	match sh {
+	match sh { // want S103 "this match is not total"
 	case Circle{r} | Square{r}:
 		r
 	}

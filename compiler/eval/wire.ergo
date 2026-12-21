@@ -3,6 +3,7 @@ import compiler/check/load
 import compiler/check/types
 import compiler/syntax
 import dense
+import json
 import option
 import strconv
 import strings
@@ -411,7 +412,21 @@ func wireEvent(prog mut Program, vm mut VM, on Val, name string, args []Val, fil
 		match wireFn(*prog, target.Type, name) {
 		case option.Some{Value: f}:
 			// The provider's own function of that name, given the borrow
-			// the call holds, so the next event sees what this one wrote.
+			// the call holds, so the next event sees what this one wrote:
+			// an operation value's provider record is lent through a cell
+			// whose last state it keeps (vmRunReceiverMethod's rule).
+			if on.Tag == TagRecord && vmFirstParamMut(*prog, f) {
+				let cellIdx = allocVMCell(vm, on)
+				let mut held = []Val{Val{Tag: TagRef, Type: on.Type, Aux: cellIdx, Data: uint64(0)}}
+				for a in args {
+					held = held.Append(a)
+				}
+				let (rv, ok) = wireCall(prog, vm, f, held, file, node)
+				if ok {
+					vmKeepCell(prog, *vm, on, cellIdx)
+				}
+				return (rv, ok)
+			}
 			let mut all = []Val{if on.Tag == TagRef { Val{Tag: TagRef, Type: target.Type, Aux: on.Aux, Data: on.Data} } else { target }}
 			for a in args {
 				all = all.Append(a)
@@ -598,18 +613,121 @@ func wireOwnRead(prog mut Program, vm mut VM, t uint32, rd Val, file uint32, nod
 	}
 }
 
+// wirePlaceholderArgs reads the type arguments of the placeholder type t
+// from the declaration key that names it with its arguments.
+func wirePlaceholderArgs(tp TypePool, t uint32, pkg uint32, base string) []uint32 {
+	let prefix = "\(pkg):" + base + "["
+	for k, v in tp.DeclToType {
+		if v != t || !strings.HasPrefix(k, prefix) || !strings.HasSuffix(k, "]") {
+			continue
+		}
+		let inside = k[prefix.Len() : k.Len()-1]
+		if inside.Len() == 0 {
+			return []uint32{}
+		}
+		let mut args = []uint32{}
+		for part in strings.Split(inside, ",") {
+			let n = strconv.Atoi(part) catch {
+			case _:
+				return []uint32{}
+			}
+			args = args.Append(uint32(n))
+		}
+		return args
+	}
+	[]uint32{}
+}
+
+// wireProperTypeNamed finds a declared or instantiated type of pkg named
+// name that has a body (fields or variants), other than skip.
+func wireProperTypeNamed(tp TypePool, pkg uint32, name string, skip uint32) uint32 {
+	for i in 0..tp.Kind.Len() {
+		if uint32(i) == skip || tp.Pkg[i] != pkg || tp.Name[i] != name {
+			continue
+		}
+		let k = tp.Kind[i]
+		if (k == KindRecord || k == KindUnion) && tp.Count[i] > uint32(0) {
+			return uint32(i)
+		}
+	}
+	TypeVoid
+}
+
+// wireInstantiatedType returns nt's variant list with each instantiated
+// record variant that already exists under its display name (Present[int])
+// in place of the name-less template substitution, so a decoded value has
+// the same runtime type as one the program constructed.
+func wireInstantiatedType(tp TypePool, nt uint32, args []uint32) []uint32 {
+	let vs = wireVariants(tp, nt)
+	if args.Len() == 0 {
+		return vs
+	}
+	let mut names = []string{}
+	for a in args {
+		names = names.Append(tp.Name[int(a)])
+	}
+	let suffix = "[" + strings.Join(names, ", ") + "]"
+	let mut out = []uint32{}
+	for v in vs {
+		let vn = tp.Name[int(v)]
+		let vbase, _ = strings.CutOrAll(vn, "[")
+		let found = wireProperTypeNamed(tp, tp.Pkg[int(v)], vbase+suffix, v)
+		out = out.Append(if found == TypeVoid { v } else { found })
+	}
+	out
+}
+
 // wireCanon is the declared type t names: a package that imports a type
 // may hold a placeholder of it (a record of no fields under its name), so
-// a named type with no type arguments is read as its package declares it.
-func wireCanon(tp TypePool, t uint32) uint32 {
-	if int(t) >= tp.Kind.Len() || tp.Name[int(t)] == "" || strings.Contains(tp.Name[int(t)], "[") {
+// a named type with no type arguments is read as its package declares it,
+// and a generic instance made before its package declared the base (an
+// empty record or union) is instantiated once the base is there.
+func wireCanon(prog mut Program, t0 uint32) uint32 {
+	let t = t0
+	if int(t) >= prog.Types.Kind.Len() || prog.Types.Name[int(t)] == "" {
 		return t
 	}
-	let k = tp.Kind[int(t)]
+	let full = prog.Types.Name[int(t)]
+	if strings.Contains(full, "[") {
+		let base, _ = strings.CutOrAll(full, "[")
+		let pkg = prog.Types.Pkg[int(t)]
+		let baseT = LookupTypeByKey(prog.Types, LookupDeclKey(pkg, base, []uint32{}))
+		if baseT == TypeVoid || baseT == t {
+			return t
+		}
+		if prog.Types.Count[int(t)] != uint32(0) || prog.Types.Count[int(baseT)] == uint32(0) {
+			return t
+		}
+		let existing = wireProperTypeNamed(prog.Types, pkg, full, t)
+		if existing != TypeVoid {
+			return existing
+		}
+		let args = wirePlaceholderArgs(prog.Types, t, pkg, base)
+		if args.Len() == 0 {
+			return t
+		}
+		let nt = instantiateNamedType(prog, pkg, base, args, baseT)
+		if nt == TypeVoid || nt == t {
+			return t
+		}
+		let vs = wireInstantiatedType(prog.Types, nt, args)
+		prog.Types.Kind[int(t)] = prog.Types.Kind[int(nt)]
+		prog.Types.Width[int(t)] = prog.Types.Width[int(nt)]
+		prog.Types.Signed[int(t)] = prog.Types.Signed[int(nt)]
+		prog.Types.Elem[int(t)] = prog.Types.Elem[int(nt)]
+		prog.Types.Aux[int(t)] = prog.Types.Aux[int(nt)]
+		prog.Types.Count[int(t)] = prog.Types.Count[int(nt)]
+		prog.Types.Fails[int(t)] = prog.Types.Fails[int(nt)]
+		if vs.Len() > 0 && prog.Types.Kind[int(nt)] == KindUnion {
+			SetUnionVariants(&prog.Types, t, vs)
+		}
+		return t
+	}
+	let k = prog.Types.Kind[int(t)]
 	if k != KindRecord && k != KindUnion && k != KindDefined {
 		return t
 	}
-	let d = LookupTypeByKey(tp, LookupDeclKey(tp.Pkg[int(t)], tp.Name[int(t)], []uint32{}))
+	let d = LookupTypeByKey(prog.Types, LookupDeclKey(prog.Types.Pkg[int(t)], full, []uint32{}))
 	if d == TypeVoid { t } else { d }
 }
 
@@ -618,7 +736,7 @@ func wireEncode(prog mut Program, vm mut VM, t0 uint32, wr Val, v Val, file uint
 	if !chargeSteps(vm, uint64(1), file, node) {
 		return false
 	}
-	let t = wireCanon(prog.Types, t0)
+	let t = wireCanon(prog, t0)
 	let (done, wrote) = wireOwnWrite(prog, vm, t, wr, v, file, node)
 	if done {
 		return wrote
@@ -775,8 +893,12 @@ func wireEncode(prog mut Program, vm mut VM, t0 uint32, wr Val, v Val, file uint
 // wireEncodeRecord writes the record rec of type r: tag is the variant's
 // name of a union value, "" for a record.
 func wireEncodeRecord(prog mut Program, vm mut VM, r0 uint32, wr Val, rec Val, tag string, file uint32, node uint32) bool {
-	let r = wireCanon(prog.Types, r0)
-	let fs = wireFields(prog.Types, r)
+	let r = wireCanon(prog, r0)
+	let fs0 = wireFields(prog.Types, r)
+	let mut fs = []uint32{}
+	for ft in fs0 {
+		fs = fs.Append(wireCanon(prog, ft))
+	}
 	let mut count = 0
 	for i, ft in fs {
 		if wireFormOf(*prog, ft) == "WireOmittable" {
@@ -825,7 +947,7 @@ func wireMore(prog mut Program, vm mut VM, rd Val, file uint32, node uint32) (bo
 
 // wireDecode reads a value of t from rd.
 func wireDecode(prog mut Program, vm mut VM, t0 uint32, rd Val, file uint32, node uint32) (Val, bool) {
-	let t = wireCanon(prog.Types, t0)
+	let t = wireCanon(prog, t0)
 	let no = UnitVal()
 	if !chargeSteps(vm, uint64(1), file, node) {
 		return (no, false)
@@ -1161,9 +1283,13 @@ func wireFailTypes(prog Program) []uint32 {
 // wireDecodeRecord reads the members of the object just begun into a
 // record of type r.
 func wireDecodeRecord(prog mut Program, vm mut VM, r0 uint32, rd Val, file uint32, node uint32) (Val, bool) {
-	let r = wireCanon(prog.Types, r0)
+	let r = wireCanon(prog, r0)
 	let no = UnitVal()
-	let fs = wireFields(prog.Types, r)
+	let fs0 = wireFields(prog.Types, r)
+	let mut fs = []uint32{}
+	for ft in fs0 {
+		fs = fs.Append(wireCanon(prog, ft))
+	}
 	let mut vals = []Val{}
 	let mut seen = []bool{}
 	let mut names = []string{}
@@ -1296,4 +1422,99 @@ law EncodeAndDecodeAgreeWithTheEventRule(n int) {
 	}
 	let (rpt, errs) = EvalAndRunLoad(load.LoadAll([]load.Unit{prelude, main}, []types.Iface{}, 1), DefaultBudget())
 	errs.Len() == 0 && rpt.Outcomes.Len() == 1 && rpt.Outcomes[0].Status == StatusPassed
+}
+
+// wirePassesWithPrelude is whether the one test of src, a main package
+// over wireLawPrelude's Writer and Reader, passes under the evaluator.
+func wirePassesWithPrelude(src string) bool {
+	let prelude = load.Unit{
+		Tab:   load.TablesOf("", "@pkg prelude prelude 1\n"),
+		Files: []bind.File{bind.File{Name: "prelude.ergo", Parsed: syntax.Parse(wireLawPrelude)}},
+		Paths: []string{"prelude.ergo"},
+		Path:  "prelude",
+		Dir:   "prelude",
+	}
+	let (ext, foreign) = load.Prelude(load.LoadAll([]load.Unit{prelude}, []types.Iface{}, 1))
+	let main = load.Unit{
+		Tab:   load.Tables{Ext: ext, Foreign: foreign, PkgName: "main", PkgPath: "main"},
+		Files: []bind.File{bind.File{Name: "t.ergo", Parsed: syntax.Parse(src)}},
+		Paths: []string{"t.ergo"},
+		Path:  "main",
+		Dir:   ".",
+	}
+	let (rpt, errs) = EvalAndRunLoad(load.LoadAll([]load.Unit{prelude, main}, []types.Iface{}, 1), DefaultBudget())
+	errs.Len() == 0 && rpt.Outcomes.Len() == 1 && rpt.Outcomes[0].Status == StatusPassed
+}
+
+// wireAbsentRecord is the one optional field of the smallest repro.
+type wireAbsentRecord { F json.Optional[int] }
+
+// wireNativeFn appends a native function of name returning rt to prog.
+func wireNativeFn(prog mut Program, name string, rt uint32, native uint32) uint32 {
+	let idx = uint32(prog.Fns.Len())
+	prog.Fns = prog.Fns.Append(FnMeta{
+		Name:       name, Pkg: uint32(0), Kind: FnKindFunc, TypeIdx: TypeVoid,
+		ParamCount: uint32(0), ParamStart: uint32(0), CapCount: uint32(0), SlotCount: uint32(0),
+		CodeStart:  uint32(0), CodeLen: uint32(0), FailsType: TypeVoid, ReturnType: rt,
+		File:       uint32(0), Node: uint32(0), Line: uint32(1), Col: uint32(1), FileName: "w.ergo",
+		IsNative:   true, NativeID: native, IsMethod: false, RecvName: "", IsEqLaw: false,
+		GuardNode:  uint32(0), HasGuard: false, HasParams: false,
+	})
+	idx
+}
+
+// EvalWireEncodesAnAbsentField: the smallest repro of "encode of ()" for
+// a record field whose type is a generic union: the instance is made
+// before its union declares its variants, so it is empty; a record with
+// its optional field json.Absent (and the same through a spread), and one
+// with a present field, encode as stage 0 does. The hand-built program
+// drives this package's wire walk itself.
+// Mutants: eval-wire-canon-keeps-generic-placeholder.
+law EvalWireEncodesAnAbsentField() {
+	let c = json.Codec[wireAbsentRecord]{MaxBytes: 0, MaxDepth: 0}
+	let absent = wireAbsentRecord{F: json.Absent}
+	let replaced = wireAbsentRecord{..wireAbsentRecord{F: json.Present[int]{Value: 7}}, F: json.Absent}
+	let present = wireAbsentRecord{F: json.Present[int]{Value: 7}}
+	let good = json.Encode(c, absent) == "{}" && json.Encode(c, replaced) == "{}" && json.Encode(c, present) == "{\"f\":7}"
+	let mut prog = NewProgram()
+	prog.PkgPaths = prog.PkgPaths.Append("json")
+	prog.PkgPaths = prog.PkgPaths.Append("main")
+	let pkgJ = uint32(0)
+	let pkgM = uint32(1)
+	let tparam = InternParam(&prog.Types, uint32(0))
+	let absentT = AllocNamedType(&prog.Types, KindRecord, pkgJ, "Absent", uint32(0))
+	SetRecordFields(&prog.Types, absentT, []string{}, []uint32{})
+	let presentTemplate = AllocNamedType(&prog.Types, KindRecord, pkgJ, "Present", uint32(0))
+	SetRecordFields(&prog.Types, presentTemplate, []string{"Value"}, []uint32{tparam})
+	let optBase = AllocNamedType(&prog.Types, KindUnion, pkgJ, "Optional", uint32(0))
+	SetUnionVariants(&prog.Types, optBase, []uint32{absentT, presentTemplate})
+	prog.Types.DeclToType[LookupDeclKey(pkgJ, "Optional", []uint32{})] = optBase
+	let placeholder = AllocNamedType(&prog.Types, KindRecord, pkgJ, "Optional[int]", uint32(0))
+	prog.Types.DeclToType[LookupDeclKey(pkgJ, "Optional", []uint32{TypeInt})] = placeholder
+	let presentInt = AllocNamedType(&prog.Types, KindRecord, pkgJ, "Present[int]", uint32(0))
+	SetRecordFields(&prog.Types, presentInt, []string{"Value"}, []uint32{TypeInt})
+	prog.Types.DeclToType[LookupDeclKey(pkgJ, "Present", []uint32{TypeInt})] = presentInt
+	let omittable = AllocNamedType(&prog.Types, KindRecord, pkgJ, "WireOmittable", uint32(0))
+	SetRecordFields(&prog.Types, omittable, []string{}, []uint32{})
+	let recT = AllocNamedType(&prog.Types, KindRecord, pkgM, "Rec", uint32(0))
+	SetRecordFields(&prog.Types, recT, []string{"F"}, []uint32{placeholder})
+	let wrT = AllocNamedType(&prog.Types, KindRecord, pkgM, "W", uint32(0))
+	SetRecordFields(&prog.Types, wrT, []string{"n"}, []uint32{TypeInt})
+	let formFn = wireNativeFn(&prog, "WireForm", omittable, NatClone)
+	prog.WireFns[wireTypeKey(prog.Types, optBase)+".WireForm"] = formFn
+	let eventFn = wireNativeFn(&prog, "Event", TypeVoid, NatClone)
+	for name in []string{"Null", "Number", "Bool", "Int", "Uint", "Float", "String", "StringBytes", "BeginList", "EndList", "BeginObject", "Tag", "Key", "EndObject"} {
+		prog.WireFns[wireTypeKey(prog.Types, wrT)+"."+name] = eventFn
+	}
+	let mut vm = NewVM(prog, DefaultBudget())
+	let wr = MakeRecordVal(&prog.Arena, wrT, []Val{MakeIntVal(prog.Types, TypeInt, uint64(0))})
+	let absVal = MakeRecordVal(&prog.Arena, absentT, []Val{})
+	let oldVal = MakeRecordVal(&prog.Arena, recT, []Val{absVal})
+	let okAbsent = wireEncode(&prog, &vm, recT, wr, oldVal, uint32(0), uint32(0)) && vm.Ctl == CtlNone
+	let spreadVal = MakeRecordVal(&prog.Arena, recT, []Val{absVal})
+	let okSpread = wireEncode(&prog, &vm, recT, wr, spreadVal, uint32(0), uint32(0)) && vm.Ctl == CtlNone
+	let presVal = MakeRecordVal(&prog.Arena, presentInt, []Val{MakeIntVal(prog.Types, TypeInt, uint64(7))})
+	let newVal = MakeRecordVal(&prog.Arena, recT, []Val{presVal})
+	let okPresent = wireEncode(&prog, &vm, recT, wr, newVal, uint32(0), uint32(0)) && vm.Ctl == CtlNone
+	good && okAbsent && okSpread && okPresent
 }

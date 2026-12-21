@@ -109,7 +109,7 @@ func drawsTheFields(role int, fields int) bool needs time.Scheduler {
 	case ui.BadPatch:
 		return false
 	}
-	let mut drawn = []Rect{}
+	let mut drawn = []grid.Rect{}
 	for i in 0..h.nspots {
 		let s = h.spots[i]
 		match s.node {

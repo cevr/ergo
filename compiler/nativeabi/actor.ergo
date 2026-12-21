@@ -11,12 +11,16 @@ import strings
 // Spawn. ergo_actor_spawn takes the machine's spec, which the lowering
 // emits once and which outlives its actors (the step, the drop of an
 // unstepped message and of an unclaimed output, the mailbox capacity (0:
-// unbounded), a heap limit, and the After, Work, fresh and decide hooks),
-// and two state words. It starts nothing: an idle actor is its record of
+// a rendezvous, Go's: a send waits until the runner takes it), its flags
+// word in the place of the old padding (ActorSpecUnbounded: no bound,
+// which nothing in std sets; sizeof(ErgoActorSpec) and its field order
+// are unchanged), a heap limit, and the After, Work, fresh and decide
+// hooks), and two state words. It starts nothing: an idle actor is its record of
 // ActorRecordBytes (state, mailbox header, heap header) and holds no
 // stack. The handle it returns is one reference (retain and release). An
-// actor with a work, a source or supervision takes ActorExtBytes more at
-// the first need, and an armed After one timer record (ActorTimerBytes);
+// actor with a work, a source, supervision or a step takes ActorExtBytes
+// more at the first need (and a step ActorLastBytes), and an armed After
+// one timer record (ActorTimerBytes);
 // none of them holds a stack while the actor is idle.
 //
 // Ask, LiveState, Drain. ergo_actor_ask sends a message whose step's
@@ -24,7 +28,14 @@ import strings
 // asker's failure (ActorSendFailed; the actor goes on); a step that
 // defects or an end before the step answers ActorSendStopped.
 // ergo_actor_live_state reads the state between steps, behind what was
-// sent before it; an ended actor gives its last state and Stopped.
+// sent before it; an ended actor gives its last state and Stopped. The S
+// it gives is the reader's (the spec's dup_state retained it; the reader
+// drops it), and a commit releases the S it replaced (drop_state), so a
+// read survives the steps after it. The actor keeps its last decision
+// (ergo_actor_latest, retained by dup_out; ergo_actor_has_latest) and
+// counts its commits (ergo_actor_version: 1, then one per Stay, Tell,
+// Enter, Emit or restart; a step of Ignore or Reject returns
+// ActorStepKept and commits nothing).
 // ergo_actor_drain closes admission and waits for the queued messages to
 // be stepped and the actor to end (Halted, or the exit a step chose).
 //
@@ -33,7 +44,10 @@ import strings
 // joined and its timer goes stale by the entry's epoch; then the spec's
 // after arms a timer that holds no fiber (ergo_timer_arm) and its
 // work_of starts the entry's work on a fiber of its own, which sends with
-// ergo_actor_work_send. A stale timer's or work's signal is dropped.
+// ergo_actor_work_send. A stale timer's or work's signal is dropped and
+// counted (ergo_actor_dropped, Dropped). An after that answers
+// ActorTimerDefect opens nothing and ends the actor Defected with its
+// defect, at the spawn or at the step that entered.
 // Feed (rule 14) starts a source on a fiber of its own when its envelope
 // is stepped; the sources stop last at the end.
 //
@@ -149,9 +163,14 @@ let ActorTailOff = uint32(16)
 // ActorChunksOff is offsetof(ErgoActor, chunks): the heap header.
 let ActorChunksOff = uint32(128)
 
-// ActorExtBytes is what an actor with a work, a source or supervision
-// takes beyond its record, at the first need (its pool's small class).
+// ActorExtBytes is what an actor with a work, a source, supervision or a
+// step takes beyond its record, at the first need (its pool's small class).
 let ActorExtBytes = uint32(48)
+
+// ActorLastBytes is what an actor that stepped a signal (or dropped a
+// stale one) takes beyond its Ext: the last decision, the version and the
+// stale count (G5, G3), counted in extra_bytes.
+let ActorLastBytes = uint32(48)
 
 // ActorTimerBytes is an armed After's timer record (it holds no fiber).
 let ActorTimerBytes = uint32(160)
@@ -176,6 +195,7 @@ let ActorStepFinished = uint32(1)
 let ActorStepFailed = uint32(3)
 let ActorStepDefected = uint32(4)
 let ActorStepEntered = uint32(5)
+let ActorStepKept = uint32(6)
 
 // An actor's exit (std actor's exitCode); 0 while it runs.
 let ActorExitNone = uint32(0)
@@ -200,6 +220,15 @@ let ActorSendFailed = uint32(3)
 
 // ActorNoTimer is an After that arms no timer.
 let ActorNoTimer = int64(-1)
+
+// ActorTimerDefect is an After whose delay is not positive
+// (MachineTimerNotPositive): its signal word is the defect, and the actor
+// ends Defected with it (runtime/v1 actor.go, arm).
+let ActorTimerDefect = int64(-2)
+
+// ActorSpecUnbounded is the spec's flag for an unbounded mailbox; nothing
+// in std sets it (the runtime's supervisor, sup.c, does).
+let ActorSpecUnbounded = uint32(1)
 
 // A supervisor's child restarts (std actor's Restart).
 let SupPermanent = uint32(0)
@@ -241,6 +270,10 @@ func ActorCalls() []ActorCall {
 		ActorCall{Symbol: "ergo_actor_state", Signature: "void(ErgoActor *a, uint64_t out[2])", Parks: false},
 		ActorCall{Symbol: "ergo_actor_restarts", Signature: "uint32_t(ErgoActor *a)", Parks: false},
 		ActorCall{Symbol: "ergo_actor_senders_waiting", Signature: "uint32_t(const ErgoActor *a)", Parks: false},
+		ActorCall{Symbol: "ergo_actor_dropped", Signature: "uint64_t(const ErgoActor *a)", Parks: false},
+		ActorCall{Symbol: "ergo_actor_has_latest", Signature: "bool(ErgoActor *a)", Parks: false},
+		ActorCall{Symbol: "ergo_actor_latest", Signature: "void *(ErgoActor *a)", Parks: false},
+		ActorCall{Symbol: "ergo_actor_version", Signature: "uint64_t(ErgoActor *a)", Parks: false},
 		ActorCall{Symbol: "ergo_actor_monitor", Signature: "ErgoActorMonitor *(ErgoActor *a, ErgoActorNotify notify, void *ctx)", Parks: false},
 		ActorCall{Symbol: "ergo_actor_demonitor", Signature: "bool(ErgoActor *a, ErgoActorMonitor *m)", Parks: false},
 		ActorCall{Symbol: "ergo_actor_link", Signature: "ErgoActorLink *(ErgoActor *a, ErgoActor *b)", Parks: false},
@@ -255,6 +288,17 @@ func ActorCalls() []ActorCall {
 		ActorCall{Symbol: "ergo_sup_shutdown", Signature: "uint32_t(ErgoSup *s)", Parks: true},
 		ActorCall{Symbol: "ergo_sup_actor", Signature: "ErgoActor *(ErgoSup *s)", Parks: false},
 		ActorCall{Symbol: "ergo_sup_release", Signature: "void(ErgoSup *s)", Parks: true},
+		ActorCall{Symbol: "ergo_actor_box_new", Signature: "void *(const ErgoTypeDesc *desc, const void *v)", Parks: false},
+		ActorCall{Symbol: "ergo_actor_box_value", Signature: "void *(void *box)", Parks: false},
+		ActorCall{Symbol: "ergo_actor_box_dup", Signature: "void(void *box)", Parks: false},
+		ActorCall{Symbol: "ergo_actor_box_drop", Signature: "void(void *box)", Parks: false},
+		ActorCall{Symbol: "ergo_actor_clo_start", Signature: "void *(void *step, void *s0, uint32_t capacity)", Parks: false},
+		ActorCall{Symbol: "ergo_actor_clo_actor", Signature: "ErgoActor *(void *h)", Parks: false},
+		ActorCall{Symbol: "ergo_actor_clo_send", Signature: "uint32_t(void *h, void *msg)", Parks: true},
+		ActorCall{Symbol: "ergo_actor_clo_ask", Signature: "uint32_t(void *h, void *msg, void **answer)", Parks: true},
+		ActorCall{Symbol: "ergo_actor_clo_state", Signature: "uint32_t(void *h, void **s)", Parks: true},
+		ActorCall{Symbol: "ergo_actor_clo_stop", Signature: "uint32_t(void *h, void **failure)", Parks: true},
+		ActorCall{Symbol: "ergo_actor_clo_drain", Signature: "uint32_t(void *h, void **failure)", Parks: true},
 	}
 }
 
@@ -318,11 +362,12 @@ law ActorWordsAreDistinct() {
 			}
 		}
 	}
-	let steps = []uint32{ActorStepContinue, ActorStepFinished, ActorStepFailed, ActorStepDefected, ActorStepEntered}
+	let steps = []uint32{ActorStepContinue, ActorStepFinished, ActorStepFailed, ActorStepDefected, ActorStepEntered, ActorStepKept}
 	let sends = []uint32{ActorSendOK, ActorSendStopped, ActorSendFailed}
 	let reasons = []uint32{ActorReasonNone, ActorReasonLinked, ActorReasonWork, ActorReasonFresh, ActorReasonChild}
 		ok && ActorStepFinished == ActorExitFinished && ActorStepFailed == ActorExitFailed && ActorStepDefected == ActorExitDefected &&
 		distinct(steps) && distinct(sends) && distinct(reasons) && ActorSendFailed == ActorStepFailed && ActorNoTimer < int64(0) &&
+		ActorTimerDefect < int64(0) && ActorTimerDefect != ActorNoTimer &&
 		distinct([]uint32{SupPermanent, SupTransient, SupTemporary}) && distinct([]uint32{SupOneForOne, SupAllForOne, SupRestForOne}) &&
 		SupGaveUp != ActorExitNone
 }
@@ -346,7 +391,8 @@ func distinct(ws []uint32) bool {
 func parks(sym string) bool {
 	let waits = []string{
 		"ergo_actor_send", "ergo_actor_ask", "ergo_actor_live_state", "ergo_actor_feed", "ergo_actor_work_send", "ergo_actor_wait",
-		"ergo_actor_drain",
+		"ergo_actor_drain", "ergo_actor_clo_send", "ergo_actor_clo_ask", "ergo_actor_clo_state", "ergo_actor_clo_stop",
+		"ergo_actor_clo_drain",
 	}
 	let mut p = strings.HasPrefix(sym, "ergo_sup_") && sym != "ergo_sup_start" && sym != "ergo_sup_actor"
 	for w in waits {

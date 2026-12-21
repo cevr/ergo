@@ -55,7 +55,7 @@ func invalidate() {
 	let mut b = Box{n: 10}
 	let (r, _) = (&b, 1)
 	r.Update(func(v mut int) {
-		b.Free()
+		b.Free() // want S108 "r is borrowed by this call, so the callback cannot also access b"
 		*v = 7
 	})
 }

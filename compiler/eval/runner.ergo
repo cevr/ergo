@@ -492,6 +492,11 @@ func EvalPackageLaws(prog mut Program, pkgIdx uint32, cfg LawRunConfig) ([]LawVe
 				BodyFalse:       false,
 				InitFault:       false,
 				Bound:           uint32(0),
+				Pins:            uint32(0),
+				PinIdx:          uint32(0),
+				Paste:           "",
+				OverTable:       "",
+				OverSource:      "",
 			})
 			continue
 		}

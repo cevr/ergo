@@ -84,26 +84,48 @@ func escapedMessage(prog Program, declSite Site, errVal Val) string {
 	"a failure escaped the test at " + NativeSiteText(declSite) + ": " + FailureText(prog.Types, prog.Arena, errVal)
 }
 
-// runSingleLawCase runs one case of fnIdx on vals: its VM, whether it
+// law_runnerCase runs one case of fnIdx on vals: its VM, whether it
 // passed, escaped or returned false, its reason, message and site, and
 // whether the package's initialization failed before the body ran.
-func runSingleLawCase(prog mut Program, fm FnMeta, fnIdx uint32, budget Budget, vals []Val, isLaw bool, mapDesc bool) (VM, bool, bool, bool, string, string, Site, bool) {
+func law_runnerCase(prog mut Program, fm FnMeta, fnIdx uint32, budget Budget, vals []Val, isLaw bool, mapDesc bool) (VM, bool, bool, bool, string, string, Site, bool) {
+	let (vm, passed, escaped, bodyFalse, reason, msg, site, initFault, _) = runSingleLawCase(prog, fm, fnIdx, budget, vals, []uint32{}, isLaw, mapDesc)
+	(vm, passed, escaped, bodyFalse, reason, msg, site, initFault)
+}
+
+// runSingleLawCase runs one case of fnIdx on vals followed by the values
+// the functions pinFns return (a pin case's, casesCompilePins), each run in
+// the case's VM after the package's initialization: law_runnerCase's
+// outcome and the arguments the law was called with. A value that stops (a
+// defect, an escaped failure) is the case's outcome, and the body does not
+// run.
+func runSingleLawCase(prog mut Program, fm FnMeta, fnIdx uint32, budget Budget, vals []Val, pinFns []uint32, isLaw bool, mapDesc bool) (VM, bool, bool, bool, string, string, Site, bool, []Val) {
 	let mut vm = NewVM(*prog, budget)
 	vm.MapDesc = mapDesc
 	let declSite = declStartOf(*prog, fnIdx, fm)
 	if !initAllGlobals(prog, &vm, fm.Pkg) {
 		let faultSite = resolveFaultSite(*prog, vm, fm)
 		if vm.Ctl == CtlDefect {
-			return (vm, false, false, false, vm.Reason, DefectMessage, faultSite, true)
+			return (vm, false, false, false, vm.Reason, DefectMessage, faultSite, true, vals)
 		}
 		if vm.Ctl == CtlFail || vm.Ctl == CtlEscape {
 			let reason = escapedMessage(*prog, declSite, vm.ErrVal)
-			return (vm, false, true, false, reason, reason, declSite, true)
+			return (vm, false, true, false, reason, reason, declSite, true, vals)
 		}
-		return (vm, false, false, false, vm.Reason, vm.Reason, faultSite, true)
+		return (vm, false, false, false, vm.Reason, vm.Reason, faultSite, true, vals)
 	}
-	let ret = ExecuteFunction(prog, &vm, fnIdx, vals)
-	if vm.Ctl == CtlNone || vm.Ctl == CtlReturn {
+	let mut args = vals
+	let mut valued = true
+	for pf in pinFns {
+		let v = ExecuteFunction(prog, &vm, pf, []Val{})
+		if vm.Ctl != CtlNone && vm.Ctl != CtlReturn {
+			valued = false
+			break
+		}
+		vm.Ctl = CtlNone
+		args = args.Append(v)
+	}
+	let ret = if valued { ExecuteFunction(prog, &vm, fnIdx, args) } else { UnitVal() }
+	if valued && (vm.Ctl == CtlNone || vm.Ctl == CtlReturn) {
 		if isLaw && ret.Data == uint64(0) {
 			let resultSite = match prog.ResultSite.Get(fnIdx) {
 			case option.Some{s}:
@@ -112,9 +134,9 @@ func runSingleLawCase(prog mut Program, fm FnMeta, fnIdx uint32, budget Budget, 
 				declSite
 			}
 			let msg = FormatLawFalseMessage(resultSite, declSite)
-			return (vm, false, false, true, "the law is false", msg, resultSite, false)
+			return (vm, false, false, true, "the law is false", msg, resultSite, false, args)
 		}
-		return (vm, true, false, false, "", "", declSite, false)
+		return (vm, true, false, false, "", "", declSite, false, args)
 	}
 	let faultSite = resolveFaultSite(*prog, vm, fm)
 	if vm.Ctl == CtlRefuted {
@@ -124,16 +146,125 @@ func runSingleLawCase(prog mut Program, fm FnMeta, fnIdx uint32, budget Budget, 
 		} else {
 			reason + " at " + NativeSiteText(faultSite)
 		}
-		return (vm, false, false, false, reason, msg, faultSite, false)
+		return (vm, false, false, false, reason, msg, faultSite, false, args)
 	}
 	if vm.Ctl == CtlFail || vm.Ctl == CtlEscape {
 		let reason = escapedMessage(*prog, declSite, vm.ErrVal)
-		return (vm, false, true, false, reason, reason, declSite, false)
+		return (vm, false, true, false, reason, reason, declSite, false, args)
 	}
 	if vm.Ctl == CtlDefect {
-		return (vm, false, false, false, vm.Reason, "defect: " + vm.Reason + " at " + NativeSiteText(faultSite), faultSite, false)
+		return (vm, false, false, false, vm.Reason, "defect: " + vm.Reason + " at " + NativeSiteText(faultSite), faultSite, false, args)
 	}
-	(vm, false, false, false, vm.Reason, vm.Reason, faultSite, false)
+	(vm, false, false, false, vm.Reason, vm.Reason, faultSite, false, args)
+}
+
+// law_runnerPaste is the line "pin (v1, v2)," that pins the case vals of
+// a law of paramTypes, its values as FormatArgument prints them, when each
+// of those texts is an Ergo literal that reads back as the same value at
+// its parameter's type (law_runnerLiteral); "" when one is not.
+func law_runnerPaste(prog Program, refTab RefinementTable, paramTypes []uint32, vals []Val) string {
+	if vals.Len() == 0 || vals.Len() != paramTypes.Len() {
+		return ""
+	}
+	let mut parts = slices.WithCapacity[string](vals.Len())
+	for i, v in vals {
+		if !law_runnerLiteral(prog, refTab, paramTypes[i], v, 0) {
+			return ""
+		}
+		parts = parts.Append(FormatArgument(prog, prog.Arena, paramTypes[i], v))
+	}
+	"pin (" + strings.Join(parts, ", ") + "),"
+}
+
+// law_runnerLiteral is whether FormatArgument's text of v at type t is an
+// exact Ergo literal of it: a bool, an integer, a string (strconv.Quote's
+// escapes are Ergo's), a finite float other than -0 (its shortest text
+// reads back), and a tuple, slice, Map, record, union variant or defined
+// type built of such values. A function, an operation type (a
+// capability), a type parameter, a duration (its text names package time),
+// a refined type (its value is checked by its parse function), a pointer,
+// an array, and a record with a field this package cannot set (another
+// package's unexported field) have none.
+func law_runnerLiteral(prog Program, refTab RefinementTable, t uint32, v Val, depth int) bool {
+	if depth > 64 || int(t) >= prog.Types.Kind.Len() {
+		return false
+	}
+	let kd = prog.Types.Kind[int(t)]
+	let arena = prog.Arena
+	if kd == KindBool || kd == KindInt || kd == KindString {
+		return true
+	}
+	if kd == KindFloat {
+		let f = Float64FromBits(v.Data)
+		return f == f && f-f == 0.0 && !(f == 0.0 && v.Data != uint64(0))
+	}
+	if kd == KindTuple {
+		let eStart = int(prog.Types.Aux[int(t)])
+		let eCnt = int(prog.Types.Count[int(t)])
+		let n = int(PackLen(arena, v))
+		if n != eCnt {
+			return false
+		}
+		for i in 0..n {
+			if !law_runnerLiteral(prog, refTab, prog.Types.FieldType[eStart+i], ReadPackElem(arena, v, uint32(i)), depth+1) {
+				return false
+			}
+		}
+		return true
+	}
+	if kd == KindSlice {
+		let et = prog.Types.Elem[int(t)]
+		for i in 0..int(ReadSliceLen(arena, v)) {
+			if !law_runnerLiteral(prog, refTab, et, ReadSliceElem(arena, v, uint32(i)), depth+1) {
+				return false
+			}
+		}
+		return true
+	}
+	if kd == KindMap {
+		let hi = int(v.Aux)
+		if hi >= arena.MapHeads.Len() {
+			return true
+		}
+		let bi = int(arena.MapHeads[hi].Back)
+		if bi >= arena.MapBacks.Len() {
+			return true
+		}
+		let b = arena.MapBacks[bi]
+		for i in 0..int(b.Len) {
+			if !law_runnerLiteral(prog, refTab, prog.Types.Elem[int(t)], arena.MapKeys[int(b.Start)+i], depth+1) || !law_runnerLiteral(prog, refTab, prog.Types.Aux[int(t)], arena.MapVals[int(b.Start)+i], depth+1) {
+				return false
+			}
+		}
+		return true
+	}
+	if kd == KindRecord {
+		let n = int(PackLen(arena, v))
+		let fStart = int(prog.Types.Aux[int(t)])
+		let fCnt = int(prog.Types.Count[int(t)])
+		if fCnt != n || prog.Types.Name[int(t)] == "" {
+			return false
+		}
+		let own = argumentQualifier(prog, prog.Types.Pkg[int(t)]) == ""
+		for i in 0..n {
+			if !own && !exportedName(prog.Types.FieldName[fStart+i]) {
+				return false
+			}
+			if !law_runnerLiteral(prog, refTab, prog.Types.FieldType[fStart+i], ReadPackElem(arena, v, uint32(i)), depth+1) {
+				return false
+			}
+		}
+		return true
+	}
+	if kd == KindUnion {
+		return v.Type != TypeVoid && v.Type != t && law_runnerLiteral(prog, refTab, v.Type, v, depth+1)
+	}
+	if kd == KindDefined {
+		let (_, refined) = findRefinementByType(refTab, t)
+		let under = prog.Types.Elem[int(t)]
+		return !refined && under != TypeVoid && prog.Types.Name[int(t)] != "" && law_runnerLiteral(prog, refTab, under, v, depth+1)
+	}
+	false
 }
 
 // claimReached reports whether a case of the law fm that passed left its
@@ -200,6 +331,17 @@ func makeLawParamArrays(prog Program, fm FnMeta) ([]string, []uint32, []bool) {
 	(names, types, hasWhere)
 }
 
+// law_runnerDrawStop is the status and reason of a draw that gave no
+// value. A draw is charged to the obligation's step budget, as stage 0
+// charges it, so a draw that spent the budget is incomplete on the step
+// budget; "a generator is unavailable" is kept for a type with none.
+func law_runnerDrawStop(r GenStream) (uint8, string) {
+	if r.Exhausted {
+		return (StatusIncomplete, "step budget exceeded")
+	}
+	(StatusSkipped, "a generator is unavailable")
+}
+
 func drawLawCaseArgs(prog mut Program, plan LawPlan, refTab RefinementTable, r mut GenStream, paramTypes []uint32) ([]Val, bool) {
 	let n = paramTypes.Len()
 	let mut args = slices.WithCapacity[Val](n)
@@ -229,6 +371,14 @@ func drawLawCaseArgs(prog mut Program, plan LawPlan, refTab RefinementTable, r m
 				return ([]Val{}, false)
 			}
 			args = args.Append(AddSyntheticCallback(prog, uint32(variant), a, b, paramTypes[i]))
+		} else if i < plan.InputWhereRef.Len() && plan.InputWhereRef[i] != uint32(0xffffffff) {
+			// A where the checker decided: drawn from its set, as stage 0
+			// draws input.Where (eval/cases.go genRefined).
+			let (wv, okW) = generateRefinedVal(prog, refTab, plan.InputWhereRef[i], r, paramTypes[i], TestGenDepth)
+			if !okW {
+				return ([]Val{}, false)
+			}
+			args = args.Append(wv)
 		} else {
 			let (gv, okG) = GenerateVal(prog, refTab, r, paramTypes[i], TestGenDepth)
 			if !okG {
@@ -238,6 +388,253 @@ func drawLawCaseArgs(prog mut Program, plan LawPlan, refTab RefinementTable, r m
 		}
 	}
 	(args, true)
+}
+
+// law_runnerWhereRun is the verdict of the law name of the one-file
+// package src, run by the evaluator at seed 1 (and --bound bound when it
+// is not 0).
+func law_runnerWhereRun(src string, name string, bound uint32) LawVerdict {
+	let unit = load.Unit{
+		Tab:   load.TablesOf("", ""),
+		Files: []bind.File{bind.File{Name: "p.ergo", Parsed: syntax.Parse(src)}},
+		Paths: []string{"p.ergo"},
+		Path:  "main",
+		Dir:   ".",
+	}
+	let (prog0, _) = CompileProgram(load.LoadAll([]load.Unit{unit}, []types.Iface{}, 1))
+	let mut prog = prog0
+	let mut fnIdx = uint32(0xffffffff)
+	for i, fm in prog.Fns {
+		if fm.Kind == FnKindLaw && fm.Name == name {
+			fnIdx = uint32(i)
+		}
+	}
+	RunPropertyTarget(&prog, prog.Witnesses, prog.RefSpecs, fnIdx, LawRunConfig{..DefaultLawRunConfig(DefaultBudget(), uint64(1)), Bound: bound})
+}
+
+// WhereParameterDrawsOnlyValuesThatSatisfyIt: a law parameter's where
+// bounds its draws, as stage 0 draws input.Where (eval/cases.go
+// genRefined): over drawn bounds lo <= hi, a law whose body is its
+// parameter's where holds on every case drawn, at int8, int, uint16 and a
+// string's length, and under --bound too (a where parameter has no
+// series: the run draws); a where over an earlier parameter is skipped with
+// stage 0's AdmissionVerdict, never drawn over its whole type.
+law WhereParameterDrawsOnlyValuesThatSatisfyIt(x uint8, y uint8, k uint8) {
+	let kind = int(k % 4)
+	let span = if kind == 3 { 24 } else if kind == 2 { 200 } else { 100 }
+	let shift = if kind >= 2 { 0 } else { 50 }
+	let a = int(x)%span - shift
+	let b = int(y)%span - shift
+	let lo = if a < b { a } else { b }
+	let hi = if a < b { b } else { a }
+	let typ = if kind == 0 { "int8" } else if kind == 1 { "int" } else { "uint16" }
+	let clause = if kind == 3 { "\(lo) <= len(a) && len(a) <= \(hi)" } else { "\(lo) <= a && a <= \(hi)" }
+	let decl = if kind == 3 { "a string" } else { "a " + typ }
+	let src = "law W(\(decl) where \(clause)) {\n\t\(clause)\n}\n\nlaw R(a int where \(lo) <= a && a <= \(hi), b int where b < a) {\n\tb < a\n}\n"
+	for bound in []uint32{uint32(0), uint32(3)} {
+		let w = law_runnerWhereRun(src, "W", bound)
+		assert w.Status == StatusPassed
+		assert w.CasesRun == w.TotalCases && w.CasesRun > uint32(0)
+	}
+	let r = law_runnerWhereRun(src, "R", uint32(0))
+	r.Status == StatusSkipped && r.Reason == "a where over earlier parameters: ergo test runs it" && r.CasesRun == uint32(0)
+}
+
+// law_runnerBoundWheres is plan with the where rows of the law lidx of wt
+// read in: each parameter whose where the checker decided is drawn from
+// its set, and neither ties nor is tied to (a repeated value need not hold
+// the other's where); a parameter with a where over earlier parameters
+// ties to none (stage 0's check.ties and Law.Admit).
+func law_runnerBoundWheres(plan LawPlan, wt WitnessTable, lidx uint32) LawPlan {
+	let n = plan.InputType.Len()
+	let mut refs = plan.InputWhereRef
+	let mut admit = slices.WithCapacity[bool](n)
+	for i in 0..n {
+		let _ = i
+		admit = admit.Append(false)
+	}
+	let ws = int(wt.LawParamWhereStart[int(lidx)])
+	for wi in 0..int(wt.LawParamWhereCount[int(lidx)]) {
+		let pIdx = int(wt.WhereParamIdx[ws+wi])
+		if pIdx >= n {
+			continue
+		}
+		if wt.WhereIsAdmit[ws+wi] {
+			admit[pIdx] = true
+		} else {
+			refs[pIdx] = wt.WhereRefIdx[ws+wi]
+		}
+	}
+	let mut flat = []int{}
+	let mut starts = slices.WithCapacity[uint32](n)
+	let mut counts = slices.WithCapacity[uint32](n)
+	for i in 0..n {
+		starts = starts.Append(uint32(flat.Len()))
+		let mut c = uint32(0)
+		if refs[i] == uint32(0xffffffff) && !admit[i] {
+			let s = int(plan.TieStart[i])
+			for k in 0..int(plan.TieCount[i]) {
+				let j = plan.TiesFlat[s+k]
+				if j >= 0 && j < n && refs[j] == uint32(0xffffffff) {
+					flat = flat.Append(j)
+					c = c + uint32(1)
+				}
+			}
+		}
+		counts = counts.Append(c)
+	}
+	LawPlan{..plan, InputWhereRef: refs, TiesFlat: flat, TieStart: starts, TieCount: counts}
+}
+
+// law_runnerLicenceWord is the verdict word a licence run reports for its evidence word.
+func law_runnerLicenceWord(l LicenceVerdict) string {
+	if l.Verdict == "refuted" {
+		"refuted"
+	} else if l.Verdict == "validated" {
+		"validated"
+	} else if l.Verdict == "skipped" {
+		"skipped"
+	} else {
+		l.Verdict
+	}
+}
+
+// law_runnerLicenceBy is the run that gave a licence verdict word: eval, but none for skipped.
+func law_runnerLicenceBy(word string) string {
+	if word == "skipped" {
+		return ""
+	}
+	"eval"
+}
+
+// law_runnerLicenceStatus maps a licence verdict word to a law verdict status.
+func law_runnerLicenceStatus(word string) uint8 {
+	if word == "validated" {
+		return StatusPassed
+	}
+	if word == "refuted" {
+		return StatusRefuted
+	}
+	if word == "skipped" {
+		return StatusSkipped
+	}
+	StatusIncomplete
+}
+
+// law_runnerLicenceRun runs the licence run of a small one-file source's law, through RunPropertyTarget.
+func law_runnerLicenceRun(src string, name string) LawVerdict {
+	law_runnerLicenceRunUnder(src, name, DefaultLawRunConfig(DefaultBudget(), uint64(1)))
+}
+
+// law_runnerLicenceRunUnder is law_runnerLicenceRun under cfg.
+func law_runnerLicenceRunUnder(src string, name string, cfg LawRunConfig) LawVerdict {
+	let (prog0, fnIdx) = law_runnerLawProgram(src, name)
+	let mut prog = prog0
+	RunPropertyTarget(&prog, prog.Witnesses, prog.RefSpecs, fnIdx, cfg)
+}
+
+// law_runnerLawProgram is a small one-file source compiled, and the index of its law name.
+func law_runnerLawProgram(src string, name string) (Program, uint32) {
+	let unit = load.Unit{
+		Tab:   load.TablesOf("", ""),
+		Files: []bind.File{bind.File{Name: "p.ergo", Parsed: syntax.Parse(src)}},
+		Paths: []string{"p.ergo"},
+		Path:  "main",
+		Dir:   ".",
+	}
+	let (prog, _) = CompileProgram(load.LoadAll([]load.Unit{unit}, []types.Iface{}, 1))
+	let mut fnIdx = uint32(0)
+	for i, fm in prog.Fns {
+		if fm.Kind == FnKindLaw && fm.Name == name {
+			fnIdx = uint32(i)
+		}
+	}
+	(prog, fnIdx)
+}
+
+// law_runnerLicenceWordsReport runs a rewrite law that holds and one that does not through RunPropertyTarget and
+// reads a skipped licence verdict: each must report its own word and its run (eval; none for skipped).
+func law_runnerLicenceWordsReport() string {
+	let okSrc = "func twice(x int) int { x + x }\n\nlaw TwiceIsAdd() { twice(0) } == { 0 + 0 }\n"
+	let badSrc = "func twice(x int) int { x + x }\n\nlaw BadTwice() { twice(0) } == { 0 + 1 }\n"
+	let okV = law_runnerLicenceRun(okSrc, "TwiceIsAdd")
+	let badV = law_runnerLicenceRun(badSrc, "BadTwice")
+	let skipped = LicenceVerdict{
+		Name:      "law Skipped",
+		Verdict:   "skipped",
+		Reason:    "",
+		Cases:     uint32(0),
+		Classes:   []LicenceClassCount{},
+		Missed:    []string{},
+		Arguments: []LawArg{},
+		CaseText:  "",
+		Replayed:  uint32(0),
+		Site:      Site{File: "", Line: uint32(0), Col: uint32(0)},
+		Steps:     uint64(0),
+		LineText:  "",
+	}
+	let skipWord = law_runnerLicenceWord(skipped)
+	let mut problems = []string{}
+	if okV.Evidence != "validated" || law_runnerLicenceBy(okV.Evidence) != "eval" || okV.Status != StatusPassed {
+		problems = problems.Append("valid licence run reported " + okV.Evidence + " by " + law_runnerLicenceBy(okV.Evidence))
+	}
+	if badV.Evidence != "refuted" || law_runnerLicenceBy(badV.Evidence) != "eval" || badV.Status != StatusRefuted {
+		problems = problems.Append("refuted licence run reported " + badV.Evidence + " by " + law_runnerLicenceBy(badV.Evidence))
+	}
+	if skipWord != "skipped" || law_runnerLicenceBy(skipWord) != "" {
+		problems = problems.Append("skipped licence run reported " + skipWord + " by " + law_runnerLicenceBy(skipWord))
+	}
+	strings.Join(problems, "\n")
+}
+
+// law_runnerOver runs the over law fnIdx (types.md, Laws 17): every row
+// of its table ov, in the table's order, each a case of its own after the
+// package's initialization, none drawn and no shrinking; the case count
+// is the row count, whatever the run's case limit. The first row that
+// refutes is the verdict, "row i of N of TABLE" with its value; a run
+// whose rows all hold is "vectors: all N rows, SOURCE", never "proved".
+func law_runnerOver(prog mut Program, out0 LawVerdict, fm FnMeta, fnIdx uint32, cfg LawRunConfig, ov casesOver, isLaw bool, paramNames []string, paramTypes []uint32) LawVerdict {
+	let mut out = LawVerdict{..out0, Form: CaseFormVectors, Evidence: "vectors", TotalCases: uint32(ov.Rows.Len()), OverTable: law_runnerOverText(prog, ov.Table, cfg.Budget), OverSource: law_runnerOverText(prog, ov.Source, cfg.Budget)}
+	let mut steps = uint64(0)
+	let caseMark = MarkValArena(prog.Arena)
+	for i, rf in ov.Rows {
+		RewindValArena(&prog.Arena, caseMark)
+		let (vm, pass, esc, bf, reason, msg, site, initFault, vals) = runSingleLawCase(prog, fm, fnIdx, cfg.Budget, []Val{}, []uint32{rf}, isLaw, false)
+		steps = steps + vm.StepsUsed
+		out.CasesRun = out.CasesRun + uint32(1)
+		if isLaw && (!pass || claimReached(*prog, fm, vm)) {
+			out.CasesReached = out.CasesReached + uint32(1)
+		}
+		if pass {
+			continue
+		}
+		out.Status = if isLaw && bf { StatusRefuted } else { caseStatusFromVM(vm.Ctl) }
+		out.Evidence = ""
+		out.CaseIdx = uint32(i + 1)
+		out.Reason = reason
+		out.Message = msg
+		out.Site = site
+		out.Escaped = esc
+		out.InitFault = initFault
+		out.BodyFalse = bf
+		out.Arguments = formatLawArguments(*prog, paramNames, paramTypes, vals)
+		out.Steps = steps
+		let (line, _) = FormatVerdictLine(out, cfg.Source)
+		out.VerdictLine = line
+		return out
+	}
+	out.Steps = steps
+	let (line, _) = FormatVerdictLine(out, cfg.Source)
+	out.VerdictLine = line
+	out
+}
+
+// law_runnerOverText is the string the function fn of no parameter
+// returns (an over law's table name or source, casesCompileOver).
+func law_runnerOverText(prog mut Program, fn uint32, budget Budget) string {
+	let mut vm = NewVM(*prog, budget)
+	let v = ExecuteFunction(prog, &vm, fn, []Val{})
+	ReadStr(prog.Arena, v)
 }
 
 // RunPropertyTarget executes one test or law function under deterministic case planning, shrinking, and verdict reporting.
@@ -255,12 +652,10 @@ func RunPropertyTarget(prog mut Program, wt WitnessTable, refTab RefinementTable
 	if hasLawMeta {
 		lawMetaIdx = lidx
 		qualName = wt.LawQualified[int(lidx)]
-		isRewrite = wt.LawIsRewrite[int(lidx)]
+		isRewrite = isRewrite || wt.LawIsRewrite[int(lidx)]
 		isExistential = wt.LawIsSometimes[int(lidx)]
 		if wt.LawUnrun[int(lidx)] != "" {
 			skipWhy = wt.LawUnrun[int(lidx)]
-		} else if isRewrite && !cfg.RunRewrites {
-			skipWhy = "a rewrite law: ergo test runs its licence check"
 		} else if wt.LawHasAdmit[int(lidx)] && !cfg.RunAdmit {
 			skipWhy = "a where over earlier parameters: ergo test runs it"
 		}
@@ -295,6 +690,29 @@ func RunPropertyTarget(prog mut Program, wt WitnessTable, refTab RefinementTable
 		BodyFalse:       false,
 		InitFault:       false,
 		Bound:           uint32(0),
+		Pins:            uint32(0),
+		PinIdx:          uint32(0),
+		Paste:           "",
+		OverTable:       "",
+		OverSource:      "",
+	}
+	if isRewrite {
+		// The licence run has its own budget: cfg.Budget is what the package's
+		// pool has left (ergo test hands a spent one on as one step).
+		let lic = RunLicenceEq(prog, wt, refTab, fnIdx, licenceBudget(), cfg.Seed, []string{})
+		let word = law_runnerLicenceWord(lic)
+		out.Evidence = word
+		out.Status = law_runnerLicenceStatus(word)
+		out.Reason = lic.Reason
+		out.Message = if word == "refuted" { lic.Reason } else { "" }
+		out.CasesRun = lic.Cases
+		out.TotalCases = lic.Cases
+		out.Steps = lic.Steps
+		out.Site = lic.Site
+		out.DeclSite = declSite
+		out.Form = if word == "refuted" { CaseFormDrawn } else { CaseFormSingle }
+		out.VerdictLine = "licence " + out.Name + ": " + word + (if law_runnerLicenceBy(word) != "" { " by " + law_runnerLicenceBy(word) } else { "" })
+		return out
 	}
 	if skipWhy != "" {
 		out.Status = StatusSkipped
@@ -313,7 +731,14 @@ func RunPropertyTarget(prog mut Program, wt WitnessTable, refTab RefinementTable
 			}
 		}
 	}
-	let plan = MakeLawPlan(*prog, refTab, paramNames, paramTypes, hasWhere, cfg.CaseLimit, cfg.Bound)
+	// An over law's plan is its table: every row, in order, none drawn.
+	match casesOverFns(*prog, fnIdx) {
+	case option.Some{Value: ov}:
+		return law_runnerOver(prog, out, fm, fnIdx, cfg, ov, isLaw, paramNames, paramTypes)
+	case option.None:
+	}
+	let plan0 = MakeLawPlan(*prog, refTab, paramNames, paramTypes, hasWhere, cfg.CaseLimit, cfg.Bound)
+	let plan = if hasLawMeta && wt.LawHasWhere[int(lidx)] { law_runnerBoundWheres(plan0, wt, lidx) } else { plan0 }
 	out.TotalCases = plan.Count
 	if plan.Reason != "" {
 		out.Status = StatusSkipped
@@ -350,6 +775,46 @@ func RunPropertyTarget(prog mut Program, wt WitnessTable, refTab RefinementTable
 			})
 		}
 	}
+	// The law's pins run first, cases 1 to k in the clause's order (types.md,
+	// Laws 16), before ergo.cases' stored tapes and the plan's own cases,
+	// which keep their numbers and their draws: a pin draws nothing.
+	let pinCases = if isExistential { [][]uint32{} } else { casesPinFns(*prog, fnIdx, paramNames.Len()) }
+	out.Pins = uint32(pinCases.Len())
+	// Each case's values die when the next case starts, as in stage 0, where
+	// each case runs in its own interpreter: the case loops below rewind the
+	// arena to caseMark first. A case that ends the run (a refutation, a
+	// witness, the shrinker's drawn case) returns before the next case, so
+	// its values stay for its verdict.
+	let caseMark = MarkValArena(prog.Arena)
+	for pi, pinFns in pinCases {
+		RewindValArena(&prog.Arena, caseMark)
+		let (pvm, ppass, pesc, pbf, preason, pmsg, psite, pinit, pvals) = runSingleLawCase(prog, fm, fnIdx, cfg.Budget, []Val{}, pinFns, isLaw, false)
+		totalSteps = totalSteps + pvm.StepsUsed
+		for sNode in pvm.SometimesNodes {
+			RecordSometimesHit(&smState, sNode)
+		}
+		if isLaw && (!ppass || claimReached(*prog, fm, pvm)) {
+			out.CasesReached = out.CasesReached + uint32(1)
+		}
+		if ppass {
+			continue
+		}
+		out.Status = if isLaw && pbf { StatusRefuted } else { caseStatusFromVM(pvm.Ctl) }
+		out.Evidence = ""
+		out.CaseIdx = uint32(0)
+		out.PinIdx = uint32(pi + 1)
+		out.Reason = preason
+		out.Message = pmsg
+		out.Site = psite
+		out.Escaped = pesc
+		out.InitFault = pinit
+		out.BodyFalse = pbf
+		out.Arguments = formatLawArguments(*prog, paramNames, paramTypes, pvals)
+		out.Steps = totalSteps
+		let (line, _) = FormatVerdictLine(out, cfg.Source)
+		out.VerdictLine = line
+		return out
+	}
 	// Replay ergo.cases' stored shrunk tapes BEFORE the seeded draws
 	// (PROPERTY-TESTING P8), as bin/ergo replays them: a tape that refutes the
 	// law is its refutation at case 0, and each tape that passes is run (a
@@ -358,18 +823,20 @@ func RunPropertyTarget(prog mut Program, wt WitnessTable, refTab RefinementTable
 		match cfg.StoredCases.Get(qualName) {
 		case option.Some{tapes}:
 			for si, sc in tapes {
+				RewindValArena(&prog.Arena, caseMark)
 				StreamStart(&r, uint32(0))
 				StreamReplay(&r, sc.Tape)
 				let (svals, okS) = drawLawCaseArgs(prog, plan, refTab, &r, paramTypes)
 				StreamEndReplay(&r)
 				if !okS {
-					out.Status = StatusSkipped
-					out.Reason = storedCaseNote(qualName, si, sc)
+					let (stopSt, stopWhy) = law_runnerDrawStop(r)
+					out.Status = stopSt
+					out.Reason = if r.Exhausted { stopWhy } else { storedCaseNote(qualName, si, sc) }
 					out.Evidence = ""
 					out.Steps = totalSteps
 					return out
 				}
-				let (svm, spass, sesc, sbf, sreason, smsg, ssite, sinit) = runSingleLawCase(prog, fm, fnIdx, cfg.Budget, svals, isLaw, false)
+				let (svm, spass, sesc, sbf, sreason, smsg, ssite, sinit) = law_runnerCase(prog, fm, fnIdx, cfg.Budget, svals, isLaw, false)
 				totalSteps = totalSteps + svm.StepsUsed
 				for sNode in svm.SometimesNodes {
 					RecordSometimesHit(&smState, sNode)
@@ -397,6 +864,9 @@ func RunPropertyTarget(prog mut Program, wt WitnessTable, refTab RefinementTable
 					out.StoredCaseHit = true
 					out.StoredStale = sc.Stale
 					out.ShrunkTape = sc.Tape
+					if !sinit {
+						out.Paste = law_runnerPaste(*prog, refTab, paramTypes, svals)
+					}
 				}
 				let (line, _) = FormatVerdictLine(out, cfg.Source)
 				out.VerdictLine = line
@@ -406,6 +876,7 @@ func RunPropertyTarget(prog mut Program, wt WitnessTable, refTab RefinementTable
 		}
 	}
 	for k in uint32(0)..plan.Count {
+		RewindValArena(&prog.Arena, caseMark)
 		let mut vals = []Val{}
 		if plan.Listed || plan.Bounded {
 			vals = PlanAt(prog, plan, k)
@@ -414,15 +885,16 @@ func RunPropertyTarget(prog mut Program, wt WitnessTable, refTab RefinementTable
 			StreamRecord(&r)
 			let (drawnVals, okDraw) = drawLawCaseArgs(prog, plan, refTab, &r, paramTypes)
 			if !okDraw {
-				out.Status = StatusSkipped
-				out.Reason = "a generator is unavailable"
+				let (stopSt, stopWhy) = law_runnerDrawStop(r)
+				out.Status = stopSt
+				out.Reason = stopWhy
 				out.Evidence = ""
 				out.Steps = totalSteps
 				return out
 			}
 			vals = drawnVals
 		}
-		let (vm, passed, escaped, bodyFalse, reason, msg, faultSite, initFault) = runSingleLawCase(prog, fm, fnIdx, cfg.Budget, vals, isLaw, false)
+		let (vm, passed, escaped, bodyFalse, reason, msg, faultSite, initFault) = law_runnerCase(prog, fm, fnIdx, cfg.Budget, vals, isLaw, false)
 		totalSteps = totalSteps + vm.StepsUsed
 		for sNode in vm.SometimesNodes {
 			RecordSometimesHit(&smState, sNode)
@@ -466,11 +938,14 @@ func RunPropertyTarget(prog mut Program, wt WitnessTable, refTab RefinementTable
 			out.BodyFalse = bodyFalse
 			let drawnArgs = formatLawArguments(*prog, paramNames, paramTypes, vals)
 			let mut bestArgs = drawnArgs
+			let mut bestVals = vals
 			if st == StatusRefuted && !plan.Listed && !plan.Bounded && paramNames.Len() > 0 {
 				let drawnTape = StreamTape(r)
 				out.ShrunkTape = drawnTape
 				let mut sit = NewShrinkIter(drawnTape, ShrinkBudget)
+				let shrinkMark = MarkValArena(prog.Arena)
 				for {
+					RewindValArena(&prog.Arena, shrinkMark)
 					let (cand, more) = NextShrinkCandidate(&sit)
 					if !more {
 						break
@@ -482,7 +957,7 @@ func RunPropertyTarget(prog mut Program, wt WitnessTable, refTab RefinementTable
 						ReportShrinkOutcome(&sit, ShrinkStop)
 						break
 					}
-					let (cvm, cpass, cesc, cbf, _, _, _, _) = runSingleLawCase(prog, fm, fnIdx, cfg.Budget, cvals, isLaw, false)
+					let (cvm, cpass, cesc, cbf, _, _, _, _) = law_runnerCase(prog, fm, fnIdx, cfg.Budget, cvals, isLaw, false)
 					totalSteps = totalSteps + cvm.StepsUsed
 					if cvm.Ctl == CtlSkip || cvm.Ctl == CtlIncomplete {
 						ReportShrinkOutcome(&sit, ShrinkStop)
@@ -500,7 +975,7 @@ func RunPropertyTarget(prog mut Program, wt WitnessTable, refTab RefinementTable
 					let (svals, okS) = drawLawCaseArgs(prog, plan, refTab, &r, paramTypes)
 					StreamEndReplay(&r)
 					if okS {
-						let (svm, spass, sesc, sbf, sreason, smsg, ssite, _) = runSingleLawCase(prog, fm, fnIdx, cfg.Budget, svals, isLaw, false)
+						let (svm, spass, sesc, sbf, sreason, smsg, ssite, _) = law_runnerCase(prog, fm, fnIdx, cfg.Budget, svals, isLaw, false)
 						totalSteps = totalSteps + svm.StepsUsed
 						let sst = if isLaw && sbf { StatusRefuted } else { caseStatusFromVM(svm.Ctl) }
 						if !spass && sst == StatusRefuted && sesc == escaped && sbf == bodyFalse {
@@ -509,6 +984,7 @@ func RunPropertyTarget(prog mut Program, wt WitnessTable, refTab RefinementTable
 							out.Message = smsg
 							out.Site = ssite
 							bestArgs = formatLawArguments(*prog, paramNames, paramTypes, svals)
+							bestVals = svals
 							if !lawArgsEqual(bestArgs, drawnArgs) {
 								out.Drawn = drawnArgs
 								out.HasDrawn = true
@@ -518,13 +994,16 @@ func RunPropertyTarget(prog mut Program, wt WitnessTable, refTab RefinementTable
 				}
 			}
 			out.Arguments = bestArgs
+			if out.Form == CaseFormDrawn && !initFault {
+				out.Paste = law_runnerPaste(*prog, refTab, paramTypes, bestVals)
+			}
 			out.Steps = totalSteps
 			let (line, _) = FormatVerdictLine(out, cfg.Source)
 			out.VerdictLine = line
 			return out
 		}
 		if vm.MapIterated && isLaw {
-			let (dvm, dpass, _, _, dreason, _, _, _) = runSingleLawCase(prog, fm, fnIdx, cfg.Budget, vals, isLaw, true)
+			let (dvm, dpass, _, _, dreason, _, _, _) = law_runnerCase(prog, fm, fnIdx, cfg.Budget, vals, isLaw, true)
 			totalSteps = totalSteps + dvm.StepsUsed
 			if !dpass && dreason != reason {
 				out.Status = StatusSkipped
@@ -560,6 +1039,34 @@ func RunPropertyTarget(prog mut Program, wt WitnessTable, refTab RefinementTable
 	let (line, _) = FormatVerdictLine(out, cfg.Source)
 	out.VerdictLine = line
 	out
+}
+
+// law_runnerArenaGrowth is how much the arena grows (ArenaBytes) over a
+// run of cases cases of the law name of src, and whether the run passed.
+func law_runnerArenaGrowth(src string, name string, cases uint32) (uint64, bool) {
+	let (prog0, fnIdx) = law_runnerLawProgram(src, name)
+	let mut prog = prog0
+	let before = ArenaBytes(prog.Arena)
+	let cfg = LawRunConfig{..DefaultLawRunConfig(DefaultBudget(), uint64(1)), CaseLimit: cases}
+	let v = RunPropertyTarget(&prog, prog.Witnesses, prog.RefSpecs, fnIdx, cfg)
+	(ArenaBytes(prog.Arena) - before, v.Status == StatusPassed)
+}
+
+// The arena does not grow across the cases of a law run: a case's values
+// die when the next case starts (stage 0 runs each case in its own
+// interpreter), so after any number of cases of Grows, which appends a
+// drawn number of elements under 200 and builds a global table, the arena
+// holds no more than one run of Largest, its biggest case. Before, every
+// case's values stayed to the end of the run: std/strconv's laws grew by
+// its tables, about 24,000 slots, each case.
+// Mutant: eval-the-arena-is-not-released-between-cases.
+law TheArenaDoesNotGrowAcrossCases(k int) {
+	let src = "let table = []int{1, 2, 3, 4, 5, 6, 7, 8}\n\nfunc fill(m int) bool {\n\tlet mut xs = []int{}\n\tfor i in 0..m {\n\t\txs = xs.Append(i + table[i%8])\n\t}\n\txs.Len() == m\n}\n\nlaw Grows(n int) { fill(((n%200)+200)%200) }\n\nlaw Largest() { fill(199) }\n"
+	let cases = uint32(2) + uint32(((k%24)+24)%24)
+	let (grown, grewOk) = law_runnerArenaGrowth(src, "Grows", cases)
+	let (largest, largestOk) = law_runnerArenaGrowth(src, "Largest", uint32(1))
+	assert grewOk && largestOk
+	grown <= largest
 }
 
 // boundRunOf compiles src and runs its law name with Bound b.
@@ -710,6 +1217,33 @@ func verdictLinesOf(src string) []string {
 	out
 }
 
+// verdictLinesOf2 is verdictLinesOf for a two-unit program (lib, main):
+// the verdict lines EvalPackageLaws reports for the root package.
+func verdictLinesOf2(libSrc string, mainSrc string) []string {
+	let lib = load.Unit{
+		Tab:   load.TablesOf("", ""),
+		Files: []bind.File{bind.File{Name: "lib.ergo", Parsed: syntax.Parse(libSrc)}},
+		Paths: []string{"lib.ergo"},
+		Path:  "lib",
+		Dir:   "lib",
+	}
+	let main = load.Unit{
+		Tab:   load.TablesOf("", ""),
+		Files: []bind.File{bind.File{Name: "p.ergo", Parsed: syntax.Parse(mainSrc)}},
+		Paths: []string{"p.ergo"},
+		Path:  "main",
+		Dir:   ".",
+	}
+	let (prog0, _) = CompileProgram(load.LoadAll([]load.Unit{lib, main}, []types.Iface{}, 1))
+	let mut prog = prog0
+	let (vs, _) = EvalPackageLaws(&prog, prog.RootPkg, DefaultLawRunConfig(DefaultBudget(), uint64(1)))
+	let mut out = []string{}
+	for v in vs {
+		out = out.Append(v.VerdictLine)
+	}
+	out
+}
+
 // The compiled runner's text, as bin/ergo prints it (measured
 // 2026-12-01): a refuted law at its result expression and its `law`
 // keyword; an escaped failure at the `test` keyword, written by its Error
@@ -720,6 +1254,48 @@ test RefutedAndEscapedLinesNameBinErgosSites {
 	assert lines.Len() == 2
 	assert lines[0] == "FAIL Escapes: a failure escaped the test at p.ergo:7:1: Boom{Code:1 Why:a b Fs:[1.5 2]}"
 	assert strings.HasSuffix(lines[1], ": law refuted at p.ergo:13:2: the law is false\n\tlaw declared at p.ergo:11:1\n\treplay: ergo test p.ergo --law False")
+}
+
+// LicenceRunReportsItsVerdictWord: a rewrite law's licence run reports
+// "validated" by eval when it holds, "refuted" by eval when it does not, and
+// "skipped" by no run when the evaluator skipped it. Whether std's own
+// rewrite laws validate is not this law's: std/ergo.laws is checked against
+// the run of ergo test over std, not against a copy of the ledger here.
+law LicenceRunReportsItsVerdictWord() {
+	let report = law_runnerLicenceWordsReport()
+	assert report == ""
+	true
+}
+
+// LicenceRunHasItsOwnBudget: a rewrite law's licence run is validated
+// under a package pool that has one step left, as ergo test hands on a spent
+// pool, since the run has its own budget (bin/ergo's LicenceBudget); and a
+// budget bounds the whole run, not each case: half the steps a run takes
+// leave it tested, not validated.
+law LicenceRunHasItsOwnBudget() {
+	let src = "func twice(x int) int { x + x }\n\nlaw TwiceIsAdd(x int) { twice(x) } == { x + x }\n"
+	let spent = LawRunConfig{..DefaultLawRunConfig(DefaultBudget(), uint64(1)), Budget: Budget{..DefaultBudget(), Steps: uint64(1)}}
+	let v = law_runnerLicenceRunUnder(src, "TwiceIsAdd", spent)
+	assert v.Evidence == "validated"
+	let (prog0, fnIdx) = law_runnerLawProgram(src, "TwiceIsAdd")
+	let mut prog = prog0
+	let whole = RunLicenceEq(&prog, prog.Witnesses, prog.RefSpecs, fnIdx, licenceBudget(), uint64(1), []string{})
+	assert whole.Verdict == "validated" && whole.Steps > uint64(2)
+	let half = RunLicenceEq(&prog, prog.Witnesses, prog.RefSpecs, fnIdx, Budget{..licenceBudget(), Steps: whole.Steps / uint64(2)}, uint64(1), []string{})
+	half.Verdict == "tested"
+}
+
+// DrawThatSpendsTheBudgetIsIncomplete: a law whose step budget ends inside
+// a draw is incomplete on the step budget, as stage 0 reports it, never "a
+// generator is unavailable", which names only a type with no generator.
+// Mutant: eval-draw-stop-says-no-generator.
+law DrawThatSpendsTheBudgetIsIncomplete(steps uint8) {
+	let src = "law Pair(x int, y []int) {\n\tx == x && y.Len() >= 0\n}\n"
+	let (prog0, fnIdx) = law_runnerLawProgram(src, "Pair")
+	let mut prog = prog0
+	let cfg = LawRunConfig{..DefaultLawRunConfig(DefaultBudget(), uint64(1)), Budget: Budget{..DefaultBudget(), Steps: uint64(1) + uint64(steps%uint8(3))}}
+	let v = RunPropertyTarget(&prog, prog.Witnesses, prog.RefSpecs, fnIdx, cfg)
+	v.Status == StatusIncomplete && v.Reason == "step budget exceeded"
 }
 
 // reachLawSource is a law over x int whose claim x == x always holds; mode 0
@@ -779,4 +1355,111 @@ law ReachCountIsExact(n int) {
 	}
 	let want = if mode == 0 { through } else if mode == 1 { uint32(0) } else { res.CasesRun }
 	res.CasesReached == want
+}
+
+// law_runnerVerdictsOf compiles src and runs its laws under seed.
+func law_runnerVerdictsOf(src string, seed uint64) []LawVerdict {
+	let unit = load.Unit{
+		Tab:   load.TablesOf("", ""),
+		Files: []bind.File{bind.File{Name: "p.ergo", Parsed: syntax.Parse(src)}},
+		Paths: []string{"p.ergo"},
+		Path:  "main",
+		Dir:   ".",
+	}
+	let (prog0, _) = CompileProgram(load.LoadAll([]load.Unit{unit}, []types.Iface{}, 1))
+	let mut prog = prog0
+	let (vs, _) = EvalPackageLaws(&prog, prog.RootPkg, DefaultLawRunConfig(DefaultBudget(), seed))
+	vs
+}
+
+// PinsRunFirst: a law's k pins (k from 0 to 4) run as its cases 1 to k,
+// before the plan's own cases, drawn or listed (types.md, Laws 16). A pin
+// that refutes is reported by its number, "pin j of k", also when drawn
+// cases would refute the law too (the pins ran first); a law whose pins
+// hold reports its own count and ", k pins"; a listed law runs its pins.
+// Mutants: eval-pins-not-run-before-the-drawn-cases,
+// eval-pins-dropped-when-the-plan-is-listed.
+law PinsRunFirst(kk uint8, badAt uint8, mode uint8, seed uint64) {
+	let k = int(kk % 5)
+	let bad = if k == 0 { 0 } else { int(badAt) % (k + 1) }
+	let m = mode % 3
+	let listed = m == 2
+	let mut cases = []string{}
+	for i in 1..k+1 {
+		cases = cases.Append(if i == bad {
+			if listed { "(true, false)" } else { "(1234567, 7654321)" }
+		} else if listed {
+			"(\(i%2 == 0), true)"
+		} else {
+			"(\(5 * i), \(i))"
+		})
+	}
+	let head = if listed && bad == 0 { "law L(a bool, b bool) {\n\ta == a\n}" } else if listed { "law L(a bool, b bool) {\n\t!a || b\n}" } else if m == 1 { "law L(a int, b int) {\n\t!(a == 1234567 && b == 7654321) && a % 5 != 3\n}" } else { "law L(a int, b int) {\n\t!(a == 1234567 && b == 7654321)\n}" }
+	let pins = if k == 0 { "" } else { " pin {\n\t" + strings.Join(cases, ",\n\t") + ",\n}" }
+	let vs = law_runnerVerdictsOf(head+pins+"\n", seed)
+	if vs.Len() != 1 {
+		return false
+	}
+	let line = vs[0].VerdictLine
+	let count = if k == 0 { "" } else if k == 1 { ", 1 pin" } else { ", \(k) pins" }
+	if bad > 0 {
+		let args = if listed { "a = true, b = false" } else { "a = 1234567, b = 7654321" }
+		return strings.HasPrefix(line, "FAIL law L (pin \(bad) of \(k): \(args)): ")
+	}
+	if m == 1 {
+		return strings.HasPrefix(line, "FAIL law L (case ")
+	}
+	line == (if listed { "ok law L (proved: all 4 cases\(count))" } else { "ok law L (100 cases\(count))" })
+}
+
+// OverRunsEveryRow: an over law (types.md, Laws 17) of a drawn table of 1
+// to 300 rows runs every row, in order, and no drawn case: with no bad
+// row it is "ok law L (vectors: all N rows, SOURCE)" (or "1 row") whatever
+// the run's case limit; with a bad row at a drawn index it is refuted
+// there, "row i of N of rows" with that row's value, also past row 100.
+// Mutants: eval-over-stops-at-the-case-limit,
+// eval-over-evidence-reads-proved, eval-over-refuting-row-not-named.
+law OverRunsEveryRow(nn uint16, badAt uint16, seed uint64) {
+	let n = int(nn%300) + 1
+	let bad = int(badAt) % (n + 1)
+	let mut rows = []string{}
+	for i in 1..n+1 {
+		rows = rows.Append(if i == bad { "Pt{X: -\(i), Tag: \"bad\"}" } else { "Pt{X: \(i), Tag: \"r\"}" })
+	}
+	let src = "type Pt { X int, Tag string }\n\nlet rows = []Pt{\n\t" + strings.Join(rows, ",\n\t") + ",\n}\n\nlaw L(v Pt) over rows source \"RFC 9 §2\" {\n\tv.X > 0\n}\n"
+	let vs = law_runnerVerdictsOf(src, seed)
+	if vs.Len() != 1 {
+		return false
+	}
+	let v = vs[0]
+	if bad > 0 {
+		return v.Status == StatusRefuted && v.Arguments.Len() == 1 && strings.Contains(v.Arguments[0].Value, "-\(bad)") && strings.HasPrefix(v.VerdictLine, "FAIL law L (row \(bad) of \(n) of rows: v = ")
+	}
+	v.Status == StatusPassed && v.CasesRun == uint32(n) && v.VerdictLine == "ok law L (vectors: "+(if n == 1 { "1 row" } else { "all \(n) rows" })+", RFC 9 §2)"
+}
+
+// PastedLinePinsTheCase: the line "pin (…)," a refuted drawn case prints,
+// pasted into its law as its pin clause, is a pin of that law that stands
+// for the same values: the law then fails at "pin 1 of 1" with the same
+// arguments (an integer, a string with escapes, a record, a slice, a
+// float). Mutant: eval-paste-line-prints-display-text.
+law PastedLinePinsTheCase(shape uint8, seed uint64) {
+	let s = shape % 5
+	let (decl, head) = if s == 0 {
+		("", "law L(n int) {\n\tn > -5\n}")
+	} else if s == 1 {
+		("", "law L(s string) {\n\ts.Len() < 3\n}")
+	} else if s == 2 {
+		("type Pt { X int, Name string }\n\n", "law L(p Pt) {\n\tp.X < 10\n}")
+	} else if s == 3 {
+		("", "law L(xs []int) {\n\txs.Len() < 2\n}")
+	} else {
+		("", "law L(f float64) {\n\tf < 0.5\n}")
+	}
+	let first = law_runnerVerdictsOf(decl+head+"\n", seed)
+	if first.Len() != 1 || first[0].Status != StatusRefuted || first[0].PinIdx != uint32(0) || first[0].Paste == "" {
+		return false
+	}
+	let again = law_runnerVerdictsOf(decl+head+" pin {\n\t"+strings.TrimPrefix(first[0].Paste, "pin ")+"\n}\n", seed)
+	again.Len() == 1 && again[0].PinIdx == uint32(1) && strings.HasPrefix(again[0].VerdictLine, "FAIL law L (pin 1 of 1"+writeLawArgsText(first[0].Arguments)+"): ")
 }

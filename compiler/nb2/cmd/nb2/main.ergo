@@ -3,7 +3,7 @@
 // (compiler/nb2/interp).
 //
 //	nb2 corpus -o DIR -std STD [-pkg NAME=FILE.ergo]... [-pkg-dir NAME=DIR]... [-manifest | -shard I/K]
-//	nb2 build -o OUT -std STD FILE.ergo
+//	nb2 build [-platform P] -o OUT -std STD FILE.ergo
 //	nb2 gap [-v] [-std STD] [-closure NAME=FILE.md]... DIR PATH...
 //	nb2 runtime -o DIR
 //	nb2 externs STD
@@ -54,6 +54,7 @@ import compiler/nb2/laws
 import compiler/nb2/mir
 import compiler/syntax
 import compiler/nativert
+import compiler/objfmt
 import compiler/nb2/rc
 import dense
 import exec
@@ -71,7 +72,7 @@ import strings
 import time
 
 func usage() os.Exit {
-	os.Exit{Code: 2, Message: "usage: nb2 corpus -o DIR -std STD [-pkg NAME=FILE.ergo]... [-pkg-dir NAME=DIR]... [-srcgen N] [-only-srcgen] [-kind K] [-manifest | -shard I/K] | nb2 build -o OUT -std STD FILE.ergo | nb2 gap [-v] [-closure NAME=FILE.md]... DIR PATH | nb2 runtime -o DIR | nb2 laws [-by-cause] [-std STD] [-native-dir DIR] [-seed N] [-cases N] <pkg>... | nb2 asserts [-std STD] [-native-dir DIR] <target>... | nb2 externs STD | nb2 judge [-laws] -outcomes FILE [-wrong FILE] [-known FILE] [-interp-bound FILE] [-oracle TEXT]"}
+	os.Exit{Code: 2, Message: "usage: nb2 corpus -o DIR -std STD [-pkg NAME=FILE.ergo]... [-pkg-dir NAME=DIR]... [-srcgen N] [-only-srcgen] [-kind K] [-manifest | -shard I/K] | nb2 build [-platform P] -o OUT -std STD FILE.ergo | nb2 gap [-v] [-closure NAME=FILE.md]... DIR PATH | nb2 runtime -o DIR | nb2 laws [-by-cause] [-std STD] [-native-dir DIR] [-seed N] [-cases N] <pkg>... | nb2 asserts [-std STD] [-native-dir DIR] <target>... | nb2 externs STD | nb2 judge [-laws] -outcomes FILE [-wrong FILE] [-known FILE] [-interp-bound FILE] [-oracle TEXT]"}
 }
 
 func write(path string, text string) fails os.Exit needs fs.Writes {
@@ -100,6 +101,13 @@ type Source { Path string, Text string }
 // file, as the Go route names it (a defect's position names the file);
 // each other package's is prog.ergo.
 func checkSources(root string, std string, pkgs []Source, file string) load.Program fails fromcheck.Refused | nb2.CheckFailed needs fs.Files | fs.Writes | modcheck.Expander {
+	try checkSourcesLinked(root, std, pkgs, file, []driver.CLink{})
+}
+
+// checkSourcesLinked is checkSources whose scratch module's ergo.mod holds
+// links, the link c lines of the root module of the program's entry
+// (mainRootCLinks), so the check sees the lines the build links with.
+func checkSourcesLinked(root string, std string, pkgs []Source, file string, links []driver.CLink) load.Program fails fromcheck.Refused | nb2.CheckFailed needs fs.Files | fs.Writes | modcheck.Expander {
 	let mut module = ""
 	for s in pkgs {
 		if module == "" || s.Path.Len() < module.Len() {
@@ -114,7 +122,11 @@ func checkSources(root string, std string, pkgs []Source, file string) load.Prog
 	case fs.Denied | fs.Failed:
 		return fromcheck.Refused{Why: "cannot make \(root)"}
 	}
-	fs.Writes.WriteFile(root+"/ergo.mod", "module \(module)\n") catch {
+	let mut mod = "module \(module)\n"
+	for l in links {
+		mod = mod + driver.FormatCLink(l) + "\n"
+	}
+	fs.Writes.WriteFile(root+"/ergo.mod", mod) catch {
 	case fs.NotFound | fs.Denied | fs.Failed:
 		return fromcheck.Refused{Why: "cannot write ergo.mod"}
 	}
@@ -137,13 +149,55 @@ func checkSources(root string, std string, pkgs []Source, file string) load.Prog
 // lowered is the program pkgs checked and lowered from its root "prog"'s
 // Main for an int or string result, its func main otherwise; the root
 // package's source is the file named file.
-func lowered(root string, std string, pkgs []Source, result string, file string) mir.Program fails fromcheck.Refused | nb2.CheckFailed needs fs.Files | fs.Writes | modcheck.Expander {
-	let p = try checkSources(root, std, pkgs, file)
+func loweredWithProgram(root string, std string, pkgs []Source, result string, file string, links []driver.CLink) (load.Program, mir.Program) fails fromcheck.Refused | nb2.CheckFailed needs fs.Files | fs.Writes | modcheck.Expander {
+	let p = try checkSourcesLinked(root, std, pkgs, file, links)
 	let rows = try fromcheck.Rows(fs.Files.ReadFile(std + "/native.externs") catch {
 	case fs.NotFound | fs.Denied | fs.Failed:
 		return fromcheck.Refused{Why: "cannot read \(std)/native.externs"}
 	})
-	try fromcheck.Program(p, "prog", if result == "main" { "main" } else { "Main" }, rows)
+	(p, try fromcheck.Program(p, "prog", if result == "main" { "main" } else { "Main" }, rows))
+}
+
+func lowered(root string, std string, pkgs []Source, result string, file string) mir.Program fails fromcheck.Refused | nb2.CheckFailed needs fs.Files | fs.Writes | modcheck.Expander {
+	let (_, prog) = try loweredWithProgram(root, std, pkgs, result, file, []driver.CLink{})
+	prog
+}
+
+// mainRootCLinks is the link c lines of the root module of the entry at
+// path (a file or a folder): the module of the nearest ergo.mod at or above
+// it, read by driver.PackageRootCLinks, the function ergo build reads them
+// with, so the two builds link one entry with one list. An entry outside
+// every module has none.
+func mainRootCLinks(path string) []driver.CLink fails os.Exit needs fs.Files | os.Process {
+	let wd = os.Process.Getwd() catch {
+	case os.NoWorkdir:
+		"."
+	}
+	let store = driver.Discover(wd, []string{path}) catch {
+	case driver.DiscoverError as e:
+		return os.Exit{Code: 1, Message: "nb2: \(e.Path): \(e.Reason)"}
+	case driver.ParseError as e:
+		return os.Exit{Code: 1, Message: "nb2: " + driver.FormatParseError(e)}
+	case fs.NotFound, fs.Denied, fs.Failed:
+		return os.Exit{Code: 1, Message: "nb2: cannot read the module of \(path)"}
+	}
+	if driver.PackageCount(store) == uint32(0) {
+		return []driver.CLink{}
+	}
+	driver.PackageRootCLinks(store, uint32(0))
+}
+
+// mainUnlinked writes plan's refusal by name (backend's UnlinkedWhy) to
+// out.why and fails, when an extern c library of the program has no link c
+// line of its root module: no such program reaches the link.
+func mainUnlinked(plan backend.HostedPlan, out string) fails os.Exit needs fs.Writes {
+	match plan.UnlinkedWhy() {
+	case option.Some as why:
+		try drop(out)
+		try write(out+".why", "refused link: \(why.Value)\n")
+		fail os.Exit{Code: 1, Message: "nb2: counted native: link refused it: see \(out).why"}
+	case option.None:
+	}
 }
 
 // observe is the interpreter's observation of prog (Main(1) for an int or
@@ -498,18 +552,69 @@ func mainFailRow(src string) []string {
 	strings.Split(strings.ReplaceAll(row, " ", ""), "|")
 }
 
+// mainExternC is whether src declares an extern c function or type: the
+// Go route lowers no extern c, so such a program is left out of its module.
+func mainExternC(src string) bool {
+	if !strings.Contains(src, "extern c") {
+		return false
+	}
+	let p = syntax.Parse(src)
+	if p.Failed {
+		return false
+	}
+	for d in syntax.TopDecls(p) {
+		match syntax.ViewOf(p.Tree, d) {
+		case syntax.FuncDecl as fd:
+			match dense.Unpack(fd.Extern) {
+			case option.Some as ex:
+				if syntax.ExternIsC(p.Tree, ex.Value) {
+					return true
+				}
+			case option.None:
+			}
+		case syntax.TypeDecl as td:
+			match dense.Unpack(td.Extern) {
+			case option.Some as ex:
+				if syntax.ExternIsC(p.Tree, ex.Value) {
+					return true
+				}
+			case option.None:
+			}
+		case _:
+		}
+	}
+	false
+}
+
 // goRoute writes the Go route's module for the entries: package
 // agree/NAME per program (a func main renamed Run) and a main that runs
 // the one its argument names, printing an int result with a newline and a
 // string result as it is. An entry whose name another import of the main
 // binds (io, os, a failure's package) is imported under nb2_<name>, so no
-// two imports of the file bind one name.
+// two imports of the file bind one name. A program that declares extern c
+// is left out (the Go route lowers no extern c) and refused by name in
+// refused-extern-c.txt.
 func goRoute(dir string, es []entry) fails os.Exit needs fs.Writes {
+	let mut kept = []entry{}
+	let mut refused = strings.NewBuilder()
+	for e in es {
+		let mut isC = false
+		for p in e.pkgs {
+			if mainExternC(p.Text) {
+				isC = true
+			}
+		}
+		if isC {
+			refused.WriteString("\(e.name) refused extern c is native only\n")
+		} else {
+			kept = kept.Append(e)
+		}
+	}
 	let mut imports = strings.NewBuilder()
 	let mut cases = strings.NewBuilder()
 	let mut failTypes = []string{}
 	let mut std = []string{"io", "os"}
-	for e in es {
+	for e in kept {
 		if e.result == "main" {
 			for ty in mainFailRow(e.pkgs[0].Text) {
 				let dot = strings.Index(ty, ".")
@@ -519,11 +624,11 @@ func goRoute(dir string, es []entry) fails os.Exit needs fs.Writes {
 			}
 		}
 	}
-	let names = routeNames(es, std)
+	let names = routeNames(kept, std)
 	for s in std {
 		imports.WriteString("import \(s)\n")
 	}
-	for i, e in es {
+	for i, e in kept {
 		for p in e.pkgs {
 			let rel = strings.TrimPrefix(strings.TrimPrefix(p.Path, "prog"), "/")
 			let pdir = if rel == "" { dir + "/" + e.name } else { dir + "/" + e.name + "/" + rel }
@@ -561,9 +666,14 @@ func goRoute(dir string, es []entry) fails os.Exit needs fs.Writes {
 		}
 	}
 	let failText = if failTypes.Len() > 0 { "fails " + strings.Join(failTypes, " | ") + " " } else { "" }
-	let main = imports.String() + "\nfunc main() " + failText + "needs os.Ambient {\n\twith context { io.Stdout: io.NewHost(), os.Process: os.NewHost() } {\n\t\tlet args = os.Process.Args()\n" + cases.String() + "\t}\n}\n"
+	let mut caseLines = cases.String()
+	if caseLines == "" {
+		caseLines = "\t\tlet _ = args\n"
+	}
+	let main = imports.String() + "\nfunc main() " + failText + "needs os.Ambient {\n\twith context { io.Stdout: io.NewHost(), os.Process: os.NewHost() } {\n\t\tlet args = os.Process.Args()\n" + caseLines + "\t}\n}\n"
 	try write(dir+"/ergo.mod", "module agree\n")
 	try write(dir+"/main.ergo", main)
+	try write(dir+"/refused-extern-c.txt", refused.String())
 }
 
 // routeNames is the name goRoute's main binds each entry's package under:
@@ -737,6 +847,8 @@ func corpus(args []string, cores int) fails os.Exit needs fs.Files | fs.Writes |
 func corpusOn(args []string, cores int) fails os.Exit needs fs.Files | fs.Writes | fs.Scans | fs.Entries | fs.Owns | fs.Pages | interpDisk | modcheck.Expander | io.Stderr | os.Process | os.Self | time.Clock | exec.Runner | rand.Random | rand.Secure {
 	let mut dir = ""
 	let mut extra = []entry{}
+	// entryLinks: each -pkg or -pkg-dir program's root module link c lines.
+	let mut entryLinks = Map[string, []driver.CLink]{}
 	let mut std = ""
 	let mut srcgen = 0
 	let mut onlySrcgen = false
@@ -783,12 +895,14 @@ func corpusOn(args []string, cores int) fails os.Exit needs fs.Files | fs.Writes
 			// touched for CALL: a program with func main() runs as build's does.
 			let result = if strings.Contains(src, "func main()") { "main" } else { agreegen.ResultOf(src) }
 			extra = extra.Append(entry{name: args[i+1][0:eq], kind: "pkg", seed: 0, result: result, pkgs: []Source{Source{Path: "prog", Text: src}}})
+			entryLinks = entryLinks.Put(args[i+1][0:eq], try mainRootCLinks(path))
 		} else if args[i] == "-pkg-dir" && i+1 < args.Len() {
 			let (pkgName, pkgDir) = parsePkgDir(args[i+1]) catch {
 			case pkgDirRefused as r:
 				return os.Exit{Code: 2, Message: "nb2: " + r.Why}
 			}
 			extra = extra.Append(try pkgDirEntry(pkgName, pkgDir))
+			entryLinks = entryLinks.Put(pkgName, try mainRootCLinks(pkgDir))
 		} else {
 			return usage()
 		}
@@ -838,12 +952,18 @@ func corpusOn(args []string, cores int) fails os.Exit needs fs.Files | fs.Writes
 	let mut invalid = []string{}
 	let mut kept = []entry{}
 	for e in (if shards > 0 { shard(es, at, shards) } else { es }) {
+		let links = match entryLinks.Get(e.name) {
+		case option.Some as l:
+			l.Value
+		case option.None:
+			[]driver.CLink{}
+		}
 		let mut all = strings.NewBuilder()
 		for p in e.pkgs {
 			all.WriteString("// package " + p.Path + "\n" + p.Text + "\n")
 		}
 		try write(dir+"/"+e.name+".ergo", all.String())
-		let prog = lowered(dir+"/src/"+e.name, std, e.pkgs, e.result, e.name+".ergo") catch {
+		let (loaded, prog) = loweredWithProgram(dir+"/src/"+e.name, std, e.pkgs, e.result, e.name+".ergo", links) catch {
 		case nb2.CheckFailed as c:
 			for f in c.Findings {
 				invalid = invalid.Append("nb2: \(e.name): refused by the checker: " + nb2.FindingLine(f))
@@ -864,8 +984,10 @@ func corpusOn(args []string, cores int) fails os.Exit needs fs.Files | fs.Writes
 		}
 		kept = kept.Append(e)
 		try write(dir+"/"+e.name+".nb2", observe(prog, e.result, cores)+"\n")
-		let _ = try native(dir+"/"+e.name+".native", prog, rt)
-		let _ = try nativeRC(dir+"/"+e.name+".native.rc", prog, rt, checkUnique)
+		let plan = backend.HostedPlanFor(loaded, "prog", links)
+		try mainUnlinked(plan, dir+"/"+e.name+".native")
+		let _ = try native(dir+"/"+e.name+".native", prog, rt, plan)
+		let _ = try nativeRC(dir+"/"+e.name+".native.rc", prog, rt, checkUnique, plan)
 		manifest.WriteString("\(e.name) \(e.kind) \(e.seed) \(e.result)\n")
 	}
 	if shards > 0 {
@@ -951,12 +1073,45 @@ func drop(path string) fails os.Exit needs fs.Writes {
 // native writes prog's uncounted executable (emit.Linked: it copies on
 // every write and frees nothing; removed in the next head) to out, or why
 // emit refuses it to out.why; whether it wrote the executable.
-func native(out string, prog mir.Program, rt [][]byte) bool fails os.Exit needs fs.Writes {
-	let image = emit.LinkedFor(nativeTarget, prog, rt) catch {
-	case emit.NotEmitted as n:
-		try drop(out)
-		try write(out+".why", "refused \(n.Func): \(n.Op): \(n.Why)\n")
-		return false
+func native(out string, prog mir.Program, rt [][]byte, plan backend.HostedPlan) bool fails os.Exit needs fs.Writes {
+	let mut image = []byte{}
+	if plan.Hosted {
+		let objOpt = backend.EmitHosted(nativeTarget, prog, plan) catch {
+		case emit.NotEmitted as n:
+			try drop(out)
+			try write(out+".why", "refused \(n.Func): \(n.Op): \(n.Why)\n")
+			return false
+		}
+		let mut obj = []byte{}
+		match objOpt {
+		case option.Some as o:
+			obj = o.Value
+		case option.None:
+			try drop(out)
+			try write(out+".why", "refused link: hosted emit produced no object\n")
+			return false
+		}
+		let imgOpt = backend.HostedImage([][]byte{obj}.Concat(nativert.PrebuiltLinuxAmd64Hosted()), "main", plan, [][]byte{}) catch {
+		case objfmt.NotLinked as n:
+			try drop(out)
+			try write(out+".why", "refused link: \(n.Op): \(n.Reason)\n")
+			return false
+		}
+		match imgOpt {
+		case option.Some as img:
+			image = img.Value
+		case option.None:
+			try drop(out)
+			try write(out+".why", "refused link: hosted produced no image\n")
+			return false
+		}
+	} else {
+		image = emit.LinkedFor(nativeTarget, prog, rt) catch {
+		case emit.NotEmitted as n:
+			try drop(out)
+			try write(out+".why", "refused \(n.Func): \(n.Op): \(n.Why)\n")
+			return false
+		}
 	}
 	try drop(out + ".why")
 	fs.Writes.WriteFileMode(out, image.Text(), exeMode) catch {
@@ -981,15 +1136,15 @@ func checkUniqueEnv() bool needs os.Process {
 // nativeDefault writes prog's native executable (emit.Native: the counted
 // tier, no leak check) to out, or why emit refuses it to out.why; whether
 // it wrote the executable.
-func emitDefault(prog mir.Program, rt [][]byte, checkUnique bool) []byte fails emit.NotEmitted {
+func emitDefault(t emit.Target, prog mir.Program, rt [][]byte, checkUnique bool) []byte fails emit.NotEmitted {
 	if checkUnique {
-		return try emit.LinkedRCCheckedFor(nativeTarget, rc.Insert(prog), rt, false, true)
+		return try emit.LinkedRCCheckedFor(t, rc.Insert(prog), rt, false, true)
 	}
-	try emit.NativeFor(nativeTarget, prog, rt)
+	try emit.NativeFor(t, prog, rt)
 }
 
-func nativeDefault(out string, prog mir.Program, rt [][]byte, checkUnique bool) bool fails os.Exit needs fs.Writes {
-	let image = emitDefault(prog, rt, checkUnique) catch {
+func nativeDefault(t emit.Target, out string, prog mir.Program, rt [][]byte, checkUnique bool) bool fails os.Exit needs fs.Writes {
+	let image = emitDefault(t, prog, rt, checkUnique) catch {
 	case emit.NotEmitted as n:
 		try drop(out)
 		try write(out+".why", "refused \(n.Func): \(n.Op): \(n.Why)\n")
@@ -1006,18 +1161,51 @@ func nativeDefault(out string, prog mir.Program, rt [][]byte, checkUnique bool) 
 // nativeRC writes prog's counted executable (emit.LinkedRCChecked(rc.Insert(prog),
 // rt, true, checkUnique)) to out, or why layout or emit refuses it to out.why;
 // whether it wrote the executable.
-func nativeRC(out string, prog mir.Program, rt [][]byte, checkUnique bool) bool fails os.Exit needs fs.Writes {
+func nativeRC(out string, prog mir.Program, rt [][]byte, checkUnique bool, plan backend.HostedPlan) bool fails os.Exit needs fs.Writes {
 	let bad = mir.ProgramLayoutErrs(prog)
 	if bad.Len() > 0 {
 		try drop(out)
 		try write(out+".why", "refused layout: "+bad[0]+"\n")
 		return false
 	}
-	let image = emit.LinkedRCCheckedFor(nativeTarget, rc.Insert(prog), rt, true, checkUnique) catch {
-	case emit.NotEmitted as n:
-		try drop(out)
-		try write(out+".why", "refused \(n.Func): \(n.Op): \(n.Why)\n")
-		return false
+	let mut image = []byte{}
+	if plan.Hosted {
+		let objOpt = backend.EmitHosted(nativeTarget, prog, plan) catch {
+		case emit.NotEmitted as n:
+			try drop(out)
+			try write(out+".why", "refused \(n.Func): \(n.Op): \(n.Why)\n")
+			return false
+		}
+		let mut obj = []byte{}
+		match objOpt {
+		case option.Some as o:
+			obj = o.Value
+		case option.None:
+			try drop(out)
+			try write(out+".why", "refused link: hosted emit produced no object\n")
+			return false
+		}
+		let imgOpt = backend.HostedImage([][]byte{obj}.Concat(nativert.PrebuiltLinuxAmd64Hosted()), "main", plan, [][]byte{}) catch {
+		case objfmt.NotLinked as n:
+			try drop(out)
+			try write(out+".why", "refused link: \(n.Op): \(n.Reason)\n")
+			return false
+		}
+		match imgOpt {
+		case option.Some as img:
+			image = img.Value
+		case option.None:
+			try drop(out)
+			try write(out+".why", "refused link: hosted produced no image\n")
+			return false
+		}
+	} else {
+		image = emit.LinkedRCCheckedFor(nativeTarget, rc.Insert(prog), rt, true, checkUnique) catch {
+		case emit.NotEmitted as n:
+			try drop(out)
+			try write(out+".why", "refused \(n.Func): \(n.Op): \(n.Why)\n")
+			return false
+		}
 	}
 	try drop(out + ".why")
 	fs.Writes.WriteFileMode(out, image.Text(), exeMode) catch {
@@ -1027,10 +1215,31 @@ func nativeRC(out string, prog mir.Program, rt [][]byte, checkUnique bool) bool 
 	true
 }
 
+// mainTargetOf is the Target of build's -platform value, refused as ergo
+// build refuses a platform the native route does not link.
+func mainTargetOf(platform string) emit.Target fails os.Exit {
+	match emit.TargetOf(platform) {
+	case option.Some as named:
+		named.Value
+	case option.None:
+		fail os.Exit{Code: 1, Message: "nb2: link platform: the native route links linux/amd64, linux/arm64, darwin/arm64 only, not \(platform)"}
+	}
+}
+
 // build writes the executable of the one-file program src (package
 // "prog") to out, lowered from its func main, or its Main when it has no
-// main.
-func build(args []string) fails os.Exit needs fs.Files | fs.Writes | modcheck.Expander | os.Process {
+// main, for the platform -platform names (as ergo build's --platform:
+// "-platform P" or "-platform=P"; linux/amd64 when absent).
+func build(all []string) fails os.Exit needs fs.Files | fs.Writes | modcheck.Expander | os.Process {
+	let mut t emit.Target = nativeTarget
+	let mut args = all
+	if all.Len() >= 2 && all[0] == "-platform" {
+		t = try mainTargetOf(all[1])
+		args = all[2:all.Len()]
+	} else if all.Len() >= 1 && strings.HasPrefix(all[0], "-platform=") {
+		t = try mainTargetOf(strings.TrimPrefix(all[0], "-platform="))
+		args = all[1:all.Len()]
+	}
 	if args.Len() != 5 || args[0] != "-o" || args[2] != "-std" {
 		return usage()
 	}
@@ -1040,13 +1249,58 @@ func build(args []string) fails os.Exit needs fs.Files | fs.Writes | modcheck.Ex
 		return os.Exit{Code: 1, Message: "nb2: cannot read \(args[4])"}
 	}
 	let result = if strings.Contains(src, "func main()") { "main" } else { agreegen.ResultOf(src) }
-	let prog = lowered(out+".src", args[3], []Source{Source{Path: "prog", Text: src}}, result, filepath.Base(args[4])) catch {
+	let links = try mainRootCLinks(args[4])
+	let (loaded, prog) = loweredWithProgram(out+".src", args[3], []Source{Source{Path: "prog", Text: src}}, result, filepath.Base(args[4]), links) catch {
 	case nb2.CheckFailed as c:
 		return os.Exit{Code: 1, Message: checkerLines(c)}
 	case fromcheck.Refused as r:
 		return os.Exit{Code: 1, Message: "nb2: refused: " + r.Why}
 	}
-	if !try nativeDefault(out, prog, nativert.PrebuiltLinuxAmd64(), checkUniqueEnv()) {
+	let plan = backend.HostedPlanFor(loaded, "prog", links)
+	try mainUnlinked(plan, out)
+	if plan.Hosted {
+		let objOpt = backend.EmitHosted(t, prog, plan) catch {
+		case emit.NotEmitted as n:
+			try drop(out)
+			try write(out+".why", "refused \(n.Func): \(n.Op): \(n.Why)\n")
+			return os.Exit{Code: 1, Message: "nb2: counted native: emit refused it: see \(out).why"}
+		}
+		let mut obj = []byte{}
+		match objOpt {
+		case option.Some as o:
+			obj = o.Value
+		case option.None:
+			return os.Exit{Code: 1, Message: "nb2: hosted emit produced no object"}
+		}
+		let rt = backend.HostedRuntimeFor(t) catch {
+		case backend.Refused as r:
+			try drop(out)
+			try write(out+".why", "refused link: \(r.Why)\n")
+			return os.Exit{Code: 1, Message: "nb2: counted native: link refused it: see \(out).why"}
+		}
+		let img = backend.HostedImage([][]byte{obj}.Concat(rt), "main", plan, [][]byte{}) catch {
+		case objfmt.NotLinked as n:
+			try drop(out)
+			try write(out+".why", "refused link: \(n.Op): \(n.Reason)\n")
+			return os.Exit{Code: 1, Message: "nb2: counted native: link refused it: see \(out).why"}
+		}
+		match img {
+		case option.Some as image:
+			try drop(out + ".why")
+			fs.Writes.WriteFileMode(out, image.Value.Text(), exeMode) catch {
+			case fs.NotFound, fs.Denied, fs.Failed:
+				return os.Exit{Code: 1, Message: "nb2: cannot write \(out)"}
+			}
+			return
+		case option.None:
+			return os.Exit{Code: 1, Message: "nb2: hosted link produced no image"}
+		}
+	}
+	let freeRt = backend.PrebuiltFor(t) catch {
+	case backend.Refused as r:
+		return os.Exit{Code: 1, Message: "nb2: \(r.Why)"}
+	}
+	if !try nativeDefault(t, out, prog, freeRt, checkUniqueEnv()) {
 		return os.Exit{Code: 1, Message: "nb2: counted native: emit refused it: see \(out).why"}
 	}
 }

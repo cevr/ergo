@@ -132,6 +132,18 @@
       "killers": [
         "std/filepath:law:MatchAgreesWithGo"
       ]
+    },
+    {
+      "name": "filepath-recorded-base-root-dot",
+      "origin": "STD-BINDING-PAIRS-HOLD-RECORDED-GO-ANSWERS r1",
+      "file": "std/filepath/native.ergo",
+      "decl": "base",
+      "from": "\tif b == \"\" {\n\t\treturn \"/\"\n\t}",
+      "to": "\tif b == \"\" {\n\t\treturn \".\"\n\t}",
+      "rule": "Base of a path whose last element is empty (a path of separators only) is '/', as Go's filepath.Base, not '.'",
+      "killers": [
+        "std/filepath:law:AgreesWithRecordedGo"
+      ]
     }
   ]
 }

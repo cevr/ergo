@@ -19,25 +19,37 @@
 #include "fiber.h"
 
 /* The task and Set member fibers that have not ended, and the fiber
-   parked in ergo_task_drain until none has (one worker: plain words). */
-static int64_t live_tasks;
-static ErgoFiber *drainer;
+   parked in ergo_task_drain until none has. Tasks start and end on every
+   worker at once: both words are atomic. The drainer names itself, then
+   reads the count; the last end takes the drainer's name and wakes it.
+   Whichever of the two takes the name back, the wake is never lost, and
+   a wake the drainer did not park for is taken before it returns. */
+static _Atomic int64_t live_tasks;
+static _Atomic(ErgoFiber *) drainer;
 
 static void task_fiber_ended(void) {
-    live_tasks -= 1;
-    if (live_tasks == 0 && drainer != NULL) {
-        ErgoFiber *d = drainer;
-        drainer = NULL;
-        ergo_wake(d);
+    if (atomic_fetch_sub(&live_tasks, 1) == 1) {
+        ErgoFiber *d = atomic_exchange(&drainer, NULL);
+        if (d != NULL) {
+            ergo_wake(d);
+        }
     }
 }
 
 void ergo_task_drain(void) {
-    if (ergo_fiber_self() == NULL) {
+    ErgoFiber *self = ergo_fiber_self();
+    if (self == NULL) {
         return;
     }
-    while (live_tasks > 0) {
-        drainer = ergo_fiber_self();
+    while (atomic_load(&live_tasks) > 0) {
+        atomic_store(&drainer, self);
+        if (atomic_load(&live_tasks) == 0) {
+            if (atomic_exchange(&drainer, NULL) == NULL) {
+                /* The last end took the name: its wake comes. */
+                ergo_park();
+            }
+            continue;
+        }
         ergo_park();
     }
 }
@@ -115,7 +127,7 @@ void *ergo_task_spawn(void *body, const ErgoTypeDesc *t, const ErgoTypeDesc *e, 
         ergo_exit_defect(text, (int64_t)(sizeof(text) - 1u));
     }
     task_fiber_born(f);
-    live_tasks += 1;
+    atomic_fetch_add(&live_tasks, 1);
     *ergo_task_fiber_word(k) = f;
     return k;
 }
@@ -433,7 +445,7 @@ int64_t ergo_set_spawn(void *h, void *body, uint64_t tags) {
     r->next = (SetRun *)*ergo_set_members_word(h);
     *ergo_set_members_word(h) = r;
     task_fiber_born(f);
-    live_tasks += 1;
+    atomic_fetch_add(&live_tasks, 1);
     ergo_detach(f);
     return 0;
 }
@@ -452,6 +464,43 @@ void ergo_set_join(void *h) {
     }
 }
 
+/* A join in flight: the fiber that waits and the task fiber it waits
+   for, on the waiter's stack, listed while it waits, so a stop of the
+   waiter reaches the task it waits for (task_stop_tree). Fibers on every
+   worker join and stop at once: task_joins_mu guards the list, and a
+   joined fiber stays listed until its join has seen its end and before
+   its slot goes back to the pool (ergo_join_wait, then
+   ergo_join_release), so a stop under the lock never reads a fiber
+   another spawn reuses. */
+typedef struct TaskJoin {
+    ErgoFiber *waiter;
+    ErgoFiber *joined;
+    struct TaskJoin *next;
+} TaskJoin;
+
+static TaskJoin *task_joins;
+static ErgoLock task_joins_mu = ERGO_LOCK_INIT;
+
+/* Stops f and, when f waits in a join, the task it waits for, and so on
+   down: runtime/rt's interrupted Wait stops and drains the task it waits
+   for (docs/spec/runtime.md, tasks 9), so the stopped waiter's join ends
+   once that task has, and the waiter sees its stop at its next
+   interruption point. */
+static void task_stop_tree_locked(ErgoFiber *f) {
+    ergo_fiber_stop(f);
+    for (TaskJoin *j = task_joins; j != NULL; j = j->next) {
+        if (j->waiter == f && atomic_load(&j->joined->state) != ERGO_FIBER_ENDED) {
+            task_stop_tree_locked(j->joined);
+        }
+    }
+}
+
+static void task_stop_tree(ErgoFiber *f) {
+    ergo_lock(&task_joins_mu);
+    task_stop_tree_locked(f);
+    ergo_unlock(&task_joins_mu);
+}
+
 void ergo_task_join(void *h) {
     void **w = ergo_task_fiber_word(h);
     ErgoFiber *f = (ErgoFiber *)*w;
@@ -464,7 +513,24 @@ void ergo_task_join(void *h) {
     }
     *w = NULL;
     TaskRun *r = (TaskRun *)f->arg;
-    ErgoFiberResult res = ergo_join(f);
+    TaskJoin me = { ergo_fiber_self(), f, NULL };
+    ergo_lock(&task_joins_mu);
+    me.next = task_joins;
+    task_joins = &me;
+    ergo_unlock(&task_joins_mu);
+    if (ergo_fiber_stopping()) {
+        task_stop_tree(f);
+    }
+    ErgoFiberResult res = ergo_join_wait(f);
+    ergo_lock(&task_joins_mu);
+    for (TaskJoin **at = &task_joins; *at != NULL; at = &(*at)->next) {
+        if (*at == &me) {
+            *at = me.next;
+            break;
+        }
+    }
+    ergo_unlock(&task_joins_mu);
+    ergo_join_release(f);
     if (res.status == ERGO_FIBER_STACK_OVERFLOW) {
         ergo_stack_overflow();
     }
@@ -485,6 +551,30 @@ void ergo_task_join(void *h) {
         ergo_task_set_status(h, 3);
     }
 }
+
+/* Task.Stop and Close (runtime/rt's Handle.StopBy: Interrupt, then an
+   uninterruptible join): a task still on its fiber is stopped (it sees
+   the stop at its next interruption point; one parked in a wait is woken
+   with it, its exit actions run), then joined, so Stop returns after its
+   end. A task that ended, ran inline or was joined is only joined (once:
+   a second Stop returns at once). A task that stops itself is stopped
+   and not joined: Go's join of itself never returns; here the stop is
+   seen at its next interruption point. */
+void ergo_task_stop_join(void *h) {
+    ErgoFiber *f = (ErgoFiber *)*ergo_task_fiber_word(h);
+    if (f != NULL && atomic_load(&f->state) != ERGO_FIBER_ENDED) {
+        task_stop_tree(f);
+        if (f == ergo_fiber_self()) {
+            return;
+        }
+    }
+    ergo_task_join(h);
+}
+
+/* A Set's Stop and Close, after ergo_set_stop closed its admission: every
+   member still on its fiber is stopped (runtime/v1's Set.Stop); the
+   caller then joins the Set. */
+void ergo_set_stop_members(void *h) { set_stop_members(h); }
 
 /* ---- tasks.Transform at its limit (runtime/v1's TasksTransform over
    rt.MapSpan): f of each element, each call on a fiber of its own, at
@@ -646,7 +736,7 @@ static void transform_on_fiber(TransformRun *r) {
         r->calls = c;
         r->running += 1;
         task_fiber_born(f);
-        live_tasks += 1;
+        atomic_fetch_add(&live_tasks, 1);
         ergo_detach(f);
     }
     if (ergo_fiber_stopping() && r->stopped_calls == 0) {

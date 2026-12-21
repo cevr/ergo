@@ -2,7 +2,11 @@
 # prebuilt.sh compiles compiler/nativert's freestanding C units to
 # deterministic objects and writes them as generated hex byte tables, one
 # per target: compiler/nativert/prebuilt_linux_amd64.ergo and
-# compiler/nativert/prebuilt_linux_arm64.ergo (ELF64), and
+# compiler/nativert/prebuilt_linux_arm64.ergo (ELF64), the hosted
+# compiler/nativert/prebuilt_linux_amd64_hosted.ergo and
+# compiler/nativert/prebuilt_linux_arm64_hosted.ergo (HostedLinux()'s units
+# with HostedLinuxFlags(), from hosted.ergo: position independent, against
+# libc's headers, for a dynamic executable; set_hosted_target), and
 # compiler/nativert/prebuilt_darwin_arm64.ergo (Mach-O64 arm64, on a
 # darwin/arm64 Mac only). It mirrors scripts/nativert-prebuilt/main.go: the
 # header list, freestanding unit list, compiler flags and darwin/arm64's
@@ -14,8 +18,14 @@
 #
 #   sh compiler/nativert/prebuilt.sh                      # write every table this host can build
 #   sh compiler/nativert/prebuilt.sh --target linux/arm64 # write one table
+#   sh compiler/nativert/prebuilt.sh --target linux/amd64-hosted
+#   sh compiler/nativert/prebuilt.sh --target linux/arm64-hosted
 #   sh compiler/nativert/prebuilt.sh --check              # exit 1 if stale
 #   sh compiler/nativert/prebuilt.sh --self-test          # generator self test
+#
+# A Linux table records the compiler that built it, pinned in nativert.ergo
+# (nativertPinnedCompilers()): under another compiler, or none, the table is
+# not written (exit 1) and --check prints "not checked here" for it (exit 0).
 
 set -u
 set -f
@@ -98,6 +108,10 @@ set_target() {
   TARGET_LIVE_NAME=
   TARGET_FRESH_FUNC=
   TARGET_SHARED=0
+  TARGET_COMPILER_LET=
+  TARGET_HOSTED=0
+  TARGET_PIN_NAME=
+  TARGET_FLAGS_LET=
   case "$1" in
     linux/amd64)
       TARGET_NAME=linux/amd64
@@ -110,6 +124,13 @@ set_target() {
       TARGET_OBJ_PREFIX=prebuiltObj
       TARGET_FLAGS=
       TARGET_SHARED=1
+      TARGET_COMPILER_LET=prebuiltLinuxAmd64Compiler
+      ;;
+    linux/amd64-hosted)
+      set_hosted_target amd64
+      ;;
+    linux/arm64-hosted)
+      set_hosted_target arm64
       ;;
     linux/arm64)
       TARGET_NAME=linux/arm64
@@ -122,6 +143,7 @@ set_target() {
       TARGET_OBJ_PREFIX=prebuiltArm64Obj
       TARGET_FLAGS=-mno-outline-atomics
       TARGET_SHARED=0
+      TARGET_COMPILER_LET=prebuiltLinuxArm64Compiler
       ;;
     darwin/arm64)
       TARGET_NAME=darwin/arm64
@@ -146,6 +168,27 @@ set_target() {
       die "no target $1"
       ;;
   esac
+}
+
+# set_hosted_target configures the hosted Linux table of machine $1 (amd64
+# or arm64): the freestanding linux/$1 target's compiler, machine and
+# target flags, built from HostedLinux()'s units with HostedLinuxFlags(),
+# pinned to linux/$1's compiler.
+set_hosted_target() {
+  set_target "linux/$1"
+  sht_first=$(printf '%s' "$1" | cut -c1 | tr 'abcdefghijklmnopqrstuvwxyz' 'ABCDEFGHIJKLMNOPQRSTUVWXYZ')
+  sht_arch="$sht_first$(printf '%s' "$1" | cut -c2-)"
+  TARGET_NAME=linux/$1-hosted
+  TARGET_DIR=$1-hosted
+  TARGET_OUT=compiler/nativert/prebuilt_linux_$1_hosted.ergo
+  TARGET_OBJS_FUNC=PrebuiltLinux"$sht_arch"Hosted
+  TARGET_NAMES_FUNC=PrebuiltLinux"$sht_arch"HostedNames
+  TARGET_OBJ_PREFIX=prebuiltLinux"$sht_arch"HostedObj
+  TARGET_SHARED=0
+  TARGET_HOSTED=1
+  TARGET_PIN_NAME=linux/$1
+  TARGET_COMPILER_LET=prebuiltLinux"$sht_arch"HostedCompiler
+  TARGET_FLAGS_LET=prebuiltLinux"$sht_arch"HostedFlags
 }
 
 look_tool() {
@@ -323,6 +366,30 @@ derive_darwin_units() {
   IFS=$ddw_oldifs
 }
 
+# derive_hosted_units is HostedLinux() in hosted.ergo: Freestanding()
+# without the units its filter names (its string literals that are no
+# Source{Name: ...}), then its Source{Name: ...} units.
+derive_hosted_units() {
+  dhu_oldifs=$IFS
+  IFS='
+'
+  for dhu_name in $SPEC_UNITS; do
+    dhu_skip=0
+    for dhu_lit in $SPEC_HOSTED_LITS; do
+      if [ "$dhu_name" = "$dhu_lit" ]; then dhu_skip=1; fi
+    done
+    for dhu_add in $SPEC_HOSTED_ADDS; do
+      if [ "$dhu_name" = "$dhu_add" ]; then dhu_skip=0; fi
+    done
+    if [ "$dhu_skip" = 1 ]; then continue; fi
+    printf '%s\n' "$dhu_name"
+  done
+  for dhu_add in $SPEC_HOSTED_ADDS; do
+    printf '%s\n' "$dhu_add"
+  done
+  IFS=$dhu_oldifs
+}
+
 load_spec() {
   ls_nvdir=$1
   ls_path="$ls_nvdir/nativert.ergo"
@@ -332,15 +399,28 @@ load_spec() {
   SPEC_FLAGS=$(extract_spec strings "func FreestandingFlags() []string" "$ls_path") || die "$ls_path: FreestandingFlags() extraction failed"
   SPEC_DARWIN_ABSENT=$(extract_spec strings "func DarwinAbsent() []string" "$ls_path") || die "$ls_path: DarwinAbsent() extraction failed"
   SPEC_DARWIN_ARMS=$(extract_spec arms "func DarwinArms() []DarwinArm" "$ls_path") || die "$ls_path: DarwinArms() extraction failed"
+  SPEC_PINS=$(extract_spec strings "func nativertPinnedCompilers() []nativertPinnedCompiler" "$ls_path") || die "$ls_path: nativertPinnedCompilers() extraction failed"
   SPEC_DARWIN_UNITS=$(derive_darwin_units) || exit 1
   [ -n "$SPEC_DARWIN_UNITS" ] || die "$ls_path: darwin/arm64 unit list is empty"
+  ls_hosted="$ls_nvdir/hosted.ergo"
+  [ -r "$ls_hosted" ] || die "read $ls_hosted: no such file"
+  SPEC_HOSTED_LITS=$(extract_spec strings "func HostedLinux() []Source" "$ls_hosted") || die "$ls_hosted: HostedLinux() extraction failed"
+  SPEC_HOSTED_ADDS=$(extract_spec names "func HostedLinux() []Source" "$ls_hosted") || die "$ls_hosted: HostedLinux() extraction failed"
+  SPEC_HOSTED_FLAGS=$(extract_spec strings "func HostedLinuxFlags() []string" "$ls_hosted") || die "$ls_hosted: HostedLinuxFlags() extraction failed"
+  SPEC_HOSTED_UNITS=$(derive_hosted_units) || exit 1
   SPEC_NVDIR=$ls_nvdir
 }
 
 # select_units sets TARGET_UNITS to the declared unit list for TARGET_NAME.
 select_units() {
+  TARGET_SPEC_FLAGS=$SPEC_FLAGS
+  TARGET_LIST_NAME="Freestanding() in nativert.ergo"
   if [ "$TARGET_MACONLY" = 1 ]; then
     TARGET_UNITS=$SPEC_DARWIN_UNITS
+  elif [ "$TARGET_HOSTED" = 1 ]; then
+    TARGET_UNITS=$SPEC_HOSTED_UNITS
+    TARGET_SPEC_FLAGS=$SPEC_HOSTED_FLAGS
+    TARGET_LIST_NAME="HostedLinux() in hosted.ergo"
   else
     TARGET_UNITS=$SPEC_UNITS
   fi
@@ -391,7 +471,8 @@ base_flags_line() {
   IFS='
 '
   bfl_out=
-  for bfl_f in $SPEC_FLAGS; do
+  bfl_list=${TARGET_SPEC_FLAGS:-$SPEC_FLAGS}
+  for bfl_f in $bfl_list; do
     if [ -z "$bfl_out" ]; then
       bfl_out=$bfl_f
     else
@@ -473,6 +554,41 @@ validate_macho_object() {
   return 0
 }
 
+# pinned_compiler prints the first line of --version of the compiler that
+# builds the current target's table (nativertPinnedCompilers(), read as
+# Target, Version pairs).
+pinned_compiler() {
+  pc_target=${TARGET_PIN_NAME:-$TARGET_NAME}
+  pc_found=$(printf '%s\n' "$SPEC_PINS" | awk -v t="$pc_target" 'NR % 2 == 1 { k = $0; next } k == t { print; exit }')
+  [ -n "$pc_found" ] || die "nativert.ergo pins no compiler for $pc_target in nativertPinnedCompilers()"
+  printf '%s\n' "$pc_found"
+}
+
+# host_compiler prints the first line of --version of the current target's
+# compiler on this host, or what stands in its place.
+host_compiler() {
+  hc_cc=$(look_tool "$TARGET_CC") || {
+    printf 'no %s on %s\n' "$TARGET_CC" "$toolPATH"
+    return 0
+  }
+  hc_line=$(env -i PATH="$toolPATH" LC_ALL=C "$hc_cc" --version 2>/dev/null) || {
+    printf 'a %s whose --version fails\n' "$TARGET_CC"
+    return 0
+  }
+  printf '%s\n' "$hc_line" | sed -n 1p
+}
+
+# compiler_here sets PINNED_CC and FOUND_CC for the current target and
+# succeeds when they are the same; a Mac-only table has no pin here.
+compiler_here() {
+  PINNED_CC=
+  FOUND_CC=
+  [ "$TARGET_MACONLY" = 1 ] && return 0
+  PINNED_CC=$(pinned_compiler) || exit 1
+  FOUND_CC=$(host_compiler)
+  [ "$PINNED_CC" = "$FOUND_CC" ]
+}
+
 render_target() {
   rt_out=$1
   rt_nvdir=$SPEC_NVDIR
@@ -487,7 +603,7 @@ render_target() {
     rt_src="$rt_ccdir/$rt_name"
     rt_base=${rt_name%.c}
     rt_obj="$rt_ccdir/$rt_base.o"
-    if ! env -i PATH="$toolPATH" LC_ALL=C "$rt_cc" $SPEC_FLAGS ${TARGET_FLAGS:-} \
+    if ! env -i PATH="$toolPATH" LC_ALL=C "$rt_cc" $TARGET_SPEC_FLAGS ${TARGET_FLAGS:-} \
       "-frandom-seed=nativert:$rt_name" "-ffile-prefix-map=$rt_ccdir=." \
       -c -o "$rt_obj" "$rt_src"; then
       die "$TARGET_CC $rt_name: compile failed"
@@ -499,16 +615,22 @@ render_target() {
     fi
   done
 
+  rt_gen=scripts/nativert-prebuilt
+  rt_kind=freestanding
   rt_regen="go run ./scripts/nativert-prebuilt"
-  if [ "$TARGET_SHARED" != 1 ]; then
+  if [ "$TARGET_HOSTED" = 1 ]; then
+    rt_gen=compiler/nativert/prebuilt.sh
+    rt_kind=hosted
+    rt_regen="sh compiler/nativert/prebuilt.sh --target $TARGET_NAME"
+  elif [ "$TARGET_SHARED" != 1 ]; then
     rt_regen="$rt_regen -target $TARGET_NAME"
   fi
   rt_flags_line=$(flags_line)
 
   {
-    printf '%s\n' "// Code generated by scripts/nativert-prebuilt; DO NOT EDIT."
+    printf '// Code generated by %s; DO NOT EDIT.\n' "$rt_gen"
     printf '//\n'
-    printf '// Precompiled deterministic %s %s freestanding runtime objects\n' "$TARGET_NAME" "$TARGET_FORMAT"
+    printf '// Precompiled deterministic %s %s %s runtime objects\n' "$TARGET_NAME" "$TARGET_FORMAT" "$rt_kind"
     printf '%s\n' "// stored as hex string literals (lowered directly to .rodata OStr in nb2"
     printf '%s\n' "// without requiring embed.File lowering). Regenerate with:"
     printf '//\n'
@@ -522,7 +644,19 @@ render_target() {
       printf '// %s is the SHA-256 of the headers and the declared %s C sources this table was built from; -check on a host that cannot build it compares only this digest.\n' "$TARGET_DIGEST_NAME" "$TARGET_NAME"
       printf 'let %s = "%s"\n\n' "$TARGET_DIGEST_NAME" "$rt_hash"
     fi
-    printf '// %s are the freestanding C unit names in link order.\n' "$TARGET_NAMES_FUNC"
+    if [ -n "$TARGET_COMPILER_LET" ]; then
+      printf '// %s is the first line of --version of the compiler that built this table (nativertPinnedCompilers in nativert.ergo); no other compiler writes or checks it.\n' "$TARGET_COMPILER_LET"
+      printf 'let %s = "%s"\n\n' "$TARGET_COMPILER_LET" "$(pinned_compiler)"
+    fi
+    if [ -n "$TARGET_FLAGS_LET" ]; then
+      printf '// %s is the compiler flag line of each unit: HostedLinuxFlags() in hosted.ergo, then the seed and the prefix map.\n' "$TARGET_FLAGS_LET"
+      printf 'let %s = "%s"\n\n' "$TARGET_FLAGS_LET" "$rt_flags_line"
+    fi
+    if [ "$TARGET_HOSTED" = 1 ]; then
+      printf "// %s are HostedLinux()'s C unit names in link order.\n" "$TARGET_NAMES_FUNC"
+    else
+      printf '// %s are the freestanding C unit names in link order.\n' "$TARGET_NAMES_FUNC"
+    fi
     printf 'func %s() []string {\n' "$TARGET_NAMES_FUNC"
     printf '\t[]string{\n'
     for rt_name in $TARGET_UNITS; do
@@ -532,6 +666,9 @@ render_target() {
     printf '// %s returns the deterministic precompiled %s %s\n' "$TARGET_OBJS_FUNC" "$TARGET_NAME" "$TARGET_FORMAT"
     if [ "$TARGET_MACONLY" = 1 ]; then
       printf '%s\n' "// objects for the declared darwin/arm64 units, one relocatable .o unit per C file so objfmt's"
+    elif [ "$TARGET_HOSTED" = 1 ]; then
+      printf '%s\n' "// objects for HostedLinux(), position independent against libc's headers for a dynamic"
+      printf '%s\n' "// executable, one relocatable .o unit per C file so objfmt's"
     else
       printf "%s\n" "// objects for Freestanding(), one relocatable .o unit per C file so objfmt's"
     fi
@@ -615,8 +752,16 @@ write_live() {
 }
 
 check_target() {
+  if ! compiler_here; then
+    printf 'nativert-prebuilt: %s: built by %s; this host has %s: not checked here\n' "$TARGET_NAME" "$PINNED_CC" "$FOUND_CC"
+    return 0
+  fi
   ct_out=$TARGET_OUT
-  [ -r "$ct_out" ] || die "$ct_out is missing or unreadable: run go run ./scripts/nativert-prebuilt"
+  ct_regen="go run ./scripts/nativert-prebuilt"
+  if [ "$TARGET_HOSTED" = 1 ]; then
+    ct_regen="sh compiler/nativert/prebuilt.sh --target $TARGET_NAME"
+  fi
+  [ -r "$ct_out" ] || die "$ct_out is missing or unreadable: run $ct_regen"
   ct_have_names=$(extract_spec strings "func $TARGET_NAMES_FUNC() []string" "$ct_out") || \
     die "$ct_out: unit list unreadable: run go run ./scripts/nativert-prebuilt"
   ct_have_csv=$(printf '%s\n' "$ct_have_names" | tr '\n' ',')
@@ -627,7 +772,7 @@ check_target() {
       ct_want_n=$(count_units "$TARGET_UNITS")
       die "$ct_out lists $ct_have_n units and wants $ct_want_n: run go run ./scripts/nativert-prebuilt"
     fi
-    die "$ct_out unit list differs from Freestanding() in nativert.ergo: run go run ./scripts/nativert-prebuilt"
+    die "$ct_out unit list differs from $TARGET_LIST_NAME: run $ct_regen"
   fi
   if [ "$TARGET_MACONLY" = 1 ]; then
     [ -r "$TARGET_LIVE_PATH" ] || die "$TARGET_LIVE_PATH is missing or unreadable: run go run ./scripts/nativert-prebuilt"
@@ -671,11 +816,14 @@ check_target() {
   ct_want="$WORK/want-$TARGET_DIR.ergo"
   render_target "$ct_want"
   if ! cmp -s "$ct_out" "$ct_want"; then
-    die "$ct_out is stale: run go run ./scripts/nativert-prebuilt"
+    die "$ct_out is stale: run $ct_regen"
   fi
 }
 
 write_target() {
+  if ! compiler_here; then
+    die "$TARGET_NAME tables are built by $PINNED_CC; this host has $FOUND_CC: not written"
+  fi
   wt_tmp="$WORK/out-$TARGET_DIR.ergo"
   render_target "$wt_tmp"
   cp "$wt_tmp" "$TARGET_OUT" || die "write $TARGET_OUT failed"
@@ -736,6 +884,11 @@ self_test() {
     die "self-test: --check failed on clean copy"
   fi
 
+  # 2 to 4 check the linux/amd64 table's drift, which only its pinned
+  # compiler checks; elsewhere --check says so and passes (see 4b).
+  load_spec compiler/nativert
+  set_target linux/amd64
+  if compiler_here; then
   # 2. A changed C source makes --check fail naming PrebuiltSourcesSHA256.
   printf '\n/* self-test source mutation */\n' >> "$ST/compiler/nativert/ergo_sys.c"
   expect_fail "$ST" PrebuiltSourcesSHA256 --check --target linux/amd64
@@ -775,6 +928,24 @@ self_test() {
   grep -Fq '"-O3"' "$WORK/nativert.mut" || die "self-test: flags mutation did not apply"
   cp "$WORK/nativert.mut" "$ST/compiler/nativert/nativert.ergo"
   expect_fail "$ST" "flags differ from FreestandingFlags()" --check --target linux/amd64
+  cp "$ORIG/nativert.ergo" "$ST/compiler/nativert/nativert.ergo"
+  fi
+
+  # 4b. Under another compiler than the pinned one a linux table is not
+  # written (exit 1) and --check says "not checked here" and passes.
+  sed 's/Target: "linux\/amd64", Version: "[^"]*"/Target: "linux\/amd64", Version: "cc (self-test) 0.0"/' \
+    "$ORIG/nativert.ergo" > "$WORK/nativert.mut" || die "self-test: compiler pin mutation failed"
+  grep -Fq 'cc (self-test) 0.0' "$WORK/nativert.mut" || die "self-test: compiler pin mutation did not apply"
+  cp "$WORK/nativert.mut" "$ST/compiler/nativert/nativert.ergo"
+  expect_fail "$ST" "linux/amd64 tables are built by cc (self-test) 0.0; this host has " --target linux/amd64
+  cmp -s "$ORIG/prebuilt_linux_amd64.ergo" "$ST/compiler/nativert/prebuilt_linux_amd64.ergo" || \
+    die "self-test: a refused write changed the linux/amd64 table"
+  if ! ( cd "$ST" && sh "$SCRIPT" --check --target linux/amd64 ) > "$WORK/selftest-pin.log" 2>&1; then
+    cat "$WORK/selftest-pin.log" >&2
+    die "self-test: --check under another compiler failed"
+  fi
+  grep -Fq "linux/amd64: built by cc (self-test) 0.0; this host has " "$WORK/selftest-pin.log" || \
+    die "self-test: --check under another compiler did not say it was not checked here"
   cp "$ORIG/nativert.ergo" "$ST/compiler/nativert/nativert.ergo"
 
   # 5. ELF e_machine validation accepts 62 (amd64) and 183 (arm64) for their
@@ -914,17 +1085,17 @@ main() {
     elif [ "$check" = 1 ]; then
       # The Mac-only table cannot be rebuilt here: its drift is reported
       # before the Linux tables a Linux host can rebuild.
-      TARGET_LIST="darwin/arm64 linux/amd64 linux/arm64"
+      TARGET_LIST="darwin/arm64 linux/amd64 linux/amd64-hosted linux/arm64 linux/arm64-hosted"
     else
-      TARGET_LIST="linux/amd64 linux/arm64 darwin/arm64"
+      TARGET_LIST="linux/amd64 linux/amd64-hosted linux/arm64 linux/arm64-hosted darwin/arm64"
     fi
   else
     case "$sel" in
-      linux/amd64|linux/arm64|darwin/arm64)
+      linux/amd64|linux/amd64-hosted|linux/arm64|linux/arm64-hosted|darwin/arm64)
         TARGET_LIST=$sel
         ;;
       *)
-        die "unknown -target \"$sel\" (want linux/amd64, linux/arm64, darwin/arm64, or none for every table)"
+        die "unknown -target \"$sel\" (want linux/amd64, linux/amd64-hosted, linux/arm64, linux/arm64-hosted, darwin/arm64, or none for every table)"
         ;;
     esac
   fi

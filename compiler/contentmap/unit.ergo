@@ -8,6 +8,7 @@ import compiler/driver
 import compiler/eval
 import compiler/lawcache
 import compiler/syntax
+import bits
 import content
 import dense
 import filepath
@@ -22,9 +23,10 @@ import strings
 type Expanding {} implements modcheck.Expander
 
 // Expand is u after its inline derives, evaluated on compiler/eval with
-// the std packages imported and the mapped packages mapped.
-func Expand(x Expanding, u load.Unit, srcs []string, imported []task.Package, mapped []load.Unit) modcheck.Expanded {
-	expandImported(u, srcs, imported, mapped)
+// the std packages imported, the mapped packages mapped and the
+// program's extern rows.
+func Expand(x Expanding, u load.Unit, srcs []string, imported []task.Package, mapped []load.Unit, rows Map[string, load.ExternBody]) modcheck.Expanded {
+	expandImported(u, srcs, imported, mapped, rows)
 }
 
 // MapAsset is the package the file asset a generates (RunFileAsset), its
@@ -34,7 +36,10 @@ func Expand(x Expanding, u load.Unit, srcs []string, imported []task.Package, ma
 func MapAsset(x Expanding, a modcheck.Asset, imported []task.Package) modcheck.MappedAsset {
 	let f = a.Found
 	let ext = filepath.Ext(f.RelPath)
-	let (units, outside) = stdUnits(a.Tab, imported)
+	let units = stdUnits(a.Tab, imported)
+	// The walk's graph is the one it had: the packages the VM does not
+	// serve (eval.NativePackage); the evaluator compiles every one.
+	let walked = slices.Filter(units, func(v load.Unit) bool { !eval.NativePackage(v.Path) })
 	let req = FileAssetRequest{
 		Target:          driver.AssetStem(f.RelPath),
 		AssetPath:       f.RelPath,
@@ -44,7 +49,8 @@ func MapAsset(x Expanding, a modcheck.Asset, imported []task.Package) modcheck.M
 		Companions:      f.Companions,
 		MapperPkg:       f.Rule.MapperPkg,
 		MapperFunc:      f.Rule.MapperFunc,
-		Graph:           BuildPackageGraph(slices.Transform(units, func(v load.Unit) ParsedPackage { parsedPackageOf(v.Path, v.Files) })),
+		Graph:           BuildPackageGraph(slices.Transform(walked, func(v load.Unit) ParsedPackage { parsedPackageOf(v.Path, v.Files) })),
+		Rows:            a.Rows,
 		Cache:           lawcache.Memory("asset"),
 		UseCache:        false,
 		BuildID:         "check",
@@ -56,7 +62,7 @@ func MapAsset(x Expanding, a modcheck.Asset, imported []task.Package) modcheck.M
 		ImportLine:      uint32(a.Line),
 		ImportCol:       uint32(a.Column),
 	}
-	let res = RunFileAsset(req, assetRunner(units, outside, f.Rule.MapperPkg, f.Rule.MapperFunc))
+	let res = RunFileAsset(req, assetRunner(units, []types.Iface{}, f.Rule.MapperPkg, f.Rule.MapperFunc, a.Rows))
 	modcheck.MappedAsset{
 		Ok:       !res.Broken,
 		Source:   res.Source,
@@ -78,7 +84,7 @@ let assetMapperText = "import content\n\nfunc Map(input content.ContentInput) co
 func assetOf(text string) modcheck.Asset {
 	let rule = driver.MapRule{Pattern: "*.txt", MapperPkg: "app/m", MapperFunc: "Map", Companions: []string{"schema/*.sch"}, Line: uint32(3), Col: uint32(1)}
 	let found = driver.DiscoveredAsset{Rule: rule, RelPath: "data/q.txt", AbsPath: "/ws/data/q.txt", CanonPath: "app/data/q.txt", Bytes: text.Bytes(), Companions: []content.CompanionAsset{content.CompanionAsset{Path: "schema/b.sch", Bytes: "CREATE".Bytes()}}}
-	modcheck.Asset{Found: found, Path: "app/data/q.txt", Import: "use/use.ergo", Offset: 7, Length: 17, Line: 1, Column: 8, Tab: load.TablesOf("", "")}
+	modcheck.Asset{Found: found, Path: "app/data/q.txt", Import: "use/use.ergo", Offset: 7, Length: 17, Line: 1, Column: 8, Tab: load.TablesOf("", ""), Rows: Map[string, load.ExternBody]{}}
 }
 
 // findingOf is the content diagnostic d as the checker reports it.
@@ -86,18 +92,16 @@ func findingOf(d ContentDiagnostic) modcheck.Finding {
 	modcheck.Finding{Code: d.Code, File: d.File, Line: int(d.Line), Column: int(d.Column), Length: int(d.Length), Message: d.Message}
 }
 
-// stdUnits is the packages imported, split by whether the VM serves them
-// (eval.NativePackage): those it does not, with their bodies, each a
-// unit with the tables tab at its own path (what an evaluation compiles
-// before the derive or the mapper), and the interfaces of those it does.
-func stdUnits(tab0 load.Tables, imported []task.Package) ([]load.Unit, []types.Iface) {
+// stdUnits is every package imported with its bodies, each a unit with
+// the tables tab at its own path: what an evaluation compiles before the
+// derive or the mapper. The check's program holds std the same way
+// (modcheck.CheckLoaded, load.OutsideUnits), so a mapper's program gets a
+// function by the rule a test's does (eval emitPkgOrNativeCall): the VM's
+// native when it has one, else the compiled body (bits.Signed64, whose
+// package the VM serves only in part).
+func stdUnits(tab0 load.Tables, imported []task.Package) []load.Unit {
 	let mut out = []load.Unit{}
-	let mut native = []task.Package{}
 	for p in imported {
-		if eval.NativePackage(p.Path) {
-			native = native.Append(p)
-			continue
-		}
 		let i = strings.LastIndex(p.Path, "/")
 		let name = if i < 0 { p.Path } else { p.Path[i+1 : p.Path.Len()] }
 		let mut tab = tab0
@@ -109,7 +113,94 @@ func stdUnits(tab0 load.Tables, imported []task.Package) ([]load.Unit, []types.I
 		}
 		out = out.Append(load.Unit{Tab: tab, Files: p.Files, Paths: paths, Path: p.Path, Dir: "."})
 	}
-	(out, load.Interfaces(native, tab0.Ext, tab0.Foreign, []types.Iface{}))
+	out
+}
+
+// MapperRunsANativePackagesBodyAsATestDoes: an integer-width function of
+// bits (Signed8 to Unsigned64: bits is a package the VM serves, with no
+// native for these, so a test's program runs their bodies) called by a
+// check-time file-asset mapper gives the value it gives this law's own
+// program. The mapper's bits is unitBitsText, std's bodies of the eight.
+law MapperRunsANativePackagesBodyAsATestDoes(x uint64, k uint8) {
+	let (call, want) = unitWidthCall(x, k)
+	unitMapped(call) == "// "+want+"\n"
+}
+
+// unitWidthCall is the call, as Ergo text, of the integer-width function
+// k draws on bits of x (an Unsigned's argument the Signed of them), and
+// the value this program gives it.
+func unitWidthCall(x uint64, k uint8) (string, string) {
+	let back = (k/4)%2 == 1
+	match k % 4 {
+	case 0:
+		let a = uint8(x & 0xff)
+		let s = "bits.Signed8(uint8(\(a)))"
+		if back { ("bits.Unsigned8(" + s + ")", "\(bits.Unsigned8(bits.Signed8(a)))") } else { (s, "\(bits.Signed8(a))") }
+	case 1:
+		let a = uint16(x & 0xffff)
+		let s = "bits.Signed16(uint16(\(a)))"
+		if back { ("bits.Unsigned16(" + s + ")", "\(bits.Unsigned16(bits.Signed16(a)))") } else { (s, "\(bits.Signed16(a))") }
+	case 2:
+		let a = uint32(x & 0xffffffff)
+		let s = "bits.Signed32(uint32(\(a)))"
+		if back { ("bits.Unsigned32(" + s + ")", "\(bits.Unsigned32(bits.Signed32(a)))") } else { (s, "\(bits.Signed32(a))") }
+	case _:
+		let s = "bits.Signed64(uint64(\(x >> 32))<<32 | uint64(\(x & 0xffffffff)))"
+		if back { ("bits.Unsigned64(" + s + ")", "\(bits.Unsigned64(bits.Signed64(x)))") } else { (s, "\(bits.Signed64(x))") }
+	}
+}
+
+// unitWidthMapper is app/m.Map, which writes "// " and the value of CALL.
+let unitWidthMapper = `import bits
+import content
+
+func Map(input content.ContentInput) content.MappedErgo {
+	content.MappedErgo{Source: "// \(CALL)\n", Spans: content.SourceSpanMap{Entries: []content.SpanMapping{}}, Diags: []content.MapperDiag{}, Digest: []byte{}}
+}
+`
+
+// unitBitsText is a std package bits of the eight integer-width
+// functions, each with std's body (std/bits/intbits.ergo): no file
+// system the law reads holds the real std on every route.
+func unitBitsText() string {
+	let mut b = strings.NewBuilder()
+	for bytes in []int{1, 2, 4, 8} {
+		let w = "\(bytes * 8)"
+		let max = "0x7f" + strings.Repeat("ff", bytes-1)
+		let sign = "0x80" + strings.Repeat("00", bytes-1)
+		b.WriteString("let maxInt" + w + " int" + w + " = " + max + "\nlet lowBits" + w + " uint" + w + " = " + max + "\nlet signBit" + w + " uint" + w + " = " + sign + "\n\n")
+		b.WriteString("func Unsigned" + w + "(x int" + w + ") uint" + w + " {\n\tlet low = uint" + w + "(x & maxInt" + w + ")\n\tif x < 0 { low | signBit" + w + " } else { low }\n}\n\n")
+		b.WriteString("func Signed" + w + "(x uint" + w + ") int" + w + " {\n\tlet low = int" + w + "(x & lowBits" + w + ")\n\tif x > lowBits" + w + " { low - maxInt" + w + " - 1 } else { low }\n}\n\n")
+	}
+	b.String()
+}
+
+// unitMapped is the source the file asset's mapper app/m.Map writes,
+// "// ", the value of call (an expression over unitBitsText's bits) and
+// a newline; or the first finding's message when the mapper does not run.
+func unitMapped(call string) string {
+	let m = testStd()
+	m.MkdirAll("/std/bits") catch {
+	case fs.Denied, fs.Failed:
+	}
+	m.MkdirAll("/ws/m") catch {
+	case fs.Denied, fs.Failed:
+	}
+	m.WriteFile("/std/bits/intbits.ergo", unitBitsText()) catch {
+	case fs.NotFound, fs.Denied, fs.Failed:
+	}
+	m.WriteFile("/ws/ergo.mod", "module app\n") catch {
+	case fs.NotFound, fs.Denied, fs.Failed:
+	}
+	m.WriteFile("/ws/m/m.ergo", strings.ReplaceAll(unitWidthMapper, "CALL", call)) catch {
+	case fs.NotFound, fs.Denied, fs.Failed:
+	}
+	let imported = with context { fs.Files: m } { load.Imported([]string{"app/m", "content", "bits"}, []string{}, load.ModuleOf("/ws"), "/std") }
+	let mapped = Expanding.MapAsset(assetOf("x"), imported)
+	if mapped.Ok {
+		return mapped.Source
+	}
+	if mapped.Findings.Len() > 0 { mapped.Findings[0].Message } else { "refused" }
 }
 
 // shellOut is src with the replaced declaration at declID of p written
@@ -215,8 +306,9 @@ law MappedPackagesReachTheEvaluator(name string) {
 // expandImported expands the unit's inline derives (ExpandInlineDerives
 // with the Evaluator on compiler/eval), with imported the std packages
 // its imports reach and mapped the packages mapped from its file assets,
-// compiled after them under the names the check gave them.
-func expandImported(u load.Unit, srcs []string, imported []task.Package, mapped []load.Unit) modcheck.Expanded {
+// compiled after them under the names the check gave them, and rows the
+// program's extern rows.
+func expandImported(u load.Unit, srcs []string, imported []task.Package, mapped []load.Unit, rows Map[string, load.ExternBody]) modcheck.Expanded {
 	let mut files = []SourceFile{}
 	for i, f in u.Files {
 		files = files.Append(SourceFile{Name: f.Name, Src: srcs[i]})
@@ -230,11 +322,13 @@ func expandImported(u load.Unit, srcs []string, imported []task.Package, mapped 
 		BuildID:  "check",
 		Budget:   DefaultBudget(),
 	}
-	let (units, outside) = stdUnits(u.Tab, imported)
+	let units = stdUnits(u.Tab, imported)
+	// Every package imported is a unit with its bodies: none stays outside.
+	let outside = []types.Iface{}
 	// The evaluator finds an imported package by the path its tables
 	// give, so a mapped package stands at its import's path.
 	let atImport = slices.Transform(mapped, func(m load.Unit) load.Unit { load.Unit{..m, Tab: load.Tables{..m.Tab, PkgPath: m.Path}} })
-	let res = ExpandInlineDerives(req, Evaluator(units.Concat(atImport), outside, u.Tab))
+	let res = ExpandInlineDerives(req, Evaluator(units.Concat(atImport), outside, u.Tab, rows))
 	// DeclNodeIdx is a node of the file as written; shellOut keeps every
 	// offset, so each replacement reads the positions of that parse.
 	let mut out = srcs

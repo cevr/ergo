@@ -503,7 +503,11 @@ func clampCells(n int) int {
 // Run drives cfg.Steps seeded events over the fleet and returns the
 // trace, the committed chains and the acked writes, with the replay
 // command set when an invariant fell.
-func Run(cfg SimConfig) SimResult {
+func Run(cfg SimConfig) SimResult { simulate(cfg, false) }
+
+// simulate is Run, followed when healed holds by the quiescent phase
+// (healPhase) after the drawn schedule.
+func simulate(cfg SimConfig, healed bool) SimResult {
 	let nodes = clampNodes(cfg.Nodes)
 	let ncells = clampCells(cfg.Cells)
 	let steps = if cfg.Steps < 1 { 150 } else { cfg.Steps }
@@ -542,6 +546,11 @@ func Run(cfg SimConfig) SimResult {
 		w = checkInvariants(next)
 		lines = lines.Append("s" + strconv.Itoa(t) + " " + kindName(k) + " n" + strconv.Itoa(i) + " c" + strconv.Itoa(j) + " " + out)
 	}
+	if healed {
+		let (hw, hl) = healPhase(w, lines, r)
+		w = hw
+		lines = hl
+	}
 	let mut committed = []string{}
 	for _, cell in w.Cells {
 		let e = epochOfStamped(recordOf(w, cell))
@@ -550,6 +559,103 @@ func Run(cfg SimConfig) SimResult {
 	lines = lines.Append("done acked=" + strconv.Itoa(w.Acked.Len()) + " violations=" + strconv.Itoa(w.Violations.Len()))
 	let cmd = if w.Violations.Len() > 0 { replay } else { "" }
 	SimResult{Trace: strings.Join(lines, "\n") + "\n", Committed: committed, Acked: w.Acked, Violations: w.Violations, ReplayCmd: cmd}
+}
+
+// healTrace runs one step of the quiescent phase and records it as
+// "h<kind> n<i> c<j> <out>".
+func healTrace(w simW, lines []string, k int, i int, j int, r rand.PCG) (simW, []string) {
+	let (next, out) = step(w, k, i, j, r)
+	(checkInvariants(next), lines.Append("h " + kindName(k) + " n" + strconv.Itoa(i) + " c" + strconv.Itoa(j) + " " + out))
+}
+
+// healOwner is the node the quiescent phase writes cell through: the
+// record's owner when it is up at the record's incarnation, else node 0.
+func healOwner(w simW, cell owner.Cell) int {
+	match recordOf(w, cell) {
+	case owner.Absent:
+		0
+	case owner.Present as p:
+		let idx = indexOfName(w, p.Record.Owner)
+		if idx >= 0 && w.Nodes[idx].Up && w.Nodes[idx].H.Inc == p.Record.Inc { idx } else { 0 }
+	}
+}
+
+// healPhase is the quiescence after the drawn faults (as FoundationDB's
+// simulation and TigerBeetle's VOPR check liveness): every gate heals,
+// the clock moves past every lease (TTL plus skew) so paused nodes fence
+// and crashed nodes' leases lapse, every down node restarts, three
+// times over; then each cell is read, claimed and restored at its owner
+// and one write is routed to it there, recorded as "q c<j> <out>".
+func healPhase(w0 simW, lines0 []string, r rand.PCG) (simW, []string) {
+	let mut w = w0
+	let mut lines = lines0
+	for i, n in w.Nodes {
+		fault.Heal(n.Gate)
+		lines = lines.Append("h heal n" + strconv.Itoa(i))
+	}
+	for _ in 0..3 {
+		for _ in 0..5 {
+			let (aw, al) = healTrace(w, lines, kAdvance, 0, 0, r)
+			w = aw
+			lines = al
+		}
+		for i in 0..w.Nodes.Len() {
+			let (sw, sl) = healTrace(w, lines, kRestart, i, 0, r)
+			w = sw
+			lines = sl
+		}
+	}
+	for j, cell in w.Cells {
+		let c = healOwner(w, cell)
+		for _, k in []int{kRead, kClaim, kRestore} {
+			let (kw, kl) = healTrace(w, lines, k, c, j, r)
+			w = kw
+			lines = kl
+		}
+		let (next, out) = step(w, kRoute, c, j, r)
+		w = checkInvariants(next)
+		lines = lines.Append("q c" + strconv.Itoa(j) + " " + out)
+	}
+	(w, lines)
+}
+
+func ackedHas(res SimResult, id string) bool {
+	for _, a in res.Acked {
+		if a.Id == id {
+			return true
+		}
+	}
+	false
+}
+
+// healedWritesAcked reads the quiescent phase's write to each cell from
+// the trace alone ("q c<j> … ack <id> …") and holds that each is
+// acknowledged and among the acked writes.
+func healedWritesAcked(res SimResult, cells int) bool {
+	let tr = strings.Split(res.Trace, "\n")
+	for ci in 0..cells {
+		let prefix = "q c" + strconv.Itoa(ci) + " "
+		let mut found = false
+		for _, line in tr {
+			if strings.HasPrefix(line, prefix) {
+				let at = strings.Index(line, " ack ")
+				if at < 0 {
+					return false
+				}
+				let rest = line[at+5:]
+				let sp = strings.Index(rest, " ")
+				let id = if sp < 0 { rest } else { rest[0:sp] }
+				if !ackedHas(res, id) {
+					return false
+				}
+				found = true
+			}
+		}
+		if !found {
+			return false
+		}
+	}
+	true
 }
 
 func equalStrings(a []string, b []string) bool {
@@ -603,10 +709,30 @@ law SimSameSeedSameTrace(seed int) {
 // SimLinearizableCommitsAcrossFaults: across 2..4 nodes and 3 cells,
 // with partitions and crashes drawn in, every acknowledged write is
 // in its cell's final committed chain and no invariant fell (zero
-// split-brain, zero epoch regression, zero lost acks). The acked count
-// is asserted non-zero so the law cannot pass on an empty schedule.
+// split-brain, zero epoch regression, zero lost acks). It is safety
+// only: a schedule may acknowledge nothing (seed -6 keeps both nodes
+// down, paused or partitioned at every routed write), and progress is
+// SimHealedFleetAcksEveryCell's and SimSomeScheduleAcksUnderFaults'.
 law SimLinearizableCommitsAcrossFaults(seed int) {
 	let cfg = SimConfig{Seed: seed, Nodes: nodesFor(seed), Cells: 3, Steps: 240}
 	let res = Run(cfg)
-	res.Violations.Len() == 0 && res.Acked.Len() > 0 && ackedAllCommitted(res)
+	res.Violations.Len() == 0 && ackedAllCommitted(res)
+}
+
+// SimHealedFleetAcksEveryCell: progress once the faults heal. After the
+// drawn schedule, healPhase heals every gate, lets every lease settle
+// and restarts every node; then a write routed to each cell at its
+// owner is acknowledged (read from the trace) and committed, and no
+// invariant fell on the way.
+law SimHealedFleetAcksEveryCell(seed int) {
+	let cfg = SimConfig{Seed: seed, Nodes: nodesFor(seed), Cells: 3, Steps: 240}
+	let res = simulate(cfg, true)
+	res.Violations.Len() == 0 && ackedAllCommitted(res) && healedWritesAcked(res, 3)
+}
+
+// SimSomeScheduleAcksUnderFaults: some drawn schedule acknowledges a
+// write while its faults are live, so the safety law does not hold of
+// schedules that never write.
+law SimSomeScheduleAcksUnderFaults sometimes(seed int) {
+	Run(SimConfig{Seed: seed, Nodes: nodesFor(seed), Cells: 3, Steps: 240}).Acked.Len() > 0
 }

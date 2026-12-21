@@ -3,6 +3,7 @@
 // compiler carries the runtime it links (make -C compiler/nativert test
 // runs the runtime's own C tests).
 
+import compiler/nativeabi/externs
 import embed
 import exec
 import fs
@@ -38,6 +39,7 @@ let scopeC = embed.File[[]byte]("scope.c")
 let actorH = embed.File[[]byte]("actor.h")
 let actorRtC = embed.File[[]byte]("actor.c")
 let supC = embed.File[[]byte]("sup.c")
+let actorCloC = embed.File[[]byte]("actor_clo.c")
 let framesC = embed.File[[]byte]("ergo_frames.c")
 let stdC = embed.File[[]byte]("ergo_std.c")
 let descC = embed.File[[]byte]("ergo_desc.c")
@@ -165,6 +167,7 @@ func Freestanding() []Source {
 		Source{Name: "ergo_slots.c", Bytes: slotsUnitC},
 		Source{Name: "actor.c", Bytes: actorRtC},
 		Source{Name: "sup.c", Bytes: supC},
+		Source{Name: "actor_clo.c", Bytes: actorCloC},
 	}
 }
 
@@ -173,7 +176,10 @@ func Freestanding() []Source {
 // darwin (the Makefile's DARWIN_FREE_SRCS drops it the same way), and the
 // pipe, detach, waitfor and ptyproc exec units
 // (NB2-DERIVED-SCRIPT-PROVIDER-AND-OP-HANDLE-LOWER-P4), whose direct Linux
-// system calls have no darwin arm yet. scripts/nativert-prebuilt keeps the
+// system calls have no darwin arm yet, and actor_clo.c: the closure form
+// of an actor (AR-4b) is not in the darwin/arm64 table yet, as only a Mac
+// builds that table; the darwin sitting, AR-12's, takes this line out.
+// scripts/nativert-prebuilt keeps the
 // same list in darwinAbsent and compiler/nativert/prebuilt.sh derives
 // darwin/arm64's unit list from Freestanding() through DarwinArms() and
 // DarwinAbsent(), as DarwinUnits() does.
@@ -184,6 +190,7 @@ func DarwinAbsent() []string {
 		"ergo_exec_detach.c",
 		"ergo_exec_waitfor.c",
 		"ergo_exec_ptyproc.c",
+		"actor_clo.c",
 	}
 }
 
@@ -324,6 +331,34 @@ func FreestandingFlagsFor(srcName string, dirPrefix string) []string {
 	FreestandingFlags().Concat([]string{"-frandom-seed=nativert:" + srcName, "-ffile-prefix-map=" + dirPrefix + "=."})
 }
 
+// nativertPinnedCompiler is the C compiler that builds one Linux target's
+// prebuilt table, named by the first line of its "--version": an object's
+// bytes depend on the compiler as much as on PrebuiltFlags.
+type nativertPinnedCompiler { Target string, Version string }
+
+// nativertPinnedCompilers are the compilers of the Linux prebuilt tables.
+// prebuilt.sh and scripts/nativert-prebuilt read this list: under another
+// compiler they write no table ("not written", exit 1) and check none
+// ("not checked here", exit 0: ruling 44), so a host with another gcc
+// neither churns a table nor calls it stale.
+func nativertPinnedCompilers() []nativertPinnedCompiler {
+	[]nativertPinnedCompiler{
+		nativertPinnedCompiler{Target: "linux/amd64", Version: "cc (Ubuntu 15.2.0-16ubuntu1) 15.2.0"},
+		nativertPinnedCompiler{Target: "linux/arm64", Version: "aarch64-linux-gnu-gcc (Ubuntu 15.2.0-16ubuntu1) 15.2.0"},
+	}
+}
+
+// PrebuiltTablesAreBuiltByTheirPinnedCompiler: each Linux table records
+// the compiler that built it, and it is the one nativertPinnedCompilers
+// names for its target.
+test PrebuiltTablesAreBuiltByTheirPinnedCompiler {
+	let pins = nativertPinnedCompilers()
+	assert pins[0].Target == "linux/amd64"
+	assert pins[0].Version == prebuiltLinuxAmd64Compiler
+	assert pins[1].Target == "linux/arm64"
+	assert pins[1].Version == prebuiltLinuxArm64Compiler
+}
+
 // Extern is one extern the runtime implements: the function an IR body
 // calls (an IR "pcall": the Go package Path and the function Name), the
 // runtime's C symbol for it and its ABI, its parameters' and results'
@@ -334,12 +369,12 @@ type Extern { Path string, Name string, Symbol string, Params []string, Results 
 // SymbolPrefix starts every C symbol compiler/nativert defines and every
 // symbol an extern row names: a call target with it is the runtime's,
 // resolved by the link with nativert's objects.
-let SymbolPrefix = "ergo_"
+let SymbolPrefix = externs.SymbolPrefix
 
 // ExternsFile is the file of extern rows a module root may hold
 // (ParseRows): a lane adds a native implementation of a Go-bound extern
 // by a row there, never by editing this table.
-let ExternsFile = "native.externs"
+let ExternsFile = externs.File
 
 // Row is one extern row of an ExternsFile: the extern Path.Name, and
 // either the C symbol (Extern) that implements it or the Ergo function
@@ -368,37 +403,21 @@ type MalformedRow { Line int, Why string }
 // spelling (possibly empty), the symbol starting with SymbolPrefix; or
 // "PATH.NAME<TAB>PACKAGE<TAB>FUNCTION".
 func ParseRows(text string) []Row fails MalformedRow {
+	let rows = externs.Parse(text) catch {
+	case externs.Malformed as m:
+		return MalformedRow{Line: m.Line, Why: m.Why}
+	}
 	let mut out = []Row{}
-	for i, line in strings.Split(text, "\n") {
-		if line == "" || strings.HasPrefix(line, "#") {
-			continue
+	for r in rows {
+		let row = match r.Shape {
+		case externs.CRow as c:
+			Row{Extern: Extern{Path: r.Path, Name: r.Name, Symbol: c.Symbol, Params: c.Params, Results: c.Results}, Package: "", Function: "", Kind: "", Acquire: ""}
+		case externs.TRow as k:
+			Row{Extern: Extern{Path: r.Path, Name: r.Name, Symbol: "", Params: []string{}, Results: []string{}}, Package: "", Function: "", Kind: k.Kind, Acquire: ""}
+		case externs.ErgoRow as e:
+			Row{Extern: Extern{Path: r.Path, Name: r.Name, Symbol: "", Params: []string{}, Results: []string{}}, Package: e.Package, Function: e.Function, Kind: "", Acquire: e.Acquire}
 		}
-		let cols = strings.Split(line, "\t")
-		let dot = strings.LastIndex(cols[0], ".")
-		if dot <= 0 || cols.Len() < 3 {
-			return MalformedRow{Line: i + 1, Why: "want PATH.NAME and two or four more columns"}
-		}
-		let path = cols[0][0:dot]
-		let name = cols[0][dot+1 : cols[0].Len()]
-		if cols[1] == "c" {
-			if cols.Len() != 5 || !strings.HasPrefix(cols[2], SymbolPrefix) {
-				return MalformedRow{Line: i + 1, Why: "a c row is PATH.NAME, c, a symbol starting \(SymbolPrefix), params, results"}
-			}
-			out = out.Append(Row{Extern: Extern{Path: path, Name: name, Symbol: cols[2], Params: typeList(cols[3]), Results: typeList(cols[4])}, Package: "", Function: "", Kind: "", Acquire: ""})
-		} else if cols[1] == "t" {
-			if cols.Len() != 3 {
-				return MalformedRow{Line: i + 1, Why: "a t row is PATH.NAME, t, the runtime type's kind"}
-			}
-			out = out.Append(Row{Extern: Extern{Path: path, Name: name, Symbol: "", Params: []string{}, Results: []string{}}, Package: "", Function: "", Kind: cols[2], Acquire: ""})
-		} else {
-			let mut acquire = ""
-			if cols.Len() == 4 && strings.HasPrefix(cols[3], "acquire "+SymbolPrefix) {
-				acquire = cols[3][8:cols[3].Len()]
-			} else if cols.Len() != 3 {
-				return MalformedRow{Line: i + 1, Why: "an Ergo row is PATH.NAME, the package, the function and an optional \"acquire SYMBOL\""}
-			}
-			out = out.Append(Row{Extern: Extern{Path: path, Name: name, Symbol: "", Params: []string{}, Results: []string{}}, Package: cols[1], Function: cols[2], Kind: "", Acquire: acquire})
-		}
+		out = out.Append(row)
 	}
 	out
 }
@@ -422,10 +441,6 @@ func IsHandleRow(r Row) bool {
 		}
 	}
 	false
-}
-
-func typeList(s string) []string {
-	if s == "" { []string{} } else { strings.Split(s, ",") }
 }
 
 // Externs is the table of the externs compiler/nativert itself

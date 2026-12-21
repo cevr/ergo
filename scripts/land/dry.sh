@@ -57,13 +57,6 @@
 #      exits 1 while the check after it passes lands, the fix in the landed
 #      commit; one whose check still finds something lands nothing, its line
 #      named at the end
-#  17  the check ratchet is derived: a head that changes what it reads gets
-#      the ratchet's command (LAND_RATCHET) run in the candidate before the
-#      Light verify, the file it writes in the landed commit; a head that
-#      changes none of it runs nothing; a failed regeneration (a case no
-#      longer drawn) lands nothing and the log holds its text; a
-#      regeneration that would add a site lands nothing, its text in the log
-#      (while moving a site carried by the head still lands)
 #  18  closure input gate: docs-only and modules-only heads skip bodies,
 #      stdsnap and dodfloor; std-touching runs bodies + stdsnap; compiler-
 #      touching runs dodfloor only; Go-package-closure heads run only their
@@ -142,9 +135,9 @@
 #      hides no Done after it (each runs in the lane with LANE and
 #      VERIFY_STOP=0 exported), the summary names its branch, and the lane's
 #      written file survives for attribution; nothing claims or moves a ref
-#  37  preflight runs the check ratchet on the trial tree: a head that changes
-#      what it reads gets the ratchet's command run in the lane before the
-#      Dones, the file it writes is in the trial lane and never in the hub
+#  37  preflight runs the candidate's regeneration on the trial tree: a head
+#      that changes std gets the std snapshot's command run in the lane before
+#      the Dones, the file it writes is in the trial lane and never in the hub
 #  38  preflight names every source conflict in one pass (heads 1 and 3
 #      conflict on different files) and runs its Dones up to
 #      LAND_PREFLIGHT_JOBS at once, printing them in input order and still
@@ -184,7 +177,7 @@ if [ "${1:-}" = --tools ]; then
   tools=run
   shift
 fi
-cases=${*:-1 2 3 4 5 6 7 8 9 10 11 12 14 15 16 17 18 19 20 21 22 23 24 25 26 27 28 29 30 31 32 33 34 35 36 37 38 39 40 41 42 43}
+cases=${*:-1 2 3 4 5 6 7 8 9 10 11 12 14 15 16 18 19 20 21 22 23 24 25 26 27 28 29 30 31 32 33 34 35 36 37 38 39 40 41 42 43}
 [ "$tools" = skip ] || [ "$#" -gt 0 ] || cases="1 2 13"
 
 T=$(mktemp -d "${TMPDIR:-/tmp}/land-dry.XXXXXX") || exit 2
@@ -397,7 +390,7 @@ case4() {
 case5() {
   before=$(main_of)
   set -- internal/linked/code/code.go std/ergo.laws internal/stage0front/stdsnap/std.snap \
-    internal/stage0front/stdsnap_gen.go runtime/v1/files_gen.go internal/selfhostcheck/testdata/check_agree.sites
+    internal/stage0front/stdsnap_gen.go runtime/v1/files_gen.go
   # Both sides change every derived file, but by a marker line rather than by
   # text that would leave the tree unbuildable: land.sh builds its changed
   # tool from main before it merges, so main stays a tree a landing can start
@@ -663,16 +656,12 @@ int ergo_dry13_probe(void) { return 13; }") || { report 13 fail 'mkhead fn'; ret
   b=$(three)
   # The head changes compiler/nativert C sources, which the linked generator
   # reads: a bump read from the diff, no --mode stated.
-  # The ratchet's regeneration is case 17's subject; this head only triggers it
-  # through compiler/nativert, and the real one is minutes long: a no-op keeps
-  # the case inside the mutant runner's deadline. (The seam replaces the
-  # command in --tools mode too: RATCHET is LAND_RATCHET.)
   out=$(LAND_PREBUILT=check sh "$LAND" run --group d13c --head "dry-13-fn=$fn" 2>&1)
   [ $? != 0 ] || { report 13 fail "a host that cannot generate landed a changed input: $out"; return; }
   [ "$(three)" = "$b" ] || { report 13 fail "the hashes moved: $b -> $(three)"; return; }
   grep -q "^PREBUILT FAILED: LAND_PREBUILT=check .*inputs changed: .*$in" "$T/logs/gd13c.log" ||
     { report 13 fail 'no PREBUILT FAILED … inputs changed line'; return; }
-  out=$(LAND_RATCHET=true sh "$LAND" run --group d13 --head "dry-13-fn=$fn" 2>&1)
+  out=$(sh "$LAND" run --group d13 --head "dry-13-fn=$fn" 2>&1)
   [ $? = 0 ] || { report 13 fail "land exit nonzero: $out"; return; }
   got=$(landed_once "$before") || { report 13 fail "$got"; return; }
   grep -qx '== bounded sh compiler/nativert/prebuilt.sh' "$T/logs/gd13.log" || { report 13 fail 'the generator did not run'; return; }
@@ -684,7 +673,7 @@ int ergo_dry13_probe(void) { return 13; }") || { report 13 fail 'mkhead fn'; ret
   text=$(git -C "$T/hub" show "$before:$in")
   cm=$(mkhead dry-13-comment "$before" "$in" "$text
 /* dry-13: a comment the object does not hold */") || { report 13 fail 'mkhead comment'; return; }
-  out=$(LAND_RATCHET=true sh "$LAND" run --group d13m --head "dry-13-comment=$cm" 2>&1)
+  out=$(sh "$LAND" run --group d13m --head "dry-13-comment=$cm" 2>&1)
   [ $? = 0 ] || { report 13 fail "land exit nonzero (comment): $out"; return; }
   got=$(landed_once "$before") || { report 13 fail "$got"; return; }
   [ "$(unit_obj "$got")" = "$(unit_obj "$before")" ] || { report 13 fail "a comment changed the unit's object"; return; }
@@ -760,65 +749,6 @@ case16() {
   [ -f "$T/ran-16" ] || { report 16 fail 'the line after the residue line did not run'; return; }
   lane_clean || { report 16 fail 'the batch lane is dirty'; return; }
   report 16 ok "residue -fix's fix landed with its exit 1 recorded; a finding left after it landed nothing and was named"
-}
-
-# case17 names the ratchet's command (LAND_RATCHET): it writes the sites
-# file in the lane and marks that it ran. A head that changes a std file gets
-# it, before the Light verify, its file in the landed commit; a head that
-# changes a doc only does not; a failed regeneration lands nothing; a
-# regeneration that would add a site lands nothing, while a moved site
-# carried by the head lands.
-case17() {
-  sites=internal/selfhostcheck/testdata/check_agree.sites
-  rat="echo dry-17-regenerated >$sites"
-  before=$(main_of)
-  h=$(mkhead dry-17 "$before" std/dry17/dry17.ergo 'func Dry17() Int { 17 }') || { report 17 fail 'mkhead'; return; }
-  out=$(LAND_RATCHET="$rat" sh "$LAND" run --group d17 --mode ordinary --head "dry-17=$h" --verify 'echo dry-17 caller line' 2>&1)
-  [ $? = 0 ] || { report 17 fail "land exit nonzero: $out"; return; }
-  got=$(landed_once "$before") || { report 17 fail "$got"; return; }
-  [ "$(git -C "$T/hub" show "$got:$sites")" = dry-17-regenerated ] || { report 17 fail 'the regenerated sites file is not in the landed commit'; return; }
-  log=$T/logs/gd17.log
-  r=$(grep -n -F -- 'dry-17-regenerated' "$log" | head -n 1 | cut -d: -f1)
-  v=$(grep -n '^== LIGHT VERIFY' "$log" | head -n 1 | cut -d: -f1)
-  [ -n "$r" ] && [ -n "$v" ] && [ "$r" -lt "$v" ] || { report 17 fail 'the ratchet did not run before the Light verify'; return; }
-  before=$got
-  h=$(mkhead dry-17n "$before" docs/dry-17.md 'dry 17') || { report 17 fail 'mkhead'; return; }
-  out=$(LAND_RATCHET="touch \"\$LAND_DRY_ROOT/ratchet-17n\"" sh "$LAND" run --group d17n --mode ordinary --head "dry-17n=$h" 2>&1)
-  [ $? = 0 ] || { report 17 fail "land exit nonzero (no input): $out"; return; }
-  got=$(landed_once "$before") || { report 17 fail "$got"; return; }
-  [ ! -e "$T/ratchet-17n" ] || { report 17 fail 'a head that changes no input ran the ratchet'; return; }
-  before=$(three)
-  h=$(mkhead dry-17g "$(main_of)" std/dry17/dry17.ergo 'func Dry17() Int { 18 }') || { report 17 fail 'mkhead'; return; }
-  gone='echo "1 cases of the ratchet are no longer drawn (resolve each, then regenerate)"; exit 1'
-  out=$(LAND_RATCHET="$gone" sh "$LAND" run --group d17g --mode ordinary --head "dry-17g=$h" 2>&1)
-  [ $? != 0 ] || { report 17 fail "a failed regeneration landed: $out"; return; }
-  [ "$(three)" = "$before" ] || { report 17 fail "the hashes moved: $before -> $(three)"; return; }
-  grep -q '^1 cases of the ratchet are no longer drawn' "$T/logs/gd17g.log" && grep -q '^DONE FAILED' "$T/logs/gd17g.log" ||
-    { report 17 fail "the log lacks the ratchet's text or DONE FAILED"; return; }
-  lane_clean || { report 17 fail 'the batch lane is dirty'; return; }
-  before=$(three)
-  h=$(mkhead dry-17a "$(main_of)" std/dry17/dry17.ergo 'func Dry17() Int { 19 }') || { report 17 fail 'mkhead'; return; }
-  add_line='site S108 extra in examples/dry17: main.ergo 1:1+1: S108 dry 17 added'
-  add="printf '%s\n' 'case examples/dry17' '$add_line' >$sites"
-  out=$(LAND_RATCHET="$add" sh "$LAND" run --group d17a --mode ordinary --head "dry-17a=$h" 2>&1)
-  [ $? != 0 ] || { report 17 fail "a regeneration that added a site landed: $out"; return; }
-  [ "$(three)" = "$before" ] || { report 17 fail "the hashes moved: $before -> $(three)"; return; }
-  grep -q 'S108' "$T/logs/gd17a.log" && grep -q '0 -> 1' "$T/logs/gd17a.log" &&
-    grep -qF -- "$add_line" "$T/logs/gd17a.log" && grep -q '^DONE FAILED' "$T/logs/gd17a.log" ||
-    { report 17 fail "the log lacks the added site's code, counts, text or DONE FAILED"; return; }
-  lane_clean || { report 17 fail 'the batch lane is dirty'; return; }
-  before_h=$(main_of)
-  head_line='site S108 extra in examples/dry17: main.ergo 1:1+1: S108 head carried'
-  moved_line='site S108 extra in examples/dry17: main.ergo 2:1+1: S108 head carried'
-  h=$(mkhead dry-17m "$before_h" std/dry17/dry17.ergo 'func Dry17() Int { 20 }' "$sites" "case examples/dry17
-$head_line") || { report 17 fail 'mkhead'; return; }
-  moved="printf '%s\n' 'case examples/dry17' '$moved_line' >$sites"
-  out=$(LAND_RATCHET="$moved" sh "$LAND" run --group d17m --mode ordinary --head "dry-17m=$h" 2>&1)
-  [ $? = 0 ] || { report 17 fail "land exit nonzero (moved site on head-carried file): $out"; return; }
-  got=$(landed_once "$before_h") || { report 17 fail "$got"; return; }
-  git -C "$T/hub" show "$got:$sites" | grep -qF -- "$moved_line" ||
-    { report 17 fail 'the moved sites file is not in the landed commit'; return; }
-  report 17 ok "an input change ran the ratchet before the Light verify and landed its file; a doc-only head ran nothing; a gone case and an added site each landed nothing, their text in the log; a moved head-carried site landed"
 }
 
 case18() {
@@ -1393,7 +1323,6 @@ case31() {
     'internal/stage0front/stdsnap/std.snap internal/stage0front/stdsnap/std.snap' \
     'internal/stage0front/stdsnap_gen.go internal/stage0front/stdsnap_gen.go' \
     'runtime/v1/files_gen.go runtime/v1/files_gen.go' \
-    'internal/selfhostcheck/testdata/check_agree.sites internal/selfhostcheck/testdata/check_agree.sites' \
     'compiler/nativert/prebuilt_linux_amd64.ergo compiler/nativert/prebuilt_linux_amd64.ergo'; do
     g=${pair%% *}
     f=${pair#* }
@@ -1586,25 +1515,25 @@ case36() {
 case37() {
   before=$(three)
   lane=$T/logs/preflight-gg37
-  sites=internal/selfhostcheck/testdata/check_agree.sites
-  rat='echo dry-37-seam; echo dry-37-regenerated >internal/selfhostcheck/testdata/check_agree.sites'
+  out37=std/dry37/regenerated.txt
+  snap='echo dry-37-seam; echo dry-37-regenerated >std/dry37/regenerated.txt'
   h=$(mkhead dry-37 "$(main_of)" std/dry37/dry37.ergo 'func Dry37() Int { 37 }') || { report 37 fail 'mkhead'; return; }
-  out=$(LAND_RATCHET="$rat" sh "$LAND" preflight --group g37 --mode ordinary --head "dry-37=$h" \
-    --done-for dry-37 "grep -q dry-37-regenerated $sites" 2>&1)
+  out=$(LAND_STDSNAP="$snap" sh "$LAND" preflight --group g37 --mode ordinary --head "dry-37=$h" \
+    --done-for dry-37 "grep -q dry-37-regenerated $out37" 2>&1)
   r=$?
   [ "$r" = 0 ] || { report 37 fail "exit $r: $out"; return; }
-  printf '%s\n' "$out" | grep -q '^-- the check ratchet: inputs changed' || { report 37 fail "the ratchet did not run: $out"; return; }
+  printf '%s\n' "$out" | grep -q '^-- stdsnap: inputs changed' || { report 37 fail "the std snapshot did not run: $out"; return; }
   a=$(printf '%s\n' "$out" | grep -n '^dry-37-seam$' | head -n 1 | cut -d: -f1)
   d=$(printf '%s\n' "$out" | grep -n '^== done-for dry-37: ' | head -n 1 | cut -d: -f1)
   [ -n "$a" ] && [ -n "$d" ] && [ "$a" -lt "$d" ] ||
-    { report 37 fail "the ratchet did not run before the Done (ratchet line $a, Done line $d)"; return; }
-  [ "$(git -C "$lane" show HEAD:$sites 2>/dev/null)" = dry-37-regenerated ] ||
-    { report 37 fail 'the regenerated sites file is not in the trial lane'; return; }
-  [ "$(git -C "$T/hub" show HEAD:$sites)" != dry-37-regenerated ] ||
-    { report 37 fail 'the hub holds the regenerated sites file'; return; }
+    { report 37 fail "the std snapshot did not run before the Done (its line $a, Done line $d)"; return; }
+  [ "$(git -C "$lane" show HEAD:$out37 2>/dev/null)" = dry-37-regenerated ] ||
+    { report 37 fail 'the regenerated file is not in the trial lane'; return; }
+  ! git -C "$T/hub" cat-file -e HEAD:$out37 2>/dev/null ||
+    { report 37 fail 'the hub holds the regenerated file'; return; }
   [ -z "$(git -C "$T/hub" status --porcelain)" ] || { report 37 fail 'the hub is dirty'; return; }
   lane_clean || { report 37 fail 'the trial lane is dirty after the pre-flight'; return; }
-  report 37 ok "pre-flight ran the check ratchet on the trial tree before the Done; the file it wrote is in the kept lane, never in the hub"
+  report 37 ok "pre-flight ran the candidate's regeneration (the std snapshot) on the trial tree before the Done; the file it wrote is in the kept lane, never in the hub"
 }
 
 # case38: the pre-flight lists every source conflict in one pass — heads 1
@@ -1908,7 +1837,7 @@ case43() {
 
 for c in $cases; do
   case $c in
-    1 | 2 | 3 | 4 | 5 | 6 | 7 | 8 | 9 | 10 | 11 | 12 | 13 | 14 | 15 | 16 | 17 | 18 | 19 | 20 | 21 | 22 | 23 | 24 | 25 | 26 | 27 | 28 | 29 | 30 | 31 | 32 | 33 | 34 | 35 | 36 | 37 | 38 | 39 | 40 | 41 | 42 | 43) "case$c" ;;
+    1 | 2 | 3 | 4 | 5 | 6 | 7 | 8 | 9 | 10 | 11 | 12 | 13 | 14 | 15 | 16 | 18 | 19 | 20 | 21 | 22 | 23 | 24 | 25 | 26 | 27 | 28 | 29 | 30 | 31 | 32 | 33 | 34 | 35 | 36 | 37 | 38 | 39 | 40 | 41 | 42 | 43) "case$c" ;;
     *) echo "dry: no case $c" >&2; exit 2 ;;
   esac
 done

@@ -1,0 +1,178 @@
+// Command datafile generates deterministic ~1 MB inputs for the seven data
+// formats (JSON, JSON5, TOML, YAML, CSV, .env of 2,000 names, Markdown with
+// frontmatter) and runs std's readers on them.
+//
+//	datafile gen DIR
+//	datafile bench FORMAT N
+//	datafile bench-file FORMAT PATH N
+//	datafile allocs [FORMAT]
+//	datafile report N
+
+import datafilebench/gen
+import filepath
+import fs
+import io
+import os
+import strconv
+import time
+
+extern go github.com/cevr/ergo/runtime/v1.AllocsPerRun func mainAllocsPerRun(runs int, f func()) int
+
+func mainWriteFixtures(dir string) fails os.Exit needs fs.Writes | io.Stdout {
+	fs.Writes.MkdirAll(dir) catch {
+	case fs.Denied | fs.Failed:
+		return os.Exit{Code: 1, Message: "datafile: cannot create directory " + dir}
+	}
+	for format in gen.Formats() {
+		let count = gen.DefaultCount(format)
+		let text = gen.Generate(format, count)
+		let dst = filepath.Join([]string{dir, gen.FileName(format)})
+		fs.Writes.WriteFile(dst, text) catch {
+		case fs.NotFound | fs.Denied | fs.Failed:
+			return os.Exit{Code: 1, Message: "datafile: cannot write " + dst}
+		}
+		io.Stdout.Println("\(format)\t\(count)\t\(text.Len())\t\(dst)")
+	}
+}
+
+func mainBenchLoop(format string, text string, n int) (int, int64) needs time.Clock {
+	let t0 = time.Clock.Now()
+	let mut total = 0
+	for _ in 0..n {
+		let c = gen.RunOnce(format, text)
+		if c < 0 {
+			return (-1, int64(0))
+		}
+		total = total + c
+	}
+	let elapsed = int64(time.Since(t0))
+	(total, elapsed)
+}
+
+func mainRunOne(format string, text string, n int) fails os.Exit needs io.Stdout | time.Clock {
+	let (total, elapsed) = mainBenchLoop(format, text, n)
+	if total < 0 {
+		return os.Exit{Code: 1, Message: "datafile: parse failed for " + format}
+	}
+	let nsPerOp = elapsed / int64(n)
+	io.Stdout.Println("\(format)\tbytes=\(text.Len())\titers=\(n)\tchecksum=\(total)\tns_per_op=\(nsPerOp)")
+}
+
+func mainMeasureAllocs(format string, text string) fails os.Exit needs io.Stdout {
+	let mut sum = 0
+	let allocs = mainAllocsPerRun(1, func() {
+		sum = sum + gen.RunOnce(format, text)
+	})
+	if sum < 0 {
+		return os.Exit{Code: 1, Message: "datafile: parse failed for " + format}
+	}
+	io.Stdout.Println("\(format)\tbytes=\(text.Len())\tallocs=\(allocs)\tchecksum=\(sum)")
+}
+
+func mainParseCount(s string) int fails os.Exit {
+	let n = strconv.Atoi(s) catch {
+	case strconv.Malformed | strconv.OutOfRange:
+		return os.Exit{Code: 2, Message: "datafile: N is not an integer: " + s}
+	}
+	if n <= 0 {
+		return os.Exit{Code: 2, Message: "datafile: N must be positive"}
+	}
+	n
+}
+
+func main() fails os.Exit needs os.Ambient {
+	with context {
+		fs.Files:   fs.NewHost(),
+		fs.Writes:  fs.NewHost(),
+		io.Stdout:  io.NewHost(),
+		os.Process: os.NewHost(),
+		time.Clock: time.NewHost(),
+	} {
+		let args = os.Process.Args()
+		if args.Len() < 1 {
+			return os.Exit{Code: 2, Message: "usage: datafile (gen DIR | bench FORMAT N | bench-file FORMAT PATH N | allocs [FORMAT] | report N)"}
+		}
+		let cmd = args[0]
+		if cmd == "allocs" {
+			if args.Len() == 1 {
+				for format in gen.Formats() {
+					let text = gen.Generate(format, gen.DefaultCount(format))
+					try mainMeasureAllocs(format, text)
+				}
+				return
+			}
+			if args.Len() == 2 {
+				let format = args[1]
+				let baseFormat = if format == "markdown-html" { "markdown" } else { format }
+				let count = gen.DefaultCount(baseFormat)
+				if count <= 0 {
+					return os.Exit{Code: 2, Message: "datafile: unknown format " + format}
+				}
+				let text = gen.Generate(baseFormat, count)
+				try mainMeasureAllocs(format, text)
+				return
+			}
+			return os.Exit{Code: 2, Message: "usage: datafile allocs [FORMAT]"}
+		}
+		if args.Len() < 2 {
+			return os.Exit{Code: 2, Message: "usage: datafile (gen DIR | bench FORMAT N | bench-file FORMAT PATH N | allocs [FORMAT] | report N)"}
+		}
+		if cmd == "gen" {
+			if args.Len() != 2 {
+				return os.Exit{Code: 2, Message: "usage: datafile gen DIR"}
+			}
+			try mainWriteFixtures(args[1])
+			return
+		}
+		if cmd == "report" {
+			if args.Len() != 2 {
+				return os.Exit{Code: 2, Message: "usage: datafile report N"}
+			}
+			let n = try mainParseCount(args[1])
+			for format in gen.Formats() {
+				let text = gen.Generate(format, gen.DefaultCount(format))
+				let mut allocSum = 0
+				let allocs = mainAllocsPerRun(1, func() {
+					allocSum = allocSum + gen.RunOnce(format, text)
+				})
+				let (total, elapsed) = mainBenchLoop(format, text, n)
+				if total < 0 || allocSum < 0 {
+					return os.Exit{Code: 1, Message: "datafile: parse failed for " + format}
+				}
+				let nsPerOp = elapsed / int64(n)
+				io.Stdout.Println("\(format)\tbytes=\(text.Len())\titers=\(n)\tallocs=\(allocs)\tinsns=not-counted\tns_per_op=\(nsPerOp)\tchecksum=\(total)")
+			}
+			return
+		}
+		if cmd == "bench" {
+			if args.Len() != 3 {
+				return os.Exit{Code: 2, Message: "usage: datafile bench FORMAT N"}
+			}
+			let format = args[1]
+			let n = try mainParseCount(args[2])
+			let baseFormat = if format == "markdown-html" { "markdown" } else { format }
+			let count = gen.DefaultCount(baseFormat)
+			if count <= 0 {
+				return os.Exit{Code: 2, Message: "datafile: unknown format " + format}
+			}
+			let text = gen.Generate(baseFormat, count)
+			try mainRunOne(format, text, n)
+			return
+		}
+		if cmd == "bench-file" {
+			if args.Len() != 4 {
+				return os.Exit{Code: 2, Message: "usage: datafile bench-file FORMAT PATH N"}
+			}
+			let format = args[1]
+			let path = args[2]
+			let n = try mainParseCount(args[3])
+			let text = fs.Files.ReadFile(path) catch {
+			case fs.NotFound | fs.Denied | fs.Failed:
+				return os.Exit{Code: 1, Message: "datafile: cannot read " + path}
+			}
+			try mainRunOne(format, text, n)
+			return
+		}
+		return os.Exit{Code: 2, Message: "datafile: unknown subcommand " + cmd}
+	}
+}

@@ -1,0 +1,1115 @@
+// JSON5 (json5.org) reads and writes JSON's values with ECMAScript 5.1's
+// extensions: unquoted identifier keys, single-quoted strings, the extra
+// escapes and line continuations, hexadecimal numbers, a leading or
+// trailing decimal point, a leading plus, Infinity, -Infinity and NaN,
+// comments, trailing commas and the extra white space characters.
+// ParseJSON5 answers the value as strict JSON text that Open reads:
+// strings and keys are decoded and written in the encoder's escaping,
+// numbers are normalized to strict JSON numbers, and Infinity, -Infinity
+// and NaN become the strings "NaN", "Infinity" and "-Infinity" that json
+// writes for non-finite floats (float.ergo). It declares no extern and
+// binds no host state, so a content mapper calls it at check time.
+
+import math
+import strconv
+import strings
+import utf8
+
+// json5Parser is a JSON5 text being read into out, at byte i, with the
+// nesting limit maxDepth.
+type json5Parser { src string, i int, maxDepth int, out []byte }
+
+func json5CodecOf[T wire]() Codec[T] { Codec[T]{MaxBytes: 0, MaxDepth: 0} }
+
+// json5RuneAt decodes the UTF-8 rune at s[i] as Go's DecodeRuneInString
+// does: an invalid or cut sequence is U+FFFD of size one.
+func json5RuneAt(s string, i int) (rune, int) {
+	let b0 = s[i]
+	if b0 < byte(0x80) {
+		return (rune(b0), 1)
+	}
+	if b0 >= byte(0xC2) && b0 <= byte(0xDF) && i+1 < s.Len() {
+		let b1 = s[i+1]
+		if b1 >= byte(0x80) && b1 <= byte(0xBF) {
+			return (rune(int(b0-byte(0xC0))*64 + int(b1-byte(0x80))), 2)
+		}
+		return (rune(0xFFFD), 1)
+	}
+	if b0 >= byte(0xE0) && b0 <= byte(0xEF) && i+2 < s.Len() {
+		let b1 = s[i+1]
+		let b2 = s[i+2]
+		let ok1 = b1 >= byte(0x80) && b1 <= byte(0xBF) && (b0 != byte(0xE0) || b1 >= byte(0xA0)) && (b0 != byte(0xED) || b1 <= byte(0x9F))
+		if ok1 && b2 >= byte(0x80) && b2 <= byte(0xBF) {
+			let cp = (int(b0-byte(0xE0)) * 4096) + (int(b1-byte(0x80)) * 64) + int(b2-byte(0x80))
+			return (rune(cp), 3)
+		}
+		return (rune(0xFFFD), 1)
+	}
+	if b0 >= byte(0xF0) && b0 <= byte(0xF4) && i+3 < s.Len() {
+		let b1 = s[i+1]
+		let b2 = s[i+2]
+		let b3 = s[i+3]
+		let ok1 = b1 >= byte(0x80) && b1 <= byte(0xBF) && (b0 != byte(0xF0) || b1 >= byte(0x90)) && (b0 != byte(0xF4) || b1 <= byte(0x8F))
+		if ok1 && b2 >= byte(0x80) && b2 <= byte(0xBF) && b3 >= byte(0x80) && b3 <= byte(0xBF) {
+			let cp = (int(b0-byte(0xF0)) * 262144) + (int(b1-byte(0x80)) * 4096) + (int(b2-byte(0x80)) * 64) + int(b3-byte(0x80))
+			return (rune(cp), 4)
+		}
+		return (rune(0xFFFD), 1)
+	}
+	(rune(0xFFFD), 1)
+}
+
+// json5AppendRune appends the UTF-8 text of r to out, U+FFFD for a rune
+// that has none (bytes written by hand so no Go binding is called).
+func json5AppendRune(out0 []byte, r rune) []byte {
+	let out = out0
+	let cp = int(r)
+	if cp < 0 || cp > 0x10FFFF || (cp >= 0xD800 && cp <= 0xDFFF) {
+		return out.Append(byte(0xEF)).Append(byte(0xBF)).Append(byte(0xBD))
+	}
+	if cp < 0x80 {
+		return out.Append(byte(cp))
+	}
+	if cp < 0x800 {
+		return out.Append(byte(0xC0 | (cp >> 6))).Append(byte(0x80 | (cp & 0x3F)))
+	}
+	if cp < 0x10000 {
+		return out.Append(byte(0xE0 | (cp >> 12))).Append(byte(0x80 | ((cp >> 6) & 0x3F))).Append(byte(0x80 | (cp & 0x3F)))
+	}
+	out.Append(byte(0xF0 | (cp >> 18))).Append(byte(0x80 | ((cp >> 12) & 0x3F))).Append(byte(0x80 | ((cp >> 6) & 0x3F))).Append(byte(0x80 | (cp & 0x3F)))
+}
+
+// json5Quote is s as the canonical JSON string text json.Encode writes:
+// the named and \u00XX escapes, U+2028 and U+2029 escaped, and each
+// invalid UTF-8 byte as the lone surrogate \udcXX of the byte.
+func json5Quote(s string) string {
+	let mut out = []byte{}.Append('"')
+	let mut i = 0
+	for i < s.Len() {
+		let c = s[i]
+		if c < byte(0x80) {
+			if c == '"' || c == '\\' {
+				out = out.Append('\\').Append(c)
+			} else if c == '\n' {
+				out = out.AppendString("\\n")
+			} else if c == '\r' {
+				out = out.AppendString("\\r")
+			} else if c == '\t' {
+				out = out.AppendString("\\t")
+			} else if c < byte(0x20) {
+				out = out.AppendString("\\u00").Append(json5HexChar(int(c >> byte(4)))).Append(json5HexChar(int(c) & 15))
+			} else {
+				out = out.Append(c)
+			}
+			i = i + 1
+		} else {
+			let (r, n) = json5RuneAt(s, i)
+			if r == rune(0xFFFD) && n == 1 {
+				out = out.AppendString("\\udc").Append(json5HexChar(int(c >> byte(4)))).Append(json5HexChar(int(c) & 15))
+				i = i + 1
+			} else if r == rune(0x2028) || r == rune(0x2029) {
+				out = out.AppendString("\\u202").Append(json5HexChar(int(r) & 15))
+				i = i + n
+			} else {
+				out = out.AppendString(s[i : i+n])
+				i = i + n
+			}
+		}
+	}
+	out.Append('"').Text()
+}
+
+// json5Hex is the value of a hexadecimal digit, or -1.
+func json5Hex(c byte) int {
+	if c >= '0' && c <= '9' {
+		return int(c - '0')
+	}
+	if c >= 'a' && c <= 'f' {
+		return int(c-'a') + 10
+	}
+	if c >= 'A' && c <= 'F' {
+		return int(c-'A') + 10
+	}
+	-1
+}
+
+// json5HexAt reads one hexadecimal digit at p.i.
+func json5HexAt(p mut json5Parser) int fails Malformed {
+	if p.i >= p.src.Len() || json5Hex(p.src[p.i]) < 0 {
+		fail Malformed{Offset: p.i, Reason: "expected a hexadecimal digit"}
+	}
+	let v = json5Hex(p.src[p.i])
+	p.i = p.i + 1
+	v
+}
+
+// json5Hex4 reads four hexadecimal digits at p.i.
+func json5Hex4(p mut json5Parser) int fails Malformed {
+	let mut v = 0
+	for _ in 0..4 {
+		v = v*16 + (try p.json5HexAt())
+	}
+	v
+}
+
+// json5SpaceRune reports whether r is JSON5 white space: ECMAScript's
+// white space and line terminators, and any Unicode Space_Separator.
+func json5SpaceRune(r rune) bool {
+	if r == rune(0x09) || r == rune(0x0A) || r == rune(0x0B) || r == rune(0x0C) || r == rune(0x0D) || r == rune(0x20) || r == rune(0xA0) {
+		return true
+	}
+	if r == rune(0x1680) || r == rune(0x2028) || r == rune(0x2029) || r == rune(0x202F) || r == rune(0x205F) || r == rune(0x3000) || r == rune(0xFEFF) {
+		return true
+	}
+	r >= rune(0x2000) && r <= rune(0x200A)
+}
+
+// json5IdentStart reports whether r may start an ECMAScript 5.1
+// IdentifierName.
+func json5IdentStart(r rune) bool {
+	if r == rune('_') || r == rune('$') {
+		return true
+	}
+	if (r >= rune('a') && r <= rune('z')) || (r >= rune('A') && r <= rune('Z')) {
+		return true
+	}
+	if r < rune(0x80) {
+		return false
+	}
+	utf8.IsLetter(r)
+}
+
+// json5IdentPart reports whether r may continue an ECMAScript 5.1
+// IdentifierName (letters, digits, connector punctuation, combining marks
+// and the two join controls).
+func json5IdentPart(r rune) bool {
+	if json5IdentStart(r) || (r >= rune('0') && r <= rune('9')) {
+		return true
+	}
+	if r == rune(0x200C) || r == rune(0x200D) || r == rune(0x203F) || r == rune(0x2040) || r == rune(0x2054) || r == rune(0xFE33) || r == rune(0xFE34) || r == rune(0xFE4D) || r == rune(0xFE4E) || r == rune(0xFE4F) || r == rune(0xFF3F) {
+		return true
+	}
+	if utf8.IsDigit(r) {
+		return true
+	}
+	r >= rune(0x0300) && r <= rune(0x036F) || r >= rune(0x1AB0) && r <= rune(0x1AFF) || r >= rune(0x1DC0) && r <= rune(0x1DFF) || r >= rune(0x20D0) && r <= rune(0x20FF) || r >= rune(0xFE20) && r <= rune(0xFE2F)
+}
+
+// json5Skip advances past white space and comments.
+func json5Skip(p mut json5Parser) fails Malformed {
+	for p.i < p.src.Len() {
+		let c = p.src[p.i]
+		if c < 0x80 {
+			if json5SpaceRune(rune(c)) {
+				p.i = p.i + 1
+			} else if c == '/' && p.i+1 < p.src.Len() && p.src[p.i+1] == '/' {
+				p.i = p.i + 2
+				for p.i < p.src.Len() {
+					let b = p.src[p.i]
+					if b == '\n' || b == '\r' {
+						break
+					}
+					if b == byte(0xE2) && p.i+2 < p.src.Len() && p.src[p.i+1] == byte(0x80) && (p.src[p.i+2] == byte(0xA8) || p.src[p.i+2] == byte(0xA9)) {
+						break
+					}
+					p.i = p.i + 1
+				}
+			} else if c == '/' && p.i+1 < p.src.Len() && p.src[p.i+1] == '*' {
+				let start = p.i
+				p.i = p.i + 2
+				let mut closed = false
+				for p.i+1 < p.src.Len() && !closed {
+					if p.src[p.i] == '*' && p.src[p.i+1] == '/' {
+						p.i = p.i + 2
+						closed = true
+					} else {
+						p.i = p.i + 1
+					}
+				}
+				if !closed {
+					p.i = p.src.Len()
+					fail Malformed{Offset: start, Reason: "unterminated block comment"}
+				}
+			} else {
+				break
+			}
+		} else {
+			let (r, n) = json5RuneAt(p.src, p.i)
+			if json5SpaceRune(r) {
+				p.i = p.i + n
+			} else {
+				break
+			}
+		}
+	}
+}
+
+// json5Identifier reads an unquoted key or a bare identifier name,
+// decoding its \u escapes.
+func json5Identifier(p mut json5Parser) string fails Malformed {
+	let mut out = []byte{}
+	let mut first = true
+	let mut done = false
+	for !done {
+		if p.i >= p.src.Len() {
+			if first {
+				fail Malformed{Offset: p.i, Reason: "expected an identifier"}
+			}
+			done = true
+		} else {
+			let c = p.src[p.i]
+			if c == '\\' {
+				if p.i+1 >= p.src.Len() || p.src[p.i+1] != 'u' {
+					fail Malformed{Offset: p.i, Reason: "an identifier escape is \\u and four hexadecimal digits"}
+				}
+				p.i = p.i + 2
+				let cp = try p.json5Hex4()
+				let r = rune(cp)
+				if first {
+					if !json5IdentStart(r) {
+						fail Malformed{Offset: p.i - 4, Reason: "an identifier escape is not an identifier start"}
+					}
+				} else if !json5IdentPart(r) {
+					fail Malformed{Offset: p.i - 4, Reason: "an identifier escape is not an identifier part"}
+				}
+				out = json5AppendRune(out, r)
+				first = false
+			} else if c < byte(0x80) {
+				let r = rune(c)
+				if first {
+					if !json5IdentStart(r) {
+						fail Malformed{Offset: p.i, Reason: "expected an identifier"}
+					}
+				} else if !json5IdentPart(r) {
+					done = true
+				}
+				if !done {
+					out = out.Append(c)
+					p.i = p.i + 1
+					first = false
+				}
+			} else {
+				let (r, n) = json5RuneAt(p.src, p.i)
+				if first {
+					if !json5IdentStart(r) {
+						fail Malformed{Offset: p.i, Reason: "expected an identifier"}
+					}
+				} else if !json5IdentPart(r) {
+					done = true
+				}
+				if !done {
+					out = out.AppendString(p.src[p.i : p.i+n])
+					p.i = p.i + n
+					first = false
+				}
+			}
+		}
+	}
+	out.Text()
+}
+
+// json5String reads a double- or single-quoted JSON5 string into its
+// bytes: the escapes, the identity escapes, line continuations, \x and
+// \u (with surrogate pairs and the \udc80..\udcff surrogateescape bytes
+// json reads), and raw U+2028 and U+2029.
+func json5String(p mut json5Parser) string fails Malformed {
+	let quote = p.src[p.i]
+	p.i = p.i + 1
+	let mut out = []byte{}
+	let mut closed = false
+	for p.i < p.src.Len() && !closed {
+		let c = p.src[p.i]
+		if c == quote {
+			p.i = p.i + 1
+			closed = true
+		} else if c == '\\' {
+			p.i = p.i + 1
+			if p.i >= p.src.Len() {
+				fail Malformed{Offset: p.i, Reason: "the text ends inside a string escape"}
+			}
+			let e = p.src[p.i]
+			p.i = p.i + 1
+			if e == '\'' || e == '"' || e == '\\' {
+				out = out.Append(e)
+			} else if e == 'b' {
+				out = out.Append(byte(8))
+			} else if e == 'f' {
+				out = out.Append(byte(12))
+			} else if e == 'n' {
+				out = out.Append('\n')
+			} else if e == 'r' {
+				out = out.Append('\r')
+			} else if e == 't' {
+				out = out.Append('\t')
+			} else if e == 'v' {
+				out = out.Append(byte(11))
+			} else if e == '0' {
+				if p.i < p.src.Len() && p.src[p.i] >= '0' && p.src[p.i] <= '9' {
+					fail Malformed{Offset: p.i, Reason: "a decimal digit follows \\0"}
+				}
+				out = out.Append(byte(0))
+			} else if e >= '1' && e <= '9' {
+				fail Malformed{Offset: p.i - 1, Reason: "an octal escape is not allowed"}
+			} else if e == 'x' {
+				let hi = try p.json5HexAt()
+				let lo = try p.json5HexAt()
+				out = json5AppendRune(out, rune(hi*16+lo))
+			} else if e == 'u' {
+				let cp = try p.json5Hex4()
+				let mut r = rune(cp)
+				if cp >= 0xD800 && cp <= 0xDBFF {
+					if p.i+1 < p.src.Len() && p.src[p.i] == '\\' && p.src[p.i+1] == 'u' {
+						let save = p.i
+						p.i = p.i + 2
+						let low = try p.json5Hex4()
+						if low >= 0xDC00 && low <= 0xDFFF {
+							r = rune(((cp - 0xD800) << 10) + (low - 0xDC00) + 0x10000)
+						} else {
+							p.i = save
+							r = rune(0xFFFD)
+						}
+					} else {
+						r = rune(0xFFFD)
+					}
+				} else if cp >= 0xDC80 && cp <= 0xDCFF {
+					out = out.Append(byte(cp - 0xDC00))
+					// written; skip the AppendRune below
+					r = rune(0)
+					if false {
+						out = json5AppendRune(out, r)
+					}
+				} else if cp >= 0xD800 && cp < 0xE000 {
+					r = rune(0xFFFD)
+				}
+				if !(cp >= 0xDC80 && cp <= 0xDCFF) {
+					out = json5AppendRune(out, r)
+				}
+			} else if e == '\n' {
+				// line continuation
+			} else if e == '\r' {
+				if p.i < p.src.Len() && p.src[p.i] == '\n' {
+					p.i = p.i + 1
+				}
+			} else if e == byte(0xE2) {
+				if p.i+1 < p.src.Len() && p.src[p.i] == byte(0x80) && (p.src[p.i+1] == byte(0xA8) || p.src[p.i+1] == byte(0xA9)) {
+					p.i = p.i + 2
+				} else {
+					out = out.Append(e)
+				}
+			} else {
+				out = out.Append(e)
+			}
+		} else if c == '\n' || c == '\r' {
+			fail Malformed{Offset: p.i, Reason: "an unescaped line break in a string"}
+		} else {
+			out = out.Append(c)
+			p.i = p.i + 1
+		}
+	}
+	if !closed {
+		fail Malformed{Offset: p.i, Reason: "unterminated string"}
+	}
+	out.Text()
+}
+
+// json5HexDecimal is the decimal text of a hexadecimal digit string.
+func json5HexDecimal(digits string) string {
+	let mut dec = []byte{}
+	for k in 0..digits.Len() {
+		let mut carry = json5Hex(digits[k])
+		for j in 0..dec.Len() {
+			let v = int(dec[j]-byte('0'))*16 + carry
+			dec[j] = byte(int(byte('0')) + v%10)
+			carry = v / 10
+		}
+		for carry > 0 {
+			dec = dec.Append(byte(int(byte('0')) + carry%10))
+			carry = carry / 10
+		}
+	}
+	if dec.Len() == 0 {
+		return "0"
+	}
+	let mut out = []byte{}
+	let mut j = dec.Len()
+	for j > 0 {
+		j = j - 1
+		out = out.Append(dec[j])
+	}
+	out.Text()
+}
+
+// json5Keyword matches w at p.i as a whole word and advances past it.
+func json5Keyword(p mut json5Parser, w string) bool {
+	if p.i+w.Len() > p.src.Len() || p.src[p.i:p.i+w.Len()] != w {
+		return false
+	}
+	if p.i+w.Len() < p.src.Len() {
+		let at = p.i + w.Len()
+		let b = p.src[at]
+		if b >= byte('a') && b <= byte('z') || b >= byte('A') && b <= byte('Z') || b >= byte('0') && b <= byte('9') || b == byte('_') || b == byte('$') || b == byte('\\') {
+			return false
+		}
+		if b >= byte(0x80) {
+			let (r, _) = json5RuneAt(p.src, at)
+			if json5IdentPart(r) {
+				return false
+			}
+		}
+	}
+	p.i = p.i + w.Len()
+	true
+}
+
+// json5Number reads a JSON5 number and writes its strict JSON form:
+// Infinity, -Infinity and NaN as the strings json writes non-finite
+// floats as, a hexadecimal integer as its exact decimal, a leading plus
+// dropped, and a leading or trailing decimal point filled or dropped.
+func json5Number(p mut json5Parser) fails Malformed {
+	let mut neg = false
+	if p.i < p.src.Len() && (p.src[p.i] == '+' || p.src[p.i] == '-') {
+		neg = p.src[p.i] == '-'
+		p.i = p.i + 1
+	}
+	if p.i >= p.src.Len() {
+		fail Malformed{Offset: p.i, Reason: "expected a number"}
+	}
+	if p.src[p.i] == 'I' && p.i+8 <= p.src.Len() && p.src[p.i:p.i+8] == "Infinity" {
+		p.i = p.i + 8
+		if neg {
+			p.out = p.out.AppendString("\"-Infinity\"")
+		} else {
+			p.out = p.out.AppendString("\"Infinity\"")
+		}
+		return
+	}
+	if p.src[p.i] == 'N' && p.i+3 <= p.src.Len() && p.src[p.i:p.i+3] == "NaN" {
+		p.i = p.i + 3
+		p.out = p.out.AppendString("\"NaN\"")
+		return
+	}
+	if p.src[p.i] == '0' && p.i+1 < p.src.Len() && (p.src[p.i+1] == 'x' || p.src[p.i+1] == 'X') {
+		p.i = p.i + 2
+		let start = p.i
+		for p.i < p.src.Len() && json5Hex(p.src[p.i]) >= 0 {
+			p.i = p.i + 1
+		}
+		if p.i == start {
+			fail Malformed{Offset: p.i, Reason: "a hexadecimal number needs a digit"}
+		}
+		let hex = json5HexDecimal(p.src[start:p.i])
+		if neg {
+			p.out = p.out.Append('-')
+		}
+		p.out = p.out.AppendString(hex)
+		return
+	}
+	let mut intPart = ""
+	let mut fracPart = ""
+	if p.src[p.i] == '.' {
+		p.i = p.i + 1
+		let fs = p.i
+		for p.i < p.src.Len() && p.src[p.i] >= '0' && p.src[p.i] <= '9' {
+			p.i = p.i + 1
+		}
+		if p.i == fs {
+			fail Malformed{Offset: p.i, Reason: "a decimal point needs a digit"}
+		}
+		fracPart = p.src[fs:p.i]
+	} else if p.src[p.i] >= '0' && p.src[p.i] <= '9' {
+		if p.src[p.i] == '0' {
+			intPart = "0"
+			p.i = p.i + 1
+			if p.i < p.src.Len() && p.src[p.i] >= '0' && p.src[p.i] <= '9' {
+				fail Malformed{Offset: p.i, Reason: "leading zero in a decimal number"}
+			}
+		} else {
+			let is = p.i
+			for p.i < p.src.Len() && p.src[p.i] >= '0' && p.src[p.i] <= '9' {
+				p.i = p.i + 1
+			}
+			intPart = p.src[is:p.i]
+		}
+		if p.i < p.src.Len() && p.src[p.i] == '.' {
+			p.i = p.i + 1
+			let fs = p.i
+			for p.i < p.src.Len() && p.src[p.i] >= '0' && p.src[p.i] <= '9' {
+				p.i = p.i + 1
+			}
+			fracPart = p.src[fs:p.i]
+		}
+	} else {
+		fail Malformed{Offset: p.i, Reason: "expected a number"}
+	}
+	let mut expPart = ""
+	if p.i < p.src.Len() && (p.src[p.i] == 'e' || p.src[p.i] == 'E') {
+		let es = p.i
+		p.i = p.i + 1
+		if p.i < p.src.Len() && (p.src[p.i] == '+' || p.src[p.i] == '-') {
+			p.i = p.i + 1
+		}
+		if p.i >= p.src.Len() || p.src[p.i] < '0' || p.src[p.i] > '9' {
+			fail Malformed{Offset: p.i, Reason: "an exponent needs a digit"}
+		}
+		for p.i < p.src.Len() && p.src[p.i] >= '0' && p.src[p.i] <= '9' {
+			p.i = p.i + 1
+		}
+		expPart = p.src[es:p.i]
+	}
+	if neg {
+		p.out = p.out.Append('-')
+	}
+	if intPart != "" {
+		p.out = p.out.AppendString(intPart)
+	} else {
+		p.out = p.out.Append('0')
+	}
+	if fracPart != "" {
+		p.out = p.out.Append('.')
+		p.out = p.out.AppendString(fracPart)
+	}
+	p.out = p.out.AppendString(expPart)
+}
+
+// json5Value reads one JSON5 value into out.
+func json5Value(p mut json5Parser, depth int) fails Malformed {
+	try p.json5Skip()
+	if p.i >= p.src.Len() {
+		fail Malformed{Offset: p.i, Reason: "the text ends before a value"}
+	}
+	let c = p.src[p.i]
+	if c == '{' || c == '[' {
+		if depth >= p.maxDepth {
+			fail Malformed{Offset: p.i, Reason: "nesting deeper than MaxDepth " + strconv.Itoa(p.maxDepth)}
+		}
+		if c == '{' {
+			try p.json5Object(depth + 1)
+		} else {
+			try p.json5Array(depth + 1)
+		}
+	} else if c == '"' || c == '\'' {
+		let s = try p.json5String()
+		p.out = p.out.AppendString(json5Quote(s))
+	} else if c == '-' || c == '+' || c == '.' || (c >= '0' && c <= '9') {
+		try p.json5Number()
+	} else if c == 't' {
+		if !p.json5Keyword("true") {
+			fail Malformed{Offset: p.i, Reason: "an unexpected identifier where a value belongs"}
+		}
+		p.out = p.out.AppendString("true")
+	} else if c == 'f' {
+		if !p.json5Keyword("false") {
+			fail Malformed{Offset: p.i, Reason: "an unexpected identifier where a value belongs"}
+		}
+		p.out = p.out.AppendString("false")
+	} else if c == 'n' {
+		if !p.json5Keyword("null") {
+			fail Malformed{Offset: p.i, Reason: "an unexpected identifier where a value belongs"}
+		}
+		p.out = p.out.AppendString("null")
+	} else if c == '\\' || c == '_' || c == '$' || (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || c >= byte(0x80) {
+		let name = try p.json5Identifier()
+		if name == "Infinity" {
+			p.out = p.out.AppendString("\"Infinity\"")
+		} else if name == "NaN" {
+			p.out = p.out.AppendString("\"NaN\"")
+		} else {
+			fail Malformed{Offset: p.i, Reason: "an unexpected identifier where a value belongs"}
+		}
+	} else {
+		fail Malformed{Offset: p.i, Reason: "an unexpected character where a value belongs"}
+	}
+}
+
+// json5Object reads an object whose keys are strings or identifier names,
+// with an optional trailing comma.
+func json5Object(p mut json5Parser, depth int) fails Malformed {
+	p.i = p.i + 1
+	p.out = p.out.Append('{')
+	try p.json5Skip()
+	if p.i < p.src.Len() && p.src[p.i] == '}' {
+		p.i = p.i + 1
+		p.out = p.out.Append('}')
+		return
+	}
+	let mut first = true
+	let mut done = false
+	for !done {
+		try p.json5Skip()
+		if p.i >= p.src.Len() {
+			fail Malformed{Offset: p.i, Reason: "the text ends inside an object"}
+		}
+		let c = p.src[p.i]
+		let key = if c == '"' || c == '\'' {
+			try p.json5String()
+		} else {
+			try p.json5Identifier()
+		}
+		if !first {
+			p.out = p.out.Append(',')
+		}
+		p.out = p.out.AppendString(json5Quote(key))
+		try p.json5Skip()
+		if p.i >= p.src.Len() || p.src[p.i] != ':' {
+			fail Malformed{Offset: p.i, Reason: "expected a colon after a key"}
+		}
+		p.i = p.i + 1
+		p.out = p.out.Append(':')
+		try p.json5Value(depth)
+		first = false
+		try p.json5Skip()
+		if p.i < p.src.Len() && p.src[p.i] == ',' {
+			p.i = p.i + 1
+			try p.json5Skip()
+			if p.i < p.src.Len() && p.src[p.i] == '}' {
+				p.i = p.i + 1
+				done = true
+			}
+		} else if p.i < p.src.Len() && p.src[p.i] == '}' {
+			p.i = p.i + 1
+			done = true
+		} else {
+			fail Malformed{Offset: p.i, Reason: "expected a comma or a closing brace"}
+		}
+	}
+	p.out = p.out.Append('}')
+}
+
+// json5Array reads a list with an optional trailing comma.
+func json5Array(p mut json5Parser, depth int) fails Malformed {
+	p.i = p.i + 1
+	p.out = p.out.Append('[')
+	try p.json5Skip()
+	if p.i < p.src.Len() && p.src[p.i] == ']' {
+		p.i = p.i + 1
+		p.out = p.out.Append(']')
+		return
+	}
+	let mut first = true
+	let mut done = false
+	for !done {
+		if !first {
+			p.out = p.out.Append(',')
+		}
+		try p.json5Value(depth)
+		first = false
+		try p.json5Skip()
+		if p.i < p.src.Len() && p.src[p.i] == ',' {
+			p.i = p.i + 1
+			try p.json5Skip()
+			if p.i < p.src.Len() && p.src[p.i] == ']' {
+				p.i = p.i + 1
+				done = true
+			}
+		} else if p.i < p.src.Len() && p.src[p.i] == ']' {
+			p.i = p.i + 1
+			done = true
+		} else {
+			fail Malformed{Offset: p.i, Reason: "expected a comma or a closing bracket"}
+		}
+	}
+	p.out = p.out.Append(']')
+}
+
+// ParseJSON5 is the value the JSON5 text spells as strict JSON text that
+// json.Open reads, with keys in file order. A text longer than maxBytes
+// (no limit when maxBytes <= 0) or nested deeper than maxDepth lists and
+// objects (10000 when maxDepth <= 0) fails Malformed, as a syntax error
+// does at its byte offset.
+func ParseJSON5(text string, maxBytes int, maxDepth int) string fails Malformed {
+	if maxBytes > 0 && text.Len() > maxBytes {
+		fail Malformed{Offset: maxBytes, Reason: "the text is longer than MaxBytes " + strconv.Itoa(maxBytes)}
+	}
+	let depth = if maxDepth <= 0 { 10000 } else { maxDepth }
+	let mut p = json5Parser{src: text, i: 0, maxDepth: depth, out: []byte{}}
+	try p.json5Value(0)
+	try p.json5Skip()
+	if p.i < p.src.Len() {
+		fail Malformed{Offset: p.i, Reason: "text after the value"}
+	}
+	p.out.Text()
+}
+
+// The reference printer of JSON5PrintedFormsReadBack: it prints a drawn
+// value with JSON5's freedoms chosen by the seed. The law beside it holds
+// ParseJSON5 to the canonical JSON text of the value.
+
+func json5Mod(x int, n int) int {
+	let v = x % n
+	if v < 0 {
+		v + n
+	} else {
+		v
+	}
+}
+
+// json5Gap is white space and maybe a comment between two tokens.
+func json5Gap(seed int, salt int) string {
+	let k = json5Mod(seed+salt, 8)
+	if k == 0 {
+		""
+	} else if k == 1 {
+		" "
+	} else if k == 2 {
+		"\n\t"
+	} else if k == 3 {
+		"\u00a0"
+	} else if k == 4 {
+		"\u2028"
+	} else if k == 5 {
+		"/*c*/"
+	} else if k == 6 {
+		"//c\n"
+	} else {
+		"\v"
+	}
+}
+
+// json5SimpleIdent reports whether s is an ASCII identifier name, which
+// may be a key without quotes.
+func json5SimpleIdent(s string) bool {
+	if s.Len() == 0 {
+		return false
+	}
+	for i in 0..s.Len() {
+		let b = s[i]
+		let ok = if i == 0 {
+			b >= byte('a') && b <= byte('z') || b >= byte('A') && b <= byte('Z') || b == byte('_') || b == byte('$')
+		} else {
+			b >= byte('a') && b <= byte('z') || b >= byte('A') && b <= byte('Z') || b >= byte('0') && b <= byte('9') || b == byte('_') || b == byte('$')
+		}
+		if !ok {
+			return false
+		}
+	}
+	true
+}
+
+func json5HexChar(d int) byte {
+	if d < 10 {
+		byte(int(byte('0')) + d)
+	} else {
+		byte(int(byte('a')) + d - 10)
+	}
+}
+
+func json5Hex2(b byte) string {
+	let mut out = []byte{}
+	out = out.Append(json5HexChar(int(b>>byte(4)) & 15))
+	out = out.Append(json5HexChar(int(b) & 15))
+	out.Text()
+}
+
+func json5Hex4Text(u int) string {
+	let mut out = []byte{}
+	out = out.Append(json5HexChar((u >> 12) & 15))
+	out = out.Append(json5HexChar((u >> 8) & 15))
+	out = out.Append(json5HexChar((u >> 4) & 15))
+	out = out.Append(json5HexChar(u & 15))
+	out.Text()
+}
+
+func json5HexUint(u uint64) string {
+	if u == uint64(0) {
+		return "0"
+	}
+	let mut out = []byte{}
+	let mut x = u
+	for x > uint64(0) {
+		out = out.Append(json5HexChar(int(x % uint64(16))))
+		x = x / uint64(16)
+	}
+	let mut rev = []byte{}
+	let mut j = out.Len()
+	for j > 0 {
+		j = j - 1
+		rev = rev.Append(out[j])
+	}
+	rev.Text()
+}
+
+// json5PrintString is s as a single-quoted JSON5 string with escapes and
+// line continuations chosen by the seed.
+func json5PrintString(s string, seed int) string {
+	let mut out = []byte{}.Append('\'')
+	let mut i = 0
+	let mut count = 0
+	for i < s.Len() {
+		let b = s[i]
+		if b < byte(0x80) {
+			if b == byte('\'') {
+				out = out.AppendString("\\'")
+			} else if b == byte('\\') {
+				out = out.AppendString("\\\\")
+			} else if b == byte('\n') {
+				out = out.AppendString("\\n")
+			} else if b == byte('\r') {
+				out = out.AppendString("\\r")
+			} else if b == byte('\t') {
+				out = out.AppendString("\\t")
+			} else if b == byte(8) {
+				out = out.AppendString("\\b")
+			} else if b == byte(12) {
+				out = out.AppendString("\\f")
+			} else if b == byte(11) {
+				out = out.AppendString("\\v")
+			} else if b == byte(0) {
+				out = out.AppendString("\\x00")
+			} else if b < byte(0x20) || b == byte(0x7f) {
+				out = out.AppendString("\\x").AppendString(json5Hex2(b))
+			} else if json5Mod(seed+i, 5) == 0 && b != byte('x') && b != byte('u') {
+				out = out.AppendString("\\x").AppendString(json5Hex2(b))
+			} else if json5Mod(seed+i, 5) == 1 && b != byte('x') && b != byte('u') {
+				out = out.AppendString("\\u00").AppendString(json5Hex2(b))
+			} else {
+				out = out.Append(b)
+			}
+			i = i + 1
+			count = count + 1
+		} else {
+			let (r, n) = json5RuneAt(s, i)
+			if r == rune(0xFFFD) && n == 1 {
+				out = out.AppendString("\\udc").AppendString(json5Hex2(b))
+				i = i + 1
+				count = count + 1
+			} else {
+				if r == rune(0x2028) || r == rune(0x2029) {
+					out = out.AppendString(s[i : i+n])
+				} else if r <= rune(0xFFFF) && json5Mod(seed+i, 3) == 0 {
+					out = out.AppendString("\\u").AppendString(json5Hex4Text(int(r)))
+				} else if r > rune(0xFFFF) && json5Mod(seed+i, 4) == 0 {
+					let u = int(r) - 0x10000
+					out = out.AppendString("\\u").AppendString(json5Hex4Text(0xD800 + (u >> 10)))
+					out = out.AppendString("\\u").AppendString(json5Hex4Text(0xDC00 + (u & 0x3FF)))
+				} else {
+					out = out.AppendString(s[i : i+n])
+				}
+				i = i + n
+				count = count + 1
+			}
+		}
+		if i < s.Len() && json5Mod(seed+count, 7) == 0 {
+			let k = json5Mod(seed+count, 4)
+			if k == 0 {
+				out = out.AppendString("\\\n")
+			} else if k == 1 {
+				out = out.AppendString("\\\r\n")
+			} else if k == 2 {
+				out = out.AppendString("\\\u2028")
+			} else {
+				out = out.AppendString("\\\u2029")
+			}
+		}
+	}
+	out.Append('\'').Text()
+}
+
+// json5PlainDigits reports whether s is an optional minus and digits only.
+func json5PlainDigits(s string) bool {
+	if s.Len() == 0 {
+		return false
+	}
+	let mut i = 0
+	if s[0] == '-' {
+		i = 1
+	}
+	if i >= s.Len() {
+		return false
+	}
+	for i < s.Len() {
+		if s[i] < '0' || s[i] > '9' {
+			return false
+		}
+		i = i + 1
+	}
+	true
+}
+
+func json5PrintInt(n int64, seed int) string {
+	let dec = strconv.FormatInt(n, 10)
+	let k = json5Mod(seed, 4)
+	if k == 0 {
+		let mag = if n < 0 { uint64(-(n + 1)) + uint64(1) } else { uint64(n) }
+		let h = "0x" + json5HexUint(mag)
+		if n < 0 {
+			return "-" + h
+		} else {
+			return h
+		}
+	} else if k == 1 {
+		if n >= 0 {
+			return "+" + dec
+		}
+		return dec
+	} else if k == 2 {
+		return dec + "."
+	}
+	dec
+}
+
+func json5PrintDigits(n docDigits, seed int) string {
+	let base = digits(n)
+	let k = json5Mod(seed, 5)
+	if k == 0 && base.Len() > 0 && base[0] >= '0' && base[0] <= '9' {
+		return "+" + base
+	}
+	if k == 1 && strings.HasPrefix(base, "0.") {
+		return base[1:]
+	}
+	if k == 2 && json5PlainDigits(base) {
+		return base + "."
+	}
+	base
+}
+
+func json5PrintFloat(f float64, seed int) string {
+	if math.IsNaN(f) {
+		let k = json5Mod(seed, 3)
+		if k == 0 {
+			return "NaN"
+		} else if k == 1 {
+			return "+NaN"
+		}
+		return "-NaN"
+	}
+	if math.IsInf(f, 1) {
+		if json5Mod(seed, 2) == 0 {
+			return "Infinity"
+		}
+		return "+Infinity"
+	}
+	if math.IsInf(f, -1) {
+		return "-Infinity"
+	}
+	let canon = Encode(json5CodecOf[float64](), f)
+	let k = json5Mod(seed, 5)
+	if k == 0 && f == 0.0 {
+		// keep the sign of zero through a trailing point
+		return canon + "."
+	}
+	if k == 0 && f >= -1000000000000000.0 && f <= 1000000000000000.0 && f == float64(int64(f)) {
+		let n = int64(f)
+		let mag = if n < 0 { uint64(-(n + 1)) + uint64(1) } else { uint64(n) }
+		let h = "0x" + json5HexUint(mag)
+		if n < 0 {
+			return "-" + h
+		}
+		return h
+	}
+	if k == 1 && canon.Len() > 0 && canon[0] != '-' {
+		return "+" + canon
+	}
+	if k == 2 {
+		if strings.HasPrefix(canon, "0.") {
+			return canon[1:]
+		}
+		if strings.HasPrefix(canon, "-0.") {
+			return "-" + canon[2:]
+		}
+	}
+	if k == 3 && json5PlainDigits(canon) {
+		return canon + "."
+	}
+	canon
+}
+
+func json5PrintDoc(d doc, seed int) string {
+	match d {
+	case docNull:
+		"null"
+	case docBool as b:
+		if b.V {
+			"true"
+		} else {
+			"false"
+		}
+	case docInt as n:
+		json5PrintInt(n.V, seed)
+	case docDigits as n:
+		json5PrintDigits(n, seed)
+	case docStr as s:
+		json5PrintString(s.V, seed)
+	case docArr as a:
+		let sp = json5Gap(seed, 1)
+		let mut out = "[" + sp
+		for i in 0..a.Items.Len() {
+			if i > 0 {
+				out = out + "," + json5Gap(seed, i+2)
+			}
+			out = out + json5PrintDoc(a.Items[i], seed+i+3)
+		}
+		if a.Items.Len() > 0 && json5Mod(seed, 3) != 0 {
+			out = out + ","
+		}
+		out + sp + "]"
+	case docObj as o:
+		let sp = json5Gap(seed, 1)
+		let mut out = "{" + sp
+		let n = if o.Keys.Len() < o.Vals.Len() { o.Keys.Len() } else { o.Vals.Len() }
+		for i in 0..n {
+			if i > 0 {
+				out = out + "," + json5Gap(seed, i+2)
+			}
+			let key = o.Keys[i]
+			if json5SimpleIdent(key) && json5Mod(seed+i, 2) == 0 {
+				out = out + key
+			} else {
+				out = out + json5PrintString(key, seed+i)
+			}
+			out = out + json5Gap(seed, i+7) + ":" + json5Gap(seed, i+11) + json5PrintDoc(o.Vals[i], seed+i+5)
+		}
+		if n > 0 && json5Mod(seed, 3) != 0 {
+			out = out + ","
+		}
+		out + sp + "}"
+	}
+}
+
+func json5ParsePrinted(printed string, want string) bool {
+	let got = ParseJSON5(printed, 0, 0) catch {
+	case _:
+		return false
+	}
+	got == want
+}
+
+// json5FixedFormsReadBack anchors every JSON5 freedom in one text: an
+// unquoted key, a single-quoted string with escapes, hex, plus, leading
+// and trailing points, non-finite numbers, line continuations, comments,
+// extra white space and trailing commas.
+func json5FixedFormsReadBack() bool {
+	let text = "// lead\n{\n  unquoted: 'single \\' quote',\n  hex: -0xC0FFEE,\n  pos: +1.5,\n  lead: -.5,\n  trail: 8675309.,\n  inf: Infinity, ninf: -Infinity, nan: NaN,\n  cont: 'a\\\nb\\\r\nc\\\u2028d',\n  esc: '\\x41\\u0042\\v\\0\\q',\n  arr: [1, 2,],\n}\n"
+	let want = "{\"unquoted\":\"single ' quote\",\"hex\":-12648430,\"pos\":1.5,\"lead\":-0.5,\"trail\":8675309,\"inf\":\"Infinity\",\"ninf\":\"-Infinity\",\"nan\":\"NaN\",\"cont\":\"abcd\",\"esc\":\"AB\\u000b\\u0000q\",\"arr\":[1,2]}"
+	json5ParsePrinted(text, want)
+}
+
+// JSON5ReadsEveryJSONTextAsJSONDoes: for a drawn value, ParseJSON5 of its
+// JSON text is the canonical JSON text of the value.
+law JSON5ReadsEveryJSONTextAsJSONDoes(d doc, v fleet) {
+	let want = spell(d, "")
+	let got = ParseJSON5(want, 0, 0) catch {
+	case _:
+		return false
+	}
+	let wantFleet = Encode(codec(), v)
+	let gotFleet = ParseJSON5(wantFleet, 0, 0) catch {
+	case _:
+		return false
+	}
+	got == want && gotFleet == wantFleet
+}
+
+// JSON5PrintedFormsReadBack: the reference printer prints a drawn value
+// with JSON5's freedoms chosen by the seed (unquoted keys, single quotes,
+// hex, +, leading and trailing points, comments, trailing commas,
+// continuations, the extra white space); ParseJSON5 of it is the
+// canonical JSON text of the value.
+law JSON5PrintedFormsReadBack(d doc, f float64, n int64, s string, bits uint64, seed int) {
+	let x = math.Float64frombits(bits)
+	let okDoc = json5ParsePrinted(json5PrintDoc(d, seed), spell(d, ""))
+	let okFloat = json5ParsePrinted(json5PrintFloat(f, seed), Encode(json5CodecOf[float64](), f))
+	let okBits = json5ParsePrinted(json5PrintFloat(x, seed+1), Encode(json5CodecOf[float64](), x))
+	let okInt = json5ParsePrinted(json5PrintInt(n, seed), Encode(json5CodecOf[int64](), n))
+	let okStr = json5ParsePrinted(json5PrintString(s, seed), Encode(json5CodecOf[string](), s))
+	okDoc && okFloat && okBits && okInt && okStr && json5FixedFormsReadBack()
+}

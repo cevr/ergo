@@ -5,6 +5,7 @@
 #include <unistd.h>
 
 #include "actor_test.h"
+#include "ergo_rt.h"
 #include "fiber.h"
 
 /* The actors' tests (make -C compiler/nativert test-actor, and its ASan
@@ -427,6 +428,7 @@ static void fan_sender(void *arg) {
 }
 
 static uint32_t fan_capacity;
+static uint32_t fan_flags;
 
 static void fan_main(void *arg) {
     (void)arg;
@@ -434,7 +436,7 @@ static void fan_main(void *arg) {
         fan_last[s] = -1;
     }
     static ErgoActorSpec spec;
-    spec = (ErgoActorSpec){.step = fan_step, .capacity = fan_capacity};
+    spec = (ErgoActorSpec){.step = fan_step, .capacity = fan_capacity, .flags = fan_flags};
     fan_rx = ergo_actor_spawn(&spec, 0u, 0u);
     ErgoFiber **fs = (ErgoFiber **)calloc(FAN_SENDERS, sizeof *fs);
     for (uintptr_t s = 0; s < FAN_SENDERS; s++) {
@@ -452,11 +454,450 @@ static void fan_main(void *arg) {
     free(fs);
 }
 
-static void test_fan_in(uint32_t workers, uint32_t capacity) {
+/* capacity 0 with flags ERGO_ACTOR_UNBOUNDED: the unbounded mailbox; 0
+   alone: the rendezvous. */
+static void test_fan_in(uint32_t workers, uint32_t capacity, uint32_t flags) {
     fan_capacity = capacity;
+    fan_flags = flags;
     ErgoSchedConfig c = config(workers);
     CHECK(ergo_sched_run(&c, fan_main, NULL, NULL) == 0);
     check_drained("fan-in");
+}
+
+/* ---- admission and timers (AR-2: G1, G2, G3) ---- */
+
+/* G1: at capacity 0 a send returns only once the runner took its message
+   (Go's rendezvous, models/mailbox Admission). On one worker the runner,
+   once it took the message, steps it before the woken sender runs again,
+   so the step's count is what the sender sees; an unbounded mailbox
+   returns before the runner ran at all. A send the runner never takes
+   (the actor stopped) is Stopped and its message stays the sender's. */
+static _Atomic uint32_t rv_steps;
+static uint32_t rv_seen[3];
+
+static uint32_t rv_step(ErgoActor *self, uint64_t *state, void *msg, void **out) {
+    (void)self;
+    (void)msg;
+    *out = NULL;
+    state[0]++;
+    atomic_fetch_add(&rv_steps, 1u);
+    return ERGO_STEP_CONTINUE;
+}
+
+static void rv_drop(void *msg) {
+    (void)msg;
+    CHECK(false);
+}
+
+static void rv_main(void *arg) {
+    (void)arg;
+    static const ErgoActorSpec spec = {.step = rv_step, .drop = rv_drop};
+    ErgoActor *a = ergo_actor_spawn(&spec, 0u, 0u);
+    for (uint32_t i = 0; i < 2u; i++) {
+        CHECK(ergo_actor_send(a, (void *)(uintptr_t)(i + 1u)) == ERGO_SEND_OK);
+        rv_seen[i] = atomic_load(&rv_steps);
+    }
+    ergo_actor_stop(a);
+    rv_seen[2] = ergo_actor_send(a, (void *)3u);
+    CHECK(ergo_actor_wait(a, NULL) == ERGO_EXIT_HALTED);
+    ergo_actor_release(a);
+}
+
+static void test_rendezvous(void) {
+    atomic_store(&rv_steps, 0u);
+    ErgoSchedConfig c = config(1u);
+    CHECK(ergo_sched_run(&c, rv_main, NULL, NULL) == 0);
+    check_drained("rendezvous");
+    bool held = rv_seen[0] == 1u && rv_seen[1] == 2u && rv_seen[2] == ERGO_SEND_STOPPED;
+    CHECK(held);
+    if (held) {
+        printf("capacity0_send_waits_for_the_take=1\n");
+    }
+}
+
+/* G2: an After that answers ERGO_TIMER_DEFECT ends the actor Defected with
+   its defect, both for the first entry (at the spawn) and for an entry a
+   step entered, and opens no work. */
+static int ad_defect;
+static _Atomic uint32_t ad_works;
+
+static int64_t ad_after(const uint64_t state[2], void **signal) {
+    if (state[0] == 0u) {
+        return ERGO_NO_TIMER;
+    }
+    *signal = &ad_defect;
+    return ERGO_TIMER_DEFECT;
+}
+
+static void *ad_work_of(const uint64_t state[2]) {
+    return state[0] == 0u ? NULL : &ad_defect;
+}
+
+static uint32_t ad_work(ErgoActorWork *w, void *env) {
+    (void)w;
+    (void)env;
+    atomic_fetch_add(&ad_works, 1u);
+    return 0u;
+}
+
+static uint32_t ad_step(ErgoActor *self, uint64_t *state, void *msg, void **out) {
+    (void)self;
+    (void)msg;
+    *out = NULL;
+    state[0] = 1u;
+    return ERGO_STEP_ENTERED;
+}
+
+/* A State read queued behind the defect is answered Stopped; an actor
+   that went on (the defect ignored) is stopped, so the case never hangs. */
+static bool ad_holds(ErgoActor *a) {
+    uint64_t st[2] = {0u, 0u};
+    if (ergo_actor_live_state(a, st) != ERGO_SEND_STOPPED) {
+        CHECK(false);
+        ergo_actor_stop(a);
+        (void)ergo_actor_wait(a, NULL);
+        return false;
+    }
+    void *v = NULL;
+    uint32_t reason = 99u;
+    bool ok = ergo_actor_wait(a, NULL) == ERGO_EXIT_DEFECTED && ergo_actor_exit_of(a, &v, &reason) == ERGO_EXIT_DEFECTED &&
+              v == &ad_defect && reason == ERGO_REASON_NONE;
+    CHECK(ok);
+    return ok;
+}
+
+static bool ad_held;
+
+static void ad_main(void *arg) {
+    (void)arg;
+    static const ErgoActorSpec spec = {
+        .step = ad_step, .capacity = 4u, .after = ad_after, .work_of = ad_work_of, .work_run = ad_work};
+    ErgoActor *first = ergo_actor_spawn(&spec, 1u, 0u);
+    bool ok = ad_holds(first);
+    ergo_actor_release(first);
+    ErgoActor *entered = ergo_actor_spawn(&spec, 0u, 0u);
+    CHECK(ergo_actor_send(entered, NULL) == ERGO_SEND_OK);
+    ok = ad_holds(entered) && ok;
+    ergo_actor_release(entered);
+    ad_held = ok && atomic_load(&ad_works) == 0u;
+}
+
+static void test_after_defect(void) {
+    ad_held = false;
+    ErgoSchedConfig c = config(1u);
+    CHECK(ergo_sched_run(&c, ad_main, NULL, NULL) == 0);
+    check_drained("after-defect");
+    CHECK(ad_held);
+    if (ad_held) {
+        printf("after_defect_ends_defected=1\n");
+    }
+}
+
+/* G3: ergo_actor_dropped counts the stale signals. The first entry's work
+   sends two signals without yielding (one worker); the first one's step
+   enters a new entry, so the second is of an ended entry and dropped. An
+   actor that never held a work or a timer reads 0. */
+static _Atomic uint32_t dr_drops;
+static int dr_env;
+
+static void *dr_work_of(const uint64_t state[2]) {
+    return state[0] == 0u ? &dr_env : NULL;
+}
+
+static uint32_t dr_work(ErgoActorWork *w, void *env) {
+    (void)env;
+    CHECK(ergo_actor_work_send(w, (void *)1u) == ERGO_SEND_OK);
+    CHECK(ergo_actor_work_send(w, (void *)2u) == ERGO_SEND_OK);
+    return 0u;
+}
+
+static uint32_t dr_step(ErgoActor *self, uint64_t *state, void *msg, void **out) {
+    (void)self;
+    *out = NULL;
+    if ((uintptr_t)msg == 1u) {
+        state[0] = 1u;
+        return ERGO_STEP_ENTERED;
+    }
+    return ERGO_STEP_FINISHED;
+}
+
+static void dr_drop(void *msg) {
+    CHECK((uintptr_t)msg == 2u);
+    atomic_fetch_add(&dr_drops, 1u);
+}
+
+static bool dr_held;
+
+static void dr_main(void *arg) {
+    (void)arg;
+    static const ErgoActorSpec spec = {
+        .step = dr_step, .drop = dr_drop, .capacity = 4u, .work_of = dr_work_of, .work_run = dr_work};
+    ErgoActor *a = ergo_actor_spawn(&spec, 0u, 0u);
+    static const ErgoActorSpec plain = {.step = dr_step, .capacity = 4u};
+    ErgoActor *b = ergo_actor_spawn(&plain, 1u, 0u);
+    bool none = ergo_actor_dropped(b) == 0u;
+    CHECK(ergo_actor_send(b, (void *)3u) == ERGO_SEND_OK);
+    CHECK(ergo_actor_wait(b, NULL) == ERGO_EXIT_FINISHED);
+    none = none && ergo_actor_dropped(b) == 0u;
+    /* Once the first signal's step entered, the second one was queued. */
+    uint64_t st[2] = {0u, 0u};
+    while (st[0] == 0u) {
+        CHECK(ergo_actor_live_state(a, st) == ERGO_SEND_OK);
+        if (st[0] == 0u) {
+            ergo_yield();
+        }
+    }
+    CHECK(ergo_actor_send(a, (void *)3u) == ERGO_SEND_OK);
+    CHECK(ergo_actor_wait(a, NULL) == ERGO_EXIT_FINISHED);
+    dr_held = none && atomic_load(&dr_drops) == 1u && ergo_actor_dropped(a) == 1u;
+    ergo_actor_release(a);
+    ergo_actor_release(b);
+}
+
+static void test_dropped(void) {
+    dr_held = false;
+    ErgoSchedConfig c = config(1u);
+    CHECK(ergo_sched_run(&c, dr_main, NULL, NULL) == 0);
+    check_drained("dropped");
+    CHECK(dr_held);
+    if (dr_held) {
+        printf("dropped_reads_stale=1\n");
+    }
+}
+
+/* ---- owned state reads and the last decision (G4, G5) ---- */
+
+/* A live-state read, then two steps that replace the S box: the reader
+   still owns its box (one reference, its value), since K_STATE retained
+   it and each commit released only the S it replaced. sr_live counts the
+   boxes alive: the reader's and the actor's state after the steps, none
+   once both are dropped (the record's free drops the last state). */
+static _Atomic int sr_live;
+
+static void sr_freed(void *payload) {
+    (void)payload;
+    atomic_fetch_sub(&sr_live, 1);
+}
+
+static uint64_t sr_box(uint64_t v) {
+    uint64_t *b = (uint64_t *)ergo_rc_alloc(sizeof(uint64_t), 0u, 0u);
+    *b = v;
+    (void)ergo_rc_share(b);
+    atomic_fetch_add(&sr_live, 1);
+    return (uint64_t)(uintptr_t)b;
+}
+
+static void sr_dup(uint64_t s) {
+    (void)ergo_rc_dup((void *)(uintptr_t)s);
+}
+
+static void sr_drop(uint64_t s) {
+    ergo_rc_drop((void *)(uintptr_t)s, sr_freed);
+}
+
+static uint32_t sr_step(ErgoActor *self, uint64_t *state, void *msg, void **out) {
+    (void)self;
+    *out = NULL;
+    state[0] = sr_box(*(uint64_t *)(uintptr_t)state[0] + (uint64_t)(uintptr_t)msg);
+    return ERGO_STEP_CONTINUE;
+}
+
+static bool sr_held;
+
+static void sr_main(void *arg) {
+    (void)arg;
+    static const ErgoActorSpec spec = {.step = sr_step, .capacity = 4u, .dup_state = sr_dup, .drop_state = sr_drop};
+    ErgoActor *a = ergo_actor_spawn(&spec, sr_box(10u), 0u);
+    CHECK(ergo_actor_send(a, (void *)1u) == ERGO_SEND_OK);
+    uint64_t mine[2] = {0u, 0u};
+    CHECK(ergo_actor_live_state(a, mine) == ERGO_SEND_OK);
+    CHECK(ergo_actor_send(a, (void *)2u) == ERGO_SEND_OK);
+    CHECK(ergo_actor_send(a, (void *)3u) == ERGO_SEND_OK);
+    /* Behind the two steps. */
+    uint64_t now[2] = {0u, 0u};
+    CHECK(ergo_actor_live_state(a, now) == ERGO_SEND_OK);
+    bool held = atomic_load(&sr_live) == 2 && *(uint64_t *)(uintptr_t)now[0] == 16u;
+    held = held && ergo_rc_count((void *)(uintptr_t)mine[0]) == 1u && *(uint64_t *)(uintptr_t)mine[0] == 11u;
+    sr_drop(now[0]);
+    if (held) {
+        sr_drop(mine[0]);
+    }
+    ergo_actor_stop(a);
+    (void)ergo_actor_wait(a, NULL);
+    ergo_actor_release(a);
+    sr_held = held && atomic_load(&sr_live) == 0;
+}
+
+static void test_state_read_owned(void) {
+    ErgoSchedConfig c = config(1u);
+    CHECK(ergo_sched_run(&c, sr_main, NULL, NULL) == 0);
+    check_drained("state_read_owned");
+    CHECK(sr_held);
+    if (sr_held) {
+        printf("live_state_read_survives_two_steps=1\n");
+    }
+}
+
+/* Each Ask's decision is a box; the actor keeps the last one as latest
+   (a Reject or an Ignore too) and counts its commits: a Stay and an Enter
+   move the version, an Ignore does not (Go's publish). ld_live counts the
+   decision boxes alive. */
+enum { LD_STAY = 1, LD_IGNORE = 2, LD_ENTER = 3 };
+static _Atomic int ld_live;
+
+static void ld_freed(void *payload) {
+    (void)payload;
+    atomic_fetch_sub(&ld_live, 1);
+}
+
+static void ld_dup(void *o) {
+    (void)ergo_rc_dup(o);
+}
+
+static void ld_drop(void *o) {
+    ergo_rc_drop(o, ld_freed);
+}
+
+static uint32_t ld_step(ErgoActor *self, uint64_t *state, void *msg, void **out) {
+    (void)self;
+    uint64_t *d = (uint64_t *)ergo_rc_alloc(sizeof(uint64_t), 0u, 0u);
+    *d = (uint64_t)(uintptr_t)msg;
+    (void)ergo_rc_share(d);
+    atomic_fetch_add(&ld_live, 1);
+    *out = d;
+    switch ((uintptr_t)msg) {
+    case LD_STAY:
+        state[0]++;
+        return ERGO_STEP_CONTINUE;
+    case LD_IGNORE:
+        return ERGO_STEP_KEPT;
+    default:
+        state[0]++;
+        return ERGO_STEP_ENTERED;
+    }
+}
+
+/* Asks msg; true when the answer and latest are its decision and the
+   version is want. */
+static bool ld_ask(ErgoActor *a, uintptr_t msg, uint64_t want) {
+    void *ans = NULL;
+    bool ok = ergo_actor_ask(a, (void *)msg, &ans) == ERGO_SEND_OK && ans != NULL && *(uint64_t *)ans == msg;
+    void *l = ergo_actor_latest(a);
+    ok = ok && l != NULL && *(uint64_t *)l == msg && ergo_actor_has_latest(a) && ergo_actor_version(a) == want;
+    if (ans != NULL) {
+        ld_drop(ans);
+    }
+    if (l != NULL) {
+        ld_drop(l);
+    }
+    return ok;
+}
+
+static bool ld_held;
+
+static void ld_main(void *arg) {
+    (void)arg;
+    static const ErgoActorSpec spec = {.step = ld_step, .capacity = 4u, .drop_out = ld_drop, .dup_out = ld_dup};
+    ErgoActor *a = ergo_actor_spawn(&spec, 0u, 0u);
+    bool held = !ergo_actor_has_latest(a) && ergo_actor_latest(a) == NULL && ergo_actor_version(a) == 1u;
+    held = held && ld_ask(a, LD_STAY, 2u);
+    held = held && ld_ask(a, LD_IGNORE, 2u);
+    held = held && ld_ask(a, LD_ENTER, 3u);
+    held = held && ld_ask(a, LD_STAY, 4u);
+    /* Only latest's box is left. */
+    held = held && atomic_load(&ld_live) == 1;
+    ergo_actor_stop(a);
+    (void)ergo_actor_wait(a, NULL);
+    ergo_actor_release(a);
+    ld_held = held && atomic_load(&ld_live) == 0;
+}
+
+static void test_latest_and_version(void) {
+    ErgoSchedConfig c = config(1u);
+    CHECK(ergo_sched_run(&c, ld_main, NULL, NULL) == 0);
+    check_drained("latest_and_version");
+    CHECK(ld_held);
+    if (ld_held) {
+        printf("latest_decision_and_version_count_commits=1\n");
+    }
+}
+
+/* A Finished and a Failed end's value is the record's: it lives while a
+   reader borrows it, and the record's release drops it once (drop_out).
+   A finishing Ask's answer is the asker's own reference when the spec has
+   dup_out. ev_live counts the value boxes alive. */
+enum { EV_FINISH = 1, EV_FAIL = 2 };
+static _Atomic int ev_live;
+
+static void ev_freed(void *payload) {
+    (void)payload;
+    atomic_fetch_sub(&ev_live, 1);
+}
+
+static void ev_dup(void *o) {
+    (void)ergo_rc_dup(o);
+}
+
+static void ev_drop(void *o) {
+    ergo_rc_drop(o, ev_freed);
+}
+
+static uint32_t ev_step(ErgoActor *self, uint64_t *state, void *msg, void **out) {
+    (void)self;
+    (void)state;
+    uint64_t *d = (uint64_t *)ergo_rc_alloc(sizeof(uint64_t), 0u, 0u);
+    *d = 40u + (uint64_t)(uintptr_t)msg;
+    (void)ergo_rc_share(d);
+    atomic_fetch_add(&ev_live, 1);
+    *out = d;
+    return (uintptr_t)msg == EV_FINISH ? ERGO_STEP_FINISHED : ERGO_STEP_FAILED;
+}
+
+static bool ev_released, ev_owned;
+
+/* An end by a Send of msg: the exit value is the record's until its release. */
+static bool ev_end(const ErgoActorSpec *spec, uintptr_t msg, uint32_t kind) {
+    ErgoActor *a = ergo_actor_spawn(spec, 0u, 0u);
+    CHECK(ergo_actor_send(a, (void *)msg) == ERGO_SEND_OK);
+    void *v = NULL;
+    bool ok = ergo_actor_wait(a, &v) == kind && v != NULL && *(uint64_t *)v == 40u + msg;
+    ok = ok && atomic_load(&ev_live) == 1;
+    ergo_actor_release(a);
+    return ok && atomic_load(&ev_live) == 0;
+}
+
+static void ev_main(void *arg) {
+    (void)arg;
+    static const ErgoActorSpec spec = {.step = ev_step, .capacity = 4u, .drop_out = ev_drop};
+    ev_released = ev_end(&spec, EV_FINISH, ERGO_EXIT_FINISHED) && ev_end(&spec, EV_FAIL, ERGO_EXIT_FAILED);
+    static const ErgoActorSpec owned = {.step = ev_step, .capacity = 4u, .drop_out = ev_drop, .dup_out = ev_dup};
+    ErgoActor *a = ergo_actor_spawn(&owned, 0u, 0u);
+    void *ans = NULL;
+    bool ok = ergo_actor_ask(a, (void *)EV_FINISH, &ans) == ERGO_SEND_OK && ans != NULL;
+    /* The asker's, the record's exit and the record's latest. */
+    ok = ok && ergo_rc_count(ans) == 3u;
+    if (ans != NULL) {
+        ev_drop(ans);
+    }
+    void *v = NULL;
+    ok = ok && ergo_actor_wait(a, &v) == ERGO_EXIT_FINISHED && v != NULL && *(uint64_t *)v == 40u + EV_FINISH;
+    ok = ok && atomic_load(&ev_live) == 1;
+    ergo_actor_release(a);
+    ev_owned = ok && atomic_load(&ev_live) == 0;
+}
+
+static void test_exit_value(void) {
+    ErgoSchedConfig c = config(1u);
+    CHECK(ergo_sched_run(&c, ev_main, NULL, NULL) == 0);
+    check_drained("exit_value");
+    CHECK(ev_released);
+    CHECK(ev_owned);
+    if (ev_released) {
+        printf("exit_value_is_dropped_at_the_records_release=1\n");
+    }
+    if (ev_owned) {
+        printf("finishing_ask_answer_is_the_askers_own_reference=1\n");
+    }
 }
 
 /* ---- exit and monitor storms ---- */
@@ -730,7 +1171,10 @@ static void turn_10k_main(void *arg) {
     CHECK(ergo_actor_turn_alloc(64u, 16u) == NULL);
     CHECK(ergo_actor_turn_arena_chunks() == 0u);
     static ErgoActorSpec spec;
-    spec = (ErgoActorSpec){.step = turn_10k_step};
+    /* Every send queued before the first turn: one drainer runs all the
+       turns over one arena. A rendezvous empties the mailbox at each take,
+       so a later turn may run on another drainer and its arena. */
+    spec = (ErgoActorSpec){.step = turn_10k_step, .capacity = TURN_ARENA_TURNS};
     ErgoActor *a = ergo_actor_spawn(&spec, 0u, 0u);
     for (uint32_t i = 0; i < TURN_ARENA_TURNS; i++) {
         CHECK(ergo_actor_send(a, (void *)(uintptr_t)i) == ERGO_SEND_OK);
@@ -1197,9 +1641,16 @@ int main(int argc, char **argv) {
     test_parked_drainers();
     test_ring(1u);
     test_ring(4u);
-    test_fan_in(1u, 0u);
-    test_fan_in(4u, 0u);
-    test_fan_in(4u, 8u);
+    test_fan_in(1u, 0u, ERGO_ACTOR_UNBOUNDED);
+    test_fan_in(4u, 0u, ERGO_ACTOR_UNBOUNDED);
+    test_fan_in(4u, 0u, 0u);
+    test_fan_in(4u, 8u, 0u);
+    test_rendezvous();
+    test_after_defect();
+    test_dropped();
+    test_state_read_owned();
+    test_latest_and_version();
+    test_exit_value();
     test_storms(1u);
     test_storms(4u);
     uint32_t million = 1000000u;

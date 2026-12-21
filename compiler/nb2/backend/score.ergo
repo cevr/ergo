@@ -202,6 +202,11 @@ func HasClosure(cl ClosureFilter) bool {
 // CauseKey is a refusal's family: its form without the names it mentions,
 // so counts group by form; a type kind keeps its number.
 func CauseKey(why string) string {
+	// An extern's refusal is read for the extern it names, so it keeps
+	// the name whole: no cut, and no digit of its path made N.
+	if strings.HasPrefix(why, "extern: ") {
+		return why
+	}
 	if strings.HasPrefix(why, "builtin wrapper body lowered: ") {
 		return "builtin wrapper body lowered"
 	}
@@ -456,7 +461,7 @@ func score(p load.Program, externsText string, checkEmit bool, cl ClosureFilter,
 				seenInst = seenInst.Put(w.Key, true)
 				let dKey = "\(w.Pkg)#\(w.Fn)"
 				let disp = instDisplayName(&pb, metas, metaByKey, dKey, w.Targs)
-				let f = fromcheck.Func(&pb, w.Pkg, w.Fn, w.Targs) catch {
+				let f = fromcheck.LowerPending(&pb, w) catch {
 				case fromcheck.Refused as rf:
 					let item = builtinBody(declIsBuiltin(metas, metaByKey, dKey), Refusal{
 						Func:  disp,
@@ -2194,6 +2199,15 @@ law CauseKeyNormalizesDigits(n int) {
 	let a = if n < 0 { -n } else { n }
 	let k = CauseKey("kind \(a) item")
 	!strings.Contains(k, "0") && !strings.Contains(k, "1") && !strings.Contains(k, "2") && !strings.Contains(k, "3") && !strings.Contains(k, "4") && !strings.Contains(k, "5") && !strings.Contains(k, "6") && !strings.Contains(k, "7") && !strings.Contains(k, "8") && !strings.Contains(k, "9") && strings.Contains(k, "N")
+}
+
+// CauseKeyKeepsAnExternNameWhole: an extern's refusal keeps the extern's
+// name whole, past 60 characters and with its digits (runtime/v1), so a
+// REFUSED line names the extern it waits on.
+law CauseKeyKeepsAnExternNameWhole(n int) {
+	let a = if n < 0 { -n } else { n }
+	let why = "extern: no native.externs row for github.com/cevr/ergo/runtime/v1.Actor.member\(a)"
+	CauseKey(why) == why
 }
 
 test SelfScoreBoundsHold {

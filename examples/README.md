@@ -1,6 +1,6 @@
 # Example programs
 
-Each folder of `examples/` is one Ergo program with recorded cases. The runner `scripts/examples` builds each program with the checkout's `bin/ergo` and compares what the program prints with its cases: stdout, stderr and the exit status, byte for byte. The gate step `examples (default)` runs the programs tagged `default`.
+Each folder of `examples/` is one Ergo program with recorded cases. The runner `scripts/examples` builds each program with the checkout's `bin/ergo` and compares what the program prints with its cases: stdout, stderr and the exit status, byte for byte. The gate step `examples (default)` runs the programs tagged `default`. `bin/ergo-self task gate` runs each program of the fast tier (`scripts/examples/fast-tier.txt`) whose Ergo legs pass without the runner, as a step of its own (`gate-example-PROGRAM` in the root `ergo.work`): `bin/ergo-self check ./...`, `test ./...` and `verify cases ./cmd/PROGRAM --cases cases` in the program's folder ([workspace](../docs/specs/workspace.md)).
 
 ```sh
 CGO_ENABLED=0 go build -o bin/ergo ./cmd/ergo
@@ -11,7 +11,7 @@ go run ./scripts/examples -tags slow,net       # the programs with either tag
 
 The runner runs `-jobs` programs at once. The default is `GOMAXPROCS` when the environment sets it (the gate sets each step's `GOMAXPROCS` to its CPU budget, `ERGO_GATE_CPUS`), else half the usable CPUs: never every CPU of the host. Each program's lines stay together and print in name order, whatever order the programs end in (`TestProgramsRunAtOnceAndPrintInOrder`), and each FAIL line names its program. Each built program still runs under its own memory limit (`ERGO_PROGRAM_MEMORY`, 2 GiB by default; docs/tooling.md, "Test memory"), which the kernel enforces.
 
-One folder is not a program: `editions` (edition fixtures that Go tests pin). Any other folder that is not a program is an error. Go interop is shown by `admit`, which imports a third-party Go module (`golang.org/x/sync`, a committed copy under its `testdata/`). A terminal program over std `term` is shown by `gent`, an agent whose loop is a machine with a pure step: its model and tools are operation types with laws, and a recorded run replays with no model.
+One folder is not a program: `editions` (edition fixtures that Go tests pin). Any other folder that is not a program is an error. Go interop is shown by `admit`, which imports a third-party Go module (`golang.org/x/sync`, a committed copy under its `testdata/`). Data files typed at check time are shown by `datafiles`: one file of each format std `datafile` maps, bound by its `ergo.mod` map lines, read into a small deploy description (all ten are imported). A terminal program over std `term` is shown by `gent`, an agent whose loop is a machine with a pure step: its model and tools are operation types with laws, and a recorded run replays with no model.
 
 ## Layout
 

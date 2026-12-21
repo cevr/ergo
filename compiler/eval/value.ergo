@@ -66,6 +66,24 @@ let TagOperation = uint8(15)
 // TagSyncRef identifies a sync.Ref cell handle in VM.SyncRefs at index Aux.
 let TagSyncRef = uint8(16)
 
+// TagAtomicInt64 identifies an atomic.Int64 cell handle in VM.AtomicInt64s at index Aux.
+let TagAtomicInt64 = uint8(17)
+
+// TagAtomicBool identifies an atomic.Bool cell handle in VM.AtomicBools at index Aux.
+let TagAtomicBool = uint8(18)
+
+// TagQueue identifies a queue.Queue handle in VM.Queues at index Aux.
+let TagQueue = uint8(19)
+
+// TagQueueOpen identifies a queue.OpenQueue handle in VM.Queues at index Aux.
+let TagQueueOpen = uint8(20)
+
+// TagTask identifies a task.Task handle in VM.TaskCells at index Aux.
+let TagTask = uint8(40)
+
+// TagTaskSet identifies a tasks.Set handle in VM.TaskCells at index Aux.
+let TagTaskSet = uint8(41)
+
 // Val is a flat, pointer-free runtime value cell stored across registers, locals, and the VM stack.
 type Val {
 	Tag  uint8,
@@ -140,6 +158,8 @@ type ValArena {
 	ClosureTypeArgs []uint32,
 	Closures        []ClosureObj,
 	Builders        []string,
+	// StrBytes is the bytes of the strings interned in Strs (ArenaBytes).
+	StrBytes uint64,
 }
 
 // NewValArena constructs an initialized flat value arena with interned empty string at index 0.
@@ -162,6 +182,7 @@ func NewValArena() ValArena {
 		ClosureTypeArgs: []uint32{},
 		Closures:        []ClosureObj{},
 		Builders:        []string{},
+		StrBytes:        uint64(0),
 	}
 }
 
@@ -237,6 +258,7 @@ func AllocStrVal(arena mut ValArena, typeIdx uint32, s string) Val {
 		let next = uint32(arena.Strs.Len())
 		arena.Strs = arena.Strs.Append(s)
 		arena.StrIndex[s] = next
+		arena.StrBytes = arena.StrBytes + uint64(s.Len())
 		next
 	}
 	Val{Tag: TagStr, Type: t, Aux: id, Data: uint64(s.Len())}
@@ -251,7 +273,20 @@ func ReadStr(arena ValArena, v Val) string {
 }
 
 // RetainVal increments the reference count on slice or map backings held by v.
+// A tuple or record has no count of its own: a copy of its handle is one more
+// holder of each part, so RetainVal retains each part once (a part that is a
+// pack, its parts). A write through the copy then reads a slice's or map's
+// count above one and copies it (WriteSliceElemCOW, MapPutValCOW), and the
+// original keeps its value: docs/design.md, values. It walks the packs, never
+// a slice's or map's elements.
 func RetainVal(arena mut ValArena, v Val) {
+	if (v.Tag == TagTuple || v.Tag == TagRecord) && int(v.Aux) < arena.PackHeads.Len() {
+		let h = arena.PackHeads[int(v.Aux)]
+		for i in 0..int(h.Len) {
+			RetainVal(arena, arena.PackElems[int(h.Start)+i])
+		}
+		return
+	}
 	if v.Tag == TagSlice || v.Tag == TagArray {
 		let hi = int(v.Aux)
 		if hi < arena.SliceHeads.Len() {
@@ -269,8 +304,16 @@ func RetainVal(arena mut ValArena, v Val) {
 	}
 }
 
-// ReleaseVal decrements the reference count on slice or map backings held by v.
+// ReleaseVal decrements the reference count on slice or map backings held by
+// v; a tuple's or record's parts once each, as RetainVal retains them.
 func ReleaseVal(arena mut ValArena, v Val) {
+	if (v.Tag == TagTuple || v.Tag == TagRecord) && int(v.Aux) < arena.PackHeads.Len() {
+		let h = arena.PackHeads[int(v.Aux)]
+		for i in 0..int(h.Len) {
+			ReleaseVal(arena, arena.PackElems[int(h.Start)+i])
+		}
+		return
+	}
 	if v.Tag == TagSlice || v.Tag == TagArray {
 		let hi = int(v.Aux)
 		if hi < arena.SliceHeads.Len() {
@@ -292,6 +335,90 @@ func ReleaseVal(arena mut ValArena, v Val) {
 	}
 }
 
+// ACopyKeepsItsValueUnderWrites: a value held by one binding is never changed
+// by a write through another (docs/design.md, values). A record of a slice,
+// a map, a nested record of a slice and a slice of records goes through
+// a drawn sequence of element writes, each through a "let mut" copy, a
+// parameter the callee copies and writes, or a returned value; every value
+// of the sequence then equals the reference model, which copies eagerly.
+// The first failing draw is the shape of the wf10 boardtree fault (let mut
+// w = s; w.Up[i] = false changed s). Mutant: eval-pack-copy-retains-nothing.
+law ACopyKeepsItsValueUnderWrites(seed uint64, n uint8) {
+	verdictLinesOf(valueCopiesSource(seed, int(n)%6+1)) == []string{"ok Values"}
+}
+
+// valueCopiesSource is the program ACopyKeepsItsValueUnderWrites runs: ops
+// writes from v0, write k (from 1) setting the drawn place of v(k-1)'s
+// value to k in vk, and the test's asserts that each vk equals the model.
+func valueCopiesSource(seed uint64, ops int) string {
+	let mut model = [][]int{[]int{0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0}}
+	let mut body = "\tlet v0 = R{S: []int{0, 0, 0}, M: Map[int, int]{0: 0, 1: 0, 2: 0}, N: In{T: []int{0, 0, 0}}, L: []In{In{T: []int{0}}, In{T: []int{0}}, In{T: []int{0}}}}\n"
+	for k in 1..ops+1 {
+		let b = int((seed >> uint64(8*(k-1))) & uint64(255))
+		let form = b % 3
+		let sel = (b / 3) % 4
+		let i = (b / 12) % 3
+		let places = []string{"S[\(i)]", "M[\(i)]", "N.T[\(i)]", "L[\(i)].T[0]"}
+		if form == 0 {
+			body = body + "\tlet mut v\(k) = v\(k - 1)\n\tv\(k)." + places[sel] + " = \(k)\n"
+		} else if form == 1 {
+			body = body + "\tlet v\(k) = put(v\(k - 1), \(sel), \(i), \(k))\n"
+		} else {
+			body = body + "\tlet mut v\(k) = pass(v\(k - 1))\n\tv\(k)." + places[sel] + " = \(k)\n"
+		}
+		let mut next = model[k-1].Clone()
+		next[sel*3+i] = k
+		model = model.Append(next)
+	}
+	for k, m in model {
+		let mut parts = []string{}
+		for x in m {
+			parts = parts.Append("\(x)")
+		}
+		body = body + "\tassert same(v\(k), []int{" + strings.Join(parts, ", ") + "})\n"
+	}
+		"type In { T []int }\n\ntype R { S []int, M Map[int, int], N In, L []In }\n\n" +
+		"func put(r R, sel int, i int, x int) R {\n\tlet mut w = r\n\tif sel == 0 {\n\t\tw.S[i] = x\n\t} else if sel == 1 {\n\t\tw.M[i] = x\n\t} else if sel == 2 {\n\t\tw.N.T[i] = x\n\t} else {\n\t\tw.L[i].T[0] = x\n\t}\n\tw\n}\n\n" +
+		"func pass(r R) R { r }\n\n" +
+		"func same(r R, m []int) bool {\n\tfor j in 0..3 {\n\t\tif r.S[j] != m[j] || r.M[j] != m[3+j] || r.N.T[j] != m[6+j] || r.L[j].T[0] != m[9+j] {\n\t\t\treturn false\n\t\t}\n\t}\n\ttrue\n}\n\n" +
+		"test Values {\n" + body + "}\n"
+}
+
+// AWriteThroughAUniqueRecordCopiesNoSlice: n element writes through the
+// slice of a record one binding holds write in place (a copy of the record
+// retains its parts, so a write through a held copy copies, and a write
+// through the one holder does not): the arena's slice slots grow linearly
+// with n: at n and 2n the writes take at most n slots beyond what building
+// the slice takes (one copy: the builder's xs still holds the slice at the
+// first write), where a copy at each write takes n squared.
+// Mutant: eval-slice-write-copies-a-unique-slice.
+law AWriteThroughAUniqueRecordCopiesNoSlice(m uint8) {
+	let n = 8 + int(m)%8
+	let built = valueCopiesSlots(n, false)
+	let built2 = valueCopiesSlots(2*n, false)
+	let wrote = valueCopiesSlots(n, true)
+	let wrote2 = valueCopiesSlots(2*n, true)
+	built > 0 && built2 > 0 && wrote >= built && wrote-built <= n && wrote2 >= built2 && wrote2-built2 <= 2*n
+}
+
+// valueCopiesSlots is the arena's slice slots the test takes that builds a
+// record of a slice of n ints and, when writes, writes each of them
+// through it, or -1 when the test does not pass.
+func valueCopiesSlots(n int, writes bool) int {
+	let loop = if writes { "\tfor i in 0..\(n) {\n\t\tw.S[i] = i\n\t}\n" } else { "" }
+	let last = if writes { n - 1 } else { 0 }
+	let bind = if writes { "let mut w" } else { "let w" }
+	let src = "type R { S []int, N int }\n\ntest Writes {\n\tlet mut xs = []int{}\n\tfor _ in 0..\(n) {\n\t\txs = xs.Append(0)\n\t}\n\t" + bind + " = R{S: xs, N: 1}\n" + loop + "\tassert w.S[\(n - 1)] == \(last)\n}\n"
+	let (prog0, _) = boundLawParams(src, "")
+	let mut prog = prog0
+	let before = prog.Arena.SliceElems.Len()
+	let (vs, _) = EvalPackageLaws(&prog, prog.RootPkg, DefaultLawRunConfig(DefaultBudget(), uint64(1)))
+	if vs.Len() != 1 || vs[0].Status != StatusPassed {
+		return -1
+	}
+	prog.Arena.SliceElems.Len() - before
+}
+
 func retainSliceElems(arena mut ValArena, elems []Val) {
 	for e in elems {
 		RetainVal(arena, e)
@@ -305,6 +432,95 @@ func retainKeyValPairs(arena mut ValArena, keys []Val, vals []Val) {
 	for v in vals {
 		RetainVal(arena, v)
 	}
+}
+
+// ArenaBytes is what arena's values cost of a byte budget, as stage 0
+// charges them (internal/stage0/eval interp.go build: 16 bytes a slot, a
+// string its bytes): every slot of SliceElems (MakeSliceVal, MakeArrayVal,
+// SubSliceVal's copy, the copies of AppendSliceValCOW, ReserveSliceVal,
+// CloneSliceVal and WriteSliceElemCOW), of MapKeys and MapVals (the map
+// makers and their copies), of PackElems (MakeTupleVal, MakeRecordVal) and
+// of ClosureCaps, and the bytes of each interned string (AllocStrVal). The
+// arena only grows, so the VM charges its growth (runVMLoop).
+func ArenaBytes(arena ValArena) uint64 {
+	let slots = arena.SliceElems.Len() + arena.MapKeys.Len() + arena.MapVals.Len() + arena.PackElems.Len() + arena.ClosureCaps.Len()
+	uint64(slots)*uint64(16) + arena.StrBytes
+}
+
+// ValArenaMark is a ValArena's size at one point, with a copy of the
+// backings it held then: a value made after the mark may retain one of
+// them (an OpConst retains its constant) or append in place past its used
+// length, so RewindValArena puts their counts and lengths back.
+type ValArenaMark {
+	Strs            int,
+	SliceElems      int,
+	SliceBacks      []SliceBack,
+	SliceHeads      int,
+	MapKeys         int,
+	MapVals         int,
+	MapBacks        []MapBack,
+	MapHeads        int,
+	PackElems       int,
+	PackHeads       int,
+	ClosureCaps     int,
+	ClosureTypeArgs int,
+	Closures        int,
+	Builders        int,
+	StrBytes        uint64,
+}
+
+// MarkValArena is arena's mark now (RewindValArena).
+func MarkValArena(arena ValArena) ValArenaMark {
+	ValArenaMark{
+		Strs:            arena.Strs.Len(),
+		SliceElems:      arena.SliceElems.Len(),
+		SliceBacks:      arena.SliceBacks.Clone(),
+		SliceHeads:      arena.SliceHeads.Len(),
+		MapKeys:         arena.MapKeys.Len(),
+		MapVals:         arena.MapVals.Len(),
+		MapBacks:        arena.MapBacks.Clone(),
+		MapHeads:        arena.MapHeads.Len(),
+		PackElems:       arena.PackElems.Len(),
+		PackHeads:       arena.PackHeads.Len(),
+		ClosureCaps:     arena.ClosureCaps.Len(),
+		ClosureTypeArgs: arena.ClosureTypeArgs.Len(),
+		Closures:        arena.Closures.Len(),
+		Builders:        arena.Builders.Len(),
+		StrBytes:        arena.StrBytes,
+	}
+}
+
+// RewindValArena drops every value arena made after m, as stage 0's
+// collector drops a law case's values when the case ends (internal/stage0/eval
+// runs each case in its own interpreter): no value made before m refers to
+// one made after it, so only the caller, who knows that nothing it keeps
+// was made after m, rewinds.
+func RewindValArena(arena mut ValArena, m ValArenaMark) {
+	for i in m.Strs..arena.Strs.Len() {
+		let s = arena.Strs[i]
+		match arena.StrIndex.Get(s) {
+		case option.Some{at}:
+			if int(at) == i {
+				arena.StrIndex = arena.StrIndex.Delete(s)
+			}
+		case option.None:
+		}
+	}
+	arena.Strs = arena.Strs[0:m.Strs]
+	arena.SliceElems = arena.SliceElems[0:m.SliceElems]
+	arena.SliceBacks = m.SliceBacks.Clone()
+	arena.SliceHeads = arena.SliceHeads[0:m.SliceHeads]
+	arena.MapKeys = arena.MapKeys[0:m.MapKeys]
+	arena.MapVals = arena.MapVals[0:m.MapVals]
+	arena.MapBacks = m.MapBacks.Clone()
+	arena.MapHeads = arena.MapHeads[0:m.MapHeads]
+	arena.PackElems = arena.PackElems[0:m.PackElems]
+	arena.PackHeads = arena.PackHeads[0:m.PackHeads]
+	arena.ClosureCaps = arena.ClosureCaps[0:m.ClosureCaps]
+	arena.ClosureTypeArgs = arena.ClosureTypeArgs[0:m.ClosureTypeArgs]
+	arena.Closures = arena.Closures[0:m.Closures]
+	arena.Builders = arena.Builders[0:m.Builders]
+	arena.StrBytes = m.StrBytes
 }
 
 // MakeSliceVal allocates a new slice in arena holding elems with given initial capacity.
@@ -411,12 +627,20 @@ func WriteSliceElemCOW(arena mut ValArena, v Val, idx uint32, elem Val) Val {
 	MakeSliceVal(arena, v.Type, elems, uint32(elems.Len()))
 }
 
-// AppendSliceValCOW appends elem to v in place when unshared with spare capacity, else clones.
+// AppendSliceValCOW appends elem to v in place when v ends where its
+// backing's used part ends and the backing has room, else clones. The slot
+// it writes is past every view's end, so no other value sees it, however
+// many share the backing: stage 0's appendTo grows a store in place on the
+// same test (internal/stage0/eval coll.go). A shared count is no reason to
+// copy: an extern's argument (collections.appendElem) and a chain of
+// appends that keeps its heads (appendTextToBytesSlice, the wire encoder's
+// and strings.Builder's bytes) both share v, and a copy at each append made
+// n appends cost n squared slots.
 func AppendSliceValCOW(arena mut ValArena, v Val, elem Val) Val {
 	let h = arena.SliceHeads[int(v.Aux)]
 	let bi = int(h.Back)
 	let b = arena.SliceBacks[bi]
-	if b.Refs <= uint32(1) && h.Off+h.Len == b.Len && b.Len < b.Cap {
+	if h.Off+h.Len == b.Len && b.Len < b.Cap {
 		let slot = int(b.Start + b.Len)
 		RetainVal(arena, elem)
 		arena.SliceElems[slot] = elem
@@ -432,6 +656,40 @@ func AppendSliceValCOW(arena mut ValArena, v Val, elem Val) Val {
 	let curLen = uint32(elems.Len())
 	let nextCap = if curLen < uint32(4) { uint32(4) } else { curLen * uint32(2) }
 	MakeSliceVal(arena, v.Type, elems, nextCap)
+}
+
+// AnExternAppendOfAnUnsharedSliceAppendsInPlace: n appends to one slice
+// fill the arena with slots linear in n (the doubling stores sum to under
+// 6n), on both shapes that share the slice at each append: an extern's
+// argument beside the caller's variable (out = appendElem(out, x),
+// std/collections' Map), and a chain that keeps each head it passes
+// (appendTextToBytesSlice: wire encoding, json's AppendQuoted, a
+// strings.Builder). Each append still leaves the old value as it was.
+// Mutant: eval-append-copies-a-shared-slice.
+law AnExternAppendOfAnUnsharedSliceAppendsInPlace(n uint8, chain bool) {
+	let count = 16 + int(n)
+	let mut arena = NewValArena()
+	let mut xs = MakeSliceVal(&arena, TypeBytes, []Val{}, uint32(0))
+	let mut first = xs
+	for i in 0..count {
+		let e = BoolVal(TypeBool, i%2 == 0)
+		if chain {
+			xs = AppendSliceValCOW(&arena, xs, e)
+		} else {
+			RetainVal(&arena, xs)
+			let next = AppendSliceValCOW(&arena, xs, e)
+			ReleaseVal(&arena, xs)
+			ReleaseVal(&arena, xs)
+			xs = next
+		}
+		if i == 0 {
+			first = xs
+		}
+	}
+	assert ReadSliceLen(arena, first) == uint32(1) && ReadSliceLen(arena, xs) == uint32(count)
+	let lastBit = if (count-1)%2 == 0 { uint64(1) } else { uint64(0) }
+	assert ReadSliceElem(arena, xs, uint32(count-1)).Data == lastBit
+	arena.SliceElems.Len() <= 6*count
 }
 
 // ReserveSliceVal ensures slice v has room for at least extra more elements.
@@ -1027,12 +1285,21 @@ func failureFieldText(tp TypePool, arena ValArena, v Val) string {
 	}
 	if v.Tag == TagNativeObj || v.Tag == TagOperation {
 		let tname = if int(v.Type) < tp.Name.Len() && tp.Name[int(v.Type)] != "" { tp.Name[int(v.Type)] } else { "native" }
+		if isRedactedTypeName(tname) {
+			return "<Redacted>"
+		}
 		return "<" + tname + ">"
 	}
 	if v.Tag == TagFunc {
 		return "<func>"
 	}
 	DescribeVal(tp, arena, v)
+}
+
+// isRedactedTypeName reports whether a type name is config.Redacted or one
+// of its instances: the secret's text is its type's name, never its value.
+func isRedactedTypeName(name string) bool {
+	name == "Redacted" || strings.HasPrefix(name, "Redacted[")
 }
 
 // DescribeVal formats a runtime value for diagnostics, diffs, and inspect output.
@@ -1107,6 +1374,9 @@ func DescribeVal(tp TypePool, arena ValArena, v Val) string {
 	}
 	if v.Tag == TagNativeObj || v.Tag == TagOperation {
 		let tname = if int(v.Type) < tp.Name.Len() && tp.Name[int(v.Type)] != "" { tp.Name[int(v.Type)] } else { "<native>" }
+		if isRedactedTypeName(tname) {
+			return "<Redacted>"
+		}
 		return tname
 	}
 	"<func>"

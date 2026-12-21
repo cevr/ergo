@@ -6,6 +6,7 @@ import compiler/check/types
 import compiler/syntax
 import dense
 import option
+import strings
 
 // LoopPatch records pending break or continue instruction indices within an active loop.
 type LoopPatch {
@@ -13,31 +14,41 @@ type LoopPatch {
 	Continues     []uint32,
 	IterDepth     uint32,
 	ScopeLocalLen uint32,
+	IsSeq         bool,
 }
 
 // FnBuilder holds per-function compilation state during bytecode generation.
 type FnBuilder {
-	PkgIdx      uint32,
-	File        uint32,
-	FnIdx       uint32,
-	ParamCount  uint32,
-	FailsType   uint32,
-	ReturnType  uint32,
-	LocalByDef  Map[string, uint32],
-	LocalTypes  []uint32,
-	LocalIsRef  []bool,
-	CapByDef    Map[string, uint32],
-	CapTypes    []uint32,
-	CapIsRef    []bool,
-	CapRefs     []ClosureCapRef,
-	SlotCount   uint32,
-	Loops       []LoopPatch,
-	IterDepth   uint32,
-	TypeParams  []string,
-	TypeParamID []uint32,
-	CodeStart   uint32,
-	IsLaw       bool,
-	Writebacks  []Writeback,
+	PkgIdx       uint32,
+	File         uint32,
+	FnIdx        uint32,
+	ParamCount   uint32,
+	FailsType    uint32,
+	ReturnType   uint32,
+	LocalByDef   Map[string, uint32],
+	LocalTypes   []uint32,
+	LocalIsRef   []bool,
+	CapByDef     Map[string, uint32],
+	CapTypes     []uint32,
+	CapIsRef     []bool,
+	CapRefs      []ClosureCapRef,
+	SlotCount    uint32,
+	Loops        []LoopPatch,
+	IterDepth    uint32,
+	TypeParams   []string,
+	TypeParamID  []uint32,
+	CodeStart    uint32,
+	IsLaw        bool,
+	Writebacks   []Writeback,
+	Aliases      Map[string, compileExprAlias],
+	IsSeqYield   bool,
+	SeqStateCap  uint32,
+	SeqRetCap    uint32,
+	SeqRetType   uint32,
+	SeqFailsType uint32,
+	HasSeqState  bool,
+	SeqStateSlot uint32,
+	SeqRetSlot   uint32,
 }
 
 // Writeback is a borrow of a place (&p.f, &xs[i]) passed to a call: the
@@ -89,6 +100,12 @@ type CompileUnitCtx {
 	// values the checker converted, each the Machine or InputMachine type
 	// it converted to (its MachineConvs; compileMachineValue).
 	MachineTo Map[int, uint32],
+	// CellAt is the package nodes (by index) of the values the checker
+	// converted to an operation type one of whose methods takes a pointer
+	// (its Convs rows with Cell): each moves into a cell where it is
+	// converted (CompileExprNode), so every copy of the op value shares
+	// its writes, as the Go route's pointer in the interface does.
+	CellAt Map[int, bool],
 	// Shared is K's files and type tables, the one entry 0: the compile walk
 	// reads them through sharedOf and never writes them.
 	Shared Map[int, unitShared],
@@ -272,6 +289,7 @@ func countPackagePNodes(k expr.Pkg) int {
 }
 
 func buildUnitCtx(prog mut Program, pkgIdx uint32, pkgPath string, d load.Typed, pkgMap Map[string, uint32]) CompileUnitCtx {
+	releaseRecordPackage(prog, pkgIdx, pkgPath, d)
 	let n = countPackagePNodes(d.K)
 	let kSlim = expr.WithReachDeps(expr.WithDeps(d.K, []expr.Dep{}), []expr.Dep{})
 	let mut exprTypes = []uint32{}
@@ -353,6 +371,12 @@ func buildUnitCtx(prog mut Program, pkgIdx uint32, pkgPath string, d load.Typed,
 	for c in d.T.MachineConvs {
 		machineTo = machineTo.Put(dense.Index(c.At), ImportStoreType(prog, &tctx, c.To, []uint32{}))
 	}
+	let mut cellAt = Map[int, bool]{}
+	for c in d.T.Convs {
+		if c.Cell {
+			cellAt = cellAt.Put(dense.Index(c.At), true)
+		}
+	}
 	CompileUnitCtx{
 		PkgIdx:          pkgIdx,
 		PkgPath:         pkgPath,
@@ -368,33 +392,43 @@ func buildUnitCtx(prog mut Program, pkgIdx uint32, pkgPath string, d load.Typed,
 		Checked:         checked,
 		Bits:            bitsAt,
 		MachineTo:       machineTo,
+		CellAt:          cellAt,
 		Shared:          Map[int, unitShared]{}.Put(0, unitShared{Parsed: kSlim.Parsed, Kinds: kSlim.Kinds, Ext: kSlim.Ext, Foreign: kSlim.Foreign, Ifaces: kSlim.Ifaces}),
 	}
 }
 
 func newBuilder(pkgIdx uint32, file uint32, fnIdx uint32, failsType uint32, retType uint32, tparams []string, tparamIDs []uint32, isLaw bool) FnBuilder {
 	FnBuilder{
-		PkgIdx:      pkgIdx,
-		File:        file,
-		FnIdx:       fnIdx,
-		ParamCount:  uint32(0),
-		FailsType:   failsType,
-		ReturnType:  retType,
-		LocalByDef:  Map[string, uint32]{},
-		LocalTypes:  []uint32{},
-		LocalIsRef:  []bool{},
-		CapByDef:    Map[string, uint32]{},
-		CapTypes:    []uint32{},
-		CapIsRef:    []bool{},
-		CapRefs:     []ClosureCapRef{},
-		SlotCount:   uint32(0),
-		Loops:       []LoopPatch{},
-		IterDepth:   uint32(0),
-		TypeParams:  tparams,
-		TypeParamID: tparamIDs,
-		CodeStart:   uint32(0),
-		IsLaw:       isLaw,
-		Writebacks:  []Writeback{},
+		PkgIdx:       pkgIdx,
+		File:         file,
+		FnIdx:        fnIdx,
+		ParamCount:   uint32(0),
+		FailsType:    failsType,
+		ReturnType:   retType,
+		LocalByDef:   Map[string, uint32]{},
+		LocalTypes:   []uint32{},
+		LocalIsRef:   []bool{},
+		CapByDef:     Map[string, uint32]{},
+		CapTypes:     []uint32{},
+		CapIsRef:     []bool{},
+		CapRefs:      []ClosureCapRef{},
+		SlotCount:    uint32(0),
+		Loops:        []LoopPatch{},
+		IterDepth:    uint32(0),
+		TypeParams:   tparams,
+		TypeParamID:  tparamIDs,
+		CodeStart:    uint32(0),
+		IsLaw:        isLaw,
+		Writebacks:   []Writeback{},
+		Aliases:      Map[string, compileExprAlias]{},
+		IsSeqYield:   false,
+		SeqStateCap:  uint32(0),
+		SeqRetCap:    uint32(0),
+		SeqRetType:   TypeVoid,
+		SeqFailsType: TypeVoid,
+		HasSeqState:  false,
+		SeqStateSlot: uint32(0),
+		SeqRetSlot:   uint32(0),
 	}
 }
 
@@ -468,9 +502,12 @@ func extractParamTypesAndFlags(prog mut Program, ctx mut CompileUnitCtx, p synta
 		let fl = syntax.FieldListOf(p.Tree, f.Params).List
 		for i in 0..syntax.Len(fl) {
 			let fd = syntax.FieldOf(p.Tree, syntax.Item(p.Tree, fl, i))
-			let isMut = fd.Mut >= 0
+			let mut isMut = fd.Mut >= 0
 			let ty = match dense.Unpack(fd.Type) {
 			case option.Some{Value: tn}:
+				if syntax.KindOf(p.Tree, tn) == syntax.KStarExpr && syntax.TokKind(p, syntax.StarExprOf(p.Tree, tn).Star) == syntax.Mut {
+					isMut = true
+				}
 				let tk = types.Resolve(&ctx.TypeCtx.S, env, tn)
 				ImportStoreType(prog, &ctx.TypeCtx, tk, tparamIDs)
 			case option.None:
@@ -689,10 +726,13 @@ func registerDeclsForPkg(prog mut Program, ctx mut CompileUnitCtx) ([]uint32, []
 				let isExt = isSomeOpt(fd.Extern)
 				let mut natID = NatNone
 				if isExt {
-					natID = ResolveStdNativeID(ctx.PkgPath, fnName)
-					if natID == NatNone {
-						natID = ResolveBuiltinName(fnName)
+					let target = match externrowsTarget(p, fd.Extern) {
+					case option.Some as t:
+						t.Value
+					case option.None:
+						""
 					}
+					natID = ResolveExternNativeID(ctx.PkgPath, fnName, target)
 				}
 				prog.Fns = prog.Fns.Append(FnMeta{
 					Name:       fnName,
@@ -725,6 +765,15 @@ func registerDeclsForPkg(prog mut Program, ctx mut CompileUnitCtx) ([]uint32, []
 				prog.FnByDefNode[DefNodeKey(ctx.PkgIdx, defPNode)] = fnIdx
 				let lookupKey = if isMethod { "\(ctx.PkgIdx):\(recvName).\(fnName)" } else { "\(ctx.PkgIdx):\(fnName)" }
 				prog.FnByKey[lookupKey] = fnIdx
+				// A function whose first parameter is a type of this package
+				// is also its receiver's: r.IntN(n) on a rand.PCG calls
+				// IntN(p PCG, n), never another IntN of the package.
+				if !isMethod && allPTypes.Len() > 0 {
+					let recvKey = nativesRandReceiverKey(*prog, ctx.PkgIdx, allPTypes[0], fnName)
+					if recvKey != "" && !isSomeU32Map(prog.FnByKey, recvKey) {
+						prog.FnByKey[recvKey] = fnIdx
+					}
+				}
 				fnDeclNodes = fnDeclNodes.Append(uint32(f))
 				fnDeclNodes = fnDeclNodes.Append(uint32(dense.Index(dc)))
 				fnDeclNodes = fnDeclNodes.Append(fnIdx)
@@ -781,57 +830,7 @@ func registerDeclsForPkg(prog mut Program, ctx mut CompileUnitCtx) ([]uint32, []
 				fnDeclNodes = fnDeclNodes.Append(fnIdx)
 			} else if kd == syntax.KLawDecl {
 				let ld = syntax.LawDeclOf(p.Tree, dc)
-				let lname = textOfNameNode(p, ld.Name)
-				let fnIdx = uint32(prog.Fns.Len())
-				let (fname, ln, cl) = resolveDeclSite(*prog, ctx.PkgIdx, uint32(f), p, ld.Name)
-				prog.DeclStart[fnIdx] = siteAtOffset(*prog, ctx.PkgIdx, uint32(f), syntax.TokPos(p, ld.Law))
-				prog.ResultSite[fnIdx] = siteAtOffset(*prog, ctx.PkgIdx, uint32(f), resultOffset(p, ld.Body, syntax.TokPos(p, ld.Law)))
-				let (tpNames, tpIDs) = extractTypeParamNames(prog, p, ld.TypeParams)
-				let mut ptypes = []uint32{}
-				let mut pmut = []bool{}
-				let mut pnames = []string{}
-				match dense.Unpack(ld.Params) {
-				case option.Some{Value: flNode}:
-					let (ps, pns, pms) = resolveFieldListParamTypes(prog, ctx, p, flNode, tpNames, tpIDs)
-					ptypes = ps
-					pnames = pns
-					pmut = pms
-				case option.None:
-				}
-				let pStart = uint32(prog.ParamTypes.Len())
-				for pt in ptypes { prog.ParamTypes = prog.ParamTypes.Append(pt) }
-				for pm in pmut { prog.ParamMut = prog.ParamMut.Append(pm) }
-				for pn in pnames { prog.ParamNames = prog.ParamNames.Append(pn) }
-				prog.Fns = prog.Fns.Append(FnMeta{
-					Name:       lname,
-					Pkg:        ctx.PkgIdx,
-					Kind:       FnKindLaw,
-					TypeIdx:    InternFunc(&prog.Types, ptypes, TypeBool, TypeVoid),
-					ParamCount: uint32(ptypes.Len()),
-					ParamStart: pStart,
-					CapCount:   uint32(0),
-					SlotCount:  uint32(ptypes.Len()),
-					CodeStart:  uint32(0),
-					CodeLen:    uint32(0),
-					FailsType:  TypeVoid,
-					ReturnType: TypeBool,
-					File:       uint32(f),
-					Node:       uint32(dense.Index(dc)),
-					Line:       ln,
-					Col:        cl,
-					FileName:   fname,
-					IsNative:   false,
-					NativeID:   NatNone,
-					IsMethod:   false,
-					RecvName:   "",
-					IsEqLaw:    ld.Equation,
-					GuardNode:  uint32(0),
-					HasGuard:   false,
-					HasParams:  ptypes.Len() > 0,
-				})
-				fnDeclNodes = fnDeclNodes.Append(uint32(f))
-				fnDeclNodes = fnDeclNodes.Append(uint32(dense.Index(dc)))
-				fnDeclNodes = fnDeclNodes.Append(fnIdx)
+				fnDeclNodes = compileLawFn(prog, ctx, f, p, dc, textOfNameNode(p, ld.Name), fnDeclNodes)
 			} else if kd == syntax.KTypeDecl {
 				let td = syntax.TypeDeclOf(p.Tree, dc)
 				if isSomeOpt(td.Where) && !isSomeOpt(td.TypeParams) {
@@ -917,10 +916,136 @@ func registerDeclsForPkg(prog mut Program, ctx mut CompileUnitCtx) ([]uint32, []
 					refinedDecls = refinedDecls.Append(parseFnIdx)
 					refinedDecls = refinedDecls.Append(whereFnIdx)
 				}
+				// A machine's member law with a body and no reach clause is a
+				// law over its parameters titled M.L, as stage 0 runs it
+				// (check collectMachineLaws, Law.Title; lower lawRuns); a law
+				// with a reach clause is decided on the machine's graph
+				// (compiler/testexec machinelaws.ergo). A dot is in no
+				// declared name, so M.L meets no top-level law or function.
+				match dense.Unpack(td.Spec) {
+				case option.Some{Value: spec}:
+					if syntax.KindOf(p.Tree, spec) == syntax.KMachineType {
+						let members = syntax.MachineTypeOf(p.Tree, spec).Members
+						for j in 0..syntax.Len(members) {
+							let m = syntax.Item(p.Tree, members, j)
+							if syntax.KindOf(p.Tree, m) == syntax.KLawDecl {
+								let ld = syntax.LawDeclOf(p.Tree, m)
+								if isSomeOpt(ld.Body) && !isSomeOpt(ld.Reach) {
+									fnDeclNodes = compileLawFn(prog, ctx, f, p, m, textOfNameNode(p, td.Name)+"."+textOfNameNode(p, ld.Name), fnDeclNodes)
+								}
+							}
+						}
+					}
+				case option.None:
+				}
 			}
 		}
 	}
+	machineinitRegister(prog, ctx)
 	(varDeclNodes, fnDeclNodes, refinedDecls)
+}
+
+// MachineBodyLawsRunAsLaws: each member law of a machine that has a body
+// and no reach clause runs as a law over its parameters titled M.L, in
+// declaration order, and is refuted when its body is false, as stage 0
+// runs it (check collectMachineLaws, lower lawRuns); the machine's reach
+// law is not one of them (compiler/testexec decides it on the graph).
+// Mutants: eval-machine-body-law-drops-the-last,
+// eval-machine-reach-law-runs-as-a-body-law.
+law MachineBodyLawsRunAsLaws(oks []bool) {
+	let mut laws = ""
+	let mut want = []string{}
+	for i, ok in oks {
+		if i >= 4 {
+			break
+		}
+		laws = laws + "\tlaw L\(i)(x int) { " + (if ok { "x == x" } else { "x != x" }) + " },\n"
+		want = want.Append((if ok { "ok law M.L" } else { "FAIL law M.L" }) + "\(i)")
+	}
+	let prelude = load.Unit{
+		Tab:   load.TablesOf("", "@pkg prelude prelude 1\n"),
+		Files: []bind.File{bind.File{Name: "prelude.ergo", Parsed: syntax.Parse(machineLawPrelude)}},
+		Paths: []string{"prelude.ergo"},
+		Path:  "prelude",
+		Dir:   "prelude",
+	}
+	let (ext, foreign) = load.Prelude(load.LoadAll([]load.Unit{prelude}, []types.Iface{}, 1))
+	let body = "\ntype M machine[St, Ev] {\n\tinitial: A,\n\tstep:    step,\n\n\tlaw R reaches B,\n" + laws + "}\n"
+	let main = load.Unit{
+		Tab:   load.Tables{Ext: ext, Foreign: foreign, PkgName: "main", PkgPath: "main"},
+		Files: []bind.File{bind.File{Name: "m.ergo", Parsed: syntax.Parse(machineLawProgram + body)}},
+		Paths: []string{"m.ergo"},
+		Path:  "main",
+		Dir:   ".",
+	}
+	let (prog0, errs) = CompileProgram(load.LoadAll([]load.Unit{prelude, main}, []types.Iface{}, 1))
+	let mut prog = prog0
+	let (vs, _) = EvalPackageLaws(&prog, prog.RootPkg, DefaultLawRunConfig(DefaultBudget(), uint64(1)))
+	if errs.Len() > 0 || vs.Len() != want.Len() {
+		return false
+	}
+	for i, v in vs {
+		if v.VerdictLine != want[i] && !strings.HasPrefix(v.VerdictLine, want[i]+" ") {
+			return false
+		}
+	}
+	true
+}
+
+// compileLawFn registers the law declaration dc of the file f as a law
+// function titled title, and gives back fnDeclNodes with the function's
+// (file, node, function) triple, from which compileDeclFnBodies compiles
+// its body.
+func compileLawFn(prog mut Program, ctx mut CompileUnitCtx, f int, p syntax.Parsed, dc dense.ID[syntax.Node], title string, fnDeclNodes []uint32) []uint32 {
+	let ld = syntax.LawDeclOf(p.Tree, dc)
+	let fnIdx = uint32(prog.Fns.Len())
+	let (fname, ln, cl) = resolveDeclSite(*prog, ctx.PkgIdx, uint32(f), p, ld.Name)
+	prog.DeclStart[fnIdx] = siteAtOffset(*prog, ctx.PkgIdx, uint32(f), syntax.TokPos(p, ld.Law))
+	prog.ResultSite[fnIdx] = siteAtOffset(*prog, ctx.PkgIdx, uint32(f), resultOffset(p, ld.Body, syntax.TokPos(p, ld.Law)))
+	let (tpNames, tpIDs) = extractTypeParamNames(prog, p, ld.TypeParams)
+	let mut ptypes = []uint32{}
+	let mut pmut = []bool{}
+	let mut pnames = []string{}
+	match dense.Unpack(ld.Params) {
+	case option.Some{Value: flNode}:
+		let (ps, pns, pms) = resolveFieldListParamTypes(prog, ctx, p, flNode, tpNames, tpIDs)
+		ptypes = ps
+		pnames = pns
+		pmut = pms
+	case option.None:
+	}
+	let pStart = uint32(prog.ParamTypes.Len())
+	for pt in ptypes { prog.ParamTypes = prog.ParamTypes.Append(pt) }
+	for pm in pmut { prog.ParamMut = prog.ParamMut.Append(pm) }
+	for pn in pnames { prog.ParamNames = prog.ParamNames.Append(pn) }
+	prog.Fns = prog.Fns.Append(FnMeta{
+		Name:       title,
+		Pkg:        ctx.PkgIdx,
+		Kind:       FnKindLaw,
+		TypeIdx:    InternFunc(&prog.Types, ptypes, TypeBool, TypeVoid),
+		ParamCount: uint32(ptypes.Len()),
+		ParamStart: pStart,
+		CapCount:   uint32(0),
+		SlotCount:  uint32(ptypes.Len()),
+		CodeStart:  uint32(0),
+		CodeLen:    uint32(0),
+		FailsType:  TypeVoid,
+		ReturnType: TypeBool,
+		File:       uint32(f),
+		Node:       uint32(dense.Index(dc)),
+		Line:       ln,
+		Col:        cl,
+		FileName:   fname,
+		IsNative:   false,
+		NativeID:   NatNone,
+		IsMethod:   false,
+		RecvName:   "",
+		IsEqLaw:    ld.Equation,
+		GuardNode:  uint32(0),
+		HasGuard:   false,
+		HasParams:  ptypes.Len() > 0,
+	})
+	fnDeclNodes.Append(uint32(f)).Append(uint32(dense.Index(dc))).Append(fnIdx)
 }
 
 func appendFrontStr(head string, xs []string) []string {
@@ -1040,14 +1165,25 @@ func compileRefinedCheck(prog mut Program, ctx mut CompileUnitCtx, fb mut FnBuil
 	let okJump = EmitJumpOp(prog, OpJumpIfTrue, fb.File, whNode)
 	let tStrIdx = AddConst(prog, AllocStrVal(&prog.Arena, TypeString, tname))
 	EmitOp(prog, OpConst, uint8(0), tStrIdx, uint32(0), uint32(0), fb.File, nameNode)
-	EmitOp(prog, OpLoadLocal, uint8(0), itSlot, uint32(0), uint32(0), fb.File, nameNode)
-	EmitOp(prog, OpToString, uint8(0), uint32(0), uint32(0), uint32(0), fb.File, nameNode)
+	let wStrIdx = AddConst(prog, AllocStrVal(&prog.Arena, TypeString, compileWhereText(parsedAt(ctx, fb.File), whNode, tname)))
+	EmitOp(prog, OpConst, uint8(0), wStrIdx, uint32(0), uint32(0), fb.File, whNode)
 	EmitOp(prog, OpMakeRecord, uint8(0), unsatT, uint32(2), uint32(0), fb.File, nameNode)
 	EmitOp(prog, OpReturnFail, uint8(0), uint32(0), uint32(0), uint32(0), fb.File, nameNode)
 	PatchJumpTarget(prog, okJump, CurrentPC(*prog))
 	EmitOp(prog, OpLoadLocal, uint8(0), itSlot, uint32(0), uint32(0), fb.File, nameNode)
 	EmitOp(prog, OpConvert, uint8(0), targetT, uint32(0), uint32(0), fb.File, nameNode)
 	EmitOp(prog, OpReturnVal, uint8(0), uint32(0), uint32(0), uint32(0), fb.File, nameNode)
+}
+
+// compileWhereText is the Where a refined type tname's derived parse
+// function fails with: its where clause wh as one line, by stage 0's rule
+// (internal/stage0/syntax/refine.go deriveRefinement, WhereText): the
+// clause's tokens (syntax.WhereText), or "the where of tname" when that
+// text holds a backslash or a quote (deriveRefinement :124).
+func compileWhereText(p syntax.Parsed, wh dense.ID[syntax.Node], tname string) string {
+	let src = syntax.SourceOf(p)
+	let text = syntax.WhereText(src[syntax.NodePos(p, wh):syntax.NodeEnd(p, wh)])
+	if strings.IndexAny(text, "\\\"") >= 0 { "the where of " + tname } else { text }
 }
 
 func compileVarInitBodies(prog mut Program, ctx mut CompileUnitCtx, varNodes []uint32) {
@@ -1100,6 +1236,7 @@ func compileVarInitBodies(prog mut Program, ctx mut CompileUnitCtx, varNodes []u
 		prog.Fns[int(fnIdx)].CodeLen = CurrentPC(*prog) - startPC
 		prog.Fns[int(fnIdx)].SlotCount = fb.SlotCount
 	}
+	machineinitCompile(prog, ctx)
 }
 
 func compileDeclFnBodies(prog mut Program, ctx mut CompileUnitCtx, fnNodes []uint32) {
@@ -1153,8 +1290,16 @@ func compileDeclFnBodies(prog mut Program, ctx mut CompileUnitCtx, fnNodes []uin
 				prog.Fns[int(fnIdx)].CodeLen = CurrentPC(*prog) - startPC
 				prog.Fns[int(fnIdx)].SlotCount = fb.SlotCount
 			case option.None:
-				// An extern the evaluator has no native for: a call is a
-				// defect naming it, never a zero result.
+				// An extern the evaluator has no native for runs the Ergo
+				// function its native.externs row names (externrows.ergo);
+				// with none, a call is a defect naming it, never a zero
+				// result.
+				let (_, tpIDs) = extractTypeParamNames(prog, p, fd.TypeParams)
+				if externrowsCompileCall(prog, p, fd.Extern, tpIDs, fnIdx, uint32(f), dc) {
+					prog.Fns[int(fnIdx)].CodeLen = CurrentPC(*prog) - startPC
+					prog.Fns[int(fnIdx)].SlotCount = fnMeta.ParamCount
+					continue
+				}
 				let msg = NoNativeExternDefectPrefix() + ctx.PkgPath + "." + fnMeta.Name
 				let mIdx = AddConst(prog, AllocStrVal(&prog.Arena, TypeString, msg))
 				EmitOp(prog, OpConst, uint8(0), mIdx, uint32(0), uint32(0), uint32(f), dc)
@@ -1199,6 +1344,7 @@ func compileDeclFnBodies(prog mut Program, ctx mut CompileUnitCtx, fnNodes []uin
 				prog.Fns[int(fnIdx)].SlotCount = fb.SlotCount
 			case option.None:
 			}
+			casesCompilePins(prog, ctx, p, f, fnIdx, ld)
 		}
 	}
 }
@@ -1270,7 +1416,11 @@ func compileEqLawBody(prog mut Program, ctx mut CompileUnitCtx, fb mut FnBuilder
 			}
 		}
 		CompileBlockOrExpr(prog, ctx, fb, lhs, TypeVoid)
+		let rhsStart = CurrentPC(*prog)
 		CompileBlockOrExpr(prog, ctx, fb, rhs, TypeVoid)
+		if n == 2 {
+			prog.EqLawSides[fb.FnIdx] = RunSpan{Start: rhsStart, Len: CurrentPC(*prog) - rhsStart}
+		}
 		EmitOp(prog, OpCheckEq, uint8(0), uint32(0), uint32(0), uint32(0), fb.File, bodyNode)
 		EmitOp(prog, OpReturnVal, uint8(0), uint32(0), uint32(0), uint32(0), fb.File, bodyNode)
 		return
@@ -1296,6 +1446,12 @@ func compilePendingClosureBodies(prog mut Program, ctx mut CompileUnitCtx) {
 		let pc = ctx.PendingClosures[idx]
 		idx = idx + 1
 		let fnMeta = prog.Fns[int(pc.FnIdx)]
+		if pc.Synth == synthSeqYield {
+			prog.Fns[int(pc.FnIdx)].CodeStart = CurrentPC(*prog)
+			compileSeqYieldBody(prog, ctx, pc)
+			prog.Fns[int(pc.FnIdx)].CodeLen = CurrentPC(*prog) - prog.Fns[int(pc.FnIdx)].CodeStart
+			continue
+		}
 		if pc.Synth != uint8(0) {
 			prog.Fns[int(pc.FnIdx)].CodeStart = CurrentPC(*prog)
 			compileMachineSynthBody(prog, ctx, pc)
@@ -1305,7 +1461,6 @@ func compilePendingClosureBodies(prog mut Program, ctx mut CompileUnitCtx) {
 		let f = int(pc.File)
 		let p = ctx.K.Parsed[f]
 		let flNode = syntax.NodeAt(p.Tree, int(pc.NodeIdx))
-		let fl = syntax.FuncLitOf(p.Tree, flNode)
 		let startPC = CurrentPC(*prog)
 		prog.Fns[int(pc.FnIdx)].CodeStart = startPC
 		let mut fb = newBuilder(ctx.PkgIdx, pc.File, pc.FnIdx, fnMeta.FailsType, fnMeta.ReturnType, pc.TypeParams, pc.TypeParamID, false)
@@ -1314,7 +1469,11 @@ func compilePendingClosureBodies(prog mut Program, ctx mut CompileUnitCtx) {
 			fb.CapTypes = fb.CapTypes.Append(pc.CapTypes[ci])
 			fb.CapIsRef = fb.CapIsRef.Append(pc.CapIsRef[ci])
 		}
-		let (pNodes, _) = extractParamNames(p, fl.Type)
+		// A trailing block (compileExprBlockClosure) is a body of no
+		// parameters; a func literal binds its parameters first.
+		let isBlock = syntax.KindOf(p.Tree, flNode) == syntax.KBlockStmt
+		let body = if isBlock { flNode } else { syntax.FuncLitOf(p.Tree, flNode).Body }
+		let (pNodes, _) = if isBlock { ([]dense.Opt[syntax.Node]{}, []string{}) } else { extractParamNames(p, syntax.FuncLitOf(p.Tree, flNode).Type) }
 		let mut pIdx = int(fnMeta.ParamStart)
 		for _, optNode in pNodes {
 			let pt = if pIdx < prog.ParamTypes.Len() { prog.ParamTypes[pIdx] } else { TypeVoid }
@@ -1328,21 +1487,27 @@ func compilePendingClosureBodies(prog mut Program, ctx mut CompileUnitCtx) {
 			pIdx = pIdx + 1
 		}
 		fb.ParamCount = fnMeta.ParamCount
-		compileFunctionBlock(prog, ctx, &fb, fl.Body, fnMeta.ReturnType != TypeVoid || fnMeta.FailsType != TypeVoid)
+		compileFunctionBlock(prog, ctx, &fb, body, fnMeta.ReturnType != TypeVoid || fnMeta.FailsType != TypeVoid)
 		prog.Fns[int(pc.FnIdx)].CodeLen = CurrentPC(*prog) - startPC
 		prog.Fns[int(pc.FnIdx)].SlotCount = fb.SlotCount
 		prog.Fns[int(pc.FnIdx)].CapCount = uint32(pc.CapDefs.Len())
 	}
 }
 
-// CompileProgram compiles all packages in loadProg into a self-contained executable Program.
+// CompileProgram compiles all packages in loadProg into a self-contained
+// executable Program; a call of an extern with no native runs the body
+// its row in loadProg.ExternRows names (load.FillExternRows).
 func CompileProgram(loadProg load.Program) (Program, []EvalError) {
-	let (prog, errs, _) = compileProgramTracked(loadProg)
-	(prog, errs)
+	CompileProgramRows(loadProg, Map[string, ExternBody]{})
 }
 
-func compileProgramTracked(loadProg load.Program) (Program, []EvalError, int) {
+func compileProgramTracked(loadProg0 load.Program, passed Map[string, ExternBody]) (Program, []EvalError, int) {
+	let rows = externrowsOf(loadProg0, passed)
+	let (loadProg, memberBound) = memberlawProgram(loadProg0)
 	let mut prog = NewProgram()
+	prog.ExternRows = rows
+	prog.Embeds = loadProg.Assets
+	prog.EmbedAt = embeddedIndex(loadProg.Assets)
 	let errs = []EvalError{}
 	let nPkgs = loadProg.Loaded.Len()
 	for i in 0..nPkgs {
@@ -1361,9 +1526,13 @@ func compileProgramTracked(loadProg load.Program) (Program, []EvalError, int) {
 	}
 	let pkgMap = BuildPkgPathMap(prog)
 	for i in 0..nPkgs {
+		registerDepTypeNames(&prog, uint32(i), loadProg.Loaded[i].K)
+	}
+	for i in 0..nPkgs {
 		let dep = loadProg.Loaded[i]
 		registerDepTypes(&prog, uint32(i), prog.PkgPaths[i], dep.S, dep.K, pkgMap)
 	}
+	fillEarlyInstances(&prog.Types)
 	let mut liveCtxs = 0
 	let mut peakLiveCtxs = 0
 	let mut allVars = [][]uint32{}
@@ -1400,6 +1569,7 @@ func compileProgramTracked(loadProg load.Program) (Program, []EvalError, int) {
 	}
 	wireIndex(&prog)
 	ExtractWitnessMetadata(prog, loadProg, &prog.Witnesses, &prog.RefSpecs)
+	memberlawName(&prog, memberBound)
 	(prog, errs, peakLiveCtxs)
 }
 
@@ -1461,9 +1631,13 @@ func compileCtxRetainingRef(loadProg load.Program) Program {
 	}
 	let pkgMap = BuildPkgPathMap(prog)
 	for i in 0..nPkgs {
+		registerDepTypeNames(&prog, uint32(i), loadProg.Loaded[i].K)
+	}
+	for i in 0..nPkgs {
 		let d = load.TypeAt(loadProg, i)
 		RegisterPackageTypes(&prog, uint32(i), prog.PkgPaths[i], d, pkgMap)
 	}
+	fillEarlyInstances(&prog.Types)
 	let mut ctxs = []CompileUnitCtx{}
 	let mut allVars = [][]uint32{}
 	let mut allFns = [][]uint32{}
@@ -1584,7 +1758,7 @@ law CompileProgramLiveUnitContextsDoNotGrowWithPackages(size uint8) {
 	let n = 2 + int(size%uint8(7))
 	let lp2 = load.LoadAll(compileCtxChainUnits(2), []types.Iface{}, 1)
 	let lpn = load.LoadAll(compileCtxChainUnits(n), []types.Iface{}, 1)
-	let (_, errs2, peak2) = compileProgramTracked(lp2)
-	let (pn, errsn, peakN) = compileProgramTracked(lpn)
+	let (_, errs2, peak2) = compileProgramTracked(lp2, Map[string, ExternBody]{})
+	let (pn, errsn, peakN) = compileProgramTracked(lpn, Map[string, ExternBody]{})
 	errs2.Len() == 0 && errsn.Len() == 0 && peak2 == 1 && peakN == peak2 && compileCtxProgramsEqual(pn, compileCtxRetainingRef(lpn))
 }

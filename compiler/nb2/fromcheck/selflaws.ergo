@@ -24,7 +24,9 @@ import strings
 // name: the provider's function called with x first. None otherwise.
 func selfOpCall(pb mut Pb, fb mut Fb, n dense.ID[syntax.Node], ce syntax.CallExpr, want int) option.Option[int] fails Refused {
 	if pb.self < 0 {
-		return option.None
+		// No Self bound: a member law's bare operation under a named
+		// context is its owner's capability call (bareOwnerOpCall).
+		return try bareOwnerOpCall(pb, fb, n, ce)
 	}
 	let tr = (try parsedOf(pb, fb)).Tree
 	let se = match syntax.ViewOf(tr, ce.Fun) {
@@ -78,6 +80,7 @@ func selfOpCall(pb mut Pb, fb mut Fb, n dense.ID[syntax.Node], ce syntax.CallExp
 			return option.Some{Value: try seqExtern(pb, fb, pkgPath, extName, args, rt)}
 		}
 	}
+	args = args.Concat(try barelawsHarnessCaps(pb, fb, op.Pkg, cd.S, ops[np+2], targs, name))
 	let failset = try failsOf(pb, op.Pkg, ops[np+1], targs)
 	let r = try funcRef(pb, op.Pkg, op.Fn, targs)
 	let d = newLocal(fb, rt)
@@ -159,7 +162,7 @@ func paramMemberCall(pb mut Pb, fb mut Fb, n dense.ID[syntax.Node], ce syntax.Ca
 	}
 	let rt = try typeIn(pb, at, ops[np], fArgs)
 	let failset = try failsOf(pb, at, ops[np+1], fArgs)
-	let r = try funcRef(pb, at, fi, fArgs)
+	let r = try callRef(pb, at, fi, fArgs)
 	let d = newLocal(fb, rt)
 	try fallibleCall(pb, fb, n, mir.Ins{..ins(mir.OCall, d, r, -1, -1), Xs: args}, failset, mark)
 	option.Some{Value: d}
@@ -378,50 +381,26 @@ func selfLawFn(pb mut Pb, at int, name string) int fails Refused {
 // selfOpCall still sees KSelf. Cleared before typing, the checker could
 // not type the body's Self operation calls.
 func ClearSelfRole(pb mut Pb, at int, lawFn int) bool {
-	let d = typedAt(pb, at) catch { case Refused: return false }
-	let mut fns = []expr.Fn{}
-	for i, f0 in d.K.Fns {
-		if i == lawFn {
-			let mut f = f0
-			f.SelfRole = dense.NoID[store.TKey]()
-			fns = fns.Append(f)
-		} else {
-			fns = fns.Append(f0)
-		}
+	let _ = typedAt(pb, at) catch { case Refused: return false }
+	let (got, rest) = pb.typed.Take(at)
+	pb.typed = rest
+	match got {
+	case option.Some as e:
+		let mut v = e.Value
+		v.K.Fns[lawFn].SelfRole = dense.NoID[store.TKey]()
+		pb.typed = pb.typed.Put(at, v)
+		true
+	case option.None:
+		false
 	}
-	let mut k = d.K
-	k.Fns = fns
-	pb.typed[at] = load.Typed{S: d.S, K: k, T: d.T}
-	true
 }
 
 // selfLawEval lowers every pending callee, appends the lowered law to the
 // snapshot's functions and runs it on args; it returns the result's int.
 func selfLawEval(pb mut Pb, lf mir.Func, args []interp.V) (int, string) fails Refused {
-	let mut lowered = Map[int, mir.Func]{}
-	for true {
-		let pend = DrainPending(pb)
-		if pend.Len() == 0 {
-			break
-		}
-		for w in pend {
-			let cf = try Func(pb, w.Pkg, w.Fn, w.Targs)
-			lowered = lowered.Put(w.At, cf)
-		}
-	}
-	let snap = Snapshot(pb)
-	let mut funcs = snap.Funcs
-	for fi in 0..funcs.Len() {
-		match lowered.Get(fi) {
-		case option.Some as cf:
-			funcs[fi] = cf.Value
-		case option.None:
-		}
-	}
-	let entry = funcs.Len()
-	funcs = funcs.Append(lf)
-	let prog = mir.Program{..snap, Funcs: funcs, Entry: entry}
-	let mut m = interp.New(prog, 100000)
+	let mut a = try Assemble(pb)
+	let entry = a.Append(lf)
+	let mut m = interp.New(a.Finish(entry), 100000)
 	let res = interp.Call(&m, entry, args)
 	if res.Kind != interp.RValue {
 		return (0, "interp kind \(res.Kind): \(res.Msg)")
@@ -586,4 +565,125 @@ law LowerSelfLawHandlesSliceIntrinsicAndGenericMethod(seed int) {
 		return false
 	}
 	true
+}
+
+// MemberEquationFunc lowers the member rewrite law fn of package pkg (an
+// operation type's `law L(params) { lhs } == { rhs }`, no when) against
+// the provider the law runner bound (BindSelf), as a function of that
+// provider and the law's parameters whose result is whether the sides
+// agree. As Go's value run decides it (internal/stage0/lower/valueproof.go):
+// lhs runs on one copy of the provider and rhs on another, equal copy; the
+// two providers after them are equal, and so is each side's list of call
+// results, one by one. A helper that needs the owner capability is not
+// bound to either copy, so it refuses at lowering rather than read the
+// provider the sides do not change.
+func MemberEquationFunc(pb mut Pb, pkg int, fn int, targs []int) mir.Func fails Refused {
+	let d = try typedAt(pb, pkg)
+	let f = d.K.Fns[fn]
+	let p = d.K.Parsed[f.File]
+	let s = d.S
+	let ops = store.OperandsOf(s, f.Sig)
+	if store.KindOfType(s, f.Sig) != store.KSig || ops.Len() < 3 {
+		return refuse("signature: none")
+	}
+	let n = ops.Len() - 3
+	let body = match dense.Unpack(f.Body) {
+	case option.Some as b:
+		b.Value
+	case option.None:
+		return refuse("law: rewrite law without sides")
+	}
+	let (lhs, rhs) = match syntax.ViewOf(p.Tree, body) {
+	case syntax.BlockStmt as b:
+		if syntax.Len(b.List) != 2 {
+			return refuse("law: a member rewrite law with a when has a guard to run")
+		}
+		(syntax.Item(p.Tree, b.List, 0), syntax.Item(p.Tree, b.List, 1))
+	case _:
+		return refuse("law: rewrite law without two sides")
+	}
+	let name = pb.paths[pkg] + "." + syntax.NameText(p, f.Name)
+	let mut fb = try newFb(pb, pkg, f.File, targs, n)
+	fb.pos = try declPos(pb, pkg, f.File, f.Decl, name)
+	let extra = bindBareSelf(pb.self, p, f, s, ops[0:n], &fb)
+	if extra == 0 || fb.selfLoc < 0 {
+		return refuse("law: a member rewrite law runs on a bound provider")
+	}
+	for i in 0..n {
+		let t = try typeIn(pb, pkg, ops[i], targs)
+		let l = newLocal(&fb, t)
+		if i < f.Names.Len() {
+			match dense.Unpack(f.Names[i]) {
+			case option.Some as nm:
+				fb.vars = fb.vars.Put(try pnodeIx(pb, &fb, nm.Value), l)
+			case option.None:
+			}
+		}
+	}
+	try capParams(pb, &fb, ops[n+2])
+	fb.result = mir.TBool
+	fb.failset = try failsOf(pb, pkg, ops[n+1], targs)
+	fb.open = true
+	let prov = fb.selfLoc
+	let left = newLocal(&fb, fb.locals[prov])
+	emit(&fb, ins(mir.OMove, left, prov, -1, -1))
+	let right = newLocal(&fb, fb.locals[prov])
+	emit(&fb, ins(mir.OMove, right, prov, -1, -1))
+	fb.selfLoc = left
+	let lres = try selflawsSideResults(pb, &fb, lhs)
+	fb.selfLoc = right
+	let rres = try selflawsSideResults(pb, &fb, rhs)
+	fb.selfLoc = prov
+	let mut ok = newLocal(&fb, mir.TBool)
+	emit(&fb, ins(mir.OBin, ok, left, right, mir.BEq))
+	if lres.Len() != rres.Len() {
+		ok = constInt(&fb, mir.TBool, 0)
+	} else {
+		for i, x in lres {
+			let c = if fb.locals[x] != fb.locals[rres[i]] {
+				constInt(&fb, mir.TBool, 0)
+			} else {
+				let e = newLocal(&fb, mir.TBool)
+				emit(&fb, ins(mir.OBin, e, x, rres[i], mir.BEq))
+				e
+			}
+			let both = newLocal(&fb, mir.TBool)
+			emit(&fb, ins(mir.OBin, both, ok, c, mir.BAnd))
+			ok = both
+		}
+	}
+	try retValue(pb, &fb, ok)
+	mutsBack(&fb)
+	let mut muts = []bool{}
+	for i in 0..fb.params {
+		muts = muts.Append(i >= extra && i-extra < n && store.KindOfType(s, ops[i-extra]) == store.KPointer)
+	}
+	mir.Func{..mir.NewFunc(name, fb.params, fb.locals, fb.result, fb.failset, fb.code, fb.labels), MutArgs: muts, Pos: fb.pos, CodePos: fb.codePos}
+}
+
+// selflawsSideResults lowers the side block of a member rewrite law on the
+// provider fb.selfLoc names, and is the local of each of its statements'
+// results that is not unit, in order.
+func selflawsSideResults(pb mut Pb, fb mut Fb, side dense.ID[syntax.Node]) []int fails Refused {
+	let tr = (try parsedOf(pb, fb)).Tree
+	let mut out = []int{}
+	match syntax.ViewOf(tr, side) {
+	case syntax.BlockStmt as b:
+		for i in 0..syntax.Len(b.List) {
+			let st = syntax.Item(tr, b.List, i)
+			match syntax.ViewOf(tr, st) {
+			case syntax.ExprStmt:
+				let v = try valueOf(pb, fb, st, -1)
+				if fb.locals[v] != mir.TUnit {
+					out = out.Append(v)
+				}
+			case _:
+				try stmt(pb, fb, st)
+			}
+		}
+		try closeOwned(pb, fb, side)
+	case _:
+		return refuse("law: a rewrite law's side is no block")
+	}
+	out
 }

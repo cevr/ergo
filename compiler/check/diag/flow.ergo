@@ -161,6 +161,32 @@ type walker {
 	// deps is the resources each import holds, by its path (Resources): a
 	// value of an imported resource is tracked too (holdsAcross).
 	deps Map[string, Map[string, bool]],
+	// owned and hands are the release record (Releases), written beside
+	// the walk and never read by it: the declaration rows of the locals
+	// and taken parameters a frame owns, and each accepted hand-off's use
+	// row with the declaration row it hands off.
+	owned Map[int, bool],
+	hands Map[int, int],
+}
+
+// ReleasePoints is the ownership flow's record of a package, for a
+// backend that places releases (compiler/eval): Owned holds the
+// declaration rows (store.PNode indices) of each local and taken
+// parameter a frame owns; Hands maps the row of each name use the flow
+// accepts as a hand-off to the declaration row it hands off. A binding
+// not in Owned is not owned; a use not in Hands lends.
+type ReleasePoints { Owned Map[int, bool], Hands Map[int, int] }
+
+// Releases is the release record of the package k, typed by t, from the
+// same walk as Flow's (deps as Flow's); the walk's diagnostics are not
+// kept.
+func Releases(s store.Store, k expr.Pkg, t expr.Typer, deps Map[string, Map[string, bool]]) ReleasePoints {
+	let mut srcs = []string{}
+	for p in k.Parsed {
+		srcs = srcs.Append(syntax.SourceOf(p))
+	}
+	let (rec, _) = flowRun(s, k, t, srcs, deps)
+	rec
 }
 
 // Flow is the ownership flow's S108s of the package k, typed by t, in the
@@ -168,6 +194,12 @@ type walker {
 // line and column, a lent parameter's the signature to write); deps is the
 // resources its imports hold (Resources), as Held and Dropped read them.
 func Flow(s store.Store, k expr.Pkg, t expr.Typer, srcs []string, deps Map[string, Map[string, bool]]) []Diag {
+	let (_, out) = flowRun(s, k, t, srcs, deps)
+	out
+}
+
+// flowRun is Flow's walk: the release record it wrote and its diagnostics.
+func flowRun(s store.Store, k expr.Pkg, t expr.Typer, srcs []string, deps Map[string, Map[string, bool]]) (ReleasePoints, []Diag) {
 	let (infos, names) = typeInfos(k)
 	let res = resourcesWith(s, k, infos, names, deps, true)
 	let mut rows = 0
@@ -197,7 +229,7 @@ func Flow(s store.Store, k expr.Pkg, t expr.Typer, srcs []string, deps Map[strin
 	for src in srcs {
 		lines = lines.Append(syntax.LinesOf(src))
 	}
-	let mut w = walker{res: res, infos: infos, types: ts, calls: cs, fn: 0, file: 0, lines: lines, st: state{reached: false, slots: []slot{}}, vars: []local{}, depth: 0, first: 0, name: "", nested: "", loops: []loopFrame{}, catches: [][]state{}, memos: Map[int, memo]{}, diags: []fdiag{}, tl: frameTail(), serial: 0, active: []int{}, lenders: Map[int, string]{}, pkgLets: []int{}, own: []bool{}, tries: 0, tryCatch: -1, lends: []int{}, lendAt: []int{}, carry: carriers(s, k, infos, names), held: []int{}, deps: deps}
+	let mut w = walker{res: res, infos: infos, types: ts, calls: cs, fn: 0, file: 0, lines: lines, st: state{reached: false, slots: []slot{}}, vars: []local{}, depth: 0, first: 0, name: "", nested: "", loops: []loopFrame{}, catches: [][]state{}, memos: Map[int, memo]{}, diags: []fdiag{}, tl: frameTail(), serial: 0, active: []int{}, lenders: Map[int, string]{}, pkgLets: []int{}, own: []bool{}, tries: 0, tryCatch: -1, lends: []int{}, lendAt: []int{}, carry: carriers(s, k, infos, names), owned: Map[int, bool]{}, hands: Map[int, int]{}, held: []int{}, deps: deps}
 	w.pkgLets = letsHolding(&w, s, k, t)
 	let mut out = []Diag{}
 	for fi, f in k.Fns {
@@ -240,7 +272,7 @@ func Flow(s store.Store, k expr.Pkg, t expr.Typer, srcs []string, deps Map[strin
 		case option.None:
 		}
 	}
-	Sorted(out)
+	(ReleasePoints{Owned: w.owned, Hands: w.hands}, Sorted(out))
 }
 
 // param is a parameter of a body walked: its name's row, name and type,
@@ -721,6 +753,9 @@ func same(w mut walker, ws store.Store, wk expr.Pkg, wt expr.Typer, sa state, sb
 func acquire(w mut walker, ws store.Store, wk expr.Pkg, wt expr.Typer, l0 local) int {
 	let mut l = l0
 	l.depth = w.depth
+	if l.decl >= 0 && !l.lent && l.from == "" {
+		w.owned[l.decl] = true
+	}
 	w.vars = w.vars.Append(l)
 	if w.st.reached {
 		w.st.slots = w.st.slots.Append(slot{st: stOwned, at: -1, how: "", loans: []loan{}, taken: []string{}, takenAt: -1, paramFree: false})
@@ -870,6 +905,9 @@ func move(w mut walker, ws store.Store, wk expr.Pkg, wt expr.Typer, i int, x den
 	}
 	loanConflict(w, ws, wk, wt, i, h)
 	w.st.slots[i] = slot{st: stMoved, at: h.at, how: h.how, loans: w.st.slots[i].loans, taken: []string{}, takenAt: -1, paramFree: false}
+	if l.decl >= 0 {
+		w.hands[dense.Index(bind.PNodeOf(wk.Ps, w.file, x))] = l.decl
+	}
 }
 
 // withLent refuses a take of slot i at x while a with around it lends the
@@ -2169,7 +2207,9 @@ func knownCall(w mut walker, ws store.Store, wk expr.Pkg, wt expr.Typer, x dense
 	w.active = w.active.Append(id)
 	let off = if ct.Recv { 1 } else { 0 }
 	if ct.Recv {
-		let r = syntax.SelectorExprOf(wk.Parsed[w.file].Tree, un(w, ws, wk, wt, c.Fun)).X
+		let fun = un(w, ws, wk, wt, c.Fun)
+		let head = if syntax.KindOf(wk.Parsed[w.file].Tree, fun) == syntax.KIndexExpr { un(w, ws, wk, wt, syntax.IndexExprOf(wk.Parsed[w.file].Tree, fun).X) } else { fun }
+		let r = syntax.SelectorExprOf(wk.Parsed[w.file].Tree, head).X
 		let pname = if f.Pnames.Len() > 0 { f.Pnames[0] } else { "" }
 		let how = if pname == "" || f.Close { "\(name) takes it" } else { "\(name) takes \(pname)" }
 		let taken = f.Takes.Len() > 0 && f.Takes[0] && fieldTake(w, ws, wk, wt, un(w, ws, wk, wt, r), handAt(at(w, ws, wk, wt, r), how))
@@ -2207,6 +2247,51 @@ func knownCall(w mut walker, ws store.Store, wk expr.Pkg, wt expr.Typer, x dense
 		}
 	}
 	w.active = rest
+}
+
+// MethodCallWithTypeArgumentsFlowsAsItsOtherForms: a call of a function
+// on a type written x.f[int](…) gives the diagnostics the same call
+// gives written x.f(…) and f[int](x, …), positions aside, and never a
+// defect (types.md, Methods 1: the three are one call). An own receiver
+// that is a field is the one exception to the bare form: the dot form
+// takes the field in place (resources R39), the bare form moves it out
+// of its record, which R39 refuses. Seed draws the
+// arity, whether the receiver parameter is own, whether the receiver is
+// a name or a field, and whether the call runs twice.
+law MethodCallWithTypeArgumentsFlowsAsItsOtherForms(n int) {
+	let m = (n%1000 + 1000) % 1000
+	let extra = []string{"", ", a int", ", a int, b int"}[m%3]
+	let args = []string{"", ", 1", ", 1, 2"}[m%3]
+	let own = (m/3)%2 == 1
+	let field = (m/6)%2 == 1
+	let twice = (m/12)%2 == 1
+	let x = if field { "b.r" } else { "r" }
+	let decl = "type Closer { Close() }\n\ntype Res { n int } implements Closer\n\nfunc Close(_ Res) {}\n\ntype Box { r Res }\n\nfunc Conv[U](r \(if own { "own " } else { "" })Res, u U\(extra)) U {\n\t\(if own { "r.Close()\n\t" } else { "" })u\n}\n\n"
+	let bind = if field { "let b = Box{r: Res{n: 1}}" } else { "let r = Res{n: 1}" }
+	let forms = []string{"\(x).Conv[int](4\(args))", "\(x).Conv(4\(args))", "Conv[int](\(x), 4\(args))"}
+	let mut got = []string{}
+	for call in forms {
+		let again = if twice { "\tlet _ = \(call)\n" } else { "" }
+		let ds = flowOf(decl + "func use() int {\n\t\(bind)\n\tlet _ = \(call)\n\(again)\t\(x).Close()\n\t0\n}\n")
+		got = got.Append(flowFormsText(ds))
+	}
+	got[0] == got[1] && (own && field || got[0] == got[2])
+}
+
+// flowFormsText is ds as one text of codes and messages with every digit
+// dropped, so a position in a message does not tell two forms apart.
+func flowFormsText(ds []Diag) string {
+	let mut out = ""
+	for d in ds {
+		out = out + "\(d.Code) " + d.Message + "\n"
+	}
+	let mut kept = ""
+	for ch in strings.Split(out, "") {
+		if !strings.Contains("0123456789", ch) {
+			kept = kept + ch
+		}
+	}
+	kept
 }
 
 // operand evaluates the argument a for the parameter i of f, at the call
@@ -2860,6 +2945,37 @@ func flowRulesMessages(body string) []string {
 		out = out.Append(d.Message)
 	}
 	out
+}
+
+// RefusedMoveIsNoHandOff: the release record (Releases) holds each
+// hand-off the flow accepts, and none it refuses: k functions that each
+// hand an owned local to a callee that takes it give k hand-offs, and a
+// lent parameter handed off beside them (refused: resources R10, R17)
+// gives none, so a backend that places releases from the record never
+// skips the release of a value the checker did not let go.
+// Mutant: diag-flow-release-records-refused-move.
+law RefusedMoveIsNoHandOff(n uint8) {
+	let k = int(n % 4)
+	let lent = "func lent(r Res) {\n\tkeep(r)\n}\n"
+	let mut owned = ""
+	for i in 0..k {
+		owned = owned + "\nfunc owned\(i)() {\n\tlet r = Res{id: \(i)}\n\tkeep(r)\n}\n"
+	}
+	let base = flowReleaseHands("")
+	flowRulesRefuse(lent+owned, "so it cannot hand r off") && flowReleaseHands(lent+owned) == base+k && flowReleaseHands(owned) == base+k
+}
+
+// flowReleaseHands is the number of hand-offs the release record of
+// flowRulesPrelude's package with body holds.
+func flowReleaseHands(body string) int {
+	let src = flowRulesPrelude() + body
+	let files = []bind.File{bind.File{Name: "p.ergo", Parsed: syntax.Parse(src)}}
+	let ps = bind.BuildParents(files)
+	let (bound, u) = bind.Bind(bind.Collect("p", files), []store.Frozen{}, ps, files, 1)
+	let mut s = bound
+	let k = expr.Load(&s, files, u, ps, []types.Ext{}, []types.Foreign{}, []types.Iface{}, false)
+	let t = expr.Check(&s, k)
+	Releases(s, k, t, Map[string, Map[string, bool]]{}).Hands.Len()
 }
 
 // flowRulesRefuse is whether body's package has a flow refusal whose

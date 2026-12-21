@@ -827,7 +827,7 @@ func Load(s mut store.Store, files []bind.File, u bind.Uses, ps bind.Parents, ex
 								let m = syntax.Item(p.Tree, it.Members, j)
 								match syntax.ViewOf(p.Tree, m) {
 								case syntax.LawDecl as ld:
-									if ld.Body != dense.NoID[syntax.Node]() && (owner.Len() == 0 || types.SelfSites(p, m) != 0) {
+									if ld.Body != dense.NoID[syntax.Node]() {
 										let own = bracketList(p, ld.TypeParams)
 										let names = owner.Concat(own)
 										let scope = types.WithSelf(types.NewEnv(*s, parsed, p, names, kinds, ext, foreign, deps), owner.Len())

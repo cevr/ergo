@@ -1,0 +1,640 @@
+import compiler/check/bind
+import compiler/check/load
+import compiler/check/store
+import compiler/check/types
+import compiler/syntax
+import dense
+import option
+import strings
+
+// The member rewrite laws of an operation type run as licence runs at each
+// provider in scope, as stage 0 binds and runs them (internal/stage0/check
+// claimBindings, claimRewriteView and Package.FunctionRewrites; the run is
+// internal/stage0/eval.LicenceRun at the claimant): a provider is a type of
+// a package whose implements clause names the operation type, or one that
+// embeds it, and, for an operation type the package declares, the receiver
+// of a function whose implements clause names it. Each binding is the law
+// written again as a top-level law of the provider's package, Self read as
+// the provider and the operation type's parameters as the claim's
+// arguments, checked with the package (memberlawProgram), and reported as
+// "law [pkg.]Op.Law for Provider", the obligation discovery names.
+
+// memberlawFile is the name of the file that holds a package's bound member laws.
+let memberlawFile = "ergo-member-laws.ergo"
+
+// memberlawOp is an operation type: its package, name, type parameters, member
+// rewrite laws and the operation types it embeds (as written, "Mappable[T]").
+type memberlawOp {
+	Path   string,
+	Name   string,
+	Params []string,
+	Laws   []memberlawLaw,
+	Embeds []string,
+}
+
+// memberlawLaw is a member rewrite law: its name, its own type parameters
+// (the text inside the brackets, "" for none) and its text after them.
+type memberlawLaw { Name string, TParams string, Rest string }
+
+// memberlawClaim is a provider's claim: the operation type as written, the
+// provider as a type (Self), its report title, and its type parameters.
+type memberlawClaim { Op string, Self string, Title string, Decl string, Names []string, FuncForm bool }
+
+// memberlawBound is a bound member law of the package Pkg: the name of its
+// top-level law and the name it is reported under.
+type memberlawBound { Pkg int, Name string, Label string }
+
+func memberlawText(p syntax.Parsed, id dense.ID[syntax.Node]) string {
+	let src = syntax.SourceOf(p)
+	let a = syntax.NodePos(p, id)
+	let b = syntax.NodeEnd(p, id)
+	if a < 0 || b > src.Len() || a > b {
+		return ""
+	}
+	src[a:b]
+}
+
+func memberlawIdentStart(c byte) bool {
+	(c >= byte('a') && c <= byte('z')) || (c >= byte('A') && c <= byte('Z')) || c == byte('_')
+}
+
+func memberlawIdentByte(c byte) bool {
+	memberlawIdentStart(c) || (c >= byte('0') && c <= byte('9'))
+}
+
+// memberlawClose is the index of the bracket that closes the one at open,
+// or the text's last index.
+func memberlawClose(text string, open int) int {
+	let mut depth = 0
+	for i in open..text.Len() {
+		let c = text[i]
+		if c == byte('[') || c == byte('(') || c == byte('{') {
+			depth = depth + 1
+		} else if c == byte(']') || c == byte(')') || c == byte('}') {
+			depth = depth - 1
+			if depth == 0 {
+				return i
+			}
+		}
+	}
+	text.Len() - 1
+}
+
+// memberlawSplitTop is text split at its commas outside brackets, each part trimmed.
+func memberlawSplitTop(text string) []string {
+	let mut out = []string{}
+	let mut depth = 0
+	let mut start = 0
+	for i in 0..text.Len() {
+		let c = text[i]
+		if c == byte('[') || c == byte('(') || c == byte('{') {
+			depth = depth + 1
+		} else if c == byte(']') || c == byte(')') || c == byte('}') {
+			depth = depth - 1
+		} else if c == byte(',') && depth == 0 {
+			out = out.Append(strings.TrimSpace(text[start:i]))
+			start = i + 1
+		}
+	}
+	let last = strings.TrimSpace(text[start:text.Len()])
+	if last != "" {
+		out = out.Append(last)
+	}
+	out
+}
+
+// memberlawHead is a written type's name ("collections.MapFold") and its arguments.
+func memberlawHead(text string) (string, []string) {
+	let open = strings.Index(text, "[")
+	if open < 0 {
+		return (strings.TrimSpace(text), []string{})
+	}
+	let close = memberlawClose(text, open)
+	(strings.TrimSpace(text[0:open]), memberlawSplitTop(text[open+1 : close]))
+}
+
+// memberlawInner is a type parameter list's text without its brackets.
+func memberlawInner(text string) string {
+	let t = strings.TrimSpace(text)
+	if strings.HasPrefix(t, "[") && strings.HasSuffix(t, "]") {
+		return t[1 : t.Len()-1]
+	}
+	t
+}
+
+// memberlawParams is the names of the type parameter list inner and each
+// one's declaration, a bare name taking the constraint of the group it
+// ends ("U, V comparable" declares both comparable).
+func memberlawParams(inner string) ([]string, []string) {
+	let items = memberlawSplitTop(inner)
+	let mut names = []string{}
+	let mut decls = []string{}
+	for k, item in items {
+		let fs = strings.Fields(item)
+		if fs.Len() == 0 {
+			continue
+		}
+		names = names.Append(fs[0])
+		if fs.Len() > 1 {
+			decls = decls.Append(item)
+			continue
+		}
+		let mut decl = item
+		for j in k+1..items.Len() {
+			let gs = strings.Fields(items[j])
+			if gs.Len() > 1 {
+				decl = item + " " + strings.TrimSpace(items[j][gs[0].Len():items[j].Len()])
+				break
+			}
+		}
+		decls = decls.Append(decl)
+	}
+	(names, decls)
+}
+
+// memberlawMentions reports whether the identifier name occurs in text.
+func memberlawMentions(text string, name string) bool {
+	let mut i = 0
+	for i < text.Len() {
+		if !memberlawIdentStart(text[i]) {
+			i = i + 1
+			continue
+		}
+		let mut j = i
+		for j < text.Len() && memberlawIdentByte(text[j]) {
+			j = j + 1
+		}
+		if text[i:j] == name {
+			return true
+		}
+		i = j
+	}
+	false
+}
+
+// memberlawSubst is text with Self read as self (Self[X] as self at X,
+// through the claim's arguments args) when self is not empty, and each
+// identifier names holds read as its value; a selected name (after a dot)
+// and a string literal stay as they are.
+func memberlawSubst(text string, self string, args []string, names Map[string, string]) string {
+	let mut b = strings.NewBuilder()
+	let mut i = 0
+	let n = text.Len()
+	for i < n {
+		let c = text[i]
+		if c == byte('"') {
+			let mut j = i + 1
+			for j < n && text[j] != byte('"') {
+				if text[j] == byte('\\') {
+					j = j + 1
+				}
+				j = j + 1
+			}
+			let end = if j < n { j + 1 } else { n }
+			b.WriteString(text[i:end])
+			i = end
+			continue
+		}
+		if !memberlawIdentStart(c) {
+			b.WriteByte(c)
+			i = i + 1
+			continue
+		}
+		let mut j = i
+		for j < n && memberlawIdentByte(text[j]) {
+			j = j + 1
+		}
+		let word = text[i:j]
+		let selected = i > 0 && text[i-1] == byte('.')
+		if !selected && self != "" && word == "Self" {
+			if j < n && text[j] == byte('[') {
+				let close = memberlawClose(text, j)
+				let mut at = []string{}
+				for a in memberlawSplitTop(text[j+1 : close]) {
+					at = at.Append(memberlawSubst(a, self, args, names))
+				}
+				b.WriteString(memberlawSelfAt(self, args, at))
+				i = close + 1
+				continue
+			}
+			b.WriteString(self)
+			i = j
+			continue
+		}
+		let got = if selected { option.None } else { names.Get(word) }
+		match got {
+		case option.Some[string] as v:
+			b.WriteString(v.Value)
+		case option.None:
+			b.WriteString(word)
+		}
+		i = j
+	}
+	b.String()
+}
+
+// memberlawSelfAt is the provider self at the operation type's arguments
+// at: each argument args names (a type parameter of the provider) is read
+// as the one at its place.
+func memberlawSelfAt(self string, args []string, at []string) string {
+	let mut m = Map[string, string]{}
+	for k, a in args {
+		if k < at.Len() {
+			m = m.Put(a, at[k])
+		}
+	}
+	memberlawSubst(self, "", []string{}, m)
+}
+
+// memberlawIsOp reports whether the type spec is an operation type's
+// body ({ … }), not a union (Some[T] | None), which parses as an
+// interface too.
+func memberlawIsOp(p syntax.Parsed, spec dense.ID[syntax.Node]) bool {
+	syntax.KindOf(p.Tree, spec) == syntax.KInterfaceType && strings.HasPrefix(memberlawText(p, spec), "{")
+}
+
+// memberlawOpsOf is the operation types the package path declares in parsed.
+func memberlawOpsOf(path string, parsed []syntax.Parsed) []memberlawOp {
+	let mut out = []memberlawOp{}
+	for p in parsed {
+		let root = syntax.Root(p.Tree)
+		if syntax.KindOf(p.Tree, root) != syntax.KFile {
+			continue
+		}
+		let src = syntax.SourceOf(p)
+		let decls = syntax.FileOf(p.Tree, root).Decls
+		for i in 0..syntax.Len(decls) {
+			let dc = syntax.Item(p.Tree, decls, i)
+			if syntax.KindOf(p.Tree, dc) != syntax.KTypeDecl {
+				continue
+			}
+			let td = syntax.TypeDeclOf(p.Tree, dc)
+			let spec = match dense.Unpack(td.Spec) {
+			case option.Some{Value: s}:
+				s
+			case option.None:
+				continue
+			}
+			if !memberlawIsOp(p, spec) {
+				continue
+			}
+			let (params, _) = match dense.Unpack(td.TypeParams) {
+			case option.Some{Value: tp}:
+				memberlawParams(memberlawInner(memberlawText(p, tp)))
+			case option.None:
+				([]string{}, []string{})
+			}
+			let mut laws = []memberlawLaw{}
+			let mut embeds = []string{}
+			let members = syntax.InterfaceTypeOf(p.Tree, spec).Members
+			for m in 0..syntax.Len(members) {
+				let mem = syntax.Item(p.Tree, members, m)
+				let mk = syntax.KindOf(p.Tree, mem)
+				if mk == syntax.KField {
+					let fld = syntax.FieldOf(p.Tree, mem)
+					if fld.Dots >= 0 {
+						match dense.Unpack(fld.Type) {
+						case option.Some{Value: ty}:
+							embeds = embeds.Append(memberlawText(p, ty))
+						case option.None:
+						}
+					}
+				} else if mk == syntax.KLawDecl {
+					let ld = syntax.LawDeclOf(p.Tree, mem)
+					if !ld.Rewrite {
+						continue
+					}
+					let end = syntax.NodeEnd(p, mem)
+					let mut at = syntax.NodeEnd(p, ld.Name)
+					let mut tps = ""
+					if at < end && src[at] == byte('[') {
+						let close = memberlawClose(src, at)
+						tps = src[at+1 : close]
+						at = close + 1
+					}
+					laws = laws.Append(memberlawLaw{Name: syntax.NameText(p, ld.Name), TParams: tps, Rest: src[at:end]})
+				}
+			}
+			out = out.Append(memberlawOp{Path: path, Name: syntax.NameText(p, td.Name), Params: params, Laws: laws, Embeds: embeds})
+		}
+	}
+	out
+}
+
+// memberlawClaimsOf is the claims parsed makes: each implements clause of
+// a type that is no operation type, and of a function (its receiver, the
+// first parameter, the provider).
+func memberlawClaimsOf(parsed []syntax.Parsed) []memberlawClaim {
+	let mut out = []memberlawClaim{}
+	for p in parsed {
+		let root = syntax.Root(p.Tree)
+		if syntax.KindOf(p.Tree, root) != syntax.KFile {
+			continue
+		}
+		let top = syntax.FileOf(p.Tree, root).Decls
+		for i in 0..syntax.Len(top) {
+			let dc = syntax.Item(p.Tree, top, i)
+			let dk = syntax.KindOf(p.Tree, dc)
+			if dk == syntax.KTypeDecl {
+				let td = syntax.TypeDeclOf(p.Tree, dc)
+				if syntax.Len(td.Implements) == 0 {
+					continue
+				}
+				let isOp = match dense.Unpack(td.Spec) {
+				case option.Some{Value: s}:
+					memberlawIsOp(p, s)
+				case option.None:
+					false
+				}
+				if isOp {
+					continue
+				}
+				let name = syntax.NameText(p, td.Name)
+				let (names, decls) = match dense.Unpack(td.TypeParams) {
+				case option.Some{Value: tp}:
+					memberlawParams(memberlawInner(memberlawText(p, tp)))
+				case option.None:
+					([]string{}, []string{})
+				}
+				let self = if names.Len() == 0 { name } else { name + "[" + strings.Join(names, ", ") + "]" }
+				for k in 0..syntax.Len(td.Implements) {
+					let op = memberlawText(p, syntax.Item(p.Tree, td.Implements, k))
+					out = out.Append(memberlawClaim{Op: op, Self: self, Title: name, Decl: strings.Join(decls, ", "), Names: names, FuncForm: false})
+				}
+			} else if dk == syntax.KFuncDecl {
+				let fd = syntax.FuncDeclOf(p.Tree, dc)
+				let op = match dense.Unpack(fd.Implements) {
+				case option.Some{Value: im}:
+					memberlawText(p, im)
+				case option.None:
+					continue
+				}
+				let recvs = syntax.ParamTypeNodes(p, fd.Type)
+				if recvs.Len() == 0 {
+					continue
+				}
+				let recv = memberlawText(p, recvs[0])
+				let (all, allDecls) = match dense.Unpack(fd.TypeParams) {
+				case option.Some{Value: tp}:
+					memberlawParams(memberlawInner(memberlawText(p, tp)))
+				case option.None:
+					([]string{}, []string{})
+				}
+				let mut names = []string{}
+				let mut decls = []string{}
+				for k, nm in all {
+					if memberlawMentions(recv, nm) {
+						names = names.Append(nm)
+						decls = decls.Append(allDecls[k])
+					}
+				}
+				out = out.Append(memberlawClaim{Op: op, Self: recv, Title: recv, Decl: strings.Join(decls, ", "), Names: names, FuncForm: true})
+			}
+		}
+	}
+	out
+}
+
+// memberlawFind is the index in ops of the operation type written base
+// ("Op" in the package path, or "q.Op" in the package q names), or -1.
+func memberlawFind(ops []memberlawOp, path string, base string) int {
+	let dot = strings.LastIndex(base, ".")
+	let name = if dot < 0 { base } else { base[dot+1 : base.Len()] }
+	let q = if dot < 0 { "" } else { base[0:dot] }
+	for k, op in ops {
+		if op.Name != name {
+			continue
+		}
+		if q == "" && op.Path == path {
+			return k
+		}
+		if q != "" && (op.Path == q || strings.HasSuffix(op.Path, "/"+q)) {
+			return k
+		}
+	}
+	-1
+}
+
+// memberlawSources is the top-level laws that bind the member rewrite laws
+// of ops to the claims of the package path, one per law and provider, each
+// with its reported name; first names the first law.
+func memberlawSources(ops []memberlawOp, path string, claims []memberlawClaim, first int) ([]string, []string) {
+	let mut texts = []string{}
+	let mut labels = []string{}
+	for c in claims {
+		let (base, cargs) = memberlawHead(c.Op)
+		let root = memberlawFind(ops, path, base)
+		if root < 0 || (c.FuncForm && ops[root].Path != path) {
+			continue
+		}
+		// The operation type and every one it embeds, each at its arguments
+		// in the provider's terms.
+		let mut todo = []int{root}
+		let mut todoArgs = [][]string{cargs}
+		let mut seen = []int{}
+		let mut at = 0
+		for at < todo.Len() {
+			let oi = todo[at]
+			let oargs = todoArgs[at]
+			at = at + 1
+			let mut dup = false
+			for s in seen {
+				if s == oi {
+					dup = true
+				}
+			}
+			if dup {
+				continue
+			}
+			seen = seen.Append(oi)
+			let op = ops[oi]
+			let mut names = Map[string, string]{}
+			for k, pn in op.Params {
+				if k < oargs.Len() {
+					names = names.Put(pn, oargs[k])
+				}
+			}
+			for e in op.Embeds {
+				let (eb, eargs) = memberlawHead(e)
+				let ei = memberlawFind(ops, op.Path, eb)
+				if ei >= 0 {
+					let mut sub = []string{}
+					for a in eargs {
+						sub = sub.Append(memberlawSubst(a, "", []string{}, names))
+					}
+					todo = todo.Append(ei)
+					todoArgs = todoArgs.Append(sub)
+				}
+			}
+			let qual = if op.Path == path { "" } else { strings.AfterLast(op.Path, "/") + "." }
+			for l in op.Laws {
+				let label = "law " + qual + op.Name + "." + l.Name + " for " + c.Title
+				let mut known = false
+				for x in labels {
+					if x == label {
+						known = true
+					}
+				}
+				if known {
+					continue
+				}
+				let (lnames, _) = memberlawParams(l.TParams)
+				let mut clash = false
+				for ln in lnames {
+					if names.Get(ln) != option.None {
+						clash = true
+					}
+					for cn in c.Names {
+						if cn == ln {
+							clash = true
+						}
+					}
+				}
+				if clash {
+					continue
+				}
+				let tps = if c.Decl == "" { l.TParams } else if strings.TrimSpace(l.TParams) == "" { c.Decl } else { c.Decl + ", " + l.TParams }
+				let head = "law ErgoMemberLaw\(first + texts.Len())" + if strings.TrimSpace(tps) == "" { "" } else { "[" + tps + "]" }
+				texts = texts.Append(head + memberlawSubst(l.Rest, c.Self, oargs, names))
+				labels = labels.Append(label)
+			}
+		}
+	}
+	(texts, labels)
+}
+
+// memberlawParsed is the syntax of the package i of lp when one of its
+// files holds word, else none: a loaded package's own trees are read
+// through load.TypeAt, as the compile reads them.
+func memberlawParsed(lp load.Program, i int, word string) []syntax.Parsed {
+	let mut holds = false
+	for p in lp.Loaded[i].K.Parsed {
+		if strings.Contains(syntax.SourceOf(p), word) {
+			holds = true
+		}
+	}
+	if !holds {
+		return []syntax.Parsed{}
+	}
+	load.TypeAt(lp, i).K.Parsed
+}
+
+// memberlawDiags is the count of the type checker's findings in the
+// package i of lp.
+func memberlawDiags(lp load.Program, i int) int {
+	let t = load.TypeAt(lp, i).T
+	t.Diags.Len() + t.LookupDiags.Len() + t.ExactDiags.Len() + t.BareSelfCalls.Len() + t.SelfInference.Len()
+}
+
+// memberlawProgram is lp with each package that provides an operation
+// type with a member rewrite law checked again with those laws bound to
+// its claims (memberlawSources), and the laws bound. A package whose bound
+// laws do not check as the package did is left as it was: its laws are not
+// run.
+func memberlawProgram(lp load.Program) (load.Program, []memberlawBound) {
+	let mut ops = []memberlawOp{}
+	for i, dep in lp.Loaded {
+		for op in memberlawOpsOf(dep.Path, memberlawParsed(lp, i, "law")) {
+			if op.Laws.Len() > 0 || op.Embeds.Len() > 0 {
+				ops = ops.Append(op)
+			}
+		}
+	}
+	let mut bound = []memberlawBound{}
+	if ops.Len() == 0 {
+		return (lp, bound)
+	}
+	let mut out = lp
+	for i in 0..lp.Loaded.Len() {
+		let dep = lp.Loaded[i]
+		let claims = memberlawClaimsOf(memberlawParsed(lp, i, "implements"))
+		if claims.Len() == 0 {
+			continue
+		}
+		let (texts, labels) = memberlawSources(ops, dep.Path, claims, 0)
+		if texts.Len() == 0 {
+			continue
+		}
+		let parsed = syntax.Parse(strings.Join(texts, "\n\n") + "\n")
+		if parsed.Failed {
+			continue
+		}
+		let typed = load.TypeAt(lp, i).K
+		let mut paths = []string{}
+		for f in typed.Files {
+			paths = paths.Append(f.Name)
+		}
+		let unit = load.Unit{
+			Tab:   load.Tables{Ext: typed.Ext, Foreign: typed.Foreign, PkgName: strings.AfterLast(dep.Path, "/"), PkgPath: store.PathOf(dep.S)},
+			Files: typed.Files.Append(bind.File{Name: memberlawFile, Parsed: parsed}),
+			Paths: paths.Append(memberlawFile),
+			Path:  dep.Path,
+			Dir:   ".",
+		}
+		let again = load.LoadAll([]load.Unit{unit}, typed.Ifaces, 1)
+		if again.Loaded.Len() != 1 {
+			continue
+		}
+		let mut loaded = out.Loaded
+		loaded[i] = again.Loaded[0]
+		let next = load.Program{Loaded: loaded, Units: out.Units, Assets: out.Assets, ExternRows: out.ExternRows}
+		if memberlawDiags(next, i) != memberlawDiags(out, i) {
+			continue
+		}
+		out = next
+		for k, label in labels {
+			bound = bound.Append(memberlawBound{Pkg: i, Name: "ErgoMemberLaw\(k)", Label: label})
+		}
+	}
+	(out, bound)
+}
+
+// memberlawLawSrc declares an operation type whose rewrite law another one
+// embeds, and three providers of it: a type that claims the embedding one
+// (Box), a type whose Map breaks the law (Bad), and a slice, by a function's
+// implements clause.
+let memberlawLawSrc = "type Mappable[T own] {\n\tMap[U](f func(x T) U) Self[U],\n\n\t// MapFuses: two Maps fuse.\n\tlaw MapFuses[U, V comparable](x Self, f func(v T) U, g func(v U) V) { x.Map(f).Map(g) } == { x.Map(func(v T) V { g(f(v)) }) },\n}\n\n// Outer embeds Mappable.\ntype Outer[T own] {\n\t..Mappable[T],\n\tSize() int,\n}\n\n// Full holds a value.\ntype Full[T own] { V T }\n\n// Empty holds none.\ntype Empty {}\n\n// Box is a value or none.\ntype Box[T own] = Full[T] | Empty implements Outer[T]\n\n// Map maps the box.\nfunc Map[T own, U](b Box[T], f func(x T) U) Box[U] {\n\tmatch b {\n\tcase Full[T] as s:\n\t\tFull[U]{V: f(s.V)}\n\tcase Empty:\n\t\tEmpty{}\n\t}\n}\n\n// Size is one.\nfunc Size[T own](b Box[T]) int { 1 }\n\n// Bad counts its maps.\ntype Bad[T own] { V T, N int } implements Mappable[T]\n\n// Map maps the value and counts.\nfunc Map[T own, U](b Bad[T], f func(x T) U) Bad[U] { Bad[U]{V: f(b.V), N: b.N + 1} }\n\n// Map maps each element.\nfunc Map[T, U](xs []T, f func(x T) U) []U implements Mappable[T] {\n\tlet mut out = []U{}\n\tfor x in xs {\n\t\tout = out.Append(f(x))\n\t}\n\tout\n}\n"
+
+// MemberlawRunsAtEachProvider: the member rewrite law runs as a licence run
+// at each provider in scope, through an embedding operation type and a
+// function's implements clause, reported under the provider's name: it is
+// validated by eval at Box and []T and refuted at Bad, whose Map breaks it.
+law MemberlawRunsAtEachProvider() {
+	let unit = load.Unit{Tab: load.TablesOf("", ""), Files: []bind.File{bind.File{Name: "p.ergo", Parsed: syntax.Parse(memberlawLawSrc)}}, Paths: []string{"p.ergo"}, Path: "main", Dir: "."}
+	let (prog0, _) = CompileProgram(load.LoadAll([]load.Unit{unit}, []types.Iface{}, 1))
+	let mut prog = prog0
+	let mut cfg = DefaultLawRunConfig(DefaultBudget(), uint64(1))
+	cfg.RunRewrites = true
+	let mut got = Map[string, string]{}
+	for i, fm in prog0.Fns {
+		if fm.Kind == FnKindLaw {
+			let v = RunPropertyTarget(&prog, prog.Witnesses, prog.RefSpecs, uint32(i), cfg)
+			got = got.Put(v.Name, v.Evidence+" by "+law_runnerLicenceBy(v.Evidence))
+		}
+	}
+	got.Len() == 3 && memberlawAt(got, "law Mappable.MapFuses for Box") == "validated by eval" && memberlawAt(got, "law Mappable.MapFuses for []T") == "validated by eval" && memberlawAt(got, "law Mappable.MapFuses for Bad") == "refuted by eval"
+}
+
+func memberlawAt(m Map[string, string], k string) string {
+	match m.Get(k) {
+	case option.Some[string] as v:
+		v.Value
+	case option.None:
+		""
+	}
+}
+
+// memberlawName gives each bound law of prog the name it is reported under.
+func memberlawName(prog mut Program, bound []memberlawBound) {
+	for b in bound {
+		for fnIdx, fm in (*prog).Fns {
+			if fm.Pkg != uint32(b.Pkg) || fm.Kind != FnKindLaw || fm.Name != b.Name {
+				continue
+			}
+			let (lidx, ok) = FindLawMetaIndex(prog.Witnesses, uint32(fnIdx))
+			if ok {
+				prog.Witnesses.LawQualified[int(lidx)] = b.Label
+			}
+		}
+	}
+}

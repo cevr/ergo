@@ -168,6 +168,42 @@
       "killers": [
         "compiler/cmd/ergo-nb2:TestCheckOfAndRunCheckReportDiagnosticsAndCodes"
       ]
+    },
+    {
+      "name": "nb2-cache-compiler-id-reads-constant",
+      "origin": "wf10 NB2-BUILD-CACHES-CHECKED-PACKAGES-AND-EMITTED-FUNCTIONS r1",
+      "file": "compiler/cmd/ergo-nb2/main.ergo",
+      "decl": "nb2ScanNoteBuildID",
+      "from": "\t\t\treturn \"elf-build-id:\" + hex.Encode(raw[descStart:descStart+descsz])\n",
+      "to": "\t\t\treturn \"elf-build-id:0000000000000000000000000000000000000000\"\n",
+      "rule": "nb2CompilerID reads the executable's actual NT_GNU_BUILD_ID digest rather than returning a constant ID across distinct compiler binaries.",
+      "killers": [
+        "compiler/cmd/ergo-nb2:law:CompilerIDDistinguishesElfBuildIDs"
+      ]
+    },
+    {
+      "name": "nb2-pkgcache-ignores-import-interface-digest",
+      "origin": "wf10 NB2-BUILD-CACHES-CHECKED-PACKAGES-PART2 r1",
+      "file": "compiler/cmd/ergo-nb2/pkgcache.ergo",
+      "decl": "pkgcacheKey",
+      "from": "\tfor d in sortedDeps {\n\t\tparts = parts.Append(\"dep=\" + d.Path + \":\" + d.IfaceDigest)\n\t}\n",
+      "to": "\tfor d in sortedDeps {\n\t\tparts = parts.Append(\"dep=\" + d.Path)\n\t}\n",
+      "rule": "pkgcacheKey includes each direct import's summary.InterfaceDigest so signature-changing edits of a dependency invalidate importers' cached package entries.",
+      "killers": [
+        "compiler/cmd/ergo-nb2:law:PkgCacheKeyTracksImportInterfaceDigest"
+      ]
+    },
+    {
+      "name": "nb2-pkgcache-unwritable-cache-fails-build",
+      "origin": "ERGO-NB2-BUILD-TO-A-NAMED-OUTPUT-EXITS-ZERO-IN-ITS-IN-MEMORY-TEST r1",
+      "file": "compiler/cmd/ergo-nb2/pkgcache.ergo",
+      "decl": "pkgcacheBuild",
+      "from": "\tif allHaveKey {\n\t\tlet bKey = pkgcacheBuildKey(g.Root, g, pkgKeys, assetKeys, opts)\n\t\tlet _ = pkgcacheWriteAtomic(pkgcacheDir(opts.Root), pkgcacheBuildPath(opts.Root, bKey), \"b-\"+bKey[0:16], pkgcacheEncodeBuild(bKey, img))\n\t\twroteAny = true\n\t}\n",
+      "to": "\tif allHaveKey {\n\t\tlet bKey = pkgcacheBuildKey(g.Root, g, pkgKeys, assetKeys, opts)\n\t\tif !pkgcacheWriteAtomic(pkgcacheDir(opts.Root), pkgcacheBuildPath(opts.Root, bKey), \"b-\"+bKey[0:16], pkgcacheEncodeBuild(bKey, img)) {\n\t\t\treturn Unchecked{Message: \"cannot write cache \" + bKey, Code: 2}\n\t\t}\n\t\twroteAny = true\n\t}\n",
+      "rule": "A build whose cache cannot be written still builds with its image: a failed pkgcacheWriteAtomic is ignored (the cache is a speed path), not returned as Unchecked (exit 2).",
+      "killers": [
+        "compiler/cmd/ergo-nb2:law:BuildMatchesAcrossCacheStates"
+      ]
     }
   ]
 }

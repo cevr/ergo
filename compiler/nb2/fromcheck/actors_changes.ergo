@@ -1,0 +1,153 @@
+import compiler/nb2/mir
+import compiler/syntax
+import dense
+import option
+
+// std/actor's Changes on the native route (docs/specs/native-backend/
+// actor-rows.md, AR-8: rows 2f LatestChanges, 2g Held, 15 changesOf and
+// 25 shown; the version of G5). A Changes loop and a LatestChanges loop
+// lower to a closure over the actor whose body opens a reader on the
+// actor cell (ergo_actor_m_changes_open, the state when the loop begins
+// first), takes its states in commit order (ergo_actor_m_changes_next,
+// which waits for the next commit and gives 1 once the actor ended and
+// the reader gave every state it held), yields each (a Changes loop an
+// Overflowed of the states its room dropped first), and closes the reader
+// when the loop ends or breaks (runtime/v1 Actor.subscribe, the oracle).
+// The interpreter models the readers (interp/actor_changes.ergo); the
+// compiled tier refuses the model's calls (AR-4b).
+
+let actorsChangesOf = "github.com/cevr/ergo/runtime/v1.ActorChanges"
+
+let actorsChangesShown = "github.com/cevr/ergo/runtime/v1.ActorShown"
+
+// actorsChangesFunc is whether actors_changes.ergo lowers the extern
+// target (changesOf or shown).
+func actorsChangesFunc(target string) bool { target == actorsChangesOf || target == actorsChangesShown }
+
+// actorsChangesExtern is the body in fb of the extern target, changesOf
+// or shown, of n parameters (the first, the actor).
+func actorsChangesExtern(pb mut Pb, fb mut Fb, target string, n int) fails Refused {
+	if target == actorsChangesShown {
+		if n != 1 {
+			return refuse("actor: shown of \(n) parameters")
+		}
+		// The state shown last and its version, read together (ActorShown).
+		let d = actorsExt(fb, fb.result, "ergo_actor_m_shown", []int{0})
+		emit(fb, ins(mir.ORet, -1, d, -1, -1))
+		return
+	}
+	if n != 4 {
+		return refuse("actor: changesOf of \(n) parameters")
+	}
+	let fi = try actorsChangesLoop(pb, fb, fb.locals[0], fb.result, []int{fb.locals[1], fb.locals[2], fb.locals[3]})
+	let cl = newLocal(fb, fb.result)
+	emit(fb, mir.Ins{..ins(mir.OClosure, cl, fi, -1, -1), Xs: []int{0, 1, 2, 3}})
+	emit(fb, ins(mir.ORet, -1, cl, -1, -1))
+}
+
+// actorsChangesMethod is the call x.name() on the actor handle x of type
+// rt, name LatestChanges or Held.
+func actorsChangesMethod(pb mut Pb, fb mut Fb, n dense.ID[syntax.Node], ce syntax.CallExpr, se syntax.SelectorExpr, rt int, name string) int fails Refused {
+	if syntax.Len(ce.Args) != 0 {
+		return refuse("handle: actor.\(name) of \(syntax.Len(ce.Args)) arguments")
+	}
+	let h = try exprTo(pb, fb, se.X, rt)
+	if name == "Held" {
+		return actorsExt(fb, mir.TInt, "ergo_actor_m_held", []int{h})
+	}
+	let st = match try checkedType(pb, fb, n) {
+	case option.Some as t:
+		try typeIn(pb, fb.pkg, t.Value, fb.subst)
+	case option.None:
+		return refuse("handle: actor.LatestChanges has no type")
+	}
+	let fi = try actorsChangesLoop(pb, fb, rt, st, []int{})
+	let cl = newLocal(fb, st)
+	emit(fb, mir.Ins{..ins(mir.OClosure, cl, fi, -1, -1), Xs: []int{h}})
+	cl
+}
+
+// actorsChangesLoop is the function of a loop's closure, of the sequence
+// type seq, over the actor (of type ht) and, for a Changes loop, more:
+// its room, changed and overflowed (none for LatestChanges, of room 1,
+// which yields the state alone).
+func actorsChangesLoop(pb mut Pb, sf mut Fb, ht int, seq int, more []int) int fails Refused {
+	let mut key = "nb2.actor.changes[" + pb.tab.Types[ht].Key + "," + pb.tab.Types[seq].Key
+	for t in more {
+		key = key + "," + pb.tab.Types[t].Key
+	}
+	key = key + "]"
+	match pb.byKey.Get(key) {
+	case option.Some as i:
+		return i.Value
+	case option.None:
+	}
+	if pb.tab.Types[seq].Kind != mir.KFunc || pb.tab.Types[seq].Params.Len() != 1 {
+		return refuse("actor: a Changes loop whose type is no sequence")
+	}
+	let yt = pb.tab.Types[seq].Params[0]
+	if pb.tab.Types[yt].Kind != mir.KFunc || pb.tab.Types[yt].Params.Len() != 1 {
+		return refuse("actor: a Changes loop's yield is no function")
+	}
+	let tS = pb.tab.Types[ht].Value
+	let tC = pb.tab.Types[yt].Params[0]
+	let mut fb = try newFb(pb, sf.pkg, sf.file, sf.subst, 2+more.Len())
+	fb.pos = sf.pos
+	let h = newLocal(&fb, ht)
+	let mut cs = []int{}
+	for t in more {
+		cs = cs.Append(newLocal(&fb, t))
+	}
+	let y = newLocal(&fb, yt)
+	fb.result = mir.TUnit
+	let room = if more.Len() == 0 { constInt(&fb, mir.TInt, 1) } else { cs[0] }
+	let r = actorsExt(&fb, mir.TInt, "ergo_actor_m_changes_open", []int{h, room})
+	let top = newLabel(&fb)
+	let endL = newLabel(&fb)
+	label(&fb, top)
+	let t = actorsExt(&fb, mir.TupleOf(&pb.tab, []int{mir.TInt, tS, mir.TInt}), "ergo_actor_m_changes_next", []int{h, r})
+	let st = newLocal(&fb, mir.TInt)
+	emit(&fb, ins(mir.OField, st, t, 0, -1))
+	statusIs(&fb, st, 0, endL)
+	let s = newLocal(&fb, tS)
+	emit(&fb, ins(mir.OField, s, t, 1, -1))
+	let mut v = s
+	if more.Len() > 0 {
+		// The states the room dropped before s, as one Overflowed first.
+		let missed = newLocal(&fb, mir.TInt)
+		emit(&fb, ins(mir.OField, missed, t, 2, -1))
+		let kept = newLabel(&fb)
+		actorsIf(&fb, missed, 0, kept)
+		let o = newLocal(&fb, tC)
+		emit(&fb, mir.Ins{..ins(mir.OCallClo, o, cs[2], -1, -1), Xs: []int{missed}})
+		actorsChangesYield(&fb, y, o, endL)
+		label(&fb, kept)
+		v = newLocal(&fb, tC)
+		emit(&fb, mir.Ins{..ins(mir.OCallClo, v, cs[1], -1, -1), Xs: []int{s}})
+	}
+	actorsChangesYield(&fb, y, v, endL)
+	emit(&fb, ins(mir.OJump, -1, top, -1, -1))
+	// The end, a break: the reader leaves the actor.
+	label(&fb, endL)
+	let _ = actorsExt(&fb, -1, "ergo_actor_m_changes_close", []int{h, r})
+	emit(&fb, ins(mir.ORet, -1, -1, -1, -1))
+	let mut muts = []bool{}
+	for _ in 0..fb.params {
+		muts = muts.Append(false)
+	}
+	let fi = pb.funcs.Len()
+	pb.funcs = pb.funcs.Append(mir.Func{..mir.NewFunc(key, fb.params, fb.locals, mir.TUnit, []int{}, fb.code, fb.labels), MutArgs: muts, Pos: sf.pos})
+	pb.keys = pb.keys.Append(key)
+	pb.byKey = pb.byKey.Put(key, fi)
+	fi
+}
+
+// actorsChangesYield calls the yield y on v and jumps to stop when it
+// returns false.
+func actorsChangesYield(fb mut Fb, y int, v int, stop int) {
+	let ok = newLocal(fb, mir.TBool)
+	emit(fb, mir.Ins{..ins(mir.OCallClo, ok, y, -1, -1), Xs: []int{v}})
+	let more = newLabel(fb)
+	emit(fb, ins(mir.OBranch, -1, ok, more, stop))
+	label(fb, more)
+}

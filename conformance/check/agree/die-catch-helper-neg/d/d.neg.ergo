@@ -6,6 +6,6 @@ func boom(code int) int defects { die Lost{Code: code} }
 func bad() int defects {
 	read() catch {
 	case Transport as e:
-		boom(e.Code)
+		boom(e.Code) // want S108 "cannot escalate a typed failure into a defect"
 	}
 }

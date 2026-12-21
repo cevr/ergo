@@ -1,5 +1,6 @@
 import bench
 import compiler/check/modcheck
+import compiler/driver
 import compiler/nativert
 import compiler/nb2/backend
 import compiler/nb2/emit
@@ -127,7 +128,7 @@ func buildNativeStdDriver(src string, stdHost fs.Files) (string, string) {
 			return ("", "LoadPackages: " + e.Why)
 		}
 	}
-	let img = backend.BuildFor(emit.LinuxAmd64, loaded.Program, "benchdrv/app", externs) catch {
+	let img = backend.BuildFor(emit.LinuxAmd64, loaded.Program, "benchdrv/app", externs, []driver.CLink{}) catch {
 	case backend.Refused as r:
 		return ("", "BuildFor refused: " + r.Why)
 	}
@@ -563,11 +564,10 @@ func runAllocAndSyscallAudit() (bool, string) needs benchStdHost | fs.Writes | e
 	if !okAllocs || allocs.Len() != 8 {
 		return (false, "bad alloc_drv stdout: " + ar.Stdout)
 	}
-	// Path-level Durable operations allocate 0 heap objects per call.
-	// Note: allocs[5] (CreateNew+Write+SyncData+Close) measures 4 (1 EmitIfaceMake
-	// box in emit/iface.ergo:37 + 3 dead OFuncRef closure allocs in
-	// fromcheck/caps.ergo:1096, outside std/fs), and allocs[6..7] (DurableRoot)
-	// measure 3 and 1 (nativert/ergo_fs.c); neither defect is pinned here.
+	// Path-level Durable operations allocate 0 heap objects per call, and
+	// allocs[5] (CreateNew+Write+SyncData+Close) allocates at most 1 (the
+	// EmitIfaceMake box for hostFile, with 0 method closures; pinned further
+	// against the Go oracle in NativeFileHandleSequenceAllocatesNoMethodClosure).
 	if allocs[0] != 0 || allocs[1] != 0 || allocs[2] != 0 || allocs[3] != 0 || allocs[4] != 0 {
 		return (false, "path-level allocs want 0,0,0,0,0 got " + ar.Stdout)
 	}
@@ -663,8 +663,10 @@ func nativeBenchDriverSource() string {
 		"\tlet r = fs.DurableRoot(try fs.OpenRoot(work))",
 		"\tlet wdPath = work + \"/wd_\" + tag",
 		"\tlet mut wnPaths = []string{}",
+		"\tlet mut hsPaths = []string{}",
 		"\tfor i in 0..iters {",
 		"\t\twnPaths = wnPaths.Append(work + \"/wn_\" + tag + \"_\" + strconv.Itoa(i))",
+		"\t\thsPaths = hsPaths.Append(work + \"/hs_\" + tag + \"_\" + strconv.Itoa(i))",
 		"\t}",
 		"\tlet t0 = time.Clock.Now()",
 		"\tfor _ in 0..iters {",
@@ -682,7 +684,15 @@ func nativeBenchDriverSource() string {
 		"\t\ttry r.WriteDurable(rwdName, \"payload-durable-floor\")",
 		"\t}",
 		"\tlet dRWD = int64(time.Clock.Elapsed(t2))",
-		"\t\"\\(dWD) \\(dWNF) \\(dRWD)\"",
+		"\tlet t3 = time.Clock.Now()",
+		"\tfor i in 0..iters {",
+		"\t\tlet f = try fs.Durable.CreateNew(hsPaths[i], fs.Private())",
+		"\t\ttry f.Write(\"payload-durable-floor\")",
+		"\t\ttry f.SyncData()",
+		"\t\tf.Close()",
+		"\t}",
+		"\tlet dHS = int64(time.Clock.Elapsed(t3))",
+		"\t\"\\(dWD) \\(dWNF) \\(dRWD) \\(dHS)\"",
 		"}",
 		"",
 		"func main() fails Stop needs Ambient {",
@@ -714,6 +724,7 @@ func goOracleSource() string {
 		"\t\"os\"",
 		"\t\"path/filepath\"",
 		"\t\"strconv\"",
+		"\t\"syscall\"",
 		"\t\"time\"",
 		")",
 		"",
@@ -810,6 +821,24 @@ func goOracleSource() string {
 		"\treturn err",
 		"}",
 		"",
+		"func handleSeq(path string, data []byte) error {",
+		"\tf, err := os.OpenFile(path, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0o600)",
+		"\tif err != nil {",
+		"\t\treturn err",
+		"\t}",
+		"\terr = f.Chmod(0o600)",
+		"\tif err == nil {",
+		"\t\t_, err = f.Write(data)",
+		"\t}",
+		"\tif err == nil {",
+		"\t\terr = syscall.Fdatasync(int(f.Fd()))",
+		"\t}",
+		"\tif cerr := f.Close(); err == nil {",
+		"\t\terr = cerr",
+		"\t}",
+		"\treturn err",
+		"}",
+		"",
 		"func main() {",
 		"\twork := os.Args[1]",
 		"\ttag := os.Args[2]",
@@ -822,8 +851,10 @@ func goOracleSource() string {
 		"\tdefer root.Close()",
 		"\twdPath := filepath.Join(work, \"wd_\"+tag)",
 		"\twnPaths := make([]string, iters)",
+		"\thsPaths := make([]string, iters)",
 		"\tfor i := 0; i < iters; i++ {",
 		"\t\twnPaths[i] = filepath.Join(work, \"wn_\"+tag+\"_\"+strconv.Itoa(i))",
+		"\t\thsPaths[i] = filepath.Join(work, \"hs_\"+tag+\"_\"+strconv.Itoa(i))",
 		"\t}",
 		"\tt0 := time.Now()",
 		"\tfor i := 0; i < iters; i++ {",
@@ -847,7 +878,14 @@ func goOracleSource() string {
 		"\t\t}",
 		"\t}",
 		"\tdRWD := time.Since(t2).Nanoseconds()",
-		"\tfmt.Printf(\"%d %d %d\\n\", dWD, dWNF, dRWD)",
+		"\tt3 := time.Now()",
+		"\tfor i := 0; i < iters; i++ {",
+		"\t\tif err := handleSeq(hsPaths[i], payload); err != nil {",
+		"\t\t\tos.Exit(6)",
+		"\t\t}",
+		"\t}",
+		"\tdHS := time.Since(t3).Nanoseconds()",
+		"\tfmt.Printf(\"%d %d %d %d\\n\", dWD, dWNF, dRWD, dHS)",
 		"}",
 	}, "\n") + "\n"
 }
@@ -955,6 +993,7 @@ func runGoFloorBench() (bool, string) needs benchStdHost | fs.Writes | exec.Runn
 		Secondaries: []bench.Series{
 			bench.Series{Name: "write_new_file", Kind: bench.Timed, Claim: bench.NoWorseThan{0.05}},
 			bench.Series{Name: "root_write_durable", Kind: bench.Timed, Claim: bench.NoWorseThan{0.05}},
+			bench.Series{Name: "handle_seq", Kind: bench.Timed, Claim: bench.NoWorseThan{0.05}},
 		},
 		Design: bench.Fixed{8},
 	}
@@ -985,6 +1024,224 @@ func runGoFloorBench() (bool, string) needs benchStdHost | fs.Writes | exec.Runn
 // path-level WriteDurable). Kills nb2-laws-fs-durable-bench-drops-sync-count-check.
 test NativeDurableAllocAndSyscallFloor {
 	let (ok, why) = with onBenchHost { runAllocAndSyscallAudit() }
+	assert why == ""
+	assert ok
+}
+
+func fsDurableBenchHandleAllocDriverSource() string {
+	strings.Join([]string{
+		"import fs",
+		"import io",
+		"import os",
+		"import strconv",
+		"import testing/allocs",
+		"",
+		"extern go github.com/cevr/ergo/runtime/v1.AllocsPerRun func rawAllocsPerRun(runs int, f func()) int",
+		"",
+		"type localAllocs {} implements allocs.Allocs",
+		"",
+		"func PerRun(_ localAllocs, runs int, f func()) int { rawAllocsPerRun(runs, f) }",
+		"",
+		"type zeroOps {",
+		"\tA(x int) int,",
+		"\tB(x int) int,",
+		"\tC(x int) int,",
+		"\tUnused(x int) int,",
+		"}",
+		"",
+		"type zeroProv {} implements zeroOps",
+		"",
+		"func A(_ zeroProv, x int) int { x + 1 }",
+		"func B(_ zeroProv, x int) int { x + 2 }",
+		"func C(_ zeroProv, x int) int { x + 3 }",
+		"func Unused(_ zeroProv, x int) int { x + 4 }",
+		"",
+		"func callZeroOps(z zeroOps, x int) int { z.A(x) + z.B(x) + z.C(x) }",
+		"",
+		"type Stop { Code int }",
+		"",
+		"func measureHandles(work string) string fails fs.NotFound | fs.Denied | fs.Failed | fs.Exists needs allocs.Allocs | fs.Durable | os.Ambient {",
+		"\tlet h = fs.NewHost()",
+		"\tlet runs = 10",
+		"\tlet mut cnPaths = []string{}",
+		"\tfor i in 0..(runs + 2) {",
+		"\t\tcnPaths = cnPaths.Append(work + \"/h_\" + strconv.Itoa(i))",
+		"\t}",
+		"\tlet mut cnIdx = 0",
+		"\tlet aSeq = allocs.Allocs.PerRun(runs, func() {",
+		"\t\tlet p = cnPaths[cnIdx]",
+		"\t\tcnIdx = cnIdx + 1",
+		"\t\tlet f = h.CreateNew(p, fs.Private()) catch { case fs.NotFound | fs.Denied | fs.Failed | fs.Exists: return }",
+		"\t\tf.Write(\"hello\") catch { case fs.Denied | fs.Failed: }",
+		"\t\tf.SyncData() catch { case fs.Denied | fs.Failed: }",
+		"\t\tf.Close()",
+		"\t})",
+		"\tlet openFile = try h.CreateNew(work + \"/open_w\", fs.Private())",
+		"\tlet aWrite = allocs.Allocs.PerRun(runs, func() {",
+		"\t\topenFile.Write(\"hello\") catch { case fs.Denied | fs.Failed: }",
+		"\t})",
+		"\tlet aSyncData = allocs.Allocs.PerRun(runs, func() {",
+		"\t\topenFile.SyncData() catch { case fs.Denied | fs.Failed: }",
+		"\t})",
+		"\topenFile.Close()",
+		"\tlet mut sink = 0",
+		"\tlet aZeroIface = allocs.Allocs.PerRun(runs, func() {",
+		"\t\tsink = sink + callZeroOps(zeroProv, 1)",
+		"\t})",
+		"\tlet _ = sink",
+		"\t\"\\(aSeq) \\(aWrite) \\(aSyncData) \\(aZeroIface)\"",
+		"}",
+		"",
+		"func main() fails Stop needs Ambient {",
+		"\tlet args = with context { os.Process: os.NewHost() } { os.Process.Args() }",
+		"\tlet work = args[0]",
+		"\twith context { io.Stdout: io.NewHost(), allocs.Allocs: localAllocs, fs.Durable: fs.NewHost() } {",
+		"\t\tlet out = measureHandles(work) catch {",
+		"\t\tcase fs.NotFound | fs.Denied | fs.Failed | fs.Exists:",
+		"\t\t\tio.Stdout.Print(\"ERR\\n\")",
+		"\t\t\treturn Stop{Code: 2}",
+		"\t\t}",
+		"\t\tio.Stdout.Print(out + \"\\n\")",
+		"\t}",
+		"}",
+	}, "\n") + "\n"
+}
+
+func fsDurableBenchGoHandleAllocOracleSource() string {
+	strings.Join([]string{
+		"package main",
+		"",
+		"import (",
+		"\t\"fmt\"",
+		"\t\"os\"",
+		"\t\"path/filepath\"",
+		"\t\"strconv\"",
+		"\t\"syscall\"",
+		"\t\"testing\"",
+		")",
+		"",
+		"func main() {",
+		"\twork := os.Args[1]",
+		"\truns := 10",
+		"\tpaths := make([]string, runs+2)",
+		"\tfor i := range paths {",
+		"\t\tpaths[i] = filepath.Join(work, \"gh_\"+strconv.Itoa(i))",
+		"\t}",
+		"\tpayload := []byte(\"hello\")",
+		"\tidx := 0",
+		"\tseqAllocs := testing.AllocsPerRun(runs, func() {",
+		"\t\tp := paths[idx]",
+		"\t\tidx++",
+		"\t\tf, err := os.OpenFile(p, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0o600)",
+		"\t\tif err != nil {",
+		"\t\t\tpanic(err)",
+		"\t\t}",
+		"\t\tif err := f.Chmod(0o600); err != nil {",
+		"\t\t\tpanic(err)",
+		"\t\t}",
+		"\t\t_, err = f.Write(payload)",
+		"\t\tif err != nil {",
+		"\t\t\tpanic(err)",
+		"\t\t}",
+		"\t\tif err := syscall.Fdatasync(int(f.Fd())); err != nil {",
+		"\t\t\tpanic(err)",
+		"\t\t}",
+		"\t\tif err := f.Close(); err != nil {",
+		"\t\t\tpanic(err)",
+		"\t\t}",
+		"\t})",
+		"\tfmt.Printf(\"%d\\n\", int(seqAllocs))",
+		"}",
+	}, "\n") + "\n"
+}
+
+func fsDurableBenchRunHandleAllocCheck() (bool, string) needs benchStdHost | fs.Writes | exec.Runner | os.Self {
+	let plat = os.Current()
+	if plat.OS != "linux" || plat.Arch != "amd64" {
+		return (true, "")
+	}
+	let dir = os.Self.HomeDir() catch {
+	case os.NoDir:
+		return (false, "no homedir")
+	}
+	let (img, berr) = buildNativeStdDriver(fsDurableBenchHandleAllocDriverSource(), benchStdHost.Std())
+	if berr != "" {
+		return (false, berr)
+	}
+	fs.Writes.MkdirAll("handle_ergo_work") catch {
+	case fs.Denied | fs.Failed:
+		return (false, "mkdir handle_ergo_work")
+	}
+	fs.Writes.WriteFileMode("handle_alloc_drv", img, fsBenchExeMode) catch {
+	case fs.NotFound | fs.Denied | fs.Failed:
+		return (false, "write handle_alloc_drv")
+	}
+	let er = exec.Runner.Run(exec.New("/usr/bin/prlimit", []string{"--as=268435456", "--cpu=20", "--", dir + "/handle_alloc_drv", dir + "/handle_ergo_work"})) catch {
+	case exec.NotFound | exec.Denied | exec.Failed:
+		return (false, "exec handle_alloc_drv")
+	}
+	if er.Status != 0 {
+		return (false, "handle_alloc_drv status=\(er.Status) stderr=\(er.Stderr)")
+	}
+	let (ev, okE) = parseIntsSpace(er.Stdout)
+	if !okE || ev.Len() != 4 {
+		return (false, "bad handle_alloc_drv stdout: " + er.Stdout)
+	}
+
+	fs.Writes.MkdirAll("handle_go_oracle") catch {
+	case fs.Denied | fs.Failed:
+		return (false, "mkdir handle_go_oracle")
+	}
+	fs.Writes.MkdirAll("handle_go_work") catch {
+	case fs.Denied | fs.Failed:
+		return (false, "mkdir handle_go_work")
+	}
+	fs.Writes.WriteFile("handle_go_oracle/go.mod", "module handleoracle\ngo 1.24\n") catch {
+	case fs.NotFound | fs.Denied | fs.Failed:
+		return (false, "write handle_go_oracle/go.mod")
+	}
+	fs.Writes.WriteFile("handle_go_oracle/main.go", fsDurableBenchGoHandleAllocOracleSource()) catch {
+	case fs.NotFound | fs.Denied | fs.Failed:
+		return (false, "write handle_go_oracle/main.go")
+	}
+	let gb = exec.Runner.Run(exec.New("go", []string{"build", "-C", "handle_go_oracle", "-o", dir + "/handle_go_drv", "."})) catch {
+	case exec.NotFound | exec.Denied | exec.Failed:
+		return (false, "exec go build handle_go_oracle")
+	}
+	if gb.Status != 0 {
+		return (false, "go build handle_go_oracle failed: " + gb.Stderr)
+	}
+	let gr = exec.Runner.Run(exec.New("/usr/bin/prlimit", []string{"--cpu=20", "--", dir + "/handle_go_drv", dir + "/handle_go_work"})) catch {
+	case exec.NotFound | exec.Denied | exec.Failed:
+		return (false, "exec handle_go_drv")
+	}
+	if gr.Status != 0 {
+		return (false, "handle_go_drv status=\(gr.Status) stderr=\(gr.Stderr)")
+	}
+	let (gv, okG) = parseIntsSpace(gr.Stdout)
+	if !okG || gv.Len() != 1 {
+		return (false, "bad handle_go_drv stdout: " + gr.Stdout)
+	}
+	let ergoSeq = ev[0]
+	let ergoWrite = ev[1]
+	let ergoSyncData = ev[2]
+	let ergoZeroIface = ev[3]
+	let goSeq = gv[0]
+	if ergoSeq > goSeq || ergoSeq > 1 || ergoWrite != 0 || ergoSyncData != 0 || ergoZeroIface != 0 {
+		return (false, "handle allocs ergoSeq=\(ergoSeq) ergoWrite=\(ergoWrite) ergoSyncData=\(ergoSyncData) ergoZeroIface=\(ergoZeroIface) goSeq=\(goSeq)")
+	}
+	(true, "")
+}
+
+// NativeFileHandleSequenceAllocatesNoMethodClosure: proves on Linux amd64
+// that an nb2 native std/fs handle sequence (CreateNew + Write + SyncData +
+// Close) allocates no more heap objects per run than the Go os.File oracle
+// (and at most 1 for the boxed hostFile handle, with 0 per Write/SyncData and
+// 0 per interface value built over a zero-sized provider), because OIfaceMake
+// builds no heap closure for its method operands. Kills
+// emit-ifacemake-method-ofuncref-allocates-closure.
+test NativeFileHandleSequenceAllocatesNoMethodClosure {
+	let (ok, why) = with onBenchHost { fsDurableBenchRunHandleAllocCheck() }
 	assert why == ""
 	assert ok
 }

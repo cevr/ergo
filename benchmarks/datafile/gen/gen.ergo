@@ -1,0 +1,458 @@
+// Deterministic fixture generators for the seven datafile benchmark formats:
+// JSON (~1 MB), JSON5 (~1 MB), TOML (~1 MB), YAML (~1 MB), CSV (~1 MB),
+// .env (2,000 names), and Markdown with YAML frontmatter (~1 MB).
+// Every format takes a record count n so tests stay small and the benchmark
+// runs at DefaultCount.
+
+import strconv
+import strings
+
+let genRegions = []string{"us-east-1", "us-west-2", "eu-west-1", "ap-south-1"}
+let genEnvs = []string{"prod", "staging", "canary", "dev"}
+let genTiers = []string{"alpha", "beta", "gamma", "delta"}
+
+// Formats lists the seven benchmarked datafile format keys in table order.
+func Formats() []string {
+	[]string{"json", "json5", "toml", "yaml", "csv", "env", "markdown"}
+}
+
+// DefaultCount returns the deterministic record count for format: ~1 MB for
+// JSON, JSON5, TOML, YAML, CSV and Markdown, and 2,000 names for env.
+func DefaultCount(format string) int {
+	if format == "json" {
+		return 4750
+	}
+	if format == "json5" {
+		return 4500
+	}
+	if format == "toml" {
+		return 4450
+	}
+	if format == "yaml" {
+		return 4000
+	}
+	if format == "csv" {
+		return 11750
+	}
+	if format == "env" {
+		return 2000
+	}
+	if format == "markdown" {
+		return 2500
+	}
+	0
+}
+
+// FileName returns the fixture filename for format when writing inputs to disk.
+func FileName(format string) string {
+	if format == "markdown" {
+		return "input.md"
+	}
+	"input." + format
+}
+
+// Generate builds the deterministic fixture for format with n records.
+func Generate(format string, n int) string {
+	if format == "json" {
+		return GenerateJSON(n)
+	}
+	if format == "json5" {
+		return GenerateJSON5(n)
+	}
+	if format == "toml" {
+		return GenerateTOML(n)
+	}
+	if format == "yaml" {
+		return GenerateYAML(n)
+	}
+	if format == "csv" {
+		return GenerateCSV(n)
+	}
+	if format == "env" {
+		return GenerateEnv(n)
+	}
+	if format == "markdown" {
+		return GenerateMarkdown(n)
+	}
+	""
+}
+
+func genPad4(i int) string {
+	let s = strconv.Itoa(i)
+	if s.Len() >= 4 {
+		return s
+	}
+	if s.Len() == 3 {
+		return "0" + s
+	}
+	if s.Len() == 2 {
+		return "00" + s
+	}
+	"000" + s
+}
+
+func genHex(v int) string {
+	let digits = "0123456789abcdef"
+	if v <= 0 {
+		return "0x0"
+	}
+	let mut n = v
+	let mut rev = []byte{}
+	for n > 0 {
+		rev = rev.Append(digits[n%16])
+		n = n / 16
+	}
+	let mut out = []byte{byte('0'), byte('x')}
+	let mut k = rev.Len() - 1
+	for k >= 0 {
+		out = out.Append(rev[k])
+		k = k - 1
+	}
+	out.Text()
+}
+
+func genWeight(i int) string {
+	let whole = 10 + (i*7)%90
+	let frac = (i*37 + 13) % 1000
+	let mut fs = strconv.Itoa(frac)
+	if fs.Len() == 1 {
+		fs = "00" + fs
+	} else if fs.Len() == 2 {
+		fs = "0" + fs
+	}
+	strconv.Itoa(whole) + "." + fs
+}
+
+// GenerateJSON builds a deterministic JSON document of n service records.
+func GenerateJSON(n int) string {
+	let mut b = strings.NewBuilder()
+	b.WriteString("{\"version\":1,\"source\":\"datafile-bench\",\"items\":[")
+	for i in 0..n {
+		if i > 0 {
+			b.WriteByte(',')
+		}
+		let id = strconv.Itoa(10000 + i)
+		let pad = genPad4(i)
+		let tier = genTiers[i%4]
+		let region = genRegions[i%4]
+		let env = genEnvs[(i/2)%4]
+		let enabled = if i%3 != 0 { "true" } else { "false" }
+		let note = if i%5 == 0 { "null" } else { "\"ok-\\\\-\\\"note\\\"-" + pad + "\"" }
+		b.WriteString("{\"id\":")
+		b.WriteString(id)
+		b.WriteString(",\"name\":\"svc-")
+		b.WriteString(pad)
+		b.WriteString("-")
+		b.WriteString(tier)
+		b.WriteString("\",\"enabled\":")
+		b.WriteString(enabled)
+		b.WriteString(",\"weight\":")
+		b.WriteString(genWeight(i))
+		b.WriteString(",\"owner\":\"team \\\"core\\\" \\\\ ")
+		b.WriteString(tier)
+		b.WriteString("\",\"tags\":[\"")
+		b.WriteString(env)
+		b.WriteString("\",\"tier-")
+		b.WriteString(strconv.Itoa(i % 8))
+		b.WriteString("\",\"")
+		b.WriteString(region)
+		b.WriteString("\"],\"meta\":{\"env\":\"")
+		b.WriteString(env)
+		b.WriteString("\",\"region\":\"")
+		b.WriteString(region)
+		b.WriteString("\",\"retries\":")
+		b.WriteString(strconv.Itoa(i%5 + 1))
+		b.WriteString(",\"note\":")
+		b.WriteString(note)
+		b.WriteString("}}")
+	}
+	b.WriteString("]}\n")
+	b.String()
+}
+
+// GenerateJSON5 builds a deterministic JSON5 document exercising comments,
+// unquoted keys, single-quoted strings with escapes, hex literals, leading
+// and trailing decimal points, explicit plus signs, and trailing commas.
+func GenerateJSON5(n int) string {
+	let mut b = strings.NewBuilder()
+	b.WriteString("// datafile-bench JSON5 fixture\n{\n  version: 1,\n  source: 'datafile-bench',\n  items: [\n")
+	for i in 0..n {
+		let pad = genPad4(i)
+		let tier = genTiers[i%4]
+		let region = genRegions[i%4]
+		let env = genEnvs[(i/2)%4]
+		let enabled = if i%3 != 0 { "true" } else { "false" }
+		let ratio = "." + strconv.Itoa(10+(i*17)%89)
+		let limit = strconv.Itoa(20+(i%80)) + "."
+		if i%8 == 0 {
+			b.WriteString("    /* batch ")
+			b.WriteString(pad)
+			b.WriteString(" */\n")
+		}
+		b.WriteString("    {id: ")
+		b.WriteString(genHex(10000 + i))
+		b.WriteString(", name: 'svc-")
+		b.WriteString(pad)
+		b.WriteString("-")
+		b.WriteString(tier)
+		b.WriteString("', enabled: ")
+		b.WriteString(enabled)
+		b.WriteString(", weight: +")
+		b.WriteString(genWeight(i))
+		b.WriteString(", ratio: ")
+		b.WriteString(ratio)
+		b.WriteString(", limit: ")
+		b.WriteString(limit)
+		b.WriteString(", owner: 'team \\'core\\' \\\\ ")
+		b.WriteString(tier)
+		b.WriteString("', tags: ['")
+		b.WriteString(env)
+		b.WriteString("', 'tier-")
+		b.WriteString(strconv.Itoa(i % 8))
+		b.WriteString("', '")
+		b.WriteString(region)
+		b.WriteString("',], meta: {env: '")
+		b.WriteString(env)
+		b.WriteString("', region: '")
+		b.WriteString(region)
+		b.WriteString("', retries: +")
+		b.WriteString(strconv.Itoa(i%5 + 1))
+		b.WriteString(",},},\n")
+	}
+	b.WriteString("  ],\n}\n")
+	b.String()
+}
+
+// GenerateTOML builds a deterministic TOML document of n [[items]] tables
+// with comments, basic and literal strings, arrays, numbers, booleans, and
+// inline tables.
+func GenerateTOML(n int) string {
+	let mut b = strings.NewBuilder()
+	b.WriteString("# datafile-bench TOML fixture\nversion = 1\nsource = \"datafile-bench\"\n")
+	for i in 0..n {
+		let pad = genPad4(i)
+		let tier = genTiers[i%4]
+		let region = genRegions[i%4]
+		let env = genEnvs[(i/2)%4]
+		let enabled = if i%3 != 0 { "true" } else { "false" }
+		b.WriteString("\n[[items]]\nid = ")
+		b.WriteString(strconv.Itoa(10000 + i))
+		b.WriteString("\nname = \"svc-")
+		b.WriteString(pad)
+		b.WriteString("-")
+		b.WriteString(tier)
+		b.WriteString("\"\nenabled = ")
+		b.WriteString(enabled)
+		b.WriteString("\nweight = ")
+		b.WriteString(genWeight(i))
+		b.WriteString("\nowner = \"team \\\"core\\\" \\\\ ")
+		b.WriteString(tier)
+		b.WriteString("\"\npath = 'C:\\srv\\item\\")
+		b.WriteString(pad)
+		b.WriteString("'\ntags = [\"")
+		b.WriteString(env)
+		b.WriteString("\", \"tier-")
+		b.WriteString(strconv.Itoa(i % 8))
+		b.WriteString("\", \"")
+		b.WriteString(region)
+		b.WriteString("\"]\nmeta = { env = \"")
+		b.WriteString(env)
+		b.WriteString("\", region = \"")
+		b.WriteString(region)
+		b.WriteString("\", retries = ")
+		b.WriteString(strconv.Itoa(i%5 + 1))
+		b.WriteString(" }\n")
+	}
+	b.String()
+}
+
+// GenerateYAML builds a deterministic YAML 1.2 document of n sequence items
+// with comments, nested mappings, sequences, plain and quoted scalars, and
+// typed primitives.
+func GenerateYAML(n int) string {
+	let mut b = strings.NewBuilder()
+	b.WriteString("# datafile-bench YAML fixture\nversion: 1\nsource: datafile-bench\nitems:\n")
+	for i in 0..n {
+		let pad = genPad4(i)
+		let tier = genTiers[i%4]
+		let region = genRegions[i%4]
+		let env = genEnvs[(i/2)%4]
+		let enabled = if i%3 != 0 { "true" } else { "false" }
+		let note = if i%5 == 0 { "null" } else { "\"ok-note-" + pad + "\"" }
+		b.WriteString("  - id: ")
+		b.WriteString(strconv.Itoa(10000 + i))
+		b.WriteString("\n    name: svc-")
+		b.WriteString(pad)
+		b.WriteString("-")
+		b.WriteString(tier)
+		b.WriteString("\n    enabled: ")
+		b.WriteString(enabled)
+		b.WriteString("\n    weight: ")
+		b.WriteString(genWeight(i))
+		b.WriteString("\n    owner: \"team \\\"core\\\" \\\\ ")
+		b.WriteString(tier)
+		b.WriteString("\"\n    tags:\n      - ")
+		b.WriteString(env)
+		b.WriteString("\n      - tier-")
+		b.WriteString(strconv.Itoa(i % 8))
+		b.WriteString("\n      - ")
+		b.WriteString(region)
+		b.WriteString("\n    meta:\n      env: ")
+		b.WriteString(env)
+		b.WriteString("\n      region: ")
+		b.WriteString(region)
+		b.WriteString("\n      retries: ")
+		b.WriteString(strconv.Itoa(i%5 + 1))
+		b.WriteString("\n      note: ")
+		b.WriteString(note)
+		b.WriteByte('\n')
+	}
+	b.String()
+}
+
+// GenerateCSV builds a deterministic RFC 4180 CSV with an 8-column header and
+// n rows mixing plain fields, quoted fields with commas, and escaped quotes.
+func GenerateCSV(n int) string {
+	let mut b = strings.NewBuilder()
+	b.WriteString("id,name,enabled,weight,owner,region,tags,note\n")
+	for i in 0..n {
+		let pad = genPad4(i)
+		let tier = genTiers[i%4]
+		let region = genRegions[i%4]
+		let env = genEnvs[(i/2)%4]
+		let enabled = if i%3 != 0 { "true" } else { "false" }
+		b.WriteString(strconv.Itoa(10000 + i))
+		b.WriteString(",svc-")
+		b.WriteString(pad)
+		b.WriteString("-")
+		b.WriteString(tier)
+		b.WriteByte(',')
+		b.WriteString(enabled)
+		b.WriteByte(',')
+		b.WriteString(genWeight(i))
+		b.WriteString(",\"team \"\"core\"\", ")
+		b.WriteString(tier)
+		b.WriteString("\",")
+		b.WriteString(region)
+		b.WriteString(",\"")
+		b.WriteString(env)
+		b.WriteString(",tier-")
+		b.WriteString(strconv.Itoa(i % 8))
+		b.WriteString("\",ok-")
+		b.WriteString(pad)
+		b.WriteByte('\n')
+	}
+	b.String()
+}
+
+// GenerateEnv builds a deterministic .env file with exactly n distinct names,
+// exercising comments, blank lines, export prefixes, double-quoted escapes,
+// single-quoted literals, and inline comments.
+func GenerateEnv(n int) string {
+	let mut b = strings.NewBuilder()
+	b.WriteString("# datafile-bench .env fixture\n")
+	for i in 0..n {
+		let pad = genPad4(i)
+		let tier = genTiers[i%4]
+		let region = genRegions[i%4]
+		let env = genEnvs[(i/2)%4]
+		if i%20 == 0 {
+			b.WriteString("\n# group ")
+			b.WriteString(pad)
+			b.WriteByte('\n')
+		}
+		let kind = i % 5
+		if kind == 0 {
+			b.WriteString("APP_SERVICE_")
+			b.WriteString(pad)
+			b.WriteString("=https://")
+			b.WriteString(env)
+			b.WriteString(".")
+			b.WriteString(region)
+			b.WriteString(".example.com/v1/")
+			b.WriteString(tier)
+			b.WriteByte('\n')
+		} else if kind == 1 {
+			b.WriteString("export APP_SERVICE_")
+			b.WriteString(pad)
+			b.WriteString("=\"line1-")
+			b.WriteString(tier)
+			b.WriteString("\\nline2-")
+			b.WriteString(region)
+			b.WriteString("\"\n")
+		} else if kind == 2 {
+			b.WriteString("APP_SERVICE_")
+			b.WriteString(pad)
+			b.WriteString("='literal-value-")
+			b.WriteString(pad)
+			b.WriteString("-#not-a-comment'\n")
+		} else if kind == 3 {
+			b.WriteString("APP_SERVICE_")
+			b.WriteString(pad)
+			b.WriteString("=plain-")
+			b.WriteString(env)
+			b.WriteString("-")
+			b.WriteString(pad)
+			b.WriteString(" # trailing comment\n")
+		} else {
+			b.WriteString("APP_SERVICE_")
+			b.WriteString(pad)
+			b.WriteString("=")
+			b.WriteString(strconv.Itoa(10000 + i))
+			b.WriteByte('\n')
+		}
+	}
+	b.String()
+}
+
+// GenerateMarkdown builds a deterministic Markdown document with YAML
+// frontmatter followed by n rich GFM sections (headings, inline emphasis and
+// links, task lists, pipe tables, fenced code blocks, and blockquotes).
+func GenerateMarkdown(n int) string {
+	let mut b = strings.NewBuilder()
+	b.WriteString("---\ntitle: Datafile Benchmark Document\nauthor: ergo-bench\nversion: 1\ntags:\n  - benchmark\n  - markdown\n  - gfm\n---\n\n# Datafile Benchmark\n\n")
+	for i in 0..n {
+		let pad = genPad4(i)
+		let tier = genTiers[i%4]
+		let region = genRegions[i%4]
+		let env = genEnvs[(i/2)%4]
+		b.WriteString("## Section ")
+		b.WriteString(pad)
+		b.WriteString(": ")
+		b.WriteString(tier)
+		b.WriteString(" in ")
+		b.WriteString(region)
+		b.WriteString("\n\nThis section describes **service ")
+		b.WriteString(pad)
+		b.WriteString("** running *")
+		b.WriteString(env)
+		b.WriteString("* with `config_")
+		b.WriteString(pad)
+		b.WriteString("`, ~~legacy~~, and [endpoint](https://example.com/")
+		b.WriteString(region)
+		b.WriteString("/")
+		b.WriteString(pad)
+		b.WriteString(").\n\n- [x] validate ")
+		b.WriteString(tier)
+		b.WriteString(" schema\n- [ ] deploy to ")
+		b.WriteString(region)
+		b.WriteString("\n\n| Metric | Value | Region |\n| --- | ---: | --- |\n| weight | ")
+		b.WriteString(genWeight(i))
+		b.WriteString(" | ")
+		b.WriteString(region)
+		b.WriteString(" |\n| retries | ")
+		b.WriteString(strconv.Itoa(i%5 + 1))
+		b.WriteString(" | ")
+		b.WriteString(env)
+		b.WriteString(" |\n\n```ergo\nlet id_")
+		b.WriteString(pad)
+		b.WriteString(" = ")
+		b.WriteString(strconv.Itoa(10000 + i))
+		b.WriteString("\n```\n\n> Summary for section ")
+		b.WriteString(pad)
+		b.WriteString(": **")
+		b.WriteString(env)
+		b.WriteString("** ready.\n\n")
+	}
+	b.String()
+}

@@ -5,14 +5,14 @@ import agreebaregeneric/spec
 type Pair[T, E] { left T, fail func() fails E }
 
 // Bare writes Pair without its type argument.
-func Bare(p Pair) int { 0 }
+func Bare(p Pair) int { 0 } // want S108 "generic type Pair needs type arguments"
 
 // Retired names spec's former declarations, whose replacements say
 // ergo:was.
-func Retired(s spec.OldSpec) spec.Spec { spec.OldKeep(s) }
+func Retired(s spec.OldSpec) spec.Spec { spec.OldKeep(s) } // want S104 S104 "is retired"
 
 // Unknown names members spec does not declare, in a type and a value
 // position (gobinding.go unknownMember).
-func Unknown(n spec.Nope) int { spec.Absent(n) }
+func Unknown(n spec.Nope) int { spec.Absent(n) } // want S104 S104 "is not an exported declaration of package"
 
 func main() {}

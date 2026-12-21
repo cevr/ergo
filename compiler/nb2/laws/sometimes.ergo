@@ -114,7 +114,7 @@ func JudgeProgramWithSometimes(prog mir.Program, sites []SometimesSite, cases []
 		ran = ran + 1
 		let r = runInterpCase(&m, &inited, reuseInits, args, steps)
 		if isInterpDisagree(r) {
-			return (false, interpDisagreeWhy(r), tr.Hits)
+			return (false, interpDisagreeWhy(prog, r), tr.Hits)
 		}
 		if isInterpRefusal(r) {
 			return (false, r.Msg, tr.Hits)
@@ -285,7 +285,8 @@ func WrapForNativeWithSometimes(p mir.Program, lawFi int, cases [][]interp.V, si
 }
 
 // RunNativeWithSometimes compiles and executes p's law lawFi over cases,
-// verifying static sometimes sites natively when present.
+// with compiler/nb2/emit.Native, verifying static sometimes sites natively
+// when present.
 func RunNativeWithSometimes(p mir.Program, lawFi int, cases [][]interp.V, sites []SometimesSite, rt [][]byte, tmpDir string, binTag string) NativeResult needs fs.Writes | exec.Runner {
 	if sites.Len() == 0 && !hasSometimesExt(p) {
 		return RunNative(p, lawFi, cases, rt, tmpDir, binTag)
@@ -294,7 +295,7 @@ func RunNativeWithSometimes(p mir.Program, lawFi int, cases [][]interp.V, sites 
 	if wrapErr != "" {
 		return NativeResult{Status: NativeRefused, Why: wrapErr, FailCase: -1}
 	}
-	let image = emit.Linked(wrapped, rt) catch {
+	let image = emit.Native(wrapped, rt) catch {
 	case emit.NotEmitted as ne:
 		return NativeResult{Status: NativeRefused, Why: ClassifyEmitRefusal(ne.Op, ne.Why), FailCase: -1}
 	}
@@ -442,6 +443,24 @@ func sometimesNodesIn(p syntax.Parsed, root dense.ID[syntax.Node], out mut []den
 	}
 }
 
+// sometimesLawBodiesIn appends the bodies of the law declarations of
+// root's subtree (a top-level law, an operation type's member law, a
+// machine's law) to out, in source order.
+func sometimesLawBodiesIn(p syntax.Parsed, root dense.ID[syntax.Node], out mut []dense.ID[syntax.Node]) {
+	if syntax.KindOf(p.Tree, root) == syntax.KLawDecl {
+		match dense.Unpack(syntax.LawDeclOf(p.Tree, root).Body) {
+		case option.Some as b:
+			*out = (*out).Append(b.Value)
+		case option.None:
+		}
+		return
+	}
+	let kids = syntax.Children(p.Tree, root, []uint32{})
+	for kid in kids {
+		sometimesLawBodiesIn(p, syntax.NodeAt(p.Tree, int(kid)), out)
+	}
+}
+
 // sometimesNodes is the sometimes statements of root's subtree in the
 // pre-order walk collectSometimesSites numbers.
 func sometimesNodes(p syntax.Parsed, root dense.ID[syntax.Node]) []dense.ID[syntax.Node] {
@@ -455,10 +474,13 @@ func sometimesNodes(p syntax.Parsed, root dense.ID[syntax.Node]) []dense.ID[synt
 // in the same pre-order walk (control.ergo's SometimesSiteIndex), so the law
 // runner's witness counter names the site whose text it reports, in a plain
 // law, a nested block and a closure alike, and a sometimes outside a law
-// body has no index to register. Mutant: fromcheck-sometimes-site-off-by-one
-// (control.ergo's SometimesSiteIndex).
+// body has no index to register. A law a type declaration holds (an
+// operation type's member law, run for each provider, and a machine's body
+// law) numbers its own body's sites, between top-level laws before and after
+// it. Mutants: fromcheck-sometimes-site-off-by-one and
+// fromcheck-sometimes-member-law-unseen (control.ergo's SometimesSiteIndex).
 law SometimesSiteIndexChoosesTheCollectedSite() {
-	let src = "law Outer(x int) {\n\tsometimes x > 0\n\tif x < 0 {\n\t\tsometimes x == -1\n\t}\n\tlet f = func() bool {\n\t\tsometimes true\n\t\ttrue\n\t}\n\tf()\n}\n\nlaw Inner(y bool) {\n\tsometimes y\n\ty\n}\n\nfunc NotALaw(x int) int {\n\tsometimes x > 0\n\tx\n}\n"
+	let src = "law Outer(x int) {\n\tsometimes x > 0\n\tif x < 0 {\n\t\tsometimes x == -1\n\t}\n\tlet f = func() bool {\n\t\tsometimes true\n\t\ttrue\n\t}\n\tf()\n}\n\ntype Op {\n\tGet(x int) int,\n\n\tlaw Twice(x int) {\n\t\tsometimes x > 0\n\t\tif x < 0 {\n\t\t\tsometimes x == -1\n\t\t}\n\t\ttrue\n\t},\n}\n\ntype M machine[S, E] {\n\tinitial: s,\n\tstep: f,\n\tlaw InMachine(x int) {\n\t\tsometimes x == 0\n\t\ttrue\n\t},\n}\n\nlaw Inner(y bool) {\n\tsometimes y\n\ty\n}\n\nfunc NotALaw(x int) int {\n\tsometimes x > 0\n\tx\n}\n"
 	let parsed = syntax.Parse(src)
 	if parsed.Failed {
 		return false
@@ -466,17 +488,12 @@ law SometimesSiteIndexChoosesTheCollectedSite() {
 	let tr = parsed.Tree
 	let text = syntax.SourceOf(parsed)
 	let lines = syntax.LinesOf(text)
-	let mut ok = true
+	let mut bodies = []dense.ID[syntax.Node]{}
 	for d in syntax.TopDecls(parsed) {
-		if syntax.KindOf(tr, d) != syntax.KLawDecl {
-			continue
-		}
-		let body = match dense.Unpack(syntax.LawDeclOf(tr, d).Body) {
-		case option.Some as b:
-			b.Value
-		case option.None:
-			return false
-		}
+		sometimesLawBodiesIn(parsed, d, &bodies)
+	}
+	let mut ok = bodies.Len() == 4
+	for body in bodies {
 		let sites = collectSometimesSites(parsed, "/ws/demo.ergo", body)
 		let nodes = sometimesNodes(parsed, body)
 		if sites.Len() != nodes.Len() {

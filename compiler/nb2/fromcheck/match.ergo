@@ -68,6 +68,86 @@ func variantIndex(pb mut Pb, u int, name string) int {
 	-1
 }
 
+// matchOwnType is the test of the type pattern p (named name) on the
+// subject s, whose type is no union. The checker admits a type pattern
+// there only when it names the subject's own type: a value of a row of
+// one error type is that type's value (internal/stage0/check/handlers.go
+// rowValue; compiler/check/expr/match_checks.ergo, a row value in place),
+// so Wrap[Boom | Boom]'s Error is a Boom and case Boom matches it. Such a
+// pattern always matches and gives s itself, which an as binding takes
+// as it takes a union arm's payload (patTest's AsPattern). A pattern
+// naming another type is refused by name.
+func matchOwnType(pb mut Pb, fb mut Fb, p dense.ID[syntax.Node], s int, name string) int fails Refused {
+	let st = fb.locals[s]
+	let pt = resolveTypeArg(pb, fb, p) catch {
+	case Refused:
+		return refuse("match: pattern \(name) on a \(pb.tab.Types[st].Name)")
+	}
+	if pt != st {
+		return refuse("match: pattern \(name) on a \(pb.tab.Types[st].Name)")
+	}
+	s
+}
+
+// matchSubUnion is the test of the type pattern p (named name) on the
+// union subject s when name is none of its variants' names: the pattern's
+// type is the checker's (resolveTypeArg), and a union whose variants the
+// subject's union holds is a sub-union (types.md Unions 1: Quiz =
+// Calculating | Settled holds Settled's Asking and Showing flat). It
+// matches when s's variant is one of the sub-union's, each found by its
+// type in the subject's variants, never by a name, and gives s as the
+// sub-union, as the Go route's expandSubUnions tests each variant and
+// widens it back (internal/stage0/lower/ir_tree.go:249). A variant of the
+// sub-union the subject does not hold is skipped, as there; a pattern
+// type that is no union holding a variant of s is refused by name.
+func matchSubUnion(pb mut Pb, fb mut Fb, p dense.ID[syntax.Node], s int, no int, name string) int fails Refused {
+	let st = fb.locals[s]
+	let tt = pb.tab.Types[st]
+	let pt = resolveTypeArg(pb, fb, p) catch {
+	case Refused:
+		return refuse("match: \(name) is no variant of \(tt.Name)")
+	}
+	let ptt = pb.tab.Types[pt]
+	if ptt.Kind != mir.KUnion {
+		return refuse("match: \(name) is no variant of \(tt.Name)")
+	}
+	let out = newLocal(fb, pt)
+	let hit = newLabel(fb)
+	let tag = newLocal(fb, mir.TInt)
+	emit(fb, ins(mir.OTag, tag, s, -1, -1))
+	let mut held = 0
+	for j, v in ptt.Variants {
+		let mut i = -1
+		for k, w in tt.Variants {
+			if w == v {
+				i = k
+			}
+		}
+		if i < 0 {
+			continue
+		}
+		held = held + 1
+		let want = constInt(fb, mir.TInt, i)
+		let c = newLocal(fb, mir.TBool)
+		emit(fb, ins(mir.OBin, c, tag, want, mir.BEq))
+		let body = newLabel(fb)
+		let next = newLabel(fb)
+		emit(fb, ins(mir.OBranch, -1, c, body, next))
+		label(fb, body)
+		let pl = newLocal(fb, v)
+		emit(fb, ins(mir.OPayload, pl, s, -1, -1))
+		emit(fb, ins(mir.OVariant, out, pl, j, -1))
+		jump(fb, hit)
+		label(fb, next)
+	}
+	if held == 0 {
+		return refuse("match: \(name) is no variant of \(tt.Name)")
+	}
+	jump(fb, no)
+	label(fb, hit)
+	out
+}
+
 // patTest emits the test of pattern p on the subject s: on a match it
 // falls through, else it jumps to no; it gives the local a binding (case
 // T as x) names: the variant's payload, else s.
@@ -90,6 +170,8 @@ func patTest(pb mut Pb, fb mut Fb, p dense.ID[syntax.Node], s int, no int) int f
 		return try fieldsTest(pb, fb, cl, s, no)
 	case syntax.TupleExpr as te:
 		return try tupleTest(pb, fb, te, s, no)
+	case syntax.OrPattern as op:
+		return try matchOrTest(pb, fb, op, s, no)
 	case _:
 	}
 	let name = try patName(pb, fb, p)
@@ -97,9 +179,12 @@ func patTest(pb mut Pb, fb mut Fb, p dense.ID[syntax.Node], s int, no int) int f
 		return s
 	}
 	if tt.Kind == mir.KUnion {
+		if name == "" {
+			return refuse("match: pattern kind \(syntax.KindOf(tr, p)) on a \(tt.Name)")
+		}
 		let vi = variantIndex(pb, st, name)
 		if vi < 0 {
-			return refuse("match: \(name) is no variant of \(tt.Name)")
+			return try matchSubUnion(pb, fb, p, s, no, name)
 		}
 		let tag = newLocal(fb, mir.TInt)
 		emit(fb, ins(mir.OTag, tag, s, -1, -1))
@@ -124,8 +209,10 @@ func patTest(pb mut Pb, fb mut Fb, p dense.ID[syntax.Node], s int, no int) int f
 			return s
 		}
 		if name != "true" && name != "false" {
-			return refuse("match: pattern \(name) on a \(tt.Name)")
+			return try matchOwnType(pb, fb, p, s, name)
 		}
+	case syntax.SelectorExpr:
+		return try matchOwnType(pb, fb, p, s, name)
 	case _:
 		return refuse("match: pattern kind \(syntax.KindOf(tr, p)) on a \(tt.Name)")
 	}
@@ -136,6 +223,92 @@ func patTest(pb mut Pb, fb mut Fb, p dense.ID[syntax.Node], s int, no int) int f
 	emit(fb, ins(mir.OBranch, -1, c, hit, no))
 	label(fb, hit)
 	s
+}
+
+// matchOrTest is the test of an or-pattern (A | B{N: n}) on the subject
+// s: its alternatives in order, the first that matches falling through,
+// else a jump to no. The checker declares an or-pattern's names in its
+// first alternative and resolves every use there (bind's alternatives),
+// so a later alternative's binders move into the first's. It gives s.
+func matchOrTest(pb mut Pb, fb mut Fb, op syntax.OrPattern, s int, no int) int fails Refused {
+	let tr = (try parsedOf(pb, fb)).Tree
+	let k = syntax.Len(op.Alts)
+	let hit = newLabel(fb)
+	let first = syntax.Item(tr, op.Alts, 0)
+	for j in 0..k {
+		let alt = syntax.Item(tr, op.Alts, j)
+		let miss = if j == k-1 { no } else { newLabel(fb) }
+		let _ = try patTest(pb, fb, alt, s, miss)
+		if j > 0 {
+			for b in try matchBinders(pb, fb, alt) {
+				try matchMoveBinder(pb, fb, first, b)
+			}
+		}
+		jump(fb, hit)
+		if j < k-1 {
+			label(fb, miss)
+		}
+	}
+	label(fb, hit)
+	s
+}
+
+// matchMoveBinder moves the value the binder b holds into the binder of
+// the same name in the first alternative first.
+func matchMoveBinder(pb mut Pb, fb mut Fb, first dense.ID[syntax.Node], b dense.ID[syntax.Node]) fails Refused {
+	let name = try text(pb, fb, b)
+	for f in try matchBinders(pb, fb, first) {
+		if try text(pb, fb, f) != name {
+			continue
+		}
+		match (fb.vars.Get(try pnodeIx(pb, fb, f)), fb.vars.Get(try pnodeIx(pb, fb, b))) {
+		case (option.Some as to, option.Some as from):
+			let c = try coerce(pb, fb, from.Value, fb.locals[to.Value])
+			emit(fb, ins(mir.OMove, to.Value, c, -1, -1))
+			return
+		case _:
+			return refuse("match: the alternatives' binder \(name) has no local")
+		}
+	}
+	refuse("match: binder \(name) is not in the first alternative")
+}
+
+// matchBinders is the names the pattern p binds, in the rows the checker
+// declares them (a nested or-pattern's in its first alternative).
+func matchBinders(pb mut Pb, fb mut Fb, p dense.ID[syntax.Node]) []dense.ID[syntax.Node] fails Refused {
+	let tr = (try parsedOf(pb, fb)).Tree
+	match syntax.ViewOf(tr, p) {
+	case syntax.ParenExpr as pe:
+		try matchBinders(pb, fb, pe.X)
+	case syntax.AsPattern as ap:
+		let inner = try matchBinders(pb, fb, ap.X)
+		if try text(pb, fb, ap.Name) == "_" { inner } else { inner.Append(ap.Name) }
+	case syntax.OrPattern as op:
+		try matchBinders(pb, fb, syntax.Item(tr, op.Alts, 0))
+	case syntax.TupleExpr as te:
+		let mut out = []dense.ID[syntax.Node]{}
+		for i in 0..syntax.Len(te.Elts) {
+			out = out.Concat(try matchBinders(pb, fb, syntax.Item(tr, te.Elts, i)))
+		}
+		out
+	case syntax.CompositeLit as cl:
+		let mut out = []dense.ID[syntax.Node]{}
+		for i in 0..syntax.Len(cl.Elts) {
+			let e = syntax.Item(tr, cl.Elts, i)
+			let sub = match syntax.ViewOf(tr, e) {
+			case syntax.KeyValueExpr as kv:
+				kv.Value
+			case _:
+				e
+			}
+			out = out.Concat(try matchBinders(pb, fb, sub))
+		}
+		out
+	case syntax.Name:
+		if try text(pb, fb, p) != "_" && try isBinder(pb, fb, p) { []dense.ID[syntax.Node]{p} } else { []dense.ID[syntax.Node]{} }
+	case _:
+		[]dense.ID[syntax.Node]{}
+	}
 }
 
 // fieldsTest is the test of a type pattern with field patterns
@@ -308,6 +481,8 @@ func subjectTest(pb mut Pb, fb mut Fb, p dense.ID[syntax.Node], s subject, no in
 				let _ = try patTest(pb, fb, q, d, no)
 			}
 		}
+	case syntax.OrPattern:
+		let _ = try patTest(pb, fb, q, try subjectLocal(pb, fb, s), no)
 	case _:
 		refuse("match: pattern kind \(syntax.KindOf(tr, q)) on a tuple literal subject")
 	}
@@ -535,5 +710,144 @@ law ScalarMatchNameBinderBindsSubject(n int) {
 		let mut m = interp.New(prog, 1000000)
 		let res = interp.Call(&m, prog.Entry, []interp.V{interp.IntV(k)})
 		res.Kind == interp.RValue && res.V.S == want
+	}
+}
+
+// AnOrPatternOfVariantsInsideATupleMatchesAsTheGoRoute: 2026-12-20, a
+// match whose tuple pattern holds an or-pattern of union variants (case
+// (Pushed | InTrial, HoldHead):) was refused (match:  is no variant of
+// HeadState, an empty name). An or-pattern tests its alternatives in
+// order and a later one's binders move into the first's, so the arm taken
+// is the Go route's (its switch takes the first case any alternative
+// matches): drawn over the tuple's arity (2, 3), the or-pattern's
+// position, its alternatives (unit variants, record variants as a type
+// test, record variants binding a field by name, a nested or in
+// parentheses), the other elements (a wildcard or a unit variant) and the
+// subject (a tuple literal, a tuple value).
+law AnOrPatternOfVariantsInsideATupleMatchesAsTheGoRoute(mask uint8, v uint8, n int, three bool, pos uint8, binds bool, nest bool, wild bool) {
+	let vi = int(v) % 4
+	let k = n % 50
+	let arity = if three { 3 } else { 2 }
+	let at = int(pos) % arity
+	let names = []string{"A", "B", "C", "D"}
+	let mut alts = []string{}
+	let mut set = []bool{false, false, false, false}
+	if binds {
+		alts = []string{"C{N: n}", "D{N: n}"}
+		set = []bool{false, false, true, true}
+	} else {
+		let m = if int(mask)%16 == 0 || int(mask)%16 == 15 { 7 } else { int(mask) % 16 }
+		for i in 0..4 {
+			if m/matchPow2(i)%2 == 1 {
+				alts = alts.Append(names[i])
+				set[i] = true
+			}
+		}
+	}
+	let mut or = alts[0]
+	if nest && alts.Len() > 2 {
+		let mut tail = alts[1]
+		for i in 2..alts.Len() {
+			tail = tail + " | " + alts[i]
+		}
+		or = or + " | (" + tail + ")"
+	} else {
+		for i in 1..alts.Len() {
+			or = or + " | " + alts[i]
+		}
+	}
+	let other = if wild { "_" } else { "A" }
+	let mut pat = ""
+	let mut params = ""
+	let mut args = ""
+	let mut elems = ""
+	for i in 0..arity {
+		let sep = if i > 0 { ", " } else { "" }
+		pat = pat + sep + (if i == at { or } else { other })
+		params = params + sep + "x\(i) U"
+		elems = elems + sep + "x\(i)"
+		args = args + sep + (if i == at { "u" } else { "A" })
+	}
+	let body = if binds { "n + 100" } else { "1" }
+	let arms = "\tcase (\(pat)):\n\t\t\(body)\n\tcase _:\n\t\t2\n\t}\n}\n\n"
+	let src = "type A {}\n\ntype B {}\n\ntype C { N int }\n\ntype D { N int }\n\ntype U = A | B | C | D\n\nfunc mk(v int, k int) U {\n\tif v == 0 {\n\t\treturn A\n\t}\n\tif v == 1 {\n\t\treturn B\n\t}\n\tif v == 2 {\n\t\treturn C{N: k}\n\t}\n\tD{N: k}\n}\n\nfunc lit(\(params)) int {\n\tmatch (\(elems)) {\n" + arms + "func val(\(params)) int {\n\tlet t = (\(elems))\n\tmatch t {\n" + arms + "func Main(v int, k int) int {\n\tlet u = mk(v, k)\n\tlit(\(args))*1000 + val(\(args))\n}\n"
+	let one = if set[vi] { if binds { k + 100 } else { 1 } } else { 2 }
+	let want = one*1000 + one
+	let mem = fstest.NewMemory()
+	mem.MkdirAll("/m") catch { case fs.Denied | fs.Failed: return false }
+	mem.WriteFile("/m/ergo.mod", "module m\n") catch { case fs.NotFound | fs.Denied | fs.Failed: return false }
+	mem.WriteFile("/m/p.ergo", src) catch { case fs.NotFound | fs.Denied | fs.Failed: return false }
+	with context { fs.Files: mem, modcheck.Expander: modcheck.NoDerives } {
+		let st = driver.Discover("/m", []string{"."}) catch { case driver.DiscoverError | driver.ParseError | fs.NotFound | fs.Denied | fs.Failed: return false }
+		let (r, p) = modcheck.CheckLoaded(st, "/m", "", false, []string{}, 1) catch { case driver.CycleError | fs.NotFound | fs.Denied | fs.Failed: return false }
+		if !r.Checked {
+			return false
+		}
+		let prog = Program(p, "m", "Main", []nativert.Row{}) catch {
+		case Refused as rf:
+			assert rf.Why == ""
+			return false
+		}
+		let mut m = interp.New(prog, 1000000)
+		let res = interp.Call(&m, prog.Entry, []interp.V{interp.IntV(vi), interp.IntV(k)})
+		res.Kind == interp.RValue && res.V.N == want
+	}
+}
+
+// matchPow2 is 2 to the i.
+func matchPow2(i int) int { if i == 0 { 1 } else { 2 * matchPow2(i-1) } }
+
+// matchSubUnionSrc is the law's program: Q holds the variants of the
+// union S flat (types.md Unions 1), S2 is an alias of S (Unions 7), and
+// G[int] is a generic union that holds S. Main(form, v, k) matches the
+// value of variant v (0: C or W, 1: A, 2: B; payload k) by S, by S2, by S
+// with a default arm, or by S on G[int], with the sub-union's arm first
+// or last (form / 4 % 2).
+let matchSubUnionSrc = "type C { N int }\n\ntype A { X int }\n\ntype B { Y int }\n\ntype W[T] { V T }\n\ntype S = A | B\n\ntype S2 = S\n\ntype Q = C | S\n\ntype G[T] = W[T] | S\n\nfunc mk(v int, k int) Q {\n\tif v == 0 {\n\t\treturn C{N: k}\n\t}\n\tif v == 1 {\n\t\treturn A{X: k}\n\t}\n\tB{Y: k}\n}\n\nfunc mkG(v int, k int) G[int] {\n\tif v == 0 {\n\t\treturn W[int]{V: k}\n\t}\n\tlet s S = if v == 1 { A{X: k} } else { B{Y: k} }\n\ts\n}\n\nfunc ofS(s S) int {\n\tmatch s {\n\tcase A as a:\n\t\ta.X * 10\n\tcase B as b:\n\t\tb.Y * 100\n\t}\n}\n\nfunc plain(q Q) int {\n\tmatch q {\n\tcase C as c:\n\t\tc.N\n\tcase S as s:\n\t\tofS(s)\n\t}\n}\n\nfunc plainLast(q Q) int {\n\tmatch q {\n\tcase S as s:\n\t\tofS(s)\n\tcase C as c:\n\t\tc.N\n\t}\n}\n\nfunc alias(q Q) int {\n\tmatch q {\n\tcase S2 as s:\n\t\tofS(s) + 7\n\tcase _:\n\t\t-1\n\t}\n}\n\nfunc dflt(q Q) int {\n\tmatch q {\n\tcase S:\n\t\t1\n\tcase _:\n\t\t2\n\t}\n}\n\nfunc gen(g G[int]) int {\n\tmatch g {\n\tcase S as s:\n\t\tofS(s)\n\tcase W[int] as w:\n\t\tw.V + 1000\n\t}\n}\n\nfunc Main(form int, v int, k int) int {\n\tlet f = form % 4\n\tlet last = form / 4 % 2 == 1\n\tif f == 0 {\n\t\treturn if last { plainLast(mk(v, k)) } else { plain(mk(v, k)) }\n\t}\n\tif f == 1 {\n\t\treturn alias(mk(v, k))\n\t}\n\tif f == 2 {\n\t\treturn dflt(mk(v, k))\n\t}\n\tgen(mkG(v, k))\n}\n"
+
+// AMatchOnASubUnionRunsAsTheGoRoute: 2026-12-21, a type pattern naming a
+// union whose variants the subject's union holds (examples/quiz: case
+// Settled as a on a Quiz) was refused (match: Settled is no variant of
+// Quiz): the subject's variants are flat, so no variant bears the name.
+// The pattern's type is the checker's and its variants are found by type
+// in the subject's, as the Go route's expandSubUnions does: drawn over
+// the form (by S, by its alias S2, by S with a default arm, by S on a
+// generic union's instance; the sub-union's arm first or last), the
+// variant and its payload, the value equals the language's rule on the
+// interpreter's plain and counted routes.
+law AMatchOnASubUnionRunsAsTheGoRoute(form uint8, v uint8, n int) {
+	let fm = int(form) % 8
+	let f = fm % 4
+	let vi = int(v) % 3
+	let k = (if n < 0 { -n } else { n }) % 50
+	let ofS = if vi == 1 { k * 10 } else { k * 100 }
+	let want = if f == 0 {
+		if vi == 0 { k } else { ofS }
+	} else if f == 1 {
+		if vi == 0 { -1 } else { ofS + 7 }
+	} else if f == 2 {
+		if vi == 0 { 2 } else { 1 }
+	} else {
+		if vi == 0 { k + 1000 } else { ofS }
+	}
+	let mem = fstest.NewMemory()
+	mem.MkdirAll("/m") catch { case fs.Denied | fs.Failed: return false }
+	mem.WriteFile("/m/ergo.mod", "module m\n") catch { case fs.NotFound | fs.Denied | fs.Failed: return false }
+	mem.WriteFile("/m/p.ergo", matchSubUnionSrc) catch { case fs.NotFound | fs.Denied | fs.Failed: return false }
+	with context { fs.Files: mem, modcheck.Expander: modcheck.NoDerives } {
+		let st = driver.Discover("/m", []string{"."}) catch { case driver.DiscoverError | driver.ParseError | fs.NotFound | fs.Denied | fs.Failed: return false }
+		let (r, p) = modcheck.CheckLoaded(st, "/m", "", false, []string{}, 1) catch { case driver.CycleError | fs.NotFound | fs.Denied | fs.Failed: return false }
+		assert r.Checked
+		let prog = Program(p, "m", "Main", []nativert.Row{}) catch {
+		case Refused as rf:
+			assert rf.Why == ""
+			return false
+		}
+		let args = []interp.V{interp.IntV(fm), interp.IntV(vi), interp.IntV(k)}
+		let mut m = interp.New(prog, 1000000)
+		let res = interp.Call(&m, prog.Entry, args)
+		assert res.Kind == interp.RValue && res.V.N == want
+		let (rcRes, _, stats) = interp.CallChecked(prog, prog.Entry, args, 1000000)
+		rcRes.Kind == interp.RValue && rcRes.V.N == want && stats.Errors.Len() == 0 && stats.LiveCells == 0
 	}
 }

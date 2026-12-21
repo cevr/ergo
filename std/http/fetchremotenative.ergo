@@ -70,7 +70,7 @@ func fetchRemoteVia(h net.Host, origins []string, anyOrigin bool, loopback bool,
 			return OriginRefused{Origin: origin}
 		}
 		if loopback && !fetchLiteralLoopback(url.Hostname(u)) {
-			return Denied{Origin: u.Scheme + "://" + u.Host}
+			return Denied{Origin: fetchRemoteOriginText(u.Scheme, u.Host)}
 		}
 		let mut fields = header
 		for i in 0..credentials.Len() {
@@ -85,7 +85,7 @@ func fetchRemoteVia(h net.Host, origins []string, anyOrigin bool, loopback bool,
 			return response
 		}
 		if followed >= hops {
-			return RedirectLimit{URL: u.Scheme + "://" + u.Host + target, Limit: hops}
+			return RedirectLimit{URL: fetchRemoteURLText(u, target), Limit: hops}
 		}
 		let ref = url.Parse(location) catch {
 		case url.Malformed:
@@ -138,6 +138,47 @@ func fetchRemoteOriginAllowed(origin string, origins []string) bool {
 		}
 	}
 	false
+}
+
+// fetchRemoteOriginText is the origin scheme://host as the url package
+// writes it back, its host escaped (a zone's "%" as "%25"), as Go's
+// (&url.URL{Scheme: scheme, Host: host}).String() does: host is a URL's
+// decoded Host, so writing it by hand would not parse back to it.
+func fetchRemoteOriginText(scheme string, host string) string {
+	url.Text(url.URL{Scheme: scheme, Opaque: "", User: option.None, Host: host, Path: "", RawPath: "", RawQuery: "", Fragment: "", RawFragment: "", ForceQuery: false, OmitHost: false})
+}
+
+// fetchRemoteURLText is u's origin as fetchRemoteOriginText writes it,
+// then target: Go's webURL.String.
+func fetchRemoteURLText(u url.URL, target string) string {
+	fetchRemoteOriginText(u.Scheme, u.Host) + target
+}
+
+// OriginTextRoundTrips: the origin the remote fetch writes (its Denied
+// origin, and the origin of its RedirectLimit URL and of the streamed
+// fetch's) is url.Text of the URL's scheme and decoded host, and parses
+// back to that scheme and host, for a name, an IPv4 literal and IPv6
+// literals with and without a zone, with and without a port.
+law OriginTextRoundTrips(hostPick uint8, portPick uint8, https bool) {
+	let scheme = if https { "https" } else { "http" }
+	let hosts = []string{"example.com", "127.0.0.2", "[::1]", "[::1%25lo]", "[fe80::1%25eth0]"}
+	let ports = []string{"", ":0", ":8080"}
+	let raw = scheme + "://" + hosts[int(hostPick)%hosts.Len()] + ports[int(portPick)%ports.Len()] + "/p"
+	let u = url.Parse(raw) catch {
+	case url.Malformed:
+		return false
+	}
+	let text = fetchRemoteOriginText(u.Scheme, u.Host)
+	let back = url.Parse(text) catch {
+	case url.Malformed:
+		return false
+	}
+	let fu = friParse(raw) catch {
+	case SendFailed:
+		return false
+	}
+	let written = url.Text(url.URL{Scheme: u.Scheme, Opaque: "", User: option.None, Host: u.Host, Path: "", RawPath: "", RawQuery: "", Fragment: "", RawFragment: "", ForceQuery: false, OmitHost: false})
+	text == written && back.Scheme == u.Scheme && back.Host == u.Host && fetchRemoteURLText(u, "/p") == text+"/p" && friOriginText(fu) == text && friText(fu) == text+friTarget(fu)
 }
 
 // fetchLiteralLoopback is whether hostname is the literal loopback:

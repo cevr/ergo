@@ -54,7 +54,7 @@ func WithCell(e mut Entry, f func() needs Cell) {
 func invalidate(b mut Box) {
 	b.Update(func(v mut int) {
 		Run(func() {
-			b.Free()
+			b.Free() // want S108 "b is borrowed by this call, so the callback cannot also access b"
 		})
 		*v = 7
 	})

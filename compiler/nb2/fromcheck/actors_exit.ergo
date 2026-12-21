@@ -1,0 +1,72 @@
+import compiler/nb2/mir
+
+// std/actor's exit readers and OnEnd on the native route
+// (docs/specs/native-backend/actor-rows.md, AR-5: rows 13 and 16 to 22):
+// Ended, exitKind, final, failure, defectOf, exitDefect and OnEnd lower to
+// the actor cell's calls (interp/actor_exit.ergo models them), and the
+// runner's end (actorsExitEnd) keeps the Go route's order
+// (runtime/v1/actor.go ActorOnEnd, finish): the exit is recorded, the end
+// takes its actions, each OnEnd action runs on the runner in the order
+// the calls came, and only then is the end published, so Stop, Drain and
+// ExitOf return after the last action. The compiled tier refuses the
+// cell's calls with AR-4b's name (emit/extern.ergo).
+
+let actorsExitV1 = "github.com/cevr/ergo/runtime/v1."
+
+// actorsExitFunc is whether actors_exit.ergo lowers the std/actor extern
+// target.
+func actorsExitFunc(target string) bool {
+	target == actorsExitV1+"ActorEnded" || target == actorsExitV1+"ActorExitKind" || target == actorsExitV1+"ActorFinal" || target == actorsExitV1+"ActorFailure" || target == actorsExitV1+"ActorDefectReason" || target == actorsExitV1+"ActorDefect" || target == actorsExitV1+"ActorOnEnd"
+}
+
+// actorsExitBody is the body in fb of the extern target, its parameters
+// (the actor, and OnEnd's action) fb's first locals.
+func actorsExitBody(pb mut Pb, fb mut Fb, target string) fails Refused {
+	let name = target[actorsExitV1.Len():target.Len()]
+	if name == "ActorOnEnd" {
+		if fb.params < 2 || fb.failset.Len() != 1 {
+			fail refuse("actor: OnEnd of \(fb.params) parameters")
+		}
+		let st = actorsExt(fb, mir.TInt, "ergo_actor_m_onend", []int{0, 1})
+		let no = newLabel(fb)
+		statusIs(fb, st, 0, no)
+		emit(fb, ins(mir.ORet, -1, -1, -1, -1))
+		label(fb, no)
+		failWith(fb, fb.failset[0], 0)
+		return
+	}
+	if name == "ActorFailure" {
+		// No exit records a typed failure: a step that fails is refused at
+		// start (actorsCall), so exitKind is never 2 and this never runs.
+		emit(fb, ins(mir.ODefect, -1, strIndex(pb, "actor.failure: a step that fails waits on AR-4b"), -1, -1))
+		emit(fb, ins(mir.ORet, -1, -1, -1, -1))
+		return
+	}
+	let sym = if name == "ActorEnded" { "ergo_actor_m_ended" } else if name == "ActorExitKind" { "ergo_actor_m_exit_kind" } else if name == "ActorFinal" { "ergo_actor_m_final" } else if name == "ActorDefectReason" { "ergo_actor_m_defect_text" } else { "ergo_actor_m_defect" }
+	let r = actorsExt(fb, fb.result, sym, []int{0})
+	emit(fb, ins(mir.ORet, -1, r, -1, -1))
+}
+
+// actorsExitEnd is the runner's end of the actor local h in fb: the Done
+// local d (-1: none) recorded as the exit, the end's actions taken and
+// run in order on the runner, then the end published.
+func actorsExitEnd(pb mut Pb, fb mut Fb, h int, d int) {
+	if d >= 0 {
+		let _ = actorsExt(fb, -1, "ergo_actor_m_final_set", []int{h, d})
+	}
+	let _ = actorsExt(fb, -1, "ergo_actor_m_end_take", []int{h})
+	let ft = mir.FuncOf(&pb.tab, []int{}, mir.TUnit, false)
+	let top = newLabel(fb)
+	let out = newLabel(fb)
+	label(fb, top)
+	let r = actorsExt(fb, mir.TupleOf(&pb.tab, []int{mir.TInt, ft}), "ergo_actor_m_end_next", []int{h})
+	let st = newLocal(fb, mir.TInt)
+	emit(fb, ins(mir.OField, st, r, 0, -1))
+	statusIs(fb, st, 0, out)
+	let f = newLocal(fb, ft)
+	emit(fb, ins(mir.OField, f, r, 1, -1))
+	emit(fb, mir.Ins{..ins(mir.OCallClo, unitLocal(fb), f, -1, -1), Xs: []int{}})
+	emit(fb, ins(mir.OJump, -1, top, -1, -1))
+	label(fb, out)
+	let _ = actorsExt(fb, -1, "ergo_actor_m_end", []int{h})
+}

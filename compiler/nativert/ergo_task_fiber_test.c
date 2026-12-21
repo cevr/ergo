@@ -372,6 +372,381 @@ static void park_main(void *arg) {
     ergo_handle_drop(park_q);
 }
 
+/* Task.Stop of a task parked in a Pop of a queue nothing pushes to
+   (ergo_task_stop_join): the task is woken with the stop, its exit
+   action runs on its own fiber before the Stop returns, the fiber is
+   joined and the task's end is Stopped; a second Stop returns at once. */
+static void *stop_q;
+static int64_t stop_log[4];
+static int64_t stop_len;
+
+static int64_t stop_body(void *clo, const void *arg, void *out) {
+    (void)arg;
+    Clo *c = (Clo *)clo;
+    task_fiber[c->index] = ergo_fiber_self();
+    ergo_exit_enter();
+    Clo *a = clo_new(action, c->index, c->log, c->len);
+    ergo_on_exit(a);
+    ergo_closure_drop(a);
+    QOut o = { 7, 7 };
+    ergo_queue_pop(&o, stop_q, 8u);
+    ergo_exit_leave();
+    *(int64_t *)out = o.v;
+    return 0;
+}
+
+/* The way out of a Stop that does not stop (a broken law, not a wait
+   of the test): a fiber that yields up to 256 turns and, when the Stop
+   has not returned by then, pushes the value the parked Pop waits for,
+   so the task ends Done and the law that wants Stopped names the break. */
+static int stop_returned;
+
+static void stop_rescuer(void *arg) {
+    (void)arg;
+    for (int i = 0; i < 256 && !stop_returned; i++) {
+        ergo_yield();
+    }
+    if (!stop_returned) {
+        int64_t v = 9;
+        (void)ergo_queue_push(stop_q, &v);
+    }
+}
+
+/* A task that starts a child parked as stop_body is and joins it. */
+static int64_t stop_parent_body(void *clo, const void *arg, void *out) {
+    (void)arg;
+    Clo *c = (Clo *)clo;
+    task_fiber[c->index] = ergo_fiber_self();
+    ergo_exit_enter();
+    Clo *a = clo_new(action, c->index, c->log, c->len);
+    ergo_on_exit(a);
+    ergo_closure_drop(a);
+    Clo *b = clo_new(stop_body, c->index + 1, c->log, c->len);
+    void *child = ergo_task_spawn(b, &ergo_desc_int64, &ergo_desc_int64, 0u, -1);
+    ergo_closure_drop(b);
+    ergo_task_join(child);
+    ergo_handle_drop(child);
+    ergo_exit_leave();
+    *(int64_t *)out = 0;
+    return 0;
+}
+
+static void stop_main(void *arg) {
+    (void)arg;
+    main_fiber = ergo_fiber_self();
+    stop_q = ergo_queue_new(&ergo_desc_int64, 1);
+    stop_len = 0;
+    Clo *b = clo_new(stop_body, 3, stop_log, &stop_len);
+    void *tk = ergo_task_spawn(b, &ergo_desc_int64, &ergo_desc_int64, 0u, -1);
+    ergo_closure_drop(b);
+    ergo_yield();
+    stop_returned = 0;
+    ErgoFiber *rescue = ergo_spawn(stop_rescuer, NULL);
+    ergo_task_stop_join(tk);
+    stop_returned = 1;
+    (void)ergo_join(rescue);
+    LAW("StopWakesAParkedTaskAndRunsItsExitAction", stop_len == 1 && stop_log[0] == 3 && *ergo_task_fiber_word(tk) == NULL);
+    ExitOut ex = {7, 7};
+    ergo_task_exit(&ex, tk, 8u);
+    LAW("StoppedTaskEndsStopped", ex.st == 3);
+    ergo_task_stop_join(tk);
+    LAW("SecondStopReturnsAtOnce", stop_len == 1);
+    ergo_handle_drop(tk);
+    /* A task parked in a join of its own child: the stop reaches the
+       child, both exit actions run before the Stop returns. */
+    stop_len = 0;
+    Clo *p = clo_new(stop_parent_body, 5, stop_log, &stop_len);
+    tk = ergo_task_spawn(p, &ergo_desc_int64, &ergo_desc_int64, 0u, -1);
+    ergo_closure_drop(p);
+    ergo_yield();
+    ergo_yield();
+    stop_returned = 0;
+    rescue = ergo_spawn(stop_rescuer, NULL);
+    ergo_task_stop_join(tk);
+    stop_returned = 1;
+    (void)ergo_join(rescue);
+    LAW("StopReachesTheChildItsTargetJoins", stop_len == 2 && stop_log[0] == 6 && stop_log[1] == 5);
+    ergo_handle_drop(tk);
+    ergo_handle_drop(stop_q);
+}
+
+/* ---- A stop reaches the tasks its target started (runtime/rt/task.go:
+   96, :106, :285; ergo_task_fiber.c's start tree) ----
+   Main stops task T after k of its turns while T starts n Set members
+   one at a time (a yield between two), each parked in a Pop nothing
+   pushes to. With grand each member starts a grandchild, parked so, and
+   its exit action joins it; T's exit action joins the Set. With orphan
+   T first starts a task that starts one parked so and ends: the
+   grandchild goes up to T, and T's action joins it. With shield T starts
+   Y masked (a Ref's Update), and T's action starts X, which starts X2:
+   none of the three may be stopped, each says so when it ends. With self
+   T stops itself before its last member starts, which is then born
+   stopped. A body's first step is its first interruption point (an
+   emitted body's): a body stopped then runs none of the rest. The run
+   ends (a rescuer ends the Pops when a Stop has not returned after 1024
+   of its turns: a deadlock is a broken law, not a hung test) and every
+   body that ran had its exit action run: R == 1 + RAN + RANG + RANO
+   (the interpreter's FiberStopReachesItsChildren states it as
+   1 + RAN*(grand?2:1) + orphan, where no grandchild is born stopped);
+   no body below T took a step after T's stop was taken. */
+void ergo_mask(void);
+void ergo_unmask(void);
+
+enum { ST_MEMBERS = 3 };
+static void *st_q;
+static void *st_set;
+static void *st_t;
+static ErgoFiber *st_tf;
+static void *st_g[ST_MEMBERS];
+static void *st_o2;
+static void *st_x;
+static void *st_y;
+static int64_t st_n, st_grand, st_shield, st_self, st_orphan;
+static int64_t st_r, st_ran, st_rang, st_rano, st_r2, st_early, st_rescued, st_returned, st_action_ran;
+
+/* A body's first step: its stop, if one is owed, unwinds it here; else
+   T's stop must not have been taken yet. */
+static void st_enter(void) {
+    if (ergo_fiber_stopping()) {
+        ergo_unwind_stop();
+    }
+    if (atomic_load(&st_tf->stop) != 0u) {
+        st_early++;
+    }
+}
+
+static void st_park(void) {
+    QOut o = { 7, 7 };
+    ergo_queue_pop(&o, st_q, 8u);
+}
+
+static int64_t st_count(void *clo, const void *arg, void *out) {
+    (void)clo;
+    (void)arg;
+    (void)out;
+    st_r++;
+    return 0;
+}
+
+static void st_on_exit(BoxedFn fn, int64_t index) {
+    Clo *a = clo_new(fn, index, NULL, NULL);
+    ergo_on_exit(a);
+    ergo_closure_drop(a);
+}
+
+static void *st_spawn(BoxedFn fn, int64_t index) {
+    Clo *b = clo_new(fn, index, NULL, NULL);
+    void *k = ergo_task_spawn(b, &ergo_desc_int64, &ergo_desc_int64, 0u, -1);
+    ergo_closure_drop(b);
+    return k;
+}
+
+static void st_join(void **k) {
+    if (*k != NULL) {
+        ergo_task_join(*k);
+        ergo_handle_drop(*k);
+        *k = NULL;
+    }
+}
+
+/* A grandchild (index 0: a member's, 1: the orphan). */
+static int64_t st_grand_body(void *clo, const void *arg, void *out) {
+    (void)arg;
+    st_enter();
+    if (((Clo *)clo)->index == 0) {
+        st_rang++;
+    } else {
+        st_rano++;
+    }
+    ergo_exit_enter();
+    st_on_exit(st_count, 0);
+    st_park();
+    ergo_exit_leave();
+    *(int64_t *)out = 0;
+    return 0;
+}
+
+static int64_t st_member_action(void *clo, const void *arg, void *out) {
+    (void)arg;
+    (void)out;
+    st_r++;
+    st_join(&st_g[((Clo *)clo)->index]);
+    return 0;
+}
+
+static int64_t st_member(void *clo, const void *arg, void *out) {
+    (void)arg;
+    int64_t i = ((Clo *)clo)->index;
+    st_enter();
+    st_ran++;
+    ergo_exit_enter();
+    st_on_exit(st_member_action, i);
+    if (st_grand != 0) {
+        st_g[i] = st_spawn(st_grand_body, 0);
+    }
+    st_park();
+    ergo_exit_leave();
+    *(int64_t *)out = 0;
+    return 0;
+}
+
+/* The orphan's parent: starts the grandchild and ends. */
+static int64_t st_orphan_parent(void *clo, const void *arg, void *out) {
+    (void)clo;
+    (void)arg;
+    st_enter();
+    st_o2 = st_spawn(st_grand_body, 1);
+    *(int64_t *)out = 0;
+    return 0;
+}
+
+/* A shielded task's end: whether its stop was taken. */
+static void st_shielded_end(void) {
+    if (atomic_load(&ergo_fiber_self()->stop) != 0u) {
+        st_r2++;
+    }
+}
+
+static int64_t st_shielded_leaf(void *clo, const void *arg, void *out) {
+    (void)clo;
+    (void)arg;
+    ergo_yield();
+    ergo_yield();
+    st_shielded_end();
+    *(int64_t *)out = 0;
+    return 0;
+}
+
+static int64_t st_shielded_parent(void *clo, const void *arg, void *out) {
+    (void)clo;
+    (void)arg;
+    void *x2 = st_spawn(st_shielded_leaf, 0);
+    st_join(&x2);
+    st_shielded_end();
+    *(int64_t *)out = 0;
+    return 0;
+}
+
+/* Y: started masked before the stop, it waits for T's action. */
+static int64_t st_shielded_waiter(void *clo, const void *arg, void *out) {
+    (void)clo;
+    (void)arg;
+    while (st_action_ran == 0) {
+        ergo_yield();
+    }
+    st_shielded_end();
+    *(int64_t *)out = 0;
+    return 0;
+}
+
+static int64_t st_t_action(void *clo, const void *arg, void *out) {
+    (void)clo;
+    (void)arg;
+    (void)out;
+    st_r++;
+    st_action_ran = 1;
+    if (st_shield != 0) {
+        st_x = st_spawn(st_shielded_parent, 0);
+    }
+    ergo_set_join(st_set);
+    st_join(&st_o2);
+    st_join(&st_x);
+    st_join(&st_y);
+    return 0;
+}
+
+static int64_t st_t_body(void *clo, const void *arg, void *out) {
+    (void)clo;
+    (void)arg;
+    st_tf = ergo_fiber_self();
+    ergo_exit_enter();
+    st_on_exit(st_t_action, 0);
+    if (st_shield != 0) {
+        ergo_mask();
+        st_y = st_spawn(st_shielded_waiter, 0);
+        ergo_unmask();
+    }
+    if (st_orphan != 0) {
+        void *o = st_spawn(st_orphan_parent, 0);
+        st_join(&o);
+    }
+    for (int64_t i = 0; i < st_n; i++) {
+        if (st_self != 0 && i == st_n - 1) {
+            ergo_task_stop_join(st_t);
+        }
+        Clo *b = clo_new(st_member, i, NULL, NULL);
+        (void)ergo_set_spawn(st_set, b, 0u);
+        ergo_closure_drop(b);
+        ergo_yield();
+    }
+    st_park();
+    ergo_exit_leave();
+    *(int64_t *)out = 0;
+    return 0;
+}
+
+static void st_rescuer(void *arg) {
+    (void)arg;
+    for (int i = 0; i < 1024 && st_returned == 0; i++) {
+        ergo_yield();
+    }
+    if (st_returned == 0) {
+        st_rescued = 1;
+        ergo_queue_end(st_q);
+    }
+}
+
+static void st_main(void *arg) {
+    int64_t k = *(const int64_t *)arg;
+    st_q = ergo_queue_new(&ergo_desc_int64, 1);
+    st_set = ergo_set_new(&ergo_desc_int64, 0, -1);
+    st_t = st_spawn(st_t_body, 0);
+    for (int64_t i = 0; i < k; i++) {
+        ergo_yield();
+    }
+    ErgoFiber *rescue = ergo_spawn(st_rescuer, NULL);
+    ergo_task_stop_join(st_t);
+    st_returned = 1;
+    (void)ergo_join(rescue);
+    ergo_set_join(st_set);
+    ergo_handle_drop(st_t);
+    ergo_handle_drop(st_set);
+    ergo_handle_drop(st_q);
+}
+
+static void stop_tree_laws(void) {
+    int64_t broken_end = 0, broken_count = 0, broken_early = 0, broken_shield = 0, broken_self = 0;
+    uint64_t seed = 0;
+    for (int64_t c = 0; c < 3 * 2 * 5 * 8; c++) {
+        st_n = 1 + c % 3;
+        st_grand = (c / 3) % 2;
+        int64_t k = (c / 6) % 5;
+        st_shield = (c / 30) % 2;
+        st_self = (c / 60) % 2;
+        st_orphan = (c / 120) % 2;
+        st_r = st_ran = st_rang = st_rano = st_r2 = st_early = st_rescued = st_returned = st_action_ran = 0;
+        st_o2 = st_x = st_y = NULL;
+        st_tf = NULL;
+        for (int64_t i = 0; i < ST_MEMBERS; i++) {
+            st_g[i] = NULL;
+        }
+        ErgoSchedConfig cfg;
+        __builtin_memset(&cfg, 0, sizeof cfg);
+        cfg.deterministic = true;
+        cfg.seed = ++seed;
+        broken_end += ergo_sched_run(&cfg, st_main, &k, NULL) != 0 || st_rescued != 0;
+        broken_count += st_r != 1 + st_ran + st_rang + st_rano;
+        broken_early += st_early != 0;
+        broken_shield += st_r2 != 0;
+        broken_self += st_self != 0 && st_ran > st_n - 1;
+    }
+    LAW("StopOfATaskEndsWithoutADeadlock", broken_end == 0);
+    LAW("StopRunsTheExitActionOfEveryTaskBelowThatRan", broken_count == 0);
+    LAW("NoTaskBelowStepsAfterItsStartersStop", broken_early == 0);
+    LAW("StopDoesNotReachAShieldedTask", broken_shield == 0);
+    LAW("TaskStartedAfterItsStartersStopIsBornStopped", broken_self == 0);
+}
+
 /* The all-asleep end, as a program meets it, in a child process: the
    report does not return (Go's end is fatal), so the law reads the
    child's status and line. The child's scheduler sleeps on the fake
@@ -596,7 +971,7 @@ static int64_t die_body(void *clo, const void *arg, void *out) {
     (void)arg;
     (void)out;
     int64_t code = 42;
-    static const uint8_t text[] = "panic: die at t.ergo:3:5: 42\n";
+    static const uint8_t text[] = "die at t.ergo:3:5: 42";
     ergo_die_raise(text, (int64_t)(sizeof(text) - 1u), &ergo_desc_int64, &code, (const uint8_t *)"main.Code", 9, (const uint8_t *)"t.ergo:3:5", 10);
 }
 
@@ -650,6 +1025,65 @@ static void defect_main(void *arg) {
     ergo_defect_drop(d);
     ergo_defect_drop(dd);
     ergo_handle_drop(dk);
+}
+
+/* A die joined through Wait at Main's top ends the process as the Go
+   route's panic does: status 2 and the report "panic: " + the die's text
+   on standard error, though die hands ergo_die_raise the bare text. */
+static int32_t die_pipe[2];
+static const char die_report[] = "panic: die at t.ergo:3:5: 42\n";
+
+static void die_wait_main(void *arg) {
+    (void)arg;
+    Clo *db = clo_new(die_body, 0, NULL, NULL);
+    void *dk = ergo_task_spawn(db, &ergo_desc_int64, &ergo_desc_int64, 0u, -1);
+    ergo_closure_drop(db);
+    ergo_task_join(dk);
+    ExitOut ex = {7, 7};
+    ergo_task_exit(&ex, dk, 8u);
+}
+
+/* 0 when the child ends so, else -1. */
+static int die_wait_child_reports_as_go(void) {
+#if defined(__x86_64__)
+    if (ergo_os_pipe(die_pipe) != 0) {
+        return -1;
+    }
+    int64_t pid = ergo_sys_call6(57, 0, 0, 0, 0, 0, 0);
+    if (pid == 0) {
+        (void)ergo_sys_call6(33, die_pipe[1], 2, 0, 0, 0, 0);
+        ErgoSchedConfig c;
+        __builtin_memset(&c, 0, sizeof c);
+        c.workers = 1u;
+        (void)ergo_sched_run(&c, die_wait_main, NULL, NULL);
+        ergo_sys_exit(1);
+    }
+    (void)ergo_os_close(die_pipe[1]);
+    char b[128];
+    int64_t n = 0;
+    for (;;) {
+        int64_t r = ergo_os_read(die_pipe[0], b + n, (size_t)((int64_t)sizeof b - n));
+        if (r <= 0 || n + r >= (int64_t)sizeof b) {
+            n += r > 0 ? r : 0;
+            break;
+        }
+        n += r;
+    }
+    (void)ergo_os_close(die_pipe[0]);
+    int32_t st = -1;
+    int64_t got = pid > 0 ? ergo_sys_call6(61, pid, (int64_t)(intptr_t)&st, 0, 0, 0, 0) : -1;
+    if (got != pid || (st & 0x7f) != 0 || ((st >> 8) & 0xff) != 2 || n != (int64_t)(sizeof die_report - 1u)) {
+        return -1;
+    }
+    for (int64_t i = 0; i < n; i++) {
+        if (b[i] != die_report[i]) {
+            return -1;
+        }
+    }
+    return 0;
+#else
+    return 0;
+#endif
 }
 
 /* A Set under Restart: member A defects on every run; its decide closure
@@ -741,10 +1175,181 @@ static void set_restart_main(void *arg) {
     ergo_handle_drop(k);
 }
 
+/* ---- On four workers: joins, stops and the drain at once ----
+   Every worker spawns, joins and stops tasks together: a push, an unlink
+   and a walk of the joins in flight, the live count and the drainer run
+   on several threads at once (testdata/tla/TaskJoins.tla). Its cells are
+   shared (atomic counts), as nb2 makes a value that crosses tasks.
+   make test-task-tsan runs it under ThreadSanitizer, which reports a
+   plain word two workers touch with no order between them. */
+enum { WORKER_TASKS = 16, WORKER_ROUNDS = 24 };
+
+static Clo *worker_clo(BoxedFn fn, int64_t index) {
+    Clo *c = (Clo *)ergo_rc_alloc(sizeof(Clo), 0u, ERGO_RC_FLAG_SHARED);
+    c->thunk = NULL;
+    c->boxed = fn;
+    c->desc = NULL;
+    c->index = index;
+    c->log = NULL;
+    c->len = NULL;
+    return c;
+}
+
+static void *worker_spawn(BoxedFn fn, int64_t index) {
+    Clo *c = worker_clo(fn, index);
+    void *k = ergo_task_spawn(c, &ergo_desc_int64, &ergo_desc_int64, 0u, -1);
+    ergo_closure_drop(c);
+    return k;
+}
+
+/* A leaf: yields once, gives its index. */
+static int64_t worker_leaf(void *clo, const void *arg, void *out) {
+    (void)arg;
+    ergo_yield();
+    *(int64_t *)out = ((Clo *)clo)->index;
+    return 0;
+}
+
+/* Runs until it is stopped: reached only through its parent's join. */
+static int64_t worker_spinner(void *clo, const void *arg, void *out) {
+    (void)clo;
+    (void)arg;
+    while (!ergo_fiber_stopping()) {
+        ergo_yield();
+    }
+    *(int64_t *)out = 0;
+    return 0;
+}
+
+/* Parks in a join of a spinner: a stop of it reaches the spinner only
+   through the list of joins in flight. */
+static int64_t worker_parent(void *clo, const void *arg, void *out) {
+    (void)clo;
+    (void)arg;
+    void *k = worker_spawn(worker_spinner, 0);
+    ergo_task_join(k);
+    ergo_handle_drop(k);
+    *(int64_t *)out = 0;
+    return 0;
+}
+
+/* Spawns and joins a leaf each round, and every fourth round stops a
+   parent parked in its own join; gives the sum of its leaves' values. */
+static int64_t worker_joiner(void *clo, const void *arg, void *out) {
+    (void)clo;
+    (void)arg;
+    int64_t sum = 0;
+    for (int64_t r = 0; r < WORKER_ROUNDS; r++) {
+        void *k = worker_spawn(worker_leaf, r);
+        ergo_yield();
+        ergo_task_join(k);
+        int64_t v = -1;
+        ergo_task_value(&v, k);
+        ergo_handle_drop(k);
+        sum += v;
+        if (r % 4 == 3) {
+            void *p = worker_spawn(worker_parent, r);
+            ergo_yield();
+            ergo_task_stop_join(p);
+            ergo_handle_drop(p);
+        }
+    }
+    *(int64_t *)out = sum;
+    return 0;
+}
+
+/* ---- Each task fiber's own context head, on one worker ----
+   Two tasks each set a head naming themselves, yield while the other sets
+   its own, and read their own back: a head is the running fiber's, in
+   the hosted runtime as in the freestanding one (ergo_task.c,
+   exits_now). */
+typedef struct OwnHead {
+    ErgoDropFn drop;
+    int64_t who;
+} OwnHead;
+
+static void own_head_drop(void *h) { (void)h; }
+
+static int64_t own_head_ok[2];
+
+static int64_t own_head_body(void *clo, const void *arg, void *out) {
+    (void)arg;
+    int64_t i = ((Clo *)clo)->index;
+    OwnHead *h = (OwnHead *)ergo_rc_alloc(sizeof(OwnHead), 0u, ERGO_RC_FLAG_SHARED);
+    h->drop = own_head_drop;
+    h->who = i;
+    ergo_task_ctx_set(h);
+    ergo_handle_drop(h);
+    ergo_yield();
+    ergo_yield();
+    OwnHead *g = (OwnHead *)ergo_task_ctx_get();
+    own_head_ok[i] = g != NULL && g->who == i;
+    ergo_task_ctx_set(NULL);
+    *(int64_t *)out = 0;
+    return 0;
+}
+
+static void own_head_main(void *arg) {
+    (void)arg;
+    void *a = worker_spawn(own_head_body, 0);
+    void *b = worker_spawn(own_head_body, 1);
+    ergo_task_join(a);
+    ergo_task_join(b);
+    ergo_handle_drop(a);
+    ergo_handle_drop(b);
+}
+
+static void own_head_laws(void) {
+    ErgoSchedConfig c;
+    __builtin_memset(&c, 0, sizeof c);
+    c.workers = 1u;
+    own_head_ok[0] = 0;
+    own_head_ok[1] = 0;
+    LAW("OwnHeadSchedRuns", ergo_sched_run(&c, own_head_main, NULL, NULL) == 0);
+    LAW("EachTaskReadsItsOwnHead", own_head_ok[0] == 1 && own_head_ok[1] == 1);
+}
+
+static int64_t worker_sums_ok;
+
+static void workers_main(void *arg) {
+    (void)arg;
+    void *tk[WORKER_TASKS];
+    for (int64_t i = 0; i < WORKER_TASKS; i++) {
+        tk[i] = worker_spawn(worker_joiner, i);
+    }
+    int64_t ok = 0;
+    for (int64_t i = 0; i < WORKER_TASKS; i++) {
+        ergo_task_join(tk[i]);
+        int64_t v = -1;
+        ergo_task_value(&v, tk[i]);
+        ergo_handle_drop(tk[i]);
+        ok += v == WORKER_ROUNDS * (WORKER_ROUNDS - 1) / 2;
+    }
+    ergo_task_drain();
+    worker_sums_ok = ok;
+}
+
+static void workers_laws(void) {
+    ErgoSchedConfig c;
+    __builtin_memset(&c, 0, sizeof c);
+    c.workers = 4u;
+    worker_sums_ok = 0;
+    LAW("WorkersSchedRuns", ergo_sched_run(&c, workers_main, NULL, NULL) == 0);
+    LAW("WorkersJoinEveryTask", worker_sums_ok == WORKER_TASKS);
+}
+
 int main(int argc, char **argv, char **envp) {
-    (void)argc;
-    (void)argv;
     (void)envp;
+#if !defined(ERGO_FREESTANDING)
+    ergo_rt_init(argc, argv, envp);
+#endif
+    /* make test-task-tsan: the hosted runtime's laws of a task's own
+       head and the workers' laws, under TSan. */
+    if (argc > 1 && argv[1][0] == '-' && argv[1][1] == 'w') {
+        own_head_laws();
+        workers_laws();
+        return failures != 0;
+    }
     /* Outside a scheduler a task runs inline, where it is spawned. */
     int64_t inline_log[4];
     int64_t inline_len = 0;
@@ -806,6 +1411,7 @@ int main(int argc, char **argv, char **envp) {
         c.deterministic = true;
         c.seed = seed;
         LAW("QueueSchedRuns", ergo_sched_run(&c, park_main, NULL, NULL) == 0);
+        LAW("StopSchedRuns", ergo_sched_run(&c, stop_main, NULL, NULL) == 0);
     }
     ergo_std_sleep(0);
     ergo_std_sleep(-1);
@@ -831,9 +1437,13 @@ int main(int argc, char **argv, char **envp) {
         LAW("DefectSchedRuns", ergo_sched_run(&c, defect_main, NULL, NULL) == 0);
         LAW("SetRestartSchedRuns", ergo_sched_run(&c, set_restart_main, NULL, NULL) == 0);
     }
+    stop_tree_laws();
     /* The fiber's end dropped the body, its run record and its reference
        to the cell; the joins and handle drops the rest. */
     LAW("NoBlockOutlivesTheTasks", ergo_alloc_stats().live_blocks == live);
     LAW("AllAsleepEndsAsGo", asleep_child_ends_as_go() == 0);
+    LAW("DieJoinedThroughWaitEndsAsGosPanic", die_wait_child_reports_as_go() == 0);
+    own_head_laws();
+    workers_laws();
     return failures != 0;
 }

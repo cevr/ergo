@@ -512,6 +512,42 @@
       "killers": [
         "std/exec:law:Runner.LostTransportIsFailed"
       ]
+    },
+    {
+      "name": "exec-confine-at-a-relative-root",
+      "origin": "wf10 NB2-INTERP-EXEC-RUNS-IN-THE-CASE-FOLDER-SANDBOX r1",
+      "file": "std/exec/confined.ergo",
+      "decl": "Confine",
+      "from": "\tif !filepath.IsAbs(root) {\n",
+      "to": "\tif false {\n",
+      "rule": "Confine of a Host to a root that is not absolute fails Denied naming it and makes no Host.",
+      "killers": [
+        "std/exec:law:confinedHeld.ConfineNarrowsAHeldHost"
+      ]
+    },
+    {
+      "name": "exec-confine-widens-a-confined-host",
+      "origin": "wf10 NB2-INTERP-EXEC-RUNS-IN-THE-CASE-FOLDER-SANDBOX r1",
+      "file": "std/exec/confined.ergo",
+      "decl": "Confine",
+      "from": "\tif h.root != \"\" {\n\t\tlet _ = try confine(h.root, root, []string{})\n",
+      "to": "\tif false {\n\t\tlet _ = try confine(h.root, root, []string{})\n",
+      "rule": "Confine narrows a confined Host only to a folder in its own: a root out of its folder fails Denied naming it (confinement never grants authority).",
+      "killers": [
+        "std/exec:law:confinedHeld.ConfineNarrowsAHeldHost"
+      ]
+    },
+    {
+      "name": "exec-sandbox-helper-kept-for-a-path",
+      "origin": "wf10 NB2-GIVES-THE-GO-ROUTES-VERDICT-FOR-THE-LAWS-THAT-RUN-GIT-IN-THEIR-CASE-FOLDER r1",
+      "file": "runtime/v1/exec/exec_sandbox_linux.go",
+      "decl": "execSandboxEndMoved",
+      "from": "\tmoved := ok && !h.holds(root)\n",
+      "to": "\tmoved := ok && h == nil\n",
+      "rule": "A sandbox belongs to a folder, not to a path: a folder removed and made again (or another renamed onto its path) at a root whose helper ran a command gets a helper of its own, so its commands write in it (law confinedHeld.ConfineSeesAFolderMadeAgain).",
+      "killers": [
+        "std/exec:law:confinedHeld.ConfineSeesAFolderMadeAgain"
+      ]
     }
   ]
 }

@@ -643,11 +643,14 @@ Std `csv` (std-csv U4) is Go's `encoding/csv` with its defaults, over a text: a 
 | `Rows`, `Row` | `Rows(text string) Seq[Row]`; `Row = Parsed { Fields []string, At []Position } \| Malformed { Error ParseError }` | Ergo over `CSVScan` |
 | `Position` | `Position { Line int, Column int }`: where a field starts, Go's `Reader.FieldPos` | `CSVPosition` |
 | `Format` | `Format(rows [][]string) string` | `CSVFormat` |
+| `ReadAllWith` | `ReadAllWith(text string, delim byte) [][]string fails ParseError \| BadDelimiter` | Ergo (the reader of `readRecord` with `delim` for Comma) |
+| `FormatWith` | `FormatWith(rows [][]string, delim byte) string fails BadDelimiter` | Ergo (the writer of `formatBody` with `delim` for Comma) |
+| `BadDelimiter` | `BadDelimiter {}`: a delimiter that is NUL, the quote, CR, LF or not ASCII | Ergo |
 
-1. **ReadAll** is Go's `csv.NewReader(strings.NewReader(text)).ReadAll()`, failing `ParseError` in the row, with Go's line, column and texts (`record on line 2: wrong number of fields`). A text with no record is no rows.
+1. **ReadAll** is Go's `csv.NewReader(strings.NewReader(text)).ReadAll()`, failing `ParseError` in the row, with Go's line, column and texts (`record on line 2: wrong number of fields`). A text with no record is no rows. `ReadAllWith(text, delim)` is the same reader with `delim` as Go's `Reader.Comma`, for one ASCII delimiter byte (a tab for a .tsv); its body is pure Ergo with no Go extern, so a check-time content mapper can call it. A delimiter that is NUL, the quote, CR, LF or not ASCII fails `BadDelimiter` before reading.
 2. **Rows** gives each record as `Parsed` and, when the text breaks the format, the records before the error and then one `Malformed` with ReadAll's error. A `Seq` cannot fail, so the error is a row of the union, which a `match` must cover, where Go's `Read` returns an error beside a record. Rows is lazy and reads the text once (fs3): `CSVScan` runs Go's `Reader.Read` loop on the text and hands each record to the loop over the `Seq` when it asks for one, so a loop that stops (a `break`, or a `yield` that returns false) reads no further record, and the records before a break and the error come from that one pass. `TestCSVScanStopsTheRead` (runtime/v1) holds that a stop leaves the rest of the text unread. Each `Parsed` carries `At`, where each of its fields starts (fu6c, G-exup-6): Go's `Reader.FieldPos` for every field, a line and a byte column from 1, as `ParseError` has, and a quoted field starts at its opening quote. The purpose is an error that names the input: a program that finds a bad value in a field reports `file:line:column`, as the reader's own errors do, and a record's line differs from its count of records when a quoted field spans lines. Go gives the position on demand from the reader; here the record carries it, because a `Seq` hands on values, not the reader. Rust's `csv` gives one `Position` per record (byte, line, record); Python's `csv.reader` gives `line_num`, the line the reader has read to. Effect has no CSV module. `ReadAll` stays Go's `[][]string`, and a program that needs positions reads `Rows`.
-3. **Format** is Go's `csv.Writer` with a line feed after each row: a field is quoted when it holds a comma, a quote, a CR or a LF, starts with a space, or is `\.`. One change from Go: a row of one empty field is written `""`, where Go writes an empty line that its reader skips, so every row with a field reads back. A row of no field is an empty line, which ReadAll skips.
-4. **Laws.** `RoundTrip` (rows ReadAll can give read back from Format's text), `LinesCount` (Format writes one line per row and one per line feed in a field), `FormatIsStable` (Format of what ReadAll read from Format's text is the text) `RowsFollowReadAll` (Rows gives ReadAll's rows, or ends in one Malformed with its error) `RowsKeepTheRecordsBefore` (the records before a break are Parsed, in order), `PositionsPointAtFields` (one position per field, in order, at the field's text or its opening quote) and `RowsStops` (Rows stops when yield returns false; [Std laws](#std-laws) 5), over fields spiced with commas, quotes, CR and LF. Lower `TestStdCSVLawsRun` runs them; runtime/v1 `TestStdCSVMatchesGo` holds the bodies to Go's reader (its records, errors and `FieldPos`) and writer on 20,000 seeded texts and 20,000 seeded row sets.
+3. **Format** is Go's `csv.Writer` with a line feed after each row: a field is quoted when it holds a comma, a quote, a CR or a LF, starts with a space, or is `\.`. One change from Go: a row of one empty field is written `""`, where Go writes an empty line that its reader skips, so every row with a field reads back. A row of no field is an empty line, which ReadAll skips. `FormatWith(rows, delim)` is the same writer with `delim` as Go's `Writer.Comma`, in pure Ergo, and fails `BadDelimiter` for a delimiter ReadAllWith refuses.
+4. **Laws.** `RoundTrip` (rows ReadAll can give read back from Format's text), `LinesCount` (Format writes one line per row and one per line feed in a field), `FormatIsStable` (Format of what ReadAll read from Format's text is the text) `RowsFollowReadAll` (Rows gives ReadAll's rows, or ends in one Malformed with its error) `RowsKeepTheRecordsBefore` (the records before a break are Parsed, in order), `PositionsPointAtFields` (one position per field, in order, at the field's text or its opening quote) and `RowsStops` (Rows stops when yield returns false; [Std laws](#std-laws) 5), over fields spiced with commas, quotes, CR and LF, and `FormatWithReadsBackUnderItsDelimiter` (FormatWith then ReadAllWith gives the rows under a drawn valid delimiter), `CommaDelimiterIsReadAll` (ReadAllWith with a comma gives ReadAll's rows or error; failures included) and `BadDelimiterIsRefused` (the delimiter classes). Lower `TestStdCSVLawsRun` runs them; runtime/v1 `TestStdCSVMatchesGo` holds the bodies to Go's reader (its records, errors and `FieldPos`) and writer on 20,000 seeded texts and 20,000 seeded row sets.
 5. `encoding/csv` is in `v1.PureImportHostMembers` with no host member, not in `PureImports`: a pure body's file imports neither `io` nor `os`, so the reader and writer can only be given a string, while a user extern of `encoding/csv` could hand them `os.Stdin`.
 
 *Prior art:* Go's `encoding/csv`; Elixir's `NimbleCSV` (a library, RFC 4180, a parser per separator); Gleam has no std CSV (`gsv` is a package); ReScript programs bind a JavaScript library (`papaparse`). Python's `csv` module writes `""` for a lone empty field for the same reason as `Format`.
@@ -711,6 +714,7 @@ Std `json` (S-json) writes and reads the derived codec's events ([types.md, Code
 | `Malformed` | `Malformed { Offset int, Reason string }` | `JSONMalformed` |
 | `Text`, `NewText`, `NewHTMLText` | a sealed `Writer` with `Null()` and `Written() string` | Ergo: the provider `text { comma bool, html bool, out []byte }` over the value appenders `JSONAppendQuoted`, `JSONAppendInt`, `JSONAppendUint`, `JSONAppendBool`, `JSONAppendFloat` and Go's `append` |
 | `Open`, `Reader` | `Open(text string, maxBytes int, maxDepth int) Reader fails Malformed`; `Reader` is a `Reader` | Ergo over `JSONOpen` and `Cursor` |
+| `ParseJSONC`, `ParseJSON5` | `ParseJSONC(text string, maxBytes int, maxDepth int) string fails Malformed` and `ParseJSON5(text string, maxBytes int, maxDepth int) string fails Malformed`: each reads a JSONC or JSON5 text (JSON with comments and trailing commas; JSON5's unquoted keys, single quotes, escapes and continuations, hex, `+`, leading and trailing points, `Infinity`/`NaN` written as `"Infinity"`, `"-Infinity"` and `"NaN"`, comments, trailing commas and extra white space) and answers the value as strict JSON text that `Open` reads, keys in file order, within `maxBytes` and `maxDepth` | Ergo, no Go body |
 | `Raw`, `RawOf` | `Raw { text string }`, the text of one JSON value as read; `RawOf(text string) Raw fails Malformed`; `r.String() string`; by-name pair `Wire`/`ParseRaw` over `Value` | Ergo over `Cursor.SkipText` (`(*Cursor).SkipText`) |
 | `NewStream`, `Stream` | `NewStream(src io.Source, maxBytes int, maxDepth int) Stream`; `Stream` is a `Reader` | Ergo, none (rule 7) |
 | `Settle` | `Settle(r Stream) fails Malformed \| io.ReadFailed` | Ergo |
@@ -873,6 +877,19 @@ Package `regex` implements typed byte regular expressions (`regex.Pattern`, `reg
 
 1. **Contract.** `MapPattern` runs identically whether called from `std/regex` or copied into a user package: it maps spans strictly through `SourceSpanMap`, accepts `^` and `$` binding to the ends of text (except an anchor that can never match, refused below), `(?:...)` grouping and lazy quantifiers, and refuses via `MapperDiag` with code `R001`: a `^` after required bytes ("anchor '^' after required bytes can never match"), a `$` before required bytes ("anchor '$' before required bytes can never match") and a quantifier on an anchor ("cannot apply quantifier to anchor"); the constructs its `R001` messages place outside the pattern subset — buffer anchors `\A`, `\z`, `\Z` ("buffer anchors \A, \z, \Z are outside the pattern subset"; use `^` and `$` instead), word boundaries `\b` and `\B`, backreferences (`\k<...>`, numeric and octal escapes), Unicode character properties `\p` and `\P`, lookahead and lookbehind assertions, possessive quantifiers, and POSIX character classes `[[:...:]]`; Python-style `(?P<Name>...)` groups ("use (?<Name>...) instead of Python-style (?P<Name>...)"), invalid character-class ranges (end before start), and inline group flags other than the case-folding forms `(?i)`, `(?-i)`, `(?i:...)`, `(?-i:...)` ("unsupported inline group flag syntax '(?'": only case-folding flags are supported); duplicate capture names are refused with code `R002`; it emits linear one-pass NFA matching functions with `Option` and slice captures.
 2. **Laws.** `SyntaxRejectsAnchorsAndUnsupportedGroups`, `EmittedSpansAreSortedAndDisjoint`, `NFAParseAndFindAgreeWithPriority`, and `NFAEmptyAndQuantifierClasses` pin the parser diagnostics, span validity, priority, and byte-class semantics ([Std laws](#std-laws)).
+
+## datafile
+
+Package `datafile` types a data file at check time: a content mapper reads the file into an internal value tree, finds its `Shape` and emits a record type per object shape and `Value`, the whole file as a typed value ([content-mappers.md, Data files](content-mappers.md#data-files)). It is a client of the codecs, which know nothing of content mapping.
+
+| Declaration | Meaning |
+| --- | --- |
+| `type Shape`, `type Field` | The kinds a value was seen with: `Nullable`, `Bools`, `Ints`, `Floats`, `Texts`, `Lists` with `Elem`, `Objects` with `Fields` (a key `Optional` when some object lacks it). |
+| `let CollisionCode` | The code of the Error a mapper reports for two keys of one object shape that give one field name: `"datafile-field"`. |
+| `func JSON(input content.ContentInput) content.MappedErgo` | The mapper of a `.json` file (`map *.json datafile.JSON`): std json's Reader, a syntax error is one Error at the reader's byte. |
+| `func JSONC`, `func JSON5`, `func TOML`, `func YAML`, `func CSV`, `func TSV`, `func TXT`, `func Markdown`, `func Env` (each `(input content.ContentInput) content.MappedErgo`) | The mappers of `.jsonc`, `.json5`, `.toml`, `.yaml`, `.csv`, `.tsv`, `.txt`, `.md` and `.env` files: the table of what each reads and declares is [content-mappers.md, Data files](content-mappers.md#data-files). |
+
+1. **Laws.** `ShapeJoinIsIdempotentCommutativeAndAssociative` (the shape join is a semilattice up to field order, the bottom its identity), `EveryValueFitsItsShape` (and a mapper writes every value, null and `[]` included), `FitsSurvivesAJoin` and `FieldNamesAreDistinctIdentifiers` (every key gives an exported identifier, and a mapper reports a collision exactly when two keys share one) ([Std laws](#std-laws)).
 
 ## Pure bodies
 
@@ -1736,6 +1753,28 @@ let s = try config.Load[Settings](spec)
    absolute is ignored. Go's `os.UserConfigDir` gives `~/Library/Application
    Support` on macOS; command-line programs there (git, gh, fish) read
    `~/.config`, and so does this.
+8. **Env files.** `ParseEnvFile(text) []EnvEntry fails EnvMalformed` reads
+   `.env` text into its entries in file order, a bad line refused at its
+   line and column; `FormatEnvFile(entries) string` writes entries that
+   read back (law `FormatEnvFileReadsBack`). `EnvEntry{Name, Value, Line}`
+   holds the name, its string value and the line its name starts on, and
+   `EnvMalformed{Line, Column, Reason}` names where a text is refused.
+   The grammar is Node's `util.parseEnv`: blank lines and lines whose first
+   non-space is `#` are skipped, an optional `export ` precedes the name,
+   a name is `[A-Za-z_][A-Za-z0-9_.-]*`, spaces may surround `=`, an
+   unquoted value runs to the line's end or to ` #` and is trimmed, single
+   quotes and backticks are literal and may span lines, double quotes may
+   span lines and read `\n` as a newline, `${NAME}` is not expanded, and
+   every value is a string. Where Ergo's rule that a mistake is a
+   diagnostic differs from Node: a line that is neither blank, a comment
+   nor `NAME=...` is `EnvMalformed` (Node skips it), an unclosed quote is
+   `EnvMalformed` at the quote, and a name declared twice in one text is
+   `EnvMalformed` at the second (Node lets the later win). Law
+   `EnvFileIgnoresCommentsAndBlankLines`: comment and blank lines added at
+   drawn places leave the names and values in order, only their lines
+   changing. *Prior art:* Bun's `env_loader.rs` parses the same quotes,
+   multi-line values, `export` and comments but expands `$NAME` and lets
+   later declarations win; Node's `util.parseEnv` is the grammar above.
 
 **Effect intent.** `Config` and `ConfigProvider` describe the
 configuration a program needs, read it from the environment, files and the
@@ -2752,7 +2791,7 @@ The terminal cell host (T1, NS6, NATIVE-HOSTS) is `modules/cells/host`, a pure-E
 5. **Display width and colours.** Each cell stores one grapheme cluster and its `Pen` (`term.Style` quantized through `term.Depth`: `TrueColor`, `ANSI256`, `ANSI16`, or `NoColor`). A cluster of `text.Cells(g) == 2` occupies its lead cell and marks `col + 1` as a continuation cell; writing over either cell blanks the orphaned half before placing the new glyph (`WideClusterClearsOrphanedHalf`). Zero-width clusters attach to the preceding cell or are skipped at column 0.
 6. **Scrolling, fields, canvases and live regions.** `Scroll` and virtual `Rows` nodes clip children to their cell span, report `ui.Scrolled` viewports when moved, and follow `RowsKeeping` and mouse-wheel / drag-edge scrolling. A focused `Input` edits at its rune caret (`EditOfIsTheTable`) and emits `ui.Type` with the full text. A `Canvas` rasterizes its `[]ui.PaintOp` at `2x2` sub-cell resolution into Unicode quadrant blocks (`U+2596`–`U+259F`, `U+2580`, `U+2584`, `U+2588`, `U+258C`, `U+2590`). A `Live` node's non-empty post-initial text emits `OSC 9` once (`\x1b]9;TEXT\x07`), matching `TestHost`'s `Announced`.
 
-7. **Owned screen session and non-blocking event loop.** `cells/session.Open(opts)` returns an owned `ScreenSession` (`..Closer`) that enters `term.Enter(term.RawMode)` and pushes Kitty keyboard disambiguation (`\x1b[>1u`), bracketed paste (`\x1b[?2004h`), SGR mouse (`\x1b[?1000h\x1b[?1002h\x1b[?1006h`), hidden cursor (`\x1b[?25l`), and alternate screen (`\x1b[?1049h`). `Close` pops those modes in reverse order and restores `termios` once on every exit path. `host.Run` multiplexes keys, SGR mouse hit-tests, `Resized` relayouts, `ui.Load` completions (`Poller.Wake`), and animation `ui.Tick` deadlines through `term.Poller.PollKey`.
+7. **Owned screen session and non-blocking event loop.** `cells/session.Open(opts)` returns an owned `ScreenSession` (`..Closer`) that enters `term.Enter(term.RawMode)` and pushes Kitty keyboard disambiguation (`\x1b[>1u`), bracketed paste (`\x1b[?2004h`), SGR mouse (`\x1b[?1000h\x1b[?1002h\x1b[?1006h`), hidden cursor (`\x1b[?25l`), and alternate screen (`\x1b[?1049h`). `Close` pops those modes in reverse order and restores `termios` once on every exit path. `host.RunLive` multiplexes keys, SGR mouse hit-tests, `Resized` relayouts, `ui.Load` completions (`Poller.Wake`), and animation `ui.Tick` deadlines through `term.Poller.PollKey`.
 
 8. **Laws against `FakeTerminal`.** `cells/faketerm.FakeTerminal` runs the VT state machine in memory, tracking `termios` depth, mode flags, Kitty stack depth, `OSC 9` announcements, `CSI ? 2026` frame atomicity, and rendered cells, checking `CloseRestoresModesInReverseOrder`, `SyncFrameUpdatesAtomically`, `ResizeCoalescesToLatestSize`, and `HostAgreesWithTestHost`.
 
@@ -2798,8 +2837,9 @@ Speed: a conversion is arithmetic on values with no allocation; `Parse` is one p
 | `type Doc`, `Align`, `Element`; `Rows`, `End`, `View`, `Work` | Preorder row reader over `Doc` (`End` gives $O(1)$ subtree skip; `View` returns closed union `Element`; `Work` counts linear parser work). |
 | `ToHTML`, `WriteHTML`, `HTML`, `Safe` | HTML writer (`Bun.markdown.html` output) and untrusted `Safe(d)` returning `html.Node` with raw HTML escaped and URLs checked by `html.ParseURL`. |
 | `type Theme`, `DefaultTheme`, `func ToANSI(d Doc, t Theme) string needs term.Colors` | Terminal writer wrapping at `Theme.Columns`, optional OSC 8 hyperlinks, light/dark palette, and ASCII chrome without escape bytes when `term.Colors` is off. |
+| `type Frontmatter { Meta string, MetaOffset int, Body string, BodyOffset int }`; `type FrontmatterUnclosed { Line int }`; `SplitFrontmatter(text string) Frontmatter fails FrontmatterUnclosed`; `JoinFrontmatter(f Frontmatter) string` | Splits a leading `---` YAML frontmatter from the Markdown body with byte offsets for both, failing `FrontmatterUnclosed` at line 1 when the opening fence has no closing `---` or `...` line; joins it back canonically. It does not parse the YAML. |
 
-Laws (beside their declarations in `emit.ergo`, `html.ergo` and `ansi.ergo`): `ParseIsTotal`, `WorkIsLinear`, `PlainParagraphs`, `EscapedIsLiteral`, `OutputIsBalanced`, `SafeRefusesScripts`, `ColoursOffHasNoEscape`, `WrapFitsColumns`, `NulIsReplaced`, `TagFilterEscapesDisallowed`. Corpus fixtures: CommonMark 0.31.2 `spec.json` (652 cases) and GFM `gfm.json` (24 cases) in `std/markdown/testdata/`.
+Laws (beside their declarations in `emit.ergo`, `html.ergo`, `ansi.ergo` and `frontmatter.ergo`): `ParseIsTotal`, `WorkIsLinear`, `PlainParagraphs`, `EscapedIsLiteral`, `OutputIsBalanced`, `SafeRefusesScripts`, `ColoursOffHasNoEscape`, `WrapFitsColumns`, `NulIsReplaced`, `TagFilterEscapesDisallowed`, `FrontmatterJoinsBack`, `NoOpeningFenceMeansNoFrontmatter`, `FrontmatterUnclosedRefused`. Corpus fixtures: CommonMark 0.31.2 `spec.json` (652 cases) and GFM `gfm.json` (24 cases) in `std/markdown/testdata/`.
 
 ## Host packages
 

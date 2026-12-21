@@ -4,8 +4,10 @@
 # NAME has no spaces; TIMEOUT is seconds; MEMORY is the step's systemd MemoryMax; COMMAND runs
 # under sh -c from the checkout's root, with SCRATCH (a scratch folder for this hash), HASH and BASE
 # (the last verified main, empty when none was) set. coverage.sh beside this file audits the list.
-# The runner calls no Go itself: the Ergo route is ergo task gate (every workspace member's check,
-# fmt, lint and test, only what a diff since BASE reaches), the mutant ledgers of the files that
+# The runner calls no Go itself: the Ergo route is ergo task gate (the root ergo.work's task gate:
+# the gate's steps that are not go test, each one command step with scripts/gate's argv; no
+# member's check, fmt, lint or test runs on the Ergo route yet: GATE-PASSES-WITH-NO-GO-ON-PATH
+# brings them), the mutant ledgers of the files that
 # diff touched (ergo verify mutants --check-touched) and the nb2 agreement runs; the Go oracle runs
 # where it lives, in the full gate (scripts/gate.sh --full: the Go packages, residue, the sizes
 # receipt, internal/selfhostcheck's agreement tests) and bin/ergo's build (scripts/build-ergo.sh).
@@ -37,7 +39,7 @@ nativert-freestanding 1800 8G make -C compiler/nativert test-freestanding
 nativert-std 1800 8G make -C compiler/nativert test-std
 nativert-hosted 1800 8G make -C compiler/nativert test-hosted test-map test-ref test-std-compile test-sched test-sched-free test-io test-io-free test-actor test-actor-free test-host test-fs-flags
 nativert-sanitizers 1800 8G make -C compiler/nativert test-asan test-sched-asan test-sched-tsan test-io-asan test-io-tsan test-exec-running
-nativert-actor-sanitizers 1800 8G make -C compiler/nativert test-actor-asan test-actor-tsan
+nativert-actor-sanitizers 1800 8G make -C compiler/nativert test-actor-asan test-actor-tsan test-task-tsan test-task-alarms-tsan test-task-alarms-join-tsan test-host-clock-tsan
 nativert-stack 600 8G make -C compiler/nativert test-stack
 nativert-scope 1800 8G make -C compiler/nativert test-scope test-scope-free test-scope-asan test-scope-tsan
 nativert-heap 1800 8G make -C compiler/nativert test-heap-free test-heap-tsan test-heap-check

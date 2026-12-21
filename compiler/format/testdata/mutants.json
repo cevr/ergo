@@ -763,6 +763,16 @@
       "to": "\tp.token(p.tp(x.Go), \"go\")\n",
       "rule": "The formatter prints an extern c direction word as c, not go (KExternSpec keeps which).",
       "killers": ["compiler/format:law:ExternCParsesAndFormatsBack"]
+    },
+    {
+      "name": "format-law-pin-clause-dropped",
+      "origin": "wf10 LAW-PIN-OVER-AND-NEEDS-PARSE",
+      "file": "compiler/format/nodes.ergo",
+      "decl": "nodesLawPins",
+      "from": "\tif x.Pin < 0 {\n\t\treturn\n\t}\n\tp.space()\n\tp.token(p.tp(x.Pin), \"pin\")",
+      "to": "\tif x.Pin >= -1 {\n\t\treturn\n\t}\n\tp.space()\n\tp.token(p.tp(x.Pin), \"pin\")",
+      "rule": "format.Source prints a law's pin clause, a case a line inside pin { } with its comma (grammar.md, Declarations 11): a printer that drops it loses the law's cases.",
+      "killers": ["compiler/format:law:LawClausesRoundTrip"]
     }
   ]
 }

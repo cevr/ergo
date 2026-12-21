@@ -215,7 +215,7 @@ type Durable {
 		case NotFound, Denied, Failed:
 			return false
 		}
-		let names = ReadDir(filepath.Dir(name)) catch {
+		let names = ReadDir(filepath.Dir(filepath.Clean(name))) catch {
 		case NotFound, Denied, Failed:
 			return false
 		}

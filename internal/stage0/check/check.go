@@ -172,6 +172,9 @@ func check(path string, files []*syntax.File, imp Importer, under *Package, opts
 	// order of the list is a function of the sources (canon.go), and only
 	// then map File to the caller's index.
 	ds := c.sorted()
+	if d, ok := externCNativeOnly(met); ok {
+		ds = []Diagnostic{d} // extern.go: stage 0 is not the route of extern c
+	}
 	for i := range ds {
 		ds[i].File = order[ds[i].File]
 		if ds[i].Fix != nil {
@@ -1353,6 +1356,10 @@ func (s *stdImporter) count(files, packages int64) {
 	s.mu.Unlock()
 }
 
+// IsTestFileName reports whether a std package file named name is a test
+// file: an import checks a package's build files and skips its test files.
+func IsTestFileName(name string) bool { return isTestFileName(name) }
+
 // load checks the std package at path.
 func (s *stdImporter) load(path string) (*Package, error) {
 	read := s.sources
@@ -1363,6 +1370,15 @@ func (s *stdImporter) load(path string) (*Package, error) {
 	if !ok {
 		return nil, fmt.Errorf("no package %q", path)
 	}
+	// A package imported is its build: its test files (testonly.go) are
+	// read only when the package itself is under test, by its loader.
+	build := make(map[string]string, len(sources))
+	for name, text := range sources {
+		if !isTestFileName(name) {
+			build[name] = text
+		}
+	}
+	sources = build
 	s.count(int64(len(sources)), 1)
 	var files []*syntax.File
 	names := sortedKeys(sources)
