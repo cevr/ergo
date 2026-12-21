@@ -433,8 +433,14 @@ func diagnoseWith(runPkgs []Pkg, diagnose []bool, workDir string, stdDir string,
 		}
 		let ui = prog.Units[jobs[k]] - bootstrapCount
 		let pi = if ui < pkgs.Len() { ui } else { mapped.owner[ui-pkgs.Len()] }
+		// A store into a Map with a provider names its Map twice
+		// (m = m.Put(k, v)), the copy's tokens at the user's own, so a
+		// finding inside it is said once.
+		let twice = ui < units.Len()-bootstrapCount && slices.Any(units[ui+bootstrapCount].Files, func(f bind.File) bool { syntax.IsRespelled(f.Parsed) })
 		for f in t.findings {
-			per[pi] = per[pi].Append(f)
+			if !twice || !slices.Contains(per[pi], f) {
+				per[pi] = per[pi].Append(f)
+			}
 		}
 		typeds[jobs[k]] = t.emb
 	}
@@ -747,11 +753,19 @@ func checkMapSitesAt(units []load.Unit, bootstrapCount int) []int {
 // finds none), so the candidate test took it.
 law MapSitesLeaveNoFormAtTheUsersPositions(n int) {
 	let m = (n%1000 + 1000) % 1000
-	let line = if m%2 == 0 { "\tlet z = len(m) + nope\n" } else { "\tlet z = len(m) + 1\n" }
-	let app = "import sample/lib\n\nfunc F() int {\n\tlet mut m = lib.Filled()\n\tm[\"b\"] = 2\n" + line
+	let app = checkMapSitesApp(m)
 	let pos = syntax.PositionOf(syntax.LinesOf(app), strings.Index(app, "nope"))
-	let want = if m%2 == 0 { "checked false, left 0, respelled true, findings [\(pos.Line):\(pos.Column) unknown name nope]" } else { "checked true, left 0, respelled true, findings []" }
+	let want = if m%3 == 1 { "checked true, left 0, respelled true, findings []" } else { "checked false, left 0, respelled true, findings [\(pos.Line):\(pos.Column) unknown name nope]" }
 	checkMapSitesProbe(m) == want
+}
+
+// checkMapSitesApp is the drawn package of
+// MapSitesLeaveNoFormAtTheUsersPositions: an error after a site on its
+// line (m%3 == 0), none (1), or one inside a store's Map (2), which the
+// store names twice.
+func checkMapSitesApp(m int) string {
+	let line = if m%3 == 0 { "\tlet z = len(m) + nope\n" } else if m%3 == 1 { "\tlet z = len(m) + 1\n" } else { "\tlet z = len(m) + 1\n\tlet mut ms = []Map[string, int, lib.Fold]{m}\n\tms[nope][\"c\"] = 3\n" }
+	"import sample/lib\n\nfunc F() int {\n\tlet mut m = lib.Filled()\n\tm[\"b\"] = 2\n" + line + "\tlet mut n = z\n\tfor _, v in m {\n\t\tn = n + v\n\t}\n\tif m == lib.Filled() {\n\t\tn = n + 1\n\t}\n\tn\n}\n"
 }
 
 // checkMapSitesProbe is what MapSitesLeaveNoFormAtTheUsersPositions
@@ -761,8 +775,7 @@ law MapSitesLeaveNoFormAtTheUsersPositions(n int) {
 func checkMapSitesProbe(m int) string {
 	let prelude = "type Hashing[K comparable] {\n\tHash(k K) uint64,\n\tEqual(a K, b K) bool,\n}\n\ntype Structural[K comparable] {} implements Hashing[K]\n\nfunc Hash[K comparable](_ Structural[K], k K) uint64 { 0 }\n\nfunc Equal[K comparable](_ Structural[K], a K, b K) bool { a == b }\n\ntype hashTable[K comparable, H Hashing[K], V] { by H, count int }\n\nfunc Len[K comparable, H Hashing[K], V](m hashTable[K, H, V]) int { m.count }\n\nfunc Put[K comparable, H Hashing[K], V](m hashTable[K, H, V], k K, v V) hashTable[K, H, V] { hashTable[K, H, V]{..m, count: m.count + 1} }\n\nfunc Stored[K comparable, H Hashing[K], V](m hashTable[K, H, V]) Map[K, V] { Map[K, V]{} }\n\nfunc Equal[K comparable, H Hashing[K], V comparable](m hashTable[K, H, V], o hashTable[K, H, V]) bool { m.count == o.count }\n"
 	let lib = "type Fold {} implements Hashing[string]\n\nfunc Hash(_ Fold, k string) uint64 { 0 }\n\nfunc Equal(_ Fold, a string, b string) bool { a == b }\n\nfunc Filled() Map[string, int, Fold] { Map[string, int, Fold]{}.Put(\"a\", \(m)) }\n"
-	let line = if m%2 == 0 { "\tlet z = len(m) + nope\n" } else { "\tlet z = len(m) + 1\n" }
-	let app = "import sample/lib\n\nfunc F() int {\n\tlet mut m = lib.Filled()\n\tm[\"b\"] = 2\n" + line + "\tlet mut n = z\n\tfor _, v in m {\n\t\tn = n + v\n\t}\n\tif m == lib.Filled() {\n\t\tn = n + 1\n\t}\n\tn\n}\n"
+	let app = checkMapSitesApp(m)
 	let mem = fstest.NewMemory()
 	for d in []string{"/std/option", "/ws/lib", "/ws/app"} {
 		mem.MkdirAll(d) catch { case fs.Denied | fs.Failed: return "setup failed" }
