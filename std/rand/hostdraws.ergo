@@ -6,7 +6,7 @@ import os
 
 // hostIntNBody is the native body of hostIntN: Lemire's multiply-and-reject
 // over the host's 64-bit kernel draw.
-func hostIntNBody(n int) int needs os.Ambient {
+func hostIntNBody(n int) int needs os.Ambient defects {
 	hostIntNVia(func() uint64 { hostUint64() }, n)
 }
 
@@ -18,7 +18,7 @@ func hostFloat64Body() float64 needs os.Ambient {
 
 // hostIntNVia is hostIntNBody over the 64-bit draw operation; the law,
 // which holds no Ambient, passes hostUint64 itself.
-func hostIntNVia(draw func() uint64, n int) int {
+func hostIntNVia(draw func() uint64, n int) int defects {
 	intNOver(draw, n)
 }
 
@@ -32,6 +32,14 @@ func hostFloat64Via(draw func() uint64) float64 {
 // and secureBytes stay within their bounds and lengths, including
 // IntN(1) == 0 and power-of-two bounds.
 law HostDrawsAgreeWithGo(n int) {
+	let end = streamRun(func() bool defects { hostdrawsHold(n) })
+	assert end.Defect == ""
+	end.Value
+}
+
+// hostdrawsHold is HostDrawsAgreeWithGo's body: hostIntNVia declares
+// defects (IntN of a bad n), so the law runs it on a task (streamRun).
+func hostdrawsHold(n int) bool defects {
 	let k = within(n, 1, 1<<62)
 	let p2 = 1 << within(n, 0, 61)
 	let draw = func() uint64 { hostUint64() }
