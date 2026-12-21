@@ -1,0 +1,1 @@
+cd compiler && ../bin/ergo fmt ./eval; ../bin/ergo lint ./eval 2>&1 | tail -15; for l in SetGoKeepsAMemberDefectInTheSet ExitOfContainsATaskDefect; do ../bin/ergo test --fresh ./eval --law $l 2>&1 | grep -v '^{' | tail -12; done
