@@ -2,6 +2,7 @@ property compiler/check/diag.SealedNameIsNotVisibleOutsideItsPackage tape h1:rDt
 property compiler/check/expr.IdenticalTypeIsAnEquivalence tape h1:xOmAOFxEJrB2vBDY6uuaGRg6ZQgyFCY1OiQJtuuDVMc= -
 property compiler/check/expr.LawFunctionParametersBindAndInferFusionCalls tape h1:BlcqT4IOVxIQ1RgSs/zeWHFKl466CQasCfcNB3qk9Ng= -
 property compiler/check/expr.LawFunctionParametersBindAndInferFusionCalls tape h1:NPdQwjIriKozmDgeXUT7lLoxpnGuMdyqgC5YbTFDsFA= -
+property compiler/check/expr.MapSitesMentionReadsNamesNotFields tape h1:TQRj1UThIF77pvcQCwd92fnBa7FkEcI5Khq/PpNQaGk= 0,ff
 property compiler/check/expr.WiredCallRecordsAppendFormPairRow tape h1:en7rqHdl3oa6uHoK0tUAzWC4AhLVkYJzfNcg1s1Hb5c= -
 property compiler/check/expr.WiredCallRecordsAppendFormPairRow tape h1:uxHh87q+Lq8yD/lbn3LpQ4nzoluVZeq4PkcGrBuiOO8= -
 property compiler/check/rows.StdExternCallerMustHoldItsAuthority tape h1:AsZVM8dAM6F2vt44pCxo6suPf3kuLu8RTU6nJqjSFS8= -
