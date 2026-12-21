@@ -1,0 +1,198 @@
+import math
+import sql
+import github.com/cevr/ergo/modules/sqlite/native/sqlite
+import strconv
+import time
+
+// Step runs step n of the seeded script seed on db and is its line:
+// steps 0 and 1 make the tables, each later one is drawn from the seed.
+func Step(db sqlite.DB, seed int, n int) string needs c.Foreign {
+	let mut x = seed * 7919 + 17
+	let ddl = "CREATE TABLE v (id INTEGER PRIMARY KEY, i INTEGER, f REAL, t TEXT UNIQUE, b BLOB, d DATETIME, n NOT NULL DEFAULT 0, c INTEGER CHECK (c >= 0))"
+	if n == 0 {
+		return zzExec(db, ddl, []sql.Value{})
+	}
+	if n == 1 {
+		return zzExec(db, "CREATE TABLE r (vid INTEGER REFERENCES v(id)); CREATE INDEX ri ON r(vid)", []sql.Value{})
+	}
+	for _ in 1..n {
+		x = (x * 1103515245 + 12345) % 2147483648
+	}
+	zzPick(db, x)
+}
+
+func zzPick(db sqlite.DB, x int) string needs c.Foreign {
+	if true {
+		let k = x % 16
+		let a = int64(x % 1000) - 500
+		let line = if k == 0 {
+			zzExec(db, "INSERT INTO v (i, f, t, b, d, c) VALUES (?, ?, ?, ?, ?, ?)", []sql.Value{sql.Int{a}, sql.Float{float64(a) / 7.0}, sql.Text{"t\(a % 9)\x00é"}, sql.Bytes{"\x00b\(a)".Bytes()}, sql.Stamp{time.Unix(int64(x), int64(x % 1000000000))}, sql.Int{a % 3}})
+		} else if k == 1 {
+			zzExec(db, "INSERT INTO v (i, f, t) VALUES (?, ?, ?)", []sql.Value{sql.Bool{a > 0}, sql.Null, sql.Text{""}})
+		} else if k == 2 {
+			zzQuery(db, "SELECT id, i, f, t, b, d, n, c, typeof(d) FROM v ORDER BY id", []sql.Value{})
+		} else if k == 3 {
+			zzExec(db, "UPDATE v SET i = i + 1 WHERE c IS NOT NULL", []sql.Value{})
+		} else if k == 4 {
+			zzExec(db, "DELETE FROM v WHERE i > ?", []sql.Value{sql.Int{a}})
+		} else if k == 5 {
+			zzExec(db, "INSERT INTO r (vid) VALUES (?)", []sql.Value{sql.Int{a}})
+		} else if k == 6 {
+			zzExec(db, "INSERT INTO v (n) VALUES (NULL)", []sql.Value{})
+		} else if k == 7 {
+			zzTx(db, a, true)
+		} else if k == 8 {
+			zzTx(db, a, false)
+		} else if k == 9 {
+			zzQuery(db, "SELECT ?, ?, ?, ?, ?", []sql.Value{sql.Float{math.NaN()}, sql.Float{-0.0}, sql.Int{9223372036854775807}, sql.Bytes{[]byte{}}, sql.Stamp{time.Unix(int64(a), 5)}})
+		} else if k == 10 {
+			zzExec(db, "SELEC nonsense", []sql.Value{})
+		} else if k == 11 {
+			zzQuery(db, "SELECT count(*), sum(i), max(d), avg(f) FROM v", []sql.Value{})
+		} else if k == 12 {
+			zzSave(db, a)
+		} else if k == 13 {
+			zzExec(db, "INSERT INTO v (t) VALUES ('dup'); INSERT INTO v (t) VALUES ('dup')", []sql.Value{})
+		} else if k == 14 {
+			zzQuery(db, "SELECT d, datetime('now') > '2000' FROM v WHERE d IS NOT NULL LIMIT 1", []sql.Value{})
+		} else {
+			zzQuery(db, "PRAGMA foreign_keys", []sql.Value{})
+		}
+		return "k\(k): " + line
+	}
+	""
+}
+
+func zzExec(db sqlite.DB, stmt string, args []sql.Value) string needs c.Foreign {
+	let r = db.Exec(stmt, args) catch {
+	case err:
+		return zzFail(err)
+	}
+	"affected \(r.Affected)"
+}
+
+func zzQuery(db sqlite.DB, stmt string, args []sql.Value) string needs c.Foreign {
+	let rows = db.Query(stmt, args) catch {
+	case err:
+		return zzFail(err)
+	}
+	zzRows(rows)
+}
+
+func zzRows(rows []sql.Row) string {
+	let mut s = "rows \(rows.Len())"
+	for r in rows {
+		s = s + " ["
+		for i in 0..r.Values.Len() {
+			s = s + r.Columns[i] + "=" + zzShow(r.Values[i]) + " "
+		}
+		s = s + "]"
+	}
+	s
+}
+
+func zzShow(v sql.Value) string {
+	match v {
+	case sql.Null:
+		"Null"
+	case sql.Int as x:
+		"Int(\(x.N))"
+	case sql.Float as x:
+		"Float(" + strconv.FormatFloat(x.F, byte(103), -1) + ")"
+	case sql.Bool as x:
+		"Bool(\(x.B))"
+	case sql.Text as x:
+		"Text(" + strconv.Quote(x.S) + ")"
+	case sql.Bytes as x:
+		"Bytes(" + strconv.Quote(x.B.Text()) + ")"
+	case sql.Stamp as x:
+		"Stamp(\(x.At.UnixSeconds()).\(x.At.Nanosecond()))"
+	}
+}
+
+func zzFail(f sql.Failure) string {
+	match f {
+	case sql.Unique as x:
+		"FAILS Unique(" + x.Constraint + ")"
+	case sql.Serialization as x:
+		"FAILS Serialization | msg " + x.Message
+	case sql.Deadlock as x:
+		"FAILS Deadlock | msg " + x.Message
+	case sql.Timeout as x:
+		"FAILS Timeout | msg " + x.Message
+	case sql.Closed as x:
+		"FAILS Closed | msg " + x.Message
+	case sql.Other as x:
+		"FAILS Other(" + x.Code + ") | msg " + x.Message
+	case sql.NoRows as x:
+		"FAILS NoRows " + x.Statement
+	}
+}
+
+func zzTx(db sqlite.DB, a int64, commit bool) string needs c.Foreign {
+	let tx = sqlite.BeginImmediate(db) catch {
+	case err:
+		return "begin " + zzFail(err)
+	}
+	let w = zzTxExec(tx, "INSERT INTO v (i, c) VALUES (?, ?)", []sql.Value{sql.Int{a}, sql.Int{a}})
+	let q = zzTxQuery(tx, "SELECT count(*) FROM v", []sql.Value{})
+	let mut end = "rolled back"
+	if commit {
+		end = "committed"
+		tx.Commit() catch {
+		case err:
+			end = "commit " + zzFail(err)
+		}
+	} else {
+		tx.Rollback()
+	}
+	let after = zzTxExec(tx, "SELECT 1", []sql.Value{})
+	"tx " + w + " / " + q + " / " + end + " / after " + after
+}
+
+func zzTxExec(tx sqlite.Tx, stmt string, args []sql.Value) string needs c.Foreign {
+	let r = tx.Exec(stmt, args) catch {
+	case err:
+		return zzFail(err)
+	}
+	"affected \(r.Affected)"
+}
+
+func zzTxQuery(tx sqlite.Tx, stmt string, args []sql.Value) string needs c.Foreign {
+	let rows = tx.Query(stmt, args) catch {
+	case err:
+		return zzFail(err)
+	}
+	zzRows(rows)
+}
+
+func zzSave(db sqlite.DB, a int64) string needs c.Foreign {
+	let tx = sqlite.BeginImmediate(db) catch {
+	case err:
+		return "begin " + zzFail(err)
+	}
+	let mut s = "save"
+	tx.Savepoint("p1") catch {
+	case err:
+		s = s + " sp " + zzFail(err)
+	}
+	s = s + " " + zzTxExec(tx, "INSERT INTO v (i) VALUES (?)", []sql.Value{sql.Int{a}})
+	tx.RollbackTo("p1") catch {
+	case err:
+		s = s + " rbt " + zzFail(err)
+	}
+	tx.Release("nope") catch {
+	case err:
+		s = s + " rel " + zzFail(err)
+	}
+	tx.Savepoint("bad name") catch {
+	case err:
+		s = s + " bad " + zzFail(err)
+	}
+	tx.Commit() catch {
+	case err:
+		s = s + " commit " + zzFail(err)
+	}
+	s
+}
+
