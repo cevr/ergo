@@ -64,7 +64,7 @@ let actorLive = 4
 
 // actorParks is whether the actor call name may wait on a scheduled fiber.
 func actorParks(name string) bool {
-	name == "ergo_actor_m_send" || name == "ergo_actor_m_ask" || name == "ergo_actor_m_state" || name == "ergo_actor_m_live" || name == "ergo_actor_m_stop" || name == "ergo_actor_m_drain" || name == "ergo_actor_m_take"
+	name == "ergo_actor_m_send" || name == "ergo_actor_m_ask" || name == "ergo_actor_m_state" || name == "ergo_actor_m_live" || name == "ergo_actor_m_stop" || name == "ergo_actor_m_drain" || name == "ergo_actor_m_take" || actorChangesParks(name)
 }
 
 func actorGet(m mut Machine, c int, k int) V {
@@ -131,6 +131,9 @@ func actorWaitOn(m mut Machine, name string, args []V, ticket int) Result fails 
 	let c = try actorCell(m, args[0], name)
 	let phase = actorN(m, c, actorKPhase)
 	let parked = func(t int) Result { Result{..kindOnly(rParked), Fail: t} }
+	if actorChangesParks(name) {
+		return try actorChangesWaitOn(m, c, args)
+	}
 	if name == "ergo_actor_m_take" {
 		if phase == actorRunning || phase == actorDraining {
 			actorReads(m, c)
@@ -237,6 +240,7 @@ func actorExtern(m mut Machine, name string, args []V) V fails Defect {
 	}
 	if name == "ergo_actor_m_commit" {
 		actorPut(m, c, actorKState, args[1])
+		actorChangesCommit(m, c, args[1])
 		return unit()
 	}
 	if name == "ergo_actor_m_answer" {
@@ -254,6 +258,9 @@ func actorExtern(m mut Machine, name string, args []V) V fails Defect {
 		actorEnd(m, c)
 		actorPut(m, c, actorKRefused, V{..unit(), S: args[1].S})
 		return unit()
+	}
+	if actorChangesOwns(name) {
+		return try actorChangesExtern(m, c, name, args)
 	}
 	Defect{Msg: "nb2 interp: no actor operation " + name}
 }
