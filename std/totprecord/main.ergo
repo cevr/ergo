@@ -1,0 +1,69 @@
+// Scratch: writes std/totp/testdata/go-answers.txt's lines on the Go route.
+
+import io
+import os
+import strings
+import totp
+
+extern go github.com/cevr/ergo/runtime/v1/digest.HotpKeyState func keyState(secret string) ([]byte, []byte)
+extern go github.com/cevr/ergo/runtime/v1/digest.HotpNumber func hotpNumber(inner []byte, outer []byte, counter int64) int
+
+let digits = "0123456789abcdef"
+
+func hexOf(b []byte) string {
+	if b.Len() == 0 {
+		return "-"
+	}
+	let mut out = MakeSlice[byte](0)
+	for c in b {
+		out = out.Append(digits[int(c)/16])
+		out = out.Append(digits[int(c)%16])
+	}
+	out.Text()
+}
+
+func hex64(n int64) string {
+	let mut out = MakeSlice[byte](16)
+	for i in 0..16 {
+		out = out.Append(digits[int((n >> int64(60-4*i)) & 0xf)])
+	}
+	out.Text()
+}
+
+func secretOf(n int) string {
+	let mut b = MakeSlice[byte](n)
+	for i in 0..n {
+		b = b.Append(byte((i*37 + 11) & 0xff))
+	}
+	b.Text()
+}
+
+func record(secret string, counters []int64) fails totp.BadParams needs io.Console {
+	let s = hexOf(strings.Bytes(secret))
+	let inner, outer = keyState(secret)
+	io.Console.Println("k\t\(s)\t\(hexOf(inner))\t\(hexOf(outer))")
+	let p6 = try totp.NewParams(6, 30s, 1)
+	let p7 = try totp.NewParams(7, 30s, 1)
+	let p8 = try totp.NewParams(8, 30s, 1)
+	for c in counters {
+		io.Console.Println("c\t\(s)\t\(hex64(c))\t\(hotpNumber(inner, outer, c))\t\(totp.CodeOf(p6, secret, c))\t\(totp.CodeOf(p7, secret, c))\t\(totp.CodeOf(p8, secret, c))")
+	}
+}
+
+func all() fails totp.BadParams needs io.Console {
+	let rfc = "12345678901234567890"
+	let edges = []int64{0, 1, 2, 255, 256, 2147483647, 2147483648, 4294967295, 4294967296, 1099511627779, 72057594037927936, 9223372036854775807, -9223372036854775807 - 1, -2, -1}
+	let vectors = []int64{0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 37037036, 37037037, 41152263, 66666666, 666666666}
+	try record(rfc, vectors)
+	try record(rfc + rfc + rfc + rfc, edges)
+	for n in []int{0, 1, 10, 16, 20, 32, 55, 56, 63, 64, 65, 128, 129, 200} {
+		try record(secretOf(n), edges)
+	}
+}
+
+func main() fails os.Exit needs io.Console {
+	all() catch {
+	case totp.BadParams as e:
+		return os.Exit{Code: 1, Message: e.Reason}
+	}
+}
