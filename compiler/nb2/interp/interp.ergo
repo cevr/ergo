@@ -915,7 +915,7 @@ func callFrame(m mut Machine, fb mut fiber, fi int, locals []V, pinned Map[int, 
 				// The step budget ran out at this back-edge (a reduction,
 				// as the native code counts it): the fiber stops here.
 				push(&fb.st, frame{fi: fi, ls: ls, pins: pins, pc: pc, mark: mark, em: em, k: thenOf(kFresh)})
-				fb.stopAt = fb.st.top
+				fb.stopAt = fiberStopsAll
 				return kindOnly(rParked)
 			}
 			if pc <= at && givesWay(m, *fb) {
@@ -936,7 +936,7 @@ func callFrame(m mut Machine, fb mut fiber, fi int, locals []V, pinned Map[int, 
 				// The step budget ran out at this back-edge (a reduction,
 				// as the native code counts it): the fiber stops here.
 				push(&fb.st, frame{fi: fi, ls: ls, pins: pins, pc: pc, mark: mark, em: em, k: thenOf(kFresh)})
-				fb.stopAt = fb.st.top
+				fb.stopAt = fiberStopsAll
 				return kindOnly(rParked)
 			}
 			if pc <= at && givesWay(m, *fb) {
