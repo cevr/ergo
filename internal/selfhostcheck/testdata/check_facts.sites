@@ -295,6 +295,7 @@ case examples/npm/cmd/npm
 case examples/npm/npm
 case examples/objstore/cmd/objstore
 case examples/orchestrate/cmd/orchestrate
+case examples/orchestrate/cmd/orchestrate-server
 case examples/orchestrate/server
 case examples/orchestrate/surface
 case examples/pager/cmd/pager
