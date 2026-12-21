@@ -170,7 +170,7 @@ func CompileStmtNode(prog mut Program, ctx mut CompileUnitCtx, fb mut FnBuilder,
 					}
 				case option.None:
 					if fb.SeqFailsType != TypeVoid {
-						compileStmtNoFact(prog, fb, id)
+						compileStmtNoFact(prog, *fb, id)
 						return
 					}
 				}
@@ -199,7 +199,7 @@ func CompileStmtNode(prog mut Program, ctx mut CompileUnitCtx, fb mut FnBuilder,
 				f
 			case option.None:
 				if fb.FailsType != TypeVoid {
-					compileStmtNoFact(prog, fb, id)
+					compileStmtNoFact(prog, *fb, id)
 					return
 				}
 				// No fails row: the value can only be the result.
