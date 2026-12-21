@@ -172,9 +172,12 @@ law AnInterpolatedPartHasNoTextFormExactlyWhereStageZeroSaysSo(pick uint8, impor
 // alike, read by textFormLine: none for a basic type or a type defined
 // over one; S109 "has no text form yet" for data; S109 with its own text
 // for a type parameter; S108 "has no text form" for an operation type, a
-// function type, a type defined over either and an extern handle. The
-// rows are the ones measured on both checkers (bin/ergo check, a
-// two-package module).
+// function type, a type defined over a function type and an extern
+// handle (std's atomic.Int64 is one; stage 0 refuses an extern outside
+// std at its declaration, so the row's extern in lib stands for std's).
+// A type defined over an operation type is refused at its declaration
+// (S108, types.md, Defined types) and is not drawn. The rows are the ones
+// measured on both checkers (bin/ergo check, a two-package module).
 law AnInterpolatedOperationTypeOrTypeParameterGetsStageZerosLine(pick uint8, imported bool) {
 	let yet = "has no text form yet; interpolate one of its fields, or wait for derived text forms"
 	let never = "has no text form; interpolate a value of a basic type or of a type defined over one (grammar.md, Literals 5)"
