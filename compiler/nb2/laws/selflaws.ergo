@@ -1703,7 +1703,7 @@ func selflawsRecordCtor(trimmed load.Program, trimByPath Map[string, int], pb mu
 		if !expr.IsOwn(f) || f.SelfArity > 0 || f.Params.Len() > 0 || f.File < 0 || f.File >= dep.K.Parsed.Len() || dep.K.Parsed[f.File].Failed {
 			continue
 		}
-		if syntax.NameText(dep.K.Parsed[f.File], f.Name) != "New"+t.Name || store.KindOfType(dep.S, f.Sig) != store.KSig {
+		if syntax.NameText(dep.K.Parsed[f.File], f.Name) != selflawsCtorName(t.Name) || store.KindOfType(dep.S, f.Sig) != store.KSig {
 			continue
 		}
 		let ops = store.OperandsOf(dep.S, f.Sig)
@@ -1848,9 +1848,10 @@ func selflawsWrapBuilt(tab mut mir.Table, b selflawsBuilds, outer []int, fnBase 
 // included: a field of an operation type with a builder is no "no
 // generator" (selflawsNoGenerator), and l1, a provider of a lower-case
 // name, is built by newL1, the constructor the Go route names
-// (selflawsCtorName). Kills mutants
-// 'nb2-laws-field-with-a-builder-has-no-generator' and
-// 'nb2-laws-lower-case-provider-constructor-unnamed'.
+// (selflawsCtorName), as the run's provider and as the law's Self input.
+// Kills mutants 'nb2-laws-field-with-a-builder-has-no-generator',
+// 'nb2-laws-lower-case-provider-constructor-unnamed' and
+// 'nb2-laws-lower-case-record-constructor-unnamed'.
 law AProviderThatHoldsARefIsBuiltAsTheGoRouteBuildsIt(k int where 0 <= k && k <= 3) {
 	let mem = fstest.NewMemory()
 	if !MountFixtureStd(mem) {
