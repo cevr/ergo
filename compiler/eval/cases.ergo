@@ -55,6 +55,7 @@ func casesPinKey(fnIdx uint32, i int, j int) string { "pin:\(fnIdx):\(i):\(j)" }
 // the checker's S108 and is not compiled.
 func casesCompilePins(prog mut Program, ctx mut CompileUnitCtx, p syntax.Parsed, f int, fnIdx uint32, ld syntax.LawDecl) {
 	let fm = prog.Fns[int(fnIdx)]
+	casesCompileOver(prog, ctx, f, fnIdx, ld)
 	for i in 0..syntax.Len(ld.Pins) {
 		let elts = syntax.TupleExprOf(p.Tree, syntax.Item(p.Tree, ld.Pins, i)).Elts
 		if syntax.Len(elts) != int(fm.ParamCount) {
@@ -72,6 +73,131 @@ func casesCompilePins(prog mut Program, ctx mut CompileUnitCtx, p syntax.Parsed,
 			prog.Fns[int(vfn)].CodeLen = CurrentPC(*prog) - start
 			prog.Fns[int(vfn)].SlotCount = fb.SlotCount
 			prog.FnByKey[casesPinKey(fnIdx, i, j)] = vfn
+		}
+	}
+}
+
+// casesOverKey is the FnByKey entry of the over law fnIdx's function
+// what: "row:i" returns row i of its table, "table" the table's name and
+// "source" its source text (casesCompileOver).
+func casesOverKey(fnIdx uint32, what string) string { "over:\(fnIdx):\(what)" }
+
+// casesOver is an over law's functions (casesOverKey): one per row of its
+// table, in the table's order, and the two that return the table's name
+// and the source text.
+type casesOver { Rows []uint32, Table uint32, Source uint32 }
+
+// casesCompileOver compiles the over clause of the law fnIdx (types.md,
+// Laws 17) as functions of no parameter kept under casesOverKey: row i is
+// the table, a let of the package, indexed at i, so each case reads the
+// row the package's initialization made; the table's name and the source
+// are string functions. A clause the checker refuses (not one parameter,
+// a table that is not a slice literal let of the package) is not
+// compiled.
+func casesCompileOver(prog mut Program, ctx mut CompileUnitCtx, f int, fnIdx uint32, ld syntax.LawDecl) {
+	let fm = prog.Fns[int(fnIdx)]
+	if ld.Over < 0 || fm.ParamCount != uint32(1) {
+		return
+	}
+	match dense.Unpack(ld.Table) {
+	case option.Some{Value: tb}:
+		let rows = casesOverRows(*ctx, f, tb)
+		if rows <= 0 || !option.IsSome(dense.Unpack(ld.Source)) {
+			return
+		}
+		let src = option.GetOr(dense.Unpack(ld.Source), tb)
+		let p = parsedAt(ctx, uint32(f))
+		for i in 0..rows {
+			let (vfn, start, fb0) = casesOverBegin(prog, ctx, f, fm, tb, prog.ParamTypes[int(fm.ParamStart)])
+			let mut fb = fb0
+			let xt = ResolveExprType(prog, ctx, &fb, tb, TypeVoid)
+			CompileExprNode(prog, ctx, &fb, tb, xt, false)
+			EmitOp(prog, OpConst, uint8(0), AddConst(prog, MakeIntVal(prog.Types, TypeInt, uint64(i))), uint32(0), uint32(0), uint32(f), tb)
+			EmitOp(prog, OpGetIndex, uint8(0), uint32(0), uint32(0), uint32(0), uint32(f), tb)
+			prog.FnByKey[casesOverKey(fnIdx, "row:\(i)")] = casesOverEnd(prog, f, vfn, start, fb, tb)
+		}
+		let (tfn, tstart, tfb) = casesOverBegin(prog, ctx, f, fm, tb, TypeString)
+		EmitOp(prog, OpConst, uint8(0), AddConst(prog, AllocStrVal(&prog.Arena, TypeString, syntax.NodeText(p, tb))), uint32(0), uint32(0), uint32(f), tb)
+		prog.FnByKey[casesOverKey(fnIdx, "table")] = casesOverEnd(prog, f, tfn, tstart, tfb, tb)
+		let (sfn, sstart, sfb0) = casesOverBegin(prog, ctx, f, fm, src, TypeString)
+		let mut sfb = sfb0
+		CompileExprNode(prog, ctx, &sfb, src, TypeString, true)
+		prog.FnByKey[casesOverKey(fnIdx, "source")] = casesOverEnd(prog, f, sfn, sstart, sfb, src)
+	case option.None:
+	}
+}
+
+// casesOverRows is the row count of the table tb names in file f: the
+// element count of the slice literal its let is, -1 when tb names no
+// such let of the package.
+func casesOverRows(ctx CompileUnitCtx, f int, tb dense.ID[syntax.Node]) int {
+	match bind.ResolutionOf(ctx.K.U, ctx.K.Ps, bind.PNodeOf(ctx.K.Ps, f, tb)) {
+	case bind.Declared as d:
+		for lf, lp in ctx.K.Parsed {
+			if lp.Failed {
+				continue
+			}
+			for decl in syntax.TopDecls(lp) {
+				if syntax.KindOf(lp.Tree, decl) != syntax.KVarDecl {
+					continue
+				}
+				let spec = syntax.VarDeclOf(lp.Tree, decl).Spec
+				if syntax.KindOf(lp.Tree, spec) != syntax.KVarSpec {
+					continue
+				}
+				let vs = syntax.VarSpecOf(lp.Tree, spec)
+				if syntax.Len(vs.Names) != 1 || bind.PNodeOf(ctx.K.Ps, lf, syntax.Item(lp.Tree, vs.Names, 0)) != d.At {
+					continue
+				}
+				match dense.Unpack(vs.Value) {
+				case option.Some{Value: v}:
+					if syntax.KindOf(lp.Tree, v) == syntax.KCompositeLit {
+						return syntax.Len(syntax.CompositeLitOf(lp.Tree, v).Elts)
+					}
+				case option.None:
+				}
+				return -1
+			}
+		}
+		-1
+	case _:
+		-1
+	}
+}
+
+// casesOverBegin starts a function of no parameter of file f returning
+// rt, its site the node at: its index, its first pc and its builder.
+func casesOverBegin(prog mut Program, ctx mut CompileUnitCtx, f int, fm FnMeta, at dense.ID[syntax.Node], rt uint32) (uint32, uint32, FnBuilder) {
+	let vfn = uint32(prog.Fns.Len())
+	let start = CurrentPC(*prog)
+	prog.Fns = prog.Fns.Append(FnMeta{..fm, Kind: FnKindInit, TypeIdx: TypeVoid, ParamCount: uint32(0), ParamStart: uint32(0), CapCount: uint32(0), SlotCount: uint32(0), CodeStart: start, CodeLen: uint32(0), FailsType: TypeVoid, ReturnType: rt, Node: uint32(dense.Index(at)), IsEqLaw: false, HasGuard: false, HasParams: false})
+	(vfn, start, newBuilder(ctx.PkgIdx, uint32(f), vfn, TypeVoid, rt, []string{}, []uint32{}, false))
+}
+
+// casesOverEnd returns the value on top and closes the function vfn
+// casesOverBegin started: vfn.
+func casesOverEnd(prog mut Program, f int, vfn uint32, start uint32, fb FnBuilder, at dense.ID[syntax.Node]) uint32 {
+	EmitOp(prog, OpReturnVal, uint8(0), uint32(0), uint32(0), uint32(0), uint32(f), at)
+	prog.Fns[int(vfn)].CodeLen = CurrentPC(*prog) - start
+	prog.Fns[int(vfn)].SlotCount = fb.SlotCount
+	vfn
+}
+
+// casesOverFns is the over law fnIdx's functions, none for a law with no
+// compiled over clause.
+func casesOverFns(prog Program, fnIdx uint32) option.Option[casesOver] {
+	let t = prog.FnByKey.Get(casesOverKey(fnIdx, "table"))
+	let s = prog.FnByKey.Get(casesOverKey(fnIdx, "source"))
+	if !option.IsSome(t) || !option.IsSome(s) {
+		return option.None
+	}
+	let mut rows = []uint32{}
+	for {
+		match prog.FnByKey.Get(casesOverKey(fnIdx, "row:\(rows.Len())")) {
+		case option.Some{Value: r}:
+			rows = rows.Append(r)
+		case option.None:
+			return option.Some{Value: casesOver{Rows: rows, Table: option.GetOr(t, uint32(0)), Source: option.GetOr(s, uint32(0))}}
 		}
 	}
 }

@@ -587,6 +587,56 @@ func law_runnerLicenceWordsReport() string {
 	strings.Join(problems, "\n")
 }
 
+// law_runnerOver runs the over law fnIdx (types.md, Laws 17): every row
+// of its table ov, in the table's order, each a case of its own after the
+// package's initialization, none drawn and no shrinking; the case count
+// is the row count, whatever the run's case limit. The first row that
+// refutes is the verdict, "row i of N of TABLE" with its value; a run
+// whose rows all hold is "vectors: all N rows, SOURCE", never "proved".
+func law_runnerOver(prog mut Program, out0 LawVerdict, fm FnMeta, fnIdx uint32, cfg LawRunConfig, ov casesOver, isLaw bool, paramNames []string, paramTypes []uint32) LawVerdict {
+	let mut out = LawVerdict{..out0, Form: CaseFormVectors, Evidence: "vectors", TotalCases: uint32(ov.Rows.Len()), OverTable: law_runnerOverText(prog, ov.Table, cfg.Budget), OverSource: law_runnerOverText(prog, ov.Source, cfg.Budget)}
+	let mut steps = uint64(0)
+	let caseMark = MarkValArena(prog.Arena)
+	for i, rf in ov.Rows {
+		RewindValArena(&prog.Arena, caseMark)
+		let (vm, pass, esc, bf, reason, msg, site, initFault, vals) = runSingleLawCase(prog, fm, fnIdx, cfg.Budget, []Val{}, []uint32{rf}, isLaw, false)
+		steps = steps + vm.StepsUsed
+		out.CasesRun = out.CasesRun + uint32(1)
+		if isLaw && (!pass || claimReached(*prog, fm, vm)) {
+			out.CasesReached = out.CasesReached + uint32(1)
+		}
+		if pass {
+			continue
+		}
+		out.Status = if isLaw && bf { StatusRefuted } else { caseStatusFromVM(vm.Ctl) }
+		out.Evidence = ""
+		out.CaseIdx = uint32(i + 1)
+		out.Reason = reason
+		out.Message = msg
+		out.Site = site
+		out.Escaped = esc
+		out.InitFault = initFault
+		out.BodyFalse = bf
+		out.Arguments = formatLawArguments(*prog, paramNames, paramTypes, vals)
+		out.Steps = steps
+		let (line, _) = FormatVerdictLine(out, cfg.Source)
+		out.VerdictLine = line
+		return out
+	}
+	out.Steps = steps
+	let (line, _) = FormatVerdictLine(out, cfg.Source)
+	out.VerdictLine = line
+	out
+}
+
+// law_runnerOverText is the string the function fn of no parameter
+// returns (an over law's table name or source, casesCompileOver).
+func law_runnerOverText(prog mut Program, fn uint32, budget Budget) string {
+	let mut vm = NewVM(*prog, budget)
+	let v = ExecuteFunction(prog, &vm, fn, []Val{})
+	ReadStr(prog.Arena, v)
+}
+
 // RunPropertyTarget executes one test or law function under deterministic case planning, shrinking, and verdict reporting.
 func RunPropertyTarget(prog mut Program, wt WitnessTable, refTab RefinementTable, fnIdx uint32, cfg LawRunConfig) LawVerdict {
 	let fm = prog.Fns[int(fnIdx)]
@@ -643,6 +693,8 @@ func RunPropertyTarget(prog mut Program, wt WitnessTable, refTab RefinementTable
 		Pins:            uint32(0),
 		PinIdx:          uint32(0),
 		Paste:           "",
+		OverTable:       "",
+		OverSource:      "",
 	}
 	if isRewrite {
 		// The licence run has its own budget: cfg.Budget is what the package's
@@ -678,6 +730,12 @@ func RunPropertyTarget(prog mut Program, wt WitnessTable, refTab RefinementTable
 				hasWhere[pIdx] = true
 			}
 		}
+	}
+	// An over law's plan is its table: every row, in order, none drawn.
+	match casesOverFns(*prog, fnIdx) {
+	case option.Some{Value: ov}:
+		return law_runnerOver(prog, out, fm, fnIdx, cfg, ov, isLaw, paramNames, paramTypes)
+	case option.None:
 	}
 	let plan0 = MakeLawPlan(*prog, refTab, paramNames, paramTypes, hasWhere, cfg.CaseLimit, cfg.Bound)
 	let plan = if hasLawMeta && wt.LawHasWhere[int(lidx)] { law_runnerBoundWheres(plan0, wt, lidx) } else { plan0 }
@@ -1352,6 +1410,32 @@ law PinsRunFirst(kk uint8, badAt uint8, mode uint8, seed uint64) {
 		return strings.HasPrefix(line, "FAIL law L (case ")
 	}
 	line == (if listed { "ok law L (proved: all 4 cases\(count))" } else { "ok law L (100 cases\(count))" })
+}
+
+// OverRunsEveryRow: an over law (types.md, Laws 17) of a drawn table of 1
+// to 300 rows runs every row, in order, and no drawn case: with no bad
+// row it is "ok law L (vectors: all N rows, SOURCE)" (or "1 row") whatever
+// the run's case limit; with a bad row at a drawn index it is refuted
+// there, "row i of N of rows" with that row's value, also past row 100.
+// Mutants: eval-over-stops-at-the-case-limit,
+// eval-over-evidence-reads-proved, eval-over-refuting-row-not-named.
+law OverRunsEveryRow(nn uint16, badAt uint16, seed uint64) {
+	let n = int(nn%300) + 1
+	let bad = int(badAt) % (n + 1)
+	let mut rows = []string{}
+	for i in 1..n+1 {
+		rows = rows.Append(if i == bad { "Pt{X: -\(i), Tag: \"bad\"}" } else { "Pt{X: \(i), Tag: \"r\"}" })
+	}
+	let src = "type Pt { X int, Tag string }\n\nlet rows = []Pt{\n\t" + strings.Join(rows, ",\n\t") + ",\n}\n\nlaw L(v Pt) over rows source \"RFC 9 §2\" {\n\tv.X > 0\n}\n"
+	let vs = law_runnerVerdictsOf(src, seed)
+	if vs.Len() != 1 {
+		return false
+	}
+	let v = vs[0]
+	if bad > 0 {
+		return v.Status == StatusRefuted && v.Arguments.Len() == 1 && strings.Contains(v.Arguments[0].Value, "-\(bad)") && strings.HasPrefix(v.VerdictLine, "FAIL law L (row \(bad) of \(n) of rows: v = ")
+	}
+	v.Status == StatusPassed && v.CasesRun == uint32(n) && v.VerdictLine == "ok law L (vectors: "+(if n == 1 { "1 row" } else { "all \(n) rows" })+", RFC 9 §2)"
 }
 
 // PastedLinePinsTheCase: the line "pin (…)," a refuted drawn case prints,
