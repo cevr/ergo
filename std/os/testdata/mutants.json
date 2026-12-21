@@ -142,11 +142,11 @@
       "to": "\t\t\treturn \"\"\n",
       "rule": "os.TestSource is the source the runner named for the run (--source), on both routes (law TestSourceIsTheRunsSource).",
       "killers": [
-        "std/os:law:osSourceCheck.TestSourceIsTheRunsSource under osOnSource"
+        "std/os:law:osSourceCheck.TestSourceIsTheRunsSource"
       ],
       "anchor": {
         "tests": [
-          "std/os:law:osSourceCheck.TestSourceIsTheRunsSource under osOnSource"
+          "std/os:law:osSourceCheck.TestSourceIsTheRunsSource"
         ]
       }
     }

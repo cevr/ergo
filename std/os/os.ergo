@@ -87,7 +87,7 @@ let osOnSource = context needs TestAmbient {
 
 // osRunnerFolder is the runner's folder, the one a relative source is
 // read from ("" when the host has none).
-func osRunnerFolder() string {
+func osRunnerFolder() string needs TestAmbient {
 	let (dir, e) = rawGetwd()
 	if e != 0 {
 		return ""
