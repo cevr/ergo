@@ -1,0 +1,31 @@
+import io
+import strconv
+import task
+
+extern go github.com/cevr/ergo/runtime/v1.MachineTimerNotPositiveAt func notPositive(now duration, wait duration)
+
+type unfailing {}
+
+func defectText(f own func()) string {
+	let t = task.Go(func() int fails unfailing defects {
+		f()
+		0
+	})
+	match task.ExitOf(t) {
+	case task.Defected as d:
+		d.Reason
+	case _:
+		"NO DEFECT"
+	}
+}
+
+func main() needs io.Console {
+	let nows = []int64{0, 1, 999, 1000, 1500, 1000000, 1000001, 999999999, 1000000000, 10000000000, 60000000000, 3661000000001, 9223372036854775807, -1500000000}
+	let waits = []int64{0, -1, -999, -1000, -1500, -1000000, -1234567, -999999999, -1000000000, -60000000000, -90000000000, -3600000000000, -3661000000001, -86400000000000, -9223372036854775807, -9223372036854775807 - 1}
+	for n in nows {
+		for w in waits {
+			let text = defectText(func() { notPositive(duration(n), duration(w)) })
+			io.Console.Println(strconv.FormatInt(n, 10) + "\t" + strconv.FormatInt(w, 10) + "\t" + text)
+		}
+	}
+}

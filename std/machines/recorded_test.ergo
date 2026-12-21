@@ -1,0 +1,57 @@
+// Go's answers for a timer that is not positive, recorded once while Go
+// lived (testdata/go-answers.txt; its first line names the Go version) by
+// the scratch program of unit
+// STD-MACHINES-HOLDS-A-RECORDED-CORPUS-OF-GOS-ANSWERS r1, whose text is in
+// that unit's round request. The inputs are an authored list: every pair
+// of 14 readings and 16 waits, at the edges of each unit of a duration's
+// text and at the ends of its range.
+
+import option
+import strings
+
+// recordedAnswers is the recorded file; its comment lines name its fields.
+let recordedAnswers = embedded[string]("testdata/go-answers.txt")
+
+// recordedNanos is the duration of s, its nanoseconds in decimal. It
+// counts down from zero, so the smallest duration is read too.
+func recordedNanos(s string) duration {
+	let neg = s[0] == '-'
+	let mut v = int64(0)
+	for i in (if neg { 1 } else { 0 })..s.Len() {
+		v = v*int64(10) - int64(s[i]-'0')
+	}
+	duration(if neg { v } else { -v })
+}
+
+// recordedLineHolds: notPositiveBody ends its task in the defect Go
+// raised for the line's reading and wait: Go's text after the "panic: "
+// a native crash prints.
+func recordedLineHolds(line string) bool {
+	let f = strings.Split(line, "\t")
+	if f.Len() != 3 {
+		return false
+	}
+	let now = recordedNanos(f[0])
+	let wait = recordedNanos(f[1])
+	match defectText(func() defects { notPositiveBody(now, wait) }) {
+	case option.Some[string] as body:
+		body.Value == "panic: "+f[2]
+	case option.None:
+		false
+	}
+}
+
+// AgreesWithRecordedGo: notPositiveBody raises the defect Go's
+// MachineTimerNotPositiveAt raised, on every recorded reading and wait.
+law AgreesWithRecordedGo() {
+	let mut seen = 0
+	for line in strings.Split(recordedAnswers, "\n") {
+		if line.Len() == 0 || line[0] == '#' {
+			continue
+		}
+		assert recordedLineHolds(line)
+		seen = seen + 1
+	}
+	assert seen > 0
+	true
+}
