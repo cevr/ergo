@@ -1,0 +1,4 @@
+# go1.27.4
+# Go's answers for std/http, recorded once while Go lived, by the scratch program of unit STD-HTTP-HOLDS-A-RECORDED-CORPUS-OF-GOS-ANSWERS r1. Fields are tab separated; a hex field is hex bytes, '-' is empty.
+# p RAW OUTCOME TEXT: url.PathUnescape(RAW) is TEXT (ok), or refused RAW, given back as TEXT (bad). RAW and TEXT are hex.
+# s CODE MODE PARTS STATUS HEADERS BODY SECOND: net/http's server answers a GET over a pipe network with CODE and PARTS (hex, comma separated, '.' is none), as one buffer (bytes) or a write each (stream); a raw client reads STATUS, HEADERS (sorted, ' | ' between two, Date left out) and BODY (hex), and the handler's second answer is SECOND.

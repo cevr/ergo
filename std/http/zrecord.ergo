@@ -1,0 +1,154 @@
+// SCRATCH, not committed: records Go's answers for std/http/testdata/go-answers.txt.
+
+import net
+import nettest
+import strconv
+import strings
+import sync
+import task
+import time
+
+func zrecordHex(s string) string {
+	if s == "" {
+		return "-"
+	}
+	let mut out = strings.NewBuilder()
+	for i in 0..s.Len() {
+		out.WriteString(hexDigit(int(s[i])/16) + hexDigit(int(s[i])%16))
+	}
+	out.String()
+}
+
+func zrecordParts(parts []string) string {
+	if parts.Len() == 0 {
+		return "."
+	}
+	let mut hex = []string{}
+	for p in parts {
+		hex = hex.Append(zrecordHex(p))
+	}
+	strings.Join(hex, ",")
+}
+
+// zrecordPaths is the authored list of raw paths.
+func zrecordPaths() []string {
+	let mut lower = ""
+	let mut upper = ""
+	for v in 0..256 {
+		let two = hexDigit(v/16) + hexDigit(v%16)
+		lower = lower + "%" + two
+		upper = upper + "%" + strings.ToUpper(two)
+	}
+	let mut raw = MakeSlice[byte](0)
+	for v in 0..256 {
+		if v != 37 {
+			raw = raw.Append(byte(v))
+		}
+	}
+	let mut paths = []string{
+		"", "/", "plain", "/a/b.txt", "a+b", "a+%2541", "+%2B+", "a b", "%20", "/a%2Fb/%2f",
+		"%25", "%2525", "%00", "%e2%82%ac", "%E2%82%AC", "€/é", "%ff%FE", "/x%3Fq=1?y=%20",
+		"%", "a%", "%4", "a%4", "%%", "%%41", "%4%31", "%zz", "%zz/tail", "/ok%41/%", "/ok%41/%2", "/ok%41/%2x",
+		"%u0041", "%+1", "%-1", "% 41", "%4 ", "%é", "%4é", "€%", "%0x41",
+		lower, upper, raw.Text(), raw.Text() + "%4",
+	}
+	// Each edge of the three digit ranges, and the byte on its other side,
+	// as the first and as the second digit.
+	for d in []string{"/", "0", "9", ":", "@", "A", "F", "G", "`", "a", "f", "g"} {
+		paths = paths.Append("%" + d + "1").Append("%1" + d)
+	}
+	paths
+}
+
+type zrecordCase { code int, stream bool, parts []string }
+
+// zrecordCases is the authored list of answers.
+func zrecordCases() []zrecordCase {
+	let mut all = MakeSlice[byte](0)
+	for v in 0..256 {
+		all = all.Append(byte(v))
+	}
+	let mut many = []string{}
+	for i in 0..64 {
+		many = many.Append(strconv.Itoa(i) + ";")
+	}
+	let bodies = [][]string{
+		[]string{},
+		[]string{""},
+		[]string{"", "a", ""},
+		[]string{"a", "", "b"},
+		[]string{strings.Repeat("f", 15), strings.Repeat("g", 16), strings.Repeat("h", 17)},
+		[]string{strings.Repeat("x", 255), strings.Repeat("y", 256), strings.Repeat("z", 257)},
+		[]string{strings.Repeat("0123456789abcdef", 128)},
+		[]string{"0\r\n\r\n", "5\r\nhello\r\n", "\r\n"},
+		[]string{all.Text()},
+		[]string{"café", "€"},
+		many,
+	}
+	let mut cases = []zrecordCase{}
+	for stream in []bool{false, true} {
+		for code in []int{200, 201, 202, 400, 401, 403, 404, 409, 410, 500, 501, 502, 503, 504} {
+			cases = cases.Append(zrecordCase{code: code, stream: stream, parts: []string{"hello, ", "world"}})
+		}
+		for parts in bodies {
+			cases = cases.Append(zrecordCase{code: 200, stream: stream, parts: parts})
+		}
+	}
+	cases
+}
+
+// zrecordServe is what a raw client reads from the Go binding's Serve.
+func zrecordServe(c zrecordCase) string {
+	with context { time.Scheduler: time.NewManual(0) } {
+		let limits = loopbackLimits()
+		let pipe = nettest.NewPipe()
+		let listener = nettest.Listen(pipe, "127.0.0.1:0") catch {
+		case net.ListenFailed:
+			return "listen failed"
+		}
+		let probe = sync.NewRef[string]("")
+		let server = task.Go() {
+			Serve(listener, limits, func(r Request) Response fails Started needs Streaming {
+				try nativeServeAnswer(r, c.code, c.parts, c.stream, probe)
+			}) catch {
+			case InvalidLimits:
+			}
+		}
+		let addr = listener.Addr()
+		let conn = nettest.Dial(pipe, addr) catch {
+		case net.DialFailed:
+			server.Stop()
+			return "dial failed"
+		}
+		if !nativeServeSend(conn, nativeServeRequest(addr)) {
+			server.Stop()
+			return "send failed"
+		}
+		let answer = readResponse(conn, limits, "GET") catch {
+		case SendFailed as f:
+			server.Stop()
+			return "failed: " + f.Reason
+		}
+		server.Stop()
+		let fields = strings.TrimPrefix(fieldsText(nativeServeVisible(answer.Header)), "\n")
+		strconv.Itoa(answer.Status) + "\t" + strings.ReplaceAll(fields, "\n", " | ") + "\t" + zrecordHex(answer.Body) + "\t" + probe.Get()
+	}
+}
+
+// ZrecordGoAnswers is every line of the corpus.
+func ZrecordGoAnswers() string {
+	let mut out = ""
+	for raw in zrecordPaths() {
+		let answer = DecodePath(raw) catch {
+		case BadEscape as e:
+			"bad\t" + zrecordHex(e.Raw)
+		}
+		let line = if strings.HasPrefix(answer, "bad\t") { answer } else { "ok\t" + zrecordHex(answer) }
+		out = out + "p\t" + zrecordHex(raw) + "\t" + line + "\n"
+	}
+	for c in zrecordCases() {
+		let mode = if c.stream { "stream" } else { "bytes" }
+		out = out + "s\t" + strconv.Itoa(c.code) + "\t" + mode + "\t" + zrecordParts(c.parts) + "\t" + zrecordServe(c) + "\n"
+	}
+	strings.TrimSuffix(out, "\n")
+}
