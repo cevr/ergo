@@ -1,0 +1,38 @@
+import io
+
+type Broke { Why string }
+
+type Box {
+	// law-exempt: a probe.
+	Get(n int) int fails Broke,
+}
+
+type plus { by int } implements Box
+
+func Get(p plus, n int) int fails Broke { n + p.by }
+
+func around[T, E, R](body func() T fails E needs R | Box) T fails E needs R | Box {
+	with context { Box: plus{by: 10} } {
+		try body()
+	}
+}
+
+func inner() int fails Broke needs Box { try Box.Get(1) }
+
+func used() int fails Broke needs Box {
+	try around() {
+		try inner()
+	}
+}
+
+func answer() int {
+	with context { Box: plus{by: 1} } {
+		used() catch { case Broke: -1 }
+	}
+}
+
+law InnerBoxAnswers() { answer() == 11 }
+
+func main() needs io.Console {
+	io.Console.Println("answer \(answer())")
+}

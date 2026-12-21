@@ -1,0 +1,34 @@
+import github.com/cevr/ergo/modules/sqlite/native/sqlite
+import io
+import sql
+
+func text(f sql.Failure) string {
+	match f {
+	case sql.Unique as u: "unique " + u.Constraint
+	case sql.Serialization as s: "ser " + s.Message
+	case sql.Deadlock as d: "dead " + d.Message
+	case sql.Timeout as t: "timeout " + t.Message
+	case sql.NoRows as n: "norows " + n.Statement
+	case sql.Closed as c: "closed " + c.Message
+	case sql.Other as o: "other " + o.Code + " | " + o.Message
+	}
+}
+
+func make() fails sql.Unique | sql.Serialization | sql.Deadlock | sql.Timeout | sql.Closed | sql.Other needs sql.DB {
+	let _ = try sql.DB.Exec("CREATE TABLE a (id INTEGER PRIMARY KEY)", []sql.Value{})
+}
+
+func run() string needs sql.DB {
+	let c = sql.DB.Begin() catch { case f: return text(f) }
+	make() catch { case f: return text(f) }
+	c.Commit() catch { case f: return text(f) }
+	"ok"
+}
+
+func main() needs io.Console | c.Foreign {
+	let db = sqlite.OpenMemory() catch { case sql.Unique | sql.Serialization | sql.Deadlock | sql.Timeout | sql.Closed | sql.Other: return }
+	with context { sql.DB: db } {
+		io.Console.Println(run())
+	}
+	db.CloseQuietly()
+}

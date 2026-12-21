@@ -1,0 +1,26 @@
+import github.com/cevr/ergo/modules/sqlite/sqlite
+import github.com/cevr/ergo/modules/sqlmap/migrate
+import io
+import sql
+
+func run() string needs sql.DB {
+	migrate.Up([]migrate.Step{migrate.Step{Name: "001", Stmts: []string{"CREATE TABLE b (id INTEGER PRIMARY KEY)"}}}) catch {
+	case migrate.Edited as e: return "edited " + e.Name
+	case migrate.Ahead as a: return "ahead " + a.Name
+	case sql.Unique as u: return "unique " + u.Constraint
+	case sql.Serialization as s: return "ser " + s.Message
+	case sql.Deadlock as d: return "dead " + d.Message
+	case sql.Timeout as t: return "timeout " + t.Message
+	case sql.Closed as c: return "closed " + c.Message
+	case sql.Other as o: return "other " + o.Code + " | " + o.Message
+	}
+	"up ok"
+}
+
+func main() needs io.Console | go.Foreign {
+	let db = sqlite.OpenMemory() catch { case sql.Unique | sql.Serialization | sql.Deadlock | sql.Timeout | sql.Closed | sql.Other: return }
+	with context { sql.DB: db } {
+		io.Console.Println(run())
+	}
+	db.CloseQuietly()
+}
