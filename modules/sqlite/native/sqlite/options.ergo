@@ -1,0 +1,67 @@
+import slices
+import strconv
+import strings
+
+// Options configures SQLite connection pragmas for OpenWith.
+type Options {
+	BusyTimeoutMs int,
+	WAL           bool,
+	ForeignKeys   bool,
+	Synchronous   string,
+}
+
+// DefaultOptions returns the recommended concurrency and integrity settings:
+// WAL journal mode on file databases, 5000 ms busy_timeout, foreign_keys=ON,
+// and synchronous=NORMAL.
+func DefaultOptions() Options {
+	Options{
+		BusyTimeoutMs: 5000,
+		WAL:           true,
+		ForeignKeys:   true,
+		Synchronous:   "NORMAL",
+	}
+}
+
+// IsMemoryPath reports whether path opens an in-memory SQLite database.
+func IsMemoryPath(path string) bool {
+	path == ":memory:" || strings.Contains(path, "mode=memory")
+}
+
+// Pragmas are the statements Open runs on a new connection to path, in
+// order: busy_timeout before journal_mode(WAL), so the switch to WAL waits
+// for a lock as any later statement does; WAL only on a file database;
+// then foreign_keys and synchronous. (The Go provider's BuildDSN writes the
+// same pragmas, in the same order, as _pragma parameters of its DSN.)
+func Pragmas(path string, opts Options) []string {
+	let mut out = []string{}
+	if opts.BusyTimeoutMs > 0 {
+		out = out.Append("PRAGMA busy_timeout = " + strconv.Itoa(opts.BusyTimeoutMs))
+	}
+	if opts.WAL && !IsMemoryPath(path) {
+		out = out.Append("PRAGMA journal_mode = WAL")
+	}
+	if opts.ForeignKeys {
+		out = out.Append("PRAGMA foreign_keys = 1")
+	}
+	if opts.Synchronous != "" {
+		out = out.Append("PRAGMA synchronous = " + opts.Synchronous)
+	}
+	out
+}
+
+// DefaultFilePragmasHaveConcurrency: a file database opened with
+// DefaultOptions sets busy_timeout before journal_mode(WAL), and turns on
+// foreign_keys and synchronous(NORMAL).
+law DefaultFilePragmasHaveConcurrency(name string) {
+	let p = Pragmas("/tmp/"+name+".db", DefaultOptions())
+	let busyAt = slices.Index(p, "PRAGMA busy_timeout = 5000")
+	let walAt = slices.Index(p, "PRAGMA journal_mode = WAL")
+	busyAt >= 0 && walAt > busyAt && slices.Contains(p, "PRAGMA foreign_keys = 1") && slices.Contains(p, "PRAGMA synchronous = NORMAL")
+}
+
+// MemoryPragmasOmitWAL: an in-memory database keeps busy_timeout,
+// foreign_keys and synchronous(NORMAL) but never asks for WAL.
+law MemoryPragmasOmitWAL() {
+	let p = Pragmas(":memory:", DefaultOptions())
+	!slices.Contains(p, "PRAGMA journal_mode = WAL") && slices.Contains(p, "PRAGMA busy_timeout = 5000") && slices.Contains(p, "PRAGMA foreign_keys = 1") && slices.Contains(p, "PRAGMA synchronous = NORMAL")
+}
