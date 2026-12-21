@@ -301,33 +301,39 @@ func nativeOnlyImports(srcs []nativeOnlySource) []string {
 }
 
 // NativeOnlyMentioned reports that NativeOnlyWalk may leave out a package
-// below dir: a source of dir's module, of a module below dir, or of an
-// Ergo module that they name and require says "extern c". It reads text
-// and parses no source, so a walk of a tree that says it nowhere pays no
-// discovery to learn that it leaves nothing out.
+// below dir: by their text alone, one says "extern c", or names the import
+// path of a package that does, directly or through others, in the module
+// that holds dir, in one below it, or in an Ergo module these name and
+// require. An import writes its path, so no package the walk leaves out is
+// missed. No source is parsed: a walk that leaves nothing out does not pay
+// a second discovery to learn it.
 func NativeOnlyMentioned(dir string) bool {
 	abs, err := filepath.Abs(dir)
 	if err != nil {
 		return false
 	}
+	type folder struct {
+		dir, text string
+		native    bool
+	}
+	var folders []*folder
+	byDir := map[string]*folder{}
+	modules := map[string]string{} // the import path of each module, by its root
 	var programs []*loader
 	program := func(root string) string {
 		l := newLoader(hostFS{}, gobind.Platform{}, root, moduleCache())
 		if found, err := l.findModule(root); err != nil || !found {
 			return root
 		}
-		if l.goMod != nil && !slices.ContainsFunc(programs, func(o *loader) bool { return o.root == l.root }) {
-			programs = append(programs, l)
+		if modules[l.root] == "" {
+			modules[l.root] = l.module
+			if l.goMod != nil {
+				programs = append(programs, l)
+			}
 		}
 		return l.root
 	}
-	var texts []string
-	scanned := map[string]bool{}
-	// scan reads the sources below root and reports one that says extern
-	// c; with own, a module it meets is a program of the walk.
-	scan := func(root string, own bool) bool {
-		scanned[root] = true
-		found := false
+	scan := func(root string, own bool) {
 		_ = filepath.WalkDir(root, func(p string, e fs.DirEntry, err error) error {
 			if err != nil {
 				return nil
@@ -338,42 +344,70 @@ func NativeOnlyMentioned(dir string) bool {
 				}
 				return nil
 			}
+			at := filepath.Dir(p)
 			if own && e.Name() == ModFile {
-				program(filepath.Dir(p))
+				program(at)
 			}
-			if e.Type().IsRegular() && filepath.Ext(p) == ".ergo" {
-				if data, err := os.ReadFile(p); err == nil {
-					text := string(data)
-					if strings.Contains(text, "extern c") {
-						found = true
-						return filepath.SkipAll
-					}
-					texts = append(texts, text)
-				}
+			if !e.Type().IsRegular() || filepath.Ext(p) != ".ergo" {
+				return nil
 			}
+			data, err := os.ReadFile(p)
+			if err != nil {
+				return nil
+			}
+			f := byDir[at]
+			if f == nil {
+				f = &folder{dir: at}
+				byDir[at], folders = f, append(folders, f)
+			}
+			f.text += string(data)
+			f.native = f.native || strings.Contains(string(data), "extern c")
 			return nil
 		})
-		return found
 	}
-	if scan(program(abs), true) {
-		return true
+	names := func(text string) bool {
+		return slices.ContainsFunc(folders, func(f *folder) bool { return strings.Contains(f.text, text) })
 	}
+	scan(program(abs), true)
 	for changed := true; changed; {
 		changed = false
 		for _, l := range programs {
 			for _, r := range l.goMod.require {
-				if !slices.ContainsFunc(texts, func(t string) bool { return strings.Contains(t, r.path) }) {
+				if !names(r.path) {
 					continue
 				}
-				dir := l.nativeOnlyModuleDir(r)
-				if dir == "" || scanned[dir] {
-					continue
-				}
-				changed = true
-				if scan(dir, false) {
-					return true
+				if root := l.nativeOnlyModuleDir(r); root != "" && modules[root] == "" {
+					modules[root], changed = r.path, true
+					scan(root, false)
 				}
 			}
+		}
+	}
+	below := func(dir, root string) bool {
+		return dir == root || strings.HasPrefix(dir, strings.TrimSuffix(root, string(filepath.Separator))+string(filepath.Separator))
+	}
+	// Name each native folder once: those whose text holds the name join.
+	for i := slices.IndexFunc(folders, func(f *folder) bool { return f.native }); i >= 0; i = slices.IndexFunc(folders, func(f *folder) bool { return f.native }) {
+		n := folders[i]
+		if below(n.dir, abs) {
+			return true
+		}
+		folders = slices.Delete(folders, i, i+1)
+		root := ""
+		for r := range modules {
+			if below(n.dir, r) && len(r) > len(root) {
+				root = r
+			}
+		}
+		if root == "" {
+			continue
+		}
+		path := modules[root]
+		if rel, err := filepath.Rel(root, n.dir); err == nil && rel != "." {
+			path += "/" + filepath.ToSlash(rel)
+		}
+		for _, f := range folders {
+			f.native = f.native || strings.Contains(f.text, path)
 		}
 	}
 	return false
