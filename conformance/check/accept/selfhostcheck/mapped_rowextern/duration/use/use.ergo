@@ -1,0 +1,4 @@
+import ../data/wait.txt
+
+// Wait is the asset's duration.
+func Wait() string { wait.Text() }

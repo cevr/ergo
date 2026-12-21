@@ -1,3 +1,4 @@
+import compiler/check/load
 import compiler/lawcache
 import compiler/syntax
 import content
@@ -194,6 +195,10 @@ type FileAssetRequest {
 	MapperPkg       string,
 	MapperFunc      string,
 	Graph           PackageGraph,
+	// Rows are std's native.externs rows the evaluator runs
+	// (load.StdExternRows): the purity walk walks the body of each one the
+	// mapper reaches.
+	Rows            Map[string, load.ExternBody],
 	Cache           lawcache.Store,
 	UseCache        bool,
 	BuildID         string,
@@ -486,7 +491,7 @@ func RunFileAsset(req FileAssetRequest, runner MapperRunner) FileAssetResult {
 			Broken: true,
 		}
 	}
-	ValidateMapperPurity(req.Graph, req.MapperPkg, req.MapperFunc) catch {
+	ValidateMapperPurity(req.Graph, req.Rows, req.MapperPkg, req.MapperFunc) catch {
 	case EvalError as e:
 		return FileAssetResult{
 			Source: "",
@@ -626,6 +631,7 @@ test RunFileAssetCachePurityAndErrorIsolation {
 		MapperPkg:       "app/csvmap",
 		MapperFunc:      "Build",
 		Graph:           graph,
+		Rows:            Map[string, load.ExternBody]{},
 		Cache:           st,
 		UseCache:        true,
 		BuildID:         "v1",

@@ -1,4 +1,5 @@
 import compiler/check/bind
+import compiler/check/load
 import compiler/check/footprint
 import compiler/check/store
 import compiler/eval
@@ -308,6 +309,9 @@ func inspectSingleParamType(p syntax.Parsed, paramsID dense.ID[syntax.Node]) (in
 
 type purityWalker {
 	Graph       PackageGraph,
+	// Rows are std's native.externs rows the evaluator runs
+	// (load.StdExternRows), by the extern's Go target.
+	Rows        Map[string, load.ExternBody],
 	Label       string,
 	Visited     dense.Strings,
 	SeenPkgs    []bool,
@@ -373,18 +377,15 @@ func checkRestrictedStdAlias(pkgPath string, label string, site puritySite, node
 	if pkgPath == "task" || pkgPath == "tasks" {
 		return makeNodeEvalErr(PurityViolation, "content mapper "+label+" starts tasks; check-time mappers must be pure", site.FileIdx, site.Parsed, nodeID)
 	}
-	if pkgPath == "fs" || pkgPath == "os" || pkgPath == "process" || pkgPath == "net" || pkgPath == "time" || pkgPath == "fstest" || pkgPath == "rand" {
-		return makeNodeEvalErr(PurityViolation, "content mapper "+label+" references capability package "+pkgPath+"; check-time mappers must be pure", site.FileIdx, site.Parsed, nodeID)
-	}
 }
 
 // purityEvaluatorRuns reports whether the evaluator runs the extern name
-// of the package at path at check time: it has a native for it, by its
-// own table (eval.ResolveStdNativeID, which knows std's packages only).
-// The evaluator reads no host, so a native it has is pure; an extern of a
-// capability package or behind a needs row is refused before or after
-// this question by the walk's other rules. An extern it has no native for
-// (a row-only extern of std, every extern outside std) stays refused.
+// of the package at path at check time by a native of its own table
+// (eval.ResolveStdNativeID, which knows std's packages only). The
+// evaluator reads no host, so a native it has is pure; an extern behind a
+// needs row is refused after this question by the walk's other rules. An
+// extern it has no native for runs only through its native.externs row
+// (purityRowBody), whose body the walk walks; with no row it is refused.
 func purityEvaluatorRuns(path string, name string) bool {
 	eval.ResolveStdNativeID(path, name) != eval.NatNone
 }
@@ -452,7 +453,15 @@ func validatePurityDecl(w mut purityWalker, pkgIdx uint32, declRow uint32) fails
 	case syntax.FuncDecl as fd:
 		let fnName = syntax.NodeText(p, fd.Name)
 		if dense.Unpack(fd.Extern) != option.None && !purityEvaluatorRuns(pkg.Path, fnName) {
-			return makeNodeEvalErr(FFIForbidden, "content mapper "+(*w).Label+" cannot call extern Go declaration "+fnName+" at check time", fi, p, declID)
+			match (*w).purityRowBody(p, fd.Extern) {
+			case option.Some{Value: body}:
+				validatePurityDecl(w, body.Pkg, body.Row) catch {
+				case EvalError as e:
+					return EvalError{..e, Message: e.Message + " (through the native.externs row of " + pkg.Path + "." + fnName + ": " + body.Name + ")"}
+				}
+			case option.None:
+				return makeNodeEvalErr(FFIForbidden, "content mapper "+(*w).Label+" cannot call extern Go declaration "+fnName+" at check time", fi, p, declID)
+			}
 		}
 		match syntax.ViewOf(p.Tree, fd.Type) {
 		case syntax.FuncType as ft:
@@ -474,6 +483,44 @@ func validatePurityDecl(w mut purityWalker, pkgIdx uint32, declRow uint32) fails
 		let site = puritySite{PkgIdx: pkgIdx, FileIdx: fi, Parsed: p, Imports: collectFileImports(p)}
 		try walkPuritySubtree(w, site, declID)
 	case _:
+	}
+}
+
+// purityRowTarget is the body a native.externs row names: the
+// declaration at Row of the package at Pkg of the walk's graph, Name its
+// PACKAGE.FUNCTION.
+type purityRowTarget { Pkg uint32, Row uint32, Name string }
+
+// purityRowBody is the function the row of the extern clause ext (of p)
+// names, when w's rows hold one for its Go target and w's graph holds the
+// row's package with that function; none for an extern c, an extern with
+// no row, or a body the graph does not hold (the walk then refuses the
+// extern: an empty table fails closed).
+func purityRowBody(w purityWalker, p syntax.Parsed, ext dense.Opt[syntax.Node]) option.Option[purityRowTarget] {
+	match dense.Unpack(ext) {
+	case option.Some{Value: ex}:
+		let spec = syntax.ExternSpecOf(p.Tree, ex)
+		if spec.C {
+			return option.None
+		}
+		let target = syntax.SourceOf(p)[syntax.NodePos(p, spec.Target):syntax.NodeEnd(p, spec.Target)]
+		match w.Rows.Get(target) {
+		case option.Some as r:
+			match LookupPkgIndex(w.Graph, r.Value.Package) {
+			case option.Some{Value: idx}:
+				let rows = findNamedTopDecls(w.Graph.Pkgs[int(idx)], r.Value.Function, topDeclFunc)
+				if rows.Len() > 0 {
+					return option.Some{purityRowTarget{Pkg: idx, Row: rows[0], Name: r.Value.Package + "." + r.Value.Function}}
+				}
+				option.None
+			case option.None:
+				option.None
+			}
+		case option.None:
+			option.None
+		}
+	case option.None:
+		option.None
 	}
 }
 
@@ -540,8 +587,9 @@ func walkPuritySubtree(w mut purityWalker, site puritySite, nodeID dense.ID[synt
 }
 
 // ValidateMapperPurity statically verifies that fnName and every transitively reachable
-// function and package initializer in graph is pure and performs no FFI or task creation.
-func ValidateMapperPurity(graph PackageGraph, pkgPath string, fnName string) fails EvalError {
+// function and package initializer in graph is pure and performs no FFI or task creation;
+// an extern with no native runs through its row in rows, whose body is walked the same way.
+func ValidateMapperPurity(graph PackageGraph, rows Map[string, load.ExternBody], pkgPath string, fnName string) fails EvalError {
 	let rootIdx = match LookupPkgIndex(graph, pkgPath) {
 	case option.Some{Value: idx}:
 		idx
@@ -549,19 +597,20 @@ func ValidateMapperPurity(graph PackageGraph, pkgPath string, fnName string) fai
 		return makeEvalErr(ContractViolation, "missing mapper package "+pkgPath)
 	}
 	let pkg = graph.Pkgs[int(rootIdx)]
-	let rows = findNamedTopDecls(pkg, fnName, topDeclFunc)
-	if rows.Len() == 0 {
+	let decls = findNamedTopDecls(pkg, fnName, topDeclFunc)
+	if decls.Len() == 0 {
 		return makeEvalErr(ContractViolation, "missing mapper function "+fnName)
 	}
 	let mut w = purityWalker{
 		Graph:       graph,
+		Rows:        rows,
 		Label:       fnName,
 		Visited:     dense.NewStrings(),
 		SeenPkgs:    slices.Repeat([]bool{false}, graph.Pkgs.Len()),
 		ChildrenBuf: slices.WithCapacity[uint32](32),
 	}
 	try validatePurityPkgInits(&w, rootIdx)
-	for dr in rows {
+	for dr in decls {
 		try validatePurityDecl(&w, rootIdx, dr)
 	}
 }
@@ -579,8 +628,11 @@ func ValidateExprPurity(graph PackageGraph, pkgPath string, label string, fileId
 	if int(fileIdx) >= pkg.Files.Len() {
 		return makeEvalErr(ContractViolation, "invalid file index for derive expression "+label)
 	}
+	// A derive expression's walk carries no rows (its caller holds none):
+	// an empty table fails closed, refusing a row-only extern it reaches.
 	let mut w = purityWalker{
 		Graph:       graph,
+		Rows:        Map[string, load.ExternBody]{},
 		Label:       label,
 		Visited:     dense.NewStrings(),
 		SeenPkgs:    slices.Repeat([]bool{false}, graph.Pkgs.Len()),
@@ -639,7 +691,7 @@ law CheckInputOutputBudgetsRejectOversize(extra uint32) {
 func purityClosureVerdict(body string) string {
 	let src = "import content\nfunc stamp() int needs Clock { 1 }\nfunc apply(f func() int) int { f() }\nfunc Map(input content.ContentInput) content.MappedErgo {\n\t" + body + "\n\tcontent.MappedErgo{Source: \"\", Spans: content.SourceSpanMap{Entries: []content.SpanMapping{}}, Diags: []content.MapperDiag{}, Digest: []byte{}}\n}\n"
 	let pkg = BuildParsedPackage("app/closure", []SourceFile{SourceFile{Name: "m.ergo", Src: src}})
-	ValidateMapperPurity(BuildPackageGraph([]ParsedPackage{pkg}), "app/closure", "Map") catch {
+	ValidateMapperPurity(BuildPackageGraph([]ParsedPackage{pkg}), Map[string, load.ExternBody]{}, "app/closure", "Map") catch {
 	case EvalError as e:
 		return EvalErrorKindName(e.Kind)
 	}
@@ -667,7 +719,7 @@ test MapperSignatureAndPurityChecks {
 		assert false
 		return
 	}
-	ValidateMapperPurity(gGood, "app/good", "Map") catch {
+	ValidateMapperPurity(gGood, Map[string, load.ExternBody]{}, "app/good", "Map") catch {
 	case EvalError:
 		assert false
 		return
@@ -692,7 +744,7 @@ test MapperSignatureAndPurityChecks {
 	})
 	let gFFI = BuildPackageGraph([]ParsedPackage{ffiHelper, callerMod})
 	let mut sawFFI = false
-	ValidateMapperPurity(gFFI, "app/badcall", "Map") catch {
+	ValidateMapperPurity(gFFI, Map[string, load.ExternBody]{}, "app/badcall", "Map") catch {
 	case EvalError as e:
 		assert EvalErrorKindName(e.Kind) == "ffi"
 		sawFFI = true
@@ -704,7 +756,7 @@ test MapperSignatureAndPurityChecks {
 	})
 	let gTask = BuildPackageGraph([]ParsedPackage{taskMod})
 	let mut sawTask = false
-	ValidateMapperPurity(gTask, "app/taskbad", "Map") catch {
+	ValidateMapperPurity(gTask, Map[string, load.ExternBody]{}, "app/taskbad", "Map") catch {
 	case EvalError as e:
 		assert EvalErrorKindName(e.Kind) == "purity"
 		sawTask = true
@@ -717,7 +769,7 @@ test MapperSignatureAndPurityChecks {
 	let opsUser = BuildParsedPackage("app/opsuser", []SourceFile{
 		SourceFile{Name: "u.ergo", Src: "import content\nimport app/hostops\nfunc Map(input content.ContentInput) content.MappedErgo { content.MappedErgo{Source: \"\", Spans: content.SourceSpanMap{Entries: []content.SpanMapping{}}, Diags: []content.MapperDiag{}, Digest: []byte{}} }\n"},
 	})
-	ValidateMapperPurity(BuildPackageGraph([]ParsedPackage{hostOps, opsUser}), "app/opsuser", "Map") catch {
+	ValidateMapperPurity(BuildPackageGraph([]ParsedPackage{hostOps, opsUser}), Map[string, load.ExternBody]{}, "app/opsuser", "Map") catch {
 	case EvalError:
 		assert false
 		return
@@ -726,7 +778,7 @@ test MapperSignatureAndPurityChecks {
 		SourceFile{Name: "h.ergo", Src: "extern go example.com/host.Raw func raw(n int) int\nlet v = raw(1)\n"},
 	})
 	let mut sawInitCall = false
-	ValidateMapperPurity(BuildPackageGraph([]ParsedPackage{hostRun, opsUser}), "app/opsuser", "Map") catch {
+	ValidateMapperPurity(BuildPackageGraph([]ParsedPackage{hostRun, opsUser}), Map[string, load.ExternBody]{}, "app/opsuser", "Map") catch {
 	case EvalError as e:
 		assert EvalErrorKindName(e.Kind) == "ffi"
 		sawInitCall = true
