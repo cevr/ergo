@@ -132,6 +132,23 @@
           "std/os:law:osHostGetwd.GetwdAgreesWithGo under onTestHostGetwd"
         ]
       }
+    },
+    {
+      "name": "os-test-source-is-empty",
+      "origin": "wf10 ERGO-SELF-NAMES-THE-SOURCE-TO-A-TESTAMBIENT-CASE-AS-THE-GO-ROUTES-RUNNER r1",
+      "file": "std/os/os.ergo",
+      "decl": "sourceOf",
+      "from": "\t\t\treturn args[i+1]\n",
+      "to": "\t\t\treturn \"\"\n",
+      "rule": "os.TestSource is the source the runner named for the run (--source), on both routes (law TestSourceIsTheRunsSource).",
+      "killers": [
+        "std/os:law:osSourceCheck.TestSourceIsTheRunsSource under osOnSource"
+      ],
+      "anchor": {
+        "tests": [
+          "std/os:law:osSourceCheck.TestSourceIsTheRunsSource under osOnSource"
+        ]
+      }
     }
   ]
 }

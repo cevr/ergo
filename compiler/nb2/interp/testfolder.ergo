@@ -40,10 +40,11 @@ type testfolderArg { at int, last bool }
 // folder, an absolute folder the runner made for the case: every host
 // operation of the run is confined to it (testfolderGate), and its
 // commands run in the folder's sandbox, sandbox (a Host the caller holds)
-// confined to it (testsandboxRun); with none they are refused. folder ""
-// is CallHost.
-func CallHostIn(m mut Machine, fi int, args []V, inits bool, cores int, folder string, sandbox option.Option[exec.Host], h option.Option[fs.Host], open func(string, func(fs.HostRoot)) fails fs.NotFound | fs.Denied | fs.Failed) Result needs fs.Files | fs.Writes | fs.Scans | fs.Entries | fs.Owns | fs.Pages | io.Stderr | os.Process | os.Self | time.Clock | rand.Random | rand.Secure | exec.Runner {
-	callHostIn(m, fi, args, inits, cores, folder, sandbox, h, open)
+// confined to it (testsandboxRun); with none they are refused. The case
+// reads caseArgs as its arguments (ergo_os_args, hostCaseArgs), the list
+// its runner made for it, never this process's. folder "" is CallHost.
+func CallHostIn(m mut Machine, fi int, args []V, inits bool, cores int, folder string, caseArgs []string, sandbox option.Option[exec.Host], h option.Option[fs.Host], open func(string, func(fs.HostRoot)) fails fs.NotFound | fs.Denied | fs.Failed) Result needs fs.Files | fs.Writes | fs.Scans | fs.Entries | fs.Owns | fs.Pages | io.Stderr | os.Process | os.Self | time.Clock | rand.Random | rand.Secure | exec.Runner {
+	callHostIn(m, fi, args, inits, cores, folder, caseArgs, sandbox, h, open)
 }
 
 // testfolderGate is the test folder folder's answer to the host operation

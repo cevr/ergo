@@ -293,6 +293,39 @@ func RunTestExecHost(args []string, workDir string, environ []string, tooling To
 	testCmdRun(args, workDir, environ, tooling.Self.Exe, option.Some[laws.LawHost]{Value: host})
 }
 
+// testCmdCaseSource is the source the Go route's runner names to the
+// test binary of the package in pkgDir (--source, cmd/ergo/test.go's
+// testChildArgs): the one target as it was given, or among several the
+// target that names the package's folder or a file in it, as it was
+// given; a package a recursive pattern (./...) found is named by its
+// folder (cmd/ergo/recursive.go's pkg.Dir).
+func testCmdCaseSource(workDir string, targets []string, pkgDir string) string {
+	if targets.Len() == 1 && !strings.HasSuffix(targets[0], "...") {
+		return targets[0]
+	}
+	for t in targets {
+		if strings.HasSuffix(t, "...") {
+			continue
+		}
+		let abs = if filepath.IsAbs(t) { filepath.Clean(t) } else { filepath.Join([]string{workDir, t}) }
+		if abs == pkgDir || strings.HasSuffix(abs, ".ergo") && filepath.Dir(abs) == pkgDir {
+			return t
+		}
+	}
+	pkgDir
+}
+
+// testCmdHostFor is host for the cases of the package the runner names
+// source (laws.ForSource): each reads it as os.TestSource().
+func testCmdHostFor(host option.Option[laws.LawHost], source string) option.Option[laws.LawHost] {
+	match host {
+	case option.Some as h:
+		option.Some[laws.LawHost]{Value: h.Value.ForSource(source)}
+	case option.None:
+		option.None
+	}
+}
+
 // testCmdRun is RunTestExec's body; host, when there is one, answers the
 // host operations the laws' cases reach on the interpreter.
 func testCmdRun(args []string, workDir string, environ []string, exe string, host option.Option[laws.LawHost]) int needs fs.Files | fs.Writes | exec.Runner | io.Stdout | io.Stderr {
@@ -592,7 +625,8 @@ func testCmdRun(args []string, workDir string, environ []string, exe string, hos
 			outcomes = outcomes.Append(emptyOut)
 			continue
 		}
-		let source = if effTargets.Len() == 1 { effTargets[0] } else { label }
+		let source = testCmdCaseSource(workDir, effTargets, driver.PackageDir(pkgStore, targetTbl.PkgIndices[int(tid)]))
+		let caseHost = testCmdHostFor(host, source)
 		let pkgPats = testexec.EvalPatterns{
 			Filter:  evalPats.Filter,
 			Skip:    if sel.ResolvedSkipLaw != "" && opts.SkipLaw == "" { "" } else { evalPats.Skip },
@@ -607,7 +641,7 @@ func testCmdRun(args []string, workDir string, environ []string, exe string, hos
 			return exploreCmdSearch(opts, source, pkgPath, loaded, stdDir, want)
 		}
 		if opts.Emitted {
-			let emittedOutcome = testCmdEmittedPackage(opts, label, tKey, pkgPath, source, imageCacheRoot, loaded, stdDir, want, effSeed, checkRep.Revision, receiptPath, host) catch {
+			let emittedOutcome = testCmdEmittedPackage(opts, label, tKey, pkgPath, source, imageCacheRoot, loaded, stdDir, want, effSeed, checkRep.Revision, receiptPath, caseHost) catch {
 			case testCmdEmitError as e:
 				emitTestError(opts.Json, 2, e.Message)
 				return 2
@@ -637,7 +671,7 @@ func testCmdRun(args []string, workDir string, environ []string, exe string, hos
 				continue
 			}
 			let (nativeProg, nativeRoot) = nativeTestProgram(loaded, pkgPath, driver.PackageDir(pkgStore, targetTbl.PkgIndices[int(tid)]), stdDir)
-			let tiered = secondTierPackage(label, tKey, u, host, nativeProg, nativeRoot, nativeExterns(stdDir), testCmdCacheRoot(environ), effSeed)
+			let tiered = secondTierPackage(label, tKey, u, caseHost, nativeProg, nativeRoot, nativeExterns(stdDir), testCmdCacheRoot(environ), effSeed)
 			if receiptPath != "" && tiered.ExitCode != 2 {
 				let text = testexec.FormatLawReceiptJSON(source, checkRep.Revision, effSeed, testReceiptTarget, receiptEntriesOf(tiered.Stdout))
 				let writeFailed = writeReceipt(receiptPath, text)

@@ -48,6 +48,53 @@ func TestFolder() string needs TestAmbient { TestFolderHandle().Name() }
 // process's arguments.
 func TestSource() string needs TestAmbient { sourceOf(hostArgs()) }
 
+// osSourceCheck asks whether the runner named this package's folder as
+// the run's source.
+type osSourceCheck {
+	NamesThisPackage() bool,
+	// TestSourceIsTheRunsSource: the runner of a case in a test folder
+	// names the source of the run (os.TestSource is not ""), and it is
+	// this package's folder: its last element, relative to the runner's
+	// folder when it is relative, is os.
+	law TestSourceIsTheRunsSource() {
+		osSourceCheck.NamesThisPackage()
+	},
+}
+
+type osSourceVerdict { names bool } implements osSourceCheck
+
+func NamesThisPackage(v osSourceVerdict) bool { v.names }
+
+// osSourceNames is whether src names a folder whose last element is
+// name, a relative src read from the runner's folder cwd.
+func osSourceNames(src string, cwd string, name string) bool {
+	if src == "" {
+		return false
+	}
+	let abs = if filepath.IsAbs(src) { src } else { cwd + "/" + src }
+	filepath.Base(filepath.Clean(abs)) == name
+}
+
+// osCheckSource is the verdict of the source the runner named for this
+// case.
+func osCheckSource() osSourceVerdict needs TestAmbient {
+	osSourceVerdict{names: osSourceNames(TestSource(), osRunnerFolder(), "os")}
+}
+
+let osOnSource = context needs TestAmbient {
+	osSourceCheck: osCheckSource(),
+}
+
+// osRunnerFolder is the runner's folder, the one a relative source is
+// read from ("" when the host has none).
+func osRunnerFolder() string {
+	let (dir, e) = rawGetwd()
+	if e != 0 {
+		return ""
+	}
+	dir
+}
+
 // sourceOf is the value of --source among args, "" when there is none.
 func sourceOf(args []string) string {
 	for i, a in args {
