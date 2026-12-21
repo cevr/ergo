@@ -1679,7 +1679,7 @@ func selflawsHoldsNoop(tab mir.Table, ty int, depth int) bool {
 
 // selflawsNoopSig is whether field i of the record t is, as its package
 // declares it, the Go route's NoopFunc (internal/stage0/check/types.go:242):
-// no parameter, no result, an empty fails row, an empty needs row, no
+// no parameter, no result, an empty fails row, an empty capability row, no
 // defects mark and no entry. The lowered type keeps none of the last
 // three, so a record this cannot find (a generic one) answers by the
 // lowered type alone.
@@ -1849,7 +1849,7 @@ func selflawsPlanBuild(trimmed load.Program, trimByPath Map[string, int], pb mut
 				let mut subs = []int{}
 				for fi, fl in t.Fields {
 					if selflawsNoopFunc(tab.Types[fl.T]) && !selflawsNoopSig(trimmed, trimByPath, t, fi) {
-						// The lowered type drops the needs row and the
+						// The lowered type drops the capability row and the
 						// defects mark: the field's own type has one, and
 						// the Go route generates no such function.
 						fail fromcheck.Refused{Why: selflawsNoGeneratorHead + "\(fl.Name)'s func() has a row, which is a function type"}
@@ -3563,14 +3563,14 @@ func selflawsNoopSource(s int, good bool) string {
 // where the Go route generates P (NoopFunc: func() with no parameter, no
 // result and no row, built as the one function that returns; an int),
 // and unlisted with no line for every other function type, whose lowered
-// type may be func()'s (a needs row, a defects mark). A listed run calls
+// type may be func()'s (a capability row, a defects mark). A listed run calls
 // the function, which returns: the law holds where Get answers true and
 // disagrees where it answers false.
 //
 // Kills mutants 'nb2-laws-noop-func-drawn' (a func() field drawn, refused
 // "input: function parameter"), 'nb2-laws-noop-func-built-for-any-function'
 // (func(int), func() int built as the noop), 'nb2-laws-noop-func-needs-built'
-// and 'nb2-laws-noop-func-defects-built' (a func() with a needs row or a
+// and 'nb2-laws-noop-func-defects-built' (a func() with a capability row or a
 // defects mark built, a run the Go route does not list) and
 // 'nb2-laws-noop-func-record-depth-missed' (the predicate says no for W's
 // func(), which the builder builds).
