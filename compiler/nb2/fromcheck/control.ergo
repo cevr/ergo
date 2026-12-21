@@ -1417,6 +1417,11 @@ func paramClosers(pb mut Pb, fb mut Fb, block dense.ID[syntax.Node]) []int fails
 			out = out.Append(l)
 		}
 	}
+	match try controlCloseRecv(pb, fb, block) {
+	case option.Some as r:
+		out = out.Append(r.Value)
+	case option.None:
+	}
 	out.Concat(try controlMovedCaptures(pb, fb, block))
 }
 
@@ -1435,7 +1440,22 @@ func paramExits(pb mut Pb, fb mut Fb, body dense.ID[syntax.Node]) fails Refused 
 		return
 	}
 	let ls = try paramClosers(pb, fb, body)
+	let recv = match try controlCloseRecv(pb, fb, body) {
+	case option.Some as r:
+		r.Value
+	case option.None:
+		-1
+	}
 	for i, l in ls {
+		if l == recv {
+			// A written Close's receiver: its body is its own, and its
+			// resource fields release after it (R3).
+			if i == 0 {
+				emit(fb, mir.Ins{..ins(mir.OExt, -1, -1, -1, -1), S: "ergo_exit_enter"})
+			}
+			try controlCloseParts(pb, fb, l)
+			continue
+		}
 		let c = match try closerClose(pb, fb.locals[l]) {
 		case option.Some as x:
 			x.Value
@@ -1448,6 +1468,179 @@ func paramExits(pb mut Pb, fb mut Fb, body dense.ID[syntax.Node]) fails Refused 
 		let a = try closeAction(pb, fb, c, l)
 		emit(fb, mir.Ins{..ins(mir.OExt, -1, -1, -1, -1), Xs: []int{a}, S: "ergo_on_exit", K: 1})
 	}
+}
+
+// controlCloseRecv is the receiver's local of the written Close whose body
+// is block, when the receiver is a record whose fields hold a resource
+// (controlHoldsParts): every caller of that Close (an explicit x.Close(),
+// an operation type's Close, a frame's release) releases those fields
+// after the body, on every way out of it (resources R3; stage 0's
+// Info.CloseParts, lower/ir_own.go closeMasked). None for any other block.
+func controlCloseRecv(pb mut Pb, fb mut Fb, block dense.ID[syntax.Node]) option.Option[int] fails Refused {
+	let tr = (try parsedOf(pb, fb)).Tree
+	let par = match try parentOf(pb, fb, block) {
+	case option.Some as x:
+		x.Value
+	case option.None:
+		return option.None
+	}
+	let fd = match syntax.ViewOf(tr, par) {
+	case syntax.FuncDecl as d:
+		d
+	case _:
+		return option.None
+	}
+	let mut close = false
+	for f in (try typedOf(pb, fb)).K.Fns {
+		if f.File == fb.file && f.Decl == par {
+			close = f.Close
+		}
+	}
+	if !close {
+		return option.None
+	}
+	let fields = syntax.FieldListOf(tr, syntax.FuncTypeOf(tr, fd.Type).Params).List
+	if syntax.Len(fields) != 1 {
+		return option.None
+	}
+	let pf = syntax.FieldOf(tr, syntax.Item(tr, fields, 0))
+	if syntax.Len(pf.Names) != 1 {
+		return option.None
+	}
+	let pn = try pnode(pb, fb, syntax.Item(tr, pf.Names, 0))
+	let l = match fb.vars.Get(dense.Index(pn)) {
+	case option.Some as x:
+		x.Value
+	case option.None:
+		return option.None
+	}
+	if l < 0 || pb.tab.Types[fb.locals[l]].Kind != mir.KRecord || !(try controlHoldsParts(pb, fb.locals[l], 0)) {
+		return option.None
+	}
+	option.Some{Value: l}
+}
+
+// controlHoldsParts is whether a field of the record t holds a resource
+// this lowering releases: a Closer (closerClose), or a record with no
+// Close of its own whose fields hold one.
+func controlHoldsParts(pb mut Pb, t int, depth int) bool fails Refused {
+	if depth > 16 {
+		return false
+	}
+	let fs = pb.tab.Types[t].Fields
+	for f in fs {
+		if (try closerClose(pb, f.T)) != option.None {
+			return true
+		}
+		if pb.tab.Types[f.T].Kind == mir.KRecord && (try controlHoldsParts(pb, f.T, depth+1)) {
+			return true
+		}
+	}
+	false
+}
+
+// controlCloseParts puts on the exit stack, at the Close's entry, the
+// release of each field of the record l that holds a resource, first
+// declared first, a record field with no Close of its own by its fields
+// in turn: the stack runs them after the body, last declared first, as
+// the Go route's generated release does (R3, R5), on the body's end, a
+// return and a defect's unwind alike. A Close's receiver is read only, so
+// each field read at entry is the one the body leaves.
+func controlCloseParts(pb mut Pb, fb mut Fb, l int) fails Refused {
+	let fs = pb.tab.Types[fb.locals[l]].Fields
+	for i, f in fs {
+		match try closerClose(pb, f.T) {
+		case option.Some as c:
+			let x = newLocal(fb, f.T)
+			emit(fb, ins(mir.OField, x, l, i, -1))
+			let a = try closeAction(pb, fb, c.Value, x)
+			emit(fb, mir.Ins{..ins(mir.OExt, -1, -1, -1, -1), Xs: []int{a}, S: "ergo_on_exit", K: 1})
+		case option.None:
+			if pb.tab.Types[f.T].Kind == mir.KRecord && (try controlHoldsParts(pb, f.T, 0)) {
+				let x = newLocal(fb, f.T)
+				emit(fb, ins(mir.OField, x, l, i, -1))
+				try controlCloseParts(pb, fb, x)
+			}
+		}
+	}
+}
+
+// CloseReleasesItsFieldsAfterItsBodyAsTheGoRoute: a written Close of a
+// record whose fields hold a resource releases them after its body, last
+// declared first, a field record with no Close of its own by its fields
+// in turn and a field with a written Close by that Close (which releases
+// its own fields after its body), for every caller of that Close (an
+// explicit x.Close(), an operation type's Close, the frame's release at
+// its scope's end) and on every way out of the body (its end, an early
+// return; a defect's unwind runs the same exit stack, whose segment the
+// Close's entry opens with one registration per leaf release). The
+// release log equals the Go route's (stage 0's Info.CloseParts, R3),
+// folded here from the drawn shape. A Close has no failure row, so no
+// failure leaves it.
+//
+// Kills 'fromcheck-close-parts-never-released',
+// 'fromcheck-close-parts-released-before-body' and
+// 'fromcheck-close-parts-nested-record-skipped'.
+law CloseReleasesItsFieldsAfterItsBodyAsTheGoRoute(leaves uint8, nested bool, inner bool, early bool, caller uint8) {
+	let n = int(leaves) % 4
+	let how = int(caller) % 3
+	let mut decl = ""
+	let mut init = ""
+	let mut parts = []int{}
+	let mut regs = 0
+	for i in 1..n+1 {
+		decl = decl + "L\(i) tk, "
+		init = init + "L\(i): tk{Id: \(i), N: log}, "
+		parts = parts.Append(10 + i)
+		regs = regs + 1
+	}
+	if nested {
+		decl = decl + "P pair, "
+		init = init + "P: pair{X: tk{Id: 4, N: log}, Y: tk{Id: 5, N: log}}, "
+		parts = parts.Append(14).Append(15)
+		regs = regs + 2
+	}
+	if inner {
+		decl = decl + "I own2, "
+		init = init + "I: own2{T: tk{Id: 6, N: log}, N: log}, "
+		parts = parts.Append(16).Append(97)
+		regs = regs + 1
+	}
+	let use = if how == 0 { "let x = mk(log, q)\n\tx.Close()" } else if how == 1 { "let s Sess = mk(log, q)\n\ts.Close()" } else { "let x = mk(log, q)\n\tlet _ = x.Q" }
+	// An operation type's value runs over core's alias of the prelude's
+	// Closer (controlRunMain); the others over controlFrameStd, whose
+	// program the exit-stack check reads.
+	let closer = (if how == 1 { "core." } else { "" }) + "Closer"
+	let sess = if how == 1 { "type Sess {\n\t..core.Closer,\n\tPeek() int,\n}\n\nfunc Peek(o Rec) int { 1 }\n\n" } else { "" }
+	let src = (if how == 1 { "import core\n" } else { "" }) + "import sync\n\n" + sess + "type tk { Id int, N sync.Ref[int] } implements \(closer)\n\nfunc Close(t tk) {\n\tt.N.Update(func(v int) int { v*100 + 10 + t.Id })\n}\n\ntype pair { X tk, Y tk }\n\ntype own2 { T tk, N sync.Ref[int] } implements \(closer)\n\nfunc Close(o own2) {\n\to.N.Update(func(v int) int { v*100 + 97 })\n}\n\ntype Rec { \(decl)Q bool, N sync.Ref[int] } implements \(if how == 1 { "Sess" } else { closer })\n\nfunc Close(o Rec) {\n\tif o.Q {\n\t\to.N.Update(func(v int) int { v*100 + 98 })\n\t\treturn\n\t}\n\to.N.Update(func(v int) int { v*100 + 99 })\n}\n\nfunc mk(log sync.Ref[int], q bool) Rec {\n\tRec{\(init)Q: q, N: log}\n}\n\nfunc run(log sync.Ref[int], q bool) {\n\t\(use)\n}\n\nfunc Main(argc int) int {\n\tlet log = sync.NewRef[int](0)\n\trun(log, argc > \(if early { 0 } else { 5 }))\n\tlog.Get()\n}\n"
+	// The Go route's sequence: the body's own mark, then the parts, last
+	// declared first.
+	let mut want = if early { 98 } else { 99 }
+	let mut k = parts.Len()
+	for k > 0 {
+		k = k - 1
+		want = want*100 + parts[k]
+	}
+	if how == 1 {
+		let (got, st) = controlRunMain(src)
+		return st == "ok" && got == want
+	}
+	assert controlFrameRun(src) == "\(want)"
+	let (prog, why) = controlDefectProg(src)
+	assert why == ""
+	// The parts are on the exit stack from the Close's entry, one
+	// registration per leaf release, in a segment every way out leaves.
+	let mut marks = "?"
+	for f in prog.Funcs {
+		if strings.Contains(f.Name, "Close") && f.Params == 1 && f.Locals.Len() > 0 && prog.Types.Types[f.Locals[0]].Key == "m.Rec" {
+			marks = controlExitMarks(f)
+		}
+	}
+	if regs == 0 {
+		return marks == ""
+	}
+	let head = "e" + strings.Repeat("o", regs)
+	strings.HasPrefix(marks, head) && marks.Len() > head.Len() && strings.TrimLeft(marks[head.Len():marks.Len()], "l") == ""
 }
 
 // closerExit puts on the exit stack the Close of the Closer record the let
