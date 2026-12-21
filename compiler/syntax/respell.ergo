@@ -1,0 +1,282 @@
+import slices
+import strings
+
+// A respelled parse is the parse of a text the checker wrote from the
+// user's (the calls a Map with a provider's forms mean: check/expr's
+// mapprovider.ergo), told in the user's coordinates. ParseRespelled
+// writes the user's text with its pieces, parses what it wrote, and maps
+// every token, comment and error offset back: a byte of the user's text
+// to itself, an inserted token to its insertion point in the stream
+// columns and to the user's span it stands for in the span columns
+// (Parsed.spanStarts). Its source is the user's text, so a line table, a
+// slice of the source at a node's span and a comment all read what the
+// user wrote, and every position a reader prints is the user's.
+//
+// An inserted token is the inserted semicolon's kind of thing: a token
+// of the stream that is no text of the user's. The two differ in what
+// they say: an inserted semicolon is read as a Semicolon and has no text,
+// while an inserted token (Parsed.spelled) is any token, with the text the
+// respelling wrote, which TokText answers. TokStartingAt is the token of
+// the user's text that starts at an offset; where none does, an inserted
+// name whose piece set it there (Piece.At, a byte of deleted text or
+// inside a token, where no token of the user's starts), so a reader that
+// finds a name's text by its node's position (the binder, the evaluator)
+// reads the name the respelling wrote.
+
+// Piece is one edit of the user's text: the Delete bytes at Offset go and
+// Insert is written in their place. An inserted token stands for the
+// user's span Start to End, the innermost site the piece belongs to; a
+// piece with From at least 0 inserts the user's own bytes from From again
+// (a cloned place), and each of its tokens stands for the token it
+// copies. At, when at least 0, is where the insert's name token stands
+// (a byte no token of the user's starts at). The pieces of one text are in the order of their offsets, two
+// at one offset in the order they are written, and no deleted bytes
+// overlap.
+type Piece { Offset int, Delete int, Insert string, From int, Start int, End int, At int }
+
+// respellRun is a run of the written text: n bytes from w, the user's
+// bytes from u when piece is -1, else piece's insert, at the insertion
+// point u.
+type respellRun { w int, n int, u int, piece int }
+
+// ParseRespelled is the parse of user written with pieces, in the user's
+// coordinates (the file's head): with no pieces, Parse(user).
+func ParseRespelled(user string, pieces []Piece) Parsed {
+	if pieces.Len() == 0 {
+		return Parse(user)
+	}
+	let mut parts = []string{}
+	let mut runs = []respellRun{}
+	let mut at = 0
+	let mut w = 0
+	for i, pc in pieces {
+		let off = if pc.Offset < at { at } else if pc.Offset > user.Len() { user.Len() } else { pc.Offset }
+		if off > at {
+			parts = parts.Append(user[at:off])
+			runs = runs.Append(respellRun{w: w, n: off - at, u: at, piece: -1})
+			w = w + off - at
+		}
+		if pc.Insert.Len() > 0 {
+			parts = parts.Append(pc.Insert)
+			runs = runs.Append(respellRun{w: w, n: pc.Insert.Len(), u: off, piece: i})
+			w = w + pc.Insert.Len()
+		}
+		let past = if pc.Offset+pc.Delete > off { pc.Offset + pc.Delete } else { off }
+		at = if past > user.Len() { user.Len() } else { past }
+	}
+	if at < user.Len() {
+		parts = parts.Append(user[at:])
+		runs = runs.Append(respellRun{w: w, n: user.Len() - at, u: at, piece: -1})
+		w = w + user.Len() - at
+	}
+	let written = strings.Join(parts, "")
+	let q = Parse(written)
+	let n = q.starts.Len()
+	let mut starts = slices.WithCapacity[uint32](n)
+	let mut ends = slices.WithCapacity[uint32](n)
+	let mut spanStarts = slices.WithCapacity[uint32](n)
+	let mut spanEnds = slices.WithCapacity[uint32](n)
+	let mut spelled = slices.WithCapacity[string](n)
+	for j in 0..n {
+		let s = int(q.starts[j])
+		let e = int(q.ends[j])
+		let ri = respellRunAt(runs, s)
+		let kept = ri < 0 || (runs[ri].piece < 0 && e <= runs[ri].w+runs[ri].n)
+		if kept || e <= s {
+			let u = respellUser(runs, user.Len(), s)
+			let ue = if e > s { u + e - s } else { u }
+			starts = starts.Append(uint32(u))
+			ends = ends.Append(uint32(ue))
+			spanStarts = spanStarts.Append(uint32(u))
+			spanEnds = spanEnds.Append(uint32(ue))
+			spelled = spelled.Append("")
+			continue
+		}
+		let u = respellUser(runs, user.Len(), s)
+		starts = starts.Append(uint32(u))
+		ends = ends.Append(uint32(u))
+		let r = runs[respellInsertedRun(runs, ri)]
+		let pc = pieces[r.piece]
+		if pc.From < 0 && pc.At >= 0 && q.kinds[j] == Ident {
+			spanStarts = spanStarts.Append(uint32(pc.At))
+			spanEnds = spanEnds.Append(uint32(if pc.At+e-s < pc.End { pc.At + e - s } else { pc.End }))
+		} else if pc.From >= 0 && s >= r.w && e <= r.w+r.n {
+			spanStarts = spanStarts.Append(uint32(pc.From + s - r.w))
+			spanEnds = spanEnds.Append(uint32(pc.From + e - r.w))
+		} else if r.u <= pc.Start {
+			// It opens its site: it stands for the site's first bytes.
+			spanStarts = spanStarts.Append(uint32(pc.Start))
+			spanEnds = spanEnds.Append(uint32(if pc.Start+e-s < pc.End { pc.Start + e - s } else { pc.End }))
+		} else {
+			// It closes its site, or stands inside it: its last bytes, so
+			// a node that ends at it (a call's ")") ends where the site does.
+			spanStarts = spanStarts.Append(uint32(if pc.End-(e-s) > pc.Start { pc.End - (e - s) } else { pc.Start }))
+			spanEnds = spanEnds.Append(uint32(pc.End))
+		}
+		spelled = spelled.Append(written[s:e])
+	}
+	let mut cmts = newComments(NumComments(q.cmts) + 1)
+	for i in 0..NumComments(q.cmts) {
+		// A piece writes no comment: each one is the user's.
+		let id = CommentAt(q.cmts, i)
+		let cs = respellUser(runs, user.Len(), CommentStart(q.cmts, id))
+		addComment(&cmts, cs, cs+CommentEnd(q.cmts, id)-CommentStart(q.cmts, id))
+	}
+	let off = respellUser(runs, user.Len(), q.Offset)
+	let end = respellUser(runs, user.Len(), q.Offset+q.Length)
+	let pos = if q.Failed { PositionOf(LinesOf(user), off) } else { Position{Line: q.Line, Column: q.Column} }
+	Parsed{
+		..q,
+		Offset:     off,
+		Length:     if end > off { end - off } else { 0 },
+		Line:       pos.Line,
+		Column:     pos.Column,
+		src:        user,
+		starts:     starts,
+		ends:       ends,
+		cmts:       cmts,
+		cmt0:       if q.cmt0 < 0 { -1 } else { respellUser(runs, user.Len(), q.cmt0) },
+		FixOffset:  if q.HasFix { respellUser(runs, user.Len(), q.FixOffset) } else { q.FixOffset },
+		spelled:    spelled,
+		spanStarts: spanStarts,
+		spanEnds:   spanEnds,
+	}
+}
+
+// IsRespelled is whether p is a respelled parse (ParseRespelled with a
+// piece): its tree is not the user's text, so nothing that prints a tree
+// back as text (a formatter, a fix) may read it.
+func IsRespelled(p Parsed) bool { p.spelled.Len() > 0 }
+
+// respellRunAt is the index of the run that holds the written offset o,
+// or -1 past the last.
+func respellRunAt(runs []respellRun, o int) int {
+	let mut lo = 0
+	let mut hi = runs.Len()
+	for lo < hi {
+		let mid = (lo + hi) / 2
+		if runs[mid].w+runs[mid].n <= o {
+			lo = mid + 1
+		} else {
+			hi = mid
+		}
+	}
+	if lo < runs.Len() { lo } else { -1 }
+}
+
+// respellInsertedRun is the run of the insert a token from run ri holds:
+// ri, or the next inserted run when ri is the user's.
+func respellInsertedRun(runs []respellRun, ri int) int {
+	let mut i = ri
+	for i < runs.Len()-1 && runs[i].piece < 0 {
+		i = i + 1
+	}
+	i
+}
+
+// respellUser is the user's offset of the written offset o: a byte of
+// the user's at itself, an inserted byte at its insertion point, the end
+// at the user's end.
+func respellUser(runs []respellRun, userLen int, o int) int {
+	let ri = respellRunAt(runs, o)
+	if ri < 0 {
+		return userLen
+	}
+	let r = runs[ri]
+	if r.piece < 0 { r.u + o - r.w } else { r.u }
+}
+
+// respellWritten is the text user written with pieces, built the plain
+// way: the reference RespelledParseSpeaksTheUsersText reads.
+func respellWritten(user string, pieces []Piece) string {
+	let mut out = ""
+	let mut at = 0
+	for pc in pieces {
+		out = out + user[at:pc.Offset] + pc.Insert
+		at = pc.Offset + pc.Delete
+	}
+	out + user[at:]
+}
+
+// RespelledParseSpeaksTheUsersText: on drawn texts (a comment, a raw
+// string with a carriage return, calls) and drawn pieces (a call written
+// as a method's, two inserts at one offset, an insert right after a
+// delete, a piece at the start and at the end, a cloned name, a delete
+// that breaks the parse), the respelled parse is the written text's in
+// its token kinds, texts and tree, and the user's in its coordinates: its
+// source is the user's text byte for byte, a token of the user's sits at
+// its own bytes, the stream columns never go back, TokStartingAt never
+// gives an inserted token, a node spans the user's text (the method call
+// spans exactly the call it was written from), a comment is the user's,
+// and an error offset is in the user's text at its own line and column.
+// With no piece it is Parse.
+law RespelledParseSpeaksTheUsersText(n int) {
+	let m = (n%100000 + 100000) % 100000
+	let user = "// head \(m)\nfunc f() int {\n\tlet s = `a\r\nb`\n\tlet x = g(\(m % 97))\n\tx + len(s)\n}\n"
+	let gi = strings.Index(user, "g(")
+	let close = gi + strings.Index(user[gi:], ")")
+	let xi = strings.Index(user, "x + ")
+	let li = strings.Index(user, "len(")
+	let mut pieces = []Piece{}
+	let pick = m % 64
+	if pick&32 != 0 {
+		pieces = pieces.Append(Piece{Offset: 0, Delete: 0, Insert: "let lead = 1\n", From: -1, Start: 0, End: 7, At: -1})
+	}
+	if pick&1 != 0 {
+		pieces = pieces.Append(Piece{Offset: gi, Delete: 2, Insert: "(", From: -1, Start: gi, End: close + 1, At: -1})
+		pieces = pieces.Append(Piece{Offset: close + 1, Delete: 0, Insert: ".g()", From: -1, Start: gi, End: close + 1, At: gi})
+	}
+	if pick&2 != 0 {
+		pieces = pieces.Append(Piece{Offset: xi, Delete: 0, Insert: "y(", From: -1, Start: xi, End: xi + 1, At: -1})
+		pieces = pieces.Append(Piece{Offset: xi, Delete: 0, Insert: "z(", From: -1, Start: xi, End: xi + 1, At: -1})
+		pieces = pieces.Append(Piece{Offset: xi + 1, Delete: 0, Insert: "))", From: -1, Start: xi, End: xi + 1, At: -1})
+	} else if pick&8 != 0 {
+		pieces = pieces.Append(Piece{Offset: xi, Delete: 0, Insert: "x", From: xi, Start: xi, End: xi + 1, At: -1})
+		pieces = pieces.Append(Piece{Offset: xi, Delete: 0, Insert: " + ", From: -1, Start: xi, End: xi + 1, At: -1})
+	}
+	if pick&4 != 0 {
+		pieces = pieces.Append(Piece{Offset: li, Delete: 3, Insert: "", From: -1, Start: li, End: li + 3, At: -1})
+		pieces = pieces.Append(Piece{Offset: li + 3, Delete: 0, Insert: "cap", From: -1, Start: li, End: li + 3, At: -1})
+	}
+	if pick&16 != 0 && m%3 == 0 {
+		let bi = strings.Index(user, "{")
+		pieces = pieces.Append(Piece{Offset: user.Len() - 2, Delete: 2, Insert: "", From: -1, Start: bi, End: bi + 1, At: -1})
+	} else if pick&16 != 0 {
+		pieces = pieces.Append(Piece{Offset: user.Len(), Delete: 0, Insert: "func h() {}\n", From: -1, Start: user.Len() - 2, End: user.Len() - 1, At: -1})
+	}
+	let r = ParseRespelled(user, pieces)
+	let wp = Parse(respellWritten(user, pieces))
+	let mut ok = SourceOf(r) == user && r.Failed == wp.Failed && r.kinds == wp.kinds && r.Tree == wp.Tree && IsRespelled(r) == (pieces.Len() > 0)
+	for j in 0..r.starts.Len() {
+		ok = ok && TokText(r, j) == TokText(wp, j) && (j == 0 || r.starts[j-1] <= r.starts[j]) && int(r.ends[j]) <= user.Len()
+		let kept = r.spelled.Len() == 0 || r.spelled[j] == ""
+		ok = ok && (!kept || user[TokPos(r, j):TokEnd(r, j)] == wp.src[TokPos(wp, j):TokEnd(wp, j)])
+		let at = TokStartingAt(r, TokPos(r, j))
+		ok = ok && (at < 0 || r.spelled.Len() == 0 || r.spelled[at] == "" || (r.kinds[at] == Ident && int(r.spanStarts[at]) == TokPos(r, j)))
+		if !kept && r.kinds[j] == Ident && pick&1 != 0 && TokText(r, j) == "g" {
+			// The inserted name stands where its piece set it.
+			ok = ok && TokStartingAt(r, gi) == j && int(r.spanStarts[j]) == gi
+		}
+	}
+	for i in 0..(if r.Failed { 0 } else { NumNodes(r.Tree) }) {
+		let x = NodeAt(r.Tree, i)
+		ok = ok && NodePos(r, x) >= 0 && NodeEnd(r, x) <= user.Len()
+	}
+	if pick&1 != 0 && !r.Failed {
+		let mut spans = false
+		for i in 0..NumNodes(r.Tree) {
+			let x = NodeAt(r.Tree, i)
+			spans = spans || (KindOf(r.Tree, x) == KCallExpr && NodePos(r, x) == gi && NodeEnd(r, x) == close+1)
+		}
+		ok = ok && spans
+	}
+	for i in 0..NumCommentsOf(r) {
+		ok = ok && user[CommentStartAt(r, i):CommentEndAt(r, i)] == wp.src[CommentStartAt(wp, i):CommentEndAt(wp, i)]
+	}
+	if r.Failed {
+		let pos = PositionOf(LinesOf(user), r.Offset)
+		ok = ok && r.Offset >= 0 && r.Offset+r.Length <= user.Len() && r.Line == pos.Line && r.Column == pos.Column
+	}
+	let plain = ParseRespelled(user, []Piece{})
+	ok && plain.kinds == Parse(user).kinds && plain.starts == Parse(user).starts && !IsRespelled(plain)
+}

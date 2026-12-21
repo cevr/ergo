@@ -325,7 +325,13 @@ func diagnoseWith(runPkgs []Pkg, diagnose []bool, workDir string, stdDir string,
 	// the pair the first pass's types derive (expr.NormalPlanOf): one
 	// first pass for both derives.
 	let normalAt = checkNormalAt(units, bootstrapCount)
-	if callsAt.Len() > 0 || normalAt.Len() > 0 {
+	// A package that may hold a site of a Map with a provider (it, or a
+	// package it reaches, names Hashing: checkMapSitesAt) takes the same
+	// second pass: its own files are parsed again in the user's
+	// coordinates with the calls each site means (expr.MapSitesOf,
+	// syntax.ParseRespelled), so every later reader reads the calls.
+	let mapAt = checkMapSitesAt(units, bootstrapCount)
+	if callsAt.Len() > 0 || normalAt.Len() > 0 || mapAt.Len() > 0 {
 		let first = load.LoadAll(units, []types.Iface{}, threads)
 		for i in callsAt {
 			let ui = bootstrapCount + i
@@ -349,6 +355,20 @@ func diagnoseWith(runPkgs []Pkg, diagnose []bool, workDir string, stdDir string,
 						if ui-bootstrapCount < expanded.Len() {
 							expanded[ui-bootstrapCount] = withNormalPlan(expanded[ui-bootstrapCount], units[ui], plan)
 						}
+					}
+				}
+			}
+		}
+		for ui in mapAt {
+			for li, lu in first.Units {
+				if lu == ui {
+					let ty = load.TypeAt(first, li)
+					let mut s = ty.S
+					let own = if ui-bootstrapCount < expanded.Len() { expanded[ui-bootstrapCount].Orig } else { units[ui].Files.Len() }
+					let plan = expr.MapSitesOf(&s, ty.K, ty.T, own)
+					units[ui] = withMapSites(units[ui], plan)
+					if ui-bootstrapCount < expanded.Len() {
+						expanded[ui-bootstrapCount] = withMapSitesPlan(expanded[ui-bootstrapCount], units[ui], plan)
 					}
 				}
 			}
@@ -669,6 +689,131 @@ func checkNormalAt(units []load.Unit, bootstrapCount int) []int {
 		if expr.NormalCandidate(units[ui].Files) {
 			out = out.Append(ui)
 		}
+	}
+	out
+}
+
+// checkMapSitesAt is the index of each unit after the bootstrap ones
+// that may hold a site of a Map with a provider: one that names Hashing
+// itself (expr.MapSitesMention), or imports, at any depth, a package
+// that does other than the prelude and maps, whose own Hashing is the
+// contract and Structural, whose Map is the plain one. A unit with none
+// takes no second pass for it.
+func checkMapSitesAt(units []load.Unit, bootstrapCount int) []int {
+	let mut at = Map[string, int]{}
+	for i, u in units {
+		at[u.Path] = i
+	}
+	let mut names = slices.Repeat([]bool{false}, units.Len())
+	for i in bootstrapCount..units.Len() {
+		names[i] = units[i].Path != "prelude" && expr.MapSitesMention(units[i].Files)
+	}
+	let mut out = []int{}
+	for ui in bootstrapCount..units.Len() {
+		if units[ui].Path == "prelude" {
+			continue
+		}
+		let mut seen = Map[string, bool]{units[ui].Path: true}
+		let mut queue = []int{ui}
+		let mut hit = names[ui]
+		for !hit && queue.Len() > 0 {
+			let cur = queue[queue.Len()-1]
+			queue = queue[:queue.Len()-1]
+			for imp in bind.Imports(units[cur].Files) {
+				match at.Get(imp) {
+				case option.Some{Value: j}:
+					if !isSome(seen.Get(imp)) && imp != "prelude" && imp != "maps" {
+						seen[imp] = true
+						hit = hit || names[j]
+						queue = queue.Append(j)
+					}
+				case option.None:
+				}
+			}
+		}
+		if hit {
+			out = out.Append(ui)
+		}
+	}
+	out
+}
+
+// MapSitesLeaveNoFormAtTheUsersPositions: a package that never names
+// Hashing and holds sites of a Map with a provider it reaches through an
+// import's function (a store, len, a for, ==; seed n: with or without an
+// error after a site on its line) checks with no finding but the error,
+// at the user's line and column; the unit the later readers get holds
+// its file respelled and no site of a provider Map more (MapSitesOf
+// finds none), so the candidate test took it.
+law MapSitesLeaveNoFormAtTheUsersPositions(n int) {
+	let m = (n%1000 + 1000) % 1000
+	let line = if m%2 == 0 { "\tlet z = len(m) + nope\n" } else { "\tlet z = len(m) + 1\n" }
+	let app = "import sample/lib\n\nfunc F() int {\n\tlet mut m = lib.Filled()\n\tm[\"b\"] = 2\n" + line
+	let pos = syntax.PositionOf(syntax.LinesOf(app), strings.Index(app, "nope"))
+	let want = if m%2 == 0 { "checked false, left 0, respelled true, findings [\(pos.Line):\(pos.Column) unknown name nope]" } else { "checked true, left 0, respelled true, findings []" }
+	checkMapSitesProbe(m) == want
+}
+
+// checkMapSitesProbe is what MapSitesLeaveNoFormAtTheUsersPositions
+// reads of the check of its drawn program m: whether it checked, the
+// sites MapSitesOf finds in the unit the later readers get, whether its
+// file is respelled, and each finding at its line and column.
+func checkMapSitesProbe(m int) string {
+	let prelude = "type Hashing[K comparable] {\n\tHash(k K) uint64,\n\tEqual(a K, b K) bool,\n}\n\ntype Structural[K comparable] {} implements Hashing[K]\n\nfunc Hash[K comparable](_ Structural[K], k K) uint64 { 0 }\n\nfunc Equal[K comparable](_ Structural[K], a K, b K) bool { a == b }\n\ntype hashTable[K comparable, H Hashing[K], V] { by H, count int }\n\nfunc Len[K comparable, H Hashing[K], V](m hashTable[K, H, V]) int { m.count }\n\nfunc Put[K comparable, H Hashing[K], V](m hashTable[K, H, V], k K, v V) hashTable[K, H, V] { hashTable[K, H, V]{..m, count: m.count + 1} }\n\nfunc Stored[K comparable, H Hashing[K], V](m hashTable[K, H, V]) Map[K, V] { Map[K, V]{} }\n\nfunc Equal[K comparable, H Hashing[K], V comparable](m hashTable[K, H, V], o hashTable[K, H, V]) bool { m.count == o.count }\n"
+	let lib = "type Fold {} implements Hashing[string]\n\nfunc Hash(_ Fold, k string) uint64 { 0 }\n\nfunc Equal(_ Fold, a string, b string) bool { a == b }\n\nfunc Filled() Map[string, int, Fold] { Map[string, int, Fold]{}.Put(\"a\", \(m)) }\n"
+	let line = if m%2 == 0 { "\tlet z = len(m) + nope\n" } else { "\tlet z = len(m) + 1\n" }
+	let app = "import sample/lib\n\nfunc F() int {\n\tlet mut m = lib.Filled()\n\tm[\"b\"] = 2\n" + line + "\tlet mut n = z\n\tfor _, v in m {\n\t\tn = n + v\n\t}\n\tif m == lib.Filled() {\n\t\tn = n + 1\n\t}\n\tn\n}\n"
+	let mem = fstest.NewMemory()
+	for d in []string{"/std/option", "/ws/lib", "/ws/app"} {
+		mem.MkdirAll(d) catch { case fs.Denied | fs.Failed: return "setup failed" }
+	}
+	let paths = []string{"/ws/ergo.mod", "/std/option/option.ergo", "/std/builtin.ergo", "/std/prelude.ergo", "/ws/lib/lib.ergo", "/ws/app/app.ergo"}
+	let texts = []string{"module sample\n", "type Some[T own] { Value T }\n\ntype None {}\n\ntype Option[T own] = Some[T] | None\n", "", prelude, lib, app}
+	for i, path in paths {
+		mem.WriteFile(path, texts[i]) catch { case fs.NotFound | fs.Denied | fs.Failed: return "setup failed" }
+	}
+	let (r, p) = with context { fs.Files: mem, Expander: NoDerives } {
+		let st = driver.Discover("/ws", []string{"./app"}) catch {
+		case driver.DiscoverError | driver.ParseError | fs.NotFound | fs.Denied | fs.Failed:
+			return "setup failed"
+		}
+		CheckLoaded(st, "/ws", "/std", false, []string{}, 1) catch {
+		case driver.CycleError | fs.NotFound | fs.Denied | fs.Failed:
+			return "setup failed"
+		}
+	}
+	let mut left = -1
+	let mut respelled = false
+	for i, d in p.Loaded {
+		if d.Path == "sample/app" {
+			let typed = load.TypeAt(p, i)
+			let mut s = typed.S
+			left = expr.MapSitesOf(&s, typed.K, typed.T, 1).Sites
+			respelled = syntax.IsRespelled(typed.K.Parsed[0])
+		}
+	}
+	let shown = slices.Transform(r.Diagnostics, func(f Finding) string { "\(f.Line):\(f.Column) \(f.Message)" })
+	"checked \(r.Checked), left \(left), respelled \(respelled), findings [\(strings.Join(shown, "; "))]"
+}
+
+// withMapSites is u with each own file that holds a site of a Map with a
+// provider parsed again with the site's calls, in the user's
+// coordinates (syntax.ParseRespelled): its text stays the user's.
+func withMapSites(u load.Unit, plan expr.MapSitePlan) load.Unit {
+	let mut files = u.Files
+	for mf in plan.Files {
+		let f = files[mf.File]
+		files[mf.File] = bind.File{..f, Parsed: syntax.ParseRespelled(syntax.SourceOf(f.Parsed), mf.Pieces)}
+	}
+	load.Unit{..u, Files: files}
+}
+
+// withMapSitesPlan is x, whose unit is now u, with each site the plan
+// could not write as an S108 at the user's span.
+func withMapSitesPlan(x Expanded, u load.Unit, plan expr.MapSitePlan) Expanded {
+	let mut out = Expanded{..x, Unit: u}
+	for r in plan.Refusals {
+		out.Diags = out.Diags.Append(diag.Diag{File: r.File, Offset: r.Offset, Length: r.Length, Code: "S108", Message: r.Message})
 	}
 	out
 }
