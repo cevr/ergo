@@ -47,7 +47,7 @@ type CBytes {
 			uint64(0)
 		}
 		let mut refusedSecond = false
-		let _ = Cmp(sub, t[0:h] + "\x00") catch {
+		let _ = Cmp(sub, t[0:h]+"\x00") catch {
 		case c.InteriorNul:
 			refusedSecond = true
 			int32(0)
