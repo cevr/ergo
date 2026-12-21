@@ -1051,8 +1051,6 @@
 #   }
 #   
 #   func main() {}
-2026-11-30 silent miss: S108 missing in neg calls seed 15: p.ergo 4:6+3: S108 the argument has type Xq1, which does not match F: Xq1 binds an error row parameter, and no error row or catch arm of this package names Xq1, so it is no error type here; name it in a fails row or a catch arm, or write the type arguments (types.md, Error types 1; D6)
-2026-11-30 silent miss: S108 missing in neg calls seed 7: p.ergo 4:6+3: S108 the argument has type Xq2, which does not match F: Xq2 binds an error row parameter, and no error row or catch arm of this package names Xq2, so it is no error type here; name it in a fails row or a catch arm, or write the type arguments (types.md, Error types 1; D6)
 
 # == S108 contextvalues.go:103 "a context converts only to a Context of concrete capabilities, and %s names the row parameter %s: nothing builds an unknown row (rows.md, Context values)": 2 sites; smallest program, neg contextvalues seed 4:
 #   type A { Get() int }

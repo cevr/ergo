@@ -962,6 +962,158 @@ law AdmitsAgreesWithBacktracking(seed int) {
 	true
 }
 
+// patternFeasible is whether p matches some value whose byte length lies
+// in spans, as the Go checker's patternFeasible decides it: a length up
+// to 1024 bytes past the low end of a span that starts at most 4096 (and
+// at most the largest end of a span). It walks the automaton forward over
+// (state, length) pairs: reach[k] holds the states the start reaches by
+// exactly k bytes of valid UTF-8, each edge taken at each width its runes
+// have; the work is the pairs below that bound.
+func patternFeasible(p Pattern, spans []Span) bool {
+	let mut top = -1
+	let mut most = -1
+	let mut endless = false
+	for s in spans {
+		match s.Lo {
+		case At as a:
+			if !a.Neg && a.Mag <= 4096 && int(a.Mag)+1024 > top {
+				top = int(a.Mag) + 1024
+			}
+		case Below:
+		case Above:
+		}
+		match s.Hi {
+		case At as a:
+			let m = if a.Mag > 1<<20 { 1 << 20 } else { int(a.Mag) }
+			if !a.Neg && m > most {
+				most = m
+			}
+		case Below:
+		case Above:
+			endless = true
+		}
+	}
+	if top < 0 {
+		top = 0
+	}
+	if !endless && most < top {
+		top = most
+	}
+	let n = p.States.Len()
+	let mut reach = [][]bool{}
+	for k in 0..top+1 {
+		let mut layer = []bool{}
+		for _ in 0..n {
+			layer = layer.Append(false)
+		}
+		if k == 0 {
+			layer[0] = true
+		}
+		for w in 1..5 {
+			if w > k {
+				break
+			}
+			for q in 0..n {
+				if !reach[k-w][q] {
+					continue
+				}
+				for e in p.States[q].Edges {
+					if patternHasWidth(e.Lo, e.Hi, w) {
+						layer[e.To] = true
+					}
+				}
+			}
+		}
+		reach = reach.Append(layer)
+		if holds(spans, NumOf(int64(k))) {
+			for q in 0..n {
+				if layer[q] && p.States[q].Accept {
+					return true
+				}
+			}
+		}
+	}
+	false
+}
+
+// patternAllows is whether a where's pattern, if it has one, matches some
+// value of a length in spans.
+func patternAllows(pat option.Option[Pattern], spans []Span) bool {
+	match pat {
+	case option.Some{Value: q}:
+		q.patternFeasible(spans)
+	case option.None:
+		true
+	}
+}
+
+// patternHasWidth is whether some rune lo..hi encodes in w bytes of UTF-8
+// (the surrogates, which no string holds, left out).
+func patternHasWidth(lo int, hi int, w int) bool {
+	if w == 1 {
+		return lo <= 0x7F
+	}
+	if w == 2 {
+		return lo <= 0x7FF && hi >= 0x80
+	}
+	if w == 3 {
+		return lo <= 0xD7FF && hi >= 0x800 || lo <= 0xFFFF && hi >= 0xE000
+	}
+	hi >= 0x10000
+}
+
+// APatternWhereNoValueSatisfiesIsRefusedAsStageZero: a where of a drawn
+// length span and a drawn pattern is refused at the where with the Go
+// checker's "no value of string satisfies this where" exactly when no
+// string of an allowed length is admitted, the reference enumerating
+// every string of those lengths over one rune of each class the drawn
+// patterns tell apart (ASCII and a rune of each wider UTF-8 width).
+law APatternWhereNoValueSatisfiesIsRefusedAsStageZero(seed int) {
+	let mut g = patternGen{x: (seed%2147483648 + 2147483648) % 2147483648, nodes: []patternRefNode{}}
+	let (_, text) = g.patternDraw(0)
+	let lo = g.patternPick(4)
+	let hi = lo + g.patternPick(4-lo)
+	let mut report = ""
+	match CompilePattern(text) {
+	case PatternBuilt as built:
+		let mut some = false
+		for s in patternStrings(hi) {
+			if s.Len() >= lo && built.Pattern.Admits(s) {
+				some = true
+				break
+			}
+		}
+		let head = "type P string where "
+		let src = head + "len(it) >= \(lo) && len(it) <= \(hi) && matches(it, `" + text + "`)\n"
+		let want = if some { "" } else { "\(head.Len()) S108 no value of string satisfies this where (types.md, Refinements 2)" }
+		let got = factsDiags(src)
+		if got != want {
+			report = "where \(strconv.Quote(src)): got \(strconv.Quote(got)), want \(strconv.Quote(want))"
+		}
+	case PatternRefused:
+	}
+	assert report == ""
+	true
+}
+
+// patternStrings is every string of at most max bytes over one rune of
+// each class a drawn pattern tells apart.
+func patternStrings(max int) []string {
+	let runes = []string{"a", "b", "c", "0", "1", "-", "_", " ", "\n", "x", "#", "é", "€", "𝄞"}
+	let mut out = []string{""}
+	let mut from = 0
+	for from < out.Len() {
+		let s = out[from]
+		from = from + 1
+		for r in runes {
+			if s.Len()+r.Len() <= max {
+				out = out.Append(s + r)
+			}
+		}
+	}
+	out
+}
+
 // patternRefNode is a node of a drawn pattern, as the reference reads it:
 // a rune of ranges (negated when neg), a cat, an alt, a repeat, or empty.
 type patternRefNode { kind int, ranges []PatternEdge, neg bool, subs []int, min int, max int }
