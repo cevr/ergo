@@ -342,7 +342,7 @@ law TestAmbientCaseStaysInItsFolderAndTheFolderIsRemoved(ops []int) {
 		rand.Secure: rand.NewSeededSecure(0),
 		exec.Runner: exec.Script{Results: Map[string, exec.Result]{}},
 	} {
-		let host = NewLawHost(1, option.None, func(dir string, _ func(fs.HostRoot)) fails fs.NotFound | fs.Denied | fs.Failed {
+		let host = NewLawHost(1, option.None, option.None, func(dir string, _ func(fs.HostRoot)) fails fs.NotFound | fs.Denied | fs.Failed {
 			return fs.Failed{Path: dir, Reason: "no root"}
 		})
 		let all = RunLoadedInterp(loaded, Options{..DefaultOptions(""), RunNative: false, Filter: "Stays|Refuted|Runs|Bare", Host: option.Some[LawHost]{Value: host}})

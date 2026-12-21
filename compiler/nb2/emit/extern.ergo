@@ -689,7 +689,8 @@ func emitExt[E objfmt.Emitter](c mut Ctx, e mut E, ins mir.Ins) fails NotEmitted
 	try callC(c, e, rtSym(c, symName), args, res)
 }
 
-// externCCall emits an OCCall on x86-64 (System V AMD64): a direct call
+// externCCall emits an OCCall on x86-64 (System V AMD64) and on
+// linux/arm64 (AAPCS64; darwin/arm64 is refused at emitCall): a direct call
 // by callC of the C symbol ins.S, undefined in the object for the link
 // and named as C names it (no ergo_ prefix), on each argument by its
 // class (docs/spec/interop.md, C interop: extern c, Types): an integer

@@ -197,8 +197,10 @@ func machineFileName(prog Program, pkg uint32, md machineDecl, v dense.ID[syntax
 
 // machineRefusal is why the evaluator does not build the value of the
 // machine declaration name (of package pkg, whose members are members) as
-// the record type u, "" when it builds it: an initial clause of another
-// package that is not a bare variant (the evaluator compiles a package's
+// the record type u, "" when it builds it: an initial clause of a generic
+// machine of another package that is not a bare variant (a non-generic
+// one is its package's global, machineinitRegister; a generic one's value
+// is built per instance, and the evaluator compiles a package's
 // expressions only in its own unit), and a clause that names no function
 // of the declaration's package (a function of another package, a
 // literal).
@@ -210,8 +212,8 @@ func machineRefusal(prog Program, ctx CompileUnitCtx, pkg uint32, name string, p
 		match machineClause(p, members, clause) {
 		case option.Some{Value: v}:
 			if field == "Initial" {
-				if pkg != ctx.PkgIdx && !importedBareVariant(prog, pkg, p, v) {
-					return "machine " + name + ": the evaluator does not build an initial clause of another package that is not a bare variant"
+				if pkg != ctx.PkgIdx && machineinitGlobal(prog, pkg, name) < 0 && !importedBareVariant(prog, pkg, p, v) {
+					return "machine " + name + ": the evaluator does not build the initial clause of a generic machine of another package that is not a bare variant"
 				}
 			} else if machineClauseFn(prog, pkg, p, v) < 0 {
 				return "machine " + name + ": the evaluator does not build a " + clause + " clause that names no function of the machine's package"
@@ -273,12 +275,19 @@ func afterIsEvery(prog Program, fnIdx uint32) bool {
 }
 
 // compileMachineInitial compiles the initial clause v (in file of package
-// pkg) as a value of the state type want. The checker types no node of a
-// machine declaration, so a clause of the package compiles in its own
-// file against want, and one of another package, a bare variant of no
-// fields (initial: Pending, the one form machineRefusal admits), is that
+// pkg) as a value of the state type want. A non-generic machine's initial
+// value is its declaring package's global (machineinitRegister), computed
+// once there, whichever package reads it. A generic machine's clause of
+// the package compiles in its own file against want (the checker types no
+// node of a machine declaration), and one of another package, a bare
+// variant of no fields (the one form machineRefusal admits), is that
 // variant's record (md is the machine, v read in its file).
 func compileMachineInitial(prog mut Program, ctx mut CompileUnitCtx, fb mut FnBuilder, pkg uint32, file uint32, md machineDecl, v dense.ID[syntax.Node], want uint32) {
+	let gi = machineinitGlobalOf(*prog, pkg, md)
+	if gi >= 0 {
+		EmitOp(prog, OpLoadGlobal, uint8(0), uint32(gi), uint32(0), uint32(0), fb.File, v)
+		return
+	}
 	if pkg == ctx.PkgIdx {
 		let prev = fb.File
 		fb.File = file
@@ -464,18 +473,17 @@ let machineLawProgram = "type A {}\n\ntype B {}\n\ntype C {}\n\ntype D {}\n\ntyp
 // InputMachine whose start takes several inputs starts from the tuple's
 // elements and a work clause gives its machines.Work's Start (a function,
 // None as None), as stage 0 builds them (the same programs pass under
-// bin/ergo test); an initial of another package that is not a bare
-// variant, a machine of another package's types and step (the checker
-// records no conversion of it) and an every-timer after are refused by
-// name: the run ends as skipped with the refusal's reason.
+// bin/ergo test), as is an initial of another package that is not a bare
+// variant (computed in its declaring package); a machine of another
+// package's types and step (the checker records no conversion of it) and
+// an every-timer after are refused by name: the run ends as skipped with
+// the refusal's reason.
 // Mutants: eval-machine-refusal-builds-a-zero, eval-machine-work-keeps-the-work-record, eval-machine-start-passes-the-tuple, eval-machine-every-after-passes.
 law MachineFormsBuildOrRefuseAsStageZero(form uint8, n int) {
 	let k = if n < 0 { 0 - (n % 1000) } else { n % 1000 }
 	let f = int(form) % 5
 	let got = machineFormRun(f, k)
-	if f == 0 {
-		got == "skipped: machine M: the evaluator does not build an initial clause of another package that is not a bare variant"
-	} else if f == 1 {
+	if f == 1 {
 		got == "skipped: machine Borrowed: the checker recorded no conversion of its value to a Machine, so the evaluator does not build it"
 	} else if f == 3 {
 		got == (if k%2 == 0 { "passed: Some{Value: <func>}" } else { "passed: None" })

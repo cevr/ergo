@@ -23,7 +23,7 @@ let onUnlinkHost = context needs os.TestAmbient {
 }
 
 // NativeRouteExecutesAndCatchesFalse: RunNative compiles a wrapped law with
-// compiler/nb2/emit.Linked into an ELF64 binary, runs it under prlimit, and
+// compiler/nb2/emit.Native into an ELF64 binary, runs it under prlimit, and
 // returns NativeHolds when every case is true and NativeDisagree with the
 // exact failing case index when a case returns false.
 test NativeRouteExecutesAndCatchesFalse {

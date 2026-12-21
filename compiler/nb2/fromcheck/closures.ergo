@@ -573,13 +573,25 @@ func closureOf(pb mut Pb, fb mut Fb, at dense.ID[syntax.Node], body dense.ID[syn
 	if fb.selfLoc >= 0 {
 		outer = outer.Append(fb.selfLoc)
 	}
+	// The capabilities fb binds that the literal's own row does not are
+	// its last captures (closuresCapKeys), so a call in its body whose
+	// callee needs one the checker cannot ask the row for (an extern's
+	// Ergo body: types.md Capabilities 4) reaches the enclosing binding.
+	let capKeys = try closuresCapKeys(pb, fb, ops[np+2], sub, own)
+	for k in capKeys {
+		match fb.caps.Get(k) {
+		case option.Some as c:
+			outer = outer.Append(c.Value)
+		case option.None:
+		}
+	}
 	let mut ps = []int{}
 	for i in 0..np {
 		ps = ps.Append(try sigParam(pb, fb.pkg, s, ops[i], sub))
 	}
 	let result = try typeIn(pb, fb.pkg, ops[np], sub)
 	let failset = try failsOf(pb, fb.pkg, ops[np+1], sub)
-	let key = pb.paths[fb.pkg] + "#lit\(try pnodeIx(pb, fb, at))" + argKey(pb, fb.subst)
+	let key = pb.paths[fb.pkg] + "#lit\(try pnodeIx(pb, fb, at))" + argKey(pb, fb.subst) + (if capKeys.Len() == 0 { "" } else { "#caps:" + strings.Join(capKeys, ",") })
 	let fi = match pb.byKey.Get(key) {
 	case option.Some as i:
 		i.Value
@@ -603,6 +615,13 @@ func closureOf(pb mut Pb, fb mut Fb, at dense.ID[syntax.Node], body dense.ID[syn
 		if fb.selfLoc >= 0 {
 			cfb.selfLoc = newLocal(&cfb, fb.locals[fb.selfLoc])
 		}
+		for k in capKeys {
+			match fb.caps.Get(k) {
+			case option.Some as c:
+				cfb.caps = cfb.caps.Put(k, newLocal(&cfb, fb.locals[c.Value]))
+			case option.None:
+			}
+		}
 		for j, nm in names {
 			let l = newLocal(&cfb, ps[j])
 			cfb.vars = cfb.vars.Put((try pnodeIx(pb, fb, nm)), l)
@@ -624,6 +643,24 @@ func closureOf(pb mut Pb, fb mut Fb, at dense.ID[syntax.Node], body dense.ID[syn
 	let d = newLocal(fb, mir.FuncFails(&pb.tab, ps, result, failset))
 	emit(fb, mir.Ins{..ins(mir.OClosure, d, fi, -1, -1), Xs: outer})
 	d
+}
+
+// closuresCapKeys is, sorted, the keys of the capabilities fb binds that
+// a literal whose own row is row (closureCaps) does not: the literal
+// captures each, as a range body captures all of fb's (funcRange). Only
+// those keys: one its own row binds is its caller's at each call.
+func closuresCapKeys(pb mut Pb, fb mut Fb, row dense.ID[store.TKey], sub []int, own bool) []string fails Refused {
+	let mut keys = []string{}
+	let mut probe = Fb{..*fb, code: []mir.Ins{}, locals: []int{}, labels: 0, params: 0, caps: Map[string, int]{}}
+	try closureCaps(pb, &probe, row, sub, own)
+	for k, _ in fb.caps {
+		match probe.caps.Get(k) {
+		case option.Some:
+		case option.None:
+			keys = keys.Append(k)
+		}
+	}
+	slices.Sort(keys)
 }
 
 // capturesOf is the enclosing locals body reads: each one's binding (the
@@ -1447,4 +1484,88 @@ func mutsBack(fb mut Fb) {
 		out = out.Append(x)
 	}
 	fb.code = out
+}
+
+// closuresCapsCalls is a body that calls each method of ext.Box (whose
+// Ergo bodies need what externsRowCapStd's row names) on a box of its own.
+let closuresCapsCalls = "\t\tlet b = ext.New()\n\t\tlet p = b.Peek(-1) catch {\n\t\tcase ext.Bad:\n\t\t\t-1\n\t\t}\n\t\tlet x = b.Get(1)\n\t\tlet y = b.Bump(2)\n\t\tlet z = b.Step(3) catch {\n\t\tcase ext.Bad:\n\t\t\t-1\n\t\t}\n\t\tlet w = b.Step(-1) catch {\n\t\tcase ext.Bad as e:\n\t\t\te.n - 100000\n\t\t}\n\t\tlet v = b.Peek(0) catch {\n\t\tcase ext.Bad:\n\t\t\t-1\n\t\t}\n\t\t\"\\(p)|\\(x)|\\(y)|\\(z)|\\(w)|\\(v)\"\n"
+
+// closuresCapsCaller is the program whose literal makes closuresCapsCalls'
+// calls with the capabilities bound around it by a with-context (ctx) or
+// by its function's row (in order), the literal in form: called at once
+// (0), passed to a function (1), returned by a function whose row binds
+// them (2), nested in a second literal (3), or made inside the
+// with-context and called after it ends (4).
+func closuresCapsCaller(ctx bool, order string, form int) string {
+	let lit = "func() string {\n" + closuresCapsCalls + "\t}"
+	let head = "import ext\n\ntype IL { v int } implements ext.Lt\n\nfunc L(x IL) int { x.v }\n\ntype IR { v int } implements ext.Rt\n\nfunc R(x IR) int { x.v }\n\nfunc call(f func() string) string { f() }\n\ntype thunk func() string\n\nfunc mk() thunk needs " + order + " {\n\t" + lit + "\n}\n\n"
+	let bind = "with context { ext.Lt: IL{v: 10}, ext.Rt: IR{v: 100} }"
+	if form == 4 {
+		let made = if ctx { lit } else { "mk()" }
+		return head + "func Main(argc int) string {\n\tlet f = " + bind + " {\n\t\t" + made + "\n\t}\n\tf()\n}\n"
+	}
+	let site = match form {
+	case 0:
+		"let f = " + lit + "\n\tf()"
+	case 1:
+		"call(" + lit + ")"
+	case 2:
+		"let f = mk()\n\tf()"
+	case _:
+		"let g = func() string {\n\t\tlet h = " + lit + "\n\t\th()\n\t}\n\tg()"
+	}
+	if ctx {
+		return head + "func Main(argc int) string {\n\t" + bind + " {\n\t" + site + "\n\t}\n}\n"
+	}
+	head + "func use() string needs " + order + " {\n\t" + site + "\n}\n\nfunc Main(argc int) string {\n\t" + bind + " {\n\t\tuse()\n\t}\n}\n"
+}
+
+// ClosureCarriesEnclosingCapabilitiesToExternBody: a function literal
+// whose body calls an extern method with an Ergo body that needs
+// capabilities (std/process's scope.OnExit closure in runLivePlay calling
+// ChildProc.ReadLineWithin, whose body needs time.Scheduler) passes the
+// body the ones its enclosing function binds, by a with-context or its
+// row in either order (a token none binds is a zero), whether the literal
+// is called at once, passed, returned, nested in another, or called after
+// the with-context that bound them ended (it holds what was bound where it
+// was made, as a Go closure holds its frame): Main gives what the Go
+// route's extern gives, the box's arithmetic plus the drawn capabilities'
+// sum, never a refusal.
+//
+// Kills mutant 'fromcheck-closure-drops-enclosing-caps' (a closure's
+// function starts with no capability of its enclosing function).
+law ClosureCarriesEnclosingCapabilitiesToExternBody(shape int) {
+	let n = ((shape % 160) + 160) % 160
+	let hasL = n%2 == 1
+	let hasR = (n/2)%2 == 1
+	let token = (n/4)%2 == 1
+	let ctx = (n/8)%2 == 1
+	let flip = (n/16)%2 == 1
+	let form = n / 32
+	let mut members = []string{}
+	let mut terms = []string{}
+	let mut sum = 0
+	if hasR && flip {
+		members = members.Append("Rt")
+	}
+	if hasL {
+		members = members.Append("Lt")
+		terms = terms.Append("Lt.L()")
+		sum += 10
+	}
+	if hasR {
+		if !flip {
+			members = members.Append("Rt")
+		}
+		terms = terms.Append("Rt.R()")
+		sum += 100
+	}
+	if token {
+		members = members.Append("Seal")
+	}
+	let row = strings.Join(members, " | ")
+	let sumText = if terms.Len() == 0 { "0" } else { strings.Join(terms, " + ") }
+	let order = if flip { "ext.Rt | ext.Lt" } else { "ext.Lt | ext.Rt" }
+	let got = handlesTypeRun(externsRowCapStd(row, sumText), "example.com/ext.Box\text\tbox\nexample.com/ext.NewBox\text\tnewBox\n", closuresCapsCaller(ctx, order, form))
+	got == "-1|\(1 + sum)|\(2 + sum)|\(5 + sum)|\(4 - 100000)|\(4 + sum)"
 }

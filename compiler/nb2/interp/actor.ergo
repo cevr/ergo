@@ -64,7 +64,7 @@ let actorLive = 4
 
 // actorParks is whether the actor call name may wait on a scheduled fiber.
 func actorParks(name string) bool {
-	name == "ergo_actor_m_send" || name == "ergo_actor_m_ask" || name == "ergo_actor_m_state" || name == "ergo_actor_m_live" || name == "ergo_actor_m_stop" || name == "ergo_actor_m_drain" || name == "ergo_actor_m_take" || actorChangesParks(name)
+	name == "ergo_actor_m_send" || name == "ergo_actor_m_ask" || name == "ergo_actor_m_state" || name == "ergo_actor_m_live" || name == "ergo_actor_m_stop" || name == "ergo_actor_m_drain" || name == "ergo_actor_m_take" || actorExitParks(name) || actorChangesParks(name)
 }
 
 func actorGet(m mut Machine, c int, k int) V {
@@ -115,11 +115,11 @@ func actorCell(m mut Machine, h V, name string) int fails Defect {
 	if r.S != "" {
 		return Defect{Msg: r.S}
 	}
-	// A runner whose step died ended the actor Defected: its readers are
-	// AR-5's, so a caller refuses by that name, with the defect.
+	// A runner whose step died ended the actor Defected (AR-5's exit).
 	let t = actorN(m, c, actorKRunner) - 1
 	if t >= 0 && t < m.cells.Len() && m.cells[t].N == tasksStatusDefect && actorN(m, c, actorKPhase) != actorEnded {
-		return Defect{Msg: tasksPlainRecordGet(m.cells[t]).reason + " (in an actor's runner: a Defected end's readers wait on AR-5)"}
+		try actorLeaveDied(m, c, t)
+		try actorExitDied(m, c, t)
 	}
 	c
 }
@@ -129,6 +129,9 @@ func actorCell(m mut Machine, h V, name string) int fails Defect {
 // rNone when actorExtern runs it now.
 func actorWaitOn(m mut Machine, name string, args []V, ticket int) Result fails Defect {
 	let c = try actorCell(m, args[0], name)
+	if actorExitParks(name) {
+		return actorExitWaitOn(m, c)
+	}
 	let phase = actorN(m, c, actorKPhase)
 	let parked = func(t int) Result { Result{..kindOnly(rParked), Fail: t} }
 	if actorChangesParks(name) {
@@ -259,6 +262,10 @@ func actorExtern(m mut Machine, name string, args []V) V fails Defect {
 		actorPut(m, c, actorKRefused, V{..unit(), S: args[1].S})
 		return unit()
 	}
+	if actorExitOwns(name) {
+		return try actorExitExtern(m, c, phase, name, args)
+	}
+	if actorLeaveOwns(name) { return try actorLeaveExtern(m, c, name, args) }
 	if actorChangesOwns(name) {
 		return try actorChangesExtern(m, c, name, args)
 	}
@@ -323,6 +330,7 @@ func actorEnd(m mut Machine, c int) {
 		actorPut(m, c, actorKAnswer+t, a)
 	}
 	actorPut(m, c, actorKInbox, unit())
+	actorExitKeep(m, c)
 	actorPut(m, c, actorKPhase, IntV(actorEnded))
 }
 

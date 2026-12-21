@@ -46,6 +46,7 @@ func MapAsset(x Expanding, a modcheck.Asset, imported []task.Package) modcheck.M
 		MapperPkg:       f.Rule.MapperPkg,
 		MapperFunc:      f.Rule.MapperFunc,
 		Graph:           BuildPackageGraph(slices.Transform(units, func(v load.Unit) ParsedPackage { parsedPackageOf(v.Path, v.Files) })),
+		Rows:            a.Rows,
 		Cache:           lawcache.Memory("asset"),
 		UseCache:        false,
 		BuildID:         "check",

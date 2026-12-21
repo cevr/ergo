@@ -95,7 +95,9 @@ typedef void (*ErgoActorStateRef)(uint64_t s);
 /* Retains a decision's value (one more reference to *out). */
 typedef void (*ErgoActorDup)(void *out);
 /* A monitor's report: once, when the actor has ended, on the fiber that
-   ended it (or at once on the monitoring fiber when it had ended). */
+   ended it (or at once on the monitoring fiber when it had ended). value
+   is borrowed from the record and lives until its release: a reader that
+   keeps it past its handle retains it itself. */
 typedef void (*ErgoActorNotify)(void *ctx, ErgoActor *ended, uint32_t kind, void *value);
 /* The entry's timer (a machine's After): the delay in nanoseconds and,
    in *signal, the message the timer delivers. ERGO_NO_TIMER: none.
@@ -141,6 +143,9 @@ typedef struct ErgoActorSpec {
     uint32_t flags;
     /* 0: no limit on the actor's heap. */
     uint64_t limit_bytes;
+    /* Drops a decision's value; at the record's release it also drops the
+       exit value of a Finished or Failed end, so it takes an output word
+       and a failure word alike. */
     ErgoActorDrop drop_out;
     ErgoActorAfter after;
     ErgoActorWorkOf work_of;
@@ -189,8 +194,9 @@ uint32_t ergo_actor_send(ErgoActor *a, void *msg);
 /* a.Ask(msg): parks until the step of msg has run. OK with *answer the
    step's value, FAILED with its failure, or STOPPED when the actor ended
    first. msg is always consumed (dropped when it was never stepped). The
-   answer of an Ask whose step finished the actor is its exit value, which
-   the actor keeps. */
+   answer of an Ask whose step finished the actor is its exit value: the
+   asker's own reference when the spec has dup_out (the record keeps its
+   own), else borrowed from the record. */
 uint32_t ergo_actor_ask(ErgoActor *a, void *msg, void **answer);
 /* a.State(): the state after every message admitted before it, in out.
    STOPPED once the actor ended, with its last state. The S is the
@@ -234,7 +240,10 @@ void ergo_actor_stop(ErgoActor *a);
 /* a.Drain(): closes admission, steps every message queued before it, then
    ends Halted (or as a queued message ends it). Parks for the end. */
 uint32_t ergo_actor_drain(ErgoActor *a, void **value);
-/* Parks until a has ended; its exit kind, its value in *value. */
+/* Parks until a has ended; its exit kind, its value in *value. Here, in
+   ergo_actor_exit_of and ergo_actor_drain, *value is borrowed from the
+   record and lives until its release: a reader that keeps it past its
+   handle retains it itself. */
 uint32_t ergo_actor_wait(ErgoActor *a, void **value);
 /* The exit, or ERGO_EXIT_NONE while it runs. */
 uint32_t ergo_actor_exit_of(ErgoActor *a, void **value, uint32_t *reason);
@@ -325,6 +334,52 @@ uint32_t ergo_sup_restarts_of(ErgoSup *s, uint64_t id);
 uint32_t ergo_sup_shutdown(ErgoSup *s);
 ErgoActor *ergo_sup_actor(ErgoSup *s);
 void ergo_sup_release(ErgoSup *s);
+
+/* The closure form (actor_clo.c; actor-rows.md, Spec and State Layout):
+   the compiled tier's actor, whose machine is one Ergo closure of the
+   start site and whose words are boxes. */
+
+/* The step closure's one argument: the state word (one reference the
+   closure owns) and the message (owned). */
+typedef struct ErgoActorTurn {
+    void *state;
+    void *msg;
+} ErgoActorTurn;
+
+/* What the step closure writes at out on its value: std actor's decision
+   kind (Enter 0, Stay 1, Emit 2, Ignore 3, Reject 4, Done 5, Tell 6), the
+   next state and the decision's output, each owned, NULL for none (a
+   next of Ignore, Reject or Done is dropped). On a failure (tag 1) out's
+   first word is the failure's box. */
+typedef struct ErgoActorTurnOut {
+    int64_t kind;
+    void *next;
+    void *out;
+} ErgoActorTurnOut;
+
+/* A word: an RC cell, shared, of desc and a copy of the value at v (taken
+   over); its value's address; one more reference; one less, the value
+   dropped by desc with the last. */
+void *ergo_actor_box_new(const ErgoTypeDesc *desc, const void *v);
+void *ergo_actor_box_value(void *box);
+void ergo_actor_box_dup(void *box);
+void ergo_actor_box_drop(void *box);
+/* start (MachineSupervise, limit 0: no supervision): an actor of the step
+   closure (taken over) from the state s0 (taken over) with a mailbox of
+   capacity (0: a rendezvous), as a handle (ergo_handle_drop drops it). */
+void *ergo_actor_clo_start(void *step, void *s0, uint32_t capacity);
+ErgoActor *ergo_actor_clo_actor(void *h);
+/* Send: OK, or STOPPED with msg dropped. */
+uint32_t ergo_actor_clo_send(void *h, void *msg);
+/* Ask: OK with *answer the decision's output, FAILED with the step's
+   failure, each the caller's; STOPPED with NULL. msg is consumed. */
+uint32_t ergo_actor_clo_ask(void *h, void *msg, void **answer);
+/* State and live: *s the state, the caller's; STOPPED once ended. */
+uint32_t ergo_actor_clo_state(void *h, void **s);
+/* Stop and Drain: OK, or FAILED with *failure (the caller's) the failure
+   that ended the actor. */
+uint32_t ergo_actor_clo_stop(void *h, void **failure);
+uint32_t ergo_actor_clo_drain(void *h, void **failure);
 
 #ifdef __cplusplus
 }

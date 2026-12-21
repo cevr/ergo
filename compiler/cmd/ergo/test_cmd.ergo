@@ -283,7 +283,7 @@ func RunTestExecHost(args []string, workDir string, environ []string, tooling To
 		rand.Random: rand.NewHost(),
 		rand.Secure: rand.NewSecureHost(),
 	} {
-		laws.NewLawHost(tooling.Workers, option.Some[fs.Host]{Value: files}, func(dir string, use func(fs.HostRoot)) fails fs.NotFound | fs.Denied | fs.Failed {
+		laws.NewLawHost(tooling.Workers, option.Some[fs.Host]{Value: files}, option.Some[exec.Host]{Value: exec.NewHost()}, func(dir string, use func(fs.HostRoot)) fails fs.NotFound | fs.Denied | fs.Failed {
 			with amb {
 				let r = try fs.OpenRoot(dir)
 				use(r)

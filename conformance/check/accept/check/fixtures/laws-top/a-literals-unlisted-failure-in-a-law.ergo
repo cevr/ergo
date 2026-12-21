@@ -1,0 +1,21 @@
+// A function literal in a law is an owner of the rows it writes (laws.md):
+// a failure it tries escapes it, so one its error row does not list is
+// S101, as in a function's body.
+type Bad {}
+
+type Oops {}
+
+func boom(n int) int fails Bad {
+	if n < 0 {
+		return Bad
+	}
+	n
+}
+
+law Lit() {
+	let f = func() int fails Oops {
+		try boom(1) // want S101
+	}
+	_ = f
+	true
+}

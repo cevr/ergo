@@ -2171,9 +2171,12 @@ func assignRefusal(s mut store.Store, k Pkg, t Typer, x dense.ID[syntax.Node], w
 	let unionTarget = if isAliasType(*s, k, uw0) { underW } else { uw0 }
 	let vs = unionVariantsOf(s, k, k.facts, unionTarget)
 	if vs.Len() > 0 {
-		if store.KindOfType(*s, ug0) == store.KRowValue || store.KindOfType(*s, ug0) == store.KRow {
+		// A row met as a value (a literal's parameter bound to an error
+		// row) is its value type (assignRowValue).
+		let gr = assignRowValue(s, ug0)
+		if store.KindOfType(*s, gr) == store.KRowValue {
 			let mut allIn = true
-			for elem in store.OperandsOf(*s, ug0) {
+			for elem in store.OperandsOf(*s, gr) {
 				let mut inU = false
 				for v in vs {
 					if identicalType(*s, k, elem, v) {
@@ -2191,11 +2194,11 @@ func assignRefusal(s mut store.Store, k Pkg, t Typer, x dense.ID[syntax.Node], w
 			}
 		}
 		for v in vs {
-			if identicalType(*s, k, ug0, v) {
+			if identicalType(*s, k, gr, v) {
 				return ""
 			}
 		}
-		let gvs = unionVariantsOf(s, k, k.facts, ug0)
+		let gvs = unionVariantsOf(s, k, k.facts, gr)
 		if gvs.Len() > 0 {
 			let mut allIn = true
 			for gv in gvs {
@@ -5784,6 +5787,33 @@ func hasImportAlias(s store.Store, k Pkg, t dense.ID[store.TKey], depth int) boo
 		}
 	}
 	false
+}
+
+// assignRowValue is ty as a value: a row met where a value's type stands
+// (an error row parameter's binding, held by a function literal's
+// parameter) is the value type of the row, its one member when that is a
+// named type, else the row value of its members, each once (handlers.go
+// rowValue). Every other type is itself. An assignment and a match read a
+// row's value through it.
+func assignRowValue(s mut store.Store, ty dense.ID[store.TKey]) dense.ID[store.TKey] {
+	let u = infer.Unmarked(*s, ty)
+	if store.KindOfType(*s, u) != store.KRow {
+		return ty
+	}
+	let mut ops = []dense.ID[store.TKey]{}
+	for m in store.OperandsOf(*s, u) {
+		if !types.Has(ops, m) {
+			ops = ops.Append(m)
+		}
+	}
+	if ops.Len() == 0 {
+		return ty
+	}
+	let one = store.KindOfType(*s, infer.Unmarked(*s, ops[0]))
+	if ops.Len() == 1 && (one == store.KNamed || one == store.KInstance || one == store.KForeign) {
+		return ops[0]
+	}
+	store.TRowValue(s, ops)
 }
 
 func unwrapAlias(s mut store.Store, k Pkg, t dense.ID[store.TKey]) dense.ID[store.TKey] {
