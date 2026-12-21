@@ -1,0 +1,324 @@
+// Package serve's daemon tree: one serving daemon incarnation holds its
+// supervision tree (StartDaemonSupervisor) from just after its boot until
+// serving ends, however it ends. WithDaemonTree is the one body that
+// brackets a tree around a serving body: "atlas serve" (a fresh boot, or a
+// successor's commit) and RunDurableWork both run through it. A cutover's
+// old side quiesces its tree before it hands its sockets over, so two
+// daemons never write or sweep one store at once, and resumes it when the
+// cutover rolls back.
+import actor
+import github.com/cevr/ergo/modules/atlas/handle
+import github.com/cevr/ergo/modules/atlas/memory
+import github.com/cevr/ergo/modules/atlas/pool
+import github.com/cevr/ergo/modules/atlas/session
+import machines
+import option
+import queue
+import scope
+import sync
+import task
+import time
+
+// DaemonTree is the supervision tree of one serving daemon incarnation, as
+// its serving body holds it.
+type DaemonTree {
+	Sup      DaemonSupervisor,
+	quiesced sync.Ref[bool],
+}
+
+// WithDaemonTree starts the supervision tree over store for the incarnation
+// boot reports (its boot has run: the tree's store-owner holds boot's
+// lease), runs body under it with held (what the body serves with, handed
+// to it: a successor's adopted sockets; release takes it back when the tree
+// cannot start) and shuts the tree down exactly once however body ends: a
+// return (a failed shutdown is then the result), a failure of its row or an
+// interruption. report is told "tree started: <the supervisor's children>"
+// and "tree stopped".
+func WithDaemonTree[H own, T, F, R](
+	store memory.Store,
+	cfg DaemonConfig,
+	boot BootReport,
+	report func(line string) needs R,
+	held own H,
+	release func(held own H) needs R,
+	body func(tree DaemonTree, held own H) T fails F needs R,
+) T fails ServeError | F needs R | time.Scheduler | time.Clock {
+	let sup = StartDaemonSupervisor(store, cfg, boot, func(_ HoldSweepEmitted) {}) catch {
+	case err:
+		release(held)
+		return err
+	}
+	report("tree started: \(daemonTreeChildren(sup))")
+	let stopped = sync.NewRef(false)
+	scope.OnExit() {
+		if !stopped.Get() {
+			stopped.Set(true)
+			ShutdownDaemonSupervisor(sup) catch {
+			case ServeError:
+			}
+			report("tree stopped")
+		}
+	}
+	let out = try body(DaemonTree{Sup: sup, quiesced: sync.NewRef(false)}, held)
+	stopped.Set(true)
+	try ShutdownDaemonSupervisor(sup)
+	report("tree stopped")
+	out
+}
+
+// daemonTreeChildren names the children sup's core runs now, in start
+// order.
+func daemonTreeChildren(sup DaemonSupervisor) string {
+	let mut names = ""
+	for _, id in actor.Children(sup.Core) {
+		names = if names == "" { actor.ChildName(id) } else { "\(names) \(actor.ChildName(id))" }
+	}
+	names
+}
+
+// Quiesce pauses t before a cutover's old side sends its sockets: its
+// store-owner admits no write and its pool-hold scheduler makes no sweep
+// until Resume, or until the tree stops after a commit.
+func Quiesce(t DaemonTree) fails ServeError {
+	let owner = try ActiveStoreOwner(t.Sup)
+	let _ = PauseStoreAdmission(owner, true) catch {
+	case actor.Stopped, actor.NoReply:
+		return SupervisionFailed{Reason: "store-owner stopped during quiesce"}
+	}
+	let sched = try daemonTreeScheduler(t.Sup)
+	let _ = try sched.Ask(HoldPause) catch {
+	case actor.Stopped:
+		return SupervisionFailed{Reason: "pool-hold-scheduler stopped during quiesce"}
+	}
+	t.quiesced.Set(true)
+}
+
+// Resume undoes Quiesce after a cutover rolled back before its commit: the
+// store-owner admits again and the scheduler sweeps the holds due at the
+// clock's now. A tree that was not quiesced is left as it is.
+func Resume(t DaemonTree) fails ServeError needs time.Clock {
+	if !t.quiesced.Get() {
+		return
+	}
+	let owner = try ActiveStoreOwner(t.Sup)
+	let _ = ResumeStoreAdmission(owner) catch {
+	case actor.Stopped, actor.NoReply:
+		return SupervisionFailed{Reason: "store-owner stopped during resume"}
+	}
+	let sched = try daemonTreeScheduler(t.Sup)
+	let _ = try sched.Ask(HoldResume{NowMs: nowMsFromClock()}) catch {
+	case actor.Stopped:
+		return SupervisionFailed{Reason: "pool-hold-scheduler stopped during resume"}
+	}
+	t.quiesced.Set(false)
+}
+
+// daemonTreeScheduler is sup's pool-hold scheduler now.
+func daemonTreeScheduler(sup DaemonSupervisor) actor.Actor[HoldSchedState, HoldSchedSignal, machines.Decision[HoldSchedState, HoldSweepEmitted], ServeError] fails ServeError {
+	match sup.Handles.HoldSchedRef.Get() {
+	case option.Some[actor.Actor[HoldSchedState, HoldSchedSignal, machines.Decision[HoldSchedState, HoldSweepEmitted], ServeError]] as a:
+		a.Value
+	case option.None:
+		SupervisionFailed{Reason: "pool-hold-scheduler unavailable"}
+	}
+}
+
+// daemonTreeQuit is the law's own failure of a serving body.
+type daemonTreeQuit {}
+
+// daemonTreeSaw is what one drawn serving run saw inside its body.
+type daemonTreeSaw {
+	lines  sync.Ref[[]string],
+	held   sync.Ref[option.Option[DaemonTree]],
+	inside sync.Ref[string],
+}
+
+// daemonTreeWorkerAccepted is whether a kernel worker life is accepted
+// under sup's handle-kernel-sup now.
+func daemonTreeWorkerAccepted(sup DaemonSupervisor) bool needs time.Scheduler {
+	StartSupervisedKernelWorker(sup, "tree-law-worker", func() task.Task[int, daemonTreeQuit] needs time.Scheduler {
+		task.Go() { 0 }
+	}) catch {
+	case ServeError:
+		return false
+	}
+	true
+}
+
+// daemonTreeSweeps is how many sweeps sup's scheduler has made, read after
+// a pause signal it processes after every tick already queued.
+func daemonTreeSweeps(sup DaemonSupervisor) int fails ServeError {
+	let sched = try daemonTreeScheduler(sup)
+	let _ = try sched.Ask(HoldPause) catch {
+	case actor.Stopped:
+		return SupervisionFailed{Reason: "pool-hold-scheduler stopped"}
+	}
+	sched.State().SweepsRun
+}
+
+// daemonTreeAdmits is whether sup's store-owner admits a write now.
+func daemonTreeAdmits(sup DaemonSupervisor) bool fails ServeError needs time.Clock {
+	let owner = try ActiveStoreOwner(sup)
+	let _ = ExecuteThroughStoreOwner(owner, FencedWriteReq{
+		CommandID: memory.CommandID("tree-law-quiesced"),
+		Actor:     "tree-law",
+		AtMs:      nowMsFromClock(),
+		Command:   memory.CmdCreateThread{Spec: makeBootTestThreadSpec(handle.ThreadID("tree-law-th-2")), EdgeLabel: "root"},
+	}) catch {
+	case actor.Stopped, actor.NoReply, ServeError:
+		return false
+	}
+	true
+}
+
+// daemonTreeWoken is whether the law's hold's wake is in store.
+func daemonTreeWoken(store memory.Store, th handle.ThreadID, retryAtMs int64) bool {
+	let snap = store.Snapshot() catch {
+	case memory.StoreFailed:
+		return false
+	}
+	snap.Wakes.Get(pool.WakeDeliveryID(th, retryAtMs)) != option.None
+}
+
+// daemonTreeHandover is a cutover's old side inside the body: it
+// quiesces, lets the clock pass the hold's due time and two sweep
+// intervals, and checks no sweep or write happened; a rollback then
+// resumes and checks the due hold is swept. It says what broke, or "".
+func daemonTreeHandover(t DaemonTree, clk time.Manual, store memory.Store, th handle.ThreadID, retryAtMs int64, rollback bool) string fails ServeError needs time.Scheduler | time.Clock {
+	try t.Quiesce()
+	let before = (try daemonTreeScheduler(t.Sup)).State().SweepsRun
+	clk.Advance(20s)
+	clk.Advance(0s)
+	if try daemonTreeAdmits(t.Sup) {
+		return "a write was admitted while quiesced"
+	}
+	if (try daemonTreeSweeps(t.Sup)) != before || daemonTreeWoken(store, th, retryAtMs) {
+		return "the scheduler swept while quiesced"
+	}
+	if !rollback {
+		return ""
+	}
+	try t.Resume()
+	if !daemonTreeWoken(store, th, retryAtMs) {
+		return "the rollback did not resume the scheduler"
+	}
+	""
+}
+
+// daemonTreeOpenHold opens one pool hold on a fresh thread in store, due
+// at retryAtMs, and says whether it could.
+func daemonTreeOpenHold(store memory.Store, th handle.ThreadID, atMs int64, retryAtMs int64) bool {
+	let _ = store.Execute(memory.Envelope{
+		ID:         memory.CommandID("tree-law-thread"),
+		Actor:      "tree-law",
+		AtMs:       atMs,
+		LeaseFence: option.None,
+		Command:    memory.CmdCreateThread{Spec: makeBootTestThreadSpec(th), EdgeLabel: "root"},
+	}) catch {
+	case _:
+		return false
+	}
+	let _ = store.Execute(memory.Envelope{
+		ID:         memory.CommandID("tree-law-hold"),
+		Actor:      "tree-law",
+		AtMs:       atMs,
+		LeaseFence: option.None,
+		Command:    memory.CmdOpenPoolHold{
+			HoldKey:        "tree-law-hold",
+			ThreadID:       th,
+			AccountID:      session.AccountID("acct-tree"),
+			RetryAtMs:      retryAtMs,
+			ParentNotified: false,
+		},
+	}) catch {
+	case _:
+		return false
+	}
+	true
+}
+
+// daemonTreeLines is whether a run reported its tree started once, with
+// every core child, and then stopped once.
+func daemonTreeLines(lines []string) bool {
+	lines.Len() == 2 && lines[0] == "tree started: store-owner pool-hold-scheduler handle-kernel-sup turn-subagent-sup" && lines[1] == "tree stopped"
+}
+
+// AServingDaemonHoldsItsTreeFromBootToItsEnd: a serving body run through
+// WithDaemonTree after a boot, ending each drawn way (it returns, fails with
+// its own failure, fails with a ServeError, or is interrupted), with no
+// cutover, a cutover that commits, or one that rolls back before its
+// commit: the tree is reported started once with every core child, a
+// kernel worker is accepted under its handle-kernel-sup inside the body and
+// refused after it, and the tree is stopped exactly once. Across a cutover
+// the quiesced tree admits no write and makes no sweep while the clock
+// passes a hold's due time, and a rollback resumes it, sweeping the due
+// hold.
+law AServingDaemonHoldsItsTreeFromBootToItsEnd(ending int, handover int) {
+	let end = ((ending % 4) + 4) % 4
+	let cut = ((handover % 3) + 3) % 3
+	let baseSec = int64(1700000000)
+	let baseMs = baseSec * int64(1000)
+	let retryAtMs = baseMs + int64(10000)
+	let th = handle.ThreadID("tree-law-th")
+	let store = memory.New()
+	if !daemonTreeOpenHold(store, th, baseMs, retryAtMs) {
+		return false
+	}
+	let clk = time.NewManual(baseSec)
+	with context { time.Scheduler: clk, time.Clock: clk } {
+		let cfg = DefaultDaemonConfig("srv-tree", 1)
+		let boot = BootReconcileDaemon(store, cfg, baseMs, "tree-boot") catch {
+		case ServeError:
+			return false
+		}
+		let saw = daemonTreeSaw{lines: sync.NewRef([]string{}), held: sync.NewRef[option.Option[DaemonTree]](option.None), inside: sync.NewRef("the body did not run")}
+		let ready = queue.New[int](1)
+		let gate = queue.New[int](1)
+		let serving = task.Go() {
+			WithDaemonTree(store, cfg, boot, func(l string) { saw.lines.Update(func(xs []string) []string { xs.Append(l) }) }, 0, func(_ int) {}, func(tree DaemonTree, _ int) int fails ServeError | daemonTreeQuit needs time.Scheduler | time.Clock {
+				saw.held.Set(option.Some[DaemonTree]{Value: tree})
+				let mut broke = ""
+				if !daemonTreeWorkerAccepted(tree.Sup) {
+					broke = "handle-kernel-sup refused a worker inside the body"
+				} else if cut != 0 {
+					broke = try tree.daemonTreeHandover(clk, store, th, retryAtMs, cut == 2)
+				}
+				saw.inside.Set(broke)
+				if end == 1 {
+					return daemonTreeQuit
+				}
+				if end == 2 {
+					return SupervisionFailed{Reason: "the serving body failed"}
+				}
+				if end == 3 {
+					ready.Push(0) catch {
+					case queue.Closed:
+					}
+					let _ = gate.Pop() catch {
+					case queue.Closed:
+						0
+					}
+				}
+				0
+			})
+		}
+		if end == 3 {
+			let _ = ready.Pop() catch {
+			case queue.Closed:
+				0
+			}
+			clk.Advance(0s)
+			serving.Stop()
+		} else {
+			let _ = task.ExitOf(serving)
+		}
+		clk.Advance(0s)
+		let after = match saw.held.Get() {
+		case option.Some[DaemonTree] as t:
+			daemonTreeWorkerAccepted(t.Value.Sup)
+		case option.None:
+			return false
+		}
+		daemonTreeLines(saw.lines.Get()) && saw.inside.Get() == "" && !after
+	}
+}

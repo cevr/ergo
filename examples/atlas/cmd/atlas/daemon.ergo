@@ -54,7 +54,23 @@ type servingDaemon {
 	Control   string,
 	Spoil     bool,
 	Term      rexTerm,
+	Tree      daemon.DaemonTree,
 }
+
+// daemonClock is the daemon's one clock (ATLAS_NOW, else the host's) as a
+// time.Clock, so its supervision tree reads the time the rest of the daemon
+// reads.
+type daemonClock { now func() int64 } implements time.Clock
+
+// Now is the daemon's now.
+func Now(c daemonClock) time.Time { time.UnixMilli(c.now()) }
+
+// Elapsed is the time passed since t by the daemon's clock.
+func Elapsed(c daemonClock, t time.Time) duration { c.Now().Sub(t) }
+
+// daemonTreeReport writes the supervision tree's start and stop on standard
+// error: the drills read a daemon's standard output.
+func daemonTreeReport(line string) needs os.Ambient | io.Console { io.NewErrors().Eprintln(line) }
 
 func probeTerminals(children []daemon.TerminalChild) fails os.Exit needs os.Ambient | io.Console {
 	let out = io.NewHost()
@@ -129,7 +145,7 @@ func handOverTo(conn own net.UnixConn, offer own daemon.Handover, quiesce func()
 	(true, ack)
 }
 
-func serveUntilSignal(d servingDaemon, world daemon.HandoverWorld, ln own net.Listener, ctl own net.UnixListener, children own []daemon.TerminalChild) fails os.Exit needs os.Ambient | io.Console | go.Foreign {
+func serveUntilSignal(d servingDaemon, world daemon.HandoverWorld, ln own net.Listener, ctl own net.UnixListener, children own []daemon.TerminalChild) fails os.Exit needs os.Ambient | io.Console | go.Foreign | time.Clock {
 	let stops = signal.Watch([]signal.Stop{signal.Interrupt, signal.Terminate, signal.User1})
 	scope.OnExit() { signal.Unwatch(stops) }
 	with context { time.Scheduler: time.NewLiveScheduler() } {
@@ -179,7 +195,7 @@ func stopWorker(w worker) {
 	}
 }
 
-func serveRound(d servingDaemon, world daemon.HandoverWorld, stops signal.Watched, ln own net.Listener, ctl own net.UnixListener, children own []daemon.TerminalChild) fails os.Exit needs os.Ambient | io.Console | go.Foreign | time.Scheduler {
+func serveRound(d servingDaemon, world daemon.HandoverWorld, stops signal.Watched, ln own net.Listener, ctl own net.UnixListener, children own []daemon.TerminalChild) fails os.Exit needs os.Ambient | io.Console | go.Foreign | time.Scheduler | time.Clock {
 	let out = io.NewHost()
 	let server = task.Go() {
 		http.Serve(ln, serveLimits(), func(req http.Request) http.Response needs http.Streaming { serve.HandleHTTP(d.Srv, req) }) catch {
@@ -244,6 +260,10 @@ func serveRound(d servingDaemon, world daemon.HandoverWorld, stops signal.Watche
 		let (handed, said) = handOverTo(conn, offered, func() {
 			server.Stop()
 			stopWorker(work)
+			d.Tree.Quiesce() catch {
+			case daemon.ServeError as e:
+				out.Println("quiesce: \(daemon.DescribeServeError(e))")
+			}
 		})
 		if handed {
 			keep.Close()
@@ -259,6 +279,10 @@ func serveRound(d servingDaemon, world daemon.HandoverWorld, stops signal.Watche
 	server.Stop()
 	stopWorker(work)
 	out.Println("rolled back: \(reason)")
+	d.Tree.Resume() catch {
+	case daemon.ServeError as e:
+		return daemonFailed(e)
+	}
 	tellDaemonRefusal(d.Srv, refusal.DeclinedCutover, "the cutover was declined, epoch=\(d.Epoch) keeps serving: \(reason)")
 	let again = daemon.RollBackListener(keep) catch {
 	case daemon.ServeError as e:
@@ -300,17 +324,40 @@ func nextEpoch(store sqlite.Store) int fails os.Exit needs go.Foreign {
 	}
 }
 
-func runControlDaemon(srv serve.AtlasServer, store sqlite.Store, addr string, mode serveControl, nowMs int64, term rexTerm) fails os.Exit needs os.Ambient | io.Console | go.Foreign {
+func runControlDaemon(srv serve.AtlasServer, store sqlite.Store, addr string, mode serveControl, nowFn own func() int64, term rexTerm) fails os.Exit needs os.Ambient | io.Console | go.Foreign {
 	serve.ValidateBindAddr(addr) catch {
 	case serve.BindRefused as e:
 		return failExit(2, "atlas serve: \(e.Reason)")
 	}
-	let out = io.NewHost()
+	let nowMs = nowFn()
 	let epoch = try nextEpoch(store)
-	let boot = daemon.BootReconcileDaemon(store, daemon.DefaultDaemonConfig("atlas-local", epoch), nowMs, "boot:\(epoch)") catch {
+	let cfg = daemon.DefaultDaemonConfig("atlas-local", epoch)
+	let boot = daemon.BootReconcileDaemon(store, cfg, nowMs, "boot:\(epoch)") catch {
 	case daemon.ServeError as e:
 		return daemonFailed(e)
 	}
+	with context { time.Scheduler: time.NewLiveScheduler(), time.Clock: daemonClock{now: nowFn} } {
+		try daemon.WithDaemonTree(store, cfg, boot, daemonTreeReport, mode, func(_ serveControl) {}, func(tree daemon.DaemonTree, served serveControl) fails os.Exit needs os.Ambient | io.Console | go.Foreign | time.Clock {
+			try serveBooted(srv, store, addr, served, nowMs, term, servedBoot{Epoch: epoch, Boot: boot, Tree: tree})
+		}) catch {
+		case daemon.ServeError as e:
+			return daemonFailed(e)
+		}
+	}
+}
+
+// servedBoot is what a booted daemon serves with: its epoch, its boot's
+// report and the supervision tree it holds.
+type servedBoot {
+	Epoch int,
+	Boot  daemon.BootReport,
+	Tree  daemon.DaemonTree,
+}
+
+func serveBooted(srv serve.AtlasServer, store sqlite.Store, addr string, mode serveControl, nowMs int64, term rexTerm, b servedBoot) fails os.Exit needs os.Ambient | io.Console | go.Foreign | time.Clock {
+	let out = io.NewHost()
+	let epoch = b.Epoch
+	let boot = b.Boot
 	let host = fs.NewHost()
 	let _ = with context { fs.Files: host, fs.Writes: host } {
 		direct.FinishRunRemovals(store, nowMs) catch {
@@ -338,7 +385,7 @@ func runControlDaemon(srv serve.AtlasServer, store sqlite.Store, addr string, mo
 	out.Println("addr \(ln.Addr())")
 	out.Println("serving epoch=\(epoch)")
 	tellServing(term, epoch, ln.Addr())
-	let d = servingDaemon{Srv: srv, Store: store, Epoch: epoch, Me: cutover.OwnerOld, Committed: false, Lease: boot.Lease, NowMs: nowMs, Control: mode.Control, Spoil: mode.SpoilImage, Term: term}
+	let d = servingDaemon{Srv: srv, Store: store, Epoch: epoch, Me: cutover.OwnerOld, Committed: false, Lease: boot.Lease, NowMs: nowMs, Control: mode.Control, Spoil: mode.SpoilImage, Term: term, Tree: b.Tree}
 	try serveUntilSignal(d, daemon.FirstHandoverWorld(), ln, ctl, children)
 }
 
@@ -350,9 +397,18 @@ func leaveBeforeCommit(ln own net.Listener, ctl own net.UnixListener, children o
 	try endTerminals(terminalHolder{Epoch: 0, Me: cutover.OwnerNew, Committed: false}, cutover.OwnerOld, children)
 }
 
+// takenServe is what a successor serves with once it committed: the
+// listener, the control socket and the terminal children it adopted.
+type takenServe {
+	Listener net.Listener,
+	Control  net.UnixListener,
+	Children []daemon.TerminalChild,
+}
+
 func afterCutover(done daemon.HandoverWorld) daemon.HandoverWorld { daemon.HandoverWorld{..daemon.FirstHandoverWorld(), CutoversDone: done.CutoversDone} }
 
-func runTakeOver(srv serve.AtlasServer, store sqlite.Store, mode serveTakeOver, nowMs int64, term rexTerm) fails os.Exit needs os.Ambient | io.Console | go.Foreign {
+func runTakeOver(srv serve.AtlasServer, store sqlite.Store, mode serveTakeOver, nowFn own func() int64, term rexTerm) fails os.Exit needs os.Ambient | io.Console | go.Foreign {
+	let nowMs = nowFn()
 	let out = io.NewHost()
 	out.Println("waiting for the handover")
 	let taken = with context { net.UnixNetwork: net.NewHost() } {
@@ -381,7 +437,8 @@ func runTakeOver(srv serve.AtlasServer, store sqlite.Store, mode serveTakeOver, 
 		}
 		out.Println("resumed from the image: \(drill.Describe(w))")
 		let epoch = try nextEpoch(store)
-		let report = daemon.CommitTakeover(store, daemon.DefaultDaemonConfig("atlas-local", epoch), nowMs, daemon.AdoptedAll()) catch {
+		let cfg = daemon.DefaultDaemonConfig("atlas-local", epoch)
+		let report = daemon.CommitTakeover(store, cfg, nowMs, daemon.AdoptedAll()) catch {
 		case daemon.ServeError as e:
 			return daemonFailed(e)
 		}
@@ -389,17 +446,25 @@ func runTakeOver(srv serve.AtlasServer, store sqlite.Store, mode serveTakeOver, 
 		case daemon.ServeError as e:
 			return daemonFailed(e)
 		}
-		out.Println("serving epoch=\(epoch)")
-		tellServing(term, epoch, ln.Addr())
-		let done = drill.Continue(w, drill.AfterImage()) catch {
-		case drill.DrillFailed as e:
-			return failExit(1, "atlas serve: \(e.Stage): \(e.Reason)")
+		with context { time.Scheduler: time.NewLiveScheduler(), time.Clock: daemonClock{now: nowFn} } {
+			try daemon.WithDaemonTree(store, cfg, report, daemonTreeReport, takenServe{Listener: ln, Control: ctl, Children: children}, func(_ own takenServe) {}, func(tree daemon.DaemonTree, kept own takenServe) fails os.Exit needs os.Ambient | io.Console | go.Foreign | time.Clock {
+				let takenServe{Listener: heldLn, Control: heldCtl, Children: heldChildren} = kept
+				out.Println("serving epoch=\(epoch)")
+				tellServing(term, epoch, heldLn.Addr())
+				let done = drill.Continue(w, drill.AfterImage()) catch {
+				case drill.DrillFailed as e:
+					return failExit(1, "atlas serve: \(e.Stage): \(e.Reason)")
+				}
+				out.Println("handover machine: \(drill.Describe(done))")
+				try probeTerminals(heldChildren)
+				let d = servingDaemon{Srv: srv, Store: store, Epoch: epoch, Me: cutover.OwnerNew, Committed: true, Lease: report.Lease, NowMs: nowMs, Control: mode.Control, Spoil: false, Term: term, Tree: tree}
+				let world = afterCutover(done)
+				try serveUntilSignal(d, world, heldLn, heldCtl, heldChildren)
+			}) catch {
+			case daemon.ServeError as e:
+				return daemonFailed(e)
+			}
 		}
-		out.Println("handover machine: \(drill.Describe(done))")
-		try probeTerminals(children)
-		let d = servingDaemon{Srv: srv, Store: store, Epoch: epoch, Me: cutover.OwnerNew, Committed: true, Lease: report.Lease, NowMs: nowMs, Control: mode.Control, Spoil: false, Term: term}
-		let world = afterCutover(done)
-		try serveUntilSignal(d, world, ln, ctl, children)
 	}
 }
 
@@ -454,9 +519,9 @@ func runServe(plain serve.AtlasServer, store sqlite.Store, parsed settings.Parse
 	case servePlain:
 		try runServeHTTP(srv, parsed.HTTPAddr)
 	case serveControl as c:
-		try runControlDaemon(srv, store, parsed.HTTPAddr, c, nowFn(), term)
+		try runControlDaemon(srv, store, parsed.HTTPAddr, c, nowFn, term)
 	case serveTakeOver as t:
-		try runTakeOver(srv, store, t, nowFn(), term)
+		try runTakeOver(srv, store, t, nowFn, term)
 	}
 }
 

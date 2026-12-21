@@ -1,0 +1,5 @@
+FAIL law AServingDaemonHoldsItsTreeFromBootToItsEnd (case 1 of 100, seed 1, size 0: ending = 0, handover = 0; shrunk from: ending = 256, handover = -5839140095578049527): law refuted at daemon_tree.ergo:320:3: the law is false
+	law declared at daemon_tree.ergo:255:1
+	replay: ergo test ./serve --law AServingDaemonHoldsItsTreeFromBootToItsEnd --seed 1
+FAIL (1 of 1 tests)
+error: 1 of 1 tests failed
