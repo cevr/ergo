@@ -414,5 +414,3 @@ law GenericForeignRoleConversionIsRecorded(n int) {
 	assert t.Convs.Len() == 2 && seenVal && seenMut && !valCell && mutCell
 	true
 }
-
-
