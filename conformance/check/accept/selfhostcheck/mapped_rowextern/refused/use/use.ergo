@@ -1,4 +1,4 @@
-import ../data/word.txt
+import ../data/word.txt // want S108
 
 // Word is the asset's word.
 func Word() string { word.Word() }
