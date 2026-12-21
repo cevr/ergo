@@ -58,8 +58,7 @@
       "to": "\tlet fdNum = s.FdSeq + 2",
       "rule": "A memory FD's number is the table's next (Go's nextFDLocked: ++fdSeq from 1000).",
       "killers": [
-        "std/nettest:law:MemoryDupFDAgreesWithGo",
-        "std/nettest:law:PipeNetBodyAgreesWithGo"
+        "std/nettest:law:MemoryDupFDAgreesWithGo"
       ]
     },
     {
