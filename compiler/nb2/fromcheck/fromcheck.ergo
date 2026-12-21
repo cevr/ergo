@@ -692,12 +692,13 @@ func methodParams(d load.Typed, f expr.Fn, n int) []bool {
 }
 
 // constraintHasMethods is whether the constraint c (a type parameter's,
-// in p) has methods, as methodParams reads it. wire counts as one: its
-// codec (the builtin encode and decode a body reaches through it) is
-// keyed by the type's own field keys, tags and variant names, which two
-// types of one layout do not share, so a wire parameter keeps its type
-// argument's identity (rpc.Decode[Grant] and rpc.Decode[Limited], both
-// {int}, read their own keys).
+// in p) has methods, as methodParams reads it. wire counts as one, as
+// every name not listed here does: its codec (the builtin encode and
+// decode a body reaches through it) is keyed by the type's own field
+// keys, tags and variant names, which two types of one layout do not
+// share, so a wire parameter keeps its type argument's identity
+// (rpc.Decode[Grant] and rpc.Decode[Limited], both {int}, read their own
+// keys).
 func constraintHasMethods(d load.Typed, p syntax.Parsed, c dense.ID[syntax.Node]) bool {
 	let k = syntax.KindOf(p.Tree, c)
 	if k == syntax.KUnaryExpr || k == syntax.KBinaryExpr {
@@ -712,9 +713,6 @@ func constraintHasMethods(d load.Typed, p syntax.Parsed, c dense.ID[syntax.Node]
 		return true
 	}
 	let name = syntax.NameText(p, c)
-	if name == "wire" {
-		return true
-	}
 	if name == "comparable" || name == "ordered" || name == "number" {
 		return false
 	}
