@@ -120,6 +120,61 @@ type testsandboxCase {
 		assert testsandboxCase.Perform(folder, "ergo_exec_run_in", outer, testsandboxRequest(outer, "printf x > "+name)).Ints[1] == 2
 		!testsandboxRan(testsandboxCase.Perform(outer, "ergo_exec_run_in", outer, testsandboxRequest(outer, "test -e "+name)))
 	},
+	// Held is the Host the case holds, the sandbox of its folder.
+	Held() exec.Host,
+	// StartedProgramsKeepTheirRule: a program a run in a case folder
+	// starts (ergo_exec_start) runs in the folder's sandbox, as a run's
+	// command does, and the operations of its Running give what std exec's
+	// Running promises: its standard output is the bytes of its standard
+	// input and its standard error its own, each stream to the caller
+	// ending in one empty chunk and a stream to no caller giving none
+	// (split or merged); a chunk put back comes before every chunk not
+	// read yet, the last put back first; Wait gives the exit status and
+	// nothing is read after it; two programs alive at once each read only
+	// their own input; Stop before the end ends the program by a signal
+	// (128 plus its number); a root out of the folder is Denied and
+	// starts nothing.
+	law StartedProgramsKeepTheirRule(k int, text string) {
+		let folder = testsandboxCase.Folder()
+		let held = testsandboxCase.Held()
+		let n = ((k % 1000) + 1000) % 1000
+		let status = n % 7
+		let merged = n % 2 == 0
+		let mut st = hostState{..newHostState(), folder: folder}
+		let first = testsandboxStep(&st, held, "ergo_exec_start", testsandboxStartArgs("", false, 3, if merged { 3 } else { 1 }, "cat; printf e >&2; exit \(status)", text))
+		if first.Xs.Len() == 5 && first.Xs[1].N == 9 && strings.HasPrefix(first.Xs[4].S, testsandboxPrefix) {
+			// A host with no user namespace starts nothing in the sandbox.
+			return true
+		}
+		assert first.Xs[1].N == 0 && first.Xs[0].N == 1
+		assert testsandboxStep(&st, held, "ergo_exec_running_pid", []V{IntV(1)}).N > 0
+		let _ = testsandboxStep(&st, held, "ergo_exec_running_unread", []V{IntV(1), V{..unit(), S: "u\(n)"}, IntV(0)})
+		let _ = testsandboxStep(&st, held, "ergo_exec_running_unread", []V{IntV(1), V{..unit(), S: "v\(n)"}, IntV(0)})
+		assert testsandboxStep(&st, held, "ergo_exec_running_next", []V{IntV(1)}).Xs[0].S == "v\(n)"
+		assert testsandboxStep(&st, held, "ergo_exec_running_next", []V{IntV(1)}).Xs[0].S == "u\(n)"
+		let (out, errs, ends) = testsandboxDrain(&st, held, 1, text.Len()+8)
+		assert out == text && errs == (if merged { "e" } else { "" }) && ends == (if merged { 2 } else { 1 })
+		let _ = testsandboxStep(&st, held, "ergo_exec_running_unread", []V{IntV(1), V{..unit(), S: "w"}, IntV(0)})
+		assert testsandboxStep(&st, held, "ergo_exec_running_wait", []V{IntV(1)}).N == status
+		assert testsandboxStep(&st, held, "ergo_exec_running_next", []V{IntV(1)}).Xs[2].N == 0
+		assert testsandboxStep(&st, held, "ergo_exec_start", testsandboxStartArgs("", true, 3, 1, "exec cat", "")).Xs[0].N == 2
+		assert testsandboxStep(&st, held, "ergo_exec_start", testsandboxStartArgs("", true, 3, 1, "exec cat", "")).Xs[0].N == 3
+		for key in []int{3, 2} {
+			assert testsandboxStep(&st, held, "ergo_exec_running_write_stdin", []V{IntV(key), V{..unit(), S: "line \(key) \(n)\n"}}).Xs[0].N == 0
+			assert testsandboxStep(&st, held, "ergo_exec_running_close_stdin", []V{IntV(key)}).Xs[0].N == 0
+		}
+		for key in []int{2, 3} {
+			let (got, _, _) = testsandboxDrain(&st, held, key, 64)
+			assert got == "line \(key) \(n)\n" && testsandboxStep(&st, held, "ergo_exec_running_wait", []V{IntV(key)}).N == 0
+		}
+		assert testsandboxStep(&st, held, "ergo_exec_start", testsandboxStartArgs("", true, 3, 1, "exec cat", "")).Xs[0].N == 4
+		assert testsandboxStep(&st, held, "ergo_exec_running_stop", []V{IntV(4)}).N > 128
+		assert testsandboxStep(&st, held, "ergo_exec_running_next", []V{IntV(4)}).Xs[2].N == 0
+		let outer = folder[0:strings.LastIndex(folder, "/")]
+		let denied = testsandboxStep(&st, held, "ergo_exec_start", testsandboxStartArgs(outer, false, 1, 1, "true", ""))
+		testsandboxEnd(&st)
+		denied.Xs[1].N == 2 && st.runs.Len() == 4
+	},
 }
 
 // testsandboxRan is whether the answer a is a command that ran and exited
@@ -150,6 +205,8 @@ func Perform(c testsandboxHere, folder string, op string, root string, req strin
 	}
 }
 
+func Held(c testsandboxHere) exec.Host { c.held }
+
 func Direct(c testsandboxHere, folder string, req string) HostOp {
 	let cmd = execCommandOf(req)
 	let none = HostOp{Op: "ergo_exec_run_in", Args: "", Ints: []int{0, 0, 0}, Str: "", Strs: []string{"", ""}}
@@ -164,3 +221,307 @@ func Direct(c testsandboxHere, folder string, req string) HostOp {
 let testsandboxOnFolder = context needs TestAmbient { testsandboxCase: testsandboxHereOf() }
 
 func testsandboxHereOf() testsandboxHere needs TestAmbient { testsandboxHere{folder: TestFolder(), held: exec.NewTestHost(), files: fs.NewTestHost()} }
+
+// A started program (ergo_exec_start; std exec's rawStart and Running's
+// primitives, ergo_exec.c): a run in a test folder starts it in the same
+// sandbox as a command it runs (testsandboxRun): exec.Confine of the held
+// Host to the start's root, or to the folder for a bare start, started
+// there (Start, or StartInteractive for a standard input pipe). The run
+// names it by a key, 1 + its index in hostState.runs; its pipes, its wait
+// and its stop are host operations on that key, each performed once and
+// recorded on the tape, so a later machine (the counted run) replays them
+// asking nothing. The programs a case left running end with the case
+// (testsandboxEnd), as the handle's last drop ends one.
+
+// testsandboxRunning is a program the run started: its Running, the chunks
+// put back before every chunk not read yet (front first), whether a stream
+// goes to the caller, whether it was released (Wait, Stop, Close) and the
+// status it ended with.
+type testsandboxRunning { p exec.Running, back []exec.Chunk, caller bool, done bool, status int }
+
+// testsandboxIsOp reports whether name is ergo_exec_start or an operation
+// of the Running it gives.
+func testsandboxIsOp(name string) bool {
+	match name {
+	case "ergo_exec_start" | "ergo_exec_running_next" | "ergo_exec_running_reader" | "ergo_exec_running_unread" | "ergo_exec_running_pid" | "ergo_exec_running_wait" | "ergo_exec_running_stop" | "ergo_exec_running_close" | "ergo_exec_running_write_stdin" | "ergo_exec_running_close_stdin":
+		true
+	case _:
+		false
+	}
+}
+
+// testsandboxShape is hostArgShape of a started program's operation: the
+// Running is its key (n); WaitFor's deadline (a second argument of
+// ergo_exec_running_wait, which ergo_exec.c's wait does not read) is not
+// written.
+func testsandboxShape(name string) string {
+	match name {
+	case "ergo_exec_start":
+		"snns"
+	case "ergo_exec_running_unread":
+		"nsn"
+	case "ergo_exec_running_write_stdin":
+		"ns"
+	case _:
+		"n"
+	}
+}
+
+// testsandboxValue is hostValue of a started program's operation, in the
+// layout of std/native.externs' rows: start (h, kind, errno, which, text),
+// next (text, stderr, ok), a stdin primitive (kind, errno, name, reason).
+func testsandboxValue(op HostOp) V {
+	match op.Op {
+	case "ergo_exec_start":
+		V{..unit(), Xs: []V{IntV(op.Ints[0]), IntV(op.Ints[1]), IntV(op.Ints[2]), IntV(op.Ints[3]), V{..unit(), S: op.Str}}}
+	case "ergo_exec_running_next":
+		V{..unit(), Xs: []V{V{..unit(), S: op.Str}, IntV(op.Ints[0]), IntV(op.Ints[1])}}
+	case "ergo_exec_running_write_stdin" | "ergo_exec_running_close_stdin":
+		V{..unit(), Xs: []V{IntV(op.Ints[0]), IntV(op.Ints[1]), V{..unit(), S: op.Strs[0]}, V{..unit(), S: op.Strs[1]}}}
+	case "ergo_exec_running_unread" | "ergo_exec_running_close":
+		unit()
+	case _:
+		IntV(op.Ints[0])
+	}
+}
+
+// testsandboxValueRC is testsandboxValue in the counted interpreter's rv.
+func testsandboxValueRC(h mut rcHeap, op HostOp) rv {
+	match op.Op {
+	case "ergo_exec_start":
+		rv{..rvZero(), xs: []rv{rvInt(op.Ints[0]), rvInt(op.Ints[1]), rvInt(op.Ints[2]), rvInt(op.Ints[3]), allocStr(h, op.Str)}}
+	case "ergo_exec_running_next":
+		rv{..rvZero(), xs: []rv{allocStr(h, op.Str), rvInt(op.Ints[0]), rvInt(op.Ints[1])}}
+	case "ergo_exec_running_write_stdin" | "ergo_exec_running_close_stdin":
+		rv{..rvZero(), xs: []rv{rvInt(op.Ints[0]), rvInt(op.Ints[1]), allocStr(h, op.Strs[0]), allocStr(h, op.Strs[1])}}
+	case "ergo_exec_running_unread" | "ergo_exec_running_close":
+		rvZero()
+	case _:
+		rvInt(op.Ints[0])
+	}
+}
+
+// testsandboxAsk is the answer of a started program's operation op of args
+// (at its tape text) in the run st, none for any other operation. In a test
+// folder a start runs in its sandbox (sandbox, the Host the case holds;
+// with none it is refused, testsandboxNoHost); out of one, a bare start is
+// exec.Runner's, and one with a root or an interactive input is answered
+// as a host with no sandbox of it.
+func testsandboxAsk(st mut hostState, sandbox option.Option[exec.Host], op string, args []V, at string) option.Option[HostOp] needs exec.Runner {
+	if op == "ergo_exec_start" {
+		return option.Some{testsandboxStart(st, sandbox, args, at)}
+	}
+	if !testsandboxIsOp(op) {
+		return option.None
+	}
+	let k = args[0].N - 1
+	if k < 0 || k >= (*st).runs.Len() {
+		return option.Some{HostOp{Op: testfolderRefusedOp, Args: at, Ints: []int{}, Str: "nb2 interp: \(op) of no program this run started", Strs: []string{}}}
+	}
+	let none = HostOp{Op: op, Args: at, Ints: []int{}, Str: "", Strs: []string{}}
+	let mut r = (*st).runs[k]
+	let mut answer = none
+	match op {
+	case "ergo_exec_running_reader":
+		answer = HostOp{..none, Ints: []int{args[0].N}}
+	case "ergo_exec_running_pid":
+		answer = HostOp{..none, Ints: []int{r.p.Pid()}}
+	case "ergo_exec_running_next":
+		answer = HostOp{..none, Ints: []int{0, 0}}
+		if !r.done && r.caller {
+			if r.back.Len() > 0 {
+				answer = HostOp{..none, Ints: []int{if r.back[0].Stderr { 1 } else { 0 }, 1}, Str: r.back[0].Text}
+				r.back = r.back[1:r.back.Len()]
+			} else {
+				for c in r.p.Chunks() {
+					answer = HostOp{..none, Ints: []int{if c.Stderr { 1 } else { 0 }, 1}, Str: c.Text}
+					break
+				}
+			}
+		}
+	case "ergo_exec_running_unread":
+		if !r.done {
+			r.back = []exec.Chunk{exec.Chunk{Text: args[1].S, Stderr: args[2].N != 0}}.Concat(r.back)
+		}
+	case "ergo_exec_running_wait":
+		if !r.done {
+			r.status = r.p.Wait()
+			r.done = true
+		}
+		answer = HostOp{..none, Ints: []int{r.status}}
+	case "ergo_exec_running_stop" | "ergo_exec_running_close":
+		if !r.done {
+			r.status = r.p.Stop()
+			r.done = true
+		}
+		answer = HostOp{..none, Ints: []int{r.status}}
+	case _:
+		let write = op == "ergo_exec_running_write_stdin"
+		answer = HostOp{..none, Ints: []int{0, 0}, Strs: []string{"", ""}}
+		if write {
+			r.p.WriteStdin(args[1].S) catch {
+			case exec.Failed as f:
+				answer = HostOp{..none, Ints: []int{9, 0}, Strs: []string{f.Name, f.Reason}}
+			}
+		} else {
+			r.p.CloseStdin() catch {
+			case exec.Failed as f:
+				answer = HostOp{..none, Ints: []int{9, 0}, Strs: []string{f.Name, f.Reason}}
+			}
+		}
+	}
+	(*st).runs[k] = r
+	option.Some{answer}
+}
+
+// testsandboxStart is ergo_exec_start of args (root, interactive, grace,
+// request: std exec's sinkRequest then its hostRequest) in st: Ints [key,
+// kind, errno, which] and Str the text, kind 1 no program found, 2 one
+// that may not run or a root out of the folder, 4 a request it cannot
+// read, and 9 any other failure, its reason the text (std exec's startVia
+// reads it back as the Failed's Reason).
+func testsandboxStart(st mut hostState, sandbox option.Option[exec.Host], args []V, at string) HostOp needs exec.Runner {
+	let none = HostOp{Op: "ergo_exec_start", Args: at, Ints: []int{0, 0, 0, 0}, Str: "", Strs: []string{}}
+	let root = args[0].S
+	let interactive = args[1].N != 0
+	let (sinks, spec) = testsandboxSinks(args[3].S)
+	if sinks.Len() < 6 || spec == "" {
+		return HostOp{..none, Ints: []int{0, 4, 22, 0}}
+	}
+	let c = execCommandOf(spec).WithGrace(duration(int64(args[2].N)))
+	let s = exec.Streams{Stdout: testsandboxSink(sinks[0], sinks[1], sinks[2]), Stderr: testsandboxSink(sinks[3], sinks[4], sinks[5])}
+	let caller = sinks[0] == "3" || sinks[3] == "3"
+	let folder = (*st).folder
+	if folder == "" {
+		if root != "" || interactive {
+			return HostOp{..none, Ints: []int{0, 9, 0, 0}, Str: testsandboxPrefix + "the nb2 interpreter's host gives no sandbox of " + if root == "" { "an interactive start" } else { root }}
+		}
+		return testsandboxStarted(st, none, caller, func() exec.Running fails exec.NotFound | exec.Denied | exec.Failed { try exec.Runner.Start(c, s) })
+	}
+	let held = match sandbox {
+	case option.Some as h:
+		h.Value
+	case option.None:
+		return HostOp{Op: testfolderRefusedOp, Args: at, Ints: []int{}, Str: testsandboxNoHost, Strs: []string{}}
+	}
+	let h = exec.Confine(held, if root == "" { folder } else { root }) catch {
+	case exec.Denied:
+		return HostOp{..none, Ints: []int{0, 2, 0, 0}}
+	}
+	if interactive {
+		return testsandboxStarted(st, none, caller, func() exec.Running fails exec.NotFound | exec.Denied | exec.Failed { try h.StartInteractive(c, s) })
+	}
+	testsandboxStarted(st, none, caller, func() exec.Running fails exec.NotFound | exec.Denied | exec.Failed { try h.Start(c, s) })
+}
+
+// testsandboxStarted is the answer none of the start start in st: the new
+// program's key (its Running kept in st.runs), or its failure.
+func testsandboxStarted(st mut hostState, none HostOp, caller bool, start func() exec.Running fails exec.NotFound | exec.Denied | exec.Failed) HostOp {
+	let p = start() catch {
+	case exec.NotFound:
+		return HostOp{..none, Ints: []int{0, 1, 0, 0}}
+	case exec.Denied:
+		return HostOp{..none, Ints: []int{0, 2, 0, 0}}
+	case exec.Failed as f:
+		return HostOp{..none, Ints: []int{0, 9, 0, 0}, Str: f.Reason}
+	}
+	(*st).runs = (*st).runs.Append(testsandboxRunning{p: p, back: []exec.Chunk{}, caller: caller, done: false, status: 0})
+	HostOp{..none, Ints: []int{(*st).runs.Len(), 0, 0, 0}}
+}
+
+// testsandboxEnd ends every program the run st started and did not
+// release, as the handle's last drop does (ergo_exec.c: the group by its
+// grace rule, reaped).
+func testsandboxEnd(st mut hostState) {
+	for i in 0..(*st).runs.Len() {
+		if !(*st).runs[i].done {
+			let status = (*st).runs[i].p.Stop()
+			(*st).runs[i] = testsandboxRunning{..(*st).runs[i], done: true, status: status}
+		}
+	}
+}
+
+// testsandboxSinks is ergo_exec_start's request req cut after its six sink
+// fields (std exec's sinkRequest: each its length in decimal, ":" and its
+// bytes): the fields, and the host request after them.
+func testsandboxSinks(req string) ([]string, string) {
+	let mut fields = []string{}
+	let mut i = 0
+	for fields.Len() < 6 && i < req.Len() {
+		let mut j = i
+		for j < req.Len() && req[j] != byte(58) {
+			j = j + 1
+		}
+		let n = decimalOf(req[i:j])
+		if j+1+n > req.Len() {
+			return (fields, "")
+		}
+		fields = fields.Append(req[j+1 : j+1+n])
+		i = j + 1 + n
+	}
+	(fields, req[i:req.Len()])
+}
+
+// testsandboxSink is the sink of a sink request's kind (std exec's
+// sinkKind), path and append mark.
+func testsandboxSink(kind string, path string, appends string) exec.Sink {
+	match kind {
+	case "1":
+		exec.Discard
+	case "2":
+		exec.ToFile{Path: path, Append: appends == "1"}
+	case "3":
+		exec.ToCaller
+	case "4":
+		exec.ToStdout
+	case _:
+		exec.Inherit
+	}
+}
+
+// testsandboxStep is op of args asked of the run st whose case holds held,
+// as the machine asks it (runtimeExtern): the runtime's refusal of an
+// operation no host operation answers (fiberUnmodelledText), the folder's
+// refusal, or the answer as the program reads it (hostValue).
+func testsandboxStep(st mut hostState, held exec.Host, op string, args []V) V {
+	if !isHostOp(op) {
+		return V{..unit(), S: fiberUnmodelledText(op)}
+	}
+	with context { exec.Runner: held } {
+		match testsandboxAsk(st, option.Some[exec.Host]{Value: held}, op, args, hostArgsText(op, args)) {
+		case option.Some as a:
+			if a.Value.Op == testfolderRefusedOp { V{..unit(), S: a.Value.Str} } else { hostValue(a.Value) }
+		case option.None:
+			V{..unit(), S: fiberUnmodelledText(op)}
+		}
+	}
+}
+
+// testsandboxStartArgs is ergo_exec_start's arguments for sh -c script in
+// root's sandbox ("" the folder's) with stdin as its standard input,
+// standard output to the sink kind out and standard error to errs, a pipe
+// for its input when interactive, and no grace.
+func testsandboxStartArgs(root string, interactive bool, out int, errs int, script string, stdin string) []V {
+	let field = func(s string) string { "\(s.Len()):" + s }
+	let req = field("\(out)") + field("") + field("") + field("\(errs)") + field("") + field("") + field("sh") + field("") + field(stdin) + field("/usr/bin:/bin") + field("2") + field("-c") + field(script) + field("PATH=/usr/bin:/bin")
+	[]V{V{..unit(), S: root}, IntV(if interactive { 1 } else { 0 }), IntV(0), V{..unit(), S: req}}
+}
+
+// testsandboxDrain reads the chunks of the program key to their end (at
+// most most of them): its standard output's text, its standard error's
+// and the count of the ends.
+func testsandboxDrain(st mut hostState, held exec.Host, key int, most int) (string, string, int) {
+	let mut texts = []string{"", ""}
+	let mut ends = 0
+	for _ in 0..most {
+		let c = testsandboxStep(st, held, "ergo_exec_running_next", []V{IntV(key)})
+		if c.Xs[2].N == 0 {
+			break
+		}
+		texts[c.Xs[1].N] = texts[c.Xs[1].N] + c.Xs[0].S
+		if c.Xs[0].S == "" {
+			ends = ends + 1
+		}
+	}
+	(texts[0], texts[1], ends)
+}

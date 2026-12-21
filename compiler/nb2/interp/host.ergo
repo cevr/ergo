@@ -43,7 +43,7 @@ func isHostOp(name string) bool {
 	case "ergo_fs_read_file" | "ergo_fs_read_dir" | "ergo_fs_stat" | "ergo_fs_lstat" | "ergo_fs_confine" | "ergo_fs_confine_last" | "ergo_fs_write_file" | "ergo_fs_mkdir" | "ergo_fs_chmod" | "ergo_fs_rename" | "ergo_fs_link" | "ergo_fs_exchange" | "ergo_fs_clone" | "ergo_fs_remove" | "ergo_fs_open_bounded" | "ergo_io_eprint" | "ergo_os_args" | "ergo_os_has_env" | "ergo_os_getenv" | "ergo_os_env_entries" | "ergo_os_getcwd" | "ergo_os_getpid" | "ergo_os_num_cpu" | "ergo_os_executable" | "ergo_time_host_now" | "ergo_time_host_mono" | "ergo_rand_u64" | "ergo_rand_bytes" | "ergo_exec_run" | "ergo_exec_run_in":
 		true
 	case _:
-		isHostEntryOp(name) || isRootHostOp(name) || hostfdIsOp(name) || hostsockIsOp(name) || hostrootIsOp(name)
+		isHostEntryOp(name) || isRootHostOp(name) || hostfdIsOp(name) || hostsockIsOp(name) || hostrootIsOp(name) || testsandboxIsOp(name)
 	}
 }
 
@@ -109,7 +109,7 @@ func hostArgShape(name string) string {
 	case "ergo_root_stat":
 		"rsn"
 	case _:
-		if hostsockIsOp(name) { hostsockShape(name) } else { hostrootShape(name) }
+		if hostsockIsOp(name) { hostsockShape(name) } else if testsandboxIsOp(name) { testsandboxShape(name) } else { hostrootShape(name) }
 	}
 }
 
@@ -180,7 +180,7 @@ func hostValue(op HostOp) V {
 	case "ergo_root_stat":
 		V{..unit(), Xs: []V{IntV(op.Ints[0]), IntV(op.Ints[1]), IntV(op.Ints[2]), V{..unit(), S: op.Str}}}
 	case _:
-		if hostsockIsOp(op.Op) { hostsockValue(op) } else if hostrootIsOp(op.Op) { hostrootValue(op) } else { unit() }
+		if hostsockIsOp(op.Op) { hostsockValue(op) } else if testsandboxIsOp(op.Op) { testsandboxValue(op) } else if hostrootIsOp(op.Op) { hostrootValue(op) } else { unit() }
 	}
 }
 
@@ -244,7 +244,7 @@ func hostExtraValueRC(h mut rcHeap, op HostOp) rv {
 		let root = if op.Ints[1] == 0 { rootCellRC(h, op.Ints[0], op.Str) } else { rvZero() }
 		rv{..rvZero(), xs: []rv{root, rvInt(op.Ints[1]), allocStr(h, op.Strs[0])}}
 	case _:
-		if hostsockIsOp(op.Op) { hostsockValueRC(h, op) } else if hostrootIsOp(op.Op) { hostrootValueRC(h, op) } else { rvZero() }
+		if hostsockIsOp(op.Op) { hostsockValueRC(h, op) } else if testsandboxIsOp(op.Op) { testsandboxValueRC(h, op) } else if hostrootIsOp(op.Op) { hostrootValueRC(h, op) } else { rvZero() }
 	}
 }
 
@@ -298,9 +298,9 @@ func hostPanics(entry HostOp) bool {
 // and its sockets (socks, hostsock.ergo) and the Files it opened (files,
 // hostroot.ergo), and the arguments its runner made for a case in a test
 // folder (args: hostCaseArgs).
-type hostState { clock0 option.Option[time.Time], roots []fs.HostRoot, locks Map[int, fs.FileLock], nextLock int, folder string, fds Map[int, string], socks hostsockState, files hostrootState, args []string }
+type hostState { clock0 option.Option[time.Time], roots []fs.HostRoot, locks Map[int, fs.FileLock], nextLock int, folder string, fds Map[int, string], socks hostsockState, files hostrootState, args []string, runs []testsandboxRunning }
 
-func newHostState() hostState { hostState{clock0: option.None, roots: []fs.HostRoot{}, locks: Map[int, fs.FileLock]{}, nextLock: 1, folder: "", fds: Map[int, string]{}, socks: hostsockNewState(), files: hostrootNewState(), args: []string{}} }
+func newHostState() hostState { hostState{clock0: option.None, roots: []fs.HostRoot{}, locks: Map[int, fs.FileLock]{}, nextLock: 1, folder: "", fds: Map[int, string]{}, socks: hostsockNewState(), files: hostrootNewState(), args: []string{}, runs: []testsandboxRunning{}} }
 
 // hostCaseArgs is what the run of st reads as its arguments
 // (ergo_os_args): a case in a test folder reads the list its runner made
@@ -474,10 +474,12 @@ func callHostIn(m mut Machine, fi int, args []V, inits bool, cores int, folder s
 					let (op, raw) = req.Value
 					let answer = performHostFullOp(&st, op, rootArgs(*m, op, raw), cores, cwd, h, sandbox)
 					if answer.Op == testfolderRefusedOp {
+						testsandboxEnd(&st)
 						return defect(answer.Str)
 					}
 					if answer.Op == hostsockWaitOp {
 						// An initializer runs alone: nothing can answer it.
+						testsandboxEnd(&st)
 						return defect(hostsockWaitWhy(op))
 					}
 					resumeHost(m, &fb, answer)
@@ -485,12 +487,14 @@ func callHostIn(m mut Machine, fi int, args []V, inits bool, cores int, folder s
 				}
 			}
 			if fb.r.Kind != RValue {
+				testsandboxEnd(&st)
 				return flatResult(fb.r)
 			}
 		}
 	}
 	startMain(m, fi, args)
 	driveHost(m, &st, cores, cwd, h, sandbox, open)
+	testsandboxEnd(&st)
 	flatResult(m.end)
 }
 
@@ -658,6 +662,11 @@ func performHostFullOp(st mut hostState, op string, raw []V, cores int, cwd stri
 	// test folder performs it on the paths the folder confines them to,
 	// or answers it Denied or refused there (testfolderGate).
 	let at = hostArgsText(op, raw)
+	match testsandboxAsk(st, sandbox, op, raw, at) {
+	case option.Some as a:
+		return a.Value
+	case option.None:
+	}
 	match hostsockAsk(st, op, raw, at, cwd) {
 	case option.Some as s:
 		return s.Value
