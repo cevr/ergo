@@ -25,7 +25,7 @@ func hexOf(b []byte) string {
 func hex64(n int64) string {
 	let mut out = MakeSlice[byte](16)
 	for i in 0..16 {
-		out = out.Append(digits[int((n >> int64(60-4*i)) & 0xf)])
+		out = out.Append(digits[int((n>>int64(60-4*i))&0xf)])
 	}
 	out.Text()
 }
@@ -55,7 +55,7 @@ func all() fails totp.BadParams needs io.Console {
 	let edges = []int64{0, 1, 2, 255, 256, 2147483647, 2147483648, 4294967295, 4294967296, 1099511627779, 72057594037927936, 9223372036854775807, -9223372036854775807 - 1, -2, -1}
 	let vectors = []int64{0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 37037036, 37037037, 41152263, 66666666, 666666666}
 	try record(rfc, vectors)
-	try record(rfc + rfc + rfc + rfc, edges)
+	try record(rfc+rfc+rfc+rfc, edges)
 	for n in []int{0, 1, 10, 16, 20, 32, 55, 56, 63, 64, 65, 128, 129, 200} {
 		try record(secretOf(n), edges)
 	}

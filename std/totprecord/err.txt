@@ -1,2 +1,0 @@
-totprecord/main.ergo:2:1: error S001: Ergo has no package clause; the directory names the package
-check failed
