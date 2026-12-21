@@ -942,9 +942,6 @@
 #   }
 #   
 #   func main() {}
-2026-11-30 silent miss: S109 missing in neg expressions seed 42: p.ergo 2:5+1: S109 a value of type T has no text form yet: a type parameter has no text form in v1; interpolate a value of a basic type, or wait for derived text forms
-2026-11-30 silent miss: S109 missing in neg expressions seed 51: p.ergo 2:5+1: S109 a value of type T has no text form yet: a type parameter has no text form in v1; interpolate a value of a basic type, or wait for derived text forms
-2026-11-30 silent miss: S109 missing in neg expressions seed 9: p.ergo 2:5+1: S109 a value of type T has no text form yet: a type parameter has no text form in v1; interpolate a value of a basic type, or wait for derived text forms
 
 # == S102 contextvalues.go:112 "this context binds no %s, a capability of %s (rows.md, Context values)": 2 sites; smallest program, neg contextvalues seed 1:
 #   type A { Get() int }
@@ -1051,8 +1048,6 @@
 #   }
 #   
 #   func main() {}
-2026-11-30 silent miss: S108 missing in neg calls seed 15: p.ergo 4:6+3: S108 the argument has type Xq1, which does not match F: Xq1 binds an error row parameter, and no error row or catch arm of this package names Xq1, so it is no error type here; name it in a fails row or a catch arm, or write the type arguments (types.md, Error types 1; D6)
-2026-11-30 silent miss: S108 missing in neg calls seed 7: p.ergo 4:6+3: S108 the argument has type Xq2, which does not match F: Xq2 binds an error row parameter, and no error row or catch arm of this package names Xq2, so it is no error type here; name it in a fails row or a catch arm, or write the type arguments (types.md, Error types 1; D6)
 
 # == S108 contextvalues.go:103 "a context converts only to a Context of concrete capabilities, and %s names the row parameter %s: nothing builds an unknown row (rows.md, Context values)": 2 sites; smallest program, neg contextvalues seed 4:
 #   type A { Get() int }
@@ -2225,7 +2220,6 @@
 #   }
 #   
 #   func main() {}
-2026-11-30 silent miss: S108 missing in neg expressions seed 8: p.ergo 2:5+1: S108 a value of type func() int has no text form; interpolate a value of a basic type or of a type defined over one (grammar.md, Literals 5)
 
 # == S108 expr.go:742 "a machine value has no fields": 1 sites; smallest program, neg typing seed 9:
 #   type Closed {}
