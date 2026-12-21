@@ -825,57 +825,7 @@ func registerDeclsForPkg(prog mut Program, ctx mut CompileUnitCtx) ([]uint32, []
 				fnDeclNodes = fnDeclNodes.Append(fnIdx)
 			} else if kd == syntax.KLawDecl {
 				let ld = syntax.LawDeclOf(p.Tree, dc)
-				let lname = textOfNameNode(p, ld.Name)
-				let fnIdx = uint32(prog.Fns.Len())
-				let (fname, ln, cl) = resolveDeclSite(*prog, ctx.PkgIdx, uint32(f), p, ld.Name)
-				prog.DeclStart[fnIdx] = siteAtOffset(*prog, ctx.PkgIdx, uint32(f), syntax.TokPos(p, ld.Law))
-				prog.ResultSite[fnIdx] = siteAtOffset(*prog, ctx.PkgIdx, uint32(f), resultOffset(p, ld.Body, syntax.TokPos(p, ld.Law)))
-				let (tpNames, tpIDs) = extractTypeParamNames(prog, p, ld.TypeParams)
-				let mut ptypes = []uint32{}
-				let mut pmut = []bool{}
-				let mut pnames = []string{}
-				match dense.Unpack(ld.Params) {
-				case option.Some{Value: flNode}:
-					let (ps, pns, pms) = resolveFieldListParamTypes(prog, ctx, p, flNode, tpNames, tpIDs)
-					ptypes = ps
-					pnames = pns
-					pmut = pms
-				case option.None:
-				}
-				let pStart = uint32(prog.ParamTypes.Len())
-				for pt in ptypes { prog.ParamTypes = prog.ParamTypes.Append(pt) }
-				for pm in pmut { prog.ParamMut = prog.ParamMut.Append(pm) }
-				for pn in pnames { prog.ParamNames = prog.ParamNames.Append(pn) }
-				prog.Fns = prog.Fns.Append(FnMeta{
-					Name:       lname,
-					Pkg:        ctx.PkgIdx,
-					Kind:       FnKindLaw,
-					TypeIdx:    InternFunc(&prog.Types, ptypes, TypeBool, TypeVoid),
-					ParamCount: uint32(ptypes.Len()),
-					ParamStart: pStart,
-					CapCount:   uint32(0),
-					SlotCount:  uint32(ptypes.Len()),
-					CodeStart:  uint32(0),
-					CodeLen:    uint32(0),
-					FailsType:  TypeVoid,
-					ReturnType: TypeBool,
-					File:       uint32(f),
-					Node:       uint32(dense.Index(dc)),
-					Line:       ln,
-					Col:        cl,
-					FileName:   fname,
-					IsNative:   false,
-					NativeID:   NatNone,
-					IsMethod:   false,
-					RecvName:   "",
-					IsEqLaw:    ld.Equation,
-					GuardNode:  uint32(0),
-					HasGuard:   false,
-					HasParams:  ptypes.Len() > 0,
-				})
-				fnDeclNodes = fnDeclNodes.Append(uint32(f))
-				fnDeclNodes = fnDeclNodes.Append(uint32(dense.Index(dc)))
-				fnDeclNodes = fnDeclNodes.Append(fnIdx)
+				fnDeclNodes = compileLawFn(prog, ctx, f, p, dc, textOfNameNode(p, ld.Name), fnDeclNodes)
 			} else if kd == syntax.KTypeDecl {
 				let td = syntax.TypeDeclOf(p.Tree, dc)
 				if isSomeOpt(td.Where) && !isSomeOpt(td.TypeParams) {
@@ -965,6 +915,62 @@ func registerDeclsForPkg(prog mut Program, ctx mut CompileUnitCtx) ([]uint32, []
 		}
 	}
 	(varDeclNodes, fnDeclNodes, refinedDecls)
+}
+
+// compileLawFn registers the law declaration dc of the file f as a law
+// function titled title, and gives back fnDeclNodes with the function's
+// (file, node, function) triple, from which compileDeclFnBodies compiles
+// its body.
+func compileLawFn(prog mut Program, ctx mut CompileUnitCtx, f int, p syntax.Parsed, dc dense.ID[syntax.Node], title string, fnDeclNodes []uint32) []uint32 {
+	let ld = syntax.LawDeclOf(p.Tree, dc)
+	let fnIdx = uint32(prog.Fns.Len())
+	let (fname, ln, cl) = resolveDeclSite(*prog, ctx.PkgIdx, uint32(f), p, ld.Name)
+	prog.DeclStart[fnIdx] = siteAtOffset(*prog, ctx.PkgIdx, uint32(f), syntax.TokPos(p, ld.Law))
+	prog.ResultSite[fnIdx] = siteAtOffset(*prog, ctx.PkgIdx, uint32(f), resultOffset(p, ld.Body, syntax.TokPos(p, ld.Law)))
+	let (tpNames, tpIDs) = extractTypeParamNames(prog, p, ld.TypeParams)
+	let mut ptypes = []uint32{}
+	let mut pmut = []bool{}
+	let mut pnames = []string{}
+	match dense.Unpack(ld.Params) {
+	case option.Some{Value: flNode}:
+		let (ps, pns, pms) = resolveFieldListParamTypes(prog, ctx, p, flNode, tpNames, tpIDs)
+		ptypes = ps
+		pnames = pns
+		pmut = pms
+	case option.None:
+	}
+	let pStart = uint32(prog.ParamTypes.Len())
+	for pt in ptypes { prog.ParamTypes = prog.ParamTypes.Append(pt) }
+	for pm in pmut { prog.ParamMut = prog.ParamMut.Append(pm) }
+	for pn in pnames { prog.ParamNames = prog.ParamNames.Append(pn) }
+	prog.Fns = prog.Fns.Append(FnMeta{
+		Name:       title,
+		Pkg:        ctx.PkgIdx,
+		Kind:       FnKindLaw,
+		TypeIdx:    InternFunc(&prog.Types, ptypes, TypeBool, TypeVoid),
+		ParamCount: uint32(ptypes.Len()),
+		ParamStart: pStart,
+		CapCount:   uint32(0),
+		SlotCount:  uint32(ptypes.Len()),
+		CodeStart:  uint32(0),
+		CodeLen:    uint32(0),
+		FailsType:  TypeVoid,
+		ReturnType: TypeBool,
+		File:       uint32(f),
+		Node:       uint32(dense.Index(dc)),
+		Line:       ln,
+		Col:        cl,
+		FileName:   fname,
+		IsNative:   false,
+		NativeID:   NatNone,
+		IsMethod:   false,
+		RecvName:   "",
+		IsEqLaw:    ld.Equation,
+		GuardNode:  uint32(0),
+		HasGuard:   false,
+		HasParams:  ptypes.Len() > 0,
+	})
+	fnDeclNodes.Append(uint32(f)).Append(uint32(dense.Index(dc))).Append(fnIdx)
 }
 
 func appendFrontStr(head string, xs []string) []string {
