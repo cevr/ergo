@@ -1,0 +1,128 @@
+// Scratch: records Go's encoding/csv answers through std/csv's public API on the Go route.
+
+import csv
+import hex
+import io
+import os
+import strings
+
+func recordedField(s string) string {
+	if s == "" {
+		return "-"
+	}
+	hex.Encode(s)
+}
+
+func recordedRows(rows [][]string) string {
+	if rows.Len() == 0 {
+		return "="
+	}
+	let mut out = []string{}
+	for fields in rows {
+		let mut row = []string{}
+		for f in fields {
+			row = row.Append(recordedField(f))
+		}
+		out = out.Append(if row.Len() == 0 { "_" } else { strings.Join(row, ",") })
+	}
+	strings.Join(out, ";")
+}
+
+func recordedError(e csv.ParseError) string {
+	if e.Reason == "" {
+		return "ok"
+	}
+	"\(e.Line):\(e.Column)\t\(e.Reason)\t\(e.Message)"
+}
+
+func recordedRecord(fields []string, at []csv.Position) string {
+	let mut out = []string{}
+	for i, f in fields {
+		out = out.Append("\(at[i].Line):\(at[i].Column):" + recordedField(f))
+	}
+	strings.Join(out, ",")
+}
+
+let texts = []string{
+	"a,b\nc,d\n", "a,b\r\nc,d\r\n", "a,b\nc,d", "a,b\nc,d\r", "a\rb,c\n", "a\r\r\nb\n", "\n\na,b\n\n\nc,d\n\n",
+	"\r\n\r\na,b\r\n", "\ra,b\n", "\r\r\n", " a, b \n", "  \n\t\n", ",\n,\n", ",,\n,,\n", "a,\n,b\n", "a,,b\n",
+	"\"a\",\"b\"\n", "\"a,b\",c\n", "\"a\"\"b\",c\n", "\"\"\"\"\n", "\"\"\"a\"\"\"\n", "\"\",\"\"\n", "\"\"\n\"\"\n",
+	"\"a\nb\",c\nd,e\n", "\"a\r\nb\",c\r\nd,e\r\n", "\"a\rb\",c\n", "\"a\n\nb\",\"c\n\"\n\"d\",e\n", "x,\"a\nb\",y\n1,2,3\n",
+	"\"a\",b", "a,\"b\"", "a,\"b\"\r", "\"a\"\r\n", "a,\"\"", "\"a\n\"", "\"a\r\n\"\r\n",
+	"\xc3\xa9,\xe2\x82\xac\n\"\xc3\xa9\",x\n", "\xff,\x00\n\xfe,\"\xc3\"\n", "\xef\xbb\xbfa,b\n", "#a,b\n#c,d\n",
+	"a\"b\n", "ab,c\"d\n", "a,b\nc,d\"\n", "\n\na,b\"\n", "\xc3\xa9\xc3\xa9,\xc3\xa9\"\n", " \"a\"\n", "a, \"b\"\n", "\"a\nb\",c\"\n",
+	"\"a\"b\n", "\"a\" ,b\n", "a,\"b\"c\"\n", "\"a\nb\"c\n", "\"a\"\"b\"c\n", "\"a\"\rb\n", "x,y\n\"a\"b,c\n",
+	"\"a", "\"a\n", "\"a\nb", "\"a\nb\n", "\"a\n\n", "a,\"", "a,\"b\n", "\"a\"\"", "\"a\"\"\n", "\"a\r\n", "\"a\r", "x,y\na,\"b\nc\n",
+	"a,b\nc\n", "a,b\nc,d,e\n", "a\nb,c\n", "a,b\n\"\"\n", "a,b\n\n\nc\n", "a,b\n\"c\nd\"\n", "a,b\n\"c\nd\",e,f\nx\n", "a,b\nc,d\ne\n",
+	"a,b\nc\"d\n", "a\nb\nc\nd\"\n", "1,\"2\n2\"\n3,4\n5,\"6\n6\"7\n",
+}
+
+// Each field is formatted alone, beside another field, and in one row with all.
+let fields = []string{
+	"", "a", "a b", "a ", " a", " ", "\ta", "\t", "\va", "\fa", "\ra", "\r", "\na", "\n", "\r\n", "a\r\nb", "a\nb", "a\rb", ",", "a,b", "\"", "\"\"", "a\"b", "\"a\"",
+	"\\.", "\\.a", "a\\.", "\\", ".", "'a'", "#a", "-", "0", ";", "|", "\x00", "\x7f", "\xc3\xa9", "\xc3", "\xff", "\xc2\x85a", "\x85a", "\xc2\xa0a", "\xa0a", "\xe1\x9a\x80a",
+	"\xe2\x80\x80a", "\xe2\x80\x8aa", "\xe2\x80\x8ba", "\xe2\x80\xa8a", "\xe2\x80\xa9a", "\xe2\x80\xafa", "\xe2\x81\x9fa", "\xe3\x80\x80a", "\xef\xbb\xbfa", "a\xe3\x80\x80",
+}
+
+func scanLine(text string, limit int) string {
+	let mut records = []string{}
+	let mut err = "ok"
+	for r in csv.Rows(text) {
+		match r {
+		case csv.Parsed as p:
+			records = records.Append(recordedRecord(p.Fields, p.At))
+		case csv.Malformed as m:
+			err = recordedError(m.Error)
+		}
+		if records.Len() == limit {
+			break
+		}
+	}
+	let shown = if records.Len() == 0 { "=" } else { strings.Join(records, ";") }
+	"s\t\(limit)\t" + recordedField(text) + "\t" + shown + "\t" + err + "\n"
+}
+
+func readLine(text string) string {
+	let rows = csv.ReadAll(text) catch {
+	case csv.ParseError as e:
+		return "r\t2c\t" + recordedField(text) + "\t!\t" + recordedError(e) + "\n"
+	}
+	"r\t2c\t" + recordedField(text) + "\t" + recordedRows(rows) + "\tok\n"
+}
+
+func writeLine(rows [][]string) string {
+	"w\t2c\t" + recordedRows(rows) + "\t" + recordedField(csv.Format(rows)) + "\n"
+}
+
+func main() fails os.Exit needs os.Ambient {
+	let mut out = ""
+	let marks = []string{"a", ",", "\"", "\r", "\n"}
+	let mut short = []string{""}
+	let mut last = short
+	for _ in 0..3 {
+		let mut next = []string{}
+		for s in last {
+			for m in marks {
+				next = next.Append(s + m)
+			}
+		}
+		for s in next {
+			short = short.Append(s)
+		}
+		last = next
+	}
+	for t in short {
+		out = out + scanLine(t, 0) + readLine(t)
+	}
+	for t in texts {
+		out = out + scanLine(t, 0) + scanLine(t, 1) + scanLine(t, 2) + readLine(t)
+	}
+	out = out + writeLine([][]string{}) + writeLine([][]string{fields}) + writeLine([][]string{[]string{}, []string{"a"}, []string{}})
+	out = out + writeLine([][]string{[]string{"a", "b"}, []string{"c"}, []string{""}, []string{"", ""}, []string{"d,", "\"e\""}})
+	for f in fields {
+		out = out + writeLine([][]string{[]string{f}}) + writeLine([][]string{[]string{"x", f}, []string{f, "y"}})
+	}
+	with context { io.Stdout: io.NewHost() } {
+		io.Stdout.Print(out)
+	}
+}

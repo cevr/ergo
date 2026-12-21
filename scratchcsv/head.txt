@@ -1,0 +1,7 @@
+# Go encoding/csv answers recorded once while Go lived, by the scratch programs of unit STD-CSV-HOLDS-A-RECORDED-CORPUS-OF-GOS-ANSWERS r1. Fields are tab separated.
+# TEXT is hex bytes, '-' is empty. ROWS is fields joined by ',' and rows by ';'; '=' is no row, '_' a row of no field. DELIM is one hex byte.
+# ERROR is 'ok', or LINE:COLUMN, the reason and Go's whole message.
+# s LIMIT TEXT RECORDS ERROR: Reader.Read until LIMIT records (0 is no limit) or the end; each field is LINE:COLUMN:TEXT, its start as FieldPos gives it.
+# r DELIM TEXT ROWS ERROR: Reader.ReadAll with Comma DELIM; ROWS is '!' when it fails.
+# w DELIM ROWS TEXT: Writer.Write of each row with Comma DELIM; under a comma a row of one empty field is '""', the binding's one rule beside Go's.
+# b DELIM ANSWER: whether Go's reader and writer take DELIM as Comma.
