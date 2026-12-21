@@ -41,18 +41,19 @@ let hosttapeNone = ""
 // last taken entry (or past entries of other fibers it skipped), the fiber
 // whose entries follow there unless a mark says otherwise, and how many of
 // its own it took.
-type hosttapeCursor { at int, who string, taken int }
+type hosttapeCursor { at int, who string, taken int, from int }
 
-// hosttapeReplay is a tape's replay state: each fiber's cursor, and the
-// recording's last named fiber with the tape's length when it was named.
-type hosttapeReplay { cur Map[string, hosttapeCursor], recWho string, recLen int }
+// hosttapeReplay is a tape's replay state: each fiber's cursor, the
+// recording's last named fiber with the tape's length when it was named,
+// and the fibers of this run that ended by themselves (hosttapeDone).
+type hosttapeReplay { cur Map[string, hosttapeCursor], recWho string, recLen int, ended Map[string, bool] }
 
 // hosttapeFibers is a run's naming of its fibers: the running fiber's
 // path (hosttapeNone while none runs), each path's count of started
 // tasks, and each restartable Set member's path by "cell:member".
 type hosttapeFibers { at string, kids Map[string, int], members Map[string, string] }
 
-func hosttapeNewReplay() hosttapeReplay { hosttapeReplay{cur: Map[string, hosttapeCursor]{}, recWho: hosttapeEntry, recLen: 0} }
+func hosttapeNewReplay() hosttapeReplay { hosttapeReplay{cur: Map[string, hosttapeCursor]{}, recWho: hosttapeEntry, recLen: 0, ended: Map[string, bool]{}} }
 
 func hosttapeNewFibers() hosttapeFibers { hosttapeFibers{at: hosttapeNone, kids: Map[string, int]{}, members: Map[string, string]{}} }
 
@@ -97,8 +98,10 @@ func hosttapePathOf(f mut hosttapeFibers, task bool) string {
 // hosttapeStart starts a body run inline as a task: the running path is
 // held on held and the body's becomes the running one: the path member
 // (a Set member's "cell:member", "" for none) had, or the running fiber's
-// next child. It is that path.
-func hosttapeStart(f mut hosttapeFibers, held mut []string, member string) string {
+// next child; its replay cursor starts there (hosttapeBorn). It is that
+// path.
+func hosttapeStart(f mut hosttapeFibers, r mut hosttapeReplay, held mut []string, member string) string {
+	let parent = (*f).hosttapeRunning()
 	let known = if member == "" { option.None } else { (*f).members.Get(member) }
 	let p = match known {
 	case option.Some[string] as k:
@@ -111,12 +114,14 @@ func hosttapeStart(f mut hosttapeFibers, held mut []string, member string) strin
 	}
 	*held = (*held).Append((*f).at)
 	(*f).at = p
+	r.hosttapeBorn(p, parent)
 	p
 }
 
 // hosttapeEnd ends the innermost body hosttapeStart started, however it
 // ended: the held path runs again. It is that path.
-func hosttapeEnd(f mut hosttapeFibers, held mut []string) string {
+func hosttapeEnd(f mut hosttapeFibers, r mut hosttapeReplay, held mut []string) string {
+	r.hosttapeDone((*f).at)
 	let n = (*held).Len()
 	if n > 0 {
 		(*f).at = (*held)[n-1]
@@ -151,8 +156,46 @@ func hosttapeRecord(r mut hosttapeReplay, tape []HostOp, path string, entry Host
 	(*r).recWho = path
 	(*r).recLen = t.Len()
 	let c = r.hosttapeSeek(tape, path)
-	(*r).cur = (*r).cur.Put(path, hosttapeCursor{at: t.Len(), who: path, taken: c.taken + 1})
+	(*r).cur = (*r).cur.Put(path, hosttapeCursor{at: t.Len(), who: path, taken: c.taken + 1, from: t.Len()})
 	t
+}
+
+// hosttapeNewRun starts the naming of a run's tasks again (a law's next
+// case on the same machine): the entry's cursor goes on where it was, and
+// every task is born again (hosttapeBorn), so each case's tasks have the
+// same names on every machine whatever an earlier case started.
+func hosttapeNewRun(r mut hosttapeReplay) {
+	let entry = (*r).cur.Get(hosttapeEntry)
+	(*r).cur = Map[string, hosttapeCursor]{}
+	(*r).ended = Map[string, bool]{}
+	match entry {
+	case option.Some[hosttapeCursor] as c:
+		(*r).cur = (*r).cur.Put(hosttapeEntry, c.Value)
+	case option.None:
+	}
+}
+
+// hosttapeDone marks fiber path as ended by itself: its return, failure
+// or defect, never a stop at the run's end.
+func hosttapeDone(r mut hosttapeReplay, path string) {
+	(*r).ended = (*r).ended.Put(path, true)
+}
+
+// hosttapeBorn starts the cursor of task path, which fiber parent starts
+// now, where the parent's last taken entry ends: a task makes no host call
+// before it is started, so its own entries all come after its parent's
+// last one, and a replay over many cases seeks no tape twice.
+func hosttapeBorn(r mut hosttapeReplay, path string, parent string) {
+	if (*r).cur.Get(path) != option.None {
+		return
+	}
+	let from = match (*r).cur.Get(parent) {
+	case option.Some[hosttapeCursor] as k:
+		k.Value.from
+	case option.None:
+		0
+	}
+	(*r).cur = (*r).cur.Put(path, hosttapeCursor{at: from, who: if from == 0 { hosttapeEntry } else { parent }, taken: 0, from: from})
 }
 
 // hosttapeSeek moves fiber path's cursor over the entries of other fibers
@@ -162,7 +205,7 @@ func hosttapeSeek(r mut hosttapeReplay, tape []HostOp, path string) hosttapeCurs
 	case option.Some[hosttapeCursor] as k:
 		k.Value
 	case option.None:
-		hosttapeCursor{at: 0, who: hosttapeEntry, taken: 0}
+		hosttapeCursor{at: 0, who: hosttapeEntry, taken: 0, from: 0}
 	}
 	for c.at < tape.Len() {
 		let e = tape[c.at]
@@ -191,7 +234,7 @@ func hosttapeTake(r mut hosttapeReplay, tape []HostOp, path string, name string,
 		return Defect{hostMissing + name + " " + atText + hosttapeOfFiber(path, c.taken)}
 	}
 	let entry = tape[c.at]
-	(*r).cur = (*r).cur.Put(path, hosttapeCursor{at: c.at + 1, who: path, taken: c.taken + 1})
+	(*r).cur = (*r).cur.Put(path, hosttapeCursor{at: c.at + 1, who: path, taken: c.taken + 1, from: c.at + 1})
 	if entry.Op != name || entry.Args != atText {
 		return Defect{"panic: nb2 interp: host tape mismatch at \(c.at): got \(name)(\(atText)), tape has \(entry.Op)(\(entry.Args))" + hosttapeOfFiber(path, c.taken) + hosttapeOwnFrom(tape, c.at, path)}
 	}
@@ -229,6 +272,16 @@ func hosttapeOwnFrom(tape []HostOp, at int, path string) string {
 	"; fiber \(path) recorded from there: [" + xs + "]"
 }
 
+// hosttapeWaits reports whether host call name of fiber path waits in a
+// replay on m: a socket call past the fiber's own entries. The recording
+// records no socket call that waits (driveHost asks it again later), so
+// a fiber stopped at one when the recorded run ended asks it again here
+// and waits as it did there; a run whose fibers all wait so ends with
+// Go's deadlock line, which differs from the recording's end.
+func hosttapeWaits(m mut Machine, name string, path string) bool {
+	m.Tape.Len() > 0 && hostsockIsOp(name) && !m.tapeCur.hosttapeHas(m.Tape, path)
+}
+
 // hosttapeEnded ends a replay on m (a run that is not RunHost's): a run
 // that ended with a value or a failure while an entry of a fiber was never
 // taken ends in that disagreement instead. A run that ended in a defect
@@ -244,9 +297,12 @@ func hosttapeEnded(m mut Machine) {
 	}
 }
 
-// hosttapeLeft is the end of a replay of tape: "" when each fiber took
-// every entry of its own, else the disagreement naming the first fiber
-// that left one, with its recorded calls from there.
+// hosttapeLeft is the end of a replay of tape: "" when each fiber that
+// ended by itself took every entry of its own, else the disagreement
+// naming the first such fiber that left one, with its recorded calls from
+// there. A fiber the run's end stopped (or never ran), as Go's main
+// return ends its goroutines wherever they are, made a prefix of its
+// recorded calls that the schedule chose: no disagreement.
 func hosttapeLeft(r hosttapeReplay, tape []HostOp) string {
 	let mut who = hosttapeEntry
 	for i, e in tape {
@@ -260,7 +316,7 @@ func hosttapeLeft(r hosttapeReplay, tape []HostOp) string {
 		case option.None:
 			0
 		}
-		if i >= at {
+		if i >= at && r.ended.Get(who) != option.None {
 			return "panic: nb2 interp: host tape mismatch at \(i): fiber \(who) ended its host calls, tape has \(e.Op)(\(e.Args))" + hosttapeOwnFrom(tape, i, who)
 		}
 	}
@@ -268,23 +324,26 @@ func hosttapeLeft(r hosttapeReplay, tape []HostOp) string {
 }
 
 // HosttapeReplayAgreesExactlyWhenEachFibersOwnCallsAgree: a program of two
-// or three fibers (Main starts a task, which may start one of its own),
-// each making a drawn sequence of host calls, one of them maybe ending by
-// a defect before its last, is recorded under one drawn schedule (the
+// to four fibers (Main and tasks, each started by a drawn earlier fiber at
+// a drawn point among its calls: by one parent, and by a child), each
+// making a drawn sequence of host calls, the last task maybe ending by a
+// defect in place of its last, is recorded under one drawn schedule (the
 // yields before each call: the stand-in for SSA's other step counts) and
 // replayed, on a program that may change one fiber's own calls, under
 // another: the replay ends as the recording did exactly when every
-// fiber's own sequence is the same, whatever the interleaving, and else
-// is a host tape mismatch naming the fiber whose own sequence differs. The
-// counted tier, which runs each task inline, replays the same tape.
+// fiber's own sequence is the same, whatever the interleaving and
+// whichever parent started its task first, and else is a host tape
+// mismatch naming the fiber whose own sequence differs. The counted tier,
+// which runs each task inline, replays the same tape.
 law HosttapeReplayAgreesExactlyWhenEachFibersOwnCallsAgree(seed int) {
 	let mut g = hosttapeLawDraw{s: (if seed < 0 { -(seed + 1) } else { seed }) % 2147483648}
-	let n = 2 + g.hosttapeLawNext(2)
+	let n = 2 + g.hosttapeLawNext(3)
 	let mut calls = [][]int{}
 	let mut ys1 = [][]int{}
 	let mut ys2 = [][]int{}
-	let mut die = []bool{}
-	for _ in 0..n {
+	let mut parent = []int{-1}
+	let mut pos = []int{0}
+	for i in 0..n {
 		let k = g.hosttapeLawNext(4)
 		let mut cs = []int{}
 		let mut a = []int{}
@@ -297,9 +356,21 @@ law HosttapeReplayAgreesExactlyWhenEachFibersOwnCallsAgree(seed int) {
 		calls = calls.Append(cs)
 		ys1 = ys1.Append(a)
 		ys2 = ys2.Append(b)
-		// Only the last task may die: its own task would otherwise be
-		// stopped where the schedule had it.
-		die = die.Append(k > 0 && calls.Len() == n && n > 1 && g.hosttapeLawNext(4) == 0)
+		if i > 0 {
+			let p = g.hosttapeLawNext(i)
+			parent = parent.Append(p)
+			pos = pos.Append(g.hosttapeLawNext(calls[p].Len() + 1))
+		}
+	}
+	// Only a task that starts none may die: its own would otherwise be
+	// stopped where the schedule had them.
+	let mut die = []bool{}
+	for i in 0..n {
+		let mut starts = false
+		for j in 1..n {
+			starts = starts || parent[j] == i
+		}
+		die = die.Append(i > 0 && !starts && calls[i].Len() > 0 && g.hosttapeLawNext(4) == 0)
 	}
 	// The replayed program: one fiber's own calls changed (kind 1: one
 	// argument, 2: one call fewer, 3: one call more), or none (kind 0).
@@ -309,6 +380,7 @@ law HosttapeReplayAgreesExactlyWhenEachFibersOwnCallsAgree(seed int) {
 	let extra = g.hosttapeLawNext(4)
 	let mut calls2 = [][]int{}
 	let mut ys3 = [][]int{}
+	let mut none = [][]int{}
 	for j in 0..n {
 		let mut cs = []int{}
 		let mut ws = []int{}
@@ -323,11 +395,16 @@ law HosttapeReplayAgreesExactlyWhenEachFibersOwnCallsAgree(seed int) {
 			cs = cs.Append(extra)
 			ws = ws.Append(1)
 		}
+		let mut zs = []int{}
+		for _ in cs {
+			zs = zs.Append(0)
+		}
 		calls2 = calls2.Append(cs)
 		ys3 = ys3.Append(ws)
+		none = none.Append(zs)
 	}
-	let p1 = hosttapeLawProgram(calls, ys1, die)
-	let p2 = hosttapeLawProgram(calls2, ys3, die)
+	let p1 = hosttapeLawProgram(calls, ys1, die, parent, pos)
+	let p2 = hosttapeLawProgram(calls2, ys3, die, parent, pos)
 	let (m1, r1) = runHostWith(p1, []V{}, 1000000, []HostOp{}, func(op string, args []V) HostOp {
 		HostOp{Op: op, Args: hostArgsText(op, args), Ints: []int{}, Str: "v", Strs: []string{}}
 	})
@@ -345,20 +422,12 @@ law HosttapeReplayAgreesExactlyWhenEachFibersOwnCallsAgree(seed int) {
 	if differs < 0 {
 		// The counted tier runs each task inline: another interleaving
 		// again, the same fibers' own calls (it has no yield to give way).
-		let mut none = [][]int{}
-		for cs in ys3 {
-			let mut zs = []int{}
-			for _ in cs {
-				zs = zs.Append(0)
-			}
-			none = none.Append(zs)
-		}
-		let p3 = hosttapeLawProgram(calls2, none, die)
+		let p3 = hosttapeLawProgram(calls2, none, die, parent, pos)
 		let (rc, _, _) = CallCheckedTape(p3, p3.Entry, []V{}, 1000000, m1.Tape)
 		return r2.Kind == RValue && r2.V.N == r1.V.N && rc.Kind == RValue
 	}
 	let named = strings.Contains(r2.Msg, "host tape mismatch") || strings.Contains(r2.Msg, hostMissing)
-	r2.Kind == RDefect && named && strings.Contains(r2.Msg, "fiber "+hosttapeLawPath(differs)+" ")
+	r2.Kind == RDefect && named && strings.Contains(r2.Msg, "fiber "+hosttapeLawPath(parent, pos, differs)+" ")
 }
 
 // hosttapeLawDraw is the law's draws from one seed.
@@ -370,17 +439,39 @@ func hosttapeLawNext(g mut hosttapeLawDraw, n int) int {
 	((*g).s / 65536) % n
 }
 
-// hosttapeLawPath is the spawn path of fiber i of hosttapeLawProgram.
-func hosttapeLawPath(i int) string {
-	let mut p = hosttapeEntry
-	for _ in 0..i {
-		p = p + ".0"
+// hosttapeLawKids is fiber p's tasks in the order it starts them: by
+// their point among its calls, then by number.
+func hosttapeLawKids(parent []int, pos []int, p int) []int {
+	let mut kids = []int{}
+	for at in 0..1000 {
+		for j in 1..parent.Len() {
+			if parent[j] == p && pos[j] == at {
+				kids = kids.Append(j)
+			}
+		}
 	}
-	p
+	kids
+}
+
+// hosttapeLawPath is the spawn path of fiber i of hosttapeLawProgram, by
+// the language's rule: its parent's path and its index among the
+// parent's tasks.
+func hosttapeLawPath(parent []int, pos []int, i int) string {
+	if i == 0 {
+		return hosttapeEntry
+	}
+	let kids = hosttapeLawKids(parent, pos, parent[i])
+	let mut k = 0
+	for x, j in kids {
+		if j == i {
+			k = x
+		}
+	}
+	hosttapeLawPath(parent, pos, parent[i]) + "." + strconv.Itoa(k)
 }
 
 // hosttapeLawOwn is the calls a fiber makes: all but the last when it
-// dies before it.
+// dies in its place.
 func hosttapeLawOwn(cs []int, die bool) []int {
 	if die && cs.Len() > 0 { cs[0 : cs.Len()-1] } else { cs }
 }
@@ -398,26 +489,37 @@ func hosttapeLawSame(a []int, b []int) bool {
 }
 
 // hosttapeLawProgram is Main (function 0) and its tasks: fiber f starts
-// fiber f+1 as a task (when there is one), then for each of its calls i
-// gives way ys[f][i] times and calls ergo_os_getenv of Strs[calls[f][i]]
-// (a fiber with die set ends by a defect in place of its last call), then
-// joins its task and gives 0.
-func hosttapeLawProgram(calls [][]int, ys [][]int, die []bool) mir.Program {
+// each fiber j whose parent it is as a task just before its call pos[j]
+// (or at its end, when it has fewer calls), and for each of its calls i gives way ys[f][i] times
+// and calls ergo_os_getenv of Strs[calls[f][i]] (a fiber with die set
+// ends by a defect in place of its last call), then joins its tasks and
+// gives 0.
+func hosttapeLawProgram(calls [][]int, ys [][]int, die []bool, parent []int, pos []int) mir.Program {
 	let mut t = mir.NewTable()
 	let bodyTy = mir.FuncOf(&t, []int{}, mir.TInt, false)
 	let taskTy = mir.Handle(&t, "task", mir.TInt)
 	let mut fs = []mir.Func{}
 	for f in 0..calls.Len() {
-		let child = f+1 < calls.Len()
-		let mut code = []mir.Ins{}
-		if child {
-			code = code.Append(mir.Ins{Op: mir.OTypeDesc, D: 0, A: -1, B: -1, C: -1, K: mir.TInt, F: 0.0, Xs: []int{}, S: ""})
-			code = code.Append(mir.Ins{Op: mir.OTypeDesc, D: 5, A: -1, B: -1, C: -1, K: mir.TUnit, F: 0.0, Xs: []int{}, S: ""})
-			code = code.Append(mir.Ins{Op: mir.OClosure, D: 2, A: f + 1, B: -1, C: -1, K: 0, F: 0.0, Xs: []int{}, S: ""})
-			code = code.Append(mir.Ins{Op: mir.OExt, D: 3, A: -1, B: -1, C: -1, K: 0, F: 0.0, Xs: []int{2, 0, 5}, S: "ergo_task_spawn"})
+		let kids = hosttapeLawKids(parent, pos, f)
+		let mut locals = []int{mir.TInt, mir.TString, mir.TInt, mir.TInt, mir.TInt, mir.TInt}
+		for _ in kids {
+			locals = locals.Append(bodyTy).Append(taskTy)
+		}
+		let mut code = []mir.Ins{
+			mir.Ins{Op: mir.OTypeDesc, D: 0, A: -1, B: -1, C: -1, K: mir.TInt, F: 0.0, Xs: []int{}, S: ""},
+			mir.Ins{Op: mir.OTypeDesc, D: 5, A: -1, B: -1, C: -1, K: mir.TUnit, F: 0.0, Xs: []int{}, S: ""},
 		}
 		let mut died = false
-		for i, c in calls[f] {
+		for i in 0..calls[f].Len()+1 {
+			for x, j in kids {
+				if pos[j] == i || i == calls[f].Len() && pos[j] > i {
+					code = code.Append(mir.Ins{Op: mir.OClosure, D: 6 + 2*x, A: j, B: -1, C: -1, K: 0, F: 0.0, Xs: []int{}, S: ""})
+					code = code.Append(mir.Ins{Op: mir.OExt, D: 7 + 2*x, A: -1, B: -1, C: -1, K: 0, F: 0.0, Xs: []int{6 + 2*x, 0, 5}, S: "ergo_task_spawn"})
+				}
+			}
+			if i == calls[f].Len() {
+				break
+			}
 			if die[f] && i == calls[f].Len()-1 {
 				code = code.Append(mir.Ins{Op: mir.ODefect, D: -1, A: 4, B: -1, C: -1, K: 0, F: 0.0, Xs: []int{}, S: ""})
 				died = true
@@ -426,20 +528,20 @@ func hosttapeLawProgram(calls [][]int, ys [][]int, die []bool) mir.Program {
 			for _ in 0..ys[f][i] {
 				code = code.Append(mir.Ins{Op: mir.OExt, D: -1, A: -1, B: -1, C: -1, K: 0, F: 0.0, Xs: []int{}, S: "ergo_yield"})
 			}
-			code = code.Append(mir.Ins{Op: mir.OStr, D: 1, A: c, B: -1, C: -1, K: 0, F: 0.0, Xs: []int{}, S: ""})
+			code = code.Append(mir.Ins{Op: mir.OStr, D: 1, A: calls[f][i], B: -1, C: -1, K: 0, F: 0.0, Xs: []int{}, S: ""})
 			code = code.Append(mir.Ins{Op: mir.OExt, D: 1, A: -1, B: -1, C: -1, K: 0, F: 0.0, Xs: []int{1}, S: "ergo_os_getenv"})
 			code = code.Append(mir.Ins{Op: mir.ODrop, D: -1, A: 1, B: -1, C: -1, K: 0, F: 0.0, Xs: []int{}, S: ""})
 		}
 		if !died {
-			if child {
-				code = code.Append(mir.Ins{Op: mir.OExt, D: -1, A: -1, B: -1, C: -1, K: 0, F: 0.0, Xs: []int{3}, S: "ergo_task_join"})
-				code = code.Append(mir.Ins{Op: mir.ODrop, D: -1, A: 3, B: -1, C: -1, K: 0, F: 0.0, Xs: []int{}, S: ""})
-				code = code.Append(mir.Ins{Op: mir.ODrop, D: -1, A: 2, B: -1, C: -1, K: 0, F: 0.0, Xs: []int{}, S: ""})
+			for x, _ in kids {
+				code = code.Append(mir.Ins{Op: mir.OExt, D: -1, A: -1, B: -1, C: -1, K: 0, F: 0.0, Xs: []int{7 + 2*x}, S: "ergo_task_join"})
+				code = code.Append(mir.Ins{Op: mir.ODrop, D: -1, A: 7 + 2*x, B: -1, C: -1, K: 0, F: 0.0, Xs: []int{}, S: ""})
+				code = code.Append(mir.Ins{Op: mir.ODrop, D: -1, A: 6 + 2*x, B: -1, C: -1, K: 0, F: 0.0, Xs: []int{}, S: ""})
 			}
 			code = code.Append(mir.Ins{Op: mir.OConst, D: 4, A: -1, B: -1, C: -1, K: 0, F: 0.0, Xs: []int{}, S: ""})
 			code = code.Append(mir.Ins{Op: mir.ORet, D: -1, A: 4, B: -1, C: -1, K: 0, F: 0.0, Xs: []int{}, S: ""})
 		}
-		fs = fs.Append(mir.NewFunc(if f == 0 { "Main" } else { "task\(f)" }, 0, []int{mir.TInt, mir.TString, bodyTy, taskTy, mir.TInt, mir.TInt}, mir.TInt, []int{}, code, 0))
+		fs = fs.Append(mir.NewFunc(if f == 0 { "Main" } else { "task\(f)" }, 0, locals, mir.TInt, []int{}, code, 0))
 	}
 	mir.Program{Types: t, Funcs: fs, Strs: []string{"A", "B", "C", "D", "die"}, Entry: 0, Globals: []int{}, Inits: []int{}}
 }

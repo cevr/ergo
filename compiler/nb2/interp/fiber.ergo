@@ -189,7 +189,11 @@ func pastBound(m mut Machine, fn int) bool {
 // newFiber is a fiber that calls fi on args.
 func newFiber(m mut Machine, fi int, args []V, sched bool) fiber {
 	m.fibers = m.fibers + 1
+	let parent = m.fiberNames.hosttapeRunning()
 	let path = m.fiberNames.hosttapePathOf(sched)
+	if path != parent {
+		m.tapeCur.hosttapeBorn(path, parent)
+	}
 	let fb = fiber{id: m.fibers, st: stack[frame]{at: []frame{}, top: 0, spill: []frame{}}, r: noResult(), done: false, sched: sched, stopAt: 0, slots: []V{}, slotGens: []int{}, exits: []V{}, exitFrames: []int{}, cell: -1, set: false, ctx: m.ctx, secondaries: 0, firstAction: false, defectSite: "", siteSet: false, body: unit(), memberID: 0, tf: -1, tfAt: 0, budget: 0, path: path, held: []string{}}
 	if pastBound(m, fi) {
 		return fiber{..fb, r: defect(depthRefused()), done: true}
@@ -406,10 +410,10 @@ func extStep(m mut Machine, fb mut fiber, c frame, got Result) Result {
 	if t.k == kTaskGo {
 		if got.Kind == rNone {
 			let t1 = then{..t, baseSec: fb.secondaries, baseFirst: fb.firstAction, baseSiteSet: fb.siteSet, baseSite: fb.defectSite, taskSite: tasksPosText(m.P.Funcs[c.fi].Pos)}
-			fb.path = m.fiberNames.hosttapeStart(&fb.held, "")
+			fb.path = m.fiberNames.hosttapeStart(&m.tapeCur, &fb.held, "")
 			return feed(m, fb, frame{..c, k: t1}, a[0], []V{})
 		}
-		fb.path = m.fiberNames.hosttapeEnd(&fb.held)
+		fb.path = m.fiberNames.hosttapeEnd(&m.tapeCur, &fb.held)
 		let baseSec = t.baseSec
 		let baseFirst = t.baseFirst
 		let baseSiteSet = t.baseSiteSet
@@ -439,10 +443,10 @@ func extStep(m mut Machine, fb mut fiber, c frame, got Result) Result {
 			}
 			let mid = tasksPlainSetNextMember(m, cell)
 			let t1 = then{..t, c: cell, setMember: mid, baseSec: fb.secondaries, baseFirst: fb.firstAction, baseSiteSet: fb.siteSet, baseSite: fb.defectSite, taskSite: tasksPosText(m.P.Funcs[c.fi].Pos)}
-			fb.path = m.fiberNames.hosttapeStart(&fb.held, "\(cell):\(mid)")
+			fb.path = m.fiberNames.hosttapeStart(&m.tapeCur, &fb.held, "\(cell):\(mid)")
 			return feed(m, fb, frame{..c, k: t1}, a[1], []V{})
 		}
-		fb.path = m.fiberNames.hosttapeEnd(&fb.held)
+		fb.path = m.fiberNames.hosttapeEnd(&m.tapeCur, &fb.held)
 		let baseSec = t.baseSec
 		let baseFirst = t.baseFirst
 		let baseSiteSet = t.baseSiteSet
@@ -475,7 +479,7 @@ func extStep(m mut Machine, fb mut fiber, c frame, got Result) Result {
 				if restart {
 					tasksPlainSetIncrementRestarts(m, cell)
 					let t2 = then{..t, baseSec: fb.secondaries, baseFirst: fb.firstAction, baseSiteSet: fb.siteSet, baseSite: fb.defectSite}
-					fb.path = m.fiberNames.hosttapeStart(&fb.held, "\(cell):\(t.setMember)")
+					fb.path = m.fiberNames.hosttapeStart(&m.tapeCur, &fb.held, "\(cell):\(t.setMember)")
 					return feed(m, fb, frame{..c, k: t2}, a[1], []V{})
 				}
 			}
@@ -503,7 +507,7 @@ func extStep(m mut Machine, fb mut fiber, c frame, got Result) Result {
 			return defect(transformLimit(a[3].N))
 		}
 		if got.Kind != rNone {
-			fb.path = m.fiberNames.hosttapeEnd(&fb.held)
+			fb.path = m.fiberNames.hosttapeEnd(&m.tapeCur, &fb.held)
 		}
 		let mut acc = t.acc
 		if got.Kind == RDefect {
@@ -517,7 +521,7 @@ func extStep(m mut Machine, fb mut fiber, c frame, got Result) Result {
 		}
 		let xs = xsOf(a[2])
 		if acc.Len() < xs.Len() {
-			fb.path = m.fiberNames.hosttapeStart(&fb.held, "")
+			fb.path = m.fiberNames.hosttapeStart(&m.tapeCur, &fb.held, "")
 			return feed(m, fb, frame{..c, k: then{..t, acc: acc}}, a[4], []V{xs[acc.Len()]})
 		}
 		return valueOf(V{..unit(), Xs: []V{IntV(0), V{..unit(), Xs: acc}, unit()}})
@@ -636,6 +640,8 @@ let sentRefused = 2
 
 // startMain puts the entry fi on args on the run queue as its first fiber.
 func startMain(m mut Machine, fi int, args []V) {
+	m.fiberNames = hosttapeNewFibers()
+	m.tapeCur.hosttapeNewRun()
 	m.main = spawn(m, fi, args)
 	if m.queue.Len() == 0 {
 		m.end = m.ended[m.ended.Len()-1].r
@@ -683,6 +689,7 @@ func fiberTurns(m mut Machine) option.Option[(string, []V)] {
 		m.waited = false
 		m.moved = false
 		if runSwapped(m, &fb) {
+			m.tapeCur.hosttapeDone(fb.path)
 			m.idle = 0
 			if fb.id == m.main {
 				m.ended = m.ended.Append(fb)

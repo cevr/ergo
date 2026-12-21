@@ -3458,6 +3458,7 @@ func seqRunCheckedWithin(p mir.Program, fi int, args []V, steps int, tape []Host
 	tasksDropDiesRC(&h)
 	// The replay ends as the plain tier's does (hosttapeEnded).
 	if res.Kind != RDefect && h.tape.Len() > 0 {
+		h.tapeCur.hosttapeDone(hosttapeEntry)
 		let left = h.tapeCur.hosttapeLeft(h.tape)
 		if left != "" {
 			res = Result{Kind: RDefect, V: unit(), Fail: -1, Msg: left, Muts: []V{}}
