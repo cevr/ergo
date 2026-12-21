@@ -141,7 +141,9 @@ type Saw = SawTakenUp{ID string, Runs []string} | SawPlan{ID string, State loop.
 
 // WorkOnce is one pass of h's worker that tells no one what it sees.
 func WorkOnce(store memory.Store, h Host, stopping sync.Ref[bool]) []string fails unitrun.UnitFailed {
-	try WorkPass(store, h, stopping, func(_ Saw) {})
+	with context { tools.KernelPort: tools.ScriptedKernelPort{Engine: kernel.NewScriptedEngine(Map[string, kernel.ScriptedOutcome]{})} } {
+		try WorkPass(store, h, stopping, func(_ Saw) {})
+	}
 }
 
 func stepsOf(store memory.Store, plan loop.Plan) []memory.PlanStep {
@@ -187,8 +189,8 @@ func sawPlan(store memory.Store, id string, plan loop.Plan, state loop.LoopState
 	SawPlan{ID: id, State: state, Runs: runs, Settled: settled, Units: plan.Units.Len()}
 }
 
-// WorkPass is one pass of h's worker over the ledger's open work: each open plan goes on with a worker per running round (loop.Parallel) until it ended (its handle settled, waking its caller), is held down by the owner, waits (for the land lease or the pool, arming a timer at the time it names), or stopping says the process is quiescing (asked before every act, so an act is never cut); then each open unit run goes on one act at a time, in turn, the same way. It gives what it saw, one line each, and tells see each piece of work it takes up, before it acts, and where the piece stood each time it left it, as it happens.
-func WorkPass(store memory.Store, h Host, stopping sync.Ref[bool], see func(s Saw)) []string fails unitrun.UnitFailed {
+// WorkPass is one pass of h's worker over the ledger's open work: each open plan goes on with a worker per running round (loop.Parallel) until it ended (its handle settled, waking its caller), is held down by the owner, waits (for the land lease or the pool, arming a timer at the time it names), or stopping says the process is quiescing (asked before every act, so an act is never cut); then each open unit run goes on one act at a time, in turn, the same way. It gives what it saw, one line each, and tells see each piece of work it takes up, before it acts, and where the piece stood each time it left it, as it happens. Its turns' kernel cells run on the tools.KernelPort its caller binds (the daemon's served port).
+func WorkPass(store memory.Store, h Host, stopping sync.Ref[bool], see func(s Saw)) []string fails unitrun.UnitFailed needs tools.KernelPort {
 	let stop = func() bool { stopping.Get() }
 	let o = try onHost(h)
 	let mut lines = []string{}
@@ -197,7 +199,6 @@ func WorkPass(store memory.Store, h Host, stopping sync.Ref[bool], see func(s Sa
 		fs.Writes:        o.Files,
 		exec.Runner:      o.Run,
 		tools.Approver:   tools.AlwaysApprove,
-		tools.KernelPort: tools.ScriptedKernelPort{Engine: kernel.NewScriptedEngine(Map[string, kernel.ScriptedOutcome]{})},
 	} {
 		let mut moved = true
 		for moved && !stop() {
