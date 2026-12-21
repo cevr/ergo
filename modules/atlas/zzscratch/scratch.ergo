@@ -1,0 +1,46 @@
+import fs
+import os
+
+type Box { m fs.Mapped, n int } implements Closer
+
+func Close(b Box) {}
+
+func Size(b Box) int { b.m.Size() }
+
+type Maps {
+	Open(s string) Box,
+	law MutCopyCloseEmpties(s string) { mutCopyCloseEmpties(s) },
+	law MutFieldCopyCloseEmpties(s string) { mutFieldCopyCloseEmpties(s) },
+}
+
+type Host { files fs.Host } implements Maps
+
+let onHost = context needs os.TestAmbient { Maps: Host{files: fs.NewTestHost()} }
+
+func Open(h Host, s string) Box { Box{m: fs.MapText("x" + s), n: 1} }
+
+func scope(b mut Box) int {
+	let h = b
+	let n = h.Size()
+	h.Close()
+	n
+}
+
+func fieldScope(b mut Box) int {
+	let h = b.m
+	let n = h.Size()
+	h.Close()
+	n
+}
+
+func mutCopyCloseEmpties(s string) bool needs Maps {
+	let mut b = Maps.Open(s)
+	let n = scope(&b)
+	n == s.Len() + 1 && b.Size() == 0
+}
+
+func mutFieldCopyCloseEmpties(s string) bool needs Maps {
+	let mut b = Maps.Open(s)
+	let n = fieldScope(&b)
+	n == s.Len() + 1 && b.Size() == 0
+}
