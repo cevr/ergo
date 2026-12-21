@@ -273,7 +273,20 @@ func ReadStr(arena ValArena, v Val) string {
 }
 
 // RetainVal increments the reference count on slice or map backings held by v.
+// A tuple or record has no count of its own: a copy of its handle is one more
+// holder of each part, so RetainVal retains each part once (a part that is a
+// pack, its parts). A write through the copy then reads a slice's or map's
+// count above one and copies it (WriteSliceElemCOW, MapPutValCOW), and the
+// original keeps its value: docs/design.md, values. It walks the packs, never
+// a slice's or map's elements.
 func RetainVal(arena mut ValArena, v Val) {
+	if (v.Tag == TagTuple || v.Tag == TagRecord) && int(v.Aux) < arena.PackHeads.Len() {
+		let h = arena.PackHeads[int(v.Aux)]
+		for i in 0..int(h.Len) {
+			RetainVal(arena, arena.PackElems[int(h.Start)+i])
+		}
+		return
+	}
 	if v.Tag == TagSlice || v.Tag == TagArray {
 		let hi = int(v.Aux)
 		if hi < arena.SliceHeads.Len() {
@@ -291,8 +304,16 @@ func RetainVal(arena mut ValArena, v Val) {
 	}
 }
 
-// ReleaseVal decrements the reference count on slice or map backings held by v.
+// ReleaseVal decrements the reference count on slice or map backings held by
+// v; a tuple's or record's parts once each, as RetainVal retains them.
 func ReleaseVal(arena mut ValArena, v Val) {
+	if (v.Tag == TagTuple || v.Tag == TagRecord) && int(v.Aux) < arena.PackHeads.Len() {
+		let h = arena.PackHeads[int(v.Aux)]
+		for i in 0..int(h.Len) {
+			ReleaseVal(arena, arena.PackElems[int(h.Start)+i])
+		}
+		return
+	}
 	if v.Tag == TagSlice || v.Tag == TagArray {
 		let hi = int(v.Aux)
 		if hi < arena.SliceHeads.Len() {
@@ -312,6 +333,89 @@ func ReleaseVal(arena mut ValArena, v Val) {
 			}
 		}
 	}
+}
+
+// ACopyKeepsItsValueUnderWrites: a value held by one binding is never changed
+// by a write through another (docs/design.md, values). A record of a slice,
+// a map, a nested record of a slice and a slice of records goes through
+// a drawn sequence of element writes, each through a "let mut" copy, a
+// parameter the callee copies and writes, or a returned value; every value
+// of the sequence then equals the reference model, which copies eagerly.
+// The first failing draw is the shape of the wf10 boardtree fault (let mut
+// w = s; w.Up[i] = false changed s). Mutant: eval-pack-copy-retains-nothing.
+law ACopyKeepsItsValueUnderWrites(seed uint64, n uint8) {
+	verdictLinesOf(valueCopiesSource(seed, int(n)%6+1)) == []string{"ok Values"}
+}
+
+// valueCopiesSource is the program ACopyKeepsItsValueUnderWrites runs: ops
+// writes from v0, write k (from 1) setting the drawn place of v(k-1)'s
+// value to k in vk, and the test's asserts that each vk equals the model.
+func valueCopiesSource(seed uint64, ops int) string {
+	let mut model = [][]int{[]int{0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0}}
+	let mut body = "\tlet v0 = R{S: []int{0, 0, 0}, M: Map[int, int]{0: 0, 1: 0, 2: 0}, N: In{T: []int{0, 0, 0}}, L: []In{In{T: []int{0}}, In{T: []int{0}}, In{T: []int{0}}}}\n"
+	for k in 1..ops+1 {
+		let b = int((seed >> uint64(8*(k-1))) & uint64(255))
+		let form = b % 3
+		let sel = (b / 3) % 4
+		let i = (b / 12) % 3
+		let places = []string{"S[\(i)]", "M[\(i)]", "N.T[\(i)]", "L[\(i)].T[0]"}
+		if form == 0 {
+			body = body + "\tlet mut v\(k) = v\(k - 1)\n\tv\(k)." + places[sel] + " = \(k)\n"
+		} else if form == 1 {
+			body = body + "\tlet v\(k) = put(v\(k - 1), \(sel), \(i), \(k))\n"
+		} else {
+			body = body + "\tlet mut v\(k) = pass(v\(k - 1))\n\tv\(k)." + places[sel] + " = \(k)\n"
+		}
+		let mut next = model[k-1].Clone()
+		next[sel*3+i] = k
+		model = model.Append(next)
+	}
+	for k, m in model {
+		let mut parts = []string{}
+		for x in m {
+			parts = parts.Append("\(x)")
+		}
+		body = body + "\tassert same(v\(k), []int{" + strings.Join(parts, ", ") + "})\n"
+	}
+		"type In { T []int }\n\ntype R { S []int, M Map[int, int], N In, L []In }\n\n" +
+		"func put(r R, sel int, i int, x int) R {\n\tlet mut w = r\n\tif sel == 0 {\n\t\tw.S[i] = x\n\t} else if sel == 1 {\n\t\tw.M[i] = x\n\t} else if sel == 2 {\n\t\tw.N.T[i] = x\n\t} else {\n\t\tw.L[i].T[0] = x\n\t}\n\tw\n}\n\n" +
+		"func pass(r R) R { r }\n\n" +
+		"func same(r R, m []int) bool {\n\tfor j in 0..3 {\n\t\tif r.S[j] != m[j] || r.M[j] != m[3+j] || r.N.T[j] != m[6+j] || r.L[j].T[0] != m[9+j] {\n\t\t\treturn false\n\t\t}\n\t}\n\ttrue\n}\n\n" +
+		"test Values {\n" + body + "}\n"
+}
+
+// AWriteThroughAUniqueRecordCopiesNoSlice: n element writes through the
+// slice of a record one binding holds write in place (a copy of the record
+// retains its parts, so a write through a held copy copies, and a write
+// through the one holder does not): the arena's slice slots grow linearly
+// with n: at n and 2n the writes take fewer slots than n beyond what
+// building the slice takes, where a copy at each write takes n squared.
+// Mutant: eval-slice-write-copies-a-unique-slice.
+law AWriteThroughAUniqueRecordCopiesNoSlice(m uint8) {
+	let n = 8 + int(m)%8
+	let built = valueCopiesSlots(n, false)
+	let built2 = valueCopiesSlots(2*n, false)
+	let wrote = valueCopiesSlots(n, true)
+	let wrote2 = valueCopiesSlots(2*n, true)
+	built > 0 && built2 > 0 && wrote >= built && wrote-built < n && wrote2 >= built2 && wrote2-built2 < 2*n
+}
+
+// valueCopiesSlots is the arena's slice slots the test takes that builds a
+// record of a slice of n ints and, when writes, writes each of them
+// through it, or -1 when the test does not pass.
+func valueCopiesSlots(n int, writes bool) int {
+	let loop = if writes { "\tfor i in 0..\(n) {\n\t\tw.S[i] = i\n\t}\n" } else { "" }
+	let last = if writes { n - 1 } else { 0 }
+	let bind = if writes { "let mut w" } else { "let w" }
+	let src = "type R { S []int, N int }\n\ntest Writes {\n\tlet mut xs = []int{}\n\tfor _ in 0..\(n) {\n\t\txs = xs.Append(0)\n\t}\n\t" + bind + " = R{S: xs, N: 1}\n" + loop + "\tassert w.S[\(n - 1)] == \(last)\n}\n"
+	let (prog0, _) = boundLawParams(src, "")
+	let mut prog = prog0
+	let before = prog.Arena.SliceElems.Len()
+	let (vs, _) = EvalPackageLaws(&prog, prog.RootPkg, DefaultLawRunConfig(DefaultBudget(), uint64(1)))
+	if vs.Len() != 1 || vs[0].Status != StatusPassed {
+		return -1
+	}
+	prog.Arena.SliceElems.Len() - before
 }
 
 func retainSliceElems(arena mut ValArena, elems []Val) {
