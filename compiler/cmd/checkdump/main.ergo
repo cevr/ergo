@@ -614,7 +614,15 @@ func checkCorpus(specs []spec, paths []string, std string, threads int, derived 
 				}
 			}
 		}
-		if callsAt.Len() > 0 {
+		// A Hashing provider that writes no NormalForm checks twice too
+		// (modcheck.NormalSecond), as Check checks it.
+		let mut normalAt = []int{}
+		for i in 0..n {
+			if modcheck.NormalCandidate(units[i].Files) {
+				normalAt = normalAt.Append(i)
+			}
+		}
+		if callsAt.Len() > 0 || normalAt.Len() > 0 {
 			let first = load.LoadAll(units, []types.Iface{}, threads)
 			for i in callsAt {
 				let mut x = modcheck.CallsSecond(xs[i], units[i], option.None)
@@ -625,6 +633,15 @@ func checkCorpus(specs []spec, paths []string, std string, threads int, derived 
 				}
 				units[i] = x.Unit
 				xs[i] = x
+			}
+			for i in normalAt {
+				for li, lu in first.Units {
+					if lu == i {
+						let x = modcheck.NormalSecond(modcheck.Expanded{..xs[i], Unit: units[i]}, load.TypeAt(first, li))
+						units[i] = x.Unit
+						xs[i] = x
+					}
+				}
 			}
 		}
 		let p = load.LoadAll(units, []types.Iface{}, threads)
@@ -672,7 +689,7 @@ func checkCorpus(specs []spec, paths []string, std string, threads int, derived 
 			case option.None:
 				try specUnit(specs[i], std, wd, threads, &boot, &mods)
 			}
-			let mut x = es.expanded
+			let x = es.expanded
 			let keep = plan.Last[i] >= 0
 			let path = x.Unit.Path
 			let mut stepArts = arts
@@ -682,16 +699,10 @@ func checkCorpus(specs []spec, paths []string, std string, threads int, derived 
 				stepArts[mu.Path] = mst.A
 				stepDeps[mu.Path] = diag.Resources(mst.T.S, mst.T.K, stepDeps)
 			}
-			// A call derive's package checks twice (modcheck.CallsFirst).
-			match modcheck.CallsFirst(x.Unit, derives) {
-			case option.Some{Value: fu}:
-				let fst = load.Step(fu, stepArts, []types.Iface{}, threads, false)
-				x = modcheck.CallsSecond(x, fu, option.Some[load.Typed]{Value: fst.T})
-			case option.None:
-			}
-			let u = x.Unit
-			let st = load.Step(u, stepArts, []types.Iface{}, threads, keep)
-			blocks[i] = dumpOne(i, x, missingOf(imports[i], known), st.T, stepDeps)
+			// A call derive's package and a Hashing provider's check
+			// twice, as Check checks them (modcheck.StepPackage).
+			let (y, st) = modcheck.StepPackage(x, stepArts, derives, threads, keep)
+			blocks[i] = dumpOne(i, y, missingOf(imports[i], known), st.T, stepDeps)
 			match st.A {
 			case option.Some{Value: a}:
 				arts[path] = option.Some[load.Art]{Value: a}
