@@ -893,6 +893,39 @@ func walkDecl(w mut digestWalk, pk digestPkg, f int, node dense.ID[syntax.Node])
 	}
 }
 
+// DigestReachesTheOverTable: an over law's table is a declaration its
+// law reaches (types.md, Laws 17): two packages whose tables differ in
+// one row give the law different digests, and two that differ only in a
+// let the law does not reach give it the same one.
+// Mutants: bind-law-over-table-not-walked, lawdigest-skips-a-reached-let.
+law DigestReachesTheOverTable(a int, b int, c int, d int) {
+	let x = digestOverFixture(a, b, d)
+	let y = digestOverFixture(a, c, d)
+	x != "" && (x == y) == (b == c) && x == digestOverFixture(a, b, d+1)
+}
+
+// digestOverFixture is LawDeclDigest's digest of law L of a package whose
+// over table holds the rows a and row, beside a let other the law does
+// not name; the prelude packages the walk asks for are given empty, the
+// same at every call. "" when it does not digest.
+func digestOverFixture(a int, row int, other int) string {
+	let text = "type Pt { X int }\n\nlet other = \(other)\n\nlet rows = []Pt{\n\tPt{X: \(a)},\n\tPt{X: \(row)},\n}\n\nlaw L(v Pt) over rows source \"RFC 1\" {\n\tv.X == v.X\n}\n"
+	let mut srcs = Map[string, []LawSource]{}.Put("overfix", []LawSource{LawSource{Name: "over.ergo", Text: text}})
+	for _ in 0..8 {
+		match LawDeclDigest(srcs, "overfix.L", "", "") {
+		case LawDigested as x:
+			return x.Digest
+		case LawNeedsPackages as n:
+			for path in n.Paths {
+				srcs = srcs.Put(path, []LawSource{})
+			}
+		case LawUndigestable:
+			return ""
+		}
+	}
+	""
+}
+
 // declaredUse is whether the identifier x names a declaration or a
 // local of the package: a local that shadows an import is no qualifier.
 func declaredUse(pk digestPkg, f int, x dense.ID[syntax.Node]) bool {

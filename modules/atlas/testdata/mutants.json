@@ -8248,6 +8248,18 @@
       ]
     },
     {
+      "name": "atlas-lane-name-past-a-unit-name",
+      "origin": "wf10 NB2-GIVES-THE-GO-ROUTES-VERDICT-FOR-THE-LAWS-THAT-RUN-GIT-IN-THEIR-CASE-FOLDER r1",
+      "file": "modules/atlas/unitrun/workspace.ergo",
+      "decl": "laneName",
+      "from": "\tlet keep = workspaceUnitMax - 2\n",
+      "to": "\tlet keep = workspaceUnitMax\n",
+      "rule": "laneName's name is a unit name a workspace takes for every string: \"u-\" and the cleaned string, cut so the whole stays within ValidUnit's limit.",
+      "killers": [
+        "modules/atlas/unitrun:law:LaneNameIsAUnitNameAWorkspaceTakes"
+      ]
+    },
+    {
       "name": "atlas-serve-kernel-worker-life-not-under-handle-kernel-sup",
       "origin": "ATLAS-SERVE-RUNS-ITS-KERNEL-WORKERS-UNDER-HANDLE-KERNEL-SUP",
       "file": "modules/atlas/serve/kernel_worker.ergo",
@@ -8267,6 +8279,50 @@
       "rule": "A daemon stop stops every kernel worker life still running under handle-kernel-sup, and a start after it is refused (a daemon stop leaves a worker running).",
       "killers": [
         "modules/atlas/serve:law:EachKernelWorkerLifeIsAChildOfHandleKernelSup"
+      ]
+    },
+    {
+      "name": "atlas-serve-daemon-tree-not-stopped-when-serving-fails",
+      "origin": "ATLAS-SERVE-RUNS-AS-A-DAEMON-INCARNATION-UNDER-ITS-SUPERVISION-TREE",
+      "file": "modules/atlas/serve/daemon_tree.ergo",
+      "from": "\t\tif !stopped.Get() {\n\t\t\tstopped.Set(true)\n\t\t\tShutdownDaemonSupervisor(sup) catch {\n\t\t\tcase ServeError:\n\t\t\t}\n\t\t\treport(\"tree stopped\")\n\t\t}\n",
+      "to": "\t\tif !stopped.Get() {\n\t\t\tstopped.Set(true)\n\t\t\treport(\"tree stopped\")\n\t\t}\n",
+      "rule": "A serving daemon's tree is shut down however its serving body ends, by a failure or an interruption too, so no handle-kernel-sup outlives the daemon's serving (the tree is not stopped when serving ends by a failure).",
+      "killers": [
+        "modules/atlas/serve:law:AServingDaemonHoldsItsTreeFromBootToItsEnd"
+      ]
+    },
+    {
+      "name": "atlas-serve-daemon-tree-stopped-twice",
+      "origin": "ATLAS-SERVE-RUNS-AS-A-DAEMON-INCARNATION-UNDER-ITS-SUPERVISION-TREE",
+      "file": "modules/atlas/serve/daemon_tree.ergo",
+      "from": "\tstopped.Set(true)\n\ttry ShutdownDaemonSupervisor(sup)\n\treport(\"tree stopped\")\n",
+      "to": "\ttry ShutdownDaemonSupervisor(sup)\n\treport(\"tree stopped\")\n",
+      "rule": "A serving daemon's tree is shut down exactly once when its serving body returns: the exit guard does not stop it again (the tree is stopped twice).",
+      "killers": [
+        "modules/atlas/serve:law:AServingDaemonHoldsItsTreeFromBootToItsEnd"
+      ]
+    },
+    {
+      "name": "atlas-serve-daemon-tree-quiesce-leaves-the-hold-scheduler-sweeping",
+      "origin": "ATLAS-SERVE-RUNS-AS-A-DAEMON-INCARNATION-UNDER-ITS-SUPERVISION-TREE",
+      "file": "modules/atlas/serve/daemon_tree.ergo",
+      "from": "\tlet sched = try daemonTreeScheduler(t.Sup)\n\tlet _ = try sched.Ask(HoldPause) catch {\n\tcase actor.Stopped:\n\t\treturn SupervisionFailed{Reason: \"pool-hold-scheduler stopped during quiesce\"}\n\t}\n",
+      "to": "",
+      "rule": "A cutover's old side pauses its pool-hold scheduler before it sends its sockets, so between the successor's commit and the old side's end two daemons never sweep one store's holds (quiesce does not pause the old hold scheduler).",
+      "killers": [
+        "modules/atlas/serve:law:AServingDaemonHoldsItsTreeFromBootToItsEnd"
+      ]
+    },
+    {
+      "name": "atlas-serve-daemon-tree-rollback-leaves-the-hold-scheduler-paused",
+      "origin": "ATLAS-SERVE-RUNS-AS-A-DAEMON-INCARNATION-UNDER-ITS-SUPERVISION-TREE",
+      "file": "modules/atlas/serve/daemon_tree.ergo",
+      "from": "\tlet sched = try daemonTreeScheduler(t.Sup)\n\tlet _ = try sched.Ask(HoldResume{NowMs: nowMsFromClock()}) catch {\n\tcase actor.Stopped:\n\t\treturn SupervisionFailed{Reason: \"pool-hold-scheduler stopped during resume\"}\n\t}\n",
+      "to": "",
+      "rule": "A cutover that rolls back before its commit resumes the old side's pool-hold scheduler, which sweeps the holds that came due while it was paused (a rollback does not resume it).",
+      "killers": [
+        "modules/atlas/serve:law:AServingDaemonHoldsItsTreeFromBootToItsEnd"
       ]
     }
   ]
