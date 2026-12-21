@@ -646,7 +646,7 @@ func callFrame(m mut Machine, fb mut fiber, fi int, locals []V, pinned Map[int, 
 			continue
 		}
 		if op == mir.OZero {
-			ls[ins.D] = unit()
+			ls[ins.D] = zeroVal(m.P.Types, f.Locals[ins.D])
 		} else if op == mir.OConst {
 			let k = m.P.Types.Types[f.Locals[ins.D]].Kind
 			ls[ins.D] = if k == mir.KFloat { narrow(m.P.Types, f.Locals[ins.D], V{..unit(), F: ins.F}) } else { IntV(ins.K) }
@@ -2467,4 +2467,64 @@ law MakeReservesNoRoomBeforeItIsWritten(kind uint8, capShift uint8, capOff uint3
 		assert eBig == ""
 	}
 	true
+}
+
+// ZeroHoldsItsFieldsZeros: OZero of a tuple drawn from int, string, bool
+// and a nested (int, string) is the tuple of its fields' zeros, as Go's
+// zero value and a compiled frame's zeroed bytes are: a drawn path of
+// OField reads into it reach a leaf equal to that leaf kind's own zero
+// (0, "" or false), on the plain machine and the SSA one. Before the fix
+// OZero gave unit() with no fields, and the first OField read past its
+// end (std machines' Every timer reading outside a firing, a zero
+// time.Time; wf10 ERGO-SELF-TEST-GIVES-A-VERDICT-WHERE-IT-PANICS-INDEX-OUT-OF-RANGE-IN-MACHINES-MARKDOWN-WORKFLOW-AND-GALLERY).
+law ZeroHoldsItsFieldsZeros(kinds []uint8, pick uint8, inner uint8) {
+	let ins = func(op uint8, d int, a int, b int, c int, k int, xs []int) mir.Ins { mir.Ins{Op: op, D: d, A: a, B: b, C: c, K: k, F: 0.0, Xs: xs, S: ""} }
+	let mut tab = mir.NewTable()
+	let pair = mir.TupleOf(&tab, []int{mir.TInt, mir.TString})
+	let mut fields = []int{}
+	for k in kinds {
+		fields = fields.Append(interpZeroLeafType(pair, k))
+	}
+	if fields.Len() == 0 {
+		fields = fields.Append(pair)
+	}
+	let outer = mir.TupleOf(&tab, fields)
+	let j = int(pick) % fields.Len()
+	let mut locals = []int{mir.TInt, outer, fields[j]}
+	let mut code = []mir.Ins{ins(mir.OZero, 1, -1, -1, -1, 0, []int{}), ins(mir.OField, 2, 1, j, -1, 0, []int{})}
+	let mut leafT = fields[j]
+	if fields[j] == pair {
+		let k = int(inner) % 2
+		leafT = if k == 0 { mir.TInt } else { mir.TString }
+		locals = locals.Append(leafT)
+		code = code.Append(ins(mir.OField, 3, 2, k, -1, 0, []int{}))
+	}
+	let leaf = locals.Len() - 1
+	let want = locals.Len()
+	locals = locals.Append(leafT)
+	code = code.Append(if leafT == mir.TString { ins(mir.OStr, want, 0, -1, -1, 0, []int{}) } else { ins(mir.OConst, want, -1, -1, -1, 0, []int{}) })
+	let same = locals.Len()
+	locals = locals.Append(mir.TBool)
+	code = code.Append(ins(mir.OBin, same, leaf, want, mir.BEq, 0, []int{}))
+	code = code.Append(ins(mir.ORet, -1, same, -1, -1, 0, []int{}))
+	let main = mir.NewFunc("Main", 1, locals, mir.TBool, []int{}, code, 0)
+	let p = mir.Program{Types: tab, Funcs: []mir.Func{main}, Strs: []string{""}, Entry: 0, Globals: []int{}, Inits: []int{}}
+	let mut plain = New(p, 1000000)
+	let mut ssa = New(mir.ProgramToSSA(p), 1000000)
+	Call(&plain, 0, []V{IntV(1)}).V.N == 1 && Call(&ssa, 0, []V{IntV(1)}).V.N == 1
+}
+
+// interpZeroLeafType is the field type the draw k picks for
+// ZeroHoldsItsFieldsZeros: int, string, bool or the pair.
+func interpZeroLeafType(pair int, k uint8) int {
+	match k % 4 {
+	case 0:
+		mir.TInt
+	case 1:
+		mir.TString
+	case 2:
+		mir.TBool
+	case _:
+		pair
+	}
 }
