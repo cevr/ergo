@@ -154,12 +154,7 @@ let NatJsonAppendFloat = uint32(312)
 let NatJsonBytesText = uint32(313)
 // NatJsonIsNumber validates a standalone RFC 8259 JSON number.
 let NatJsonIsNumber = uint32(314)
-// NatJsonOpen parses JSON text into a json.Cursor native object.
-let NatJsonOpen = uint32(315)
-// NatJsonOpenChecked parses JSON text with checked limits into a json.Cursor.
-let NatJsonOpenChecked = uint32(316)
-// NatJsonSettleText completes text cursor decoding cleanly.
-let NatJsonSettleText = uint32(317)
+// Ids 315 to 317 (json.open, json.openChecked, json.settleText) are free: json's Cursor runs its std/native.externs Ergo body (nativeCursor); the evaluator's own cursor read the whole text at openChecked, where Go's reads check it.
 // NatTomlParse parses TOML 1.0 text into canonical JSON or fails Malformed.
 let NatTomlParse = uint32(318)
 // Ids 319 and 320 (csv.ReadAll, csv.Format) are free: those externs run their std/native.externs Ergo bodies (eval/externrows_test.ergo NativesWithARowAgreeWithTheirRowsBody found both apart from Go's).
@@ -957,9 +952,6 @@ func ResolveRound2PureNativeID(fullName string) uint32 {
 	if fullName == "json.appendFloat" || fullName == "json.goAppendFloat" { return NatJsonAppendFloat }
 	if fullName == "json.bytesText" { return NatJsonBytesText }
 	if fullName == "json.isNumber" { return NatJsonIsNumber }
-	if fullName == "json.open" { return NatJsonOpen }
-	if fullName == "json.openChecked" { return NatJsonOpenChecked }
-	if fullName == "json.settleText" { return NatJsonSettleText }
 	if fullName == "rpc.Tagged" { return NatRpcTagged }
 	if fullName == "toml.parse" { return NatTomlParse }
 	if fullName == "csv.scan" { return NatCbCsvScan }
@@ -1384,19 +1376,6 @@ func InvokeRound2PureNative(prog mut Program, na mut NativeObjArena, inFold bool
 		let (root, _, why) = JsonParse(&tmpNa, txt, int64(0), int64(0))
 		let isNum = why == "" && tmpNa.JsonNodeKind[int(root)] == uint8(2) && strings.TrimSpace(txt) == txt
 		return (BoolVal(TypeBool, isNum), UnitVal(), "", uint64(1 + txt.Len()))
-	}
-	if id == NatJsonOpen || id == NatJsonOpenChecked {
-		let txt = ReadStr(prog.Arena, args[0])
-		let maxB = if args.Len() > 1 { Int64FromBits(args[1].Data) } else { int64(0) }
-		let maxD = if args.Len() > 2 { Int64FromBits(args[2].Data) } else { int64(0) }
-		let (root, off, why) = JsonParse(na, txt, maxB, maxD)
-		if why != "" {
-			return (UnitVal(), makeStdRecordVal(prog, "Malformed", []string{"Offset", "Reason"}, []Val{MakeIntVal(prog.Types, TypeInt, uint64(off)), AllocStrVal(&prog.Arena, TypeString, why)}), "", uint64(1 + txt.Len()))
-		}
-		return (AllocJsonCursor(na, TypeVoid, root), UnitVal(), "", uint64(1 + txt.Len()))
-	}
-	if id == NatJsonSettleText {
-		return (UnitVal(), UnitVal(), "", uint64(1))
 	}
 	if id == NatTomlParse {
 		let txt = ReadStr(prog.Arena, args[0])
