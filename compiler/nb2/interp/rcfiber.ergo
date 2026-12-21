@@ -413,8 +413,10 @@ func extStepRC(h mut rcHeap, fb mut rcFiber, c rcFrame, got rcResult) rcResult {
 	if t.k == kTaskGo {
 		if got.kind == rNone {
 			let t1 = rcThen{..t, baseSec: fb.secondaries, baseFirst: fb.firstAction, baseSiteSet: fb.siteSet, baseSite: fb.defectSite, taskSite: tasksPosText(h.p.Funcs[c.fi].Pos)}
+			let _ = h.fiberNames.hosttapeStart(&h.tapeCur, &h.tapeHeld, "")
 			return feedRC(h, fb, rcFrame{..c, k: t1}, a[0].n, capsRC(h, a[0], "task:body"))
 		}
+		let _ = h.fiberNames.hosttapeEnd(&h.tapeCur, &h.tapeHeld)
 		let baseSec = t.baseSec
 		let baseFirst = t.baseFirst
 		let baseSiteSet = t.baseSiteSet
@@ -447,6 +449,7 @@ func extStepRC(h mut rcHeap, fb mut rcFiber, c rcFrame, got rcResult) rcResult {
 			}
 			let mid = tasksSetNextMemberRC(h, id)
 			let t1 = rcThen{..t, c: id, setMember: mid, setPhase: 0, baseSec: fb.secondaries, baseFirst: fb.firstAction, baseSiteSet: fb.siteSet, baseSite: fb.defectSite, taskSite: tasksPosText(h.p.Funcs[c.fi].Pos)}
+			let _ = h.fiberNames.hosttapeStart(&h.tapeCur, &h.tapeHeld, "\(id):\(mid)")
 			return feedRC(h, fb, rcFrame{..c, k: t1}, a[1].n, capsRC(h, a[1], "task:body"))
 		}
 		if t.setPhase == 1 {
@@ -455,6 +458,7 @@ func extStepRC(h mut rcHeap, fb mut rcFiber, c rcFrame, got rcResult) rcResult {
 			if delay >= 0 && h.cells[id].keyTy == 0 {
 				tasksSetIncrementRestartsRC(h, id)
 				let t2 = rcThen{..t, setPhase: 0, baseSec: fb.secondaries, baseFirst: fb.firstAction, baseSiteSet: fb.siteSet, baseSite: fb.defectSite}
+				let _ = h.fiberNames.hosttapeStart(&h.tapeCur, &h.tapeHeld, "\(id):\(t.setMember)")
 				return feedRC(h, fb, rcFrame{..c, k: t2}, t.args[1].n, capsRC(h, t.args[1], "task:body"))
 			}
 			let rec = RCDefectRecord{reason: t.pendingReason, site: t.pendingSite, taskSite: t.pendingTaskSite, inExitAction: t.pendingInAction, defectCount: t.pendingDefects, causeCount: t.pendingCauses, occurrence: t.pendingOcc, payloadType: -1, payload: rvZero()}
@@ -462,6 +466,7 @@ func extStepRC(h mut rcHeap, fb mut rcFiber, c rcFrame, got rcResult) rcResult {
 			tasksSetCloseRC(h, id)
 			return rcValueOf(rvInt(0))
 		}
+		let _ = h.fiberNames.hosttapeEnd(&h.tapeCur, &h.tapeHeld)
 		let baseSec = t.baseSec
 		let baseFirst = t.baseFirst
 		let baseSiteSet = t.baseSiteSet
@@ -496,6 +501,7 @@ func extStepRC(h mut rcHeap, fb mut rcFiber, c rcFrame, got rcResult) rcResult {
 				if n < lim {
 					tasksSetIncrementRestartsRC(h, id)
 					let t1 = rcThen{..t, setPhase: 0, baseSec: fb.secondaries, baseFirst: fb.firstAction, baseSiteSet: fb.siteSet, baseSite: fb.defectSite}
+					let _ = h.fiberNames.hosttapeStart(&h.tapeCur, &h.tapeHeld, "\(id):\(t.setMember)")
 					return feedRC(h, fb, rcFrame{..c, k: t1}, t.args[1].n, capsRC(h, t.args[1], "task:body"))
 				}
 			}
@@ -521,6 +527,9 @@ func extStepRC(h mut rcHeap, fb mut rcFiber, c rcFrame, got rcResult) rcResult {
 		if got.kind == rNone && a[3].n < 1 {
 			return rcDefect(transformLimit(a[3].n))
 		}
+		if got.kind != rNone {
+			let _ = h.fiberNames.hosttapeEnd(&h.tapeCur, &h.tapeHeld)
+		}
 		let mut acc = t.acc
 		if got.kind == RDefect {
 			return got
@@ -537,6 +546,7 @@ func extStepRC(h mut rcHeap, fb mut rcFiber, c rcFrame, got rcResult) rcResult {
 		let xs = a[2]
 		if acc.Len() < xs.slen {
 			let x = dupVal(h, a[0].n, h.cells[xs.cell].elems[acc.Len()], name)
+			let _ = h.fiberNames.hosttapeStart(&h.tapeCur, &h.tapeHeld, "")
 			return feedRC(h, fb, rcFrame{..c, k: rcThen{..t, acc: acc}}, a[4].n, capsRC(h, a[4], "task:body").Append(x))
 		}
 		let fields = if t.ty >= 0 { typeAt(h, t.ty).Fields } else { []mir.Field{} }

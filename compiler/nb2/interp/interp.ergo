@@ -401,8 +401,10 @@ let RDefect = 2
 
 // Machine is a run's state: the program, each function's label offsets,
 // standard output so far and the step budget left.
-// Tape, tapeAt and hostWait are the host tape recorded in program order,
-// the replay cursor, and whether RunHost suspends on host ops past Tape (host.ergo).
+// Tape, tapeCur, fiberNames and hostWait are the host tape recorded in
+// the order the run made its calls, each fiber's replay cursor and the
+// fibers' spawn paths (hosttape.ergo), and whether RunHost suspends on a
+// host op past the running fiber's own entries of Tape (host.ergo).
 // slots and slotGens (touched for MIR, POLY's captured frame slots) are
 // the pinned locals of the live frames, innermost last; gen counts them.
 // SometimesHits counts true hits per sometimes site in one law case (routed.md; touched for MIR).
@@ -437,7 +439,7 @@ let RDefect = 2
 // (timelineAdvancing). refused is the run's refusal (fiberUnmodelled):
 // the first operation this tier does not perform, as a defect naming it,
 // noResult while there is none; once set the run ends with it.
-type Machine { P mir.Program, labels [][]int, Out strings.Builder, Err strings.Builder, Steps int, globals []V, cells []V, poisoned []bool, cellTys []int, Tape []HostOp, tapeAt int, hostWait bool, slots []V, slotGens []int, gen int, SometimesHits []int, Boxes int, exits []V, exitFrames []int, Copied int, SlicePlaces int, stackSlots int, slotBound int, hostDepth int, fibers int, queue []fiber, ended []fiber, Ran []int, main int, end Result, Waited int, turn int, waited bool, moved bool, idle int, resumed bool, senders [][]V, sent []int, running []int, ctx V, firing bool, sleeps []timelineSleep, advances []timelineAdvancing, transforms []tasksTransform, dies []tasksDie, slices [][]V, refused Result }
+type Machine { P mir.Program, labels [][]int, Out strings.Builder, Err strings.Builder, Steps int, globals []V, cells []V, poisoned []bool, cellTys []int, Tape []HostOp, tapeCur hosttapeReplay, fiberNames hosttapeFibers, hostWait bool, slots []V, slotGens []int, gen int, SometimesHits []int, Boxes int, exits []V, exitFrames []int, Copied int, SlicePlaces int, stackSlots int, slotBound int, hostDepth int, fibers int, queue []fiber, ended []fiber, Ran []int, main int, end Result, Waited int, turn int, waited bool, moved bool, idle int, resumed bool, senders [][]V, sent []int, running []int, ctx V, firing bool, sleeps []timelineSleep, advances []timelineAdvancing, transforms []tasksTransform, dies []tasksDie, slices [][]V, refused Result }
 
 func unit() V { V{N: 0, F: 0.0, S: "", Xs: []V{}, Cap: 0, Box: Map[int, V]{}} }
 
@@ -459,7 +461,7 @@ func New(p mir.Program, steps int) Machine {
 		}
 		labels = labels.Append(at)
 	}
-	Machine{P: p, labels: labels, Out: strings.NewBuilder(), Err: strings.NewBuilder(), Steps: steps, globals: []V{}, cells: []V{}, poisoned: []bool{}, cellTys: []int{}, Tape: []HostOp{}, tapeAt: 0, hostWait: false, slots: []V{}, slotGens: []int{}, gen: 0, SometimesHits: []int{}, Boxes: 0, exits: []V{}, exitFrames: []int{}, Copied: 0, SlicePlaces: 0, stackSlots: 0, slotBound: StackSlotBound, hostDepth: 0, fibers: 0, queue: []fiber{}, ended: []fiber{}, Ran: []int{}, main: -1, end: noResult(), Waited: 0, turn: 0, waited: false, moved: false, idle: 0, resumed: false, senders: [][]V{}, sent: []int{}, running: []int{}, ctx: unit(), firing: false, sleeps: []timelineSleep{}, advances: []timelineAdvancing{}, transforms: []tasksTransform{}, dies: []tasksDie{}, slices: [][]V{[]V{}}, refused: noResult()}
+	Machine{P: p, labels: labels, Out: strings.NewBuilder(), Err: strings.NewBuilder(), Steps: steps, globals: []V{}, cells: []V{}, poisoned: []bool{}, cellTys: []int{}, Tape: []HostOp{}, tapeCur: hosttapeNewReplay(), fiberNames: hosttapeNewFibers(), hostWait: false, slots: []V{}, slotGens: []int{}, gen: 0, SometimesHits: []int{}, Boxes: 0, exits: []V{}, exitFrames: []int{}, Copied: 0, SlicePlaces: 0, stackSlots: 0, slotBound: StackSlotBound, hostDepth: 0, fibers: 0, queue: []fiber{}, ended: []fiber{}, Ran: []int{}, main: -1, end: noResult(), Waited: 0, turn: 0, waited: false, moved: false, idle: 0, resumed: false, senders: [][]V{}, sent: []int{}, running: []int{}, ctx: unit(), firing: false, sleeps: []timelineSleep{}, advances: []timelineAdvancing{}, transforms: []tasksTransform{}, dies: []tasksDie{}, slices: [][]V{[]V{}}, refused: noResult()}
 }
 
 // touched for SPIKE (NB2-MAIN-STACK ruling 8a): DepthBound is the deepest
@@ -646,7 +648,7 @@ func callFrame(m mut Machine, fb mut fiber, fi int, locals []V, pinned Map[int, 
 			continue
 		}
 		if op == mir.OZero {
-			ls[ins.D] = unit()
+			ls[ins.D] = zeroVal(m.P.Types, f.Locals[ins.D])
 		} else if op == mir.OConst {
 			let k = m.P.Types.Types[f.Locals[ins.D]].Kind
 			ls[ins.D] = if k == mir.KFloat { narrow(m.P.Types, f.Locals[ins.D], V{..unit(), F: ins.F}) } else { IntV(ins.K) }
@@ -657,9 +659,9 @@ func callFrame(m mut Machine, fb mut fiber, fi int, locals []V, pinned Map[int, 
 		} else if op == mir.OBin {
 			let ba = if ins.C == mir.BEq || ins.C == mir.BNe { interpMaterialize(*m, ls[ins.A]) } else { ls[ins.A] }
 			let bb = if ins.C == mir.BEq || ins.C == mir.BNe { interpMaterialize(*m, ls[ins.B]) } else { ls[ins.B] }
-			let r = binary(m.P.Types, f.Locals[ins.A], ins.C, ba, bb) catch {
-			case Defect as d:
-				return defect(d.Msg)
+			let (r, berr) = binary(m.P.Types, f.Locals[ins.A], ins.C, ba, bb)
+			if berr != "" {
+				return defect(berr)
 			}
 			ls[ins.D] = if r.S == "" && xsOf(r).Len() == 0 && m.P.Types.Types[f.Locals[ins.D]].Kind != mir.KFloat { IntV(mir.Wrap(m.P.Types, f.Locals[ins.D], r.N)) } else { narrow(m.P.Types, f.Locals[ins.D], r) }
 		} else if op == mir.OUn {
@@ -711,7 +713,14 @@ func callFrame(m mut Machine, fb mut fiber, fi int, locals []V, pinned Map[int, 
 				push(&fb.st, frame{fi: fi, ls: ls, pins: pins, pc: pc, mark: mark, em: em, k: thenOf(kYield)})
 				return kindOnly(rParked)
 			}
-			if isHostOp(ins.S) && m.hostWait && m.tapeAt >= m.Tape.Len() {
+			if isHostOp(ins.S) && !m.hostWait && fb.sched && hosttapeWaits(m, ins.S, fb.path) {
+				// A socket call the recording left waiting waits here too.
+				m.Steps = m.Steps + 1
+				m.waited = true
+				push(&fb.st, frame{fi: fi, ls: ls, pins: pins, pc: at, mark: mark, em: em, k: then{..thenOf(kRetry), c: -1}})
+				return kindOnly(rParked)
+			}
+			if isHostOp(ins.S) && m.hostWait && !m.tapeCur.hosttapeHas(m.Tape, fb.path) {
 				push(&fb.st, frame{fi: fi, ls: ls, pins: pins, pc: pc, mark: mark, em: em, k: then{..thenOf(kHost), args: vs, name: ins.S}})
 				return kindOnly(rParked)
 			}
@@ -906,7 +915,7 @@ func callFrame(m mut Machine, fb mut fiber, fi int, locals []V, pinned Map[int, 
 				// The step budget ran out at this back-edge (a reduction,
 				// as the native code counts it): the fiber stops here.
 				push(&fb.st, frame{fi: fi, ls: ls, pins: pins, pc: pc, mark: mark, em: em, k: thenOf(kFresh)})
-				fb.stopAt = fb.st.top
+				fb.stopAt = fiberStopsAll
 				return kindOnly(rParked)
 			}
 			if pc <= at && givesWay(m, *fb) {
@@ -927,7 +936,7 @@ func callFrame(m mut Machine, fb mut fiber, fi int, locals []V, pinned Map[int, 
 				// The step budget ran out at this back-edge (a reduction,
 				// as the native code counts it): the fiber stops here.
 				push(&fb.st, frame{fi: fi, ls: ls, pins: pins, pc: pc, mark: mark, em: em, k: thenOf(kFresh)})
-				fb.stopAt = fb.st.top
+				fb.stopAt = fiberStopsAll
 				return kindOnly(rParked)
 			}
 			if pc <= at && givesWay(m, *fb) {
@@ -1025,10 +1034,13 @@ func callFrame(m mut Machine, fb mut fiber, fi int, locals []V, pinned Map[int, 
 // Defect is a run's defect raised inside an operation.
 type Defect { Msg string }
 
-func binary(t mir.Table, ty int, op int, a V, b V) V fails Defect {
+// binary is pure (returning any defect message as the second element) so
+// callFrame's OBin passes m.P.Types as a read without Go's value lowering
+// deep-copying mir.Table on every OBin instruction (V2).
+func binary(t mir.Table, ty int, op int, a V, b V) (V, string) {
 	let k = t.Types[ty].Kind
 	if k == mir.KString {
-		return if op == mir.BAdd {
+		let v = if op == mir.BAdd {
 			V{..unit(), S: a.S + b.S}
 		} else if op == mir.BEq {
 			boolV(a.S == b.S)
@@ -1043,9 +1055,10 @@ func binary(t mir.Table, ty int, op int, a V, b V) V fails Defect {
 		} else {
 			boolV(a.S >= b.S)
 		}
+		return (v, "")
 	}
 	if k == mir.KFloat {
-		return if op == mir.BAdd {
+		let v = if op == mir.BAdd {
 			V{..unit(), F: a.F + b.F}
 		} else if op == mir.BSub {
 			V{..unit(), F: a.F - b.F}
@@ -1066,13 +1079,17 @@ func binary(t mir.Table, ty int, op int, a V, b V) V fails Defect {
 		} else {
 			boolV(a.F >= b.F)
 		}
+		return (v, "")
 	}
 	// A slice compared is an array (fromcheck's arrayOf): elementwise. A
 	// Map, and every value holding one, compares by its declared type
 	// (interpEqTyped).
 	if k == mir.KRecord || k == mir.KTuple || k == mir.KUnion || k == mir.KSlice || k == mir.KMap {
-		let eq = try interpEqTyped(t, ty, a, b)
-		return if op == mir.BEq { boolV(eq) } else { boolV(!eq) }
+		let (eq, err) = interpEqTypedPure(t, ty, a, b)
+		if err != "" {
+			return (unit(), err)
+		}
+		return (if op == mir.BEq { boolV(eq) } else { boolV(!eq) }, "")
 	}
 	let x = a.N
 	let y = b.N
@@ -1080,9 +1097,9 @@ func binary(t mir.Table, ty int, op int, a V, b V) V fails Defect {
 		let ux = bits.Unsigned64(int64(x))
 		let uy = bits.Unsigned64(int64(y))
 		if (op == mir.BDiv || op == mir.BRem) && uy == uint64(0) {
-			return Defect{Msg: "panic: runtime error: integer divide by zero"}
+			return (unit(), "panic: runtime error: integer divide by zero")
 		}
-		return if op == mir.BDiv {
+		let v = if op == mir.BDiv {
 			IntV(int(bits.Signed64(ux / uy)))
 		} else if op == mir.BRem {
 			IntV(int(bits.Signed64(ux % uy)))
@@ -1099,16 +1116,17 @@ func binary(t mir.Table, ty int, op int, a V, b V) V fails Defect {
 		} else {
 			intOp(op, x, y)
 		}
+		return (v, "")
 	}
 	if (op == mir.BDiv || op == mir.BRem) && y == 0 {
-		return Defect{Msg: "panic: runtime error: integer divide by zero"}
+		return (unit(), "panic: runtime error: integer divide by zero")
 	}
 	if op == mir.BShl || op == mir.BShr {
 		if y < 0 {
-			return Defect{Msg: "panic: runtime error: negative shift amount"}
+			return (unit(), "panic: runtime error: negative shift amount")
 		}
 	}
-	intOp(op, x, y)
+	(intOp(op, x, y), "")
 }
 
 func intOp(op int, x int, y int) V {
@@ -1160,8 +1178,16 @@ func intOp(op int, x int, y int) V {
 // Go's). binary passes the instruction's operand type; a type the table
 // does not hold is a defect, never an answer.
 func interpEqTyped(t mir.Table, ty int, a V, b V) bool fails Defect {
+	let (eq, err) = interpEqTypedPure(t, ty, a, b)
+	if err != "" {
+		fail Defect{Msg: err}
+	}
+	eq
+}
+
+func interpEqTypedPure(t mir.Table, ty int, a V, b V) (bool, string) {
 	if ty < 0 || ty >= t.Types.Len() {
-		fail Defect{Msg: "nb2 interp: equality of a value without its type"}
+		return (false, "nb2 interp: equality of a value without its type")
 	}
 	let tt = t.Types[ty]
 	let k = tt.Kind
@@ -1169,23 +1195,27 @@ func interpEqTyped(t mir.Table, ty int, a V, b V) bool fails Defect {
 		let ax = xsOf(a)
 		let bx = xsOf(b)
 		if ax.Len() != bx.Len() {
-			return false
+			return (false, "")
 		}
 		for e in ax {
 			let mut found = false
 			for g in bx {
 				if !found && deepEq(xsOf(e)[0], xsOf(g)[0]) {
 					found = true
-					if !(try interpEqTyped(t, tt.Value, xsOf(e)[1], xsOf(g)[1])) {
-						return false
+					let (sub, err) = interpEqTypedPure(t, tt.Value, xsOf(e)[1], xsOf(g)[1])
+					if err != "" {
+						return (false, err)
+					}
+					if !sub {
+						return (false, "")
 					}
 				}
 			}
 			if !found {
-				return false
+				return (false, "")
 			}
 		}
-		return true
+		return (true, "")
 	}
 	if k == mir.KRecord || k == mir.KTuple {
 		let ax = xsOf(a)
@@ -1194,42 +1224,50 @@ func interpEqTyped(t mir.Table, ty int, a V, b V) bool fails Defect {
 			let boxed = mir.Boxed(t, ty, i)
 			let x = interpEqPart(t, fld.T, ax, i, boxed)
 			let y = interpEqPart(t, fld.T, bx, i, boxed)
-			if !(try interpEqTyped(t, fld.T, x, y)) {
-				return false
+			let (sub, err) = interpEqTypedPure(t, fld.T, x, y)
+			if err != "" {
+				return (false, err)
+			}
+			if !sub {
+				return (false, "")
 			}
 		}
-		return true
+		return (true, "")
 	}
 	if k == mir.KUnion {
 		if a.N != b.N {
-			return false
+			return (false, "")
 		}
 		if a.N < 0 || a.N >= tt.Variants.Len() {
-			fail Defect{Msg: "nb2 interp: equality of a union value with no variant \(a.N)"}
+			return (false, "nb2 interp: equality of a union value with no variant \(a.N)")
 		}
 		let vt = tt.Variants[a.N]
 		let ax = xsOf(a)
 		let bx = xsOf(b)
 		if ax.Len() == 0 && bx.Len() == 0 {
-			return true
+			return (true, "")
 		}
 		let boxed = mir.VariantBoxed(t, ty, a.N)
-		return try interpEqTyped(t, vt, interpEqPart(t, vt, ax, 0, boxed), interpEqPart(t, vt, bx, 0, boxed))
+		return interpEqTypedPure(t, vt, interpEqPart(t, vt, ax, 0, boxed), interpEqPart(t, vt, bx, 0, boxed))
 	}
 	if k == mir.KSlice {
 		let ax = xsOf(a)
 		let bx = xsOf(b)
 		if ax.Len() != bx.Len() {
-			return false
+			return (false, "")
 		}
 		for i, x in ax {
-			if !(try interpEqTyped(t, tt.Elem, x, bx[i])) {
-				return false
+			let (sub, err) = interpEqTypedPure(t, tt.Elem, x, bx[i])
+			if err != "" {
+				return (false, err)
+			}
+			if !sub {
+				return (false, "")
 			}
 		}
-		return true
+		return (true, "")
 	}
-	deepEq(a, b)
+	(deepEq(a, b), "")
 }
 
 // interpEqPart is part i of parts, of type ty, unboxed when its edge is
@@ -1280,12 +1318,12 @@ func interpEqAll(x V, y V, want bool) bool {
 	for i, ty in tys {
 		let a = xs[i]
 		let b = ys[i]
-		let eq = binary(t, ty, mir.BEq, a, b) catch {
-		case Defect:
+		let (eq, eqErr) = binary(t, ty, mir.BEq, a, b)
+		if eqErr != "" {
 			return false
 		}
-		let ne = binary(t, ty, mir.BNe, a, b) catch {
-		case Defect:
+		let (ne, neErr) = binary(t, ty, mir.BNe, a, b)
+		if neErr != "" {
 			return false
 		}
 		if (eq.N == 1) != want || (ne.N == 1) == want {
@@ -1446,6 +1484,9 @@ func firingExtern(m mut Machine, name string) V fails Defect {
 
 // external runs the extern or builtin name on args.
 func external(m mut Machine, name string, args []V) V fails Defect {
+	if name == "ergo_hash" {
+		return try hashExtern(m.P.Types, args)
+	}
 	if strings.HasPrefix(name, "ergo_ref_") {
 		return try refExtern(m, name, args)
 	}
@@ -2464,4 +2505,64 @@ law MakeReservesNoRoomBeforeItIsWritten(kind uint8, capShift uint8, capOff uint3
 		assert eBig == ""
 	}
 	true
+}
+
+// ZeroHoldsItsFieldsZeros: OZero of a tuple drawn from int, string, bool
+// and a nested (int, string) is the tuple of its fields' zeros, as Go's
+// zero value and a compiled frame's zeroed bytes are: a drawn path of
+// OField reads into it reach a leaf equal to that leaf kind's own zero
+// (0, "" or false), on the plain machine and the SSA one. Before the fix
+// OZero gave unit() with no fields, and the first OField read past its
+// end (std machines' Every timer reading outside a firing, a zero
+// time.Time; wf10 ERGO-SELF-TEST-GIVES-A-VERDICT-WHERE-IT-PANICS-INDEX-OUT-OF-RANGE-IN-MACHINES-MARKDOWN-WORKFLOW-AND-GALLERY).
+law ZeroHoldsItsFieldsZeros(kinds []uint8, pick uint8, inner uint8) {
+	let ins = func(op uint8, d int, a int, b int, c int, k int, xs []int) mir.Ins { mir.Ins{Op: op, D: d, A: a, B: b, C: c, K: k, F: 0.0, Xs: xs, S: ""} }
+	let mut tab = mir.NewTable()
+	let pair = mir.TupleOf(&tab, []int{mir.TInt, mir.TString})
+	let mut fields = []int{}
+	for k in kinds {
+		fields = fields.Append(interpZeroLeafType(pair, k))
+	}
+	if fields.Len() == 0 {
+		fields = fields.Append(pair)
+	}
+	let outer = mir.TupleOf(&tab, fields)
+	let j = int(pick) % fields.Len()
+	let mut locals = []int{mir.TInt, outer, fields[j]}
+	let mut code = []mir.Ins{ins(mir.OZero, 1, -1, -1, -1, 0, []int{}), ins(mir.OField, 2, 1, j, -1, 0, []int{})}
+	let mut leafT = fields[j]
+	if fields[j] == pair {
+		let k = int(inner) % 2
+		leafT = if k == 0 { mir.TInt } else { mir.TString }
+		locals = locals.Append(leafT)
+		code = code.Append(ins(mir.OField, 3, 2, k, -1, 0, []int{}))
+	}
+	let leaf = locals.Len() - 1
+	let want = locals.Len()
+	locals = locals.Append(leafT)
+	code = code.Append(if leafT == mir.TString { ins(mir.OStr, want, 0, -1, -1, 0, []int{}) } else { ins(mir.OConst, want, -1, -1, -1, 0, []int{}) })
+	let same = locals.Len()
+	locals = locals.Append(mir.TBool)
+	code = code.Append(ins(mir.OBin, same, leaf, want, mir.BEq, 0, []int{}))
+	code = code.Append(ins(mir.ORet, -1, same, -1, -1, 0, []int{}))
+	let main = mir.NewFunc("Main", 1, locals, mir.TBool, []int{}, code, 0)
+	let p = mir.Program{Types: tab, Funcs: []mir.Func{main}, Strs: []string{""}, Entry: 0, Globals: []int{}, Inits: []int{}}
+	let mut plain = New(p, 1000000)
+	let mut ssa = New(mir.ProgramToSSA(p), 1000000)
+	Call(&plain, 0, []V{IntV(1)}).V.N == 1 && Call(&ssa, 0, []V{IntV(1)}).V.N == 1
+}
+
+// interpZeroLeafType is the field type the draw k picks for
+// ZeroHoldsItsFieldsZeros: int, string, bool or the pair.
+func interpZeroLeafType(pair int, k uint8) int {
+	match k % 4 {
+	case 0:
+		mir.TInt
+	case 1:
+		mir.TString
+	case 2:
+		mir.TBool
+	case _:
+		pair
+	}
 }
