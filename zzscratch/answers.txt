@@ -21,11 +21,11 @@ listen g 127.0.0.1:0	ok|127.0.0.1:8
 listen h localhost:0	ok|localhost:9
 listen i :0	ok|:10
 listen j [::1]:0	ok|[::1]:11
-dial c2 [::1]:11	ok|[::1]:12|[::1]:11
+dial c2 [::1]:10	dialFailed|[::1]:10|connection refused
 close d	ok
 dial x 127.0.0.1:4	dialFailed|127.0.0.1:4|connection refused
 listen d2 127.0.0.1:4	ok|127.0.0.1:4
-dial c3 127.0.0.1:4	ok|127.0.0.1:13|127.0.0.1:4
+dial c3 127.0.0.1:4	ok|127.0.0.1:12|127.0.0.1:4
 # Accept takes the dials in their order, and each end's bytes reach only its peer.
 new	ok
 listen l 127.0.0.1:0	ok|127.0.0.1:1
@@ -348,6 +348,7 @@ close f3	ok
 close t3	ok
 listen x 127.0.0.1:1	listenFailed|127.0.0.1:1|address already in use
 recvfds s 0 no	failed|received FDs exceeded maxFDs
+read s	ok|6f766572
 listen t4 127.0.0.1:1	ok|127.0.0.1:1
 dialunix d a.sock	ok||a.sock
 accept e l	ok|a.sock|
@@ -368,12 +369,19 @@ dup f6 t6	ok|1007
 sendfds c - f6	ok
 dup g6 t6	ok|1008
 sendfds c 7a f6,g6	ok
-recvfds s 64 r6	failed|FD message frame too large
-recvfds s 2 r7,r8	ok|-|1|1007
-close r6	none
+recvfds s 64 r6	ok|-|1|1007
+recvfds s 2 r7,r8	ok|7a|2|1007|1008
+close r6	ok
 close r7	ok
-close r8	none
+close r8	ok
 close f6	ok
 close g6	ok
 close t6	ok
-listen t7 127.0.0.1:1	listenFailed|127.0.0.1:1|address already in use
+listen t7 127.0.0.1:1	ok|127.0.0.1:1
+dup f7 t7	ok|1009
+sendfds c 6b f7	ok
+close f7	ok
+close t7	ok
+listen x 127.0.0.1:1	listenFailed|127.0.0.1:1|address already in use
+read s	ok|000000016b
+listen t8 127.0.0.1:1	ok|127.0.0.1:1
