@@ -16,8 +16,10 @@ import compiler/nb2/mir
 
 // execmemCarrier is one carrier's state; pending is the stdout its
 // stream holds unread, chunks how many chunks that is, fin the status
-// Wait and Stop give after the run's finish (Go's Running.status).
-type execmemCarrier { mem int, pid int, start int, done bool, status int, sig int, detached bool, token int, stream bool, chunks int, fin int, pending string }
+// Wait and Stop give after the run's finish (Go's Running.status), epoch
+// the run that made it (Machine.main: the law runner runs case after case
+// on one Machine, each a run of its own whose globals start again).
+type execmemCarrier { mem int, pid int, start int, done bool, status int, sig int, detached bool, token int, stream bool, chunks int, fin int, pending string, epoch int }
 
 // execmemCellTy marks a carrier's plain cell in Machine.cellTys (no type
 // of a program is negative); execmemKind is its counted cell's kind, its
@@ -132,8 +134,8 @@ func execmemKind0(k int) execmemAnswer { execmemAnswer{kind: k, n: 0, s: "", ns:
 // execmemNew is a new carrier at the key with token, as
 // ExecHostMemCarrier makes it: live, a stream when out or err goes to the
 // caller.
-func execmemNew(mem int, pid int, start int, out bool, err bool, token int) execmemCarrier {
-	execmemCarrier{mem: mem, pid: pid, start: start, done: false, status: 0, sig: 0, detached: false, token: token, stream: out || err, chunks: 0, fin: 0, pending: ""}
+func execmemNew(mem int, pid int, start int, out bool, err bool, token int, epoch int) execmemCarrier {
+	execmemCarrier{mem: mem, pid: pid, start: start, done: false, status: 0, sig: 0, detached: false, token: token, stream: out || err, chunks: 0, fin: 0, pending: "", epoch: epoch}
 }
 
 // execmemEnded is whether the stream of c ended: at its run's end or its
@@ -207,7 +209,7 @@ func execmemExtern(m mut Machine, name string, args []V) V fails Defect {
 					tokens = tokens + 1
 				}
 			}
-			let c = execmemNew(args[0].N, args[1].N, args[2].N, args[4].N != 0, args[5].N != 0, tokens+1)
+			let c = execmemNew(args[0].N, args[1].N, args[2].N, args[4].N != 0, args[5].N != 0, tokens+1, m.main)
 			let h = newCell(m, execmemCellTy, c.execmemToV())
 			return V{..unit(), Xs: []V{h, IntV(c.token)}}
 		}
@@ -215,7 +217,7 @@ func execmemExtern(m mut Machine, name string, args []V) V fails Defect {
 		for i, ty in m.cellTys {
 			if ty == execmemCellTy {
 				let c = execmemFromV(m.cells[i])
-				if c.mem == args[0].N && c.pid == args[1].N && c.start == args[2].N {
+				if c.epoch == m.main && c.mem == args[0].N && c.pid == args[1].N && c.start == args[2].N {
 					at = i
 				}
 			}
@@ -279,12 +281,12 @@ func execmemWaitOn(m mut Machine, args []V, ticket int) Result {
 
 func execmemToV(c execmemCarrier) V {
 	let b = func(x bool) V { boolV(x) }
-	V{..unit(), S: c.pending, Xs: []V{IntV(c.mem), IntV(c.pid), IntV(c.start), b(c.done), IntV(c.status), IntV(c.sig), b(c.detached), IntV(c.token), b(c.stream), IntV(c.chunks), IntV(c.fin)}}
+	V{..unit(), S: c.pending, Xs: []V{IntV(c.mem), IntV(c.pid), IntV(c.start), b(c.done), IntV(c.status), IntV(c.sig), b(c.detached), IntV(c.token), b(c.stream), IntV(c.chunks), IntV(c.fin), IntV(c.epoch)}}
 }
 
 func execmemFromV(v V) execmemCarrier {
 	let x = xsOf(v)
-	execmemCarrier{mem: x[0].N, pid: x[1].N, start: x[2].N, done: x[3].N != 0, status: x[4].N, sig: x[5].N, detached: x[6].N != 0, token: x[7].N, stream: x[8].N != 0, chunks: x[9].N, fin: x[10].N, pending: v.S}
+	execmemCarrier{mem: x[0].N, pid: x[1].N, start: x[2].N, done: x[3].N != 0, status: x[4].N, sig: x[5].N, detached: x[6].N != 0, token: x[7].N, stream: x[8].N != 0, chunks: x[9].N, fin: x[10].N, pending: v.S, epoch: x[11].N}
 }
 
 // execmemExternRC is execmemExtern in the counted interpreter, which
@@ -295,17 +297,17 @@ func execmemExternRC(h mut rcHeap, name string, args []rv) rv fails Defect {
 		if op == execmemOpNew {
 			let mut tokens = 0
 			for cell in h.cells {
-				if cell.kind == execmemKind && !cell.freed {
+				if cell.kind == execmemKind {
 					tokens = tokens + 1
 				}
 			}
-			let c = execmemNew(args[0].n, args[1].n, args[2].n, args[4].n != 0, args[5].n != 0, tokens+1)
+			let c = execmemNew(args[0].n, args[1].n, args[2].n, args[4].n != 0, args[5].n != 0, tokens+1, 0)
 			let id = allocCell(h, c.execmemToRC())
 			return rv{..rvZero(), xs: []rv{rv{..rvZero(), cell: id}, rvInt(c.token)}}
 		}
 		let mut at = -1
 		for i, cell in h.cells {
-			if cell.kind == execmemKind && !cell.freed {
+			if cell.kind == execmemKind {
 				let c = execmemFromRC(cell)
 				if c.mem == args[0].n && c.pid == args[1].n && c.start == args[2].n {
 					at = i
@@ -356,12 +358,12 @@ func execmemRCAnswer(h mut rcHeap, name string, a execmemAnswer) rv fails Defect
 
 func execmemToRC(c execmemCarrier) rcCell {
 	let b = func(x bool) int { if x { 1 } else { 0 } }
-	rcCell{kind: execmemKind, str: c.pending, elems: []rv{}, capTys: []int{c.mem, c.pid, c.start, b(c.done), c.status, c.sig, b(c.detached), c.token, b(c.stream), c.chunks, c.fin}, entries: []rcMapEntry{}, elemTy: -1, keyTy: -1, valTy: -1, rc: 1, shared: true, freed: false}
+	rcCell{kind: execmemKind, str: c.pending, elems: []rv{}, capTys: []int{c.mem, c.pid, c.start, b(c.done), c.status, c.sig, b(c.detached), c.token, b(c.stream), c.chunks, c.fin, c.epoch}, entries: []rcMapEntry{}, elemTy: -1, keyTy: -1, valTy: -1, rc: 1, shared: true, freed: false}
 }
 
 func execmemFromRC(cell rcCell) execmemCarrier {
 	let x = cell.capTys
-	execmemCarrier{mem: x[0], pid: x[1], start: x[2], done: x[3] != 0, status: x[4], sig: x[5], detached: x[6] != 0, token: x[7], stream: x[8] != 0, chunks: x[9], fin: x[10], pending: cell.str}
+	execmemCarrier{mem: x[0], pid: x[1], start: x[2], done: x[3] != 0, status: x[4], sig: x[5], detached: x[6] != 0, token: x[7], stream: x[8] != 0, chunks: x[9], fin: x[10], pending: cell.str, epoch: x[11]}
 }
 
 // execmemRef is the reference carrier the laws fold, written from Go's
@@ -640,11 +642,14 @@ law CarrierOperationsAgreeWithGosCarrier(seed int, length int) {
 	case Defect:
 		return false
 	}
-	ok && direct.Kind == RValue && direct.V.N == status && counted.Kind == RValue && counted.V.N == status && xsOf(made).Len() == 2 && errOnly.N == 1
+	ok && direct.Kind == RValue && direct.V.N == 2*status+2 && counted.Kind == RValue && counted.V.N == 2*status+2 && xsOf(made).Len() == 2 && errOnly.N == 1
 }
 
 // execmemSeqProgram is Main: a carrier (1, 1000, 1000) with no stream,
-// its Complete with status, then its Wait, which gives status.
+// its Complete with status, then its Wait, which gives status; with its
+// handle dropped, its State still gives status (Go's carrier table
+// outlives the Running), and a second carrier at the key gets token 2;
+// Main gives the sum, 2*status + 2.
 func execmemSeqProgram(status int) mir.Program {
 	let mut t = mir.NewTable()
 	let hTy = mir.Handle(&t, "running", mir.TInt)
@@ -663,10 +668,18 @@ func execmemSeqProgram(status int) mir.Program {
 		ext(execmemRowOf(execmemOpWait).sym, 7, []int{5}),
 		ins(mir.ODrop, -1, 5, -1, 0),
 		ins(mir.ODrop, -1, 4, -1, 0),
+		ext(execmemRowOf(execmemOpState).sym, 8, []int{0, 1, 1}),
+		ins(mir.OField, 9, 8, 1, 0),
+		ext(execmemRowOf(execmemOpNew).sym, 11, []int{0, 1, 1, 2, 3, 3}),
+		ins(mir.OField, 12, 11, 1, 0),
+		ins(mir.ODrop, -1, 11, -1, 0),
 		ins(mir.ODrop, -1, 2, -1, 0),
-		ins(mir.ORet, -1, 7, -1, 0),
+		mir.Ins{Op: mir.OBin, D: 10, A: 7, B: 9, C: mir.BAdd, K: 0, F: 0.0, Xs: []int{}, S: ""},
+		mir.Ins{Op: mir.OBin, D: 10, A: 10, B: 12, C: mir.BAdd, K: 0, F: 0.0, Xs: []int{}, S: ""},
+		ins(mir.ORet, -1, 10, -1, 0),
 	}
-	let locals = []int{mir.TInt, mir.TInt, mir.TString, mir.TBool, madeTy, hTy, mir.TInt, mir.TInt}
+	let stateTy = mir.TupleOf(&t, []int{mir.TBool, mir.TInt, mir.TInt})
+	let locals = []int{mir.TInt, mir.TInt, mir.TString, mir.TBool, madeTy, hTy, mir.TInt, mir.TInt, stateTy, mir.TInt, mir.TInt, madeTy, mir.TInt}
 	let main = mir.NewFunc("Main", 0, locals, mir.TInt, []int{}, code, 0)
 	mir.Program{Types: t, Funcs: []mir.Func{main}, Strs: []string{"app"}, Entry: 0, Globals: []int{}, Inits: []int{}}
 }
@@ -710,10 +723,39 @@ func execmemWaitProgram(status int, detach bool) mir.Program {
 // AWaitOnALiveCarrierParksUntilItsEnd: a task's Wait on a live memory
 // carrier parks its fiber until Main's Complete, then gives the status,
 // as Go's Running.Wait; a Detach while it waits leaves it waiting, and
-// it gives 0 then (Go's finish of a detached run sets no status).
+// it gives 0 then (Go's finish of a detached run sets no status). A
+// carrier lives in the run that made it: the next run on the same Machine
+// finds none at its key.
 law AWaitOnALiveCarrierParksUntilItsEnd(code uint8, detach bool) {
 	let status = 1 + int(code)%120
 	let mut m = New(execmemWaitProgram(status, detach), 100000)
 	let r = Run(&m, []V{})
-	r.Kind == RValue && r.V.N == (if detach { 0 } else { status })
+	let ep = execmemEpochProgram(status)
+	let mut em = New(ep, 10000)
+	let first = Run(&em, []V{})
+	let second = Run(&em, []V{})
+	r.Kind == RValue && r.V.N == (if detach { 0 } else { status }) && first.Kind == RValue && first.V.N == 0 && second.Kind == RValue && second.V.N == 0
+}
+
+// execmemEpochProgram is Main: the State of (1, 1000, 1000), then a
+// carrier there completed with status; Main gives whether the State said
+// ended. A second run on the same Machine finds no carrier of the first.
+func execmemEpochProgram(status int) mir.Program {
+	let ins = func(op uint8, d int, a int, b int, k int) mir.Ins { mir.Ins{Op: op, D: d, A: a, B: b, C: -1, K: k, F: 0.0, Xs: []int{}, S: ""} }
+	let ext = func(name string, d int, xs []int) mir.Ins { mir.Ins{Op: mir.OExt, D: d, A: -1, B: -1, C: -1, K: 0, F: 0.0, Xs: xs, S: name} }
+	let code = []mir.Ins{
+		ins(mir.OConst, 0, -1, -1, 1),
+		ins(mir.OConst, 1, -1, -1, 1000),
+		ins(mir.OStr, 2, 0, -1, 0),
+		ins(mir.OConst, 3, -1, -1, 0),
+		ext(execmemRowOf(execmemOpState).sym, 4, []int{0, 1, 1}),
+		ins(mir.OField, 5, 4, 0, 0),
+		ext(execmemRowOf(execmemOpNew).sym, 6, []int{0, 1, 1, 2, 3, 3}),
+		ins(mir.OConst, 7, -1, -1, status),
+		ext(execmemRowOf(execmemOpComplete).sym, -1, []int{0, 1, 1, 7, 3}),
+		ins(mir.ORet, -1, 5, -1, 0),
+	}
+	let ints = []int{mir.TInt, mir.TInt, mir.TString, mir.TInt, mir.TInt, mir.TInt, mir.TInt, mir.TInt}
+	let main = mir.NewFunc("Main", 0, ints, mir.TInt, []int{}, code, 0)
+	mir.Program{Types: mir.NewTable(), Funcs: []mir.Func{main}, Strs: []string{"app"}, Entry: 0, Globals: []int{}, Inits: []int{}}
 }
