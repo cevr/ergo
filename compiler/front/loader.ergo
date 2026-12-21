@@ -1,8 +1,10 @@
 import compiler/syntax
+import compiler/toolchain
 import dense
 import filepath
 import fs
 import fstest
+import maps
 import option
 import slices
 import strings
@@ -85,10 +87,84 @@ type LoadOptions {
 	WorkDir string,
 	// StdIdx provides the standard-library package index.
 	StdIdx StdIndex,
-	// ModCacheDir sets the optional module cache directory for third-party dependencies.
+	// ModCacheDir sets the optional folder third-party dependencies are read from: the ergo store when the root module has an ergo.lock, else the module cache of go.mod's requirements.
 	ModCacheDir string,
 	// CompilerVersion sets the running compiler version for ergo pin validation (empty skips pin checks).
 	CompilerVersion string,
+}
+
+// LockedModule is a module ergo.lock pins: its path and version, its
+// folder in the store, whose name carries the lock's h1:, and whether the
+// store holds that folder.
+type LockedModule { Path string, Version string, Dir string, Held bool }
+
+// LockedModules is the modules each main module's ergo.lock pins, by the
+// main module's folder. A folder it does not name has no ergo.lock.
+type LockedModules { ByDir Map[string, []LockedModule] }
+
+// NoLocks is the LockedModules of a run that reads no ergo.lock.
+func NoLocks() LockedModules {
+	LockedModules{ByDir: Map[string, []LockedModule]{}}
+}
+
+// LockedIn is the modules lock pins as the store at cache holds them. The
+// folder's presence is the whole answer: its name carries the h1: it was
+// verified against and its files are read-only, so it is not hashed again
+// (docs/specs/packages.md, Resolution 8).
+func LockedIn(lock Map[string, toolchain.LockLine], cache string) []LockedModule needs fs.Files {
+	let mut out = []LockedModule{}
+	for e in maps.Entries(lock) {
+		let (_, l) = e
+		let dir = toolchain.ModuleCacheDir(cache, toolchain.ModVer{Path: l.Path, Version: l.Version}, l.Sum)
+		out = out.Append(LockedModule{Path: l.Path, Version: l.Version, Dir: dir, Held: fs.IsDir(dir)})
+	}
+	out
+}
+
+// LockAnswer is where a main module with an ergo.lock finds an import: in
+// the folder Dir of a module it replaces or that the store holds; in a
+// module the lock pins whose folder Dir the store lacks; or in neither.
+type LockAnswer = LockFolder{Module string, Dir string} | LockUnstored{Module string, Version string, Dir string} | LockUnknown{}
+
+// ResolveLocked is where the main module of an ergo.lock pinning locked,
+// whose go.mod replaces the modules of replaces by local folders, finds
+// the import path. The longest module path that holds it answers, as in
+// Go, and a replaced module is never looked up in the store. The lock
+// alone gives versions: go.mod's require lines and go.sum are not read.
+func ResolveLocked(locked []LockedModule, replaces []LocalReplaceEntry, path string) LockAnswer {
+	let mut best = ""
+	let mut answer LockAnswer = LockUnknown
+	for r in replaces {
+		if r.OldPath.Len() > best.Len() && loaderHolds(r.OldPath, path) {
+			best = r.OldPath
+			answer = LockFolder{Module: r.OldPath, Dir: r.Dir}
+		}
+	}
+	for l in locked {
+		if l.Path.Len() > best.Len() && loaderHolds(l.Path, path) {
+			best = l.Path
+			answer = if l.Held { LockFolder{Module: l.Path, Dir: l.Dir} } else { LockUnstored{Module: l.Path, Version: l.Version, Dir: l.Dir} }
+		}
+	}
+	answer
+}
+
+// loaderHolds is whether path is module's root package or below it.
+func loaderHolds(module string, path string) bool {
+	path == module || strings.HasPrefix(path, module+"/")
+}
+
+// LockRefusal is why answer gives no folder for an import of the module
+// main, "" when it gives one: the reason S104 prints.
+func LockRefusal(answer LockAnswer, main string) string {
+	match answer {
+	case LockFolder:
+		""
+	case LockUnstored as u:
+		"\(u.Module)@\(u.Version) is not in the store: run ergo get \(u.Module)@\(u.Version)"
+	case LockUnknown:
+		"it is not std, not in module \(main), and in no module that ergo.lock locks; lock the module that holds it: ergo get MODULE@VERSION"
+	}
 }
 
 func isFilePath(path string) bool needs fs.Files {
@@ -295,6 +371,12 @@ type loaderState {
 	modSegsSet Map[string, bool],
 	modSegs    []string,
 	diags      []FrontDiag,
+	// hasLock is whether the root module has an ergo.lock: locked is then the
+	// modules it pins and replaces the local replace lines of the go.mod
+	// beside it. Only the root's count, whichever module an import is in.
+	hasLock  bool,
+	locked   []LockedModule,
+	replaces []LocalReplaceEntry,
 }
 
 func newLoaderState(opts LoadOptions) loaderState {
@@ -311,7 +393,37 @@ func newLoaderState(opts LoadOptions) loaderState {
 		modSegsSet: Map[string, bool]{},
 		modSegs:    []string{},
 		diags:      []FrontDiag{},
+		hasLock:    false,
+		locked:     []LockedModule{},
+		replaces:   []LocalReplaceEntry{},
 	}
+}
+
+// loaderReadLock takes the ergo.lock in the module folder modDir, if there
+// is one, as the lock of the program's imports.
+func loaderReadLock(st mut loaderState, modDir string) needs fs.Files {
+	st.hasLock = false
+	let lockPath = filepath.Join([]string{modDir, toolchain.LockName})
+	if modDir == "" || !isFilePath(lockPath) {
+		return
+	}
+	let text = fs.Files.ReadFile(lockPath) catch {
+	case fs.NotFound, fs.Denied, fs.Failed:
+		""
+	}
+	let lines = toolchain.ParseLock(text) catch {
+	case toolchain.LockError as e:
+		st.diags = st.diags.Append(FrontDiag{Code: "lock-syntax", Message: e.Message, File: lockPath, Offset: uint32(0), Length: uint32(0), Line: uint32(e.Line), Column: uint32(1), Hint: "", HasSpan: false})
+		Map[string, toolchain.LockLine]{}
+	}
+	let goModPath = filepath.Join([]string{modDir, "go.mod"})
+	let goModText = fs.Files.ReadFile(goModPath) catch {
+	case fs.NotFound, fs.Denied, fs.Failed:
+		""
+	}
+	st.hasLock = true
+	st.locked = LockedIn(lines, st.opts.ModCacheDir)
+	st.replaces = if goModText == "" { []LocalReplaceEntry{} } else { LocalReplaces(ParseGoMod(goModText, goModPath), modDir) }
 }
 
 func addModuleSeg(st mut loaderState, pkgPath string, modName string) {
@@ -365,7 +477,7 @@ func ensureModule(st mut loaderState, modDir string) uint32 needs fs.Files {
 	case fs.NotFound, fs.Denied, fs.Failed:
 		""
 	}
-	if goModText != "" {
+	if goModText != "" && !st.hasLock {
 		let gm = ParseGoMod(goModText, goModPath)
 		for d in gm.Diags {
 			st.diags = st.diags.Append(d)
@@ -396,6 +508,7 @@ type resolvedTarget {
 	rel        string,
 	isAsset    bool,
 	ruleID     uint32,
+	why        string,
 }
 
 func resolveImportTarget(st mut loaderState, fromModID uint32, fromDir string, target string) resolvedTarget needs fs.Files {
@@ -407,21 +520,22 @@ func resolveImportTarget(st mut loaderState, fromModID uint32, fromDir string, t
 		let rel = if fromModDir != "" {
 			filepath.Rel(fromModDir, joined) catch {
 			case filepath.NotRelative:
-				return resolvedTarget{ok: false, importPath: target, dir: "", modID: NoID, rel: "", isAsset: true, ruleID: NoID}
+				return resolvedTarget{ok: false, importPath: target, dir: "", modID: NoID, rel: "", isAsset: true, ruleID: NoID, why: ""}
 			}
 		} else {
 			filepath.Base(joined)
 		}
 		if strings.HasPrefix(rel, "..") {
-			return resolvedTarget{ok: false, importPath: target, dir: "", modID: NoID, rel: "", isAsset: true, ruleID: NoID}
+			return resolvedTarget{ok: false, importPath: target, dir: "", modID: NoID, rel: "", isAsset: true, ruleID: NoID, why: ""}
 		}
 		let ruleID = if fromModID != NoID { MatchMapRule(st.mapRules, fromModID, rel) } else { NoID }
 		let canon = if fromModName != "" { fromModName + "/" + rel } else { joined }
-		return resolvedTarget{ok: true, importPath: canon, dir: joined, modID: fromModID, rel: rel, isAsset: true, ruleID: ruleID}
+		return resolvedTarget{ok: true, importPath: canon, dir: joined, modID: fromModID, rel: rel, isAsset: true, ruleID: ruleID, why: ""}
 	}
 
 	let mut bestExtMod = ""
 	let mut bestExtDir = ""
+	let mut why = ""
 	if fromModID != NoID {
 		let gIdx = st.modules.GoModIndex[int(fromModID)]
 		if gIdx != NoID {
@@ -451,8 +565,25 @@ func resolveImportTarget(st mut loaderState, fromModID uint32, fromDir string, t
 		}
 	}
 
+	if st.hasLock {
+		let answer = ResolveLocked(st.locked, st.replaces, target)
+		why = LockRefusal(answer, fromModName)
+		match answer {
+		case LockFolder as f:
+			bestExtMod = f.Module
+			bestExtDir = f.Dir
+		case LockUnstored as u:
+			bestExtMod = u.Module
+			bestExtDir = u.Dir
+		case LockUnknown:
+		}
+	}
+
 	let localMatches = fromModName != "" && (target == fromModName || strings.HasPrefix(target, fromModName+"/"))
 	if bestExtMod.Len() > fromModName.Len() || (bestExtMod != "" && !localMatches) {
+		if why != "" {
+			return resolvedTarget{ok: false, importPath: target, dir: "", modID: NoID, rel: "", isAsset: false, ruleID: NoID, why: why}
+		}
 		let sub = if target == bestExtMod { "" } else { strings.TrimPrefix(target, bestExtMod+"/") }
 		let targetDir = if sub == "" { bestExtDir } else { filepath.Join([]string{bestExtDir, sub}) }
 		let targetModDir = FindModuleRoot(targetDir)
@@ -467,7 +598,7 @@ func resolveImportTarget(st mut loaderState, fromModID uint32, fromDir string, t
 		} else {
 			sub
 		}
-		return resolvedTarget{ok: true, importPath: target, dir: targetDir, modID: targetModID, rel: targetRel, isAsset: false, ruleID: NoID}
+		return resolvedTarget{ok: true, importPath: target, dir: targetDir, modID: targetModID, rel: targetRel, isAsset: false, ruleID: NoID, why: ""}
 	}
 
 	if localMatches {
@@ -475,12 +606,12 @@ func resolveImportTarget(st mut loaderState, fromModID uint32, fromDir string, t
 		let targetDir = if rel == "." { fromModDir } else { filepath.Join([]string{fromModDir, rel}) }
 		let ruleID = if rel != "." && isFilePath(targetDir) { MatchMapRule(st.mapRules, fromModID, rel) } else { NoID }
 		if ruleID != NoID {
-			return resolvedTarget{ok: true, importPath: target, dir: targetDir, modID: fromModID, rel: rel, isAsset: true, ruleID: ruleID}
+			return resolvedTarget{ok: true, importPath: target, dir: targetDir, modID: fromModID, rel: rel, isAsset: true, ruleID: ruleID, why: ""}
 		}
-		return resolvedTarget{ok: true, importPath: target, dir: targetDir, modID: fromModID, rel: rel, isAsset: false, ruleID: NoID}
+		return resolvedTarget{ok: true, importPath: target, dir: targetDir, modID: fromModID, rel: rel, isAsset: false, ruleID: NoID, why: ""}
 	}
 
-	resolvedTarget{ok: false, importPath: target, dir: "", modID: NoID, rel: "", isAsset: false, ruleID: NoID}
+	resolvedTarget{ok: false, importPath: target, dir: "", modID: NoID, rel: "", isAsset: false, ruleID: NoID, why: why}
 }
 
 func formatImportCycle(stackNames []string, target string) string {
@@ -642,7 +773,7 @@ func visitPackage(st mut loaderState, pkgID uint32) needs fs.Files {
 			let fPath = st.files.Path[int(st.edges.FileID[int(pe.edgeID)])]
 			st.diags = st.diags.Append(FrontDiag{
 				Code:    "front-unresolved-import",
-				Message: "cannot resolve import '\(pe.raw.target)'",
+				Message: "cannot resolve import '\(pe.raw.target)'\(if res.why == "" { "" } else { ": " + res.why })",
 				File:    fPath,
 				Offset:  pe.raw.offset,
 				Length:  pe.raw.length,
@@ -701,6 +832,7 @@ func resolveRootTarget(st mut loaderState, target string) uint32 needs fs.Files 
 	}
 	if fs.IsDir(candDir) {
 		let modDir = FindModuleRoot(candDir)
+		loaderReadLock(st, modDir)
 		let modID = ensureModule(st, modDir)
 		let modName = if modID != NoID { st.modules.Name[int(modID)] } else { "" }
 		let rel = if modDir != "" {
@@ -724,6 +856,7 @@ func resolveRootTarget(st mut loaderState, target string) uint32 needs fs.Files 
 		}
 	}
 	let workModDir = FindModuleRoot(workDir)
+	loaderReadLock(st, workModDir)
 	let workModID = ensureModule(st, workModDir)
 	let workModName = if workModID != NoID { st.modules.Name[int(workModID)] } else { "" }
 	if workModID != NoID && workModName != "" && (trimmed == workModName || strings.HasPrefix(trimmed, workModName+"/")) {
@@ -1008,6 +1141,91 @@ func DiscoverPackages(startDir string, patterns []string, stdIdx StdIndex) (Disc
 	}
 	tbl.Order = st.order
 	(tbl, st.diags)
+}
+
+// CheckerReadsErgoLock: a main module replaces some of the modules
+// x.dev/a, x.dev/a/sub and x.dev/b by local folders, its ergo.lock pins
+// some at v1.0.0, and the store holds some of those folders and some of
+// v2.0.0's, which its go.mod requires. An import in or below each, or in
+// none, resolves as a plain table says: the longest module that is
+// replaced or pinned answers; replaced gives the local folder, pinned and
+// held the store's folder of the pinned version, pinned and not held S104
+// "is not in the store", and an import of no such module S104 naming
+// ergo.lock. LoadProgram gives the same answer through the import.
+law CheckerReadsErgoLock(seed uint16, pick uint8) {
+	let mods = []string{"x.dev/a", "x.dev/a/sub", "x.dev/b"}
+	let bit = func(m int, k int) bool { (int(seed)>>(m*4+k))&1 == 1 }
+	let mem = fstest.NewMemory()
+	let mut files = Map[string, string]{}
+	let mut lock = toolchain.LockHeader
+	let mut goMod = "module app.dev/m\n"
+	for m, path in mods {
+		goMod = goMod + "require \(path) v2.0.0\n"
+		if bit(m, 0) {
+			goMod = goMod + "replace \(path) => ../local\(m)\n"
+			files["/local\(m)"] = path
+		}
+		if bit(m, 1) {
+			lock = lock + "\(path) v1.0.0 h1:AQID mod h1:AQID git c\n"
+		}
+		if bit(m, 2) {
+			files["/store/pkgs/mods/\(path)@v1.0.0-010203"] = path
+		}
+		if bit(m, 3) {
+			files["/store/pkgs/mods/\(path)@v2.0.0-040506"] = path
+			files["/store/\(path)@v2.0.0"] = path
+		}
+	}
+	let imports = []string{"x.dev/a", "x.dev/a/p", "x.dev/a/sub", "x.dev/a/sub/p", "x.dev/b", "x.dev/b/p", "x.dev/ab", "y.dev/a"}
+	let imp = imports[int(pick)%imports.Len()]
+	let mut wantDir = ""
+	let mut wantWhy = "in no module that ergo.lock locks"
+	for m, path in mods {
+		if imp != path && !strings.HasPrefix(imp, path+"/") {
+			continue
+		}
+		let below = strings.TrimPrefix(imp, path)
+		if bit(m, 0) {
+			wantDir = "/local\(m)" + below
+			wantWhy = ""
+		} else if bit(m, 1) && bit(m, 2) {
+			wantDir = "/store/pkgs/mods/\(path)@v1.0.0-010203" + below
+			wantWhy = ""
+		} else if bit(m, 1) {
+			wantDir = ""
+			wantWhy = "\(path)@v1.0.0 is not in the store"
+		}
+	}
+	with context { fs.Writes: mem, fs.Files: mem } {
+		mem.MkdirAll("/app") catch { case fs.Denied, fs.Failed: return false }
+		for dir, path in files {
+			mem.MkdirAll(dir + "/p") catch { case fs.Denied, fs.Failed: return false }
+			for f in []string{"/ergo.mod", "/r.ergo", "/p/p.ergo"} {
+				mem.WriteFile(dir+f, if f == "/ergo.mod" { "module \(path)\n" } else { "func F() {}\n" }) catch { case fs.NotFound, fs.Denied, fs.Failed: return false }
+			}
+		}
+		mem.WriteFile("/app/ergo.mod", "module app.dev/m\n") catch { case fs.NotFound, fs.Denied, fs.Failed: return false }
+		mem.WriteFile("/app/go.mod", goMod) catch { case fs.NotFound, fs.Denied, fs.Failed: return false }
+		mem.WriteFile("/app/ergo.lock", lock) catch { case fs.NotFound, fs.Denied, fs.Failed: return false }
+		mem.WriteFile("/app/m.ergo", "import \(imp)\n") catch { case fs.NotFound, fs.Denied, fs.Failed: return false }
+		let lines = toolchain.ParseLock(lock) catch { case toolchain.LockError: return false }
+		let answer = ResolveLocked(LockedIn(lines, "/store"), LocalReplaces(ParseGoMod(goMod, "go.mod"), "/app"), imp)
+		let got = match answer {
+		case LockFolder as f:
+			f.Dir + imp[f.Module.Len():imp.Len()]
+		case LockUnstored, LockUnknown:
+			""
+		}
+		let why = LockRefusal(answer, "app.dev/m")
+		let g = LoadProgram([]string{"."}, LoadOptions{WorkDir: "/app", StdIdx: NewStdIndex(), ModCacheDir: "/store", CompilerVersion: ""})
+		if got != wantDir || (why == "") != (wantWhy == "") || !strings.Contains(why, wantWhy) {
+			return false
+		}
+		if wantWhy != "" {
+			return g.Diags.Len() == 1 && strings.Contains(g.Diags[0].Message, wantWhy)
+		}
+		g.Diags.Len() == 0 && g.Pkgs.Dir.Len() == 2 && g.Pkgs.Dir[1] == wantDir
+	}
 }
 
 law LoadProgramOrdersDepsBeforeImporters(hasDep bool) {
