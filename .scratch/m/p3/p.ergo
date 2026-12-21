@@ -1,0 +1,29 @@
+import core
+import queue
+import sync
+
+type Res {
+	..core.Closer,
+}
+
+type A { name string, log sync.Ref[[]string] } implements Res, core.Closer
+
+func Close(c A) {
+	let _ = sync.Modify(c.log, func(v []string) (int, []string) { (0, v.Append(c.name)) })
+}
+
+func drop(log sync.Ref[[]string]) int fails queue.Closed {
+	let q = queue.New[Res](4)
+	try q.Push(A{name: "a0", log: log})
+	0
+}
+
+test Queues {
+	let log = sync.NewRef[[]string]([]string{})
+	let d = drop(log) catch {
+	case queue.Closed:
+		1
+	}
+	let got = sync.Modify(log, func(v []string) ([]string, []string) { (v, v) })
+	assert d == 0 && got == []string{"a0"}
+}

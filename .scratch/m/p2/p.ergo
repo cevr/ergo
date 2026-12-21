@@ -1,0 +1,36 @@
+import core
+import sync
+
+type Res {
+	..core.Closer,
+}
+
+type C { name string, log sync.Ref[[]string] } implements core.Closer
+
+func Close(c C) {
+	let _ = sync.Modify(c.log, func(v []string) (int, []string) { (0, v.Append(c.name)) })
+}
+
+type W { f0 C, early bool, log sync.Ref[[]string] } implements Res, core.Closer
+
+func Close(w W) {
+	if w.early {
+		let _ = sync.Modify(w.log, func(v []string) (int, []string) { (0, v.Append("w")) })
+		return
+	}
+	let _ = sync.Modify(w.log, func(v []string) (int, []string) { (0, v.Append("w")) })
+}
+
+func peek(w W) int { 0 }
+
+func body(log sync.Ref[[]string]) {
+	let w = W{f0: C{name: "f0", log: log}, early: false, log: log}
+	w.Close()
+}
+
+test Closes {
+	let log = sync.NewRef[[]string]([]string{})
+	body(log)
+	let got = sync.Modify(log, func(v []string) ([]string, []string) { (v, v) })
+	assert got == []string{"w", "f0"}
+}

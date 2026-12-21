@@ -1,0 +1,34 @@
+import queue
+import sync
+import tasks
+
+func crewUse(r Res) int fails tasks.Closed | queue.Closed {
+	let crew = tasks.NewSet[queue.Closed](tasks.FailFast)
+	try tasks.Go(crew) { let _ = r.N() }
+	try crew.Wait()
+	1
+}
+
+func crewLet(log sync.Ref[int]) int fails tasks.Closed | queue.Closed {
+	let r Res = c{log: log}
+	try crewUse(r)
+}
+
+func failsLet(log sync.Ref[int]) int fails queue.Closed {
+	let r Res = c{log: log}
+	let q = queue.New[int](1)
+	try q.Push(lend(r))
+	1
+}
+
+test CrewLetCloses {
+	let log = sync.NewRef(0)
+	let _ = crewLet(log) catch { case tasks.Closed, queue.Closed: 0 }
+	assert log.Get() == 1
+}
+
+test FailsLetCloses {
+	let log = sync.NewRef(0)
+	let _ = failsLet(log) catch { case queue.Closed: 0 }
+	assert log.Get() == 1
+}

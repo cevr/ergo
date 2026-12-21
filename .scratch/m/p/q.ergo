@@ -1,0 +1,40 @@
+import sync
+import task
+
+func mk(log sync.Ref[int]) c { c{log: log} }
+
+func callLet(log sync.Ref[int]) int {
+	let r Res = mk(log)
+	lend(r)
+}
+
+func withLet(log sync.Ref[int]) int {
+	let r Res = c{log: log}
+	with context { Res: r } {
+		lend(r)
+	}
+}
+
+func taskLet(log sync.Ref[int]) int {
+	let r Res = c{log: log}
+	let t = task.Go() { lend(r) }
+	t.Wait()
+}
+
+test CallLetCloses {
+	let log = sync.NewRef(0)
+	let _ = callLet(log)
+	assert log.Get() == 1
+}
+
+test WithLetCloses {
+	let log = sync.NewRef(0)
+	let _ = withLet(log)
+	assert log.Get() == 1
+}
+
+test TaskLetCloses {
+	let log = sync.NewRef(0)
+	let _ = taskLet(log)
+	assert log.Get() == 1
+}

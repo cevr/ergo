@@ -1,0 +1,47 @@
+import core
+import sync
+
+type Res {
+	..core.Closer,
+	Name() string,
+}
+
+type C { name string, log sync.Ref[[]string] } implements core.Closer
+
+func Close(c C) {
+	let _ = sync.Modify(c.log, func(v []string) (int, []string) { (0, v.Append(c.name)) })
+}
+
+type W { f0 C, f1 C, early bool, log sync.Ref[[]string] } implements Res, core.Closer
+
+func Name(w W) string { "w" }
+
+func Close(w W) {
+	let _ = sync.Modify(w.log, func(v []string) (int, []string) { (0, v.Append("w")) })
+}
+
+func peekRes(r Res) int { 0 }
+
+func body2(log sync.Ref[[]string]) {
+	let r Res = W{f0: C{name: "f0", log: log}, f1: C{name: "f1", log: log}, early: false, log: log}
+	r.Close()
+}
+
+func body3(log sync.Ref[[]string]) {
+	let r Res = W{f0: C{name: "f0", log: log}, f1: C{name: "f1", log: log}, early: false, log: log}
+	let _ = peekRes(r)
+}
+
+test Path2 {
+	let log = sync.NewRef[[]string]([]string{})
+	body2(log)
+	let got = sync.Modify(log, func(v []string) ([]string, []string) { (v, v) })
+	assert got == []string{"w", "f1", "f0"}
+}
+
+test Path3 {
+	let log = sync.NewRef[[]string]([]string{})
+	body3(log)
+	let got = sync.Modify(log, func(v []string) ([]string, []string) { (v, v) })
+	assert got == []string{"w", "f1", "f0"}
+}

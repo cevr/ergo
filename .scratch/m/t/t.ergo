@@ -1,0 +1,25 @@
+import scr/d
+import scr/mm
+import sync
+
+func a(log sync.Ref[int]) int {
+	let r d.Res = mm.New(log)
+	r.N()
+}
+
+func b(log sync.Ref[int]) int {
+	let r = mm.New(log)
+	r.N()
+}
+
+test ImportedIface {
+	let log = sync.NewRef(0)
+	let _ = a(log)
+	assert log.Get() == 1
+}
+
+test ImportedConcrete {
+	let log = sync.NewRef(0)
+	let _ = b(log)
+	assert log.Get() == 1
+}

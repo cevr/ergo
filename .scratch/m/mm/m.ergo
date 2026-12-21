@@ -1,0 +1,11 @@
+import core
+import scr/d
+import sync
+
+type C { log sync.Ref[int] } implements d.Res, core.Closer
+
+func New(log sync.Ref[int]) C { C{log: log} }
+
+func Close(x C) { x.log.Set(x.log.Get() + 1) }
+
+func N(x C) int { x.log.Get() }

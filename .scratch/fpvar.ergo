@@ -1,0 +1,73 @@
+import fetchpool/domain
+import fetchpool/memory
+import fetchpool/pool
+import queue
+import strings
+import sync
+import tasks
+
+func v2(log sync.Ref[[]string]) []domain.State fails queue.Closed | tasks.Closed {
+	let limiter = memory.NewLimit(2, log)
+	with context { domain.Fetcher: memory.Recording{Log: log} } {
+		pool.Run([]int{0, 1}, 1, limiter)
+	}
+}
+
+func v3(log sync.Ref[[]string]) bool {
+	let limiter domain.Limiter = memory.NewLimit(2, log)
+	limiter.Admit()
+}
+
+func v4(log sync.Ref[[]string]) bool fails queue.Closed | tasks.Closed {
+	let limiter domain.Limiter = memory.NewLimit(2, log)
+	let crew = tasks.NewSet[queue.Closed](tasks.FailFast)
+	for _ in 0..2 {
+		try tasks.Go(crew) { let _ = limiter.Admit() }
+	}
+	try crew.Wait()
+	true
+}
+
+func v5(log sync.Ref[[]string]) []domain.State fails queue.Closed | tasks.Closed {
+	let limiter domain.Limiter = memory.NewLimit(2, log)
+	with context { domain.Fetcher: memory.Recording{Log: log} } {
+		pool.Run([]int{}, 1, limiter)
+	}
+}
+
+func v6(log sync.Ref[[]string]) []domain.State fails queue.Closed | tasks.Closed {
+	let limiter domain.Limiter = memory.NewLimit(0, log)
+	with context { domain.Fetcher: memory.Recording{Log: log} } {
+		pool.Run([]int{}, 1, limiter)
+	}
+}
+
+test V2 {
+	let log = sync.NewRef[[]string]([]string{})
+	let _ = try v2(log)
+	assert strings.Join(log.Get(), "|") == "close 0|close 1|limit closed"
+}
+
+test V3 {
+	let log = sync.NewRef[[]string]([]string{})
+	let _ = v3(log)
+	assert strings.Join(log.Get(), "|") == "limit closed"
+}
+
+test V4 {
+	let log = sync.NewRef[[]string]([]string{})
+	let _ = try v4(log)
+	assert strings.Join(log.Get(), "|") == "limit closed"
+}
+
+test V5 {
+	let log = sync.NewRef[[]string]([]string{})
+	let _ = try v5(log)
+	assert strings.Join(log.Get(), "|") == "limit closed"
+}
+
+test V6 {
+	let log = sync.NewRef[[]string]([]string{})
+	let _ = try v6(log)
+	assert strings.Join(log.Get(), "|") == "limit closed"
+}
