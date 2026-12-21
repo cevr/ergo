@@ -2247,9 +2247,6 @@
     "TestEveryTestPackageIsObserved": 0.2,
     "TestObserves": 0
   },
-  "github.com/cevr/ergo/internal/testport": {
-    "TestReservedAddressAdmitsOneListenerAtATime": 0
-  },
   "github.com/cevr/ergo/internal/toolchain": {
     "TestDownloadFollowsTheProxyList": 0.01,
     "TestEnsureDownloadsOnceForTwoInstallers": 0,
@@ -2894,8 +2891,5 @@
     "TestApply": 0,
     "TestEnclosing": 0,
     "TestLocate": 0
-  },
-  "github.com/cevr/ergo/scripts/specrefs": {
-    "TestWrappedReferencesMove": 0
   }
 }

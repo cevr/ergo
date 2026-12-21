@@ -52,4 +52,3 @@ runtime/v1/queue.go	stdlib.md, Types 5	SPEC-STDLIB
 runtime/v1/task.go	stdlib.md, Types 4	SPEC-STDLIB
 runtime/v1/text.go	stdlib.md, Types 4	SPEC-STDLIB
 runtime/v1/time.go	stdlib.md, Types 4	SPEC-STDLIB
-scripts/specrefs/specrefs_test.go	interop.md, Levels 9	SPEC-INTEROP-SMALL

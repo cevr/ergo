@@ -1,0 +1,458 @@
+// The meaning of a Map with a provider's syntax forms (types.md, Maps;
+// stage 0 mapprovider.go). Map[K, V, H] for an H other than Structural
+// is the prelude's record hashTable[K, H, V], whose operations are the
+// record's functions. The forms the syntax gives a Map, len(m), a
+// literal with entries, m[k] = v, `for k, v in m` and a == b or a != b,
+// mean the calls m.Len(), Map[K, V, H]{}.Put(k, v)…, m = m.Put(k, v),
+// `for k, v in m.Stored()` and a.Equal(b) or !a.Equal(b). The checker
+// says that meaning once: MapSitesOf reads each site off the typed
+// package and gives the pieces that write it as those calls, which the
+// check's second pass parses in the user's coordinates
+// (syntax.ParseRespelled) and checks again, so every later reader of the
+// package, the evaluator, nb2 and the lowering, reads ordinary calls of
+// the record's functions at the positions the user wrote. A site it
+// cannot write is a refusal by name, never a plain record read.
+
+import compiler/check/bind
+import compiler/check/infer
+import compiler/check/store
+import compiler/check/types
+import compiler/syntax
+import dense
+import option
+import slices
+import strings
+
+// MapSiteRefusal is a site of a Map with a provider that is not written
+// as its calls, with stage 0's words: an S108 at the user's span.
+type MapSiteRefusal { File int, Offset int, Length int, Message string }
+
+// MapSiteFile is one own file's pieces, in their order (syntax.Piece).
+type MapSiteFile { File int, Pieces []syntax.Piece }
+
+// MapSitePlan is what a package's provider Map sites mean: the pieces of
+// each file that holds one, the refusals, and the count of sites
+// written.
+type MapSitePlan { Files []MapSiteFile, Refusals []MapSiteRefusal, Sites int }
+
+// MapSitesMention is whether files may reach a Map with a provider by
+// their own text: a file that names the type Hashing, its own or a
+// package's it imports (Hashing[K] in an implements clause, a bound or an
+// operation type that includes it, "Hashing [K]" with a space too, or an
+// alias = Hashing), not a field of that name (a syntax view's Hashing
+// field, m.Hashing). A provider's type is
+// declared by naming Hashing, so a package can hold a provider Map's site
+// only when it or a package it imports, at any depth, names it; the check
+// asks it of that closure (modcheck). It is a cost shortcut only:
+// MapSitesOf, on the types, is the truth.
+func MapSitesMention(files []bind.File) bool {
+	for f in files {
+		let p = f.Parsed
+		if p.Failed || !strings.Contains(syntax.SourceOf(p), "Hashing") {
+			continue
+		}
+		let names = mapproviderImportNames(p)
+		let mut j = 0
+		for syntax.TokKind(p, j) != syntax.EOF {
+			if syntax.TokKind(p, j) == syntax.Ident && syntax.TokText(p, j) == "Hashing" {
+				let field = j >= 2 && syntax.TokKind(p, j-1) == syntax.Period && !(syntax.TokKind(p, j-2) == syntax.Ident && slices.Contains(names, syntax.TokText(p, j-2)))
+				let named = if j >= 2 && syntax.TokKind(p, j-1) == syntax.Period { j - 2 } else { j }
+				let asType = syntax.TokKind(p, j+1) == syntax.LBrack || (named >= 1 && syntax.TokKind(p, named-1) == syntax.Assign)
+				if !field && asType {
+					return true
+				}
+			}
+			j = j + 1
+		}
+	}
+	false
+}
+
+// MapSitesMentionReadsNamesNotFields: a file names Hashing when it
+// writes it as a name of its own or of an import (Hashing[K],
+// maps.Hashing[K], an aliased import's, "Hashing [K]" with a space, a
+// bound), and not when Hashing is only a field (m.Hashing), a comment or
+// a string's text.
+law MapSitesMentionReadsNamesNotFields(n int) {
+	let m = (n%6 + 6) % 6
+	let srcs = []string{
+		"type F {} implements Hashing[string]\n",
+		"import maps\n\ntype F {} implements maps.Hashing[string]\n",
+		"import h maps\n\ntype F {} implements h.Hashing [string]\n",
+		"type V { Hashing int }\n\nfunc f(m V) int { m.Hashing }\n",
+		"// Hashing\nfunc f() string { \"Hashing\" }\n",
+		"func f[H Hashing[int]](h H) H { h }\n",
+	}
+	let want = []bool{true, true, true, false, false, true}
+	MapSitesMention([]bind.File{bind.File{Name: "f.ergo", Parsed: syntax.Parse(srcs[m])}}) == want[m]
+}
+
+// mapproviderImportNames is the name each import of p binds: its alias,
+// else its path's last element.
+func mapproviderImportNames(p syntax.Parsed) []string {
+	let mut out = []string{}
+	for d in syntax.TopDecls(p) {
+		if syntax.KindOf(p.Tree, d) != syntax.KImportDecl {
+			continue
+		}
+		let spec = syntax.ImportDeclOf(p.Tree, d).Spec
+		if syntax.KindOf(p.Tree, spec) != syntax.KImportSpec {
+			continue
+		}
+		let is = syntax.ImportSpecOf(p.Tree, spec)
+		match dense.Unpack(is.Name) {
+		case option.Some{Value: n}:
+			out = out.Append(syntax.NodeText(p, n))
+		case option.None:
+			let path = strings.TrimRight(strings.TrimLeft(syntax.SourceOf(p)[syntax.NodePos(p, is.Path):syntax.NodeEnd(p, is.Path)], "\""), "\"")
+			let at = strings.LastIndex(path, "/")
+			out = out.Append(path[at+1:])
+		}
+	}
+	out
+}
+
+// mapproviderPiece is a piece with the site it belongs to (its index
+// and span) and its place among the site's pieces, for the order of two
+// pieces at one offset.
+type mapproviderPiece { piece syntax.Piece, site int, nth int }
+
+// MapSitesOf is the plan of the typed package k (t its typer's result):
+// each site of a Map with a provider in its own files (the first own
+// count of them), as pieces, or a refusal.
+func MapSitesOf(s mut store.Store, k Pkg, t Typer, own int) MapSitePlan {
+	let mut types = Map[int, dense.ID[store.TKey]]{}
+	for e in t.Entries {
+		types[dense.Index(e.At)] = e.T
+	}
+	let mut plan = MapSitePlan{Files: []MapSiteFile{}, Refusals: []MapSiteRefusal{}, Sites: 0}
+	for f in 0..(if own < k.Parsed.Len() { own } else { k.Parsed.Len() }) {
+		let p = k.Parsed[f]
+		if p.Failed {
+			continue
+		}
+		let tr = p.Tree
+		let mut ps = []mapproviderPiece{}
+		for i in 0..syntax.NumNodes(tr) {
+			let x = syntax.NodeAt(tr, i)
+			let start = syntax.NodePos(p, x)
+			let end = syntax.NodeEnd(p, x)
+			let site = plan.Sites
+			let kd = syntax.KindOf(tr, x)
+			let mut out = []syntax.Piece{}
+			if kd == syntax.KCallExpr {
+				let ce = syntax.CallExprOf(tr, x)
+				if syntax.KindOf(tr, ce.Fun) == syntax.KIdent && syntax.NodeText(p, ce.Fun) == "len" && syntax.Len(ce.Args) == 1 && dense.Unpack(ce.Trailing) == option.None && mapproviderIs(s, k, types, f, syntax.Item(tr, ce.Args, 0)) {
+					// len(X) is (X).Len(): the "(" stands for "len(".
+					out = out.Append(mapproviderAt(start, end, start, syntax.TokEnd(p, ce.Lparen)-start, "("))
+					if syntax.TokKind(p, ce.Rparen-1) == syntax.Comma {
+						out = out.Append(mapproviderAt(start, end, syntax.TokPos(p, ce.Rparen-1), 1, ""))
+					}
+					out = out.Append(mapproviderName(start, end, syntax.TokEnd(p, ce.Rparen), 0, ".Len()", start+1))
+				}
+			} else if kd == syntax.KRangeStmt {
+				let rs = syntax.RangeStmtOf(tr, x)
+				if mapproviderIs(s, k, types, f, rs.X) {
+					// for k, v in X is for k, v in (X).Stored().
+					let xs = syntax.NodePos(p, rs.X)
+					let xe = syntax.NodeEnd(p, rs.X)
+					out = out.Append(syntax.Piece{Offset: xs, Delete: 0, Insert: "(", From: -1, Start: xs, End: xe, At: -1})
+					out = out.Append(syntax.Piece{Offset: xe, Delete: 0, Insert: ").Stored()", From: -1, Start: xs, End: xe, At: syntax.TokPos(p, rs.Range) + 1})
+				}
+			} else if kd == syntax.KBinaryExpr {
+				let be = syntax.BinaryExprOf(tr, x)
+				let op = syntax.TokKind(p, be.Op)
+				if (op == syntax.Eql || op == syntax.Neq) && mapproviderIs(s, k, types, f, be.X) {
+					match mapproviderValue(s, k, t, types, pnode(k, f, be.X)) {
+					case option.Some{Value: why}:
+						plan.Refusals = plan.Refusals.Append(MapSiteRefusal{File: f, Offset: start, Length: end - start, Message: why})
+					case option.None:
+						// a == b is (a).Equal(b), a != b !(a).Equal(b).
+						out = out.Append(mapproviderAt(start, end, start, 0, if op == syntax.Eql { "(" } else { "!(" }))
+						out = out.Append(mapproviderAt(start, end, syntax.NodeEnd(p, be.X), 0, ")"))
+						out = out.Append(mapproviderName(start, end, syntax.TokPos(p, be.Op), syntax.TokEnd(p, be.Op)-syntax.TokPos(p, be.Op), ".Equal(", syntax.TokPos(p, be.Op)))
+						out = out.Append(mapproviderAt(start, end, end, 0, ")"))
+					}
+				}
+			} else if kd == syntax.KCompositeLit {
+				let cl = syntax.CompositeLitOf(tr, x)
+				if syntax.Len(cl.Elts) > 0 && mapproviderIs(s, k, types, f, x) {
+					match dense.Unpack(cl.Type) {
+					case option.Some:
+						// Map[K, V, H]{k: v, …} is Map[K, V, H]{}.Put(k, v)….
+						let mut ok = true
+						// Each Put stands at its entry's colon, which goes.
+						let mut colons = []int{}
+						for j in 0..syntax.Len(cl.Elts) {
+							let e = syntax.Item(tr, cl.Elts, j)
+							if syntax.KindOf(tr, e) != syntax.KKeyValueExpr {
+								ok = false
+								break
+							}
+							colons = colons.Append(syntax.TokPos(p, syntax.KeyValueExprOf(tr, e).Colon))
+						}
+						for j in 0..(if ok { colons.Len() } else { 0 }) {
+							let e = syntax.Item(tr, cl.Elts, j)
+							if j == 0 {
+								out = out.Append(mapproviderName(start, end, syntax.TokEnd(p, cl.Lbrace), 0, "}.Put(", colons[0]))
+							}
+							out = out.Append(mapproviderAt(start, end, colons[j], 1, ","))
+							if j+1 < colons.Len() {
+								let c = syntax.TokAtOrAfter(p, syntax.NodeEnd(p, e))
+								if syntax.TokKind(p, c) != syntax.Comma {
+									ok = false
+									break
+								}
+								out = out.Append(mapproviderName(start, end, syntax.TokPos(p, c), 1, ").Put(", colons[j+1]))
+							}
+						}
+						out = out.Append(mapproviderAt(start, end, syntax.TokPos(p, cl.Rbrace), 1, ")"))
+						if !ok {
+							out = []syntax.Piece{}
+						}
+					case option.None:
+						let tt = match types.Get(dense.Index(pnode(k, f, x))) {
+						case option.Some{Value: ty}:
+							typePrint(*s, k, t, ty)
+						case option.None:
+							"Map"
+						}
+						plan.Refusals = plan.Refusals.Append(MapSiteRefusal{File: f, Offset: start, Length: end - start, Message: "this literal of \(tt) is not rewritten to its table; write \(tt){}.Put(k, v) (types.md, Maps)"})
+					}
+				}
+			} else if kd == syntax.KAssignStmt {
+				let a = syntax.AssignStmtOf(tr, x)
+				if syntax.TokKind(p, a.Tok) == syntax.Assign && syntax.KindOf(tr, a.Lhs) == syntax.KIndexExpr {
+					let ie = syntax.IndexExprOf(tr, a.Lhs)
+					if syntax.Len(ie.Indices) == 1 && mapproviderIs(s, k, types, f, ie.X) {
+						let ps0 = syntax.NodePos(p, ie.X)
+						let pe0 = syntax.NodeEnd(p, ie.X)
+						if !mapproviderPlace(p, ie.X) {
+							plan.Refusals = plan.Refusals.Append(MapSiteRefusal{File: f, Offset: ps0, Length: pe0 - ps0, Message: "a store into a Map with a provider names its Map by a variable, a field or an element at a name or a literal; write m = m.Put(k, v) (types.md, Maps)"})
+						} else {
+							// P[k] = v is P = P.Put(k, v): the second P is
+							// a copy of the user's, each token at its own.
+							let lb = syntax.TokPos(p, ie.Lbrack)
+							out = out.Append(mapproviderAt(start, end, lb, 1, " = "))
+							out = out.Append(syntax.Piece{Offset: lb + 1, Delete: 0, Insert: syntax.SourceOf(p)[ps0:pe0], From: ps0, Start: start, End: end, At: -1})
+							out = out.Append(mapproviderName(start, end, lb+1, 0, ".Put(", syntax.TokPos(p, a.Tok)))
+							out = out.Append(mapproviderAt(start, end, syntax.TokPos(p, ie.Rbrack), 1, ","))
+							out = out.Append(mapproviderAt(start, end, syntax.TokPos(p, a.Tok), syntax.TokEnd(p, a.Tok)-syntax.TokPos(p, a.Tok), ""))
+							out = out.Append(mapproviderAt(start, end, syntax.NodeEnd(p, a.Rhs), 0, ")"))
+						}
+					}
+				}
+			}
+			if out.Len() > 0 {
+				for j, pc in out {
+					ps = ps.Append(mapproviderPiece{piece: pc, site: site, nth: j})
+				}
+				plan.Sites = plan.Sites + 1
+			}
+		}
+		if ps.Len() > 0 {
+			plan.Files = plan.Files.Append(MapSiteFile{File: f, Pieces: mapproviderOrder(ps)})
+		}
+	}
+	plan
+}
+
+// MapSitesAreTheirCalls: on drawn functions holding drawn sites of a Map
+// with a provider (len, a for over it, == and !=, a literal with
+// entries, a store whose value is a site, two sites on one line and a
+// literal inside len), the plan writes each as the calls stage 0's
+// rewriteMapSites writes ((X) for X where a selector needs it), counts
+// each site once, and the text it writes holds no site more: MapSitesOf
+// of its parse, typed again, finds none (stage 0's "rewrites nothing
+// more"). The respelled parse holds the user's text.
+law MapSitesAreTheirCalls(n int) {
+	let m = (n%1000 + 1000) % 1000
+	let forms = []string{
+		"\tlet a = len(m)\n",
+		"\tfor _, v in m {\n\t\tlet _ = v\n\t}\n",
+		"\tlet b = m == o\n",
+		"\tlet c = m != o\n",
+		"\tlet d = Map[string, int, P]{\"x\": 1, \"y\": 2}\n",
+		"\tlet mut e = m\n\te[\"x\"] = len(o)\n",
+		"\tlet f = len(m) + len(Map[string, int, P]{\"z\": 3})\n",
+	}
+	let calls = []string{
+		"\tlet a = (m).Len()\n",
+		"\tfor _, v in (m).Stored() {\n\t\tlet _ = v\n\t}\n",
+		"\tlet b = (m) .Equal( o)\n",
+		"\tlet c = !(m) .Equal( o)\n",
+		"\tlet d = Map[string, int, P]{}.Put(\"x\", 1).Put( \"y\", 2)\n",
+		"\tlet mut e = m\n\te = e.Put(\"x\",  (o).Len())\n",
+		"\tlet f = (m).Len() + (Map[string, int, P]{}.Put(\"z\", 3)).Len()\n",
+	}
+	let counts = []int{1, 1, 1, 1, 1, 2, 3}
+	let head = "type P {}\n\nfunc g(m Map[string, int, P], o Map[string, int, P]) int {\n"
+	let mut src = head
+	let mut want = head
+	let mut sites = 0
+	for i, f in forms {
+		if (m>>i)&1 == 1 {
+			src = src + f
+			want = want + calls[i]
+			sites = sites + counts[i]
+		}
+	}
+	src = src + "\t0\n}\n"
+	want = want + "\t0\n}\n"
+	let (s0, k) = mapproviderLoad(src)
+	let mut s = s0
+	let plan = MapSitesOf(&s, k, Check(&s, k), 1)
+	let pieces = if plan.Files.Len() == 1 { plan.Files[0].Pieces } else { []syntax.Piece{} }
+	let written = mapproviderWritten(src, pieces)
+	let (s1, k1) = mapproviderLoad(written)
+	let mut again = s1
+	let rp = syntax.ParseRespelled(src, pieces)
+	written == want && plan.Sites == sites && plan.Refusals.Len() == 0 && MapSitesOf(&again, k1, Check(&again, k1), 1).Sites == 0 && syntax.SourceOf(rp) == src && !rp.Failed
+}
+
+// mapproviderLoad is the package p of the one file src, loaded with the
+// prelude's hashTable as its foreign, so Map[K, V, P] is the provider
+// Map it is.
+func mapproviderLoad(src string) (store.Store, Pkg) {
+	let files = []bind.File{bind.File{Name: "p.ergo", Parsed: syntax.Parse(src)}}
+	let ps = bind.BuildParents(files)
+	let (bound, u) = bind.Bind(bind.Collect("p", files), []store.Frozen{}, ps, files, 1)
+	let mut s = bound
+	let foreign = []types.Foreign{types.Foreign{Qual: "@prelude", Name: "hashTable", Arity: 3, Path: "prelude", Print: "hashTable", Key: "prelude.hashTable", Variants: []int{}, VarArgs: [][]int{}}}
+	let k = Load(&s, files, u, ps, []types.Ext{}, foreign, []types.Iface{}, false)
+	(s, k)
+}
+
+// mapproviderWritten is src written with pieces, the plain way.
+func mapproviderWritten(src string, pieces []syntax.Piece) string {
+	let mut out = ""
+	let mut at = 0
+	for pc in pieces {
+		out = out + src[at:pc.Offset] + pc.Insert
+		at = pc.Offset + pc.Delete
+	}
+	out + src[at:]
+}
+
+// mapproviderIs is whether the typer typed n, of file f, a Map with a
+// provider.
+func mapproviderIs(s mut store.Store, k Pkg, types Map[int, dense.ID[store.TKey]], f int, n dense.ID[syntax.Node]) bool {
+	match types.Get(dense.Index(pnode(k, f, n))) {
+	case option.Some{Value: ty}:
+		mapproviderTyped(s, k, ty)
+	case option.None:
+		false
+	}
+}
+
+// mapproviderTyped is whether ty is a Map with a provider, marked or
+// through a defined type (isProviderMapT, with the defined type's
+// underlying interned before the store is read: underType may add it).
+func mapproviderTyped(s mut store.Store, k Pkg, ty dense.ID[store.TKey]) bool {
+	if wireIsProviderMap(*s, k, infer.Unmarked(*s, ty)) {
+		return true
+	}
+	let u = underType(s, k, k.facts, ty)
+	wireIsProviderMap(*s, k, u)
+}
+
+// mapproviderAt is the piece at off of the site start to end.
+func mapproviderAt(start int, end int, off int, del int, ins string) syntax.Piece {
+	syntax.Piece{Offset: off, Delete: del, Insert: ins, From: -1, Start: start, End: end, At: -1}
+}
+
+// mapproviderName is the piece at off of the site start to end whose
+// name stands at the user's byte at, where no token of the user's starts
+// (syntax.Piece.At).
+func mapproviderName(start int, end int, off int, del int, ins string, at int) syntax.Piece {
+	syntax.Piece{Offset: off, Delete: del, Insert: ins, From: -1, Start: start, End: end, At: at}
+}
+
+// mapproviderValue is stage 0's refusal of a == b of a Map with a
+// provider whose values are not comparable (providerEqual), or none.
+func mapproviderValue(s mut store.Store, k Pkg, t Typer, types Map[int, dense.ID[store.TKey]], n dense.ID[store.PNode]) option.Option[string] {
+	let ty = match types.Get(dense.Index(n)) {
+	case option.Some{Value: x}:
+		x
+	case option.None:
+		return option.None
+	}
+	match mapParts(s, k, ty) {
+	case option.Some{Value: kv}:
+		let (_, vt) = kv
+		let (ok, _) = isComparableType(s, k, []paramCons{}, vt)
+		if ok {
+			option.None
+		} else {
+			option.Some{Value: "two Maps with a provider are == when they hold the same keys, each with an == value; \(typePrint(*s, k, t, vt)) values are not comparable (types.md, Maps 3)"}
+		}
+	case option.None:
+		option.None
+	}
+}
+
+// mapproviderPlace is whether x is a place a store can name twice: a
+// variable, a field or an element at a name or a literal, through
+// parentheses and borrows (stage 0 clonePlace).
+func mapproviderPlace(p syntax.Parsed, x dense.ID[syntax.Node]) bool {
+	let tr = p.Tree
+	let kd = syntax.KindOf(tr, x)
+	if kd == syntax.KIdent {
+		true
+	} else if kd == syntax.KParenExpr {
+		mapproviderPlace(p, syntax.ParenExprOf(tr, x).X)
+	} else if kd == syntax.KSelectorExpr {
+		mapproviderPlace(p, syntax.SelectorExprOf(tr, x).X)
+	} else if kd == syntax.KStarExpr {
+		mapproviderPlace(p, syntax.StarExprOf(tr, x).X)
+	} else if kd == syntax.KIndexExpr {
+		let ie = syntax.IndexExprOf(tr, x)
+		if syntax.Len(ie.Indices) != 1 {
+			return false
+		}
+		let at = syntax.KindOf(tr, syntax.Item(tr, ie.Indices, 0))
+		(at == syntax.KIdent || at == syntax.KBasicLit) && mapproviderPlace(p, ie.X)
+	} else {
+		false
+	}
+}
+
+// mapproviderOrder is the pieces in the order of their offsets. At one
+// offset, a site's own pieces keep their order; a piece that ends a
+// site goes before one that starts another; of two that start sites,
+// the outer (longer) goes first, and of two that end sites the inner.
+func mapproviderOrder(ps []mapproviderPiece) []syntax.Piece {
+	let mut xs = ps
+	for i in 1..xs.Len() {
+		let mut j = i
+		for j > 0 && mapproviderBefore(xs[j], xs[j-1]) {
+			let tmp = xs[j]
+			xs[j] = xs[j-1]
+			xs[j-1] = tmp
+			j = j - 1
+		}
+	}
+	let mut out = []syntax.Piece{}
+	for x in xs {
+		out = out.Append(x.piece)
+	}
+	out
+}
+
+// mapproviderBefore is whether a goes strictly before b.
+func mapproviderBefore(a mapproviderPiece, b mapproviderPiece) bool {
+	if a.piece.Offset != b.piece.Offset {
+		return a.piece.Offset < b.piece.Offset
+	}
+	if a.site == b.site {
+		return a.nth < b.nth
+	}
+	let aOpens = a.piece.Offset == a.piece.Start
+	let bOpens = b.piece.Offset == b.piece.Start
+	if aOpens != bOpens {
+		return !aOpens
+	}
+	let al = a.piece.End - a.piece.Start
+	let bl = b.piece.End - b.piece.Start
+	if aOpens { al > bl } else { al < bl }
+}

@@ -2094,7 +2094,9 @@ func execDynamicMethodCall(prog mut Program, vm mut VM, recv Val, methodName str
 		let recvT = vmReceiverType(*prog, *vm, recv)
 		match vmReceiverMethod(*prog, recvT, methodName) {
 		case option.Some{Value: m}:
-			vmRunReceiverMethod(prog, vm, recv, args, m, vmReceiverTypeArgs(*prog, m.Fn, recvT, resolveTypeArgsForFrame(prog, *vm, targRunIdx)), file, node)
+			let targs = resolveTypeArgsForFrame(prog, *vm, targRunIdx)
+			let mTargs = vmReceiverTypeArgs(*prog, m.Fn, recvT, targs)
+			vmRunReceiverMethod(prog, vm, recv, args, m, mTargs, file, node)
 			return
 		case option.None:
 		}
@@ -2237,7 +2239,9 @@ func vmReceiverType(prog Program, vm VM, recv Val) uint32 {
 // and, when a native.externs row maps an extern type to
 // that named type, the function of its package expr.ExternMethodNames
 // names for the method (sha256.Hasher's Write is write(st mut hasher, s)).
-// Row is whether the row named it: such a receiver is the extern's handle.
+// Row is whether a row maps an extern type to t's named type, whichever
+// function name matched (std/json's Cursor rows are named as the methods,
+// BeginObject on c mut nativeCursor): such a receiver is the extern's handle.
 func vmReceiverMethod(prog Program, t uint32, name string) option.Option[vmMethod] {
 	let lt = t
 	if lt == TypeVoid || int(lt) >= prog.Types.Name.Len() {
@@ -2247,7 +2251,7 @@ func vmReceiverMethod(prog Program, t uint32, name string) option.Option[vmMetho
 	let base, _ = strings.CutOrAll(prog.Types.Name[int(lt)], "[")
 	match prog.FnByKey.Get("\(pkg):\(base).\(name)") {
 	case option.Some{Value: fi}:
-		return option.Some{vmMethod{Fn: fi, Row: false}}
+		return option.Some{vmMethod{Fn: fi, Row: vmRowNamesType(prog, pkg, base)}}
 	case option.None:
 	}
 	if !vmRowNamesType(prog, pkg, base) {
@@ -2498,9 +2502,14 @@ law MethodThroughAnOperationValueRunsAtItsReceiversTypeArguments(form uint8, whi
 // (wf10 EVAL-A-METHOD-CALL-THE-NATIVE-TABLES-DO-NOT-NAME-RUNS-THE-ERGO-
 // METHOD: amd64model's e.Label() on e mut E and sha256's h.Write(s) were
 // "unknown method"). Mutants: eval-receiver-method-by-pointer-name,
-// eval-extern-type-method-not-by-its-row.
-law MethodCallRunsTheErgoFunctionOfItsReceiver(a int16, k int16) {
-	let (lib, main, rows) = vmReceiverProgram(int(a), int(k))
+// eval-extern-type-method-not-by-its-row. The row's functions are named
+// as the methods (Add) or lowered (add), drawn: a handle whose mut function
+// has the method's own name is shared too (wf10 NB2-GIVES-THE-GO-ROUTES-
+// VERDICT-FOR-STD-JSONS-CURSORAGREESWITHGO: json's Cursor lost every move);
+// Total takes the handle's value (no mut) in both. Mutant:
+// eval-extern-type-method-of-its-own-name-not-shared.
+law MethodCallRunsTheErgoFunctionOfItsReceiver(a int16, k int16, same bool) {
+	let (lib, main, rows) = vmReceiverProgram(int(a), int(k), same)
 	externrowsAllOk(externrowsVerdicts(lib, main, rows), 1)
 }
 
@@ -2508,8 +2517,9 @@ law MethodCallRunsTheErgoFunctionOfItsReceiver(a int16, k int16) {
 // type H with a row to its Ergo type handle, a Counter Box and the calls,
 // whose test holds each call's result equal to the sum of a and k) and the
 // rows.
-func vmReceiverProgram(a int, k int) (string, string, Map[string, ExternBody]) {
-	let lib = "extern go example.com/x.H type H {\n\truntimeOnly(),\n\tAdd(k int),\n\tTotal() int,\n\tClone() H,\n}\n\nextern go example.com/x.NewH func NewH(n int) H\n\ntype handle { n int }\n\nfunc newHBody(n int) handle { handle{n: n} }\n\nfunc add(h mut handle, k int) { h.n = h.n + k }\n\nfunc total(h handle) int { h.n }\n\nfunc clone(h handle) handle { handle{n: h.n} }\n"
+func vmReceiverProgram(a int, k int, same bool) (string, string, Map[string, ExternBody]) {
+	let (add, total, clone) = if same { ("Add", "Total", "Clone") } else { ("add", "total", "clone") }
+	let lib = "extern go example.com/x.H type H {\n\truntimeOnly(),\n\tAdd(k int),\n\tTotal() int,\n\tClone() H,\n}\n\nextern go example.com/x.NewH func NewH(n int) H\n\ntype handle { n int }\n\nfunc newHBody(n int) handle { handle{n: n} }\n\nfunc " + add + "(h mut handle, k int) { h.n = h.n + k }\n\nfunc " + total + "(h handle) int { h.n }\n\nfunc " + clone + "(h handle) handle { handle{n: h.n} }\n"
 	let main = lib + "\ntype Counter {\n\tGet() int,\n\tmut Bump(k int),\n}\n\ntype Box { N int } implements Counter\n\nfunc Get(b Box) int { b.N }\n\nfunc Bump(b mut Box, k int) { b.N = b.N + k }\n\nfunc readV[E Counter](e E) int { e.Get() }\n\nfunc readM[E Counter](e mut E) int { e.Get() }\n\nfunc bumpM[E Counter](e mut E, k int) { e.Bump(k) }\n\nfunc bumpOuter[E Counter](e mut E, k int) { bumpM(e, k) }\n\ntest Receivers {\n\tlet mut b = Box{N: \(a)}\n\tbumpM(&b, \(k))\n\tbumpOuter(&b, 1)\n\tassert readV(b) == \(a + k + 1) && readM(&b) == \(a + k + 1)\n\tlet h = NewH(\(a))\n\th.Add(\(k))\n\tlet c = h.Clone()\n\tc.Add(1)\n\tassert h.Total() == \(a + k) && c.Total() == \(a + k + 1)\n}\n"
 	let mut rows = Map[string, ExternBody]{}
 	rows["example.com/x.H"] = ExternBody{Package: "main", Function: "handle"}

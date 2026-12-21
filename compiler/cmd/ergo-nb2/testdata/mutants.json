@@ -192,6 +192,18 @@
       "killers": [
         "compiler/cmd/ergo-nb2:law:PkgCacheKeyTracksImportInterfaceDigest"
       ]
+    },
+    {
+      "name": "nb2-pkgcache-unwritable-cache-fails-build",
+      "origin": "ERGO-NB2-BUILD-TO-A-NAMED-OUTPUT-EXITS-ZERO-IN-ITS-IN-MEMORY-TEST r1",
+      "file": "compiler/cmd/ergo-nb2/pkgcache.ergo",
+      "decl": "pkgcacheBuild",
+      "from": "\tif allHaveKey {\n\t\tlet bKey = pkgcacheBuildKey(g.Root, g, pkgKeys, assetKeys, opts)\n\t\tlet _ = pkgcacheWriteAtomic(pkgcacheDir(opts.Root), pkgcacheBuildPath(opts.Root, bKey), \"b-\"+bKey[0:16], pkgcacheEncodeBuild(bKey, img))\n\t\twroteAny = true\n\t}\n",
+      "to": "\tif allHaveKey {\n\t\tlet bKey = pkgcacheBuildKey(g.Root, g, pkgKeys, assetKeys, opts)\n\t\tif !pkgcacheWriteAtomic(pkgcacheDir(opts.Root), pkgcacheBuildPath(opts.Root, bKey), \"b-\"+bKey[0:16], pkgcacheEncodeBuild(bKey, img)) {\n\t\t\treturn Unchecked{Message: \"cannot write cache \" + bKey, Code: 2}\n\t\t}\n\t\twroteAny = true\n\t}\n",
+      "rule": "A build whose cache cannot be written still builds with its image: a failed pkgcacheWriteAtomic is ignored (the cache is a speed path), not returned as Unchecked (exit 2).",
+      "killers": [
+        "compiler/cmd/ergo-nb2:law:BuildMatchesAcrossCacheStates"
+      ]
     }
   ]
 }
