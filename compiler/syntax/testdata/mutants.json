@@ -843,6 +843,18 @@
       "killers": [
         "compiler/cmd/ergo:InspectPrintsFactsCopiesFormsAndRewrites"
       ]
+    },
+    {
+      "name": "syntax-wheretext-spaces-after-a-sign",
+      "origin": "EVAL-HOLDS-BOUNDSARETHECATALOG-AND-SUBMITONLYWHENALLVALID-THE-GO-ROUTE-PASSES r1",
+      "file": "compiler/syntax/where.ergo",
+      "decl": "WhereText",
+      "from": "let unary = (prev == Sub || prev == Add) && whereUnaryAt(kinds)",
+      "to": "let unary = false",
+      "rule": "WhereText is stage 0's tokenText rule: a sign takes no space after it (a - or + that starts the predicate or follows an operator or a parenthesis), so where !(it < -3) reads !(it < -3), not !(it < - 3), as the Go route's derived ParseX states its Where.",
+      "killers": [
+        "compiler/eval:law:ADerivedParsersFailureIsThePreludes"
+      ]
     }
   ]
 }
