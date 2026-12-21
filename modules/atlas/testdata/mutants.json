@@ -8248,6 +8248,18 @@
       ]
     },
     {
+      "name": "atlas-lane-name-past-a-unit-name",
+      "origin": "wf10 NB2-GIVES-THE-GO-ROUTES-VERDICT-FOR-THE-LAWS-THAT-RUN-GIT-IN-THEIR-CASE-FOLDER r1",
+      "file": "modules/atlas/unitrun/workspace.ergo",
+      "decl": "laneName",
+      "from": "\tlet keep = workspaceUnitMax - 2\n",
+      "to": "\tlet keep = workspaceUnitMax\n",
+      "rule": "laneName's name is a unit name a workspace takes for every string: \"u-\" and the cleaned string, cut so the whole stays within ValidUnit's limit.",
+      "killers": [
+        "modules/atlas/unitrun:law:LaneNameIsAUnitNameAWorkspaceTakes"
+      ]
+    },
+    {
       "name": "atlas-serve-kernel-worker-life-not-under-handle-kernel-sup",
       "origin": "ATLAS-SERVE-RUNS-ITS-KERNEL-WORKERS-UNDER-HANDLE-KERNEL-SUP",
       "file": "modules/atlas/serve/kernel_worker.ergo",
