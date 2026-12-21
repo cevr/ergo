@@ -606,6 +606,9 @@ func performHostFullOp(st mut hostState, op string, raw []V, cores int, cwd stri
 	case testfolderPaths as p:
 		p.Args
 	}
+	if (*st).folder != "" && (op == "ergo_exec_run" || op == "ergo_exec_run_in") {
+		return testsandboxRun((*st).folder, op, args, at)
+	}
 	if hostfdIsOp(op) {
 		return hostfdPerform(st, op, args, at, cwd)
 	}

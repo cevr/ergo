@@ -512,6 +512,18 @@
       "killers": [
         "std/exec:law:Runner.LostTransportIsFailed"
       ]
+    },
+    {
+      "name": "exec-confined-host-at-a-relative-root",
+      "origin": "wf10 NB2-INTERP-EXEC-RUNS-IN-THE-CASE-FOLDER-SANDBOX r1",
+      "file": "std/exec/confined.ergo",
+      "decl": "NewConfinedHost",
+      "from": "\tif !filepath.IsAbs(root) {\n",
+      "to": "\tif false {\n",
+      "rule": "NewConfinedHost of a root that is not absolute fails Denied naming it: no root, \"\" included, makes an unconfined Host.",
+      "killers": [
+        "std/exec:law:ConfinedHostNeedsAnAbsoluteRoot"
+      ]
     }
   ]
 }

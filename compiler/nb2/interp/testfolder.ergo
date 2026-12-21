@@ -24,14 +24,8 @@ import time
 // (callHostIn, driveHost: a refusal, never a verdict).
 let testfolderRefusedOp = "nb2_testfolder_refused"
 
-// testfolderExecRefusal is the refusal of a command in a test folder: on
-// the Go route it runs in the folder's sandbox (rows.md, Test's ambient
-// 5), which this route does not have, and a command never runs
-// unconfined.
-let testfolderExecRefusal = "exec in a test folder needs the folder sandbox, which the native route does not have yet"
-
 // testfolderVerdict is the folder's answer to one host operation: the
-// answer itself (Denied, or the refusal of a command), or the arguments
+// answer itself (Denied, or a refusal), or the arguments
 // to perform it on.
 type testfolderVerdict = testfolderAnswered{Answer HostOp} | testfolderPaths{Args []V}
 
@@ -55,8 +49,16 @@ func testfolderGate(folder string, op string, args []V, at string, cwd string) t
 	if folder == "" {
 		return testfolderPaths{Args: args}
 	}
-	if op == "ergo_exec_run" || op == "ergo_exec_run_in" {
-		return testfolderAnswered{Answer: HostOp{Op: testfolderRefusedOp, Args: at, Ints: []int{}, Str: testfolderExecRefusal, Strs: []string{}}}
+	if op == "ergo_exec_run_in" {
+		// The sandbox's root is a path of the folder (testsandboxRun runs
+		// the command in it); one out of it is the command's Denied.
+		let (p, ok) = confineHost(folder, args[0].S, false, cwd)
+		if !ok {
+			return testfolderAnswered{Answer: HostOp{Op: op, Args: at, Ints: []int{0, 2, 0}, Str: "", Strs: []string{"", ""}}}
+		}
+		let mut confined = args
+		confined[0] = V{..args[0], S: p}
+		return testfolderPaths{Args: confined}
 	}
 	let mut out = args
 	for a in testfolderPathArgs(op) {

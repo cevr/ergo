@@ -24,7 +24,44 @@ import os
 // NewTestHost is the Runner of the case's folder. It needs the test's
 // ambient, which only the test runner provides, to a context that states
 // it: `context needs TestAmbient { exec.Runner: exec.NewTestHost() }`.
-func NewTestHost() Host needs os.TestAmbient { Host{root: os.TestFolder(), base: Map[string, string]{}} }
+func NewTestHost() Host needs os.TestAmbient { confinedHostAt(os.TestFolder()) }
+
+// NewConfinedHost is the Runner of the folder root, confined to it as
+// NewTestHost's is to the case's folder: the same checks, the same
+// environment keys and, on Linux, the same sandbox. It needs a Runner in
+// force, the authority to run a command at all: confinement narrows that
+// authority and never grants it. A root that is not an absolute path
+// fails Denied naming it, so no root makes an unconfined Host.
+func NewConfinedHost(root string) Host fails Denied needs Runner {
+	if !filepath.IsAbs(root) {
+		fail Denied{Name: root}
+	}
+	confinedHostAt(root)
+}
+
+// confinedHostAt is the Host confined to the folder root.
+func confinedHostAt(root string) Host { Host{root: root, base: Map[string, string]{}} }
+
+// ConfinedHostNeedsAnAbsoluteRoot: NewConfinedHost of a root that is not
+// absolute ("", a relative name) fails Denied naming it and makes no
+// Host, which would be an unconfined one; of an absolute root it is the
+// Host confined to that root.
+law ConfinedHostNeedsAnAbsoluteRoot(k int) {
+	let name = if k%2 == 0 { "" } else { "d\(k)" }
+	with context { Runner: Script{Results: Map[string, Result]{}} } {
+		confinedRoot(name) == "denied "+name && confinedRoot("/"+name) == "/"+name
+	}
+}
+
+// confinedRoot is the root of NewConfinedHost of root, or "denied" and the
+// name its Denied gives.
+func confinedRoot(root string) string needs Runner {
+	let h = NewConfinedHost(root) catch {
+	case Denied as d:
+		return "denied " + d.Name
+	}
+	h.root
+}
 
 extern go github.com/cevr/ergo/runtime/v1/exec.ExecConfine func confine(root string, dir string, args []string) string fails Denied
 
