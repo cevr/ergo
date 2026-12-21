@@ -1,0 +1,21 @@
+// Package vec squares an int; its law checks the squares against a table.
+
+// Square is n times n.
+func Square(n int) int { n * n }
+
+let squares = []vector{
+	vector{N: 1, Sq: 1},
+	vector{N: 2, Sq: 4},
+	vector{N: 3, Sq: 10},
+	vector{N: 4, Sq: 16},
+	vector{N: 5, Sq: 25},
+	vector{N: 6, Sq: 36},
+}
+
+// vector is one row of the table: a number and its square.
+type vector { N int, Sq int }
+
+// SquareMatchesTheTable: Square agrees with every row of the table.
+law SquareMatchesTheTable(v vector) over squares source "OEIS A000290, n = 1..6" {
+	Square(v.N) == v.Sq
+}
