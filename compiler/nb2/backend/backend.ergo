@@ -496,13 +496,21 @@ type CaseUnlisted { Why UnlistedWhy }
 
 // UnlistedWhy is why the Go route lists no obligation for a run; another
 // reason the Go route drops a binding for is one more variant here.
-type UnlistedWhy = UnlistedUnderContext
+type UnlistedWhy = UnlistedUnderContext | UnlistedUnfed
 
 // UnlistedUnderContext is a run "for P" whose provider P the run cannot
 // build, where a named context's entry builds a P: the run By, under that
 // context, judged and not refused, is P's run, as stage 0 drops the
 // binding (internal/stage0/check/lawcontexts.go:235, builtByContext).
 type UnlistedUnderContext { By string }
+
+// UnlistedUnfed is a run "for P" no case can feed: an input of it (P drawn
+// from its fields, or a value P holds at any depth) has no generator, Why
+// the reason. Stage 0 marks such a binding noGenerator and, in a package of
+// a module, drops it from the package's runs with no line, leaving the
+// error to the module (internal/stage0/check/laws.go:937,
+// reportUnfedProviders; LAW-UNFED).
+type UnlistedUnfed { Why string }
 
 // runnerProgram is the checked package p of ReportsEachCaseOnceWithItsOutcome:
 // a passing test, then a law false for every input.
