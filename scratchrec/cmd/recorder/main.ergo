@@ -1,0 +1,294 @@
+// The scratch recorder of std/sql/testdata/go-answers.txt (not committed).
+
+import hex
+import io
+import math
+import os
+import strconv
+import strings
+
+extern go recorder/scriptdb.Link func link() needs go.Foreign
+
+extern go github.com/cevr/ergo/runtime/v1/sql.SQLArg type hostArg { Kind int, N int64, F float64, B bool, S string, Data []byte, Sec int64, Nsec int64 }
+
+extern go github.com/cevr/ergo/runtime/v1/sql.SQLResult type hostResult { Columns []string, Cells []hostArg, Affected int64 }
+
+extern go github.com/cevr/ergo/runtime/v1/sql.SQLHostError type hostFailure { Code string, Constraint string, Message string, Closed bool }
+
+// pool is a database/sql pool.
+// law-exempt: the host's handle; Host's laws are Transaction's.
+extern go github.com/cevr/ergo/runtime/v1/sql.SQLPool type pool {
+	hostPool(),
+}
+
+extern go github.com/cevr/ergo/runtime/v1/sql.SQLOpen func hostOpen(driver string, dsn string) pool fails hostFailure needs os.Ambient
+
+extern go github.com/cevr/ergo/runtime/v1/sql.SQLExec func hostExec(p pool, stmt string, args []hostArg) hostResult fails hostFailure
+
+extern go github.com/cevr/ergo/runtime/v1/sql.SQLQuery func hostQuery(p pool, stmt string, args []hostArg) hostResult fails hostFailure
+
+extern go github.com/cevr/ergo/runtime/v1/sql.SQLBegin func hostBegin(p pool) int64 fails hostFailure
+
+extern go github.com/cevr/ergo/runtime/v1/sql.SQLTxExec func hostTxExec(p pool, id int64, stmt string, args []hostArg) hostResult fails hostFailure
+
+extern go github.com/cevr/ergo/runtime/v1/sql.SQLTxQuery func hostTxQuery(p pool, id int64, stmt string, args []hostArg) hostResult fails hostFailure
+
+extern go github.com/cevr/ergo/runtime/v1/sql.SQLCommit func hostCommit(p pool, id int64) fails hostFailure
+
+extern go github.com/cevr/ergo/runtime/v1/sql.SQLRollback func hostRollback(p pool, id int64)
+
+// recordedHex is s in hex digits, "-" when it is empty.
+func recordedHex(s string) string {
+	if s.Len() == 0 {
+		return "-"
+	}
+	hex.Encode(s)
+}
+
+// recordedText is the text recordedHex writes as s.
+func recordedText(s string) string {
+	if s == "-" {
+		return ""
+	}
+	hex.Decode(s) catch {
+	case hex.Malformed:
+		"not hex: " + s
+	}
+}
+
+func recordedInt(s string) int64 {
+	strconv.ParseInt(s, 10, 64) catch {
+	case strconv.Malformed, strconv.OutOfRange:
+		0
+	}
+}
+
+// recordedCell is a cell with every field of its record:
+// KIND:N:FLOATBITS:BOOL:TEXTHEX:DATAHEX:SEC:NSEC.
+func recordedCell(c hostArg) string {
+	"\(c.Kind):\(c.N):\(strconv.FormatUint(math.Float64bits(c.F), 16)):\(c.B):\(recordedHex(c.S)):\(recordedHex(c.Data.Text())):\(c.Sec):\(c.Nsec)"
+}
+
+// recordedBits is the float whose IEEE 754 bits are the hex digits s.
+func recordedBits(s string) float64 {
+	let mut v = uint64(0)
+	for i in 0..s.Len() {
+		v = v*16 + uint64(hex.Digit(s[i]))
+	}
+	math.Float64frombits(v)
+}
+
+// recordedArg is the cell recordedCell writes as s.
+func recordedArg(s string) hostArg {
+	let f = strings.Split(s, ":")
+	hostArg{Kind: int(recordedInt(f[0])), N: recordedInt(f[1]), F: recordedBits(f[2]), B: f[3] == "true", S: recordedText(f[4]), Data: strings.Bytes(recordedText(f[5])), Sec: recordedInt(f[6]), Nsec: recordedInt(f[7])}
+}
+
+func recordedArgs(s string) []hostArg {
+	let mut out = []hostArg{}
+	if s == "-" {
+		return out
+	}
+	for a in strings.Split(s, " ") {
+		out = out.Append(recordedArg(a))
+	}
+	out
+}
+
+// recordedResult is r with every field of its cells.
+func recordedResult(r hostResult) string {
+	let mut out = "affected \(r.Affected) columns " + strings.Join(r.Columns, " ") + " cells"
+	for c in r.Cells {
+		out = out + " " + recordedCell(c)
+	}
+	out
+}
+
+// bodyStep is what the bodies give for a step of kind on id, shown.
+func bodyStep(p pool, kind int, id int64, stmt string, args []hostArg) string {
+	match kind {
+	case 0:
+		let r = hostExec(p, stmt, args) catch {
+		case hostFailure as f:
+			return hostnativeShownFailure(f)
+		}
+		hostnativeShownResult(r)
+	case 1:
+		let r = hostQuery(p, stmt, args) catch {
+		case hostFailure as f:
+			return hostnativeShownFailure(f)
+		}
+		hostnativeShownResult(r)
+	case 2:
+		let n = hostBegin(p) catch {
+		case hostFailure as f:
+			return hostnativeShownFailure(f)
+		}
+		"id \(n)"
+	case 3:
+		let r = hostTxExec(p, id, stmt, args) catch {
+		case hostFailure as f:
+			return hostnativeShownFailure(f)
+		}
+		hostnativeShownResult(r)
+	case 4:
+		let r = hostTxQuery(p, id, stmt, args) catch {
+		case hostFailure as f:
+			return hostnativeShownFailure(f)
+		}
+		hostnativeShownResult(r)
+	case 5:
+		hostCommit(p, id) catch {
+		case hostFailure as f:
+			return hostnativeShownFailure(f)
+		}
+		"committed"
+	case _:
+		hostRollback(p, id)
+		"rolled back"
+	}
+}
+
+// hostnativeShownResult is r as the law compares it.
+func hostnativeShownResult(r hostResult) string {
+	let mut out = "affected \(r.Affected) columns"
+	for c in r.Columns {
+		out = out + " " + c
+	}
+	out = out + " cells"
+	for c in r.Cells {
+		out = out + " \(c.Kind):\(c.N):\(c.S)"
+	}
+	out
+}
+
+// hostnativeShownFailure is f as the law compares it.
+func hostnativeShownFailure(f hostFailure) string { "fail \(f.Code) \(f.Message) \(f.Closed)" + f.Constraint }
+
+
+// The authored scripts, one byte a step: kind = b % 7 (exec, query,
+// begin, tx exec, tx query, commit, rollback), id = b / 7 % 4.
+let scripts = []string{
+	"020a0b0c0a0b0c0d", // one transaction, committed, then used
+	"020d0a0b0c0d", // rolled back, then used
+	"0226272826", // the same steps from other bytes
+	"02020a11130b0a14110d", // two transactions, each ended once
+	"0202020a11180b12190d131a0a1118", // three at once, more than the idle sessions
+	"0a0702", // the begin draws 7: refused
+	"02050c0a0d", // the commit draws 5: refused, and the transaction is over
+	"020a0c020d11", // an exec refused in a transaction, which stays open
+	"07011c1d2324", // the pool alone: rows, counts, a refusal
+	"0a0b0c0d0304050600", // no transaction was ever begun
+}
+
+func drawnScript(seed int) string {
+	let mut x = seed*7919 + 17
+	let mut out = []byte{2}
+	for i in 0..31 {
+		x = (x*1103 + 12345) % 1000003
+		out = out.Append(if i%6 == 5 { byte(2 + 7*(x%36)) } else { byte(x % 256) })
+	}
+	hex.Encode(out.Text())
+}
+
+let names = []string{"", "postgres", "a\"b", "back\\slash", "tab\tline\nend", "café", recordedText("f09f9880"), recordedText("007f1b"), recordedText("e2808befbbbf"), recordedText("61ff62")}
+
+let big = 9223372036854775807
+
+func values() [][]hostArg {
+	let z = hostArg{Kind: 0, N: 0, F: 0.0, B: false, S: "", Data: []byte{}, Sec: 0, Nsec: 0}
+	let mut ints = []hostArg{}
+	for n in []int{0, 1, -1, 2147483648, big, -big - 1} {
+		ints = ints.Append(hostArg{..z, Kind: 1, N: int64(n)})
+	}
+	let mut floats = []hostArg{}
+	for b in []uint64{0, 0x8000000000000000, 0x3fb999999999999a, 0x7ff0000000000000, 0xfff0000000000000, 0x7ff8000000000001, 1, 0x7fefffffffffffff} {
+		floats = floats.Append(hostArg{..z, Kind: 2, F: math.Float64frombits(b)})
+	}
+	let mut texts = []hostArg{}
+	let mut datas = []hostArg{}
+	for h in []string{"-", "61", "c3a9", "00", "ff80", "27203b2d2d"} {
+		let s = recordedText(h)
+		texts = texts.Append(hostArg{..z, Kind: 4, S: s})
+		datas = datas.Append(hostArg{..z, Kind: 5, Data: strings.Bytes(s)})
+	}
+	let mut stamps = []hostArg{}
+	for p in [](int, int){(0, 0), (1700000000, 123456789), (-1, 999999999), (-62135596800, 0), (253402300799, 1), (5, 1500000000), (5, -1)} {
+		let (sec, nsec) = p
+		stamps = stamps.Append(hostArg{..z, Kind: 6, Sec: int64(sec), Nsec: int64(nsec)})
+	}
+	[][]hostArg{
+		[]hostArg{},
+		[]hostArg{z},
+		ints,
+		floats,
+		[]hostArg{hostArg{..z, Kind: 3, B: true}, hostArg{..z, Kind: 3}},
+		texts,
+		datas,
+		stamps,
+		// a kind no Value has, and fields that are not the kind's
+		[]hostArg{hostArg{..z, Kind: 9, N: 4, S: "x"}, hostArg{..z, Kind: 1, N: 4, S: "x", Sec: 3}, hostArg{..z, Kind: 0, N: 4}},
+	}
+}
+
+func main() fails os.Exit needs io.Console | os.Ambient | go.Foreign {
+	link()
+	io.Console.Println("# go1.27.4")
+	io.Console.Println("# database/sql's answers through runtime/v1/sql (SQLOpen to SQLRollback), recorded once while Go lived, by the scratch program of unit STD-SQL-HOLDS-A-RECORDED-CORPUS-OF-GOS-ANSWERS r1. Its driver answers as hostnativeScript does, and echoes a statement as recordedEcho does. Fields are tab separated; hex text '-' is empty.")
+	io.Console.Println("# u NAMEHEX FAILURE: opening a driver no import registered.")
+	io.Console.Println("# r FAILURE: opening a driver whose connection is refused.")
+	io.Console.Println("# s OPSHEX: a script, one step a byte b: kind b%7 (exec, query, begin, tx exec, tx query, commit, rollback), transaction b/7%4; the k-th statement, begin or commit that reaches the driver is answered from byte k. One line follows for each step:")
+	io.Console.Println("# a ANSWER")
+	io.Console.Println("# v STMTHEX ARGS QUERY EXEC: a statement echoed as one row, the statement then the arguments, and its count as an exec. A cell is KIND:N:FLOATBITS:BOOL:TEXTHEX:DATAHEX:SEC:NSEC.")
+	for n in names {
+		let _ = hostOpen(n, "") catch {
+		case hostFailure as f:
+			io.Console.Println("u\t" + recordedHex(n) + "\t" + hostnativeShownFailure(f))
+			continue
+		}
+		return os.Exit{Code: 1, Message: "opened"}
+	}
+	for dsn in []string{"refuse"} {
+		let _ = hostOpen("script", dsn) catch {
+		case hostFailure as f:
+			io.Console.Println("r\t" + hostnativeShownFailure(f))
+			continue
+		}
+	}
+	let mut all = scripts
+	for i in 0..24 {
+		all = all.Append(drawnScript(i))
+	}
+	for i in 0..all.Len() {
+		let ops = all[i]
+		let p = hostOpen("script", "\(i):" + ops) catch {
+		case hostFailure as f:
+			return os.Exit{Code: 1, Message: hostnativeShownFailure(f)}
+		}
+		io.Console.Println("s\t" + ops)
+		for b in strings.Bytes(recordedText(ops)) {
+			io.Console.Println("a\t" + bodyStep(p, int(b)%7, int64(int(b)/7%4), "s", []hostArg{}))
+		}
+	}
+	let e = hostOpen("script", "echo") catch {
+	case hostFailure as f:
+		return os.Exit{Code: 1, Message: hostnativeShownFailure(f)}
+	}
+	for args in values() {
+		let stmt = "SELECT \(args.Len())"
+		let q = hostQuery(e, stmt, args) catch {
+		case hostFailure as f:
+			return os.Exit{Code: 1, Message: hostnativeShownFailure(f)}
+		}
+		let x = hostExec(e, stmt, args) catch {
+		case hostFailure as f:
+			return os.Exit{Code: 1, Message: hostnativeShownFailure(f)}
+		}
+		let mut cells = []string{}
+		for a in args {
+			cells = cells.Append(recordedCell(a))
+		}
+		let shown = if cells.Len() == 0 { "-" } else { strings.Join(cells, " ") }
+		io.Console.Println("v\t" + recordedHex(stmt) + "\t" + shown + "\t" + recordedResult(q) + "\t" + recordedResult(x))
+	}
+}

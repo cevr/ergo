@@ -1,0 +1,896 @@
+# go1.27.4
+# database/sql's answers through runtime/v1/sql (SQLOpen to SQLRollback), recorded once while Go lived, by the scratch program of unit STD-SQL-HOLDS-A-RECORDED-CORPUS-OF-GOS-ANSWERS r1. Its driver answers as hostnativeScript does, and echoes a statement as recordedEcho does. Fields are tab separated; hex text '-' is empty.
+# u NAMEHEX FAILURE: opening a driver no import registered.
+# r FAILURE: opening a driver whose connection is refused.
+# s OPSHEX: a script, one step a byte b: kind b%7 (exec, query, begin, tx exec, tx query, commit, rollback), transaction b/7%4; the k-th statement, begin or commit that reaches the driver is answered from byte k. One line follows for each step:
+# a ANSWER
+# v STMTHEX ARGS QUERY EXEC: a statement echoed as one row, the statement then the arguments, and its count as an exec. A cell is KIND:N:FLOATBITS:BOOL:TEXTHEX:DATAHEX:SEC:NSEC.
+u	-	fail  sql: unknown driver "" (forgotten import?) false
+u	706f737467726573	fail  sql: unknown driver "postgres" (forgotten import?) false
+u	612262	fail  sql: unknown driver "a\"b" (forgotten import?) false
+u	6261636b5c736c617368	fail  sql: unknown driver "back\\slash" (forgotten import?) false
+u	746162096c696e650a656e64	fail  sql: unknown driver "tab\tline\nend" (forgotten import?) false
+u	636166c3a9	fail  sql: unknown driver "café" (forgotten import?) false
+u	f09f9880	fail  sql: unknown driver "😀" (forgotten import?) false
+u	007f1b	fail  sql: unknown driver "\x00\x7f\x1b" (forgotten import?) false
+u	e2808befbbbf	fail  sql: unknown driver "\u200b\ufeff" (forgotten import?) false
+u	61ff62	fail  sql: unknown driver "a\xffb" (forgotten import?) false
+r	fail 08006 no route false
+s	020a0b0c0a0b0c0d
+a	id 1
+a	fail 23505 refused 10 falsec10
+a	affected 0 columns n t cells 1:11: 4:0:r11 1:12: 0:0:
+a	committed
+a	fail  sql: transaction has already been committed or rolled back true
+a	fail  sql: transaction has already been committed or rolled back true
+a	fail  sql: transaction has already been committed or rolled back true
+a	rolled back
+s	020d0a0b0c0d
+a	id 1
+a	rolled back
+a	fail  sql: transaction has already been committed or rolled back true
+a	fail  sql: transaction has already been committed or rolled back true
+a	fail  sql: transaction has already been committed or rolled back true
+a	rolled back
+s	0226272826
+a	id 1
+a	affected 38 columns cells
+a	affected 0 columns n t cells 1:39: 4:0:r39 1:40: 0:0:
+a	fail 40001 refused 40 false
+a	fail  sql: transaction has already been committed or rolled back true
+s	02020a11130b0a14110d
+a	id 1
+a	id 2
+a	fail 23505 refused 10 falsec10
+a	affected 17 columns cells
+a	committed
+a	affected 0 columns n t cells 1:11: 4:0:r11 1:12: 0:0:
+a	fail 23505 refused 10 falsec10
+a	rolled back
+a	fail  sql: transaction has already been committed or rolled back true
+a	rolled back
+s	0202020a11180b12190d131a0a1118
+a	id 1
+a	id 2
+a	id 3
+a	fail 23505 refused 10 falsec10
+a	affected 17 columns cells
+a	affected 24 columns cells
+a	affected 0 columns n t cells 1:11: 4:0:r11 1:12: 0:0:
+a	affected 0 columns n t cells 1:18: 4:0:r18
+a	fail 23505 refused 25 falsec25
+a	rolled back
+a	committed
+a	committed
+a	fail  sql: transaction has already been committed or rolled back true
+a	fail  sql: transaction has already been committed or rolled back true
+a	fail  sql: transaction has already been committed or rolled back true
+s	0a0702
+a	fail  sql: transaction has already been committed or rolled back true
+a	fail 23505 refused 10 falsec10
+a	fail 40001 refused 7 false
+s	02050c0a0d
+a	id 1
+a	fail  sql: transaction has already been committed or rolled back true
+a	fail 40001 refused 5 false
+a	fail  sql: transaction has already been committed or rolled back true
+a	rolled back
+s	020a0c020d11
+a	id 1
+a	fail 23505 refused 10 falsec10
+a	committed
+a	id 2
+a	rolled back
+a	affected 13 columns cells
+s	07011c1d2324
+a	affected 7 columns cells
+a	affected 0 columns n t cells 1:1: 4:0:r1 1:2: 0:0:
+a	affected 28 columns cells
+a	affected 0 columns n t cells 1:29: 4:0:r29 1:30: 0:0:
+a	fail 23505 refused 35 falsec35
+a	affected 0 columns n t cells 1:36: 4:0:r36
+s	0a0b0c0d0304050600
+a	fail  sql: transaction has already been committed or rolled back true
+a	fail  sql: transaction has already been committed or rolled back true
+a	fail  sql: transaction has already been committed or rolled back true
+a	rolled back
+a	fail  sql: transaction has already been committed or rolled back true
+a	fail  sql: transaction has already been committed or rolled back true
+a	fail  sql: transaction has already been committed or rolled back true
+a	rolled back
+a	fail 23505 refused 10 falsec10
+s	02785b8910f42c5d506322aa2538847ddec1b89c7cd292ea10ca7134500b809a
+a	id 1
+a	fail 23505 refused 120 falsec120
+a	affected 91 columns cells
+a	fail  sql: transaction has already been committed or rolled back true
+a	id 2
+a	rolled back
+a	id 3
+a	id 4
+a	affected 44 columns cells
+a	affected 0 columns n t cells 1:93: 4:0:r93 1:94: 0:0:
+a	rolled back
+a	id 5
+a	id 6
+a	affected 34 columns cells
+a	rolled back
+a	rolled back
+a	fail 40001 refused 170 false
+a	fail  sql: transaction has already been committed or rolled back true
+a	id 7
+a	fail 40001 refused 56 false
+a	fail  sql: transaction has already been committed or rolled back true
+a	affected 132 columns cells
+a	rolled back
+a	fail  sql: transaction has already been committed or rolled back true
+a	id 8
+a	rolled back
+a	affected 0 columns n t cells 1:222: 4:0:r222
+a	fail  sql: transaction has already been committed or rolled back true
+a	fail  sql: transaction has already been committed or rolled back true
+a	fail  sql: transaction has already been committed or rolled back true
+a	id 9
+a	affected 184 columns cells
+s	02218458885887229ad307f8e945e7539e5fdb661950efa0aad8216d99036b2e
+a	id 1
+a	fail  sql: transaction has already been committed or rolled back true
+a	rolled back
+a	fail  sql: transaction has already been committed or rolled back true
+a	fail  sql: transaction has already been committed or rolled back true
+a	fail  sql: transaction has already been committed or rolled back true
+a	id 2
+a	rolled back
+a	affected 132 columns cells
+a	affected 0 columns n t cells 1:88: 4:0:r88
+a	affected 136 columns cells
+a	fail  sql: transaction has already been committed or rolled back true
+a	id 3
+a	rolled back
+a	fail 23505 refused 135 falsec135
+a	rolled back
+a	affected 0 columns n t cells 1:34: 4:0:r34
+a	fail  sql: transaction has already been committed or rolled back true
+a	fail 40001 refused 154 false
+a	affected 0 columns n t cells 1:211: 4:0:r211 1:212: 0:0:
+a	fail  sql: transaction has already been committed or rolled back true
+a	fail  sql: transaction has already been committed or rolled back true
+a	affected 0 columns n t cells 1:7: 4:0:r7 1:8: 0:0:
+a	rolled back
+a	id 4
+a	rolled back
+a	fail  sql: transaction has already been committed or rolled back true
+a	fail  sql: transaction has already been committed or rolled back true
+a	rolled back
+a	fail  sql: transaction has already been committed or rolled back true
+a	id 5
+a	fail  sql: transaction has already been committed or rolled back true
+s	0287ade400ffe2e7e443a946d40f4a295e400273b6ce8f5648a3d1e99ffb79c2
+a	id 1
+a	id 2
+a	fail  sql: transaction has already been committed or rolled back true
+a	fail  sql: transaction has already been committed or rolled back true
+a	affected 173 columns cells
+a	fail  sql: transaction has already been committed or rolled back true
+a	id 3
+a	fail 23505 refused 0 falsec0
+a	fail  sql: transaction has already been committed or rolled back true
+a	fail 23505 refused 255 falsec255
+a	affected 0 columns n t cells 1:226: 4:0:r226
+a	affected 231 columns cells
+a	id 4
+a	affected 0 columns n t cells 1:67: 4:0:r67 1:68: 0:0:
+a	affected 0 columns n t cells 1:169: 4:0:r169 1:170: 0:0:
+a	rolled back
+a	fail  sql: transaction has already been committed or rolled back true
+a	fail 23505 refused 70 falsec70
+a	id 5
+a	fail  sql: transaction has already been committed or rolled back true
+a	fail 23505 refused 15 falsec15
+a	fail  sql: transaction has already been committed or rolled back true
+a	fail  sql: transaction has already been committed or rolled back true
+a	id 6
+a	id 7
+a	id 8
+a	rolled back
+a	id 9
+a	committed
+a	rolled back
+a	id 10
+a	fail  sql: transaction has already been committed or rolled back true
+s	02ed93b3356364692ef68e949c1cf0ff1ede2580538fec0c09b18122e8f36499
+a	id 1
+a	rolled back
+a	affected 237 columns cells
+a	fail  sql: transaction has already been committed or rolled back true
+a	fail  sql: transaction has already been committed or rolled back true
+a	affected 0 columns n t cells 1:147: 4:0:r147 1:148: 0:0:
+a	id 2
+a	affected 53 columns cells
+a	affected 0 columns n t cells 1:99: 4:0:r99 1:100: 0:0:
+a	fail 23505 refused 100 falsec100
+a	fail 40001 refused 105 false
+a	affected 0 columns n t cells 1:46: 4:0:r46
+a	id 3
+a	affected 142 columns cells
+a	id 4
+a	fail  sql: transaction has already been committed or rolled back true
+a	id 5
+a	committed
+a	id 6
+a	id 7
+a	rolled back
+a	fail  sql: transaction has already been committed or rolled back true
+a	fail  sql: transaction has already been committed or rolled back true
+a	fail  sql: transaction has already been committed or rolled back true
+a	id 8
+a	id 9
+a	affected 37 columns cells
+a	rolled back
+a	affected 0 columns n t cells 1:128: 4:0:r128
+a	committed
+a	id 10
+a	rolled back
+s	0296bc82ad0abf2e786630e2872953d59bbf488df00d49c2a3bf315beeeb4f2d
+a	id 1
+a	fail 23505 refused 150 falsec150
+a	rolled back
+a	fail  sql: transaction has already been committed or rolled back true
+a	fail  sql: transaction has already been committed or rolled back true
+a	affected 188 columns cells
+a	id 2
+a	affected 0 columns n t cells 1:173: 4:0:r173 1:174: 0:0:
+a	fail 23505 refused 10 falsec10
+a	affected 0 columns n t cells 1:191: 4:0:r191 1:192: 0:0:
+a	rolled back
+a	id 3
+a	id 4
+a	rolled back
+a	rolled back
+a	fail  sql: transaction has already been committed or rolled back true
+a	affected 0 columns n t cells 1:102: 4:0:r102
+a	id 5
+a	id 6
+a	fail 23505 refused 135 falsec135
+a	id 7
+a	rolled back
+a	fail  sql: transaction has already been committed or rolled back true
+a	fail  sql: transaction has already been committed or rolled back true
+a	id 8
+a	id 9
+a	fail 23505 refused 155 falsec155
+a	affected 191 columns cells
+a	affected 72 columns cells
+a	fail  sql: transaction has already been committed or rolled back true
+a	id 10
+a	fail  sql: transaction has already been committed or rolled back true
+s	02fce50ee2b141f3c2d615304f36f9ab5b5d6b9a8d8be97864cde19437e33ac1
+a	id 1
+a	affected 252 columns cells
+a	fail  sql: transaction has already been committed or rolled back true
+a	affected 229 columns cells
+a	fail 40001 refused 14 false
+a	id 2
+a	id 3
+a	fail 40001 refused 65 false
+a	committed
+a	fail  sql: transaction has already been committed or rolled back true
+a	affected 194 columns cells
+a	rolled back
+a	id 4
+a	fail  sql: transaction has already been committed or rolled back true
+a	fail  sql: transaction has already been committed or rolled back true
+a	fail  sql: transaction has already been committed or rolled back true
+a	affected 21 columns cells
+a	id 5
+a	id 6
+a	affected 54 columns cells
+a	affected 0 columns n t cells 1:249: 4:0:r249 1:250: 0:0:
+a	rolled back
+a	id 7
+a	affected 0 columns n t cells 1:91: 4:0:r91 1:92: 0:0:
+a	id 8
+a	id 9
+a	affected 0 columns n t cells 1:154: 4:0:r154
+a	affected 0 columns n t cells 1:141: 4:0:r141 1:142: 0:0:
+a	rolled back
+a	fail  sql: transaction has already been committed or rolled back true
+a	id 10
+a	fail  sql: transaction has already been committed or rolled back true
+s	0262cbdd5a159cb80c46b73b17435c811b3e8ea72a4c462e02db91cd80db2555
+a	id 1
+a	affected 98 columns cells
+a	affected 203 columns cells
+a	fail  sql: transaction has already been committed or rolled back true
+a	rolled back
+a	affected 221 columns cells
+a	id 2
+a	fail 40001 refused 21 false
+a	committed
+a	affected 184 columns cells
+a	affected 0 columns n t cells 1:12: 4:0:r12
+a	fail  sql: transaction has already been committed or rolled back true
+a	fail 40001 refused 70 false
+a	fail  sql: transaction has already been committed or rolled back true
+a	affected 0 columns n t cells 1:183: 4:0:r183 1:184: 0:0:
+a	affected 59 columns cells
+a	rolled back
+a	rolled back
+a	id 3
+a	rolled back
+a	affected 67 columns cells
+a	rolled back
+a	affected 92 columns cells
+a	fail  sql: transaction has already been committed or rolled back true
+a	id 4
+a	id 5
+a	fail  sql: transaction has already been committed or rolled back true
+a	id 6
+a	id 7
+a	id 8
+a	fail 40001 refused 42 false
+a	affected 0 columns n t cells 1:76: 4:0:r76
+s	02c8f469d2bcf73a13b69c89020dbf57dbdcd4b4c7caa3e49ce9fe0686d3102c
+a	id 1
+a	fail  sql: transaction has already been committed or rolled back true
+a	rolled back
+a	fail 23505 refused 200 falsec200
+a	affected 244 columns cells
+a	rolled back
+a	fail 40001 refused 105 false
+a	fail 40001 refused 210 false
+a	fail  sql: transaction has already been committed or rolled back true
+a	affected 188 columns cells
+a	id 2
+a	fail  sql: transaction has already been committed or rolled back true
+a	id 3
+a	rolled back
+a	id 4
+a	fail  sql: transaction has already been committed or rolled back true
+a	fail 40001 refused 182 false
+a	affected 156 columns cells
+a	id 5
+a	fail  sql: transaction has already been committed or rolled back true
+a	fail  sql: transaction has already been committed or rolled back true
+a	rolled back
+a	id 6
+a	fail  sql: transaction has already been committed or rolled back true
+a	id 7
+a	id 8
+a	id 9
+a	rolled back
+a	affected 0 columns n t cells 1:219: 4:0:r219 1:220: 0:0:
+a	fail 23505 refused 220 falsec220
+a	id 10
+a	id 11
+s	02711d38072079ff5d263ed7c61a652d9bbdf77e2148009a5db4ae3fcfcb1ec0
+a	id 1
+a	affected 0 columns n t cells 1:113: 4:0:r113 1:114: 0:0:
+a	affected 0 columns n t cells 1:29: 4:0:r29 1:30: 0:0:
+a	affected 56 columns cells
+a	affected 7 columns cells
+a	fail  sql: transaction has already been committed or rolled back true
+a	id 2
+a	fail  sql: transaction has already been committed or rolled back true
+a	id 3
+a	fail 23505 refused 255 falsec255
+a	rolled back
+a	committed
+a	id 4
+a	committed
+a	fail  sql: transaction has already been committed or rolled back true
+a	fail  sql: transaction has already been committed or rolled back true
+a	fail 23505 refused 215 falsec215
+a	affected 198 columns cells
+a	id 5
+a	affected 101 columns cells
+a	fail  sql: transaction has already been committed or rolled back true
+a	id 6
+a	fail 23505 refused 155 falsec155
+a	affected 189 columns cells
+a	id 7
+a	committed
+a	rolled back
+a	affected 33 columns cells
+a	fail  sql: transaction has already been committed or rolled back true
+a	affected 72 columns cells
+a	fail 40001 refused 0 false
+a	fail  sql: transaction has already been committed or rolled back true
+s	02d746c47fc7d4c4a7962325b127c8035b5b1e8bbe09a050f7c25e78d5c30954
+a	id 1
+a	fail  sql: transaction has already been committed or rolled back true
+a	fail 23505 refused 215 falsec215
+a	fail 23505 refused 70 falsec70
+a	affected 0 columns n t cells 1:196: 4:0:r196
+a	fail  sql: transaction has already been committed or rolled back true
+a	id 2
+a	affected 199 columns cells
+a	rolled back
+a	affected 212 columns cells
+a	affected 196 columns cells
+a	id 3
+a	id 4
+a	fail 23505 refused 35 falsec35
+a	fail  sql: transaction has already been committed or rolled back true
+a	fail  sql: transaction has already been committed or rolled back true
+a	affected 37 columns cells
+a	affected 177 columns cells
+a	id 5
+a	rolled back
+a	fail 23505 refused 200 falsec200
+a	id 6
+a	rolled back
+a	fail  sql: transaction has already been committed or rolled back true
+a	fail 40001 refused 91 false
+a	fail  sql: transaction has already been committed or rolled back true
+a	affected 91 columns cells
+a	fail 23505 refused 30 falsec30
+a	fail  sql: transaction has already been committed or rolled back true
+a	rolled back
+a	id 7
+a	fail 23505 refused 190 falsec190
+s	023d2c93f72b3389f106087379342bd91b3c41985b87fd06b8d00eb11ebbf0e8
+a	id 1
+a	fail  sql: transaction has already been committed or rolled back true
+a	id 2
+a	affected 44 columns cells
+a	fail 40001 refused 147 false
+a	affected 0 columns n t cells 1:247: 4:0:r247 1:248: 0:0:
+a	id 3
+a	affected 0 columns n t cells 1:51: 4:0:r51 1:52: 0:0:
+a	affected 137 columns cells
+a	rolled back
+a	affected 0 columns n t cells 1:241: 4:0:r241 1:242: 0:0:
+a	fail  sql: transaction has already been committed or rolled back true
+a	id 4
+a	affected 8 columns cells
+a	fail 23505 refused 115 falsec115
+a	affected 121 columns cells
+a	rolled back
+a	fail  sql: transaction has already been committed or rolled back true
+a	id 5
+a	committed
+a	affected 217 columns cells
+a	id 6
+a	fail 23505 refused 60 falsec60
+a	rolled back
+a	id 7
+a	fail  sql: transaction has already been committed or rolled back true
+a	affected 152 columns cells
+a	fail 40001 refused 91 false
+a	id 8
+a	committed
+a	id 9
+a	affected 0 columns n t cells 1:184: 4:0:r184
+s	02a3551f2cd2b14e3b76aac16441d1af981d64a5f8055abc56debeea67b3dbbf
+a	id 1
+a	id 2
+a	fail 23505 refused 85 falsec85
+a	fail  sql: transaction has already been committed or rolled back true
+a	id 3
+a	affected 44 columns cells
+a	fail 40001 refused 210 false
+a	affected 0 columns n t cells 1:177: 4:0:r177 1:178: 0:0:
+a	fail  sql: transaction has already been committed or rolled back true
+a	rolled back
+a	id 4
+a	affected 0 columns n t cells 1:59: 4:0:r59 1:60: 0:0:
+a	id 5
+a	id 6
+a	rolled back
+a	affected 193 columns cells
+a	fail  sql: transaction has already been committed or rolled back true
+a	fail 23505 refused 100 falsec100
+a	id 7
+a	affected 0 columns n t cells 1:209: 4:0:r209 1:210: 0:0:
+a	fail 23505 refused 175 falsec175
+a	fail  sql: transaction has already been committed or rolled back true
+a	rolled back
+a	rolled back
+a	id 8
+a	committed
+a	fail 23505 refused 100 falsec100
+a	fail  sql: transaction has already been committed or rolled back true
+a	fail  sql: transaction has already been committed or rolled back true
+a	fail  sql: transaction has already been committed or rolled back true
+a	id 9
+a	id 10
+s	024c7eeea43610d085298fcc2c0b348558bb87b295c6fa72f0ec6e666dabc653
+a	id 1
+a	rolled back
+a	affected 76 columns cells
+a	affected 126 columns cells
+a	fail  sql: transaction has already been committed or rolled back true
+a	fail  sql: transaction has already been committed or rolled back true
+a	fail 40001 refused 238 false
+a	committed
+a	affected 54 columns cells
+a	rolled back
+a	fail  sql: transaction has already been committed or rolled back true
+a	affected 0 columns n t cells 1:16: 4:0:r16
+a	id 2
+a	fail  sql: transaction has already been committed or rolled back true
+a	fail  sql: transaction has already been committed or rolled back true
+a	affected 133 columns cells
+a	fail  sql: transaction has already been committed or rolled back true
+a	committed
+a	id 3
+a	fail  sql: transaction has already been committed or rolled back true
+a	id 4
+a	id 5
+a	committed
+a	id 6
+a	fail 40001 refused 133 false
+a	fail  sql: transaction has already been committed or rolled back true
+a	fail  sql: transaction has already been committed or rolled back true
+a	fail  sql: transaction has already been committed or rolled back true
+a	fail  sql: transaction has already been committed or rolled back true
+a	fail  sql: transaction has already been committed or rolled back true
+a	id 7
+a	rolled back
+s	02b264bd1cdd6b95cf99311a1718975b189caabf32445728b1fa1e9fb6a3b1e7
+a	id 1
+a	affected 178 columns cells
+a	id 2
+a	affected 189 columns cells
+a	affected 28 columns cells
+a	fail  sql: transaction has already been committed or rolled back true
+a	id 3
+a	id 4
+a	affected 0 columns n t cells 1:149: 4:0:r149 1:150: 0:0:
+a	rolled back
+a	affected 207 columns cells
+a	committed
+a	fail 40001 refused 49 false
+a	fail  sql: transaction has already been committed or rolled back true
+a	fail  sql: transaction has already been committed or rolled back true
+a	affected 26 columns cells
+a	fail  sql: transaction has already been committed or rolled back true
+a	id 5
+a	id 6
+a	id 7
+a	affected 0 columns n t cells 1:91: 4:0:r91 1:92: 0:0:
+a	fail  sql: transaction has already been committed or rolled back true
+a	fail  sql: transaction has already been committed or rolled back true
+a	fail  sql: transaction has already been committed or rolled back true
+a	id 8
+a	fail  sql: transaction has already been committed or rolled back true
+a	id 9
+a	fail 40001 refused 170 false
+a	affected 191 columns cells
+a	id 10
+a	id 11
+a	affected 87 columns cells
+s	02188d495184e95ad6091668db253d31d83acdcccfc2b4de4fc58bd8bc9bbf7b
+a	id 1
+a	fail  sql: transaction has already been committed or rolled back true
+a	affected 0 columns n t cells 1:24: 4:0:r24
+a	fail  sql: transaction has already been committed or rolled back true
+a	fail  sql: transaction has already been committed or rolled back true
+a	rolled back
+a	id 2
+a	rolled back
+a	affected 0 columns n t cells 1:73: 4:0:r73 1:74: 0:0:
+a	id 3
+a	affected 0 columns n t cells 1:132: 4:0:r132
+a	rolled back
+a	id 4
+a	id 5
+a	fail  sql: transaction has already been committed or rolled back true
+a	affected 214 columns cells
+a	rolled back
+a	id 6
+a	id 7
+a	affected 0 columns n t cells 1:104: 4:0:r104
+a	affected 0 columns n t cells 1:219: 4:0:r219 1:220: 0:0:
+a	committed
+a	committed
+a	fail  sql: transaction has already been committed or rolled back true
+a	fail 40001 refused 49 false
+a	affected 0 columns n t cells 1:216: 4:0:r216
+a	rolled back
+a	rolled back
+a	rolled back
+a	affected 0 columns n t cells 1:58: 4:0:r58
+a	id 8
+a	fail  sql: transaction has already been committed or rolled back true
+s	027eb618c9e8481f2079b8b6a332a007981bf0966c831194e9d33b110593aa52
+a	id 1
+a	affected 126 columns cells
+a	affected 182 columns cells
+a	fail  sql: transaction has already been committed or rolled back true
+a	fail  sql: transaction has already been committed or rolled back true
+a	affected 0 columns n t cells 1:24: 4:0:r24
+a	id 2
+a	fail  sql: transaction has already been committed or rolled back true
+a	fail  sql: transaction has already been committed or rolled back true
+a	id 3
+a	id 4
+a	affected 31 columns cells
+a	id 5
+a	affected 0 columns n t cells 1:121: 4:0:r121 1:122: 0:0:
+a	rolled back
+a	affected 184 columns cells
+a	committed
+a	rolled back
+a	id 6
+a	fail  sql: transaction has already been committed or rolled back true
+a	fail  sql: transaction has already been committed or rolled back true
+a	fail  sql: transaction has already been committed or rolled back true
+a	fail  sql: transaction has already been committed or rolled back true
+a	fail 23505 refused 50 falsec50
+a	id 7
+a	affected 0 columns n t cells 1:7: 4:0:r7 1:8: 0:0:
+a	fail  sql: transaction has already been committed or rolled back true
+a	fail  sql: transaction has already been committed or rolled back true
+a	fail  sql: transaction has already been committed or rolled back true
+a	affected 152 columns cells
+a	id 8
+a	fail  sql: transaction has already been committed or rolled back true
+s	02279ca4fe8fa3e46ae99d048e3f03dd58b93aa30901b14aaae1eb4a4e8b95e6
+a	id 1
+a	affected 0 columns n t cells 1:39: 4:0:r39 1:40: 0:0:
+a	id 2
+a	fail  sql: transaction has already been committed or rolled back true
+a	id 3
+a	fail  sql: transaction has already been committed or rolled back true
+a	id 4
+a	fail  sql: transaction has already been committed or rolled back true
+a	affected 0 columns n t cells 1:143: 4:0:r143 1:144: 0:0:
+a	id 5
+a	affected 228 columns cells
+a	fail  sql: transaction has already been committed or rolled back true
+a	id 6
+a	affected 233 columns cells
+a	fail  sql: transaction has already been committed or rolled back true
+a	affected 0 columns n t cells 1:157: 4:0:r157 1:158: 0:0:
+a	fail  sql: transaction has already been committed or rolled back true
+a	affected 4 columns cells
+a	id 7
+a	fail 40001 refused 63 false
+a	id 8
+a	affected 0 columns n t cells 1:221: 4:0:r221 1:222: 0:0:
+a	id 9
+a	fail 23505 refused 185 falsec185
+a	id 10
+a	affected 0 columns n t cells 1:163: 4:0:r163 1:164: 0:0:
+a	affected 0 columns n t cells 1:9: 4:0:r9 1:10: 0:0:
+a	affected 0 columns n t cells 1:1: 4:0:r1 1:2: 0:0:
+a	affected 0 columns n t cells 1:177: 4:0:r177 1:178: 0:0:
+a	rolled back
+a	id 11
+a	rolled back
+s	028dc57376f32566b45982525609a9b3d59a5db0a67f0e0048ef9b835483807a
+a	id 1
+a	affected 0 columns n t cells 1:141: 4:0:r141 1:142: 0:0:
+a	affected 0 columns n t cells 1:197: 4:0:r197 1:198: 0:0:
+a	fail  sql: transaction has already been committed or rolled back true
+a	rolled back
+a	fail  sql: transaction has already been committed or rolled back true
+a	id 2
+a	affected 0 columns n t cells 1:118: 4:0:r118
+a	committed
+a	fail  sql: transaction has already been committed or rolled back true
+a	affected 0 columns n t cells 1:37: 4:0:r37 1:38: 0:0:
+a	fail  sql: transaction has already been committed or rolled back true
+a	id 3
+a	id 4
+a	affected 0 columns n t cells 1:89: 4:0:r89 1:90: 0:0:
+a	fail  sql: transaction has already been committed or rolled back true
+a	fail 23505 refused 130 falsec130
+a	affected 82 columns cells
+a	id 5
+a	affected 0 columns n t cells 1:9: 4:0:r9 1:10: 0:0:
+a	committed
+a	affected 0 columns n t cells 1:179: 4:0:r179 1:180: 0:0:
+a	affected 213 columns cells
+a	affected 154 columns cells
+a	id 6
+a	affected 0 columns n t cells 1:176: 4:0:r176
+a	affected 0 columns n t cells 1:166: 4:0:r166
+a	committed
+a	affected 14 columns cells
+a	fail  sql: transaction has already been committed or rolled back true
+a	fail 40001 refused 0 false
+a	fail  sql: transaction has already been committed or rolled back true
+s	02f3eeffee9a802bfec924a041160c89953880bd00406bb609fd4bbc9d7b6b0e
+a	id 1
+a	fail  sql: transaction has already been committed or rolled back true
+a	affected 243 columns cells
+a	fail  sql: transaction has already been committed or rolled back true
+a	affected 238 columns cells
+a	fail 23505 refused 255 falsec255
+a	fail 40001 refused 238 false
+a	affected 0 columns n t cells 1:154: 4:0:r154
+a	id 2
+a	fail  sql: transaction has already been committed or rolled back true
+a	affected 0 columns n t cells 1:43: 4:0:r43 1:44: 0:0:
+a	rolled back
+a	id 3
+a	affected 0 columns n t cells 1:201: 4:0:r201 1:202: 0:0:
+a	committed
+a	fail 23505 refused 160 falsec160
+a	id 4
+a	affected 22 columns cells
+a	id 5
+a	affected 137 columns cells
+a	affected 149 columns cells
+a	affected 0 columns n t cells 1:56: 4:0:r56
+a	id 6
+a	affected 189 columns cells
+a	fail 40001 refused 0 false
+a	affected 0 columns n t cells 1:64: 4:0:r64
+a	fail  sql: transaction has already been committed or rolled back true
+a	rolled back
+a	fail  sql: transaction has already been committed or rolled back true
+a	fail  sql: transaction has already been committed or rolled back true
+a	id 7
+a	affected 182 columns cells
+s	029c17ce23fedbf0483909ab09236f5f5519a3ca9dbe0b29a30bfbf5a37356e5
+a	id 1
+a	id 2
+a	id 3
+a	affected 206 columns cells
+a	fail 23505 refused 35 falsec35
+a	id 4
+a	id 5
+a	id 6
+a	id 7
+a	affected 0 columns n t cells 1:57: 4:0:r57 1:58: 0:0:
+a	id 8
+a	fail  sql: transaction has already been committed or rolled back true
+a	id 9
+a	affected 9 columns cells
+a	rolled back
+a	fail 23505 refused 35 falsec35
+a	affected 0 columns n t cells 1:111: 4:0:r111 1:112: 0:0:
+a	fail  sql: transaction has already been committed or rolled back true
+a	id 10
+a	rolled back
+a	fail 23505 refused 85 falsec85
+a	fail 23505 refused 25 falsec25
+a	affected 0 columns n t cells 1:163: 4:0:r163 1:164: 0:0:
+a	rolled back
+a	id 11
+a	fail  sql: transaction has already been committed or rolled back true
+a	rolled back
+a	affected 157 columns cells
+a	id 12
+a	fail  sql: transaction has already been committed or rolled back true
+a	id 13
+a	fail  sql: transaction has already been committed or rolled back true
+s	0202fd9d9ba55db592ecabf9f030153515b7c6d73a3c68df41d6ab2eec6b6479
+a	id 1
+a	id 2
+a	affected 0 columns n t cells 1:253: 4:0:r253 1:254: 0:0:
+a	affected 157 columns cells
+a	fail 23505 refused 155 falsec155
+a	fail  sql: transaction has already been committed or rolled back true
+a	id 3
+a	rolled back
+a	rolled back
+a	fail  sql: transaction has already been committed or rolled back true
+a	fail  sql: transaction has already been committed or rolled back true
+a	affected 0 columns n t cells 1:93: 4:0:r93 1:94: 0:0:
+a	id 4
+a	rolled back
+a	affected 146 columns cells
+a	affected 0 columns n t cells 1:236: 4:0:r236
+a	affected 171 columns cells
+a	affected 0 columns n t cells 1:249: 4:0:r249 1:250: 0:0:
+a	id 5
+a	fail  sql: transaction has already been committed or rolled back true
+a	id 6
+a	fail  sql: transaction has already been committed or rolled back true
+a	rolled back
+a	rolled back
+a	fail 40001 refused 21 false
+a	fail  sql: transaction has already been committed or rolled back true
+a	fail  sql: transaction has already been committed or rolled back true
+a	fail  sql: transaction has already been committed or rolled back true
+a	fail  sql: transaction has already been committed or rolled back true
+a	id 7
+a	fail 40001 refused 21 false
+a	id 8
+s	026826291309b87a995c9047b83d780bd598e9a1d7fdc59502e41867f2634f0d
+a	id 1
+a	rolled back
+a	affected 104 columns cells
+a	rolled back
+a	fail  sql: transaction has already been committed or rolled back true
+a	id 2
+a	id 3
+a	fail  sql: transaction has already been committed or rolled back true
+a	rolled back
+a	affected 0 columns n t cells 1:19: 4:0:r19 1:20: 0:0:
+a	fail  sql: transaction has already been committed or rolled back true
+a	affected 0 columns n t cells 1:9: 4:0:r9 1:10: 0:0:
+a	id 4
+a	fail  sql: transaction has already been committed or rolled back true
+a	affected 0 columns n t cells 1:122: 4:0:r122
+a	fail  sql: transaction has already been committed or rolled back true
+a	affected 153 columns cells
+a	fail  sql: transaction has already been committed or rolled back true
+a	id 5
+a	affected 144 columns cells
+a	committed
+a	affected 0 columns n t cells 1:184: 4:0:r184
+a	affected 0 columns n t cells 1:61: 4:0:r61 1:62: 0:0:
+a	id 6
+a	id 7
+a	fail  sql: transaction has already been committed or rolled back true
+a	affected 213 columns cells
+a	fail  sql: transaction has already been committed or rolled back true
+a	fail  sql: transaction has already been committed or rolled back true
+a	affected 0 columns n t cells 1:152: 4:0:r152
+a	id 8
+a	rolled back
+s	02ce4ff848b017fce3cc3295a307dbe1953610ae747b224b9cf2c8a03b5b3aa1
+a	id 1
+a	affected 206 columns cells
+a	id 2
+a	fail  sql: transaction has already been committed or rolled back true
+a	id 3
+a	affected 0 columns n t cells 1:72: 4:0:r72
+a	id 4
+a	affected 23 columns cells
+a	fail  sql: transaction has already been committed or rolled back true
+a	affected 0 columns n t cells 1:252: 4:0:r252
+a	affected 0 columns n t cells 1:227: 4:0:r227 1:228: 0:0:
+a	id 5
+a	id 6
+a	affected 149 columns cells
+a	id 7
+a	affected 0 columns n t cells 1:7: 4:0:r7 1:8: 0:0:
+a	id 8
+a	fail 40001 refused 225 false
+a	id 9
+a	rolled back
+a	fail  sql: transaction has already been committed or rolled back true
+a	affected 0 columns n t cells 1:54: 4:0:r54
+a	rolled back
+a	committed
+a	id 10
+a	fail  sql: transaction has already been committed or rolled back true
+a	fail  sql: transaction has already been committed or rolled back true
+a	rolled back
+a	fail  sql: transaction has already been committed or rolled back true
+a	affected 116 columns cells
+a	id 11
+a	affected 34 columns cells
+s	02773584c05795c12d3c17e36b1481b7121733bb11f9c2015d00781c84532535
+a	id 1
+a	affected 119 columns cells
+a	fail  sql: transaction has already been committed or rolled back true
+a	rolled back
+a	fail  sql: transaction has already been committed or rolled back true
+a	fail  sql: transaction has already been committed or rolled back true
+a	id 2
+a	fail  sql: transaction has already been committed or rolled back true
+a	affected 132 columns cells
+a	fail  sql: transaction has already been committed or rolled back true
+a	id 3
+a	fail  sql: transaction has already been committed or rolled back true
+a	id 4
+a	rolled back
+a	fail  sql: transaction has already been committed or rolled back true
+a	affected 0 columns n t cells 1:149: 4:0:r149 1:150: 0:0:
+a	fail  sql: transaction has already been committed or rolled back true
+a	id 5
+a	id 6
+a	fail  sql: transaction has already been committed or rolled back true
+a	fail  sql: transaction has already been committed or rolled back true
+a	fail 23505 refused 60 falsec60
+a	committed
+a	affected 0 columns n t cells 1:227: 4:0:r227 1:228: 0:0:
+a	id 7
+a	fail 23505 refused 20 falsec20
+a	affected 0 columns n t cells 1:129: 4:0:r129 1:130: 0:0:
+a	affected 183 columns cells
+a	rolled back
+a	rolled back
+a	id 8
+a	fail  sql: transaction has already been committed or rolled back true
+v	53454c4543542030	-	affected 0 columns c0 cells 4:0:0:false:53454c4543542030:-:0:0	affected 0 columns  cells
+v	53454c4543542031	0:0:0:false:-:-:0:0	affected 0 columns c0 c1 cells 4:0:0:false:53454c4543542031:-:0:0 0:0:0:false:-:-:0:0	affected 1 columns  cells
+v	53454c4543542036	1:0:0:false:-:-:0:0 1:1:0:false:-:-:0:0 1:-1:0:false:-:-:0:0 1:2147483648:0:false:-:-:0:0 1:9223372036854775807:0:false:-:-:0:0 1:-9223372036854775808:0:false:-:-:0:0	affected 0 columns c0 c1 c2 c3 c4 c5 c6 cells 4:0:0:false:53454c4543542036:-:0:0 1:0:0:false:-:-:0:0 1:1:0:false:-:-:0:0 1:-1:0:false:-:-:0:0 1:2147483648:0:false:-:-:0:0 1:9223372036854775807:0:false:-:-:0:0 1:-9223372036854775808:0:false:-:-:0:0	affected 6 columns  cells
