@@ -6,8 +6,8 @@
       "origin": "wf10 NB2-LAWS",
       "file": "compiler/nb2/laws/laws.ergo",
       "decl": "judgeInterp",
-      "from": "\t\t\t\t\tInterpStatus: VDisagree,\n\t\t\t\t\tInterpWhy:    interpDisagreeWhy(smallR),\n",
-      "to": "\t\t\t\t\tInterpStatus: VRefused,\n\t\t\t\t\tInterpWhy:    interpDisagreeWhy(smallR),\n",
+      "from": "\t\t\t\t\tInterpStatus: VDisagree,\n\t\t\t\t\tInterpWhy:    interpDisagreeWhy(prog, smallR),\n",
+      "to": "\t\t\t\t\tInterpStatus: VRefused,\n\t\t\t\t\tInterpWhy:    interpDisagreeWhy(prog, smallR),\n",
       "rule": "A law whose mir-interp run returns false must be reported as VDisagree with its smallest failing input, never as VRefused.",
       "killers": ["compiler/nb2/laws:law:FalseLawReportsDisagreeWithInput"]
     },
