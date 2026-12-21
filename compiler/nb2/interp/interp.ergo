@@ -54,8 +54,6 @@ func sharedV(xs []V, c int) V { V{..unit(), Cap: c, Box: Map[int, V]{}.Put(share
 // host element places allocated for interpreter slice buffers.
 extern go cap func interpHostCap[T](xs []T) int
 
-
-
 // interpSliceBufKey marks a slice backed by an append-only buffer in
 // Machine.slices: v.Box[interpSliceBufKey] holds {N: bufID, Cap: lo}, v.N
 // holds hi, v.Cap holds the logical capacity, and v.Xs is empty so copies
