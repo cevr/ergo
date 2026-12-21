@@ -926,7 +926,7 @@ func registerDeclsForPkg(prog mut Program, ctx mut CompileUnitCtx) ([]uint32, []
 							if syntax.KindOf(p.Tree, m) == syntax.KLawDecl {
 								let ld = syntax.LawDeclOf(p.Tree, m)
 								if isSomeOpt(ld.Body) && !isSomeOpt(ld.Reach) {
-									fnDeclNodes = compileLawFn(prog, ctx, f, p, m, textOfNameNode(p, td.Name) + "." + textOfNameNode(p, ld.Name), fnDeclNodes)
+									fnDeclNodes = compileLawFn(prog, ctx, f, p, m, textOfNameNode(p, td.Name)+"."+textOfNameNode(p, ld.Name), fnDeclNodes)
 								}
 							}
 						}
