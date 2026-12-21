@@ -433,14 +433,14 @@ func diagnoseWith(runPkgs []Pkg, diagnose []bool, workDir string, stdDir string,
 		}
 		let ui = prog.Units[jobs[k]] - bootstrapCount
 		let pi = if ui < pkgs.Len() { ui } else { mapped.owner[ui-pkgs.Len()] }
+		for f in t.findings {
+			per[pi] = per[pi].Append(f)
+		}
 		// A store into a Map with a provider names its Map twice
 		// (m = m.Put(k, v)), the copy's tokens at the user's own, so a
 		// finding inside it is said once.
-		let twice = ui < units.Len()-bootstrapCount && slices.Any(units[ui+bootstrapCount].Files, func(f bind.File) bool { syntax.IsRespelled(f.Parsed) })
-		for f in t.findings {
-			if !twice || !slices.Contains(per[pi], f) {
-				per[pi] = per[pi].Append(f)
-			}
+		if ui < units.Len()-bootstrapCount && slices.Any(units[ui+bootstrapCount].Files, func(f bind.File) bool { syntax.IsRespelled(f.Parsed) }) {
+			per[pi] = checkFindingsOnce(per[pi])
 		}
 		typeds[jobs[k]] = t.emb
 	}
@@ -807,6 +807,17 @@ func checkMapSitesProbe(m int) string {
 	}
 	let shown = slices.Transform(r.Diagnostics, func(f Finding) string { "\(f.Line):\(f.Column) \(f.Message)" })
 	"checked \(r.Checked), left \(left), respelled \(respelled), findings [\(strings.Join(shown, "; "))]"
+}
+
+// checkFindingsOnce is fs with each finding once, in its first place.
+func checkFindingsOnce(fs []Finding) []Finding {
+	let mut out = []Finding{}
+	for f in fs {
+		if !slices.Contains(out, f) {
+			out = out.Append(f)
+		}
+	}
+	out
 }
 
 // withMapSites is u with each own file that holds a site of a Map with a
