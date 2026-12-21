@@ -132,7 +132,7 @@ func MemberLabelAnswers(label string, name string) bool {
 	if !strings.HasPrefix(name, "law ") || !strings.Contains(name, " for ") || !strings.HasPrefix(label, name+selflawsAt) {
 		return false
 	}
-	let inst = label[name.Len()+selflawsAt.Len():label.Len()]
+	let inst = label[name.Len()+selflawsAt.Len() : label.Len()]
 	inst != "" && !strings.Contains(inst, selflawsAt)
 }
 
