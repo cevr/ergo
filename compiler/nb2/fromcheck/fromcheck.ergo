@@ -43,6 +43,7 @@ import dense
 import fs
 import fstest
 import option
+import strconv
 import strings
 
 // Refused is a form fromcheck does not lower: why, in words.
@@ -775,7 +776,13 @@ func methodParams(d load.Typed, f expr.Fn, n int) []bool {
 }
 
 // constraintHasMethods is whether the constraint c (a type parameter's,
-// in p) has methods, as methodParams reads it.
+// in p) has methods, as methodParams reads it. wire counts as one, as
+// every name not listed here does: its codec (the builtin encode and
+// decode a body reaches through it) is keyed by the type's own field
+// keys, tags and variant names, which two types of one layout do not
+// share, so a wire parameter keeps its type argument's identity
+// (rpc.Decode[Grant] and rpc.Decode[Limited], both {int}, read their own
+// keys).
 func constraintHasMethods(d load.Typed, p syntax.Parsed, c dense.ID[syntax.Node]) bool {
 	let k = syntax.KindOf(p.Tree, c)
 	if k == syntax.KUnaryExpr || k == syntax.KBinaryExpr {
@@ -790,7 +797,7 @@ func constraintHasMethods(d load.Typed, p syntax.Parsed, c dense.ID[syntax.Node]
 		return true
 	}
 	let name = syntax.NameText(p, c)
-	if name == "comparable" || name == "ordered" || name == "number" || name == "wire" {
+	if name == "comparable" || name == "ordered" || name == "number" {
 		return false
 	}
 	for r in d.K.Roles {
@@ -799,6 +806,191 @@ func constraintHasMethods(d load.Typed, p syntax.Parsed, c dense.ID[syntax.Node]
 		}
 	}
 	true
+}
+
+// WireArgumentsKeepTheirOwnKeys: two records of one layout ({int,
+// string}) whose wire keys differ (drawn field names, under drawn
+// explicit keys or their implicit ones), encoded through a user generic
+// enc[T wire] or a generic calling it (rpc.Decode's shape) and decoded
+// through dec[T wire] from the events of their own keys, in the drawn
+// order, each write their own keys and read their own values on the
+// interpreter; enc and dec each lower to one MIR instance per record, the
+// instances the compiled image is lowered from.
+law WireArgumentsKeepTheirOwnKeys(i int, j int, tagged bool, first bool, deep bool, k int, s string) {
+	let names = []string{"Remaining", "RetryAfterMs", "Cost", "ID", "HTTPStatus", "Port", "Key", "Value"}
+	let a = ((i % names.Len()) + names.Len()) % names.Len()
+	let b0 = ((j % names.Len()) + names.Len()) % names.Len()
+	let b = if b0 == a { (a + 2) % names.Len() } else { b0 }
+	let p = []string{names[a], names[(a+1)%names.Len()]}
+	let q = []string{names[b], names[(b+1)%names.Len()]}
+	let pk = if tagged { []string{"p0", "p1"} } else { []string{implicitWireKey(p[0]), implicitWireKey(p[1])} }
+	let qk = if tagged { []string{"q0", "q1"} } else { []string{implicitWireKey(q[0]), implicitWireKey(q[1])} }
+	let n = k % 1000
+	let (mp, err) = fromcheckWireProg(fromcheckWireSource(p, q, pk, qk, tagged, first, deep, n, s))
+	assert err == ""
+	let prog = match mp {
+	case option.Some as x:
+		x.Value
+	case option.None:
+		return false
+	}
+	let mut encs = 0
+	let mut decs = 0
+	for f in prog.Funcs {
+		if f.Name == "m.enc" {
+			encs = encs + 1
+		}
+		if f.Name == "m.dec" {
+			decs = decs + 1
+		}
+	}
+	let mut m = interp.New(prog, 1000000)
+	let res = interp.Call(&m, prog.Entry, []interp.V{interp.IntV(0)})
+	let got = if res.Kind == interp.RValue { res.V.S } else { "no value" }
+	let gp = " obj key:" + pk[0] + " int:\(n) key:" + pk[1] + " str:" + s + " end=\(n)," + s
+	let gq = " obj key:" + qk[0] + " int:\(n + 1) key:" + qk[1] + " str:" + s + "q end=\(n + 1)," + s + "q"
+	let want = if first { gp + "|" + gq } else { gq + "|" + gp }
+	assert got == want
+	assert encs == 2 && decs == 2
+	got == want && encs == 2 && decs == 2
+}
+
+// fromcheckWireSource is WireArgumentsKeepTheirOwnKeys's program: records
+// P and Q of fields named p and q (keys p0, p1 and q0, q1 when tagged),
+// each encoded into a Writer that logs the events and decoded from the
+// events of its keys pk or qk, P first when first, through outer (a
+// generic calling enc) when deep.
+func fromcheckWireSource(p []string, q []string, pk []string, qk []string, tagged bool, first bool, deep bool, n int, s string) string {
+	let tp = if tagged { []string{" \"p0\"", " \"p1\""} } else { []string{"", ""} }
+	let tq = if tagged { []string{" \"q0\"", " \"q1\""} } else { []string{"", ""} }
+	let order = if first { "runP() + \"|\" + runQ()" } else { "runQ() + \"|\" + runP()" }
+	"import codec\nimport sync\n\ntype P { " + p[0] + " int" + tp[0] + ", " + p[1] + " string" + tp[1] + " }\n\ntype Q { " + q[0] + " int" + tq[0] + ", " + q[1] + " string" + tq[1] + " }\n\n" + fromcheckWireHarness + fromcheckWireRun("P", p, pk, deep, n, s) + fromcheckWireRun("Q", q, qk, deep, n+1, s+"q") + "func Main(argc int) string { " + order + " }\n"
+}
+
+// fromcheckWireRun is the run<t> function of fromcheckWireSource: it
+// encodes a t of n and s and decodes one from the events of keys ks.
+func fromcheckWireRun(t string, fields []string, ks []string, deep bool, n int, s string) string {
+	let via = if deep { "outer" } else { "enc" }
+	let q = strconv.Quote(s)
+	let evs = "[]Ev{Ev{K: \"obj\", S: \"\", N: 0}, Ev{K: \"key\", S: " + strconv.Quote(ks[0]) + ", N: 0}, Ev{K: \"int\", S: \"\", N: \(n)}, Ev{K: \"key\", S: " + strconv.Quote(ks[1]) + ", N: 0}, Ev{K: \"str\", S: " + q + ", N: 0}, Ev{K: \"end\", S: \"\", N: 0}}"
+	"func run" + t + "() string {\n\tlet w = Rec{log: sync.NewRef[string](\"\")}\n\t" + via + "(" + t + "{" + fields[0] + ": \(n), " + fields[1] + ": " + q + "}, w)\n\tlet v = dec[" + t + "](Rd{ev: " + evs + ", at: sync.NewRef[int](0)}) catch {\n\tcase _:\n\t\treturn w.log.Get() + \"=fail\"\n\t}\n\tw.log.Get() + \"=\" + \"\\(v." + fields[0] + ")\" + \",\" + v." + fields[1] + "\n}\n\n"
+}
+
+// fromcheckWireHarness is the law's Writer, which logs each event, its
+// Reader over a list of events, and the generics under test.
+let fromcheckWireHarness = `type Ev { K string, S string, N int64 }
+
+type Rec { log sync.Ref[string] }
+
+func push(r Rec, s string) { r.log.Update(func(x string) string { x + " " + s }) }
+
+func Bool(r Rec, b bool) { push(r, "bool") }
+
+func Int(r Rec, n int64) { push(r, "int:\(n)") }
+
+func Uint(r Rec, n uint64) { push(r, "uint") }
+
+func Float(r Rec, f float64) { push(r, "float") }
+
+func String(r Rec, s string) { push(r, "str:" + s) }
+
+func StringBytes(r Rec, b []byte) { push(r, "bytes") }
+
+func Null(r Rec) { push(r, "null") }
+
+func Number(r Rec, text string) { push(r, "num:" + text) }
+
+func BeginList(r Rec, n int) { push(r, "list") }
+
+func EndList(r Rec) { push(r, "endlist") }
+
+func BeginObject(r Rec, n int) { push(r, "obj") }
+
+func Tag(r Rec, name string) { push(r, "tag:" + name) }
+
+func Key(r Rec, k string) { push(r, "key:" + k) }
+
+func EndObject(r Rec) { push(r, "end") }
+
+type Rd { ev []Ev, at sync.Ref[int] }
+
+func next(r Rd) Ev {
+	let i = r.at.Get()
+	r.at.Set(i + 1)
+	if i < len(r.ev) { r.ev[i] } else { Ev{K: "end", S: "", N: 0} }
+}
+
+func peek(r Rd) Ev {
+	let i = r.at.Get()
+	if i < len(r.ev) { r.ev[i] } else { Ev{K: "end", S: "", N: 0} }
+}
+
+func Path(r Rd) string { "@\(r.at.Get())" }
+
+func take(r Rd, k string) Ev fails WireWrongKind {
+	let e = next(r)
+	if e.K != k {
+		fail WireWrongKind{Path: r.Path(), Want: k}
+	}
+	e
+}
+
+func Bool(r Rd) bool fails WireWrongKind { (try take(r, "bool")).N == 1 }
+
+func Int(r Rd) int64 fails WireWrongKind { (try take(r, "int")).N }
+
+func Uint(r Rd) uint64 fails WireWrongKind { uint64((try take(r, "int")).N) }
+
+func Float(r Rd) float64 fails WireWrongKind { float64((try take(r, "float")).N) }
+
+func String(r Rd) string fails WireWrongKind { (try take(r, "str")).S }
+
+func BeginList(r Rd) fails WireWrongKind { let _ = try take(r, "list") }
+
+func BeginObject(r Rd) fails WireWrongKind { let _ = try take(r, "obj") }
+
+func Tag(r Rd) string fails WireMissingField {
+	let e = peek(r)
+	if e.K != "tag" {
+		fail WireMissingField{Path: r.Path(), Field: "_tag"}
+	}
+	let _ = next(r)
+	e.S
+}
+
+func More(r Rd) bool { peek(r).K != "end" }
+
+func Key(r Rd) string { next(r).S }
+
+func Skip(r Rd) { let _ = next(r) }
+
+func End(r Rd) { let _ = next(r) }
+
+func enc[T wire](v T, r Rec) needs wired[T] { codec.Encode(v, r) }
+
+func outer[T wire](v T, r Rec) needs wired[T] { enc(v, r) }
+
+func dec[T wire](r Rd) T fails wired[T] needs wired[T] { try codec.Decode[T](r) }
+
+`
+// fromcheckWireProg lowers src on a std of codec's Encode and Decode
+// wrappers, the Writer and Reader they take, and sync's Ref: its verified
+// program, or why it has none.
+func fromcheckWireProg(src string) (option.Option[mir.Program], string) {
+	let mem = fstest.NewMemory()
+	let files = []string{"/m/ergo.mod", "/m/p.ergo", "/std/builtin.ergo", "/std/prelude.ergo", "/std/codec/codec.ergo", "/std/sync/sync.ergo"}
+	let bodies = []string{"module m\n", src, "", builtinEncodeStdPrelude + "\n" + builtinDecodeStdPrelude, builtinEncodeStdCodec + "\n" + builtinDecodeStdCodec, builtinEncodeStdSync}
+	for d in []string{"/m", "/std/codec", "/std/sync"} {
+		mem.MkdirAll(d) catch { case fs.Denied | fs.Failed: return (option.None, "mkdir " + d) }
+	}
+	for x, path in files {
+		mem.WriteFile(path, bodies[x]) catch { case fs.NotFound | fs.Denied | fs.Failed: return (option.None, "write " + path) }
+	}
+	let rows = Rows(builtinEncodeRows) catch {
+	case Refused as rf:
+		return (option.None, "rows: " + rf.Why)
+	}
+	with context { fs.Files: mem, modcheck.Expander: modcheck.NoDerives } { builtinCheckedProg(rows) }
 }
 
 // refKey is the key funcRef gives function fn of package pkg

@@ -39,8 +39,8 @@ func Captures(files []bind.File, u bind.Uses, ps bind.Parents, s store.Store, ca
 		if p.Failed {
 			continue
 		}
-		let c = overlapCtx{p: p, f: f, u: u, ps: ps, files: files}
-		let w = capturesWalk{cf: capFile{c: c, uses: usesMap(c)}, own: own}
+		let w = capturesWalkOf(files, u, ps, f, own)
+		let c = w.cf.c
 		for i in 0..syntax.NumNodes(p.Tree) {
 			let x = syntax.NodeAt(p.Tree, i)
 			match syntax.ViewOf(p.Tree, x) {
@@ -82,6 +82,14 @@ func Captures(files []bind.File, u bind.Uses, ps bind.Parents, s store.Store, ca
 		}
 	}
 	out
+}
+
+// capturesWalkOf is the capture rule's walk of file f, own the own
+// operands of the package's calls (capturesOwnOperands); the cell rule
+// (cells.ergo) walks the same frames.
+func capturesWalkOf(files []bind.File, u bind.Uses, ps bind.Parents, f int, own Map[int, []bool]) capturesWalk {
+	let c = overlapCtx{p: files[f].Parsed, f: f, u: u, ps: ps, files: files}
+	capturesWalk{cf: capFile{c: c, uses: usesMap(c)}, own: own}
 }
 
 // capDiagsOf is the Captures lines of the one-file package src, typed.

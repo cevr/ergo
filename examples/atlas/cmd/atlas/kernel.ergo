@@ -1,3 +1,4 @@
+import actor
 import exec
 import fs
 import github.com/cevr/ergo/modules/atlas/adapter
@@ -6,6 +7,7 @@ import github.com/cevr/ergo/modules/atlas/handles
 import github.com/cevr/ergo/modules/atlas/kernel
 import github.com/cevr/ergo/modules/atlas/kernel/host
 import github.com/cevr/ergo/modules/atlas/kernel/workerproc
+import github.com/cevr/ergo/modules/atlas/serve
 import github.com/cevr/ergo/modules/atlas/subagent
 import github.com/cevr/ergo/modules/atlas/tools
 import io
@@ -14,22 +16,26 @@ import os
 import strconv
 import strings
 import queue
+import supervise
 import sync
-import tasks
 import task
 import time
 
 func kernelCellCommand() Command {
 	Command{
 		Name:  "kernel-cell",
-		Usage: "atlas kernel-cell --worker PATH [--wait-ms N] CODE...",
-		Help:  "starts the kernel worker at PATH (atlas-kernel) and runs each CODE as one Luau cell of one session, in order, through the hosted kernel port; a CODE of :store stores the session's globals instead (prints stored, and what a store cannot keep as lost), and a CODE of - takes each line of standard input as one more cell, until its end; a cell may call the read-only tools (read, search) on the working directory, and is cut when its calls keep it waiting past N ms (default 120000); a worker that dies is started again for the next cell, the session rebuilt in it from the last store and the cells since; prints one line a cell: cell c<i>: <status> <value JSON>, and for a cut cell each call as the cut left it.",
+		Usage: "atlas kernel-cell [--worker PATH] [--wait-ms N] CODE...",
+		Help:  "starts the kernel worker at PATH (atlas-kernel; without --worker, the atlas-kernel beside this atlas) and runs each CODE as one Luau cell of one session, in order, through the hosted kernel port; a CODE of :store stores the session's globals instead (prints stored, and what a store cannot keep as lost), and a CODE of - takes each line of standard input as one more cell, until its end; a cell may call the read-only tools (read, search) on the working directory, and is cut when its calls keep it waiting past N ms (default 120000); each worker runs as a child of a supervisor of handle-kernel-sup's policy that never restarts it: a worker that dies is started again for the next cell by the engine, the session rebuilt in it from the last store and the cells since; prints one line a cell: cell c<i>: <status> <value JSON>, and for a cut cell each call as the cut left it.",
 		Run:   func(e Env) fails os.Exit needs os.Ambient | io.Console | go.Foreign {
 			let cwd = e.Process.Getwd() catch {
 			case os.NoWorkdir:
 				return failExit(1, "atlas kernel-cell: no working directory")
 			}
-			try runKernelCell(e.Parsed.Rest, cwd)
+			let exe = e.Process.Executable() catch {
+			case os.NoDir:
+				""
+			}
+			try runKernelCell(e.Parsed.Rest, cwd, parentDir(exe)+"/atlas-kernel")
 		},
 	}
 }
@@ -52,69 +58,130 @@ func Start(w processWorkers) kernel.WorkerLink fails kernel.WorkerNotStarted {
 }
 
 // runWorkers runs the life of each worker started on starts
-// (workerproc.Run), each on a task of its own, keeping in failed why the
-// last one that did not start did not; when starts end it stops every
-// life when stop is set (the host killed its worker), else waits for each.
-func runWorkers(starts queue.Queue[workerproc.Link], sessions exec.Sessions, stop sync.Ref[bool], failed sync.Ref[string]) {
-	let set = tasks.NewSet[queue.Closed](tasks.LogFailures)
+// (workerproc.Run) as a Temporary child of hsup, a supervisor of
+// handle-kernel-sup's policy (serve.StartKernelWorkerUnder): a life that
+// ends or crashes drops from hsup and is never started again by it (the
+// engine starts a new worker at its next cell). It keeps in failed why the
+// last one that did not start did not; when starts end it stops every life
+// by stopping hsup when stop is set (the host killed its worker), else
+// waits for each life to end first. sessions is the host's exec.Host, not
+// an exec.Sessions: the native route does not yet adapt a Host captured by
+// a life's start into Sessions (ergoir: "opsHostAsSessions is not
+// exec__Sessions").
+func runWorkers(hsup actor.DynamicSupervisor, starts queue.Queue[workerproc.Link], sessions exec.Host, stop sync.Ref[bool], failed sync.Ref[string]) needs time.Scheduler {
+	let live = sync.NewRef(0)
+	let ended = queue.New[int](1)
 	for link in starts.Values() {
 		let one = link
-		tasks.Go(set) {
-			workerproc.Run(one, sessions) catch {
-			case workerproc.StartFailed as f:
-				failed.Set(f.Reason)
+		let keep = link
+		live.Update(func(n int) int { n + 1 })
+		serve.StartKernelWorkerUnder(hsup, "kernel-worker", func() task.Task[int, workerproc.StartFailed] needs time.Scheduler {
+			task.Go() { kernelLife(one, sessions, live, ended, failed) }
+		}) catch {
+		case serve.ServeError as e:
+			live.Update(func(n int) int { n - 1 })
+			failed.Set(serve.DescribeServeError(e))
+			workerproc.Close(keep)
+		}
+	}
+	if !stop.Get() {
+		for live.Get() > 0 {
+			let _ = ended.Pop() catch {
+			case queue.Closed:
+				0
 			}
-		} catch {
-		case tasks.Closed:
 		}
 	}
-	if stop.Get() {
-		set.Stop()
-	} else {
-		set.Wait() catch {
-		case queue.Closed:
-		}
+	actor.Shutdown(hsup) catch {
+	case supervise.GaveUp:
 	}
+}
+
+// kernelLife is one worker's life (workerproc.Run) as its supervised task
+// runs it: at its end it counts itself out of live and tells ended, and it
+// keeps in failed why a worker did not start. A life its supervisor stops
+// counts itself out of nothing: only a killed end stops one, and that end
+// waits for none.
+func kernelLife(link workerproc.Link, sessions exec.Host, live sync.Ref[int], ended queue.Queue[int], failed sync.Ref[string]) int fails workerproc.StartFailed {
+	let why = kernelLifeRun(link, sessions)
+	live.Update(func(n int) int { n - 1 })
+	ended.Offer(0) catch {
+	case queue.Full, queue.Closed:
+	}
+	if why != "" {
+		failed.Set(why)
+		return workerproc.StartFailed{Reason: why}
+	}
+	0
+}
+
+// kernelLifeRun runs a worker's life and gives why it did not start, or ""
+// once it ended.
+func kernelLifeRun(link workerproc.Link, sessions exec.Host) string {
+	workerproc.Run(link, sessions) catch {
+	case workerproc.StartFailed as f:
+		return f.Reason
+	}
+	""
 }
 
 // runKernelCell binds the hosted kernel port over a worker process whose
 // cells' calls Atlas's tools answer on the files under cwd, on a task of
 // their own, under each cell's waiting clock on the host's Scheduler (this
-// is the one place that chooses the worker's link, its call host and its
-// clocks) and runs the cells. It offers the read-only tools only: a call
-// that writes is asked of an approver that approves nothing, and no cell
-// reaches a kernel. A worker that died is started again for the next cell
-// (the engine's own restart). Every worker is stopped when the host
-// killed the last; else each is let go and waited for, and so is every
-// call still running.
-func runKernelCell(rest []string, cwd string) fails os.Exit needs os.Ambient | io.Console {
-	let usage = "usage: atlas kernel-cell --worker PATH [--wait-ms N] CODE..."
-	if rest.Len() < 3 || rest[0] != "--worker" {
-		return failExit(2, usage)
+// is the one place that chooses the worker's link, its call host, its
+// clocks and its supervisor) and runs the cells. It offers the read-only
+// tools only: a call that writes is asked of an approver that approves
+// nothing, and no cell reaches a kernel. Each worker's life is a child of
+// a supervisor of handle-kernel-sup's policy (serve.NewKernelWorkerSup)
+// that this command makes for itself: it is no daemon, so it has no
+// daemon's handle-kernel-sup to put them under, and the same starter
+// (serve.StartKernelWorkerUnder) supervises them as the daemon's would
+// (law EachKernelWorkerLifeIsAChildOfHandleKernelSup). A worker that died
+// is started again for the next cell (the engine's own restart). Every
+// worker is stopped when the host killed the last; else each is let go and
+// waited for, and so is every call still running. A worker path not given
+// is beside (the atlas-kernel next to this atlas).
+func runKernelCell(rest []string, cwd string, beside string) fails os.Exit needs os.Ambient | io.Console {
+	let usage = "usage: atlas kernel-cell [--worker PATH] [--wait-ms N] CODE..."
+	let mut first = 0
+	let mut path = beside
+	if rest.Len() >= 2 && rest[0] == "--worker" {
+		path = rest[1]
+		first = 2
 	}
-	let mut first = 2
 	let mut waitMs = 0
-	if rest[2] == "--wait-ms" {
-		if rest.Len() < 5 {
+	if rest.Len() > first && rest[first] == "--wait-ms" {
+		if rest.Len() < first+3 {
 			return failExit(2, usage)
 		}
-		waitMs = strconv.Atoi(rest[3]) catch {
+		waitMs = strconv.Atoi(rest[first+1]) catch {
 		case strconv.Malformed, strconv.OutOfRange:
-			return failExit(2, "atlas kernel-cell: --wait-ms takes a number of milliseconds, not (rest[3])")
+			return failExit(2, "atlas kernel-cell: --wait-ms takes a number of milliseconds, not (rest[first+1])")
 		}
-		first = 4
+		first = first + 2
+	}
+	if rest.Len() <= first || rest[first] == "--worker" {
+		return failExit(2, usage)
 	}
 	let sessions = exec.NewHost()
-	let workers = processWorkers{path: rest[1], starts: queue.New[workerproc.Link](64)}
+	let workers = processWorkers{path: path, starts: queue.New[workerproc.Link](64)}
 	let stopWorkers = sync.NewRef(false)
 	let notStarted = sync.NewRef("")
-	let lives = task.Go() { runWorkers(workers.starts, sessions, stopWorkers, notStarted) }
+	let clock = time.NewHost()
+	let sched = time.NewLiveScheduler()
+	let hsup = with context { time.Scheduler: sched, time.Clock: clock } {
+		serve.NewKernelWorkerSup()
+	}
+	let lives = task.Go() {
+		with context { time.Scheduler: sched } {
+			runWorkers(hsup, workers.starts, sessions, stopWorkers, notStarted)
+		}
+	}
 	let files = fs.NewHost()
 	let calls = tools.NewToolCallHost(files, files, sessions, tools.AlwaysDeny{Reason: "atlas kernel-cell approves no write"}, tools.ScriptedKernelPort{Engine: kernel.NewScriptedEngine(Map[string, kernel.ScriptedOutcome]{})}, tools.DefaultToolContext(cwd, adapter.ModeAsk, adapter.CapabilitiesFor(adapter.CodexDirect, false)), tools.NewToolState("kernel-cell", subagent.TreeBounds{MaxDepth: 1, MaxFanOut: 1, MaxBudget: 1}, 0))
 	let answers = host.NewWire()
 	let serving = task.Go() { host.ServeCalls(answers, calls) }
-	let clock = time.NewHost()
-	let engine = with context { time.Scheduler: time.NewLiveScheduler() } {
+	let engine = with context { time.Scheduler: sched } {
 		host.NewWiredEngine(workers, answers, func() int64 { time.Milliseconds(clock.Now()) })
 	}
 	let port = tools.HostedKernelPort{Engine: engine}

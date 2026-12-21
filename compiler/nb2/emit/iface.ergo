@@ -114,6 +114,28 @@ func EmitIfaceData[E objfmt.Emitter](c mut Ctx, e mut E, dst int, ifaceLocal int
 	}
 }
 
+// ifaceRef is OIfaceRef: dst is the address of the value interface
+// ifaceLocal holds, its box (word 1): the cell every copy of the
+// interface shares, so a mut call through dst writes the one provider.
+// A box the interface does not have (a zero-sized provider, NULL) is no
+// place: the lowering refuses the op there, and the run stops on it as
+// on a nil interface. dst borrows the box: nothing is counted.
+func ifaceRef[E objfmt.Emitter](c mut Ctx, e mut E, dst int, ifaceLocal int) fails NotEmitted {
+	let iTy = try rcCheckLocal(c, "ifaceref", ifaceLocal)
+	let it = c.P.Types.Types[iTy]
+	if it.Kind != mir.KCap || it.Size != 16 {
+		return refuse(*c, "ifaceref", "source \(it.Name) is not a 16-byte KCap interface")
+	}
+	let dt = typeOf(*c, dst)
+	if dt.Kind != mir.KRef {
+		return refuse(*c, "ifaceref", "destination is \(dt.Name), not a ref")
+	}
+	let ptr = c.regs.args[0]
+	loadTo(*c, e, ptr, ifaceLocal, 8, 8, false)
+	ifaceCheckNonNil(c, e, ptr)
+	storeFrom(*c, e, dst, 0, ptr, 8)
+}
+
 // EmitIfaceCall calls method methodIdx on interface local ifaceLocal
 // through ErgoTypeDesc.methods (offset +48 of word 0), passing word 1
 // (the box pointer) in args[0] followed by args under call.ergo's
@@ -626,6 +648,8 @@ func emitIface[E objfmt.Emitter](c mut Ctx, e mut E, ins mir.Ins) fails NotEmitt
 		try EmitIfaceData[E](c, e, ins.D, ins.A)
 	} else if op == mir.OIfaceCall {
 		try emitIfaceCallOp[E](c, e, ins)
+	} else if op == mir.OIfaceRef {
+		try ifaceRef[E](c, e, ins.D, ins.A)
 	} else {
 		return refuse(*c, opName(op), "not emitted yet (E3b: iface)")
 	}

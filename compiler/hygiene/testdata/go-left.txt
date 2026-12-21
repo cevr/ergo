@@ -68,7 +68,6 @@ internal/stage0front/ stage0 GO-DELETE-STAGE0FRONT -- frozen folder (no new .go 
 internal/store/ cli GO-DELETE-INTERNAL-REST -- the Ergo twin of the same name under compiler/
 internal/task/ cli GO-DELETE-INTERNAL-REST -- the Ergo twin of the same name under compiler/
 internal/testinputs/ tool GATE-GO-RUNNER-DELETED -- ergo.work task gate run by ergo task (compiler/task)
-internal/testport/ cli GO-DELETE-INTERNAL-REST -- the Ergo twin of the same name under compiler/
 internal/testwait/ cli GO-DELETE-INTERNAL-REST -- the Ergo twin of the same name under compiler/
 internal/toolchain/ tool GO-DELETE-TOOLCHAIN-GOBIND-AND-BOOTSTRAP -- the native seed (toolchain/seed.lock, scripts/build-ergo.sh); Go interop leaves
 internal/tsproj/ cli GO-DELETE-INTERNAL-REST -- the Ergo twin of the same name under compiler/
@@ -101,7 +100,6 @@ scripts/conformance/ tool CONFORMANCE-CHECKS-RUN-IN-ERGO -- ergo verify conform
 scripts/corpuscells/ tool GO-DELETE-SCRIPTS-REST -- nothing (one-shot migrations, Go-build measurements) or a hygiene rule
 scripts/dodfloor/ go-test GO-DELETE-SELFHOSTCHECK-AND-CLOSURE -- conformance/check and check --want, OFF-GO-COMPILER laws, hygiene floors
 scripts/dupbodies/ tool GO-DELETE-SCRIPTS-REST -- nothing (one-shot migrations, Go-build measurements) or a hygiene rule
-scripts/duptests/ tool GO-DELETE-SCRIPTS-REST -- nothing (one-shot migrations, Go-build measurements) or a hygiene rule
 scripts/ergotests/ test-runner ERGOTESTS-STEPS-RUN-ERGO-TEST -- ergo test
 scripts/examples/ test-runner EXAMPLES-GO-RUNNER-DELETED -- task gate example steps (check, test, verify cases)
 scripts/exportgen/ tool GO-DELETE-TOOLCHAIN-GOBIND-AND-BOOTSTRAP -- the native seed (toolchain/seed.lock, scripts/build-ergo.sh); Go interop leaves
@@ -120,7 +118,6 @@ scripts/registercheck/ tool GO-DELETE-SCRIPTS-REST -- nothing (one-shot migratio
 scripts/residue/ tool RESIDUE-GO-RUNNER-DELETED -- compiler/hygiene, run by ergo verify hygiene
 scripts/scopeagree/ tool GO-DELETE-SCRIPTS-REST -- nothing (one-shot migrations, Go-build measurements) or a hygiene rule
 scripts/servercount/ tool GO-DELETE-SCRIPTS-REST -- nothing (one-shot migrations, Go-build measurements) or a hygiene rule
-scripts/specrefs/ tool GO-DELETE-SCRIPTS-REST -- nothing (one-shot migrations, Go-build measurements) or a hygiene rule
 scripts/stdcount/ tool GO-DELETE-SCRIPTS-REST -- nothing (one-shot migrations, Go-build measurements) or a hygiene rule
 scripts/stdlaws/ generated STD-LAW-LEDGER-IS-WRITTEN-WITHOUT-GO -- the Ergo CLI test command
 scripts/surface/ tool GO-DELETE-SCRIPTS-REST -- nothing (one-shot migrations, Go-build measurements) or a hygiene rule

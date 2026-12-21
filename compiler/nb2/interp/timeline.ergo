@@ -803,8 +803,10 @@ law PopBeforeWakesAtItsDeadline(a uint8, b uint8, c uint8, armed bool) {
 // unless it ended with one), its failure's payload and the time the join
 // returned. The body, by kind: pops the queue (0); sleeps g and gives 9
 // (1), fails with 4 (2) or dies (3). Main advances 20 and gives the
-// consumer's value.
-func timelineAfterProgram(kind int) mir.Program {
+// consumer's value; on a virtual timeline (virtual) Main advances
+// nothing and the virtual time moves when every fiber waits
+// (timelineWake).
+func timelineAfterProgram(kind int, virtual bool) mir.Program {
 	let mut t = mir.NewTable()
 	let lineTy = mir.Handle(&t, "timeline", mir.TUnit)
 	let alarmsTy = mir.Handle(&t, "alarms", mir.TUnit)
@@ -878,7 +880,7 @@ func timelineAfterProgram(kind int) mir.Program {
 	}, 2)
 	let main = mir.NewFunc("Main", 2, []int{mir.TInt, mir.TInt, mir.TInt, lineTy, alarmsTy, mir.TInt, mir.TInt, queueTy, mir.TInt, bodyTy, taskTy, bodyTy, taskTy, mir.TInt, mir.TInt}, mir.TInt, []int{}, []mir.Ins{
 		k(2, 0),
-		ext("ergo_timeline_new", 3, []int{2, 2}),
+		ext(if virtual { "ergo_vtimeline_new" } else { "ergo_timeline_new" }, 3, []int{2, 2}),
 		ext("ergo_timeline_alarms", 4, []int{3}),
 		k(5, mir.TInt),
 		k(6, 1),
@@ -889,7 +891,7 @@ func timelineAfterProgram(kind int) mir.Program {
 		ins(mir.OClosure, 11, 2, -1, []int{3, 4, 7, 0, 1}),
 		ext("ergo_task_spawn", 12, []int{11, 8, 8}),
 		k(13, 20),
-		ext("ergo_timeline_advance", -1, []int{3, 13}),
+		if virtual { k(13, 0) } else { ext("ergo_timeline_advance", -1, []int{3, 13}) },
 		ext("ergo_task_join", -1, []int{10}),
 		ext("ergo_task_join", -1, []int{12}),
 		ext("ergo_task_value", 14, []int{12}),
@@ -933,7 +935,32 @@ law AfterEndsAParkedBodyAtItsDeadline(kind uint8, d uint8, g uint8) {
 	let dd = 1 + int(d%8)
 	let g0 = 1 + int(g%8)
 	let gg = if kk == 2 && g0 == dd { dd + 1 } else { g0 }
-	let prog = timelineAfterProgram(kk)
+	let prog = timelineAfterProgram(kk, false)
+	let mut m = New(prog, 1000000)
+	let r = Call(&m, prog.Entry, []V{IntV(dd), IntV(gg)})
+	r.Kind == RValue && r.V.N == timelineAfterWant(kk, dd, gg)
+}
+
+// VirtualTimeEndsAParkedBodyAtItsDeadlineAsAnAdvanceDoes: on a virtual
+// timeline, where the time moves only when every fiber waits
+// (timelineWake), timeout.After's body and its alarm end as Go's After
+// ends them (timelineAfterWant) and as the explicit Advance of
+// AfterEndsAParkedBodyAtItsDeadline ends them: over a drawn kind of
+// body, deadline d and g, the virtual time moves to the nearer of a
+// sleep's deadline and an armed alarm's fire (timelineNext), so a body
+// still asleep at d is stopped at d (Expired, read at d), and at d's own
+// instant the woken fibers run before the alarm acts. The failure at d
+// is not drawn, as there.
+//
+// Kills 'interp-wake-skips-an-armed-alarm' (the wake moves to the sleep's
+// deadline past d: the body wakes at g and gives its value, where Go
+// gives Expired at d; the lookup example's slow resolver).
+law VirtualTimeEndsAParkedBodyAtItsDeadlineAsAnAdvanceDoes(kind uint8, d uint8, g uint8) {
+	let kk = int(kind % 4)
+	let dd = 1 + int(d%8)
+	let g0 = 1 + int(g%8)
+	let gg = if kk == 2 && g0 == dd { dd + 1 } else { g0 }
+	let prog = timelineAfterProgram(kk, true)
 	let mut m = New(prog, 1000000)
 	let r = Call(&m, prog.Entry, []V{IntV(dd), IntV(gg)})
 	r.Kind == RValue && r.V.N == timelineAfterWant(kk, dd, gg)
@@ -978,15 +1005,7 @@ func timelineSleepers(m mut Machine, c int) int {
 			n = n + 1
 		}
 	}
-	let xs = xsOf(m.cells[c])
-	if xs.Len() > 3 {
-		for h in xs[3].Xs {
-			if m.cells[h.N-1].N == taskAlarmArmed {
-				n = n + 1
-			}
-		}
-	}
-	n
+	n + timelineArmed(m, c)
 }
 
 // timelineAdvanceOn is ergo_timeline_advance(c, d), as
@@ -1080,26 +1099,7 @@ func timelineAdvanceWaitOn(m mut Machine, args []V, ticket int) Result fails Def
 // With settle false the alarms wait for the Advance's next turn
 // (timelineAdvanceWaitOn).
 func timelineAdvanceStep(m mut Machine, c int, target int, prev int, settle bool) (bool, int) fails Defect {
-	let start = xsOf(m.cells[c])[0].N
-	let mut at = target
-	let mut have = false
-	for s in timelineParked(m) {
-		if s.cell == c && s.deadline <= target && (!have || s.deadline < at) {
-			at = s.deadline
-			have = true
-		}
-	}
-	let xs = xsOf(m.cells[c])
-	if xs.Len() > 3 {
-		for h in xs[3].Xs {
-			let a = m.cells[h.N-1]
-			let fire = start + xsOf(a)[2].N
-			if a.N == taskAlarmArmed && fire > prev && fire <= target && (!have || fire < at) {
-				at = fire
-				have = true
-			}
-		}
-	}
+	let (have, at) = timelineNext(m, c, prev+1, target)
 	if at > xsOf(m.cells[c])[1].N {
 		m.cells[c] = timelineAt(m.cells[c], at)
 	}
@@ -1115,11 +1115,92 @@ func timelineAdvanceStep(m mut Machine, c int, target int, prev int, settle bool
 	(have, at)
 }
 
+// timelineNext is the next instant of timeline cell c, the one rule of
+// an Advance's step (timelineAdvanceStep) and of the virtual time's move
+// (timelineWake), as ergo_timeline.c's next deadline: the least of the
+// parked waits' deadlines up to hi and the armed task alarms' fires from
+// lo up to hi. It gives whether one was found, and the instant (hi when
+// none was).
+func timelineNext(m mut Machine, c int, lo int, hi int) (bool, int) {
+	let start = xsOf(m.cells[c])[0].N
+	let mut at = hi
+	let mut have = false
+	for s in timelineParked(m) {
+		if s.cell == c && s.deadline <= hi && (!have || s.deadline < at) {
+			at = s.deadline
+			have = true
+		}
+	}
+	let xs = xsOf(m.cells[c])
+	if xs.Len() > 3 {
+		for h in xs[3].Xs {
+			let a = m.cells[h.N-1]
+			let fire = start + xsOf(a)[2].N
+			if a.N == taskAlarmArmed && fire >= lo && fire <= hi && (!have || fire < at) {
+				at = fire
+				have = true
+			}
+		}
+	}
+	(have, at)
+}
+
+// timelineArmed is the number of task alarms still armed on timeline
+// cell c.
+func timelineArmed(m mut Machine, c int) int {
+	let xs = xsOf(m.cells[c])
+	let mut n = 0
+	if xs.Len() > 3 {
+		for h in xs[3].Xs {
+			if m.cells[h.N-1].N == taskAlarmArmed {
+				n = n + 1
+			}
+		}
+	}
+	n
+}
+
+// timelineVirtualWithAlarms is whether cell i is a virtual timeline with
+// an armed task alarm: its list's alarms are Alarm cells armed on i's
+// own AlarmClock (tokens.ergo), so no other cell's shape passes.
+func timelineVirtualWithAlarms(m mut Machine, i int) bool {
+	let xs = xsOf(m.cells[i])
+	if xs.Len() != 4 || xs[2].N != 1 || xs[3].Xs.Len() == 0 {
+		return false
+	}
+	for h in xs[3].Xs {
+		let a = h.N - 1
+		if a < 0 || a >= m.cells.Len() || xsOf(m.cells[a]).Len() != 4 {
+			return false
+		}
+		let k = xsOf(m.cells[a])[0].N - 1
+		if k < 0 || k >= m.cells.Len() || m.cells[k].N-1 != i {
+			return false
+		}
+	}
+	timelineArmed(m, i) > 0
+}
+
 // timelineWake is the virtual time's move when every fiber on the queue
-// waits: the sleep on a virtual timeline with the least time left moves
-// its timeline to its deadline and wakes every sleep on that timeline due
-// by then (false when no fiber sleeps on a virtual timeline: the run's
-// deadlock, as a Manual moves only by Advance).
+// waits, as a VirtualClock's domain moves: of the virtual timelines its
+// parked sleeps are on (and, when none sleeps, those with an armed task
+// alarm), the one whose next instant (timelineNext: a sleep's deadline or
+// an alarm's fire, an alarm due now included) is the nearest moves there
+// and wakes every sleep on it due by then. The instant's task alarms
+// settle once the fibers it woke wait again (the next wake, the alarm
+// then due now), as Go's AfterSettled alarms act after every other event
+// of their instant; an instant that woke no sleep settles them at once.
+// The one rule for every line: first of all, an armed alarm due by its
+// line's now settles (taskAlarmSettleDue, tokens.ergo), whatever moved
+// the line, before an Advance in flight takes its next instant, as Go's
+// timer due at its arming (rt.Virtual.NewTimer, d <= 0) fires before the
+// clock moves on. An Advance's step still settles the alarms of each
+// instant it passes (a wake sees no instant the Advance passed on its
+// way). The virtual move's own settle below, when it woke no sleep, is
+// now the same settle one wake early: the next wake's first step would
+// settle the same alarms.
+// False when nothing moved, woke or fired: the run's deadlock, as a
+// Manual moves only by Advance.
 func timelineWake(m mut Machine) bool {
 	let live = timelineLive(m)
 	let mut flying = []timelineAdvancing{}
@@ -1129,6 +1210,9 @@ func timelineWake(m mut Machine) bool {
 		}
 	}
 	m.advances = flying
+	if taskAlarmSettleDue(m) {
+		return true
+	}
 	for i, a in m.advances {
 		if !a.ready {
 			// Every other fiber waits: the Advance in flight settles its
@@ -1138,34 +1222,60 @@ func timelineWake(m mut Machine) bool {
 		}
 	}
 	let kept = timelineParked(m)
-	let mut best = -1
-	for i, s in kept {
-		if xsOf(m.cells[s.cell])[2].N != 0 {
-			let left = s.deadline - xsOf(m.cells[s.cell])[1].N
-			if best < 0 || left < kept[best].deadline-xsOf(m.cells[kept[best].cell])[1].N {
-				best = i
+	let mut lines = []int{}
+	for s in kept {
+		if xsOf(m.cells[s.cell])[2].N != 0 && !slices.Contains(lines, s.cell) {
+			lines = lines.Append(s.cell)
+		}
+	}
+	if lines.Len() == 0 {
+		for i in 0..m.cells.Len() {
+			if timelineVirtualWithAlarms(m, i) {
+				lines = lines.Append(i)
 			}
 		}
 	}
-	if best < 0 {
+	let mut c = -1
+	let mut at = 0
+	for l in lines {
+		let now = xsOf(m.cells[l])[1].N
+		let (have, next) = timelineNext(m, l, now, timelineFar)
+		if have && (c < 0 || next-now < at-xsOf(m.cells[c])[1].N) {
+			c = l
+			at = next
+		}
+	}
+	if c < 0 {
 		return false
 	}
-	let c = kept[best].cell
-	let at = kept[best].deadline
-	if at > xsOf(m.cells[c])[1].N {
+	let moved = at > xsOf(m.cells[c])[1].N
+	if moved {
 		m.cells[c] = timelineAt(m.cells[c], at)
 	}
 	let mut still = []timelineSleep{}
+	let mut woke = false
 	for s in kept {
 		if s.cell == c && s.deadline <= at {
 			m.sent[s.ticket] = sentTaken
+			woke = true
 		} else {
 			still = still.Append(s)
 		}
 	}
 	m.sleeps = still
-	true
+	if woke {
+		return true
+	}
+	let armed = timelineArmed(m, c)
+	taskAlarmSettle(m, c) catch {
+	case Defect:
+		return moved
+	}
+	moved || timelineArmed(m, c) != armed
 }
+
+// timelineFar is the last instant a wake looks for: no bound.
+let timelineFar = 9223372036854775807
 
 // timelineLawProgram builds Main(d0, d1, d2): on a virtual timeline, two
 // tasks sleep d1 and d2 while Main sleeps d0, then Main joins both and
