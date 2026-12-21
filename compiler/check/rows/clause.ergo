@@ -327,8 +327,13 @@ law HarnessCapabilityAdmittedInTests(n int) {
 	lines.Len() == 1 && strings.Contains(lines[0], "not in the capability row of test Admits")
 }
 
-// reportLaw is the diagnostics of the sites of the law f's body: only its
-// unhandled failures, since its rows are the law runner's.
+// reportLaw is the diagnostics of the law f: its body's unhandled
+// failures; what its body charges that its row (empty, a member law's its
+// operation type, rowsLawUses), a with or its header's harness does not
+// hold, S102 naming the law (rows.go chargeAs); a literal's escaping
+// failure (the law's own error row is the runner's); and its header's
+// needs clause (clauseLawNeeds). A charge of a capability with a harness
+// by a top-level law of no parameter and no needs clause says the fix.
 func reportLaw(w mut walker, s store.Store, k expr.Pkg, f expr.Fn) []diag.Diag {
 	let p = k.Parsed[f.File]
 	let names = types.Names{Params: f.Params, Foreign: k.Foreign, Pkg: "", Deps: k.Ifaces}
@@ -339,7 +344,203 @@ func reportLaw(w mut walker, s store.Store, k expr.Pkg, f expr.Fn) []diag.Diag {
 			out = out.Append(unhandledSite(s, names, w.caughtBy, p, f.File, at, spanLen(p, at, syntax.NodeEnd(p, st.at)), st))
 		}
 	}
+	let need = clauseLawNeeds(s, k, f)
+	out = out.Concat(need.diags)
+	let name = types.NameText(p, f.Name)
+	let owner = "law \(name)"
+	for st in w.sites {
+		if st.kind == kUses || st.kind == kUsesAt {
+			let mut rest = []dense.ID[store.TKey]{}
+			let mut fix = ""
+			for c in st.extra {
+				let (cname, h) = harnessOf(s, k, c)
+				if !st.lit && need.harness != "" && h == need.harness && cname == need.name {
+					continue
+				}
+				if !st.lit && need.bare && h != "" && fix == "" {
+					fix = "; say so in the header: law \(name)() needs \(types.Text(s, names, c))"
+				}
+				rest = rest.Append(c)
+			}
+			if rest.Len() > 0 {
+				let d = rowsOwnedSite(s, names, w.caughtBy, p, f.File, site{..st, extra: rest}, owner)
+				out = out.Append(diag.Diag{..d, Message: d.Message + fix})
+			}
+		}
+		if st.kind == kErrors {
+			out = out.Append(rowsOwnedSite(s, names, w.caughtBy, p, f.File, st, owner))
+		}
+	}
 	out
+}
+
+// clauseNeeds is what the header of a law says of the harness its body
+// runs under: the diagnostics of its needs clause; the type name and the
+// harness H of the one capability it names when the clause is of the one
+// admitted shape (runtime.md, Harnesses 2), whose charges the body may
+// make, else ""; and bare, whether the law is top-level, of no parameter
+// and no needs clause, so a charge of a harnessed capability says the fix.
+type clauseNeeds { diags []diag.Diag, name string, harness string, bare bool }
+
+// clauseLawNeeds is the needs clause of the law f (clauseNeeds): it is
+// admitted on a top-level law of no parameter, not a rewrite, sometimes,
+// pinned or over law, that names one capability whose operation type
+// declares a harness; each other shape is S108 at the word needs naming
+// the rule. A member law's needs is the parser's S001 (and diag's
+// LawClausesUnchecked). The admitted shape is S108 too until the runner
+// runs a law under its harness (clauseNotRunYet).
+func clauseLawNeeds(s store.Store, k expr.Pkg, f expr.Fn) clauseNeeds {
+	let p = k.Parsed[f.File]
+	let none = clauseNeeds{diags: []diag.Diag{}, name: "", harness: "", bare: false}
+	if syntax.KindOf(p.Tree, f.Decl) != syntax.KLawDecl || !slices.Contains(syntax.TopDecls(p), f.Decl) {
+		return none
+	}
+	let x = syntax.LawDeclOf(p.Tree, f.Decl)
+	let ops = store.OperandsOf(s, f.Sig)
+	let n = if ops.Len() >= 3 { ops.Len() - 3 } else { 0 }
+	let name = syntax.NodeText(p, x.Name)
+	let plain = !(x.Quant >= 0 && syntax.TokText(p, x.Quant) == "sometimes") && !x.Rewrite && !x.Equation && x.Pin < 0 && x.Over < 0
+	let nd = match dense.Unpack(x.Needs) {
+	case option.Some{Value: u}:
+		u
+	case option.None:
+		return clauseNeeds{..none, bare: n == 0 && plain}
+	}
+	let nc = syntax.NeedsClauseOf(p.Tree, nd)
+	let at = syntax.TokPos(p, nc.Needs)
+	let word = diag.Diag{File: f.File, Offset: at, Length: 5, Code: "S108", Message: ""}
+	let refuse = func(msg string) clauseNeeds { clauseNeeds{..none, diags: []diag.Diag{diag.Diag{..word, Message: msg}}} }
+	let src = syntax.SourceOf(p)
+	let mut caps = []string{}
+	for i in 0..syntax.Len(nc.Names) {
+		let it = syntax.Item(p.Tree, nc.Names, i)
+		caps = caps.Append(src[syntax.NodePos(p, it):syntax.NodeEnd(p, it)])
+	}
+	if x.Quant >= 0 && syntax.TokText(p, x.Quant) == "sometimes" {
+		return refuse("a sometimes law takes no needs clause: law \(name) holds when one case holds, and a harness runs every case it draws")
+	}
+	if x.Rewrite || x.Equation {
+		return refuse("a rewrite law takes no needs clause: law \(name) holds for every value of its parameters, not for the cases a harness draws")
+	}
+	if x.Pin >= 0 {
+		return refuse("a law that takes a harness takes no pin: law \(name) draws its cases under the harness, so there is no case to fix")
+	}
+	if x.Over >= 0 {
+		return refuse("a law that takes a harness takes no over clause: law \(name) draws its cases under the harness, not the rows of a table")
+	}
+	if n != 0 {
+		return refuse("a law that takes a harness takes no parameter: law \(name) takes \(n), and the harness draws its cases; write law \(name)() needs \(strings.Join(caps, " | "))")
+	}
+	if caps.Len() != 1 {
+		return refuse("a law runs under one harness: law \(name) needs \(strings.Join(caps, " and ")); name the one capability that declares it")
+	}
+	let (dname, h) = clauseHarnessNamed(k, caps[0])
+	if h == "" {
+		return refuse("law \(name) needs \(caps[0]), which declares no test harness: a law's needs clause names one capability that declares one (runtime.md, Harnesses 2)")
+	}
+	clauseNeeds{..none, diags: clauseNotRunYet(word, name, caps[0], h), name: dname, harness: h}
+}
+
+// ALawsNeedsNamesOneHarness: seed n draws a law's header (0 to 2
+// parameters; no needs, a capability with a harness, one with none, or
+// two; plain, sometimes, rewrite, pinned or over; top-level or a member)
+// over a body that charges the harnessed GoodCap. A member law's needs is
+// the parser's S001; a top-level law's needs is admitted only as one
+// capability that declares a harness on a plain law of no parameter
+// (still refused, until it runs, as not run yet), and the charges of that
+// capability are its; each other needs is S108 at the word naming the
+// rule, and a charge of GoodCap with no needs clause stays S102, which
+// says the fix on a plain law of no parameter.
+law ALawsNeedsNamesOneHarness(m int where 0 <= m && m < 120) {
+	let np = m % 3
+	let nk = (m / 3) % 4
+	let shape = (m / 12) % 5
+	let member = (m/60)%2 == 1
+	let params = []string{"", "a int", "a int, b int"}[np]
+	let clause = []string{"", " needs GoodCap", " needs Plain", " needs GoodCap | Plain"}[nk]
+	let head = "type RunRec { Name string, Seed uint64, Site string, Source string }\ntype Err { Message string }\ntype GoodCap { test goodRun, Run() int }\ntype Plain { Go() int }\nfunc goodRun(r RunRec, body func() fails Err needs GoodCap) fails Err {}\nfunc useIt() int needs GoodCap { GoodCap.Run() }\nlet rows = []int{1}\n"
+	if member {
+		let src = head + "type Ops {\n\tGo() int,\n\n\tlaw L(\(params))\(clause) { true },\n}\n"
+		let p = syntax.Parse(src)
+		return p.Failed == (nk != 0) && (p.Failed || diag.LawClausesUnchecked([]syntax.Parsed{p}) == []diag.Diag{})
+	}
+	let decl = if shape == 1 {
+		"law L sometimes(\(params))\(clause) { useIt() == 1 }\n"
+	} else if shape == 2 {
+		"law L(\(params))\(clause) { useIt() } == { 1 }\n"
+	} else if shape == 3 {
+		"law L(\(params))\(clause) { useIt() == 1 } pin {\n\t(1),\n}\n"
+	} else if shape == 4 {
+		"law L(\(params))\(clause) over rows source \"RFC 1\" { useIt() == 1 }\n"
+	} else {
+		"law L(\(params))\(clause) { useIt() == 1 }\n"
+	}
+	let src = head + decl
+	let p = syntax.Parse(src)
+	if p.Failed || diag.LawClausesUnchecked([]syntax.Parsed{p}) != []diag.Diag{} {
+		return false
+	}
+	let at = strings.LastIndex(src, "needs ")
+	let use = "\(strings.LastIndex(src, "useIt()")) S102 this call requires GoodCap, which is not in the capability row of law L and no with provides it"
+	let caps = []string{"", "GoodCap", "Plain", "GoodCap | Plain"}[nk]
+	let why = if nk == 0 {
+		""
+	} else if shape == 1 {
+		"a sometimes law takes no needs clause: law L holds when one case holds, and a harness runs every case it draws"
+	} else if shape == 2 {
+		"a rewrite law takes no needs clause: law L holds for every value of its parameters, not for the cases a harness draws"
+	} else if shape == 3 {
+		"a law that takes a harness takes no pin: law L draws its cases under the harness, so there is no case to fix"
+	} else if shape == 4 {
+		"a law that takes a harness takes no over clause: law L draws its cases under the harness, not the rows of a table"
+	} else if np != 0 {
+		"a law that takes a harness takes no parameter: law L takes \(np), and the harness draws its cases; write law L() needs \(caps)"
+	} else if nk == 3 {
+		"a law runs under one harness: law L needs GoodCap and Plain; name the one capability that declares it"
+	} else if nk == 2 {
+		"law L needs Plain, which declares no test harness: a law's needs clause names one capability that declares one (runtime.md, Harnesses 2)"
+	} else {
+		"law L takes the harness goodRun of GoodCap, and a law that takes a harness is not run yet: write it as test L { …; assert … } until it is"
+	}
+	let admitted = nk == 1 && shape == 0 && np == 0
+	let want = if nk == 0 {
+		[]string{use + (if shape == 0 && np == 0 { "; say so in the header: law L() needs GoodCap" } else { "" })}
+	} else if admitted {
+		[]string{"\(at) S108 \(why)"}
+	} else {
+		[]string{"\(at) S108 \(why)", use}
+	}
+	rowsLines(src) == want
+}
+
+// clauseNotRunYet is the refusal of the admitted shape, law name() needs
+// cap with cap's harness h, until the runner runs a law under its harness
+// (LAW-TAKES-A-HARNESS part 2 makes it empty: none of its laws' cases
+// changes but this one).
+func clauseNotRunYet(word diag.Diag, name string, cap string, h string) []diag.Diag {
+	[]diag.Diag{diag.Diag{..word, Message: "law \(name) takes the harness \(h) of \(cap), and a law that takes a harness is not run yet: write it as test \(name) { …; assert … } until it is"}}
+}
+
+// clauseHarnessNamed is the type name and the harness H of the capability
+// a needs clause writes as text, D or q.D (an import's from its
+// interface, whose types print as q), or H "" when it declares none.
+func clauseHarnessNamed(k expr.Pkg, text string) (string, string) {
+	let dot = strings.LastIndex(text, ".")
+	if dot < 0 {
+		return (text, types.Harness(k.Parsed, text))
+	}
+	let q = text[0:dot]
+	let d = text[dot+1 : text.Len()]
+	for i in k.Ifaces {
+		if i.Name == q {
+			for x in i.Decls {
+				if x.Name == d {
+					return (d, x.Harness)
+				}
+			}
+		}
+	}
+	(d, "")
 }
 
 // spanLen is the length of a report from at to end (diag.FirstLine), so
