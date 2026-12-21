@@ -140,8 +140,8 @@ type LawDecl struct {
 	// over and pin clauses (grammar.md, LawDecl), 0 for none (a clause
 	// never starts a file, and a law the parser derives has none); PinEnd
 	// is the end of the pin clause. A top-level law's pin and over are
-	// checked and run (types.md, Laws 16 and 17); a member law's, and the
-	// needs clause, are refused (S108).
+	// checked and run (types.md, Laws 16 and 17); a member law's are
+	// refused (S108), as is the clause of a law's needs.
 	NeedsPos Pos
 	OverPos  Pos
 	PinPos   Pos

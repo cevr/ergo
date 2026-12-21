@@ -65,6 +65,8 @@ var contextPlaceRows = map[string]externPlaceRow{
 	"InterpolatedString.Exprs": {guardValue, "func main() {\n\t$W\n\t_ = \"\\(@w)\"\n}\n"},
 	"KeyValueExpr.Key":         {guardValue, "func main() {\n\t$W\n\t_ = Map[int, int]{@w: 1}\n}\n"},
 	"KeyValueExpr.Value":       {guardValue, "func main() {\n\t$W\n\t_ = Box{F: @w}\n}\n"},
+	"LawDecl.Pins":             {guardPackage, "law L(v int) {\n\tv == v\n} pin {\n\t(@w),\n}\n"},    // package scope: the law's locals are out of it
+	"LawDecl.Table":            {guardPackage, "law L(v int) over @w source \"s\" {\n\tv == 1\n}\n"}, // names a package let
 	"MachineType.Initial":      {guardPackage, machineGuard("initial: @w,\n\tstep: step,")},
 	"ParenExpr.X":              {guardValue, "func main() {\n\t$W\n\t_ = (@w)\n}\n"},
 	"RangeStmt.X":              {guardValue, "func main() {\n\t$W\n\tfor x in @w { _ = x }\n}\n"},
@@ -151,6 +153,7 @@ var contextPlaceRows = map[string]externPlaceRow{
 	"ImportSpec.Path":          {guardBinder, "import @w\n"},
 	"InterpolatedString.Texts": {guardBinder, "func main() {\n\t$W\n\t_ = \"@w \\(1)\"\n}\n"},
 	"LawDecl.Name":             {guardBinder, "type C {\n\tGet() int,\n\n\tlaw @w(v int) {\n\t\tGet() == v\n\t},\n}\n"},
+	"LawDecl.Source":           {guardBinder, "let rows = []int{1}\nlaw L(v int) over rows source \"@w\" {\n\tv == 1\n}\n"}, // a string's text
 	"RangeStmt.Key":            {guardBinder, "func main() {\n\tfor @w, v in []int{1} { _ = w + v }\n}\n"},
 	"RangeStmt.Value":          {guardBinder, "func main() {\n\tfor i, @w in []int{1} { _ = i + w }\n}\n"},
 	"TestDecl.Name":            {guardBinder, "test @w {\n}\n"},

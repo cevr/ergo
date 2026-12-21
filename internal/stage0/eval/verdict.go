@@ -74,7 +74,6 @@ func VerdictLine(r Result, source string) (line string, ok bool) {
 	b.WriteString("FAIL " + r.Name)
 	// An over law's refuting row, then a refuting pin, are named before
 	// the plan's own forms (verdict.ergo FormatVerdictLine).
-	form := r.form
 	switch {
 	case r.form == formVectors:
 		b.WriteString(" (row " + strconv.Itoa(r.Case) + " of " + strconv.Itoa(r.TotalCases) + " of " + r.overTable)
@@ -84,9 +83,10 @@ func VerdictLine(r Result, source string) (line string, ok bool) {
 		b.WriteString(" (pin " + strconv.Itoa(r.pinIdx) + " of " + strconv.Itoa(r.pins))
 		writeArguments(&b, r.Arguments)
 		b.WriteString(")")
-		form = formSingle
+		// A pin draws nothing: its case is single, its replay seedless.
+		r.form = formSingle
 	}
-	switch form {
+	switch r.form {
 	case formSingle:
 	case formListed:
 		b.WriteString(" (case " + strconv.Itoa(r.Case) + " of " + strconv.Itoa(r.TotalCases) + ", every value")
@@ -129,7 +129,7 @@ func VerdictLine(r Result, source string) (line string, ok bool) {
 			file = file[:strings.Index(file, ":")]
 		}
 		b.WriteString("\n\treplay: ergo test " + file + " --law " + r.title)
-		if (r.form == formDrawn && r.pinIdx == 0) || r.Schedule != 0 {
+		if r.form == formDrawn || r.Schedule != 0 {
 			b.WriteString(" --seed " + strconv.FormatUint(r.Seed, 10))
 		}
 		if r.Schedule != 0 {
@@ -203,4 +203,26 @@ func provedText(cases int) string {
 		return "proved: 1 case"
 	}
 	return "proved: all " + strconv.Itoa(cases) + " cases"
+}
+
+// lawclausesPinsText is ", 1 pin" or ", k pins" after an ok line's case
+// count, "" for a law with no pin (verdictPinsText).
+func lawclausesPinsText(k int) string {
+	switch k {
+	case 0:
+		return ""
+	case 1:
+		return ", 1 pin"
+	}
+	return ", " + strconv.Itoa(k) + " pins"
+}
+
+// lawclausesRowsText is an over law's evidence: "vectors: all N rows", or
+// "vectors: 1 row" (verdictRowsText). It never reads "proved": the law
+// decides the rows of its table and no other value.
+func lawclausesRowsText(rows int) string {
+	if rows == 1 {
+		return "vectors: 1 row"
+	}
+	return "vectors: all " + strconv.Itoa(rows) + " rows"
 }
