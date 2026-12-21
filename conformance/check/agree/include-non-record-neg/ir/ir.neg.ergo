@@ -2,6 +2,6 @@
 type A {}
 type B { N int }
 type U = A | B
-type R { ..U, X int }
-func f() R  { R{X: 1} }
-func main() {}
+type R { ..U, X int } // want S108 "..U includes the fields of a record"
+func f() R            { R{X: 1} }
+func main()           {}

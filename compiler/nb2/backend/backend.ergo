@@ -121,12 +121,11 @@ func buildDirect(t emit.Target, prog load.Program, root string, externs string) 
 		fail Refused{why.Value}
 	case option.None:
 	}
-	let ready = EmitReady(mp)
 	let plan = HostedPlanFor(prog, root, []driver.CLink{})
 	if plan.Hosted {
-		let hostedObj = EmitHosted(t, ready, plan) catch {
+		let hostedObj = EmitHosted(t, mp, plan) catch {
 		case emit.NotEmitted as n:
-			let refs = collectEmitRefusals(ready, n)
+			let refs = collectEmitRefusals(mp, n)
 			let mut lines = []string{}
 			for rf in refs {
 				lines = lines.Append(FormatRefusal(rf))
@@ -159,9 +158,9 @@ func buildDirect(t emit.Target, prog load.Program, root string, externs string) 
 			return Refused{FormatRefusal(Refusal{Func: root + "." + entry, Stage: "link", Node: "hosted", Lane: "MIR", Why: "hosted link produced no image"})}
 		}
 	}
-	let image = emit.NativeFor(t, ready, try prebuiltFor(t)) catch {
+	let image = emit.NativeFor(t, mp, try prebuiltFor(t)) catch {
 	case emit.NotEmitted as n:
-		let refs = collectEmitRefusals(ready, n)
+		let refs = collectEmitRefusals(mp, n)
 		let mut lines = []string{}
 		for rf in refs {
 			lines = lines.Append(FormatRefusal(rf))

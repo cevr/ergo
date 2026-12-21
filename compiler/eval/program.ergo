@@ -217,6 +217,28 @@ let OpCheckEq = uint8(85)
 // a borrow or an operation value it pushes back as it is.
 let OpIntoCell = uint8(86)
 
+// OpCtxPush pops a provider (a borrow of its cell) and binds it under the
+// operation type A for the rest of its `with` block (vm.ergo, vmCtx); Aux 1
+// is a with form the evaluator refuses, its reason the string B.
+let OpCtxPush = uint8(87)
+
+// OpCtxPop ends a `with` block: it unbinds the A bindings its pushes made.
+let OpCtxPop = uint8(88)
+
+// OpCtxCall pops Aux arguments and calls the operation named by the string
+// B on the provider bound innermost for the operation type A (type
+// arguments C).
+let OpCtxCall = uint8(89)
+
+// OpOwn registers local slot A as owned by its frame (release.ergo).
+let OpOwn = uint8(90)
+
+// OpDisown marks the newest owned entry of local slot A handed off.
+let OpDisown = uint8(91)
+
+// OpRelease releases the newest owned entry of local slot A, if still owned.
+let OpRelease = uint8(92)
+
 // FnKindFunc marks an ordinary function or method.
 let FnKindFunc = uint8(1)
 
@@ -414,6 +436,17 @@ type Program {
 	// code: Start its first instruction, Len up to the comparison. Its left
 	// side's code runs from the law's CodeStart to Start (licencefuncs.ergo).
 	EqLawSides Map[uint32, RunSpan],
+	// Embeds is the assets the loader read for the program's embedded
+	// calls (load.Program's Assets), and EmbedAt each call's index there,
+	// by "package:PNode" (embedded.ergo).
+	Embeds  []load.EmbeddedAsset,
+	EmbedAt Map[string, uint32],
+	// Releases is the ownership flow's release record and the compile's
+	// open blocks (release.ergo).
+	Releases releaseTable,
+	// ExternRows is the native.externs rows a call of an extern with no
+	// native runs by (externrows.ergo CompileProgramRows).
+	ExternRows Map[string, ExternBody],
 }
 
 // NewProgram constructs an empty compiled bytecode program container.
@@ -465,6 +498,10 @@ func NewProgram() Program {
 		WireFns:            Map[string, uint32]{},
 		WireKeys:           Map[string, string]{},
 		EqLawSides:         Map[uint32, RunSpan]{},
+		Embeds:             []load.EmbeddedAsset{},
+		EmbedAt:            Map[string, uint32]{},
+		Releases:           releaseNewTable(),
+		ExternRows:         Map[string, ExternBody]{},
 	}
 }
 
@@ -776,6 +813,15 @@ func mentionsSubstParam(tp TypePool, t uint32, n int, visited mut Map[uint32, bo
 				return false
 			}
 			(*visited)[t] = true
+			match tp.InstArgs.Get(t) {
+			case option.Some{Value: ia}:
+				for a in ia {
+					if mentionsSubstParam(tp, a, n, visited) {
+						return true
+					}
+				}
+			case option.None:
+			}
 		}
 		let start = int(tp.Aux[int(t)])
 		for i in 0..int(tp.Count[int(t)]) {
@@ -823,7 +869,7 @@ func substRuntimeTypeWith(tp mut TypePool, t uint32, args []uint32, seen mut Map
 	if k == KindRecord {
 		let start = int(tp.Aux[int(t)])
 		let cnt = int(tp.Count[int(t)])
-		if cnt == 0 {
+		if cnt == 0 && tp.InstArgs.Get(t) == option.None {
 			return t
 		}
 		match (*seen).Get(t) {
@@ -923,6 +969,26 @@ func programCanonicalInstance(tp mut TypePool, t uint32, args []uint32, seen mut
 	}
 	let pkg = tp.Pkg[int(t)]
 	let baseIdx = LookupTypeByKey(*tp, LookupDeclKey(pkg, base, []uint32{}))
+	// An instance programInstantiateIn made is its declaration at the
+	// arguments it recorded: a phantom argument has no field to recover.
+	match tp.InstArgs.Get(t) {
+	case option.Some{Value: ia}:
+		let mut recArgs = []uint32{}
+		for a in ia {
+			recArgs = recArgs.Append(substRuntimeTypeWith(tp, a, args, seen))
+		}
+		let rkey = LookupDeclKey(pkg, base, recArgs)
+		let found = LookupTypeByKey(*tp, rkey)
+		if found != TypeVoid {
+			return found
+		}
+		if baseIdx != TypeVoid && baseIdx != t && tp.Kind[int(baseIdx)] == tp.Kind[int(t)] {
+			let rinst = programInstantiateIn(tp, pkg, base, recArgs, baseIdx)
+			tp.DeclToType[rkey] = rinst
+			return rinst
+		}
+	case option.None:
+	}
 	if baseIdx == TypeVoid || baseIdx == t || tp.Kind[int(baseIdx)] != tp.Kind[int(t)] {
 		return TypeVoid
 	}
@@ -1097,6 +1163,12 @@ func programInstantiateIn(tp mut TypePool, pkg uint32, name string, args []uint3
 	let bk = tp.Kind[int(baseIdx)]
 	if bk == KindRecord {
 		let nt = AllocNamedType(tp, KindRecord, pkg, disp, uint32(0))
+		if args.Len() > 0 {
+			// Recorded and keyed before its fields: a field that names
+			// this instance again (a recursive type) finds it.
+			tp.InstArgs[nt] = args
+			tp.DeclToType[LookupDeclKey(pkg, name, args)] = nt
+		}
 		let start = int(tp.Aux[int(baseIdx)])
 		let cnt = int(tp.Count[int(baseIdx)])
 		let mut names = []string{}
@@ -1110,6 +1182,12 @@ func programInstantiateIn(tp mut TypePool, pkg uint32, name string, args []uint3
 	}
 	if bk == KindUnion {
 		let nt = AllocNamedType(tp, KindUnion, pkg, disp, uint32(0))
+		if args.Len() > 0 {
+			// Recorded and keyed before its fields: a field that names
+			// this instance again (a recursive type) finds it.
+			tp.InstArgs[nt] = args
+			tp.DeclToType[LookupDeclKey(pkg, name, args)] = nt
+		}
 		let start = int(tp.Aux[int(baseIdx)])
 		let cnt = int(tp.Count[int(baseIdx)])
 		let mut vs = []uint32{}
@@ -1132,7 +1210,11 @@ func programInstantiateIn(tp mut TypePool, pkg uint32, name string, args []uint3
 	}
 	if bk == KindDefined {
 		let under = substGenericRuntimeType(tp, tp.Elem[int(baseIdx)], args)
-		return AllocNamedType(tp, KindDefined, pkg, disp, under)
+		let dt = AllocNamedType(tp, KindDefined, pkg, disp, under)
+		if args.Len() > 0 {
+			tp.InstArgs[dt] = args
+		}
+		return dt
 	}
 	AllocNamedType(tp, bk, pkg, disp, uint32(0))
 }
@@ -1201,15 +1283,35 @@ func registerPreludeOptionTypes(prog mut Program, ctx TypeImportCtx) {
 		SetUnionVariants(&prog.Types, optT, []uint32{someT, noneT})
 		prog.Types.DeclToType[LookupDeclKey(optPkg, "Option", []uint32{})] = optT
 	}
-	let unsatKey = LookupDeclKey(uint32(0), "Unsatisfied", []uint32{})
-	if LookupTypeByKey(prog.Types, unsatKey) == TypeVoid {
-		let uT = AllocNamedType(&prog.Types, KindRecord, uint32(0), "Unsatisfied", uint32(0))
-		SetRecordFields(&prog.Types, uT, []string{"Type", "Where"}, []uint32{TypeString, TypeString})
-		prog.Types.DeclToType[unsatKey] = uT
-		let nmT = AllocNamedType(&prog.Types, KindRecord, uint32(0), "NoMatch", uint32(0))
-		SetRecordFields(&prog.Types, nmT, []string{"Type", "At"}, []uint32{TypeString, TypeInt})
-		prog.Types.DeclToType[LookupDeclKey(uint32(0), "NoMatch", []uint32{})] = nmT
+	programPreludeFailure(prog, ctx, "Unsatisfied", []string{"Type", "Where"}, []uint32{TypeString, TypeString})
+	programPreludeFailure(prog, ctx, "NoMatch", []string{"Type", "At"}, []uint32{TypeString, TypeInt})
+}
+
+// programPreludeFailure gives the key (package 0, name) of a failure the
+// evaluator raises itself (a derived ParseX's Unsatisfied) its entry: the
+// prelude's declared type when a prelude unit declares it, so the failure
+// a derived parser raises is the type a catch arm names (one identity in
+// a run, as on the Go route); else a builtin record of fields, the
+// stand-in for a load with no prelude unit. Package 0 is not the prelude
+// in a load of std, and every package's names are registered before this
+// runs (compileCtxRetainingRef), so the prelude's entry is there to take.
+func programPreludeFailure(prog mut Program, ctx TypeImportCtx, name string, fields []string, fts []uint32) {
+	let key = LookupDeclKey(uint32(0), name, []uint32{})
+	if LookupTypeByKey(prog.Types, key) != TypeVoid {
+		return
 	}
+	match ctx.PkgMap.Get("prelude") {
+	case option.Some{Value: pi}:
+		let declared = LookupTypeByKey(prog.Types, LookupDeclKey(pi, name, []uint32{}))
+		if declared != TypeVoid {
+			prog.Types.DeclToType[key] = declared
+			return
+		}
+	case option.None:
+	}
+	let t = AllocNamedType(&prog.Types, KindRecord, uint32(0), name, uint32(0))
+	SetRecordFields(&prog.Types, t, fields, fts)
+	prog.Types.DeclToType[key] = t
 }
 
 // RegisterPackageTypes imports all named records, unions, variants, and defined types of pkg into prog.
@@ -1217,18 +1319,60 @@ func RegisterPackageTypes(prog mut Program, pkgIdx uint32, pkgPath string, d loa
 	registerDepTypes(prog, pkgIdx, pkgPath, d.S, d.K, pkgMap)
 }
 
-func registerDepTypes(prog mut Program, pkgIdx uint32, pkgPath string, s store.Store, k expr.Pkg, pkgMap Map[string, uint32]) {
-	let mut ctx = TypeImportCtx{
-		PkgIdx:  pkgIdx,
-		PkgPath: pkgPath,
-		S:       s,
-		K:       k,
-		Visited: Map[string, uint32]{},
-		PkgMap:  pkgMap,
+// registerDepTypeNames allocates each type declaration of package pkgIdx
+// under its key, with no fields yet, unless the key is taken. An
+// "// ergo:alias" declaration (types.Reexports, the checker's reader)
+// allocates none: its key names its target's entry
+// (programRegisterTypeNames).
+func registerDepTypeNames(prog mut Program, pkgIdx uint32, k expr.Pkg) {
+	programRegisterTypeNames(prog, pkgIdx, k.Parsed, k.Foreign)
+}
+
+// programRegisterTypeNames allocates each type declaration of the files
+// parsed of package pkgIdx under its key, unless the key is taken, and
+// gives each alias the checker reads there (types.Reexports) the entry of
+// its target, the type the prelude's table (a "-" row of foreign) names,
+// under the alias's own key: one type, never a stub of the alias's own.
+// The table does not depend on the order the packages register in: a
+// target whose package has not registered its names yet registers them
+// first, from prog.FileParsed, and registration skips a taken key, so the
+// target package's own later registration changes nothing. When the
+// target's package is not in the program, no value of the target type can
+// exist in that program, so the alias's own declaration is the type's one
+// identity there and keeps its entry (std/maps' core.Seq[K](…) converts
+// to it when std/collections is not loaded). A target no "-" row names
+// (the checker refuses such an alias: types.headOf finds no head) is
+// that case too.
+func programRegisterTypeNames(prog mut Program, pkgIdx uint32, parsed []syntax.Parsed, foreign []types.Foreign) {
+	let aliases = types.Reexports(parsed)
+	let mut aliased = Map[string, bool]{}
+	for r in aliases {
+		let key = LookupDeclKey(pkgIdx, r.Name, []uint32{})
+		for fr in foreign {
+			if fr.Qual != "-" || fr.Name != r.Target {
+				continue
+			}
+			for pi, path in prog.PkgPaths {
+				let tkey = LookupDeclKey(uint32(pi), r.Target, []uint32{})
+				if path != fr.Path || uint32(pi) == pkgIdx {
+					continue
+				}
+				aliased[r.Name] = true
+				if LookupTypeByKey(prog.Types, key) != TypeVoid {
+					continue
+				}
+				if LookupTypeByKey(prog.Types, tkey) == TypeVoid && pi < prog.FileParsed.Len() {
+					programRegisterTypeNames(prog, uint32(pi), prog.FileParsed[pi], foreign)
+				}
+				let target = LookupTypeByKey(prog.Types, tkey)
+				if target != TypeVoid {
+					prog.Types.DeclToType[key] = target
+				}
+			}
+		}
 	}
-	registerPreludeOptionTypes(prog, ctx)
-	for f in 0..k.Parsed.Len() {
-		let p = k.Parsed[f]
+	for f in 0..parsed.Len() {
+		let p = parsed[f]
 		if p.Failed {
 			continue
 		}
@@ -1245,7 +1389,7 @@ func registerDepTypes(prog mut Program, pkgIdx uint32, pkgPath string, s store.S
 			let td = syntax.TypeDeclOf(p.Tree, dc)
 			let tname = syntax.TokText(p, syntax.TokStartingAt(p, syntax.NodePos(p, td.Name)))
 			let key = LookupDeclKey(pkgIdx, tname, []uint32{})
-			if LookupTypeByKey(prog.Types, key) != TypeVoid {
+			if aliased.Get(tname) != option.None || LookupTypeByKey(prog.Types, key) != TypeVoid {
 				continue
 			}
 			match dense.Unpack(td.Spec) {
@@ -1286,6 +1430,316 @@ func registerDepTypes(prog mut Program, pkgIdx uint32, pkgPath string, s store.S
 			}
 		}
 	}
+}
+
+// programAliasPrelude is a prelude for AnAliasIsItsTargetInEveryOrder:
+// a unit variant, a variant with a payload, a record with fields, a
+// generic record and a defined type.
+let programAliasPrelude = "type Dot {}\n\ntype Box { W int }\n\ntype Shape = Dot | Box\n\ntype Note { Text string, At int }\n\ntype Pair[T] { A T, B T }\n\ntype Count int\n"
+
+// programAliasPackage re-exports each of programAliasPrelude's types by
+// an "// ergo:alias" declaration, as std/machines and std/core do.
+let programAliasPackage = "// ergo:alias Dot\ntype Dot {}\n\n// ergo:alias Box\ntype Box {}\n\n// ergo:alias Shape\ntype Shape {}\n\n// ergo:alias Note\ntype Note {}\n\n// ergo:alias Pair\ntype Pair[T] {}\n\n// ergo:alias Count\ntype Count {}\n\n// ergo:alias Seq\ntype Seq[T own] {}\n"
+
+// programAliasMain is the test of the alias kind k (a unit variant, a
+// variant with a payload, a record with fields, a generic record at an
+// instance) at the use u (the value written through the alias passed where
+// the prelude's type is asked; its field read; the two spellings equal;
+// inside a tuple; inside a slice), the value carrying v. Each use compares
+// with the prelude's spelling by ==, not by a case: in this in-process
+// prelude a bare case on a prelude variant takes every value, with or
+// without an alias (a second cause, named in the unit's hand-back).
+func programAliasMain(k int, u int, v int) string {
+	let names = []string{"Dot", "Box{W: \(v)}", "Note{Text: \"t\", At: \(v)}", "Pair[int]{A: \(v), B: 1}"}
+	let tys = []string{"Shape", "Shape", "Note", "Pair[int]"}
+	let ty = tys[k]
+	let viaAlias = "al." + names[k]
+	let viaPrelude = names[k]
+	let field = if k == 0 { "let f = 1" } else if k == 1 { "let f = al.Box{W: \(v)}.W - \(v) + 1" } else if k == 2 { "let f = al.Note{Text: \"t\", At: \(v)}.At - \(v) + 1" } else { "let f = al.Pair[int]{A: \(v), B: 1}.B" }
+	let body = if u == 0 {
+		"assert same(\(viaAlias))"
+	} else if u == 1 {
+		field + "\n\tassert f == 1"
+	} else if u == 2 {
+		"let a \(ty) = \(viaAlias)\n\tlet b \(ty) = \(viaPrelude)\n\tassert a == b"
+	} else if u == 3 {
+		"let (x, _) = (\(viaAlias), 0)\n\tassert same(x)"
+	} else {
+		"let xs = []\(ty){\(viaAlias)}\n\tassert same(xs[0])"
+	}
+	"import al\n\nfunc same(x \(ty)) bool {\n\tlet p \(ty) = \(viaPrelude)\n\tx == p\n}\n\ntest T {\n\t\(body)\n}\n"
+}
+
+// programAliasCollections is a bootstrap package beside the prelude
+// whose Seq the prelude's table names, as std/collections' is.
+let programAliasCollections = "type Seq[T own] func(yield func(v T) bool)\n"
+
+// programAliasSeqMain converts a function to Seq through the alias
+// (std/maps' core.Seq[K](func…)) and sums what it yields.
+func programAliasSeqMain(v int) string {
+	"import al\n\ntest T {\n\tlet s = al.Seq[int](func(yield func(v int) bool) {\n\t\tlet _ = yield(1) && yield(\(v))\n\t})\n\tlet mut sum = 0\n\tfor x in s {\n\t\tsum = sum + x\n\t}\n\tassert sum == \(1 + v)\n}\n"
+}
+
+// programAliasLoad loads the prelude, the alias package al, an unrelated
+// package and the bootstrap package collections in the order order names
+// (0 prelude, 1 al, 2 the unrelated one, 3 collections), then main; al
+// is left out when withAlias is false, collections when withTarget is.
+// The prelude's table names collections' Seq either way.
+func programAliasLoad(order []int, withAlias bool, withTarget bool, main string) load.Program {
+	let boot = func(path string, src string) load.Unit {
+		load.Unit{
+			Tab:   load.TablesOf("", "@pkg \(path) \(path) 1\n"),
+			Files: []bind.File{bind.File{Name: path + ".ergo", Parsed: syntax.Parse(src)}},
+			Paths: []string{path + ".ergo"},
+			Path:  path,
+			Dir:   path,
+		}
+	}
+	let prelude = boot("prelude", programAliasPrelude)
+	let collections = boot("collections", programAliasCollections)
+	let (ext, foreign) = load.Prelude(load.LoadAll([]load.Unit{prelude, collections}, []types.Iface{}, 1))
+	let unit = func(path string, src string) load.Unit {
+		load.Unit{
+			Tab:   load.Tables{Ext: ext, Foreign: foreign, PkgName: path, PkgPath: path},
+			Files: []bind.File{bind.File{Name: path + ".ergo", Parsed: syntax.Parse(src)}},
+			Paths: []string{path + ".ergo"},
+			Path:  path,
+			Dir:   path,
+		}
+	}
+	let all = []load.Unit{prelude, unit("al", programAliasPackage), unit("other", "type Other { N int }\n"), collections}
+	let mut units = []load.Unit{}
+	for i in order {
+		if (i != 1 || withAlias) && (i != 3 || withTarget) {
+			units = units.Append(all[i])
+		}
+	}
+	units = units.Append(unit("main", main))
+	load.LoadAll(units, []types.Iface{}, 1)
+}
+
+// programAliasPkg is the index of the package of path in prog, -1 when
+// prog holds none.
+func programAliasPkg(prog Program, path string) int {
+	let mut at = -1
+	for i, p in prog.PkgPaths {
+		if p == path {
+			at = i
+		}
+	}
+	at
+}
+
+// programAliasEntry is the entry for name of the package of path in prog:
+// its kind, its element's kind and its fields (names and types), as text.
+func programAliasEntry(prog Program, path string, name string) string {
+	let t = LookupTypeByKey(prog.Types, LookupDeclKey(uint32(programAliasPkg(prog, path)), name, []uint32{}))
+	if t == TypeVoid {
+		return "none"
+	}
+	let mut out = "\(prog.Types.Kind[int(t)]) \(prog.Types.Kind[int(prog.Types.Elem[int(t)])])"
+	let start = int(prog.Types.Aux[int(t)])
+	let k = prog.Types.Kind[int(t)]
+	if k == KindRecord || k == KindUnion {
+		for i in 0..int(prog.Types.Count[int(t)]) {
+			out = out + " " + prog.Types.FieldName[start+i] + ":" + prog.Types.Name[int(prog.Types.FieldType[start+i])]
+		}
+	}
+	out
+}
+
+// AnAliasIsItsTargetInEveryOrder: an "// ergo:alias" declaration of
+// another package is its target when the target's package is in the
+// program, whatever order the packages register in (the prelude, the
+// alias's package, an unrelated one and collections, drawn): the
+// alias's key names the target's entry (one type, no entry of its own),
+// each target's entry is the one a program without the alias's package
+// builds (its stub's spec fills nothing), and a test that writes a value
+// through the alias, of a unit variant, a variant with a payload, a
+// record with fields or a generic record at an instance, at a drawn use
+// (where the prelude's type is asked, a field read, the two spellings
+// equal, inside a tuple or a slice, a conversion to Seq), passes, as the
+// Go route passes the same uses over std/machines and std/core. When the
+// target's package is not in the program (drawn), the alias keeps its
+// own entry, so the conversion through it (std/maps' core.Seq[K](…))
+// compiles as a conversion (wf10 EVAL-A-MATCH-OVER-AN-IMPORTED-UNIT-VARIANT-FINDS-ITS-CASE:
+// machines.Reject was built as std/machines' stub and modules/work's
+// LandedIsFinal found no case in machines.Next).
+// Mutants: eval-alias-value-is-its-stub, eval-alias-stub-fills-its-target,
+// eval-alias-of-an-absent-target-loses-its-entry.
+law AnAliasIsItsTargetInEveryOrder(order uint8, kind uint8, use uint8, v int16, absent bool) {
+	let orders = [][]int{[]int{0, 3, 1, 2}, []int{1, 0, 2, 3}, []int{1, 2, 3, 0}, []int{3, 2, 1, 0}}
+	let ord = orders[int(order)%orders.Len()]
+	let u = if absent { 5 } else { int(use) % 6 }
+	let main = if u == 5 { programAliasSeqMain(int(v) % 1000) } else { programAliasMain(int(kind)%4, u, int(v)%1000) }
+	let (prog, errs) = CompileProgram(programAliasLoad(ord, true, !absent, main))
+	let (bare, _) = CompileProgram(programAliasLoad(ord, false, !absent, "type M {}\n"))
+	let ai = programAliasPkg(prog, "al")
+	let mut ok = errs.Len() == 0 && ai >= 0
+	let names = []string{"Dot", "Box", "Shape", "Note", "Pair", "Count", "Seq"}
+	for name in names {
+		let path = if name == "Seq" { "collections" } else { "prelude" }
+		let own = LookupTypeByKey(prog.Types, LookupDeclKey(uint32(ai), name, []uint32{}))
+		if absent && name == "Seq" {
+			ok = ok && own != TypeVoid && prog.Types.Pkg[int(own)] == uint32(ai)
+		} else {
+			let target = LookupTypeByKey(prog.Types, LookupDeclKey(uint32(programAliasPkg(prog, path)), name, []uint32{}))
+			ok = ok && target != TypeVoid && own == target
+			ok = ok && programAliasEntry(prog, path, name) == programAliasEntry(bare, path, name)
+		}
+	}
+	if absent {
+		// The conversion compiles as one (the alias's own entry is a type),
+		// not a method call; this in-process collections does not make its
+		// stub a function type, as modules/work's run over std shows it does.
+		return ok
+	}
+	let (rpt, runErrs) = EvalAndRunLoad(programAliasLoad(ord, true, !absent, main), DefaultBudget())
+	ok && runErrs.Len() == 0 && rpt.Outcomes.Len() == 1 && rpt.Outcomes[0].Status == StatusPassed
+}
+
+// programFailurePrelude declares the prelude's Unsatisfied as std/prelude
+// does: a record and the function whose row makes it an error type.
+let programFailurePrelude = "type Unsatisfied { Type string, Where string }\n\nfunc unsatisfied(u Unsatisfied) fails Unsatisfied { u }\n"
+
+// programFailureClause is the refined type R of the clause form clause
+// at the bounds lo and hi: rf's source, the literal of the value n is
+// drawn to (an int, or a string of n's a's), the Where its failure states
+// by stage 0's rule (internal/stage0/syntax/refine.go: tokens one space
+// apart, none after ( or ! or a sign, none before ), and "the where of R"
+// for a clause holding a quote), and whether the value holds the clause.
+// (A matches clause is not drawn: the evaluator does not run matches yet.)
+func programFailureClause(clause int, lo int, hi int, n int) (string, string, string, bool) {
+	let k = ((n % 50) + 50) % 50
+	let text = "\"" + strings.Repeat("a", k) + "\""
+	match clause {
+	case 0:
+		("type R int where (\(lo)<=it)&&(it <=  \(hi))\n", "\(n)", "(\(lo) <= it) && (it <= \(hi))", lo <= n && n <= hi)
+	case 1:
+		("type R int where !(it < -\(lo)) && it <= \(hi)\n", "\(n)", "!(it < -\(lo)) && it <= \(hi)", n >= 0-lo && n <= hi)
+	case 2:
+		("type R string where len(it) >= \(lo) && len(it) <= \(hi)\n", text, "len (it) >= \(lo) && len (it) <= \(hi)", lo <= k && k <= hi)
+	case 3:
+		("type R string where it.Len() >= \(lo)\n", text, "it . Len () >= \(lo)", k >= lo)
+	case _:
+		("type R string where it != \"\" && it.Len() >= \(lo)\n", text, "the where of R", k > 0 && k >= lo)
+	}
+}
+
+// programFailureMain is a test that parses the literal lit through
+// rf.ParseR and catches its failure by the arm form form (0 the prelude's
+// name, 1 the name std/core's alias gives it, 2 the name bound with as,
+// its Type and Where read, 3 any failure): the test asserts "in" when the
+// value holds the clause, else the arm's answer, as the Go route gives.
+func programFailureMain(form int, lit string, where string, holds bool) string {
+	let arms = []string{"case Unsatisfied:\n\t\treturn \"out\"", "case cr.Unsatisfied:\n\t\treturn \"out\"", "case Unsatisfied as u:\n\t\treturn u.Type + \"|\" + u.Where", "case _:\n\t\treturn \"out\""}
+	let want = if holds { "in" } else if form == 2 { "R|" + where } else { "out" }
+	"import cr\nimport rf\n\nfunc parsed() string {\n\tlet _ = rf.ParseR(\(lit)) catch {\n\t\(arms[form])\n\t}\n\t\"in\"\n}\n\ntest T {\n\tassert parsed() == \"" + want + "\"\n}\n"
+}
+
+// ADerivedParsersFailureIsThePreludes: the failure a refined type's
+// derived ParseR raises is the prelude's declared Unsatisfied, so a catch
+// arm that names it (bare, through std/core's alias, bound with as) or any
+// failure takes it, whatever order the prelude, the alias's package, an
+// unrelated package and the refined type's package load in; its Type is
+// the refined type's name and its Where the clause as stage 0 states it,
+// over the drawn clause forms (an int chain in parentheses, a negation
+// and a sign, len bounds on a string, a method bound, a clause with a
+// quote) and bounds; a value that holds the clause is the value, as the
+// Go route gives. Before the fix the evaluator raised a builtin
+// Unsatisfied of package 0, a second type no arm names when the prelude
+// is not package 0 (std's load), and the failure escaped; its Where held
+// the value, not the clause (wf10
+// EVAL-HOLDS-BOUNDSARETHECATALOG-AND-SUBMITONLYWHENALLVALID-THE-GO-ROUTE-PASSES:
+// examples/domain-search's BoundsAreTheCatalog, examples/signup-form's
+// SubmitOnlyWhenAllValid).
+// Mutants: eval-derived-parse-fails-with-a-builtin-unsatisfied,
+// eval-unsatisfied-where-holds-the-value, syntax-wheretext-spaces-after-a-sign.
+law ADerivedParsersFailureIsThePreludes(order uint8, form uint8, clause uint8, lo uint8, span uint8, n int8) {
+	let orders = [][]int{[]int{0, 1, 2, 3}, []int{2, 0, 1, 3}, []int{3, 2, 0, 1}, []int{1, 3, 2, 0}}
+	let low = int(lo) % 40
+	let high = low + int(span)%40
+	let (rf, lit, where, holds) = programFailureClause(int(clause)%5, low, high, int(n))
+	let boot = func(path string, src string) load.Unit {
+		load.Unit{
+			Tab:   load.TablesOf("", "@pkg \(path) \(path) 1\n"),
+			Files: []bind.File{bind.File{Name: path + ".ergo", Parsed: syntax.Parse(src)}},
+			Paths: []string{path + ".ergo"},
+			Path:  path,
+			Dir:   path,
+		}
+	}
+	let prelude = boot("prelude", programFailurePrelude)
+	let (ext, foreign) = load.Prelude(load.LoadAll([]load.Unit{prelude}, []types.Iface{}, 1))
+	let unit = func(path string, src string) load.Unit {
+		load.Unit{
+			Tab:   load.Tables{Ext: ext, Foreign: foreign, PkgName: path, PkgPath: path},
+			Files: []bind.File{bind.File{Name: path + ".ergo", Parsed: syntax.Parse(src)}},
+			Paths: []string{path + ".ergo"},
+			Path:  path,
+			Dir:   path,
+		}
+	}
+	let all = []load.Unit{prelude, unit("cr", "// ergo:alias Unsatisfied\ntype Unsatisfied {}\n"), unit("other", "type Other { N int }\n"), unit("rf", rf)}
+	let mut units = []load.Unit{}
+	for i in orders[int(order)%orders.Len()] {
+		units = units.Append(all[i])
+	}
+	units = units.Append(unit("main", programFailureMain(int(form)%4, lit, where, holds)))
+	let (rpt, errs) = EvalAndRunLoad(load.LoadAll(units, []types.Iface{}, 1), DefaultBudget())
+	errs.Len() == 0 && rpt.Outcomes.Len() == 1 && rpt.Outcomes[0].Status == StatusPassed
+}
+
+// fillEarlyInstances gives each record instance made before its
+// declaration's fields were set (an importer registered before its
+// dependency, a record whose field names an instance declared after it)
+// the declaration's fields at its type arguments.
+func fillEarlyInstances(tp mut TypePool) {
+	let n = tp.Kind.Len()
+	for i in 0..n {
+		let t = uint32(i)
+		if tp.Kind[i] != KindRecord || tp.Count[i] != uint32(0) {
+			continue
+		}
+		let args = match tp.InstArgs.Get(t) {
+		case option.Some{Value: a}:
+			a
+		case option.None:
+			continue
+		}
+		let base, _ = strings.CutOrAll(tp.Name[int(t)], "[")
+		let baseIdx = LookupTypeByKey(*tp, LookupDeclKey(tp.Pkg[int(t)], base, []uint32{}))
+		if baseIdx == TypeVoid || baseIdx == t || tp.Kind[int(baseIdx)] != KindRecord || tp.Count[int(baseIdx)] == uint32(0) {
+			continue
+		}
+		let start = int(tp.Aux[int(baseIdx)])
+		let mut names = []string{}
+		let mut fts = []uint32{}
+		for j in 0..int(tp.Count[int(baseIdx)]) {
+			names = names.Append(tp.FieldName[start+j])
+			fts = fts.Append(substGenericRuntimeType(tp, tp.FieldType[start+j], args))
+		}
+		SetRecordFields(tp, t, names, fts)
+	}
+}
+
+func registerDepTypes(prog mut Program, pkgIdx uint32, pkgPath string, s store.Store, k expr.Pkg, pkgMap Map[string, uint32]) {
+	let mut ctx = TypeImportCtx{
+		PkgIdx:  pkgIdx,
+		PkgPath: pkgPath,
+		S:       s,
+		K:       k,
+		Visited: Map[string, uint32]{},
+		PkgMap:  pkgMap,
+	}
+	registerPreludeOptionTypes(prog, ctx)
+	registerDepTypeNames(prog, pkgIdx, k)
+	// An alias's key names its target's entry (registerDepTypeNames): its
+	// stub's spec fills nothing.
+	let mut aliased = Map[string, bool]{}
+	for r in types.Reexports(k.Parsed) {
+		aliased[r.Name] = true
+	}
 	for r in k.Recs {
 		let key = LookupDeclKey(pkgIdx, r.Name, []uint32{})
 		let mut rt = LookupTypeByKey(prog.Types, key)
@@ -1321,7 +1775,7 @@ func registerDepTypes(prog mut Program, pkgIdx uint32, pkgPath string, s store.S
 			let td = syntax.TypeDeclOf(p.Tree, dc)
 			let tname = syntax.TokText(p, syntax.TokStartingAt(p, syntax.NodePos(p, td.Name)))
 			let tid = LookupTypeByKey(prog.Types, LookupDeclKey(pkgIdx, tname, []uint32{}))
-			if tid == TypeVoid {
+			if tid == TypeVoid || aliased.Get(tname) != option.None {
 				continue
 			}
 			match dense.Unpack(td.Spec) {

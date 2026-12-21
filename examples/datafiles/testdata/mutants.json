@@ -1,0 +1,113 @@
+{
+  "about": "Mutants of the datafiles example, each killed by a law beside the code it changes. The cases (examples:datafiles) kill the mutants that change what the program prints; these rows are the ones the cases do not see.",
+  "mutants": [
+    {
+      "name": "datafiles-owner-of-no-row-is-empty",
+      "origin": "wf10 DATAFILES-EXAMPLE-IMPORTS-EVERY-FORMAT",
+      "file": "examples/datafiles/fleet/placement.ergo",
+      "decl": "Owner",
+      "from": "\t\"nobody\"\n",
+      "to": "\t\"\"\n",
+      "rule": "A zone no row of owners.tsv names is owned by nobody, said so; every host of the file has an owner, so only the law sees it.",
+      "killers": [
+        "examples/datafiles/fleet:law:OwnerFindsTheZone"
+      ]
+    },
+    {
+      "name": "datafiles-weight-of-text-is-one",
+      "origin": "wf10 DATAFILES-EXAMPLE-IMPORTS-EVERY-FORMAT",
+      "file": "examples/datafiles/fleet/placement.ergo",
+      "decl": "Weight",
+      "from": "\t\treturn 0\n",
+      "to": "\t\treturn 1\n",
+      "rule": "A CSV weight that is not a number is weight 0, no traffic; every weight of hosts.csv is a number, so only the law sees it.",
+      "killers": [
+        "examples/datafiles/fleet:law:WeightReadsTheNumber"
+      ]
+    },
+    {
+      "name": "datafiles-place-first-line-from-one",
+      "origin": "wf10 DATAFILES-EXAMPLE-IMPORTS-EVERY-FORMAT",
+      "file": "examples/datafiles/cmd/datafiles/main.ergo",
+      "decl": "Place",
+      "from": "\tlet mut start = 0\n",
+      "to": "\tlet mut start = 1\n",
+      "rule": "A byte of the first line is at its column counting from 1; every case's Error is past line 1, so only the law sees an off-by-one there.",
+      "killers": [
+        "examples/datafiles/cmd/datafiles:law:PlaceCountsLinesAndBytes"
+      ]
+    },
+    {
+      "name": "datafiles-capped-floor-is-zero",
+      "origin": "wf10 DATAFILES-EXAMPLE-IMPORTS-EVERY-FORMAT r2",
+      "file": "examples/datafiles/deploy/rollout.ergo",
+      "decl": "Capped",
+      "from": "\tif want < 1 { 1 } else { want }\n",
+      "to": "\tif want < 1 { 0 } else { want }\n",
+      "rule": "A stage runs at least one replica; every stage of stages.yaml asks for one or more, so only the law sees a floor of 0.",
+      "killers": [
+        "examples/datafiles/deploy:law:CappedStaysInRange"
+      ]
+    },
+    {
+      "name": "datafiles-title-of-no-heading-is-untitled",
+      "origin": "wf10 DATAFILES-EXAMPLE-IMPORTS-EVERY-FORMAT r2",
+      "file": "examples/datafiles/notes/release.ergo",
+      "decl": "Title",
+      "from": "\t\t}\n\t}\n\t\"\"\n",
+      "to": "\t\t}\n\t}\n\t\"untitled\"\n",
+      "rule": "A body with no heading has no title; release.md has one, so only the law sees what a body without one gives.",
+      "killers": [
+        "examples/datafiles/notes:law:TitleReadsTheFirstHeading"
+      ]
+    },
+    {
+      "name": "datafiles-down-after-pins-the-interval",
+      "origin": "wf10 DATAFILES-EXAMPLE-IMPORTS-EVERY-FORMAT r2",
+      "file": "examples/datafiles/deploy/health.ergo",
+      "decl": "DownAfter",
+      "from": "\t(p.Misses - 1) * p.EveryS\n",
+      "to": "\t(p.Misses - 1) * 5\n",
+      "rule": "The time misses take to fail a stage scales with the probe's interval; health.jsonc's interval is 5, so only the law sees a pinned one.",
+      "killers": [
+        "examples/datafiles/deploy:law:DownAfterCountsTheGaps"
+      ]
+    },
+    {
+      "name": "datafiles-waits-ignore-the-ceiling",
+      "origin": "wf10 DATAFILES-EXAMPLE-IMPORTS-EVERY-FORMAT r2",
+      "file": "examples/datafiles/deploy/backoff.ergo",
+      "decl": "Waits",
+      "from": "\t\t\tif w > c.Value { c.Value } else { w }\n",
+      "to": "\t\t\tif w < c.Value { c.Value } else { w }\n",
+      "rule": "A wait is held under the backoff's ceiling; backoff.json5's ceiling is Infinity, so only the law sees a finite one.",
+      "killers": [
+        "examples/datafiles/deploy:law:WaitsGrowUnderTheCeiling"
+      ]
+    },
+    {
+      "name": "datafiles-step-timeout-wraps-at-1000",
+      "origin": "wf10 DATAFILES-EXAMPLE-IMPORTS-EVERY-FORMAT r3",
+      "file": "examples/datafiles/deploy/step.ergo",
+      "decl": "StepOf",
+      "from": "\t\tCommand{Run: o.Run, TimeoutS: o.Timeout}\n",
+      "to": "\t\tCommand{Run: o.Run, TimeoutS: o.Timeout % 1000}\n",
+      "rule": "A command step keeps its timeout as the file writes it; pipeline.yaml's timeouts (120, 30) are under 1000, so the show case agrees with a timeout that wraps, and only the law's drawn timeouts see it.",
+      "killers": [
+        "examples/datafiles/deploy:law:StepOfKeepsWhatTheFileSays"
+      ]
+    },
+    {
+      "name": "datafiles-budget-drops-odd-seconds",
+      "origin": "wf10 DATAFILES-EXAMPLE-IMPORTS-EVERY-FORMAT r3",
+      "file": "examples/datafiles/deploy/step.ergo",
+      "decl": "Budget",
+      "from": "\t\t\ttotal = total + c.TimeoutS\n",
+      "to": "\t\t\ttotal = total/2*2 + c.TimeoutS\n",
+      "rule": "The budget is the sum of the timeouts; pipeline.yaml's running sums (120, 150) are even, so the show case agrees with a sum that drops an odd second before each step, and only the law's drawn timeouts see it.",
+      "killers": [
+        "examples/datafiles/deploy:law:BudgetAddsUp"
+      ]
+    }
+  ]
+}

@@ -1,0 +1,102 @@
+// A law case's test folder (rows.md, Test's ambient 4 and 5): every host
+// operation of a case that runs in one is confined to it. A path out of
+// the folder (by .., by an absolute path elsewhere, through a link below
+// it) is the operation's Denied (EACCES, in its own layout), and nothing
+// is read, written or run there; a path in it is performed as the
+// absolute path the folder confines it to, a relative one under the
+// folder. The rule is confineHost, the interpreter's answer to std fs's
+// ergo_fs_confine and ergo_fs_confine_last (runtime/v1's FSConfine and
+// FSConfineLast), which the folder's own providers (fs.NewTestHost) ask
+// before each operation: one rule, asked again by the host itself, so an
+// operation that never asked it (a generated provider, an extern called
+// bare) is held to it too.
+
+import exec
+import fs
+import io
+import option
+import os
+import rand
+import time
+
+// testfolderRefusedOp is the answer's name of an operation a run in a test
+// folder refuses: its Str is the refusal, and the run ends with it there
+// (callHostIn, driveHost: a refusal, never a verdict).
+let testfolderRefusedOp = "nb2_testfolder_refused"
+
+// testfolderExecRefusal is the refusal of a command in a test folder: on
+// the Go route it runs in the folder's sandbox (rows.md, Test's ambient
+// 5), which this route does not have, and a command never runs
+// unconfined.
+let testfolderExecRefusal = "exec in a test folder needs the folder sandbox, which the native route does not have yet"
+
+// testfolderVerdict is the folder's answer to one host operation: the
+// answer itself (Denied, or the refusal of a command), or the arguments
+// to perform it on.
+type testfolderVerdict = testfolderAnswered{Answer HostOp} | testfolderPaths{Args []V}
+
+// testfolderArg is a path argument of a host operation: its index, and
+// whether the operation acts on a link at its last element itself
+// (confineHost's last) rather than following it.
+type testfolderArg { at int, last bool }
+
+// CallHostIn is CallHost of a law case that runs in the test folder
+// folder, an absolute folder the runner made for the case: every host
+// operation of the run is confined to it (testfolderGate). folder "" is
+// CallHost.
+func CallHostIn(m mut Machine, fi int, args []V, inits bool, cores int, folder string, h option.Option[fs.Host], open func(string, func(fs.HostRoot)) fails fs.NotFound | fs.Denied | fs.Failed) Result needs fs.Files | fs.Writes | fs.Scans | fs.Entries | fs.Owns | fs.Pages | io.Stderr | os.Process | os.Self | time.Clock | rand.Random | rand.Secure | exec.Runner {
+	callHostIn(m, fi, args, inits, cores, folder, h, open)
+}
+
+// testfolderGate is the test folder folder's answer to the host operation
+// op of args (at its tape text) in a run whose working directory is cwd.
+// With no folder it performs args as they are.
+func testfolderGate(folder string, op string, args []V, at string, cwd string) testfolderVerdict needs fs.Entries {
+	if folder == "" {
+		return testfolderPaths{Args: args}
+	}
+	if op == "ergo_exec_run" || op == "ergo_exec_run_in" {
+		return testfolderAnswered{Answer: HostOp{Op: testfolderRefusedOp, Args: at, Ints: []int{}, Str: testfolderExecRefusal, Strs: []string{}}}
+	}
+	let mut out = args
+	for a in testfolderPathArgs(op) {
+		let path = args[a.at].S
+		let (p, ok) = confineHost(folder, path, a.last, cwd)
+		if !ok {
+			return testfolderAnswered{Answer: fsFailedHost(op, at, 13)}
+		}
+		out[a.at] = V{..args[a.at], S: p}
+	}
+	testfolderPaths{Args: out}
+}
+
+// testfolderHolds is whether path lies in the test folder folder (any
+// path when there is none).
+func testfolderHolds(folder string, path string, last bool, cwd string) bool needs fs.Entries {
+	if folder == "" {
+		return true
+	}
+	let (_, ok) = confineHost(folder, path, last, cwd)
+	ok
+}
+
+// testfolderPathArgs is the path arguments of the host operation op: a
+// symbolic link's target is no path it reaches, and a HostRoot's
+// operations are confined by the root they are opened in (driveHost asks
+// testfolderHolds of each opening).
+func testfolderPathArgs(op string) []testfolderArg {
+	match op {
+	case "ergo_fs_read_file" | "ergo_fs_read_dir" | "ergo_fs_stat" | "ergo_fs_write_file" | "ergo_fs_chmod" | "ergo_fs_open_bounded" | "ergo_fs_dir_page" | "ergo_fs_lock" | "ergo_fs_ownership" | "ergo_fs_resolve" | "ergo_fs_confine" | "ergo_fs_confine_last" | "ergo_net_open_file":
+		[]testfolderArg{testfolderArg{at: 0, last: false}}
+	case "ergo_fs_lstat" | "ergo_fs_lstat_entry" | "ergo_fs_readlink" | "ergo_fs_remove" | "ergo_fs_mkdir":
+		[]testfolderArg{testfolderArg{at: 0, last: true}}
+	case "ergo_fs_rename" | "ergo_fs_exchange" | "ergo_fs_link":
+		[]testfolderArg{testfolderArg{at: 0, last: true}, testfolderArg{at: 1, last: true}}
+	case "ergo_fs_clone":
+		[]testfolderArg{testfolderArg{at: 0, last: false}, testfolderArg{at: 1, last: true}}
+	case "ergo_fs_symlink":
+		[]testfolderArg{testfolderArg{at: 1, last: true}}
+	case _:
+		[]testfolderArg{}
+	}
+}

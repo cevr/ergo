@@ -1,0 +1,4 @@
+host,zone,weight
+edge-1,eu-west-1a,3
+edge-2,eu-west-1b,3
+"edge-3, spare",eu-west-1c,1

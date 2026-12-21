@@ -1,0 +1,13 @@
+type E {}
+
+func f(n int) int fails E {
+	if n < 0 {
+		return E
+	}
+	n
+}
+
+let x = f(1) catch {
+case E:
+	0
+}

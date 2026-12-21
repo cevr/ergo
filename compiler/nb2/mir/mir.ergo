@@ -1107,7 +1107,37 @@ func layoutKey(t Table, i int, seen []int) string {
 	if k == KBool {
 		return "b\(ty.Size)"
 	}
+	if k == KRef {
+		return "&" + layoutKey(t, ty.Elem, next)
+	}
 	ty.Key
+}
+
+// RefsKeyByTheirPointeesLayout: a ref's layout key is its pointee's layout
+// behind an address, so the refs to two records of one layout (a generic's
+// by-place twin shared by layout takes either) have one key, and the refs
+// to records of two layouts (a field more) do not. A record that reaches
+// itself through a ref ends by the depth rule and shares a key with its
+// twin of another name.
+law RefsKeyByTheirPointeesLayout(seed int) {
+	let mut t = NewTable()
+	let pool = []int{Int(&t, 1, true), Int(&t, 2, false), TInt, TString, SliceOf(&t, TInt)}
+	let mut s = lcg(seed)
+	let mut parts = []int{Int(&t, 4, true)}
+	for _ in 0..(s % 3) {
+		s = lcg(s)
+		parts = parts.Append(pool[s%pool.Len()])
+	}
+	let ra = RefOf(&t, recordOf(&t, "A", parts))
+	let rb = RefOf(&t, recordOf(&t, "B", parts))
+	let rw = RefOf(&t, recordOf(&t, "W", parts.Append(TInt)))
+	let na = Reserve(&t, "p.NodeA")
+	let rna = RefOf(&t, na)
+	Fill(&t, na, Type{..scalar(KRecord, "NodeA", 0, 1), Fields: []Field{Field{Name: "v", T: TInt, Off: 0}, Field{Name: "next", T: rna, Off: 0}}})
+	let nb = Reserve(&t, "p.NodeB")
+	let rnb = RefOf(&t, nb)
+	Fill(&t, nb, Type{..scalar(KRecord, "NodeB", 0, 1), Fields: []Field{Field{Name: "w", T: TInt, Off: 0}, Field{Name: "next", T: rnb, Off: 0}}})
+	LayoutKey(t, ra) == LayoutKey(t, rb) && LayoutKey(t, ra) != LayoutKey(t, rw) && LayoutKey(t, na) == LayoutKey(t, nb) && LayoutKey(t, rna) == LayoutKey(t, rnb)
 }
 
 // LayoutKeysSeparateSignAndBool: a signed integer, an unsigned one of the

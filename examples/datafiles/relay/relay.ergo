@@ -1,0 +1,72 @@
+// Package relay is the relay's settings, read from testdata/config.json at
+// check time: the file is a package of typed declarations (std datafile),
+// so a key the code reads that the file lacks, or a value of another kind,
+// is a check error, not a failure at run time.
+
+import ../testdata/config.json
+
+// Upstream is where a route sends its requests: a named service, or none
+// when the file sets the route's upstream to null.
+type Upstream = Named{Name string} | Dropped{}
+
+// Route is one route of the file, its upstream and timeout read.
+type Route { Path string, Upstream Upstream, Weight float64, Timeout Option[int] }
+
+// Retry is the retry policy: "fixed" and a count, or none.
+type Retry = Fixed{Times int} | Never{}
+
+// Name is the relay's name.
+func Name() string { config.Value.Name }
+
+// Address is where the relay listens, host:port.
+func Address() string { "\(config.Value.Listen.Host):\(config.Value.Listen.Port)" }
+
+// Routes is the file's routes, in file order.
+func Routes() []Route {
+	let mut out = []Route{}
+	for r in config.Value.Routes {
+		let up = match r.Upstream {
+		case Some as s:
+			Named{s.Value}
+		case None:
+			Dropped
+		}
+		out = out.Append(Route{Path: r.Path, Upstream: up, Weight: r.Weight, Timeout: r.TimeoutMs})
+	}
+	out
+}
+
+// RoutesKeepTheFile: every route of the file is a route, in its order,
+// and the one whose upstream is null is dropped.
+test RoutesKeepTheFile {
+	let rs = Routes()
+	assert rs.Len() == config.Value.Routes.Len() && rs[0].Path == "/" && rs[2].Upstream == Dropped
+}
+
+// RetryOf is the policy items spell: a word and a count, of either kind
+// in the file's list, so each element is the union the mapper generated.
+func RetryOf(items []config.ConfigRetryItem) Retry {
+	let mut word = ""
+	let mut times = 0
+	for item in items {
+		match item {
+		case config.ConfigRetryItemText as t:
+			word = t.Value
+		case config.ConfigRetryItemInt as n:
+			times = n.Value
+		}
+	}
+	if word == "fixed" && times > 0 { Fixed{times} } else { Never }
+}
+
+// RetryReadsTheWordAndTheCount: "fixed" with a positive count is Fixed,
+// in either order; anything else is Never.
+law RetryReadsTheWordAndTheCount(n int) {
+	let word = config.ConfigRetryItemText{Value: "fixed"}
+	let count = config.ConfigRetryItemInt{Value: n}
+	let want = if n > 0 { Fixed{n} } else { Never }
+	RetryOf([]config.ConfigRetryItem{word, count}) == want && RetryOf([]config.ConfigRetryItem{count, word}) == want
+}
+
+// Policy is the file's retry policy.
+func Policy() Retry { RetryOf(config.Value.Retry) }

@@ -316,7 +316,13 @@ let sliceDomain = Span{Lo: At{Neg: false, Mag: 0}, Hi: At{Neg: false, Mag: 92233
 // where outside the fragment, an unsatisfiable one, a base no refinement
 // takes, type parameters, a base refined already), and the diagnostics
 // deciding it gave.
-type Refined { File int, Name dense.ID[syntax.Node], R option.Option[Refinement], Diags []diag.Diag }
+//
+// Pattern is the where's pattern, matches(it, `…`), compiled once when the
+// where is decided: a value of the type is one whose length R holds and
+// that the pattern admits (Admits). It is the automaton every reader of
+// the refinement takes (the checker's constants, the lowering's rune loop,
+// the evaluator's draws).
+type Refined { File int, Name dense.ID[syntax.Node], R option.Option[Refinement], Pattern option.Option[Pattern], Diags []diag.Diag }
 
 // Refinements is the refined type declarations of the package k, in file
 // and source order, each with its refinement.
@@ -339,13 +345,13 @@ func Refinements(s mut store.Store, k expr.Pkg) []Refined {
 			case option.Some{Value: where}:
 				let name = types.NameText(p, td.Name)
 				let w = whereOf{k: k, f: f, where: where, subject: "it", what: name, done: done}
-				let (r, ds) = refinementOf(s, w, td)
+				let (r, pat, ds) = refinementOf(s, w, td)
 				match r {
 				case option.Some:
 					done = done.Append(name)
 				case option.None:
 				}
-				out = out.Append(Refined{File: f, Name: td.Name, R: r, Diags: ds})
+				out = out.Append(Refined{File: f, Name: td.Name, R: r, Pattern: pat, Diags: ds})
 			case option.None:
 			}
 		}
@@ -370,12 +376,12 @@ func at(w whereOf, x dense.ID[syntax.Node], message string) diag.Diag {
 // The code of the diagnostics this package reports (internal/stage0/check/codes.go).
 let CodeType = "S108"
 
-func refuse(w whereOf, message string) (option.Option[Refinement], []diag.Diag) {
-	(option.None, []diag.Diag{at(w, w.where, message)})
+func refuse(w whereOf, message string) (option.Option[Refinement], option.Option[Pattern], []diag.Diag) {
+	(option.None, option.None, []diag.Diag{at(w, w.where, message)})
 }
 
 // refinementOf decides the where of the refined type declaration td.
-func refinementOf(s mut store.Store, w whereOf, td syntax.TypeDecl) (option.Option[Refinement], []diag.Diag) {
+func refinementOf(s mut store.Store, w whereOf, td syntax.TypeDecl) (option.Option[Refinement], option.Option[Pattern], []diag.Diag) {
 	match dense.Unpack(td.TypeParams) {
 	case option.Some:
 		return refuse(w, "a refined type has no type parameters: refine an instance, type N Box[int] where … (types.md, Refinements 3)")
@@ -385,7 +391,7 @@ func refinementOf(s mut store.Store, w whereOf, td syntax.TypeDecl) (option.Opti
 	case option.Some{Value: sp}:
 		sp
 	case option.None:
-		return (option.None, []diag.Diag{})
+		return (option.None, option.None, []diag.Diag{})
 	}
 	let p = w.k.Parsed[w.f]
 	let kd = syntax.KindOf(p.Tree, base)
@@ -396,8 +402,9 @@ func refinementOf(s mut store.Store, w whereOf, td syntax.TypeDecl) (option.Opti
 	decide(s, w, types.Resolve(s, env, base))
 }
 
-// decide decides w's where over the type t of its subject.
-func decide(s mut store.Store, w whereOf, t dense.ID[store.TKey]) (option.Option[Refinement], []diag.Diag) {
+// decide decides w's where over the type t of its subject: its
+// refinement and its pattern, compiled once here.
+func decide(s mut store.Store, w whereOf, t dense.ID[store.TKey]) (option.Option[Refinement], option.Option[Pattern], []diag.Diag) {
 	let p = w.k.Parsed[w.f]
 	// A message names the package's own types unqualified, as the Go
 	// checker's do.
@@ -406,7 +413,7 @@ func decide(s mut store.Store, w whereOf, t dense.ID[store.TKey]) (option.Option
 	case Dom as d:
 		(d.Span, d.Len)
 	case Invalid:
-		return (option.None, []diag.Diag{})
+		return (option.None, option.None, []diag.Diag{})
 	case NoDomain:
 		return refuse(w, "a where refines an integer type (it) or a string or slice (len(it)); \(w.what) is over \(shown) (types.md, Refinements 3)")
 	}
@@ -414,20 +421,21 @@ func decide(s mut store.Store, w whereOf, t dense.ID[store.TKey]) (option.Option
 		return refuse(w, "\(shown) is refined already; write one where that holds both predicates (types.md, Refinements 3)")
 	}
 	let r = refiner{p: p, subject: w.subject, isLen: isLen, dom: dom, allowed: allowedPattern(p, w.where)}
-	match patternDiags(w, r, *s, t, shown) {
+	let (bad, pat) = patternDiags(w, r, *s, t, shown)
+	match bad {
 	case option.Some{Value: g}:
-		return (option.None, []diag.Diag{g})
+		return (option.None, option.None, []diag.Diag{g})
 	case option.None:
 	}
 	match set(r, w.where) {
 	case Holds as h:
-		if h.Spans.Len() == 0 {
+		if h.Spans.Len() == 0 || !patternAllows(pat, h.Spans) {
 			refuse(w, "no value of \(shown) satisfies this where (types.md, Refinements 2)")
 		} else {
-			(option.Some{Value: Refinement{Len: isLen, Spans: h.Spans}}, []diag.Diag{})
+			(option.Some{Value: Refinement{Len: isLen, Spans: h.Spans}}, pat, []diag.Diag{})
 		}
 	case Outside as o:
-		(option.None, []diag.Diag{at(w, o.At, o.Message)})
+		(option.None, option.None, []diag.Diag{at(w, o.At, o.Message)})
 	}
 }
 
@@ -560,39 +568,52 @@ func refinedBefore(s store.Store, done []string, t dense.ID[store.TKey]) bool {
 }
 
 // patternDiags is the first diagnostic of the where's pattern conjuncts:
-// a second one, one on a base that is no string, or one not of the shape
-// matches(it, `…`) (the Go checker's pattern and compileWherePattern;
-// the pattern's own syntax is checked when patterns are compiled here).
-func patternDiags(w whereOf, r refiner, s store.Store, t dense.ID[store.TKey], shown string) option.Option[diag.Diag] {
+// a second one, one on a base that is no string, one not of the shape
+// matches(it, `…`), or a pattern outside the grammar at its offset in
+// the literal (the Go checker's pattern and compileWherePattern), else
+// the where's pattern compiled (CompilePattern), if it has one.
+func patternDiags(w whereOf, r refiner, s store.Store, t dense.ID[store.TKey], shown string) (option.Option[diag.Diag], option.Option[Pattern]) {
 	let p = r.p
 	let mut seen = false
+	let mut found option.Option[Pattern] = option.None
 	for x in conjuncts(p, w.where) {
 		if !isMatchesCall(p, x) {
 			continue
 		}
 		if seen {
-			return option.Some{Value: at(w, x, "a where takes one pattern; join the two in one (types.md, Refinements 11)")}
+			return (option.Some{Value: at(w, x, "a where takes one pattern; join the two in one (types.md, Refinements 11)")}, option.None)
 		}
 		seen = true
 		if !(store.KindOfType(s, t) == store.KBasic && store.ArgOf(s, t) == 2) {
-			return option.Some{Value: at(w, x, "a pattern refines a string; \(shown) is not one (types.md, Refinements 11)")}
+			return (option.Some{Value: at(w, x, "a pattern refines a string; \(shown) is not one (types.md, Refinements 11)")}, option.None)
 		}
 		let shape = "a pattern is matches(\(w.subject), `…`): the subject and a string literal (types.md, Refinements 11)"
 		let c = syntax.CallExprOf(p.Tree, x)
 		if syntax.Len(c.Args) != 2 || isSome(c.Trailing) {
-			return option.Some{Value: at(w, x, shape)}
+			return (option.Some{Value: at(w, x, shape)}, option.None)
 		}
 		let a0 = syntax.Item(p.Tree, c.Args, 0)
 		if !identIs(p, syntax.Unparen(p, a0), w.subject) {
-			return option.Some{Value: at(w, a0, shape)}
+			return (option.Some{Value: at(w, a0, shape)}, option.None)
 		}
 		let a1 = syntax.Item(p.Tree, c.Args, 1)
 		let lit = syntax.Unparen(p, a1)
 		if syntax.KindOf(p.Tree, lit) != syntax.KBasicLit || syntax.TokKind(p, syntax.BasicLitOf(p.Tree, lit).Tok) != syntax.String {
-			return option.Some{Value: at(w, a1, shape)}
+			return (option.Some{Value: at(w, a1, shape)}, option.None)
+		}
+		let raw = syntax.TokText(p, syntax.BasicLitOf(p.Tree, lit).Tok)
+		let src = strconv.Unquote(raw) catch { case strconv.Malformed: return (option.Some{Value: at(w, lit, shape)}, option.None) }
+		match CompilePattern(src) {
+		case PatternBuilt as built:
+			found = option.Some{Value: built.Pattern}
+		case PatternRefused as rf:
+			// At the refused byte of the pattern, in the literal as written.
+			let from = syntax.NodePos(p, lit) + patternLiteralPos(raw, rf.Offset)
+			let to = if from+1 > syntax.NodeEnd(p, lit) { from } else { from + 1 }
+			return (option.Some{Value: diag.Diag{File: w.f, Offset: from, Length: to - from, Code: CodeType, Message: "\(rf.Message) (types.md, Refinements 11)"}}, option.None)
 		}
 	}
-	option.None
+	(option.None, found)
 }
 
 // PatternSubjectShapeChecked: a pattern's first argument is the subject
@@ -724,7 +745,7 @@ func ParamWheres(s mut store.Store, k expr.Pkg, done []string) []diag.Diag {
 								// 15; the Go checker's relationalWhere).
 								continue
 							}
-							let (_, ds) = decide(s, whereOf{k: k, f: f, where: wh, subject: name, what: name, done: done}, ty)
+							let (_, _, ds) = decide(s, whereOf{k: k, f: f, where: wh, subject: name, what: name, done: done}, ty)
 							for g in ds {
 								out = out.Append(g)
 							}
@@ -882,6 +903,26 @@ func names(p syntax.Parsed, x dense.ID[syntax.Node], among []string) bool {
 		}
 	}
 	false
+}
+
+// LawParamWhere is the refinement decide gives the where wh on the law
+// parameter name, of type t, in file f of k (done names the package's
+// refined types, as Diags gives them to ParamWheres): the set a case
+// draws the parameter from (the Go checker's Law.Where). None where it
+// gives none: a where it refuses. An admission (a where over earlier
+// parameters) is no refinement; the caller does not ask for one.
+func LawParamWhere(s mut store.Store, k expr.Pkg, f int, wh dense.ID[syntax.Node], name string, t dense.ID[store.TKey], done []string) option.Option[Refinement] {
+	let (r, _, _) = decide(s, whereOf{k: k, f: f, where: wh, subject: name, what: name, done: done}, t)
+	r
+}
+
+// LawParamPattern is the pattern decide compiles for the where wh on the
+// law parameter name, as LawParamWhere gives its refinement: the
+// automaton a case draws the parameter along (None for a where with no
+// pattern, or one decide refuses).
+func LawParamPattern(s mut store.Store, k expr.Pkg, f int, wh dense.ID[syntax.Node], name string, t dense.ID[store.TKey], done []string) option.Option[Pattern] {
+	let (_, pat, _) = decide(s, whereOf{k: k, f: f, where: wh, subject: name, what: name, done: done}, t)
+	pat
 }
 
 // Diags is the refinement diagnostics of the package k.

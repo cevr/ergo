@@ -14,14 +14,11 @@ import strings
 // PopBefore and NewDeadline cannot be Ergo row bodies (a body needing
 // time.Scheduler is refused by tokenCaps, fromcheck externs), so they
 // lower here as tasks' Go does (tasks.ergo), over the queue's and
-// timeline's runtime symbols. One task runs where it is started: a body
-// runs inline to completion, so After gives its value or failure (the
-// Go route's race outcome for every body that does not park; a body
-// that would park is the runtime's would-park defect, as a queue Pop
-// on an open, empty queue is). PopWithin and PopBefore take a value
-// that is there, fail Closed on a closed, empty queue and Expired on a
-// fired deadline (a d of zero or less for PopWithin), in Go's order,
-// and otherwise Pop, whose park is that same defect. A Deadline is a
+// timeline's runtime symbols. After runs its body as a task that an
+// alarm stops at its deadline, as Go's After does (timeoutAfterTask);
+// a body failing with more than one type still runs inline. PopWithin and PopBefore wait as Go's
+// do (timeoutPop): a value, then Closed, then Expired at the deadline's
+// fire, which wakes the wait (ergo_deadline_pop). A Deadline is a
 // runtime handle (the deadline t row); NewDeadline reads the bound
 // Scheduler's AlarmClock and its cell does the rest in C
 // (ergo_timeline.c). std/task's StopAfter lowers here too: it reads the
@@ -105,9 +102,17 @@ func timeoutFunc(pb mut Pb, pkg int, file int, decl dense.ID[syntax.Node], name 
 			}
 		}
 		let b = try unbundled(pb, &fb, decl, 1, rCaps)
-		let d = newLocal(&fb, result)
-		try fallibleCall(pb, &fb, decl, mir.Ins{..ins(mir.OCallClo, d, b, -1, -1), Xs: []int{}}, pb.tab.Types[fb.locals[1]].Variants, 0)
-		emit(&fb, ins(mir.ORet, -1, if result == mir.TUnit { -1 } else { d }, -1, -1))
+		let bodyFails = pb.tab.Types[fb.locals[1]].Variants
+		if bodyFails.Len() > 1 {
+			// A body failing with more than one type runs inline, as
+			// before: a task carries one failure type (failOf), so such
+			// a body that parks is not stopped at its deadline.
+			let d = newLocal(&fb, result)
+			try fallibleCall(pb, &fb, decl, mir.Ins{..ins(mir.OCallClo, d, b, -1, -1), Xs: []int{}}, bodyFails, 0)
+			emit(&fb, ins(mir.ORet, -1, if result == mir.TUnit { -1 } else { d }, -1, -1))
+		} else {
+			try timeoutAfterTask(pb, &fb, pkg, capsRow, b, bodyFails, result, failset)
+		}
 	} else if target == taskV1+"NewDeadline" {
 		let tok = try schedAlarms(pb, &fb, pkg, capsRow, "NewDeadline")
 		let d = newLocal(&fb, result)
@@ -121,7 +126,7 @@ func timeoutFunc(pb mut Pb, pkg int, file int, decl dense.ID[syntax.Node], name 
 		emit(&fb, mir.Ins{..ins(mir.OExt, a, -1, -1, -1), Xs: []int{tok, 0, 1}, S: "ergo_task_alarm_arm"})
 		emit(&fb, ins(mir.ORet, -1, a, -1, -1))
 	} else if target == taskV1+"PopWithin" || target == taskV1+"PopBefore" {
-		try timeoutPop(pb, &fb, decl, target == taskV1+"PopWithin", ps, result, failset)
+		try timeoutPop(pb, &fb, pkg, capsRow, decl, target == taskV1+"PopWithin", ps, result, failset)
 	} else {
 		fail refuse("timeout: \(target) has no lowering here")
 	}
@@ -130,6 +135,60 @@ func timeoutFunc(pb mut Pb, pkg int, file int, decl dense.ID[syntax.Node], name 
 		muts = muts.Append(false)
 	}
 	mir.Func{..mir.NewFunc(name, fb.params, fb.locals, result, failset, fb.code, fb.labels), MutArgs: muts, Pos: fb.pos}
+}
+
+// timeoutAfterTask emits After(d) { body } in fb (params: d, the body;
+// b the body as the runtime calls it, failing with bodyFails, one type
+// or none) as Go's runtime/v1 After does: the body runs as a task
+// (ergo_task_spawn) that an alarm of the bound Scheduler's AlarmClock
+// stops once d has passed (ergo_task_alarm_arm, StopAfter's alarm, which
+// acts after every other event of its instant, as After's AfterSettled
+// deadline does). After joins the task and cancels the alarm on every
+// way out; then it gives the body's value or its failure, Expired when
+// the alarm stopped the body before it ended, and else the body's defect
+// (ergo_task_exit raises it where the runtime records one).
+func timeoutAfterTask(pb mut Pb, fb mut Fb, pkg int, capsRow dense.ID[store.TKey], b int, bodyFails []int, result int, failset []int) fails Refused {
+	let expiredT = timeoutFailOf(pb, failset, "Expired")
+	if expiredT < 0 {
+		fail refuse("timeout: an After row without Expired")
+	}
+	let ef = if bodyFails.Len() == 1 { bodyFails[0] } else { -1 }
+	let at = try pkgIndex(pb, "task")
+	let alarmT = match try handleTypeOf(pb, at, "Alarm", []int{}) {
+	case option.Some as t:
+		t.Value
+	case option.None:
+		fail refuse("timeout: std/task has no Alarm handle type")
+	}
+	let tok = try schedAlarms(pb, fb, pkg, capsRow, "After")
+	let dt = descOf(fb, result)
+	let de = descOf(fb, ef)
+	let th = newLocal(fb, taskType(pb, result, rowArg(pb, bodyFails)))
+	emit(fb, mir.Ins{..ins(mir.OExt, th, -1, -1, -1), Xs: []int{b, dt, de}, S: "ergo_task_spawn"})
+	let al = newLocal(fb, alarmT)
+	emit(fb, mir.Ins{..ins(mir.OExt, al, -1, -1, -1), Xs: []int{tok, th, 0}, S: "ergo_task_alarm_arm"})
+	joinOf(fb, false, th)
+	let armed = newLocal(fb, mir.TBool)
+	emit(fb, mir.Ins{..ins(mir.OExt, armed, -1, -1, -1), Xs: []int{al}, S: "ergo_task_alarm_cancel"})
+	let (st, r) = statusPair(pb, fb, ef, "ergo_task_exit_contained", []int{th})
+	let notVal = newLabel(fb)
+	statusIs(fb, st, 0, notVal)
+	let v = newLocal(fb, result)
+	emit(fb, mir.Ins{..ins(mir.OExt, v, -1, -1, -1), Xs: []int{th}, S: "ergo_task_value"})
+	emit(fb, ins(mir.ORet, -1, if result == mir.TUnit { -1 } else { v }, -1, -1))
+	label(fb, notVal)
+	if ef >= 0 {
+		let notFail = newLabel(fb)
+		statusIs(fb, st, 1, notFail)
+		emit(fb, ins(mir.OFail, -1, payloadOf(fb, r, ef), timeoutFailIndex(failset, ef), -1))
+		label(fb, notFail)
+	}
+	let notStop = newLabel(fb)
+	statusIs(fb, st, 3, notStop)
+	failWith(fb, expiredT, timeoutFailIndex(failset, expiredT))
+	label(fb, notStop)
+	let _ = statusPair(pb, fb, ef, "ergo_task_exit", []int{th})
+	emit(fb, ins(mir.ODefect, -1, strIndex(pb, "panic: timeout.After: its body died"), -1, -1))
 }
 
 // schedAlarms is a local of fb holding the AlarmClock of the Scheduler
@@ -154,10 +213,14 @@ func schedAlarms(pb mut Pb, fb mut Fb, pkg int, capsRow dense.ID[store.TKey], wh
 }
 
 // timeoutPop emits PopWithin (within) or PopBefore in fb (params: q, d
-// or dl): Poll's value first, then Closed on a closed queue, then (for
-// PopWithin) Expired at d of zero or less, (for PopBefore) Expired on
-// the deadline's taken fire, else Pop.
-func timeoutPop(pb mut Pb, fb mut Fb, decl dense.ID[syntax.Node], within bool, ps []int, result int, failset []int) bool fails Refused {
+// or dl), as Go's runtime/v1 deadline.go does: Poll's value first; then,
+// for PopWithin, Closed on a closed queue, Expired at d of zero or less,
+// and else a Deadline of its own (NewDeadline on the bound Scheduler's
+// AlarmClock) armed for d; then ergo_deadline_pop(dl, q), which takes a
+// value, fails Closed, or fails Expired on the deadline's fire, in that
+// order, waiting until one comes. PopWithin stops its deadline before it
+// returns or fails (an interrupted wait leaves it unreachable).
+func timeoutPop(pb mut Pb, fb mut Fb, pkg int, capsRow dense.ID[store.TKey], decl dense.ID[syntax.Node], within bool, ps []int, result int, failset []int) bool fails Refused {
 	let q = 0
 	let qt = ps[0]
 	let e = pb.tab.Types[qt].Elem
@@ -191,14 +254,15 @@ func timeoutPop(pb mut Pb, fb mut Fb, decl dense.ID[syntax.Node], within bool, p
 	if closedT < 0 || expiredT < 0 {
 		fail refuse("timeout: a pop row without Closed and Expired")
 	}
-	// Closed before the fire, as Go's popBefore orders them.
-	let ended = newLocal(fb, mir.TInt)
-	emit(fb, mir.Ins{..ins(mir.OExt, ended, -1, -1, -1), Xs: []int{q}, S: "ergo_qended"})
-	let cont = newLabel(fb)
-	statusIs(fb, ended, 1, cont)
-	failWith(fb, closedT, timeoutFailIndex(failset, closedT))
-	label(fb, cont)
+	let mut dl = 1
 	if within {
+		// Closed before d's check, as Go's PopWithin orders them.
+		let ended = newLocal(fb, mir.TInt)
+		emit(fb, mir.Ins{..ins(mir.OExt, ended, -1, -1, -1), Xs: []int{q}, S: "ergo_qended"})
+		let cont = newLabel(fb)
+		statusIs(fb, ended, 1, cont)
+		failWith(fb, closedT, timeoutFailIndex(failset, closedT))
+		label(fb, cont)
 		let zero = constInt(fb, ps[1], 0)
 		let c = newLocal(fb, mir.TBool)
 		emit(fb, ins(mir.OBin, c, 1, zero, mir.BLe))
@@ -208,19 +272,35 @@ func timeoutPop(pb mut Pb, fb mut Fb, decl dense.ID[syntax.Node], within bool, p
 		label(fb, yes)
 		failWith(fb, expiredT, timeoutFailIndex(failset, expiredT))
 		label(fb, cont2)
-	} else {
-		let fired = newLocal(fb, mir.TInt)
-		emit(fb, mir.Ins{..ins(mir.OExt, fired, -1, -1, -1), Xs: []int{1}, S: "ergo_deadline_take_fired"})
-		let cont2 = newLabel(fb)
-		statusIs(fb, fired, 1, cont2)
-		failWith(fb, expiredT, timeoutFailIndex(failset, expiredT))
-		label(fb, cont2)
+		let tok = try schedAlarms(pb, fb, pkg, capsRow, "PopWithin")
+		let dt = match try handleTypeOf(pb, pkg, "Deadline", []int{}) {
+		case option.Some as t:
+			t.Value
+		case option.None:
+			fail refuse("timeout: std/timeout has no Deadline handle type")
+		}
+		dl = newLocal(fb, dt)
+		emit(fb, mir.Ins{..ins(mir.OExt, dl, -1, -1, -1), Xs: []int{tok}, S: "ergo_deadline_new"})
+		emit(fb, mir.Ins{..ins(mir.OExt, -1, -1, -1, -1), Xs: []int{dl, 1}, S: "ergo_deadline_arm"})
 	}
-	let (_, popRow) = try handleRow(pb, qt, "Pop")
-	let popFi = try statusOp(pb, fb.pos, popRow, qt, 1, e, []int{closedT})
+	let r = newLocal(fb, mir.TupleOf(&pb.tab, []int{mir.TInt, e}))
+	emit(fb, mir.Ins{..ins(mir.OExt, r, -1, -1, -1), Xs: []int{dl, q}, S: "ergo_deadline_pop"})
+	let st = newLocal(fb, mir.TInt)
+	emit(fb, ins(mir.OField, st, r, 0, -1))
+	if within {
+		emit(fb, mir.Ins{..ins(mir.OExt, -1, -1, -1, -1), Xs: []int{dl}, S: "ergo_deadline_stop"})
+	}
+	let notVal = newLabel(fb)
+	statusIs(fb, st, 0, notVal)
 	let pv = newLocal(fb, e)
-	try fallibleCall(pb, fb, decl, mir.Ins{..ins(mir.OCall, pv, popFi, -1, -1), Xs: []int{q}}, []int{closedT}, 0)
+	emit(fb, ins(mir.OField, pv, r, 1, -1))
 	emit(fb, ins(mir.ORet, -1, pv, -1, -1))
+	label(fb, notVal)
+	let expired = newLabel(fb)
+	statusIs(fb, st, 1, expired)
+	failWith(fb, closedT, timeoutFailIndex(failset, closedT))
+	label(fb, expired)
+	failWith(fb, expiredT, timeoutFailIndex(failset, expiredT))
 	true
 }
 
@@ -251,16 +331,20 @@ func alarmLawProg() (option.Option[mir.Program], string) { timeoutAlarmProg(alar
 
 // timeoutAlarmProg is the program main lowered over alarmLawStd, or the
 // reason it is not.
-func timeoutAlarmProg(main string) (option.Option[mir.Program], string) {
+func timeoutAlarmProg(main string) (option.Option[mir.Program], string) { timeoutProgOver(alarmLawStd, alarmLawRows, main) }
+
+// timeoutProgOver is the program main lowered over std (paths then
+// texts) and the native.externs rows, or the reason it is not.
+func timeoutProgOver(std []string, rowText string, main string) (option.Option[mir.Program], string) {
 	let mem = fstest.NewMemory()
-	for d in []string{"/std/time", "/std/queue", "/std/task", "/m"} {
+	for d in []string{"/std/time", "/std/queue", "/std/task", "/std/timeout", "/m"} {
 		mem.MkdirAll(d) catch { case fs.Denied | fs.Failed: return (option.None, "mkdir") }
 	}
-	for i in 0..alarmLawStd.Len()/2 {
-		mem.WriteFile(alarmLawStd[2*i], alarmLawStd[2*i+1]) catch { case fs.NotFound | fs.Denied | fs.Failed: return (option.None, "write") }
+	for i in 0..std.Len()/2 {
+		mem.WriteFile(std[2*i], std[2*i+1]) catch { case fs.NotFound | fs.Denied | fs.Failed: return (option.None, "write") }
 	}
 	mem.WriteFile("/m/p.ergo", main) catch { case fs.NotFound | fs.Denied | fs.Failed: return (option.None, "write") }
-	let rows = Rows(alarmLawRows) catch {
+	let rows = Rows(rowText) catch {
 	case Refused as rf:
 		return (option.None, rf.Why)
 	}
@@ -368,4 +452,82 @@ law TaskAlarmStopsAParkedTaskAtAdvance(d uint8, adv uint8, order uint8) {
 	let r = interp.Run(&m, []interp.V{interp.IntV(dd), interp.IntV(aa), interp.IntV(oo)})
 	assert r.Msg == ""
 	r.Kind == interp.RValue && r.V.N == timeoutEagerWant(dd, aa, oo)
+}
+
+// timeoutAfterStd is alarmLawStd with a time.Manual that reads its
+// time (Mono) and counts its Sleepers, and std/timeout's Expired, After
+// and alarmsOf.
+func timeoutAfterStd() []string {
+	let mut out = []string{}
+	for i in 0..alarmLawStd.Len()/2 {
+		out = out.Append(alarmLawStd[2*i])
+		out = out.Append(if alarmLawStd[2*i] == "/std/time/time.ergo" { timeoutAfterTime } else { alarmLawStd[2*i+1] })
+	}
+	out.Concat([]string{"/std/timeout/timeout.ergo", timeoutAfterTimeout})
+}
+
+let timeoutAfterTime = "// ergo:alias Scheduler\ntype Scheduler {}\n\n// ergo:alias AlarmClock\ntype AlarmClock {}\n\nextern go github.com/cevr/ergo/runtime/v1.Reading type Reading { Sec int64, Nsec int64, Mono int64 }\n\nextern go github.com/cevr/ergo/runtime/v1.Timeline type timeline {\n\truntimeOnly(),\n\tAlarms() AlarmClock,\n\tWait(d duration),\n\tAdvance(d duration),\n\tRead() Reading,\n\tSleepers() int,\n}\n\nextern go github.com/cevr/ergo/runtime/v1.NewTimeline func newTimeline(sec int64, nsec int64) timeline\n\ntype Manual { tl timeline } implements Scheduler\n\nfunc NewManual(sec int64) Manual { Manual{tl: newTimeline(sec, int64(0))} }\n\nfunc Sleep(m Manual, d duration) { m.tl.Wait(d) }\n\nfunc Alarms(m Manual) AlarmClock { m.tl.Alarms() }\n\nfunc Advance(m Manual, d duration) { m.tl.Advance(d) }\n\nfunc Mono(m Manual) int64 { m.tl.Read().Mono }\n\nfunc Sleepers(m Manual) int { m.tl.Sleepers() }\n"
+
+let timeoutAfterTimeout = "import time\n\nextern go github.com/cevr/ergo/runtime/v1.Expired type Expired {}\n\nextern go github.com/cevr/ergo/runtime/v1.After func After[A own, E, R](d duration, f own func() A fails E needs R) A fails E | Expired needs R | time.Scheduler\n\nfunc alarmsOf(s time.Scheduler) AlarmClock { s.Alarms() }\n"
+
+let timeoutAfterRows = alarmLawRows + "github.com/cevr/ergo/runtime/v1.Timeline.Read\tc\tergo_timeline_read\th\tReading\ngithub.com/cevr/ergo/runtime/v1.Timeline.Sleepers\tc\tergo_timeline_sleepers\th\tint\n"
+
+// timeoutAfterMain is Main(kind, d, g) over a time.Manual: a producer
+// task sleeps g and pushes 7 to a queue of one; a consumer task runs
+// After(d ns) of a body that, by kind, pops that queue (0), or sleeps g
+// and gives 9 (1), fails Boom (2) or dies (3), and gives (v+10)*1000 +
+// at*10 + s: After's value (-1 Expired, -2 Boom), the time it returned
+// at and the Manual's Sleepers then. Main advances 20 ns and gives the
+// consumer's value.
+let timeoutAfterMain = "import queue\nimport task\nimport time\nimport timeout\n\ntype Boom {}\n\nfunc die(z int) int { 10 / z }\n\nfunc body(kind int, g int, q queue.Queue[int]) int fails Boom needs time.Scheduler {\n\tif kind == 0 {\n\t\treturn q.Pop() catch {\n\t\tcase queue.Closed:\n\t\t\t-3\n\t\t}\n\t}\n\ttime.Scheduler.Sleep(duration(int64(g)))\n\tif kind == 2 {\n\t\tfail Boom\n\t}\n\tif kind == 3 {\n\t\treturn die(kind - 3)\n\t}\n\t9\n}\n\nfunc Main(kind int, d int, g int) int {\n\tlet m = time.NewManual(0)\n\twith context { time.Scheduler: m } {\n\t\tlet q = queue.New[int](1)\n\t\tlet p = task.Go() {\n\t\t\ttime.Scheduler.Sleep(duration(int64(g)))\n\t\t\tq.Push(7) catch {\n\t\t\tcase queue.Closed:\n\t\t\t}\n\t\t}\n\t\tlet c = task.Go() {\n\t\t\tlet v = timeout.After(duration(int64(d))) { try body(kind, g, q) } catch {\n\t\t\tcase timeout.Expired:\n\t\t\t\t-1\n\t\t\tcase Boom:\n\t\t\t\t-2\n\t\t\t}\n\t\t\t(v+10)*1000 + int(m.Mono())*10 + m.Sleepers()\n\t\t}\n\t\tm.Advance(duration(int64(20)))\n\t\tp.Wait()\n\t\tc.Wait()\n\t}\n}\n"
+
+// timeoutAfterWant is what Go's runtime/v1 gives timeoutAfterMain, its
+// After a child task raced against an AfterSettled alarm: a body that
+// ends by d (g <= d; at d itself it runs to its end before the alarm
+// acts) gives its value or failure at g, its alarm stopped, so nothing
+// is left armed; one still parked at d is stopped and After fails
+// Expired at d, the producer still asleep. A body that dies at g <= d
+// is the run's defect (timeoutAfterRun).
+func timeoutAfterWant(kind int, d int, g int) int {
+	if g > d {
+		return 9*1000 + d*10 + 1
+	}
+	let v = if kind == 0 { 7 } else if kind == 1 { 9 } else { -2 }
+	(v+10)*1000 + g*10
+}
+
+// AfterLowersAsATaskItsAlarmStops: After(d) { body } lowers to a body
+// task that an alarm stops at d (timeoutAfterTask), so on the interpreter
+// a body still parked at its deadline ends there, as on the Go route:
+// over drawn kinds of body, deadlines and instants g at which the body
+// would end, After gives the model's value or failure, at the model's
+// time, with no alarm left armed; a body that dies by d is a defect. A
+// failure at d itself is not drawn: Go's select then picks the failure or
+// Expired at random.
+//
+// Kills 'fromcheck-after-runs-its-body-inline' (the body runs on past d:
+// a pop gives 7 at g, a sleep its value at g), 'fromcheck-after-leaves-
+// its-alarm-armed' (Sleepers is 1 after a body that ended first) and
+// 'fromcheck-after-drops-a-value-at-the-deadlines-instant' (a body ending
+// at d itself gives no value).
+law AfterLowersAsATaskItsAlarmStops(kind uint8, d uint8, g uint8) {
+	let kk = int(kind % 4)
+	let dd = 1 + int(d%5)
+	let g0 = 1 + int(g%5)
+	let gg = if kk == 2 && g0 == dd { dd + 1 } else { g0 }
+	let (mp, err) = timeoutProgOver(timeoutAfterStd(), timeoutAfterRows, timeoutAfterMain)
+	assert err == ""
+	let prog = match mp {
+	case option.Some as p:
+		p.Value
+	case option.None:
+		return false
+	}
+	let mut m = interp.New(prog, 1000000)
+	let r = interp.Run(&m, []interp.V{interp.IntV(kk), interp.IntV(dd), interp.IntV(gg)})
+	if kk == 3 && gg <= dd {
+		return r.Kind == interp.RDefect
+	}
+	assert r.Msg == ""
+	r.Kind == interp.RValue && r.V.N == timeoutAfterWant(kk, dd, gg)
 }

@@ -1,0 +1,2 @@
+DEPLOY_REGISTRY=registry.example
+DEPLOY_TOKEN=s3cr3t-t0ken

@@ -420,6 +420,21 @@ func paramKinds(n *check.Named) string {
 // universe's (qualifier "-") and a Go import's (its local name). An Ergo
 // import's types are XRefs into the import's interface, which typedump
 // computes from the import's source (-std).
+// preludeListed is whether load.Prelude lists o under -: a type of the
+// packages its loop reads (compiler/check/load/prelude.ergo:20, option,
+// collections and prelude), which the prelude's scope holds.
+func preludeListed(o check.Object) bool {
+	tn, ok := o.(*check.TypeName)
+	if !ok || tn.Pkg == nil {
+		return false
+	}
+	switch tn.Pkg.Path {
+	case "option", "collections", "prelude":
+		return true
+	}
+	return false
+}
+
 func visible(pkg *check.Package, f func(qual, name string, tn *check.TypeName)) {
 	own, parent := scopeNames(pkg.Scope)
 	var prelude *check.Package
@@ -429,7 +444,15 @@ func visible(pkg *check.Package, f func(qual, name string, tn *check.TypeName)) 
 			if tn, ok := o.(*check.TypeName); ok && tn.Pkg != nil && tn.Pkg.Path == "prelude" {
 				prelude = tn.Pkg
 			}
-			if _, shadowed := own[name]; shadowed {
+			// The rows under - are load.Prelude's
+			// (compiler/check/load/prelude.ergo:17): every prelude export,
+			// shadowed or not; the package's own declaration wins by
+			// resolution order (types/resolve.ergo headOf asks the store
+			// before the - row). A shadowed prelude export stays reachable
+			// through a re-export: json's own Reader beside its claim
+			// "implements stdcodec.Reader", codec's Reader being the
+			// prelude's.
+			if mine, shadowed := own[name]; shadowed && (mine == o || !preludeListed(o)) {
 				continue
 			}
 			if tn, ok := o.(*check.TypeName); ok {

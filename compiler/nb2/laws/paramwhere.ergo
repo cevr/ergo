@@ -411,7 +411,7 @@ func applyParamWheres(refs mut Map[string, RefinedType], d load.Typed, p syntax.
 			}
 		}
 		let wkey = "paramwhere:" + keyPrefix + "#" + strconv.Itoa(pi)
-		*refs = (*refs).Put(wkey, RefinedType{Ref: facts.Refinement{Len: dom.isLen, Spans: spans}, HasPattern: false})
+		*refs = (*refs).Put(wkey, RefinedType{Ref: facts.Refinement{Len: dom.isLen, Spans: spans}, HasPattern: false, Pat: option.None})
 		(*paramRefs)[pi] = ParamRef{Key: wkey, Children: prev.Children}
 	}
 	(pnames, hasUnsupported)

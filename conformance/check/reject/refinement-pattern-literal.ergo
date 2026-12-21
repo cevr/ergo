@@ -1,0 +1,9 @@
+// A constant converted into a pattern refinement is refused when the
+// pattern does not admit it, though its length holds (types.md,
+// Refinements 6 and 11).
+
+type Short string where it.Len() == 1 && matches(it, `[0-9A-Za-z]`)
+
+func Bad() Short { Short("-") } // want S108 "is not a Short"
+
+func Good() Short { Short("a") }

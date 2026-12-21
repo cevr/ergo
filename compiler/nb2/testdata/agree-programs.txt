@@ -14,6 +14,7 @@ bigframe=compiler/nb2/emit/testdata/bigframe.ergo
 blockexit=compiler/nb2/testdata/blockexit.ergo
 bytes256=compiler/nb2/emit/testdata/bytes256.ergo
 bytewrap=compiler/nb2/testdata/bytewrap.ergo
+cabs=compiler/nb2/testdata/cabs.ergo
 capgrowth=compiler/nb2/testdata/capgrowth.ergo
 capinclude=compiler/nb2/testdata/capinclude.ergo
 capreserve=compiler/nb2/testdata/capreserve.ergo

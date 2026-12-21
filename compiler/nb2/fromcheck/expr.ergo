@@ -1548,11 +1548,82 @@ func machineEntryFunc(pb mut Pb, fb mut Fb, n dense.ID[syntax.Node], pkg int, fi
 	if own != ft && field == "After" {
 		return try machineEveryAfter(pb, fb, n, r, own, ft, name)
 	}
+	if own != ft && field == "Work" {
+		return try exprMachineWork(pb, fb, r, own, ft, name)
+	}
 	if own != ft {
-		return refuse("machine: \(name)'s \(field) is \(pb.tab.Types[own].Name), not the field's \(pb.tab.Types[ft].Name)")
+		return refuse("machine: \(name)'s \(field) is \(pb.tab.Types[own].Key), not the field's \(pb.tab.Types[ft].Key)")
 	}
 	let d = newLocal(fb, ft)
 	emit(fb, ins(mir.OFuncRef, d, r, -1, -1))
+	d
+}
+
+// exprMachineWork (AMachinesWorkFunctionIsTakenAsItsFieldsFunction) is
+// the Work of a machine whose work function r (of type own) gives an
+// Option of a work record, as Go's lowering makes it (machineWork): a
+// function of the field's type ft that calls r and gives the Start of its
+// record, the record's one field (std machines.Work's, or that of a
+// program's record of its shape), or None. A needs row is no part of a
+// lowered function type, so the record's Start is the field's function
+// whatever the rows the checker matched.
+func exprMachineWork(pb mut Pb, fb mut Fb, r int, own int, ft int, name string) int fails Refused {
+	let ot = pb.tab.Types[own]
+	let f = pb.tab.Types[ft]
+	let whole = "machine: \(name)'s Work is \(ot.Key), neither the field's \(f.Key) nor a function giving an Option of its work record"
+	if ot.Kind != mir.KFunc || f.Kind != mir.KFunc || ot.Params.Len() != 1 || f.Params.Len() != 1 || ot.Params[0] != f.Params[0] || ot.Variants.Len() > 0 {
+		return refuse(whole)
+	}
+	let mut some = -1
+	let mut rec = -1
+	for i, v in pb.tab.Types[ot.Elem].Variants {
+		if pb.tab.Types[v].Name == "Some" && pb.tab.Types[v].Fields.Len() == 1 {
+			some = i
+			rec = pb.tab.Types[v].Fields[0].T
+		}
+	}
+	let mut start = -1
+	for v in pb.tab.Types[f.Elem].Variants {
+		if pb.tab.Types[v].Name == "Some" && pb.tab.Types[v].Fields.Len() == 1 {
+			start = pb.tab.Types[v].Fields[0].T
+		}
+	}
+	if some < 0 || start < 0 || pb.tab.Types[rec].Kind != mir.KRecord || pb.tab.Types[rec].Fields.Len() != 1 || pb.tab.Types[rec].Fields[0].T != start {
+		return refuse(whole)
+	}
+	let key = "nb2.machine.work[" + pb.keys[r] + "|" + f.Key + "]"
+	let a = match pb.byKey.Get(key) {
+	case option.Some as i:
+		i.Value
+	case option.None:
+		let mut af = try newFb(pb, fb.pkg, fb.file, []int{}, 1)
+		af.pos = fb.pos
+		let s = newLocal(&af, f.Params[0])
+		af.result = f.Elem
+		af.failset = f.Variants
+		let o = newLocal(&af, ot.Elem)
+		emit(&af, mir.Ins{..ins(mir.OCall, o, r, -1, -1), Xs: []int{s}})
+		let tag = newLocal(&af, mir.TInt)
+		emit(&af, ins(mir.OTag, tag, o, -1, -1))
+		let none = newLabel(&af)
+		statusIs(&af, tag, some, none)
+		let p = newLocal(&af, pb.tab.Types[ot.Elem].Variants[some])
+		emit(&af, ins(mir.OPayload, p, o, -1, -1))
+		let w = newLocal(&af, rec)
+		emit(&af, ins(mir.OField, w, p, 0, -1))
+		let st = newLocal(&af, start)
+		emit(&af, ins(mir.OField, st, w, 0, -1))
+		emit(&af, ins(mir.ORet, -1, try optionOf(pb, &af, f.Elem, "Some", st), -1, -1))
+		label(&af, none)
+		emit(&af, ins(mir.ORet, -1, try optionOf(pb, &af, f.Elem, "None", -1), -1, -1))
+		let i = pb.funcs.Len()
+		pb.funcs = pb.funcs.Append(mir.Func{..mir.NewFunc(key, 1, af.locals, f.Elem, f.Variants, af.code, af.labels), MutArgs: []bool{false}, Pos: af.pos})
+		pb.keys = pb.keys.Append(key)
+		pb.byKey = pb.byKey.Put(key, i)
+		i
+	}
+	let d = newLocal(fb, ft)
+	emit(fb, ins(mir.OFuncRef, d, a, -1, -1))
 	d
 }
 
@@ -1848,6 +1919,56 @@ func importedMachineInitialReport(k int) string {
 		}
 		if res.V.N != 2*k {
 			return "got \(res.V.N), want \(2 * k)\n--- dep ---\n\(depSrc)\n--- main ---\n\(mainSrc)"
+		}
+		""
+	}
+}
+
+// AMachinesWorkFunctionIsTakenAsItsFieldsFunction: a machine whose work
+// clause names a function giving an Option of a work record (std
+// machines.Work, or a program's record of its shape, as here) lowers as
+// Go's lowering converts it (machineWork): its Machine's Work calls the
+// function and gives the record's Start, so a state with work runs Start
+// with the runner's send and one with none gives None. The program runs on
+// the interpreter to the value Go gives for any state.
+// 2026-12-20: fromcheck refused every such machine ("machine: Gallerist's
+// Work is func, not the field's func"), 11 laws of five example programs.
+//
+// Kills mutant 'nb2-fromcheck-machine-work-start-unwrapped' (the work
+// function is taken as the field's function as it is).
+law AMachinesWorkFunctionIsTakenAsItsFieldsFunction(n int, m uint8) {
+	let k = ((n % 1000) + 1000) % 1000
+	let mul = int(m%7) + 1
+	let want = if k%2 == 1 { 1000000 + mul*k } else { 0 }
+	assert exprMachineWorkReport(k, mul, want) == ""
+	true
+}
+
+// exprMachineWorkReport is "" when the machine of work entry mul*s.N for
+// an odd s.N lowers and Main(k) runs to want, else why it did not.
+func exprMachineWorkReport(k int, mul int, want int) string {
+	let src = "type St { N int }\n\ntype Op { N int }\n\ntype Job { Start func(send entry func(e Op)) }\n\nfunc step(s St, e Op) Decision[St, int] { Enter[St]{Next: St{N: s.N + e.N}} }\n\nfunc jobs(s St) Option[Job] {\n\tif s.N%2 == 0 {\n\t\treturn None{}\n\t}\n\tSome[Job]{Value: Job{Start: func(send entry func(e Op)) { send(Op{N: s.N * \(mul)}) }}}\n}\n\ntype M machine[St, Op] {\n\tinitial: St{N: 1},\n\tstep:    step,\n\twork:    jobs,\n}\n\nfunc worked[S, E, O, F, R, W](m Machine[S, E, O, F, R, W], s S, send func(e E)) int needs W {\n\tmatch m.Work(s) {\n\tcase Some[func(send func(e E)) needs W] as w:\n\t\tw.Value(send)\n\t\t1\n\tcase None:\n\t\t0\n\t}\n}\n\nfunc Main(argc int) int {\n\tlet mut got = 0\n\tlet ran = worked(M, St{N: argc}, func(e Op) { got = e.N })\n\tran*1000000 + got\n}\n"
+	let mem = fstest.NewMemory()
+	mem.MkdirAll("/m") catch { case fs.Denied | fs.Failed: return "mkdir" }
+	mem.WriteFile("/m/ergo.mod", "module m\n") catch { case fs.NotFound | fs.Denied | fs.Failed: return "write mod" }
+	mem.WriteFile("/m/p.ergo", src) catch { case fs.NotFound | fs.Denied | fs.Failed: return "write src" }
+	mem.MkdirAll("/std") catch { case fs.Denied | fs.Failed: return "mkdir std" }
+	mem.WriteFile("/std/builtin.ergo", "") catch { case fs.NotFound | fs.Denied | fs.Failed: return "write builtin" }
+	mem.WriteFile("/std/prelude.ergo", importedMachineInitialPrelude) catch { case fs.NotFound | fs.Denied | fs.Failed: return "write prelude" }
+	with context { fs.Files: mem, modcheck.Expander: modcheck.NoDerives } {
+		let st = driver.Discover("/m", []string{"."}) catch { case driver.DiscoverError | driver.ParseError | fs.NotFound | fs.Denied | fs.Failed: return "discover" }
+		let (r, p) = modcheck.CheckLoaded(st, "/m", "/std", false, []string{}, 1) catch { case driver.CycleError | fs.NotFound | fs.Denied | fs.Failed: return "check" }
+		if !r.Checked {
+			return "diag: \(r.Diagnostics[0].Message)\n\(src)"
+		}
+		let prog = Program(p, "m", "Main", []nativert.Row{}) catch { case Refused as rf: return "refused: \(rf.Why)\n\(src)" }
+		let mut im = interp.New(prog, 1000000)
+		let res = interp.Run(&im, []interp.V{interp.IntV(k)})
+		if res.Kind != interp.RValue {
+			return "interp: \(res.Msg)"
+		}
+		if res.V.N != want {
+			return "Main(\(k)) gave \(res.V.N), want \(want)\n\(src)"
 		}
 		""
 	}

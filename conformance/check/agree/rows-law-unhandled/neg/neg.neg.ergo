@@ -5,5 +5,5 @@ type Malformed {}
 type Codec {
 	Check(v int) bool fails Malformed,
 
-	law Untried(v int) { Check(v) },
+	law Untried(v int) { Check(v) }, // want S105 "the failure {Malformed} of this expression is not handled"
 }

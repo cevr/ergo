@@ -1,0 +1,65 @@
+{
+  "about": "Mutants of benchmarks/datafile/gen: each generator and runner invariant is killed by a law or test beside it.",
+  "mutants": [
+    {
+      "name": "datafile-runonce-drops-json5",
+      "origin": "wf10 DATAFILE-READERS-COST-IS-MEASURED-AGAINST-BUN",
+      "file": "benchmarks/datafile/gen/run.ergo",
+      "decl": "RunOnce",
+      "from": "\tif format == \"json5\" {\n\t\treturn RunJSON5(text) catch { case _: -1 }\n\t}",
+      "to": "\tif format == \"json5\" {\n\t\treturn -1\n\t}",
+      "rule": "RunOnce dispatches json5 to json.ParseJSON5 rather than failing (law AllFormatsGenerateAndReadCleanly).",
+      "killers": [
+        "benchmarks/datafile/gen:law:AllFormatsGenerateAndReadCleanly"
+      ]
+    },
+    {
+      "name": "datafile-env-off-by-one",
+      "origin": "wf10 DATAFILE-READERS-COST-IS-MEASURED-AGAINST-BUN",
+      "file": "benchmarks/datafile/gen/gen.ergo",
+      "decl": "GenerateEnv",
+      "from": "\tfor i in 0..n {\n\t\tlet pad = genPad4(i)\n\t\tlet tier = genTiers[i%4]\n\t\tlet region = genRegions[i%4]\n\t\tlet env = genEnvs[(i/2)%4]\n\t\tif i%20 == 0 {",
+      "to": "\tfor i in 0..n-1 {\n\t\tlet pad = genPad4(i)\n\t\tlet tier = genTiers[i%4]\n\t\tlet region = genRegions[i%4]\n\t\tlet env = genEnvs[(i/2)%4]\n\t\tif i%20 == 0 {",
+      "rule": "GenerateEnv(n) emits exactly n distinct entries that config.ParseEnvFile reads back (law EnvGeneratorProducesExactNameCount).",
+      "killers": [
+        "benchmarks/datafile/gen:law:EnvGeneratorProducesExactNameCount"
+      ]
+    },
+    {
+      "name": "datafile-runonce-unknown-returns-zero",
+      "origin": "wf10 DATAFILE-READERS-COST-IS-MEASURED-AGAINST-BUN",
+      "file": "benchmarks/datafile/gen/run.ergo",
+      "decl": "RunOnce",
+      "from": "\tif format == \"markdown-html\" {\n\t\treturn RunMarkdownHTML(text) catch { case _: -1 }\n\t}\n\t-1",
+      "to": "\tif format == \"markdown-html\" {\n\t\treturn RunMarkdownHTML(text) catch { case _: -1 }\n\t}\n\t0",
+      "rule": "RunOnce refuses an unknown format with -1 (test UnknownFormatIsRefused).",
+      "killers": [
+        "benchmarks/datafile/gen:UnknownFormatIsRefused"
+      ]
+    },
+    {
+      "name": "datafile-markdown-html-drops-body",
+      "origin": "wf10 DATAFILE-READERS-COST-IS-MEASURED-AGAINST-BUN",
+      "file": "benchmarks/datafile/gen/run.ergo",
+      "decl": "RunMarkdownHTML",
+      "from": "\tlet out = try markdown.HTML(fm.Body, markdown.GFM())\n\tfm.Meta.Len() + out.Len()",
+      "to": "\tlet _ = try markdown.HTML(fm.Body, markdown.GFM())\n\tfm.Meta.Len()",
+      "rule": "RunMarkdownHTML includes the rendered HTML length alongside the frontmatter length (test MarkdownHTMLReadsGeneratedDoc).",
+      "killers": [
+        "benchmarks/datafile/gen:MarkdownHTMLReadsGeneratedDoc"
+      ]
+    },
+    {
+      "name": "datafile-default-env-count-wrong",
+      "origin": "wf10 DATAFILE-READERS-COST-IS-MEASURED-AGAINST-BUN",
+      "file": "benchmarks/datafile/gen/gen.ergo",
+      "decl": "DefaultCount",
+      "from": "\tif format == \"env\" {\n\t\treturn 2000\n\t}",
+      "to": "\tif format == \"env\" {\n\t\treturn 1000\n\t}",
+      "rule": "DefaultCount(\"env\") fixes the .env benchmark size at 2,000 names (test DefaultCountsArePositiveAndEnvIs2000).",
+      "killers": [
+        "benchmarks/datafile/gen:DefaultCountsArePositiveAndEnvIs2000"
+      ]
+    }
+  ]
+}

@@ -1,0 +1,169 @@
+import content
+import markdown
+import strconv
+import strings
+import yaml
+
+// Markdown is the content mapper of a .md file, for an ergo.mod line
+// "map *.md datafile.Markdown": markdown.SplitFrontmatter separates the
+// YAML frontmatter from the body. The package declares Md, the body as
+// one string value, and, when the text has frontmatter, Frontmatter typed
+// by datafile.YAML of the frontmatter text (content-mappers.md, Data
+// files 1). A file with no frontmatter declares Md only. An unclosed
+// fence is one Error at line 1; a YAML error in the frontmatter stands at
+// the .md file's byte, the frontmatter's start plus the error's place,
+// and MappedErgo.Source is then empty (content-mappers.md, Data files 6).
+func Markdown(input content.ContentInput) content.MappedErgo {
+	let text = input.Bytes.Text()
+	let f = markdown.SplitFrontmatter(text) catch {
+	case markdown.FrontmatterUnclosed:
+		return markdownUnclosed(input.Bytes)
+	}
+	if f.MetaOffset == 0 && f.BodyOffset == 0 {
+		return markdownMapped(input, markdownMd(f.Body))
+	}
+	let metaInput = content.ContentInput{
+		Target:     input.Target,
+		Origin:     input.Origin,
+		MediaKind:  "application/yaml",
+		Bytes:      f.Meta.Bytes(),
+		Companions: []content.CompanionAsset{},
+	}
+	let yamlMapped = YAML(metaInput)
+	if yamlMapped.Diags.Len() > 0 {
+		return markdownYamlFailed(input.Bytes, f.MetaOffset, yamlMapped)
+	}
+	let front = markdownRename(yamlMapped.Source, "Frontmatter", "the Markdown frontmatter")
+	markdownMapped(input, front+markdownMd(f.Body))
+}
+
+// markdownRename rewrites Emit's Value binding in source to name, with
+// what as its doc comment subject.
+func markdownRename(source string, name string, what string) string {
+	let old = "// Value is the whole data file, typed.\nlet Value "
+	let repl = "// " + name + " is " + what + ", typed.\nlet " + name + " "
+	strings.ReplaceAll(source, old, repl)
+}
+
+// markdownMd is the Md declaration of body, Emit's string at the root
+// with the binding named Md.
+func markdownMd(body string) string {
+	let emitted = emitTree("md", Text{Value: body}, emitNowhere)
+	markdownRename(emitted.Source, "Md", "the Markdown body")
+}
+
+// markdownMapped is source for input with one span over the whole file.
+func markdownMapped(input content.ContentInput, source string) content.MappedErgo {
+	let whole = content.SpanMapping{
+		Generated: content.NewSpan(uint32(0), uint32(source.Len())),
+		Companion: None,
+		Source:    content.NewSpan(uint32(0), uint32(input.Bytes.Len())),
+		Label:     input.Target,
+	}
+	content.MappedErgo{Source: source, Spans: content.SourceSpanMap{Entries: []content.SpanMapping{whole}}, Diags: []content.MapperDiag{}, Digest: []byte{}}
+}
+
+// markdownUnclosed is the mapping of a text whose frontmatter fence has
+// no closing line: one Error at line 1 and no source.
+func markdownUnclosed(bs []byte) content.MappedErgo {
+	let end = if bs.Len() > 0 { 1 } else { 0 }
+	let message = "not Markdown at line 1, column 1: frontmatter has no closing fence"
+	let diag = content.ErrorDiag(uint32(0), uint32(end), "datafile-syntax", message, "close the frontmatter with --- or ...")
+	content.MappedErgo{Source: "", Spans: content.SourceSpanMap{Entries: []content.SpanMapping{}}, Diags: []content.MapperDiag{diag}, Digest: []byte{}}
+}
+
+// markdownYamlFailed moves YAML's diagnostics in the frontmatter to their
+// byte in the .md file, offset plus their place, and reports no source.
+func markdownYamlFailed(bs []byte, offset int, yamlMapped content.MappedErgo) content.MappedErgo {
+	let mut diags = []content.MapperDiag{}
+	for d in yamlMapped.Diags {
+		let start = offset + int(d.Span.Start)
+		let end = offset + int(d.Span.End)
+		let message = markdownYamlMessage(d, bs, start)
+		diags = diags.Append(content.MapperDiag{..d, Span: content.NewSpan(uint32(start), uint32(end)), Message: message})
+	}
+	content.MappedErgo{Source: "", Spans: content.SourceSpanMap{Entries: []content.SpanMapping{}}, Diags: diags, Digest: []byte{}}
+}
+
+// markdownYamlMessage is d's message with a YAML syntax error's line and
+// column read in the .md file at byte at.
+func markdownYamlMessage(d content.MapperDiag, bs []byte, at int) string {
+	if d.Code != "datafile-syntax" {
+		return d.Message
+	}
+	let sep = strings.Index(d.Message, ": ")
+	let reason = if sep >= 0 { d.Message.Slice(sep+2, d.Message.Len()) } else { d.Message }
+	let mut line = 1
+	let mut col = 1
+	for i in 0..at {
+		if i < bs.Len() {
+			if bs[i] == byte('\n') {
+				line = line + 1
+				col = 1
+			} else {
+				col = col + 1
+			}
+		}
+	}
+	"not YAML at line " + strconv.Itoa(line) + ", column " + strconv.Itoa(col) + ": " + reason
+}
+
+// markdownInput is a content input of a .md text named target.
+func markdownInput(target string, text string) content.ContentInput {
+	content.ContentInput{
+		Target:     target,
+		Origin:     content.FileAsset{Path: target + ".md", Package: target},
+		MediaKind:  "text/markdown",
+		Bytes:      text.Bytes(),
+		Companions: []content.CompanionAsset{},
+	}
+}
+
+// MarkdownFrontmatterMapsAsItsYAML: for a drawn value v and a drawn body,
+// Markdown over the .md text holding yaml.Encode(v) as frontmatter and
+// body declares the Frontmatter binding and its types as YAML over
+// yaml.Encode(v) does for the same Target, and Md as the body.
+law MarkdownFrontmatterMapsAsItsYAML(v yamlGen, body string) {
+	let value = yamlDrawn(v)
+	let yamlText = yaml.Encode(value) catch {
+	case yaml.Unrepresentable:
+		return false
+	}
+	let meta = if strings.HasSuffix(yamlText, "\n") { yamlText } else { yamlText + "\n" }
+	let text = "---\n" + meta + "---\n" + body
+	let fromMD = Markdown(markdownInput("drawn", text))
+	let fromYAML = YAML(yamlInputOf(yamlText))
+	if fromMD.Diags.Len() > 0 || fromYAML.Diags.Len() > 0 {
+		return fromMD.Diags.Len() == fromYAML.Diags.Len() && fromMD.Source == "" && fromYAML.Source == ""
+	}
+	let front = strings.ReplaceAll(fromYAML.Source, "// Value is the whole data file, typed.\nlet Value ", "// Frontmatter is the Markdown frontmatter, typed.\nlet Frontmatter ")
+	let md = "// Md is the Markdown body, typed.\nlet Md string = " + strconv.Quote(body) + "\n"
+	fromMD.Source == front+md
+}
+
+// MarkdownFrontmatterDiagnosticsStandAtTheFileByte: a YAML error in the
+// frontmatter is one Error at the frontmatter's start plus the YAML
+// error's byte, no source; an unclosed fence is one Error at line 1.
+law MarkdownFrontmatterDiagnosticsStandAtTheFileByte() {
+	let bad = "---\nkey: [\n---\nbody\n"
+	let f = markdown.SplitFrontmatter(bad) catch {
+	case markdown.FrontmatterUnclosed:
+		return false
+	}
+	let metaInput = content.ContentInput{
+		Target:     "drawn",
+		Origin:     content.FileAsset{Path: "drawn.md", Package: "drawn"},
+		MediaKind:  "application/yaml",
+		Bytes:      f.Meta.Bytes(),
+		Companions: []content.CompanionAsset{},
+	}
+	let meta = YAML(metaInput)
+	let mapped = Markdown(markdownInput("drawn", bad))
+	let unclosed = Markdown(markdownInput("drawn", "---\ntitle: x\n"))
+	assert meta.Diags.Len() == 1 && mapped.Diags.Len() == 1 && mapped.Source == ""
+	assert mapped.Diags[0].Span.Start == uint32(f.MetaOffset)+meta.Diags[0].Span.Start && mapped.Diags[0].Span.End == uint32(f.MetaOffset)+meta.Diags[0].Span.End
+	assert mapped.Diags[0].Code == "datafile-syntax" && mapped.Diags[0].Message == "not YAML at line 2, column 6: "+meta.Diags[0].Message.Slice(strings.Index(meta.Diags[0].Message, ": ")+2, meta.Diags[0].Message.Len())
+	assert unclosed.Source == "" && unclosed.Diags.Len() == 1
+	assert unclosed.Diags[0].Code == "datafile-syntax" && unclosed.Diags[0].Span.Start == uint32(0) && strings.Contains(unclosed.Diags[0].Message, "line 1")
+	true
+}

@@ -243,13 +243,19 @@ func concatBody[E](xs []E, ys []E) []E {
 
 // repeatBody is the prelude's Repeat: xs n times over in a new array; a
 // negative n is a defect, as Go's slices.Repeat panics (the conversion of
-// n to uint).
+// n to uint). As Go's, the room is made once, an empty xs or an n of 0
+// answers at once, and the copies double: the cost is linear in the
+// result, never in n.
 func repeatBody[E](xs []E, n int) []E {
-	let mut out = MakeSlice[E](xs.Len() * int(uint(n)))
-	for _ in 0..n {
-		for x in xs {
-			out = out.Append(x)
-		}
+	let total = xs.Len() * int(uint(n))
+	let room = MakeSlice[E](total)
+	if total == 0 {
+		return room
+	}
+	let mut out = room.Concat(xs)
+	for out.Len() < total {
+		let k = if total-out.Len() < out.Len() { total - out.Len() } else { out.Len() }
+		out = out.Concat(out[0:k])
 	}
 	out
 }

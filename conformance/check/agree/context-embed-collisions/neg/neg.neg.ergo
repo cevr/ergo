@@ -11,6 +11,6 @@ let A = context { I: S }
 
 let B = context { I: S }
 
-let Both = context { A, B }
+let Both = context { A, B } // want S111 "I is bound by two embedded contexts"
 
-let Own = context { I: S, A }
+let Own = context { I: S, A } // want S111 "I has a second entry in this context"

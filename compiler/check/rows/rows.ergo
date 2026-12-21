@@ -97,8 +97,8 @@ type rowEnv {
 	// then also walks law bodies, for their withs only.
 	facts bool,
 	// insts is the index in instRows of a call of a generic function, its
-	// type arguments (expr.Typer Insts); -1 for any other node. Filled
-	// only when facts is (instCharges).
+	// type arguments (expr.Typer Insts); -1 for any other node (instCharges,
+	// rowsInstUses).
 	insts    dense.Col[store.PNode, int],
 	instRows []expr.Inst,
 }
@@ -363,7 +363,7 @@ func rowsPass(s store.Store, k expr.Pkg, t expr.Typer, limit uint32, threads int
 	let mut ds = dense.ColWithCap[store.PNode, int](rows)
 	let mut ws = dense.ColWithCap[store.PNode, int](rows)
 	let mut wn = dense.ColWithCap[store.PNode, int](rows)
-	let mut is = dense.ColWithCap[store.PNode, int](if facts { rows } else { 0 })
+	let mut is = dense.ColWithCap[store.PNode, int](rows)
 	for _ in 0..rows {
 		dense.Push(&ts, dense.NoID[store.TKey]())
 		dense.Push(&cs, dense.NoID[store.TKey]())
@@ -372,15 +372,11 @@ func rowsPass(s store.Store, k expr.Pkg, t expr.Typer, limit uint32, threads int
 		dense.Push(&ds, -1)
 		dense.Push(&ws, -1)
 		dense.Push(&wn, -1)
-		if facts {
-			dense.Push(&is, -1)
-		}
+		dense.Push(&is, -1)
 	}
-	if facts {
-		for i, ins in t.Insts {
-			if dense.In(is, ins.Call) {
-				dense.SetOf(&is, ins.Call, i)
-			}
+	for i, ins in t.Insts {
+		if dense.In(is, ins.Call) {
+			dense.SetOf(&is, ins.Call, i)
 		}
 	}
 	for e in t.Entries {
@@ -533,6 +529,7 @@ func rowsPass(s store.Store, k expr.Pkg, t expr.Typer, limit uint32, threads int
 	}
 	if !verdict.Refused {
 		out = out.Concat(machineEntries(env, s, k, bodyCap))
+		out = out.Concat(packageLetsRows(env, s, k, bodyCap))
 		out = out.Concat(contextBuilds(env, s, k, bodyCap))
 		out = out.Concat(embedCollisions(env, s, k))
 	}
@@ -621,10 +618,15 @@ func checkBody(env rowEnv, w mut walker, s store.Store, k expr.Pkg, item declIte
 				if step(w, uint32(1)) {
 					w.file = f.File
 					w.errs = []dense.ID[store.TKey]{}
-					w.uses = []dense.ID[store.TKey]{}
+					// Its capability row is empty, a member law's its
+					// operation type's when that is no generic one, which
+					// the run binds (laws.go checkLaw's declUses): what it
+					// charges past that and no with binds is S102.
+					w.uses = rowsLawUses(s, f)
 					w.errIDs = []uint32{}
-					w.useIDs = []uint32{}
-					w.known = []bool{false, false}
+					let (uk, uids) = prepareRow(w, s, w.uses)
+					w.useIDs = uids
+					w.known = []bool{false, uk}
 					w.tries = 0
 					w.sites = []site{}
 					w.inLaw = true
@@ -632,9 +634,42 @@ func checkBody(env rowEnv, w mut walker, s store.Store, k expr.Pkg, item declIte
 					w.inLaw = false
 					if !w.meter.Out {
 						ds = reportLaw(w, s, k, f)
+						let lnames = types.Names{Params: f.Params, Foreign: k.Foreign, Pkg: "", Deps: k.Ifaces}
+						let lowner = "law \(types.NameText(p, f.Name))"
+						for st in w.sites {
+							if st.kind == kUses || st.kind == kUsesAt {
+								ds = ds.Append(rowsOwnedSite(s, lnames, w.caughtBy, p, f.File, st, lowner))
+							}
+						}
 					}
 				}
 			case option.None:
+			}
+			// Each pin case is an owner whose error and capability rows are
+			// empty, as a test's capability row is (reportTest): a failure it
+			// does not catch is S105, a capability it charges S102, named
+			// "pin i of law L" (types.md, Laws 16).
+			let ld = syntax.LawDeclOf(p.Tree, f.Decl)
+			let names = types.Names{Params: f.Params, Foreign: k.Foreign, Pkg: "", Deps: k.Ifaces}
+			// A member law's pin is refused, not typed (diag's LawClausesUnchecked).
+			let pinned = slices.Contains(syntax.TopDecls(p), f.Decl)
+			for ci in 0..(if pinned { syntax.Len(ld.Pins) } else { 0 }) {
+				if w.meter.Out || !step(w, uint32(1)) {
+					break
+				}
+				w.file = f.File
+				w.errs = []dense.ID[store.TKey]{}
+				w.uses = []dense.ID[store.TKey]{}
+				w.errIDs = []uint32{}
+				w.useIDs = []uint32{}
+				w.known = []bool{false, true}
+				w.tries = 0
+				w.sites = []site{}
+				walk(env, w, s, k, syntax.Item(p.Tree, ld.Pins, ci))
+				let owner = "pin \(ci + 1) of law \(types.NameText(p, f.Name))"
+				for st in w.sites {
+					ds = ds.Append(rowsOwnedSite(s, names, w.caughtBy, p, f.File, st, owner))
+				}
 			}
 		} else if syntax.KindOf(p.Tree, f.Decl) == syntax.KFuncDecl {
 			let fd = syntax.FuncDeclOf(p.Tree, f.Decl)
@@ -683,6 +718,92 @@ law TestCapabilityRowIsEmpty(n int) {
 	let src = "type Store { Get() int }\ntype Memory {} implements Store\nfunc Get(_ Memory) int { 1 }\nlet Live = context { Store: Memory }\n\ntest Unwired {\n\tassert Store.Get() == 1\n}\n\ntest Wired {\n\tassert with Live { Store.Get() } == 1\n}\n" + pad
 	let (_, _, ds, _) = runRowsSrc(src, uint32(4294967295), 1)
 	ds.Len() == 1 && ds[0].Code == "S102" && ds[0].Offset == strings.Index(src, "Store.Get() == 1") && strings.Contains(ds[0].Message, "capability row of test Unwired")
+}
+
+// PinCaseRowIsEmpty: a pin case's error and capability rows are empty
+// (checkBody's pin owner): a call that fails outside a catch is S105, a
+// call that needs a capability, or an operation call on one, is S102
+// naming "pin 1 of law L", and a clean call or a failure caught in the
+// case is no finding. Mutant: rows-law-pin-case-not-walked.
+law PinCaseRowIsEmpty(n int) {
+	let pick = (n%5 + 5) % 5
+	let (v, code) = if pick == 0 {
+		("mk(1)", "")
+	} else if pick == 1 {
+		("boom(1)", "S105")
+	} else if pick == 2 {
+		("boom(1) catch {\n\tcase Eg:\n\t\t0\n\t}", "")
+	} else if pick == 3 {
+		("need()", "S102")
+	} else {
+		("Clock.Now()", "S102")
+	}
+	let src = "type Eg {}\n\ntype Clock { Now() int }\n\nfunc mk(n int) int { n }\n\nfunc boom(n int) int fails Eg {\n\tif n > 0 {\n\t\tfail Eg{}\n\t}\n\tn\n}\n\nfunc need() int needs Clock { Clock.Now() }\n\nlaw L(a int) {\n\ta == a\n} pin {\n\t(\(v)),\n}\n"
+	let (_, _, ds, _) = runRowsSrc(src, uint32(4294967295), 1)
+	if code == "" {
+		return ds.Len() == 0
+	}
+	let at = strings.LastIndex(src, v)
+	ds.Len() == 1 && ds[0].Code == code && ds[0].Offset == at && (code == "S105" || strings.Contains(ds[0].Message, "capability row of pin 1 of law L"))
+}
+
+// rowsLawUses is the capability row of the law f's body: empty, or a
+// member law's operation type when that takes no bracket parameters
+// (laws.go capability; a generic one's is not held).
+func rowsLawUses(s store.Store, f expr.Fn) []dense.ID[store.TKey] {
+	match dense.Unpack(f.SelfRole) {
+	case option.Some{Value: r}:
+		if store.KindOfType(s, r) == store.KNamed { []dense.ID[store.TKey]{r} } else { []dense.ID[store.TKey]{} }
+	case option.None:
+		[]dense.ID[store.TKey]{}
+	}
+}
+
+// LawBodyChargesOnlyItsRow: a law's body may charge what its row holds
+// (nothing for a top-level law; its operation type for a member law) or
+// a with binds; an operation, a charging call or a local context whose
+// providers need more is S102 naming the law (laws.go checkLaw, rows.go
+// charge), and a literal handed to a binder is admitted.
+law LawBodyChargesOnlyItsRow(n int) {
+	let m = (n%6 + 6) % 6
+	let head = "type Meter { Get() int }\n\ntype Clock {\n\tNow() int,\n\tlaw Own() { Clock.Now() == 2 },\n}\n\ntype Good {} implements Meter\n\nfunc Get(_ Good) int { 1 }\n\nfunc meter() int needs Meter { Meter.Get() }\n\nfunc mk() Good needs Clock { Good }\n\nfunc holds(f func() bool needs Meter) bool { with context { Meter: Good } { f() } }\n\n"
+	let forms = []string{"law F() { Meter.Get() == 1 }\n", "law F() { meter() == 1 }\n", "law F() {\n\tlet c = context { Meter: mk() }\n\twith c { Meter.Get() == 1 }\n}\n", "law F() { Clock.Now() == 2 }\n", "law F() { with context { Meter: Good } { Meter.Get() == 1 } }\n", "law F() { holds(func() bool needs Meter { Meter.Get() == 1 }) }\n"}
+	let src = head + forms[m]
+	let got = rowsLines(src)
+	let tail = "which is not in the capability row of law F and no with provides it"
+	if m == 0 {
+		got == []string{"\(strings.LastIndex(src, "Meter.Get()")) S102 this call requires Meter, \(tail)"}
+	} else if m == 1 {
+		got == []string{"\(strings.LastIndex(src, "meter()")) S102 this call requires Meter, \(tail)"}
+	} else if m == 2 {
+		got == []string{"\(strings.LastIndex(src, "with c") + 5) S102 this expression requires Clock, \(tail)"}
+	} else if m == 3 {
+		got == []string{"\(strings.LastIndex(src, "Clock.Now()")) S102 this call requires Clock, \(tail)"}
+	} else {
+		got.Len() == 0
+	}
+}
+
+// rowsOwnedSite is the diagnostic of the site st of an owner no clause
+// can widen (a law's body, a pin case): S108 for a try of an infallible
+// call, S105 for an unhandled failure, S101 for a failure a literal's
+// error row does not list, and S102 for a capability the row of owner, or
+// of the literal, does not hold (rows.go chargeAs).
+func rowsOwnedSite(s store.Store, names types.Names, caughtBy Map[int, dense.ID[syntax.Node]], p syntax.Parsed, file int, st site, owner string) diag.Diag {
+	let at = syntax.NodePos(p, st.at)
+	let length = spanLen(p, at, syntax.NodeEnd(p, st.at))
+	if st.kind == kInfallible {
+		return infallible(file, at, length)
+	}
+	if isUnhandled(st.kind) {
+		return unhandledSite(s, names, caughtBy, p, file, at, length, st)
+	}
+	if st.kind == kErrors {
+		return diag.Diag{File: file, Offset: at, Length: length, Code: "S101", Message: "\(rowText(s, names, st.extra)) escapes \(litName(st)), whose error row \(rowText(s, names, st.decl)) does not list it"}
+	}
+	let who = if st.lit { litName(st) } else { owner }
+	let plain = if st.kind == kUsesAt { "this expression" } else { "this call" }
+	diag.Diag{File: file, Offset: at, Length: length, Code: "S102", Message: "\(chargeSubject(st, plain)) requires \(types.RowText(s, names, st.extra)), which is not in the capability row of \(who) and no with provides it"}
 }
 
 func prepareRow(w mut walker, s store.Store, row []dense.ID[store.TKey]) (bool, []uint32) {
@@ -1441,8 +1562,13 @@ func call(env rowEnv, w mut walker, s store.Store, k expr.Pkg, x dense.ID[syntax
 		// A wired[P] of the callee's needs row is the capabilities of its
 		// argument's wire form (expr.Typer WiredNeeds; types.md, Codecs 9).
 		let uses = if dense.In(env.wiredNeeds, n) && dense.Of(env.wiredNeeds, n) >= 0 { env.wiredNeedsRows[dense.Of(env.wiredNeeds, n)].Errs } else { store.OperandsOf(s, ops[ops.Len()-1]) }
-		if checkSimple(w, s, uses) || ownRowParams(env, w, s, k, x, c.Fun, uses) {
-			for u in uses {
+		// A row parameter of a generic callee is the row its instance gives
+		// it (actor.StartMachine's R | W | time.Scheduler at M's rows), with
+		// or without a with around the call (rows.md, Capability rows 2).
+		let resolved = rowsInstUses(env, s, n, uses)
+		if checkSimple(w, s, resolved) || ownRowParams(env, w, s, k, x, c.Fun, uses) {
+			let charged = if simple(s, resolved) { resolved } else { uses }
+			for u in charged {
 				if w.meter.Out {
 					return
 				}
@@ -1731,6 +1857,36 @@ law MachineEntryDeclaredSig(n int) {
 		return got.Len() == 0
 	}
 	got == []string{"\(strings.Index(src, "initial: Init()") + 9) S105 the failure {Eg} of this expression is not handled: use try, catch or return (rows.md, Error rows 3)"}
+}
+
+// rowsInstUses is the needs row uses of the call n of a generic function
+// at the instance the typer inferred for it: each row parameter of the
+// callee is the elements of the row its type argument gives it, every
+// other element is itself, each once. uses as it is when n has no
+// instance.
+func rowsInstUses(env rowEnv, s store.Store, n dense.ID[store.PNode], uses []dense.ID[store.TKey]) []dense.ID[store.TKey] {
+	if !dense.In(env.insts, n) || dense.Of(env.insts, n) < 0 {
+		return uses
+	}
+	let args = env.instRows[dense.Of(env.insts, n)].Args
+	let mut out = []dense.ID[store.TKey]{}
+	for u in uses {
+		let mut elems = []dense.ID[store.TKey]{u}
+		if store.KindOfType(s, u) == store.KParam && store.ArgOf(s, u) < args.Len() {
+			let a = args[store.ArgOf(s, u)]
+			elems = if store.KindOfType(s, a) == store.KRow || store.KindOfType(s, a) == store.KRowValue { store.OperandsOf(s, a) } else { []dense.ID[store.TKey]{a} }
+		}
+		for e in elems {
+			let mut seen = false
+			for o in out {
+				seen = seen || o == e
+			}
+			if !seen {
+				out = out.Append(e)
+			}
+		}
+	}
+	out
 }
 
 // instCharges adds to what the innermost with's block charges the

@@ -515,6 +515,65 @@ func closureDropSymIn[E objfmt.Emitter](c mut Ctx, a mut E) uint32 fails NotEmit
 	sym
 }
 
+// callIfaceOnlyFuncRef is whether local in f is defined only by one OFuncRef
+// (never a parameter or another instruction) and read only as a method operand
+// in OIfaceMake.Xs (or RC dup/drop), never as a runtime closure value (nor
+// boxed as OIfaceMake.A, pinned by OLocalRef, or passed across SSA edges).
+// Because emitIfaceMakeOp resolves such locals statically via
+// ifaceResolveFuncRef into the provider's static method table, makeClosure
+// stores NULL instead of allocating a heap closure cell.
+func callIfaceOnlyFuncRef(f mir.Func, local int) bool {
+	if local < f.Params || local < 0 {
+		return false
+	}
+	for o in f.Outs {
+		if slices.Contains(o, local) {
+			return false
+		}
+	}
+	for edge in f.EdgeA {
+		if slices.Contains(edge, local) {
+			return false
+		}
+	}
+	for edge in f.EdgeB {
+		if slices.Contains(edge, local) {
+			return false
+		}
+	}
+	for lp in f.LabelParams {
+		if slices.Contains(lp, local) {
+			return false
+		}
+	}
+	let mut defs = 0
+	for ins in f.Code {
+		if ins.Op == mir.OLocalRef && ins.A == local {
+			return false
+		}
+		if ins.Op == mir.OFuncRef && ins.D == local {
+			defs = defs + 1
+			continue
+		}
+		if slices.Contains(mir.Defs(ins), local) {
+			return false
+		}
+		if ins.Op == mir.ODup || ins.Op == mir.ODrop {
+			continue
+		}
+		if ins.Op == mir.OIfaceMake {
+			if ins.A == local {
+				return false
+			}
+			continue
+		}
+		if slices.Contains(mir.Uses(ins), local) {
+			return false
+		}
+	}
+	defs == 1
+}
+
 // makeClosure builds ins.D, a closure of function ins.A over ins.Xs.
 func makeClosure[E objfmt.Emitter](c mut Ctx, e mut E, ins mir.Ins) fails NotEmitted {
 	let fFails = c.P.Funcs[ins.A].Fails
@@ -524,6 +583,12 @@ func makeClosure[E objfmt.Emitter](c mut Ctx, e mut E, ins mir.Ins) fails NotEmi
 		if !ok || calledThrough(c.P, ft) && (!adapts(fFails, want) || thunkFails(c.P, ins.A) != want) {
 			return refuse(*c, "closure", "function failset differs from the value's type")
 		}
+	}
+	if ins.Op == mir.OFuncRef && callIfaceOnlyFuncRef(c.P.Funcs[c.fn], ins.D) {
+		let t = scratch(*c, 0)
+		e.MoveImm(t, uint64(0))
+		storeFrom(*c, e, ins.D, 0, t, 8)
+		return
 	}
 	let caps = if ins.Op == mir.OClosure { ins.Xs } else { []int{} }
 	let mut cts = []int{}

@@ -489,11 +489,18 @@ func join(xs []string, sep string) string {
 }
 
 // repeat is n copies of s; a negative n is a defect, as in Go (the
-// conversion of n to uint).
+// conversion of n to uint). As Go's, the room is made once and the copies
+// double: the cost is linear in the result, never in n.
 func repeat(s string, n int) string {
-	let mut b = MakeSlice[byte](s.Len() * int(uint(n)))
-	for _ in 0..n {
-		b = b.AppendString(s)
+	let total = s.Len() * int(uint(n))
+	let mut b = MakeSlice[byte](total)
+	if total == 0 {
+		return ""
+	}
+	b = b.AppendString(s)
+	for b.Len() < total {
+		let k = if total-b.Len() < b.Len() { total - b.Len() } else { b.Len() }
+		b = b.AppendString(b[0:k].Text())
 	}
 	b.Text()
 }

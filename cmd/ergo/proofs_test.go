@@ -279,3 +279,24 @@ func TestOneBodyEditRunsItsReach(t *testing.T) {
 		t.Fatalf("a one-body edit of Inc ran %d obligations %q; %d reach it", ran, names, reach)
 	}
 }
+
+// TestObligationsPairWithLinesByName: app binds the member law of std's
+// bench.Meter and that of its module's zz.Sizer. The checker lists the law
+// runs by package path (bench, then m/zz); the runner prints a law of the
+// program's sources before one of std (m/zz, then bench). Every obligation
+// runs and prints its line, so the run is split by proofs (the bug:
+// compiler/nb2/laws ran whole under "its obligations are not its run's
+// lines" for bench.Meter's run and backend.TestRunner's). Mutant
+// proof-plan-pairs-by-position.
+func TestObligationsPairWithLinesByName(t *testing.T) {
+	dir := t.TempDir()
+	writeFiles(t, dir, map[string]string{
+		"ergo.mod":   "module m\n",
+		"zz/zz.ergo": "type Sizer {\n\tSize() int,\n\tlaw Natural() { Size() >= 0 },\n}\n",
+		"app/a.ergo": "import bench\nimport m/zz\n\ntype box {} implements zz.Sizer\n\nfunc Size(b box) int { 1 }\n\ntype meter {} implements bench.Meter\n\nfunc Measure(m meter, b bench.Block, series []bench.Series) []bench.Sample {\n\tlet mut out = []bench.Sample{}\n\tfor _ in series {\n\t\tout = out.Append(bench.Lost{bench.NoMetric})\n\t}\n\tout\n}\n",
+	})
+	verdicts, _ := proofRun(t, filepath.Join(dir, "app"), false)
+	if len(verdicts) != 2 {
+		t.Fatalf("app ran %d law runs, want bench.Meter's and zz.Sizer's: %v", len(verdicts), verdicts)
+	}
+}

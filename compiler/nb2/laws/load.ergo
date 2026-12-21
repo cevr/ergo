@@ -5,6 +5,7 @@
 // bounds, seeded otherwise). Refusals are counted by cause; disagreements report
 // the smallest failing input.
 
+import compiler/check/bind
 import compiler/check/load
 import compiler/check/modcheck
 import compiler/check/store
@@ -222,6 +223,77 @@ func readPkg(dir string, path string) modcheck.Pkg fails LoadError needs fs.File
 // packages from stdDir (or auto-discovered when stdDir is empty), and parses
 // std/native.externs when present. Targets may be package directories, "..."
 // subtrees, or standalone .ergo files.
+// ReadsAssets is whether the package p.Loaded[i] calls the builtin that
+// embeds a file, the bare embedded[T](pattern) or the embed.File[T]
+// wrapper: the calls whose assets the lowering asks for (fromcheck's
+// embedded). It reads what the binder recorded, not the import list: the
+// bare builtin is a name the binder resolves outside the package (as the
+// checker's isBuiltin reads it), and needs no import of embed.
+// load.ReadUnitAssets then reads only the calls the checker typed as the
+// builtin. LoadPackages and ergo-nb2's package cache call it.
+func ReadsAssets(p load.Program, i int) bool {
+	let k = p.Loaded[i].K
+	let imports = slices.Contains(store.ImportPaths(p.Loaded[i].S), "embed")
+	for f in 0..k.Parsed.Len() {
+		let pf = k.Parsed[f]
+		for j in 0..syntax.NumNodes(pf.Tree) {
+			let id = syntax.NodeAt(pf.Tree, j)
+			if syntax.KindOf(pf.Tree, id) != syntax.KCallExpr {
+				continue
+			}
+			let fun = syntax.CallExprOf(pf.Tree, id).Fun
+			if syntax.KindOf(pf.Tree, fun) != syntax.KIndexExpr {
+				continue
+			}
+			let x = syntax.IndexExprOf(pf.Tree, fun).X
+			match syntax.ViewOf(pf.Tree, x) {
+			case syntax.Name:
+				if syntax.TokText(pf, syntax.TokStartingAt(pf, syntax.NodePos(pf, x))) == "embedded" {
+					match bind.ResolutionOf(k.U, k.Ps, bind.PNodeOf(k.Ps, f, x)) {
+					case bind.Outside:
+						return true
+					case _:
+					}
+				}
+			case syntax.SelectorExpr as se:
+				if imports && syntax.TokText(pf, syntax.TokStartingAt(pf, syntax.NodePos(pf, se.Sel))) == "File" {
+					return true
+				}
+			case _:
+			}
+		}
+	}
+	false
+}
+
+// ReadsAssetsWithoutImportingEmbed: a package that calls the bare
+// builtin embedded[string]("a.txt") and imports nothing has its file in
+// the program LoadPackages loads, and a law that reads it holds on the
+// interpreter instead of being refused for an asset the program lacks.
+law ReadsAssetsWithoutImportingEmbed(text string) {
+	let content = "bare:" + text
+	let mem = fstest.NewMemory()
+	mem.MkdirAll("/std") catch { case fs.Denied | fs.Failed: return false }
+	mem.MkdirAll("/ws/app") catch { case fs.Denied | fs.Failed: return false }
+	let appSrc = "let held = embedded[string](\"a.txt\")\n\nlaw AssetIsPresent() {\n\theld.Len() == \(content.Len())\n}\n"
+	let paths = []string{"/ws/ergo.mod", "/ws/app/a.txt", "/ws/app/p.ergo"}
+	let bodies = []string{"module sample\n", content, appSrc}
+	for i, path in paths {
+		mem.WriteFile(path, bodies[i]) catch { case fs.NotFound | fs.Denied | fs.Failed: return false }
+	}
+	let loaded = with context { fs.Files: mem, modcheck.Expander: modcheck.NoDerives } {
+		LoadPackages("/ws", "/std", []string{"./..."}) catch { case LoadError: return false }
+	}
+	let mut held = 0
+	for a in loaded.Program.Assets {
+		if loaded.Program.Loaded[a.Unit].Path == "sample/app" && a.Bytes == content.Bytes() {
+			held = held + 1
+		}
+	}
+	let sum = RunLoadedInterp(loaded, Options{..DefaultOptions(""), RunNative: false})
+	held == 1 && sum.Total == 1 && sum.Holds == 1 && sum.Refused == 0
+}
+
 func LoadPackages(workDir string, stdDir0 string, targets []string) Loaded fails LoadError needs fs.Files | modcheck.Expander {
 	let cleanWD = filepath.Clean(workDir)
 	let stdDir = ResolveStdDir(stdDir0, cleanWD)
@@ -304,7 +376,7 @@ func LoadPackages(workDir string, stdDir0 string, targets []string) Loaded fails
 	let diagnose = slices.Repeat([]bool{false}, pkgs.Len())
 	let res = modcheck.Diagnose(pkgs, diagnose, cleanWD, stdDir, 1, false)
 	// Diagnose reads no assets (every package is undiagnosed), so the
-	// program would hold none for a package whose files import embed: read
+	// program would hold none for a package that embeds a file: read
 	// each such package's single-file embed.File[T]("lit") calls from the
 	// package folder (load.FillAssets' untyped pass, typeAt over the loaded
 	// program), so the lowering finds a program.Assets entry for each call
@@ -315,7 +387,7 @@ func LoadPackages(workDir string, stdDir0 string, targets []string) Loaded fails
 	let module = load.ModuleOf(cleanWD)
 	let mut assets = []load.EmbeddedAsset{}
 	for i, dep in prog0.Loaded {
-		if !slices.Contains(store.ImportPaths(dep.S), "embed") {
+		if !ReadsAssets(prog0, i) {
 			continue
 		}
 		let typed = load.TypeAt(prog0, i)

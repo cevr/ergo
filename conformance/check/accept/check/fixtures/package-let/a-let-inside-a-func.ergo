@@ -1,0 +1,13 @@
+type E {}
+
+func f(n int) int fails E {
+	if n < 0 {
+		return E
+	}
+	n
+}
+
+func g() int fails E {
+	let x = try f(1)
+	x
+}

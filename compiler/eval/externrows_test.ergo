@@ -1,0 +1,155 @@
+// The agreement law over std's own natives and rows: every extern std
+// declares that the evaluator runs by a native and that std/native.externs
+// also gives an Ergo body agrees with that body on drawn arguments. It
+// lives in this test file so the provider over std on disk is not in the
+// compiler binary.
+import compiler/check/bind
+import compiler/check/load
+import compiler/check/modcheck
+import compiler/check/types
+import compiler/nativeabi/externs
+import compiler/syntax
+import fs
+import math
+import option
+import os
+import slices
+import strings
+
+// externrowsStd is std's folder as the agreement law reads it.
+type externrowsStd {
+	// externrowsFiles is std's folder, read only.
+	externrowsFiles() fs.Files,
+
+	// NativesWithARowAgreeWithTheirRowsBody: in a folder that is std, for
+	// every extern go function a std source declares (a gostd/src binding
+	// by its Go path) that the evaluator binds to a native
+	// (ResolveStdNativeID) and whose target has an Ergo row in
+	// native.externs, both found when the law runs, the native and the
+	// row's body give one answer (an equal value, an equal failure, or both
+	// a defect) on the cases drawn for the body's parameter types; and the
+	// row's function is in the program. A folder that is no std (a
+	// generated provider's empty one) states nothing.
+	law NativesWithARowAgreeWithTheirRowsBody() {
+		let files = externrowsFiles()
+		let rep = with context { fs.Files: files } { externrowsStdReport() }
+		if rep.Pairs < 0 {
+			return true
+		}
+		assert rep.Pairs > 0
+		assert externrowsReportText(rep) == ""
+		true
+	},
+}
+
+// externrowsStdReport is externrowsAgree over std's pairs, with Pairs -1
+// when the folder is no std.
+func externrowsStdReport() externrowsReport needs fs.Files {
+	let none = externrowsReport{Pairs: -1, Agreed: 0, Disagree: []string{}, NotDrawn: []string{}, Handles: []string{}, NoBody: []string{}, Unfinished: []string{}, Steps: []string{}}
+	let modText = fs.Files.ReadFile("ergo.mod") catch {
+	case fs.NotFound | fs.Denied | fs.Failed:
+		return none
+	}
+	if !strings.HasPrefix(modText, "module github.com/cevr/ergo/std\n") {
+		return none
+	}
+	let text = fs.Files.ReadFile(externs.File) catch {
+	case fs.NotFound | fs.Denied | fs.Failed:
+		""
+	}
+	let withRows = load.FillExternRows(load.EmptyProgram(), text) catch {
+	case externs.Malformed:
+		load.EmptyProgram()
+	}
+	let rows = externrowsOf(withRows, Map[string, ExternBody]{})
+	let pairs = externrowsPairsOf(externrowsStdDecls("."), rows)
+	let mut rowPkgs = []string{}
+	for p in pairs {
+		if !slices.Contains(rowPkgs, p.Row.Package) {
+			rowPkgs = rowPkgs.Append(p.Row.Package)
+		}
+	}
+	let lp = load.FillExternRows(externrowsStdProgram(rowPkgs), text) catch {
+	case externs.Malformed:
+		load.EmptyProgram()
+	}
+	let (prog0, _) = CompileProgram(lp)
+	let mut prog = prog0
+	externrowsAgree(&prog, pairs, uint64(1), externrowsPins)
+}
+
+// externrowsPins are the arguments the law runs first for a pair, by its
+// PATH.NAME (each scalar's bits): an import go FormatFloat at bitSize 32,
+// which a drawn int seldom is.
+let externrowsPins = Map[string, [][]uint64]{
+	"strconv.FormatFloat": [][]uint64{
+		[]uint64{math.Float64bits(1.0 / 3.0), uint64(103), ^uint64(0), uint64(32)},
+		[]uint64{math.Float64bits(1.0 / 3.0), uint64(101), uint64(5), uint64(32)},
+	},
+}
+
+// externrowsStdDecls is the extern go functions of the sources of std's
+// folder dir and every folder below it, testdata aside.
+func externrowsStdDecls(dir string) []externrowsDecl needs fs.Files {
+	let names = fs.Files.ReadDir(dir) catch {
+	case fs.NotFound | fs.Denied | fs.Failed:
+		return []externrowsDecl{}
+	}
+	let pkg = if dir == "." { "prelude" } else if strings.HasPrefix(dir, "gostd/src/") { dir[10:dir.Len()] } else { dir }
+	let mut out = []externrowsDecl{}
+	for name in slices.Sort(names) {
+		if strings.HasPrefix(name, ".") || strings.HasPrefix(name, "_") || name == "testdata" {
+			continue
+		}
+		let child = if dir == "." { name } else { dir + "/" + name }
+		if strings.HasSuffix(name, ".ergo") {
+			if strings.HasSuffix(name, "_test.ergo") {
+				continue
+			}
+			let text = fs.Files.ReadFile(child) catch {
+			case fs.NotFound | fs.Denied | fs.Failed:
+				continue
+			}
+			out = out.Concat(externrowsDeclsOf(pkg, text))
+			continue
+		}
+		out = out.Concat(externrowsStdDecls(child))
+	}
+	out
+}
+
+// externrowsStdProgram is std's packages paths, with those they import,
+// loaded as the checker loads std's: the bootstrap packages with their own
+// tables, every other with the tables they make.
+func externrowsStdProgram(paths []string) load.Program needs fs.Files {
+	let mut boot = []load.Unit{}
+	for path in []string{"collections", "option", "core", "prelude"} {
+		match modcheck.BootstrapUnit(".", path) {
+		case option.Some as u:
+			boot = boot.Append(u.Value)
+		case option.None:
+		}
+	}
+	let (bootUnits, ext, foreign) = modcheck.Bootstrapped(boot, 1)
+	let src = strings.Join(slices.Transform(paths, func(p string) string { "import " + p + "\n" }), "")
+	let root = load.Unit{
+		Tab:   load.Tables{Ext: ext, Foreign: foreign, PkgName: "main", PkgPath: "main"},
+		Files: []bind.File{bind.File{Name: "p.ergo", Parsed: syntax.Parse(src)}},
+		Paths: []string{"p.ergo"},
+		Path:  "main",
+		Dir:   ".",
+	}
+	let outside = load.OutsideUnits(bootUnits.Append(root), ".")
+	load.LoadAll(bootUnits.Concat(outside).Append(root), []types.Iface{}, 1)
+}
+
+// externrowsStdOnDisk is std's folder read only (fs.NewTestStd).
+type externrowsStdOnDisk { std fs.Files } implements externrowsStd
+
+func externrowsFiles(s externrowsStdOnDisk) fs.Files { s.std }
+
+// externrowsOnStdOnDisk runs externrowsStd's law on the real std, read
+// only.
+let externrowsOnStdOnDisk = context needs os.TestAmbient {
+	externrowsStd: externrowsStdOnDisk{std: fs.NewTestStd()},
+}

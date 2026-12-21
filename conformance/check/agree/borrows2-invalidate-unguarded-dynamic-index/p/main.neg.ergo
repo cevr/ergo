@@ -54,7 +54,7 @@ func WithCell(e mut Entry, f func() needs Cell) {
 func invalidate(i int, j int) {
 	let mut xs = []Box{Box{n: 1}, Box{n: 2}}
 	xs[i].Update(func(v mut int) {
-		xs[j].Free()
+		xs[j].Free() // want S108 "the callback may access the same place"
 		*v = 7
 	})
 }

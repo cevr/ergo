@@ -6,6 +6,7 @@ import compiler/check/types
 import compiler/syntax
 import dense
 import option
+import strings
 
 // LoopPatch records pending break or continue instruction indices within an active loop.
 type LoopPatch {
@@ -98,6 +99,12 @@ type CompileUnitCtx {
 	// values the checker converted, each the Machine or InputMachine type
 	// it converted to (its MachineConvs; compileMachineValue).
 	MachineTo Map[int, uint32],
+	// CellAt is the package nodes (by index) of the values the checker
+	// converted to an operation type one of whose methods takes a pointer
+	// (its Convs rows with Cell): each moves into a cell where it is
+	// converted (CompileExprNode), so every copy of the op value shares
+	// its writes, as the Go route's pointer in the interface does.
+	CellAt Map[int, bool],
 	// Shared is K's files and type tables, the one entry 0: the compile walk
 	// reads them through sharedOf and never writes them.
 	Shared Map[int, unitShared],
@@ -281,6 +288,7 @@ func countPackagePNodes(k expr.Pkg) int {
 }
 
 func buildUnitCtx(prog mut Program, pkgIdx uint32, pkgPath string, d load.Typed, pkgMap Map[string, uint32]) CompileUnitCtx {
+	releaseRecordPackage(prog, pkgIdx, pkgPath, d)
 	let n = countPackagePNodes(d.K)
 	let kSlim = expr.WithReachDeps(expr.WithDeps(d.K, []expr.Dep{}), []expr.Dep{})
 	let mut exprTypes = []uint32{}
@@ -362,6 +370,12 @@ func buildUnitCtx(prog mut Program, pkgIdx uint32, pkgPath string, d load.Typed,
 	for c in d.T.MachineConvs {
 		machineTo = machineTo.Put(dense.Index(c.At), ImportStoreType(prog, &tctx, c.To, []uint32{}))
 	}
+	let mut cellAt = Map[int, bool]{}
+	for c in d.T.Convs {
+		if c.Cell {
+			cellAt = cellAt.Put(dense.Index(c.At), true)
+		}
+	}
 	CompileUnitCtx{
 		PkgIdx:          pkgIdx,
 		PkgPath:         pkgPath,
@@ -377,6 +391,7 @@ func buildUnitCtx(prog mut Program, pkgIdx uint32, pkgPath string, d load.Typed,
 		Checked:         checked,
 		Bits:            bitsAt,
 		MachineTo:       machineTo,
+		CellAt:          cellAt,
 		Shared:          Map[int, unitShared]{}.Put(0, unitShared{Parsed: kSlim.Parsed, Kinds: kSlim.Kinds, Ext: kSlim.Ext, Foreign: kSlim.Foreign, Ifaces: kSlim.Ifaces}),
 	}
 }
@@ -1069,14 +1084,25 @@ func compileRefinedCheck(prog mut Program, ctx mut CompileUnitCtx, fb mut FnBuil
 	let okJump = EmitJumpOp(prog, OpJumpIfTrue, fb.File, whNode)
 	let tStrIdx = AddConst(prog, AllocStrVal(&prog.Arena, TypeString, tname))
 	EmitOp(prog, OpConst, uint8(0), tStrIdx, uint32(0), uint32(0), fb.File, nameNode)
-	EmitOp(prog, OpLoadLocal, uint8(0), itSlot, uint32(0), uint32(0), fb.File, nameNode)
-	EmitOp(prog, OpToString, uint8(0), uint32(0), uint32(0), uint32(0), fb.File, nameNode)
+	let wStrIdx = AddConst(prog, AllocStrVal(&prog.Arena, TypeString, compileWhereText(parsedAt(ctx, fb.File), whNode, tname)))
+	EmitOp(prog, OpConst, uint8(0), wStrIdx, uint32(0), uint32(0), fb.File, whNode)
 	EmitOp(prog, OpMakeRecord, uint8(0), unsatT, uint32(2), uint32(0), fb.File, nameNode)
 	EmitOp(prog, OpReturnFail, uint8(0), uint32(0), uint32(0), uint32(0), fb.File, nameNode)
 	PatchJumpTarget(prog, okJump, CurrentPC(*prog))
 	EmitOp(prog, OpLoadLocal, uint8(0), itSlot, uint32(0), uint32(0), fb.File, nameNode)
 	EmitOp(prog, OpConvert, uint8(0), targetT, uint32(0), uint32(0), fb.File, nameNode)
 	EmitOp(prog, OpReturnVal, uint8(0), uint32(0), uint32(0), uint32(0), fb.File, nameNode)
+}
+
+// compileWhereText is the Where a refined type tname's derived parse
+// function fails with: its where clause wh as one line, by stage 0's rule
+// (internal/stage0/syntax/refine.go deriveRefinement, WhereText): the
+// clause's tokens (syntax.WhereText), or "the where of tname" when that
+// text holds a backslash or a quote (deriveRefinement :124).
+func compileWhereText(p syntax.Parsed, wh dense.ID[syntax.Node], tname string) string {
+	let src = syntax.SourceOf(p)
+	let text = syntax.WhereText(src[syntax.NodePos(p, wh):syntax.NodeEnd(p, wh)])
+	if strings.IndexAny(text, "\\\"") >= 0 { "the where of " + tname } else { text }
 }
 
 func compileVarInitBodies(prog mut Program, ctx mut CompileUnitCtx, varNodes []uint32) {
@@ -1182,8 +1208,16 @@ func compileDeclFnBodies(prog mut Program, ctx mut CompileUnitCtx, fnNodes []uin
 				prog.Fns[int(fnIdx)].CodeLen = CurrentPC(*prog) - startPC
 				prog.Fns[int(fnIdx)].SlotCount = fb.SlotCount
 			case option.None:
-				// An extern the evaluator has no native for: a call is a
-				// defect naming it, never a zero result.
+				// An extern the evaluator has no native for runs the Ergo
+				// function its native.externs row names (externrows.ergo);
+				// with none, a call is a defect naming it, never a zero
+				// result.
+				let (_, tpIDs) = extractTypeParamNames(prog, p, fd.TypeParams)
+				if externrowsCompileCall(prog, p, fd.Extern, tpIDs, fnIdx, uint32(f), dc) {
+					prog.Fns[int(fnIdx)].CodeLen = CurrentPC(*prog) - startPC
+					prog.Fns[int(fnIdx)].SlotCount = fnMeta.ParamCount
+					continue
+				}
 				let msg = NoNativeExternDefectPrefix() + ctx.PkgPath + "." + fnMeta.Name
 				let mIdx = AddConst(prog, AllocStrVal(&prog.Arena, TypeString, msg))
 				EmitOp(prog, OpConst, uint8(0), mIdx, uint32(0), uint32(0), uint32(f), dc)
@@ -1228,6 +1262,7 @@ func compileDeclFnBodies(prog mut Program, ctx mut CompileUnitCtx, fnNodes []uin
 				prog.Fns[int(fnIdx)].SlotCount = fb.SlotCount
 			case option.None:
 			}
+			casesCompilePins(prog, ctx, p, f, fnIdx, ld)
 		}
 	}
 }
@@ -1344,7 +1379,6 @@ func compilePendingClosureBodies(prog mut Program, ctx mut CompileUnitCtx) {
 		let f = int(pc.File)
 		let p = ctx.K.Parsed[f]
 		let flNode = syntax.NodeAt(p.Tree, int(pc.NodeIdx))
-		let fl = syntax.FuncLitOf(p.Tree, flNode)
 		let startPC = CurrentPC(*prog)
 		prog.Fns[int(pc.FnIdx)].CodeStart = startPC
 		let mut fb = newBuilder(ctx.PkgIdx, pc.File, pc.FnIdx, fnMeta.FailsType, fnMeta.ReturnType, pc.TypeParams, pc.TypeParamID, false)
@@ -1353,7 +1387,11 @@ func compilePendingClosureBodies(prog mut Program, ctx mut CompileUnitCtx) {
 			fb.CapTypes = fb.CapTypes.Append(pc.CapTypes[ci])
 			fb.CapIsRef = fb.CapIsRef.Append(pc.CapIsRef[ci])
 		}
-		let (pNodes, _) = extractParamNames(p, fl.Type)
+		// A trailing block (compileExprBlockClosure) is a body of no
+		// parameters; a func literal binds its parameters first.
+		let isBlock = syntax.KindOf(p.Tree, flNode) == syntax.KBlockStmt
+		let body = if isBlock { flNode } else { syntax.FuncLitOf(p.Tree, flNode).Body }
+		let (pNodes, _) = if isBlock { ([]dense.Opt[syntax.Node]{}, []string{}) } else { extractParamNames(p, syntax.FuncLitOf(p.Tree, flNode).Type) }
 		let mut pIdx = int(fnMeta.ParamStart)
 		for _, optNode in pNodes {
 			let pt = if pIdx < prog.ParamTypes.Len() { prog.ParamTypes[pIdx] } else { TypeVoid }
@@ -1367,22 +1405,27 @@ func compilePendingClosureBodies(prog mut Program, ctx mut CompileUnitCtx) {
 			pIdx = pIdx + 1
 		}
 		fb.ParamCount = fnMeta.ParamCount
-		compileFunctionBlock(prog, ctx, &fb, fl.Body, fnMeta.ReturnType != TypeVoid || fnMeta.FailsType != TypeVoid)
+		compileFunctionBlock(prog, ctx, &fb, body, fnMeta.ReturnType != TypeVoid || fnMeta.FailsType != TypeVoid)
 		prog.Fns[int(pc.FnIdx)].CodeLen = CurrentPC(*prog) - startPC
 		prog.Fns[int(pc.FnIdx)].SlotCount = fb.SlotCount
 		prog.Fns[int(pc.FnIdx)].CapCount = uint32(pc.CapDefs.Len())
 	}
 }
 
-// CompileProgram compiles all packages in loadProg into a self-contained executable Program.
+// CompileProgram compiles all packages in loadProg into a self-contained
+// executable Program; a call of an extern with no native runs the body
+// its row in loadProg.ExternRows names (load.FillExternRows).
 func CompileProgram(loadProg load.Program) (Program, []EvalError) {
-	let (prog, errs, _) = compileProgramTracked(loadProg)
-	(prog, errs)
+	CompileProgramRows(loadProg, Map[string, ExternBody]{})
 }
 
-func compileProgramTracked(loadProg0 load.Program) (Program, []EvalError, int) {
+func compileProgramTracked(loadProg0 load.Program, passed Map[string, ExternBody]) (Program, []EvalError, int) {
+	let rows = externrowsOf(loadProg0, passed)
 	let (loadProg, memberBound) = memberlawProgram(loadProg0)
 	let mut prog = NewProgram()
+	prog.ExternRows = rows
+	prog.Embeds = loadProg.Assets
+	prog.EmbedAt = embeddedIndex(loadProg.Assets)
 	let errs = []EvalError{}
 	let nPkgs = loadProg.Loaded.Len()
 	for i in 0..nPkgs {
@@ -1401,9 +1444,13 @@ func compileProgramTracked(loadProg0 load.Program) (Program, []EvalError, int) {
 	}
 	let pkgMap = BuildPkgPathMap(prog)
 	for i in 0..nPkgs {
+		registerDepTypeNames(&prog, uint32(i), loadProg.Loaded[i].K)
+	}
+	for i in 0..nPkgs {
 		let dep = loadProg.Loaded[i]
 		registerDepTypes(&prog, uint32(i), prog.PkgPaths[i], dep.S, dep.K, pkgMap)
 	}
+	fillEarlyInstances(&prog.Types)
 	let mut liveCtxs = 0
 	let mut peakLiveCtxs = 0
 	let mut allVars = [][]uint32{}
@@ -1502,9 +1549,13 @@ func compileCtxRetainingRef(loadProg load.Program) Program {
 	}
 	let pkgMap = BuildPkgPathMap(prog)
 	for i in 0..nPkgs {
+		registerDepTypeNames(&prog, uint32(i), loadProg.Loaded[i].K)
+	}
+	for i in 0..nPkgs {
 		let d = load.TypeAt(loadProg, i)
 		RegisterPackageTypes(&prog, uint32(i), prog.PkgPaths[i], d, pkgMap)
 	}
+	fillEarlyInstances(&prog.Types)
 	let mut ctxs = []CompileUnitCtx{}
 	let mut allVars = [][]uint32{}
 	let mut allFns = [][]uint32{}
@@ -1625,7 +1676,7 @@ law CompileProgramLiveUnitContextsDoNotGrowWithPackages(size uint8) {
 	let n = 2 + int(size%uint8(7))
 	let lp2 = load.LoadAll(compileCtxChainUnits(2), []types.Iface{}, 1)
 	let lpn = load.LoadAll(compileCtxChainUnits(n), []types.Iface{}, 1)
-	let (_, errs2, peak2) = compileProgramTracked(lp2)
-	let (pn, errsn, peakN) = compileProgramTracked(lpn)
+	let (_, errs2, peak2) = compileProgramTracked(lp2, Map[string, ExternBody]{})
+	let (pn, errsn, peakN) = compileProgramTracked(lpn, Map[string, ExternBody]{})
 	errs2.Len() == 0 && errsn.Len() == 0 && peak2 == 1 && peakN == peak2 && compileCtxProgramsEqual(pn, compileCtxRetainingRef(lpn))
 }

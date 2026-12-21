@@ -1,0 +1,89 @@
+import compiler/check/modcheck
+import compiler/driver
+import compiler/nativert
+import compiler/nb2/interp
+import compiler/syntax
+import dense
+import fs
+import fstest
+import strings
+
+// assetsBareEmbedded is whether the call n is a bare embedded[T](pattern)
+// (the builtin embed.File stands for, written without the wrapper): the
+// checker records it among the file's builtin calls, as it records the
+// wrapper's, and the loader reads its asset by that record
+// (load.ReadUnitAssets). Such a call is no conversion of its argument:
+// it lowers as the asset's content, from load.Program's Assets (embedded).
+func assetsBareEmbedded(pb mut Pb, fb mut Fb, n dense.ID[syntax.Node]) bool fails Refused {
+	let call = try pnode(pb, fb, n)
+	for bc in (try typedOf(pb, fb)).T.Builtins {
+		if bc.Name == "embedded" && bc.Call == call {
+			return true
+		}
+	}
+	false
+}
+
+let assetsBareMain = "let first = embedded[string](\"a.txt\")\n\nlet b = embedded[[]byte](\"b.txt\")\n\nfunc Main(argc int) string {\n\tlet mut s = first + \"|\"\n\tfor c in b {\n\t\ts = s + \"\\(int(c)),\"\n\t}\n\ts\n}\n"
+
+// assetsContent is the drawn file content BareEmbeddedFileIsItsContent
+// embeds: empty, one byte, a NUL, bytes that are no UTF-8, or a long text.
+func assetsContent(text string, pick int) string {
+	match ((pick % 5) + 5) % 5 {
+	case 0:
+		""
+	case 1:
+		if text.Len() > 0 { text[0:1] } else { "x" }
+	case 2:
+		[]byte{0}.Text() + text
+	case 3:
+		[]byte{255, 0, 254, 192}.Text() + text
+	case _:
+		strings.Repeat(text+"\n", 64)
+	}
+}
+
+// assetsCodes is what the program BareEmbeddedFileIsItsContent lowers
+// prints for the bytes of s: each byte's code and a comma.
+func assetsCodes(s string) string {
+	let mut out = ""
+	for c in s.Bytes() {
+		out = out + "\(int(c)),"
+	}
+	out
+}
+
+// BareEmbeddedFileIsItsContent: a package-level let of a bare
+// embedded[string]("a.txt") and one of embedded[[]byte]("b.txt") hold the
+// two files' bytes on the interpreter (the native law route), each call
+// its own asset, never the path string: the content is drawn (empty, one
+// byte, a NUL, non-UTF-8 bytes, a long text).
+law BareEmbeddedFileIsItsContent(text string, pick int) {
+	let a = assetsContent(text, pick)
+	let b = "b" + a
+	let mem = fstest.NewMemory()
+	mem.MkdirAll("/m") catch { case fs.Denied | fs.Failed: return false }
+	let paths = []string{"/m/ergo.mod", "/m/p.ergo", "/m/a.txt", "/m/b.txt"}
+	let bodies = []string{"module m\n", assetsBareMain, a, b}
+	for i, path in paths {
+		mem.WriteFile(path, bodies[i]) catch { case fs.NotFound | fs.Denied | fs.Failed: return false }
+	}
+	with context { fs.Files: mem, modcheck.Expander: modcheck.NoDerives } {
+		let st = driver.Discover("/m", []string{"."}) catch { case driver.DiscoverError | driver.ParseError | fs.NotFound | fs.Denied | fs.Failed: return false }
+		let (r, p) = modcheck.CheckLoaded(st, "/m", "", false, []string{}, 1) catch { case driver.CycleError | fs.NotFound | fs.Denied | fs.Failed: return false }
+		if !r.Checked {
+			assert r.Diagnostics[0].Message == ""
+			return false
+		}
+		let prog = Program(p, "m", "Main", []nativert.Row{}) catch {
+		case Refused as rf:
+			assert rf.Why == ""
+			return false
+		}
+		let mut m = interp.New(prog, 10000000)
+		let res = interp.Run(&m, []interp.V{interp.IntV(1)})
+		assert res.Kind == interp.RValue
+		assert res.V.S == a+"|"+assetsCodes(b)
+		true
+	}
+}

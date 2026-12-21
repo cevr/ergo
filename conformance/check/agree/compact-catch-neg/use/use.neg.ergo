@@ -13,7 +13,7 @@ func parse(n int) int fails Bad {
 
 // Value catches a type the row does not hold.
 func Value() int {
-	parse(1) catch { case Other: 0 }
+	parse(1) catch { case Other: 0 } // want S103 S108 "this catch does not handle {Bad}"
 }
 
 func main() {}

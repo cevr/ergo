@@ -12,6 +12,7 @@ import dense
 import fs
 import fstest
 import option
+import strconv
 import strings
 
 // Refined types' parse functions (types.md, Refined types): ParseX(v) is
@@ -87,11 +88,13 @@ func parseFuncOf(pb mut Pb, at int, pkg int, file int, fname dense.ID[syntax.Nod
 	let cd = try typedAt(pb, pkg)
 	let mut found = false
 	let mut r = facts.Refinement{Len: false, Spans: []facts.Span{}}
+	let mut pat option.Option[facts.Pattern] = option.None
 	for x in try refinementsAt(pb, pkg) {
 		if x.File == file && x.Name == fname {
 			match x.R {
 			case option.Some as d:
 				r = d.Value
+				pat = x.Pattern
 				found = true
 			case option.None:
 				fail refuse("parse: the refinement of \(syntax.NameText(cd.K.Parsed[file], fname)) is not decided")
@@ -111,7 +114,7 @@ func parseFuncOf(pb mut Pb, at int, pkg int, file int, fname dense.ID[syntax.Nod
 		i.Value
 	case option.None:
 		let pos = try declPos(pb, pkg, file, fname, pb.paths[pkg]+"."+name)
-		let i = try parseFunc(pb, pos, at, key, r, sig.pt, sig.rt, sig.failset, name, whereOf(cd.K.Parsed[file], fname))
+		let i = try parsePatternFunc(pb, pos, at, key, r, pat, sig.pt, sig.rt, sig.failset, name, whereOf(cd.K.Parsed[file], fname))
 		pb.keys = pb.keys.Append(key)
 		pb.byKey = pb.byKey.Put(key, i)
 		i
@@ -236,6 +239,14 @@ func whereLawProgram(pb mut Pb, root string, typeName string) mir.Program fails 
 // with failset's one record, Unsatisfied{Type: name, Where: where} (the
 // Go route's), and is its index.
 func parseFunc(pb mut Pb, pos mir.Pos, at int, key string, r facts.Refinement, pt int, rt int, failset []int, name string, where string) int fails Refused {
+	try parsePatternFunc(pb, pos, at, key, r, option.None, pt, rt, failset, name, where)
+}
+
+// parsePatternFunc is parseFunc of a refinement whose where may hold a
+// pattern, matches(it, `…`): the value passes when its length is in a
+// span of r and pat, the automaton the checker compiled (facts.Refined),
+// admits it, as stage 0's lowering writes it (lower/refinematch.go).
+func parsePatternFunc(pb mut Pb, pos mir.Pos, at int, key string, r facts.Refinement, pat option.Option[facts.Pattern], pt int, rt int, failset []int, name string, where string) int fails Refused {
 	let mut fb = try newFb(pb, at, 0, []int{}, 1)
 	fb.pos = pos
 	let v = newLocal(&fb, pt)
@@ -266,6 +277,15 @@ func parseFunc(pb mut Pb, pos mir.Pos, at int, key string, r facts.Refinement, p
 		fail refuse("parse: \(pb.tab.Types[pt].Name) to \(pb.tab.Types[rt].Name)")
 	}
 	let ok = newLabel(&fb)
+	let pass = match pat {
+	case option.Some:
+		if pk != mir.KString {
+			fail refuse("parse: a pattern over a \(pb.tab.Types[pt].Name)")
+		}
+		newLabel(&fb)
+	case option.None:
+		ok
+	}
 	let unsigned64 = pb.tab.Types[st].Kind == mir.KUint && pb.tab.Types[st].Width == 8
 	let signed64 = pb.tab.Types[st].Kind == mir.KInt && pb.tab.Types[st].Width == 8
 	for sp in r.Spans {
@@ -274,8 +294,17 @@ func parseFunc(pb mut Pb, pos mir.Pos, at int, key string, r facts.Refinement, p
 		try checkBound(sp.Hi, unsigned64, signed64)
 		try bound(&fb, subject, st, sp.Lo, mir.BGe, next)
 		try bound(&fb, subject, st, sp.Hi, mir.BLe, next)
-		jump(&fb, ok)
+		jump(&fb, pass)
 		label(&fb, next)
+	}
+	match pat {
+	case option.Some as p:
+		let no = newLabel(&fb)
+		jump(&fb, no)
+		label(&fb, pass)
+		parseMatch(pb, &fb, p.Value, v, ok, no)
+		label(&fb, no)
+	case option.None:
 	}
 	let u = newLocal(&fb, failset[0])
 	emit(&fb, mir.Ins{..ins(mir.ORec, u, -1, -1, -1), Xs: []int{constStr(pb, &fb, name), constStr(pb, &fb, where)}})
@@ -285,6 +314,174 @@ func parseFunc(pb mut Pb, pos mir.Pos, at int, key string, r facts.Refinement, p
 	let i = pb.funcs.Len()
 	pb.funcs = pb.funcs.Append(mir.Func{..mir.NewFunc(key, 1, fb.locals, rt, failset, fb.code, fb.labels), MutArgs: []bool{false}, Pos: pos})
 	i
+}
+
+// ParsePatternAdmitsAsTheCheckersAutomaton: a derived Parse of a pattern
+// refinement, type P string where matches(it, `p`), lowered and run on
+// the interpreter tier, accepts a string (and gives it back) exactly when
+// the automaton the checker compiled for p admits it (facts.Admits): p
+// drawn from the pattern grammar, the strings drawn at random and along
+// the automaton's edges. Kills mutant
+// 'fromcheck-parse-drops-a-pattern-refinements-matches'.
+law ParsePatternAdmitsAsTheCheckersAutomaton(n int) {
+	assert parsePatternReport(n) == ""
+	true
+}
+
+// parseDraw is the law's draws: a linear congruential stream.
+type parseDraw { s int }
+
+// parseNext is the next draw below k.
+func parseNext(d mut parseDraw, k int) int {
+	d.s = (d.s*1103515245 + 12345) % 2147483648
+	(d.s / 65536) % k
+}
+
+// parseAtoms are the pattern grammar's atoms the law draws.
+let parseAtoms = []string{"a", "b", "-", "[a-c]", "[^a]", "\\d", ".", "[0-9A-Za-z]", "é", "\\w"}
+
+// parseRepeats are the repeats the law puts after a drawn atom.
+let parseRepeats = []string{"", "", "", "*", "+", "?", "{2}", "{1,3}", "{0,}", "*?"}
+
+// parseAlphabet is the runes the law's random strings are made of.
+let parseAlphabet = []string{"a", "b", "-", "c", "1", "Z", "é", "\n", "x", "_"}
+
+func parseAlt(d mut parseDraw, depth int) string {
+	let first = d.parseSeq(depth)
+	if d.parseNext(4) == 0 { first + "|" + d.parseSeq(depth) } else { first }
+}
+
+func parseSeq(d mut parseDraw, depth int) string {
+	let mut out = ""
+	for _ in 0..1+d.parseNext(3) {
+		let k = d.parseNext(if depth > 0 { parseAtoms.Len() + 2 } else { parseAtoms.Len() })
+		let atom = if k < parseAtoms.Len() {
+			parseAtoms[k]
+		} else if k == parseAtoms.Len() {
+			"(" + d.parseAlt(depth-1) + ")"
+		} else {
+			"(?:" + d.parseAlt(depth-1) + ")"
+		}
+		out = out + atom + parseRepeats[d.parseNext(parseRepeats.Len())]
+	}
+	out
+}
+
+// parseWalk is a string along p's edges from the start: a rune of a drawn
+// edge at each step, stopping at an accepting state or a dead end.
+func parseWalk(d mut parseDraw, p facts.Pattern) string {
+	let mut q = 0
+	let mut out = ""
+	for _ in 0..6 {
+		let st = p.States[q]
+		if st.Edges.Len() == 0 || (st.Accept && d.parseNext(3) == 0) {
+			break
+		}
+		let e = st.Edges[d.parseNext(st.Edges.Len())]
+		let r = if d.parseNext(2) == 0 { e.Lo } else { e.Hi }
+		out = out + rune(r).RuneText()
+		q = e.To
+	}
+	out
+}
+
+// parsePatternReport is "" when the lowered ParseP of a pattern drawn by
+// seed agrees with facts.Admits on the drawn strings, else what differs.
+func parsePatternReport(seed int) string {
+	let mut d = parseDraw{s: (seed%2147483648 + 2147483648) % 2147483648}
+	let pat = d.parseAlt(1)
+	let src = "type P string where matches(it, `" + pat + "`)\n\nfunc Probe(s string) int {\n\tlet p = ParseP(s) catch {\n\tcase Unsatisfied:\n\t\treturn 0\n\t}\n\tif string(p) == s { 1 } else { 2 }\n}\n"
+	let mem = fstest.NewMemory()
+	let paths = []string{"/m/ergo.mod", "/m/p.ergo", "/std/builtin.ergo", "/std/prelude.ergo"}
+	let bodies = []string{"module m\n", src, "", parseRefinePrelude}
+	for i, path in paths {
+		mem.MkdirAll(path[0:strings.LastIndex(path, "/")]) catch { case fs.Denied | fs.Failed: return "mkdir \(path)" }
+		mem.WriteFile(path, bodies[i]) catch { case fs.NotFound | fs.Denied | fs.Failed: return "write \(path)" }
+	}
+	with context { fs.Files: mem, modcheck.Expander: modcheck.NoDerives } {
+		let st = driver.Discover("/m", []string{"."}) catch { case driver.DiscoverError | driver.ParseError | fs.NotFound | fs.Denied | fs.Failed: return "discover" }
+		let (r, p) = modcheck.CheckLoaded(st, "/m", "/std", false, []string{}, 1) catch { case driver.CycleError | fs.NotFound | fs.Denied | fs.Failed: return "check" }
+		if !r.Checked {
+			return "pattern \(pat): diag: \(r.Diagnostics[0].Message)"
+		}
+		let mut pb = NewPb(p, false)
+		let prog = ProgramOn(&pb, "m", "Probe") catch { case Refused as rf: return "pattern \(pat): refused: \(rf.Why)" }
+		let mi = pkgIndex(&pb, "m") catch { case Refused as rf: return "index: \(rf.Why)" }
+		let refs = refinementsAt(&pb, mi) catch { case Refused as rf: return "refinements: \(rf.Why)" }
+		let compiled = match refs[0].Pattern {
+		case option.Some as c:
+			c.Value
+		case option.None:
+			return "pattern \(pat): the checker compiled no pattern"
+		}
+		let mut strs = []string{}
+		for _ in 0..3 {
+			let mut s = ""
+			for _ in 0..d.parseNext(4) {
+				s = s + parseAlphabet[d.parseNext(parseAlphabet.Len())]
+			}
+			strs = strs.Append(s)
+		}
+		for _ in 0..3 {
+			strs = strs.Append(d.parseWalk(compiled))
+		}
+		for s in strs {
+			let want = if facts.Admits(compiled, s) { 1 } else { 0 }
+			let mut im = interp.New(prog, 100000)
+			let res = interp.Call(&im, prog.Entry, []interp.V{interp.V{..interp.IntV(0), S: s}})
+			if res.Kind != interp.RValue || res.V.N != want {
+				return "pattern \(pat) on \(strconv.Quote(s)): kind \(res.Kind) got \(res.V.N) msg \(res.Msg), want \(want)"
+			}
+		}
+		""
+	}
+}
+
+// parseMatch runs the automaton p over the runes of the string v, as
+// facts.Admits does (an invalid byte is U+FFFD): a loop that decodes a
+// rune, dispatches on the state q and takes the edge whose span holds the
+// rune; it goes to yes when the whole of v ends in an accepting state,
+// else to no. The edges of a state are sorted, so a rune below an edge's
+// Lo has no edge.
+func parseMatch(pb mut Pb, fb mut Fb, p facts.Pattern, v int, yes int, no int) {
+	let n = newLocal(fb, mir.TInt)
+	emit(fb, ins(mir.OLen, n, v, -1, -1))
+	let i = constInt(fb, mir.TInt, 0)
+	let w = constInt(fb, mir.TInt, 1)
+	let q = constInt(fb, mir.TInt, 0)
+	let top = newLabel(fb)
+	let step = newLabel(fb)
+	let end = newLabel(fb)
+	label(fb, top)
+	emit(fb, ins(mir.OBranch, -1, cmpTo(fb, i, n, mir.BLt), step, end))
+	label(fb, step)
+	let r = decodeAt(pb, fb, v, i, n, w)
+	emit(fb, ins(mir.OBin, i, i, w, mir.BAdd))
+	let rt = fb.locals[r]
+	for k, s in p.States {
+		let body = newLabel(fb)
+		let other = newLabel(fb)
+		emit(fb, ins(mir.OBranch, -1, cmpK(fb, q, k, mir.BEq), body, other))
+		label(fb, body)
+		for e in s.Edges {
+			let skip = newLabel(fb)
+			exitIf(fb, cmpTo(fb, r, constInt(fb, rt, e.Lo), mir.BLt), no)
+			exitIf(fb, cmpTo(fb, r, constInt(fb, rt, e.Hi), mir.BGt), skip)
+			emit(fb, ins(mir.OMove, q, constInt(fb, mir.TInt, e.To), -1, -1))
+			jump(fb, top)
+			label(fb, skip)
+		}
+		jump(fb, no)
+		label(fb, other)
+	}
+	jump(fb, no)
+	label(fb, end)
+	for k, s in p.States {
+		if s.Accept {
+			exitIf(fb, cmpK(fb, q, k, mir.BEq), yes)
+		}
+	}
+	jump(fb, no)
 }
 
 // minInt64Mag is the magnitude of int64's least value (facts.maxNeg).
@@ -329,7 +526,7 @@ func bound(fb mut Fb, x int, t int, k facts.Num, op int, no int) fails Refused {
 }
 
 // whereOf is the where of the type declaration named by the node name of
-// p, as one line (WhereText); "" when it has none.
+// p, as one line (syntax.WhereText); "" when it has none.
 func whereOf(p syntax.Parsed, name dense.ID[syntax.Node]) string {
 	let decls = syntax.FileOf(p.Tree, syntax.Root(p.Tree)).Decls
 	for i in 0..syntax.Len(decls) {
@@ -344,55 +541,11 @@ func whereOf(p syntax.Parsed, name dense.ID[syntax.Node]) string {
 		match dense.Unpack(td.Where) {
 		case option.Some as w:
 			let src = syntax.SourceOf(p)
-			return WhereText(src[syntax.NodePos(p, w.Value):syntax.NodeEnd(p, w.Value)])
+			return syntax.WhereText(src[syntax.NodePos(p, w.Value):syntax.NodeEnd(p, w.Value)])
 		case option.None:
 		}
 	}
 	""
-}
-
-// WhereText is the predicate sub as one line, as the Go route's derived
-// parse function states it (stage 0's tokenText rule,
-// internal/stage0/syntax/refine.go): its tokens one space apart, none
-// inside parentheses or after a unary operator. whereOf here and
-// cmd/ergo's inspectWhereText (ergo inspect facts) read it.
-func WhereText(sub string) string {
-	let sc = syntax.Scan(sub)
-	let n = syntax.NumToks(sc.Toks)
-	let mut b = strings.NewBuilder()
-	let mut prev = uint8(0)
-	let mut kinds = []uint8{}
-	for i in 0..n {
-		let t = syntax.TokAt(sc.Toks, i)
-		let k = syntax.Kind(sc.Toks, t)
-		if k == syntax.EOF {
-			break
-		}
-		let start = syntax.Start(sc.Toks, t)
-		let end = syntax.End(sub, k, start)
-		if k == syntax.Semicolon || end <= start {
-			continue
-		}
-		let unary = (prev == syntax.Sub || prev == syntax.Add) && unaryAt(kinds)
-		let tight = prev == syntax.LParen || k == syntax.RParen || prev == syntax.Not || unary
-		if prev != uint8(0) && !tight {
-			b.WriteString(" ")
-		}
-		b.WriteString(sub[start:end])
-		kinds = kinds.Append(k)
-		prev = k
-	}
-	b.String()
-}
-
-// unaryAt is whether the last of kinds, a + or -, is a sign: it starts the
-// predicate or follows an operator or (.
-func unaryAt(kinds []uint8) bool {
-	if kinds.Len() < 2 {
-		return true
-	}
-	let before = kinds[kinds.Len()-2]
-	before == syntax.LParen || before == syntax.Not || before == syntax.Land || before == syntax.Lor || before == syntax.Eql || before == syntax.Neq || before == syntax.Lss || before == syntax.Leq || before == syntax.Gtr || before == syntax.Geq || before == syntax.Add || before == syntax.Sub || before == syntax.Mul || before == syntax.Quo || before == syntax.Rem
 }
 
 // ParseUint64HighBoundAndMapLenRefinementsRun: the checker accepts a

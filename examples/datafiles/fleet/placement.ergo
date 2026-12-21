@@ -1,0 +1,65 @@
+// Package fleet is where the service runs: the hosts of testdata/hosts.csv
+// and the team that owns each zone, testdata/owners.tsv. A CSV or TSV field
+// is text, so a weight is read here and a row whose weight is not a
+// number is a placement of weight 0.
+
+import ../testdata/hosts.csv
+import ../testdata/owners.tsv
+import strconv
+
+// Placement is one host, its zone, its share of traffic and the team
+// paged for it.
+type Placement { Host string, Zone string, Weight int, Team string }
+
+// Owner is the team that owns zone in rows, or "nobody".
+func Owner(rows []owners.OwnersItem, zone string) string {
+	for r in rows {
+		if r.Zone == zone {
+			return r.Team
+		}
+	}
+	"nobody"
+}
+
+// OwnerFindsTheZone: a zone of the rows is owned by the first row's
+// team that names it; a zone no row names is owned by nobody.
+law OwnerFindsTheZone(zone string, team string, other string) {
+	let row = owners.OwnersItem{Zone: zone, Team: team, Pager: ""}
+	let rows = []owners.OwnersItem{row, owners.OwnersItem{Zone: zone, Team: other, Pager: ""}}
+	Owner(rows, zone) == team && Owner([]owners.OwnersItem{}, zone) == "nobody"
+}
+
+// Weight is the weight text reads as, or 0 when it is not a number of
+// at least 0.
+func Weight(text string) int {
+	let n = strconv.Atoi(text) catch {
+	case strconv.Malformed | strconv.OutOfRange:
+		return 0
+	}
+	if n < 0 { 0 } else { n }
+}
+
+// WeightReadsTheNumber: a count written in decimal reads back as itself.
+law WeightReadsTheNumber(n uint16) {
+	Weight(strconv.Itoa(int(n))) == int(n) && Weight("x") == 0
+}
+
+// Placements is every host of the file, its weight read and its owner
+// found, in file order.
+func Placements() []Placement {
+	let mut out = []Placement{}
+	for h in hosts.Value {
+		out = out.Append(Placement{Host: h.Host, Zone: h.Zone, Weight: Weight(h.Weight), Team: Owner(owners.Value, h.Zone)})
+	}
+	out
+}
+
+// Pager is the pager number of zone's owners, or "" when no row names it.
+func Pager(zone string) string {
+	for r in owners.Value {
+		if r.Zone == zone {
+			return r.Pager
+		}
+	}
+	""
+}

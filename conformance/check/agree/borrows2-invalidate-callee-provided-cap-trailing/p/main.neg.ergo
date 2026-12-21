@@ -54,7 +54,7 @@ func WithCell(e mut Entry, f func() needs Cell) {
 func invalidate() {
 	let mut e = Entry{n: 10}
 	WithCell(&e) {
-		e.n = 23
+		e.n = 23 // want S108 "e is borrowed by this call, so the callback cannot also access e.n"
 		Cell.Set(7)
 	}
 }

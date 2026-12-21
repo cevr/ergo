@@ -10,6 +10,6 @@ func keep[T, E](n int, f func() T fails E) T fails E { try f() }
 // P: the inner try raises retry's row instantiated by its block, {B},
 // so keep's block binds E to {B} and keep(3) { … } is an int.
 func P() int fails B {
-	let v bool = keep(3) { try retry(0) { 1 } }
+	let v bool = keep(3) { try retry(0) { 1 } } // want S105 S108 "the failure {B} of this expression is not handled"
 	if v { 1 } else { 0 }
 }

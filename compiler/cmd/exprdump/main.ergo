@@ -651,7 +651,7 @@ func writeBuiltins(b mut strings.Builder, u load.Unit, d load.Typed, prefix stri
 
 type exprDeriver {} implements modcheck.Expander
 
-func Expand(_ exprDeriver, u load.Unit, srcs []string, _ []task.Package, _ []load.Unit) modcheck.Expanded {
+func Expand(_ exprDeriver, u load.Unit, srcs []string, _ []task.Package, _ []load.Unit, _ Map[string, load.ExternBody]) modcheck.Expanded {
 	let mut x = modcheck.Unexpanded(u, srcs)
 	let mut files = []bind.File{}
 	for i, f in u.Files {

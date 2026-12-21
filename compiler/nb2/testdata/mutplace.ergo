@@ -10,7 +10,9 @@ import strings
 // (c2, where a copy per argument would store the record twice and lose
 // the first argument's write); a mut parameter relent to a callee by its
 // field; an element place; and a provider's mut receiver reached through
-// an interface value.
+// an interface value. Then whole-place self-updates through a mut
+// parameter (selfupd): an operand that reads the place again sees its
+// value, and an operand that fails leaves the place as it was.
 
 type Scratch { Buf strings.Builder, Count int }
 
@@ -85,10 +87,46 @@ func places(argc int) string {
 	"\(p0.l.v) \(p0.r.v)|\(p2.l.v) \(p2.r.v)|\(p3.l.v) \(p3.r.v)|\(xs[0].v) \(xs[1].v) \(xs[2].v)|\(t.Total())"
 }
 
+type Grew { N int }
+
+func pickGrow(v int) int fails Grew {
+	if v > 3 {
+		return Grew{v}
+	}
+	v
+}
+
+func again(b mut []int) { *b = (*b).Append((*b)[0]) }
+
+func addTry(b mut []int, v int) fails Grew { *b = (*b).Append(try pickGrow(v)) }
+
+type Grid { xs []int, n int }
+
+func tick(g mut Grid) int {
+	g.n = g.n + 1
+	g.n
+}
+
+func grow(g mut Grid) { g.xs = g.xs.Append(tick(g)) }
+
+// selfupd is the whole-place self-update shapes at argc, then a field
+// self-update through a mut parameter whose operand writes another
+// field of the same record (kept).
+func selfupd(argc int) string {
+	let mut ys = []int{argc + 1}
+	again(&ys)
+	addTry(&ys, 2) catch { case Grew: }
+	addTry(&ys, 7) catch { case Grew as g: ys = ys.Append(g.N * 10) }
+	let mut g = Grid{xs: []int{}, n: argc + 1}
+	grow(&g)
+	grow(&g)
+	"\(ys.Len()) \(ys[0]) \(ys[1]) \(ys[2]) \(ys[3]) \(g.n) \(g.xs[0]) \(g.xs[1])"
+}
+
 func Main(argc int) string {
 	let mut sc = Scratch{Buf: strings.NewBuilder(), Count: 0}
 	emitLines(&sc, argc+2)
 	let p = &sc.Buf
 	(*p).WriteString("done")
-	"\(sc.Buf.String())|\(sc.Count)|\(places(argc))"
+	"\(sc.Buf.String())|\(sc.Count)|\(places(argc))|\(selfupd(argc))"
 }

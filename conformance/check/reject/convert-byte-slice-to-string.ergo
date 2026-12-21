@@ -1,0 +1,10 @@
+// A slice of bytes does not convert to string (types.md, Conversions);
+// b.Text() is the form.
+
+func text(b []byte) string {
+	string(b) // want S108 "cannot convert []uint8 to string"
+}
+
+func main() needs Console {
+	Console.Println(text([]byte{104, 105}))
+}

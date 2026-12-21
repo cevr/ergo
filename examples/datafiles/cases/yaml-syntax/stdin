@@ -1,0 +1,4 @@
+steps:
+  - build
+  - run: [migrate
+    timeout: 120

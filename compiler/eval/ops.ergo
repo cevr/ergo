@@ -210,6 +210,174 @@ func EvalBinary(tp mut TypePool, arena mut ValArena, op uint8, outType uint32, x
 	(UnitVal(), "unsupported binary operator \(op) on \(tp.Name[int(x.Type)]) and \(tp.Name[int(y.Type)])")
 }
 
+// ABinaryOperatorOverTheCheckersOperandPairsAgreesWithGo: for each operator
+// and each operand kind the checker admits for it, EvalBinary gives the
+// value Go gives at that kind (the reference is the same Ergo operator,
+// run on the Go route), and a defined type over the kind gives the same
+// value under its own type: the operand's type names it, never its
+// operator. The admitted pairs are checkBinaryOp's
+// (compiler/check/expr/assign.ergo):
+//
+//	if op == syntax.Lss || op == syntax.Leq || op == syntax.Gtr || op == syntax.Geq {
+//		if !isOrderedWithFacts(s, k, k.facts, pcons, u) {
+//	...
+//	if op == syntax.Add {
+//		isNumOrd(ord) || ord == bString || ord == 18
+//	} else if op == syntax.Sub {
+//		isNumOrd(ord) || ord == 18
+//	} else if op == syntax.Rem {
+//		isIntOrd(ord)
+//	} else {
+//		isNumOrd(ord)
+//	}
+//
+// with the bit operators and the shifts on integers (operandPair's bit,
+// checkShiftBinary). The kinds drawn are int64, int8 and uint8 (wide,
+// narrow and unsigned integers), float64 and string; each value is moved
+// to a bound (the least, the greatest, 0, -1, "") by edge. Division or
+// remainder by zero and a negative shift count are the defect Go panics
+// with, compared by its text.
+law ABinaryOperatorOverTheCheckersOperandPairsAgreesWithGo(edge uint8, a int64, b int64, fa float64, fb float64, sa string, sb string) {
+	let ops = []uint8{syntax.Add, syntax.Sub, syntax.Mul, syntax.Quo, syntax.Rem, syntax.And, syntax.Or, syntax.Xor, syntax.AndNot, syntax.Shl, syntax.Shr, syntax.Lss, syntax.Leq, syntax.Gtr, syntax.Geq}
+	let mut all = true
+	for op in ops {
+		for kind in 0..5 {
+			all = all && opsLawAgrees(op, kind, false, edge, a, b, fa, fb, sa, sb) && opsLawAgrees(op, kind, true, edge, a, b, fa, fb, sa, sb)
+		}
+	}
+	all
+}
+
+// opsLawAgrees is whether EvalBinary gives Go's x op y at kind (0 int64,
+// 1 int8, 2 uint8, 3 float64, 4 string), under a defined type over it when
+// wrap is set; a pair the checker refuses is true.
+func opsLawAgrees(op uint8, kind int, wrap bool, edge uint8, a int64, b int64, fa float64, fb float64, sa string, sb string) bool {
+	let x = opsLawEdge(a, edge)
+	let y = opsLawEdge(b, edge/uint8(5))
+	let isCmp = op == syntax.Lss || op == syntax.Leq || op == syntax.Gtr || op == syntax.Geq
+	let isInt = kind < 3
+	if !isInt && !isCmp && op != syntax.Add && (kind == 4 || op != syntax.Sub && op != syntax.Mul && op != syntax.Quo) {
+		// Not admitted: a float takes no %, bit or shift operator, a
+		// string only + and the comparisons.
+		return true
+	}
+	let mut tp = NewTypePool()
+	let mut arena = NewValArena()
+	let base = if kind == 0 { TypeInt64 } else if kind == 1 { TypeInt8 } else if kind == 2 { TypeUint8 } else if kind == 3 { TypeFloat64 } else { TypeString }
+	let t = if wrap { AllocNamedType(&tp, KindDefined, uint32(0), "D", base) } else { base }
+	let isShift = op == syntax.Shl || op == syntax.Shr
+	if kind == 4 {
+		let s1 = if edge%uint8(5) == uint8(0) { "" } else { sa }
+		let (got, err) = EvalBinary(&tp, &arena, op, t, AllocStrVal(&arena, t, s1), AllocStrVal(&arena, t, sb))
+		if op == syntax.Add {
+			return err == "" && got.Type == t && ReadStr(arena, got) == s1+sb
+		}
+		let want = if op == syntax.Lss { s1 < sb } else if op == syntax.Leq { s1 <= sb } else if op == syntax.Gtr { s1 > sb } else { s1 >= sb }
+		return err == "" && got.Tag == TagBool && (got.Data == uint64(1)) == want
+	}
+	if kind == 3 {
+		let (got, err) = EvalBinary(&tp, &arena, op, t, MakeFloatVal(tp, t, fa), MakeFloatVal(tp, t, fb))
+		if isCmp {
+			let want = if op == syntax.Lss { fa < fb } else if op == syntax.Leq { fa <= fb } else if op == syntax.Gtr { fa > fb } else { fa >= fb }
+			return err == "" && got.Tag == TagBool && (got.Data == uint64(1)) == want
+		}
+		let want = if op == syntax.Add { fa + fb } else if op == syntax.Sub { fa - fb } else if op == syntax.Mul { fa * fb } else { fa / fb }
+		let g = math.Float64frombits(got.Data)
+		return err == "" && got.Type == t && (g == want || (g != g && want != want))
+	}
+	// A shift's count is its own int, from -2 to 69: past every width, and
+	// negative.
+	let yv = if isShift { MakeIntVal(tp, TypeInt, opsLawBits(opsLawCount(b))) } else { MakeIntVal(tp, t, opsLawBits(y)) }
+	let (got, err) = EvalBinary(&tp, &arena, op, t, MakeIntVal(tp, t, opsLawBits(x)), yv)
+	let (bits, isBool, defect) = if kind == 0 {
+		opsLawInt64(op, x, if isShift { opsLawCount(b) } else { y })
+	} else if kind == 1 {
+		opsLawInt8(op, opsLawI8(x), if isShift { opsLawCount(b) } else { int64(opsLawI8(y)) })
+	} else {
+		opsLawUint8(op, uint8(opsLawLow(x)), if isShift { opsLawCount(b) } else { opsLawLow(y) })
+	}
+	if defect != "" {
+		return err == defect
+	}
+	if isBool {
+		return err == "" && got.Tag == TagBool && got.Data == bits
+	}
+	err == "" && got.Type == t && got.Data == bits
+}
+
+// opsLawEdge is v, or a bound of int64 when pick says so: the least, the
+// greatest, 0 or -1.
+func opsLawEdge(v int64, pick uint8) int64 {
+	let p = pick % uint8(5)
+	if p == uint8(1) { return int64(-9223372036854775807) - 1 }
+	if p == uint8(2) { return int64(9223372036854775807) }
+	if p == uint8(3) { return 0 }
+	if p == uint8(4) { return -1 }
+	v
+}
+
+// opsLawBits is v's two's complement bits, as Go's uint64(v).
+func opsLawBits(v int64) uint64 {
+	if v >= 0 {
+		return uint64(v)
+	}
+	uint64(v+int64(9223372036854775807)+1) | (uint64(1) << 63)
+}
+
+// opsLawLow is v's low byte, 0 to 255.
+func opsLawLow(v int64) int64 { ((v % 256) + 256) % 256 }
+
+// opsLawI8 is v's low byte read as int8, as Go's int8(v).
+func opsLawI8(v int64) int8 {
+	let u = opsLawLow(v)
+	if u >= 128 {
+		return int8(u - 256)
+	}
+	int8(u)
+}
+
+// opsLawCount is a shift count from -2 to 69.
+func opsLawCount(b int64) int64 { ((b%72)+72)%72 - 2 }
+
+// opsLawInt64 is Go's x op y on int64: the bits of an integer result, or
+// a comparison's 0 or 1 with true, or the text of Go's panic.
+func opsLawInt64(op uint8, x int64, y int64) (uint64, bool, string) {
+	if op == syntax.Lss { return (if x < y { uint64(1) } else { uint64(0) }, true, "") }
+	if op == syntax.Leq { return (if x <= y { uint64(1) } else { uint64(0) }, true, "") }
+	if op == syntax.Gtr { return (if x > y { uint64(1) } else { uint64(0) }, true, "") }
+	if op == syntax.Geq { return (if x >= y { uint64(1) } else { uint64(0) }, true, "") }
+	if (op == syntax.Quo || op == syntax.Rem) && y == 0 { return (uint64(0), false, "runtime error: integer divide by zero") }
+	if (op == syntax.Shl || op == syntax.Shr) && y < 0 { return (uint64(0), false, "runtime error: negative shift amount") }
+	let r = if op == syntax.Add { x + y } else if op == syntax.Sub { x - y } else if op == syntax.Mul { x * y } else if op == syntax.Quo { x / y } else if op == syntax.Rem { x % y } else if op == syntax.And { x & y } else if op == syntax.Or { x | y } else if op == syntax.Xor { x ^ y } else if op == syntax.AndNot { x &^ y } else if op == syntax.Shl { x << uint64(y) } else { x >> uint64(y) }
+	(opsLawBits(r), false, "")
+}
+
+// opsLawInt8 is opsLawInt64 on int8, whose results wrap at eight bits.
+func opsLawInt8(op uint8, x int8, y64 int64) (uint64, bool, string) {
+	let y = opsLawI8(y64)
+	if op == syntax.Lss { return (if x < y { uint64(1) } else { uint64(0) }, true, "") }
+	if op == syntax.Leq { return (if x <= y { uint64(1) } else { uint64(0) }, true, "") }
+	if op == syntax.Gtr { return (if x > y { uint64(1) } else { uint64(0) }, true, "") }
+	if op == syntax.Geq { return (if x >= y { uint64(1) } else { uint64(0) }, true, "") }
+	if (op == syntax.Quo || op == syntax.Rem) && y == int8(0) { return (uint64(0), false, "runtime error: integer divide by zero") }
+	if (op == syntax.Shl || op == syntax.Shr) && y64 < 0 { return (uint64(0), false, "runtime error: negative shift amount") }
+	let r = if op == syntax.Add { x + y } else if op == syntax.Sub { x - y } else if op == syntax.Mul { x * y } else if op == syntax.Quo { x / y } else if op == syntax.Rem { x % y } else if op == syntax.And { x & y } else if op == syntax.Or { x | y } else if op == syntax.Xor { x ^ y } else if op == syntax.AndNot { x &^ y } else if op == syntax.Shl { x << uint64(y64) } else { x >> uint64(y64) }
+	(opsLawBits(int64(r)), false, "")
+}
+
+// opsLawUint8 is opsLawInt64 on uint8: unsigned, eight bits.
+func opsLawUint8(op uint8, x uint8, y64 int64) (uint64, bool, string) {
+	let y = uint8(opsLawLow(y64))
+	if op == syntax.Lss { return (if x < y { uint64(1) } else { uint64(0) }, true, "") }
+	if op == syntax.Leq { return (if x <= y { uint64(1) } else { uint64(0) }, true, "") }
+	if op == syntax.Gtr { return (if x > y { uint64(1) } else { uint64(0) }, true, "") }
+	if op == syntax.Geq { return (if x >= y { uint64(1) } else { uint64(0) }, true, "") }
+	if (op == syntax.Quo || op == syntax.Rem) && y == uint8(0) { return (uint64(0), false, "runtime error: integer divide by zero") }
+	if (op == syntax.Shl || op == syntax.Shr) && y64 < 0 { return (uint64(0), false, "runtime error: negative shift amount") }
+	let r = if op == syntax.Add { x + y } else if op == syntax.Sub { x - y } else if op == syntax.Mul { x * y } else if op == syntax.Quo { x / y } else if op == syntax.Rem { x % y } else if op == syntax.And { x & y } else if op == syntax.Or { x | y } else if op == syntax.Xor { x ^ y } else if op == syntax.AndNot { x &^ y } else if op == syntax.Shl { x << uint64(y64) } else { x >> uint64(y64) }
+	(uint64(r), false, "")
+}
+
 law SignedDivisionWrapsMinOverMinusOne() {
 	let mut tp = NewTypePool()
 	let mut arena = NewValArena()

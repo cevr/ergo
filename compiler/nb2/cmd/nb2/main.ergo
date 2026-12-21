@@ -504,18 +504,69 @@ func mainFailRow(src string) []string {
 	strings.Split(strings.ReplaceAll(row, " ", ""), "|")
 }
 
+// mainExternC is whether src declares an extern c function or type: the
+// Go route lowers no extern c, so such a program is left out of its module.
+func mainExternC(src string) bool {
+	if !strings.Contains(src, "extern c") {
+		return false
+	}
+	let p = syntax.Parse(src)
+	if p.Failed {
+		return false
+	}
+	for d in syntax.TopDecls(p) {
+		match syntax.ViewOf(p.Tree, d) {
+		case syntax.FuncDecl as fd:
+			match dense.Unpack(fd.Extern) {
+			case option.Some as ex:
+				if syntax.ExternIsC(p.Tree, ex.Value) {
+					return true
+				}
+			case option.None:
+			}
+		case syntax.TypeDecl as td:
+			match dense.Unpack(td.Extern) {
+			case option.Some as ex:
+				if syntax.ExternIsC(p.Tree, ex.Value) {
+					return true
+				}
+			case option.None:
+			}
+		case _:
+		}
+	}
+	false
+}
+
 // goRoute writes the Go route's module for the entries: package
 // agree/NAME per program (a func main renamed Run) and a main that runs
 // the one its argument names, printing an int result with a newline and a
 // string result as it is. An entry whose name another import of the main
 // binds (io, os, a failure's package) is imported under nb2_<name>, so no
-// two imports of the file bind one name.
+// two imports of the file bind one name. A program that declares extern c
+// is left out (the Go route lowers no extern c) and refused by name in
+// refused-extern-c.txt.
 func goRoute(dir string, es []entry) fails os.Exit needs fs.Writes {
+	let mut kept = []entry{}
+	let mut refused = strings.NewBuilder()
+	for e in es {
+		let mut isC = false
+		for p in e.pkgs {
+			if mainExternC(p.Text) {
+				isC = true
+			}
+		}
+		if isC {
+			refused.WriteString("\(e.name) refused extern c is native only\n")
+		} else {
+			kept = kept.Append(e)
+		}
+	}
 	let mut imports = strings.NewBuilder()
 	let mut cases = strings.NewBuilder()
 	let mut failTypes = []string{}
 	let mut std = []string{"io", "os"}
-	for e in es {
+	for e in kept {
 		if e.result == "main" {
 			for ty in mainFailRow(e.pkgs[0].Text) {
 				let dot = strings.Index(ty, ".")
@@ -525,11 +576,11 @@ func goRoute(dir string, es []entry) fails os.Exit needs fs.Writes {
 			}
 		}
 	}
-	let names = routeNames(es, std)
+	let names = routeNames(kept, std)
 	for s in std {
 		imports.WriteString("import \(s)\n")
 	}
-	for i, e in es {
+	for i, e in kept {
 		for p in e.pkgs {
 			let rel = strings.TrimPrefix(strings.TrimPrefix(p.Path, "prog"), "/")
 			let pdir = if rel == "" { dir + "/" + e.name } else { dir + "/" + e.name + "/" + rel }
@@ -567,9 +618,14 @@ func goRoute(dir string, es []entry) fails os.Exit needs fs.Writes {
 		}
 	}
 	let failText = if failTypes.Len() > 0 { "fails " + strings.Join(failTypes, " | ") + " " } else { "" }
-	let main = imports.String() + "\nfunc main() " + failText + "needs os.Ambient {\n\twith context { io.Stdout: io.NewHost(), os.Process: os.NewHost() } {\n\t\tlet args = os.Process.Args()\n" + cases.String() + "\t}\n}\n"
+	let mut caseLines = cases.String()
+	if caseLines == "" {
+		caseLines = "\t\tlet _ = args\n"
+	}
+	let main = imports.String() + "\nfunc main() " + failText + "needs os.Ambient {\n\twith context { io.Stdout: io.NewHost(), os.Process: os.NewHost() } {\n\t\tlet args = os.Process.Args()\n" + caseLines + "\t}\n}\n"
 	try write(dir+"/ergo.mod", "module agree\n")
 	try write(dir+"/main.ergo", main)
+	try write(dir+"/refused-extern-c.txt", refused.String())
 }
 
 // routeNames is the name goRoute's main binds each entry's package under:
@@ -849,7 +905,7 @@ func corpusOn(args []string, cores int) fails os.Exit needs fs.Files | fs.Writes
 			all.WriteString("// package " + p.Path + "\n" + p.Text + "\n")
 		}
 		try write(dir+"/"+e.name+".ergo", all.String())
-		let prog = lowered(dir+"/src/"+e.name, std, e.pkgs, e.result, e.name+".ergo") catch {
+		let (loaded, prog) = loweredWithProgram(dir+"/src/"+e.name, std, e.pkgs, e.result, e.name+".ergo") catch {
 		case nb2.CheckFailed as c:
 			for f in c.Findings {
 				invalid = invalid.Append("nb2: \(e.name): refused by the checker: " + nb2.FindingLine(f))
@@ -870,8 +926,9 @@ func corpusOn(args []string, cores int) fails os.Exit needs fs.Files | fs.Writes
 		}
 		kept = kept.Append(e)
 		try write(dir+"/"+e.name+".nb2", observe(prog, e.result, cores)+"\n")
-		let _ = try native(dir+"/"+e.name+".native", prog, rt)
-		let _ = try nativeRC(dir+"/"+e.name+".native.rc", prog, rt, checkUnique)
+		let plan = backend.HostedPlanFor(loaded, "prog", []driver.CLink{})
+		let _ = try native(dir+"/"+e.name+".native", prog, rt, plan)
+		let _ = try nativeRC(dir+"/"+e.name+".native.rc", prog, rt, checkUnique, plan)
 		manifest.WriteString("\(e.name) \(e.kind) \(e.seed) \(e.result)\n")
 	}
 	if shards > 0 {
@@ -957,12 +1014,45 @@ func drop(path string) fails os.Exit needs fs.Writes {
 // native writes prog's uncounted executable (emit.Linked: it copies on
 // every write and frees nothing; removed in the next head) to out, or why
 // emit refuses it to out.why; whether it wrote the executable.
-func native(out string, prog mir.Program, rt [][]byte) bool fails os.Exit needs fs.Writes {
-	let image = emit.LinkedFor(nativeTarget, prog, rt) catch {
-	case emit.NotEmitted as n:
-		try drop(out)
-		try write(out+".why", "refused \(n.Func): \(n.Op): \(n.Why)\n")
-		return false
+func native(out string, prog mir.Program, rt [][]byte, plan backend.HostedPlan) bool fails os.Exit needs fs.Writes {
+	let mut image = []byte{}
+	if plan.Hosted {
+		let objOpt = backend.EmitHosted(nativeTarget, prog, plan) catch {
+		case emit.NotEmitted as n:
+			try drop(out)
+			try write(out+".why", "refused \(n.Func): \(n.Op): \(n.Why)\n")
+			return false
+		}
+		let mut obj = []byte{}
+		match objOpt {
+		case option.Some as o:
+			obj = o.Value
+		case option.None:
+			try drop(out)
+			try write(out+".why", "refused link: hosted emit produced no object\n")
+			return false
+		}
+		let imgOpt = backend.HostedImage([][]byte{obj}.Concat(nativert.PrebuiltLinuxAmd64Hosted()), "main", plan, [][]byte{}) catch {
+		case objfmt.NotLinked as n:
+			try drop(out)
+			try write(out+".why", "refused link: \(n.Op): \(n.Reason)\n")
+			return false
+		}
+		match imgOpt {
+		case option.Some as img:
+			image = img.Value
+		case option.None:
+			try drop(out)
+			try write(out+".why", "refused link: hosted produced no image\n")
+			return false
+		}
+	} else {
+		image = emit.LinkedFor(nativeTarget, prog, rt) catch {
+		case emit.NotEmitted as n:
+			try drop(out)
+			try write(out+".why", "refused \(n.Func): \(n.Op): \(n.Why)\n")
+			return false
+		}
 	}
 	try drop(out + ".why")
 	fs.Writes.WriteFileMode(out, image.Text(), exeMode) catch {
@@ -1012,18 +1102,51 @@ func nativeDefault(out string, prog mir.Program, rt [][]byte, checkUnique bool) 
 // nativeRC writes prog's counted executable (emit.LinkedRCChecked(rc.Insert(prog),
 // rt, true, checkUnique)) to out, or why layout or emit refuses it to out.why;
 // whether it wrote the executable.
-func nativeRC(out string, prog mir.Program, rt [][]byte, checkUnique bool) bool fails os.Exit needs fs.Writes {
+func nativeRC(out string, prog mir.Program, rt [][]byte, checkUnique bool, plan backend.HostedPlan) bool fails os.Exit needs fs.Writes {
 	let bad = mir.ProgramLayoutErrs(prog)
 	if bad.Len() > 0 {
 		try drop(out)
 		try write(out+".why", "refused layout: "+bad[0]+"\n")
 		return false
 	}
-	let image = emit.LinkedRCCheckedFor(nativeTarget, rc.Insert(prog), rt, true, checkUnique) catch {
-	case emit.NotEmitted as n:
-		try drop(out)
-		try write(out+".why", "refused \(n.Func): \(n.Op): \(n.Why)\n")
-		return false
+	let mut image = []byte{}
+	if plan.Hosted {
+		let objOpt = backend.EmitHosted(nativeTarget, prog, plan) catch {
+		case emit.NotEmitted as n:
+			try drop(out)
+			try write(out+".why", "refused \(n.Func): \(n.Op): \(n.Why)\n")
+			return false
+		}
+		let mut obj = []byte{}
+		match objOpt {
+		case option.Some as o:
+			obj = o.Value
+		case option.None:
+			try drop(out)
+			try write(out+".why", "refused link: hosted emit produced no object\n")
+			return false
+		}
+		let imgOpt = backend.HostedImage([][]byte{obj}.Concat(nativert.PrebuiltLinuxAmd64Hosted()), "main", plan, [][]byte{}) catch {
+		case objfmt.NotLinked as n:
+			try drop(out)
+			try write(out+".why", "refused link: \(n.Op): \(n.Reason)\n")
+			return false
+		}
+		match imgOpt {
+		case option.Some as img:
+			image = img.Value
+		case option.None:
+			try drop(out)
+			try write(out+".why", "refused link: hosted produced no image\n")
+			return false
+		}
+	} else {
+		image = emit.LinkedRCCheckedFor(nativeTarget, rc.Insert(prog), rt, true, checkUnique) catch {
+		case emit.NotEmitted as n:
+			try drop(out)
+			try write(out+".why", "refused \(n.Func): \(n.Op): \(n.Why)\n")
+			return false
+		}
 	}
 	try drop(out + ".why")
 	fs.Writes.WriteFileMode(out, image.Text(), exeMode) catch {
@@ -1086,7 +1209,7 @@ func build(args []string) fails os.Exit needs fs.Files | fs.Writes | modcheck.Ex
 			return os.Exit{Code: 1, Message: "nb2: hosted link produced no image"}
 		}
 	}
-	if !try nativeDefault(out, backend.EmitReady(prog), nativert.PrebuiltLinuxAmd64(), checkUniqueEnv()) {
+	if !try nativeDefault(out, prog, nativert.PrebuiltLinuxAmd64(), checkUniqueEnv()) {
 		return os.Exit{Code: 1, Message: "nb2: counted native: emit refused it: see \(out).why"}
 	}
 }
