@@ -1,0 +1,39 @@
+import io
+import os
+import queue
+import task
+import testing
+import time
+import timeout
+
+func bare() int needs time.Scheduler {
+	let q = queue.New[int](1)
+	timeout.After(0s) {
+		q.Pop() catch {
+		case queue.Closed:
+			-2
+		}
+	} catch {
+	case timeout.Expired:
+		-1
+	}
+}
+
+func tasked() int needs time.Scheduler {
+	let t = task.Go() { bare() }
+	t.Wait()
+}
+
+func main() needs io.Console | os.Ambient {
+	let live = context { time.Scheduler: time.NewLiveScheduler() }
+	io.Console.Println("wall bare \(with live { bare() })")
+	io.Console.Println("wall task \(with live { tasked() })")
+}
+
+law ManualBare() { with context { time.Scheduler: time.NewManual(0) } { bare() == -1 } }
+
+law ManualTask() { with context { time.Scheduler: time.NewManual(0) } { tasked() == -1 } }
+
+law VirtualBare() { with context { time.Scheduler: testing.NewVirtualClock(0) } { bare() == -1 } }
+
+law VirtualTask() { with context { time.Scheduler: testing.NewVirtualClock(0) } { tasked() == -1 } }

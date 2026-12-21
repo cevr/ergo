@@ -1190,15 +1190,6 @@ func timelineVirtualWithAlarms(m mut Machine, i int) bool {
 // settle once the fibers it woke wait again (the next wake, the alarm
 // then due now), as Go's AfterSettled alarms act after every other event
 // of their instant; an instant that woke no sleep settles them at once.
-// The one rule for every line: first of all, an armed alarm due by its
-// line's now settles (taskAlarmSettleDue, tokens.ergo), whatever moved
-// the line, before an Advance in flight takes its next instant, as Go's
-// timer due at its arming (rt.Virtual.NewTimer, d <= 0) fires before the
-// clock moves on. An Advance's step still settles the alarms of each
-// instant it passes (a wake sees no instant the Advance passed on its
-// way). The virtual move's own settle below, when it woke no sleep, is
-// now the same settle one wake early: the next wake's first step would
-// settle the same alarms.
 // False when nothing moved, woke or fired: the run's deadlock, as a
 // Manual moves only by Advance.
 func timelineWake(m mut Machine) bool {
@@ -1210,9 +1201,6 @@ func timelineWake(m mut Machine) bool {
 		}
 	}
 	m.advances = flying
-	if taskAlarmSettleDue(m) {
-		return true
-	}
 	for i, a in m.advances {
 		if !a.ready {
 			// Every other fiber waits: the Advance in flight settles its
