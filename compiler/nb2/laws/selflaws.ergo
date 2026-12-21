@@ -6,6 +6,7 @@ import compiler/check/modcheck
 import compiler/check/store
 import compiler/check/types
 import compiler/nativert
+import compiler/nb2/backend
 import compiler/nb2/fromcheck
 import compiler/nb2/mir
 import compiler/testexec
@@ -109,13 +110,30 @@ func formatMemberLabel(pkgPath string, lawPkgPath string, ownerName string, lawN
 	} else {
 		lastPkgName(lawPkgPath) + "." + ownerName + "." + lawName
 	}
-	let label = if providerDecl == providerInst {
-		"law \(title) for \(providerDecl)"
-	} else {
-		"law \(title) for \(providerDecl) at \(providerInst)"
-	}
+	let forLabel = "law \(title) for \(providerDecl)"
+	let label = if providerDecl == providerInst { forLabel } else { forLabel + selflawsAt + providerInst }
 	let name = "\(title)[\(providerInst)]"
 	(name, label)
+}
+
+// selflawsAt joins a member law's run "for G" of a generic provider G to
+// the instance it runs at (formatMemberLabel).
+let selflawsAt = " at "
+
+// MemberLabelAnswers reports whether the run labelled label answers the
+// obligation name: label is name, or name is a member law's run "for G" of
+// a generic provider G and label is that run at an instance
+// (formatMemberLabel), as the Go route prints it ("law X for []T at
+// []int" answers "law X for []T"; every instance answers it).
+func MemberLabelAnswers(label string, name string) bool {
+	if label == name {
+		return true
+	}
+	if !strings.HasPrefix(name, "law ") || !strings.Contains(name, " for ") || !strings.HasPrefix(label, name+selflawsAt) {
+		return false
+	}
+	let inst = label[name.Len()+selflawsAt.Len():label.Len()]
+	inst != "" && !strings.Contains(inst, selflawsAt)
 }
 
 func formatStoreType(s store.Store, t dense.ID[store.TKey], params []string) string {
@@ -2628,16 +2646,28 @@ func selflawsUnreadEntry(ctx string, owner string, p string) string {
 // (selflawsCannotBuild), and the same law's run under a named context whose
 // entry builds a P (selflawsCovers) was judged and not refused. That run is
 // then P's run. A run refused for another reason keeps its line, and a
-// refused run under a context drops nothing.
-func selflawsDropBuilt(selected []candidate, results []LawResult) []LawResult {
+// refused run under a context drops nothing. Only the first keep of
+// selected are reported (the rest are judged only to decide, selflawsSelect);
+// each dropped run is an UnlistedRun naming the run that is P's (By), so a
+// name handed on for it is answered with no line (backend.CaseUnlisted).
+func selflawsDropBuilt(selected []candidate, keep int, results []LawResult) ([]LawResult, []UnlistedRun) {
 	let mut out = []LawResult{}
+	let mut unlisted = []UnlistedRun{}
 	for i, r in results {
-		if i < selected.Len() && selflawsCannotBuild(selected[i], r) && selflawsBuiltBy(selected, results, selected[i]) {
-			continue
+		if i >= keep {
+			break
+		}
+		if i < selected.Len() && selflawsCannotBuild(selected[i], r) {
+			match selflawsBuiltBy(selected, keep, results, selected[i]) {
+			case option.Some as by:
+				unlisted = unlisted.Append(UnlistedRun{Pkg: r.Pkg, Name: r.Name, Label: r.Label, Why: backend.UnlistedUnderContext{By: by.Value}})
+				continue
+			case option.None:
+			}
 		}
 		out = out.Append(r)
 	}
-	out
+	(out, unlisted)
 }
 
 // selflawsCannotBuild reports whether r refuses c because c's provider has
@@ -2664,15 +2694,73 @@ func selflawsCannotBuild(c candidate, r LawResult) bool {
 	}
 }
 
-// selflawsBuiltBy reports whether a run of selected under a named context
-// covers c's label (selflawsCovers) and was judged without a refusal.
-func selflawsBuiltBy(selected []candidate, results []LawResult, c candidate) bool {
+// selflawsBuiltBy is the label of the first run of selected, in the
+// candidates' order, under a named context that covers c's label
+// (selflawsCovers) and was judged without a refusal: one of the first keep
+// (its own line printed, a failure included), or a run judged only to
+// decide it (selflawsSelect) that held, as no line of it is printed. None
+// when no run does.
+func selflawsBuiltBy(selected []candidate, keep int, results []LawResult, c candidate) option.Option[string] {
 	for j, u in selected {
-		if j < results.Len() && u.pkg == c.pkg && results[j].InterpStatus != VRefused && selflawsCovers(u, c.label) {
-			return true
+		if j >= results.Len() || u.pkg != c.pkg || !selflawsCovers(u, c.label) {
+			continue
+		}
+		let st = results[j].InterpStatus
+		if (j < keep && st != VRefused) || (j >= keep && st == VHolds) {
+			return option.Some[string]{Value: u.label}
 		}
 	}
-	false
+	option.None
+}
+
+// selflawsSelect is the candidates of cands that s keeps (selflawsKeeps),
+// in order, then each run under a named context that s does not keep and
+// that covers a kept run "for P" (selflawsCovers): judged only to decide
+// whether it is P's run (selflawsDropBuilt), with no line of its own. keep
+// is the number s keeps.
+func selflawsSelect(s lawsSelection, cands []candidate) ([]candidate, int) {
+	let mut kept = []candidate{}
+	let mut rest = []candidate{}
+	for c in cands {
+		if s.selflawsKeeps(c) {
+			kept = kept.Append(c)
+		} else {
+			rest = rest.Append(c)
+		}
+	}
+	let mut out = kept
+	for u in rest {
+		for c in kept {
+			if u.pkg == c.pkg && selflawsCovers(u, c.label) {
+				out = out.Append(u)
+				break
+			}
+		}
+	}
+	(out, kept.Len())
+}
+
+// selflawsKeeps reports whether s keeps the candidate c: by its name or
+// label (lawsKeeps), or, for a run of a member law on a generic provider G
+// at an instance, by its run "for G" among s's names: the name the
+// evaluator hands on, which every instance answers (MemberLabelAnswers).
+func selflawsKeeps(s lawsSelection, c candidate) bool {
+	if s.lawsKeeps(c.name, c.label) {
+		return true
+	}
+	if s.names.Len() == 0 {
+		return false
+	}
+	match c.member {
+	case option.Some as mb:
+		if mb.Value.underCtx != "" || mb.Value.providerDecl == mb.Value.providerInst {
+			return false
+		}
+		let (_, forLabel) = formatMemberLabel(c.pkg, mb.Value.lawPkgPath, mb.Value.ownerName, mb.Value.lawName, mb.Value.providerDecl, mb.Value.providerDecl)
+		s.set.Get(forLabel) != option.None && lawsMatchesFilter(s.rx, c.name, c.label)
+	case option.None:
+		false
+	}
 }
 
 // selflawsCovers reports whether c, a run of a member law under a named

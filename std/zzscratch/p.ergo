@@ -1,0 +1,43 @@
+type Sized {
+	Size() int,
+
+	law SizeIsNotNegative(x Self) { x.Size() >= 0 },
+}
+
+func Size[T own](xs []T) int implements Sized { xs.Len() }
+
+type Cell {
+	Get() int,
+
+	law NonNeg() { Get() >= 0 },
+}
+
+type stub { get func() int } implements Cell
+
+func Get(s stub) int { s.get() }
+
+type open {} implements Cell
+
+func Get(_ open) int { 1 }
+
+let onA = context { Cell: stub{get: func() int { 3 }} }
+
+let onB = context { Cell: stub{get: func() int { 4 }} }
+
+type Slow {
+	Spin() int,
+
+	law Spins() { Spin() >= 0 },
+}
+
+type slowStub { f func() int } implements Slow
+
+func Spin(s slowStub) int {
+	let mut n = s.f()
+	for _ in 0..3000000 {
+		n = n + 1
+	}
+	n
+}
+
+let onSlow = context { Slow: slowStub{f: func() int { 0 }} }

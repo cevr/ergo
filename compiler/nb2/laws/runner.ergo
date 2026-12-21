@@ -281,6 +281,7 @@ func runnerJudgeOn(prog load.Program, root string, externs string, filter string
 	for r in lawSum.Results {
 		out = out.Append(backend.TestCase{Name: r.Name, Label: r.Label, Outcome: runnerLawOutcome(r)})
 	}
+	out = out.Concat(runnerUnlistedCases(lawSum))
 	(out, asserts.Judged + lawSum.Judged)
 }
 
@@ -382,7 +383,7 @@ law NativeVerdictLevelsEqualTheLedgers(a1 bool, a2 bool, b1 bool, b2 bool) {
 				match c.Outcome {
 				case backend.CasePass as p:
 					seen = p.Note == want
-				case backend.CaseFail | backend.CaseRefused | backend.CaseDisagree:
+				case backend.CaseFail | backend.CaseRefused | backend.CaseDisagree | backend.CaseUnlisted:
 				}
 			}
 		}
@@ -435,8 +436,21 @@ func JudgeNative(n NativeImageRunner, prog load.Program, root string, externs st
 		}
 		out = out.Append(backend.TestCase{Name: r.Name, Label: r.Name, Outcome: outcome})
 	}
-	for r in RunLoaded(loaded, opts).Results {
+	let lawSum = RunLoaded(loaded, opts)
+	for r in lawSum.Results {
 		out = out.Append(backend.TestCase{Name: r.Name, Label: r.Label, Outcome: runnerLawNativeOutcome(r)})
+	}
+	out.Concat(runnerUnlistedCases(lawSum))
+}
+
+// runnerUnlistedCases is a case of each run of s the Go route lists no
+// obligation for (Summary.Unlisted), with its reason: it prints no line
+// and counts in no total, and a name handed to the runner that names it is
+// answered by it.
+func runnerUnlistedCases(s Summary) []backend.TestCase {
+	let mut out = []backend.TestCase{}
+	for u in s.Unlisted {
+		out = out.Append(backend.TestCase{Name: u.Name, Label: u.Label, Outcome: backend.CaseUnlisted{Why: u.Why}})
 	}
 	out
 }
@@ -514,7 +528,7 @@ test ALawPastTheStepBudgetIsJudgedByItsNativeRun {
 			held = held || r.Name == "Sum"
 		case backend.CaseFail as f:
 			fell = fell || (r.Name == "Wrong" && f.Why == "the law is false (native)")
-		case backend.CaseRefused | backend.CaseDisagree:
+		case backend.CaseRefused | backend.CaseDisagree | backend.CaseUnlisted:
 		}
 	}
 	assert held && fell
