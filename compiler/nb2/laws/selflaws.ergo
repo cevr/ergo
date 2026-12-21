@@ -619,17 +619,26 @@ func findProviderCtor(loaded Loaded, byPath Map[string, int], refs Map[string, R
 			}
 			return option.None
 		}
-		let mut pnames = []string{}
-		let mut prefs = []ParamRef{}
 		let mut hasOp = false
 		for pi in 0..n {
-			if isOpParam(d, ops[pi]) {
-				hasOp = true
-				continue
+			hasOp = hasOp || isOpParam(d, ops[pi])
+		}
+		if hasOp {
+			if recordHasUnexportedField(d, typeName) && testexec.UnbuiltConstructor(d.K.Parsed, typeName) {
+				// Where an operation parameter has no builder the run for P
+				// leaves the package's runs, as discovery leaves it out
+				// (testexec.UnbuiltConstructor).
+				return option.Some{Value: providerCtor{pkgPath: pkgPath, fnIdx: -1, pnames: []string{}, refs: []ParamRef{}, unrun: "law: provider \(typeName) constructor \(ctorName) takes an operation parameter", leaves: true}}
 			}
-			if hasOp {
-				continue
+			if !recordHasUnexportedField(d, typeName) {
+				return option.None
 			}
+			// One with a builder is the Go route's constructor: the case
+			// builds the operation value by its builder (selflawsPlanBuild).
+		}
+		let mut pnames = []string{}
+		let mut prefs = []ParamRef{}
+		for pi in 0..n {
 			let mut pname = "p\(pi)"
 			if pi < f.Names.Len() {
 				match dense.Unpack(f.Names[pi]) {
@@ -643,17 +652,6 @@ func findProviderCtor(loaded Loaded, byPath Map[string, int], refs Map[string, R
 			}
 			pnames = pnames.Append(pname)
 			prefs = prefs.Append(buildParamRef(loaded, byPath, refs, pkgPath, d, ops[pi], []ParamRef{}, 8))
-		}
-		if hasOp {
-			if recordHasUnexportedField(d, typeName) {
-				// Where an operation parameter has no builder the run for P
-				// leaves the package's runs, as discovery leaves it out
-				// (testexec.UnbuiltConstructor). One with a builder is the
-				// Go route's constructor; this runner draws no operation
-				// value yet.
-				return option.Some{Value: providerCtor{pkgPath: pkgPath, fnIdx: -1, pnames: []string{}, refs: []ParamRef{}, unrun: "law: provider \(typeName) constructor \(ctorName) takes an operation parameter", leaves: testexec.UnbuiltConstructor(d.K.Parsed, typeName)}}
-			}
-			return option.None
 		}
 		return option.Some{Value: providerCtor{pkgPath: pkgPath, fnIdx: i, pnames: pnames, refs: prefs, unrun: "", leaves: false}}
 	}
@@ -696,7 +694,7 @@ func selflawsCtorSource(kind int, ctxs int) string {
 	} else if kind == 3 {
 		b.WriteString("func NewP() P needs TestAmbient { P{put: func() bool { true }} }\n\nfunc testP() P needs TestAmbient { P{put: func() bool { write(\"f\", \"x\", 420, 0) == 0 }} }\n\n")
 	} else if kind >= 4 {
-		b.WriteString("type Q {\n\tGet() bool,\n}\n\nfunc NewP(q Q) P { P{put: func() bool { true }} }\n\n")
+		b.WriteString("type Q {\n\tGet() bool,\n}\n\nfunc NewP(q Q) P { P{put: func() bool { q.Get() }} }\n\n")
 		if kind == 5 {
 			b.WriteString("type R { n int } implements Q\n\nfunc Get(r R) bool { r.n == r.n }\n\nfunc NewR() R { R{n: 0} }\n\n")
 		} else if kind == 6 {
@@ -870,13 +868,17 @@ law AConstructorIsTakenOnlyWhereACaseDrawsItsParameters() {
 // context that builds P, the runs of P's member law are the Go route's
 // (selflawsOpCtorWant): where Q has no builder, NewP is no constructor and
 // P, built only by it, has no run of its own in a package of a module
-// (reportUnfedProviders; testexec.UnbuiltConstructor); where it has one, the run for P is listed and,
-// since this runner draws no operation value, refused with no case. The
-// run under the context holds.
+// (reportUnfedProviders; testexec.UnbuiltConstructor); where it has one,
+// the run for P is listed and holds, each case calling NewP on the Q its
+// builder NewR builds (builders.go rule 2, selflawsCapBuilder) and P's Put
+// calling the Q's Get, as the Go route's generator builds it. The run under
+// the context holds.
 //
 // Kills mutant 'laws-ctor-taking-an-unbuilt-operation-keeps-its-run' (the
 // runner keeps a candidate for P that discovery, by
-// testexec.UnbuiltConstructor, does not list).
+// testexec.UnbuiltConstructor, does not list) and
+// 'nb2-laws-capability-input-is-drawn' (an operation-typed input with a
+// builder is drawn, and the run for P is refused).
 law AConstructorTakingAnOperationIsTheGoRoutes() {
 	for kind in 4..7 {
 		for ctxs in 0..2 {
@@ -891,7 +893,7 @@ law AConstructorTakingAnOperationIsTheGoRoutes() {
 				got = got.Append(r.Label)
 				let forP = r.Label == "law Ops.Holds for P"
 				let unprovided = r.Label == "law Ops.Holds"
-				if forP && (r.InterpStatus != VRefused || r.CasesRun != 0 || !strings.Contains(r.InterpWhy, "takes an operation parameter")) {
+				if forP && (r.InterpStatus != VHolds || r.CasesRun == 0) {
 					return false
 				}
 				if unprovided && r.InterpWhy != "law Ops.Holds runs where Ops has a provider: none is in this package or its imports" {
@@ -1571,20 +1573,27 @@ func lowerMemberProgram(trimmed load.Program, rows []nativert.Row, mb memberBind
 // drawing their parameters in turn, and a record with no New<T> from its
 // fields. kind 0: drawn as it is; 1: a call of the lowered function fns[fn]
 // (a New<T> or a handle's builder) on its parameters' builds; 2: the record
-// (or tuple) of its fields' builds. subs are those builds, ty the type built.
+// (or tuple) of its fields' builds; 3: the capability ty of the one value
+// subs[0] builds, its operations the functions fns[fn], fns[fn+1], … in
+// ty's order (an operation type's builder of rule 2 returns its provider);
+// 4: as 1, a builder with no parameters, which builds the case's world
+// (builders.go rule 4): it is called once in a case, and each capability
+// it builds holds that value. subs are those builds, ty the type built.
 type selflawsBuild { kind int, fn int, subs []int, ty int }
 
 // selflawsBuilds is the builds of one program and the functions they call.
 type selflawsBuilds { nodes []selflawsBuild, fns []mir.Func }
 
-// selflawsHoldsHandle is whether a value of type ty holds a handle through
-// records and tuples, the inputs selflawsPlanBuild builds.
+// selflawsHoldsHandle is whether a value of type ty holds a handle or a
+// capability through records and tuples, the inputs selflawsPlanBuild
+// builds: the Go route never draws either (builders.go: an operation type
+// is built by its builder).
 func selflawsHoldsHandle(tab mir.Table, ty int, depth int) bool {
 	if depth <= 0 || ty < 0 || ty >= tab.Types.Len() {
 		return false
 	}
 	let t = tab.Types[ty]
-	if t.Kind == mir.KHandle {
+	if t.Kind == mir.KHandle || t.Kind == mir.KCap {
 		return true
 	}
 	if t.Kind == mir.KRecord || t.Kind == mir.KTuple {
@@ -1606,7 +1615,22 @@ func selflawsHoldsHandle(tab mir.Table, ty int, depth int) bool {
 func selflawsPlanBuild(trimmed load.Program, trimByPath Map[string, int], pb mut fromcheck.Pb, b mut selflawsBuilds, ty int, depth int) int fails fromcheck.Refused {
 	let tab = fromcheck.TableOf(*pb)
 	let mut node = selflawsBuild{kind: 0, fn: -1, subs: []int{}, ty: ty}
-	if depth > 0 && selflawsHoldsHandle(tab, ty, 8) {
+	if depth > 0 && tab.Types[ty].Kind == mir.KCap {
+		// An operation type is built by its builder, as the Go route's
+		// generator builds it (ungeneratableFrom, builders.go); with none
+		// it is drawn, and the generator's refusal stays.
+		match try selflawsCapBuilder(trimmed, trimByPath, pb, ty) {
+		case option.Some as cb:
+			let x = try selflawsPlanBuilderCall(trimmed, trimByPath, pb, b, cb.Value.builder, depth)
+			if cb.Value.ops.Len() == 0 {
+				return x
+			}
+			let fi = b.fns.Len()
+			b.fns = b.fns.Concat(cb.Value.ops)
+			node = selflawsBuild{kind: 3, fn: fi, subs: []int{x}, ty: ty}
+		case option.None:
+		}
+	} else if depth > 0 && selflawsHoldsHandle(tab, ty, 8) {
 		let t = tab.Types[ty]
 		let fnOpt = if t.Kind == mir.KHandle { selflawsHandleBuilder(trimmed, pb, ty) } else if t.Kind == mir.KRecord { selflawsRecordCtor(trimmed, trimByPath, pb, ty) } else { option.None }
 		match fnOpt {
@@ -1631,6 +1655,158 @@ func selflawsPlanBuild(trimmed load.Program, trimByPath Map[string, int], pb mut
 	let at = b.nodes.Len()
 	b.nodes = b.nodes.Append(node)
 	at
+}
+
+// selflawsPlanBuilderCall adds to b the call of an operation type's builder
+// f and returns its index: a builder with no parameters builds the case's
+// world (builders.go rule 4), so a second capability it builds reuses the
+// first call's build; else its parameters are planned in turn, as a
+// constructor's are (rule 3).
+func selflawsPlanBuilderCall(trimmed load.Program, trimByPath Map[string, int], pb mut fromcheck.Pb, b mut selflawsBuilds, f mir.Func, depth int) int fails fromcheck.Refused {
+	if f.Params == 0 {
+		for j, nd in b.nodes {
+			if nd.kind == 4 && b.fns[nd.fn].Name == f.Name {
+				return j
+			}
+		}
+	}
+	let mut subs = []int{}
+	for i in 0..f.Params {
+		subs = subs.Append(try selflawsPlanBuild(trimmed, trimByPath, pb, b, f.Locals[i], depth-1))
+	}
+	let fi = b.fns.Len()
+	b.fns = b.fns.Append(f)
+	let at = b.nodes.Len()
+	let kind = if f.Params == 0 { 4 } else { 1 }
+	b.nodes = b.nodes.Append(selflawsBuild{kind: kind, fn: fi, subs: subs, ty: f.Result})
+	at
+}
+
+// selflawsCapBuild is an operation type's builder lowered and, when it
+// returns a provider (rule 2), the provider's function of each of the
+// operation type's operations, in its order; ops is empty when the builder
+// returns the operation type itself (rule 1).
+type selflawsCapBuild { builder mir.Func, ops []mir.Func }
+
+// selflawsCapCand is a builder of rule 2 before it is lowered: function
+// fn of package pkg, and its provider's function of each operation.
+type selflawsCapCand { pkg int, fn int, ops []int }
+
+// selflawsCapBuilder is the operation type ty's builder, as the Go route
+// finds it (internal/stage0/check/builders.go, rules 1 and 2): the New<I>
+// of I's package with no type parameters and no row whose one result is
+// I; else the one New<X> of I's package or of its test package (I's path
+// with "test" after it) with no type parameters, no row and no parameter
+// of I (one that wraps an I is no builder), whose result X has, in that
+// package, a function of each of I's operations that takes an X first.
+// None when I has no builder or more than one: a generator does not choose.
+func selflawsCapBuilder(trimmed load.Program, trimByPath Map[string, int], pb mut fromcheck.Pb, ty int) option.Option[selflawsCapBuild] fails fromcheck.Refused {
+	let t = fromcheck.TableOf(*pb).Types[ty]
+	if !strings.HasPrefix(t.Key, "cap:") || t.Params.Len() > 0 {
+		return option.None
+	}
+	let key = t.Key[4:t.Key.Len()]
+	let dot = strings.LastIndex(key, ".")
+	if dot <= 0 {
+		return option.None
+	}
+	let name = key[dot+1 : key.Len()]
+	let mut cands = []selflawsCapCand{}
+	for pp in []string{key[0:dot], key[0:dot] + "test"} {
+		let pi = match trimByPath.Get(pp) {
+		case option.Some as at:
+			at.Value
+		case option.None:
+			continue
+		}
+		let dep = trimmed.Loaded[pi]
+		for fi, f in dep.K.Fns {
+			if !expr.IsOwn(f) || f.SelfArity > 0 || f.Params.Len() > 0 || f.File < 0 || f.File >= dep.K.Parsed.Len() || dep.K.Parsed[f.File].Failed || store.KindOfType(dep.S, f.Sig) != store.KSig {
+				continue
+			}
+			let ops = store.OperandsOf(dep.S, f.Sig)
+			if ops.Len() < 3 || !emptyRow(dep.S, ops[ops.Len()-2]) || !emptyRow(dep.S, ops[ops.Len()-1]) {
+				continue
+			}
+			let n = ops.Len() - 3
+			let x = selflawsNamedText(dep.S, ops[n])
+			if x == "" || syntax.NameText(dep.K.Parsed[f.File], f.Name) != "New"+x {
+				continue
+			}
+			if pp == key[0:dot] && x == name {
+				let lf = try fromcheck.Func(pb, pi, fi, []int{})
+				if lf.Result == ty && lf.Fails.Len() == 0 {
+					return option.Some{Value: selflawsCapBuild{builder: lf, ops: []mir.Func{}}}
+				}
+				continue
+			}
+			let mut wraps = false
+			for wi in 0..n {
+				wraps = wraps || selflawsNamedText(dep.S, ops[wi]) == name
+			}
+			if wraps {
+				continue
+			}
+			let mut mis = []int{}
+			for op in t.Fields {
+				let mut at = -1
+				for mi, m in dep.K.Fns {
+					if !expr.IsOwn(m) || m.File < 0 || m.File >= dep.K.Parsed.Len() || dep.K.Parsed[m.File].Failed || store.KindOfType(dep.S, m.Sig) != store.KSig {
+						continue
+					}
+					let mops = store.OperandsOf(dep.S, m.Sig)
+					if mops.Len() >= 4 && syntax.NameText(dep.K.Parsed[m.File], m.Name) == op.Name && selflawsNamedText(dep.S, mops[0]) == x {
+						at = mi
+						break
+					}
+				}
+				if at < 0 {
+					break
+				}
+				mis = mis.Append(at)
+			}
+			if mis.Len() == t.Fields.Len() {
+				cands = cands.Append(selflawsCapCand{pkg: pi, fn: fi, ops: mis})
+			}
+		}
+	}
+	if cands.Len() != 1 {
+		return option.None
+	}
+	let c = cands[0]
+	let lf = try fromcheck.Func(pb, c.pkg, c.fn, []int{})
+	if lf.Fails.Len() > 0 {
+		return option.None
+	}
+	let mut fs = []mir.Func{}
+	for k, mi in c.ops {
+		let mf = try fromcheck.Func(pb, c.pkg, mi, []int{})
+		if mf.Params < 1 || mf.Locals[0] != lf.Result {
+			fail fromcheck.Refused{Why: "law: the builder of \(name) gives a value its \(t.Fields[k].Name) does not take first"}
+		}
+		if mf.MutArgs.Len() > 0 && mf.MutArgs[0] {
+			fail fromcheck.Refused{Why: "law: the builder of \(name) gives a provider whose \(t.Fields[k].Name) takes it mut, which a built capability does not hold in a cell"}
+		}
+		fs = fs.Append(mf)
+	}
+	option.Some{Value: selflawsCapBuild{builder: lf, ops: fs}}
+}
+
+// selflawsNamedText is the name of the named type t, under any ownership
+// or entry wrapper; "" when t is no named type.
+func selflawsNamedText(s store.Store, t dense.ID[store.TKey]) string {
+	let mut u = t
+	for store.KindOfType(s, u) == store.KOwn || store.KindOfType(s, u) == store.KEntry {
+		let sub = store.OperandsOf(s, u)
+		if sub.Len() == 0 {
+			return ""
+		}
+		u = sub[0]
+	}
+	if store.KindOfType(s, u) != store.KNamed {
+		return ""
+	}
+	store.TypeNameText(s, store.ArgOf(s, u))
 }
 
 // selflawsHandleBuilder is the handle type ty's builder lowered (builders.go
@@ -1729,23 +1905,41 @@ func selflawsBuiltType(tab mut mir.Table, b selflawsBuilds, n int) int {
 }
 
 // selflawsEmitBuild appends to code the build n of the drawn value in local
-// src and returns the local that holds the value built.
-func selflawsEmitBuild(tab mut mir.Table, b selflawsBuilds, fnBase int, n int, src int, locals mut []int, code mut []mir.Ins) int {
+// src and returns the local that holds the value built; world holds the
+// local of each world build (kind 4) already called in the case.
+func selflawsEmitBuild(tab mut mir.Table, b selflawsBuilds, fnBase int, n int, src int, locals mut []int, code mut []mir.Ins, world mut Map[int, int]) int {
 	let node = b.nodes[n]
 	if node.kind == 0 {
 		return src
+	}
+	match (*world).Get(n) {
+	case option.Some as w:
+		return w.Value
+	case option.None:
 	}
 	let mut xs = []int{}
 	for i, s in node.subs {
 		let part = (*locals).Len()
 		*locals = (*locals).Append(selflawsBuiltType(tab, b, s))
 		*code = (*code).Append(mir.Ins{Op: mir.OField, D: part, A: src, B: i, C: -1, K: 0, F: 0.0, Xs: []int{}, S: ""})
-		xs = xs.Append(selflawsEmitBuild(tab, b, fnBase, s, part, locals, code))
+		xs = xs.Append(selflawsEmitBuild(tab, b, fnBase, s, part, locals, code, world))
 	}
 	let d = (*locals).Len()
 	*locals = (*locals).Append(node.ty)
-	if node.kind == 1 {
+	if node.kind == 1 || node.kind == 4 {
 		*code = (*code).Append(mir.Ins{Op: mir.OCall, D: d, A: fnBase + node.fn, B: -1, C: -1, K: 0, F: 0.0, Xs: xs, S: ""})
+		if node.kind == 4 {
+			*world = (*world).Put(n, d)
+		}
+	} else if node.kind == 3 {
+		let mut refs = []int{}
+		for k, op in (*tab).Types[node.ty].Fields {
+			let r = (*locals).Len()
+			*locals = (*locals).Append(op.T)
+			*code = (*code).Append(mir.Ins{Op: mir.OFuncRef, D: r, A: fnBase + node.fn + k, B: -1, C: -1, K: 0, F: 0.0, Xs: []int{}, S: ""})
+			refs = refs.Append(r)
+		}
+		*code = (*code).Append(mir.Ins{Op: mir.OIfaceMake, D: d, A: xs[0], B: -1, C: -1, K: 0, F: 0.0, Xs: refs, S: ""})
 	} else {
 		*code = (*code).Append(mir.Ins{Op: mir.ORec, D: d, A: -1, B: -1, C: -1, K: 0, F: 0.0, Xs: xs, S: ""})
 	}
@@ -1762,8 +1956,9 @@ func selflawsWrapBuilt(tab mut mir.Table, b selflawsBuilds, outer []int, fnBase 
 	}
 	let mut code = []mir.Ins{}
 	let mut args = []int{}
+	let mut world = Map[int, int]{}
 	for i, n in outer {
-		args = args.Append(selflawsEmitBuild(tab, b, fnBase, n, i, &locals, &code))
+		args = args.Append(selflawsEmitBuild(tab, b, fnBase, n, i, &locals, &code, &world))
 	}
 	let res = locals.Len()
 	locals = locals.Append(entry.Result)
