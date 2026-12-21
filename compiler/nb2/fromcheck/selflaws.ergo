@@ -2,6 +2,7 @@ import compiler/check/expr
 import compiler/check/load
 import compiler/check/modcheck
 import compiler/check/store
+import compiler/check/types
 import compiler/driver
 import compiler/nativert
 import compiler/nb2/interp
@@ -12,6 +13,7 @@ import fs
 import fstest
 import maps
 import option
+import slices
 import strings
 
 // Member laws (self-laws-contract.md): a law of an operation type over
@@ -63,7 +65,7 @@ func selfOpCall(pb mut Pb, fb mut Fb, n dense.ID[syntax.Node], ce syntax.CallExp
 	let mut k = targs.Len()
 	let tparams = typeParamCount(cd, cf)
 	for k < tparams {
-		targs = targs.Append(lawTarg(pb, cf, k))
+		targs = targs.Append(try lawTarg(pb, op.Pkg, cf, k))
 		k = k + 1
 	}
 	let mut args = []int{try exprTo(pb, fb, se.X, pb.self)}
@@ -89,22 +91,193 @@ func selfOpCall(pb mut Pb, fb mut Fb, n dense.ID[syntax.Node], ce syntax.CallExp
 }
 
 // OpTargs are the type arguments a member law binds provider operation fn
-// of package pkg at: int for each type parameter, as IntTargs, and the
-// empty row for each row parameter (an operation's fails E needs R), as
+// of package pkg at: int for each type parameter, as IntTargs, a provider
+// of its constraint for one an operation type bounds (O Order[T] of
+// Reverse[T, O]: int provides no Order), and the empty row for each row parameter (an operation's fails E needs R), as
 // the checker binds a row no argument names: the law's function
 // arguments fail nothing and need nothing.
 func OpTargs(pb mut Pb, pkg int, fn int) []int fails Refused {
 	let cf = (try typedAt(pb, pkg)).K.Fns[fn]
 	let mut out = []int{}
 	for i in 0..cf.Params.Len() {
-		out = out.Append(lawTarg(pb, cf, i))
+		out = out.Append(try lawTarg(pb, pkg, cf, i))
 	}
 	out
 }
 
-// lawTarg is OpTargs' argument for type parameter i of f.
-func lawTarg(pb mut Pb, f expr.Fn, i int) int {
-	if i < f.Rows.Len() && f.Rows[i] { rowArg(pb, []int{}) } else { mir.TInt }
+// lawTarg is OpTargs' argument for type parameter i of f, a function of
+// package pkg.
+func lawTarg(pb mut Pb, pkg int, f expr.Fn, i int) int fails Refused {
+	if i < f.Rows.Len() && f.Rows[i] {
+		return rowArg(pb, []int{})
+	}
+	if i >= f.SelfBounds.Len() {
+		return mir.TInt
+	}
+	match dense.Unpack(f.SelfBounds[i].Op) {
+	case option.Some as op:
+		try selflawsWitness(pb, pkg, op.Value, f.Params.Len())
+	case option.None:
+		mir.TInt
+	}
+}
+
+// selflawsWitness is a provider of the constraint op (an operation type as
+// package pkg writes it over n type parameters, each at int): the first
+// type at int, in the package that declares the operation type and then in
+// pkg, that implements it there and whose own operations are bounded by no
+// operation type. So Reverse[T, O Order[T]] runs Order's laws at
+// Reverse[int, Natural[int]]. int when there is none: a member call on it
+// refuses (memberFunc).
+func selflawsWitness(pb mut Pb, pkg int, op dense.ID[store.TKey], n int) int fails Refused {
+	let role = try capOfIn(pb, pkg, op, slices.Repeat([]int{mir.TInt}, n))
+	let mut names = []string{}
+	for r in (try typedAt(pb, role.at)).K.Roles {
+		if r.Name == role.name {
+			for m in r.Members {
+				names = names.Append(m.Name)
+			}
+		}
+	}
+	for at in []int{role.at, pkg} {
+		let d = try typedAt(pb, at)
+		for cl in d.K.Claims {
+			let (name, arity) = selflawsClaimant(d.K.Parsed[cl.File], cl.At)
+			let ints = slices.Repeat([]int{mir.TInt}, arity)
+			let c = capOfIn(pb, at, cl.T, ints) catch {
+			case Refused:
+				continue
+			}
+			if c.key != role.key {
+				continue
+			}
+			for f in d.K.Fns {
+				if !slices.Contains(names, syntax.NameText(d.K.Parsed[f.File], f.Name)) || store.KindOfType(d.S, f.Sig) != store.KSig {
+					continue
+				}
+				let ops = store.OperandsOf(d.S, f.Sig)
+				if ops.Len() < 4 || selflawsBounded(f) {
+					continue
+				}
+				let mut p0 = ops[0]
+				for store.KindOfType(d.S, p0) == store.KPointer || store.KindOfType(d.S, p0) == store.KOwn {
+					p0 = store.OperandsOf(d.S, p0)[0]
+				}
+				let recv = match types.Nominal(d.S, p0) {
+				case option.Some as x:
+					if x.Value.Import == uint32(0) { store.DeclText(d.S, int(x.Value.Decl)) } else { "" }
+				case option.None:
+					""
+				}
+				if recv != name {
+					continue
+				}
+				let t = typeIn(pb, at, p0, slices.Repeat([]int{mir.TInt}, f.Params.Len())) catch {
+				case Refused:
+					continue
+				}
+				return t
+			}
+		}
+	}
+	mir.TInt
+}
+
+// selflawsBounded is whether an operation type bounds a type parameter of f.
+func selflawsBounded(f expr.Fn) bool {
+	for b in f.SelfBounds {
+		if dense.Unpack(b.Op) != option.None {
+			return true
+		}
+	}
+	false
+}
+
+// selflawsClaimant is the name of the type declared in p whose implements
+// clause holds the node at, and how many type parameters it has; "" when
+// no type's does.
+func selflawsClaimant(p syntax.Parsed, at dense.ID[syntax.Node]) (string, int) {
+	for dn in syntax.TopDecls(p) {
+		if syntax.KindOf(p.Tree, dn) != syntax.KTypeDecl {
+			continue
+		}
+		let td = syntax.TypeDeclOf(p.Tree, dn)
+		for j in 0..syntax.Len(td.Implements) {
+			if syntax.Item(p.Tree, td.Implements, j) == at {
+				return (syntax.NameText(p, td.Name), types.Brackets(p, td.TypeParams).Len())
+			}
+		}
+	}
+	("", 0)
+}
+
+// selflawsBackSrc orders ints backwards by a provider over a provider
+// (cmp.Reverse's shape), which its package declares before Up, the only
+// type that provides its constraint at int by itself: Flat provides
+// another operation type, whose operation has the same name.
+let selflawsBackSrc = "type Tie[T] {\n\tCompare(a T, b T) int,\n}\n\ntype Flat[T any] {} implements Tie[T]\n\nfunc Compare[T any](_ Flat[T], _ T, _ T) int { 0 }\n\ntype Rank[T] {\n\tCompare(a T, b T) int,\n\n\tlaw Mirrors(a T, b T) { Compare(a, b) == -Compare(b, a) },\n}\n\ntype Back[T any, O Rank[T]] { Of O } implements Rank[T]\n\nfunc Compare[T any, O Rank[T]](r Back[T, O], a T, b T) int { r.Of.Compare(b, a) }\n\ntype Up[T ordered] {} implements Rank[T]\n\nfunc Compare[T ordered](_ Up[T], a T, b T) int {\n\tif a < b {\n\t\treturn -1\n\t}\n\tif a > b {\n\t\treturn 1\n\t}\n\t0\n}\n"
+
+// selflawsBackRuns is Back's Compare of a and b, lowered at the arguments
+// a member law binds it at (OpTargs) and run on the interpreter, and
+// Rank's law Mirrors at that provider; or why one does not run.
+func selflawsBackRuns(a int, b int) (int, int, string) {
+	let mem = fstest.NewMemory()
+	if !selfLawMount(mem, selfLawSliceStd, selflawsBackSrc) {
+		return (0, 0, "mount")
+	}
+	with context { fs.Files: mem, modcheck.Expander: modcheck.NoDerives } {
+		let st = driver.Discover("/m", []string{"."}) catch { case driver.DiscoverError | driver.ParseError | fs.NotFound | fs.Denied | fs.Failed: return (0, 0, "discover") }
+		let (r, p) = modcheck.CheckLoaded(st, "/m", "/std", false, []string{}, 1) catch { case driver.CycleError | fs.NotFound | fs.Denied | fs.Failed: return (0, 0, "check") }
+		if !r.Checked {
+			return (0, 0, "diag: \(r.Diagnostics[0].Message)")
+		}
+		selflawsBackEval(p, a, b) catch { case Refused as rf: (0, 0, rf.Why) }
+	}
+}
+
+func selflawsBackEval(p load.Program, a int, b int) (int, int, string) fails Refused {
+	let mut pb = NewPb(p, true)
+	let at = selfLawPkg(p, "m")
+	let lawFn = try selfLawFn(&pb, at, "Mirrors")
+	if !ClearSelfRole(&pb, at, lawFn) {
+		return (0, 0, "clear SelfRole")
+	}
+	let mut back = -1
+	for i, f in (try typedAt(&pb, at)).K.Fns {
+		if selflawsBounded(f) {
+			back = i
+		}
+	}
+	let targs = try OpTargs(&pb, at, back)
+	let f = try Func(&pb, at, back, targs)
+	BindSelf(&pb, f.Locals[0], Map[string, OpImpl]{"Compare": OpImpl{Pkg: at, Fn: back, Targs: targs}})
+	let lf = try Func(&pb, at, lawFn, try IntTargs(&pb, at, lawFn))
+	BindSelf(&pb, -1, Map[string, OpImpl]{})
+	let unit = interp.V{N: 0, F: 0.0, S: "", Xs: []interp.V{}, Cap: 0, Box: Map[int, interp.V]{}}
+	let args = []interp.V{interp.V{..unit, Xs: []interp.V{unit}}, interp.IntV(a), interp.IntV(b)}
+	let (got, why) = try selfLawEval(&pb, f, args)
+	if why != "" {
+		return (0, 0, why)
+	}
+	let (held, lwhy) = try selfLawEval(&pb, lf, args)
+	(got, held, lwhy)
+}
+
+// LawOfAProviderOverAProviderRunsAtOne: a member law whose provider takes
+// a type parameter an operation type bounds (cmp.Reverse[T, O Order[T]])
+// binds that parameter at a type that provides the operation type, not at
+// int: the provider's operation runs the other's, and the law holds.
+law LawOfAProviderOverAProviderRunsAtOne(a int, b int) {
+	let (got, held, why) = selflawsBackRuns(a, b)
+	assert why == ""
+	let want = if b < a {
+		-1
+	} else if b > a {
+		1
+	} else {
+		0
+	}
+	got == want && held == 1
 }
 
 // paramMemberCall lowers x.name(args) where x's checked type is a type
