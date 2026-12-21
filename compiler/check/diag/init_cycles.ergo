@@ -447,7 +447,7 @@ func initCyclesExpected(g []bool, n int, nLets int, src string) []Diag {
 				}
 				names = names.Append("g\(j)")
 			} else {
-				names = names.Append("f\(j-nLets)")
+				names = names.Append("f\(j - nLets)")
 			}
 		}
 		if first < 0 {
@@ -455,7 +455,7 @@ func initCyclesExpected(g []bool, n int, nLets int, src string) []Diag {
 		}
 		let sortedNames = slices.Sort(names)
 		let nm = "g\(first)"
-		let off = strings.Index(src, "let " + nm + " int = ") + 4
+		let off = strings.Index(src, "let "+nm+" int = ") + 4
 		out = out.Append(Diag{File: 0, Offset: off, Length: nm.Len(), Code: CodeType, Message: "initialization cycle: the initializer of \(nm) refers to itself through \(strings.Join(sortedNames, ", ")) (Go's initialization order)"})
 	}
 	Sorted(out)
@@ -477,18 +477,18 @@ law InitCyclesMatchStage0(seed int) {
 	let mut r = (m*2654435761 + 1) % 2147483648
 	let mut g = slices.Repeat([]bool{false}, n*n)
 	r = (r*1103515245 + 12345) % 2147483648
-	let a = r/65536 % nLets
+	let a = r / 65536 % nLets
 	r = (r*1103515245 + 12345) % 2147483648
-	let b = (a + 1 + r/65536 % (nLets-1)) % nLets
+	let b = (a + 1 + r/65536%(nLets-1)) % nLets
 	r = (r*1103515245 + 12345) % 2147483648
-	let f = nLets + r/65536 % nFuncs
+	let f = nLets + r/65536%nFuncs
 	g[a*n+b] = true
 	g[b*n+f] = true
 	g[f*n+a] = true
 	for i in 0..n {
 		for j in 0..n {
 			r = (r*1103515245 + 12345) % 2147483648
-			if r/65536 % 5 == 0 {
+			if r/65536%5 == 0 {
 				g[i*n+j] = true
 			}
 		}
@@ -501,18 +501,18 @@ law InitCyclesMatchStage0(seed int) {
 				continue
 			}
 			r = (r*1103515245 + 12345) % 2147483648
-			let pick = r/65536 % 3
+			let pick = r / 65536 % 3
 			let mut piece = ""
 			if i == a && j == b {
 				piece = "func() int { g\(j) }()"
 			} else if i == b && j == f {
-				piece = "f\(j-nLets)()"
+				piece = "f\(j - nLets)()"
 			} else if i == f && j == a {
 				piece = "g\(j)"
 			} else if j < nLets {
 				piece = if pick == 0 { "g\(j)" } else { "func() int { g\(j) }()" }
 			} else {
-				let fname = "f\(j-nLets)"
+				let fname = "f\(j - nLets)"
 				if pick == 0 {
 					piece = fname + "()"
 				} else if pick == 1 {
@@ -531,7 +531,7 @@ law InitCyclesMatchStage0(seed int) {
 		if i < nLets {
 			sb.WriteString("let g\(i) int = \(expr)\n\n")
 		} else {
-			sb.WriteString("func f\(i-nLets)() int { \(expr) }\n\n")
+			sb.WriteString("func f\(i - nLets)() int { \(expr) }\n\n")
 		}
 	}
 	let src = sb.String()
