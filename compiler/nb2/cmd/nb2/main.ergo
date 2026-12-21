@@ -1338,6 +1338,67 @@ func bump(m Map[string, int], k string, n int) Map[string, int] {
 	m.Put(k, maps.GetOr(m, k, 0)+n)
 }
 
+// mainGapAssets is p with the files its packages embed by the bare builtin
+// embedded, as std's recorded_test.ergo files do. modcheck.CheckLoaded
+// reads the assets of a package it only loads when the package imports
+// embed, and the bare builtin needs no import; laws.ReadsAssets finds the
+// rest, as the native test route does. A package that holds an asset was
+// read whole. A file its folder lacks adds none, so its call stays refused.
+func mainGapAssets(p load.Program, dir string, stdDir string) load.Program needs fs.Files {
+	let module = load.ModuleOf(dir)
+	let mut assets = p.Assets
+	for i, dep in p.Loaded {
+		if slices.Any(p.Assets, func(a load.EmbeddedAsset) bool { a.Unit == i }) || !laws.ReadsAssets(p, i) {
+			continue
+		}
+		assets = assets.Concat(load.ReadUnitAssets(i, load.FolderOf(dep.Path, module, stdDir), load.TypeAt(p, i)).Assets)
+	}
+	load.Program{..p, Assets: assets}
+}
+
+// GapLowersTheFileATestEmbeds: gap lowers a function that reads a bare
+// embedded file from the test file of a package the target only imports,
+// one of std and one of the module, and refuses it for the asset when the
+// folder does not hold the file.
+law GapLowersTheFileATestEmbeds(held bool) {
+	let mem = fstest.NewMemory()
+	for d in []string{"/ws/std/leaf", "/ws/sub", "/ws/app"} {
+		mem.MkdirAll(d) catch { case fs.Denied | fs.Failed: return false }
+	}
+	let reads = "let recorded = embedded[string](\"a.txt\")\n\nfunc recordedLen() int { recorded.Len() }\n"
+	let mut files = []Source{
+		Source{Path: "/ws/ergo.mod", Text: "module sample\n"},
+		Source{Path: "/ws/std/ergo.mod", Text: "module std\n"},
+		Source{Path: "/ws/std/builtin.ergo", Text: ""},
+		Source{Path: "/ws/std/prelude.ergo", Text: ""},
+		Source{Path: "/ws/std/native.externs", Text: ""},
+		Source{Path: "/ws/std/leaf/leaf.ergo", Text: "func Leaf() int { 1 }\n"},
+		Source{Path: "/ws/std/leaf/recorded_test.ergo", Text: reads},
+		Source{Path: "/ws/sub/sub.ergo", Text: "func Sub() int { 2 }\n"},
+		Source{Path: "/ws/sub/recorded_test.ergo", Text: reads},
+		Source{Path: "/ws/app/app.ergo", Text: "import leaf\nimport sample/sub\n\nfunc Main(argc int) int { argc + leaf.Leaf() + sub.Sub() }\n"},
+	}
+	if held {
+		files = files.Append(Source{Path: "/ws/std/leaf/a.txt", Text: "std"}).Append(Source{Path: "/ws/sub/a.txt", Text: "module"})
+	}
+	for f in files {
+		mem.WriteFile(f.Path, f.Text) catch { case fs.NotFound | fs.Denied | fs.Failed: return false }
+	}
+	let out = io.NewRecorder()
+	with context { fs.Files: mem, io.Stdout: out, modcheck.Expander: modcheck.NoDerives } {
+		gap([]string{"-v", "-std", "/ws/std", "/ws", "./app"}) catch { case os.Exit as e:
+			assert e.Message == ""
+			return false
+		}
+	}
+	let refused = slices.Filter(strings.Split(out.Text(), "\n"), func(l string) bool { strings.Contains(l, "\tbuiltin: the program holds no asset") })
+	if !held {
+		return slices.Any(refused, func(l string) bool { strings.HasPrefix(l, "leaf.recordedLen\t") }) && slices.Any(refused, func(l string) bool { strings.HasPrefix(l, "sample/sub.recordedLen\t") })
+	}
+	assert refused == []string{}
+	strings.Contains(out.Text(), " refused 0\n")
+}
+
 // gap lowers every function of every package of the program rooted at
 // path in the module at dir and prints, for the whole program and for
 // each closure named by -closure NAME=FILE, the refusals by cause and by
@@ -1417,7 +1478,7 @@ func gap(args []string) fails os.Exit needs fs.Files | io.Stdout | modcheck.Expa
 	case fromcheck.Refused as bad:
 		return os.Exit{Code: 1, Message: "nb2: " + bad.Why}
 	}
-	let s = backend.GapWithExterns(p, rowsText)
+	let s = backend.GapWithExterns(mainGapAssets(p, dir, stdDir), rowsText)
 	for err in s.PkgErrors {
 		io.Stdout.Println(err)
 	}
