@@ -17,14 +17,15 @@ import strings
 // and a law with no parameter take no pin: S108 at the word. A rewrite
 // law's pin is the parser's S001 (grammar.md, Declarations 11). A member
 // law's pin is diag's LawClausesUnchecked S108 alone, as on the Go route:
-// it is not typed until a tier runs it.
+// it is not typed until a tier runs it. A top-level law's over clause is
+// oversCheck's, and an over law's pin is refused there.
 func pinsCheck(s mut store.Store, k Pkg, t mut Typer, f Fn) {
 	let p = k.Parsed[f.File]
 	if p.Failed || syntax.KindOf(p.Tree, f.Decl) != syntax.KLawDecl {
 		return
 	}
 	let x = syntax.LawDeclOf(p.Tree, f.Decl)
-	if x.Pin < 0 || !pinsTopLevel(p, f.Decl) {
+	if !pinsTopLevel(p, f.Decl) || oversCheck(s, k, t, f, p, x) || x.Pin < 0 {
 		return
 	}
 	let name = syntax.NodeText(p, x.Name)
