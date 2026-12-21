@@ -791,9 +791,9 @@ func assertsEnvReads(present string, absent string) string {
 // assertsEnvSource is the fixture package env: the tests EnvOnce (reads
 // once), EnvTwice (reads twice), EnvTask (reads, then reads from started
 // tasks) and EnvAroundCommand (reads before and after a command), each
-// under the named context onProbe that needs TestAmbient, for the drawn
-// present and absent environment names; and the tests Plain and PlainHost,
-// under no TestAmbient context.
+// under the named context onProbe, whose declaration requires TestAmbient,
+// for the drawn present and absent environment names; and the tests Plain
+// and PlainHost, under no TestAmbient context.
 func assertsEnvSource(present string, absent string) string {
 	let reads = assertsEnvReads(present, absent)
 	let cmd = "\t\tlet (s, _, _, k, _) = runIn(Probe.Dir(), \"9:/bin/true0:0:0:1:0\")\n\t\tassert s == 0 && (k == 0 || k == 5)\n"
