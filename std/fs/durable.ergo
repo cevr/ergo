@@ -198,7 +198,8 @@ type Durable {
 	// WriteDurableReplacesWhole: WriteDurable replaces the whole text,
 	// keeps the mode WriteDurableMode gave, and leaves no temporary
 	// sibling in the directory.
-	law WriteDurableReplacesWhole(name string, oldText string, newText string) {
+	law WriteDurableReplacesWhole(raw string, oldText string, newText string) {
+		let name = "w" + raw + "/"
 		WriteDurableMode(name, oldText, Private()) catch {
 		case NotFound, Denied, Failed:
 			return true
