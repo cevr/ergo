@@ -12,8 +12,8 @@ import strings
 // PollDetached, WaitDetached and Replace over the raw primitives below
 // (runtime/v1/exec TestNativeExecPrimitivesAgreeWithGo). Each takes one
 // request (hostRequest) and gives a failure as a kind and an errno, which
-// the body names as the Go binding does; the law beside each body holds it
-// equal to that binding. Alive and Kill are primitives themselves, and the
+// the body names as the Go binding does; the laws of hostrunBodies hold
+// each equal to that binding. Alive and Kill are primitives themselves, and the
 // confinement of a test's commands is Ergo over fs's rawConfine.
 
 // hostRun is runtime/v1/exec's ExecRun: the empty name is NotFound and an
@@ -109,47 +109,6 @@ func commandFailed(name string, dir string, kind int, e int) fails NotFound | De
 
 extern go github.com/cevr/ergo/runtime/v1/exec.ExecHostRun func rawRun(req string) (int, string, string, int, int)
 
-// RunBodyAgreesWithGo: hostRun gives what Go's binding gives, the failure
-// included, over commands that cover each of its answers: output on both
-// streams and a status, input read and not read, a signal's status, a
-// program found on PATH, none found, one that may not run, a missing or
-// non-folder directory, a bad environment entry and a NUL in an argument
-// (k picks the case and the texts). A law holds no Host, so it gives the
-// body rawRun itself.
-law RunBodyAgreesWithGo(k int) {
-	let i = ((k % 12) + 12) % 12
-	let t = "t\(k)"
-	let base = Map[string, string]{"PATH": "/usr/bin:/bin"}
-	let (name, args, env, dir, stdin) = match i {
-	case 0:
-		("/bin/sh", []string{"-c", "echo out " + t + "; echo err >&2; exit 3"}, base, "", "")
-	case 1:
-		("cat", []string{}, base, "", "in " + t + "\n")
-	case 2:
-		("sh", []string{"-c", "exit 0"}, base, "", strings.Repeat("x", 200000))
-	case 3:
-		("sh", []string{"-c", "kill -9 $$"}, base, "", "")
-	case 4:
-		("no-such-program-" + t, []string{}, base, "", "")
-	case 5:
-		("/etc/hostname", []string{}, base, "", "")
-	case 6:
-		("pwd", []string{}, base, "/tmp", "")
-	case 7:
-		("pwd", []string{}, base, "/no/such/dir", "")
-	case 8:
-		("pwd", []string{}, base, "/etc/hostname", "")
-	case 9:
-		("env", []string{}, Map[string, string]{"PATH": "/usr/bin:/bin", "B": t, "A": "a=b"}, "", "")
-	case 10:
-		("env", []string{}, Map[string, string]{"PATH": "/usr/bin:/bin", "A=B": t}, "", "")
-	case _:
-		("echo", []string{"a\x00b"}, base, "", "")
-	}
-	let viaBody = runText(func() Result fails NotFound | Denied | Failed { try runVia(name, args, env, dir, stdin, func(req string) (int, string, string, int, int) { rawRun(req) }) })
-	viaBody == runText(func() Result fails NotFound | Denied | Failed { try goRun(name, args, env, dir, stdin, 0s) })
-}
-
 // runText is f's answer as text.
 func runText(f func() Result fails NotFound | Denied | Failed) string {
 	let r = f() catch {
@@ -216,28 +175,6 @@ func sandboxReason(root string, step int, arg int, e int) string {
 
 extern go github.com/cevr/ergo/runtime/v1/exec.ExecHostRunIn func rawRunIn(root string, req string) (int, string, string, int, int)
 
-// RunInBodyAgreesWithGo: runInBody gives what Go's ExecRunIn gives, in
-// the sandbox of /tmp: output, a status and the folder as the directory,
-// a program not found, a directory missing, a bad entry (k picks the case
-// and the texts). A host with no user namespace fails both alike.
-law RunInBodyAgreesWithGo(k int) {
-	let i = ((k % 4) + 4) % 4
-	let t = "t\(k)"
-	let base = Map[string, string]{"PATH": "/usr/bin:/bin"}
-	let (name, args, env, dir) = match i {
-	case 0:
-		("sh", []string{"-c", "echo out " + t + "; pwd >&2; exit 5"}, base, "")
-	case 1:
-		("no-such-program-" + t, []string{}, base, "")
-	case 2:
-		("pwd", []string{}, base, "/nonexistent/loop-probe-x")
-	case _:
-		("env", []string{}, Map[string, string]{"A=B": t}, "")
-	}
-	let viaBody = runText(func() Result fails NotFound | Denied | Failed { try runInVia("/tmp", name, args, env, dir, "", func(r string, req string) (int, string, string, int, int) { rawRunIn(r, req) }) })
-	viaBody == runText(func() Result fails NotFound | Denied | Failed { try hostRunIn("/tmp", name, args, env, dir, "", 0s) })
-}
-
 // spawnBody is ExecSpawn's native body, over rawSpawn.
 func spawnBody(name string, args []string, env Map[string, string], dir string, stdin string, outKind int, outPath string, outAppend bool, errKind int, errPath string, errAppend bool) Detached fails NotFound | Denied | Failed needs os.Ambient {
 	try spawnVia(name, args, env, dir, stdin, outKind, outPath, outAppend, errKind, errPath, errAppend, func(req string) (int, int64, int, int, int) { rawSpawn(req) })
@@ -266,41 +203,6 @@ func spawnVia(name string, args []string, env Map[string, string], dir string, s
 
 extern go github.com/cevr/ergo/runtime/v1/exec.ExecHostSpawn func rawSpawn(req string) (int, int64, int, int, int)
 
-// SpawnBodyAgreesWithGo: spawnBody gives what Go's ExecSpawn gives: a
-// started program (a pid, a start time, the name), each sink's failure,
-// the lookup's, the directory's, the start's and a bad entry's (k picks
-// the case and the texts).
-law SpawnBodyAgreesWithGo(k int) {
-	let i = ((k % 9) + 9) % 9
-	let t = "t\(k)"
-	let base = Map[string, string]{"PATH": "/usr/bin:/bin"}
-	let (name, env, dir, sinks) = match i {
-	case 0:
-		("true", base, "", []int{1, 4})
-	case 1:
-		("true", base, "", []int{3, 1})
-	case 2:
-		("true", base, "", []int{1, 3})
-	case 3:
-		("true", base, "", []int{4, 1})
-	case 4:
-		("true", base, "", []int{2, 1})
-	case 5:
-		("no-such-program-" + t, base, "", []int{1, 1})
-	case 6:
-		("/etc/hostname", base, "", []int{1, 1})
-	case 7:
-		("true", base, "/nonexistent/loop-probe-x", []int{1, 1})
-	case _:
-		("true", Map[string, string]{"A\x00": t}, "", []int{1, 1})
-	}
-	let path = "/nonexistent/loop-probe-x/" + t
-	let viaBody = spawnText(func() Detached fails NotFound | Denied | Failed {
-		try spawnVia(name, []string{}, env, dir, "", sinks[0], path, false, sinks[1], path, true, func(req string) (int, int64, int, int, int) { rawSpawn(req) })
-	})
-	viaBody == spawnText(func() Detached fails NotFound | Denied | Failed { try hostSpawn(name, []string{}, env, dir, "", sinks[0], path, false, sinks[1], path, true) })
-}
-
 // spawnText is f's answer as text.
 func spawnText(f func() Detached fails NotFound | Denied | Failed) string {
 	let d = f() catch {
@@ -324,27 +226,6 @@ func waitBody(pid int, start int64) (int, int, int, bool, string) fails Unsuppor
 extern go github.com/cevr/ergo/runtime/v1/exec.ExecHostPollDetached func rawPoll(pid int, start int64) (int, int, int, bool, string)
 
 extern go github.com/cevr/ergo/runtime/v1/exec.ExecHostWaitDetached func rawWait(pid int, start int64) (int, int, int, bool, string)
-
-// DetachedBodiesAgreeWithGo: pollBody and waitBody (their primitives as
-// they are; the law holds no Ambient to call the bodies) give what Go's
-// bindings give for a pid no Spawn gives and, polled, for a process that
-// is no child of this one (k picks the pid and the start).
-law DetachedBodiesAgreeWithGo(k int) {
-	let pid = match ((k % 3) + 3) % 3 {
-	case 0:
-		0
-	case 1:
-		-1 - ((k%7)+7)%7
-	case _:
-		1
-	}
-	let start = int64(((k % 5) + 5) % 5)
-	assert outcomeText(func() (int, int, int, bool, string) fails Unsupported { rawPoll(pid, start) }) == outcomeText(func() (int, int, int, bool, string) fails Unsupported { try hostPollDetached(pid, start) })
-	if pid <= 0 {
-		assert outcomeText(func() (int, int, int, bool, string) fails Unsupported { rawWait(pid, start) }) == outcomeText(func() (int, int, int, bool, string) fails Unsupported { try hostWaitDetached(pid, start) })
-	}
-	true
-}
 
 // outcomeText is f's outcome as text.
 func outcomeText(f func() (int, int, int, bool, string) fails Unsupported) string {
@@ -380,28 +261,6 @@ func replaceVia(name string, args []string, env Map[string, string], dir string,
 }
 
 extern go github.com/cevr/ergo/runtime/v1/exec.ExecHostReplace func rawReplace(req string) (int, int)
-
-// ReplaceBodyAgreesWithGo: replaceBody fails as Go's ExecReplace fails, for
-// commands none of which can replace this process: no name, a program not
-// found, one that may not run, a directory missing, a bad entry (k picks
-// the case and the texts).
-law ReplaceBodyAgreesWithGo(k int) {
-	let t = "t\(k)"
-	let base = Map[string, string]{"PATH": "/usr/bin:/bin"}
-	let (name, env, dir) = match ((k % 5) + 5) % 5 {
-	case 0:
-		("", base, "")
-	case 1:
-		("no-such-program-" + t, base, "")
-	case 2:
-		("/etc/hostname", base, "")
-	case 3:
-		("true", base, "/nonexistent/loop-probe-x/" + t)
-	case _:
-		("true", Map[string, string]{"": t}, "")
-	}
-	replaceText(func() fails NotFound | Denied | Failed { try replaceVia(name, []string{t}, env, dir, func(req string) (int, int) { rawReplace(req) }) }) == replaceText(func() fails NotFound | Denied | Failed { try hostReplace(name, []string{t}, env, dir) })
-}
 
 // replaceText is f's failure as text.
 func replaceText(f func() fails NotFound | Denied | Failed) string {
@@ -458,22 +317,6 @@ func confineSinkVia(root string, path string, confine func(string, string) (stri
 }
 
 extern go github.com/cevr/ergo/runtime/v1.FSHostConfine func rawConfine(root string, path string) (string, bool)
-
-// ConfineBodiesAgreeWithGo: confineBody and confineSinkBody give what Go's
-// ExecConfine and ExecConfineSink give, Denied included, for the
-// directories, arguments and paths of seed k in a folder that need not
-// exist.
-law ConfineBodiesAgreeWithGo(k int) {
-	let paths = []string{"", ".", "..", "../x", "a//b/./../c/", "/", "/nonexistent/loop-probe-x/y", "-v", "x/../../y", "/nonexistent/loop-probe-xy", "sub"}
-	let n = paths.Len()
-	let at = func(j int) string { paths[((j%n)+n)%n] }
-	let root = "/nonexistent/loop-probe-x"
-	let dir = at(k)
-	let args = []string{at(k / n), at(k / (n * n))}
-	assert confinedText(func() string fails Denied { try confineVia(root, dir, args, func(r string, p string) (string, bool) { rawConfine(r, p) }) }) == confinedText(func() string fails Denied { try confine(root, dir, args) })
-	assert confinedText(func() string fails Denied { try confineSinkVia(root, dir, func(r string, p string) (string, bool) { rawConfine(r, p) }) }) == confinedText(func() string fails Denied { try confineSink(root, dir) })
-	true
-}
 
 // confinedText is f's answer as text.
 func confinedText(f func() string fails Denied) string {
@@ -683,48 +526,6 @@ extern go github.com/cevr/ergo/runtime/v1/exec.ExecHostRunningWriteStdin func ra
 
 extern go github.com/cevr/ergo/runtime/v1/exec.ExecHostRunningCloseStdin func rawCloseStdin(r Running) (int, int, string, string)
 
-// StartBodiesAgreeWithGo: startVia over rawStart gives what Go's
-// ExecStart and ExecStartInteractive give: a program's merged output and
-// status read through its Chunks, its standard input given, the lookup's,
-// the directory's, a sink's and the interactive input's failures (k picks
-// the case and the texts).
-law StartBodiesAgreeWithGo(k int) {
-	let i = ((k % 9) + 9) % 9
-	let t = "t\(k)"
-	let base = Map[string, string]{"PATH": "/usr/bin:/bin"}
-	let bad = "/nonexistent/loop-probe-x/" + t
-	let (name, args, dir, stdin, interactive, sinks) = match i {
-	case 0:
-		("sh", []string{"-c", "echo out " + t + "; echo err >&2; exit 3"}, "", "", false, []int{3, 4})
-	case 1:
-		("cat", []string{}, "", "in " + t + "\n", false, []int{3, 1})
-	case 2:
-		("no-such-program-" + t, []string{}, "", "", false, []int{3, 3})
-	case 3:
-		("true", []string{}, bad, "", false, []int{3, 3})
-	case 4:
-		("true", []string{}, "", "", false, []int{4, 1})
-	case 5:
-		("true", []string{}, "", "", false, []int{2, 1})
-	case 6:
-		("cat", []string{}, "", t, true, []int{3, 3})
-	case 7:
-		("/etc/hostname", []string{}, "", "", false, []int{3, 3})
-	case _:
-		("sh", []string{"-c", "printf " + t + " >&2; exit 5"}, "", "", true, []int{1, 3})
-	}
-	let viaBody = startText(func() Running fails NotFound | Denied | Failed {
-		try startVia("", interactive, name, args, base, dir, stdin, 0s, sinks[0], bad, false, sinks[1], bad, false, func(root string, ia bool, g duration, req string) (Running, int, int, int, string) { rawStart(root, ia, g, req) })
-	})
-	let viaGo = startText(func() Running fails NotFound | Denied | Failed {
-		if interactive {
-			return try hostStartInteractive(name, args, base, dir, stdin, 0s, sinks[0], bad, false, sinks[1], bad, false)
-		}
-		try hostStart(name, args, base, dir, stdin, 0s, sinks[0], bad, false, sinks[1], bad, false)
-	})
-	viaBody == viaGo
-}
-
 // startText is f's answer as text: its failure, or the started program's
 // chunks to their end and its status. The status is Wait's, the program's
 // own: a Stop right after the last chunk races the program's exit (a pipe's
@@ -749,25 +550,6 @@ func startText(f func() Running fails NotFound | Denied | Failed) string {
 		}
 	}
 	"started \(p.Pid() > 0) \(texts[0].Len()):\(texts[0]) \(texts[1].Len()):\(texts[1]) ends \(ends) status \(p.Wait()) stop \(p.Stop())"
-}
-
-// RunningBodiesAgreeWithGo: writeStdinBody, closeStdinBody, linesBody and
-// chunksBody give what Running's own WriteStdin, CloseStdin, Lines and
-// Chunks give on an interactive cat: the lines written, a break after the
-// first (the rest put back for Chunks), the failures of a write and a
-// close after the close, and a Wait's status (k picks the texts and where
-// the break falls).
-law RunningBodiesAgreeWithGo(k int) {
-	let n = ((k % 4) + 4) % 4
-	let mut text = ""
-	for j in 0..n+2 {
-		text = text + "line \(k) \(j)\n"
-	}
-	text = text + "tail \(k)"
-	let base = Map[string, string]{"PATH": "/usr/bin:/bin"}
-	let cat = func() Running fails NotFound | Denied | Failed { try hostStartInteractive("cat", []string{}, base, "", "", 0s, 3, "", false, 1, "", false) }
-	let viaBody = runningText(text, n, cat, true)
-	viaBody == runningText(text, n, cat, false)
 }
 
 // runningText is an interactive cat's transcript: text written and the
@@ -838,14 +620,6 @@ func runningText(text string, n int, start func() Running fails NotFound | Denie
 	out + " status \(p.Wait()) stop \(p.Stop())"
 }
 
-// ReplayBodyAgreesWithGo: replayBody gives a Running as Go's ExecReplay
-// does: its chunks when caller (none otherwise), its lines, no pid, and
-// the recorded status from Wait and from Stop.
-law ReplayBodyAgreesWithGo(a string, b string, status int, caller bool) {
-	let cs = []Chunk{Chunk{Text: a, Stderr: false}, Chunk{Text: b + "\n", Stderr: true}, Chunk{Text: "", Stderr: false}, Chunk{Text: "", Stderr: true}}
-	replayText(replayBody(cs, status, caller)) == replayText(replay(cs, status, caller))
-}
-
 // replayText is a replay's transcript: its pid, its lines, its status
 // from Wait and Stop, and the chunks left after the Wait.
 func replayText(p own Running) string {
@@ -859,3 +633,256 @@ func replayText(p own Running) string {
 	}
 	out + " stop \(p.Stop())"
 }
+
+// hostrunBodies is the test's folder the laws of the bodies above run in:
+// each holds a body equal to its Go binding there, over the raw primitive
+// itself.
+type hostrunBodies {
+	hostrunFolder() string,
+
+	// RunBodyAgreesWithGo: hostRun gives what Go's binding gives, the failure
+	// included, over commands that cover each of its answers: output on both
+	// streams and a status, input read and not read, a signal's status, a
+	// program found on PATH, none found, one that may not run, a missing or
+	// non-folder directory, a bad environment entry and a NUL in an argument
+	// (k picks the case and the texts). It gives the body rawRun itself: the
+	// test's Host would confine it first.
+	law RunBodyAgreesWithGo(k int) {
+		let root = hostrunFolder()
+		let i = ((k % 12) + 12) % 12
+		let t = "t\(k)"
+		let base = Map[string, string]{"PATH": "/usr/bin:/bin"}
+		let (name, args, env, dir, stdin) = match i {
+		case 0:
+			("/bin/sh", []string{"-c", "echo out " + t + "; echo err >&2; exit 3"}, base, "", "")
+		case 1:
+			("cat", []string{}, base, "", "in " + t + "\n")
+		case 2:
+			("sh", []string{"-c", "exit 0"}, base, "", strings.Repeat("x", 200000))
+		case 3:
+			("sh", []string{"-c", "kill -9 $$"}, base, "", "")
+		case 4:
+			("no-such-program-" + t, []string{}, base, "", "")
+		case 5:
+			("/etc/hostname", []string{}, base, "", "")
+		case 6:
+			("pwd", []string{}, base, root, "")
+		case 7:
+			("pwd", []string{}, base, root + "/no/such/dir", "")
+		case 8:
+			assert hostrunPlain(root)
+			("pwd", []string{}, base, root + "/plain", "")
+		case 9:
+			("env", []string{}, Map[string, string]{"PATH": "/usr/bin:/bin", "B": t, "A": "a=b"}, "", "")
+		case 10:
+			("env", []string{}, Map[string, string]{"PATH": "/usr/bin:/bin", "A=B": t}, "", "")
+		case _:
+			("echo", []string{"a\x00b"}, base, "", "")
+		}
+		let viaBody = runText(func() Result fails NotFound | Denied | Failed { try runVia(name, args, env, dir, stdin, func(req string) (int, string, string, int, int) { rawRun(req) }) })
+		viaBody == runText(func() Result fails NotFound | Denied | Failed { try goRun(name, args, env, dir, stdin, 0s) })
+	},
+
+	// RunInBodyAgreesWithGo: runInBody gives what Go's ExecRunIn gives, in
+	// the sandbox of the case's folder: output, a status and the folder as the directory,
+	// a program not found, a directory missing, a bad entry (k picks the case
+	// and the texts). A host with no user namespace fails both alike.
+	law RunInBodyAgreesWithGo(k int) {
+		let root = hostrunFolder()
+		let i = ((k % 4) + 4) % 4
+		let t = "t\(k)"
+		let base = Map[string, string]{"PATH": "/usr/bin:/bin"}
+		let (name, args, env, dir) = match i {
+		case 0:
+			("sh", []string{"-c", "echo out " + t + "; pwd >&2; exit 5"}, base, root)
+		case 1:
+			("no-such-program-" + t, []string{}, base, "")
+		case 2:
+			("pwd", []string{}, base, root + "/no/such/dir")
+		case _:
+			("env", []string{}, Map[string, string]{"A=B": t}, "")
+		}
+		let viaBody = runText(func() Result fails NotFound | Denied | Failed { try runInVia(root, name, args, env, dir, "", func(r string, req string) (int, string, string, int, int) { rawRunIn(r, req) }) })
+		viaBody == runText(func() Result fails NotFound | Denied | Failed { try hostRunIn(root, name, args, env, dir, "", 0s) })
+	},
+
+	// SpawnBodyAgreesWithGo: spawnBody gives what Go's ExecSpawn gives: a
+	// started program (a pid, a start time, the name), each sink's failure,
+	// the lookup's, the directory's, the start's and a bad entry's (k picks
+	// the case and the texts).
+	law SpawnBodyAgreesWithGo(k int) {
+		let i = ((k % 9) + 9) % 9
+		let t = "t\(k)"
+		let base = Map[string, string]{"PATH": "/usr/bin:/bin"}
+		let (name, env, dir, sinks) = match i {
+		case 0:
+			("true", base, "", []int{1, 4})
+		case 1:
+			("true", base, "", []int{3, 1})
+		case 2:
+			("true", base, "", []int{1, 3})
+		case 3:
+			("true", base, "", []int{4, 1})
+		case 4:
+			("true", base, "", []int{2, 1})
+		case 5:
+			("no-such-program-" + t, base, "", []int{1, 1})
+		case 6:
+			("/etc/hostname", base, "", []int{1, 1})
+		case 7:
+			("true", base, "/nonexistent/loop-probe-x", []int{1, 1})
+		case _:
+			("true", Map[string, string]{"A\x00": t}, "", []int{1, 1})
+		}
+		let path = "/nonexistent/loop-probe-x/" + t
+		let viaBody = spawnText(func() Detached fails NotFound | Denied | Failed {
+			try spawnVia(name, []string{}, env, dir, "", sinks[0], path, false, sinks[1], path, true, func(req string) (int, int64, int, int, int) { rawSpawn(req) })
+		})
+		viaBody == spawnText(func() Detached fails NotFound | Denied | Failed { try hostSpawn(name, []string{}, env, dir, "", sinks[0], path, false, sinks[1], path, true) })
+	},
+
+	// DetachedBodiesAgreeWithGo: pollBody and waitBody (their primitives as
+	// they are; the law holds no Ambient to call the bodies) give what Go's
+	// bindings give for a pid no Spawn gives and, polled, for a process that
+	// is no child of this one (k picks the pid and the start).
+	law DetachedBodiesAgreeWithGo(k int) {
+		let pid = match ((k % 3) + 3) % 3 {
+		case 0:
+			0
+		case 1:
+			-1 - ((k%7)+7)%7
+		case _:
+			1
+		}
+		let start = int64(((k % 5) + 5) % 5)
+		assert outcomeText(func() (int, int, int, bool, string) fails Unsupported { rawPoll(pid, start) }) == outcomeText(func() (int, int, int, bool, string) fails Unsupported { try hostPollDetached(pid, start) })
+		if pid <= 0 {
+			assert outcomeText(func() (int, int, int, bool, string) fails Unsupported { rawWait(pid, start) }) == outcomeText(func() (int, int, int, bool, string) fails Unsupported { try hostWaitDetached(pid, start) })
+		}
+		true
+	},
+
+	// ReplaceBodyAgreesWithGo: replaceBody fails as Go's ExecReplace fails, for
+	// commands none of which can replace this process: no name, a program not
+	// found, one that may not run, a directory missing, a bad entry (k picks
+	// the case and the texts).
+	law ReplaceBodyAgreesWithGo(k int) {
+		let t = "t\(k)"
+		let base = Map[string, string]{"PATH": "/usr/bin:/bin"}
+		let (name, env, dir) = match ((k % 5) + 5) % 5 {
+		case 0:
+			("", base, "")
+		case 1:
+			("no-such-program-" + t, base, "")
+		case 2:
+			("/etc/hostname", base, "")
+		case 3:
+			("true", base, "/nonexistent/loop-probe-x/" + t)
+		case _:
+			("true", Map[string, string]{"": t}, "")
+		}
+		replaceText(func() fails NotFound | Denied | Failed { try replaceVia(name, []string{t}, env, dir, func(req string) (int, int) { rawReplace(req) }) }) == replaceText(func() fails NotFound | Denied | Failed { try hostReplace(name, []string{t}, env, dir) })
+	},
+
+	// ConfineBodiesAgreeWithGo: confineBody and confineSinkBody give what Go's
+	// ExecConfine and ExecConfineSink give, Denied included, for the
+	// directories, arguments and paths of seed k in a folder that need not
+	// exist.
+	law ConfineBodiesAgreeWithGo(k int) {
+		let paths = []string{"", ".", "..", "../x", "a//b/./../c/", "/", "/nonexistent/loop-probe-x/y", "-v", "x/../../y", "/nonexistent/loop-probe-xy", "sub"}
+		let n = paths.Len()
+		let at = func(j int) string { paths[((j%n)+n)%n] }
+		let root = "/nonexistent/loop-probe-x"
+		let dir = at(k)
+		let args = []string{at(k / n), at(k / (n * n))}
+		assert confinedText(func() string fails Denied { try confineVia(root, dir, args, func(r string, p string) (string, bool) { rawConfine(r, p) }) }) == confinedText(func() string fails Denied { try confine(root, dir, args) })
+		assert confinedText(func() string fails Denied { try confineSinkVia(root, dir, func(r string, p string) (string, bool) { rawConfine(r, p) }) }) == confinedText(func() string fails Denied { try confineSink(root, dir) })
+		true
+	},
+
+	// StartBodiesAgreeWithGo: startVia over rawStart gives what Go's
+	// ExecStart and ExecStartInteractive give: a program's merged output and
+	// status read through its Chunks, its standard input given, the lookup's,
+	// the directory's, a sink's and the interactive input's failures (k picks
+	// the case and the texts).
+	law StartBodiesAgreeWithGo(k int) {
+		let i = ((k % 9) + 9) % 9
+		let t = "t\(k)"
+		let base = Map[string, string]{"PATH": "/usr/bin:/bin"}
+		let bad = hostrunFolder() + "/no/such/" + t
+		let (name, args, dir, stdin, interactive, sinks) = match i {
+		case 0:
+			("sh", []string{"-c", "echo out " + t + "; echo err >&2; exit 3"}, "", "", false, []int{3, 4})
+		case 1:
+			("cat", []string{}, "", "in " + t + "\n", false, []int{3, 1})
+		case 2:
+			("no-such-program-" + t, []string{}, "", "", false, []int{3, 3})
+		case 3:
+			("true", []string{}, bad, "", false, []int{3, 3})
+		case 4:
+			("true", []string{}, "", "", false, []int{4, 1})
+		case 5:
+			("true", []string{}, "", "", false, []int{2, 1})
+		case 6:
+			("cat", []string{}, "", t, true, []int{3, 3})
+		case 7:
+			("/etc/hostname", []string{}, "", "", false, []int{3, 3})
+		case _:
+			("sh", []string{"-c", "printf " + t + " >&2; exit 5"}, "", "", true, []int{1, 3})
+		}
+		let viaBody = startText(func() Running fails NotFound | Denied | Failed {
+			try startVia("", interactive, name, args, base, dir, stdin, 0s, sinks[0], bad, false, sinks[1], bad, false, func(root string, ia bool, g duration, req string) (Running, int, int, int, string) { rawStart(root, ia, g, req) })
+		})
+		let viaGo = startText(func() Running fails NotFound | Denied | Failed {
+			if interactive {
+				return try hostStartInteractive(name, args, base, dir, stdin, 0s, sinks[0], bad, false, sinks[1], bad, false)
+			}
+			try hostStart(name, args, base, dir, stdin, 0s, sinks[0], bad, false, sinks[1], bad, false)
+		})
+		viaBody == viaGo
+	},
+
+	// RunningBodiesAgreeWithGo: writeStdinBody, closeStdinBody, linesBody and
+	// chunksBody give what Running's own WriteStdin, CloseStdin, Lines and
+	// Chunks give on an interactive cat: the lines written, a break after the
+	// first (the rest put back for Chunks), the failures of a write and a
+	// close after the close, and a Wait's status (k picks the texts and where
+	// the break falls).
+	law RunningBodiesAgreeWithGo(k int) {
+		let n = ((k % 4) + 4) % 4
+		let mut text = ""
+		for j in 0..n+2 {
+			text = text + "line \(k) \(j)\n"
+		}
+		text = text + "tail \(k)"
+		let base = Map[string, string]{"PATH": "/usr/bin:/bin"}
+		let cat = func() Running fails NotFound | Denied | Failed { try hostStartInteractive("cat", []string{}, base, "", "", 0s, 3, "", false, 1, "", false) }
+		let viaBody = runningText(text, n, cat, true)
+		viaBody == runningText(text, n, cat, false)
+	},
+
+	// ReplayBodyAgreesWithGo: replayBody gives a Running as Go's ExecReplay
+	// does: its chunks when caller (none otherwise), its lines, no pid, and
+	// the recorded status from Wait and from Stop.
+	law ReplayBodyAgreesWithGo(a string, b string, status int, caller bool) {
+		let cs = []Chunk{Chunk{Text: a, Stderr: false}, Chunk{Text: b + "\n", Stderr: true}, Chunk{Text: "", Stderr: false}, Chunk{Text: "", Stderr: true}}
+		replayText(replayBody(cs, status, caller)) == replayText(replay(cs, status, caller))
+	},
+}
+
+type hostrunCase { folder string } implements hostrunBodies
+
+func hostrunFolder(c hostrunCase) string { c.folder }
+
+// hostrunCaseOf is the test's folder as a hostrunBodies. It is the one way
+// to make a hostrunCase, so no law case draws a folder that is not one.
+func hostrunCaseOf() hostrunCase needs os.TestAmbient { hostrunCase{folder: os.TestFolder()} }
+
+// hostrunPlain makes the plain file "plain" in the folder root: whether it
+// did.
+func hostrunPlain(root string) bool {
+	runText(func() Result fails NotFound | Denied | Failed { try goRun("sh", []string{"-c", "echo x > plain"}, Map[string, string]{"PATH": "/usr/bin:/bin"}, root, "", 0s) }) == "ran 0 0: "
+}
+
+// hostrunOnCase is the context the laws of hostrunBodies run under.
+let hostrunOnCase = context needs os.TestAmbient { hostrunBodies: hostrunCaseOf() }
