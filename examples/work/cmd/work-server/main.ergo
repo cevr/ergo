@@ -97,7 +97,7 @@ law RouteServesTheApi(w work.Workspace, ready bool) {
 // the exit tag that holds the JSON holds.
 func posted(o work.ListOptions, tag string, holds string) bool needs work.Api {
 	let body = "{\"_tag\":\"Request\",\"id\":\"0\",\"tag\":\"List\",\"payload\":{\"o\":" + rpc.Encode(o) + "},\"headers\":[]}"
-	let r = http.Request{Method: "POST", Path: "/rpc", RawPath: "/rpc", Query: []http.Field{}, Header: []http.Field{http.Field{Name: "Content-Type", Value: "application/json"}}, Body: http.Buffered{Text: body}}
+	let r = http.Request{Method: "POST", Path: "/rpc", RawPath: "/rpc", Query: []http.Field{}, Header: []http.Field{http.Field{Name: "Content-Type", Value: "application/json"}}, Body: http.Buffered{body}}
 	let answer = with context { http.Streaming: http.NewRecorder() } {
 		Route(r) catch {
 		case http.Started:

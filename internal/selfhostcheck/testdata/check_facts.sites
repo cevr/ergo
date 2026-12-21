@@ -545,7 +545,10 @@ case examples/weather/weather
 case examples/weather/web
 case examples/wire-config/cmd/wire-config
 case examples/wire-config/config
+case examples/work/ambient
 case examples/work/cmd/work
+case examples/work/cmd/work-mcp
+case examples/work/cmd/work-server
 case examples/wtcache/cmd/wtbench
 case examples/wtcache/cmd/wtcache
 case examples/wtcache/memory
