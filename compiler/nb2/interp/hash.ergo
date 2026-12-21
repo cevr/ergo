@@ -146,7 +146,7 @@ law HashTypedFollowsEquality(x uint16, y uint16) {
 	let mut rs = Map[uint64, bool]{}
 	for j in 0..16 {
 		seen[hashTyped(t, mir.TInt, IntV(a+j)) catch { case Defect: return false }] = true
-		rs[hashTyped(t, rec, V{..IntV(0), Xs: []V{IntV(a+j), V{..IntV(0), S: ""}, IntV(0)}}) catch { case Defect: return false }] = true
+		rs[hashTyped(t, rec, V{..IntV(0), Xs: []V{IntV(a + j), V{..IntV(0), S: ""}, IntV(0)}}) catch { case Defect: return false }] = true
 	}
 	let none = hashTyped(t, u, IntV(0)) catch { case Defect: return false }
 	let other = hashTyped(t, u, IntV(3)) catch { case Defect: return false }
