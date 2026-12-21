@@ -5283,7 +5283,7 @@
     {
       "name": "atlas-kernel-snapshot-table-held-twice-copied",
       "origin": "ATLAS-KERNEL-LUAU-WORKER-SNAPSHOT-AND-VALUES",
-      "file": "internal/experimental/kernelprobe/native/luau_c/luau_c.cpp",
+      "file": "modules/atlas/kernel/luauvm/native/luau_c/luau_c.cpp",
       "from": "        if (lua_getreadonly(L, idx)) out += \",\\\"ro\\\":true\";\n",
       "to": "        if (lua_getreadonly(L, idx)) out += \",\\\"ro\\\":true\";\n        ids.erase(ptr);\n",
       "rule": "A table held twice in one binding is encoded once and then as a ref, so the restore gives back one table, not two.",
@@ -5299,7 +5299,7 @@
     {
       "name": "atlas-kernel-snapshot-nan-stored-as-null",
       "origin": "ATLAS-KERNEL-LUAU-WORKER-SNAPSHOT-AND-VALUES",
-      "file": "internal/experimental/kernelprobe/native/luau_c/luau_c.cpp",
+      "file": "modules/atlas/kernel/luauvm/native/luau_c/luau_c.cpp",
       "from": "    if (d != d) word = \"nan\";\n",
       "to": "    if (false) word = \"nan\";\n",
       "rule": "NaN is stored as {\"t\":\"num\",\"v\":\"nan\"}, never as JSON null, so it comes back as NaN.",
@@ -5315,7 +5315,7 @@
     {
       "name": "atlas-kernel-snapshot-function-stored",
       "origin": "ATLAS-KERNEL-LUAU-WORKER-SNAPSHOT-AND-VALUES",
-      "file": "internal/experimental/kernelprobe/native/luau_c/luau_c.cpp",
+      "file": "modules/atlas/kernel/luauvm/native/luau_c/luau_c.cpp",
       "from": "        if (lua_iscfunction(L, idx)) { why = \"function\"; return false; }\n",
       "to": "        if (lua_iscfunction(L, idx)) { out += \"null\"; return true; }\n",
       "rule": "A function that is neither a built-in nor a Luau closure (a C closure with state of its own, such as string.gmatch's iterator) is omitted with the reason function, never stored.",
@@ -5331,7 +5331,7 @@
     {
       "name": "atlas-kernel-snapshot-restore-reports-undefined",
       "origin": "ATLAS-KERNEL-LUAU-WORKER-SNAPSHOT-AND-VALUES",
-      "file": "internal/experimental/kernelprobe/native/luau_c/luau_c.cpp",
+      "file": "modules/atlas/kernel/luauvm/native/luau_c/luau_c.cpp",
       "from": "    if (!read || lua_isnil(L, -1)) return 0;\n",
       "to": "    if (!read || lua_isnil(L, -1)) {\n        o->ok = true;\n        return 0;\n    }\n",
       "rule": "A restore reports only the names it defined: a binding whose value it cannot read is not among them.",
@@ -5379,7 +5379,7 @@
     {
       "name": "atlas-kernel-values-trailing-nil-dropped",
       "origin": "ATLAS-KERNEL-LUAU-WORKER-SNAPSHOT-AND-VALUES",
-      "file": "internal/experimental/kernelprobe/native/luau_c/luau_c.cpp",
+      "file": "modules/atlas/kernel/luauvm/native/luau_c/luau_c.cpp",
       "from": "    return table.unpack(r, 2, r.n)\n",
       "to": "    return table.unpack(r, 2)\n",
       "rule": "ended.values holds every value the cell returned, a trailing nil included.",
@@ -5395,7 +5395,7 @@
     {
       "name": "atlas-kernel-values-empty-for-one-nil",
       "origin": "ATLAS-KERNEL-LUAU-WORKER-SNAPSHOT-AND-VALUES",
-      "file": "internal/experimental/kernelprobe/native/luau_c/luau_c.cpp",
+      "file": "modules/atlas/kernel/luauvm/native/luau_c/luau_c.cpp",
       "from": "        for (int i = 1; serial && i <= lua_gettop(T); ++i) {\n",
       "to": "        for (int i = 1; serial && i <= lua_gettop(T) && !(lua_gettop(T) == 1 && lua_isnil(T, 1)); ++i) {\n",
       "rule": "A cell that returned one nil ends with values [null], told apart from a cell that returned none ([]).",
@@ -5427,7 +5427,7 @@
     {
       "name": "atlas-kernel-worker-settled-result-kept",
       "origin": "ATLAS-KERNEL-WORKER-KEEPS-NO-HOST-FRAME",
-      "file": "internal/experimental/kernelprobe/native/luau_c/luau_c.cpp",
+      "file": "modules/atlas/kernel/luauvm/native/luau_c/luau_c.cpp",
       "from": "    s->results.erase(it);\n    bool held = s->held.erase(n) > 0;\n",
       "to": "    bool held = s->held.erase(n) > 0;\n",
       "rule": "The worker keeps nothing of a host frame it has answered: a settled result is dropped once its cell took it.",
@@ -5475,7 +5475,7 @@
     {
       "name": "atlas-kernel-session-vm-has-no-interrupt",
       "origin": "ATLAS-KERNEL-CELL-ENDS-AT-ITS-COMPUTE-LIMIT",
-      "file": "internal/experimental/kernelprobe/native/luau_c/luau_c.cpp",
+      "file": "modules/atlas/kernel/luauvm/native/luau_c/luau_c.cpp",
       "from": "    lua_callbacks(L)->interrupt = session_interrupt;\n",
       "to": "",
       "rule": "The session VM is interruptible: a cell past its compute limit ends with ComputeLimit and the worker answers the next cell.",
@@ -5492,7 +5492,7 @@
     {
       "name": "atlas-kernel-compute-limit-is-catchable",
       "origin": "ATLAS-KERNEL-CELL-ENDS-AT-ITS-COMPUTE-LIMIT",
-      "file": "internal/experimental/kernelprobe/native/luau_c/luau_c.cpp",
+      "file": "modules/atlas/kernel/luauvm/native/luau_c/luau_c.cpp",
       "from": "    if (lua_isyieldable(L)) {\n        lua_break(L);\n",
       "to": "    if (false) {\n        lua_break(L);\n",
       "rule": "No pcall keeps a cell past its compute limit alive: where the thread can yield the cell breaks, which no pcall catches.",
@@ -5508,7 +5508,7 @@
     {
       "name": "atlas-kernel-compute-limit-counts-the-wait",
       "origin": "ATLAS-KERNEL-CELL-ENDS-AT-ITS-COMPUTE-LIMIT",
-      "file": "internal/experimental/kernelprobe/native/luau_c/luau_c.cpp",
+      "file": "modules/atlas/kernel/luauvm/native/luau_c/luau_c.cpp",
       "from": "    if (s->bounded) s->deadline = began + std::chrono::nanoseconds(c.left);\n",
       "to": "    if (s->bounded && nargs == 1) s->deadline = began + std::chrono::nanoseconds(c.left);\n",
       "rule": "A cell is charged for the stretches it runs, never for the time it waits on its calls: its deadline is set again at each resume from the compute it has left.",
@@ -5540,7 +5540,7 @@
     {
       "name": "atlas-kernel-snapshot-value-built-as-a-tree-in-the-shim",
       "origin": "ATLAS-KERNEL-SNAPSHOT-WRITES-TEXT-NOT-A-TREE",
-      "file": "internal/experimental/kernelprobe/native/luau_c/luau_c.cpp",
+      "file": "modules/atlas/kernel/luauvm/native/luau_c/luau_c.cpp",
       "from": "    o->ok = e.enc(-1, 0) && !e.too_large();\n",
       "to": "    o->ok = e.enc(-1, 0) && !e.too_large();\n    if (o->ok) {\n        JsonVal tree;\n        JsonParser(o->out->substr(e.start)).parse(tree);\n        o->out->resize(e.start);\n        *o->out += dump_json(tree);\n    }\n",
       "rule": "The shim writes each binding's encoding as text once, into the answer: it builds no JsonVal tree of a global.",
@@ -5588,7 +5588,7 @@
     {
       "name": "atlas-kernel-worker-malloc-arena-per-thread",
       "origin": "ATLAS-KERNEL-WORKER-MALLOC-HAS-ONE-ARENA",
-      "file": "internal/experimental/kernelprobe/native/luau_c/luau_c.cpp",
+      "file": "modules/atlas/kernel/luauvm/native/luau_c/luau_c.cpp",
       "from": "    mallopt(M_ARENA_MAX, 1);\n",
       "to": "    ;\n",
       "rule": "The worker's C side has one malloc arena.",
@@ -5621,7 +5621,7 @@
     {
       "name": "atlas-kernel-session-vm-allocator-has-no-limit",
       "origin": "ATLAS-KERNEL-SESSION-VM-HAS-A-HEAP-LIMIT",
-      "file": "internal/experimental/kernelprobe/native/luau_c/luau_c.cpp",
+      "file": "modules/atlas/kernel/luauvm/native/luau_c/luau_c.cpp",
       "from": "    if (nsize > osize && s->heap_used - osize + nsize > s->heap_limit) return nullptr;\n",
       "to": "    if (false) return nullptr;\n",
       "rule": "The session VM's allocator refuses a growth past the session's heap limit, so a cell that allocates without end ends with HeapLimit instead of taking the box's memory.",
@@ -5653,7 +5653,7 @@
     {
       "name": "atlas-kernel-heap-error-aborts-a-restore",
       "origin": "ATLAS-KERNEL-SESSION-VM-HAS-A-HEAP-LIMIT",
-      "file": "internal/experimental/kernelprobe/native/luau_c/luau_c.cpp",
+      "file": "modules/atlas/kernel/luauvm/native/luau_c/luau_c.cpp",
       "from": "            int rc = protect(S, l_restore_one, &one);\n",
       "to": "            lua_pushlightuserdata(S, &one);\n            int rc = l_restore_one(S);\n",
       "rule": "A restore builds each binding protected: one the VM has no room for is skipped, never an abort of the worker.",
@@ -5669,7 +5669,7 @@
     {
       "name": "atlas-kernel-heap-error-keeps-the-garbage",
       "origin": "ATLAS-KERNEL-SESSION-VM-HAS-A-HEAP-LIMIT",
-      "file": "internal/experimental/kernelprobe/native/luau_c/luau_c.cpp",
+      "file": "modules/atlas/kernel/luauvm/native/luau_c/luau_c.cpp",
       "from": "        // The cell's thread is dropped (ended_error), then the garbage it left.\n        if (heap) collect(s);\n",
       "to": "        // The cell's thread is dropped (ended_error), then the garbage it left.\n",
       "rule": "A cell that reached the heap limit is followed by a full collection, so the next cell does not start at the limit.",
@@ -5701,7 +5701,7 @@
     {
       "name": "atlas-kernel-restore-value-built-as-a-tree-in-the-shim",
       "origin": "ATLAS-KERNEL-RESTORE-READS-TEXT-NOT-A-TREE",
-      "file": "internal/experimental/kernelprobe/native/luau_c/luau_c.cpp",
+      "file": "modules/atlas/kernel/luauvm/native/luau_c/luau_c.cpp",
       "from": "        read = r.dec(0);\n",
       "to": "        read = false;\n",
       "rule": "The shim reads a binding's value from its text with the parser's cursor, never parsing it into a JsonVal tree first.",
@@ -5717,7 +5717,7 @@
     {
       "name": "atlas-kernel-restore-older-order-not-read",
       "origin": "ATLAS-KERNEL-RESTORE-READS-TEXT-NOT-A-TREE",
-      "file": "internal/experimental/kernelprobe/native/luau_c/luau_c.cpp",
+      "file": "modules/atlas/kernel/luauvm/native/luau_c/luau_c.cpp",
       "from": "            if (!o->in->value(tree)) return 0;\n",
       "to": "            return 0;\n",
       "rule": "A binding whose value spells a table in another member order than the encoder writes (a frame an older worker stored) is still restored, by the tree path.",
@@ -5781,7 +5781,7 @@
     {
       "name": "atlas-kernel-listing-dotted-id-is-one-name",
       "origin": "ATLAS-KERNEL-CELL-SEES-ITS-TOOL-LISTING",
-      "file": "internal/experimental/kernelprobe/native/luau_c/luau_c.cpp",
+      "file": "modules/atlas/kernel/luauvm/native/luau_c/luau_c.cpp",
       "from": "    if L.prefix[path] then\n",
       "to": "    if false then\n",
       "rule": "A dotted id is a path: tools.handles.get calls the tool handles.get.",
@@ -5813,7 +5813,7 @@
     {
       "name": "atlas-kernel-map-raises-the-first-failure",
       "origin": "ATLAS-KERNEL-TOOLS-MAP-SETTLES-EACH-ITEM",
-      "file": "internal/experimental/kernelprobe/native/luau_c/luau_c.cpp",
+      "file": "modules/atlas/kernel/luauvm/native/luau_c/luau_c.cpp",
       "from": "                local r = if ok then { ok = true, value = v } else { ok = false, error = tostring(v) }\n",
       "to": "                local r = if ok then { ok = true, value = v } else error(v, 0)\n",
       "rule": "tools.map settles a failing item as { ok = false, error = TEXT }; one failure never raises.",
@@ -5829,7 +5829,7 @@
     {
       "name": "atlas-kernel-map-ignores-concurrency",
       "origin": "ATLAS-KERNEL-TOOLS-MAP-SETTLES-EACH-ITEM",
-      "file": "internal/experimental/kernelprobe/native/luau_c/luau_c.cpp",
+      "file": "modules/atlas/kernel/luauvm/native/luau_c/luau_c.cpp",
       "from": "        while #active < limit and nextItem <= n do\n",
       "to": "        while nextItem <= n do\n",
       "rule": "tools.map runs at most concurrency items at once: with concurrency = 1 each stop has one open call.",
@@ -5845,7 +5845,7 @@
     {
       "name": "atlas-kernel-map-settles-in-finish-order",
       "origin": "ATLAS-KERNEL-TOOLS-MAP-SETTLES-EACH-ITEM",
-      "file": "internal/experimental/kernelprobe/native/luau_c/luau_c.cpp",
+      "file": "modules/atlas/kernel/luauvm/native/luau_c/luau_c.cpp",
       "from": "                out[a.i] = r\n",
       "to": "                out[#out + 1] = r\n",
       "rule": "tools.map gives each item's result in the items' order, whatever order the calls are answered in.",
@@ -5861,7 +5861,7 @@
     {
       "name": "atlas-kernel-map-item-waits-for-the-whole-cell",
       "origin": "ATLAS-KERNEL-TOOLS-MAP-SETTLES-EACH-ITEM",
-      "file": "internal/experimental/kernelprobe/native/luau_c/luau_c.cpp",
+      "file": "modules/atlas/kernel/luauvm/native/luau_c/luau_c.cpp",
       "from": "        waitOnce(calls, at)\n",
       "to": "        yieldwait()\n",
       "rule": "An item of tools.map waits by yielding to its map, which waits with the cell; the VM refuses an item that waits with the cell itself.",
@@ -5909,7 +5909,7 @@
     {
       "name": "atlas-kernel-held-handle-is-unsupported-data",
       "origin": "ATLAS-KERNEL-HELD-CALL-FAILS-WITH-ITS-HANDLE",
-      "file": "internal/experimental/kernelprobe/native/luau_c/luau_c.cpp",
+      "file": "modules/atlas/kernel/luauvm/native/luau_c/luau_c.cpp",
       "from": "            user_mt = !call;\n",
       "to": "            if (true) { why = \"unsupported\"; return false; }\n",
       "rule": "A snapshot stores a held call's handle (CallHandle) as its data; a restore gives the data without the methods.",
@@ -5925,7 +5925,7 @@
     {
       "name": "atlas-kernel-held-refresh-keeps-the-old-state",
       "origin": "ATLAS-KERNEL-HELD-CALL-FAILS-WITH-ITS-HANDLE",
-      "file": "internal/experimental/kernelprobe/native/luau_c/luau_c.cpp",
+      "file": "modules/atlas/kernel/luauvm/native/luau_c/luau_c.cpp",
       "from": "    return readInto(h, tools.handles[action](input))\n",
       "to": "    tools.handles[action](input)\n    return h\n",
       "rule": "A call handle's refresh, wait and stop write what tools.handles answers into the handle.",
@@ -5941,7 +5941,7 @@
     {
       "name": "atlas-kernel-heap-collect-under-the-limit",
       "origin": "ATLAS-KERNEL-HELD-CALL-FAILS-WITH-ITS-HANDLE",
-      "file": "internal/experimental/kernelprobe/native/luau_c/luau_c.cpp",
+      "file": "modules/atlas/kernel/luauvm/native/luau_c/luau_c.cpp",
       "from": "    s->heap_limit = SIZE_MAX;\n",
       "to": "    s->heap_limit = limit;\n",
       "rule": "A VM left at its heap limit (a restore that ran out of room) still collects, so the next cell runs.",
@@ -5957,7 +5957,7 @@
     {
       "name": "atlas-kernel-declared-function-is-omitted",
       "origin": "ATLAS-KERNEL-FUNCTIONS-RETURN-AFTER-A-RESTART",
-      "file": "internal/experimental/kernelprobe/native/luau_c/luau_c.cpp",
+      "file": "modules/atlas/kernel/luauvm/native/luau_c/luau_c.cpp",
       "from": "    if (snap_declared(L, o)) return 0;\n",
       "to": "",
       "rule": "A global whose value is still the function its cell's declaration made is stored as that declaration's source.",
@@ -5973,7 +5973,7 @@
     {
       "name": "atlas-kernel-declared-closure-is-stored",
       "origin": "ATLAS-KERNEL-FUNCTIONS-RETURN-AFTER-A-RESTART",
-      "file": "internal/experimental/kernelprobe/native/luau_c/luau_c.cpp",
+      "file": "modules/atlas/kernel/luauvm/native/luau_c/luau_c.cpp",
       "from": "        if (outer.found) continue;\n",
       "to": "",
       "rule": "A function that reads a local of its cell is no declaration: its text does not hold the local, so it stays omitted.",
@@ -5989,7 +5989,7 @@
     {
       "name": "atlas-kernel-declared-source-outlives-a-rebind",
       "origin": "ATLAS-KERNEL-FUNCTIONS-RETURN-AFTER-A-RESTART",
-      "file": "internal/experimental/kernelprobe/native/luau_c/luau_c.cpp",
+      "file": "modules/atlas/kernel/luauvm/native/luau_c/luau_c.cpp",
       "from": "    forget_declared(L, s, name);\n    if (!s->running",
       "to": "    if (!s->running",
       "rule": "Any write of a global other than its declaration's own drops the declaration's source.",
@@ -6005,7 +6005,7 @@
     {
       "name": "atlas-kernel-declared-restore-forgets-the-source",
       "origin": "ATLAS-KERNEL-FUNCTIONS-RETURN-AFTER-A-RESTART",
-      "file": "internal/experimental/kernelprobe/native/luau_c/luau_c.cpp",
+      "file": "modules/atlas/kernel/luauvm/native/luau_c/luau_c.cpp",
       "from": "        o->s->declared[*o->name] = kp_session::Declared{code->s, lua_ref(L, -1)};\n",
       "to": "",
       "rule": "A restored declaration keeps its source, so the restored session stores it again.",
@@ -6021,7 +6021,7 @@
     {
       "name": "atlas-kernel-closure-shared-upvalue-split",
       "origin": "ATLAS-KERNEL-CLOSURES-AND-METATABLES-SURVIVE-A-RESTART",
-      "file": "internal/experimental/kernelprobe/native/luau_c/luau_c.cpp",
+      "file": "modules/atlas/kernel/luauvm/native/luau_c/luau_c.cpp",
       "from": "            if (ttisupval(r)) {\n",
       "to": "            if (false) {\n",
       "rule": "Closures that share one mutable local are stored with one upvalue, so after a restart they still share it.",
@@ -6037,7 +6037,7 @@
     {
       "name": "atlas-kernel-closure-metatable-dropped",
       "origin": "ATLAS-KERNEL-CLOSURES-AND-METATABLES-SURVIVE-A-RESTART",
-      "file": "internal/experimental/kernelprobe/native/luau_c/luau_c.cpp",
+      "file": "modules/atlas/kernel/luauvm/native/luau_c/luau_c.cpp",
       "from": "        if (user_mt) {\n            out += \",\\\"mt\\\":\";\n",
       "to": "        if (false) {\n            out += \",\\\"mt\\\":\";\n",
       "rule": "A table with a metatable of its own is stored with it, so a class instance keeps its methods and getters after a restart.",
@@ -6053,7 +6053,7 @@
     {
       "name": "atlas-kernel-closure-resnapshot-forgets-chunk",
       "origin": "ATLAS-KERNEL-CLOSURES-AND-METATABLES-SURVIVE-A-RESTART",
-      "file": "internal/experimental/kernelprobe/native/luau_c/luau_c.cpp",
+      "file": "modules/atlas/kernel/luauvm/native/luau_c/luau_c.cpp",
       "from": "        tag_chunk(L, s, -1, src);\n        s->restore_chunks[src] = lua_ref(L, -1);\n",
       "to": "        s->restore_chunks[src] = lua_ref(L, -1);\n",
       "rule": "A restored closure keeps its chunk's source, so the restored session stores it again.",
@@ -6085,7 +6085,7 @@
     {
       "name": "atlas-kernel-output-keeps-the-middle",
       "origin": "ATLAS-KERNEL-CELL-OUTPUT-KEEPS-HEAD-AND-TAIL",
-      "file": "internal/experimental/kernelprobe/native/luau_c/luau_c.cpp",
+      "file": "modules/atlas/kernel/luauvm/native/luau_c/luau_c.cpp",
       "from": "    while (k.tail_bytes > k.bound && k.tail.size() - k.front > 1) {\n",
       "to": "    while (false && k.tail_bytes > k.bound && k.tail.size() - k.front > 1) {\n",
       "rule": "A bounded cell's tail drops whole lines from its front once over the bound: the worker never keeps the middle of what a cell prints.",
@@ -6101,7 +6101,7 @@
     {
       "name": "atlas-kernel-output-drops-uncounted",
       "origin": "ATLAS-KERNEL-CELL-OUTPUT-KEEPS-HEAD-AND-TAIL",
-      "file": "internal/experimental/kernelprobe/native/luau_c/luau_c.cpp",
+      "file": "modules/atlas/kernel/luauvm/native/luau_c/luau_c.cpp",
       "from": "        k.omitted += first.size();\n",
       "to": "",
       "rule": "Every byte the tail drops is counted in the omitted its first frame names.",
@@ -6133,7 +6133,7 @@
     {
       "name": "atlas-kernel-cell-clock-stays-the-opens",
       "origin": "ATLAS-KERNEL-EVAL-GIVES-THE-CELL-ITS-CLOCK",
-      "file": "internal/experimental/kernelprobe/native/luau_c/luau_c.cpp",
+      "file": "modules/atlas/kernel/luauvm/native/luau_c/luau_c.cpp",
       "from": "            lua_pushnumber(s->S, clock->second.n);\n            lua_setfield(s->S, -2, \"clock\");\n",
       "to": "",
       "rule": "A cell reads the clock its eval gave as kernel.clock, not the one open gave.",
@@ -6149,7 +6149,7 @@
     {
       "name": "atlas-kernel-os-time-reads-the-process",
       "origin": "ATLAS-KERNEL-EVAL-GIVES-THE-CELL-ITS-CLOCK",
-      "file": "internal/experimental/kernelprobe/native/luau_c/luau_c.cpp",
+      "file": "modules/atlas/kernel/luauvm/native/luau_c/luau_c.cpp",
       "from": "    lua_pushnumber(L, std::floor(lua_tonumber(L, -1) / 1000.0));\n",
       "to": "    lua_pushnumber(L, static_cast<double>(time(nullptr)));\n",
       "rule": "os.time() is the whole seconds of kernel.clock, the host's word, never the process's clock.",
@@ -6165,7 +6165,7 @@
     {
       "name": "atlas-kernel-handle-shell-result-is-plain-data",
       "origin": "ATLAS-KERNEL-SHELL-AND-SUBAGENT-CALLS-GIVE-HANDLES",
-      "file": "internal/experimental/kernelprobe/native/luau_c/luau_c.cpp",
+      "file": "modules/atlas/kernel/luauvm/native/luau_c/luau_c.cpp",
       "from": "    if isShell(r) then setmetatable(r, ShellHandle) end\n",
       "to": "    if false then setmetatable(r, ShellHandle) end\n",
       "rule": "A shell call's answer of a handle's shape is a live ShellHandle: its methods are there.",
@@ -6181,7 +6181,7 @@
     {
       "name": "atlas-kernel-handle-method-keeps-the-old-fields",
       "origin": "ATLAS-KERNEL-SHELL-AND-SUBAGENT-CALLS-GIVE-HANDLES",
-      "file": "internal/experimental/kernelprobe/native/luau_c/luau_c.cpp",
+      "file": "modules/atlas/kernel/luauvm/native/luau_c/luau_c.cpp",
       "from": "    for k, v in pairs(r) do h[k] = v end\n",
       "to": "    for k, v in pairs({}) do h[k] = v end\n",
       "rule": "A shell handle's method writes the handle the tool answers into this one.",
@@ -6197,7 +6197,7 @@
     {
       "name": "atlas-kernel-handle-is-omitted-from-the-snapshot",
       "origin": "ATLAS-KERNEL-SHELL-AND-SUBAGENT-CALLS-GIVE-HANDLES",
-      "file": "internal/experimental/kernelprobe/native/luau_c/luau_c.cpp",
+      "file": "modules/atlas/kernel/luauvm/native/luau_c/luau_c.cpp",
       "from": "                    call = true;\n                    tag = lua_tostring(L, -1);\n",
       "to": "                    tag = lua_tostring(L, -1);\n",
       "rule": "A snapshot stores a shell's and a subagent's handle as their data, not omitted.",
@@ -6213,7 +6213,7 @@
     {
       "name": "atlas-kernel-handle-subagent-has-a-wait",
       "origin": "ATLAS-KERNEL-SHELL-AND-SUBAGENT-CALLS-GIVE-HANDLES",
-      "file": "internal/experimental/kernelprobe/native/luau_c/luau_c.cpp",
+      "file": "modules/atlas/kernel/luauvm/native/luau_c/luau_c.cpp",
       "from": "    refresh = function(h) return subagentUpdate(h, \"get\") end,\n",
       "to": "    refresh = function(h) return subagentUpdate(h, \"get\") end,\n    wait = function(h) return h end,\n",
       "rule": "A subagent's handle has no wait: its report arrives as the session's next message.",
@@ -6229,7 +6229,7 @@
     {
       "name": "atlas-kernel-bindings-list-disagrees-with-the-snapshot",
       "origin": "ATLAS-KERNEL-CELL-LISTS-ITS-BINDINGS",
-      "file": "internal/experimental/kernelprobe/native/luau_c/luau_c.cpp",
+      "file": "modules/atlas/kernel/luauvm/native/luau_c/luau_c.cpp",
       "from": "        if (!one.ok) {\n            lua_pushlstring(L, one.why.data(), one.why.size());\n",
       "to": "        if (!one.ok && one.why != \"live\") {\n            lua_pushlstring(L, one.why.data(), one.why.size());\n",
       "rule": "kernel.bindings names each global a snapshot would omit with the snapshot's own reason: a thread is unkept as live.",
@@ -6245,7 +6245,7 @@
     {
       "name": "atlas-kernel-bindings-list-ignores-its-filter",
       "origin": "ATLAS-KERNEL-CELL-LISTS-ITS-BINDINGS",
-      "file": "internal/experimental/kernelprobe/native/luau_c/luau_c.cpp",
+      "file": "modules/atlas/kernel/luauvm/native/luau_c/luau_c.cpp",
       "from": "        if (name.find(filter) == std::string::npos) continue;\n",
       "to": "",
       "rule": "kernel.bindings(filter) lists only the globals whose name contains filter.",
@@ -6261,7 +6261,7 @@
     {
       "name": "atlas-kernel-bindings-list-calls-a-declaration-a-value",
       "origin": "ATLAS-KERNEL-CELL-LISTS-ITS-BINDINGS",
-      "file": "internal/experimental/kernelprobe/native/luau_c/luau_c.cpp",
+      "file": "modules/atlas/kernel/luauvm/native/luau_c/luau_c.cpp",
       "from": "        lua_pushstring(L, one.declared ? \"declaration\" : \"value\");\n",
       "to": "        lua_pushstring(L, \"value\");\n",
       "rule": "kernel.bindings calls a global stored as its declaration's source a declaration.",
@@ -6309,7 +6309,7 @@
     {
       "name": "atlas-kernel-attach-has-no-limit",
       "origin": "ATLAS-KERNEL-CELL-ATTACHES-FILES",
-      "file": "internal/experimental/kernelprobe/native/luau_c/luau_c.cpp",
+      "file": "modules/atlas/kernel/luauvm/native/luau_c/luau_c.cpp",
       "from": "        if (list.size() >= 32) luaL_error(L, \"More than 32 images attached in one cell\");\n",
       "to": "",
       "rule": "A cell attaches at most 32 files; the 33rd distinct path ends it with Bun's words.",
@@ -6357,7 +6357,7 @@
     {
       "name": "atlas-kernel-cut-remaining-holds-a-finished-item",
       "origin": "ATLAS-KERNEL-CELL-READS-ITS-CUT-RECORD",
-      "file": "internal/experimental/kernelprobe/native/luau_c/luau_c.cpp",
+      "file": "modules/atlas/kernel/luauvm/native/luau_c/luau_c.cpp",
       "from": "                    finished[#finished + 1] = '{\"index\":' .. i .. ',\"value\":' .. jsonOfValue(v) .. \"}\"\n",
       "to": "                    finished[#finished + 1] = '{\"index\":' .. i .. ',\"value\":' .. jsonOfValue(v) .. \"}\"\n                    remaining[#remaining + 1] = jsonOfValue(m.list[i])\n",
       "rule": "A map record's remaining holds the pending and not started items only, so a map of it runs nothing that finished.",
@@ -6373,7 +6373,7 @@
     {
       "name": "atlas-kernel-cut-record-never-reaches-the-cell",
       "origin": "ATLAS-KERNEL-CELL-READS-ITS-CUT-RECORD",
-      "file": "internal/experimental/kernelprobe/native/luau_c/luau_c.cpp",
+      "file": "modules/atlas/kernel/luauvm/native/luau_c/luau_c.cpp",
       "from": "    if (protect(s->L, l_set_kernel_cut, const_cast<JsonVal*>(cut)) != 0) collect(s);\n",
       "to": "    (void)cut;\n",
       "rule": "The cut record an eval carries is the cell's kernel.cut.",
@@ -6389,7 +6389,7 @@
     {
       "name": "atlas-kernel-cut-record-outlives-its-eval",
       "origin": "ATLAS-KERNEL-CELL-READS-ITS-CUT-RECORD",
-      "file": "internal/experimental/kernelprobe/native/luau_c/luau_c.cpp",
+      "file": "modules/atlas/kernel/luauvm/native/luau_c/luau_c.cpp",
       "from": "    if (cut && cut->kind != JsonVal::JNull) {\n        push_json(L, *cut);\n    } else {\n        lua_pushnil(L);\n    }\n",
       "to": "    if (!(cut && cut->kind != JsonVal::JNull)) return 0;\n    push_json(L, *cut);\n",
       "rule": "An eval without a cut record leaves kernel.cut nil, not the last eval's.",
@@ -6453,7 +6453,7 @@
     {
       "name": "atlas-kernel-snapshot-since-misses-an-in-place-change",
       "origin": "ATLAS-KERNEL-SNAPSHOT-NAMES-UNCHANGED-GLOBALS",
-      "file": "internal/experimental/kernelprobe/native/luau_c/luau_c.cpp",
+      "file": "modules/atlas/kernel/luauvm/native/luau_c/luau_c.cpp",
       "from": "        bool operator==(const Digest& o) const { return len == o.len && fnv == o.fnv && murmur == o.murmur; }\n",
       "to": "        bool operator==(const Digest& o) const { return len == o.len; }\n",
       "rule": "A global changed in place keeps no name in same, even when its text keeps its length: the digest is compared, not the length.",
@@ -6469,7 +6469,7 @@
     {
       "name": "atlas-kernel-snapshot-since-digests-survive-a-restore",
       "origin": "ATLAS-KERNEL-SNAPSHOT-NAMES-UNCHANGED-GLOBALS",
-      "file": "internal/experimental/kernelprobe/native/luau_c/luau_c.cpp",
+      "file": "modules/atlas/kernel/luauvm/native/luau_c/luau_c.cpp",
       "from": "    // is forgotten.\n    s->answered.clear();\n",
       "to": "    // is forgotten.\n",
       "rule": "A restored session's first snapshot is whole, though the host asks since the last stored frame.",
@@ -6549,7 +6549,7 @@
     {
       "name": "atlas-kernel-interrupt-is-catchable",
       "origin": "ATLAS-KERNEL-COMPUTING-CELL-HEARS-ITS-HOST",
-      "file": "internal/experimental/kernelprobe/native/luau_c/luau_c.cpp",
+      "file": "modules/atlas/kernel/luauvm/native/luau_c/luau_c.cpp",
       "from": "        if (lua_isyieldable(L)) {\n            lua_break(L);\n        } else {\n            s->heard_failed = true;\n",
       "to": "        if (false) {\n            lua_break(L);\n        } else {\n            s->heard_failed = true;\n",
       "rule": "Where the cell can yield, the host's cut breaks it, which no pcall catches.",
@@ -6597,7 +6597,7 @@
     {
       "name": "atlas-kernel-live-handle-tag-dropped-on-snapshot",
       "origin": "ATLAS-KERNEL-HANDLES-STAY-LIVE-AFTER-A-RESTART",
-      "file": "internal/experimental/kernelprobe/native/luau_c/luau_c.cpp",
+      "file": "modules/atlas/kernel/luauvm/native/luau_c/luau_c.cpp",
       "from": "        if (!tag.empty()) out += \"\\\"handle\\\":\\\"\" + tag + \"\\\",\";\n",
       "to": "",
       "rule": "A snapshot stores a shell's, a subagent's or a held call's handle with its tag, so a restore gives it back its methods.",
@@ -6613,7 +6613,7 @@
     {
       "name": "atlas-kernel-live-handle-metatable-dropped-on-restore",
       "origin": "ATLAS-KERNEL-HANDLES-STAY-LIVE-AFTER-A-RESTART",
-      "file": "internal/experimental/kernelprobe/native/luau_c/luau_c.cpp",
+      "file": "modules/atlas/kernel/luauvm/native/luau_c/luau_c.cpp",
       "from": "            lua_setmetatable(L, t);\n",
       "to": "            lua_pop(L, 1);\n",
       "rule": "A restore gives a tagged handle its prelude metatable, so its methods reach the host again.",
@@ -6629,7 +6629,7 @@
     {
       "name": "atlas-kernel-calllost-omitted-as-live",
       "origin": "ATLAS-KERNEL-INFLIGHT-CALL-RESTORES-AS-CALLLOST",
-      "file": "internal/experimental/kernelprobe/native/luau_c/luau_c.cpp",
+      "file": "modules/atlas/kernel/luauvm/native/luau_c/luau_c.cpp",
       "from": "            if (handle) return wait(idx, depth);\n",
       "to": "            if (handle) { why = \"live\"; return false; }\n",
       "rule": "A snapshot stores a tools.start handle with its outcome or as lost, never omits it as live, so a restart has it again.",
@@ -6645,7 +6645,7 @@
     {
       "name": "atlas-kernel-calllost-awaits-forever-after-restore",
       "origin": "ATLAS-KERNEL-INFLIGHT-CALL-RESTORES-AS-CALLLOST",
-      "file": "internal/experimental/kernelprobe/native/luau_c/luau_c.cpp",
+      "file": "modules/atlas/kernel/luauvm/native/luau_c/luau_c.cpp",
       "from": "        lua_pushboolean(L, 1);\n        fine = fine && member(\"done\", first, depth);\n",
       "to": "        lua_pushboolean(L, done ? 1 : 0);\n        fine = fine && member(\"done\", first, depth);\n",
       "rule": "A restored call handle is done: a lost one fails its await at once with CallLost instead of waiting on a call the new worker never started.",
@@ -6661,7 +6661,7 @@
     {
       "name": "atlas-kernel-calllost-drops-settled-value",
       "origin": "ATLAS-KERNEL-INFLIGHT-CALL-RESTORES-AS-CALLLOST",
-      "file": "internal/experimental/kernelprobe/native/luau_c/luau_c.cpp",
+      "file": "modules/atlas/kernel/luauvm/native/luau_c/luau_c.cpp",
       "from": "        lua_pushboolean(L, lost ? 1 : 0);\n        fine = fine && member(\"lost\", first, depth);\n",
       "to": "        lua_pushboolean(L, 1);\n        fine = fine && member(\"lost\", first, depth);\n",
       "rule": "A call that settled before the snapshot comes back with its outcome, never as lost.",
@@ -6792,7 +6792,7 @@
     {
       "name": "atlas-kernel-timer-deadline-not-rearmed-on-restore",
       "origin": "ATLAS-KERNEL-TIMERS-SURVIVE-CELLS-AND-A-RESTART",
-      "file": "internal/experimental/kernelprobe/native/luau_c/luau_c.cpp",
+      "file": "modules/atlas/kernel/luauvm/native/luau_c/luau_c.cpp",
       "from": "&& tag != \"timer\" && tag != \"promise\") return false;",
       "to": "&& tag != \"promise\") return false;",
       "rule": "A snapshot stores a pending timer as data, its deadline and whether it was cancelled, and a restore gives it back its methods: the restored timer is re-armed from its deadline and rings when the clock passes it.",
@@ -6808,7 +6808,7 @@
     {
       "name": "atlas-kernel-timer-sleep-ignores-host-cut",
       "origin": "ATLAS-KERNEL-TIMERS-SURVIVE-CELLS-AND-A-RESTART",
-      "file": "internal/experimental/kernelprobe/native/luau_c/luau_c.cpp",
+      "file": "modules/atlas/kernel/luauvm/native/luau_c/luau_c.cpp",
       "from": "            if (h.cuts.count(s->running_cell) > 0) { cut = true; break; }\n",
       "to": "",
       "rule": "A cell parked on a timer hears its host: a cut of the cell ends the rest at once, as it ends a computing cell.",
@@ -6825,7 +6825,7 @@
     {
       "name": "atlas-kernel-timer-sleep-charged-as-compute",
       "origin": "ATLAS-KERNEL-TIMERS-SURVIVE-CELLS-AND-A-RESTART",
-      "file": "internal/experimental/kernelprobe/native/luau_c/luau_c.cpp",
+      "file": "modules/atlas/kernel/luauvm/native/luau_c/luau_c.cpp",
       "from": "        s->deadline += waited;\n        s->parked += std::chrono::duration_cast<std::chrono::nanoseconds>(waited);\n",
       "to": "",
       "rule": "Resting on a timer is never compute (CellContinuation's ComputeIsRunning): the compute account stops while the cell is parked on a timer.",
@@ -6841,7 +6841,7 @@
     {
       "name": "atlas-kernel-timer-promise-settles-twice",
       "origin": "ATLAS-KERNEL-TIMERS-SURVIVE-CELLS-AND-A-RESTART",
-      "file": "internal/experimental/kernelprobe/native/luau_c/luau_c.cpp",
+      "file": "modules/atlas/kernel/luauvm/native/luau_c/luau_c.cpp",
       "from": "    if p.state ~= \"pending\" then return false end\n",
       "to": "",
       "rule": "A kernel.promise() settles once: a later resolve or reject answers false and leaves the first value, across a restart too.",
@@ -6953,7 +6953,7 @@
     {
       "name": "atlas-kernel-coro-pc-reset-on-restore",
       "origin": "ATLAS-KERNEL-COROUTINES-SURVIVE-A-RESTART",
-      "file": "internal/experimental/kernelprobe/native/luau_c/luau_c.cpp",
+      "file": "modules/atlas/kernel/luauvm/native/luau_c/luau_c.cpp",
       "from": "                ci->savedpc = p->code + pc;\n",
       "to": "                ci->savedpc = p->code;\n",
       "rule": "A restored coroutine goes on from the instruction each of its frames stopped at, never from its function's start.",
@@ -6969,7 +6969,7 @@
     {
       "name": "atlas-kernel-coro-open-upvalue-detached",
       "origin": "ATLAS-KERNEL-COROUTINES-SURVIVE-A-RESTART",
-      "file": "internal/experimental/kernelprobe/native/luau_c/luau_c.cpp",
+      "file": "modules/atlas/kernel/luauvm/native/luau_c/luau_c.cpp",
       "from": "                    setupvalue(L, &u.first->l.uprefs[u.second], uv);\n",
       "to": "",
       "rule": "A local a suspended coroutine shares with closures stored before it stays one after a restart: the closures hold it open on the coroutine's stack.",
@@ -6985,7 +6985,7 @@
     {
       "name": "atlas-kernel-coro-host-call-refused",
       "origin": "ATLAS-KERNEL-COROUTINES-SURVIVE-A-RESTART",
-      "file": "internal/experimental/kernelprobe/native/luau_c/luau_c.cpp",
+      "file": "modules/atlas/kernel/luauvm/native/luau_c/luau_c.cpp",
       "from": "    if not iscell() then\n        yield(WAIT, calls, at)\n",
       "to": "    if false then\n        yield(WAIT, calls, at)\n",
       "rule": "A coroutine of the cell's code awaits a host call or a timer by yielding its wait to its resumer, never refused as HostCallOutsideCell.",
@@ -7193,7 +7193,7 @@
     {
       "name": "atlas-kernel-pending-timer-limit-unenforced",
       "origin": "ATLAS-KERNEL-PENDING-TIMERS-ARE-BOUNDED",
-      "file": "internal/experimental/kernelprobe/native/luau_c/luau_c.cpp",
+      "file": "modules/atlas/kernel/luauvm/native/luau_c/luau_c.cpp",
       "from": "        if pendingTimerCount >= MAX_PENDING_TIMERS then\n            error(\"TimerLimit: too many pending timers (max 1024)\", 2)\n",
       "to": "        if false and pendingTimerCount >= MAX_PENDING_TIMERS then\n            error(\"TimerLimit: too many pending timers (max 1024)\", 2)\n",
       "rule": "kernel.after bounds unsettled pending timers at MAX_PENDING_TIMERS (1024) and raises TimerLimit when armed past the ceiling, while cancelled, expired, or restored timers are accounted accurately.",
@@ -7209,7 +7209,7 @@
     {
       "name": "atlas-kernel-await-waits-call-before-timer",
       "origin": "ATLAS-KERNEL-AWAIT-RACES-CALL-AND-TIMER",
-      "file": "internal/experimental/kernelprobe/native/luau_c/luau_c.cpp",
+      "file": "modules/atlas/kernel/luauvm/native/luau_c/luau_c.cpp",
       "from": "    elseif calls then\n        yieldwait(at or -1)\n",
       "to": "    elseif calls then\n        yieldwait()\n",
       "rule": "An await of an in-flight host call and a timer wakes at the timer's deadline even while the host holds the call open, settling the expired timer first and leaving the call handle pending for a later await.",
