@@ -1,3 +1,4 @@
+import compiler/nb2/mir
 import option
 import strconv
 
@@ -316,4 +317,43 @@ func actorEnd(m mut Machine, c int) {
 	}
 	actorPut(m, c, actorKInbox, unit())
 	actorPut(m, c, actorKPhase, IntV(actorEnded))
+}
+
+// ActorInboxIsFirstComeFirstServed: an actor of capacity 4 sent three
+// signals before its runner took any gives the runner the first, then the
+// second, then the third (runtime/v1's inbox is a FIFO channel; std/actor
+// SendsStepInOrder). Driven through the model: std's laws send on
+// capacity 0, where the inbox never holds two envelopes, so no std law
+// can see their order. Kills interp-actor-inbox-serves-the-newest-first.
+law ActorInboxIsFirstComeFirstServed(a int, b int, c int) {
+	let p = mir.Program{Types: mir.NewTable(), Funcs: []mir.Func{}, Strs: []string{}, Entry: 0, Globals: []int{}, Inits: []int{}}
+	let mut m = New(p, 1000)
+	let h = actorExtern(&m, "ergo_actor_m_new", []V{IntV(mir.TInt), IntV(mir.TInt), IntV(0), IntV(4)}) catch {
+	case Defect:
+		return false
+	}
+	let sent = []int{a, b, c}
+	for x in sent {
+		let r = actorExtern(&m, "ergo_actor_m_send", []V{h, IntV(x)}) catch {
+		case Defect:
+			return false
+		}
+		if r.N != 0 {
+			return false
+		}
+	}
+	for x in sent {
+		let k = actorExtern(&m, "ergo_actor_m_take", []V{h}) catch {
+		case Defect:
+			return false
+		}
+		let e = actorExtern(&m, "ergo_actor_m_signal", []V{h}) catch {
+		case Defect:
+			return false
+		}
+		if k.N != actorSend || e.N != x {
+			return false
+		}
+	}
+	true
 }
