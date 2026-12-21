@@ -166,6 +166,53 @@ func TestLoaderModuleFile(t *testing.T) {
 	}
 }
 
+// TestModFileLinkCLinesAgreeWithTheDriver (docs/spec/interop.md, Linking):
+// stage 0 reads an ergo.mod's link c lines as the self-hosted driver's
+// ParseModFile does (compiler/driver/clink.ergo, ParseCLinkLine) and keeps
+// none, since the Go route links no C: a well-formed line checks, a
+// malformed one is refused at the same line with the driver's message. Each
+// row's line and message are the driver's answer, recorded by hand from
+// bin/ergo-self check on the row's ergo.mod (2026-12-21; the driver is Ergo
+// and cannot be called from a Go test, and stage 0 is the Go route, so the
+// agreement is Go's to state). Mutant: load-link-line-any (a parseModule
+// that accepts every line beginning link).
+func TestModFileLinkCLinesAgreeWithTheDriver(t *testing.T) {
+	const shape = "link expects: link c LIB static PATH or link c LIB shared SONAME [darwin INSTALLNAME]"
+	for _, c := range []struct {
+		text string
+		line int // the driver's refusal line, 0 when it accepts
+		want string
+	}{
+		{"module app\nlink c sqlite3 static lib/libsqlite3.a\n", 0, ""},
+		{"module app\nlink c sqlite3 shared libsqlite3.so.0\n", 0, ""},
+		{"module app\nlink c sqlite3 shared libsqlite3.so.0 darwin /usr/lib/libsqlite3.dylib\n", 0, ""},
+		{"module app\nlink c z static ./vendor/../libz.a\n", 0, ""},
+		{"link c m shared libm.so.6\nmodule app\n", 0, ""},
+		{"module app\nlink c sqlite3\n", 2, shape},
+		{"module app\nlink\n", 2, shape},
+		{"module app\nlink go sqlite3 shared libsqlite3.so.0\n", 2, shape},
+		{"module app\nlink c 3d static a.a\n", 2, "invalid link c library name: 3d"},
+		{"module app\nlink c m-x static a.a\n", 2, "invalid link c library name: m-x"},
+		{"module app\nlink c m static /usr/lib/libm.a\n", 2, `invalid link c static path "/usr/lib/libm.a": must be a relative path inside the module`},
+		{"module app\nlink c m static ../libm.a\n", 2, `invalid link c static path "../libm.a": must be a relative path inside the module`},
+		{"module app\nlink c m static .\n", 2, `invalid link c static path ".": must be a relative path inside the module`},
+		{"module app\nlink c m static a\\b.a\n", 2, `invalid link c static path "a\b.a": must be a relative path inside the module`},
+		{"module app\nlink c m dynamic libm.so\n", 2, `link c expects static or shared, found "dynamic"`},
+		{"module app\nlink c m static a.a extra\n", 2, shape},
+		{"module app\nlink c m shared libm.so darwin\n", 2, shape},
+		{"module app\nlink c m shared libm.so linux x\n", 2, shape},
+		{"module app\nlink c m shared a\\b\n", 2, `invalid link c shared soname "a\b"`},
+	} {
+		mf, d := parseModule(c.text)
+		switch {
+		case c.line == 0 && (d != nil || mf.module != "app"):
+			t.Errorf("%q: module %q diagnostic %+v; the driver accepts it", c.text, mf.module, d)
+		case c.line != 0 && (d == nil || d.Code != "S108" || d.Span.Line != c.line || d.Message != c.want):
+			t.Errorf("%q: diagnostic %+v; the driver refuses line %d: %s", c.text, d, c.line, c.want)
+		}
+	}
+}
+
 // TestTrustLineOpensTheRuntimeDoor (STD-NOPRIV NP4e; docs/spec/interop.md,
 // Trusted Go): a module's package binds runtime/v1 bodies that take hidden
 // arguments (the task and the context package of ContextBound, the frame of
