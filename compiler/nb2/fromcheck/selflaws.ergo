@@ -80,6 +80,7 @@ func selfOpCall(pb mut Pb, fb mut Fb, n dense.ID[syntax.Node], ce syntax.CallExp
 			return option.Some{Value: try seqExtern(pb, fb, pkgPath, extName, args, rt)}
 		}
 	}
+	args = args.Concat(try barelawsHarnessCaps(pb, fb, op.Pkg, cd.S, ops[np+2], targs, name))
 	let failset = try failsOf(pb, op.Pkg, ops[np+1], targs)
 	let r = try funcRef(pb, op.Pkg, op.Fn, targs)
 	let d = newLocal(fb, rt)
