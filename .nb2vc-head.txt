@@ -1,0 +1,255 @@
+== KBH interp
+KBH interp-wake-skips-an-armed-alarm :: compiler/nb2/interp:law:VirtualTimeEndsAParkedBodyAtItsDeadlineAsAnAdvanceDoes :: KILLED-BY-HAND :: clean exit 0 ok-line yes :: mutant exit 1 :: FAIL law VirtualTimeEndsAParkedBodyAtItsDeadlineAsAnAdvanceDoes (case 8 of 100, seed 1, size 2: kind = 1, d = 0, g = 1; shrunk from: kind = 254, d = 27, g = 27): law refuted at timeline.ergo:966:2: th
+KBH interp-task-exit-answers-a-defect-as-a-pair :: compiler/nb2/interp:law:InterpTaskExitRaisesTheDefectInTheJoiner :: KILLED-BY-HAND :: clean exit 0 ok-line yes :: mutant exit 1 :: FAIL law InterpTaskExitRaisesTheDefectInTheJoiner (case 1 of 100, seed 1, size 0: depth = 0; shrunk from: depth = 114): assert failed at tasks.ergo:1113:2: plain.Kind == RDefect: left 0, right 2
+KBH interp-rc-task-exit-answers-a-defect-as-a-pair :: compiler/nb2/interp:law:InterpTaskExitRaisesTheDefectInTheJoiner :: KILLED-BY-HAND :: clean exit 0 ok-line yes :: mutant exit 1 :: FAIL law InterpTaskExitRaisesTheDefectInTheJoiner (case 0, extra case, digest changed: depth = 0): law refuted at tasks.ergo:1116:2: the law is false
+KBH-END bad 0
+== KBH fromcheck
+KBH fromcheck-wait-treats-a-defect-as-the-rows-failure :: compiler/nb2/fromcheck:law:TaskWaitOfAStoppedTaskIsNeverItsRowsFailure :: KILLED-BY-HAND :: clean exit 0 ok-line yes :: mutant exit 1 :: FAIL law TaskWaitOfAStoppedTaskIsNeverItsRowsFailure (case 1 of 100, seed 1, size 0: n = 0; shrunk from: n = 21): law refuted at tasks.ergo:444:2: the law is false
+KBH-END bad 0
+== A1
+A1 EXIT 0
+ergo test: compiler/nb2/fromcheck: law MapGetEqualsNoneLowers: runs: --fresh
+ergo test: compiler/nb2/fromcheck: law ContextLiteralWithNeedsHeaderConvertsToValue: runs: --fresh
+ergo test: compiler/nb2/fromcheck: law fs.Files.LstatDirIsStatDir for stdOverlay: runs: --fresh
+ergo test: compiler/nb2/fromcheck: law fs.Files.ReadIsRepeatable for stdOverlay: runs: --fresh
+== A2
+A2 EXIT 1
+compiler/nb2/interp/testdata/mutants.json	interp-manual-advance-skips-alarm-instants	compiler/nb2/interp/timeline.ergo	from not found
+check-apply: 1 rows do not apply
+== A3
+A3 EXIT 0
+check-apply: 0 rows do not apply
+== A3b
+A3b EXIT 0
+check-apply: 0 rows do not apply
+== A4
+A4 EXIT 1
+compiler/nb2/interp/testdata/mutants.json: interp-manual-advance-skips-alarm-instants: its from occurs 0 times in timelineAdvanceStep of compiler/nb2/interp/timeline.ergo, want exactly once
+== A5
+A5 EXIT 0
+== COUNTS
+PKGEXIT examples/lookup ./hosts 0
+examples/lookup ./hosts: ok law AddressMapsResolvedNotFoundAndExpiredOnVirtualClock (proved: all 1024 cases)
+examples/lookup ./hosts: ok law Resolver.Answered under lawResolver (100 cases)
+PKGEXIT std ./exec 1
+std ./exec: ok law WithEnvFromKeepsOwn (100 cases) (evaluated)
+std ./exec: ok law WithEnvOverrides (100 cases) (evaluated)
+std ./exec: ok law WithEnvKeepsTheOriginal (100 cases) (evaluated)
+std ./exec: ok law InterleavesMatchesModel (100 cases) (evaluated)
+std ./exec: ok law ProcessesSpawnedIsAliveUntilKilled (100 cases) (evaluated)
+std ./exec: ok law ScriptReplaysRecorded (100 cases) (evaluated)
+std ./exec: FAIL law MemTerminalsAndPipesAgreeWithGo (case 14 of 100, seed 1, size 3: ops = []uint8{0, 254}; shrunk from: ops = []uint8{0, 255, 254}): law refuted at memnative.ergo:906:2: the law is false (evalua
+std ./exec: FAIL law PipeViaAgreesWithGo (case 15 of 100, seed 1, size 3: ops = []uint8{1, 0}; shrunk from: ops = []uint8{71, 253, 77}): law refuted at pipenative.ergo:729:2: the law is false (evaluated)
+std ./exec: ok law ValidWinsizeChecksBounds (100 cases) (evaluated)
+std ./exec: ok law AdoptDetachedRejectsInvalidFields (100 cases) (evaluated)
+std ./exec: ok law PTYViaAgreesWithGo (100 cases) (evaluated)
+std ./exec: REFUSED law DetachedRunBodyAgreesWithGo: defect: the evaluator has no native for extern exec.sessionsnativeMemCarrier at exec/sessionsnative.ergo:37:1; the nb2 runner also refused: nbN interp: the run
+std ./exec: REFUSED law WaitForEndedGivesStatus: defect: the evaluator has no native for extern exec.rawReplay at exec/hostrun.ergo:674:1; the nb2 runner also refused: nbN interp: the runtime's ergo_exec_replay i
+std ./exec: REFUSED law EndedReplaysTheResult: defect: the evaluator has no native for extern exec.rawReplay at exec/hostrun.ergo:674:1; the nb2 runner also refused: nbN interp: the runtime's ergo_exec_replay is 
+std ./exec: REFUSED law RunBodyAgreesWithGo: defect: the evaluator has no native for extern exec.rawRun at exec/hostrun.ergo:110:1; the nb2 runner also refused: law: a host operation (ergo_exec_run) outside a tes
+std ./exec: REFUSED law RunInBodyAgreesWithGo: defect: the evaluator has no native for extern exec.rawRunIn at exec/hostrun.ergo:217:1; the nb2 runner also refused: law: a host operation (ergo_exec_run_in) outsid
+std ./exec: REFUSED law SpawnBodyAgreesWithGo: defect: the evaluator has no native for extern exec.rawSpawn at exec/hostrun.ergo:267:1; the nb2 runner also refused: nbN interp: the runtime's ergo_exec_spawn is no
+std ./exec: REFUSED law DetachedBodiesAgreeWithGo: defect: the evaluator has no native for extern exec.rawPoll at exec/hostrun.ergo:324:1; the nb2 runner also refused: nbN interp: the runtime's ergo_exec_poll_det
+std ./exec: REFUSED law ReplaceBodyAgreesWithGo: defect: the evaluator has no native for extern exec.rawReplace at exec/hostrun.ergo:382:1; the nb2 runner also refused: nbN interp: the runtime's ergo_exec_replace
+std ./exec: REFUSED law ConfineBodiesAgreeWithGo: defect: the evaluator has no native for extern exec.rawConfine at exec/hostrun.ergo:460:1; the nb2 runner also refused: law: a host operation (ergo_fs_confine) ou
+std ./exec: REFUSED law StartBodiesAgreeWithGo: defect: the evaluator has no native for extern exec.rawStart at exec/hostrun.ergo:672:1; the nb2 runner also refused: nbN interp: the runtime's ergo_exec_start is n
+std ./exec: REFUSED law RunningBodiesAgreeWithGo: defect: the evaluator has no native for extern exec.rawStart at exec/hostrun.ergo:672:1; the nb2 runner also refused: nbN interp: the runtime's ergo_exec_start is
+std ./exec: REFUSED law ReplayBodyAgreesWithGo: defect: the evaluator has no native for extern exec.rawReplay at exec/hostrun.ergo:674:1; the nb2 runner also refused: nbN interp: the runtime's ergo_exec_replay is
+std ./exec: ok law LookPathFindsTheFirst (100 cases)
+std ./exec: ok law LookPathSkipsRelative (100 cases)
+std ./exec: ok law LookPathSkipsTheUnrunnable (100 cases)
+std ./exec: REFUSED law MemDetachedOutcomesAgreeWithGo: defect: the evaluator has no native for extern exec.sessionsnativeMemCarrierState at exec/sessionsnative.ergo:49:1; the nb2 runner also refused: nbN interp:
+std ./exec: REFUSED law MemInteractiveDetachAgreesWithGo: defect: the evaluator has no native for extern exec.sessionsnativeMemCarrier at exec/sessionsnative.ergo:37:1; the nb2 runner also refused: nbN interp: th
+std ./exec: ok law MemNativeSessionsAgreeWithGo (100 cases)
+std ./exec: REFUSED law MemPTYProcsAgreeWithGo: defect: the evaluator has no native for extern exec.sessionsnativeMemCarrier at exec/sessionsnative.ergo:37:1; the nb2 runner also refused: nbN interp: the runtime'
+std ./exec: ok law ObservedRunnerAccumulatesCallsTimingsAndErrors (100 cases)
+std ./exec: REFUSED law MemoryDetachedOutcomeTransitions: defect: the evaluator has no native for extern exec.sessionsnativeMemCarrierState at exec/sessionsnative.ergo:49:1; the nb2 runner also refused: nbN inter
+std ./exec: REFUSED law PipeCarriesBytesAsGo: defect: the evaluator has no native for extern exec.hostOpenPipe at exec/sessionsnative.ergo:21:1; the nb2 runner also refused: extern: exec.ptynativeOpenPipe returns
+std ./exec: REFUSED law StartWithPTYEchoesAsGo: defect: the evaluator has no native for extern exec.ptynativeGoOpenPTY at exec/ptynative.ergo:1106:1; the nb2 runner also refused: nbN interp: the runtime's ergo_ex
+std ./exec: REFUSED law StartInteractiveRoutesStreamsAsGo: defect: the evaluator has no native for extern exec.rawRun at exec/hostrun.ergo:110:1; the nb2 runner also refused: law: a host operation (ergo_exec_run)
+std ./exec: REFUSED law PTYStartAndSpawnViaAgreeWithGo: defect: the evaluator has no native for extern exec.sessionsnativeMemCarrier at exec/sessionsnative.ergo:37:1; the nb2 runner also refused: nbN interp: the 
+std ./exec: REFUSED law MemoryInteractiveRunEchoesItsStdin: defect: the evaluator has no native for extern exec.sessionsnativeMemCarrier at exec/sessionsnative.ergo:37:1; the nb2 runner also refused: nbN interp: 
+std ./exec: REFUSED law WaitForViaAgreesWithGoUnderVirtualClock: defect: the evaluator has no native for extern exec.sessionsnativeMemCarrier at exec/sessionsnative.ergo:37:1; the nb2 runner also refused: nbN int
+std ./exec: ok law Runner.EnvIsExact for Script (100 cases)
+std ./exec: ok law Runner.EnvIsExact under onObservedStub (100 cases)
+std ./exec: ok law Runner.EnvIsExact under onObservedTestHost (100 cases)
+std ./exec: ok law Runner.EnvIsExact under onTestHost (100 cases)
+std ./exec: ok law Runner.EnvIsExact under onTestHostWithPath (100 cases)
+std ./exec: ok law Runner.EnvIsExact under transportCutAtThirdCall (100 cases)
+std ./exec: ok law Runner.LookupUsesChildPath for Script (100 cases)
+std ./exec: ok law Runner.LookupUsesChildPath under onObservedStub (proved: 1 case)
+std ./exec: ok law Runner.LookupUsesChildPath under onObservedTestHost (proved: 1 case)
+std ./exec: ok law Runner.LookupUsesChildPath under onTestHost (proved: 1 case)
+std ./exec: ok law Runner.LookupUsesChildPath under onTestHostWithPath (proved: 1 case)
+std ./exec: ok law Runner.LookupUsesChildPath under transportCutAtThirdCall (proved: 1 case)
+std ./exec: ok law Runner.LostTransportIsFailed for Script (100 cases)
+std ./exec: ok law Runner.LostTransportIsFailed under onObservedStub (100 cases)
+std ./exec: ok law Runner.LostTransportIsFailed under onObservedTestHost (100 cases)
+std ./exec: ok law Runner.LostTransportIsFailed under onTestHost (100 cases)
+std ./exec: ok law Runner.LostTransportIsFailed under onTestHostWithPath (100 cases)
+std ./exec: ok law Runner.LostTransportIsFailed under transportCutAtThirdCall (100 cases)
+std ./exec: ok law Runner.NotFoundNamesTheProgram for Script (100 cases)
+std ./exec: ok law Runner.NotFoundNamesTheProgram under onObservedStub (100 cases)
+std ./exec: ok law Runner.NotFoundNamesTheProgram under onObservedTestHost (100 cases)
+std ./exec: ok law Runner.NotFoundNamesTheProgram under onTestHost (100 cases)
+std ./exec: ok law Runner.NotFoundNamesTheProgram under onTestHostWithPath (100 cases)
+std ./exec: ok law Runner.NotFoundNamesTheProgram under transportCutAtThirdCall (100 cases)
+std ./exec: ok law Runner.ShellRunsAsWritten for Script (100 cases)
+std ./exec: ok law Runner.ShellRunsAsWritten under onObservedStub (100 cases)
+std ./exec: ok law Runner.ShellRunsAsWritten under onObservedTestHost (100 cases)
+std ./exec: ok law Runner.ShellRunsAsWritten under onTestHost (100 cases)
+std ./exec: ok law Runner.ShellRunsAsWritten under onTestHostWithPath (100 cases)
+std ./exec: ok law Runner.ShellRunsAsWritten under transportCutAtThirdCall (100 cases)
+std ./exec: REFUSED law Runner.StartAgreesWithRun for ObservedRunner: the evaluator does not run it; the nb2 runner also refused: its values have no generator: the type of ObservedRunner.Inne
+std ./exec: ok law Runner.StartAgreesWithRun for Script (100 cases)
+std ./exec: REFUSED law Runner.StartAgreesWithRun for transportRunner: the evaluator does not run it; the nb2 runner also refused: its values have no generator: the type of transportRunner.far
+std ./exec: ok law Runner.StartAgreesWithRun under onObservedStub (100 cases)
+std ./exec: REFUSED law Runner.StartAgreesWithRun under onObservedTestHost: the evaluator does not run it; the nb2 runner also refused: nbN interp: the runtime's ergo_exec_start is not modelled
+std ./exec: REFUSED law Runner.StartAgreesWithRun under onTestHost: the evaluator does not run it; the nb2 runner also refused: nbN interp: the runtime's ergo_exec_start is not modelled
+std ./exec: REFUSED law Runner.StartAgreesWithRun under onTestHostWithPath: the evaluator does not run it; the nb2 runner also refused: nbN interp: the runtime's ergo_exec_start is not modelled
+std ./exec: REFUSED law Runner.StartAgreesWithRun under transportCutAtThirdCall: the evaluator does not run it; the nb2 runner also refused: nbN interp: the runtime's ergo_exec_start is not modelled
+std ./exec: REFUSED law Runner.StartMergedInterleavesRun for ObservedRunner: the evaluator does not run it; the nb2 runner also refused: its values have no generator: the type of ObservedRunner.Inne
+std ./exec: ok law Runner.StartMergedInterleavesRun for Script (100 cases)
+std ./exec: REFUSED law Runner.StartMergedInterleavesRun for transportRunner: the evaluator does not run it; the nb2 runner also refused: its values have no generator: the type of transportRunner.far
+std ./exec: ok law Runner.StartMergedInterleavesRun under onObservedStub (100 cases)
+std ./exec: REFUSED law Runner.StartMergedInterleavesRun under onObservedTestHost: the evaluator does not run it; the nb2 runner also refused: nbN interp: the runtime's ergo_exec_start is not modelled
+std ./exec: REFUSED law Runner.StartMergedInterleavesRun under onTestHost: the evaluator does not run it; the nb2 runner also refused: nbN interp: the runtime's ergo_exec_start is not modelled
+std ./exec: REFUSED law Runner.StartMergedInterleavesRun under onTestHostWithPath: the evaluator does not run it; the nb2 runner also refused: nbN interp: the runtime's ergo_exec_start is not modelled
+std ./exec: REFUSED law Runner.StartMergedInterleavesRun under transportCutAtThirdCall: the evaluator does not run it; the nb2 runner also refused: nbN interp: the runtime's ergo_exec_start is not modelled
+std ./exec: ok law Sessions.DetachAndReattachPTYPreservesSession for MemorySessions (100 cases)
+std ./exec: REFUSED law Sessions.DetachAndReattachPTYPreservesSession under onMemorySessions: the evaluator does not run it; the nb2 runner also refused: nbN interp: the runtime's ergo_exec_detached_new is not mo
+std ./exec: ok law Sessions.DetachAndReattachPTYPreservesSession under onTestHost (proved: 1 case)
+std ./exec: ok law Sessions.HostAndMemorySessionsRoundTripPipeAndPTY for MemorySessions (100 cases)
+std ./exec: REFUSED law Sessions.HostAndMemorySessionsRoundTripPipeAndPTY under onMemorySessions: the evaluator does not run it; the nb2 runner also refused: nbN interp: the runtime's ergo_exec_detached_new is no
+std ./exec: REFUSED law Sessions.HostAndMemorySessionsRoundTripPipeAndPTY under onTestHost: the evaluator does not run it; the nb2 runner also refused: nbN interp: the runtime's ergo_exec_start is not modelled
+std ./exec: ok law Sessions.OpenPTYAndResizePreservesBounds for MemorySessions (100 cases)
+std ./exec: ok law Sessions.OpenPTYAndResizePreservesBounds under onMemorySessions (proved: 1 case)
+std ./exec: ok law Sessions.OpenPTYAndResizePreservesBounds under onTestHost (proved: 1 case)
+std ./exec: ok law Sessions.PTYEchoAndCloseRefusesFurtherOps for MemorySessions (100 cases)
+std ./exec: REFUSED law Sessions.PTYEchoAndCloseRefusesFurtherOps under onMemorySessions: the evaluator does not run it; the nb2 runner also refused: nbN interp: the runtime's ergo_exec_detached_new is not model
+std ./exec: ok law Sessions.PTYEchoAndCloseRefusesFurtherOps under onTestHost (proved: 1 case)
+std ./exec: ok law Sessions.ReattachInvalidFDRefused for MemorySessions (100 cases)
+std ./exec: ok law Sessions.ReattachInvalidFDRefused under onMemorySessions (proved: 1 case)
+std ./exec: ok law Sessions.ReattachInvalidFDRefused under onTestHost (proved: 1 case)
+std ./exec: ok law Sessions.StartInteractiveDetachAndReattachPipes for MemorySessions (100 cases)
+std ./exec: REFUSED law Sessions.StartInteractiveDetachAndReattachPipes under onMemorySessions: the evaluator does not run it; the nb2 runner also refused: nbN interp: the runtime's ergo_exec_detached_new is not 
+std ./exec: REFUSED law Sessions.StartInteractiveDetachAndReattachPipes under onTestHost: the evaluator does not run it; the nb2 runner also refused: nbN interp: the runtime's ergo_exec_start is not modelled
+std ./exec: ok law Spawner.KillIsIdempotent for MemorySessions (100 cases)
+std ./exec: ok law Spawner.KillIsIdempotent for Processes (100 cases)
+std ./exec: ok law Spawner.KillIsIdempotent under onMemorySessions (100 cases)
+std ./exec: ok law Spawner.KillIsIdempotent under onTestHost (100 cases)
+std ./exec: ok law Spawner.KilledIsNotAlive for MemorySessions (100 cases)
+std ./exec: ok law Spawner.KilledIsNotAlive for Processes (100 cases)
+std ./exec: ok law Spawner.KilledIsNotAlive under onMemorySessions (100 cases)
+std ./exec: ok law Spawner.KilledIsNotAlive under onTestHost (100 cases)
+std ./exec: ok law confinedHeld.ConfineNarrowsAHeldHost under confinedOnTestFolder (100 cases)
+std ./exec: ok law confinedSessions.ConfinedHostRefusesHostFDs under onConfinedSessions (proved: 1 case)
+std ./exec: REFUSED law execHostStarts.HostStartGivesTheGrace under execOnTestStarts: the evaluator does not run it; the nb2 runner also refused: nbN interp: the runtime's ergo_exec_start is not modelled
+std ./exec: REFUSED law execHostStarts.HostStartWritesEachSink under execOnTestStarts: the evaluator does not run it; the nb2 runner also refused: nbN interp: the runtime's ergo_exec_start is not modelled
+std ./exec: ok law os.Process.EnvironAgreesWithGetenv for pathOnly (100 cases)
+std ./exec: ok law os.Process.GetenvIsStable for pathOnly (100 cases)
+std ./exec: ok law os.Process.GetwdIsAbsolute for pathOnly (100 cases)
+std ./exec: ok law os.Process.GetwdIsStable for pathOnly (100 cases)
+std ./exec: FAIL (2 of 76 tests)
+PKGEXIT std ./task 1
+std ./task: FAIL law DefectContainedDropsEveryLiveCell (case 1 of 100, seed 1, size 0: depth = 206, kind = 255): defect: runtime error: integer divide by zero at task.ergo:185:2 (evaluated)
+std ./task: FAIL law DefectUnwindsClosersAndExitsLIFO (case 1 of 100, seed 1, size 0: n = 0, secondFault = 68): defect: lifoFault{N: 2} at task.ergo:251:7 (evaluated)
+std ./task: FAIL law DefectReasonAsPreservesDiePayload (case 1 of 100, seed 1, size 0: code = -123722, tag = "a\x7f "): defect: faultPayload{Code: -123722, Tag: "a\x7f "} at task.ergo:306:6 (evaluated)
+std ./task: FAIL law DefectIsObservedOnce (case 1 of 100, seed 1, size 0: n = 3872289403212324405): defect: simulatedTaskCrash{N: 3872289403212324405} at task.ergo:554:7 (evaluated)
+std ./task: FAIL law ExitOfWaitsForCleanup (case 1 of 100, seed 1, size 0: n = -10): defect: cleanupStimulus{Actions: 2} at task.ergo:570:6 (evaluated)
+std ./task: ok law WaitReturnsTheBlock (100 cases) (evaluated)
+std ./task: ok law StopIsIdempotent (proved: 1 case) (evaluated)
+std ./task: FAIL law SleepAdvancesNow (case 1 of 100, seed 1, size 0: n = 0; shrunk from: n = -5): law refuted at task.ergo:669:2: the law is false (evaluated)
+std ./task: ok law OutcomeOfCapturesValueAndFailure (100 cases)
+std ./task: ok law LimitStepsStopsALoopAtItsBudget (proved: all 256 cases)
+std ./task: ok law CancelBeforeFireNeverStops (100 cases)
+std ./task: ok law AlarmOutlivesItsTask (100 cases)
+std ./task: ok law ExitOfAnywhere (100 cases)
+std ./task: ok law StopOfWaiterStillInterrupts (proved: 1 case)
+std ./task: FAIL (6 of 14 tests)
+PKGEXIT std ./tasks 1
+std ./tasks: FAIL law NoMemberOutlivesItsFrame (case 1 of 100, seed 1, size 0: n = 0; shrunk from: n = -4): law refuted at tasks.ergo:194:2: the law is false (evaluated)
+std ./tasks: FAIL law FinishedAreDropped (case 1 of 100, seed 1, size 0: n = 0; shrunk from: n = -1002215531874943349): law refuted at tasks.ergo:206:2: the law is false (evaluated)
+std ./tasks: FAIL law FailFastStopsTheRest (case 1 of 100, seed 1, size 0: n = 0; shrunk from: n = 2): law refuted at tasks.ergo:225:2: the law is false (evaluated)
+std ./tasks: FAIL law RestartRunsAgain (case 1 of 100, seed 1, size 0: n = 5): defect: boundedRestartFault{Run: 1} at tasks.ergo:267:8 (evaluated)
+std ./tasks: ok law TransformEqualsLoop (100 cases) (evaluated)
+std ./tasks: ok law TransformKeepsOrder (100 cases) (evaluated)
+std ./tasks: FAIL law LimitHolds (case 12 of 100, seed 1, size 3: xs = []int{0, 0, 0}, k = 1; shrunk from: xs = []int{-8, 2, -9}, k = -9): law refuted at tasks.ergo:431:2: the law is false (evaluated)
+std ./tasks: ok law RaceBodyAgreesWithGo (100 cases)
+std ./tasks: FAIL law SetPoliciesDecideRestartLogAndStopSiblings (failures=1, limit=61, policy=2): the law is false
+std ./tasks: REFUSED law EarliestWins: skipped: the self-hosted evaluator cannot decide which of several tasks.Race blocks ends first at tasks/tasks.ergo:471:13; the nb2 runner also refused: fail: row is not in th
+std ./tasks: REFUSED law LosersStopped: skipped: the self-hosted evaluator cannot decide which of several tasks.Race blocks ends first at tasks/tasks.ergo:486:13; the nb2 runner also refused: fail: row is not in t
+std ./tasks: REFUSED law Set.StopEndsEveryMember under liveSetForLaws: the evaluator does not run it; the nb2 runner also refused: extern: no native.externs row for github.com/cevr/ergo/runtime/v1.Set.runtimeOnly
+std ./tasks: FAIL (6 of 9 tests)
+PKGEXIT std ./timeout 2
+std ./timeout: ok law AfterKeepsWhatTheBodyTook (100 cases)
+std ./timeout: ok law QuickBodyWins (100 cases)
+std ./timeout: REFUSED law DeadlineFirstExpires: defect: the evaluator has no native for extern timeout.After at timeout/timeout.ergo:17:1; the nb2 runner also refused: fatal error: all goroutines are asleep - deadl
+std ./timeout: ok law StopDisarms (100 cases)
+std ./timeout: ok law PopWithinWaitsUpToD (100 cases)
+std ./timeout: ok law PopWithinTakesWhatIsThere (100 cases)
+std ./timeout: ok law PopBeforeKeepsTheDeadline (100 cases)
+PKGEXIT std ./testing 1
+std ./testing: ok law WireRoundTripAndUnknownFieldLaws (100 cases) (evaluated)
+std ./testing: ok law LinearizableAcceptsSequentialAndOverlappingValidHistories (100 cases) (evaluated)
+std ./testing: ok law LinearizableRejectsLostUpdateAndRespectsRealTimeOrder (100 cases) (evaluated)
+std ./testing: ok law FormatHistoryRendersTaskActResultAndSpan (100 cases) (evaluated)
+std ./testing: ok law EvidenceAccumulatesAsGo (100 cases) (evaluated)
+std ./testing: FAIL law FaultyInjectsEveryDeclaredFailure (case 1 of 100, seed 1, size 0: seed = 0; shrunk from: seed = 7): law refuted at faulty.ergo:223:2: the law is false (evaluated)
+std ./testing: ok law FaultyZeroTapeMatchesInner (100 cases) (evaluated)
+std ./testing: FAIL law FaultyNeverRunsInnerOnInjectedFault (case 1 of 100, seed 1, size 0: seed = 0; shrunk from: seed = 5): law refuted at faulty.ergo:293:2: the law is false (evaluated)
+std ./testing: ok law FuseBurnsTheArmedCall (100 cases) (evaluated)
+std ./testing: FAIL law PointRunsWhatWasArmedOnceInOrder (case 1 of 100, seed 1, size 0: n = 228, reaches = 10): defect: runtime error: index out of range [0] with length 0 at hooknative.ergo:79:3 (evaluated)
+std ./testing: ok law LineIntReadsOrSaysWhy (100 cases) (evaluated)
+std ./testing: ok law EqualInputsYieldNoFingerprint (100 cases) (evaluated)
+std ./testing: ok law FirstDiffOffsetIsExact (100 cases) (evaluated)
+std ./testing: ok law CompareRedactedNeverLeaksPayloadBytes (100 cases) (evaluated)
+std ./testing: ok law GroupByFingerprintPreservesTotalCount (100 cases) (evaluated)
+std ./testing: ok law CohortCompareFiltersStrictlyByRequiredTags (100 cases) (evaluated)
+std ./testing: ok law CheckpointsStopAtFirstDivergingStep (proved: all 4 cases) (evaluated)
+std ./testing: ok law DifferentialMatchesOnlyWhenIdentical (100 cases) (evaluated)
+std ./testing: ok law RunShadowPreservesBaselineAndCandidate (100 cases) (evaluated)
+std ./testing: ok law SleepAdvancesExactly (100 cases) (evaluated)
+std ./testing: ok law IdleOnlyAdvance (100 cases) (evaluated)
+std ./testing: ok law ApiExploreCatchesDroppedFieldAndEarlyCommit (100 cases)
+std ./testing: ok law FirstTransportDivergenceIsShrunk (100 cases)
+std ./testing: ok law AgreesWithFindsTheFirstDifferentReturn (100 cases)
+std ./testing: ok law AgreesConcurrentModelAgreesWithAtomicRun (100 cases)
+std ./testing: ok law DivergenceIsFoundAndReplays (100 cases)
+std ./testing: ok law FirstDivergenceIsShrunkAndReplays (100 cases)
+std ./testing: ok law StoryStepsBeforeStage (100 cases)
+std ./testing: ok law AgreesAndChecksTemporal (100 cases)
+std ./testing: ok law ModelOfMatchesMachine (100 cases)
+std ./testing: ok law CoverageCountsReachedModelStates (100 cases)
+std ./testing: ok law TimedModelSeesALateTimer (proved: all 256 cases)
+std ./testing: ok law ScriptRecordsEachCall (100 cases)
+std ./testing: ok law ScriptAnswersByTheLastAnswer (100 cases)
+std ./testing: ok law HeldCallWaitsForRelease (100 cases)
+std ./testing: ok law ReleaseAnswersOldestFirst (100 cases)
+std ./testing: ok law ScriptNamesTheHeldCall (100 cases)
+std ./testing: ok law StopAfterStopsAtD (100 cases)
+std ./testing: ok law WorldSharesEachPair (100 cases)
+std ./testing: ok law WorldsAreFresh (100 cases)
+std ./testing: ok law time.Clock.ElapsedIsNowSub for VirtualClock (100 cases)
+std ./testing: ok law time.Clock.HostElapsedWallIsNowSub for VirtualClock (100 cases)
+std ./testing: ok law time.Clock.NowNeverFalls for VirtualClock (100 cases)
+std ./testing: FAIL (3 of 43 tests)
+PKGEXIT std ./supervise 1
+std ./supervise: FAIL AllForOneStopsReverseStartsForward: defect: panic: queue.New: negative capacity at supervise.ergo:405:10 (evaluated)
+std ./supervise: FAIL IntensityWindowSlidesAndGivesUp: defect: panic: queue.New: negative capacity at supervise.ergo:405:10 (evaluated)
+std ./supervise: FAIL BackoffWaitsBetweenRestarts: defect: panic: queue.New: negative capacity at supervise.ergo:405:10 (evaluated)
+std ./supervise: FAIL StaleExitIgnoredAfterGroupRestart: defect: panic: queue.New: negative capacity at supervise.ergo:405:10 (evaluated)
+std ./supervise: ok law StrategiesNest (100 cases) (evaluated)
+std ./supervise: ok law WindowForgets (100 cases) (evaluated)
+std ./supervise: ok law RecentKeepsTheVerdict (100 cases) (evaluated)
+std ./supervise: ok RestForOneLeavesEarlierRunning
+std ./supervise: ok law DecideWaitsTheBackoff (100 cases)
+std ./supervise: ok law OneForOneRestartsOnlyCrashed (100 cases)
+std ./supervise: ok law FinishedMemberNeverRestarted (100 cases)
+std ./supervise: ok law TypedFailureEndsGroup (100 cases)
+std ./supervise: ok law CallerStopDrainsCleanup (proved: 1 case)
+std ./supervise: REFUSED law StopWhileSpawningEnds: skipped: calls effectful function superviseWith at supervise/supervise.ergo:765:1; the nb2 runner also refused: fatal error: all goroutines are asleep - deadlock!
+std ./supervise: ok law SuperviseInAMaskAfterAStopEnds (proved: 1 case)
+std ./supervise: ok law SetRestartUsesDecide (100 cases)
+std ./supervise: ok law SetSupervisedFollowsDecide (100 cases)
+std ./supervise: FAIL (4 of 16 tests)
