@@ -1,0 +1,112 @@
+// Scratch: which form of a task's owned Conn is not closed at its scope end.
+import net
+import option
+import os
+import sync
+import task
+
+type zzBox { c net.Conn, n sync.Ref[int] }
+
+func zzNewBox(c own net.Conn) zzBox { zzBox{c: c, n: sync.NewRef[int](0)} }
+
+// zzPeerEnds dials a listener whose task serves with form, and is true when
+// the dialer's read sees the end ("" or a failure).
+func zzPeerEnds(h net.Host, form int) bool {
+	let l = net.Listen(h, "127.0.0.1:0") catch {
+	case net.ListenFailed, net.Denied:
+		return false
+	}
+	let server = task.Go() {
+		zzServe(l, form)
+	}
+	let c = net.Dial(h, l.Addr()) catch {
+	case net.DialFailed, net.Denied:
+		return false
+	}
+	let got = c.Read() catch {
+	case net.Failed:
+		""
+	}
+	server.Stop()
+	l.Close()
+	got == ""
+}
+
+func zzServe(l net.Listener, form int) {
+	if form == 1 {
+		let c = l.Accept() catch {
+		case net.Failed:
+			return
+		}
+		return
+	}
+	if form == 2 {
+		let c = l.Accept() catch {
+		case net.Failed:
+			return
+		}
+		let b = zzNewBox(c)
+		return
+	}
+	if form == 3 {
+		let c = l.Accept() catch {
+		case net.Failed:
+			return
+		}
+		let b = zzNewBox(c)
+		let f = func() int { b.n.Get() }
+		let _ = f()
+		return
+	}
+	if form == 6 {
+		let c = l.Accept() catch {
+		case net.Failed:
+			return
+		}
+		let o option.Option[int] = if form > 0 { option.Some[int]{Value: form} } else { option.None }
+		match o {
+		case option.Some:
+			return
+		case option.None:
+		}
+		return
+	}
+	if form == 4 {
+		let c = l.Accept() catch {
+		case net.Failed:
+			return
+		}
+		c.Close()
+		return
+	}
+	if form == 5 {
+		let c = l.Accept() catch {
+		case net.Failed:
+			return
+		}
+		let b = zzNewBox(c)
+		b.c.Close()
+		return
+	}
+}
+
+type zzCheck {
+	Ends(form int) bool,
+
+	law Form1PlainBinding() { zzCheck.Ends(1) },
+	law Form2MovedIntoRecord() { zzCheck.Ends(2) },
+	law Form3RecordCaptured() { zzCheck.Ends(3) },
+	law Form4ExplicitClose() { zzCheck.Ends(4) },
+	law Form5CloseThroughRecord() { zzCheck.Ends(5) },
+	law Form6ReturnInMatchArm() { zzCheck.Ends(6) },
+}
+
+type zzVerdict { h net.Host } implements zzCheck
+
+func Ends(v zzVerdict, form int) bool { zzPeerEnds(v.h, form) }
+
+func zzNew() zzVerdict needs os.TestAmbient | os.TestLoopback { zzVerdict{h: net.NewTestHost()} }
+
+let onZz = context needs os.TestAmbient | os.TestLoopback {
+	zzCheck: zzNew(),
+}
