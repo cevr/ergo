@@ -538,8 +538,8 @@ func globalsOrderRun(files []string, assembled bool) string {
 // modules/web Stage laws' "index out of range [0]").
 law InitOrderSeesThroughEveryBody(n uint8) {
 	let shape = int(n) % 24
-	let v = 3 + int(n) / 24
-	let files = globalsOrderSrcs(v, shape % 3, (shape / 3) % 2 == 1, (shape / 6) % 2 == 1, (shape / 12) % 2 == 1)
+	let v = 3 + int(n)/24
+	let files = globalsOrderSrcs(v, shape%3, (shape/3)%2 == 1, (shape/6)%2 == 1, (shape/12)%2 == 1)
 	let want = "\(v)"
 	globalsOrderRun(files, false) == want && globalsOrderRun(files, true) == want
 }
