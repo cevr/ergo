@@ -2458,9 +2458,10 @@ func selflawsSealedWhy(trimmed load.Program, trimByPath Map[string, int], tab mi
 // shape the generator refuses a provider exactly where the construction
 // authority rule does (domainShapeAgrees), and a provider that wraps a
 // record of another package with an unexported field (sealq.Q, which
-// only sealq builds) is not drawn: its member law is the Go route's line
-// "its values have no generator: …", no case runs, and the host handed
-// to the runner is asked nothing (no file written).
+// only sealq builds) is not drawn: its member law's run is unlisted for
+// the Go route's reason "its values have no generator: …" (UnlistedUnfed:
+// a module's package drops the binding with no line), no case runs, and
+// the host handed to the runner is asked nothing (no file written).
 law ProviderIsGeneratedOnlyWhereItsPackageCouldBuildIt() {
 	for code in 0..64 {
 		if !domainShapeAgrees(code&1 != 0, code&2 != 0, (code>>2)&3, code&16 != 0, code&32 != 0) {
@@ -2526,10 +2527,10 @@ law ProviderIsGeneratedOnlyWhereItsPackageCouldBuildIt() {
 		RunLoadedInterp(loaded, Options{..DefaultOptions(""), RunNative: false, Host: option.Some[LawHost]{Value: h}})
 	}
 	let want = CauseKey("its values have no generator: sealq.Q has an unexported field, so only package sealq builds it; use sealq.Open")
-	let mut refused = false
+	let mut refused = selflawsUnlistedAs(sum, "law Counter.IsZero for Wrap", false, want)
 	for r in sum.Results {
 		if r.Label == "law Counter.IsZero for Wrap" {
-			refused = r.InterpStatus == VRefused && r.InterpWhy == want && r.CasesRun == 0
+			refused = false
 		}
 	}
 	let abs = host.ReadFile("/f") catch {
