@@ -1,0 +1,111 @@
+import compiler/nb2/mir
+import os
+import testing
+
+// The copies of compiler/nb2/interp, stated as allocation laws through
+// std testing's heap counter (runtime/v1 AllocsPerRun), reached via a
+// context provider under os.TestAmbient (rows.md, Test's ambient 3;
+// types.md, Laws 10), as compiler/eval/copies_test.ergo and
+// compiler/nb2/emit/emitcopies_test.ergo do. Machine.Copied counts the
+// interpreted program's own slice copies and does not observe Go-lowered
+// V2 deep copies of Machine.P.Types; the heap allocation counter does.
+
+// copiesOBinProgram builds a program with extraTypes extra record types in
+// its mir.Table and one function Main(a int) int executing nOps OBin BAdd
+// instructions before returning.
+func copiesOBinProgram(nOps int, extraTypes int) mir.Program {
+	let mut t = mir.NewTable()
+	for i in 0..extraTypes {
+		let _ = mir.Intern(&t, mir.Type{
+			Kind:       mir.KRecord,
+			Name:       "Pad\(i)",
+			Size:       8,
+			Align:      8,
+			Width:      0,
+			Fields:     []mir.Field{mir.Field{Name: "x", T: mir.TInt, Off: 0}},
+			Variants:   []int{},
+			PayloadOff: 0,
+			Elem:       -1,
+			Value:      -1,
+			Params:     []int{},
+			Desc:       mir.Desc{Drop: false, Share: false, Hash: uint64(0)},
+			Key:        "copies.Pad\(i)",
+		})
+	}
+	let mut code = []mir.Ins{
+		mir.Ins{Op: mir.OConst, D: 1, A: -1, B: -1, C: -1, K: 1, F: 0.0, Xs: []int{}, S: ""},
+		mir.Ins{Op: mir.OMove, D: 2, A: 0, B: -1, C: -1, K: 0, F: 0.0, Xs: []int{}, S: ""},
+	}
+	for _ in 0..nOps {
+		code = code.Append(mir.Ins{Op: mir.OBin, D: 2, A: 2, B: 1, C: mir.BAdd, K: 0, F: 0.0, Xs: []int{}, S: ""})
+	}
+	code = code.Append(mir.Ins{Op: mir.ORet, D: -1, A: 2, B: -1, C: -1, K: 0, F: 0.0, Xs: []int{}, S: ""})
+	let mainFn = mir.NewFunc("Main", 1, []int{mir.TInt, mir.TInt, mir.TInt}, mir.TInt, []int{}, code, 0)
+	mir.Program{Types: t, Funcs: []mir.Func{mainFn}, Strs: []string{}, Entry: 0, Globals: []int{}, Inits: []int{}}
+}
+
+// copiesCount is the heap allocation count the law reads: its perRun is
+// the test's counter, which only the test's ambient makes.
+type copiesCount {
+	perRun(runs int, f func()) int,
+
+	// OBinReadsTypeTableInPlace: callFrame's OBin branch passes m.P.Types
+	// directly to pure binary(m.P.Types, ...) so Go's value lowering reads
+	// mir.Table in place instead of deep-copying it on every OBin
+	// instruction (V2). Across three type-table sizes (0, 16 and 32 extra
+	// record types), running 32 OBin additions allocates no more as the
+	// table grows.
+	law OBinReadsTypeTableInPlace() {
+		let mut m0 = New(copiesOBinProgram(32, 0), 10000)
+		let mut m1 = New(copiesOBinProgram(32, 16), 10000)
+		let mut m2 = New(copiesOBinProgram(32, 32), 10000)
+		let mut ok = true
+		let mut d1 = 1000000
+		let mut d2 = 1000000
+		for _ in 0..3 {
+			let a0 = perRun(5, func() {
+				m0.Steps = 10000
+				let r = Call(&m0, 0, []V{IntV(1)})
+				if r.Kind != RValue || r.V.N != 33 {
+					ok = false
+				}
+			})
+			let a1 = perRun(5, func() {
+				m1.Steps = 10000
+				let r = Call(&m1, 0, []V{IntV(1)})
+				if r.Kind != RValue || r.V.N != 33 {
+					ok = false
+				}
+			})
+			let a2 = perRun(5, func() {
+				m2.Steps = 10000
+				let r = Call(&m2, 0, []V{IntV(1)})
+				if r.Kind != RValue || r.V.N != 33 {
+					ok = false
+				}
+			})
+			if a1-a0 < d1 {
+				d1 = a1 - a0
+			}
+			if a2-a0 < d2 {
+				d2 = a2 - a0
+			}
+		}
+		ok && d1 <= 4 && d2 <= 4
+	},
+}
+
+// copiesHost is copiesCount's provider: the test's heap counter.
+type copiesHost { allocs testing.Allocs } implements copiesCount
+
+// copiesNewHost is the provider, made under the test's ambient.
+func copiesNewHost() copiesHost needs os.TestAmbient {
+	copiesHost{allocs: testing.NewAllocCounter()}
+}
+
+// perRun is copiesCount's count of the heap allocations of one call of f.
+func perRun(h copiesHost, runs int, f func()) int { h.allocs.PerRun(runs, f) }
+
+// copiesOnHost builds the law's provider: OBinReadsTypeTableInPlace runs
+// under it (types.md, Laws 10).
+let copiesOnHost = context needs os.TestAmbient { copiesCount: copiesNewHost() }

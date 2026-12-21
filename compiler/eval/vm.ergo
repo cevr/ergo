@@ -2094,7 +2094,9 @@ func execDynamicMethodCall(prog mut Program, vm mut VM, recv Val, methodName str
 		let recvT = vmReceiverType(*prog, *vm, recv)
 		match vmReceiverMethod(*prog, recvT, methodName) {
 		case option.Some{Value: m}:
-			vmRunReceiverMethod(prog, vm, recv, args, m, vmReceiverTypeArgs(*prog, m.Fn, recvT, resolveTypeArgsForFrame(prog, *vm, targRunIdx)), file, node)
+			let targs = resolveTypeArgsForFrame(prog, *vm, targRunIdx)
+			let mTargs = vmReceiverTypeArgs(*prog, m.Fn, recvT, targs)
+			vmRunReceiverMethod(prog, vm, recv, args, m, mTargs, file, node)
 			return
 		case option.None:
 		}
