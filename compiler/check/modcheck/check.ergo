@@ -439,7 +439,7 @@ law RunFindingsDoNotDependOnTheRun(mask int) {
 	let mut run = []string{}
 	let mut bit = 1
 	for p in pkgs {
-		if (m / bit) % 2 == 1 {
+		if (m/bit)%2 == 1 {
 			run = run.Append(p)
 		}
 		bit = bit * 2
