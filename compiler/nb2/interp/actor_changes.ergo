@@ -166,7 +166,7 @@ law ChangesHoldTheirRoomInOrder(rooms uint8, ops []uint8) {
 	// The drawn operations, then the end and every reader read dry.
 	let mut all = ops.Append(255)
 	for i in 0..2 {
-		for _ in 0..held[i].Len() + ops.Len() + 1 {
+		for _ in 0..held[i].Len()+ops.Len()+1 {
 			all = all.Append(uint8(i + 1))
 		}
 	}
@@ -174,7 +174,7 @@ law ChangesHoldTheirRoomInOrder(rooms uint8, ops []uint8) {
 		if o == 255 {
 			ended = true
 			let _ = op(&m, "ergo_actor_m_end", []V{h})
-		} else if o % 3 == 0 && !ended {
+		} else if o%3 == 0 && !ended {
 			commits = commits + 1
 			let _ = op(&m, "ergo_actor_m_commit", []V{h, IntV(commits)})
 			for i in 0..2 {
@@ -184,8 +184,8 @@ law ChangesHoldTheirRoomInOrder(rooms uint8, ops []uint8) {
 				}
 				held[i] = held[i].Append(commits)
 			}
-		} else if o % 3 != 0 {
-			let i = int(o % 3) - 1
+		} else if o%3 != 0 {
+			let i = int(o%3) - 1
 			let got = op(&m, "ergo_actor_m_changes_next", []V{h, IntV(ids[i])})
 			if held[i].Len() > 0 {
 				ok = ok && got.Xs.Len() == 3 && got.Xs[0].N == 0 && got.Xs[1].N == held[i][0] && got.Xs[2].N == missed[i]
@@ -198,8 +198,8 @@ law ChangesHoldTheirRoomInOrder(rooms uint8, ops []uint8) {
 			}
 		}
 		let n = op(&m, "ergo_actor_m_held", []V{h}).N
-		ok = ok && n == held[0].Len() + held[1].Len() && n <= room[0] + room[1]
+		ok = ok && n == held[0].Len()+held[1].Len() && n <= room[0]+room[1]
 	}
 	let shown = op(&m, "ergo_actor_m_shown", []V{h})
-	ok && shown.Xs[1].N == commits + 1
+	ok && shown.Xs[1].N == commits+1
 }

@@ -91,7 +91,7 @@ func actorsChangesLoop(pb mut Pb, sf mut Fb, ht int, seq int, more []int) int fa
 	}
 	let tS = pb.tab.Types[ht].Value
 	let tC = pb.tab.Types[yt].Params[0]
-	let mut fb = try newFb(pb, sf.pkg, sf.file, sf.subst, 2 + more.Len())
+	let mut fb = try newFb(pb, sf.pkg, sf.file, sf.subst, 2+more.Len())
 	fb.pos = sf.pos
 	let h = newLocal(&fb, ht)
 	let mut cs = []int{}
