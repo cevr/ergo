@@ -360,7 +360,7 @@
     },
     {
       "name": "fleet-sim-unseeded-step", "origin": "wf10 W-FLEET-SIM-N-NODES-ONE-PROCESS",
-      "file": "modules/fleet/sim/sim.ergo", "decl": "Run",
+      "file": "modules/fleet/sim/sim.ergo", "decl": "simulate",
       "from": "\t\tlet k = kinds[r.IntN(kinds.Len())]",
       "to": "\t\tlet k = kinds[0]",
       "rule": "Each step is drawn from the seeded PCG, not pinned to kinds[0] (advance): an unseeded draw never claims or writes, so no write is ever acked under faults (law SimSomeScheduleAcksUnderFaults finds no witness, and SimSameSeedSameTrace would pass vacuously).",
