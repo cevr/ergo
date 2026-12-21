@@ -192,9 +192,9 @@
     {
       "name": "px7-destroy-keeps-outputs",
       "origin": "wf10/domain PX7",
-      "file": "modules/infra/cli.ergo",
-      "from": "\t\td.Writes.Remove(path) catch {",
-      "to": "\t\td.Writes.Remove(path + \".kept\") catch {",
+      "file": "modules/infra/outputs.ergo",
+      "from": "\twrites.Remove(path) catch {",
+      "to": "\twrites.Remove(path + \".kept\") catch {",
       "rule": "A destroy removes the stage's outputs: memory's CommandLineSession (readBack after destroy -yes).",
       "killers": [
         "modules/infra/memory:CommandLineSession"
@@ -223,6 +223,61 @@
         "examples/qualify:case:infra-memory"
       ],
       "gap": "not-run-crunch"
+    },
+    {
+      "name": "api-plan-of-another-stage",
+      "origin": "wf10 MODULE-INFRA-API",
+      "file": "modules/infra/api/api.ergo",
+      "from": "infra.PlanStage(s.deployment, stage)",
+      "to": "infra.PlanStage(s.deployment, stage + \"x\")",
+      "rule": "Plan plans the stage asked: after an apply of it, it has no change (Api.PlanIsTheApply).",
+      "killers": [
+        "modules/infra/api:law:Api.PlanIsTheApply"
+      ]
+    },
+    {
+      "name": "api-refresh-is-a-plan",
+      "origin": "wf10 MODULE-INFRA-API",
+      "file": "modules/infra/api/api.ergo",
+      "from": "infra.RefreshStage(s.deployment, stage)",
+      "to": "infra.PlanStage(s.deployment, stage)",
+      "rule": "Refresh reads the live objects and names the one that is gone; a plan does not.",
+      "killers": [
+        "modules/infra/api:RefreshNamesTheGone"
+      ]
+    },
+    {
+      "name": "api-destroy-of-another-stage",
+      "origin": "wf10 MODULE-INFRA-API",
+      "file": "modules/infra/api/api.ergo",
+      "from": "infra.DestroyStage(s.deployment, stage, holder)",
+      "to": "infra.DestroyStage(s.deployment, stage + \"x\", holder)",
+      "rule": "Destroy deletes every row of the stage asked (Api.DestroyTakesEveryRow).",
+      "killers": [
+        "modules/infra/api:law:Api.DestroyTakesEveryRow"
+      ]
+    },
+    {
+      "name": "api-apply-as-the-planner",
+      "origin": "wf10 MODULE-INFRA-API",
+      "file": "modules/infra/api/api.ergo",
+      "from": "infra.ApplyStage(s.deployment, stage, holder)",
+      "to": "infra.ApplyStage(s.deployment, stage, s.deployment.Holder)",
+      "rule": "Apply takes the lock for the holder it is given, whom a crash leaves named.",
+      "killers": [
+        "modules/infra/api:law:CrashedApplyIsResumed"
+      ]
+    },
+    {
+      "name": "api-unheld-names-no-stage",
+      "origin": "wf10 MODULE-INFRA-API",
+      "file": "modules/infra/stage.ergo",
+      "from": "Unheld{Stage: stage}",
+      "to": "Unheld{Stage: \"\"}",
+      "rule": "An unlock of a free lock names the stage asked (Api.UnlockOfAFreeLock).",
+      "killers": [
+        "modules/infra/api:law:Api.UnlockOfAFreeLock"
+      ]
     }
   ]
 }
