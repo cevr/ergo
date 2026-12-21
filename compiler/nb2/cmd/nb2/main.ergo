@@ -1386,7 +1386,8 @@ law GapLowersTheFileATestEmbeds(held bool) {
 	}
 	let out = io.NewRecorder()
 	with context { fs.Files: mem, io.Stdout: out, modcheck.Expander: modcheck.NoDerives } {
-		gap([]string{"-v", "-std", "/ws/std", "/ws", "./app"}) catch { case os.Exit as e:
+		gap([]string{"-v", "-std", "/ws/std", "/ws", "./app"}) catch {
+		case os.Exit as e:
 			assert e.Message == ""
 			return false
 		}
