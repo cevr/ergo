@@ -17,8 +17,10 @@ import strings
 // A function with mut parameters writes each one's final value, at its
 // return and at its failure alike, into a write-back area the caller
 // makes right above the buffer (mutPlan); the caller copies it into the
-// arguments it passed: copy in and out is the place's exclusive access
-// (the plain form; mir.Func.Outs names the SSA form's new locals).
+// arguments it passed: copy in and out is the place's exclusive access.
+// In the SSA form the callee writes its return's or failure's Xs (the mut
+// parameters' last names) and the caller copies into the call's Outs (its
+// new names for the arguments): callMutFinals, callMutDests.
 
 // Slot is where one parameter travels: from argument register Reg on
 // (Reg >= 0), or at byte Stack of the stack area.
@@ -121,29 +123,33 @@ func arriveParams[E objfmt.Emitter](c mut Ctx, e mut E, f mir.Func) fails NotEmi
 }
 
 // callRet returns local v (-1: none) as the function's value, tag 0 when
-// it fails.
-func callRet[E objfmt.Emitter](c mut Ctx, e mut E, v int) fails NotEmitted {
-	try retWith(c, e, v, 0)
+// it fails; xs is the return's Xs (callMutFinals).
+func callRet[E objfmt.Emitter](c mut Ctx, e mut E, v int, xs []int) fails NotEmitted {
+	try retWith(c, e, v, 0, xs)
 }
 
-// retWith returns local v with tag (0: the value, i+1: failure i).
-func retWith[E objfmt.Emitter](c mut Ctx, e mut E, v int, tag int) fails NotEmitted {
+// retWith returns local v with tag (0: the value, i+1: failure i); xs is
+// the return's or failure's Xs, the mut parameters' last names in the
+// SSA form (callMutFinals).
+func retWith[E objfmt.Emitter](c mut Ctx, e mut E, v int, tag int, xs []int) fails NotEmitted {
 	let s = shapeOf(c.P.Types, c.P.Funcs[c.fn].Result, c.P.Funcs[c.fn].Fails)
 	let (_, area) = planOf(c.P.Types, paramTypes(c.P.Funcs[c.fn]), 0, c.regs.args.Len())
 	let first = if s.Fails { 1 } else { 0 }
 	let (moffs, wb) = mutPlan(c.P.Types, c.P.Funcs[c.fn])
 	if wb > 0 {
-		if c.P.Funcs[c.fn].SSA {
-			return refuse(*c, "call", "mut parameters in the SSA form")
+		if tag > 0 && c.P.Funcs[c.fn].SSA {
+			return refuse(*c, "call", callSsaFailWhy)
 		}
+		let finals = try callMutFinals(*c, moffs, xs)
 		let t = scratch(*c, 0)
 		for q, o in moffs {
 			if o >= 0 {
-				let size = typeOf(*c, q).Size
+				let x = finals[q]
+				let size = typeOf(*c, x).Size
 				let mut off = 0
 				for off < size {
 					let w = chunk(size - off)
-					loadTo(*c, e, t, q, off, w, false)
+					loadTo(*c, e, t, x, off, w, false)
 					e.Store(t, c.regs.frame, 16+area+bufBytes(s)+o+off, w)
 					off = off + w
 				}
@@ -174,21 +180,22 @@ func retWith[E objfmt.Emitter](c mut Ctx, e mut E, v int, tag int) fails NotEmit
 	objfmt.Close(e, c.shape)
 }
 
-// emitCall emits an op of the call family.
-func emitCall[E objfmt.Emitter](c mut Ctx, e mut E, ins mir.Ins) fails NotEmitted {
+// emitCall emits an op of the call family; at is ins's index in the
+// function's code (its Outs in the SSA form).
+func emitCall[E objfmt.Emitter](c mut Ctx, e mut E, ins mir.Ins, at int) fails NotEmitted {
 	let op = ins.Op
 	if op == mir.OExt {
 		try emitExt(c, e, ins)
 	} else if op == mir.OCall {
 		let pts = paramTypes(c.P.Funcs[ins.A])
 		let shape = shapeOf(c.P.Types, c.P.Funcs[ins.A].Result, c.P.Funcs[ins.A].Fails)
-		try callInternal(c, e, ins, pts, shape, false, -1, []int{})
+		try callInternal(c, e, ins, pts, shape, false, -1, []int{}, at)
 	} else if op == mir.OFail {
 		if c.P.Funcs[c.fn].Fails.Len() == 0 {
 			return refuse(*c, "fail", "a failure from a function that cannot fail")
 		}
 		try dropPinned(c, e)
-		try retWith(c, e, ins.A, ins.B+1)
+		try retWith(c, e, ins.A, ins.B+1, ins.Xs)
 	} else if op == mir.OLocalRef {
 		try localRef(c, e, ins)
 	} else if op == mir.ORefLoad {
@@ -215,17 +222,17 @@ func emitCall[E objfmt.Emitter](c mut Ctx, e mut E, ins mir.Ins) fails NotEmitte
 // hidden first argument), on ins.Xs of types ps; its value lands in ins.D,
 // a failure in ins.C's union and control at label ins.B. When have names
 // the callee's failset (a closure answering by its type's, callClosure),
-// its failure tag i+1 becomes the union's tag of have[i].
-func callInternal[E objfmt.Emitter](c mut Ctx, e mut E, ins mir.Ins, ps []int, s RetShape, clo bool, env int, have []int) fails NotEmitted {
+// its failure tag i+1 becomes the union's tag of have[i]. at is ins's
+// index in the function's code (-1: none): in the SSA form the callee's
+// mut parameters come back into the call's Outs[at] (callMutDests).
+func callInternal[E objfmt.Emitter](c mut Ctx, e mut E, ins mir.Ins, ps []int, s RetShape, clo bool, env int, have []int, at int) fails NotEmitted {
 	if ins.Xs.Len() != ps.Len() {
 		return refuse(*c, "call", "\(ins.Xs.Len()) arguments for \(ps.Len()) parameters")
 	}
 	let sp = stackOf(*e)
 	let (slots, area) = planOf(c.P.Types, ps, if clo { 1 } else { 0 }, c.regs.args.Len())
 	let (moffs, wb) = if clo { (noMuts(ps), 0) } else { mutPlan(c.P.Types, c.P.Funcs[ins.A]) }
-	if wb > 0 && c.P.Funcs[c.fn].SSA {
-		return refuse(*c, "call", "mut arguments in the SSA form")
-	}
+	let dests = if wb > 0 { try callMutDests(*c, ins, moffs, at) } else { ins.Xs }
 	let back = area + bufBytes(s)
 	let total = back + wb
 	subArea(*c, e, total)
@@ -272,7 +279,7 @@ func callInternal[E objfmt.Emitter](c mut Ctx, e mut E, ins mir.Ins, ps []int, s
 	if ins.D >= 0 {
 		try takeResult(c, e, ins.D, 0, typeOf(*c, ins.D).Size, s, first, area)
 	}
-	writeBack(c, e, ins.Xs, moffs, back)
+	writeBack(c, e, dests, moffs, back)
 	if total > 0 {
 		e.ArithImm(objfmt.ArithAdd, sp, total)
 	}
@@ -318,7 +325,7 @@ func callInternal[E objfmt.Emitter](c mut Ctx, e mut E, ins mir.Ins, ps []int, s
 				}
 			}
 			try takeResult(c, e, ins.C, u.PayloadOff, cap, s, first, area)
-			writeBack(c, e, ins.Xs, moffs, back)
+			writeBack(c, e, dests, moffs, back)
 			if total > 0 {
 				e.ArithImm(objfmt.ArithAdd, sp, total)
 			}
@@ -358,6 +365,72 @@ func mutHomes(p mir.Program, f mir.Func, homes []Home) []Home {
 				}
 			}
 		}
+	}
+	out
+}
+
+// callSsaFailWhy refuses a failure exit's write-back in the SSA form (a
+// mut-parameter function's OFail; every failure leaves by one): the
+// caller's failure exit is a label whose parameters take the mut values
+// on an edge, and the emitter moves no SSA edge yet, so the write-back
+// could not be observed; the return's is emitted.
+let callSsaFailWhy = "a failure exit's write-back in the SSA form: the emitter has no edge moves"
+
+// callMutFinals is, for each parameter q of the function being emitted,
+// the local whose value its write-back stores (mutPlan's offsets moffs):
+// q itself in the plain form, where a mut parameter is one local written
+// in place; in the SSA form the k-th mut parameter's last name, xs[k]
+// (the return's or failure's Xs, mir.ProgramToSSA's withMutReturns).
+func callMutFinals(c Ctx, moffs []int, xs []int) []int fails NotEmitted {
+	let mut out = []int{}
+	let mut k = 0
+	let ssa = c.P.Funcs[c.fn].SSA
+	for q, o in moffs {
+		if o >= 0 && ssa {
+			if k >= xs.Len() {
+				return refuse(c, "call", "an SSA return names \(xs.Len()) of its mut parameters' last names")
+			}
+			out = out.Append(xs[k])
+			k = k + 1
+		} else {
+			out = out.Append(q)
+		}
+	}
+	if ssa && k != xs.Len() {
+		return refuse(c, "call", "an SSA return names \(xs.Len()) last names for \(k) mut parameters")
+	}
+	out
+}
+
+// callMutDests is, for each argument of the call ins (at index at), the
+// local its write-back stores (moffs: the callee's mutPlan): the argument
+// itself in the plain form, where the call writes the place it passed;
+// in the SSA form the call's new name for it, Outs[at] in order (mir's
+// mutLocals), the argument's old name left as it was.
+func callMutDests(c Ctx, ins mir.Ins, moffs []int, at int) []int fails NotEmitted {
+	let f = c.P.Funcs[c.fn]
+	if !f.SSA {
+		return ins.Xs
+	}
+	if at < 0 || at >= f.Outs.Len() {
+		return refuse(c, "call", "an SSA call of a function with mut parameters has no Outs")
+	}
+	let outs = f.Outs[at]
+	let mut out = []int{}
+	let mut k = 0
+	for i, x in ins.Xs {
+		if i < moffs.Len() && moffs[i] >= 0 {
+			if k >= outs.Len() {
+				return refuse(c, "call", "an SSA call names \(outs.Len()) new names for its mut arguments")
+			}
+			out = out.Append(outs[k])
+			k = k + 1
+		} else {
+			out = out.Append(x)
+		}
+	}
+	if k != outs.Len() {
+		return refuse(c, "call", "an SSA call names \(outs.Len()) new names for \(k) mut arguments")
 	}
 	out
 }
@@ -647,13 +720,13 @@ func callClosure[E objfmt.Emitter](c mut Ctx, e mut E, ins mir.Ins) fails NotEmi
 	let ft = typeOf(*c, ins.A)
 	let handler = if ins.C >= 0 { typeOf(*c, ins.C).Variants } else { []int{} }
 	if ft.Variants.Len() == 0 {
-		try callInternal(c, e, ins, ps, shapeOf(c.P.Types, ft.Elem, handler), true, ins.A, []int{})
+		try callInternal(c, e, ins, ps, shapeOf(c.P.Types, ft.Elem, handler), true, ins.A, []int{}, -1)
 		return
 	}
 	if ins.C >= 0 && !adapts(ft.Variants, handler) {
 		return refuse(*c, "closure", "a failure of the closure's type its call's handler does not hold")
 	}
-	try callInternal(c, e, ins, ps, shapeOf(c.P.Types, ft.Elem, ft.Variants), true, ins.A, ft.Variants)
+	try callInternal(c, e, ins, ps, shapeOf(c.P.Types, ft.Elem, ft.Variants), true, ins.A, ft.Variants, -1)
 }
 
 // thunkOf writes the thunk of function fi taking n captures: it takes the

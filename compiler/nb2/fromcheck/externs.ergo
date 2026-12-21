@@ -554,6 +554,7 @@ func externCFunc(pb mut Pb, pkg int, fn int, targs []int, target string) mir.Fun
 	let mut argLocals = []int{}
 	let mut cstringArgs = []int{}
 	let mut optionArgs = []int{}
+	let mut mutOptionArgs = []int{}
 	for i in 0..n {
 		let t = try typeIn(pb, pkg, ops[i], targs)
 		let l = newLocal(&fb, t)
@@ -566,10 +567,21 @@ func externCFunc(pb mut Pb, pkg int, fn int, targs []int, target string) mir.Fun
 		if try externCOptionType(pb, pkg, ops[i]) {
 			optionArgs = optionArgs.Append(i)
 		}
+		if store.KindOfType(s, ops[i]) == store.KPointer {
+			let inner = store.OperandsOf(s, ops[i])[0]
+			if try externCOptionType(pb, pkg, inner) {
+				mutOptionArgs = mutOptionArgs.Append(i)
+			}
+		}
 	}
 	try capParams(pb, &fb, ops[n+2])
 	for i in optionArgs {
 		let w = try externCOptionToWord(pb, &fb, argLocals[i])
+		argLocals[i] = w
+	}
+	for i in mutOptionArgs {
+		let l = argLocals[i]
+		let w = try externCOptionToWord(pb, &fb, l)
 		argLocals[i] = w
 	}
 	let statusTy = externCStatusType(pb)
@@ -595,6 +607,10 @@ func externCFunc(pb mut Pb, pkg int, fn int, targs []int, target string) mir.Fun
 		d0
 	}
 	emit(&fb, mir.CCallIns(resultLocal, sym, classes, argLocals, resClass))
+	for i in mutOptionArgs {
+		let rebuilt = try externCOptionOutFromWord(pb, &fb, fb.locals[i], argLocals[i])
+		emit(&fb, ins(mir.OMove, i, rebuilt, -1, -1))
+	}
 	if statusFail {
 		let st32 = mir.Int(&pb.tab, 4, true)
 		let nonzero = newLocal(&fb, mir.TBool)
@@ -705,6 +721,44 @@ func externCOptionFromWord(pb mut Pb, fb mut Fb, opt int, word int) int fails Re
 	let noneIdx = variantIndex(pb, opt, "None")
 	if tt.Kind != mir.KUnion || someIdx < 0 || noneIdx < 0 {
 		return refuse("extern c: Option result is no Some | None union (\(tt.Name))")
+	}
+	let someRec = tt.Variants[someIdx]
+	let noneRec = tt.Variants[noneIdx]
+	let fields = pb.tab.Types[someRec].Fields
+	if fields.Len() != 1 {
+		return refuse("extern c: Option's Some has \(fields.Len()) fields")
+	}
+	let isZero = newLocal(fb, mir.TBool)
+	emit(fb, ins(mir.OBin, isZero, word, constInt(fb, fields[0].T, 0), mir.BEq))
+	let none = newLabel(fb)
+	let some = newLabel(fb)
+	let end = newLabel(fb)
+	let d = newLocal(fb, opt)
+	emit(fb, ins(mir.OBranch, -1, isZero, none, some))
+	label(fb, none)
+	let nr = newLocal(fb, noneRec)
+	emit(fb, mir.Ins{..ins(mir.ORec, nr, -1, -1, -1), Xs: []int{}})
+	emit(fb, ins(mir.OVariant, d, nr, noneIdx, -1))
+	jump(fb, end)
+	label(fb, some)
+	let sr = newLocal(fb, someRec)
+	emit(fb, mir.Ins{..ins(mir.ORec, sr, -1, -1, -1), Xs: []int{word}})
+	emit(fb, ins(mir.OVariant, d, sr, someIdx, -1))
+	label(fb, end)
+	d
+}
+
+// externCOptionOutFromWord rebuilds the Option of an opaque extern c type
+// opt from the pointer word C wrote through a mut out slot: zero is None,
+// any other pointer is Some of it. A mut Option parameter's slot holds
+// this one word, so C writes a pointer word and the Option is rebuilt from
+// it (docs/spec/interop.md, Pointers and ownership).
+func externCOptionOutFromWord(pb mut Pb, fb mut Fb, opt int, word int) int fails Refused {
+	let tt = pb.tab.Types[opt]
+	let someIdx = variantIndex(pb, opt, "Some")
+	let noneIdx = variantIndex(pb, opt, "None")
+	if tt.Kind != mir.KUnion || someIdx < 0 || noneIdx < 0 {
+		return refuse("extern c: Option parameter is no Some | None union (\(tt.Name))")
 	}
 	let someRec = tt.Variants[someIdx]
 	let noneRec = tt.Variants[noneIdx]

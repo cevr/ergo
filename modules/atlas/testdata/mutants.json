@@ -7742,7 +7742,7 @@
       "to": "\tlet spec = actor.PermanentChild(name, func() actor.Target needs time.Scheduler { actor.FromTask(start) })\n",
       "rule": "A kernel worker task runs as a Temporary child of handle-kernel-sup: a crashed worker drops for host.Engine to restart on the next cell, and shutting down the daemon stops a still-running worker.",
       "killers": [
-        "modules/atlas/serve:law:KernelWorkerTaskStopsOnHandleSupShutdownAndDropsOnCrash"
+        "modules/atlas/serve:law:EachKernelWorkerLifeIsAChildOfHandleKernelSup"
       ]
     },
     {
@@ -8245,6 +8245,128 @@
       },
       "killers": [
         "modules/atlas/pool:law:StreamedStartIsMeteredOnce"
+      ]
+    },
+    {
+      "name": "atlas-lane-name-past-a-unit-name",
+      "origin": "wf10 NB2-GIVES-THE-GO-ROUTES-VERDICT-FOR-THE-LAWS-THAT-RUN-GIT-IN-THEIR-CASE-FOLDER r1",
+      "file": "modules/atlas/unitrun/workspace.ergo",
+      "decl": "laneName",
+      "from": "\tlet keep = workspaceUnitMax - 2\n",
+      "to": "\tlet keep = workspaceUnitMax\n",
+      "rule": "laneName's name is a unit name a workspace takes for every string: \"u-\" and the cleaned string, cut so the whole stays within ValidUnit's limit.",
+      "killers": [
+        "modules/atlas/unitrun:law:LaneNameIsAUnitNameAWorkspaceTakes"
+      ]
+    },
+    {
+      "name": "atlas-serve-kernel-worker-life-not-under-handle-kernel-sup",
+      "origin": "ATLAS-SERVE-RUNS-ITS-KERNEL-WORKERS-UNDER-HANDLE-KERNEL-SUP",
+      "file": "modules/atlas/serve/kernel_worker.ergo",
+      "from": "\tmatch sup.Handles.HandleSupRef.Get() {\n\tcase option.Some[actor.DynamicSupervisor] as d:\n\t\td.Value\n",
+      "to": "\tmatch sup.Handles.TurnSupRef.Get() {\n\tcase option.Some[actor.DynamicSupervisor] as d:\n\t\td.Value\n",
+      "rule": "Every kernel worker life the daemon starts is a child of handle-kernel-sup while it runs, never of another supervisor or a plain task (a worker's life starts on a plain task, not under handle-kernel-sup).",
+      "killers": [
+        "modules/atlas/serve:law:EachKernelWorkerLifeIsAChildOfHandleKernelSup"
+      ]
+    },
+    {
+      "name": "atlas-serve-daemon-stop-leaves-a-kernel-worker-running",
+      "origin": "ATLAS-SERVE-RUNS-ITS-KERNEL-WORKERS-UNDER-HANDLE-KERNEL-SUP",
+      "file": "modules/atlas/serve/supervisor.ergo",
+      "from": "\tactor.Shutdown(sup.Core) catch {\n\tcase supervise.GaveUp as g:\n\t\treturn SupervisionFailed{Reason: \"shutdown gave up: \\(g.Reason)\"}\n\t}\n",
+      "to": "\tactor.StopChild(sup.Core, sup.TurnSupID) catch {\n\tcase actor.Stopped:\n\t\treturn SupervisionFailed{Reason: \"shutdown stopped\"}\n\t}\n",
+      "rule": "A daemon stop stops every kernel worker life still running under handle-kernel-sup, and a start after it is refused (a daemon stop leaves a worker running).",
+      "killers": [
+        "modules/atlas/serve:law:EachKernelWorkerLifeIsAChildOfHandleKernelSup"
+      ]
+    },
+    {
+      "name": "atlas-serve-daemon-tree-not-stopped-when-serving-fails",
+      "origin": "ATLAS-SERVE-RUNS-AS-A-DAEMON-INCARNATION-UNDER-ITS-SUPERVISION-TREE",
+      "file": "modules/atlas/serve/daemon_tree.ergo",
+      "from": "\t\tif !stopped.Get() {\n\t\t\tstopped.Set(true)\n\t\t\tShutdownDaemonSupervisor(sup) catch {\n\t\t\tcase ServeError:\n\t\t\t}\n\t\t\treport(\"tree stopped\")\n\t\t}\n",
+      "to": "\t\tif !stopped.Get() {\n\t\t\tstopped.Set(true)\n\t\t\treport(\"tree stopped\")\n\t\t}\n",
+      "rule": "A serving daemon's tree is shut down however its serving body ends, by a failure or an interruption too, so no handle-kernel-sup outlives the daemon's serving (the tree is not stopped when serving ends by a failure).",
+      "killers": [
+        "modules/atlas/serve:law:AServingDaemonHoldsItsTreeFromBootToItsEnd"
+      ]
+    },
+    {
+      "name": "atlas-serve-daemon-tree-stopped-twice",
+      "origin": "ATLAS-SERVE-RUNS-AS-A-DAEMON-INCARNATION-UNDER-ITS-SUPERVISION-TREE",
+      "file": "modules/atlas/serve/daemon_tree.ergo",
+      "from": "\tstopped.Set(true)\n\ttry ShutdownDaemonSupervisor(sup)\n\treport(\"tree stopped\")\n",
+      "to": "\ttry ShutdownDaemonSupervisor(sup)\n\treport(\"tree stopped\")\n",
+      "rule": "A serving daemon's tree is shut down exactly once when its serving body returns: the exit guard does not stop it again (the tree is stopped twice).",
+      "killers": [
+        "modules/atlas/serve:law:AServingDaemonHoldsItsTreeFromBootToItsEnd"
+      ]
+    },
+    {
+      "name": "atlas-serve-daemon-tree-quiesce-leaves-the-hold-scheduler-sweeping",
+      "origin": "ATLAS-SERVE-RUNS-AS-A-DAEMON-INCARNATION-UNDER-ITS-SUPERVISION-TREE",
+      "file": "modules/atlas/serve/daemon_tree.ergo",
+      "from": "\tlet sched = try daemonTreeScheduler(t.Sup)\n\tlet _ = try sched.Ask(HoldPause) catch {\n\tcase actor.Stopped:\n\t\treturn SupervisionFailed{Reason: \"pool-hold-scheduler stopped during quiesce\"}\n\t}\n",
+      "to": "",
+      "rule": "A cutover's old side pauses its pool-hold scheduler before it sends its sockets, so between the successor's commit and the old side's end two daemons never sweep one store's holds (quiesce does not pause the old hold scheduler).",
+      "killers": [
+        "modules/atlas/serve:law:AServingDaemonHoldsItsTreeFromBootToItsEnd"
+      ]
+    },
+    {
+      "name": "atlas-serve-daemon-tree-rollback-leaves-the-hold-scheduler-paused",
+      "origin": "ATLAS-SERVE-RUNS-AS-A-DAEMON-INCARNATION-UNDER-ITS-SUPERVISION-TREE",
+      "file": "modules/atlas/serve/daemon_tree.ergo",
+      "from": "\tlet sched = try daemonTreeScheduler(t.Sup)\n\tlet _ = try sched.Ask(HoldResume{NowMs: nowMsFromClock()}) catch {\n\tcase actor.Stopped:\n\t\treturn SupervisionFailed{Reason: \"pool-hold-scheduler stopped during resume\"}\n\t}\n",
+      "to": "",
+      "rule": "A cutover that rolls back before its commit resumes the old side's pool-hold scheduler, which sweeps the holds that came due while it was paused (a rollback does not resume it).",
+      "killers": [
+        "modules/atlas/serve:law:AServingDaemonHoldsItsTreeFromBootToItsEnd"
+      ]
+    },
+    {
+      "name": "atlas-serve-served-cell-runs-in-the-daemons-own-process",
+      "origin": "ATLAS-A-SERVED-CELL-RUNS-IN-A-KERNEL-WORKER-UNDER-THE-DAEMONS-TREE",
+      "file": "modules/atlas/serve/served_cell.ergo",
+      "from": "\tlet why = w.cells.servedCellsAsk(one)\n",
+      "to": "\tlet why = \"\"\n",
+      "rule": "A served cell runs in a kernel worker whose life is a child of the daemon's handle-kernel-sup, never on a link no supervised worker life serves (a served cell runs in the daemon's own process).",
+      "killers": [
+        "modules/atlas/serve:law:AServedCellRunsInAKernelWorkerUnderTheDaemonsTree"
+      ]
+    },
+    {
+      "name": "atlas-serve-served-cell-worker-started-outside-handle-kernel-sup",
+      "origin": "ATLAS-A-SERVED-CELL-RUNS-IN-A-KERNEL-WORKER-UNDER-THE-DAEMONS-TREE",
+      "file": "modules/atlas/serve/served_cell.ergo",
+      "from": "\tStartSupervisedKernelWorker(sup, \"kernel-worker\", func() task.Task[int, kernel.WorkerNotStarted] needs time.Scheduler { task.Go() { servedCellLife(w, begun) } }) catch {\n",
+      "to": "\tStartKernelWorkerUnder(with context { time.Clock: time.NewManual(0) } { NewKernelWorkerSup() }, \"kernel-worker\", func() task.Task[int, kernel.WorkerNotStarted] needs time.Scheduler { task.Go() { servedCellLife(w, begun) } }) catch {\n",
+      "rule": "The worker of a served cell is started through StartSupervisedKernelWorker under the daemon's own handle-kernel-sup (the worker of a served cell is started outside handle-kernel-sup).",
+      "killers": [
+        "modules/atlas/serve:law:AServedCellRunsInAKernelWorkerUnderTheDaemonsTree"
+      ]
+    },
+    {
+      "name": "atlas-serve-served-cell-started-in-the-quiesced-window",
+      "origin": "ATLAS-A-SERVED-CELL-RUNS-IN-A-KERNEL-WORKER-UNDER-THE-DAEMONS-TREE",
+      "file": "modules/atlas/serve/served_cell.ergo",
+      "from": "\t\tif g.draining {\n\t\t\tadmitted.Set(false)\n",
+      "to": "\t\tif false {\n\t\t\tadmitted.Set(false)\n",
+      "rule": "A cell asked for between a cutover's quiesce and its rollback is refused by name, ServedCellsQuiescing (a cell asked for during the quiesced window is started).",
+      "killers": [
+        "modules/atlas/serve:law:AServedCellRunsInAKernelWorkerUnderTheDaemonsTree"
+      ]
+    },
+    {
+      "name": "atlas-serve-served-cell-cut-by-the-drain-is-resumed",
+      "origin": "ATLAS-A-SERVED-CELL-RUNS-IN-A-KERNEL-WORKER-UNDER-THE-DAEMONS-TREE",
+      "file": "modules/atlas/serve/served_cell.ergo",
+      "from": "\tfor id in actor.Children(hsup) {\n",
+      "to": "\tfor id in []actor.ChildID{} {\n",
+      "rule": "A drain stops every worker life under handle-kernel-sup, so after a rollback a cell runs in a fresh worker whose session the engine rebuilds from its log (a cell cut by the drain is resumed, not restarted from its log).",
+      "killers": [
+        "modules/atlas/serve:law:AServedCellRunsInAKernelWorkerUnderTheDaemonsTree"
       ]
     }
   ]

@@ -326,7 +326,11 @@ type rcHeap {
 	errors  []string,
 	globals []rv,
 	tape    []HostOp,
-	tapeAt  int,
+	// tapeCur, fiberNames and tapeHeld (hosttape.ergo): the replay's
+	// cursors by fiber, the inline bodies' spawn paths and those held.
+	tapeCur    hosttapeReplay,
+	fiberNames hosttapeFibers,
+	tapeHeld   []string,
 	// touched for MIR (POLY, captured frame slots): the live frames'
 	// pinned slots, innermost last, with their types and generations.
 	slots    []rv,
@@ -394,7 +398,7 @@ func newRCHeap(p mir.Program, steps int) rcHeap {
 		labels = labels.Append(at)
 	}
 	let sentinel = rcCell{kind: rcKindNone, str: "", elems: []rv{}, capTys: []int{}, entries: []rcMapEntry{}, elemTy: -1, keyTy: -1, valTy: -1, rc: 0, shared: false, freed: false}
-	rcHeap{p: p, labels: labels, cells: []rcCell{sentinel}, out: strings.NewBuilder(), err: strings.NewBuilder(), steps: steps, live: 0, peak: 0, allocs: 0, dups: 0, drops: 0, inPlace: 0, boxes: 0, errors: []string{}, globals: []rv{}, tape: []HostOp{}, tapeAt: 0, slots: []rv{}, slotTys: []int{}, slotGens: []int{}, gen: 0, exits: []rv{}, exitTys: []int{}, exitFrames: []int{}, stackSlots: 0, slotBound: StackSlotBound, hostDepth: 0, counts: countsOf(p), copied: 0, slicePlaces: 0, ctx: rvZero(), firing: false, dies: []tasksDieRC{}, refused: rcKindOnly(rNone)}
+	rcHeap{p: p, labels: labels, cells: []rcCell{sentinel}, out: strings.NewBuilder(), err: strings.NewBuilder(), steps: steps, live: 0, peak: 0, allocs: 0, dups: 0, drops: 0, inPlace: 0, boxes: 0, errors: []string{}, globals: []rv{}, tape: []HostOp{}, tapeCur: hosttapeNewReplay(), fiberNames: hosttapeNewFibers(), tapeHeld: []string{}, slots: []rv{}, slotTys: []int{}, slotGens: []int{}, gen: 0, exits: []rv{}, exitTys: []int{}, exitFrames: []int{}, stackSlots: 0, slotBound: StackSlotBound, hostDepth: 0, counts: countsOf(p), copied: 0, slicePlaces: 0, ctx: rvZero(), firing: false, dies: []tasksDieRC{}, refused: rcKindOnly(rNone)}
 }
 
 func allocCell(h mut rcHeap, c rcCell) int {
@@ -1460,6 +1464,9 @@ func firingExternRC(h mut rcHeap, name string) rv fails Defect {
 }
 
 func externalRC(h mut rcHeap, name string, args []rv, argTys []int, resTy int) rv fails Defect {
+	if name == "ergo_hash" && args.Len() == 2 {
+		return rvInt((try hashExtern(h.p.Types, []V{IntV(args[0].n), fromRV(h, args[0].n, args[1])})).N)
+	}
 	if strings.HasPrefix(name, "ergo_ref_") {
 		return try refExternRC(h, name, args, argTys, resTy)
 	}
@@ -3353,17 +3360,18 @@ func hostArgsTextRC(h mut rcHeap, name string, args []rv) string {
 	hostArgsFromStrings(xs)
 }
 
-// hostTakeRC replays and verifies the next tape entry of h.tape for (name, args).
+// hostTakeRC takes the running body's next entry of h.tape for (name,
+// args) (hosttapeTake).
 func hostTakeRC(h mut rcHeap, name string, args []rv) HostOp fails Defect {
 	let atText = hostArgsTextRC(h, name, args)
-	if (*h).tapeAt >= (*h).tape.Len() {
-		return Defect{hostMissing + name + " " + atText}
-	}
-	let idx = (*h).tapeAt
-	let entry = (*h).tape[idx]
-	(*h).tapeAt = idx + 1
-	if entry.Op != name || entry.Args != atText {
-		return Defect{"panic: nb2 interp: host tape mismatch at \(idx): got \(name)(\(atText)), tape has \(entry.Op)(\(entry.Args))"}
+	let path = (*h).fiberNames.hosttapeRunning()
+	// As hostTake: the disagreement ends the run; no task contains it.
+	let entry = h.tapeCur.hosttapeTake((*h).tape, path, name, atText) catch {
+	case Defect as d:
+		if (*h).refused.kind == rNone {
+			(*h).refused = rcDefect(d.Msg)
+		}
+		return d
 	}
 	if hostPanics(entry) {
 		return Defect{makesliceRange}
@@ -3486,6 +3494,14 @@ func seqRunCheckedWithin(p mir.Program, fi int, args []V, steps int, tape []Host
 		}
 	}
 	tasksDropDiesRC(&h)
+	// The replay ends as the plain tier's does (hosttapeEnded).
+	if res.Kind != RDefect && h.tape.Len() > 0 {
+		h.tapeCur.hosttapeDone(hosttapeEntry)
+		let left = h.tapeCur.hosttapeLeft(h.tape)
+		if left != "" {
+			res = Result{Kind: RDefect, V: unit(), Fail: -1, Msg: left, Muts: []V{}}
+		}
+	}
 	let stats = RCStats{
 		LiveCells:   h.live,
 		PeakCells:   h.peak,

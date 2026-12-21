@@ -222,6 +222,77 @@ type evalCopies {
 		}
 		large <= small || (best >= 0 && best <= 22*(large-small))
 	},
+
+	// VMReceiverDispatchReadsProgramInPlace: execDynamicMethodCall hoists
+	// resolveTypeArgsForFrame and vmReceiverTypeArgs before calling
+	// vmRunReceiverMethod(prog, ...): passing *prog beside a mutable borrow
+	// of prog in one call makes the value rule deep-copy the whole Program
+	// at every receiver-method dispatch (V2). Across three program sizes
+	// (0, 8 and 16 extra files), the allocations of 16 additional
+	// receiver-method dispatches do not grow with the program's size.
+	law VMReceiverDispatchReadsProgramInPlace() {
+		let (p0a, e0a) = CompileProgram(evalCopiesReceiverLoad(1, 0))
+		let (p0b, e0b) = CompileProgram(evalCopiesReceiverLoad(17, 0))
+		let (p1a, e1a) = CompileProgram(evalCopiesReceiverLoad(1, 8))
+		let (p1b, e1b) = CompileProgram(evalCopiesReceiverLoad(17, 8))
+		let (p2a, e2a) = CompileProgram(evalCopiesReceiverLoad(1, 16))
+		let (p2b, e2b) = CompileProgram(evalCopiesReceiverLoad(17, 16))
+		if e0a.Len() > 0 || e0b.Len() > 0 || e1a.Len() > 0 || e1b.Len() > 0 || e2a.Len() > 0 || e2b.Len() > 0 {
+			return false
+		}
+		let mut ok = true
+		let mut d0 = 1000000
+		let mut d1 = 1000000
+		let mut d2 = 1000000
+		for _ in 0..3 {
+			let a0 = perRun(4, func() {
+				let mut p = p0a
+				if EvalEntryFn(&p, p.RootPkg, "Main", DefaultBudget()).Status != StatusPassed {
+					ok = false
+				}
+			})
+			let b0 = perRun(4, func() {
+				let mut p = p0b
+				if EvalEntryFn(&p, p.RootPkg, "Main", DefaultBudget()).Status != StatusPassed {
+					ok = false
+				}
+			})
+			let a1 = perRun(4, func() {
+				let mut p = p1a
+				if EvalEntryFn(&p, p.RootPkg, "Main", DefaultBudget()).Status != StatusPassed {
+					ok = false
+				}
+			})
+			let b1 = perRun(4, func() {
+				let mut p = p1b
+				if EvalEntryFn(&p, p.RootPkg, "Main", DefaultBudget()).Status != StatusPassed {
+					ok = false
+				}
+			})
+			let a2 = perRun(4, func() {
+				let mut p = p2a
+				if EvalEntryFn(&p, p.RootPkg, "Main", DefaultBudget()).Status != StatusPassed {
+					ok = false
+				}
+			})
+			let b2 = perRun(4, func() {
+				let mut p = p2b
+				if EvalEntryFn(&p, p.RootPkg, "Main", DefaultBudget()).Status != StatusPassed {
+					ok = false
+				}
+			})
+			if b0-a0 < d0 {
+				d0 = b0 - a0
+			}
+			if b1-a1 < d1 {
+				d1 = b1 - a1
+			}
+			if b2-a2 < d2 {
+				d2 = b2 - a2
+			}
+		}
+		ok && d0 >= 0 && d1 >= 0 && d2 >= 0 && d1 <= d0+16 && d2 <= d0+16
+	},
 }
 
 // evalCopyHost is evalCopies' provider: the test's heap counter.
@@ -297,6 +368,30 @@ func evalCopiesLoad(src string) load.Program {
 		Tab:   load.TablesOf("", ""),
 		Files: []bind.File{bind.File{Name: "p.ergo", Parsed: syntax.Parse(src)}},
 		Paths: []string{"p.ergo"},
+		Path:  "main",
+		Dir:   ".",
+	}
+	load.LoadAll([]load.Unit{unit}, []types.Iface{}, 1)
+}
+
+// evalCopiesReceiverLoad builds a package with a generic Stepper dispatch
+// (hitting OpCallMethod -> vmReceiverMethod -> vmRunReceiverMethod) and
+// extraFiles additional parsed files so Program's FileParsed/FileLines
+// grow across program sizes.
+func evalCopiesReceiverLoad(calls int, extraFiles int) load.Program {
+	let mainSrc = "type Stepper { Step(n int) int }\n\ntype P { n int } implements Stepper\n\nfunc Step(p P, n int) int { p.n + n }\n\nfunc run[S Stepper](s S, k int) int {\n\tlet mut x = 0\n\tfor _ in 0..k {\n\t\tx = x + s.Step(1)\n\t}\n\tx\n}\n\nfunc Main() int { run(P{n: 1}, \(calls)) }\n"
+	let mut files = []bind.File{bind.File{Name: "p.ergo", Parsed: syntax.Parse(mainSrc)}}
+	let mut paths = []string{"p.ergo"}
+	for i in 0..extraFiles {
+		let name = "f\(i).ergo"
+		let src = "func pad\(i)(a int) int { a + \(i) }\n"
+		files = files.Append(bind.File{Name: name, Parsed: syntax.Parse(src)})
+		paths = paths.Append(name)
+	}
+	let unit = load.Unit{
+		Tab:   load.TablesOf("", ""),
+		Files: files,
+		Paths: paths,
 		Path:  "main",
 		Dir:   ".",
 	}

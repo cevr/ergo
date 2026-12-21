@@ -343,7 +343,7 @@ func externcRun(sig externcSig, seed int) bool {
 	}
 	c.homes = homes
 	let mut a = objfmt.NewAmd64Asm()
-	emitCall(&c, &a, ins) catch {
+	emitCall(&c, &a, ins, -1) catch {
 	case NotEmitted:
 		return false
 	}
@@ -559,7 +559,7 @@ test ExternCCallOnArm64StaysRefused {
 	c.homes = homes
 	let mut a = objfmt.NewArm64Asm()
 	let mut refused = false
-	emitCall(&c, &a, ins) catch {
+	emitCall(&c, &a, ins, -1) catch {
 	case NotEmitted as n:
 		refused = strings.Contains(n.Op, "ccall")
 	}

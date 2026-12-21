@@ -1,0 +1,115 @@
+import strings
+
+// Stmt is a prepared statement of a connection: a resource whose Close
+// finalizes it (sqlite3_finalize). A statement is closed before the
+// connection that made it, since it is acquired after it.
+type Stmt { raw cStmt, db cDb } implements Closer
+
+// stmtTransient is SQLITE_TRANSIENT, ((sqlite3_destructor_type)-1): SQLite
+// copies bound text and blobs before the bind returns, so the Ergo bytes
+// are borrowed for the call only (docs/spec/interop.md, Pointers).
+let stmtTransient int64 = -1
+
+// Close finalizes s. Its result is the last step's, already reported by
+// that step, so it is dropped here.
+func Close(s own Stmt) needs c.Foreign {
+	let _ = cFinalize(s.raw)
+}
+
+// Bind binds v to the parameter at position i, counted from 1.
+func Bind(s Stmt, i int, v Value) fails Busy | Constraint | Misuse | Other needs c.Foreign {
+	let at = int32(i)
+	let rc = match v {
+	case Null:
+		cBindNull(s.raw, at)
+	case Int as n:
+		cBindInt64(s.raw, at, n.N)
+	case Float as f:
+		cBindDouble(s.raw, at, f.F)
+	case Bool as b:
+		cBindInt64(s.raw, at, if b.B { int64(1) } else { int64(0) })
+	case Text as t:
+		cBindText(s.raw, at, t.S, stmtTransient)
+	case Blob as b:
+		cBindBlob(s.raw, at, b.B, stmtTransient)
+	}
+	if rc != int32(0) {
+		try failureOfDb(s.db, rc)
+	}
+}
+
+// Step runs s to its next row: true when a row is ready (SQLITE_ROW),
+// false when the statement is done (SQLITE_DONE).
+func Step(s Stmt) bool fails Busy | Constraint | Misuse | Other needs c.Foreign {
+	let rc = cStep(s.raw)
+	if rc == int32(100) {
+		return true
+	}
+	if rc == int32(101) {
+		return false
+	}
+	try failureOfDb(s.db, rc)
+	false
+}
+
+// Reset makes s ready to run again; its bindings stay.
+func Reset(s Stmt) needs c.Foreign {
+	let _ = cReset(s.raw)
+}
+
+// ColumnCount is the number of columns of s's rows.
+func ColumnCount(s Stmt) int needs c.Foreign { int(cColumnCount(s.raw)) }
+
+// ColumnName is the name of column i, counted from 0.
+func ColumnName(s Stmt, i int) string needs c.Foreign { c.Text(cColumnName(s.raw, int32(i))) }
+
+// DeclType is the declared type of column i, counted from 0, as its
+// table's CREATE TABLE writes it, and "" for a column that is not a table
+// column (an expression) or has no declared type.
+func DeclType(s Stmt, i int) string needs c.Foreign {
+	match cColumnDecltype(s.raw, int32(i)) {
+	case Some as p:
+		let mut out = []byte{byte(0)}.Repeat(int(cStrlen(p.Value)))
+		if out.Len() > 0 {
+			cCopy(p.Value, &out)
+		}
+		strings.FromBytes(out)
+	case None:
+		""
+	}
+}
+
+// Column is the value of column i, counted from 0, of the row s's last
+// Step made ready, by the column's storage class.
+func Column(s Stmt, i int) Value needs c.Foreign {
+	let at = int32(i)
+	let kind = cColumnType(s.raw, at)
+	if kind == int32(1) {
+		return Int{cColumnInt64(s.raw, at)}
+	}
+	if kind == int32(2) {
+		return Float{cColumnDouble(s.raw, at)}
+	}
+	if kind == int32(3) {
+		return Text{strings.FromBytes(s.stmtBytes(cColumnText(s.raw, at), at))}
+	}
+	if kind == int32(4) {
+		return Blob{s.stmtBytes(cColumnBlob(s.raw, at), at)}
+	}
+	Null
+}
+
+// stmtBytes copies the n bytes of column at (sqlite3_column_bytes, read
+// after the pointer as SQLite asks) from p; a NULL p is no bytes.
+func stmtBytes(s Stmt, p Option[cBytes], at int32) []byte needs c.Foreign {
+	let n = int(cColumnBytes(s.raw, at))
+	let mut out = []byte{byte(0)}.Repeat(n)
+	match p {
+	case Some as q:
+		if n > 0 {
+			cCopy(q.Value, &out)
+		}
+	case None:
+	}
+	out
+}
