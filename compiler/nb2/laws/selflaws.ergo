@@ -1497,19 +1497,10 @@ func lowerMemberProgram(trimmed load.Program, rows []nativert.Row, mb memberBind
 		}
 	}
 
-	let lowered = try fromcheck.LowerAllPending(&pb)
-	let snap = try fromcheck.SnapshotWithInits(&pb)
-	let mut funcs = snap.Funcs
-	for fi in 0..funcs.Len() {
-		match lowered.Get(fi) {
-		case option.Some as cf:
-			funcs[fi] = cf.Value
-		case option.None:
-		}
-	}
+	let mut asm = try fromcheck.Assemble(&pb)
 	match ctorFnOpt {
 	case option.Some as cfn:
-		let why = selflawsCtorWhy(snap.Types, cfn.Value, selfTy, mb)
+		let why = selflawsCtorWhy(asm.Table(), cfn.Value, selfTy, mb)
 		if why != "" {
 			fail fromcheck.Refused{Why: why}
 		}
@@ -1525,43 +1516,41 @@ func lowerMemberProgram(trimmed load.Program, rows []nativert.Row, mb memberBind
 		true
 	}
 	if mb.bareSelf && drawn {
-		let why = selflawsSealedWhy(trimmed, trimByPath, snap.Types, selfTy, mb)
+		let why = selflawsSealedWhy(trimmed, trimByPath, asm.Table(), selfTy, mb)
 		if why != "" {
 			fail fromcheck.Refused{Why: why}
 		}
 	}
-	let mut tab = snap.Types
+	let mut tab = asm.Table()
 	let mut entryIdx = -1
+	let mut entryF = entryFn
 	match ctorFnOpt {
 	case option.Some as cfn:
-		let ctorIdx = funcs.Len()
-		funcs = funcs.Append(cfn.Value)
-		let lawIdx = funcs.Len()
-		funcs = funcs.Append(entryFn)
+		let ctorIdx = asm.Append(cfn.Value)
+		let lawIdx = asm.Append(entryFn)
 		// The release follows the law in the wrapper; closeIdx is -1 when
 		// the provider declares no Close.
 		let mut closeIdx = -1
 		match closeFnOpt {
 		case option.Some as cl:
-			closeIdx = funcs.Len()
-			funcs = funcs.Append(cl.Value)
+			closeIdx = asm.Append(cl.Value)
 		case option.None:
 		}
-		let wrapFn = wrapBareCtorLaw(&tab, ctorIdx, cfn.Value, lawIdx, entryFn, selfTy, closeIdx)
-		entryIdx = funcs.Len()
-		funcs = funcs.Append(wrapFn)
+		entryF = wrapBareCtorLaw(&tab, ctorIdx, cfn.Value, lawIdx, entryFn, selfTy, closeIdx)
+		entryIdx = asm.Append(entryF)
 	case option.None:
-		entryIdx = funcs.Len()
-		funcs = funcs.Append(entryFn)
+		entryIdx = asm.Append(entryFn)
 	}
 	if anyBuilt {
-		let fnBase = funcs.Len()
-		funcs = funcs.Concat(builds.fns)
-		let built = selflawsWrapBuilt(&tab, builds, outerBuilds, fnBase, entryIdx, funcs[entryIdx])
-		entryIdx = funcs.Len()
-		funcs = funcs.Append(built)
+		let fnBase = asm.Len()
+		for bf in builds.fns {
+			let _ = asm.Append(bf)
+		}
+		let built = selflawsWrapBuilt(&tab, builds, outerBuilds, fnBase, entryIdx, entryF)
+		entryIdx = asm.Append(built)
 	}
-	mir.Program{..snap, Types: tab, Funcs: funcs, Entry: entryIdx}
+	asm.SetTable(tab)
+	asm.Finish(entryIdx)
 }
 
 // selflawsBuild is how a case builds one input of a member law's program.
@@ -2854,19 +2843,9 @@ func selflawsContextProgram(trimmed load.Program, rows []nativert.Row, mb member
 	fromcheck.SetRows(&pb, rows)
 	let lawFn = try fromcheck.Func(&pb, lawPkg, mb.lawFnIdx, []int{})
 	let entryFn = try fromcheck.ContextLawFunc(&pb, runPkg, mb.underCtx, lawPkg, mb.lawFnIdx, lawFn.Fails)
-	let lowered = try fromcheck.LowerAllPending(&pb)
-	let snap = try fromcheck.SnapshotWithInits(&pb)
-	let mut funcs = snap.Funcs
-	for fi in 0..funcs.Len() {
-		match lowered.Get(fi) {
-		case option.Some as cf:
-			funcs[fi] = cf.Value
-		case option.None:
-		}
-	}
-	let entryIdx = funcs.Len()
-	funcs = funcs.Append(entryFn)
-	mir.Program{..snap, Funcs: funcs, Entry: entryIdx}
+	let mut asm = try fromcheck.Assemble(&pb)
+	let entryIdx = asm.Append(entryFn)
+	asm.Finish(entryIdx)
 }
 
 // MemberLawRunsUnderTheNamedContextThatBuildsItsProvider: a provider no
@@ -2921,4 +2900,72 @@ law MemberLawRunsUnderTheNamedContextThatBuildsItsProvider() {
 		}
 	}
 	held && caught && drawn == 2
+}
+
+// MemberAndContextLawProgramsRunExitsAtReturn: a member law's program
+// (lowerMemberProgram) and a context law's (selflawsContextProgram) run an
+// exit action (scope.OnExit) of a provider's operation at that operation's
+// return, as Go's defer does: Bump reads the count and its exit adds one
+// after it, so a second Bump reads 1. Both programs are finished by
+// fromcheck's Finish; a program handed out with no exit frames keeps
+// every exit to the case's end (the second Bump reads 0), the member-law
+// deadlock of a second sync.With on nettest's Pipe.
+//
+// Kills 'fromcheck-assembly-finish-leaves-exits-unbracketed' on the two
+// routes the law runner takes (Finish with no exit frames: both runs are
+// refuted).
+law MemberAndContextLawProgramsRunExitsAtReturn() {
+	let mem = fstest.NewMemory()
+	if !MountFixtureStd(mem) {
+		return false
+	}
+	let externs = mem.ReadFile("/std/native.externs") catch {
+	case fs.NotFound | fs.Denied | fs.Failed:
+		return false
+	}
+	let rows = "github.com/cevr/ergo/runtime/v1.Ref\tt\tcell\n" +
+		"github.com/cevr/ergo/runtime/v1.NewRef\tc\tergo_ref_new\tdesc,T\th\n" +
+		"github.com/cevr/ergo/runtime/v1.Ref.Get\tc\tergo_ref_get\th\tT\n" +
+		"github.com/cevr/ergo/runtime/v1.Ref.Set\tc\tergo_ref_set\th,T\t\n"
+	let syncSrc = "extern go github.com/cevr/ergo/runtime/v1.Ref type Ref[T] {\n\truntimeOnly(),\n\tGet() T,\n\tSet(v T),\n}\n\nextern go github.com/cevr/ergo/runtime/v1.NewRef func NewRef[T](v T) Ref[T]\n"
+	let scopeSrc = "extern go github.com/cevr/ergo/runtime/v1.OnExit func OnExit[R](body func() needs R) needs R\n"
+	let src = "import scope\nimport sync\n\ntype Counter {\n\tBump() int,\n\n\tlaw ExitsRunAtReturn() { Bump() == 0 && Bump() == 1 },\n}\n\ntype Box { n sync.Ref[int] } implements Counter\n\nfunc NewBox() Box { Box{n: sync.NewRef(0)} }\n\nfunc Bump(b Box) int {\n\tscope.OnExit() { b.n.Set(b.n.Get() + 1) }\n\tb.n.Get()\n}\n\nlet onBox = context { Counter: NewBox() }\n"
+	for dir in []string{"/std/sync", "/std/scope", "/std/exitm"} {
+		mem.MkdirAll(dir) catch {
+		case fs.Denied | fs.Failed:
+			return false
+		}
+	}
+	let paths = []string{"/std/native.externs", "/std/sync/sync.ergo", "/std/scope/scope.ergo", "/std/exitm/exitm.ergo"}
+	let bodies = []string{externs + rows, syncSrc, scopeSrc, src}
+	for i, path in paths {
+		mem.WriteFile(path, bodies[i]) catch {
+		case fs.NotFound | fs.Denied | fs.Failed:
+			return false
+		}
+	}
+	let loaded = with context { fs.Files: mem, modcheck.Expander: modcheck.NoDerives } {
+		LoadPackages("/std", "/std", []string{"./exitm"}) catch {
+		case LoadError:
+			return false
+		}
+	}
+	let sum = RunLoadedInterp(loaded, Options{..DefaultOptions(""), RunNative: false})
+	let mut member = false
+	let mut under = false
+	for r in sum.Results {
+		if !strings.HasPrefix(r.Label, "law exitm.Counter.ExitsRunAtReturn") && !strings.HasPrefix(r.Label, "law Counter.ExitsRunAtReturn") {
+			continue
+		}
+		if r.InterpStatus != VHolds || r.CasesRun == 0 {
+			return false
+		}
+		if strings.HasSuffix(r.Label, " for Box") {
+			member = true
+		}
+		if strings.HasSuffix(r.Label, " under onBox") {
+			under = true
+		}
+	}
+	member && under
 }
