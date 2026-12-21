@@ -92,6 +92,11 @@ char* kp_session_restore(kp_session* s, const char* bindings_json);
 // Each cut it hears stands until a kp_cell_cut of that cell answers it. It
 // takes no session: what it heard is the process's.
 void kp_interrupt(const char* cell);
+// kp_process_session is the session kp_process_set last stored (NULL
+// before the first), for a host that keeps no state of its own; storing one
+// frees nothing, so the caller frees the session it replaces.
+kp_session* kp_process_session(void);
+void kp_process_set(kp_session* s);
 
 #ifdef __cplusplus
 }

@@ -61,6 +61,14 @@ extern c luau.kp_session_restore func abiSessionRestore(s abiSession, bindingsJS
 // ergo:wait none (vouched: sets the flag the VM's interrupt reads, from any thread)
 extern c luau.kp_interrupt func abiInterrupt(cell c.CString) fails c.InteriorNul needs c.Foreign
 
+// kp_session* kp_process_session(void);
+// ergo:wait none (vouched: reads one word)
+extern c luau.kp_process_session func abiProcessSession() Option[abiSession] needs c.Foreign
+
+// void kp_process_set(kp_session* s);
+// ergo:wait none (vouched: stores one word)
+extern c luau.kp_process_set func abiProcessSet(s Option[abiSession]) needs c.Foreign
+
 // void kp_free(char* p);
 // ergo:wait none (vouched: frees memory)
 extern c luau.kp_free func abiFree(p abiAnswer) needs c.Foreign

@@ -9,14 +9,14 @@ import json
 import option
 import strconv
 import strings
-import sync
 
-// Luau is the process's one Luau VM: its session, none before Open and
-// after Close.
-type Luau { session sync.Ref[Option[abiSession]] } implements worker.VM
+// Luau is the process's one Luau VM. Its session lives in the C library
+// (kp_process_session), as the process's one VM does, so a Luau value holds
+// nothing: every value, New's or a law's drawn one, is the same VM.
+type Luau {} implements worker.VM
 
 // New is the process's Luau VM; Open makes its session.
-func New() Luau { Luau{sync.NewRef[Option[abiSession]](None)} }
+func New() Luau { Luau }
 
 // luauvmNoSession is the stop of a cell call with no session (before Open,
 // or a text C cannot read, one with a NUL).
@@ -31,11 +31,11 @@ func Open(l Luau, session string, clock int64, seed int64, heapBytes int64) need
 	case c.InteriorNul:
 		None
 	}
-	l.session.Set(s)
+	abiProcessSet(s)
 }
 
-func Start(l Luau, cell string, code string, given worker.Given) worker.Stop needs c.Foreign {
-	match l.session.Get() {
+func Start(_ Luau, cell string, code string, given worker.Given) worker.Stop needs c.Foreign {
+	match abiProcessSession() {
 	case Some as s:
 		let answer = abiCellStart(s.Value, c.CString(cell), code, c.CString(GivenText(given))) catch {
 		case c.InteriorNul:
@@ -75,8 +75,8 @@ func GivenText(given worker.Given) string {
 	"{\"computeMs\":" + strconv.Itoa(given.ComputeMs) + ",\"outputChars\":" + strconv.Itoa(given.OutputChars) + ",\"tools\":[" + strings.Join(tools, ",") + "],\"withheld\":[" + strings.Join(withheld, ",") + "],\"clock\":" + strconv.FormatInt(given.Clock, 10) + cut + "}"
 }
 
-func Settle(l Luau, n int, ok bool, value json.Value) needs c.Foreign {
-	match l.session.Get() {
+func Settle(_ Luau, n int, ok bool, value json.Value) needs c.Foreign {
+	match abiProcessSession() {
 	case Some as s:
 		let flag = if ok { int32(1) } else { int32(0) }
 		abiCellSettle(s.Value, int64(n), flag, c.CString(worker.Raw(value))) catch {
@@ -86,8 +86,8 @@ func Settle(l Luau, n int, ok bool, value json.Value) needs c.Foreign {
 	}
 }
 
-func SettleHeld(l Luau, n int, handle string, tool string, message string) needs c.Foreign {
-	match l.session.Get() {
+func SettleHeld(_ Luau, n int, handle string, tool string, message string) needs c.Foreign {
+	match abiProcessSession() {
 	case Some as s:
 		abiCellSettleHeld(s.Value, int64(n), c.CString(handle), c.CString(tool), c.CString(message)) catch {
 		case c.InteriorNul:
@@ -96,8 +96,8 @@ func SettleHeld(l Luau, n int, handle string, tool string, message string) needs
 	}
 }
 
-func Resume(l Luau, cell string) worker.Stop needs c.Foreign {
-	match l.session.Get() {
+func Resume(_ Luau, cell string) worker.Stop needs c.Foreign {
+	match abiProcessSession() {
 	case Some as s:
 		let answer = abiCellResume(s.Value, c.CString(cell)) catch {
 		case c.InteriorNul:
@@ -111,8 +111,8 @@ func Resume(l Luau, cell string) worker.Stop needs c.Foreign {
 
 // Cut drops the cell and returns its maps in flight, as the ABI's cut
 // answer writes them: each record's text, none when it reads no list.
-func Cut(l Luau, cell string) []json.Raw needs c.Foreign {
-	let body = match l.session.Get() {
+func Cut(_ Luau, cell string) []json.Raw needs c.Foreign {
+	let body = match abiProcessSession() {
 	case Some as s:
 		let answer = abiCellCut(s.Value, c.CString(cell)) catch {
 		case c.InteriorNul:
@@ -142,17 +142,17 @@ func Interrupt(_ Luau, cell string) needs c.Foreign {
 type cutText { Maps []json.Raw }
 
 // Close frees the VM.
-func Close(l Luau) needs c.Foreign {
-	match l.session.Get() {
+func Close(_ Luau) needs c.Foreign {
+	match abiProcessSession() {
 	case Some as s:
 		abiSessionFree(s.Value)
 	case None:
 	}
-	l.session.Set(None)
+	abiProcessSet(None)
 }
 
-func Snapshot(l Luau, delta bool) worker.Snapshot needs c.Foreign {
-	match l.session.Get() {
+func Snapshot(_ Luau, delta bool) worker.Snapshot needs c.Foreign {
+	match abiProcessSession() {
 	case Some as s:
 		let flag = if delta { int32(1) } else { int32(0) }
 		ReadSnapshot(abiText(abiSessionSnapshot(s.Value, flag), luauvmNoSnapshot()))
@@ -167,8 +167,8 @@ func luauvmNoSnapshot() string { "{\"bindings\":[],\"omitted\":[],\"same\":[]}" 
 
 func luauvmNoRestore() string { "{\"names\":[]}" }
 
-func Restore(l Luau, bindings []worker.Binding) []string needs c.Foreign {
-	let body = match l.session.Get() {
+func Restore(_ Luau, bindings []worker.Binding) []string needs c.Foreign {
+	let body = match abiProcessSession() {
 	case Some as s:
 		let answer = abiSessionRestore(s.Value, c.CString(restoreBindingsText(bindings))) catch {
 		case c.InteriorNul:

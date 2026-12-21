@@ -5235,3 +5235,16 @@ void kp_interrupt(const char* cell) {
 
 } // extern "C"
 
+
+// The process's one session, for a host that keeps no state of its own (the
+// kernel worker's Ergo provider, modules/atlas/kernel/luauvm, is a value of
+// no fields, so a law's drawn provider is as good as the one New makes).
+static std::atomic<kp_session*> kp_process_slot{nullptr};
+
+extern "C" {
+
+kp_session* kp_process_session(void) { return kp_process_slot.load(std::memory_order_acquire); }
+
+void kp_process_set(kp_session* s) { kp_process_slot.store(s, std::memory_order_release); }
+
+} // extern "C"
