@@ -117,33 +117,45 @@ func engineSame(a Value, b Value) bool {
 	match a {
 	case Null:
 		match b {
-		case Null: true
-		case _: false
+		case Null:
+			true
+		case _:
+			false
 		}
 	case Int as x:
 		match b {
-		case Int as y: x.N == y.N
-		case _: false
+		case Int as y:
+			x.N == y.N
+		case _:
+			false
 		}
 	case Float as x:
 		match b {
-		case Float as y: math.Float64bits(x.F) == math.Float64bits(y.F)
-		case _: false
+		case Float as y:
+			math.Float64bits(x.F) == math.Float64bits(y.F)
+		case _:
+			false
 		}
 	case Bool as x:
 		match b {
-		case Bool as y: x.B == y.B
-		case _: false
+		case Bool as y:
+			x.B == y.B
+		case _:
+			false
 		}
 	case Text as x:
 		match b {
-		case Text as y: x.S == y.S
-		case _: false
+		case Text as y:
+			x.S == y.S
+		case _:
+			false
 		}
 	case Blob as x:
 		match b {
-		case Blob as y: Text(x.B) == Text(y.B)
-		case _: false
+		case Blob as y:
+			Text(x.B) == Text(y.B)
+		case _:
+			false
 		}
 	}
 }
