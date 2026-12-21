@@ -589,8 +589,23 @@ func resultMatchesNamed(s store.Store, t dense.ID[store.TKey], typeName string) 
 	store.KindOfType(s, u) == store.KNamed && store.TypeNameText(s, store.ArgOf(s, u)) == typeName
 }
 
+// selflawsCtorName is the name of the constructor of the type typeName as
+// the Go route names it (syntax.ConstructorName,
+// internal/stage0/syntax/refine.go:92): NewP for P, newP for p (std
+// profile's newTally builds its tally, gen's newSource its source).
+func selflawsCtorName(typeName string) string {
+	if typeName.Len() == 0 {
+		return "New"
+	}
+	let first = typeName[0:1]
+	if strings.ToUpper(first) == first && strings.ToLower(first) != first {
+		return "New" + typeName
+	}
+	"new" + strings.ToUpper(first) + typeName[1:typeName.Len()]
+}
+
 func findProviderCtor(loaded Loaded, byPath Map[string, int], refs Map[string, RefinedType], d load.Typed, pkgPath string, typeName string) option.Option[providerCtor] {
-	let ctorName = "New" + typeName
+	let ctorName = selflawsCtorName(typeName)
 	for i, f in d.K.Fns {
 		if !expr.IsOwn(f) || f.SelfArity > 0 {
 			continue
@@ -1829,7 +1844,13 @@ func selflawsWrapBuilt(tab mut mir.Table, b selflawsBuilds, outer []int, fnBase 
 // constructor around it by sync.NewRef of a drawn value. So a law over Self
 // and a law with no Self parameter hold where a constructor starts the Ref
 // at k, and fail where the Ref is drawn, the Go route's verdicts; no law
-// is refused for holding a handle.
+// is refused for holding a handle, D0's law with no Self parameter
+// included: a field of an operation type with a builder is no "no
+// generator" (selflawsNoGenerator), and l1, a provider of a lower-case
+// name, is built by newL1, the constructor the Go route names
+// (selflawsCtorName). Kills mutants
+// 'nb2-laws-field-with-a-builder-has-no-generator' and
+// 'nb2-laws-lower-case-provider-constructor-unnamed'.
 law AProviderThatHoldsARefIsBuiltAsTheGoRouteBuildsIt(k int where 0 <= k && k <= 3) {
 	let mem = fstest.NewMemory()
 	if !MountFixtureStd(mem) {
@@ -1850,11 +1871,12 @@ law AProviderThatHoldsARefIsBuiltAsTheGoRouteBuildsIt(k int where 0 <= k && k <=
 	// operation types of refd (a law over Self makes its type a
 	// constraint), the providers in refm.
 	let mut ops = ""
-	for p in []string{"D1", "D0", "N11", "N10", "N01", "N00"} {
+	for p in []string{"D1", "D0", "N11", "N10", "N01", "N00", "l1"} {
 		ops = ops + "type Counter\(p) {\n\tValue\(p)() int,\n\n\tlaw StartsAt(c Self) { c.Value\(p)() == \(k) },\n}\n\ntype Bare\(p) {\n\tRead\(p)() int,\n\n\tlaw BareStartsAt() { Read\(p)() == \(k) },\n}\n\n"
 	}
 	let mut src = "import refd\nimport sync\n\n"
 	src = src + "type D1 { n sync.Ref[int] } implements refd.CounterD1, refd.BareD1\n\nfunc NewD1() D1 { D1{n: sync.NewRef(\(k))} }\n\nfunc ValueD1(d D1) int { d.n.Get() }\n\nfunc ReadD1(d D1) int { d.n.Get() }\n\n"
+	src = src + "type l1 { n sync.Ref[int] } implements refd.Counterl1, refd.Barel1\n\nfunc newL1() l1 { l1{n: sync.NewRef(\(k))} }\n\nfunc Valuel1(d l1) int { d.n.Get() }\n\nfunc Readl1(d l1) int { d.n.Get() }\n\n"
 	src = src + "type D0 { n sync.Ref[int] } implements refd.CounterD0, refd.BareD0\n\nfunc ValueD0(d D0) int { d.n.Get() }\n\nfunc ReadD0(d D0) int { d.n.Get() }\n\n"
 	for shape in []string{"11", "10", "01", "00"} {
 		src = src + "type Cell\(shape) { n sync.Ref[int] }\n\ntype N\(shape) { c Cell\(shape) } implements refd.CounterN\(shape), refd.BareN\(shape)\n\nfunc ValueN\(shape)(x N\(shape)) int { x.c.n.Get() }\n\nfunc ReadN\(shape)(x N\(shape)) int { x.c.n.Get() }\n\n"
@@ -1888,15 +1910,9 @@ law AProviderThatHoldsARefIsBuiltAsTheGoRouteBuildsIt(k int where 0 <= k && k <=
 	let sum = RunLoadedInterp(loaded, Options{..DefaultOptions(""), RunNative: false})
 	let mut seen = 0
 	for r in sum.Results {
-		for p in []string{"D1", "D0", "N11", "N10", "N01", "N00"} {
+		for p in []string{"D1", "D0", "N11", "N10", "N01", "N00", "l1"} {
 			for l in []string{"Counter\(p).StartsAt", "Bare\(p).BareStartsAt"} {
 				if r.Label != "law refd.\(l) for \(p)" {
-					continue
-				}
-				// D0's law with no Self parameter is refused before it is
-				// lowered (selflawsNoGenerator reads sync.Ref as an operation
-				// type with no generator): another cause, left out here.
-				if p == "D0" && l == "BareD0.BareStartsAt" {
 					continue
 				}
 				seen = seen + 1
@@ -1910,7 +1926,7 @@ law AProviderThatHoldsARefIsBuiltAsTheGoRouteBuildsIt(k int where 0 <= k && k <=
 			}
 		}
 	}
-	seen == 11
+	seen == 14
 }
 
 // MemberAndContextLawsVerifyALayoutSharedBody: a member law "for Box",
@@ -2580,7 +2596,7 @@ func selflawsUnderContexts(loaded Loaded, byPath Map[string, int], refs mut Map[
 			if carried {
 				continue
 			}
-			let kept = if unread != "" { memberBinding{..mb.Value, unrun: unread} } else { selflawsNoGenerator(d, mb.Value) }
+			let kept = if unread != "" { memberBinding{..mb.Value, unrun: unread} } else { selflawsNoGenerator(loaded, byPath, d, mb.Value) }
 			out = out.Append(candidate{..c, member: option.Some{Value: kept}})
 		case option.None:
 			out = out.Append(c)
@@ -2738,10 +2754,14 @@ func selflawsContextCandidate(loaded Loaded, byPath Map[string, int], refs mut M
 }
 
 // selflawsNoGenerator is mb with the Go route's reason when its provider
-// is drawn from its fields and a field is an operation type, which no
-// case draws (the Go route's ungeneratableFrom: "its values have no
-// generator: T is an operation type").
-func selflawsNoGenerator(d load.Typed, mb memberBinding) memberBinding {
+// is drawn from its fields and a field is an operation type with no
+// builder (selflawsFieldUnbuilt), which no case draws (the Go route's
+// ungeneratableFrom, internal/stage0/check/tests.go:395: an operation type
+// is built by its builder, and "its values have no generator" only where
+// builderOf finds none). A field of an operation type with a builder, a
+// sync.Ref built by sync.NewRef among them, is built as the Go route
+// builds it (selflawsPlanBuild).
+func selflawsNoGenerator(loaded Loaded, byPath Map[string, int], d load.Typed, mb memberBinding) memberBinding {
 	if !mb.bareSelf || mb.unrun != "" || mb.underCtx != "" {
 		return mb
 	}
@@ -2757,12 +2777,48 @@ func selflawsNoGenerator(d load.Typed, mb memberBinding) memberBinding {
 			continue
 		}
 		for fl in r.Fields {
-			if types.RoleAt(d.S, d.K.Roles, d.K.Ifaces, fl.T) != option.None {
+			if selflawsFieldUnbuilt(loaded, byPath, d, fl.T) {
 				return memberBinding{..mb, unrun: "its values have no generator: the type of \(mb.providerDecl).\(fl.Name) is an operation type"}
 			}
 		}
 	}
 	mb
+}
+
+// selflawsFieldUnbuilt is whether a field of type t is an operation type
+// with no builder: read in the files of the package that declares it, by
+// the rule a constructor's parameter is read by
+// (testexec.OperationHasNoBuilder). An operation type of a package this
+// program does not hold keeps the refusal.
+func selflawsFieldUnbuilt(loaded Loaded, byPath Map[string, int], d load.Typed, t dense.ID[store.TKey]) bool {
+	let mut u = t
+	for store.KindOfType(d.S, u) == store.KOwn || store.KindOfType(d.S, u) == store.KEntry || store.KindOfType(d.S, u) == store.KPointer {
+		u = store.OperandsOf(d.S, u)[0]
+	}
+	let role = match types.RoleAt(d.S, d.K.Roles, d.K.Ifaces, u) {
+	case option.Some as r:
+		r.Value
+	case option.None:
+		return false
+	}
+	let at = match types.Nominal(d.S, u) {
+	case option.Some as o:
+		o.Value
+	case option.None:
+		return true
+	}
+	if at.Import == uint32(0) {
+		return testexec.OperationHasNoBuilder(d.K.Parsed, role.Name)
+	}
+	if int(at.Import) > d.K.Ifaces.Len() {
+		return true
+	}
+	match byPath.Get(d.K.Ifaces[int(at.Import)-1].Path) {
+	case option.Some as idx:
+		testexec.OperationHasNoBuilder(load.TypeAt(loaded.Program, idx.Value).K.Parsed, role.Name)
+	case option.None:
+		true
+	}
 }
 
 // selflawsCtxEntries is every entry of the package's named contexts that
