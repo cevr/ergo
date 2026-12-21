@@ -377,7 +377,7 @@ func reportLaw(w mut walker, s store.Store, k expr.Pkg, f expr.Fn) []diag.Diag {
 // clauseNeeds is what the header of a law says of the harness its body
 // runs under: the diagnostics of its needs clause; the type name and the
 // harness H of the one capability it names when the clause is of the one
-// admitted shape (runtime.md, Harnesses 2), whose charges the body may
+// admitted shape (runtime.md, Tests: harnesses 2), whose charges the body may
 // make, else ""; and bare, whether the law is top-level, of no parameter
 // and no needs clause, so a charge of a harnessed capability says the fix.
 type clauseNeeds { diags []diag.Diag, name string, harness string, bare bool }
@@ -436,7 +436,7 @@ func clauseLawNeeds(s store.Store, k expr.Pkg, f expr.Fn) clauseNeeds {
 	}
 	let (dname, h) = clauseHarnessNamed(k, caps[0])
 	if h == "" {
-		return refuse("law \(name) needs \(caps[0]), which declares no test harness: a law's needs clause names one capability that declares one (runtime.md, Harnesses 2)")
+		return refuse("law \(name) needs \(caps[0]), which declares no test harness: a law's needs clause names one capability that declares one (runtime.md, Tests: harnesses 2)")
 	}
 	clauseNeeds{..none, diags: clauseNotRunYet(word, name, caps[0], h), name: dname, harness: h}
 }
@@ -498,7 +498,7 @@ law ALawsNeedsNamesOneHarness(m int where 0 <= m && m < 120) {
 	} else if nk == 3 {
 		"a law runs under one harness: law L needs GoodCap and Plain; name the one capability that declares it"
 	} else if nk == 2 {
-		"law L needs Plain, which declares no test harness: a law's needs clause names one capability that declares one (runtime.md, Harnesses 2)"
+		"law L needs Plain, which declares no test harness: a law's needs clause names one capability that declares one (runtime.md, Tests: harnesses 2)"
 	} else {
 		"law L takes the harness goodRun of GoodCap, and a law that takes a harness is not run yet: write it as test L { …; assert … } until it is"
 	}
