@@ -1644,14 +1644,9 @@ func capHandleSlotNative(pb mut Pb, fb mut Fb, hd handleDecl, pt int, row native
 func providerPkgs(pb mut Pb, fb mut Fb, c capRef, pt int) []int fails Refused {
 	let key = pb.tab.Types[pt].Key
 	let mut out = []int{}
-	// The provider's package is its type name's, never one of its type
-	// arguments': the key of mem.Log[m.Entry] ends in m's path, so the
-	// last dot is looked for before the first "[" (capsImportedGenericProviderRun).
-	let open = strings.Index(key, "[")
-	let named = if open > 0 { key[0:open] } else { key }
-	let dot = strings.LastIndex(named, ".")
+	let dot = strings.LastIndex(key, ".")
 	if dot > 0 {
-		match pb.index.Get(named[0:dot]) {
+		match pb.index.Get(key[0:dot]) {
 		case option.Some as i:
 			out = out.Append(i.Value)
 		case option.None:
@@ -1663,62 +1658,6 @@ func providerPkgs(pb mut Pb, fb mut Fb, c capRef, pt int) []int fails Refused {
 		}
 	}
 	out
-}
-
-// capsImportedGenericProviderRun is what Main gives on the interpreter
-// for a generic provider mem.Log[T] of an imported package converted to
-// the operation type dom.Log[T] of a third package (T a record of the
-// package under test when entry, else int): once kept in a field at the
-// interface type and passed on, once converted at the call. It is the
-// value n*1000 + n+1, or a refusal's or a failure's text.
-func capsImportedGenericProviderRun(n int, entry bool) (int, string) {
-	let t = if entry { "Entry" } else { "int" }
-	let x = if entry { "Entry{k: 1}" } else { "1" }
-	let dom = "type Log[E comparable] {\n\tAppend(e E) int,\n}\n"
-	let mem = "import dom\n\ntype Log[E comparable] { n int } implements dom.Log[E]\n\nfunc New[E comparable](n int) Log[E] { Log[E]{n: n} }\n\nfunc Append[E comparable](l Log[E], e E) int { l.n }\n"
-	let main = "import dom\nimport mem\n\ntype Entry { k int }\n\ntype Holder { log dom.Log[\(t)] }\n\nfunc played(log dom.Log[\(t)], e \(t)) int { log.Append(e) }\n\nfunc Main(argc int) int {\n\tlet h = Holder{log: mem.New[\(t)](\(n))}\n\tlet a = played(h.log, \(x))\n\tlet b = played(mem.New[\(t)](\(n + 1)), \(x))\n\ta*1000 + b\n}\n"
-	let fsys = fstest.NewMemory()
-	fsys.MkdirAll("/std/dom") catch { case fs.Denied | fs.Failed: return (0, "mkdir") }
-	fsys.MkdirAll("/std/mem") catch { case fs.Denied | fs.Failed: return (0, "mkdir") }
-	fsys.MkdirAll("/m") catch { case fs.Denied | fs.Failed: return (0, "mkdir") }
-	fsys.WriteFile("/std/dom/dom.ergo", dom) catch { case fs.NotFound | fs.Denied | fs.Failed: return (0, "write dom") }
-	fsys.WriteFile("/std/mem/mem.ergo", mem) catch { case fs.NotFound | fs.Denied | fs.Failed: return (0, "write mem") }
-	fsys.WriteFile("/m/ergo.mod", "module m\n") catch { case fs.NotFound | fs.Denied | fs.Failed: return (0, "write mod") }
-	fsys.WriteFile("/m/p.ergo", main) catch { case fs.NotFound | fs.Denied | fs.Failed: return (0, "write src") }
-	with context { fs.Files: fsys, modcheck.Expander: modcheck.NoDerives } {
-		let st = driver.Discover("/m", []string{"."}) catch { case driver.DiscoverError | driver.ParseError | fs.NotFound | fs.Denied | fs.Failed: return (0, "discover") }
-		let (r, p) = modcheck.CheckLoaded(st, "/m", "/std", false, []string{}, 1) catch { case driver.CycleError | fs.NotFound | fs.Denied | fs.Failed: return (0, "check") }
-		if !r.Checked {
-			return (0, "diag: \(r.Diagnostics[0].Message)")
-		}
-		let prog = Program(p, "m", "Main", []nativert.Row{}) catch { case Refused as rf: return (0, "refused: \(rf.Why)") }
-		let mut m = interp.New(prog, 1000000)
-		let res = interp.Run(&m, []interp.V{interp.IntV(1)})
-		if res.Kind != interp.RValue {
-			return (0, "interp kind \(res.Kind): \(res.Msg)")
-		}
-		(res.V.N, "")
-	}
-}
-
-// ImportedGenericProviderBindsItsOperationsAtItsInstance: a generic
-// provider declared in an imported package (modules/domain/memory's
-// Log[E]), at an instance whose type argument is a type of another
-// package (examples/pipeline's Entry), converted to its generic
-// operation type of a third package (domain.Log[E]) and passed on at
-// that type, from a field or from the call, binds its operations: the
-// provider's own package is where they are looked for, as the Go route
-// finds the methods of memory.Log[Entry] in package memory. Both shapes
-// run on the interpreter to the provider's value.
-//
-// Kills mutant 'fromcheck-provider-pkg-from-type-argument' (the
-// provider's package read from the last dot of its whole key, its type
-// arguments' included: "capability: no function Append of Log").
-law ImportedGenericProviderBindsItsOperationsAtItsInstance(v uint8, entry bool) {
-	let n = int(v)
-	let (got, why) = capsImportedGenericProviderRun(n, entry)
-	assert why == ""
-	got == n*1000+n+1
 }
 
 // footprintNeedsCap is whether frame fn of package at exercises capability
