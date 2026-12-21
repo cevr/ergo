@@ -69,11 +69,37 @@ func testfolderGate(folder string, op string, args []V, at string, cwd string) t
 		let path = args[a.at].S
 		let (p, ok) = confineHost(folder, path, a.last, cwd)
 		if !ok {
-			return testfolderAnswered{Answer: fsFailedHost(op, at, 13)}
+			let up = testfolderAncestor(folder, op, path, cwd)
+			if up == "" {
+				return testfolderAnswered{Answer: fsFailedHost(op, at, 13)}
+			}
+			out[a.at] = V{..args[a.at], S: up}
+			continue
 		}
 		out[a.at] = V{..args[a.at], S: p}
 	}
 	testfolderPaths{Args: out}
+}
+
+// testfolderAncestor is the folder that holds the test folder folder which
+// path names (cleaned and made absolute as confineHost makes it) when op
+// is ergo_fs_stat, or "" for any other path or operation. The Go route
+// performs a bare stat of the work directory's parents (std fs's
+// fromWorkDir and testStdAbove climb by "..", stat by stat, to the file
+// system's root): the gate lets that one read-only operation through on
+// the folders above the case's, which tell nothing below them but the
+// folder the case already stands in; every other operation on them, and
+// a stat of anything else out of the folder, is Confine's Denied.
+func testfolderAncestor(folder string, op string, path string, cwd string) string {
+	if op != "ergo_fs_stat" || path == "" {
+		return ""
+	}
+	let r = absUnder(cwd, folder)
+	let q = absUnder(r, path)
+	if q != r && (q == "/" || strings.HasPrefix(r, q+"/")) {
+		return q
+	}
+	""
 }
 
 // testfolderHolds is whether path lies in the test folder folder (any
@@ -244,9 +270,10 @@ type testfolderProbe {
 	// runtime/v1's Confine resolves it to (FSConfineLast for lstat and
 	// symlink) when Confine keeps it in the folder, and is Denied only
 	// when Confine refuses it (testfolderWant, the reference model). The
-	// one exception is a path Confine keeps in the folder only through a
-	// link to a missing name (gone/x), which the gate refuses by name and
-	// never answers Denied.
+	// one exception is the stat of a folder that holds the test folder
+	// (".."), performed on that folder (testfolderAncestor), and a path
+	// Confine keeps in the folder only through a link to a missing name
+	// (gone/x), which the gate refuses by name and never answers Denied.
 	law GateAnswersAsConfine(draws []uint8) {
 		let n = if draws.Len() > 16 { 16 } else { draws.Len() }
 		assert testfolderProbe.Verdicts(draws[0:n]) == testfolderWant(draws[0:n])
@@ -335,6 +362,8 @@ func testfolderWant(draws []uint8) []string {
 			"refused"
 		case 8:
 			if last { "in" } else { "d" }
+		case 9:
+			if op == 0 { "up" } else { "denied" }
 		case _:
 			"denied"
 		})
