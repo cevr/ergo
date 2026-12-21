@@ -139,12 +139,19 @@ type LawDecl struct {
 	// NeedsPos, OverPos and PinPos are the positions of the law's needs,
 	// over and pin clauses (grammar.md, LawDecl), 0 for none (a clause
 	// never starts a file, and a law the parser derives has none); PinEnd
-	// is the end of the pin clause. The Go route reads no clause's
-	// contents: its checker refuses each (S108).
+	// is the end of the pin clause. A top-level law's pin and over are
+	// checked and run (types.md, Laws 16 and 17); a member law's, and the
+	// needs clause, are refused (S108).
 	NeedsPos Pos
 	OverPos  Pos
 	PinPos   Pos
 	PinEnd   Pos
+	// Pins are the pin clause's cases, each a tuple of the law's
+	// arguments, in order; Table and Source are the over clause's table
+	// name and source string, nil without one (compiler/syntax LawDeclOf).
+	Pins   []*TupleExpr
+	Table  *Ident
+	Source *BasicLit
 }
 
 // IsSometimes reports whether d is an existential law (`law Name sometimes(...)`).
