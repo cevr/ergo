@@ -357,10 +357,10 @@ func hostEnvIOFlushTalk(dir string, mode string, last string) hostEnvIOFlushRun 
 }
 
 let onHostEnvIOFlush = context needs os.TestAmbient {
-	fs.Writes: fs.NewTestHost(),
-	exec.Runner: exec.NewTestHost(),
+	fs.Writes:     fs.NewTestHost(),
+	exec.Runner:   exec.NewTestHost(),
 	exec.Sessions: exec.NewTestHost(),
-	os.Self: os.NewTestHost(),
+	os.Self:       os.NewTestHost(),
 }
 
 func hostEnvIOFlushHome() string needs os.Self {
