@@ -1691,6 +1691,74 @@ static void own_head_laws(void) {
     LAW("EachTaskReadsItsOwnHead", own_head_ok[0] == 1 && own_head_ok[1] == 1);
 }
 
+/* ---- One sync.Ref that fibers on every worker use ----
+   Each function runs past its quantum, so it gives way while it holds the
+   Ref (ergo_ref.c, testdata/tla/RefWait.tla): the others, and the main
+   fiber too, wait for the hold and get it, and every write is kept. */
+enum { HELD_REF_FIBERS = 16 };
+
+static void *held_ref;
+static _Atomic uint32_t held_ref_taken;
+static int64_t held_ref_sum;
+
+static int64_t held_ref_step(void *clo, const void *arg, void *out) {
+    (void)clo;
+    int64_t v = *(const int64_t *)arg;
+    atomic_store_explicit(&held_ref_taken, 1u, memory_order_release);
+    for (int i = 0; i < 2 * ERGO_SCHED_QUANTUM; i++) {
+        ergo_step();
+    }
+    *(int64_t *)out = v + 1;
+    return 0;
+}
+
+static int64_t held_ref_body(void *clo, const void *arg, void *out) {
+    (void)clo;
+    (void)arg;
+    Clo c;
+    __builtin_memset(&c, 0, sizeof c);
+    c.boxed = held_ref_step;
+    ergo_ref_update(held_ref, &c);
+    *(int64_t *)out = 0;
+    return 0;
+}
+
+static void held_ref_main(void *arg) {
+    (void)arg;
+    void *tk[HELD_REF_FIBERS];
+    for (int64_t i = 0; i < HELD_REF_FIBERS; i++) {
+        tk[i] = worker_spawn(held_ref_body, i);
+    }
+    /* On one worker a task that took the Ref gave way inside its
+       function, so main finds it held. */
+    while (atomic_load_explicit(&held_ref_taken, memory_order_acquire) == 0u) {
+        ergo_yield();
+    }
+    int64_t none = 0;
+    (void)held_ref_body(NULL, NULL, &none);
+    for (int i = 0; i < HELD_REF_FIBERS; i++) {
+        ergo_task_join(tk[i]);
+        ergo_handle_drop(tk[i]);
+    }
+    ergo_task_drain();
+    ergo_ref_get(&held_ref_sum, held_ref);
+}
+
+static void held_ref_laws(void) {
+    for (uint32_t workers = 1u; workers <= 8u; workers *= 2u) {
+        int64_t zero = 0;
+        held_ref = ergo_ref_new(&ergo_desc_int64, &zero);
+        held_ref_sum = -1;
+        atomic_store_explicit(&held_ref_taken, 0u, memory_order_relaxed);
+        ErgoSchedConfig c;
+        __builtin_memset(&c, 0, sizeof c);
+        c.workers = workers;
+        LAW("HeldRefWorkersSchedRuns", ergo_sched_run(&c, held_ref_main, NULL, NULL) == 0);
+        LAW("HeldRefKeepsEveryWorkersWrite", held_ref_sum == HELD_REF_FIBERS + 1);
+        ergo_handle_drop(held_ref);
+    }
+}
+
 static int64_t worker_sums_ok;
 
 static void workers_main(void *arg) {
@@ -1719,6 +1787,7 @@ static void workers_laws(void) {
     LAW("WorkersSchedRuns", ergo_sched_run(&c, workers_main, NULL, NULL) == 0);
     LAW("WorkersJoinEveryTask", worker_sums_ok == WORKER_TASKS);
     conc_laws();
+    held_ref_laws();
 }
 
 int main(int argc, char **argv, char **envp) {

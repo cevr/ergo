@@ -86,27 +86,19 @@ static uint64_t num_of(ErgoStr s) {
 
 static void str_drop(ErgoStr s) { ergo_desc_drop(&ergo_desc_string, &s); }
 
-/* The Ref cell's layout (ergo_ref.c): checking the lock is free after an
-   Update or Modify observes that the exit cleanup unlocked it, without
-   taking the lock (a mutant that keeps it would otherwise deadlock). */
+/* The head of the Ref cell's layout (ergo_ref.c): reading the hold's word
+   after an Update or Modify observes that the exit cleanup released the
+   Ref, without a use of it (a mutant that keeps the hold would otherwise
+   end the run). */
 typedef struct RefProbe {
     ErgoDropFn drop;
     ErgoLock lock;
+    _Atomic uint32_t hold;
     uint32_t poisoned;
-    const ErgoTypeDesc *desc;
 } RefProbe;
 
 static int ref_lock_free(void *ref) {
-    RefProbe *r = (RefProbe *)ref;
-#if defined(ERGO_FREESTANDING)
-    return atomic_load_explicit(&r->lock.w, memory_order_acquire) == 0u;
-#else
-    if (pthread_mutex_trylock(&r->lock.m) == 0) {
-        pthread_mutex_unlock(&r->lock.m);
-        return 1;
-    }
-    return 0;
-#endif
+    return atomic_load_explicit(&((RefProbe *)ref)->hold, memory_order_acquire) == 0u;
 }
 
 /* A closure cell as compiler/nb2/emit lays it out: its thunk, its boxed
@@ -508,9 +500,240 @@ static void law_ref_mask(void) {
     LAW("UpdateMaskStoresValue", 0, mask_value_after == 42);
 }
 
+/* ---- A held Ref's line (testdata/tla/RefWait.tla) ---- */
+
+enum { LINE_FIBERS = 6, LINE_OPS = 4, LINE_TOTAL = LINE_FIBERS * LINE_OPS };
+
+/* One use of the Ref: what it is, its number, what it gave (a Get's value,
+   a Modify's old one) and whether its function ran. */
+typedef struct LineOp {
+    uint64_t kind;
+    int64_t x;
+    uint64_t gives_way;
+    int64_t got;
+    int64_t ran;
+} LineOp;
+
+static void *line_ref;
+static LineOp line_ops[LINE_TOTAL];
+/* The uses in the order they reached the Ref. */
+static LineOp *line_order[LINE_TOTAL];
+static int line_reached;
+static int line_ended;
+static uint64_t line_before[LINE_TOTAL];
+
+typedef struct LineClo {
+    void *thunk;
+    BoxedFn boxed;
+    const ErgoTypeDesc *desc;
+    LineOp *op;
+} LineClo;
+
+typedef struct IntPair {
+    int64_t r;
+    int64_t t;
+} IntPair;
+
+static void line_yield(uint64_t n) {
+    for (uint64_t i = 0; i < n; i++) {
+        ergo_yield();
+    }
+}
+
+/* v -> 3v + x (kept small), giving way while the Ref is held. */
+static int64_t line_next(LineOp *op, int64_t v) {
+    line_yield(op->gives_way);
+    op->ran++;
+    return (v * 3 + op->x) % 1000003;
+}
+
+static int64_t line_update(void *clo, const void *arg, void *out) {
+    *(int64_t *)out = line_next(((LineClo *)clo)->op, *(const int64_t *)arg);
+    return 0;
+}
+
+static int64_t line_modify(void *clo, const void *arg, void *out) {
+    int64_t v = *(const int64_t *)arg;
+    IntPair p = {v, line_next(((LineClo *)clo)->op, v)};
+    *(IntPair *)out = p;
+    return 0;
+}
+
+static void line_fiber(void *arg) {
+    int64_t me = (int64_t)(intptr_t)arg;
+    for (int64_t i = me * LINE_OPS; i < (me + 1) * LINE_OPS; i++) {
+        LineOp *op = &line_ops[i];
+        line_yield(line_before[i]);
+        /* One worker, and nothing gives way between this and the use. */
+        line_order[line_reached++] = op;
+        if (op->kind == 0u) {
+            ergo_ref_get(&op->got, line_ref);
+        } else if (op->kind == 1u) {
+            ergo_ref_set(line_ref, &op->x);
+        } else if (op->kind == 2u) {
+            LineClo c = {0, line_update, 0, op};
+            ergo_ref_update(line_ref, &c);
+        } else {
+            LineClo c = {0, line_modify, 0, op};
+            ergo_ref_modify(&op->got, line_ref, &c, sizeof(int64_t), (uint64_t)__builtin_offsetof(IntPair, t), sizeof(IntPair));
+        }
+    }
+    line_ended++;
+}
+
+static void line_main(void *arg) {
+    (void)arg;
+    ErgoFiber *f[LINE_FIBERS];
+    for (int64_t i = 0; i < LINE_FIBERS; i++) {
+        f[i] = ergo_spawn(line_fiber, (void *)(intptr_t)i);
+    }
+    /* A stop asks for the end of a fiber wherever it is: running, or in
+       the line. */
+    uint64_t stops = next_rand() % 4u;
+    for (uint64_t i = 0; i < stops; i++) {
+        line_yield(next_rand() % 6u);
+        ergo_fiber_stop(f[next_rand() % LINE_FIBERS]);
+    }
+    for (int i = 0; i < LINE_FIBERS; i++) {
+        (void)ergo_join(f[i]);
+    }
+}
+
+/* The scheduler's report that every fiber is parked: here a use that no
+   release woke. */
+static void line_asleep(void) {
+    OUT_LIT("FAIL law HeldRefWakesItsLine: every fiber is parked\n");
+    ergo_sys_exit(1);
+}
+
+/* Fibers that use one Ref while its functions give way agree with the
+   same uses run one after another in the order they reached the Ref: none
+   is lost or cut, a stopped fiber's neither, and none goes ahead. */
+static void law_ref_line(void) {
+    if (ergo_sched_run == NULL || ergo_spawn == NULL) {
+        return;
+    }
+    for (int k = 0; k < 64; k++) {
+        int64_t model = (int64_t)(next_rand() % 1000u);
+        line_ref = ergo_ref_new(&ergo_desc_int64, &model);
+        line_reached = 0;
+        line_ended = 0;
+        for (int i = 0; i < LINE_TOTAL; i++) {
+            LineOp op = {next_rand() % 4u, (int64_t)(next_rand() % 1000u), next_rand() % 5u, -1, 0};
+            line_ops[i] = op;
+            line_before[i] = next_rand() % 3u;
+        }
+        ErgoSchedConfig c;
+        __builtin_memset(&c, 0, sizeof c);
+        c.workers = 1u;
+        c.fake_reactor = true;
+        c.all_asleep = line_asleep;
+        LAW("HeldRefSchedRuns", k, ergo_sched_run(&c, line_main, NULL, NULL) == 0);
+        LAW("HeldRefEndsEveryUse", k, line_ended == LINE_FIBERS && line_reached == LINE_TOTAL);
+        for (int i = 0; i < LINE_TOTAL; i++) {
+            LineOp *op = line_order[i];
+            LAW("HeldRefRunsEachUseOnce", k, op->ran == (op->kind >= 2u ? 1 : 0));
+            if (op->kind == 0u || op->kind == 3u) {
+                LAW("HeldRefServesInArrivalOrder", k, op->got == model);
+            }
+            if (op->kind == 1u) {
+                model = op->x;
+            } else if (op->kind >= 2u) {
+                model = (model * 3 + op->x) % 1000003;
+            }
+        }
+        int64_t last = -1;
+        ergo_ref_get(&last, line_ref);
+        LAW("HeldRefKeepsEveryWrite", k, last == model);
+        LAW("HeldRefIsFreeAtTheEnd", k, ref_lock_free(line_ref));
+        ergo_handle_drop(line_ref);
+    }
+}
+
+/* A task whose Update's function defects. */
+static int64_t defecting_update(void *clo, const void *arg, void *out) {
+    (void)clo;
+    (void)arg;
+    (void)out;
+    static const char text[] = "panic: in the held function\n";
+    ergo_exit_defect((const uint8_t *)text, (int64_t)(sizeof(text) - 1u));
+}
+
+static int64_t defecting_task(void *clo, const void *arg, void *out) {
+    (void)arg;
+    (void)out;
+    Clo up = {0, defecting_update, 0};
+    ergo_ref_update(((LineClo *)clo)->op, &up);
+    return 0;
+}
+
+/* A defect in an Update's function poisons the Ref and releases it. */
+static void law_ref_defect(void) {
+    int64_t z = 1;
+    void *ref = ergo_ref_new(&ergo_desc_int64, &z);
+    LineClo body = {0, defecting_task, 0, (LineOp *)ref};
+    void *tk = ergo_task_go(&body, &ergo_desc_int64, &ergo_desc_int64, 0u, -1);
+    int64_t ex[2] = {0, 0};
+    ergo_task_exit_contained(ex, tk, 8u);
+    LAW("DefectEndsTheTask", 0, ex[0] == 2);
+    LAW("DefectPoisonsTheRef", 0, ((RefProbe *)ref)->poisoned == 1u);
+    LAW("DefectReleasesTheRef", 0, ref_lock_free(ref));
+    ergo_handle_drop(tk);
+    ergo_handle_drop(ref);
+}
+
+/* No fiber runs this caller, so no other use of the Ref can be under way
+   and the holder it finds is itself: a Get inside the Ref's own Update ends
+   the run as Go's does, status 2 and Go's
+   line. In a child process, whose standard error is a pipe. */
+#if defined(__x86_64__) && defined(__linux__)
+enum { SYS_X_READ = 0, SYS_X_CLOSE = 3, SYS_X_DUP2 = 33, SYS_X_FORK = 57, SYS_X_WAIT4 = 61, SYS_X_PIPE2 = 293 };
+
+static int64_t self_use(void *clo, const void *arg, void *out) {
+    (void)arg;
+    ergo_ref_get(out, ((LineClo *)clo)->op);
+    return 0;
+}
+
+static void law_ref_self(void) {
+    static const char want[] = "fatal error: all goroutines are asleep - deadlock!\n";
+    int32_t p[2] = {-1, -1};
+    LAW("SelfUsePipe", 0, ergo_sys_call6(SYS_X_PIPE2, (int64_t)(intptr_t)p, 0, 0, 0, 0, 0) == 0);
+    int64_t pid = ergo_sys_call6(SYS_X_FORK, 0, 0, 0, 0, 0, 0);
+    if (pid == 0) {
+        (void)ergo_sys_call6(SYS_X_DUP2, p[1], 2, 0, 0, 0, 0);
+        int64_t z = 1;
+        void *ref = ergo_ref_new(&ergo_desc_int64, &z);
+        LineClo c = {0, self_use, 0, (LineOp *)ref};
+        ergo_ref_update(ref, &c);
+        ergo_sys_exit(0);
+    }
+    (void)ergo_sys_call6(SYS_X_CLOSE, p[1], 0, 0, 0, 0, 0);
+    char b[256];
+    int64_t n = 0;
+    for (;;) {
+        int64_t got = ergo_sys_call6(SYS_X_READ, p[0], (int64_t)(intptr_t)(b + n), (int64_t)sizeof b - n, 0, 0, 0);
+        if (got <= 0) {
+            break;
+        }
+        n += got;
+    }
+    (void)ergo_sys_call6(SYS_X_CLOSE, p[0], 0, 0, 0, 0, 0);
+    int32_t st = -1;
+    LAW("SelfUseChildEnds", 0, pid > 0 && ergo_sys_call6(SYS_X_WAIT4, pid, (int64_t)(intptr_t)&st, 0, 0, 0, 0) == pid);
+    LAW("SelfUseEndsWithStatus2", 0, (st & 0x7f) == 0 && ((st >> 8) & 0xff) == 2);
+    LAW("SelfUseSaysGosLine", 0, n == (int64_t)(sizeof want - 1u) && __builtin_memcmp(b, want, sizeof want - 1u) == 0);
+}
+#else
+static void law_ref_self(void) {}
+#endif
+
 int main(void) {
     law_ref_model();
+    law_ref_self();
     law_ref_mask();
+    law_ref_line();
+    law_ref_defect();
     law_set_failfast();
     law_handles_by_desc();
     law_queue_model();
