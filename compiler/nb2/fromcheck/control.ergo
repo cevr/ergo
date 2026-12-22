@@ -1399,32 +1399,6 @@ law SetMemberLendsItsFramesParameter(owned bool, policy uint8, failures uint8, l
 	true
 }
 
-// controlParamLeaveSrc is a frame start whose Set, a let of its own, it
-// returns (ret "Set[Fail]", tail "set") or returns in a Box (ret "Box",
-// tail "Box{set: set}", field ".set" in Main): the member captures start's own Closer parameter held
-// and parks until Main stops the Set, after start ended; its exit action
-// uses held and counts a use after held's Close as wrong. Main gives
-// wrong times 10 plus the closes.
-func controlParamLeaveSrc(ret string, tail string, field string) string {
-	"import queue\nimport scope\nimport sync\n\ntype Closed {}\n\ntype Fail {}\n\ntype Fault { N int }\n\nextern go github.com/cevr/ergo/runtime/v1.Set type Set[E] {\n\truntimeOnly(),\n\t..Closer,\n\tWait() fails E,\n\tStop(),\n\tLen() int,\n}\n\nextern go github.com/cevr/ergo/runtime/v1.TasksNewSetPolicy func newSetPolicy[E](kind int, limit int, decide own func(id int) duration) Set[E]\n\nextern go github.com/cevr/ergo/runtime/v1.TasksGo func Go[E](set Set[E], body own func() fails E defects) fails Closed\n\ntype Capture { closes sync.Ref[int], wrong sync.Ref[int] } implements Closer\n\nfunc Close(c Capture) {\n\tc.closes.Update(func(v int) int { v + 1 })\n}\n\nfunc use(c Capture) {\n\tif c.closes.Get() > 0 {\n\t\tc.wrong.Update(func(v int) int { v + 1 })\n\t}\n}\n\ntype Box { set Set[Fail] }\n\nfunc start(held own Capture, q queue.Queue[int]) \(ret) {\n\tlet set = newSetPolicy[Fail](0, 0, func(id int) duration { -1ns })\n\tGo(set, func() {\n\t\tscope.OnExit() { use(held) }\n\t\tlet _ = q.Pop() catch {\n\t\tcase queue.Closed:\n\t\t\t0\n\t\t}\n\t}) catch {\n\tcase Closed:\n\t}\n\t\(tail)\n}\n\nfunc Main(argc int) int {\n\tlet closes = sync.NewRef[int](0)\n\tlet wrong = sync.NewRef[int](0)\n\tlet q = queue.New[int](1)\n\tlet s = start(Capture{closes: closes, wrong: wrong}, q)\(field)\n\ts.Stop()\n\twrong.Get()*10 + closes.Get()\n}\n"
-}
-
-// KeeperLeavingItsFrameTakesTheParameter: a Set that leaves the frame of
-// the own Closer parameter its member captures (returned, or returned in
-// a record) outlives that frame, so the member takes the parameter by a
-// move (resources R12) and closes it once at its end: its exit action,
-// after start returned, reads it open (wrong 0, closes 1). Lent instead,
-// start's end would close it under the member that still runs (the Go
-// checker refuses these sources, S108 R31; the self-hosted checker
-// admits them, and the lowering keeps the move).
-//
-// Kills 'fromcheck-keeper-leaving-the-frame-still-lends'.
-law KeeperLeavingItsFrameTakesTheParameter(boxed bool) {
-	let src = if boxed { controlParamLeaveSrc("Box", "Box{set: set}", ".set") } else { controlParamLeaveSrc("Set[Fail]", "set", "") }
-	assert controlFrameRun(src) == "1"
-	true
-}
-
 // controlParamTaskSrc is a frame start whose task.Go captures its own
 // Closer parameter held and which stops the Task only when n > 0. The
 // task uses held once gate is raised: by start before its Stop, else by
