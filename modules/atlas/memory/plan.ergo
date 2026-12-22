@@ -1,12 +1,29 @@
 import slices
 import strings
 import option
+import json
 
 // LandRefusal is why a land did not forward the base: the unit's change does not merge, it wrote outside the paths its plan gave it, a check of the merged change failed (its output's spill path), or the base itself is red, so nothing lands on it.
 type LandRefusal = LandConflict{Reason string} | LandWroteOutside{Path string} | LandCheckRed{Name string, Exit int, SpillPath string} | LandBaseRed{Head string, Name string, Exit int}
 
 // PlanStep is one step of a plan run, recorded once it is done: the ask, a unit's round started (its run, on which base head), a unit's round handed back with its outcome, a check of the base at a head, a unit's change integrated into the open batch (by which lander, onto which batch head, to which head, touching which paths), a unit's own check of the batch, a tier of the batch head, a tier owed at the batch head (run elsewhere, never blocking the land), a batch whose tier failed with several units in it (closed, so a smaller batch finds the unit to drop), the base fast-forwarded to the batch (its units), a unit's land refused (dropped from the batch), a half-done batch of a lander whose lease ran out discarded (never forwarded), a unit recorded stuck after its rounds, the plan's spend bound reached, and the plan's end with what landed, what is stuck and what waits.
-type PlanStep = PlanAsked{Path string, Caller string} | UnitStarted{Unit string, Round int, Run string, Base string} | UnitEnded{Unit string, Round int, Outcome UnitOutcome} | BaseChecked{Head string, Name string, Exit int} | LandMerged{Unit string, Round int, Lander string, Base string, Head string, Touched []string} | LandChecked{Unit string, Round int, Name string, Exit int, SpillPath string} | BatchChecked{Head string, Name string, Exit int, SpillPath string} | TierOwed{Head string, Name string} | BatchRed{Head string, Name string, Units []string} | LandForwarded{Units []string, Head string} | LandRefused{Unit string, Round int, Why LandRefusal} | LandDiscarded{Unit string, Round int, Lander string} | UnitStuck{Unit string, Rounds int} | PlanBoundReached{Input int, Output int} | PlanEnded{Landed []string, Stuck []string, Waiting []string}
+type PlanStep = PlanAsked{Path string, Caller string} | UnitStarted{Unit string, Round int, Run string, Base string} | UnitEnded{Unit string, Round int, Outcome UnitOutcome} | BaseChecked{Head string, Name string, Exit int} | LandMerged{Unit string, Round int, Lander string, Base string, Head string, Touched []string} | LandChecked{Unit string, Round int, Name string, Exit int, SpillPath string} | BatchChecked{Head string, Name string, Exit int, SpillPath string} | TierOwed{Head string, Name string} | BatchRed{Head string, Name string, Units []string} | LandForwarded{Units []string, Head string} | LandRefused{Unit string, Round int, Why LandRefusal} | LandDiscarded{Unit string, Round int, Lander string} | UnitStuck{Unit string, Rounds int} | PlanBoundReached{Input int, Output int, Cost json.Optional[SpentCost]} | PlanEnded{Landed []string, Stuck []string, Waiting []string}
+
+// APlanBoundRecordedWithoutACostReadsAsItWas: a plan's bound recorded before costs were reads with no cost and is written back byte for byte; one with a cost reads back as written.
+law APlanBoundRecordedWithoutACostReadsAsItWas(input int where 0 <= input && input <= 9000000, micros int where 0 <= micros && micros <= 9000000) {
+	let codec = json.Codec[PlanStep]{MaxBytes: 0, MaxDepth: 0}
+	let before = "{\"_tag\":\"PlanBoundReached\",\"input\":\(input),\"output\":7"
+	for _, text in []string{before + "}", before + ",\"cost\":{\"micros\":\(micros),\"bound\":600000,\"fresh\":0}}"} {
+		let read = json.Decode(codec, text) catch {
+		case _:
+			return false
+		}
+		if json.Encode(codec, read) != text {
+			return false
+		}
+	}
+	true
+}
 
 // CmdRecordPlanStep records Step as step Index of Plan, done by Lander: Index is the number of steps Plan has, so a step is recorded once; an ended plan takes no more; a new plan is refused while the owner holds atlas down; and a land's merge, check and forward are refused unless Lander holds the land lease.
 type CmdRecordPlanStep {

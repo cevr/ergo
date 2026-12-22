@@ -4,13 +4,37 @@
     {
       "name": "work-main-baseof-ignores-dot-work-layout",
       "origin": "wf10 EXAMPLES-WORK-MAIN-BASEOF-LAW-AND-LEDGER",
-      "file": "examples/work/cmd/work/main.ergo",
+      "file": "examples/work/ambient/ambient.ergo",
       "decl": "baseOf",
       "from": "\t\tif filepath.Base(filepath.Dir(home)) == \".work\" {",
       "to": "\t\tif filepath.Base(home) == \".work\" {",
       "rule": "baseOf recognizes the .work parent of a lane's repository folder, not a folder named .work itself (law BaseOfResolvesWorktreeLaneAndGitRoot).",
       "killers": [
-        "examples/work/cmd/work:law:BaseOfResolvesWorktreeLaneAndGitRoot"
+        "examples/work/ambient:law:BaseOfResolvesWorktreeLaneAndGitRoot"
+      ]
+    },
+    {
+      "name": "work-mcp-serves-no-tools",
+      "origin": "wf10 MODULE-WORK-API-HAS-ITS-MCP-AND-RPC-TRANSPORTS-AND-A-BINARY-FOR-EACH",
+      "file": "examples/work/cmd/work-mcp/main.ergo",
+      "decl": "server",
+      "from": "Tools: workmcp.Tools()",
+      "to": "Tools: []mcp.Tool{}",
+      "rule": "work-mcp's server lists the generated tools of the Api in force, so a tools/call answers as the Api does (law ToolsAnswerAsTheApi).",
+      "killers": [
+        "examples/work/cmd/work-mcp:law:ToolsAnswerAsTheApi"
+      ]
+    },
+    {
+      "name": "work-server-mounts-rpc-off-its-path",
+      "origin": "wf10 MODULE-WORK-API-HAS-ITS-MCP-AND-RPC-TRANSPORTS-AND-A-BINARY-FOR-EACH",
+      "file": "examples/work/cmd/work-server/main.ergo",
+      "decl": "Route",
+      "from": "rpc.Answer(r, \"/rpc\", workrpc.Handle)",
+      "to": "rpc.Answer(r, \"/\", workrpc.Handle)",
+      "rule": "work-server answers Effect RPC at /rpc (law RouteServesTheApi).",
+      "killers": [
+        "examples/work/cmd/work-server:law:RouteServesTheApi"
       ]
     }
   ]
