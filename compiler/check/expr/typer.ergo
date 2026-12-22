@@ -4804,7 +4804,8 @@ func typerRefusesLiteral(s mut store.Store, k Pkg, t mut Typer, x dense.ID[synta
 // union or an operation type. A record, a slice, an array, a map and a
 // machine have a literal or a refusal of their own. A refined type is as
 // the type it refines; that its literal skips the where is a finding beside
-// this one (diag.RefineUses). A row parameter is not a type at all.
+// this one (diag.RefineUses). A row parameter is not a type at all, and a
+// type defined over a union is refused where it is declared.
 func typerNoLiteralForm(s mut store.Store, k Pkg, t Typer, ty dense.ID[store.TKey]) bool {
 	if hasInvalidT(*s, ty, 0) {
 		return false
@@ -4818,7 +4819,7 @@ func typerNoLiteralForm(s mut store.Store, k Pkg, t Typer, ty dense.ID[store.TKe
 	if kind == store.KBasic || kind == store.KTuple || kind == store.KSig {
 		return true
 	}
-	isUnionTypeHint(*s, k, k.facts, u) || typerIsOperation(s, k, u)
+	isUnionTypeHint(*s, k, k.facts, ty) || typerIsOperation(s, k, u)
 }
 
 // typerIsOperation is whether u is an operation type this package, an
@@ -4888,6 +4889,7 @@ func typerLiteralKinds() []typerLiteralKind {
 		typerLiteralKind{result: "[]Pos", lit: "[]Pos{{}}", refused: "Pos", own: ""},
 		typerLiteralKind{result: "Big", lit: "Big{1}", refused: "", own: ""},
 		typerLiteralKind{result: "[]Big", lit: "[]Big{{1}}", refused: "", own: ""},
+		typerLiteralKind{result: "Def", lit: "Def{}", refused: "", own: ""},
 		typerLiteralKind{result: "Rec", lit: "Rec{1}", refused: "", own: ""},
 		typerLiteralKind{result: "[]Rec", lit: "[]Rec{{1}}", refused: "", own: ""},
 		typerLiteralKind{result: "[]int", lit: "[]int{}", refused: "", own: ""},
@@ -4906,7 +4908,7 @@ func typerLiteralKinds() []typerLiteralKind {
 // seed draws the order of the kinds and so each literal's position.
 law LiteralsNeedALiteralForm(n int) {
 	let kinds = typerLiteralKinds()
-	let mut src = "type Op { Get() int }\ntype Inc { ..Op }\ntype Gen[T] { Get() T }\ntype Fn func(int) int\ntype Num int\ntype Pos int where it > 0\ntype A { X int }\ntype B { Y int }\ntype Uni = A | B\ntype Pair (int, int)\ntype Ali = Op\ntype Rec { X int }\ntype Big { X int } where it.X > 0\ntype List []int\ntype Zero {}\ntype Sig { V int }\nfunc next(s Rec, e Sig) Rec { s }\ntype Mach machine[Rec, Sig] { initial: Rec{0}, step: next }\n"
+	let mut src = "type Op { Get() int }\ntype Inc { ..Op }\ntype Gen[T] { Get() T }\ntype Fn func(int) int\ntype Num int\ntype Pos int where it > 0\ntype A { X int }\ntype B { Y int }\ntype Uni = A | B\ntype Pair (int, int)\ntype Ali = Op\ntype Rec { X int }\ntype Big []int where it.Len() > 0\ntype Def Uni\ntype List []int\ntype Zero {}\ntype Sig { V int }\nfunc next(s Rec, e Sig) Rec { s }\ntype Mach machine[Rec, Sig] { initial: Rec{0}, step: next }\n"
 	let mut want = []string{}
 	let from = ((n % kinds.Len()) + kinds.Len()) % kinds.Len()
 	for i in 0..kinds.Len() {
