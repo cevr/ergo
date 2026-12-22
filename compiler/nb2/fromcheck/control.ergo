@@ -3021,13 +3021,15 @@ func assign(pb mut Pb, fb mut Fb, a syntax.AssignStmt) fails Refused {
 			return
 		}
 		let mark = fb.backs.Len()
+		let at = fb.code.Len()
 		let l = try varOf(pb, fb, lhs)
-		try assignPlace(pb, fb, l, lhs, a.Rhs, op, mark)
+		try assignPlace(pb, fb, l, lhs, a.Rhs, op, mark, at)
 		storeBacks(fb, mark)
 	case syntax.StarExpr:
 		let mark = fb.backs.Len()
+		let at = fb.code.Len()
 		let l = try placeRead(pb, fb, lhs)
-		try assignPlace(pb, fb, l, lhs, a.Rhs, op, mark)
+		try assignPlace(pb, fb, l, lhs, a.Rhs, op, mark, at)
 		storeBacks(fb, mark)
 	case syntax.SelectorExpr as se:
 		let upd = if op == 0 { try selfUpdate(pb, fb, lhs, a.Rhs) } else { -1 }
@@ -3039,8 +3041,8 @@ func assign(pb mut Pb, fb mut Fb, a syntax.AssignStmt) fails Refused {
 			// whole would store back, after the update, a copy of the root
 			// taken before the operands: a write an operand makes to
 			// another field of the root would be lost. A deeper place
-			// (r.a.b) reads its chain r.a through r.a's own ref below and
-			// stores it back after the update (selffamily.want).
+			// (r.a.b) reads its chain r.a through r.a's own ref below, and
+			// reads it again after the operands (refreshChain).
 			let mark = fb.backs.Len()
 			let r = try placeRef(pb, fb, lhs)
 			fb.take = take{node: upd, base: r, field: refTake, cur: -1}
@@ -3068,6 +3070,7 @@ func assign(pb mut Pb, fb mut Fb, a syntax.AssignStmt) fails Refused {
 			return
 		}
 		let mark = fb.backs.Len()
+		let at = fb.code.Len()
 		let base = try placeRead(pb, fb, se.X)
 		let fi = try fieldIndex(pb, fb, fb.locals[base], try text(pb, fb, se.Sel))
 		let ft = pb.tab.Types[fb.locals[base]].Fields[fi].T
@@ -3075,7 +3078,6 @@ func assign(pb mut Pb, fb mut Fb, a syntax.AssignStmt) fails Refused {
 			fb.take = take{node: upd, base: base, field: fi, cur: -1}
 		}
 		let mut v = try exprTo(pb, fb, a.Rhs, ft)
-		takeOut(fb, mark, v)
 		if op != 0 {
 			let cur = newLocal(fb, ft)
 			emit(fb, ins(mir.OField, cur, base, fi, -1))
@@ -3083,16 +3085,19 @@ func assign(pb mut Pb, fb mut Fb, a syntax.AssignStmt) fails Refused {
 			emit(fb, ins(mir.OBin, d, cur, v, op))
 			v = d
 		}
+		refreshChain(fb, mark, at, 0)
+		takeOut(fb, mark, v)
 		emit(fb, ins(mir.OSetField, base, v, fi, -1))
 		storeBacks(fb, mark)
 	case syntax.IndexExpr as ie:
 		let mark = fb.backs.Len()
+		let at = fb.code.Len()
 		let base = try placeRead(pb, fb, ie.X)
 		let bt = pb.tab.Types[fb.locals[base]]
 		if bt.Kind == mir.KMap && syntax.Len(ie.Indices) == 1 {
 			// The Map's place may be a field (st.m[k] = v): its write-back
 			// stores the new Map into st, as a slice element's does.
-			try mapAssignIndex(pb, fb, base, bt, ie, a.Rhs, op, mark)
+			try mapAssignIndex(pb, fb, base, bt, ie, a.Rhs, op, mark, at)
 			storeBacks(fb, mark)
 			return
 		}
@@ -3108,6 +3113,7 @@ func assign(pb mut Pb, fb mut Fb, a syntax.AssignStmt) fails Refused {
 			emit(fb, ins(mir.OBin, d, cur, v, op))
 			v = d
 		}
+		refreshChain(fb, mark, at, 1)
 		releaseFields(fb, mark, []int{v})
 		emit(fb, ins(mir.OSetIndex, base, v, i, -1))
 		storeBacks(fb, mark)
@@ -3883,20 +3889,186 @@ func afterCall(fb mut Fb, mark int) {
 // is evaluated, right before the update (takeOut): l then holds the
 // value's only count and the update writes it in place where the slot's
 // count would copy it whole on every call.
-func assignPlace(pb mut Pb, fb mut Fb, l int, lhs dense.ID[syntax.Node], rhs dense.ID[syntax.Node], op int, mark int) fails Refused {
+func assignPlace(pb mut Pb, fb mut Fb, l int, lhs dense.ID[syntax.Node], rhs dense.ID[syntax.Node], op int, mark int, at int) fails Refused {
 	if op != 0 || fb.backs.Len() == mark {
 		try assignLocal(pb, fb, l, rhs, op)
+		refreshChain(fb, mark, at, 1)
 		return
 	}
 	let upd = try wholeSelfUpdate(pb, fb, lhs, rhs)
 	if upd < 0 {
 		try assignLocal(pb, fb, l, rhs, op)
+		refreshChain(fb, mark, at, 1)
 		return
 	}
 	fb.take = take{node: upd, base: l, field: -1, cur: -1}
 	let v = try exprTo(pb, fb, rhs, fb.locals[l])
+	refreshChain(fb, mark, at, 1)
 	takeOut(fb, mark, v)
 	emit(fb, ins(mir.OMove, l, v, -1, -1))
+}
+
+// refreshChain reads again each parent of the place an assignment writes
+// (the backs pushed since mark but the last keep, which hold the place's
+// own value), once the operands are evaluated: an assignment to a field
+// writes that field alone, so a write an operand makes to another field of
+// a parent (x.s.a = x.s.a.Append(f(&x.s.b))) is under the parent stored
+// back. The code since at decides: with no write to the chain's root there
+// it emits nothing. A root local is written by an op whose result it is (a
+// lent slot's read back too); a ref's slot by a store through a ref or by
+// a call. The place's own value, and a self-update's receiver, stay the
+// ones read before the operands (docs/spec/grammar.md, Expressions 12);
+// the self-update itself stays the last op (takeOut).
+func refreshChain(fb mut Fb, mark int, at int, keep int) {
+	let end = fb.backs.Len() - keep
+	if end <= mark || !refreshChainWritten(fb, fb.backs[mark], at) {
+		return
+	}
+	let last = fb.code[fb.code.Len()-1]
+	let update = fb.take.cur >= 0 && updatesInPlace(last, fb.take.cur)
+	if update {
+		fb.code = fb.code[0 : fb.code.Len()-1]
+	}
+	for b in fb.backs[mark:end] {
+		if b.field >= 0 {
+			emit(fb, ins(mir.OField, b.from, b.into, b.field, -1))
+		} else if b.index == refBack {
+			emit(fb, ins(mir.ORefLoad, b.from, b.into, -1, -1))
+		} else {
+			emit(fb, ins(mir.OIndex, b.from, b.into, b.index, -1))
+		}
+	}
+	if update {
+		emit(fb, last)
+	}
+}
+
+// refreshChainWritten is whether the code since at may write the root the
+// chain's first back stores into.
+func refreshChainWritten(fb mut Fb, root back, at int) bool {
+	for i in fb.code[at:fb.code.Len()] {
+		if root.index != refBack {
+			if i.D == root.into {
+				return true
+			}
+			continue
+		}
+		let op = i.Op
+		if op == mir.ORefStore || op == mir.OCall || op == mir.OCallValue || op == mir.OCallClo || op == mir.OIfaceCall || op == mir.OExt && i.S != "concat" {
+			return true
+		}
+	}
+	false
+}
+
+// FieldAssignmentWritesItsFieldAlone: an assignment to a field of x
+// writes that field alone, as Go's does. For a drawn depth of the place
+// (x.f, x.l.f, x.m.l.f), a drawn mut argument (a sibling field, or the
+// parent record, whose callee also writes the slice the assignment reads)
+// and drawn values, one program runs each form (a self-update by Append
+// and by a method, a plain and an op assignment, an index and a Map
+// write, a field of an element) on a local, a mut parameter and a local a
+// closure shares: the call's writes stand and the receiver is the value
+// read before the call. A self-update whose operands hold no call reads
+// its parent once: no copy is added there. Kills
+// fromcheck-refresh-chain-keeps-the-stale-parent,
+// fromcheck-refresh-chain-without-a-call and
+// fromcheck-refresh-chain-rereads-the-place.
+law FieldAssignmentWritesItsFieldAlone(x int, y int, z int, d uint8) {
+	let a = (x%50 + 50) % 50
+	let b = (y%50 + 50) % 50
+	let k = 1 + (z%9+9)%9
+	let depth = int(d % 3)
+	let parent = d/3%2 == 1
+	let (out, reads) = refreshChainRun(refreshChainSrc(a, b, k, depth, parent))
+	assert out == refreshChainWant(a, b, k, parent)
+	assert reads == 1
+	true
+}
+
+// refreshChainRun is what Main of src gives on the interpreter, or why it
+// gives nothing, and how often the by-place twin of its function quiet
+// reads through a ref.
+func refreshChainRun(src string) (string, int) {
+	let mem = fstest.NewMemory()
+	mem.MkdirAll("/m") catch { case fs.Denied | fs.Failed: return ("mkdir", 0) }
+	mem.MkdirAll("/std") catch { case fs.Denied | fs.Failed: return ("mkdir std", 0) }
+	mem.WriteFile("/m/ergo.mod", "module m\n") catch { case fs.NotFound | fs.Denied | fs.Failed: return ("mod", 0) }
+	mem.WriteFile("/m/p.ergo", src) catch { case fs.NotFound | fs.Denied | fs.Failed: return ("src", 0) }
+	mem.WriteFile("/std/builtin.ergo", "extern go github.com/cevr/ergo/runtime/v1.Append func Append[T own](xs own []T, x own T) []T\n") catch { case fs.NotFound | fs.Denied | fs.Failed: return ("builtin", 0) }
+	mem.WriteFile("/std/prelude.ergo", "") catch { case fs.NotFound | fs.Denied | fs.Failed: return ("prelude", 0) }
+	with context { fs.Files: mem, modcheck.Expander: modcheck.NoDerives } {
+		let st = driver.Discover("/m", []string{"."}) catch { case driver.DiscoverError | driver.ParseError | fs.NotFound | fs.Denied | fs.Failed: return ("discover", 0) }
+		let (r, p) = modcheck.CheckLoaded(st, "/m", "/std", false, []string{}, 1) catch { case driver.CycleError | fs.NotFound | fs.Denied | fs.Failed: return ("check", 0) }
+		if !r.Checked {
+			return ("check: " + r.Diagnostics[0].Message, 0)
+		}
+		let prog = Program(p, "m", "Main", []nativert.Row{}) catch {
+		case Refused as rf:
+			return ("refused: " + rf.Why, 0)
+		}
+		let mut reads = 0
+		for f in prog.Funcs {
+			if strings.Contains(f.Name, "quiet") && isPlaceTwin(f.Name) {
+				for i in f.Code {
+					if i.Op == mir.ORefLoad {
+						reads = reads + 1
+					}
+				}
+			}
+		}
+		let mut m = interp.New(prog, 1000000)
+		let res = interp.Run(&m, []interp.V{interp.IntV(1)})
+		if res.Kind != interp.RValue {
+			return ("run: " + res.Msg, reads)
+		}
+		(res.V.S, reads)
+	}
+}
+
+// refreshChainForms is the statements of FieldAssignmentWritesItsFieldAlone
+// on the leaf record at path p, each calling call.
+func refreshChainForms(p string, call string, k int) []string {
+	[]string{"\(p).xs = \(p).xs.Append(\(call))", "\(p).c = \(p).c.Plus(\(call))", "\(p).n = \(call)", "\(p).n += \(call)", "\(p).xs[0] = \(call)", "\(p).m[\"k\"] = \(call)", "\(p).es[0].a = hit(&\(p).es[0].p, \(k))"}
+}
+
+// refreshChainSrc is FieldAssignmentWritesItsFieldAlone's program.
+func refreshChainSrc(a int, b int, k int, depth int, parent bool) string {
+	let decls = "type Pool { s int, n int }\n\ntype Cnt { v int }\n\nfunc Plus(c Cnt, x int) Cnt { Cnt{v: c.v*10 + x} }\n\ntype El { p Pool, a int }\n\ntype Leaf { p Pool, xs []int, c Cnt, n int, w int, m Map[string, int], es []El }\n\ntype Mid { l Leaf, t int }\n\ntype Top { m Mid, u int }\n\nfunc hit(p mut Pool, k int) int {\n\tp.s = p.s*3 + k\n\tp.n = p.n + 1\n\tp.s\n}\n\nfunc poke(q mut Leaf, k int) int {\n\tq.w = q.w + 1\n\tq.xs[1] = 7\n\thit(&q.p, k)\n}\n\nfunc ends(xs []int) string {\n\tlet mut last = 0\n\tlet mut n = 0\n\tfor x in xs {\n\t\tlast = x\n\t\tn = n + 1\n\t}\n\t\"\\(last) \\(n)\"\n}\n\nfunc sum(m Map[string, int]) int {\n\tlet mut n = 0\n\tfor _, v in m { n = n + v }\n\tn\n}\n\nfunc show(l Leaf) string { \"\\(l.p.s) \\(l.p.n) \\(l.w) \\(l.xs[0]) \\(l.xs[1]) \\(ends(l.xs)) \\(l.c.v) \\(l.n) \\(sum(l.m)) \\(l.es[0].p.s) \\(l.es[0].a)|\" }\n\nfunc quiet(r mut Mid, k int) { r.l.xs = r.l.xs.Append(k) }\n\n"
+	let leaf = "Leaf{p: Pool{s: \(b), n: 0}, xs: []int{\(a), \(b)}, c: Cnt{v: \(a)}, n: \(a), w: 0, m: Map[string, int]{\"k\": \(a)}, es: []El{El{p: Pool{s: \(b), n: 0}, a: 0}}}"
+	let typ = []string{"Leaf", "Mid", "Top"}[depth]
+	let path = []string{"x", "x.l", "x.m.l"}[depth]
+	let made = []string{leaf, "Mid{l: \(leaf), t: 0}", "Top{m: Mid{l: \(leaf), t: 0}, u: 0}"}[depth]
+	let call = if parent { "poke(&\(path), \(k))" } else { "hit(&\(path).p, \(k))" }
+	let mut funcs = ""
+	let mut body = ""
+	for i, form in refreshChainForms(path, call, k) {
+		funcs = funcs + "func through\(i)(x mut \(typ)) { \(form) }\n\nfunc param\(i)() string {\n\tlet mut x = \(made)\n\tthrough\(i)(&x)\n\tshow(\(path))\n}\n\nfunc local\(i)() string {\n\tlet mut x = \(made)\n\t\(form)\n\tshow(\(path))\n}\n\nfunc shared\(i)() string {\n\tlet mut x = \(made)\n\tlet f = func() { \(form) }\n\tf()\n\tshow(\(path))\n}\n\n"
+		body = body + "\tout = out + param\(i)() + local\(i)() + shared\(i)()\n"
+	}
+	decls + funcs + "func Main(argc int) string {\n\tlet _ = argc\n\tlet mut q = Mid{l: \(leaf), t: 0}\n\tquiet(&q, 1)\n\tlet mut out = \"\"\n\(body)\tout\n}\n"
+}
+
+// refreshChainWant is what the forms leave, thrice each: Go's answer, but
+// for the slice the parent's callee writes, which Append and the index
+// write read before the call.
+func refreshChainWant(a int, b int, k int, parent bool) string {
+	let r = b*3 + k
+	let w = if parent { 1 } else { 0 }
+	let x1 = if parent { 7 } else { b }
+	let mut out = ""
+	for row in []string{
+		"\(r) 1 \(w) \(a) \(b) \(r) 3 \(a) \(a) \(a) \(b) 0|",
+		"\(r) 1 \(w) \(a) \(x1) \(x1) 2 \(a*10 + r) \(a) \(a) \(b) 0|",
+		"\(r) 1 \(w) \(a) \(x1) \(x1) 2 \(a) \(r) \(a) \(b) 0|",
+		"\(r) 1 \(w) \(a) \(x1) \(x1) 2 \(a) \(a + r) \(a) \(b) 0|",
+		"\(r) 1 \(w) \(r) \(b) \(b) 2 \(a) \(a) \(a) \(b) 0|",
+		"\(r) 1 \(w) \(a) \(x1) \(x1) 2 \(a) \(a) \(r) \(b) 0|",
+		"\(b) 0 0 \(a) \(b) \(b) 2 \(a) \(a) \(a) \(r) \(r)|",
+	} {
+		out = out + row + row + row
+	}
+	out
 }
 
 // wholeSelfUpdate is the receiver of rhs, as a node index, when lhs = rhs
