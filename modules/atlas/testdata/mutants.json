@@ -8857,6 +8857,30 @@
       "killers": [
         "modules/atlas/memory:law:APlanBoundRecordedWithoutACostReadsAsItWas"
       ]
+    },
+    {
+      "name": "atlas-unit-name-too-long-refusal-drops-the-cap",
+      "origin": "ATLAS-A-REFUSED-UNIT-NAME-SAYS-WHY-AND-NAMES-THE-CAP",
+      "file": "modules/atlas/unitrun/brief.ergo",
+      "decl": "BriefRefusal",
+      "from": "return \"unit \\(b.Unit) has \\(b.Unit.Len()) characters; a workspace name has at most \\(workspaceUnitMax)\"",
+      "to": "return \"unit \\(b.Unit) has \\(b.Unit.Len()) characters; a workspace name has too many\"",
+      "rule": "A clean unit name over the workspace cap is refused with its length and the cap.",
+      "killers": [
+        "modules/atlas/unitrun:law:ARefusedUnitNameSaysWhy"
+      ]
+    },
+    {
+      "name": "atlas-unit-name-too-long-refusal-blames-characters",
+      "origin": "ATLAS-A-REFUSED-UNIT-NAME-SAYS-WHY-AND-NAMES-THE-CAP",
+      "file": "modules/atlas/unitrun/brief.ergo",
+      "decl": "BriefRefusal",
+      "from": "\t\tif workspaceClean(b.Unit) == b.Unit && b.Unit.Len() > workspaceUnitMax {\n\t\t\treturn \"unit \\(b.Unit) has \\(b.Unit.Len()) characters; a workspace name has at most \\(workspaceUnitMax)\"\n\t\t}\n",
+      "to": "",
+      "rule": "A clean unit name over the workspace cap is refused as too long, not as having bad characters.",
+      "killers": [
+        "modules/atlas/unitrun:law:ARefusedUnitNameSaysWhy"
+      ]
     }
   ]
 }
