@@ -1,6 +1,6 @@
 # tn1
 
-The command line of TN1, the small integer network behind Ergo's advisory lint rules, on the module `ergo.dev/tn1` (`modules/tn1`). It reads feature records, not source: a host's parser makes the record (Ergo's: `go run ./scripts/tn1record`; a TypeScript host fills the same record from its own tree), so one network and one engine serve both languages.
+The command line of TN1, the small integer network behind Ergo's advisory lint rules, on the module `ergo.dev/tn1` (`modules/tn1`). It reads feature records, not source: a host's parser makes the record (Ergo's: `scripts/tn1record`; a TypeScript host fills the same record from its own tree), so one network and one engine serve both languages.
 
 ```sh
 tn1 gen control                     # the narration control's weights

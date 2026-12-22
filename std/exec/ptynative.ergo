@@ -1554,59 +1554,71 @@ func ptynativeRoutesAgree(o ptynativeOps, root string, inForm bool, name string,
 	viaBody == viaGo
 }
 
-// StartInteractiveRoutesStreamsAsGo: an interactive child starts through
-// ExecStartInteractive and ExecStartInteractiveIn as through the Go
-// bindings, for each sink arrangement drawn: cat fed text writes it to
-// the pipe, the file (append or truncate) or the null device the sink
-// names, and the In form of a root starts alike; a sink path outside the
-// root is refused with the same Denied failure (Go's confinement, as a
-// test's Host runs it, against confineVia and confineSinkVia over the
-// primitive). outKind draws the arrangement and text is the child's
-// standard input. A law holds no Host, so it gives its helpers the
-// primitives and the Go bindings as a ptynativeOps.
-law StartInteractiveRoutesStreamsAsGo(outKind uint8, text string) {
-	let o = ptynativeOps{
-		run:     func(req string) (int, string, string, int, int) { rawRun(req) },
-		start:   func(rt string, ia bool, g duration, req string) (Running, int, int, int, string) { rawStart(rt, ia, g, req) },
-		goStart: func(name string, args []string, env Map[string, string], r ptynativeRoute, outPath string, errPath string) Running fails NotFound | Denied | Failed {
-			try hostStartInteractive(name, args, env, "", "", 0s, r.outKind, outPath, r.outAppend, r.errKind, errPath, r.errAppend)
-		},
-		goStartIn: func(root string, name string, args []string, env Map[string, string], r ptynativeRoute, outPath string, errPath string) Running fails NotFound | Denied | Failed {
-			try hostStartInteractiveIn(root, name, args, env, root, "", 0s, r.outKind, outPath, r.outAppend, r.errKind, errPath, r.errAppend)
-		},
-	}
-	let (made, dirOut) = ptynativeSh(o, "mktemp -d /tmp/ergo-exec-start-interactive-XXXXXX", []string{})
-	if made != 0 {
-		return true
-	}
-	let base = strings.TrimSpace(dirOut)
-	let root = base + "/r"
-	let _ = ptynativeSh(o, "mkdir \"$1\"", []string{root})
-	let env = Map[string, string]{"PATH": "/usr/bin:/bin"}
-	let r = ptynativeRouteOf(int(outKind))
-	let (name, args) = if r.stderr {
-		("sh", []string{"-c", "cat >&2"})
-	} else {
-		("cat", []string{})
-	}
-	let okOut = ptynativeRoutesAgree(o, "", false, name, args, env, r, text, base+"/out", base+"/err")
-	let okIn = ptynativeRoutesAgree(o, root, true, name, args, env, r, text, root+"/out", root+"/err")
-	let outside = base + "/outside"
-	let viaGo = ptynativeStartOutcome(func() Running fails NotFound | Denied | Failed {
-		let cmd = New("cat", []string{})
-		let dir = try confine(root, cmd.Dir, cmd.Args)
-		let out = try confineSink(root, outside)
-		let errs = try confineSink(root, "")
-		try hostStartInteractiveIn(root, cmd.Name, cmd.Args, testEnv(root, env), dir, cmd.Stdin, cmd.Grace, 2, out, false, 1, errs, false)
-	})
-	let viaBody = ptynativeStartOutcome(func() Running fails NotFound | Denied | Failed {
-		let cmd = New("cat", []string{})
-		let dir = try confineVia(root, cmd.Dir, cmd.Args, func(rt string, p string) (string, bool) { rawConfine(rt, p) })
-		let out = try confineSinkVia(root, outside, func(rt string, p string) (string, bool) { rawConfine(rt, p) })
-		let errs = try confineSinkVia(root, "", func(rt string, p string) (string, bool) { rawConfine(rt, p) })
-		try startVia(root, true, cmd.Name, cmd.Args, testEnv(root, env), dir, cmd.Stdin, cmd.Grace, 2, out, false, 1, errs, false, o.start)
-	})
-	let refused = viaGo == viaBody && viaGo == "Denied "+outside
-	let _ = ptynativeSh(o, "rm -f \"$1/out\" \"$1/err\" \"$1/outside\" \"$1/r/out\" \"$1/r/err\"; rmdir \"$1/r\" \"$1\"", []string{base})
-	okOut && okIn && refused
+// ptynativeBodies is the test's Host the law of the bodies above runs
+// under, in its folder.
+type ptynativeBodies {
+	ptynativeHost() Host,
+
+	// StartInteractiveRoutesStreamsAsGo: an interactive child starts through
+	// ExecStartInteractive and ExecStartInteractiveIn as through the Go
+	// bindings, for each sink arrangement drawn: cat fed text writes it to
+	// the pipe, the file (append or truncate) or the null device the sink
+	// names, and the In form of a root starts alike; a sink path outside the
+	// root is refused with the same Denied failure (Go's confinement, as a
+	// test's Host runs it, against confineVia and confineSinkVia over the
+	// primitive). outKind draws the arrangement and text is the child's
+	// standard input. A law holds no Host, so it gives its helpers the
+	// primitives and the Go bindings as a ptynativeOps.
+	law StartInteractiveRoutesStreamsAsGo(outKind uint8, text string) {
+		let o = ptynativeOps{
+			run:     func(req string) (int, string, string, int, int) { rawRun(req) },
+			start:   func(rt string, ia bool, g duration, req string) (Running, int, int, int, string) { rawStart(rt, ia, g, req) },
+			goStart: func(name string, args []string, env Map[string, string], r ptynativeRoute, outPath string, errPath string) Running fails NotFound | Denied | Failed {
+				try hostStartInteractive(name, args, env, "", "", 0s, r.outKind, outPath, r.outAppend, r.errKind, errPath, r.errAppend)
+			},
+			goStartIn: func(root string, name string, args []string, env Map[string, string], r ptynativeRoute, outPath string, errPath string) Running fails NotFound | Denied | Failed {
+				try hostStartInteractiveIn(root, name, args, env, root, "", 0s, r.outKind, outPath, r.outAppend, r.errKind, errPath, r.errAppend)
+			},
+		}
+		let base = ptynativeHost().root
+		let root = base + "/r"
+		let _ = ptynativeSh(o, "mkdir \"$1\"", []string{root})
+		let env = Map[string, string]{"PATH": "/usr/bin:/bin"}
+		let r = ptynativeRouteOf(int(outKind))
+		let (name, args) = if r.stderr {
+			("sh", []string{"-c", "cat >&2"})
+		} else {
+			("cat", []string{})
+		}
+		let okOut = ptynativeRoutesAgree(o, "", false, name, args, env, r, text, base+"/out", base+"/err")
+		let okIn = ptynativeRoutesAgree(o, root, true, name, args, env, r, text, root+"/out", root+"/err")
+		let outside = base + "/outside"
+		let viaGo = ptynativeStartOutcome(func() Running fails NotFound | Denied | Failed {
+			let cmd = New("cat", []string{})
+			let dir = try confine(root, cmd.Dir, cmd.Args)
+			let out = try confineSink(root, outside)
+			let errs = try confineSink(root, "")
+			try hostStartInteractiveIn(root, cmd.Name, cmd.Args, testEnv(root, env), dir, cmd.Stdin, cmd.Grace, 2, out, false, 1, errs, false)
+		})
+		let viaBody = ptynativeStartOutcome(func() Running fails NotFound | Denied | Failed {
+			let cmd = New("cat", []string{})
+			let dir = try confineVia(root, cmd.Dir, cmd.Args, func(rt string, p string) (string, bool) { rawConfine(rt, p) })
+			let out = try confineSinkVia(root, outside, func(rt string, p string) (string, bool) { rawConfine(rt, p) })
+			let errs = try confineSinkVia(root, "", func(rt string, p string) (string, bool) { rawConfine(rt, p) })
+			try startVia(root, true, cmd.Name, cmd.Args, testEnv(root, env), dir, cmd.Stdin, cmd.Grace, 2, out, false, 1, errs, false, o.start)
+		})
+		let refused = viaGo == viaBody && viaGo == "Denied "+outside
+		okOut && okIn && refused
+	},
 }
+
+type ptynativeCase { h Host } implements ptynativeBodies
+
+func ptynativeHost(c ptynativeCase) Host { c.h }
+
+// ptynativeCaseOf is the test's Host as a ptynativeBodies. It is the one
+// way to make a ptynativeCase, so no law case draws a Host.
+func ptynativeCaseOf() ptynativeCase needs os.TestAmbient { ptynativeCase{h: NewTestHost()} }
+
+// ptynativeOnCase is the context the law of ptynativeBodies runs under.
+let ptynativeOnCase = context needs os.TestAmbient { ptynativeBodies: ptynativeCaseOf() }

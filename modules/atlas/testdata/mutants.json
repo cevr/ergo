@@ -8390,6 +8390,138 @@
       "killers": [
         "modules/atlas/unitrun:law:AScriptedReplyQuotesItsOwnCallsResults"
       ]
+    },
+    {
+      "name": "atlas-openai-chat-omits-reasoning",
+      "origin": "ATLAS-A-TRANSCRIPT-KEEPS-A-REPLYS-REASONING",
+      "file": "modules/atlas/providers/direct/wire_openai.ergo",
+      "decl": "openAIMessagesJSON",
+      "from": "}.Concat(wireOpenAIReasoningMembers(a.Reasoning))",
+      "to": "}.Concat(wireOpenAIReasoningMembers(llm.NoReasoning))",
+      "rule": "The OpenAI chat wire sends an assistant message's reasoning back under the member it came under (DeepSeek thinking mode with tools).",
+      "killers": [
+        "modules/atlas/providers/direct:law:AReplysReasoningReachesTheNextRequestOnTheOpenAIChatWire"
+      ]
+    },
+    {
+      "name": "atlas-openai-chat-sends-reasoning-for-none",
+      "origin": "ATLAS-A-TRANSCRIPT-KEEPS-A-REPLYS-REASONING",
+      "file": "modules/atlas/providers/direct/wire_openai.ergo",
+      "decl": "wireOpenAIReasoningMembers",
+      "from": "\tlet mut out = []json.Member{}\n\tfor i, key in keys {",
+      "to": "\tlet mut out = []json.Member{json.Member{Key: wireOpenAIDefaultReasoningMember, Value: JSONString(\"\")}}\n\tfor i, key in keys {",
+      "rule": "An assistant message with no reasoning sends no reasoning member.",
+      "killers": [
+        "modules/atlas/providers/direct:law:AReplysReasoningReachesTheNextRequestOnTheOpenAIChatWire"
+      ]
+    },
+    {
+      "name": "atlas-anthropic-drops-signature",
+      "origin": "ATLAS-A-TRANSCRIPT-KEEPS-A-REPLYS-REASONING",
+      "file": "modules/atlas/providers/direct/wire_anthropic.ergo",
+      "decl": "wireAnthropicReplyBlocks",
+      "from": "json.Member{Key: \"signature\", Value: JSONString(p.Opaque)},",
+      "to": "json.Member{Key: \"signature\", Value: JSONString(\"\")},",
+      "rule": "Each thinking block goes back unmodified with its signature (Anthropic, Send thinking blocks back).",
+      "killers": [
+        "modules/atlas/providers/direct:law:AReplysReasoningReachesTheNextRequestOnTheAnthropicWire"
+      ]
+    },
+    {
+      "name": "atlas-anthropic-thinking-after-tool-use",
+      "origin": "ATLAS-A-TRANSCRIPT-KEEPS-A-REPLYS-REASONING",
+      "file": "modules/atlas/providers/direct/wire_anthropic.ergo",
+      "decl": "appendAnthropicMessageBlocks",
+      "from": "\t\tlet mut out = wireAnthropicReplyBlocks(a.Text, a.Reasoning)\n\t\tfor c in a.Calls {\n\t\t\tout = out.Append(JSONObject([]json.Member{\n\t\t\t\tjson.Member{Key: \"type\", Value: JSONString(\"tool_use\")},\n\t\t\t\tjson.Member{Key: \"id\", Value: JSONString(c.Id)},\n\t\t\t\tjson.Member{Key: \"name\", Value: JSONString(c.Name)},\n\t\t\t\tjson.Member{Key: \"input\", Value: decodeArgsObjectOrEmpty(c.Arguments)},\n\t\t\t}))\n\t\t}\n\t\t(\"assistant\", out)",
+      "to": "\t\tlet mut out = []json.Value{}\n\t\tfor c in a.Calls {\n\t\t\tout = out.Append(JSONObject([]json.Member{\n\t\t\t\tjson.Member{Key: \"type\", Value: JSONString(\"tool_use\")},\n\t\t\t\tjson.Member{Key: \"id\", Value: JSONString(c.Id)},\n\t\t\t\tjson.Member{Key: \"name\", Value: JSONString(c.Name)},\n\t\t\t\tjson.Member{Key: \"input\", Value: decodeArgsObjectOrEmpty(c.Arguments)},\n\t\t\t}))\n\t\t}\n\t\t(\"assistant\", out.Concat(wireAnthropicReplyBlocks(a.Text, a.Reasoning)))",
+      "rule": "A reply's thinking blocks and text come before its tool_use blocks.",
+      "killers": [
+        "modules/atlas/providers/direct:law:AReplysReasoningReachesTheNextRequestOnTheAnthropicWire"
+      ]
+    },
+    {
+      "name": "atlas-anthropic-moves-a-block-before-the-text",
+      "origin": "ATLAS-A-TRANSCRIPT-KEEPS-A-REPLYS-REASONING",
+      "file": "modules/atlas/providers/direct/wire_anthropic.ergo",
+      "decl": "wireAnthropicReplyBlocks",
+      "from": "if p.TextBefore > at && p.TextBefore <= text.Len() {",
+      "to": "if false && p.TextBefore > at && p.TextBefore <= text.Len() {",
+      "rule": "A thinking block goes back where it stood in the reply's text (reordering is a 400).",
+      "killers": [
+        "modules/atlas/providers/direct:law:AReplysReasoningReachesTheNextRequestOnTheAnthropicWire"
+      ]
+    },
+    {
+      "name": "atlas-anthropic-keeps-the-starts-signature",
+      "origin": "ATLAS-A-TRANSCRIPT-KEEPS-A-REPLYS-REASONING",
+      "file": "modules/atlas/providers/direct/wire_anthropic.ergo",
+      "decl": "onAnthContentBlockDelta",
+      "from": "Seal: if st.Blocks[slotIdx.Value].SealStreamed {",
+      "to": "Seal: if true || st.Blocks[slotIdx.Value].SealStreamed {",
+      "rule": "The first streamed signature replaces the one the block's start gave.",
+      "killers": [
+        "modules/atlas/providers/direct:law:AReplysReasoningReachesTheNextRequestOnTheAnthropicWire"
+      ]
+    },
+    {
+      "name": "atlas-loop-message-drops-reasoning",
+      "origin": "ATLAS-A-TRANSCRIPT-KEEPS-A-REPLYS-REASONING",
+      "file": "modules/atlas/direct/loop.ergo",
+      "decl": "RunDirectLoop",
+      "from": "let nextMsgs = st.Messages.Append(so.Turn.Transcribe())",
+      "to": "let nextMsgs = st.Messages.Append(llm.Assistant{Text: so.Turn.Text, Calls: so.Turn.Calls, Reasoning: llm.NoReasoning})",
+      "rule": "The request after a tool turn carries that turn's reasoning (the loop adds a reply by llm.Transcribe).",
+      "killers": [
+        "modules/atlas/direct:law:ALoopsNextRequestCarriesTheReplysReasoning"
+      ]
+    },
+    {
+      "name": "atlas-compaction-budget-ignores-reasoning",
+      "origin": "ATLAS-A-TRANSCRIPT-KEEPS-A-REPLYS-REASONING",
+      "file": "modules/atlas/direct/compact.ergo",
+      "decl": "messageCharLen",
+      "from": "n = n + p.Text.Len() + p.Opaque.Len()",
+      "to": "n = n + p.Opaque.Len()",
+      "rule": "A transcript's length for compaction counts the reasoning the wire sends back.",
+      "killers": [
+        "modules/atlas/direct:law:ReasoningCountsTowardTheCompactionBudget"
+      ]
+    },
+    {
+      "name": "atlas-a-cut-keeps-a-signed-part",
+      "origin": "ATLAS-A-TRANSCRIPT-KEEPS-A-REPLYS-REASONING",
+      "file": "modules/atlas/direct/compact.ergo",
+      "decl": "compactAfterACut",
+      "from": "if p.Kind == llm.Plain {",
+      "to": "if p.Kind != llm.Redacted {",
+      "rule": "A reply kept after a cut holds no Signed or Redacted reasoning (each is bound to the messages before it).",
+      "killers": [
+        "modules/atlas/direct:law:AKeptTurnKeepsOnlyTheReasoningACutLeavesValid"
+      ]
+    },
+    {
+      "name": "atlas-a-cut-strips-a-plain-part",
+      "origin": "ATLAS-A-TRANSCRIPT-KEEPS-A-REPLYS-REASONING",
+      "file": "modules/atlas/direct/compact.ergo",
+      "decl": "compactAfterACut",
+      "from": "kept = kept.Append(p)",
+      "to": "kept = kept.Append(llm.ReasoningPart{..p, Text: \"\"})",
+      "rule": "A reply kept after a cut keeps its Plain reasoning.",
+      "killers": [
+        "modules/atlas/direct:law:AKeptTurnKeepsOnlyTheReasoningACutLeavesValid"
+      ]
+    },
+    {
+      "name": "atlas-no-cut-strips-a-signed-part",
+      "origin": "ATLAS-A-TRANSCRIPT-KEEPS-A-REPLYS-REASONING",
+      "file": "modules/atlas/direct/compact.ergo",
+      "decl": "CompactTranscript",
+      "from": "\tif maxChars <= 0 || total <= maxChars {\n\t\treturn CompactionResult{Messages: ms,",
+      "to": "\tif maxChars <= 0 || total <= maxChars {\n\t\tlet mut all = []llm.Message{}\n\t\tfor m in ms {\n\t\t\tall = all.Append(compactAfterACut(m))\n\t\t}\n\t\treturn CompactionResult{Messages: all,",
+      "rule": "With no cut the transcript is the one given, part for part.",
+      "killers": [
+        "modules/atlas/direct:law:AKeptTurnKeepsOnlyTheReasoningACutLeavesValid"
+      ]
     }
   ]
 }

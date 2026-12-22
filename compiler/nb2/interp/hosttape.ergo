@@ -162,6 +162,27 @@ func hosttapeRecord(r mut hosttapeReplay, tape []HostOp, path string, entry Host
 	t
 }
 
+// hosttapeRecordOn appends entry, which fiber path asked for, onto m.Tape in
+// place (after a mark when the tape's last fiber is another) and advances
+// m.tapeCur for path without cloning m.Tape.
+func hosttapeRecordOn(m mut Machine, path string, entry HostOp) {
+	let last = if (*m).tapeCur.recLen == (*m).Tape.Len() { (*m).tapeCur.recWho } else { hosttapeLastWho((*m).Tape) }
+	if last != path {
+		(*m).Tape = (*m).Tape.Append(HostOp{Op: hosttapeMark, Args: path, Ints: []int{}, Str: "", Strs: []string{}})
+	}
+	(*m).Tape = (*m).Tape.Append(entry)
+	let n = (*m).Tape.Len()
+	(*m).tapeCur.recWho = path
+	(*m).tapeCur.recLen = n
+	let taken = match (*m).tapeCur.cur.Get(path) {
+	case option.Some[hosttapeCursor] as k:
+		k.Value.taken
+	case option.None:
+		0
+	}
+	(*m).tapeCur.cur = (*m).tapeCur.cur.Put(path, hosttapeCursor{at: n, who: path, taken: taken + 1, from: n})
+}
+
 // hosttapeNewRun starts the naming of a run's tasks again (a law's next
 // case on the same machine): the entry's cursor goes on where it was, and
 // every task is born again (hosttapeBorn), so each case's tasks have the
@@ -241,6 +262,40 @@ func hosttapeTake(r mut hosttapeReplay, tape []HostOp, path string, name string,
 		return Defect{"panic: nb2 interp: host tape mismatch at \(c.at): got \(name)(\(atText)), tape has \(entry.Op)(\(entry.Args))" + hosttapeOfFiber(path, c.taken) + hosttapeOwnFrom(tape, c.at, path)}
 	}
 	entry
+}
+
+// hosttapeTakeOn advances m.tapeCur to the next entry of fiber path's own
+// sequence on m.Tape for name(atText) and returns the cursor whose at
+// indexes m.Tape[c.at]. Reading m.Tape through the single borrow m avoids
+// passing m.Tape beside &m.tapeCur, so V2 value lowering never clones m.Tape.
+func hosttapeTakeOn(m mut Machine, path string, name string, atText string) hosttapeCursor fails Defect {
+	let mut c = match (*m).tapeCur.cur.Get(path) {
+	case option.Some[hosttapeCursor] as k:
+		k.Value
+	case option.None:
+		hosttapeCursor{at: 0, who: hosttapeEntry, taken: 0, from: 0}
+	}
+	for c.at < (*m).Tape.Len() {
+		let op = (*m).Tape[c.at].Op
+		if op == hosttapeMark {
+			c = hosttapeCursor{..c, at: c.at + 1, who: (*m).Tape[c.at].Args}
+		} else if c.who == path {
+			break
+		} else {
+			c = hosttapeCursor{..c, at: c.at + 1}
+		}
+	}
+	(*m).tapeCur.cur = (*m).tapeCur.cur.Put(path, c)
+	if c.at >= (*m).Tape.Len() {
+		return Defect{hostMissing + name + " " + atText + hosttapeOfFiber(path, c.taken)}
+	}
+	let op = (*m).Tape[c.at].Op
+	let gotArgs = (*m).Tape[c.at].Args
+	(*m).tapeCur.cur = (*m).tapeCur.cur.Put(path, hosttapeCursor{at: c.at + 1, who: path, taken: c.taken + 1, from: c.at + 1})
+	if op != name || gotArgs != atText {
+		return Defect{"panic: nb2 interp: host tape mismatch at \(c.at): got \(name)(\(atText)), tape has \(op)(\(gotArgs))" + hosttapeOfFiber(path, c.taken) + hosttapeOwnFrom((*m).Tape, c.at, path)}
+	}
+	c
 }
 
 // hosttapeOfFiber names fiber path and its call taken (from 0) in a
