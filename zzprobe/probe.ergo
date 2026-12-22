@@ -1,0 +1,584 @@
+import core
+import sync
+import task
+import tasks
+
+type Fail {}
+
+type Cap { closes sync.Ref[int] } implements core.Closer
+
+func Close(c Cap) { c.closes.Update(func(v int) int { v + 1 }) }
+
+func use(c Cap) int { c.closes.Get() }
+
+type Box { set tasks.Set[Fail] }
+
+type TBox { t task.Task[int, Fail] }
+
+type Both { held Cap, set tasks.Set[Fail] }
+
+type Swapped { set tasks.Set[Fail], held Cap }
+
+func keep(s own tasks.Set[Fail]) tasks.Set[Fail] { s }
+
+func lookBox(b Box) int { b.set.Len() }
+
+type Hold { cap Cap }
+
+func look(s tasks.Set[Fail]) int { s.Len() }
+
+func lentParam(held Cap, c bool) tasks.Set[Fail] {
+	let set = tasks.NewSet[Fail](tasks.FailFast)
+	tasks.Go(set, func() { let _ = use(held) }) catch {
+	case tasks.Closed:
+	}
+	set
+}
+
+func letAlias(held own Cap, c bool) tasks.Set[Fail] {
+	let set = tasks.NewSet[Fail](tasks.FailFast)
+	tasks.Go(set, func() { let _ = use(held) }) catch {
+	case tasks.Closed:
+	}
+	let u = set
+	u
+}
+
+func boxLet(held own Cap, c bool) Box {
+	let set = tasks.NewSet[Fail](tasks.FailFast)
+	tasks.Go(set, func() { let _ = use(held) }) catch {
+	case tasks.Closed:
+	}
+	let b = Box{set: set}
+	b
+}
+
+func boxLetKept(held own Cap, c bool) int {
+	let set = tasks.NewSet[Fail](tasks.FailFast)
+	tasks.Go(set, func() { let _ = use(held) }) catch {
+	case tasks.Closed:
+	}
+	let b = Box{set: set}
+	b.set.Len()
+}
+
+func boxField(held own Cap, c bool) tasks.Set[Fail] {
+	let set = tasks.NewSet[Fail](tasks.FailFast)
+	tasks.Go(set, func() { let _ = use(held) }) catch {
+	case tasks.Closed:
+	}
+	let b = Box{set: set}
+	b.set
+}
+
+func boxGo(held own Cap, c bool) Box {
+	let b = Box{set: tasks.NewSet[Fail](tasks.FailFast)}
+	tasks.Go(b.set, func() { let _ = use(held) }) catch {
+	case tasks.Closed:
+	}
+	b
+}
+
+func both(held own Cap, c bool) Both {
+	let set = tasks.NewSet[Fail](tasks.FailFast)
+	tasks.Go(set, func() { let _ = use(held) }) catch {
+	case tasks.Closed:
+	}
+	Both{held: held, set: set}
+}
+
+func swapped(held own Cap, c bool) Swapped {
+	let set = tasks.NewSet[Fail](tasks.FailFast)
+	tasks.Go(set, func() { let _ = use(held) }) catch {
+	case tasks.Closed:
+	}
+	Swapped{set: set, held: held}
+}
+
+func stopThenReturn(held own Cap, c bool) tasks.Set[Fail] {
+	let set = tasks.NewSet[Fail](tasks.FailFast)
+	tasks.Go(set, func() { let _ = use(held) }) catch {
+	case tasks.Closed:
+	}
+	set.Stop()
+	set
+}
+
+func waitThenReturn(held own Cap, c bool) tasks.Set[Fail] {
+	let set = tasks.NewSet[Fail](tasks.FailFast)
+	tasks.Go(set, func() { let _ = use(held) }) catch {
+	case tasks.Closed:
+	}
+	set.Wait() catch {
+	case Fail:
+	}
+	set
+}
+
+func stopOneArm(held own Cap, c bool) tasks.Set[Fail] {
+	let set = tasks.NewSet[Fail](tasks.FailFast)
+	tasks.Go(set, func() { let _ = use(held) }) catch {
+	case tasks.Closed:
+	}
+	if c { set.Stop() }
+	set
+}
+
+func goOneArm(held own Cap, c bool) tasks.Set[Fail] {
+	let set = tasks.NewSet[Fail](tasks.FailFast)
+	if c {
+	tasks.Go(set, func() { let _ = use(held) }) catch {
+	case tasks.Closed:
+	}
+	}
+	set
+}
+
+func goThenLeave(held own Cap, c bool) tasks.Set[Fail] {
+	let set = tasks.NewSet[Fail](tasks.FailFast)
+	if c {
+	tasks.Go(set, func() { let _ = use(held) }) catch {
+	case tasks.Closed:
+	}
+		return tasks.NewSet[Fail](tasks.FailFast)
+	}
+	set
+}
+
+func goArmStops(held own Cap, c bool) tasks.Set[Fail] {
+	let set = tasks.NewSet[Fail](tasks.FailFast)
+	if c {
+	tasks.Go(set, func() { let _ = use(held) }) catch {
+	case tasks.Closed:
+	}
+		set.Stop()
+	}
+	set
+}
+
+func returnBeforeGo(held own Cap, c bool) tasks.Set[Fail] {
+	let set = tasks.NewSet[Fail](tasks.FailFast)
+	if c { return set }
+	tasks.Go(set, func() { let _ = use(held) }) catch {
+	case tasks.Closed:
+	}
+	set.Stop()
+	tasks.NewSet[Fail](tasks.FailFast)
+}
+
+func armValue(held own Cap, c bool) tasks.Set[Fail] {
+	let set = tasks.NewSet[Fail](tasks.FailFast)
+	tasks.Go(set, func() { let _ = use(held) }) catch {
+	case tasks.Closed:
+	}
+	if c { set } else { tasks.NewSet[Fail](tasks.FailFast) }
+}
+
+func matchValue(held own Cap, c bool) tasks.Set[Fail] {
+	let set = tasks.NewSet[Fail](tasks.FailFast)
+	tasks.Go(set, func() { let _ = use(held) }) catch {
+	case tasks.Closed:
+	}
+	match c {
+	case true:
+		set
+	case false:
+		tasks.NewSet[Fail](tasks.FailFast)
+	}
+}
+
+func armLet(held own Cap, c bool) int {
+	let set = tasks.NewSet[Fail](tasks.FailFast)
+	tasks.Go(set, func() { let _ = use(held) }) catch {
+	case tasks.Closed:
+	}
+	let u = if c { set } else { tasks.NewSet[Fail](tasks.FailFast) }
+	u.Len()
+}
+
+func armLetOut(held own Cap, c bool) tasks.Set[Fail] {
+	let set = tasks.NewSet[Fail](tasks.FailFast)
+	tasks.Go(set, func() { let _ = use(held) }) catch {
+	case tasks.Closed:
+	}
+	let u = if c { set } else { tasks.NewSet[Fail](tasks.FailFast) }
+	u
+}
+
+func setFirst(c bool, r sync.Ref[int]) tasks.Set[Fail] {
+	let set = tasks.NewSet[Fail](tasks.FailFast)
+	let held = Cap{closes: r}
+	tasks.Go(set, func() { let _ = use(held) }) catch {
+	case tasks.Closed:
+	}
+	set
+}
+
+func setParam(held own Cap, set own tasks.Set[Fail]) tasks.Set[Fail] {
+	tasks.Go(set, func() { let _ = use(held) }) catch {
+	case tasks.Closed:
+	}
+	set
+}
+
+func borrowCall(held own Cap, c bool) int {
+	let set = tasks.NewSet[Fail](tasks.FailFast)
+	tasks.Go(set, func() { let _ = use(held) }) catch {
+	case tasks.Closed:
+	}
+	look(set)
+}
+
+func mutSet(held own Cap, c bool) tasks.Set[Fail] {
+	let mut set = tasks.NewSet[Fail](tasks.FailFast)
+	tasks.Go(set, func() { let _ = use(held) }) catch {
+	case tasks.Closed:
+	}
+	set = tasks.NewSet[Fail](tasks.FailFast)
+	set
+}
+
+func assignOut(held own Cap, c bool) int {
+	let mut out = tasks.NewSet[Fail](tasks.FailFast)
+	let set = tasks.NewSet[Fail](tasks.FailFast)
+	tasks.Go(set, func() { let _ = use(held) }) catch {
+	case tasks.Closed:
+	}
+	out = set
+	out.Len()
+}
+
+func assignOutRet(held own Cap, c bool) tasks.Set[Fail] {
+	let mut out = tasks.NewSet[Fail](tasks.FailFast)
+	let set = tasks.NewSet[Fail](tasks.FailFast)
+	tasks.Go(set, func() { let _ = use(held) }) catch {
+	case tasks.Closed:
+	}
+	out = set
+	out
+}
+
+func assignLetBefore(c bool, r sync.Ref[int]) int {
+	let mut out = tasks.NewSet[Fail](tasks.FailFast)
+	let held = Cap{closes: r}
+	let set = tasks.NewSet[Fail](tasks.FailFast)
+	tasks.Go(set, func() { let _ = use(held) }) catch {
+	case tasks.Closed:
+	}
+	out = set
+	out.Len()
+}
+
+func blockTail(c bool, r sync.Ref[int]) int {
+	let u = if c {
+		let held = Cap{closes: r}
+	let t = task.Go(func() int fails Fail { use(held) })
+		t
+	} else {
+		task.Go(func() int fails Fail { 0 })
+	}
+	u.Stop()
+	1
+}
+
+func blockTailOuterRoot(held own Cap, c bool) int {
+	let u = if c {
+	let t = task.Go(func() int fails Fail { use(held) })
+		t
+	} else {
+		task.Go(func() int fails Fail { 0 })
+	}
+	u.Stop()
+	1
+}
+
+func tbox(held own Cap, c bool) TBox {
+	let t = task.Go(func() int fails Fail { use(held) })
+	TBox{t}
+}
+
+func tboxDirect(held own Cap, c bool) TBox {
+	let b = TBox{t: task.Go(func() int fails Fail { use(held) })}
+	b
+}
+
+func tStop(held own Cap, c bool) task.Task[int, Fail] {
+	let t = task.Go(func() int fails Fail { use(held) })
+	t.Stop()
+	t
+}
+
+func tuple(held own Cap, c bool) (int, tasks.Set[Fail]) {
+	let set = tasks.NewSet[Fail](tasks.FailFast)
+	tasks.Go(set, func() { let _ = use(held) }) catch {
+	case tasks.Closed:
+	}
+	(1, set)
+}
+
+func tupleLet(held own Cap, c bool) (int, tasks.Set[Fail]) {
+	let set = tasks.NewSet[Fail](tasks.FailFast)
+	tasks.Go(set, func() { let _ = use(held) }) catch {
+	case tasks.Closed:
+	}
+	let p = (1, set)
+	p
+}
+
+func list(held own Cap, c bool) []tasks.Set[Fail] {
+	let set = tasks.NewSet[Fail](tasks.FailFast)
+	tasks.Go(set, func() { let _ = use(held) }) catch {
+	case tasks.Closed:
+	}
+	[]tasks.Set[Fail]{set}
+}
+
+func namedBody(held own Cap, c bool) tasks.Set[Fail] {
+	let set = tasks.NewSet[Fail](tasks.FailFast)
+	let f = func() { let _ = use(held) }
+	tasks.Go(set, f) catch {
+	case tasks.Closed:
+	}
+	set
+}
+
+func block(held own Cap, c bool) tasks.Set[Fail] {
+	let set = tasks.NewSet[Fail](tasks.FailFast)
+	tasks.Go(set) { let _ = use(held) } catch {
+	case tasks.Closed:
+	}
+	set
+}
+
+func handedArm(held own Cap, c bool) {
+	let set = tasks.NewSet[Fail](tasks.FailFast)
+	tasks.Go(set, func() { let _ = use(held) }) catch {
+	case tasks.Closed:
+	}
+	if c { let _ = look(keep(set)) }
+}
+
+func twoRoots(held own Cap, other own Cap) tasks.Set[Fail] {
+	let set = tasks.NewSet[Fail](tasks.FailFast)
+	tasks.Go(set, func() { let _ = use(held) }) catch {
+	case tasks.Closed:
+	}
+	tasks.Go(set, func() { let _ = use(other) }) catch {
+	case tasks.Closed:
+	}
+	set
+}
+
+func loopGo(held own Cap, c bool) tasks.Set[Fail] {
+	let set = tasks.NewSet[Fail](tasks.FailFast)
+	for _ in 0..2 {
+	tasks.Go(set, func() { let _ = use(held) }) catch {
+	case tasks.Closed:
+	}
+	}
+	set
+}
+
+func earlyReturn(held own Cap, c bool) tasks.Set[Fail] {
+	let set = tasks.NewSet[Fail](tasks.FailFast)
+	tasks.Go(set, func() { let _ = use(held) }) catch {
+	case tasks.Closed:
+	}
+	if c { return set }
+	set.Stop()
+	set
+}
+
+func withTail(held own Cap, c bool) tasks.Set[Fail] {
+	let set = tasks.NewSet[Fail](tasks.FailFast)
+	tasks.Go(set, func() { let _ = use(held) }) catch {
+	case tasks.Closed:
+	}
+	with context {} {
+		set
+	}
+}
+
+func inTask(held own Cap, c bool) {
+	let t = task.Go(func() int fails Fail { use(held) })
+	let u = task.Go() { let _ = task.ExitOf(t)
+		1 }
+	u.Stop()
+}
+
+func waitCatchReturn(held own Cap, c bool) tasks.Set[Fail] {
+	let set = tasks.NewSet[Fail](tasks.FailFast)
+	tasks.Go(set, func() { let _ = use(held) }) catch {
+	case tasks.Closed:
+	}
+	set.Wait() catch {
+	case Fail:
+		return set
+	}
+	set
+}
+
+func bothKeyedBack(held own Cap, c bool) Both {
+	let set = tasks.NewSet[Fail](tasks.FailFast)
+	tasks.Go(set, func() { let _ = use(held) }) catch {
+	case tasks.Closed:
+	}
+	Both{set: set, held: held}
+}
+
+func bothLet(held own Cap, c bool) Both {
+	let set = tasks.NewSet[Fail](tasks.FailFast)
+	tasks.Go(set, func() { let _ = use(held) }) catch {
+	case tasks.Closed:
+	}
+	let b = Both{held: held, set: set}
+	b
+}
+
+func boxLent(held own Cap, c bool) int {
+	let set = tasks.NewSet[Fail](tasks.FailFast)
+	tasks.Go(set, func() { let _ = use(held) }) catch {
+	case tasks.Closed:
+	}
+	lookBox(Box{set: set})
+}
+
+func methodGo(held own Cap, c bool) tasks.Set[Fail] {
+	let set = tasks.NewSet[Fail](tasks.FailFast)
+	set.Go(func() { let _ = use(held) }) catch {
+	case tasks.Closed:
+	}
+	set
+}
+
+func nestedFrame(held own Cap, c bool) {
+	let set = tasks.NewSet[Fail](tasks.FailFast)
+	tasks.Go(set, func() { let _ = use(held) }) catch {
+	case tasks.Closed:
+	}
+	let f = func() { let _ = set.Len() }
+	f()
+}
+
+func restart(held own Cap, c bool) tasks.Set[Fail] {
+	let mut set = tasks.NewSet[Fail](tasks.FailFast)
+	for _ in 0..2 {
+	tasks.Go(set, func() { let _ = use(held) }) catch {
+	case tasks.Closed:
+	}
+		set.Stop()
+	}
+	set
+}
+
+func loopLocal(held own Cap, c bool) {
+	for _ in 0..2 {
+	let set = tasks.NewSet[Fail](tasks.FailFast)
+	tasks.Go(set, func() { let _ = use(held) }) catch {
+	case tasks.Closed:
+	}
+		let _ = look(set)
+	}
+}
+
+func loopKeep(held own Cap, c bool) {
+	for _ in 0..2 {
+	let set = tasks.NewSet[Fail](tasks.FailFast)
+	tasks.Go(set, func() { let _ = use(held) }) catch {
+	case tasks.Closed:
+	}
+		let _ = look(keep(set))
+	}
+}
+
+func catchArmGo(held own Cap, c bool) tasks.Set[Fail] {
+	let set = tasks.NewSet[Fail](tasks.FailFast)
+	tasks.Go(set, func() { let _ = use(held) }) catch {
+	case tasks.Closed:
+		return set
+	}
+	set.Stop()
+	set
+}
+
+func borrowTask(held Cap, c bool) {
+	let t = task.Go(func() int fails Fail { use(held) })
+	let _ = task.ExitOf(t)
+}
+
+func matchArms(held own Cap, c bool) tasks.Set[Fail] {
+	let set = tasks.NewSet[Fail](tasks.FailFast)
+	match c {
+	case true:
+	tasks.Go(set, func() { let _ = use(held) }) catch {
+	case tasks.Closed:
+	}
+		set.Stop()
+		set
+	case false:
+		set
+	}
+}
+
+func matchArmsHeld(held own Cap, c bool) tasks.Set[Fail] {
+	let set = tasks.NewSet[Fail](tasks.FailFast)
+	if c {
+	tasks.Go(set, func() { let _ = use(held) }) catch {
+	case tasks.Closed:
+	}
+		set.Stop()
+		return set
+	} else {
+		return set
+	}
+}
+
+func fieldAssign(held own Cap, c bool) Box {
+	let mut b = Box{set: tasks.NewSet[Fail](tasks.FailFast)}
+	let set = tasks.NewSet[Fail](tasks.FailFast)
+	tasks.Go(set, func() { let _ = use(held) }) catch {
+	case tasks.Closed:
+	}
+	b.set = set
+	b
+}
+
+func localInTask(r sync.Ref[int]) {
+	let u = task.Go() {
+		let held = Cap{closes: r}
+	let t = task.Go(func() int fails Fail { use(held) })
+		let _ = task.ExitOf(t)
+		1
+	}
+	u.Stop()
+}
+
+func patternOut(held own Cap, c bool) tasks.Set[Fail] {
+	let set = tasks.NewSet[Fail](tasks.FailFast)
+	tasks.Go(set, func() { let _ = use(held) }) catch {
+	case tasks.Closed:
+	}
+	let (_, s) = (1, set)
+	s
+}
+
+func ownHolds(held own Cap) task.Task[int, Fail] {
+	let inner = held
+	let t = task.Go(func() int fails Fail { use(inner) })
+	t
+}
+
+func fieldUse(b own Hold) task.Task[int, Fail] {
+	let t = task.Go(func() int fails Fail { use(b.cap) })
+	t
+}
+
+func caughtTask(held own Cap, c bool) tasks.Set[Fail] {
+	let set = tasks.NewSet[Fail](tasks.FailFast)
+	tasks.Go(set, func() { let _ = use(held) }) catch {
+	case tasks.Closed:
+	}
+	let u = set
+	u.Stop()
+	u
+}
