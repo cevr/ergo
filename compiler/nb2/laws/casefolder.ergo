@@ -28,8 +28,11 @@ let casefolderNativeWhy = "law: a case in a test folder runs on the interpreter 
 
 // casefolderCase is how a law's cases reach their folder: fn is the
 // folder function casefolderProgram appended to the program and capTy
-// the type of the case's TestAmbient (-1 both when the law's entry takes
-// none).
+// the type of the case's TestAmbient (-1 when the law's entry takes none,
+// the one reading of "its cases run in a folder"). fn is -1 too when the
+// entry's TestAmbient has no folder operation: Program drops an operation
+// no code calls (fromcheck's dropUncalled), as in a test whose context
+// builds a provider under TestAmbient that never asks for the folder.
 type casefolderCase { fn int, capTy int, loopback bool }
 
 // casefolderAmbientAt is the index of prog's entry's TestAmbient
@@ -40,7 +43,7 @@ func casefolderAmbientAt(prog mir.Program) int {
 		return -1
 	}
 	let capTy = t.Locals[t.Params-1]
-	if prog.Types.Types[capTy].Key != "cap:prelude.TestAmbient" || prog.Types.Types[capTy].Fields.Len() != 1 {
+	if prog.Types.Types[capTy].Key != "cap:prelude.TestAmbient" || prog.Types.Types[capTy].Fields.Len() > 1 {
 		return -1
 	}
 	t.Params - 1
@@ -64,6 +67,9 @@ func casefolderProgram(prog mir.Program) (mir.Program, casefolderCase) {
 		return (prog, casefolderCase{fn: -1, capTy: -1, loopback: casefolderHoldsLoopback(prog)})
 	}
 	let capTy = prog.Funcs[prog.Entry].Locals[at]
+	if prog.Types.Types[capTy].Fields.Len() == 0 {
+		return (prog, casefolderCase{fn: -1, capTy: capTy, loopback: casefolderHoldsLoopback(prog)})
+	}
 	let tdTy = prog.Types.Types[prog.Types.Types[capTy].Fields[0].T].Elem
 	let code = []mir.Ins{
 		mir.Ins{..wbIns(mir.OTypeDesc, 1, -1, -1, -1), K: tdTy},
@@ -90,12 +96,12 @@ func casefolderHoldsLoopback(prog mir.Program) bool {
 }
 
 // casefolderTakesAmbient is whether c's cases run in a folder.
-func casefolderTakesAmbient(c casefolderCase) bool { c.fn >= 0 }
+func casefolderTakesAmbient(c casefolderCase) bool { c.capTy >= 0 }
 
 // casefolderJudged is jp for the native tiers, none when c's cases run
 // in a folder, which they make none of (casefolderNativeWhy).
 func casefolderJudged(c casefolderCase, jp judgedProgram) option.Option[judgedProgram] {
-	if c.fn >= 0 {
+	if c.casefolderTakesAmbient() {
 		return option.None
 	}
 	option.Some{Value: jp}
@@ -104,17 +110,19 @@ func casefolderJudged(c casefolderCase, jp judgedProgram) option.Option[judgedPr
 // casefolderArgs is a case's drawn args and, when c's cases run in a
 // folder, its TestAmbient for folder.
 func casefolderArgs(c casefolderCase, args []interp.V, folder string) []interp.V {
-	if c.fn < 0 {
+	if !c.casefolderTakesAmbient() {
 		return args
 	}
-	args.Append(interp.V{..unitV(), N: c.capTy, Xs: []interp.V{interp.V{..unitV(), S: folder}, interp.IntV(c.fn)}})
+	let provider = interp.V{..unitV(), S: folder}
+	let xs = if c.fn < 0 { []interp.V{provider} } else { []interp.V{provider, interp.IntV(c.fn)} }
+	args.Append(interp.V{..unitV(), N: c.capTy, Xs: xs})
 }
 
 // casefolderRun runs one case of args on m: in a folder host made for it
 // and removed at its end when c's cases take one (folder is set to it),
 // else in none (lawsHostCase's gate gives it no host).
 func casefolderRun(c casefolderCase, m mut interp.Machine, inited mut bool, reuseInits bool, args []interp.V, steps int, host option.Option[LawHost], folder mut string) interp.Result {
-	if c.fn < 0 {
+	if !c.casefolderTakesAmbient() {
 		*folder = ""
 		if c.loopback {
 			return lawsHostCase(m, inited, reuseInits, args, steps, runnerSocketsHost(host), "")
@@ -399,4 +407,70 @@ law TestAmbientCaseStaysInItsFolderAndTheFolderIsRemoved(ops []int) {
 		return false
 	}
 	stays == VHolds && refuted == VDisagree && runs == VRefused && bare == VRefused && spends == VRefused && casefolderHandOn(sum, "law Ops.Spends under onCase") == 1 && strings.Contains(runsWhy, "folder sandbox") && left == []string{"sentinel"} && top == []string{"tmp"} && kept == "keep"
+}
+
+// casefolderWriteProgram is Main writing the file f of its working folder
+// and returning the errno, its one parameter the runner's TestAmbient, whose
+// folder operation it has with slot and which Program dropped without.
+func casefolderWriteProgram(slot bool) mir.Program {
+	let mut t = mir.NewTable()
+	let td = mir.Handle(&t, "testdir:github.com/cevr/ergo/runtime/v1.TestDirectory", mir.TUnit)
+	let folderTy = mir.FuncFails(&t, []int{}, td, []int{})
+	let fields = if slot { []mir.Field{mir.Field{Name: "folder", T: folderTy, Off: 0}} } else { []mir.Field{} }
+	let capTy = mir.Intern(&t, mir.Type{Kind: mir.KCap, Name: "TestAmbient", Size: 16, Align: 8, Width: 0, Fields: fields, Variants: []int{}, PayloadOff: 0, Elem: -1, Value: -1, Params: []int{}, Desc: mir.Desc{Drop: true, Share: true, Hash: uint64(0)}, Key: "cap:prelude.TestAmbient"})
+	let code = []mir.Ins{
+		wbIns(mir.OStr, 1, 0, -1, -1),
+		wbIns(mir.OStr, 2, 1, -1, -1),
+		mir.Ins{..wbIns(mir.OConst, 3, -1, -1, -1), K: 420},
+		mir.Ins{..wbIns(mir.OConst, 4, -1, -1, -1), K: 0},
+		mir.Ins{..wbIns(mir.OExt, 5, -1, -1, -1), Xs: []int{1, 2, 3, 4}, S: "ergo_fs_write_file"},
+		wbIns(mir.ORet, -1, 5, -1, -1),
+	}
+	let f = mir.Func{..mir.NewFunc("Main", 1, []int{capTy, mir.TString, mir.TString, mir.TInt, mir.TInt, mir.TInt}, mir.TInt, []int{}, code, 0), MutArgs: []bool{false}}
+	mir.Program{Types: t, Funcs: []mir.Func{f}, Strs: []string{"f", "x"}, Entry: 0, Globals: []int{}, Inits: []int{}}
+}
+
+// ACaseTakesItsFolderWithOrWithoutTheFolderOperation: a case whose entry
+// takes TestAmbient runs in a fresh folder of the host, whether or not the
+// program kept TestAmbient's folder operation (a context's provider built
+// under TestAmbient that never asks for the folder drops it: std rand's
+// onTestRandom). Its file write is performed there, and the folder is gone
+// when the case ends.
+//
+// Kills mutant 'laws-a-slotless-test-ambient-case-gets-no-folder'.
+law ACaseTakesItsFolderWithOrWithoutTheFolderOperation(slot bool) {
+	let mem = fstest.NewMemory()
+	mem.MkdirAll("/tmp") catch {
+	case fs.Denied | fs.Failed:
+		return false
+	}
+	let (judged, c) = casefolderProgram(casefolderWriteProgram(slot))
+	let mut m = interp.New(judged, 100000)
+	let mut inited = false
+	let mut folder = ""
+	let r = with context {
+		fs.Files:    mem,
+		fs.Writes:   mem,
+		fs.Scans:    mem,
+		fs.Entries:  casefolderDisk{mem: mem},
+		fs.Owns:     mem,
+		fs.Pages:    mem,
+		io.Stderr:   io.NewRecorder(),
+		os.Process:  runnerProc,
+		os.Self:     runnerProc,
+		time.Clock:  time.NewManual(0),
+		rand.Random: rand.Seeded(0),
+		rand.Secure: rand.NewSeededSecure(0),
+		exec.Runner: exec.Script{Results: Map[string, exec.Result]{}},
+	} {
+		let host = NewLawHost(1, option.None, option.None, func(dir string, _ func(fs.HostRoot)) fails fs.NotFound | fs.Denied | fs.Failed {
+			return fs.Failed{Path: dir, Reason: "no root"}
+		})
+		c.casefolderRun(&m, &inited, false, []interp.V{}, 100000, option.Some[LawHost]{Value: host}, &folder)
+	}
+	let left = mem.ReadDir("/tmp") catch {
+	case fs.NotFound | fs.Denied | fs.Failed:
+		return false
+	}
+	r.Kind == interp.RValue && r.V.N == 0 && strings.HasPrefix(folder, "/tmp/ergo-case-") && m.Tape.Len() == 1 && left.Len() == 0
 }
