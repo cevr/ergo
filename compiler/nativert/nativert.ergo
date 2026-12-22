@@ -412,6 +412,8 @@ func ParseRows(text string) []Row fails MalformedRow {
 		let row = match r.Shape {
 		case externs.CRow as c:
 			Row{Extern: Extern{Path: r.Path, Name: r.Name, Symbol: c.Symbol, Params: c.Params, Results: c.Results}, Package: "", Function: "", Kind: "", Acquire: ""}
+		case externs.ModelRow as m:
+			Row{Extern: Extern{Path: r.Path, Name: r.Name, Symbol: r.Path + "." + r.Name, Params: m.Params, Results: m.Results}, Package: "", Function: "", Kind: "", Acquire: ""}
 		case externs.TRow as k:
 			Row{Extern: Extern{Path: r.Path, Name: r.Name, Symbol: "", Params: []string{}, Results: []string{}}, Package: "", Function: "", Kind: k.Kind, Acquire: ""}
 		case externs.ErgoRow as e:
@@ -421,6 +423,12 @@ func ParseRows(text string) []Row fails MalformedRow {
 	}
 	out
 }
+
+// IsModelRow is whether r is an m row, "PATH.NAME<TAB>m<TAB>PARAMS<TAB>
+// RESULTS": an extern with no compiled body, which the interpreter runs by
+// a model, or refuses by name when a run reaches it. Its Extern's Symbol is
+// the extern's own PATH.NAME, which the emitter refuses by name.
+func IsModelRow(r Row) bool { externs.IsModelName(r.Extern.Symbol) }
 
 // IsHandleRow is whether r is a t row, or a c row that spells a handle
 // (h), a descriptor (desc) or a status word (status:…): rows nb2 lowers

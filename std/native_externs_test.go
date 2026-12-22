@@ -14,7 +14,8 @@ import (
 // compiler/nativert's ParseRows shape) and native.laws (each one's
 // agreement law) to what std declares: every row names an extern std
 // declares, an Ergo row a function of the named package, a c row a symbol
-// compiler/nativert's std or host files define, every law a law of its
+// compiler/nativert's std or host files define, an m row a model and no
+// body, every law a law of its
 // package (a member law of a provider too), (go:DIR.TestName) a Go test
 // that runs a host primitive or (agree:PROGRAM) an nb2agree program that
 // calls one whose operation needs a capability no law can bind,
@@ -108,7 +109,7 @@ func TestNativeExternRowsResolve(t *testing.T) {
 		}
 		stdC += string(c)
 	}
-	ergoRows, cRows := map[string]bool{}, map[string]bool{}
+	ergoRows, cRows, modelRows := map[string]bool{}, map[string]bool{}, map[string]bool{}
 	kinds := map[string]string{}
 	type acquireRow struct {
 		line      int
@@ -121,6 +122,10 @@ func TestNativeExternRowsResolve(t *testing.T) {
 			t.Errorf("native.externs:%d: std declares no extern go %s", r.line, ext)
 		}
 		switch {
+		case len(f) == 3 && f[0] == "m":
+			// A model row: the native interpreter's model of the extern;
+			// its law row names no primitive, as no body implements it.
+			modelRows[ext] = true
 		case len(f) == 2 && f[0] == "t":
 			kinds[ext] = f[1]
 			if !map[string]bool{"cell": true, "secret": true, "queue": true, "openqueue": true, "exit": true, "taskset": true, "timeline": true, "mapped": true, "alarms": true, "testdir": true, "root": true, "deadline": true, "running": true, "actor": true, "slots": true, "scriptop": true, "taskalarm": true}[f[1]] {
@@ -156,7 +161,7 @@ func TestNativeExternRowsResolve(t *testing.T) {
 				t.Errorf("native.externs:%d: package %s has no func %s", r.line, f[0], f[1])
 			}
 		default:
-			t.Errorf("native.externs:%d: neither PATH.NAME, PACKAGE, FUNCTION nor PATH.NAME, c, SYMBOL, PARAMS, RESULTS", r.line)
+			t.Errorf("native.externs:%d: neither PATH.NAME, PACKAGE, FUNCTION nor PATH.NAME, c, SYMBOL, PARAMS, RESULTS nor PATH.NAME, m, PARAMS, RESULTS", r.line)
 		}
 	}
 	for _, a := range acquires {
@@ -178,7 +183,7 @@ func TestNativeExternRowsResolve(t *testing.T) {
 		if !declared[ext] {
 			t.Errorf("native.laws:%d: std declares no extern go %s", r.line, ext)
 		}
-		if len(r.f) == 2 && !ergoRows[ext] {
+		if len(r.f) == 2 && !ergoRows[ext] && !modelRows[ext] {
 			t.Errorf("native.laws:%d: %s names no primitive and has no native.externs row", r.line, ext)
 		}
 		if len(r.f) == 3 && ergoRows[ext] {
@@ -211,6 +216,14 @@ func TestNativeExternRowsResolve(t *testing.T) {
 	for ext := range cRows {
 		if !lawRows[ext] {
 			t.Errorf("native.externs: %s has no native.laws row", ext)
+		}
+	}
+	for ext := range modelRows {
+		if !lawRows[ext] {
+			t.Errorf("native.externs: %s has no native.laws row", ext)
+		}
+		if ergoRows[ext] || cRows[ext] {
+			t.Errorf("native.externs: %s is modelled and has a body", ext)
 		}
 	}
 	for ext := range ergoRows {
