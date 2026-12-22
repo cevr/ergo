@@ -7,5 +7,3 @@
 modules/cells	api	five demonstration binaries of a UI host; the owner decides libraries case by case (2026-12-21)
 modules/fleet	api	its command line is written by hand; no Api is declared yet
 modules/objstore	api	its command line is written by hand; no Api is declared yet
-modules/orchestrate/orchestrate.Api	rpc	the Api has its command line and MCP tools; its RPC is not generated yet
-modules/tn1	api	its command line is written by hand; no Api is declared yet

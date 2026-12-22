@@ -11,10 +11,10 @@ import strings
 // told apart by them and by the handle (execmemTakes), and a call on a
 // host program's Running is the host tape's. A Wait on a live
 // carrier parks its fiber until a Complete or a Stop ends it (fiber.ergo's
-// waitOn). WaitFor on an ended carrier gives Wait's status, as Go's
-// ExecWaitFor does before it arms any deadline; on a live one it is
-// refused by name: its row has no Expired and no Scheduler. Any other
-// arity, or a handle that is not a carrier's, is refused by name.
+// waitOn). Exited is WaitFor's look before its Wait (std/exec's
+// waitForBody): whether the run ended, with no wait; Reader is the view
+// it looks through, the same carrier. Any other arity, or
+// a handle that is not a carrier's, is refused by name.
 
 // execmemCarrier is one carrier's state; pending is the stdout its
 // stream holds unread, chunks how many chunks that is, fin the status
@@ -48,9 +48,10 @@ let execmemOpComplete = 5
 let execmemOpState = 6
 let execmemOpPid = 7
 let execmemOpWait = 8
-let execmemOpWaitFor = 9
+let execmemOpExited = 9
 let execmemOpStop = 10
 let execmemOpClose = 11
+let execmemOpReader = 12
 
 // execmemRow is one operation's native.externs row: its symbol and arity.
 type execmemRow { sym string, arity int, op int }
@@ -70,9 +71,10 @@ let execmemRows = []execmemRow{
 	execmemRow{sym: "ergo_exec_detached_info", arity: 3, op: execmemOpState},
 	execmemRow{sym: "ergo_exec_running_pid", arity: 1, op: execmemOpPid},
 	execmemRow{sym: "ergo_exec_running_wait", arity: 1, op: execmemOpWait},
-	execmemRow{sym: "ergo_exec_running_wait", arity: 2, op: execmemOpWaitFor},
+	execmemRow{sym: "ergo_exec_running_exited", arity: 1, op: execmemOpExited},
 	execmemRow{sym: "ergo_exec_running_stop", arity: 1, op: execmemOpStop},
 	execmemRow{sym: "ergo_exec_running_close", arity: 1, op: execmemOpClose},
+	execmemRow{sym: "ergo_exec_running_reader", arity: 1, op: execmemOpReader},
 }
 
 // execmemTakes is whether the model answers name on args in the plain
@@ -81,6 +83,9 @@ let execmemRows = []execmemRow{
 // own rows and is a key of the host tape (testsandbox.ergo), 1 or more,
 // where a carrier's handle is negative: its calls stay the tape's.
 func execmemTakes(name string, args []V) bool {
+	if execreplayTakes(name, args) {
+		return true
+	}
 	let op = execmemOpOf(name, args.Len())
 	op >= 0 && (execmemKeyed(op) || op == execmemOpToken || args[0].N < 0)
 }
@@ -88,6 +93,9 @@ func execmemTakes(name string, args []V) bool {
 // execmemTakesRC is execmemTakes in the counted interpreter, whose
 // carrier's handle is its cell.
 func execmemTakesRC(h mut rcHeap, name string, args []rv) bool {
+	if execreplayTakesRC(h, name, args) {
+		return true
+	}
 	let op = execmemOpOf(name, args.Len())
 	if op < 0 {
 		return false
@@ -193,10 +201,10 @@ func execmemStep(c execmemCarrier, op int, ns []int, s string) (execmemCarrier, 
 		let d = execmemCarrier{..c, detached: true, chunks: 0, pending: ""}
 		return (d, execmemAnswer{kind: execmemAnsText, n: 0, s: if c.stream { c.pending } else { "" }, ns: []int{}})
 	}
-	if op == execmemOpWait || op == execmemOpWaitFor {
-		if op == execmemOpWaitFor && !c.done {
-			return (c, execmemKind0(execmemAnsRefused))
-		}
+	if op == execmemOpExited {
+		return (c, execmemBool(c.done))
+	}
+	if op == execmemOpWait {
 		if c.detached {
 			return (c, execmemNum(c.fin))
 		}
@@ -219,6 +227,9 @@ func execmemStep(c execmemCarrier, op int, ns []int, s string) (execmemCarrier, 
 // execmemExtern runs the carrier operation name on args in the plain
 // interpreter.
 func execmemExtern(m mut Machine, name string, args []V) V fails Defect {
+	if execreplayHolds(m, name, args) {
+		return try execreplayExtern(m, name, args)
+	}
 	let op = execmemOpOf(name, args.Len())
 	if op >= 0 && execmemKeyed(op) {
 		if op == execmemOpNew {
@@ -255,6 +266,9 @@ func execmemExtern(m mut Machine, name string, args []V) V fails Defect {
 	if op >= 0 {
 		let at = 0 - args[0].N - 1
 		if at >= 0 && at < m.cells.Len() && m.cellTys[at] == execmemCellTy {
+			if op == execmemOpReader {
+				return args[0]
+			}
 			let (c, a) = execmemFromV(m.cells[at]).execmemStep(op, []int{}, "")
 			if a.kind == execmemAnsParks {
 				return Defect{Msg: wouldPark("Wait on a live memory process")}
@@ -315,6 +329,9 @@ func execmemFromV(v V) execmemCarrier {
 // execmemExternRC is execmemExtern in the counted interpreter, which
 // runs no fibers: a Wait on a live carrier would park.
 func execmemExternRC(h mut rcHeap, name string, args []rv) rv fails Defect {
+	if execreplayTakesRC(h, name, args) {
+		return try execreplayExternRC(h, name, args)
+	}
 	let op = execmemOpOf(name, args.Len())
 	if op >= 0 && execmemKeyed(op) {
 		if op == execmemOpNew {
@@ -352,6 +369,10 @@ func execmemExternRC(h mut rcHeap, name string, args []rv) rv fails Defect {
 	if op >= 0 {
 		let id = args[0].cell
 		if id > 0 && id < h.cells.Len() && h.cells[id].kind == execmemKind && checkCellLive(h, id, name) {
+			if op == execmemOpReader {
+				dupCell(h, id, name)
+				return args[0]
+			}
 			let (c, a) = execmemFromRC(h.cells[id]).execmemStep(op, []int{}, "")
 			if a.kind == execmemAnsParks {
 				return Defect{Msg: wouldPark("Wait on a live memory process")}
@@ -432,8 +453,8 @@ func execmemDraw(seed int, n int) (int, int) {
 // execmemRefStep is operation k on carrier i of rs (made ones; i < 0 for
 // none) with the drawn numbers a and b: rs after it and its answer text.
 // The operations are 0 new, 1 Emit, 2 Detach, 3 Complete, 4 State, 5
-// Wait, 6 WaitFor(h, d), 7 Pid, 8 IsDetached, 9 Stop, 10 Close, 11 Token,
-// and 12 the real functions of the same symbols at their other arities
+// Wait, 6 Exited, 7 Pid, 8 IsDetached, 9 Stop, 10 Close, 11 Token,
+// 12 Reader, and 13 the real functions of the same symbols at their other arities
 // (ExecAlive(pid, start); DetachedRun's info of a handle), never modelled.
 func execmemRefStep(rs []execmemRef, k int, i int, a int, b int) ([]execmemRef, string) {
 	let mem = 1 + a%2
@@ -442,7 +463,7 @@ func execmemRefStep(rs []execmemRef, k int, i int, a int, b int) ([]execmemRef, 
 	if k == 0 {
 		return (xs.Append(execmemRef{mem: mem, pid: pid, exited: false, status: 0, sig: 0, detached: false, out: a%3 == 0, err: b%3 == 1, ended: false, chunks: []string{}, rstatus: 0, token: rs.Len() + 1}), "new \(rs.Len() + 1)")
 	}
-	if k == 12 {
+	if k == 13 {
 		return (xs, "refused")
 	}
 	if k == 1 || k == 3 || k == 4 {
@@ -487,10 +508,10 @@ func execmemRefStep(rs []execmemRef, k int, i int, a int, b int) ([]execmemRef, 
 		xs[i] = execmemRef{..f, chunks: []string{}}
 		return (xs, "s:" + text)
 	}
-	if k == 5 || k == 6 {
-		if k == 6 && !r.exited {
-			return (xs, "refused")
-		}
+	if k == 6 {
+		return (xs, "\(if r.exited { 1 } else { 0 })")
+	}
+	if k == 5 {
 		if r.detached {
 			return (xs, "\(r.rstatus)")
 		}
@@ -506,6 +527,9 @@ func execmemRefStep(rs []execmemRef, k int, i int, a int, b int) ([]execmemRef, 
 	if k == 8 {
 		return (xs, "\(if r.detached { 1 } else { 0 })")
 	}
+	if k == 12 {
+		return (xs, "same")
+	}
 	if k == 9 || k == 10 {
 		if r.detached {
 			return (xs, if k == 9 { "0" } else { "u" })
@@ -518,13 +542,13 @@ func execmemRefStep(rs []execmemRef, k int, i int, a int, b int) ([]execmemRef, 
 }
 
 // execmemLawOps is the operation of each k of execmemRefStep.
-let execmemLawOps = []int{execmemOpNew, execmemOpEmit, execmemOpDetach, execmemOpComplete, execmemOpState, execmemOpWait, execmemOpWaitFor, execmemOpPid, execmemOpIsDetached, execmemOpStop, execmemOpClose, execmemOpToken}
+let execmemLawOps = []int{execmemOpNew, execmemOpEmit, execmemOpDetach, execmemOpComplete, execmemOpState, execmemOpWait, execmemOpExited, execmemOpPid, execmemOpIsDetached, execmemOpStop, execmemOpClose, execmemOpToken, execmemOpReader}
 
-// execmemOp is operation k's symbol and arity (execmemRows'); k 12 is
+// execmemOp is operation k's symbol and arity (execmemRows'); k 13 is
 // the real function of Emit's symbol (ExecAlive(pid, start)) when a is
 // even, else that of State's symbol on a handle (DetachedRun's info).
 func execmemOp(k int, a int) (string, int) {
-	if k == 12 {
+	if k == 13 {
 		return if a%2 == 0 { (execmemRowOf(execmemOpEmit).sym, 2) } else { (execmemRowOf(execmemOpState).sym, 1) }
 	}
 	let r = execmemRowOf(execmemLawOps[k])
@@ -536,8 +560,8 @@ func execmemOp(k int, a int) (string, int) {
 func execmemPlainStep(m mut Machine, hs []V, k int, i int, a int, b int) (string, []V) {
 	let mem = IntV(1 + a%2)
 	let pid = IntV(1000 + b%2)
-	let (op, n) = execmemOp(k, a)
-	let args = if k == 12 {
+	let (op, _) = execmemOp(k, a)
+	let args = if k == 13 {
 		if a%2 == 0 { []V{pid, pid} } else { []V{if hs.Len() > 0 { hs[0] } else { IntV(0) }} }
 	} else if k == 0 {
 		[]V{mem, pid, pid, V{..unit(), S: "app"}, boolV(a%3 == 0), boolV(b%3 == 1)}
@@ -549,8 +573,6 @@ func execmemPlainStep(m mut Machine, hs []V, k int, i int, a int, b int) (string
 		[]V{mem, pid, pid}
 	} else if i < 0 {
 		return ("none", hs)
-	} else if n == 2 {
-		[]V{hs[i], IntV(a - 3)}
 	} else {
 		[]V{hs[i]}
 	}
@@ -568,6 +590,8 @@ func execmemPlainStep(m mut Machine, hs []V, k int, i int, a int, b int) (string
 		"u"
 	case 4:
 		"\(xsOf(v)[0].N),\(xsOf(v)[1].N),\(xsOf(v)[2].N)"
+	case 12:
+		if v.N == hs[i].N { "same" } else { "other" }
 	case _:
 		"\(v.N)"
 	}
@@ -578,8 +602,9 @@ func execmemPlainStep(m mut Machine, hs []V, k int, i int, a int, b int) (string
 func execmemRCStep(h mut rcHeap, hs []rv, k int, i int, a int, b int) (string, []rv) {
 	let mem = rvInt(1 + a%2)
 	let pid = rvInt(1000 + b%2)
-	let (op, n) = execmemOp(k, a)
-	let args = if k == 12 {
+	let (op, _) = execmemOp(k, a)
+	let rcs = if i < 0 { 0 } else { h.cells[hs[i].cell].rc }
+	let args = if k == 13 {
 		if a%2 == 0 { []rv{pid, pid} } else { []rv{if hs.Len() > 0 { hs[0] } else { rvZero() }} }
 	} else if k == 0 {
 		[]rv{mem, pid, pid, allocStr(h, "app"), rvBool(a%3 == 0), rvBool(b%3 == 1)}
@@ -591,8 +616,6 @@ func execmemRCStep(h mut rcHeap, hs []rv, k int, i int, a int, b int) (string, [
 		[]rv{mem, pid, pid}
 	} else if i < 0 {
 		return ("none", hs)
-	} else if n == 2 {
-		[]rv{hs[i], rvInt(a - 3)}
 	} else {
 		[]rv{hs[i]}
 	}
@@ -610,6 +633,8 @@ func execmemRCStep(h mut rcHeap, hs []rv, k int, i int, a int, b int) (string, [
 		"u"
 	case 4:
 		"\(v.xs[0].n),\(v.xs[1].n),\(v.xs[2].n)"
+	case 12:
+		if v.cell == hs[i].cell && h.cells[v.cell].rc == rcs+1 { "same" } else { "other" }
 	case _:
 		"\(v.n)"
 	}
@@ -617,13 +642,13 @@ func execmemRCStep(h mut rcHeap, hs []rv, k int, i int, a int, b int) (string, [
 }
 
 // CarrierOperationsAgreeWithGosCarrier: over a drawn sequence of carrier
-// operations (new, Emit, Detach, Complete, State, Wait, WaitFor with a
-// drawn span, Pid, IsDetached, Stop, Close, Token) on carriers drawn
+// operations (new, Emit, Detach, Complete, State, Wait, Exited,
+// Pid, IsDetached, Stop, Close, Token, Reader) on carriers drawn
 // over two sessions and two pids, the plain and the counted model give
 // what a fold of Go's execCarrierProc and Running gives: a keyed one acts
 // on the last carrier made at its key, a Wait on a live carrier parks
-// (off a fiber: the interim deadlock), WaitFor on a live one and the real
-// functions of the same symbols at their other arities (ExecAlive,
+// (off a fiber: the interim deadlock), Exited waits for nothing, and the
+// real functions of the same symbols at their other arities (ExecAlive,
 // DetachedRun's info) are refused by name. A carrier whose stderr alone
 // goes to the caller has a stream too, and a Wait on an ended carrier
 // gives its status through the counted interpreter's dispatch. A host
@@ -641,7 +666,7 @@ law CarrierOperationsAgreeWithGosCarrier(seed int, length int) {
 	let l0 = length % 40
 	let steps = 1 + (if l0 < 0 { 0 - l0 } else { l0 })
 	for _ in 0..steps {
-		let (s1, k) = execmemDraw(s, 13)
+		let (s1, k) = execmemDraw(s, 14)
 		let (s2, a) = execmemDraw(s1, 16)
 		let (s3, b) = execmemDraw(s2, 16)
 		let (s4, w) = execmemDraw(s3, 8)
