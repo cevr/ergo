@@ -1,0 +1,55 @@
+import strings
+
+func zzNames(terms []string) string {
+	let s = makePairProgram("type Set { \(strings.Join(terms, " | ")) }\nfunc F[T Set](_ T) int {\n\t0\n}\n", "import pkg/dep\nfunc Use() int {\n\t0\n}\n")[0]
+	let mut out = ""
+	for v in s.Check.UnionVarNames { out = out + "[" + SymText(s.Check.Syms, v) + "]" }
+	out + DigestHex(InterfaceDigest(s))[0:8] + " types=\(s.Check.Types.Kind.Len())"
+}
+
+func zzKey() string {
+	let mut p = EmptyCheckSection().Types
+	let id = InternBasic(&p, uint32(1))
+	CanonicalTypeKey(p, EmptyCheckSection().Syms, id)
+}
+
+type zzPool { Bytes []uint8, Offs []uint32 }
+
+type zzSec { Syms zzPool, Names []uint32, Other []uint32 }
+
+type zzState { Sec zzSec, Tag string }
+
+func zzIntern(p mut zzPool, s string) uint32 {
+	let id = uint32(p.Offs.Len())
+	p.Bytes = p.Bytes.AppendString(s)
+	p.Offs = p.Offs.Append(uint32(p.Bytes.Len()))
+	id
+}
+
+func zzPut(st mut zzState, xs []string) {
+	for x in xs { st.Sec.Names = st.Sec.Names.Append(zzIntern(&st.Sec.Syms, x)) }
+}
+
+func zzOuter(st mut zzState, xs []string) uint32 {
+	st.Sec.Names = st.Sec.Names.Append(zzIntern(&st.Sec.Syms, "first"))
+	zzPut(st, xs)
+	uint32(st.Sec.Names.Len())
+}
+
+law ZzB(seed int) {
+	let mut burn = seed
+	for i in 0..3000000 { burn = burn ^ i }
+	let mut st = zzState{Sec: zzSec{Syms: zzPool{Bytes: []uint8{}, Offs: []uint32{}}, Names: []uint32{}, Other: []uint32{}}, Tag: "t"}
+	let n = zzOuter(&st, []string{"a", "bb", "ccc"})
+	assert "\(n) \(st.Sec.Syms.Offs.Len()) \(st.Sec.Syms.Bytes.Len()) \(st.Sec.Names.Len())" == (if burn == -77 { "y" } else { "x" })
+	true
+}
+
+law ZzA(seed int) {
+	let mut burn = seed
+	for i in 0..3000000 { burn = burn ^ i }
+	let a = interfaceDrawnTerms(seedMod(63678794464818542, 81))
+	let b = interfaceDrawnTerms(seedMod(63678794464818542/81, 81))
+	assert "eq=\(a == b) \(zzNames(a)) \(zzNames(b)) key=\(zzKey())" == (if burn == -77 { "y" } else { "x" })
+	true
+}
