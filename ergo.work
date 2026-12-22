@@ -71,6 +71,7 @@ after gate gate-ergo-fmt-check
 after gate gate-gen-check
 after gate gate-site-snippets
 after gate gate-checker-corpus
+after gate gate-readme-fixtures
 
 task gate-full gate
 after gate-full gate-downstream
@@ -128,6 +129,16 @@ task gate-hygiene-rules sh -c `./bin/ergo-self verify hygiene`
 // scripts/land/check-want-entries.sh lists them and fails when a .ergo file
 // belongs to no entry or to two.
 task gate-checker-corpus sh -c `e=$(sh scripts/land/check-want-entries.sh) && ./bin/ergo-self check --want conformance/check/reject modules/web/testdata/diagnostics/web-failure-without-status examples/lease-sync/testdata/diagnostics/source-not-wire $e`
+// The records README.md's shows blocks are compared with (verify hygiene,
+// compiler/hygiene/readme_blocks.ergo): five refused programs against their
+// want markers, and the output of the refuted one, tested in a folder of its
+// own because a case stored by an earlier run changes what test prints.
+// bin/ergo-self passes no-timeout and no-reset. It admits the other three,
+// no-resolver/lookup.ergo, read-after-close/lines.ergo and
+// go-error/parse.ergo, so stage 0 checks all five; the fix of each moves its
+// file to the bin/ergo-self list, and the stage 0 line goes when that list
+// holds five.
+task gate-readme-fixtures sh -c `set -e; r=site/examples/testdata/refused; ./bin/ergo check --want $r/no-timeout/lookup.ergo $r/no-reset/counter.ergo $r/no-resolver/lookup.ergo $r/read-after-close/lines.ergo $r/go-error/parse.ergo; ./bin/ergo-self check --want $r/no-timeout/lookup.ergo $r/no-reset/counter.ergo; self=$PWD/bin/ergo-self; f=$PWD/site/examples/refuted/dec-below-zero; t=$(mktemp -d); trap 'rm -r "$t"' EXIT; cp "$f/counter.ergo" "$t"; cd "$t"; if "$self" test counter.ergo > out; then echo "dec-below-zero: the refuted law passed"; exit 1; fi; diff "$f/expected.out" out`
 // Stage 0 until DOWNSTREAM-CHECK-RUNS-WITHOUT-GO swaps it.
 task gate-downstream ./bin/ergo run ./compiler/cmd/downstream
 // Ergo on the native route: builds the size fixtures with bin/ergo-self
