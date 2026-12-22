@@ -1,8 +1,8 @@
 import compiler/nativert
 import compiler/nb2/mir
 import compiler/objfmt
+import option
 import slices
-import strings
 
 // An actor's calls on the compiled tier (docs/specs/native-backend/
 // actor-rows.md, "The lowering of the closure form"; AR-4b part 2): the
@@ -16,32 +16,64 @@ import strings
 // counted path duplicates it. _ask, _state, _stop and _drain write their
 // word at the destination pair's first field and their status goes to
 // its second. ergo_actor_clo_refuse ends the run refused (kind 7's end).
+//
+// The handle's exit readers, OnEnd and Changes are named after the
+// interpreter's model (ergo_actor_m_*, actors_exit.ergo and
+// actors_changes.ergo); actorEntry gives each its ergo_actor_clo_ entry.
+// Those that give a value (final, changes_next, shown) write it, already
+// the caller's, at the destination's address, with the offsets of its
+// fields; OnEnd takes its closure over, as start does.
+//
 // The exit action's three questions are answered here: ergo_actor_clo_end
-// is no (actor.c's end does not call the turn's end probe yet, so the turn
-// refuses every state with an exit action by name), and so no state the
-// turn opens owes one: ergo_actor_clo_owner is 0 and ergo_actor_clo_owe
-// emits nothing. Every other ergo_actor_ call (the interpreter's model's,
-// and the exit readers', OnEnd's and Changes' calls that no entry of
-// actor_clo.c serves yet) is refused by name with the entry it waits on.
+// is yes (actor.c's end calls the turn's end probe, spec->leave); the mark
+// of an entry that owes one is the interpreter's alone (actor.c keeps its
+// own, F_LEFT), so ergo_actor_clo_owner is 0 and ergo_actor_clo_owe emits
+// nothing. Every other ergo_actor_ call (the interpreter's model's) is
+// refused by name.
 
 // actorEntries are the actor calls the compiled tier emits, each its own
 // actor_clo.c entry.
 let actorEntries = []string{"ergo_actor_box_new", "ergo_actor_box_value", "ergo_actor_box_dup", "ergo_actor_box_drop", "ergo_actor_clo_start", "ergo_actor_clo_send", "ergo_actor_clo_ask", "ergo_actor_clo_state", "ergo_actor_clo_stop", "ergo_actor_clo_drain", "ergo_actor_clo_refuse"}
 
-// actorWaits is why the actor call s is not emitted: the actor_clo.c
-// entry it waits on, named first (nb2 laws cuts a cause short), or that it is the interpreter's model's alone.
-func actorWaits(s string) string {
-	if s == "ergo_actor_m_onend" {
-		return "ergo_actor_clo_onend is not in actor_clo.c: \(s) waits on it (AR-5's C half: an end action closure on the actor's monitor)"
+// actorHandleCall is how the model's call on the handle crosses to its
+// actor_clo.c entry Sym: Args operands, and Out, what its destination is:
+// "" none, "word" a register, "at" its address first, then the operands.
+type actorHandleCall { Sym string, Args int, Out string }
+
+// actorEntry is the actor_clo.c entry of the model's call s on the handle.
+func actorEntry(s string) option.Option[actorHandleCall] {
+	match s {
+	case "ergo_actor_m_onend":
+		option.Some{actorHandleCall{Sym: "ergo_actor_clo_onend", Args: 2, Out: "word"}}
+	case "ergo_actor_m_ended":
+		option.Some{actorHandleCall{Sym: "ergo_actor_clo_ended", Args: 1, Out: "word"}}
+	case "ergo_actor_m_exit_kind":
+		option.Some{actorHandleCall{Sym: "ergo_actor_clo_exit", Args: 1, Out: "word"}}
+	case "ergo_actor_m_final":
+		option.Some{actorHandleCall{Sym: "ergo_actor_clo_final", Args: 1, Out: "at"}}
+	case "ergo_actor_m_failure":
+		option.Some{actorHandleCall{Sym: "ergo_actor_clo_failure", Args: 1, Out: "word"}}
+	case "ergo_actor_m_defect_text":
+		option.Some{actorHandleCall{Sym: "ergo_actor_clo_defect_text", Args: 1, Out: "at"}}
+	case "ergo_actor_m_defect":
+		option.Some{actorHandleCall{Sym: "ergo_actor_clo_defect", Args: 1, Out: "word"}}
+	case "ergo_actor_m_changes_open":
+		option.Some{actorHandleCall{Sym: "ergo_actor_clo_changes_open", Args: 2, Out: "word"}}
+	case "ergo_actor_m_changes_next":
+		option.Some{actorHandleCall{Sym: "ergo_actor_clo_changes_next", Args: 2, Out: "at"}}
+	case "ergo_actor_m_changes_close":
+		option.Some{actorHandleCall{Sym: "ergo_actor_clo_changes_close", Args: 2, Out: ""}}
+	case "ergo_actor_m_held":
+		option.Some{actorHandleCall{Sym: "ergo_actor_clo_held", Args: 1, Out: "word"}}
+	case "ergo_actor_m_shown":
+		option.Some{actorHandleCall{Sym: "ergo_actor_clo_shown", Args: 1, Out: "at"}}
+	case _:
+		option.None
 	}
-	if s == "ergo_actor_m_ended" || s == "ergo_actor_m_exit_kind" || s == "ergo_actor_m_final" || s == "ergo_actor_m_failure" || s == "ergo_actor_m_defect_text" || s == "ergo_actor_m_defect" {
-		return "ergo_actor_clo_exit is not in actor_clo.c: \(s) waits on it (AR-5's C half: the exit record's kind and value through the handle)"
-	}
-	if strings.HasPrefix(s, "ergo_actor_m_changes_") || s == "ergo_actor_m_held" || s == "ergo_actor_m_shown" {
-		return "ergo_actor_clo_changes is not in actor_clo.c: \(s) waits on it (AR-8: actor.c has no change stream, G8)"
-	}
-	"\(s): the interpreter's actor model has no compiled form"
 }
+
+// actorWaits is why the actor call s is not emitted.
+func actorWaits(s string) string { "\(s): the interpreter's actor model has no compiled form" }
 
 // actorDarwinAbsent is whether the darwin/arm64 runtime lacks the closure
 // form (nativert.DarwinAbsent, until the darwin sitting).
@@ -57,16 +89,23 @@ func actorCall[E objfmt.Emitter](c mut Ctx, e mut E, ins mir.Ins) fails NotEmitt
 	if s == "ergo_actor_clo_end" || s == "ergo_actor_clo_owner" {
 		if ins.D >= 0 {
 			let t = scratch(*c, 0)
-			e.MoveImm(t, uint64(0))
+			e.MoveImm(t, uint64(if s == "ergo_actor_clo_end" { 1 } else { 0 }))
 			storeFrom(*c, e, ins.D, 0, t, typeOf(*c, ins.D).Size)
 		}
 		return
 	}
-	if !slices.Contains(actorEntries, s) {
+	let handle = actorEntry(s)
+	if !slices.Contains(actorEntries, s) && handle == option.None {
 		return refuse(*c, "ext", actorWaits(s))
 	}
 	if c.target == DarwinArm64 && actorDarwinAbsent() {
 		return refuse(*c, "ext", "\(s): the closure form (actor_clo.c) is not in the darwin/arm64 runtime until the darwin sitting")
+	}
+	match handle {
+	case option.Some as h:
+		try actorHandle(c, e, ins, h.Value)
+		return
+	case option.None:
 	}
 	let w = func(v int) CArg { ArgWord{V: v, Off: 0, Width: 8, Signed: false} }
 	let one = s == "ergo_actor_clo_refuse" || s == "ergo_actor_box_value" || s == "ergo_actor_box_dup" || s == "ergo_actor_box_drop" || s == "ergo_actor_clo_state" || s == "ergo_actor_clo_stop" || s == "ergo_actor_clo_drain"
@@ -128,4 +167,46 @@ func actorValue[E objfmt.Emitter](c mut Ctx, e mut E, d int, b int) {
 		storeFrom(*c, e, d, off, t, k)
 		off = off + k
 	}
+}
+
+// actorHandle emits the model's call ins on the handle as its actor_clo.c
+// entry h.
+func actorHandle[E objfmt.Emitter](c mut Ctx, e mut E, ins mir.Ins, h actorHandleCall) fails NotEmitted {
+	let s = ins.S
+	let x = ins.Xs
+	if x.Len() != h.Args {
+		return refuse(*c, "ext", "\(s) with \(x.Len()) arguments")
+	}
+	if ins.D < 0 && h.Out != "" {
+		return refuse(*c, "ext", "\(s) with no destination")
+	}
+	if s == "ergo_actor_m_onend" && c.rcMode {
+		try rcEmitDupAt(c, e, x[1], c.P.Funcs[c.fn].Locals[x[1]], 0)
+	}
+	let mut args = []CArg{}
+	if h.Out == "at" {
+		args = args.Append(ArgAddr{V: ins.D})
+	}
+	for v in x {
+		args = args.Append(ArgWord{V: v, Off: 0, Width: 8, Signed: false})
+	}
+	if s == "ergo_actor_m_final" {
+		args = args.Append(ArgK{K: typeOf(*c, ins.D).Size})
+	}
+	if s == "ergo_actor_m_changes_next" {
+		// (int, S, int): the status first.
+		let fs = typeOf(*c, ins.D).Fields
+		if fs.Len() != 3 || fs[0].Off != 0 {
+			return refuse(*c, "ext", "\(s) into no (int, S, int) triple")
+		}
+		args = args.Append(ArgK{K: fs[1].Off}).Append(ArgK{K: c.P.Types.Types[fs[1].T].Size}).Append(ArgK{K: fs[2].Off})
+	}
+	if s == "ergo_actor_m_shown" {
+		let fs = typeOf(*c, ins.D).Fields
+		if fs.Len() != 2 || fs[0].Off != 0 {
+			return refuse(*c, "ext", "\(s) into no (S, int) pair")
+		}
+		args = args.Append(ArgK{K: fs[1].Off})
+	}
+	try callC(c, e, rtSym(c, h.Sym), args, if h.Out == "word" { InRegs{D: ins.D} } else { NoResult })
 }

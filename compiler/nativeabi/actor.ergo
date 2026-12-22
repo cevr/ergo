@@ -13,9 +13,9 @@ import strings
 // unstepped message and of an unclaimed output, the mailbox capacity (0:
 // a rendezvous, Go's: a send waits until the runner takes it), its flags
 // word in the place of the old padding (ActorSpecUnbounded: no bound,
-// which nothing in std sets; sizeof(ErgoActorSpec) and its field order
-// are unchanged), a heap limit, and the After, Work, fresh and decide
-// hooks), and two state words. It starts nothing: an idle actor is its record of
+// which nothing in std sets), a heap limit, the After, Work, fresh and
+// decide hooks, and last the end's leave and ending hooks, NULL for none),
+// and two state words. It starts nothing: an idle actor is its record of
 // ActorRecordBytes (state, mailbox header, heap header) and holds no
 // stack. The handle it returns is one reference (retain and release). An
 // actor with a work, a source, supervision or a step takes ActorExtBytes
@@ -299,6 +299,18 @@ func ActorCalls() []ActorCall {
 		ActorCall{Symbol: "ergo_actor_clo_state", Signature: "uint32_t(void *h, void **s)", Parks: true},
 		ActorCall{Symbol: "ergo_actor_clo_stop", Signature: "uint32_t(void *h, void **failure)", Parks: true},
 		ActorCall{Symbol: "ergo_actor_clo_drain", Signature: "uint32_t(void *h, void **failure)", Parks: true},
+		ActorCall{Symbol: "ergo_actor_clo_onend", Signature: "int64_t(void *h, void *f)", Parks: false},
+		ActorCall{Symbol: "ergo_actor_clo_ended", Signature: "bool(void *h)", Parks: false},
+		ActorCall{Symbol: "ergo_actor_clo_exit", Signature: "int64_t(void *h)", Parks: true},
+		ActorCall{Symbol: "ergo_actor_clo_final", Signature: "void(void *out, void *h, uint64_t size)", Parks: false},
+		ActorCall{Symbol: "ergo_actor_clo_failure", Signature: "void *(void *h)", Parks: false},
+		ActorCall{Symbol: "ergo_actor_clo_defect_text", Signature: "void(ErgoStr *out, void *h)", Parks: false},
+		ActorCall{Symbol: "ergo_actor_clo_defect", Signature: "void *(void *h)", Parks: false},
+		ActorCall{Symbol: "ergo_actor_clo_changes_open", Signature: "void *(void *h, int64_t room)", Parks: false},
+		ActorCall{Symbol: "ergo_actor_clo_changes_next", Signature: "void(void *out, void *h, void *r, uint64_t s_off, uint64_t s_size, uint64_t n_off)", Parks: true},
+		ActorCall{Symbol: "ergo_actor_clo_changes_close", Signature: "void(void *h, void *r)", Parks: false},
+		ActorCall{Symbol: "ergo_actor_clo_held", Signature: "int64_t(void *h)", Parks: false},
+		ActorCall{Symbol: "ergo_actor_clo_shown", Signature: "void(void *out, void *h, uint64_t v_off)", Parks: false},
 	}
 }
 
@@ -392,7 +404,7 @@ func parks(sym string) bool {
 	let waits = []string{
 		"ergo_actor_send", "ergo_actor_ask", "ergo_actor_live_state", "ergo_actor_feed", "ergo_actor_work_send", "ergo_actor_wait",
 		"ergo_actor_drain", "ergo_actor_clo_send", "ergo_actor_clo_ask", "ergo_actor_clo_state", "ergo_actor_clo_stop",
-		"ergo_actor_clo_drain",
+		"ergo_actor_clo_drain", "ergo_actor_clo_exit", "ergo_actor_clo_changes_next",
 	}
 	let mut p = strings.HasPrefix(sym, "ergo_sup_") && sym != "ergo_sup_start" && sym != "ergo_sup_actor"
 	for w in waits {

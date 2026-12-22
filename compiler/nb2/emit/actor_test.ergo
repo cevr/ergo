@@ -13,7 +13,8 @@ import strings
 
 // actorTestSyms are the actor calls fromcheck lowers (actorclo.ergo,
 // actors_exit.ergo, actors_changes.ergo): the closure form's entries and
-// the model's calls on the handle that no actor_clo.c entry serves yet.
+// the model's calls on the handle, each an actor_clo.c entry too (the
+// exit readers, OnEnd and Changes), and one that is the model's alone.
 let actorTestSyms = []string{"ergo_actor_box_new", "ergo_actor_box_value", "ergo_actor_box_dup", "ergo_actor_box_drop", "ergo_actor_clo_start", "ergo_actor_clo_send", "ergo_actor_clo_ask", "ergo_actor_clo_state", "ergo_actor_clo_stop", "ergo_actor_clo_drain", "ergo_actor_m_onend", "ergo_actor_m_ended", "ergo_actor_m_exit_kind", "ergo_actor_m_final", "ergo_actor_m_failure", "ergo_actor_m_defect_text", "ergo_actor_m_defect", "ergo_actor_m_changes_open", "ergo_actor_m_changes_next", "ergo_actor_m_changes_close", "ergo_actor_m_held", "ergo_actor_m_shown", "ergo_actor_m_take", "ergo_actor_clo_refuse", "ergo_actor_clo_end", "ergo_actor_clo_owner", "ergo_actor_clo_owe"}
 
 // actorTestAnswered are the exit action's questions emit answers itself
@@ -23,18 +24,20 @@ let actorTestAnswered = []string{"ergo_actor_clo_end", "ergo_actor_clo_owner", "
 func actorTestIns(op uint8, d int, a int, xs []int, s string, k int) mir.Ins { mir.Ins{Op: op, D: d, A: a, B: -1, C: -1, K: k, F: 0.0, Xs: xs, S: s} }
 
 // actorTestProgram is Main(argc) making the call s on word locals as its
-// arguments (its destination a word, or a (word, status) pair for the out
-// parameter calls) and giving 0.
+// arguments (its destination a word, a (word, status) pair for the out
+// parameter calls and shown, a triple for changes_next, a string for the
+// defect's text) and giving 0.
 func actorTestProgram(s string) mir.Program {
 	let mut t = mir.NewTable()
 	let pair = mir.TupleOf(&t, []int{mir.TInt, mir.TInt})
 	let n = if s == "ergo_actor_clo_start" { 3 } else if s == "ergo_actor_clo_end" { 0 } else if s == "ergo_actor_box_new" || s == "ergo_actor_clo_send" || s == "ergo_actor_clo_ask" || s == "ergo_actor_m_onend" || s == "ergo_actor_m_changes_open" || s == "ergo_actor_m_changes_next" || s == "ergo_actor_m_changes_close" || s == "ergo_actor_clo_owe" { 2 } else { 1 }
-	let d = if s == "ergo_actor_clo_ask" || s == "ergo_actor_clo_state" || s == "ergo_actor_clo_stop" || s == "ergo_actor_clo_drain" { 5 } else if s == "ergo_actor_box_dup" || s == "ergo_actor_box_drop" || s == "ergo_actor_clo_refuse" || s == "ergo_actor_clo_owe" { -1 } else { 4 }
+	let triple = mir.TupleOf(&t, []int{mir.TInt, mir.TInt, mir.TInt})
+	let d = if s == "ergo_actor_m_changes_next" { 6 } else if s == "ergo_actor_m_changes_close" { -1 } else if s == "ergo_actor_m_defect_text" { 7 } else if s == "ergo_actor_m_shown" { 5 } else if s == "ergo_actor_clo_ask" || s == "ergo_actor_clo_state" || s == "ergo_actor_clo_stop" || s == "ergo_actor_clo_drain" { 5 } else if s == "ergo_actor_box_dup" || s == "ergo_actor_box_drop" || s == "ergo_actor_clo_refuse" || s == "ergo_actor_clo_owe" { -1 } else { 4 }
 	let mut xs = []int{}
 	for i in 0..n {
 		xs = xs.Append(1 + i)
 	}
-	let main = mir.Func{..mir.NewFunc("Main", 1, []int{mir.TInt, mir.TInt, mir.TInt, mir.TInt, mir.TInt, pair}, mir.TInt, []int{}, []mir.Ins{
+	let main = mir.Func{..mir.NewFunc("Main", 1, []int{mir.TInt, mir.TInt, mir.TInt, mir.TInt, mir.TInt, pair, triple, mir.TString}, mir.TInt, []int{}, []mir.Ins{
 		actorTestIns(mir.OConst, 1, -1, []int{}, "", 0),
 		actorTestIns(mir.OConst, 2, -1, []int{}, "", 0),
 		actorTestIns(mir.OConst, 3, -1, []int{}, "", 0),
@@ -47,9 +50,9 @@ func actorTestProgram(s string) mir.Program {
 
 // ActorCallsAreTheClosureFormOrRefusedByName: every actor call fromcheck
 // lowers is, on linux/amd64 and linux/arm64, its actor_clo.c entry
-// (never refused at the call) when it is one of the closure form's, and
-// refused by the entry it waits on otherwise, never by the interpreter's
-// model's AR-4b line; the exit action's questions are answered on every
+// (never refused at the call) when it is one of the closure form's or
+// an exit reader's, OnEnd's or Changes' on the handle, and refused by name
+// as the interpreter's model's otherwise; the exit action's questions are answered on every
 // target; on darwin/arm64 the closure form's calls are
 // refused by name while nativert.DarwinAbsent() lists actor_clo.c.
 //
@@ -63,8 +66,8 @@ law ActorCallsAreTheClosureFormOrRefusedByName(pick uint8, arch uint8) {
 	if slices.Contains(actorTestAnswered, s) {
 		return !(op == "ext" && strings.Contains(why, s))
 	}
-	if !slices.Contains(actorEntries, s) {
-		return op == "ext" && why == actorWaits(s) && strings.Contains(why, s) && !strings.Contains(why, "AR-4b")
+	if s == "ergo_actor_m_take" {
+		return op == "ext" && why == actorWaits(s) && strings.Contains(why, s)
 	}
 	if t == DarwinArm64 && actorDarwinAbsent() {
 		return op == "ext" && strings.Contains(why, s) && strings.Contains(why, "actor_clo.c")
@@ -161,15 +164,15 @@ type actorTestSuite {
 	// native image because the refusal's end is actor_clo.c's (clo_step's
 	// kind 7 and the end's notice, ergo_actor_clo_refuse), C the
 	// interpreter does not run. A Send enters a state the turn refuses
-	// (pick, drawn from fromcheck.ActorTurnRefusals): the compiled run
-	// ends "refused: <the refusal>" with exit 1, never a value; for a
-	// timer and a work the interpreter tier ends with the same words and
-	// exit; for an exit action, which the interpreter tier runs, the
-	// compiled tier's is the end entry's refusal.
+	// (pick, drawn from fromcheck.ActorTurnRefusals): for a timer and a
+	// work the compiled run ends "refused: <the refusal>" with exit 1,
+	// never a value, and the interpreter tier with the same words and
+	// exit; an exit action refuses neither tier, as each one's end calls
+	// the turn's end probe: both give the value.
 	//
 	// Kills nativert-actor-clo-kind-7-drops-its-text,
 	// nativert-actor-clo-kind-7-ends-as-a-value and
-	// emit-actor-clo-end-answers-yes.
+	// emit-actor-clo-end-answers-no.
 	law TurnRefusalEndsTheCompiledRunAsTheInterpretersEnds(pick uint8) {
 		if !IsActive() {
 			return true
@@ -180,9 +183,13 @@ type actorTestSuite {
 		}
 		let k = int(pick) % fromcheck.ActorTurnRefusals.Len()
 		let (inter, got) = Run(k)
+		if k == 0 {
+			// runCtxTask's observation calls every value a string.
+			return got == "str:41" && inter == "int:41"
+		}
 		let want = "exit 1: refused: " + fromcheck.ActorTurnRefusals[k] + "\n"
 		assert got == want
-		k == 0 && inter == "int:41" || inter == want
+		inter == want
 	},
 }
 
