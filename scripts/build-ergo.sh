@@ -1,5 +1,5 @@
 #!/bin/sh
-# build-ergo.sh [--only-stage0] | --self-test
+# build-ergo.sh [--only-stage0] | --seed | --verify-seed | --self-test
 #
 # Builds the ergo binaries from this tree, staged beside their
 # destinations and replaced only when the new bytes differ, so an
@@ -28,6 +28,18 @@
 # them to run the real build paths over stub compilers in a scratch
 # tree and proves unchanged-mtime preservation, changed-bytes
 # replacement and failed-build preservation. It builds nothing real.
+#
+# --seed prints the path of the verified native seed: the ergo that the
+# `built-by native` stanza of toolchain/seed.lock names for this host. It
+# takes the seed from ergo's cache (<cache>/seed/<sha256>), else from the
+# file ERGO_SEED_FILE names, else from the lock's url with curl
+# (BUILD_ERGO_CURL names another curl), and refuses any file whose sha256
+# is not the lock's. It needs no Go and rebuilds nothing from source.
+#
+# --verify-seed reproduces the seed: the seed builds stage 1 of the CLI
+# from a clean export of the lock's source commit, stage 1 builds stage 2,
+# and the sha256 of stage 2 must be the lock's. Each stage starts with
+# empty caches, as in compiler/nb2/nb2fixpoint.sh.
 # Run from the repository root.
 set -eu
 
@@ -36,8 +48,18 @@ case $self in /*) ;; *) self=$(pwd)/$self ;; esac
 root_default=$(cd "$(dirname "$0")/.." && pwd -P)
 
 cleanup=
+scratch=
 on_exit() {
-	[ -n "$cleanup" ] && rm -f -- $cleanup
+	[ -z "$cleanup" ] || rm -f -- $cleanup
+	[ -z "$scratch" ] || remove_scratch
+}
+
+# remove_scratch: the IR compiler leaves read-only entries in a stage's
+# cache, so they are made writable first.
+remove_scratch() {
+	chmod -R u+w "$scratch" 2>/dev/null || true
+	rm -rf -- "$scratch"
+	scratch=
 }
 trap on_exit EXIT
 trap 'exit 1' HUP INT TERM
@@ -69,6 +91,156 @@ build_both() {
 	install_staged "$tmp2" "$broot/bin/unitjudge"
 	(cd "$broot/compiler" && ../bin/ergo build -o "$tmp3" ./cmd/landreach)
 	install_staged "$tmp3" "$broot/bin/landreach"
+}
+
+seed_fail() {
+	echo "build-ergo.sh: $1" >&2
+	exit 1
+}
+
+# sha256_of FILE: its digest, by sha256sum or macOS's shasum.
+sha256_of() {
+	if command -v sha256sum >/dev/null 2>&1; then
+		sha256sum <"$1" | cut -d ' ' -f 1
+	else
+		shasum -a 256 <"$1" | cut -d ' ' -f 1
+	fi
+}
+
+# host_platform: this host as the lock names it, GOOS/GOARCH.
+host_platform() {
+	hos=$(uname -s)
+	harch=$(uname -m)
+	case $hos in Linux) hos=linux ;; Darwin) hos=darwin ;; esac
+	case $harch in x86_64) harch=amd64 ;; aarch64) harch=arm64 ;; esac
+	echo "$hos/$harch"
+}
+
+# read_native_lock ROOT PLATFORM: the lock's native stanza as the variables
+# seed_name, seed_source, seed_package, seed_url (expanded for PLATFORM; ""
+# when the lock has none) and seed_sum ("" when it names no digest for
+# PLATFORM). A stanza starts at its `seed` line; the native one holds
+# `built-by native`. The other stanza is the Go-built seed's, which
+# scripts/bootstrap reads. Every value is checked against a pattern
+# without shell syntax before eval reads it.
+read_native_lock() {
+	[ -f "$1/toolchain/seed.lock" ] || seed_fail "no toolchain/seed.lock in $1"
+	fields=$(awk -v platform="$2" '
+		function refuse(why) { print "toolchain/seed.lock line " FNR ": " why ": " $0 >"/dev/stderr"; failed = 1; exit 1 }
+		NF == 0 || $1 ~ /^#/ { next }
+		NR == FNR { if ($1 == "seed") n++; if ($1 == "built-by") { native = n; natives++ }; next }
+		$1 == "seed" { m++ }
+		m != native || natives == 0 { next }
+		$1 == "sha256" {
+			if (NF != 3 || $2 !~ /^[a-z0-9]+\/[a-z0-9]+$/) refuse("want sha256 GOOS/GOARCH HEX")
+			if (length($3) != 64 || $3 ~ /[^0-9a-f]/) refuse("digest is not 64 lowercase hex digits")
+			if ($2 in sums) refuse("platform named twice")
+			sums[$2] = $3
+			next
+		}
+		NF != 2 { refuse("want KEY VALUE") }
+		$1 in value { refuse("key named twice") }
+		$1 == "seed" && $2 !~ /^[A-Za-z0-9][A-Za-z0-9._-]*$/ { refuse("not a seed name") }
+		$1 == "source" && (length($2) != 40 || $2 ~ /[^0-9a-f]/) { refuse("source is not a full commit hash") }
+		$1 == "package" && $2 !~ /^\.\/compiler\/[A-Za-z0-9_\/-]+$/ { refuse("package is not below ./compiler/") }
+		$1 == "built-by" && $2 != "native" { refuse("built-by is not native") }
+		$1 == "url" && ($2 !~ /^https:\/\/[A-Za-z0-9._~\/{}:%-]+$/ || !index($2, "{goos}") || !index($2, "{goarch}")) { refuse("url is not an https template with {goos} and {goarch}") }
+		$1 !~ /^(seed|source|package|built-by|url)$/ { refuse("unknown key") }
+		{ value[$1] = $2 }
+		END {
+			if (failed) exit 1
+			if (natives != 1) { print "toolchain/seed.lock names " natives + 0 " native seeds, want 1 (a stanza with \"built-by native\")" >"/dev/stderr"; exit 1 }
+			if (!("source" in value) || !("package" in value)) { print "toolchain/seed.lock: the native stanza lacks its source or package line" >"/dev/stderr"; exit 1 }
+			split(platform, p, "/")
+			url = value["url"]
+			gsub(/\{seed\}/, value["seed"], url); gsub(/\{goos\}/, p[1], url); gsub(/\{goarch\}/, p[2], url)
+			print "seed_name=\"" value["seed"] "\" seed_source=" value["source"] " seed_package=\"" value["package"] "\" seed_url=\"" url "\" seed_sum=" sums[platform]
+		}' "$1/toolchain/seed.lock" "$1/toolchain/seed.lock") || exit 1
+	eval "$fields"
+}
+
+# seed_cache_dir: <ergo cache>/seed, resolved as compiler/obs/host's Root.
+seed_cache_dir() {
+	case ${ERGO_CACHE:-} in
+	/*) echo "$ERGO_CACHE/seed"; return ;;
+	?*) seed_fail "ERGO_CACHE is not an absolute path: $ERGO_CACHE" ;;
+	esac
+	case ${XDG_CACHE_HOME:-} in /*) echo "$XDG_CACHE_HOME/ergo/seed"; return ;; esac
+	case ${HOME:-} in /*) ;; *) seed_fail 'no cache folder: set ERGO_CACHE or HOME' ;; esac
+	case $(uname -s) in
+	Darwin) echo "$HOME/Library/Caches/ergo/seed" ;;
+	*) echo "$HOME/.cache/ergo/seed" ;;
+	esac
+}
+
+# keep_seed FILE FROM: move FILE, taken from FROM, into the cache as
+# seed_path, or refuse it when its digest is not the lock's.
+keep_seed() {
+	got=$(sha256_of "$1")
+	[ "$got" = "$seed_sum" ] || seed_fail "$2: refused: its sha256 is $got, but toolchain/seed.lock says $seed_name for $platform is $seed_sum"
+	chmod 755 "$1"
+	mv -f -- "$1" "$seed_path"
+}
+
+# ensure_seed ROOT: read the lock's native stanza and set seed_path to a
+# file with its digest for this host.
+ensure_seed() {
+	platform=$(host_platform)
+	read_native_lock "$1" "$platform"
+	[ -n "$seed_sum" ] || seed_fail "toolchain/seed.lock has no $seed_name for $platform (no sha256 $platform line)"
+	seed_dir=$(seed_cache_dir) || exit 1
+	seed_path=$seed_dir/$seed_sum
+	if [ -f "$seed_path" ] && [ "$(sha256_of "$seed_path")" = "$seed_sum" ]; then return 0; fi
+	mkdir -p "$seed_dir"
+	cleanup=$(mktemp "$seed_dir/tmp.XXXXXX")
+	if [ -n "${ERGO_SEED_FILE:-}" ]; then
+		cp -- "$ERGO_SEED_FILE" "$cleanup" || seed_fail "cannot read ERGO_SEED_FILE=$ERGO_SEED_FILE"
+		keep_seed "$cleanup" "$ERGO_SEED_FILE"
+		return 0
+	fi
+	why='toolchain/seed.lock has no url'
+	if [ -n "$seed_url" ]; then
+		# At most 512 MiB, and https after every redirect.
+		if "${BUILD_ERGO_CURL:-curl}" -fsSL --proto '=https' --max-filesize 536870912 -o "$cleanup" "$seed_url"; then
+			keep_seed "$cleanup" "$seed_url"
+			return 0
+		fi
+		why="cannot download $seed_url"
+	fi
+	seed_fail "$why; with a copy of $seed_name for $platform (sha256 $seed_sum), run: ERGO_SEED_FILE=/path/to/ergo-$(echo "$platform" | tr / -) sh scripts/build-ergo.sh --seed"
+}
+
+# seed_stage K TOOL: TOOL builds the exported source's CLI into
+# $scratch/sK with empty caches (nb2fixpoint.sh's environment of a stage).
+seed_stage() {
+	stage_cache=$scratch/s$1.cache
+	mkdir -p "$stage_cache/xdg" "$stage_cache/home" "$stage_cache/irc"
+	if ! (cd "$scratch/src/compiler" && ERGO_STD="$scratch/src/std" ERGO_CACHE="$stage_cache" XDG_CACHE_HOME="$stage_cache/xdg" HOME="$stage_cache/home" ERGO_IRC="$stage_cache/irc" ERGO_BUILD=full "$2" build -o "$scratch/s$1" "./${seed_package#./compiler/}" --fresh) >"$scratch/s$1.log" 2>&1; then
+		head -n 20 "$scratch/s$1.log" >&2
+		seed_fail "stage $1 of $seed_name does not build from $seed_source"
+	fi
+	[ -s "$scratch/s$1" ] || seed_fail "stage $1 of $seed_name wrote no image"
+	chmod -R u+w "$stage_cache"
+	rm -rf -- "$stage_cache"
+	echo "stage $1: sha256 $(sha256_of "$scratch/s$1")"
+}
+
+# verify_seed ROOT: the seed builds itself from its source commit.
+verify_seed() {
+	ensure_seed "$1"
+	git -C "$1" rev-parse --verify --quiet "$seed_source^{commit}" >/dev/null || seed_fail "the source of $seed_name, $seed_source, is not a commit of $1; fetch it (tag $seed_name)"
+	if tagged=$(git -C "$1" rev-parse --verify --quiet "refs/tags/$seed_name^{commit}") && [ "$tagged" != "$seed_source" ]; then
+		seed_fail "tag $seed_name names $tagged, but toolchain/seed.lock says its source is $seed_source"
+	fi
+	scratch=$(mktemp -d "${TMPDIR:-/tmp}/ergo-verify-seed.XXXXXX")
+	mkdir "$scratch/src"
+	git -C "$1" archive -o "$scratch/src.tar" "$seed_source"
+	tar -x -f "$scratch/src.tar" -C "$scratch/src"
+	seed_stage 1 "$seed_path"
+	seed_stage 2 "$scratch/s1"
+	got=$(sha256_of "$scratch/s2")
+	[ "$got" = "$seed_sum" ] || seed_fail "$seed_name does not reproduce: stage 2 from $seed_source has sha256 $got, but toolchain/seed.lock says $seed_sum"
+	echo "verify-seed: ok ($seed_name for $platform builds itself from $seed_source: sha256 $seed_sum)"
 }
 
 self_test_fail() {
@@ -179,7 +351,153 @@ self_test() {
 	cmp -s "$fake/bin/unitjudge" "$t/want" || self_test_fail '--only-stage0 touched bin/unitjudge'
 	cmp -s "$fake/bin/landreach" "$t/want" || self_test_fail '--only-stage0 touched bin/landreach'
 
+	self_test_seed
 	echo 'self-test: ok'
+}
+
+# self_test_seed: --seed and --verify-seed over a stub seed, a stub curl
+# and a scratch repository. Each fact of scripts/bootstrap's tests that
+# holds for a native seed is named beside its check. Not ported:
+# TestBuildIsAFunctionOfSourceAndGo's Go flags, the lock's Go release and
+# the rebuild from source (a native seed has none of them), and the stages
+# and capstone tests (they are about building the tree, not the seed).
+self_test_seed() {
+	repo=$t/seedrepo
+	cache=$t/seedcache
+	host=$(host_platform)
+	mkdir -p "$repo/toolchain" "$repo/compiler/cmd/ergo" "$repo/std"
+	unset ERGO_SEED_FILE
+
+	# Stub seed: "build -o OUT PKG" writes itself, and one line more where
+	# the source it builds has a compiler/drift file.
+	{
+		printf '#!/bin/sh\n'
+		printf '[ "$1" = build ] && [ "$2" = -o ] && [ "$4" = ./cmd/ergo ] && [ -d "$ERGO_STD" ] || exit 2\n'
+		printf 'cat "$0" >"$3"\n'
+		printf 'if [ -f drift ]; then echo "# drift" >>"$3"; fi\n'
+		printf 'chmod +x "$3"\n'
+	} >"$t/seed"
+	chmod +x "$t/seed"
+	sum=$(sha256_of "$t/seed")
+	# Stub curl: counts its calls, records its last argument (the url) and
+	# answers with $t/asset, or fails as an unpublished asset does.
+	{
+		printf '#!/bin/sh\n'
+		printf 'out=\nprev=\nfor a in "$@"; do if [ "$prev" = -o ]; then out=$a; fi; prev=$a; done\n'
+		printf 'echo "$prev" >>"%s/curl.log"\n' "$t"
+		printf '[ -f "%s/asset" ] || exit 22\ncp "%s/asset" "$out"\n' "$t" "$t"
+	} >"$t/curl"
+	chmod +x "$t/curl"
+
+	seed_git() {
+		git -C "$repo" -c user.name=self-test -c user.email=self-test@ergo.invalid -c commit.gpgsign=false -c tag.gpgsign=false -c core.hooksPath=/dev/null "$@" >/dev/null
+	}
+	: >"$repo/compiler/cmd/ergo/main.ergo"
+	: >"$repo/std/ergo.mod"
+	seed_git init -q
+	seed_git add compiler std
+	seed_git commit -q -m good
+	good=$(git -C "$repo" rev-parse HEAD)
+	: >"$repo/compiler/drift"
+	seed_git add compiler
+	seed_git commit -q -m drift
+	drift=$(git -C "$repo" rev-parse HEAD)
+
+	# seed_lock SOURCE SUM URL: a lock with the Go-built stanza first.
+	seed_lock() {
+		printf 'seed seed-0\nsource %s\ngo go1.27.4\npackage ./cmd/ergo\nsha256 %s %064d\n\n# native\nseed seed-t\nsource %s\npackage ./compiler/cmd/ergo\nbuilt-by native\n%ssha256 %s %s\n' "$good" "$host" 0 "$1" "$3" "$host" "$2" >"$repo/toolchain/seed.lock"
+	}
+	url='url https://example.invalid/{seed}/ergo-{goos}-{goarch}
+'
+	seed_run() {
+		BUILD_ERGO_ROOT="$repo" BUILD_ERGO_CURL="$t/curl" ERGO_CACHE="$cache" sh "$self" "$@" >"$t/run.out" 2>"$t/run.log"
+	}
+	# seed_ok LABEL ARG...: the run exits 0. seed_refused LABEL TEXT ARG...:
+	# it exits nonzero, prints no path and says TEXT.
+	seed_ok() {
+		label=$1
+		shift
+		seed_run "$@" || { cat "$t/run.log" >&2; self_test_fail "$label"; }
+	}
+	seed_refused() {
+		label=$1
+		text=$2
+		shift 2
+		if seed_run "$@"; then self_test_fail "$label: accepted"; fi
+		grep -q -F -e "$text" "$t/run.log" || { cat "$t/run.log" >&2; self_test_fail "$label: the refusal does not say: $text"; }
+		if grep -q "^$cache" "$t/run.out"; then self_test_fail "$label: a refused seed's path was printed"; fi
+	}
+	curls() { if [ -f "$t/curl.log" ]; then grep -c . "$t/curl.log"; else echo 0; fi; }
+
+	# No release and no file: nonzero, with the line to run
+	# (TestSeedDownloadIsCheckedAgainstTheLock's unpublished release; Go
+	# rebuilt it from source, a native seed has no other source).
+	seed_lock "$good" "$sum" "$url"
+	seed_refused 'an unpublished seed' "ERGO_SEED_FILE=/path/to/ergo-$(echo "$host" | tr / -) sh scripts/build-ergo.sh --seed" --seed
+	[ "$(cat "$t/curl.log")" = "https://example.invalid/seed-t/ergo-$(echo "$host" | tr / -)" ] || self_test_fail "the url template was expanded to $(cat "$t/curl.log")"
+	seed_lock "$good" "$sum" ''
+	seed_refused 'a lock with no url' 'toolchain/seed.lock has no url' --seed
+	[ "$(curls)" = 1 ] || self_test_fail 'a lock with no url ran curl'
+
+	# A tampered download is refused with both digests and never kept
+	# (TestSeedDownloadIsCheckedAgainstTheLock).
+	seed_lock "$good" "$sum" "$url"
+	{ cat "$t/seed"; echo tampered; } >"$t/asset"
+	seed_refused 'a tampered download' "its sha256 is $(sha256_of "$t/asset"), but toolchain/seed.lock says seed-t for $host is $sum" --seed
+	[ -z "$(ls -A "$cache/seed")" ] || self_test_fail 'a refused download was left in the cache'
+
+	# The published seed is downloaded, kept with the lock's digest and
+	# executable (TestSeedDownloadIsCheckedAgainstTheLock), and a cached
+	# seed is not fetched again.
+	cp "$t/seed" "$t/asset"
+	seed_ok 'the published seed was not downloaded' --seed
+	[ "$(cat "$t/run.out")" = "$cache/seed/$sum" ] || self_test_fail "--seed printed $(cat "$t/run.out")"
+	cmp -s "$t/seed" "$cache/seed/$sum" && [ -x "$cache/seed/$sum" ] || self_test_fail 'the cached seed is not the published one'
+	n=$(curls)
+	rm -f "$t/asset"
+	seed_ok 'a cached seed was not used' --seed
+	[ "$(curls)" = "$n" ] || self_test_fail 'a cached seed was fetched again'
+
+	# Other bytes in the cache are not the seed
+	# (TestSeedIsReproducedNotTrusted); ERGO_SEED_FILE is taken without a
+	# download, and refused when it is another file.
+	echo 'a binary that is not the seed' >"$cache/seed/$sum"
+	ERGO_SEED_FILE=$t/curl
+	export ERGO_SEED_FILE
+	seed_refused 'another file as ERGO_SEED_FILE' "its sha256 is $(sha256_of "$t/curl"), but toolchain/seed.lock says seed-t for $host is $sum" --seed
+	ERGO_SEED_FILE=$t/seed
+	seed_ok 'ERGO_SEED_FILE was not taken' --seed
+	cmp -s "$t/seed" "$cache/seed/$sum" || self_test_fail 'other bytes in the cache were not replaced'
+	[ "$(curls)" = "$n" ] || self_test_fail 'ERGO_SEED_FILE was given and curl ran'
+	unset ERGO_SEED_FILE
+
+	# The seed reproduces itself from its commit, whatever the working tree
+	# holds: drift is in the tree, not in the commit
+	# (TestSeedIsReproducedNotTrusted, TestBuildIsAFunctionOfSourceAndGo).
+	seed_ok 'a seed that reproduces was refused' --verify-seed
+	grep -q '^verify-seed: ok' "$t/run.out" || self_test_fail '--verify-seed said no ok line'
+	# A digest that the source does not build, a source that is no commit
+	# and a tag of another commit are refused (TestSeedIsReproducedNotTrusted).
+	seed_lock "$drift" "$sum" "$url"
+	seed_refused 'a seed its source does not build' "but toolchain/seed.lock says $sum" --verify-seed
+	seed_lock "$(printf %040d 0)" "$sum" "$url"
+	seed_refused 'a source that is no commit' 'is not a commit of' --verify-seed
+	seed_lock "$good" "$sum" "$url"
+	seed_git tag seed-t "$drift"
+	seed_refused 'a tag of another commit' "tag seed-t names $drift" --verify-seed
+
+	# The lock names one native seed, for this host, in the form read here.
+	seed_lock "$good" "$sum" "$url"
+	cp "$repo/toolchain/seed.lock" "$t/lock"
+	lock_refused() {
+		sed "$2" "$t/lock" >"$repo/toolchain/seed.lock"
+		seed_refused "a lock edited by $2" "$1" --seed
+	}
+	lock_refused 'names 0 native seeds' '/^built-by/d'
+	lock_refused "has no seed-t for $host" "s,^sha256 $host $sum,sha256 plan9/mips $sum,"
+	lock_refused 'digest is not 64 lowercase hex digits' "s,$sum,$(echo "$sum" | cut -c 1-63),"
+	lock_refused 'url is not an https template' 's,https:,http:,'
+	lock_refused 'unknown key' 's,^url ,uri ,'
 }
 
 only_stage0=0
@@ -187,6 +505,8 @@ for arg in "$@"; do
 	case $arg in
 	--self-test) self_test; exit 0 ;;
 	--only-stage0) only_stage0=1 ;;
+	--seed) ensure_seed "${BUILD_ERGO_ROOT:-$root_default}"; echo "$seed_path"; exit 0 ;;
+	--verify-seed) verify_seed "${BUILD_ERGO_ROOT:-$root_default}"; exit 0 ;;
 	*) echo "build-ergo.sh: unknown argument: $arg" >&2; exit 2 ;;
 	esac
 done
