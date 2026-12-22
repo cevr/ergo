@@ -765,22 +765,39 @@ func emptyRow(s store.Store, t dense.ID[store.TKey]) bool {
 }
 
 // rowArg is the type standing for a row type argument whose members are
-// ts: never a value's type, only a type parameter's argument that rowElems
-// expands where a fails or needs row names the parameter.
+// ts, which rowElems reads back where a fails or needs row names the
+// parameter. A row of several failures is their sum (failUnion), the type
+// typesRowValue gives the same row written as a type: a generic body holds
+// a failure it caught as a value of its row variable E (sameErr(again, e),
+// Full[E]{Error: e}). Its variants are in failsOf's order, not ts's, so
+// one row is one type at every call site. A needs bundle, an empty row and
+// a row whose member is still a type parameter stay a tuple of ts in
+// order, never a failure's type.
 func rowArg(pb mut Pb, ts []int) int {
 	let mut fs = []mir.Field{}
 	let mut keys = []string{}
+	let mut sum = ts.Len() > 1
 	for i, e in ts {
+		let et = pb.tab.Types[e]
 		fs = fs.Append(mir.Field{Name: "\(i)", T: e, Off: 0})
-		keys = keys.Append(pb.tab.Types[e].Key)
+		keys = keys.Append(et.Key)
+		sum = sum && et.Kind != mir.KCap && et.Kind != mir.KParam
+	}
+	if sum {
+		let sorted = slices.SortFunc(ts, func(a int, b int) int { strings.Compare(pb.tab.Types[a].Key, pb.tab.Types[b].Key) })
+		return failUnion(pb, sorted)
 	}
 	mir.Intern(&pb.tab, mir.Type{..unitType(), Kind: mir.KTuple, Name: "row", Fields: fs, Key: "row{" + strings.Join(keys, "|") + "}"})
 }
 
 // rowElems is the members t stands for in a row: a row argument's
-// (rowArg), else t itself.
+// (rowArg), else t itself. A declared union is one member of its row, not
+// its variants: only failUnion's sums have a key of the form fails{…}.
 func rowElems(pb mut Pb, t int) []int {
 	let tt = pb.tab.Types[t]
+	if tt.Kind == mir.KUnion && strings.HasPrefix(tt.Key, "fails{") {
+		return tt.Variants
+	}
 	if tt.Kind != mir.KTuple || !strings.HasPrefix(tt.Key, "row{") {
 		return []int{t}
 	}
@@ -791,7 +808,127 @@ func rowElems(pb mut Pb, t int) []int {
 	out
 }
 
-// hasWhere is whether any parsed file of k declares a refined type (a
+// AFailureHeldAsItsRowVariableIsTheMemberItIs: a generic body holds the
+// failure it caught as a value of its row variable E (rowArg): it passes
+// it to a function value of E and compares it, gives it back, and puts it
+// in a field of type E, as the Go route does. Each seed draws a row of two
+// or three failures and writes it in a drawn order at each place it is
+// written: two functions that fail with it, the parameter that reads the
+// generic record, and the alias of a record's field. The caller matches
+// the field by one of four drawn forms: a binder per member, an
+// or-pattern, a field pattern with a rest, and the alias. The model
+// computes the result from the same draws.
+//
+// Kills 'fromcheck-types-row-arg-no-value' (a row argument is a bundle, no
+// value's type), 'fromcheck-types-row-arg-site-order' (its variants follow
+// the order the row came in) and 'fromcheck-types-row-elems-sum-as-one'
+// (fails E of such a row fails with the sum, not its members).
+law AFailureHeldAsItsRowVariableIsTheMemberItIs(seed int) {
+	let (src, want) = typesRowArgProgram(seed)
+	let (got, st) = typesRowValueRun(src)
+	assert "\(st) \(got)" == "ok \(want)"
+	true
+}
+
+// typesRowArgOrder is the first k members in a drawn order.
+func typesRowArgOrder(s mut typesRowGen, k int) []int {
+	let mut out = []int{0, 1, 2}[0:k]
+	for i in 0..k {
+		let j = i + typesRowValueNext(s, k-i)
+		let x = out[i]
+		out[i] = out[j]
+		out[j] = x
+	}
+	out
+}
+
+func typesRowArgNames(row []int) string {
+	let mut ws = []string{}
+	for m in row {
+		ws = ws.Append(typesRowValueMembers[m].name)
+	}
+	strings.Join(ws, " | ")
+}
+
+// typesRowArgArms is the match arms of form over the row ds, and
+// typesRowArgRead what they give for member m holding n.
+func typesRowArgArms(ds []int, form int) string {
+	let mut b = strings.NewBuilder()
+	let a = typesRowValueMembers[ds[0]]
+	let mut rest = ds
+	if form == 1 {
+		b.WriteString("\tcase \(a.name) | \(typesRowValueMembers[ds[1]].name):\n\t\t5000\n")
+		rest = ds[2:ds.Len()]
+	} else if form == 2 {
+		b.WriteString("\tcase \(a.name){\(a.field): n}:\n\t\tn * \(a.weight)\n\tcase _:\n\t\t7000\n")
+		rest = []int{}
+	}
+	for d in rest {
+		let m = typesRowValueMembers[d]
+		b.WriteString("\tcase \(m.name) as e:\n\t\te.\(m.field) * \(m.weight)\n")
+	}
+	b.String()
+}
+
+func typesRowArgRead(ds []int, form int, m int, n int) int {
+	if form == 1 && (m == ds[0] || m == ds[1]) {
+		return 5000
+	}
+	if form == 2 && m != ds[0] {
+		return 7000
+	}
+	n * typesRowValueMembers[m].weight
+}
+
+// typesRowArgProgram is a drawn program and the model's result of its
+// Main(1).
+func typesRowArgProgram(seed int) (string, int) {
+	let mut s = typesRowGen{s: seed & 0x7fffffff}
+	let k = 2 + typesRowValueNext(&s, 2)
+	let mut b = strings.NewBuilder()
+	for m in typesRowValueMembers {
+		b.WriteString("type \(m.name) { \(m.field) int }\n\n")
+	}
+	b.WriteString("type Err = \(typesRowArgNames(typesRowArgOrder(&s, k)))\n\ntype Rec { E Err }\n\ntype Full[E] { Error E, K int }\n\n")
+	b.WriteString("func give[E](f func(int) int fails E, i int, d E) E {\n\tlet _ = f(i) catch { case e: return e }\n\td\n}\n\n")
+	b.WriteString("func full[E](f func(int) int fails E, i int, d E) Full[E] {\n\tlet k = f(i) catch { case e: return Full[E]{Error: e, K: 1} }\n\tFull[E]{Error: d, K: k}\n}\n\n")
+	b.WriteString("func same[E](f func(int) int fails E, i int, j int, eq func(E, E) bool) int {\n\tlet _ = f(i) catch {\n\tcase e:\n\t\tlet _ = f(j) catch { case again: return if eq(again, e) { 1 } else { 2 } }\n\t\treturn 3\n\t}\n\t4\n}\n\n")
+	b.WriteString("func pass[E](f func(int) int fails E, i int) int fails E { try f(i) }\n\n")
+	let mut body = "func Main(argc int) int {\n\tlet mut sum = 0\n"
+	let mut want = 0
+	for r in 0..2 {
+		let ord = typesRowArgOrder(&s, k)
+		b.WriteString("func f\(r)(n int) int fails \(typesRowArgNames(ord)) {\n")
+		for i, d in ord {
+			let m = typesRowValueMembers[d]
+			b.WriteString("\tif n % \(k + 1) == \(i) {\n\t\tfail \(m.name){\(m.field): n}\n\t}\n")
+		}
+		b.WriteString("\tn\n}\n\n")
+		let ds = typesRowArgOrder(&s, k)
+		let form = typesRowValueNext(&s, 3)
+		b.WriteString("func read\(r)(x Full[\(typesRowArgNames(ds))]) int {\n\tlet v = match x.Error {\n\(typesRowArgArms(ds, form))\t}\n\tv*10 + x.K\n}\n\n")
+		b.WriteString("func rec\(r)(x Rec) int {\n\tmatch x.E {\n\(typesRowArgArms(ds, 0))\t}\n}\n\n")
+		let dm = typesRowValueMembers[ds[k-1]]
+		for _ in 0..3 {
+			let n = 1 + typesRowValueNext(&s, 40)
+			let j = 1 + typesRowValueNext(&s, 40)
+			let hit = n % (k + 1)
+			let (m, v, kk) = if hit < k { (ord[hit], n, 1) } else { (ds[k-1], 77, n) }
+			let d = "\(dm.name){\(dm.field): 77}"
+			body = body + "\tsum = (sum*3 + read\(r)(full(f\(r), argc + \(n - 1), \(d)))) % 1000003\n"
+			want = (want*3 + typesRowArgRead(ds, form, m, v)*10 + kk) % 1000003
+			body = body + "\tsum = (sum*3 + rec\(r)(Rec{E: give(f\(r), \(n), \(d))})) % 1000003\n"
+			want = (want*3 + typesRowArgRead(ds, 0, m, v)) % 1000003
+			body = body + "\tsum = (sum*5 + same(f\(r), \(n), \(j), func(a, b) { a == b })*10 + same(f\(r), \(n), \(n), func(a, b) { a == b })) % 1000003\n"
+			let one = if hit == k { 4 } else if j%(k+1) == k { 3 } else if j == n { 1 } else { 2 }
+			want = (want*5 + one*10 + (if hit == k { 4 } else { 1 })) % 1000003
+			body = body + "\tsum = (sum*3 + (pass(f\(r), \(n)) catch {\n\(typesRowArgArms(ds, 0))\t})) % 1000003\n"
+			want = (want*3 + (if hit == k { n } else { typesRowArgRead(ds, 0, m, v) })) % 1000003
+		}
+	}
+	b.WriteString(body + "\tsum\n}\n")
+	(b.String(), want)
+}
 // type declaration carrying a where clause).
 func hasWhere(k expr.Pkg) bool {
 	for f in 0..k.Parsed.Len() {
