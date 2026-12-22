@@ -1519,6 +1519,9 @@ func externalRC(h mut rcHeap, name string, args []rv, argTys []int, resTy int) r
 	if execmemTakesRC(h, name, args) {
 		return try execmemExternRC(h, name, args)
 	}
+	if signalmodelTakes(name) {
+		return try signalmodelExternRC(h, name, args)
+	}
 	if name == "print" {
 		h.out.WriteString(strOfRC(h, args[0], "ext:print"))
 		return rvZero()
@@ -3494,6 +3497,7 @@ func seqRunCheckedWithin(p mir.Program, fi int, args []V, steps int, tape []Host
 		}
 	}
 	tasksDropDiesRC(&h)
+	signalmodelDropRC(&h)
 	// The replay ends as the plain tier's does (hosttapeEnded).
 	if res.Kind != RDefect && h.tape.Len() > 0 {
 		h.tapeCur.hosttapeDone(hosttapeEntry)

@@ -1,0 +1,14 @@
+import io
+import option
+import os
+import signal
+
+func main() needs os.Ambient {
+	let w = signal.Watch([]signal.Stop{signal.Interrupt{}, signal.User1{}})
+	let v = signal.Watch([]signal.Stop{signal.Interrupt{}})
+	let quiet = w.Poll() == option.None && v.Poll() == option.None
+	w.Unwatch()
+	w.Unwatch()
+	v.Unwatch()
+	io.Println("quiet=\(quiet)")
+}
