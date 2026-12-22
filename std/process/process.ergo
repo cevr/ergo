@@ -191,20 +191,26 @@ type Runner {
 		r.Cleaned == n && (if wait <= limit { gave } else { over })
 	},
 
-	// StepsIsExceeded: a block that executes w work steps under a step
-	// budget gives its value when its interruption points are at most the
-	// limit, and fails OverSteps at the limit, its exit actions run, when
-	// they exceed it.
+	// StepsIsExceeded: a step budget is exact in the route's own steps.
+	// What the script costs with no work is measured (processFloor), since
+	// a step is not the same event on each route (runtime.md Tasks 15);
+	// each work step costs one step more. So a block of w work steps under
+	// a limit t above that floor gives its value when w <= t and fails
+	// OverSteps at the limit when w > t, and one step under the floor the
+	// block with no work fails OverSteps. The exit actions run each time.
 	law StepsIsExceeded(w int, t int, k int) {
 		let work = 1 + ((w%12)+12)%12
 		let budget = 1 + ((t%12)+12)%12
 		let n = small(k)
-		let limit = 2 + n + budget
+		let least = processFloor(n)
+		let under = Play(Limits{..Unlimited, Steps: least - 1}, Script{Cleanups: n, Waits: 0ns, Steps: 0, End: Gives{Value: 1}}, time.NewManual(0))
+		let short = agrees(under, Report{Ended: OverSteps{Limit: least - 1}, Cleaned: n})
+		let limit = least + budget
 		let l = Limits{..Unlimited, Steps: limit}
 		let r = Play(l, Script{Cleanups: n, Waits: 0ns, Steps: work, End: Gives{Value: 1}}, time.NewManual(0))
 		let gave = agrees(r, Report{Ended: Gives{Value: 1}, Cleaned: n})
 		let over = agrees(r, Report{Ended: OverSteps{Limit: limit}, Cleaned: n})
-		r.Cleaned == n && (if work <= budget { gave } else { over })
+		short && r.Cleaned == n && (if work <= budget { gave } else { over })
 	},
 
 	// CleanupRunsBeforeReturn: whatever ends the process (value, failure,
@@ -326,6 +332,22 @@ func played(s Script, marks queue.Queue[int]) int fails Fails needs time.Schedul
 
 // small is a cleanup count from 0 to 3.
 func small(k int) int { ((k % 4) + 4) % 4 }
+
+// processFloor is the least step limit, from 1 to 64, under which a
+// script of n cleanups and no work gives its value: what the script's own
+// frame and cleanups cost on the route that plays it. It is 65 when no
+// such limit gives.
+func processFloor(n int) int needs Runner {
+	for limit in 1..65 {
+		let r = Runner.Play(Limits{..Unlimited, Steps: limit}, Script{Cleanups: n, Waits: 0ns, Steps: 0, End: Gives{Value: 1}}, time.NewManual(0))
+		match r.Ended {
+		case Gives:
+			return limit
+		case _:
+		}
+	}
+	65
+}
 
 // timed runs play on a time.Manual in a task, and moves the clock a
 // millisecond at a time until that task has played: time is the input.
