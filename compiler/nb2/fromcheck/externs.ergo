@@ -1158,8 +1158,9 @@ func externsWrapped(pb mut Pb, fb mut Fb, v int, to int) int {
 // a handle, and each holds a value of its own, so an element in another's
 // place shows. miss 1: makeBody fails Miss when k < 0, before it makes
 // anything; miss 2: when k < 0 it fails in making a last handle, once the
-// elements before it are made. bad 1: the row's last element is a string where Make's is an
-// int; bad 2: the row gives one element more.
+// elements before it are made. Miss holds a string, so its value is counted
+// too. bad 1: the row's last element is a string where Make's is an int; bad
+// 2: the row gives one element more.
 func externsTupleSrc(seed int, k int, miss int, bad int) (string, string) {
 	let n = 2 + seed%3
 	let at = (seed / 3) % n
@@ -1216,12 +1217,12 @@ func externsTupleSrc(seed int, k int, miss int, bad int) (string, string) {
 		made = made.Append("\"x\"")
 	}
 	let ft = if miss != 0 { " fails Miss" } else { "" }
-	let guard = if miss == 1 { "\tif k < 0 {\n\t\treturn Miss{N: k}\n\t}\n" } else { "" }
-	let caught = if miss != 0 { " catch {\n\tcase Miss as m:\n\t\treturn \"miss \\(m.N)\"\n\t}" } else { "" }
-	let types = "extern go example.com/ext.H type H {\n\truntimeOnly(),\n\tGet() int,\n}\n\nextern go example.com/ext.G type G {\n\truntimeOnly(),\n\tName() string,\n}\n\ntype Miss { N int }\n\ntype hb { n int }\n\nfunc get(h hb) int { h.n }\n\ntype gb { s string, n int }\n\nfunc name(g gb) string { g.s }\n\nfunc late(k int) hb fails Miss {\n\tif k < 0 {\n\t\treturn Miss{N: k}\n\t}\n\thb{n: k}\n}\n\n"
+	let guard = if miss == 1 { "\tif k < 0 {\n\t\treturn Miss{N: k, S: \"s\\(k)\"}\n\t}\n" } else { "" }
+	let caught = if miss != 0 { " catch {\n\tcase Miss as m:\n\t\treturn \"miss \\(m.N) \\(m.S)\"\n\t}" } else { "" }
+	let types = "extern go example.com/ext.H type H {\n\truntimeOnly(),\n\tGet() int,\n}\n\nextern go example.com/ext.G type G {\n\truntimeOnly(),\n\tName() string,\n}\n\ntype Miss { N int, S string }\n\ntype hb { n int }\n\nfunc get(h hb) int { h.n }\n\ntype gb { s string, n int }\n\nfunc name(g gb) string { g.s }\n\nfunc late(k int) hb fails Miss {\n\tif k < 0 {\n\t\treturn Miss{N: k, S: \"s\\(k)\"}\n\t}\n\thb{n: k}\n}\n\n"
 	let make = "extern go example.com/ext.Make func Make(k int) (" + strings.Join(sig, ", ") + ")" + ft + "\n\nfunc makeBody(k int) (" + strings.Join(row, ", ") + ")" + ft + " {\n" + guard + "\t(" + strings.Join(made, ", ") + ")\n}\n\n"
 	let main = "func Main(argc int) string {\n\tlet (" + strings.Join(names, ", ") + ") = Make(\(k))" + caught + "\n" + parts + "\t\"" + strings.Join(reads, "|") + "\"\n}\n"
-	(types + make + main, if miss != 0 && k < 0 { "miss \(k)" } else { strings.Join(want, "|") })
+	(types + make + main, if miss != 0 && k < 0 { "miss \(k) s\(k)" } else { strings.Join(want, "|") })
 }
 
 let externsTupleRows = "example.com/ext.H\tm\thb\nexample.com/ext.G\tm\tgb\nexample.com/ext.Make\tm\tmakeBody\n"
