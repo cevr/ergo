@@ -720,9 +720,11 @@ func callFrame(m mut Machine, fb mut fiber, fi int, locals []V, pinned Map[int, 
 				push(&fb.st, frame{fi: fi, ls: ls, pins: pins, pc: at, mark: mark, em: em, k: then{..thenOf(kRetry), c: -1}})
 				return kindOnly(rParked)
 			}
-			if isHostOp(ins.S) && m.hostWait && !m.tapeCur.hosttapeHas(m.Tape, fb.path) {
-				push(&fb.st, frame{fi: fi, ls: ls, pins: pins, pc: pc, mark: mark, em: em, k: then{..thenOf(kHost), args: vs, name: ins.S}})
-				return kindOnly(rParked)
+			if !execmemTakes(ins.S, vs) {
+				if isHostOp(ins.S) && m.hostWait && !m.tapeCur.hosttapeHas(m.Tape, fb.path) {
+					push(&fb.st, frame{fi: fi, ls: ls, pins: pins, pc: pc, mark: mark, em: em, k: then{..thenOf(kHost), args: vs, name: ins.S}})
+					return kindOnly(rParked)
+				}
 			}
 			if fb.sched && (kx == kTaskGo || kx == kSetGo) && ins.S != "ergo_task_go" && ins.S != "ergo_set_go" {
 				// The body runs first, on a fiber of its own; this
@@ -1538,6 +1540,9 @@ func external(m mut Machine, name string, args []V) V fails Defect {
 	}
 	if strings.HasPrefix(name, "ergo_actor_m_") {
 		return try actorExtern(m, name, args)
+	}
+	if execmemTakes(name, args) {
+		return try execmemExtern(m, name, args)
 	}
 	if strings.HasPrefix(name, "ergo_") {
 		return try runtimeExtern(m, name, args)
