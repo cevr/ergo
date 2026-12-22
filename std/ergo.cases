@@ -14,6 +14,7 @@ property github.com/cevr/ergo/std/nettest.MemoryDupFDAgreesWithGo tape h1:RVModV
 property github.com/cevr/ergo/std/rpc.callCheck.CallAgreesWithGoOnAScriptedAnswer/under/onCallCheck tape h1:ahzdPZ7/3T3s2cm53l75eNettXz6jaCwmrO3zWb6sOY= 8
 property github.com/cevr/ergo/std/strconv.ParseAgreesWithGo tape h1:v0bdYmnng5kdCERCE1fFVHP4wTfbSH2ZFo0zvcARs/w= 1a,0,0,0,0,0,0,1,1
 property github.com/cevr/ergo/std/strconv.ParseCutoffAgreesWithGo tape h1:XGdRh61WOE3VWf3BECwJOWvdCgxJbWHiOKgFzeeEjB4= -
+property github.com/cevr/ergo/std/strings.CaseAgreesWithGo tape h1:Es7mylNn3JtkG+6co48zhkNYXLRMLoz1QnjqcR9Hor8= 0,0,1,0,ff
 property github.com/cevr/ergo/std/testing.FirstTransportDivergenceIsShrunk tape h1:fRkmW1aka6Kxt43t8vcq0wufca4B+v/lcjERgoB92lg= -
 property main.FormatUintAndQuoteRuneAreGos tape h1:yKBxHaL1GTJX1bmtlaK+EycvM47LZfzqVU3BfJTSvkM= -
 property main.HostBodiesAgreeWithGo tape h1:FyDT4bXHPU5mrVtY5UdpMg9UthoNsqbk22HypY3x2IA= 0,3
