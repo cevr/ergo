@@ -1,0 +1,5 @@
+kind cli
+generator ergo gen cli
+subject github.com/cevr/ergo/modules/work/work.Api
+contract sha256:669908b29959d71c7ffc102266a2792fc9dded16ea8aa42a7272579947302d1e
+digest sha256:f9b887ecbcb936a6ae8277836b9a7c92fa0a7698deb3b799317b98dff9b07552

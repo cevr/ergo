@@ -1,6 +1,8 @@
+import compiler/format
 import filepath
 import fs
 import fstest
+import slices
 import strings
 
 // Kinds are the generator kinds GenDir and `ergo gen` answer.
@@ -64,8 +66,9 @@ func GenDir(kind string, dir string, typeOrOpName string, stdDir string) ([]Gene
 	([]GeneratedPkg{hub, out}, mt)
 }
 
-// StalePackageFiles checks all generated packages against dir and returns any
-// missing or differing file paths.
+// StalePackageFiles is every file of pkgs that dir lacks or holds in another
+// text, the marker included: a comparison of bytes, for a folder no hand
+// improves. `ergo gen --check` asks PlanPackages.
 func StalePackageFiles(dir string, pkgs []GeneratedPkg) []string needs fs.Files {
 	let absDir = filepath.Clean(dir)
 	let mut stale = []string{}
@@ -78,13 +81,128 @@ func StalePackageFiles(dir string, pkgs []GeneratedPkg) []string needs fs.Files 
 	stale
 }
 
-// WriteGeneratedPackages writes every GeneratedPkg into dir, publishing each
-// folder's marker after its source files.
+// WriteGeneratedPackages overwrites every GeneratedPkg's folder in dir, each
+// marker after its source files. `ergo gen` writes a Regeneration instead,
+// which keeps hand work.
 func WriteGeneratedPackages(dir string, pkgs []GeneratedPkg) fails MarkerIOError needs fs.Writes {
 	let absDir = filepath.Clean(dir)
 	for pkg in pkgs {
 		let target = filepath.Join([]string{absDir, pkg.Dir})
 		try WriteGeneratedDir(target, pkg.FileNames, pkg.FileTexts, pkg.Marker)
+	}
+}
+
+// Regeneration is what "ergo gen" would do to the folders of one command:
+// a plan for each, every finding of all of them by file and declaration,
+// and every stale file. Nothing is written while there is a finding.
+type Regeneration { Plans []SurfacePlan, Findings []SurfaceFinding, Stale []string }
+
+// driverRead is a folder's Ergo files and its marker's text; a folder that
+// is not there has none.
+func driverRead(dir string) ([]string, []string, string) fails MarkerIOError needs fs.Files {
+	let mut names = []string{}
+	let mut texts = []string{}
+	let mut marker = ""
+	let listed = fs.Files.ReadDir(dir) catch {
+	case fs.NotFound:
+		return (names, texts, marker)
+	case fs.Denied:
+		return MarkerIOError{Reason: "cannot read " + dir + ": permission denied"}
+	case fs.Failed as e:
+		return MarkerIOError{Reason: "cannot read " + dir + ": " + e.Reason}
+	}
+	for name in slices.Sort(listed) {
+		if name != MarkerFileName && !strings.HasSuffix(name, ".ergo") {
+			continue
+		}
+		let path = dir + "/" + name
+		let text = fs.Files.ReadFile(path) catch {
+		case fs.NotFound:
+			return MarkerIOError{Reason: "cannot read " + path + ": not found"}
+		case fs.Denied:
+			return MarkerIOError{Reason: "cannot read " + path + ": permission denied"}
+		case fs.Failed as e:
+			return MarkerIOError{Reason: "cannot read " + path + ": " + e.Reason}
+		}
+		if name == MarkerFileName {
+			marker = text
+		} else {
+			names = names.Append(name)
+			texts = texts.Append(text)
+		}
+	}
+	(names, texts, marker)
+}
+
+// PlanPackages plans the regeneration of pkgs in dir over what their
+// folders hold now. An accepted name that no finding has, or that several
+// have, is refused.
+func PlanPackages(dir string, pkgs []GeneratedPkg, accept SurfaceAccept) Regeneration fails MarkerIOError needs fs.Files {
+	let absDir = filepath.Clean(dir)
+	let mut out = Regeneration{Plans: []SurfacePlan{}, Findings: []SurfaceFinding{}, Stale: []string{}}
+	let mut used = []string{}
+	for pkg in pkgs {
+		let target = filepath.Join([]string{absDir, pkg.Dir})
+		let (names, texts, marker) = try driverRead(target)
+		let plan = PlanSurface(target, pkg.Marker, pkg.FileNames, pkg.FileTexts, names, texts, marker, accept) catch {
+		case BadMarker as e:
+			return MarkerIOError{Reason: target + ": " + e.Reason}
+		}
+		out.Plans = out.Plans.Append(plan)
+		out.Findings = out.Findings.Concat(plan.Findings)
+		out.Stale = out.Stale.Concat(plan.Stale)
+		used = used.Concat(plan.Used)
+	}
+	out.Findings = slices.SortFunc(out.Findings, func(a SurfaceFinding, b SurfaceFinding) int {
+		if a.Path < b.Path || a.Path == b.Path && a.Decl < b.Decl { -1 } else if a.Path == b.Path && a.Decl == b.Decl { 0 } else { 1 }
+	})
+	for name in accept.Keep.Concat(accept.Take) {
+		let n = slices.Filter(used, func(u string) bool { u == name }).Len()
+		if n == 0 {
+			return MarkerIOError{Reason: name + " names no finding"}
+		}
+		if n > 1 {
+			return MarkerIOError{Reason: name + " names several findings; name one as <file>:<declaration>"}
+		}
+	}
+	out
+}
+
+// WriteRegeneration writes r's files, each folder's marker after its
+// sources, and removes the files a contract no longer has. A regeneration
+// with a finding writes nothing.
+func WriteRegeneration(r Regeneration) fails MarkerIOError needs fs.Writes {
+	if r.Findings.Len() > 0 {
+		return MarkerIOError{Reason: r.Findings[0].Text()}
+	}
+	for plan in r.Plans {
+		fs.Writes.MkdirAll(plan.Dir) catch {
+		case fs.Denied:
+			return MarkerIOError{Reason: "mkdir " + plan.Dir + ": permission denied"}
+		case fs.Failed as e:
+			return MarkerIOError{Reason: "mkdir " + plan.Dir + ": " + e.Reason}
+		}
+		for name in plan.Removed {
+			let path = plan.Dir + "/" + name
+			fs.Writes.Remove(path) catch {
+			case fs.NotFound:
+			case fs.Denied:
+				return MarkerIOError{Reason: "remove " + path + ": permission denied"}
+			case fs.Failed as e:
+				return MarkerIOError{Reason: "remove " + path + ": " + e.Reason}
+			}
+		}
+		for i, name in plan.Names {
+			let path = plan.Dir + "/" + name
+			fs.Writes.WriteFile(path, plan.Texts[i]) catch {
+			case fs.NotFound:
+				return MarkerIOError{Reason: "write " + path + ": not found"}
+			case fs.Denied:
+				return MarkerIOError{Reason: "write " + path + ": permission denied"}
+			case fs.Failed as e:
+				return MarkerIOError{Reason: "write " + path + ": " + e.Reason}
+			}
+		}
 	}
 }
 
@@ -103,4 +221,347 @@ law DriverRejectsUnknownKind(seed bool) {
 	}
 	assert strings.Contains(got, "unknown generator kind")
 	seed == seed
+}
+
+// driverDecl is a generated declaration of the laws' contract: the file it
+// is written in, its key, its text and whether a law promises it.
+type driverDecl { path string, key string, text string, promised bool }
+
+// driverOps are the operations of the laws' contract, turned by pick, after
+// change: 0 adds an operation, 1 a parameter, 2 removes an operation, and 3
+// changes nothing.
+func driverOps(pick int, change int) []string {
+	let read = if change == 1 { "Read(key string, limit int) Item" } else { "Read(key string) Item" }
+	let mut ops = []string{read, "Save(item Item, count int)", "Find(id int) Item fails Gone"}
+	ops = ops.Slice(pick, ops.Len()).Concat(ops.Slice(0, pick))
+	if change == 0 { ops.Append("Peek(n int) Item") } else if change == 2 { ops.Slice(0, 2) } else { ops }
+}
+
+func driverPut(path string, text string) bool needs fs.Writes {
+	fs.Writes.MkdirAll(filepath.Dir(path)) catch { case fs.Denied | fs.Failed: return false }
+	fs.Writes.WriteFile(path, text) catch { case fs.NotFound | fs.Denied | fs.Failed: return false }
+	true
+}
+
+func driverText(path string) string needs fs.Files {
+	fs.Files.ReadFile(path) catch { case fs.NotFound | fs.Denied | fs.Failed: "" }
+}
+
+// driverContract writes the laws' contract with ops.
+func driverContract(ops []string) bool needs fs.Writes {
+	driverPut("/ws/ergo.mod", "module ex\n") && driverPut("/ws/svc/svc.ergo", "type Item { Count int }\n\ntype Gone { Id int }\n\ntype Api {\n\t"+strings.Join(ops, ",\n\t")+",\n}\n")
+}
+
+func driverFresh(kind string) []GeneratedPkg needs fs.Files {
+	let (pkgs, _) = GenDir(kind, "/ws/svc", "Api", "") catch {
+	case GenError:
+		([]GeneratedPkg{}, NewMarkerTable())
+	}
+	pkgs
+}
+
+func driverDecls(kind string) []driverDecl needs fs.Files {
+	let mut out = []driverDecl{}
+	for pkg in driverFresh(kind) {
+		let files = markerFilesOf(pkg.FileNames, pkg.FileTexts) catch { case BadMarker: []markerFile{} }
+		let promises = markerPromises(files)
+		for f in files {
+			for d in f.pieces {
+				out = out.Append(driverDecl{path: "/ws/svc/" + pkg.Dir + "/" + f.name, key: d.key, text: d.text, promised: markerHas(promises, d.key)})
+			}
+		}
+	}
+	out
+}
+
+func driverNoAccept() SurfaceAccept { SurfaceAccept{Keep: []string{}, Take: []string{}} }
+
+func driverPlanned(kind string, accept SurfaceAccept) Regeneration needs fs.Files {
+	PlanPackages("/ws/svc", driverFresh(kind), accept) catch {
+	case MarkerIOError as e:
+		Regeneration{Plans: []SurfacePlan{}, Findings: []SurfaceFinding{SurfaceFinding{Path: "", Decl: "", Why: e.Reason}}, Stale: []string{}}
+	}
+}
+
+// driverRegenerate is "ergo gen kind": it writes when there is no finding.
+func driverRegenerate(kind string, accept SurfaceAccept) Regeneration needs fs.Files | fs.Writes {
+	let r = driverPlanned(kind, accept)
+	if r.Findings.Len() == 0 {
+		WriteRegeneration(r) catch {
+		case MarkerIOError as e:
+			return Regeneration{..r, Findings: []SurfaceFinding{SurfaceFinding{Path: "", Decl: "", Why: e.Reason}}}
+		}
+	}
+	r
+}
+
+// driverImproved is text as a hand changes it: a comment above it, or a
+// line in its body.
+func driverImproved(text string, inBody bool) string {
+	let open = strings.Index(text, "{\n")
+	if inBody && open > 0 && strings.Contains(text[0:open], "func ") {
+		return text[0:open+2] + "\tlet improved = 1\n" + text[open+2:text.Len()]
+	}
+	"// Improved by hand.\n" + text
+}
+
+func driverPrinted(text string) string {
+	format.Source(text, 0) catch { case format.SyntaxFailure | format.OutputLimit: "" }
+}
+
+// driverEdit puts now for a declaration's text in its file.
+func driverEdit(d driverDecl, now string) bool needs fs.Files | fs.Writes {
+	let was = driverText(d.path)
+	strings.Contains(was, d.text) && driverPut(d.path, driverPrinted(strings.ReplaceAll(was, d.text, now)))
+}
+
+// driverHolds: every generated file of kind holds the fresh text with, for
+// the declarations hands, the text now in place of their own.
+func driverHolds(kind string, hands []driverDecl, now []string) bool needs fs.Files {
+	for pkg in driverFresh(kind) {
+		for i, name in pkg.FileNames {
+			let path = "/ws/svc/" + pkg.Dir + "/" + name
+			let mut want = pkg.FileTexts[i]
+			for j, d in hands {
+				if d.path == path {
+					want = driverPrinted(strings.ReplaceAll(want, d.text, now[j]))
+				}
+			}
+			if driverText(path) != want {
+				return false
+			}
+		}
+	}
+	true
+}
+
+func driverOf(decls []driverDecl, path string, key string) string {
+	for d in decls {
+		if d.path == path && d.key == key {
+			return d.text
+		}
+	}
+	""
+}
+
+// driverTouched splits the declarations of the contract before its change
+// into those the change leaves as they are and those it rewrites or takes
+// away: by their text alone, the reference the laws hold the plan to.
+func driverTouched(before []driverDecl, after []driverDecl) ([]driverDecl, []driverDecl) { slices.Partition(before, func(d driverDecl) bool { driverOf(after, d.path, d.key) == d.text }) }
+
+// AnUneditedSurfaceRegeneratesAsFresh: a surface no hand improved, under
+// the marker of today or the one from before declarations were recorded,
+// regenerates byte for byte as a fresh one, its marker included, and the
+// next run has nothing to do. A formatter's change is not a hand's.
+law AnUneditedSurfaceRegeneratesAsFresh(kind int where 0 <= kind && kind <= 5, pick int where 0 <= pick && pick <= 2, change int where 0 <= change && change <= 3, state int where 0 <= state && state <= 2) {
+	let name = Kinds[kind]
+	let clean = fstest.NewMemory()
+	let mem = fstest.NewMemory()
+	let mut markers = []string{}
+	with context { fs.Files: clean, fs.Writes: clean } {
+		assert driverContract(driverOps(pick, change))
+		let r = driverRegenerate(name, driverNoAccept())
+		assert r.Findings.Len() == 0
+		for pkg in driverFresh(name) {
+			markers = markers.Append(driverText("/ws/svc/" + pkg.Dir + "/" + MarkerFileName))
+		}
+	}
+	with context { fs.Files: mem, fs.Writes: mem } {
+		assert driverContract(driverOps(pick, 3))
+		if state == 1 {
+			WriteGeneratedPackages("/ws/svc", driverFresh(name)) catch { case MarkerIOError: assert false }
+		} else {
+			assert driverRegenerate(name, driverNoAccept()).Findings.Len() == 0
+		}
+		if state == 2 {
+			for pkg in driverFresh(name) {
+				for i, file in pkg.FileNames {
+					assert driverPut("/ws/svc/"+pkg.Dir+"/"+file, strings.ReplaceAll(pkg.FileTexts[i], "\n\n", "\n\n\n"))
+				}
+			}
+			assert driverPlanned(name, driverNoAccept()).Stale.Len() == 0
+		}
+		assert driverContract(driverOps(pick, change))
+		assert driverRegenerate(name, driverNoAccept()).Findings.Len() == 0
+		assert state == 2 || driverHolds(name, []driverDecl{}, []string{})
+		for i, pkg in driverFresh(name) {
+			assert driverText("/ws/svc/"+pkg.Dir+"/"+MarkerFileName) == markers[i]
+			for j, file in pkg.FileNames {
+				assert driverPrinted(driverText("/ws/svc/"+pkg.Dir+"/"+file)) == pkg.FileTexts[j]
+			}
+		}
+		let again = driverPlanned(name, driverNoAccept())
+		again.Findings.Len() == 0 && again.Stale.Len() == 0
+	}
+}
+
+// RegenerationKeepsAHandEditedDeclaration: the contract changes, and a
+// declaration a hand changed whose generated text did not stays as the hand
+// left it, with a helper the hand added; every other line is the fresh one.
+law RegenerationKeepsAHandEditedDeclaration(kind int where 0 <= kind && kind <= 5, pick int where 0 <= pick && pick <= 2, change int where 0 <= change && change <= 3, draw int where 0 <= draw && draw <= 400, inBody bool) {
+	let name = Kinds[kind]
+	let mem = fstest.NewMemory()
+	with context { fs.Files: mem, fs.Writes: mem } {
+		assert driverContract(driverOps(pick, change))
+		let after = driverDecls(name)
+		assert driverContract(driverOps(pick, 3))
+		assert driverRegenerate(name, driverNoAccept()).Findings.Len() == 0
+		let (same, _) = driverTouched(driverDecls(name), after)
+		let free = slices.Filter(same, func(d driverDecl) bool { !d.promised })
+		if free.Len() == 0 {
+			return true
+		}
+		let d = free[draw%free.Len()]
+		let now = driverImproved(d.text, inBody) + "\n\nfunc improvedHelper() int { 1 }"
+		assert driverEdit(d, now)
+		assert driverContract(driverOps(pick, change))
+		assert driverRegenerate(name, driverNoAccept()).Findings.Len() == 0
+		assert driverHolds(name, []driverDecl{d}, []string{now})
+		let again = driverPlanned(name, driverNoAccept())
+		again.Findings.Len() == 0 && again.Stale.Len() == 0
+	}
+}
+
+// RegenerationAddsANewOperationBesideHandWork: with a declaration changed
+// by hand and another moved to a file of the hand's, the contract gains an
+// operation: each declaration of the fresh surface is there once, the moved
+// one where the hand put it, and only the changed one is the hand's.
+law RegenerationAddsANewOperationBesideHandWork(kind int where 0 <= kind && kind <= 5, pick int where 0 <= pick && pick <= 2, draw int where 0 <= draw && draw <= 400, move int where 0 <= move && move <= 400) {
+	let name = Kinds[kind]
+	let mem = fstest.NewMemory()
+	with context { fs.Files: mem, fs.Writes: mem } {
+		assert driverContract(driverOps(pick, 0))
+		let after = driverDecls(name)
+		assert driverContract(driverOps(pick, 3))
+		assert driverRegenerate(name, driverNoAccept()).Findings.Len() == 0
+		let before = driverDecls(name)
+		let (same, _) = driverTouched(before, after)
+		let free = slices.Filter(same, func(d driverDecl) bool { !d.promised })
+		let d = free[draw%free.Len()]
+		let now = driverImproved(d.text, true)
+		assert driverEdit(d, now)
+		let m = before[move%before.Len()]
+		let away = filepath.Dir(m.path) + "/hand.ergo"
+		let goes = m.key != d.key && m.path == d.path
+		if goes {
+			let header = driverText(m.path)
+			let file = markerFileOf("m", header) catch { case BadMarker: return false }
+			assert driverEdit(m, "")
+			assert driverPut(away, strings.Join(slices.Transform(file.imports, func(i markerImport) string { i.text }), "\n")+"\n\n"+m.text+"\n")
+		}
+		assert driverContract(driverOps(pick, 0))
+		assert driverRegenerate(name, driverNoAccept()).Findings.Len() == 0
+		let mut held = 0
+		for pkg in driverFresh(name) {
+			let (names, texts, _) = driverRead("/ws/svc/" + pkg.Dir) catch { case MarkerIOError: return false }
+			let files = markerFilesOf(names, texts) catch { case BadMarker: return false }
+			for f in files {
+				for p in f.pieces {
+					held = held + 1
+					let path = "/ws/svc/" + pkg.Dir + "/" + f.name
+					let home = if path == away { m.path } else { path }
+					let want = if p.key == d.key && home == d.path { driverPrinted(now) } else { driverPrinted(driverOf(after, home, p.key)) }
+					assert driverPrinted(p.text) == want
+					assert !goes || p.key != m.key || home != m.path || path == away || driverOf(after, m.path, m.key) == ""
+				}
+			}
+		}
+		assert held == after.Len()
+		let again = driverPlanned(name, driverNoAccept())
+		again.Findings.Len() == 0 && again.Stale.Len() == 0
+	}
+}
+
+// RegenerationNamesAHandEditedDeclarationWhoseOperationChanged: each
+// declaration a hand changed that the new contract changes, takes away or
+// newly wants the name of is a finding with its file and name, in order,
+// and no file is written. Keep leaves the hand's text and is not asked
+// again; Take is the fresh text.
+law RegenerationNamesAHandEditedDeclarationWhoseOperationChanged(kind int where 0 <= kind && kind <= 5, pick int where 0 <= pick && pick <= 2, change int where 0 <= change && change <= 2, draw int where 0 <= draw && draw <= 400, inBody bool, keep bool) {
+	let name = Kinds[kind]
+	let mem = fstest.NewMemory()
+	with context { fs.Files: mem, fs.Writes: mem } {
+		assert driverContract(driverOps(pick, change))
+		let after = driverDecls(name)
+		assert driverContract(driverOps(pick, 3))
+		assert driverRegenerate(name, driverNoAccept()).Findings.Len() == 0
+		let before = driverDecls(name)
+		let (_, touched) = driverTouched(before, after)
+		let gained = slices.Filter(after, func(d driverDecl) bool { driverOf(before, d.path, d.key) == "" })
+		// Two of the changed declarations, and one name the contract gains.
+		let mut hands = []driverDecl{touched[draw%touched.Len()]}
+		let other = touched[(draw*7+1)%touched.Len()]
+		if other.path != hands[0].path || other.key != hands[0].key {
+			hands = hands.Append(other)
+		}
+		let mut now = slices.Transform(hands, func(d driverDecl) string { driverImproved(d.text, inBody) })
+		for i, d in hands {
+			assert driverEdit(d, now[i])
+		}
+		if gained.Len() > 0 {
+			let g = gained[draw%gained.Len()]
+			hands = hands.Append(g)
+			now = now.Append(driverImproved(g.text, false))
+			assert driverPut(g.path, driverText(g.path)+"\n"+now[now.Len()-1]+"\n")
+		}
+		assert driverContract(driverOps(pick, change))
+		let texts = slices.Transform(hands, func(d driverDecl) string { driverText(d.path) })
+		let r = driverRegenerate(name, driverNoAccept())
+		let named = slices.Transform(r.Findings, func(f SurfaceFinding) string { f.Path + ":" + f.Decl })
+		assert slices.Sort(named) == slices.Sort(slices.Transform(hands, func(d driverDecl) string { d.path + ":" + d.key }))
+		for i, d in hands {
+			assert driverText(d.path) == texts[i]
+		}
+		let accepted = driverRegenerate(name, if keep { SurfaceAccept{Keep: named, Take: []string{}} } else { SurfaceAccept{Keep: []string{}, Take: named} })
+		assert accepted.Findings.Len() == 0
+		if keep {
+			for i, d in hands {
+				assert strings.Contains(driverPrinted(driverText(d.path)), strings.TrimSpace(driverPrinted(now[i])))
+			}
+		} else {
+			assert driverHolds(name, []driverDecl{}, []string{})
+		}
+		let again = driverPlanned(name, driverNoAccept())
+		again.Findings.Len() == 0 && again.Stale.Len() == 0
+	}
+}
+
+// CheckAdmitsHandWorkAndRefusesAMissingOperation: what "gen --check" reads,
+// a plan's findings and stale files. It has neither for a changed
+// declaration no law rests on; it has a finding for a declaration taken out
+// and for a law changed with no one's word, until a person accepts that
+// text by name; and it is stale, naming the file, once the contract has an
+// operation the surface lacks.
+law CheckAdmitsHandWorkAndRefusesAMissingOperation(kind int where 0 <= kind && kind <= 5, pick int where 0 <= pick && pick <= 2, draw int where 0 <= draw && draw <= 400, inBody bool, what int where 0 <= what && what <= 3) {
+	let name = Kinds[kind]
+	let mem = fstest.NewMemory()
+	with context { fs.Files: mem, fs.Writes: mem } {
+		assert driverContract(driverOps(pick, 3))
+		assert driverRegenerate(name, driverNoAccept()).Findings.Len() == 0
+		let all = driverDecls(name)
+		if what == 3 {
+			assert driverContract(driverOps(pick, 0))
+			let r = driverPlanned(name, driverNoAccept())
+			let gained = slices.Filter(driverDecls(name), func(d driverDecl) bool { driverOf(all, d.path, d.key) == "" })
+			let g = gained[draw%gained.Len()]
+			return r.Findings.Len() == 0 && slices.Any(r.Stale, func(s string) bool { strings.HasPrefix(s, g.path+" (") && strings.Contains(s, g.key) })
+		}
+		let from = slices.Filter(all, func(d driverDecl) bool { what == 1 || d.promised == (what == 2) })
+		let d = from[draw%from.Len()]
+		let now = if what == 1 { "" } else { driverImproved(d.text, inBody) }
+		assert driverEdit(d, now)
+		let r = driverPlanned(name, driverNoAccept())
+		assert r.Stale.Len() == 0
+		if what == 0 {
+			return r.Findings.Len() == 0
+		}
+		assert r.Findings.Len() == 1 && r.Findings[0].Path == d.path && r.Findings[0].Decl == d.key
+		assert driverRegenerate(name, SurfaceAccept{Keep: []string{d.path + ":" + d.key}, Take: []string{}}).Findings.Len() == 0
+		assert driverPlanned(name, driverNoAccept()).Findings.Len() == 0
+		if what == 2 {
+			assert driverEdit(driverDecl{..d, text: strings.TrimSpace(driverPrinted(now))}, "// Changed again.\n"+now)
+			return driverPlanned(name, driverNoAccept()).Findings.Len() == 1
+		}
+		driverText(d.path) != "" && !strings.Contains(driverText(d.path), d.text)
+	}
 }
