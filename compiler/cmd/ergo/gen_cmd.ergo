@@ -185,7 +185,8 @@ func genLawRun(args []string) (int, string) needs fs.Files | fs.Writes {
 // passes them. After the contract gains an operation --check names the file
 // that lacks it and exits 1, and the next run writes it. A declaration a
 // hand changed passes --check; once its operations change the run names it,
-// writes nothing and exits 1, until --keep names it.
+// writes nothing and exits 1, until --keep names it. A law taken out fails
+// --check.
 law GenWritesWhatGenDirGenerates(check bool) {
 	let mem = fstest.NewMemory()
 	with context { fs.Files: mem, fs.Writes: mem } {
@@ -233,7 +234,12 @@ law GenWritesWhatGenDirGenerates(check bool) {
 			case fs.NotFound | fs.Denied | fs.Failed:
 				return false
 			}
-			let improved = strings.ReplaceAll(written, "func Name(op Op) string {\n", "func Name(op Op) string {\n\tlet improved = 1\n")
+			let improved = strings.ReplaceAll(written, "func Doc(op Op) string {\n", "func Doc(op Op) string {\n\tlet improved = 1\n")
+			mem.WriteFile(lacking, strings.ReplaceAll(written, "law ClientIsCall(", "law Renamed(")) catch {
+			case fs.NotFound | fs.Denied | fs.Failed:
+				return false
+			}
+			let (refused, _) = genLawRun([]string{"gen", "api", "--check", "/ws/mod/api.API"})
 			mem.WriteFile(lacking, improved) catch {
 			case fs.NotFound | fs.Denied | fs.Failed:
 				return false
@@ -248,9 +254,13 @@ law GenWritesWhatGenDirGenerates(check bool) {
 			case fs.NotFound | fs.Denied | fs.Failed:
 				return false
 			}
-			let (kept, _) = genLawRun([]string{"gen", "api", "--keep", "Op.Name", "/ws/mod/api.API"})
+			let (kept, _) = genLawRun([]string{"gen", "api", "--keep", "Op.Doc", "/ws/mod/api.API"})
+			let held = mem.ReadFile(lacking) catch {
+			case fs.NotFound | fs.Denied | fs.Failed:
+				return false
+			}
 			let (after, _) = genLawRun([]string{"gen", "api", "--check", "/ws/mod/api.API"})
-			return admitted == 0 && named == 1 && strings.Contains(namedText, lacking+":Op.Name: changed by hand") && untouched == improved && kept == 0 && after == 0
+			return admitted == 0 && named == 1 && strings.Contains(namedText, lacking+":Op.Doc: changed by hand") && untouched == improved && kept == 0 && after == 0 && strings.Contains(held, "\tlet improved = 1\n") && refused == 1
 		}
 		let mut same = true
 		for pkg in pkgs {

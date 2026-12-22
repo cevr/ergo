@@ -315,8 +315,16 @@ func driverEdit(d driverDecl, now string) bool needs fs.Files | fs.Writes {
 	strings.Contains(was, d.text) && driverPut(d.path, driverPrinted(strings.ReplaceAll(was, d.text, now)))
 }
 
+// driverSorted is a file's imports and declarations in one order.
+func driverSorted(text string) []string {
+	let f = markerFileOf("f", text) catch { case BadMarker: return []string{"unread: " + text} }
+	slices.Sort(slices.Transform(f.imports, func(i markerImport) string { i.text }).Concat(slices.Transform(f.pieces, func(p markerPiece) string { p.text })))
+}
+
 // driverHolds: every generated file of kind holds the fresh text with, for
-// the declarations hands, the text now in place of their own.
+// the declarations hands, the text now in place of their own. A file with a
+// hand's declaration may hold them in another order: one that is there keeps
+// its place.
 func driverHolds(kind string, hands []driverDecl, now []string) bool needs fs.Files {
 	for pkg in driverFresh(kind) {
 		for i, name in pkg.FileNames {
@@ -327,7 +335,8 @@ func driverHolds(kind string, hands []driverDecl, now []string) bool needs fs.Fi
 					want = driverPrinted(strings.ReplaceAll(want, d.text, now[j]))
 				}
 			}
-			if driverText(path) != want {
+			let has = driverText(path)
+			if has != want && (hands.Len() == 0 || driverSorted(has) != driverSorted(want)) {
 				return false
 			}
 		}
@@ -376,7 +385,7 @@ law AnUneditedSurfaceRegeneratesAsFresh(kind int where 0 <= kind && kind <= 5, p
 		if state == 2 {
 			for pkg in driverFresh(name) {
 				for i, file in pkg.FileNames {
-					assert driverPut("/ws/svc/"+pkg.Dir+"/"+file, strings.ReplaceAll(pkg.FileTexts[i], "\n\n", "\n\n\n"))
+					assert driverPut("/ws/svc/"+pkg.Dir+"/"+file, strings.ReplaceAll(pkg.FileTexts[i], "\n\t", "\n\t\t"))
 				}
 			}
 			assert driverPlanned(name, driverNoAccept()).Stale.Len() == 0
@@ -539,6 +548,14 @@ law CheckAdmitsHandWorkAndRefusesAMissingOperation(kind int where 0 <= kind && k
 		assert driverContract(driverOps(pick, 3))
 		assert driverRegenerate(name, driverNoAccept()).Findings.Len() == 0
 		let all = driverDecls(name)
+		if name == "cli" {
+			// A law's helper that answered true would empty it; Run's Parse is
+			// no such helper.
+			assert slices.All([]string{"ArgsRoundTrip", "Request.RoundTrips", "Wire", "Wire.Carry"}, func(key string) bool { slices.Any(all, func(d driverDecl) bool { d.key == key && d.promised }) })
+			assert !slices.Any(all, func(d driverDecl) bool { d.key == "Parse" && d.promised })
+		}
+		// The hub's Doc is every transport's, though only a law names its Op.
+		assert !slices.Any(all, func(d driverDecl) bool { d.key == "Op.Doc" && d.promised })
 		if what == 3 {
 			assert driverContract(driverOps(pick, 0))
 			let r = driverPlanned(name, driverNoAccept())

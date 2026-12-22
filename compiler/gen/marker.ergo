@@ -592,17 +592,19 @@ func markerPiecesOf(files []markerFile) Map[string, markerPiece] {
 
 // markerPromises are the declarations that hold a surface to its contract:
 // each law and test the generator writes, and each declaration that only
-// those use (a law's RoundTrips, its Wire and the Wire's methods), since a
-// helper that answers true empties its law.
+// those use (a law's RoundTrips, its Wire and the methods a contract calls
+// on it), since a helper that answers true empties its law.
 func markerPromises(files []markerFile) Map[string, bool] {
 	let mut all = []markerPiece{}
 	let mut users = Map[string, []string]{}
-	let mut declared = Map[string, []string]{}
+	let mut carriers = Map[string, []string]{}
 	let mut out = Map[string, bool]{}
 	for f in files {
 		for d in f.pieces {
 			all = all.Append(d)
-			declared = declared.Put(d.name, option.GetOr(declared.Get(d.name), []string{}).Append(d.key))
+			if markerHas(d.words, "implements") {
+				carriers = carriers.Put(d.name, option.GetOr(carriers.Get(d.name), []string{}).Append(d.key))
+			}
 			if d.proof {
 				out = out.Put(d.key, true)
 			}
@@ -625,7 +627,7 @@ func markerPromises(files []markerFile) Map[string, bool] {
 				continue
 			}
 			let by = option.GetOr(users.Get(d.key), []string{})
-			let owner = option.GetOr(declared.Get(d.recv), []string{})
+			let owner = option.GetOr(carriers.Get(d.recv), []string{})
 			let promised = if by.Len() > 0 { slices.All(by, func(k string) bool { markerHas(out, k) }) } else { owner.Len() > 0 && slices.All(owner, func(k string) bool { markerHas(out, k) }) }
 			if promised {
 				out = out.Put(d.key, true)
@@ -841,7 +843,7 @@ func PlanSurface(dir string, m GenMarker, freshNames []string, freshTexts []stri
 				continue
 			}
 			changed = changed.Append(w.key)
-			let mut at = pieces.Len()
+			let mut at = 0
 			let mut before = i - 1
 			for before >= 0 {
 				let k = slices.IndexFunc(pieces, func(d markerPiece) bool { d.key == want.pieces[before].key })
