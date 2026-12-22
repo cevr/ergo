@@ -77,7 +77,7 @@ law AValueOrAFailureIsReplacedByStopped(l uint8, a uint8, b uint8, deep uint8, f
 		let got = landed(stops(a), stops(b), func(marks sync.Ref[int]) int fails boom needs time.Scheduler defects {
 			try held(int(deep%3), if fail { fails1 } else { gives }, duration(linger), marks)
 		})
-		assert got == "stopped at \(3+linger) marks 0"
+		assert got == "stopped at \(3 + linger) marks 0"
 	}
 	true
 }
@@ -91,7 +91,7 @@ law ADefectStands(l uint8, a uint8, b uint8, deep uint8) {
 		let got = landed(stops(a), stops(b), func(marks sync.Ref[int]) int fails boom needs time.Scheduler defects {
 			try held(int(deep%3), dies, duration(linger), marks)
 		})
-		assert got == "boom at \(3+linger) marks 0"
+		assert got == "boom at \(3 + linger) marks 0"
 	}
 	true
 }
@@ -109,7 +109,7 @@ law ALaterSleepIsNeverReached(l uint8, a uint8, b uint8) {
 			marks.Update(func(v int) int { v + 1 })
 			r
 		})
-		assert got == "stopped at \(3+linger) marks 0"
+		assert got == "stopped at \(3 + linger) marks 0"
 	}
 	true
 }
@@ -131,7 +131,7 @@ law AStopOfTheParentWaitsForAChildsAction(l uint8, a uint8, b uint8) {
 			marks.Update(func(v int) int { v + 1 })
 			r
 		})
-		assert got == "stopped at \(3+linger) marks 0"
+		assert got == "stopped at \(3 + linger) marks 0"
 	}
 	true
 }
