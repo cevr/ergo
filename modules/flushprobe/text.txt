@@ -1,0 +1,17 @@
+import io
+
+// ergo:wait none (vouched: adds one)
+extern c fp.fp_next func fpNext(x int64) int64 needs c.Foreign
+
+// ergo:wait none (vouched: gives a static text)
+extern c fp.fp_text func fpText() c.Chars needs c.Foreign
+
+func main() needs Ambient | c.Foreign {
+	let mut n = int64(0)
+	for _ in 0..30000000 {
+		n = n + int64(c.Text(fpText()).Len())
+	}
+	with context { io.Stdout: io.NewHost() } {
+		io.Stdout.Println("\(n)")
+	}
+}
