@@ -28,12 +28,13 @@ type paramCons {
 	name   string,
 	text   string,
 	isComp bool,
-	isOrd  bool,
-	isNum  bool,
 	isWire bool,
 	terms  []tsTerm,
 	hasSet bool,
-	role   dense.Opt[store.TKey],
+	// set is the declaration that writes terms (ordered), "" for a set
+	// written in the brackets.
+	set  string,
+	role dense.Opt[store.TKey],
 }
 
 type declFact {
@@ -105,6 +106,10 @@ func isComplexOrd(o int) bool { o == 16 || o == 17 }
 
 func isNumOrd(o int) bool { o >= bInt && o <= 17 }
 
+// isOrderedOrd is whether <, + and the like exist on a basic type: the
+// language's operator rule (types.md, Operators 1), as stage 0 has it. It is
+// not the prelude's ordered, a set a type is in or not by its declaration
+// (types.DeclaredSet); neither stands for the other.
 func isOrderedOrd(o int) bool { (o >= bString && o <= 15) || o == 18 }
 
 func nodeSrcText(p syntax.Parsed, x dense.ID[syntax.Node]) string {
@@ -283,7 +288,7 @@ func buildDeclCons(s mut store.Store, env types.Env, p syntax.Parsed, tdTypePara
 			case option.None:
 				""
 			}
-			let pc = classifyConstraint(s, env, p, deps, cNode, cText)
+			let pc = classifyConstraint(s, env, p, cNode, cText)
 			for j in 0..syntax.Len(fd.Names) {
 				let nm = types.NameText(p, syntax.Item(p.Tree, fd.Names, j))
 				out = out.Append(paramCons{..pc, name: nm})
@@ -294,8 +299,11 @@ func buildDeclCons(s mut store.Store, env types.Env, p syntax.Parsed, tdTypePara
 	out
 }
 
-func classifyConstraint(s mut store.Store, env types.Env, p syntax.Parsed, deps []types.Iface, cNode dense.Opt[syntax.Node], cText string) paramCons {
-	let base = paramCons{name: "", text: cText, isComp: false, isOrd: false, isNum: false, isWire: false, terms: []tsTerm{}, hasSet: false, role: dense.NoID[store.TKey]()}
+// classifyConstraint is what the constraint cNode asks of a type argument: a
+// declared type set's terms (the prelude's ordered as a program's own Count),
+// read by types.DeclaredSet, and the operation type it names.
+func classifyConstraint(s mut store.Store, env types.Env, p syntax.Parsed, cNode dense.Opt[syntax.Node], cText string) paramCons {
+	let mut base = paramCons{name: "", text: cText, isComp: false, isWire: false, terms: []tsTerm{}, hasSet: false, set: "", role: dense.NoID[store.TKey]()}
 	match dense.Unpack(cNode) {
 	case option.Some{Value: cn}:
 		let u = unparenExpr(p.Tree, cn)
@@ -304,40 +312,13 @@ func classifyConstraint(s mut store.Store, env types.Env, p syntax.Parsed, deps 
 			if idName == "comparable" {
 				return paramCons{..base, isComp: true}
 			}
-			if idName == "ordered" {
-				return paramCons{..base, isComp: true, isOrd: true}
-			}
-			if idName == "number" {
-				return paramCons{..base, isComp: true, isOrd: true, isNum: true}
-			}
 			if idName == "wire" {
 				return paramCons{..base, isWire: true}
 			}
-			if store.PathOf(*s) == "cmp" {
-				if idName == "Ordered" {
-					return paramCons{..base, isComp: true, isOrd: true}
-				}
-				if idName == "Number" {
-					return paramCons{..base, isComp: true, isOrd: true, isNum: true}
-				}
-			}
 		}
-		if syntax.KindOf(p.Tree, u) == syntax.KSelectorExpr {
-			let se = syntax.SelectorExprOf(p.Tree, u)
-			let selName = types.NameText(p, se.Sel)
-			if selName == "Ordered" || selName == "Number" {
-				let q = types.NameText(p, se.X)
-				match store.Lookup(*s, q) {
-				case option.Some{Value: d}:
-					if store.KindName(int(store.DeclOf(*s, d).Kind)) == "pkg" {
-						let imp = store.ImportOf(*s, d)
-						if imp > 0 && imp <= deps.Len() && deps[imp-1].Path == "cmp" {
-							return paramCons{..base, isComp: true, isOrd: true, isNum: selName == "Number"}
-						}
-					}
-				case option.None:
-				}
-			}
+		if syntax.KindOf(p.Tree, u) == syntax.KIdent || syntax.KindOf(p.Tree, u) == syntax.KSelectorExpr {
+			let set = types.DeclaredSet(s, env, nodeSrcText(p, u))
+			base = paramCons{..base, terms: assignSetTerms(*s, set.Terms), hasSet: set.Terms.Len() > 0, set: set.Name}
 		}
 		if syntax.KindOf(p.Tree, u) == syntax.KUnaryExpr || syntax.KindOf(p.Tree, u) == syntax.KBinaryExpr {
 			let terms = parseTypeSetExpr(s, env, p, u)
@@ -351,6 +332,12 @@ func classifyConstraint(s mut store.Store, env types.Env, p syntax.Parsed, deps 
 	case option.None:
 		base
 	}
+}
+
+func assignSetTerms(s store.Store, terms []types.SetTerm) []tsTerm {
+	slices.Transform(terms, func(t types.SetTerm) tsTerm {
+		tsTerm{under: t.Under, ord: basicOrdOf(s, t.Type), named: if t.Comparable { dense.NoID[store.TKey]() } else { dense.OptOf(t.Type) }, comparable: t.Comparable}
+	})
 }
 
 func parseTypeSetExpr(s mut store.Store, env types.Env, p syntax.Parsed, x dense.ID[syntax.Node]) []tsTerm {
@@ -2150,7 +2137,7 @@ func assignRefusal(s mut store.Store, k Pkg, t Typer, x dense.ID[syntax.Node], w
 		if store.KindOfType(*s, ug0) == store.KParam {
 			let pcons = currentParamCons(k, t)
 			let pi = store.ArgOf(*s, ug0)
-			if pi >= 0 && pi < pcons.Len() && satisfiesConstraint(s, k, t, pcons, ug0, paramCons{name: "", text: role.Name, isComp: false, isOrd: false, isNum: false, isWire: false, terms: []tsTerm{}, hasSet: false, role: dense.OptOf(uw0)}) == "" {
+			if pi >= 0 && pi < pcons.Len() && satisfiesConstraint(s, k, t, pcons, ug0, paramCons{name: "", text: role.Name, isComp: false, isWire: false, terms: []tsTerm{}, hasSet: false, set: "", role: dense.OptOf(uw0)}) == "" {
 				return ""
 			}
 		}
@@ -3423,7 +3410,7 @@ func isEquatableType(s mut store.Store, k Pkg, t Typer, ty dense.ID[store.TKey])
 				return false
 			}
 			let pc = pcons[pi]
-			if pc.isComp || pc.isOrd || pc.isNum || pc.isWire {
+			if pc.isComp || pc.isWire {
 				continue
 			}
 			if pc.hasSet {
@@ -3569,7 +3556,7 @@ func isComparableType(s mut store.Store, k Pkg, pcons []paramCons, ty dense.ID[s
 			let pi = store.ArgOf(*s, u)
 			if pi >= 0 && pi < pcons.Len() {
 				let pc = pcons[pi]
-				if pc.isComp || pc.isOrd || pc.isNum {
+				if pc.isComp {
 					continue
 				}
 				if pc.hasSet {
@@ -3684,9 +3671,6 @@ func isOrderedWithFacts(s mut store.Store, k Pkg, facts typeFacts, pcons []param
 		let pi = store.ArgOf(*s, u)
 		if pi >= 0 && pi < pcons.Len() {
 			let pc = pcons[pi]
-			if pc.isOrd || pc.isNum {
-				return true
-			}
 			if pc.hasSet {
 				for tm in pc.terms {
 					if !isOrderedOrd(tm.ord) {
@@ -3731,11 +3715,7 @@ func checkBinaryOp(s mut store.Store, k Pkg, t mut Typer, x dense.ID[syntax.Node
 			let pi = store.ArgOf(*s, u)
 			if pi >= 0 && pi < pcons.Len() {
 				let pc = pcons[pi]
-				if pc.isNum {
-					op != syntax.Rem
-				} else if pc.isOrd {
-					op == syntax.Add
-				} else if pc.hasSet {
+				if pc.hasSet {
 					let mut allOk = true
 					for tm in pc.terms {
 						if op == syntax.Add {
@@ -3782,6 +3762,151 @@ test ShiftAndCompareMisusesAreRefused {
 	assert strings.Contains(diagAfterOffset(typerDiags("func f() float64 { 1 << 2 }\n")), "the left operand of a shift is an integer, and float64 is expected here; write int(1) << 2, then convert the result") && strings.Contains(diagAfterOffset(typerDiags("func f(g func() int) bool { g == g }\n")), "values cannot be compared with ==") && strings.Contains(diagAfterOffset(typerDiags("func f(xs []int) bool { xs < xs }\n")), "operator < is not defined on []int")
 }
 
+// assignInSet is whether u is in the type set terms (stage 0's
+// inTypeSet): a type parameter when each term of its own set is covered by
+// one of terms, any other type when one term admits it. A term whose type
+// did not resolve is reported where it is written, and refuses nothing here.
+func assignInSet(s mut store.Store, k Pkg, callerCons []paramCons, u dense.ID[store.TKey], terms []tsTerm) bool {
+	if store.KindOfType(*s, u) != store.KParam {
+		return slices.Any(terms, func(b tsTerm) bool { assignTermAdmits(s, k, callerCons, b, u) })
+	}
+	let pi = store.ArgOf(*s, u)
+	if pi < 0 || pi >= callerCons.Len() {
+		return false
+	}
+	let own = callerCons[pi]
+	if own.isComp {
+		return slices.Any(terms, func(b tsTerm) bool { b.comparable })
+	}
+	own.hasSet && slices.All(own.terms, func(a tsTerm) bool { slices.Any(terms, func(b tsTerm) bool { assignTermCovers(s, k, callerCons, b, a) }) })
+}
+
+// assignTermAdmits is whether the term b admits u, no type parameter
+// (termAdmits): a refined type is in no ~T, whose operators could leave its
+// where (types.md, Refinements 7).
+func assignTermAdmits(s mut store.Store, k Pkg, callerCons []paramCons, b tsTerm, u dense.ID[store.TKey]) bool {
+	if b.comparable {
+		let (ok, _) = isComparableType(s, k, callerCons, u)
+		return ok
+	}
+	match dense.Unpack(b.named) {
+	case option.Some{Value: t}:
+		if isInvalidT(*s, t) {
+			return true
+		}
+		if !b.under {
+			return identicalType(*s, k, u, t)
+		}
+		let (refined, _, _) = isRefinedType(*s, k, k.facts, u)
+		!refined && identicalType(*s, k, underType(s, k, k.facts, u), underType(s, k, k.facts, t))
+	case option.None:
+		true
+	}
+}
+
+// assignTermCovers is whether b admits every type the term a does
+// (termCovers).
+func assignTermCovers(s mut store.Store, k Pkg, callerCons []paramCons, b tsTerm, a tsTerm) bool {
+	if a.comparable {
+		return b.comparable
+	}
+	match dense.Unpack(a.named) {
+	case option.Some{Value: t}:
+		if a.under && !b.under && !b.comparable {
+			return false
+		}
+		assignTermAdmits(s, k, callerCons, b, t)
+	case option.None:
+		true
+	}
+}
+
+// assignSetText spells a set for a message: its terms joined by |, the
+// first 8 of a longer one (stage 0's termsText).
+func assignSetText(s store.Store, k Pkg, t Typer, terms []tsTerm) string {
+	let first = if terms.Len() > 8 { 8 } else { terms.Len() }
+	let shown = slices.Transform(terms[0:first], func(tm tsTerm) string {
+		match dense.Unpack(tm.named) {
+		case option.Some{Value: ty}:
+			(if tm.under { "~" } else { "" }) + typePrint(s, k, t, ty)
+		case option.None:
+			"comparable"
+		}
+	})
+	strings.Join(shown, " | ") + (if terms.Len() > 8 { ", …" } else { "" })
+}
+
+// ATypeArgumentIsInItsConstraintsDeclaredSet: a call passes or is one S108
+// exactly as membership says, whoever declares the set: the prelude as
+// ordered, an imported package as lib.Set (on a function of this package or
+// of its own) or this package. n draws the set (of ~T and bare T over int,
+// string, bool, float64 and duration), and the argument: a basic type, a
+// type defined over one, a refined type, or a type parameter with a drawn
+// set of its own.
+law ATypeArgumentIsInItsConstraintsDeclaredSet(n int where 0 <= n && n < 1000000000) {
+	let basics = []string{"int", "string", "bool", "float64", "duration"}
+	let mut draw = n
+	let next = func(m int) int {
+		let r = draw % m
+		draw = draw / m
+		r
+	}
+	let drawn = func() ([]string, string) {
+		let mut marks = []string{}
+		let mut terms = []string{}
+		for b in basics {
+			let mark = []string{"", "~", " "}[next(3)]
+			marks = marks.Append(mark)
+			if mark != "" { terms = terms.Append(if mark == "~" { "~" + b } else { b }) }
+		}
+		// A set has a term; the bare name of one type alone is no set.
+		if terms.Len() < 2 {
+			return ([]string{"~", "~", "", "", ""}, "~int | ~string")
+		}
+		(marks, strings.Join(terms, " | "))
+	}
+	let who = next(4)
+	let kind = next(4)
+	let at = next(5)
+	let (set, body) = drawn()
+	let (own, ownBody) = drawn()
+	let base = if kind == 2 { "int" } else { basics[at] }
+	let decl = []string{"", "type D \(base)\n", "type D int where 0 <= it\n", "type Own { \(ownBody) }\n"}[kind]
+	let arg = []string{base, "D", "D", "U"}[kind]
+	let cons = []string{"ordered", "lib.Set", "Set", "Set"}[who]
+	let callee = if who == 2 { "lib.F" } else { "F" }
+	let depSrc = if who == 0 { "type ordered { \(body) }\n" } else { "type Set { \(body) }\n\nfunc F[T Set](_ T) int { 0 }\n" }
+	let local = if who == 2 { "" } else { "func F[T \(cons)](_ T) int { 0 }\n" }
+	let src = (if who == 1 || who == 2 { "import m/lib\n\n" } else { "" }) + (if who == 3 { "type Set { \(body) }\n" } else { "" }) + decl + local + "func g\(if kind == 3 { "[U Own]" } else { "" })(x \(arg)) int { \(callee)(x) }\n"
+	let want = if kind == 3 {
+		slices.All([]int{0, 1, 2, 3, 4}, func(i int) bool { own[i] == "" || set[i] == "~" || set[i] == own[i] })
+	} else if kind == 0 {
+		set[at] != ""
+	} else {
+		kind == 1 && set[at] == "~"
+	}
+	let got = assignDeclaredSetDiags(if who == 0 { "prelude" } else { "m/lib" }, depSrc, src)
+	if want { got.Len() == 0 } else { got.Len() == 1 && got[0].Code == "S108" && strings.Contains(got[0].Message, " is not in \(if who == 0 { "ordered" } else { "Set" })'s type set, ") }
+}
+
+// assignDeclaredSetDiags is the lookup diagnostics of the package src over the
+// one package depSrc at path, an import of src or the prelude.
+func assignDeclaredSetDiags(path string, depSrc string, src string) []LookupDiag {
+	let depFiles = []bind.File{bind.File{Name: "a.ergo", Parsed: syntax.Parse(depSrc)}}
+	let depPs = bind.BuildParents(depFiles)
+	let depCollected = bind.Collect(path, depFiles)
+	let (depBound, depU) = bind.Bind(depCollected, []store.Frozen{}, depPs, depFiles, 1)
+	let mut ds = depBound
+	let dk = Load(&ds, depFiles, depU, depPs, []types.Ext{}, []types.Foreign{}, []types.Iface{}, path == "prelude")
+	let iface = types.Interface(depCollected, []syntax.Parsed{depFiles[0].Parsed}, dk.Kinds, dk.Ext, dk.Foreign, []types.Iface{})
+	let files = []bind.File{bind.File{Name: "p.ergo", Parsed: syntax.Parse(src)}}
+	let ps = bind.BuildParents(files)
+	let (bound, u) = bind.Bind(bind.Collect("m/app", files), []store.Frozen{store.Freeze(ds)}, ps, files, 1)
+	let mut s = bound
+	let k = WithDeps(Load(&s, files, u, ps, []types.Ext{}, []types.Foreign{}, []types.Iface{iface}, false), []Dep{Dep{Path: path, S: ds, K: dk}})
+	Check(&s, k).LookupDiags
+}
+
 func satisfiesConstraint(s mut store.Store, k Pkg, t Typer, callerCons []paramCons, arg dense.ID[store.TKey], req paramCons) string {
 	let u = infer.Unmarked(*s, arg)
 	if hasInvalidT(*s, u, 0) || anyGoForeign(*s, k, u, 0) || req.text == "" {
@@ -3791,117 +3916,19 @@ func satisfiesConstraint(s mut store.Store, k Pkg, t Typer, callerCons []paramCo
 		return WireReason(s, k, t, callerCons, u)
 	}
 	let argTxt = typePrint(*s, k, t, u)
-	let mut curReq = req
-	if !curReq.hasSet && !curReq.isComp && !curReq.isOrd && !curReq.isNum {
-		match dense.Unpack(curReq.role) {
-		case option.Some{Value: rt}:
-			match lookupTypeDeclRef(*s, k, rt) {
-			case option.Some{Value: rref}:
-				if rref.Import == uint32(0) {
-					let rdi = int(rref.Decl)
-					if rdi >= 0 && rdi < k.facts.decls.Len() && !k.facts.decls[rdi].isOp {
-						let df = k.facts.decls[rdi]
-						match dense.Unpack(df.specNode) {
-						case option.Some{Value: sp}:
-							if syntax.KindOf(k.Parsed[df.file].Tree, sp) == syntax.KInterfaceType {
-								let it = syntax.InterfaceTypeOf(k.Parsed[df.file].Tree, sp)
-								if syntax.Len(it.Members) == 1 {
-									let m0 = syntax.Item(k.Parsed[df.file].Tree, it.Members, 0)
-									let mk = syntax.KindOf(k.Parsed[df.file].Tree, m0)
-									if mk != syntax.KField && mk != syntax.KLawDecl && mk != syntax.KTestDecl {
-										let p = k.Parsed[df.file]
-										let env = types.NewEnv(*s, k.Parsed, p, []string{}, k.Kinds, k.Ext, k.Foreign, k.Ifaces)
-										let terms = parseTypeSetExpr(s, env, p, m0)
-										if terms.Len() > 0 {
-											curReq = paramCons{..curReq, terms: terms, hasSet: true}
-										}
-									}
-								}
-							}
-						case option.None:
-						}
-					}
-				}
-			case option.None:
-			}
-		case option.None:
+	if req.hasSet {
+		if !assignInSet(s, k, callerCons, u, req.terms) {
+			return if req.set == "" { "\(argTxt) does not match \(req.text)" } else { "\(argTxt) is not in \(req.set)'s type set, \(assignSetText(*s, k, t, req.terms))" }
 		}
 	}
-	if curReq.isNum {
-		if store.KindOfType(*s, u) == store.KParam {
-			let pi = store.ArgOf(*s, u)
-			if pi >= 0 && pi < callerCons.Len() {
-				let c = callerCons[pi]
-				if c.isNum {
-					return ""
-				}
-				if c.hasSet {
-					let mut ok = true
-					for tm in c.terms {
-						if !isNumOrd(tm.ord) || isComplexOrd(tm.ord) { ok = false }
-					}
-					if ok { return "" }
-				}
-			}
-			return "\(argTxt) is not in number's type set"
-		}
-		let uu = underType(s, k, k.facts, u)
-		let ord = basicOrdOf(*s, uu)
-		if isIntOrd(ord) || isFloatOrd(ord) {
-			return ""
-		}
-		return "\(argTxt) is not in number's type set"
-	}
-	if curReq.isOrd {
-		if isOrderedWithFacts(s, k, k.facts, callerCons, u) {
-			return ""
-		}
-		return "\(argTxt) is not in ordered's type set, ~int | ~int8 | ~int16 | ~int32 | ~int64 | ~uint | ~uint8 | ~uint16, …"
-	}
-	if curReq.isComp {
+	if req.isComp {
 		let (ok, _) = isComparableType(s, k, callerCons, u)
 		if ok {
 			return ""
 		}
 		return "\(argTxt) is not comparable (types.md, Generics 2)"
 	}
-	if curReq.hasSet {
-		let mut ok = false
-		for tm in curReq.terms {
-			if tm.comparable {
-				let (cok, _) = isComparableType(s, k, callerCons, u)
-				if cok {
-					ok = true
-					break
-				}
-			} else if tm.under {
-				match dense.Unpack(tm.named) {
-				case option.Some{Value: nt}:
-					let uu = underType(s, k, k.facts, u)
-					let unt = underType(s, k, k.facts, nt)
-					if identicalType(*s, k, uu, unt) {
-						ok = true
-						break
-					}
-				case option.None:
-				}
-			} else {
-				match dense.Unpack(tm.named) {
-				case option.Some{Value: nt}:
-					if identicalType(*s, k, u, nt) {
-						ok = true
-						break
-					}
-				case option.None:
-				}
-			}
-		}
-		if ok {
-			return ""
-		}
-		return "\(argTxt) does not match \(curReq.text)"
-	}
-	match dense.Unpack(curReq.role) {
+	match dense.Unpack(req.role) {
 	case option.Some{Value: rt}:
 		if isRoleType(*s, k, rt) {
 			if store.KindOfType(*s, u) == store.KParam {
@@ -3988,6 +4015,26 @@ func selfConsDiags(src string) []LookupDiag {
 	t.LookupDiags
 }
 
+// assignPortTerms is a constraint's terms of the package d in s's pool.
+func assignPortTerms(s mut store.Store, k Pkg, d Dep, terms []tsTerm) []tsTerm {
+	let mut out = []tsTerm{}
+	for tm in terms {
+		let named = match dense.Unpack(tm.named) {
+		case option.Some{Value: t}:
+			match types.Port(s, k.Ifaces, k.Foreign, d.S, d.Path, func(xr store.XRef) option.Option[types.DeclIdentity] { types.DepIdentity(d.K.Ifaces, xr) }, d.K.Foreign, t) {
+			case option.Some{Value: moved}:
+				dense.OptOf(moved)
+			case option.None:
+				dense.OptOf(store.TBasic(s, 0))
+			}
+		case option.None:
+			tm.named
+		}
+		out = out.Append(tsTerm{..tm, named: named})
+	}
+	out
+}
+
 func fnConstraintsOf(s mut store.Store, k Pkg, t Typer, f Fn) []paramCons {
 	if f.Params.Len() == 0 {
 		return []paramCons{}
@@ -4012,7 +4059,7 @@ func fnConstraintsOf(s mut store.Store, k Pkg, t Typer, f Fn) []paramCons {
 					}
 				case option.None:
 				}
-				ported = ported.Append(paramCons{..pc, role: pr})
+				ported = ported.Append(paramCons{..pc, role: pr, terms: assignPortTerms(s, k, d, pc.terms)})
 			}
 			return ported
 		}
@@ -4472,12 +4519,6 @@ func genericTypeConstraints(s mut store.Store, k Pkg, facts typeFacts, p syntax.
 	let kind = syntax.KindOf(tr, u)
 	if kind == syntax.KIdent {
 		let nm = types.NameText(p, u)
-		if nm == "Range" {
-			let dp = depIdxForPath(k, "prelude")
-			if dp < 0 {
-				return ([]paramCons{paramCons{name: "T", text: "ordered", isComp: true, isOrd: true, isNum: false, isWire: false, terms: []tsTerm{}, hasSet: false, role: dense.NoID[store.TKey]()}}, "ordered")
-			}
-		}
 		match store.Lookup(*s, nm) {
 		case option.Some{Value: dec}:
 			let di = dense.Index(dec)
@@ -4544,7 +4585,7 @@ func depTypeDeclCons(s mut store.Store, k Pkg, d Dep, dec dense.ID[store.Decl]) 
 			}
 		case option.None:
 		}
-		out = out.Append(paramCons{..pc, role: pr})
+		out = out.Append(paramCons{..pc, role: pr, terms: assignPortTerms(s, k, d, pc.terms)})
 	}
 	out
 }
@@ -4920,11 +4961,7 @@ func walkTypeAstMode(s mut store.Store, k Pkg, t mut Typer, p syntax.Parsed, pna
 						tmpT.fn = -1
 						let argTxt = types.Text(*s, types.Names{Params: pnames, Foreign: k.Foreign, Pkg: "", Deps: k.Ifaces}, resolved[j])
 						let mut why = ""
-						if req.isOrd {
-							if !isOrderedWithFacts(s, k, k.facts, pcons, resolved[j]) {
-								why = "\(argTxt) is not in ordered's type set, ~int | ~int8 | ~int16 | ~int32 | ~int64 | ~uint | ~uint8 | ~uint16, …"
-							}
-						} else if req.isComp {
+						if req.isComp {
 							let (ok, _) = isComparableType(s, k, pcons, resolved[j])
 							if !ok { why = "\(argTxt) is not comparable" }
 						} else {
