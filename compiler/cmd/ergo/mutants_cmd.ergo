@@ -2832,7 +2832,8 @@ func mutantsKillerHoldsUnmutated(killer string, lp loadedMutantPackage, relFile 
 	if spec.Form == mutantKillerExamplesProgram || spec.Form == mutantKillerExamplesCase {
 		let (code, said, verdicts) = mutantRunExamplesKiller(workDir, scratchModuleDir, moduleDirRel, spec.Program, spec.Case, environ, exe, bound)
 		if code != 0 {
-			return "killer " + killer + " does not hold unmutated: exit " + strconv.Itoa(code) + ": " + mutantsExamplesFailLine(verdicts, said)
+			let why = if code == 1 { "exit 1: " + mutantsExamplesFailLine(verdicts, said) } else { bound.mutantUnjudgedWhy(code, said) }
+			return "killer " + killer + " does not hold unmutated: " + why
 		}
 		if spec.Form == mutantKillerExamplesCase {
 			return ""
