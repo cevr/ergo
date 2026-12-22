@@ -25,6 +25,13 @@
  *             settle's or a Cancel's) reads the word and stops the fiber
  *             it names under task_joins_mu (ergo_task_stop_unless_ended),
  *             so no join clears the word between the read and the stop.
+ *             NATIVERT-AN-ALARM-ON-THE-HOSTS-CLOCK-FIRES-AT-ITS-DEADLINE-
+ *             WHILE-EVERY-TASK-WAITS: the join lists itself with the cell
+ *             it joins (task_joins) before it clears the word, and leaves
+ *             the list under the lock after the fiber's end and before
+ *             the release; a fire that finds the word clear stops the
+ *             fiber a listed join of the cell waits for. So a fire
+ *             reaches the target until its join is over.
  *
  * The list is a plain singly linked list: a link, an unlink and a walk
  * each read and write it in more than one step, so two of them at once
@@ -35,11 +42,17 @@
  * one and the checker must find the violation:
  *   BugNoLock     no task_alarms_mu: a settle walks the list while an
  *                 owner links or unlinks (ListAccessIsExclusive).
- *   BugJoinClearsUnlocked  the join's plain write of the fiber word
- *                 before task_joins_mu: between a fire's read of the word
- *                 and its stop the join clears it, the fiber ends and is
- *                 freed and a spawn takes its slot, so the stop reaches
- *                 that fiber (StopReachesOnlyItsTarget).
+ *   BugJoinClearsUnlocked  the join takes no task_joins_mu to clear the
+ *                 word nor to leave the list: between a fire's read and
+ *                 its stop the join clears the word, the fiber ends and
+ *                 is freed and a spawn takes its slot, so the stop
+ *                 reaches that fiber (StopReachesOnlyItsTarget).
+ *   BugFireMissesAJoinedTask  the fire reads only the fiber word, which a
+ *                 join clears as it starts: the alarm of a task somebody
+ *                 waits for stops nothing (FireReachesUntilJoined).
+ *   BugJoinClearsBeforeItLists  the word cleared in the lock hold before
+ *                 the push: a fire between the two finds neither
+ *                 (FireReachesUntilJoined).
  * The fix (TaskAlarms.cfg): every link, unlink and walk under
  * task_alarms_mu, the state decided there; the stop and the drop of the
  * list's reference after the release, once; the fiber word cleared, and
@@ -53,7 +66,9 @@ CONSTANTS
   NW,          \* settling workers
   NA,          \* alarms, one owner each
   BugNoLock,
-  BugJoinClearsUnlocked
+  BugJoinClearsUnlocked,
+  BugFireMissesAJoinedTask,
+  BugJoinClearsBeforeItLists
 
 W == 1..NW
 A == 1..NA
@@ -76,11 +91,18 @@ VARIABLES
   jpc,       \* the joiner's program counter
   fread,     \* fread[w]: the word settler w read
   cur,       \* cur[w]: the alarm settler w is stopping (0: none)
-  hit        \* the fibers a stop reached
+  hit,       \* the fibers a stop reached
+  inJoins,   \* the target's join is on task_joins
+  missed     \* a fire found no fiber while the target's join was not over
 
 vars0 == <<lock, listed, state, everFired, stops, drops, cret, opc, mine, spc, chain>>
-jvars == <<jlock, word, slot, jpc, fread, cur, hit>>
-vars == <<lock, listed, state, everFired, stops, drops, cret, opc, mine, spc, chain, jlock, word, slot, jpc, fread, cur, hit>>
+jvars == <<jlock, word, slot, jpc, fread, cur, hit, inJoins, missed>>
+vars == <<lock, listed, state, everFired, stops, drops, cret, opc, mine, spc, chain, jlock, word, slot, jpc, fread, cur, hit, inJoins, missed>>
+
+\* What a fire finds under task_joins_mu: the fiber the word names, or the
+\* one a listed join of the cell waits for.
+Found == word \/ (inJoins /\ ~BugFireMissesAJoinedTask)
+Joined == jpc \in {"unlisted", "done"}
 
 OStates == {"start", "link", "armed", "cancel", "after", "done"}
 SStates == {"start", "collect", "fire", "stop", "done"}
@@ -100,10 +122,12 @@ TypeOK ==
   /\ jlock \in {0} \cup W
   /\ word \in BOOLEAN
   /\ slot \in {"target", "other"}
-  /\ jpc \in {"start", "cleared", "done"}
+  /\ jpc \in {"start", "listed", "cleared", "waits", "unlisted", "done"}
   /\ fread \in [W -> BOOLEAN]
   /\ cur \in [W -> {0} \cup A]
   /\ hit \subseteq {"target", "other"}
+  /\ inJoins \in BOOLEAN
+  /\ missed \in BOOLEAN
 
 Init ==
   /\ lock = 0
@@ -124,6 +148,8 @@ Init ==
   /\ fread = [w \in W |-> FALSE]
   /\ cur = [w \in W |-> 0]
   /\ hit = {}
+  /\ inJoins = FALSE
+  /\ missed = FALSE
 
 \* Taking task_alarms_mu: with BugNoLock there is no lock to wait for.
 CanTake == BugNoLock \/ lock = 0
@@ -172,8 +198,9 @@ OCancel(a) ==
 OAfter(a) ==
   /\ opc[a] = "after" /\ jlock = 0
   /\ stops' = [stops EXCEPT ![a] = IF mine[a] /\ state[a] = "fired" THEN @ + 1 ELSE @]
-  /\ hit' = IF mine[a] /\ state[a] = "fired" /\ word THEN hit \cup {slot} ELSE hit
-  /\ UNCHANGED <<jlock, word, slot, jpc, fread, cur>>
+  /\ hit' = IF mine[a] /\ state[a] = "fired" /\ Found THEN hit \cup {slot} ELSE hit
+  /\ missed' = (missed \/ (mine[a] /\ state[a] = "fired" /\ ~Found /\ ~Joined))
+  /\ UNCHANGED <<jlock, word, slot, jpc, fread, cur, inJoins>>
   /\ drops' = [drops EXCEPT ![a] = IF mine[a] THEN @ + 1 ELSE @]
   /\ opc' = [opc EXCEPT ![a] = "done"]
   /\ UNCHANGED <<lock, listed, state, everFired, cret, mine, spc, chain>>
@@ -204,14 +231,15 @@ SFire(w) ==
   /\ spc[w] = "fire"
   /\ IF chain[w] = {}
        THEN /\ spc' = [spc EXCEPT ![w] = "done"]
-            /\ UNCHANGED <<chain, jlock, fread, cur>>
+            /\ UNCHANGED <<chain, jlock, fread, cur, missed>>
        ELSE \E a \in chain[w] :
               /\ jlock = 0 /\ jlock' = w
-              /\ fread' = [fread EXCEPT ![w] = word]
+              /\ fread' = [fread EXCEPT ![w] = Found]
+              /\ missed' = (missed \/ (~Found /\ ~Joined))
               /\ cur' = [cur EXCEPT ![w] = a]
               /\ chain' = [chain EXCEPT ![w] = @ \ {a}]
               /\ spc' = [spc EXCEPT ![w] = "stop"]
-  /\ UNCHANGED <<lock, listed, state, everFired, cret, opc, mine, stops, drops, word, slot, jpc, hit>>
+  /\ UNCHANGED <<lock, listed, state, everFired, cret, opc, mine, stops, drops, word, slot, jpc, hit, inJoins>>
 
 \* ... then the stop of the fiber that word named, which reaches whatever
 \* fiber is in that slot now, task_joins_mu given back, and the list's
@@ -222,27 +250,40 @@ SStop(w) ==
   /\ drops' = [drops EXCEPT ![cur[w]] = @ + 1]
   /\ hit' = IF fread[w] THEN hit \cup {slot} ELSE hit
   /\ jlock' = 0 /\ spc' = [spc EXCEPT ![w] = "fire"]
-  /\ UNCHANGED <<lock, listed, state, everFired, cret, opc, mine, chain, word, slot, jpc, fread, cur>>
+  /\ UNCHANGED <<lock, listed, state, everFired, cret, opc, mine, chain, word, slot, jpc, fread, cur, inJoins, missed>>
 
 \* ---- the joiner: the target's owner, ergo_task_join ----
-\* The word cleared under task_joins_mu (with the push of its TaskJoin);
-\* BugJoinClearsUnlocked: the plain write before the lock.
-JClear ==
-  /\ jpc = "start" /\ (BugJoinClearsUnlocked \/ jlock = 0)
-  /\ word' = FALSE /\ jpc' = "cleared"
-  /\ UNCHANGED <<vars0, jlock, slot, fread, cur, hit>>
+\* It lists itself, then clears the word, each in a hold of task_joins_mu;
+\* BugJoinClearsBeforeItLists: the other order.
+JList ==
+  /\ jpc = (IF BugJoinClearsBeforeItLists THEN "cleared" ELSE "start") /\ jlock = 0
+  /\ inJoins' = TRUE
+  /\ jpc' = (IF BugJoinClearsBeforeItLists THEN "waits" ELSE "listed")
+  /\ UNCHANGED <<vars0, jlock, word, slot, fread, cur, hit, missed>>
 
-\* The fiber's end, ergo_join_release frees it, and the next spawn takes
-\* its slot.
+JClear ==
+  /\ jpc = (IF BugJoinClearsBeforeItLists THEN "start" ELSE "listed")
+  /\ (BugJoinClearsUnlocked \/ jlock = 0)
+  /\ word' = FALSE
+  /\ jpc' = (IF BugJoinClearsBeforeItLists THEN "cleared" ELSE "waits")
+  /\ UNCHANGED <<vars0, jlock, slot, fread, cur, hit, inJoins, missed>>
+
+\* The fiber ended (ergo_join_wait returned): the join leaves the list.
+JUnlist ==
+  /\ jpc = "waits" /\ (BugJoinClearsUnlocked \/ jlock = 0)
+  /\ inJoins' = FALSE /\ jpc' = "unlisted"
+  /\ UNCHANGED <<vars0, jlock, word, slot, fread, cur, hit, missed>>
+
+\* ergo_join_release frees the fiber, and the next spawn takes its slot.
 JRelease ==
-  /\ jpc = "cleared"
+  /\ jpc = "unlisted"
   /\ slot' = "other" /\ jpc' = "done"
-  /\ UNCHANGED <<vars0, jlock, word, fread, cur, hit>>
+  /\ UNCHANGED <<vars0, jlock, word, fread, cur, hit, inJoins, missed>>
 
 Next ==
   \/ \E a \in A : OTakeLink(a) \/ OLink(a) \/ OTakeCancel(a) \/ OCancel(a) \/ OAfter(a)
   \/ \E w \in W : STake(w) \/ SCollect(w) \/ SFire(w) \/ SStop(w)
-  \/ JClear \/ JRelease
+  \/ JList \/ JClear \/ JUnlist \/ JRelease
 
 Spec == Init /\ [][Next]_vars
 
@@ -267,5 +308,9 @@ ListReferenceDroppedOnce == \A a \in A : drops[a] <= 1 /\ stops[a] <= 1
 \* Every alarm names the one target: a stop reaches only its fiber, never
 \* a fiber that took the slot after the target's join released it.
 StopReachesOnlyItsTarget == hit \subseteq {"target"}
+
+\* An invariant, not a liveness: a fire finds the target's fiber whenever
+\* its join is not over, a join that waits included.
+FireReachesUntilJoined == ~missed
 
 =================================================================================
