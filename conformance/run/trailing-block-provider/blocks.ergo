@@ -1,0 +1,176 @@
+// Package trailing_block_provider holds which provider an operation called
+// in a trailing block runs under. docs/spec/grammar.md, Expressions 9: a
+// block is the function literal whose rows come from the callee's last
+// parameter type, so a capability that type lists by name is the callee's
+// to bind, as it is for the literal with that row written.
+
+type Broke { Why string }
+
+type Box {
+	// law-exempt: a probe.
+	Get(n int) int fails Broke,
+}
+
+type Other {
+	// law-exempt: a probe.
+	Mark() int,
+}
+
+type plus { by int } implements Box
+
+func Get(p plus, n int) int fails Broke {
+	if n < 0 {
+		return Broke{Why: "negative"}
+	}
+	n + p.by
+}
+
+type mark { at int } implements Other
+
+func Mark(m mark) int { m.at }
+
+// around runs body under its own Box, beside whatever else body needs.
+func around[T, E, R](body func() T fails E needs R | Box) T fails E needs R {
+	with context { Box: plus{by: 10} } {
+		try body()
+	}
+}
+
+// aroundBoth is sql.Transaction's shape: it needs the caller's Box itself
+// and binds another for body.
+func aroundBoth[T, E, R](body func() T fails E needs R | Box) T fails E | Broke needs R | Box {
+	let by = try Box.Get(100)
+	with context { Box: plus{by: by} } {
+		try body()
+	}
+}
+
+// through runs body with no Box of its own: body's is the caller's.
+func through[T, E, R](body func() T fails E needs R) T fails E needs R { try body() }
+
+func helper(n int) int fails Broke needs Box | Other { try Box.Get(n) + Other.Mark() }
+
+func direct(n int) int fails Broke needs Box | Other {
+	around() {
+		let got = try Box.Get(n)
+		got + Other.Mark()
+	}
+}
+
+func byHelper(n int) int fails Broke needs Box | Other {
+	around() {
+		try helper(n)
+	}
+}
+
+func byLiteral(n int) int fails Broke needs Box | Other {
+	around(func() int fails Broke needs Box | Other {
+		try Box.Get(n) + Other.Mark()
+	})
+}
+
+func both(n int) int fails Broke needs Box | Other {
+	aroundBoth() {
+		try helper(n)
+	}
+}
+
+func bothLiteral(n int) int fails Broke needs Box | Other {
+	aroundBoth(func() int fails Broke needs Box | Other {
+		try helper(n)
+	})
+}
+
+// nested calls Box in the block of around, inside a block whose callee
+// binds no Box, beside a call that does use the caller's.
+func nested(n int) int fails Broke needs Box | Other {
+	through() {
+		let inner = try around() {
+			try helper(n)
+		}
+		let mine = try Box.Get(n)
+		inner*1000 + mine
+	}
+}
+
+// onlyInner needs no Box of its caller: the one its nested block uses is
+// around's.
+func onlyInner(n int) int fails Broke needs Other {
+	through() {
+		around() {
+			try helper(n)
+		}
+	}
+}
+
+// under is f's answer with a Box that adds outer and an Other that is m.
+func under(outer int, m int, f func() int fails Broke needs Box | Other) int {
+	with context { Box: plus{by: outer}, Other: mark{at: m} } {
+		f() catch { case Broke: -1 }
+	}
+}
+
+// ABlockRunsUnderItsCalleesProvider: a block's operation, called in the
+// block itself or in a function it calls, answers from the provider its
+// callee binds for the parameter's row, never from the one in scope where
+// the block is written, and a capability only the row variable carries
+// (Other) stays the caller's.
+law ABlockRunsUnderItsCalleesProvider(k uint8, outer uint8, m uint8) {
+	let n = int(k)
+	let (o, a) = (int(outer), int(m))
+	let want = n + 10 + a
+	assert under(o, a, func() int fails Broke needs Box | Other { try direct(n) }) == want
+	assert under(o, a, func() int fails Broke needs Box | Other { try byHelper(n) }) == want
+	under(o, a, func() int fails Broke needs Box | Other { try byLiteral(n) }) == want
+}
+
+// ABlockWhoseCalleeAlsoNeedsTheProviderUsesTheInnerOne: a callee that uses
+// the caller's Box and binds another for its block (sql.Transaction) runs
+// the block under the other, as the literal does.
+law ABlockWhoseCalleeAlsoNeedsTheProviderUsesTheInnerOne(k uint8, outer uint8, m uint8) {
+	let n = int(k)
+	let (o, a) = (int(outer), int(m))
+	let want = n + 100 + o + a
+	assert under(o, a, func() int fails Broke needs Box | Other { try both(n) }) == want
+	under(o, a, func() int fails Broke needs Box | Other { try bothLiteral(n) }) == want
+}
+
+// ANestedBlockKeepsEachProviderInItsOwnBlock: the capability a nested
+// block's callee binds is that block's alone. The block around it reads its
+// own caller's, and needs none for the nested one.
+law ANestedBlockKeepsEachProviderInItsOwnBlock(k uint8, outer uint8, m uint8) {
+	let n = int(k)
+	let (o, a) = (int(outer), int(m))
+	assert under(o, a, func() int fails Broke needs Box | Other { try nested(n) }) == (n+10+a)*1000+n+o
+	under(o, a, func() int fails Broke needs Box | Other { try onlyInner(n) }) == n+10+a
+}
+
+// Pure is Box with no failure.
+type Pure {
+	// law-exempt: a probe.
+	Num() int,
+}
+
+type num { n int } implements Pure
+
+func Num(p num) int { p.n }
+
+func purely[T, R](body func() T needs R | Pure) T needs R {
+	with context { Pure: num{n: 10} } {
+		body()
+	}
+}
+
+func pureInBlock(k int) int needs Pure {
+	let v = purely() { Pure.Num() + k }
+	v*1000 + Pure.Num()
+}
+
+// ABlockDecidedAtCheckTimeRunsUnderItsCalleesProvider: a program with no
+// failure and no host is one the evaluators decide, and the Go route's
+// build-time fold prints: they bind a block's provider alike.
+law ABlockDecidedAtCheckTimeRunsUnderItsCalleesProvider(k uint8, outer uint8) {
+	with context { Pure: num{n: int(outer)} } {
+		pureInBlock(int(k)) == (int(k)+10)*1000 + int(outer)
+	}
+}

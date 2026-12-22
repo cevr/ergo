@@ -1,0 +1,77 @@
+import sql
+
+// placed is a sql.DB and its transaction's sql.Conn in one: a statement's
+// Affected is place, 0 for the pool and 1 for the connection.
+type placed { place int64 } implements sql.DB, sql.Conn
+
+func Exec(p placed, _ string, _ []sql.Value) sql.Result fails sql.Unique | sql.Serialization | sql.Deadlock | sql.Timeout | sql.Closed | sql.Other {
+	sql.Result{Affected: p.place}
+}
+
+func Query(_ placed, _ string, _ []sql.Value) []sql.Row fails sql.Unique | sql.Serialization | sql.Deadlock | sql.Timeout | sql.Closed | sql.Other {
+	[]sql.Row{}
+}
+
+func Begin(_ placed) sql.Conn fails sql.Serialization | sql.Deadlock | sql.Timeout | sql.Closed | sql.Other {
+	placed{place: 1}
+}
+
+func Commit(_ placed) fails sql.Unique | sql.Serialization | sql.Deadlock | sql.Timeout | sql.Closed | sql.Other {}
+
+func Rollback(_ placed) {}
+
+func Savepoint(_ placed, _ string) fails sql.Timeout | sql.Closed | sql.Other {}
+
+func Release(_ placed, _ string) fails sql.Timeout | sql.Closed | sql.Other {}
+
+func RollbackTo(_ placed, _ string) fails sql.Timeout | sql.Closed | sql.Other {}
+
+func insert(stmt string) int64 fails sql.Unique | sql.Serialization | sql.Deadlock | sql.Timeout | sql.Closed | sql.Other needs sql.DB {
+	(try sql.DB.Exec(stmt, []sql.Value{})).Affected
+}
+
+func inBlock(stmt string) int64 fails sql.Unique | sql.Serialization | sql.Deadlock | sql.Timeout | sql.Closed | sql.Other needs sql.DB {
+	try sql.Transaction() {
+		(try sql.DB.Exec(stmt, []sql.Value{})).Affected
+	}
+}
+
+func inHelper(stmt string) int64 fails sql.Unique | sql.Serialization | sql.Deadlock | sql.Timeout | sql.Closed | sql.Other needs sql.DB {
+	try sql.Transaction() {
+		try insert(stmt)
+	}
+}
+
+func inTx(stmt string) int64 fails sql.Unique | sql.Serialization | sql.Deadlock | sql.Timeout | sql.Closed | sql.Other needs sql.DB {
+	try sql.Transaction() {
+		(try sql.Tx.Exec(stmt, []sql.Value{})).Affected + try insert(stmt)
+	}
+}
+
+func inSavepoint(stmt string) int64 fails sql.Unique | sql.Serialization | sql.Deadlock | sql.Timeout | sql.Closed | sql.Other needs sql.DB {
+	try sql.Transaction() {
+		let a = try sql.Transaction() {
+			try insert(stmt)
+		}
+		a + try insert(stmt)
+	}
+}
+
+func places(stmt string) (int64, int64, int64, int64) fails sql.Unique | sql.Serialization | sql.Deadlock | sql.Timeout | sql.Closed | sql.Other needs sql.DB {
+	(try inBlock(stmt), try inHelper(stmt), try inTx(stmt), try inSavepoint(stmt))
+}
+
+// ATransactionBlocksStatementsRunOnItsConnection: a statement through
+// sql.DB in the block of sql.Transaction, in the block itself, in a
+// function it calls, beside one through sql.Tx and in a nested
+// transaction, runs on the transaction's connection, never on the pool: a
+// pool of one connection deadlocks otherwise.
+law ATransactionBlocksStatementsRunOnItsConnection(stmt string) {
+	with context { sql.DB: placed{place: 0} } {
+		let got = places(stmt) catch {
+		case sql.Unique, sql.Serialization, sql.Deadlock, sql.Timeout, sql.Closed, sql.Other:
+			return false
+		}
+		got == (int64(1), int64(1), int64(2), int64(2))
+	}
+}

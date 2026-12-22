@@ -199,6 +199,15 @@ func (l *lowerer) capBindings() *opFacts {
 								calls[c.Func] = append(calls[c.Func], &opSite{owner: f, callee: c.Func, chain: chain})
 							}
 						}
+						if x.Trailing != nil {
+							// A block is a function literal: its callee's
+							// environment, which may bind the capability again.
+							walk(x.Fun, chain)
+							for _, a := range x.Args {
+								walk(a, chain)
+							}
+							return false
+						}
 					case check.CallProviderOp:
 						if capT := capOf(info, x); capT != nil && c.Op != nil {
 							ops = append(ops, &opSite{owner: f, cap: capT, chain: chain})

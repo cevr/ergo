@@ -11,10 +11,11 @@ import (
 // them binds a Plain. opDynamic are the ones that keep the interface call:
 // two provider types reach twice, a literal's call reaches esc, and
 // inner's with rebinds Meter for the call inside it (its entry read is
-// for the call before the with).
+// for the call before the with); blk's trailing block runs under the
+// Shift its callee binds, and hid is called in that block alone.
 var (
-	opFuncs   = []string{"leaf", "mid", "rec", "inner"}
-	opDynamic = []string{"twice", "esc"}
+	opFuncs   = []string{"leaf", "mid", "rec", "inner", "blk"}
+	opDynamic = []string{"twice", "esc", "hid"}
 )
 
 // GenerateOps is a program of capability calls (IR-FORMS IRF-5): a
@@ -25,7 +26,8 @@ var (
 // bind Meter to Plains of different fields (inline and a named context),
 // a function reached by a Plain and by a Shift, a with inside a function
 // that rebinds Meter for the calls in its block, and a function called
-// from a function literal under a Shift's with. main prints every
+// from a function literal under a Shift's with, and a trailing block
+// whose callee binds Meter to a Shift for it. main prints every
 // result, so a call that reads the wrong provider, or a provider's
 // fields from another with, changes the output, and a wrong adapter
 // panics in its entry's assertion.
@@ -50,9 +52,13 @@ func GenerateOps(seed uint64) string {
 	b.WriteString("func esc(x int) int needs Meter {\n\tMeter.Add(x) + 1\n}\n\n")
 	// The literal is made outside the Shift's with and called inside it.
 	fmt.Fprintf(&b, "func lits(xs []int) int needs Meter {\n\tlet f = func(x int) int needs Meter { esc(x) }\n\tlet ys = with context { Meter: Shift{By: %d} } {\n\t\tslices.Transform(xs, f)\n\t}\n\tlet mut s = esc(len(xs))\n\tfor y in ys {\n\t\ts = s * 3 + y\n\t}\n\ts\n}\n\n", k(9))
+	// blk: its trailing block, and hid in it, run under the callee's Shift.
+	fmt.Fprintf(&b, "func under[T, R](body func() T needs R | Meter) T needs R {\n\twith context { Meter: Shift{By: %d} } { body() }\n}\n\n", k(9))
+	b.WriteString("func hid(n int) int needs Meter {\n\tMeter.Add(n) + 3\n}\n\n")
+	b.WriteString("func blk(n int) int needs Meter {\n\tlet a = Meter.Add(n)\n\tlet c = under() {\n\t\tMeter.Add(n) * 10 + hid(n)\n\t}\n\ta * 100 + c\n}\n\n")
 	// Withs: inline Plains of seeded fields, and the named context.
 	b.WriteString("func run(n int, scale int, base int) int {\n")
-	fmt.Fprintf(&b, "\tlet a = with context { Meter: Plain{Scale: scale, Base: base} } {\n\t\tmid(n) + rec(%d) + inner(n) + twice(n) + esc(n)\n\t}\n", k(6))
+	fmt.Fprintf(&b, "\tlet a = with context { Meter: Plain{Scale: scale, Base: base} } {\n\t\tmid(n) + rec(%d) + inner(n) + twice(n) + esc(n) + blk(n)\n\t}\n", k(6))
 	b.WriteString("\tlet c = with Fast { leaf(n * 2) + lits([]int{n, n + 1, n + 2}) }\n")
 	fmt.Fprintf(&b, "\tlet d = with context { Meter: Shift{By: %d} } { twice(n) }\n", k(9))
 	b.WriteString("\ta * 7 + c * 3 + d\n}\n\n")

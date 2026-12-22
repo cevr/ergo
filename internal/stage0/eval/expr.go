@@ -223,7 +223,7 @@ func (in *interp) exprFacts(fr *frame, x syntax.Expr, f *facts) (Value, *abrupt)
 		// It runs where it is written, or where a native the evaluator
 		// runs calls it (sync.Ref's Update, natives.go).
 		fr.escaped = true
-		return &closure{lit: x, key: x, params: x.Type.Params, body: x.Body, vars: fr.vars.capture(), env: fr.env, home: fr, caps: fr.caps, uses: in.literalUses(fr, x)}, nil
+		return &closure{lit: x, key: x, params: x.Type.Params, body: x.Body, vars: fr.vars.capture(), env: fr.env, home: fr, caps: fr.caps, uses: literalUses(in.fx(fr, x), nil)}, nil
 	case *syntax.StarExpr:
 		return in.deref(fr, x.X)
 	}
@@ -1203,8 +1203,13 @@ func (in *interp) callOf(fr *frame, x *syntax.CallExpr, xf *facts) (Value, *abru
 		if x.Trailing != nil {
 			// The block is the native's last argument: a function of its
 			// own, run where the native runs it (task.Go, scope.OnExit).
+			// Its rows are its parameter's (grammar.md, Expressions 9).
 			fr.escaped = true
-			args = append(args, &closure{key: x.Trailing, body: x.Trailing, vars: fr.vars.capture(), env: fr.env, home: fr, caps: fr.caps, inline: true})
+			var row check.Type
+			if len(args) < len(c.Func.Sig.Params) {
+				row = c.Func.Sig.Params[len(args)].Type
+			}
+			args = append(args, &closure{key: x.Trailing, body: x.Trailing, vars: fr.vars.capture(), env: fr.env, home: fr, caps: fr.caps, uses: literalUses(xf, row), inline: true})
 		}
 		var v Value
 		if len(c.Func.Sig.TParams) == 0 {
@@ -1320,7 +1325,7 @@ func (in *interp) stackArgs(fr *frame, x *syntax.CallExpr, c *check.Call, xf *fa
 // body reads and writes the slots of the frame around it, in place.
 func (in *interp) callLiteral(fr *frame, at *syntax.CallExpr, lit *syntax.FuncLit, args []Value) (Value, *abrupt) {
 	fr.escaped = true
-	c := &closure{lit: lit, key: lit, params: lit.Type.Params, body: lit.Body, vars: fr.vars, env: fr.env, home: fr, caps: fr.caps, uses: in.literalUses(fr, lit), inline: true}
+	c := &closure{lit: lit, key: lit, params: lit.Type.Params, body: lit.Body, vars: fr.vars, env: fr.env, home: fr, caps: fr.caps, uses: literalUses(in.fx(fr, lit), nil), inline: true}
 	return in.callClosure(fr, at, c, args)
 }
 
@@ -1394,14 +1399,18 @@ func (c *closure) callerCaps(fr *frame) *capEnv {
 	return caps
 }
 
-// literalUses is the named capabilities of x's checked type, read once
-// per literal: a row variable's capabilities were bound where the literal
-// was made, so it names none.
-func (in *interp) literalUses(fr *frame, x *syntax.FuncLit) []check.Type {
-	f := in.fx(fr, x)
+// literalUses is the named capabilities of a literal's row, read once
+// into f, its facts: a function literal's checked type, or, for a trailing
+// block (f its call's), row, its parameter's declared type. A row
+// variable's capabilities were bound where the literal was made, so it
+// names none.
+func literalUses(f *facts, row check.Type) []check.Type {
 	if !f.capUsesSeen {
 		f.capUsesSeen = true
-		if sig, ok := f.typ.(*check.Signature); ok {
+		if row == nil {
+			row = f.typ
+		}
+		if sig, ok := row.(*check.Signature); ok {
 			for _, t := range sig.Uses.Elems() {
 				if _, named := t.(*check.Named); named {
 					f.capUses = append(f.capUses, t)
