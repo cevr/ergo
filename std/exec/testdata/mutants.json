@@ -548,6 +548,18 @@
       "killers": [
         "std/exec:law:confinedHeld.ConfineSeesAFolderMadeAgain"
       ]
+    },
+    {
+      "name": "exec-waitforbody-expires-an-ended-process",
+      "origin": "wf10 NATIVE-WAITFOR-KEEPS-ITS-DEADLINE-BY-A-NON-BLOCKING-RUNNING-EXITED-ON-BOTH-NATIVE-TIERS r1",
+      "file": "std/exec/waitforbody.ergo",
+      "decl": "waitForBody",
+      "from": "if d <= 0s && !waitforbodyExited(view) {",
+      "to": "if d <= 0s {",
+      "rule": "WaitFor of a process that has ended gives its status whatever d is (Go's ExecWaitFor looks at the end first): only one that still runs fails Expired with no time left.",
+      "killers": [
+        "std/exec:law:WaitForBodyAgreesWithGo"
+      ]
     }
   ]
 }

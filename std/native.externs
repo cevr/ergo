@@ -612,7 +612,9 @@ github.com/cevr/ergo/runtime/v1.Op.Held	c	ergo_script_held	h	[]A
 github.com/cevr/ergo/runtime/v1.Op.Unread	c	ergo_script_unread	h	[]A
 github.com/cevr/ergo/runtime/v1.Op.WaitCall	c	ergo_script_wait_call	h	
 github.com/cevr/ergo/runtime/v1.ScriptUnanswered	c	ergo_script_unanswered		string
-github.com/cevr/ergo/runtime/v1/exec.ExecWaitFor	c	ergo_exec_running_wait	h,int64	int
+github.com/cevr/ergo/runtime/v1/exec.ExecWaitFor	exec	waitForBody
+github.com/cevr/ergo/runtime/v1/exec.ExecHostRunningExited	c	ergo_exec_running_exited	h	bool
+github.com/cevr/ergo/runtime/v1/exec.ExecHostRunningWait	c	ergo_exec_running_wait	h	int
 github.com/cevr/ergo/runtime/v1/exec.ExecOpenPTY	c	ergo_exec_pty_open		status:ok/Failed/Unsupported
 github.com/cevr/ergo/runtime/v1/exec.ExecHostPTYOpen	c	ergo_exec_pty_open		int,int,string,int
 github.com/cevr/ergo/runtime/v1/exec.ExecHostPTYReattach	c	ergo_exec_fd_dup	int	int,int

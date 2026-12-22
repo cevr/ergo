@@ -575,7 +575,9 @@ github.com/cevr/ergo/runtime/v1.Op.Held	testing.HeldCallWaitsForRelease	ergo_scr
 github.com/cevr/ergo/runtime/v1.Op.Unread	testing.ScriptNamesTheHeldCall	ergo_script_unread
 github.com/cevr/ergo/runtime/v1.Op.WaitCall	testing.ScriptNamesTheHeldCall	ergo_script_wait_call
 github.com/cevr/ergo/runtime/v1.ScriptUnanswered	testing.ScriptNamesTheHeldCall	ergo_script_unanswered
-github.com/cevr/ergo/runtime/v1/exec.ExecWaitFor	exec.WaitForViaAgreesWithGoUnderVirtualClock	ergo_exec_running_wait
+github.com/cevr/ergo/runtime/v1/exec.ExecWaitFor	exec.WaitForBodyAgreesWithGo
+github.com/cevr/ergo/runtime/v1/exec.ExecHostRunningExited	exec.WaitForBodyAgreesWithGo	ergo_exec_running_exited
+github.com/cevr/ergo/runtime/v1/exec.ExecHostRunningWait	exec.WaitForBodyAgreesWithGo	ergo_exec_running_wait
 github.com/cevr/ergo/runtime/v1/exec.ExecOpenPTY	exec.PTYViaAgreesWithGo	ergo_exec_pty_open
 github.com/cevr/ergo/runtime/v1/exec.ExecHostPTYOpen	exec.OpenPTYAndResizePreservesBounds	ergo_exec_pty_open
 github.com/cevr/ergo/runtime/v1/exec.ExecHostPTYReattach	exec.DetachAndReattachPTYPreservesSession	ergo_exec_fd_dup
