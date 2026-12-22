@@ -42,6 +42,16 @@ __attribute__((weak)) ErgoFiber *ergo_fiber_self(void);
 __attribute__((weak)) void ergo_park(void);
 __attribute__((weak)) void ergo_wake(ErgoFiber *f);
 __attribute__((weak)) bool ergo_fiber_stopping(void);
+__attribute__((weak)) void ergo_unwind_stop(void);
+
+/* A Push or Pop its fiber's stop ended (Q_STOPPED), its waiter off the
+   list and the lock released: no value moved, and the fiber unwinds here
+   as Go's raises rt.Interrupted. It returns only with no boundary open. */
+__attribute__((noinline, cold)) static void q_stopped(void) {
+    if (ergo_unwind_stop != NULL) {
+        ergo_unwind_stop();
+    }
+}
 
 /* A waiting Push or Pop, on its fiber's stack. val is the Push's value
    (borrowed: the caller's until it is taken) or the Pop's slot (o +
@@ -314,6 +324,9 @@ __attribute__((noinline, cold)) static void q_pop_wait(ErgoQueue *q, uint8_t *o,
         *(int64_t *)o = 1;
     }
     ergo_unlock(&q->lock);
+    if (me.state == Q_STOPPED) {
+        q_stopped();
+    }
 }
 
 static int64_t q_in(void *h, const void *v, int offer) {
