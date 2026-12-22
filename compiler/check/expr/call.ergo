@@ -1636,7 +1636,16 @@ func valueCall(s mut store.Store, k Pkg, t mut Typer, x dense.ID[syntax.Node], c
 	}
 	let name = types.NameText(k.Parsed[t.file], se.Sel)
 	let mut isOpRecv = false
-	let xt = match opReceiver(s, k, t, unparen(tr, se.X)) {
+	let recv = match methodsReceiverOf(s, k, t, fun, se) {
+	case methodsRefused:
+		args(s, k, t, c, []dense.ID[store.TKey]{})
+		return option.None
+	case methodsOp as o:
+		some(o.T)
+	case methodsValue:
+		option.None
+	}
+	let xt = match recv {
 	case option.Some[dense.ID[store.TKey]] as o:
 		isOpRecv = true
 		note(k, t, se.X, o.Value)
