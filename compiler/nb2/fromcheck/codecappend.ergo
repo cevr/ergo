@@ -1,0 +1,386 @@
+// The append form of a by-name pair (docs/spec/types.md, Codecs 1; GX10,
+// GX11): Wire(x X, into []byte) []byte adds x's text to into, and
+// ParseX(b []byte) X reads it back (std color's RGBA, std time's Time).
+// The Go route's wireEncodeBody and wireDecodeBody (internal/stage0/lower/
+// wire.go) are its rule: an encode gives Wire a buffer with no bytes and
+// writes what it returns by the Writer's StringBytes; a decode gives
+// ParseX what the Reader's StringBytes adds to a buffer with no bytes.
+
+import color
+import compiler/nb2/interp
+import compiler/nb2/mir
+import json
+import strconv
+import strings
+import time
+
+// codecAppendRoom is the room of the buffer an encode gives Wire and a
+// decode gives StringBytes: the Go route's [64]byte, so a text of up to 64
+// bytes is written with one allocation. A longer one grows it.
+let codecAppendRoom = 64
+
+// codecAppendEncode writes v, a value of type t whose package at declares
+// the append-form Wire fi, on the Writer w.
+func codecAppendEncode(pb mut Pb, fb mut Fb, v int, t int, w int, at int, name string, fi int) fails Refused {
+	let (bytes, _) = try codecAppendPair(pb, t, at, name, fi, "encode", "WireWrite")
+	let text = newLocal(fb, bytes)
+	emit(fb, mir.Ins{..ins(mir.OCall, text, try funcRef(pb, at, fi, []int{}), -1, -1), Xs: []int{v, codecAppendBuffer(fb, bytes)}})
+	try writerOp(pb, fb, w, "StringBytes", []int{text})
+}
+
+// codecAppendDecode reads a value of type t whose package at declares the
+// append-form Wire fi from the Reader r; a failure of ParseX is the
+// wrapper's own.
+func codecAppendDecode(pb mut Pb, fb mut Fb, t int, r int, at int, name string, fi int) int fails Refused {
+	let (bytes, pi) = try codecAppendPair(pb, t, at, name, fi, "decode", "WireRead")
+	let text = try readerOp(pb, fb, r, "StringBytes", []int{codecAppendBuffer(fb, bytes)})
+	let (_, _, fs) = try signatureOf(pb, at, pi, []int{})
+	try callParse(pb, fb, at, pi, text, t, fs)
+}
+
+// codecAppendBuffer is an empty []byte (type bytes) with codecAppendRoom's
+// room.
+func codecAppendBuffer(fb mut Fb, bytes int) int {
+	let d = newLocal(fb, bytes)
+	emit(fb, ins(mir.OSliceMake, d, constInt(fb, mir.TInt, codecAppendRoom), -1, -1))
+	d
+}
+
+// codecAppendPair is the type []byte and the ParseX function of the append
+// pair whose Wire is function fi of package at. Any other shape is refused
+// by name: the Go route has no pair for a Wire with a failure or with no
+// ParseX of []byte (it writes the type's structure), and a half with a
+// needs row or a type with its format's own function (own: Codecs 10 and
+// 11) beside the append form is not lowered.
+func codecAppendPair(pb mut Pb, t int, at int, name string, fi int, side string, own string) (int, int) fails Refused {
+	let why = "\(side): the append pair of \(name)"
+	let (ps, bytes, fs) = try signatureOf(pb, at, fi, []int{})
+	if ps.Len() != 2 || ps[0] != t || ps[1] != bytes || !isByteSlice(pb.tab, bytes) || fs.Len() > 0 {
+		fail refuse(why)
+	}
+	let pi = parseFnOf(pb, at, name) catch {
+	case Refused:
+		fail refuse(why)
+	}
+	let (qs, rt, _) = try signatureOf(pb, at, pi, []int{})
+	if qs.Len() != 1 || qs[0] != bytes || rt != t {
+		fail refuse(why)
+	}
+	if !(try needsNothing(pb, at, fi)) || !(try needsNothing(pb, at, pi)) {
+		fail refuse(why)
+	}
+	if try codecOwnWireFn(pb, at, name, own) >= 0 {
+		fail refuse(why)
+	}
+	(bytes, pi)
+}
+
+// AppendFormsThatAreNoPairAreRefused: a type with an append-form Wire that
+// the lowering has no rule for is refused by name, never written as text
+// the Go route does not write: one with no ParseX, one whose ParseX reads
+// a string, one whose Wire fails, one whose Wire has a needs row, and one
+// whose package declares its format's own WireWrite or WireRead.
+law AppendFormsThatAreNoPairAreRefused() {
+	let slug = "type Slug { Text string }\n\nfunc Wire(x Slug, into []byte) []byte"
+	let parse = "func ParseSlug(b []byte) Slug { Slug{Text: \"\"} }\n\n"
+	let refused = "refused: encode: the append pair of Slug"
+	assert codecAppendWhy(slug+" { into }\n\n"+parse) == ""
+	assert codecAppendWhy(slug+" { into }\n\n") == refused
+	assert codecAppendWhy(slug+" { into }\n\nfunc ParseSlug(s string) Slug { Slug{Text: s} }\n\n") == refused
+	assert codecAppendWhy(slug+" fails Bad {\n\tif x.Text == \"\" {\n\t\tfail Bad{Text: \"\"}\n\t}\n\tinto\n}\n\n"+parse) == refused
+	assert codecAppendWhy(slug+" needs Ask {\n\tlet _ = Ask.Text()\n\tinto\n}\n\n"+parse) == refused
+	let text = "func Wire(x Own) string { x.text }"
+	let read = "func ParseOwn(s string) Own { Own{text: s, n: 0} }"
+	let pair = func(s string) string { strings.ReplaceAll(strings.ReplaceAll(s, text, "func Wire(x Own, into []byte) []byte { into }"), read, "func ParseOwn(b []byte) Own { Own{text: \"\", n: 0} }") }
+	let (_, write) = builtinEncodeProg(pair(builtinPairEncodeSource("s", true)))
+	assert write == "refused: encode: the append pair of Own"
+	let (_, own) = builtinDecodeProg(pair(builtinPairDecodeSource(1, "s", true)))
+	own == "refused: decode: the append pair of Own"
+}
+
+// codecAppendWhy is why a program that encodes a Slug (declared by decl)
+// has no lowering, or "".
+func codecAppendWhy(decl string) string {
+	let head = "func Main(argc int) string {"
+	let base = strings.ReplaceAll(builtinPairEncodeSource("s", false), head, decl+"// law-exempt: Ask is a test's capability.\ntype Ask { Text() string }\n\ntype Fixed {} implements Ask\n\nfunc Text(f Fixed) string { \"\" }\n\n"+head+"\n\tcodec.Encode(Slug{Text: \"a\"}, Rec{log: sync.NewRef[string](\"\")})")
+	let (_, why) = builtinEncodeProg(if strings.Contains(decl, "needs Ask") { strings.ReplaceAll(base, head, "func Main(argc int) string { with context { Ask: Fixed } { run(argc) } }\n\nfunc run(argc int) string needs Ask {") } else { base })
+	why
+}
+
+// codecAppendSource is realStd.BuiltinCodecAppendPairAgrees' program, on
+// the real std: Main(mode, c, s, n, at) writes and reads back a record of
+// the colour c (0xRRGGBBAA) and the time of s seconds and n nanoseconds,
+// each alone, in a list and in a Map, through json (mode 0) and rpc (1);
+// reads a record whose colour (json 2, rpc 3) or time (json 4, rpc 5) is
+// text at of its texts; and, at mode 6, writes and reads back a Slug, its own
+// append pair, whose text is at bytes long.
+func codecAppendSource() string {
+	`import color
+import json
+import rpc
+import time
+
+type Held { C color.RGBA, L []color.RGBA, T time.Time, M Map[string, time.Time], N int }
+
+type Bad { N int }
+
+type Slug { Text string }
+
+func Wire(x Slug, into []byte) []byte {
+	let mut out = into
+	for i in 0..x.Text.Len() {
+		out = out.Append(x.Text[i])
+	}
+	out
+}
+
+func ParseSlug(b []byte) Slug fails Bad {
+	if b.Len() == 3 {
+		fail Bad{N: b.Len()}
+	}
+	Slug{Text: b.Text()}
+}
+
+func slug(at int) string {
+	let mut text = ""
+	for i in 0..at {
+		text = text + "\(i % 10)"
+	}
+	let c = json.Codec[[]Slug]{MaxBytes: 4096, MaxDepth: 8}
+	let out = json.Encode(c, []Slug{Slug{Text: text}, Slug{Text: "z"}})
+	let v = json.Decode(c, out) catch {
+	case Bad as e:
+		return out + "|bad \(e.N)"
+	case _:
+		return "other"
+	}
+	out + "|" + v[0].Text + "," + v[1].Text
+}
+
+func texts() []string { []string{"\"nope\"", "\"#0aF\"", "\"rgb(1 2 3 / 0.5)\"", "\"\\u0023102030\"", "7", "null", "\"\"", "\"#fff", "\"2023-11-14T22:13:20+05:30\"", "\"2023-11-14T22:13:20.5Z\"", "\"0000-01-01T00:00:00Z\"", "\"2023-13-14T22:13:20Z\""} }
+
+func stamp(t time.Time) string { "\(time.UnixSeconds(t)).\(time.Nanosecond(t))" }
+
+func times(m Map[string, time.Time]) string {
+	let mut out = ""
+	for k, t in m {
+		out = out + k + "=" + stamp(t)
+	}
+	out
+}
+
+func holding(c string, t string) string { "{\"c\":" + c + ",\"l\":[\"#ffffff\"],\"t\":" + t + ",\"m\":{},\"n\":1}" }
+
+func heldJSON(text string) string {
+	let v = json.Decode(json.Codec[Held]{MaxBytes: 4096, MaxDepth: 8}, text) catch {
+	case color.InvalidColor as e:
+		return "color \(e.Offset) " + e.Reason + " " + e.Text
+	case time.ParseError:
+		return "time"
+	case WireWrongKind as e:
+		return "kind " + e.Path + " " + e.Want
+	case json.Malformed:
+		return "malformed"
+	case _:
+		return "other"
+	}
+	"\(color.RGBA32(v.C)) \(v.L.Len()) \(color.RGBA32(v.L[0])) " + stamp(v.T) + " \(v.M.Len()) " + times(v.M) + " \(v.N)"
+}
+
+func heldRPC(text string) string {
+	let v = rpc.Decode[Held]("value", text) catch {
+	case rpc.Transport as e:
+		return "transport " + e.Reason
+	}
+	"\(color.RGBA32(v.C)) \(v.L.Len()) \(color.RGBA32(v.L[0])) " + stamp(v.T) + " \(v.M.Len()) " + times(v.M) + " \(v.N)"
+}
+
+func Main(mode int, c int, s int, n int, at int) string {
+	if mode == 6 {
+		return slug(at)
+	}
+	let x = color.FromRGBA32(uint32(c))
+	let t = time.Unix(int64(s), int64(n))
+	let h = Held{C: x, L: []color.RGBA{x, color.White}, T: t, M: Map[string, time.Time]{"a": t}, N: s}
+	match mode {
+	case 0:
+		let text = json.Encode(json.Codec[Held]{MaxBytes: 4096, MaxDepth: 8}, h)
+		text + "|" + heldJSON(text)
+	case 1:
+		let text = rpc.Encode(h)
+		text + "|" + heldRPC(text)
+	case 2:
+		heldJSON(holding(texts()[at], "\"2023-11-14T22:13:20.5Z\""))
+	case 3:
+		heldRPC(holding(texts()[at], "\"2023-11-14T22:13:20.5Z\""))
+	case 4:
+		heldJSON(holding("\"#0af\"", texts()[at]))
+	case _:
+		heldRPC(holding("\"#0af\"", texts()[at]))
+	}
+}
+`
+}
+
+// codecAppendHeld is the program's Held.
+type codecAppendHeld { C color.RGBA, L []color.RGBA, T time.Time, M Map[string, time.Time], N int }
+
+// codecAppendTexts is the program's texts: colours and times that parse
+// and that do not, other kinds, and a text cut short.
+func codecAppendTexts() []string { []string{"\"nope\"", "\"#0aF\"", "\"rgb(1 2 3 / 0.5)\"", "\"\\u0023102030\"", "7", "null", "\"\"", "\"#fff", "\"2023-11-14T22:13:20+05:30\"", "\"2023-11-14T22:13:20.5Z\"", "\"0000-01-01T00:00:00Z\"", "\"2023-13-14T22:13:20Z\""} }
+
+// codecAppendTime is t's seconds and nanoseconds.
+func codecAppendTime(t time.Time) string { "\(time.UnixSeconds(t)).\(time.Nanosecond(t))" }
+
+// codecAppendTimes is each entry of m.
+func codecAppendTimes(m Map[string, time.Time]) string {
+	let mut out = ""
+	for k, t in m {
+		out = out + k + "=" + codecAppendTime(t)
+	}
+	out
+}
+
+// codecAppendHolding is a held record's text with the colour text c and the
+// time text t.
+func codecAppendHolding(c string, t string) string { "{\"c\":" + c + ",\"l\":[\"#ffffff\"],\"t\":" + t + ",\"m\":{},\"n\":1}" }
+
+// codecAppendHeldJSON is what json.Decode gives for text, a held value or its
+// failure.
+func codecAppendHeldJSON(text string) string {
+	let v = json.Decode(json.Codec[codecAppendHeld]{MaxBytes: 4096, MaxDepth: 8}, text) catch {
+	case color.InvalidColor as e:
+		return "color \(e.Offset) " + e.Reason + " " + e.Text
+	case time.ParseError:
+		return "time"
+	case WireWrongKind as e:
+		return "kind " + e.Path + " " + e.Want
+	case json.Malformed:
+		return "malformed"
+	case _:
+		return "other"
+	}
+	"\(color.RGBA32(v.C)) \(v.L.Len()) \(color.RGBA32(v.L[0])) " + codecAppendTime(v.T) + " \(v.M.Len()) " + codecAppendTimes(v.M) + " \(v.N)"
+}
+
+// codecAppendHeldRPC is what rpc.Decode gives for text: json.Decode with no
+// bounds, every failure rpc.Transport's text.
+func codecAppendHeldRPC(text string) string {
+	let v = json.Decode(json.Codec[codecAppendHeld]{MaxBytes: 0, MaxDepth: 0}, text) catch {
+	case _:
+		return "transport the value is not the contract's: " + text
+	}
+	"\(color.RGBA32(v.C)) \(v.L.Len()) \(color.RGBA32(v.L[0])) " + codecAppendTime(v.T) + " \(v.M.Len()) " + codecAppendTimes(v.M) + " \(v.N)"
+}
+
+// codecAppendWant is Main's answer at modes 0 to 5, from std json run by
+// the law itself: on the Go route, the Go codec's own bytes and values.
+func codecAppendWant(mode int, c int, s int, n int, at int) string {
+	let x = color.FromRGBA32(uint32(c))
+	let t = time.Unix(int64(s), int64(n))
+	let h = codecAppendHeld{C: x, L: []color.RGBA{x, color.White}, T: t, M: Map[string, time.Time]{"a": t}, N: s}
+	match mode {
+	case 0:
+		let text = json.Encode(json.Codec[codecAppendHeld]{MaxBytes: 4096, MaxDepth: 8}, h)
+		text + "|" + codecAppendHeldJSON(text)
+	case 1:
+		let text = json.Encode(json.Codec[codecAppendHeld]{MaxBytes: 0, MaxDepth: 0}, h)
+		text + "|" + codecAppendHeldRPC(text)
+	case 2:
+		codecAppendHeldJSON(codecAppendHolding(codecAppendTexts()[at], "\"2023-11-14T22:13:20.5Z\""))
+	case 3:
+		codecAppendHeldRPC(codecAppendHolding(codecAppendTexts()[at], "\"2023-11-14T22:13:20.5Z\""))
+	case 4:
+		codecAppendHeldJSON(codecAppendHolding("\"#0af\"", codecAppendTexts()[at]))
+	case _:
+		codecAppendHeldRPC(codecAppendHolding("\"#0af\"", codecAppendTexts()[at]))
+	}
+}
+
+// codecAppendHex is the wire text of the colour c (0xRRGGBBAA), spelled
+// with no use of std color.
+func codecAppendHex(c int) string {
+	let digits = "0123456789abcdef"
+	let mut out = "#"
+	let count = if c%256 == 255 { 6 } else { 8 }
+	for i in 0..count {
+		let d = (c >> (28 - 4*i)) % 16
+		out = out + digits[d:d+1]
+	}
+	out
+}
+
+// codecAppendDiffers is the first difference between the lowered program p
+// and what realStd.BuiltinCodecAppendPairAgrees says it gives, or "".
+func codecAppendDiffers(p mir.Program) string {
+	let run = func(args []int) string {
+		let mut m = interp.New(p, 20000000)
+		let res = interp.Run(&m, codecAppendArgs(args))
+		if res.Kind != interp.RValue { "no value: " + res.Msg } else { res.V.S }
+	}
+	// Times whose text is spelled here, with no use of std time.
+	let secs = []int{1700000000, 0, -1, -62135596800, -62167219200, 253402300799}
+	let nsecs = []int{123456789, 0, 500000000, 1, 0, 999999999}
+	let spelled = []string{"2023-11-14T22:13:20.123456789Z", "1970-01-01T00:00:00Z", "1969-12-31T23:59:59.5Z", "0001-01-01T00:00:00.000000001Z", "0000-01-01T00:00:00Z", "9999-12-31T23:59:59.999999999Z"}
+	let colors = []int{0, 255, 4294967295, 4278190335, 16711935, 65280, 4294967040, 27984768}
+	for i, c in colors {
+		let j = i % secs.Len()
+		let hex = "\"" + codecAppendHex(c) + "\""
+		let at = "\"" + spelled[j] + "\""
+		let text = "{\"c\":" + hex + ",\"l\":[" + hex + ",\"#ffffff\"],\"t\":" + at + ",\"m\":{\"a\":" + at + "},\"n\":\(secs[j])}|"
+		for mode in 0..2 {
+			let got = run([]int{mode, c, secs[j], nsecs[j], 0})
+			let want = codecAppendWant(mode, c, secs[j], nsecs[j], 0)
+			if !strings.HasPrefix(got, text) || got != want {
+				return "spelled \(i), mode \(mode): " + got + ", want " + text + " and " + want
+			}
+		}
+	}
+	// Drawn colours and times, the years past 0 and 9999 too, whose text
+	// ParseTime may refuse.
+	let mut seed = 1210
+	for i in 0..24 {
+		let mut draws = []int{}
+		for _ in 0..4 {
+			seed = (seed*1103515245 + 12345) % 2147483648
+			draws = draws.Append(seed)
+		}
+		let c = draws[0]*2 + draws[1]%2
+		let s = if i%3 == 0 { draws[2] } else if i%3 == 1 { 0 - draws[2]*200 } else { draws[2] * 200 }
+		let got = run([]int{i % 2, c, s, draws[3] % 1000000000, 0})
+		let want = codecAppendWant(i%2, c, s, draws[3]%1000000000, 0)
+		if got != want {
+			return "drawn \(i): " + got + ", want " + want
+		}
+	}
+	for at in 0..codecAppendTexts().Len() {
+		for mode in 2..6 {
+			let got = run([]int{mode, 0, 0, 0, at})
+			let want = codecAppendWant(mode, 0, 0, 0, at)
+			if got != want {
+				return "text \(at), mode \(mode): " + got + ", want " + want
+			}
+		}
+	}
+	// The lengths around the buffer's room, and 3, which ParseSlug fails.
+	for n in []int{0, 1, 3, 63, 64, 65, 200} {
+		let mut text = ""
+		for i in 0..n {
+			text = text + strconv.Itoa(i%10)
+		}
+		let back = if n == 3 { "bad 3" } else { text + ",z" }
+		let got = run([]int{6, 0, 0, 0, n})
+		if got != "[\""+text+"\",\"z\"]|"+back {
+			return "slug of \(n) bytes: " + got
+		}
+	}
+	""
+}
+
+func codecAppendArgs(args []int) []interp.V {
+	let mut out = []interp.V{}
+	for a in args {
+		out = out.Append(interp.IntV(a))
+	}
+	out
+}

@@ -273,7 +273,8 @@ func encodePair(pb mut Pb, fb mut Fb, v int, t int, w int, at int, name string, 
 	let fi = try wireFnOf(pb, at, name)
 	let (ps, rt, fs) = try signatureOf(pb, at, fi, []int{})
 	if ps.Len() != 1 {
-		fail refuse("encode: the append pair of \(name)")
+		try codecAppendEncode(pb, fb, v, t, w, at, name, fi)
+		return
 	}
 	if fs.Len() > 0 || !(try needsNothing(pb, at, fi)) {
 		fail refuse("encode: the Wire of \(name) with a row")
@@ -1848,9 +1849,10 @@ func decodePair(pb mut Pb, fb mut Fb, t int, r int, at int, name string, seen []
 	if strings.Contains(pb.tab.Types[t].Key, "[") || slices.Contains(seen, t) {
 		fail refuse("decode: the generic or recursive pair \(name)")
 	}
-	let (wps, _, _) = try signatureOf(pb, at, try wireFnOf(pb, at, name), []int{})
+	let wf = try wireFnOf(pb, at, name)
+	let (wps, _, _) = try signatureOf(pb, at, wf, []int{})
 	if wps.Len() != 1 {
-		fail refuse("decode: the append pair of \(name)")
+		return try codecAppendDecode(pb, fb, t, r, at, name, wf)
 	}
 	let fi = try parseFnOf(pb, at, name)
 	let (ps, rt, fs) = try signatureOf(pb, at, fi, []int{})
@@ -3215,6 +3217,27 @@ type realStd {
 			ok = ok && got == w
 		}
 		ok
+	},
+
+	// BuiltinCodecAppendPairAgrees: std color's RGBA and std time's Time,
+	// append-form pairs (types.md, Codecs 1), are written and read through
+	// json and rpc as the Go route's wireEncodeBody and wireDecodeBody do:
+	// Wire's bytes by StringBytes, StringBytes' bytes to ParseX, its failure
+	// passed on. One lowering, 8 spelled values, 24 drawn from seed 1210,
+	// 12 texts read as the colour and as the time of a record, and a pair of
+	// 0 to 200 bytes (a time's text is never past the buffer's 64), on the
+	// interpreter (codecAppendDiffers).
+	law BuiltinCodecAppendPairAgrees() {
+		let (mp, err) = realStd.Lower(codecAppendSource())
+		assert err == ""
+		match mp {
+		case option.Some as p:
+			let differs = codecAppendDiffers(p.Value)
+			assert differs == ""
+			true
+		case option.None:
+			false
+		}
 	},
 }
 
