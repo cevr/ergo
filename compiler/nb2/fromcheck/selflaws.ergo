@@ -473,9 +473,9 @@ func receiverArgs(s store.Store, p0 dense.ID[store.TKey], ctArgs []int, n int) o
 // row parameters (std/actor's DynamicSupervisor[R], converted to Target by
 // its unexported asPeer) binds its operation at the instance's arguments,
 // each row parameter to the row at its own place, whatever its place in
-// the operation's list: the drawn program (selflawsRowProgram: type, fails
-// and needs parameters, written, left out or inferred, declared in the
-// main package or an imported one) runs on the interpreter to its value.
+// the operation's list: the drawn program (selflawsRowProgram: a type
+// parameter, a failure row and two capability rows, written, left out or
+// inferred, declared in the main package or an imported one) runs on the interpreter to its value.
 law AProviderWithRowParametersBindsItsOperations(seed int) {
 	let (lib, main, want) = selflawsRowProgram(seed)
 	let (got, why) = selflawsRowRun(lib, main)
