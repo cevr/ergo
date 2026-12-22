@@ -1,0 +1,157 @@
+import queue
+import scope
+import sql
+import task
+
+// Concurrent is the contract of a provider of std's sql.DB over SQLite
+// whose one handle several tasks use, while one of them has a transaction
+// open on it. Each law holds of a database file and of a private memory
+// database, for the Go provider (modules/sqlite/sqlitetest) and for the C
+// provider (modules/sqlite/native/sqlite, engine_test.ergo). They differ in
+// when a reader waits: the Go provider's pool reads a file on a second
+// connection, at once, as it was before the transaction, and waits for the
+// one connection of a memory database; the C provider has one connection
+// and always waits (its own law, AnotherTaskRunsAfterTheTransaction).
+type Concurrent[D] {
+	// NewStore opens a new database with the provider's default options: in
+	// a file, or in memory.
+	NewStore(file bool) D fails sql.Unique | sql.Serialization | sql.Deadlock | sql.Timeout | sql.Closed | sql.Other,
+
+	// View is the sql.DB that d's statements run on.
+	View(d D) sql.DB,
+
+	// Shutdown closes d.
+	Shutdown(d D) fails sql.Closed | sql.Other,
+
+	// DropStore removes what NewStore left on disk for d, once d is closed.
+	DropStore(d D),
+
+	// AnotherTaskWaitsForTheTransaction: a statement of another task,
+	// started while a transaction is open on the handle, is never refused:
+	// it ends, and sees none of the transaction's rows or all of them, never
+	// a part. So it runs beside the transaction's statements on no
+	// connection of theirs: it waits for the end, or reads what was before.
+	law AnotherTaskWaitsForTheTransaction(file bool, writes uint8) {
+		let o = NewStore(file) catch { case sql.Unique | sql.Serialization | sql.Deadlock | sql.Timeout | sql.Closed | sql.Other: return false }
+		let ok = concurrentReads(View(o), int(writes%8))
+		Shutdown(o) catch { case sql.Closed | sql.Other: return false }
+		DropStore(o)
+		ok
+	},
+
+	// CloseEndsTheWaitAsClosed: a Close while a transaction is open does not
+	// wait for it. A task that waits for the transaction's end fails
+	// sql.Closed then, before that end, and so does every later use; the
+	// transaction goes on and commits.
+	law CloseEndsTheWaitAsClosed(file bool) {
+		let o = NewStore(file) catch { case sql.Unique | sql.Serialization | sql.Deadlock | sql.Timeout | sql.Closed | sql.Other: return false }
+		let db = View(o)
+		if !statementsExec(db, "CREATE TABLE t (x INTEGER)", []sql.Value{}) {
+			return false
+		}
+		let tx = db.Begin() catch { case sql.Serialization | sql.Deadlock | sql.Timeout | sql.Closed | sql.Other: return false }
+		let started = queue.NewOpen[bool](1)
+		let other = task.Go() {
+			started.Push(true)
+			concurrentCount(db)
+		}
+		let _ = started.Pop()
+		Shutdown(o) catch { case sql.Closed | sql.Other: return false }
+		let seen = other.Wait()
+		let later = statementsClosed(db)
+		let wrote = statementsTxExec(tx, "INSERT INTO t (x) VALUES (1)", []sql.Value{})
+		tx.Commit() catch { case sql.Unique | sql.Serialization | sql.Deadlock | sql.Timeout | sql.Closed | sql.Other: return false }
+		DropStore(o)
+		(seen == concurrentClosed || (file && seen == 0)) && later && wrote
+	},
+
+	// EndedBlockFreesTheHandle: a transaction whose block ends without a
+	// Commit (it fails), or whose task is stopped inside it, leaves the
+	// handle free: the next use runs, and sees nothing the block wrote.
+	law EndedBlockFreesTheHandle(file bool, stop bool) {
+		let o = NewStore(file) catch { case sql.Unique | sql.Serialization | sql.Deadlock | sql.Timeout | sql.Closed | sql.Other: return false }
+		let ok = concurrentEnds(View(o), stop)
+		Shutdown(o) catch { case sql.Closed | sql.Other: return false }
+		DropStore(o)
+		ok
+	},
+}
+
+// concurrentClosed and concurrentRefused are concurrentCount's answers when
+// the statement fails: sql.Closed, and every other failure.
+let concurrentClosed = int64(-1)
+
+let concurrentRefused = int64(-2)
+
+// concurrentCount is the count of t's rows as a Query of db sees it.
+func concurrentCount(db sql.DB) int64 {
+	let rows = db.Query("SELECT COUNT(*) FROM t", []sql.Value{}) catch {
+	case sql.Closed:
+		return concurrentClosed
+	case sql.Unique | sql.Serialization | sql.Deadlock | sql.Timeout | sql.Other:
+		return concurrentRefused
+	}
+	match statementsInts(rows) {
+	case Some as n:
+		n.Value[0]
+	case None:
+		concurrentRefused
+	}
+}
+
+// concurrentReads is AnotherTaskWaitsForTheTransaction's case: a
+// transaction of more+1 rows, and a reader that starts after the first.
+func concurrentReads(db sql.DB, more int) bool {
+	if !statementsExec(db, "CREATE TABLE t (x INTEGER)", []sql.Value{}) {
+		return false
+	}
+	let tx = db.Begin() catch { case sql.Serialization | sql.Deadlock | sql.Timeout | sql.Closed | sql.Other: return false }
+	let mut wrote = statementsTxExec(tx, "INSERT INTO t (x) VALUES (1)", []sql.Value{})
+	let started = queue.NewOpen[bool](1)
+	let other = task.Go() {
+		started.Push(true)
+		concurrentCount(db)
+	}
+	let _ = started.Pop()
+	for _ in 0..more {
+		wrote = statementsTxExec(tx, "INSERT INTO t (x) VALUES (1)", []sql.Value{}) && wrote
+	}
+	tx.Commit() catch { case sql.Unique | sql.Serialization | sql.Deadlock | sql.Timeout | sql.Closed | sql.Other: return false }
+	let all = int64(more + 1)
+	let seen = other.Wait()
+	wrote && (seen == 0 || seen == all) && concurrentCount(db) == all
+}
+
+// concurrentEnds is EndedBlockFreesTheHandle's case.
+func concurrentEnds(db sql.DB, stop bool) bool {
+	if !statementsExec(db, "CREATE TABLE t (x INTEGER)", []sql.Value{}) {
+		return false
+	}
+	let inside = queue.NewOpen[bool](1)
+	let leave = queue.NewOpen[bool](1)
+	let holder = task.Go() { concurrentAbandons(db, inside, leave) }
+	let began = inside.Pop()
+	if stop {
+		holder.Stop()
+	} else {
+		leave.Push(true)
+		holder.Wait()
+	}
+	began && statementsExec(db, "INSERT INTO t (x) VALUES (2)", []sql.Value{}) && statementsColumn(db, "SELECT x FROM t") == Some{[]int64{2}}
+}
+
+// concurrentAbandons writes a row in a transaction of db, says on inside
+// whether it did, and leaves the block with no Commit when leave gives a
+// value or its task is stopped. Its exit action is sql.Transaction's; it
+// does not call sql.Transaction because the native law runner takes no law
+// that reaches a function with sql.DB in its row, though a with binds it.
+func concurrentAbandons(db sql.DB, inside queue.OpenQueue[bool], leave queue.OpenQueue[bool]) {
+	let tx = db.Begin() catch {
+	case sql.Serialization | sql.Deadlock | sql.Timeout | sql.Closed | sql.Other:
+		inside.Push(false)
+		return
+	}
+	scope.OnExit() { tx.Rollback() }
+	inside.Push(statementsTxExec(tx, "INSERT INTO t (x) VALUES (1)", []sql.Value{}))
+	let _ = leave.Pop()
+}
