@@ -396,7 +396,7 @@ func rowMembers(pb mut Pb, at int, s store.Store, row dense.ID[store.TKey]) []de
 		// A member capOf refuses (wired[T] of a concrete T) is skipped by
 		// every reader; its place is any one.
 		let c = capOf(pb, at, t) catch { case Refused: capRef{key: "", at: at, name: "", args: []int{}} }
-		// A token capability (go.Foreign, c.Foreign) is passed as nothing:
+		// A token capability (go.Foreign, c.Foreign, Ambient) is passed as nothing:
 		// no reader of a row takes a slot for it (tokens.ergo).
 		if tokensIsToken(c) {
 			continue
@@ -490,7 +490,11 @@ func testAmbientUsed(pb mut Pb, fb mut Fb, body dense.ID[syntax.Node]) bool fail
 
 // contextNeedsTestAmbient is whether the context declaration cd of file
 // lists the runner's TestAmbient in its header row, as the checker resolved
-// and recorded that row (Typer.Provides, by the needs clause's node).
+// and recorded that row (Typer.Provides, by the needs clause's node). Its
+// readers build cd in a test's or a law case's frame, which never holds
+// Ambient (rows.md, Capability rows 4): a header that lists Ambient is
+// refused here, since a token has no word whose lack a call would refuse
+// (tokens.ergo).
 func contextNeedsTestAmbient(pb mut Pb, fb mut Fb, file int, cd syntax.ContextDecl) bool fails Refused {
 	let n = match dense.Unpack(cd.Needs) {
 	case option.Some as x:
@@ -512,6 +516,9 @@ func contextNeedsTestAmbient(pb mut Pb, fb mut Fb, file int, cd syntax.ContextDe
 				case Refused:
 					capRef{key: "", at: fb.pkg, name: "", args: []int{}}
 				}
+				if tokensIsAmbient(cr) {
+					return refuse("capability: \(cr.key) is not in scope")
+				}
 				if cr.key == "prelude.TestAmbient" {
 					return true
 				}
@@ -519,6 +526,32 @@ func contextNeedsTestAmbient(pb mut Pb, fb mut Fb, file int, cd syntax.ContextDe
 		}
 	}
 	false
+}
+
+// ContextNeedingAmbientIsRefusedToALawCase: a member law under a named
+// context whose header row lists Ambient is refused by name for every
+// input: a law case never holds the authority to choose the host, and the Go route
+// skips the law under such a context (rows.md, Named contexts).
+//
+// Kills mutant 'fromcheck-context-needing-ambient-runs-its-law' (Ambient
+// is passed as nothing, so the context is built and the law runs).
+law ContextNeedingAmbientIsRefusedToALawCase(k int) {
+	let src = "type Counter {\n\tNext() int,\n\n\tlaw Above(k int) { Next() > k },\n}\n\ntype Fixed { base int } implements Counter\n\nfunc Next(f Fixed) int { f.base + 1 }\n\nfunc open(b int) Fixed needs Ambient { Fixed{base: b} }\n\nlet onHost = context needs Ambient { Counter: open(9) }\n\nfunc Main(argc int) int { argc }\n"
+	let mem = fstest.NewMemory()
+	mem.MkdirAll("/std") catch { case fs.Denied | fs.Failed: return false }
+	mem.WriteFile("/std/builtin.ergo", "") catch { case fs.NotFound | fs.Denied | fs.Failed: return false }
+	mem.WriteFile("/std/prelude.ergo", "type Ambient {\n\tambient(),\n}\n") catch { case fs.NotFound | fs.Denied | fs.Failed: return false }
+	let parsed = syntax.Parse(src)
+	assert !parsed.Failed
+	let pkgs = []modcheck.Pkg{modcheck.Pkg{Path: "m", Dir: "/m", Files: []modcheck.Source{modcheck.Source{Path: "/m/p.ergo", Text: src, Parsed: parsed}}}}
+	with context { fs.Files: mem, modcheck.Expander: modcheck.NoDerives } {
+		let res = modcheck.Diagnose(pkgs, []bool{true}, "/m", "/std", 1, false)
+		let _ = lawcontextRun(res.Prog, "onHost", k) catch {
+		case Refused as r:
+			return r.Why == "capability: prelude.Ambient is not in scope"
+		}
+		false
+	}
 }
 
 // bundleType is, for a row variable t whose argument in subst

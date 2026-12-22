@@ -1,0 +1,381 @@
+import json
+import option
+import rpc
+import github.com/cevr/ergo/modules/work/work
+import github.com/cevr/ergo/modules/work/work/workapi
+
+// Request is one call of work.Api: the hub's Request, a variant per
+// operation whose fields are the operation's parameters, so its payload is
+// the variant's JSON. Each variant is named here too.
+type Request = workapi.Request
+
+type VersionRequest = workapi.VersionRequest
+
+type InitRequest = workapi.InitRequest
+
+type NewRequest = workapi.NewRequest
+
+type AdoptRequest = workapi.AdoptRequest
+
+type AdoptRiftRequest = workapi.AdoptRiftRequest
+
+type ListRequest = workapi.ListRequest
+
+type RmRequest = workapi.RmRequest
+
+type GcRequest = workapi.GcRequest
+
+type PinRequest = workapi.PinRequest
+
+type UnpinRequest = workapi.UnpinRequest
+
+type DuRequest = workapi.DuRequest
+
+type ReadyRequest = workapi.ReadyRequest
+
+type RecordRequest = workapi.RecordRequest
+
+type SyncRequest = workapi.SyncRequest
+
+type EnvRequest = workapi.EnvRequest
+
+type MergeFileRequest = workapi.MergeFileRequest
+
+type MergeFoldersRequest = workapi.MergeFoldersRequest
+
+type DeriveRequest = workapi.DeriveRequest
+
+type DepsRequest = workapi.DepsRequest
+
+type TrustRequest = workapi.TrustRequest
+
+type DoctorRequest = workapi.DoctorRequest
+
+type PluginTestRequest = workapi.PluginTestRequest
+
+type RefreshRequest = workapi.RefreshRequest
+
+type CloneRequest = workapi.CloneRequest
+
+type BasesRequest = workapi.BasesRequest
+
+type ForgetBaseRequest = workapi.ForgetBaseRequest
+
+type PruneBasesRequest = workapi.PruneBasesRequest
+
+type ShellInitRequest = workapi.ShellInitRequest
+
+type ImportRiftRequest = workapi.ImportRiftRequest
+
+func exactPluginTestRequest(v PluginTestRequest) fails rpc.Unrepresentable {
+	exactWorkPluginTestOptions(v.O) catch {
+	case rpc.Unrepresentable as u:
+		return rpc.Under("o", u)
+	}
+}
+
+func exactWorkPluginTestOptions(v work.PluginTestOptions) fails rpc.Unrepresentable {
+	exactOptionOptionInt(v.Max) catch {
+	case rpc.Unrepresentable as u:
+		return rpc.Under("max", u)
+	}
+	exactOptionOptionInt(v.Seed) catch {
+	case rpc.Unrepresentable as u:
+		return rpc.Under("seed", u)
+	}
+}
+
+func exactOptionOptionInt(v option.Option[int]) fails rpc.Unrepresentable {
+	match v {
+	case option.Some[int] as x:
+		exactInt(x.Value) catch {
+		case rpc.Unrepresentable as u:
+			return rpc.Under("value", u)
+		}
+	case option.None:
+	}
+}
+
+func exactInt(v int) fails rpc.Unrepresentable {
+	try rpc.Exact("", int64(v))
+}
+
+func exactWorkBadConfig(v work.BadConfig) fails rpc.Unrepresentable {
+	exactInt(v.Line) catch {
+	case rpc.Unrepresentable as u:
+		return rpc.Under("line", u)
+	}
+}
+
+func exactWorkCreated(v work.Created) fails rpc.Unrepresentable {
+	exactWorkDepsRun(v.Deps) catch {
+	case rpc.Unrepresentable as u:
+		return rpc.Under("deps", u)
+	}
+	exactWorkHooked(v.Hooks) catch {
+	case rpc.Unrepresentable as u:
+		return rpc.Under("hooks", u)
+	}
+}
+
+func exactWorkDepsRun(v work.DepsRun) fails rpc.Unrepresentable {
+	match v {
+	case work.Installed:
+	case work.Unchanged:
+	case work.NoDeps:
+	case work.Untrusted:
+	case work.DepsFailed as x:
+		exactInt(x.Status) catch {
+		case rpc.Unrepresentable as u:
+			return rpc.Under("status", u)
+		}
+	}
+}
+
+func exactWorkHooked(v work.Hooked) fails rpc.Unrepresentable {
+	match v {
+	case work.HooksRan as x:
+		exactInt(x.Count) catch {
+		case rpc.Unrepresentable as u:
+			return rpc.Under("count", u)
+		}
+	case work.Untrusted:
+	case work.HookFailed as x:
+		exactInt(x.Status) catch {
+		case rpc.Unrepresentable as u:
+			return rpc.Under("status", u)
+		}
+	}
+}
+
+func exactWorkHookFailed(v work.HookFailed) fails rpc.Unrepresentable {
+	exactInt(v.Status) catch {
+	case rpc.Unrepresentable as u:
+		return rpc.Under("status", u)
+	}
+}
+
+func exactWorkCopyRefused(v work.CopyRefused) fails rpc.Unrepresentable {
+	exactInt(v.Bytes) catch {
+	case rpc.Unrepresentable as u:
+		return rpc.Under("bytes", u)
+	}
+}
+
+func exactWorkNoSpace(v work.NoSpace) fails rpc.Unrepresentable {
+	exactInt(v.Need) catch {
+	case rpc.Unrepresentable as u:
+		return rpc.Under("need", u)
+	}
+	exactInt(v.Free) catch {
+	case rpc.Unrepresentable as u:
+		return rpc.Under("free", u)
+	}
+}
+
+func exactWorkWorkspace(v work.Workspace) fails rpc.Unrepresentable {
+	exactInt64(v.Since) catch {
+	case rpc.Unrepresentable as u:
+		return rpc.Under("since", u)
+	}
+	exactInt64(v.Until) catch {
+	case rpc.Unrepresentable as u:
+		return rpc.Under("until", u)
+	}
+}
+
+func exactInt64(v int64) fails rpc.Unrepresentable {
+	try rpc.Exact("", int64(v))
+}
+
+func exactWorkRiftAdopted(v work.RiftAdopted) fails rpc.Unrepresentable {
+	exactSliceWorkWorkspace(v.Adopted) catch {
+	case rpc.Unrepresentable as u:
+		return rpc.Under("adopted", u)
+	}
+}
+
+func exactSliceWorkWorkspace(v []work.Workspace) fails rpc.Unrepresentable {
+	for i, x in v {
+		exactWorkWorkspace(x) catch {
+		case rpc.Unrepresentable as u:
+			return rpc.Under("\(i)", u)
+		}
+	}
+}
+
+func exactSliceWorkListed(v []work.Listed) fails rpc.Unrepresentable {
+	for i, x in v {
+		exactWorkListed(x) catch {
+		case rpc.Unrepresentable as u:
+			return rpc.Under("\(i)", u)
+		}
+	}
+}
+
+func exactWorkListed(v work.Listed) fails rpc.Unrepresentable {
+	exactInt64(v.Since) catch {
+	case rpc.Unrepresentable as u:
+		return rpc.Under("since", u)
+	}
+	exactInt64(v.Until) catch {
+	case rpc.Unrepresentable as u:
+		return rpc.Under("until", u)
+	}
+	exactJsonOptionalWorkLaneStatus(v.Status) catch {
+	case rpc.Unrepresentable as u:
+		return rpc.Under("status", u)
+	}
+}
+
+func exactJsonOptionalWorkLaneStatus(v json.Optional[work.LaneStatus]) fails rpc.Unrepresentable {
+	match v {
+	case json.Absent:
+	case json.Present[work.LaneStatus] as x:
+		exactWorkLaneStatus(x.Value) catch {
+		case rpc.Unrepresentable as u:
+			return rpc.Under("value", u)
+		}
+	}
+}
+
+func exactWorkLaneStatus(v work.LaneStatus) fails rpc.Unrepresentable {
+	exactInt(v.Ahead) catch {
+	case rpc.Unrepresentable as u:
+		return rpc.Under("ahead", u)
+	}
+	exactInt(v.Behind) catch {
+	case rpc.Unrepresentable as u:
+		return rpc.Under("behind", u)
+	}
+	exactInt64(v.LastCommit) catch {
+	case rpc.Unrepresentable as u:
+		return rpc.Under("lastCommit", u)
+	}
+}
+
+func exactWorkCollected(v work.Collected) fails rpc.Unrepresentable {
+	exactSliceWorkIdle(v.Idle) catch {
+	case rpc.Unrepresentable as u:
+		return rpc.Under("idle", u)
+	}
+}
+
+func exactSliceWorkIdle(v []work.Idle) fails rpc.Unrepresentable {
+	for i, x in v {
+		exactWorkIdle(x) catch {
+		case rpc.Unrepresentable as u:
+			return rpc.Under("\(i)", u)
+		}
+	}
+}
+
+func exactWorkIdle(v work.Idle) fails rpc.Unrepresentable {
+	exactInt64(v.Since) catch {
+	case rpc.Unrepresentable as u:
+		return rpc.Under("since", u)
+	}
+}
+
+func exactWorkGcFailed(v work.GcFailed) fails rpc.Unrepresentable {
+	exactWorkCollected(v.Result) catch {
+	case rpc.Unrepresentable as u:
+		return rpc.Under("result", u)
+	}
+}
+
+func exactSliceWorkSpace(v []work.Space) fails rpc.Unrepresentable {
+	for i, x in v {
+		exactWorkSpace(x) catch {
+		case rpc.Unrepresentable as u:
+			return rpc.Under("\(i)", u)
+		}
+	}
+}
+
+func exactWorkSpace(v work.Space) fails rpc.Unrepresentable {
+	exactWorkUsage(v.Usage) catch {
+	case rpc.Unrepresentable as u:
+		return rpc.Under("usage", u)
+	}
+}
+
+func exactWorkUsage(v work.Usage) fails rpc.Unrepresentable {
+	exactInt(v.Total) catch {
+	case rpc.Unrepresentable as u:
+		return rpc.Under("total", u)
+	}
+	exactInt(v.Exclusive) catch {
+	case rpc.Unrepresentable as u:
+		return rpc.Under("exclusive", u)
+	}
+	exactInt(v.Shared) catch {
+	case rpc.Unrepresentable as u:
+		return rpc.Under("shared", u)
+	}
+}
+
+func exactWorkLaneRecord(v work.LaneRecord) fails rpc.Unrepresentable {
+	exactInt(v.V) catch {
+	case rpc.Unrepresentable as u:
+		return rpc.Under("v", u)
+	}
+}
+
+func exactWorkSynced(v work.Synced) fails rpc.Unrepresentable {
+	exactWorkDepsRun(v.Deps) catch {
+	case rpc.Unrepresentable as u:
+		return rpc.Under("deps", u)
+	}
+}
+
+func exactWorkDeriveFailed(v work.DeriveFailed) fails rpc.Unrepresentable {
+	exactInt(v.Status) catch {
+	case rpc.Unrepresentable as u:
+		return rpc.Under("status", u)
+	}
+}
+
+func exactWorkDepsFailed(v work.DepsFailed) fails rpc.Unrepresentable {
+	exactInt(v.Status) catch {
+	case rpc.Unrepresentable as u:
+		return rpc.Under("status", u)
+	}
+}
+
+func exactWorkReport(v work.Report) fails rpc.Unrepresentable {
+	exactInt(v.StaleIndex) catch {
+	case rpc.Unrepresentable as u:
+		return rpc.Under("staleIndex", u)
+	}
+}
+
+func exactWorkPluginAdmitted(v work.PluginAdmitted) fails rpc.Unrepresentable {
+	exactInt(v.Level) catch {
+	case rpc.Unrepresentable as u:
+		return rpc.Under("level", u)
+	}
+	exactInt(v.Files) catch {
+	case rpc.Unrepresentable as u:
+		return rpc.Under("files", u)
+	}
+	exactInt(v.Unreadable) catch {
+	case rpc.Unrepresentable as u:
+		return rpc.Under("unreadable", u)
+	}
+}
+
+func exactWorkTreeCloned(v work.TreeCloned) fails rpc.Unrepresentable {
+	exactInt(v.Entries) catch {
+	case rpc.Unrepresentable as u:
+		return rpc.Under("entries", u)
+	}
+	exactInt(v.BytesCopied) catch {
+	case rpc.Unrepresentable as u:
+		return rpc.Under("bytesCopied", u)
+	}
+	exactInt(v.Ms) catch {
+	case rpc.Unrepresentable as u:
+		return rpc.Under("ms", u)
+	}
+}

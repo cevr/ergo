@@ -1,0 +1,148 @@
+// Package narrowrow holds a function value whose needs row is narrower than
+// the row of the parameter it is passed for: called through the parameter,
+// it reaches its own operation, on the native route as on the Go route.
+
+import sync
+import testing
+import time
+
+// noted counts the notes it takes. Its key sorts before time.Scheduler's,
+// so it is the first capability of a row that names both.
+type noted {
+	Note(n int),
+}
+
+// pinged is a capability none of the narrower values name; its key sorts
+// between the other two, so the value that names both skips it.
+type pinged {
+	Ping(n int),
+}
+
+// tally is a noted that adds each note to its cell.
+type tally { sum sync.Ref[int] } implements noted
+
+// strayed is a pinged that adds a hundred per ping, which no shape asks for.
+type strayed { sum sync.Ref[int] } implements pinged
+
+func Ping(s strayed, n int) { s.sum.Set(s.sum.Get() + 100 + n) }
+
+func Note(t tally, n int) { t.sum.Set(t.sum.Get() + n) }
+
+// both calls f, whose row is wider than what most callers pass.
+func both(f func() needs time.Scheduler | noted) needs time.Scheduler | noted { f() }
+
+// all calls f, whose row names three capabilities.
+func all(f func(d duration) needs time.Scheduler | noted | pinged, d duration) needs time.Scheduler | noted | pinged { f(d) }
+
+// nap sleeps for as long as every shape but one does.
+func nap() needs time.Scheduler { time.Scheduler.Sleep(100ns) }
+
+// forward passes its own parameter on for a wider one.
+func forward(f func() needs time.Scheduler) needs time.Scheduler | noted { both(f) }
+
+// held keeps a function of the wider row.
+type held { f func() needs time.Scheduler | noted }
+
+func give() func() needs time.Scheduler | noted { func() needs time.Scheduler { time.Scheduler.Sleep(100ns) } }
+
+func each(fs []func() needs time.Scheduler | noted) needs time.Scheduler | noted {
+	for f in fs {
+		f()
+	}
+}
+
+// kept is nap under the wider row.
+let kept func() needs time.Scheduler | noted = nap
+
+// more calls f, whose row is what R is bound to and noted.
+func more[R](f func() needs R | noted) needs R | noted { f() }
+
+// widened passes a function of the row R alone on to more.
+func widened[R](f own func() needs R) needs R | noted {
+	let g func() needs R | noted = f
+	more[R](g)
+}
+
+// Shapes are the ways a narrower function reaches a wider row.
+let Shapes = []string{"literal", "let", "declared", "block", "two of three", "parameter", "function value", "declared let", "field", "result", "slice", "assignment", "parentheses", "package let", "if arm", "match arm", "row variable", "empty row"}
+
+func shape(k int) needs time.Scheduler | noted | pinged {
+	match Shapes[k] {
+	case "literal":
+		both(func() needs time.Scheduler { time.Scheduler.Sleep(100ns) })
+	case "let":
+		let f = func() needs time.Scheduler { time.Scheduler.Sleep(100ns) }
+		both(f)
+	case "declared":
+		both(nap)
+	case "block":
+		both() { time.Scheduler.Sleep(100ns) }
+	case "two of three":
+		all(func(d duration) needs time.Scheduler | noted {
+			time.Scheduler.Sleep(d)
+			noted.Note(1)
+		}, 100ns)
+	case "parameter":
+		forward(nap)
+	case "function value":
+		let g = both
+		g(nap)
+	case "declared let":
+		let f func() needs time.Scheduler | noted = func() needs time.Scheduler { time.Scheduler.Sleep(100ns) }
+		f()
+	case "field":
+		let h = held{f: func() needs time.Scheduler { time.Scheduler.Sleep(100ns) }}
+		let f = h.f
+		f()
+	case "result":
+		let f = give()
+		f()
+	case "slice":
+		each([]func() needs time.Scheduler | noted{func() needs time.Scheduler | noted { noted.Note(1) }, nap})
+	case "assignment":
+		let mut f func() needs time.Scheduler | noted = func() needs time.Scheduler | noted { noted.Note(1) }
+		f = nap
+		f()
+	case "parentheses":
+		both((nap))
+	case "package let":
+		let f = kept
+		f()
+	case "if arm":
+		both(if k > 0 { nap } else { func() needs time.Scheduler { time.Scheduler.Sleep(1ns) } })
+	case "match arm":
+		let f func() needs time.Scheduler | noted = match k {
+		case 0:
+			func() needs noted { noted.Note(1) }
+		case _:
+			nap
+		}
+		f()
+	case "row variable":
+		widened(nap)
+	case _:
+		both(func() {})
+	}
+}
+
+// Moved is how far the virtual clock moved, in nanoseconds, over the call
+// of shape k, and the sum of the notes it took.
+func Moved(k int) (int64, int) {
+	let clock = testing.NewVirtualClock(0)
+	let sum = sync.NewRef(0)
+	with context { time.Scheduler: clock, time.Clock: clock, noted: tally{sum: sum}, pinged: strayed{sum: sum} } {
+		let start = time.Clock.Now()
+		shape(k)
+		(int64(time.Clock.Now().Sub(start)), sum.Get())
+	}
+}
+
+// EachShapeCallsItsOwnOperations: whatever way a narrower function reaches
+// the wider row, its Sleep moves the clock by its 100ns and nothing else is
+// called, but the one note of the two shapes that take one.
+law EachShapeCallsItsOwnOperations(k uint8) {
+	let i = int(k) % Shapes.Len()
+	let name = Shapes[i]
+	let want = (if name == "empty row" { int64(0) } else { int64(100) }, if name == "two of three" || name == "slice" { 1 } else { 0 })
+	Moved(i) == want
+}
