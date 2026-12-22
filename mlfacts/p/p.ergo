@@ -1,0 +1,29 @@
+import gen
+import strings
+
+func text(k int) string {
+	if k == 0 { return "a\nb\nc" }
+	if k == 1 { return "a\nx\nc" }
+	if k == 2 { return "a\nb\nq\nc" }
+	if k == 3 { return "" }
+	if k == 4 { return "a\nb\nc\n" }
+	let mut out = ""
+	for i in 0..200 {
+		out = out + "line \(if k == 6 && i == 99 { -1 } else { i })\n"
+	}
+	out
+}
+
+test OneLineDiffers { assert text(0) == text(1) }
+test LineAdded { assert text(0) == text(2) }
+test LineRemoved { assert text(2) == text(0) }
+test EmptyAgainstLines { assert text(3) == text(0) }
+test TrailingNewline { assert text(0) == text(4) }
+test TwoHundredLines { assert text(5) == text(6) }
+test NotEqual { assert text(0) != text(0) }
+test Less { assert text(1) < text(0) }
+test Harnessed {
+	let n = gen.IntIn(0, 0)
+	assert text(n) == text(n + 1)
+}
+test Holds { assert strings.Contains(text(0), "b") }

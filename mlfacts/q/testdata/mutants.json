@@ -1,0 +1,17 @@
+{
+  "about": "facts",
+  "mutants": [
+    {
+      "name": "q-joined-swapped",
+      "origin": "facts",
+      "file": "mlfacts/q/q.ergo",
+      "decl": "joined",
+      "from": "a + \"\\n\" + b",
+      "to": "b + \"\\n\" + a",
+      "rule": "joined keeps the order.",
+      "killers": [
+        "mlfacts/q:JoinedIsTwoLines"
+      ]
+    }
+  ]
+}

@@ -2394,8 +2394,8 @@ func opaqueText(t mir.Type) string {
 // when x is false the run stops with the defect
 // "WHAT at FILE:LINE:COL: SOURCE" ($Assertion.String), and a
 // comparison of two operands not both constant adds ": left L, right R",
-// each operand's Ergo literal. A multi-line string comparison, whose report
-// adds a line diff, stops with a refusal instead.
+// each operand's Ergo literal, and for two strings their line diff
+// (linediffText).
 func assertStmt(pb mut Pb, fb mut Fb, n dense.ID[syntax.Node], x dense.ID[syntax.Node], what string) fails Refused {
 	let src = syntax.SourceOf(try parsedOf(pb, fb))
 	let pos = syntax.PositionOf(syntax.LinesOf(src), syntax.NodePos(try parsedOf(pb, fb), n))
@@ -2420,13 +2420,13 @@ func assertStmt(pb mut Pb, fb mut Fb, n dense.ID[syntax.Node], x dense.ID[syntax
 		let r = try lowerExpr(pb, fb, b.Value.Y, -1)
 		let ls = try litText(pb, fb, l)
 		let rs = try litText(pb, fb, r)
-		if pb.tab.Types[fb.locals[l]].Kind == mir.KString {
-			try refuseMultiline(pb, fb, l, r)
-		}
 		let mut msg = constStr(pb, fb, head+": left ")
 		msg = cat(fb, msg, ls)
 		msg = cat(fb, msg, constStr(pb, fb, ", right "))
 		msg = cat(fb, msg, rs)
+		if pb.tab.Types[fb.locals[l]].Kind == mir.KString {
+			msg = cat(fb, msg, try linediffText(pb, fb, l, r))
+		}
 		// The message is built at run time: the runtime's assert failure
 		// stops the run with it (the defect after it is never reached).
 		emit(fb, mir.Ins{..ins(mir.OExt, -1, -1, -1, -1), Xs: []int{msg}, S: "ergo_assert_failed"})
@@ -2811,24 +2811,6 @@ func sliceLitText(pb mut Pb, fb mut Fb, l int, t mir.Type) int fails Refused {
 	jump(fb, top)
 	label(fb, end)
 	cat(fb, s, constStr(pb, fb, "}"))
-}
-
-// refuseMultiline stops with a refusal when either string holds a newline:
-// the Go route's report then adds a line diff nb2 does not write yet.
-func refuseMultiline(pb mut Pb, fb mut Fb, l int, r int) fails Refused {
-	let nl = constStr(pb, fb, "\n")
-	for s in []int{l, r} {
-		let i = newLocal(fb, mir.TInt)
-		emit(fb, mir.Ins{..ins(mir.OExt, i, -1, -1, -1), Xs: []int{s, nl}, S: "ergo_std_find_substring"})
-		let c = newLocal(fb, mir.TBool)
-		emit(fb, ins(mir.OBin, c, i, constInt(fb, mir.TInt, 0), mir.BGe))
-		let yes = newLabel(fb)
-		let no = newLabel(fb)
-		emit(fb, ins(mir.OBranch, -1, c, yes, no))
-		label(fb, yes)
-		emit(fb, ins(mir.ODefect, -1, strIndex(pb, "nb2: assert of a multi-line string (the line diff)"), -1, -1))
-		label(fb, no)
-	}
 }
 
 // letStmt binds a let's names to new locals: each a copy (value
@@ -4196,9 +4178,6 @@ func harnessedAssert(pb mut Pb, fb mut Fb, n dense.ID[syntax.Node], x dense.ID[s
 		if fb.locals[l] != fb.locals[r] || pb.tab.Types[fb.locals[l]].Kind == mir.KUnion {
 			return refuse("assert: a harnessed test's comparison of \(pb.tab.Types[fb.locals[l]].Name) and \(pb.tab.Types[fb.locals[r]].Name)")
 		}
-		if pb.tab.Types[fb.locals[l]].Kind == mir.KString {
-			try refuseMultiline(pb, fb, l, r)
-		}
 		let c = newLocal(fb, mir.TBool)
 		emit(fb, ins(mir.OBin, c, l, r, binOp(syntax.TokKind(try parsedOf(pb, fb), b.Value.Op))))
 		emit(fb, ins(mir.OBranch, -1, c, ok, bad))
@@ -4207,6 +4186,9 @@ func harnessedAssert(pb mut Pb, fb mut Fb, n dense.ID[syntax.Node], x dense.ID[s
 		msg = cat(fb, msg, try litText(pb, fb, l))
 		msg = cat(fb, msg, constStr(pb, fb, ", right "))
 		msg = cat(fb, msg, try litText(pb, fb, r))
+		if pb.tab.Types[fb.locals[l]].Kind == mir.KString {
+			msg = cat(fb, msg, try linediffText(pb, fb, l, r))
+		}
 	case option.None:
 		let c = try exprTo(pb, fb, x, mir.TBool)
 		emit(fb, ins(mir.OBranch, -1, c, ok, bad))

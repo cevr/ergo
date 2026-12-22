@@ -1,0 +1,29 @@
+func spun(n int) int {
+	let mut t = 0
+	for i in 0..n {
+		t = (t + i) % 1000003
+	}
+	t
+}
+
+test Spun10K { assert spun(10000) >= 0 }
+
+test Spun20K { assert spun(20000) >= 0 }
+
+test Spun40K { assert spun(40000) >= 0 }
+
+test Spun60K { assert spun(60000) >= 0 }
+
+test Spun80K { assert spun(80000) >= 0 }
+
+test Spun100K { assert spun(100000) >= 0 }
+
+test Spun130K { assert spun(130000) >= 0 }
+
+test Spun160K { assert spun(160000) >= 0 }
+
+test Spun200K { assert spun(200000) >= 0 }
+
+test Spun250K { assert spun(250000) >= 0 }
+
+test Spun300K { assert spun(300000) >= 0 }

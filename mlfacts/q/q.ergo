@@ -1,0 +1,14 @@
+func joined(a string, b string) string { a + "\n" + b }
+
+func spun(n int) int {
+	let mut t = 0
+	for i in 0..n {
+		t = (t + i) % 1000003
+	}
+	t
+}
+
+test JoinedIsTwoLines {
+	assert spun(KKK000) >= 0
+	assert joined("a", "b") == "a\nb"
+}

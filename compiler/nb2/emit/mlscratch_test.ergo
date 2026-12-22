@@ -1,0 +1,89 @@
+import compiler/check/modcheck
+import compiler/driver
+import compiler/eval
+import compiler/nativert
+import compiler/nb2/fromcheck
+import compiler/nb2/interp
+import compiler/nb2/mir
+import compiler/nb2/rc
+import fs
+import fstest
+import option
+import strings
+
+let linediffStd = "func quote(s string) string { \"<\" + s + \">\" }\n\n// Quote is quote, for a package to read.\nfunc Quote(s string) string { quote(s) }\n"
+
+// linediffHead is a package with an operation type that declares a test
+// harness, so a test that asks it runs under one.
+let linediffHead = "import strconv\n\ntype Ask {\n\tTake() int,\n\ttest Drive,\n}\n\ntype R { Name string, Seed uint64, Site string, Source string }\n\ntype F { Message string }\n\ntype one {} implements Ask\n\nfunc Take(o one) int { if strconv.Quote(\"\") == \"\" { 0 } else { 1 } }\n\nfunc Drive(run R, body func() fails F needs Ask) fails F {\n\twith context { Ask: one } {\n\t\ttry body()\n\t}\n}\n\n"
+
+// linediffReport is the report of a test that asserts left OP right on the
+// interpreter, run under a harness or not, or what gave none.
+func scratchLower(left string, right string) (option.Option[mir.Program], string) {
+	let op = "=="
+	let harnessed = false
+	let lit = func(s string) string { "\"" + strings.ReplaceAll(s, "\n", "\\n") + "\"" }
+	let src = linediffHead + "test Fails {\n\tlet a = " + lit(left) + "\n\tlet b = " + lit(right) + "\n\t" + (if harnessed { "let _ = Ask.Take()" } else { "let _ = 1" }) + "\n\tassert a " + op + " b\n}\n"
+	let mem = fstest.NewMemory()
+	for d in []string{"/m", "/std/strconv"} {
+		mem.MkdirAll(d) catch { case fs.Denied | fs.Failed: return (option.None, "mkdir") }
+	}
+	let texts = []string{"module m\n", src, "", "", linediffStd}
+	for i, path in []string{"/m/ergo.mod", "/m/p.ergo", "/std/builtin.ergo", "/std/prelude.ergo", "/std/strconv/strconv.ergo"} {
+		mem.WriteFile(path, texts[i]) catch { case fs.NotFound | fs.Denied | fs.Failed: return (option.None, "write") }
+	}
+	with context { fs.Files: mem, modcheck.Expander: modcheck.NoDerives } {
+		let st = driver.Discover("/m", []string{"."}) catch { case driver.DiscoverError | driver.ParseError | fs.NotFound | fs.Denied | fs.Failed: return (option.None, "discover") }
+		let (r, p) = modcheck.CheckLoaded(st, "/m", "/std", false, []string{}, 1) catch { case driver.CycleError | fs.NotFound | fs.Denied | fs.Failed: return (option.None, "check") }
+		if !r.Checked {
+			return (option.None, "diag: " + r.Diagnostics[0].Message)
+		}
+		let rows = fromcheck.Rows("") catch { case fromcheck.Refused as rf: return (option.None, "rows: " + rf.Why) }
+		let prog = fromcheck.Program(p, "m", "Fails", rows) catch { case fromcheck.Refused as rf: return (option.None, "refused: " + rf.Why) }
+		(option.Some{prog}, "")
+	}
+}
+
+
+func scratchIns(op uint8, d int, a int) mir.Ins { mir.Ins{Op: op, D: d, A: a, B: -1, C: -1, K: 0, F: 0.0, Xs: []int{}, S: ""} }
+
+test ScratchCounted {
+	let long = strings.Repeat("a line of the text ", 5)
+	let a = long + "\n" + long + "1\n" + long + "2\n"
+	let b = long + "\n" + long + "3\n" + long + "2"
+	let (o, why) = scratchLower(a, b)
+	assert why == ""
+	match o {
+	case option.Some as s:
+		let p = s.Value
+		let full = rc.Insert(p)
+		let mut m0 = interp.New(p, 1000000)
+		let w0 = interp.Call(&m0, p.Entry, []interp.V{})
+		assert w0.Kind == interp.RDefect
+		let fullErr = interp.CheckRC(full, []interp.V{}, w0, "")
+		assert fullErr == ""
+		let mut f = -1
+		for i, fn in p.Funcs {
+			if fn.Name == "nb2.lineDiff" { f = i }
+		}
+		let n = p.Strs.Len()
+		let e = mir.NewFunc("scratch", 1, []int{mir.TInt, mir.TString, mir.TString, mir.TString, mir.TInt}, mir.TInt, []int{}, []mir.Ins{
+			scratchIns(mir.OStr, 1, n), scratchIns(mir.OStr, 2, n + 1),
+			mir.Ins{..scratchIns(mir.OCall, 3, f), Xs: []int{1, 2}},
+			scratchIns(mir.OLen, 4, 3), scratchIns(mir.ORet, -1, 4),
+		}, 0)
+		let q = mir.Program{..p, Funcs: p.Funcs.Append(mir.Func{..e, MutArgs: []bool{false}}), Strs: p.Strs.Append(a).Append(b), Entry: p.Funcs.Len()}
+		let mut m = interp.New(q, 1000000)
+		let w = interp.Call(&m, q.Entry, []interp.V{interp.IntV(1)})
+		assert w.V.N == eval.AssertDiff(a, b).Len()
+		let cut = interp.CheckRC(rc.Insert(q), []interp.V{interp.IntV(1)}, w, "")
+		assert cut == ""
+		with onEmitHost {
+		let (st, so, se) = try runNativeRC("ml-counted", rc.Insert(q), nativert.PrebuiltLinuxAmd64(), true)
+		let seen = "want \(w.V.N) status \(st) out <" + strings.ReplaceAll(so, "\n", "|") + "> err <" + strings.ReplaceAll(se, "\n", "|") + ">"
+		assert seen == "print"
+		}
+	case option.None:
+		assert false
+	}
+}

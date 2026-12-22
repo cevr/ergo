@@ -1,0 +1,23 @@
+import strconv
+
+func lines(n int, odd int) string {
+	let mut out = []uint8{}
+	for i in 0..n {
+		if i % 7 != odd { out = out.AppendString(strconv.Itoa(i % 10) + "\n") }
+	}
+	out.Text()
+}
+
+test Lines100 { assert lines(100, 1) == lines(100, 2) }
+
+test Lines200 { assert lines(200, 1) == lines(200, 2) }
+
+test Lines250 { assert lines(250, 1) == lines(250, 2) }
+
+test Lines300 { assert lines(300, 1) == lines(300, 2) }
+
+test Lines350 { assert lines(350, 1) == lines(350, 2) }
+
+test Lines400 { assert lines(400, 1) == lines(400, 2) }
+
+test Lines500 { assert lines(500, 1) == lines(500, 2) }
