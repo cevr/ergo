@@ -147,19 +147,18 @@ func testfolderLoops(folder string, path string, cwd string) bool needs fs.Entri
 // testfolderReaches is whether path with its last element followed stays
 // in the folder folder, or is a link loop there (testfolderLoops).
 func testfolderReaches(folder string, path string, cwd string, h option.Option[fs.Host]) bool needs fs.Entries {
-	let (_, plain) = confineHost(folder, path, false, cwd)
-	if plain {
+	if testfolderHeld(folder, path, false, cwd) {
 		return true
 	}
 	let (_, ok, walked) = testfolderResolve(folder, path, false, cwd, h)
 	ok && walked != "" && testfolderHeld(folder, walked, false, cwd)
 }
 
-// testfolderHeld is whether the gate passes a write of the walked path
-// walked: confineHost keeps it, or it is a link loop of the folder.
-func testfolderHeld(folder string, walked string, last bool, cwd string) bool needs fs.Entries {
-	let (_, ok) = confineHost(folder, walked, last, cwd)
-	ok || testfolderLoops(folder, walked, cwd)
+// testfolderHeld is whether the gate passes a write of path as it is:
+// confineHost keeps it, or it is a link loop of the folder.
+func testfolderHeld(folder string, path string, last bool, cwd string) bool needs fs.Entries {
+	let (_, ok) = confineHost(folder, path, last, cwd)
+	ok || testfolderLoops(folder, path, cwd)
 }
 
 // testfolderBareTree is the file system a memory law answers from: mem,
@@ -356,7 +355,7 @@ func testfolderLinked(folder string, op string, args []V, at string, cwd string,
 			return testfolderAnswered{Answer: HostOp{Op: testfolderRefusedOp, Args: at, Ints: []int{}, Str: "nb2 interp: the test folder does not perform \(op) of \(path), a path that leads out of it", Strs: []string{}}}
 		}
 		let (_, plain) = confineHost(folder, path, a.last, cwd)
-		if plain {
+		if plain || testfolderLoops(folder, path, cwd) {
 			continue
 		}
 		let (_, ok, walked) = testfolderResolve(folder, path, a.last, cwd, h)
@@ -409,7 +408,7 @@ func testfolderResolve(root string, path string, last bool, cwd string, h option
 	let r = if filepath.IsAbs(root) { root } else { testfolderReal(host, "/", absUnder(cwd, root)) }
 	let p = absUnder(r, path)
 	let target = if last && testfolderIn(r, p) && p != r { filepath.Dir(p) } else { p }
-	let (w, how) = testfolderEval(host, r, target, 0)
+	let (w, how) = testfolderEval(host, r, target, []string{})
 	let walked = if how == 2 { "" } else if target != p { filepath.Join([]string{w, filepath.Base(p)}) } else { w }
 	let real = testfolderReal(host, r, target)
 	if real == "" || !testfolderIn(r, real) {
@@ -432,7 +431,7 @@ func testfolderReal(h fs.Host, r string, p string) string needs fs.Entries {
 	let mut head = p
 	let mut rest = ""
 	for true {
-		let (real, how) = testfolderEval(h, r, head, 0)
+		let (real, how) = testfolderEval(h, r, head, []string{})
 		if how == 0 {
 			return if rest == "" { real } else { filepath.Join([]string{real, rest}) }
 		}
@@ -453,11 +452,13 @@ func testfolderReal(h fs.Host, r string, p string) string needs fs.Entries {
 // path, walked from r (whose links are resolved) when p is r or below it
 // and from the file system's root otherwise: (the path, 0) when every
 // element resolves; (the walk, 1) when one is missing or unreadable or a
-// link cannot be read (a chain of more than 255 links included), the walk
+// link cannot be read (a chain of more than 255 links included, and a link
+// met again while it is itself followed, which has no end), the walk
 // being the path the host's own walk reaches (each link followed as far
 // as it leads, the rest as written); and ("", 2) when an element out of r
-// is refused to the walk (Denied).
-func testfolderEval(h fs.Host, r string, p string, depth int) (string, int) needs fs.Entries {
+// is refused to the walk (Denied). following is the links p is a part of
+// the target of.
+func testfolderEval(h fs.Host, r string, p string, following []string) (string, int) needs fs.Entries {
 	let under = testfolderIn(r, p)
 	let mut done = if under { r } else { "/" }
 	let tail = if under { p[r.Len():p.Len()] } else { p }
@@ -479,7 +480,7 @@ func testfolderEval(h fs.Host, r string, p string, depth int) (string, int) need
 		}
 		match e.Kind {
 		case fs.SymlinkEntry:
-			if depth >= 255 {
+			if following.Len() >= 255 || testfolderFollows(following, next) {
 				return (filepath.Join([]string{next, rest}), 1)
 			}
 			let t = fs.Readlink(h, next) catch {
@@ -487,7 +488,7 @@ func testfolderEval(h fs.Host, r string, p string, depth int) (string, int) need
 				return (filepath.Join([]string{next, rest}), 1)
 			}
 			let to = if filepath.IsAbs(t) { filepath.Clean(t) } else { filepath.Join([]string{done, t}) }
-			let (real, how) = testfolderEval(h, r, to, depth+1)
+			let (real, how) = testfolderEval(h, r, to, following.Append(next))
 			if how == 2 {
 				return ("", 2)
 			}
@@ -500,6 +501,16 @@ func testfolderEval(h fs.Host, r string, p string, depth int) (string, int) need
 		}
 	}
 	(done, 0)
+}
+
+// testfolderFollows is whether link is one of following.
+func testfolderFollows(following []string, link string) bool {
+	for f in following {
+		if f == link {
+			return true
+		}
+	}
+	false
 }
 
 // testfolderProbe is GateAnswersAsConfine's subject: the verdicts the
@@ -628,35 +639,56 @@ func testfolderWant(draws []uint8) []string {
 // out of the folder.
 type testfolderKeptPath { asked string, at string, followed string }
 
-let testfolderKeptPaths = []testfolderKeptPath{
-	testfolderKeptPath{asked: "d/f", at: "d/f", followed: "d/f"},
-	testfolderKeptPath{asked: "new", at: "new", followed: "new"},
-	testfolderKeptPath{asked: "in", at: "in", followed: "d"},
-	testfolderKeptPath{asked: "in/f", at: "d/f", followed: "d/f"},
-	testfolderKeptPath{asked: "dang", at: "dang", followed: "nowhere"},
-	testfolderKeptPath{asked: "loop", at: "loop", followed: "loop"},
-	testfolderKeptPath{asked: "loop/x", at: "loop/x", followed: "loop/x"},
-	testfolderKeptPath{asked: "in/loop/x", at: "d/loop/x", followed: "d/loop/x"},
-	testfolderKeptPath{asked: "out", at: "out", followed: "out of it"},
-	testfolderKeptPath{asked: "out/f", at: "out of it", followed: "out of it"},
-	testfolderKeptPath{asked: "out/loop/x", at: "out of it", followed: "out of it"},
-	testfolderKeptPath{asked: "outdang", at: "outdang", followed: "out of it"},
+// testfolderKeptAsk is the drawn paths, and testfolderKeptOp the drawn
+// operations: two reads, then a write that follows its last element and
+// three that act on it.
+type testfolderKeptAsk = testfolderKeptFile{} | testfolderKeptNew{} | testfolderKeptLink{} | testfolderKeptThroughLink{} | testfolderKeptDangling{} | testfolderKeptLoop{} | testfolderKeptBelowLoop{} | testfolderKeptBelowLinkedLoop{} | testfolderKeptLinkOut{} | testfolderKeptThroughLinkOut{} | testfolderKeptLoopOut{} | testfolderKeptDanglingOut{}
+
+type testfolderKeptOp = testfolderKeptStatOp{} | testfolderKeptLstatOp{} | testfolderKeptWriteOp{} | testfolderKeptWriteNewOp{} | testfolderKeptSymlinkOp{} | testfolderKeptRemoveOp{}
+
+func testfolderKeptOf(ask testfolderKeptAsk) testfolderKeptPath {
+	match ask {
+	case testfolderKeptFile:
+		testfolderKeptPath{asked: "d/f", at: "d/f", followed: "d/f"}
+	case testfolderKeptNew:
+		testfolderKeptPath{asked: "new", at: "new", followed: "new"}
+	case testfolderKeptLink:
+		testfolderKeptPath{asked: "in", at: "in", followed: "d"}
+	case testfolderKeptThroughLink:
+		testfolderKeptPath{asked: "in/f", at: "d/f", followed: "d/f"}
+	case testfolderKeptDangling:
+		testfolderKeptPath{asked: "dang", at: "dang", followed: "nowhere"}
+	case testfolderKeptLoop:
+		testfolderKeptPath{asked: "loop", at: "loop", followed: "loop"}
+	case testfolderKeptBelowLoop:
+		testfolderKeptPath{asked: "loop/x", at: "loop/x", followed: "loop/x"}
+	case testfolderKeptBelowLinkedLoop:
+		testfolderKeptPath{asked: "in/loop/x", at: "d/loop/x", followed: "d/loop/x"}
+	case testfolderKeptLinkOut:
+		testfolderKeptPath{asked: "out", at: "out", followed: "out of it"}
+	case testfolderKeptThroughLinkOut:
+		testfolderKeptPath{asked: "out/f", at: "out of it", followed: "out of it"}
+	case testfolderKeptLoopOut:
+		testfolderKeptPath{asked: "out/loop/x", at: "out of it", followed: "out of it"}
+	case testfolderKeptDanglingOut:
+		testfolderKeptPath{asked: "outdang", at: "outdang", followed: "out of it"}
+	}
 }
 
 // testfolderKeptProbe is ThePathTheKernelSeesIsKept's subject: what the
-// gate makes of each drawn path, without and with a "/" at its end.
+// gate makes of op on a path, without and with a "/" at its end.
 type testfolderKeptProbe {
-	Kept(draw uint8) []string,
+	Kept(op testfolderKeptOp, ask testfolderKeptAsk) []string,
 	// ThePathTheKernelSeesIsKept: in a case folder with links in it, out of
 	// it, to no name and to themselves, each drawn operation (stat, lstat;
-	// write, write of a new file, symlink, remove) on each path of
-	// testfolderKeptPaths is passed to the host with the "/" it was asked
+	// write, write of a new file, symlink, remove) on each drawn path is
+	// passed to the host with the "/" it was asked
 	// with, on the path the model gives. A write is passed only where that
 	// path, followed, is in the folder or is a loop in it, which the kernel
 	// refuses before any effect; every other write is refused by name, one
 	// whose loop lies past a link out of the folder too.
-	law ThePathTheKernelSeesIsKept(draw uint8) {
-		assert testfolderKeptProbe.Kept(draw) == testfolderKeptWant(draw)
+	law ThePathTheKernelSeesIsKept(op testfolderKeptOp, ask testfolderKeptAsk) {
+		assert testfolderKeptProbe.Kept(op, ask) == testfolderKeptWant(op, ask)
 		true
 	},
 }
@@ -686,47 +718,53 @@ func testfolderNewKeptDisk() testfolderKeptDisk needs TestAmbient {
 	d
 }
 
-func Kept(d testfolderKeptDisk, draw uint8) []string {
+func Kept(d testfolderKeptDisk, op testfolderKeptOp, ask testfolderKeptAsk) []string {
 	if d.setup != "" {
 		return []string{"setup failed: " + d.setup}
 	}
+	let asked = testfolderKeptOf(ask).asked
 	let mut out = []string{}
-	for p in testfolderKeptPaths {
-		for slash in []string{"", "/"} {
-			let path = hostfdS(d.folder + "/" + p.asked + slash)
-			let (op, raw) = match int(draw) % 6 {
-			case 0:
-				("ergo_fs_stat", []V{path})
-			case 1:
-				("ergo_fs_lstat", []V{path})
-			case 2:
-				("ergo_fs_write_file", []V{path, hostfdS("x"), IntV(420), IntV(0)})
-			case 3:
-				("ergo_fs_write_file", []V{path, hostfdS("x"), IntV(420), IntV(5)})
-			case 4:
-				("ergo_fs_symlink", []V{hostfdS("t"), path})
-			case _:
-				("ergo_fs_remove", []V{path})
-			}
-			let passed = testfolderPassed(d.host, d.folder, op, raw)
-			out = out.Append(if passed == "as written" { p.asked + slash } else { passed })
+	for slash in []string{"", "/"} {
+		let path = hostfdS(d.folder + "/" + asked + slash)
+		let (name, raw) = match op {
+		case testfolderKeptStatOp:
+			("ergo_fs_stat", []V{path})
+		case testfolderKeptLstatOp:
+			("ergo_fs_lstat", []V{path})
+		case testfolderKeptWriteOp:
+			("ergo_fs_write_file", []V{path, hostfdS("x"), IntV(420), IntV(0)})
+		case testfolderKeptWriteNewOp:
+			("ergo_fs_write_file", []V{path, hostfdS("x"), IntV(420), IntV(5)})
+		case testfolderKeptSymlinkOp:
+			("ergo_fs_symlink", []V{hostfdS("t"), path})
+		case testfolderKeptRemoveOp:
+			("ergo_fs_remove", []V{path})
 		}
+		let passed = testfolderPassed(d.host, d.folder, name, raw)
+		out = out.Append(if passed == "as written" { asked + slash } else { passed })
 	}
 	out
 }
 
 // testfolderKeptWant is ThePathTheKernelSeesIsKept's model. A read out of
 // the folder is asked as written.
-func testfolderKeptWant(draw uint8) []string {
-	let kind = int(draw) % 6
-	let last = kind != 0 && kind != 2
+func testfolderKeptWant(op testfolderKeptOp, ask testfolderKeptAsk) []string {
+	let p = testfolderKeptOf(ask)
+	let (writes, last) = match op {
+	case testfolderKeptStatOp:
+		(false, false)
+	case testfolderKeptLstatOp:
+		(false, true)
+	case testfolderKeptWriteOp:
+		(true, false)
+	case testfolderKeptWriteNewOp, testfolderKeptSymlinkOp, testfolderKeptRemoveOp:
+		(true, true)
+	}
+	let reached = if last { p.at } else { p.followed }
 	let mut out = []string{}
-	for p in testfolderKeptPaths {
-		let reached = if last { p.at } else { p.followed }
-		for slash in []string{"", "/"} {
-			let leaves = reached == "out of it" || slash != "" && p.followed == "out of it"
-			out = out.Append(if kind >= 2 && leaves { "refused" } else if reached == "out of it" { p.asked + slash } else { reached + slash })
-		}
+	for slash in []string{"", "/"} {
+		let leaves = reached == "out of it" || slash != "" && p.followed == "out of it"
+		out = out.Append(if writes && leaves { "refused" } else if reached == "out of it" { p.asked + slash } else { reached + slash })
 	}
 	out
 }
