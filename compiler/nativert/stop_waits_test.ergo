@@ -25,7 +25,7 @@ ergo_std.c ergo_std_sleep ergo_sleep 1 checked: unwinds when the stop cancelled 
 ergo_queue.c q_wait ergo_park 1 checked: Push and Pop unwind once the waiter is off the list (q_stopped)
 ergo_queue.c q_pop_wait_or ergo_park 1 checked: answers 3, and ergo_deadline_pop unwinds once its waiter left the heap
 ergo_timeline.c ergo_timeline_wait ergo_park 1 checked: unwinds once the waiter left the heap (timeline_stopped)
-ergo_timeline.c ergo_timeline_advance ergo_yield 2 left: no unit yet, a stopped caller of Advance runs on after it
+ergo_timeline.c timeline_advance_settle ergo_park 1 checked: Advance unwinds once its timer is out of the scheduler (timeline_stopped)
 ergo_os.c in_read_once ergo_io_read 1 left: no unit yet, a stopped read of standard input runs on after it
 ergo_exec.c run_park_exit ergo_sleep 1 checked: a stopped Wait unwinds before its next look
 ergo_script.c ergo_script_call ergo_park 1 checked: unwinds off the waiters, its call still held until a Release takes it (script_stopped)
