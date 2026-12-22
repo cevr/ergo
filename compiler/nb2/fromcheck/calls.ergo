@@ -508,6 +508,9 @@ func unresolvedCall(pb mut Pb, fb mut Fb, n dense.ID[syntax.Node], ce syntax.Cal
 		if name == "len" && nargs == 1 {
 			return try lenOf(pb, fb, syntax.Item(tr, ce.Args, 0))
 		}
+		if name == "hash" && nargs == 1 {
+			return try builtinsHash(pb, fb, syntax.Item(tr, ce.Args, 0))
+		}
 		if name == "encode" && (try inEncodeWrapper(pb, fb)) {
 			// The builtin call in the body of a codec wrapper: the type's
 			// wire events (codec.ergo).

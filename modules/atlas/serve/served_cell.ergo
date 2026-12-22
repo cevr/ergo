@@ -1,0 +1,528 @@
+// Package serve's served cells: the kernel port a serving daemon gives the
+// threads it serves. Each thread's session has an engine of its own (one
+// worker holds one session), and every worker a served cell runs in is a
+// Temporary child of the daemon's handle-kernel-sup, started through the
+// one door, StartSupervisedKernelWorker, by the task that pumps the
+// engines' starts (PumpWorkers). At a cutover's quiesce the old side
+// drains its cells (Drain): the cell in flight finishes, then every worker
+// life is stopped, and a cell asked for meanwhile is refused by name; the
+// successor restarts from the log any worker it needs. A rollback undrains
+// (Undrain): the next cell starts a fresh worker under the same
+// handle-kernel-sup, its session rebuilt from the engine's log, never
+// resumed blind.
+import actor
+import github.com/cevr/ergo/modules/atlas/handle
+import github.com/cevr/ergo/modules/atlas/handles
+import github.com/cevr/ergo/modules/atlas/kernel
+import github.com/cevr/ergo/modules/atlas/kernel/host
+import github.com/cevr/ergo/modules/atlas/kernel/worker
+import github.com/cevr/ergo/modules/atlas/memory
+import github.com/cevr/ergo/modules/atlas/subagent
+import github.com/cevr/ergo/modules/atlas/tools
+import option
+import queue
+import scope
+import strings
+import sync
+import task
+import tasks
+import time
+
+// ServedCells is a serving daemon's kernel door: the tree whose
+// handle-kernel-sup its workers run under, the starts its engines ask the
+// pump for, and the gate a quiesce closes.
+type ServedCells {
+	sup  DaemonSupervisor,
+	asks queue.Queue[servedCellAsk],
+	gate sync.Ref[servedCellGate],
+	idle queue.Queue[int],
+}
+
+// servedCellGate is whether the cells drain and how many run now.
+type servedCellGate { draining bool, inflight int }
+
+// servedCellAsk is what an engine asks the pump: to start one worker,
+// answering where ("" started, else why not), or to answer the calls its
+// cells make on its wire through its call host.
+type servedCellAsk = servedCellStart{worker ServedWorker, answer queue.Queue[string]} | servedCellCalls{wire host.Wire, calls kernel.CallHost}
+
+// ServedWorker is one kernel worker of a served cell, as the binary that
+// chooses it makes it: Link is the host's end, and Live runs the worker
+// until it ends, giving why it did not start ("" once it ended).
+type ServedWorker {
+	Link kernel.WorkerLink,
+	Live func() string,
+}
+
+// ServedWorkers starts the workers of one served session's engine: each
+// one its make gives, run as a child of the daemon's handle-kernel-sup.
+type ServedWorkers {
+	cells ServedCells,
+	make  func() ServedWorker,
+} implements kernel.WorkerStarter
+
+// ServedEngine is the engine of one served session, as the binary made it:
+// its port, the wire its cells' calls cross, and the call host that answers
+// them.
+type ServedEngine {
+	Port  tools.HostedKernelPort,
+	Wire  host.Wire,
+	Calls kernel.CallHost,
+}
+
+// ServedKernelPort is the kernel port of the threads a daemon serves: each
+// cell runs on its session's engine (made by make on the session's first
+// cell), while the cells are not draining.
+type ServedKernelPort {
+	cells    ServedCells,
+	make     func(session string) ServedEngine,
+	engines  sync.Ref[Map[string, ServedEngine]],
+	sessions sync.Ref[Map[string, string]],
+} implements tools.KernelPort
+
+// NewServedCells is the kernel door of the daemon whose tree is tree,
+// before any worker started; PumpWorkers serves its starts.
+func NewServedCells(tree DaemonTree) ServedCells {
+	ServedCells{sup: tree.Sup, asks: queue.New[servedCellAsk](64), gate: sync.NewRef(servedCellGate{draining: false, inflight: 0}), idle: queue.New[int](1)}
+}
+
+// ServedCellsQuiescing is why a cell asked for while the cells drain is
+// refused.
+func ServedCellsQuiescing() string { "the daemon is quiescing: handle-kernel-sup takes no new cell" }
+
+// PumpWorkers starts each worker an engine of c asks for as a Temporary
+// child of the daemon's handle-kernel-sup (StartSupervisedKernelWorker)
+// and answers whether it did, and answers each engine's calls on a task of
+// its own, until End; its end stops the call answerers.
+func PumpWorkers(c ServedCells) needs time.Scheduler {
+	let answerers = tasks.NewSet[queue.Closed](tasks.LogFailures)
+	for ask in c.asks.Values() {
+		match ask {
+		case servedCellStart as s:
+			let why = servedCellAttach(c.sup, s.worker)
+			s.answer.Push(why) catch {
+			case queue.Closed:
+			}
+		case servedCellCalls as k:
+			let one = k
+			tasks.Go(answerers) { host.ServeCalls(one.wire, one.calls) } catch {
+			case tasks.Closed:
+			}
+		}
+	}
+}
+
+// servedCellAttach starts w's life under sup's handle-kernel-sup and waits
+// until it runs, giving "" or why it was refused.
+func servedCellAttach(sup DaemonSupervisor, w ServedWorker) string needs time.Scheduler {
+	let begun = sync.NewLatch()
+	StartSupervisedKernelWorker(sup, "kernel-worker", func() task.Task[int, kernel.WorkerNotStarted] needs time.Scheduler { task.Go() { servedCellLife(w, begun) } }) catch {
+	case ServeError as e:
+		return DescribeServeError(e)
+	}
+	begun.Await()
+	""
+}
+
+// servedCellLife is a served worker's life as its supervised task runs it:
+// it opens begun as it starts, and when it ends, however it ends (its
+// supervisor stopped it), the worker's link is closed, so its engine sees
+// the worker gone.
+func servedCellLife(w ServedWorker, begun sync.Latch) int fails kernel.WorkerNotStarted {
+	scope.OnExit() { w.Link.Close() }
+	let _ = begun.Open()
+	let why = w.Live()
+	if why != "" {
+		return kernel.WorkerNotStarted{Reason: why}
+	}
+	0
+}
+
+// End ends c's starts: PumpWorkers returns, and a worker asked for later
+// is not started.
+func End(c ServedCells) { c.asks.End() }
+
+// Drain is the quiesce of c: no cell starts from now, the cells in flight
+// finish, and then every worker life under the daemon's handle-kernel-sup
+// is stopped.
+func Drain(c ServedCells) {
+	c.gate.Update(func(g servedCellGate) servedCellGate { servedCellGate{..g, draining: true} })
+	for c.gate.Get().inflight > 0 {
+		let _ = c.idle.Pop() catch {
+		case queue.Closed:
+			0
+		}
+	}
+	let hsup = kernelWorkerHandleSup(c.sup) catch {
+	case ServeError:
+		return
+	}
+	for id in actor.Children(hsup) {
+		actor.StopChild(hsup, id) catch {
+		case actor.Stopped:
+		}
+	}
+}
+
+// Undrain is a rollback's resume of c: cells start again, each engine
+// starting a fresh worker for its next cell.
+func Undrain(c ServedCells) {
+	c.gate.Update(func(g servedCellGate) servedCellGate { servedCellGate{..g, draining: false} })
+}
+
+// servedCellsEnter admits one cell, unless c drains.
+func servedCellsEnter(c ServedCells) bool {
+	let admitted = sync.NewRef(false)
+	c.gate.Update(func(g servedCellGate) servedCellGate {
+		if g.draining {
+			admitted.Set(false)
+			return g
+		}
+		admitted.Set(true)
+		servedCellGate{..g, inflight: g.inflight + 1}
+	})
+	admitted.Get()
+}
+
+// servedCellsLeave counts a cell out and wakes a drain once none runs.
+func servedCellsLeave(c ServedCells) {
+	c.gate.Update(func(g servedCellGate) servedCellGate { servedCellGate{..g, inflight: g.inflight - 1} })
+	if c.gate.Get().inflight == 0 {
+		c.idle.Offer(0) catch {
+		case queue.Full, queue.Closed:
+		}
+	}
+}
+
+// WorkersFor is the worker starter of one engine of c, whose workers make
+// gives.
+func WorkersFor(c ServedCells, make own func() ServedWorker) ServedWorkers {
+	ServedWorkers{cells: c, make: make}
+}
+
+// Start is a fresh worker whose life already runs as a child of the
+// daemon's handle-kernel-sup; one the pump refused, or asked for after End,
+// is not started.
+func Start(w ServedWorkers) kernel.WorkerLink fails kernel.WorkerNotStarted {
+	let one = w.make()
+	let why = w.cells.servedCellsAsk(one)
+	if why != "" {
+		one.Link.Close()
+		return kernel.WorkerNotStarted{Reason: why}
+	}
+	one.Link
+}
+
+// servedCellsAsk asks c's pump to start w and waits for its answer.
+func servedCellsAsk(c ServedCells, w ServedWorker) string {
+	let answer = queue.New[string](1)
+	c.asks.Push(servedCellStart{worker: w, answer: answer}) catch {
+	case queue.Closed:
+		return "the daemon is ending"
+	}
+	answer.Pop() catch {
+	case queue.Closed:
+		"the daemon is ending"
+	}
+}
+
+// NewServedKernelPort is the port of the threads a daemon serves through
+// c, each session's engine made by make on its first cell.
+func NewServedKernelPort(c ServedCells, make own func(session string) ServedEngine) ServedKernelPort {
+	ServedKernelPort{cells: c, make: make, engines: sync.NewRef(Map[string, ServedEngine]{}), sessions: sync.NewRef(Map[string, string]{})}
+}
+
+// Name is the engine every served session runs on.
+func Name(_ ServedKernelPort) string { "luau-worker" }
+
+// RunCell runs req's cell on its session's engine, unless the cells drain:
+// then it is refused by name (ServedCellsQuiescing).
+func RunCell(p ServedKernelPort, reg handles.Registry, req kernel.EvalRequest) (handles.Registry, kernel.EvalResult) fails kernel.KernelError {
+	if !p.cells.servedCellsEnter() {
+		return kernel.EngineFailure{Message: ServedCellsQuiescing()}
+	}
+	scope.OnExit() { p.cells.servedCellsLeave() }
+	let session = string(req.SessionID)
+	p.sessions.Update(func(m Map[string, string]) Map[string, string] { m.Put(req.CellID, session) })
+	try p.servedCellEngine(session).Port.RunCell(reg, req)
+}
+
+// SnapshotSession stores the session on its engine.
+func SnapshotSession(p ServedKernelPort, sessionID handle.SessionID) kernel.SnapshotBlob fails kernel.KernelError {
+	try p.servedCellEngine(string(sessionID)).Port.SnapshotSession(sessionID)
+}
+
+// RestoreSession restores the session on its engine.
+func RestoreSession(p ServedKernelPort, sessionID handle.SessionID, blob kernel.SnapshotBlob) kernel.RestoreResult fails kernel.KernelError {
+	try p.servedCellEngine(string(sessionID)).Port.RestoreSession(sessionID, blob)
+}
+
+// CutCell cuts a cell on the engine of the session it ran in.
+func CutCell(p ServedKernelPort, cellID string, reason kernel.CutReason) kernel.CutReport fails kernel.KernelError {
+	let session = try p.servedCellSessionOf(cellID)
+	try p.servedCellEngine(session).Port.CutCell(cellID, reason)
+}
+
+// KillCell kills a cell on the engine of the session it ran in.
+func KillCell(p ServedKernelPort, cellID string) fails kernel.KernelError {
+	let session = try p.servedCellSessionOf(cellID)
+	try p.servedCellEngine(session).Port.KillCell(cellID)
+}
+
+// servedCellSessionOf is the session cell ran in.
+func servedCellSessionOf(p ServedKernelPort, cellID string) string fails kernel.KernelError {
+	match p.sessions.Get().Get(cellID) {
+	case option.Some[string] as s:
+		s.Value
+	case option.None:
+		kernel.EngineFailure{Message: "no served cell " + cellID}
+	}
+}
+
+// servedCellEngine is session's engine, made on its first use.
+func servedCellEngine(p ServedKernelPort, session string) ServedEngine {
+	let made = sync.NewRef[option.Option[ServedEngine]](option.None)
+	let fresh = sync.NewRef(false)
+	p.engines.Update(func(m Map[string, ServedEngine]) Map[string, ServedEngine] {
+		match m.Get(session) {
+		case option.Some[ServedEngine] as e:
+			made.Set(option.Some[ServedEngine]{Value: e.Value})
+			fresh.Set(false)
+			m
+		case option.None:
+			let e = p.make(session)
+			made.Set(option.Some[ServedEngine]{Value: e})
+			fresh.Set(true)
+			m.Put(session, e)
+		}
+	})
+	let e = match made.Get() {
+	case option.Some[ServedEngine] as one:
+		one.Value
+	case option.None:
+		p.make(session)
+	}
+	if fresh.Get() {
+		p.cells.asks.Push(servedCellCalls{wire: e.Wire, calls: e.Calls}) catch {
+		case queue.Closed:
+		}
+	}
+	e
+}
+
+// Close lets every session's worker go and ends its calls.
+func Close(p ServedKernelPort) {
+	for _, e in p.engines.Get() {
+		e.Port.Engine.Close() catch {
+		case kernel.KernelError:
+		}
+		host.EndCalls(e.Wire)
+	}
+}
+
+// servedCellLawLife is one worker life the law made: the session whose
+// engine asked for it, whether its life ever ran, and whether it runs now.
+type servedCellLawLife { session string, ran sync.Ref[bool], alive sync.Ref[bool] }
+
+// servedCellLawEngine is the law's engine of session: a wired engine whose
+// workers are in-process scripted VMs, each life counted in lives and
+// running until its supervisor stops it, its calls answered by a scripted
+// call host.
+func servedCellLawEngine(c ServedCells, clk time.Manual, lives sync.Ref[[]servedCellLawLife], session string) ServedEngine {
+	let lawWire = host.NewWire()
+	let workers = c.WorkersFor(func() ServedWorker {
+		let life = servedCellLawLife{session: session, ran: sync.NewRef(false), alive: sync.NewRef(false)}
+		lives.Update(func(xs []servedCellLawLife) []servedCellLawLife { xs.Append(life) })
+		ServedWorker{Link: host.NewInProcess(worker.NewScripted()), Live: func() string { servedCellLawLive(life) }}
+	})
+	let engine = with context { time.Scheduler: clk } {
+		host.NewWiredEngine(workers, lawWire, func() int64 { time.Milliseconds(clk.Now()) })
+	}
+	ServedEngine{Port: tools.HostedKernelPort{Engine: engine}, Wire: lawWire, Calls: host.NewScriptedCalls()}
+}
+
+// servedCellLawLive runs until its task is stopped, alive meanwhile.
+func servedCellLawLive(life servedCellLawLife) string {
+	life.ran.Set(true)
+	life.alive.Set(true)
+	scope.OnExit() { life.alive.Set(false) }
+	let _ = queue.New[int](1).Pop() catch {
+	case queue.Closed:
+		0
+	}
+	""
+}
+
+// servedCellLawCell runs code as cell id of session through port and gives
+// its status word and value, or "refused: <why>".
+func servedCellLawCell(port ServedKernelPort, session string, id string, code string) string {
+	let req = kernel.EvalRequest{CellID: id, SessionID: handle.SessionID(session), ThreadID: handle.ThreadID(session), RootThreadID: handle.ThreadID(session), Owner: handle.OwnerID{ServerID: "srv-cell", Location: "law", Epoch: 1}, Role: subagent.RoleRoot, Code: code, ComputeMs: 0, WaitMs: 0, AskMs: 0, IsAutomation: false, ToolNames: []string{}, ActiveHandles: []handle.HandleID{}, MaxCallWaitSteps: 0, CallWaitSteps: 0}
+	let (_, res) = port.RunCell(handles.NewRegistry(), req) catch {
+	case kernel.KernelError as err:
+		match err {
+		case kernel.EngineFailure as f:
+			return "refused: \(f.Message)"
+		case kernel.KernelBoundExceeded, kernel.RootWaitForbidden, kernel.QuestionPolicyError, kernel.UnfinishedCellError, kernel.SlotWaitExpired, kernel.SnapshotTooLarge, kernel.HandleBridgeFailure, kernel.StoreFailure:
+			return "failed"
+		}
+	}
+	match res.Status {
+	case kernel.EvalCompleted:
+		"completed \(res.ValueJSON)"
+	case kernel.EvalUnfinished, kernel.EvalHanded, kernel.EvalCut, kernel.EvalKilled, kernel.EvalFailed:
+		"not completed: \(res.ErrorMessage)"
+	}
+}
+
+// servedCellLawCounts is, of lives, how many of session's ever ran and how
+// many of all run now.
+func servedCellLawCounts(lives []servedCellLawLife, session string) (int, int) {
+	let mut ran = 0
+	let mut alive = 0
+	for _, l in lives {
+		if l.session == session && l.ran.Get() {
+			ran = ran + 1
+		}
+		if l.alive.Get() {
+			alive = alive + 1
+		}
+	}
+	(ran, alive)
+}
+
+// servedCellLawChildren is how many children the daemon's handle-kernel-sup
+// has now (-1: none).
+func servedCellLawChildren(sup DaemonSupervisor) int {
+	match sup.Handles.HandleSupRef.Get() {
+	case option.Some[actor.DynamicSupervisor] as h:
+		actor.Count(h.Value)
+	case option.None:
+		-1
+	}
+}
+
+// servedCellLawRun serves ops through a served port over tree and gives ""
+// or what broke. A drawn op is a cell of thread a (0) or b (1): "get v"
+// then "set v <i>", a quiesce (2) or a rollback (3); commit drains the cells
+// at the end, as a cutover that commits does before the tree stops.
+func servedCellLawRun(tree DaemonTree, clk time.Manual, lives sync.Ref[[]servedCellLawLife], ops []int, commit bool) string needs time.Scheduler {
+	let c = NewServedCells(tree)
+	let pumping = task.Go() { c.PumpWorkers() }
+	let port = NewServedKernelPort(c, func(session string) ServedEngine { servedCellLawEngine(c, clk, lives, session) })
+	let threads = []string{"sess-a", "sess-b"}
+	let mut values = Map[string, string]{"sess-a": "", "sess-b": ""}
+	let mut starts = Map[string, int]{"sess-a": 0, "sess-b": 0}
+	let mut live = Map[string, bool]{"sess-a": false, "sess-b": false}
+	let mut draining = false
+	let mut broke = ""
+	for i, op in ops {
+		let k = ((op % 4) + 4) % 4
+		if k == 2 {
+			c.Drain()
+			draining = true
+			live = Map[string, bool]{"sess-a": false, "sess-b": false}
+			let (_, alive) = servedCellLawCounts(lives.Get(), "")
+			if alive != 0 || servedCellLawChildren(tree.Sup) != 0 {
+				broke = "op \(i): a worker lives after the drain (alive \(alive), children \(servedCellLawChildren(tree.Sup)))"
+				break
+			}
+			continue
+		}
+		if k == 3 {
+			c.Undrain()
+			draining = false
+			continue
+		}
+		let th = threads[k]
+		let got = servedCellLawCell(port, th, "c\(i)g", "get v")
+		if draining {
+			if got != "refused: the worker did not start: "+ServedCellsQuiescing() && got != "refused: "+ServedCellsQuiescing() {
+				broke = "op \(i): a cell asked for while quiesced gave \(got)"
+				break
+			}
+			continue
+		}
+		let last = values.Get(th).GetOr("")
+		let want = if last == "" { "not completed: missing global: v" } else { "completed \(last)" }
+		if got != want {
+			broke = "op \(i): \(th) read \(got), not its own \(want)"
+			break
+		}
+		let set = servedCellLawCell(port, th, "c\(i)s", "set v \(i)")
+		if !strings.HasPrefix(set, "completed") {
+			broke = "op \(i): \(th) set gave \(set)"
+			break
+		}
+		values = values.Put(th, "\(i)")
+		if !live.Get(th).GetOr(false) {
+			starts = starts.Put(th, starts.Get(th).GetOr(0)+1)
+			live = live.Put(th, true)
+		}
+		let (ran, alive) = servedCellLawCounts(lives.Get(), th)
+		let mut wantAlive = 0
+		for _, t in threads {
+			if live.Get(t).GetOr(false) {
+				wantAlive = wantAlive + 1
+			}
+		}
+		let children = servedCellLawChildren(tree.Sup)
+		if ran != starts.Get(th).GetOr(0) || alive != wantAlive || children != wantAlive {
+			broke = "op \(i): \(th) ran \(ran) workers (want \(starts.Get(th).GetOr(0))), \(alive) alive and \(children) children of handle-kernel-sup (want \(wantAlive))"
+			break
+		}
+	}
+	if broke == "" && commit && !draining {
+		c.Drain()
+	}
+	port.Close()
+	c.End()
+	pumping.Wait()
+	broke
+}
+
+// AServedCellRunsInAKernelWorkerUnderTheDaemonsTree: over drawn cells of
+// two served threads, quiesces and rollbacks, in a daemon's tree on
+// time.NewManual: every cell runs in a worker that is a child of the
+// daemon's handle-kernel-sup (the supervisor's children are exactly the
+// running workers, one per thread that ran a cell since the last drain),
+// each thread reads back its own last value and never the other's; a
+// quiesce stops every worker, and a cell asked for before the rollback is
+// refused by name (ServedCellsQuiescing); after a rollback a cell is
+// accepted again in a fresh worker, its session rebuilt from the log; and
+// once the tree stopped (after a commit's drain, or not) no worker lives.
+law AServedCellRunsInAKernelWorkerUnderTheDaemonsTree(ops []int, commit bool) {
+	servedCellLawServe(ops, commit) == ""
+}
+
+// servedCellLawServe runs servedCellLawRun in a booted daemon's tree and
+// gives "" or what broke, a worker alive after the tree stopped too.
+func servedCellLawServe(ops []int, commit bool) string {
+	let baseSec = int64(1700000000)
+	let store = memory.New()
+	let clk = time.NewManual(baseSec)
+	with context { time.Scheduler: clk, time.Clock: clk } {
+		let cfg = DefaultDaemonConfig("srv-cell", 1)
+		let boot = BootReconcileDaemon(store, cfg, baseSec*int64(1000), "cell-boot") catch {
+		case ServeError as e:
+			return "boot: \(DescribeServeError(e))"
+		}
+		let lives = sync.NewRef([]servedCellLawLife{})
+		let saw = sync.NewRef("the body did not run")
+		let serving = task.Go() {
+			WithDaemonTree(store, cfg, boot, func(_ string) {}, 0, func(_ int) {}, func(tree DaemonTree, _ int) int fails ServeError needs time.Scheduler | time.Clock {
+				saw.Set(servedCellLawRun(tree, clk, lives, ops, commit))
+				0
+			})
+		}
+		let _ = task.ExitOf(serving)
+		clk.Advance(0s)
+		let (_, alive) = servedCellLawCounts(lives.Get(), "")
+		if saw.Get() != "" {
+			return saw.Get()
+		}
+		if alive != 0 {
+			return "\(alive) workers live after the tree stopped"
+		}
+		""
+	}
+}

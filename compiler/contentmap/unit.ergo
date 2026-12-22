@@ -126,6 +126,39 @@ law MapperRunsANativePackagesBodyAsATestDoes(x uint64, k uint8) {
 	unitMapped(call) == "// "+want+"\n"
 }
 
+// UnitMapAssetCarriesExternRows: a file asset's mapper app/m.Map calls
+// rowx.Plain, an extern of std package rowx with no native whose
+// native.externs row names plainBody (a drawn function of n), and the
+// asset maps to the source naming plainBody's value of 21; the request
+// carrying the check's rows is what lets the walk admit the row-only
+// extern, and a request that drops them refuses the mapper.
+// Mutant: contentmap-file-asset-request-drops-rows.
+law UnitMapAssetCarriesExternRows(twice bool) {
+	let expr = if twice { "n * 2" } else { "n + n" }
+	let want = "42"
+	let rowx = if twice {
+		"extern go example.com/rowx.Plain func Plain(n int) int\n\nextern go example.com/rowx.Digit func Digit(n int) int\n\nfunc plainBody(n int) int { n + 1 }\n\nfunc digitBody(n int) int { " + expr + " }\n"
+	} else {
+		"extern go example.com/rowx.Plain func Plain(n int) int\n\nfunc plainBody(n int) int { " + expr + " }\n"
+	}
+	let chosen = if twice { "Digit(21)" } else { "Plain(21)" }
+	let mapSrc = "import content\nimport rowx\n\nfunc Map(input content.ContentInput) content.MappedErgo {\n\tcontent.MappedErgo{Source: \"func Size() int { \\(rowx." + chosen + ") }\\n\", Spans: content.SourceSpanMap{Entries: []content.SpanMapping{}}, Diags: []content.MapperDiag{}, Digest: []byte{}}\n}\n"
+	let m = testStd()
+	m.MkdirAll("/ws/m") catch { case fs.Denied | fs.Failed: assert false }
+	m.MkdirAll("/std/rowx") catch { case fs.Denied | fs.Failed: assert false }
+	m.WriteFile("/ws/ergo.mod", "module app\n") catch { case fs.NotFound | fs.Denied | fs.Failed: assert false }
+	m.WriteFile("/std/rowx/x.ergo", rowx) catch { case fs.NotFound | fs.Denied | fs.Failed: assert false }
+	m.WriteFile("/ws/m/m.ergo", mapSrc) catch { case fs.NotFound | fs.Denied | fs.Failed: assert false }
+	let imported = with context { fs.Files: m } { load.Imported([]string{"app/m", "content", "rowx"}, []string{}, load.ModuleOf("/ws"), "/std") }
+	let mut rows = Map[string, load.ExternBody]{}
+	rows["example.com/rowx.Plain"] = load.ExternBody{Package: "rowx", Function: "plainBody"}
+	if twice {
+		rows["example.com/rowx.Digit"] = load.ExternBody{Package: "rowx", Function: "digitBody"}
+	}
+	let mapped = Expanding.MapAsset(modcheck.Asset{..assetOf("x"), Rows: rows}, imported)
+	mapped.Ok && mapped.Source == "func Size() int { "+want+" }\n"
+}
+
 // unitWidthCall is the call, as Ergo text, of the integer-width function
 // k draws on bits of x (an Unsigned's argument the Signed of them), and
 // the value this program gives it.

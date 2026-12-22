@@ -118,14 +118,16 @@ func TestNames(k []syntax.Parsed) []Diag {
 	out
 }
 
-// LawClausesUnchecked is S108 at each clause of a law, top-level or a
-// member, that no unit checks and runs yet (grammar.md, Declarations 11),
-// at its word, in the order needs, over and pin (the Go checker's
-// refuseLawClauses, internal/stage0/check/tests.go). A pin is refused on a
-// member law only: the typer checks every pin (expr's pinsCheck) and the
-// evaluator runs a top-level law's, but a member law runs per provider on
-// a tier that does not run its pins yet (the text is the Go checker's, as
-// the agreement of the two checkers compares it).
+// LawClausesUnchecked is S108 at each clause of a member law that no unit
+// checks and runs yet (grammar.md, Declarations 11), at its word, in the
+// order needs, over and pin (the Go checker's refuseLawClauses,
+// internal/stage0/check/tests.go, which refuses a top-level law's needs
+// too). The typer checks a top-level law's pin and over clause (expr's
+// pinsCheck and oversCheck) and the evaluator runs them, and the rows
+// check a top-level law's needs clause (rows' clauseLawNeeds), but a
+// member law runs per provider on a tier that does not run its pins or
+// rows yet, and its needs is the parser's S001 before this (the text is
+// the Go checker's, as the agreement of the two checkers compares it).
 func LawClausesUnchecked(k []syntax.Parsed) []Diag {
 	let mut out = []Diag{}
 	for f, p in k {
@@ -147,10 +149,12 @@ func LawClausesUnchecked(k []syntax.Parsed) []Diag {
 			let x = syntax.LawDeclOf(p.Tree, d)
 			match dense.Unpack(x.Needs) {
 			case option.Some{Value: u}:
-				out = out.Append(Diag{File: f, Offset: syntax.NodePos(p, u), Length: 5, Code: CodeType, Message: "a law's needs clause is not checked yet"})
+				if !top[dense.Index(d)] {
+					out = out.Append(Diag{File: f, Offset: syntax.NodePos(p, u), Length: 5, Code: CodeType, Message: "a law's needs clause is not checked yet"})
+				}
 			case option.None:
 			}
-			if x.Over >= 0 {
+			if x.Over >= 0 && !top[dense.Index(d)] {
 				out = out.Append(Diag{File: f, Offset: syntax.TokPos(p, x.Over), Length: 4, Code: CodeType, Message: "an over clause is not checked yet"})
 			}
 			if x.Pin >= 0 && !top[dense.Index(d)] {
@@ -161,19 +165,17 @@ func LawClausesUnchecked(k []syntax.Parsed) []Diag {
 	out
 }
 
-// LawClausesAreRefusedUntilChecked: seed n's law carries an over clause,
-// a needs clause or (a member law) a pin clause: LawClausesUnchecked
-// reports S108 at the clause's word, once, and nothing for the same law
-// without it, nor for a top-level law's pin.
+// LawClausesAreRefusedUntilChecked: seed n's member law carries an over
+// or a pin clause: LawClausesUnchecked reports S108 at the clause's word,
+// once, and nothing for the same law without it, nor for a top-level
+// law's pin, over or needs clause.
 law LawClausesAreRefusedUntilChecked(n int) {
-	let pick = (n%3 + 3) % 3
-	let pinned = syntax.Parse("law L(x int) { x == x } pin {\n\t(1),\n}\n")
-	let (src, word, msg) = if pick == 2 {
+	let pick = (n%2 + 2) % 2
+	let pinned = syntax.Parse("law L(x int) { x == x } pin {\n\t(1),\n}\n\nlaw M(v int) over rows source \"RFC 1\" { v == v }\n\nlaw N() needs gen.Draws { true }\n")
+	let (src, word, msg) = if pick == 1 {
 		("type Ops {\n\tGo() int,\n\n\tlaw L(x int) { x == x } pin {\n\t\t(1),\n\t},\n}\n", "pin", "a pin clause is not checked yet")
-	} else if pick == 0 {
-		("law L(v int) over rows source \"RFC 1\" { v == v }\n", "over", "an over clause is not checked yet")
 	} else {
-		("law L() needs gen.Draws { true }\n", "needs", "a law's needs clause is not checked yet")
+		("type Ops {\n\tGo() int,\n\n\tlaw L(v int) over rows source \"RFC 1\" { v == v },\n}\n", "over", "an over clause is not checked yet")
 	}
 	let bare = syntax.Parse("law L(x int) { x == x }\n")
 	let p = syntax.Parse(src)

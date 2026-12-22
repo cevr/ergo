@@ -340,6 +340,7 @@ github.com/cevr/ergo/runtime/v1.TestDirectory.Name	fstest.EachCaseStartsEmpty	er
 github.com/cevr/ergo/runtime/v1.Timeline.Wait	time.SleepOfNoTimeReturns	ergo_timeline_wait
 github.com/cevr/ergo/runtime/v1.Timeline.Advance	time.AdvanceSumsItsSteps	ergo_timeline_advance
 github.com/cevr/ergo/runtime/v1.Timeline.Sleepers	time.SleepOfNoTimeReturns	ergo_timeline_sleepers
+github.com/cevr/ergo/runtime/v1.TimeAsleep	task.AsleepSeesBelow	ergo_timeline_asleep
 github.com/cevr/ergo/runtime/v1.FSMapText	fs.MapTextIsText	ergo_mapped_new
 github.com/cevr/ergo/runtime/v1.Mapped.Text	fs.MapTextIsText	ergo_mapped_text
 github.com/cevr/ergo/runtime/v1.Mapped.Size	fs.MapTextSizesItsText	ergo_mapped_size
@@ -575,7 +576,9 @@ github.com/cevr/ergo/runtime/v1.Op.Held	testing.HeldCallWaitsForRelease	ergo_scr
 github.com/cevr/ergo/runtime/v1.Op.Unread	testing.ScriptNamesTheHeldCall	ergo_script_unread
 github.com/cevr/ergo/runtime/v1.Op.WaitCall	testing.ScriptNamesTheHeldCall	ergo_script_wait_call
 github.com/cevr/ergo/runtime/v1.ScriptUnanswered	testing.ScriptNamesTheHeldCall	ergo_script_unanswered
-github.com/cevr/ergo/runtime/v1/exec.ExecWaitFor	exec.WaitForViaAgreesWithGoUnderVirtualClock	ergo_exec_running_wait
+github.com/cevr/ergo/runtime/v1/exec.ExecWaitFor	exec.WaitForBodyAgreesWithGo
+github.com/cevr/ergo/runtime/v1/exec.ExecHostRunningExited	exec.WaitForBodyAgreesWithGo	ergo_exec_running_exited
+github.com/cevr/ergo/runtime/v1/exec.ExecHostRunningWait	exec.WaitForBodyAgreesWithGo	ergo_exec_running_wait
 github.com/cevr/ergo/runtime/v1/exec.ExecOpenPTY	exec.PTYViaAgreesWithGo	ergo_exec_pty_open
 github.com/cevr/ergo/runtime/v1/exec.ExecHostPTYOpen	exec.OpenPTYAndResizePreservesBounds	ergo_exec_pty_open
 github.com/cevr/ergo/runtime/v1/exec.ExecHostPTYReattach	exec.DetachAndReattachPTYPreservesSession	ergo_exec_fd_dup
@@ -592,7 +595,7 @@ github.com/cevr/ergo/runtime/v1/exec.ExecHostPTYSpawn	exec.PTYStartAndSpawnViaAg
 github.com/cevr/ergo/runtime/v1/exec.ExecHostRunningDetach	exec.DetachAndReattachPTYPreservesSession	ergo_exec_detached_into_detached
 github.com/cevr/ergo/runtime/v1/exec.ExecHostMemCarrier	exec.MemoryInteractiveRunEchoesItsStdin	ergo_exec_detached_new
 github.com/cevr/ergo/runtime/v1/exec.ExecHostMemCarrierEmit	exec.MemoryInteractiveRunEchoesItsStdin	ergo_exec_alive
-github.com/cevr/ergo/runtime/v1/exec.ExecHostMemCarrierToken	exec.MemInteractiveDetachAgreesWithGo	ergo_exec_running_pid
+github.com/cevr/ergo/runtime/v1/exec.ExecHostMemCarrierToken	exec.MemInteractiveDetachAgreesWithGo	ergo_exec_detached_take_stdout
 github.com/cevr/ergo/runtime/v1/exec.ExecHostMemCarrierDetach	exec.MemInteractiveDetachAgreesWithGo	ergo_exec_detached_buffered_stdout
 github.com/cevr/ergo/runtime/v1/exec.ExecHostMemCarrierIsDetached	exec.MemInteractiveDetachAgreesWithGo	ergo_exec_detached_take_stdin
 github.com/cevr/ergo/runtime/v1/exec.ExecHostMemCarrierComplete	exec.MemInteractiveDetachAgreesWithGo	ergo_exec_detached_close

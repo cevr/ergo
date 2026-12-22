@@ -8,7 +8,7 @@
 //   - named: the same product written by hand as a named step;
 //   - fold: no machine, the hand fold of machines.Next in a loop.
 //
-// The hand Go twin is ../../testdata/control.
+// The hand Go twin is benchmarks/rivals/go/mexpr/control.
 //
 //	mexpr bench KIND N
 

@@ -1,0 +1,4 @@
+kernel-cell
+return 1 + 1
+:store
+return 2

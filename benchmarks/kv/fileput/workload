@@ -6,5 +6,5 @@
 unit put
 sizes 20000 120000
 args bench fileput {n}
-control benchmarks/kv/testdata/control
-floor benchmarks/kv/testdata/floor
+control benchmarks/rivals/go/kv/control
+floor benchmarks/rivals/go/kv/floor

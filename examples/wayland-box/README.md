@@ -28,7 +28,7 @@ A case past the refusal needs a compositor on a socket. `modules/wayland/fake`'s
 ## Run it
 
 ```sh
-CGO_ENABLED=0 go build -o bin/ergo ./cmd/ergo
+sh scripts/build-ergo.sh
 ./bin/ergo run examples/wayland-box/cmd/wayland-box
-go run ./scripts/examples wayland-box
+./bin/ergo test ./examples/wayland-box/cmd/wayland-box --cases examples/wayland-box/cases
 ```

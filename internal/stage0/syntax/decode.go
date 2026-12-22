@@ -421,8 +421,11 @@ func (d *rowDecoder) node(r uint32) Node {
 			l.Quant = d.text(q - 1)
 		}
 		if w == 16 {
-			// The Go route carries the clauses' positions only: its checker
-			// refuses each (S108), so no Go-built runner sees a clause.
+			// The clauses' words, the over clause's table and source, and
+			// the pin cases (the row's items), as LawDeclOf reads them.
+			l.Table = opt[*Ident](d, d.fixed(r, w, 12))
+			l.Source = opt[*BasicLit](d, d.fixed(r, w, 13))
+			l.Pins = list[*TupleExpr](d, r, 0, d.items(r, w))
 			if n := d.fixed(r, w, 10); n != 0 {
 				l.NeedsPos = d.pos(d.tok(n - 1))
 			}

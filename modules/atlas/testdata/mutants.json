@@ -7742,7 +7742,7 @@
       "to": "\tlet spec = actor.PermanentChild(name, func() actor.Target needs time.Scheduler { actor.FromTask(start) })\n",
       "rule": "A kernel worker task runs as a Temporary child of handle-kernel-sup: a crashed worker drops for host.Engine to restart on the next cell, and shutting down the daemon stops a still-running worker.",
       "killers": [
-        "modules/atlas/serve:law:KernelWorkerTaskStopsOnHandleSupShutdownAndDropsOnCrash"
+        "modules/atlas/serve:law:EachKernelWorkerLifeIsAChildOfHandleKernelSup"
       ]
     },
     {
@@ -8245,6 +8245,282 @@
       },
       "killers": [
         "modules/atlas/pool:law:StreamedStartIsMeteredOnce"
+      ]
+    },
+    {
+      "name": "atlas-lane-name-past-a-unit-name",
+      "origin": "wf10 NB2-GIVES-THE-GO-ROUTES-VERDICT-FOR-THE-LAWS-THAT-RUN-GIT-IN-THEIR-CASE-FOLDER r1",
+      "file": "modules/atlas/unitrun/workspace.ergo",
+      "decl": "laneName",
+      "from": "\tlet keep = workspaceUnitMax - 2\n",
+      "to": "\tlet keep = workspaceUnitMax\n",
+      "rule": "laneName's name is a unit name a workspace takes for every string: \"u-\" and the cleaned string, cut so the whole stays within ValidUnit's limit.",
+      "killers": [
+        "modules/atlas/unitrun:law:LaneNameIsAUnitNameAWorkspaceTakes"
+      ]
+    },
+    {
+      "name": "atlas-serve-kernel-worker-life-not-under-handle-kernel-sup",
+      "origin": "ATLAS-SERVE-RUNS-ITS-KERNEL-WORKERS-UNDER-HANDLE-KERNEL-SUP",
+      "file": "modules/atlas/serve/kernel_worker.ergo",
+      "from": "\tmatch sup.Handles.HandleSupRef.Get() {\n\tcase option.Some[actor.DynamicSupervisor] as d:\n\t\td.Value\n",
+      "to": "\tmatch sup.Handles.TurnSupRef.Get() {\n\tcase option.Some[actor.DynamicSupervisor] as d:\n\t\td.Value\n",
+      "rule": "Every kernel worker life the daemon starts is a child of handle-kernel-sup while it runs, never of another supervisor or a plain task (a worker's life starts on a plain task, not under handle-kernel-sup).",
+      "killers": [
+        "modules/atlas/serve:law:EachKernelWorkerLifeIsAChildOfHandleKernelSup"
+      ]
+    },
+    {
+      "name": "atlas-serve-daemon-stop-leaves-a-kernel-worker-running",
+      "origin": "ATLAS-SERVE-RUNS-ITS-KERNEL-WORKERS-UNDER-HANDLE-KERNEL-SUP",
+      "file": "modules/atlas/serve/supervisor.ergo",
+      "from": "\tactor.Shutdown(sup.Core) catch {\n\tcase supervise.GaveUp as g:\n\t\treturn SupervisionFailed{Reason: \"shutdown gave up: \\(g.Reason)\"}\n\t}\n",
+      "to": "\tactor.StopChild(sup.Core, sup.TurnSupID) catch {\n\tcase actor.Stopped:\n\t\treturn SupervisionFailed{Reason: \"shutdown stopped\"}\n\t}\n",
+      "rule": "A daemon stop stops every kernel worker life still running under handle-kernel-sup, and a start after it is refused (a daemon stop leaves a worker running).",
+      "killers": [
+        "modules/atlas/serve:law:EachKernelWorkerLifeIsAChildOfHandleKernelSup"
+      ]
+    },
+    {
+      "name": "atlas-serve-daemon-tree-not-stopped-when-serving-fails",
+      "origin": "ATLAS-SERVE-RUNS-AS-A-DAEMON-INCARNATION-UNDER-ITS-SUPERVISION-TREE",
+      "file": "modules/atlas/serve/daemon_tree.ergo",
+      "from": "\t\tif !stopped.Get() {\n\t\t\tstopped.Set(true)\n\t\t\tShutdownDaemonSupervisor(sup) catch {\n\t\t\tcase ServeError:\n\t\t\t}\n\t\t\treport(\"tree stopped\")\n\t\t}\n",
+      "to": "\t\tif !stopped.Get() {\n\t\t\tstopped.Set(true)\n\t\t\treport(\"tree stopped\")\n\t\t}\n",
+      "rule": "A serving daemon's tree is shut down however its serving body ends, by a failure or an interruption too, so no handle-kernel-sup outlives the daemon's serving (the tree is not stopped when serving ends by a failure).",
+      "killers": [
+        "modules/atlas/serve:law:AServingDaemonHoldsItsTreeFromBootToItsEnd"
+      ]
+    },
+    {
+      "name": "atlas-serve-daemon-tree-stopped-twice",
+      "origin": "ATLAS-SERVE-RUNS-AS-A-DAEMON-INCARNATION-UNDER-ITS-SUPERVISION-TREE",
+      "file": "modules/atlas/serve/daemon_tree.ergo",
+      "from": "\tstopped.Set(true)\n\ttry ShutdownDaemonSupervisor(sup)\n\treport(\"tree stopped\")\n",
+      "to": "\ttry ShutdownDaemonSupervisor(sup)\n\treport(\"tree stopped\")\n",
+      "rule": "A serving daemon's tree is shut down exactly once when its serving body returns: the exit guard does not stop it again (the tree is stopped twice).",
+      "killers": [
+        "modules/atlas/serve:law:AServingDaemonHoldsItsTreeFromBootToItsEnd"
+      ]
+    },
+    {
+      "name": "atlas-serve-daemon-tree-quiesce-leaves-the-hold-scheduler-sweeping",
+      "origin": "ATLAS-SERVE-RUNS-AS-A-DAEMON-INCARNATION-UNDER-ITS-SUPERVISION-TREE",
+      "file": "modules/atlas/serve/daemon_tree.ergo",
+      "from": "\tlet sched = try daemonTreeScheduler(t.Sup)\n\tlet _ = try sched.Ask(HoldPause) catch {\n\tcase actor.Stopped:\n\t\treturn SupervisionFailed{Reason: \"pool-hold-scheduler stopped during quiesce\"}\n\t}\n",
+      "to": "",
+      "rule": "A cutover's old side pauses its pool-hold scheduler before it sends its sockets, so between the successor's commit and the old side's end two daemons never sweep one store's holds (quiesce does not pause the old hold scheduler).",
+      "killers": [
+        "modules/atlas/serve:law:AServingDaemonHoldsItsTreeFromBootToItsEnd"
+      ]
+    },
+    {
+      "name": "atlas-serve-daemon-tree-rollback-leaves-the-hold-scheduler-paused",
+      "origin": "ATLAS-SERVE-RUNS-AS-A-DAEMON-INCARNATION-UNDER-ITS-SUPERVISION-TREE",
+      "file": "modules/atlas/serve/daemon_tree.ergo",
+      "from": "\tlet sched = try daemonTreeScheduler(t.Sup)\n\tlet _ = try sched.Ask(HoldResume{NowMs: nowMsFromClock()}) catch {\n\tcase actor.Stopped:\n\t\treturn SupervisionFailed{Reason: \"pool-hold-scheduler stopped during resume\"}\n\t}\n",
+      "to": "",
+      "rule": "A cutover that rolls back before its commit resumes the old side's pool-hold scheduler, which sweeps the holds that came due while it was paused (a rollback does not resume it).",
+      "killers": [
+        "modules/atlas/serve:law:AServingDaemonHoldsItsTreeFromBootToItsEnd"
+      ]
+    },
+    {
+      "name": "atlas-serve-served-cell-runs-in-the-daemons-own-process",
+      "origin": "ATLAS-A-SERVED-CELL-RUNS-IN-A-KERNEL-WORKER-UNDER-THE-DAEMONS-TREE",
+      "file": "modules/atlas/serve/served_cell.ergo",
+      "from": "\tlet why = w.cells.servedCellsAsk(one)\n",
+      "to": "\tlet why = \"\"\n",
+      "rule": "A served cell runs in a kernel worker whose life is a child of the daemon's handle-kernel-sup, never on a link no supervised worker life serves (a served cell runs in the daemon's own process).",
+      "killers": [
+        "modules/atlas/serve:law:AServedCellRunsInAKernelWorkerUnderTheDaemonsTree"
+      ]
+    },
+    {
+      "name": "atlas-serve-served-cell-worker-started-outside-handle-kernel-sup",
+      "origin": "ATLAS-A-SERVED-CELL-RUNS-IN-A-KERNEL-WORKER-UNDER-THE-DAEMONS-TREE",
+      "file": "modules/atlas/serve/served_cell.ergo",
+      "from": "\tStartSupervisedKernelWorker(sup, \"kernel-worker\", func() task.Task[int, kernel.WorkerNotStarted] needs time.Scheduler { task.Go() { servedCellLife(w, begun) } }) catch {\n",
+      "to": "\tStartKernelWorkerUnder(with context { time.Clock: time.NewManual(0) } { NewKernelWorkerSup() }, \"kernel-worker\", func() task.Task[int, kernel.WorkerNotStarted] needs time.Scheduler { task.Go() { servedCellLife(w, begun) } }) catch {\n",
+      "rule": "The worker of a served cell is started through StartSupervisedKernelWorker under the daemon's own handle-kernel-sup (the worker of a served cell is started outside handle-kernel-sup).",
+      "killers": [
+        "modules/atlas/serve:law:AServedCellRunsInAKernelWorkerUnderTheDaemonsTree"
+      ]
+    },
+    {
+      "name": "atlas-serve-served-cell-started-in-the-quiesced-window",
+      "origin": "ATLAS-A-SERVED-CELL-RUNS-IN-A-KERNEL-WORKER-UNDER-THE-DAEMONS-TREE",
+      "file": "modules/atlas/serve/served_cell.ergo",
+      "from": "\t\tif g.draining {\n\t\t\tadmitted.Set(false)\n",
+      "to": "\t\tif false {\n\t\t\tadmitted.Set(false)\n",
+      "rule": "A cell asked for between a cutover's quiesce and its rollback is refused by name, ServedCellsQuiescing (a cell asked for during the quiesced window is started).",
+      "killers": [
+        "modules/atlas/serve:law:AServedCellRunsInAKernelWorkerUnderTheDaemonsTree"
+      ]
+    },
+    {
+      "name": "atlas-serve-served-cell-cut-by-the-drain-is-resumed",
+      "origin": "ATLAS-A-SERVED-CELL-RUNS-IN-A-KERNEL-WORKER-UNDER-THE-DAEMONS-TREE",
+      "file": "modules/atlas/serve/served_cell.ergo",
+      "from": "\tfor id in actor.Children(hsup) {\n",
+      "to": "\tfor id in []actor.ChildID{} {\n",
+      "rule": "A drain stops every worker life under handle-kernel-sup, so after a rollback a cell runs in a fresh worker whose session the engine rebuilds from its log (a cell cut by the drain is resumed, not restarted from its log).",
+      "killers": [
+        "modules/atlas/serve:law:AServedCellRunsInAKernelWorkerUnderTheDaemonsTree"
+      ]
+    },
+    {
+      "name": "atlas-unitrun-scripted-reply-quotes-another-calls-result",
+      "origin": "ATLAS-A-SERVED-CELL-RUNS-FROM-A-SCRIPTED-TURN-IN-A-DRILL-CASE",
+      "file": "modules/atlas/unitrun/run.ergo",
+      "from": "\t\tlet id = after.Slice(0, end)\n",
+      "to": "\t\tlet id = if after.Slice(0, end) == \"k1\" { \"k0\" } else { after.Slice(0, end) }\n",
+      "rule": "A quote in a scripted reply gives the result of the call it names, never another call's.",
+      "killers": [
+        "modules/atlas/unitrun:law:AScriptedReplyQuotesItsOwnCallsResults"
+      ]
+    },
+    {
+      "name": "atlas-unitrun-scripted-reply-quotes-an-unknown-call-as-empty",
+      "origin": "ATLAS-A-SERVED-CELL-RUNS-FROM-A-SCRIPTED-TURN-IN-A-DRILL-CASE",
+      "file": "modules/atlas/unitrun/run.ergo",
+      "from": "\t\t\treturn UnitFailed{Reason: \"a scripted reply quotes the result of the call \\(id), which has none in this turn\"}\n",
+      "to": "\t\t\tout = out + rest.Slice(0, at)\n",
+      "rule": "A scripted reply that quotes a call with no result in its turn fails the turn by the call's name, never says nothing in its place.",
+      "killers": [
+        "modules/atlas/unitrun:law:AScriptedReplyQuotesItsOwnCallsResults"
+      ]
+    },
+    {
+      "name": "atlas-openai-chat-omits-reasoning",
+      "origin": "ATLAS-A-TRANSCRIPT-KEEPS-A-REPLYS-REASONING",
+      "file": "modules/atlas/providers/direct/wire_openai.ergo",
+      "decl": "openAIMessagesJSON",
+      "from": "}.Concat(wireOpenAIReasoningMembers(a.Reasoning))",
+      "to": "}.Concat(wireOpenAIReasoningMembers(llm.NoReasoning))",
+      "rule": "The OpenAI chat wire sends an assistant message's reasoning back under the member it came under (DeepSeek thinking mode with tools).",
+      "killers": [
+        "modules/atlas/providers/direct:law:AReplysReasoningReachesTheNextRequestOnTheOpenAIChatWire"
+      ]
+    },
+    {
+      "name": "atlas-openai-chat-sends-reasoning-for-none",
+      "origin": "ATLAS-A-TRANSCRIPT-KEEPS-A-REPLYS-REASONING",
+      "file": "modules/atlas/providers/direct/wire_openai.ergo",
+      "decl": "wireOpenAIReasoningMembers",
+      "from": "\tlet mut out = []json.Member{}\n\tfor i, key in keys {",
+      "to": "\tlet mut out = []json.Member{json.Member{Key: wireOpenAIDefaultReasoningMember, Value: JSONString(\"\")}}\n\tfor i, key in keys {",
+      "rule": "An assistant message with no reasoning sends no reasoning member.",
+      "killers": [
+        "modules/atlas/providers/direct:law:AReplysReasoningReachesTheNextRequestOnTheOpenAIChatWire"
+      ]
+    },
+    {
+      "name": "atlas-anthropic-drops-signature",
+      "origin": "ATLAS-A-TRANSCRIPT-KEEPS-A-REPLYS-REASONING",
+      "file": "modules/atlas/providers/direct/wire_anthropic.ergo",
+      "decl": "wireAnthropicReplyBlocks",
+      "from": "json.Member{Key: \"signature\", Value: JSONString(p.Opaque)},",
+      "to": "json.Member{Key: \"signature\", Value: JSONString(\"\")},",
+      "rule": "Each thinking block goes back unmodified with its signature (Anthropic, Send thinking blocks back).",
+      "killers": [
+        "modules/atlas/providers/direct:law:AReplysReasoningReachesTheNextRequestOnTheAnthropicWire"
+      ]
+    },
+    {
+      "name": "atlas-anthropic-thinking-after-tool-use",
+      "origin": "ATLAS-A-TRANSCRIPT-KEEPS-A-REPLYS-REASONING",
+      "file": "modules/atlas/providers/direct/wire_anthropic.ergo",
+      "decl": "appendAnthropicMessageBlocks",
+      "from": "\t\tlet mut out = wireAnthropicReplyBlocks(a.Text, a.Reasoning)\n\t\tfor c in a.Calls {\n\t\t\tout = out.Append(JSONObject([]json.Member{\n\t\t\t\tjson.Member{Key: \"type\", Value: JSONString(\"tool_use\")},\n\t\t\t\tjson.Member{Key: \"id\", Value: JSONString(c.Id)},\n\t\t\t\tjson.Member{Key: \"name\", Value: JSONString(c.Name)},\n\t\t\t\tjson.Member{Key: \"input\", Value: decodeArgsObjectOrEmpty(c.Arguments)},\n\t\t\t}))\n\t\t}\n\t\t(\"assistant\", out)",
+      "to": "\t\tlet mut out = []json.Value{}\n\t\tfor c in a.Calls {\n\t\t\tout = out.Append(JSONObject([]json.Member{\n\t\t\t\tjson.Member{Key: \"type\", Value: JSONString(\"tool_use\")},\n\t\t\t\tjson.Member{Key: \"id\", Value: JSONString(c.Id)},\n\t\t\t\tjson.Member{Key: \"name\", Value: JSONString(c.Name)},\n\t\t\t\tjson.Member{Key: \"input\", Value: decodeArgsObjectOrEmpty(c.Arguments)},\n\t\t\t}))\n\t\t}\n\t\t(\"assistant\", out.Concat(wireAnthropicReplyBlocks(a.Text, a.Reasoning)))",
+      "rule": "A reply's thinking blocks and text come before its tool_use blocks.",
+      "killers": [
+        "modules/atlas/providers/direct:law:AReplysReasoningReachesTheNextRequestOnTheAnthropicWire"
+      ]
+    },
+    {
+      "name": "atlas-anthropic-moves-a-block-before-the-text",
+      "origin": "ATLAS-A-TRANSCRIPT-KEEPS-A-REPLYS-REASONING",
+      "file": "modules/atlas/providers/direct/wire_anthropic.ergo",
+      "decl": "wireAnthropicReplyBlocks",
+      "from": "if p.TextBefore > at && p.TextBefore <= text.Len() {",
+      "to": "if false && p.TextBefore > at && p.TextBefore <= text.Len() {",
+      "rule": "A thinking block goes back where it stood in the reply's text (reordering is a 400).",
+      "killers": [
+        "modules/atlas/providers/direct:law:AReplysReasoningReachesTheNextRequestOnTheAnthropicWire"
+      ]
+    },
+    {
+      "name": "atlas-anthropic-keeps-the-starts-signature",
+      "origin": "ATLAS-A-TRANSCRIPT-KEEPS-A-REPLYS-REASONING",
+      "file": "modules/atlas/providers/direct/wire_anthropic.ergo",
+      "decl": "onAnthContentBlockDelta",
+      "from": "Seal: if st.Blocks[slotIdx.Value].SealStreamed {",
+      "to": "Seal: if true || st.Blocks[slotIdx.Value].SealStreamed {",
+      "rule": "The first streamed signature replaces the one the block's start gave.",
+      "killers": [
+        "modules/atlas/providers/direct:law:AReplysReasoningReachesTheNextRequestOnTheAnthropicWire"
+      ]
+    },
+    {
+      "name": "atlas-loop-message-drops-reasoning",
+      "origin": "ATLAS-A-TRANSCRIPT-KEEPS-A-REPLYS-REASONING",
+      "file": "modules/atlas/direct/loop.ergo",
+      "decl": "RunDirectLoop",
+      "from": "let nextMsgs = st.Messages.Append(so.Turn.Transcribe())",
+      "to": "let nextMsgs = st.Messages.Append(llm.Assistant{Text: so.Turn.Text, Calls: so.Turn.Calls, Reasoning: llm.NoReasoning})",
+      "rule": "The request after a tool turn carries that turn's reasoning (the loop adds a reply by llm.Transcribe).",
+      "killers": [
+        "modules/atlas/direct:law:ALoopsNextRequestCarriesTheReplysReasoning"
+      ]
+    },
+    {
+      "name": "atlas-compaction-budget-ignores-reasoning",
+      "origin": "ATLAS-A-TRANSCRIPT-KEEPS-A-REPLYS-REASONING",
+      "file": "modules/atlas/direct/compact.ergo",
+      "decl": "messageCharLen",
+      "from": "n = n + p.Text.Len() + p.Opaque.Len()",
+      "to": "n = n + p.Opaque.Len()",
+      "rule": "A transcript's length for compaction counts the reasoning the wire sends back.",
+      "killers": [
+        "modules/atlas/direct:law:ReasoningCountsTowardTheCompactionBudget"
+      ]
+    },
+    {
+      "name": "atlas-a-cut-keeps-a-signed-part",
+      "origin": "ATLAS-A-TRANSCRIPT-KEEPS-A-REPLYS-REASONING",
+      "file": "modules/atlas/direct/compact.ergo",
+      "decl": "compactAfterACut",
+      "from": "if p.Kind == llm.Plain {",
+      "to": "if p.Kind != llm.Redacted {",
+      "rule": "A reply kept after a cut holds no Signed or Redacted reasoning (each is bound to the messages before it).",
+      "killers": [
+        "modules/atlas/direct:law:AKeptTurnKeepsOnlyTheReasoningACutLeavesValid"
+      ]
+    },
+    {
+      "name": "atlas-a-cut-strips-a-plain-part",
+      "origin": "ATLAS-A-TRANSCRIPT-KEEPS-A-REPLYS-REASONING",
+      "file": "modules/atlas/direct/compact.ergo",
+      "decl": "compactAfterACut",
+      "from": "kept = kept.Append(p)",
+      "to": "kept = kept.Append(llm.ReasoningPart{..p, Text: \"\"})",
+      "rule": "A reply kept after a cut keeps its Plain reasoning.",
+      "killers": [
+        "modules/atlas/direct:law:AKeptTurnKeepsOnlyTheReasoningACutLeavesValid"
+      ]
+    },
+    {
+      "name": "atlas-no-cut-strips-a-signed-part",
+      "origin": "ATLAS-A-TRANSCRIPT-KEEPS-A-REPLYS-REASONING",
+      "file": "modules/atlas/direct/compact.ergo",
+      "decl": "CompactTranscript",
+      "from": "\tif maxChars <= 0 || total <= maxChars {\n\t\treturn CompactionResult{Messages: ms,",
+      "to": "\tif maxChars <= 0 || total <= maxChars {\n\t\tlet mut all = []llm.Message{}\n\t\tfor m in ms {\n\t\t\tall = all.Append(compactAfterACut(m))\n\t\t}\n\t\treturn CompactionResult{Messages: all,",
+      "rule": "With no cut the transcript is the one given, part for part.",
+      "killers": [
+        "modules/atlas/direct:law:AKeptTurnKeepsOnlyTheReasoningACutLeavesValid"
       ]
     },
     {

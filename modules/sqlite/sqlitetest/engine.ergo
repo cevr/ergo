@@ -1,0 +1,74 @@
+import filepath
+import sql
+import github.com/cevr/ergo/modules/sqlite/sqlite
+import github.com/cevr/ergo/modules/sqlite/sqlitelaw
+
+// engineMemory is the Go provider's case of sqlitelaw.Statements: a law
+// holds no go.Foreign, and the test harness builds the provider with it.
+type engineMemory {} implements sqlitelaw.Statements[engineDB]
+
+// engineFiles is the Go provider's case of sqlitelaw.Files; its folders
+// come from sqlite.TempDir.
+type engineFiles {} implements sqlitelaw.Files[engineDB]
+
+// engineDB is a database a case opened, and the view of it the case's
+// statements run on.
+type engineDB { db sqlite.DB, view sql.DB }
+
+func NewMemory(_ engineMemory) engineDB fails sql.Unique | sql.Serialization | sql.Deadlock | sql.Timeout | sql.Closed | sql.Other needs go.Foreign {
+	let db = try sqlite.OpenMemory()
+	engineDB{db: db, view: db}
+}
+
+func View(_ engineMemory, d engineDB) sql.DB { d.view }
+
+func Shutdown(_ engineMemory, d engineDB) fails sql.Closed | sql.Other needs go.Foreign { try d.db.Close() }
+
+func NewPath(_ engineFiles) string fails sql.Other needs go.Foreign {
+	let dir = try sqlite.TempDir("ergo-sqlitelaw-*")
+	dir + "/law.db"
+}
+
+func OpenPath(_ engineFiles, path string, s sqlitelaw.Settings) engineDB fails sql.Unique | sql.Serialization | sql.Deadlock | sql.Timeout | sql.Closed | sql.Other needs go.Foreign {
+	let db = try sqlite.OpenWith(path, sqlite.Options{BusyTimeoutMs: s.BusyTimeoutMs, WAL: s.WAL, ForeignKeys: true, Synchronous: "NORMAL"})
+	engineDB{db: db, view: if s.ReadOnly { sqlite.ReadOnly(db) } else { db }}
+}
+
+func View(_ engineFiles, d engineDB) sql.DB { d.view }
+
+func Shutdown(_ engineFiles, d engineDB) fails sql.Closed | sql.Other needs go.Foreign { try d.db.Close() }
+
+func DropPath(_ engineFiles, path string) needs go.Foreign { sqlite.RemoveTempDir(filepath.Dir(path)) }
+
+// engineConcurrent is the Go provider's case of sqlitelaw.Concurrent.
+type engineConcurrent {} implements sqlitelaw.Concurrent[engineStore]
+
+// engineStore is a database a case of engineConcurrent opened, the views
+// of it the case's statements and reads run on, and its folder, or "" for a memory database.
+type engineStore { db sqlite.DB, view sql.DB, reads sql.DB, dir string }
+
+func NewStore(_ engineConcurrent, file bool) engineStore fails sql.Unique | sql.Serialization | sql.Deadlock | sql.Timeout | sql.Closed | sql.Other needs go.Foreign {
+	if !file {
+		let db = try sqlite.OpenMemory()
+		return engineStore{db: db, view: db, reads: sqlite.ReadOnly(db), dir: ""}
+	}
+	let dir = try sqlite.TempDir("ergo-sqlitelaw-*")
+	let db = sqlite.Open(dir + "/law.db") catch {
+	case e:
+		sqlite.RemoveTempDir(dir)
+		return e
+	}
+	engineStore{db: db, view: db, reads: sqlite.ReadOnly(db), dir: dir}
+}
+
+func View(_ engineConcurrent, d engineStore) sql.DB { d.view }
+
+func ReadView(_ engineConcurrent, d engineStore) sql.DB { d.reads }
+
+func Shutdown(_ engineConcurrent, d engineStore) fails sql.Closed | sql.Other needs go.Foreign { try d.db.Close() }
+
+func DropStore(_ engineConcurrent, d engineStore) needs go.Foreign {
+	if d.dir != "" {
+		sqlite.RemoveTempDir(d.dir)
+	}
+}

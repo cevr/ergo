@@ -355,6 +355,7 @@ github.com/cevr/ergo/runtime/v1.TestDirectory.Name	c	ergo_testdir_name	h	string
 github.com/cevr/ergo/runtime/v1.Timeline.Wait	c	ergo_timeline_wait	h,int64	
 github.com/cevr/ergo/runtime/v1.Timeline.Advance	c	ergo_timeline_advance	h,int64	
 github.com/cevr/ergo/runtime/v1.Timeline.Sleepers	c	ergo_timeline_sleepers	h	int
+github.com/cevr/ergo/runtime/v1.TimeAsleep	c	ergo_timeline_asleep	h,h	bool
 github.com/cevr/ergo/runtime/v1.Deadline.Arm	c	ergo_deadline_arm	h,int64	
 github.com/cevr/ergo/runtime/v1.Deadline.Armed	c	ergo_deadline_armed	h	bool
 github.com/cevr/ergo/runtime/v1.Deadline.Stop	c	ergo_deadline_stop	h	
@@ -612,7 +613,9 @@ github.com/cevr/ergo/runtime/v1.Op.Held	c	ergo_script_held	h	[]A
 github.com/cevr/ergo/runtime/v1.Op.Unread	c	ergo_script_unread	h	[]A
 github.com/cevr/ergo/runtime/v1.Op.WaitCall	c	ergo_script_wait_call	h	
 github.com/cevr/ergo/runtime/v1.ScriptUnanswered	c	ergo_script_unanswered		string
-github.com/cevr/ergo/runtime/v1/exec.ExecWaitFor	c	ergo_exec_running_wait	h,int64	int
+github.com/cevr/ergo/runtime/v1/exec.ExecWaitFor	exec	waitForBody
+github.com/cevr/ergo/runtime/v1/exec.ExecHostRunningExited	c	ergo_exec_running_exited	h	bool
+github.com/cevr/ergo/runtime/v1/exec.ExecHostRunningWait	c	ergo_exec_running_wait	h	int
 github.com/cevr/ergo/runtime/v1/exec.ExecOpenPTY	c	ergo_exec_pty_open		status:ok/Failed/Unsupported
 github.com/cevr/ergo/runtime/v1/exec.ExecHostPTYOpen	c	ergo_exec_pty_open		int,int,string,int
 github.com/cevr/ergo/runtime/v1/exec.ExecHostPTYReattach	c	ergo_exec_fd_dup	int	int,int
@@ -629,7 +632,7 @@ github.com/cevr/ergo/runtime/v1/exec.ExecHostPTYSpawn	c	ergo_exec_pty_spawn	int,
 github.com/cevr/ergo/runtime/v1/exec.ExecHostRunningDetach	c	ergo_exec_detached_into_detached	h	int,int64,string,string,string,int,int,int
 github.com/cevr/ergo/runtime/v1/exec.ExecHostMemCarrier	c	ergo_exec_detached_new	int,int,int64,string,bool,bool	h,int
 github.com/cevr/ergo/runtime/v1/exec.ExecHostMemCarrierEmit	c	ergo_exec_alive	int,int,int64,string	bool
-github.com/cevr/ergo/runtime/v1/exec.ExecHostMemCarrierToken	c	ergo_exec_running_pid	h	int
+github.com/cevr/ergo/runtime/v1/exec.ExecHostMemCarrierToken	c	ergo_exec_detached_take_stdout	h	int
 github.com/cevr/ergo/runtime/v1/exec.ExecHostMemCarrierDetach	c	ergo_exec_detached_buffered_stdout	h	string
 github.com/cevr/ergo/runtime/v1/exec.ExecHostMemCarrierIsDetached	c	ergo_exec_detached_take_stdin	h	bool
 github.com/cevr/ergo/runtime/v1/exec.ExecHostMemCarrierComplete	c	ergo_exec_detached_close	int,int,int64,int,int	

@@ -1,0 +1,309 @@
+import embed
+import option
+import strings
+
+// The darwin arms of units that Freestanding() names (DarwinArms()): no
+// unit list holds their bytes, so the guard embeds them, and an arm that
+// stopWaitsArmText does not know fails it.
+let stopWaitsSysFsDarwinC = embed.File[string]("ergo_sys_fs_darwin.c")
+let stopWaitsOsDarwinC = embed.File[string]("ergo_os_darwin.c")
+let stopWaitsExecDarwinC = embed.File[string]("ergo_exec_darwin.c")
+let stopWaitsExecPipeDarwinC = embed.File[string]("ergo_exec_pipe_darwin.c")
+let stopWaitsExecDetachDarwinC = embed.File[string]("ergo_exec_detach_darwin.c")
+let stopWaitsNetDarwinC = embed.File[string]("ergo_net_darwin.c")
+
+// stopWaitsRows is every call that can switch a fiber out, outside the
+// scheduler: file, function, primitive, how many calls, then its mark.
+//   checked: a stop unwinds the fiber at that wait (ergo_unwind_stop)
+//   masked: the wait is not interruptible, with the reason
+//   left: a stop comes back to the program there, with the unit that has it
+// A file with no row switches no fiber out: ergo_exec_pipe.c,
+// ergo_exec_detach.c and their darwin arms call the kernel on the thread.
+let stopWaitsRows = `
+sched.h ergo_step ergo_steps_slow 1 masked: a reduction's yield is no wait; the next wait takes the stop
+ergo_std.c ergo_std_sleep ergo_sleep 1 checked: unwinds when the stop cancelled the sleep
+ergo_queue.c q_wait ergo_park 1 checked: Push and Pop unwind once the waiter is off the list (q_stopped)
+ergo_queue.c q_pop_wait_or ergo_park 1 checked: answers 3, and ergo_deadline_pop unwinds once its waiter left the heap
+ergo_timeline.c ergo_timeline_wait ergo_park 1 checked: unwinds once the waiter left the heap (timeline_stopped)
+ergo_timeline.c ergo_timeline_advance ergo_yield 2 left: no unit yet, a stopped caller of Advance runs on after it
+ergo_os.c in_read_once ergo_io_read 1 left: no unit yet, a stopped read of standard input runs on after it
+ergo_exec.c run_park_exit ergo_sleep 1 checked: a stopped Wait unwinds before its next look
+ergo_script.c ergo_script_call ergo_park 1 left: no unit yet, a held Script call does not look at its caller's stop
+ergo_script.c ergo_script_wait_call ergo_park 1 left: no unit yet, WaitCall does not look at its caller's stop
+ergo_net.c ergo_net_accept ergo_io_accept 1 left: no unit yet, a stopped Accept gives the program a failure
+ergo_net.c ergo_net_connect ergo_io_connect 1 left: no unit yet, a stopped Dial gives the program a failure
+ergo_net.c ergo_net_read ergo_io_read 1 left: no unit yet, a stopped Read gives the program a failure
+ergo_net.c ergo_net_write ergo_io_sendmsg 1 left: no unit yet, a stopped Write gives the program a failure
+ergo_net.c ergo_net_close ergo_io_close 1 masked: a release runs to its end
+ergo_net.c ergo_net_send_fds ergo_io_sendmsg 1 left: no unit yet, a stopped send of descriptors gives the program a failure
+ergo_net.c ergo_net_recv_fds ergo_io_recvmsg 1 left: no unit yet, a stopped receive of descriptors gives the program a failure
+ergo_task_fiber.c ergo_task_drain ergo_park 2 masked: the end of the program, after Main's code
+ergo_task_fiber.c task_sched_run ergo_sched_run 1 masked: starts the scheduler, so no fiber waits
+ergo_task_fiber.c ergo_set_join ergo_park 1 checked: ergo_set_wait unwinds after the members' defects; Set.Stop is not interruptible
+ergo_task_fiber.c ergo_task_join ergo_join_wait 1 checked: ergo_task_exit and ergo_task_exit_contained unwind after the task's defect; ergo_task_stop_join is not interruptible
+ergo_task_fiber.c transform_wait ergo_park 1 checked: ergo_tasks_transform_spawn unwinds once its calls ended
+actor.c waiter_park ergo_park 1 left: no unit yet, Ask, State and Wait of an actor do not look at their caller's stop
+actor.c waiter_park_stoppable ergo_park 1 left: no unit yet, a stopped Send gives the program Stopped
+actor.c stop_kids ergo_yield 1 masked: the actor's own fiber, at its end
+actor.c stop_feeds ergo_join 1 masked: the actor's own fiber, which waits for the sources it stopped
+actor.c finish ergo_yield 1 masked: the actor's own fiber, at its end
+actor.c crash ergo_yield 1 masked: the actor's own fiber, between two runs of its program
+actor.c crash ergo_sleep 1 masked: the actor's own fiber, between two runs of its program
+actor.c run_actor ergo_yield 3 masked: the actor's own fiber, between two signals
+scope.c await_done ergo_park 1 masked: scope.c answers ERGO_RAISED, and no program nb2 builds links it
+scope.c reap ergo_join 1 masked: a scope's release, and no program nb2 builds links it
+scope.c group_next ergo_park 1 masked: scope.c answers ERGO_RAISED, and no program nb2 builds links it
+ergo_os_darwin.c in_read_once ergo_io_read 1 left: no unit yet, as ergo_os.c's; the Mac runs it
+ergo_exec_darwin.c run_park_exit ergo_sleep 1 checked: as ergo_exec.c's; the Mac runs it
+ergo_net_darwin.c ergo_net_accept ergo_io_accept 1 left: no unit yet, as ergo_net.c's; the Mac runs it
+ergo_net_darwin.c ergo_net_connect ergo_io_connect 1 left: no unit yet, as ergo_net.c's; the Mac runs it
+ergo_net_darwin.c ergo_net_read ergo_io_read 1 left: no unit yet, as ergo_net.c's; the Mac runs it
+ergo_net_darwin.c send_msg ergo_io_sendmsg 1 left: no unit yet, as ergo_net.c's; the Mac runs it
+ergo_net_darwin.c ergo_net_close ergo_io_close 1 masked: a release runs to its end
+ergo_net_darwin.c ergo_net_recv_fds ergo_io_recvmsg 1 left: no unit yet, as ergo_net.c's; the Mac runs it
+`
+
+// stopWaitsCall is one function of a C file that calls name.
+type stopWaitsCall { File string, Func string, Name string }
+
+// stopWaitsArmText is the text of a darwin arm, "" for one it does not know.
+func stopWaitsArmText(name string) string {
+	match name {
+	case "ergo_sys_fs_darwin.c":
+		stopWaitsSysFsDarwinC
+	case "ergo_os_darwin.c":
+		stopWaitsOsDarwinC
+	case "ergo_exec_darwin.c":
+		stopWaitsExecDarwinC
+	case "ergo_exec_pipe_darwin.c":
+		stopWaitsExecPipeDarwinC
+	case "ergo_exec_detach_darwin.c":
+		stopWaitsExecDetachDarwinC
+	case "ergo_net_darwin.c":
+		stopWaitsNetDarwinC
+	case _:
+		""
+	}
+}
+
+// stopWaitsSources is each C file and header the runtime is built from, on
+// every host, once: the unit lists' own and the darwin arms.
+func stopWaitsSources() []Source {
+	let mut out = []Source{}
+	let mut seen = Map[string, int]{}
+	for list in [][]Source{Headers(), HostedLinux(), Freestanding(), Actors(), Scheduler(), FreeScheduler()} {
+		for s in list {
+			if stopWaitsCount(seen, s.Name) == 0 {
+				seen = seen.Put(s.Name, 1)
+				out = out.Append(s)
+			}
+		}
+	}
+	for a in DarwinArms() {
+		if stopWaitsCount(seen, a.Darwin) == 0 {
+			seen = seen.Put(a.Darwin, 1)
+			out = out.Append(Source{Name: a.Darwin, Bytes: stopWaitsArmText(a.Darwin).Bytes()})
+		}
+	}
+	out
+}
+
+// stopWaitsWord reports whether c is a byte of a C identifier.
+func stopWaitsWord(c byte) bool {
+	c == '_' || (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || (c >= '0' && c <= '9')
+}
+
+// stopWaitsNames is each identifier directly before a "(" in line, outside
+// string and character literals.
+func stopWaitsNames(line string) []string {
+	let mut out = []string{}
+	let mut from = -1
+	let mut quote = byte(0)
+	let mut i = 0
+	for i < line.Len() {
+		let c = line[i]
+		if quote != 0 {
+			if c == '\\' {
+				i += 1
+			} else if c == quote {
+				quote = 0
+			}
+		} else if c == '"' || c == '\'' {
+			quote = c
+			from = -1
+		} else if stopWaitsWord(c) {
+			if from < 0 {
+				from = i
+			}
+		} else {
+			if c == '(' && from >= 0 {
+				out = out.Append(line.Slice(from, i))
+			}
+			from = -1
+		}
+		i += 1
+	}
+	out
+}
+
+// stopWaitsBare is text without its block comments, its lines kept.
+func stopWaitsBare(text string) string {
+	let mut out = []string{}
+	for i, part in strings.Split(text, "/*") {
+		if i == 0 {
+			out = out.Append(part)
+		} else {
+			let end = strings.Index(part, "*/")
+			if end >= 0 {
+				out = out.Append(part.Slice(end+2, part.Len()))
+			}
+		}
+	}
+	strings.Join(out, " ")
+}
+
+// stopWaitsCalls is every call in the functions of one C file. A function
+// starts at a line that begins in the first column, holds a "(" and is no
+// declaration, and ends at a "}" in the first column or on its one line.
+func stopWaitsCalls(s Source) []stopWaitsCall {
+	let mut out = []stopWaitsCall{}
+	let mut name = ""
+	let mut open = false
+	for line in strings.Split(stopWaitsBare(s.Bytes.Text()), "\n") {
+		let l = strings.TrimRight(line, " ")
+		if l == "" || l[0] == '#' {
+			continue
+		}
+		if open {
+			if l[0] == '}' {
+				open = false
+				name = ""
+				continue
+			}
+			for n in stopWaitsNames(l) {
+				out = out.Append(stopWaitsCall{File: s.Name, Func: name, Name: n})
+			}
+			continue
+		}
+		if stopWaitsWord(l[0]) {
+			name = ""
+			for n in stopWaitsNames(l) {
+				if name == "" && n != "__attribute__" && n != "_Atomic" {
+					name = n
+				}
+			}
+		}
+		let brace = strings.Index(l, "{")
+		if name == "" || strings.HasSuffix(l, ";") {
+			name = ""
+		} else if strings.HasSuffix(l, "}") && brace >= 0 {
+			for n in stopWaitsNames(l.Slice(brace, l.Len())) {
+				out = out.Append(stopWaitsCall{File: s.Name, Func: name, Name: n})
+			}
+			name = ""
+		} else if strings.HasSuffix(l, "{") {
+			open = true
+		}
+	}
+	out
+}
+
+// stopWaitsParks is every function that can switch the running fiber out:
+// the callers of ergo_ctx_switch, the context switch itself, and in the
+// file that calls it (the scheduler) every function that reaches one.
+func stopWaitsParks(calls []stopWaitsCall) Map[string, string] {
+	let mut parks = Map[string, string]{}
+	for c in calls {
+		if c.Name == "ergo_ctx_switch" {
+			parks = parks.Put(c.Func, c.File)
+		}
+	}
+	let mut grew = true
+	for grew {
+		grew = false
+		for c in calls {
+			if stopWaitsHome(parks, c.Func) == "" && stopWaitsHome(parks, c.Name) == c.File {
+				parks = parks.Put(c.Func, c.File)
+				grew = true
+			}
+		}
+	}
+	parks
+}
+
+// stopWaitsHome is the file of the function name when it parks, else "".
+func stopWaitsHome(parks Map[string, string], name string) string {
+	match parks.Get(name) {
+	case option.Some[string] as s:
+		s.Value
+	case option.None:
+		""
+	}
+}
+
+// stopWaitsCount is m's count for key, 0 when it has none.
+func stopWaitsCount(m Map[string, int], key string) int {
+	match m.Get(key) {
+	case option.Some[int] as s:
+		s.Value
+	case option.None:
+		0
+	}
+}
+
+// stopWaitsUnnamed compares the runtime's sources with rows: each call that
+// parks and that no row names, and each row that names no such call.
+func stopWaitsUnnamed(sources []Source, rows string) string {
+	let mut calls = []stopWaitsCall{}
+	let mut out = []string{}
+	for s in sources {
+		if s.Bytes.Len() == 0 {
+			out = out.Append("no text for \(s.Name)")
+		}
+		calls = calls.Concat(stopWaitsCalls(s))
+	}
+	let parks = stopWaitsParks(calls)
+	let mut keys = []string{}
+	let mut counts = Map[string, int]{}
+	for c in calls {
+		let home = stopWaitsHome(parks, c.Name)
+		if home == "" || home == c.File {
+			continue
+		}
+		let key = "\(c.File) \(c.Func) \(c.Name)"
+		if stopWaitsCount(counts, key) == 0 {
+			keys = keys.Append(key)
+		}
+		counts = counts.Put(key, stopWaitsCount(counts, key)+1)
+	}
+	let mut named = Map[string, int]{}
+	for row in strings.Split(rows, "\n") {
+		if row == "" {
+			continue
+		}
+		let f = strings.SplitN(row, " ", 5)
+		if f.Len() < 5 || !(strings.HasPrefix(f[4], "checked: ") || strings.HasPrefix(f[4], "masked: ") || strings.HasPrefix(f[4], "left: ")) {
+			out = out.Append("a row with no mark: \(row)")
+			continue
+		}
+		let key = "\(f[0]) \(f[1]) \(f[2])"
+		named = named.Put(key, 1)
+		let n = "\(stopWaitsCount(counts, key))"
+		if n != f[3] {
+			out = out.Append("\(key): \(f[3]) in the row, \(n) in the source")
+		}
+	}
+	for key in keys {
+		if stopWaitsCount(named, key) == 0 {
+			out = out.Append("no row: \(key) \(stopWaitsCount(counts, key))")
+		}
+	}
+	strings.Join(out, "\n")
+}
+
+// EveryParkingCallIsNamed: each call in the runtime that can switch a fiber
+// out has a row that says what a stop does there, so a new wait is not
+// added without that answer.
+test EveryParkingCallIsNamed {
+	assert stopWaitsUnnamed(stopWaitsSources(), stopWaitsRows) == ""
+}
