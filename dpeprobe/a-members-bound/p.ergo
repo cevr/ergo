@@ -1,0 +1,48 @@
+import io
+import os
+
+type A { N int }
+
+type B { N int }
+
+type C { N int }
+
+type U = A | B
+
+func weigh(u U) int {
+	match u {
+	case A as a:
+		a.N
+	case B as b:
+		b.N
+	}
+}
+
+func f(i int) int fails A | B | C {
+	if i == 0 {
+		fail A{N: 1}
+	}
+	if i == 1 {
+		fail B{N: 2}
+	}
+	fail C{N: 3}
+}
+
+func score(i int) int {
+	f(i) catch {
+	case A as e, B as e:
+		weigh(e)
+	case C:
+		9
+	}
+}
+
+law Score() {
+	score(0)*100 + score(1)*10 + score(2) == 129
+}
+
+func main() fails os.Exit needs os.Ambient {
+	with context { io.Stdout: io.NewHost() } {
+		io.Stdout.Print("\(score(0)) \(score(1)) \(score(2))\n")
+	}
+}
