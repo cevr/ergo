@@ -28,7 +28,6 @@ site modules/atlas/sqlite/verify.ergo:runRollbackAtomicity
 site modules/atlas/sqlite/verify.ergo:runSchemaVersionFence
 site modules/atlas/sqlite/verify.ergo:runSevenOpensUnderEight
 site modules/atlas/stateimage/images.ergo:onTestHost
-site modules/atlas/unitrun/host/host.ergo:RunBrief
 site modules/atlas/unitrun/host/work.ergo:AskPlan
 site modules/atlas/unitrun/host/work.ergo:AskUnit
 site modules/atlas/unitrun/host/work.ergo:WorkPass
