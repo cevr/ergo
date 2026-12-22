@@ -66,7 +66,7 @@ func builtinEncode(pb mut Pb, fb mut Fb, n dense.ID[syntax.Node], ce syntax.Call
 }
 
 // codecRecurs is whether the codec writes and reads type t by a function
-// of its own (wireEncoder, wireDecoder) and not in place: a WireBare
+// of its own (codecEncoder, codecDecoder) and not in place: a WireBare
 // union, and a record or union whose wire form reaches t again, through
 // any path of codecParts. seen holds the records and unions the walk in
 // place entered: one it meets again is a call too, so no walk goes round.
@@ -159,15 +159,15 @@ func codecParts(pb mut Pb, t int) []int fails Refused {
 func encodeValue(pb mut Pb, fb mut Fb, v int, t int, w int, seen []int) fails Refused {
 	if try codecRecurs(pb, t, seen) {
 		let d = newLocal(fb, mir.TUnit)
-		emit(fb, mir.Ins{..ins(mir.OCall, d, try wireEncoder(pb, fb, t, fb.locals[w]), -1, -1), Xs: []int{v, w}})
+		emit(fb, mir.Ins{..ins(mir.OCall, d, try codecEncoder(pb, fb, t, fb.locals[w]), -1, -1), Xs: []int{v, w}})
 		return
 	}
-	try encodeInPlace(pb, fb, v, t, w, seen)
+	try codecEncodeInPlace(pb, fb, v, t, w, seen)
 }
 
-// encodeInPlace writes the events of the wire form of v's type t: the
+// codecEncodeInPlace writes the events of the wire form of v's type t: the
 // body of t's encode function, or a part of the walk that holds v.
-func encodeInPlace(pb mut Pb, fb mut Fb, v int, t int, w int, seen []int) fails Refused {
+func codecEncodeInPlace(pb mut Pb, fb mut Fb, v int, t int, w int, seen []int) fails Refused {
 	let tt = pb.tab.Types[t]
 	if tt.Kind == mir.KParam {
 		fail refuse("encode: the type parameter \(tt.Name) (a codec witness's)")
@@ -260,13 +260,13 @@ func encodePayload(pb mut Pb, fb mut Fb, v int, vt int, w int, seen []int) fails
 	try encodeValue(pb, fb, fv, ft, w, seen)
 }
 
-// wireEncoder is the function that writes a value of type t on a Writer
+// codecEncoder is the function that writes a value of type t on a Writer
 // of type wt, made once per type and writer (the Go route's one encode
 // function per wire type) and keyed by the type's own key, so two
 // instances of one generic type have two: a type that reaches itself
 // calls it again, never lowering a walk that does not end. Its slot is
 // taken before its body lowers, so the body's own calls find it.
-func wireEncoder(pb mut Pb, fb mut Fb, t int, wt int) int fails Refused {
+func codecEncoder(pb mut Pb, fb mut Fb, t int, wt int) int fails Refused {
 	let key = "nb2.wire_encode." + pb.tab.Types[t].Key + "/" + pb.tab.Types[wt].Key
 	match pb.byKey.Get(key) {
 	case option.Some as i:
@@ -281,7 +281,7 @@ func wireEncoder(pb mut Pb, fb mut Fb, t int, wt int) int fails Refused {
 	hf.pos = fb.pos
 	let v = newLocal(&hf, t)
 	let w = newLocal(&hf, wt)
-	try encodeInPlace(pb, &hf, v, t, w, []int{t})
+	try codecEncodeInPlace(pb, &hf, v, t, w, []int{t})
 	emit(&hf, ins(mir.ORet, -1, -1, -1, -1))
 	pb.funcs[at] = mir.Func{..mir.NewFunc(key, 2, hf.locals, mir.TUnit, []int{}, hf.code, hf.labels), MutArgs: []bool{false, false}, Pos: fb.pos}
 	at
@@ -1613,14 +1613,14 @@ func builtinDecode(pb mut Pb, fb mut Fb, n dense.ID[syntax.Node], ce syntax.Call
 // it is not set), as on the Go route.
 func decodeValue(pb mut Pb, fb mut Fb, t int, r int, seen []int) int fails Refused {
 	if try codecRecurs(pb, t, seen) {
-		return try wireDecodeCall(pb, fb, t, r)
+		return try codecDecodeCall(pb, fb, t, r)
 	}
-	try decodeInPlace(pb, fb, t, r, seen)
+	try codecDecodeInPlace(pb, fb, t, r, seen)
 }
 
-// decodeInPlace reads the events of the wire form of type t: the body of
+// codecDecodeInPlace reads the events of the wire form of type t: the body of
 // t's decode function, or a part of the walk that holds the value.
-func decodeInPlace(pb mut Pb, fb mut Fb, t int, r int, seen []int) int fails Refused {
+func codecDecodeInPlace(pb mut Pb, fb mut Fb, t int, r int, seen []int) int fails Refused {
 	let tt = pb.tab.Types[t]
 	if tt.Kind == mir.KParam {
 		fail refuse("decode: the type parameter \(tt.Name) (a codec witness's)")
@@ -1719,12 +1719,12 @@ func decodePayload(pb mut Pb, fb mut Fb, vt int, r int, seen []int) int fails Re
 	e
 }
 
-// wireDecodeCall reads a value of type t from the Reader r by t's decode
-// function (wireDecoder), passing the function's failures on as the
+// codecDecodeCall reads a value of type t from the Reader r by t's decode
+// function (codecDecoder), passing the function's failures on as the
 // wrapper's own.
-func wireDecodeCall(pb mut Pb, fb mut Fb, t int, r int) int fails Refused {
+func codecDecodeCall(pb mut Pb, fb mut Fb, t int, r int) int fails Refused {
 	let d = newLocal(fb, t)
-	let call = mir.Ins{..ins(mir.OCall, d, try wireDecoder(pb, fb, t, fb.locals[r]), -1, -1), Xs: []int{r}}
+	let call = mir.Ins{..ins(mir.OCall, d, try codecDecoder(pb, fb, t, fb.locals[r]), -1, -1), Xs: []int{r}}
 	if fb.failset.Len() == 0 {
 		emit(fb, call)
 		return d
@@ -1735,13 +1735,13 @@ func wireDecodeCall(pb mut Pb, fb mut Fb, t int, r int) int fails Refused {
 	d
 }
 
-// wireDecoder is the function that reads a value of type t from a Reader
+// codecDecoder is the function that reads a value of type t from a Reader
 // of type rt and fails with the caller's fails row (the Go route's
 // wireFunc of t): made once for each type (by its own key, as
-// wireEncoder), Reader and row, and named before its body is lowered, so
+// codecEncoder), Reader and row, and named before its body is lowered, so
 // a type that reaches itself (a Tree of Trees, std/json's Value) calls it
 // again.
-func wireDecoder(pb mut Pb, fb mut Fb, t int, rt int) int fails Refused {
+func codecDecoder(pb mut Pb, fb mut Fb, t int, rt int) int fails Refused {
 	let mut row = ""
 	for f in fb.failset {
 		row = row + "|" + pb.tab.Types[f].Key
@@ -1761,7 +1761,7 @@ func wireDecoder(pb mut Pb, fb mut Fb, t int, rt int) int fails Refused {
 	hf.result = t
 	hf.failset = fb.failset
 	let r = newLocal(&hf, rt)
-	let v = try decodeInPlace(pb, &hf, t, r, []int{t})
+	let v = try codecDecodeInPlace(pb, &hf, t, r, []int{t})
 	emit(&hf, ins(mir.ORet, -1, v, -1, -1))
 	pb.funcs[at] = mir.Func{..mir.NewFunc(key, 1, hf.locals, t, fb.failset, hf.code, hf.labels), MutArgs: []bool{false}, Pos: fb.pos}
 	at
@@ -2816,12 +2816,12 @@ func builtinDecodeProg(src string) (option.Option[mir.Program], string) {
 
 // builtinDecodeProgWith is builtinDecodeProg on the prelude text prelude.
 func builtinDecodeProgWith(src string, prelude string) (option.Option[mir.Program], string) {
-	builtinCodecProgWith(src, prelude, builtinDecodeStdCodec)
+	codecProgWith(src, prelude, builtinDecodeStdCodec)
 }
 
-// builtinCodecProgWith is builtinDecodeProgWith with codecText as
+// codecProgWith is builtinDecodeProgWith with codecText as
 // std/codec: a program that both decodes and encodes.
-func builtinCodecProgWith(src string, prelude string, codecText string) (option.Option[mir.Program], string) {
+func codecProgWith(src string, prelude string, codecText string) (option.Option[mir.Program], string) {
 	let mem = fstest.NewMemory()
 	mem.MkdirAll("/m") catch { case fs.Denied | fs.Failed: return (option.None, "mkdir") }
 	mem.WriteFile("/m/ergo.mod", "module m\n") catch { case fs.NotFound | fs.Denied | fs.Failed: return (option.None, "mod") }
@@ -3564,7 +3564,7 @@ law RecursiveTypesReadAndWriteThemselves(pick uint8, tape []uint8, bad uint8) {
 			want = "kind:event \(i + 1):int"
 		}
 	}
-	let (mp, err) = builtinCodecProgWith(codecRecSource(kinds[at], d.toks), builtinDecodeBareStdPrelude+builtinEncodeStdPrelude, builtinDecodeStdCodec+"\n"+builtinEncodeStdCodec)
+	let (mp, err) = codecProgWith(codecRecSource(kinds[at], d.toks), builtinDecodeBareStdPrelude+builtinEncodeStdPrelude, builtinDecodeStdCodec+"\n"+builtinEncodeStdCodec)
 	assert err == ""
 	let prog = match mp {
 	case option.Some as p:
