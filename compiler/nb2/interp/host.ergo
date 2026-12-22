@@ -1487,7 +1487,8 @@ func openBoundedHost(path string, limit int, at string, cwd string) HostOp needs
 	case fs.Failed as f:
 		return HostOp{..none, Ints: []int{s[0], s[1], s[2], s[3], errnoOf(f.Reason)}}
 	}
-	HostOp{..none, Str: t, Strs: []string{absUnder(cwd, path)}}
+	// Go reads the stat's size of it, whatever the file holds since.
+	HostOp{..none, Str: if t.Len() > s[0] { t[0:s[0]] } else { t }, Strs: []string{absUnder(cwd, path)}}
 }
 
 // execHostOp is ergo_exec_run or ergo_exec_run_in of args on the

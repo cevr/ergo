@@ -5,8 +5,10 @@ import os
 // kernel getrandom).
 
 // hostIntNBody is the native body of hostIntN: Lemire's multiply-and-reject
-// over the host's 64-bit kernel draw.
-func hostIntNBody(n int) int needs os.Ambient {
+// over the host's 64-bit kernel draw. An n of zero or less is a defect
+// with Go's text (intNOverChecked).
+func hostIntNBody(n int) int needs os.Ambient defects {
+	intNOverChecked(n)
 	hostIntNVia(func() uint64 { hostUint64() }, n)
 }
 

@@ -11,6 +11,7 @@
       "killers": [
         "std/kv/memory:law:OfRoundTrips"
       ]
-    }
+    },
+    {"name":"obs-auto-kv-put-counted-as-error","origin":"OBS-3","file":"std/kv/observed.ergo","from":"\ts.Inner.Put(key, value) catch {\n\tcase f:\n\t\trecordKV(s.Clock, start, true)\n\t\treturn f\n\t}\n\trecordKV(s.Clock, start, false)","to":"\ts.Inner.Put(key, value) catch {\n\tcase f:\n\t\trecordKV(s.Clock, start, true)\n\t\treturn f\n\t}\n\trecordKV(s.Clock, start, true)","rule":"A put that succeeds through ObservedStore adds no kv.errors.","anchor":{"tests":["std/kv:law:ObservedStoreAccumulatesOpsHitsMissesAndErrors"]},"killers":["std/kv:law:ObservedStoreAccumulatesOpsHitsMissesAndErrors"]}
   ]
 }

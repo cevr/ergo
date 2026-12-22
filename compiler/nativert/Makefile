@@ -22,7 +22,7 @@ MAP_SRCS = ergo_desc.c ergo_map.c
 # sync.Ref's and std/queue's cells and the closure call they need (NB2-EXTERN), over the
 # descriptors; its laws are ergo_ref_test.c (make test-ref). ergo_task.c's
 # exit stack raises a defect through ergo_unwind.c's boundaries and cells.
-REF_SRCS = ergo_ref.c ergo_queue.c ergo_unwind.c ergo_task.c
+REF_SRCS = ergo_ref.c ergo_queue.c ergo_unwind.c ergo_task.c ergo_sys_fs.c ergo_fs.c
 OBJS = $(SRCS:.c=.o)
 
 # The scheduler (NB-5A): hosted, with pthreads. Each test run has a
@@ -487,8 +487,8 @@ test-exec-pipe-free: $(FREE_SRCS) ergo_exec_pipe.c ergo_exec_pipe_test.c free_st
 	$(BOUND) ./exec_pipe_test_free_bin
 	rm -f exec_pipe_test_free_bin
 
-test-exec-detach-free: $(FREE_SRCS) $(STD_SRCS) $(MAP_SRCS) $(REF_SRCS) ergo_os.c ergo_fs.c ergo_sys_fs.c ergo_exec_detach.c ergo_exec_detach_test.c free_start.c ergo_rt.h ergo_os.h
-	$(CC) $(CFLAGS) $(FREE_FLAGS) $(FREE_LDFLAGS) $(FREE_SRCS) $(STD_SRCS) $(MAP_SRCS) $(REF_SRCS) ergo_os.c ergo_fs.c ergo_sys_fs.c ergo_exec_detach.c free_start.c ergo_exec_detach_test.c -o exec_detach_test_free_bin
+test-exec-detach-free: $(FREE_SRCS) $(STD_SRCS) $(MAP_SRCS) $(REF_SRCS) ergo_os.c ergo_exec_detach.c ergo_exec_detach_test.c free_start.c ergo_rt.h ergo_os.h
+	$(CC) $(CFLAGS) $(FREE_FLAGS) $(FREE_LDFLAGS) $(FREE_SRCS) $(STD_SRCS) $(MAP_SRCS) $(REF_SRCS) ergo_os.c ergo_exec_detach.c free_start.c ergo_exec_detach_test.c -o exec_detach_test_free_bin
 	$(BOUND) ./exec_detach_test_free_bin
 	rm -f exec_detach_test_free_bin
 

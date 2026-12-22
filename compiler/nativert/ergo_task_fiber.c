@@ -76,7 +76,15 @@ void ergo_task_drain(void) {
    starter is masked (an exit action, a Ref's Update: I2) is shielded:
    no walk from above reaches it or its subtree. A task that ends hands
    its children to its own starter (rt finish), which stops each
-   unshielded one when its own stop was taken. */
+   unshielded one when its own stop was taken.
+
+   ergo_task_fiber_under is the one other reader of the tree:
+   ergo_timeline.c's ergo_timeline_asleep asks whether a task cell's
+   fiber is a parked waiter's or an ancestor of its node. It reads under
+   task_joins_mu only, changes no node, and wakes, stops or frees
+   nothing; its caller may hold a timeline's lock (ergo_timeline_asleep
+   holds it), and no path takes a timeline's lock while holding
+   task_joins_mu, so that order has no cycle. */
 typedef struct TaskNode {
     ErgoFiber *fiber;
     struct TaskNode *up;
@@ -854,6 +862,31 @@ static TaskNode *task_node_of(ErgoFiber *f) {
         return &((TransformCall *)f->arg)->node;
     }
     return NULL;
+}
+
+/* Whether task (a Task cell) is f's task or an ancestor's in the start
+   tree: 1 when f's node or one of its up nodes names the fiber the task
+   cell's word holds, else 0. Read-only under task_joins_mu; it takes no
+   other lock, changes no node and wakes, stops or frees nothing. Its
+   caller may hold a timeline's lock (ergo_timeline_asleep does); no path
+   takes a timeline's lock while holding task_joins_mu. */
+int ergo_task_fiber_under(void *task, ErgoFiber *f) {
+    if (task == NULL || f == NULL) {
+        return 0;
+    }
+    ergo_lock(&task_joins_mu);
+    ErgoFiber *tf = (ErgoFiber *)*ergo_task_fiber_word(task);
+    int under = 0;
+    if (tf != NULL) {
+        for (TaskNode *n = task_node_of(f); n != NULL; n = n->up) {
+            if (n->fiber == tf) {
+                under = 1;
+                break;
+            }
+        }
+    }
+    ergo_unlock(&task_joins_mu);
+    return under;
 }
 
 static void transform_unlist(TransformRun *r, TransformCall *c) {
