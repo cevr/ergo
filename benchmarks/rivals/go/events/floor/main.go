@@ -2,7 +2,7 @@
 // stream` (common.md GO-RUNTIME FLOOR): it tallies a JSON array of events
 // read from standard input one at a time, and prints the same report, at
 // the least work the Go runtime allows for the job. Against the hand Go
-// control (testdata/control: encoding/json's Decoder, Token, More and
+// control (benchmarks/rivals/go/events/control: encoding/json's Decoder, Token, More and
 // Decode into a struct) it reads the bytes once, in place:
 //
 //   - one buffer (64 KiB, doubled only for an event longer than half of

@@ -2,7 +2,7 @@
 // Cost): the account's Deposit between two processes on loopback TCP, as
 // `fleet callcost` runs it over the fleet client.
 //
-//	go run ./testdata/netrpc rpc|http N [K]
+//	go run -C benchmarks/rivals/go ./fleet/netrpc rpc|http N [K]
 //
 // starts itself as the server (`netrpc serve rpc|http`), which prints its
 // address, and makes N calls of Deposit(1): with rpc over Go's net/rpc

@@ -7,5 +7,5 @@
 unit ask
 sizes 200000 1200000
 args bench policy {n}
-control benchmarks/llm/testdata/control
-floor benchmarks/llm/testdata/floor
+control benchmarks/rivals/go/llm/control
+floor benchmarks/rivals/go/llm/floor

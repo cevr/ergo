@@ -2,7 +2,7 @@
 // `stackvm bench N` (common.md GO-RUNTIME FLOOR): the same bytecode,
 // BenchProgram(N), run by a bytecode interpreter at the least work the Go
 // runtime allows for the job, with the same result and the same traps.
-// Against the hand Go control (testdata/control: a switch on int opcodes
+// Against the hand Go control (benchmarks/rivals/go/stackvm/control: a switch on int opcodes
 // with vm.Run's checks on every instruction) it moves every check that the
 // program's text decides out of the dispatch loop:
 //
