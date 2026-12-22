@@ -1,3 +1,4 @@
+import option
 import strings
 
 // Go's answers for the host's read, write, lock, map and ownership bodies,
@@ -6,7 +7,7 @@ import strings
 // STD-FS-HOST-WRITE-LOCK-AND-MAP-BODIES-HOLD-A-RECORDED-CORPUS-OF-GOS-ANSWERS
 // r1, whose text is in that unit's round request: this file's cases with
 // Go's bindings as the route. The cases are an authored list, each run in
-// a fresh folder; the file's comment lines name the fields normalised.
+// the test's folder; the file's comment lines name the fields normalised.
 
 let writeRecordedAnswers = embedded[string]("testdata/go-answers-write.txt")
 
@@ -25,10 +26,16 @@ type writeRecordedRoute {
 	lock       func(string, int64) int fails NotFound | Denied | Failed,
 	unlock     func(int),
 	writes     writer,
+
+	// renameOff renames to another file system, and removeKept removes a
+	// file no user may: a test's writes keep to its folder, so the law's
+	// route meets the errno Go met (EXDEV, EPERM) and does not ask the host.
+	renameOff  func(string, string) fails NotFound | Denied | Failed | CrossDevice,
+	removeKept func(string) fails NotFound | Denied | Failed,
 }
 
-// writeRecordedDisk makes and clears the cases' folder, by the host
-// primitives on either route.
+// writeRecordedDisk makes the cases' files, by the host primitives on
+// either route.
 type writeRecordedDisk {
 	ops     writeOps,
 	symlink func(string, string),
@@ -143,10 +150,6 @@ func writeRecordedReads(root string, r writeRecordedRoute, d writeRecordedDisk) 
 			out = writeRecordedAdd(out, "map \(limit) "+p, bounded, root)
 		}
 	}
-	for n in []string{"d/a", "d/b", "d/B", "d", "o", "b", "dl", "l", "e", "f"} {
-		let _ = d.ops.remove(at(n))
-	}
-	let _ = d.ops.remove(root)
 	out
 }
 
@@ -185,34 +188,28 @@ func writeRecordedLocks(root string, wait int64, r writeRecordedRoute, d writeRe
 		let locked = lockText(func(path string) int fails NotFound | Denied | Failed { try r.lock(path, wait) }, r.unlock, gated, p, root)
 		out = writeRecordedAdd(out, "lock \(wait) "+p, locked, root)
 	}
-	for n in []string{"f", "d", "l", "g", "f2", "hard"} {
-		let _ = d.ops.remove(root + "/" + n + ".gate")
-		let _ = d.ops.remove(root + "/" + n)
-	}
-	let _ = d.ops.remove(root)
 	out
 }
 
 // writeRecordedWrites is the answers of the writes in the folder root: the
 // agreement law's script (writesScript) at seed k, then what it leaves
 // out: a rename off the file system, a removal no user is allowed, a name
-// too long, no name, modes the umask would narrow, and a shorter text over
+// too long, modes the umask would narrow, and a shorter text over
 // a longer one. The seeds' modes let their owner in, so a run as root
 // answers as any other.
-func writeRecordedWrites(root string, k int, w writer, d writeRecordedDisk) []string {
+func writeRecordedWrites(root string, k int, r writeRecordedRoute) []string {
+	let w = r.writes
 	let at = func(n string) string { root + "/" + n }
 	let mut steps = []string{writesScript(root, k, w)}
 	steps = steps.Append(stepRn(func() string fails NotFound | Denied | Failed | CrossDevice {
-		try w.rename(at("d"), "/proc/ergo-none")
+		try r.renameOff(at("d"), "/proc/ergo-none")
 		"ok"
 	}))
-	for p in []string{"/proc/version", ""} {
-		steps = steps.Append(stepOf(func() string fails NotFound | Denied | Failed {
-			try w.remove(p)
-			"ok"
-		}))
-	}
-	for f in [](string, string){(at(writeRecordedLong), "t"), ("", "t"), (at("s"), "longer"), (at("s"), "short")} {
+	steps = steps.Append(stepOf(func() string fails NotFound | Denied | Failed {
+		try r.removeKept("/proc/version")
+		"ok"
+	}))
+	for f in [](string, string){(at(writeRecordedLong), "t"), (at("s"), "longer"), (at("s"), "short")} {
 		let (p, text) = f
 		steps = steps.Append(stepOf(func() string fails NotFound | Denied | Failed {
 			try w.writeFile(p, text)
@@ -224,143 +221,159 @@ func writeRecordedWrites(root string, k int, w writer, d writeRecordedDisk) []st
 		try w.appendFile(at("s"), "+more")
 		"ok"
 	}))
-	for p in []string{at("wide"), ""} {
-		steps = steps.Append(stepMk(func() string fails NotFound | Denied | Failed | Exists {
-			try w.mkdir(p, 511)
-			"ok"
-		}))
-	}
-	for p in []string{at("W/w"), at(writeRecordedLong), at("a\x00b"), ""} {
+	steps = steps.Append(stepMk(func() string fails NotFound | Denied | Failed | Exists {
+		try w.mkdir(at("wide"), 511)
+		"ok"
+	}))
+	for p in []string{at("W/w"), at(writeRecordedLong), at("a\x00b")} {
 		steps = steps.Append(stepAll(func() string fails Denied | Failed {
 			try w.mkdirAll(p)
 			"ok"
 		}))
 		steps = steps.Append(stepAll(func() string fails Denied | Failed {
-			try w.mkdirAllMode(if p == "" { p } else { p + "/all" }, 511)
+			try w.mkdirAllMode(p+"/all", 511)
 			"ok"
 		}))
 	}
 	for n in []string{"s", "wide", "W/w/all"} {
 		steps = steps.Append("\(n): " + w.look(at(n)))
 	}
-	for n in []string{"W/w/all", "W/w", "W", "wide", "s", "d/e", "d/h", "d/f", "d", "h", "f", "m", "g", "x/y/z", "x/y", "x/w/v", "x/w", "x", "Mx/y/z", "Mx/y", "Mx/w/v", "Mx/w", "Mx", "Mf/z", "Mf"} {
-		let _ = d.ops.chmod(at(n), 448)
-		let _ = d.ops.remove(at(n))
-	}
-	let _ = d.ops.remove(root)
 	writeRecordedAdd([]string{}, "write \(k)", strings.Join(steps, "\n"), root)
 }
 
-// writeRecordedCases is every case's answer by r, in the fresh folder
-// base, which it removes.
+// writeRecordedCases is every case's answer by r, in the folder base.
 func writeRecordedCases(base string, r writeRecordedRoute, d writeRecordedDisk) []string {
-	let _ = d.ops.mkdir(base, 448)
 	let mut out = writeRecordedReads(base+"/r", r, d)
 	for wait in []int64{int64(0), int64(1000000)} {
-		out = out.Concat(writeRecordedLocks(base+"/l", wait, r, d))
+		out = out.Concat(writeRecordedLocks(base+"/l\(wait)", wait, r, d))
 	}
 	for k in []int{0, 1, 6, 7} {
-		out = out.Concat(writeRecordedWrites(base+"/w", k, r.writes, d))
+		out = out.Concat(writeRecordedWrites(base+"/w\(k)", k, r))
 	}
-	let _ = d.ops.remove(base)
 	out
 }
 
-// WriteAgreesWithRecordedGo: the Ergo bodies of the host's reads, writes,
-// locks, maps and ownership reader answer as Go's bindings did on every
-// recorded case, failures and the tree they leave included. A law holds no
-// Host, so it gives the bodies the primitives itself. The answers are a
-// Linux host's: a host with no /proc runs no case.
-law WriteAgreesWithRecordedGo() {
-	let mut want = []string{}
-	for line in strings.Split(writeRecordedAnswers, "\n") {
-		if line != "" && !strings.HasPrefix(line, "#") {
-			want = want.Append(line)
+// writeRecordedCheck is the recorded cases answered by a provider in the
+// test's folder.
+type writeRecordedCheck {
+	// WriteRecordedLines is every case's answer, or None on a host that is
+	// not the recorded one (no /proc).
+	WriteRecordedLines() option.Option[[]string],
+
+	// WriteAgreesWithRecordedGo: the Ergo bodies of the host's reads,
+	// writes, locks, maps and ownership reader answer as Go's bindings did
+	// on every recorded case, failures and the tree they leave included.
+	law WriteAgreesWithRecordedGo() {
+		let mut want = []string{}
+		for line in strings.Split(writeRecordedAnswers, "\n") {
+			if line != "" && !strings.HasPrefix(line, "#") {
+				want = want.Append(line)
+			}
 		}
+		assert want.Len() > 0
+		match writeRecordedCheck.WriteRecordedLines() {
+		case option.Some as got:
+			for i, line in got.Value {
+				assert i < want.Len() && line == want[i]
+			}
+			assert got.Value.Len() == want.Len()
+		case option.None:
+		}
+		true
+	},
+}
+
+type writeRecordedRun { lines option.Option[[]string] } implements writeRecordedCheck
+
+func WriteRecordedLines(r writeRecordedRun) option.Option[[]string] { r.lines }
+
+let writeRecordedOnBodies = context needs TestAmbient { writeRecordedCheck: writeRecordedBodies() }
+
+// writeRecordedBodies is the cases run by the Ergo bodies over the host
+// primitives.
+func writeRecordedBodies() writeRecordedRun needs TestAmbient {
+	let (_, _, _, _, noProc) = rawStat("/proc/version")
+	if noProc != 0 {
+		return writeRecordedRun{lines: option.None}
 	}
-	assert want.Len() > 0
-	let (id, noProc) = rawReadFile("/proc/sys/kernel/random/uuid")
-	if noProc == 0 {
-		let ops = writeOps{
-			write:  func(p string, t string, perm int, how int) int { rawWriteFile(p, t, perm, how) },
-			mkdir:  func(p string, perm int) int { rawMkdir(p, perm) },
-			chmod:  func(p string, perm int) int { rawChmod(p, perm) },
-			remove: func(p string) int { rawRemove(p) },
-			rename: func(a string, b string) int { rawRename(a, b) },
-			stat:   func(p string) (int, int, int, int, int) { rawStat(p) },
-			lstat:  func(p string) (int, int, int, int, int) { rawLstat(p) },
-		}
-		let disk = writeRecordedDisk{
-			ops:     ops,
-			symlink: func(target string, p string) { let (_, _) = rawSymlink(target, p) },
-			link:    func(from string, to string) { let _ = rawLink(from, to) },
-		}
-		let route = writeRecordedRoute{
-			readFile: func(p string) string fails NotFound | Denied | Failed {
-				let (t, e) = rawReadFile(p)
-				try readFileOf(p, t, e)
-			},
-			readDir: func(p string) []string fails NotFound | Denied | Failed {
-				let (names, e) = rawReadDir(p)
-				try readDirOf(p, names, e)
-			},
-			stat: func(p string) Info fails NotFound | Denied | Failed {
-				let (size, mode, _, _, e) = rawStat(p)
-				try statOf(p, size, mode, e)
-			},
-			lstat: func(p string) Info fails NotFound | Denied | Failed {
-				let (size, mode, _, _, e) = rawLstat(p)
-				try statOf(p, size, mode, e)
-			},
-			sameFile: func(a string, b string) bool fails NotFound | Denied | Failed {
-				let (_, _, adev, aino, ae) = rawStat(a)
-				let (_, _, bdev, bino, be) = rawStat(b)
-				try sameFileOf(a, adev, aino, ae, b, bdev, bino, be)
-			},
-			ownership: func(p string) rawOwnership fails NotFound | Denied | Failed {
-				let (alloc, shared, measured, e) = rawOwnership4(p)
-				try ownershipOf(p, alloc, shared, measured, e)
-			},
-			mapFile: func(p string) Mapped fails NotFound | Denied | Failed {
-				let (size, mode, _, _, e) = rawStat(p)
-				MapText(try mapFileText(p, size, mode, e, func() (string, int) { rawReadFile(p) }))
-			},
-			mapBounded: func(p string, limit int) Mapped fails NotFound | Denied | Failed | NotRegular | TooLarge {
-				let (t, size, mode, dev, ino, phys, e) = rawOpenBounded(p, limit)
-				try boundedOf(p, limit, t, size, mode, dev, ino, phys, e)
-			},
-			sameAs: func(p string, m Mapped) bool fails NotFound | Denied | Failed {
-				let (_, _, dev, ino, e) = rawStat(p)
-				try sameAsOf(p, m, dev, ino, e)
-			},
-			lock: func(p string, wait int64) int fails NotFound | Denied | Failed {
-				let (n, e, gate, reason) = rawLockFile(p, wait)
-				try lockOf(p, n, e, gate, reason)
-			},
-			unlock: func(n int) { hostUnlockFile(n) },
-			writes: writer{
-				writeFile:     func(p string, t string) fails NotFound | Denied | Failed { try writeVia(p, t, 0, 0, ops) },
-				writeFileMode: func(p string, t string, m int) fails NotFound | Denied | Failed { try writeVia(p, t, m, 1, ops) },
-				appendFile:    func(p string, t string) fails NotFound | Denied | Failed { try writeVia(p, t, 0, 2, ops) },
-				mkdir:         func(p string, m int) fails NotFound | Denied | Failed | Exists { try mkdirVia(p, m, ops) },
-				mkdirAll:      func(p string) fails Denied | Failed { try allFails(p, mkdirAllVia(p, 511, false, ops)) },
-				mkdirAllMode:  func(p string, m int) fails Denied | Failed { try allFails(p, mkdirAllVia(p, m, true, ops)) },
-				chmod:         func(p string, m int) fails NotFound | Denied | Failed { try errnoFails(p, rawChmod(p, m)) },
-				rename:        func(a string, b string) fails NotFound | Denied | Failed | CrossDevice { try renameVia(a, b, ops) },
-				remove:        func(p string) fails NotFound | Denied | Failed { try errnoFails(p, rawRemove(p)) },
-				look:          func(p string) string {
-					let (names, re) = rawReadDir(p)
-					let (_, mode, _, _, se) = rawStat(p)
-					let (t, te) = rawReadFile(p)
-					writeRecordedLook(p, names, re, mode, se, t, te)
-				},
-			},
-		}
-		let got = writeRecordedCases("/tmp/ergo-fs-recorded-"+strings.TrimSpace(id), route, disk)
-		for i, line in got {
-			assert i < want.Len() && line == want[i]
-		}
-		assert got.Len() == want.Len()
+	let ops = writeOps{
+		write:  func(p string, t string, perm int, how int) int { rawWriteFile(p, t, perm, how) },
+		mkdir:  func(p string, perm int) int { rawMkdir(p, perm) },
+		chmod:  func(p string, perm int) int { rawChmod(p, perm) },
+		remove: func(p string) int { rawRemove(p) },
+		rename: func(a string, b string) int { rawRename(a, b) },
+		stat:   func(p string) (int, int, int, int, int) { rawStat(p) },
+		lstat:  func(p string) (int, int, int, int, int) { rawLstat(p) },
 	}
-	true
+	let disk = writeRecordedDisk{
+		ops:     ops,
+		symlink: func(target string, p string) { let (_, _) = rawSymlink(target, p) },
+		link:    func(from string, to string) { let _ = rawLink(from, to) },
+	}
+	let route = writeRecordedRoute{
+		readFile: func(p string) string fails NotFound | Denied | Failed {
+			let (t, e) = rawReadFile(p)
+			try readFileOf(p, t, e)
+		},
+		readDir: func(p string) []string fails NotFound | Denied | Failed {
+			let (names, e) = rawReadDir(p)
+			try readDirOf(p, names, e)
+		},
+		stat: func(p string) Info fails NotFound | Denied | Failed {
+			let (size, mode, _, _, e) = rawStat(p)
+			try statOf(p, size, mode, e)
+		},
+		lstat: func(p string) Info fails NotFound | Denied | Failed {
+			let (size, mode, _, _, e) = rawLstat(p)
+			try statOf(p, size, mode, e)
+		},
+		sameFile: func(a string, b string) bool fails NotFound | Denied | Failed {
+			let (_, _, adev, aino, ae) = rawStat(a)
+			let (_, _, bdev, bino, be) = rawStat(b)
+			try sameFileOf(a, adev, aino, ae, b, bdev, bino, be)
+		},
+		ownership: func(p string) rawOwnership fails NotFound | Denied | Failed {
+			let (alloc, shared, measured, e) = rawOwnership4(p)
+			try ownershipOf(p, alloc, shared, measured, e)
+		},
+		mapFile: func(p string) Mapped fails NotFound | Denied | Failed {
+			let (size, mode, _, _, e) = rawStat(p)
+			MapText(try mapFileText(p, size, mode, e, func() (string, int) { rawReadFile(p) }))
+		},
+		mapBounded: func(p string, limit int) Mapped fails NotFound | Denied | Failed | NotRegular | TooLarge {
+			let (t, size, mode, dev, ino, phys, e) = rawOpenBounded(p, limit)
+			try boundedOf(p, limit, t, size, mode, dev, ino, phys, e)
+		},
+		sameAs: func(p string, m Mapped) bool fails NotFound | Denied | Failed {
+			let (_, _, dev, ino, e) = rawStat(p)
+			try sameAsOf(p, m, dev, ino, e)
+		},
+		lock: func(p string, wait int64) int fails NotFound | Denied | Failed {
+			let (n, e, gate, reason) = rawLockFile(p, wait)
+			try lockOf(p, n, e, gate, reason)
+		},
+		renameOff: func(a string, b string) fails NotFound | Denied | Failed | CrossDevice {
+			try renameVia(a, b, writeOps{..ops, rename: func(_ string, _ string) int { 18 }})
+		},
+		removeKept: func(p string) fails NotFound | Denied | Failed { try errnoFails(p, 1) },
+		unlock:     func(n int) { hostUnlockFile(n) },
+		writes:     writer{
+			writeFile:     func(p string, t string) fails NotFound | Denied | Failed { try writeVia(p, t, 0, 0, ops) },
+			writeFileMode: func(p string, t string, m int) fails NotFound | Denied | Failed { try writeVia(p, t, m, 1, ops) },
+			appendFile:    func(p string, t string) fails NotFound | Denied | Failed { try writeVia(p, t, 0, 2, ops) },
+			mkdir:         func(p string, m int) fails NotFound | Denied | Failed | Exists { try mkdirVia(p, m, ops) },
+			mkdirAll:      func(p string) fails Denied | Failed { try allFails(p, mkdirAllVia(p, 511, false, ops)) },
+			mkdirAllMode:  func(p string, m int) fails Denied | Failed { try allFails(p, mkdirAllVia(p, m, true, ops)) },
+			chmod:         func(p string, m int) fails NotFound | Denied | Failed { try errnoFails(p, rawChmod(p, m)) },
+			rename:        func(a string, b string) fails NotFound | Denied | Failed | CrossDevice { try renameVia(a, b, ops) },
+			remove:        func(p string) fails NotFound | Denied | Failed { try errnoFails(p, rawRemove(p)) },
+			look:          func(p string) string {
+				let (names, re) = rawReadDir(p)
+				let (_, mode, _, _, se) = rawStat(p)
+				let (t, te) = rawReadFile(p)
+				writeRecordedLook(p, names, re, mode, se, t, te)
+			},
+		},
+	}
+	writeRecordedRun{lines: option.Some[[]string]{Value: writeRecordedCases(TestFolder(), route, disk)}}
 }

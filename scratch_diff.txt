@@ -1,0 +1,38 @@
+import option
+import strings
+
+extern go github.com/cevr/ergo/runtime/v1.IOEprint func writeScratchPrint(text string)
+
+type writeScratch {
+	WriteScratchRun() bool,
+	law WriteScratchRecords() { writeScratch.WriteScratchRun() },
+}
+
+type writeScratchDone { ok bool } implements writeScratch
+
+func WriteScratchRun(d writeScratchDone) bool { d.ok }
+
+let writeScratchOn = context needs TestAmbient { writeScratch: writeScratchRecord() }
+
+func writeScratchRecord() writeScratchDone needs TestAmbient {
+	let mut want = []string{}
+	for line in strings.Split(writeRecordedAnswers, "\n") {
+		if line != "" && !strings.HasPrefix(line, "#") {
+			want = want.Append(line)
+		}
+	}
+	let got = match writeRecordedBodies().lines {
+	case option.Some as g:
+		g.Value
+	case option.None:
+		[]string{}
+	}
+	let mut out = "/nonexistent/loop-probe-x \(got.Len()) \(want.Len())"
+	for i, line in got {
+		if i < want.Len() && line != want[i] {
+			out = out + "\n;; GOT " + line + " WANT " + want[i]
+		}
+	}
+	writeScratchPrint(out + "\n")
+	writeScratchDone{ok: true}
+}
