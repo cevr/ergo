@@ -64,4 +64,20 @@ func heldStop(n int) string {
 	}
 }
 
-func Main(argc int) string { kinds(argc+2) + heldStop(argc) }
+// waitStop: a stop of a task in WaitCall ends it there.
+func waitStop() string {
+	let s = testing.Script[probe]{}
+	let log = sync.NewRef[string]("")
+	with context { probe: s, time.Scheduler: testing.NewVirtualClock(0) } {
+		let t = task.Go() {
+			s.Get.WaitCall()
+			log.Update(func(l string) string { l + "CODE AFTER\n" })
+		}
+		time.Scheduler.Sleep(1ns)
+		t.Stop()
+		probe.Put("late", 1)
+		"\(log.Get())wait stopped\n"
+	}
+}
+
+func Main(argc int) string { kinds(argc+2) + heldStop(argc) + waitStop() }

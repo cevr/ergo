@@ -356,21 +356,15 @@ static void script_sched_main(void *arg) {
     ergo_handle_drop(op3);
 }
 
-/* ergo_task.c reads the running fiber's stop only in a program with task
-   fibers, which it knows by this name; ergo_task_fiber.c's own wins where
-   that unit is linked. */
-__attribute__((weak)) void ergo_transform_fiber_main(void *arg);
-__attribute__((weak)) void ergo_transform_fiber_main(void *arg) { (void)arg; }
-
 /* A caller a stop ends: its fiber runs script_stop_wait as a task's body
    (ergo_task_go opens the boundary the stop unwinds to), after its stop
    when early, else before it. after says that code after the wait ran. */
 typedef struct StopWait {
     void *op;
+    int wait_call; /* waits in WaitCall, not in a held call */
     int early;
     int after;
     int64_t status;
-    ErgoStr a; /* the call's argument, dropped by the fiber: a C frame has no live slots */
 } StopWait;
 
 typedef struct StopWaitClo {
@@ -384,10 +378,18 @@ static int64_t script_stop_wait(void *clo, const void *arg, void *out) {
     while (w->early != 0 && !ergo_fiber_stopping()) {
         ergo_yield();
     }
-    ScriptCallRes r = ergo_script_call(w->op, &w->a);
+    if (w->wait_call != 0) {
+        ergo_script_wait_call(w->op);
+        w->after = 1;
+        *(int64_t *)out = 0;
+        return 0;
+    }
+    ErgoStr a = script_str_new("left");
+    ScriptCallRes r = ergo_script_call(w->op, &a);
     if (r.f != NULL) {
         ergo_closure_drop(r.f);
     }
+    script_str_drop(a);
     w->after = 1;
     *(int64_t *)out = 0;
     return 0;
@@ -401,7 +403,6 @@ static void script_stop_fiber(void *p) {
     c->head.desc = NULL;
     c->head.label = 0;
     c->w = w;
-    w->a = script_str_new("left");
     void *t = ergo_task_go(c, &ergo_desc_int64, &ergo_desc_int64, 0u, -1);
     ergo_closure_drop(c);
     struct {
@@ -411,7 +412,6 @@ static void script_stop_fiber(void *p) {
     ergo_task_exit_contained(&ex, t, 8u);
     w->status = ex.st;
     ergo_handle_drop(t);
-    script_str_drop(w->a);
 }
 
 typedef struct StrJob {
@@ -455,7 +455,7 @@ static void script_stop_held_main(void *arg) {
     Clo *f1 = script_clo_new(1);
     Clo *f2 = script_clo_new(2);
     ergo_script_hold(op);
-    StopWait w = { op, *(const int *)arg, 0, 7, { NULL, 0 } };
+    StopWait w = { op, 0, *(const int *)arg, 0, 7 };
     ErgoFiber *stopped = ergo_spawn(script_stop_fiber, &w);
     if (w.early == 0) {
         ergo_script_wait_call(op);
@@ -477,7 +477,7 @@ static void script_stop_held_main(void *arg) {
     (void)ergo_join(next);
     CHECK("NextReleaseAnswersTheNextCall", j.label == 2);
 
-    StopWait again = { op, 1, 0, 7, { NULL, 0 } };
+    StopWait again = { op, 0, 1, 0, 7 };
     ErgoFiber *kept = ergo_spawn(script_stop_fiber, &again);
     ergo_fiber_stop(kept);
     (void)ergo_join(kept);
@@ -485,6 +485,28 @@ static void script_stop_held_main(void *arg) {
     ergo_handle_drop(op);
     ergo_closure_drop(f1);
     ergo_closure_drop(f2);
+}
+
+/* A stop of a task in WaitCall ends it there, and a later call wakes no
+   waiter it left. */
+static void script_stop_wait_call_main(void *arg) {
+    ErgoStr sname = script_str_new("Script[probe]");
+    ErgoStr oget = script_str_new("Get");
+    void *op = ergo_script_new_op(&ergo_desc_string, sname, oget);
+    script_str_drop(sname);
+    script_str_drop(oget);
+    StopWait w = { op, 1, *(const int *)arg, 0, 7 };
+    ErgoFiber *stopped = ergo_spawn(script_stop_fiber, &w);
+    for (int i = 0; i < 4; i++) {
+        ergo_yield();
+    }
+    ergo_fiber_stop(stopped);
+    (void)ergo_join(stopped);
+    CHECK("StoppedWaitCallEndsItsTaskThere", w.after == 0 && w.status == 3);
+    StrJob j = { op, -1 };
+    script_str_job(&j);
+    CHECK("CallAfterAStoppedWaitCall", script_strs_are(ergo_script_calls(op), (const char *const[]){ "next" }, 1) && j.label == -1);
+    ergo_handle_drop(op);
 }
 
 int main(int argc, char **argv, char **envp) {
@@ -503,6 +525,8 @@ int main(int argc, char **argv, char **envp) {
         int early = seed % 2u == 0u;
         CHECK("StopHeldSchedRuns", ergo_sched_run(&c, script_stop_held_main, &early, NULL) == 0);
         CHECK("NoLeakStopHeld", ergo_alloc_stats().live_blocks == live0);
+        CHECK("StopWaitCallSchedRuns", ergo_sched_run(&c, script_stop_wait_call_main, &early, NULL) == 0);
+        CHECK("NoLeakStopWaitCall", ergo_alloc_stats().live_blocks == live0);
     }
     if (failures != 0) {
         say("ergo_script_test: law failed\n");

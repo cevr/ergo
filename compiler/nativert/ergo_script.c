@@ -608,6 +608,11 @@ void ergo_script_wait_call(void *h) {
     w.fiber = fiber;
     w.linked = 0u;
     while (op->calls_len <= op->read) {
+        if (script_stopping()) {
+            ergo_unlock(&op->lock);
+            script_stopped();
+            return;
+        }
         script_waiter_put(op, &w);
         ergo_unlock(&op->lock);
         ergo_park();
