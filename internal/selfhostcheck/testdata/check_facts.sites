@@ -337,6 +337,7 @@ case examples/pipeline/view
 case examples/pure-eval/cmd/pure-eval
 case examples/pure-eval/limit
 case examples/qualify/cmd/qualify
+case examples/qualify/cmd/qualify-server
 case examples/qualify/providers
 case examples/qualify/s3fake
 case examples/query-table/cmd/query-table

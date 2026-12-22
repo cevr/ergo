@@ -10,6 +10,7 @@ import fs
 import fstest
 import hex
 import io
+import os
 import sha256
 import strconv
 import strings
@@ -47,7 +48,7 @@ func nb2TestWrite(m fstest.Memory, path string, text string) bool {
 
 // nb2TestHome finds std by the folders above alone: no ERGO_STD, no
 // executable.
-func nb2TestHome() Home { Home{Env: Map[string, string]{}, Exe: "", StdFlag: ""} }
+func nb2TestHome() Home { Home{Env: Map[string, string]{}, Exe: "", StdFlag: "", Host: os.Current()} }
 
 // nb2TestStd makes dir a std: a folder whose ergo.mod names std's module.
 func nb2TestStd(m fstest.Memory, dir string) bool {
@@ -66,6 +67,10 @@ func nb2TestBaseFS() fstest.Memory {
 }
 
 func nb2TestRunIn(m fstest.Memory, b nb2TestFakeBackend, args []string, workDir string) (int, string, string) {
+	nb2TestRunHome(m, b, args, workDir, nb2TestHome())
+}
+
+func nb2TestRunHome(m fstest.Memory, b nb2TestFakeBackend, args []string, workDir string, home Home) (int, string, string) {
 	let outRec = io.NewRecorder()
 	let errRec = io.NewRecorder()
 	let code = with context {
@@ -78,7 +83,7 @@ func nb2TestRunIn(m fstest.Memory, b nb2TestFakeBackend, args []string, workDir 
 		backend.Backend:   b,
 		modcheck.Expander: modcheck.NoDerives,
 	} {
-		Run(args, workDir, nb2TestHome())
+		Run(args, workDir, home)
 	}
 	(code, outRec.Text(), errRec.Text())
 }
@@ -323,6 +328,50 @@ test TestBuildAndTestSubcommandsInMemory {
 	assert cTR == 1 && strings.Contains(eTR, "ergo-nb2 test: fake-test-refused")
 }
 
+// BuildDefaultsToTheHostsPlatform: with no --platform, build targets the
+// platform it runs on (Home.Host, injected here). On linux/amd64 the package
+// cache's x86-64 ELF is written; on linux/arm64 and darwin/arm64 the image is
+// the backend's, never the cache's linux/amd64 one; any other host is
+// refused by name and nothing is written.
+law BuildDefaultsToTheHostsPlatform() {
+	let built = []os.Platform{
+		os.Platform{OS: "linux", Arch: "amd64"},
+		os.Platform{OS: "linux", Arch: "arm64"},
+		os.Platform{OS: "darwin", Arch: "arm64"},
+	}
+	let mut ok = true
+	for h in built {
+		let got = nb2DefaultPlatform(h) catch { case Unchecked as u: u.Message }
+		let (code, errs, image) = nb2TestBuildOn(h)
+		let cached = image.Len() >= 20 && image[0] == byte(0x7f) && image[18] == byte(62) && image[19] == byte(0)
+		let own = if h.OS == "linux" && h.Arch == "amd64" { cached } else { strings.HasPrefix(image, "ELF:sample/app:") }
+		ok = ok && got == h.OS+"/"+h.Arch && code == 0 && errs == "" && own
+	}
+	let refused = []os.Platform{
+		os.Platform{OS: "darwin", Arch: "amd64"},
+		os.Platform{OS: "windows", Arch: "amd64"},
+		os.Platform{OS: "plan9", Arch: "386"},
+	}
+	for h in refused {
+		let (code, errs, image) = nb2TestBuildOn(h)
+		ok = ok && code == 1 && strings.Contains(errs, "ergo-nb2 build: no default platform for host "+strconv.Quote(h.OS+"/"+h.Arch)) && image == ""
+	}
+	ok
+}
+
+// nb2TestBuildOn is build of a small program on host with a writable cache
+// and a fake backend: the exit status, stderr and the image written.
+func nb2TestBuildOn(host os.Platform) (int, string, string) {
+	let m = nb2TestBaseFS()
+	let _ = nb2TestMkdir(m, "/bin")
+	let _ = nb2TestMkdir(m, "/cache")
+	let _ = nb2TestWrite(m, "/bin/plain", "compiler-binary")
+	let b = nb2TestFakeBackend{failBuild: false, failTest: false, testPassed: true, testOutput: ""}
+	let home = Home{Env: Map[string, string]{"ERGO_CACHE": "/cache"}, Exe: "/bin/plain", StdFlag: "", Host: host}
+	let (code, _, errs) = nb2TestRunHome(m, b, []string{"build", "-o", "/ws/out.bin", "./app"}, "/ws", home)
+	(code, errs, nb2TestReadBytes(m, "/ws/out.bin"))
+}
+
 // BuildMatchesAcrossCacheStates: ergo-nb2 build over one in-memory tree
 // with ERGO_CACHE unset, set to a writable folder and set to a path that
 // cannot be made exits 0 with nothing on stderr and writes the same image
@@ -339,9 +388,9 @@ law BuildMatchesAcrossCacheStates() {
 	if !nb2TestWrite(m, "/ws/app/app.ergo", "func Main(argc int) int {\n\targc + \(bump)\n}\n") {
 		return false
 	}
-	let (c0, o0, e0, i0) = nb2TestRunDirectHome(m, []string{"build", "-o", "/ws/out.bin", "./app"}, "/ws", Home{Env: Map[string, string]{}, Exe: "", StdFlag: ""}, "/ws/out.bin")
-	let (c1, o1, e1, i1) = nb2TestRunDirectHome(m, []string{"build", "-o", "/ws/out.bin", "./app"}, "/ws", Home{Env: Map[string, string]{"ERGO_CACHE": "/cache"}, Exe: "/bin/plain", StdFlag: ""}, "/ws/out.bin")
-	let (c2, o2, e2, i2) = nb2TestRunDirectHome(m, []string{"build", "-o", "/ws/out.bin", "./app"}, "/ws", Home{Env: Map[string, string]{"ERGO_CACHE": "/blocker/cache"}, Exe: "/bin/plain", StdFlag: ""}, "/ws/out.bin")
+	let (c0, o0, e0, i0) = nb2TestRunDirectHome(m, []string{"build", "-o", "/ws/out.bin", "./app"}, "/ws", Home{Env: Map[string, string]{}, Exe: "", StdFlag: "", Host: os.Current()}, "/ws/out.bin")
+	let (c1, o1, e1, i1) = nb2TestRunDirectHome(m, []string{"build", "-o", "/ws/out.bin", "./app"}, "/ws", Home{Env: Map[string, string]{"ERGO_CACHE": "/cache"}, Exe: "/bin/plain", StdFlag: "", Host: os.Current()}, "/ws/out.bin")
+	let (c2, o2, e2, i2) = nb2TestRunDirectHome(m, []string{"build", "-o", "/ws/out.bin", "./app"}, "/ws", Home{Env: Map[string, string]{"ERGO_CACHE": "/blocker/cache"}, Exe: "/bin/plain", StdFlag: "", Host: os.Current()}, "/ws/out.bin")
 		c0 == 0 && o0 == "" && e0 == "" && i0 != "" &&
 		c1 == 0 && o1 == "" && e1 == "" && i1 == i0 &&
 		c2 == 0 && o2 == "" && e2 == "" && i2 == i0
@@ -571,7 +620,7 @@ func nb2TestPkgCacheSetup(depSrc string, appSrc string, exeTag string) (fstest.M
 	let _ = nb2TestWrite(m, "/ws/app/app.ergo", appSrc)
 	let bid = sha256.Sum("ergo-nb2-pkgcache-" + exeTag)[0:20]
 	let _ = nb2TestWrite(m, "/bin/ergo-nb2", nb2TestFakeElf(bid))
-	let home = Home{Env: Map[string, string]{"ERGO_CACHE": "/cache"}, Exe: "/bin/ergo-nb2", StdFlag: ""}
+	let home = Home{Env: Map[string, string]{"ERGO_CACHE": "/cache"}, Exe: "/bin/ergo-nb2", StdFlag: "", Host: os.Current()}
 	let cid = "elf-build-id:" + hex.Encode(bid)
 	(m, home, cid)
 }
