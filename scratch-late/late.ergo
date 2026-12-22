@@ -1,0 +1,32 @@
+import scope
+import task
+import testing
+import time
+
+func body(d int64, linger int64) needs time.Scheduler {
+	scope.OnExit() {
+		time.Scheduler.Sleep(duration(linger))
+	}
+	time.Scheduler.Sleep(duration(d))
+}
+
+func took(d int64, linger int64, at int64) int64 {
+	let clock = testing.NewVirtualClock(0)
+	with context { time.Scheduler: clock, time.Clock: clock } {
+		let start = time.Clock.Now()
+		let t = task.Go() { body(d, linger) }
+		time.Scheduler.Sleep(duration(at))
+		t.Stop()
+		int64(time.Clock.Now().Sub(start))
+	}
+}
+
+// the stop comes while the task sleeps in its body
+law EarlyStop() {
+	took(9, 50, 3) == 53
+}
+
+// the stop comes while the exit action of a body that ended already sleeps
+law LateStop() {
+	took(3, 50, 9) == 53
+}
