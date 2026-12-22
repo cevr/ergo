@@ -651,6 +651,6 @@ test TestALinePrintedIsWrittenBeforeACallIntoABoundCLibrary {
 		let img = try Native(externcHeldMain(), nativert.PrebuiltLinuxAmd64().Append(obj.Bytes()))
 		try fs.Writes.WriteFileMode("held", img.Text(), testExeMode)
 		let dir = try os.Self.HomeDir()
-		assert try externcHeldTalk(dir + "/held") == []string{"ready", "7"}
+		assert try externcHeldTalk(dir+"/held") == []string{"ready", "7"}
 	}
 }
