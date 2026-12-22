@@ -58,7 +58,7 @@ func mainHostOpenExe(path string, chunkSize int) mainExeStream needs fs.Files {
 	}
 	let src = io.Chunked(bytes, chunkSize)
 	mainExeStream{
-		ok: true,
+		ok:   true,
 		next: func() option.Option[string] {
 			src.Read() catch {
 			case io.ReadFailed:
@@ -263,14 +263,14 @@ func mainNewExeProbe(exe string, text string, chunk int) mainExeProbe {
 func mainSeam(p mainExeProbe) mainExeSeam {
 	mainExeSeam{
 		chunkSize: p.chunk,
-		open: func(path string, size int) mainExeStream needs fs.Files {
+		open:      func(path string, size int) mainExeStream needs fs.Files {
 			p.opens.Update(func(cur int) int { cur + 1 })
 			if path != p.exe {
 				return mainNoExeStream()
 			}
 			let inner = io.Chunked(p.text, size)
 			mainExeStream{
-				ok: true,
+				ok:   true,
 				next: func() option.Option[string] {
 					let got = inner.Read() catch {
 					case io.ReadFailed:
@@ -309,7 +309,7 @@ func mainCheckNoDigest(args []string, env Map[string, string], self HostSelf, ex
 func mainCheckOneDigest(args []string, env Map[string, string], self HostSelf, exeBytes string, chunk int, wantRev string, wantCopyKey string, wantCheckFile string, sample []copystore.Source) bool needs fs.Files {
 	let p = mainNewExeProbe(self.Exe, exeBytes, chunk)
 	let t = mainToolingForCommand(args, env, 4, self, p.mainSeam())
-	p.opens.Get() == 1 &&
+		p.opens.Get() == 1 &&
 		p.bytes.Get() == exeBytes.Len() &&
 		p.digests.Get() == 1 &&
 		p.chunks.Get() > 1 &&
