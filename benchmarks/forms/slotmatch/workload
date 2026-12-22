@@ -3,4 +3,4 @@
 unit op
 sizes 200000 1200000
 args bench slotmatch {n}
-control benchmarks/forms/testdata/control
+control benchmarks/rivals/go/forms/control

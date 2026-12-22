@@ -25,10 +25,10 @@ The program is a module of packages (`ergo.mod`: `module sudoku`), in the Go lay
 ## Run it
 
 ```sh
-CGO_ENABLED=0 go build -o bin/ergo ./cmd/ergo
+sh scripts/build-ergo.sh
 ./bin/ergo run examples/sudoku/cmd/sudoku -- -p < examples/sudoku/cases/picture/stdin
 ./bin/ergo test examples/sudoku/propagate   # and board, naive, cmd/sudoku
-go run ./scripts/examples sudoku
+./bin/ergo test ./examples/sudoku/cmd/sudoku --cases examples/sudoku/cases
 ```
 
 ## Limits found

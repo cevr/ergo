@@ -1,0 +1,225 @@
+// One file per rule (see prose.ergo): this file is the module-surfaces
+// rule (docs/domain.md, section 5; the owner, 2026-12-21). A module under
+// modules/ is one Api per bounded context, which other projects import,
+// and every other way in is a projection over the Api's hub. The rule
+// reads only the tree: the ergo.gen markers that ergo gen writes (kind
+// and subject) and the cmd folders.
+
+import maps
+import rand
+import slices
+import strconv
+import strings
+
+// moduleSurfacesAllowPath is the allow list, one line for each surface a
+// module still lacks: PLACE<TAB>LACK<TAB>REASON. PLACE is the Api's place
+// in the tree (modules/work/work.Api) with the projection it lacks (cli,
+// mcp or rpc), or the module (modules/cells) with api.
+let moduleSurfacesAllowPath = "compiler/hygiene/testdata/module-surfaces-allow.txt"
+
+// moduleSurfacesFault is one surface a module lacks.
+type moduleSurfacesFault {
+	place   string,
+	lack    string,
+	finding string,
+}
+
+// ModuleSurfaceFindings reports each surface a module of the tree lacks
+// and allowText does not list, then each wrong line of allowText. tracked
+// is the tree's paths and markers the (path, text) pairs of its ergo.gen
+// files. An Api, which is a marker of kind api, owes a cli, an mcp and an
+// rpc marker of the same subject in its module. A module with a binary
+// owes an Api: a binary is a main.ergo in modules/NAME/cmd/BINARY or
+// examples/NAME/cmd/BINARY. A main.ergo in a cmd folder deeper in the
+// module is no surface of it (modules/sqlite/csqlite/cmd/csqlitecheck is
+// an oracle of csqlite's laws). A module with neither is a library and
+// owes nothing. The list only shrinks: a line for a surface that is not
+// lacking, a second line for one surface and a malformed line are findings.
+func ModuleSurfaceFindings(tracked []string, markers [](string, string), allowText string) []string {
+	let faults = moduleSurfacesFaults(tracked, markers)
+	let mut lacking = Map[string, bool]{}
+	for f in faults {
+		lacking[f.place+"\t"+f.lack] = true
+	}
+	let mut problems = []string{}
+	let mut allowed = Map[string, bool]{}
+	for i, line in strings.Split(allowText, "\n") {
+		if line == "" || strings.HasPrefix(line, "#") {
+			continue
+		}
+		let at = "\(moduleSurfacesAllowPath):\(i + 1)"
+		let cells = strings.Split(line, "\t")
+		if cells.Len() != 3 || cells[0] == "" || cells[1] == "" || strings.TrimSpace(cells[2]) == "" {
+			problems = problems.Append("\(at): want PLACE<TAB>LACK<TAB>REASON, got \(strconv.Quote(line))")
+			continue
+		}
+		let key = cells[0] + "\t" + cells[1]
+		if maps.GetOr(allowed, key, false) {
+			problems = problems.Append("\(at): \(cells[0]) has a second line for \(cells[1]); instead: delete the line")
+			continue
+		}
+		allowed[key] = true
+		if !maps.GetOr(lacking, key, false) {
+			problems = problems.Append("\(at): \(cells[0]) no longer lacks \(cells[1]); instead: delete the line")
+		}
+	}
+	let mut out = []string{}
+	for f in faults {
+		if !maps.GetOr(allowed, f.place+"\t"+f.lack, false) {
+			out = out.Append(f.finding)
+		}
+	}
+	for p in problems {
+		out = out.Append(p)
+	}
+	out
+}
+
+// moduleSurfacesFaults is every surface a module of the tree lacks, by
+// module and then by marker, whatever the allow list says.
+func moduleSurfacesFaults(tracked []string, markers [](string, string)) []moduleSurfacesFault {
+	let mut modules = Map[string, bool]{}
+	let mut binaries = Map[string, string]{}
+	for path in tracked {
+		let parts = strings.Split(path, "/")
+		if parts[0] == "modules" && parts.Len() > 2 {
+			modules[parts[1]] = true
+		}
+		if parts.Len() == 5 && (parts[0] == "modules" || parts[0] == "examples") && parts[2] == "cmd" && parts[4] == "main.ergo" {
+			binaries[parts[1]] = strings.TrimSuffix(path, "/main.ergo")
+		}
+	}
+	let mut generated = Map[string, bool]{}
+	for m in markers {
+		let (path, text) = m
+		generated[moduleSurfacesModule(path)+"\t"+moduleSurfacesField(text, "kind")+"\t"+moduleSurfacesField(text, "subject")] = true
+	}
+	let mut out = []moduleSurfacesFault{}
+	for name in slices.Sort(slices.Collect(maps.Keys(modules))) {
+		let mut hasApi = false
+		for m in markers {
+			let (path, text) = m
+			if moduleSurfacesModule(path) != name || moduleSurfacesField(text, "kind") != "api" {
+				continue
+			}
+			hasApi = true
+			let subject = moduleSurfacesField(text, "subject")
+			let place = moduleSurfacesPlace(path, subject)
+			for lack in []string{"cli", "mcp", "rpc"} {
+				if !maps.GetOr(generated, name+"\t"+lack+"\t"+subject, false) {
+					out = out.Append(moduleSurfacesFault{place: place, lack: lack, finding: "modules/\(name) has an Api (\(place)) and no \(lack) projection; instead: write it with ergo gen \(lack), or add its line to \(moduleSurfacesAllowPath)"})
+				}
+			}
+		}
+		let binary = maps.GetOr(binaries, name, "")
+		if !hasApi && binary != "" {
+			out = out.Append(moduleSurfacesFault{place: "modules/" + name, lack: "api", finding: "modules/\(name) has a binary (\(binary)) and no Api; instead: declare its one Api in its domain package and run ergo gen api, or add its line to \(moduleSurfacesAllowPath)"})
+		}
+	}
+	out
+}
+
+// moduleSurfacesModule is the name of the module a path under modules/ is
+// in, "" for any other path.
+func moduleSurfacesModule(path string) string {
+	let parts = strings.Split(path, "/")
+	if parts[0] == "modules" && parts.Len() > 2 { parts[1] } else { "" }
+}
+
+// moduleSurfacesField is the value of a marker's line key, "" when the
+// marker has none.
+func moduleSurfacesField(marker string, key string) string {
+	for line in strings.Split(marker, "\n") {
+		if strings.HasPrefix(line, key+" ") {
+			return line[key.Len()+1:]
+		}
+	}
+	""
+}
+
+// moduleSurfacesPlace is an Api's place in the tree: the folder that holds
+// its hub's folder, and the type's name. The subject itself starts with the
+// module's path, which need not be its folder (ergo.dev/tn1).
+func moduleSurfacesPlace(hubMarker string, subject string) string {
+	let parts = strings.Split(hubMarker, "/")
+	let home = strings.Join(parts[0:parts.Len()-2], "/")
+	home + subject[strings.LastIndex(subject, "."):]
+}
+
+// ModuleSurfacesAreProjections: on a drawn tree and allow list, the
+// findings are exactly what the planting knows. Each module, two of whose
+// names start another's, draws none to two Apis, each with some of its
+// three projections, and a binary in its own cmd folder, in its example's,
+// in a folder deeper in the module, or none. Each surface that is lacking
+// draws a line or not, and each that is not lacking may draw a stale one;
+// a second line and malformed lines are drawn too. An example of no module
+// owes nothing.
+law ModuleSurfacesAreProjections(seed uint64) {
+	let r = rand.Seeded(seed)
+	let allow = "compiler/hygiene/testdata/module-surfaces-allow.txt"
+	let mut tracked = []string{"examples/solo/cmd/solo/main.ergo", "modules/README.md"}
+	let mut markers = [](string, string){}
+	let mut want = []string{}
+	let mut lines = []string{"# PLACE LACK REASON", ""}
+	for name in []string{"a", "ab", "b", "b-local", "c"} {
+		tracked = tracked.Append("modules/\(name)/ergo.mod")
+		// Each surface judged: its place, its name, and its finding, "" when
+		// the module does not lack it.
+		let mut judged = [](string, string, string){}
+		let apis = r.IntN(3)
+		for k in 0..apis {
+			let subject = "ergo.dev/\(name)/ctx\(k).Api"
+			let place = "modules/\(name)/ctx\(k).Api"
+			markers = markers.Append(("modules/\(name)/ctx\(k)/ctx\(k)api/ergo.gen", "kind api\nsubject \(subject)\n"))
+			for kind in []string{"cli", "mcp", "rpc"} {
+				if r.IntN(2) == 0 {
+					markers = markers.Append(("modules/\(name)/ctx\(k)/ctx\(k)\(kind)/ergo.gen", "kind \(kind)\nsubject \(subject)\n"))
+					judged = judged.Append((place, kind, ""))
+				} else {
+					judged = judged.Append((place, kind, "modules/\(name) has an Api (\(place)) and no \(kind) projection; instead: write it with ergo gen \(kind), or add its line to \(allow)"))
+				}
+			}
+		}
+		let mut binary = ""
+		match r.IntN(4) {
+		case 0:
+			binary = "modules/\(name)/cmd/tool"
+			tracked = tracked.Append(binary + "/main.ergo")
+		case 1:
+			binary = "examples/\(name)/cmd/tool"
+			tracked = tracked.Append(binary + "/main.ergo")
+		case 2:
+			tracked = tracked.Append("modules/\(name)/deep/cmd/oracle/main.ergo")
+		case _:
+		}
+		if apis == 0 && binary != "" {
+			judged = judged.Append(("modules/" + name, "api", "modules/\(name) has a binary (\(binary)) and no Api; instead: declare its one Api in its domain package and run ergo gen api, or add its line to \(allow)"))
+		} else {
+			judged = judged.Append(("modules/" + name, "api", ""))
+		}
+		for j in judged {
+			let (place, lack, finding) = j
+			let listed = r.IntN(3) == 0
+			if finding != "" && !listed {
+				want = want.Append(finding)
+			}
+			if !listed {
+				continue
+			}
+			lines = lines.Append("\(place)\t\(lack)\ta drawn reason")
+			if finding == "" {
+				want = want.Append("\(allow):\(lines.Len()): \(place) no longer lacks \(lack); instead: delete the line")
+			}
+			if r.IntN(3) == 0 {
+				lines = lines.Append("\(place)\t\(lack)\tagain")
+				want = want.Append("\(allow):\(lines.Len()): \(place) has a second line for \(lack); instead: delete the line")
+			}
+		}
+		if r.IntN(3) == 0 {
+			let bad = []string{"modules/\(name)\tapi", "modules/\(name)\tapi\t ", "\tapi\twhy", "modules/\(name)\t\twhy"}[r.IntN(4)]
+			lines = lines.Append(bad)
+			want = want.Append("\(allow):\(lines.Len()): want PLACE<TAB>LACK<TAB>REASON, got \(strconv.Quote(bad))")
+		}
+	}
+	slices.Sort(ModuleSurfaceFindings(tracked, markers, strings.Join(lines, "\n"))) == slices.Sort(want)
+}

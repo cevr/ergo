@@ -49,8 +49,9 @@ file and no second declaration to keep in step.
   page's session against the same origin under Bun. A real browser run is
   a manual check: open the printed address.
 
-Cases (tag `ts`: `go run ./scripts/examples -tags ts`; needs Bun and a
-warmed Bun cache, see `tools/ts/README.md`):
+Cases (tag `ts`: each runs Bun, not the program, so `ergo test --cases`
+does not run them; they need a warmed Bun cache, see
+`tools/ts/README.md`):
 
 - `page`: the page, the program and the refusals from the origin, then
   the session's lines.

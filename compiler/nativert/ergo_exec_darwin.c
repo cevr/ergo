@@ -148,6 +148,11 @@ static int64_t xpipe(int32_t p[2]) {
     return e;
 }
 
+/* xpipe for the other Darwin units (ergo_exec_pipe_darwin.c), so a pipe
+   made there is under the one fork lock too. */
+int64_t ergo_exec_host_pipe(int32_t p[2]);
+int64_t ergo_exec_host_pipe(int32_t p[2]) { return xpipe(p); }
+
 static int64_t xfork(void) {
     ergo_lock(&fork_mu);
     int64_t pid = neg(fork());
@@ -1407,6 +1412,9 @@ static bool try_reap(int64_t pid, int64_t start, bool wait, int64_t *status, int
         }
     }
     int32_t st = 0;
+    if (wait) {
+        ergo_stdout_flush();
+    }
     int64_t r = xwait(pid, &st, wait ? 0 : WNOHANG);
     if (r <= 0) {
         return false;
@@ -1476,6 +1484,7 @@ ErgoExecOutcome ergo_exec_wait_detached(int64_t pid, int64_t start) {
         }
         for (;;) {
             struct pollfd f = {(int)kq, POLLIN, 0};
+            ergo_stdout_flush();
             if (xpoll(&f, 1, -1) != -EINTR) {
                 break;
             }
@@ -1665,6 +1674,9 @@ static bool run_await_exit(XRun *r, int64_t ns) {
             if (left < 0) {
                 left = 0;
             }
+        }
+        if (ns != 0) {
+            ergo_stdout_flush();
         }
         int64_t got = xpoll(fds, nf, left);
         if (got == -EINTR) {
@@ -2001,6 +2013,7 @@ ErgoExecNext ergo_exec_running_next(void *h) {
                 fds[nf++].revents = 0;
             }
         }
+        ergo_stdout_flush();
         int64_t got = xpoll(fds, nf, -1);
         if (got == -EINTR || got == 0) {
             continue;

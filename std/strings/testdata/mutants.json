@@ -23,6 +23,7 @@
       "to": "\t\t\tb = b\n",
       "rule": "join puts sep between each pair of parts, as Go's Join.",
       "killers": [
+        "std/strings:law:AgreesWithRecordedGo",
         "std/strings:law:SplitAgreesWithGo"
       ]
     },
@@ -328,6 +329,23 @@
       "rule": "stdlib.md strings 6: FieldsFunc splits at the runes sep accepts. The from moved to the pure-Ergo body this unit gave FieldsFunc (it was a Go call).",
       "killers": [
         "std/strings:law:FieldsFuncAndTrimFuncAgree"
+      ]
+    },
+    {"name":"m1p2-padleft-short","origin":"wf10 M1 part 2 (laws in place)","file":"std/strings/pad.ergo", "decl": "PadLeft","from":"strings.Repeat(utf8.RuneText(pad), width-n) + s","to":"strings.Repeat(utf8.RuneText(pad), width-n-1) + s","rule":"stdlib.md Std laws: PadLeft pads to width runes (law PadWidth, run in place).","killers":["std/strings:law:PadWidth"]},
+    {"name":"sen-lower-ascii-shift","origin":"wf10 STD-EXTERNS-NATIVE","file":"std/strings/native.ergo","decl":"toLower","from":"{ c + byte(32) }","to":"{ c + byte(31) }","rule":"ToLower's ASCII path maps A..Z to a..z.","killers":["std/strings:law:CaseAgreesWithGo"],"gap":"not-run-crunch"},
+    {"name":"sen-pool-give-drops","origin":"wf10 STD-EXTERNS-NATIVE","file":"std/strings/native.ergo","decl":"giveBody","from":"func giveBody(out []byte, hint int) []byte { out }","to":"func giveBody(out []byte, hint int) []byte { out.Slice(0, 0) }","rule":"Give hands the writer's buffer back as it came.","killers":["std/strings:law:PoolBodiesAgree"],"gap":"not-run-crunch"},
+    {"name":"sen-ascii-space-drops-cr","origin":"wf10 STD-EXTERNS-NATIVE","file":"std/strings/native.ergo","decl":"asciiSpace","from":"uint64(0x100003E00)","to":"uint64(0x100001E00)","rule":"TrimSpace's ASCII path cuts \\r as Go's does.","killers":["std/strings:law:TrimAgreesWithGo"],"gap":"not-run-crunch"},
+    {"name":"sen-count-reference","origin":"wf10 STD-EXTERNS-NATIVE","file":"std/strings/native.ergo","decl":"wordCount","from":"\t\tn = n + 1\n\t\trest","to":"\t\tn = n + 2\n\t\trest","rule":"The Ergo reference of strings.Count counts each match once.","killers":["std/strings:law:WordSearchAgreesWithGo"],"gap":"not-run-crunch"},
+    {
+      "name": "strings-recorded-last-case-run-dropped",
+      "origin": "wf10 STD-STRINGS-HOLDS-A-RECORDED-CORPUS-OF-GOS-ANSWERS",
+      "file": "std/strings/native.ergo",
+      "decl": "mapRune",
+      "from": "\tlet mut hi = t.Len() / 4\n",
+      "to": "\tlet mut hi = t.Len()/4 - 1\n",
+      "rule": "The last run of a case table (Adlam) moves its runes, as Go's unicode.ToLower and ToUpper do.",
+      "killers": [
+        "std/strings:law:AgreesWithRecordedGo"
       ]
     }
   ]
