@@ -284,6 +284,9 @@ __attribute__((noinline, cold)) static int64_t q_push_wait(ErgoQueue *q, const v
     QWaiter me = { f, (uint8_t *)v, NULL, Q_WAITING };
     uint32_t st = q_wait(q, &q->senders, &q->senders_tail, &me);
     ergo_unlock(&q->lock);
+    if (st == Q_STOPPED) {
+        q_stopped();
+    }
     return st == Q_TAKEN ? 0 : 1;
 }
 
