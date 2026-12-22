@@ -365,7 +365,7 @@ func execspawnValue(op HostOp) V {
 	let mut outer = []V{}
 	let mut xs = []V{}
 	for i in 0..gives.Len() {
-		match gives[i:i+1] {
+		match gives[i : i+1] {
 		case "i":
 			xs = xs.Append(IntV(op.Ints[at]))
 			at = at + 1
@@ -391,7 +391,7 @@ func execspawnValueRC(h mut rcHeap, op HostOp) rv {
 	let mut outer = []rv{}
 	let mut xs = []rv{}
 	for i in 0..gives.Len() {
-		match gives[i:i+1] {
+		match gives[i : i+1] {
 		case "i":
 			xs = xs.Append(rvInt(op.Ints[at]))
 			at = at + 1
@@ -835,7 +835,7 @@ type execspawnCase {
 		let w = ends.Ints[1]
 		let twin = execspawnCall(&st, held, "ergo_exec_pipe_dup", []V{IntV(w)}).Ints[0]
 		assert execspawnCall(&st, held, "ergo_exec_pipe_write", []V{IntV(twin), execspawnText(text + "x")}).Ints == []int{text.Len() + 1, 0}
-		assert execspawnCall(&st, held, "ergo_exec_pipe_read", []V{IntV(r), IntV(65536)}).Str == text + "x"
+		assert execspawnCall(&st, held, "ergo_exec_pipe_read", []V{IntV(r), IntV(65536)}).Str == text+"x"
 		assert execspawnAsk(&st, option.Some{held}, "ergo_exec_pipe_read", []V{IntV(r), IntV(8)}, "").Op == hostsockWaitOp
 		let long = strings.Repeat("0123456789", 20000)
 		let mut got = 0
@@ -886,7 +886,7 @@ type execspawnCase {
 			return true
 		}
 		let child = execspawnSeen(held, folder, "until [ -s pid ]; do :; done; cat pid; rm pid")
-		let left = "ls -d /proc/\(made.Ints[0]) /proc/"+strings.TrimSpace(child)+" 2> /dev/null | wc -l"
+		let left = "ls -d /proc/\(made.Ints[0]) /proc/" + strings.TrimSpace(child) + " 2> /dev/null | wc -l"
 		assert strings.TrimSpace(execspawnSeen(held, folder, left)) == "2"
 		testsandboxEnd(&st)
 		strings.TrimSpace(execspawnSeen(held, folder, left)) == "0"
